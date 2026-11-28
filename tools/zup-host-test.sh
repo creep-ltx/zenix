@@ -101,7 +101,7 @@ for n in names:
     base = m["group"] == "base"
     assert base == (n in ("zup", "base", "zpkg")), n
     if not base:
-        assert m["takes"] == (["man"] if n == "base-man" else ["utils", "man"]), (n, m["takes"])
+        assert m["takes"] == (["man"] if n == "base-man" else ["utils", "man"] + mkzup.FAMILY_TAKES.get(n, [])), (n, m["takes"])
         assert m["desc"], n
     for e in m["entries"]:
         if e[0] != "d":
@@ -591,6 +591,100 @@ env ZUP_ROOT=$L ZUP_KVNUM=$V2 ZUP_FLAGS=1 $U/zup >$U/out 2>&1; rc=$?
     [ "$(cat $L/bin/ls)" = "ls3 contents" ] && [ -f $L/var/lib/zpkg/textutils.manifest ] && [ ! -e $L/var/lib/zpkg/utils.manifest ] && [ -f $L/var/lib/zpkg/edcfg.manifest ] &&
     [ ! -e $L/var/cache/zpkg/prev-$V3 ] && lockfree $L &&
     check "Zenix (previous) after live transactions: base and zup back to $V2, the live-installed packages untouched" ok || { check "the D15 way back after live transactions" bad; cat $U/out; }
+
+# ---- 2d. moved files (D22 amendment 3): zup -f FILE... judges the whole update; rule M (a path changes owner when
+# its owner's new version in the same call drops it), rule D (a dropped path stays while another package lists it) ----
+printf 'mva\n' >$S/mva; printf 'mvb\n' >$S/mvb; printf 'mvx 1\n' >$S/mvx1; printf 'mvx 2\n' >$S/mvx2; printf 'conf 1\n' >$S/mvc1
+qpkg mva $V3 --dep base:$V3 f:755:0:0:$S/mva:/bin/mva
+qpkg mvb $V3 --dep base:$V3 f:755:0:0:$S/mvb:/bin/mvb f:755:0:0:$S/mvx1:/bin/mvx c:644:0:0:$S/mvc1:/etc/mvx.conf
+qpkg mva $V4 --dep base:$V3 f:755:0:0:$S/mva:/bin/mva f:755:0:0:$S/mvx2:/bin/mvx c:644:0:0:$S/mvc1:/etc/mvx.conf
+qpkg mvb $V4 --dep base:$V3 f:755:0:0:$S/mvb:/bin/mvb
+qpkg mvc $V4 --dep base:$V3 f:755:0:0:$S/mvx2:/bin/mvx
+owners() { grep -l " $2\$" $1/var/lib/zpkg/*.manifest 2>/dev/null | sed 's|.*/||; s|\.manifest$||' | tr '\n' ' '; }
+rm -rf $L; cp -a $U/S0 $L; rm -f $U/trace
+zl $L -f $(pf mva-$V3) $(pf mvb-$V3) >$U/out 2>&1; rc=$?
+printf 'my setting\n' >>$L/etc/mvx.conf
+cp -a $L $U/MV0; snap $L >$U/sMV0
+[ $rc = 0 ] && [ -f $L/bin/mva ] && [ "$(cat $L/bin/mvx)" = "mvx 1" ] && [ "$(owners $L /bin/mvx)" = "mvb " ] && lockfree $L &&
+    check "zup -f with two files: both installed, one transaction each, under one lock" ok || { check "zup -f with two files" bad; cat $U/out; }
+zl $L -f $(pf mva-$V4) >$U/out 2>&1; rc=$?
+[ $rc = 1 ] && grep -q "/bin/mvx belongs to package mvb, and the update does not move it: refused" $U/out && snap $L | cmp -s - $U/sMV0 &&
+    check "rule M: a path taken from a package whose new version is not in the call is refused, nothing changed" ok || { check "rule M alone" bad; cat $U/out; }
+zl $L -f $(pf mva-$V4) $(pf mvb-$V4) >$U/out 2>&1; rc=$?
+cp -a $L $U/MV1; snap $L >$U/sMV1
+[ $rc = 0 ] && [ "$(cat $L/bin/mvx)" = "mvx 2" ] && [ "$(owners $L /bin/mvx)" = "mva " ] && [ "$(owners $L /etc/mvx.conf)" = "mva " ] &&
+    grep -q "my setting" $L/etc/mvx.conf && [ ! -e $L/etc/mvx.conf.new ] && [ -f $L/bin/mvb ] && lockfree $L && pvsnap $L | cmp -s - $U/pS0 &&
+    check "rule M, the taker first: /bin/mvx moves from mvb to mva (never gone: rule D keeps it), the owner's changed config file kept with no .new" ok ||
+    { check "rule M, the taker first" bad; cat $U/out; owners $L /bin/mvx; ls $L/etc; }
+grep -n "^unlink /bin/mvx$\|^rename /bin/mvx.zup-new /bin/mvx$" $U/trace >/dev/null; [ -z "$(grep -n '^unlink /bin/mvx$' $U/trace)" ] &&
+    check "rule D: the old owner's new version, installed after the taker, leaves the moved file alone" ok || check "rule D in a live set" bad
+rm -rf $L; cp -a $U/MV0 $L
+zl $L -f $(pf mvb-$V4) $(pf mva-$V4) >$U/out 2>&1; rc=$?
+[ $rc = 0 ] && snap $L | cmp -s - $U/sMV1 && check "rule M, the old owner first: the same root at the end" ok || { check "rule M, the old owner first" bad; snap $L | diff $U/sMV1 - | head; cat $U/out; }
+rm -rf $L; cp -a $U/MV0 $L
+zl $L -f $(pf mva-$V4) $(pf mvc-$V4) $(pf mvb-$V4) >$U/out 2>&1; rc=$?
+[ $rc = 1 ] && grep -q "/bin/mvx is in two packages of the update (mva and mvc): refused" $U/out && snap $L | cmp -s - $U/sMV0 &&
+    check "one path in two packages of the call: refused before any change" ok || { check "one path in two members" bad; cat $U/out; }
+zl $L -f $(pf mvb-$V4) $(pf mva-$V4) $(pf needdep-$V3) >$U/out 2>&1; rc=$?
+[ $rc = 1 ] && grep -q "needdep needs nothere 1 or newer: refused" $U/out && grep -q "nothing installed (3 packages given)" $U/out && snap $L | cmp -s - $U/sMV0 &&
+    check "the whole call is judged first: its third member refused, the first two not installed either" ok || { check "the set judged first" bad; cat $U/out; }
+zl $L -f $(pf mva-$V3) $(pf mvb-$V4) $(pf mva-$V4) >$U/out 2>&1; rc=$?
+[ $rc = 1 ] && grep -q "package mva is given twice" $U/out && snap $L | cmp -s - $U/sMV0 && check "a package twice in one call: refused" ok || { check "a package twice" bad; cat $U/out; }
+# a power cut before each change of the call (the taker first), then the next start, then the call again: the moved
+# state in the end, never a journal or .zup-new left, prev-V3 untouched
+rm -rf $L; cp -a $U/MV0 $L; rm -f $U/trace
+zl $L -f $(pf mva-$V4) $(pf mvb-$V4) >/dev/null 2>&1
+nch=$(grep -cv '^spawn\|^note' $U/trace); bad=0
+for ((n = 1; n <= nch + 1; n++)); do
+    rm -rf $L; cp -a $U/MV0 $L; cp $U/fsclean3 $U/fsclean
+    zl $L ZUP_CUT=$n -f $(pf mva-$V4) $(pf mvb-$V4) >/dev/null 2>&1
+    env ZUP_ROOT=$L ZUP_KVNUM=$V3 $U/zup >/dev/null 2>&1
+    [ -e $L/bin/mvx ] || { bad=$((bad + 1)); echo "  cut $n: /bin/mvx gone"; }
+    [ ! -e $L/var/lib/zpkg/journal ] && [ -z "$(find $L -name '*.zup-new')" ] && pvsnap $L | cmp -s - $U/pS0 || { bad=$((bad + 1)); echo "  cut $n: a journal, a .zup-new or prev-$V3 changed"; }
+    zl $L -f $(pf mva-$V4) $(pf mvb-$V4) >/dev/null 2>&1
+    snap $L | cmp -s - $U/sMV1 && lockfree $L || { bad=$((bad + 1)); echo "  cut $n: not the moved root after the call again"; }
+done
+[ $bad = 0 ] && check "a power cut before each of the $nch changes of a two-package move, then the next start and the call again: the moved root, /bin/mvx never missing" ok ||
+    check "power cuts during a move ($bad bad)" bad
+# at the restart: a system package takes a path from a live package (both list it until the live one's new version
+# drops it, rule D keeping the file); and a path moving between two base-group packages of one bundle (rule D: the
+# old owner's D never deletes the new owner's file, in either order)
+V5=2026103001; V6=2026103002
+python3 -I - $U $V5 $V6 <<'PYEOF'
+import sys, struct
+for v in sys.argv[2:]:
+    open("%s/kernel%s" % (sys.argv[1], v), "wb").write(b"\0" * 64 + b"ZVER" + struct.pack(">I", int(v)) + b"0.3".ljust(16, b"\0") + v.encode())
+PYEOF
+printf 'zmv\n' >$S/zmv
+mkbase() {     # DIR VERSION EXTRA-ENTRIES...: zup (as V3) and base at VERSION with these entries more
+    local o=$1 v=$2; shift 2
+    rm -rf $o; mkdir -p $o
+    python3 tools/mkzup.py pkg $o zup $V3 0.3 --group base d:755:0:0:/sbin f:755:0:0:$S/zup3:/sbin/zup >/dev/null
+    python3 tools/mkzup.py pkg $o base $v 0.3 --group base --dep zup:$V3 $D f:755:0:0:$S/init:/bin/init f:755:0:0:$S/sh3:/bin/sh \
+        c:644:0:0:$S/passwd2:/etc/passwd c:644:0:0:$S/motd2:/etc/motd c:644:0:0:$S/group2:/etc/group c:644:0:0:$S/fstab:/etc/fstab "$@" >/dev/null
+}
+mkbase $U/p5 $V5 f:755:0:0:$S/mvx2:/bin/mvx
+python3 tools/mkzup.py bundle $U/b5.zup --kernel $U/kernel$V5 --base-only $U/p5 zup base >/dev/null
+rm -rf $L; cp -a $U/MV1 $L
+env ZUP_ROOT=$L ZUP_KVNUM=$V5 ZUP_BUNDLE=$U/b5.zup $U/zup >$U/out 2>&1; rc=$?
+[ $rc = 0 ] && [ "$(owners $L /bin/mvx)" = "base mva " ] && [ "$(cat $L/bin/mvx)" = "mvx 2" ] &&
+    check "the restart: the system's base takes /bin/mvx from the live mva (both list it until mva's new version drops it)" ok || { check "a system package taking a live package's path" bad; cat $U/out; owners $L /bin/mvx; }
+qpkg mva $V5 --dep base:$V3 f:755:0:0:$S/mva:/bin/mva c:644:0:0:$S/mvc1:/etc/mvx.conf
+zl $L -f $(pf mva-$V5) >$U/out 2>&1; rc=$?
+[ $rc = 0 ] && [ -f $L/bin/mvx ] && [ "$(owners $L /bin/mvx)" = "base " ] &&
+    check "rule D: mva's new version drops /bin/mvx and the file stays, base's alone" ok || { check "rule D after a move into base" bad; cat $U/out; }
+for ord in "zpkg base" "base zpkg"; do
+    mkbase $U/p6 $V5 f:755:0:0:$S/zmv:/bin/zmv
+    python3 tools/mkzup.py bundle $U/b6a.zup --kernel $U/kernel$V5 --base-only $U/p6 zup base >/dev/null
+    mkbase $U/p7 $V6
+    python3 tools/mkzup.py pkg $U/p7 zpkg $V6 0.3 --group base --dep base:$V6 f:755:0:0:$S/zmv:/bin/zmv >/dev/null
+    python3 tools/mkzup.py bundle $U/b6b.zup --kernel $U/kernel$V6 --base-only $U/p7 zup $ord >/dev/null
+    rm -rf $L; cp -a $U/S0 $L
+    env ZUP_ROOT=$L ZUP_KVNUM=$V5 ZUP_BUNDLE=$U/b6a.zup $U/zup >$U/out 2>&1 &&
+        env ZUP_ROOT=$L ZUP_KVNUM=$V6 ZUP_BUNDLE=$U/b6b.zup $U/zup >>$U/out 2>&1; rc=$?
+    [ $rc = 0 ] && [ "$(cat $L/bin/zmv 2>/dev/null)" = zmv ] && [ "$(owners $L /bin/zmv)" = "zpkg " ] &&
+        check "the restart: /bin/zmv moves from base to zpkg in one bundle ($ord): the file is there, zpkg's" ok || { check "a move inside the bundle ($ord)" bad; cat $U/out; }
+done
 
 # ---- 2c. the split on a machine installed before it (D22 8.4.4, step 4) ----
 # This build's programs as the D15 bundles shipped them (zup, base, utils, man), installed from an empty root; a family

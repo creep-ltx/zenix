@@ -15,7 +15,9 @@ DESCRIPTION
     waiting for it if /etc/network/interfaces has an "auto" line or
     there is no such file and there is a netd (the network, ifconfig(8):
     netd also looks for network cards, and stops when it finds none; no
-    login waits for a cable), and then looks
+    login waits for a cable), runs "zpkg --staged" and waits for it
+    when /var/lib/zpkg/stage exists (the packages that waited for the
+    system this start installed, zpkg(8)), and then looks
     after the ten
     virtual consoles (/dev/tty1 .. /dev/tty10, Amiga+F1 .. Amiga+F10), like
     a Unix init with a getty on each terminal:

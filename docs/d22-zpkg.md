@@ -1121,3 +1121,129 @@ changed and the update does not"). Nothing breaks either way: the owner's users 
 file. In 2026110401 none of base's config files changed (the newest change is `/etc/group`'s `zine::11:` line,
 2026-10-31), so that message was noise only. A real `.new` matters only for what is new in it (an `/etc/group` from
 before 2026-10-31 lacks the `zine` group: without it only root may run zine).
+
+## Amendment 3 (2026-11-28): one command, one restart; a moved file never refuses an update
+
+**What happened (the partner's A1200, 2026112403 to 2026112801, *read* from the messages):** `zpkg -Syu` wrote the
+system; the restart installed it; a second `zpkg -Syu` (by design, 4.4 step 3) stopped on "zup: /bin/deskprefs
+belongs to package desktop: refused", "2 of 11 installed", and again on the next run. D62 had moved `/bin/deskprefs`
+and its page from `desktop` to `sysutils`; zup installs one package a transaction and judged `sysutils` alone, while
+the installed `desktop` still listed the file. **The rule (the partner, docs/decisions.md 2026-11-28): "zpkg -Syu,
+reboot, DONE!"** (1) a file that moves between packages applies by itself; (2) at most one restart, never a second
+`zpkg -Syu`. Revision 2 of this amendment, after one independent review (its findings at the end).
+
+### A3.1 Moved files: zup judges the whole update
+
+- **`zup -f FILE... [-d]`**: zpkg gives zup every package of the update in one call (dependencies first, as today).
+  zup reads every file's header, manifest and tgz checksum first and judges **the whole set before the first change**:
+  versions, the base-group refusals, dependencies (met by what is installed or by a member before it), the paths. Then
+  it installs the members one live transaction each, in the given order, each streamed as in 4.2 (the set costs one
+  manifest a member in memory, not one change table for all). A refusal changes nothing; a failure half-way (a disk
+  error) keeps what committed, and the next run goes on (a committed member is "installed already").
+- **Rule M (a path changes owner):** a path of member K that an installed package O lists is K's when K `takes` O
+  (8.4.4, unchanged), **or when O's new version is in the same call and does not list it**. Otherwise refused as
+  before. Two members listing one path: refused. **At the restart** a system package may always take a path from a
+  live package: both list it until the live package's new version (staged, A3.2) drops it, and rule D keeps the file.
+  A system is never refused for a live package's sake (mkrepo makes sure the move is real).
+- **Rule D (a dropped path is deleted only when nobody else lists it):** a path a package's new version no longer
+  lists is deleted only if no other installed package (outside the transaction) and no other package of the same
+  transaction lists it, the rule `zup -r` already follows. So the order never matters: taker first, both list the
+  path until the old owner's transaction drops it (no moment without the file); old owner first, the file goes and the
+  taker's transaction adds it (a moment without it). Rule D also ends a latent fault of the boot transaction: a path
+  moving between two base-group packages got a `D` and an `R` in one transaction, and with the `R` planned first the
+  `D` deleted the new file. When a cut or a failure stops the set between the two, both list the path for a while:
+  harmless (rule D keeps it, `-Qo` names the first), cleared by the old owner's next version.
+- **The three-way compare of a moved config file** measures the owner's change against the old owner's entry.
+- **The old owner not in the update:** *held* (`hold O`): the taker is held with it, and what needs the taker's new
+  version too; zpkg says why. The update is not refused; the hold, the person's word, keeps what it keeps.
+  *Retired* (not in the list any more): only an explicit `takes` moves its paths; mkrepo refuses a release that would
+  need more. *In the list but unchanged*: cannot happen, its manifest changed when the path left.
+- **mkrepo add checks every path against the channel's history** (every earlier list still in the channel: the
+  owners its manifests name) and refuses to publish:
+  - a path two packages of the new release list;
+  - a path whose earlier owner the new release no longer has, unless the taker `takes` it; never from a base-group one;
+  - a move from a live package into the base group when the system of an earlier list in which the live package owned
+    it has a zup without rule M (that zup runs the first half of the restart and checks the whole bundle before
+    handing over to the new zup);
+  - a move between two packages (other than base-group ones) when the zup that will install it lacks rule M and the
+    taker does not `takes` every earlier owner: that zup is the new list's system's (a changed package needs the new
+    list's system, so a machine on an older one gets it at the restart first).
+  Rule M's presence is read from a system's own `/sbin/zup` in the pool (the marker `zupset 1` in its binary; zup and
+  zpkg change only with the base, and a version threshold cannot be known before the first release that has it).
+  Moves out of the base group always apply (rule D in the boot transaction, then the staged set).
+- **`FAMILY_TAKES` (sysutils takes desktop) stays:** it is right (the paths did move) and the partner's next update
+  needs it: their zup (2026112801) has no rule M; with the line `sysutils` is a changed package, so it waits for the
+  new system and is installed after the restart by the new zup, never live by the old one.
+
+### A3.2 One restart: everything staged with the system
+
+- **`zpkg -Syu` with a newer system** fetches and verifies the system bundle and every package of the plan (upgrades,
+  new dependencies, named ones) as today, then **installs nothing live**: it writes the system to the boot partition
+  (amendment 2) and, only when that succeeded, the stage file; it ends with "to finish: reboot (the restart installs
+  Zenix V and N packages)". Nothing live, because then the whole update is one set (moves across the base group
+  apply), and a package that could have gone live waits only for the restart the system needs anyway. A failed system
+  write leaves an earlier stage file as it was (its system may still be pending on the partition).
+- **The stage file `/var/lib/zpkg/stage`** (text, written `.new` and renamed): `zpkgstage 1`, `system VNUM`, `want
+  NAME` for each name given on the command line, `file NAME POOLFILE` for each staged package file in the cache. The
+  cache limit and `-Sc` keep every file it names and every file newer than the installed version (an older zpkg
+  deleted those when the cache was over its limit).
+- **At the restart:** zenixboot and zup install the system (D15, unchanged). The new zup, after a system install,
+  writes a stage file of the first two lines for that system when there is none for it (an older zpkg wrote the
+  system, or a cut came between the two writes) and `/bin/zpkg` and a stored list exist; after "Zenix (previous)" it
+  removes the stage file. **init** (of the new base) then runs `/bin/zpkg --staged` before the first login, after
+  `mount -a` and the start of `ifup -a` (boot is not used: the bundle's memory is given back by then, and nothing of
+  the kernel changes).
+- **`zpkg --staged`:** only when the running system (base and kernel) is the stage's `system`; an older one: nothing,
+  quietly (the file stays for the start that runs it); a newer one: the file goes. It plans `-Su` plus the `want`
+  names from the stored list (signed when fetched; its expiry is not checked again: what it installs was verified
+  then); every file is checked against the list's size and SHA-256 in the cache, and what the cache lost is fetched
+  again (waiting up to a minute for the network); then one `zup -f` for the whole set, the `deps` file, the stage file
+  removed, and one line added to the result login shows ("zpkg: N packages installed with Zenix 0.2"). Files the
+  servers cannot give: the stage file stays and the result line says "zpkg -Syu fetches them". A cut: the stage file
+  is still there, the next start goes on.
+- **No newer system:** as today, live, no restart, one `zup -f` for the whole set.
+- **After the restart** `zpkg -Syu` finds nothing and says "everything is up to date".
+- **What stays (D22's safety):** the signatures and the list's SHA-256s (at the fetch, again by `--staged`, then zup
+  checks every part and file); system bundles hold the base group only; the `.new` rule (zup's); the boot install's
+  journal and prev set (D15); each live member's journal; the bootstrap package `zpkg-new` (it runs on an older zup,
+  so it gives zup one file a call); `UPD_F_TRIAL` is never set by today's zenixboot (amendment 2): a zenixboot that
+  sets it must let the staged run of the start that installed the system through.
+- **"Zenix (previous)"** puts back the boot transaction only; live transactions keep no undo record (4.4). After it the
+  old base runs with every staged program at its new version, as after today's second `-Syu` (4.4 "After Zenix
+  (previous)"). A path that moved from a live package into the base group stays on the disk with its old bytes and
+  no package listing it; the next package that lists it is refused ("belongs to no package") until it is moved away:
+  rare (a move into the base group, then the way back), said in `man zup`.
+- **The partner's machine (base 2026112801) and its first update:** its zpkg and zup are the old ones. Its `-Syu`
+  installs live what does not need the new system (packages of 2026112801 that the refusal left behind; their moves
+  are covered by `takes` or need no rule M), downloads what waits (sysutils and every changed package) and writes
+  the system; it ends with its own old line "to finish: reboot, then zpkg -Syu again". **The reboot alone finishes
+  it:** the new zup marks the stage, the new init runs the new `zpkg --staged` on what the old zpkg downloaded (and
+  fetches again what the old zpkg's cache limit deleted). The old line is the one transitional wrinkle; it cannot be
+  changed on a machine that has not updated. If the old zpkg's live install fails, it does not write the system (its
+  rule), and a second `zpkg -Syu` is needed then, as before. From then on: `zpkg -Syu`, reboot if it asks, done.
+
+### A3.3 Frozen, sizes, tests
+
+- **Frozen (growth):** the stage file's format and path (written by zpkg, read by zup and later zpkgs); init's call
+  `/bin/zpkg --staged`; the marker `zupset 1` in `/sbin/zup` (mkrepo reads it). zup's command line stays unfrozen.
+- **Sizes** are measured in the build and written in the as-built part.
+- **Tests:** `zup-host-test.sh` (rule M in both orders, the set judged before any change, one path in two members
+  refused, rule D in the boot transaction, a system package taking a path from a live one, the moved config file,
+  cuts during a set); `tools/host/mkrepo-moves-test.sh` (every refusal above and the moves it lets through); FS-UAE
+  `tools/oneboot-test.sh`: the partner's case end to end (a machine from before D62 updated to the code of 2026112801
+  with the refusal reproduced, then one `zpkg -Syu` with that old zpkg, one reboot, everything current, `zpkg -Syu`
+  up to date), then from that system a move between two live packages with a new system (the taker first), one
+  `zpkg -Syu`, one reboot; `zpkg-emu-test.sh` a live move without a system.
+
+### A3.4 Review (one independent read-only review, 2026-11-28) and what changed
+
+Revision 1 judged moves into the base group by the stage file at boot and ran `zpkg --staged` from boot. The review
+found: mkrepo checked only the previous release (machines may be several behind: now the channel's history);
+an old zpkg's cache limit deletes the waiting downloads (now kept, and `--staged` fetches what is missing, so it runs
+from init after the network is started); boot's limits and the bundle's memory (init, after the release); undefined
+cases when the running system is not the staged one (now: only that system acts, an older one waits, a newer one or
+"previous" removes it; a failed system write never replaces a pending stage); a system refused for a live package's
+sake (now never: a system package always takes such a path); the rollback claim (corrected above); the marker's
+fragility (the marker is read by the program, so the linker keeps it; checked in the build). Its simpler alternative
+(zup accepting any path a live package lists, without judging the set) was not taken: the partner asked for the
+judgement, and it keeps a wrong repository from overwriting another package's file unnoticed.

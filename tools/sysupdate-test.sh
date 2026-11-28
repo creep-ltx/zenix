@@ -11,8 +11,8 @@
 #   b   the owner's way, from the system the owner runs (an image built from git commit $ZENIX_SYSUP_OLD, default
 #       381e9b1: Zenix 2026103000, whose zpkg has no boot partition writer and whose zenixboot is the one on the owner's
 #       card): an IDE disk with an RDB (ZB0 the FFS boot partition with that zenixboot and kernel, ZR0 the ext2 root);
-#       "zpkg -Syu" (the old zpkg) brings zpkg-new and only downloads the system; "zpkg-new -Syu" writes it to ZB0;
-#       "reboot": zenixboot installs it; "zpkg -Syu" after the restart installs what waited for it; then a second
+#       "zpkg -Syu" (the old zpkg) brings zpkg-new and only downloads the system; "zpkg-new -Syu" writes it to ZB0 and
+#       stages the rest; "reboot": zenixboot installs it, init the staged packages; "zpkg -Syu": up to date; then a second
 #       update V2 with the new /bin/zpkg alone: refused while the last one is still on the partition ("restart"),
 #       written after the restart, installed at the next. After each step the boot partition is checked on the PC
 #       (tools/ffsread.py check: every block, chain and checksum, the bitmap) and by amitools' xdfscan; the root by
@@ -24,6 +24,12 @@
 #   z   a ZenixFS root (DESIGN D34; the disk made by mkcard.py ide, kernel-zfs behind zenixboot, version $VZ): zpkg -Syu takes the
 #       list's systemz line: a program installed live, zenixz-$V1 written to the boot partition; reboot: zenixboot installs it,
 #       zup the root half; then zpkg -Syu installs what waited; the root's fsck on the PC clean
+#   o   the partner's case (D22 amendment 3): an image of $ZENIX_ONEBOOT_A (default 1f4c96f^, before D62: /bin/deskprefs
+#       in desktop) updated by its zpkg to a release of $ZENIX_ONEBOOT_B (default b992963, the code of 2026112801:
+#       deskprefs in sysutils, no takes; published by that commit's own mkrepo, which this one refuses), where the
+#       second zpkg -Syu stops on deskprefs (reproduced); then that zpkg's one zpkg -Syu with this build and one reboot:
+#       everything current, zpkg -Syu up to date; then from this build a move between two live packages with a new
+#       system: one zpkg -Syu, one reboot, everything current
 # usage: tools/sysupdate-test.sh [PART...]     (ZENIX_SERIAL, ZENIX_OUT, ZENIX_BUILD as the other tests)
 # Needs git (the old commit), debugfs, e2fsck, resize2fs, openssl, unprivileged user namespaces (as zpkg-emu-test);
 # amitools' xdfscan where installed.
@@ -220,24 +226,27 @@ EOF
     check "b: 2. zpkg-new -Syu writes Zenix $V1 to the boot partition (read back and checked)" \
         "$([ "$(inorder $d/o2 "writing Zenix .*\($V1\) to the boot partition \(ide0p1, Zenix/zenix-update.zup" "Zenix .*\($V1\) is ready on the boot partition")" = ok ] &&
             [ "$(has $d/o2 '^r2=0')" = ok ] && echo ok || echo bad)"
-    local nw; nw=$(grep -ac '^zpkg:   ' $d/o2)
-    check "b: ... its last line says what is left: reboot, then zpkg -Syu again ($nw packages wait)" \
-        "$([ "$nw" -gt 0 ] && [ "$(grep -a '^zpkg: ' $d/o2 | tail -1)" = "zpkg: to finish: reboot, then zpkg -Syu again ($nw packages wait for the new system)" ] && echo ok || echo bad)"
+    local nw; nw=$(grep -a '^zpkg: to finish: reboot' $d/o2 | tail -1 | sed -n 's/.* and \([0-9]*\) packages\{0,1\})$/\1/p')
+    check "b: ... nothing installed live; its last line: reboot, the restart installs the system and the $nw staged packages" \
+        "$([ -n "$nw" ] && [ "$nw" -gt 0 ] && [ "$(grep -a '^zpkg: ' $d/o2 | tail -1)" = "zpkg: to finish: reboot (the restart installs Zenix 0.2 and $nw packages)" ] &&
+            [ "$(has $d/o2 '^zup: installing')" = bad ] && echo ok || echo bad)"
     check "b: 3. reboot: the owner's zenixboot checks the signature, installs the kernel, zup the root half" \
         "$(inorder $L 'sh /tests/s1.sh' 'update: signed by test key' "update: installing version $V1" 'renamed zenix.new to zenix' "^zup: installed Zenix .*\($V1\)")"
     check "b: ... the new system runs (uname $V1)" "$(has $d/o4 "\($V1\) m68k")"
-    check "b: 4. zpkg -Syu after the restart: what waited is installed (sysutils $V1), zpkg and base are $V1" \
-        "$([ "$(has $d/o5 '^r5=0')" = ok ] && [ "$(has $d/o5 "^zpkg: $nw packages installed")" = ok ] && [ "$(grep -ac "^Version .*($V1)" $d/o6)" = 3 ] && echo ok || echo bad)"
+    check "b: ... the same start installs the $nw staged packages (init runs zpkg --staged before the first login)" \
+        "$(inorder $L "^zup: installed Zenix .*\($V1\)" "^zpkg: installing what waited for Zenix" "^zpkg: $nw packages installed with Zenix" 'zenix:/# ')"
+    check "b: 4. zpkg -Syu after the restart: everything is up to date (sysutils, zpkg and base are $V1)" \
+        "$([ "$(has $d/o5 '^r5=0')" = ok ] && [ "$(has $d/o5 "^zpkg: everything is up to date")" = ok ] && [ "$(grep -ac "^Version .*($V1)" $d/o6)" = 3 ] && echo ok || echo bad)"
     check "b: 5. a second update while the first is still on the partition: refused (restart first), nothing written" \
         "$([ "$(has $d/o7 "holds Zenix $V1, which zenixboot has not finished with")" = ok ] && [ "$(has $d/o7 '^r7=1')" = ok ] && echo ok || echo bad)"
     check "b: ... the next start retires the first one (came up, renamed .done)" \
         "$(inorder $L 'sh /tests/s2.sh' "version $V1 came up" 'renamed zenix-update.zup to zenix-update.done')"
-    check "b: 6. zpkg -Syu (the new /bin/zpkg) writes Zenix $V2 onto the volume AmigaOS has written to since (nothing waits for it)" \
-        "$([ "$(has $d/o8 "Zenix .*\($V2\) is ready on the boot partition")" = ok ] && [ "$(has $d/o8 '^r8=0')" = ok ] && [ "$(has $d/o8 'wait|to finish')" = bad ] && echo ok || echo bad)"
+    check "b: 6. zpkg -Syu (the new /bin/zpkg) writes Zenix $V2 onto the volume AmigaOS has written to since (nothing waits for it; reboot)" \
+        "$([ "$(has $d/o8 "Zenix .*\($V2\) is ready on the boot partition")" = ok ] && [ "$(has $d/o8 '^r8=0')" = ok ] && [ "$(has $d/o8 'wait')" = bad ] && [ "$(grep -a '^zpkg: ' $d/o8 | tail -1)" = "zpkg: to finish: reboot (the restart installs Zenix 0.2)" ] && echo ok || echo bad)"
     check "b: 7. reboot: Zenix $V2 installed and running, base $V2 with the new motd" \
         "$([ "$(inorder $L 'sh /tests/s3.sh' "update: installing version $V2" "^zup: installed Zenix .*\($V2\)")" = ok ] &&
             [ "$(has $d/o9 "\($V2\) m68k")" = ok ] && [ "$(has $d/o10 'Zenix updated twice')" = ok ] && [ "$(grep -ac "^Version .*($V2)" $d/o11)" = 2 ] && echo ok || echo bad)"
-    check "b: ... zpkg -Syu then has nothing to do" "$([ "$(has $d/o12 'nothing to do')" = ok ] && [ "$(has $d/o12 '^r12=0')" = ok ] && echo ok || echo bad)"
+    check "b: ... zpkg -Syu then says everything is up to date" "$([ "$(has $d/o12 'everything is up to date')" = ok ] && [ "$(has $d/o12 '^r12=0')" = ok ] && echo ok || echo bad)"
     ffs_get_b() { rm -rf $d/bootx; mkdir -p $d/bootx; python3 tools/ffsread.py $d/disk.hdf --part ZB0 extract $d/bootx; }
     ffs_get_b
     local z=$d/bootx/Zenix
@@ -345,8 +354,112 @@ EOF
     $Z fsck $d/root-after.img >$d/fsck.log 2>&1 && R "PASS z: the root: the PC's fsck clean" || R "FAIL z: the root: fsck (log $d/fsck.log)"
 }
 
-[ $# = 0 ] && set -- b m z
+# ---- part o: the partner's case (D22 amendment 3): an A1200 of before D62 updated to the code of 2026112801, where
+# the moved /bin/deskprefs is refused (reproduced), then to this build: one zpkg -Syu with that old zpkg, one reboot,
+# everything current; then a move between two live packages with a new system from the new zpkg: one -Syu, one reboot
+obuild() {      # DIR COMMIT VNUM TARGETS...: a build of an older commit, kept (its tools too) until the commit changes
+    local o=$1 c=$2 v=$3; shift 3
+    if [ ! -f "$o/build/pkg/list" ] || [ "$(cat "$o/commit" 2>/dev/null)" != "$(git rev-parse "$c") $v" ]; then
+        rm -rf "$o"; mkdir -p "$o/src"
+        git archive "$c" | tar -x -C "$o/src" || return 1
+        SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$c") make -s -C "$o/src" BUILD="$o/build" ZVNUM=$v -j8 \
+            "${@/#/$o/build/}" >"$o/make.log" 2>&1 || { tail "$o/make.log"; return 1; }
+        echo "$(git rev-parse "$c") $v" >"$o/commit"
+    fi
+}
+part_o() {
+    local d=$OUT/o; rm -rf $d; mkdir -p $d/boot/S $d/boot/Zenix
+    local VA=2026112403 VB=2026112801 VC=2026112901 VD=2026112902
+    local CA=${ZENIX_ONEBOOT_A:-1f4c96f^} CB=${ZENIX_ONEBOOT_B:-b992963}
+    local OA=$OUT/old-a OB=$OUT/old-b
+    obuild $OA "$CA" $VA zenixboot kernel.bin zenix.hdf pkg/list || { R "FAIL o: the build of $CA"; return; }
+    obuild $OB "$CB" $VB kernel.bin pkg/list || { R "FAIL o: the build of $CB"; return; }
+    SOURCE_DATE_EPOCH=$SDE make -s BUILD=$OUT/bc ZVNUM=$VC $OUT/bc/kernel.bin $OUT/bc/pkg/list >>"$OUT/make.log" 2>&1 || { R "FAIL o: build $VC"; return; }
+    SOURCE_DATE_EPOCH=$SDE make -s BUILD=$OUT/bd ZVNUM=$VD $OUT/bd/kernel.bin $OUT/bd/pkg/list >>"$OUT/make.log" 2>&1 || { R "FAIL o: build $VD"; return; }
+    echo ' Zenix updated in one restart (sysupdate-test o)' >$OUT/motd3
+    python3 tools/mkzup.py repack $OUT/bd/pkg base /etc/motd=$OUT/motd3 >/dev/null &&
+        python3 tools/mkzup.py move $OUT/bd/pkg /bin/rev textutils coreutils >/dev/null || { R "FAIL o: the move in $VD"; return; }
+    grep -q '/bin/deskprefs$' $OA/build/pkg/desktop.manifest && grep -q '/bin/deskprefs$' $OB/build/pkg/sysutils.manifest &&
+        ! grep -q '^takes desktop' $OB/build/pkg/sysutils.manifest ||
+        { R "FAIL o: the builds are not the partner's case (deskprefs in desktop, then in sysutils without takes)"; return; }
+    # the repository: ro1 = the old release, then 2026112801's (published by that commit's own mkrepo, as it was);
+    # this mkrepo refuses that second release; ro2 = ro1 + this build; ro3 = ro2 + the live move with a new system
+    local P=$W/ro1
+    { python3 tools/mkrepo.py add $P test $OA/build --key $KEY --date $today && cp -a $P $W/rox &&
+      python3 $OB/src/tools/mkrepo.py add $P test $OB/build --key $KEY --date $today; } >$d/repo.log 2>&1 || { cat $d/repo.log; R "FAIL o: the repository"; return; }
+    python3 tools/mkrepo.py add $W/rox test $OB/build --key $KEY --date $today >$d/rox.log 2>&1
+    check "o: this mkrepo refuses to publish 2026112801 as it was (deskprefs from desktop to sysutils, no rule M, no takes)" \
+        "$(grep -q 'moves from desktop to sysutils, and the zup that installs it has no rule M' $d/rox.log && echo ok || echo bad)"
+    { cp -a $P $W/ro2 && python3 tools/mkrepo.py add $W/ro2 test $OUT/bc --key $KEY --date $today &&
+      cp -a $W/ro2 $W/ro3 && python3 tools/mkrepo.py add $W/ro3 test $OUT/bd --key $KEY --date $today &&
+      python3 tools/mkrepo.py check $W/ro3 --test-pub $ZSIGN_TEST_DIR/zenix-test.pub; } >>$d/repo.log 2>&1 ||
+        { cat $d/repo.log; R "FAIL o: the repository with this build (mkrepo refused it)"; return; }
+    for r in ro1 ro2 ro3; do printf 'channel test\nserver http://10.0.2.2:8096/%s\n' $r >$OUT/conf.$r; done
+    { cat $OUT/net.sh; echo 'cp /tests/conf.ro1 /etc/zpkg.conf'; step 41 'zpkg -Syu'; echo 'echo o1-d""one'; } >$OUT/so1.sh
+    { cat $OUT/net.sh; step 42 'zpkg -Syu'; step 43 'zpkg -Qo /bin/deskprefs'; echo 'cp /tests/conf.ro2 /etc/zpkg.conf'
+      step 44 'zpkg -Syu'; echo 'echo o2-d""one'; } >$OUT/so2.sh
+    { cat $OUT/net.sh; step 45 'uname -a'; step 46 'zpkg -Qo /bin/deskprefs /usr/man/deskprefs.txt'; step 47 'zpkg -Qu'
+      step 48 'zpkg -Syu'; echo 'cp /tests/conf.ro3 /etc/zpkg.conf'; step 50 'zpkg -Syu'; echo 'echo o3-d""one'; } >$OUT/so3.sh
+    { cat $OUT/net.sh; step 51 'uname -a'; step 52 'zpkg -Qo /bin/rev'; step 53 'zpkg -Qu'; step 54 'zpkg -Syu'
+      step 55 'cat /etc/motd'; echo 'dmesg > /tests/dmesg; sync; echo o4-d""one'; } >$OUT/so4.sh
+    root_img $d/root.img $OA/build/zenix.hdf || { R "FAIL o: the root image"; return; }
+    for f in $OUT/so*.sh $OUT/conf.ro*; do put $d/root.img $f /tests/$(basename $f) 644; done
+    printf 'SYS:zenixboot\n' >$d/boot/S/Startup-Sequence
+    python3 tools/mkffs.py $d/ffs.img 16632K ZenixBoot $d/boot/S/Startup-Sequence=S/Startup-Sequence \
+        $OA/build/zenixboot=zenixboot $OA/build/kernel.bin=Zenix/zenix >/dev/null &&
+        python3 tools/mkcard.py ide $d/disk.hdf $d/ffs.img $d/root.img >/dev/null || { R "FAIL o: the disk"; return; }
+    FAST=8192 fsconf $d/o.fs-uae $d/disk.hdf
+    {   printf 'wait zenix:/# 900\nsleep 2\nsend sh /tests/so1.sh\\r\nwait (?m)^o1-done 3000\n'
+        for n in 2 3 4; do printf 'send reboot\\r\nwait (?m)^klog: boot [0-9]+, 300\nwait zenix:/# 2400\nsleep 2\nsend sh /tests/so%s.sh\\r\nwait (?m)^o%s-done 3000\n' $n $n; done
+        echo stop; } >$d/keys.txt
+    inner o $d/o.fs-uae 14000 $d/keys.txt 8096
+    unshare --map-root-user --map-auto -nm $OUT/inner-o.sh >$d/run.log 2>&1 || R "FAIL o: the run ($(grep -a 'FAIL\|timed out' $d/run.log | head -2 | tr '\n' ' '))"
+    tr -d '\r' <$d/run.log | sed 's/\x1b\[[0-9;:]*[mK]//g' >$d/log.txt
+    python3 tools/ffsread.py $d/disk.hdf --part ZR0 dump $d/root-after.img
+    for i in $(seq 41 55); do get $d/root-after.img /tests/o$i >$d/o$i; done
+    get $d/root-after.img /tests/dmesg >$d/dmesg
+    local L=$d/log.txt
+    check "o: 1. the old system's zpkg -Syu writes 2026112801's system; reboot installs it" \
+        "$([ "$(has $d/o41 "Zenix .*\($VB\) is ready on the boot partition")" = ok ] && [ "$(inorder $L 'sh /tests/so1.sh' "^zup: installed Zenix .*\($VB\)")" = ok ] && echo ok || echo bad)"
+    check "o: 2. the partner's refusal reproduced: its second zpkg -Syu stops on /bin/deskprefs (still desktop's)" \
+        "$([ "$(has $d/o42 'deskprefs belongs to package desktop: refused')" = ok ] && [ "$(has $d/o42 '^zpkg: stopped: ')" = ok ] &&
+            [ "$(has $d/o43 '/bin/deskprefs is owned by desktop')" = ok ] && echo ok || echo bad)"
+    check "o: 3. that zpkg (2026112801's) -Syu with this release: no refusal, the system written" \
+        "$([ "$(has $d/o44 'refused')" = bad ] && [ "$(has $d/o44 "Zenix .*\($VC\) is ready on the boot partition")" = ok ] && [ "$(has $d/o44 '^r44=0')" = ok ] && echo ok || echo bad)"
+    check "o: 4. one reboot: zup installs Zenix $VC, init installs what waited (zpkg --staged) before the login" \
+        "$(inorder $L 'sh /tests/so2.sh' "^zup: installed Zenix .*\($VC\)" "^zpkg: [0-9]+ packages? installed with Zenix" 'zenix:/# ')"
+    check "o: ... everything current: /bin/deskprefs and its page are sysutils' alone, zpkg -Qu names nothing, zpkg -Syu: up to date" \
+        "$([ "$(has $d/o45 "\($VC\) m68k")" = ok ] && [ "$(grep -ac 'is owned by' $d/o46)" = 2 ] && [ "$(grep -ac 'is owned by sysutils' $d/o46)" = 2 ] &&
+            [ "$(grep -avc '^r47=' $d/o47)" = 0 ] && [ "$(has $d/o48 '^zpkg: everything is up to date')" = ok ] && echo ok || echo bad)"
+    check "o: 5. the new zpkg: a live move (/bin/rev to coreutils) with a new system: nothing live, the system written, reboot asked" \
+        "$([ "$(has $d/o50 "Zenix .*\($VD\) is ready on the boot partition")" = ok ] && [ "$(has $d/o50 '^zup: installing')" = bad ] &&
+            [ "$(grep -a '^zpkg: ' $d/o50 | tail -1 | grep -c '^zpkg: to finish: reboot (the restart installs Zenix 0.2 and [0-9]* packages\{0,1\})$')" = 1 ] && echo ok || echo bad)"
+    check "o: 6. one reboot: Zenix $VD and the staged packages; /bin/rev is coreutils' alone and works; -Qu nothing; -Syu up to date" \
+        "$([ "$(inorder $L 'sh /tests/so3.sh' "^zup: installed Zenix .*\($VD\)" "^zpkg: [0-9]+ packages? installed with Zenix" 'zenix:/# ')" = ok ] &&
+            [ "$(has $d/o51 "\($VD\) m68k")" = ok ] && [ "$(grep -ac 'is owned by' $d/o52)" = 1 ] && [ "$(has $d/o52 '/bin/rev is owned by coreutils')" = ok ] &&
+            [ "$(grep -avc '^r53=' $d/o53)" = 0 ] && [ "$(has $d/o54 '^zpkg: everything is up to date')" = ok ] && [ "$(has $d/o55 'one restart')" = ok ] && echo ok || echo bad)"
+    python3 -I - $d/root-after.img $W/ro3 <<'PYEOF' >$d/vers.log 2>&1
+import sys, subprocess, os, re
+sys.path.insert(0, "tools"); import mkrepo
+img, repo = sys.argv[1], sys.argv[2]
+_, ix = mkrepo.current(repo, "test")
+ls = subprocess.run(["debugfs", "-R", "ls /var/lib/zpkg", img], capture_output=True, text=True).stdout.split()
+bad = []
+for f in ls:
+    if not f.endswith(".manifest"): continue
+    t = subprocess.run(["debugfs", "-R", "cat /var/lib/zpkg/" + f, img], capture_output=True, text=True).stdout
+    n, v = f[:-9], int(re.search(r"^version (\d+)", t, re.M).group(1))
+    want = ix["system"]["vnum"] if n in ("zup", "base", "zpkg") else ix["pkgs"].get(n, {}).get("vnum")
+    if want is not None and v != want: bad.append("%s %d (the list: %d)" % (n, v, want))
+print("bad:", bad) if bad else print("ok")
+PYEOF
+    check "o: the root on the PC: every installed package at the list's version" "$(grep -qx ok $d/vers.log && echo ok || { cat $d/vers.log >&2; echo bad; })"
+    e2fsck -fn $d/root-after.img >$d/e2fsck.log 2>&1 && R "PASS o: the root: e2fsck -fn clean" || R "FAIL o: the root: e2fsck (log $d/e2fsck.log)"
+    check "o: no process faulted" "$(grep -aq '\[kernel\]' $d/dmesg && echo bad || echo ok)"
+}
+
+[ $# = 0 ] && set -- b m z o
 for p in "$@"; do
-    case $p in b|m|z) "part_$p" ;; *) echo "sysupdate-test: unknown part $p"; exit 2 ;; esac
+    case $p in b|m|z|o) "part_$p" ;; *) echo "sysupdate-test: unknown part $p"; exit 2 ;; esac
 done
 exit $((1 - pass))

@@ -443,6 +443,61 @@ def part_repo(out, core):
        rc == 0 and rc2 == 0 and am["vnum"] == B5 and am["deps"] == [("base", B4)] and
        "awk base man zup" in msg2.replace("package database: ", ""), msg + msg2)
 
+    # moved paths (D22 amendment 3): mkrepo checks every path's owner against the channel's history and refuses what
+    # zup could not apply; a refusal writes nothing
+    def mv(tag, n, v, zup=b"zup 1", kernel=b"kernel one", pk=(), base_x=False):
+        """a build with live packages pk: (name, [paths], [takes]); base_x: /bin/x in base"""
+        extra = []
+        for name, paths, tk in pk:
+            a = ["--dep", "base:VNUM"] + sum([["--takes", t] for t in tk], [])
+            extra.append((name, a + ["f:755:0:0:@:%s" % p for p in paths]))
+        d = mkbuild("%s/m%s%d" % (b, tag, n), v, kernel=kernel, files={"zup": zup}, extra=extra)
+        if base_x:
+            src = os.path.join(d, "src", "base")
+            py("mkzup.py", "pkg", os.path.join(d, "pkg"), "base", str(v), "0.3", "--group", "base", "--dep", "zup:%d" % v,
+               "d:755:0:0:/bin", "f:755:0:0:%s:/bin/init" % src, "f:755:0:0:%s:/bin/x" % src)
+        return d
+    M1, M2, M3 = 2026110100, 2026110200, 2026110300
+    MARK = b"zup 2 zupset 1"
+    def mrepo(name, *builds):
+        r = os.path.join(out, "mv-" + name)
+        shutil.rmtree(r, ignore_errors=True)
+        rc, msg = 0, ""
+        for i, bd in enumerate(builds):
+            rc, msg = mr("add", r, "test", bd, "--date", "2026110%d" % (i + 1))
+            if rc:
+                break
+        return r, rc, msg
+    def nofiles(r, v):
+        return not any(str(v) in f for f in os.listdir(os.path.join(r, "pool")))
+    old = [("aa", ["/bin/aa"], []), ("bb", ["/bin/bb", "/bin/x"], [])]
+    moved = [("aa", ["/bin/aa", "/bin/x"], []), ("bb", ["/bin/bb"], [])]
+    r, rc, msg = mrepo("sys", mv("s", 1, M1, pk=old), mv("s", 2, M2, zup=MARK, pk=moved))
+    ok("moves: a path from bb to aa with a new system whose zup knows rule M is published", rc == 0, msg)
+    r, rc, msg = mrepo("live", mv("l", 1, M1, pk=old), mv("l", 2, M2, pk=moved))
+    ok("moves: the same move with no new system and a zup without rule M is refused, nothing written",
+       rc != 0 and "has no rule M" in msg and nofiles(r, M2), msg)
+    r, rc, msg = mrepo("livet", mv("t", 1, M1, pk=old), mv("t", 2, M2, pk=[("aa", ["/bin/aa", "/bin/x"], ["bb"]), ("bb", ["/bin/bb"], [])]))
+    ok("moves: ... and published when aa takes bb (an old zup applies takes in any order)", rc == 0, msg)
+    r, rc, msg = mrepo("livem", mv("u", 1, M1, zup=MARK, pk=old), mv("u", 2, M2, zup=MARK, pk=moved))
+    ok("moves: with no new system and the system's zup knowing rule M, published", rc == 0, msg)
+    r, rc, msg = mrepo("dup", mv("d", 1, M1, pk=old), mv("d", 2, M2, zup=MARK, pk=[("aa", ["/bin/aa", "/bin/x"], []), ("bb", ["/bin/bb", "/bin/x"], [])]))
+    ok("moves: a path two packages list is refused", rc != 0 and "is in two packages" in msg and nofiles(r, M2), msg)
+    r, rc, msg = mrepo("gone", mv("g", 1, M1, pk=old), mv("g", 2, M2, zup=MARK, pk=[("aa", ["/bin/aa", "/bin/x", "/bin/bb"], [])]))
+    ok("moves: from a package the release no longer has, without takes: refused",
+       rc != 0 and "no longer has" in msg and "takes bb" in msg, msg)
+    r, rc, msg = mrepo("gonet", mv("h", 1, M1, pk=old), mv("h", 2, M2, zup=MARK, pk=[("aa", ["/bin/aa", "/bin/x", "/bin/bb"], ["bb"])]))
+    ok("moves: ... and published with takes bb", rc == 0, msg)
+    r, rc, msg = mrepo("intobase", mv("i", 1, M1, pk=old), mv("i", 2, M2, zup=MARK, pk=[("aa", ["/bin/aa"], []), ("bb", ["/bin/bb"], [])], base_x=True))
+    ok("moves: from a live package into the base group, the earlier system's zup without rule M: refused",
+       rc != 0 and "into the base group" in msg, msg)
+    r, rc, msg = mrepo("intobasem", mv("j", 1, M1, zup=MARK, pk=old), mv("j", 2, M2, zup=MARK + b"2", pk=[("aa", ["/bin/aa"], []), ("bb", ["/bin/bb"], [])], base_x=True))
+    ok("moves: ... and published when that zup knows rule M", rc == 0, msg)
+    hist2 = [("aa", ["/bin/aa", "/bin/x"], ["bb"]), ("bb", ["/bin/bb"], []), ("cc", ["/bin/cc"], [])]
+    r, rc, msg = mrepo("hist", mv("k", 1, M1, pk=old + [("cc", ["/bin/cc"], [])]), mv("k", 2, M2, pk=hist2),
+                       mv("k", 3, M3, pk=[("aa", ["/bin/aa"], ["bb"]), ("bb", ["/bin/bb"], []), ("cc", ["/bin/cc", "/bin/x"], ["aa"])]))
+    ok("moves: the history counts, not only the previous list: cc takes aa, but a machine two lists behind has bb own it: refused",
+       rc != 0 and "from bb to cc" in msg and nofiles(r, M3), msg)
 
 # ---- the C parser against the Python one ----
 def part_differential(out, core, n):

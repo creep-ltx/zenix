@@ -35,6 +35,7 @@ typedef unsigned short u16;
 #define JOURNAL  DB "/journal"
 #define LOCK     DB "/lock"
 #define RESULT   DB "/result"
+#define STAGE    DB "/stage"
 #define CACHE    "/var/cache/zpkg"
 #define MAXPKG   ZF_MAXPKG
 #define MAXOPS   1024
@@ -357,12 +358,71 @@ static int takes(const struct zf_pkg *k, const char *other)
     for (int i = 0; i < k->ntakes; i++) if (!strcmp(k->takes[i], other)) return 1;
     return 0;
 }
-/* the entry a path had before this package's plan: its own older version's, or (takes, D22 8.4.4) a taken package's */
+/* D22 amendment 3: the update's new versions (rule M: a path changes owner when its owner's new version in the same
+ * update drops it) and the packages of the transaction being planned (rule D: a dropped path is deleted only when no
+ * other package lists it) */
+#define MAXSET 64
+static struct zf_pkg *upd[2 * MAXSET];      /* zup -f's members; at boot the staged ones (/var/lib/zpkg/stage) */
+static int nupd;
+static struct zf_pkg **tx;
+static int ntx;
+/* the paths rule M let move in the whole set's judgement, with the old owner's entry (copied: the database is read
+ * again between members): one whose old owner went first is found unowned, a config file is compared with it */
+struct moved { char *path; struct zf_ent e; };
+static struct moved *mvd;
+static int nmvd, mvcap, judging;
+static void moved_add(const char *path, const struct zf_ent *e)
+{
+    for (int i = 0; i < nmvd; i++) if (!strcmp(mvd[i].path, path)) return;
+    if (nmvd == mvcap) {
+        int nc = mvcap ? mvcap * 2 : 16;
+        struct moved *n = realloc(mvd, (u32)nc * sizeof *n);
+        if (!n) return;                                 /* (only the unowned case then refuses: the safe side) */
+        mvd = n; mvcap = nc;
+    }
+    if (!(mvd[nmvd].path = strdup(path))) return;
+    mvd[nmvd].e = *e;
+    mvd[nmvd].e.path = mvd[nmvd].path;
+    mvd[nmvd].e.target = 0;
+    nmvd++;
+}
+static struct zf_ent *moved_ent(const char *path)
+{
+    for (int i = 0; i < nmvd; i++) if (!strcmp(mvd[i].path, path)) return &mvd[i].e;
+    return 0;
+}
+/* the update holds a new version of package NAME (other than k) that does not list path: 1 */
+static int released(const struct zf_pkg *k, const char *name, const char *path)
+{
+    for (int i = 0; i < nupd; i++)
+        if (upd[i] != k && !strcmp(upd[i]->name, name)) return !zf_find_ent(upd[i], path);
+    return 0;
+}
+static int in_tx(const char *name)
+{
+    for (int i = 0; i < ntx; i++) if (!strcmp(tx[i]->name, name)) return 1;
+    return 0;
+}
+/* rule D: path, which k's new version no longer lists, is listed by another package: one of this transaction's new
+ * ones, or an installed one this transaction does not replace */
+static int listed_elsewhere(const struct zf_pkg *k, const char *path)
+{
+    struct zf_ent *x;
+    for (int i = 0; i < ntx; i++)
+        if (tx[i] != k && (x = zf_find_ent(tx[i], path)) && x->kind != 'd') return 1;
+    for (int i = 0; i < ndb; i++)
+        if (strcmp(db[i]->name, k->name) && !in_tx(db[i]->name) && (x = zf_find_ent(db[i], path)) && x->kind != 'd') return 1;
+    return 0;
+}
+/* the entry a path had before this package's plan: its own older version's, or (takes, D22 8.4.4) a taken package's,
+ * or (rule M) the installed entry of the package it moves from */
 static struct zf_ent *was_ent(struct zf_pkg *k, struct zf_pkg *old, const char *path)
 {
     struct zf_ent *e = zf_find_ent(old, path);
     for (int t = 0; !e && t < k->ntakes; t++) e = zf_find_ent(installed(k->takes[t]), path);
-    return e;
+    for (int i = 0; !e && i < ndb; i++)
+        if (db[i] != old && strcmp(db[i]->name, k->name) && (e = zf_find_ent(db[i], path)) && e->kind == 'd') e = 0;
+    return e ? e : moved_ent(path);
 }
 static int plan_pkg(struct zf_pkg *k)
 {
@@ -424,6 +484,7 @@ static int plan_pkg(struct zf_pkg *k)
         struct zf_ent *e = &old->ent[i];
         struct ustat st;
         if (zf_find_ent(k, e->path) || sys_lstat(e->path, &st) < 0) continue;
+        if (e->kind != 'd' && listed_elsewhere(k, e->path)) continue;     /* rule D: it moved to another package */
         if (e->kind == 'f' && (st.mode & S_IFMT) == S_IFREG) { if (!add_op('D', e->path)) return -ENOMEM; }
         else if (e->kind == 'l' && (st.mode & S_IFMT) == S_IFLNK) {
             char cur[PMAX];
@@ -1150,6 +1211,28 @@ static int rollback(u32 v)
     return 0;
 }
 
+/* ---- the stage file (D22 amendment 3): what zpkg -Syu fetched to install right after the system ----
+ * "zpkgstage 1", "system VNUM", then zpkg's own lines; init runs zpkg --staged when it exists */
+static const char STAGE_HDR[] = "zpkgstage 1\n";
+/* after a system install: a stage file for this system, so that init runs zpkg --staged (an older zpkg wrote the
+ * system and no stage file: what it fetched is installed all the same), when zpkg and a stored list are here. One
+ * for another system (an older update's) is replaced */
+static void stage_mark(u32 v)
+{
+    struct ustat st;
+    char b[48];
+    u32 len;
+    int n = snprintf(b, sizeof b, "%ssystem %u\n", STAGE_HDR, v);
+    char *t = zslurp(STAGE, 1u << 16, &len);
+    int mine = t && len >= (u32)n && !memcmp(t, b, (u32)n);
+    free(t);
+    if (mine || sys_stat("/bin/zpkg", &st) < 0 || sys_stat(DB "/sync", &st) < 0) return;
+    int wasclean = fs_mark(1) == 1;
+    if (write_file(STAGE ".new", b, (u32)n) == 0) sys_rename(STAGE ".new", STAGE);
+    sys_sync();
+    if (wasclean) fs_mark(0);
+}
+
 /* ---- the update ---- */
 static int dep_ok(struct zf_bundle *b, const char *name, u32 v)
 {
@@ -1201,14 +1284,24 @@ static int install(struct zf_bundle *b, u32 kvnum, int stage2)
         for (int e = 0; e < todo[i]->nent; e++) {
             struct zf_ent *x, *me = &todo[i]->ent[e];
             if (me->kind == 'd') continue;
+            for (int q = 0; q < i; q++)
+                if ((x = zf_find_ent(todo[q], me->path)) && x->kind != 'd') {
+                    say("%s is in two packages of the bundle (%s and %s): refused", me->path, todo[q]->name, todo[i]->name);
+                    return -EEXIST;
+                }
             for (int j = 0; j < ndb; j++) {
                 int inb = 0;
                 for (int q = 0; q < b->npkg; q++) inb |= !strcmp(b->pk[q].name, db[j]->name);
                 if (inb || takes(todo[i], db[j]->name) || !(x = zf_find_ent(db[j], me->path)) || x->kind == 'd') continue;
+                /* rule M at the restart: the system's package takes a path from a live package (its new version,
+                 * staged, no longer lists it; both list it until then, and rule D keeps the file). Never a system
+                 * refused for a live package's sake (review of amendment 3) */
+                if (!db[j]->group || strcmp(db[j]->group, "base")) continue;
                 say("%s belongs to package %s, which this bundle does not carry: refused", me->path, db[j]->name);
                 return -EEXIST;
             }
         }
+    tx = todo; ntx = ntodo;                             /* rule D across the bundle's packages */
     target_v = b->vnum;
     set_prevdir(target_v);
     tnum = 1;
@@ -1226,6 +1319,7 @@ static int install(struct zf_bundle *b, u32 kvnum, int stage2)
         struct zf_pkg *z[1];
         for (int i = 0; i < ntodo; i++) if (!strcmp(todo[i]->name, "zup")) z[0] = todo[i];
         nops = 0; nkept = 0;
+        tx = z; ntx = 1;
         r = plan_pkg(z[0]);
         if (r) return r;
         say("installing zup %u first", z[0]->vnum);
@@ -1330,11 +1424,15 @@ static int paths_ok(struct zf_pkg *k)
             if (db[j] == old || !(x = zf_find_ent(db[j], e->path))) continue;
             if ((x->kind == 'd') != (e->kind == 'd')) { say("%s: a directory in one package and not in %s: refused", e->path, db[j]->name); return -EEXIST; }
             if (x->kind == 'd') continue;
-            if (!takes(k, db[j]->name)) { say("%s belongs to package %s: refused", e->path, db[j]->name); return -EEXIST; }
-            mine = 1;
+            if (!takes(k, db[j]->name) && !released(k, db[j]->name, e->path)) {
+                say("%s belongs to package %s, and the update does not move it: refused", e->path, db[j]->name);
+                return -EEXIST;
+            }
+            if (judging && !takes(k, db[j]->name)) moved_add(e->path, x);
+            mine = 1;                                   /* taken, or moved by this update (rule M) */
         }
         struct ustat st;
-        if (!mine && e->kind != 'd' && sys_lstat(e->path, &st) == 0) {
+        if (!mine && e->kind != 'd' && sys_lstat(e->path, &st) == 0 && !moved_ent(e->path)) {   /* (its old owner went first) */
             say("%s exists and belongs to no package: refused (move it away first)", e->path);
             return -EEXIST;
         }
@@ -1343,7 +1441,7 @@ static int paths_ok(struct zf_pkg *k)
 }
 /* the file's package bundle (D22 3.1: no kernel, one package), read without holding it in memory: the header and
  * table, the manifest (copied: kept as is for the database, and parsed), the tgz's SHA-256 a piece at a time */
-static int read_pkgfile(const char *file, struct zf_bundle *b, struct zf_pkg *k)
+static int read_pkgfile(const char *file, struct zf_bundle *b, struct zf_pkg *k, int shatgz)
 {
     struct ustat st;
     u8 hdr[ZF_HDR + 2 * ZF_TOCE];
@@ -1397,7 +1495,7 @@ static int read_pkgfile(const char *file, struct zf_bundle *b, struct zf_pkg *k)
     struct sha256 c;                                    /* the tgz: its SHA-256 now, inflated later (a second pass) */
     sha256_init(&c);
     if (sys_lseek(fd, (int)toff, 0) < 0) { say("%s: cannot read it", file); r = -EIO; goto out; }
-    for (u32 at = 0; at < tlen; ) {
+    for (u32 at = 0; shatgz && at < tlen; ) {
         u32 want = tlen - at < sizeof inbuf ? tlen - at : sizeof inbuf;
         int n = sys_read(fd, inbuf, want);
         if (n != (int)want) { say("%s: cannot read it", file); r = -EIO; goto out; }
@@ -1405,7 +1503,7 @@ static int read_pkgfile(const char *file, struct zf_bundle *b, struct zf_pkg *k)
         at += want;
     }
     sha256_final(&c, h);
-    if (memcmp(h, tsha, 32)) { say("pkg/%s.tgz: SHA-256 does not match (the bundle is damaged)", pn); goto out; }
+    if (shatgz && memcmp(h, tsha, 32)) { say("pkg/%s.tgz: SHA-256 does not match (the bundle is damaged)", pn); goto out; }
     k->tgz = 0; k->tgzlen = tlen;
     tgzfd = fd; tgzoff = toff;
     return 0;
@@ -1424,50 +1522,113 @@ static int live_begin(const char *name, u32 v)
     nops = 0; nkept = 0;
     return 0;
 }
-static int install_file(const char *file, int down, u32 effbase)
+/* one member of zup -f's set judged against the installed packages and the members before it (set, i): 0, 1 (this
+ * version is installed already), or -errno (said) */
+static int judge(struct zf_pkg *k, u32 bvnum, u32 bminv, int down, u32 effbase, struct zf_pkg **set, int i)
 {
-    static struct zf_bundle b;
-    static struct zf_pkg k;
-    int r = read_pkgfile(file, &b, &k);
-    b.p = 0;                                            /* (read_pkgfile's header buffer is gone) */
-    if (r) return r;
-    struct zf_pkg *old = installed(k.name);
-    installed_all();
-    if (dberr) { say("the package database cannot be read: nothing changed"); return -EIO; }
-    if (b.vnum != k.vnum) { say("package %s: the bundle says version %u, its manifest %u: refused", k.name, b.vnum, k.vnum); return -EINVAL; }
-    if ((r = live_refused(&k, "changes"))) return r;
-    for (int t = 0; t < k.ntakes; t++) {
-        struct zf_pkg *ot = installed(k.takes[t]);
-        if (base_name(k.takes[t]) || (ot && ot->group && !strcmp(ot->group, "base"))) {
-            say("%s takes %s, a base-group package: refused", k.name, k.takes[t]);
+    int r;
+    struct zf_pkg *old = installed(k->name);
+    if (bvnum != k->vnum) { say("package %s: the bundle says version %u, its manifest %u: refused", k->name, bvnum, k->vnum); return -EINVAL; }
+    if ((r = live_refused(k, "changes"))) return r;
+    for (int t = 0; t < k->ntakes; t++) {
+        struct zf_pkg *ot = installed(k->takes[t]);
+        if (base_name(k->takes[t]) || (ot && ot->group && !strcmp(ot->group, "base"))) {
+            say("%s takes %s, a base-group package: refused", k->name, k->takes[t]);
             return -EPERM;
         }
         if (ot && (r = live_refused(ot, "is taken"))) return r;
     }
-    if (old && old->vnum == k.vnum) { say("%s %u is installed already: nothing to do", k.name, k.vnum); return 1; }
-    if (old && old->vnum > k.vnum && !down) {
-        say("%s %u is older than the installed %u: refused (zpkg --back asks for an older one)", k.name, k.vnum, old->vnum);
+    for (int j = 0; j < i; j++)
+        if (!strcmp(set[j]->name, k->name)) { say("package %s is given twice: refused", k->name); return -EINVAL; }
+    if (old && old->vnum == k->vnum) { say("%s %u is installed already: nothing to do", k->name, k->vnum); return 1; }
+    if (old && old->vnum > k->vnum && !down) {
+        say("%s %u is older than the installed %u: refused (zpkg --back asks for an older one)", k->name, k->vnum, old->vnum);
         return -EINVAL;
     }
-    u32 minv = b.minv;                                  /* the header's minimum or its depends base, the larger */
-    for (int d = 0; d < k.ndep; d++) if (!strcmp(k.dep[d], "base") && k.depv[d] > minv) minv = k.depv[d];
-    if (minv > effbase) { say("%s needs base %u or newer, the system is %u: refused", k.name, minv, effbase); return -EINVAL; }
-    for (int i = 0; old && old->vnum > k.vnum && i < ndb; i++)     /* a downgrade: what needs the newer one */
-        for (int d = 0; db[i] != old && d < db[i]->ndep; d++)
-            if (!strcmp(db[i]->dep[d], k.name) && db[i]->depv[d] > k.vnum) {
-                say("%s needs %s %u or newer: the downgrade to %u is refused", db[i]->name, k.name, db[i]->depv[d], k.vnum);
+    u32 minv = bminv;                                   /* the header's minimum or its depends base, the larger */
+    for (int d = 0; d < k->ndep; d++) if (!strcmp(k->dep[d], "base") && k->depv[d] > minv) minv = k->depv[d];
+    if (minv > effbase) { say("%s needs base %u or newer, the system is %u: refused", k->name, minv, effbase); return -EINVAL; }
+    for (int q = 0; old && old->vnum > k->vnum && q < ndb; q++)    /* a downgrade: what needs the newer one */
+        for (int d = 0; db[q] != old && d < db[q]->ndep; d++)
+            if (!strcmp(db[q]->dep[d], k->name) && db[q]->depv[d] > k->vnum) {
+                say("%s needs %s %u or newer: the downgrade to %u is refused", db[q]->name, k->name, db[q]->depv[d], k->vnum);
                 return -EPERM;
             }
-    for (int d = 0; d < k.ndep; d++)
-        if (!dep_ok(0, k.dep[d], k.depv[d])) { say("%s needs %s %u or newer: refused", k.name, k.dep[d], k.depv[d]); return -EINVAL; }
-    if ((r = paths_ok(&k))) return r;
-    live_begin(k.name, k.vnum);
-    if ((r = plan_pkg(&k)) || (r = plan_takes(&k)) || (r = space_ok())) return r;
-    struct zf_pkg *list[1] = { &k };
-    say("installing %s %u (%s): %d changes", k.name, k.vnum, k.vstr, nops);
-    if ((r = run_transaction(list, 1))) { say("the install of %s failed (%d) and was rolled back", k.name, r); return r; }
-    say("installed %s %s (%u)%s%s%s", k.name, k.vstr, k.vnum, nkept ? "; kept your " : "", nkept ? kept[0] : "",
-        nkept ? (nkept > 1 ? " and others (the new ones: .new)" : " (the new one: .new)") : "");
+    for (int d = 0; d < k->ndep; d++) {                 /* met by what is installed, or by a member before this one */
+        int met = dep_ok(0, k->dep[d], k->depv[d]);
+        for (int j = 0; !met && j < i; j++) met = !strcmp(set[j]->name, k->dep[d]) && set[j]->vnum >= k->depv[d];
+        if (!met) { say("%s needs %s %u or newer: refused", k->name, k->dep[d], k->depv[d]); return -EINVAL; }
+    }
+    for (int e = 0; e < k->nent; e++) {                 /* one path, one package of the update */
+        struct zf_ent *x, *me = &k->ent[e];
+        if (me->kind == 'd') continue;
+        for (int j = 0; j < i; j++)
+            if ((x = zf_find_ent(set[j], me->path)) && x->kind != 'd') {
+                say("%s is in two packages of the update (%s and %s): refused", me->path, set[j]->name, k->name);
+                return -EEXIST;
+            }
+    }
+    return paths_ok(k);
+}
+/* zup -f FILE...: the packages of one update (D22 amendment 3). All of them are judged before the first change (rule M
+ * needs the whole set: a path may change owner when its owner's new version here drops it); then each is installed as
+ * a live transaction of its own, in the order given (zpkg's: dependencies first), streamed from its file */
+static int install_set(char **files, int n, int down, u32 effbase)
+{
+    static struct zf_bundle b;
+    struct zf_pkg *set[MAXSET];
+    u32 bv[MAXSET], bm[MAXSET];
+    int skip[MAXSET], r = 0, todo = 0;
+    if (n > MAXSET) { say("more than %d packages in one call: refused", MAXSET); return -E2BIG; }
+    installed_all();
+    if (dberr) { say("the package database cannot be read: nothing changed"); return -EIO; }
+    for (int i = 0; i < n; i++) {                       /* every header and manifest first (the tgz's SHA-256 too) */
+        if (!(set[i] = calloc(1, sizeof *set[i]))) { say("out of memory"); return -ENOMEM; }
+        r = read_pkgfile(files[i], &b, set[i], 1);
+        b.p = 0;                                        /* (read_pkgfile's header buffer is gone) */
+        if (tgzfd >= 0) { sys_close(tgzfd); tgzfd = -1; }
+        if (r) return r;
+        bv[i] = b.vnum; bm[i] = b.minv;
+        upd[nupd++] = set[i];
+    }
+    judging = 1;
+    for (int i = 0; i < n; i++) {
+        if ((r = judge(set[i], bv[i], bm[i], down, effbase, set, i)) < 0) {
+            if (n > 1) say("nothing installed (%d packages given)", n);
+            return r;
+        }
+        skip[i] = r == 1;
+        todo += !skip[i];
+    }
+    judging = 0;
+    if (!todo) return 1;
+    for (int i = 0; i < n; i++) {
+        static struct zf_pkg k;
+        if (skip[i]) continue;
+        db_reset();                                     /* what the members before this one changed */
+        installed_all();
+        if (dberr) { say("the package database cannot be read: stopped"); return -EIO; }
+        r = read_pkgfile(files[i], &b, &k, 0);          /* (its tgz's SHA-256 was checked above; each file's is again) */
+        b.p = 0;
+        if (r) return r;
+        if (k.manlen != set[i]->manlen || memcmp(k.man, set[i]->man, k.manlen)) {
+            say("%s changed while zup read it: stopped", files[i]);
+            return -EIO;
+        }
+        struct zf_pkg *list[1] = { &k };
+        tx = list; ntx = 1;
+        if ((r = paths_ok(&k))) return r;
+        live_begin(k.name, k.vnum);
+        if ((r = plan_pkg(&k)) || (r = plan_takes(&k)) || (r = space_ok())) return r;
+        say("installing %s %u (%s): %d changes", k.name, k.vnum, k.vstr, nops);
+        if ((r = run_transaction(list, 1))) { say("the install of %s failed (%d) and was rolled back", k.name, r); return r; }
+        say("installed %s %s (%u)%s%s%s", k.name, k.vstr, k.vnum, nkept ? "; kept your " : "", nkept ? kept[0] : "",
+            nkept ? (nkept > 1 ? " and others (the new ones: .new)" : " (the new one: .new)") : "");
+        if (tgzfd >= 0) { sys_close(tgzfd); tgzfd = -1; }
+        free((void *)k.man);
+        zf_pkg_free(&k);
+        tx = 0; ntx = 0;
+    }
     return 0;
 }
 static int remove_pkg(const char *name, int nosave)
@@ -1526,18 +1687,19 @@ static int list(void)
     return 0;
 }
 
-static const char USAGE[] = "usage: zup [-l]          (boot runs zup at every start; see man zup)\n"
-                            "       zup -f FILE [-d]  install one package file (zpkg runs this)\n"
-                            "       zup -r NAME [-n]  remove one package\n";
+static const char USAGE[] = "usage: zup [-l]             (boot runs zup at every start; see man zup)\n"
+                            "       zup -f FILE... [-d]  install the package files of one update (zpkg runs this)\n"
+                            "       zup -r NAME [-n]     remove one package\n";
+/* what tools/mkrepo.py looks for in a system's /sbin/zup: it knows rule M (D22 amendment 3) */
+static const char ZUPSET[] = "zupset 1";
 static int usage(void) { zusage(USAGE); }
 static int live_main(int argc, char **argv)            /* zup -f FILE [-d], zup -r NAME [-n] */
 {
-    int f = !strcmp(argv[1], "-f"), opt = 0;
-    if (argc < 3 || argc > 4) return usage();
-    if (argc == 4) {
-        if (strcmp(argv[3], f ? "-d" : "-n")) return usage();
-        opt = 1;
-    }
+    int f = !strcmp(argv[1], "-f"), opt = 0, nf = argc - 2;
+    if (argc < 3 || (!f && argc > 4)) return usage();
+    if (!strcmp(argv[argc - 1], f ? "-d" : "-n")) { opt = 1; nf--; }
+    if (nf < 1 || (!f && nf != 1)) return usage();
+    for (int i = 2; i < 2 + nf; i++) if (argv[i][0] == '-') return usage();
     if (sys_getuid() != 0) { dprintf(1, "zup: only root installs or removes packages\n"); return 1; }
     signal(SIGINT, SIG_IGN); signal(SIGHUP, SIG_IGN); signal(SIGTERM, SIG_IGN);    /* never ended or stopped */
     signal(SIGQUIT, SIG_IGN); signal(SIGTSTP, SIG_IGN);                            /* half-way */
@@ -1565,7 +1727,7 @@ static int live_main(int argc, char **argv)            /* zup -f FILE [-d], zup 
     if (r) say("nothing done: check the root (fsck.ext2) first");
     else {
         u32 base = base_version(), eff = base < u.kvnum ? base : u.kvnum;
-        r = f ? install_file(argv[2], opt, eff) : remove_pkg(argv[2], opt);
+        r = f ? install_set(argv + 2, nf, opt, eff) : remove_pkg(argv[2], opt);
     }
     lock_drop();
     return r < 0;
@@ -1574,6 +1736,7 @@ static int live_main(int argc, char **argv)            /* zup -f FILE [-d], zup 
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
+    (void)*(volatile const char *)ZUPSET;   /* kept in the binary (the linker drops what nothing reads) */
     signal(SIGPIPE, SIG_IGN);           /* DESIGN D16 rule 11: `zup | less` and quitting less never end an update half-way */
     sys_umask(022);                     /* not the caller's (sudo keeps it): no file of an install half-way is
                                          * writable by others (audit 2026-11-14 U1) */
@@ -1613,6 +1776,7 @@ int main(int argc, char **argv)
             "the installed base is newer than the kernel", pv);
         int r = rollback(pv);
         if (r == 0) snprintf(result, sizeof result, "zup: rolled back to the version before %u", pv);
+        if (r == 0) sys_unlink(STAGE);                  /* what waited for the newer system waits no more */
         else { snprintf(result, sizeof result, "zup: the rollback to the version before %u failed (%d)", pv, r); failed = 1; }
         say("%s", result + 5);
         save_result();
@@ -1631,6 +1795,7 @@ int main(int argc, char **argv)
         failed = 1;
     }
     sys_update(UPD_NOTE, r < 0 ? UPDNOTE_FAILED : UPDNOTE_DONE, b.vnum);
+    if (r == 0) stage_mark(b.vnum);                     /* boot runs zpkg --staged next (D22 amendment 3) */
     save_result();
     lock_drop();
     return failed;

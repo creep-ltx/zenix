@@ -23,9 +23,9 @@ DESCRIPTION
                          copy the system from AmigaOS: not needed
         zpkg-new -Syu    writes the system update onto the boot
                          partition (zpkg(8), SYSTEM UPDATES)
-        reboot           zenixboot installs it
-        zpkg -Syu        after the restart: the packages that waited
-                         for the new system; from now on /bin/zpkg
+        reboot           zenixboot installs it, and the packages
+                         that waited for it are installed at the same
+                         start (zpkg --staged); from now on /bin/zpkg
                          writes system updates itself
 
 NOTES

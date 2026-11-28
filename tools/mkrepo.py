@@ -443,6 +443,19 @@ def add(repo, channel, build, opts):
                 if masked_manifest(old_sys["pkg/%s.manifest" % n], True, base_names) != \
                         masked_manifest(man[n], True, base_names):
                     base_changed = True
+    # moved paths (D22 amendment 3), before anything is written: what machines install now against the history
+    will = set(base_names) if base_changed else set()
+    for n in names:
+        ob = old["pkgs"].get(n) if old else None
+        if n in base_names:
+            continue
+        if ob is not None and ob["group"] is None and ob["file"]:
+            _, op = pool_bundle(repo, ob["file"]["name"])
+            if masked_manifest(op["pkg/%s.manifest" % n], False, base_names) == masked_manifest(man[n], False, base_names):
+                continue
+        will.add(n)
+    new_m = ("zup" in tgz and RULE_M in tar_member(tgz["zup"], "sbin/zup")) if base_changed else zup_has_rule_m(old_sys)
+    check_moves(repo, chdir_of(repo, channel), {n: m[n] for n in names}, will, new_m)
     pkgs = {}
     if base_changed:
         if old is not None and bv <= old["system"]["vnum"]:
@@ -523,6 +536,103 @@ def add(repo, channel, build, opts):
     publish(repo, channel, {"channel": channel, "system": system, "systemz": systemz, "pkgs": pkgs}, old, opts)
 
 
+# ---- moved files (D22 amendment 3): every path's owner against the channel's history ----
+RULE_M = b"zupset 1"                    # in a system's /sbin/zup: it knows rule M (user/zup.c)
+_bundles = {}
+
+
+def _pool(repo, fname):
+    if fname not in _bundles:
+        p = os.path.join(repo, "pool", fname)
+        _bundles[fname] = pool_bundle(repo, fname)[1] if os.path.exists(p) else None
+    return _bundles[fname]
+
+
+def tar_member(tgzdata, tail):
+    """the bytes of the member of a package's tgz whose name ends in tail, or b\"\" """
+    import gzip
+    import io
+    import tarfile
+    try:
+        tar = tarfile.open(fileobj=io.BytesIO(gzip.decompress(tgzdata)))
+        for mem in tar.getmembers():
+            if mem.name.rstrip("/").endswith(tail):
+                return tar.extractfile(mem).read()
+    except (OSError, tarfile.TarError, EOFError):
+        pass
+    return b""
+
+
+def zup_has_rule_m(sysparts):
+    """the system bundle's zup package holds a /sbin/zup that knows rule M"""
+    return bool(sysparts) and "pkg/zup.tgz" in sysparts and RULE_M in tar_member(sysparts["pkg/zup.tgz"], "sbin/zup")
+
+
+def owners(manifests):
+    """{path: package} of manifests {name: parsed}; the paths two packages list -> (owners, [(path, a, b)])"""
+    own, dup = {}, []
+    for n in sorted(manifests):
+        for e in manifests[n]["entries"]:
+            if e[0] == "d":
+                continue
+            if e[6] in own and own[e[6]] != n:
+                dup.append((e[6], own[e[6]], n))
+            own[e[6]] = n
+    return own, dup
+
+
+def list_state(repo, ix):
+    """one earlier list: (owners, base-group names, its system's zup knows rule M); pruned files are left out"""
+    ms, base = {}, set()
+    sysb = _pool(repo, ix["system"]["file"])
+    for k, v in (sysb or {}).items():
+        if k.startswith("pkg/") and k.endswith(".manifest"):
+            m = mkzup.parse_manifest(v)
+            ms[m["name"]] = m
+            base.add(m["name"])
+    for n, p in ix["pkgs"].items():
+        if p["file"] and n not in ms:
+            b = _pool(repo, p["file"]["name"])
+            if b and "pkg/%s.manifest" % n in b:
+                ms[n] = mkzup.parse_manifest(b["pkg/%s.manifest" % n])
+    return owners(ms)[0], base, zup_has_rule_m(sysb)
+
+
+def check_moves(repo, d, new, changed, new_m):
+    """refuse a release whose moved paths zup could not apply (D22 amendment 3). d: the channel's folder (its earlier
+    lists are the history), new: {name: parsed manifest} of the new release, changed: the names whose new version
+    machines will install, new_m: the zup that installs them (the new list's system's) knows rule M"""
+    own, dup = owners(new)
+    if dup:
+        die("%s is in two packages (%s and %s): one path, one package" % dup[0])
+    seen = set()
+    for s in (serials(d) if os.path.isdir(d) else []):
+        try:
+            ix = parse_index(open(os.path.join(d, "index-%d" % s), "rb").read())
+        except (Bad, OSError):
+            continue
+        old_own, old_base, old_m = list_state(repo, ix)
+        for p, k in own.items():
+            o = old_own.get(p)
+            if o is None or o == k or k not in changed or (p, o, k, old_m) in seen:
+                continue
+            seen.add((p, o, k, old_m))
+            kbase = new[k]["group"] == mkzup.BASE_GROUP
+            if o not in new:
+                if o in old_base:
+                    die("%s moves to %s from %s, a base-group package the release no longer has: zup cannot apply it" % (p, k, o))
+                if o not in new[k]["takes"]:
+                    die("%s moves to %s from %s, which the release no longer has: give %s \"takes %s\" (tools/mkzup.py "
+                        "FAMILY_TAKES)" % (p, k, o, k, o))
+            elif kbase and o not in old_base:
+                if not old_m:
+                    die("%s moves into the base group (%s) from %s, and the system of list %d has a zup without rule M "
+                        "(D22 amendment 3): its restart would refuse the system" % (p, k, o, s))
+            elif not new_m and (kbase or o not in new[k]["takes"]):
+                die("%s moves from %s to %s, and the zup that installs it has no rule M (D22 amendment 3): give %s "
+                    "\"takes %s\", or publish it with a new system" % (p, o, k, k, o))
+
+
 def promote(repo, src, dst, opts):
     check_key(dst, opts["key"])
     if (src in RELEASE) != (dst in RELEASE):
@@ -531,6 +641,19 @@ def promote(repo, src, dst, opts):
     if ix is None:
         die("%s has no list" % src)
     _, old = current(repo, dst)
+    new_m = list_state(repo, ix)[2]
+    ms = {}                                             # the promoted list's manifests, against the target's history
+    sysb = _pool(repo, ix["system"]["file"]) or {}
+    for k, v in sysb.items():
+        if k.startswith("pkg/") and k.endswith(".manifest"):
+            mm = mkzup.parse_manifest(v)
+            ms[mm["name"]] = mm
+    for n, p in ix["pkgs"].items():
+        b = _pool(repo, p["file"]["name"]) if p["file"] else None
+        if b and "pkg/%s.manifest" % n in b:
+            ms[n] = mkzup.parse_manifest(b["pkg/%s.manifest" % n])
+    changed = {n for n, p in ix["pkgs"].items() if old is None or n not in old["pkgs"] or old["pkgs"][n]["vnum"] != p["vnum"]}
+    check_moves(repo, chdir_of(repo, dst), ms, changed, new_m)
     publish(repo, dst, {"channel": dst, "system": ix["system"], "systemz": ix.get("systemz"), "pkgs": ix["pkgs"]}, old, opts)
 
 

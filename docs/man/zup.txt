@@ -6,7 +6,7 @@ NAME
 SYNOPSIS
     zup
     zup -l
-    zup -f FILE [-d]
+    zup -f FILE... [-d]
     zup -r NAME [-n]
 
 DESCRIPTION
@@ -37,7 +37,12 @@ DESCRIPTION
        changes nothing. Packages whose version is
        installed already are skipped;
        if all are, zup says so and does nothing. A newer zup is installed
-       first, on its own, and then runs for the rest.
+       first, on its own, and then runs for the rest. A path the bundle's
+       packages take from a package outside the system (a file moving
+       into the base group) is theirs; both list it until that package's
+       new version, installed right after, drops it. After a system
+       install zup leaves /var/lib/zpkg/stage for that system, and init
+       runs zpkg --staged to install what waited for it (zpkg(8)).
 
     An install is one transaction: the journal is written and synced
     first, the root is marked "needs a check" (ext2), every file that is
@@ -65,10 +70,16 @@ DESCRIPTION
     brings the same version as before, nothing is written or said. One
     the owner deleted is not brought back.
 
-    One package at a time (zpkg(8) runs these; DESIGN D22): zup -f
-    installs one package file (a bundle holding one package and no
-    kernel) and zup -r removes one package, each as one transaction of
-    its own, with the same journal, checks and power-cut safety. They are
+    The packages of an update (zpkg(8) runs these; DESIGN D22): zup -f
+    installs package files (each a bundle holding one package and no
+    kernel) and zup -r removes one package. zup -f reads and judges all
+    the files it is given before the first change, then installs each
+    as one transaction of its own, in the order given, with the same
+    journal, checks and power-cut safety; a refusal of one changes
+    nothing at all. A path that moves between two packages of the same
+    call (the old owner's new version no longer lists it) changes owner,
+    in either order; a file a package no longer lists is deleted only
+    when no other package lists it. They are
     "live": the files they replace are kept in /var/cache/zpkg/live/
     only until the commit, and they never touch a prev set, so the
     system's way back ("Zenix (previous)") stays whole. zup refuses, and
@@ -96,6 +107,10 @@ DESCRIPTION
     package listed are removed when empty and no other package lists them.
     Ctrl-C, hangups and kill's TERM are ignored while zup works. The file
     is read twice, never held in memory: its SHA-256 first, then unpacked.
+    After "Zenix (previous)" the packages installed with the newer system
+    stay as they are (they keep no undo record); a file that had moved
+    into the base group stays on the disk with no package listing it,
+    and the next package that lists it is refused until it is moved away.
 
     boot(8) runs zup at every start, after the root is mounted and before
     anything else. The result is one line in /var/lib/zpkg/result, which
@@ -105,8 +120,10 @@ DESCRIPTION
 OPTIONS
     -l      list the installed packages and their versions, and whether
             a previous version is kept
-    -f FILE install the one package in FILE (zpkg checks its signature
-            first; zup checks every SHA-256 again)
+    -f FILE...
+            install the packages in these files, judged as one update
+            (zpkg checks their signatures first; zup checks every SHA-256
+            again)
     -d      with -f: an older version too (zpkg --back)
     -r NAME remove the package NAME
     -n      with -r: a changed config file is deleted, not kept as .save
@@ -116,6 +133,7 @@ FILES
     /var/lib/zpkg/NAME.manifest the installed packages (plain text)
     /var/lib/zpkg/journal       an install in progress
     /var/lib/zpkg/result        the last result, until it was seen
+    /var/lib/zpkg/stage         what waits for the system just installed
     /var/cache/zpkg/prev-V/     the files the install of V replaced
     /var/cache/zpkg/live/       the files -f or -r replaced, until the commit
     /var/lib/zpkg/lock          the pid of the zup or zpkg that changes

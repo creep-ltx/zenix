@@ -136,7 +136,7 @@ static int visit(struct rs *r, const struct zp_pkg *p, int asdep, const char **w
                 return st;
             if (st) {
                 waits = 1;
-                ww = "waits for the system update (zpkg -Syu after the restart)";
+                ww = "waits for the new system (zpkg -Syu, then one restart)";
             }
             continue;
         }

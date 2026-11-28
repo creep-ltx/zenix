@@ -49,6 +49,9 @@ PYEOF
 python3 -c 'import sys; d = open(sys.argv[1], "rb").read(); assert d.count(b"hello from pid") == 1
 open(sys.argv[2], "wb").write(d.replace(b"hello from pid", b"HELLO from pid"))' $BD/hello.zx $OUT/hello2
 python3 tools/mkzup.py repack $OUT/b2/pkg zenix-tests /bin/hello=$OUT/hello2 >/dev/null || { echo "FAIL repack"; exit 1; }
+# a file moving between two installed packages with no new system (D22 amendment 3): -Syu installs both live, zup
+# judging them as one update (rule M), whatever their order
+python3 tools/mkzup.py move $OUT/b2/pkg /bin/rev textutils coreutils >/dev/null || { echo "FAIL move"; exit 1; }
 head -c 300000 /dev/urandom >$OUT/extradata; printf 'extra: a test package\n' >$OUT/extrareadme
 python3 tools/mkzup.py pkg $OUT/b2/pkg extralib $V2 0.2 --dep base:$V2 --desc "a test library for zpkg-test, its words running on past the end of lines" \
     d:755:0:0:/usr d:755:0:0:/usr/share d:755:0:0:/usr/share/extralib f:644:0:0:$OUT/extradata:/usr/share/extralib/data >/dev/null &&
@@ -119,7 +122,7 @@ echo ==qo; zpkg -Qo /usr/share/extra/readme /bin/ls /nothing; echo qo=$?
 echo ==ql; zpkg -Ql extra; echo ql=$?
 echo ==syu; spin 1000000 > /dev/null &
 sh -c 'sleep 6; free' > /tmp/free-during.txt &
-zpkg -Syu; echo syu=$?; hello | head -1; zpkg -Q zenix-tests; ps | grep -c spin; kill %1
+zpkg -Syu; echo syu=$?; hello | head -1; zpkg -Q zenix-tests; ps | grep -c spin; kill %1; zpkg -Qo /bin/rev; echo abc | rev
 echo ==back; zpkg --back zenix-tests --yes; echo back=$?; hello | head -1; zpkg -Q zenix-tests
 echo ==rns; zpkg -Rns extra; echo rns=$?; zpkg -Q extralib; echo q=$?; ls /usr/share/extra; cat /var/lib/zpkg/deps
 echo ==sc; zpkg -Sc; echo sc=$?; ls /var/cache/zpkg/pkg
@@ -205,6 +208,8 @@ if full:
     else:
         check(st("syu") == 0 and "HELLO from pid" in w and "spin (pid" in w and "still runs the old version" in w,
               "-Syu: zenix-tests updated (hello says HELLO), spin named as still running the old version", w)
+        check("/bin/rev is owned by coreutils" in w and re.search(r"^cba$", w, re.M) and "refused" not in w,
+              "-Syu: /bin/rev moved from textutils to coreutils by the update itself (no new system, no refusal)", w)
         w = sec("back")
         check(st("back") == 0 and re.search(r"^hello from pid", w, re.M) and "go back to" in w, "--back: the cached older zenix-tests put back", w)
     w = sec("rns")

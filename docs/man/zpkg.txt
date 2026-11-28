@@ -12,14 +12,22 @@ SYNOPSIS
     zpkg -U FILE...
     zpkg --back NAME [--yes]
     zpkg --fetch DIR [--zfs]
+    zpkg --staged
     options: --snapshot NAME  --ignore-expiry  --reset-serial CHANNEL
              --ram  -q  --all
 
 DESCRIPTION
     zpkg keeps Zenix's programs up to date from a package repository on
     a web server: plain files, signed with the owner's key (DESIGN D22).
-    It fetches and checks; /sbin/zup installs, one package at a time,
-    each as a transaction a power cut cannot leave half done (zup(8)).
+    It fetches and checks; /sbin/zup installs, judging all the packages
+    of an update together and then installing each as a transaction a
+    power cut cannot leave half done (zup(8)).
+
+    To bring the machine up to date:
+        zpkg -Syu       everything is fetched and checked
+        reboot          only when zpkg asks for it (a new system)
+    and that is all: after the restart everything is current and
+    zpkg -Syu says "everything is up to date".
 
     -Sy      fetch the channel's package list when there is a newer one.
              Its signature is checked before a line of it is read; a
@@ -28,15 +36,16 @@ DESCRIPTION
              expiry date is refused. A server whose list is older than
              the one here is "behind": the next server is tried.
     -Syu     -Sy, then every installed package with a newer version in
-             the list. A newer system (the kernel, zup, zpkg, base) is
-             downloaded, its signature checked, and written to the
-             AmigaDOS boot partition as Zenix/zenix-update.zup and its
-             .sig (SYSTEM UPDATES below): reboot, and zenixboot installs
-             it, with "Zenix (previous)" in the boot menu as the way
-             back. Packages that need the new system are downloaded and
-             wait (a package built with the new system needs it):
-             the last line says "to finish: reboot, then zpkg -Syu
-             again", and that second -Syu installs them.
+             the list, installed at once. With a newer system (the
+             kernel, zup, zpkg, base) nothing is installed now: the
+             system and every package are downloaded and checked, the
+             system is written to the AmigaDOS boot partition as
+             Zenix/zenix-update.zup and its .sig (SYSTEM UPDATES
+             below), the packages are staged, and the last line says
+             "to finish: reboot (the restart installs Zenix V and N
+             packages)". The restart installs the system, with "Zenix
+             (previous)" in the boot menu as the way back, and then the
+             staged packages (--staged): one zpkg -Syu, one restart.
     -Syuu    as -Syu, and also down to the list's version where the
              installed one is newer (after a channel change)
     -S NAME  install packages and the dependencies they are missing,
@@ -79,6 +88,13 @@ DESCRIPTION
     --back NAME
              put the newest cached version older than the installed one
              back (asks first; --yes does not ask)
+    --staged init runs this at every start before the first login; it
+             does something only when /var/lib/zpkg/stage names the
+             system that runs now: it installs what waited for that
+             system, checked against the stored list again (what the
+             cache lost is fetched once the network answers), and adds
+             a line to what login shows ("zpkg: N packages installed
+             with Zenix V"). Nothing to do: it says nothing.
 
     Everything is downloaded and checked before the first change: each
     file against the list's size and SHA-256 while it streams to
@@ -86,6 +102,11 @@ DESCRIPTION
     header against the list's version and channel, its manifest's
     dependencies against the list's, and the paths against what is
     installed. Only then does zup install, dependencies first.
+
+    A file that moves from one package to another in an update is
+    moved by the update itself (the old owner's new version no longer
+    lists it), whatever order the packages are installed in. When the
+    old owner is held, the package taking the file is held with it.
 
     A running program keeps running the version it started with; zpkg
     names the ones that do.
@@ -112,8 +133,8 @@ SYSTEM UPDATES
     next write gives them back. Then:
         reboot          zenixboot checks the signature, installs the
                         kernel (Zenix/zenix.old is the previous one),
-                        zup installs zup, base and zpkg
-        zpkg -Syu       the packages that waited for the new system
+                        zup installs zup, base and zpkg, and init runs
+                        zpkg --staged for the packages that waited
     While the last update is still on the partition (zenixboot retires
     it at the start after its confirmed one, or after its third start)
     a newer one is refused: restart, then zpkg -Syu again.
@@ -148,7 +169,8 @@ FILES
                               change survives updates)
     /var/lib/zpkg/            the installed packages (zup's manifests),
                               deps (installed only as a dependency),
-                              sync/ (the stored lists), lock
+                              sync/ (the stored lists), lock, stage
+                              (what waits for the restart)
     /var/cache/zpkg/pkg/      downloaded package files and their .sig
 
 EXIT STATUS

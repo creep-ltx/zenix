@@ -17,6 +17,7 @@ section 3, "Updates"). The bundle and the manifest are frozen formats (CLAUDE.md
   mkzup.py bundle OUT --no-kernel [--channel C --min V --date YYYYMMDD] PKGDIR NAME
         a package bundle (DESIGN D22 3.1): exactly one package, no kernel; the version and its string are the
         package's, the minimum base its "depends base" line's (else 0) unless --min says
+  mkzup.py move PKGDIR /PATH FROM TO            tests: an entry and its bytes moved from package FROM to TO
   mkzup.py repack PKGDIR NAME /PATH=HOSTFILE...   rebuild package NAME with these files' contents (a new path is
                                          added as a file, mode 755) - for test bundles that change something
   mkzup.py check FILE                    every range and SHA-256 of a bundle; exit 1 with the reason if one is wrong
@@ -672,6 +673,35 @@ def repack(pkgdir, name, repl):
         make_package(pkgdir, name, m["vnum"], m["vstr"], ents, m["group"], m["deps"], m["desc"], m["takes"])
 
 
+def move(pkgdir, path, frm, to):
+    """tests (D22 amendment 3): the entry PATH of package FRM moved, with its bytes, to the end of package TO"""
+    def load(name):
+        m = parse_manifest(open(os.path.join(pkgdir, name + ".manifest"), "rb").read())
+        tar = tarfile.open(fileobj=io.BytesIO(gzip.decompress(open(os.path.join(pkgdir, name + ".tgz"), "rb").read())))
+        return m, tar
+    with tempfile.TemporaryDirectory() as t:
+        out = {}
+        moving = None
+        for name in (frm, to):
+            m, tar = load(name)
+            ents = []
+            for kind, mode, uid, gid, digest, size, p, target in m["entries"]:
+                src = target
+                if kind in "fc":
+                    src = os.path.join(t, "%s.%d" % (name, len(ents)))
+                    open(src, "wb").write(tar.extractfile(p[1:]).read())
+                if name == frm and p == path:
+                    moving = (kind, mode, uid, gid, src, p)
+                    continue
+                ents.append((kind, mode, uid, gid, src, p))
+            out[name] = (m, ents)
+        if moving is None:
+            die("%s: %s is not in it" % (frm, path))
+        out[to][1].append(moving)
+        for name, (m, ents) in out.items():
+            make_package(pkgdir, name, m["vnum"], m["vstr"], ents, m["group"], m["deps"], m["desc"], m["takes"])
+
+
 def release_passwd():
     """/etc/passwd as released: root's home is /root (owner 2026-10-31). rootfs/ keeps / for the test builds, whose
     scripts wait for the prompt zenix:/# (ZENIX_RELEASE, set by the Makefile's RELEASE=1; users-test checks this line)."""
@@ -707,6 +737,8 @@ def main(a):
                 die("bad entry %r" % a[i])
             i += 1
         make_package(out, name, vnum, vstr, ents, group, deps, desc, takes)
+    elif len(a) == 5 and a[0] == "move":
+        move(a[1], a[2], a[3], a[4])
     elif len(a) >= 3 and a[0] == "repack":
         repack(a[1], a[2], dict(x.split("=", 1) for x in a[3:]))
     elif len(a) >= 2 and a[0] == "bundle":

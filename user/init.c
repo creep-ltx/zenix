@@ -7,7 +7,8 @@
  * in starts the shell and steps aside (login --init, DESIGN D18): the shell becomes init's child, and its end (the user
  * logged out) starts a new login on its console. /etc/autologin applies to console 1 only (login.c).
  * The servers nobody calls (network listeners such as wasabid) are init's too (DESIGN D24 7): the lines of
- * /etc/daemons are started after `ifup -a` and started again when they end, with D11's numbers. */
+ * /etc/daemons are started after `ifup -a` and started again when they end, with D11's numbers. Before the first login,
+ * zpkg --staged installs what waited for a new system (DESIGN D22 amendment 3), when /var/lib/zpkg/stage says so. */
 #define NCON 10
 static int pid[NCON + 1];               /* the session on console n, its login and then its shell; 0 = none */
 static int graphical;                   /* /etc/console "login graphical": console 1's login is dlogin (D38 rev. 3) */
@@ -403,6 +404,12 @@ int main(void)
     if (auto_iface()) {                                 /* the network (DESIGN D19 6.3): started, never waited for */
         char *ia[] = { "/bin/ifup", "-a", "--boot", 0 };
         sys_spawn("/bin/ifup", ia, 0);
+    }
+    struct ustat zs;                                    /* DESIGN D22 amendment 3: what waited for this system */
+    if (sys_stat("/var/lib/zpkg/stage", &zs) == 0 && sys_stat("/bin/zpkg", &zs) == 0) {
+        char *za[] = { "/bin/zpkg", "--staged", 0 };    /* (after ifup: it may fetch what the cache lost) */
+        int zp = sys_spawn("/bin/zpkg", za, 0);
+        if (zp >= 0) sys_wait(zp);
     }
     daemons_load();                                     /* DESIGN D24 7: started in the loop, never waited for */
     if (kmsg >= 0) {

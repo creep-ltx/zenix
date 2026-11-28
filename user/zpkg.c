@@ -28,6 +28,8 @@ typedef unsigned char u8;
 #define DEPS     DB "/deps"
 #define CACHE    "/var/cache/zpkg/pkg"
 #define CONF     "/etc/zpkg.conf"
+#define STAGE    DB "/stage"
+#define RESULT   DB "/result"
 #define ZUP      "/sbin/zup"
 #define IDLE_MS    60000
 #define MAXSERVER  8
@@ -720,7 +722,101 @@ static int run_zup(const char *a1, const char *a2, const char *a3)
     int st = sys_wait(pid);
     return st == 0 ? 0 : -EIO;
 }
-/* the programs of a package that run now keep running the old version (D13): named */
+static const char *myname = "zpkg";     /* the name zpkg runs as (argv[0]'s last part): zpkg-new says no hint */
+/* the version of package name in the database now (0: not installed) */
+static u32 db_version(const char *name)
+{
+    char path[64];
+    u32 len, v = 0;
+    snprintf(path, sizeof path, DB "/%s.manifest", name);
+    char *t = zslurp(path, 1u << 20, &len), *l = t ? strstr(t, "\nversion ") : 0;
+    if (l) v = (u32)strtoul(l + 9, 0, 10);
+    free(t);
+    return v;
+}
+#define MAXSET 64                       /* zup's: the packages of one call */
+/* the plan's install steps (INSTALL, UPGRADE, DOWNGRADE) in one zup -f call: zup judges them as one update (D22
+ * amendment 3: a path may move to another package of the same update) and installs each as a transaction of its
+ * own. The number installed (by the database afterwards) in *done; 0 when all were, else -EIO. zpkg-new runs on an
+ * older base, whose zup takes one file a call */
+static int run_zup_set(struct zp_plan *pl, int *done)
+{
+    char *argv[MAXSET + 4];
+    int n = 0, down = 0, all = 0, rc = 0;
+    *done = 0;
+    argv[n++] = ZUP; argv[n++] = "-f";
+    for (int i = 0; i < pl->n; i++) {
+        struct zp_step *s = &pl->step[i];
+        if (s->kind != ZP_STEP_INSTALL && s->kind != ZP_STEP_UPGRADE && s->kind != ZP_STEP_DOWNGRADE) continue;
+        if (n == MAXSET + 2) { say("more than %d packages at once: the rest at the next zpkg -Syu", MAXSET); break; }
+        argv[n++] = (char *)s->pkg->file;
+        down |= s->kind == ZP_STEP_DOWNGRADE;
+        all++;
+    }
+    if (!all) return 0;
+    if (!strcmp(myname, "zpkg-new")) {                  /* (an old zup: one file each) */
+        for (int i = 2; i < n && !rc; i++) rc = run_zup("-f", argv[i], down ? "-d" : 0);
+    } else {
+        if (down) argv[n++] = "-d";
+        argv[n] = 0;
+        int pid = sys_spawn(ZUP, argv, 0);
+        if (pid < 0) { say("cannot start %s (%s)", ZUP, zstrerror(pid)); return pid; }
+        rc = sys_wait(pid) == 0 ? 0 : -EIO;
+    }
+    for (int i = 0; i < pl->n; i++) {
+        struct zp_step *s = &pl->step[i];
+        if ((s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE) &&
+            db_version(s->pkg->name) == s->pkg->vnum) (*done)++;
+    }
+    return rc;
+}
+/* the stage file (D22 amendment 3): "zpkgstage 1", "system V", "want NAME"..., "file NAME POOLFILE"...; what zpkg
+ * -Syu fetched to install right after the system, read by zup (rule M for the system's packages) and zpkg --staged */
+static const char STAGE_HDR[] = "zpkgstage 1\n";
+static int stage_write(struct zp_plan *pl, char **names, int n)
+{
+    u32 cap = 64 + 32 * (u32)n, len = 0;
+    for (int i = 0; i < pl->n; i++) cap += 80;
+    char *t = malloc(cap);
+    if (!t) return -ENOMEM;
+    len = (u32)snprintf(t, cap, "%ssystem %u\n", STAGE_HDR, ix.sys.vnum);
+    for (int i = 0; i < n; i++) len += (u32)snprintf(t + len, cap - len, "want %s\n", names[i]);
+    for (int i = 0; i < pl->n; i++) {
+        struct zp_step *s = &pl->step[i];
+        if (s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE || s->kind == ZP_STEP_WAIT)
+            len += (u32)snprintf(t + len, cap - len, "file %s %s\n", s->pkg->name, s->pkg->file);
+    }
+    int r = write_atomic(STAGE, t, len);
+    free(t);
+    return r;
+}
+static int in_stage(const char *file)       /* a pool file the stage file names */
+{
+    u32 len;
+    char *t = zslurp(STAGE, 1u << 16, &len), w[64];
+    int hit = 0;
+    if (t) {
+        snprintf(w, sizeof w, " %s\n", file);
+        hit = strstr(t, w) != 0;
+    }
+    free(t);
+    return hit;
+}
+/* a line added to the result login shows once (/var/lib/zpkg/result, zup's) */
+static void result_add(const char *line)
+{
+    u32 len = 0;
+    char *t = zslurp(RESULT, 1024, &len), b[256];
+    if (!t) len = 0;
+    if (len > 120) len = 120;                           /* (login shows 256 bytes) */
+    if (t) memcpy(b, t, len);
+    if (len && b[len - 1] != '\n') b[len++] = '\n';
+    len += (u32)snprintf(b + len, sizeof b - len, "%s\n", line);
+    free(t);
+    write_atomic(RESULT, b, len);
+}
+/* the programs of a package'''
+ that run now keep running the old version (D13): named */
 static void say_running(const char *name)
 {
     struct uproc p;
@@ -771,7 +867,6 @@ static int rdb_rd(unsigned lba, void *buf) { return dmsg(DISK_READ, (u32)rdb_h, 
 #define DT_RDB_IN_MBR 0x52444200u       /* diskd: MBR type 0x76, an Amiga RDB inside (Emu68's convention) */
 struct bootpart { char name[16]; struct zp_ffs f; struct dpart d; };
 static int boot_refused;                /* no usable boot partition was found, or the one found was refused */
-static const char *myname = "zpkg";     /* the name zpkg runs as (argv[0]'s last part): zpkg-new says no hint */
 /* the system could not be placed: when /bin/zpkg-new is installed and newer than this zpkg, it may know the partition
  * better (D22 4.5's bootstrap: an older zpkg left behind by a writer's fix, the owner's finding of 2026-11-04) */
 static void zpkg_new_hint(void)
@@ -1036,7 +1131,7 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
         else if (s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE) todo++;
         else if (s->kind == ZP_STEP_WAIT) waits++;
     }
-    if (!todo && !waits && !pl.system) { say("nothing to do"); zp_plan_free(&pl); return 0; }
+    if (!todo && !waits && !pl.system) { say(u ? "everything is up to date" : "nothing to do"); zp_plan_free(&pl); return 0; }
     if ((todo || waits || pl.system) && !changes_allowed(ram)) { zp_plan_free(&pl); return 1; }
     if (pl.system && root_zenixfs() && !ix.sysz.file) {
         say("the list has no system for a ZenixFS root (a kernel with the ZenixFS server): nothing installed");
@@ -1054,9 +1149,15 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
     if (pl.system && download(0)) bad++;
     conn_close();
     if (bad) { say("%d file%s could not be fetched: nothing installed", bad, bad > 1 ? "s" : ""); zp_plan_free(&pl); return 1; }
+    /* D22 amendment 3: with a newer system nothing is installed live; everything is staged and installed by the
+     * restart (zpkg --staged), the system's packages and the others as one update */
+    int stage = pl.system && u && !down_only;
+#define INSTALLS(s) ((s)->kind == ZP_STEP_INSTALL || (s)->kind == ZP_STEP_UPGRADE || (s)->kind == ZP_STEP_DOWNGRADE || \
+                     (stage && (s)->kind == ZP_STEP_WAIT))
+    int heldnow = 0;
     for (int i = 0; i < pl.n; i++) {                    /* the manifests' dependencies are the list's */
         struct zp_step *s = &pl.step[i];
-        if (s->kind != ZP_STEP_INSTALL && s->kind != ZP_STEP_UPGRADE && s->kind != ZP_STEP_DOWNGRADE) continue;
+        if (!INSTALLS(s)) continue;
         struct zf_bundle b;
         char pn[25];
         int sys;
@@ -1084,7 +1185,7 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
             same = same && m.ntakes == s->pkg->ntakes;
             for (int t2 = 0; same && t2 < m.ntakes; t2++) same = !strcmp(m.takes[t2], ix.takes[s->pkg->takes0 + t2]);
             if (!same) { say("%s: its manifest does not say what the list says (name, version, dependencies, takes): refused", s->pkg->file); bad++; }
-            /* file conflicts across the whole set before the first change (4.3; zup checks each one again) */
+            /* file conflicts across the whole set before the first change (4.3; zup judges each again, rule M) */
             for (int e = 0; same && e < m.nent; e++) {
                 if (m.ent[e].kind == 'd') continue;
                 for (int q = 0; q < ninst; q++) {
@@ -1092,25 +1193,65 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
                     int taken = 0;
                     if (!x || x->kind == 'd' || !strcmp(inst[q]->name, m.name)) continue;
                     for (int t2 = 0; t2 < m.ntakes; t2++) taken |= !strcmp(m.takes[t2], inst[q]->name);
-                    for (int o2 = 0; !taken && o2 < pl.n; o2++)     /* its owner's new version in this set drops it */
-                        if (pl.step[o2].pkg && !strcmp(pl.step[o2].pkg->name, inst[q]->name) && pl.step[o2].kind != ZP_STEP_WAIT) taken = 2;
-                    if (taken) continue;                    /* (taken, or its owner's new version is in this set: zup checks the order) */
-                    say("%s: %s belongs to %s: refused", m.name, m.ent[e].path, inst[q]->name);
+                    for (int o2 = 0; !taken && o2 < pl.n; o2++)     /* its owner's new version is in this update */
+                        if (pl.step[o2].pkg && !strcmp(pl.step[o2].pkg->name, inst[q]->name) && INSTALLS(&pl.step[o2])) taken = 2;
+                    if (!taken && stage && inst[q]->group && !strcmp(inst[q]->group, "base")) taken = 3;   /* (the system's, staged with it) */
+                    if (taken) continue;
+                    int oheld = 0;
+                    for (int hh = 0; hh < cf.nhold; hh++) oheld |= !strcmp(cf.hold[hh], inst[q]->name);
+                    if (oheld) {                        /* the hold keeps the path where it is: this one is held with it */
+                        say("%s: held with %s (it takes %s from it, and %s is held)", m.name, inst[q]->name, m.ent[e].path, inst[q]->name);
+                        s->kind = ZP_STEP_HELD; s->why = "takes a file from a held package";
+                        heldnow = 1;
+                        break;
+                    }
+                    say("%s: %s belongs to %s, which this update does not change: refused", m.name, m.ent[e].path, inst[q]->name);
                     bad++;
                     break;
                 }
+                if (s->kind == ZP_STEP_HELD) break;
             }
             zf_pkg_free(&m);
         }
     }
+    for (int more = heldnow; more; ) {                  /* what needs a newer version of a package held now is held too */
+        more = 0;
+        for (int i = 0; i < pl.n; i++) {
+            struct zp_step *s = &pl.step[i];
+            if (!INSTALLS(s)) continue;
+            for (int d = 0; d < s->pkg->ndep && s->kind != ZP_STEP_HELD; d++) {
+                const struct zp_dep *ld = zp_pkg_dep(&ix, s->pkg, d);
+                for (int j = 0; j < pl.n; j++)
+                    if (pl.step[j].kind == ZP_STEP_HELD && pl.step[j].pkg && !strcmp(pl.step[j].pkg->name, ld->name) &&
+                        (!pl.step[j].from || pl.step[j].from->vnum < ld->vnum)) {
+                        say("%s: held (it needs %s %s, which is held)", s->pkg->name, ld->name, pl.step[j].pkg->vstr);
+                        s->kind = ZP_STEP_HELD; s->why = "needs a newer version of a held package";
+                        more = 1;
+                        break;
+                    }
+            }
+        }
+    }
     if (bad) { say("nothing installed"); zp_plan_free(&pl); return 1; }
     if (down_only) { say("downloaded and checked: %d file%s in %s", todo + waits + pl.system, todo + waits + pl.system == 1 ? "" : "s", CACHE); zp_plan_free(&pl); return 0; }
-    int failed = 0, done = 0;
-    for (int i = 0; i < pl.n && !failed; i++) {
+    int staged = 0;
+    for (int i = 0; i < pl.n; i++) staged += INSTALLS(&pl.step[i]);
+    if (stage) {                                        /* the system onto the boot partition, then the stage file */
+        if (system_put(ix.sys.file, 0)) { say("nothing installed"); zp_plan_free(&pl); return 1; }
+        if (stage_write(&pl, names, n) < 0)
+            say("%s: cannot write it (the restart installs what was fetched all the same)", STAGE);
+        if (staged) say("to finish: reboot (the restart installs Zenix %s and %d package%s)", ix.sys.vstr, staged, staged == 1 ? "" : "s");
+        else say("to finish: reboot (the restart installs Zenix %s)", ix.sys.vstr);
+        zp_plan_free(&pl);
+        return 0;
+    }
+    int done = 0, failed = 0;
+    todo = 0;
+    for (int i = 0; i < pl.n; i++) todo += INSTALLS(&pl.step[i]);
+    failed = run_zup_set(&pl, &done) != 0;
+    for (int i = 0; i < pl.n; i++) {
         struct zp_step *s = &pl.step[i];
-        if (s->kind != ZP_STEP_INSTALL && s->kind != ZP_STEP_UPGRADE && s->kind != ZP_STEP_DOWNGRADE) continue;
-        if (run_zup("-f", s->pkg->file, s->kind == ZP_STEP_DOWNGRADE ? "-d" : 0)) { failed = 1; break; }
-        done++;
+        if (!INSTALLS(s) || db_version(s->pkg->name) != s->pkg->vnum) continue;
         int named = 0;
         for (int k = 0; k < n; k++) named |= !strcmp(names[k], s->pkg->name);
         if (s->kind == ZP_STEP_INSTALL) deps_set(s->pkg->name, s->asdep && !named);
@@ -1125,17 +1266,94 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
     if (waits) {
         say("%d package%s wait%s for the system update (downloaded):", waits, waits > 1 ? "s" : "", waits > 1 ? "" : "s");
         for (int i = 0; i < pl.n; i++) if (pl.step[i].kind == ZP_STEP_WAIT) say("  %s %s", pl.step[i].pkg->name, pl.step[i].pkg->vstr);
+        say("zpkg -Syu brings them with the new system (one restart)");
     }
     if (failed) say("stopped: %d of %d installed (zup said why); zpkg -Syu again goes on", done, todo);
     else if (todo) say("%d package%s installed", done, done == 1 ? "" : "s");
-    int sysfail = pl.system && !failed && system_put(ix.sys.file, 0);     /* the system last: the boot partition */
-    /* the last line says what is left (D22 4.4 step 3: by design a package built with the new system needs it, so it
-     * waits for the restart; the line used to come before the list and the boot partition's lines and scrolled away) */
-    if (waits && !failed && !sysfail)
-        say("to finish: reboot, then zpkg -Syu again (%d package%s wait%s for the new system)", waits,
-            waits > 1 ? "s" : "", waits > 1 ? "" : "s");
     zp_plan_free(&pl);
-    return failed || sysfail;
+    return failed;
+#undef INSTALLS
+}
+
+/* ---- --staged (D22 amendment 3): init runs it before the first login when the stage file exists. What zpkg -Syu
+ * fetched (or, after an older zpkg wrote the system, what the stored list has newer) is installed now that the system
+ * it waited for runs: no question asked, the files from the cache checked against the stored list again (fetched once
+ * more if the cache lost them, when the network answers), one zup -f for the whole set, one line in login's result.
+ * Nothing happens while the running system is not the staged one; a cut leaves the stage file for the next start ---- */
+static int cmd_staged(void)
+{
+    u32 len, sysv = 0;
+    char *t = zslurp(STAGE, 1u << 16, &len), *want[64];
+    int nw = 0, rc = 0;
+    if (!t) return 0;
+    if (strncmp(t, STAGE_HDR, sizeof STAGE_HDR - 1)) { say("%s: not a stage file: removed", STAGE); free(t); sys_unlink(STAGE); return 1; }
+    for (char *l = t, *e; *l; l = e) {
+        for (e = l; *e && *e != '\n'; e++) ;
+        if (*e) *e++ = 0;
+        if (!strncmp(l, "system ", 7)) sysv = (u32)strtoul(l + 7, 0, 10);
+        else if (!strncmp(l, "want ", 5) && nw < 64 && zf_name_ok(l + 5)) want[nw++] = l + 5;
+    }
+    struct zf_pkg *b = inst_find("base");
+    if (!sysv || !b || effbase < sysv) { free(t); return 0; }   /* that system does not run (yet): later, quietly */
+    if (b->vnum > sysv) { free(t); sys_unlink(STAGE); return 0; }   /* an older update's: done with */
+    struct zp_plan pl;
+    struct zp_world w;
+    const char *why;
+    char line[120];
+    memset(&pl, 0, sizeof pl);
+    world(&w);
+    if (!have_ix) { say("no stored package list: what waited for Zenix %u cannot be found (zpkg -Syu)", sysv); rc = 1; goto gone; }
+    if (zp_plan_sync(&w, (const char *const *)want, nw, ZP_SYNC_U, &pl, &why)) { say_plan_error(&pl, why); rc = 1; goto gone; }
+    int todo = 0;
+    for (int i = 0; i < pl.n; i++) {
+        struct zp_step *s = &pl.step[i];
+        if (s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE) todo++;
+        else if (s->kind == ZP_STEP_HELD) say("%s: held (%s)", s->pkg->name, s->why ? s->why : CONF);
+        else if (s->kind == ZP_STEP_WAIT) say("%s still waits (%s)", s->pkg->name, s->why ? s->why : "");
+    }
+    if (!todo) goto gone;
+    if (!changes_allowed(0)) { rc = 1; goto keep; }
+    if (sys_chdir(CACHE) < 0) { say("cannot use %s", CACHE); rc = 1; goto keep; }
+    say("installing what waited for Zenix %s: %d package%s", ix.sys.vstr, todo, todo == 1 ? "" : "s");
+    for (int tries = 0; ; tries++) {                    /* the cache first; what it lost, from the servers */
+        int missing = 0;
+        for (int i = 0; i < pl.n; i++) {
+            struct zp_step *s = &pl.step[i];
+            if ((s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE) &&
+                !cached_ok(s->pkg->file, s->pkg->fsize, s->pkg->sha) && (!tries || download(s->pkg))) missing++;
+        }
+        conn_close();
+        if (!missing) break;
+        if (tries == 12) {
+            say("%d file%s not in the cache, and the servers do not answer: zpkg -Syu fetches them", missing, missing == 1 ? " is" : "s are");
+            snprintf(line, sizeof line, "zpkg: %d packages wait for Zenix %s: zpkg -Syu fetches them", todo, ix.sys.vstr);
+            result_add(line);
+            rc = 1;
+            goto keep;
+        }
+        if (!tries) say("%d file%s not in the cache: fetching %s (waiting for the network)", missing, missing == 1 ? " is" : "s are", missing == 1 ? "it" : "them");
+        else sys_sleep(500);
+    }
+    int done = 0;
+    rc = run_zup_set(&pl, &done) != 0;
+    for (int i = 0; i < pl.n; i++) {
+        struct zp_step *s = &pl.step[i];
+        if (s->kind != ZP_STEP_INSTALL || db_version(s->pkg->name) != s->pkg->vnum) continue;
+        int named = 0;
+        for (int k = 0; k < nw; k++) named |= !strcmp(want[k], s->pkg->name);
+        deps_set(s->pkg->name, s->asdep && !named);
+    }
+    if (rc) snprintf(line, sizeof line, "zpkg: %d of %d packages installed with Zenix %s (zup said why): zpkg -Syu goes on", done, todo, ix.sys.vstr);
+    else snprintf(line, sizeof line, "zpkg: %d package%s installed with Zenix %s", done, done == 1 ? "" : "s", ix.sys.vstr);
+    say("%s", line + 6);
+    result_add(line);
+gone:
+    sys_unlink(STAGE);
+    sys_sync();
+keep:
+    zp_plan_free(&pl);
+    free(t);
+    return rc;
 }
 
 /* ---- --fetch DIR [--zfs] (DESIGN D35): the list's system bundle and every package a new machine gets, into DIR, checked as
@@ -1325,12 +1543,14 @@ static int cmd_clean(int quietly)
         if (!dash) continue;
         u32 v = (u32)strtoul(dash + 1, &e, 10);
         if (strncmp(e, ".zup", 4)) { if (strstr(f, ".part") || strstr(f, ".tmp")) { sys_unlink(f); gone++; } continue; }
+        int staged = in_stage(f);
         *dash = 0;
         int sysb = !strcmp(f, "zenix") || !strcmp(f, "zenixz");   /* the system bundles (zenixz: for a ZenixFS root, D34) */
         struct zf_pkg *k = sysb ? inst_find("base") : inst_find(f);
         int keep = 0;
-        if (k && !sysb) {
-            if (v == k->vnum) keep = 1;
+        if (!sysb && staged) keep = 1;      /* staged for the restart (D22 amendment 3) */
+        else if (k && !sysb) {
+            if (v >= k->vnum) keep = 1;                 /* (newer: it waits for the system) */
             else if (v < k->vnum) {                     /* the newest older one stays */
                 keep = 1;
                 for (int j = 0; j < n; j++) {
@@ -1511,7 +1731,7 @@ static int cmd_query(char **names, int n, char what)
 static const char USAGE[] = "usage: zpkg -Sy | -Syu | -Syuu | -S NAME... | -Sw NAME... | -Ss WORD... | -Si NAME... | -Sl[n] | -Sc\n"
            "       zpkg -Q [NAME...] | -Qi NAME... | -Ql NAME... | -Qo PATH... | -Qu\n"
            "       zpkg -R[s][n] NAME... | -U FILE... | --back NAME\n"
-           "       zpkg --fetch DIR [--zfs]\n"
+           "       zpkg --fetch DIR [--zfs] | --staged\n"
            "  options: --snapshot NAME  --ignore-expiry  --reset-serial CHANNEL  --ram  --yes  --all   (man zpkg)\n";
 static int usage(void)
 {
@@ -1524,7 +1744,7 @@ int main(int argc, char **argv)
     char *args[64];
     int na = 0, ignore = 0, ram = 0, yes = 0;
     const char *op = 0, *back = 0, *reset = 0, *fetchdir = 0;
-    int fetchz = 0;
+    int fetchz = 0, staged = 0;
     signal(SIGPIPE, SIG_IGN);
     sys_umask(022);                     /* not the caller's (sudo keeps it): the cache, lists and downloads are never
                                          * writable by others before zup checks them (audit 2026-11-14 U1) */
@@ -1536,6 +1756,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--reset-serial") && i + 1 < argc) reset = argv[++i];
         else if (!strcmp(argv[i], "--fetch") && i + 1 < argc) fetchdir = argv[++i];
         else if (!strcmp(argv[i], "--zfs")) fetchz = 1;
+        else if (!strcmp(argv[i], "--staged")) staged = 1;
         else if (!strcmp(argv[i], "--ignore-expiry")) ignore = 1;
         else if (!strcmp(argv[i], "--ram")) ram = 1;
         else if (!strcmp(argv[i], "--yes")) yes = 1;
@@ -1546,7 +1767,7 @@ int main(int argc, char **argv)
         else if (na < 64) args[na++] = argv[i];
         else { say("more than 64 names"); return 2; }
     }
-    if (!op && !back && !reset && !fetchdir) return usage();
+    if (!op && !back && !reset && !fetchdir && !staged) return usage();
     char kind = op ? op[0] : 0;
     int y = 0, u = 0, w = 0, s = 0, inf = 0, c = 0, l = 0, o = 0, nn = 0, qu = 0;
     for (const char *p = op ? op + 1 : ""; *p; p++)
@@ -1572,8 +1793,9 @@ int main(int argc, char **argv)
     set_trust();
     if (ignore) tr.flags |= ZP_T_IGNORE_EXPIRY;
     struct ustat st;
-    if (sys_stat(DB, &st) < 0) { say("no package database here (%s): zpkg changes nothing", DB); return 1; }
-    int changing = back || reset || fetchdir || kind == 'R' || kind == 'U' || (kind == 'S' && !s && !inf && !l);
+    if (staged && sys_stat(STAGE, &st) < 0) return 0;  /* (init asks at every start: nothing staged, nothing to do) */
+    if (sys_stat(DB, &st) < 0) { say("no package database here (%s): zpkg changes nothing", DB); return 1; }  /* (init asks at every start: nothing staged, nothing to do) */
+    int changing = staged || back || reset || fetchdir || kind == 'R' || kind == 'U' || (kind == 'S' && !s && !inf && !l);
     if (changing && sys_getuid() != 0) { say("only root changes packages (try sudo)"); return 1; }
     if (changing) {
         u32 m[4];
@@ -1592,7 +1814,8 @@ int main(int argc, char **argv)
         snprintf(p, sizeof p, SYNC "/%s.index", reset);
         if (!zf_name_ok(reset) && strncmp(reset, "snapshot-", 9)) { say("%s: not a channel", reset); rc = 2; }
         else { sys_unlink(p); say("THE STORED LIST OF %s IS GONE: the next zpkg -Sy takes any list signed for it, also an older one", reset); }
-    } else if (fetchdir) rc = cmd_fetch(fetchdir, fetchz);
+    } else if (staged) rc = cmd_staged();
+    else if (fetchdir) rc = cmd_fetch(fetchdir, fetchz);
     else if (back) rc = cmd_back(back, yes, ram);
     else if (kind == 'S' && s) rc = cmd_search(args, na);
     else if (kind == 'S' && inf) rc = cmd_info_list(args, na);
