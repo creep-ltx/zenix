@@ -442,6 +442,18 @@ static int plan_pkg(struct zf_pkg *k)
         int have = sys_lstat(e->path, &st) == 0;
         struct op *o;
         if (e->kind == 'd') continue;                   /* made before the files: do_dirs, or (live) the M above */
+        struct zf_ent *was = have ? was_ent(k, old, e->path) : 0;
+        int swapped = 0;                                /* a package's file that becomes a link, or the reverse (D62: */
+        if (have && e->kind == 'l' && (st.mode & S_IFMT) == S_IFREG && was && (was->kind == 'f' || was->kind == 'c')) {
+            if (!add_op('D', e->path)) return -ENOMEM;  /* conprefs and deskprefs, programs before, links to */
+            have = 0; swapped = 1;                      /* screenprefs now): the old one kept by its prev link */
+        } else if (have && e->kind != 'l' && (st.mode & S_IFMT) == S_IFLNK && was && was->kind == 'l') {
+            char cur[PMAX];
+            if (!link_old(e->path, cur)) return -EINVAL;
+            if (!(o = add_op('u', e->path))) return -ENOMEM;
+            o->old = strdup(cur);
+            have = 0; swapped = 1;
+        }
         if (e->kind == 'l') {
             if (have && (st.mode & S_IFMT) != S_IFLNK) { say("%s exists and is not a link: not replaced", e->path); return -EEXIST; }
             if (have && link_is(e->path, e->target)) continue;
@@ -470,7 +482,7 @@ static int plan_pkg(struct zf_pkg *k)
                 if (have && (st2.mode & S_IFMT) == S_IFREG && file_has(dest, e->sha)) continue;
                 if (have && (st2.mode & S_IFMT) != S_IFREG) { say("%s exists and is not a file", dest); return -EEXIST; }
             }
-        } else if (e->kind == 'c' && !have && was_ent(k, old, e->path)) {
+        } else if (e->kind == 'c' && !have && !swapped && was_ent(k, old, e->path)) {
             continue;                                   /* the owner deleted a config file the last version had */
         } else if (have && same_meta(&st, e) && st.size == e->size && file_has(e->path, e->sha)) {
             continue;                                   /* unchanged */

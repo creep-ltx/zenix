@@ -1154,6 +1154,12 @@ reboot, DONE!"** (1) a file that moves between packages applies by itself; (2) a
   `D` deleted the new file. When a cut or a failure stops the set between the two, both list the path for a while:
   harmless (rule D keeps it, `-Qo` names the first), cleared by the old owner's next version.
 - **The three-way compare of a moved config file** measures the owner's change against the old owner's entry.
+- **A file that becomes a link, or a link that becomes a file** (found by sysupdate-test o: D62 made `/bin/conprefs`
+  and `/bin/deskprefs`, programs before, links to `screenprefs`; zup said "exists and is not a link: not replaced"):
+  when the path's earlier entry (its own package's, a taken one's or the moved-from one's) is of the old kind, the
+  old one is removed with its prev link (`D`, or `u` for a link) and the new one put in its place, in one
+  transaction; an unowned file in the way is still refused. The partner's 2026112801 zup refuses it; their
+  `sysutils` waits for the new system (FAMILY_TAKES), so the new zup installs it.
 - **The old owner not in the update:** *held* (`hold O`): the taker is held with it, and what needs the taker's new
   version too; zpkg says why. The update is not refused; the hold, the person's word, keeps what it keeps.
   *Retired* (not in the list any more): only an explicit `takes` moves its paths; mkrepo refuses a release that would

@@ -396,8 +396,10 @@ part_o() {
         { cat $d/repo.log; R "FAIL o: the repository with this build (mkrepo refused it)"; return; }
     for r in ro1 ro2 ro3; do printf 'channel test\nserver http://10.0.2.2:8096/%s\n' $r >$OUT/conf.$r; done
     { cat $OUT/net.sh; echo 'cp /tests/conf.ro1 /etc/zpkg.conf'; step 41 'zpkg -Syu'; echo 'echo o1-d""one'; } >$OUT/so1.sh
-    { cat $OUT/net.sh; step 42 'zpkg -Syu'; step 43 'zpkg -Qo /bin/deskprefs'; echo 'cp /tests/conf.ro2 /etc/zpkg.conf'
-      step 44 'zpkg -Syu'; echo 'echo o2-d""one'; } >$OUT/so2.sh
+    { cat $OUT/net.sh; step 42 'zpkg -Syu'; step 43 'zpkg -Qo /bin/deskprefs'; echo 'echo o2-d""one'; } >$OUT/so2.sh
+    # (a restart between, as on the partner's machine since: zenixboot retires 2026112801's bundle at the start after
+    # its confirmed one, and a zpkg -Syu before that start says "restart first")
+    { cat $OUT/net.sh; echo 'cp /tests/conf.ro2 /etc/zpkg.conf'; step 44 'zpkg -Syu'; echo 'echo o5-d""one'; } >$OUT/so5.sh
     { cat $OUT/net.sh; step 45 'uname'; step 46 'zpkg -Qo /bin/deskprefs /usr/man/deskprefs.txt'; step 47 'zpkg -Qu'
       step 48 'zpkg -Syu'; echo 'cp /tests/conf.ro3 /etc/zpkg.conf'; step 50 'zpkg -Syu'; echo 'echo o3-d""one'; } >$OUT/so3.sh
     { cat $OUT/net.sh; step 51 'uname'; step 52 'zpkg -Qo /bin/rev'; step 53 'zpkg -Qu'; step 54 'zpkg -Syu'
@@ -410,7 +412,7 @@ part_o() {
         python3 tools/mkcard.py ide $d/disk.hdf $d/ffs.img $d/root.img >/dev/null || { R "FAIL o: the disk"; return; }
     FAST=8192 fsconf $d/o.fs-uae $d/disk.hdf
     {   printf 'wait zenix:/# 900\nsleep 2\nsend sh /tests/so1.sh\\r\nwait (?m)^o1-done 3000\n'
-        for n in 2 3 4; do printf 'send reboot\\r\nwait (?m)^klog: boot [0-9]+, 300\nwait zenix:/# 2400\nsleep 2\nsend sh /tests/so%s.sh\\r\nwait (?m)^o%s-done 3000\n' $n $n; done
+        for n in 2 5 3 4; do printf 'send reboot\\r\nwait (?m)^klog: boot [0-9]+, 300\nwait zenix:/# 2400\nsleep 2\nsend sh /tests/so%s.sh\\r\nwait (?m)^o%s-done 3000\n' $n $n; done
         echo stop; } >$d/keys.txt
     inner o $d/o.fs-uae 14000 $d/keys.txt 8096
     unshare --map-root-user --map-auto -nm $OUT/inner-o.sh >$d/run.log 2>&1 || R "FAIL o: the run ($(grep -a 'FAIL\|timed out' $d/run.log | head -2 | tr '\n' ' '))"
@@ -421,13 +423,12 @@ part_o() {
     local L=$d/log.txt
     check "o: 1. the old system's zpkg -Syu writes 2026112801's system; reboot installs it" \
         "$([ "$(has $d/o41 "Zenix .*\($VB\) is ready on the boot partition")" = ok ] && [ "$(inorder $L 'sh /tests/so1.sh' "^zup: installed Zenix .*\($VB\)")" = ok ] && echo ok || echo bad)"
-    check "o: 2. the partner's refusal reproduced: its second zpkg -Syu stops on /bin/deskprefs (still desktop's)" \
-        "$([ "$(has $d/o42 'deskprefs belongs to package desktop: refused')" = ok ] && [ "$(has $d/o42 '^zpkg: stopped: ')" = ok ] &&
-            [ "$(has $d/o43 '/bin/deskprefs is owned by desktop')" = ok ] && echo ok || echo bad)"
+    check "o: 2. the partner's refusal reproduced: its second zpkg -Syu stops on D62's change (deskprefs still desktop's, or conprefs a file that became a link: by the order)" \
+        "$([ "$(has $d/o42 'deskprefs belongs to package desktop: refused|conprefs exists and is not a link: not replaced')" = ok ] && [ "$(has $d/o42 '^zpkg: stopped: ')" = ok ] && echo ok || echo bad)"
     check "o: 3. that zpkg (2026112801's) -Syu with this release: no refusal, the system written" \
         "$([ "$(has $d/o44 'refused')" = bad ] && [ "$(has $d/o44 "Zenix .*\($VC\) is ready on the boot partition")" = ok ] && [ "$(has $d/o44 '^r44=0')" = ok ] && echo ok || echo bad)"
     check "o: 4. one reboot: zup installs Zenix $VC, init installs what waited (zpkg --staged) before the login" \
-        "$(inorder $L 'sh /tests/so2.sh' "^zup: installed Zenix .*\($VC\)" "^zpkg: [0-9]+ packages? installed with Zenix" 'zenix:/# ')"
+        "$(inorder $L 'sh /tests/so5.sh' "^zup: installed Zenix .*\($VC\)" "^zpkg: [0-9]+ packages? installed with Zenix" 'zenix:/# ')"
     check "o: ... everything current: /bin/deskprefs and its page are sysutils' alone, zpkg -Qu names nothing, zpkg -Syu: up to date" \
         "$([ "$(has $d/o45 "\($VC\) m68k")" = ok ] && [ "$(grep -ac 'is owned by' $d/o46)" = 2 ] && [ "$(grep -ac 'is owned by sysutils' $d/o46)" = 2 ] &&
             [ "$(grep -avc '^r47=' $d/o47)" = 0 ] && [ "$(has $d/o48 '^zpkg: everything is up to date')" = ok ] && echo ok || echo bad)"

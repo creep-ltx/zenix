@@ -647,6 +647,29 @@ for ((n = 1; n <= nch + 1; n++)); do
 done
 [ $bad = 0 ] && check "a power cut before each of the $nch changes of a two-package move, then the next start and the call again: the moved root, /bin/mvx never missing" ok ||
     check "power cuts during a move ($bad bad)" bad
+# a package's file that becomes a link in its next version, and a link that becomes a file (D62: conprefs and deskprefs,
+# programs before, links to screenprefs after; zup said "exists and is not a link: not replaced" on the partner's A1200)
+printf 'kch prog\n' >$S/kchp; printf 'kch old\n' >$S/kcho
+qpkg kch $V3 --dep base:$V3 f:755:0:0:$S/kchp:/bin/kchp f:755:0:0:$S/kcho:/bin/kchl l:kchp:/bin/kchf
+qpkg kch $V4 --dep base:$V3 f:755:0:0:$S/kchp:/bin/kchp l:kchp:/bin/kchl f:755:0:0:$S/kcho:/bin/kchf
+rm -rf $L; cp -a $U/S0 $L
+zl $L -f $(pf kch-$V3) >/dev/null 2>&1; cp -a $L $U/K0; snap $L >$U/sK0
+zl $L -f $(pf kch-$V4) >$U/out 2>&1; rc=$?
+snap $L >$U/sK1
+[ $rc = 0 ] && [ "$(readlink $L/bin/kchl)" = kchp ] && [ ! -L $L/bin/kchf ] && [ "$(cat $L/bin/kchf)" = "kch old" ] && lockfree $L &&
+    check "zup -f: a package's file becomes a link and a link becomes a file (D62's conprefs), no refusal" ok || { check "a file becoming a link" bad; cat $U/out; }
+rm -rf $L; cp -a $U/K0 $L; rm -f $U/trace
+zl $L -f $(pf kch-$V4) >/dev/null 2>&1
+nch=$(grep -cv '^spawn\|^note' $U/trace); bad=0; o=0; nw=0
+for ((n = 1; n <= nch + 1; n++)); do
+    rm -rf $L; cp -a $U/K0 $L; cp $U/fsclean3 $U/fsclean
+    zl $L ZUP_CUT=$n -f $(pf kch-$V4) >/dev/null 2>&1
+    env ZUP_ROOT=$L ZUP_KVNUM=$V3 $U/zup >/dev/null 2>&1
+    snap $L >$U/sc
+    if cmp -s $U/sc $U/sK0; then o=$((o + 1)); elif cmp -s $U/sc $U/sK1; then nw=$((nw + 1)); else bad=$((bad + 1)); echo "  kch cut $n: neither old nor new"; diff $U/sK0 $U/sc | head -4; fi
+done
+[ $bad = 0 ] && [ $o -gt 0 ] && [ $nw -gt 0 ] && check "a power cut before each of the $nch changes of a file-to-link swap, then the next start: old ($o) or new ($nw)" ok ||
+    check "power cuts during a file-to-link swap ($bad bad)" bad
 # at the restart: a system package takes a path from a live package (both list it until the live one's new version
 # drops it, rule D keeping the file); and a path moving between two base-group packages of one bundle (rule D: the
 # old owner's D never deletes the new owner's file, in either order)

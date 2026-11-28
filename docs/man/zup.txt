@@ -79,7 +79,9 @@ DESCRIPTION
     nothing at all. A path that moves between two packages of the same
     call (the old owner's new version no longer lists it) changes owner,
     in either order; a file a package no longer lists is deleted only
-    when no other package lists it. They are
+    when no other package lists it. A package's file that becomes a link
+    in its new version (or a link that becomes a file) is replaced, the
+    old one kept until the commit like any other. They are
     "live": the files they replace are kept in /var/cache/zpkg/live/
     only until the commit, and they never touch a prev set, so the
     system's way back ("Zenix (previous)") stays whole. zup refuses, and
