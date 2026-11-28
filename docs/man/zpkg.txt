@@ -92,9 +92,11 @@ DESCRIPTION
              does something only when /var/lib/zpkg/stage names the
              system that runs now: it installs what waited for that
              system, checked against the stored list again (what the
-             cache lost is fetched once the network answers), and adds
-             a line to what login shows ("zpkg: N packages installed
-             with Zenix V"). Nothing to do: it says nothing.
+             cache lost is fetched once the network answers, for about
+             a minute at most), and adds a line to what login shows
+             ("zpkg: N packages installed with Zenix V"). When it
+             cannot finish, the stage file stays and that line says
+             zpkg -Syu finishes it. Nothing to do: it says nothing.
 
     Everything is downloaded and checked before the first change: each
     file against the list's size and SHA-256 while it streams to
