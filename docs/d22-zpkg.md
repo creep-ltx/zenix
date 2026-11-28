@@ -1254,3 +1254,19 @@ sake (now never: a system package always takes such a path); the rollback claim 
 fragility (the marker is read by the program, so the linker keeps it; checked in the build). Its simpler alternative
 (zup accepting any path a live package lists, without judging the set) was not taken: the partner asked for the
 judgement, and it keeps a wrong repository from overwriting another package's file unnoticed.
+
+### A3.5 As built (branch upd, 2026-11-28)
+
+- **Sizes (*measured*, this build against main's of the same day):** `/sbin/zup` 58,992 -> 62,204 bytes (the set,
+  rules M and D, the stage mark, the file-to-link swap); `/bin/zpkg` 111,948 -> 116,864 (staging, `--staged`, the held
+  hand-on); `/bin/init` 13,880 -> 14,104. The kernel and zenixboot do not change.
+- **Found by sysupdate-test o and fixed:** D62 also made `/bin/conprefs` a link where it was a program, and zup refused
+  a package's file becoming a link (A3.1). And zenixboot retires an installed update only at the start after its
+  confirmed one, so a second `zpkg -Syu` in the same session as the restart that installed the last update is told
+  "restart, then zpkg -Syu again" (amendment 2's rule, unchanged; zenixboot is never updated this way).
+- **Tests (FS-UAE in fast mode, `tools/check.sh`):** sysupdate-test b, m, z, o; zpkg-emu-test e, s, m; cardpkg-test,
+  zenixboot-test, mounttest; zup-host-test (126 checks) and zpkg-test (the repo part's ten move checks). Part o is the
+  partner's case end to end: an image of 1f4c96f^, its zpkg to 2026112801's code (the D62 refusal reproduced), a
+  restart, then that old zpkg's one `-Syu` with this build and one reboot: everything at the list's version,
+  `/bin/deskprefs` sysutils' alone, `zpkg -Syu` up to date; then a live move with a new system from the new zpkg, one
+  reboot. All passed on 2026-11-28. Not verified on the A1200.
