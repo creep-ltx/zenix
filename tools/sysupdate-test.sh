@@ -401,7 +401,8 @@ part_o() {
     # its confirmed one, and a zpkg -Syu before that start says "restart first")
     { cat $OUT/net.sh; echo 'cp /tests/conf.ro2 /etc/zpkg.conf'; step 44 'zpkg -Syu'; echo 'echo o5-d""one'; } >$OUT/so5.sh
     { cat $OUT/net.sh; step 45 'uname'; step 46 'zpkg -Qo /bin/deskprefs /usr/man/deskprefs.txt'; step 47 'zpkg -Qu'
-      step 48 'zpkg -Syu'; echo 'cp /tests/conf.ro3 /etc/zpkg.conf'; step 50 'zpkg -Syu'; echo 'echo o3-d""one'; } >$OUT/so3.sh
+      step 48 'zpkg -Syu'; echo 'echo o3-d""one'; } >$OUT/so3.sh
+    { cat $OUT/net.sh; echo 'cp /tests/conf.ro3 /etc/zpkg.conf'; step 50 'zpkg -Syu'; echo 'echo o6-d""one'; } >$OUT/so6.sh   # (the restart before: as above)
     { cat $OUT/net.sh; step 51 'uname'; step 52 'zpkg -Qo /bin/rev'; step 53 'zpkg -Qu'; step 54 'zpkg -Syu'
       step 55 'cat /etc/motd'; echo 'dmesg > /tests/dmesg; sync; echo o4-d""one'; } >$OUT/so4.sh
     root_img $d/root.img $OA/build/zenix.hdf || { R "FAIL o: the root image"; return; }
@@ -412,7 +413,7 @@ part_o() {
         python3 tools/mkcard.py ide $d/disk.hdf $d/ffs.img $d/root.img >/dev/null || { R "FAIL o: the disk"; return; }
     FAST=8192 fsconf $d/o.fs-uae $d/disk.hdf
     {   printf 'wait zenix:/# 900\nsleep 2\nsend sh /tests/so1.sh\\r\nwait (?m)^o1-done 3000\n'
-        for n in 2 5 3 4; do printf 'send reboot\\r\nwait (?m)^klog: boot [0-9]+, 300\nwait zenix:/# 2400\nsleep 2\nsend sh /tests/so%s.sh\\r\nwait (?m)^o%s-done 3000\n' $n $n; done
+        for n in 2 5 3 6 4; do printf 'send reboot\\r\nwait (?m)^klog: boot [0-9]+, 300\nwait zenix:/# 2400\nsleep 2\nsend sh /tests/so%s.sh\\r\nwait (?m)^o%s-done 3000\n' $n $n; done
         echo stop; } >$d/keys.txt
     inner o $d/o.fs-uae 14000 $d/keys.txt 8096
     unshare --map-root-user --map-auto -nm $OUT/inner-o.sh >$d/run.log 2>&1 || R "FAIL o: the run ($(grep -a 'FAIL\|timed out' $d/run.log | head -2 | tr '\n' ' '))"
@@ -436,7 +437,7 @@ part_o() {
         "$([ "$(has $d/o50 "Zenix .*\($VD\) is ready on the boot partition")" = ok ] && [ "$(has $d/o50 '^zup: installing')" = bad ] &&
             [ "$(grep -a '^zpkg: ' $d/o50 | tail -1 | grep -c '^zpkg: to finish: reboot (the restart installs Zenix 0.2 and [0-9]* packages\{0,1\})$')" = 1 ] && echo ok || echo bad)"
     check "o: 6. one reboot: Zenix $VD and the staged packages; /bin/rev is coreutils' alone and works; -Qu nothing; -Syu up to date" \
-        "$([ "$(inorder $L 'sh /tests/so3.sh' "^zup: installed Zenix .*\($VD\)" "^zpkg: [0-9]+ packages? installed with Zenix" 'zenix:/# ')" = ok ] &&
+        "$([ "$(inorder $L 'sh /tests/so6.sh' "^zup: installed Zenix .*\($VD\)" "^zpkg: [0-9]+ packages? installed with Zenix" 'zenix:/# ')" = ok ] &&
             [ "$(has $d/o51 "\($VD\) m68k")" = ok ] && [ "$(grep -ac 'is owned by' $d/o52)" = 1 ] && [ "$(has $d/o52 '/bin/rev is owned by coreutils')" = ok ] &&
             [ "$(grep -avc '^r53=' $d/o53)" = 0 ] && [ "$(has $d/o54 '^zpkg: everything is up to date')" = ok ] && [ "$(has $d/o55 'one restart')" = ok ] && echo ok || echo bad)"
     python3 -I - $d/root-after.img $W/ro3 <<'PYEOF' >$d/vers.log 2>&1
