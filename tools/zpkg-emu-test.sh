@@ -178,7 +178,7 @@ if full:
     w = sec("qu"); check(st("qu") == 0 and "zenix-tests" in w, "-Qu: zenix-tests has a newer version", w)
     w = sec("ss"); check(st("ss") == 0 and "extralib" in w and "a test program for zpkg-test" in w, "-Ss: names and descriptions", w)
     w = sec("sl"); check(st("sl") == 0 and re.search(r"^extra +\S+ +a test program for zpkg-test$", w, re.M) and
-                         re.search(r"^coreutils +\S+ \[installed\] +basic file", w, re.M), "-Sl: every package with its description, the installed marked", w)
+                         re.search(r"^telnet +\S+ \[installed\] +a terminal", w, re.M), "-Sl: every package with its description, the installed marked", w)
     check(re.search(r"^extralib +\S+ +a test library for zpkg-test, its word.*[^ ]\.\.\.$", w, re.M) and
           all(len(l) <= 79 for l in w.splitlines()), "-Sl: every line within 79 columns, a long description cut at a word with ...", w)
     check(not re.search(r"^(zenix-tests|zpkg-new) ", w, re.M) and not re.search(r"^(zenix-tests|zpkg-new) ", sec("ss"), re.M) and

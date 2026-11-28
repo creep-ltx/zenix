@@ -406,7 +406,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   2026103000`) and `zpkg-new` as a package program's name in zup's and zpkg's lock rule; `sysutils`'s dependency on
   it in the repository's lists (tools/mkzup.py `BOOTSTRAP`, `BOOTSTRAP_DEP`; both go together when the owner says).
 - **D22 amendment 3 (one command, one restart, 2026-11-28):** the stage file `/var/lib/zpkg/stage` (text: `zpkgstage 1`,
-  `system VNUM`, `want NAME`, `file NAME POOLFILE`; other words ignored), written by zpkg and by zup after a system
+  `system VNUM`, `down 1` (from -Syuu), `want NAME`, `file NAME POOLFILE`; other words ignored), written by zpkg and by zup after a system
   install, read by `zpkg --staged`; init's call `/bin/zpkg --staged` when that file exists; the marker `zupset 1` in
   `/sbin/zup` (zup knows rule M: tools/mkrepo.py reads it from a system bundle in the pool).
 - **D21 step 5 (signatures, branch sig5, 2026-10-28):** the detached `.sig` (80 bytes: `ZSG1`, format 1, algorithm

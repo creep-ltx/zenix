@@ -1183,8 +1183,8 @@ reboot, DONE!"** (1) a file that moves between packages applies by itself; (2) a
   Zenix V and N packages)". Nothing live, because then the whole update is one set (moves across the base group
   apply), and a package that could have gone live waits only for the restart the system needs anyway. A failed system
   write leaves an earlier stage file as it was (its system may still be pending on the partition).
-- **The stage file `/var/lib/zpkg/stage`** (text, written `.new` and renamed): `zpkgstage 1`, `system VNUM`, `want
-  NAME` for each name given on the command line, `file NAME POOLFILE` for each staged package file in the cache. The
+- **The stage file `/var/lib/zpkg/stage`** (text, written `.new` and renamed): `zpkgstage 1`, `system VNUM`, `down 1`
+  after `-Syuu`, `want NAME` for each name given on the command line, `file NAME POOLFILE` for each staged package file in the cache. The
   cache limit and `-Sc` keep every file it names and every file newer than the installed version (an older zpkg
   deleted those when the cache was over its limit).
 - **At the restart:** zenixboot and zup install the system (D15, unchanged). The new zup, after a system install,
@@ -1199,7 +1199,8 @@ reboot, DONE!"** (1) a file that moves between packages applies by itself; (2) a
   then); every file is checked against the list's size and SHA-256 in the cache, and what the cache lost is fetched
   again (waiting up to a minute for the network); then one `zup -f` for the whole set, the `deps` file, the stage file
   removed, and one line added to the result login shows ("zpkg: N packages installed with Zenix 0.2"). Files the
-  servers cannot give: the stage file stays and the result line says "zpkg -Syu fetches them". A cut: the stage file
+  servers cannot give within about a minute, no stored list, or a plan that fails: the stage file stays and
+  the result line says that `zpkg -Syu` finishes it. A cut: the stage file
   is still there, the next start goes on.
 - **No newer system:** as today, live, no restart, one `zup -f` for the whole set.
 - **After the restart** `zpkg -Syu` finds nothing and says "everything is up to date".

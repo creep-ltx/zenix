@@ -610,13 +610,14 @@ cp -a $L $U/MV0; snap $L >$U/sMV0
 zl $L -f $(pf mva-$V4) >$U/out 2>&1; rc=$?
 [ $rc = 1 ] && grep -q "/bin/mvx belongs to package mvb, and the update does not move it: refused" $U/out && snap $L | cmp -s - $U/sMV0 &&
     check "rule M: a path taken from a package whose new version is not in the call is refused, nothing changed" ok || { check "rule M alone" bad; cat $U/out; }
+rm -f $U/trace
 zl $L -f $(pf mva-$V4) $(pf mvb-$V4) >$U/out 2>&1; rc=$?
 cp -a $L $U/MV1; snap $L >$U/sMV1
 [ $rc = 0 ] && [ "$(cat $L/bin/mvx)" = "mvx 2" ] && [ "$(owners $L /bin/mvx)" = "mva " ] && [ "$(owners $L /etc/mvx.conf)" = "mva " ] &&
     grep -q "my setting" $L/etc/mvx.conf && [ ! -e $L/etc/mvx.conf.new ] && [ -f $L/bin/mvb ] && lockfree $L && pvsnap $L | cmp -s - $U/pS0 &&
     check "rule M, the taker first: /bin/mvx moves from mvb to mva (never gone: rule D keeps it), the owner's changed config file kept with no .new" ok ||
     { check "rule M, the taker first" bad; cat $U/out; owners $L /bin/mvx; ls $L/etc; }
-grep -n "^unlink /bin/mvx$\|^rename /bin/mvx.zup-new /bin/mvx$" $U/trace >/dev/null; [ -z "$(grep -n '^unlink /bin/mvx$' $U/trace)" ] &&
+[ -z "$(grep -n '^unlink /bin/mvx$' $U/trace)" ] && grep -q '^rename /bin/mvx.zup-new /bin/mvx$' $U/trace &&
     check "rule D: the old owner's new version, installed after the taker, leaves the moved file alone" ok || check "rule D in a live set" bad
 rm -rf $L; cp -a $U/MV0 $L
 zl $L -f $(pf mvb-$V4) $(pf mva-$V4) >$U/out 2>&1; rc=$?

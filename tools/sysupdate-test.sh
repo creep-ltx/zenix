@@ -123,10 +123,10 @@ step() {        # step N CMD...: one command, its output and status into /tests/
 }
 { cat $OUT/net.sh; echo 'cp /tests/conf.r /etc/zpkg.conf; zpkg -Qi zpkg > /tests/o0 2>&1'
   step 1 'zpkg -Syu'; step 2 'zpkg-new -Syu'; step 3 'zpkg -Qi zpkg-new sysutils'; echo 'echo s1-d""one'; } >$OUT/s1.sh
-{ cat $OUT/net.sh; step 4 'uname -a'; step 5 'zpkg -Syu'; step 6 'zpkg -Qi zpkg sysutils base'
+{ cat $OUT/net.sh; step 4 'uname'; step 5 'zpkg -Syu'; step 6 'zpkg -Qi zpkg sysutils base'
   echo 'cp /tests/conf.r2 /etc/zpkg.conf'; step 7 'zpkg -Syu'; echo 'echo s2-d""one'; } >$OUT/s2.sh
 { cat $OUT/net.sh; step 8 'zpkg -Syu'; echo 'echo s3-d""one'; } >$OUT/s3.sh
-{ cat $OUT/net.sh; step 9 'uname -a'; step 10 'cat /etc/motd'; step 11 'zpkg -Qi base zpkg'; step 12 'zpkg -Syu'
+{ cat $OUT/net.sh; step 9 'uname'; step 10 'cat /etc/motd'; step 11 'zpkg -Qi base zpkg'; step 12 'zpkg -Syu'
   echo 'dmesg > /tests/dmesg; sync; echo s4-d""one'; } >$OUT/s4.sh
 { cat $OUT/net.sh; echo 'cp /tests/conf.r /etc/zpkg.conf'; step 21 'zpkg -Syu'; echo 'echo m-d""one'; } >$OUT/sm.sh
 
@@ -317,7 +317,7 @@ part_z() {
     printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' >$OUT/interfaces
     $Z put $d/root.img $OUT/interfaces /etc/network/interfaces
     { cat $OUT/net.sh; echo 'cp /tests/conf.r /etc/zpkg.conf; zpkg -Qi base > /tests/o30 2>&1'; step 31 'zpkg -Syu'; echo 'echo z1-d""one'; } >$OUT/sz1.sh
-    { cat $OUT/net.sh; step 32 'uname -a'; step 33 'zpkg -Syu'; step 34 'zpkg -Qi base sysutils'; step 35 mount; echo 'sync; echo z2-d""one'; } >$OUT/sz2.sh
+    { cat $OUT/net.sh; step 32 'uname'; step 33 'zpkg -Syu'; step 34 'zpkg -Qi base sysutils'; step 35 mount; echo 'sync; echo z2-d""one'; } >$OUT/sz2.sh
     $Z put $d/root.img $OUT/sz1.sh /tests/sz1.sh; $Z put $d/root.img $OUT/sz2.sh /tests/sz2.sh; $Z put $d/root.img $OUT/conf.r /tests/conf.r
     printf 'SYS:zenixboot\n' >$d/boot/S/Startup-Sequence
     python3 tools/mkffs.py $d/ffs.img 16632K ZenixBoot $d/boot/S/Startup-Sequence=S/Startup-Sequence \
@@ -369,7 +369,7 @@ obuild() {      # DIR COMMIT VNUM TARGETS...: a build of an older commit, kept (
 }
 part_o() {
     local d=$OUT/o; rm -rf $d; mkdir -p $d/boot/S $d/boot/Zenix
-    local VA=2026112403 VB=2026112801 VC=2026112901 VD=2026112902
+    local VA=2026112403 VB=2026112801 VC=2026112850 VD=2026112860   # (a serial is at most its date x 100 + 99: the test runs from 2026-11-28 on)
     local CA=${ZENIX_ONEBOOT_A:-1f4c96f^} CB=${ZENIX_ONEBOOT_B:-b992963}
     local OA=$OUT/old-a OB=$OUT/old-b
     obuild $OA "$CA" $VA zenixboot kernel.bin zenix.hdf pkg/list || { R "FAIL o: the build of $CA"; return; }
@@ -398,9 +398,9 @@ part_o() {
     { cat $OUT/net.sh; echo 'cp /tests/conf.ro1 /etc/zpkg.conf'; step 41 'zpkg -Syu'; echo 'echo o1-d""one'; } >$OUT/so1.sh
     { cat $OUT/net.sh; step 42 'zpkg -Syu'; step 43 'zpkg -Qo /bin/deskprefs'; echo 'cp /tests/conf.ro2 /etc/zpkg.conf'
       step 44 'zpkg -Syu'; echo 'echo o2-d""one'; } >$OUT/so2.sh
-    { cat $OUT/net.sh; step 45 'uname -a'; step 46 'zpkg -Qo /bin/deskprefs /usr/man/deskprefs.txt'; step 47 'zpkg -Qu'
+    { cat $OUT/net.sh; step 45 'uname'; step 46 'zpkg -Qo /bin/deskprefs /usr/man/deskprefs.txt'; step 47 'zpkg -Qu'
       step 48 'zpkg -Syu'; echo 'cp /tests/conf.ro3 /etc/zpkg.conf'; step 50 'zpkg -Syu'; echo 'echo o3-d""one'; } >$OUT/so3.sh
-    { cat $OUT/net.sh; step 51 'uname -a'; step 52 'zpkg -Qo /bin/rev'; step 53 'zpkg -Qu'; step 54 'zpkg -Syu'
+    { cat $OUT/net.sh; step 51 'uname'; step 52 'zpkg -Qo /bin/rev'; step 53 'zpkg -Qu'; step 54 'zpkg -Syu'
       step 55 'cat /etc/motd'; echo 'dmesg > /tests/dmesg; sync; echo o4-d""one'; } >$OUT/so4.sh
     root_img $d/root.img $OA/build/zenix.hdf || { R "FAIL o: the root image"; return; }
     for f in $OUT/so*.sh $OUT/conf.ro*; do put $d/root.img $f /tests/$(basename $f) 644; done

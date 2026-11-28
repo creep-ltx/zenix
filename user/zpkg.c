@@ -773,19 +773,20 @@ static int run_zup_set(struct zp_plan *pl, int *done)
 /* the stage file (D22 amendment 3): "zpkgstage 1", "system V", "want NAME"..., "file NAME POOLFILE"...; what zpkg
  * -Syu fetched to install right after the system, read by zup (rule M for the system's packages) and zpkg --staged */
 static const char STAGE_HDR[] = "zpkgstage 1\n";
-static int stage_write(struct zp_plan *pl, char **names, int n)
+static int stage_write(struct zp_plan *pl, char **names, int n, int uu)
 {
     u32 cap = 64 + 32 * (u32)n, len = 0;
     for (int i = 0; i < pl->n; i++) cap += 80;
     char *t = malloc(cap);
     if (!t) return -ENOMEM;
-    len = (u32)snprintf(t, cap, "%ssystem %u\n", STAGE_HDR, ix.sys.vnum);
-    for (int i = 0; i < n; i++) len += (u32)snprintf(t + len, cap - len, "want %s\n", names[i]);
-    for (int i = 0; i < pl->n; i++) {
+    len = (u32)snprintf(t, cap, "%ssystem %u\n%s", STAGE_HDR, ix.sys.vnum, uu ? "down 1\n" : "");
+    for (int i = 0; i < n && len < cap; i++) len += (u32)snprintf(t + len, cap - len, "want %s\n", names[i]);
+    for (int i = 0; i < pl->n && len < cap; i++) {
         struct zp_step *s = &pl->step[i];
         if (s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE || s->kind == ZP_STEP_WAIT)
             len += (u32)snprintf(t + len, cap - len, "file %s %s\n", s->pkg->name, s->pkg->file);
     }
+    if (len >= cap) { free(t); return -E2BIG; }         /* (names are at most 24 and files 40 bytes: never) */
     int r = write_atomic(STAGE, t, len);
     free(t);
     return r;
@@ -815,8 +816,7 @@ static void result_add(const char *line)
     free(t);
     write_atomic(RESULT, b, len);
 }
-/* the programs of a package'''
- that run now keep running the old version (D13): named */
+/* the programs of a package that run now keep running the old version (D13): named */
 static void say_running(const char *name)
 {
     struct uproc p;
@@ -1238,7 +1238,7 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
     for (int i = 0; i < pl.n; i++) staged += INSTALLS(&pl.step[i]);
     if (stage) {                                        /* the system onto the boot partition, then the stage file */
         if (system_put(ix.sys.file, 0)) { say("nothing installed"); zp_plan_free(&pl); return 1; }
-        if (stage_write(&pl, names, n) < 0)
+        if (stage_write(&pl, names, n, u >= 2) < 0)
             say("%s: cannot write it (the restart installs what was fetched all the same)", STAGE);
         if (staged) say("to finish: reboot (the restart installs Zenix %s and %d package%s)", ix.sys.vstr, staged, staged == 1 ? "" : "s");
         else say("to finish: reboot (the restart installs Zenix %s)", ix.sys.vstr);
@@ -1284,14 +1284,16 @@ static int cmd_staged(void)
 {
     u32 len, sysv = 0;
     char *t = zslurp(STAGE, 1u << 16, &len), *want[64];
-    int nw = 0, rc = 0;
+    int nw = 0, rc = 0, down = 0;
     if (!t) return 0;
     if (strncmp(t, STAGE_HDR, sizeof STAGE_HDR - 1)) { say("%s: not a stage file: removed", STAGE); free(t); sys_unlink(STAGE); return 1; }
+    int listed = strstr(t, "\nfile ") != 0;            /* zpkg -Syu named the files (zup's own mark names none) */
     for (char *l = t, *e; *l; l = e) {
         for (e = l; *e && *e != '\n'; e++) ;
         if (*e) *e++ = 0;
         if (!strncmp(l, "system ", 7)) sysv = (u32)strtoul(l + 7, 0, 10);
         else if (!strncmp(l, "want ", 5) && nw < 64 && zf_name_ok(l + 5)) want[nw++] = l + 5;
+        else if (!strcmp(l, "down 1")) down = 1;        /* -Syuu: down to the list's versions too */
     }
     struct zf_pkg *b = inst_find("base");
     if (!sysv || !b || effbase < sysv) { free(t); return 0; }   /* that system does not run (yet): later, quietly */
@@ -1302,12 +1304,19 @@ static int cmd_staged(void)
     char line[120];
     memset(&pl, 0, sizeof pl);
     world(&w);
-    if (!have_ix) { say("no stored package list: what waited for Zenix %u cannot be found (zpkg -Syu)", sysv); rc = 1; goto gone; }
-    if (zp_plan_sync(&w, (const char *const *)want, nw, ZP_SYNC_U, &pl, &why)) { say_plan_error(&pl, why); rc = 1; goto gone; }
+    if (!have_ix || zp_plan_sync(&w, (const char *const *)want, nw, down ? ZP_SYNC_UU : ZP_SYNC_U, &pl, &why)) {
+        if (!have_ix) say("no stored package list: what waited for Zenix %u cannot be found", sysv);
+        else say_plan_error(&pl, why);
+        result_add("zpkg: the packages staged for this system were not installed: zpkg -Syu finishes it");
+        rc = 1;
+        goto keep;                                      /* (kept: the next zpkg -Syu writes it again or finishes) */
+    }
     int todo = 0;
     for (int i = 0; i < pl.n; i++) {
         struct zp_step *s = &pl.step[i];
-        if (s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE) todo++;
+        int inst = s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE;
+        if (inst && listed && !in_stage(s->pkg->file)) { s->kind = ZP_STEP_HELD; continue; }   /* (what -Syu kept back) */
+        if (inst) todo++;
         else if (s->kind == ZP_STEP_HELD) say("%s: held (%s)", s->pkg->name, s->why ? s->why : CONF);
         else if (s->kind == ZP_STEP_WAIT) say("%s still waits (%s)", s->pkg->name, s->why ? s->why : "");
     }
@@ -1315,16 +1324,17 @@ static int cmd_staged(void)
     if (!changes_allowed(0)) { rc = 1; goto keep; }
     if (sys_chdir(CACHE) < 0) { say("cannot use %s", CACHE); rc = 1; goto keep; }
     say("installing what waited for Zenix %s: %d package%s", ix.sys.vstr, todo, todo == 1 ? "" : "s");
+    u32 t0 = sys_uptime();
     for (int tries = 0; ; tries++) {                    /* the cache first; what it lost, from the servers */
         int missing = 0;
         for (int i = 0; i < pl.n; i++) {
             struct zp_step *s = &pl.step[i];
             if ((s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE) &&
-                !cached_ok(s->pkg->file, s->pkg->fsize, s->pkg->sha) && (!tries || download(s->pkg))) missing++;
+                !cached_ok(s->pkg->file, s->pkg->fsize, s->pkg->sha) && (!tries || sys_uptime() - t0 > 60 || download(s->pkg))) missing++;
         }
         conn_close();
         if (!missing) break;
-        if (tries == 12) {
+        if (tries == 12 || sys_uptime() - t0 > 60) {     /* about a minute in all: the first login waits for this */
             say("%d file%s not in the cache, and the servers do not answer: zpkg -Syu fetches them", missing, missing == 1 ? " is" : "s are");
             snprintf(line, sizeof line, "zpkg: %d packages wait for Zenix %s: zpkg -Syu fetches them", todo, ix.sys.vstr);
             result_add(line);
