@@ -141,6 +141,13 @@ int unsetenv(const char *name);
 int color_auto(int fd);
 int color_rule(int fd, const char *term, const char *no_color);   /* the same rule with these values (sh: its variables) */
 int color_arg(const char *arg, int bare);
+/* DESIGN D64: the colour NAME (ZENIX_COLORS, /etc/colors, else def; user/zcolors.h gives NAME, def) as ESC [ .. m in
+ * out (ZC_MAX bytes); its length, 0 when it is no colour */
+#define ZC_MAX 20
+int zcolor(const char *name, const char *def, char *out);
+int zcolor_from(const char *zc, const char *name, const char *def, char *out);   /* the same with ZENIX_COLORS's value given (sh: its variable) */
+int zcoloropt(const char *arg, int bare, int *mode);   /* argv's --color[=WHEN] into *mode: 1 = it was (a bad WHEN: status 2) */
+int zcolor_on(int mode);                                /* 0 never, 1 always, 2 auto (color_auto(1)) */
 extern char **environ;
 int getpriority(int which, int who);            /* POSIX: the nice value (-20..19); -1 and zerrno set on failure */
 int setpriority(int which, int who, int nice);  /* POSIX: 0, or -1 and zerrno (EACCES: only root may raise) */

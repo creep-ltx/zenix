@@ -32,6 +32,11 @@ int zrealpath(const char *in, char *out, size_t cap);     /* ., .. and links res
 int color_auto(int fd);
 int color_rule(int fd, const char *term, const char *no_color);
 int color_arg(const char *arg, int bare);   /* --color[=WHEN]: 0 never, 1 always, 2 auto, -1 not it, -2 bad WHEN */
+#define ZC_MAX 20
+int zcolor(const char *name, const char *def, char *out);   /* DESIGN D64: the colour NAME as ESC [ .. m */
+int zcolor_from(const char *zc, const char *name, const char *def, char *out);   /* the same with ZENIX_COLORS's value given (sh: its variable) */
+int zcoloropt(const char *arg, int bare, int *mode);
+int zcolor_on(int mode);
 const char *zsig_name(int sig);         /* 15 -> "TERM"; 0 if none */
 int zsig_num(const char *name);         /* "TERM", "SIGTERM" or "15" -> 15; -1 if unknown */
 /* the one-system helpers (docs/audit-2026-11-23-one-system.md section 3, user/zhelp.c) */

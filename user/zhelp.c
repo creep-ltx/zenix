@@ -273,6 +273,48 @@ int color_arg(const char *arg, int bare)
     return -2;
 }
 
+/* DESIGN D64: the one table of colours. NAME's value from ZENIX_COLORS (NAME=VALUE items, ':' between them), else
+ * /etc/colors (NAME VALUE lines, '#' comments; its first 1 KB, read at each call), else def; a value is digits and ';', at most
+ * 15 (anything else is passed over: no other escape can come from outside). The bytes that turn it on, ESC [ VALUE m,
+ * go to out (ZC_MAX bytes); returns their length, 0 for an empty value (no colour). Cold code: once per name. */
+static __attribute__((optimize("Os"))) int zc_look(const char *s, const char *name, const char **val)
+{
+    u32 nl = strlen(name);
+    while (s && *s) {
+        while (*s == ' ' || *s == '\t') s++;                   /* an item's start */
+        if (!strncmp(s, name, nl) && (s[nl] == '=' || s[nl] == ' ' || s[nl] == '\t')) {
+            const char *v = s + nl + 1;
+            while (*v == ' ' || *v == '\t') v++;
+            int n = 0;
+            while ((v[n] >= '0' && v[n] <= '9') || v[n] == ';') n++;
+            char e = v[n];
+            if (n <= 15 && (!e || e == ':' || e == '\n' || e == '\r' || e == ' ' || e == '\t' || e == '#')) { *val = v; return n; }
+        } else if (!strncmp(s, name, nl) && (!s[nl] || s[nl] == ':' || s[nl] == '\n' || s[nl] == '\r')) return 0;
+        for (int c = *s == '#'; *s && *s != '\n' && (c || *s != ':'); s++) c |= *s == '#';   /* to the item's end */
+        if (*s) s++;
+    }
+    return -1;
+}
+__attribute__((optimize("Os"), noinline)) int zcolor_from(const char *zc, const char *name, const char *def, char *out)
+{
+    const char *v = def;
+    int n = zc_look(zc, name, &v);
+    if (n < 0) {
+        char etc[1025];                                 /* (on the stack: no static memory in every shell) */
+        int fd = sys_open("/etc/colors", O_RDONLY), r = fd >= 0 ? sys_read(fd, etc, 1024) : 0;
+        if (fd >= 0) sys_close(fd);
+        etc[r > 0 ? r : 0] = 0;
+        n = zc_look(etc, name, &v);
+        if (n > 0) { memcpy(out + 2, v, (u32)n); v = out + 2; }   /* (the value outlives etc: kept in out) */
+    }
+    if (n < 0) n = (int)strlen(v = def);
+    out[0] = 0;
+    if (!n) return 0;
+    out[0] = 27; out[1] = '['; memmove(out + 2, v, (u32)n); out[n + 2] = 'm'; out[n + 3] = 0;
+    return n + 3;
+}
+int zcolor(const char *name, const char *def, char *out) { return zcolor_from(getenv("ZENIX_COLORS"), name, def, out); }
+
 /* a basic regular expression (sed, expr :, the C library's regcomp without REG_EXTENDED) in the extended syntax
  * regex.c speaks: malloc'd, 0 when out of memory */
 char *zs_bre_to_ere(const char *s)
@@ -322,6 +364,21 @@ ZCOLD void zopt(int argc, char **argv, const char *usage)
     if (!strcmp(argv[1], "--help")) { zo_put(1, usage); zo_exit(0); }
     if (!strcmp(argv[1], "--version")) { zo_put(1, zprogname()); zo_put(1, " " ZENIX_VSTR "\n"); zo_exit(0); }
 }
+/* DESIGN D64: argv's --color[=WHEN] (color_arg; bare: what --color alone means) into *mode (0 never, 1 always, 2 auto):
+ * 1 when it was that option, 0 when not; an unknown WHEN ends the program (status 2) with "NAME: invalid argument for
+ * --color: ARG (always, never or auto)". zcolor_on(mode): colour now (auto: color_auto on the output). */
+ZCOLD int zcoloropt(const char *arg, int bare, int *mode)
+{
+    int m = color_arg(arg, bare);
+    if (m == -2) {
+        zo_put(2, zprogname()); zo_put(2, ": invalid argument for --color: "); zo_put(2, arg);
+        zo_put(2, " (always, never or auto)\n"); zo_exit(2);
+    }
+    if (m < 0) return 0;
+    *mode = m;
+    return 1;
+}
+ZCOLD int zcolor_on(int mode) { return mode == 2 ? color_auto(1) : mode; }
 ZCOLD void zusage(const char *usage)
 {
     zo_put(2, usage);
