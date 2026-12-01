@@ -303,6 +303,7 @@ __attribute__((optimize("Os"), noinline)) int zcolor_from(const char *zc, const 
         char etc[1025];                                 /* (on the stack: no static memory in every shell) */
         int fd = sys_open("/etc/colors", O_RDONLY), r = fd >= 0 ? sys_read(fd, etc, 1024) : 0;
         if (fd >= 0) sys_close(fd);
+        if (r == 1024) while (r > 0 && etc[r - 1] != '\n') r--;   /* a line cut by the 1 KB is not read */
         etc[r > 0 ? r : 0] = 0;
         n = zc_look(etc, name, &v);
         if (n > 0) { memcpy(out + 2, v, (u32)n); v = out + 2; }   /* (the value outlives etc: kept in out) */
