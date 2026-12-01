@@ -1,0 +1,28 @@
+# The programs' colours (DESIGN D64, man colors): "NAME VALUE" lines, VALUE what
+# goes between ESC [ and m (digits and ';'); a NAME alone is no colour. Only the
+# first 1 KB is read. A user's own: ZENIX_COLORS=NAME=VALUE:... (wins over this).
+# The defaults:
+#error 01;31
+#warning 01;35
+#ok 01;32
+#name 01;37
+#heading 01;33
+#option 32
+#ref 36
+#subsys 33
+#header 1
+#added 32
+#removed 31
+#hunk 36
+#match 01;31
+#fname 35
+#lineno 32
+#sep 36
+#dir 01;34
+#link 01;36
+#exec 01;32
+#comment 36
+#string 32
+#number 35
+#keyword 01;33
+#preproc 01;35
