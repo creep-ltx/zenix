@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "libz.h"
 #include "regex.h"
+#include "zcolors.h"
 /* grep [-ivncloqhHrEFwxs] [-A N] [-B N] [-C N] [-e PAT] [--color[=WHEN]] PATTERN [file...]
  * Patterns are POSIX extended regular expressions (-F: fixed strings). Matches, file names, line numbers and
- * separators are coloured with GNU grep's sequences and colours (GREP_COLORS unset), by default when the output is a
+ * separators are coloured with GNU grep's sequences and colours (GREP_COLORS unset; DESIGN D64: from the one table), by default when the output is a
  * terminal (libz color_auto; GNU's own default is never). Groups of context lines are separated by "--", as GNU does. */
 static int o_i, o_v, o_n, o_c, o_l, o_L, o_o, o_q, o_h, o_H, o_r, o_F, o_w, o_x, o_s, ctx_a, ctx_b, ctx, color;
 static int last_out;                    /* with context: the last line number printed in this file (0: none) */
@@ -34,21 +35,22 @@ static int matches(const char *line, int len, int start, int *ms, int *me)
     return 0;
 }
 
-/* GNU's colours: file names 35, line numbers 32, separators 36, matches 01;31, each closed with ESC[m ESC[K */
+/* GNU's colours by default (DESIGN D64's table: fname 35, lineno 32, sep 36, match 01;31), each closed with ESC[m ESC[K */
+static char c_fn[ZC_MAX], c_ln[ZC_MAX], c_se[ZC_MAX], c_mt[ZC_MAX];
 static void col(const char *c, const char *s, int n)
 {
-    if (color) { oputs("\033["); oputs(c); oputs("m\033[K"); }
+    if (*c) { oputs(c); oputs("\033[K"); }
     oputn(s, (u32)n);
-    if (color) oputs("\033[m\033[K");
+    if (*c) oputs("\033[m\033[K");
 }
-static void put_name(const char *name) { col("35", name, (int)strlen(name)); }
-static void put_sep(int sep) { char c = (char)sep; col("36", &c, 1); }
-static void put_ln(int ln) { char b[12]; int n = snprintf(b, sizeof b, "%d", ln); col("32", b, n); }
+static void put_name(const char *name) { col(c_fn, name, (int)strlen(name)); }
+static void put_sep(int sep) { char c = (char)sep; col(c_se, &c, 1); }
+static void put_ln(int ln) { char b[12]; int n = snprintf(b, sizeof b, "%d", ln); col(c_ln, b, n); }
 /* the "--" between groups of context lines (GNU: also between files, also with -A0) */
 static void group(int ln)
 {
     if (!ctx) return;
-    if (any_out && (!last_out || ln > last_out + 1)) { col("36", "--", 2); oputc('\n'); }
+    if (any_out && (!last_out || ln > last_out + 1)) { col(c_se, "--", 2); oputc('\n'); }
     any_out = 1;
     last_out = ln;
 }
@@ -59,7 +61,7 @@ static void put_line(const char *line, int len)
     while (color && pos <= len && matches(line, len, pos, &s, &e)) {
         if (e == s) { pos = s + 1; continue; }
         oputn(line + prev, (u32)(s - prev));
-        col("01;31", line + s, e - s);
+        col(c_mt, line + s, e - s);
         prev = pos = e;
     }
     oputn(line + prev, (u32)(len - prev));
@@ -94,7 +96,7 @@ static int grep_fd(int fd, const char *name)
                 if (o_o && !o_v) {
                     int from = ms;
                     group(ln);
-                    for (;;) { if (multi && !o_h) { put_name(name); put_sep(':'); } if (o_n) { put_ln(ln); put_sep(':'); } col("01;31", line + from, me - from); oputc('\n');
+                    for (;;) { if (multi && !o_h) { put_name(name); put_sep(':'); } if (o_n) { put_ln(ln); put_sep(':'); } col(c_mt, line + from, me - from); oputc('\n');
                         int s2, e2; if (me >= len || !matches(line, len, me, &s2, &e2)) break; from = s2; me = e2; if (me == from) break; }
                 } else emit(name, ln, ':', line, len);
                 after = ctx_a;
@@ -144,10 +146,7 @@ int main(int argc, char **argv)
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (!strcmp(argv[i], "--")) { i++; break; }
         if (argv[i][1] == '-') {
-            int m = color_arg(argv[i], 2);
-            if (m == -2) { dprintf(2, "grep: invalid argument for --color: %s (always, never or auto)\n", argv[i]); return 2; }
-            if (m < 0) zbadopt(argv[i], USAGE);
-            cmode = m;
+            if (!zcoloropt(argv[i], 2, &cmode)) zbadopt(argv[i], USAGE);
             continue;
         }
         if (!strcmp(argv[i], "-e") && i + 1 < argc) { pat = argv[++i]; continue; }
@@ -171,7 +170,7 @@ int main(int argc, char **argv)
         }
     }
     if (!pat) { if (i >= argc) zusage(USAGE); pat = argv[i++]; }
-    color = cmode == 2 ? color_auto(1) : cmode;
+    if ((color = zcolor_on(cmode))) { zcolor(ZC_FNAME, c_fn); zcolor(ZC_LINENO, c_ln); zcolor(ZC_SEP, c_se); zcolor(ZC_MATCH, c_mt); }
     if (o_F) fixed = pat;
     else { re = re_comp(pat, (o_i ? RE_ICASE : 0) | RE_LONGEST); if (!re) { dprintf(2, "grep: bad pattern %s\n", pat); return 2; } }
     int nfiles = argc - i;

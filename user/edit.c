@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "libz.h"
 #include "regex.h"
+#include "zcolors.h"
 
 /* edit - a text editor for the terminal, in the way of micro and nano.
  *   edit [+LINE] [file]
@@ -22,6 +23,9 @@ static int cy, cx, top, leftcol, show_nums;
 static int sel_on, ay, ax;
 static char *clip; static int clip_n;
 static char message[100];
+enum { H_COMMENT = 3, H_STRING, H_NUMBER, H_KEYWORD, H_PREPROC };   /* DESIGN D64: the syntax classes (cell attributes) */
+static char hsgr[5][ZC_MAX];            /* their colours */
+static int hl_ok = 1;                   /* DESIGN D64: the lines whose start state the colours know (from an edit's line on: not) */
 
 static void line_reserve(struct line *l, int n)
 {
@@ -54,6 +58,7 @@ static void buf_insert(int y, int x, const char *t, int n, int *ey, int *ex)
 {
     struct line tail = { 0, 0, 0 };
     int start = 0, first = 1;
+    if (hl_ok > y + 1) hl_ok = y + 1;
     for (int i = 0; i <= n; i++) {
         if (i < n && t[i] != '\n') continue;
         int seglen = i - start;
@@ -85,6 +90,7 @@ static void buf_insert(int y, int x, const char *t, int n, int *ey, int *ex)
 static char *buf_delete(int y1, int x1, int y2, int x2, int *outn)
 {
     int total = 0;
+    if (hl_ok > y1 + 1) hl_ok = y1 + 1;
     for (int y = y1; y <= y2; y++) total += (y == y2 ? x2 : L[y].len) - (y == y1 ? x1 : 0) + (y < y2 ? 1 : 0);
     char *out = xmalloc((u32)total + 1); int o = 0;
     for (int y = y1; y <= y2; y++) {
@@ -304,6 +310,7 @@ static int load_file(const char *path)
     free(line); sys_close(fd);
     (void)last_had_nl;
     final_newline = 1;
+    hl_ok = 1;
     if (!nL) { lines_reserve(1); memset(&L[0], 0, sizeof L[0]); nL = 1; }
     return 0;
 }
@@ -364,7 +371,12 @@ static void flush_row(int r, const struct cell_row *want)
     int cur = 0;
     for (int i = 0; i < SCR_COLS; i++) {
         if (!want->c[i]) continue;
-        if (want->inv[i] != cur) { oputs(want->inv[i] == 2 ? "\033[0;7;34;107m" : want->inv[i] ? "\033[0;7m" : "\033[0m"); cur = want->inv[i]; }
+        if (want->inv[i] != cur) {
+            int a = want->inv[i];
+            oputs(a == 2 ? "\033[0;7;34;107m" : a == 1 ? "\033[0;7m" : "\033[0m");
+            if (a >= H_COMMENT) oputs(hsgr[a - H_COMMENT]);
+            cur = a;
+        }
         for (u32 v = want->c[i]; v; v <<= 8) oputc((unsigned char)(v >> 24));
     }
     if (cur) oputs("\033[0m");
@@ -391,6 +403,129 @@ static void put_str(struct cell_row *row, int col, const char *s, int n, int inv
 }
 static void blank_row(struct cell_row *row, int inv) { for (int i = 0; i < SCR_COLS; i++) row->c[i] = ' ' << 24; memset(row->inv, inv, SCR_COLS); }
 
+/* ------------------------------------------------------------ syntax colours (DESIGN D64)
+ * C, shell scripts, Lua and Makefiles, by the file's name or its first line: each byte of a line gets a class (the cell
+ * attribute: 0 plain, 1 selection, 2 status line, 3 comment, 4 string, 5 number, 6 keyword, 7 preproc), from D64's
+ * table. A line's start state (in a C comment, a Lua long comment or string) is kept per line from the top down to the
+ * first line an edit touched (hl_ok), so a key recolours only the rows after it on the screen. */
+enum { L_NONE, L_C, L_SH, L_LUA, L_MAKE };
+static int lang;
+static unsigned char *hst, *hcls;       /* each line's start state; one line's classes */
+static int hst_cap, hcls_cap;
+static const char KW_C[] = " auto break case char const continue default do double else enum extern float for goto if inline int long "
+    "register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while bool true "
+    "false NULL ";
+static const char KW_SH[] = " if then else elif fi for while until do done case esac in function return local export break continue "
+    "exit shift set unset readonly trap ";
+static const char KW_LUA[] = " and break do else elseif end false for function goto if in local nil not or repeat return then true "
+    "until while ";
+static const char KW_MAKE[] = " include ifeq ifneq ifdef ifndef else endif define endef export unexport override ";
+static int ends_with(const char *s, const char *e) { u32 a = strlen(s), b = strlen(e); return a >= b && !strcmp(s + a - b, e); }
+static void pick_lang(void)
+{
+    const char *b = strrchr(filename, '/');
+    b = b ? b + 1 : filename;
+    const char *l0 = nL ? L[0].s : 0;
+    int n0 = nL ? L[0].len : 0;
+    lang = L_NONE;
+    if (ends_with(b, ".c") || ends_with(b, ".h")) lang = L_C;
+    else if (ends_with(b, ".lua")) lang = L_LUA;
+    else if (ends_with(b, ".sh")) lang = L_SH;
+    else if (!strcmp(b, "Makefile") || !strcmp(b, "makefile") || !strcmp(b, "GNUmakefile") || ends_with(b, ".mk")) lang = L_MAKE;
+    else if (n0 > 2 && l0[0] == '#' && l0[1] == '!') {
+        char first[64]; int k = n0 < 63 ? n0 : 63;
+        memcpy(first, l0, (u32)k); first[k] = 0;
+        lang = strstr(first, "lua") ? L_LUA : strstr(first, "make") ? L_MAKE : strstr(first, "sh") ? L_SH : L_NONE;
+    }
+    hl_ok = 1;
+}
+static int is_kw(const char *kw, const char *w, int n)
+{
+    if (n > 9) return 0;                /* (no keyword is longer) */
+    for (const char *p = kw; (p = strstr(p, " ")) && p[1]; p++)
+        if (!memcmp(p + 1, w, (u32)n) && p[n + 1] == ' ') return 1;
+    return 0;
+}
+/* line y's classes into hcls (cls set) from start state st; the state at its end */
+static int hl_line(int y, int st, int cls)
+{
+    const char *s = L[y].s;
+    int n = L[y].len, i = 0, base = 0;
+    unsigned char *c = hcls;
+#define MARK(a, b, k) do { if (cls) memset(c + (a), (k), (u32)((b) - (a))); } while (0)
+    if (cls) memset(c, 0, (u32)n);
+    if (st) {                           /* in a comment or a long string: up to its end */
+        const char *e = st == 1 ? "*/" : "]]";
+        for (; i < n - 1 && memcmp(s + i, e, 2); i++) ;
+        if (i < n - 1) { i += 2; MARK(0, i, st == 3 ? H_STRING : H_COMMENT); st = 0; }
+        else { MARK(0, n, st == 3 ? H_STRING : H_COMMENT); return st; }
+    }
+    int k = i; while (k < n && (s[k] == ' ' || s[k] == '\t')) k++;
+    if (lang == L_C && k < n && s[k] == '#') base = H_PREPROC;
+    if (lang == L_MAKE && k == 0) {     /* a target (NAME: ...) or a variable at the line's start */
+        while (k < n && s[k] != ':' && s[k] != '=' && s[k] != '#' && s[k] != '$' && s[k] != '\t') k++;
+        if (k < n && s[k] == ':' && (k + 1 >= n || s[k + 1] != '=')) { MARK(0, k, H_KEYWORD); i = k; }
+    }
+    while (i < n) {
+        int ch = (unsigned char)s[i], j = i + 1;
+        int prev = i ? (unsigned char)s[i - 1] : ' ';
+        if ((lang == L_C && ch == '/' && j < n && s[j] == '/') || (lang == L_LUA && ch == '-' && j < n && s[j] == '-' &&
+            !(j + 2 < n && s[j + 1] == '[' && s[j + 2] == '[')) ||
+            ((lang == L_SH || lang == L_MAKE) && ch == '#' && (lang == L_MAKE ? prev != '\\' : !(isalnum(prev) || prev == '$' || prev == '{')))) {
+            MARK(i, n, H_COMMENT); return 0;
+        }
+        if ((lang == L_C && ch == '/' && j < n && s[j] == '*') || (lang == L_LUA && ch == '-' && j < n && s[j] == '-')) {
+            int lua = lang == L_LUA;
+            const char *e = lua ? "]]" : "*/";
+            for (j = i + (lua ? 4 : 2); j < n - 1 && memcmp(s + j, e, 2); j++) ;
+            if (j >= n - 1) { MARK(i, n, H_COMMENT); return lua ? 2 : 1; }
+            MARK(i, j + 2, H_COMMENT); i = j + 2; continue;
+        }
+        if (lang == L_LUA && ch == '[' && j < n && s[j] == '[') {
+            for (j = i + 2; j < n - 1 && memcmp(s + j, "]]", 2); j++) ;
+            if (j >= n - 1) { MARK(i, n, H_STRING); return 3; }
+            MARK(i, j + 2, H_STRING); i = j + 2; continue;
+        }
+        if ((ch == '"' || ch == '\'') && lang != L_MAKE && !(lang == L_SH && ch == '\'' && isalnum(prev))) {
+            int esc = lang != L_SH || ch == '"';           /* a shell's '...' has no escapes */
+            while (j < n && s[j] != ch) j += esc && s[j] == '\\' ? 2 : 1;
+            if (j > n) j = n;
+            MARK(i, j < n ? j + 1 : n, H_STRING); i = j < n ? j + 1 : n; continue;
+        }
+        if (ch == '$' && (lang == L_SH || lang == L_MAKE) && j < n) {      /* $NAME, ${...}, $(...)'s opening */
+            if (s[j] == '{' || (lang == L_MAKE && s[j] == '(')) { char cl = s[j] == '{' ? '}' : ')'; while (j < n && s[j] != cl) j++; if (j < n) j++; }
+            else if (s[j] == '(') j++;
+            else while (j < n && (isalnum((unsigned char)s[j]) || s[j] == '_')) j++;
+            if (j == i + 1 && j < n) j++;           /* $1, $?, $@ */
+            MARK(i, j, H_PREPROC); i = j; continue;
+        }
+        if (isalnum(ch) || ch == '_') {
+            while (j < n && (isalnum((unsigned char)s[j]) || s[j] == '_' || (isdigit(ch) && s[j] == '.'))) j++;
+            int cl = base;
+            if (isalnum(prev) || prev == '_') cl = base;
+            else if (isdigit(ch)) cl = H_NUMBER;
+            else if (is_kw(lang == L_C ? KW_C : lang == L_SH ? KW_SH : lang == L_LUA ? KW_LUA : KW_MAKE, s + i, j - i)) cl = H_KEYWORD;
+            if (cl) MARK(i, j, cl);
+            i = j; continue;
+        }
+        if (base) MARK(i, j, base);
+        i = j;
+    }
+#undef MARK
+    return 0;
+}
+/* line y's classes in hcls (0 when there are none to show); the start states made up to y first */
+static int hl_classes(int y)
+{
+    if (!lang || !use_color) return 0;
+    if (hst_cap < nL + 1) { int nc = nL + 256; unsigned char *t = realloc(hst, (u32)nc); if (!t) return 0; hst = t; hst_cap = nc; }
+    if (hcls_cap < L[y].len + 1) { int nc = L[y].len + 128; unsigned char *t = realloc(hcls, (u32)nc); if (!t) return 0; hcls = t; hcls_cap = nc; }
+    hst[0] = 0;
+    for (; hl_ok <= y; hl_ok++)         /* (only C and Lua carry a state from line to line) */
+        hst[hl_ok] = lang == L_C || lang == L_LUA ? (unsigned char)hl_line(hl_ok - 1, hst[hl_ok - 1], 0) : 0;
+    hl_line(y, hst[y], 1);
+    return 1;
+}
 static int in_selection(int y, int x)
 {
     if (!has_sel()) return 0;
@@ -414,10 +549,11 @@ static void render(void)
         int y = top + r;
         if (y < nL) {
             if (g) { char nb[12]; snprintf(nb, sizeof nb, "%*d ", g - 1, y + 1); put_str(&cur_row, 0, nb, g, 0); }
-            int col = 0, n;
+            int col = 0, n, hc = hl_classes(y);
             for (int i = 0; i <= L[y].len; i += n) {
                 int w = i == L[y].len ? (n = 1) : chw(y, i, col, &n);
                 int sel = in_selection(y, i) && i < L[y].len;
+                if (!sel && hc && i < L[y].len) sel = hcls[i];
                 unsigned char c0 = i < L[y].len ? (unsigned char)L[y].s[i] : ' ';
                 u32 cell = i == L[y].len || c0 == '\t' ? ' ' << 24 : c0 < 32 ? '?' << 24 : pack(L[y].s + i, n);
                 for (int k = 0; k < w; k++) {
@@ -647,7 +783,7 @@ static int quit_ok(void)
     if (!modified) return 1;
     int a = ask("unsaved changes: save before quitting? (y)es (n)o (c)ancel ", "ync");
     if (a == 'y') {
-        if (!filename[0]) { char in[ZPATH_MAX]; if (!prompt("save as: ", in, sizeof in, 0) || !in[0]) return 0; strcpy(filename, in); }
+        if (!filename[0]) { char in[ZPATH_MAX]; if (!prompt("save as: ", in, sizeof in, 0) || !in[0]) return 0; strcpy(filename, in); pick_lang(); }
         if (save_file(filename) < 0) { snprintf(message, sizeof message, "cannot save %s", filename); return 0; }
         return 1;
     }
@@ -677,25 +813,31 @@ static void on_cont(int sig)
     shadow_valid = 0;
     render();
 }
-static const char USAGE[] = "usage: edit [+LINE] [file]\n";
+static const char USAGE[] = "usage: edit [+LINE] [--color[=when]] [file]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
-    int goto_line = 0, i = 1;
+    int goto_line = 0, i = 1, cmode = 2;
     zscr_init();                                                /* the terminal's size, and its changes */
     if (screen_alloc() < 0) { dprintf(2, "edit: out of memory\n"); return 1; }
     for (; i < argc; i++) {
         if (argv[i][0] == '+' && isdigit((unsigned char)argv[i][1])) goto_line = atoi(argv[i] + 1);
+        else if (zcoloropt(argv[i], 2, &cmode)) ;
         else if (argv[i][0] == '-' && argv[i][1]) zbadopt(argv[i], USAGE);
         else if (!filename[0]) { if (strlen(argv[i]) >= sizeof filename) { dprintf(2, "edit: %s: file name too long\n", argv[i]); return 1; } strcpy(filename, argv[i]); }
     }
-    use_color = color_auto(1);
+    use_color = zcolor_on(cmode);
+    if (use_color) {
+        zcolor(ZC_COMMENT, hsgr[0]); zcolor(ZC_STRING, hsgr[1]); zcolor(ZC_NUMBER, hsgr[2]);
+        zcolor(ZC_KEYWORD, hsgr[3]); zcolor(ZC_PREPROC, hsgr[4]);
+    }
     lines_reserve(1); memset(&L[0], 0, sizeof L[0]); nL = 1;
     if (filename[0]) {
         struct ustat st;
         if (sys_stat(filename, &st) == 0) { if ((st.mode & S_IFMT) == S_IFDIR) { dprintf(2, "edit: %s is a directory\n", filename); return 1; } if (load_file(filename) < 0) { dprintf(2, "edit: cannot read %s\n", filename); return 1; } }
         else snprintf(message, sizeof message, "new file %s", filename);
     }
+    pick_lang();
     if (goto_line > 0) { cy = goto_line - 1; clamp_cursor(); }
     if (!sys_isatty(0)) { dprintf(2, "edit: standard input is not a terminal\n"); return 1; }
     sys_ttymode(TTY_RAW | TTY_NOSIG);
@@ -745,7 +887,7 @@ int main(int argc, char **argv)
             case K_DEL: delete_forward(); break;
             case K_BTAB: indent(-1); break;
             case K_F1: help_screen(); break;
-            case K_F2: { char in[ZPATH_MAX]; if (prompt("save as: ", in, sizeof in, filename[0] ? filename : 0) && in[0]) { strcpy(filename, in); if (save_file(filename) < 0) snprintf(message, sizeof message, "cannot save %s", filename); else snprintf(message, sizeof message, "saved %s", filename); } break; }
+            case K_F2: { char in[ZPATH_MAX]; if (prompt("save as: ", in, sizeof in, filename[0] ? filename : 0) && in[0]) { strcpy(filename, in); pick_lang(); if (save_file(filename) < 0) snprintf(message, sizeof message, "cannot save %s", filename); else snprintf(message, sizeof message, "saved %s", filename); } break; }
             case K_F3: find_cmd(1, (mods & M_SHIFT) ? -1 : 1); break;
             case K_F4: show_nums = !show_nums; invalidate(); break;
             default: break;
@@ -757,7 +899,7 @@ int main(int argc, char **argv)
         switch (k) {
         case 17: if (quit_ok()) goto done; break;                                            /* Ctrl+Q */
         case 19:                                                                             /* Ctrl+S */
-            if (!filename[0]) { char in[ZPATH_MAX]; if (!prompt("save as: ", in, sizeof in, 0) || !in[0]) break; strcpy(filename, in); }
+            if (!filename[0]) { char in[ZPATH_MAX]; if (!prompt("save as: ", in, sizeof in, 0) || !in[0]) break; strcpy(filename, in); pick_lang(); }
             if (save_file(filename) < 0) snprintf(message, sizeof message, "cannot save %s", filename); else snprintf(message, sizeof message, "saved %s (%d lines)", filename, nL);
             break;
         case 26: undo_once(); break;                                                         /* Ctrl+Z */

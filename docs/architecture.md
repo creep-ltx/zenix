@@ -1919,7 +1919,9 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   (xterm's keys and 16 colours; it was `vt100`; over a serial line the other side's getty picks `TERM`). Programs
   colour their output by one libz rule (`color_auto`: the output is a terminal, `TERM` set and not `dumb`,
   `NO_COLOR` not set): `ls` and `grep` (`--color=auto|always|never`, GNU's bytes), the shell's default prompt,
-  `edit`'s status line; `less` passes colour codes through. **Colours** (DESIGN D14):
+  `edit`'s status line; `less` passes colour codes through. DESIGN D64 added `diff`, `man` (through `less -R`),
+  `dmesg`, `zpkg`, the shell's `help` and `edit`'s syntax colours, every colour from one table (libz `zcolor`:
+  `ZENIX_COLORS`, `/etc/colors`, the defaults in `user/zcolors.h`; man/colors.txt). **Colours** (DESIGN D14):
   each cell has a character, an attribute byte and a colour byte (foreground in the low nibble, background in the
   high one; grey on black is `0x07`). SGR `30-37`/`40-47`, `90-97`/`100-107`, `39`/`49`; `0` and a bare `ESC[m` reset
   everything (so does `ESC c`); `1` is bold and never changes the colour; `38;5;n`/`48;5;n` (xterm's 256: the 16, a

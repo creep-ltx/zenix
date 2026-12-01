@@ -464,3 +464,14 @@ One program for everything about the screen, shaped as Linux (KMS under xrandr a
 
 ## D63. The PiStorm's own graphics: screen modes on the Pi's HDMI (the partner 2026-11-27, decisions.md "A native graphics driver for the PiStorm"; design note revision 2 after one independent review, branch pigfx, under the second review)
 As AmigaOS's VideoCore.card does, Zenix gives the Pi's hardware video scaler (HVS) a picture of the size and depth chosen and lets it scale that to the HDMI output Emu68 fixed at boot: any size from 320 x 256 up to the HDMI's, 8, 16 or 32 bits, switched live. The kernel asks the firmware's mailbox once at boot (it alone has the cache calls a message needs) for the HDMI's size and the monitor's EDID and leaves them after the hardware table; the display server writes one plane's display list into the HVS's list memory itself (words 0x800-0x9FF, clear of what AmigaOS and the C790's capture use), draws D43's way into Emu68's `vc4-mem`, takes the Pi's picture at its start when `/etc/screen` has a `pi WxHxBITS` line, switches it live through the new `DPY_CARD` request, and flips the HDMI to the console's picture with the consoles as D43. screenprefs gets a "Pi screen" row and the `pi` word (D62 8.1's provider), with the 10-second fall-back; `/bin/pidisplay` lists the modes, dumps a list, shows a test picture and puts the console back. Nothing in the base depends on the Pi. Details, tests and the partner's checklist: [d63-pistorm-gfx.md](d63-pistorm-gfx.md).
+
+## D64. Colour across the system (the partner 2026-12-01, decisions.md "Colour across the system"; built on branch colour, 2026-12-01, in FS-UAE)
+**Why.** "I would love colors in terminal, man pages, and so on": D14 gave the console its colours but only `ls`,
+`grep`, the prompt and `edit`'s status line used them. **How**, as Linux does it (man-db's `less -R`, `diff --color`,
+GCC_COLORS, `dmesg`'s colours) but as one system: D14's rule in every colouring program (`--color[=WHEN]`, auto by
+default, `NO_COLOR`), one table of 24 named colours (`ZENIX_COLORS`, then `/etc/colors`, then the defaults in
+`user/zcolors.h`; libz `zcolor`), and the programs: `man` colours the plain-text pages by their layout (headings, the
+command, options, references) into a pipe to `less -R`; `diff --color` with GNU's bytes; `dmesg` (part names, error and
+warning lines); `zpkg` (failures, warnings, done, package names); the shell's `help`; `edit`'s syntax colours for C,
+shell scripts, Lua and Makefiles. The shell's errors stay plain and the owner's ported programs keep their own colours.
+The full design, the costs and the tests: [d64-colour.md](d64-colour.md).

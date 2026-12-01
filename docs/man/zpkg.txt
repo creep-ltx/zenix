@@ -14,7 +14,7 @@ SYNOPSIS
     zpkg --fetch DIR [--zfs]
     zpkg --staged
     options: --snapshot NAME  --ignore-expiry  --reset-serial CHANNEL
-             --ram  -q  --all
+             --ram  -q  --all  --color[=when]
 
 DESCRIPTION
     zpkg keeps Zenix's programs up to date from a package repository on
@@ -164,6 +164,18 @@ OPTIONS
     -q                fewer words
     --all             -Sl, -Sln and -Ss list zenix-tests and zpkg-new
                       too
+    --color[=when], --colour[=when]
+                      colour (DESIGN D64): a message saying something
+                      failed or was refused in the error colour, one
+                      saying "go on, but look" in the warning colour, one
+                      saying the work is done ("3 packages installed",
+                      "everything is up to date", "to finish: reboot")
+                      in the ok colour; package names in the lists (-Q,
+                      -Qi, -Qu, -Sl, -Ss, -Si) in the name colour. when is
+                      auto (the default, also --color alone: only when
+                      the output is a terminal, TERM is set and not
+                      "dumb" and NO_COLOR is not set), always or never.
+                      The colours come from colors(1).
 
 FILES
     /etc/zpkg.conf            channel NAME, server URL (in order), hold
@@ -215,4 +227,5 @@ NOTES
     the SD card's layout (tools/sysupdate-test.sh).
 
 SEE ALSO
-    zinstall(8), zup(8), zenixboot(8), zpkg-new(8), docs/d22-zpkg.md
+    zinstall(8), zup(8), zenixboot(8), zpkg-new(8), colors(1),
+    docs/d22-zpkg.md

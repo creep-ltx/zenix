@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "libz.h"
+#include "zcolors.h"
 #include "../kernel/shebang.h"       /* a script's #! line, read as the kernel reads it (DESIGN D53) */
 
 /* sh - the Zenix shell.
@@ -387,7 +388,8 @@ static int add_match(char **m, int n, int max, const char *s)
     return n;
 }
 
-static int complete_dir(char **m, int n, int max, const char *dir, const char *base, int dirs_only_slash, int cmd_only_exec)
+/* cold (-Os, DESIGN D64 5): Tab, brace ranges, trap */
+__attribute__((optimize("Os"))) static int complete_dir(char **m, int n, int max, const char *dir, const char *base, int dirs_only_slash, int cmd_only_exec)
 {
     struct zdir *z = zdir_open(dir[0] ? dir : ".");      /* in batches, with each name's lstat (DESIGN D49) */
     if (!z) return n;
@@ -1618,7 +1620,7 @@ static int expand_dollar(const char *w, int i, int quoted)
 /* expand one raw word into zero or more fields */
 static void expand_word(const char *w, struct words *out);
 /* ---- brace expansion: pre{a,b,c}post -> preapost prebpost precpost; {1..5} {a..e} {01..10} {1..10..2} ---- */
-static int brace_range(const char *body, int bl, char **items, int *ni, int max)
+__attribute__((optimize("Os"))) static int brace_range(const char *body, int bl, char **items, int *ni, int max)
 {
     char tmp[48]; if (bl <= 0 || bl > 40) return 0;
     memcpy(tmp, body, (u32)bl); tmp[bl] = 0;
@@ -1649,7 +1651,8 @@ static int brace_range(const char *body, int bl, char **items, int *ni, int max)
     }
     return 0;
 }
-static int brace_try(const char *w, struct words *out)
+/* cold: only words with braces (-Os, DESIGN D64 5) */
+__attribute__((optimize("Os"))) static int brace_try(const char *w, struct words *out)
 {
     for (int i = 0; w[i]; i++) {
         char c = w[i];
@@ -2124,7 +2127,7 @@ static void prefix_quote(char *buf, u32 *o, u32 cap, const char *s)
     buf[(*o)++] = '\'';
 }
 static int mentions(const char *text, const char *name) { return strstr(text, name) != 0; }
-static char *subshell_text(const char *cmd)
+__attribute__((optimize("Os"))) static char *subshell_text(const char *cmd)   /* cold (-Os, DESIGN D64 5) */
 {
     /* only what the command can reach: variables and functions named in it, or in the functions it calls */
     u8 fin[48], vin[128]; memset(fin, 0, sizeof fin); memset(vin, 0, sizeof vin);
@@ -2782,7 +2785,7 @@ static int job_pid(const char *a)
 /* trap [-l | -p] | trap [ACTION] SIGNAL... (as bash): ACTION is commands to run when the signal comes, '' to ignore
  * it, - (or none, with one signal) for the default; EXIT (0) runs when the shell ends. KILL and STOP cannot be
  * trapped. With no arguments (or -p) the traps are listed the way they can be read back. */
-static int do_trap(char **argv, int argc)
+__attribute__((optimize("Os"))) static int do_trap(char **argv, int argc)
 {
     if (argc == 2 && !strcmp(argv[1], "-l")) {
         for (int i = 1; i < NSIG; i++) { char b[8]; utoa((u32)i, b); outs(b); outs(") SIG"); outs(zsig_name(i)); outs(i % 4 ? "\t" : "\n"); }
@@ -2820,7 +2823,8 @@ static int do_trap(char **argv, int argc)
     return rc;
 }
 
-static int run_builtin(char **argv, int argc)
+/* cold enough for -Os (DESIGN D64: its 1 KB back for the colour table in help; the hot ones, test and echo, are small) */
+__attribute__((optimize("Os"))) static int run_builtin(char **argv, int argc)
 {
     const char *n = argv[0];
     if (!strcmp(n, "echo")) return do_echo(argv, argc);
@@ -2985,12 +2989,23 @@ static int run_builtin(char **argv, int argc)
         return rc;
     }
     if (!strcmp(n, "type")) { int rc = 0; for (int i = 1; i < argc; i++) rc |= do_type(argv[i]); return rc; }
-    if (!strcmp(n, "help")) {
-        outs("Zenix shell. Line editing: arrows, Home/End, Ctrl-A/E/B/F/K/U/W/L, history Up/Down, Tab completes.\n"
+    if (!strcmp(n, "help")) {           /* the headings (a line's words up to ':') in DESIGN D64's heading colour */
+        static const char H[] = "Zenix shell: man sh for all of it.\n"
+             "Line editing: arrows, Home/End, Ctrl-A/E/B/F/K/U/W/L, history Up/Down, Tab completes.\n"
              "Language: VAR=value, $VAR, $(cmd), * ? [..], | && || ; &, < > >> 2> 2>&1 << EOF,\n"
              "  if/elif/else/fi, while/until/for/do/done, name() { ...; }, alias, scripts (sh file).\n"
              "Builtins: cd exit export unset set alias unalias history source read shift return break continue\n"
-             "  jobs fg bg wait kill type test [ true false : echo pwd eval local umask help\n");
+             "  jobs fg bg wait kill type test [ true false : echo pwd eval local umask help\n";
+        char c[ZC_MAX], b[128];             /* (the longest line is 99) */
+        c[0] = 0;
+        if (!capt && color_rule(1, var_get("TERM"), var_get("NO_COLOR"))) zcolor_from(var_get("ZENIX_COLORS"), ZC_HEADING, c);
+        for (const char *t = H; *t; ) {
+            const char *e = strchr(t, '\n') + 1, *k = t;
+            while (*c && *t != ' ' && k < e && *k != ':') k++;
+            if (k < e && *k == ':') { outs(c); u32 l = (u32)(k + 1 - t); memcpy(b, t, l); b[l] = 0; outs(b); outs("\033[m"); t = k + 1; }
+            u32 l = (u32)(e - t); memcpy(b, t, l); b[l] = 0; outs(b);
+            t = e;
+        }
         return 0;
     }
     return 127;

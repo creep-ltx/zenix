@@ -9,7 +9,7 @@ hexdump-badopt st=2 out=0 err=2
 umount-usage st=2 out=0 err=1
 mount-usage st=2 out=0 err=2
 fdisk-usage st=2 out=0 err=1
-zpkg-usage st=2 out=0 err=5
+zpkg-usage st=2 out=0 err=6
 tee-cannot st=1 tee: T/nodir/f: no such file or directory
 less-none st=1 less: T/none: no such file or directory
 chmod: T/none: no such file or directory
@@ -19,5 +19,29 @@ rmdir: T/d: directory not empty
 stat: T/none: no such file or directory
 realpath: T/none: no such file or directory
 status-before-subst=1 
+diff-always colour
+diff-auto none
+diff-never none
+diff-nocolor-always colour
+diff-removed yes
+diff-env-added yes
+diff-env-empty plain
+diff-env-bad yes
+diff-color-bad st=2 out=0 err=1
+man-always colour
+man-auto none
+man-heading yes
+man-name yes
+man-ref yes
+man-option yes
+man-k-name yes
+dmesg-always colour
+dmesg-auto none
+dmesg-subsys yes
+zpkg-auto none
+zpkg-name yes
+zpkg-error yes
+help-pipe none
+less-R colour
 conventions: --help 187, --version 187, unknown options refused 132
 conv-done

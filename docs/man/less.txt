@@ -4,7 +4,7 @@ NAME
     less, more - show text a page at a time
 
 SYNOPSIS
-    less file...
+    less [-R] [-Ptext] file...
     command | less
 
 KEYS
@@ -22,8 +22,15 @@ KEYS
     Colour codes (SGR: ESC [ ... m, as ls --color and grep --color write
     them) pass through to the terminal, as GNU less -R does, and take no
     room on the line; each row ends with the colours reset, and a row that
-    continues a long line starts with the line's colours. Other control
-    characters are shown as ^X (ESC as ^[).
+    continues a long line starts with the line's colours. An erase to the
+    line's end (ESC [ K, which grep --color writes after each colour) is
+    dropped: less draws its rows itself. Other control characters are
+    shown as ^X (ESC as ^[).
+
+    Options: -R and -r are what less always does (the colours pass);
+    -Ptext shows text in the status line instead of the file's name
+    (GNU less's -P without its % and ? codes; man uses it). Other
+    options of other pagers are accepted and ignored.
 
 EXIT STATUS
     0; 1 when a file cannot be read or memory runs out; 2 for a wrong
@@ -46,4 +53,4 @@ NOTES
     controlling tty, not from console 1.
 
 SEE ALSO
-    man(1), edit(1)
+    man(1), edit(1), colors(1)

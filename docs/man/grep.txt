@@ -50,7 +50,8 @@ COLOURS
     The colours and the bytes are GNU grep's with GREP_COLORS unset: a
     match bold red (ESC [ 01;31m ESC [ K, the match, ESC [ m ESC [ K),
     file names 35, line numbers 32, separators and "--" 36. Empty matches
-    are not coloured. GREP_COLORS is not read.
+    are not coloured. GREP_COLORS is not read: the colours are colors(1)'s
+    match, fname, lineno and sep (GNU's values by default).
 
 EXAMPLES
     grep -n zenix README         matches with line numbers
@@ -78,4 +79,4 @@ NOTES
     ("file name too long") and skipped, never cut short.
 
 SEE ALSO
-    sed(1), find(1), sort(1)
+    sed(1), find(1), sort(1), colors(1)

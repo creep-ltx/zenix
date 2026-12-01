@@ -1,8 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "libz.h"
-/* diff [-u] [-U N] [-q] [-i] [-w] [-r] file1 file2   (directories with -r)
- * Normal and unified output; exit status 0 same, 1 different, 2 trouble. */
+#include "zcolors.h"
+/* diff [-u] [-U N] [-q] [-i] [-w] [-r] [--color[=WHEN]] file1 file2   (directories with -r)
+ * Normal and unified output; exit status 0 same, 1 different, 2 trouble. Colours (DESIGN D64): GNU diff's layout and
+ * bytes, from the one table (header, added, removed, hunk), by default where libz's color_auto says. */
 static int o_u, o_ctx = 3, o_q, o_i, o_w, o_r;
+static char c_hd[ZC_MAX], c_ad[ZC_MAX], c_de[ZC_MAX], c_ln[ZC_MAX];
+static void con(const char *c) { if (*c) oputs(c); }
+static void coff(const char *c) { if (*c) oputs("\033[0m"); }
+/* a line of the output: the colour, prefix and text, the colour's end, the newline */
+static void cline(const char *c, const char *pre, const char *t) { con(c); oputs(pre); oputs(t); coff(c); oputc('\n'); }
 struct lines { char **v; int n; };
 
 static int read_lines(const char *path, struct lines *l)
@@ -110,16 +117,18 @@ static int diff_files(const char *p1, const char *p2, const char *l1, const char
         for (int i = 0; i < nh; i++) {
             struct hunk *x = &h[i];
             int ar = x->ac ? x->a0 + 1 : x->a0, br = x->bc ? x->b0 + 1 : x->b0;
-            if (!x->ac) { oprintf("%da", x->a0); range(br, x->bc); oputc('\n'); }
-            else if (!x->bc) { range(ar, x->ac); oprintf("d%d\n", x->b0); }
-            else { range(ar, x->ac); oputc('c'); range(br, x->bc); oputc('\n'); }
-            for (int k = 0; k < x->ac; k++) { oputs("< "); oputs(a.v[x->a0 + k]); oputc('\n'); }
+            con(c_ln);
+            if (!x->ac) { oprintf("%da", x->a0); range(br, x->bc); }
+            else if (!x->bc) { range(ar, x->ac); oprintf("d%d", x->b0); }
+            else { range(ar, x->ac); oputc('c'); range(br, x->bc); }
+            coff(c_ln); oputc('\n');
+            for (int k = 0; k < x->ac; k++) cline(c_de, "< ", a.v[x->a0 + k]);
             if (x->ac && x->bc) oputs("---\n");
-            for (int k = 0; k < x->bc; k++) { oputs("> "); oputs(b.v[x->b0 + k]); oputc('\n'); }
+            for (int k = 0; k < x->bc; k++) cline(c_ad, "> ", b.v[x->b0 + k]);
         }
         rc = 1; goto out;
     }
-    oprintf("--- %s\n+++ %s\n", l1, l2);
+    cline(c_hd, "--- ", l1); cline(c_hd, "+++ ", l2);
     for (int i = 0; i < nh;) {
         int j = i;
         while (j + 1 < nh && h[j + 1].a0 - (h[j].a0 + h[j].ac) <= 2 * o_ctx) j++;      /* hunks close together share one block */
@@ -128,14 +137,15 @@ static int diff_files(const char *p1, const char *p2, const char *l1, const char
         int a_end = h[j].a0 + h[j].ac + o_ctx; if (a_end > a.n) a_end = a.n;
         int b_end = h[j].b0 + h[j].bc + o_ctx; if (b_end > b.n) b_end = b.n;
         int acount = a_end - a_start, bcount = b_end - b_start;
+        con(c_ln);
         oprintf("@@ -%d", acount ? a_start + 1 : a_start); if (acount != 1) oprintf(",%d", acount);
         oprintf(" +%d", bcount ? b_start + 1 : b_start); if (bcount != 1) oprintf(",%d", bcount);
-        oputs(" @@\n");
+        oputs(" @@"); coff(c_ln); oputc('\n');
         int pa = a_start;
         for (int x = i; x <= j; x++) {
             for (; pa < h[x].a0; pa++) { oputc(' '); oputs(a.v[pa]); oputc('\n'); }
-            for (int k = 0; k < h[x].ac; k++) { oputc('-'); oputs(a.v[h[x].a0 + k]); oputc('\n'); }
-            for (int k = 0; k < h[x].bc; k++) { oputc('+'); oputs(b.v[h[x].b0 + k]); oputc('\n'); }
+            for (int k = 0; k < h[x].ac; k++) cline(c_de, "-", a.v[h[x].a0 + k]);
+            for (int k = 0; k < h[x].bc; k++) cline(c_ad, "+", b.v[h[x].b0 + k]);
             pa = h[x].a0 + h[x].ac;
         }
         for (; pa < a_end; pa++) { oputc(' '); oputs(a.v[pa]); oputc('\n'); }
@@ -191,16 +201,18 @@ static int diff_dirs(const char *d1, const char *d2)
     return rc;
 }
 
-static const char USAGE[] = "usage: diff [-uqiwr] [-U N] file1 file2\n";
+static const char USAGE[] = "usage: diff [-uqiwr] [-U N] [--color[=when]] file1 file2\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
-    int i = 1;
-    for (; zisopt(argc, argv, &i, USAGE); i++) {
+    int i = 1, cmode = 2;
+    for (; zisopt(argc, argv, &i, 0); i++) {
+        if (argv[i][1] == '-') { if (!zcoloropt(argv[i], 2, &cmode)) zbadopt(argv[i], USAGE); continue; }
         if (argv[i][1] == 'U') { o_u = 1; o_ctx = atoi(argv[i][2] ? argv[i] + 2 : (i + 1 < argc ? argv[++i] : "3")); continue; }
         for (const char *p = argv[i] + 1; *p; p++) { if (*p == 'u') o_u = 1; else if (*p == 'q') o_q = 1; else if (*p == 'i') o_i = 1; else if (*p == 'w') o_w = 1; else if (*p == 'r') o_r = 1; else zbadch(*p, USAGE); }
     }
     if (argc - i != 2) zusage(USAGE);
+    if (zcolor_on(cmode)) { zcolor(ZC_HEADER, c_hd); zcolor(ZC_ADDED, c_ad); zcolor(ZC_REMOVED, c_de); zcolor(ZC_HUNK, c_ln); }
     struct ustat s1, s2;
     int e1 = sys_stat(argv[i], &s1), e2 = sys_stat(argv[i + 1], &s2);
     if (e1 == 0 && e2 == 0 && (s1.mode & S_IFMT) == S_IFDIR && (s2.mode & S_IFMT) == S_IFDIR) { int rc = diff_dirs(argv[i], argv[i + 1]); oflush(); return rc; }

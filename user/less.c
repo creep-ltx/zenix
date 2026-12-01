@@ -5,7 +5,8 @@
  * Keys: Space/f page down, b page up, Enter/j/Down line down, k/Up line up, d/u half page, g/Home top, G/End bottom,
  * / pattern search, ? backward search, n/N next/previous match, h help, q quit.
  * Short files are just printed. Text from a pipe works: the keys come from /dev/tty. Colour codes (SGR, ESC [ ... m)
- * pass through, as GNU less -R does, and take no room on the line; other control characters are shown as ^X. */
+ * pass through, as GNU less -R does, and take no room on the line; other control characters are shown as ^X.
+ * -PTEXT: TEXT in the status line instead of the file's name (GNU's -P without its % and ? codes; man, DESIGN D64). */
 #define ROWS zscr_rows                   /* the terminal's rows (libz's screen layer: the size, SIGWINCH) */
 static char *text; static u32 tlen, tcap;
 struct row { u32 off; unsigned short len; };
@@ -23,14 +24,16 @@ static void add_row(u32 off, u32 len)
     if (nrows == rcap) { u32 nc = rcap ? rcap * 2 : 512; struct row *nr = realloc(rows, nc * sizeof *nr); if (!nr) { dprintf(2, "less: out of memory\n"); _zexit(1); } rows = nr; rcap = nc; }
     rows[nrows].off = off; rows[nrows].len = (unsigned short)len; nrows++;
 }
-/* the length of a colour code (ESC [ digits ; : m) at text[i], else 0 */
+/* the length of a colour code (ESC [ digits ; : m) at text[i], else 0; an erase to the line's end (ESC [ K, ESC [ 0 K:
+ * grep --color writes one after each colour) too, which put_row drops (less draws the rows itself) */
 static u32 sgr_len(u32 i, u32 end)
 {
     if (text[i] != 27 || i + 2 >= end || text[i + 1] != '[') return 0;
     u32 k = i + 2;
     while (k < end && ((text[k] >= '0' && text[k] <= '9') || text[k] == ';' || text[k] == ':')) k++;
-    return k < end && text[k] == 'm' ? k + 1 - i : 0;
+    return k < end && (text[k] == 'm' || (text[k] == 'K' && k <= i + 3)) ? k + 1 - i : 0;
 }
+static void put_sgr(u32 k, u32 sl) { if (text[k + sl - 1] == 'm') oputn(text + k, sl); }
 /* split the text into screen rows: lines of up to the terminal's width (zscr_cols), tabs to the next multiple of 8; DESIGN D28: by
  * characters and the console's widths (a UTF-8 letter one column, a wide one two), never inside a character */
 static void layout(void)
@@ -58,11 +61,11 @@ static void put_row(const struct row *r)
     u32 col = 0, ls = r->off, end = r->off + r->len;
     while (ls > 0 && text[ls - 1] != '\n') ls--;
     int coloured = 0;
-    for (u32 k = ls; k < r->off; k++) { u32 sl = sgr_len(k, r->off); if (sl) { oputn(text + k, sl); k += sl - 1; coloured = 1; } }
+    for (u32 k = ls; k < r->off; k++) { u32 sl = sgr_len(k, r->off); if (sl) { put_sgr(k, sl); k += sl - 1; coloured = 1; } }
     for (u32 k = r->off; k < end; k++) {
         unsigned char c = (unsigned char)text[k];
         u32 sl = sgr_len(k, end);
-        if (sl) { oputn(text + k, sl); k += sl - 1; coloured = 1; continue; }
+        if (sl) { put_sgr(k, sl); k += sl - 1; coloured = 1; continue; }
         if (c == '\t') { do { oputc(' '); col++; } while (col % 8); }
         else if (c < 32) { oputc('^'); oputc(c + 64); col += 2; }
         else if (c >= 0x80) { int w, n = zu8next(text + k, end - k, &w); oputn(text + k, (u32)n); k += (u32)n - 1; col += (u32)w; }
@@ -218,14 +221,16 @@ static void on_cont(int sig)
     oputs("\033[2J");
     draw(0);
 }
-static const char USAGE[] = "usage: less file...   (or: command | less)\n";
+static const char USAGE[] = "usage: less [-R] [-Ptext] file...   (or: command | less)\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     int i = 1, bad = 0;                                            /* a file that could not be read: status 1 */
     zscr_size();                                                   /* the terminal's size: the rows' width too */
     if (ROWS < 3) ROWS = 3;
-    while (zisopt(argc, argv, &i, 0)) i++;   /* options are accepted and ignored (long ones too) */
+    const char *title = 0;
+    for (; zisopt(argc, argv, &i, 0); i++)   /* options are accepted and ignored (long ones too), but -PTEXT */
+        if (argv[i][1] == 'P' && argv[i][2]) title = argv[i] + 2;
     int tty_out = sys_isatty(1);
     if (i >= argc) {
         if (sys_isatty(0)) zusage(USAGE);
@@ -239,6 +244,7 @@ int main(int argc, char **argv)
             sys_close(fd);
         }
     }
+    if (title) name = title;                                      /* DESIGN D64: man names its page */
     if (!tlen) return bad;
     if (!tty_out) { oputn(text, tlen); oflush(); return bad; }       /* not a terminal: as cat, every byte unchanged */
     layout();

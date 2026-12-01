@@ -120,7 +120,8 @@ BUILTINS
     and the reason, status 1)
     local NAME[=value] (in a function only: the old value comes back when
     the function returns, as in bash)
-    help  umask [mask]  trap ['commands' | '' | -] SIGNAL...  trap [-p]
+    help (its headings in colors(1)'s heading colour on a terminal)
+    umask [mask]  trap ['commands' | '' | -] SIGNAL...  trap [-p]
     test: -e -f -d -r -w -x -s -z -n -L, = != -eq -ne -lt -le -gt -ge,
           ! -a -o ( )
 

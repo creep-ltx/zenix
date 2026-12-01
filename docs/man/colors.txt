@@ -1,0 +1,80 @@
+COLORS(1)		Zenix manual
+
+NAME
+    colors - the colours of the programs: /etc/colors and ZENIX_COLORS
+
+SYNOPSIS
+    /etc/colors
+    ZENIX_COLORS='NAME=VALUE:NAME=VALUE...'
+
+DESCRIPTION
+    Not a command: the one table of colours every colouring program reads
+    (DESIGN D64): ls, grep, diff, man, dmesg, zpkg, edit and the shell's
+    help. Each colour has a NAME; its VALUE is what goes between ESC [
+    and m (the SGR parameters: digits and ';', at most 15 characters),
+    for example 01;33 for bold yellow. A program takes a colour from:
+      1. ZENIX_COLORS, a user's (in ~/.shrc, or for one command):
+         NAME=VALUE items separated by ':', as GCC_COLORS is written;
+      2. /etc/colors, the system's: "NAME VALUE" lines, # comments (only
+         its first 1 KB is read);
+      3. the built-in default.
+    A NAME with no value (heading= or a line "heading") is no colour. A
+    value with anything but digits and ';' is passed over: the next place
+    is asked, so nothing but a colour can come from these.
+
+    When a program colours at all is D14's rule, the same everywhere:
+    --color[=when] (always, never, auto; auto is the default), and auto
+    means the output is a terminal, TERM is set and not "dumb", and
+    NO_COLOR is not set. NO_COLOR=1 turns colour off in every program
+    (an explicit --color=always still colours).
+
+COLOURS
+    Name      Default  Used by
+    error     01;31    zpkg's failures, dmesg's error lines
+    warning   01;35    zpkg's "go on, but look", dmesg's warnings
+    ok        01;32    zpkg's "done" lines
+    name      01;37    package names, a man page's command, man -k
+    heading   01;33    man's headings, the shell's help
+    option    32       options in man pages
+    ref       36       references in man pages (ls(1))
+    subsys    33       dmesg's part names (ide:, kbd:)
+    header    1        diff's ---/+++ lines (GNU diff's hd)
+    added     32       diff's added lines (ad)
+    removed   31       diff's removed lines (de)
+    hunk      36       diff's @@ and 3c3 lines (ln)
+    match     01;31    grep's matches (GNU grep's mt)
+    fname     35       grep's file names (fn)
+    lineno    32       grep's line numbers (ln)
+    sep       36       grep's separators (se)
+    dir       01;34    ls: directories (GNU ls's di)
+    link      01;36    ls: symbolic links (ln)
+    exec      01;32    ls: executable files (ex)
+    comment   36       edit: comments
+    string    32       edit: strings
+    number    35       edit: numbers
+    keyword   01;33    edit: keywords, a Makefile's targets
+    preproc   01;35    edit: C's # lines, $ variables
+
+    The colours: 30 black, 31 red, 32 green, 33 yellow, 34 blue, 35
+    magenta, 36 cyan, 37 white (40-47 the same as backgrounds, 90-97 the
+    bright ones); 1 or 01 bold, 4 underline, 7 inverse. On the console
+    without fast RAM (8 colours) bright is shown as the colour in bold.
+
+FILES
+    /etc/colors      the system's colours; as shipped every line is a
+                     comment listing a name and its default
+
+EXAMPLES
+    ZENIX_COLORS='heading=01;36:option=33' man ls
+    echo 'export ZENIX_COLORS=added=01;32:removed=01;31' >> ~/.shrc
+    NO_COLOR=1 zpkg -Syu
+
+NOTES
+    The defaults of ls, grep and diff are GNU's own bytes (their
+    LS_COLORS, GREP_COLORS and diff's palette are not read). ls's
+    set-user-id, set-group-id, sticky and other-writable colours are
+    fixed. sumi, maki, markdown, ahiru and ctop keep their own colours
+    and do not read this table or NO_COLOR. The shell's prompt is PS1's.
+
+SEE ALSO
+    ls(1), grep(1), diff(1), man(1), dmesg(1), edit(1), zpkg(8), sh(1)

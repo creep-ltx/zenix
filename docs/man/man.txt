@@ -4,8 +4,8 @@ NAME
     man - show manual pages
 
 SYNOPSIS
-    man name...
-    man -k word
+    man [--color[=when]] name...
+    man [--color[=when]] -k word
 
 DESCRIPTION
     Shows the manual page for each name from /usr/man/name.txt in the pager
@@ -13,10 +13,27 @@ DESCRIPTION
     first lines (the name and summary) mention the word, one per line with
     its summary.
 
+    In colour (DESIGN D64) the title line and the headings are shown in
+    the heading colour, the command at the start of a SYNOPSIS line in
+    the name colour, options (-l, --color) in the option colour and
+    references to other pages (less(1)) in the ref colour; man finds them
+    by the pages' layout (a heading is a line with no small letter, an
+    option starts with - after a space or a bracket), the pages stay plain
+    text. The coloured page goes to the pager through a pipe (less -R,
+    its status line saying "man NAME"); without colour less reads the
+    file itself. "man -k" colours the names.
+
     Each page is a plain text file. The pages for most programs are made
     when the system disk is built, from the comment at the top of the
     program's source; pages written by hand (sh, edit, less and others in
     the rootfs/usr/man directory) replace those.
+
+OPTIONS
+    --color[=when], --colour[=when]
+          colour the page: when is auto (the default, also --color alone:
+          only when the output is a terminal, TERM is set and not "dumb"
+          and NO_COLOR is not set), always (yes, force) or never (no,
+          none). The colours come from colors(1).
 
 EXAMPLES
     man ls
@@ -33,4 +50,4 @@ EXIT STATUS
     (no name, or -k without a word).
 
 SEE ALSO
-    less(1), sh(1)
+    less(1), sh(1), colors(1)

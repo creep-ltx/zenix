@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "pw.h"
+#include "zcolors.h"
 /* ls [-aAldRFht rSs1] [--color[=WHEN]] [file...]: list files. In a terminal the names come in columns; -l is the long
  * form. Names are coloured as GNU ls colours them with LS_COLORS unset (the same bytes), by default when the output
  * is a terminal (libz color_auto; GNU's own default is never). */
@@ -49,21 +50,23 @@ static char suffix(const struct ent *e)
     return t == S_IFDIR ? '/' : (e->st.mode & 0111) ? '*' : 0;
 }
 /* GNU's colours for a name (dircolors' defaults): directories (sticky, other-writable), links, set-user/group-id and
- * executable files; 0 for none */
+ * executable files; 0 for none. Directories, links and executables from DESIGN D64's table (dir, link, exec: GNU's
+ * values by default); the four permission warnings fixed */
+static char c_di[ZC_MAX], c_ln[ZC_MAX], c_ex[ZC_MAX];
 static const char *lscolor(const struct ent *e)
 {
     u32 m = e->st.mode, t = m & S_IFMT;
-    if (e->islink) return "01;36";
-    if (t == S_IFDIR) return (m & 01002) == 01002 ? "30;42" : (m & 2) ? "34;42" : (m & 01000) ? "37;44" : "01;34";
-    if (t == S_IFREG) return (m & 04000) ? "37;41" : (m & 02000) ? "30;43" : (m & 0111) ? "01;32" : 0;
+    if (e->islink) return c_ln;
+    if (t == S_IFDIR) return (m & 01002) == 01002 ? "\033[30;42m" : (m & 2) ? "\033[34;42m" : (m & 01000) ? "\033[37;44m" : c_di;
+    if (t == S_IFREG) return (m & 04000) ? "\033[37;41m" : (m & 02000) ? "\033[30;43m" : (m & 0111) ? c_ex : 0;
     return 0;
 }
 static void putname(const struct ent *e)
 {
     const char *c = color ? lscolor(e) : 0;
-    if (!c) { oputs(e->name); return; }
+    if (!c || !*c) { oputs(e->name); return; }
     if (!color_lead) { oputs("\033[0m"); color_lead = 1; }    /* GNU: a reset once, before the first coloured name */
-    oputs("\033["); oputs(c); oputc('m'); oputs(e->name); oputs("\033[0m");
+    oputs(c); oputs(e->name); oputs("\033[0m");
 }
 static void show(struct ent *v, int n)
 {
@@ -178,10 +181,7 @@ int main(int argc, char **argv)
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (!strcmp(argv[i], "--")) { i++; break; }
         if (argv[i][1] == '-') {
-            int m = color_arg(argv[i], 1);
-            if (m == -2) { dprintf(2, "ls: invalid argument for --color: %s (always, never or auto)\n", argv[i]); return 2; }
-            if (m < 0) zbadopt(argv[i], USAGE);
-            cmode = m;
+            if (!zcoloropt(argv[i], 1, &cmode)) zbadopt(argv[i], USAGE);
             continue;
         }
         for (const char *p = argv[i] + 1; *p; p++) {
@@ -191,7 +191,7 @@ int main(int argc, char **argv)
         }
     }
     tty = sys_isatty(1);
-    color = cmode == 2 ? color_auto(1) : cmode;
+    if ((color = zcolor_on(cmode))) { zcolor(ZC_DIR, c_di); zcolor(ZC_LINK, c_ln); zcolor(ZC_EXEC, c_ex); }
     int n = argc - i; multi = n > 1;
     if (!n) { rc = list(".", 1); oflush(); return rc | fill_bad; }
     /* operands: everything that is not a directory is listed together first, sorted; then each directory */

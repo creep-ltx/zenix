@@ -48,7 +48,9 @@ COLOURS
     directories 34;42 (30;42 if also sticky). A coloured name is ESC [ code
     m, the name, ESC [ 0 m; ESC [ 0 m comes once before the first one. The
     target of a link (-l) and the -F marks are not coloured. LS_COLORS is
-    not read.
+    not read: directories, links and executable files take colors(1)'s
+    dir, link and exec (GNU's values by default); the four permission
+    colours are fixed.
 
 LONG FORMAT
     -rwxr-xr-x 1 root root 5120 Oct 22 12:51 sh
@@ -86,4 +88,4 @@ EXIT STATUS
     2 unknown option.
 
 SEE ALSO
-    stat(1), find(1), du(1), sh(1)
+    stat(1), find(1), du(1), sh(1), colors(1)

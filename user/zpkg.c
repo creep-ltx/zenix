@@ -17,6 +17,7 @@
 #include "../crypto/zc/zc_clock.h"
 #include "builddate.h"
 #include "zpkgkeys.h"
+#include "zcolors.h"
 #include "rdb.h"
 #include "../kernel/diskproto.h"
 
@@ -37,14 +38,21 @@ typedef unsigned char u8;
 #define NEEDKB     160                  /* free memory zpkg wants before it starts (D22 7.2: measured in step 5) */
 
 static int quiet;
+/* colours (DESIGN D64): a message whose format starts with '!' (something failed or was refused) in error, with '~'
+ * (it goes on, but look) in warning, with '+' (the work is done) in ok, the mark taken off; package names in lists in
+ * name */
+static char c_err[ZC_MAX], c_warn[ZC_MAX], c_ok[ZC_MAX], c_nm[ZC_MAX];
+static const char *nm_off = "";
 static void say(const char *fmt, ...)
 {
     va_list ap;
     char b[240];
+    const char *c = *fmt == '!' ? c_err : *fmt == '~' ? c_warn : *fmt == '+' ? c_ok : "";
+    if (*fmt == '!' || *fmt == '~' || *fmt == '+') fmt++;
     va_start(ap, fmt);
     vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
-    dprintf(1, "zpkg: %s\n", b);
+    dprintf(1, "zpkg: %s%s%s\n", c, b, *c ? "\033[m" : "");
 }
 void zf_say(const char *fmt, ...)       /* user/zpkgfmt.c's reasons */
 {
@@ -154,7 +162,7 @@ static int load_db(void)
 {
     char **names;
     int n = dir_list(DB, &names);
-    if (n < 0) { say("the package database %s: %s: nothing done", DB, zwhy("cannot read")); return -ENOENT; }
+    if (n < 0) { say("!the package database %s: %s: nothing done", DB, zwhy("cannot read")); return -ENOENT; }
     inst = malloc(sizeof *inst * (u32)(n + 1));
     if (!inst) { dir_free(names, n); return -ENOMEM; }
     for (int i = 0; i < n; i++) {
@@ -165,7 +173,7 @@ static int load_db(void)
         char *t = zslurp(path, 1u << 20, &len);
         struct zf_pkg *k = malloc(sizeof *k);
         if (!t || !k || zf_manifest_parse(k, t, len, path)) {
-            say("%s: the package database is damaged: nothing done", path);
+            say("!%s: the package database is damaged: nothing done", path);
             dir_free(names, n);
             return -EIO;
         }
@@ -226,7 +234,7 @@ static void deps_set(const char *name, int asdep)
     }
     if (asdep) { memcpy(nb + o, name, nl); nb[o + nl] = '\n'; o += nl + 1; }
     nb[o] = 0;
-    if (write_atomic(DEPS, nb, o)) say("%s: cannot write it (the package counts as installed by hand)", DEPS);
+    if (write_atomic(DEPS, nb, o)) say("~%s: cannot write it (the package counts as installed by hand)", DEPS);
     free(depsbuf);
     depsbuf = nb;
 }
@@ -251,31 +259,31 @@ static int lock_take(void)
     snprintf(mine, sizeof mine, LOCK ".%d", me);
     for (int tries = 0; tries < 3; tries++) {
         int fd = sys_open(mine, O_WRONLY | O_CREAT | O_TRUNC), r;
-        if (fd < 0) { say("cannot make %s (%s)", mine, zstrerror(fd)); return fd; }
+        if (fd < 0) { say("!cannot make %s (%s)", mine, zstrerror(fd)); return fd; }
         int n = snprintf(b, sizeof b, "%d\n", me);
         r = write_all(fd, b, (u32)n);
         sys_close(fd);
         if (r == 0) r = sys_link(mine, LOCK);           /* the lock appears whole, with its pid (zup's rule) */
         sys_unlink(mine);
         if (r == 0) { lock_mine = 1; return 0; }
-        if (r != -EEXIST) { say("cannot make %s (%s)", LOCK, zstrerror(r)); return r; }
+        if (r != -EEXIST) { say("!cannot make %s (%s)", LOCK, zstrerror(r)); return r; }
         u32 len;
         char *t = zslurp(LOCK, 64, &len);
         int holder = t ? (int)strtoul(t, 0, 10) : 0;
         free(t);
         struct uproc p;
         if (holder > 0 && holder != me && proc_alive(holder, &p) && is_pkgprog(&p)) {
-            say("another %s (pid %d) is changing packages: try again when it is done", p.name, holder);
+            say("!another %s (pid %d) is changing packages: try again when it is done", p.name, holder);
             return -EBUSY;
         }
         for (u32 i = 1; sys_procinfo(i, &p) >= 0; i++)
             if (p.state && p.state != 5 && is_pkgprog(&p) && (int)p.pid != me) {
-                say("a %s (pid %d) is still changing packages: try again when it is done", p.name, (int)p.pid);
+                say("!a %s (pid %d) is still changing packages: try again when it is done", p.name, (int)p.pid);
                 return -EBUSY;
             }
         sys_unlink(LOCK);                               /* stale: taken over */
     }
-    say("cannot take %s", LOCK);
+    say("!cannot take %s", LOCK);
     return -EBUSY;
 }
 static void lock_drop(void)
@@ -508,7 +516,7 @@ static const char *errname(int rc)
 }
 static void say_expired(void)
 {
-    say("the package list expired on %u, and the clock says %u%s", ix.expires, zp_today(&tr),
+    say("!the package list expired on %u, and the clock says %u%s", ix.expires, zp_today(&tr),
         tr.clock > ix.expires ? ": check the date (zpkg --ignore-expiry goes on once)" : "");
 }
 /* A ZenixFS root runs the kernel with the ZenixFS server (DESIGN D34): its system is the list's "systemz" line. zenixboot
@@ -530,7 +538,7 @@ static int load_stored(void)
     char *t = zslurp(path, ZP_INDEX_MAX, &n);
     const char *why;
     if (!t) return 0;
-    if (zp_index_parse(&ix, t, n, &why)) { say("the stored package list is damaged (%s): fetched again", why); free(t); return 0; }
+    if (zp_index_parse(&ix, t, n, &why)) { say("~the stored package list is damaged (%s): fetched again", why); free(t); return 0; }
     sys_for_root(&ix);
     if (snapshot && zp_index_usable(&ix, &tr, 0, &why) == ZP_ESNAPSHOT) { zp_index_free(&ix); free(t); return 0; }
     ixtext = t;
@@ -542,12 +550,12 @@ static int use_stored(void)                                 /* its expiry, at ev
 {
     unsigned warn = 0;
     const char *why;
-    if (!have_ix) { say("no package list yet: zpkg -Sy fetches it"); return -ENOENT; }
+    if (!have_ix) { say("!no package list yet: zpkg -Sy fetches it"); return -ENOENT; }
     int rc = zp_index_usable(&ix, &tr, &warn, &why);
     if (rc == ZP_EEXPIRED) { say_expired(); return rc; }
-    if (rc) { say("the stored package list is %s", errname(rc)); return rc; }
-    if (warn & ZP_W_CLOCK_BEHIND) say("the clock is behind the package list's date: check it");
-    if (warn & ZP_W_UNCHECKED) say("snapshot %s: its age and expiry are not checked", snapshot);
+    if (rc) { say("!the stored package list is %s", errname(rc)); return rc; }
+    if (warn & ZP_W_CLOCK_BEHIND) say("~the clock is behind the package list's date: check it");
+    if (warn & ZP_W_UNCHECKED) say("~snapshot %s: its age and expiry are not checked", snapshot);
     return 0;
 }
 static int sync_list(void)
@@ -556,27 +564,27 @@ static int sync_list(void)
     u8 digest[32];
     u32 size;
     const char *why = "";
-    if (!cf.nserver) { say("no server configured: add a line \"server http://HOST:PORT/PATH\" to %s (man zpkg)", CONF); return -ENOENT; }
-    if (sys_chdir(SYNC) < 0) { sys_mkdir(SYNC); if (sys_chdir(SYNC) < 0) { say("cannot use %s", SYNC); return -EIO; } }
+    if (!cf.nserver) { say("!no server configured: add a line \"server http://HOST:PORT/PATH\" to %s (man zpkg)", CONF); return -ENOENT; }
+    if (sys_chdir(SYNC) < 0) { sys_mkdir(SYNC); if (sys_chdir(SYNC) < 0) { say("!cannot use %s", SYNC); return -EIO; } }
     if (snapshot) snprintf(dir, sizeof dir, "snapshots/%s", snapshot); else strcpy(dir, cf.channel);
     for (int m = 0; m < cf.nserver; m++) {
         const char *base = cf.server[m];
         zp_u32 serial;
         u32 n;
         snprintf(url, sizeof url, "%s/%s/latest", base, dir);
-        if (fetch(url, "latest.tmp", ZP_LATEST_MAX, 0, digest, &size, &why) < 0) { say("%s: %s", base, why); continue; }
+        if (fetch(url, "latest.tmp", ZP_LATEST_MAX, 0, digest, &size, &why) < 0) { say("!%s: %s", base, why); continue; }
         char *lb = zslurp("latest.tmp", ZP_LATEST_MAX, &n);
         sys_unlink("latest.tmp");
-        if (!lb || zp_latest_parse(lb, n, &serial)) { say("%s: a bad latest", base); free(lb); continue; }
+        if (!lb || zp_latest_parse(lb, n, &serial)) { say("!%s: a bad latest", base); free(lb); continue; }
         free(lb);
         if (!snapshot) {
             int d = zp_latest_decide(serial, tr.stored);
-            if (d == ZP_LATEST_BEHIND) { say("%s: this mirror is behind (%u, the list here is %u)", base, serial, tr.stored); continue; }
-            if (d == ZP_LATEST_SAME && have_ix) { if (!quiet) say("the package list is up to date (%u)", ix.serial); return use_stored(); }
+            if (d == ZP_LATEST_BEHIND) { say("~%s: this mirror is behind (%u, the list here is %u)", base, serial, tr.stored); continue; }
+            if (d == ZP_LATEST_SAME && have_ix) { if (!quiet) say("+the package list is up to date (%u)", ix.serial); return use_stored(); }
         } else if (have_ix && serial == tr.stored) return use_stored();
         snprintf(url, sizeof url, "%s/%s/index-%u.sig", base, dir, serial);
         if (fetch(url, "sig.tmp", ZC_SIG_SIZE, 0, digest, &size, &why) < 0 || size != ZC_SIG_SIZE) {
-            say("%s: the list's signature: %s", base, size != ZC_SIG_SIZE && !*why ? "not 80 bytes" : why);
+            say("!%s: the list's signature: %s", base, size != ZC_SIG_SIZE && !*why ? "not 80 bytes" : why);
             sys_unlink("sig.tmp");
             continue;
         }
@@ -584,41 +592,41 @@ static int sync_list(void)
         sys_unlink("sig.tmp");
         snprintf(url, sizeof url, "%s/%s/index-%u", base, dir, serial);
         if (!sig || fetch(url, "index.tmp", ZP_INDEX_MAX, 0, digest, &size, &why) < 0) {
-            say("%s: the list: %s", base, why); free(sig); sys_unlink("index.tmp"); continue;
+            say("!%s: the list: %s", base, why); free(sig); sys_unlink("index.tmp"); continue;
         }
         /* the signature over the bytes fetched, before a line is parsed (5.1) */
         int which = -1, rc = zc_sig_verify((const u8 *)sig, ZC_SIG_SIZE, ZC_SIG_LABEL_INDEX, digest, zpkg_keys, ZPKG_NKEYS, &which);
-        if (rc != ZC_SIG_OK) { say("%s: the list's signature does not verify: refused", base); free(sig); sys_unlink("index.tmp"); continue; }
+        if (rc != ZC_SIG_OK) { say("!%s: the list's signature does not verify: refused", base); free(sig); sys_unlink("index.tmp"); continue; }
         char *list = zslurp("index.tmp", ZP_INDEX_MAX, &n), *copy = list ? malloc(n + 1) : 0;
         sys_unlink("index.tmp");
         struct zp_index nx;
         unsigned warn = 0;
-        if (!copy) { free(list); free(sig); say("out of memory"); return -ENOMEM; }
+        if (!copy) { free(list); free(sig); say("!out of memory"); return -ENOMEM; }
         memcpy(copy, list, n + 1);
-        if (zp_index_parse(&nx, copy, n, &why)) { say("%s: the list is refused: %s", base, why); free(copy); free(list); free(sig); continue; }
+        if (zp_index_parse(&nx, copy, n, &why)) { say("!%s: the list is refused: %s", base, why); free(copy); free(list); free(sig); continue; }
         sys_for_root(&nx);
-        if (nx.serial != serial) { say("%s: the list's serial is not latest's", base); zp_index_free(&nx); free(copy); free(list); free(sig); continue; }
+        if (nx.serial != serial) { say("!%s: the list's serial is not latest's", base); zp_index_free(&nx); free(copy); free(list); free(sig); continue; }
         rc = zp_index_check(&nx, &tr, &warn, &why);
         if (rc) {
-            if (rc == ZP_EEXPIRED) say("%s: the package list expired on %u, and the clock says %u%s", base, nx.expires, zp_today(&tr),
+            if (rc == ZP_EEXPIRED) say("!%s: the package list expired on %u, and the clock says %u%s", base, nx.expires, zp_today(&tr),
                                        tr.clock > nx.expires ? ": check the date (zpkg --ignore-expiry goes on once)" : "");
-            else say("%s: the list is refused: %s", base, errname(rc));
+            else say("!%s: the list is refused: %s", base, errname(rc));
             zp_index_free(&nx); free(copy); free(list); free(sig);
             continue;
         }
         /* stored: the .sig, then the list written as .new and renamed, the list last (4.1) */
         char sp[64];
         snprintf(sp, sizeof sp, "%s.sig", syncname);
-        if (write_atomic(sp, sig, ZC_SIG_SIZE) || write_atomic(syncname, list, n)) say("cannot store the list (the disk is full?)");
+        if (write_atomic(sp, sig, ZC_SIG_SIZE) || write_atomic(syncname, list, n)) say("!cannot store the list (the disk is full?)");
         free(sig); free(list);
         if (have_ix) { zp_index_free(&ix); free(ixtext); }
         ix = nx; ixtext = copy; have_ix = 1; tr.stored = ix.serial;
-        say("a new package list: %u of %u%s%s", ix.serial, ix.date, warn & ZP_W_CLOCK_BEHIND ? " (the clock is behind its date: check it)" : "",
+        say("+a new package list: %u of %u%s%s", ix.serial, ix.date, warn & ZP_W_CLOCK_BEHIND ? " (the clock is behind its date: check it)" : "",
             warn & ZP_W_UNCHECKED ? " (a snapshot: its age and expiry not checked)" : "");
         return 0;
     }
-    if (have_ix) { say("no server answered with a newer list: the stored one is used"); return use_stored(); }
-    say("no server answered with a usable package list");
+    if (have_ix) { say("~no server answered with a newer list: the stored one is used"); return use_stored(); }
+    say("!no server answered with a usable package list");
     return -ENOENT;
 }
 
@@ -680,9 +688,9 @@ static int download(const struct zp_pkg *p)
         for (int attempt = 0; attempt < 2 && !ok; attempt++) {
             struct ustat st;
             int resumed = sys_stat(file, &st) < 0 && strlen(file) < 40 && ({ char pp[48]; snprintf(pp, sizeof pp, "%s.part", file); sys_stat(pp, &st) == 0; });
-            if (fetch(url, file, fsize, fsize, digest, &size, &why) < 0) { say("%s: %s: %s", file, cf.server[m], why); break; }
+            if (fetch(url, file, fsize, fsize, digest, &size, &why) < 0) { say("!%s: %s: %s", file, cf.server[m], why); break; }
             if (size != fsize || memcmp(digest, want, 32)) {
-                say("%s: %s: its size or SHA-256 is not the list's%s", file, cf.server[m], resumed ? " (after a resume): fetched again" : ": refused");
+                say("!%s: %s: its size or SHA-256 is not the list's%s", file, cf.server[m], resumed ? " (after a resume): fetched again" : ": refused");
                 sys_unlink(file);
                 if (!resumed) break;
                 continue;
@@ -696,11 +704,11 @@ static int download(const struct zp_pkg *p)
     int sys = 0, r = read_head(file, &b, pname, &sys);
     const char *w2 = "";
     if (r || (p && sys) || (!p && sys != 1) || zp_bundle_fits(&ix, p, p ? pname : 0, b.vnum, b.channel, ZPKG_KEYCLASS, &w2)) {
-        say("%s: refused: %s", file, r ? "not a package bundle" : w2[0] ? w2 : "not what the list says");
+        say("!%s: refused: %s", file, r ? "not a package bundle" : w2[0] ? w2 : "not what the list says");
         sys_unlink(file);
         return -EINVAL;
     }
-    if (!p && b.minv > effbase && !fetching) { say("%s: it needs base %u, %u is installed: refused", file, b.minv, effbase); return -EINVAL; }
+    if (!p && b.minv > effbase && !fetching) { say("!%s: it needs base %u, %u is installed: refused", file, b.minv, effbase); return -EINVAL; }
     snprintf(sigf, sizeof sigf, "%s.sig", file);        /* beside it for -U and --back (not verified now: 5.1) */
     struct ustat st;
     if (sys_stat(sigf, &st) == 0 && st.size == ZC_SIG_SIZE) return 0;
@@ -718,7 +726,7 @@ static int run_zup(const char *a1, const char *a2, const char *a3)
 {
     char *argv[] = { ZUP, (char *)a1, (char *)a2, (char *)a3, 0 };
     int pid = sys_spawn(ZUP, argv, 0);
-    if (pid < 0) { say("cannot start %s (%s)", ZUP, zstrerror(pid)); return pid; }
+    if (pid < 0) { say("!cannot start %s (%s)", ZUP, zstrerror(pid)); return pid; }
     int st = sys_wait(pid);
     return st == 0 ? 0 : -EIO;
 }
@@ -760,7 +768,7 @@ static int run_zup_set(struct zp_plan *pl, int *done)
         if (down) argv[n++] = "-d";
         argv[n] = 0;
         int pid = sys_spawn(ZUP, argv, 0);
-        if (pid < 0) { say("cannot start %s (%s)", ZUP, zstrerror(pid)); return pid; }
+        if (pid < 0) { say("!cannot start %s (%s)", ZUP, zstrerror(pid)); return pid; }
         rc = sys_wait(pid) == 0 ? 0 : -EIO;
     }
     for (int i = 0; i < pl->n; i++) {
@@ -900,10 +908,10 @@ static int boot_find2(struct bootpart *bp, struct diskinfo *di, struct rdb *rr, 
     struct bootpart c;
     int n = 0, found = 0, hd = -1;
     const char *why = 0;
-    if (!di || !rr) { say("out of memory"); return -ENOMEM; }
+    if (!di || !rr) { say("!out of memory"); return -ENOMEM; }
     why2[0] = 0;
     dport = sys_port_find("disk");
-    if (dport < 0) { say("no disk server: the system update cannot be put on a boot partition"); return -ENODEV; }
+    if (dport < 0) { say("!no disk server: the system update cannot be put on a boot partition"); return -ENODEV; }
     while (n < 20 && dmsg(DISK_LISTSZ, (u32)n, (u32)&di[n], sizeof di[n], 0) >= 0) n++;
     for (int i = 0; i < n; i++) if (!strcmp(di[i].name, "ide0")) hd = dmsg(DISK_OPEN, (u32)di[i].name, 0, 0, 0);
     for (int i = 0; hd >= 0 && i < n; i++) {
@@ -933,7 +941,7 @@ static int boot_find2(struct bootpart *bp, struct diskinfo *di, struct rdb *rr, 
                     for (int q = 0; q < 3 && !kern; q++) { kern = zp_boot_find(&v, kn[q], &bf, 0) == 0; zp_boot_file_free(&bf); }
                     zp_boot_close(&v);
                     if (!kern) continue;
-                    if (found++) { say("two AmigaDOS partitions with a Zenix folder (%s, %s): zpkg does not choose one", bp->name, c.name); return -EEXIST; }
+                    if (found++) { say("!two AmigaDOS partitions with a Zenix folder (%s, %s): zpkg does not choose one", bp->name, c.name); return -EEXIST; }
                     *bp = c;
                 } else {                            /* (every partition it could not check: said if none is found) */
                     u32 l = (u32)strlen(why2);
@@ -946,12 +954,12 @@ static int boot_find2(struct bootpart *bp, struct diskinfo *di, struct rdb *rr, 
     if (found) { bp->f.u = &bp->d; return 0; }
     boot_refused = 1;
     if (why) {
-        say("no usable AmigaDOS boot partition with a Zenix folder was found; these could not be checked: %s. If one "
+        say("!no usable AmigaDOS boot partition with a Zenix folder was found; these could not be checked: %s. If one "
             "of them is the boot partition, that is why nothing is written; start AmigaOS on it once (it checks and "
             "repairs its volumes) and try again", why);
         return -EINVAL;
     }
-    say("no AmigaDOS boot partition with a Zenix folder (zenixboot's) was found, so the system (the kernel and the "
+    say("!no AmigaDOS boot partition with a Zenix folder (zenixboot's) was found, so the system (the kernel and the "
         "base) is not updated here: this Zenix was not started by zenixboot from a disk (a floppy start?). Programs "
         "update as before; the system needs a start from a boot partition (man zenixboot)");
     return -ENOENT;
@@ -993,7 +1001,7 @@ static int system_put(const char *file, int verified)
     struct zp_bootfile bf;
     const char *why = "";
     if (verified ? read_head(file, &b, pn, &sys) : verify_file(file, &b, pn, &sys)) return 1;  /* the .sig: as zenixboot will */
-    if (sys != 1) { say("%s: not a system bundle", file); return 1; }
+    if (sys != 1) { say("!%s: not a system bundle", file); return 1; }
     for (unsigned i = 0; i < b.ntoc; i++) {
         char name[41]; unsigned off, sz; const unsigned char *h;
         if (zf_bundle_entry(&b, i, name, &off, &sz, &h) == 0 && !strcmp(name, "boot/zenix")) ksize = sz;
@@ -1002,14 +1010,14 @@ static int system_put(const char *file, int verified)
     int fd = sys_open(sigf, O_RDONLY);
     int sn = fd >= 0 ? sys_read(fd, sig, sizeof sig) : -1;
     if (fd >= 0) sys_close(fd);
-    if (sn != ZC_SIG_SIZE || file_sha(file, &size, sha)) { say("%s: cannot read it and its .sig", file); return 1; }
+    if (sn != ZC_SIG_SIZE || file_sha(file, &size, sha)) { say("!%s: cannot read it and its .sig", file); return 1; }
     if (boot_find(&bp)) { zpkg_new_hint(); return 1; }
     int h = dmsg(DISK_OPEN, (u32)bp.name, DISK_RAW, 0, 0);
-    if (h < 0) { say("%s: cannot open it for writing (%s)", bp.name, h == -EBUSY ? "something has it mounted" : zstrerror(h)); return 1; }
+    if (h < 0) { say("!%s: cannot open it for writing (%s)", bp.name, h == -EBUSY ? "something has it mounted" : zstrerror(h)); return 1; }
     bp.d.h = h;
     bp.f.write = dk_write;
     if (zp_boot_open(&bp.f, "Zenix", &v, &why)) {
-        say("%s, the boot partition: %s: nothing written", bp.name, why);
+        say("!%s, the boot partition: %s: nothing written", bp.name, why);
         boot_refused = 1;
         zpkg_new_hint();
         return 1;
@@ -1033,7 +1041,7 @@ static int system_put(const char *file, int verified)
     /* room for both files, and for zenixboot's own steps after them (zenix.new, the state file) */
     u32 need = zp_boot_blocks(size) + (havesig ? 0 : zp_boot_blocks(ZC_SIG_SIZE)) + zp_boot_blocks(ksize) + 16;
     if (v.nfree < need) {
-        say("%s: the boot partition has %u KB free, the update needs %u KB there: nothing written", bp.name, v.nfree / 2, need / 2);
+        say("!%s: the boot partition has %u KB free, the update needs %u KB there: nothing written", bp.name, v.nfree / 2, need / 2);
         goto out;
     }
     if (v.nleak) say("%s: %u blocks of the boot partition were in use with no file (a cut write): given back now", bp.name, v.nleak);
@@ -1044,34 +1052,34 @@ static int system_put(const char *file, int verified)
     if (havesig) {                                          /* left by a cut between the two files: its one block again */
         int r = bf.size == ZC_SIG_SIZE ? zp_boot_pwrite(&v, &bf, 0, sig, ZC_SIG_SIZE) : -EINVAL;
         zp_boot_file_free(&bf);
-        if (r) { say("%s: Zenix/%s is there and cannot be written (%s): nothing more written", bp.name, B_SIG, r == -EINVAL ? "not 80 bytes" : "a write error"); goto out; }
+        if (r) { say("!%s: Zenix/%s is there and cannot be written (%s): nothing more written", bp.name, B_SIG, r == -EINVAL ? "not 80 bytes" : "a write error"); goto out; }
     } else {
         struct fsrc ss;
         int sfd = sys_open(sigf, O_RDONLY);
         ss.fd = sfd;
         int r = sfd < 0 ? -EIO : zp_boot_create(&v, B_SIG, ZC_SIG_SIZE, file_src, &ss, date, &why);
         if (sfd >= 0) sys_close(sfd);
-        if (r) { say("%s: Zenix/%s: %s: nothing more written", bp.name, B_SIG, why); goto out; }
+        if (r) { say("!%s: Zenix/%s: %s: nothing more written", bp.name, B_SIG, why); goto out; }
     }
     {
         struct fsrc bs;
         bs.fd = sys_open(file, O_RDONLY);
         int r = bs.fd < 0 ? -EIO : zp_boot_create(&v, B_ZUP, size, file_src, &bs, date, &why);
         if (bs.fd >= 0) sys_close(bs.fd);
-        if (r) { say("%s: Zenix/%s: %s", bp.name, B_ZUP, why); goto out; }
+        if (r) { say("!%s: Zenix/%s: %s", bp.name, B_ZUP, why); goto out; }
     }
     zp_boot_close(&v);
     /* read back from the disk, through a new walk of the whole volume */
     bp.f.write = 0;
-    if (zp_boot_open(&bp.f, "Zenix", &v, &why)) { say("%s: the boot partition after the write: %s", bp.name, why); return 1; }
+    if (zp_boot_open(&bp.f, "Zenix", &v, &why)) { say("!%s: the boot partition after the write: %s", bp.name, why); return 1; }
     int ok = zp_boot_find(&v, B_ZUP, &bf, &why) == 0 && bf.size == size && boot_sha(&v, &bf, got) == 0 && !memcmp(got, sha, 32);
     zp_boot_file_free(&bf);
     u8 sig2[ZC_SIG_SIZE];
     ok = ok && zp_boot_find(&v, B_SIG, &bf, &why) == 0 && bf.size == ZC_SIG_SIZE && zp_boot_read(&v, &bf, 0, sig2, ZC_SIG_SIZE) == 0 &&
          !memcmp(sig2, sig, ZC_SIG_SIZE);
     zp_boot_file_free(&bf);
-    if (!ok) { say("%s: the update does not read back right from the boot partition: zenixboot will refuse it", bp.name); goto out; }
-    say("Zenix %s (%u) is ready on the boot partition: it is installed at the next restart (reboot)", b.vstr, b.vnum);
+    if (!ok) { say("!%s: the update does not read back right from the boot partition: zenixboot will refuse it", bp.name); goto out; }
+    say("+Zenix %s (%u) is ready on the boot partition: it is installed at the next restart (reboot)", b.vstr, b.vnum);
     rc = 0;
 out:
     zp_boot_close(&v);
@@ -1081,7 +1089,7 @@ out:
 /* ---- -S, -Syu, -Syuu, -Sw ---- */
 static int names_ok(char **names, int n)
 {
-    for (int i = 0; i < n; i++) if (!zf_name_ok(names[i])) { say("%s: not a package name", names[i]); return 0; }
+    for (int i = 0; i < n; i++) if (!zf_name_ok(names[i])) { say("!%s: not a package name", names[i]); return 0; }
     return 1;
 }
 static void world(struct zp_world *w)
@@ -1090,8 +1098,8 @@ static void world(struct zp_world *w)
 }
 static void say_plan_error(const struct zp_plan *pl, const char *why)
 {
-    if (pl->bad2) say("%s: %s (%s)", pl->bad ? pl->bad : "?", why, pl->bad2);
-    else say("%s: %s", pl->bad ? pl->bad : "the plan", why);
+    if (pl->bad2) say("!%s: %s (%s)", pl->bad ? pl->bad : "?", why, pl->bad2);
+    else say("!%s: %s", pl->bad ? pl->bad : "the plan", why);
 }
 static int changes_allowed(int ram)
 {
@@ -1131,14 +1139,14 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
         else if (s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE) todo++;
         else if (s->kind == ZP_STEP_WAIT) waits++;
     }
-    if (!todo && !waits && !pl.system) { say(u ? "everything is up to date" : "nothing to do"); zp_plan_free(&pl); return 0; }
+    if (!todo && !waits && !pl.system) { say(u ? "+everything is up to date" : "nothing to do"); zp_plan_free(&pl); return 0; }
     if ((todo || waits || pl.system) && !changes_allowed(ram)) { zp_plan_free(&pl); return 1; }
     if (pl.system && root_zenixfs() && !ix.sysz.file) {
-        say("the list has no system for a ZenixFS root (a kernel with the ZenixFS server): nothing installed");
+        say("!the list has no system for a ZenixFS root (a kernel with the ZenixFS server): nothing installed");
         zp_plan_free(&pl);
         return 1;
     }
-    if (sys_chdir(CACHE) < 0) { sys_mkdir("/var/cache/zpkg"); sys_mkdir(CACHE); if (sys_chdir(CACHE) < 0) { say("cannot use %s", CACHE); return 1; } }
+    if (sys_chdir(CACHE) < 0) { sys_mkdir("/var/cache/zpkg"); sys_mkdir(CACHE); if (sys_chdir(CACHE) < 0) { say("!cannot use %s", CACHE); return 1; } }
     /* everything downloaded and verified first, the connection closed, then the manifests checked (4.3) */
     int bad = 0;
     for (int i = 0; i < pl.n; i++) {
@@ -1148,7 +1156,7 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
     }
     if (pl.system && download(0)) bad++;
     conn_close();
-    if (bad) { say("%d file%s could not be fetched: nothing installed", bad, bad > 1 ? "s" : ""); zp_plan_free(&pl); return 1; }
+    if (bad) { say("!%d file%s could not be fetched: nothing installed", bad, bad > 1 ? "s" : ""); zp_plan_free(&pl); return 1; }
     /* D22 amendment 3: with a newer system nothing is installed live; everything is staged and installed by the
      * restart (zpkg --staged), the system's packages and the others as one update */
     int stage = pl.system && u && !down_only;
@@ -1184,7 +1192,7 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
             }
             same = same && m.ntakes == s->pkg->ntakes;
             for (int t2 = 0; same && t2 < m.ntakes; t2++) same = !strcmp(m.takes[t2], ix.takes[s->pkg->takes0 + t2]);
-            if (!same) { say("%s: its manifest does not say what the list says (name, version, dependencies, takes): refused", s->pkg->file); bad++; }
+            if (!same) { say("!%s: its manifest does not say what the list says (name, version, dependencies, takes): refused", s->pkg->file); bad++; }
             /* file conflicts across the whole set before the first change (4.3; zup judges each again, rule M) */
             for (int e = 0; same && e < m.nent; e++) {
                 if (m.ent[e].kind == 'd') continue;
@@ -1205,7 +1213,7 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
                         heldnow = 1;
                         break;
                     }
-                    say("%s: %s belongs to %s, which this update does not change: refused", m.name, m.ent[e].path, inst[q]->name);
+                    say("!%s: %s belongs to %s, which this update does not change: refused", m.name, m.ent[e].path, inst[q]->name);
                     bad++;
                     break;
                 }
@@ -1232,16 +1240,16 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
             }
         }
     }
-    if (bad) { say("nothing installed"); zp_plan_free(&pl); return 1; }
-    if (down_only) { say("downloaded and checked: %d file%s in %s", todo + waits + pl.system, todo + waits + pl.system == 1 ? "" : "s", CACHE); zp_plan_free(&pl); return 0; }
+    if (bad) { say("!nothing installed"); zp_plan_free(&pl); return 1; }
+    if (down_only) { say("+downloaded and checked: %d file%s in %s", todo + waits + pl.system, todo + waits + pl.system == 1 ? "" : "s", CACHE); zp_plan_free(&pl); return 0; }
     int staged = 0;
     for (int i = 0; i < pl.n; i++) staged += INSTALLS(&pl.step[i]);
     if (stage) {                                        /* the system onto the boot partition, then the stage file */
-        if (system_put(ix.sys.file, 0)) { say("nothing installed"); zp_plan_free(&pl); return 1; }
+        if (system_put(ix.sys.file, 0)) { say("!nothing installed"); zp_plan_free(&pl); return 1; }
         if (stage_write(&pl, names, n, u >= 2) < 0)
-            say("%s: cannot write it (the restart installs what was fetched all the same)", STAGE);
-        if (staged) say("to finish: reboot (the restart installs Zenix %s and %d package%s)", ix.sys.vstr, staged, staged == 1 ? "" : "s");
-        else say("to finish: reboot (the restart installs Zenix %s)", ix.sys.vstr);
+            say("~%s: cannot write it (the restart installs what was fetched all the same)", STAGE);
+        if (staged) say("+to finish: reboot (the restart installs Zenix %s and %d package%s)", ix.sys.vstr, staged, staged == 1 ? "" : "s");
+        else say("+to finish: reboot (the restart installs Zenix %s)", ix.sys.vstr);
         zp_plan_free(&pl);
         return 0;
     }
@@ -1268,8 +1276,8 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
         for (int i = 0; i < pl.n; i++) if (pl.step[i].kind == ZP_STEP_WAIT) say("  %s %s", pl.step[i].pkg->name, pl.step[i].pkg->vstr);
         say("zpkg -Syu brings them with the new system (one restart)");
     }
-    if (failed) say("stopped: %d of %d installed (zup said why); zpkg -Syu again goes on", done, todo);
-    else if (todo) say("%d package%s installed", done, done == 1 ? "" : "s");
+    if (failed) say("!stopped: %d of %d installed (zup said why); zpkg -Syu again goes on", done, todo);
+    else if (todo) say("+%d package%s installed", done, done == 1 ? "" : "s");
     zp_plan_free(&pl);
     return failed;
 #undef INSTALLS
@@ -1286,7 +1294,7 @@ static int cmd_staged(void)
     char *t = zslurp(STAGE, 1u << 16, &len), *want[64];
     int nw = 0, rc = 0, down = 0;
     if (!t) return 0;
-    if (strncmp(t, STAGE_HDR, sizeof STAGE_HDR - 1)) { say("%s: not a stage file: removed", STAGE); free(t); sys_unlink(STAGE); return 1; }
+    if (strncmp(t, STAGE_HDR, sizeof STAGE_HDR - 1)) { say("!%s: not a stage file: removed", STAGE); free(t); sys_unlink(STAGE); return 1; }
     int listed = strstr(t, "\nfile ") != 0;            /* zpkg -Syu named the files (zup's own mark names none) */
     for (char *l = t, *e; *l; l = e) {
         for (e = l; *e && *e != '\n'; e++) ;
@@ -1305,7 +1313,7 @@ static int cmd_staged(void)
     memset(&pl, 0, sizeof pl);
     world(&w);
     if (!have_ix || zp_plan_sync(&w, (const char *const *)want, nw, down ? ZP_SYNC_UU : ZP_SYNC_U, &pl, &why)) {
-        if (!have_ix) say("no stored package list: what waited for Zenix %u cannot be found", sysv);
+        if (!have_ix) say("!no stored package list: what waited for Zenix %u cannot be found", sysv);
         else say_plan_error(&pl, why);
         result_add("zpkg: the packages staged for this system were not installed: zpkg -Syu finishes it");
         rc = 1;
@@ -1322,7 +1330,7 @@ static int cmd_staged(void)
     }
     if (!todo) goto gone;
     if (!changes_allowed(0)) { rc = 1; goto keep; }
-    if (sys_chdir(CACHE) < 0) { say("cannot use %s", CACHE); rc = 1; goto keep; }
+    if (sys_chdir(CACHE) < 0) { say("!cannot use %s", CACHE); rc = 1; goto keep; }
     say("installing what waited for Zenix %s: %d package%s", ix.sys.vstr, todo, todo == 1 ? "" : "s");
     u32 t0 = sys_uptime();
     for (int tries = 0; ; tries++) {                    /* the cache first; what it lost, from the servers */
@@ -1335,7 +1343,7 @@ static int cmd_staged(void)
         conn_close();
         if (!missing) break;
         if (tries == 12 || sys_uptime() - t0 > 60) {     /* about a minute in all: the first login waits for this */
-            say("%d file%s not in the cache, and the servers do not answer: zpkg -Syu fetches them", missing, missing == 1 ? " is" : "s are");
+            say("!%d file%s not in the cache, and the servers do not answer: zpkg -Syu fetches them", missing, missing == 1 ? " is" : "s are");
             snprintf(line, sizeof line, "zpkg: %d packages wait for Zenix %s: zpkg -Syu fetches them", todo, ix.sys.vstr);
             result_add(line);
             rc = 1;
@@ -1374,11 +1382,11 @@ static int cmd_fetch(const char *dir, int zfs)
     if (rc) return 1;
     if (use_stored()) return 1;
     if (zfs) {
-        if (!ix.sysz.file) { say("the list has no system for a ZenixFS root: nothing fetched"); return 1; }
+        if (!ix.sysz.file) { say("!the list has no system for a ZenixFS root: nothing fetched"); return 1; }
         ix.sys = ix.sysz;
     }
-    if (!ix.sys.file) { say("the list has no system: nothing fetched"); return 1; }
-    if (sys_chdir(dir) < 0) { say("cannot use %s", dir); return 1; }
+    if (!ix.sys.file) { say("!the list has no system: nothing fetched"); return 1; }
+    if (sys_chdir(dir) < 0) { say("!cannot use %s", dir); return 1; }
     fetching = 1;
     int bad = 0;
     say("%s", ix.sys.file);
@@ -1389,7 +1397,7 @@ static int cmd_fetch(const char *dir, int zfs)
         say("%s", p->file);
         if (download(p)) bad++;
     }
-    if (bad) { say("%d file(s) could not be fetched", bad); return 1; }
+    if (bad) { say("!%d file(s) could not be fetched", bad); return 1; }
     return 0;
 }
 
@@ -1398,13 +1406,13 @@ static int cmd_remove(char **names, int n, int s, int nosave, int ram)
 {
     struct zp_plan pl;
     const char *why;
-    if (!n || !names_ok(names, n)) { say("which packages? zpkg -R NAME..."); return 2; }
+    if (!n || !names_ok(names, n)) { say("!which packages? zpkg -R NAME..."); return 2; }
     static struct zp_index empty;
     if (!have_ix) ix = empty;
     struct zp_world w;
     world(&w);
     memset(&pl, 0, sizeof pl);
-    for (int i = 0; i < n; i++) if (!inst_find(names[i])) { say("%s is not installed", names[i]); return 1; }
+    for (int i = 0; i < n; i++) if (!inst_find(names[i])) { say("!%s is not installed", names[i]); return 1; }
     if (zp_plan_remove(&w, (const char *const *)names, n, s ? ZP_RM_S : 0, &pl, &why)) { say_plan_error(&pl, why); return 1; }
     if (!changes_allowed(ram)) { zp_plan_free(&pl); return 1; }
     int failed = 0, done = 0;
@@ -1414,7 +1422,7 @@ static int cmd_remove(char **names, int n, int s, int nosave, int ram)
         if (run_zup("-r", st->from->name, nosave ? "-n" : 0)) failed = 1;
         else { done++; deps_set(st->from->name, 0); }
     }
-    say(failed ? "stopped after %d removal%s (zup said why)" : "%d package%s removed", done, done == 1 ? "" : "s");
+    say(failed ? "!stopped after %d removal%s (zup said why)" : "+%d package%s removed", done, done == 1 ? "" : "s");
     zp_plan_free(&pl);
     return failed;
 }
@@ -1424,16 +1432,16 @@ static int verify_file(const char *file, struct zf_bundle *b, char pname[25], in
 {
     char sigf[72];
     u32 n;
-    if (strlen(file) + 5 > sizeof sigf - 1) { say("%s: the name is too long", file); return -ENAMETOOLONG; }
+    if (strlen(file) + 5 > sizeof sigf - 1) { say("!%s: the name is too long", file); return -ENAMETOOLONG; }
     snprintf(sigf, sizeof sigf, "%s.sig", file);
     char *sig = zslurp(sigf, ZC_SIG_SIZE, &n);
-    if (!sig || n != ZC_SIG_SIZE) { free(sig); say("%s: no signature (%s, 80 bytes): refused", file, sigf); return -EPERM; }
+    if (!sig || n != ZC_SIG_SIZE) { free(sig); say("!%s: no signature (%s, 80 bytes): refused", file, sigf); return -EPERM; }
     int r = read_head(file, b, pname, sys);
-    if (r) { free(sig); say("%s: not a bundle zpkg takes%s", file, r == -EPERM ? " (a system bundle with packages outside the base group)" : ""); return -EINVAL; }
+    if (r) { free(sig); say("!%s: not a bundle zpkg takes%s", file, r == -EPERM ? " (a system bundle with packages outside the base group)" : ""); return -EINVAL; }
     r = zc_sig_verify((const u8 *)sig, ZC_SIG_SIZE, ZC_SIG_LABEL_BUNDLE, b->p + 64, zpkg_keys, ZPKG_NKEYS, 0);
     free(sig);
-    if (r != ZC_SIG_OK) { say("%s: the signature does not verify: refused", file); return -EPERM; }
-    if (zp_channel_class(b->channel) != ZPKG_KEYCLASS) { say("%s: its channel %s does not fit this build's key: refused", file, b->channel); return -EPERM; }
+    if (r != ZC_SIG_OK) { say("!%s: the signature does not verify: refused", file); return -EPERM; }
+    if (zp_channel_class(b->channel) != ZPKG_KEYCLASS) { say("!%s: its channel %s does not fit this build's key: refused", file, b->channel); return -EPERM; }
     return 0;
 }
 /* FILE and FILE.sig copied into the cache (root's) under the bundle's own name, so nobody can change it between the
@@ -1460,20 +1468,20 @@ static int cache_copy(const char *file, char out[48])
     snprintf(out, 48, "upgrade-%d.zup", sys_getpid());
     snprintf(so, sizeof so, "%s.sig", out);
     snprintf(sigf, sizeof sigf, "%s.sig", file);
-    if (strlen(file) > 60) { say("%s: the name is too long", file); return -ENAMETOOLONG; }
+    if (strlen(file) > 60) { say("!%s: the name is too long", file); return -ENAMETOOLONG; }
     if (file[0] != '/' && strcmp(file, out)) {          /* a name relative to where zpkg was started */
-        say("%s: give the file with its whole path (/...)", file); return -EINVAL;
+        say("!%s: give the file with its whole path (/...)", file); return -EINVAL;
     }
     struct ustat sst;                                   /* the cable's path (D21 6.5): no .sig, nothing copied */
-    if (sys_stat(sigf, &sst) < 0) { say("%s: no signature (%s, 80 bytes): refused", file, sigf); return -EPERM; }
+    if (sys_stat(sigf, &sst) < 0) { say("!%s: no signature (%s, 80 bytes): refused", file, sigf); return -EPERM; }
     if (sys_chdir(CACHE) < 0) { sys_mkdir("/var/cache/zpkg"); sys_mkdir(CACHE); if (sys_chdir(CACHE) < 0) return -EIO; }
-    if (copy_in(file, out) || copy_in(sigf, so)) { sys_unlink(out); sys_unlink(so); say("%s: cannot copy it (and its .sig) into the cache", file); return -EIO; }
+    if (copy_in(file, out) || copy_in(sigf, so)) { sys_unlink(out); sys_unlink(so); say("!%s: cannot copy it (and its .sig) into the cache", file); return -EIO; }
     return 0;
 }
 static int cmd_upgrade(char **files, int n, int down, int ram)
 {
     int failed = 0;
-    if (!n) { say("which files? zpkg -U FILE..."); return 2; }
+    if (!n) { say("!which files? zpkg -U FILE..."); return 2; }
     if (!changes_allowed(ram)) return 1;
     for (int i = 0; i < n && !failed; i++) {
         char copy[48], cs[56];
@@ -1485,7 +1493,7 @@ static int cmd_upgrade(char **files, int n, int down, int ram)
         if (verify_file(files[i], &b, pn, &sys)) { failed = 1; break; }
         if (sys == 1) {
             struct zf_pkg *base = inst_find("base");
-            if (base && b.vnum <= base->vnum) { say("%s: Zenix %u is not newer than the installed %u: refused", files[i], b.vnum, base->vnum); failed = 1; break; }
+            if (base && b.vnum <= base->vnum) { say("!%s: Zenix %u is not newer than the installed %u: refused", files[i], b.vnum, base->vnum); failed = 1; break; }
             char nm[48], ns[56], cs3[56];
             snprintf(nm, sizeof nm, "zenix-%u.zup", b.vnum);
             snprintf(ns, sizeof ns, "%s.sig", nm);
@@ -1494,7 +1502,7 @@ static int cmd_upgrade(char **files, int n, int down, int ram)
             if (system_put(down ? files[i] : nm, 1)) { failed = 1; break; }
             continue;
         }
-        if (sys) { say("%s: more than one package: refused", files[i]); failed = 1; break; }
+        if (sys) { say("!%s: more than one package: refused", files[i]); failed = 1; break; }
         struct zf_pkg *old = inst_find(pn);
         if (run_zup("-f", files[i], down ? "-d" : 0)) { failed = 1; break; }
         if (!old) deps_set(pn, 0);
@@ -1516,10 +1524,10 @@ static int cmd_back(const char *name, int yes, int ram)
     struct zf_pkg *k = inst_find(name);
     char **names, best[48] = "";
     u32 bestv = 0;
-    if (!zf_name_ok(name) || !k) { say("%s is not installed", name); return 1; }
-    if (sys_chdir(CACHE) < 0) { say("no cache (%s): nothing to go back to", CACHE); return 1; }
+    if (!zf_name_ok(name) || !k) { say("!%s is not installed", name); return 1; }
+    if (sys_chdir(CACHE) < 0) { say("!no cache (%s): nothing to go back to", CACHE); return 1; }
     int n = dir_list(".", &names);
-    if (n < 0) { say("the cache %s: %s: nothing done", CACHE, zwhy("cannot read")); return 1; }
+    if (n < 0) { say("!the cache %s: %s: nothing done", CACHE, zwhy("cannot read")); return 1; }
     u32 nl = strlen(name);
     for (int i = 0; i < n; i++) {
         u32 l = strlen(names[i]);
@@ -1530,12 +1538,12 @@ static int cmd_back(const char *name, int yes, int ram)
         bestv = v; strcpy(best, names[i]);
     }
     dir_free(names, n);
-    if (!bestv) { say("no older version of %s in the cache (%s)", name, CACHE); return 1; }
+    if (!bestv) { say("!no older version of %s in the cache (%s)", name, CACHE); return 1; }
     say("%s %u is installed; go back to %u (%s)?%s", name, k->vnum, bestv, best, yes ? "" : " [y/N]");
     if (!yes) {
         char a[8] = "";
         int r = sys_read(0, a, sizeof a - 1);
-        if (r <= 0 || (a[0] != 'y' && a[0] != 'Y')) { say("nothing done"); return 1; }
+        if (r <= 0 || (a[0] != 'y' && a[0] != 'Y')) { say("!nothing done"); return 1; }
     }
     char *f[1] = { best };
     return cmd_upgrade(f, 1, 1, ram);
@@ -1547,7 +1555,7 @@ static int cmd_clean(int quietly)
     char **names;
     if (sys_chdir(CACHE) < 0) return 0;
     int n = dir_list(".", &names), gone = 0;
-    if (n < 0) { say("the cache %s: %s: nothing removed", CACHE, zwhy("cannot read")); return 1; }
+    if (n < 0) { say("!the cache %s: %s: nothing removed", CACHE, zwhy("cannot read")); return 1; }
     for (int i = 0; i < n; i++) {
         char *f = names[i], *dash = strrchr(f, '-'), *e;
         if (!dash) continue;
@@ -1584,7 +1592,7 @@ static void cache_cap(void)
     u32 total = 0;
     if (sys_chdir(CACHE) < 0) return;
     int n = dir_list(".", &names);
-    if (n < 0) { say("the cache %s: %s: its size not checked", CACHE, zwhy("cannot read")); return; }
+    if (n < 0) { say("!the cache %s: %s: its size not checked", CACHE, zwhy("cannot read")); return; }
     for (int i = 0; i < n; i++) { struct ustat st; if (sys_stat(names[i], &st) == 0) total += st.size; }
     dir_free(names, n);
     if (total / 1024 > cf.cache_kb) cmd_clean(1);
@@ -1623,7 +1631,8 @@ static void pkg_line(const struct zp_pkg *p, const char *desc)
         b[n++] = ' ';
         fit(b, n, desc);
     }
-    dprintf(1, "%s\n", b);
+    u32 nl = strlen(p->name);
+    dprintf(1, "%s%.*s%s%s\n", c_nm, (int)nl, b, nm_off, b + nl);
 }
 static int ci_has(const char *s, const char *w)
 {
@@ -1676,8 +1685,8 @@ static int cmd_info_list(char **names, int n)
     int rc = 0;
     for (int i = 0; i < n; i++) {
         const struct zp_pkg *p = zp_index_find(&ix, names[i]);
-        if (!p) { say("%s is not in the package list", names[i]); rc = 1; continue; }
-        dprintf(1, "Name        : %s\nVersion     : %s (%u)\nDescription : %s\n", p->name, p->vstr, p->vnum, p->desc ? p->desc : "");
+        if (!p) { say("!%s is not in the package list", names[i]); rc = 1; continue; }
+        dprintf(1, "Name        : %s%s%s\nVersion     : %s (%u)\nDescription : %s\n", c_nm, p->name, nm_off, p->vstr, p->vnum, p->desc ? p->desc : "");
         dprintf(1, "Group       : %s\nDepends on  :", p->base ? "base (comes with the system update)" : "none");
         for (int d = 0; d < p->ndep; d++) dprintf(1, " %s>=%u", zp_pkg_dep(&ix, p, d)->name, zp_pkg_dep(&ix, p, d)->vnum);
         dprintf(1, "%s\n", p->ndep ? "" : " nothing");
@@ -1699,7 +1708,7 @@ static int cmd_query(char **names, int n, char what)
                     dprintf(1, "%s is owned by %s %s\n", names[i], inst[j]->name, inst[j]->vstr);
                     found = 1;
                 }
-            if (!found) { say("no package owns %s", names[i]); rc = 1; }
+            if (!found) { say("!no package owns %s", names[i]); rc = 1; }
         }
         return rc;
     }
@@ -1707,7 +1716,7 @@ static int cmd_query(char **names, int n, char what)
         if (use_stored()) return 1;
         for (int j = 0; j < ninst; j++) {
             const struct zp_pkg *p = zp_index_find(&ix, inst[j]->name);
-            if (p && p->vnum > inst[j]->vnum) dprintf(1, "%s %s -> %s\n", inst[j]->name, inst[j]->vstr, p->vstr);
+            if (p && p->vnum > inst[j]->vnum) dprintf(1, "%s%s%s %s -> %s\n", c_nm, inst[j]->name, nm_off, inst[j]->vstr, p->vstr);
         }
         if (ix.sys.vnum > effbase && inst_find("base") && ix.sys.vnum > inst_find("base")->vnum)
             dprintf(1, "Zenix (the system) %u -> %s (%u)\n", inst_find("base")->vnum, ix.sys.vstr, ix.sys.vnum);
@@ -1726,15 +1735,15 @@ static int cmd_query(char **names, int n, char what)
         } else if (what == 'i') {
             int nf = 0;
             for (int e = 0; e < k->nent; e++) nf += k->ent[e].kind != 'd';
-            dprintf(1, "Name        : %s\nVersion     : %s (%u)%s\nGroup       : %s\nDepends on  :", k->name, k->vstr, k->vnum, mark,
+            dprintf(1, "Name        : %s%s%s\nVersion     : %s (%u)%s\nGroup       : %s\nDepends on  :", c_nm, k->name, nm_off, k->vstr, k->vnum, mark,
                    k->group ? k->group : "none");
             for (int d = 0; d < k->ndep; d++) dprintf(1, " %s>=%u", k->dep[d], k->depv[d]);
             dprintf(1, "%s\nFiles       : %d\nInstalled as: %s\n\n", k->ndep ? "" : " nothing", nf,
                    winst[j].asdep ? "a dependency" : "asked for");
         } else if (quiet) dprintf(1, "%s\n", k->name);            /* -Qq: names only (pacman's) */
-        else dprintf(1, "%s %s%s\n", k->name, k->vstr, mark);
+        else dprintf(1, "%s%s%s %s%s\n", c_nm, k->name, nm_off, k->vstr, mark);
     }
-    for (int i = 0; i < n; i++) if (!inst_find(names[i])) { say("%s is not installed", names[i]); rc = 1; }
+    for (int i = 0; i < n; i++) if (!inst_find(names[i])) { say("!%s is not installed", names[i]); rc = 1; }
     return rc;
 }
 
@@ -1742,7 +1751,8 @@ static const char USAGE[] = "usage: zpkg -Sy | -Syu | -Syuu | -S NAME... | -Sw N
            "       zpkg -Q [NAME...] | -Qi NAME... | -Ql NAME... | -Qo PATH... | -Qu\n"
            "       zpkg -R[s][n] NAME... | -U FILE... | --back NAME\n"
            "       zpkg --fetch DIR [--zfs] | --staged\n"
-           "  options: --snapshot NAME  --ignore-expiry  --reset-serial CHANNEL  --ram  --yes  --all   (man zpkg)\n";
+           "  options: --snapshot NAME  --ignore-expiry  --reset-serial CHANNEL  --ram  --yes  --all  --color[=when]\n"
+           "  (man zpkg)\n";
 static int usage(void)
 {
     zusage(USAGE);
@@ -1752,7 +1762,7 @@ int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     char *args[64];
-    int na = 0, ignore = 0, ram = 0, yes = 0;
+    int na = 0, ignore = 0, ram = 0, yes = 0, cmode = 2;
     const char *op = 0, *back = 0, *reset = 0, *fetchdir = 0;
     int fetchz = 0, staged = 0;
     signal(SIGPIPE, SIG_IGN);
@@ -1772,10 +1782,15 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--yes")) yes = 1;
         else if (!strcmp(argv[i], "--all")) show_all = 1;
         else if (!strcmp(argv[i], "-q")) quiet = 1;
+        else if (zcoloropt(argv[i], 2, &cmode)) ;
         else if (argv[i][0] == '-' && argv[i][1] && argv[i][1] != '-' && !op) op = argv[i] + 1;
         else if (argv[i][0] == '-') zbadopt(argv[i], USAGE);
         else if (na < 64) args[na++] = argv[i];
-        else { say("more than 64 names"); return 2; }
+        else { say("!more than 64 names"); return 2; }
+    }
+    if (zcolor_on(cmode)) {
+        zcolor(ZC_ERROR, c_err); zcolor(ZC_WARNING, c_warn); zcolor(ZC_OK, c_ok);
+        if (zcolor(ZC_NAME, c_nm)) nm_off = "\033[m";
     }
     if (!op && !back && !reset && !fetchdir && !staged) return usage();
     char kind = op ? op[0] : 0;
@@ -1795,7 +1810,7 @@ int main(int argc, char **argv)
         default: return usage();
         }
     if (kind && !strchr("SQRU", kind)) return usage();
-    if (snapshot && !zp_snapshot_name_ok(snapshot)) { say("%s: not a snapshot name", snapshot); return 2; }
+    if (snapshot && !zp_snapshot_name_ok(snapshot)) { say("!%s: not a snapshot name", snapshot); return 2; }
     (void)qu;
     read_conf();
     if (snapshot) snprintf(syncname, sizeof syncname, "snapshot-%s.index", snapshot);
@@ -1804,13 +1819,13 @@ int main(int argc, char **argv)
     if (ignore) tr.flags |= ZP_T_IGNORE_EXPIRY;
     struct ustat st;
     if (staged && sys_stat(STAGE, &st) < 0) return 0;  /* (init asks at every start: nothing staged, nothing to do) */
-    if (sys_stat(DB, &st) < 0) { say("no package database here (%s): zpkg changes nothing", DB); return 1; }  /* (init asks at every start: nothing staged, nothing to do) */
+    if (sys_stat(DB, &st) < 0) { say("!no package database here (%s): zpkg changes nothing", DB); return 1; }  /* (init asks at every start: nothing staged, nothing to do) */
     int changing = staged || back || reset || fetchdir || kind == 'R' || kind == 'U' || (kind == 'S' && !s && !inf && !l);
-    if (changing && sys_getuid() != 0) { say("only root changes packages (try sudo)"); return 1; }
+    if (changing && sys_getuid() != 0) { say("!only root changes packages (try sudo)"); return 1; }
     if (changing) {
         u32 m[4];
         if (sys_meminfo(m) == 0 && (m[0] + m[1]) / 1024 < NEEDKB) {
-            say("only %u KB of memory are free: zpkg and zup need about %u KB (close a program and try again)", (m[0] + m[1]) / 1024, NEEDKB);
+            say("!only %u KB of memory are free: zpkg and zup need about %u KB (close a program and try again)", (m[0] + m[1]) / 1024, NEEDKB);
             return 1;
         }
         if (lock_take()) return 1;
@@ -1822,7 +1837,7 @@ int main(int argc, char **argv)
     if (reset) {
         char p[64];
         snprintf(p, sizeof p, SYNC "/%s.index", reset);
-        if (!zf_name_ok(reset) && strncmp(reset, "snapshot-", 9)) { say("%s: not a channel", reset); rc = 2; }
+        if (!zf_name_ok(reset) && strncmp(reset, "snapshot-", 9)) { say("!%s: not a channel", reset); rc = 2; }
         else { sys_unlink(p); say("THE STORED LIST OF %s IS GONE: the next zpkg -Sy takes any list signed for it, also an older one", reset); }
     } else if (staged) rc = cmd_staged();
     else if (fetchdir) rc = cmd_fetch(fetchdir, fetchz);

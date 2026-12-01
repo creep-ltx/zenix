@@ -4,8 +4,7 @@ NAME
     dmesg - print the kernel message log
 
 SYNOPSIS
-    dmesg
-    dmesg -p
+    dmesg [-p] [--color[=when]]
 
 DESCRIPTION
     Prints what the kernel has logged since boot: the same lines it writes to
@@ -32,6 +31,17 @@ DESCRIPTION
         log text fails its checksum, the kernel says only how that boot
         ended ("its log text is damaged") and -p finds no log.
 
+    --color[=when], --colour[=when]
+        Colour the log (DESIGN D64): the part that wrote a line ("ide:",
+        "kbd:", "[kernel]": a word of up to 12 letters, digits, - _ or .
+        and a colon at the line's start) in the subsys colour; as the
+        kernel's log has no levels, a line with error, fail, panic,
+        overflow, did not, no answer, corrupt or "bad " in the error
+        colour and one with warn in the warning colour. when is auto (the
+        default, also --color alone: only when the output is a terminal,
+        TERM is set and not "dumb" and NO_COLOR is not set), always (yes,
+        force) or never (no, none). The colours come from colors(1).
+
 EXIT STATUS
     0, or 1 for -p when there is no log from a previous boot (after a power
     off, or when the memory did not survive the reset); 2 for a wrong option.
@@ -45,4 +55,4 @@ NOTES
     PiStorm is not yet known.
 
 SEE ALSO
-    uptime(1), docs/architecture.md, docs/pi-first-boot.md
+    uptime(1), colors(1), docs/architecture.md, docs/pi-first-boot.md

@@ -4,7 +4,7 @@ NAME
     diff - compare files line by line
 
 SYNOPSIS
-    diff [-uqiwr] [-U lines] file1 file2
+    diff [-uqiwr] [-U lines] [--color[=when]] file1 file2
 
 DESCRIPTION
     Shows how to turn file1 into file2: the lines that were removed or added.
@@ -26,6 +26,14 @@ OPTIONS
     -w        ignore blanks and tabs
     -r        with directories, compare subdirectories too (otherwise they
               are listed as "Common subdirectories")
+    --color[=when], --colour[=when]
+              colour the output as GNU diff does, with its bytes: the
+              "---"/"+++" lines (header), the "@@" and "3c3" lines (hunk),
+              removed lines (removed) and added lines (added), each ended
+              by ESC [ 0 m. when is auto (the default, also --color
+              alone: only when the output is a terminal, TERM is set and
+              not "dumb" and NO_COLOR is not set), always (yes, force) or
+              never (no, none). The colours come from colors(1).
 
 EXAMPLES
     diff old new
@@ -49,4 +57,4 @@ EXIT STATUS
     0 identical, 1 different, 2 trouble.
 
 SEE ALSO
-    cmp(1), sed(1)
+    colors(1), cmp(1), sed(1)

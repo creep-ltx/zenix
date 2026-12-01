@@ -588,3 +588,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   its `-l` lines `pi off [*]` and `pi WxHxBITS (live|next start) [*]`, `-q`'s `, pi ...` at the line's end on a Pi
   only; `pidisplay -l|--list` (its lines `output WxH HZ`, `monitor NAME`, `preferred WxH`, `memory ADDR BYTES`, `mode
   WxH BITS... [native] [preferred]`: new words only at a line's end), `-d|--dump [WORD]`, `test WxHxBITS`, `console`.
+- **D64 (colour across the system, branch colour, 2026-12-01):** `/etc/colors` (`NAME VALUE` lines, `#` comments, the
+  first 1 KB read) and `ZENIX_COLORS` (`NAME=VALUE` items separated by `:`), a VALUE being SGR parameters (digits and
+  `;`, at most 15; an empty one no colour); the 24 names and their meanings (docs/d64-colour.md section 3, man
+  colors): `error warning ok name heading option ref subsys header added removed hunk match fname lineno sep dir link
+  exec comment string number keyword preproc` (names only grow; the defaults may change); `--color[=WHEN]` on `diff`,
+  `man`, `dmesg`, `zpkg` and `edit` (with ls's and grep's: `always|yes|force`, `never|no|none`, `auto|tty|if-tty`);
+  `less`'s `-PTEXT`; libz's `zcolor`, `zcolor_from`, `zcoloropt`, `zcolor_on`.

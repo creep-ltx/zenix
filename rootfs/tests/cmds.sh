@@ -39,6 +39,7 @@ t sed4;      sed '2i\inserted' colon.txt; sed '2a appended' colon.txt; sed '/^1/
 t diff;      cp fruit.txt $T/f2.txt; echo extra >> $T/f2.txt; diff fruit.txt $T/f2.txt; echo "rc=$?"; diff fruit.txt fruit.txt; echo "rc=$?"
 t diff2;     sed 's/apple/APPLE/' fruit.txt > $T/f3.txt; diff fruit.txt $T/f3.txt; diff -u fruit.txt $T/f3.txt | tail -n +3; diff -q fruit.txt $T/f3.txt | sed "s#$T/##"
 t diff3;     diff colon.txt text.txt | head -n 8
+t color-diff;  diff --color=always fruit.txt $T/f2.txt; diff --color=always fruit.txt $T/f3.txt; diff --color=always -u fruit.txt $T/f3.txt | tail -n +3; diff --color=always colon.txt text.txt | head -n 8; diff --color fruit.txt $T/f3.txt | wc -c
 t chmod;     rm -f $T/m1 $T/hard; cp fruit.txt $T/m1; chmod 755 $T/m1; [ -x $T/m1 ] && echo x-set; chmod u-x,g-x,o-x $T/m1; [ -x $T/m1 ] || echo x-clear; chmod a+x $T/m1; [ -x $T/m1 ] && echo x-again; chmod 444 $T/m1; [ -w $T/m1 ] || echo not-writable
 t ln;        rm -f $T/lnk $T/hard; ln -s $D/fruit.txt $T/lnk; readlink $T/lnk | grep -c fruit.txt; head -n 1 $T/lnk; [ -L $T/lnk ] && echo islink; ln $T/m1 $T/hard; cmp $T/m1 $T/hard; echo "rc=$?"
 t ls;        ls; ls -a . | head -n 4; ls -1 sub; ls -F; ls -d sub; ls -r fruit.txt text.txt; ls -S fruit.txt text.txt colon.txt
