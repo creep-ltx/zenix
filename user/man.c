@@ -69,17 +69,17 @@ static int show(const char *name)
     if (pid < 0) { dprintf(2, "man: cannot run the pager\n"); if (in >= 0) { sys_close(fds[1]); sys_close(in); } return 1; }
     if (in >= 0) {                                      /* the page, line by line, into the pipe */
         static char line[160], buf[512];                /* (a page's lines are 78 columns; a longer one is cut in two) */
-        int ln = 0, no = 0, syn = 0, n;
+        int ln = 0, no = 0, syn = 0, n, cont = 0;     /* cont: the line is the rest of a cut one */
         wfd = fds[1]; on = 0;
         while ((n = sys_read(in, buf, sizeof buf)) > 0)
             for (int k = 0; k < n; k++) {
                 if (buf[k] != '\n' && ln < (int)sizeof line - 1) { line[ln++] = buf[k]; continue; }
                 line[ln] = 0;
-                if (line[0] && line[0] != ' ') syn = !strcmp(line, "SYNOPSIS");
+                if (!cont && line[0] && line[0] != ' ') syn = !strcmp(line, "SYNOPSIS");
                 color_line(line, (u32)ln, no++ == 0, syn);
                 if (buf[k] == '\n') put("\n", 1);
                 else line[0] = buf[k];
-                ln = buf[k] != '\n';
+                ln = cont = buf[k] != '\n';
             }
         if (ln) color_line(line, (u32)ln, no == 0, syn);
         if (on) sys_write(wfd, ob, on);

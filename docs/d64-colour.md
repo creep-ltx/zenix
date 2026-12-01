@@ -153,15 +153,15 @@ no prompt, line editor, expansion or pipeline code among them). Measured in sect
 
 | Program | Before | After | Growth | Where it lives |
 |---|---|---|---|---|
-| ls | 25,524 | 26,832 | +1,308 | RAM and mount floppies |
-| grep | 29,100 | 29,976 | +876 | mount floppy |
-| dmesg | 2,828 | 6,928 | +4,100 | RAM and mount floppies (`--color` and the table: it had none of D14's code) |
-| man | 6,296 | 11,208 | +4,912 | disk only (the pages' colouring, the pipe) |
+| ls | 25,524 | 26,860 | +1,336 | RAM and mount floppies |
+| grep | 29,100 | 30,004 | +904 | mount floppy |
+| dmesg | 2,828 | 6,956 | +4,128 | RAM and mount floppies (`--color` and the table: it had none of D14's code) |
+| man | 6,296 | 11,348 | +5,052 | disk only (the pages' colouring, the pipe) |
 | less | 30,840 | 30,980 | +140 | disk |
-| diff | 19,196 | 23,080 | +3,884 | disk |
-| zpkg | 117,228 | 120,352 | +3,124 | disk |
-| edit | 50,104 | 56,828 | +6,724 | disk (the four languages) |
-| sh (pure: shared code) | 93,712 | 92,400 | **-1,312** | resident |
+| diff | 19,196 | 23,104 | +3,908 | disk |
+| zpkg | 117,228 | 120,380 | +3,152 | disk |
+| edit | 50,104 | 56,852 | +6,748 | disk (the four languages) |
+| sh (pure: text) | 93,697 | 92,411 | **-1,286** | resident (data +20 bytes per shell) |
 
 ssh's shared code grew 112 bytes (gcc placed a shared copy of libz's inline `sys_open`/`sys_read` differently). The
 kernel is unchanged. The RAM floppy's free blocks 97 -> 89, the mount tests' floppy 62 -> 54 (`RAMDISK_K` and
@@ -171,4 +171,7 @@ before, 1,353 KB after (the shell's -1.3 KB).
 **Found and fixed on the way:** `less` showed the erase-to-end-of-line that `grep --color` writes after each colour
 (`ESC [ K`) as `^[[K`; it is now taken as zero width and dropped (less draws its rows itself).
 
-**Tests:** see section 6; the results are in the branch's commit messages.
+**Tests** (2026-12-01/02, `tools/check.sh` in fast mode, colour-test at stock speed): zup-host-test, zpkg-test,
+usize-test, docs-check, cmds-test, cmds2-test, con-test, mounttest, edit-regress, colourtools-test, colour-test: all
+passed. One code review (no serious findings; two small ones fixed: a line cut by `/etc/colors`' 1 KB is not read, a
+man line longer than 159 bytes keeps its section).
