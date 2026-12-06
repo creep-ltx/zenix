@@ -11,7 +11,9 @@
 #include "libz.h"
 #include "../../kernel/hwinfo.h"
 #include "../server/hvslist.h"
+#include "../../kernel/cardproto.h"
 typedef unsigned char u8;
+typedef unsigned short u16;
 
 static const char USAGE[] =
     "usage: pidisplay -l|--list\n"
@@ -122,6 +124,64 @@ static int desktop_runs(void)
             return 1;
     return 0;
 }
+/* D65: the kernel's card driver holds the HVS: test and console go through it (CON_CARD) */
+static int card(u32 req, struct ucard *u) { u->size = sizeof *u; return sys3(89, CON_CARD, (u32)u, req); }
+static int drv_loaded(void)
+{
+    struct ucard u;
+    memset(&u, 0, sizeof u);
+    return card(CARD_INFO, &u) == 0;
+}
+static const unsigned rgb[8] = { 0x000, 0xF00, 0x0F0, 0x00F, 0xFF0, 0x0FF, 0xF0F, 0xFFF };
+static void bands(u8 *base, u32 bpr, u32 w, u32 h, u32 bits)
+{
+    for (u32 y = 0; y < h; y++) {
+        u8 *row = base + y * bpr;
+        for (u32 x = 0; x < w; x++) {
+            u32 c = x < 4 || y < 4 || x >= w - 4 || y >= h - 4 ? 7 : x * 8 / w, v = hvs_argb(rgb[c]);
+            if (bits == 8)
+                row[x] = (u8)c;
+            else if (bits == 16) {
+                u32 p = (v >> 8 & 0xF800) | (v >> 5 & 0x07E0) | (v >> 3 & 0x1F);
+                row[2 * x] = (u8)p, row[2 * x + 1] = (u8)(p >> 8);     /* 5:6:5, the low byte first */
+            } else
+                row[4 * x] = (u8)v, row[4 * x + 1] = (u8)(v >> 8), row[4 * x + 2] = (u8)(v >> 16), row[4 * x + 3] = 0xFF;
+        }
+    }
+}
+static int drv_test(unsigned w, unsigned h, unsigned bits)
+{
+    struct ucard u;
+    memset(&u, 0, sizeof u);
+    u.w = (u16)w;
+    u.h = (u16)h;
+    u.bits = (u8)bits;
+    int r = card(CARD_DESK, &u);        /* (the picture is ours until we end: the kernel undoes it then) */
+    if (r < 0) {
+        dprintf(2, "pidisplay: test: %s\n", zstrerror(r) ? zstrerror(r) : "refused");
+        return 1;
+    }
+    signal(SIGINT, SIG_IGN);
+    signal(SIGTERM, SIG_IGN);
+    signal(SIGHUP, SIG_IGN);
+    bands((u8 *)u.base, u.bpr, w, h, bits);
+    u32 pal[8];
+    for (u32 i = 0; i < 8; i++)
+        pal[i] = hvs_argb(rgb[i]) & 0xFFFFFF;
+    u.data = (u32)pal;
+    u.len = 8;
+    u.first = 0;
+    if (bits == 8)
+        card(CARD_PAL, &u);
+    u.w = 1;
+    card(CARD_SHOW, &u);
+    dprintf(1, "pidisplay: %ux%u, %u bits on the HDMI for 5 seconds (the kernel's card driver)\n", w, h, bits);
+    sys_sleep(500);
+    u.w = 0;
+    card(CARD_SHOW, &u);
+    dprintf(1, "pidisplay: the HDMI shows the consoles again\n");
+    return 0;
+}
 /* a test picture: bands of the eight primary colours, a white frame, for 5 seconds; the register put back */
 static int test(const char *spec)
 {
@@ -136,6 +196,8 @@ static int test(const char *spec)
         dprintf(2, "pidisplay: test: the desktop runs (its display server owns the HDMI)\n");
         return 1;
     }
+    if (drv_loaded())
+        return drv_test(w, h, bits);
     if (!hvs_size_ok(w, h, bits, pi.ow, pi.oh, pi.vc4size)) {
         dprintf(2, "pidisplay: %s: not a picture this HDMI takes (%u x %u to %u x %u, at most %u KB)\n", spec,
                 HVS_MINW, HVS_MINH, pi.ow, pi.oh, pi.vc4size > HVS_VC4_SPARE ? (pi.vc4size - HVS_VC4_SPARE) >> 10 : 0);
@@ -149,8 +211,7 @@ static int test(const char *spec)
         dprintf(2, "pidisplay: the HDMI: the HVS's channel 1 is not running\n");
         return 1;
     }
-    static const unsigned rgb[8] = { 0x000, 0xF00, 0x0F0, 0x00F, 0xFF0, 0x0FF, 0xF0F, 0xFFF };
-    struct hvsplane pl = { w, h, bits, hvs_bpr(w, bits), (u32)pi.vc4, pi.ow, pi.oh };
+    struct hvsplane pl = { w, h, bits, hvs_bpr(w, bits), (u32)pi.vc4, pi.ow, pi.oh, 0 };
     u32 was = hvs_rd(pi.hvs + HVS_DISPLIST1);
     if (hvs_ours(was)) {                /* a desktop's list left on the HDMI (its server killed): not ours to restore */
         dprintf(2, "pidisplay: test: the HDMI shows a list of Zenix's desktop (0x%x): pidisplay console first\n", was);
@@ -160,19 +221,7 @@ static int test(const char *spec)
     signal(SIGINT, SIG_IGN);            /* the 5 seconds always end with the HDMI as it was */
     signal(SIGTERM, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
-    for (u32 y = 0; y < h; y++) {
-        u8 *row = (u8 *)pi.vc4 + y * pl.bpr;
-        for (u32 x = 0; x < w; x++) {
-            u32 c = x < 4 || y < 4 || x >= w - 4 || y >= h - 4 ? 7 : x * 8 / w, v = hvs_argb(rgb[c]);
-            if (bits == 8)
-                row[x] = (u8)c;
-            else if (bits == 16) {
-                u32 p = (v >> 8 & 0xF800) | (v >> 5 & 0x07E0) | (v >> 3 & 0x1F);
-                row[2 * x] = (u8)p, row[2 * x + 1] = (u8)(p >> 8);     /* 5:6:5, the low byte first */
-            } else
-                row[4 * x] = (u8)v, row[4 * x + 1] = (u8)(v >> 8), row[4 * x + 2] = (u8)(v >> 16), row[4 * x + 3] = 0xFF;
-        }
-    }
+    bands((u8 *)pi.vc4, pl.bpr, w, h, bits);
     if (hvs_put(&pi, &pl, HVS_DL_A) < 0) {
         dprintf(2, "pidisplay: the HVS's list memory at 0x%x does not keep what is written\n", (u32)hvs_dl(&pi, 0));
         return 1;
@@ -191,6 +240,17 @@ static int console(void)
 {
     if (root("console"))
         return 1;
+    if (drv_loaded()) {
+        struct ucard u;
+        memset(&u, 0, sizeof u);
+        int r = card(CARD_SHOW, &u);
+        if (r < 0) {
+            dprintf(2, "pidisplay: console: %s\n", zstrerror(r) ? zstrerror(r) : "refused");
+            return 1;
+        }
+        dprintf(1, "pidisplay: the HDMI shows the consoles (the kernel's card driver)\n");
+        return 0;
+    }
     if (!pi.soc) {
         dprintf(2, "pidisplay: console: not on a pretend Pi\n");
         return 1;

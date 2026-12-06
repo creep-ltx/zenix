@@ -16,6 +16,9 @@
 #include "hwinfo.h"
 #include "mmu.h"
 #include "fsproto.h"
+#define ZENIX_KERNEL_CARD
+#include "card.h"
+#include "cardproto.h"
 
 #define ADKCONR REG16(0xDFF010)
 
@@ -165,6 +168,7 @@ static long go(const struct uzine_go *g)
     a.klog_pa = klog_area_base();
     a.klog_size = a.klog_pa ? KLOG_AREA_SIZE : 0;
     a.ram_pa = boot_ram_pa, a.ram_size = boot_ram_size;
+    card_zine(1);                       /* D65: a card shows the chipset's picture while the program runs */
     a.cop = gfx_zine(&a.diwstrt);
     a.serper = 30;                      /* serial_init's 115200 baud */
     a.potgo = 0xFF00;                   /* input_init's */
@@ -185,6 +189,7 @@ static long go(const struct uzine_go *g)
      * devices now, then DMA and the interrupts Zenix had, last */
     INTREQ = 0x7FFF;
     gfx_zine_back();                    /* D62: the video standard shown before (the blob set the machine's own) */
+    card_zine(0);
     kbd_zine();                         /* held keys forgotten, one handshake */
     fd_zine();                          /* the head position unknown, the track cache dropped, the disks changed */
     ide_zine();                         /* Gayle's IDE interrupt enable and latch */

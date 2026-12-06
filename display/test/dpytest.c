@@ -52,6 +52,7 @@
 #include "libz.h"
 #include "../display.h"
 #include "../../kernel/hwinfo.h"
+#include "../../kernel/cardproto.h"
 typedef unsigned short u16;
 typedef unsigned char u8;
 
@@ -151,6 +152,10 @@ static int pi_make(const char *spec)
         dprintf(2, "dpytest: -pi: the boot's own card record (zenixboot RTG) is there: not overwritten\n");
         return -1;
     }
+    if (hw->fb.magic == HWFB_MAGIC && (hw->fb.flags & HWFB_PI) && hw->fb.hvs) {
+        fbrec = &hw->fb;                /* (D65: the kernel's card driver took it: kept as it is) */
+        return 0;
+    }
     fbrec = &hw->fb;
     fbrec->magic = 0;
     fbrec->base = fbrec->hvs = fbrec->bpr = 0;
@@ -158,7 +163,8 @@ static int pi_make(const char *spec)
     fbrec->height = (u16)h;
     fbrec->bpp = 0;
     fbrec->format = 0;
-    fbrec->dl_rtg = (2u << 20) + 4096;  /* the pretend vc4-mem: 2 MB and the 4 KB left free */
+    fbrec->dl_rtg = (4u << 20) + 4096;  /* the pretend vc4-mem: 4 MB and the 4 KB left free (D65: the consoles' plane
+                                         * and the desktop's picture both; the kernel's driver makes it, gfxcard) */
     fbrec->dl_chip = 0;
     fbrec->flags = HWFB_TEST | HWFB_PI;
     fbrec->magic = HWFB_MAGIC;
@@ -431,14 +437,18 @@ static void command(char *line)
     }
     if (!strcmp(w[0], "peek") && n >= 3) {
         u32 x = (u32)atoi(w[1]), y = (u32)atoi(w[2]);
-        if (fbrec && (fbrec->flags & HWFB_PI)) {   /* D63: the Pi's picture is the screen's size */
-            if (!fbrec->base || !fbrec->bpp || x >= dpy_w || y >= dpy_h) {
+        if (fbrec && (fbrec->flags & HWFB_PI)) {   /* D65: the desktop's picture, as the kernel's driver made it */
+            struct ucard u;
+            memset(&u, 0, sizeof u);
+            u.size = sizeof u;
+            if (sys3(89, CON_CARD, (u32)&u, CARD_INFO) < 0 || !u.dw || x >= u.dw || y >= u.dh) {
                 say("dpytest: peek: no card, or outside it\n");
                 return;
             }
-            const u8 *p = (const u8 *)fbrec->base + y * fbrec->bpr + x * fbrec->bpp;
+            u32 bpp = u.bits / 8u;
+            const u8 *p = (const u8 *)u.base + y * u.bpr + x * bpp;
             char hx[9];
-            for (u32 k = 0; k < fbrec->bpp; k++)
+            for (u32 k = 0; k < bpp; k++)
                 snprintf(hx + 2 * k, 3, "%02X", p[k]);
             say("dpytest: peek %u %u %s\n", x, y, hx);
             return;

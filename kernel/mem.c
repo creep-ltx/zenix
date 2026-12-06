@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "kernel.h"
+int card_board(void);                   /* D65 (card.c): a board a card driver may serve: the card span kept */
 #include "zine.h"
 #include "mmu.h"
 
@@ -166,8 +167,10 @@ __attribute__((cold, optimize("Os"))) void upd_release(void)
  * makes the bundle a block), appended after the real memory's ranges; mem_boot_release gives them back. Chip or fast as
  * the region that holds the kernel. A span not reserved (no range slot) stays resident: its pointer stays 0. */
 extern char __zinit_start[], __zinit_end[], __zhwcd_start[], __zhwcd_end[], __zhwmmu_start[], __zhwmmu_end[];
-/* [0] the boot's, [1] the CD drive's, [2] memory protection's (D45 section 13); 0: not reserved (or given back) */
-static struct mblk *span_blk[3];
+extern char __zhwcard_start[], __zhwcard_end[];
+/* [0] the boot's, [1] the CD drive's, [2] memory protection's (D45 section 13), [3] a graphics card's requests (D65);
+ * 0: not reserved (or given back) */
+static struct mblk *span_blk[4];
 
 KINIT void mem_init(const struct bootinfo *bi, u32 kernel_pa, u32 kernel_mem)
 {
@@ -185,9 +188,9 @@ KINIT void mem_init(const struct bootinfo *bi, u32 kernel_pa, u32 kernel_mem)
             add_minus(r->lower, r->upper, (r->attrs & MEMF_CHIP) != 0, ex, nex);
     }
     upd_reserve(bi, ex, nex);
-    for (int k = 0; k < 3; k++) {       /* the bounds in code: a table of them would be resident data (D45 section 5) */
-        u32 lo = ((u32)(k == 0 ? __zinit_start : k == 1 ? __zhwcd_start : __zhwmmu_start) + 15) & ~15u;
-        u32 hi = (u32)(k == 0 ? __zinit_end : k == 1 ? __zhwcd_end : __zhwmmu_end) & ~15u;
+    for (int k = 0; k < 4; k++) {       /* the bounds in code: a table of them would be resident data (D45 section 5) */
+        u32 lo = ((u32)(k == 0 ? __zinit_start : k == 1 ? __zhwcd_start : k == 2 ? __zhwmmu_start : __zhwcard_start) + 15) & ~15u;
+        u32 hi = (u32)(k == 0 ? __zinit_end : k == 1 ? __zhwcd_end : k == 2 ? __zhwmmu_end : __zhwcard_end) & ~15u;
         int chip = -1, n = nranges;
         for (int i = 0; i < bi->nregions && i < 8; i++)
             if ((bi->r[i].attrs & (MEMF_CHIP | MEMF_FAST)) && bi->r[i].lower <= lo && hi <= bi->r[i].upper)
@@ -506,9 +509,9 @@ void kfree(void *p) { mem_free(p); }
  * line, never runs stale code; then it is an ordinary free (D41: its pages invalid for every program, as they were). */
 KCOLD void mem_boot_release(void)
 {
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 4; k++) {
         struct mblk *b = span_blk[k];
-        if (!b || (k == 1 && ide_cd_present()) || (k == 2 && mmu_on))
+        if (!b || (k == 1 && ide_cd_present()) || (k == 2 && mmu_on) || (k == 3 && card_board()))
             continue;
         span_blk[k] = 0;
         if (k == 2)
@@ -519,7 +522,7 @@ KCOLD void mem_boot_release(void)
         cache_flush_code();
         mem_free(b + 1);
         kprintf("mem: %u bytes of %s code given back (%s RAM free %u -> %u)\n", n,
-                k == 0 ? "boot" : k == 1 ? "CD drive" : "memory protection",
+                k == 0 ? "boot" : k == 1 ? "CD drive" : k == 2 ? "memory protection" : "graphics card",
                 chip ? "chip" : "fast", f0, freeb[chip]);
     }
 }

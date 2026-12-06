@@ -26,6 +26,7 @@
 #include "cfgfile.h"
 #include "../../kernel/hwinfo.h"
 #include "../server/hvslist.h"
+#include "../../kernel/cardproto.h"
 typedef unsigned char u8;
 
 #define FONTDIR "/usr/share/fonts/amiga"
@@ -35,12 +36,12 @@ typedef unsigned char u8;
 #define KEEP_S 10                       /* the fall-back: seconds to keep a new mode */
 
 /* ---- the rows ---- */
-enum { R_VIDEO, R_CMODE, R_CCOL, R_CFONT, R_DMODE, R_DDEPTH, R_DFONT, R_THEME, R_RTG, R_PI, NR };
+enum { R_VIDEO, R_CMODE, R_CCOL, R_CFONT, R_DMODE, R_DDEPTH, R_DFONT, R_THEME, R_RTG, R_PI, R_CCARD, NR };
 static const char *const rlabel[NR] = { "Video", "Console mode", "Console colours", "Console font", "Desktop mode",
                                         "Desktop depth", "Desktop font", "Desktop colours", "Card size",
-                                        "Pi screen" };
+                                        "Card desktop", "Card consoles" };
 static const char *const ckey[NR] = { "video", "console", "console-colours", "console-font", "desktop",
-                                      "desktop-depth", "desktop-font", 0, "rtg", "pi" };
+                                      "desktop-depth", "desktop-font", 0, "rtg", "desktop-card", "console-card" };
 static int rows[NR], nrows;             /* the rows shown, in order */
 static int verbose, text_face, quiet_old;
 
@@ -60,66 +61,59 @@ static const short rtgs[][3] = { { 0, 0, 0 }, { 640, 480, 16 }, { 800, 600, 16 }
     { 1280, 720, 16 }, { 1280, 960, 16 }, { 1280, 1024, 16 }, { 1920, 1080, 16 }, { 640, 480, 32 }, { 800, 600, 32 },
     { 1024, 768, 32 }, { 1280, 720, 32 }, { 1280, 960, 32 }, { 1280, 1024, 32 }, { 1920, 1080, 32 } };
 #define NRTG (int)(sizeof rtgs / sizeof rtgs[0])
-/* D63 (docs/d63-pistorm-gfx.md 10): the Pi's own picture's sizes and depths (hvslist.c's list), 0 "off" */
+/* D65 (docs/d65-native-rtg.md 12; D63 10 before it): a card with a Zenix driver in the kernel (CON_CARD): the desktop's
+ * sizes and depths (pis[], 0 "off": the chipset) and the consoles' sizes (ccs[], 0 "off", 1 "auto"), from CARD_MODES */
 #define NPI 104
 static short pis[NPI][3];
-static int npi = 1, pi_ok, on_pi;       /* entries; the machine is a Pi (or a test's pretend one); the desktop is on it */
+static int npi = 1, pi_ok, on_pi;       /* entries; a driver is loaded; the desktop is on its card */
+static int drv_pi;                      /* the driver is the Pi's (D63's frozen pi words kept on it) */
+static int pi_def;                      /* the desktop's default entry (no line, or auto) */
 static struct hvspi pip;
-/* the Pi's modes: /bin/pidisplay --list's lines (docs/man/pidisplay.txt, frozen), run only on a Pi (the hardware
- * table's flags, or a test's pretend Pi): the EDID reader and the mode list stay in that program, loaded when asked */
+#define NCC 34
+static short ccs[NCC][2];
+static int ncc = 2, con_on, con_cols, con_rows;     /* the consoles are on the card now: its text size */
+static int card(u32 req, struct ucard *u) { u->size = sizeof *u; return sys3(89, CON_CARD, (u32)u, req); }
 static void pi_scan(void)
 {
-    const struct hwinfo *h = (const struct hwinfo *)HWINFO_ADDR;
-    if (prot_full() || h->magic != HWINFO_MAGIC)
-        return;                         /* (no Pi has a 68k MMU) */
-    if ((h->flags & (HW_DT | HW_BCM2711)) != (HW_DT | HW_BCM2711) &&
-        !(h->fb.magic == HWFB_MAGIC && (h->fb.flags & (HWFB_TEST | HWFB_PI)) == (HWFB_TEST | HWFB_PI)))
+    struct ucard u;
+    memset(&u, 0, sizeof u);
+    if (card(CARD_INFO, &u) < 0)
         return;
-    char *argv[3] = { "/bin/pidisplay", "--list", 0 }, *out = malloc(2048);
-    int fd[2], n = 0, r;
-    if (!out || sys_pipe(fd) < 0) {
-        free(out);
-        return;
-    }
-    int io[3] = { -1, fd[1], 2 };       /* (its error line, "not a Raspberry Pi...", on ours) */
-    int pid = sys_spawn(argv[0], argv, io);
-    sys_close(fd[1]);
-    while (pid >= 0 && n < 2047 && (r = sys_read(fd[0], out + n, 2047 - (u32)n)) > 0)
-        n += r;
-    sys_close(fd[0]);
-    out[n] = 0;
-    if (pid < 0 || sys_wait(pid) != 0) {
-        free(out);
-        return;
-    }
+    struct ucardmode m[UCARD_MAXMODES];
+    u.data = (u32)m;
+    u.len = sizeof m;
+    int n = card(CARD_MODES, &u);
+    memset(&u, 0, sizeof u);
+    card(CARD_INFO, &u);
+    pi_ok = 1;
+    drv_pi = (u.flags & UCARDF_PI) != 0;
+    con_on = (u.flags & UCARDF_CON) != 0;
+    con_cols = u.cols, con_rows = u.rows;
     memset(&pip, 0, sizeof pip);
-    for (char *l = out, *e; *l; l = e) {
-        e = strchr(l, '\n');
-        e = e ? (*e = 0, e + 1) : l + strlen(l);
-        unsigned w, hh, b;
-        char sz[24], *sp = strchr(l, ' ');
-        if (!sp || sp - l > 8)
-            continue;
-        int k = 0;
-        for (const char *q = sp + 1; *q && *q != ' ' && k < 23; )
-            sz[k++] = *q++;
-        sz[k] = 0;
-        if (!strncmp(l, "output ", 7) && hvs_parse_size(sz, &w, &hh, &b) == 0)
-            pip.ow = w, pip.oh = hh;
-        else if (!strncmp(l, "memory ", 7)) {
-            const char *q = strchr(sp + 1, ' ');
-            pip.vc4size = q ? (unsigned)strtoul(q + 1, 0, 10) : 0;
-        } else if (!strncmp(l, "mode ", 5) && hvs_parse_size(sz, &w, &hh, &b) == 0 && !b)
-            for (const char *q = sp + 1 + k; *q == ' ' && npi < NPI; ) {
-                int bits = (int)strtoul(q + 1, (char **)&q, 10);
-                if (bits != 8 && bits != 16 && bits != 32)
-                    break;              /* ("native", "preferred") */
-                pis[npi][0] = (short)w, pis[npi][1] = (short)hh, pis[npi][2] = (short)bits;
+    pip.ow = u.ow ? u.ow : 4096, pip.oh = u.oh ? u.oh : 4096, pip.vc4size = u.vram;
+    for (int i = 0; i < n; i++) {
+        for (int b = 0; b < 3 && npi < NPI; b++)
+            if (m[i].bits & (1 << b)) {
+                if (!b && (m[i].flags & UCMF_DESK))
+                    pi_def = npi;
+                pis[npi][0] = (short)m[i].w, pis[npi][1] = (short)m[i].h, pis[npi][2] = (short)(8 << b);
                 npi++;
             }
+        if ((m[i].flags & UCMF_CON) && ncc < NCC) {
+            ccs[ncc][0] = (short)m[i].w, ccs[ncc][1] = (short)m[i].h;
+            ncc++;
+        }
     }
-    free(out);
-    pi_ok = pip.ow && pip.oh && pip.vc4size;
+}
+/* the consoles' entry of w x h (0 x 0: auto) -> its index, -1 */
+static int cc_find(int w, int h)
+{
+    if (!w)
+        return 1;
+    for (int i = 2; i < ncc; i++)
+        if (ccs[i][0] == w && ccs[i][1] == h)
+            return i;
+    return -1;
 }
 /* the entry of w x h x b (one of one's own added when the HDMI takes it) -> its index, 0 for none ("off"), -1 */
 static int pi_find(int w, int h, int b)
@@ -129,8 +123,8 @@ static int pi_find(int w, int h, int b)
     for (int i = 1; i < npi; i++)
         if (pis[i][0] == w && pis[i][1] == h && pis[i][2] == b)
             return i;
-    if (!pi_ok || npi >= NPI || !hvs_size_ok((unsigned)w, (unsigned)h, (unsigned)b, pip.ow, pip.oh, pip.vc4size))
-        return -1;
+    if (!pi_ok || !drv_pi || npi >= NPI || !hvs_size_ok((unsigned)w, (unsigned)h, (unsigned)b, pip.ow, pip.oh, pip.vc4size))
+        return -1;                      /* (the Pi's HVS takes any size up to the HDMI's; a Picasso its list) */
     pis[npi][0] = (short)w, pis[npi][1] = (short)h, pis[npi][2] = (short)b;
     return npi++;
 }
@@ -162,7 +156,7 @@ static int nmoved;
 static int root(void) { return sys_getuid() == 0; }
 static const char *home(void) { const char *h = getenv("HOME"); return h && *h && strlen(h) < 160 ? h : 0; }
 static void say(const char *s) { strncpy(msg, s, sizeof msg - 1); msg[sizeof msg - 1] = 0; }
-static int is_console(int r) { return r <= R_CFONT || r == R_RTG; }    /* the system's (root's) rows */
+static int is_console(int r) { return r <= R_CFONT || r == R_RTG || r == R_CCARD; }    /* the system's (root's) rows */
 
 /* ---- what there is to choose ---- */
 static int font_find(const char *name, int size)
@@ -454,8 +448,12 @@ static void line_of(int r, const struct choice *c, char *b, int n)
         else snprintf(b, (u32)n, "rtg front");
         break;
     case R_PI:
-        if (v > 0) snprintf(b, (u32)n, "pi %dx%dx%d", pis[v][0], pis[v][1], pis[v][2]);
-        else snprintf(b, (u32)n, "pi off");
+        if (v > 0) snprintf(b, (u32)n, "desktop-card %dx%dx%d", pis[v][0], pis[v][1], pis[v][2]);
+        else snprintf(b, (u32)n, "desktop-card off");
+        break;
+    case R_CCARD:
+        if (v > 1) snprintf(b, (u32)n, "console-card %dx%d", ccs[v][0], ccs[v][1]);
+        else snprintf(b, (u32)n, "console-card %s", v ? "auto" : "off");
         break;
     default: b[0] = 0;
     }
@@ -516,7 +514,15 @@ static int save(const struct choice *c)
     }
     for (int i = 0; i < nrows && !root(); i++)
         if (rows[i] == R_PI && c->v[R_PI] != was.v[R_PI])
-            say("The Pi screen is root's to save (sudo screenprefs): the rest saved");
+            say("The card desktop is root's to save (sudo screenprefs): the rest saved");
+    int pirow = 0;
+    for (int i = 0; i < nrows; i++)
+        pirow |= rows[i] == R_PI;
+    if (root() && pirow && (sys_f.found & SF_PI)) {     /* D65: D63's pi line becomes desktop-card's (written above) */
+        keys[n] = "pi";
+        lines[n] = "# pi: now desktop-card (screenprefs, D65)";
+        n++;
+    }
     if (root())
         r = cfg_set(SCREEN_SYS, keys, lines, n);
     else
@@ -661,6 +667,20 @@ static int apply(const struct choice *c)
                 return -1;
             now.v[R_CFONT] = c->v[R_CFONT];
         }
+        if (pi_ok && c->v[R_CCARD] != now.v[R_CCARD]) {    /* D65: the consoles on the card or the chipset, live */
+            int v = c->v[R_CCARD];
+            struct ucard u;
+            memset(&u, 0, sizeof u);
+            if (v > 1)
+                u.w = (unsigned short)ccs[v][0], u.h = (unsigned short)ccs[v][1];
+            int r2 = card(v ? CARD_CON : CARD_CONOFF, &u);
+            if (r2 < 0) {
+                say(r2 == -ENOMEM ? "Not enough memory for the consoles at that size" : r2 == -ENODEV ?
+                    "No monitor found on the card's output (choose a size)" : "The size was refused");
+                return -1;
+            }
+            now.v[R_CCARD] = v;
+        }
     }
     if (live_desktop()) {
         if (!on_card && (c->v[R_DMODE] != now.v[R_DMODE] || c->v[R_DDEPTH] != now.v[R_DDEPTH])) {
@@ -711,7 +731,7 @@ static int apply(const struct choice *c)
 /* a mode (or the video standard) changed by this face: it must be kept */
 static int mode_changed(const struct choice *a, const struct choice *b)
 {
-    return live_console() ? a->v[R_VIDEO] != b->v[R_VIDEO] || a->v[R_CMODE] != b->v[R_CMODE]
+    return live_console() ? a->v[R_VIDEO] != b->v[R_VIDEO] || a->v[R_CMODE] != b->v[R_CMODE] || a->v[R_CCARD] != b->v[R_CCARD]
                           : a->v[R_DMODE] != b->v[R_DMODE] || a->v[R_DDEPTH] != b->v[R_DDEPTH] ||
                             (on_pi && a->v[R_PI] != b->v[R_PI] && a->v[R_PI] > 0 && b->v[R_PI] > 0);
 }
@@ -845,7 +865,11 @@ static void value(int i, char *b, int n)
         break;
     case R_PI:
         if (v > 0) snprintf(b, (u32)n, "%d x %d, %d bits%s", pis[v][0], pis[v][1], pis[v][2], on_pi ? "" : " (next start)");
-        else snprintf(b, (u32)n, "off%s", on_pi ? " (next start)" : "");
+        else snprintf(b, (u32)n, "off, the chipset%s", on_pi ? " (next start)" : "");
+        break;
+    case R_CCARD:
+        if (v > 1) snprintf(b, (u32)n, "%d x %d, %d x %d", ccs[v][0], ccs[v][1], (ccs[v][0] / 8) & ~3, ccs[v][1] / 8);
+        else snprintf(b, (u32)n, "%s", v ? "auto (the driver's)" : "off, the chipset");
         break;
     }
 }
@@ -883,6 +907,7 @@ static void cycle(int i, int d)
     case R_THEME: *v = (*v + d + nthemes) % nthemes; break;
     case R_RTG: *v = (*v + d + NRTG) % NRTG; break;
     case R_PI: *v = ((*v < 0 ? 0 : *v) + d + npi) % npi; break;
+    case R_CCARD: *v = ((*v < 0 ? 0 : *v) + d + ncc) % ncc; break;
     }
     row = i;
 }
@@ -1317,8 +1342,24 @@ static void in_effect(void)
     }
     was.v[R_THEME] = theme_find(th);
     was.v[R_RTG] = rtg_find(sys_f.rw, sys_f.rh, sys_f.rbits);
-    if (!on_pi && (was.v[R_PI] = pi_find(sys_f.pw, sys_f.ph, sys_f.pbits)) < 0)
-        was.v[R_PI] = 0;                /* (a saved size this HDMI does not take: off, said by Save) */
+    if (!on_pi) {                       /* D65: the file's desktop-card line (else D63's pi, its older spelling) */
+        int dc = sys_f.found & SF_DCARD ? sys_f.dc : sys_f.found & SF_PI ? (sys_f.pw ? 1 : -1) : 0;
+        int dw = sys_f.found & SF_DCARD ? sys_f.dcw : sys_f.pw, dh = sys_f.found & SF_DCARD ? sys_f.dch : sys_f.ph;
+        int db = sys_f.found & SF_DCARD ? (sys_f.dcbits ? sys_f.dcbits : 8) : sys_f.pbits;
+        was.v[R_PI] = dc < 0 ? 0 : dc > 0 ? pi_find(dw, dh, db) : pi_def;
+        if (was.v[R_PI] < 0)
+            was.v[R_PI] = 0;            /* (a saved size this card does not take: off, said by Save) */
+    }
+    was.v[R_CCARD] = 0;                 /* D65: the consoles where they are now (else the file's) */
+    if (con_on) {
+        struct ucard u;
+        memset(&u, 0, sizeof u);
+        card(CARD_INFO, &u);
+        was.v[R_CCARD] = cc_find(u.w, u.h);
+        if (was.v[R_CCARD] < 0)
+            was.v[R_CCARD] = 1;
+    } else if ((sys_f.found & SF_CCARD) && sys_f.cc >= 0)
+        was.v[R_CCARD] = 0;             /* (asked for but not on the card: the driver refused it, said by gfxcard) */
     now = sel = was;
     /* the rows this machine has */
     nrows = 0;
@@ -1333,8 +1374,10 @@ static void in_effect(void)
     rows[nrows++] = R_THEME;
     if ((on_card && !on_pi) || (sys_f.found & SF_RTG))
         rows[nrows++] = R_RTG;
-    if (pi_ok)
-        rows[nrows++] = R_PI;           /* D63 */
+    if (pi_ok) {                        /* D65: a card with a driver of its own */
+        rows[nrows++] = R_CCARD;
+        rows[nrows++] = R_PI;
+    }
 }
 
 /* ---- the command line ---- */
@@ -1358,13 +1401,22 @@ static void list(void)
                 oprintf("rtg front * (no graphics card in use)\n");
             continue;
         }
-        if (!strcmp(pv->display, "pi")) {      /* D63: the Pi's own picture */
-            oprintf("pi off%s\n", was.v[R_PI] > 0 ? "" : " *");
+        if (!strcmp(pv->display, "pi")) {      /* D65: a card's own driver (D63's pi words too, on a Pi) */
+            for (int i = 0; i < ncc; i++)
+                if (i < 2)
+                    oprintf("console-card %s%s\n", i ? "auto" : "off", was.v[R_CCARD] == i ? " *" : "");
+                else
+                    oprintf("console-card %dx%d %dx%d%s\n", ccs[i][0], ccs[i][1], (ccs[i][0] / 8) & ~3, ccs[i][1] / 8,
+                            was.v[R_CCARD] == i ? " *" : "");
             struct smode pm[NPI];
             int k = pi_modes(pm, NPI);
-            for (int i = 0; i < k; i++)
-                oprintf("pi %dx%dx%d (%s)%s\n", pm[i].w, pm[i].h, pm[i].bits, pm[i].next ? "next start" : "live",
-                        was.v[R_PI] == pm[i].id ? " *" : "");
+            for (int pass = 0; pass < 1 + drv_pi; pass++) {
+                const char *w = pass ? "pi" : "desktop-card";
+                oprintf("%s off%s\n", w, was.v[R_PI] > 0 ? "" : " *");
+                for (int i = 0; i < k; i++)
+                    oprintf("%s %dx%dx%d (%s)%s\n", w, pm[i].w, pm[i].h, pm[i].bits, pm[i].next ? "next start" : "live",
+                            was.v[R_PI] == pm[i].id ? " *" : "");
+            }
             continue;
         }
         if (!strcmp(pv->display, "rtg"))
@@ -1396,10 +1448,14 @@ static void quiet(void)
     }
     int v = was.v[R_VIDEO], d = was.v[R_DMODE];
     line_of(R_DFONT, &was, m, sizeof m);
-    char pl[40] = "";
-    if (pi_ok) {                        /* D63: at the line's end, only on a Pi */
-        pl[0] = ',', pl[1] = ' ';
-        line_of(R_PI, &was, pl + 2, sizeof pl - 2);
+    char pl[120] = "";
+    if (pi_ok) {                        /* D65: a card's driver; D63's ", pi ..." stays the line's end on a Pi */
+        char a[48], b[48];
+        line_of(R_CCARD, &was, a, sizeof a);
+        line_of(R_PI, &was, b, sizeof b);
+        snprintf(pl, sizeof pl, ", %s, %s", a, b);
+        if (drv_pi)
+            snprintf(pl + strlen(pl), sizeof pl - strlen(pl), ", pi %s", b + 13);
     }
     oprintf("screenprefs: video %s (%s shown), console %s, colours %s, font %s, desktop %s, depth %s%d, %s%s\n",
             v == 1 ? "pal" : v == 2 ? "ntsc" : "auto", shown_ntsc() ? "ntsc" : "pal",
@@ -1414,6 +1470,8 @@ static const char USAGE[] =
     "       screenprefs [-s] [-y] console [hires|hires-lace] [colours auto|2|4|8|16] [font NAME]\n"
     "       screenprefs [-s] [-y] desktop [MODE] [auto|3|4] [font NAME SIZE|builtin]\n"
     "       screenprefs -s rtg front|WIDTHxHEIGHT[xBITS]\n"
+    "       screenprefs [-s] [-y] console-card off|auto|WIDTHxHEIGHT\n"
+    "       screenprefs [-s] [-y] desktop-card off|WIDTHxHEIGHTxBITS\n"
     "       screenprefs [-s] [-y] pi off|WIDTHxHEIGHTxBITS\n";
 static int fail(const char *what, const char *why_)
 {
@@ -1473,6 +1531,19 @@ static int words(int which, int argc, char **argv)
                 }
             }
         }
+        else if (which == R_CCARD && i == 0) {    /* D65: the consoles' size on the card */
+            unsigned a, h, bb;
+            if (!strcmp(w, "off") || !strcmp(w, "auto"))
+                sel.v[R_CCARD] = w[0] == 'a', ok = 1;
+            else if (hvs_parse_size(w, &a, &h, &bb) == 0 && !bb) {
+                sel.v[R_CCARD] = cc_find((int)a, (int)h);
+                if (sel.v[R_CCARD] < 0) {
+                    dprintf(2, "screenprefs: %s: not a size the card's consoles take (screenprefs -l)\n", w);
+                    sys_exit(1);
+                }
+                ok = 1;
+            }
+        }
         else if (which == R_PI && i == 0) {    /* D63: any size the HDMI takes, not only the listed */
             unsigned a, h, bb;
             if (!strcmp(w, "off"))
@@ -1480,8 +1551,7 @@ static int words(int which, int argc, char **argv)
             else if (hvs_parse_size(w, &a, &h, &bb) == 0 && bb) {
                 sel.v[R_PI] = pi_find((int)a, (int)h, (int)bb);
                 if (sel.v[R_PI] < 0) {
-                    dprintf(2, "screenprefs: %s: not a picture this HDMI takes (%u x %u to %u x %u, 8, 16 or 32 bits)\n",
-                            w, HVS_MINW, HVS_MINH, pip.ow, pip.oh);
+                    dprintf(2, "screenprefs: %s: not a picture this card takes (screenprefs -l)\n", w);
                     sys_exit(1);
                 }
                 ok = 1;
@@ -1498,14 +1568,15 @@ static int command(int savef, int yes, int argc, char **argv)
 {
     const char *c = argv[0];
     int which = !strcmp(c, "video") ? R_VIDEO : !strcmp(c, "console") ? R_CMODE : !strcmp(c, "desktop") ? R_DMODE
-              : !strcmp(c, "rtg") ? R_RTG : !strcmp(c, "pi") ? R_PI : -1;
+              : !strcmp(c, "rtg") ? R_RTG : !strcmp(c, "pi") || !strcmp(c, "desktop-card") ? R_PI
+              : !strcmp(c, "console-card") ? R_CCARD : -1;
     if (which < 0 || (which != R_CMODE && which != R_DMODE && argc < 2) || (which == R_RTG && !savef)) {
         if (which == R_RTG && !savef)
             dprintf(2, "screenprefs: rtg: a card's size counts from the next start: -s saves it\n");
         zusage(USAGE);
     }
-    if (which == R_PI && !pi_ok)
-        return fail(c, "not a Raspberry Pi 4 under Emu68 (man pidisplay)");
+    if ((which == R_PI || which == R_CCARD) && !pi_ok)
+        return fail(c, "no graphics card with a Zenix driver (man gfxcard)");
     words(which, argc - 1, argv + 1);
     if (which != R_DMODE && (which != R_PI || savef) && !root())
         return fail(c, "the console's and the system's settings are root's (sudo screenprefs)");
@@ -1518,7 +1589,7 @@ static int command(int savef, int yes, int argc, char **argv)
     if (which == R_VIDEO && sel.v[R_VIDEO] && want_ntsc(sel.v[R_VIDEO]) != shown_ntsc() && !beam())
         return fail(argv[1], "this machine shows only its own video standard");
     /* applied where the screen is ours: the console's rows by CON_MODE etc., the desktop's when displayd runs */
-    text_face = which != R_DMODE && which != R_PI;
+    text_face = which != R_DMODE && which != R_PI;      /* (console-card: the console's row, CARD_CON) */
     struct choice before = now;
     int applied = 0;
     if (which == R_DMODE ? live_desktop() : which == R_PI ? live_desktop() && on_pi : which != R_RTG) {
@@ -1550,7 +1621,7 @@ static int command(int savef, int yes, int argc, char **argv)
     } else if (!savef && which == R_DMODE)
         return fail(c, "the desktop is not running here: -s saves it for its next start");
     else if (!savef && which == R_PI)
-        return fail(c, "the desktop is not on the Pi's picture: -s saves it for the desktop's next start");
+        return fail(c, "the desktop is not on the card: -s saves it for the desktop's next start");
     if (savef) {
         if (sel.v[R_RTG] < 0) {         /* a card size of one's own */
             char l[48];
@@ -1566,6 +1637,7 @@ static int command(int savef, int yes, int argc, char **argv)
             if (which == R_DMODE) rows[nrows++] = R_DMODE, rows[nrows++] = R_DDEPTH, rows[nrows++] = R_DFONT;
             if (which == R_RTG) rows[nrows++] = R_RTG;
             if (which == R_PI) rows[nrows++] = R_PI;
+            if (which == R_CCARD) rows[nrows++] = R_CCARD;
             int r = save(&sel);
             if (r < 0)
                 return fail(root() ? SCREEN_SYS : "~/" SCREEN_USER, why(r));
@@ -1576,7 +1648,7 @@ static int command(int savef, int yes, int argc, char **argv)
                 sel.v[R_RTG] > 0 ? rtgs[sel.v[R_RTG]][0] : sys_f.rw, sel.v[R_RTG] > 0 ? rtgs[sel.v[R_RTG]][1] :
                 sys_f.rh, sel.v[R_RTG] > 0 ? rtgs[sel.v[R_RTG]][2] : sys_f.rbits);
     else if (which == R_PI && !applied)
-        dprintf(1, "screenprefs: the Pi's picture counts from the desktop's next start\n");
+        dprintf(1, "screenprefs: the card desktop counts from the desktop's next start\n");
     else if (applied && msg[0])
         dprintf(1, "screenprefs: %s\n", msg);
     return 0;
@@ -1613,7 +1685,8 @@ int main(int argc, char **argv)
     if (!strcmp(me, "deskprefs") && !force)
         force = 2;
     int want_win = force == 2 || (!force && !on_con && displayd_runs());
-    if ((want_win || (i < argc && (!strcmp(argv[i], "desktop") || !strcmp(argv[i], "pi"))) || listf || quietf) &&
+    if ((want_win || (i < argc && (!strcmp(argv[i], "desktop") || !strcmp(argv[i], "pi") ||
+                                   !strcmp(argv[i], "desktop-card"))) || listf || quietf) &&
         displayd_runs())
         dpy_ok = dpy_open("screenprefs") == 0;
     if (force == 2 && !dpy_ok) {
@@ -1624,7 +1697,7 @@ int main(int argc, char **argv)
     fonts_scan();
     cfonts_scan();
     themes_scan();
-    pi_scan();                          /* D63 */
+    pi_scan();                          /* D65: a card's driver (CON_CARD) */
     read_files();
     in_effect();
     if (listf) { list(); return 0; }

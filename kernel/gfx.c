@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "kernel.h"
 #include "hw.h"
+#define ZENIX_KERNEL_CARD
+#include "card.h"
 
 /* Display: 640 pixels wide hires, the whole screen text: 32 rows of 8 lines on a PAL display (256 lines), 25 on NTSC
  * (200 lines); gfx_init measures which one the machine shows (the beam's last line), so no row is ever hidden below
@@ -68,9 +70,12 @@
 #define COP_WAIT_LINE 0x20              /* the Copper waits for this line before it moves the plane pointers */
 #define STRIDE  80                      /* bytes per plane per line */
 
-int trows = TROWS_MAX / 2;              /* text rows on this display: 32 (PAL) or 25 (NTSC), twice that interlaced */
+#define GROWS_MAX 64                    /* the chipset's text rows at most: 64 PAL interlaced */
+static int grows = GROWS_MAX / 2;       /* text rows on this display: 32 (PAL) or 25 (NTSC), twice that interlaced */
+int trows = GROWS_MAX / 2;              /* the consoles' rows: grows, or a card's while the consoles are on it (D65) */
+int tcols = 80;                         /* the consoles' columns: 80, or a card's (D65) */
 int gfx_depth;                          /* bitplanes: 1 to 4 (0: no display) */
-static int dlines = 256;                /* display lines: 8 * trows */
+static int dlines = 256;                /* display lines: 8 * grows */
 static int vlines = 256;                /* the beam's lines of the picture: 256 PAL, 200 NTSC (dlines halved in lace) */
 static int lace;                        /* D28 22, CON_MODE: interlaced (two fields, two Copper lists) */
 static int ntsc;                        /* D62: the video standard shown is NTSC (200 lines; CON_MODE's CONM_NTSC) */
@@ -79,7 +84,7 @@ static u32 lstride;                     /* bytes per display line: 80 per plane 
 static u32 rstride;                     /* bytes per text row: 8 lines */
 static int aga;
 static u8 *tbuf;                        /* chip RAM: nring rows */
-static int nring;                       /* the ring's rows: trows + spare (gfx_init) */
+static int nring;                       /* the ring's rows: grows + spare (gfx_init) */
 static volatile u16 *cop;               /* the Copper lists: the long field's (the only one without lace), the short's
                                          * COP_WORDS further on */
 static int cop_col, cop_ptr, cop_ptr2, cop_end; /* where the colours, the two sets of plane pointers and the field's
@@ -344,13 +349,13 @@ static inline __attribute__((always_inline)) HOT u32 pens(u32 attr, u32 colour, 
 /* gfx_cell's addresses without a multiply (the 68020's muls.l costs up to 44 cycles, and gcc turns shift-and-add back
  * into one): `top` is the ring's first byte, `rowoff` each display row's byte offset in the ring (DESIGN D28 15, 20) */
 static u8 *top;
-static u32 rowoff[TROWS_MAX];
+static u32 rowoff[GROWS_MAX];
 static void set_rows(int b)             /* the ring's row b is display row 0 of the drawing, or tbuf/lstride changed */
 {
     dbase = b;
     top = tbuf;
     u32 a = (u32)b * rstride, end = (u32)nring * rstride;
-    for (int r = 0; r < trows; r++, a += rstride) {
+    for (int r = 0; r < grows; r++, a += rstride) {
         if (a >= end)
             a -= end;
         rowoff[r] = a;
@@ -413,6 +418,10 @@ static void put_bytes(u8 *p, const u8 *g, u32 attr, u32 colour)
  * RAM writes of drawing them one by one, the CPU never reads chip RAM. Others, bold and underline, one by one. */
 __attribute__((optimize("O2", "no-unswitch-loops"))) void gfx_cells(int row, int x0, int x1, const u8 *ch, const u8 *at, const u8 *co)
 {
+    if (cardcon) {                      /* D65: the consoles are on a card */
+        cardcon->con_cells(row, x0, x1, ch, at, co);
+        return;
+    }
     if (!up)
         return;
     u8 *p = top + rowoff[row];
@@ -471,35 +480,47 @@ void gfx_cell(int row, int col, u8 ch, u8 attr, u8 colour) { gfx_cells(row, col,
 /* D28: a cell above U+00FF: part 0 one cell, 1 the left half of a wide character, 2 its right half (v the lead's).
  * The font's entry: 0 none (the box; a wide character's halves of the wide box), 32-255 Topaz's glyph of that byte
  * (a stand-in, drawn exactly as Topaz), 256 + n its glyph n. A lead with a glyph has a blank right half. */
-HOT void gfx_ucell(int row, int col, u16 v, u8 attr, u8 colour, int part)
+/* D65: the glyph of a cell, the shown font's: a byte (the loaded 8-bit font, else Topaz, a byte below 32 drawn '?'), or
+ * a value above U+00FF with its part (gfx_ucell's rules); the card drivers draw from it too (cardenv.glyph) */
+const u8 *gfx_glyph(u32 v, int part)
 {
-    if (!up)
-        return;
-    u8 *p = top + rowoff[row] + col;
+    if (v < 256) {
+        const struct gfont *f = sfont;
+        return f ? f->g[v] : glyphs[(v < 32 ? '?' : v) - 32];
+    }
     u32 e = 0;
     if (v < 0xFFFE && cf_index) {
         u32 h = cf_index[v >> 7];
         if (h)
             e = cf_pages[(h - 1) * 128 + (v & 127)] & 0x1FFF;
     }
-    if (part == 2) {
-        if (e)
-            gfx_cell(row, col, ' ', attr, colour);
-        else
-            put_bytes(p, cf_index ? cf_glyphs + 16 : boxes[2], attr, colour);
+    if (part == 2)
+        return e ? gfx_glyph(' ', 0) : cf_index ? cf_glyphs + 16 : boxes[2];
+    if (!e)
+        return cf_index ? cf_glyphs + 8 * (u32)part : boxes[part];
+    return e < 256 ? gfx_glyph(e, 0) : cf_glyphs + 8 * (e - 256);
+}
+
+/* D28: a cell above U+00FF: part 0 one cell, 1 the left half of a wide character, 2 its right half (v the lead's).
+ * The font's entry: 0 none (the box; a wide character's halves of the wide box), 32-255 Topaz's glyph of that byte
+ * (a stand-in, drawn exactly as Topaz), 256 + n its glyph n. A lead with a glyph has a blank right half. */
+HOT void gfx_ucell(int row, int col, u16 v, u8 attr, u8 colour, int part)
+{
+    if (cardcon) {
+        cardcon->con_ucell(row, col, v, attr, colour, part);
         return;
     }
-    if (!e)
-        put_bytes(p, cf_index ? cf_glyphs + 8 * (u32)part : boxes[part], attr, colour);
-    else if (e < 256)
-        gfx_cell(row, col, (u8)e, attr, colour);
-    else
-        put_bytes(p, cf_glyphs + 8 * (e - 256), attr, colour);
+    if (up)
+        put_bytes(top + rowoff[row] + col, gfx_glyph(v, part), attr, colour);
 }
 
 /* rows [row, row + n) of the screen take the background colour of `colour` */
 void gfx_fill_rows(int row, int n, u8 colour)
 {
+    if (cardcon) {
+        cardcon->con_fill(row, n, colour);
+        return;
+    }
     if (!up || n <= 0)
         return;
     u32 bg = bg_of(colour);
@@ -515,6 +536,10 @@ void gfx_fill_rows(int row, int n, u8 colour)
  * before it is written over (a run itself copies as memmove does) */
 void gfx_move_rows(int dst, int src, int n)
 {
+    if (cardcon) {
+        cardcon->con_move(dst, src, n);
+        return;
+    }
     if (!up || n <= 0 || dst == src)
         return;
     u32 pl = 8 * (u32)gfx_depth;
@@ -637,7 +662,7 @@ void gfx_vblank(void)
 }
 
 /* DESIGN D28 20, 21: the rows a scroll brings in must not be on show. The display shows the ring from hw_base (set at
- * vertical blank); the drawing (dbase) may run ahead of it by up to the spare rows (nring - trows). gfx_jump moves the
+ * vertical blank); the drawing (dbase) may run ahead of it by up to the spare rows (nring - grows). gfx_jump moves the
  * drawing k rows on: within the spare rows nothing waits; beyond them, with fast RAM (as many spare rows as the
  * screen's) the whole screen is drawn afresh in the half not on show, so nothing ever waits either; without fast RAM
  * (CHIP_SPARE) it waits for the vertical blank, and a jump of more rows than the spare ones draws the whole screen
@@ -645,21 +670,23 @@ void gfx_vblank(void)
  * next frame). What is drawn is shown once the caller says it is done (gfx_done): the vertical blank never shows a
  * row half drawn. No waiting with the interrupts masked (a panic, a kprintf inside a masked part: no vertical blank
  * comes), and every wait has a timeout: 100 ms, said once on the log, then no more waits. -> the rows at the bottom
- * of the screen to fill and draw: k, or trows (all of them). */
+ * of the screen to fill and draw: k, or grows (all of them). */
 static int vb_dead;
 int gfx_jump(int k)
 {
-    if (k > trows)
-        k = trows;
-    int h = hw_base, sp = nring - trows, ahead = dbase - h;
+    if (cardcon)
+        return cardcon->con_jump(k);
+    if (k > grows)
+        k = grows;
+    int h = hw_base, sp = nring - grows, ahead = dbase - h;
     if (ahead < 0)
         ahead += nring;
     u16 sr;
     __asm__ volatile("move.w %%sr,%0" : "=d"(sr));
     if (up && h >= 0 && !vb_dead && (sr & 0x0700) < 0x0300 && ahead + k > sp) {
-        if (sp >= trows) {                              /* the half not on show */
-            set_rows(h + trows >= nring ? h + trows - nring : h + trows);
-            return trows;
+        if (sp >= grows) {                              /* the half not on show */
+            set_rows(h + grows >= nring ? h + grows - nring : h + grows);
+            return grows;
         }
         u32 t0 = hr_time(), n = 0;
         while (base != h && hw_base == h)               /* (nothing new to show: no vertical blank to wait for) */
@@ -670,7 +697,7 @@ int gfx_jump(int k)
             }
         if (k > sp) {                                   /* (dbase is shown now: gfx_done came before) */
             set_rows(dbase + sp >= nring ? dbase + sp - nring : dbase + sp);
-            return trows;
+            return grows;
         }
     }
     int nb = dbase + k;
@@ -684,16 +711,20 @@ void gfx_done(void) { base = dbase; }
  * base until the vertical blank: its rows are cleared too when they are others */
 void gfx_clear_text(u8 colour)
 {
+    if (cardcon) {
+        cardcon->con_clear(colour);
+        return;
+    }
     if (!up)
         return;
     int h = hw_base;
     if (h >= 0 && h != dbase) {
         int b = dbase;
         set_rows(h);
-        gfx_fill_rows(0, trows, colour);
+        gfx_fill_rows(0, grows, colour);
         set_rows(b);
     }
-    gfx_fill_rows(0, trows, colour);
+    gfx_fill_rows(0, grows, colour);
 }
 
 /* The beam's last line over three frames (about 60 ms, timed with the E-clock counter, which main.c starts before
@@ -858,6 +889,8 @@ void gfx_show(const struct gfont *f, int cga, int eight)
     if ((eight != 0) != c1topaz)
         c1_swap();
     sfont = f;
+    if (cardcon)
+        cardcon->con_show(cga);
     cga = cga != 0;
     if (cga != scga) {
         scga = cga;
@@ -876,18 +909,18 @@ KINIT int gfx_init(void)
 {
     int fl = frame_lines();
     if (fl && fl < 280) {               /* NTSC: 200 lines */
-        trows = 25;
+        grows = trows = 25;
         dlines = vlines = 200;
         lastl = 262;
     }
-    ntsc = trows == 25;
-    kprintf("display: beam's last line %d: %s, %d text rows\n", fl, ntsc ? "NTSC" : "PAL", trows);
+    ntsc = grows == 25;
+    kprintf("display: beam's last line %d: %s, %d text rows\n", fl, ntsc ? "NTSC" : "PAL", grows);
     aga = denise() == 0xF8;
     cop = mem_alloc(4 * COP_WORDS, MEM_CHIP, 0);
     if (!cop)
         return -1;
     int d = pick_depth();
-    nring = trows + (fast ? trows : CHIP_SPARE);        /* D28 20: the spare rows */
+    nring = grows + (fast ? grows : CHIP_SPARE);        /* D28 20: the spare rows */
     for (gfx_depth = d; ; gfx_depth = gfx_depth == 4 ? 3 : 1) {      /* too little chip RAM: fewer planes */
         lstride = (u32)STRIDE * (u32)gfx_depth;
         tbuf = mem_alloc(ring_bytes(lstride), MEM_CHIP, 0);     /* 16-byte aligned: FMODE 3 needs 8 */
@@ -953,7 +986,7 @@ static int screen(int d, int lc, int n)
     blit_wait();                        /* first: its timeout's kprintf draws (nothing may draw between the grids' steps) */
     volatile u16 *nc = mem_alloc(4 * COP_WORDS, MEM_CHIP, 0);
     u8 *nb = mem_alloc(rb, MEM_CHIP, 0);
-    if (!nc || !nb || (rows != trows && term_regrid(rows) < 0)) {
+    if (!nc || !nb || (rows != grows && !cardcon && term_regrid(rows, COLS) < 0)) {
         mem_free((void *)nc);
         mem_free(nb);
         return -ENOMEM;
@@ -989,8 +1022,10 @@ static int screen(int d, int lc, int n)
     cop_end = end;
     rstride = 8 * ls;
     nring = nr;
-    int moved = rows != trows;
-    trows = rows;
+    int moved = rows != grows;
+    grows = rows;
+    if (!cardcon)                       /* D65: with the consoles on a card only the chipset's screen changes */
+        trows = rows;
     dlines = rows * 8;
     set_base(0);
     cop_point(0);
@@ -998,8 +1033,8 @@ static int screen(int d, int lc, int n)
     COP1LCH = (u16)((u32)nc >> 16);
     COP1LCL = (u16)(u32)nc;
     irq_restore(s);
-    if (moved)
-        term_regrid(0);                 /* the text into the new grids, before anything draws (interrupts only queue) */
+    if (moved && !cardcon)
+        term_regrid(0, 0);              /* the text into the new grids, before anything draws (interrupts only queue) */
     dgen++;
     u32 t0 = hr_time(), k = 0;          /* a vertical blank: the beam's line number goes down once */
     int last = (int)((VPOSL >> 8) & 0x1FF);
@@ -1050,6 +1085,8 @@ int gfx_set_mode(int m)
 }
 
 int gfx_up(void) { return up && !held; }
+int gfx_rows(void) { return grows; }    /* D65: the chipset's own text rows */
+const u16 *gfx_cga_palette(void) { return cga_palette; }
 int gfx_present(void) { return up; }
 void gfx_blit_cpu(int on) { blit_wait(); blit_cpu = on; }
 
@@ -1100,6 +1137,7 @@ void gfx_hand(u32 c)
     } else
         reclaim();
     irq_restore(s);
+    card_hand(c != 0);                  /* D65: the card shows the desktop's picture or the consoles' (never masked) */
 }
 
 /* SYS_console CON_LINE (DESIGN D24 6.2), for the shown console (term_conop checked it): display line `line` of the
@@ -1107,6 +1145,8 @@ void gfx_hand(u32 c)
  * pens" is promised: the planes' layout stays the kernel's. -> the pens written */
 long gfx_conline(u32 line, struct uconline *d)
 {
+    if (cardcon)
+        return card_conline(line, d);
     if (line >= (u32)dlines)
         return -EINVAL;
     u32 k = d->npens < 8 * STRIDE ? d->npens & ~7u : 8 * STRIDE;

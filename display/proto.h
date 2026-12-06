@@ -125,6 +125,7 @@ struct dpycard {
 #define DPYCARD_FIRST   16
 #define DPYCF_LIVE      1   /* DPYC_SET changes the size now */
 #define DPYCF_PI        2   /* the Pi's own picture (D63) */
+#define DPYCF_DRIVER    4   /* a card with a Zenix driver in the kernel (D65): the size changes live */
 /* the window manager's (only after DPY_WM_HELLO; one window manager at a time) */
 #define DPY_WM_HELLO    32  /* become the window manager -> 0, -EBUSY (another one), -EPERM (not the session's user) */
 #define DPY_WM_STYLE    33  /* a[0] struct dpystyle *: frames from now on (and the screen's palette) */

@@ -56,7 +56,8 @@ struct term {
     u8 *ch, *at, *co;                   /* D28 22: the grids, one block of 3 x n bytes (trows rows of COLS cells): the
                                          * glyph bytes, the attributes and the colours, n bytes apart */
     u32 n;
-    u16 rx[TROWS_MAX];                  /* D28 21: display row y's first cell in each grid (a scroll turns it) */
+    u16 *rx;                            /* D28 21: display row y's first cell in each grid (a scroll turns it); D65: in
+                                         * the grids' block after them, trows entries */
     int cx, cy, sx, sy;                 /* cursor and its saved position */
     u8 attr, colour;                    /* attributes and colours for new characters */
     u8 sattr, scolour;                  /* saved with the cursor by ESC 7 */
@@ -68,8 +69,8 @@ struct term {
     u8 nparam;                          /* parameters seen (up to NPAR are kept) */
     u16 sub;                            /* bit i: parameter i came after ':' (a sub-parameter, 38:5:196) */
     u16 param[NPAR];
-    u8 (*hist)[COLS];                   /* scrollback: the oldest line is hist[(hhead - hn) mod hlines]; its colours */
-    int hn, hhead;                      /* are hist[hlines + the same index] (inverse folded in) */
+    u8 *hist;                           /* scrollback: the oldest line is HIST(t, (hhead - hn) mod hlines); its colours */
+    int hn, hhead;                      /* are HIST(t, hlines + the same index) (inverse folded in); COLS bytes a line */
     int back;                           /* lines scrolled back (0 = live) */
     u8 con;                             /* its console's number: where its answers (ESC[6n) go */
     u8 rules;                           /* CONR_* (D20 4.3) */
@@ -115,6 +116,7 @@ int term_eight(int con) { return con >= 1 && con <= NCONS && wsp[con] && eight(w
  * D28 21: the table is the console's own and a ring: a scroll turns the table, so no cell is copied (three moves of
  * 31 rows of 80 bytes a line before). ROW(t, g, y) is row y of grid g (ch, at, co); the high plane uses rx too. */
 #define RX(t, y) ((t)->rx[y])
+#define HIST(t, i) ((t)->hist + (u32)(i) * COLS)
 #define ROW(t, g, y) ((t)->g + RX(t, y))
 _Static_assert((TROWS_MAX & (TROWS_MAX - 1)) == 0, "the row ring (lz_c) has a power of two entries");
 
@@ -137,19 +139,22 @@ static void reset_term(struct term *t)
     t->cor = t->scor = 0;               /* ESC c keeps the font and the rules (D20 4.2), not their colour flags */
 }
 
+/* the grids' block for rows x cols cells: the three grids, then the row table (D65) */
+static u32 grid_bytes(int rows, int cols) { return 3u * (u32)rows * (u32)cols + 2u * (u32)rows; }
 static void set_grid(struct term *t, u8 *g)     /* the grids of trows rows in block g */
 {
     t->n = (u32)trows * COLS;
     t->ch = g;
     t->at = g + t->n;
     t->co = g + 2 * t->n;
+    t->rx = (u16 *)(g + 3 * t->n);
 }
 
 static struct term *get(int w)
 {
     if (!wsp[w]) {
         struct term *t = kmalloc(sizeof *t);
-        u8 *g = kmalloc(3u * (u32)trows * COLS);
+        u8 *g = kmalloc(grid_bytes(trows, COLS));
         if (!t || !g)
             panic("term: out of memory");
         memset(t, 0, sizeof *t);
@@ -418,13 +423,13 @@ static void hist_push(struct term *t, int y)
         u32 chip, fast;
         mem_totals(&chip, &fast);
         hlines = fast ? HLINES : HLINES / 2;            /* (the same for every console: the machine's) */
-        t->hist = kmalloc(2 * (u32)hlines * COLS);
+        t->hist = kmalloc(2 * (u32)hlines * COLS);     /* (COLS bytes a line: HIST) */
         if (!t->hist)
             return;
         t->hn = t->hhead = 0;
     }
-    u8 *c = t->hist[hlines + t->hhead];
-    u8 *l = t->hist[t->hhead];
+    u8 *c = HIST(t, hlines + t->hhead);
+    u8 *l = HIST(t, t->hhead);
     memcpy(l, ROW(t, ch, y), COLS);
     u32 any = 0;                                        /* D28 21: a row without attributes: its colours as they are */
     for (const u32 *a = (const u32 *)ROW(t, at, y), *e = a + COLS / 4; a < e; a++)
@@ -468,7 +473,7 @@ static void show_back(struct term *t)
             continue;
         }
         int h = (t->hhead - t->hn + k + hlines * 2) % hlines;
-        const u8 *l = t->hist[h], *c = t->hist[hlines + h], *hr = hrow(t->hp, h);
+        const u8 *l = HIST(t, h), *c = HIST(t, hlines + h), *hr = hrow(t->hp, h);
         for (int x = 0; x < WCOLS; x++) {
             if (hr && hr[x]) {                          /* D28: a high cell (its row byte is never 0) */
                 u32 v = (u32)hr[x] << 8 | l[x];
@@ -511,71 +516,110 @@ void term_scroll_view(int delta)
     }
 }
 
-/* ---- DESIGN D28 22: a new number of rows (CON_MODE) ----
- * term_regrid(rows): every console's grids (and high plane) for that many rows, before the switch; none can be had:
- * those taken are given back, -ENOMEM. term_regrid(0), right after gfx has changed trows (nothing drawn between):
- * each console's text into its new grids, top-aligned; when the cursor's row would not fit, the rows above it that
- * do not go into the scrollback, so the cursor's row is the last one. The scroll region is the whole screen again,
- * the scrollback view ends, each console's foreground gets SIGWINCH. */
+/* ---- DESIGN D28 22: a new number of rows (CON_MODE); D65: and of columns (a card's consoles) ----
+ * term_regrid(rows, cols): every console's grids (and high plane) for that size, before the switch; none can be had:
+ * those taken are given back, -ENOMEM. term_regrid(0, 0), right after the display has changed trows and tcols to
+ * that size (nothing drawn between): each console's text into its new grids, top-left aligned (a row cut or padded
+ * with blanks); when the cursor's row would not fit, the rows above it that do not go into the scrollback, so the
+ * cursor's row is the last one. A change of columns drops the scrollback (its lines are of the old width). The scroll
+ * region is the whole screen again, the scrollback view ends, each console's foreground gets SIGWINCH. */
 static int clamp(int v, int lo, int hi);
-int term_regrid(int rows)
+static int ocols;                       /* (between the two steps) the columns before */
+static void hist_drop(struct term *t)   /* the scrollback freed (made again at the next scroll) */
+{
+    kfree(t->hist);
+    t->hist = 0;
+    if (t->hp) {
+        for (int i = 0; i < t->hp->nch; i++)
+            kfree(t->hp->ch[i]);
+        kfree(t->hp);
+        t->hp = 0;
+    }
+    t->hn = t->hhead = t->back = 0;
+}
+void term_regrid_cancel(void)           /* D65: the new grids given back (the switch failed after term_regrid(rows)) */
+{
+    for (int w = 1; w <= NCONS; w++)
+        if (wsp[w]) {
+            kfree(wsp[w]->ng);
+            kfree(wsp[w]->nhi);
+            wsp[w]->ng = wsp[w]->nhi = 0;
+        }
+}
+int term_regrid(int rows, int cols)
 {
     if (rows) {
         int bad = 0;
+        ocols = COLS;
         for (int w = 1; w <= NCONS; w++) {
             struct term *t = wsp[w];
             if (!t || bad)
                 continue;
-            u32 n = (u32)rows * COLS;
-            if (!(t->ng = kmalloc(3 * n)) || (t->hi && !(t->nhi = kmalloc(n))))
+            if (!(t->ng = kmalloc(grid_bytes(rows, cols))) || (t->hi && !(t->nhi = kmalloc((u32)rows * (u32)cols))))
                 bad = 1;
         }
         if (!bad)
             return 0;
-        for (int w = 1; w <= NCONS; w++)
-            if (wsp[w]) {
-                kfree(wsp[w]->ng);
-                kfree(wsp[w]->nhi);
-                wsp[w]->ng = wsp[w]->nhi = 0;
-            }
+        term_regrid_cancel();
         return -ENOMEM;
     }
+    int oc = ocols, cw = oc < COLS ? oc : COLS;
     for (int w = 1; w <= NCONS; w++) {
         struct term *t = wsp[w];
         if (!t)
             continue;
         if (!t->ng || (t->hi && !t->nhi))
             panic("term: a console without its new grids");     /* (nothing allocates between the two steps) */
-        int orows = (int)(t->n / COLS), drop = t->cy >= trows ? t->cy - trows + 1 : 0;
-        for (int y = 0; y < drop; y++)
-            hist_push(t, y);
+        if (oc != COLS)
+            hist_drop(t);
+        int orows = (int)(t->n / (u32)oc), drop = t->cy >= trows ? t->cy - trows + 1 : 0;
+        if (oc == COLS)
+            for (int y = 0; y < drop; y++)
+                hist_push(t, y);
         u8 *och = t->ch, *ohi = t->hi;
-        u16 orx[TROWS_MAX];
-        memcpy(orx, t->rx, sizeof orx);
+        const u16 *orx = t->rx;                         /* (in the old block, freed after the move) */
+        u32 on = t->n;
         set_grid(t, t->ng);
         t->hi = t->nhi;
         t->ng = t->nhi = 0;
-        u32 on = (u32)orows * COLS;
         for (int y = 0, o = 0; y < trows; y++, o += COLS) {
             t->rx[y] = (u16)o;
             int k = drop + y;
             for (u32 g = 0; g < 4; g++) {               /* ch, at, co (a grid apart), the high plane if any */
                 u8 *d = g < 3 ? t->ch + g * t->n + (u32)o : t->hi ? t->hi + o : 0;
-                if (d && k < orows)
-                    memcpy(d, (g < 3 ? och + g * on : ohi) + orx[k], COLS);
-                else if (d)
-                    memset(d, "\40\0\7"[g], COLS);   /* (a blank cell: a space, no attributes, CO_DEF) */
+                if (!d)
+                    continue;
+                int c = 0;
+                if (k < orows) {
+                    memcpy(d, (g < 3 ? och + g * on : ohi) + orx[k], (u32)cw);
+                    c = cw;
+                }
+                if (c < COLS)
+                    memset(d + c, "\40\0\7"[g], (u32)(COLS - c));   /* (a blank cell: a space, no attributes, CO_DEF) */
             }
         }
-        for (int y = trows; y < TROWS_MAX; y++)
-            t->rx[y] = 0;                               /* no offset past the smaller grids stays behind */
+        if (cw < oc)                                    /* a wide character's lead left at the new last column */
+            for (int y = 0; y < trows; y++) {
+                u32 e = RX(t, y) + (u32)COLS - 1;
+                if ((t->at[e] & A_HI) && t->hi && !(t->ch[e] == 0xFF && t->hi[e] == 0xFF) && drop + y < orows) {
+                    u32 oe = orx[drop + y] + (u32)COLS;
+                    if ((och[on + oe] & A_HI) && ohi && och[oe] == 0xFF && ohi[oe] == 0xFF) {
+                        t->ch[e] = ' ';
+                        t->at[e] = 0;
+                    }
+                }
+            }
         kfree(och);
         kfree(ohi);
         t->cy -= drop;
+        if (t->cx >= COLS)
+            t->cx = COLS - 1;
         t->sy = clamp(t->sy - drop, 0, trows - 1);
+        t->sx = clamp(t->sx, 0, COLS - 1);
         t->top = 0;
         t->bot = trows - 1;
         t->back = 0;
+        t->wrap = 0;
         t->changes++;
     }
     for (int y = 0; y < TROWS_MAX; y++)
@@ -617,13 +661,23 @@ static void blank_rows(struct term *t, int y, int n)
 
 /* D28 21: rows top..bot turn by n, up (row top + n becomes row top) or down; the rows that went round are blanked by
  * the caller. Only the table moves (the high plane with it). */
+static void rev_rows(u16 *a, u32 n)
+{
+    for (u32 i = 0, j = n - 1; i < j; i++, j--) {
+        u16 v = a[i];
+        a[i] = a[j];
+        a[j] = v;
+    }
+}
 static void turn_rows(struct term *t, int top, int bot, int n, int up)
 {
-    u16 tmp[TROWS_MAX], *r = t->rx + top;
+    u16 *r = t->rx + top;                               /* (a rotation by three reversals: no table on the stack) */
     u32 h = (u32)(bot - top + 1), k = up ? (u32)n : h - (u32)n;     /* row top + k becomes row top */
-    memcpy(tmp, r + k, (h - k) * 2);
-    memcpy(tmp + h - k, r, k * 2);
-    memcpy(r, tmp, h * 2);
+    if (!k || k >= h)
+        return;
+    rev_rows(r, k);
+    rev_rows(r + k, h - k);
+    rev_rows(r, h);
 }
 
 /* D28: is cell x of row y the right half of a wide character? */
@@ -1415,7 +1469,7 @@ static long con_read(struct term *t, struct uconread *r, u32 cs)
     if (k && !user_ok_wr(current, r->cells, k * cs))
         return -EFAULT;
     u8 *o = (u8 *)r->cells;
-    for (u32 n = 0, y = 0, x = 0; n < k; n++, o += cs, x = x == COLS - 1 ? (y++, 0) : x + 1) {
+    for (u32 n = 0, y = 0, x = 0; n < k; n++, o += cs, x = x == (u32)COLS - 1 ? (y++, 0) : x + 1) {
         u32 i = RX(t, y) + x;
         u8 a = t->at[i], *c = o;
         if (cs == 4)

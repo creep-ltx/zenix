@@ -595,3 +595,18 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   exec comment string number keyword preproc` (names only grow; the defaults may change); `--color[=WHEN]` on `diff`,
   `man`, `dmesg`, `zpkg` and `edit` (with ls's and grep's: `always|yes|force`, `never|no|none`, `auto|tty|if-tty`);
   `less`'s `-PTEXT`; libz's `zcolor`, `zcolor_from`, `zcoloropt`, `zcolor_on`.
+- **D65 (native RTG, branch nrtg, 2026-12-06):** `SYS_console` op 14 `CON_CARD` (kernel/cardproto.h): a2 a `struct
+  ucard` (64 bytes, `UCARD_FIRST`: size, flags `UCARDF_*` 1-16, data, len, w, h, bits, first, cols, rows, ow, base,
+  bpr, vram, oh, dw, dh, format, pad, name[20]; every u32 4-aligned), a3 the request `CARD_INFO` 0 .. `CARD_SHOW` 9
+  (the op word's descriptor the grab's for `CARD_DESK` and `CARD_PAL`); `struct ucardmode` (8 bytes: w, h, bits
+  `UCMB_*`, flags `UCMF_*` 1-16, pad); `DPY_CARD`'s flag `DPYCF_DRIVER` 4; `/etc/screen`'s `console-card
+  off|auto|WIDTHxHEIGHT` and `desktop-card off|auto|WIDTHxHEIGHT[xBITS]` (the `pi` line read as desktop-card's older
+  spelling, taken out by screenprefs' Save); screenprefs' `[-s] [-y] console-card ...` and `desktop-card ...`, its `-l`
+  lines `console-card off|auto [*]`, `console-card WxH CxR [*]`, `desktop-card off [*]`, `desktop-card WxHxBITS
+  (live|next start) [*]` (the `pi` lines kept on a Pi), `-q`'s `, console-card ..., desktop-card ...` before D63's `, pi
+  ...`; `gfxcard` (no argument) and its line `gfxcard: NAME, N KB: the consoles at WxH, CxR` (or `... on the
+  chipset`); `/lib/card/NAME.card` as the place of drivers and their `ZCRD` header's place and first words (magic,
+  layout); the HVS list words 0x860-0x88F (list C, the consoles' palette). Not frozen: `struct cardenv` and `struct
+  cardops` (a kernel and its drivers, one update; `CARD_LAYOUT` refuses a mismatch). `pidisplay test` and `console` keep
+  their meaning, through `CON_CARD` while the kernel's driver holds the HVS. `CON_MODE` and `CON_COLOURS` answer as
+  before; with the consoles on a card a setting changes the chipset's screen only.

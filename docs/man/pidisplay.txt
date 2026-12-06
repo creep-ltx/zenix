@@ -15,11 +15,13 @@ DESCRIPTION
     Zenix gives the Pi's hardware video scaler (HVS) a picture of the
     size and depth chosen and lets it scale that to the HDMI: square
     pixels, centred, black bars where it does not fill the screen
-    (DESIGN D63, docs/d63-pistorm-gfx.md). The desktop's display server
-    does it (the "pi" line of /etc/screen, screenprefs(1)'s "Pi screen"
-    row); pidisplay shows what the Pi offers and checks the path by
-    hand. The HDMI's size and the monitor's EDID are the kernel's, asked
-    of the Pi's firmware once at boot.
+    (DESIGN D63, docs/d63-pistorm-gfx.md). Since D65 (docs/
+    d65-native-rtg.md) the kernel's card driver for the Pi (gfxcard(8),
+    /lib/card/vc4.card) does it for the consoles and the desktop
+    (screenprefs(1)'s "Card consoles" and "Card desktop" rows); pidisplay
+    shows what the Pi offers and checks the path by hand. The HDMI's
+    size and the monitor's EDID are the kernel's, asked of the Pi's
+    firmware once at boot.
 
 OPTIONS
     -l, --list
@@ -44,11 +46,13 @@ OPTIONS
         Root, from a text console while no desktop runs: colour bands
         in a white frame on the HDMI for 5 seconds (any size from
         320 x 256 up to the HDMI's; BITS 8, 16 or 32), then the HDMI as
-        it was.
+        it was. With the kernel's card driver loaded the picture is the
+        driver's (CON_CARD), shown and taken back by the kernel.
     console
-        Root: the HDMI back to the console's picture (the C790's
-        capture), after a display server was killed while the desktop
-        was shown.
+        Root: the HDMI back to the consoles' picture: through the
+        kernel's card driver when it is loaded (which also does it by
+        itself when a display server ends), else the C790's capture's
+        list Zenix kept.
 
 EXIT STATUS
     0 done; 1 not a Raspberry Pi 4 under Emu68, a size the HDMI does
@@ -60,9 +64,11 @@ FILES
                    picture on the Pi (screenprefs(1) sets it)
 
 NOTES
-    The text consoles stay on the Amiga's chipset. The desktop keeps
+    Without the kernel's card driver (the left mouse button held at
+    boot) the text consoles stay on the Amiga's chipset. The desktop keeps
     its 16 pens at every depth: 8 bits is the lightest, 16 and 32 look
-    the same. Zenix uses the HVS's list memory words 0x800-0x9FF only,
+    the same. Zenix uses the HVS's list memory words 0x800-0x9FF only (the
+    consoles' plane at 0x860, its palette at 0x880),
     so what AmigaOS left there (the capture's list) stays. Not with
     full memory protection (no Emu68 has a 68k MMU). The monitor's EDID
     extension blocks are not read. Nothing here has run on a real Pi
@@ -72,7 +78,7 @@ NOTES
 EXAMPLES
     pidisplay --list
     sudo pidisplay test 1280x720x16
-    sudo screenprefs -s pi 1280x720x16
+    sudo screenprefs -s desktop-card 1280x720x16
 
 SEE ALSO
-    screenprefs(1), displayd(8), zenixboot(8)
+    screenprefs(1), gfxcard(8), displayd(8), zenixboot(8)

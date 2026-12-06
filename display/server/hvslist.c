@@ -192,7 +192,7 @@ int hvs_list(const struct hvsplane *p, u32 *o)
     o[n++] = p->bpr;
     if (!unity) {
         if (p->bits == 8)
-            o[n++] = VC_ALIAS | HVS_DL_PAL << 2;
+            o[n++] = VC_ALIAS | (p->pal ? p->pal : HVS_DL_PAL) << 2;
         o[n++] = 0;                     /* the line buffer */
         o[n++] = PPF(g.scale);
         o[n++] = PPF(g.scale);

@@ -673,10 +673,8 @@ static void putnum(u32 v, u32 base, int sign)
         kputc(buf[i]);
 }
 
-void kprintf(const char *fmt, ...)
+static void kvprintf(const char *fmt, va_list ap)
 {
-    va_list ap;
-    va_start(ap, fmt);
     for (; *fmt; fmt++) {
         if (*fmt != '%') {
             kputc(*fmt);
@@ -693,5 +691,24 @@ void kprintf(const char *fmt, ...)
         default:  kputc('?'); break;
         }
     }
+}
+
+void kprintf(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    kvprintf(fmt, ap);
+    va_end(ap);
+}
+
+/* DESIGN D65: a card driver's line, to the log and the serial port only: never through the console it may be drawing */
+void klog_quiet(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int m = klog_mirror;
+    klog_mirror = 0;
+    kvprintf(fmt, ap);
+    klog_mirror = m;
     va_end(ap);
 }

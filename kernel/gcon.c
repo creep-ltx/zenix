@@ -3,6 +3,8 @@
 #include "mmu.h"
 #include "hw.h"
 #include "pointer.h"
+#define ZENIX_KERNEL_CARD
+#include "card.h"
 
 /* DESIGN D38 section 3.4, step 2: a console in graphics mode, handed to a display server (displayd), as Linux gives a
  * console to X. SYS_console's CON_GRAB (root; the console named by a descriptor) gives the caller a new descriptor:
@@ -137,6 +139,7 @@ static void push(struct gcon *g, u8 type, u8 code, u16 qual, short x, short y, c
 
 int gcon_active(void) { return gc && gc->state != G_AWAY; }
 int gcon_grabbed(void) { return gc != 0; }
+int gcon_is(struct file *f) { return gc && gc->file == f && gc->pid == current->pid; }    /* D65: the grab's own */
 
 /* the grabbed console is shown now (con_switch, or the grab itself): the screen is the server's -> 1 */
 int gcon_shown(int con)
@@ -341,6 +344,7 @@ static void end_grab(struct gcon *g)
     if (g->forced)
         gfx_blit_cpu(0);                /* the server is gone: nobody else writes the blitter */
     ev_wake(&g->wait);
+    card_grab_end(g->pid);              /* D65: its desktop picture's grant out; kwork switches the card */
     kprintf("display: console %d given back by pid %d\n", g->con, g->pid);
     struct proc *gp = proc_by_pid(g->pid);
     if (gp)
@@ -523,6 +527,7 @@ void gcon_vblank(void)
 void gcon_work(void)
 {
     gfx_vwake();                        /* D55: the vertical blank's waiters (the interrupt only counted) */
+    card_work();                        /* D65: a card's switch noted with the interrupts off */
     if (redraw_to) {
         int to = redraw_to;
         redraw_to = 0;

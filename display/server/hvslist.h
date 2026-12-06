@@ -18,6 +18,8 @@
 #define HVS_DL_KERNEL   0x808u          /* the nearest-neighbour kernel, 11 words */
 #define HVS_DL_A        0x820u          /* list A, at most 32 words */
 #define HVS_DL_B        0x840u          /* list B */
+#define HVS_DL_C        0x860u          /* (D65) list C: the consoles' plane, the kernel's card driver's */
+#define HVS_DL_CPAL     0x880u          /* (D65) the consoles' palette, 16 words */
 #define HVS_DL_PAL      0x900u          /* an 8-bit picture's palette, 256 words 0xFFRRGGBB */
 #define HVS_DL_END      0x80000000u
 #define HVS_VC4_SPARE   4096u           /* left free at vc4-mem's end (room for the pointer's picture later, d63 13) */
@@ -70,7 +72,7 @@ void hvs_fit(unsigned w, unsigned h, unsigned ow, unsigned oh, struct hvsgeo *g)
 
 /* the list's words (in the CPU's order; the driver writes them little-endian) for a picture at addr (the 68k address,
  * which is the ARM's: under 1 GB) -> how many, the end word included (at most 32) */
-struct hvsplane { unsigned w, h, bits, bpr, addr, ow, oh; };
+struct hvsplane { unsigned w, h, bits, bpr, addr, ow, oh, pal; };    /* pal: an 8-bit picture's palette word (0: HVS_DL_PAL) */
 int hvs_list(const struct hvsplane *p, unsigned *out);
 /* the nearest-neighbour kernel's 11 words */
 void hvs_kernel(unsigned out[11]);

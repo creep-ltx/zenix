@@ -504,6 +504,7 @@ Root keeps what Unix root has, through checked doors, and no raw memory or hardw
 | The kernel log | `SYS_klog` and `dmesg`: kernel copies |
 | The update bundle | `UPD_INFO`, read only (7.2) |
 | The whole machine | ZINE (7.3), `SYS_reboot` |
+| Kernel code: a graphics card's driver (DESIGN D65) | `CON_CARD`'s `CARD_LOAD`: only a child of init (boot's child) until init's `CARD_CLOSE`, a file whose header names a board the hardware table has, checked on the kernel's copy; the desktop's picture on the card granted only to the grab's process (the `display` service), never to root alone |
 
 Gone: D41's "every uid 0 process sees the bundle", "a reserved port makes you a system process", "a mount makes the
 port's owner a system process", "a `CON_GRAB` by any root process".

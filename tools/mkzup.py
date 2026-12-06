@@ -253,7 +253,7 @@ FAMILIES = [
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
-BASE_SBIN = ["zfsd", "netd", "nfscd"]              # not in UAPPS (not commands): build/NAME.zx, installed as /sbin/NAME
+BASE_SBIN = ["zfsd", "netd", "nfscd", "gfxcard"]              # not in UAPPS (not commands): build/NAME.zx, installed as /sbin/NAME
 # the licence notices of the code from other projects (owner decision, DESIGN D19 2026-10-27), as tools/mkroot.sh
 LICENSES = [("net/lwip/COPYING", "lwIP"), ("user/miniz/LICENSE", "miniz"), ("tools/font_8x8.COPYING", "font_8x8"),
             ("user/xfer/LICENSE", "zmodem"), ("crypto/bearssl/LICENSE", "BearSSL"), ("crypto/monocypher/LICENCE", "Monocypher"),
@@ -381,6 +381,11 @@ def std_packages(build, uapps):
     drvs = os.environ.get("NETDRVS", "").split()
     if drvs:
         base += [("d", 0o755, 0, 0, None, "/sbin/net")] + [("f", 0o755, 0, 0, zx("drv-" + d), "/sbin/net/" + d) for d in drvs]
+    # DESIGN D65: the graphics cards' drivers, kernel code: with the base (the kernel's CARD_LAYOUT comes with it)
+    cards = sorted(f for f in os.listdir(build) if f.endswith(".card"))
+    if cards:
+        base += [("d", 0o755, 0, 0, None, "/lib"), ("d", 0o755, 0, 0, None, "/lib/card")]
+        base += [("f", 0o644, 0, 0, os.path.join(build, f), "/lib/card/" + f) for f in cards]
     base += [("d", 0o755, 0, 0, None, d) for d in ("/usr", "/usr/share", "/usr/share/licenses")]
     base += [("f", 0o644, 0, 0, os.path.join(ROOT, f), "/usr/share/licenses/" + n) for f, n in LICENSES]
     base += [("d", 0o755, 0, 0, None, "/usr/share/consolefonts"),

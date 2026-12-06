@@ -17,7 +17,8 @@ SECTIONS
      * for the pool's block header; tools/check-init.py checks that nothing outside reaches into them. The boot's: its
      * code, stage0 (called on the loaded file under AmigaOS, found by the ZEXE header's +28), then the embedded boot
      * program as data. The CD's (`.zhwcd`): kept only when a CD drive answered at boot. Memory
-     * protection's (`.zhwmmu`, section 13): kept only while it is on. */
+     * protection's (`.zhwmmu`, section 13): kept only while it is on. A graphics card's requests (`.zhwcard`, DESIGN
+     * D65): kept only where the hardware table names a board a card driver may serve. */
     .zinit ALIGN(16) : {
         __zinit_start = .;
         . += 32;
@@ -35,6 +36,13 @@ SECTIONS
         *(.zhwcd.text*)
         . = ALIGN(16);
         __zhwcd_end = .;
+    }
+    .zhwcard ALIGN(16) : {
+        __zhwcard_start = .;
+        . += 32;
+        *(.zhwcard.text*)
+        . = ALIGN(16);
+        __zhwcard_end = .;
     }
     .zhwmmu ALIGN(16) : {
         __zhwmmu_start = .;

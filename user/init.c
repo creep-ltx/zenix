@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "libz.h"
+#include "../kernel/cardproto.h"
 
 /* init: print /etc/motd, mount what /etc/fstab lists, then keep a login prompt on the virtual consoles, like a
  * Unix init with a getty on each terminal. Console 1 (/dev/tty1) gets its login at once; console N (2..10) the first
@@ -384,9 +385,22 @@ static u32 daemons_due(void)
     return next;
 }
 
+/* DESIGN D65: a graphics card's driver into the kernel (/sbin/gfxcard), only where the kernel finds a board one may
+ * serve; then the door is closed: no kernel code is loaded after this, by anyone */
+static void card_setup(void)
+{
+    if (sys3(89, CON_CARD, 0, CARD_PROBE) > 0) {
+        char *ga[] = { "/sbin/gfxcard", 0 };
+        int gp = sys_spawn("/sbin/gfxcard", ga, 0);
+        if (gp >= 0) sys_wait(gp);
+    }
+    sys3(89, CON_CARD, 0, CARD_CLOSE);
+}
+
 int main(void)
 {
     console_setup();
+    card_setup();
     int fd = sys_open("/etc/motd", 0);
     if (fd >= 0) {
         char b[256]; int n;

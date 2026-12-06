@@ -174,7 +174,9 @@ pointers.
 - The kernel's memory (DESIGN D45): `kernel.bin` 193,948 bytes; of its image, 25,328 bytes of boot-only code and data,
   752 of CD-drive code and 2,928 of memory protection's runtime code are given back to the pool after the boot (the
   CD's kept when a drive answered, the MMU's while protection is on), so a running kernel holds about 28.4 KB less
-  than its image and BSS; a span that finds no free range slot (16) stays.
+  than its image and BSS; a span that finds no free range slot (16) stays. A graphics card's requests (D65, about
+  2.4 KB) are a span of their own, kept only where a board a card driver may serve is found. A card driver itself
+  (`/lib/card/NAME.card`, 8-12 KB) is kernel memory only on a machine with its card; one a boot, at most 64 KB.
 
 - 32 processes, 28 message ports (12 held for services, 16 ordinary), 64 open files, 16 fds per process, 16 extra memory regions per process, 8 mounts
   (the root included), 1 KB environment, argv of at most 256 arguments / 8 KB (-E2BIG beyond, also for a script's list with its interpreter's words added; `xargs` splits into runs that leave room for those: 253 / 7,808 bytes), a script's `#!` line of at most 127 bytes with one argument, one level of interpreter (DESIGN D53), paths of
@@ -187,7 +189,9 @@ pointers.
   `realpath`; -ELOOP beyond; with only the root mounted the server's own rule: 8 nested), link targets of at most 255
   bytes (-ENAMETOOLONG), pipes of 4 KB, 10 virtual consoles, 8 pseudo-terminals (`NPTY`; -EAGAIN when all are in
   use; a 2 KB output ring each, a window size of at most 32767 x 32767), 80 columns x 32 text rows on PAL (25 on
-  NTSC; interlaced, `mode hires-lace`: 64 and 50, `TROWS_MAX` 64), 200 scrollback lines per console (100 without fast RAM; 32 KB and 16 KB each: a character and a colour byte per cell, allocated when the
+  NTSC; interlaced, `mode hires-lace`: 64 and 50), on a graphics card with a Zenix driver (DESIGN D65) the card's
+  size over 8 x 8 pixels, at most 128 x 100 (`COLS_MAX` 128, `TROWS_MAX` 128; a change of columns drops the
+  scrollback), 200 scrollback lines per console (100 without fast RAM; 32 KB and 16 KB each: a character and a colour byte per cell, allocated when the
   console first scrolls), a cooked tty line of 511 characters (bytes: a Swedish letter is two, DESIGN D28; a key past that rings the bell, and at its end the whole line is refused with
   "tty: the line was too long": nothing of it is handed on, also when the shell's editor took over halfway).
 - UTF-8 in the console (DESIGN D28, architecture.md section 11): the font draws box lines, blocks, braille, CP437's

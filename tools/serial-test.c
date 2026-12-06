@@ -20,6 +20,7 @@ void kfree(void *p) { frees++; free(p); }
 static u32 fast_free;                               /* the machine's free fast RAM (the ring's size follows it) */
 void mem_stats(u32 *chip, u32 *fast) { *chip = 1u << 20; *fast = fast_free; }
 int trows = 32;
+int tcols = 80;
 u16 irq_save(void) { return 0; }
 void irq_restore(u16 sr) { (void)sr; }
 void con_switch(int n) { (void)n; }

@@ -1,0 +1,65 @@
+GFXCARD(8)		Zenix manual
+
+NAME
+    gfxcard - a graphics card's driver into the kernel at boot
+
+SYNOPSIS
+    gfxcard
+
+DESCRIPTION
+    Zenix draws the ten text consoles and the desktop on a graphics
+    card with drivers of its own, kernel code kept in files and loaded
+    only on a machine with that card (DESIGN D65,
+    docs/d65-native-rtg.md). init runs gfxcard at boot, right after the
+    console's settings, when the kernel finds a board a driver may
+    serve (a Zorro board that is not RAM, a Raspberry Pi 4 under Emu68);
+    then init closes the door: no driver can be loaded after that, by
+    anyone.
+
+    gfxcard checks each /lib/card/NAME.card (its CRC) and hands it to
+    the kernel, which checks it again, finds its card and keeps the
+    first that serves one. Then it applies /etc/screen's console-card
+    line: the consoles on the card (auto: the driver's size; a size
+    WIDTHxHEIGHT), or off: they stay on the chipset. It says what it
+    did:
+        gfxcard: Picasso II+, GD5428, 2048 KB: the consoles at
+        800x600, 100x75
+    The desktop goes on the card by itself when it starts (displayd,
+    /etc/screen's desktop-card line).
+
+    The drivers: picasso2.card, the Village Tronic Picasso II and II+
+    (Cirrus Logic GD5426 and GD5428, Zorro II); vc4.card, the PiStorm's
+    Raspberry Pi 4 or CM4 under Emu68 (its video scaler, as pidisplay(1)
+    shows it).
+
+OPTIONS
+    --help     the usage line on standard output
+    --version  "gfxcard 0.2"
+
+EXIT STATUS
+    0 a driver is loaded (now or before); 1 none took this machine's
+    boards, or not root; 2 usage.
+
+FILES
+    /lib/card/NAME.card   the drivers (kernel code; the base package)
+    /etc/screen           console-card off|auto|WIDTHxHEIGHT,
+                          desktop-card off|auto|WIDTHxHEIGHT[xBITS]
+
+NOTES
+    Only init's child may load a driver, and only until init has run
+    gfxcard; a driver is never unloaded. With the left mouse button
+    held when Zenix starts no driver is loaded (and memory protection
+    stays off): the way back from a card that shows nothing; over
+    telnet or the serial line, "sudo screenprefs -s console-card off"
+    does it for good. The modes are screenprefs -l's. A card without a
+    Zenix driver keeps zenixboot RTG's hand-over of the desktop
+    (docs/d43-rtg.md). The Picasso II driver is verified in FS-UAE only;
+    the PiStorm's has not run on a Pi yet (docs/d65-native-rtg.md, "On
+    the PiStorm").
+
+EXAMPLES
+    dmesg | grep card
+    sudo screenprefs -s console-card 640x480
+
+SEE ALSO
+    screenprefs(1), pidisplay(1), displayd(8), init(8)

@@ -1817,16 +1817,16 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   never on a real card (docs/d43-rtg.md 11). The demo floppies carry a second build of the same files,
   `displayd-nortg` (`-DNO_RTG`: `rtg` the constant 0, no `fb.c`, every card branch gone; installed there as
   `/sbin/displayd`): their bootblock never writes a card record (D43 section 3). Every other image has the full one.
-  **On the Pi's own picture** (DESIGN D63, docs/d63-pistorm-gfx.md, `display/server/hvslist.c`): with a `pi WxHxBITS`
-  line in `/etc/screen` on a Pi 4 under Emu68 (`hvs_find`: the hardware table and `struct hwdisp`) the card is a
-  picture of that size and depth (8 bits: the pens themselves, the palette in the HVS's list memory; 16: R5G6B5PC; 32:
-  B8G8R8A8) at the start of Emu68's `vc4-mem`, which the server describes to the HVS by one plane's display list
-  (words 0x800-0x9FF of the list memory, two lists A and B used in turn, the scaling kernel, the blank list, the
-  console's list kept at 0x801), scaled to the HDMI by one factor, centred. A new list is shown only after the
-  picture is drawn; a list is rewritten only after the HVS has taken the blank list (its frame count moved).
-  `DPY_CARD` (22) asks a card's size and, on the Pi's picture, changes it live (a new pens' bitmap, every client
-  told, the windows kept on the screen). Verified in FS-UAE by `tools/rtg-test.sh pi` (a pretend Pi in fast RAM,
-  `dpytest -pi`) and on the PC by `tools/hvs-host-test.sh`; never on a real Pi (d63 section 12).
+  **On a card with a Zenix driver** (DESIGN D65, the Graphics cards paragraph below; D63's Pi picture is now the
+  VideoCore driver's): at its start, when `CON_CARD`'s `CARD_INFO` finds a driver and `/etc/screen`'s `desktop-card`
+  (else D63's `pi`, its older spelling) is not `off`, displayd asks the kernel for the desktop's picture on its grab's
+  descriptor (`CARD_DESK`: the size from the file or the driver's default; the answer its base, bytes a row and
+  format), draws there as on D43's card (the pens in fast RAM, changed rectangles converted; at 8 bits a copy, the 16
+  pens and the pointer's three colours through `CARD_PAL`), and the kernel shows it while the desktop's console is in
+  front; D43's record is not used while a driver is loaded. `DPY_CARD` (22) asks the card's size and changes it live
+  through `CARD_DESK` (flags `DPYCF_LIVE`, `DPYCF_DRIVER`, `DPYCF_PI` on the Pi; a new pens' bitmap, every client told,
+  the windows kept on the screen). Verified in FS-UAE by `tools/card-test.sh` (an emulated Picasso II+) and
+  `tools/rtg-test.sh pi` (a pretend Pi); never on a real card.
 - **The window manager and the terminal** (DESIGN D38 steps 5-6): `zdesk` (`display/zdesk/`, docs/man/zdesk.txt)
   is an ordinary program, the display server's window manager (`DPY_WM_HELLO`): it gives the server its theme's
   frame style and palette, places and shows new windows, answers clicks on frames (drags run in the server: an
@@ -1910,7 +1910,7 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   library (`user/zpty.c`): `posix_openpt`, `grantpt` and `unlockpt` (nothing to do), `ptsname`, `ptsname_r`,
   `openpty`, `setsid`, and `ioctl`'s `TIOCGWINSZ`, `TIOCSWINSZ`, `TIOCSCTTY`. Verified in FS-UAE by
   `tools/pty-test.sh` (`ptytest`, docs/man/ptytest.txt).
-- **Terminal** (`term.c`): an 80-column text grid per console, as many rows as the display has (32 on PAL, 25 on
+- **Terminal** (`term.c`): a text grid per console, 80 columns on the chipset (on a graphics card the card's, D65 below: the stride `tcols`), as many rows as the display has (32 on PAL, 25 on
   NTSC: `trows`), plus 200 lines of scrollback, ANSI/VT100/xterm: cursor motion, erase, insert/delete, scroll regions,
   bold (pixel smear), underline, inverse; `ESC[6n` answers with the cursor position, as input on the console of the
   program that asked (it went to the console on screen, so a background program could type into another console's
@@ -2011,6 +2011,31 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   and line (`gfx_cells`: a quarter of the chip RAM writes), four spaces without reading a glyph. The CPU never reads
   chip RAM to draw. Glyphs come from the ROM Topaz 8 font, grabbed from `GfxBase` by the bootblock before the OS is
   killed. A kernel panic turns the background dark red and every other colour white.
+- **Graphics cards** (DESIGN D65, docs/d65-native-rtg.md; `kernel/card.c`, `kernel/card.h`, `kernel/cardproto.h`,
+  `card/`). A card's driver is kernel code in a file, `/lib/card/NAME.card`: a ZEXE image with the `ZCRD` header at
+  offset 32 (magic, `CARD_LAYOUT`, the file's CRC32, `CARDH_PI4`, up to 8 Zorro manufacturer/product pairs, its name).
+  `SYS_console` op 14 `CON_CARD` (`struct ucard`, 64 bytes; the request in a3): `CARD_PROBE` (any process: a configured
+  Zorro board that is not RAM, a Pi 4 under Emu68), `CARD_LOAD` (root, only a child of init, until `CARD_CLOSE`; not
+  with the left mouse button held at the start, `boot_lmb`, the reading D41 uses): the file copied into kernel memory
+  (64 KB at most), checked there (`zexe_bad`, the relocations, none inside the header, the header, a board in the
+  hardware table it names), relocated, its bss zeroed, the instruction cache flushed, its entry called with `struct
+  cardenv` (the hardware table, `hr_time`, kernel memory, a quiet log that never draws, `gfx_glyph`, the palettes); it
+  answers its `struct cardops` or 0. One driver a boot, never unloaded. `CARD_INFO`, `CARD_MODES` (`struct ucardmode`),
+  `CARD_CON` (root: every used console's grids for the new size first, `term_regrid(rows, cols)`, then the picture,
+  then `trows`/`tcols` and the text moved, SIGWINCH; a failure gives the grids back, `term_regrid_cancel`) and
+  `CARD_CONOFF`, `CARD_DESK` and `CARD_PAL` (on the grab's descriptor: the desktop's picture and its pens; root with no
+  grab and no protection: `pidisplay test`'s, undone at its exit), `CARD_CLOSE` (init), `CARD_SHOW` (root, no grab).
+  With the consoles on a card each drawing entry of gfx.c (`gfx_cells`, `gfx_ucell`, fills, moves, the jump, the clear,
+  `gfx_show`, `gfx_conline`) goes to the driver (`cardcon`); the driver's shared part `card/con.c` expands `gfx_glyph`'s
+  8 bytes into an 8-bit chunky picture (pens 0-15 of its palette), and the card fills and copies rectangles (the Cirrus
+  BitBLT; the CPU on the Pi). `CON_MODE` and `CON_COLOURS` then change only the chipset's screen (`grows`). What the card
+  shows (the consoles' picture, the desktop's, or the chipset's: the Picasso's monitor switch, the Pi's C790 list) is
+  decided in one place, `view_now`, called from `gfx_hand` (the grab shown or not), never with interrupts masked (from
+  `end_grab` kwork does it), and by the panic (`card_panic_begin`, first in `panic_begin`; a panic inside the driver
+  leaves the card alone and draws nothing), halt, reboot and ZINE. The requests are the card span (`.zhwcard`, D45's
+  spans), given back at boot where `card_board()` finds nothing. Drivers: `card/cirrus.c` (the Picasso II/II+),
+  `card/vc4.c` (the PiStorm's HVS, with D63's `hvslist.c`: the consoles list C at 0x860, their palette at 0x880). The
+  boot-only Pi code puts the C790's list back into `SCALER_DISPLIST1` when the last boot left one of Zenix's on it.
 - **A console's font and rules for BBS terminals** (DESIGN D20 4.2-4.5, `SYS_console`'s ops 2 and 3, step 1 built on
   branch t12 2026-10-27). The op word is `op | (fd + 1) << 8`: the console is named by a descriptor (`FT_TTY` with a
   console number, else -ENOTTY; none, -EBADF), which must be the caller's controlling tty with the caller in its

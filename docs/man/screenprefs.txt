@@ -13,6 +13,8 @@ SYNOPSIS
     screenprefs [-s] [-y] desktop [MODE] [auto|3|4]
                 [font NAME SIZE|builtin]
     screenprefs -s rtg front|WIDTHxHEIGHT[xBITS]
+    screenprefs [-s] [-y] console-card off|auto|WIDTHxHEIGHT
+    screenprefs [-s] [-y] desktop-card off|WIDTHxHEIGHTxBITS
     screenprefs [-s] [-y] pi off|WIDTHxHEIGHTxBITS
 
 DESCRIPTION
@@ -40,16 +42,25 @@ DESCRIPTION
     Card size        shown when a graphics card is in use: the size and
                      bits a pixel zenixboot asks Picasso96 for at the
                      next start (zenixboot RTG RTGMODE=WxHxBITS).
-    Pi screen        shown on a PiStorm with a Raspberry Pi 4 or CM4:
-                     off, or the desktop on the Pi's own picture of a
-                     size and depth (8, 16, 32 bits) the HDMI takes,
-                     scaled to it (pidisplay(1)). Changed at once while
-                     the desktop is on it, else from the desktop's next
-                     start; off always from the next start.
+    Card consoles    shown when a graphics card with a Zenix driver is
+                     in use (gfxcard(8)): the ten consoles on the card
+                     at a size it lists (auto: the driver's), or off:
+                     on the chipset (on a PiStorm through the C790
+                     capture). Their rows and columns follow the size
+                     (800 x 600: 100 x 75). Changed at once from the
+                     form.
+    Card desktop     the desktop on that card at a size and depth (8,
+                     16 or 32 bits where the card has them), or off:
+                     the chipset's desktop. Changed at once while the
+                     desktop is on the card, else from its next start;
+                     off always from the next start.
 
-    The console's settings, the video standard and the card's size are
-    the system's: only root changes them. The Pi screen is the system's
-    too: any user of the desktop may Test and Use it, only root Saves.
+    The console's settings, the video standard, the card's size and the
+    card's consoles are the system's: only root changes them. The card
+    desktop is the system's too: any user of the desktop may Test and
+    Use it, only root Saves. While the consoles are on a card, the
+    console mode and colours apply to the chipset's console (in effect
+    when the consoles are on the chipset again).
     A user's desktop settings are their own.
 
     Each face changes its own screen at once: the form the console's,
@@ -70,9 +81,11 @@ DESCRIPTION
     The command: video, console and desktop change those settings now,
     where that screen is free (the console's while the console is shown,
     the desktop's while it runs); -s saves them too. At a terminal a new
-    mode asks to be kept as above. rtg only saves (-s). pi changes the
-    Pi's picture now when the desktop is on it (any size from 320 x 256
-    up to the HDMI's, not only those listed), else -s saves it.
+    mode asks to be kept as above. rtg only saves (-s). console-card
+    moves the consoles now (root), as from the form. desktop-card
+    changes the card's desktop now when the desktop is on it (on a
+    PiStorm any size from 320 x 256 up to the HDMI's, not only those
+    listed), else -s saves it. pi is desktop-card's older name (D63).
 
 KEYS
     Up and Down (or Tab) a setting, Left and Right (or Space) change it;
@@ -90,7 +103,9 @@ OPTIONS
                desktop is not running)
     -v         say on standard output where the window's parts are
     -l, --list the modes this machine shows, one a line ("console
-               hires-lace 640x512 80x64"), the one in effect marked *
+               hires-lace 640x512 80x64", "console-card 800x600
+               100x75", "desktop-card 800x600x8 (live)"; on a PiStorm
+               also the older "pi" lines), the one in effect marked *
     -q         the settings in effect, in one line
     -s         save the command's settings too
     -y         no question after a new mode (scripts)
@@ -108,7 +123,10 @@ FILES
         console-colours auto|2|4|8|16, console-font auto|none|NAME,
         desktop hires|hires-lace|superhires|superhires-lace,
         desktop-depth auto|3|4, desktop-font NAME SIZE|builtin,
-        rtg front|WIDTHxHEIGHT[xBITS], pi off|WIDTHxHEIGHTxBITS;
+        rtg front|WIDTHxHEIGHT[xBITS],
+        console-card off|auto|WIDTHxHEIGHT,
+        desktop-card off|auto|WIDTHxHEIGHT[xBITS], and the older
+        pi off|WIDTHxHEIGHTxBITS (desktop-card's, which Save writes);
         # starts a comment. init reads it
         at every start, displayd when it starts.
     ~/.config/screen/screen   a user's desktop lines, applied by zdesk
@@ -122,7 +140,8 @@ NOTES
     /etc/zdesk/screen and ~/.config/zdesk/screen) still count while the
     new file has no such line; screenprefs says it read them, and its
     first Save moves them over.
-    The console is 80 columns in every mode. Super-hires is AGA's only
+    The chipset's console is 80 columns in every mode; a card's has the
+    columns its size gives (at most 128 x 100). Super-hires is AGA's only
     here; the 31 kHz modes (DblPAL, Multiscan) are not offered yet.
 
 EXAMPLES
@@ -130,7 +149,9 @@ EXAMPLES
     screenprefs -s -y console hires-lace colours 8
     screenprefs desktop superhires 4
     screenprefs -s rtg 1280x960x16
-    screenprefs pi 1920x1080x8
+    sudo screenprefs -s console-card 640x480
+    screenprefs desktop-card 1024x768x8
 
 SEE ALSO
-    mouseprefs(1), pidisplay(1), zdesk(1), init(8), zenixboot(8)
+    mouseprefs(1), pidisplay(1), zdesk(1), gfxcard(8), init(8),
+    zenixboot(8)
