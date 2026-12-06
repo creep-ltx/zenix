@@ -38,6 +38,7 @@ typedef unsigned char u8;
 #define NEEDKB     160                  /* free memory zpkg wants before it starts (D22 7.2: measured in step 5) */
 
 static int quiet;
+static int netwait;                     /* --staged waiting for the network: a server not answering yet is not news */
 /* colours (DESIGN D64): a message whose format starts with '!' (something failed or was refused) in error, with '~'
  * (it goes on, but look) in warning, with '+' (the work is done) in ok, the mark taken off; package names in lists in
  * name */
@@ -688,7 +689,7 @@ static int download(const struct zp_pkg *p)
         for (int attempt = 0; attempt < 2 && !ok; attempt++) {
             struct ustat st;
             int resumed = sys_stat(file, &st) < 0 && strlen(file) < 40 && ({ char pp[48]; snprintf(pp, sizeof pp, "%s.part", file); sys_stat(pp, &st) == 0; });
-            if (fetch(url, file, fsize, fsize, digest, &size, &why) < 0) { say("!%s: %s: %s", file, cf.server[m], why); break; }
+            if (fetch(url, file, fsize, fsize, digest, &size, &why) < 0) { if (!netwait) say("!%s: %s: %s", file, cf.server[m], why); break; }
             if (size != fsize || memcmp(digest, want, 32)) {
                 say("!%s: %s: its size or SHA-256 is not the list's%s", file, cf.server[m], resumed ? " (after a resume): fetched again" : ": refused");
                 sys_unlink(file);
@@ -1333,6 +1334,7 @@ static int cmd_staged(void)
     if (sys_chdir(CACHE) < 0) { say("!cannot use %s", CACHE); rc = 1; goto keep; }
     say("installing what waited for Zenix %s: %d package%s", ix.sys.vstr, todo, todo == 1 ? "" : "s");
     u32 t0 = sys_uptime();
+    netwait = 1;                                        /* (the loop's own line says when it gives up) */
     for (int tries = 0; ; tries++) {                    /* the cache first; what it lost, from the servers */
         int missing = 0;
         for (int i = 0; i < pl.n; i++) {
@@ -1341,8 +1343,9 @@ static int cmd_staged(void)
                 !cached_ok(s->pkg->file, s->pkg->fsize, s->pkg->sha) && (!tries || sys_uptime() - t0 > 60 || download(s->pkg))) missing++;
         }
         conn_close();
-        if (!missing) break;
+        if (!missing) { netwait = 0; break; }
         if (tries == 12 || sys_uptime() - t0 > 60) {     /* about a minute in all: the first login waits for this */
+            netwait = 0;
             say("!%d file%s not in the cache, and the servers do not answer: zpkg -Syu fetches them", missing, missing == 1 ? " is" : "s are");
             snprintf(line, sizeof line, "zpkg: %d packages wait for Zenix %s: zpkg -Syu fetches them", todo, ix.sys.vstr);
             result_add(line);
