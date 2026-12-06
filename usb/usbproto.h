@@ -20,8 +20,10 @@ struct usbdevinfo {
     unsigned char dd[18];       /* the device descriptor as the device sent it */
     unsigned short cfglen;
     char label[32];             /* a stick's vendor and product from INQUIRY */
+    u32 flags;                  /* (D67) USBDEV_WP: the stick is write-protected */
 };
 #define USBDEVINFO_FIRST 68
+#define USBDEV_WP       1
 
 struct usbstat {
     u32 size;

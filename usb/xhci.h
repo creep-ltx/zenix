@@ -149,6 +149,9 @@ struct xhci {
     u32 port_change;                    /* root ports with a change (bit n: port n, 1-31) */
     struct xc_slot slot[XC_MAXDEV + 1]; /* by slot id */
     unsigned events, commands, transfers, errors;
+    unsigned to_bulk;                   /* (D67) a bulk stage's wait in ticks for the command running, 0: TO_BULK */
+    u32 deadline;                       /* (D67) diskd's deadline for the request (xc_ticks), 0: none: caps every bulk
+                                         * and control transfer's wait */
     int dead;                           /* a fatal error was seen: nothing more is sent */
     const char *why;                    /* why it is dead */
 };

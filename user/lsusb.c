@@ -59,6 +59,7 @@ int main(int argc, char **argv)
     struct usbdevinfo d;
     int n = 0;
     for (u32 i = 0;; i++) {
+        memset(&d, 0, sizeof d);        /* an older usbd fills only its first 68 bytes: flags 0 */
         int r = call(port, USB_LIST, i, (u32)&d, sizeof d);
         if (r == -ENODEV) { dprintf(2, "lsusb: no USB controller on this machine\n"); return 1; }
         if (r == -ENOENT) break;
@@ -67,7 +68,7 @@ int main(int argc, char **argv)
         dprintf(1, "Device %u: ID %04x:%04x %s, %s speed, %s port %u", d.slot, d.dd[8] | d.dd[9] << 8,
                d.dd[10] | d.dd[11] << 8, kind(d.kind), speed(d.speed), d.parent == 0xFF ? "root" : "hub", d.port);
         if (d.kind == 4)
-            dprintf(1, ": \"%.31s\", %u MB, usb0", d.label, d.sectors >> 11);
+            dprintf(1, ": \"%.31s\", %u MB, usb0%s", d.label, d.sectors >> 11, d.flags & USBDEV_WP ? ", write-protected" : "");
         dprintf(1, "\n");
         if (v) {
             dprintf(1, "    USB %x.%02x, class %02x subclass %02x protocol %02x, EP0 %u bytes, %u configuration(s)\n",

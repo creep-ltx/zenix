@@ -175,6 +175,11 @@ start     4850   8200
 # 2026-12-06 (DESIGN D66, UI scaling): card 3,500 -> 3,900 and bss + 4 (the consoles' cell in CARD_CON and CARD_INFO,
 # CARD_GEOM; all of it in the card span but 16 bytes of strings and 2 of bss); kernel.bin 237,660 -> 238,052, TOTAL
 # 237,700 -> 238,100; the mount tests' RAM disk 646 -> 645 KB (Makefile).
+# 2026-12-06 (DESIGN D67, writing to USB sticks): embed 51,000 -> 51,400 (the built-in diskd passes writes and flushes to
+# the USB server, with a deadline, the late answer waited for and the server's liveness asked before the bounce buffer
+# is written, a stale stick mount's flush refused: diskd.zx 13,732 -> 14,100, its text +307; its bss -504, add_rdb's
+# table and add_mbr's sector sharing one buffer, so the running diskd is smaller than before); kernel.bin 238,052 ->
+# 238,420, TOTAL 238,100 -> 238,500.
 main      5950   1700
 serial    6300   6500
 mem       4800    248
@@ -208,6 +213,6 @@ gcon      5100     16
 card      3900     84
 dbg       4100     20
 mmu      24700    300
-embed    51000      0
-TOTAL   238100
+embed    51400      0
+TOTAL   238500
 ROOM       800

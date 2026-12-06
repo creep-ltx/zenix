@@ -13,6 +13,8 @@
 #include "xhci.h"
 #include "usb.h"
 
+/* (D67) the request's deadline has passed */
+#define xc_past(x) ((x)->deadline && (int)(xc_ticks() - (x)->deadline) > 0)
 #define TO_HALT         5               /* ticks: 16 ms by 5.4.1, with slack */
 #define TO_RESET        100             /* HCRST and CNR: 1 s */
 #define TO_CMD          300             /* a command (Address Device waits for the device): 3 s */
@@ -580,7 +582,7 @@ static int xc_control(struct xhci *x, unsigned sid, const unsigned char *setup, 
             break;
         if (x->dead)
             return -EIO;
-        if (xc_ticks() - t0 > TO_CTL) {
+        if (xc_ticks() - t0 > TO_CTL || xc_past(x)) {
             xc_log(x, "slot %u: request %02x %02x not answered in %u ms", sid, setup[0], setup[1], TO_CTL * 10);
             ep_recover(x, sid, 1, &s->ep0, 0);
             return -ETIMEDOUT;
@@ -627,8 +629,9 @@ static int xc_bulk(struct xhci *x, unsigned sid, int i, u32 buf, unsigned len)
             break;
         if (x->dead)
             return -EIO;
-        if (xc_ticks() - t0 > TO_BULK) {
-            xc_log(x, "slot %u: a bulk transfer of %u bytes not done in %u s", sid, len, TO_BULK / 100);
+        unsigned to = x->to_bulk ? x->to_bulk : TO_BULK;
+        if (xc_ticks() - t0 > to || xc_past(x)) {
+            xc_log(x, "slot %u: a bulk transfer of %u bytes not done in %u ms", sid, len, to * 10);
             e->busy = 0;
             ep_recover(x, sid, e->dci, &e->ring, 0);
             return -ETIMEDOUT;

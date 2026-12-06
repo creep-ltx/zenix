@@ -50,7 +50,7 @@ UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash ba
           head tail sort uniq cut tr tee seq basename dirname yes sleep true false env printenv which clear \
           whoami hostname id uptime cmp hexdump stat expr find xargs du \
           sed diff chmod ln readlink date less edit man gzip tar input beep dmesg dd login su passwd chown sha256sum printf \
-          tac rev nl fold paste comm expand mktemp realpath base64 md5sum cal time timeout kill pgrep watch tree mount umount mkfs_zenixfs fsck_zenixfs \
+          tac rev nl fold paste comm expand mktemp realpath base64 md5sum cal time timeout kill pgrep watch tree mount umount eject mkfs_zenixfs fsck_zenixfs \
           nice renice priotest reboot cu awk svctest useradd userdel gpasswd sudo zup sigtest ptytest gcontest dpytest zdesk term netstat nettest ifconfig route ping host telnet irc mail \
           rz cryptotest ssh ssh-keygen wget sntp zpkg sumi maki markdown ahiru ctop zine unlha zinstall conmirror screenprefs mouseprefs pidisplay files show ttf2font \
           play modplay lsusb lua make zld zas tcc zdb \
@@ -93,7 +93,7 @@ STACK_init := 4096
 # loop over data a user waits for; the throughput commands (cat, cp, grep, sort, sed, wc, ls, tar, gzip, less ...) stay
 # -O2. About a quarter of their code (audit 2026-11-23: the room the one-system command line takes on the demo floppy)
 COLDAPPS := mkdir rmdir ln echo pwd ps free uname uptime date clear kill dmesg sleep true false env hostname id whoami \
-            touch umount reboot ifconfig route ping host netstat df chmod stat which printf basename dirname readlink \
+            touch umount eject reboot ifconfig route ping host netstat df chmod stat which printf basename dirname readlink \
             expr pgrep tree cal time seq du find man mount login su passwd sync useradd userdel gpasswd conmirror lsusb \
             fdisk mkfs_zenixfs zinstall zup ssh-keygen screenprefs input beep zdb
 $(COLDAPPS:%=$(BUILD)/%.uo) $(COLDAPPS:%=$(BUILD)/%.po): UCFLAGS += -Os

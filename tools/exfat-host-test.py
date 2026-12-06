@@ -35,8 +35,19 @@ def check(name, ok, extra=""):
         print("FAIL", name, str(extra)[:1500], flush=True)
 
 
-def run(img, script, timeout=60):
-    e = dict(os.environ, HOSTDISK=img, HOSTDISK_RDONLY="1", HOSTDISK_COUNT="1", ASAN_OPTIONS="detect_leaks=0")
+def run(img, script, timeout=60, rw=False, env=None):
+    """the server on IMG with SCRIPT; the reading tests (D47) mount it -o ro on an image that must not change; RW: writable
+    (D67), ENV: more of the environment"""
+    e = dict(os.environ, HOSTDISK=img, HOSTDISK_COUNT="1", ASAN_OPTIONS="detect_leaks=0")
+    if not rw:
+        e["HOSTDISK_RDONLY"] = "1"
+        first, _, rest = script.partition("\n")
+        if first == "mount":
+            script = "mount ro\n" + rest
+        elif first.startswith("mount ") and first != "mount rw":
+            script = first + ",ro\n" + rest
+    if env:
+        e.update(env)
     r = subprocess.run([EXE], input=script.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=e, timeout=timeout)
     return r.returncode, r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
 
@@ -220,8 +231,8 @@ def main():
           all(ans(c) == c + " -> -30" for c in ("unlink", "rename", "chmod", "symlink", "link", "rmdir", "utimes", "chown")) and ans("mkdir") == "mkdir -> -30", lines)
     check("... mkdir of an existing name EEXIST, unlink of none ENOENT, readlink EINVAL", ans("mkdir", 1) == "mkdir -> -17" and ans("unlink", 1) == "unlink -> -2" and ans("readlink") == "readlink -> -22", lines)
     check("not found, not a directory, a directory for writing", ans("stat") == "stat -> -2" and ans("stat", 1) == "stat -> -20" and ans("ls") == "ls -> (0, -20)" and ans("open", 3) == "open -> -21", lines)
-    rc, out = run(img, "mount rw\nquit\n")
-    check("-o rw refused by the server", "-o rw is refused" in out and "mount -> bad option" in out, out)
+    rc, out = run(img, "mount rw\nquit\n", env={"HOSTDISK_CAPRO": "1"})
+    check("-o rw on a read-only device (a write-protected stick) refused by the server", "-o rw is refused" in out and "mount -> -1" in out, out)
     rc, out = run(img, "mount uid=5,gid=6,fmode=640,dmode=750\nstat /size1.bin\nstat /ro.txt\nstat /Mapp\nas 7 7\nopen /size1.bin r\nls /Mapp\n"
                        "as 7 6\nopen /size1.bin r\nls /Mapp\nas 5 1\nopen /ro.txt r\nquit\n")
     check("options: owner, group and modes", re.search(r"mode 100640 size 1 links 1 uid 5 gid 6", out) and re.search(r"mode 100440 ", out) and re.search(r"mode 40750 ", out), out)

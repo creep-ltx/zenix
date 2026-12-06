@@ -11,6 +11,7 @@
  *   sync | quit             FS_SYNC | FS_QUIT
  *   writes                  the sectors written to the image so far (hostdisk_writes)
  *   lsat DIR COOKIE         one FS_READDIR of DIR at COOKIE (a place a program's lseek could give)
+ *   lsino INO               (FAT family) every entry read through an inode already open: "lsino -> COUNT END"
  *   reads                   the read requests and the sectors read so far (FAT-family servers: DESIGN D47's speed check)
  *   cut N                   a power cut: only N more sectors reach the image, every later write fails
  *   as UID GID              later requests come from this user
@@ -410,6 +411,14 @@ int main(void)
             if (out) fclose(out);
             if (cmd[4]) req(FS_CLOSE, ino, 0, 0, 0);
             printf("%s -> %d %u\n", cmd, r, off);
+            continue;
+        }
+        else if (!strcmp(cmd, "lsino")) {                 /* lsino INO: every entry through an inode held open (D67: a
+                                                           * directory that grew while it was open) */
+            struct udirent e;
+            u32 cookie = 0, n = 0;
+            while ((r = req(FS_READDIR, num(a), cookie, (u32)&e, (u32)&cookie)) > 0) n++;
+            printf("lsino -> %u %d\n", n, r);
             continue;
         }
         else if (!strcmp(cmd, "lsat")) {                  /* lsat DIR COOKIE: one FS_READDIR at a cookie a program could seek to */

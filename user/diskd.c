@@ -88,8 +88,9 @@ static void cd_look(void)
     }
 }
 
-/* ---- a USB stick through the USB server (DESIGN D46, docs/d46-usb.md 3.5; kernel/diskproto.h): usb0, read-only. Both
- * ways by posts: diskd waits for usbd (at most 5 s a request), usbd never waits for diskd. ---- */
+/* ---- a USB stick through the USB server (DESIGN D46, docs/d46-usb.md 3.5; kernel/diskproto.h): usb0, read and (D67,
+ * docs/d67-usb-writes.md) written unless write-protected. Both ways by posts: diskd waits for usbd (at most 5 s a read,
+ * 10 s a write, 20 s a flush), usbd never waits for diskd. ---- */
 static int usb_port;                    /* usbd's port once it said hello, 0 before */
 static int usb_port_self;               /* our own port (the window, the wait) */
 static u32 usb_sectors, usb_max, usb_gen; /* the stick's size (0: none), the most a request may ask, its generation */
@@ -97,6 +98,8 @@ static u8 *usb_bounce;                  /* usbd's buffer the sectors are read in
 static char usb_label[32];
 static struct urec usb_win[UREC_N];     /* usbd's records (our window) */
 static u32 usb_in, usb_out, usb_news;   /* the last record taken; the last request posted; news to scan for */
+static u32 usb_rw_ok;                   /* (D67) the stick may be written (UR_ADD's UR_WRITABLE) */
+static u32 usb_late;                    /* (D67) a request whose answer did not come in time (its seq), 0: none */
 static int usb_res;
 static struct diskinfo usb_cands[8];    /* the stick's devices as its table was read (a rescan for df0 or cd0 does not
                                          * read the stick again), -1: read it at the next scan */
@@ -116,37 +119,58 @@ static void usb_take(u32 want)
             continue;
         }
         usb_in++;
+        if (r->kind == UR_DONE && usb_late && r->a == usb_late) usb_late = 0;   /* D67: a late answer, whenever it comes */
         if (r->kind == UR_DONE && r->a == want) usb_res = r->result;
         else if (r->kind == UR_ADD && r->unit == 0 && r->lba && r->count) {
             usb_sectors = r->lba; usb_max = r->count > 128 ? 128 : r->count;
             usb_bounce = (u8 *)r->a;
+            usb_rw_ok = (u32)r->result & UR_WRITABLE;
             memcpy(usb_label, (const void *)r->b, sizeof usb_label - 1);
-            usb_gen++; usb_news = 1; usb_nc = -1;
-        } else if (r->kind == UR_DEL && r->unit == 0) { usb_sectors = 0; usb_gen++; usb_news = 1; usb_nc = -1; }
+            if (!(r->result & UR_REFRESH)) usb_gen++;   /* D67: the same stick, its flags changed: mounts stay */
+            usb_news = 1; usb_nc = -1; usb_late = 0;
+        } else if (r->kind == UR_DEL && r->unit == 0) { usb_sectors = 0; usb_gen++; usb_news = 1; usb_nc = -1; usb_late = 0; }
     }
 }
-/* n sectors of usb0 from lba into buf -> 0, -EIO, -ENODEV */
-static int usb_read(u32 lba, u32 n, void *buf)
+/* wait at most T ticks for the answer to request WANT (in usb_res), while the stick stays the same */
+static void usb_wait(u32 want, u32 t)
 {
-    if (!usb_sectors) return -ENODEV;
-    struct urec q = { UR_READ, ++usb_out, 0, lba, n, 0, 0, 0 };
-    struct upost w = { (usb_out % UREC_N) * sizeof q, (u32)&q, sizeof q };
-    usb_res = USB_DONE_WAIT;
-    if (sys_post(POST_WRITE, usb_port, &w) < 0) { usb_sectors = 0; usb_news = 1; return -ENODEV; }
     u32 gen = usb_gen, t0 = sys_ticks();
-    while (usb_res == USB_DONE_WAIT && sys_ticks() - t0 < 500 && usb_gen == gen) {
+    usb_res = USB_DONE_WAIT;
+    while (usb_res == USB_DONE_WAIT && sys_ticks() - t0 < t && usb_gen == gen) {
         struct pollfd pf = { usb_port_self, POLLPORT | POLLRDBAND, 0 };
-        sys_evwait(&pf, 1, 50);
-        usb_take(usb_out);
+        usb_take(want);
+        if (usb_res == USB_DONE_WAIT) sys_evwait(&pf, 1, 20);
     }
+}
+/* KIND (UR_READ, UR_WRITE, UR_FLUSH) of n sectors of usb0 at lba, to or from buf -> 0, -EIO, -ENODEV, -EROFS. The
+ * request carries diskd's deadline (D67): usbd ends it by then. One not answered in time is -EIO, the stick kept (its
+ * mounts hold unwritten changes), and nothing more is asked, the bounce buffer not touched, until its late answer */
+static int usb_rw(u32 kind, u32 lba, u32 n, void *buf)
+{
+    u32 gen = usb_gen, lim = kind == UR_READ ? 500 : kind == UR_WRITE ? 1200 : 2000;
+    if (usb_late) {                                   /* the last one's answer first */
+        usb_wait(usb_late, 300);
+        if (usb_late && usb_res == USB_DONE_WAIT) return -EIO;
+        usb_late = 0;
+    }
+    struct upost w = { 0, 0, 0 };                     /* usbd is still the same live process (its DMA memory, where the
+                                                         * sectors go, is freed when it ends): a post of nothing taken */
+    if (!usb_sectors || usb_gen != gen || sys_post(POST_WRITE, usb_port, &w) < 0) { usb_sectors = 0; usb_news = 1; return -ENODEV; }
+    if (kind != UR_READ && !usb_rw_ok) return kind == UR_FLUSH ? 0 : -EROFS;   /* a write-protected stick: nothing to flush */
+    if (kind == UR_WRITE) memcpy(usb_bounce, buf, n * 512);     /* usbd sends them from there (it never reads ours) */
+    struct urec q = { kind, ++usb_out, 0, lba, n, 0, (sys_ticks() + lim) | 1, 0 };
+    w.off = (usb_out % UREC_N) * sizeof q; w.src = (u32)&q; w.len = sizeof q;
+    if (sys_post(POST_WRITE, usb_port, &w) < 0) { usb_sectors = 0; usb_news = 1; return -ENODEV; }
+    usb_wait(usb_out, lim + 100);
     if (usb_res == USB_DONE_WAIT) {
-        if (usb_gen == gen) { say("diskd: usb0: the USB server did not answer in 5 s: the stick is dropped\n"); usb_sectors = 0; usb_gen++; usb_news = 1; }
+        if (usb_gen == gen) { say("diskd: usb0: no answer from the USB server in %u s: the stick waits for it\n", lim / 100 + 1); usb_late = usb_out; }
         return -EIO;
     }
-    if (usb_res) return usb_res;
-    memcpy(buf, usb_bounce, n * 512);
+    if (usb_res) return usb_res == -ETIMEDOUT ? -EIO : usb_res;
+    if (kind == UR_READ) memcpy(buf, usb_bounce, n * 512);
     return 0;
 }
+#define usb_read(lba, n, buf) usb_rw(UR_READ, lba, n, buf)
 
 /* the scan's result before it is merged into the slots */
 static struct diskinfo cand[MAXDEV];
@@ -154,10 +178,11 @@ static int cfd[MAXDEV], ncand, dropped;
 static u8 cphys[MAXDEV];
 
 static void add(const char *name, const char *label, u32 start, u32 sectors, u32 dostype, u32 flags);
-/* the candidate just added is on the USB stick: read-only, its server's largest request */
+/* the candidate just added is on the USB stick: read-only when write-protected (D67: else flash that flushes), its
+ * server's largest request */
 static void usb_cand(void)
 {
-    if (ncand) { cphys[ncand - 1] = PH_USB; cand[ncand - 1].caps = DISKCAP_RO; cand[ncand - 1].maxsect = usb_max; }
+    if (ncand) { cphys[ncand - 1] = PH_USB; cand[ncand - 1].caps = usb_rw_ok ? DISKCAP_FLUSH | DISKCAP_FLASH : DISKCAP_RO; cand[ncand - 1].maxsect = usb_max; }
 }
 
 static void add(const char *name, const char *label, u32 start, u32 sectors, u32 dostype, u32 flags)
@@ -191,9 +216,13 @@ static void part_name(char *name, int n)
 }
 
 /* the partitions of an RDB that starts at sector "base" (inside "limit" sectors); returns 1 if there was one */
+/* add_rdb's table, or add_mbr's sector: never both at once (add_mbr reads its sector whole before it calls add_rdb);
+ * one buffer for the two saves 512 bytes of the resident disk server (D67 paid with it for the sticks' writes) */
+static union { struct rdb r; u8 sec[512]; } scanbuf;
 static int add_rdb(u32 base, u32 limit, int *count)
 {
-    static struct rdb r;
+    struct rdb *rp = &scanbuf.r;
+#define r (*rp)
     rd_base = base;
     int rc = rdb_read(disk_rd, &r);
     rd_base = 0;
@@ -211,6 +240,7 @@ static int add_rdb(u32 base, u32 limit, int *count)
     }
     if (r.noedit) say("diskd: note: the partition table: %s\n", r.noedit);
     return 1;
+#undef r
 }
 
 #define DT_RDB_IN_MBR 0x52444200u       /* 'RDB\0': MBR type 0x76, an Amiga RDB inside (Emu68's convention) */
@@ -224,13 +254,13 @@ static u32 le32(const u8 *p) { return p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | 
  * (a bare FAT volume also ends in 55 AA but has boot code where the table is). */
 static int add_mbr(int *count)
 {
-    static u8 sec[512];
+    u8 *sec = scanbuf.sec, boot[4];
     if (disk_rd(0, sec) || sec[510] != 0x55 || sec[511] != 0xAA) return 0;
     u32 st[4], len[4], ty[4], nused = 0;
     for (int i = 0; i < 4; i++) {
         const u8 *e = sec + 446 + 16 * i;
         if (e[0] != 0 && e[0] != 0x80) return 0;
-        ty[i] = e[4]; st[i] = le32(e + 8); len[i] = le32(e + 12);
+        ty[i] = e[4]; st[i] = le32(e + 8); len[i] = le32(e + 12); boot[i] = e[0] == 0x80;
         if (ty[i] == 0 || len[i] == 0) continue;
         if (st[i] == 0 || st[i] + len[i] < st[i] || st[i] + len[i] > rd_limit) return 0;
         nused++;
@@ -241,7 +271,7 @@ static int add_mbr(int *count)
         char name[16];
         part_name(name, ++*count);
         u32 dt = ty[i] == 0x83 ? DT_EXT2 : ty[i] == 0x76 ? DT_RDB_IN_MBR : DT_MBR | ty[i];
-        add(name, "", st[i], len[i], dt, sec[446 + 16 * i] == 0x80);
+        add(name, "", st[i], len[i], dt, boot[i]);
         if (*rd_dev == 'u') usb_cand();
         if (ty[i] == 0x76) add_rdb(st[i], len[i], count);
     }
@@ -311,7 +341,6 @@ static void scan(void)
         if (c < ncand) {
             u32 m = dev[s].mounted;
             dev[s] = cand[c]; dev[s].mounted = m; fdrive[s] = cfd[c]; phys[s] = cphys[c];
-            if (sgen[s] == ~0u) sgen[s] = usb_gen;     /* D46: a mount kept across a restart takes the stick seen there */
             taken[c] = 1;
         } else if (!dev[s].mounted) {
             used[s] = 0;
@@ -379,7 +408,9 @@ static int restore(void)
             dev[s].start = st; dev[s].sectors = sz; strcpy(dev[s].name, (const char *)p + 9);
             dev[s].mounted = alive(get32(p + 17)) ? get32(p + 17) : 0;
             fdrive[s] = p[0] >= 2 && p[0] < PH_CD ? p[0] - 2 : -1;
-            if (p[0] == PH_USB) sgen[s] = ~0u;          /* D46: until the server's first stick (scan) */
+            if (p[0] == PH_USB) sgen[s] = 0xFFFFFFFEu;  /* D67: stale, never a generation of this diskd (D46 let the first stick told take it over:
+                                                         * two sticks cannot be told apart, and a writable mount
+                                                         * would write its cache onto the other one) */
         }
     }
     fd_probe = rec[0];
@@ -473,10 +504,11 @@ static int handle(struct umsg *m)
         if (!(m->type == DISK_READ ? peer_wr(m, m->a[3], n * 512) : peer_rd(m, m->a[3], n * 512)))
             return -EFAULT;                                         /* D60: the client's buffer, asked for */
         if (phys[h] == PH_CD && dev[h].mounted == (u32)m->from && sgen[h] != cd_gen) return -ESTALE;  /* mounted on another disc */
-        if (phys[h] == PH_USB) {                                    /* D46: the stick, read-only, while it is the same */
+        if (phys[h] == PH_USB) {                                    /* D46: the stick while it is the same; D67: written */
             if (dev[h].mounted == (u32)m->from && sgen[h] != usb_gen) return -ESTALE;
             if (n == 0 || lba + n < lba || lba + n > dev[h].sectors || n > usb_max) return -EINVAL;
-            return m->type == DISK_WRITE ? -EROFS : usb_read(dev[h].start + lba, n, (void *)m->a[3]);
+            if (m->type == DISK_WRITE && blocked((int)h, lba, n, (u32)m->from)) return -EBUSY;
+            return usb_rw(m->type == DISK_WRITE ? UR_WRITE : UR_READ, dev[h].start + lba, n, (void *)m->a[3]);
         }
         if (n == 0 || lba + n < lba || lba + n > dev[h].sectors) return -EINVAL;
         if (phys[h] == PH_CD) {                                     /* D44: 2048-byte blocks, the sectors asked kept */
@@ -525,6 +557,8 @@ static int handle(struct umsg *m)
     }
     case DISK_FLUSH:
         if (m->a[0] >= MAXDEV || !used[m->a[0]]) return -EBADF;
+        if (phys[m->a[0]] == PH_USB)                                /* D67: the stick's own cache, while it is the same */
+            return dev[m->a[0]].mounted == (u32)m->from && sgen[m->a[0]] != usb_gen ? -ESTALE : usb_rw(UR_FLUSH, 0, 0, 0);
         if (phys[m->a[0]] != 0) return 0;                           /* RAM disk, floppy: nothing to flush */
         if (!(dev[m->a[0]].caps & DISKCAP_FLUSH)) return -EOPNOTSUPP;   /* this disk cannot promise it */
         return sys_blk_flush();

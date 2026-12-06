@@ -1,6 +1,6 @@
 # Command reference
 
-Zenix has 178 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
+Zenix has 179 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
 page in `docs/man/NAME.txt`; a few more pages are for names that start the same program (`gunzip`, `zcat`, `chgrp`,
 `more`, `pkill`, `ifup`, `ifdown`, `unlzx`). The pages use the exact format that Zenix's own `man` reads (plain text of at most 78 columns, a
 `NAME(section)` header, `NAME`, `SYNOPSIS`, `DESCRIPTION`, `OPTIONS`, `EXAMPLES`, `EXIT STATUS`, `SEE ALSO`); the
@@ -93,9 +93,10 @@ spot-checked against the code that day.
 | [ffsd](man/ffsd.txt) | not a command: an OFS or FFS mount's server (`/sbin/ffsd`, DESIGN D31), started by the kernel for `mount -t ffs`; its manual is mount's |
 | [zfsd](man/zfsd.txt) | not a command: a ZenixFS volume's server (`/sbin/zfsd`, DESIGN D19 step 1, D34), started by the kernel for `mount -t zenixfs`; built into the ZenixFS root's kernel |
 | [pfs3d](man/pfs3d.txt) | not a command: a PFS3 mount's server, read-only (`/sbin/pfs3d`, DESIGN D32), started by the kernel for `mount -t pfs3`; its manual is mount's |
-| [exfatd](man/exfatd.txt) | not a command: an exFAT mount's server (a USB stick), read-only (`/sbin/exfatd`, DESIGN D47), started by the kernel for `mount -t exfat`; its manual is mount's |
+| [exfatd](man/exfatd.txt) | not a command: an exFAT mount's server (a USB stick), read and write (`/sbin/exfatd`, DESIGN D47, D67), started by the kernel for `mount -t exfat`; its manual is mount's |
 | [iso9660d](man/iso9660d.txt) | not a command: an ISO 9660 mount's server (a CD-ROM), read-only (`/sbin/iso9660d`, DESIGN D44), started by the kernel for `mount -t iso9660`; its manual is mount's |
 | [mount](man/mount.txt), [umount](man/umount.txt) | mounting more than the root filesystem (its server is a service: the kernel's fsd, zfsd, or nfscd for a NAS's folder over NFS, DESIGN D23)|
+| [eject](man/eject.txt) | write everything out and unmount a disk (a USB stick: `eject`, `usb0` by default) and say when it is safe to remove (DESIGN D67) |
 
 ## The network
 | Command | Summary |
@@ -150,7 +151,7 @@ In the games package (`zpkg -S games`; roadmap block 7 item 7, "fun"; DESIGN D52
 
 ## Run on AmigaOS, not on Zenix
 [zenixboot](man/zenixboot.txt) starts Zenix from files on a hard disk, CF or SD card partition, so that no floppy is
-needed (not one of the 178 programs: it is an AmigaOS program on the AmigaDOS boot partition).
+needed (not one of the 179 programs: it is an AmigaOS program on the AmigaDOS boot partition).
 [bootmenu](man/bootmenu.txt) is the boot menu of a disk with AmigaOS and Zenix on it (the SD card of
 `tools/mkdualcard.sh`): it boots a chosen AmigaOS partition or runs zenixboot.
 

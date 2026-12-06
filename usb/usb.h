@@ -48,6 +48,8 @@ struct usb_dev {
     u32 sectors;                                /* its size in 512-byte sectors (at most 2^32 - 1) */
     char label[32];                             /* INQUIRY's vendor and product */
     unsigned errors;
+    unsigned char wp;                           /* (D67) write-protected: MODE SENSE's WP bit, or a write refused so */
+    unsigned char nosync;                       /* (D67) SYNCHRONIZE CACHE unknown to it: nothing to flush */
 };
 #define UK_OTHER        0
 #define UK_STORAGE      4

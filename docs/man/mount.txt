@@ -71,10 +71,12 @@ DESCRIPTION
                      clean mark, the free count or a date), every change
                      answers "read-only file system", df and stat work.
       force          mount writable a volume not marked clean.
-      rw, defaults, noauto: accepted. On a read-only device (a USB
-                     stick) rw is refused.
-    A FAT volume on a read-only device (usb0p1, a stick) is mounted
-    read-only by itself; mount asks for no -o ro there.
+      rw, defaults, noauto: accepted. On a read-only device (a
+                     write-protected USB stick) rw is refused.
+    A FAT volume on a read-only device (a write-protected stick) is
+    mounted read-only by itself, and mount says so ("is write-protected:
+    mounted read-only"); a USB stick that is not write-protected is
+    written as any disk (DESIGN D67; eject(8) before pulling it out).
     A wrong option stops the server: "did not start (see dmesg)".
     Refused, because FAT cannot hold them: ln and ln -s, chown to anyone
     else, chmod other than taking away or giving back the write bits
@@ -88,8 +90,9 @@ DESCRIPTION
     space back. The boot sector is never written. The volume is marked
     "not clean" while changes are being saved (FAT16 and FAT32; 5 seconds
     after the last one it is clean again), and such a volume, from a
-    power cut or from another system, is mounted read-only with a line
-    in dmesg; -o force mounts it writable and clears the mark at the
+    power cut or from another system, is mounted read-only, and mount
+    says so ("was not removed safely: mounted read-only. Check it on a
+    PC ..."); -o force mounts it writable and clears the mark at the
     next clean moment.
 
     OFS and FFS (DESIGN D31): AmigaDOS volumes, an RDB partition (also
@@ -151,16 +154,33 @@ DESCRIPTION
     mount says "no disc in cd0". A disc taken out or changed while
     mounted answers "stale file handle": umount, then mount the new one.
 
-    exFAT (DESIGN D47): a USB stick or card formatted exFAT, on a PC
-    partition (mount usb0p1 /mnt) or without a table (mount usb0 /mnt).
-    Only ever read: -o rw is refused, every change answers "read-only
-    file system". Names are UTF-8 for programs and UTF-16 on the disk;
-    case does not matter for Latin, Greek and Cyrillic letters. exFAT has
-    no owners or modes, so they come from the mount: uid=, gid= (default
-    root), fmode= (default 644: no program runs from the stick unless
-    the mount says so), dmode= (default 755); the read-only attribute
-    takes the write bits away. A volume marked dirty (pulled out without
-    being ejected) is read as it is, with a line in dmesg.
+    exFAT (DESIGN D47, D67): a USB stick or card formatted exFAT, on a PC
+    partition (mount usb0p1 /mnt) or without a table (mount usb0 /mnt),
+    read and written. Names are UTF-8 for programs and UTF-16 on the
+    disk; case does not matter for Latin, Greek and Cyrillic letters.
+    exFAT has no owners or modes, so they come from the mount: uid=, gid=
+    (default root), fmode= (default 644: no program runs from the stick
+    unless the mount says so), dmode= (default 755); the read-only
+    attribute takes the write bits away (chmod a-w sets it, u+w clears
+    it). Options: ro (not one sector written), rw (the default on a
+    writable device; refused on a write-protected one), force.
+    Changes are saved 3 seconds after the first change, at sync(1), at
+    umount and at eject(8), in an order that protects the other files
+    (data, the allocation bitmap, the FAT, the directory entries); a
+    power cut can at worst lose the last changes, leave space marked
+    used, or leave a file under both names of a rename. The volume is
+    marked dirty (exFAT's VolumeDirty) while changes may be on the way
+    and clean again 5 seconds after the last one. A stick that was
+    pulled out without being ejected (still marked dirty), or one with
+    media failures recorded, is mounted read-only, and mount says so:
+    "was not removed safely: mounted read-only. Check it on a PC
+    (Windows: the drive's Properties, Tools, Check; Linux: fsck.exfat),
+    or mount with -o force". -o force mounts it writable, but leaves the
+    mark set for the PC's check. Names a PC could not open are refused
+    ("invalid argument"): " * / : < > ? \ |, control characters, a name
+    ending in a dot or a space, Windows' device names (CON, PRN, AUX,
+    NUL, COM1-COM9, LPT1-LPT9). New files are written in one piece
+    (contiguous, as Windows writes them) while the free space allows.
 
     NFS (DESIGN D23): mount -t nfs nas:/volume1/zenix /nas puts a
     directory that a NAS or a Linux PC exports on dir (NFSv3 over TCP;
@@ -250,7 +270,8 @@ NOTES
     service is removed again.
     ZenixFS names longer than 63 bytes (possible on a volume written
     elsewhere) are not listed by ls; they can still be opened by name.
-    FAT: read-only on a read-only device (a USB stick); 512-byte sectors
+    FAT: read-only on a read-only device (a write-protected stick);
+    512-byte sectors
     only (others are refused by name); files below
     4 GB, the format's own limit; a write past the end writes zeros; times
     are stored as UTC with 2-second steps; access dates are never written;
@@ -284,8 +305,10 @@ NOTES
     is listed as its start, ~ and a number, which opens it; no audio CDs.
     An ISO 9660 mount needs /sbin/iso9660d on the root (the disktools
     package).
-    exFAT: read-only; a file of 4 GB or more is listed with the size
-    4294967295 and answers "file too large" (sizes are 32-bit); volumes
+    exFAT: a file of 4 GB or more is listed with the size 4294967295 and
+    answers "file too large" (sizes are 32-bit; it can still be removed
+    and renamed), and no file grows past 4 GB - 1; TexFAT volumes (two
+    FATs) are read-only; no fsck for exFAT on Zenix; volumes
     up to 2 TB; a name over 63 bytes of UTF-8 is listed as its start, ~
     and a number, which opens it; on a volume over 32 GB two files may
     show the same inode number in ls -i (never two open ones); a file
@@ -329,7 +352,7 @@ NOTES
     writes past it (the frozen-interface rule, CLAUDE.md).
 
 SEE ALSO
-    umount(8), nfscd(8), fatd(8), exfatd(8), ffsd(8), pfs3d(8), iso9660d(8),
-    fdisk(1),
+    umount(8), eject(8), nfscd(8), fatd(8), exfatd(8), ffsd(8), pfs3d(8),
+    iso9660d(8), fdisk(1),
     df(1), dmesg(1),
     mkfs.ext2(1), mkfs.zenixfs(1), boot(8)

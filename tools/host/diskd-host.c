@@ -48,7 +48,7 @@ static void swap(void *buf, u32 n) { u32 *w = buf; for (u32 i = 0; i < n * 128; 
 struct upostbuf { u32 addr, size; int from; };
 struct upost { u32 off, src, len; };
 #define USBPORT 77
-static int usbfd = -1, usb_dead, usb_fail, usb_other, usb_reads, usb_late, usb_waits;
+static int usbfd = -1, usb_dead, usb_fail, usb_other, usb_reads, usb_slow, usb_waits, usb_writes, usb_flushes, usb_wp, usb_ended;
 static struct urec pending;             /* a request whose answer is held back (usb late) */
 static int npending;
 static u32 usb_nsec, usb_seq;
@@ -67,9 +67,10 @@ int sys_post(int op, int port, void *arg)
     if (op == POST_BUF) { const struct upostbuf *b = arg; if (b->from != USBPORT) return -1; dwin = (struct urec *)b->addr; return 0; }
     if (op != POST_WRITE || port != USBPORT || !dwin) return -104;
     const struct upost *w = arg;
+    if (!w->len) return usb_ended ? -104 : 0;               /* D67: diskd's "is usbd alive" before it copies */
     const struct urec *q = (const struct urec *)w->src;
-    if (q->kind != UR_READ || usb_dead) return 0;               /* a dead server takes the post and never answers */
-    if (usb_late) { pending = *q; npending = 1; usb_waits = 0; return 0; }
+    if ((q->kind != UR_READ && q->kind != UR_WRITE && q->kind != UR_FLUSH) || usb_dead) return 0;   /* a dead server takes the post and never answers */
+    if (usb_slow) { pending = *q; npending = 1; usb_waits = 0; return 0; }
     return usb_answer(q);
 }
 static int usb_answer(const struct urec *q)
@@ -77,8 +78,11 @@ static int usb_answer(const struct urec *q)
     usb_reads++;
     int res = 0;
     if (usb_fail) { usb_fail--; res = -5; }
-    else if (q->unit || q->count > 128 || q->lba + q->count > usb_nsec ||
-             pread(usbfd, bounce, q->count * 512, (off_t)q->lba * 512) != (ssize_t)(q->count * 512)) res = -5;
+    else if (q->kind == UR_FLUSH) usb_flushes++;                /* D67 */
+    else if (q->kind == UR_WRITE && usb_wp) res = -30;          /* D67: the stick refused it (DATA PROTECT) */
+    else if (q->unit || q->count > 128 || q->lba + q->count > usb_nsec) res = -5;
+    else if (q->kind == UR_WRITE) { usb_writes++; if (pwrite(usbfd, bounce, q->count * 512, (off_t)q->lba * 512) != (ssize_t)(q->count * 512)) res = -5; }
+    else if (pread(usbfd, bounce, q->count * 512, (off_t)q->lba * 512) != (ssize_t)(q->count * 512)) res = -5;
     /* the bytes as they are on the stick (no swap as sys_blk_read's): the tables read from it here are MBRs, read bytewise */
     to_diskd((struct urec){ UR_DONE, 0, 0, 0, 0, res, q->seq, 0 });
     return 0;
@@ -87,7 +91,7 @@ int sys_peer(void *m, int op, void *arg) { (void)m; return op == PEER_PORT && (i
 int sys_evwait(struct pollfd *f, u32 n, int ticks)
 {
     (void)f; (void)n; (void)ticks;
-    if (npending && ++usb_waits >= usb_late) { npending = 0; usb_answer(&pending); }
+    if (npending && ++usb_waits >= usb_slow) { npending = 0; usb_answer(&pending); }
     return 1;
 }
 static int port_find(const char *name) { return !strcmp(name, "usb") ? USBPORT : 1; }
@@ -163,6 +167,12 @@ int sys_atapi(void *qv)
 int sys_svc_save(const void *buf, u32 n) { if (n > sizeof saved) return -7; memcpy(saved, buf, n); nsaved = n; return 0; }
 int sys_svc_load(void *buf, u32 n) { if (n > nsaved) n = nsaved; memcpy(buf, saved, n); return (int)n; }
 
+/* D60's asked-for client memory (libz): on the host every buffer is the test's own */
+static int peer_str(struct umsg *m, u32 a, u32 max) { (void)m; (void)a; (void)max; return 1; }
+static int peer_rd(struct umsg *m, u32 a, u32 n) { (void)m; (void)a; (void)n; return 1; }
+static int peer_wr(struct umsg *m, u32 a, u32 n) { (void)m; (void)a; (void)n; return 1; }
+static int prot_full(void) { return 0; }
+static int sys_blk_ramrw(u32 lba, u32 n, void *buf, int w) { (void)lba; (void)n; (void)buf; (void)w; return -1; }
 #define main diskd_main
 #include "../../user/diskd.c"
 #undef main
@@ -184,7 +194,7 @@ int main(void)
     const char *cp = getenv("HOSTCD");
     if (cp && (cdfd = open(cp, O_RDONLY)) >= 0) { struct stat cs; fstat(cdfd, &cs); cd_blocks = (u32)(cs.st_size / 2048); cd_ua = 1; }
     const char *up = getenv("HOSTUSB");
-    if (up && (usbfd = open(up, O_RDONLY)) >= 0) { struct stat us; fstat(usbfd, &us); usb_nsec = (u32)(us.st_size / 512); }
+    if (up && (usbfd = open(up, O_RDWR)) >= 0) { struct stat us; fstat(usbfd, &us); usb_nsec = (u32)(us.st_size / 512); }
     const char *p = getenv("HOSTDISK");
     if (!p || (fd = open(p, O_RDWR)) < 0) { fprintf(stderr, "set HOSTDISK\n"); return 9; }
     struct stat st; fstat(fd, &st); nsec = (u32)(st.st_size / 512);
@@ -235,12 +245,21 @@ int main(void)
                 usb_seq = 0;
                 r = req(DISK_USBHELLO, USBPORT, 0, 0, 0, 2);
             } else if (!strcmp(a, "add")) { to_diskd((struct urec){ UR_ADD, 0, 0, usb_nsec, 128, 0, (u32)bounce, (u32)label }); usb_loop(); }
+            else if (!strcmp(a, "addrw")) { to_diskd((struct urec){ UR_ADD, 0, 0, usb_nsec, 128, UR_WRITABLE, (u32)bounce, (u32)label }); usb_loop(); }   /* D67 */
+            else if (!strcmp(a, "writes")) r = usb_writes;
+            else if (!strcmp(a, "flushes")) r = usb_flushes;
+            else if (!strcmp(a, "wp")) usb_wp = atoi(b);
+            else if (!strcmp(a, "ended")) usb_ended = atoi(b);
+            else if (!strcmp(a, "deliver")) {             /* (D67) a held answer arrives between requests */
+                if (npending) { npending = 0; usb_answer(&pending); }
+                usb_loop();
+            }
             else if (!strcmp(a, "del")) { to_diskd((struct urec){ UR_DEL, 0, 0, 0, 0, 0, 0, 0 }); usb_loop(); }
             else if (!strcmp(a, "dead")) usb_dead = 1;
             else if (!strcmp(a, "alive")) usb_dead = 0;
             else if (!strcmp(a, "fail")) usb_fail = atoi(b);
             else if (!strcmp(a, "reads")) r = usb_reads;
-            else if (!strcmp(a, "late")) usb_late = atoi(b);
+            else if (!strcmp(a, "late")) usb_slow = atoi(b);
             else if (!strcmp(a, "flood")) {
                 for (int k = 0; k < atoi(b); k++)
                     to_diskd((struct urec){ k & 1 ? UR_ADD : UR_DEL, 0, 0, usb_nsec, 128, 0, (u32)bounce, (u32)label });

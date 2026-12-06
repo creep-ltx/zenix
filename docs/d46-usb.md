@@ -414,7 +414,9 @@ Open: none for U1 and U3. For U4 (writes): which stick may be written to in a te
 2. **U3:** mass storage read-only and diskd's `usb0`. Real run: steps 3-5. (U1 and U3 are built together on branch
    `usb`, 2026-11-12, as the main session asked.)
 3. **exFAT** (section 10), read-only: built as D47 (docs/d47-exfat.md, branch `exfat`, 2026-11-13).
-4. **U4:** writes (WRITE (10), SYNCHRONIZE CACHE, diskd's `DISK_WRITE` and `DISK_FLUSH` for `usb0`). Then the daemon
+4. **U4:** writes (WRITE (10), SYNCHRONIZE CACHE, diskd's `DISK_WRITE` and `DISK_FLUSH` for `usb0`): built as D67
+   (docs/d67-usb-writes.md, branch `usbwrite`, 2026-12-06, with exFAT writes and `eject`), before U3's real run, at the
+   partner's approval of 2026-12-06; the daemon line stays commented until U3 has run on the real machine. Then the daemon
    line on by default on the PiStorm's images.
 5. Later, when wanted: hubs, keyboards and mice (revision 1's design, a51ea90), UAS, an Amiga USB card.
 

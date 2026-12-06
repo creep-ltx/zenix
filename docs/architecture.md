@@ -372,12 +372,20 @@ polls the controller (no interrupt): `usb/xhci-core.c` (the controller: rings, c
 bulk transfers, the root port; its register and DMA memory access, clock, cache calls and log from the includer) and
 `usb/core.c` (the root ports, enumeration, bulk-only transport and SCSI for one USB stick), both also compiled on the
 PC against `tools/xhci-model.h`. The stick reaches the filesystems through diskd as `usb0` and its partitions,
-read-only: usbd calls `DISK_USBHELLO` once (and again when its once-a-second empty post finds no window: a diskd that
+read and (D67) written unless write-protected: usbd calls `DISK_USBHELLO` once (and again when its once-a-second empty post finds no window: a diskd that
 started again), then both servers post `struct urec` records into each other's windows (`kernel/diskproto.h`); diskd
 keeps its one-trap `replyrecv` loop and looks at the window each time it wakes, usbd waking it after news with a
 `DISK_LIST` past the end; diskd waits for usbd's answer at most 5 s and copies the sectors out of usbd's bounce
 buffer; usbd never waits for diskd but at the hello and that wake, when diskd's waits for it are answered first. On a machine without the controller usbd answers -ENODEV and stops with status 0. Its
 protocol (`usb/usbproto.h`), the limits and the first run on a real PiStorm: docs/d46-usb.md, docs/man/usbd.txt.
+**Writes (D67, docs/d67-usb-writes.md):** diskd copies a write's sectors into the bounce buffer (after a post of nothing
+shows usbd still lives) and posts `UR_WRITE`; `DISK_FLUSH` posts `UR_FLUSH` (SYNCHRONIZE CACHE, sent only to a stick
+whose Caching page says WCE); every request carries diskd's deadline in `a` (5 s a read, 12 s a write, 20 s a flush)
+and usbd caps every wait inside it by that; a request not answered in time is -EIO with the stick kept, and the next
+waits for its late answer. `UR_ADD`'s `result` carries `UR_WRITABLE` (MODE SENSE's WP bit clear) and `UR_REFRESH` (the
+same stick, its flags changed: found write-protected by a refused write); a writable stick's devices are
+`DISKCAP_FLUSH | DISKCAP_FLASH`, a write-protected one's `DISKCAP_RO`. A stick mount kept across a restart of diskd is
+stale.
 
 ### Mouse and joystick (`kernel/input.c`)
 
@@ -1164,7 +1172,7 @@ sys_call(port, &msg)   -> blocks until the server replies, returns msg.result
 ### diskd - the disk server (`user/diskd.c`, port `disk`)
 Owns the hardware through privileged raw-sector syscalls (`blk_read/blk_write/blk_size/blk_ram`, only for
 processes flagged `priv`). Reads the Amiga **RDB** partition table (`RDSK`/`PART` blocks, DosEnvec geometry) and
-serves named devices: `ide0` (the whole disk - IDE or the Pi SD card), `ide0p1`, `ide0p2`... (the partitions of an RDB, else of a PC MBR: type 0x83 = ext2, type 0x76 = an RDB inside, others listed and never mounted), `ram0` for the boot RAM disk, `cd0` for an ATAPI CD drive (D44: always listed when the kernel found one, with the disc's size or 0 sectors; read-only, `DISKCAP_RO`, writes `-EROFS`; 512-byte sectors over the disc's 2048-byte blocks, any run read exactly through `SYS_atapi`'s kept window; an open looks at the disc again, waiting up to 10 s for a drive becoming ready; a UNIT ATTENTION or no medium raises a generation, and the server that mounted it before answers `-ESTALE`; at most 128 sectors a request), and `usb0`, `usb0p1`, ... for a USB stick through the USB server (D46: read-only, 128 sectors a request, both ways by posts, a pulled stick's mount -ESTALE; above, "USB"). Handles are
+serves named devices: `ide0` (the whole disk - IDE or the Pi SD card), `ide0p1`, `ide0p2`... (the partitions of an RDB, else of a PC MBR: type 0x83 = ext2, type 0x76 = an RDB inside, others listed and never mounted), `ram0` for the boot RAM disk, `cd0` for an ATAPI CD drive (D44: always listed when the kernel found one, with the disc's size or 0 sectors; read-only, `DISKCAP_RO`, writes `-EROFS`; 512-byte sectors over the disc's 2048-byte blocks, any run read exactly through `SYS_atapi`'s kept window; an open looks at the disc again, waiting up to 10 s for a drive becoming ready; a UNIT ATTENTION or no medium raises a generation, and the server that mounted it before answers `-ESTALE`; at most 128 sectors a request), and `usb0`, `usb0p1`, ... for a USB stick through the USB server (D46, D67: written unless write-protected, 128 sectors a request, both ways by posts, a pulled stick's mount -ESTALE; above, "USB"). Handles are
 confined to their partition (LBAs are partition-relative). RDB partitions are placed by their own DosEnvec geometry
 (`user/rdb.h`). A handle is a device's slot, kept across rescans (same sectors, same medium), so a mounted server's handle
 never moves. Devices that share sectors overlap (the whole disk and its partitions, a 0x76 container and the RDB inside,
@@ -1292,14 +1300,18 @@ object's directory record (a directory's: its `.` record), so it needs no table 
 directory blocks and a window of 8 file blocks for small reads; whole blocks straight into the caller's buffer. The
 rules, the format and the damage checks are in `docs/d44-cd.md`.
 
-### exfatd - an exFAT mount's server (`user/exfatd.c`, port `fs.DEVICE`, DESIGN D47)
+### exfatd - an exFAT mount's server (`user/exfatd.c`, port `fs.DEVICE`, DESIGN D47, D67)
 `mount -t exfat DEV DIR` (or any device whose boot sector says `EXFAT   `: a partition of MBR type 07, a stick without
 a table) registers `fs.DEV` -> `/sbin/exfatd DEV -id START,SIZE [-o OPTIONS]` at nice -10 (a file service, D11 6.4). One
-file, one process per mount, the protocol of `kernel/fsproto.h`; exFAT has no links. Only reads: nothing but `DISK_READ`
-reaches the disk. The boot region (or its backup) and every entry set's checksum are checked before use; nothing of the
-FAT or the bitmap is loaded whole: a cache of 16 FAT and directory sectors and a window of 16 file sectors, whole
-sectors straight into the caller's buffer in runs of contiguous clusters (a 64 KB read of a contiguous file is one
-request). Names through `user/utf16name.h`, shared with fatd. Inode numbers and the table of open objects as fatd's; a
+file, one process per mount, the protocol of `kernel/fsproto.h`; exFAT has no links. Reads and (D67) writes; `-o ro`, a
+write-protected device, a volume left dirty (without `-o force`) and TexFAT are read-only. The boot region (or its
+backup) and every entry set's checksum are checked before use; nothing of the FAT or the bitmap is loaded whole: a
+cache of 24 bitmap, FAT, directory and partial data sectors (each with its kind, written out in the order data,
+bitmap, FAT, entries, a flush between) and a window of 16 file sectors, whole sectors straight between the caller's
+buffer and the disk in runs of contiguous clusters (a 64 KB read of a contiguous file is one request). The commit
+(3 s after the first change, sync, umount), the frees after the entries that named them, VolumeDirty in the main boot
+sector while changes may be on the way, the timer loop and the restart rule are fatd's; `FS_HEALTH` says why a mount
+is read-only (`FSH_DIRTY`, `FSH_WPROT`), for mount. Names through `user/utf16name.h`, shared with fatd. Inode numbers and the table of open objects as fatd's; a
 file of 4 GB or more is listed with its size capped and answers `EFBIG`. The rules and the format are in
 `docs/d47-exfat.md`.
 

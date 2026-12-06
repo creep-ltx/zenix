@@ -1,0 +1,47 @@
+EJECT(8)			Zenix manual
+
+NAME
+    eject - write everything out so that a disk can be removed
+
+SYNOPSIS
+    eject [--color[=WHEN]] [device]
+
+DESCRIPTION
+    Makes device (usb0, the USB stick, when none is given) safe to pull
+    out (DESIGN D67, docs/d67-usb-writes.md). Every filesystem mounted on
+    the device or on one of its partitions (usb0p1, usb0p2, ...) is
+    written out first (its server's sync: the changes still waiting and
+    the clean mark, so the PC finds the volume clean), then unmounted;
+    then the device itself is told to put its own write cache on the
+    medium. Only when every step worked does it say
+
+      usb0: everything is written; it is safe to remove
+
+    and end with status 0. Otherwise it says what failed (a mount that
+    is busy, a volume that could not be written, a flush that failed)
+    and that the device is not safe to remove.
+    A partition can be named on its own (eject ide0p1): only its mount
+    goes. A device with nothing mounted is flushed and said safe.
+
+OPTIONS
+    --color[=WHEN]  the "safe to remove" line in the ok colour (D64):
+                    always, never or auto (the default: a terminal).
+    --help, --version
+
+EXIT STATUS
+    0 safe to remove; 1 not (no such device, no USB stick, a mount
+    busy, something could not be written, not root); 2 usage.
+
+NOTES
+    Only root may eject (as umount(8)). The device that holds / cannot
+    be ejected. Nothing stops a new mount of the device after eject:
+    pull it out, or mount it again. The stick is not told to stop
+    (START STOP UNIT) and eject cd0 does not open the drive's tray.
+    A stick pulled out without eject is mounted read-only the next time,
+    with a line saying to check it on a PC.
+
+EXAMPLES
+    mount usb0p1 /mnt; cp report.txt /mnt; eject
+
+SEE ALSO
+    mount(8), umount(8), usbd(8), lsusb(1), exfatd(8), fatd(8)

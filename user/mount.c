@@ -104,9 +104,9 @@ static int mount_one(const char *dev, const char *dir, const char *type, const c
     int f = a || p3 || iso || ex || !strcmp(type, "fat");           /* f: a server with options */
     if (opts && !f && !fsck) { dprintf(1, "mount: -o is for FAT, exFAT, FFS, PFS3, ISO 9660 and NFS mounts only\n"); return 1; }
     if (!z && !f && strcmp(type, "ext2")) { dprintf(1, "mount: unknown type %s (ext2, zenixfs, fat, exfat, ffs, pfs3, iso9660 or nfs)\n", type); return 1; }
-    if ((p3 || iso || ex) && opt_has(opts, "rw")) { dprintf(1, "mount: %s volumes are read-only on Zenix: -o rw is refused\n", p3 ? "PFS3" : iso ? "ISO 9660" : "exFAT"); return 1; }
+    if ((p3 || iso) && opt_has(opts, "rw")) { dprintf(1, "mount: %s volumes are read-only on Zenix: -o rw is refused\n", p3 ? "PFS3" : "ISO 9660"); return 1; }
     if ((di.caps & DISKCAP_RO) && !iso && !ex && strcmp(type, "fat")) { dprintf(1, "mount: %s is read-only: only -t iso9660, -t exfat or -t fat for it\n", dev); return 1; }
-    if ((di.caps & DISKCAP_RO) && !strcmp(type, "fat") && opt_has(opts, "rw")) { dprintf(1, "mount: %s is a read-only device: -o rw is refused (FAT is mounted read-only there)\n", dev); return 1; }
+    if ((di.caps & DISKCAP_RO) && (ex || !strcmp(type, "fat")) && opt_has(opts, "rw")) { dprintf(1, "mount: %s is a read-only device (write-protected?): -o rw is refused\n", dev); return 1; }
     strcpy(pname, "fs."); strncpy(pname + 3, dev, 12); pname[15] = 0;
     for (u32 i = 0; sys_mountinfo(i, &mi) == 0; i++)
         if (!strcmp(mi.port, pname)) { dprintf(1, "mount: %s is already mounted on %s\n", dev, mi.path); return 1; }
@@ -145,6 +145,19 @@ static int mount_one(const char *dev, const char *dir, const char *type, const c
         else dprintf(1, "mount: cannot mount %s on %s: %s\n", dev, dir, zwhy("refused (is it an existing directory, not already a mount point? are you root?)"));
         sys_svc_remove(pname);                             /* a failed mount leaves no service behind */
         return 1;
+    }
+    if ((ex || !strcmp(type, "fat")) && !opt_has(opts, "ro")) {     /* D67: why a stick was mounted read-only, said here */
+        struct umsg q;
+        memset(&q, 0, sizeof q);
+        q.type = FS_HEALTH;
+        int pp = sys_port_find(pname), h = pp < 0 ? -1 : sys_call(pp, &q);
+        if (h > 0 && (h & 1)) {
+            if (h & FSH_WPROT) dprintf(1, "mount: %s is write-protected: mounted read-only\n", dev);
+            else if (h & FSH_DIRTY)
+                dprintf(1, "mount: %s was not removed safely: mounted read-only. Check it on a PC (Windows: the drive's Properties, "
+                           "Tools, Check; Linux: %s), or mount with -o force\n", dev, ex ? "fsck.exfat" : "fsck.fat");
+            else dprintf(1, "mount: %s: mounted read-only (dmesg says why)\n", dev);
+        }
     }
     return 0;
 }

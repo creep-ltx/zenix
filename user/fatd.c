@@ -12,6 +12,7 @@ typedef unsigned short u16;
 #include "diskcall.h"
 #include "volid.h"
 #include "utf16name.h"
+#include "fattime.h"
 
 /* fatd DEVICE -id START,SIZE [-o OPTIONS]: the FAT filesystem server (FAT12, FAT16, FAT32, long names), a file service
  * started by mount(8) as fs.DEVICE. The decisions and why: docs/d30-fat.md. In short:
@@ -47,6 +48,7 @@ static int mirror = 1;
 /* options */
 static u32 m_uid, m_gid, m_fmode = 0644, m_dmode = 0755;
 static int readonly, force, want_rw;
+static int health;                     /* (D67) FS_HEALTH's FSH_DIRTY, FSH_WPROT: why it is read-only */
 /* state */
 static u32 free_cnt = 0xFFFFFFFFu, next_free = 2;
 static int marked, dirty, info_dirty;
@@ -546,17 +548,6 @@ static u32 fat_to_unix(u32 d, u32 t)
     if (m < 1 || m > 12 || !day) return 0;
     u32 days = (u32)zdays((int)y, (int)m, (int)day);
     return days * 86400 + (t >> 11) * 3600 + ((t >> 5) & 63) * 60 + (t & 31) * 2;
-}
-static void unix_to_fat(u32 now, u32 *d, u32 *t)
-{
-    if (now < 315532800u) { *d = 0x21; *t = 0; return; }   /* before 1980: the format's first day */
-    struct zdt z;
-    zdate(now, &z);
-    u32 y = (u32)z.year, m = (u32)z.mon, day = (u32)z.day;
-    if (y > 2107) { *d = 0xFF9F; *t = 0xBF7D; return; }
-    *d = (y - 1980) << 9 | m << 5 | day;
-    u32 s = now % 86400;
-    *t = (s / 3600) << 11 | ((s / 60) % 60) << 5 | (s % 60) / 2;
 }
 static void stamp(u8 *e, u32 now)
 {
@@ -1429,6 +1420,8 @@ static int handle1(struct umsg *m)
         strcpy(fi->type, "fat");
         return (int)ROOT;
     }
+    case FS_HEALTH:                               /* (D67) read-only, and why: mount says it */
+        return (readonly ? 1 : 0) | health;
     case FS_QUIT:
         quitting = 1;
         return 0;
@@ -1523,7 +1516,7 @@ static int try_mount(const char *name, int restart)
     if (!(di.caps & (DISKCAP_FLUSH | DISKCAP_RAM)) && !(di.caps & DISKCAP_RO))
         why("the disk cannot flush its write cache: a power cut may damage the volume if the disk reorders writes");
     if ((di.caps & DISKCAP_RO) && want_rw) { why("is on a read-only device: -o rw is refused"); goto no; }
-    if (di.caps & DISKCAP_RO) readonly = 1;       /* a read-only device (a USB stick, D46): nothing is ever written (D30) */
+    if (di.caps & DISKCAP_RO) readonly = 1, health |= FSH_WPROT;  /* a read-only device (a write-protected stick, D46, D67): nothing is ever written (D30) */
     total_secs = di.sectors;
     if (dio(DISK_READ, 0, 1, b)) return why("cannot read the boot sector");
     if (check_bpb(b, di.sectors)) goto no;
@@ -1535,6 +1528,7 @@ static int try_mount(const char *name, int restart)
     if (unclean && !force && !readonly) {
         why("was not unmounted cleanly: mounted read-only. Check it with fsck.fat on another computer, or mount with -o force");
         readonly = 1;
+        health |= FSH_DIRTY;
     }
     if (unclean && !readonly) {
         why("was not unmounted cleanly: mounted writable (-o force)");

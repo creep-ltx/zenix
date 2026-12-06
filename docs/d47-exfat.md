@@ -198,8 +198,8 @@ PC finds it). A file open across a restart of the server is stale until closed.
 
 ## 8. Not done
 
-Writing (a later item, after the stick has been read right on the real machine; it would need the bitmap, the FAT,
-the checksums and the dirty mark kept in step, spec 8.1); the up-case table's full case folding; TexFAT's
+Writing: built as D67 (docs/d67-usb-writes.md, 2026-12-06), at the partner's approval of 2026-12-06, before the real
+stick was read (sections 2.1 and 5 here are D67's read-only mode now); the up-case table's full case folding; TexFAT's
 transactions (a second FAT is only read when it is the active one); showing the volume label (`fsinfo` has no field
 for it).
 

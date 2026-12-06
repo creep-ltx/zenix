@@ -63,11 +63,16 @@ struct urec {
     unsigned seq;               /* this record's number in its window */
     unsigned unit;              /* the USB disk: 0 (usb0) */
     unsigned lba, count;        /* UR_READ: sectors; UR_ADD: the size in 512-byte sectors and the most a request may ask */
-    int result;            /* UR_DONE: 0, or -errno */
-    unsigned a, b;              /* UR_DONE: a the request's seq; UR_ADD: a the bounce buffer, b its 32-byte label */
+    int result;            /* UR_DONE: 0, or -errno; UR_ADD (D67): UR_WRITABLE when the stick may be written */
+    unsigned a, b;              /* UR_DONE: a the request's seq; UR_ADD: a the bounce buffer, b its 32-byte label;
+                                 * (D67) UR_READ, UR_WRITE, UR_FLUSH: a diskd's deadline (sys_ticks), 0: none */
 };
 #define UREC_N   8
 #define UR_READ  1
+#define UR_WRITE 2          /* (D67) lba, count: the sectors diskd copied into the bounce buffer, to the stick */
+#define UR_FLUSH 3          /* (D67) the stick's own write cache onto its flash (SYNCHRONIZE CACHE) */
 #define UR_DONE  16
 #define UR_ADD   17
 #define UR_DEL   18
+#define UR_WRITABLE 1      /* (D67) UR_ADD's result: not write-protected (0, an old usbd's: read-only) */
+#define UR_REFRESH  2      /* (D67) UR_ADD's result: the same stick told again, its flags changed: the generation kept */

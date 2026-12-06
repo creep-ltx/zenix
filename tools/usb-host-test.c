@@ -119,6 +119,20 @@ static int same_as_image(int fd, u32 lba, u32 n)
     return !memcmp(got, want, n * 512);
 }
 
+/* D67: n sectors of a pattern (SEED) written at lba through usbd, then the image file compared with them */
+static int write_lands(int fd, u32 lba, u32 n, unsigned seed)
+{
+    struct usb_dev *d = stick();
+    static unsigned char buf[65536], got[65536];
+    for (u32 i = 0; i < n * 512; i++) buf[i] = (unsigned char)(seed * 31 + i * 7 + (i >> 9));
+    if (!d) return -100;
+    dm_wr(X.bounce, buf, n * 512);
+    int r = msc_write(&U, d, lba, n);
+    if (r) return r;
+    if (pread(fd, got, n * 512, (off_t)lba * 512) != (ssize_t)(n * 512)) return -101;
+    return memcmp(got, buf, n * 512) ? -102 : 0;
+}
+
 static void new_stick(struct mdev *st, int speed, int fd, off_t isz)
 {
     mdev_init(st, "stick", MD_MSC, speed, 0x1b1c, 0x1a0e);
@@ -164,13 +178,14 @@ int main(int argc, char **argv)
     check("a window too small for its registers: refused", xc_probe(&X) == -ENODEV);
 
     /* ---- U3: a stick on the root port, backed by the image file ---- */
-    int fd = img ? open(img, O_RDONLY) : -1;
+    int fd = img ? open(img, O_RDWR) : -1;
     off_t isz = fd >= 0 ? lseek(fd, 0, SEEK_END) : 0;
     check("the stick's image file (tools/usb-host-test.sh makes it)", fd >= 0 && isz >= 512 * 4096);
     if (fd < 0) { printf("FAILED: no image\n"); return 1; }
     boot(2, 32);
     new_stick(&st, 3, fd, isz);
     st.not_ready = 2;
+    st.wce = 1;                         /* D67: a write cache (MODE SENSE's Caching page): flushes are sent */
     model_attach(1, &st);
     run(5);
     check("plugged in: nothing before 100 ms of settling (USB 2.0 7.1.7.3)", !stick() && st.addressed == 0);
@@ -227,6 +242,39 @@ int main(int argc, char **argv)
     for (int k = 0; k < 9; k++) ok &= same_as_image(fd, (u32)(400 + 3 * k), (u32)(1 + k));
     check("after every recovery the data toggles agree: nine reads of odd sizes in a row, no packet thrown away",
           ok && st.dropped == 0);
+    /* ---- D67: writes ---- */
+    check("MODE SENSE: the stick is writable and has a write cache, said", d && !d->wp && !d->nosync && logged("writable") && logged("write cache"));
+    ok = 1;
+    for (u32 k = 0; k < 6; k++) ok &= write_lands(fd, 1000 + 130 * k, k == 5 ? 128 : 1 + 25 * k, k) == 0;
+    check("writes of 1 to 128 sectors (WRITE (10) with its data stage): in the image, byte for byte", ok && M.faults == 0);
+    check("... and read back through usbd the same", same_as_image(fd, 1000, 128) && same_as_image(fd, 1650, 128));
+    check("writes past the end or of more than 128 sectors refused (-EINVAL)",
+          d && msc_write(&U, d, st.sectors - 1, 2) == -EINVAL && msc_write(&U, d, 0, 129) == -EINVAL);
+    check("SYNCHRONIZE CACHE: sent, answered", d && msc_sync(&U, d) == 0 && st.syncs == 1);
+    st.write_fail = 1;
+    check("a write that fails once (WRITE ERROR): sent again, the right bytes", write_lands(fd, 3000, 16, 9) == 0 && st.write_fail == 0);
+    st.write_fail = 5;
+    check("a write that keeps failing: -EIO after three tries, said", write_lands(fd, 3000, 16, 10) == -EIO && logged("could not be written"));
+    st.write_fail = 0;
+    st.stall_out = 1;
+    r = write_lands(fd, 3100, 8, 11);
+    st.stall_out = 0;
+    check("writes whose data stage stalls: -EIO, the OUT endpoint's halt cleared each time", r == -EIO && st.halt_out == 0 && M.faults == 0);
+    ok = 1;
+    for (int k = 0; k < 7; k++) ok &= write_lands(fd, (u32)(3200 + 5 * k), (u32)(1 + k), 20 + k) == 0 && same_as_image(fd, (u32)(3300 + k), 2);
+    check("... after it, writes and reads in turn: the data toggles agree, no packet thrown away", ok && st.dropped == 0);
+    st.no_sync = 1;
+    st.syncs = 0;
+    check("a stick refusing SYNCHRONIZE CACHE: 0, said once, not asked again", d && msc_sync(&U, d) == 0 && msc_sync(&U, d) == 0 &&
+          st.syncs == 1 && count("SYNCHRONIZE CACHE refused") == 1);
+    st.no_sync = 0;
+    st.wp = 1;
+    r = write_lands(fd, 3400, 4, 30);
+    check("a stick that refuses a write with DATA PROTECT: -EROFS, said, write-protected from then on",
+          r == -EROFS && d && d->wp && logged("refused a write"));
+    st.writes = 0;
+    check("... the next write refused at once, nothing sent", write_lands(fd, 3400, 4, 31) == -EROFS && st.writes == 0);
+    st.wp = 0;
     model_detach(1);
     run(3);
     check("pulled: diskd told, its slot disabled", news_del == 1 && ndev() == 0 && nslots() == 0 && M.faults == 0);
@@ -244,6 +292,17 @@ int main(int argc, char **argv)
     model_detach(1);
     run(3);
     check("... then gone", ndev() == 0 && nslots() == 0);
+    st.gone = 0; st.not_ready = 0; st.addressed = 0;
+    model_attach(1, &st);
+    run(30);
+    d = stick();
+    st.gone = 1;                        /* pulled in the middle of a write */
+    M.portsc[1] &= ~1u;
+    t0 = M.time;
+    r = write_lands(fd, 3500, 8, 32);
+    check("pulled in the middle of a write: -ENODEV at once", r == -ENODEV && M.time - t0 < 20);
+    model_detach(1);
+    run(3);
 
     /* a full-speed stick whose READ CAPACITY (10) says "more" */
     boot(2, 32);
@@ -261,6 +320,40 @@ int main(int argc, char **argv)
     run(30);
     d = stick();
     check("a stick past 2 TB: the first 2 TB served, said", d && d->sectors == 0xFFFFFFFFu && logged("past 2 TB"));
+
+    /* D67: a write-protected stick; one that does not answer MODE SENSE's page 3Fh; one that answers none */
+    boot(2, 32);
+    new_stick(&st, 3, fd, isz);
+    st.wp = 1;
+    model_attach(1, &st);
+    run(30);
+    d = stick();
+    check("a write-protected stick (MODE SENSE's WP bit): served read-only, said, writes refused before anything is sent",
+          d && d->wp && logged("write-protected") && (st.writes = 0, write_lands(fd, 10, 1, 1) == -EROFS) && st.writes == 0 &&
+          same_as_image(fd, 10, 4));
+    boot(2, 32);
+    new_stick(&st, 3, fd, isz);
+    st.modesense_eio = 1;
+    model_attach(1, &st);
+    run(30);
+    d = stick();
+    check("a stick refusing MODE SENSE's page 3Fh: page 00h asked, writable", d && !d->wp && write_lands(fd, 20, 2, 2) == 0);
+    st.syncs = 0;
+    check("... no Caching page seen: writing through, a flush sends nothing", d && d->nosync && msc_sync(&U, d) == 0 && st.syncs == 0);
+    boot(2, 32);
+    new_stick(&st, 3, fd, isz);
+    st.no_modesense = 1;
+    model_attach(1, &st);
+    run(30);
+    d = stick();
+    check("a stick without MODE SENSE: taken as writable, said", d && !d->wp && logged("no answer to MODE SENSE") && write_lands(fd, 30, 2, 3) == 0);
+    boot(2, 32);
+    new_stick(&st, 3, fd, isz);
+    st.sync_slow = 600; st.wce = 1;
+    model_attach(1, &st);
+    run(30);
+    d = stick();
+    check("a stick whose cache flush takes 6 s: waited for, answered 0", d && msc_sync(&U, d) == 0);
 
     /* the variants that are left alone; the port reset once, never in a loop */
     static const struct { const char *what; int how; const char *said; } refused[] = {
@@ -314,6 +407,32 @@ int main(int argc, char **argv)
     model_attach(1, &st);
     run(30);
     check("a refused device pulled and plugged in again: tried again, served", stick() != 0 && count("high-speed device") == 2);
+
+    /* D67: diskd's deadline caps a request */
+    boot(2, 32);
+    new_stick(&st, 3, fd, isz);
+    model_attach(1, &st);
+    run(30);
+    d = stick();
+    st.never_csw = 1;
+    t0 = M.time;
+    int resets0 = st.resets;
+    X.deadline = M.time + 200;
+    r = d ? write_lands(fd, 40, 4, 5) : 0;
+    X.deadline = 0;
+    st.never_csw = 0;
+    check("a write whose status never comes: ended by diskd's deadline (2 s), not by its own 10 s waits, -ETIMEDOUT",
+          r == -ETIMEDOUT && M.time - t0 <= 215);
+    check("... the reset recovery still done (its own 3 s), no stray access", st.resets > resets0 && M.faults == 0);
+    check("... and the stick writes again after, at the first try", (st.writes = 0, write_lands(fd, 44, 4, 6)) == 0 && st.writes == 1 &&
+          same_as_image(fd, 40, 8));
+    X.deadline = M.time + 50;
+    st.never_csw = 1;
+    t0 = M.time;
+    r = d ? msc_read(&U, d, 0, 1) : 0;
+    X.deadline = 0;
+    st.never_csw = 0;
+    check("a read with a deadline 0.5 s away: ended by it", r != 0 && M.time - t0 <= 60);
 
     /* a fuzz of configuration descriptors: nothing read past what the device sent (ASan), nothing crashes */
     srand(46);

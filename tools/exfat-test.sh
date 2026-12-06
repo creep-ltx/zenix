@@ -4,8 +4,11 @@
 # formatted by the PC's mkfs.exfat and filled by tools/exfat-img.py (contiguous and fragmented FAT-chained files and
 # directories, a valid data length below the size, a Swedish name, a long one), partition 2 the ext2 root. mount finds
 # the type by itself; files read and their SHA-256 compared with the PC's; names in any case; a directory of 120
-# entries; a program run from it; every change refused; -o rw and the options; the server killed and reading on; df;
-# afterwards the partition checked on the PC: fsck.exfat clean and not one byte changed.
+# entries; a program run from it; mounted -o ro: every change refused; the options; the server killed and reading on; df.
+# Then (DESIGN D67) mounted writable: a copy, new files and a directory, a rename across directories, removals, a
+# Swedish name made; eject says it is safe; afterwards on the PC: fsck.exfat clean, tools/exfat-check.py finds every
+# file as it should be (the originals unchanged, the new ones with the PC's checksums, NameHash by the up-case table)
+# and VolumeDirty clear.
 # usage: tools/exfat-test.sh
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}
@@ -92,17 +95,39 @@ has "a long name is listed by its start, ~ and its number" 'A long file name wit
 has "... and read by its whole name" '^long-name$'
 has "a deep path" '^deep-down$'
 has "a directory of 120 entries (a fragmented chain)" '^(.*# )?count=120$'
-has "writing a file is refused" 'refused\.txt.*read-only'
-has "a directory too" 'mkdir.*refused.*read-only'
-has "removing too" 'rm: /mnt/hello\.txt: .*read-only'
+has "-o ro: writing a file is refused" 'refused\.txt.*read-only'
+has "... a directory too" 'mkdir.*refused.*read-only'
+has "... removing too" 'rm: /mnt/hello\.txt: .*read-only'
 has "the server killed, the restart reads on" '^(.*# )?after-the-kill=0$'
-has "-o rw: mount refuses it" 'exFAT volumes are read-only on Zenix: -o rw is refused'
 has "the options: fmode=755 lets the program run from the stick" '^(.*# )?run-from-exfat=0$'
 has "... uid= is the owner" '^-rwxr-xr-x +1 +5 +root .*/mnt/ls\.bin$'
+has "D67: mounted writable by default" '^(.*# )?mounted-rw=0$'
+has "... a 300 KB file copied onto it" '^(.*# )?cp1=0$'
+has "... a file and a directory made" '^(.*# )?mk=0$'
+has "... a rename across directories" '^(.*# )?mv=0$'
+has "... a Swedish name removed" '^(.*# )?rm=0$'
+has "... a deep directory emptied and removed" '^(.*# )?rmd=0$'
+has "... the copy reads back as the original (the PC's SHA-256)" "^$(sum Mapp/big.bin)  /mnt/copy.bin"
+has "... the program copied too" "^$(sum ls.bin)  /mnt/Ny/ls2"
+has "... the moved and the new file read" '^written-by-zenix$'
+has "eject: everything written, safe to remove" 'ide0p1: everything is written; it is safe to remove'
+has "... exit 0, the mount gone" '^(.*# )?eject=0$'
+has "eject with no stick: said, exit 1" 'eject: usb0: no USB stick'
 hasnot "exfatd did not crash" 'exfatd.*(exception|crash|bus error|address error)'
 echo "--- back on the PC"
 dd if="$CARD" of="$P" bs=512 skip=2048 count=65536 status=none
-if cmp -s "$P" "$OUT/before.img"; then echo "PASS the partition: not one byte changed"; else echo "FAIL the partition changed"; pass=0; fi
-fsck.exfat -n "$P" > "$OUT/fsck1.log" 2>&1 && check "fsck.exfat still finds it clean" ok || check "fsck.exfat still finds it clean" bad
-[ $pass = 1 ] && rm -rf "$S" "$P" "$OUT/before.img" "$OUT/exfat.fs-uae" "$CARD"
+fsck.exfat -n "$P" > "$OUT/fsck1.log" 2>&1 && check "fsck.exfat finds the written volume clean" ok || { check "fsck.exfat finds the written volume clean" bad; head -20 "$OUT/fsck1.log"; }
+python3 -I tools/exfat-check.py "$P" > "$OUT/check.log" 2>&1 && check "exfat-check: no error (checksums, NameHash, bitmap)" ok || { check "exfat-check: no error" bad; tail -5 "$OUT/check.log"; }
+grep -q '^lost 0$' "$OUT/check.log" && grep -q '^dirty 0$' "$OUT/check.log" && check "... no lost cluster, VolumeDirty clear (ejected)" ok || check "... no lost cluster, VolumeDirty clear" bad
+crcof() { python3 -c 'import sys,zlib; print("%08x" % (zlib.crc32(open(sys.argv[1],"rb").read()) & 0xffffffff))' "$1"; }
+fileis() { grep -qF -- "f $(stat -c %s "$1") $(crcof "$1") $2" "$OUT/check.log" && check "on the PC: $2" ok || check "on the PC: $2" bad; }
+fileis "$S/Mapp/big.bin" /copy.bin
+fileis "$S/Mapp/big.bin" /Mapp/big.bin
+fileis "$S/Mapp/frag.bin" /Mapp/frag.bin
+fileis "$S/ls.bin" /Ny/ls2
+fileis "$S/hello.txt" /Ny/hej.txt
+printf 'written-by-zenix\n' > "$OUT/new.txt"; fileis "$OUT/new.txt" /new.txt
+printf 'sm\xc3\xb6rg\xc3\xa5s\n' > "$OUT/aao.txt"; fileis "$OUT/aao.txt" "/Ny/åäö.txt"
+grep -q 'räksmörgås\|/hello.txt$\|deep.txt' "$OUT/check.log" && check "on the PC: the removed files are gone" bad || check "on the PC: the removed files are gone" ok
+[ $pass = 1 ] && rm -rf "$S" "$P" "$OUT/before.img" "$OUT/exfat.fs-uae" "$CARD" "$OUT/new.txt" "$OUT/aao.txt"
 exit $((1 - pass))

@@ -18,9 +18,17 @@ DESCRIPTION
     A USB stick plugged into the port (mass storage, bulk-only, with
     512-byte sectors) is served to the disk server: diskd lists it as
     usb0 and its partitions as usb0p1, usb0p2, ... (an MBR, an RDB),
-    read-only, and mount(8) mounts them as any disk's (FAT, ext2,
-    ZenixFS, FFS, PFS3). A stick that is pulled out under a mount
-    makes the mount answer "stale"; unmount it.
+    and mount(8) mounts them as any disk's (FAT, exFAT, ext2, ZenixFS,
+    FFS, PFS3). A stick is written as well (WRITE (10), DESIGN D67)
+    unless it is write-protected: MODE SENSE asked at the start says
+    so, or a write the stick refuses (DATA PROTECT) turns it read-only
+    from then on. Its own write cache is flushed (SYNCHRONIZE CACHE)
+    at every commit only when MODE SENSE's Caching page says it holds
+    data back (WCE); most sticks write through, and one that refuses or
+    does not answer the command is taken as writing through. eject(8)
+    writes everything out before the stick is pulled. A stick that is
+    pulled out under a mount makes the mount answer "stale"; unmount
+    it.
     One stick at a time, plugged straight in (no hubs). A device that
     is not a stick is listed by lsusb(1) and left alone; one whose
     answers make no sense (or that is never ready, has no medium,
@@ -44,10 +52,14 @@ FILES
                   (shipped with a # before it)
 
 NOTES
-    Not done yet: writing to a stick, hubs, keyboards and mice, USB 3,
-    more than one stick, card readers' other slots. An exFAT stick is
-    read by exfatd(8) (mount usb0p1 /mnt). A request reads at most 64
-    KB; a stick that does not answer a read in 5 s is dropped. The
+    Not done yet: hubs, keyboards and mice, USB 3, more than one stick,
+    card readers' other slots. An exFAT stick is served by exfatd(8)
+    (mount usb0p1 /mnt). A request moves at most 64 KB, one at a time.
+    The disk server gives each request a deadline (5 s a read, 12 s a
+    write, 20 s a flush) and usbd ends it by then; one that misses it
+    answers an I/O error, the stick stays (its mounts too) and the disk
+    server waits for that late answer before it asks anything more.
+    While it waits, the other disks wait too. The
     kernel stops the controller when usbd ends, and before a ZINE
     program runs (a mount of the stick is stale afterwards); five ends
     within 60 s (five ZINE programs, say) make the service manager give
@@ -55,4 +67,5 @@ NOTES
     docs/d46-usb.md section 6.2 is its first run.
 
 SEE ALSO
-    lsusb(1), diskd(8), mount(8), init(8), docs/d46-usb.md
+    lsusb(1), diskd(8), mount(8), eject(8), init(8), docs/d46-usb.md,
+    docs/d67-usb-writes.md

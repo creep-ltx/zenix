@@ -14,7 +14,8 @@ DESCRIPTION
     size as the disk server shows it:
       Device 1: ID 1b1c:1a0e USB stick, high speed, root port 1:
       "Corsair Voyager GTX", 122104 MB, usb0
-    (one line). The first call starts usbd.
+    (one line), and ", write-protected" after usb0 for a stick whose
+    switch is on (it is served read-only). The first call starts usbd.
     -v          also the device descriptor's class and the
                 configuration's interfaces and endpoints
     --hold      (root) keep usbd running: wait until it ends, then
@@ -32,4 +33,4 @@ NOTES
     controller on this machine".
 
 SEE ALSO
-    usbd(8), docs/d46-usb.md
+    usbd(8), eject(8), docs/d46-usb.md, docs/d67-usb-writes.md

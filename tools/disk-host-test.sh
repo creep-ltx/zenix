@@ -241,6 +241,9 @@ usb add
 open usb0p1 mount 30
 restart
 usb beat
+read $H 5 30
+open usb0p1 mount 30
+unmount $H 30
 open usb0p1 mount 30
 read $H 5 30
 list
@@ -273,12 +276,66 @@ uwant "the server's error comes back (-EIO)" "read $H 5 30 -> -5"
 grep -A2 '^usb dead' $T/usb.out | grep -q -- '-> -5' && check "usb0: a server that stops answering: -EIO after the wait, nothing hangs" ok || check "usb0: dead server" bad
 grep -A1 '^usb del' $T/usb.out | grep -q -- "read $H 5 31 -> -116" && check "usb0: the stick pulled under a mount: -ESTALE" ok || check "usb0: pulled under a mount" bad
 [ "$(sed -n "/^unmount $H 31/,/^usb add/p" $T/usb.out | grep -c 'list -> usb0')" = 0 ] && check "usb0: unmounted, gone from the list" ok || check "usb0: gone after unmount" bad
-grep -A4 '^restart' $T/usb.out | grep -q "open usb0p1 mount 30 -> $H" && grep -A5 '^restart' $T/usb.out | grep -q "read $H 5 30 -> 0" \
-    && check "usb0: a restarted diskd keeps the mount's slot; the server's heartbeat finds no window, says hello and brings the stick back to it" ok || { check "usb0: restart" bad; cat $T/usb.out; }
+grep -A3 '^restart' $T/usb.out | grep -q "read $H 5 30 -> -116" && grep -A7 '^restart' $T/usb.out | grep -q "read $H 5 30 -> 0" \
+    && check "usb0: a restarted diskd keeps the mount's slot, stale (D67: never taken over by whichever stick comes); the heartbeat brings the stick back for a new mount" ok || { check "usb0: restart" bad; cat $T/usb.out; }
 uwant "an answer that comes while diskd waits: read" "read $H 6 30 -> 0"
-grep -A2 "^usb late 100000" $T/usb.out | grep -q "read $H 7 30 -> -5" && check "usb0: an answer that never comes: -EIO after the 5 s wait, the stick dropped" ok || check "usb0: no answer" bad
+grep -A2 "^usb late 100000" $T/usb.out | grep -q "read $H 7 30 -> -5" && grep -q "the stick waits for it" $T/usb.out \
+    && check "usb0: an answer that never comes: -EIO after the wait, the stick kept (D67: its mounts hold unwritten changes)" ok || { check "usb0: no answer" bad; cat $T/usb.out; }
 grep -q "records from the USB server were lost" $T/usb.out && [ "$(sed -n '/^usb flood/,$p' $T/usb.out | grep -c 'list -> usb0 ')" = 1 ] \
     && check "usb0: more news than the window holds: said, the newest taken (the stick there)" ok || { check "usb0: flood" bad; cat $T/usb.out; }
+# ---- D67: a writable stick ----
+cp $T/stick.img $T/stick2.img
+cat > $T/usbw.txt <<EOF2
+usb hello
+usb addrw
+list
+open usb0p1 mount 30
+write $H 3 30
+flush $H
+usb writes
+usb flushes
+usb wp 1
+write $H 4 30
+usb wp 0
+open usb0p1 raw 31
+open usb0 raw 31
+usb late 100000
+write $H 5 30
+write $H 6 30
+usb late 0
+write $H 7 30
+usb late 100000
+write $H 9 30
+usb deliver
+usb late 0
+write $H 10 30
+usb ended 1
+write $H 8 30
+EOF2
+HOSTUSB=$T/stick2.img HOSTDISK=$T/d.hdf $T/diskd < $T/usbw.txt > $T/usbw.out 2>&1
+wwant() { grep -q -- "$2" $T/usbw.out && check "usb0 (D67): $1" ok || { check "usb0 (D67): $1" bad; cat $T/usbw.out; }; }
+wwant "a writable stick's devices: caps FLUSH and FLASH (3)" "list -> usb0p1 h$H start 2048 sectors 8192 type 4d42520c mounted 0 caps 3"
+wwant "a write through usb0p1 answered" "^write $H 3 30 -> 0"
+[ "$(dd if=$T/stick2.img bs=512 skip=2051 count=1 status=none | tr -d '\132' | wc -c)" = 0 ] && check "usb0 (D67): it landed at the partition's sector 3 (stick sector 2051)" ok || check "usb0 (D67): the write's place" bad
+wwant "DISK_FLUSH reaches the server (UR_FLUSH)" "^usb flushes -> 1"
+wwant "the server's -EROFS (DATA PROTECT) comes back" "^write $H 4 30 -> -30"
+wwant "a raw writer on the whole stick while a partition is mounted: refused (-EBUSY at open)" "^open usb0 raw 31 -> -16"
+wwant "an answer that never comes: -EIO, the stick kept" "^write $H 5 30 -> -5"
+wwant "... the next request waits for that late answer, then -EIO without touching the bounce buffer" "^write $H 6 30 -> -5"
+wwant "... once the late answer is in, writes go on, the mount still valid" "^write $H 7 30 -> 0"
+wwant "a late answer taken between requests (not in a wait): the next write goes at once" "^write $H 10 30 -> 0"
+wwant "a server that has ended: the write refused before the bounce buffer is touched (-ENODEV)" "^write $H 8 30 -> -19"
+cat > $T/usbo.txt <<EOF2
+usb hello
+usb add
+list
+open usb0p1 mount 30
+write $H 3 30
+flush $H
+EOF2
+HOSTUSB=$T/stick2.img HOSTDISK=$T/d.hdf $T/diskd < $T/usbo.txt > $T/usbo.out 2>&1
+grep -q "list -> usb0p1 .* caps 8" $T/usbo.out && grep -q "^write $H 3 30 -> -30" $T/usbo.out && grep -q "^flush $H -> 0" $T/usbo.out \
+    && check "usb0 (D67): an older usbd (no UR_WRITABLE): read-only as before, writes -EROFS, a flush 0" ok || { check "usb0 (D67): older usbd" bad; cat $T/usbo.out; }
 printf 'list\nusb add\nlist\n' | HOSTUSB=$T/stick.img HOSTDISK=$T/d.hdf $T/diskd > $T/nousb.out 2>&1
 grep -q "usb0" $T/nousb.out && check "usb0: no hello, no stick (news before a hello ignored)" bad || check "usb0: no hello, no stick (news before a hello ignored)" ok
 

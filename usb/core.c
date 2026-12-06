@@ -80,18 +80,22 @@ static void clear_halt(struct usb *u, struct usb_dev *d, int in)
 /* the reset recovery (BOT 5.3.4): Bulk-Only Mass Storage Reset, then both endpoints' halts cleared */
 static void bot_reset(struct usb *u, struct usb_dev *d)
 {
+    u32 keep = u->x->deadline;
+    if (keep)                           /* (D67) a request past its deadline still recovers: 3 s of its own */
+        u->x->deadline = (xc_ticks() + 300) | 1;
     ctl(u, d, RT_CLASS | RT_IFACE, MSC_RESET, 0, d->iface, 0, 0);
     clear_halt(u, d, 1);
     clear_halt(u, d, 0);
+    u->x->deadline = keep;
 }
 
 /* is the device still plugged in (a stick pulled in the middle of a command is noticed between its stages) */
 static int there(struct usb *u, struct usb_dev *d) { return (xc_portsc(u->x, d->port) & PS_CCS) != 0; }
 
-/* one SCSI command: the CDB, len bytes in from the device into the bounce buffer (0: no data) -> the bytes the device
- * sent (the CSW's residue taken off), -EIO (the command failed: the caller may ask REQUEST SENSE), -EPROTO (the
- * transport broke: reset recovery done) */
-static int bot(struct usb *u, struct usb_dev *d, const unsigned char *cdb, unsigned cdblen, unsigned len)
+/* one SCSI command: the CDB, len bytes in from the device into the bounce buffer (0: no data), or with OUT len bytes from
+ * the bounce buffer to the device (D67: a write) -> the bytes moved (the CSW's residue taken off), -EIO (the command
+ * failed: the caller may ask REQUEST SENSE), -EPROTO (the transport broke: reset recovery done) */
+static int bot_dir(struct usb *u, struct usb_dev *d, const unsigned char *cdb, unsigned cdblen, unsigned len, int out)
 {
     struct xhci *x = u->x;
     unsigned char w[31];
@@ -102,7 +106,7 @@ static int bot(struct usb *u, struct usb_dev *d, const unsigned char *cdb, unsig
         w[4 + i] = (unsigned char)(tag >> (8 * i));
         w[8 + i] = (unsigned char)(len >> (8 * i));
     }
-    w[12] = len ? 0x80 : 0;             /* data in */
+    w[12] = len && !out ? 0x80 : 0;     /* data in, or out (or none) */
     w[14] = (unsigned char)cdblen;
     memcpy(w + 15, cdb, cdblen);
     dm_wr(x->cbw, w, 31);
@@ -118,9 +122,9 @@ static int bot(struct usb *u, struct usb_dev *d, const unsigned char *cdb, unsig
     }
     int got = 0;
     if (len) {
-        got = xc_bulk(x, d->slot, 0, x->bounce, len);
-        if (got == -EPIPE) {            /* a stall in the data stage: the halt cleared, then the CSW (BOT 6.7.2) */
-            clear_halt(u, d, 1);
+        got = xc_bulk(x, d->slot, out ? 1 : 0, x->bounce, len);
+        if (got == -EPIPE) {            /* a stall in the data stage: the halt cleared, then the CSW (BOT 6.7.2, 6.7.3) */
+            clear_halt(u, d, !out);
             got = 0;
         } else if (got < 0) {
             if (!there(u, d))
@@ -160,6 +164,10 @@ static int bot(struct usb *u, struct usb_dev *d, const unsigned char *cdb, unsig
     if (residue > len)
         return -EPROTO;
     return (int)(len - residue) < got ? (int)(len - residue) : got;
+}
+static int bot(struct usb *u, struct usb_dev *d, const unsigned char *cdb, unsigned cdblen, unsigned len)
+{
+    return bot_dir(u, d, cdb, cdblen, len, 0);
 }
 
 /* REQUEST SENSE -> the sense key << 16 | ASC << 8 | ASCQ, or -err */
@@ -259,8 +267,41 @@ static int msc_start(struct usb *u, struct usb_dev *d)
         n = 0xFFFFFFFFull;
     }
     d->sectors = (u32)n;
-    xc_log(x, "storage: \"%s\", %u sectors (%u MB), read-only", d->label, (unsigned)d->sectors,
-           (unsigned)(d->sectors >> 11));
+    /* write-protected? a write cache? (D67 2.2, 2.3) MODE SENSE (6), all pages in 192 bytes: the header's WP bit (SBC-3
+     * 6.4.1) and the Caching page's (08h) WCE; else page 0 in 4 bytes, the WP bit only. No answer: writable, writing
+     * through. A broken transport (the stick chokes on it): asked nothing more, its start goes on */
+    static const unsigned char ms[2][2] = { { 0x3F, 192 }, { 0x00, 4 } };
+    int known = 0;
+    d->nosync = 1;                      /* no WCE seen: nothing is held back, nothing to flush */
+    for (int i = 0; i < 2 && !known; i++) {
+        unsigned char cdb[6] = { 0x1A, 0, ms[i][0], 0, ms[i][1], 0 };
+        r = bot(u, d, cdb, 6, ms[i][1]);
+        if (r >= 4) {
+            static unsigned char pg[192];
+            dm_rd(x->bounce, pg, (unsigned)r);
+            d->wp = (pg[2] & 0x80) != 0;
+            known = 1;
+            unsigned end = (unsigned)pg[0] + 1 < (unsigned)r ? (unsigned)pg[0] + 1 : (unsigned)r;
+            for (unsigned at = 4 + pg[3]; i == 0 && at + 2 < end; at += 2u + pg[at + 1]) {
+                if ((pg[at] & 0x3F) == 0x08 && pg[at + 1] >= 1) {
+                    if (pg[at + 2] & 0x04) d->nosync = 0;  /* WCE: a write cache that holds data back */
+                    break;
+                }
+                if (!pg[at + 1]) break;
+            }
+        } else if (r == -EIO)
+            sense(u, d);
+        else if (r == -EPROTO)
+            break;
+        else if (r < 0)
+            return r;
+    }
+    if (!known)
+        xc_log(x, "storage: no answer to MODE SENSE: taken as writable, writing through");
+    else if (!d->nosync)
+        xc_log(x, "storage: it has a write cache: flushed at every commit (SYNCHRONIZE CACHE)");
+    xc_log(x, "storage: \"%s\", %u sectors (%u MB), %s", d->label, (unsigned)d->sectors,
+           (unsigned)(d->sectors >> 11), d->wp ? "read-only (write-protected)" : "writable");
     return 0;
 }
 
@@ -271,7 +312,7 @@ static int msc_read(struct usb *u, struct usb_dev *d, u32 lba, u32 n)
     if (!d->ready || !n || n > MSC_MAXSECT || lba + n < lba || lba + n > d->sectors)
         return -EINVAL;
     u32 t0 = xc_ticks();
-    for (int tries = 0; tries < 3 && xc_ticks() - t0 < 400; tries++) {
+    for (int tries = 0; tries < 3 && (u->x->deadline ? !xc_past(u->x) : xc_ticks() - t0 < 400); tries++) {
         unsigned char cdb[10] = { 0x28, 0, (unsigned char)(lba >> 24), (unsigned char)(lba >> 16), (unsigned char)(lba >> 8),
                                   (unsigned char)lba, 0, (unsigned char)(n >> 8), (unsigned char)n, 0 };
         int r = bot(u, d, cdb, 10, n * 512);
@@ -285,6 +326,79 @@ static int msc_read(struct usb *u, struct usb_dev *d, u32 lba, u32 n)
     }
     xc_log(u->x, "storage: sectors %u-%u could not be read", (unsigned)lba, (unsigned)(lba + n - 1));
     return -EIO;
+}
+
+/* (D67) n sectors (at most MSC_MAXSECT) from the bounce buffer to lba -> 0, -EIO, -EINVAL, -EROFS (write-protected),
+ * -ENODEV (pulled out), -ETIMEDOUT (diskd's deadline). Up to three tries, never past the deadline (without one: 8 s);
+ * the status stage may wait 10 s (a stick pausing for its own housekeeping). The sense decides a retry */
+static int msc_write(struct usb *u, struct usb_dev *d, u32 lba, u32 n)
+{
+    struct xhci *x = u->x;
+    if (!d->ready || !n || n > MSC_MAXSECT || lba + n < lba || lba + n > d->sectors)
+        return -EINVAL;
+    if (d->wp)
+        return -EROFS;
+    u32 t0 = xc_ticks();
+    int r = -EIO;
+    x->to_bulk = 1000;
+    for (int tries = 0; tries < 3; tries++) {
+        if (x->deadline ? xc_past(x) : xc_ticks() - t0 >= 800) { r = -ETIMEDOUT; break; }
+        unsigned char cdb[10] = { 0x2A, 0, (unsigned char)(lba >> 24), (unsigned char)(lba >> 16), (unsigned char)(lba >> 8),
+                                  (unsigned char)lba, 0, (unsigned char)(n >> 8), (unsigned char)n, 0 };
+        r = bot_dir(u, d, cdb, 10, n * 512, 1);
+        if (r == (int)(n * 512)) { r = 0; break; }
+        if (r == -ENODEV || x->dead) { r = -ENODEV; break; }
+        d->errors++;
+        int k = 0;
+        if (r == -EIO) {                /* REQUEST SENSE's answer lands in the bounce buffer: the sectors' start kept */
+            unsigned char keep[18];
+            dm_rd(x->bounce, keep, sizeof keep);
+            k = sense(u, d);
+            dm_wr(x->bounce, keep, sizeof keep);
+        }
+        r = -EIO;
+        if (k > 0 && k >> 16 == 7) {    /* DATA PROTECT: the switch is on after all */
+            xc_log(x, "storage: the stick refused a write: it is write-protected (read-only from now on)");
+            d->wp = 1;
+            r = -EROFS;
+            break;
+        }
+        if (k > 0 && k >> 16 == 5)      /* ILLEGAL REQUEST: asking again changes nothing */
+            break;
+        if (k > 0 && (k >> 16 == 6 || k >> 16 == 2))
+            xc_wait(), xc_wait();       /* UNIT ATTENTION, NOT READY: a moment, then again */
+    }
+    x->to_bulk = 0;
+    if (r == -EIO || r == -ETIMEDOUT)
+        xc_log(x, "storage: sectors %u-%u could not be written%s", (unsigned)lba, (unsigned)(lba + n - 1),
+               r == -ETIMEDOUT ? " in time" : "");
+    return r;
+}
+
+/* (D67) the stick's write cache onto its flash: SYNCHRONIZE CACHE (10) of the whole medium, only for a stick whose
+ * Caching page says WCE -> 0, -EIO, -ENODEV. A stick that refuses it, times out or breaks the transport on it has
+ * nothing (more) to flush: said once, 0 from then on (many sticks hang on the command) */
+static int msc_sync(struct usb *u, struct usb_dev *d)
+{
+    struct xhci *x = u->x;
+    if (!d->ready)
+        return -EINVAL;
+    if (d->nosync || d->wp)
+        return 0;
+    unsigned char cdb[10] = { 0x35, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    x->to_bulk = 1500;                  /* its status waits for the whole cache to be written (capped by the deadline) */
+    int r = bot(u, d, cdb, 10, 0);
+    x->to_bulk = 0;
+    if (r == 0)
+        return 0;
+    if (r == -ENODEV || x->dead)
+        return -ENODEV;
+    if (r == -EIO)
+        sense(u, d);
+    xc_log(x, "storage: SYNCHRONIZE CACHE %s: the stick is taken as writing through from now on",
+           r == -EIO ? "refused" : "not answered");
+    d->nosync = 1;
+    return 0;
 }
 
 /* a device on a root port: address, descriptors, configuration, a stick's start -> its table entry, or 0 */

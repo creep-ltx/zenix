@@ -109,10 +109,17 @@ static int post1(struct urec *q)
     return sys_post(POST_WRITE, dport, &w);
 }
 
+/* a stick's record: UR_ADD (its size, the bounce buffer, its label, D67: writable unless write-protected) or UR_DEL */
+static void stick_rec(struct urec *q, struct usb_dev *d, int add)
+{
+    struct urec r = { add ? UR_ADD : UR_DEL, 0, 0, add ? d->sectors : 0, add ? MSC_MAXSECT : 0,
+                      add && !d->wp ? UR_WRITABLE : 0, add ? X.bounce : 0, add ? (u32)d->label : 0 };
+    *q = r;
+}
 static void announce(struct usb_dev *d, int add)
 {
-    struct urec q = { add ? UR_ADD : UR_DEL, 0, 0, add ? d->sectors : 0, add ? MSC_MAXSECT : 0, 0,
-                      add ? X.bounce : 0, add ? (u32)d->label : 0 };
+    struct urec q;
+    stick_rec(&q, d, add);
     post1(&q);
 }
 
@@ -148,8 +155,8 @@ static void post_diskd(struct urec *q)
 /* core.c's news: a stick came or went */
 static void usb_news(struct usb_dev *d, int add)
 {
-    struct urec q = { add ? UR_ADD : UR_DEL, 0, 0, add ? d->sectors : 0, add ? MSC_MAXSECT : 0, 0,
-                      add ? X.bounce : 0, add ? (u32)d->label : 0 };
+    struct urec q;
+    stick_rec(&q, d, add);
     if (dhello <= 0 && hello() < 0)
         return;
     post_diskd(&q);
@@ -169,14 +176,30 @@ static void requests(void)
         for (int i = 0; i < USB_MAXDEV; i++)
             if (U.dev[i].used && U.dev[i].ready)
                 d = &U.dev[i];
-        u32 t0 = xc_ticks();
-        if (q->kind == UR_READ)
-            r = !d || q->unit ? -ENODEV : msc_read(&U, d, q->lba, q->count);
+        u32 t0 = xc_ticks(), lim = 450, wp = d ? d->wp : 0;   /* without a deadline (an old diskd): its waits, 5 s a read */
+        X.deadline = q->a;              /* (D67) diskd's: every wait inside the request capped by it */
+        if (!d || q->unit)
+            r = -ENODEV;
+        else if (q->a && (int)(xc_ticks() - q->a) > 0)
+            r = -ETIMEDOUT;             /* diskd has given up on it already: the stick is not touched */
+        else if (q->kind == UR_READ)
+            r = msc_read(&U, d, q->lba, q->count);
+        else if (q->kind == UR_WRITE)
+            r = msc_write(&U, d, q->lba, q->count), lim = 1150;
+        else if (q->kind == UR_FLUSH)
+            r = msc_sync(&U, d), lim = 1950;
+        X.deadline = 0;
         struct urec a = { UR_DONE, 0, 0, 0, 0, r, q->seq, 0 };
         post_diskd(&a);
-        if (d && d->ready && xc_ticks() - t0 > 450) {       /* past diskd's 5 s: it has dropped the stick, so tell it
-                                                             * again (a mount of it is stale) */
-            xc_log(&X, "storage: a read took %u ms: the stick is told to the disk server again", (unsigned)((xc_ticks() - t0) * 10));
+        if (d && d->ready && d->wp != wp) {                 /* (D67) found write-protected: told again, the same stick */
+            struct urec f;
+            stick_rec(&f, d, 1);
+            f.result |= UR_REFRESH;
+            post_diskd(&f);
+            wake();
+        } else if (d && d->ready && !q->a && xc_ticks() - t0 > lim) {   /* an old diskd dropped the stick after its wait:
+                                                             * tell it again (a mount of it is stale) */
+            xc_log(&X, "storage: a request took %u ms: the stick is told to the disk server again", (unsigned)((xc_ticks() - t0) * 10));
             announce(d, 0);
             announce(d, 1);
             wake();
@@ -231,6 +254,7 @@ static int request(struct umsg *m, int *ans, int nodev)
         memcpy(i.label, d->label, sizeof i.label);
         memcpy(i.dd, d->dd, 18);
         i.cfglen = (unsigned short)d->cfglen;
+        i.flags = d->wp ? USBDEV_WP : 0;
         memcpy((void *)a1, &i, a2 < sizeof i ? a2 : sizeof i);
         *ans = 0;
         return 0;

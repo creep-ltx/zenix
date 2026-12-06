@@ -61,7 +61,7 @@ struct mdev {
     /* a USB stick (MD_MSC): bulk-only transport over SCSI, its sectors from an image file */
     int imgfd;                          /* -1: every sector reads as its number */
     uint32_t sectors, blocksize;
-    int bot;                            /* 0 waiting for a CBW, 1 data to send, 2 the CSW to send */
+    int bot;                            /* 0 waiting for a CBW, 1 data to send, 2 the CSW to send, 4 (D67) data to take */
     unsigned char data[65536 + 64], csw[13], sense[3];
     uint32_t dlen, doff;
     int halt_in, halt_out;              /* the device's endpoints halted (CLEAR_FEATURE(ENDPOINT_HALT) clears them) */
@@ -70,6 +70,9 @@ struct mdev {
     /* how it misbehaves */
     int not_ready, no_medium, cap16, bad_sig, bad_tag, phase_err, stall_data, never_csw, read_fail, babble, devtype;
     int reads, resets;
+    /* D67: writes */
+    int wp, wce, write_fail, stall_out, no_sync, no_modesense, modesense_eio, writes, syncs, sync_slow;
+    uint32_t wlba, wtag, wxlen;
     struct mdev *parent;
     int parent_port;
 };
@@ -619,6 +622,30 @@ static void msc_cbw(struct mdev *d, const unsigned char *w, unsigned n)
         len = cnt * 512;
         break;
     }
+    case 0x2A: {                        /* WRITE (10) (D67): the data stage comes on the OUT endpoint */
+        uint32_t lba = rbe(c + 2), cnt = (uint32_t)c[7] << 8 | c[8];
+        if (d->wp) {                    /* refused: the data stage it will not take is stalled (BOT 6.7.3), then the CSW */
+            sense_set(d, 7, 0x27, 0);
+            if (xlen) { d->halt_out = 1; msc_csw(d, tag, xlen, 1); return; }
+            status = 1; break;
+        }
+        if (lba + cnt > d->sectors || cnt * 512 > 65536 || cnt * 512 != xlen || (w[12] & 0x80)) { status = 1; sense_set(d, 5, 0x21, 0); break; }
+        d->wlba = lba; d->wtag = tag; d->wxlen = xlen; d->dlen = cnt * 512; d->doff = 0;
+        d->bot = 4;
+        return;
+    }
+    case 0x35:                          /* SYNCHRONIZE CACHE (10) */
+        d->syncs++;
+        if (d->no_sync) { status = 1; sense_set(d, 5, 0x20, 0); }
+        else if (d->sync_slow) M.time += (unsigned)d->sync_slow;   /* a stick that takes its time (the clock moves) */
+        break;
+    case 0x1A:                          /* MODE SENSE (6): the header, WP in byte 2 */
+        if (d->no_modesense || (d->modesense_eio && c[2] == 0x3F)) { status = 1; sense_set(d, 5, 0x24, 0); break; }
+        memset(o, 0, 24); o[2] = d->wp ? 0x80 : 0;
+        if (c[2] == 0x3F) { o[0] = 23; o[4] = 0x08; o[5] = 18; o[6] = d->wce ? 0x04 : 0; len = 24; }   /* the Caching page */
+        else { o[0] = 3; len = 4; }
+        if (len > c[4]) len = c[4];
+        break;
     default:
         status = 1; sense_set(d, 5, 0x20, 0);
     }
@@ -689,10 +716,38 @@ static int run_out(unsigned sid, unsigned dci)
     uint32_t len = mr32(a + 8) & 0x1FFFF;
     if (!d || d->gone) { post(a, 4u << 24, EV(32) | dci << 16 | sid << 24); s->ep[dci].state = 2; return 1; }
     if (d->halt_out) { post(a, 6u << 24 | len, EV(32) | dci << 16 | sid << 24); s->ep[dci].state = 2; return 1; }
-    unsigned char w[64];
-    mrd(mr32(a), w, len > 64 ? 64 : len);
     unsigned mps = (unsigned)s->ep[dci].mps ? (unsigned)s->ep[dci].mps : 64;
     uint32_t np = (len + mps - 1) / mps + !len;
+    if (d->bot == 4) {                  /* D67: a write's data */
+        if (d->stall_out) {             /* the device stalls the data (BOT 6.7.3): the host clears it, then the CSW */
+            d->halt_out = 1; msc_csw(d, d->wtag, d->wxlen, 1); sense_set(d, 3, 0x0C, 0);
+            post(a, 6u << 24 | len, EV(32) | dci << 16 | sid << 24); s->ep[dci].state = 2;
+            return 1;
+        }
+        if (s->ep[dci].tog != d->tog_out) d->dropped++;
+        else {
+            uint32_t l = len > d->dlen - d->doff ? d->dlen - d->doff : len;
+            mrd(mr32(a), d->data + d->doff, l);
+            d->doff += l;
+            d->tog_out ^= (int)(np & 1);
+            if (d->doff >= d->dlen) {
+                int st = 0;
+                d->writes++;
+                if (d->write_fail > 0) { d->write_fail--; st = 1; sense_set(d, 3, 0x0C, 0); }
+                else for (uint32_t i = 0; i < d->dlen / 512; i++)
+                    if (d->imgfd < 0 || pwrite(d->imgfd, d->data + 512 * i, 512, (off_t)(d->wlba + i) * 512) != 512) { st = 1; sense_set(d, 3, 0x0C, 0); }
+                msc_csw(d, d->wtag, 0, st);
+            }
+        }
+        s->ep[dci].tog ^= (int)(np & 1);
+        uint32_t ta = a;
+        ring_next(s, dci, &a);
+        s->ep[dci].deq = a;
+        post(ta, 1u << 24, EV(32) | dci << 16 | sid << 24);
+        return 1;
+    }
+    unsigned char w[64];
+    mrd(mr32(a), w, len > 64 ? 64 : len);
     if (s->ep[dci].tog != d->tog_out) d->dropped++;    /* the device takes it as a repeat: ACKed and thrown away */
     else {
         if (d->bot != 0 && d->bot != 3) mfault("a CBW while the last command is not done", (uint32_t)d->bot);

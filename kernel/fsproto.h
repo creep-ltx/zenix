@@ -58,7 +58,11 @@
                         * write). ZenixFS commits atomically: its server does not know it (-ENOSYS), and zup goes on */
 #define FS_HEALTH  26  /* -> bit 0: the server can only read: it was asked to (-fsck), or the volume could only be mounted
                         * from a state too old to build on (ZenixFS, more than one commit back: its older files' data may have been
-                        * overwritten). Root only (raw IPC), for boot (DESIGN D34). A server without it says -ENOSYS */
+                        * overwritten). Root only (raw IPC), for boot (DESIGN D34). A server without it says -ENOSYS.
+                        * (D67) fatd and exfatd: bit 0 read-only for any reason, FSH_DIRTY the volume was left dirty (not
+                        * removed safely), FSH_WPROT the device is write-protected; mount says which */
+#define FSH_DIRTY  2
+#define FSH_WPROT  4
 #define FS_READDIRS 27 /* DESIGN D49 (docs/d49-readdir.md 3.3): a0 ino, a1 position, a2 buffer, a3 struct fsrdx* -> the
                         * bytes of the whole records (kernel/udirx.h) written into the buffer, as many as fit in size, 0
                         * at the end, or -errno; fsrdx.next the position after the last record. An error after one

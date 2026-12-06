@@ -28,10 +28,14 @@ DESCRIPTION
     waits up to 10 s for a drive spinning up; once the disc is changed or
     taken out, the mount made before answers -ESTALE), usb0 and usb0p1,
     usb0p2 ... (a USB stick through the USB server usbd(8) on a PiStorm,
-    DESIGN D46: read only, at most 128 sectors a request; listed once
-    usbd has told it of a stick; a stick pulled out makes a mount of it
-    answer -ESTALE, and its devices go when unmounted). Access through a
-    partition is limited to that partition.
+    DESIGN D46: at most 128 sectors a request; written too unless the
+    stick is write-protected, D67, a flush reaching the stick's own
+    cache; each request with a deadline, one not answered by it is
+    -EIO and the next waits for its late answer; listed once usbd has
+    told it of a stick; a stick pulled out makes a mount of it answer
+    -ESTALE, and its devices go when unmounted; a mount kept across a
+    restart of diskd is stale, never taken over by another stick).
+    Access through a partition is limited to that partition.
     A handle is the device's slot. A slot keeps its device across rescans
     (the same sectors of the same medium; a partition renumbered by a change
     before it keeps its slot under its new name), so a filesystem server's

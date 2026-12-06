@@ -4,7 +4,7 @@ send mkdir /mnt\r
 sleep 2
 send fdisk list\r
 sleep 3
-send mount ide0p1 /mnt\r
+send mount -o ro ide0p1 /mnt\r
 sleep 5
 send mount\r
 sleep 3
@@ -40,14 +40,32 @@ send cat /mnt/Mapp/small.bin > /dev/null ; echo after-the-kill=$?\r
 sleep 4
 send umount /mnt\r
 sleep 3
-send mount -o rw ide0p1 /mnt\r
-sleep 3
-send mount -t exfat -o uid=5,fmode=755 ide0p1 /mnt\r
+send mount -t exfat -o ro,uid=5,fmode=755 ide0p1 /mnt\r
 sleep 5
 send ls -l /mnt/ls.bin ; /mnt/ls.bin /mnt/Mapp ; echo run-from-exfat=$?\r
 sleep 8
 send umount /mnt\r
 sleep 3
+send echo W-START; mount ide0p1 /mnt; echo mounted-rw=$?\r
+sleep 5
+send cp /mnt/Mapp/big.bin /mnt/copy.bin; echo cp1=$?\r
+sleep 15
+send echo written-by-zenix > /mnt/new.txt; mkdir /mnt/Ny; echo mk=$?\r
+sleep 3
+send cp /mnt/ls.bin /mnt/Ny/ls2; mv /mnt/hello.txt /mnt/Ny/hej.txt; echo mv=$?\r
+sleep 8
+send rm '/mnt/r\xc3\xa4ksm\xc3\xb6rg\xc3\xa5s.txt'; echo rm=$?\r
+sleep 3
+send echo 'sm\xc3\xb6rg\xc3\xa5s' > '/mnt/Ny/\xc3\xa5\xc3\xa4\xc3\xb6.txt'; rmdir /mnt/a/b/c/d/e/f 2>&1; rm /mnt/a/b/c/d/e/f/deep.txt; rmdir /mnt/a/b/c/d/e/f; echo rmd=$?\r
+sleep 4
+send sha256sum /mnt/copy.bin /mnt/Ny/ls2\r
+sleep 15
+send cat /mnt/Ny/hej.txt /mnt/new.txt\r
+sleep 3
+send eject ide0p1; echo eject=$?\r
+sleep 8
+send mount | grep -c /mnt; eject; echo eject-nostick=$?\r
+sleep 4
 send echo exfat-test-done\r
 sleep 1
 wait exfat-test-done 20
