@@ -1335,15 +1335,18 @@ static int cmd_staged(void)
     say("installing what waited for Zenix %s: %d package%s", ix.sys.vstr, todo, todo == 1 ? "" : "s");
     u32 t0 = sys_uptime();
     netwait = 1;                                        /* (the loop's own line says when it gives up) */
+    int before = -1;
     for (int tries = 0; ; tries++) {                    /* the cache first; what it lost, from the servers */
         int missing = 0;
         for (int i = 0; i < pl.n; i++) {
             struct zp_step *s = &pl.step[i];
             if ((s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE) &&
-                !cached_ok(s->pkg->file, s->pkg->fsize, s->pkg->sha) && (!tries || sys_uptime() - t0 > 60 || download(s->pkg))) missing++;
+                !cached_ok(s->pkg->file, s->pkg->fsize, s->pkg->sha) && (!tries || download(s->pkg))) missing++;
         }
         conn_close();
         if (!missing) { netwait = 0; break; }
+        if (tries && missing < before) { t0 = sys_uptime(); tries = 1; }   /* the servers answer: the minute is for silence, not for the fetching */
+        before = missing;
         if (tries == 12 || sys_uptime() - t0 > 60) {     /* about a minute in all: the first login waits for this */
             netwait = 0;
             say("!%d file%s not in the cache, and the servers do not answer: zpkg -Syu fetches them", missing, missing == 1 ? " is" : "s are");
