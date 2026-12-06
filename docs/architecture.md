@@ -1827,6 +1827,15 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   through `CARD_DESK` (flags `DPYCF_LIVE`, `DPYCF_DRIVER`, `DPYCF_PI` on the Pi; a new pens' bitmap, every client told,
   the windows kept on the screen). Verified in FS-UAE by `tools/card-test.sh` (an emulated Picasso II+) and
   `tools/rtg-test.sh pi` (a pretend Pi); never on a real card.
+  **The desktop's scale on a card** (DESIGN D66, docs/d66-ui-scaling.md 3): the pens' bitmap is the card's picture
+  divided by the scale (`struct fbcard`'s `w`, `h` the logical size every other part uses; `pw`, `ph`, `q` and a row
+  buffer the card's), and `fb_put` alone enlarges: card pixel X shows logical pixel `floor(2X/q)`, a logical row
+  expanded once into the row buffer with the pointer put in as values 16-18, then the format's table; `fb_strip` fills
+  what no logical pixel covers; `fb_show`'s bands are 32 card lines. `DPY_SCALE` (23) asks or sets it live (a new
+  pens' bitmap, every client told by `EV_SCREEN` with the scale in `y`, the windows kept on the screen); the hello's
+  `scale` (`DPYHELLO_SCALE` 48) gives it to a new client; `/etc/screen`'s `desktop-scale` at the start (auto: the
+  largest whole scale leaving 640 x 400), a user's by zdesk at the session's start. A live size change keeps the scale
+  asked for (auto again, or the next smaller that fits 320 x 200). Not on the chipset (`-ENODEV`).
 - **The window manager and the terminal** (DESIGN D38 steps 5-6): `zdesk` (`display/zdesk/`, docs/man/zdesk.txt)
   is an ordinary program, the display server's window manager (`DPY_WM_HELLO`): it gives the server its theme's
   frame style and palette, places and shows new windows, answers clicks on frames (drags run in the server: an
@@ -2025,6 +2034,11 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   then `trows`/`tcols` and the text moved, SIGWINCH; a failure gives the grids back, `term_regrid_cancel`) and
   `CARD_CONOFF`, `CARD_DESK` and `CARD_PAL` (on the grab's descriptor: the desktop's picture and its pens; root with no
   grab and no protection: `pidisplay test`'s, undone at its exit), `CARD_CLOSE` (init), `CARD_SHOW` (root, no grab).
+  D66 (docs/d66-ui-scaling.md 4): `struct ucard` grows to 68 bytes (`UCARD_CELL`) with the consoles' cell (8 x 8, 8 x
+  16, 16 x 16, 16 x 32, 0 x 0 the driver's auto: 8 x 16 from 80 x 30 up unless the output enlarges the picture);
+  `CARD_CON` takes it (a 64-byte caller 8 x 8; a change of cell alone keeps the picture, `CELL_KEEP`), `CARD_INFO`
+  gives it, `CARD_GEOM` (10, any process) says what a size and cell give without changing anything; the drivers'
+  `con_geom`/`con_set` take the cell in and out (`CARD_LAYOUT` 2); con.c enlarges each glyph line with constant masks.
   With the consoles on a card each drawing entry of gfx.c (`gfx_cells`, `gfx_ucell`, fills, moves, the jump, the clear,
   `gfx_show`, `gfx_conline`) goes to the driver (`cardcon`); the driver's shared part `card/con.c` expands `gfx_glyph`'s
   8 bytes into an 8-bit chunky picture (pens 0-15 of its palette), and the card fills and copies rectangles (the Cirrus

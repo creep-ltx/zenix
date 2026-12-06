@@ -294,8 +294,9 @@ RAMDISK_K := 640
 # had 516 bytes left). 647 since DESIGN D63 (2026-11-28, the Pi's HDMI size and EDID asked at boot, boot-only: 590
 # bytes of kernel.bin; the floppy had 568 bytes left). 646 since DESIGN D65 (2026-12-06, native RTG: 1.3 KB more
 # kernel.bin, 2.4 KB of it the card span given back at boot on a machine without a card; the system call switch at -Os
-# paid for the rest; the floppy had 236 bytes left).
-RAMDISK_MOUNT_K := 646
+# paid for the rest; the floppy had 236 bytes left). 645 since DESIGN D66 (2026-12-06, UI scaling: about 390 bytes of
+# kernel.bin, all but 16 of them in the card span; the floppy had 540 bytes left).
+RAMDISK_MOUNT_K := 645
 KERNEL_MAX := $(shell echo $$((901120 - 1024 - $(RAMDISK_K) * 1024)))
 KERNEL_MAX_MOUNT := $(shell echo $$((901120 - 1024 - $(RAMDISK_MOUNT_K) * 1024)))
 $(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py

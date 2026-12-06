@@ -18,8 +18,11 @@
                                  * `first` (first + len at most 256) -> 0 */
 #define CARD_CLOSE      8       /* root (init): no CARD_LOAD after this, this boot -> 0 */
 #define CARD_SHOW       9       /* root, no grab: w 0 the consoles' picture (or the chipset's), 1 the desktop's -> 0 */
+#define CARD_GEOM       10      /* (D66) any process, size >= UCARD_CELL: the text w x h (0: the default) with cells
+                                 * cellw x cellh (0 x 0 auto) would give -> 0, cols, rows and the cell taken; nothing
+                                 * changes; -EINVAL a size or cell it does not take */
 
-struct ucard {                  /* 64 bytes, UCARD_FIRST; every u32 4-aligned */
+struct ucard {                  /* 64 bytes, UCARD_FIRST (68 with D66's cell, UCARD_CELL); every u32 4-aligned */
     unsigned short size;        /* 0: in, UCARD_FIRST or more */
     unsigned short flags;       /* 2: out, UCARDF_* */
     unsigned int data, len;     /* 4, 8: CARD_LOAD the file; CARD_MODES a buffer of struct ucardmode; CARD_PAL colours */
@@ -32,9 +35,14 @@ struct ucard {                  /* 64 bytes, UCARD_FIRST; every u32 4-aligned */
     unsigned short oh, dw, dh;  /* 36, 38, 40: out, the output's height; the desktop picture's size (0 none) */
     unsigned char format, pad;  /* 42: out, its Picasso96 RGBFormat number (1 CLUT, 4 R5G6B5PC, 9 B8G8R8A8) */
     char name[20];              /* 44: out, the driver's name */
+    /* D66 (docs/d66-ui-scaling.md 4.1), read and written only with size >= UCARD_CELL: */
+    unsigned char cellw, cellh; /* 64, 65: CARD_CON in, the consoles' cell (0 x 0 auto; 8x8, 8x16, 16x16, 16x32; a
+                                 * smaller size: 8 x 8); CARD_INFO out, the cell in use (0 x 0: not on the card) */
+    unsigned short pad3;        /* 66 */
 };
-_Static_assert(sizeof(struct ucard) == 64, "struct ucard is 64 bytes");
+_Static_assert(sizeof(struct ucard) == 68, "struct ucard is 68 bytes");
 #define UCARD_FIRST     64
+#define UCARD_CELL      68
 #define UCARDF_LOADED   1
 #define UCARDF_CON      2       /* the consoles are on the card */
 #define UCARDF_DESK     4       /* a desktop picture is made (a grab holds it) */

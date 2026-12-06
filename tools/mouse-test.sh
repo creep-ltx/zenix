@@ -15,7 +15,7 @@
 #  - a press, a release and a press within the double-click time: the second EV_BUTTON has arg 2; with 0.1 s and the
 #    second press 15 ticks later: none; the buttons swapped: the left button's press arrives as button 2
 #  - interlaced (DPY_MODE): the same place on the glass in lace lines (y doubled), a count one lace line down at 100%
-#  - a card (dpytest -fb 1280x960x4): single card pixels (3 counts: 3 pixels), the arrow drawn there (its outline
+#  - a card (dpytest -fb 1280x960x4, at desktop-scale 1: D66's auto would make it 2x): single card pixels (3 counts: 3 pixels), the arrow drawn there (its outline
 #    black at the hot spot, the face white below), the pointer's shows counted (DPY_STAT's D61 three)
 cd "$(dirname "$0")/.." || exit 1
 PARTS=${*:-k}
@@ -174,7 +174,7 @@ send mget\r
 shot chipset
 send quit\r
 sleep 3
-send dpytest -fb 1280x960x4\r
+send echo desktop-scale 1 >> /etc/screen; dpytest -fb 1280x960x4\r
 wait dpytest: open 60
 sleep 2
 send mget\r
@@ -241,7 +241,7 @@ run_l() {
     cat > "$OUT/l-script.txt" <<EOS
 wait zenix:/# 120
 sleep 1
-send echo mset 100 0 100 0 50 > /tmp/c; dpytest -fb 1280x960x4 -f /tmp/c > /tmp/l.log &\r
+send echo desktop-scale 1 >> /etc/screen; echo mset 100 0 100 0 50 > /tmp/c; dpytest -fb 1280x960x4 -f /tmp/c > /tmp/l.log &\r
 sleep 10
 send echo pstat >> /tmp/c; (sleep 1; gcontest mouse$(rec 50 1,0,0)) &\r
 send (sleep 4; gcontest mouse$(rec 50 -1,0,0)) &\r

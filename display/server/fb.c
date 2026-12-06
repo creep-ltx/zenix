@@ -144,46 +144,118 @@ void fb_pens(struct fbcard *c, const unsigned short *pal, int n, const unsigned 
     }
 }
 
-/* a row of pens into the card: n pixels from s to d (the card's bytes) */
-static void put_row(const struct fbcard *c, u8 *d, const u8 *s, int n)
+/* the pens' table in the card's own bytes, made once a call (D66: 32 entries, 16-18 the pointer's colours, the rest
+ * folded to their low four bits) */
+union ptab { u32 t4[32]; u16 t2[32]; };
+static void ptab_for(const struct fbcard *c, union ptab *t)
+{
+    for (int i = 0; i < 32; i++) {       /* (the bytes in the card's order whatever this CPU's order is) */
+        const u8 *p = c->pix[i < FB_PENS + 3 ? i : i & 15];
+        if (c->bpp == 4)
+            memcpy(&t->t4[i], p, 4);
+        else if (c->bpp == 2)
+            memcpy(&t->t2[i], p, 2);
+    }
+}
+/* a row of pens into the card: n pixels from s to d (the card's bytes); a value 16-18 is the pointer's colour (D66:
+ * the scaled path puts the pointer into the row), anything else above 15 its low four bits */
+static void put_row(const struct fbcard *c, const union ptab *t, u8 *d, const u8 *s, int n)
 {
     if (c->bpp == 4) {
-        u32 t[FB_PENS];
-        for (int i = 0; i < FB_PENS; i++)
-            memcpy(&t[i], c->pix[i], 4);        /* the bytes in the card's order whatever this CPU's order is */
         if (!((unsigned long)d & 3)) {
             u32 *q = (u32 *)d;
             while (n--)
-                *q++ = t[*s++ & 15];
+                *q++ = t->t4[*s++ & 31];
             return;
         }
         while (n--) {
-            memcpy(d, &t[*s++ & 15], 4);
+            memcpy(d, &t->t4[*s++ & 31], 4);
             d += 4;
         }
     } else if (c->bpp == 2) {
-        u16 t[FB_PENS];
-        for (int i = 0; i < FB_PENS; i++)
-            memcpy(&t[i], c->pix[i], 2);
         if (!((unsigned long)d & 1)) {
             u16 *q = (u16 *)d;
             while (n--)
-                *q++ = t[*s++ & 15];
+                *q++ = t->t2[*s++ & 31];
             return;
         }
         while (n--) {
-            memcpy(d, &t[*s++ & 15], 2);
+            memcpy(d, &t->t2[*s++ & 31], 2);
             d += 2;
         }
     } else if (c->bpp == 1) {
         memcpy(d, s, (unsigned long)n);  /* D63: the pens are the picture's bytes (fb_fill and the rest keep them 0-15) */
     } else {
         while (n--) {
-            const u8 *p = c->pix[*s++ & 15];
+            u32 v = *s++ & 31;
+            const u8 *p = c->pix[v < FB_PENS + 3 ? v : v & 15];
             *d++ = p[0];
             *d++ = p[1];
             *d++ = p[2];
         }
+    }
+}
+
+int fb_up(int a, int q)
+{
+    int v = a * q;
+    return v >= 0 ? (v + 1) / 2 : -(-v / 2);
+}
+
+void fb_strip(const struct fbcard *c)
+{
+    if (!c->row || c->q <= 2)
+        return;
+    int x = fb_up(c->w, c->q), y = fb_up(c->h, c->q);
+    if (x > c->pw) x = c->pw;
+    if (y > c->ph) y = c->ph;
+    union ptab t;
+    ptab_for(c, &t);
+    memset(c->row, 0, c->pw);
+    for (int k = 0; k < c->ph; k++)
+        if (k >= y)
+            put_row(c, &t, c->base + (u32)k * c->bpr, c->row, c->pw);
+        else if (x < c->pw)
+            put_row(c, &t, c->base + (u32)k * c->bpr + (u32)x * c->bpp, c->row, c->pw - x);
+}
+
+/* D66: r (logical, clipped) with the scale q: each card row from the row buffer, its logical row expanded once */
+static void put_scaled(const struct fbcard *c, const struct fbmap *s, const struct fbr *r, int px, int py,
+                       const u16 *pa, const u16 *pb)
+{
+    int q = c->q, X0 = fb_up(r->x0, q), X1 = fb_up(r->x1, q), Y0 = fb_up(r->y0, q), Y1 = fb_up(r->y1, q);
+    if (X1 > c->pw) X1 = c->pw;
+    if (Y1 > c->ph) Y1 = c->ph;
+    int PX = fb_up(px, q), PY = fb_up(py, q), PS = FB_PTRW * q / 2, last = -1;
+    u8 *row = c->row;
+    union ptab t;
+    ptab_for(c, &t);
+    for (int Y = Y0; Y < Y1; Y++) {
+        int sy = 2 * Y / q;
+        if (sy != last) {               /* (a row the pointer was put into is made again) */
+            const u8 *p = at(s, r->x0, sy);
+            int X = X0;
+            for (int x = r->x0; x < r->x1; x++) {
+                int e = fb_up(x + 1, q);
+                if (e > X1) e = X1;
+                u8 v = (u8)(*p++ & 15);
+                while (X < e)
+                    row[X++ - X0] = v;
+            }
+            last = sy;
+        }
+        if (Y >= PY && Y < PY + PS && PX < X1 && PX + PS > X0) {
+            int k0 = 2 * (Y - PY) / q, put = 0;
+            for (int X = PX > X0 ? PX : X0; X < PX + PS && X < X1; X++) {
+                int i = 2 * (X - PX) / q;
+                int k = (pa[k0] << i & 0x8000 ? 1 : 0) | (pb[k0] << i & 0x8000 ? 2 : 0);
+                if (k)
+                    row[X - X0] = (u8)(FB_PENS + k - 1), put = 1;
+            }
+            if (put)
+                last = -1;
+        }
+        put_row(c, &t, c->base + (u32)Y * c->bpr + (u32)X0 * c->bpp, row, X1 - X0);
     }
 }
 
@@ -197,10 +269,16 @@ void fb_put(const struct fbcard *c, const struct fbmap *s, const struct fbr *rr,
     if (r.y1 > c->h) r.y1 = (short)c->h;
     if (r.x0 >= r.x1 || r.y0 >= r.y1)
         return;
+    if (c->q > 2 && c->row) {
+        put_scaled(c, s, &r, px, py, pa, pb);
+        return;
+    }
     u32 bp = c->bpp;
+    union ptab t;
+    ptab_for(c, &t);
     for (int y = r.y0; y < r.y1; y++) {
         u8 *d = c->base + (u32)y * c->bpr + (u32)r.x0 * bp;
-        put_row(c, d, at(s, r.x0, y), r.x1 - r.x0);
+        put_row(c, &t, d, at(s, r.x0, y), r.x1 - r.x0);
         int row = y - py;
         if (row < 0 || row >= FB_PTRW || px + FB_PTRW <= r.x0 || px >= r.x1)
             continue;

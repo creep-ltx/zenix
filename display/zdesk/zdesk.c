@@ -439,9 +439,9 @@ static void screen_changed(int font)
  * zdesk starts are kept, and put back when it leaves, so a Use lasts for the session (under dlogin displayd outlives
  * it); the user's own ~/.config/screen/screen (or the older ~/.config/zdesk/screen) is applied at the start (/etc/screen
  * is displayd's own, read when it started) */
-static int mode0 = -1, depth0, size0;
+static int mode0 = -1, depth0, size0, scale0 = -1;     /* (D66: the scale as DPY_SCALE answers it, auto's flag kept) */
 static char font0[DPY_FONTNAME];
-static void screen_set(const char *path, int mode, int dep, const char *font, int size)
+static void screen_set(const char *path, int mode, int dep, const char *font, int size, int scale)
 {
     char want[40];
     struct dpyfont f;
@@ -455,6 +455,12 @@ static void screen_set(const char *path, int mode, int dep, const char *font, in
         r = dep ? dpy_mode2(mode, dep) : dpy_mode(mode);
     if (dpy_font(DPYF_UI, &f) == 0 && strcmp(f.name, want) && (m = dpy_fontset(font, size)) < 0)
         r = m;
+    if (scale >= 0) {                   /* D66: the scale (the chipset's screen answers -ENODEV: not a card's, unsaid) */
+        int w = (scale & DPYSCF_AUTO) || !(scale & 0xFF) ? DPYSC_AUTO : scale & 0xFF, q = dpy_scaleset(0);
+        int same = q >= 0 && (w == DPYSC_AUTO ? (q & DPYSCF_AUTO) != 0 : !(q & DPYSCF_AUTO) && (q & 0xFF) == w);
+        if (q >= 0 && !same && (m = dpy_scaleset(w)) < 0)
+            r = m;
+    }
     if (r < 0)                          /* displayd said what it could not do */
         dprintf(2, "zdesk: %s: %s\n", path, zstrerror(r) ? zstrerror(r) : "refused");
 }
@@ -474,8 +480,12 @@ static void apply_saved(void)
             size0 = atoi(sp + 1);
         }
     }
-    if (conf_screen(path, &mode, &dep, font, &size) == 0)
-        screen_set(path, mode, dep, font, size);
+    scale0 = dpy_scaleset(0);           /* D66 (-ENODEV on the chipset: nothing to put back) */
+    if (scale0 < 0)
+        scale0 = -1;
+    int scale;
+    if (conf_screen(path, &mode, &dep, font, &size, &scale) == 0)
+        screen_set(path, mode, dep, font, size, scale0 >= 0 ? scale : -1);
 }
 /* D61 (docs/d61-mouse.md 6): the mouse file (the user's, else the system's) and its pointer applied when the session
  * starts; what displayd had is put back when it ends, as the screen's mode and font are */
@@ -540,7 +550,7 @@ static void end_session(void)
 {
     menu_close();
     if (mode0 >= 0)                     /* the screen as the session found it */
-        screen_set("the session's start", mode0, depth0, font0, size0);
+        screen_set("the session's start", mode0, depth0, font0, size0, scale0);
     if (mouse0_ok)                      /* and the mouse */
         dpy_call(DPY_MOUSE, (u32)&mouse0, DPYMO_SET, 0, 0);
     for (int i = 0; i < NZW; i++)       /* every program on the desktop is asked to end */

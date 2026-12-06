@@ -2,7 +2,8 @@
 /* DESIGN D65 (docs/d65-native-rtg.md 16): the PC's test of the consoles on a card (card/con.c, every driver's) against
  * a pixel model, with a pretend driver whose picture is a buffer with guard bytes around it, and of the Picasso II
  * driver's mode arithmetic (card/cirrus.c's CRTC words and clock search) against values worked out by hand from
- * cirrusfb's formulas. tools/card-host-test.sh builds it with AddressSanitizer. */
+ * cirrusfb's formulas; D66: every cell size (8 x 8, 8 x 16, 16 x 16, 16 x 32) against the model enlarged, auto's
+ * choices, the refusals. tools/card-host-test.sh builds it with AddressSanitizer. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,14 +13,17 @@ static int bad, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { bad++; printf("FAIL: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 /* ---- the pretend driver ---- */
-#define PW 800
-#define PH 600
+#define PW 1024                         /* the pretend card's memory: 1024 x 800 at most (the drivers' limit) */
+#define PH 800
+#define DW 800                          /* its default consoles' picture */
+#define DH 600
 #define GUARD 64
 static u8 *mem, *pic;                   /* the picture, GUARD bytes of 0xA5 before and after */
 static u16 pal[16];
 static int syncs;
-int drv_consize(int *w, int *h) { if (!*w) *w = PW, *h = PH; return *w <= PW && *h <= PH ? 0 : -EINVAL; }
-int drv_conpic(int w, int h, struct conpic *out) { out->base = pic; out->bpr = PW; out->w = (u16)w; out->h = (u16)h; return 0; }
+int drv_consize(int *w, int *h) { if (!*w) *w = DW, *h = DH; return *w <= PW && *h <= PH ? 0 : -EINVAL; }
+static int conpics;
+int drv_conpic(int w, int h, struct conpic *out) { conpics++; out->base = pic; out->bpr = PW; out->w = (u16)w; out->h = (u16)h; return 0; }
 void drv_conpal(const u16 *p) { memcpy(pal, p, sizeof pal); }
 void drv_fill(int x, int y, int w, int h, u32 pen)
 {
@@ -44,8 +48,10 @@ static u32 now(void) { return 0; }
 static void lg(const char *f, ...) { (void)f; }
 static struct cardenv env;
 
-/* ---- the model: what a cell must look like (gfx.c's rules at 16 colours) ---- */
+/* ---- the model: what a cell must look like (gfx.c's rules at 16 colours); D66: a cell of mcw x mch pixels shows the
+ * 8 x 8 glyph's pixel (x * 8 / mcw, y * 8 / mch), the text's top left at (mox, moy) ---- */
 static u8 model[PH][PW];
+static int mcw = 8, mch = 8, mox, moy;
 static void model_cell(int row, int col, u32 v, int part, u32 at, u32 co)
 {
     u32 fg = co & 15, bg = co >> 4;
@@ -55,12 +61,13 @@ static void model_cell(int row, int col, u32 v, int part, u32 at, u32 co)
         fg = bg, bg = t;
     }
     const u8 *g = glyph(v, part);
-    for (int y = 0; y < 8; y++) {
-        u32 b = g[y];
+    for (int y = 0; y < mch; y++) {
+        int gy = y * 8 / mch;
+        u32 b = g[gy];
         if (at & 4) b |= b >> 1;
-        if ((at & 2) && y == 7) b = 0xFF;
-        for (int x = 0; x < 8; x++)
-            model[row * 8 + y][col * 8 + x] = (u8)((b >> (7 - x) & 1) ? fg : bg);
+        if ((at & 2) && gy == 7) b = 0xFF;
+        for (int x = 0; x < mcw; x++)
+            model[moy + row * mch + y][mox + col * mcw + x] = (u8)((b >> (7 - x * 8 / mcw) & 1) ? fg : bg);
     }
 }
 static int same(void)
@@ -83,10 +90,63 @@ struct timing { u16 w, h, hfp, hs, hbp, vfp, vs, vbp; u32 khz; u8 pol; };
 void cl_crtc(const struct timing *t, u32 pitch, u8 *out);
 void cl_clock(long freq, int *nom, int *den, int *div);
 
+/* random cells (every attribute and colour, cells above U+00FF and wide halves), fills, moves and jumps on cols x rows,
+ * every pixel compared with the model */
+static void run(int cols, int rows, const char *what)
+{
+    for (int n = 0; n < 2000; n++) {
+        int row = rand() % rows, x0 = rand() % cols, len = 1 + rand() % 8;
+        if (x0 + len > cols) len = cols - x0;
+        u8 ch[8], at[8], co[8];
+        for (int i = 0; i < len; i++) {
+            ch[i] = (u8)rand();
+            at[i] = (u8)(rand() & 7);
+            co[i] = (u8)rand();
+            if (rand() % 8 == 0) co[i] = (u8)(co[i] & 15) * 17;      /* fg == bg: the inverse's rule */
+            model_cell(row, x0 + i, ch[i], 0, at[i], co[i]);
+        }
+        con_cells(row, x0, x0 + len, ch, at, co);
+        if (rand() % 4 == 0) {
+            int c = rand() % cols, part = rand() % 3;
+            u16 v = (u16)(0x100 + rand() % 0x1000);
+            u8 a = (u8)(rand() & 7), o = (u8)rand();
+            model_cell(row, c, v, part, a, o);
+            con_ucell(row, c, v, a, o, part);
+        }
+    }
+    CHECK(same() && guards(), "%s: 2000 runs of cells and cells above U+00FF as the model, nothing outside", what);
+    int tw = cols * mcw;
+    for (int n = 0; n < 300; n++) {
+        int k = rand() % 3, a = rand() % rows, b = rand() % rows, h = 1 + rand() % 10;
+        if (k == 0) {
+            if (a + h > rows) h = rows - a;
+            u8 c = (u8)rand();
+            for (int y = moy + a * mch; y < moy + (a + h) * mch; y++)
+                memset(model[y] + mox, c >> 4, (size_t)tw);
+            con_fill(a, h, c);
+        } else if (k == 1) {
+            if (a + h > rows) h = rows - a;
+            if (b + h > rows) h = rows - b;
+            for (int y = 0; y < h * mch; y++) {
+                int yy = b > a ? h * mch - 1 - y : y;
+                memmove(model[moy + b * mch + yy] + mox, model[moy + a * mch + yy] + mox, (size_t)tw);
+            }
+            con_move(b, a, h);
+        } else {
+            int j = 1 + rand() % 5;
+            for (int y = 0; y < (rows - j) * mch; y++)
+                memmove(model[moy + y] + mox, model[moy + j * mch + y] + mox, (size_t)tw);
+            CHECK(con_jump(j) == j, "the jump answers its rows");
+        }
+    }
+    CHECK(same() && guards(), "%s: 300 fills, moves (up and down, overlapping) and jumps as the model", what);
+}
+
 int main(void)
 {
     mem = malloc(PW * PH + 2 * GUARD);
     memset(mem, 0xA5, PW * PH + 2 * GUARD);
+    memset(mem + GUARD, 0, PW * PH);
     pic = mem + GUARD;
     srand(65);
     for (int i = 0; i < 256; i++)
@@ -100,55 +160,20 @@ int main(void)
     env.palette = palette;
     env.cga = cga;
     cenv = &env;
-    int cols, rows;
-    CHECK(con_geom(0, 0, &cols, &rows) == 0 && cols == 100 && rows == 75, "geometry of the default 800 x 600: %d x %d", cols, rows);
-    CHECK(con_geom(1000, 600, &cols, &rows) == -EINVAL, "a picture wider than the pretend card refused");
-    CHECK(con_set(0, 0, &cols, &rows) == 0 && cols == 100 && rows == 75, "con_set 800 x 600");
+    int cols, rows, cell = 8 | 8 << 8;
+    CHECK(con_geom(0, 0, &cell, &cols, &rows) == 0 && cols == 100 && rows == 75 && cell == (8 | 8 << 8),
+          "geometry of the default 800 x 600 at 8 x 8: %d x %d", cols, rows);
+    cell = 0;
+    CHECK(con_geom(0, 0, &cell, &cols, &rows) == 0 && cols == 100 && rows == 37 && cell == (8 | 16 << 8),
+          "auto at 800 x 600: 8 x 16 cells, 100 x 37 (%d x %d, cell 0x%x)", cols, rows, cell);
+    cell = 8 | 8 << 8;
+    CHECK(con_geom(1100, 600, &cell, &cols, &rows) == -EINVAL, "a picture wider than the pretend card refused");
+    cell = 8 | 8 << 8;
+    CHECK(con_set(0, 0, &cell, &cols, &rows) == 0 && cols == 100 && rows == 75, "con_set 800 x 600");
     memset(model, 0, sizeof model);
     CHECK(same() && guards(), "cleared to pen 0, nothing outside");
     CHECK(!memcmp(pal, palette, sizeof pal), "the console's palette given to the card");
-    /* random cells, every attribute and colour */
-    for (int n = 0; n < 4000; n++) {
-        int row = rand() % rows, x0 = rand() % cols, len = 1 + rand() % 8;
-        if (x0 + len > cols) len = cols - x0;
-        u8 ch[8], at[8], co[8];
-        for (int i = 0; i < len; i++) {
-            ch[i] = (u8)rand();
-            at[i] = (u8)(rand() & 7);
-            co[i] = (u8)rand();
-            model_cell(row, x0 + i, ch[i], 0, at[i], co[i]);
-        }
-        con_cells(row, x0, x0 + len, ch, at, co);
-        if (rand() % 4 == 0) {
-            int c = rand() % cols, part = rand() % 3;
-            u16 v = (u16)(0x100 + rand() % 0x1000);
-            u8 a = (u8)(rand() & 7), o = (u8)rand();
-            model_cell(row, c, v, part, a, o);
-            con_ucell(row, c, v, a, o, part);
-        }
-    }
-    CHECK(same() && guards(), "4000 runs of cells and cells above U+00FF: every pixel as the model, nothing outside");
-    /* fills, moves both ways, the jump */
-    for (int n = 0; n < 300; n++) {
-        int k = rand() % 3, a = rand() % rows, b = rand() % rows, h = 1 + rand() % 10;
-        if (k == 0) {
-            if (a + h > rows) h = rows - a;
-            u8 c = (u8)rand();
-            for (int y = a * 8; y < (a + h) * 8; y++)
-                memset(model[y], c >> 4, PW);
-            con_fill(a, h, c);
-        } else if (k == 1) {
-            if (a + h > rows) h = rows - a;
-            if (b + h > rows) h = rows - b;
-            memmove(model[b * 8], model[a * 8], (size_t)h * 8 * PW);
-            con_move(b, a, h);
-        } else {
-            int j = 1 + rand() % 5;
-            memmove(model[0], model[j * 8], (size_t)(rows - j) * 8 * PW);
-            CHECK(con_jump(j) == j, "the jump answers its rows");
-        }
-    }
-    CHECK(same() && guards(), "300 fills, moves (up and down, overlapping) and jumps as the model");
+    run(cols, rows, "8 x 8 at 800 x 600");
     CHECK(con_jump(rows) == rows, "a jump of a whole screen: the terminal draws it all");
     con_show(1);
     CHECK(!memcmp(pal, cga, sizeof pal), "the CGA palette rule");
@@ -164,11 +189,65 @@ int main(void)
     ln.pens = (u32)(unsigned long)pens;
     ln.npens = PW;
     if (sizeof(void *) == 4) {
-        CHECK(con_line(17, &ln) == PW && !memcmp(pens, pic + 17 * PW, PW) && ln.width == PW, "CON_LINE reads a line's pens");
+        CHECK(con_line(17, &ln) == 800 && !memcmp(pens, pic + 17 * PW, 800) && ln.width == 800, "CON_LINE reads a line's pens");
     }
-    /* 640 x 480 inside the 800 x 600 picture: centred, the left edge on 4 pixels */
-    CHECK(con_set(640, 480, &cols, &rows) == 0 && cols == 80 && rows == 60, "640 x 480: 80 x 60");
-    CHECK(con_geom(1100, 900, &cols, &rows) < 0, "more than 128 x 100 refused");
+    /* 640 x 480 inside the picture: centred, the left edge on 4 pixels */
+    cell = 8 | 8 << 8;
+    CHECK(con_set(640, 480, &cell, &cols, &rows) == 0 && cols == 80 && rows == 60, "640 x 480: 80 x 60");
+    cell = 8 | 8 << 8;
+    CHECK(con_geom(1100, 900, &cell, &cols, &rows) < 0, "more than 128 x 100 refused");
+
+    /* D66 (docs/d66-ui-scaling.md 4): every cell at 1024 x 768 and 800 x 600, drawn as the model; auto's choices */
+    static const struct { int w, h, c, cols, rows; } cs[] = {
+        { 1024, 768, 8 | 16 << 8, 128, 48 }, { 1024, 768, 16 | 16 << 8, 64, 48 }, { 1024, 768, 16 | 32 << 8, 64, 24 },
+        { 800, 600, 16 | 32 << 8, 48, 18 }, { 800, 600, 8 | 16 << 8, 100, 37 }, { 640, 480, 16 | 16 << 8, 40, 30 },
+        { 1024, 768, 8 | 8 << 8, 128, 96 },
+    };
+    for (unsigned k = 0; k < sizeof cs / sizeof cs[0]; k++) {
+        char what[48];
+        snprintf(what, sizeof what, "%dx%d cells at %d x %d", cs[k].c & 255, cs[k].c >> 8, cs[k].w, cs[k].h);
+        memset(pic, 0x77, (size_t)PW * PH);
+        cell = cs[k].c;
+        int r = con_set(cs[k].w, cs[k].h, &cell, &cols, &rows);
+        CHECK(r == 0 && cols == cs[k].cols && rows == cs[k].rows && cell == cs[k].c, "%s: %d x %d", what, cols, rows);
+        if (r)
+            continue;
+        mcw = cell & 255, mch = cell >> 8;
+        mox = ((cs[k].w - cols * mcw) / 2) & ~3, moy = (cs[k].h - rows * mch) / 2;
+        memset(model, 0x77, sizeof model);
+        for (int y = 0; y < cs[k].h; y++)
+            memset(model[y], 0, (size_t)cs[k].w);     /* con_clear: the picture, not the rest of the memory */
+        CHECK(same() && guards(), "%s: cleared", what);
+        run(cols, rows, what);
+    }
+    mcw = mch = 8, mox = moy = 0;
+    static const struct { int w, h, ow, c; } au[] = {
+        { 640, 480, 0, 8 | 16 << 8 }, { 1024, 768, 0, 8 | 16 << 8 }, { 640, 400, 0, 8 | 8 << 8 },
+        { 640, 360, 1920, 8 | 8 << 8 }, { 640, 512, 1280, 8 | 8 << 8 }, { 800, 600, 800, 8 | 16 << 8 },
+        { 1024, 800, 0, 8 | 16 << 8 },
+    };
+    for (unsigned k = 0; k < sizeof au / sizeof au[0]; k++) {
+        con_ow = (u16)au[k].ow;
+        cell = 0;
+        CHECK(con_geom(au[k].w, au[k].h, &cell, &cols, &rows) == 0 && cell == au[k].c,
+              "auto at %d x %d (output %d wide): cell 0x%x", au[k].w, au[k].h, au[k].ow, cell);
+    }
+    con_ow = 0;
+    static const int badc[] = { 8, 8 << 8, 16 | 8 << 8, 8 | 32 << 8, 12 | 24 << 8, 32 | 32 << 8 };
+    for (unsigned k = 0; k < sizeof badc / sizeof badc[0]; k++) {
+        cell = badc[k];
+        CHECK(con_geom(1024, 768, &cell, &cols, &rows) == -EINVAL, "a cell of 0x%x refused", badc[k]);
+    }
+    cell = 16 | 32 << 8;
+    CHECK(con_geom(320, 300, &cell, &cols, &rows) == -EINVAL, "a cell giving fewer than 20 x 10 refused");
+    cell = 8 | 16 << 8;                 /* only the cell changes on the shown consoles: no mode set again */
+    con_set(1024, 768, &cell, &cols, &rows);
+    int n0 = conpics;
+    cell = (16 | 32 << 8) | CELL_KEEP;
+    CHECK(con_set(1024, 768, &cell, &cols, &rows) == 0 && conpics == n0 && cols == 64 && rows == 24,
+          "a cell change at the same size keeps the picture (CELL_KEEP)");
+    cell = (8 | 16 << 8) | CELL_KEEP;
+    CHECK(con_set(800, 600, &cell, &cols, &rows) == 0 && conpics == n0 + 1, "a new size sets the picture");
 
     /* the Picasso II's modes: the CRTC words of 640 x 480 (VESA DMT) by cirrusfb's formulas, worked out by hand */
     static const struct timing t640 = { 640, 480, 16, 96, 48, 10, 2, 33, 25175, 0 };

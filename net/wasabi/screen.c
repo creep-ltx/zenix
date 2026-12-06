@@ -394,7 +394,7 @@ void cmd_screen(struct conn *c, const uint8_t *p, uint32_t len)
                 continue;
             bs(&b, "tty"); bu(&b, (uint32_t)n); bc(&b, ' ');
             bu(&b, d.width); bc(&b, ' ');
-            bu(&b, (uint32_t)h.rows * 8); bc(&b, ' ');
+            bu(&b, d.height); bc(&b, ' ');      /* (D66: the picture's lines, whatever the cell) */
             bu(&b, d.depth); bs(&b, " tty"); bu(&b, (uint32_t)n); bc(&b, '\n');
         }
     if (title[0] && (want = name_con(title)) > 0 && want != front) {

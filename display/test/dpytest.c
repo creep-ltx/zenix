@@ -435,13 +435,77 @@ static void command(char *line)
             c.oh, dpy_w, dpy_h);
         return;
     }
+    if (!strcmp(w[0], "scale")) {       /* D66: DPY_SCALE (none: only asked; auto; halves), then the screen's size */
+        int a = n < 2 ? 0 : !strcmp(w[1], "auto") ? DPYSC_AUTO : atoi(w[1]);
+        int r = dpy_scaleset(a);
+        events();                       /* (EV_SCREEN: dpy_w, dpy_h, dpy_scale follow) */
+        say("dpytest: scale %d q %d auto %d screen %ux%u dpy_scale %u\n", r < 0 ? r : 0, r < 0 ? 0 : r & 0xFF,
+            r >= 0 && (r & DPYSCF_AUTO) ? 1 : 0, dpy_w, dpy_h, dpy_scale);
+        return;
+    }
+    if (!strcmp(w[0], "ppm") && n >= 2) {      /* D66: the card's desktop picture (8 bits) as a PGM of its pens, FILE,
+                                         * and their colours (the 16 pens, the pointer's 3) as FILE.pal, for screenshots */
+        struct ucard u;
+        static struct dpymouse ms;
+        unsigned short pal[16];
+        memset(&u, 0, sizeof u);
+        u.size = sizeof u;
+        if (sys3(89, CON_CARD, (u32)&u, CARD_INFO) < 0 || !u.dw || u.bits != 8 || dpy_palette(pal, 16) < 0 ||
+            dpy_call(DPY_MOUSE, (u32)&ms, DPYMO_GET, 0, 0) < 0) {
+            say("dpytest: ppm: no 8-bit card desktop\n");
+            return;
+        }
+        int fd = sys_open(w[1], O_WRONLY | O_CREAT | O_TRUNC);
+        if (fd < 0) {
+            say("dpytest: ppm: %s: %d\n", w[1], fd);
+            return;
+        }
+        char h[32];
+        int k = snprintf(h, sizeof h, "P5\n%u %u\n255\n", u.dw, u.dh);
+        sys_write(fd, h, (u32)k);
+        u8 *row = malloc(u.dw);         /* (the file server takes our own memory, not the card's) */
+        for (u32 y = 0; row && y < u.dh; y++) {
+            memcpy(row, (const u8 *)u.base + y * u.bpr, u.dw);
+            sys_write(fd, row, u.dw);
+        }
+        free(row);
+        sys_close(fd);
+        char pn[80];
+        snprintf(pn, sizeof pn, "%s.pal", w[1]);
+        if ((fd = sys_open(pn, O_WRONLY | O_CREAT | O_TRUNC)) >= 0) {
+            for (int i = 0; i < 19; i++)
+                dprintf(fd, "%03x\n", i < 16 ? pal[i] : ms.colour[i - 16]);
+            sys_close(fd);
+        }
+        say("dpytest: ppm %s %ux%u\n", w[1], u.dw, u.dh);
+        return;
+    }
+    if (!strcmp(w[0], "ptrcount")) {   /* D66: the pointer's pixels on an 8-bit card desktop (its colours are 16-18) */
+        struct ucard u;
+        memset(&u, 0, sizeof u);
+        u.size = sizeof u;
+        sys_sleep(50);
+        if (sys3(89, CON_CARD, (u32)&u, CARD_INFO) < 0 || !u.dw || u.bits != 8) {
+            say("dpytest: ptrcount: no 8-bit card desktop\n");
+            return;
+        }
+        u32 c = 0;
+        for (u32 y = 0; y < u.dh; y++)
+            for (u32 x = 0; x < u.dw; x++) {
+                u8 v = ((const u8 *)u.base)[y * u.bpr + x];
+                c += v >= 16 && v <= 18;
+            }
+        say("dpytest: ptrcount %u\n", c);
+        return;
+    }
     if (!strcmp(w[0], "peek") && n >= 3) {
         u32 x = (u32)atoi(w[1]), y = (u32)atoi(w[2]);
-        if (fbrec && (fbrec->flags & HWFB_PI)) {   /* D65: the desktop's picture, as the kernel's driver made it */
-            struct ucard u;
-            memset(&u, 0, sizeof u);
-            u.size = sizeof u;
-            if (sys3(89, CON_CARD, (u32)&u, CARD_INFO) < 0 || !u.dw || x >= u.dw || y >= u.dh) {
+        struct ucard u;                 /* D65: the desktop's picture, as the kernel's driver made it (any card) */
+        memset(&u, 0, sizeof u);
+        u.size = sizeof u;
+        int drv = sys3(89, CON_CARD, (u32)&u, CARD_INFO) == 0 && u.dw;
+        if (drv || (fbrec && (fbrec->flags & HWFB_PI))) {
+            if (!drv || x >= u.dw || y >= u.dh) {
                 say("dpytest: peek: no card, or outside it\n");
                 return;
             }
@@ -538,6 +602,32 @@ static void command(char *line)
         dpy_copy(id, 0, k, ws[i].w, ws[i].h - k, 0, 0);
         dpy_fill(id, 0, ws[i].h - k, ws[i].w, k, 2);
         r = dpy_flush();
+    } else if (!strcmp(w[0], "scalecheck")) {  /* D66: an 8 x 8 block of the window's inside (from 20, 20) on an 8-bit
+                                         * card: every card pixel of each logical pixel is the window's pen */
+        struct dpyinfo in;
+        struct ucard u;
+        memset(&u, 0, sizeof u);
+        u.size = sizeof u;
+        events();                       /* (its exposes painted, then a moment for the server's show) */
+        sys_sleep(50);
+        int q = dpy_scaleset(0);
+        r = dpy_info(id, &in);
+        if (r || q < 0 || sys3(89, CON_CARD, (u32)&u, CARD_INFO) < 0 || !u.dw || u.bits != 8) {
+            say("dpytest: scalecheck: no 8-bit card desktop\n");
+            return;
+        }
+        q &= 0xFF;
+        int bad = 0, px = 0, first = -1;
+        for (int y = in.iy + 20; y < in.iy + 28; y++)
+            for (int x = in.ix + 20; x < in.ix + 28; x++)
+                for (int Y = (y * q + 1) / 2; Y < ((y + 1) * q + 1) / 2; Y++)
+                    for (int X = (x * q + 1) / 2; X < ((x + 1) * q + 1) / 2; X++) {
+                        px++;
+                        if (X < u.dw && Y < u.dh && ((const u8 *)u.base)[Y * u.bpr + X] != ws[i].pen && !bad++)
+                            first = ((const u8 *)u.base)[Y * u.bpr + X];
+                    }
+        say("dpytest: scalecheck %s q %d inside %d,%d card pixels %d wrong %d (%d)\n", w[1], q, in.ix, in.iy, px, bad, first);
+        return;
     } else if (!strcmp(w[0], "info")) {
         struct dpyinfo in;
         r = dpy_info(id, &in);

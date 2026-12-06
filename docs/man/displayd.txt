@@ -92,6 +92,15 @@ DESCRIPTION
     its size live (screenprefs' Card desktop). desktop-card off: the
     chipset's desktop.
 
+    On any graphics card the desktop has a scale (DESIGN D66,
+    docs/d66-ui-scaling.md): /etc/screen's desktop-scale (auto: the
+    largest whole scale that leaves at least 640 x 400), changed live
+    by DPY_SCALE (screenprefs' Desktop scale; zdesk applies a user's).
+    At 2x the screen programs see is half the card's size each way and
+    every pixel, the pointer's too, is drawn as 2 x 2 of the card's;
+    displayd says "displayd: the desktop at scale 4/2: WxH" (the scale
+    in halves). The chipset's screen is always 1x.
+
     On a graphics card without such a driver (DESIGN D43,
     docs/d43-rtg.md): when Zenix was
     started with "zenixboot RTG" from an AmigaOS whose front screen was

@@ -12,7 +12,7 @@
 #  - the chipset's screen one colour while the card has the desktop (a screenshot); text again at the end
 #  - the record cleared when its server ended: the next desktop is the chipset's
 # Two setups: 32 (800 x 600, A8R8G8B8) and 16 (1024 x 768, R5G6B5).
-# A third setup, pi (D63): the Pi's own picture on a pretend Pi (pi_run below).
+# A third setup, pi (D63): the Pi's own picture on a pretend Pi (pi_run below); D66's auto cell and 2x desktop there.
 # usage: tools/rtg-test.sh [32] [16] [pi]     (ZENIX_SERIAL, ZENIX_BUILD, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-rtg-serial}
@@ -123,7 +123,7 @@ EOS
     pk() {      # pk X Y RGB12 [the Nth such peek, default the last]: the card's pixel at X, Y has that colour
         local got want
         want=$(hexof "$3" "$b")
-        got=$(grep "dpytest: peek $1 $2 " "$L" | sed -n "${4:-\$}p" | awk '{ print $5 }')
+        got=$(grep "dpytest: peek $1 $2 " "$L" | sed -n "${4:-\$}p" | awk '{ print $NF }')  # (the last word: a line the typing's echo ran into)
         [ "$got" = "$want" ] || { echo "  peek $1 $2: $got, wanted $want ($3)"; return 1; }
     }
     pks() {     # pks N X,Y,RGB ...: each peek, the Nth of its place
@@ -235,7 +235,7 @@ send screenprefs -y desktop-card 1000x700x16; echo rc=$?\r
 sleep 3
 send screenprefs desktop-card 640x480x8; echo rc=$?\r
 sleep 16
-send printf 'card\npeek 120 72\nquit\n' >> /tmp/c1\r
+send printf 'card\npeek 120 72\ncardset 800x600x8\nscale 4\nscalecheck A\nquit\n' >> /tmp/c1\r
 sleep 6
 send cat /tmp/d1.log; echo d1-end\r
 wait d1-end 30
@@ -261,8 +261,8 @@ EOS
     grep -a -q '^dpytest: open 0 screen 640x256 depth 4' "$L"
     check "pi: no driver yet: a pretend Pi's desktop is the chipset's" $?
     grep -a -q 'card: VideoCore VI, HDMI 800x600, vc4-mem 4100 KB at .*the C790.s list 0x2e8 (a test.s pretend Pi)' "$L" &&
-        grep -a -q 'card: the consoles at 800x600, 100x75' "$L" && grep -a -q 'termtest size: rows 75 columns 100' "$L"
-    check "pi: gfxcard loads the VideoCore driver; the consoles at 800 x 600, 100 x 75 (the terminal's size)" $?
+        grep -a -q 'card: the consoles at 800x600, 100x37 (8x16 cells)' "$L" && grep -a -q 'termtest size: rows 37 columns 100' "$L"
+    check "pi: gfxcard loads the VideoCore driver; the consoles at 800 x 600, 100 x 37 (D66's auto: the HDMI shows the picture 1:1, 8 x 16 cells)" $?
     grep -a -q '^list 0x860 (the HDMI shows 0x860; the console.s 0x2e8)' "$L" && grep -a -q '^dpytest: dl 0x800 80000000 5a434f4e 000002e8 ' "$L"
     check "pi: the consoles' plane is shown (list C, 0x860); the C790's list 0x2E8 kept in the ZCON record" $?
     grep -a '^dpytest: dl 0x860 ' "$L" | head -1 | awk '{ ok = ($4 == "5200780d" && $7 == "02580320" && $8 == "02580320" &&
@@ -271,9 +271,9 @@ EOS
     grep -a -q '^dpytest: dl 0x880 ff000000 ffcc2222 ff22bb22 ffbbbb22 ff4455ee ffbb33bb ff22bbbb ffbbbbbb' "$L"
     check "pi: the consoles' palette words are the console's 16 colours" $?
     sed -n '/^l1$/,/^l1-end$/p' "$L" > "$OUT/pi-l1.txt"
-    grep -q '^console-card 800x600 100x75 [*]$' "$OUT/pi-l1.txt" && grep -q '^desktop-card 800x600x8 (next start) [*]$' "$OUT/pi-l1.txt" &&
+    grep -q '^console-card 800x600 100x37 [*]$' "$OUT/pi-l1.txt" && grep -q '^desktop-card 800x600x8 (next start) [*]$' "$OUT/pi-l1.txt" &&
         grep -q '^pi 800x600x32 (next start)$' "$OUT/pi-l1.txt" && ! grep -q '1024x768' "$OUT/pi-l1.txt" &&
-        grep -q ', console-card 800x600, desktop-card 800x600x8, pi 800x600x8$' "$OUT/pi-l1.txt"
+        grep -q ', console-card 800x600, desktop-card 800x600x8, pi 800x600x8, cell auto, scale auto$' "$OUT/pi-l1.txt"
     check "pi: screenprefs --list: the consoles' sizes, the desktop's (its default marked), D63's pi lines; -q's card lines" $?
     grep -a -q '^desktop-card 640x480x16$' "$L"
     check "pi: -s desktop-card writes /etc/screen's line" $?
@@ -290,7 +290,7 @@ EOS
     check "pi: Amiga+F2 swaps to the consoles' plane (0x860, not the C790's 0x2E8), Amiga+F1 back to the desktop's" $?
     sed -n '/^l2$/,/^l2-end$/p' "$L" > "$OUT/pi-l2.txt"
     grep -q '^desktop-card 640x480x16 (live) [*]$' "$OUT/pi-l2.txt" && grep -q '^pi 640x480x16 (live) [*]$' "$OUT/pi-l2.txt" &&
-        grep -q ', pi 640x480x16$' "$OUT/pi-l2.txt"
+        grep -q ', pi 640x480x16, cell auto, scale auto$' "$OUT/pi-l2.txt"
     check "pi: --list says live, the size in effect marked; -q ends with the pi line" $?
     nth 'card ' 2 | grep -q '^dpytest: card 0 800x600x8 flags 7 out 800x600 screen 800x600$' && nth reg 4 | grep -q 'reg 0x820$'
     check "pi: switched live to 800 x 600 x 8: the clients told, list A shown" $?
@@ -312,8 +312,11 @@ EOS
     check "pi: the desktop ended: the consoles' plane shown again" $?
     sed -n '/console-card off; echo/,/^c-end/p' "$L" | grep -a -q 'termtest size: rows 32 columns 80' &&
         sed -n '/console-card off; echo/,/^c-end/p' "$L" | grep -a -q '^list 0x2e8 ' &&
-        sed -n '/console-card 640x480; echo/,/^c2-end/p' "$L" | grep -a -q 'termtest size: rows 60 columns 80'
-    check "pi: the consoles off (the chipset's 80 x 32, the HDMI on the C790's 0x2E8) and on the card at 640 x 480 (80 x 60), live" $?
+        sed -n '/console-card 640x480; echo/,/^c2-end/p' "$L" | grep -a -q 'termtest size: rows 30 columns 80'
+    check "pi: the consoles off (the chipset's 80 x 32, the HDMI on the C790's 0x2E8) and on the card at 640 x 480 (80 x 30), live" $?
+    grep -a -q '^dpytest: scale 0 q 4 auto 0 screen 400x300 dpy_scale 4' "$D" &&
+        grep -a -q '^dpytest: scalecheck A q 4 inside [0-9]*,[0-9]* card pixels 256 wrong 0 ' "$D"
+    check "pi: D66: the desktop at 2x on the Pi's picture: the program sees 400 x 300, every card pixel of a window's inside its pen" $?
     grep -a -q 'pidisplay: 640x480, 16 bits on the HDMI for 5 seconds (the kernel.s card driver)' "$L" &&
         grep -a -q 'pidisplay: the HDMI shows the consoles again' "$L"
     check "pi: pidisplay test goes through the kernel's driver" $?

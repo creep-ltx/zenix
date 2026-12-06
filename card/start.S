@@ -9,7 +9,7 @@ _start:
     .ascii  "ZEXE"
     .long   0, 0, 0, 0, 0, 0
     .ascii  "ZCRD"                  /* +32 CARD_MAGIC */
-    .long   1                       /* CARD_LAYOUT */
+    .long   2                       /* CARD_LAYOUT (kernel/card.h; 2 since D66) */
     .long   0                       /* the file's CRC32 */
     .long   CARD_FLAGS
     .word   CARD_M0

@@ -327,6 +327,7 @@ const struct cardops *card_entry(const struct cardenv *env)
     ops.desk_set = desk_set;
     ops.desk_pal = desk_pal;
     ops.view = view;
+    con_ow = (u16)pi.ow;                /* (D66: the HDMI enlarges a smaller consoles' picture) */
     env->log("card: VideoCore VI, HDMI %ux%u, vc4-mem %u KB at 0x%x, the C790's list 0x%x%s\n", pi.ow, pi.oh,
              pi.vc4size >> 10, (u32)pi.vc4, chip_dl, ops.flags & CARDF_TEST ? " (a test's pretend Pi)" : "");
     return &ops;

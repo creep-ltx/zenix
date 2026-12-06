@@ -16,6 +16,7 @@
 #define CARD_FILE_MAX   (64u << 10)
 
 const struct cardops *cardcon;          /* the consoles are on the card (gfx.c's hooks) */
+static u16 ccell;                       /* (D66) their cell: cw | ch << 8 */
 static const struct cardops *cops;      /* the driver */
 static u8 door_shut, srv_shown, desk_live, test_desk, pend;
 static int desk_pid;
@@ -241,13 +242,18 @@ out:
 /* ---- the consoles ---- */
 KHWCARD static long con_on(struct ucard *u)
 {
-    int cols, rows;
-    long r = cops->con_geom(u->w, u->h, &cols, &rows);
+    int cols, rows, cell = 8 | 8 << 8;  /* (an older caller, size 64: 8 x 8) */
+    if (u->size >= UCARD_CELL)          /* D66: the cell asked for (0 x 0: the driver's auto; the driver checks it) */
+        cell = u->cellw | u->cellh << 8;
+    int g = cell;
+    long r = cops->con_geom(u->w, u->h, &g, &cols, &rows);
     if (r < 0)
         return r;
     if (term_regrid(rows, cols) < 0)
         return -ENOMEM;
-    if ((r = cops->con_set(u->w, u->h, &cols, &rows)) < 0) {
+    if (cardcon)
+        cell |= CELL_KEEP;              /* (only the cell changes: the picture's mode stays) */
+    if ((r = cops->con_set(u->w, u->h, &cell, &cols, &rows)) < 0) {
         term_regrid_cancel();
         return r;
     }
@@ -255,11 +261,13 @@ KHWCARD static long con_on(struct ucard *u)
     trows = rows;
     tcols = cols;
     cardcon = cops;
+    ccell = (u16)cell;
     irq_restore(s);
     term_regrid(0, 0);
     view_now();
     term_redraw();
-    kprintf("card: the consoles at %ux%u, %dx%d\n", cops->con_size(0), cops->con_size(1), cols, rows);
+    kprintf("card: the consoles at %ux%u, %dx%d (%ux%u cells)\n", cops->con_size(0), cops->con_size(1), cols, rows,
+            cell & 0xFF, (cell >> 8) & 0xFF);
     return 0;
 }
 
@@ -333,6 +341,12 @@ KHWCARD static void info(struct ucard *u)
         u->base = dbase;
         u->bpr = dbpr;
     }
+    if (u->size >= UCARD_CELL) {        /* D66 */
+        u16 c = cardcon ? ccell : 0;
+        u->cellw = (u8)c;
+        u->cellh = (u8)(c >> 8);
+        u->pad3 = 0;
+    }
     int i = 0;
     for (; cops->name[i] && i < 19; i++)
         u->name[i] = cops->name[i];
@@ -352,6 +366,8 @@ KHWCARD long card_req(u32 fd1, u32 a2, u32 a3)
     struct ucard *u = (struct ucard *)a2;
     if (u->size < UCARD_FIRST)
         return -EINVAL;
+    if (u->size >= UCARD_CELL && !user_ok_wr(current, a2, UCARD_CELL))
+        return -EFAULT;                 /* (D66: the cell's bytes are read and written too) */
     if (a3 == CARD_LOAD)
         return load(u);
     if (!cops)
@@ -376,6 +392,19 @@ KHWCARD long card_req(u32 fd1, u32 a2, u32 a3)
     }
     case CARD_CON:
         return current->uid ? -EPERM : con_on(u);
+    case CARD_GEOM: {                   /* D66: the text a size and cell would give, nothing changed (any process) */
+        if (u->size < UCARD_CELL)
+            return -EINVAL;
+        int cell = u->cellw | u->cellh << 8, cols, rows;
+        long r = cops->con_geom(u->w, u->h, &cell, &cols, &rows);
+        if (r < 0)
+            return r;
+        u->cols = (u16)cols;
+        u->rows = (u16)rows;
+        u->cellw = (u8)cell;
+        u->cellh = (u8)(cell >> 8);
+        return 0;
+    }
     case CARD_CONOFF:
         return current->uid ? -EPERM : con_off();
     case CARD_DESK:

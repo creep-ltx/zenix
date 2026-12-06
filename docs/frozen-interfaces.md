@@ -610,3 +610,15 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   cardops` (a kernel and its drivers, one update; `CARD_LAYOUT` refuses a mismatch). `pidisplay test` and `console` keep
   their meaning, through `CON_CARD` while the kernel's driver holds the HVS. `CON_MODE` and `CON_COLOURS` answer as
   before; with the consoles on a card a setting changes the chipset's screen only.
+- **D66 (UI scaling, branch uiscale, 2026-12-06):** `struct ucard` grown to 68 bytes (`UCARD_CELL`): `cellw`, `cellh`,
+  `pad3` (`CARD_CON` in: the consoles' cell, 0 x 0 auto, 8x8, 8x16, 16x16, 16x32; a smaller size: 8 x 8; `CARD_INFO`
+  out: the cell in use); the request `CARD_GEOM` 10 (any process, size 68: the text a size and cell give, nothing
+  changed); `DPY_SCALE` 23 (a[0] 0 asks, `DPYSC_AUTO` 0xFF, or the scale in halves 2, 3, 4, 6, 8; the answer the scale
+  in halves `| DPYSCF_AUTO` 0x100); `EV_SCREEN`'s `y` (the scale in halves, 0 from an older server); `struct dpyhello`
+  grown to 48 bytes (`DPYHELLO_SCALE`: `scale`, `pad`); libdisplay's `dpy_scale` and `dpy_scaleset`; `/etc/screen`'s
+  `console-cell auto|8x8|8x16|16x16|16x32` and `desktop-scale auto|1|1.5|2|3|4` (the latter in a user's
+  `~/.config/screen/screen` too); screenprefs' `[-s] [-y] console-cell ...` and `desktop-scale ...`, its `-l` lines
+  `console-cell auto (CELL) CxR [*]`, `console-cell CELL CxR [*]`, `desktop-scale auto [(N) WxH *]`, `desktop-scale N
+  WxH [*]`, `-q`'s ends `, cell CELL` and `, scale N` after D63's `, pi ...`; `console-card WxH CxR`'s CxR is now the
+  text at the cell in effect; gfxcard's line ends `, CELL cells` (`gfxcard: NAME, N KB: the consoles at WxH, CxR, 8x16
+  cells`).

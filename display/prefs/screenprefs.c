@@ -36,12 +36,19 @@ typedef unsigned char u8;
 #define KEEP_S 10                       /* the fall-back: seconds to keep a new mode */
 
 /* ---- the rows ---- */
-enum { R_VIDEO, R_CMODE, R_CCOL, R_CFONT, R_DMODE, R_DDEPTH, R_DFONT, R_THEME, R_RTG, R_PI, R_CCARD, NR };
+enum { R_VIDEO, R_CMODE, R_CCOL, R_CFONT, R_DMODE, R_DDEPTH, R_DFONT, R_THEME, R_RTG, R_PI, R_CCARD, R_CCELL, R_DSCALE,
+       NR };
 static const char *const rlabel[NR] = { "Video", "Console mode", "Console colours", "Console font", "Desktop mode",
                                         "Desktop depth", "Desktop font", "Desktop colours", "Card size",
-                                        "Card desktop", "Card consoles" };
+                                        "Card desktop", "Card consoles", "Console text", "Desktop scale" };
 static const char *const ckey[NR] = { "video", "console", "console-colours", "console-font", "desktop",
-                                      "desktop-depth", "desktop-font", 0, "rtg", "desktop-card", "console-card" };
+                                      "desktop-depth", "desktop-font", 0, "rtg", "desktop-card", "console-card",
+                                      "console-cell", "desktop-scale" };
+/* D66 (docs/d66-ui-scaling.md 6): the consoles' cells (0 auto) and the desktop's scales (halves, 0 auto) */
+static const unsigned short cells[5] = { 0, 8 | 8 << 8, 8 | 16 << 8, 16 | 16 << 8, 16 | 32 << 8 };
+static const unsigned char scales[6] = { 0, 2, 3, 4, 6, 8 };
+static int card_pw, card_ph;            /* the desktop's card picture (DPY_CARD), for the scaled sizes */
+static int scale_shown = 2;             /* the scale in effect (DPY_SCALE's answer), auto's choice shown with it */
 static int rows[NR], nrows;             /* the rows shown, in order */
 static int verbose, text_face, quiet_old;
 
@@ -156,7 +163,23 @@ static int nmoved;
 static int root(void) { return sys_getuid() == 0; }
 static const char *home(void) { const char *h = getenv("HOME"); return h && *h && strlen(h) < 160 ? h : 0; }
 static void say(const char *s) { strncpy(msg, s, sizeof msg - 1); msg[sizeof msg - 1] = 0; }
-static int is_console(int r) { return r <= R_CFONT || r == R_RTG || r == R_CCARD; }    /* the system's (root's) rows */
+static int is_console(int r) { return r <= R_CFONT || r == R_RTG || r == R_CCARD || r == R_CCELL; }  /* root's rows */
+static int cell_find(int c) { for (int i = 0; i < 5; i++) if (cells[i] == c) return i; return 0; }
+static int scale_find(int q) { for (int i = 0; i < 6; i++) if (scales[i] == q) return i; return 0; }
+/* D66: CARD_GEOM: the text w x h (0: the driver's default) with a cell (0 auto) gives -> 0, *cols, *rows, *taken */
+static int card(u32 req, struct ucard *u);
+static int geom_of(int w, int h, int cell, int *cols, int *rows, int *taken)
+{
+    struct ucard u;
+    memset(&u, 0, sizeof u);
+    u.w = (unsigned short)w, u.h = (unsigned short)h;
+    u.cellw = (u8)cell, u.cellh = (u8)(cell >> 8);
+    int r = card(CARD_GEOM, &u);
+    if (r < 0)
+        return r;
+    *cols = u.cols, *rows = u.rows, *taken = u.cellw | u.cellh << 8;
+    return 0;
+}
 
 /* ---- what there is to choose ---- */
 static int font_find(const char *name, int size)
@@ -408,6 +431,10 @@ static void read_files(void)
     }
     if (!user_has)
         user_f = sys_f;
+    struct dpyscreen t;                 /* D66: a user's desktop-scale counts on its own (a file with only that line) */
+    if (!root() && user_path(SCREEN_USER, path, 0) && dpy_screenfile(path, &t, "screenprefs") == 0 &&
+        (t.found & SF_DSCALE))
+        user_f.dscale = t.dscale, user_f.found |= SF_DSCALE;
 }
 /* the theme's file: the user's ~/.config/zdesk/NAME (made if need be), or root's /etc/zdesk/NAME (theme.use always
  * the user's) */
@@ -455,6 +482,15 @@ static void line_of(int r, const struct choice *c, char *b, int n)
         if (v > 1) snprintf(b, (u32)n, "console-card %dx%d", ccs[v][0], ccs[v][1]);
         else snprintf(b, (u32)n, "console-card %s", v ? "auto" : "off");
         break;
+    case R_CCELL:
+        if (v) snprintf(b, (u32)n, "console-cell %dx%d", cells[v] & 255, cells[v] >> 8);
+        else snprintf(b, (u32)n, "console-cell auto");
+        break;
+    case R_DSCALE: {
+        char t[8];
+        snprintf(b, (u32)n, "desktop-scale %s", dpy_scalename(scales[v], t));
+        break;
+    }
     default: b[0] = 0;
     }
 }
@@ -667,19 +703,22 @@ static int apply(const struct choice *c)
                 return -1;
             now.v[R_CFONT] = c->v[R_CFONT];
         }
-        if (pi_ok && c->v[R_CCARD] != now.v[R_CCARD]) {    /* D65: the consoles on the card or the chipset, live */
-            int v = c->v[R_CCARD];
+        if (pi_ok && (c->v[R_CCARD] != now.v[R_CCARD] || (c->v[R_CCELL] != now.v[R_CCELL] && c->v[R_CCARD]))) {
+            int v = c->v[R_CCARD];      /* D65: the consoles on the card or the chipset, live; D66: with their cell */
             struct ucard u;
             memset(&u, 0, sizeof u);
             if (v > 1)
                 u.w = (unsigned short)ccs[v][0], u.h = (unsigned short)ccs[v][1];
+            u.cellw = (u8)cells[c->v[R_CCELL]], u.cellh = (u8)(cells[c->v[R_CCELL]] >> 8);
             int r2 = card(v ? CARD_CON : CARD_CONOFF, &u);
             if (r2 < 0) {
                 say(r2 == -ENOMEM ? "Not enough memory for the consoles at that size" : r2 == -ENODEV ?
-                    "No monitor found on the card's output (choose a size)" : "The size was refused");
+                    "No monitor found on the card's output (choose a size)" : r2 == -EINVAL && v ?
+                    "That text size does not fit this size" : "The size was refused");
                 return -1;
             }
             now.v[R_CCARD] = v;
+            now.v[R_CCELL] = c->v[R_CCELL];
         }
     }
     if (live_desktop()) {
@@ -711,6 +750,18 @@ static int apply(const struct choice *c)
             } else
                 say("The Pi's picture off: from the desktop's next start (Save)");
         }
+        if (on_card && c->v[R_DSCALE] != now.v[R_DSCALE]) {     /* D66: the desktop's scale, live (DPY_SCALE) */
+            int q = scales[c->v[R_DSCALE]];
+            for (int t = 0; (r = dpy_scaleset(q ? q : DPYSC_AUTO)) == -EBUSY && t < 50; t++)
+                sys_sleep(10);          /* (a drag under way: a fall-back must still get back) */
+            if (r < 0) {
+                say(r == -ENOMEM ? "Not enough fast RAM for that scale" : r == -E2BIG ? "Too small at that scale"
+                    : r == -EBUSY ? "The screen is busy: try again" : "The scale was refused");
+                return -1;
+            }
+            scale_shown = r & 0xFF;
+            now.v[R_DSCALE] = c->v[R_DSCALE];
+        }
         int f = c->v[R_DFONT];
         if (f != now.v[R_DFONT]) {
             if ((r = dpy_fontset(f ? fonts[f].name : 0, fonts[f].size)) < 0) {
@@ -731,9 +782,11 @@ static int apply(const struct choice *c)
 /* a mode (or the video standard) changed by this face: it must be kept */
 static int mode_changed(const struct choice *a, const struct choice *b)
 {
-    return live_console() ? a->v[R_VIDEO] != b->v[R_VIDEO] || a->v[R_CMODE] != b->v[R_CMODE] || a->v[R_CCARD] != b->v[R_CCARD]
+    return live_console() ? a->v[R_VIDEO] != b->v[R_VIDEO] || a->v[R_CMODE] != b->v[R_CMODE] || a->v[R_CCARD] != b->v[R_CCARD] ||
+                            a->v[R_CCELL] != b->v[R_CCELL]
                           : a->v[R_DMODE] != b->v[R_DMODE] || a->v[R_DDEPTH] != b->v[R_DDEPTH] ||
-                            (on_pi && a->v[R_PI] != b->v[R_PI] && a->v[R_PI] > 0 && b->v[R_PI] > 0);
+                            (on_pi && a->v[R_PI] != b->v[R_PI] && a->v[R_PI] > 0 && b->v[R_PI] > 0) ||
+                            a->v[R_DSCALE] != b->v[R_DSCALE];
 }
 
 /* ---- mode providers (docs/d62-screen-modes.md 8.1) ----
@@ -842,7 +895,7 @@ static void value(int i, char *b, int n)
     case R_CFONT: snprintf(b, (u32)n, "%s", cfonts[v]); break;
     case R_DMODE:
         if (v == DPYM_RTG)
-            snprintf(b, (u32)n, "the card's, %u x %u", dpy_w, dpy_h);
+            snprintf(b, (u32)n, "the card's, %u x %u", card_pw ? card_pw : dpy_w, card_pw ? card_ph : dpy_h);
         else {
             int h = want_ntsc(sel.v[R_VIDEO]) ? 200 : 256;
             snprintf(b, (u32)n, "%s, %d x %d", v == DPYM_HIRES ? "Hires" : v == DPYM_LACE ? "Hires interlaced" :
@@ -867,10 +920,39 @@ static void value(int i, char *b, int n)
         if (v > 0) snprintf(b, (u32)n, "%d x %d, %d bits%s", pis[v][0], pis[v][1], pis[v][2], on_pi ? "" : " (next start)");
         else snprintf(b, (u32)n, "off, the chipset%s", on_pi ? " (next start)" : "");
         break;
-    case R_CCARD:
-        if (v > 1) snprintf(b, (u32)n, "%d x %d, %d x %d", ccs[v][0], ccs[v][1], (ccs[v][0] / 8) & ~3, ccs[v][1] / 8);
+    case R_CCARD: {
+        int c, rr, t;                   /* (D66: the text at the cell chosen, the driver's arithmetic) */
+        if (v > 1 && geom_of(ccs[v][0], ccs[v][1], cells[sel.v[R_CCELL]], &c, &rr, &t) == 0)
+            snprintf(b, (u32)n, "%d x %d, %d x %d", ccs[v][0], ccs[v][1], c, rr);
+        else if (v > 1) snprintf(b, (u32)n, "%d x %d", ccs[v][0], ccs[v][1]);
         else snprintf(b, (u32)n, "%s", v ? "auto (the driver's)" : "off, the chipset");
         break;
+    }
+    case R_CCELL: {
+        int c, rr, t, k = sel.v[R_CCARD];
+        int w = k > 1 ? ccs[k][0] : 0, h = k > 1 ? ccs[k][1] : 0;
+        if (!k)
+            snprintf(b, (u32)n, "%s (on a card only)", v ? (const char *[]){ "", "8 x 8", "8 x 16", "16 x 16", "16 x 32" }[v] : "auto");
+        else if (geom_of(w, h, cells[v], &c, &rr, &t) < 0)
+            snprintf(b, (u32)n, "%dx%d: not for this size", cells[v] & 255, cells[v] >> 8);
+        else if (!v)
+            snprintf(b, (u32)n, "auto (%d x %d, %d x %d)", t & 255, t >> 8, c, rr);
+        else
+            snprintf(b, (u32)n, "%d x %d, %d x %d", t & 255, t >> 8, c, rr);
+        break;
+    }
+    case R_DSCALE: {
+        int q = v ? scales[v] : v == now.v[R_DSCALE] && on_card ? scale_shown : 0;
+        if (!q) { snprintf(b, (u32)n, "auto"); break; }
+        char t[8];
+        dpy_scalename(q, t);
+        if (card_pw)
+            snprintf(b, (u32)n, "%s%sx, %d x %d%s", v ? "" : "auto (", t, card_pw * 2 / q, card_ph * 2 / q,
+                     v ? q & 1 ? " (less sharp)" : "" : ")");
+        else
+            snprintf(b, (u32)n, "%s%sx%s", v ? "" : "auto (", t, v ? "" : ")");
+        break;
+    }
     }
 }
 static void cycle(int i, int d)
@@ -908,6 +990,8 @@ static void cycle(int i, int d)
     case R_RTG: *v = (*v + d + NRTG) % NRTG; break;
     case R_PI: *v = ((*v < 0 ? 0 : *v) + d + npi) % npi; break;
     case R_CCARD: *v = ((*v < 0 ? 0 : *v) + d + ncc) % ncc; break;
+    case R_CCELL: *v = (*v + d + 5) % 5; break;
+    case R_DSCALE: *v = (*v + d + 6) % 6; break;
     }
     row = i;
 }
@@ -1164,6 +1248,7 @@ static int press(int b)
         sel.v[R_VIDEO] = now.v[R_VIDEO], sel.v[R_CMODE] = now.v[R_CMODE];
         sel.v[R_DMODE] = now.v[R_DMODE], sel.v[R_DDEPTH] = now.v[R_DDEPTH];
         sel.v[R_PI] = now.v[R_PI];      /* (D63) */
+        sel.v[R_CCARD] = now.v[R_CCARD], sel.v[R_CCELL] = now.v[R_CCELL], sel.v[R_DSCALE] = now.v[R_DSCALE];
         say(m[0] ? m : "Not kept: back to the mode before");
         report("reverted");
         draw();
@@ -1305,6 +1390,8 @@ static void in_effect(void)
         struct dpycard dc;
         memset(&dc, 0, sizeof dc);
         dc.size = sizeof dc;
+        if (on_card && dpy_card(&dc, 0) == 0)
+            card_pw = dc.w, card_ph = dc.h;     /* (D66: the card's picture; dpy_w x dpy_h is the scaled desktop) */
         if (on_card && dpy_card(&dc, 0) == 0 && (dc.flags & DPYCF_LIVE)) {   /* D63: the desktop is on the Pi */
             on_pi = 1;
             if ((was.v[R_PI] = pi_find(dc.w, dc.h, dc.bits)) < 0)
@@ -1350,6 +1437,21 @@ static void in_effect(void)
         if (was.v[R_PI] < 0)
             was.v[R_PI] = 0;            /* (a saved size this card does not take: off, said by Save) */
     }
+    was.v[R_DSCALE] = scale_find(user_f.dscale);    /* D66: the desktop's scale in effect (else the file's) */
+    int sq = on_card ? dpy_scaleset(0) : -1;
+    if (sq >= 0) {
+        scale_shown = sq & 0xFF;
+        was.v[R_DSCALE] = sq & DPYSCF_AUTO ? 0 : scale_find(sq & 0xFF);
+    }
+    was.v[R_CCELL] = cell_find(sys_f.ccell);        /* D66: the consoles' cell setting, or the one in effect when */
+    if (con_on) {                                   /* it is not what the setting gives (a session's -y or Use) */
+        struct ucard u;
+        int gc, gr, gt;
+        memset(&u, 0, sizeof u);
+        if (card(CARD_INFO, &u) == 0 && geom_of(u.w, u.h, sys_f.ccell, &gc, &gr, &gt) == 0 &&
+            gt != (u.cellw | u.cellh << 8))
+            was.v[R_CCELL] = cell_find(u.cellw | u.cellh << 8);
+    }
     was.v[R_CCARD] = 0;                 /* D65: the consoles where they are now (else the file's) */
     if (con_on) {
         struct ucard u;
@@ -1376,8 +1478,11 @@ static void in_effect(void)
         rows[nrows++] = R_RTG;
     if (pi_ok) {                        /* D65: a card with a driver of its own */
         rows[nrows++] = R_CCARD;
+        rows[nrows++] = R_CCELL;        /* D66 */
         rows[nrows++] = R_PI;
     }
+    if (on_card || pi_ok || ((sys_f.found | user_f.found) & SF_DSCALE))
+        rows[nrows++] = R_DSCALE;       /* D66: the desktop on a card (any: a driver's or zenixboot's) */
 }
 
 /* ---- the command line ---- */
@@ -1391,7 +1496,7 @@ static void list(void)
     for (int m = 0; m < 2; m++)
         oprintf("console %s 640x%d 80x%d%s\n", mname[m], lines << m, (lines >> 3) << m, was.v[R_CMODE] == m ? " *" : "");
     if (on_card)
-        oprintf("desktop rtg %ux%u (the card's, zenixboot RTG) *\n", dpy_w, dpy_h);
+        oprintf("desktop rtg %ux%u (the card's, zenixboot RTG) *\n", card_pw ? card_pw : dpy_w, card_pw ? card_ph : dpy_h);
     for (int p = 0; p < NPROV; p++) {
         struct smode md[NRTG];
         const struct provider *pv = &providers[p];
@@ -1402,12 +1507,27 @@ static void list(void)
             continue;
         }
         if (!strcmp(pv->display, "pi")) {      /* D65: a card's own driver (D63's pi words too, on a Pi) */
+            int cc = cells[was.v[R_CCELL]], gc, gr, gt;     /* (D66: CxR at the cell in effect, the driver's sums) */
             for (int i = 0; i < ncc; i++)
                 if (i < 2)
                     oprintf("console-card %s%s\n", i ? "auto" : "off", was.v[R_CCARD] == i ? " *" : "");
+                else if (geom_of(ccs[i][0], ccs[i][1], cc, &gc, &gr, &gt) == 0)
+                    oprintf("console-card %dx%d %dx%d%s\n", ccs[i][0], ccs[i][1], gc, gr, was.v[R_CCARD] == i ? " *" : "");
                 else
-                    oprintf("console-card %dx%d %dx%d%s\n", ccs[i][0], ccs[i][1], (ccs[i][0] / 8) & ~3, ccs[i][1] / 8,
-                            was.v[R_CCARD] == i ? " *" : "");
+                    oprintf("console-card %dx%d -%s\n", ccs[i][0], ccs[i][1], was.v[R_CCARD] == i ? " *" : "");
+            if (con_on) {               /* D66: the cells at the consoles' size now */
+                struct ucard u;
+                memset(&u, 0, sizeof u);
+                card(CARD_INFO, &u);
+                for (int i = 0; i < 5; i++) {
+                    if (geom_of(u.w, u.h, cells[i], &gc, &gr, &gt) < 0)
+                        continue;
+                    if (i)
+                        oprintf("console-cell %dx%d %dx%d%s\n", gt & 255, gt >> 8, gc, gr, was.v[R_CCELL] == i ? " *" : "");
+                    else
+                        oprintf("console-cell auto (%dx%d) %dx%d%s\n", gt & 255, gt >> 8, gc, gr, was.v[R_CCELL] == i ? " *" : "");
+                }
+            }
             struct smode pm[NPI];
             int k = pi_modes(pm, NPI);
             for (int pass = 0; pass < 1 + drv_pi; pass++) {
@@ -1434,6 +1554,21 @@ static void list(void)
             oprintf("rtg %dx%dx%d (zenixboot RTGMODE=%dx%dx%d) *\n", sys_f.rw, sys_f.rh,
                     sys_f.rbits ? sys_f.rbits : 16, sys_f.rw, sys_f.rh, sys_f.rbits ? sys_f.rbits : 16);
     }
+    if (on_card && card_pw)             /* D66: the desktop's scales on its card */
+        for (int i = 0; i < 6; i++) {
+            int q = scales[i];
+            char t[8];
+            if (q > 2 && (card_pw * 2 / q < 320 || card_ph * 2 / q < 200))
+                continue;               /* (too small at that scale: displayd refuses it) */
+            if (q)
+                oprintf("desktop-scale %s %dx%d%s\n", dpy_scalename(q, t), card_pw * 2 / q, card_ph * 2 / q,
+                        was.v[R_DSCALE] == i ? " *" : "");
+            else if (was.v[R_DSCALE] == 0)  /* (auto's choice is displayd's: known when it is in effect) */
+                oprintf("desktop-scale auto (%s) %dx%d *\n", dpy_scalename(scale_shown, t), card_pw * 2 / scale_shown,
+                        card_ph * 2 / scale_shown);
+            else
+                oprintf("desktop-scale auto\n");
+        }
     oflush();
 }
 static void quiet(void)
@@ -1448,7 +1583,7 @@ static void quiet(void)
     }
     int v = was.v[R_VIDEO], d = was.v[R_DMODE];
     line_of(R_DFONT, &was, m, sizeof m);
-    char pl[120] = "";
+    char pl[180] = "";
     if (pi_ok) {                        /* D65: a card's driver; D63's ", pi ..." stays the line's end on a Pi */
         char a[48], b[48];
         line_of(R_CCARD, &was, a, sizeof a);
@@ -1457,6 +1592,17 @@ static void quiet(void)
         if (drv_pi)
             snprintf(pl + strlen(pl), sizeof pl - strlen(pl), ", pi %s", b + 13);
     }
+    if (pi_ok) {                        /* D66: at the line's end (after D63's pi) */
+        char a[48];
+        line_of(R_CCELL, &was, a, sizeof a);
+        snprintf(pl + strlen(pl), sizeof pl - strlen(pl), ", cell %s", a + 13);
+    }
+    for (int i = 0; i < nrows; i++)
+        if (rows[i] == R_DSCALE) {
+            char a[48];
+            line_of(R_DSCALE, &was, a, sizeof a);
+            snprintf(pl + strlen(pl), sizeof pl - strlen(pl), ", scale %s", a + 14);
+        }
     oprintf("screenprefs: video %s (%s shown), console %s, colours %s, font %s, desktop %s, depth %s%d, %s%s\n",
             v == 1 ? "pal" : v == 2 ? "ntsc" : "auto", shown_ntsc() ? "ntsc" : "pal",
             was.v[R_CMODE] ? "hires-lace" : "hires", c + 16, f + 13, mname[d], was.v[R_DDEPTH] ? "" : "auto ",
@@ -1472,7 +1618,9 @@ static const char USAGE[] =
     "       screenprefs -s rtg front|WIDTHxHEIGHT[xBITS]\n"
     "       screenprefs [-s] [-y] console-card off|auto|WIDTHxHEIGHT\n"
     "       screenprefs [-s] [-y] desktop-card off|WIDTHxHEIGHTxBITS\n"
-    "       screenprefs [-s] [-y] pi off|WIDTHxHEIGHTxBITS\n";
+    "       screenprefs [-s] [-y] pi off|WIDTHxHEIGHTxBITS\n"
+    "       screenprefs [-s] [-y] console-cell auto|8x8|8x16|16x16|16x32\n"
+    "       screenprefs [-s] [-y] desktop-scale auto|1|1.5|2|3|4\n";
 static int fail(const char *what, const char *why_)
 {
     dprintf(2, "screenprefs: %s: %s\n", what, why_);
@@ -1544,6 +1692,10 @@ static int words(int which, int argc, char **argv)
                 ok = 1;
             }
         }
+        else if (which == R_CCELL && i == 0 && dpy_cellword(w) >= 0)       /* D66 */
+            sel.v[R_CCELL] = cell_find(dpy_cellword(w)), ok = 1;
+        else if (which == R_DSCALE && i == 0 && dpy_scaleword(w) >= 0)
+            sel.v[R_DSCALE] = scale_find(dpy_scaleword(w)), ok = 1;
         else if (which == R_PI && i == 0) {    /* D63: any size the HDMI takes, not only the listed */
             unsigned a, h, bb;
             if (!strcmp(w, "off"))
@@ -1569,16 +1721,17 @@ static int command(int savef, int yes, int argc, char **argv)
     const char *c = argv[0];
     int which = !strcmp(c, "video") ? R_VIDEO : !strcmp(c, "console") ? R_CMODE : !strcmp(c, "desktop") ? R_DMODE
               : !strcmp(c, "rtg") ? R_RTG : !strcmp(c, "pi") || !strcmp(c, "desktop-card") ? R_PI
-              : !strcmp(c, "console-card") ? R_CCARD : -1;
+              : !strcmp(c, "console-card") ? R_CCARD : !strcmp(c, "console-cell") ? R_CCELL
+              : !strcmp(c, "desktop-scale") ? R_DSCALE : -1;
     if (which < 0 || (which != R_CMODE && which != R_DMODE && argc < 2) || (which == R_RTG && !savef)) {
         if (which == R_RTG && !savef)
             dprintf(2, "screenprefs: rtg: a card's size counts from the next start: -s saves it\n");
         zusage(USAGE);
     }
-    if ((which == R_PI || which == R_CCARD) && !pi_ok)
+    if ((which == R_PI || which == R_CCARD || which == R_CCELL) && !pi_ok)
         return fail(c, "no graphics card with a Zenix driver (man gfxcard)");
     words(which, argc - 1, argv + 1);
-    if (which != R_DMODE && (which != R_PI || savef) && !root())
+    if (which != R_DMODE && which != R_DSCALE && (which != R_PI || savef) && !root())
         return fail(c, "the console's and the system's settings are root's (sudo screenprefs)");
     if (which == R_DMODE && on_card && (sel.v[R_DMODE] != now.v[R_DMODE] || sel.v[R_DDEPTH] != now.v[R_DDEPTH]))
         return fail(c, "the desktop is on a graphics card: its size counts from the next start (screenprefs -s rtg)");
@@ -1589,10 +1742,16 @@ static int command(int savef, int yes, int argc, char **argv)
     if (which == R_VIDEO && sel.v[R_VIDEO] && want_ntsc(sel.v[R_VIDEO]) != shown_ntsc() && !beam())
         return fail(argv[1], "this machine shows only its own video standard");
     /* applied where the screen is ours: the console's rows by CON_MODE etc., the desktop's when displayd runs */
-    text_face = which != R_DMODE && which != R_PI;      /* (console-card: the console's row, CARD_CON) */
+    text_face = which != R_DMODE && which != R_PI && which != R_DSCALE;  /* (console-card: the console's row, CARD_CON) */
+    if (which == R_CCELL && !con_on && !savef)
+        return fail(c, "the consoles are not on a graphics card: -s saves it for their next start");
+    if (which == R_DSCALE && !savef && !(live_desktop() && on_card))
+        return fail(c, dpy_ok ? "the desktop is on the chipset (a card's setting): -s saves it"
+                              : "the desktop is not running here: -s saves it for its next start");
     struct choice before = now;
     int applied = 0;
-    if (which == R_DMODE ? live_desktop() : which == R_PI ? live_desktop() && on_pi : which != R_RTG) {
+    if (which == R_DMODE ? live_desktop() : which == R_PI ? live_desktop() && on_pi
+        : which == R_DSCALE ? live_desktop() && on_card : which == R_CCELL ? con_on : which != R_RTG) {
         if (apply(&sel) < 0)
             return fail(c, msg);
         applied = 1;
@@ -1638,6 +1797,8 @@ static int command(int savef, int yes, int argc, char **argv)
             if (which == R_RTG) rows[nrows++] = R_RTG;
             if (which == R_PI) rows[nrows++] = R_PI;
             if (which == R_CCARD) rows[nrows++] = R_CCARD;
+            if (which == R_CCELL) rows[nrows++] = R_CCELL;
+            if (which == R_DSCALE) rows[nrows++] = R_DSCALE;
             int r = save(&sel);
             if (r < 0)
                 return fail(root() ? SCREEN_SYS : "~/" SCREEN_USER, why(r));
@@ -1686,7 +1847,8 @@ int main(int argc, char **argv)
         force = 2;
     int want_win = force == 2 || (!force && !on_con && displayd_runs());
     if ((want_win || (i < argc && (!strcmp(argv[i], "desktop") || !strcmp(argv[i], "pi") ||
-                                   !strcmp(argv[i], "desktop-card"))) || listf || quietf) &&
+                                   !strcmp(argv[i], "desktop-card") || !strcmp(argv[i], "desktop-scale"))) ||
+         listf || quietf) &&
         displayd_runs())
         dpy_ok = dpy_open("screenprefs") == 0;
     if (force == 2 && !dpy_ok) {

@@ -3,7 +3,8 @@
  * random fills, inverts, copies (also overlapping, every direction), 8 x 8 glyphs at any column with bold, underline
  * and their clipping, font masks and planar images with and without masks, each compared pixel for pixel with a
  * plain model; every format's bytes for known colours; the conversion of a rectangle into a card with the pointer
- * over it, clipped at the card's edges, and nothing written outside. Run by tools/rtg-host-test.sh. */
+ * over it, clipped at the card's edges, and nothing written outside; the same at every scale of D66 (1.5x .. 4x).
+ * Run by tools/rtg-host-test.sh. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -207,6 +208,75 @@ static void put(int format, int bpp)
     }
 }
 
+/* D66 (docs/d66-ui-scaling.md 3): the scaled conversion: card pixel X shows logical pixel floor(2X / q), a logical
+ * rectangle covers card columns [ceil(x0 q / 2), ceil(x1 q / 2)), the pointer drawn at the scale; nothing outside */
+static void putq(int format, int bpp, int q)
+{
+    enum { LW = 61, LH = 37, PAD = 5 };
+    int pw = LW * q / 2 + 1, ph = LH * q / 2 + 1, bpr = pw * bpp + PAD;    /* (one card pixel of strip) */
+    static u8 mem[(4 * LH + 4) * (4 * LW * 4 + 16)], rowb[4 * LW + 8];
+    struct fbcard c;
+    memset(&c, 0, sizeof c);
+    c.base = mem + bpr;
+    c.bpr = (unsigned)bpr;
+    c.w = LW; c.h = LH; c.pw = (unsigned short)pw; c.ph = (unsigned short)ph; c.q = (u8)q; c.row = rowb;
+    c.format = (u8)format; c.bpp = (u8)bpp;
+    u16 pal[16], ptr[3] = { 0x000, 0xFFF, 0x888 }, pa[16], pb[16];
+    for (int i = 0; i < 16; i++) pal[i] = (u16)rnd(4096);
+    for (int i = 0; i < 16; i++) { pa[i] = (u16)rnd(65536); pb[i] = (u16)rnd(65536); }
+    fb_pens(&c, pal, 16, ptr);
+    static u8 pens[LH][LW];
+    for (int y = 0; y < LH; y++) for (int x = 0; x < LW; x++) pens[y][x] = (u8)rnd(16);
+    struct fbmap s = { &pens[0][0], LW };
+    int ps = 16 * q / 2;
+    for (int i = 0; i < 200; i++) {
+        memset(mem, 0xA5, sizeof mem);
+        struct fbr r = { (short)(rnd(LW + 10) - 5), (short)(rnd(LH + 10) - 5), 0, 0 };
+        r.x1 = (short)(r.x0 + rnd(40)); r.y1 = (short)(r.y0 + rnd(30));
+        int px = rnd(LW + 32) - 16, py = rnd(LH + 32) - 16;
+        fb_put(&c, &s, &r, px, py, pa, pb);
+        int x0 = r.x0 < 0 ? 0 : r.x0, y0 = r.y0 < 0 ? 0 : r.y0, x1 = r.x1 > LW ? LW : r.x1, y1 = r.y1 > LH ? LH : r.y1;
+        int X0 = (x0 * q + 1) / 2, X1 = (x1 * q + 1) / 2, Y0 = (y0 * q + 1) / 2, Y1 = (y1 * q + 1) / 2;
+        int PX = fb_up(px, q), PY = fb_up(py, q), ok = 1;
+        for (int Y = -1; Y <= ph; Y++)
+            for (int X = 0; X < pw; X++) {
+                const u8 *p = mem + (Y + 1) * bpr + X * bpp;
+                int in = x0 < x1 && y0 < y1 && X >= X0 && X < X1 && Y >= Y0 && Y < Y1;
+                u8 e[4] = { 0xA5, 0xA5, 0xA5, 0xA5 };
+                if (in) {
+                    int k = 0, ly = 2 * Y / q, lx = 2 * X / q;
+                    if (X >= PX && X < PX + ps && Y >= PY && Y < PY + ps) {
+                        int ix = 2 * (X - PX) / q, iy = 2 * (Y - PY) / q;
+                        k = (pa[iy] >> (15 - ix) & 1) | (pb[iy] >> (15 - ix) & 1) << 1;
+                    }
+                    u8 v[4];
+                    fb_colour(format, k ? ptr[k - 1] : pal[pens[ly][lx]], v);
+                    if (format == 1)
+                        v[0] = (u8)(k ? 15 + k : pens[ly][lx]);
+                    memcpy(e, v, (size_t)bpp);
+                }
+                ok &= !memcmp(p, e, (size_t)bpp);
+            }
+        check(ok, "a rectangle onto a scaled card with the pointer at the scale", q * 10000 + format * 1000 + i);
+    }
+    /* the logical pixel's card pixels: q = 4 gives 2 x 2, q = 3 alternately 2 and 1 */
+    check(fb_up(0, q) == 0 && fb_up(1, 3) == 2 && fb_up(2, 3) == 3 && fb_up(3, 3) == 5 && fb_up(5, 4) == 10 &&
+          fb_up(-1, 3) == -1 && fb_up(-2, 4) == -4, "fb_up: the first card pixel of a logical one", q);
+    memset(mem, 0xA5, sizeof mem);              /* the strip in pen 0, nothing else */
+    fb_strip(&c);
+    u8 v[4];
+    fb_colour(format, pal[0], v);
+    if (format == 1) v[0] = 0;
+    int ok = 1, sx = (LW * q + 1) / 2, sy = (LH * q + 1) / 2;
+    for (int Y = -1; Y <= ph; Y++)
+        for (int X = 0; X < pw; X++) {
+            int st = Y >= 0 && Y < ph && (X >= sx || Y >= sy);
+            const u8 *p = mem + (Y + 1) * bpr + X * bpp;
+            ok &= st ? !memcmp(p, v, (size_t)bpp) : p[0] == 0xA5;
+        }
+    check(ok, "fb_strip: the uncovered strip in pen 0's colour, nothing else", q * 100 + format);
+}
+
 int main(void)
 {
     srand(43);
@@ -215,6 +285,13 @@ int main(void)
     for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++)
         put(want[i].format, want[i].bpp);
     put(1, 1);                                  /* D63: the Pi's 8-bit picture */
+    static const int qs[] = { 3, 4, 5, 6, 8 };
+    for (unsigned k = 0; k < sizeof qs / sizeof qs[0]; k++) {
+        putq(1, 1, qs[k]);
+        putq(9, 4, qs[k]);
+        putq(4, 2, qs[k]);
+        putq(2, 3, qs[k]);
+    }
     printf("%s rtg-host-test: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails != 0;
 }

@@ -31,9 +31,14 @@ void fb_planar(const unsigned char *img, unsigned stride, unsigned bpr, int dept
 struct fbcard {
     unsigned char *base;                /* the first pixel */
     unsigned bpr;                       /* bytes a row */
-    unsigned short w, h;
+    unsigned short w, h;                /* the pens' (logical) size: the card's own divided by the scale (D66) */
     unsigned char format, bpp;          /* Picasso96's RGBFormat number, bytes a pixel */
     unsigned char pix[FB_PENS + 3][4];  /* the pens' bytes as the card stores them, then the pointer's three colours */
+    /* D66 (docs/d66-ui-scaling.md 3): the scale in halves (0 or 2: none; 3 1.5x, 4 2x, 6 3x, 8 4x), the card's own
+     * size, and a row buffer of at least pw bytes (the caller's; used only with a scale) */
+    unsigned char q;
+    unsigned short pw, ph;
+    unsigned char *row;
 };
 /* 1 if format is one the server draws (the hi- and true-colour ones; CLUT (1) at 1 byte only for the Pi's picture,
  * D63, whose palette the server writes itself; not YUV) with bpp bytes a pixel */
@@ -45,7 +50,13 @@ int fb_size_ok(unsigned width, unsigned height, unsigned bpp, unsigned bpr);
 void fb_colour(int format, unsigned rgb12, unsigned char out[4]);
 /* the pens' table: n colours of pal (12-bit), then the pointer's (outline, face, both) */
 void fb_pens(struct fbcard *c, const unsigned short *pal, int n, const unsigned short ptrcol[3]);
-/* r (clipped here to the card; the pens' bitmap s is the card's size) of s into the card, then the part of the
- * pointer inside r: its picture's top left at (px, py), planes a and b (bit 15 the left pixel); px < -16: none */
+/* r (clipped here to the card; the pens' bitmap s is the card's logical size) of s into the card, then the part of
+ * the pointer inside r: its picture's top left at (px, py), planes a and b (bit 15 the left pixel); px < -16: none.
+ * With a scale (q > 2, D66) r and (px, py) are logical: each pen, and the pointer's pixels, become q/2 card pixels */
 void fb_put(const struct fbcard *c, const struct fbmap *s, const struct fbr *r, int px, int py,
             const unsigned short *pa, const unsigned short *pb);
+/* D66: card pixel X of a scale q shows logical pixel floor(2X / q); logical a's first card pixel ceil(a q / 2) */
+int fb_up(int a, int q);
+/* D66: the card's pixels no logical pixel covers (the right and bottom strip pw x ph leaves at the scale, up to q/2 - 1
+ * pixels) in pen 0's colour; nothing without a scale (needs row) */
+void fb_strip(const struct fbcard *c);

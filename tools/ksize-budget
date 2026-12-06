@@ -172,6 +172,9 @@ start     4850   8200
 # 7,600 (built -Os: the switch's cases call the hot code elsewhere), which pays for the rest: the resident kernel is
 # about 1 KB smaller than before on a machine without a card. kernel.bin 236,008 -> 237,660, TOTAL 236,100 -> 237,700; proc + 50 (a card picture undone at its maker's exit);
 # the mount tests' RAM disk 647 -> 646 KB (Makefile).
+# 2026-12-06 (DESIGN D66, UI scaling): card 3,500 -> 3,900 and bss + 4 (the consoles' cell in CARD_CON and CARD_INFO,
+# CARD_GEOM; all of it in the card span but 16 bytes of strings and 2 of bss); kernel.bin 237,660 -> 238,052, TOTAL
+# 237,700 -> 238,100; the mount tests' RAM disk 646 -> 645 KB (Makefile).
 main      5950   1700
 serial    6300   6500
 mem       4800    248
@@ -202,9 +205,9 @@ drv       7000    720
 zine      2050     16
 cache     1800     32
 gcon      5100     16
-card      3500     80
+card      3900     84
 dbg       4100     20
 mmu      24700    300
 embed    51000      0
-TOTAL   237700
+TOTAL   238100
 ROOM       800

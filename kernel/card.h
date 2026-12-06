@@ -9,7 +9,7 @@
 
 #define CARD_MAGIC      0x5A435244u     /* "ZCRD" */
 #define CARD_HDR_OFF    32
-#define CARD_LAYOUT     1
+#define CARD_LAYOUT     2               /* 2: D66's cells (con_geom, con_set take one; con_cell) */
 #define CARD_NMATCH     8
 #define CARDH_PI4       1               /* a Raspberry Pi 4 / CM4 under Emu68, or a test's pretend Pi */
 
@@ -54,8 +54,11 @@ struct cardops {                        /* the driver's; every operation leaves 
     uint16_t flags;               /* CARDF_* */
     int (*modes)(struct ucardmode *m, int max);
     /* the consoles (card/con.c's, every driver): */
-    int (*con_geom)(int w, int h, int *cols, int *rows);   /* the text a picture would give, nothing changed */
-    int (*con_set)(int w, int h, int *cols, int *rows);    /* the consoles' picture (0: the default) */
+    int (*con_geom)(int w, int h, int *cell, int *cols, int *rows); /* the text a picture would give, nothing changed */
+    int (*con_set)(int w, int h, int *cell, int *cols, int *rows);  /* the consoles' picture (0: the default); *cell
+                                         * (D66) in: cw | ch << 8 (8x8, 8x16, 16x16, 16x32), 0 the driver's auto,
+                                         * | CELL_KEEP: the consoles are shown, keep their picture when its size is
+                                         * the same; out: the cell taken */
     void (*con_cells)(int row, int x0, int x1, const uint8_t *ch, const uint8_t *at, const uint8_t *co);
     void (*con_ucell)(int row, int col, uint16_t v, uint8_t attr, uint8_t colour, int part);
     void (*con_fill)(int row, int n, uint8_t colour);
@@ -72,6 +75,7 @@ struct cardops {                        /* the driver's; every operation leaves 
     /* both: */
     void (*view)(int what);             /* CARDV_* */
 };
+#define CELL_KEEP       0x10000         /* (D66) con_set's *cell: the shown consoles' picture kept at the same size */
 
 typedef const struct cardops *(*card_entry_fn)(const struct cardenv *env);
 

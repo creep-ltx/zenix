@@ -20,10 +20,12 @@ DESCRIPTION
     the kernel, which checks it again, finds its card and keeps the
     first that serves one. Then it applies /etc/screen's console-card
     line: the consoles on the card (auto: the driver's size; a size
-    WIDTHxHEIGHT), or off: they stay on the chipset. It says what it
-    did:
+    WIDTHxHEIGHT), or off: they stay on the chipset; with its
+    console-cell line, the text's cell (auto: 8 x 16 from 640 x 480 up,
+    8 x 8 where the output already enlarges the picture; DESIGN D66).
+    It says what it did:
         gfxcard: Picasso II+, GD5428, 2048 KB: the consoles at
-        800x600, 100x75
+        800x600, 100x37, 8x16 cells
     The desktop goes on the card by itself when it starts (displayd,
     /etc/screen's desktop-card line).
 
@@ -43,6 +45,7 @@ EXIT STATUS
 FILES
     /lib/card/NAME.card   the drivers (kernel code; the base package)
     /etc/screen           console-card off|auto|WIDTHxHEIGHT,
+                          console-cell auto|8x8|8x16|16x16|16x32,
                           desktop-card off|auto|WIDTHxHEIGHT[xBITS]
 
 NOTES
@@ -60,6 +63,7 @@ NOTES
 EXAMPLES
     dmesg | grep card
     sudo screenprefs -s console-card 640x480
+    sudo screenprefs -s console-cell 16x32
 
 SEE ALSO
     screenprefs(1), pidisplay(1), displayd(8), init(8)

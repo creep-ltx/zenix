@@ -74,6 +74,8 @@ sleep 1
 send echo state-6; screenprefs -q; termtest screen /dev/tty1 state-6 5 | grep -c '^row'\r
 sleep 3
 shot reboot
+send screenprefs desktop-scale 2; echo scale-rc=$?; screenprefs console-cell 8x16; echo cell-rc=$?\r
+sleep 2
 send screenprefs -s -y video auto; screenprefs -s -y console hires colours auto; cp /tmp/c0 /etc/console; echo cli-end-$((40+2))\r
 wait cli-end-42 30
 EOS
@@ -215,6 +217,10 @@ sleep 3
 shot card
 send screenprefs desktop hires-lace; echo rc=$?; screenprefs -s rtg 1280x960x16; echo rc=$?; grep '^rtg' /etc/screen; echo list-2; screenprefs -l | grep '^rtg' | grep '[*]'\r
 sleep 4
+send screenprefs -y desktop-scale 2; echo scale-rc=$?; echo list-3; screenprefs -l | grep '^desktop'; screenprefs -q\r
+sleep 4
+send screenprefs -s -y desktop-scale 1.5; grep '^desktop-scale' /etc/screen; screenprefs -y desktop-scale 9; echo rc9=$?\r
+sleep 4
 send screenprefs rtg 800x600; echo rc=$?; screenprefs -s rtg 99x99; echo rc=$?; echo rtg-end-$((40+2))\r
 wait rtg-end-42 60
 EOS
@@ -258,6 +264,9 @@ EOW
     check "a wrong word and an unknown option: the usage, status 2; --version" $?
     grep -a -B1 '^user-done' "$L" | grep -q '^rc=1$' && grep -a -q "^screenprefs: console: the console's and the system's settings are root's" "$L"
     check "a user: the console's mode refused (status 1, said)" $?
+    grep -a -q '^screenprefs: desktop-scale: the desktop is not running here: -s saves it' "$L" && grep -a -q '^scale-rc=1$' "$L" &&
+        grep -a -q '^screenprefs: console-cell: no graphics card with a Zenix driver' "$L" && grep -a -q '^cell-rc=1$' "$L"
+    check "D66: on the chipset desktop-scale and console-cell are refused (said, status 1); no row, no line" $?
     s1=$(after state-1 4)
     grep -a -q '^termtest: size 32 x 80' "$L" && grep -a -q '^termtest: winch 25 x 80' "$L" && echo "$s1" | grep -qx 25 &&
         echo "$s1" | grep -q '(ntsc shown)'
@@ -337,7 +346,7 @@ if [ "$PART" = desk ]; then
 fi
 
 if [ "$PART" = rtg ]; then
-    l1=$(after list-1 22)
+    l1=$(after list-1 30)      # (D66: five desktop-scale lines before -q's)
     echo "$l1" | grep -qx 'desktop rtg 1024x768 (the card'"'"'s, zenixboot RTG) \*' && echo "$l1" | grep -qx 'rtg front \*' &&
         echo "$l1" | grep -q 'desktop rtg,'
     check "--list on the pretend card: the desktop's mode is the card's, the card's sizes, front in use" $?
@@ -347,5 +356,14 @@ if [ "$PART" = rtg ]; then
         grep -a -qx 'rtg 1280x960x16' "$L" && after list-2 1 | grep -q '^rtg 1280x960x16 .*\*'
     check "-s rtg 1280x960x16: /etc/screen's line, the zenixboot line said, --list marks it" $?
     [ "$(grep -a -c '^rc=2$' "$L")" -ge 2 ]; check "rtg without -s, and 99x99: refused (usage, status 2)" $?
+    l3=$(after list-3 12)
+    grep -a -q 'scale-rc=0$' "$L" && grep -a -q 'displayd: the desktop at scale 4/2: 512x384' "$L" &&
+        echo "$l3" | grep -qx 'desktop rtg 1024x768 (the card'"'"'s, zenixboot RTG) \*' &&
+        echo "$l3" | grep -qx 'desktop-scale 2 512x384 \*' && echo "$l3" | grep -qx 'desktop-scale auto' &&
+        echo "$l3" | grep -q ', scale 2$'
+    check "D66: desktop-scale 2 on zenixboot's card, live: 512 x 384; --list (the card's own size, the scales), -q" $?
+    grep -a -qx 'desktop-scale 1.5' "$L" && grep -a -q 'displayd: the desktop at scale 3/2: 682x512' "$L" &&
+        grep -a -q '^screenprefs: 9: not understood here' "$L" && grep -a -q '^rc9=2$' "$L"
+    check "D66: -s desktop-scale 1.5 written to /etc/screen and applied; a scale that is not one refused" $?
     exit $((1 - pass))
 fi

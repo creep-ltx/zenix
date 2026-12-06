@@ -3,7 +3,8 @@
  * docs/man/gfxcard.txt).
  *   gfxcard          (root; init runs it at boot when the kernel's CARD_PROBE finds a board a driver may serve) the
  *                    first /lib/card/NAME.card whose CRC is right and that the kernel takes, then /etc/screen's
- *                    console-card line: the consoles on the card (auto, a size) or left on the chipset (off)
+ *                    console-card line: the consoles on the card (auto, a size) or left on the chipset (off), with
+ *                    its console-cell line (D66: the text's cell, auto the driver's choice)
  * What the card can show is screenprefs --list's (the modes) and stty's (the consoles' size).
  * The driver is kernel code: the kernel checks the file again, on its own copy, and loads it only until init closes
  * the door (CARD_CLOSE). Cold: -Os, on the disk only. */
@@ -98,7 +99,7 @@ static void say(const struct ucard *u)
 {
     dprintf(1, "gfxcard: %s, %u KB", u->name, u->vram >> 10);
     if (u->flags & UCARDF_CON)
-        dprintf(1, ": the consoles at %ux%u, %ux%u\n", u->w, u->h, u->cols, u->rows);
+        dprintf(1, ": the consoles at %ux%u, %ux%u, %ux%u cells\n", u->w, u->h, u->cols, u->rows, u->cellw, u->cellh);
     else
         dprintf(1, ": the consoles on the chipset\n");
 }
@@ -121,6 +122,8 @@ static int boot(void)
         u.size = sizeof u;
         u.w = (u16)(s.cc ? s.ccw : 0);
         u.h = (u16)(s.cc ? s.cch : 0);
+        u.cellw = (u8)s.ccell;          /* D66: console-cell (0 x 0: the driver's auto) */
+        u.cellh = (u8)(s.ccell >> 8);
         int r = card(CARD_CON, &u);
         if (r < 0)
             dprintf(2, "gfxcard: the consoles on the card%s: %s\n", s.cc ? " at the size in /etc/screen" : "",

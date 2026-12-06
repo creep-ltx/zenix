@@ -3,7 +3,7 @@
  * docs/d38-desktop.md "Screen modes" and "Fonts"; frozen in docs/frozen-interfaces.md): "video auto|pal|ntsc",
  * "console hires|hires-lace|auto", "console-colours auto|2|4|8|16", "console-font auto|none|NAME",
  * "desktop hires|hires-lace|superhires|superhires-lace|auto", "desktop-depth auto|3|4", "desktop-font NAME SIZE|builtin",
- * "rtg front|WxH|WxHxBITS", "pi off|WxHxBITS" (D63: BITS 8, 16, 32), "console-card off|auto|WxH" and "desktop-card off|auto|WxH[xBITS]" (D65); the older desktop file's "mode ..." and "font ..."; "# comments". Linked into displayd and
+ * "rtg front|WxH|WxHxBITS", "pi off|WxHxBITS" (D63: BITS 8, 16, 32), "console-card off|auto|WxH" and "desktop-card off|auto|WxH[xBITS]" (D65), "console-cell auto|8x8|8x16|16x16|16x32" and "desktop-scale auto|1|1.5|2|3|4" (D66); the older desktop file's "mode ..." and "font ..."; "# comments". Linked into displayd and
  * screenprefs. Cold code: -Os. */
 #include "libz.h"
 #include "../proto.h"
@@ -51,6 +51,34 @@ static int rtgsize(const char *w, int *rw, int *rh, int *rb)
         return -1;
     *rw = a, *rh = b, *rb = c;
     return 0;
+}
+int dpy_scaleword(const char *w)
+{
+    static const char *const n[] = { "auto", "1", "1.5", "2", "3", "4" };
+    static const unsigned char q[] = { 0, 2, 3, 4, 6, 8 };
+    for (int i = 0; i < 6; i++)
+        if (!strcmp(w, n[i]))
+            return q[i];
+    return -1;
+}
+const char *dpy_scalename(int q, char *b)
+{
+    if (!q)
+        strcpy(b, "auto");
+    else if (q & 1)
+        snprintf(b, 8, "%d.5", q / 2);
+    else
+        snprintf(b, 8, "%d", q / 2);
+    return b;
+}
+int dpy_cellword(const char *w)
+{
+    static const char *const n[] = { "auto", "8x8", "8x16", "16x16", "16x32" };
+    static const unsigned short c[] = { 0, 8 | 8 << 8, 8 | 16 << 8, 16 | 16 << 8, 16 | 32 << 8 };
+    for (int i = 0; i < 5; i++)
+        if (!strcmp(w, n[i]))
+            return c[i];
+    return -1;
 }
 int dpy_screenfile(const char *path, struct dpyscreen *s, const char *who)
 {
@@ -131,7 +159,11 @@ int dpy_screenfile(const char *path, struct dpyscreen *s, const char *who)
                 s->cc = v, s->ccw = tw, s->cch = th, s->found |= SF_CCARD;
             else
                 s->dc = v, s->dcw = tw, s->dch = th, s->dcbits = tb, s->found |= SF_DCARD;
-        } else
+        } else if (k == 2 && !strcmp(key, "console-cell") && dpy_cellword(w[1]) >= 0)
+            s->ccell = dpy_cellword(w[1]), s->found |= SF_CCELL;     /* (D66) */
+        else if (k == 2 && !strcmp(key, "desktop-scale") && dpy_scaleword(w[1]) >= 0)
+            s->dscale = dpy_scaleword(w[1]), s->found |= SF_DSCALE;
+        else
             ok = 0;
         if (!ok && !bad++) {
             bw = w[0];

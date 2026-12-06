@@ -19,8 +19,9 @@ extern const struct cardenv *cenv;
 extern struct conpic cpic;
 
 /* card/con.c */
-int con_geom(int w, int h, int *cols, int *rows);
-int con_set(int w, int h, int *cols, int *rows);
+int con_geom(int w, int h, int *cell, int *cols, int *rows);  /* cell (D66): cw | ch << 8, 0 auto; the cell taken out */
+int con_set(int w, int h, int *cell, int *cols, int *rows);
+extern u16 con_ow;                  /* (D66) the output's width when it enlarges the picture, 0 not (the driver sets it) */
 void con_cells(int row, int x0, int x1, const u8 *ch, const u8 *at, const u8 *co);
 void con_ucell(int row, int col, u16 v, u8 attr, u8 colour, int part);
 void con_fill(int row, int n, u8 colour);

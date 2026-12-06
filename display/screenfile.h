@@ -19,6 +19,8 @@
 #define SF_PI 16                    /* pi (D63) */
 #define SF_CCARD 32                 /* console-card (D65) */
 #define SF_DCARD 64                 /* desktop-card (D65) */
+#define SF_CCELL 128                /* console-cell (D66) */
+#define SF_DSCALE 256               /* desktop-scale (D66): alone it is not a desktop line for the older files */
 struct dpyscreen {
     int mode;                   /* DPYM_HIRES, DPYM_LACE, DPYM_SHRES, DPYM_SHRES_LACE ("auto" and no line: hires) */
     char font[32];              /* "font NAME SIZE": NAME; "" the 8 x 8 ("font builtin", "font topaz 8", no line) */
@@ -34,7 +36,14 @@ struct dpyscreen {
     int pw, ph, pbits;          /* (D63) pi WxHxBITS: the Pi's picture (BITS 8, 16, 32); 0 0 0 "pi off" or no line */
     int cc, ccw, cch;           /* (D65) console-card: cc -1 off, 0 auto (and no line), 1 the size ccw x cch */
     int dc, dcw, dch, dcbits;   /* (D65) desktop-card: dc -1 off, 0 auto (no line), 1 the size (dcbits 0: 8) */
+    int ccell;                  /* (D66) console-cell: 0 auto (and no line), else cw | ch << 8 */
+    int dscale;                 /* (D66) desktop-scale: 0 auto (and no line), else in halves (2 1x, 3 1.5x, 4, 6, 8) */
 };
+/* D66: "auto|1|1.5|2|3|4" -> 0 or the scale in halves, -1 another word; the scale's word into b (8 bytes) */
+int dpy_scaleword(const char *w);
+const char *dpy_scalename(int q, char *b);
+/* D66: "auto|8x8|8x16|16x16|16x32" -> 0 or cw | ch << 8, -1 another word */
+int dpy_cellword(const char *w);
 /* path read into s -> 0; -ENOENT (no file: s the defaults). A line not understood is skipped; the first is said on
  * standard error ("WHO: PATH line N: not understood (...): LINE", with how many more there were): one line however
  * broken the file is, and the rest of it still counts */

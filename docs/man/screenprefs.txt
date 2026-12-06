@@ -16,6 +16,8 @@ SYNOPSIS
     screenprefs [-s] [-y] console-card off|auto|WIDTHxHEIGHT
     screenprefs [-s] [-y] desktop-card off|WIDTHxHEIGHTxBITS
     screenprefs [-s] [-y] pi off|WIDTHxHEIGHTxBITS
+    screenprefs [-s] [-y] console-cell auto|8x8|8x16|16x16|16x32
+    screenprefs [-s] [-y] desktop-scale auto|1|1.5|2|3|4
 
 DESCRIPTION
     One program for every setting of the screen, with three faces. In a
@@ -47,16 +49,35 @@ DESCRIPTION
                      at a size it lists (auto: the driver's), or off:
                      on the chipset (on a PiStorm through the C790
                      capture). Their rows and columns follow the size
-                     (800 x 600: 100 x 75). Changed at once from the
+                     and the text's cell (800 x 600: 100 x 37 in 8 x 16
+                     cells). Changed at once from the form.
+    Console text     the consoles' cell on a card: 8 x 8, 8 x 16 (the
+                     same font with every line twice, as Topaz looks on
+                     the Amiga's own screen), 16 x 16 or 16 x 32 (twice
+                     as wide), or auto: 8 x 16 from 640 x 480 up, 8 x 8
+                     where the output already enlarges the picture (the
+                     PiStorm's HDMI). Each value shows the text it gives
+                     at the size in effect. Changed at once from the
                      form.
     Card desktop     the desktop on that card at a size and depth (8,
                      16 or 32 bits where the card has them), or off:
                      the chipset's desktop. Changed at once while the
                      desktop is on the card, else from its next start;
                      off always from the next start.
+    Desktop scale    shown when the desktop is on a graphics card:
+                     every pixel the desktop draws (frames, fonts,
+                     pictures, the pointer) as 2 x 2 of the card's at
+                     2x, so a big screen looks as a hires one does (1920
+                     x 1080 at 2x is a desktop of 960 x 540). 1, 1.5
+                     (less sharp: every second pixel is wider), 2, 3, 4,
+                     or auto: the largest whole scale that leaves at
+                     least 640 x 400 (1920 x 1080: 2x; 1024 x 768: 1x).
+                     Programs see the smaller size. Changed at once from
+                     the window. The chipset's desktop is always 1x.
 
     The console's settings, the video standard, the card's size and the
-    card's consoles are the system's: only root changes them. The card
+    card's consoles and their text are the system's: only root changes
+    them. The card
     desktop is the system's too: any user of the desktop may Test and
     Use it, only root Saves. While the consoles are on a card, the
     console mode and colours apply to the chipset's console (in effect
@@ -86,6 +107,10 @@ DESCRIPTION
     changes the card's desktop now when the desktop is on it (on a
     PiStorm any size from 320 x 256 up to the HDMI's, not only those
     listed), else -s saves it. pi is desktop-card's older name (D63).
+    console-cell changes the consoles' text now when they are on a card
+    (root), else -s saves it. desktop-scale changes the desktop's scale
+    now when it runs on a card, else -s saves it; a user's -s writes
+    their own file.
 
 KEYS
     Up and Down (or Tab) a setting, Left and Right (or Space) change it;
@@ -104,8 +129,11 @@ OPTIONS
     -v         say on standard output where the window's parts are
     -l, --list the modes this machine shows, one a line ("console
                hires-lace 640x512 80x64", "console-card 800x600
-               100x75", "desktop-card 800x600x8 (live)"; on a PiStorm
-               also the older "pi" lines), the one in effect marked *
+               100x37" (the text at the cell in effect),
+               "console-cell auto (8x16) 128x48", "desktop-card
+               800x600x8 (live)", "desktop-scale 2 512x384"; on a
+               PiStorm also the older "pi" lines), the one in effect
+               marked *
     -q         the settings in effect, in one line
     -s         save the command's settings too
     -y         no question after a new mode (scripts)
@@ -125,12 +153,15 @@ FILES
         desktop-depth auto|3|4, desktop-font NAME SIZE|builtin,
         rtg front|WIDTHxHEIGHT[xBITS],
         console-card off|auto|WIDTHxHEIGHT,
-        desktop-card off|auto|WIDTHxHEIGHT[xBITS], and the older
+        desktop-card off|auto|WIDTHxHEIGHT[xBITS],
+        console-cell auto|8x8|8x16|16x16|16x32,
+        desktop-scale auto|1|1.5|2|3|4, and the older
         pi off|WIDTHxHEIGHTxBITS (desktop-card's, which Save writes);
         # starts a comment. init reads it
         at every start, displayd when it starts.
-    ~/.config/screen/screen   a user's desktop lines, applied by zdesk
-                              when the session starts
+    ~/.config/screen/screen   a user's desktop lines (desktop-scale
+                              among them), applied by zdesk when the
+                              session starts
     /var/run/console          the console's Use until the next boot
     ~/.config/zdesk/theme     the desktop's theme (/etc/zdesk/theme)
 
@@ -141,13 +172,20 @@ NOTES
     new file has no such line; screenprefs says it read them, and its
     first Save moves them over.
     The chipset's console is 80 columns in every mode; a card's has the
-    columns its size gives (at most 128 x 100). Super-hires is AGA's only
-    here; the 31 kHz modes (DblPAL, Multiscan) are not offered yet.
+    columns its size and cell give (at most 128 x 100). Super-hires is
+    AGA's only here; the 31 kHz modes (DblPAL, Multiscan) are not offered
+    yet. The bigger cells are the 8 x 8 font enlarged, not fonts of their
+    own; the desktop's scale enlarges every pixel (TrueType text is not
+    drawn at the card's finer pixels). On a PiStorm a smaller desktop-card
+    picture (960x540x8), which the HDMI stretches, is another way to a
+    bigger desktop.
 
 EXAMPLES
     screenprefs -l
     screenprefs -s -y console hires-lace colours 8
     screenprefs desktop superhires 4
+    sudo screenprefs -s console-cell 8x16
+    screenprefs -s desktop-scale 2
     screenprefs -s rtg 1280x960x16
     sudo screenprefs -s console-card 640x480
     screenprefs desktop-card 1024x768x8

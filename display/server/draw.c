@@ -545,12 +545,13 @@ void fb_show(void)
     ndirty = 0;
     ptr_ox = ptr_x;
     ptr_oy = ptr_y;
+    int band = card.q > 2 ? 64 / card.q : 32;  /* D66: 32 of the card's lines, whatever the scale */
     for (int i = 0; i < n; i++)
-        for (int y = d[i].y0; y < d[i].y1; y += 32) {
+        for (int y = d[i].y0; y < d[i].y1; y += band) {
             struct rect b = d[i];
             b.y0 = (s16)y;
-            if (b.y1 > y + 32)
-                b.y1 = (s16)(y + 32);
+            if (b.y1 > y + band)
+                b.y1 = (s16)(y + band);
             fb_put(&card, &(struct fbmap){ scr.p, scr.stride }, FBR(b), ptr_x, ptr_y, ptr_a, ptr_b);
             if (fb_band_hook)
                 fb_band_hook();

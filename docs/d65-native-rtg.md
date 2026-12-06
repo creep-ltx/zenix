@@ -15,7 +15,8 @@ a Zenix driver. Revision 3, 2026-12-06, branch `nrtg`, after two independent rev
   at boot.
 - **The kernel draws the consoles on the card.** All ten consoles, Amiga+F1..F10, the scrollback, the same 8 x 8
   Unicode font and the same 16 colours as on the chipset; the rows and columns come from the card's size (640 x 480:
-  80 x 60; 800 x 600: 100 x 75; 1024 x 768: 128 x 96). The boot's kernel log, which is in console 1's grid, moves onto
+  80 x 60; 800 x 600: 100 x 75; 1024 x 768: 128 x 96; since D66 the cell is a setting too, 8 x 16 by default from 640 x
+  480 up: docs/d66-ui-scaling.md 4). The boot's kernel log, which is in console 1's grid, moves onto
   the card with the consoles (from then on the log is `dmesg`'s, as on the chipset once the root is up); a kernel
   panic shows on the card, white on dark red, as on the chipset.
 - **The desktop goes on the same card by default**, in its own picture beside the consoles' one. Amiga+F*n* switches

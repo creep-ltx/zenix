@@ -9,7 +9,8 @@
 
 int dpy_open(const char *name);         /* 0, or -errno (displayd started on demand: the D11 service "display") */
 void dpy_close(void);                   /* DPY_BYE: the windows go */
-extern unsigned short dpy_w, dpy_h, dpy_depth;  /* the screen */
+extern unsigned short dpy_w, dpy_h, dpy_depth;  /* the screen (D66: its logical size on a scaled card) */
+extern unsigned short dpy_scale;                /* D66: its scale in halves (2: 1x), from the hello and EV_SCREEN */
 
 /* windows */
 int dpy_window(int kind, const char *title, int x, int y, int w, int h, int flags);    /* -> its id, or -errno */
@@ -46,6 +47,7 @@ int dpy_mode2(int mode, int depth);     /* D62: the mode and the depth (0 as it 
                                          * depth DPYMD_ASK: only asked) -> mode | depth << 8, -errno; dpy_depth follows */
 struct dpycard;
 int dpy_card(struct dpycard *c, int set);    /* D63: DPY_CARD (DPYC_SET 0, DPYC_GET 1) -> 0, -errno */
+int dpy_scaleset(int q);                     /* D66: DPY_SCALE (0 asks, DPYSC_AUTO, halves) -> q | DPYSCF_AUTO, -errno */
 int dpy_fontset(const char *name, int size);    /* the desktop's font now: name in a buffer of DPY_FONTNAME bytes
                                          * (0 or "": the 8 x 8) -> 0, -errno;
                                          * every client gets EV_SCREEN with DPYS_FONT (D38 "Preferences") */

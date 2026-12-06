@@ -233,6 +233,7 @@ static void set_palette(void)
         fb_pens(&card, style.palette, 16, ptrcol);
 #ifndef NO_RTG
         drv_palette();                  /* D65: an 8-bit picture's colours are the card's palette */
+        fb_strip(&card);                /* D66: the pixels no logical one covers, in pen 0's colour */
 #endif
         fb_all();
         return;
@@ -525,6 +526,8 @@ static const struct ugevent *canon(const struct ugevent *e)
  * font_name and font_size (none: "", 0) */
 static char font_name[32];
 static int font_size, file_depth;
+static int want_q;                      /* D66: the desktop's scale asked for (0 auto, else halves): /etc/screen's, then
+                                         * DPY_SCALE's (docs/d66-ui-scaling.md 3) */
 static int file_dc, file_dw, file_dh, file_dbits;
 static int mode_file(void)
 {
@@ -534,6 +537,7 @@ static int mode_file(void)
     file_dw = sf.dcw;                   /* older spelling on a Pi ("pi off": the chipset) */
     file_dh = sf.dch;
     file_dbits = sf.dcbits;
+    want_q = sf.dscale;                 /* D66 (0: auto) */
     if (!(sf.found & SF_DCARD) && (sf.found & SF_PI)) {
         file_dc = sf.pw ? 1 : -1;
         file_dw = sf.pw, file_dh = sf.ph, file_dbits = sf.pbits;
@@ -580,6 +584,62 @@ static void hvs_show(int on)            /* the HDMI shows the card's picture (1)
     if (hvs_reg)
         *(volatile u32 *)hvs_reg = __builtin_bswap32(on ? hvs_on : hvs_off);  /* the Pi's registers: little-endian */
 }
+/* ---- D66 (docs/d66-ui-scaling.md 3): the desktop's scale on a card: the pens at the card's size divided by it ---- */
+/* auto: the largest whole scale up to 4 that leaves at least 640 x 400 (in halves) */
+static int scale_auto(unsigned w, unsigned h)
+{
+    for (int k = 4; k > 1; k--)
+        if (w / (unsigned)k >= 640 && h / (unsigned)k >= 400)
+            return 2 * k;
+    return 2;
+}
+static int scale_fits(unsigned pw, unsigned ph, int q)
+{
+    unsigned w = pw * 2 / (unsigned)q;
+    return fb_size_ok(w, ph * 2 / (unsigned)q, 1, w);
+}
+/* the scale for a picture of pw x ph: the one asked for (0 auto), or the next smaller one whose logical size the
+ * server draws on (at least 320 x 200), said */
+static int scale_for(unsigned pw, unsigned ph, int want)
+{
+    static const u8 down[5] = { 8, 6, 4, 3, 2 };   /* (the scales, largest first) */
+    int q = want ? want : scale_auto(pw, ph);
+    for (int i = 0; i < 5 && q > 2 && !scale_fits(pw, ph, q); i++)
+        if (down[i] < q)
+            q = down[i];
+    if (want && q != want)
+        dprintf(2, "displayd: a scale of %d/2 leaves %ux%u under 320x200: %d/2\n", want, pw * 2 / (unsigned)want,
+                ph * 2 / (unsigned)want, q);
+    return q;
+}
+/* the pens' bitmap for pw x ph at q (and the row buffer a scale needs) -> 0, -ENOMEM (nothing kept) */
+static int pens_new(struct bm *nb, u8 **row, unsigned pw, unsigned ph, int q)
+{
+    *row = 0;
+    if (q > 2 && !(*row = malloc(pw)))
+        return -ENOMEM;
+    if (bm_alloc(nb, (int)(pw * 2 / (unsigned)q), (int)(ph * 2 / (unsigned)q), CHUNKY) < 0) {
+        free(*row);
+        *row = 0;
+        return -ENOMEM;
+    }
+    nb->kept = 0;                       /* the screen is not a kept copy */
+    return 0;
+}
+/* the card's sizes at q (base, bpr, format already set): the logical size is what every other part uses */
+static void card_scale(u8 *row, unsigned pw, unsigned ph, int q)
+{
+    free(card.row);
+    card.row = row;
+    card.q = (u8)q;
+    card.pw = (u16)pw;
+    card.ph = (u16)ph;
+    card.w = (u16)(pw * 2 / (unsigned)q);
+    card.h = (u16)(ph * 2 / (unsigned)q);
+}
+static int scale_now(void) { return rtg && card.q ? card.q : 2; }
+static void screen_resized(int ow, int oh);
+
 /* the record in the boot's hardware table (with full protection the kernel's copy, DRV_HWINFO), checked; 1: the screen
  * is the card's from now on (scr the pens' bitmap in fast RAM) */
 static struct hwinfo hwcopy;
@@ -617,16 +677,16 @@ static int card_take(void)
                 "draw on: the chipset's screen\n", f->width, f->height, f->format, f->bpp, f->bpr);
         return 0;
     }
-    if (bm_alloc(&scr, f->width, f->height, CHUNKY) < 0) {
+    int q = scale_for(f->width, f->height, want_q);     /* D66 */
+    u8 *row;
+    if (pens_new(&scr, &row, f->width, f->height, q) < 0) {
         dprintf(2, "displayd: no fast RAM for the RTG screen's pens (%u KB): the chipset's screen\n",
-                ((u32)f->width * f->height) >> 10);
+                ((u32)f->width * f->height * 4 / (u32)(q * q)) >> 10);
         return 0;
     }
-    scr.kept = 0;                       /* the screen is not a kept copy */
     card.base = (u8 *)f->base;
     card.bpr = f->bpr;
-    card.w = f->width;
-    card.h = f->height;
+    card_scale(row, f->width, f->height, q);
     card.format = f->format;
     card.bpp = f->bpp;
     if ((f->flags & HWFB_HVS) && f->hvs) {
@@ -636,9 +696,11 @@ static int card_take(void)
     }
     rtg = 1;
     chip_budget = 2u << 20;             /* the kept copies are fast RAM now, a byte a pixel (D43 4) */
-    dprintf(1, "displayd: RTG screen %ux%u, format %u, %u bytes a pixel, at 0x%x, %u bytes a row%s%s\n", card.w,
-            card.h, card.format, card.bpp, (u32)card.base, card.bpr, hvs_reg ? ", the Pi's HDMI switched" : "",
+    dprintf(1, "displayd: RTG screen %ux%u, format %u, %u bytes a pixel, at 0x%x, %u bytes a row%s%s\n", card.pw,
+            card.ph, card.format, card.bpp, (u32)card.base, card.bpr, hvs_reg ? ", the Pi's HDMI switched" : "",
             f->flags & HWFB_TEST ? " (a test's pretend card)" : "");
+    if (card.q > 2)
+        dprintf(1, "displayd: the desktop at scale %d/2: %ux%u\n", card.q, card.w, card.h);
     return 1;
 }
 
@@ -675,7 +737,9 @@ static int drv_set(unsigned w, unsigned h, unsigned bits)
             return -ENODEV;
     }
     struct bm nb, old = scr;            /* (fast RAM first: nothing of the card changes when there is none) */
-    if (bm_alloc(&nb, (int)w, (int)h, CHUNKY) < 0)
+    int q = scale_for(w, h, want_q);    /* D66: the pens at the logical size */
+    u8 *row;
+    if (pens_new(&nb, &row, w, h, q) < 0)
         return -ENOMEM;
     memset(&u, 0, sizeof u);
     u.w = (u16)w;
@@ -688,30 +752,34 @@ static int drv_set(unsigned w, unsigned h, unsigned bits)
         if (drv_on) {
             struct ucard b;
             memset(&b, 0, sizeof b);
-            b.w = card.w, b.h = card.h, b.bits = (u8)(card.bpp * 8);
-            card_call(CARD_DESK, &b, 1);
+            b.w = card.pw, b.h = card.ph, b.bits = (u8)(card.bpp * 8);
+            if (card_call(CARD_DESK, &b, 1) == 0) {
+                fb_strip(&card);        /* (the picture made again is blank: all of it drawn again) */
+                fb_all();
+            }
         }
     }
     if (r < 0) {
         bm_free(&nb);
+        free(row);
         return r;
     }
-    nb.kept = 0;
     scr = nb;
     if (rtg)
         bm_free(&old);
     card.base = (u8 *)u.base;
     card.bpr = u.bpr;
-    card.w = u.dw;
-    card.h = u.dh;
+    card_scale(row, u.dw, u.dh, q);
     card.format = u.format;
     card.bpp = (u8)(u.bits / 8);
     drv_on = 1;
     rtg = 1;
     chip_budget = 2u << 20;
     clear_damage();
-    dprintf(1, "displayd: the card's desktop %ux%u, %u bits, at 0x%x, %u bytes a row\n", card.w, card.h, u.bits,
+    dprintf(1, "displayd: the card's desktop %ux%u, %u bits, at 0x%x, %u bytes a row\n", card.pw, card.ph, u.bits,
             u.base, u.bpr);
+    if (q > 2)
+        dprintf(1, "displayd: the desktop at scale %d/2: %ux%u\n", q, card.w, card.h);
     return 0;
 }
 /* at the start: a driver is loaded and the desktop is not set to the chipset -> 1, the screen is the card's */
@@ -739,19 +807,26 @@ static int drv_switch(unsigned w, unsigned h, unsigned bits)
         return -ENODEV;
     if (bits && bits != 8 && bits != 16 && bits != 32)
         return -EINVAL;
-    if (w == card.w && h == card.h && (bits ? bits : 8) == card.bpp * 8u)
+    if (w == card.pw && h == card.ph && (bits ? bits : 8) == card.bpp * 8u)
         return 0;
     if (dragging || shadowing)
         return -EBUSY;
     kernel_events();                    /* (D61: the records in the ring are in the old size's units) */
     if (dragging || shadowing)
         return -EBUSY;
-    u32 ow = card.w, oh = card.h;
+    int ow = card.w, oh = card.h;
     int r = drv_set(w, h, bits);
     if (r < 0)
         return r;
-    ptx = ptx * (int)card.w / (int)ow;
-    pty = pty * (int)card.h / (int)oh;
+    screen_resized(ow, oh);
+    return 0;
+}
+/* the screen's (logical) size changed from ow x oh (D63's live size, D66's scale): the pointer at the same place on
+ * the glass, every client told, the windows kept on the screen and drawn again */
+static void screen_resized(int ow, int oh)
+{
+    ptx = ptx * (int)card.w / ow;
+    pty = pty * (int)card.h / oh;
     if (ptx >= (int)card.w) ptx = (int)card.w - 1;
     if (pty >= (int)card.h) pty = (int)card.h - 1;
     mouse_apply(ptx, pty);              /* the pointer in the new size's pixels, at the same place on the glass */
@@ -760,6 +835,7 @@ static int drv_switch(unsigned w, unsigned h, unsigned bits)
     e.type = EV_SCREEN;
     e.arg = DPYM_RTG;
     e.x = 4;
+    e.y = (short)card.q;                /* D66: the scale */
     e.w = card.w;
     e.h = card.h;
     for (int i = 0; i < NCL; i++)
@@ -768,7 +844,40 @@ static int drv_switch(unsigned w, unsigned h, unsigned bits)
     set_palette();                      /* the pens' table for the new depth (and the card's pens at 8 bits) */
     win_screen();
     fb_pointer(ptx - ms.hotx, pty - ms.hoty);
-    return 0;
+}
+/* DPY_SCALE (docs/d66-ui-scaling.md 3.1): a[0] 0 asks, DPYSC_AUTO, or a scale in halves -> the scale in effect |
+ * DPYSCF_AUTO, -ENODEV (the chipset's screen), -EINVAL, -E2BIG, -ENOMEM, -EBUSY */
+static int scale_switch(u32 a)
+{
+    if (!rtg)
+        return -ENODEV;
+    if (a && a != DPYSC_AUTO && a != 2 && a != 3 && a != 4 && a != 6 && a != 8)
+        return -EINVAL;
+    if (a) {
+        int want = a == DPYSC_AUTO ? 0 : (int)a, q = want ? want : scale_auto(card.pw, card.ph);
+        if (!scale_fits(card.pw, card.ph, q))
+            return -E2BIG;
+        if (q != card.q) {
+            if (dragging || shadowing)
+                return -EBUSY;
+            kernel_events();
+            if (dragging || shadowing)
+                return -EBUSY;
+            struct bm nb;
+            u8 *row;
+            if (pens_new(&nb, &row, card.pw, card.ph, q) < 0)
+                return -ENOMEM;
+            int ow = card.w, oh = card.h;
+            bm_free(&scr);
+            scr = nb;
+            card_scale(row, card.pw, card.ph, q);
+            clear_damage();
+            screen_resized(ow, oh);
+            dprintf(1, "displayd: the desktop at scale %d/2: %ux%u\n", q, card.w, card.h);
+        }
+        want_q = want;
+    }
+    return scale_now() | (want_q ? 0 : DPYSCF_AUTO);
 }
 /* an 8-bit picture's 16 pens and the pointer's three colours are the card's palette (the kernel's driver writes it) */
 static void drv_palette(void)
@@ -791,6 +900,8 @@ static void drv_palette(void)
 static void hvs_show(int on) { (void)on; }
 static int card_take(void) { return 0; }   /* the demo floppy's displayd: the chipset's screen always */
 static int drv_take(int dc, int w, int h, int bits) { (void)dc; (void)w; (void)h; (void)bits; return 0; }
+static int scale_now(void) { return 2; }
+static int scale_switch(u32 a) { (void)a; return -ENODEV; }
 #endif
 
 static int screen_up(int con)
@@ -1003,6 +1114,7 @@ static int mode_switch(int want, int depth)
     e.type = EV_SCREEN;
     e.arg = (u16)cur_mode();
     e.x = (short)scr.depth;             /* D62: the depth (a client's dpy_depth follows it) */
+    e.y = 2;                            /* D66: the chipset's screen is 1x */
     e.w = scr.w;
     e.h = scr.h;
     for (int i = 0; i < NCL; i++)
@@ -1040,6 +1152,7 @@ static int font_switch(const char *name, int size)
     e.code = DPYS_FONT;
     e.arg = (u16)cur_mode();
     e.x = (short)(rtg ? 4 : scr.depth);
+    e.y = (short)scale_now();           /* D66 */
     e.w = scr.w;
     e.h = scr.h;
     for (int i = 0; i < NCL; i++)
@@ -1416,6 +1529,10 @@ static int hello(struct umsg *m)
     h->height = scr.h;
     h->depth = rtg ? 4 : scr.depth;    /* D43: a card's screen has the same 16 pens */
     h->id = (u16)(cl + 1);
+    if (h->size >= DPYHELLO_SCALE && peer(m, PEER_WR, (u32)h, DPYHELLO_SCALE) == 0) {
+        h->scale = (u16)scale_now();    /* D66 */
+        h->pad = 0;
+    }
     return DPY_VERSION;
 }
 static struct win *mine(int cl, u32 id)
@@ -1695,13 +1812,15 @@ static int req(struct umsg *m)
         u->ow = u->oh = 0;
 #endif
         u->size = DPYCARD_FIRST;
-        u->w = card.w;
-        u->h = card.h;
+        u->w = card.pw ? card.pw : card.w;      /* (D66: the card's picture, not the scaled desktop) */
+        u->h = card.ph ? card.ph : card.h;
         u->bits = (u8)(card.bpp * 8);
         u->pad = 0;
         u->pad2 = 0;
         return 0;
     }
+    case DPY_SCALE:                     /* D66: the same clients (a preferences program, zdesk at a session's start) */
+        return a[1] ? -EINVAL : scale_switch(a[0]);
     case DPY_FONT_SET: {                /* the same clients: a[0] 32 bytes, the name (0: the 8 x 8), a[1] the size */
         char nm[32];
         nm[0] = 0;

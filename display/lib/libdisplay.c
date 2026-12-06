@@ -10,7 +10,7 @@ static struct { struct dpyring h; struct dpyev r[RECS]; } ring;
 static unsigned short q[QWORDS];
 static unsigned nq;
 static int qwin, qerr, lost;
-unsigned short dpy_w, dpy_h, dpy_depth;
+unsigned short dpy_w, dpy_h, dpy_depth, dpy_scale = 2;
 
 int dpy_call(int type, unsigned a0, unsigned a1, unsigned a2, unsigned a3)
 {
@@ -62,6 +62,7 @@ int dpy_open(const char *name)
     dpy_w = h.width;
     dpy_h = h.height;
     dpy_depth = h.depth;
+    dpy_scale = h.scale ? h.scale : 2;  /* (D66; an older server: 1x) */
     return 0;
 }
 
@@ -255,6 +256,8 @@ int dpy_next(struct dpyev *e, int ticks)
                 dpy_h = e->h;
                 if (e->x > 0)               /* D62: the depth (an older server: 0) */
                     dpy_depth = (unsigned short)e->x;
+                if (e->y > 0)               /* D66: the scale (an older server: 0) */
+                    dpy_scale = (unsigned short)e->y;
             }
             if (h->flags & DPYR_LOST)
                 lost = 1;
@@ -274,6 +277,7 @@ int dpy_next(struct dpyev *e, int ticks)
 int dpy_mode(int mode) { return dpy_call(DPY_MODE, (unsigned)mode, 0, 0, 0); }
 int dpy_mode2(int mode, int depth) { return dpy_call(DPY_MODE, (unsigned)mode, (unsigned)depth, 0, 0); }
 int dpy_card(struct dpycard *c, int set) { return dpy_call(DPY_CARD, (unsigned)c, set ? DPYC_SET : DPYC_GET, 0, 0); }
+int dpy_scaleset(int q) { return dpy_call(DPY_SCALE, (unsigned)q, 0, 0, 0); }
 int dpy_fontset(const char *name, int size)    /* name: DPY_FONTNAME bytes of the caller's (the server reads them all) */
 {
     return dpy_call(DPY_FONT_SET, name && *name ? (unsigned)name : 0, (unsigned)size, 0, 0);

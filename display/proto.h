@@ -126,6 +126,15 @@ struct dpycard {
 #define DPYCF_LIVE      1   /* DPYC_SET changes the size now */
 #define DPYCF_PI        2   /* the Pi's own picture (D63) */
 #define DPYCF_DRIVER    4   /* a card with a Zenix driver in the kernel (D65): the size changes live */
+/* DESIGN D66 (docs/d66-ui-scaling.md 3.1): the desktop's scale on a card: the pens at the card's picture divided by it,
+ * each enlarged by the server (frames, fonts, pictures, the pointer); programs see the logical size (dpy_w, dpy_h,
+ * EV_SCREEN) and the scale (EV_SCREEN's y, the hello's scale). Any client of the desktop's session, as DPY_MODE */
+#define DPY_SCALE       23  /* a[0] 0 asks, DPYSC_AUTO, or the scale in halves (2 1x, 3 1.5x, 4 2x, 6 3x, 8 4x), a[1] 0
+                             * -> the scale in effect | DPYSCF_AUTO (auto's choice), -ENODEV (the chipset's screen),
+                             * -EINVAL, -E2BIG (under 320 x 200), -ENOMEM (no fast RAM: nothing changed), -EBUSY (a
+                             * drag); every client gets EV_SCREEN (the new size, y the scale); an older server -EINVAL */
+#define DPYSC_AUTO      0xFF
+#define DPYSCF_AUTO     0x100
 /* the window manager's (only after DPY_WM_HELLO; one window manager at a time) */
 #define DPY_WM_HELLO    32  /* become the window manager -> 0, -EBUSY (another one), -EPERM (not the session's user) */
 #define DPY_WM_STYLE    33  /* a[0] struct dpystyle *: frames from now on (and the screen's palette) */
@@ -173,8 +182,10 @@ struct dpyhello {
     unsigned ringsize;       /* its bytes (at least 16 + 8 records) */
     int port;                /* the client's port: displayd posts into the ring through it (SYS_post POST_BUF) */
     unsigned short width, height, depth, id;    /* back: the screen and the client's number */
+    unsigned short scale, pad;  /* (D66, size >= DPYHELLO_SCALE) back: the screen's scale in halves (2: 1x) */
 };
 #define DPYHELLO_FIRST  44
+#define DPYHELLO_SCALE  48
 
 /* the ring's head (the client's memory): displayd writes records and then head; the client reads and moves tail */
 struct dpyring {
@@ -342,7 +353,8 @@ struct dpyev {
 #define EV_MENU         9   /* a menu item was picked: code the menu, arg the item */
 #define EV_SCREEN       10  /* the screen's mode changed (DPY_MODE): w x h its size now, arg the mode (DPYM_*); code
                              * DPYS_FONT: the desktop's font changed (DPY_FONT_SET; ask DPY_FONT_INFO again); x (D62)
-                             * the screen's depth (0 from an older server) */
+                             * the screen's depth (0 from an older server); y (D66) the scale in halves (2: 1x; 0 from
+                             * an older server: as it was) */
 #define DPYS_FONT       1
 /* to the window manager */
 #define EV_WM_NEW       32  /* a window wants to appear: win, w, h its wanted inside, x, y its wanted place, arg kind */

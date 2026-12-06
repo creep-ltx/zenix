@@ -364,14 +364,15 @@ static void bar_file(void)
  * font's name ("" the 8 x 8) and size -> 0, or -1 (no file of the user's, or no desktop line in it). The words of
  * display/lib/screenfile.c, which displayd and screenprefs read with; a line not understood is skipped (the first
  * said), the system's other lines (video, console...) are not zdesk's and pass unsaid */
-static int screen_words(const char *path, char *b, int *mode, int *depth, char *font, int *size);
-int conf_screen(char *path, int *mode, int *depth, char *font, int *size)
+static int screen_words(const char *path, char *b, int *mode, int *depth, char *font, int *size, int *scale);
+int conf_screen(char *path, int *mode, int *depth, char *font, int *size, int *scale)
 {
     const char *h = getenv("HOME");
     *mode = DPYM_HIRES;
     *depth = 0;
     *font = 0;
     *size = 0;
+    *scale = -1;
     int got = 0;
     for (int k = 0; k < 2 && !got; k++) {     /* the new file, else (no desktop line in it) the older one */
         char *b = 0;
@@ -381,11 +382,20 @@ int conf_screen(char *path, int *mode, int *depth, char *font, int *size)
             b = slurp(path);
         }
         if (b)
-            got = screen_words(path, b, mode, depth, font, size);
+            got = screen_words(path, b, mode, depth, font, size, scale);
     }
     return got ? 0 : -1;
 }
-static int screen_words(const char *path, char *b, int *mode, int *depth, char *font, int *size)
+/* D66: "auto|1|1.5|2|3|4" -> 0 or halves, -1 (screenfile.c's words; zdesk reads its own, for its size) */
+static int scaleword(const char *w)
+{
+    if (!strcmp(w, "auto"))
+        return 0;
+    if (!strcmp(w, "1.5"))
+        return 3;
+    return w[0] >= '1' && w[0] <= '4' && !w[1] ? 2 * (w[0] - '0') : -1;
+}
+static int screen_words(const char *path, char *b, int *mode, int *depth, char *font, int *size, int *scale)
 {
     static const char *const mn[5] = { "hires", "hires-lace", "", "superhires", "superhires-lace" };
     char *p = b, *l, *w[4];
@@ -401,6 +411,8 @@ static int screen_words(const char *path, char *b, int *mode, int *depth, char *
             *mode = m < 0 ? DPYM_HIRES : m, got = 1;
         else if (n == 2 && !strcmp(w[0], "desktop-depth"))
             *depth = w[1][0] == '3' || w[1][0] == '4' ? w[1][0] - '0' : 0, got = 1;
+        else if (n == 2 && !strcmp(w[0], "desktop-scale") && scaleword(w[1]) >= 0)
+            *scale = scaleword(w[1]), got = 1;         /* (D66) */
         else if (n == 2 && (!strcmp(w[0], "font") || !strcmp(w[0], "desktop-font")))
             *font = 0, *size = 0, got = 1;      /* font builtin */
         else if (n == 3 && (!strcmp(w[0], "font") || !strcmp(w[0], "desktop-font")) && v > 0 &&
