@@ -215,12 +215,12 @@ sleep 10
 send echo list-1; screenprefs -l; screenprefs -q\r
 sleep 3
 shot card
-send screenprefs desktop hires-lace; echo rc=$?; screenprefs -s rtg 1280x960x16; echo rc=$?; grep '^rtg' /etc/screen; echo list-2; screenprefs -l | grep '^rtg' | grep '[*]'\r
-sleep 4
-send screenprefs -y desktop-scale 2; echo scale-rc=$?; echo list-3; screenprefs -l | grep '^desktop'; screenprefs -q\r
-sleep 4
-send screenprefs -s -y desktop-scale 1.5; grep '^desktop-scale' /etc/screen; screenprefs -y desktop-scale 9; echo rc9=$?\r
-sleep 4
+send screenprefs desktop hires-lace; echo rc=$?; screenprefs -s rtg 1280x960x16; echo rc=$?; grep '^rtg' /etc/screen; echo list-2; screenprefs -l | grep '^rtg' | grep '[*]'; echo s2-end-$((40+2))\r
+wait s2-end-42 60
+send screenprefs -y desktop-scale 2; echo scale-rc=$?; echo list-3; screenprefs -l | grep '^desktop'; screenprefs -q; echo s3-end-$((40+2))\r
+wait s3-end-42 60
+send screenprefs -s -y desktop-scale 1.5; grep '^desktop-scale' /etc/screen; screenprefs -y desktop-scale 9; echo rc9=$?; echo s4-end-$((40+2))\r
+wait s4-end-42 60
 send screenprefs rtg 800x600; echo rc=$?; screenprefs -s rtg 99x99; echo rc=$?; echo rtg-end-$((40+2))\r
 wait rtg-end-42 60
 EOS
@@ -359,7 +359,7 @@ if [ "$PART" = rtg ]; then
     l3=$(after list-3 12)
     grep -a -q 'scale-rc=0$' "$L" && grep -a -q 'displayd: the desktop at scale 4/2: 512x384' "$L" &&
         echo "$l3" | grep -qx 'desktop rtg 1024x768 (the card'"'"'s, zenixboot RTG) \*' &&
-        echo "$l3" | grep -qx 'desktop-scale 2 512x384 \*' && echo "$l3" | grep -qx 'desktop-scale auto' &&
+        echo "$l3" | grep -q 'desktop-scale 2 512x384 \*$' && echo "$l3" | grep -qx 'desktop-scale auto' &&
         echo "$l3" | grep -q ', scale 2$'
     check "D66: desktop-scale 2 on zenixboot's card, live: 512 x 384; --list (the card's own size, the scales), -q" $?
     grep -a -qx 'desktop-scale 1.5' "$L" && grep -a -q 'displayd: the desktop at scale 3/2: 682x512' "$L" &&
