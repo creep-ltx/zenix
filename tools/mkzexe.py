@@ -338,4 +338,5 @@ def main_v2(elf, out, stack, img):
           f"{len(rc)} relocs to code, {len(rd)} to data, {len(slots)} table slots")
 
 
-main()
+if __name__ == "__main__":
+    main()

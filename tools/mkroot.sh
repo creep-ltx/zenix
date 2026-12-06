@@ -108,6 +108,11 @@ if [ -z "$NOTESTS" ] && [ -f "$B/lua-probe.zx" ] && [ -d "$T/tests/lua" ]; then 
 if [ -z "$NOTESTS" ] && [ -f "$B/make-probe.zx" ] && [ -d "$T/tests/make" ]; then cp "$B/make-probe.zx" "$T/tests/make/makeprobe" && chmod 755 "$T/tests/make/makeprobe"; fi
 # DESIGN D65: the graphics cards' drivers (kernel code /sbin/gfxcard hands to the kernel at boot); not on the demo floppies
 if [ -z "$DEMO" ] && ls "$B"/*.card >/dev/null 2>&1; then mkdir -p "$T/lib/card" && cp "$B"/*.card "$T/lib/card/"; fi
+# DESIGN D68: the debugger's kernel part (base's /lib/zdb/dbg.kmod) wherever zdb is
+case " $PROGS " in *" zdb "*)
+    if [ -f "$B/dbg.kmod" ]; then mkdir -p "$T/lib/zdb" && cp "$B/dbg.kmod" "$T/lib/zdb/"
+    else echo "mkroot: $B/dbg.kmod missing: zdb on this image has no kernel part (make $B/kernel.elf)" >&2; exit 1; fi ;;
+esac
 # ZINE (DESIGN D29): its blob, the small AmigaOS /bin/zine loads (only on images with /bin/zine), and on test images
 # the null blob and the test programs (AmigaOS hunk executables written for the purpose) in /tests/zine
 if [ -f "$B/zine.blob" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine" && cp "$B/zine.blob" "$T/lib/zine/"; fi

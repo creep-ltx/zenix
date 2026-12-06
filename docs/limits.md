@@ -288,6 +288,8 @@ pointers.
   program's image, at most 4 KB a peek or poke (`DBG_MEMMAX`); no single steps on Emu68 (it takes no trace exception);
   the crash's frames line at most 8 return addresses; zdb reads symbols only (no line numbers, no disassembler), and
   its `bt` follows the frame pointer (gcc at -O2 keeps none: `-fno-omit-frame-pointer`, tcc always does).
+  Its kernel part (D68) is loaded at the first use and stays until the next start (about 3.6 KB of kernel memory);
+  only the file built with the running kernel is taken; not on the ZenixFS test kernel (kernel-zfs.bin).
 - Paths: the directory tools report a joined path longer than a system call takes (255 bytes) instead of cutting it, and
   one the kernel refuses once made absolute. What a path costs (measured 2026-10-31, `tools/ksize-budget`, -fstack-usage;
   all on the 2 MB stock A1200 too): 3,072 bytes of RAM for the working directories (96 in each of the 32 process slots),

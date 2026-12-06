@@ -18,6 +18,8 @@
 #define DBG_BREAK   12      /* an address in its image: an ILLEGAL there */
 #define DBG_UNBREAK 13      /* the address: the word back */
 #define DBG_INFO    14      /* struct udbginfo * */
+#define DBG_LOAD    15      /* (D68) pid: the length of the file /lib/zdb/dbg.kmod, arg: the caller's copy of it: the kernel part
+                             * loaded (0 also when it already was); every other op answers -ENOSYS until then */
 
 /* why it stopped (struct udbgstop.why) */
 #define DBGW_ATTACH  1
@@ -38,4 +40,5 @@ struct udbginfo { unsigned int size, base, span, code, csize, a5, shared; }; /* 
 #define UDBGSTOP_FIRST 24
 #define UDBGINFO_FIRST 28
 #define DBG_MEMMAX   4096
+#define DBG_KPART    "/lib/zdb/dbg.kmod"     /* (D68) the kernel part DBG_LOAD takes */
 #define DBG_ILLEGAL  0x4AFC /* the breakpoint instruction */

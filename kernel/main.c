@@ -153,8 +153,9 @@ void exc_c(u32 *rb)
         /* user-mode fault: kill just this process, free what it owned (an overflowed stack is the likely cause, and
          * then says so first) */
         int bad = stack_bad(current, (u32)rb, get_usp());
-        if (bad != STK_KERNEL && (current->dbgf || vec == 9) && dbg_exc(rb, vec, pc, faddr))
-            return;                     /* D54: a step, a breakpoint (a fault is held first, then ends below) */
+        if (bad != STK_KERNEL && ((current->dbgf & DBGF_TRACED) || vec == 9) && dbg_exc_r(rb, vec, pc, faddr))
+            return;                     /* D54: a step, a breakpoint (a fault is held first, then ends below); D68:
+                                         * the part's, or a stray trace bit cleared (dbg.c) */
         if (bad && !current->killed)
             kprintf("\n[kernel] pid %d (%s) overflowed its %s stack\n", current->pid, current->name,
                     bad == STK_KERNEL ? "kernel" : "user");

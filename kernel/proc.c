@@ -1079,7 +1079,7 @@ int proc_wait(int pid, int flags)
                 (pid != -1 && c->pid != pid))
                 continue;
             have++;
-            if (c->state == P_STOP && (flags & WAIT_UNTRACED) && !c->stop_rep && !(c->dbgf && dbg_held(c))) {
+            if (c->state == P_STOP && (flags & WAIT_UNTRACED) && !c->stop_rep && !((c->dbgf & DBGF_TRACED) && dbg_held(c))) {
                 c->stop_rep = 1;
                 return ST_STOPPED;
             }

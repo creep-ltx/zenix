@@ -254,9 +254,21 @@ KOPT_drv := -Os
 KOPT_zine := -Os
 $(BUILD)/%.o: kernel/%.S | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
-$(BUILD)/kernel.elf: $(KOBJS) link/kernel.ld
+# DESIGN D68 (docs/d68-debugger-on-demand.md section 4): the debugger's kernel part, /lib/zdb/dbg.kmod, is not in the
+# kernel: kernel/dbgmod.c is linked against this very kernel's symbols (--just-symbols) and tools/mkkmod.py writes its
+# BLAKE2s-256 and length into kernel.elf (dbgmod_pin) before kernel.bin is made, so the kernel takes only this file.
+# The kernel keeps every symbol the part uses (dbgmod-keep.ld: EXTERN of dbgmod.o's undefined symbols, roots for
+# --gc-sections). No sibling calls in the part: a tail call into the kernel would be PC-relative (mkkmod refuses it).
+KOPT_dbgmod := -fno-optimize-sibling-calls
+$(BUILD)/dbgmod-keep.ld: $(BUILD)/dbgmod.o
+	$(TOOLPREFIX)nm -u $< | awk '{ print "EXTERN(" $$2 ")" }' > $@
+$(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbgmod-keep.ld link/kernel.ld link/kmod.ld tools/mkkmod.py tools/mkzexe.py
 	$(CC) $(CFLAGS) -nostartfiles -T link/kernel.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
-	    $(KOBJS) $(LIBGCC) -o $@
+	    $(KOBJS) $(BUILD)/dbgmod-keep.ld $(LIBGCC) -o $(BUILD)/kernel.elf
+	$(CC) $(CFLAGS) -nostartfiles -T link/kmod.ld -Wl,--build-id=none -Wl,-q \
+	    -Wl,--just-symbols=$(BUILD)/kernel.elf $(BUILD)/dbgmod.o -o $(BUILD)/dbgmod.elf
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/dbgmod.elf
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkkmod.py $(BUILD)/kernel.elf $(BUILD)/dbgmod.o $(BUILD)/dbgmod.elf $(BUILD)/dbg.kmod
 # The RAM floppy (zenix-ram.adf) holds the bootblock (1 KB), the kernel and the RAM disk (RAMDISK_K KB) in 880 KB: the
 # kernel may grow to KERNEL_MAX bytes. Every build says how much is left; tools/mkadf.py refuses an image that is over.
 # The mount tests' floppy (zenix-mount.adf) has a RAM disk of its own size (RAMDISK_MOUNT_K: it carries /sbin/zfsd,
@@ -295,7 +307,8 @@ RAMDISK_K := 640
 # bytes of kernel.bin; the floppy had 568 bytes left). 646 since DESIGN D65 (2026-12-06, native RTG: 1.3 KB more
 # kernel.bin, 2.4 KB of it the card span given back at boot on a machine without a card; the system call switch at -Os
 # paid for the rest; the floppy had 236 bytes left). 645 since DESIGN D66 (2026-12-06, UI scaling: about 390 bytes of
-# kernel.bin, all but 16 of them in the card span; the floppy had 540 bytes left).
+# kernel.bin, all but 16 of them in the card span; the floppy had 540 bytes left). DESIGN D68 (2026-12-06, the debugger's
+# kernel part loaded on first use, /lib/zdb/dbg.kmod) made kernel.bin 2.9 KB smaller; the RAM disk was left as it is.
 RAMDISK_MOUNT_K := 645
 KERNEL_MAX := $(shell echo $$((901120 - 1024 - $(RAMDISK_K) * 1024)))
 KERNEL_MAX_MOUNT := $(shell echo $$((901120 - 1024 - $(RAMDISK_MOUNT_K) * 1024)))
@@ -1677,7 +1690,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py kernel/version.h
 	NETDRVS="$(NETDRVS)" python3 tools/mkzup.py packages $(BUILD) "$(UAPPS)"
 # the system bundle: the kernel and the base group only (DESIGN D22 3.1 and 4.4: everything else is installed live,
 # zup -f; copied to BOOT:Zenix/zenix-update.zup, docs/man/zenixboot.txt)
@@ -1700,7 +1713,7 @@ $(BUILD)/zenix-update.zup: $(BUILD)/kernel.bin $(BUILD)/pkg/list tools/mkzup.py 
 # 1,024 left 2.7 MB free on 2026-11-05, and a test filling it failed without a word on 2026-11-04; 512 inodes ran out
 # with the network's files in D19 step 8: cmds2-test makes 150 files). The test images and zenix-boot.hdf's root only:
 # the floppies, the demo floppies, the installer and the SD card's root-card.img are built apart and do not change
-$(BUILD)/zenix.hdf: $(CARDFILES) $(BUILD)/devel/usr/lib/libc.a $(BUILD)/tlspipe.zx $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list $(if $(BOX),$(BUILD)/box.zx)
+$(BUILD)/zenix.hdf: $(CARDFILES) $(BUILD)/dbg.kmod $(BUILD)/devel/usr/lib/libc.a $(BUILD)/tlspipe.zx $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list $(if $(BOX),$(BUILD)/box.zx)
 	PKGDB=1 $(if $(BOX),BOX="$(BOXAPPS)") tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" 20M 2048
 
 # the same disk wrapped in an RDB, as a real hard disk or CF card has it
@@ -1725,7 +1738,7 @@ $(BUILD)/zenix-boot.hdf: $(BUILD)/zenix-bootfs.img $(BUILD)/zenix.hdf tools/mkca
 	python3 tools/mkcard.py ide $@ $(BUILD)/zenix-bootfs.img $(BUILD)/zenix.hdf
 # the SD card of an Emu68 Amiga: MBR, p1 FAT for Emu68 (empty here), p2 0x76 RDB with the boot volume, p3 a 512 MB
 # ext2 root with every program (written to a card by tools/write-card.sh)
-$(BUILD)/root-card.img: $(CARDFILES) $(BUILD)/devel/usr/lib/libc.a $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list
+$(BUILD)/root-card.img: $(CARDFILES) $(BUILD)/dbg.kmod $(BUILD)/devel/usr/lib/libc.a $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list
 	PKGDB=1 tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" 512M 8192
 $(BUILD)/zenix-card.img: $(BUILD)/zenix-bootfs.img $(BUILD)/root-card.img tools/mkcard.py tools/mkrdb-multi.py
 	python3 tools/mkcard.py sd $@ $(BUILD)/zenix-bootfs.img $(BUILD)/root-card.img

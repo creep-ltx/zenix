@@ -529,3 +529,30 @@ ZCOLD char *zslurp(const char *path, u32 max, u32 *len)
     zerrno = e;
     return b;
 }
+
+/* DESIGN D68: the debugger's kernel part handed to the kernel (SYS_debug's DBG_LOAD; 0 also when it already was):
+ * 0, 1 the file could not be read, 2 the kernel refused it (zerrno set: ENOEXEC not built with the running kernel,
+ * ENOSYS a kernel without a part, ENOMEM). zdb and dbgcheck call it when an operation answered -ENOSYS. */
+ZCOLD int zdbgload(void)
+{
+    int fd = sys_open(DBG_KPART, O_RDONLY);
+    if (fd < 0) {
+        zerrno = -fd;
+        return 1;
+    }
+    u32 n = 0;
+    char *b = zslurpfd(fd, 65536, &n);
+    int e = zerrno;
+    sys_close(fd);
+    if (!b) {
+        zerrno = e;
+        return 1;
+    }
+    int r = sys_debug(DBG_LOAD, (int)n, (u32)b);
+    free(b);
+    if (r < 0) {
+        zerrno = -r;
+        return 2;
+    }
+    return 0;
+}

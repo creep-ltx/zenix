@@ -1,4 +1,12 @@
 wait zenix:/# 120
+send echo ==z""out; echo loads0=$(dmesg | grep -c 'kernel part loaded'); free; /tests/dbgcheck as1000 /tests/dbgtest crash; dmesg > /tmp/log0; zdb -c /tmp/log0 /tests/dbgtest; echo zc=$?; echo loads1=$(dmesg | grep -c 'kernel part loaded'); echo ==z""1\r
+wait ==z1 300
+send mv /lib/zdb/dbg.kmod /tmp/kp; zdb /tests/dbgtest 5 < /dev/null; echo zm=$?; cp /tmp/kp /lib/zdb/dbg.kmod; dd if=/dev/zero of=/lib/zdb/dbg.kmod bs=1 count=1 seek=4 2>/dev/null; echo ==z""2\r
+wait ==z2 120
+send zdb /tests/dbgtest 5 < /dev/null; echo zx=$?; mv /tmp/kp /lib/zdb/dbg.kmod; /tests/dbgcheck as1000 /tests/dbgcheck absent; echo zab=$?; echo ==z""3\r
+wait ==z3 300
+send free; echo loads2=$(dmesg | grep -c 'kernel part loaded'); echo ==z""end\r
+wait ==zend 120
 send dmesg | grep -e '^mmu:'; cp /bin/id /tmp/sid; chmod 4755 /tmp/sid; cp /bin/id /tmp/sidx; chmod 4711 /tmp/sidx; cd /tests/zdb; echo ==s""tart\r
 wait ==start 60
 send zdb /tests/dbgtest 5 < run.cmd > /tmp/a.out 2>&1; echo za=$?; echo ==a""out; cat /tmp/a.out; echo ==a""end\r
@@ -19,6 +27,6 @@ send sh slow3.sh | zdb /tests/dbgtest loop > /tmp/h.out 2>&1 & Z=$!; sleep 4; ki
 wait ==hend 300
 send /tests/dbgcheck > /tmp/k.out 2>&1; echo zk=$?; echo ==k""out; cat /tmp/k.out; echo ==k""end\r
 wait ==kend 600
-send echo ==m""em; free; ps; echo ==m""end\r
+send echo ==m""em; free; ps; echo loads3=$(dmesg | grep -c 'kernel part loaded'); echo ==m""end\r
 wait ==mend 60
 stop

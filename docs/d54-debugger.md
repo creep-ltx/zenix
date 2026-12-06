@@ -1,5 +1,9 @@
 # D54: the live debugger, `zdb`, and the kernel's part
 
+Since D68 (docs/d68-debugger-on-demand.md, 2026-12-06) the kernel's part described here is not resident: it is the
+file `/lib/zdb/dbg.kmod`, loaded the first time a debugger is used (`DBG_LOAD`); the crash lines (section 17) stay in
+the kernel.
+
 Approved by the partner 2026-11-13 (docs/decisions.md, "Block 7's choices", item 2: "Yes" to a live debugger with
 kernel support - stopping a process, single steps, breakpoints, a private copy of shared code - after a design note
 with two independent reviews). Roadmap block 7, item 6 (docs/d52-self-hosting.md section 8 sketched it). A change to

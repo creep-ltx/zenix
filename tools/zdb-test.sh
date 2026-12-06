@@ -10,7 +10,13 @@
 # in), a fault held then ended (139), the crash lines read back by zdb -c, the debugger killed while its program is
 # held (an attached one runs on without its breakpoint, a started one is killed), and dbgcheck's checks (permissions,
 # nodebug, set-user-id, EFAULT, EAGAIN, a raw step over TRAP #0, a step left pending at a detach, SIGCONT).
-# usage: tools/zdb-test.sh [020 | 060 | mmu ...]   (default: 020 060 mmu; mmu: a 68030 with memory protection on)
+# DESIGN D68 (docs/d68-debugger-on-demand.md section 11): first, before the kernel part is loaded, zdb -c reads a crash's
+# lines, zdb without /lib/zdb/dbg.kmod and with a changed copy says so plainly (status 1, nothing loaded), dbgcheck's
+# absent checks (ENOSYS, EINVAL, a wrong length, EFAULT, a changed copy, then the load by a user), free before and
+# after (the drop is the part), and the load said exactly once by the end. stock: the stock A1200 (68EC020, 2 MB chip,
+# no fast RAM; fsuae/a1200-020.fs-uae) runs tools/tests/zdb-stock.txt: free before and after the load and a short session.
+# usage: tools/zdb-test.sh [020 | 060 | mmu | stock ...]   (default: 020 060 mmu stock; mmu: a 68030 with memory
+# protection on)
 cd "$(dirname "$0")/.." || exit 1
 OUT=${ZENIX_OUT:-/tmp/zenix-zdb}; mkdir -p "$OUT"
 BD=${ZENIX_BUILD:-build}
@@ -20,17 +26,18 @@ make -s BUILD=$BD all "$BD/dbgtest.zx" "$BD/dbgtest.pzx" "$BD/dbgcheck.zx" >"$OU
 "${P}nm" -n "$BD/dbgtest.uelf" >"$OUT/dbgtest.map" && "${P}nm" -n "$BD/dbgtest.puelf" >"$OUT/dbgtestpure.map" ||
     { echo "FAIL the maps"; exit 1; }
 fail=0
-for m in ${*:-020 060 mmu}; do
+for m in ${*:-020 060 mmu stock}; do
     B=$OUT/build-$m; rm -rf "$B"; cp -a "$BD" "$B" || exit 1
     rm -f "$B/zenix.hdf"; make -s BUILD="$B" "$B/zenix.hdf" >>"$OUT/build.log" 2>&1 || { echo "FAIL the image"; exit 1; }
-    set=''
+    set='' script=tools/tests/zdb-test.txt
     case $m in
     020) conf=fsuae/a1200-020-fast.fs-uae ;;
+    stock) conf=fsuae/a1200-020.fs-uae; script=tools/tests/zdb-stock.txt ;;
     060) conf=fsuae/matrix/a1200-060.fs-uae ;;
     mmu) conf=fsuae/matrix/a1200-030.fs-uae; set='uae_mmu_model=68030'
          python3 tools/kopts.py "$B/kernel.bin" MMU=ON >/dev/null || exit 1
          make -s BUILD="$B" "$B/zenix.adf" >>"$OUT/build.log" 2>&1 || { echo "FAIL the MMU=ON floppy"; exit 1; } ;;
-    *) echo "zdb-test: $m: say 020, 060 or mmu"; exit 2 ;;
+    *) echo "zdb-test: $m: say 020, 060, mmu or stock"; exit 2 ;;
     esac
     printf '%s\n' "write $B/dbgtest.zx /tests/dbgtest" "write $OUT/dbgtest.map /tests/dbgtest.map" \
         "write $B/dbgtest.pzx /tests/dbgtestpure" "write $OUT/dbgtestpure.map /tests/dbgtestpure.map" \
@@ -40,7 +47,7 @@ for m in ${*:-020 060 mmu}; do
     e2fsck -fn "$B/zenix.hdf" >"$OUT/e2fsck-before-$m.log" 2>&1 || { echo "FAIL the files on the image ($m)"; exit 1; }
     echo "== $m"
     ZENIX_BUILD="$B" ZENIX_FSUAE_SET="$set${ZENIX_FSUAE_SET:+;$ZENIX_FSUAE_SET}" \
-        tools/run-test.sh "$conf" 2400 tools/tests/zdb-test.txt 2>&1 | tr -d '\r' | sed 's/\x1b\[[0-9;:]*[mK]//g' >"$OUT/run-$m.log"
+        tools/run-test.sh "$conf" 2400 "$script" 2>&1 | tr -d '\r' | sed 's/\x1b\[[0-9;:]*[mK]//g' >"$OUT/run-$m.log"
     e2fsck -fn "$B/zenix.hdf" >"$OUT/e2fsck-$m.log" 2>&1; est=$?
     python3 - "$OUT/run-$m.log" "$m" "$est" <<'PY' || fail=1
 import re, sys
@@ -51,8 +58,42 @@ m, est = sys.argv[2], int(sys.argv[3])
 check, part = L.check, L.part
 def rx(t, pat, what):
     check(re.search(pat, t, re.M) is not None, what, t[-900:])
+def kb(t):
+    return [int(c) + int(f) for c, f in re.findall(r"^chip RAM free: (\d+) KB\nfast RAM free: (\d+) KB$", t, re.M)]
+def absent(t, pre):
+    oks = re.findall(r"^dbgcheck: (.*) ok$", t, re.M)
+    bad = re.findall(r"^dbgcheck: (.*) FAILED$", t, re.M)
+    check(L.status(pre + "ab") == 0 and not bad and len(oks) == 11, "D68: dbgcheck absent, as a user: %d checks ok (ENOSYS, "
+          "EINVAL, a wrong length, EFAULT, a changed copy refused and nothing loaded, the load, a second load)" % len(oks), bad or t[-900:])
+    f = kb(t)
+    check(len(f) == 2 and 2 <= f[0] - f[1] <= 6, "D68: free memory before and after the load (the part's few KB)", f)
+    if len(f) == 2:
+        print("     (memory, %s, emulator figures: %d KB free before the part, %d KB after)" % (m, f[0], f[1]))
+if m == "stock":
+    s = part("sout", "send")
+    absent(s, "s")
+    rx(s, r"^breakpoint 0x[0-9a-f]+ \(leaf\)\ncounter = 0x0 \(0\)$", "stock A1200: zdb holds at leaf, the counter read")
+    rx(s, r"^exited, status 3$", "stock A1200: the program's end")
+    check(L.status("loads") == 1, "the part loaded once", L.status("loads"))
+    check("kernel panic" not in L.text and "exception in the kernel" not in L.text, "no kernel panic", L.text[-500:])
+    check(est == 0, "e2fsck clean after the run", est)
+    L.waits()
+    L.done()
 if m == "mmu":
     check("mmu: memory protection on" in L.text, "memory protection is on", L.text[:1500])
+z = part("zout", "zend")
+check(L.status("loads0") == 0, "D68: no kernel part at the start", L.status("loads0"))
+rx(z, r"^crash: pid \d+, vector 5 \(division by zero\), address 0x0\nat 0x[0-9a-f]+ \(boom\+0x[0-9a-f]+\)$",
+   "D68: zdb -c without the part: the crash read from the log")
+check(L.status("zc") == 0 and L.status("loads1") == 0, "... and nothing loaded by it", (L.status("zc"), L.status("loads1")))
+rx(z, r"^zdb: /lib/zdb/dbg\.kmod: no such file or directory\nzdb: the debugger's kernel part is missing: it comes with "
+      r"the base system \(zpkg -Syu puts it back\)$", "D68: zdb without the file says how to get it")
+check(L.status("zm") == 1, "... status 1", L.status("zm"))
+rx(z, r"^zdb: /lib/zdb/dbg\.kmod: not a Zenix program\nzdb: the debugger's kernel part was not built with the running "
+      r"kernel: restart after an update$", "D68: a changed file refused, zdb says so")
+check(L.status("zx") == 1, "... status 1", L.status("zx"))
+absent(z, "z")
+check(L.status("loads2") == 1, "D68: the part loaded once (by the user's load)", L.status("loads2"))
 a = part("aout", "aend")
 rx(a, r"^started, stopped at its entry 0x[0-9a-f]+ \(_start\)$", "started under zdb: stopped at its entry (_start)")
 rx(a, r"^breakpoint at 0x[0-9a-f]+ \(leaf\)$", "b leaf: a breakpoint at the symbol")
@@ -111,6 +152,7 @@ for line in re.findall(r"^dbgcheck: (.*) (?:ok|FAILED)$", k, re.M):
     pass
 oks = re.findall(r"^dbgcheck: (.*) ok$", k, re.M)
 bad = re.findall(r"^dbgcheck: (.*) FAILED$", k, re.M)
+check(L.status("loads3") == 1, "D68: still loaded once after every zdb run", L.status("loads3"))
 check(L.status("zk") == 0 and not bad and len(oks) == 20, "dbgcheck: %d checks ok (permissions, nodebug, set-user-id, "
       "EFAULT, EAGAIN, a raw step over TRAP #0, a pending step at a detach, SIGCONT, a target making a reserved port)" % len(oks), bad or k[-900:])
 check("kernel panic" not in L.text and "exception in the kernel" not in L.text, "no kernel panic", L.text[-500:])

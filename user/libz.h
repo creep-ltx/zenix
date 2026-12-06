@@ -86,6 +86,8 @@ void zdate(u32 t, struct zdt *d);                     /* seconds since 1970 (UTC
 long zdays(int y, int m, int d);                      /* the days from 1970-01-01 to a date (m 1-12) */
 char *zslurp(const char *path, u32 max, u32 *len);    /* the whole file, malloc'd and NUL-terminated; 0 and zerrno
                                                        * (EFBIG: more than max bytes, refused, never cut) */
+int zdbgload(void);                                   /* D68: the debugger's kernel part loaded: 0; 1 the file
+                                                       * unreadable, 2 the kernel refused it (zerrno set either way) */
 
 /* the keys' codes beyond a byte (display/keys.h's KM_ names are these): the arrows, Shift and Ctrl with them, Help, F1 */
 #define ZK_UP 300

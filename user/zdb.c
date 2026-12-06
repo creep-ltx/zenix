@@ -477,6 +477,26 @@ static int crash(const char *log, const char *prog)
     return 0;
 }
 
+/* DESIGN D68: the first operation; -ENOSYS: the kernel part is not loaded yet - handed to the kernel once, then the
+ * operation again (an older kernel, which has the part built in, never answers -ENOSYS) */
+static int first(u32 op, int p)
+{
+    int e = sys_debug(op, p, 0);
+    if (e != -ENOSYS) return e;
+    int r = zdbgload();
+    if (r == 1) {
+        dprintf(2, "zdb: %s: %s\n", DBG_KPART, zwhy("cannot read"));
+        die("the debugger's kernel part is missing: it comes with the base system (zpkg -Syu puts it back)");
+    }
+    if (r == 2) {
+        if (zerrno == ENOSYS) die("this kernel has no debugger part (a test kernel)");
+        dprintf(2, "zdb: %s: %s\n", DBG_KPART, zwhy("refused"));
+        if (zerrno == ENOEXEC) die("the debugger's kernel part was not built with the running kernel: restart after an update");
+        _zexit(1);
+    }
+    return sys_debug(op, p, 0);
+}
+
 static const char USAGE[] = "usage: zdb [-m MAP] PROG [ARG...] | zdb [-m MAP] -p PID PROG | zdb [-m MAP] -c LOG PROG\n";
 int main(int argc, char **argv)
 {
@@ -506,10 +526,12 @@ int main(int argc, char **argv)
     if (log) return crash(log, path);
     signal(SIGINT, onint);
     if (apid > 0) {
-        if (sys_debug(DBG_ATTACH, apid, 0)) { dprintf(2, "zdb: pid %d: %s\n", apid, zwhy("cannot attach")); return 1; }
+        int e = first(DBG_ATTACH, apid);
+        if (e) { zerrno = -e; dprintf(2, "zdb: pid %d: %s\n", apid, zwhy("cannot attach")); return 1; }
         pid = apid;
     } else {
-        if (sys_debug(DBG_NEXT, 0, 0)) { dprintf(2, "zdb: %s\n", zwhy("cannot debug")); return 1; }
+        int e = first(DBG_NEXT, 0);
+        if (e) { zerrno = -e; dprintf(2, "zdb: %s\n", zwhy("cannot debug")); return 1; }
         pid = sys_spawn(path, argv + i, 0);
         if (pid < 0) { dprintf(2, "zdb: %s: %s\n", argv[i], zwhy("cannot run")); return 1; }
         started = 1;

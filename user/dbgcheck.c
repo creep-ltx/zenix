@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* dbgcheck - the debugger's system call, raw (DESIGN D54 section 21; tools/zdb-test.sh). Run as root:
  *   dbgcheck          every check, one line each ending in "ok" or "FAILED"
+ *   dbgcheck absent   D68: the checks before the kernel part is loaded, then its load (as a user)
  *   dbgcheck as1000 PROG ARG...   run PROG as uid 1000
  * and its helpers: dbgcheck sleep | sleepuser (setuid 1000 first) | asuser PID PID2 (setuid 1000, then the user's
  * checks against root's sleeper PID and the nodebug sleeper PID2). /tests/dbgtest is the program debugged. */
@@ -78,8 +79,37 @@ static int asuser(int rootpid, int nodebugpid)
     return fails;
 }
 
+/* DESIGN D68: before any load (run first after a start, as a user: dbgcheck as1000 /tests/dbgcheck absent): every
+ * operation -ENOSYS, unknown ones -EINVAL, a wrong length, a buffer outside the caller and a changed copy refused with
+ * nothing loaded, then the real file loaded by this user, a second load 0, and the part answering */
+static int absent(void)
+{
+    ok("without the part: DBG_ATTACH answers ENOSYS", sys_debug(DBG_ATTACH, 1, 0) == -ENOSYS);
+    ok("without the part: DBG_INFO answers ENOSYS", sys_debug(DBG_INFO, 1, 0) == -ENOSYS);
+    ok("an unknown op answers EINVAL (0 and 16)", sys_debug(0, 1, 0) == -EINVAL && sys_debug(16, 1, 0) == -EINVAL);
+    u32 n = 0;
+    char *f = zslurp(DBG_KPART, 65536, &n);
+    ok("the part's file is there", f && n > 64);
+    if (!f)
+        return fails;
+    ok("a load of the wrong length: ENOEXEC", sys_debug(DBG_LOAD, (int)n - 4, (u32)f) == -ENOEXEC);
+    ok("a load from outside the caller's memory: EFAULT", sys_debug(DBG_LOAD, (int)n, 0x2000) == -EFAULT);
+    f[n / 2] ^= 1;
+    ok("a changed copy: ENOEXEC", sys_debug(DBG_LOAD, (int)n, (u32)f) == -ENOEXEC);
+    f[n / 2] ^= 1;
+    ok("... and nothing loaded (ENOSYS still)", sys_debug(DBG_ATTACH, 1, 0) == -ENOSYS);
+    ok("the file loaded by a user", sys_debug(DBG_LOAD, (int)n, (u32)f) == 0);
+    ok("a second load: 0, nothing more", sys_debug(DBG_LOAD, (int)n, (u32)f) == 0 && zdbgload() == 0);
+    ok("the part answers (a user's attach to pid 1: EPERM)", sys_debug(DBG_ATTACH, 1, 0) == -EPERM);
+    free(f);
+    oprintf("dbgcheck: done, %d failed\n", fails);
+    oflush();
+    return fails != 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && !strcmp(argv[1], "absent")) return absent();
     if (argc > 1 && !strcmp(argv[1], "sleep")) for (;;) sys_sleep(100);
     if (argc > 1 && !strcmp(argv[1], "sleepuser")) { sys_setuid(1000); for (;;) sys_sleep(100); }
     if (argc > 3 && !strcmp(argv[1], "asuser")) return asuser(atoi(argv[2]), atoi(argv[3]));
@@ -88,6 +118,9 @@ int main(int argc, char **argv)
         int pid = sys_spawn(argv[2], argv + 2, 0);
         return pid < 0 ? 127 : sys_wait(pid);
     }
+
+    if (sys_debug(DBG_INFO, 0, 0) == -ENOSYS && zdbgload())     /* D68: the part loaded, if nobody did */
+        ok("the debugger's kernel part loaded", 0);
 
     /* the user's rules, from a child that becomes uid 1000 */
     int rs = sleeper("sleep"), us = sleeper("sleepuser");

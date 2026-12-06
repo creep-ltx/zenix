@@ -1230,27 +1230,46 @@ struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
 int svc_any(void);           /* current is the process the service manager started (or runs) for some service */
 struct uatapi;
 int ide_atapi(struct uatapi *q);
-/* dbg.c (DESIGN D54, docs/d54-debugger.md): the live debugger's kernel part. struct proc's dbgf: */
+/* dbg.c, dbgmod.c (DESIGN D54, docs/d54-debugger.md; D68): the live debugger's kernel part. struct proc's dbgf: */
 #define DBGF_TRACED  1                  /* it has a debugger (a block in dbgs[]) */
 #define DBGF_NEXT    2                  /* the next spawn it makes starts traced */
 #define DBGF_NODEBUG 4                  /* only root may attach; no register lines at a crash (sticky: section 4) */
 #define DBGF_INEXC   8                  /* held inside exc_c: schedule()'s stop branch leaves stops to exc_c */
 #define NDBG 4                          /* traced processes at once, the whole system */
 #define NBP 16                          /* breakpoints a process */
-extern u8 ndbg;                         /* debug blocks in use: 0 = nothing to do at an exit */
-long dbg_sys(u32 op, u32 pid, u32 arg);
-int dbg_exc(u32 *rb, u32 vec, u32 pc, u32 faddr); /* exc_c: 1 = handled (return through exc_common's rte) */
-int dbg_stopped(struct proc *p);        /* schedule()'s stop branch: 1 = a debugger's stop (the parent is not told) */
-int dbg_held(const struct proc *p);     /* held by its debugger: SIGCONT and wait leave it */
-int dbg_sigint(struct proc *p);         /* SIGINT to a traced process: 1 = made a debugger's stop */
-void dbg_jobstop(struct proc *p);       /* a job-control stop while held: remembered */
-void dbg_exit(struct proc *p, int code);/* proc_exit (ndbg or dbgf set): as a debugger and as a target */
-struct dbg;
-struct dbg *dbg_pending(const struct proc *parent);  /* proc_load, the parent's DBGF_NEXT: the block DBG_NEXT reserved */
-void dbg_entry(struct dbg *d, u32 entry);           /* ... an ILLEGAL at its entry (before the loader's cache flush) */
-void dbg_link(struct dbg *d, struct proc *p);       /* ... the new process traced */
+extern u8 ndbg;                         /* debug blocks in use (the part counts them): 0 = nothing to do at an exit */
+long dbg_sys(u32 op, u32 pid, u32 arg); /* SYS_debug: DBG_LOAD here, the rest the part's (-ENOSYS until loaded) */
+int dbg_exc_r(u32 *rb, u32 vec, u32 pc, u32 faddr); /* exc_c: 1 = handled (return through exc_common's rte) */
 int dbg_readable(u32 mode, u32 uid, u32 gid, const struct proc *c);  /* may c's real id read a file of this mode? */
 void dbg_crash(const struct proc *p, const u32 *rb); /* exc_c: the register and frame lines (section 17) */
+int dbg_part_bad(void);                 /* D68 7: the loaded part's code no longer its sum at the load (ZINE's check) */
+/* DESIGN D68 (docs/d68-debugger-on-demand.md section 6): the debugger's part (kernel/dbgmod.c, /lib/zdb/dbg.kmod) is
+ * loaded on first use; the hooks call it through dbgm, each only behind a bit only the part sets (DBGF_TRACED,
+ * DBGF_NEXT, ndbg), so dbgm is never 0 there. Kernel-internal: the part and the kernel are one build, pinned by hash. */
+struct dbg;
+struct dbgops {
+    long (*sys)(u32 op, u32 pid, u32 arg);
+    int (*exc)(u32 *rb, u32 vec, u32 pc, u32 faddr);
+    int (*stopped)(struct proc *p);     /* schedule()'s stop branch: 1 = a debugger's stop (the parent is not told) */
+    int (*held)(const struct proc *p);  /* held by its debugger: SIGCONT and wait leave it */
+    int (*sigint)(struct proc *p);      /* SIGINT to a traced process: 1 = made a debugger's stop */
+    void (*jobstop)(struct proc *p);    /* a job-control stop while held: remembered */
+    void (*exit)(struct proc *p, int code);     /* proc_exit (ndbg set): as a debugger and as a target */
+    struct dbg *(*pending)(const struct proc *parent);  /* proc_load, the parent's DBGF_NEXT: the block DBG_NEXT reserved */
+    void (*entry)(struct dbg *d, u32 entry);    /* ... an ILLEGAL at its entry (before the loader's cache flush) */
+    void (*link)(struct dbg *d, struct proc *p);        /* ... the new process traced */
+};
+extern const struct dbgops *dbgm;
+#ifndef DBGMOD
+#define dbg_stopped(p)      dbgm->stopped(p)
+#define dbg_held(p)         dbgm->held(p)
+#define dbg_sigint(p)       dbgm->sigint(p)
+#define dbg_jobstop(p)      dbgm->jobstop(p)
+#define dbg_exit(p, c)      dbgm->exit(p, c)
+#define dbg_pending(p)      dbgm->pending(p)
+#define dbg_entry(d, e)     dbgm->entry(d, e)
+#define dbg_link(d, p)      dbgm->link(d, p)
+#endif
 long ipc_peer(u32 msg, u32 op, u32 arg);
 long ipc_post(u32 op, u32 port, u32 arg);
 long zine_sys(u32 op, u32 a, u32 b);

@@ -929,6 +929,15 @@ pattern (section 6).
   frame inside the process's block). Nothing of it runs on the hot paths: byte tests in the exception path, the stop
   branch, `sig_send`, `proc_stop`, spawn, exit and wait. Verified in FS-UAE by `tools/zdb-test.sh` (68020, 68060, a
   68030 with memory protection on).
+  **Loaded on first use** (DESIGN D68, docs/d68-debugger-on-demand.md): only the stub of `SYS_debug`, the loader, the
+  `nodebug` rule (`dbg_readable`), the crash lines, the stray trace rule and `ndbg` are resident (`kernel/dbg.c`); the
+  rest is `kernel/dbgmod.c`, linked against the kernel's own symbols into `/lib/zdb/dbg.kmod` (base). Until it is
+  loaded every operation answers -ENOSYS; `DBG_LOAD` (15: d2 the length, d3 the caller's copy) takes the file only if
+  its length and BLAKE2s-256 are the ones `tools/mkkmod.py` wrote into `kernel.bin` (`dbgmod_pin`), relocates it
+  into a kernel block (relocation offsets with bit 0 set add the kernel's address, the others the block's), flushes
+  the instruction cache and stores its table of operations in `dbgm`, through which the hooks call it (each behind a
+  bit only the part sets). Anyone may load it, once a start; it is never unloaded; ZINE's check after a session sums
+  it too. zdb loads it when its first operation answers -ENOSYS (libz `zdbgload`).
 - Process exit closes fds, releases the tty, closes the process's ports (clients get an error), frees all
   memory owned by the pid, and wakes a waiting parent. A zombie nobody will wait for (its parent is gone or is
   itself a zombie) is freed by the idle loop, by every process exit and before a spawn looks for a free slot, so

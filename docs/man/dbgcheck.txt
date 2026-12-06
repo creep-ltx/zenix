@@ -5,6 +5,7 @@ NAME
 
 SYNOPSIS
     dbgcheck
+    dbgcheck absent
     dbgcheck as1000 program [argument...]
 
 DESCRIPTION
@@ -24,6 +25,16 @@ DESCRIPTION
     are no system processes) and the debugger's wait sees its end. It
     expects /tmp/sid (a set-user-id copy of /bin/id) and /tmp/sidx (the
     same without read for others) and /tests/dbgtest.
+
+    It loads the debugger's kernel part (/lib/zdb/dbg.kmod, DESIGN D68)
+    first when nobody has.
+
+    dbgcheck absent (DESIGN D68), run before anything loaded the kernel
+    part: the debugger's operations answer ENOSYS, unknown ones EINVAL;
+    a load of the wrong length or of a changed copy is refused (ENOEXEC)
+    and one from outside the caller's memory is EFAULT, with nothing
+    loaded; then the file is loaded, a second load answers 0, and the
+    part answers. tools/zdb-test.sh runs it as uid 1000.
 
     dbgcheck as1000 runs a program as uid 1000 and gives its status.
 

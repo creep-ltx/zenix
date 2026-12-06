@@ -1,0 +1,4 @@
+wait zenix:/# 120
+send echo ==s""out; free; /tests/dbgcheck as1000 /tests/dbgcheck absent; echo sab=$?; free; printf 'b leaf\nc\np counter\nd leaf\nc\n' | zdb /tests/dbgtest 5; echo sz=$?; echo loads=$(dmesg | grep -c 'kernel part loaded'); dmesg | grep 'kernel part loaded'; echo ==s""end\r
+wait ==send 600
+stop

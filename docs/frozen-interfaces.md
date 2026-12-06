@@ -41,6 +41,11 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   steps 2-5 ship together, and the `telnet` package requires that base), the 8-bit mode (a `CON_FONT`, or the new
   rule `CONR_8BIT`) keeps the old meaning for whoever asks for it, and the Latin-1 fallback keeps old Latin-1 text
   readable. Any later change is a new rule bit.
+- **One accepted change of meaning (DESIGN D68, branch dbgdemand, 2026-12-06, the partner's "loading debugger only
+  when used"):** `SYS_debug` (100) ops 1-14 answer -ENOSYS until the debugger's kernel part is loaded (op 15
+  `DBG_LOAD`); before, they always worked. Accepted once, not repeated: zdb and dbgcheck are the only callers and ship
+  together with the kernel (base, the same release), and the new zdb asks first and loads only on -ENOSYS, so it works
+  on a kernel from before D68 too. Any later change is a new op.
 - **D28 (the console's UTF-8 and fonts, branch utf8, 2026-10-29):** `SYS_console` op 4 `CON_UFONT`: exactly 4 in the
   op word (a descriptor there: -EINVAL), root only (-EPERM), a2 the ZCF1 data and a3 its size (a2 0 drops the font:
   every character above U+00FF the box, the widths unchanged), -ENODEV without a display, -EINVAL for a3 above
@@ -528,6 +533,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   attached to and kills what it started; a target's end is reported once by `DBG_WAIT` (`DBGW_EXIT`). The crash lines
   `[kernel] pid N regs: base B code C sr S pc P d0..d7 X*8 a0..a7 X*8` and `[kernel] pid N frames: K R1 .. RK` (zdb
   reads them; not for root's or a `nodebug` process): words may be added at the end of each, never moved. `zld -M`'s map is `nm -n`'s format.
+- **D68 (the debugger's kernel part on demand, branch dbgdemand, 2026-12-06):** `SYS_debug` op 15 `DBG_LOAD` (d2 the
+  file's length, d3 the caller's copy of it): 0 loaded, or already loaded; -ENOSYS a kernel without a part; -ENOEXEC
+  not the part this kernel was built with (its length or its BLAKE2s-256); -EFAULT, -ENOMEM; ops 1-14 -ENOSYS until a
+  load (the accepted change above); an unknown op (0, 16 and up) -EINVAL with the part or without, whatever the pid
+  (before D68 such an op with a pid not traced by the caller answered -ESRCH: no program asks for one). The path
+  `/lib/zdb/dbg.kmod` (`DBG_KPART`, in base). The crash lines stay with the part absent. Not frozen: the file's format
+  (`ZKMD`, the relocation rule) and `struct dbgops` (the kernel and its part are one build, pinned by the hash).
 - **D55 (screens of their own, branch intro, 2026-11-14):** the display protocol's `DPY_SCREEN` 18 (a[0] `struct
   dpyscr`, first size 36: size, w, h, depth, flags, planes, bytes, pstride, bpr, ncop, ncol, pad, palette; `DPYSF_LACE`
   1, `DPYSF_HAM` 2, `DPYSF_EHB` 4, `DPYSF_SCROLL` 8, `DPYSF_BACK` 16, `DPYSF_MOTION` 32; the answer the vertical-blank

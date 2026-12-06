@@ -250,10 +250,14 @@ keeps them and takes them out if the debugger dies), single steps (the trace bit
 variable read and written by name, the call chain through the frame pointer, a fault stopped for a look before the
 program ends; a program started under it gets a private copy of shared code, so its breakpoints touch no other copy;
 `^C` stops the program. After a crash the kernel log has the registers and the frame chain, which `zdb -c` turns into
-names. Symbols from a map in `nm -n`'s format (`zld -M`, or the PC's nm). In the development package `devel`.
+names. Symbols from a map in `nm -n`'s format (`zld -M`, or the PC's nm). In the development package `devel`. The
+kernel's part is loaded only when a debugger is used (DESIGN D68: `/lib/zdb/dbg.kmod`, in base, taken only if it is
+the file built with the kernel; about 2.9 KB more free memory on every machine that never debugs).
 **verified** in FS-UAE on an A1200 with 4 MB of fast RAM (68020), a 68060, and a 68030 with memory protection on
 (`tools/zdb-test.sh`: the commands' output, the shared-code proof, the debugger's death, `zdb -c`; the raw call's
-permissions and edges by `dbgcheck`); `zld -M`'s map is nm's on the PC (`tools/zld-host-test.sh`). Not yet on a real
+permissions and edges by `dbgcheck`; D68: the part's absence, its load by a user, refused files, on the stock A1200
+too); `zld -M`'s map is nm's on the PC (`tools/zld-host-test.sh`); the part's hash and mkkmod's refusals
+(`tools/kmod-host-test.sh`). Not yet on a real
 Amiga. See man/zdb.txt.
 
 `games` (roadmap block 7 item 7, DESIGN D52 section 8 "As built: the fun"; the package games): **Frotz** 2.55 (the

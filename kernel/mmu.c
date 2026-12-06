@@ -2458,8 +2458,8 @@ KMMU static int used_blk(u32 a, u32 owner)     /* a lies in a block in use (of o
 }
 KMMU static const char *zine_bad(void)
 {
-    if (ksum() != ksum0)
-        return "code";
+    if (ksum() != ksum0 || dbg_part_bad())
+        return "code";                  /* (D68: the debugger's part, when loaded, against its sum at the load) */
     if (mem_sane())
         return "blocks";
     for (int i = 0; i < NPROC; i++)     /* (stage 6: every lookup by slot trusts it) */

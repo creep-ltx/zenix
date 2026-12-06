@@ -60,6 +60,10 @@ EXIT STATUS
     0 at the end of the commands, 1 when the program cannot be started,
     stopped or read, 2 for a wrong command line.
 
+FILES
+    /lib/zdb/dbg.kmod   the debugger's kernel part (in the base system)
+    PROG.map            the symbols, beside the program (or -m MAP)
+
 NOTES
     You may debug only your own processes (root: any), never pid 1, the
     servers the kernel starts (they have no parent), a set-user-id program
@@ -84,6 +88,12 @@ NOTES
     breakpoint it continues from. Code gcc builds at -O2 keeps no frame
     pointer: use -fno-omit-frame-pointer (tcc always keeps one) for a full
     bt. Up to 4 processes are debugged at once on the whole system.
+    The debugger's kernel part is not in memory until a debugger is
+    used: the first zdb after a start hands the kernel the file
+    /lib/zdb/dbg.kmod, which the kernel takes only if it is the one built
+    with it; it then stays until the next start. Without that file zdb
+    says it is missing; a file from another build is refused ("restart
+    after an update"). zdb -c needs no kernel part.
 
 SEE ALSO
     zld(1), tcc(1), dmesg(1); docs/d54-debugger.md

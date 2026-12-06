@@ -180,7 +180,11 @@ start     4850   8200
 # is written, a stale stick mount's flush refused: diskd.zx 13,732 -> 14,100, its text +307; its bss -504, add_rdb's
 # table and add_mbr's sector sharing one buffer, so the running diskd is smaller than before); kernel.bin 238,052 ->
 # 238,420, TOTAL 238,100 -> 238,500.
-main      5950   1700
+# 2026-12-06 (DESIGN D68, the debugger's kernel part loaded on first use): dbg 4,100 -> 1,200 and bss 20 -> 24 (left
+# resident: the SYS_debug stub and DBG_LOAD's loader, the nodebug rule, the crash lines, the stray trace rule, the part's
+# sum for ZINE's check), dbgmod new 3,700 and bss 20 (the part, /lib/zdb/dbg.kmod: not in kernel.bin, kernel memory only
+# after the first debugger), main 5,950 -> 5,960 (exc_c's guard); kernel.bin 238,420 -> 235,552, TOTAL 238,500 -> 235,600.
+main      5960   1700
 serial    6300   6500
 mem       4800    248
 ide       4800    560
@@ -211,8 +215,9 @@ zine      2050     16
 cache     1800     32
 gcon      5100     16
 card      3900     84
-dbg       4100     20
+dbg       1200     24
+dbgmod    3700     20
 mmu      24700    300
 embed    51400      0
-TOTAL   238500
+TOTAL   235600
 ROOM       800
