@@ -58,6 +58,7 @@ STOCK[conspeed-test]="the console's speed figures for the docs (time inside Zeni
 STOCK[gcon-test]="screenshots by the cage rig (shot.py) at times on the PC's clock; the 1 s deadline against the script's pace"
 STOCK[dpy-test]="screenshots by the cage rig (shot.py) at times on the PC's clock"
 STOCK[rtg-test]="screenshots by the cage rig (shot.py) at times on the PC's clock (D43)"
+STOCK[card-test]="screenshots by the cage rig (shot.py) while a console switch waits on the Amiga's clock (D65)"
 STOCK[zdesk-test]="screenshots by the cage rig (shot.py) at times on the PC's clock; a double click inside half a second"
 STOCK[dlogin-test]="screenshots by the cage rig (shot.py) at the serial port's marks, a reboot between"
 STOCK[drag-test]="screenshots by the cage rig (shot.py) while the mouse's records move a window: the PC's clock against the drag's"
