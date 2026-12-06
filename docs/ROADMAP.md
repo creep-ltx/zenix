@@ -34,6 +34,14 @@ built on the Amiga's own hardware (blitter, Copper, planar screens). Not Linux, 
 9. **AmigaOS speed:** messages pass pointers, no copies; one address space; the blitter and Copper do the
    drawing; chip and fast RAM are separate pools.
 
+## Now (2026-12-06)
+
+Done since November: screen-mode settings (D62), the PiStorm display driver (D63), one-command one-restart updates (D22 amendment 3), colour (D64), native graphics-card drivers for the consoles and the desktop (D65). Release 2026120601.
+
+Before 1.0: the partner's hardware session (docs/audit-2026-11-14-full.md, d63 section 12, d65 section 21, `bench mmu` on the 1260), then the partner's yes.
+
+Approved and being built now, one at a time, in this order: UI scaling (configurable), USB writes, the debugger loaded on demand, D60 stage 7 (checked blitter and Copper), D57 ZINE guest mode. Paused: the ZINE demo rounds and the demo floppies. docs/decisions.md is the record; the sections below are history.
+
 ## Where we are (2026-10-24)
 
 Phases 1, 3 (most of it) and 4 are built and verified in FS-UAE; phase 2 is done: Zenix runs on the owner's A1200
