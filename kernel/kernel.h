@@ -193,9 +193,11 @@ void *kmalloc(u32 n);
 void kfree(void *p);
 
 /* gfx.c, term.c: display and the virtual consoles */
-#define COLS  80
-#define TROWS_MAX 64                    /* text rows at most: 64 PAL interlaced (D28 22); 32 PAL hires, NTSC 25 or 50
-                                         * (trows: measured at boot, doubled by CON_MODE's interlace) */
+#define COLS  tcols                     /* D65: the consoles' columns: 80 on the chipset, a card's (a multiple of 4) */
+#define COLS_MAX 128                    /* (a card's consoles: 128 x 100 at most, D65) */
+#define TROWS_MAX 128                   /* text rows at most: a card's (D65); the chipset 64 PAL interlaced (D28 22), 32
+                                         * PAL hires, NTSC 25 or 50 (trows: measured at boot, doubled by CON_MODE) */
+extern int tcols;
 #define NCONS 10                        /* virtual consoles /dev/tty1 .. /dev/tty10 (Amiga+F1..F10) */
 /* DESIGN D20 7.2, D38 step 1: pseudo-terminals. /dev/ptmx opens the master of a free one, /dev/pts/N (N 0..NPTY-1) is
  * its slave; ttys 1..NCONS are the consoles, PTY_FIRST + N the ptys (a slave's st_ino is its tty number, a master's
@@ -217,8 +219,8 @@ extern const u16 gfx_palette[16];       /* the 16 ANSI colours, 12 bits */
 extern const u16 gfx_palette2[4];       /* the four colours of 2 planes */
 int gfx_set_colours(int colours);       /* SYS_console CON_COLOURS: 2, 4, 8, 16 (0: ask) -> the colours shown, or -errno */
 int gfx_set_mode(int mode);             /* SYS_console CON_MODE: CONM_* -> the mode shown, or -errno (D28 22) */
-int term_regrid(int rows);              /* D28 22: rows: every console's grids for that many rows (0 or -ENOMEM), then
-                                         * 0 (trows changed): the text moved into them, the old ones freed */
+int term_regrid(int rows, int cols);    /* D28 22, D65: every console's grids for that size (0 or -ENOMEM), then (0, 0)
+                                         * (trows, tcols changed): the text moved into them, the old ones freed */
 void tty_winch_consoles(void);          /* SIGWINCH to each console's foreground (its size changed) */
 void term_redraw(void);                 /* the console shown, drawn again from its grid (a new depth) */
 /* DESIGN D20: a console's loaded 8-bit font (256 glyphs of 8 x 8, PSF1) and the console rules */
