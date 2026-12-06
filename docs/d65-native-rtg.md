@@ -472,7 +472,10 @@ checks): passed; `tools/card-host-test.sh` (116 checks: con.c against a pixel mo
 passed; `tools/term-test.sh`, `hvs-host-test.sh`, `rtg-host-test.sh`: passed; the regression list of section 16
 through `tools/check.sh` (two emulators at a time): see the line below.
 
-@@CHECKLINE@@
+`tools/check.sh` (fast mode, two emulators at a time, 2026-12-06): rtg-test (32, 16, pi), card-test (card, panic,
+mmu), screenprefs-test, con-test, gcon-test, dpy-test, zdesk-test, mouse-test, mmu-test, mounttest, cmds2-test,
+colour-test, hvs-host-test, rtg-host-test, term-test, usize-test, card-host-test: all passed (card-test, rtg-test,
+screenprefs-test, mmu-test and mouse-test again after the code review's fixes).
 
 
 **The code review (one, on the built branch, 2026-12-06; taken):** a command-line Save of another setting turned the
