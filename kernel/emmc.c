@@ -130,8 +130,20 @@ KINIT __attribute__((noinline)) int pi_mbox_init(void)
             kprintf("emmc: no fast RAM below 1 GB for the mailbox message: the clock calls may fail\n");
     }
     mbox_up = 1;
-    if (hw->flags & HW_BCM2711)
+    if (hw->flags & HW_BCM2711) {
         mbox_display();
+        /* D65: the VideoCore outlives a reset: when the HDMI still shows one of Zenix's lists (the last boot's console
+         * plane or desktop) and the "ZCON" record names the C790's, the HDMI goes back to the chipset's picture */
+        volatile u32 *hv = (volatile u32 *)(hw->soc_base + 0x400000u), *dl = hv + 0x4000 / 4;
+        u32 cur = __builtin_bswap32(hv[0x24 / 4]);
+        __asm__ volatile("nop" ::: "memory");   /* (Emu68 turns a nop into a barrier, as hvslist.c's hvs_rd) */
+        u32 mag = __builtin_bswap32(dl[0x801]), c = __builtin_bswap32(dl[0x802]);
+        __asm__ volatile("nop" ::: "memory");
+        if (cur >= 0x800 && cur < 0xA00 && mag == 0x5A434F4Eu && c && c < 4096 && (c < 0x800 || c >= 0xA00)) {
+            hv[0x24 / 4] = __builtin_bswap32(c);
+            __asm__ volatile("nop" ::: "memory");
+        }
+    }
     return 0;
 }
 #endif

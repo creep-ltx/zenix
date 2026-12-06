@@ -24,16 +24,17 @@ static u32 tick_now(void) { return tick_v += tick_per_cell; }
 
 /* ---- the model display: a cell per position (character, attributes, colours), as the planes would show it ---- */
 int trows = 32;
+int tcols = 80;
 int gfx_depth = 4;
 /* a copy of kernel/gfx.c's palette (the nearest-colour checks depend on it); read_palette compares the two */
 const u16 gfx_palette[16] = { 0x000, 0xC22, 0x2B2, 0xBB2, 0x45E, 0xB3B, 0x2BB, 0xBBB, 0x666, 0xF66, 0x6F6, 0xFF6, 0x88F, 0xF7F, 0x6FF, 0xFFF };
 static int up = 1;
-static u8 scr_ch[TROWS_MAX][COLS], scr_at[TROWS_MAX][COLS], scr_co[TROWS_MAX][COLS];
+static u8 scr_ch[TROWS_MAX][COLS_MAX], scr_at[TROWS_MAX][COLS_MAX], scr_co[TROWS_MAX][COLS_MAX];
 struct gfont { int id; int freed; };    /* DESIGN D20: a loaded font, as an id (see gfx_font_new below) */
 static const struct gfont *shown_font;
-static u8 scr_font[TROWS_MAX][COLS];    /* the font each cell was drawn in (0: Topaz) */
-static u16 scr_v[TROWS_MAX][COLS];      /* D28: what was drawn: the byte (gfx_cell) or the value (gfx_ucell) */
-static u8 scr_k[TROWS_MAX][COLS];       /* D28: 0 gfx_cell, 1 gfx_ucell one cell, 2 its left half, 3 its right half */
+static u8 scr_font[TROWS_MAX][COLS_MAX];    /* the font each cell was drawn in (0: Topaz) */
+static u16 scr_v[TROWS_MAX][COLS_MAX];      /* D28: what was drawn: the byte (gfx_cell) or the value (gfx_ucell) */
+static u8 scr_k[TROWS_MAX][COLS_MAX];       /* D28: 0 gfx_cell, 1 gfx_ucell one cell, 2 its left half, 3 its right half */
 static int shown_eight;                 /* D28: gfx_show's 8-bit mode */
 static long blits, cells;
 volatile int kwork_pending;
@@ -72,9 +73,9 @@ void gfx_ucell(int row, int col, u16 v, u8 attr, u8 colour, int part)
 /* a filled cell: blank, the background colour (its foreground cannot be seen: kept as the default) */
 static void fill(int row, int n, u8 colour)
 {
-    memset(scr_ch[row], ' ', (size_t)n * COLS);
-    memset(scr_at[row], 0, (size_t)n * COLS);
-    memset(scr_co[row], (colour & 0xF0) | 7, (size_t)n * COLS);
+    memset(scr_ch[row], ' ', (size_t)n * COLS_MAX);
+    memset(scr_at[row], 0, (size_t)n * COLS_MAX);
+    memset(scr_co[row], (colour & 0xF0) | 7, (size_t)n * COLS_MAX);
     for (int r = row; r < row + n; r++)
         for (int x = 0; x < COLS; x++) scr_v[r][x] = ' ', scr_k[r][x] = 0;
 }
@@ -83,7 +84,7 @@ static void fill(int row, int n, u8 colour)
 static int jump_all, jumps, dones;
 static void junk(int row, int n)
 {
-    memset(scr_ch[row], '#', (size_t)n * COLS); memset(scr_at[row], 0, (size_t)n * COLS); memset(scr_co[row], 0xEE, (size_t)n * COLS);
+    memset(scr_ch[row], '#', (size_t)n * COLS_MAX); memset(scr_at[row], 0, (size_t)n * COLS_MAX); memset(scr_co[row], 0xEE, (size_t)n * COLS_MAX);
     for (int r = row; r < row + n; r++) for (int x = 0; x < COLS; x++) scr_v[r][x] = '#', scr_k[r][x] = 0;
 }
 int gfx_jump(int k)
@@ -91,11 +92,11 @@ int gfx_jump(int k)
     if (k < 1) { printf("FAIL: gfx_jump(%d)\n", k); exit(1); }
     jumps++;
     if (k >= trows || jump_all) { junk(0, trows); return trows; }
-    memmove(scr_ch[0], scr_ch[k], (size_t)(trows - k) * COLS);
-    memmove(scr_at[0], scr_at[k], (size_t)(trows - k) * COLS);
-    memmove(scr_co[0], scr_co[k], (size_t)(trows - k) * COLS);
+    memmove(scr_ch[0], scr_ch[k], (size_t)(trows - k) * COLS_MAX);
+    memmove(scr_at[0], scr_at[k], (size_t)(trows - k) * COLS_MAX);
+    memmove(scr_co[0], scr_co[k], (size_t)(trows - k) * COLS_MAX);
     memmove(scr_v[0], scr_v[k], (size_t)(trows - k) * sizeof scr_v[0]);
-    memmove(scr_k[0], scr_k[k], (size_t)(trows - k) * COLS);
+    memmove(scr_k[0], scr_k[k], (size_t)(trows - k) * COLS_MAX);
     junk(trows - k, k);
     return k;
 }
@@ -113,11 +114,11 @@ void gfx_fill_rows(int row, int n, u8 colour) { inside(row, n, "gfx_fill_rows");
 void gfx_move_rows(int dst, int src, int n)
 {
     inside(dst, n, "gfx_move_rows (to)"); inside(src, n, "gfx_move_rows (from)");
-    memmove(scr_ch[dst], scr_ch[src], (size_t)n * COLS);
-    memmove(scr_at[dst], scr_at[src], (size_t)n * COLS);
-    memmove(scr_co[dst], scr_co[src], (size_t)n * COLS);
+    memmove(scr_ch[dst], scr_ch[src], (size_t)n * COLS_MAX);
+    memmove(scr_at[dst], scr_at[src], (size_t)n * COLS_MAX);
+    memmove(scr_co[dst], scr_co[src], (size_t)n * COLS_MAX);
     memmove(scr_v[dst], scr_v[src], (size_t)n * sizeof scr_v[0]);
-    memmove(scr_k[dst], scr_k[src], (size_t)n * COLS);
+    memmove(scr_k[dst], scr_k[src], (size_t)n * COLS_MAX);
     blits++;
 }
 static void read_palette(void)
@@ -207,7 +208,7 @@ static void outn(const char *s, u32 n) { term_write(1, s, n); }
 /* the screen's row r as text, trailing blanks removed */
 static const char *row(int r)
 {
-    static char b[COLS + 1];
+    static char b[COLS_MAX + 1];
     memcpy(b, scr_ch[r], COLS); b[COLS] = 0;
     for (int i = COLS - 1; i >= 0 && b[i] == ' '; i--) b[i] = 0;
     return b;
@@ -454,9 +455,9 @@ static void d28(void)
         for (int k = 0; k < HLINES && ok; k++) {
             int h = (t->hhead - t->hn + k + 2 * HLINES) % HLINES, r = t->hp->slot[h];
             const u8 *hr = hrow(t->hp, h);
-            ok = r && !seen[r]++ && hr && hr[0] == 0x25 && t->hist[h][0] < 64 &&
-                 (prev < 0 || t->hist[h][0] == (prev + 1) % 64);
-            prev = t->hist[h][0];
+            ok = r && !seen[r]++ && hr && hr[0] == 0x25 && HIST(t, h)[0] < 64 &&
+                 (prev < 0 || HIST(t, h)[0] == (prev + 1) % 64);
+            prev = HIST(t, h)[0];
         }
         EXPECT_TRUE(ok && rows == 200, "... a full scrollback hands each leaving row to the new line, each line its own");
     }
@@ -961,12 +962,12 @@ int main(void)
     reset();
     kwork_pending = 1;
     got = term_write_some(1, line, 256, 256);
-    EXPECT_TRUE(got >= 1 && got <= COLS + 2, "input waiting: the piece ends after two ticks (D28 21: within a row's run of text)");
+    EXPECT_TRUE(got >= 1 && got <= (u32)COLS + 2, "input waiting: the piece ends after two ticks (D28 21: within a row's run of text)");
     EXPECT_TRUE(screen_is_grid(), "... the screen is consistent there (the cursor drawn)");
     kwork_pending = 0;
     need_resched = 1;
     u32 got2 = term_write_some(1, line + got, 254, 254);
-    EXPECT_TRUE(got2 >= 1 && got2 <= COLS + 2, "a better process ready: the same");
+    EXPECT_TRUE(got2 >= 1 && got2 <= (u32)COLS + 2, "a better process ready: the same");
     need_resched = 0;
     term_write_some(1, line + got + got2, 299 - got - got2, 299 - got - got2);
     EXPECT_TRUE(!strncmp(row(0), line, 80) && !strncmp(row(3), line + 240, 59) && screen_is_grid(),
@@ -1058,29 +1059,29 @@ int main(void)
     out("\033[5;20r\0337\033[30;3H");
     term_write(2, "\033c\033[Htwo", 8);
     kmalloc_fail = 1;
-    EXPECT_TRUE(term_regrid(64) == -ENOMEM && T()->n == 32 * COLS && !T()->ng && !wsp[2]->ng,
+    EXPECT_TRUE(term_regrid(64, COLS) == -ENOMEM && T()->n == 32u * (u32)COLS && !T()->ng && !wsp[2]->ng,
                 "no memory for the new grids: -ENOMEM, nothing changed, nothing kept");
     kmalloc_fail = 0;
     int w0 = winches;
-    EXPECT_TRUE(term_regrid(64) == 0, "the grids for 64 rows taken");
+    EXPECT_TRUE(term_regrid(64, COLS) == 0, "the grids for 64 rows taken");
     trows = 64;
-    term_regrid(0);
+    term_regrid(0, 0);
     term_redraw();
-    EXPECT_TRUE(T()->n == 64 * COLS && !strcmp(row(0), "r0") && !strcmp(row(31), "r31") && !row(32)[0] && !row(63)[0] &&
+    EXPECT_TRUE(T()->n == 64u * (u32)COLS && !strcmp(row(0), "r0") && !strcmp(row(31), "r31") && !row(32)[0] && !row(63)[0] &&
                 T()->cy == 29 && T()->cx == 2 && T()->top == 0 && T()->bot == 63 && winches == w0 + 1 && screen_is_grid(),
                 "32 -> 64 rows: the text from the top, the cursor kept, the region the whole screen, SIGWINCH, drawn");
-    EXPECT_TRUE(!strncmp((const char *)wsp[2]->ch + wsp[2]->rx[0], "two", 3) && wsp[2]->n == 64 * COLS, "... another console's text too");
+    EXPECT_TRUE(!strncmp((const char *)wsp[2]->ch + wsp[2]->rx[0], "two", 3) && wsp[2]->n == 64u * (u32)COLS, "... another console's text too");
     out("\033[64;1Hbottom\n\nend");
     EXPECT_TRUE(!strcmp(row(61), "bottom") && !strcmp(row(63), "end") && !strcmp(row(0), "r2") && screen_is_grid(),
                 "... 64 rows scroll (the drawing notes' ring of 64)");
     out("\033[60;1H");
     int hn0 = T()->hn;
-    EXPECT_TRUE(term_regrid(32) == 0, "the grids for 32 rows taken");
+    EXPECT_TRUE(term_regrid(32, COLS) == 0, "the grids for 32 rows taken");
     trows = 32;
-    term_regrid(0);
+    term_regrid(0, 0);
     term_redraw();
     (void)hn0;
-    EXPECT_TRUE(T()->n == 32 * COLS && T()->cy == 31 && !strncmp((const char *)T()->hist[(T()->hhead + HLINES - 1) % HLINES], "r29 ", 4) &&
+    EXPECT_TRUE(T()->n == 32u * (u32)COLS && T()->cy == 31 && !strncmp((const char *)HIST(T(), (T()->hhead + HLINES - 1) % HLINES), "r29 ", 4) &&
                 !strcmp(row(0), "r30") && screen_is_grid(),
                 "64 -> 32 with the cursor at row 60: the 28 rows above that do not fit into the scrollback, its row the last");
     reset(); out("x\033[32;1Hy\n");

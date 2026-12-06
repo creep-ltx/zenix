@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "kernel.h"
+void card_panic_begin(void);            /* D65 (card.c) */
 #include "mmu.h"
 #include "hw.h"
 #include "hwinfo.h"
@@ -98,6 +99,8 @@ static void panic_begin(void)
     ints_off();
     serdev_drop();                      /* the panic text goes on the wire also while a program has /dev/ttyS0 (A10) */
     klog_set_reason(KLOG_END_PANIC);
+    card_panic_begin();                 /* D65: a card shows the consoles' picture, its blitter reset (once; a panic
+                                         * inside the driver leaves the card alone and draws nothing) */
     if (panic_printing) {
         klog_mirror_off();
         panic_noscreen = 1;

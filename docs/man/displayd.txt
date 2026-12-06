@@ -80,7 +80,20 @@ DESCRIPTION
     click raises and focuses a window, its title bar drags its outline and
     its close gadget asks the program to close it.
 
-    On a graphics card (DESIGN D43, docs/d43-rtg.md): when Zenix was
+    On a graphics card with a Zenix driver in the kernel (DESIGN D65,
+    docs/d65-native-rtg.md; gfxcard(8)), the desktop is drawn on the
+    card by default: the kernel makes its picture beside the consoles'
+    (CON_CARD), at /etc/screen's desktop-card size or the driver's own
+    (800 x 600 on a Picasso II, the HDMI's size on a PiStorm), and shows
+    it whenever the desktop's console is in front; Amiga+F1..F10 shows
+    the consoles' picture, and a display server that ends or is killed
+    gives the card back to the consoles at once. displayd says
+    "displayd: the card's desktop WxH, B bits, ...". DPY_CARD changes
+    its size live (screenprefs' Card desktop). desktop-card off: the
+    chipset's desktop.
+
+    On a graphics card without such a driver (DESIGN D43,
+    docs/d43-rtg.md): when Zenix was
     started with "zenixboot RTG" from an AmigaOS whose front screen was
     an RTG screen of 16, 24 or 32 bits, the desktop is drawn on that
     screen instead, at its size (1280 x 960 on the owner's PiStorm), in
@@ -137,12 +150,12 @@ NOTES
     visible part is at most 24 rectangles (more: the change is painted
     whole and the programs asked to draw). A program's events go only
     into its own ring (the port it names must be its own). The protocol
-    is display/proto.h. On a graphics card: only the screen AmigaOS left
-    (its size and format: no mode of its own, no palette screens); the
-    pointer moves in steps of the chipset's screen scaled to the card's
-    (4 pixels at 1280 x 960); the chips' drag is the chipset's only;
-    the card is never switched off or back except on a PiStorm; never
-    run on a real card yet (docs/d43-rtg.md section 11).
+    is display/proto.h. On a card handed over by zenixboot RTG: only the
+    screen AmigaOS left (its size and format: no mode of its own, no
+    palette screens); the card is never switched off or back except on a
+    PiStorm. On every card the chips' drag is the chipset's only and
+    screens of their own fall back to a window. The Picasso II's driver
+    is verified in FS-UAE only; the PiStorm's has not run on a Pi yet.
 
 SEE ALSO
     zdesk(1), term(1), dlogin(8)

@@ -2578,8 +2578,10 @@ KINIT static int off_why(const char *why)
     return 0;
 }
 
+u8 boot_lmb;                            /* D65: the left mouse button held at the start (no card driver this boot) */
 KINIT void mmu_setup(const struct bootinfo *bi)
 {
+    boot_lmb = !(CIAA(0) & 0x40);
     const struct hwinfo *hw = HWINFO_K;
     u32 k = bi->kopts;
     u32 d = kopt_default[2];
@@ -2620,7 +2622,7 @@ KINIT void mmu_setup(const struct bootinfo *bi)
     if (!want)
 not_asked:
         return (void)off_why(k & KOPT_MMU_OFF ? "MMU=OFF" : "not asked for (the kernel file's default)");
-    if (!(CIAA(0) & 0x40))
+    if (boot_lmb)
         return (void)off_why("mouse button held");
     if (miss)
         return (void)off_why("no MMU (a register is missing)");

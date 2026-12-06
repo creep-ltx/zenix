@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "kernel.h"
+#define ZENIX_KERNEL_CARD
+#include "card.h"
 #include "mmu.h"
 #include "shebang.h"
 
@@ -350,14 +352,14 @@ static void set_name(struct proc *p, const char *path)
 typedef int (*fillfn)(const void *ctx, u8 *base, const struct zexe *h);
 /* Every relocation offset must name a whole 32-bit word inside the image, at an even address (where the linker puts
  * addresses): a corrupt table must not write outside the program. All are checked before the first is applied. */
-static int relocs_ok(const u32 *rel, const struct zexe *h)
+int zexe_relocs_ok(const u32 *rel, const struct zexe *h)
 {
     for (u32 i = 0; i < h->nreloc; i++)
         if (rel[i] > h->image_size - 4 || (rel[i] & 1))
             return 0;
     return 1;
 }
-static void relocate(u8 *base, const u32 *rel, u32 n)
+void zexe_relocate(u8 *base, const u32 *rel, u32 n)
 {
     for (u32 i = 0; i < n; i++)
         *(u32 *)(base + rel[i]) += (u32)base;
@@ -370,10 +372,10 @@ static int fill_mem(const void *ctx, u8 *base, const struct zexe *h)
 {
     const u8 *file = ctx;
     const u32 *rel = (const u32 *)(file + h->reloc_off);
-    if (!relocs_ok(rel, h))
+    if (!zexe_relocs_ok(rel, h))
         return -ENOEXEC;
     memcpy(base, file, h->image_size);
-    relocate(base, rel, h->nreloc);
+    zexe_relocate(base, rel, h->nreloc);
     return 0;
 }
 /* ... or straight from the file system: no buffer holding the whole file, so a spawn needs only the process's own
@@ -391,18 +393,18 @@ static int fill_fs(const void *ctx, u8 *base, const struct zexe *h)
         kfree(rel);
         return -EIO;
     }
-    if (!relocs_ok(rel, h)) {
+    if (!zexe_relocs_ok(rel, h)) {
         kfree(rel);
         return -ENOEXEC;
     }
-    relocate(base, rel, h->nreloc);
+    zexe_relocate(base, rel, h->nreloc);
     kfree(rel);
     return 0;
 }
 
 /* The ZEXE header comes from a file: every field is checked, with arithmetic that cannot wrap, before anything is
  * allocated or read (audit B7). Returns 0, or what is wrong for the message. */
-static const char *zexe_bad(const struct zexe *h, u32 fsize)
+const char *zexe_bad(const struct zexe *h, u32 fsize)
 {
     if (fsize < sizeof *h || h->magic != ZEXE_MAGIC)
         return "not a Zenix program (no ZEXE header)";
@@ -991,6 +993,7 @@ void proc_exit(int code)
     mmu_forget(p);                      /* D41: its view never applied again (before seg_put drops its code) */
     drv_exit(p);                        /* D19 2.4: a device it claimed is stopped before anything of it is freed */
     gcon_proc_exit(p->pid);             /* D38: a console it grabbed is given back (its chip RAM goes with it) */
+    card_grab_end(p->pid);              /* D65: a card picture it made without a grab (pidisplay test) is undone */
     seg_put(p->seg);                    /* D13: after exc_c's crash check; the last user frees the code */
     if (p->seg)
         p->csize = 0;

@@ -164,23 +164,31 @@ start     4850   8200
 # 2026-11-28 (DESIGN D63, the Pi's own graphics): emmc 4,900 -> 5,300 (the boot asks the firmware for the HDMI's size and
 # the monitor's EDID, on a Pi whatever it boots from: boot-only code, freed after; mbox_call takes any value buffer);
 # kernel.bin 235,504 -> 235,976, TOTAL 235,600 -> 236,100; the mount tests' RAM disk 648 -> 647 KB (Makefile).
+# 2026-12-06 (DESIGN D65, native RTG): card new 3,500 and bss 80 (2,400 of it the card span, given back at boot on a
+# machine without a card: the driver's load, the consoles moved to a card, the desktop's picture), term 14,700 -> 15,450
+# and bss 256 -> 460 (the consoles' columns a variable, the regrid of columns, the lazy ring for 128 rows), gfx 9,500 ->
+# 9,850 (a test of the card's pointer in each drawing entry, the shared glyph helper), gcon + 100, serial + 100 (the
+# quiet log), mem + 50 (the fourth span), emmc + 50 (boot-only: the C790's list back after a reset); syscall 11,100 ->
+# 7,600 (built -Os: the switch's cases call the hot code elsewhere), which pays for the rest: the resident kernel is
+# about 1 KB smaller than before on a machine without a card. kernel.bin 236,008 -> 237,660, TOTAL 236,100 -> 237,700; proc + 50 (a card picture undone at its maker's exit);
+# the mount tests' RAM disk 647 -> 646 KB (Makefile).
 main      5950   1700
-serial    6200   6500
-mem       4750    248
+serial    6300   6500
+mem       4800    248
 ide       4800    560
-emmc      5300    640
+emmc      5350    640
 floppy    4500    160
 input      550     32
 audio      620     32
 a3000     2400    100
 blk        460     16
 rtc       1550      4
-proc     10900  13500
-syscall  11100      0
+proc     10950  13500
+syscall   7600      0
 vfs      12000   1600
 tty       5900    100
-gfx       9500   2450
-term     14700    256
+gfx       9850   2450
+term     15450    460
 confont   3100     32
 kbd       4300    180
 ipc       5000   2200
@@ -193,9 +201,10 @@ sock      4700   1060
 drv       7000    720
 zine      2050     16
 cache     1800     32
-gcon      5000     16
+gcon      5100     16
+card      3500     80
 dbg       4100     20
 mmu      24700    300
 embed    51000      0
-TOTAL   236100
+TOTAL   237700
 ROOM       800

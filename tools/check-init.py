@@ -28,8 +28,11 @@ STT_FUNC, STT_SECTION = 2, 3
 ALLOW = {
     ("enter_kmain", "kmain"),           # start.S calls kmain once; nothing after it returns there
     ("ide_atapi", "atapi_run"),         # the CD span's one entry: ide_atapi checks cd_sel first (set only at boot)
+    ("card_op", "card_req"),            # D65: the card span's one entry: card_op checks card_board() first (the span's
+                                        # keep rule: mem_boot_release frees it only where card_board() is 0)
 }
-BOUNDS = {"__zinit_start", "__zinit_end", "__zhwcd_start", "__zhwcd_end", "__zhwmmu_start", "__zhwmmu_end", "boot_blob",
+BOUNDS = {"__zinit_start", "__zinit_end", "__zhwcd_start", "__zhwcd_end", "__zhwmmu_start", "__zhwmmu_end",
+          "__zhwcard_start", "__zhwcard_end", "boot_blob",
           "boot_blob_end"}  # data, not code
 # D45 section 13: the MMU span's register routines (kernel/mmu.c's asm) hand resume addresses to the trap guard mt_on in
 # %a0 (kept in mt_pc) and mt_on puts mt_trap into four vectors; mt_off puts them back and only mt_trap reads mt_pc, all
@@ -114,10 +117,11 @@ def main():
             sys.exit(f"check-init: {path}: no {n} (link/kernel.ld's spans missing?)")
         return syms[n]["value"]
     spans = {"boot": (need("__zinit_start"), need("__zinit_end")), "cd": (need("__zhwcd_start"), need("__zhwcd_end")),
-             "mmu": (need("__zhwmmu_start"), need("__zhwmmu_end"))}
+             "mmu": (need("__zhwmmu_start"), need("__zhwmmu_end")),
+             "card": (need("__zhwcard_start"), need("__zhwcard_end"))}
     secs = {"boot": [E.sec(".zinit"), E.sec(".zinitd")], "cd": [E.sec(".zhwcd")],
-            "mmu": [E.sec(".zhwmmu"), E.sec(".zhwmmud")]}
-    if None in secs["boot"] + secs["cd"] + secs["mmu"]:
+            "mmu": [E.sec(".zhwmmu"), E.sec(".zhwmmud")], "card": [E.sec(".zhwcard")]}
+    if None in secs["boot"] + secs["cd"] + secs["mmu"] + secs["card"]:
         sys.exit(f"check-init: {path}: a span's section is missing")
     span_of_sec = {s["idx"]: k for k, l in secs.items() for s in l}
     code = {k: (secs[k][0]["addr"], secs[k][0]["addr"] + secs[k][0]["size"]) for k in secs}
@@ -134,7 +138,7 @@ def main():
     # the functions and labels by address: who holds a place
     marks = sorted((s["value"], s["name"]) for s in E.syms
                    if s["name"] and s["type"] != STT_SECTION and s["shndx"] not in (0, 0xFFF1)
-                   and not s["name"].startswith(("__zinit", "__zhwcd", "__zhwmmu", "__bss", "_end")))
+                   and not s["name"].startswith(("__zinit", "__zhwcd", "__zhwmmu", "__zhwcard", "__bss", "_end")))
     import bisect
     addrs = [a for a, _ in marks]
 
@@ -198,10 +202,10 @@ def main():
         t = sym["value"] + add
         tspan = span_of_sec.get(sym["shndx"]) if sym["type"] != STT_SECTION else None
         tspan = tspan or span_at(t)
-        if sym["name"] in ("__zinit_end", "__zhwcd_end", "__zhwmmu_end") and add == 0:
+        if sym["name"] in ("__zinit_end", "__zhwcd_end", "__zhwmmu_end", "__zhwcard_end") and add == 0:
             tspan = None                                # a span's end bound: an address just after it
         pspan = span_at(off)
-        if tspan and tspan != pspan and not (pspan == "boot" and tspan in ("cd", "mmu")):
+        if tspan and tspan != pspan and not (pspan == "boot" and tspan in ("cd", "mmu", "card")):
             pair = (holder(off).split(".")[0], (sym["name"] or holder(t)).split(".")[0])
             w = E.word(off - 2)
             if pair not in ALLOW or not (w in CALLS or w is not None and (w & 0xF0FF) in (0x60FF, 0x6000)):

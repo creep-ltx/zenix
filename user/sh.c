@@ -3062,10 +3062,12 @@ static void init_vars(void)
 {
     static const char *const defs[][2] = {
         { "PATH", "/bin" }, { "HOME", "/home" }, { "USER", "root" }, { "HOSTNAME", "zenix" }, { "SHELL", "/bin/sh" },
-        { "TERM", "xterm-16color" }, { "COLUMNS", "80" },         /* the console: xterm's keys, 16 colours (D14) */
+        { "TERM", "xterm-16color" },                              /* the console: xterm's keys, 16 colours (D14) */
         { "LANG", "C.UTF-8" }, { 0, 0 } };                        /* ... and UTF-8 (D28 11: one character set) */
     for (int i = 0; defs[i][0]; i++) if (!var_get(defs[i][0])) var_set(defs[i][0], defs[i][1], 1);
-    if (!var_get("LINES")) { char b[12]; int ti = sys_ttyinfo(); utoa(ti > 0 ? (u32)ti >> 16 : 25, b); var_set("LINES", b, 1); }   /* 32 PAL, 25 NTSC */
+    int ti = sys_ttyinfo();             /* 32 PAL, 25 NTSC; D65: a card's consoles have their own rows and columns */
+    if (!var_get("LINES")) { char b[12]; utoa(ti > 0 ? (u32)ti >> 16 : 25, b); var_set("LINES", b, 1); }
+    if (!var_get("COLUMNS")) { char b[12]; utoa(ti > 0 ? (u32)ti & 0xFFFF : 80, b); var_set("COLUMNS", b, 1); }
     if (!var_get("PS1")) {              /* the host green and the directory blue where colour is wanted (D14) */
         var_set("PS1", color_rule(1, var_get("TERM"), var_get("NO_COLOR")) ? "\\[\\e[01;32m\\]\\h\\[\\e[0m\\]:\\[\\e[01;34m\\]\\w\\[\\e[0m\\]\\$ " : "\\h:\\w\\$ ", 0);
     }

@@ -7,6 +7,11 @@ screen modes live, as AmigaOS does with VideoCore.card, without relying on the P
 section 12's "later" item). Optional like genet: nothing in the base depends on the Pi. Revision 3, 2026-11-28,
 branch `pigfx`, after two independent reviews (section 15) and the building they changed.
 
+**Since D65 (docs/d65-native-rtg.md, 2026-12-06):** the HVS code described here lives in the kernel's VideoCore card
+driver (`card/vc4.c` with this note's `hvslist.c`); displayd no longer writes the HVS, the consoles are a plane of their
+own (list C at 0x860), the desktop is on the Pi's picture by default, and `pidisplay test` and `console` go through
+`CON_CARD`. What follows is D63 as it was built; D65 says what changed.
+
 ## 1. In plain words
 
 - On the PiStorm the HDMI signal is fixed when Emu68 starts (the firmware's mode, from `config.txt`). AmigaOS still

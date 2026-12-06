@@ -11,6 +11,7 @@ int m_cols = 80;                        /* the window's columns: the model's wid
 #include "model.h"
 
 int trows = 24;
+int tcols = 80;                         /* (D65: the console's columns; a window's rows stay 80 long) */
 int gfx_depth = 4;
 const u16 gfx_palette[16] = { 0x000, 0xC22, 0x2B2, 0xBB2, 0x45E, 0xB3B, 0x2BB, 0xBBB,
                               0x666, 0xF66, 0x6F6, 0xFF6, 0x88F, 0xF7F, 0x6FF, 0xFFF };   /* kernel/gfx.c's */

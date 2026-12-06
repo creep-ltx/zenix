@@ -3,6 +3,9 @@
 #include "diskproto.h"
 #include "mmu.h"
 #include "fsproto.h"
+#define ZENIX_KERNEL_CARD
+#include "card.h"
+#include "cardproto.h"
 #include "version.h"
 
 /* The version record (DESIGN D15): "ZVER", the number, the string. tools/mkzup.py finds it in the kernel image and
@@ -722,6 +725,8 @@ void syscall_c(u32 *rb)
             r = a2 != CONM_ASK && a2 != CONM_INFO && current->uid != 0 ? -EPERM : gfx_set_mode((int)a2);
         else if (a1 == CON_VBLANK)      /* D55 6: the vertical blank's count, any process (no descriptor) */
             r = (s32)gfx_vwait(a2);
+        else if ((a1 & ((1u << CON_FD_SHIFT) - 1)) == CON_CARD)  /* D65: a graphics card's driver (card.c) */
+            r = (s32)card_op(a1 >> CON_FD_SHIFT, a2, a3);
         else if (a1 == CON_UFONT)       /* D28: the Unicode font, every console's: no descriptor (with one: */
             r = (s32)term_ufont(a2, a3);        /* term_conop's -EINVAL, as for any op it does not know) */
         else
@@ -758,6 +763,7 @@ void syscall_c(u32 *rb)
             disk_frozen = 1;
             klog_set_reason(KLOG_END_REBOOT);
             if (a1 == REBOOT_HALT) {    /* halt(8): an Amiga cannot switch itself off; it stops and says so */
+                card_stop(0);           /* D65: a card shows the consoles' picture */
                 if (gfx_present()) {    /* on the screen too (the boot log's copy there ended with the boot), and a
                                            display server's screen given back first, as a panic does */
                     gfx_reclaim();
@@ -770,6 +776,7 @@ void syscall_c(u32 *rb)
             }
             kprintf("reboot: filesystems synced%s, disk writes stopped; resetting%s\n", e < 0 ? " (with an error)" : "",
                     a1 == BOOTNOTE_AMIGAOS ? " into AmigaOS" : a1 == BOOTNOTE_ZENIX ? " into Zenix" : "");
+            card_stop(1);               /* D65: a card shows the chipset's picture (the next boot's starts there) */
             machine_reset();
         }
         break;

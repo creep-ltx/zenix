@@ -13,7 +13,7 @@
 #include "dpyd.h"
 #include "../screenfile.h"
 #include "fb.h"
-#include "hvslist.h"
+#include "../../kernel/cardproto.h"
 #include "../../kernel/hwinfo.h"
 #include "../../kernel/netproto.h"          /* DRV_HWINFO (D60 stage 3) */
 
@@ -224,7 +224,7 @@ static int pf2_pen = -1;                /* a lifted window's stand-in for pen 0 
 static int cop_ptr;                     /* the pointer's colours 17-19 in the Copper lists (D61) */
 static u16 ptrcol[3] = { 0x000, 0xFFF, 0x888 };         /* the pointer's: sprite 0's colours 17-19 (DPY_MOUSE) */
 #ifndef NO_RTG
-static void pi_palette(void);
+static void drv_palette(void);
 #endif
 static void set_palette(void)
 {
@@ -232,7 +232,7 @@ static void set_palette(void)
         copl[0][cop_col + 1] = style.palette[0] & 0xFFF;
         fb_pens(&card, style.palette, 16, ptrcol);
 #ifndef NO_RTG
-        pi_palette();                   /* D63: an 8-bit picture's colours are the HVS's palette words */
+        drv_palette();                  /* D65: an 8-bit picture's colours are the card's palette */
 #endif
         fb_all();
         return;
@@ -525,14 +525,19 @@ static const struct ugevent *canon(const struct ugevent *e)
  * font_name and font_size (none: "", 0) */
 static char font_name[32];
 static int font_size, file_depth;
-static int file_pw, file_ph, file_pbits;
+static int file_dc, file_dw, file_dh, file_dbits;
 static int mode_file(void)
 {
     struct dpyscreen sf;
     int r = dpy_screenfile(SCREEN_SYS, &sf, "displayd");
-    file_pw = sf.pw;                    /* D63: the pi line (/etc/screen's only) */
-    file_ph = sf.ph;
-    file_pbits = sf.pbits;
+    file_dc = sf.dc;                    /* D65: the desktop-card line (/etc/screen's only); else D63's pi line, its */
+    file_dw = sf.dcw;                   /* older spelling on a Pi ("pi off": the chipset) */
+    file_dh = sf.dch;
+    file_dbits = sf.dcbits;
+    if (!(sf.found & SF_DCARD) && (sf.found & SF_PI)) {
+        file_dc = sf.pw ? 1 : -1;
+        file_dw = sf.pw, file_dh = sf.ph, file_dbits = sf.pbits;
+    }
     if (r < 0 || !(sf.found & SF_DESKTOP))
         dpy_screenfile(SCREEN_OLD_SYS, &sf, "displayd");
     strcpy(font_name, sf.font);
@@ -570,10 +575,9 @@ static int mode_alloc(struct bm *b, int m, int depth)
 static struct hwfb *test_card;          /* a test's pretend card's record: cleared when we end (the card is ours) */
 #ifndef NO_RTG
 static u32 hvs_reg, hvs_on, hvs_off;    /* the Pi's SCALER_DISPLIST1 and its two values (HWFB_HVS), 0: none */
-static u8 hvs_noff;                     /* (D63) the console's list is not known: the HDMI stays on the desktop */
 static void hvs_show(int on)            /* the HDMI shows the card's picture (1) or the chipset's (0) */
 {
-    if (hvs_reg && (on || !hvs_noff))
+    if (hvs_reg)
         *(volatile u32 *)hvs_reg = __builtin_bswap32(on ? hvs_on : hvs_off);  /* the Pi's registers: little-endian */
 }
 /* the record in the boot's hardware table (with full protection the kernel's copy, DRV_HWINFO), checked; 1: the screen
@@ -591,7 +595,7 @@ static int card_take(void)
         return 0;
     struct hwfb *f = (struct hwfb *)&h->fb;
     if (f->flags & HWFB_PI)
-        return 0;                       /* D63: a pretend Pi is no card of its own (pi_take's, with a pi line) */
+        return 0;                       /* D63: a pretend Pi is no card of its own (the kernel's driver takes it, D65) */
     if (f->format == 1) {               /* (CLUT: fb.c takes it for the Pi's own picture only, whose palette we write) */
         dprintf(2, "displayd: the boot's RTG screen is a palette screen: the chipset's screen\n");
         return 0;
@@ -638,174 +642,104 @@ static int card_take(void)
     return 1;
 }
 
-/* ---- D63: the Pi's own picture (docs/d63-pistorm-gfx.md 8): its display list written here (hvslist.c), the picture
- * drawn from the pens, then the list shown; its size changes live (DPY_CARD) ---- */
-static struct hvspi pi;                 /* the Pi (pi.hvs 0: none found yet) */
-static u32 pi_pal;                      /* the 8-bit palette's address, 0 none */
-static u8 pi_on, pi_bits, pi_show, pi_con, on_glass = 1;   /* the card is the Pi's; its depth; its list waits for
-                                         * the next show; the console's list is known; the desktop is in front */
-static u32 pt_size;                     /* a pretend Pi (HWFB_PI, the tests): its memory ours */
-static void *pt_mem;
-static struct hwfb *pt_rec;
-static const char *card_note(void);
-static void hvs_write(u32 v)
+/* ---- D65 (docs/d65-native-rtg.md 8): the desktop's picture on a card with a Zenix driver in the kernel. The kernel
+ * owns the card: it makes the picture (CON_CARD's CARD_DESK on the grab's descriptor), sets its pens (CARD_PAL) and
+ * shows it whenever this console is in front; drawing is D43's (the pens in fast RAM, converted into the picture) ---- */
+static u8 drv_on, drv_pi;               /* the desktop is a driver's picture; on the Pi's */
+static u16 drv_ow, drv_oh;              /* the output's own size (the HDMI's), 0 not fixed */
+static int card_call(u32 req, struct ucard *u, int grab)
 {
-    if (hvs_reg)
-        *(volatile u32 *)hvs_reg = __builtin_bswap32(v);
+    u->size = sizeof *u;
+    return sys3(89, CON_CARD | (grab ? CON_CARD_FD(gfd) : 0), (u32)u, req);
 }
-/* the machine: 1 a Pi 4 under Emu68 (pi filled), 2 a test's pretend Pi, 0 neither (or full memory protection: no Pi
- * has one) */
-static int pi_here(void)
+/* a driver is loaded (and, with full memory protection, the picture's pages are granted at CARD_DESK) */
+static int drv_here(struct ucard *u)
 {
-    const struct hwinfo *h = (const struct hwinfo *)HWINFO_ADDR;
-    if (prot_full() || h->magic != HWINFO_MAGIC)
-        return 0;
-    if (h->fb.magic == HWFB_MAGIC && (h->fb.flags & (HWFB_TEST | HWFB_PI)) == (HWFB_TEST | HWFB_PI))
-        return 2;
-    struct hvspi p;
-    const char *no = hvs_find(h, (const void *)HWDISP_ADDR, &p);
-    if (no && (h->flags & (HW_DT | HW_BCM2711)) == (HW_DT | HW_BCM2711))
-        dprintf(2, "displayd: the Pi's screen: %s\n", no);
-    if (no)
-        return 0;
-    if (!pi.hvs)
-        pi = p;
-    return 1;
+    memset(u, 0, sizeof *u);
+    return card_call(CARD_INFO, u, 0) == 0;
 }
-/* after a write of the list register: the HVS has taken it when its frame count moves (at most 60 ms; a pretend Pi's
- * never moves), so the list it showed may be written again (vc6.c waits likewise) */
-static void pi_frame(void)
+/* the picture of w x h x bits (0: the driver's default) in place of the screen (nothing changed on a failure) */
+static int drv_set(unsigned w, unsigned h, unsigned bits)
 {
-    if (!pi.soc)
-        return;
-    u32 f = hvs_frame(&pi), t0 = sys_ticks();
-    while (hvs_frame(&pi) == f)
-        if (sys_ticks() - t0 > 6) {
-            dprintf(2, "displayd: the HVS's frame count did not move in 60 ms\n");
-            return;
-        }
-}
-/* the Pi's picture of w x h x bits in place of the screen (nothing changed on a failure) -> 0, -errno */
-static int pi_set(unsigned w, unsigned h, unsigned bits)
-{
-    if (w < HVS_MINW || h < HVS_MINH)
-        return -EINVAL;
-    if (!hvs_size_ok(w, h, bits, pi.ow, pi.oh, pi.vc4size))
-        return -E2BIG;
-    if (pi.soc && !hvs_running(&pi)) {
-        dprintf(2, "displayd: the HVS's channel 1 (the HDMI) is not running: %s\n", card_note());
-        return -EIO;
+    struct ucard u;
+    if (!w) {                           /* the driver's default: its size known first (the pens' bitmap before the card) */
+        struct ucardmode m[UCARD_MAXMODES];
+        memset(&u, 0, sizeof u);
+        u.data = (u32)m;
+        u.len = sizeof m;
+        int n = card_call(CARD_MODES, &u, 0);
+        for (int i = 0; i < n; i++)
+            if (m[i].flags & UCMF_DESK)
+                w = m[i].w, h = m[i].h, bits = 8;
+        if (!w)
+            return -ENODEV;
     }
-    struct bm nb, old = scr;
+    struct bm nb, old = scr;            /* (fast RAM first: nothing of the card changes when there is none) */
     if (bm_alloc(&nb, (int)w, (int)h, CHUNKY) < 0)
         return -ENOMEM;
-    u32 reg = (u32)pi.hvs + HVS_DISPLIST1, cur = __builtin_bswap32(*(volatile u32 *)reg), at;
-    if (!pi_on) {                       /* the first: what the HDMI shows now is the console's picture */
-        hvs_reg = reg;
-        if (!pi_con) {                  /* (D43's dl_chip, the C790's, when zenixboot RTG recorded it) */
-            hvs_con_keep(&pi, cur);
-            hvs_off = hvs_con(&pi);     /* (kept in the list memory: a later server, after a killed one, knows it) */
-            pi_con = hvs_off != 0;
-            hvs_noff = !pi_con;
-            if (!pi_con)
-                dprintf(2, "displayd: the console's picture on the HDMI is not known: the desktop stays on it\n");
+    memset(&u, 0, sizeof u);
+    u.w = (u16)w;
+    u.h = (u16)h;
+    u.bits = (u8)bits;
+    int r = card_call(CARD_DESK, &u, 1);
+    if (r >= 0 && (u.dw != w || u.dh != h || !fb_format_ok(u.format, u.bits / 8) ||
+                   !fb_size_ok(u.dw, u.dh, u.bits / 8, u.bpr))) {
+        r = -EINVAL;                    /* (not what was asked: the picture before put back) */
+        if (drv_on) {
+            struct ucard b;
+            memset(&b, 0, sizeof b);
+            b.w = card.w, b.h = card.h, b.bits = (u8)(card.bpp * 8);
+            card_call(CARD_DESK, &b, 1);
         }
     }
-    int blank = !(pi_con && cur == hvs_off);    /* anything but the console's picture shown (Zenix's own, AmigaOS's
-                                         * RTG list): its memory is about to change, the background meanwhile */
-    if (blank) {
-        hvs_wr(hvs_dl(&pi, HVS_DL_BLANK), HVS_DL_END);
-        hvs_write(HVS_DL_BLANK);
-        pi_frame();                     /* (the HVS has taken it: no list it reads is rewritten) */
-    }
-    at = hvs_on == HVS_DL_A ? HVS_DL_B : HVS_DL_A;
-    struct hvsplane pl = { w, h, bits, hvs_bpr(w, bits), (u32)pi.vc4, pi.ow, pi.oh };
-    if (hvs_put(&pi, &pl, at) < 0) {
-        dprintf(2, "displayd: the HVS's list memory at 0x%x does not keep what is written: %s\n", (u32)hvs_dl(&pi, 0),
-                card_note());
-        if (blank)
-            hvs_write(cur);             /* the picture shown before (nothing of it was changed) */
+    if (r < 0) {
         bm_free(&nb);
-        return -EIO;
+        return r;
     }
     nb.kept = 0;
     scr = nb;
     if (rtg)
         bm_free(&old);
-    card.base = (u8 *)pi.vc4;
-    card.bpr = pl.bpr;
-    card.w = (u16)w;
-    card.h = (u16)h;
-    card.format = (u8)hvs_format(bits);
-    card.bpp = (u8)(bits / 8);
-    hvs_on = at;
-    pi_pal = bits == 8 ? (u32)hvs_dl(&pi, HVS_DL_PAL) : 0;
-    pi_on = 1;
-    pi_bits = (u8)bits;
-    pi_show = 1;                        /* shown after the next show onto the card */
+    card.base = (u8 *)u.base;
+    card.bpr = u.bpr;
+    card.w = u.dw;
+    card.h = u.dh;
+    card.format = u.format;
+    card.bpp = (u8)(u.bits / 8);
+    drv_on = 1;
     rtg = 1;
     chip_budget = 2u << 20;
-    clear_damage();                     /* (rectangles of the old size) */
-    if (pt_rec) {                       /* the test's record says where the picture is (dpytest peek) */
-        pt_rec->base = (u32)pi.vc4;
-        pt_rec->bpr = pl.bpr;
-        pt_rec->bpp = card.bpp;
-        pt_rec->format = card.format;
-    }
-    dprintf(1, "displayd: the Pi's screen %ux%u, %u bits, on %ux%u, list 0x%x%s\n", w, h, bits, pi.ow, pi.oh, at,
-            pt_rec ? " (a test's pretend Pi)" : "");
+    clear_damage();
+    dprintf(1, "displayd: the card's desktop %ux%u, %u bits, at 0x%x, %u bytes a row\n", card.w, card.h, u.bits,
+            u.base, u.bpr);
     return 0;
 }
-/* at the start: /etc/screen's pi line on a Pi -> 1, the screen is the Pi's picture */
-static int pi_take(int pw, int ph, int pbits)
+/* at the start: a driver is loaded and the desktop is not set to the chipset -> 1, the screen is the card's */
+static int drv_take(int dc, int w, int h, int bits)
 {
-    int k = pw ? pi_here() : 0;
-    if (!k)
+    struct ucard u;
+    if (dc < 0 || !drv_here(&u))
         return 0;
-    const struct hwinfo *h = (const struct hwinfo *)HWINFO_ADDR;
-    if (k == 2) {                       /* a pretend Pi: its memory ours, so it lives as long as we draw on it */
-        pt_rec = (struct hwfb *)&h->fb;
-        pt_size = pt_rec->dl_rtg >= (1u << 20) && pt_rec->dl_rtg <= (8u << 20) ? pt_rec->dl_rtg : (2u << 20) + HVS_VC4_SPARE;
-        u32 hv = (u32)sys_memalloc(HVS_WINDOW), v = (u32)(pt_mem = sys_memalloc(pt_size + 16));
-        if (!hv || !v) {
-            dprintf(2, "displayd: no fast RAM for a pretend Pi\n");
-            sys_memfree((void *)hv);
-            sys_memfree(pt_mem);
-            pt_rec = 0;
-            return 0;
-        }
-        memset((void *)hv, 0, HVS_WINDOW);
-        hvs_wr(hv + HVS_DISPLIST1, 0x2E8);     /* what AmigaOS left on the HDMI: the C790's list, as on the A1200 */
-        memset(pt_mem, 0x5A, pt_size + 16);
-        memset(&pi, 0, sizeof pi);
-        pi.hvs = hv;
-        pi.vc4 = (v + 15) & ~15u;
-        pi.vc4size = pt_size;
-        pi.ow = pt_rec->width;
-        pi.oh = pt_rec->height;
-        pt_rec->hvs = hv;
-    } else if (h->fb.magic == HWFB_MAGIC && (h->fb.flags & HWFB_HVS) && h->fb.hvs == pi.hvs + HVS_DISPLIST1) {
-        hvs_off = h->fb.dl_chip;        /* zenixboot RTG's record: the console's list (the C790's), D43 5 */
-        pi_con = 1;
-    }
-    int r = pi_set((unsigned)pw, (unsigned)ph, (unsigned)pbits);
+    drv_pi = (u.flags & UCARDF_PI) != 0;
+    drv_ow = u.ow;
+    drv_oh = u.oh;
+    int r = drv_set(dc > 0 ? (unsigned)w : 0, dc > 0 ? (unsigned)h : 0, dc > 0 ? (unsigned)bits : 0);
+    if (r < 0 && dc > 0)                /* (the size in /etc/screen refused: the driver's default) */
+        r = drv_set(0, 0, 0);
     if (r < 0) {
-        dprintf(2, "displayd: the Pi's screen %dx%dx%d: %s: %s\n", pw, ph, pbits, zstrerror(r) ? zstrerror(r) :
-                "refused", card_note());
-        hvs_reg = hvs_off = 0;
-        pi_con = hvs_noff = 0;
+        dprintf(2, "displayd: the card's desktop: %s: the chipset's screen\n", zstrerror(r) ? zstrerror(r) : "refused");
         return 0;
     }
     return 1;
 }
-/* DPY_CARD's SET: the Pi's picture at another size, live (d63 8) -> 0, -errno */
-static int pi_switch(unsigned w, unsigned h, unsigned bits)
+/* DPY_CARD's SET: another size, live -> 0, -errno */
+static int drv_switch(unsigned w, unsigned h, unsigned bits)
 {
-    if (!pi_on)
+    if (!drv_on)
         return -ENODEV;
-    if (!hvs_format(bits))
+    if (bits && bits != 8 && bits != 16 && bits != 32)
         return -EINVAL;
-    if (w == card.w && h == card.h && bits == pi_bits)
+    if (w == card.w && h == card.h && (bits ? bits : 8) == card.bpp * 8u)
         return 0;
     if (dragging || shadowing)
         return -EBUSY;
@@ -813,43 +747,50 @@ static int pi_switch(unsigned w, unsigned h, unsigned bits)
     if (dragging || shadowing)
         return -EBUSY;
     u32 ow = card.w, oh = card.h;
-    int r = pi_set(w, h, bits);
+    int r = drv_set(w, h, bits);
     if (r < 0)
         return r;
-    ptx = ptx * (int)w / (int)ow;
-    pty = pty * (int)h / (int)oh;
-    if (ptx >= (int)w) ptx = (int)w - 1;
-    if (pty >= (int)h) pty = (int)h - 1;
+    ptx = ptx * (int)card.w / (int)ow;
+    pty = pty * (int)card.h / (int)oh;
+    if (ptx >= (int)card.w) ptx = (int)card.w - 1;
+    if (pty >= (int)card.h) pty = (int)card.h - 1;
     mouse_apply(ptx, pty);              /* the pointer in the new size's pixels, at the same place on the glass */
     struct dpyev e;
     memset(&e, 0, sizeof e);
     e.type = EV_SCREEN;
     e.arg = DPYM_RTG;
     e.x = 4;
-    e.w = (u16)w;
-    e.h = (u16)h;
+    e.w = card.w;
+    e.h = card.h;
     for (int i = 0; i < NCL; i++)
         if (cls[i].used)
             ev_to(i, &e);
-    set_palette();                      /* the pens' table for the new depth (and the palette words at 8 bits) */
+    set_palette();                      /* the pens' table for the new depth (and the card's pens at 8 bits) */
     win_screen();
     fb_pointer(ptx - ms.hotx, pty - ms.hoty);
     return 0;
 }
-static void pi_palette(void)
+/* an 8-bit picture's 16 pens and the pointer's three colours are the card's palette (the kernel's driver writes it) */
+static void drv_palette(void)
 {
-    for (u32 i = 0; pi_pal && i < FB_PENS + 3; i++)
-        hvs_wr(pi_pal + 4 * i, hvs_argb(i < FB_PENS ? style.palette[i] : ptrcol[i - FB_PENS]));
-}
-static const char *card_note(void)
-{
-    const struct hwinfo *h = (const struct hwinfo *)HWINFO_ADDR;
-    return h->fb.magic == HWFB_MAGIC && !(h->fb.flags & HWFB_PI) ? "the RTG screen, if it is one" : "the chipset's screen";
+    if (!drv_on || card.bpp != 1)
+        return;
+    u32 rgb[FB_PENS + 3];
+    for (u32 i = 0; i < FB_PENS + 3; i++) {
+        u32 c = i < FB_PENS ? style.palette[i] : ptrcol[i - FB_PENS];
+        rgb[i] = ((c >> 8 & 15) * 17) << 16 | ((c >> 4 & 15) * 17) << 8 | (c & 15) * 17;
+    }
+    struct ucard u;
+    memset(&u, 0, sizeof u);
+    u.data = (u32)rgb;
+    u.len = FB_PENS + 3;
+    u.first = 0;
+    card_call(CARD_PAL, &u, 1);
 }
 #else
 static void hvs_show(int on) { (void)on; }
 static int card_take(void) { return 0; }   /* the demo floppy's displayd: the chipset's screen always */
-static int pi_take(int pw, int ph, int pbits) { (void)pw; (void)ph; (void)pbits; return 0; }
+static int drv_take(int dc, int w, int h, int bits) { (void)dc; (void)w; (void)h; (void)bits; return 0; }
 #endif
 
 static int screen_up(int con)
@@ -893,8 +834,14 @@ static int screen_up(int con)
     base_w = g.width;
     base_h = g.height;
     frame_l = base_h > 200 ? 312 : 262;
-    int file_mode = mode_file();        /* (D63: its pi line first) */
-    if (pi_take(file_pw, file_ph, file_pbits) || card_take()) {    /* D63: the Pi's own picture; D43: the card
+    int file_mode = mode_file();        /* (D65: its desktop-card line first) */
+    struct ucard cu;
+    int drv = 0;
+#ifndef NO_RTG
+    drv = drv_here(&cu);                /* (a driver's card: D43's record is not used, its memory may be in use) */
+#endif
+    (void)cu;
+    if (drv_take(file_dc, file_dw, file_dh, file_dbits) || (!drv && card_take())) {   /* D65: a driver's card; D43: the card
                                          * zenixboot RTG handed over; the chipset shows colour 0, the sprite blank */
         memset(spr + 2, 0, sizeof ms.image);
         mouse_image();
@@ -1329,9 +1276,6 @@ static void kernel_events(void)
                 blit_idle();
                 use_blit = 0;
                 hvs_show(0);            /* D43: the Pi's HDMI shows the chipset's picture (the text console) */
-#ifndef NO_RTG
-                on_glass = 0;
-#endif
                 scr_focus(0);
                 sys_congack(gfd, (u16)e->x);
                 break;
@@ -1341,10 +1285,6 @@ static void kernel_events(void)
                 pty = e->y;
                 if (rtg)
                     fb_pointer(ptx - ms.hotx, pty - ms.hoty);
-#ifndef NO_RTG
-                on_glass = 1;
-                if (!pi_show)                   /* (D63: a list switched meanwhile is shown once its picture is) */
-#endif
                 hvs_show(1);
                 scr_focus(1);
                 break;
@@ -1741,13 +1681,13 @@ static int req(struct umsg *m)
             return -ENODEV;
 #ifndef NO_RTG
         if (a[1] == DPYC_SET) {
-            int r = pi_switch(u->w, u->h, u->bits);
+            int r = drv_switch(u->w, u->h, u->bits);
             if (r < 0)
                 return r;
         }
-        u->flags = pi_on ? DPYCF_LIVE | DPYCF_PI : 0;
-        u->ow = (u16)(pi_on ? pi.ow : 0);
-        u->oh = (u16)(pi_on ? pi.oh : 0);
+        u->flags = drv_on ? DPYCF_LIVE | DPYCF_DRIVER | (drv_pi ? DPYCF_PI : 0) : 0;
+        u->ow = drv_on ? drv_ow : 0;
+        u->oh = drv_on ? drv_oh : 0;
 #else
         if (a[1] == DPYC_SET)
             return -ENODEV;
@@ -1994,12 +1934,6 @@ int main(int argc, char **argv)
                 ptr_show(1);            /* (the same show, counted for the pointer) */
             else
                 fb_show();              /* D43: what changed this pass onto the card */
-#ifndef NO_RTG
-            if (pi_show && on_glass && !(shadowing && expose_wait)) {
-                hvs_show(1);            /* D63: the Pi's new list, now that its picture is drawn */
-                pi_show = 0;
-            }
-#endif
         }
         if (has_clients())
             had = 1;
@@ -2008,13 +1942,6 @@ int main(int argc, char **argv)
     }
     blit_idle();
     hvs_show(0);
-#ifndef NO_RTG
-    if (pt_rec) {                       /* a pretend Pi's memory goes with us: the record kept for the next server */
-        pt_rec->base = pt_rec->hvs = 0;
-        sys_memfree((void *)pi.hvs);
-        sys_memfree(pt_mem);
-    }
-#endif
     if (test_card)
         test_card->magic = 0;           /* its memory goes with us: no later server may take it */
     if (gfd >= 0)

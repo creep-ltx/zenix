@@ -3,7 +3,7 @@
  * docs/d38-desktop.md "Screen modes" and "Fonts"; frozen in docs/frozen-interfaces.md): "video auto|pal|ntsc",
  * "console hires|hires-lace|auto", "console-colours auto|2|4|8|16", "console-font auto|none|NAME",
  * "desktop hires|hires-lace|superhires|superhires-lace|auto", "desktop-depth auto|3|4", "desktop-font NAME SIZE|builtin",
- * "rtg front|WxH|WxHxBITS", "pi off|WxHxBITS" (D63: BITS 8, 16, 32); the older desktop file's "mode ..." and "font ..."; "# comments". Linked into displayd and
+ * "rtg front|WxH|WxHxBITS", "pi off|WxHxBITS" (D63: BITS 8, 16, 32), "console-card off|auto|WxH" and "desktop-card off|auto|WxH[xBITS]" (D65); the older desktop file's "mode ..." and "font ..."; "# comments". Linked into displayd and
  * screenprefs. Cold code: -Os. */
 #include "libz.h"
 #include "../proto.h"
@@ -121,6 +121,16 @@ int dpy_screenfile(const char *path, struct dpyscreen *s, const char *who)
                 tw = th = tb = 0;
             s->pw = tw, s->ph = th, s->pbits = tb;      /* (D63: 8, 16 or 32 bits, at least 320 x 256) */
             s->found |= SF_PI;
+        } else if (k == 2 && (!strcmp(key, "console-card") || !strcmp(key, "desktop-card")) &&
+                   (!strcmp(w[1], "off") || !strcmp(w[1], "auto") ||
+                    (rtgsize(w[1], &tw, &th, &tb) == 0 && th >= 256 && tb != 24 && (key[0] == 'd' || !tb)))) {
+            int v = w[1][0] == 'o' ? -1 : w[1][0] == 'a' ? 0 : 1;    /* (D65: off, auto, a size) */
+            if (v < 1)
+                tw = th = tb = 0;
+            if (key[0] == 'c')
+                s->cc = v, s->ccw = tw, s->cch = th, s->found |= SF_CCARD;
+            else
+                s->dc = v, s->dcw = tw, s->dch = th, s->dcbits = tb, s->found |= SF_DCARD;
         } else
             ok = 0;
         if (!ok && !bad++) {

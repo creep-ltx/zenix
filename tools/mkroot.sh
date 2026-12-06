@@ -45,7 +45,7 @@ fi
 mkdir -p "$T/bin" "$T/tmp"
 for p in $PROGS; do
     name=$(echo "$p" | sed 's/^mkfs_/mkfs./; s/^fsck_/fsck./')    # mkfs_ext2 -> mkfs.ext2
-    dir=bin; case $p in zup|zfsd|netd|wasabid|nfscd|fatd|ffsd|pfs3d|iso9660d|exfatd|displayd|dlogin|sndd|usbd) dir=sbin; mkdir -p "$T/sbin";; esac  # the updater (D15), the servers (D19)
+    dir=bin; case $p in zup|zfsd|netd|wasabid|nfscd|fatd|ffsd|pfs3d|iso9660d|exfatd|displayd|dlogin|sndd|usbd|gfxcard) dir=sbin; mkdir -p "$T/sbin";; esac  # the updater (D15), the servers (D19)
     case $p in drv-*) dir=sbin/net; name=${p#drv-}; mkdir -p "$T/sbin/net";; esac   # the network's drivers (D19 step 7)
     case $p in displayd-nortg) dir=sbin; name=displayd; mkdir -p "$T/sbin";; esac   # the demo floppies' displayd without RTG (Makefile)
     cp "$B/$p.zx" "$T/$dir/$name"
@@ -106,6 +106,8 @@ if [ -z "$NOTESTS" ] && [ -f "$B/libctest.pzx" ]; then cp "$B/libctest.pzx" "$T/
 if [ -z "$NOTESTS" ] && [ -f "$B/lua-probe.zx" ] && [ -d "$T/tests/lua" ]; then cp "$B/lua-probe.zx" "$T/tests/lua/luaprobe" && chmod 755 "$T/tests/lua/luaprobe"; fi
 # make's stack probe build (DESIGN D52 4) beside its test Makefiles
 if [ -z "$NOTESTS" ] && [ -f "$B/make-probe.zx" ] && [ -d "$T/tests/make" ]; then cp "$B/make-probe.zx" "$T/tests/make/makeprobe" && chmod 755 "$T/tests/make/makeprobe"; fi
+# DESIGN D65: the graphics cards' drivers (kernel code /sbin/gfxcard hands to the kernel at boot); not on the demo floppies
+if [ -z "$DEMO" ] && ls "$B"/*.card >/dev/null 2>&1; then mkdir -p "$T/lib/card" && cp "$B"/*.card "$T/lib/card/"; fi
 # ZINE (DESIGN D29): its blob, the small AmigaOS /bin/zine loads (only on images with /bin/zine), and on test images
 # the null blob and the test programs (AmigaOS hunk executables written for the purpose) in /tests/zine
 if [ -f "$B/zine.blob" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine" && cp "$B/zine.blob" "$T/lib/zine/"; fi

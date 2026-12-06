@@ -136,7 +136,8 @@ VARIABLES THE SHELL USES
         the C library read it with LC_ALL and LC_CTYPE; LANG=C gives bytes)
     NO_COLOR (set to something: no colours from ls, grep, edit or the
         prompt; no-color.org)
-    LINES (from the terminal: 32 on PAL, 25 on NTSC)  COLUMNS
+    LINES, COLUMNS (from the terminal: 32 x 80 on PAL, 25 x 80 on NTSC; a
+        graphics card's consoles their own, as 75 x 100)
     PS1 (the prompt: \w directory, \W its name, \u user, \h host,
         \$ # or $, \n, \e ESC, \[ \] around codes that take no room;
         default \h:\w\$ with the host green and the directory blue on a

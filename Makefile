@@ -31,6 +31,10 @@ export ZVNUM ZVSTR
 # DIAG=-DDIAG_PANIC=N panics there. Use a build directory of its own (make BUILD=/tmp/x DIAG=...): flags are not tracked.
 DIAG    ?=
 CFLAGS  += $(DIAG)
+# DESIGN D65: CARDTEST=1 builds a kernel for the card tests (a test's pretend Pi taken as a board, the load's door left
+# open: docs/d65-native-rtg.md 4). Use a build directory of its own: not tracked as a dependency.
+CARDTEST ?=
+CFLAGS  += $(if $(CARDTEST),-DCARD_TEST)
 ASFLAGS += $(DIAG)
 # the same for the programs: UDIAG=-DDIAG_SLOWZUP (boot's short zup time limit and a stage-2 zup that hangs: the
 # update test's slowzup build)
@@ -39,7 +43,7 @@ UDIAG   ?=
 # 68060 multilib's do not and run on every 68020+, so that one is linked (the check below covers it too)
 LIBGCC  := $(shell $(CC) -mcpu=68060 -msoft-float -print-libgcc-file-name 2>/dev/null)
 
-KOBJS := $(BUILD)/start.o $(BUILD)/main.o $(BUILD)/serial.o $(BUILD)/mem.o $(BUILD)/ide.o $(BUILD)/emmc.o $(BUILD)/floppy.o $(BUILD)/input.o $(BUILD)/audio.o $(BUILD)/a3000.o $(BUILD)/blk.o $(BUILD)/rtc.o $(BUILD)/proc.o $(BUILD)/syscall.o $(BUILD)/vfs.o $(BUILD)/tty.o $(BUILD)/gfx.o $(BUILD)/term.o $(BUILD)/confont.o $(BUILD)/kbd.o $(BUILD)/ipc.o $(BUILD)/svc.o $(BUILD)/seg.o $(BUILD)/event.o $(BUILD)/signal.o $(BUILD)/random.o $(BUILD)/sock.o $(BUILD)/drv.o $(BUILD)/zine.o $(BUILD)/cache.o $(BUILD)/mmu.o $(BUILD)/gcon.o $(BUILD)/dbg.o $(BUILD)/embed.o
+KOBJS := $(BUILD)/start.o $(BUILD)/main.o $(BUILD)/serial.o $(BUILD)/mem.o $(BUILD)/ide.o $(BUILD)/emmc.o $(BUILD)/floppy.o $(BUILD)/input.o $(BUILD)/audio.o $(BUILD)/a3000.o $(BUILD)/blk.o $(BUILD)/rtc.o $(BUILD)/proc.o $(BUILD)/syscall.o $(BUILD)/vfs.o $(BUILD)/tty.o $(BUILD)/gfx.o $(BUILD)/term.o $(BUILD)/confont.o $(BUILD)/kbd.o $(BUILD)/ipc.o $(BUILD)/svc.o $(BUILD)/seg.o $(BUILD)/event.o $(BUILD)/signal.o $(BUILD)/random.o $(BUILD)/sock.o $(BUILD)/drv.o $(BUILD)/zine.o $(BUILD)/cache.o $(BUILD)/mmu.o $(BUILD)/gcon.o $(BUILD)/dbg.o $(BUILD)/card.o $(BUILD)/embed.o
 
 UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash badptr boot \
           mkdir rmdir rm cp mv touch msgpingd msgping socktestd socktest bench fdisk mkfs_ext2 fsck_ext2 df sync termtest \
@@ -103,7 +107,7 @@ USERZX := $(UAPPS:%=$(BUILD)/%.zx)
 # the base package: the ZenixFS server, which mount registers as a file service (D11 6.4), and the network server.
 # Not commands: no page; wasabid (D24), the remote control daemon root starts, has docs/man/wasabid.txt; nfscd (D23),
 # the server of an NFS mount, is described in docs/man/mount.txt, as are fatd (D30), the server of a FAT mount, ffsd (D31), of an OFS or FFS mount, and pfs3d (D32), of a PFS3 mount, and iso9660d (D44), of an ISO 9660 mount (a CD), and exfatd (D47), of an exFAT mount.
-SBINAPPS := zfsd netd wasabid nfscd fatd ffsd pfs3d iso9660d exfatd displayd dlogin sndd usbd
+SBINAPPS := zfsd netd wasabid nfscd fatd ffsd pfs3d iso9660d exfatd displayd dlogin sndd usbd gfxcard
 SBINZX := $(SBINAPPS:%=$(BUILD)/%.zx)
 # the network's drivers (DESIGN D19 steps 7-8): user processes netd starts as /sbin/net/NAME IFACE [ARGS], from
 # net/drv/NAME.c, built as drv-NAME. NETDRVS are shipped (/sbin/net on every full root image and in the base package);
@@ -223,6 +227,9 @@ KOPT_kbd := -Os
 KOPT_gfx := -Os
 KOPT_term := -Os
 KOPT_gcon := -Os
+# DESIGN D65: the system call switch (its cases call the hot code elsewhere: vfs, ipc, proc; the dispatch is the same
+# jump table) at -Os pays for the card hooks and the consoles' variable width, so the stock A1200 keeps its free memory
+KOPT_syscall := -Os
 # DESIGN D28: the console's widths and the Unicode font's checks (cold, -Os; the width lookup keeps -O2 by an
 # attribute), with the width table generated from the C library's own tables (picolibc's combining.t and wide.t)
 KOPT_confont := -Os -I$(BUILD)
@@ -285,8 +292,10 @@ RAMDISK_K := 640
 # the protection span; with D61's CON_MOUSE the floppy had 700 bytes left, under the 800 kept). 648 since the audit
 # of 2026-11-23's memory and pipe wins (2026-11-24, OS-3 to OS-6 and OS-13: about 380 bytes of kernel.bin; the floppy
 # had 516 bytes left). 647 since DESIGN D63 (2026-11-28, the Pi's HDMI size and EDID asked at boot, boot-only: 590
-# bytes of kernel.bin; the floppy had 568 bytes left).
-RAMDISK_MOUNT_K := 647
+# bytes of kernel.bin; the floppy had 568 bytes left). 646 since DESIGN D65 (2026-12-06, native RTG: 1.3 KB more
+# kernel.bin, 2.4 KB of it the card span given back at boot on a machine without a card; the system call switch at -Os
+# paid for the rest; the floppy had 236 bytes left).
+RAMDISK_MOUNT_K := 646
 KERNEL_MAX := $(shell echo $$((901120 - 1024 - $(RAMDISK_K) * 1024)))
 KERNEL_MAX_MOUNT := $(shell echo $$((901120 - 1024 - $(RAMDISK_MOUNT_K) * 1024)))
 $(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py
@@ -585,8 +594,8 @@ STACK_exfatd := 8192
 # ---- Zenix Desktop (DESIGN D38, docs/d38-desktop.md): the display server /sbin/displayd (display/server/: the
 # protocol, the input and the font reader cold, -Os; the drawing and the fonts -O2: the golden path, input to screen), the client
 # library display/lib/libdisplay.c linked into each client (static, D38 5), the test client dpytest ----
-DPYDOBJS := $(patsubst %,$(BUILD)/dpyd-%.no,displayd win draw font amifont fb screen hvslist)
-$(BUILD)/dpyd-%.no: display/server/%.c display/server/dpyd.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h display/server/hvslist.h kernel/hwinfo.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+DPYDOBJS := $(patsubst %,$(BUILD)/dpyd-%.no,displayd win draw font amifont fb screen)
+$(BUILD)/dpyd-%.no: display/server/%.c display/server/dpyd.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h display/server/hvslist.h kernel/hwinfo.h kernel/cardproto.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -DDIW_V=$(DIWV) $(if $(filter displayd win amifont fb screen hvslist,$*),-Os) -c $< -o $@
 $(BUILD)/displayd.uelf: $(DPYDOBJS) $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(DPYDOBJS) $(BUILD)/screenfile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
@@ -610,6 +619,11 @@ STACK_displayd-nortg := 8192
 $(BUILD)/libdisplay.no: display/lib/libdisplay.c display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 # the desktop's screen file's reader (display/screenfile.h): displayd's (zdesk reads a user's with its conf.c)
+# DESIGN D65: /sbin/gfxcard (a card's driver into the kernel at boot; the screen file's console-card line)
+$(BUILD)/gfxcard.uo: user/gfxcard.c kernel/cardproto.h display/screenfile.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/gfxcard.uelf: $(BUILD)/gfxcard.uo $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/gfxcard.uo $(BUILD)/screenfile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/screenfile.no: display/lib/screenfile.c display/screenfile.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/dpytest.uo: display/test/dpytest.c display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
@@ -631,7 +645,7 @@ $(BUILD)/cfgfile.uo: user/cfgfile.c user/cfgfile.h user/libz.h user/usys.h | $(B
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 # screenprefs (DESIGN D62, docs/d62-screen-modes.md): the screen's settings, the console's and the desktop's (the
 # window, the text form, the command line); conprefs and deskprefs are other names of it (tools/mkroot.sh)
-$(BUILD)/screenprefs.uo: display/prefs/screenprefs.c display/server/hvslist.h kernel/hwinfo.h display/prefswin.h display/display.h display/proto.h display/screenfile.h display/keys.h display/server/amifont.h user/cfgfile.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/screenprefs.uo: display/prefs/screenprefs.c display/server/hvslist.h kernel/hwinfo.h kernel/cardproto.h display/prefswin.h display/display.h display/proto.h display/screenfile.h display/keys.h display/server/amifont.h user/cfgfile.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/screenprefs.uelf: $(BUILD)/screenprefs.uo $(BUILD)/libdisplay.no $(BUILD)/prefswin.no $(BUILD)/keys.no $(BUILD)/screenfile.no $(BUILD)/dpyd-amifont.no $(BUILD)/dpyd-hvslist.no $(BUILD)/cfgfile.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/screenprefs.uo $(BUILD)/libdisplay.no $(BUILD)/prefswin.no $(BUILD)/keys.no $(BUILD)/screenfile.no $(BUILD)/dpyd-amifont.no $(BUILD)/dpyd-hvslist.no $(BUILD)/cfgfile.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
@@ -1506,6 +1520,29 @@ $(BUILD)/zsp060.elf: $(BUILD)/zsp060.o link/user.ld
 	$(CC) -nostdlib $(ULDFLAGS) $< -o $@
 $(BUILD)/zsp040.elf: $(ZSP040OBJS) link/user.ld
 	$(CC) -nostdlib $(ULDFLAGS) $(ZSP040OBJS) -o $@
+# ---- DESIGN D65 (docs/d65-native-rtg.md): the graphics cards' drivers, kernel code loaded on demand from
+# /lib/card/NAME.card (a ZEXE image with the ZCRD header, tools/mkcarddrv.py): card/start.S made per driver, card/con.c
+# (the consoles on a card) and the card's own file; the VideoCore's links D63's hvslist.c ----
+CARDS := picasso2 vc4
+CARDFILES := $(CARDS:%=$(BUILD)/%.card)
+CARDH := kernel/card.h kernel/cardproto.h kernel/kernel.h kernel/hwinfo.h card/con.h
+CARDCFLAGS := $(CFLAGS) -O2 -fno-delete-null-pointer-checks
+$(BUILD)/card-%.o: card/%.c $(CARDH) display/server/hvslist.h | $(BUILD)
+	$(CC) $(CARDCFLAGS) -c $< -o $@
+$(BUILD)/card-hvslist.o: display/server/hvslist.c display/server/hvslist.h kernel/hwinfo.h | $(BUILD)
+	$(CC) $(CARDCFLAGS) -Os -c $< -o $@
+$(BUILD)/card-start-picasso2.o: card/start.S | $(BUILD)
+	$(CC) $(ASFLAGS) -DCARD_FLAGS=0 -DCARD_M0=2167 -DCARD_P0=12 '-DCARD_NAME="picasso2"' $< -o $@
+$(BUILD)/card-start-vc4.o: card/start.S | $(BUILD)
+	$(CC) $(ASFLAGS) -DCARD_FLAGS=1 -DCARD_M0=0 -DCARD_P0=0 '-DCARD_NAME="vc4"' $< -o $@
+$(BUILD)/picasso2.cardelf: $(BUILD)/card-start-picasso2.o $(BUILD)/card-cirrus.o $(BUILD)/card-con.o link/user.ld
+	$(CC) $(CFLAGS) $(ULDFLAGS) $(filter %.o,$^) $(LIBGCC) -o $@
+$(BUILD)/vc4.cardelf: $(BUILD)/card-start-vc4.o $(BUILD)/card-vc4.o $(BUILD)/card-con.o $(BUILD)/card-hvslist.o link/user.ld
+	$(CC) $(CFLAGS) $(ULDFLAGS) $(filter %.o,$^) $(LIBGCC) -o $@
+$(BUILD)/%.card: $(BUILD)/%.cardelf tools/mkzexe.py tools/mkcarddrv.py tools/check-68020-60.sh
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
+	tools/mkzexe.py $< $@.zx
+	python3 tools/mkcarddrv.py $@.zx $@
 # the trace build (tests only, /tests/zine/trace.blob): every library call named on the serial port
 ZTBLOBOBJS := $(BUILD)/zt-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
 $(BUILD)/zt-blobs.o: user/zine/blobs.S | $(BUILD)
@@ -1639,7 +1676,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py kernel/version.h
 	NETDRVS="$(NETDRVS)" python3 tools/mkzup.py packages $(BUILD) "$(UAPPS)"
 # the system bundle: the kernel and the base group only (DESIGN D22 3.1 and 4.4: everything else is installed live,
 # zup -f; copied to BOOT:Zenix/zenix-update.zup, docs/man/zenixboot.txt)
@@ -1662,7 +1699,7 @@ $(BUILD)/zenix-update.zup: $(BUILD)/kernel.bin $(BUILD)/pkg/list tools/mkzup.py 
 # 1,024 left 2.7 MB free on 2026-11-05, and a test filling it failed without a word on 2026-11-04; 512 inodes ran out
 # with the network's files in D19 step 8: cmds2-test makes 150 files). The test images and zenix-boot.hdf's root only:
 # the floppies, the demo floppies, the installer and the SD card's root-card.img are built apart and do not change
-$(BUILD)/zenix.hdf: $(BUILD)/devel/usr/lib/libc.a $(BUILD)/tlspipe.zx $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list $(if $(BOX),$(BUILD)/box.zx)
+$(BUILD)/zenix.hdf: $(CARDFILES) $(BUILD)/devel/usr/lib/libc.a $(BUILD)/tlspipe.zx $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list $(if $(BOX),$(BUILD)/box.zx)
 	PKGDB=1 $(if $(BOX),BOX="$(BOXAPPS)") tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" 20M 2048
 
 # the same disk wrapped in an RDB, as a real hard disk or CF card has it
@@ -1687,7 +1724,7 @@ $(BUILD)/zenix-boot.hdf: $(BUILD)/zenix-bootfs.img $(BUILD)/zenix.hdf tools/mkca
 	python3 tools/mkcard.py ide $@ $(BUILD)/zenix-bootfs.img $(BUILD)/zenix.hdf
 # the SD card of an Emu68 Amiga: MBR, p1 FAT for Emu68 (empty here), p2 0x76 RDB with the boot volume, p3 a 512 MB
 # ext2 root with every program (written to a card by tools/write-card.sh)
-$(BUILD)/root-card.img: $(BUILD)/devel/usr/lib/libc.a $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list
+$(BUILD)/root-card.img: $(CARDFILES) $(BUILD)/devel/usr/lib/libc.a $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list
 	PKGDB=1 tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" 512M 8192
 $(BUILD)/zenix-card.img: $(BUILD)/zenix-bootfs.img $(BUILD)/root-card.img tools/mkcard.py tools/mkrdb-multi.py
 	python3 tools/mkcard.py sd $@ $(BUILD)/zenix-bootfs.img $(BUILD)/root-card.img
