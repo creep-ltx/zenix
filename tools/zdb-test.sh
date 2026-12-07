@@ -49,6 +49,7 @@ for m in ${*:-020 060 mmu stock}; do
     ZENIX_BUILD="$B" ZENIX_FSUAE_SET="$set${ZENIX_FSUAE_SET:+;$ZENIX_FSUAE_SET}" \
         tools/run-test.sh "$conf" 2400 "$script" 2>&1 | tr -d '\r' | sed 's/\x1b\[[0-9;:]*[mK]//g' >"$OUT/run-$m.log"
     e2fsck -fn "$B/zenix.hdf" >"$OUT/e2fsck-$m.log" 2>&1; est=$?
+    [ -n "$ZENIX_KEEP" ] || rm -rf "$B"     # each copy is a whole build (over 1 GB): /tmp is a tmpfs shared with other jobs
     python3 - "$OUT/run-$m.log" "$m" "$est" <<'PY' || fail=1
 import re, sys
 sys.path.insert(0, "tools")

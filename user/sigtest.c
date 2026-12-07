@@ -323,11 +323,11 @@ static int pipew_main(const char *ign)
     int r = sys_write(1, "abc", 3);
     return r == -EPIPE ? 0 : 9;
 }
-/* SYS_pipe's O_NONBLOCK (Linux's pipe2, D20 step 4): an empty read -EAGAIN, a write what fits (2 KB) then -EAGAIN,
+/* SYS_pipe's O_NONBLOCK (Linux's pipe2, D20 step 4): an empty read -EAGAIN, a write what fits (PIPE_SIZE, 4 KB) then -EAGAIN,
  * the reader then gets the bytes, a pipe made without it still waits (poll says so), other flags -EINVAL */
 static void t_pipenb(void)
 {
-    static char buf[3000];
+    static char buf[5000];
     int f[2], g[2];
     int bad = sys_pipe2(f, 0x40);               /* O_CREAT is no pipe flag */
     if (sys_pipe2(f, O_NONBLOCK) < 0) { result("pipenb", 0, "no pipe"); return; }
@@ -342,8 +342,8 @@ static void t_pipenb(void)
     struct pollfd p = { g[0], POLLIN, 0 };
     int pl = sys_evwait(&p, 1, 0);              /* an ordinary pipe: nothing to read, nothing said */
     sys_close(g[0]); sys_close(g[1]);
-    result("pipenb", bad == -EINVAL && r0 == -EAGAIN && w1 == 2048 && w2 == -EAGAIN && r1 == 2048 && r2 == -EAGAIN &&
-           r3 == 0 && pl == 0, "flags 0x40 %d, empty read %d, write 3000: %d then %d, read %d then %d, end %d, poll %d",
+    result("pipenb", bad == -EINVAL && r0 == -EAGAIN && w1 == 4096 && w2 == -EAGAIN && r1 == 4096 && r2 == -EAGAIN &&
+           r3 == 0 && pl == 0, "flags 0x40 %d, empty read %d, write 5000: %d then %d, read %d then %d, end %d, poll %d",
            bad, r0, w1, w2, r1, r2, r3, pl);
 }
 
