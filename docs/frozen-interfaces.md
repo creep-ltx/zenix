@@ -659,3 +659,11 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   have no handlers" holds for every process that is not a guest. The display protocol: `DPY_CANVAS` 24 (a[0] the
   window, a[1] `struct dpycanvas *`: `size`, `data`, `pstride`, `bpr`, `depth`, `x`, `y`, `w`, `h`, first size 24;
   -> 0, -ENOENT, -EINVAL, -E2BIG, -EFAULT, -ENOMEM) and the window kind `WK_GUEST` 4 (no frame of the server's).
+- **D57 step (b) (D2: menus with sub-items and check marks, the guest's own frame; branch d57b, 2026-12-07;
+  docs/d57-zine-guest.md 13.2):** `DPY_MENU`'s text may hold the bytes `MNU_OFF` 1, `MNU_CHECKIT` 2, `MNU_CHECKED` 3,
+  `MNU_BAR` 4 before a label (`MNU_OFF` also before a title) and `MNU_KEY` 5 (the shortcut's text) and `MNU_SUB` 6 (a
+  sub-item, repeated) after it; a text without them means what it meant; the limit `DPY_MENUBIG` 4096 bytes
+  (`DPY_MENUMAX` 512 stays, the first limit). `EV_MENU`'s `arg`: the item in the low byte, the sub-item + 1 in the high
+  byte (0 for the item itself). `DPY_WIN_SET` what `WS_FRAME` 3 (a[2] `FP_TITLE` or `FP_DEPTH`; `WK_GUEST` windows
+  only, -EINVAL else); the frame part `FP_DEPTH` 7 in `EV_WM_FRAME`; `DPY_WM_STACK` a[1] `STACK_DEPTH` 2 (to the back
+  if the window is the front one of its layer, else to the front).
