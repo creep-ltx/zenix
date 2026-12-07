@@ -163,7 +163,8 @@ gx_jumptable:
     movem.l (%sp)+,%d2/%a2-%a3
     rts
 
-/* CFD: a drawing call: as CF, after gx_drawn is set (the canvas changed: gintui.c shows it at the next wait) */
+/* CFD: a drawing call without a wrapper of its own: as CF, after gx_drawn is set (every window counts as changed at
+ * the next show; the drawing calls with wrappers add their own rectangles, 13.4) */
 .macro CFD name, fn, n, r1=%d0, r2=%d0, r3=%d0, r4=%d0, r5=%d0
     CF  \name\()_c, \fn, \n, \r1, \r2, \r3, \r4, \r5
     .globl  \name
@@ -261,20 +262,20 @@ gx_jumptable:
     CF  gs_Exit, gx_exit, 1, %d1
     /* graphics */
     CF  gs_TextLength, c_TextLength, 3, %a1, %a0, %d0
-    CFD gs_Text, c_Text, 3, %a1, %a0, %d0
+    CF  gs_Text, g_Text, 3, %a1, %a0, %d0
     CF  gs_SetFont, c_SetFont, 2, %a1, %a0
     CF  gs_OpenFont, g_OpenFont, 1, %a0
     CF  gs_CloseFont, c_CloseFont, 1, %a1
     CF  gs_AskFont, c_AskFont, 2, %a1, %a0
     CF  gs_InitRastPort, g_InitRastPort, 1, %a1
     CF  gs_InitBitMap, g_InitBitMap, 4, %a0, %d0, %d1, %d2
-    CFD gs_SetRast, c_SetRast, 2, %a1, %d0
+    CF  gs_SetRast, g_SetRast, 2, %a1, %d0
     CF  gs_Move, c_Move, 3, %a1, %d0, %d1
-    CFD gs_Draw, c_Draw, 3, %a1, %d0, %d1
-    CFD gs_PolyDraw, c_PolyDraw, 3, %a1, %d0, %a0
-    CFD gs_RectFill, c_RectFill, 5, %a1, %d0, %d1, %d2, %d3
+    CF  gs_Draw, g_Draw, 3, %a1, %d0, %d1
+    CF  gs_PolyDraw, g_PolyDraw, 3, %a1, %d0, %a0
+    CF  gs_RectFill, g_RectFill, 5, %a1, %d0, %d1, %d2, %d3
     CF  gs_ReadPixel, c_ReadPixel, 3, %a1, %d0, %d1
-    CFD gs_WritePixel, c_WritePixel, 3, %a1, %d0, %d1
+    CF  gs_WritePixel, g_WritePixel, 3, %a1, %d0, %d1
     CF  gs_SetAPen, c_SetAPen, 2, %a1, %d0
     CF  gs_SetBPen, c_SetBPen, 2, %a1, %d0
     CF  gs_SetDrMd, c_SetDrMd, 2, %a1, %d0
@@ -299,6 +300,123 @@ gx_jumptable:
     CF  gs_OpenWindowTagList, g_OpenWindowTagList, 2, %a0, %a1
     CF  gs_GetScreenDrawInfo, g_GetScreenDrawInfo, 1, %a0
     CF  gs_FreeScreenDrawInfo, g_FreeScreenDrawInfo, 2, %a0, %a1
+
+    /* step (b) (13.3): exec's IO, dos's rest, graphics' pens, intuition's gadgets, menus and requesters, gadtools,
+     * timer.device's base */
+    CF  gs_OpenDevice, g_OpenDevice, 4, %a0, %d0, %a1, %d1
+    CF  gs_CloseDevice, g_CloseDevice, 1, %a1
+    CF  gs_DoIO, g_DoIO, 1, %a1
+    CF  gs_SendIO, g_SendIO, 1, %a1
+    CF  gs_CheckIO, g_CheckIO, 1, %a1
+    CF  gs_WaitIO, g_WaitIO, 1, %a1
+    CF  gs_AbortIO, g_AbortIO, 1, %a1
+    CF  gs_CreateIORequest, g_CreateIORequest, 2, %a0, %d0
+    CF  gs_DeleteIORequest, g_DeleteIORequest, 1, %a0
+    CF  gs_ExNext, g_ExNext, 2, %d1, %d2
+    CF  gs_ExamineFH, g_ExamineFH, 2, %d1, %d2
+    CF  gs_ParentDir, g_ParentDir, 1, %d1
+    CF  gs_NameFromLock, g_NameFromLock, 3, %d1, %d2, %d3
+    CF  gs_CreateDir, g_CreateDir, 1, %d1
+    CF  gs_Rename, g_Rename, 2, %d1, %d2
+    CF  gs_SetProtection, g_SetProtection, 2, %d1, %d2
+    CF  gs_SetComment, g_SetComment, 2, %d1, %d2
+    CF  gs_Info, g_Info, 2, %d1, %d2
+    CF  gs_FRead, g_FRead, 4, %d1, %d2, %d3, %d4
+    CF  gs_FWrite, g_FWrite, 4, %d1, %d2, %d3, %d4
+    CF  gs_FGets, g_FGets, 3, %d1, %d2, %d3
+    CF  gs_UnGetC, g_UnGetC, 2, %d1, %d2
+    CF  gs_GetVar, g_GetVar, 4, %d1, %d2, %d3, %d4
+    CF  gs_SetVar, g_SetVar, 4, %d1, %d2, %d3, %d4
+    CF  gs_DeleteVar, g_DeleteVar, 2, %d1, %d2
+    CF  gs_MatchPattern, g_MatchPattern, 2, %d1, %d2
+    CF  gs_MatchPatternNoCase, g_MatchPatternNoCase, 2, %d1, %d2
+    CF  gs_ParsePattern, g_ParsePattern, 3, %d1, %d2, %d3
+    CF  gs_ParsePatternNoCase, g_ParsePatternNoCase, 3, %d1, %d2, %d3
+    CF  gs_IsFileSystem, g_IsFileSystem, 1, %d1
+    CF  gs_GetProgramDir, g_GetProgramDir, 0
+    CF  gs_GetCurrentDirName, g_GetCurrentDirName, 2, %d1, %d2
+    CF  gs_SetCurrentDirName, g_SetCurrentDirName, 1, %d1
+    CF  gs_FindArg, g_FindArg, 2, %d1, %d2
+    CF  gs_StrToLong, g_StrToLong, 2, %d1, %d2
+    CF  gs_ReadArgs, c_ReadArgs, 3, %d1, %d2, %d3
+    CF  gs_FreeArgs, c_FreeArgs, 1, %d1
+    CF  gs_Fault, c_Fault, 4, %d1, %d2, %d3, %d4
+    CF  gs_PrintFault, c_PrintFault, 2, %d1, %d2
+    CF  gs_EraseRect, g_EraseRect, 5, %a1, %d0, %d1, %d2, %d3
+    CF  gs_SetWriteMask, g_SetWriteMask, 2, %a0, %d0
+    CF  gs_SetRGB4, g_SetRGB4, 5, %a0, %d0, %d1, %d2, %d3
+    CF  gs_LoadRGB4, g_LoadRGB4, 3, %a0, %a1, %d0
+    CF  gs_GetRGB4, g_GetRGB4, 2, %a0, %d0
+    CF  gs_ObtainBestPenA, g_ObtainBestPenA, 5, %a0, %d1, %d2, %d3, %a1
+    CF  gs_FindColor, g_FindColor, 5, %a3, %d1, %d2, %d3, %d4
+    CF  gs_ReleasePen, g_ReleasePen, 2, %a0, %d0
+    CF  gs_TextExtent, g_TextExtent, 4, %a1, %a0, %d0, %a2
+    CF  gs_GetBitMapAttr, g_GetBitMapAttr, 2, %a0, %d1
+    CF  gs_AddGadget, g_AddGadget, 3, %a0, %a1, %d0
+    CF  gs_AddGList, g_AddGList, 5, %a0, %a1, %d0, %d1, %a2
+    CF  gs_RemoveGadget, g_RemoveGadget, 2, %a0, %a1
+    CF  gs_RemoveGList, g_RemoveGList, 3, %a0, %a1, %d0
+    CF  gs_RefreshGadgets, g_RefreshGadgets, 3, %a0, %a1, %a2
+    CF  gs_RefreshGList, g_RefreshGList, 4, %a0, %a1, %a2, %d0
+    CF  gs_OnGadget, g_OnGadget, 3, %a0, %a1, %a2
+    CF  gs_OffGadget, g_OffGadget, 3, %a0, %a1, %a2
+    CF  gs_ActivateGadget, g_ActivateGadget, 3, %a0, %a1, %a2
+    CF  gs_NewModifyProp, g_NewModifyProp, 9, %a0, %a1, %a2, %d0, %d1, %d2, %d3, %d4, %d5
+    CF  gs_DrawBorder, g_DrawBorder, 4, %a0, %a1, %d0, %d1
+    CF  gs_DrawImage, g_DrawImage, 4, %a0, %a1, %d0, %d1
+    CF  gs_PrintIText, g_PrintIText, 4, %a0, %a1, %d0, %d1
+    CF  gs_IntuiTextLength, g_IntuiTextLength, 1, %a0
+    CF  gs_SetMenuStrip, g_SetMenuStrip, 2, %a0, %a1
+    CF  gs_ResetMenuStrip, g_ResetMenuStrip, 2, %a0, %a1
+    CF  gs_ClearMenuStrip, g_ClearMenuStrip, 1, %a0
+    CF  gs_OnMenu, g_OnMenu, 2, %a0, %d0
+    CF  gs_OffMenu, g_OffMenu, 2, %a0, %d0
+    CF  gs_ItemAddress, g_ItemAddress, 2, %a0, %d0
+    CF  gs_EasyRequestArgs, g_EasyRequestArgs, 4, %a0, %a1, %a2, %a3
+    CF  gs_BuildEasyRequestArgs, g_BuildEasyRequestArgs, 4, %a0, %a1, %d0, %a3
+    CF  gs_SysReqHandler, g_SysReqHandler, 3, %a0, %a1, %d0
+    CF  gs_FreeSysRequest, g_FreeSysRequest, 1, %a0
+    CF  gs_AutoRequest, g_AutoRequest, 4, %a0, %a1, %a2, %a3
+    CF  gs_ReportMouse, g_ReportMouse, 2, %d0, %a0
+    CF  gs_MoveWindow, g_MoveWindow, 3, %a0, %d0, %d1
+    CF  gs_WindowToFront, g_WindowToFront, 1, %a0
+    CF  gs_WindowToBack, g_WindowToBack, 1, %a0
+    CF  gs_SetPointer, g_SetPointer, 6, %a0, %a1, %d0, %d1, %d2, %d3
+    CF  gs_ClearPointer, g_ClearPointer, 1, %a0
+    CF  gs_AllocRemember, g_AllocRemember, 3, %a0, %d0, %d1
+    CF  gs_FreeRemember, g_FreeRemember, 2, %a0, %d0
+    CF  gs_ModifyProp, g_NewModifyProp, 8, %a0, %a1, %a2, %d0, %d1, %d2, %d3, %d4
+    CF  gs_CreateGadgetA, g_CreateGadgetA, 4, %d0, %a0, %a1, %a2
+    CF  gs_FreeGadgets, g_FreeGadgets, 1, %a0
+    CF  gs_GT_SetGadgetAttrsA, g_GT_SetGadgetAttrsA, 4, %a0, %a1, %a2, %a3
+    CF  gs_CreateMenusA, g_CreateMenusA, 2, %a0, %a1
+    CF  gs_FreeMenus, g_FreeMenus, 1, %a0
+    CF  gs_LayoutMenuItemsA, g_LayoutMenuItemsA, 3, %a0, %a1, %a2
+    CF  gs_LayoutMenusA, g_LayoutMenusA, 3, %a0, %a1, %a2
+    CF  gs_GT_GetIMsg, g_GT_GetIMsg, 1, %a0
+    CF  gs_GT_ReplyIMsg, g_GT_ReplyIMsg, 1, %a1
+    CF  gs_GT_RefreshWindow, g_GT_RefreshWindow, 2, %a0, %a1
+    CF  gs_GT_BeginRefresh, g_GT_BeginRefresh, 1, %a0
+    CF  gs_GT_EndRefresh, g_GT_EndRefresh, 2, %a0, %d0
+    CF  gs_GT_FilterIMsg, g_GT_FilterIMsg, 1, %a1
+    CF  gs_GT_PostFilterIMsg, g_GT_PostFilterIMsg, 1, %a1
+    CF  gs_CreateContext, g_CreateContext, 1, %a0
+    CF  gs_DrawBevelBoxA, g_DrawBevelBoxA, 6, %a0, %d0, %d1, %d2, %d3, %a1
+    CF  gs_GetVisualInfoA, g_GetVisualInfoA, 2, %a0, %a1
+    CF  gs_FreeVisualInfo, g_FreeVisualInfo, 1, %a0
+    CF  gs_GT_GetGadgetAttrsA, g_GT_GetGadgetAttrsA, 4, %a0, %a1, %a2, %a3
+    CF  gs_TAddTime, g_AddTime, 2, %a0, %a1
+    CF  gs_TSubTime, g_SubTime, 2, %a0, %a1
+    CF  gs_TCmpTime, g_CmpTime, 2, %a0, %a1
+    CF  gs_TReadEClock, g_ReadEClock, 1, %a0
+    CF  gs_TGetSysTime, g_GetSysTime, 1, %a0
+    CF  gs_TBeginIO, g_TimerBeginIO, 1, %a1
+    CF  gs_TAbortIO, g_TimerAbortIO, 1, %a1
+    /* utility and the math libraries (zlibx.i, shared with take-over) */
+#include "zlibx.i"
+    .globl  zs_rts
+zs_rts:
+    rts
 
     .bss
 gx_rootsp: .long 0

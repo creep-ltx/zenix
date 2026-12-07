@@ -495,6 +495,8 @@ static void sub_paint(void)
     for (int j = 0; j < nsub; j++)
         sub_item(j);
     dpy_flush();
+    if (verbose)
+        dprintf(1, "zdesk: sub-menu drawn\n");
 }
 static void sub_close(void)
 {
@@ -563,6 +565,8 @@ static void sub_select(int j)
     if (old >= 0) sub_item(old);
     if (j >= 0) sub_item(j);
     dpy_flush();
+    if (verbose)
+        dprintf(1, "zdesk: sub highlight %d\n", j);
 }
 int menu_open(void) { return mopen != -2; }
 int menu_win(int id) { return id && (id == mwin || id == swin); }

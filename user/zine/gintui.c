@@ -7,24 +7,14 @@
 #include "../../display/display.h"
 
 #define NWIN 8
-struct gw {
-    u8 *w;                              /* the Window (0: a free slot) */
-    int id;                             /* the desktop's window */
-    u8 *rp, *bm, *layer;
-    u8 *planes;                         /* the canvas: depth planes of psize bytes, one after another */
-    u32 bytes;                          /* planes' allocation */
-    u16 cw, ch, bpr;                    /* its size; a plane's line */
-    u32 psize;
-    s16 dx0, dy0, dx1, dy1;             /* the changed rectangle (dx1 <= dx0: none) */
-    u8 closing;                         /* the left button went down on the close gadget */
-    u8 *port;                           /* the UserPort the runtime made (0: the program's own, or none) */
-};
 static struct gw wins[NWIN];
-static int dpy_ok, depth;
+static int dpy_ok;
+int gx_depth;
 static u8 *pubscr, *dri;
-static u16 pens[12];
+u16 gx_pens[12];
 static u32 last_flush;
-static const u32 zero_keys;             /* RAWKEY's IAddress: no earlier keys (dead keys) */
+static const u32 zero_keys;
+void g_InitRastPort(u8 *rp);             /* RAWKEY's IAddress: no earlier keys (dead keys) */
 
 int gx_dpy_port(void) { return dpy_ok ? dpy_port() : -1; }
 
@@ -53,16 +43,16 @@ static int display(void)
         return r;
     }
     dpy_ok = 1;
-    depth = dpy_depth > 4 ? 4 : dpy_depth;
+    gx_depth = dpy_depth > 4 ? 4 : dpy_depth;
     u16 pal[16];
-    int n = 1 << depth;
+    int n = 1 << gx_depth;
     memset(pal, 0, sizeof pal);
     dpy_palette(pal, n);
     static const u16 wb[4] = { 0xAAA, 0x000, 0xFFF, 0x68B };    /* grey, black, white, blue */
     int g = nearest(pal, n, wb[0]), k = nearest(pal, n, wb[1]), w = nearest(pal, n, wb[2]), b = nearest(pal, n, wb[3]);
     /* DETAIL BLOCK TEXT SHINE SHADOW FILL FILLTEXT BACKGROUND HIGHLIGHTTEXT BARDETAIL BARBLOCK BARTRIM */
     u16 p[12] = { (u16)g, (u16)k, (u16)k, (u16)w, (u16)k, (u16)b, (u16)k, (u16)g, (u16)w, (u16)k, (u16)w, (u16)k };
-    memcpy(pens, p, sizeof p);
+    memcpy(gx_pens, p, sizeof p);
     return 0;
 }
 
@@ -89,17 +79,17 @@ u32 g_LockPubScreen(const char *name)
         u8 *bm = s + SC_BitMap;         /* the true size and depth, no planes: drawing there draws nothing */
         P16(bm, ZO_BitMap_BytesPerRow) = (u16)((dpy_w + 15) / 16 * 2);
         P16(bm, ZO_BitMap_Rows) = dpy_h;
-        P8(bm, ZO_BitMap_Depth) = (u8)depth;
+        P8(bm, ZO_BitMap_Depth) = (u8)gx_depth;
         P32(s, SC_RastPort + RP_BitMap) = (u32)bm;
         P32(s, SC_RastPort + RP_Font) = P32(G.gfx, ZO_GfxBase_DefaultFont);
         for (int i = 0; i < 12; i++)
-            P16(pn, 2 * i) = pens[i];
+            P16(pn, 2 * i) = gx_pens[i];
         P16(pn, 24) = 0xFFFF;
         P16(d, 0) = 2;                  /* dri_Version */
         P16(d, 2) = 12;                 /* dri_NumPens */
         P32(d, 4) = (u32)pn;
         P32(d, 8) = P32(G.gfx, ZO_GfxBase_DefaultFont);
-        P16(d, 12) = (u16)depth;
+        P16(d, 12) = (u16)gx_depth;
         P16(d, 14) = 44, P16(d, 16) = 44;
         P32(d, 18) = 1;                 /* DRIF_NEWLOOK */
         pubscr = s;
@@ -112,7 +102,7 @@ u32 g_GetScreenDrawInfo(u8 *s) { return s && s == pubscr ? (u32)dri : 0; }
 void g_FreeScreenDrawInfo(u8 *s, u8 *d) { (void)s, (void)d; }
 
 /* ---- the canvas ---- */
-static struct gw *gw_of(u8 *w)
+struct gw *gx_gw_of(u8 *w)
 {
     for (int i = 0; i < NWIN; i++)
         if (w && wins[i].w == w)
@@ -120,7 +110,10 @@ static struct gw *gw_of(u8 *w)
     return 0;
 }
 
-static void dirty(struct gw *g, int x0, int y0, int x1, int y1)
+/* the changed rectangles (13.4): up to GW_NRECT a window; one that overlaps or touches another joins it, a fifth
+ * joins the one it grows least */
+static u32 area(int x0, int y0, int x1, int y1) { return (u32)(x1 - x0) * (u32)(y1 - y0); }
+void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1)
 {
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
@@ -128,15 +121,29 @@ static void dirty(struct gw *g, int x0, int y0, int x1, int y1)
     if (y1 > g->ch) y1 = g->ch;
     if (x1 <= x0 || y1 <= y0)
         return;
-    if (g->dx1 <= g->dx0) {
-        g->dx0 = (s16)x0, g->dy0 = (s16)y0, g->dx1 = (s16)x1, g->dy1 = (s16)y1;
+    int best = -1;
+    u32 bestg = ~0u;
+    for (int k = 0; k < g->nr; k++) {
+        s16 *r = g->r[k];
+        int a0 = x0 < r[0] ? x0 : r[0], b0 = y0 < r[1] ? y0 : r[1], a1 = x1 > r[2] ? x1 : r[2], b1 = y1 > r[3] ? y1 : r[3];
+        u32 grow = area(a0, b0, a1, b1) - area(r[0], r[1], r[2], r[3]);
+        if (x0 <= r[2] && x1 >= r[0] && y0 <= r[3] && y1 >= r[1])
+            grow = 0;                   /* touching: always joined */
+        if (grow < bestg)
+            bestg = grow, best = k;
+    }
+    if (best >= 0 && (bestg == 0 || g->nr == GW_NRECT)) {
+        s16 *r = g->r[best];
+        if (x0 < r[0]) r[0] = (s16)x0;
+        if (y0 < r[1]) r[1] = (s16)y0;
+        if (x1 > r[2]) r[2] = (s16)x1;
+        if (y1 > r[3]) r[3] = (s16)y1;
         return;
     }
-    if (x0 < g->dx0) g->dx0 = (s16)x0;
-    if (y0 < g->dy0) g->dy0 = (s16)y0;
-    if (x1 > g->dx1) g->dx1 = (s16)x1;
-    if (y1 > g->dy1) g->dy1 = (s16)y1;
+    s16 *r = g->r[g->nr++];
+    r[0] = (s16)x0, r[1] = (s16)y0, r[2] = (s16)x1, r[3] = (s16)y1;
 }
+#define dirty gx_dirty
 
 /* the rectangle shown (12.5): one band a request, at most 16 KB of planes */
 static void show(struct gw *g, int x0, int y0, int x1, int y1)
@@ -144,13 +151,13 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
     if (!g->id || x1 <= x0 || y1 <= y0)
         return;
     int wx0 = x0 & ~15, wx1 = (x1 + 15) & ~15;
-    u32 rowb = (u32)(wx1 - wx0) / 8 * (u32)depth;
+    u32 rowb = (u32)(wx1 - wx0) / 8 * (u32)gx_depth;
     int band = (int)(16384 / (rowb ? rowb : 1));
     if (band < 1)
         band = 1;
     for (int y = y0; y < y1; y += band) {
         int h = y1 - y < band ? y1 - y : band;
-        struct dpycanvas c = { sizeof c, (u32)g->planes, g->psize, g->bpr, (u16)depth, (s16)x0, (s16)y, (u16)(x1 - x0),
+        struct dpycanvas c = { sizeof c, (u32)g->planes, g->psize, g->bpr, (u16)gx_depth, (s16)x0, (s16)y, (u16)(x1 - x0),
                                (u16)h };
         int r = dpy_call(DPY_CANVAS, (u32)g->id, (u32)&c, 0, 0);
         if (r < 0) {
@@ -165,13 +172,15 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
 
 static void flush(struct gw *g)
 {
-    if (g->dx1 > g->dx0)
-        show(g, g->dx0, g->dy0, g->dx1, g->dy1);
-    g->dx1 = g->dx0 = 0;
+    for (int k = 0; k < g->nr; k++)
+        show(g, g->r[k][0], g->r[k][1], g->r[k][2], g->r[k][3]);
+    g->nr = 0;
 }
+void gx_flush_now(struct gw *g) { if (dpy_ok) flush(g); }
 
-/* the program draws through graphics' calls straight into the canvas (bdraw.c), and its calls do not say where: the
- * stubs of the drawing calls set gx_drawn (gstub.S CFD), and then every window counts as changed at the next show */
+/* the program draws through graphics' calls straight into the canvas (bdraw.c): each wrapper below adds the
+ * rectangle it drew to its window's list (13.4); a call without a wrapper that may draw (CFD in gstub.S) sets gx_drawn,
+ * and then every window counts as changed at the next show */
 u8 gx_drawn;
 static void mark_all(void)
 {
@@ -206,7 +215,7 @@ static void frame(struct gw *g)
     u8 fg = P8(rp, RP_FgPen), bg = P8(rp, RP_BgPen), md = P8(rp, RP_DrawMode);
     s16 cx = S16(rp, RP_cp_x), cy = S16(rp, RP_cp_y);
     int act = (fl & WFLG_WINDOWACTIVE) != 0;
-    int shine = pens[3], shadow = pens[4], fill = act ? pens[5] : pens[7], bgp = pens[7];
+    int shine = gx_pens[3], shadow = gx_pens[4], fill = act ? gx_pens[5] : gx_pens[7], bgp = gx_pens[7];
     P8(rp, RP_DrawMode) = 1;
     c_SetAPen(rp, (u32)bgp);            /* the borders */
     c_RectFill(rp, 0, 0, W - 1, bt - 1);
@@ -256,7 +265,7 @@ static void frame(struct gw *g)
     if (t && bt > 8) {
         u32 n = strlen(t), room = gx1 > gx0 + 4 ? (u32)(gx1 - gx0 - 4) / 8 : 0;
         P8(rp, RP_DrawMode) = 0;        /* JAM1 */
-        c_SetAPen(rp, act ? pens[6] : pens[2]);
+        c_SetAPen(rp, act ? gx_pens[6] : gx_pens[2]);
         c_Move(rp, (u32)(gx0 + 4), (u32)((bt - 8) / 2 + 6));
         c_Text(rp, (const u8 *)t, n < room ? n : room);
     }
@@ -268,13 +277,13 @@ static void frame(struct gw *g)
 /* the canvas at the window's size: allocated (fast RAM where there is some), the old pixels kept where they fit */
 static int canvas(struct gw *g, int W, int H)
 {
-    u32 bpr = (u32)(W + 15) / 16 * 2, ps = bpr * (u32)H, bytes = ps * (u32)depth;
+    u32 bpr = (u32)(W + 15) / 16 * 2, ps = bpr * (u32)H, bytes = ps * (u32)gx_depth;
     u8 *p = (u8 *)gx_alloc(bytes ? bytes : 2, MEMF_PUBLIC | MEMF_CLEAR);
     if (!p)
         return -ENOMEM;
-    if (pens[7])
-        for (int k = 0; k < depth; k++)
-            if (pens[7] >> k & 1)
+    if (gx_pens[7])
+        for (int k = 0; k < gx_depth; k++)
+            if (gx_pens[7] >> k & 1)
                 memset(p + (u32)k * ps, 0xFF, ps);
     if (g->planes) {                    /* the old inside kept (not its right and bottom borders: drawn again) */
         int ow = g->cw - P8(g->w, WD_BorderRight), oh = g->ch - P8(g->w, WD_BorderBottom);
@@ -282,7 +291,7 @@ static int canvas(struct gw *g, int W, int H)
         if (cb > bpr)
             cb = bpr;
         int ch = H < oh ? H : oh;
-        for (int k = 0; k < depth; k++)
+        for (int k = 0; k < gx_depth; k++)
             for (int y = 0; y < ch; y++)
                 memcpy(p + (u32)k * ps + (u32)y * bpr, g->planes + (u32)k * g->psize + (u32)y * g->bpr, cb);
         zx_FreeMem((u32)g->planes, g->bytes);
@@ -291,9 +300,9 @@ static int canvas(struct gw *g, int W, int H)
     u8 *bm = g->bm;
     P16(bm, ZO_BitMap_BytesPerRow) = (u16)bpr;
     P16(bm, ZO_BitMap_Rows) = (u16)H;
-    P8(bm, ZO_BitMap_Depth) = (u8)depth;
+    P8(bm, ZO_BitMap_Depth) = (u8)gx_depth;
     for (int k = 0; k < 8; k++)
-        P32(bm, ZO_BitMap_Planes + 4 * k) = k < depth ? (u32)(p + (u32)k * ps) : 0;
+        P32(bm, ZO_BitMap_Planes + 4 * k) = k < gx_depth ? (u32)(p + (u32)k * ps) : 0;
     u8 *w = g->w;
     P16(w, WD_Width) = (u16)W, P16(w, WD_Height) = (u16)H;
     P16(w, WD_GZZWidth) = (u16)(W - P8(w, WD_BorderLeft) - P8(w, WD_BorderRight));
@@ -309,9 +318,10 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     s32 x = 0, y = 0, W = 0, H = 0, iw = 0, ih = 0, minw = 0, minh = 0, maxw = 0, maxh = 0;
     u32 idcmp = 0, fl = 0;
     const char *title = 0;
+    u8 *gads = 0;
     if (nw) {
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
-        idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26);
+        idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
         minw = S16(nw, 38), minh = S16(nw, 40), maxw = P16(nw, 42), maxh = P16(nw, 44);
         if (P16(nw, 46) != 1 && P16(nw, 46) != 0)  /* Type: WBENCHSCREEN 1 or a custom screen 15 */
             return gx_say("a window on a custom screen: guest mode has the public screen only"), 0;
@@ -339,6 +349,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 4: H = (s32)d; break;
         case 7: idcmp = d; break;
         case 8: fl = d; break;
+        case 9: gads = (u8 *)d; break;
         case 0xB: title = (const char *)d; break;
         case 0xD: return gx_say("a window on a custom screen: guest mode has the public screen only"), 0;
         case 0xF: minw = (s32)d; break;
@@ -414,7 +425,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     P32(rp, RP_BitMap) = (u32)g->bm;
     P8(rp, RP_Mask) = 0xFF;
     P8(rp, RP_FgPen) = 1;
-    P8(rp, RP_BgPen) = (u8)pens[7];     /* the window's background (the DrawInfo's BACKGROUNDPEN, 12.5) */
+    P8(rp, RP_BgPen) = (u8)gx_pens[7];     /* the window's background (the DrawInfo's BACKGROUNDPEN, 12.5) */
     P8(rp, RP_DrawMode) = 1;            /* JAM2 */
     c_SetFont(rp, (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont));
     P32(g->layer, 12) = (u32)rp;        /* the Layer's rp */
@@ -426,6 +437,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     struct dpywin d;
     memset(&d, 0, sizeof d);
     d.kind = WK_GUEST;
+    d.flags = (u16)((fl & WFLG_REPORTMOUSE ? WF_MOTION : 0) | (fl & WFLG_RMBTRAP ? WF_RMB : 0));
     d.x = (short)x, d.y = (short)y, d.w = (unsigned short)W, d.h = (unsigned short)H;
     if (fl & WFLG_SIZEGADGET) {
         d.minw = (unsigned short)(minw > 0 ? minw : bl + br + 40);
@@ -451,6 +463,10 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     }
     P32(w, WD_IDCMPFlags) = idcmp;
     frame(g);
+    if (gads) {
+        P32(w, WD_FirstGadget) = (u32)gads;
+        gx_gads_draw(g, gads, -1);
+    }
     return (u32)w;
 }
 
@@ -459,6 +475,11 @@ u32 g_OpenWindow(const u8 *nw) { return g_OpenWindowTagList(nw, 0); }
 /* an IntuiMessage: 52 bytes, then the runtime's mark and the window (gx_imsg_reply knows its own by them) */
 static int dbg = -1;                    /* $ZINE_GDEBUG: every desktop event said on the error output */
 #define IM_MARK 0x47494D53u             /* "GIMS" */
+static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s32 my);
+void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr)
+{
+    post(g, cls, code, qual, iaddr, S16(g->w, WD_MouseX), S16(g->w, WD_MouseY));
+}
 static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s32 my)
 {
     u8 *w = g->w, *port = (u8 *)P32(w, WD_UserPort);
@@ -475,10 +496,10 @@ static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s
     P16(m, IM_Qualifier) = (u16)qual;
     P32(m, IM_IAddress) = iaddr;
     S16(m, IM_MouseX) = (s16)mx, S16(m, IM_MouseY) = (s16)my;
-    u32 t = sys_time(), tk = gx_now();
-    P32(m, IM_Seconds) = t > 252460800u ? t - 252460800u : 0;
-    P32(m, IM_Micros) = tk % 100 * 10000;
+    gx_systime((u32 *)(m + IM_Seconds));
     P32(m, IM_IDCMPWindow) = (u32)w;
+    if (cls == IDCMP_INTUITICKS)
+        g->ticked = 1;
     P32(m, IM_SIZEOF) = IM_MARK;
     P32(m, IM_SIZEOF + 4) = (u32)w;
     P8(m, ZO_Node_ln_Type) = NT_MESSAGE;
@@ -492,13 +513,18 @@ int gx_imsg_reply(u8 *m)
         c_TypeOfMem((u32)m + IM_SIZEOF + 7) == 0)
         return 0;
     P32(m, IM_SIZEOF) = 0;
+    if (P32(m, IM_Class) == IDCMP_INTUITICKS) {
+        struct gw *g = gx_gw_of((u8 *)P32(m, IM_SIZEOF + 4));
+        if (g)
+            g->ticked = 0;
+    }
     zx_FreeMem((u32)m, IM_SIZEOF + 8);
     return 1;
 }
 
 void g_CloseWindow(u8 *w)
 {
-    struct gw *g = gw_of(w);
+    struct gw *g = gx_gw_of(w);
     if (!g)
         return;
     if (g->id)
@@ -516,6 +542,8 @@ void g_CloseWindow(u8 *w)
     }
     if (g->port)
         c_DeleteMsgPort(g->port);
+    if (g->menutext)
+        zx_FreeMem((u32)g->menutext, g->menulen + 1);
     zx_FreeMem((u32)g->planes, g->bytes);
     zx_FreeMem((u32)w, WD_SIZEOF + RP_SIZEOF + ZO_BitMap_SIZEOF + LY_SIZEOF);
     g->w = 0;
@@ -523,7 +551,7 @@ void g_CloseWindow(u8 *w)
 
 u32 g_ModifyIDCMP(u8 *w, u32 f)
 {
-    struct gw *g = gw_of(w);
+    struct gw *g = gx_gw_of(w);
     if (!g)
         return 0;
     if (f && !P32(w, WD_UserPort)) {
@@ -537,7 +565,7 @@ u32 g_ModifyIDCMP(u8 *w, u32 f)
 void g_SetWindowTitles(u8 *w, const char *t, const char *st)
 {
     (void)st;
-    struct gw *g = gw_of(w);
+    struct gw *g = gx_gw_of(w);
     if (!g || t == (const char *)-1)
         return;
     P32(w, WD_Title) = (u32)t;
@@ -545,7 +573,7 @@ void g_SetWindowTitles(u8 *w, const char *t, const char *st)
         dpy_title(g->id, t ? t : "");
     frame(g);
 }
-void g_RefreshWindowFrame(u8 *w) { struct gw *g = gw_of(w); if (g) frame(g); }
+void g_RefreshWindowFrame(u8 *w) { struct gw *g = gx_gw_of(w); if (g) frame(g); }
 void g_ActivateWindow(u8 *w) { (void)w; }
 void g_BeginRefresh(u8 *w) { (void)w; }
 void g_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }
@@ -563,24 +591,211 @@ u32 g_WindowLimits(u8 *w, s32 a, s32 b, u32 c, u32 d)
 /* SizeWindow, ChangeWindowBox: the new size asked of the desktop (WS_SIZE; zdesk decides), NEWSIZE when it comes */
 void g_SizeWindow(u8 *w, s32 dx, s32 dy)
 {
-    struct gw *g = gw_of(w);
+    struct gw *g = gx_gw_of(w);
     if (g && g->id)
         dpy_resize(g->id, g->cw + dx, g->ch + dy);
 }
 void g_ChangeWindowBox(u8 *w, s32 x, s32 y, s32 W, s32 H)
 {
     (void)x, (void)y;
-    struct gw *g = gw_of(w);
+    struct gw *g = gx_gw_of(w);
     if (g && g->id)
         dpy_resize(g->id, W, H);
 }
 void g_CurrentTime(u32 *s, u32 *us)
 {
-    u32 t = sys_time(), tk = gx_now();
+    u32 tv[2];
+    gx_systime(tv);
     if (s)
-        *s = t > 252460800u ? t - 252460800u : 0;
+        *s = tv[0];
     if (us)
-        *us = tk % 100 * 10000;
+        *us = tv[1];
+}
+
+/* ---- the drawing calls' rectangles (13.4) ---- */
+/* the window a RastPort draws into: by its layer, or by its BitMap (a program's own RastPort on the window's BitMap:
+ * the whole window, as gx_drawn) */
+static struct gw *rp_win(u8 *rp, int *whole)
+{
+    *whole = 0;
+    if (!rp)
+        return 0;
+    u8 *ly = (u8 *)P32(rp, RP_Layer), *bm = (u8 *)P32(rp, RP_BitMap);
+    for (int i = 0; i < NWIN; i++)
+        if (wins[i].w && ly && ly == wins[i].layer)
+            return &wins[i];
+    for (int i = 0; i < NWIN; i++)
+        if (wins[i].w && bm == wins[i].bm) {
+            *whole = 1;
+            return &wins[i];
+        }
+    return 0;
+}
+void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
+{
+    int whole;
+    struct gw *g = rp_win(rp, &whole);
+    if (!g)
+        return;
+    if (whole)
+        dirty(g, 0, 0, g->cw, g->ch);
+    else
+        dirty(g, x0, y0, x1, y1);
+}
+u32 g_Text(u8 *rp, const u8 *str, u32 n)
+{
+    if (!rp)
+        return 0;
+    int x = S16(rp, RP_cp_x), y = S16(rp, RP_cp_y), h = P16(rp, 58), base = P16(rp, 62);
+    u32 w = c_TextLength(rp, (const char *)str, n);
+    u32 r = c_Text(rp, str, n);
+    gx_drew(rp, x - 1, y - base - 1, x + (int)w + 2, y - base + h + 1);    /* a style's extra pixel and its background */
+    return r;
+}
+void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    c_RectFill(rp, x0, y0, x1, y1);
+    gx_drew(rp, x0, y0, x1 + 1, y1 + 1);
+}
+void g_SetRast(u8 *rp, u32 pen)
+{
+    c_SetRast(rp, pen);
+    gx_drew(rp, 0, 0, 30000, 30000);
+}
+void g_Draw(u8 *rp, s32 x, s32 y)
+{
+    int x0 = rp ? S16(rp, RP_cp_x) : 0, y0 = rp ? S16(rp, RP_cp_y) : 0;
+    c_Draw(rp, x, y);
+    gx_drew(rp, (x0 < x ? x0 : x), (y0 < y ? y0 : y), (x0 > x ? x0 : x) + 1, (y0 > y ? y0 : y) + 1);
+}
+void g_PolyDraw(u8 *rp, s32 n, const s16 *xy)
+{
+    if (!rp || !xy || n <= 0)
+        return;
+    int a = S16(rp, RP_cp_x), b = S16(rp, RP_cp_y), c = a, d = b;
+    for (s32 k = 0; k < n && k < 4096; k++) {
+        int x = xy[2 * k], y = xy[2 * k + 1];
+        if (x < a) a = x;
+        if (x > c) c = x;
+        if (y < b) b = y;
+        if (y > d) d = y;
+    }
+    c_PolyDraw(rp, n, xy);
+    gx_drew(rp, a, b, c + 1, d + 1);
+}
+s32 g_WritePixel(u8 *rp, s32 x, s32 y)
+{
+    s32 r = c_WritePixel(rp, x, y);
+    gx_drew(rp, x, y, x + 1, y + 1);
+    return r;
+}
+/* EraseRect(rp a1, xmin d0, ymin d1, xmax d2, ymax d3) (-810): the window's background */
+void g_EraseRect(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    if (!rp)
+        return;
+    u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
+    P8(rp, RP_FgPen) = (u8)gx_pens[7], P8(rp, RP_DrawMode) = 1;
+    g_RectFill(rp, x0, y0, x1, y1);
+    P8(rp, RP_FgPen) = fg, P8(rp, RP_DrawMode) = md;
+}
+void g_SetWriteMask(u8 *rp, u32 m) { if (rp) P8(rp, RP_Mask) = (u8)m; }
+
+/* a RastPort of the runtime's own onto a window's canvas: the gadgets' and requesters' drawing never changes the
+ * program's pens, mode or pen position */
+static u8 *own_rp;                      /* in the arenas: the shared drawing code checks its RastPort is guest memory */
+u8 *gx_rp(struct gw *g)
+{
+    if (!own_rp && !(own_rp = (u8 *)gx_alloc(RP_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR)))
+        gx_die("drawing", zwhy("out of memory"));
+    g_InitRastPort(own_rp);
+    P32(own_rp, RP_BitMap) = (u32)g->bm;
+    return own_rp;
+}
+
+/* ---- intuition's other window calls (13.3) ---- */
+void g_ReportMouse(u32 on, u8 *w)       /* ReportMouse(flag d0, window a0) (-234) */
+{
+    struct gw *g = gx_gw_of(w);
+    if (!g)
+        return;
+    if (on)
+        P32(w, WD_Flags) |= WFLG_REPORTMOUSE;
+    else
+        P32(w, WD_Flags) &= ~WFLG_REPORTMOUSE;
+    u32 f = (on ? WF_MOTION : 0) | (P32(w, WD_Flags) & WFLG_RMBTRAP ? WF_RMB : 0);
+    dpy_call(DPY_WIN_SET, (u32)g->id, WS_FLAGS, f, 0);
+}
+void g_MoveWindow(u8 *w, s32 dx, s32 dy)
+{
+    (void)w, (void)dx, (void)dy;        /* the desktop places windows (zdesk); a program's own move: step (c) */
+}
+void g_WindowToFront(u8 *w) { (void)w; }
+void g_WindowToBack(u8 *w) { (void)w; }
+void g_SetPointer(u8 *w, u16 *d, s32 h, s32 wd, s32 x, s32 y) { (void)w, (void)d, (void)h, (void)wd, (void)x, (void)y; }
+void g_ClearPointer(u8 *w) { (void)w; }
+/* AllocRemember(rememberKey a0, size d0, flags d1) (-396), FreeRemember(rememberKey a0, reallyForget d0) (-408):
+ * Remember {NextRemember 0, RememberSize 4, Memory 8} */
+u32 g_AllocRemember(u32 *key, u32 size, u32 flags)
+{
+    u32 *r = (u32 *)gx_alloc(12, MEMF_PUBLIC | MEMF_CLEAR);
+    u32 m = r ? gx_alloc(size, flags) : 0;
+    if (!m) {
+        if (r)
+            zx_FreeMem((u32)r, 12);
+        return 0;
+    }
+    r[1] = size, r[2] = m;
+    r[0] = key ? *key : 0;
+    if (key)
+        *key = (u32)r;
+    return m;
+}
+void g_FreeRemember(u32 *key, u32 forget)
+{
+    for (u32 n = 0; key && *key && n < 100000; n++) {
+        u32 *r = (u32 *)*key;
+        *key = r[0];
+        if (forget && r[2])
+            zx_FreeMem(r[2], r[1]);
+        zx_FreeMem((u32)r, 12);
+    }
+}
+/* the public screen's colours are the desktop's: asked, never changed (12.4) */
+void g_SetRGB4(u8 *vp, u32 n, u32 r, u32 gr, u32 b) { (void)vp, (void)n, (void)r, (void)gr, (void)b; }
+void g_LoadRGB4(u8 *vp, u16 *c, u32 n) { (void)vp, (void)c, (void)n; }
+static u16 pal16[16];
+static void pal_get(void) { if (!pal16[1] && !pal16[2]) dpy_palette(pal16, 1 << gx_depth); }
+s32 g_GetRGB4(u8 *cm, u32 i) { (void)cm; pal_get(); return i < 16 ? pal16[i] : -1; }
+/* ObtainBestPenA(cm a0, r d1, g d2, b d3, tags a1) (-840), FindColor(cm a3, r d1, g d2, b d3, max d4) (-1008): the
+ * nearest of the desktop's colours to the 32-bit components */
+u32 g_FindColor(u8 *cm, u32 r, u32 gr, u32 b, s32 max)
+{
+    (void)cm;
+    pal_get();
+    int n = 1 << gx_depth;
+    if (max >= 0 && max < n)
+        n = max + 1;
+    return (u32)nearest(pal16, n, (u16)((r >> 28) << 8 | (gr >> 28) << 4 | b >> 28));
+}
+u32 g_ObtainBestPenA(u8 *cm, u32 r, u32 gr, u32 b, u32 *tags) { (void)tags; return g_FindColor(cm, r, gr, b, -1); }
+void g_ReleasePen(u8 *cm, u32 n) { (void)cm, (void)n; }
+/* TextExtent(rp a1, string a0, count d0, textExtent a2) (-690): te_Width 0, te_Height 2, te_Extent 4 (MinX, MinY,
+ * MaxX, MaxY) */
+u32 g_TextExtent(u8 *rp, const char *s, u32 n, s16 *te)
+{
+    u32 w = c_TextLength(rp, s, n);
+    int h = rp ? P16(rp, 58) : 8, base = rp ? P16(rp, 62) : 6;
+    if (te)
+        te[0] = (s16)w, te[1] = (s16)h, te[2] = 0, te[3] = (s16)-base, te[4] = (s16)(w ? w - 1 : 0), te[5] = (s16)(h - 1 - base);
+    return 0;
+}
+/* GetBitMapAttr(bm a0, attr d1) (-960): BMA_HEIGHT 0, BMA_DEPTH 4, BMA_WIDTH 8, BMA_FLAGS 12 */
+u32 g_GetBitMapAttr(const u8 *bm, u32 a)
+{
+    if (!bm)
+        return 0;
+    return a == 0 ? P16(bm, ZO_BitMap_Rows) : a == 4 ? P8(bm, ZO_BitMap_Depth) : a == 8 ? P16(bm, ZO_BitMap_BytesPerRow) * 8u : 0;
 }
 
 /* ---- graphics' calls that need the runtime ---- */
@@ -611,14 +826,40 @@ void g_InitBitMap(u8 *bm, u32 depth, u32 w, u32 h)
 void g_WaitTOF(void) { c_Delay(1); }
 void g_SetABPenDrMd(u8 *rp, u32 a, u32 b, u32 m) { c_SetAPen(rp, a), c_SetBPen(rp, b), c_SetDrMd(rp, m); }
 
-/* ---- the desktop's events into IDCMP (12.6) ---- */
-static int in_close(struct gw *g, int x, int y)
+/* ---- the desktop's events into IDCMP (12.6, 13.3) ---- */
+#define FG_CLOSE 1
+#define FG_DEPTH 2
+#define FG_DRAG 3
+#define FG_SIZE 4
+/* which of the frame's gadgets is at x, y (the window's own coordinates) */
+static int fg_at(struct gw *g, int x, int y)
 {
     u8 *w = g->w;
-    int bt = P8(w, WD_BorderTop);
-    return (P32(w, WD_Flags) & WFLG_CLOSEGADGET) && bt > 6 && x >= 0 && x < bt && y >= 0 && y < bt;
+    u32 fl = P32(w, WD_Flags);
+    int bt = P8(w, WD_BorderTop), W = g->cw, H = g->ch;
+    if (fl & WFLG_BORDERLESS)
+        return 0;
+    if ((fl & WFLG_SIZEGADGET) && x >= W - 18 && y >= H - 10 && x < W && y < H)
+        return FG_SIZE;
+    if (y < 0 || y >= bt || bt <= 6 || x < 0 || x >= W)
+        return 0;
+    if ((fl & WFLG_CLOSEGADGET) && x < bt)
+        return FG_CLOSE;
+    if ((fl & WFLG_DEPTHGADGET) && x >= W - 2 - (bt - 2))
+        return FG_DEPTH;
+    return (fl & WFLG_DRAGBAR) ? FG_DRAG : 0;
 }
 
+static u8 said_frame;
+static int frame_call(struct gw *g, int part)
+{
+    int r = dpy_call(DPY_WIN_SET, (u32)g->id, WS_FRAME, (u32)part, 0);
+    if (r < 0 && !said_frame++)
+        gx_say("the desktop does not move or raise guest windows (an older display service)");
+    return r;
+}
+
+struct gw *gx_modal;                    /* a requester's window: the others get no input meanwhile (greq.c) */
 static void event(const struct dpyev *e)
 {
     if (dbg < 0)
@@ -633,6 +874,10 @@ static void event(const struct dpyev *e)
     if (!g)
         return;
     u8 *w = g->w;
+    int input = e->type == EV_KEY || e->type == EV_BUTTON || e->type == EV_MOTION || e->type == EV_MENU ||
+                e->type == EV_CLOSE;
+    if (input && gx_modal && g != gx_modal)
+        return;                         /* a requester is open: its window alone answers */
     switch (e->type) {
     case EV_KEY: {
         u32 code = e->code, ch = e->ch[0];
@@ -640,6 +885,10 @@ static void event(const struct dpyev *e)
             ch = (ch & 0x1F) << 6 | (e->ch[1] & 0x3F);
         else if (ch >= 0x80)
             ch = 0;
+        if (gx_gad_key(g, code, ch, e->qual))
+            break;
+        if (!(code & 0x80) && (e->qual & GQ_RAMIGA) && gx_menu_key(g, ch ? ch : code, e->qual))
+            break;
         if (!(code & 0x80) && ch && (P32(w, WD_IDCMPFlags) & IDCMP_VANILLAKEY))
             post(g, IDCMP_VANILLAKEY, ch, e->qual, 0, e->x, e->y);
         else
@@ -649,22 +898,48 @@ static void event(const struct dpyev *e)
     case EV_BUTTON: {
         int up = e->code & 0x80, b = e->code & 0x7F;
         S16(w, WD_MouseX) = e->x, S16(w, WD_MouseY) = e->y;
-        if (b == 1 && !up && in_close(g, e->x, e->y)) {
-            g->closing = 1;
-            break;
+        if (b == 1 && !up && !g->agad) {
+            int f = fg_at(g, e->x, e->y);
+            if (f == FG_DRAG || f == FG_SIZE) {
+                gx_gad_end(g);
+                if (frame_call(g, f == FG_DRAG ? FP_TITLE : FP_SIZE) == 0)
+                    break;              /* the drag has the button now: its release never comes here */
+            } else if (f == FG_DEPTH) {     /* at the press (the desktop acts while the button is held) */
+                if (frame_call(g, FP_DEPTH) == 0)
+                    post(g, IDCMP_CHANGEWINDOW, 0, e->qual, 0, e->x, e->y);
+                break;
+            } else if (f) {
+                g->press = (u8)f;
+                break;
+            }
         }
-        if (b == 1 && up && g->closing) {
-            g->closing = 0;
-            if (in_close(g, e->x, e->y))
+        if (b == 1 && up && g->press) {
+            int f = g->press;
+            g->press = 0;
+            if (fg_at(g, e->x, e->y) != f)
+                break;
+            if (f == FG_CLOSE)
                 post(g, IDCMP_CLOSEWINDOW, 0, e->qual, 0, e->x, e->y);
             break;
         }
+        if (b == 1 && gx_gad_button(g, !up, e->x, e->y, e->qual))
+            break;
         if (b == 1)
             post(g, IDCMP_MOUSEBUTTONS, up ? 0xE8 : 0x68, e->qual, 0, e->x, e->y);
-        else if (b == 2 && (P32(w, WD_Flags) & 0x10000))     /* WFLG_RMBTRAP: the right button is the program's */
+        else if (b == 2 && (P32(w, WD_Flags) & WFLG_RMBTRAP))   /* the right button is the program's */
             post(g, IDCMP_MOUSEBUTTONS, up ? 0xE9 : 0x69, e->qual, 0, e->x, e->y);
         break;
     }
+    case EV_MOTION:
+        S16(w, WD_MouseX) = e->x, S16(w, WD_MouseY) = e->y;
+        if (g->agad)
+            gx_gad_motion(g, e->x, e->y, e->qual);
+        else if (P32(w, WD_Flags) & WFLG_REPORTMOUSE)
+            post(g, IDCMP_MOUSEMOVE, 0, e->qual, 0, e->x, e->y);
+        break;
+    case EV_MENU:
+        gx_menu_pick(g, e->code, e->arg, e->qual);
+        break;
     case EV_RESIZE: {
         int bigger = e->w > g->cw || e->h > g->ch;
         if (e->w != g->cw || e->h != g->ch) {
@@ -673,20 +948,29 @@ static void event(const struct dpyev *e)
                 break;
             }
             frame(g);
+            gx_gads_draw(g, (u8 *)P32(w, WD_FirstGadget), -1);
         }
         post(g, IDCMP_NEWSIZE, 0, 0, 0, 0, 0);
+        post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0);
         if (bigger)
             post(g, IDCMP_REFRESHWINDOW, 0, 0, 0, 0, 0);
         break;
     }
+    case EV_MOVED:
+        S16(w, WD_LeftEdge) = e->x, S16(w, WD_TopEdge) = e->y;
+        post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0);
+        break;
     case EV_EXPOSE:
         dirty(g, e->x, e->y, e->x + e->w, e->y + e->h);
         break;
     case EV_FOCUS:
         if (e->arg)
             P32(w, WD_Flags) |= WFLG_WINDOWACTIVE;
-        else
+        else {
             P32(w, WD_Flags) &= ~WFLG_WINDOWACTIVE;
+            gx_gad_end(g);
+            g->press = 0;
+        }
         frame(g);
         post(g, e->arg ? IDCMP_ACTIVEWINDOW : IDCMP_INACTIVEWINDOW, 0, 0, 0, 0, 0);
         break;
@@ -698,8 +982,32 @@ static void event(const struct dpyev *e)
     }
 }
 
+/* INTUITICKS (13.3): ten a second to the active window that asks, never two unreplied; held gadgets repeat */
+static u32 last_tick;
+s32 gx_intui_soon(u32 now)
+{
+    s32 soon = -1;
+    for (int i = 0; i < NWIN; i++) {
+        struct gw *g = &wins[i];
+        if (!g->w)
+            continue;
+        if ((P32(g->w, WD_Flags) & WFLG_WINDOWACTIVE) && (P32(g->w, WD_IDCMPFlags) & IDCMP_INTUITICKS) && !g->ticked) {
+            s32 t = (s32)(last_tick + 10 - now);
+            if (t < 0) t = 0;
+            if (soon < 0 || t < soon) soon = t;
+        }
+        if (g->agad && g->arep) {
+            s32 t = (s32)(g->arep - now);
+            if (t < 0) t = 0;
+            if (soon < 0 || t < soon) soon = t;
+        }
+    }
+    return soon;
+}
+
 void gx_pump(void)
 {
+    gx_timer_soon(gx_now());            /* due timer requests replied (a polling program too: 13.9) */
     if (!dpy_ok)
         return;
     struct dpyev e;
@@ -708,6 +1016,26 @@ void gx_pump(void)
     if (dpy_lost())                     /* events dropped: every window shown again */
         mark_all();
     u32 now = gx_now();
+    if ((s32)(now - last_tick) >= 10) {
+        last_tick = now;
+        for (int i = 0; i < NWIN; i++) {
+            struct gw *g = &wins[i];
+            if (g->w && (P32(g->w, WD_Flags) & WFLG_WINDOWACTIVE) && !g->ticked &&
+                (P32(g->w, WD_IDCMPFlags) & IDCMP_INTUITICKS))
+                gx_post(g, IDCMP_INTUITICKS, 0, 0, 0);
+        }
+    }
+    for (int i = 0; i < NWIN; i++)
+        if (wins[i].w && wins[i].agad && wins[i].arep && (s32)(now - wins[i].arep) >= 0)
+            gx_gad_tick(&wins[i]);
     if ((s32)(now - last_flush) >= 2)   /* a program that polls is shown at most every 2 ticks (12.5) */
         gx_flush_all();
+}
+
+/* a window of the runtime's own (greq.c's requesters): centred where asked, the inside iw x ih */
+u32 gx_open_internal(int x, int y, int iw, int ih, const char *title, u32 idcmp, u32 flags, u8 *gads)
+{
+    u32 tags[] = { TAG(1), (u32)x, TAG(2), (u32)y, TAG(0x13), (u32)iw, TAG(0x14), (u32)ih, TAG(0xB), (u32)title,
+                   TAG(7), idcmp, TAG(8), flags, TAG(9), (u32)gads, TAG_DONE };
+    return g_OpenWindowTagList(0, tags);
 }

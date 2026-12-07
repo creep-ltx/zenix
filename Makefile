@@ -1615,18 +1615,26 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # libz, libdisplay) holding the shared parts of the blob (bcore, bmem, bdraw: built again here), the hunk loader and the
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
 GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gstub.o \
-             $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo \
-             $(BUILD)/zc-lvo40.uo
+             $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo \
+             $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
+             $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
 $(BUILD)/gq-%.uo: user/zine/%.c user/zine/guest.h user/zine/bshare.h $(ZINEH) user/libz.h user/usys.h display/display.h display/proto.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
-$(BUILD)/gq-gstub.o: user/zine/gstub.S user/zine/zcf.i | $(BUILD)
+$(BUILD)/gq-gstub.o: user/zine/gstub.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
 $(BUILD)/guest.uelf: $(GUESTOBJS) $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(GUESTOBJS) $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ZBWRAP) $(BUILD)/crt0.o $(GUESTOBJS) $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/guest.zx: $(BUILD)/guest.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
-GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss
+GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad
+# ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
+$(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) -m68020 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/ggad.c -o $(BUILD)/zinetests/ggad-c.o
+	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/ggad-s.o
+	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/ggad-s.o $(BUILD)/zinetests/ggad-c.o -o $(BUILD)/zinetests/ggad.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/ggad.o $@
 $(BUILD)/zinetests/g%: tools/tests/zine/g%.S tools/tests/zine/gt.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
 	$(CC) $(ASFLAGS) -m68881 -Itools/tests/zine $< -o $(BUILD)/zinetests/g$*.o

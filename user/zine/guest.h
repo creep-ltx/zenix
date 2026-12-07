@@ -91,14 +91,27 @@ typedef signed char s8;
 #define LY_SIZEOF 160
 #define DRI_SIZEOF 50                   /* dri_Version 0, NumPens 2, Pens 4, Font 8, Depth 12, Resolution 14, Flags 18 */
 
+#define WD_MenuStrip 28
+#define WD_FirstGadget 62
+#define WD_CheckMark 100
+#define IDCMP_SIZEVERIFY     0x00000001u
 #define IDCMP_NEWSIZE        0x00000002u
 #define IDCMP_REFRESHWINDOW  0x00000004u
 #define IDCMP_MOUSEBUTTONS   0x00000008u
+#define IDCMP_MOUSEMOVE      0x00000010u
+#define IDCMP_GADGETDOWN     0x00000020u
+#define IDCMP_GADGETUP       0x00000040u
+#define IDCMP_MENUPICK       0x00000100u
 #define IDCMP_CLOSEWINDOW    0x00000200u
 #define IDCMP_RAWKEY         0x00000400u
 #define IDCMP_ACTIVEWINDOW   0x00040000u
 #define IDCMP_INACTIVEWINDOW 0x00080000u
 #define IDCMP_VANILLAKEY     0x00200000u
+#define IDCMP_INTUITICKS     0x00400000u
+#define IDCMP_CHANGEWINDOW   0x02000000u
+#define WFLG_REPORTMOUSE  0x0200u
+#define WFLG_SIMPLE_REFRESH 0x0040u
+#define WFLG_RMBTRAP      0x10000u
 #define WFLG_SIZEGADGET   0x0001u
 #define WFLG_DRAGBAR      0x0002u
 #define WFLG_DEPTHGADGET  0x0004u
@@ -114,8 +127,176 @@ typedef signed char s8;
 #define TS_WAIT   4
 #define TS_REMOVED 6
 
+/* Gadget, IntuiText, Image, Border, StringInfo, PropInfo, Menu, MenuItem (intuition/intuition.h's layouts) */
+#define GG_Next 0
+#define GG_Left 4
+#define GG_Top 6
+#define GG_Width 8
+#define GG_Height 10
+#define GG_Flags 12
+#define GG_Activation 14
+#define GG_Type 16
+#define GG_Render 18
+#define GG_Select 22
+#define GG_Text 26
+#define GG_Special 34
+#define GG_ID 38
+#define GG_UserData 40
+#define GG_SIZEOF 44
+#define GFLG_GADGHCOMP 0x0000
+#define GFLG_GADGHBOX 0x0001
+#define GFLG_GADGHIMAGE 0x0002
+#define GFLG_GADGHNONE 0x0003
+#define GFLG_GADGIMAGE 0x0004
+#define GFLG_RELBOTTOM 0x0008
+#define GFLG_RELRIGHT 0x0010
+#define GFLG_RELWIDTH 0x0020
+#define GFLG_RELHEIGHT 0x0040
+#define GFLG_SELECTED 0x0080
+#define GFLG_DISABLED 0x0100
+#define GFLG_TABCYCLE 0x0200
+#define GACT_RELVERIFY 0x0001
+#define GACT_IMMEDIATE 0x0002
+#define GACT_FOLLOWMOUSE 0x0008
+#define GACT_TOGGLESELECT 0x0100
+#define GACT_STRINGCENTER 0x0200
+#define GACT_STRINGRIGHT 0x0400
+#define GACT_LONGINT 0x0800
+#define GTYP_BOOLGADGET 1
+#define GTYP_PROPGADGET 3
+#define GTYP_STRGADGET 4
+#define GTYP_CUSTOMGADGET 5
+#define GTYP_GTYPEMASK 7
+#define GTYP_SYSGADGET 0x8000
+#define GTYP_GADTOOLS 0x0100
+#define IT_FrontPen 0
+#define IT_BackPen 1
+#define IT_DrawMode 2
+#define IT_Left 4
+#define IT_Top 6
+#define IT_Font 8
+#define IT_Text 12
+#define IT_Next 16
+#define IT_SIZEOF 20
+#define SI_Buffer 0
+#define SI_Undo 4
+#define SI_BufferPos 8
+#define SI_MaxChars 10
+#define SI_DispPos 12
+#define SI_UndoPos 14
+#define SI_NumChars 16
+#define SI_DispCount 18
+#define SI_LongInt 28
+#define SI_SIZEOF 36
+#define PI_Flags 0
+#define PI_HPot 2
+#define PI_VPot 4
+#define PI_HBody 6
+#define PI_VBody 8
+#define PI_SIZEOF 22
+#define AUTOKNOB 0x0001
+#define FREEHORIZ 0x0002
+#define FREEVERT 0x0004
+#define PROPBORDERLESS 0x0008
+#define KNOBHIT 0x0100
+#define MU_Next 0
+#define MU_Left 4
+#define MU_Width 8
+#define MU_Flags 12
+#define MU_Name 14
+#define MU_First 18
+#define MU_SIZEOF 30
+#define MI_Next 0
+#define MI_Left 4
+#define MI_Top 6
+#define MI_Width 8
+#define MI_Height 10
+#define MI_Flags 12
+#define MI_Exclude 14
+#define MI_Fill 18
+#define MI_Select 22
+#define MI_Command 26
+#define MI_Sub 28
+#define MI_NextSelect 32
+#define MI_SIZEOF 34
+#define MENUENABLED 0x0001
+#define CHECKIT 0x0001
+#define ITEMTEXT 0x0002
+#define COMMSEQ 0x0004
+#define MENUTOGGLE 0x0008
+#define ITEMENABLED 0x0010
+#define CHECKED 0x0100
+#define MENUNULL 0xFFFF
+#define TAG_DONE 0
+#define TAG_USER 0x80000000u
+
+/* a window of the guest's (gintui.c), for the parts beside it (ggad.c, ggt.c, gmenu.c, greq.c) */
+#define GW_NRECT 4
+struct gw {
+    u8 *w;                              /* the Window (0: a free slot) */
+    int id;                             /* the desktop's window */
+    u8 *rp, *bm, *layer;
+    u8 *planes;                         /* the canvas: depth planes of psize bytes, one after another */
+    u32 bytes;                          /* planes' allocation */
+    u16 cw, ch, bpr;                    /* its size; a plane's line */
+    u32 psize;
+    s16 r[GW_NRECT][4];                 /* the changed rectangles (x0, y0, x1, y1), nr of them (13.4) */
+    u8 nr;
+    u8 press;                           /* the frame's gadget the left button went down on (FG_*) */
+    u8 ticked;                          /* an INTUITICKS not yet replied */
+    u8 *port;                           /* the UserPort the runtime made (0: the program's own, or none) */
+    u8 *agad;                           /* the gadget the left button holds, or the active string gadget */
+    u8 amode;                           /* what agad is doing (ggad.c) */
+    u8 inside;                          /* the pointer is over agad (a boolean's highlight) */
+    s16 ax, ay;                         /* where the press was, and the knob's offset in it */
+    u32 arep;                           /* the next repeat (a held arrow), in ticks */
+    u8 *menutext;                       /* the menus' text sent to the desktop (gmenu.c), its size */
+    u32 menulen;
+};
+extern int gx_depth;                    /* the canvases' depth */
+extern u16 gx_pens[12];                 /* the DrawInfo's pens */
+struct gw *gx_gw_of(u8 *w);
+void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1);
+void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr);
+u8 *gx_rp(struct gw *g);                /* a RastPort of the runtime's own onto g's canvas (pens JAM2, topaz 8) */
+void gx_flush_now(struct gw *g);
+void gx_drew(u8 *rp, int x0, int y0, int x1, int y1);  /* a RastPort drew there: its window's rectangle */
+u32 gx_open_internal(int x, int y, int iw, int ih, const char *title, u32 idcmp, u32 flags, u8 *gads);
+
+/* ggad.c */
+void gx_gad_box(struct gw *g, const u8 *gad, int *x, int *y, int *w, int *h);
+void gx_gad_draw(struct gw *g, u8 *gad);
+void gx_gads_draw(struct gw *g, u8 *first, int n);
+int gx_gad_button(struct gw *g, int down, int x, int y, u32 qual);   /* 1: a gadget took it */
+void gx_gad_motion(struct gw *g, int x, int y, u32 qual);
+int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual);             /* 1: the active string gadget took it */
+void gx_gad_tick(struct gw *g);
+void gx_bevel(u8 *rp, int x, int y, int w, int h, int recessed);
+void gx_itext(u8 *rp, const u8 *it, int x, int y);
+void gx_image(u8 *rp, const u8 *im, int x, int y);
+void gx_str_draw(struct gw *g, u8 *gad);
+void gx_gad_end(struct gw *g);          /* an active string gadget ended without a message (a click elsewhere) */
+
+/* ggt.c */
+int gt_is(const u8 *gad);
+void gt_draw(struct gw *g, u8 *gad);
+void gt_press(struct gw *g, u8 *gad, int x, int y, u32 qual);
+void gt_move(struct gw *g, u8 *gad, int x, int y, u32 qual);
+void gt_release(struct gw *g, u8 *gad, int x, int y, u32 qual);
+void gt_tick(struct gw *g, u8 *gad);
+void gt_strdone(struct gw *g, u8 *gad, u32 code, u32 qual);
+
+/* gmenu.c */
+void gx_menu_pick(struct gw *g, u32 menu, u32 arg, u32 qual);
+int gx_menu_key(struct gw *g, u32 ch, u32 qual);    /* 1: a shortcut */
+
+/* gtimer.c */
+s32 gx_timer_soon(u32 now);
+s32 gx_intui_soon(u32 now);              /* gintui.c: ticks to the next INTUITICKS or a held arrow's repeat, -1 */
+void gx_systime(u32 *tv);              /* seconds since 1978 and micros: the one clock (13.9 review 10) */             /* ticks to the earliest request (-1 none); due ones replied */
+
 /* the runtime's state */
-#define G_NLIB 4                        /* exec, dos, graphics, intuition */
+#define G_NLIB 13                       /* exec, dos, graphics, intuition, utility, gadtools, six math, timer */
 struct gstate {
     u8 *exec, *dos, *gfx, *intui;       /* the bases */
     u8 *lib[G_NLIB];

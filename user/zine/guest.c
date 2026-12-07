@@ -35,7 +35,9 @@ void gx_die(const char *what, const char *why)
 u32 gx_now(void) { return sys_ticks(); }
 
 /* ---- a vector guest mode lacks (12.2): the library and the function named, the guest ends with status 3 ---- */
-static const char *const libname[G_NLIB] = { "exec.library", "dos.library", "graphics.library", "intuition.library" };
+static const char *const libname[G_NLIB] = { "exec.library", "dos.library", "graphics.library", "intuition.library",
+    "utility.library", "gadtools.library", "mathffp.library", "mathtrans.library", "mathieeedoubbas.library",
+    "mathieeedoubtrans.library", "mathieeesingbas.library", "mathieeesingtrans.library", "timer.device" };
 void gx_missing_c(u32 slot) __attribute__((noreturn));
 void gx_missing_c(u32 slot)
 {
@@ -67,7 +69,9 @@ extern void gs_Supervisor(void), gs_Alert(void), gs_Disable(void), gs_Enable(voi
     gs_InitSemaphore(void), gs_ObtainSemaphore(void), gs_ReleaseSemaphore(void), gs_AttemptSemaphore(void),
     gs_CopyMem(void), gs_CacheClearU(void), gs_CacheClearE(void), gs_CacheControl(void), gs_CreateMsgPort(void),
     gs_DeleteMsgPort(void), gs_AllocVec(void), gs_FreeVec(void), gs_CreatePool(void), gs_DeletePool(void),
-    gs_AllocPooled(void), gs_FreePooled(void);
+    gs_AllocPooled(void), gs_FreePooled(void),
+    gs_OpenDevice(void), gs_CloseDevice(void), gs_DoIO(void), gs_SendIO(void), gs_CheckIO(void), gs_WaitIO(void),
+    gs_AbortIO(void), gs_CreateIORequest(void), gs_DeleteIORequest(void);
 static const u16 exec_lvo[] = {
     ZL_exec_Supervisor, ZL_exec_Alert, ZL_exec_Disable, ZL_exec_Enable, ZL_exec_Forbid, ZL_exec_Permit, ZL_exec_SetSR,
     ZL_exec_Allocate, ZL_exec_Deallocate, ZL_exec_AllocMem, ZL_exec_FreeMem, ZL_exec_AvailMem, ZL_exec_Insert,
@@ -78,7 +82,8 @@ static const u16 exec_lvo[] = {
     ZL_exec_CloseLibrary, ZL_exec_OpenLibrary, ZL_exec_RawDoFmt, ZL_exec_TypeOfMem, ZL_exec_InitSemaphore,
     ZL_exec_ObtainSemaphore, ZL_exec_ReleaseSemaphore, ZL_exec_AttemptSemaphore, ZL_exec_CopyMem,
     ZL_exec_CopyMemQuick, ZL_exec_CacheClearU, ZL_exec_CacheClearE, ZL_exec_CacheControl, ZL_exec_CreateMsgPort,
-    ZL_exec_DeleteMsgPort, ZL_exec_AllocVec, ZL_exec_FreeVec, 696, 702, 708, 714 };    /* the pools: V39 */
+    ZL_exec_DeleteMsgPort, ZL_exec_AllocVec, ZL_exec_FreeVec, 696, 702, 708, 714,
+    444, 450, 456, 462, 468, 474, 480, 654, 660 };    /* the pools: V39 */
 static void (*const exec_fn[])(void) = {
     gs_Supervisor, gs_Alert, gs_Disable, gs_Enable, gs_Forbid, gs_Permit, gs_SetSR, gs_Allocate, gs_Deallocate,
     gs_AllocMem, gs_FreeMem, gs_AvailMem, gs_Insert, gs_AddHead, gs_AddTail, gs_Remove, gs_RemHead, gs_RemTail,
@@ -87,53 +92,106 @@ static void (*const exec_fn[])(void) = {
     gs_FindPort, gs_OldOpenLibrary, gs_CloseLibrary, gs_OpenLibrary, gs_RawDoFmt, gs_TypeOfMem, gs_InitSemaphore,
     gs_ObtainSemaphore, gs_ReleaseSemaphore, gs_AttemptSemaphore, gs_CopyMem, gs_CopyMem, gs_CacheClearU,
     gs_CacheClearE, gs_CacheControl, gs_CreateMsgPort, gs_DeleteMsgPort, gs_AllocVec, gs_FreeVec, gs_CreatePool,
-    gs_DeletePool, gs_AllocPooled, gs_FreePooled };
+    gs_DeletePool, gs_AllocPooled, gs_FreePooled,
+    gs_OpenDevice, gs_CloseDevice, gs_DoIO, gs_SendIO, gs_CheckIO, gs_WaitIO, gs_AbortIO, gs_CreateIORequest,
+    gs_DeleteIORequest };
 extern void gs_Open(void), gs_Close(void), gs_Read(void), gs_Write(void), gs_Input(void), gs_Output(void),
     gs_Seek(void), gs_DeleteFile(void), gs_Lock(void), gs_UnLock(void), gs_DupLock(void), gs_Examine(void),
     gs_CurrentDir(void), gs_IoErr(void), gs_SetIoErr(void), gs_Delay(void), gs_DateStamp(void),
     gs_IsInteractive(void), gs_CreateNewProc(void), gs_Cli(void), gs_GetArgStr(void), gs_PutStr(void),
     gs_VPrintf(void), gs_VFPrintf(void), gs_FPuts(void), gs_FPutC(void), gs_FGetC(void), gs_Flush(void),
-    gs_FilePart(void), gs_PathPart(void), gs_AddPart(void), gs_Exit(void);
+    gs_FilePart(void), gs_PathPart(void), gs_AddPart(void), gs_Exit(void),
+    gs_ExNext(void), gs_ExamineFH(void), gs_ParentDir(void), gs_NameFromLock(void), gs_CreateDir(void), gs_Rename(void),
+    gs_SetProtection(void), gs_SetComment(void), gs_Info(void), gs_FRead(void), gs_FWrite(void), gs_FGets(void),
+    gs_UnGetC(void), gs_GetVar(void), gs_SetVar(void), gs_DeleteVar(void), gs_MatchPattern(void),
+    gs_MatchPatternNoCase(void), gs_ParsePattern(void), gs_ParsePatternNoCase(void), gs_IsFileSystem(void),
+    gs_GetProgramDir(void), gs_GetCurrentDirName(void), gs_SetCurrentDirName(void), gs_FindArg(void),
+    gs_StrToLong(void), gs_ReadArgs(void), gs_FreeArgs(void), gs_Fault(void), gs_PrintFault(void);
 static const u16 dos_lvo[] = {
     ZL_dos_Open, ZL_dos_Close, ZL_dos_Read, ZL_dos_Write, ZL_dos_Input, ZL_dos_Output, ZL_dos_Seek, ZL_dos_DeleteFile,
     ZL_dos_Lock, ZL_dos_UnLock, ZL_dos_DupLock, ZL_dos_Examine, ZL_dos_CurrentDir, ZL_dos_IoErr, ZL_dos_SetIoErr,
     ZL_dos_Delay, ZL_dos_DateStamp, ZL_dos_IsInteractive, ZL_dos_CreateNewProc, ZL_dos_Cli, ZL_dos_GetArgStr,
     ZL_dos_PutStr, ZL_dos_VPrintf, ZL_dos_VFPrintf, ZL_dos_FPuts, ZL_dos_FPutC, ZL_dos_FGetC, ZL_dos_Flush,
-    ZL_dos_FilePart, ZL_dos_PathPart, ZL_dos_AddPart, ZL_dos_Exit };
+    ZL_dos_FilePart, ZL_dos_PathPart, ZL_dos_AddPart, ZL_dos_Exit,
+    108, 390, 210, 402, 120, 78, 186, 180, 114, 324, 330, 336, 318, 906, 900, 912, 846, 972, 840, 966, 708, 600, 564,
+    558, 804, 816, 798, 858, 468, 474 };
 static void (*const dos_fn[])(void) = {
     gs_Open, gs_Close, gs_Read, gs_Write, gs_Input, gs_Output, gs_Seek, gs_DeleteFile, gs_Lock, gs_UnLock, gs_DupLock,
     gs_Examine, gs_CurrentDir, gs_IoErr, gs_SetIoErr, gs_Delay, gs_DateStamp, gs_IsInteractive, gs_CreateNewProc,
     gs_Cli, gs_GetArgStr, gs_PutStr, gs_VPrintf, gs_VFPrintf, gs_FPuts, gs_FPutC, gs_FGetC, gs_Flush, gs_FilePart,
-    gs_PathPart, gs_AddPart, gs_Exit };
+    gs_PathPart, gs_AddPart, gs_Exit,
+    gs_ExNext, gs_ExamineFH, gs_ParentDir, gs_NameFromLock, gs_CreateDir, gs_Rename, gs_SetProtection, gs_SetComment,
+    gs_Info, gs_FRead, gs_FWrite, gs_FGets, gs_UnGetC, gs_GetVar, gs_SetVar, gs_DeleteVar, gs_MatchPattern,
+    gs_MatchPatternNoCase, gs_ParsePattern, gs_ParsePatternNoCase, gs_IsFileSystem, gs_GetProgramDir,
+    gs_GetCurrentDirName, gs_SetCurrentDirName, gs_FindArg, gs_StrToLong, gs_ReadArgs, gs_FreeArgs, gs_Fault,
+    gs_PrintFault };
 extern void gs_TextLength(void), gs_Text(void), gs_SetFont(void), gs_OpenFont(void), gs_CloseFont(void),
     gs_AskFont(void), gs_InitRastPort(void), gs_InitBitMap(void), gs_SetRast(void), gs_Move(void), gs_Draw(void),
     gs_PolyDraw(void), gs_RectFill(void), gs_ReadPixel(void), gs_WritePixel(void), gs_SetAPen(void), gs_SetBPen(void),
-    gs_SetDrMd(void), gs_WaitTOF(void), gs_SetABPenDrMd(void);
+    gs_SetDrMd(void), gs_WaitTOF(void), gs_SetABPenDrMd(void),
+    gs_EraseRect(void), gs_SetWriteMask(void), gs_SetRGB4(void), gs_LoadRGB4(void), gs_GetRGB4(void),
+    gs_ObtainBestPenA(void), gs_FindColor(void), gs_ReleasePen(void), gs_TextExtent(void), gs_GetBitMapAttr(void);
 static const u16 gfx_lvo[] = {
     ZL_graphics_TextLength, ZL_graphics_Text, ZL_graphics_SetFont, ZL_graphics_OpenFont, ZL_graphics_CloseFont,
     ZL_graphics_AskFont, ZL_graphics_InitRastPort, ZL_graphics_InitBitMap, ZL_graphics_SetRast, ZL_graphics_Move,
     ZL_graphics_Draw, ZL_graphics_PolyDraw, ZL_graphics_RectFill, ZL_graphics_ReadPixel, ZL_graphics_WritePixel,
-    ZL_graphics_SetAPen, ZL_graphics_SetBPen, ZL_graphics_SetDrMd, ZL_graphics_WaitTOF, 894 };  /* SetABPenDrMd: V39 */
+    ZL_graphics_SetAPen, ZL_graphics_SetBPen, ZL_graphics_SetDrMd, ZL_graphics_WaitTOF, 894,
+    810, 984, 288, 192, 582, 840, 1008, 948, 690, 960 };  /* SetABPenDrMd: V39 */
 static void (*const gfx_fn[])(void) = {
     gs_TextLength, gs_Text, gs_SetFont, gs_OpenFont, gs_CloseFont, gs_AskFont, gs_InitRastPort, gs_InitBitMap,
     gs_SetRast, gs_Move, gs_Draw, gs_PolyDraw, gs_RectFill, gs_ReadPixel, gs_WritePixel, gs_SetAPen, gs_SetBPen,
-    gs_SetDrMd, gs_WaitTOF, gs_SetABPenDrMd };
+    gs_SetDrMd, gs_WaitTOF, gs_SetABPenDrMd,
+    gs_EraseRect, gs_SetWriteMask, gs_SetRGB4, gs_LoadRGB4, gs_GetRGB4, gs_ObtainBestPenA, gs_FindColor, gs_ReleasePen,
+    gs_TextExtent, gs_GetBitMapAttr };
 extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs_ModifyIDCMP(void),
     gs_OpenWindow(void), gs_SetWindowTitles(void), gs_SizeWindow(void), gs_WindowLimits(void), gs_BeginRefresh(void),
     gs_EndRefresh(void), gs_ActivateWindow(void), gs_RefreshWindowFrame(void), gs_ChangeWindowBox(void),
     gs_LockPubScreen(void), gs_UnlockPubScreen(void), gs_OpenWindowTagList(void), gs_GetScreenDrawInfo(void),
-    gs_FreeScreenDrawInfo(void);
+    gs_FreeScreenDrawInfo(void),
+    gs_AddGadget(void), gs_AddGList(void), gs_RemoveGadget(void), gs_RemoveGList(void), gs_RefreshGadgets(void),
+    gs_RefreshGList(void), gs_OnGadget(void), gs_OffGadget(void), gs_ActivateGadget(void), gs_NewModifyProp(void),
+    gs_DrawBorder(void), gs_DrawImage(void), gs_PrintIText(void), gs_IntuiTextLength(void), gs_SetMenuStrip(void),
+    gs_ResetMenuStrip(void), gs_ClearMenuStrip(void), gs_OnMenu(void), gs_OffMenu(void), gs_ItemAddress(void),
+    gs_EasyRequestArgs(void), gs_BuildEasyRequestArgs(void), gs_SysReqHandler(void), gs_FreeSysRequest(void),
+    gs_AutoRequest(void), gs_ReportMouse(void), gs_MoveWindow(void), gs_WindowToFront(void), gs_WindowToBack(void),
+    gs_SetPointer(void), gs_ClearPointer(void), gs_AllocRemember(void), gs_FreeRemember(void), gs_ModifyProp(void);
 static const u16 int_lvo[] = {
     ZL_intuition_CloseWindow, ZL_intuition_CurrentTime, ZL_intuition_DisplayBeep, ZL_intuition_ModifyIDCMP,
     ZL_intuition_OpenWindow, ZL_intuition_SetWindowTitles, ZL_intuition_SizeWindow, ZL_intuition_WindowLimits,
     ZL_intuition_BeginRefresh, ZL_intuition_EndRefresh, ZL_intuition_ActivateWindow, ZL_intuition_RefreshWindowFrame,
     ZL_intuition_ChangeWindowBox, ZL_intuition_LockPubScreen, ZL_intuition_UnlockPubScreen,
-    ZL_intuition_OpenWindowTagList, ZL_intuition_GetScreenDrawInfo, ZL_intuition_FreeScreenDrawInfo };
+    ZL_intuition_OpenWindowTagList, ZL_intuition_GetScreenDrawInfo, ZL_intuition_FreeScreenDrawInfo,
+    42, 438, 228, 444, 222, 432, 186, 174, 462, 468, 108, 114, 216, 330, 264, 702, 54, 192, 180, 144, 588, 594, 600,
+    372, 348, 234, 168, 312, 306, 270, 60, 396, 408, 156 };
 static void (*const int_fn[])(void) = {
     gs_CloseWindow, gs_CurrentTime, gs_DisplayBeep, gs_ModifyIDCMP, gs_OpenWindow, gs_SetWindowTitles, gs_SizeWindow,
     gs_WindowLimits, gs_BeginRefresh, gs_EndRefresh, gs_ActivateWindow, gs_RefreshWindowFrame, gs_ChangeWindowBox,
-    gs_LockPubScreen, gs_UnlockPubScreen, gs_OpenWindowTagList, gs_GetScreenDrawInfo, gs_FreeScreenDrawInfo };
+    gs_LockPubScreen, gs_UnlockPubScreen, gs_OpenWindowTagList, gs_GetScreenDrawInfo, gs_FreeScreenDrawInfo,
+    gs_AddGadget, gs_AddGList, gs_RemoveGadget, gs_RemoveGList, gs_RefreshGadgets, gs_RefreshGList, gs_OnGadget,
+    gs_OffGadget, gs_ActivateGadget, gs_NewModifyProp, gs_DrawBorder, gs_DrawImage, gs_PrintIText, gs_IntuiTextLength,
+    gs_SetMenuStrip, gs_ResetMenuStrip, gs_ClearMenuStrip, gs_OnMenu, gs_OffMenu, gs_ItemAddress, gs_EasyRequestArgs,
+    gs_BuildEasyRequestArgs, gs_SysReqHandler, gs_FreeSysRequest, gs_AutoRequest, gs_ReportMouse, gs_MoveWindow,
+    gs_WindowToFront, gs_WindowToBack, gs_SetPointer, gs_ClearPointer, gs_AllocRemember, gs_FreeRemember, gs_ModifyProp
+    };
+extern void gs_CreateGadgetA(void), gs_FreeGadgets(void), gs_GT_SetGadgetAttrsA(void), gs_CreateMenusA(void),
+    gs_FreeMenus(void), gs_LayoutMenuItemsA(void), gs_LayoutMenusA(void), gs_GT_GetIMsg(void),
+    gs_GT_ReplyIMsg(void), gs_GT_RefreshWindow(void), gs_GT_BeginRefresh(void), gs_GT_EndRefresh(void),
+    gs_GT_FilterIMsg(void), gs_GT_PostFilterIMsg(void), gs_CreateContext(void), gs_DrawBevelBoxA(void),
+    gs_GetVisualInfoA(void), gs_FreeVisualInfo(void), gs_GT_GetGadgetAttrsA(void);
+static const u16 gt_lvo[] = { 30, 36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102, 108, 114, 120, 126, 132, 174 };
+static void (*const gt_fn[])(void) = { gs_CreateGadgetA, gs_FreeGadgets, gs_GT_SetGadgetAttrsA, gs_CreateMenusA,
+    gs_FreeMenus, gs_LayoutMenuItemsA, gs_LayoutMenusA, gs_GT_GetIMsg,
+    gs_GT_ReplyIMsg, gs_GT_RefreshWindow, gs_GT_BeginRefresh, gs_GT_EndRefresh,
+    gs_GT_FilterIMsg, gs_GT_PostFilterIMsg, gs_CreateContext, gs_DrawBevelBoxA,
+    gs_GetVisualInfoA, gs_FreeVisualInfo, gs_GT_GetGadgetAttrsA };
+extern void gs_TBeginIO(void), gs_TAbortIO(void), gs_TAddTime(void), gs_TSubTime(void), gs_TCmpTime(void),
+    gs_TReadEClock(void), gs_TGetSysTime(void);
+static const u16 tim_lvo[] = { 30, 36, 42, 48, 54, 60, 66 };
+static void (*const tim_fn[])(void) = { gs_TBeginIO, gs_TAbortIO, gs_TAddTime, gs_TSubTime, gs_TCmpTime,
+    gs_TReadEClock, gs_TGetSysTime };
 _Static_assert(sizeof exec_lvo / 2 == sizeof exec_fn / sizeof exec_fn[0], "exec's table");
+_Static_assert(sizeof gt_lvo / 2 == sizeof gt_fn / sizeof gt_fn[0], "gadtools' table");
+_Static_assert(sizeof tim_lvo / 2 == sizeof tim_fn / sizeof tim_fn[0], "timer's table");
 _Static_assert(sizeof dos_lvo / 2 == sizeof dos_fn / sizeof dos_fn[0], "dos's table");
 _Static_assert(sizeof gfx_lvo / 2 == sizeof gfx_fn / sizeof gfx_fn[0], "graphics' table");
 _Static_assert(sizeof int_lvo / 2 == sizeof int_fn / sizeof int_fn[0], "intuition's table");
@@ -171,15 +229,15 @@ u32 g_OpenLibrary(const char *name, u32 ver)
 {
     if (!name)
         return 0;
-    for (int i = 0; i < G_NLIB; i++)
+    for (int i = 0; i < G_NLIB - 1; i++)        /* (the last is timer.device: OpenDevice's) */
         if (name_is(name, libname[i])) {
             if (ver > 40)
                 return 0;
             P16(G.lib[i], ZO_Library_lib_OpenCnt)++;
             return (u32)G.lib[i];
         }
-    static const char *const later[] = { "utility.library", "gadtools.library", "asl.library", "diskfont.library",
-                                         "layers.library", "icon.library", "workbench.library", "locale.library" };
+    static const char *const later[] = { "asl.library", "diskfont.library", "layers.library", "icon.library",
+                                         "workbench.library", "locale.library", "keymap.library", "iffparse.library" };
     for (u32 i = 0; i < sizeof later / sizeof later[0]; i++)
         if (name_is(name, later[i]) && !said_lib[i]++)
             gx_say("%s is not in guest mode yet (opened as missing)", later[i]);
@@ -222,7 +280,20 @@ static void bases(void)
     G.gfx = base_new(libname[2], 150, ZO_GfxBase_SIZEOF, gfx_lvo, gfx_fn, sizeof gfx_lvo / 2);
     G.intui = base_new(libname[3], 140, ZO_IntuitionBase_SIZEOF, int_lvo, int_fn, sizeof int_lvo / 2);
     G.lib[0] = G.exec, G.lib[1] = G.dos, G.lib[2] = G.gfx, G.lib[3] = G.intui;
-    for (int i = 0; i < G_NLIB; i++)
+    /* step (b) (13.3): utility, gadtools, the six math libraries (shared with take-over: butil.c, bmath.c, zlibx.i),
+     * timer.device */
+    extern const u16 zu_ut_lvo[], zu_ut_n;
+    extern void (*const zu_ut_fn[])(void);
+    struct zb_mlib { const char *name; u16 slots; const u16 *lvo; void (*const *fn)(void); u16 n; };
+    extern const struct zb_mlib zb_mlibs[6];
+    extern u8 *gx_timer;
+    G.lib[4] = base_new(libname[4], 45, 64, zu_ut_lvo, zu_ut_fn, zu_ut_n);
+    G.lib[5] = base_new(libname[5], 29, 64, gt_lvo, gt_fn, sizeof gt_lvo / 2);
+    for (int i = 0; i < 6; i++)
+        G.lib[6 + i] = base_new(libname[6 + i], zb_mlibs[i].slots, 64, zb_mlibs[i].lvo, zb_mlibs[i].fn, zb_mlibs[i].n);
+    G.lib[12] = gx_timer = base_new(libname[12], 11, 64, tim_lvo, tim_fn, sizeof tim_lvo / 2);
+    P8(gx_timer, ZO_Node_ln_Type) = NT_DEVICE;
+    for (int i = 0; i < G_NLIB - 1; i++)
         c_AddTail((struct zlist *)(G.exec + ZO_ExecBase_LibList), (struct znode *)G.lib[i]);
     /* graphics: topaz 8 its default font, on its font list */
     u8 *tf = zd_topaz_make((u8 *)gx_alloc(ZD_TOPAZ_BYTES, MEMF_PUBLIC | MEMF_CLEAR));
@@ -373,6 +444,8 @@ int main(int argc, char **argv)
     G.attn = (u32)attn;
     P16(G.exec, ZO_ExecBase_AttnFlags) = (u16)attn;
     G.fpu = (attn & 0x70) != 0;
+    extern u8 zm_fpu;                   /* bfpu.S: the math libraries on the FPU when there is one (13.3) */
+    zm_fpu = (u8)G.fpu;
     signals();
     gx_dos_init();
     gx_intui_init();

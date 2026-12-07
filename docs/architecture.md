@@ -635,6 +635,10 @@ needs its x bit) and reads its header; two kinds start another program instead o
   sigframe` and the vector) instead of killing it, zdb's breakpoints excepted; accepts its user stack pointer in any of
   its regions (its tasks' stacks); (K3) on a machine with an FPU saves its FPU state when it leaves the CPU, resets the
   FPU, and restores it when it comes back (`kernel/gfpu.S`). Every other process: one test of each at a switch.
+  A guest's windows are `WK_GUEST` windows: no frame of the server's; the guest's own title bar, size corner and depth
+  gadget reach the server as `DPY_WIN_SET` `WS_FRAME` while it holds the left button (the server's drag, or front/back
+  by the order at the press), `WS_FLAGS` sets `WF_MOTION` and `WF_RMB` (its own right button: zdesk's menus not
+  opened from it), and `EV_MOVED` tells it its new place (D57 step (b), docs/d57-zine-guest.md 13.2).
 - **A script** (the bytes `#!`, DESIGN D53, docs/d53-shebang.md): its first 128 bytes are read into a block of the
   kernel heap (zeros after a shorter file) and `shebang_parse` (`kernel/shebang.h`) cuts the first line: the
   interpreter's path and at most one argument (the rest of the line, its inner spaces kept, the ones at its end cut). A
@@ -1881,7 +1885,10 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   outline on 68020/030, the whole window on 68040/060 by exec's AttnFlags through `ZINE_INFO`), keeps nine workspaces
   (`DPY_WM_HIDE` with `HIDE_WORKSPACE`), grabs its keys (`DPY_WM_GRAB`, `/etc/zdesk/keys`), and runs the bar (a
   frameless `WK_BAR` window), the desktop (`WK_DESKTOP`) and the About window. A program's menus reach the bar through
-  the server (`DPY_MENU`, `DPY_WM_MENUGET`, a pick back as `EV_MENU`); a menu held with the right button takes the
+  the server (`DPY_MENU`, `DPY_WM_MENUGET`, a pick back as `EV_MENU`; since D57 step (b) the text may carry disabled
+  items, check marks, separators, shortcuts and sub-items in the bytes `MNU_*` 1-6, up to `DPY_MENUBIG` 4,096 bytes,
+  and a sub-item comes back in `EV_MENU`'s high byte; a sub-menu is a second `WK_BAR` window); a menu held with the
+  right button takes the
   pointer (`DPY_WM_PGRAB`); `DPY_WM_MOUSE` passes zdesk's mouse acceleration (its file `mouse`) to the kernel's
   `CON_MOUSE`. A frame press that the manager answers after the button is up still drags: the server
   keeps the last press on a frame and runs the drag from it. Leaving zdesk sends SIGTERM to the desktop's programs;

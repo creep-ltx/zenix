@@ -264,10 +264,27 @@ static void nocase(char *path)
 
 /* an Amiga name as a Zenix path: "NAME:rest" through the assigns (each folder of NAME in turn, the first that holds
  * it), ":rest" on SYS:, a name without a volume relative to the current directory's lock (or Zenix's own) */
+static int path2(const char *a, char *out, u32 max);
 int gx_path(const char *a, char *out, u32 max)
 {
     if (!a)
         return -EINVAL;
+    char u[PMAX];                       /* AmigaDOS names are Latin-1, Zenix's UTF-8 (13.3) */
+    u32 n = 0;
+    for (const u8 *p = (const u8 *)a; *p; p++) {
+        if (n + 3 >= sizeof u)
+            return -ENAMETOOLONG;
+        if (*p >= 0x80) {
+            u[n++] = (char)(0xC0 | *p >> 6);
+            u[n++] = (char)(0x80 | (*p & 0x3F));
+        } else
+            u[n++] = (char)*p;
+    }
+    u[n] = 0;
+    return path2(u, out, max);
+}
+static int path2(const char *a, char *out, u32 max)
+{
     const char *c = strchr(a, ':');
     if (!c) {
         u8 *t = THIS;
@@ -327,8 +344,8 @@ u32 g_Open(const char *name, s32 mode)
     char p[PMAX];
     if (!name)
         return 0;
-    if (!strcmp(name, "*") || ieq(name, "CONSOLE:", 9))
-        return mode == MODE_OLDFILE ? gx_fh_new(0, 0) : gx_fh_new(1, 0);
+    if (!strcmp(name, "*") || ieq(name, "CONSOLE:", 9) || ieq(name, "CON:", 4) || ieq(name, "RAW:", 4))
+        return mode == MODE_OLDFILE ? gx_fh_new(0, 0) : gx_fh_new(1, 0);    /* the guest's terminal (13.3) */
     int r = gx_path(name, p, sizeof p);
     if (r < 0) {
         ioerr(r == -ENOENT ? ERROR_DIR_NOT_FOUND : ERROR_INVALID_COMPONENT_NAME);
@@ -474,6 +491,38 @@ u32 g_DateStamp(u32 *ds)
     return (u32)ds;
 }
 
+/* a Zenix name (UTF-8) into a FileInfoBlock as the BSTR-like Latin-1 name dos fills, a 0 after it */
+static void fib_name(u8 *fib, const char *b)
+{
+    u8 *o = fib + ZO_FileInfoBlock_fib_FileName + 1;
+    u32 n = 0;
+    for (const u8 *q = (const u8 *)b; *q && n < 106; q++) {
+        u32 c = *q;
+        if ((c & 0xE0) == 0xC0 && (q[1] & 0xC0) == 0x80) {
+            c = (c & 0x1F) << 6 | (q[1] & 0x3F);
+            q++;
+        } else if (c >= 0x80) {
+            while ((q[1] & 0xC0) == 0x80)
+                q++;
+            c = '?';
+        }
+        o[n++] = (u8)(c > 0xFF ? '?' : c);
+    }
+    o[n] = 0;
+    P8(fib, ZO_FileInfoBlock_fib_FileName) = (u8)n;
+}
+static void fib_fill(u8 *fib, const struct ustat *st)
+{
+    int dir = (st->mode & S_IFMT) == S_IFDIR;
+    P32(fib, ZO_FileInfoBlock_fib_DirEntryType) = dir ? 2 : (u32)-3;
+    P32(fib, ZO_FileInfoBlock_fib_EntryType) = dir ? 2 : (u32)-3;
+    u32 prot = (st->mode & 0400 ? 0 : 8) | (st->mode & 0200 ? 0 : 5) | (st->mode & 0100 || !dir ? 0 : 2);
+    P32(fib, ZO_FileInfoBlock_fib_Protection) = prot;
+    P32(fib, ZO_FileInfoBlock_fib_Size) = st->size;
+    P32(fib, ZO_FileInfoBlock_fib_NumBlocks) = (st->size + 511) / 512;
+    datestamp((u32 *)(fib + ZO_FileInfoBlock_fib_Date), st->mtime);
+    P8(fib, ZO_FileInfoBlock_fib_Comment) = 0;
+}
 u32 g_Examine(u32 lk, u8 *fib)
 {
     const char *p = lk ? (const char *)((lk << 2) + ZO_FileLock_SIZEOF) : ".";
@@ -484,13 +533,11 @@ u32 g_Examine(u32 lk, u8 *fib)
     }
     zmemset(fib, 0, ZO_FileInfoBlock_SIZEOF);
     int dir = (st.mode & S_IFMT) == S_IFDIR;
-    P32(fib, ZO_FileInfoBlock_fib_DiskKey) = st.ino;
+    P32(fib, ZO_FileInfoBlock_fib_DiskKey) = 0;       /* (ExNext's place in the directory: its private field) */
     P32(fib, ZO_FileInfoBlock_fib_DirEntryType) = dir ? 2 : (u32)-3;
     P32(fib, ZO_FileInfoBlock_fib_EntryType) = dir ? 2 : (u32)-3;
     const char *b = strrchr(p, '/') ? strrchr(p, '/') + 1 : p;
-    u32 n = strlen(b) < 106 ? strlen(b) : 106;
-    P8(fib, ZO_FileInfoBlock_fib_FileName) = (u8)n;     /* a BSTR-like name and a 0 after it, as dos fills it */
-    memcpy(fib + ZO_FileInfoBlock_fib_FileName + 1, b, n);
+    fib_name(fib, b);
     /* the RWED bits are set when NOT allowed (AmigaOS's protection), from the owner's Unix bits */
     u32 prot = (st.mode & 0400 ? 0 : 8) | (st.mode & 0200 ? 0 : 5) | (st.mode & 0100 || !dir ? 0 : 2);
     P32(fib, ZO_FileInfoBlock_fib_Protection) = prot;
@@ -526,10 +573,56 @@ u32 g_FPutC(u32 fh, u32 c)
     char ch = (char)c;
     return c_Write(fh, &ch, 1) == 1 ? (c & 0xFF) : (u32)-1;
 }
+#define FH_UNGET 0x10000u                /* fh_Arg2: a character UnGetC put back, + 1, in the bits above */
 s32 g_FGetC(u32 fh)
 {
     u8 ch;
+    if (fh && (P32(fh << 2, ZO_FileHandle_fh_Arg2) & ~0xFFFFu)) {
+        u32 a = P32(fh << 2, ZO_FileHandle_fh_Arg2);
+        P32(fh << 2, ZO_FileHandle_fh_Arg2) = a & 0xFFFFu;
+        return (s32)(a >> 16) - 1;
+    }
     return g_Read(fh, (char *)&ch, 1) == 1 ? ch : -1;
+}
+/* UnGetC(fh d1, character d2) (-318): one character back (-1: the last one read again: not kept, refused) */
+s32 g_UnGetC(u32 fh, s32 c)
+{
+    if (!fh || c < 0)
+        return 0;
+    P32(fh << 2, ZO_FileHandle_fh_Arg2) = (P32(fh << 2, ZO_FileHandle_fh_Arg2) & 0xFFFFu) | ((u32)(c & 0xFF) + 1) << 16;
+    return c ? c : 1;
+}
+/* FGets(fh d1, buf d2, len d3) (-336): a line (its newline kept), 0 at the end */
+u32 g_FGets(u32 fh, char *b, u32 len)
+{
+    u32 n = 0;
+    if (!b || len < 2)
+        return 0;
+    while (n + 1 < len) {
+        s32 c = g_FGetC(fh);
+        if (c < 0)
+            break;
+        b[n++] = (char)c;
+        if (c == '\n')
+            break;
+    }
+    b[n] = 0;
+    return n ? (u32)b : 0;
+}
+/* FRead(fh d1, block d2, blocklen d3, number d4) (-324), FWrite (-330): whole blocks */
+u32 g_FRead(u32 fh, char *b, u32 bl, u32 n)
+{
+    if (!bl)
+        return 0;
+    s32 r = g_Read(fh, b, (s32)(bl * n));
+    return r < 0 ? 0 : (u32)r / bl;
+}
+u32 g_FWrite(u32 fh, const char *b, u32 bl, u32 n)
+{
+    if (!bl)
+        return 0;
+    u32 r = c_Write(fh, b, (s32)(bl * n));
+    return r == (u32)-1 ? 0 : r / bl;
 }
 u32 g_Flush(u32 fh) { (void)fh; return 1; }
 
@@ -654,4 +747,436 @@ u32 g_CreateNewProc(const u32 *tags)
     extern void gx_resched(void);
     gx_resched();
     return (u32)pr;
+}
+
+/* ---- the rest of dos (13.3) ---- */
+static const char *lk_path(u32 lk) { return lk ? (const char *)((lk << 2) + ZO_FileLock_SIZEOF) : "."; }
+
+/* ExNext(lock d1, fib d2) (-108): the directory's next entry after the fib's place (its DiskKey) */
+u32 g_ExNext(u32 lk, u8 *fib)
+{
+    const char *dir = lk_path(lk);
+    if (!fib) {
+        ioerr(ERROR_OBJECT_NOT_FOUND);
+        return 0;
+    }
+    int fd = sys_open(dir, O_RDONLY);
+    if (fd < 0) {
+        ioerr(ERROR_OBJECT_WRONG_TYPE);
+        return 0;
+    }
+    struct udirent d;
+    u32 want = P32(fib, ZO_FileInfoBlock_fib_DiskKey), k = 0;
+    int got = 0;
+    while (sys_readdir(fd, &d) > 0) {
+        if (!strcmp(d.name, ".") || !strcmp(d.name, ".."))
+            continue;
+        if (k++ == want) {
+            got = 1;
+            break;
+        }
+    }
+    sys_close(fd);
+    if (!got) {
+        ioerr(232);                     /* ERROR_NO_MORE_ENTRIES */
+        return 0;
+    }
+    char p[PMAX];
+    struct ustat st;
+    snprintf(p, sizeof p, "%s/%s", dir, d.name);
+    if (sys_lstat(p, &st) < 0)
+        memset(&st, 0, sizeof st);
+    fib_fill(fib, &st);
+    fib_name(fib, d.name);
+    P32(fib, ZO_FileInfoBlock_fib_DiskKey) = want + 1;
+    return 1;
+}
+/* ExamineFH(fh d1, fib d2) (-390) */
+u32 g_ExamineFH(u32 fh, u8 *fib)
+{
+    struct ustat st;
+    if (!fh || !fib || sys_fstat(fd_of(fh), &st) < 0) {
+        ioerr(ERROR_OBJECT_NOT_FOUND);
+        return 0;
+    }
+    zmemset(fib, 0, ZO_FileInfoBlock_SIZEOF);
+    fib_fill(fib, &st);
+    fib_name(fib, "");
+    return 1;
+}
+/* ParentDir(lock d1) (-210): the folder above, 0 at the top */
+u32 g_ParentDir(u32 lk)
+{
+    char p[PMAX];
+    snprintf(p, sizeof p, "%s", lk_path(lk));
+    char *s = strrchr(p, '/');
+    if (!strcmp(p, "/") || !strcmp(p, ".")) {
+        if (!strcmp(p, "."))
+            snprintf(p, sizeof p, "..");
+        else
+            return 0;
+    } else if (s)
+        *s = 0, s == p ? strcpy(p, "/") : 0;
+    else
+        strcpy(p, ".");
+    return lock_new(p, SHARED_LOCK);
+}
+/* NameFromLock(lock d1, buffer d2, len d3) (-402): the Amiga name: an assign's when the path is under one */
+u32 g_NameFromLock(u32 lk, char *buf, u32 len)
+{
+    const char *z = lk_path(lk);
+    char abs[PMAX];
+    if (z[0] != '/') {
+        if (sys_getcwd(abs, sizeof abs) < 0)
+            strcpy(abs, "/");
+        u32 n = strlen(abs);
+        if (strcmp(z, ".") && n + 1 + strlen(z) < sizeof abs)
+            snprintf(abs + n, sizeof abs - n, "%s%s", n > 1 ? "/" : "", z);
+        z = abs;
+    }
+    const char *best = "Zenix", *rest = z + 1;
+    u32 bl = 0;
+    for (int i = 0; i < NASSIGN; i++) {
+        if (!as[i].name[0] || !strcmp(as[i].name, "Zenix"))
+            continue;
+        u32 l = strlen(as[i].dir[0]);
+        if (l > bl && !strncmp(z, as[i].dir[0], l) && (z[l] == 0 || z[l] == '/')) {
+            best = as[i].name, rest = z + l + (z[l] == '/'), bl = l;
+        }
+    }
+    if (!buf || (u32)snprintf(buf, len, "%s:%s", best, rest) >= len) {
+        ioerr(212);
+        return 0;
+    }
+    return (u32)-1;
+}
+static u32 fail(int r) { ioerr(dos_err(r)); return 0; }
+/* CreateDir(name d1) (-120): an exclusive lock on the new folder */
+u32 g_CreateDir(const char *name)
+{
+    char p[PMAX];
+    int r = gx_path(name, p, sizeof p);
+    if (r < 0 || (r = sys_mkdir(p)) < 0)
+        return fail(r);
+    return lock_new(p, EXCLUSIVE_LOCK);
+}
+/* Rename(old d1, new d2) (-78) */
+u32 g_Rename(const char *a, const char *b)
+{
+    char p[PMAX], q[PMAX];
+    int r = gx_path(a, p, sizeof p);
+    if (r >= 0)
+        r = gx_path(b, q, sizeof q);
+    if (r >= 0)
+        r = sys_rename(p, q);
+    return r < 0 ? fail(r) : (u32)-1;
+}
+/* SetProtection(name d1, mask d2) (-186): the owner's read, write and execute from RWED (set: not allowed) */
+u32 g_SetProtection(const char *name, u32 m)
+{
+    char p[PMAX];
+    struct ustat st;
+    int r = gx_path(name, p, sizeof p);
+    if (r >= 0)
+        r = sys_stat(p, &st);
+    if (r >= 0) {
+        u32 mode = st.mode & 07777 & ~0700u;
+        mode |= (m & 8 ? 0 : 0400) | (m & 4 ? 0 : 0200) | (m & 2 ? 0 : 0100);
+        r = sys_chmod(p, mode);
+    }
+    return r < 0 ? fail(r) : (u32)-1;
+}
+/* SetComment(name d1, comment d2) (-180): accepted, kept nowhere in this step (13.3) */
+u32 g_SetComment(const char *name, const char *c) { (void)name, (void)c; return (u32)-1; }
+/* Info(lock d1, infodata d2) (-114): InfoData {NumSoftErrors 0, UnitNumber 4, DiskState 8, NumBlocks 12,
+ * NumBlocksUsed 16, BytesPerBlock 20, DiskType 24, VolumeNode 28, InUse 32} */
+u32 g_Info(u32 lk, u32 *id)
+{
+    struct ustatfs f;
+    (void)lk;
+    if (!id || sys_statfs(&f) < 0)
+        return 0;
+    zmemset(id, 0, 36);
+    id[2] = 82;                         /* ID_VALIDATED */
+    id[3] = f.blocks, id[4] = f.blocks - f.bfree, id[5] = f.bsize;
+    id[6] = 0x444F5301;                 /* "DOS\1" */
+    return (u32)-1;
+}
+u32 g_IsFileSystem(const char *n) { char p[PMAX]; return gx_path(n, p, sizeof p) >= 0 ? (u32)-1 : 0; }
+/* GetProgramDir (-600): a lock on PROGDIR: (the guest keeps it: never UnLock it, as the autodoc says) */
+u32 g_GetProgramDir(void)
+{
+    static u32 pd;
+    if (!pd)
+        pd = lock_new(progdir, SHARED_LOCK);
+    return pd;
+}
+u32 g_GetCurrentDirName(char *buf, s32 len) { return g_NameFromLock(P32(THIS, ZO_Process_pr_CurrentDir), buf, (u32)len); }
+u32 g_SetCurrentDirName(const char *n) { (void)n; return (u32)-1; }
+
+/* ---- variables (13.3): ENV: files, and GVF_LOCAL_ONLY ones in memory ---- */
+#define GVF_LOCAL_ONLY 0x200
+#define GVF_GLOBAL_ONLY 0x100
+#define NLVAR 16
+static struct { char name[32]; char *val; u32 len; } lvar[NLVAR];
+static int lvar_at(const char *n)
+{
+    for (int i = 0; i < NLVAR; i++)
+        if (lvar[i].val && strlen(lvar[i].name) == strlen(n) && ieq(lvar[i].name, n, strlen(n)))
+            return i;
+    return -1;
+}
+/* GetVar(name d1, buffer d2, size d3, flags d4) (-906): the length, -1 when there is none */
+s32 g_GetVar(const char *name, char *buf, s32 size, u32 fl)
+{
+    if (!name || !buf || size < 1) {
+        ioerr(205);
+        return -1;
+    }
+    int i = (fl & GVF_GLOBAL_ONLY) ? -1 : lvar_at(name);
+    if (i >= 0) {
+        u32 n = lvar[i].len < (u32)size - 1 ? lvar[i].len : (u32)size - 1;
+        memcpy(buf, lvar[i].val, n);
+        buf[n] = 0;
+        return (s32)n;
+    }
+    if (fl & GVF_LOCAL_ONLY) {
+        ioerr(205);
+        return -1;
+    }
+    char p[PMAX], a[PMAX];
+    snprintf(a, sizeof a, "ENV:%s", name);
+    int fd = gx_path(a, p, sizeof p) >= 0 ? sys_open(p, O_RDONLY) : -1;
+    if (fd < 0) {
+        ioerr(205);
+        return -1;
+    }
+    int r = sys_read(fd, buf, (u32)size - 1);
+    sys_close(fd);
+    if (r < 0)
+        r = 0;
+    if (!(fl & 0x400) && r > 0 && buf[r - 1] == '\n')     /* GVF_BINARY_VAR 0x400 keeps the newline */
+        r--;
+    buf[r] = 0;
+    return r;
+}
+/* SetVar(name d1, buffer d2, size d3, flags d4) (-900): a local one in memory, else ENV:'s file */
+u32 g_SetVar(const char *name, const char *buf, s32 size, u32 fl)
+{
+    if (!name || !buf)
+        return 0;
+    u32 n = size < 0 ? strlen(buf) : (u32)size;
+    if (fl & GVF_LOCAL_ONLY) {
+        int i = lvar_at(name);
+        for (int k = 0; i < 0 && k < NLVAR; k++)
+            if (!lvar[k].val)
+                i = k;
+        if (i < 0 || strlen(name) >= 32)
+            return 0;
+        char *v = (char *)gx_alloc(n + 1, MEMF_PUBLIC);
+        if (!v)
+            return 0;
+        if (lvar[i].val)
+            zx_FreeMem((u32)lvar[i].val, lvar[i].len + 1);
+        memcpy(v, buf, n);
+        v[n] = 0;
+        strcpy(lvar[i].name, name);
+        lvar[i].val = v, lvar[i].len = n;
+        return (u32)-1;
+    }
+    char p[PMAX], a[PMAX];
+    snprintf(a, sizeof a, "ENV:%s", name);
+    int r = gx_path(a, p, sizeof p), fd = r >= 0 ? sys_open(p, O_WRONLY | O_CREAT | O_TRUNC) : r;
+    if (fd < 0)
+        return fail(fd);
+    r = sys_write(fd, buf, n);
+    sys_close(fd);
+    return r == (int)n ? (u32)-1 : 0;
+}
+u32 g_DeleteVar(const char *name, u32 fl)
+{
+    if (!name)
+        return 0;
+    int i = lvar_at(name);
+    if (i >= 0 && !(fl & GVF_GLOBAL_ONLY)) {
+        zx_FreeMem((u32)lvar[i].val, lvar[i].len + 1);
+        lvar[i].val = 0;
+        return (u32)-1;
+    }
+    char p[PMAX], a[PMAX];
+    snprintf(a, sizeof a, "ENV:%s", name);
+    return gx_path(a, p, sizeof p) >= 0 && sys_unlink(p) >= 0 ? (u32)-1 : 0;
+}
+
+/* ---- patterns (13.3): ParsePattern keeps the pattern as it is (a leading 0 byte says "has wildcards");
+ * MatchPattern matches #? ? #x (a|b) ~x [a-z] % ' directly ---- */
+static u32 fold(u32 c, int nc) { return nc ? zu_up1(c) : c; }
+/* one item at p: whether it matches the one character c; *len its bytes in the pattern */
+static int item1(const u8 *p, u32 c, int nc, int *len)
+{
+    if (*p == '?') { *len = 1; return 1; }
+    if (*p == '\'' && p[1]) { *len = 2; return fold(p[1], nc) == fold(c, nc); }
+    if (*p == '[') {
+        const u8 *q = p + 1;
+        int neg = *q == '~', ok = 0;
+        if (neg) q++;
+        for (; *q && *q != ']'; q++) {
+            if (q[1] == '-' && q[2] && q[2] != ']') {
+                if (fold(c, nc) >= fold(q[0], nc) && fold(c, nc) <= fold(q[2], nc)) ok = 1;
+                q += 2;
+            } else if (fold(*q, nc) == fold(c, nc))
+                ok = 1;
+        }
+        *len = (int)(q - p) + (*q == ']');
+        return ok != neg;
+    }
+    *len = 1;
+    return fold(*p, nc) == fold(c, nc);
+}
+static const u8 *group_end(const u8 *p, const u8 *pe)  /* the ')' closing the '(' at p, or pe */
+{
+    int d = 0;
+    for (; p < pe; p++) {
+        if (*p == '\'' && p + 1 < pe) { p++; continue; }
+        if (*p == '(') d++;
+        else if (*p == ')' && --d == 0) return p;
+    }
+    return pe;
+}
+static int pm(const u8 *p, const u8 *pe, const u8 *s, const u8 *se, int nc, int depth);
+/* [s, se) is zero or more matches of the item [q, qe) */
+static int rep(const u8 *q, const u8 *qe, const u8 *s, const u8 *se, int nc, int depth)
+{
+    if (s == se)
+        return 1;
+    for (const u8 *k = s + 1; k <= se; k++)
+        if (pm(q, qe, s, k, nc, depth + 1) && rep(q, qe, k, se, nc, depth + 1))
+            return 1;
+    return 0;
+}
+/* the pattern [p, pe) matches the whole string [s, se): #? ? #x (a|b) ~x [a-z] % 'x (the AmigaDOS manual's tokens) */
+static int pm(const u8 *p, const u8 *pe, const u8 *s, const u8 *se, int nc, int depth)
+{
+    if (depth > 64)
+        return 0;
+    while (p < pe) {
+        if (*p == '%') { p++; continue; }
+        if (*p == '~')
+            return !pm(p + 1, pe, s, se, nc, depth + 1);
+        if (*p == '(') {
+            const u8 *e = group_end(p, pe), *rest = e < pe ? e + 1 : pe, *a = p + 1;
+            for (;;) {
+                const u8 *ae = a;
+                int d = 0;
+                for (; ae < e && !(d == 0 && *ae == '|'); ae++) {
+                    if (*ae == '\'' && ae + 1 < e) { ae++; continue; }
+                    if (*ae == '(') d++;
+                    if (*ae == ')') d--;
+                }
+                for (const u8 *k = s; k <= se; k++)
+                    if (pm(a, ae, s, k, nc, depth + 1) && pm(rest, pe, k, se, nc, depth + 1))
+                        return 1;
+                if (ae >= e)
+                    return 0;
+                a = ae + 1;
+            }
+        }
+        if (*p == '#' && p + 1 < pe) {
+            const u8 *q = p + 1, *qe;
+            if (*q == '(') {
+                qe = group_end(q, pe);
+                qe = qe < pe ? qe + 1 : pe;
+            } else {
+                int len;
+                item1(q, 'a', nc, &len);
+                qe = q + len;
+            }
+            for (const u8 *k = s; k <= se; k++)
+                if (rep(q, qe, s, k, nc, depth + 1) && pm(qe, pe, k, se, nc, depth + 1))
+                    return 1;
+            return 0;
+        }
+        int len;
+        if (s >= se || !item1(p, *s, nc, &len))
+            return 0;
+        p += len, s++;
+    }
+    return s == se;
+}
+static s32 parse(const char *pat, char *buf, s32 len)
+{
+    if (!pat || !buf || len < 2)
+        return -1;
+    u32 n = strlen(pat);
+    if ((s32)n + 2 > len)
+        return -1;
+    int wild = 0;
+    for (const char *q = pat; *q; q++)
+        if (strchr("#?()|~[%", *q))
+            wild = 1;
+    buf[0] = (char)(wild ? 1 : 2);      /* (a byte of ours first: the program never reads the token) */
+    memcpy(buf + 1, pat, n + 1);
+    return wild;
+}
+s32 g_ParsePattern(const char *p, char *b, s32 l) { return parse(p, b, l); }
+s32 g_ParsePatternNoCase(const char *p, char *b, s32 l) { return parse(p, b, l); }
+u32 g_MatchPattern(const char *pat, const char *s)
+{
+    if (!pat || !s)
+        return 0;
+    return pm((const u8 *)pat + 1, (const u8 *)pat + 1 + strlen(pat + 1), (const u8 *)s, (const u8 *)s + strlen(s), 0, 0) ? (u32)-1 : 0;
+}
+u32 g_MatchPatternNoCase(const char *pat, const char *s)
+{
+    if (!pat || !s)
+        return 0;
+    return pm((const u8 *)pat + 1, (const u8 *)pat + 1 + strlen(pat + 1), (const u8 *)s, (const u8 *)s + strlen(s), 1, 0) ? (u32)-1 : 0;
+}
+
+/* ---- ReadArgs and friends (bargs.c, shared with take-over): IoErr and the arguments of the running process ---- */
+void zs_ioerr(zu32 e) { ioerr((u32)e); }
+const zu8 *zs_args(void) { u8 *t = THIS; return (const zu8 *)(is_proc(t) ? P32(t, ZO_Process_pr_Arguments) : 0); }
+/* FindArg(template d1, keyword d2) (-804): the item's number, -1 */
+s32 g_FindArg(const char *tmpl, const char *kw)
+{
+    s32 k = 0;
+    u32 kl = kw ? strlen(kw) : 0;
+    for (const char *t = tmpl; t && *t; k++) {
+        for (;;) {
+            const char *e = t;
+            while (*e && *e != '=' && *e != '/' && *e != ',')
+                e++;
+            if ((u32)(e - t) == kl && ieq(t, kw, kl))
+                return k;
+            t = e;
+            if (*t != '=')
+                break;
+            t++;
+        }
+        while (*t && *t != ',')
+            t++;
+        if (*t == ',')
+            t++;
+    }
+    return -1;
+}
+/* StrToLong(string d1, value d2) (-816): the characters used, -1 if none */
+s32 g_StrToLong(const char *s, s32 *v)
+{
+    const char *p = s;
+    while (p && (*p == ' ' || *p == '\t'))
+        p++;
+    if (!p)
+        return -1;
+    int neg = *p == '-';
+    if (*p == '-' || *p == '+')
+        p++;
+    if (*p < '0' || *p > '9')
+        return -1;
+    s32 x = 0;
+    while (*p >= '0' && *p <= '9')
+        x = x * 10 + (*p++ - '0');
+    if (v)
+        *v = neg ? -x : x;
+    return (s32)(p - s);
 }

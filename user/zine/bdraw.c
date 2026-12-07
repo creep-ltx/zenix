@@ -334,3 +334,19 @@ s32 c_ReadPixel(u8 *rp, s32 x, s32 y)
     }
     return (s32)pen;
 }
+
+/* DrawBorder(rp a0, border a1, left d0, top d1) (-108): each Border (LeftEdge 0, TopEdge 2, FrontPen 4, DrawMode 6,
+ * Count 7, XY 8, NextBorder 12) drawn as Count - 1 lines through its XY pairs, offset by left/top and its own edges */
+void c_DrawBorder(u8 *rp, const u8 *b, s32 left, s32 top)
+{
+    if (!rp || !c_TypeOfMem((u32)rp))
+        return;
+    for (u32 k = 0; b && c_TypeOfMem((u32)b) && k < 256; k++, b = *(const u8 *const *)(b + 12)) {
+        const s16 *xy = *(const s16 *const *)(b + 8);
+        s32 x0 = (s16)left + *(const s16 *)b, y0 = (s16)top + *(const s16 *)(b + 2);
+        if (!xy || !c_TypeOfMem((u32)xy))
+            continue;
+        for (u32 i = 1; i < b[7]; i++)
+            zd_line(rp, x0 + xy[2 * i - 2], y0 + xy[2 * i - 1], x0 + xy[2 * i], y0 + xy[2 * i + 1], b[4], b[6]);
+    }
+}

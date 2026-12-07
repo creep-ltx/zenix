@@ -1,0 +1,1031 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* The guest runtime's gadtools.library (DESIGN D57, docs/d57-zine-guest.md 13.3): the twelve kinds made as real
+ * Intuition Gadgets with their state behind them, drawn in the classic look into the window's canvas, and answered
+ * by the runtime's input code with the messages GadTools gives after GT_GetIMsg (so GT_GetIMsg is GetMsg); its menus
+ * (CreateMenusA: Menu and MenuItem lists with IntuiTexts from a NewMenu array); bevel boxes and the visual info.
+ * Written from the RKRM's gadtools autodocs and Libraries manual and the NDK's names and numbers. */
+#include "guest.h"
+#include "../../display/display.h"
+
+#define GT_TB 0x80080000u
+#define GTCB_Checked (GT_TB + 4)
+#define GTLV_Top (GT_TB + 5)
+#define GTLV_Labels (GT_TB + 6)
+#define GTLV_ReadOnly (GT_TB + 7)
+#define GTLV_ScrollWidth (GT_TB + 8)
+#define GTMX_Labels (GT_TB + 9)
+#define GTMX_Active (GT_TB + 10)
+#define GTTX_Text (GT_TB + 11)
+#define GTTX_CopyText (GT_TB + 12)
+#define GTNM_Number (GT_TB + 13)
+#define GTCY_Labels (GT_TB + 14)
+#define GTCY_Active (GT_TB + 15)
+#define GTPA_Depth (GT_TB + 16)
+#define GTPA_Color (GT_TB + 17)
+#define GTPA_ColorOffset (GT_TB + 18)
+#define GTPA_IndicatorWidth (GT_TB + 19)
+#define GTPA_IndicatorHeight (GT_TB + 20)
+#define GTSC_Top (GT_TB + 21)
+#define GTSC_Total (GT_TB + 22)
+#define GTSC_Visible (GT_TB + 23)
+#define GTSL_Min (GT_TB + 38)
+#define GTSL_Max (GT_TB + 39)
+#define GTSL_Level (GT_TB + 40)
+#define GTSL_MaxLevelLen (GT_TB + 41)
+#define GTSL_LevelFormat (GT_TB + 42)
+#define GTSL_LevelPlace (GT_TB + 43)
+#define GTST_String (GT_TB + 45)
+#define GTST_MaxChars (GT_TB + 46)
+#define GTIN_Number (GT_TB + 47)
+#define GTIN_MaxChars (GT_TB + 48)
+#define GTBB_Recessed (GT_TB + 51)
+#define GTLV_ShowSelected (GT_TB + 53)
+#define GTLV_Selected (GT_TB + 54)
+#define GTTX_Border (GT_TB + 57)
+#define GTNM_Border (GT_TB + 58)
+#define GTSC_Arrows (GT_TB + 59)
+#define GTMX_Spacing (GT_TB + 61)
+#define GT_Underscore (GT_TB + 64)
+#define GTPA_NumColors (GT_TB + 70)
+#define GA_Disabled 0x8003000Eu
+#define GA_Immediate 0x80030015u
+#define GA_RelVerify 0x80030016u
+#define GA_TabCycle 0x80030024u
+#define PGA_Freedom 0x80031001u
+#define LORIENT_VERT 2
+
+enum { BUTTON = 1, CHECKBOX, INTEGER, LISTVIEW, MX, NUMBER, CYCLE, PALETTE, SCROLLER, SLIDER = 11, STRING, TEXT };
+#define PLACETEXT_LEFT 1
+#define PLACETEXT_RIGHT 2
+#define PLACETEXT_ABOVE 4
+#define PLACETEXT_BELOW 8
+#define PLACETEXT_IN 0x10
+#define NG_HIGHLABEL 0x20
+
+#define ZGT 0x5A475431u                 /* "ZGT1": behind a gadget made here */
+struct gtx {
+    u32 mark;
+    u8 kind, place, under, vert;        /* place: PLACETEXT_*; under: the underscore character or 0 */
+    u8 imm, rel, ro, showsel;
+    u8 arrows, border, depth, maxlen, lplace, part, n, pad;
+    s16 v, min, max, total, visible, off;    /* the state: checked/active/level/top/number/colour, the bounds */
+    s16 numcol;
+    const char *label;
+    const char **labels;                /* cycle, mx */
+    u8 *list;                           /* listview: a struct List of Nodes */
+    const char *text, *fmt;
+    u8 *si;                             /* string, integer: the StringInfo (and its buffers after it) */
+    s16 px;                             /* a dragged knob's offset under the pointer */
+};
+#define X(gad) ((struct gtx *)((u8 *)(gad) + GG_SIZEOF))
+int gt_is(const u8 *gad) { return gad && (P16(gad, GG_Type) & GTYP_GADTOOLS) && X(gad)->mark == ZGT; }
+
+#define SHINE (gx_pens[3])
+#define SHADOW (gx_pens[4])
+#define BGPEN (gx_pens[7])
+#define TEXTP (gx_pens[2])
+#define FILLP (gx_pens[5])
+#define HITEXT (gx_pens[8])
+
+static void fillr(u8 *rp, int pen, int x0, int y0, int x1, int y1)
+{
+    if (x1 < x0 || y1 < y0)
+        return;
+    P8(rp, RP_DrawMode) = 1;
+    c_SetAPen(rp, (u32)pen);
+    c_RectFill(rp, x0, y0, x1, y1);
+}
+static void text_at(u8 *rp, int x, int y, int pen, const char *t, int n, int under)
+{
+    P8(rp, RP_FgPen) = (u8)pen, P8(rp, RP_DrawMode) = 0;
+    int cx = x;
+    for (int i = 0; i < n; i++) {
+        if (under && t[i] == under && i + 1 < n) {      /* the next letter underlined: GadTools' keyboard hint */
+            zd_line(rp, cx, y + 8, cx + 7, y + 8, (u8)pen, 1);
+            continue;
+        }
+        c_Move(rp, (u32)cx, (u32)(y + 6));
+        c_Text(rp, (const u8 *)t + i, 1);
+        cx += 8;
+    }
+    P8(rp, RP_DrawMode) = 1;
+}
+static int text_w(const char *t, int under)
+{
+    int n = 0;
+    for (; t && *t; t++)
+        if (!(under && *t == under && t[1]))
+            n += 8;
+    return n;
+}
+/* a text centred in a box, cut to it */
+static void text_in(u8 *rp, int x, int y, int w, int h, int pen, const char *t, int under)
+{
+    if (!t)
+        return;
+    int n = (int)strlen(t), tw = text_w(t, under);
+    if (tw > w - 4) {
+        n = (w - 4) / 8;
+        tw = n * 8;
+    }
+    text_at(rp, x + (w - tw) / 2, y + (h - 8) / 2, pen, t, n, under);
+}
+
+/* the label (ng_GadgetText) where ng_Flags put it */
+static void label(struct gw *g, u8 *gad, int x, int y, int w, int h)
+{
+    struct gtx *t = X(gad);
+    if (!t->label || t->place == PLACETEXT_IN)
+        return;
+    u8 *rp = gx_rp(g);
+    int tw = text_w(t->label, t->under), lx, ly;
+    switch (t->place & 0x1F) {
+    case PLACETEXT_RIGHT: lx = x + w + 8, ly = y + (h - 8) / 2; break;
+    case PLACETEXT_ABOVE: lx = x + (w - tw) / 2, ly = y - 10; break;
+    case PLACETEXT_BELOW: lx = x + (w - tw) / 2, ly = y + h + 2; break;
+    default: lx = x - tw - 8, ly = y + (h - 8) / 2; break;
+    }
+    text_at(rp, lx, ly, t->place & NG_HIGHLABEL ? HITEXT : TEXTP, t->label, (int)strlen(t->label), t->under);
+    gx_dirty(g, lx, ly, lx + tw, ly + 10);
+}
+
+static void box(struct gw *g, u8 *gad, int *x, int *y, int *w, int *h) { gx_gad_box(g, gad, x, y, w, h); }
+
+/* ---- the knob of sliders, scrollers and the list view's scroller ---- */
+/* the track (the gadget without its arrows) and the knob in it, along the moving axis */
+static void track(struct gw *g, u8 *gad, int *tx, int *ty, int *tw, int *th)
+{
+    struct gtx *t = X(gad);
+    int x, y, w, h;
+    box(g, gad, &x, &y, &w, &h);
+    if (t->kind == LISTVIEW)            /* its scroller: the right 16 pixels, two arrows of 8 at the bottom */
+        x = x + w - 16, w = 16, h -= 16;
+    else if (t->arrows) {
+        if (t->vert)
+            h -= 2 * t->arrows;
+        else
+            w -= 2 * t->arrows;
+    }
+    *tx = x, *ty = y, *tw = w, *th = h;
+}
+static int range(struct gtx *t) { return t->kind == SLIDER ? t->max - t->min + 1 : t->total; }
+static int vis(struct gtx *t) { return t->kind == SLIDER ? 1 : t->visible; }
+static int topv(struct gtx *t) { return t->kind == SLIDER ? t->v - t->min : t->v; }
+static void knob(struct gw *g, u8 *gad, int *ko, int *ks, int *len)
+{
+    struct gtx *t = X(gad);
+    int tx, ty, tw, th, vert = t->vert || t->kind == LISTVIEW;
+    track(g, gad, &tx, &ty, &tw, &th);
+    int l = (vert ? th : tw) - 4, r = range(t), v = vis(t), top = topv(t);
+    if (l < 4) l = 4;
+    int k = r > 0 && v < r ? l * v / r : l;
+    if (k < 6) k = 6;
+    if (k > l) k = l;
+    int span = r - v;
+    *ko = 2 + (span > 0 ? (l - k) * (top < 0 ? 0 : top > span ? span : top) / span : 0);
+    *ks = k;
+    *len = l;
+}
+static void draw_track(struct gw *g, u8 *gad)
+{
+    struct gtx *t = X(gad);
+    u8 *rp = gx_rp(g);
+    int tx, ty, tw, th, ko, ks, l, vert = t->vert || t->kind == LISTVIEW;
+    track(g, gad, &tx, &ty, &tw, &th);
+    knob(g, gad, &ko, &ks, &l);
+    fillr(rp, BGPEN, tx, ty, tx + tw - 1, ty + th - 1);
+    gx_bevel(rp, tx, ty, tw, th, 1);
+    int kx = vert ? tx + 2 : tx + ko, ky = vert ? ty + ko : ty + 1, kw = vert ? tw - 4 : ks, kh = vert ? ks : th - 2;
+    if (vert)
+        ky = ty + ko - 1;
+    fillr(rp, t->kind == SLIDER ? FILLP : BGPEN, kx, ky, kx + kw - 1, ky + kh - 1);
+    gx_bevel(rp, kx, ky, kw, kh, 0);
+    gx_dirty(g, tx, ty, tx + tw, ty + th);
+}
+/* the arrows: two small raised boxes with a triangle each, after the track */
+static void arrow(u8 *rp, int x, int y, int w, int h, int dir)  /* dir 0 up, 1 down, 2 left, 3 right */
+{
+    fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
+    gx_bevel(rp, x, y, w, h, 0);
+    int cx = x + w / 2, cy = y + h / 2;
+    for (int k = 0; k < 3; k++) {
+        if (dir == 0) zd_line(rp, cx - k, cy - 1 + k, cx + k, cy - 1 + k, (u8)TEXTP, 1);
+        if (dir == 1) zd_line(rp, cx - k, cy + 1 - k, cx + k, cy + 1 - k, (u8)TEXTP, 1);
+        if (dir == 2) zd_line(rp, cx - 1 + k, cy - k, cx - 1 + k, cy + k, (u8)TEXTP, 1);
+        if (dir == 3) zd_line(rp, cx + 1 - k, cy - k, cx + 1 - k, cy + k, (u8)TEXTP, 1);
+    }
+}
+static int arrows_at(struct gw *g, u8 *gad, int *ax, int *ay, int *aw, int *ah)  /* the first arrow's box */
+{
+    struct gtx *t = X(gad);
+    int x, y, w, h;
+    box(g, gad, &x, &y, &w, &h);
+    if (t->kind == LISTVIEW) {
+        *ax = x + w - 16, *ay = y + h - 16, *aw = 16, *ah = 8;
+        return 1;
+    }
+    if (!t->arrows)
+        return 0;
+    if (t->vert)
+        *ax = x, *ay = y + h - 2 * t->arrows, *aw = w, *ah = t->arrows;
+    else
+        *ax = x + w - 2 * t->arrows, *ay = y, *aw = t->arrows, *ah = h;
+    return 1;
+}
+static void draw_arrows(struct gw *g, u8 *gad)
+{
+    struct gtx *t = X(gad);
+    int ax, ay, aw, ah;
+    if (!arrows_at(g, gad, &ax, &ay, &aw, &ah))
+        return;
+    u8 *rp = gx_rp(g);
+    int vert = t->vert || t->kind == LISTVIEW;
+    arrow(rp, ax, ay, aw, ah, vert ? 0 : 2);
+    if (vert)
+        arrow(rp, ax, ay + ah, aw, ah, 1);
+    else
+        arrow(rp, ax + aw, ay, aw, ah, 3);
+    gx_dirty(g, ax, ay, ax + (vert ? aw : 2 * aw), ay + (vert ? 2 * ah : ah));
+}
+
+/* ---- drawing each kind ---- */
+static int nlist(u8 *list)               /* a List's nodes */
+{
+    int n = 0;
+    if (!list || list == (u8 *)~0u)
+        return 0;
+    for (u8 *nd = (u8 *)P32(list, 0); nd && P32(nd, 0) && n < 32767; nd = (u8 *)P32(nd, 0))
+        n++;
+    return n;
+}
+static const char *lnode(u8 *list, int i)
+{
+    if (!list || list == (u8 *)~0u)
+        return 0;
+    u8 *nd = (u8 *)P32(list, 0);
+    for (int k = 0; nd && P32(nd, 0); nd = (u8 *)P32(nd, 0), k++)
+        if (k == i)
+            return (const char *)P32(nd, ZO_Node_ln_Name);
+    return 0;
+}
+static int lv_rows(int h) { return (h - 4) / 9; }
+
+static void check_mark(u8 *rp, int x, int y, int w, int h, int pen)
+{
+    static const u8 t[7][2] = { { 0, 3 }, { 1, 4 }, { 2, 5 }, { 3, 4 }, { 4, 3 }, { 5, 2 }, { 6, 1 } };
+    int ox = x + (w - 14) / 2, oy = y + (h - 7) / 2;
+    for (int k = 0; k < 7; k++)
+        fillr(rp, pen, ox + 2 * t[k][0], oy + t[k][1], ox + 2 * t[k][0] + 2, oy + t[k][1]);
+}
+
+void gt_draw(struct gw *g, u8 *gad)
+{
+    struct gtx *t = X(gad);
+    u8 *rp = gx_rp(g);
+    int x, y, w, h;
+    box(g, gad, &x, &y, &w, &h);
+    int sel = (P16(gad, GG_Flags) & GFLG_SELECTED) != 0, off = (P16(gad, GG_Flags) & GFLG_DISABLED) != 0;
+    switch (t->kind) {
+    case BUTTON:
+        fillr(rp, sel ? FILLP : BGPEN, x, y, x + w - 1, y + h - 1);
+        gx_bevel(rp, x, y, w, h, sel);
+        text_in(rp, x, y, w, h, TEXTP, t->label, t->under);
+        break;
+    case CHECKBOX:
+        fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
+        gx_bevel(rp, x, y, w, h, 0);
+        if (t->v)
+            check_mark(rp, x, y, w, h, TEXTP);
+        break;
+    case CYCLE: {
+        fillr(rp, sel ? FILLP : BGPEN, x, y, x + w - 1, y + h - 1);
+        gx_bevel(rp, x, y, w, h, sel);
+        int cx = x + 6, cy = y + (h - 8) / 2;       /* the cycle mark: a loop with an arrow head, then a divider */
+        zd_line(rp, cx, cy + 1, cx, cy + 6, (u8)TEXTP, 1);
+        zd_line(rp, cx, cy + 6, cx + 6, cy + 6, (u8)TEXTP, 1);
+        zd_line(rp, cx + 6, cy + 6, cx + 6, cy + 2, (u8)TEXTP, 1);
+        zd_line(rp, cx, cy + 1, cx + 4, cy + 1, (u8)TEXTP, 1);
+        zd_line(rp, cx + 4, cy, cx + 4, cy + 2, (u8)TEXTP, 1);
+        zd_line(rp, cx + 13, y + 2, cx + 13, y + h - 3, (u8)SHADOW, 1);
+        zd_line(rp, cx + 14, y + 2, cx + 14, y + h - 3, (u8)SHINE, 1);
+        const char *s = t->labels && t->v >= 0 && t->v < t->n ? t->labels[t->v] : "";
+        text_in(rp, cx + 16, y, w - (cx + 16 - x), h, TEXTP, s, 0);
+        break;
+    }
+    case MX:
+        h = t->total;
+        for (int i = 0; i < t->n; i++) {
+            int iy = y + i * (h + t->off);
+            fillr(rp, BGPEN, x, iy, x + w - 1, iy + h - 1);
+            gx_bevel(rp, x, iy, w, h, i == t->v);
+            if (i == t->v)
+                fillr(rp, FILLP, x + 3, iy + 2, x + w - 4, iy + h - 3);
+            if (t->labels && t->labels[i])
+                text_at(rp, x + w + 8, iy + (h - 8) / 2, TEXTP, t->labels[i], (int)strlen(t->labels[i]), 0);
+        }
+        gx_dirty(g, x, y, x + w + 8 + 8 * 24, y + t->n * (h + t->off));
+        break;
+    case NUMBER:
+    case TEXT: {
+        char nb[16];
+        const char *s = t->text;
+        if (t->kind == NUMBER) {
+            snprintf(nb, sizeof nb, "%d", (int)t->v);
+            s = nb;
+        }
+        fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
+        if (t->border)
+            gx_bevel(rp, x, y, w, h, 1);
+        if (s) {
+            int n = (int)strlen(s), room = (w - 8) / 8;
+            text_at(rp, x + 4, y + (h - 8) / 2, TEXTP, s, n < room ? n : room, 0);
+        }
+        break;
+    }
+    case PALETTE: {
+        int n = t->numcol ? t->numcol : 1 << t->depth, iw = t->min, cols = 1;
+        fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
+        gx_bevel(rp, x, y, w, h, 1);
+        int px = x + 2, pw = w - 4;
+        if (iw > 0) {                   /* the indicator: the chosen colour at the left */
+            fillr(rp, t->v, x + 3, y + 2, x + iw - 2, y + h - 3);
+            px = x + iw + 2, pw = w - iw - 4;
+        }
+        while (cols * cols < n * pw / (h > 4 ? h - 4 : 1) && cols < n)
+            cols++;
+        int rows = (n + cols - 1) / cols, cw = pw / cols, ch = (h - 4) / (rows ? rows : 1);
+        for (int i = 0; i < n; i++) {
+            int cx = px + (i % cols) * cw, cy = y + 2 + (i / cols) * ch;
+            fillr(rp, t->off + i, cx + 1, cy + 1, cx + cw - 2, cy + ch - 2);
+            if (t->off + i == t->v) {
+                zd_line(rp, cx, cy, cx + cw - 1, cy, (u8)TEXTP, 1);
+                zd_line(rp, cx, cy + ch - 1, cx + cw - 1, cy + ch - 1, (u8)TEXTP, 1);
+                zd_line(rp, cx, cy, cx, cy + ch - 1, (u8)TEXTP, 1);
+                zd_line(rp, cx + cw - 1, cy, cx + cw - 1, cy + ch - 1, (u8)TEXTP, 1);
+            }
+        }
+        break;
+    }
+    case SCROLLER:
+    case SLIDER:
+        draw_track(g, gad);
+        draw_arrows(g, gad);
+        if (t->kind == SLIDER && t->fmt) {      /* the level, where GTSL_LevelPlace says */
+            char lb[24];
+            snprintf(lb, sizeof lb, t->fmt, (int)t->v);
+            int n = (int)strlen(lb), ml = t->maxlen ? t->maxlen : n, lx = t->lplace == PLACETEXT_RIGHT ? x + w + 8 :
+                                                                              x - ml * 8 - 8;
+            fillr(rp, BGPEN, lx, y + (h - 8) / 2, lx + ml * 8 - 1, y + (h - 8) / 2 + 7);
+            text_at(rp, lx + (ml - n) * 8, y + (h - 8) / 2, TEXTP, lb, n, 0);
+            gx_dirty(g, lx, y, lx + ml * 8, y + h);
+        }
+        break;
+    case LISTVIEW: {
+        int lw = w - 16, rows = lv_rows(h), n = nlist(t->list);
+        fillr(rp, BGPEN, x, y, x + lw - 1, y + h - 1);
+        gx_bevel(rp, x, y, lw, h, t->ro);
+        for (int r = 0; r < rows; r++) {
+            int i = t->v + r;
+            const char *s = i < n ? lnode(t->list, i) : 0;
+            int ry = y + 2 + r * 9, hi = i == t->min && t->min >= 0 && !t->ro;
+            if (hi)
+                fillr(rp, FILLP, x + 2, ry, x + lw - 3, ry + 8);
+            if (s) {
+                int k = (int)strlen(s), room = (lw - 8) / 8;
+                text_at(rp, x + 4, ry, hi ? gx_pens[6] : TEXTP, s, k < room ? k : room, 0);
+            }
+        }
+        t->total = (s16)n, t->visible = (s16)rows;
+        draw_track(g, gad);
+        draw_arrows(g, gad);
+        break;
+    }
+    case STRING:
+    case INTEGER: {
+        int bx = x - 6, by = y - 3, bw = w + 12, bh = h + 6;    /* the ridge around the editing box */
+        fillr(rp, BGPEN, bx, by, bx + bw - 1, by + bh - 1);
+        gx_bevel(rp, bx, by, bw, bh, 0);
+        gx_bevel(rp, bx + 2, by + 1, bw - 4, bh - 2, 1);
+        gx_str_draw(g, gad);
+        x = bx, y = by, w = bw, h = bh;
+        break;
+    }
+    default:
+        break;
+    }
+    if (off && t->kind != LISTVIEW) {   /* ghosted (a list view may not be disabled: the autodoc) */
+        P8(rp, RP_FgPen) = (u8)SHADOW;
+        for (int yy = 0; yy < h; yy++)
+            for (int xx = (yy & 1) * 2; xx < w; xx += 4)
+                c_WritePixel(rp, x + xx, y + yy);
+    }
+    gx_dirty(g, x, y, x + w, y + h);
+    label(g, gad, x, y, w, h);
+}
+
+/* ---- input ---- */
+static void post(struct gw *g, u8 *gad, u32 cls, s32 code, u32 qual) { gx_post(g, cls, (u32)(code & 0xFFFF), qual, (u32)gad); }
+static int inbox(struct gw *g, u8 *gad, int px, int py)
+{
+    int x, y, w, h;
+    box(g, gad, &x, &y, &w, &h);
+    return px >= x && px < x + w && py >= y && py < y + h;
+}
+/* a value along the track for the pointer at p (the knob's left or top edge at p - t->px) */
+static void drag_to(struct gw *g, u8 *gad, int px, int py, u32 qual)
+{
+    struct gtx *t = X(gad);
+    int tx, ty, tw, th, ko, ks, l, vert = t->vert || t->kind == LISTVIEW;
+    track(g, gad, &tx, &ty, &tw, &th);
+    knob(g, gad, &ko, &ks, &l);
+    int pos = (vert ? py - ty : px - tx) - t->px - 2, span = range(t) - vis(t);
+    if (span <= 0 || l - ks <= 0)
+        return;
+    int nv = (pos * span + (l - ks) / 2) / (l - ks);
+    if (nv < 0) nv = 0;
+    if (nv > span) nv = span;
+    if (t->kind == SLIDER)
+        nv += t->min;
+    if (nv == t->v)
+        return;
+    t->v = (s16)nv;
+    if (t->kind == LISTVIEW)
+        gt_draw(g, gad);
+    else {
+        draw_track(g, gad);
+        if (t->kind == SLIDER && t->fmt)
+            gt_draw(g, gad);
+        post(g, gad, IDCMP_MOUSEMOVE, t->v, qual);  /* only when the level changed (the autodoc) */
+    }
+}
+static void step(struct gw *g, u8 *gad, int d)
+{
+    struct gtx *t = X(gad);
+    int lo = t->kind == SLIDER ? t->min : 0, hi = t->kind == SLIDER ? t->max : range(t) - vis(t);
+    int nv = t->v + d;
+    if (nv > hi) nv = hi;
+    if (nv < lo) nv = lo;
+    t->v = (s16)nv;
+    gt_draw(g, gad);
+}
+
+void gt_press(struct gw *g, u8 *gad, int px, int py, u32 qual)
+{
+    struct gtx *t = X(gad);
+    int x, y, w, h;
+    box(g, gad, &x, &y, &w, &h);
+    t->part = 0;
+    g->arep = 0;
+    switch (t->kind) {
+    case BUTTON:
+    case CYCLE:
+        P16(gad, GG_Flags) |= GFLG_SELECTED;
+        gt_draw(g, gad);
+        break;
+    case MX: {
+        int i = (py - y) / (t->total + t->off);
+        if (i >= 0 && i < t->n && i != t->v) {
+            t->v = (s16)i;
+            gt_draw(g, gad);
+        }
+        if (i >= 0 && i < t->n)
+            post(g, gad, IDCMP_GADGETDOWN, t->v, qual);
+        break;
+    }
+    case SCROLLER:
+    case SLIDER:
+    case LISTVIEW: {
+        int ax, ay, aw, ah, vert = t->vert || t->kind == LISTVIEW;
+        if (arrows_at(g, gad, &ax, &ay, &aw, &ah) && px >= ax && py >= ay &&
+            px < ax + (vert ? aw : 2 * aw) && py < ay + (vert ? 2 * ah : ah)) {
+            int second = vert ? py >= ay + ah : px >= ax + aw;
+            t->part = (u8)(second ? 3 : 2);
+            step(g, gad, second ? 1 : -1);
+            g->arep = gx_now() + 25;    /* held: repeats after a quarter second */
+            if (t->kind != LISTVIEW)
+                post(g, gad, IDCMP_GADGETDOWN, t->v, qual);
+            break;
+        }
+        if (t->kind == LISTVIEW && px < x + w - 16) {      /* a row: chosen at the release */
+            t->part = 4;
+            break;
+        }
+        int tx, ty, tw, th, ko, ks, l;
+        track(g, gad, &tx, &ty, &tw, &th);
+        knob(g, gad, &ko, &ks, &l);
+        int p = vert ? py - ty : px - tx;
+        if (p >= ko && p < ko + ks) {   /* the knob: dragged */
+            t->part = 1;
+            t->px = (s16)(p - ko);
+            if (t->imm)
+                post(g, gad, IDCMP_GADGETDOWN, t->v, qual);
+        } else {                        /* the track: a page (a slider's a level) toward the pointer */
+            step(g, gad, (p < ko ? -1 : 1) * (t->kind == SLIDER ? 1 : (vis(t) > 1 ? vis(t) - 1 : 1)));
+            t->part = 5;
+            if (t->imm)
+                post(g, gad, IDCMP_GADGETDOWN, t->v, qual);
+        }
+        break;
+    }
+    case PALETTE:
+    case CHECKBOX:
+    default:
+        break;
+    }
+}
+
+void gt_move(struct gw *g, u8 *gad, int px, int py, u32 qual)
+{
+    struct gtx *t = X(gad);
+    if (t->kind == BUTTON || t->kind == CYCLE) {
+        int in = inbox(g, gad, px, py), sel = (P16(gad, GG_Flags) & GFLG_SELECTED) != 0;
+        if (in != sel) {
+            P16(gad, GG_Flags) ^= GFLG_SELECTED;
+            gt_draw(g, gad);
+        }
+    } else if (t->part == 1)
+        drag_to(g, gad, px, py, qual);
+}
+
+void gt_tick(struct gw *g, u8 *gad)
+{
+    struct gtx *t = X(gad);
+    if (t->part != 2 && t->part != 3) {
+        g->arep = 0;
+        return;
+    }
+    step(g, gad, t->part == 3 ? 1 : -1);
+    g->arep = gx_now() + 5;
+}
+
+void gt_release(struct gw *g, u8 *gad, int px, int py, u32 qual)
+{
+    struct gtx *t = X(gad);
+    int in = inbox(g, gad, px, py), x, y, w, h;
+    box(g, gad, &x, &y, &w, &h);
+    switch (t->kind) {
+    case BUTTON:
+        P16(gad, GG_Flags) &= ~GFLG_SELECTED;
+        gt_draw(g, gad);
+        if (in)
+            post(g, gad, IDCMP_GADGETUP, 0, qual);
+        break;
+    case CHECKBOX:
+        if (in) {
+            t->v = !t->v;
+            gt_draw(g, gad);
+            post(g, gad, IDCMP_GADGETUP, t->v, qual);
+        }
+        break;
+    case CYCLE:
+        P16(gad, GG_Flags) &= ~GFLG_SELECTED;
+        if (in && t->n) {               /* Shift: the previous one */
+            t->v = (s16)((t->v + ((qual & (GQ_LSHIFT | GQ_RSHIFT)) ? t->n - 1 : 1)) % t->n);
+            gt_draw(g, gad);
+            post(g, gad, IDCMP_GADGETUP, t->v, qual);
+        } else
+            gt_draw(g, gad);
+        break;
+    case PALETTE:
+        if (in) {
+            int n = t->numcol ? t->numcol : 1 << t->depth, iw = t->min, cols = 1, pw = w - 4 - (iw > 0 ? iw : 0);
+            int px0 = x + 2 + (iw > 0 ? iw : 0);
+            while (cols * cols < n * pw / (h > 4 ? h - 4 : 1) && cols < n)
+                cols++;
+            int rows = (n + cols - 1) / cols, cw = pw / cols, ch = (h - 4) / (rows ? rows : 1);
+            int c = cw && ch ? (py - y - 2) / ch * cols + (px - px0) / cw : -1;
+            if (px >= px0 && c >= 0 && c < n) {
+                t->v = (s16)(t->off + c);
+                gt_draw(g, gad);
+                post(g, gad, IDCMP_GADGETUP, t->v, qual);
+            }
+        }
+        break;
+    case LISTVIEW:
+        if (t->part == 4 && in && !t->ro) {
+            int r = (py - y - 2) / 9, i = t->v + r;
+            if (r >= 0 && r < lv_rows(h) && i < nlist(t->list)) {
+                t->min = (s16)i;        /* (min holds the chosen one) */
+                gt_draw(g, gad);
+                post(g, gad, IDCMP_GADGETUP, i, qual);
+            }
+        }
+        break;
+    case SCROLLER:
+    case SLIDER:
+        if (t->rel || t->part == 2 || t->part == 3)
+            post(g, gad, IDCMP_GADGETUP, t->v, qual);
+        break;
+    default:
+        break;
+    }
+    t->part = 0;
+    g->arep = 0;
+}
+
+/* a string or integer gadget ended (ggad.c): its GADGETUP with the ending key's code */
+void gt_strdone(struct gw *g, u8 *gad, u32 code, u32 qual)
+{
+    struct gtx *t = X(gad);
+    if (t->kind == INTEGER && t->si)
+        t->v = (s16)P32(t->si, SI_LongInt);
+    post(g, gad, IDCMP_GADGETUP, (s32)code, qual);
+}
+
+/* ---- the calls ---- */
+static u8 *gnew(u32 extra)
+{
+    u8 *g = (u8 *)gx_alloc(GG_SIZEOF + sizeof(struct gtx) + extra + 4, MEMF_PUBLIC | MEMF_CLEAR);
+    if (g) {
+        P32(g, GG_SIZEOF + sizeof(struct gtx) + extra) = extra;     /* (the size at the end, for FreeGadgets) */
+        X(g)->mark = ZGT;
+        P16(g, GG_Type) = GTYP_GADTOOLS | GTYP_BOOLGADGET;
+        P16(g, GG_Flags) = GFLG_GADGHNONE;
+    }
+    return g;
+}
+
+/* CreateContext(glistptr a0) (-114): the list's first, an invisible gadget */
+u32 g_CreateContext(u32 *gl)
+{
+    u8 *g = gnew(0);
+    if (!g)
+        return 0;
+    X(g)->kind = 0;
+    if (gl)
+        *gl = (u32)g;
+    return (u32)g;
+}
+
+static void setattrs(u8 *gad, const u32 *tags, int create)
+{
+    struct gtx *t = X(gad);
+    for (zu32 *tp = (zu32 *)tags, *ti; (ti = (zu32 *)c_NextTagItem(&tp));) {
+        u32 d = ti[1];
+        switch (ti[0]) {
+        case GA_Disabled:
+            if (d) P16(gad, GG_Flags) |= GFLG_DISABLED; else P16(gad, GG_Flags) &= ~GFLG_DISABLED;
+            break;
+        case GA_Immediate: t->imm = d != 0; break;
+        case GA_RelVerify: t->rel = d != 0; break;
+        case GA_TabCycle: if (d) P16(gad, GG_Flags) |= GFLG_TABCYCLE; else P16(gad, GG_Flags) &= ~GFLG_TABCYCLE; break;
+        case PGA_Freedom: t->vert = d == LORIENT_VERT; break;
+        case GTCB_Checked: if (t->kind == CHECKBOX) t->v = d != 0; break;
+        case GTCY_Active: case GTMX_Active: if (t->kind == CYCLE || t->kind == MX) t->v = (s16)d; break;
+        case GTCY_Labels: case GTMX_Labels:
+            if (t->kind == CYCLE || t->kind == MX) {
+                t->labels = (const char **)d;
+                t->n = 0;
+                while (t->labels && t->labels[t->n] && t->n < 64)
+                    t->n++;
+                if (t->v >= t->n) t->v = 0;
+            }
+            break;
+        case GTMX_Spacing: if (t->kind == MX) t->off = (s16)d; break;
+        case GTTX_Text: if (t->kind == TEXT) t->text = (const char *)d; break;
+        case GTTX_Border: case GTNM_Border: t->border = d != 0; break;
+        case GTNM_Number: if (t->kind == NUMBER) t->v = (s16)d; break;
+        case GTPA_Depth: t->depth = (u8)d; break;
+        case GTPA_Color: if (t->kind == PALETTE) t->v = (s16)d; break;
+        case GTPA_ColorOffset: if (t->kind == PALETTE) t->off = (s16)d; break;
+        case GTPA_NumColors: t->numcol = (s16)d; break;
+        case GTPA_IndicatorWidth: if (t->kind == PALETTE) t->min = (s16)d; break;
+        case GTSC_Top: if (t->kind == SCROLLER) t->v = (s16)d; break;
+        case GTSC_Total: if (t->kind == SCROLLER) t->total = (s16)d; break;
+        case GTSC_Visible: if (t->kind == SCROLLER) t->visible = (s16)d; break;
+        case GTSC_Arrows: if (create) t->arrows = (u8)d; break;
+        case GTSL_Min: if (t->kind == SLIDER) t->min = (s16)d; break;
+        case GTSL_Max: if (t->kind == SLIDER) t->max = (s16)d; break;
+        case GTSL_Level: if (t->kind == SLIDER) t->v = (s16)d; break;
+        case GTSL_LevelFormat: t->fmt = (const char *)d; break;
+        case GTSL_MaxLevelLen: t->maxlen = (u8)d; break;
+        case GTSL_LevelPlace: t->lplace = (u8)d; break;
+        case GTLV_Labels: if (t->kind == LISTVIEW) t->list = (u8 *)d; break;
+        case GTLV_Top: if (t->kind == LISTVIEW) t->v = (s16)d; break;
+        case GTLV_ReadOnly: if (create) t->ro = d != 0; break;
+        case GTLV_ShowSelected: if (create) t->showsel = 1; break;
+        case GTLV_Selected: if (t->kind == LISTVIEW) t->min = (s16)d; break;
+        case GTST_String:
+            if (t->kind == STRING && t->si && d) {
+                char *b = (char *)P32(t->si, SI_Buffer);
+                u32 max = P16(t->si, SI_MaxChars);
+                strncpy(b, (const char *)d, max - 1);
+                b[max - 1] = 0;
+                P16(t->si, SI_BufferPos) = P16(t->si, SI_DispPos) = 0;
+            }
+            break;
+        case GTIN_Number:
+            if (t->kind == INTEGER && t->si) {
+                snprintf((char *)P32(t->si, SI_Buffer), P16(t->si, SI_MaxChars), "%d", (int)(s32)d);
+                P32(t->si, SI_LongInt) = d;
+                t->v = (s16)d;
+            }
+            break;
+        case GT_Underscore: t->under = (u8)d; break;
+        default: break;
+        }
+    }
+    if (t->kind == SLIDER && t->max < t->min)
+        t->max = t->min;
+    if (t->kind == SLIDER && (t->v < t->min || t->v > t->max))
+        t->v = t->v < t->min ? t->min : t->max;
+}
+
+/* CreateGadgetA(kind d0, previous a0, newgad a1, tags a2) (-30): the gadget after previous; 0 when previous is 0 (the
+ * autodoc's chaining) */
+u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags)
+{
+    if (!prev || !ng || kind < 1 || kind > 13 || kind == 10)
+        return 0;
+    u32 max = kind == STRING ? c_GetTagData(GTST_MaxChars, 64, (zu32 *)tags) + 1 :
+              kind == INTEGER ? c_GetTagData(GTIN_MaxChars, 10, (zu32 *)tags) + 2 : 0;
+    if (max > 4096)
+        max = 4096;
+    u32 extra = max ? SI_SIZEOF + 2 * ((max + 3) & ~3u) : 0;
+    u8 *g = gnew(extra);
+    if (!g)
+        return 0;
+    struct gtx *t = X(g);
+    t->kind = (u8)kind;
+    P16(g, GG_Left) = P16(ng, 0), P16(g, GG_Top) = P16(ng, 2), P16(g, GG_Width) = P16(ng, 4), P16(g, GG_Height) = P16(ng, 6);
+    P16(g, GG_ID) = P16(ng, 16);
+    P32(g, GG_UserData) = P32(ng, 26);
+    t->label = (const char *)P32(ng, 8);
+    u32 nf = P32(ng, 18);
+    t->place = (u8)(nf ? nf : kind == BUTTON ? PLACETEXT_IN : PLACETEXT_LEFT);
+    if (kind == CHECKBOX && !(t->place & 0x1F))
+        t->place |= PLACETEXT_LEFT;
+    t->rel = kind == SCROLLER || kind == SLIDER ? 0 : 1;
+    t->v = -1;
+    if (kind != LISTVIEW && kind != PALETTE)
+        t->v = 0;
+    t->min = kind == LISTVIEW ? -1 : 0;
+    t->max = 15, t->depth = 1, t->total = 0, t->visible = 2, t->off = 0;
+    if (kind == MX)
+        t->off = 1;
+    if (kind == LISTVIEW)
+        t->v = 0;
+    if (kind == SLIDER)
+        t->lplace = PLACETEXT_LEFT;
+    if (max) {                          /* string, integer: an Intuition string gadget inside the ridge */
+        u8 *si = (u8 *)t + sizeof(struct gtx);
+        t->si = si;
+        P32(si, SI_Buffer) = (u32)(si + SI_SIZEOF);
+        P32(si, SI_Undo) = (u32)(si + SI_SIZEOF + ((max + 3) & ~3u));
+        P16(si, SI_MaxChars) = (u16)max;
+        P32(g, GG_Special) = (u32)si;
+        P16(g, GG_Type) = GTYP_GADTOOLS | GTYP_STRGADGET;
+        P16(g, GG_Activation) = GACT_RELVERIFY | (kind == INTEGER ? GACT_LONGINT : 0);
+        P16(g, GG_Left) = (u16)(P16(g, GG_Left) + 6), P16(g, GG_Top) = (u16)(P16(g, GG_Top) + 3);
+        P16(g, GG_Width) = (u16)(P16(g, GG_Width) - 12), P16(g, GG_Height) = (u16)(P16(g, GG_Height) - 6);
+        P16(g, GG_Flags) = GFLG_TABCYCLE;
+        if (kind == INTEGER)
+            strcpy((char *)P32(si, SI_Buffer), "0");
+    }
+    if (kind == SLIDER || kind == SCROLLER)
+        t->vert = 0;
+    setattrs(g, tags, 1);
+    if (kind == MX) {                   /* the gadget covers every choice (one item's height kept in total) */
+        t->total = (s16)P16(g, GG_Height);
+        P16(g, GG_Height) = (u16)(t->n * (t->total + t->off));
+    }
+    P32(g, GG_Next) = P32(prev, GG_Next);
+    P32(prev, GG_Next) = (u32)g;
+    return (u32)g;
+}
+
+/* FreeGadgets(gad a0) (-36): the list's gadgets made here */
+void g_FreeGadgets(u8 *g)
+{
+    for (int n = 0; g && n < 4096; n++) {
+        u8 *next = (u8 *)P32(g, GG_Next);
+        if (gt_is(g)) {
+            u32 extra = X(g)->si ? SI_SIZEOF + 2 * ((P16(X(g)->si, SI_MaxChars) + 3) & ~3u) : 0;
+            X(g)->mark = 0;
+            zx_FreeMem((u32)g, GG_SIZEOF + sizeof(struct gtx) + extra + 4);
+        }
+        g = next;
+    }
+}
+
+/* GT_SetGadgetAttrsA(gad a0, win a1, req a2, tags a3) (-42): drawn again when it is in a window */
+void g_GT_SetGadgetAttrsA(u8 *gad, u8 *w, u8 *req, const u32 *tags)
+{
+    (void)req;
+    if (!gt_is(gad))
+        return;
+    struct gw *g = gx_gw_of(w);
+    if (g && g->agad == gad && X(gad)->si)
+        gx_gad_end(g);
+    setattrs(gad, tags, 0);
+    if (g)
+        gt_draw(g, gad);
+}
+
+/* GT_GetGadgetAttrsA(gad a0, win a1, req a2, tags a3) (-174): each tag's ti_Data a place for the value; the count */
+u32 g_GT_GetGadgetAttrsA(u8 *gad, u8 *w, u8 *req, const u32 *tags)
+{
+    (void)w, (void)req;
+    if (!gt_is(gad))
+        return 0;
+    struct gtx *t = X(gad);
+    u32 n = 0;
+    for (zu32 *tp = (zu32 *)tags, *ti; (ti = (zu32 *)c_NextTagItem(&tp));) {
+        u32 *d = (u32 *)ti[1], v;
+        switch (ti[0]) {
+        case GA_Disabled: v = (P16(gad, GG_Flags) & GFLG_DISABLED) != 0; break;
+        case GTCB_Checked: case GTCY_Active: case GTMX_Active: case GTSL_Level: case GTSC_Top: case GTLV_Top:
+        case GTPA_Color: case GTNM_Number: v = (u32)(s32)t->v; break;
+        case GTSL_Min: v = (u32)(s32)t->min; break;
+        case GTSL_Max: v = (u32)(s32)t->max; break;
+        case GTSC_Total: v = (u32)(s32)t->total; break;
+        case GTSC_Visible: v = (u32)(s32)t->visible; break;
+        case GTLV_Selected: v = (u32)(s32)t->min; break;
+        case GTLV_Labels: v = (u32)t->list; break;
+        case GTCY_Labels: case GTMX_Labels: v = (u32)t->labels; break;
+        case GTTX_Text: v = (u32)t->text; break;
+        case GTST_String: v = t->si ? P32(t->si, SI_Buffer) : 0; break;
+        case GTIN_Number: v = t->si ? P32(t->si, SI_LongInt) : 0; break;
+        default: continue;
+        }
+        if (d)
+            *d = v;
+        n++;
+    }
+    return n;
+}
+
+u32 g_GT_GetIMsg(u8 *port) { return c_GetMsg(port); }
+void g_GT_ReplyIMsg(u8 *m) { if (m) c_ReplyMsg(m); }
+u32 g_GT_FilterIMsg(u8 *m) { return (u32)m; }
+u32 g_GT_PostFilterIMsg(u8 *m) { return (u32)m; }
+void g_GT_RefreshWindow(u8 *w, u8 *req)
+{
+    (void)req;
+    struct gw *g = gx_gw_of(w);
+    if (!g)
+        return;
+    for (u8 *q = (u8 *)P32(w, WD_FirstGadget); q; q = (u8 *)P32(q, GG_Next))
+        if (gt_is(q))
+            gt_draw(g, q);
+}
+void g_GT_BeginRefresh(u8 *w) { (void)w; }
+void g_GT_EndRefresh(u8 *w, u32 done) { (void)w, (void)done; }
+
+/* DrawBevelBoxA(rport a0, left d0, top d1, width d2, height d3, tags a1) (-120) */
+void g_DrawBevelBoxA(u8 *rp, s32 x, s32 y, s32 w, s32 h, const u32 *tags)
+{
+    if (!rp)
+        return;
+    u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
+    gx_bevel(rp, x, y, w, h, c_FindTagItem(GTBB_Recessed, (zu32 *)tags) != 0);
+    P8(rp, RP_FgPen) = fg, P8(rp, RP_DrawMode) = md;
+    gx_drew(rp, x, y, x + w, y + h);
+}
+
+/* GetVisualInfoA(screen a0, tags a1) (-126): the screen and its DrawInfo; FreeVisualInfo (-132) */
+u32 g_GetVisualInfoA(u8 *s, const u32 *tags)
+{
+    (void)tags;
+    extern u32 g_GetScreenDrawInfo(u8 *s);
+    u32 *v = (u32 *)gx_alloc(8, MEMF_PUBLIC | MEMF_CLEAR);
+    if (v)
+        v[0] = (u32)s, v[1] = g_GetScreenDrawInfo(s);
+    return (u32)v;
+}
+void g_FreeVisualInfo(u8 *v) { if (v) zx_FreeMem((u32)v, 8); }
+
+/* ---- menus: CreateMenusA(newmenu a0, tags a1) (-48), FreeMenus (-54), LayoutMenusA (-66), LayoutMenuItemsA (-60).
+ * NewMenu: nm_Type 0 (NM_TITLE 1, NM_ITEM 2, NM_SUB 3, MENU_IMAGE 0x80, NM_IGNORE 0x40, NM_END 0), nm_Label 2
+ * (NM_BARLABEL -1), nm_CommKey 6, nm_Flags 10, nm_MutualExclude 12, nm_UserData 16; 20 bytes. Each Menu and MenuItem
+ * has its user data behind it (GTMENU_USERDATA), an item its IntuiText after that. ---- */
+#define ZMNU 0x5A4D4E55u                /* "ZMNU" */
+#define NMI_BYTES (MI_SIZEOF + 4 + IT_SIZEOF)
+static u8 *mnew(u32 size)
+{
+    u8 *m = (u8 *)gx_alloc(size + 4, MEMF_PUBLIC | MEMF_CLEAR);
+    if (m)
+        P32(m, size) = ZMNU;
+    return m;
+}
+u32 g_CreateMenusA(const u8 *nm, const u32 *tags)
+{
+    (void)tags;
+    u8 *first = 0, *menu = 0, *item = 0, *sub = 0, *lastm = 0, *lasti = 0, *lasts = 0;
+    for (int k = 0; nm && k < 2048; k++, nm += 20) {
+        u8 type = P8(nm, 0);
+        if (type == 0)
+            break;
+        if (type & 0x40)
+            continue;
+        const char *lab = (const char *)P32(nm, 2), *key = (const char *)P32(nm, 6);
+        u16 fl = P16(nm, 10);
+        if (type == 1) {
+            u8 *m = mnew(MU_SIZEOF + 4);
+            if (!m)
+                return (u32)first;
+            P32(m, MU_Name) = (u32)lab;
+            P16(m, MU_Flags) = (u16)(MENUENABLED & ~fl);    /* NM_MENUDISABLED: the sense inverted */
+            P32(m, MU_SIZEOF) = P32(nm, 16);         /* GTMENU_USERDATA: right after the Menu */
+            if (lastm)
+                P32(lastm, MU_Next) = (u32)m;
+            else
+                first = m;
+            lastm = menu = m;
+            lasti = item = 0;
+            continue;
+        }
+        if (!menu)
+            continue;
+        u8 *it = mnew(NMI_BYTES);
+        if (!it)
+            return (u32)first;
+        u8 *itx = it + MI_SIZEOF + 4;
+        P32(it, MI_SIZEOF) = P32(nm, 16);           /* GTMENUITEM_USERDATA: right after the item */
+        P32(it, MI_Exclude) = P32(nm, 12);
+        u16 f = (u16)(ITEMENABLED | (fl & (CHECKIT | MENUTOGGLE | CHECKED | COMMSEQ)));
+        if (fl & ITEMENABLED)
+            f &= (u16)~ITEMENABLED;     /* NM_ITEMDISABLED */
+        if (lab != (const char *)-1 && !(type & 0x80)) {
+            P8(itx, IT_FrontPen) = (u8)gx_pens[9];
+            P8(itx, IT_DrawMode) = 1;
+            P32(itx, IT_Text) = (u32)lab;
+            P32(it, MI_Fill) = (u32)itx;
+            f |= ITEMTEXT;
+        } else if (type & 0x80)
+            P32(it, MI_Fill) = (u32)lab;            /* an image */
+        else
+            f &= (u16)~ITEMENABLED;     /* a bar */
+        if (key) {
+            P8(it, MI_Command) = (u8)key[0];
+            f |= COMMSEQ;
+        }
+        P16(it, MI_Flags) = f;
+        if ((type & 0x7F) == 2) {
+            if (lasti)
+                P32(lasti, MI_Next) = (u32)it;
+            else
+                P32(menu, MU_First) = (u32)it;
+            lasti = item = it;
+            lasts = sub = 0;
+        } else if ((type & 0x7F) == 3 && item) {
+            if (lasts)
+                P32(lasts, MI_Next) = (u32)it;
+            else
+                P32(item, MI_Sub) = (u32)it;
+            lasts = sub = it;
+        }
+    }
+    (void)sub;
+    return (u32)first;
+}
+static void free_items(u8 *it)
+{
+    for (int n = 0; it && n < 4096; n++) {
+        u8 *nx = (u8 *)P32(it, MI_Next);
+        if (P32(it, NMI_BYTES) == ZMNU) {
+            free_items((u8 *)P32(it, MI_Sub));
+            P32(it, NMI_BYTES) = 0;
+            zx_FreeMem((u32)it, NMI_BYTES + 4);
+        }
+        it = nx;
+    }
+}
+void g_FreeMenus(u8 *m)
+{
+    for (int n = 0; m && n < 64; n++) {
+        u8 *nx = (u8 *)P32(m, MU_Next);
+        free_items((u8 *)P32(m, MU_First));
+        if (P32(m, MU_SIZEOF + 4) == ZMNU) {
+            P32(m, MU_SIZEOF + 4) = 0;
+            zx_FreeMem((u32)m, MU_SIZEOF + 8);
+        }
+        m = nx;
+    }
+}
+/* the places Intuition would draw them at (the bar draws them; programs read Width and Height now and then) */
+static void lay_items(u8 *it)
+{
+    int y = 0;
+    for (int n = 0; it && n < 64; n++, it = (u8 *)P32(it, MI_Next)) {
+        u8 *itx = (u8 *)P32(it, MI_Fill);
+        const char *t = (P16(it, MI_Flags) & ITEMTEXT) && itx ? (const char *)P32(itx, IT_Text) : 0;
+        S16(it, MI_Top) = (s16)y, S16(it, MI_Left) = 0;
+        S16(it, MI_Width) = (s16)(t ? (int)strlen(t) * 8 + 40 : 80), S16(it, MI_Height) = 9;
+        y += 9;
+        lay_items((u8 *)P32(it, MI_Sub));
+    }
+}
+u32 g_LayoutMenuItemsA(u8 *it, u8 *vi, const u32 *tags) { (void)vi, (void)tags; lay_items(it); return 1; }
+u32 g_LayoutMenusA(u8 *m, u8 *vi, const u32 *tags)
+{
+    (void)vi, (void)tags;
+    int x = 0;
+    for (int n = 0; m && n < 64; n++, m = (u8 *)P32(m, MU_Next)) {
+        const char *t = (const char *)P32(m, MU_Name);
+        S16(m, MU_Left) = (s16)x, S16(m, MU_Width) = (s16)(t ? (int)strlen(t) * 8 + 8 : 8);
+        x += S16(m, MU_Width);
+        lay_items((u8 *)P32(m, MU_First));
+    }
+    return 1;
+}

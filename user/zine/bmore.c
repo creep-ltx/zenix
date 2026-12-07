@@ -315,18 +315,10 @@ u32 c_BestModeIDA(const u32 *t)
 
 /* ---- the libraries beyond the four (utility, the math ones in bmath.c): built at the start in the ZINE block,
  * found by OpenLibrary by name (zb_more_open), named in zine's stop line by their number (kernel/zine.h's lib) ---- */
-#define F(x) extern void zs_##x(void)
-F(FindTagItem); F(GetTagData); F(PackBoolTags); F(NextTagItem); F(AllocateTagItems); F(CloneTagItems);
-F(FreeTagItems); F(TagInArray); F(CallHookPkt); F(Amiga2Date); F(Date2Amiga); F(CheckDate); F(SMult32); F(UMult32);
-F(SDivMod32); F(UDivMod32); F(Stricmp); F(Strnicmp); F(ToUpper); F(ToLower); F(SMult64); F(UMult64);
-F(GetUniqueID); F(rts);
-static const u16 ut_lvo[] = { 30, 36, 42, 48, 66, 72, 78, 90, 102, 120, 126, 132, 138, 144, 150, 156, 162, 168, 174,
-                              180, 198, 204, 270, 6, 12, 18, 24 };
-static void (*const ut_fn[])(void) = { zs_FindTagItem, zs_GetTagData, zs_PackBoolTags, zs_NextTagItem,
-    zs_AllocateTagItems, zs_CloneTagItems, zs_FreeTagItems, zs_TagInArray, zs_CallHookPkt, zs_Amiga2Date,
-    zs_Date2Amiga, zs_CheckDate, zs_SMult32, zs_UMult32, zs_SDivMod32, zs_UDivMod32, zs_Stricmp, zs_Strnicmp,
-    zs_ToUpper, zs_ToLower, zs_SMult64, zs_UMult64, zs_GetUniqueID, zs_rts, zs_rts, zs_rts, zs_rts };
-_Static_assert(sizeof ut_lvo / 2 == sizeof ut_fn / sizeof ut_fn[0], "utility table");
+extern const u16 zu_ut_lvo[], zu_ut_n;  /* butil.c */
+extern void (*const zu_ut_fn[])(void);
+#define ut_lvo zu_ut_lvo
+#define ut_fn zu_ut_fn
 
 /* the math libraries' tables (bmath.c) */
 struct zb_mlib { const char *name; u16 slots; const u16 *lvo; void (*const *fn)(void); u16 n; };
@@ -365,7 +357,7 @@ static u32 xlib(u32 (*take)(u32), const char *name, u16 slots, const u16 *lvo, v
 
 void zb_more_init(u32 (*take)(u32))
 {
-    zb_xlib[0] = xlib(take, xname[0], 45, ut_lvo, ut_fn, sizeof ut_lvo / 2);
+    zb_xlib[0] = xlib(take, xname[0], 45, ut_lvo, ut_fn, zu_ut_n);
     for (int i = 0; i < 6; i++)
         zb_xlib[1 + i] = xlib(take, xname[1 + i], zb_mlibs[i].slots, zb_mlibs[i].lvo, zb_mlibs[i].fn, zb_mlibs[i].n);
     zb_xlib[7] = xlib(take, xname[7], 22, zb_df_lvo, zb_df_fn, zb_df_n);     /* diskfont_lib.fd: 18 + 4 */

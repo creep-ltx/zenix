@@ -223,6 +223,7 @@ static int pgrab_w = -1, pgrab_id;      /* DPY_WM_PGRAB: the manager's window th
 /* the last press on a frame (EV_WM_FRAME): a manager's DPY_WM_DRAG may come after the button is let go (a slow
  * manager, a quick drag): the drag then runs from the press to where it was let go */
 static struct { int win, x, y, up, ux, uy; } fpress;
+static int gfront;                      /* D57: the pressed guest window was the front one of its layer at the press */
 
 /* ---- clients ---- */
 #define NCL 16
@@ -1480,6 +1481,8 @@ static void button(int which, int down, u16 qual)
     if (down) {
         grab_w = s;
         grab_id = w->id;
+        if (which == 1 && w->kind == WK_GUEST)  /* D57: was it in front before the manager raises it (FP_DEPTH)? */
+            gfront = win_front(s);
         if (wm_cl >= 0) {
             if (which != 2 || !(w->flags & WF_RMB))     /* D57: the program's own right button */
                 ev_wm(EV_WM_CLICK, w->id, which, 0, ptx, pty, 0, 0);
@@ -1840,8 +1843,9 @@ static int req(struct umsg *m)
             grab_check();
             if (w->kind != WK_GUEST || grab_w != s2 || !(btns & GQ_LBUTTON) || dragging)
                 return -EINVAL;
-            if (a[2] == FP_DEPTH) {
-                win_stack(s2, win_front(s2));
+            if (a[2] == FP_DEPTH) {     /* decided by the order at the press: a manager may have raised it since */
+                win_stack(s2, gfront);
+                gfront = 0;
                 return 0;
             }
             if (a[2] != FP_TITLE && a[2] != FP_SIZE)

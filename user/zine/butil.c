@@ -171,3 +171,18 @@ u32 c_GetUniqueID(void)
     static u32 id;
     return ++id;
 }
+
+/* the library's vectors (its .fd's offsets; the four first: Open, Close, Expunge, Reserved) */
+#define F(x) extern void zs_##x(void)
+F(FindTagItem); F(GetTagData); F(PackBoolTags); F(NextTagItem); F(AllocateTagItems); F(CloneTagItems);
+F(FreeTagItems); F(TagInArray); F(CallHookPkt); F(Amiga2Date); F(Date2Amiga); F(CheckDate); F(SMult32); F(UMult32);
+F(SDivMod32); F(UDivMod32); F(Stricmp); F(Strnicmp); F(ToUpper); F(ToLower); F(SMult64); F(UMult64);
+F(GetUniqueID); F(rts);
+const u16 zu_ut_lvo[] = { 30, 36, 42, 48, 66, 72, 78, 90, 102, 120, 126, 132, 138, 144, 150, 156, 162, 168, 174,
+                              180, 198, 204, 270, 6, 12, 18, 24 };
+void (*const zu_ut_fn[])(void) = { zs_FindTagItem, zs_GetTagData, zs_PackBoolTags, zs_NextTagItem,
+    zs_AllocateTagItems, zs_CloneTagItems, zs_FreeTagItems, zs_TagInArray, zs_CallHookPkt, zs_Amiga2Date,
+    zs_Date2Amiga, zs_CheckDate, zs_SMult32, zs_UMult32, zs_SDivMod32, zs_UDivMod32, zs_Stricmp, zs_Strnicmp,
+    zs_ToUpper, zs_ToLower, zs_SMult64, zs_UMult64, zs_GetUniqueID, zs_rts, zs_rts, zs_rts, zs_rts };
+_Static_assert(sizeof zu_ut_lvo / 2 == sizeof zu_ut_fn / sizeof zu_ut_fn[0], "utility table");
+const u16 zu_ut_n = sizeof zu_ut_lvo / 2;

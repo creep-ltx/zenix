@@ -178,11 +178,16 @@ pointers.
 
 ## Hard numbers worth knowing
 
-- ZINE's guest mode (DESIGN D57, steps 0 and (a), docs/d57-zine-guest.md 12): a guest has at most 16 tasks, 8 windows,
-  32 assigns of up to three folders, paths of 255 bytes, 10 arenas and 6 blocks of their own among its 16 memory
-  regions (a request past them fails as on a full Amiga, said once); the main task's stack is 32 KB. Only exec, dos,
-  graphics and intuition answer `OpenLibrary` (utility, gadtools, asl, layers and the rest: step (b) on); a call guest
-  mode lacks stops the guest (status 3). The public screen only: no custom screens, no GimmeZeroZero windows; topaz 8
+- ZINE's guest mode (DESIGN D57, steps 0, (a) and (b), docs/d57-zine-guest.md 12, 13): a guest has at most 16 tasks, 8
+  windows (a requester is one), 4 requesters at once, 32 timer requests waiting, 16 local variables, 32 assigns of up
+  to three folders, paths of 255 bytes, 10 arenas and 6 blocks of their own among its 16 memory regions (a request past
+  them fails as on a full Amiga, said once); the main task's stack is 32 KB. exec, dos, graphics, intuition, utility,
+  gadtools and the six math libraries answer `OpenLibrary`, timer.device `OpenDevice` (its clock in 10 ms steps, the
+  E-clock reported as PAL's); asl, layers, diskfont and the rest do not yet; a call guest mode lacks stops the guest
+  (status 3). Menus: one pick a message (no multi-select, no `MENUVERIFY`, no `MENUNULL` when a menu closes without a
+  pick), at most 4,096 bytes of menu text (cut at a whole item, said once), picture items shown as "?". A program cannot
+  move or raise its own window (`MoveWindow`, `WindowToFront`: accepted, nothing happens); BOOPSI gadgets are not
+  drawn. The public screen only: no custom screens, no GimmeZeroZero windows; topaz 8
   the only font; pens are the desktop's own (a program that assumes pens 0-3 are the Workbench's colours looks right
   only with a look that keeps them so). No 68040/060 FPU emulation in a guest; a 68040 whose AttnFlags lack the FPU
   gets no FPU state kept. Without an MMU a guest can poke the chips like any program (D8); a keyboard without the reset

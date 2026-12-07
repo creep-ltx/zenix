@@ -15,7 +15,7 @@
 #     other's switches (K3)
 # usage: tools/zine-guest-test.sh [a] [m] [f]   (default: all three). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
-PARTS="${*:-a m f}"
+PARTS="${*:-a b m f}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -36,7 +36,7 @@ wait -43 60
 EOS
 }
 # gwin on the desktop: zdesk first (the mouse one screen pixel a count, no acceleration), gwin in the background
-desk() {
+deskup() {
     cat <<'EOS'
 send echo acceleration none > /etc/zdesk/mouse; echo speed 100 >> /etc/zdesk/mouse; echo mouse-set-$((40+2))\r
 wait mouse-set-42 30
@@ -47,6 +47,11 @@ send q
 send zdesk -v > /tmp/z.log 2>&1 &\r
 send until grep -q 'zdesk: running' /tmp/z.log; do sleep 1; done; echo desk-up-$((40+2))\r
 wait desk-up-42 90
+EOS
+}
+desk() {
+    deskup
+    cat <<'EOS'
 send zine -g /tests/zine/gwin &\r
 wait gwin: open 120
 send gcontest keys 20 a0 50 d0\r
@@ -67,6 +72,88 @@ shot closed
 send free; ps; echo mem-end-$((40+2))\r
 wait mem-end-42 30
 EOS
+}
+
+# the mouse to the screen's X, Y (one count a pixel across, two a line down: the desk's setting above), then RECORDS
+# (default a click); the pointer's place is kept (PX, PY) so each move is short: a typed line over the shell's width
+# is slow to echo
+PX=-1 PY=-1
+at() { local r="" x y
+       if [ "$PX" -lt 0 ]; then r="-128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 -128,-128,0 "; PX=0 PY=0; fi
+       x=$(( $1 - PX )) y=$(( ($2 - PY) * 2 ))
+       while [ "$x" -ne 0 ] || [ "$y" -ne 0 ]; do
+           local dx=$(( x > 120 ? 120 : x < -120 ? -120 : x )) dy=$(( y > 120 ? 120 : y < -120 ? -120 : y ))
+           r="$r$dx,$dy,0 "; x=$((x - dx)); y=$((y - dy)); done
+       PX=$1 PY=$2
+       local recs="${3:-0,0,1 0,0,0}" e
+       for e in $recs; do PX=$((PX + ${e%%,*})); e=${e#*,}; PY=$((PY + ${e%%,*} / 2)); done
+       echo "send gcontest mouse $r$recs\\r"; }
+key() { echo "send gcontest keys $*\\r"; }
+# zdesk's log (zdesk -v, /tmp/z.log) has PATTERN at least N times, or more than when zb counted (zm): then the marker
+# zw-(40 + M) on the serial line (small scripts typed once by zwsetup: a long line typed each time is slow)
+zwsetup() {
+    cat <<'EOS'
+send echo 'n=0; until [ $(grep -c "$1" /tmp/z.log) -ge $2 ]; do sleep 1; n=$((n+1)); [ $n -gt 30 ] && break; done; echo zw-$3' > /tmp/zw\r
+send echo 'grep -c "$1" /tmp/z.log > /tmp/zbn; echo zw-$2' > /tmp/zb; echo zws-$((40+1))\r
+wait zws-41 30
+EOS
+}
+zw() { echo "send sh /tmp/zw '$1' $2 $((40 + $3))\\r"; echo "wait zw-$((40 + $3)) 60"; }
+zb() { echo "send sh /tmp/zb '$1' $((40 + $2))\\r"; echo "wait zw-$((40 + $2)) 30"; }
+zm() { echo "send sh /tmp/zw '$1' \$((\$(cat /tmp/zbn)+1)) $((40 + $2))\\r"; echo "wait zw-$((40 + $2)) 60"; }
+# ggad (13.8): GadTools' kinds, menus in zdesk's bar, EasyRequest, the drag and the depth gadget; ggad's window at
+# 40,30 (480 x 150, its gadgets at the window's coordinates + 40,30 on the screen)
+ggad() {
+    zwsetup
+    cat <<'EOS'
+send zine -g /tests/zine/ggad test COUNT 3 QUIET &\r
+wait ggad: open 120
+send free; ps; echo mem-ggad-$((40+7))\r
+wait mem-ggad-47 30
+EOS
+    at 90 53;   echo 'wait ggad: up 1 0 30'
+    at 203 52;  echo 'wait ggad: up 2 1 30'
+    at 340 53;  echo 'wait ggad: up 3 1 30'
+    at 465 53;  echo 'wait ggad: up 13 0 30'
+    at 140 77;  key 20 a0 35 b5 33 b3 44 c4; echo 'wait ggad: string 30'
+    at 370 77;  key 04 84 02 82 44 c4; echo 'wait ggad: integer 30'
+    at 108 108; echo 'wait ggad: down 7 1 30'
+    at 260 105; echo 'wait ggad: up 9 2 30'
+    at 360 118; echo 'wait ggad: up 6 2 30'
+    at 274 140; echo 'wait ggad: up 10 1 30'
+    at 270 160; echo 'wait ggad: up 11 6 30'
+    at 205 160 "0,0,1 15,0,1 15,0,1 0,0,0"; echo 'wait ggad: up 11 30'
+    echo 'shot gadgets'
+    # the menus from the keyboard: Amiga+Space (the Zenix menu), Right (Project), Down Down (Sub, past the bar),
+    # Right (into its sub-items), Down (Beta), Return; each step after zdesk said it (its log)
+    key 66 40 c0 e6; zw '^zdesk: menu drawn' 1 10
+    key 4e ce; zw '^zdesk: menu drawn' 2 11
+    key 4d cd 4d cd; zw 'sub-menu drawn' 1 12
+    key 4e ce 4d cd; zw 'sub highlight 1' 1 13
+    echo 'shot menusub'
+    key 44 c4; echo 'wait ggad: menu 0 3 1 30'
+    key 66 40 c0 e6; zw '^zdesk: menu drawn' 3 14
+    key 4e ce 4e ce; zw '^zdesk: menu drawn' 5 15
+    key 44 c4; echo 'wait ggad: checks 1 1 0 30'
+    key 66 40 c0 e6; zw '^zdesk: menu drawn' 6 16
+    key 4e ce 4e ce; zw '^zdesk: menu drawn' 8 17
+    echo 'shot menucheck'
+    key 4d cd 4d cd 44 c4; echo 'wait ggad: checks 1 0 1 30'
+    key 67 18 98 e7; echo 'wait ggad: menu 0 0 31 30'
+    zb 'code 0 arg 4 at' 18
+    key 67 13 93 e7; echo 'wait ggad: asking 30'; zm 'code 0 arg 4 at' 19
+    echo 'shot request'
+    key 66 34 b4 e6; echo 'wait ggad: req 1 30'
+    at 240 35 "0,0,1 0,0,1 0,0,1 0,0,1 20,0,1 20,0,1 0,40,1 0,0,0"; echo 'wait ggad: change 80 50 30'
+    cat <<'EOS'
+send zine -g /tests/zine/gwin &\r
+wait gwin: open 120
+EOS
+    at 554 55; echo 'wait ggad: change 30'
+    echo 'shot front'
+    at 554 55; echo 'wait ggad: change 30'
+    echo 'shot back'
+    key 67 10 90 e7; echo 'wait ggad: end 30'
 }
 
 run() {    # $1 the part, $2 the config, $3 the script, $4 FS-UAE's settings
@@ -106,6 +193,34 @@ gwin_checks() {    # $1 the part
     has 'gwin: close$'; check "$1: a click on the close gadget gives IDCMP_CLOSEWINDOW" $?
 }
 
+ggad_checks() {    # $1 the part
+    has 'ggad: utility ok$'; check "$1: utility.library (SDivMod32, Amiga2Date, GetTagData)" $?
+    has 'ggad: math ok$'; check "$1: mathffp, mathtrans, mathieeedoubbas, mathieeedoubtrans" $?
+    has 'ggad: dos ok 3 files, 2 match$'; check "$1: dos: ReadArgs, CreateDir, ExNext, a pattern, a local variable" $?
+    has 'ggad: timer ok$'; check "$1: timer.device: a half-second TR_ADDREQUEST, GetSysTime, CmpTime" $?
+    has 'ggad: open 40 30 11$'; check "$1: ggad's window at 40,30 with its gadgets" $?
+    has 'ggad: up 1 0$'; check "$1: BUTTON_KIND: GADGETUP" $?
+    has 'ggad: up 2 1$'; check "$1: CHECKBOX_KIND: checked (code 1)" $?
+    has 'ggad: up 3 1$'; check "$1: CYCLE_KIND: the next choice (code 1)" $?
+    has 'ggad: up 13 0$'; check "$1: an Intuition boolean gadget (RELVERIFY)" $?
+    has 'ggad: up 4 0$' && has 'ggad: string abc$'; check "$1: STRING_KIND: typed, Return, its text" $?
+    has 'ggad: integer 42$'; check "$1: INTEGER_KIND: typed, Return, its number" $?
+    has 'ggad: down 7 1$'; check "$1: MX_KIND: GADGETDOWN with the second choice" $?
+    has 'ggad: up 9 2$'; check "$1: PALETTE_KIND: colour 2" $?
+    has 'ggad: up 6 2$'; check "$1: LISTVIEW_KIND: the third row (ordinal 2)" $?
+    has 'ggad: up 10 1$'; check "$1: SCROLLER_KIND: its arrow, top 1" $?
+    has 'ggad: up 11 6$'; check "$1: SLIDER_KIND: a click on the track, level 6" $?
+    has 'ggad: move 11 [0-9]' && has 'ggad: up 11 [0-9]'; check "$1: SLIDER_KIND: the knob dragged (MOUSEMOVE, GADGETUP)" $?
+    has 'ggad: menu 0 3 1$'; check "$1: a sub-item picked in zdesk's bar from the keyboard (FULLMENUNUM 0 3 1)" $?
+    has 'ggad: checks 1 1 0$' && has 'ggad: checks 1 0 1$'
+    check "$1: check marks: a toggle set, a mutually exclusive pair switched" $?
+    has 'ggad: menu 0 0 31$'; check "$1: Right Amiga+O: the item's shortcut" $?
+    has 'ggad: req 1$'; check "$1: EasyRequest from a menu shortcut, answered (Left Amiga+V: 1)" $?
+    has 'ggad: ticks$'; check "$1: INTUITICKS" $?
+    has 'ggad: change 80 50$'; check "$1: dragged by its title bar (CHANGEWINDOW, the new place)" $?
+    has 'ggad: end$'; check "$1: Right Amiga+Q: Quit, ggad ends" $?
+}
+
 for p in $PARTS; do
     case $p in
     a)
@@ -129,8 +244,23 @@ for p in $PARTS; do
         check "a: closed: the desktop where it was" $?
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -6
         ;;
+    b)
+        { deskup; ggad; } > "$OUT/b.txt"
+        run b fsuae/a1200-020-fast.fs-uae "$OUT/b.txt" "${ZGUEST_SET-}"
+        ggad_checks b
+        for s in gadgets menusub menucheck request front back; do
+            [ -f "$OUT/b/d-$s.png" ] || { echo "FAIL b: no screenshot $s"; pass=0; }
+        done
+        python3 tools/colour-test.py columns "$OUT/b/d-columns.png" > "$OUT/geomb"
+        pxb() { s=$1; shift; python3 tools/dpy-test.py px "$OUT/b/d-$s.png" "$OUT/geomb" "$@"; }
+        # the depth gadget: ggad (at 80,50 after its drag) in front of gwin, its palette's white over gwin's inside;
+        # then behind it again
+        pxb front 300,120,EEE && pxb back 300,120,BBC
+        check "b: the depth gadget: in front of gwin, then behind it (the focus kept)" $?
+        grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -6
+        ;;
     m)
-        { hello; desk; cat <<'EOS'
+        { hello; desk; ggad; cat <<'EOS'
 send zine -g /tests/zine/gpoke; echo gpoke-rc=$?-$((40+4))\r
 wait -44 60
 send zine -g /tests/zine/gpeek; echo gpeek-rc=$?-$((40+5))\r
@@ -141,6 +271,7 @@ EOS
         has 'mmu: memory protection on'; check "m: memory protection on (68040)" $?
         hello_checks m
         gwin_checks m
+        ggad_checks m
         has '^gpoke-rc=139-44' && has 'zine: gpoke ended by a fault'
         check "m: a guest that writes the custom chips ends (139) with zine's hint" $?
         has '^gpeek-rc=139-45' && has 'zine: gpeek ended by a fault'

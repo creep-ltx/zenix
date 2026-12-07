@@ -99,6 +99,7 @@ void c_PolyDraw(zu8 *rp, int32_t n, const int16_t *xy);
 int32_t c_WritePixel(zu8 *rp, int32_t x, int32_t y);
 int32_t c_ReadPixel(zu8 *rp, int32_t x, int32_t y);
 void zd_line(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, zu8 pen, zu8 mode);
+void c_DrawBorder(zu8 *rp, const zu8 *b, int32_t left, int32_t top);
 
 /* butil.c: utility.library's C half; the Latin-1 letters as AmigaDOS compares them */
 zu32 zu_up1(zu32 c);

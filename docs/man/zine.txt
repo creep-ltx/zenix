@@ -193,10 +193,16 @@ DESCRIPTION
     The prefix's file assigns adds NAME: FOLDER [FOLDER...] lines.
     Ctrl-C reaches the program as SIGBREAKF_CTRL_C.
 
-    This first version (steps 0 and (a) of the design) has exec, dos and
-    the window parts of graphics and intuition; a program that calls a
-    function guest mode does not have yet stops with a line naming it
-    (status 3), one that needs the hardware with "zine -t" in its line.
+    This version (steps 0, (a) and (b) of the design) has exec, dos
+    (files, folders, ReadArgs, patterns, variables), the window parts of
+    graphics and intuition with Intuition's gadgets, gadtools (its twelve
+    kinds and its menus), utility, the math libraries and timer.device.
+    The window's menus are in the desktop's bar (sub-items, check marks,
+    Right Amiga shortcuts); EasyRequest shows a small requester; the
+    title bar drags the window and the depth gadget raises or lowers it.
+    A program that calls a function guest mode does not have yet stops
+    with a line naming it (status 3), one that needs the hardware with
+    "zine -t" in its line.
 
 OPTIONS
     -g, --guest   run PROGRAM as a guest (guest mode above)

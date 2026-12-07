@@ -152,6 +152,7 @@ void *zmemcpy(void *d, const void *s, zu32 n) { memmove(d, s, n); return d; }
 #define NTASK 16
 struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; };
 static struct gt tasks[NTASK];
+u8 zt_fpu;                              /* (bfpu.S's take-over task switch reads it: unused here) */
 u8 gx_held;                             /* a switch due while Forbid or Disable held it (gstub.S's Permit, Enable) */
 #define THIS ((u8 *)EXEC(ZO_ExecBase_ThisTask))
 #define READY ((struct zlist *)(G.exec + ZO_ExecBase_TaskReady))
@@ -481,9 +482,15 @@ void gx_idle(void)
             return;
         /* at most 20 ticks: a Ctrl-C that came between the look above and the wait is seen within 0.2 s (a signal
          * that arrives during the wait ends it at once, -EINTR) */
-        s32 ticks = soon ? (s32)(soon - now) : 20;
+        s32 ticks = soon ? (s32)(soon - now) : 20, t2 = gx_timer_soon(now), t3 = gx_intui_soon(now);
+        if (t2 >= 0 && t2 < ticks)
+            ticks = t2;
+        if (t3 >= 0 && t3 < ticks)
+            ticks = t3;
         if (ticks > 20)
             ticks = 20;
+        if (ticks < 1)
+            ticks = 1;
         struct pollfd pf = { gx_dpy_port(), POLLPORT | POLLRDBAND, 0 };
         sys_evwait(&pf, pf.fd >= 0 ? 1 : 0, ticks);
     }

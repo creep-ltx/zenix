@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* ggad's start and its library calls (DESIGN D57 13.8): the program's entry first in its hunk; lcall(base, lvo, r)
+ * loads d0-d7/a0-a5 from r[14], a6 the base, and calls the vector; d0 back, d1 kept in lcall_d1 (the math libraries'
+ * doubles, SDivMod32's remainder). */
+    .section .text.start,"ax"
+    .globl  _start
+_start:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    jsr     gmain
+    movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
+
+    .text
+    .globl  lcall, lcall_d1
+lcall:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    move.l  56(%sp),%a1             /* r */
+    move.l  48(%sp),%a6             /* base */
+    move.l  52(%sp),%d0             /* lvo */
+    lea     0(%a6,%d0.l),%a0
+    pea     1f(%pc)
+    move.l  %a0,-(%sp)
+    movem.l (%a1),%d0-%d7/%a0-%a5
+    rts
+1:  move.l  %d1,lcall_d1
+    movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
+    .data
+lcall_d1: .long 0

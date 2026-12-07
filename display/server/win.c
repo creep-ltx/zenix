@@ -1064,8 +1064,11 @@ static void lift_drop(int s, int x, int y)
 {
     struct win *w = &wins[s];
     hw_show(&lb, lmem ? (const u8 *)(((u32)lmem + 7) & ~7u) : 0, x - loff, y, lpen);
+    int moved = x != w->fx || y != w->fy;
     w->fx = (s16)x;
     w->fy = (s16)y;
+    if (moved && w->kind == WK_GUEST)   /* D57: a guest keeps its Window's LeftEdge/TopEdge */
+        ev_win(s, EV_MOVED, 0, 0, x, y, 0, 0);
     w->placed = 1;
     struct rect d;
     bounds(w, &d);
