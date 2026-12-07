@@ -295,7 +295,7 @@ u32 g_LoadSeg(const char *name, u32 tab, u32 fh)
     return seg;
 }
 
-void gx_boopsi_need(void);
+void gx_boopsi_need(int fatal);
 static u32 lib_file(const char *name, int ours_only)
 {
     char p[300], msg[200];
@@ -328,9 +328,9 @@ static u32 lib_file(const char *name, int ours_only)
         gx_say("%s", msg);
         return 0;
     }
-    if (!own)                           /* a native library (MUI, reqtools) is the likely BOOPSI user: loaded now, on the
-                                         * main stack, not later on some small task's (16.12) */
-        gx_boopsi_need();
+    if (!own && (!strcmp(bn, "muimaster.library") || !strcmp(bn, "reqtools.library")))
+        gx_boopsi_need(0);              /* MUI and reqtools use BOOPSI: loaded now, on the opening task's stack, not later
+                                         * on some small task's (16.12); a failure here is said at the first BOOPSI call */
     const u8 *rt = zr_romtag(seg);
     u8 *lib = rt ? (u8 *)c_InitResident(rt, seg) : 0;
     if (!lib) {
@@ -404,7 +404,7 @@ u32 g_OpenLibrary(const char *name, u32 ver)
         }
     }
     static const char *const later[] = { "asl.library", "diskfont.library", "workbench.library", "locale.library",
-                                         "iffparse.library", "reqtools.library", "datatypes.library" };
+                                         "reqtools.library", "datatypes.library" };
     for (u32 i = 0; i < sizeof later / sizeof later[0]; i++)
         if (name_is(name, later[i]) && !said_lib[i]++)
             gx_say("%s is not in guest mode yet (opened as missing)", later[i]);
@@ -427,26 +427,32 @@ static const u16 bo_lvo[] = { 636, 642, 648, 654, 660, 666, 678, 684, 708, 714, 
 void gx_post_tags(u8 *w, const u32 *tags, u32 code, u32 qual);   /* gintui.c: IDCMP_IDCMPUPDATE, a copy of tags */
 int gx_ginfo(u8 *w, u8 *req, u8 *gad, u8 *gi);          /* ggad.c: a GadgetInfo for a gadget in a window */
 u8 *gx_dri(void);                                       /* gintui.c: the public screen's DrawInfo */
-static struct { u32 abi; void (*post)(u8 *, const u32 *, u32, u32); int (*ginfo)(u8 *, u8 *, u8 *, u8 *); u8 *dri; } bo_rt;
-#define BO_ABI 1                        /* the runtime's half as boopsi.library expects it (they ship together) */
-void gx_boopsi_need(void)
+static struct { u32 abi; void (*post)(u8 *, const u32 *, u32, u32); int (*ginfo)(u8 *, u8 *, u8 *, u8 *); u8 *(*dri)(void); } bo_rt;
+#define BO_ABI 2                        /* the runtime's half as boopsi.library expects it (they ship together) */
+void gx_boopsi_need(int fatal)
 {
-    static int done;
-    if (done)
+    static int done, busy;
+    if (done || busy)
         return;
-    done = 1;                           /* (its own start never comes back through these slots) */
+    busy = 1;                           /* (its own start never comes back through these slots) */
     u32 lib = lib_file("boopsi.library", 1);
     if (lib)
         lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
-    bo_rt.abi = BO_ABI, bo_rt.post = gx_post_tags, bo_rt.ginfo = gx_ginfo, bo_rt.dri = gx_dri();
-    if (!lib || !gx_libcall(lib - 132, lib, 0, (u32)&bo_rt, 0, 0)) {
+    bo_rt.abi = BO_ABI, bo_rt.post = gx_post_tags, bo_rt.ginfo = gx_ginfo, bo_rt.dri = gx_dri;
+    static int setup;                   /* (a library that loaded but refused zb_setup is not loaded twice) */
+    if (!lib || (!setup && !gx_libcall(lib - 132, lib, 0, (u32)&bo_rt, 0, 0))) {
+        busy = 0;
+        if (!fatal)
+            return;
         dprintf(2, "zine: %s uses BOOPSI, and /lib/zine/libs/boopsi.library could not be loaded (or is not this "
                 "runtime's)\n", G.name);
         sys_exit(3);
     }
+    setup = 1;
     for (u32 i = 0; i < sizeof bo_lvo / 2; i++)
         memcpy(G.intui - bo_lvo[i], (u8 *)lib - 30 - 6 * i, 6);
     sys3(103, GUEST_CACHE_OP, 0, 0);
+    done = 1;
 }
 /* gstub.S's gx_boopsi: ret is the slot + 6; a slot's old contents called through a pointer kept from before (a
  * SetFunction's answer) would come from elsewhere: said and stopped instead of jumping into nothing */
@@ -460,7 +466,7 @@ void gx_boopsi_load(u32 ret)
         dprintf(2, "zine: %s called intuition's BOOPSI through an old vector (from %x)\n", G.name, ret);
         sys_exit(3);
     }
-    gx_boopsi_need();
+    gx_boopsi_need(1);
 }
 
 static void bases(void)

@@ -221,8 +221,9 @@ DESCRIPTION
     (An AmigaOS program named install, uninstall or list in the current
     folder runs as zine ./list.)
 
-    This version (steps 0, (a) to (d) of the design) has exec, dos
-    (files, folders, ReadArgs, patterns, variables, Assign), the window
+    This version (steps 0, (a) to (d) and (e)'s first part of the design)
+    has exec, dos (files, folders, ReadArgs, patterns, variables,
+    Assign), the window
     parts of graphics (areas, ellipses, blits, clip regions) and
     intuition with Intuition's gadgets, GimmeZeroZero windows, gadtools
     (its twelve kinds and its menus), layers, utility, the math
@@ -261,8 +262,8 @@ DESCRIPTION
     and so replaces OpenMUI for that prefix. BOOPSI (intuition's object
     classes: rootclass, imageclass, frameiclass, sysiclass, gadgetclass,
     buttongclass, propgclass, strgclass, groupgclass, icclass,
-    modelclass and the others) and commodities.library are loaded from
-    /lib/zine/libs only when a program first uses them.
+    modelclass and the others), commodities.library and iffparse.library
+    are loaded from /lib/zine/libs only when a program first uses them.
 
 OPTIONS
     -g, --guest   run PROGRAM as a guest (guest mode above)

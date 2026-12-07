@@ -1870,8 +1870,8 @@ and take-over mode pay nothing:
   `frbuttonclass`, `propgclass` (`PGA_*`, the knob dragged and the container paged, `PGA_Top` notified while it
   moves), `groupgclass`, `strgclass` (`STRINGA_*`, a string gadget's editing). Where Intuition's own prop and string
   gadgets already compute the same thing (the knob's box from a `PropInfo`, a key's effect on a `StringInfo`), the
-  pure part is moved out of ggad.c into a shared file built into both (`bprop.c`; one rule, as bfont.c is shared with
-  diskfont.library).
+  pure part is moved out of ggad.c into a shared file built into both (*as built: `bprop.h`, the knob's arithmetic as
+  inline functions in ggad.c and boopsi.library*; one rule, as bfont.c is shared with diskfont.library).
 - **The runtime's part (Intuition's input)**: a gadget of type `GTYP_CUSTOMGADGET` in a window's list is answered
   through its class: `GM_HITTEST` on a press inside its box, then `GM_GOACTIVE`, `GM_HANDLEINPUT` with each mouse event
   (an `InputEvent` with the qualifiers and the mouse in the gadget's coordinates) until it answers `GMR_NOREUSE`/
@@ -1924,7 +1924,8 @@ with the runtime), not frozen.
 
 ### 16.9 Memory, size and protection
 
-- kernel.bin, displayd, zdesk and zine unchanged; the take-over blob unchanged within a few bytes (bprop.c's move).
+- kernel.bin, displayd, zdesk and zine unchanged; the take-over blob unchanged (*as built: no shared file of the blob is
+  touched*).
   The runtime grows by the custom gadgets' input, the loader's slot trick and the calls of 16.5: about 3-5 KB. The
   libraries are files, paid for only when opened: boopsi about 12-16 KB, iffparse 3-4 KB, commodities 1-2 KB,
   workbench under 1 KB. OpenMUI's library is about 230 KB (its own figure: `muimaster.library` 234,348 bytes stripped,
@@ -1998,3 +1999,35 @@ OpenMUI's library opens at its start exists. Taken into the code as follows (the
 | 14: shared drawing; the build script | sysiclass and frameiclass draw in the library (they draw through graphics like any program; the runtime's frame stays the runtime's); the knob's arithmetic is shared (`bprop.h`); strgclass's editing is the library's own (a key's effect is a few lines; ggad.c's string code is bound to its window state). The script refuses to replace a folder it did not make; its variables in docs/README.md |
 | 15: memory protection | nothing new; part `m` runs gboopsi and HelloZune with protection on |
 | 16: the frozen entry | the `Libs/OpenMUI/` layout and the `assigns` rule added; the runtime-library table is internal (they ship together; the ABI number refuses a mixed `/lib/zine`); section 6.3's `zine install-mui` corrected to point here |
+
+### 16.14 The review of the code (2026-12-07), and what was done
+
+One independent review of the diff (a model of the sonnet class, given the diff and the code; iffparse came after it).
+It checked every new LVO and stub register list against the NDK's `.fd` files, the struct offsets and every tag and
+constant in boopsi.c against its includes (all right), the slot loader, and that take-over's shared files are untouched.
+Its findings:
+
+| Finding | Done |
+|---|---|
+| 1: `DoGadgetMethodA` wrote the GadgetInfo over OM_SET's tag list | the third long for OM_NEW/SET/NOTIFY/UPDATE, the second for other methods (the autodoc's NOTES); gboopsi checks it with OM_SET |
+| 2: `AllocDosObject`'s type numbers | the NDK's: FILEHANDLE 0 (44), EXALLCONTROL 1, FIB 2, STDPKT 3 (68, its Message and DosPacket linked), CLI 4, RDARGS 5; gboopsi checks a packet |
+| 3: `ParseIX` matched key-ups too | down only by default, "upstroke" up only, "-upstroke" both (the commodities autodoc); gboopsi checks Esc down, up, Shift+Esc and "-upstroke" |
+| 4, 5: strgclass's buffer | the cursor and the first shown character clamped to the text at every set and key; `STRINGA_MaxChars` kept for a program's own buffer, which is set first whatever the tags' order; our own buffer at most 1,024 (limits.md) |
+| 6: boopsi.library loaded for every native library, fatal | loaded early only for muimaster.library and reqtools.library, and a failure there is said at the first BOOPSI call instead; the DrawInfo asked of the runtime each time (the ABI number 2) |
+| 7: ColorMap's type | `COLORMAP_TYPE_V39` 2, `cm_vp` the public screen's ViewPort |
+| 8: `FreeClass` and the public list | the class leaves the list whether it can be freed or not (the autodoc) |
+| 9: `ICA_MAP` drops unmapped tags? | left: the RKRM (Libraries, BOOPSI) says the map translates the IDs it names, nothing about dropping the others; OpenMUI relies on GA_ID staying |
+| 10a: `GMR_NEXTACTIVE`/`PREVACTIVE` left the gadget active | they end it (no other gadget activated, limits.md) |
+| 10b: a `GMR_REUSE`d event is not given on | left (said in limits.md) |
+| 10c: one set of GadgetInfo, InputEvent and RastPort for nested methods | four levels in the arenas, deeper ones refused and said once |
+| 10d: `AddGList` sent `GM_LAYOUT` to every gadget | only to the new ones |
+| 10e: groupgclass's active member | cleared when it is removed |
+| 11: the pump guard stalls a method that waits for desktop input | as designed (16.12) |
+| 12a, b: a `SetFunction` on a BOOPSI slot before the first call is lost; the loader's stack | left: no program patches intuition's BOOPSI before using it once; the early load covers MUI and reqtools |
+| 12c: 256 tags a notification, silently | said once (limits.md) |
+| 13: commodities: `EnqueueCxObj` unordered, a cycle by attaching an object to itself, `CX_ZERO` refused | ordered by priority, cycles refused, types 1-9 |
+| 14: `GetRGB32`'s count, fillrectclass's pattern size | at most 256 colours, 2^8 pattern lines |
+| 15a: the "never loaded" check passed if ghello did not run | ghello's status 0 checked too |
+| 15b: calls untested | gboopsi's `matchix`, `calls` (AllocBitMap, ObtainPen, AllocDosObject, CompareDates, SameLock, GetProgramName) and `gadgetmethod` (DoGadgetMethodA, SetGadgetAttrsA) checks; the aborts are reached by HelloZune's and gboopsi's closes |
+| 15c, d: fixed places on the screen; part e needs a cross compiler | they fail loudly; docs/README.md says what part e needs, and without it part e says SKIP |
+| 16: docs | `bprop.h` (not a .c, the blob untouched) said in 16.4 and 16.9; the library rule depends on bprop.h; iffparse is in the build now |

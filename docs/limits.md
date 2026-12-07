@@ -185,10 +185,11 @@ pointers.
   gadtools, layers, keymap and the six math libraries answer `OpenLibrary` (icon and locale from `/lib/zine/libs` on
   demand, others from the prefix's `LIBS:`; at most 32 libraries in all), timer.device `OpenDevice` (its clock in 10 ms
   steps, the E-clock reported as PAL's), console.device only as unit -1 (`RawKeyConvert`: no console windows, no `CON:`); asl and
-  diskfont from `/lib/zine/libs` (step (d)), BOOPSI's classes and commodities (step (e): brokers kept, nothing delivered to them) from there at their first use, reqtools, workbench, iffparse and datatypes not yet; a call guest mode lacks stops the guest (status 3). A clip region is drawn through
+  diskfont from `/lib/zine/libs` (step (d)), BOOPSI's classes, commodities (step (e): brokers kept, nothing delivered to them) and iffparse (no clipboard, entry/exit handlers or collections) from there at their first use, reqtools, workbench and datatypes not yet; a call guest mode lacks stops the guest (status 3). A clip region is drawn through
   its first 64 rectangles, an area fill through its first 1,024 edges (said once); 16 folders are read by `ExNext` at
   once (a seventeenth drops the oldest's list); catalogs only for the language in `ENV:Language` (at most 256 KB a catalog). Menus: one pick a message (no multi-select; `MENUVERIFY` is sent but the menus do not wait for its answer, so a `MENUCANCEL` does not stop them), at most 4,096 bytes of menu text (cut at a whole item, said once), picture items shown as "?". BOOPSI
-  gadgets' `GMR_NEXTACTIVE`/`PREVACTIVE` activate no other gadget; strgclass edits one line of at most 1,024 characters
+  gadgets' `GMR_NEXTACTIVE`/`PREVACTIVE` activate no other gadget and a `GMR_REUSE`d press is not given to another one;
+  their methods nest at most 4 deep (said); an IDCMPUPDATE message carries at most 256 tags (said); strgclass edits one line of at most 1,024 characters
   without undo; an exclusive pen (`ObtainPen` with `PEN_EXCLUSIVE`) is refused (the desktop's colours are fixed). Sizes (2026-12-07, step (b)): `/lib/zine/guest` 124,408 bytes on the disk; ggad's guest 258 KB with its window
   open on the stock A1200 with 4 MB fast (chip 1,655 KB and fast 2,985 KB free with the desktop and ggad). Step (c):
   `/lib/zine/guest` 147,000 bytes, icon.library 3,424 and locale.library 5,972 (loaded only when opened); VClock's

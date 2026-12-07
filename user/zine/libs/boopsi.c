@@ -17,12 +17,12 @@ static u8 *Int, *Gfx, *Util, *Km;
 /* what the runtime gives the library at its start (zb_setup): IDCMP_IDCMPUPDATE posted to a window with a copy of a
  * tag list; a GadgetInfo for a gadget in a window (0 when the window is not the guest's); the public screen's
  * DrawInfo (for images given none) */
-#define ZB_ABI 1
+#define ZB_ABI 2
 struct zb_rt {
     u32 abi;                            /* ZB_ABI: the runtime and this library ship together; another is refused */
     void (*post)(u8 *win, const u32 *tags, u32 code, u32 qual);
     int (*ginfo)(u8 *win, u8 *req, u8 *gad, u8 *gi);
-    u8 *dri;
+    u8 *(*dri)(void);                   /* asked each time: the public screen may come later than the library */
 };
 static const struct zb_rt *rt;
 
@@ -319,7 +319,7 @@ static int streq(const char *a, const char *b)
 static u32 pen(u8 *dri, int n)
 {
     if (!dri)
-        dri = rt ? rt->dri : 0;
+        dri = rt ? rt->dri() : 0;
     static const u8 def[] = { 0, 1, 1, 2, 1, 3, 1, 0, 2 };
     return dri && P32(dri, DRI_Pens) ? P16(P32(dri, DRI_Pens), 2 * n) : def[n];
 }
@@ -378,12 +378,15 @@ void c_RemoveClass(u8 *c)
             return;
         }
 }
-/* FreeClass(class a0) (-714): FALSE while it has objects or subclasses */
+/* FreeClass(class a0) (-714): FALSE while it has objects or subclasses; a public class leaves the list either way (the
+ * autodoc) */
 u32 c_FreeClass(u8 *c)
 {
-    if (!c || P32(c, CL_ObjectCount) || P32(c, CL_SubclassCount))
+    if (!c)
         return 0;
     c_RemoveClass(c);
+    if (P32(c, CL_ObjectCount) || P32(c, CL_SubclassCount))
+        return 0;
     if (P32(c, CL_Super))
         P32(P32(c, CL_Super), CL_SubclassCount)--;
     FreeVec(c);
@@ -416,15 +419,19 @@ u32 c_SetGadgetAttrsA(u8 *g, u8 *w, u8 *req, u32 *tags)
         m[2] = (u32)gi;
     return dom(g, m);
 }
-/* DoGadgetMethodA(gadget a0, window a1, requester a2, message a3) (-810): the message's GadgetInfo (its second long)
- * filled in when the gadget is in a window */
+/* DoGadgetMethodA(gadget a0, window a1, requester a2, message a3) (-810): the GadgetInfo filled in when the gadget is in
+ * a window: the message's third long for OM_NEW, OM_SET, OM_NOTIFY and OM_UPDATE, its second for every other method
+ * (the autodoc's NOTES); OM_DISPOSE and OM_GET carry none */
 u32 c_DoGadgetMethodA(u8 *g, u8 *w, u8 *req, u32 *msg)
 {
     u8 gi[GI_SIZE];
     if (!g || !msg)
         return 0;
-    if (msg[0] != OM_NEW && msg[0] != OM_DISPOSE && msg[0] != OM_GET)
-        msg[1] = w && rt && rt->ginfo(w, req, g, gi) ? (u32)gi : 0;
+    u32 v = w && rt && rt->ginfo(w, req, g, gi) ? (u32)gi : 0;
+    if (msg[0] == OM_NEW || msg[0] == OM_SET || msg[0] == OM_NOTIFY || msg[0] == OM_UPDATE)
+        msg[2] = v;
+    else if (msg[0] != OM_DISPOSE && msg[0] != OM_GET)
+        msg[1] = v;
     return dom(g, msg);
 }
 /* NextObject(objectPtrPtr a0) (-666): the object of the node *pp points to, *pp moved to the next node */
@@ -983,6 +990,8 @@ static u32 fillrect_d(u8 *cl, u8 *o, u32 *msg)
             f = (struct fillr *)INST(cl, n);
             f->pat = (u16 *)get_tag(IA_APattern, 0, (u32 *)msg[1]);
             f->patsize = (u8)get_tag(IA_APatSize, 0, (u32 *)msg[1]);
+            if (f->patsize > 8)             /* 2^n lines of pattern: at most 256 (the program's array) */
+                f->patsize = 8;
             f->mode = (u8)get_tag(IA_Mode, 1, (u32 *)msg[1]);
         }
         return (u32)n;
@@ -1146,7 +1155,7 @@ static void render(u8 *o, u8 *gi, u32 how)
     dom(o, m);
     c_ReleaseGIRPort(rp);
 }
-static u8 *gdri(u8 *gi) { return gi && P32(gi, GI_DrInfo) ? (u8 *)P32(gi, GI_DrInfo) : rt ? rt->dri : 0; }
+static u8 *gdri(u8 *gi) { return gi && P32(gi, GI_DrInfo) ? (u8 *)P32(gi, GI_DrInfo) : rt ? rt->dri() : 0; }
 
 /* the label of a gadget (GA_Text, GA_IntuiText, GA_LabelImage), centred in the box (x, y, w, h) */
 static void label(u8 *g, u8 *rp, u8 *dri, s32 x, s32 y, s32 w, s32 h, int sel)
@@ -1560,6 +1569,8 @@ static u32 group_d(u8 *cl, u8 *o, u32 *msg)
     }
     case OM_REMMEMBER: {
         u32 mm[1] = { OM_REMOVE };
+        if ((u8 *)msg[1] == gr->active)
+            gr->active = 0;
         return dom((u8 *)msg[1], mm);
     }
     case GM_RENDER:
@@ -1595,13 +1606,29 @@ static u32 group_d(u8 *cl, u8 *o, u32 *msg)
 /* strgclass: a StringInfo inside; the text drawn in a recessed box, the cursor at BufferPos; keys edit it (the
  * cursor keys, Backspace, Del, Return ends it with GMR_VERIFY, Esc gives up); STRINGA_TextVal and STRINGA_LongVal */
 struct strg { u8 si[SI_SIZE]; u8 own, longint; char *buf; };
+/* the text 0-ended within MaxChars, the cursor and the first shown character within the text */
+static void strg_clamp(struct strg *s)
+{
+    u32 max = P16(s->si, SI_MaxChars);
+    if (!s->buf || !max)
+        return;
+    u32 n = 0;
+    while (n < max - 1 && s->buf[n])
+        n++;
+    s->buf[n] = 0;
+    P16(s->si, SI_NumChars) = (u16)n;
+    if (P16(s->si, SI_BufferPos) > n) P16(s->si, SI_BufferPos) = (u16)n;
+    if (P16(s->si, SI_DispPos) > n) P16(s->si, SI_DispPos) = (u16)n;
+}
 static void strg_set(struct strg *s, u32 *tags)
 {
     u32 *t;
     while ((t = next_tag(&tags)))
         switch (t[0]) {
         case STRINGA_MaxChars:
-            if (s->own && t[1] > 0 && t[1] <= 1024) {
+            if (!s->own && t[1] > 0 && t[1] <= 0xFFFF)
+                P16(s->si, SI_MaxChars) = (u16)t[1];    /* the program's own buffer: its size is the program's word */
+            else if (s->own && t[1] > 0 && t[1] <= 1024) {
                 char *b = (char *)alloc(t[1] + 1);
                 if (b) {
                     zl_copy(b, s->buf, P16(s->si, SI_MaxChars) < t[1] ? P16(s->si, SI_MaxChars) : t[1] - 1);
@@ -1645,6 +1672,7 @@ static void strg_set(struct strg *s, u32 *tags)
         case STRINGA_BufferPos: P16(s->si, SI_BufferPos) = (u16)t[1]; break;
         case STRINGA_DispPos: P16(s->si, SI_DispPos) = (u16)t[1]; break;
         }
+    strg_clamp(s);
 }
 static s32 str_long(const char *b)
 {
@@ -1664,8 +1692,10 @@ static u32 strg_d(u8 *cl, u8 *o, u32 *msg)
             return 0;
         s = (struct strg *)INST(cl, n);
         u32 max = get_tag(STRINGA_MaxChars, 128, (u32 *)msg[1]);
-        if (max < 1 || max > 1024)
+        if (max < 1)
             max = 128;
+        if (max > 1024)                 /* our own buffer's most (limits.md) */
+            max = 1024;
         s->buf = (char *)alloc(max + 1);
         if (!s->buf) {
             u32 m[1] = { OM_DISPOSE };
@@ -1674,6 +1704,10 @@ static u32 strg_d(u8 *cl, u8 *o, u32 *msg)
         }
         s->own = 1;
         P32(s->si, SI_Buffer) = (u32)s->buf, P16(s->si, SI_MaxChars) = (u16)max;
+        u32 tb[] = { STRINGA_Buffer, get_tag(STRINGA_Buffer, 0, (u32 *)msg[1]), STRINGA_MaxChars,
+                     get_tag(STRINGA_MaxChars, max, (u32 *)msg[1]), TAG_DONE };
+        if (tb[1])                      /* a buffer of the program's: it and its size first, whatever the tags' order */
+            strg_set(s, tb);
         strg_set(s, (u32 *)msg[1]);
         P32(n, GG_Special) = (u32)s->si;
         return (u32)n;
@@ -1746,7 +1780,8 @@ static u32 strg_d(u8 *cl, u8 *o, u32 *msg)
         if (P8(ie, IE_Class) != IECLASS_RAWKEY || (P16(ie, IE_Code) & 0x80))
             return GMR_MEACTIVE;
         u16 code = P16(ie, IE_Code);
-        u32 n = zl_strlen(s->buf), pos = P16(s->si, SI_BufferPos), max = P16(s->si, SI_MaxChars);
+        strg_clamp(s);
+        u32 n = P16(s->si, SI_NumChars), pos = P16(s->si, SI_BufferPos), max = P16(s->si, SI_MaxChars);
         u8 cb[4];                       /* the key's character through keymap.library (the desktop's keymap) */
         u32 ch = Km && (s32)C(Km, -42, _r[A(0)] = (u32)ie, _r[A(1)] = (u32)cb, _r[D(1)] = 4, _r[A(2)] = 0) == 1 ? cb[0] : 0;
         if (code == 0x44 || code == 0x43) {             /* Return, Enter */

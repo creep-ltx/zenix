@@ -42,7 +42,7 @@ static struct cxo *mk(u32 type)
         o->type = type;
     return o;
 }
-u32 c_CreateCxObj(u32 type, u32 a1, u32 a2) { (void)a1, (void)a2; return type <= 8 ? (u32)mk(type) : 0; }
+u32 c_CreateCxObj(u32 type, u32 a1, u32 a2) { (void)a1, (void)a2; return type >= 1 && type <= 9 ? (u32)mk(type) : 0; }
 /* CxBroker(newBroker a0, error d0) (-36): nb_Version 5, nb_Name at 2, nb_Unique at 14; a second broker of the same
  * name with NBU_UNIQUE is refused with CBERR_DUP, as the autodoc says */
 u32 c_CxBroker(const u8 *nb, s32 *err)
@@ -96,8 +96,29 @@ void c_AttachCxObj(struct cxo *h, struct cxo *o)
         c_DeleteCxObjAll(o);
         return;
     }
+    for (struct cxo *p = h; p; p = p->parent)
+        if (p == o)
+            return;                     /* into itself or its own child: refused (a cycle) */
     unlink_obj(o);
     link_obj(&h->kids, o, h);
+}
+/* EnqueueCxObj(head a0, co a1) (-90): among the head's children in priority order, highest first, after its equals */
+void c_EnqueueCxObj(struct cxo *h, struct cxo *o)
+{
+    c_AttachCxObj(h, o);                /* (checks, and unlinks it from wherever it was) */
+    if (!h || !o || o->parent != h)
+        return;
+    unlink_obj(o);
+    struct cxo *prev = 0, *at = h->kids;
+    while (at && at->pri >= o->pri)
+        prev = at, at = at->next;
+    o->parent = h, o->prev = prev, o->next = at;
+    if (at)
+        at->prev = o;
+    if (prev)
+        prev->next = o;
+    else
+        h->kids = o;
 }
 void c_InsertCxObj(struct cxo *h, struct cxo *o, struct cxo *pred) { (void)pred; c_AttachCxObj(h, o); }
 void c_RemoveCxObj(struct cxo *o) { if (o) unlink_obj(o); }
@@ -140,7 +161,7 @@ s32 c_ParseIX(const char *d, u8 *ix)
     if (!ix)
         return -1;
     u8 cls = IECLASS_RAWKEY;
-    u16 code = 0, cmask = 0xFFFF & ~0x80, qual = 0, qmask = IX_NORMALQUALS, same = 0;
+    u16 code = 0, cmask = 0xFFFF, qual = 0, qmask = IX_NORMALQUALS, same = 0;
     int have = 0, up = 0;
     while (*d) {
         while (*d == ' ' || *d == '\t')

@@ -22,9 +22,15 @@
 #     (its digits, the seconds moving on, its size gadget, its menu's Quit) and from the Workbench (zine -w: icon.library
 #     on demand, its tool types), Lister on a long text, Calci (detaches; 12 + 3 =); ggfx's checks (GZZ, Area, a clip
 #     region, the blits, icon, keys, GetVar, ExNext, Assign, locale, MoveWindow); true-size pictures
+#  e  the stock A1200 with 4 MB fast (step (e), docs/d57-zine-guest.md 16.10): OpenMUI built from its own repository
+#     at test time (tools/openmui-build.sh, a cache outside this one; without it part e says SKIP) and installed where
+#     its package goes; gboopsi's checks (BOOPSI loaded on demand, its classes, iffparse, commodities' MatchIX) and its
+#     gadgets clicked, dragged and typed into; OpenMUI's tutorial programs (HelloZune's button pressed, its close
+#     gadget; Notify, HGroup, VGroup closed by Esc), MUImem from Aminet (freeware), a user's muimaster.library chosen
+#     first; true-size pictures
 #  f  the 68060 with its FPU (memory protection on): two gfpu guests at once keep their own FP0 and FP7 across each
 #     other's switches (K3); ggad's start checks (the math libraries on the FPU, utility, timer.device)
-# usage: tools/zine-guest-test.sh [a] [b] [c] [m] [f]   (default: all five). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [m] [f]   (default: all seven). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
 PARTS="${*:-a b c d e m f}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
@@ -422,7 +428,7 @@ mui_e() {
     echo 'send mkdir -p /lib/zine/openmui; cp -r /tests/aminet/openmui/Libs /lib/zine/openmui/; echo om-$((40+1))\r'
     echo 'wait om-41 60'
     # BOOPSI only when a program asks: ghello never loads it
-    echo 'send sh /tmp/zg gh -g /tests/zine/ghello; grep -c boopsi /tmp/gh.log; echo gh-$((40+2))\r'
+    echo 'send sh /tmp/zg gh -g /tests/zine/ghello; grep -c boopsi /tmp/gh.log; grep -c "^rc=0" /tmp/gh.log; echo gh-$((40+2))\r'
     echo 'wait gh-42 120'
     # gboopsi at 40,30 (300 x 150): its button (20,60 60x14), its prop (120,20 16x80), its own gadget (160,60 30x20),
     # its string gadget (20,100 100x12)
@@ -578,11 +584,11 @@ d_checks() {    # $1 the part
 }
 
 e_checks() {    # $1 the part
-    grep -a -A1 'sh /tmp/zg gh' "$L" | grep -aq '^0$' && ! grep -aq 'zine: ghello: boopsi' "$L"
+    grep -a -B3 '^gh-42' "$L" | grep -aq '^0$' && grep -a -B3 '^gh-42' "$L" | grep -aq '^1$' && ! grep -aq 'zine: ghello: boopsi' "$L"
     check "$1: BOOPSI loaded only when a program calls it (ghello: never)" $?
     has 'zine: gboopsi: boopsi.library 40.1 loaded from /lib/zine/libs/boopsi.library'
     check "$1: boopsi.library loaded on demand at gboopsi's first BOOPSI call" $?
-    for t in rootclass freeclass icclass modelclass disposed unknown tags gadgets frameiclass sysiclass drawn freed; do
+    for t in rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets frameiclass sysiclass gadgetmethod drawn freed; do
         has "^gboopsi: $t ok\$"; check "$1: gboopsi $t" $?
     done
     has '^gboopsi: update 1 ' && has '^gboopsi: up 1 1$'
@@ -708,7 +714,7 @@ EOS
             echo "SKIP m: VClock and ggfx (the Aminet programs could not be fetched)"
         fi
         if [ -z "${NOMUI-}" ]; then
-            for t in rootclass freeclass icclass modelclass disposed unknown tags gadgets; do
+            for t in rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets; do
                 has "^gboopsi: $t ok\$"; check "m: gboopsi $t (protection on)" $?
             done
             has '^mb-rc=0-60'; check "m: gboopsi's checks end (status 0)" $?

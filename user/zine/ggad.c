@@ -416,61 +416,85 @@ int gx_ginfo(u8 *w, u8 *req, u8 *gad, u8 *gi)
     return 1;
 }
 /* the GadgetInfo, the InputEvent and GM_RENDER's RastPort (a copy of the window's, so its pens stay the program's):
- * in the guest's arenas, where the shared code's pointer checks (TypeOfMem: RawKeyConvert's) accept them */
-static u8 *cg_mem, *cg_gi, *cg_ie, *cg_rp;
-static int cg_init(void)
+ * in the guest's arenas, where the shared code's pointer checks (TypeOfMem: RawKeyConvert's) accept them; one set a
+ * level, so a method that sends another (a notification drawing a second gadget) does not change the first's */
+#define CG_LEVELS 4
+#define CG_SET (GI_SIZE + 2 + 24 + RP_SIZEOF)
+static u8 *cg_mem;
+static int cg_lv;
+static u8 *cg_enter(void)               /* the next level's set (gi; ie at +60; rp at +84), 0 when out of them */
 {
-    if (!cg_mem && (cg_mem = (u8 *)gx_alloc(GI_SIZE + 2 + 24 + RP_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR)))
-        cg_gi = cg_mem, cg_ie = cg_mem + GI_SIZE + 2, cg_rp = cg_ie + 24;
-    return cg_mem != 0;
-}
-static u8 *cg_rport(struct gw *g, u8 *gad)
-{
-    if (!cg_init())
+    if (!cg_mem && !(cg_mem = (u8 *)gx_alloc(CG_SET * CG_LEVELS, MEMF_PUBLIC | MEMF_CLEAR)))
         return 0;
-    gx_ginfo(g->w, 0, gad, cg_gi);
-    memcpy(cg_rp, (u8 *)P32(cg_gi, 12), RP_SIZEOF);
-    return cg_rp;
+    if (cg_lv >= CG_LEVELS) {
+        static int said;
+        if (!said++)
+            gx_say("BOOPSI gadgets' methods nested more than %d deep: the deeper ones not sent", CG_LEVELS);
+        return 0;
+    }
+    return cg_mem + CG_SET * (u32)cg_lv++;
 }
+#define CG_IE(set) ((set) + GI_SIZE + 2)
+#define CG_RP(set) ((set) + GI_SIZE + 2 + 24)
 static void cg_render(struct gw *g, u8 *gad, u32 how)
 {
-    u8 *rp = cg_rport(g, gad);
-    u32 m[4] = { GM_RENDER, (u32)cg_gi, (u32)rp, how };
-    if (rp)
-        gx_dometh(gad, m);
+    u8 *set = cg_enter();
+    if (!set)
+        return;
+    gx_ginfo(g->w, 0, gad, set);
+    memcpy(CG_RP(set), (u8 *)P32(set, 12), RP_SIZEOF);
+    u32 m[4] = { GM_RENDER, (u32)set, (u32)CG_RP(set), how };
+    gx_dometh(gad, m);
+    cg_lv--;
 }
 static int cg_hit(struct gw *g, u8 *gad, int px, int py)
 {
     int x, y, w, h;
-    if (!cg_init())
+    u8 *set = cg_enter();
+    if (!set)
         return 0;
     gx_gad_box(g, gad, &x, &y, &w, &h);
-    gx_ginfo(g->w, 0, gad, cg_gi);
-    u32 m[3] = { GM_HITTEST, (u32)cg_gi, (u32)((px - x) & 0xFFFF) << 16 | (u32)((py - y) & 0xFFFF) };
-    return gx_dometh(gad, m) == GMR_GADGETHIT;
+    gx_ginfo(g->w, 0, gad, set);
+    u32 m[3] = { GM_HITTEST, (u32)set, (u32)((px - x) & 0xFFFF) << 16 | (u32)((py - y) & 0xFFFF) };
+    int r = gx_dometh(gad, m) == GMR_GADGETHIT;
+    cg_lv--;
+    return r;
+}
+static void cg_inactive(struct gw *g, u8 *gad, u32 abort)
+{
+    u8 *set = cg_enter();
+    if (!set)
+        return;
+    gx_ginfo(g->w, 0, gad, set);
+    u32 m[3] = { GM_GOINACTIVE, (u32)set, abort };
+    gx_dometh(gad, m);
+    cg_lv--;
 }
 /* GM_GOACTIVE or GM_HANDLEINPUT with one input event; the gadget's answer (GMR_*) acted on: it stays active, or it
- * ends (GMR_VERIFY: IDCMP_GADGETUP with its termination code) and gets GM_GOINACTIVE */
+ * ends (GMR_NOREUSE, GMR_REUSE, GMR_NEXTACTIVE, GMR_PREVACTIVE; with GMR_VERIFY IDCMP_GADGETUP with its termination
+ * code) and gets GM_GOINACTIVE. A REUSE'd press is not given to another gadget, and NEXT/PREVACTIVE activate none
+ * (limits.md) */
 static void cg_input(struct gw *g, u8 *gad, u32 method, u32 cls, u32 code, u32 qual, int px, int py)
 {
     int x, y, w, h;
     u32 term = 0;
-    if (!cg_init())
+    u8 *set = cg_enter();
+    if (!set)
         return;
     gx_gad_box(g, gad, &x, &y, &w, &h);
-    gx_ginfo(g->w, 0, gad, cg_gi);
-    memset(cg_ie, 0, 22);
-    P8(cg_ie, 4) = (u8)cls, P16(cg_ie, 6) = (u16)code, P16(cg_ie, 8) = (u16)qual;
-    u32 m[6] = { method, (u32)cg_gi, (u32)cg_ie, (u32)&term, (u32)((px - x) & 0xFFFF) << 16 | (u32)((py - y) & 0xFFFF), 0 };
+    gx_ginfo(g->w, 0, gad, set);
+    u8 *ie = CG_IE(set);
+    memset(ie, 0, 22);
+    P8(ie, 4) = (u8)cls, P16(ie, 6) = (u16)code, P16(ie, 8) = (u16)qual;
+    u32 m[6] = { method, (u32)set, (u32)ie, (u32)&term, (u32)((px - x) & 0xFFFF) << 16 | (u32)((py - y) & 0xFFFF), 0 };
     u32 r = gx_dometh(gad, m);
-    if (!(r & (GMR_NOREUSE | GMR_REUSE)) || g->agad != gad)
+    cg_lv--;
+    if (!(r & (GMR_NOREUSE | GMR_REUSE | 0x10 | 0x20)) || g->agad != gad)
         return;                         /* still active (or another gadget took over meanwhile) */
     g->agad = 0, g->amode = 0, g->arep = 0;
     if ((r & GMR_VERIFY) && (P16(gad, GG_Activation) & GACT_RELVERIFY))
         gx_post(g, IDCMP_GADGETUP, term & 0xFFFF, qual, (u32)gad);
-    u32 gi[3] = { GM_GOINACTIVE, (u32)cg_gi, 0 };
-    gx_ginfo(g->w, 0, gad, cg_gi);
-    gx_dometh(gad, gi);
+    cg_inactive(g, gad, 0);
 }
 static void cg_abort(struct gw *g)
 {
@@ -478,21 +502,23 @@ static void cg_abort(struct gw *g)
     if (!gad || g->amode != AM_CUST)
         return;
     g->agad = 0, g->amode = 0, g->arep = 0;
-    if (!cg_init())
+    cg_inactive(g, gad, 1);
+}
+static void cg_layout1(struct gw *g, u8 *q, int initial)
+{
+    u8 *set;
+    if (gtype(q) != GTYP_CUSTOMGADGET || !(P16(q, GG_Flags) & GFLG_RELSPECIAL) || !(set = cg_enter()))
         return;
-    gx_ginfo(g->w, 0, gad, cg_gi);
-    u32 m[3] = { GM_GOINACTIVE, (u32)cg_gi, 1 };
-    gx_dometh(gad, m);
+    gx_ginfo(g->w, 0, q, set);
+    u32 m[3] = { GM_LAYOUT, (u32)set, (u32)initial };
+    gx_dometh(q, m);
+    cg_lv--;
 }
 void gx_cg_layout(struct gw *g, int initial)
 {
     u8 *q = (u8 *)P32(g->w, WD_FirstGadget);
     for (int k = 0; q && k < 512; k++, q = (u8 *)P32(q, GG_Next))
-        if (gtype(q) == GTYP_CUSTOMGADGET && (P16(q, GG_Flags) & GFLG_RELSPECIAL) && cg_init()) {
-            gx_ginfo(g->w, 0, q, cg_gi);
-            u32 m[3] = { GM_LAYOUT, (u32)cg_gi, (u32)initial };
-            gx_dometh(q, m);
-        }
+        cg_layout1(g, q, initial);
 }
 void gx_border_gads(struct gw *g)
 {
@@ -806,10 +832,7 @@ u32 g_AddGList(u8 *w, u8 *gad, u32 pos, s32 num, u8 *req)
         P32(w, WD_FirstGadget) = (u32)gad;
     struct gw *g = gx_gw_of(w);
     for (u8 *r = gad; g && r; r = r == last ? 0 : (u8 *)P32(r, GG_Next))
-        if (gtype(r) == GTYP_CUSTOMGADGET && (P16(r, GG_Flags) & GFLG_RELSPECIAL)) {
-            gx_cg_layout(g, 1);         /* GM_LAYOUT at AddGList time (16.4) */
-            break;
-        }
+        cg_layout1(g, r, 1);            /* GM_LAYOUT at AddGList time to the new ones (16.4) */
     return p;
 }
 u32 g_AddGadget(u8 *w, u8 *gad, u32 pos) { return g_AddGList(w, gad, pos, 1, 0); }

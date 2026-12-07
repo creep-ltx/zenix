@@ -972,15 +972,20 @@ u32 g_GetProgramDir(void)
  * then reads its settings when it starts); EndNotify (-894) nothing */
 u32 g_StartNotify(u8 *nr) { (void)nr; ioerr(209); return 0; }     /* ERROR_ACTION_NOT_KNOWN */
 void g_EndNotify(u8 *nr) { (void)nr; }
-/* AllocDosObject(type d1, tags d2) (-228): DOS_FIB 2 (260 bytes), DOS_EXALLCONTROL 3 (16), DOS_RDARGS 5 (32), cleared;
- * other types 0; FreeDosObject(type d1, ptr d2) (-234) */
+/* AllocDosObject(type d1, tags d2) (-228): the NDK's types (dos/dos.h) DOS_FILEHANDLE 0 (44 bytes), DOS_EXALLCONTROL 1
+ * (16), DOS_FIB 2 (260), DOS_STDPKT 3 (a StandardPacket, 68: its Message's mn_Node.ln_Name pointing at its DosPacket, and
+ * the packet's dp_Link back at the Message, as the autodoc sets them up), DOS_CLI 4 (64), DOS_RDARGS 5 (32), cleared;
+ * FreeDosObject(type d1, ptr d2) (-234) */
 u32 g_AllocDosObject(u32 type, u32 *tags)
 {
     (void)tags;
-    static const u16 size[] = { 0, 0, 260, 16, 0, 32 };
+    static const u16 size[] = { 44, 16, 260, 68, 64, 32 };
     if (type >= sizeof size / 2 || !size[type])
         return 0;
-    return c_AllocVec(size[type], MEMF_PUBLIC | MEMF_CLEAR);
+    u32 m = c_AllocVec(size[type], MEMF_PUBLIC | MEMF_CLEAR);
+    if (m && type == 3)
+        P32(m, 10) = m + 20, P32(m, 20) = m;      /* the Message (20 bytes), then the DosPacket */
+    return m;
 }
 void g_FreeDosObject(u32 type, u32 p) { (void)type; if (p) c_FreeVec(p); }
 /* CompareDates(date1 d1, date2 d2) (-738): <0 when date1 is later, 0 the same, >0 when date2 is later */

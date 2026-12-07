@@ -12,7 +12,7 @@
     VEC cx_ClearCxObjError          /* -72 */
     VEC cx_SetCxObjPri              /* -78 */
     VEC cx_AttachCxObj              /* -84 */
-    VEC cx_AttachCxObj              /* -90 EnqueueCxObj */
+    VEC cx_EnqueueCxObj             /* -90 */
     VEC cx_InsertCxObj              /* -96 */
     VEC cx_RemoveCxObj              /* -102 */
     VEC cx_Zero                     /* -108 private */
@@ -44,6 +44,7 @@
     CF  cx_SetCxObjPri, c_SetCxObjPri, 2, %a0, %d0
     CF  cx_AttachCxObj, c_AttachCxObj, 2, %a0, %a1
     CF  cx_InsertCxObj, c_InsertCxObj, 3, %a0, %a1, %a2
+    CF  cx_EnqueueCxObj, c_EnqueueCxObj, 2, %a0, %a1
     CF  cx_RemoveCxObj, c_RemoveCxObj, 1, %a0
     CF  cx_Zero, c_CxZero, 0
     CF  cx_ParseIX, c_ParseIX, 2, %a0, %a1

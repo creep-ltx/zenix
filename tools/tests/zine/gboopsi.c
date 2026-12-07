@@ -215,6 +215,90 @@ static void check_tags(void)
     C(Util, -78, _r[A0] = (u32)c);
 }
 
+/* iffparse.library (16.5): a FORM written to T: (a property chunk and a data chunk, one of unknown size patched at
+ * PopChunk, an odd length padded), read back: the property found with FindProp, the data at its StopChunk */
+#define MKID(a, b, c, d) ((u32)(a) << 24 | (u32)(b) << 16 | (u32)(c) << 8 | (u32)(d))
+static void check_iff(void)
+{
+    void *Iff = lib("iffparse.library");
+    u8 *iff = Iff ? (u8 *)C(Iff, -30) : 0;
+    u32 ok1 = 0, ok2 = 0, ok3 = 0;
+    if (!iff) {
+        ok("iffparse", 0, (u32)Iff, 0);
+        return;
+    }
+    u32 fh = C(Dos, -30, _r[D1] = (u32)"T:gboopsi.iff", _r[D2] = 1006);
+    *(u32 *)iff = fh;
+    C(Iff, -234, _r[A0] = (u32)iff);                                           /* InitIFFasDOS */
+    if (fh && C(Iff, -36, _r[A0] = (u32)iff, _r[D0] = 1) == 0) {                /* OpenIFF, IFFF_WRITE */
+        C(Iff, -84, _r[A0] = (u32)iff, _r[D0] = MKID('P', 'R', 'E', 'F'), _r[D1] = MKID('F', 'O', 'R', 'M'), _r[D2] = (u32)-1);
+        C(Iff, -84, _r[A0] = (u32)iff, _r[D0] = 0, _r[D1] = MKID('P', 'R', 'H', 'D'), _r[D2] = 3);
+        C(Iff, -66, _r[A0] = (u32)iff, _r[A1] = (u32)"abc", _r[D0] = 3);
+        C(Iff, -90, _r[A0] = (u32)iff);
+        C(Iff, -84, _r[A0] = (u32)iff, _r[D0] = 0, _r[D1] = MKID('D', 'A', 'T', 'A'), _r[D2] = (u32)-1);
+        C(Iff, -66, _r[A0] = (u32)iff, _r[A1] = (u32)"hello", _r[D0] = 5);
+        C(Iff, -90, _r[A0] = (u32)iff);
+        ok1 = C(Iff, -90, _r[A0] = (u32)iff) == 0;                              /* the FORM's size patched */
+        C(Iff, -48, _r[A0] = (u32)iff);
+    }
+    if (fh)
+        C(Dos, -36, _r[D1] = fh);
+    fh = C(Dos, -30, _r[D1] = (u32)"T:gboopsi.iff", _r[D2] = 1005);
+    *(u32 *)iff = fh;
+    C(Iff, -234, _r[A0] = (u32)iff);
+    if (fh && C(Iff, -36, _r[A0] = (u32)iff, _r[D0] = 0) == 0) {
+        C(Iff, -114, _r[A0] = (u32)iff, _r[D0] = MKID('P', 'R', 'E', 'F'), _r[D1] = MKID('P', 'R', 'H', 'D'));  /* PropChunk */
+        C(Iff, -126, _r[A0] = (u32)iff, _r[D0] = MKID('P', 'R', 'E', 'F'), _r[D1] = MKID('D', 'A', 'T', 'A'));  /* StopChunk */
+        if (C(Iff, -42, _r[A0] = (u32)iff, _r[D0] = 0) == 0) {                 /* ParseIFF, IFFPARSE_SCAN */
+            char b[8] = { 0 };
+            u8 *cn = (u8 *)C(Iff, -174, _r[A0] = (u32)iff);                    /* CurrentChunk */
+            s32 n = (s32)C(Iff, -60, _r[A0] = (u32)iff, _r[A1] = (u32)b, _r[D0] = 7);
+            ok2 = cn && *(u32 *)(cn + 8) == MKID('D', 'A', 'T', 'A') && *(u32 *)(cn + 16) == 5 && n == 5 && b[0] == 'h' && b[4] == 'o';
+            u32 *sp = (u32 *)C(Iff, -156, _r[A0] = (u32)iff, _r[D0] = MKID('P', 'R', 'E', 'F'), _r[D1] = MKID('P', 'R', 'H', 'D'));
+            ok3 = sp && sp[0] == 3 && ((char *)sp[1])[2] == 'c';
+        }
+        ok3 = ok3 && C(Iff, -42, _r[A0] = (u32)iff, _r[D0] = 0) == (u32)-1;      /* IFFERR_EOF at its end */
+        C(Iff, -48, _r[A0] = (u32)iff);
+    }
+    if (fh)
+        C(Dos, -36, _r[D1] = fh);
+    C(Iff, -54, _r[A0] = (u32)iff);                                             /* FreeIFF */
+    ok("iffparse", ok1 && ok2 && ok3, ok1 << 2 | ok2 << 1 | ok3, 0);
+}
+
+/* the step's other calls (16.5): commodities' ParseIX and MatchIX (Esc down matches, its key-up does not, Shift+Esc
+ * neither; "-upstroke" both), AllocBitMap, ObtainPen, AllocDosObject, CompareDates, SameLock, GetProgramName */
+static void check_calls(void)
+{
+    void *Cx = lib("commodities.library");
+    u8 ix[12] = { 0 }, ie[22] = { 0 }, ix2[12] = { 0 };
+    s32 pr = Cx ? (s32)C(Cx, -132, _r[A0] = (u32)"esc", _r[A1] = (u32)ix) : -9;
+    s32 pr2 = Cx ? (s32)C(Cx, -132, _r[A0] = (u32)"-upstroke esc", _r[A1] = (u32)ix2) : -9;
+    ie[4] = 1, *(u16 *)(ie + 6) = 0x45;
+    u32 down = C(Cx, -204, _r[A0] = (u32)ie, _r[A1] = (u32)ix);
+    *(u16 *)(ie + 6) = 0xC5;
+    u32 up = C(Cx, -204, _r[A0] = (u32)ie, _r[A1] = (u32)ix), up2 = C(Cx, -204, _r[A0] = (u32)ie, _r[A1] = (u32)ix2);
+    *(u16 *)(ie + 6) = 0x45, *(u16 *)(ie + 8) = 1;
+    u32 shifted = C(Cx, -204, _r[A0] = (u32)ie, _r[A1] = (u32)ix);
+    ok("matchix", pr == 0 && pr2 == 0 && down && !up && up2 && !shifted, (u32)pr, down << 3 | up << 2 | up2 << 1 | shifted);
+    u8 *bm = (u8 *)C(Gfx, -918, _r[D0] = 100, _r[D1] = 10, _r[D2] = 3, _r[D3] = 1, _r[A0] = 0);   /* AllocBitMap, BMF_CLEAR */
+    int bmok = bm && *(u16 *)bm == 14 && *(u16 *)(bm + 2) == 10 && bm[5] == 3 && *(u32 *)(bm + 8) && !**(u8 **)(bm + 16);
+    C(Gfx, -924, _r[A0] = (u32)bm);
+    s32 pen = (s32)C(Gfx, -954, _r[A0] = 0, _r[D0] = (u32)-1, _r[D1] = 0, _r[D2] = 0, _r[D3] = 0, _r[D4] = 0);
+    s32 ex = (s32)C(Gfx, -954, _r[A0] = 0, _r[D0] = (u32)-1, _r[D1] = 0, _r[D2] = 0, _r[D3] = 0, _r[D4] = 1);
+    u8 *pkt = (u8 *)C(Dos, -228, _r[D1] = 3, _r[D2] = 0);                       /* DOS_STDPKT */
+    int pk = pkt && *(u32 *)(pkt + 10) == (u32)pkt + 20 && *(u32 *)(pkt + 20) == (u32)pkt;
+    C(Dos, -234, _r[D1] = 3, _r[D2] = (u32)pkt);
+    s32 d1[3] = { 10, 5, 0 }, d2[3] = { 10, 6, 0 };
+    s32 cd = (s32)C(Dos, -738, _r[D1] = (u32)d1, _r[D2] = (u32)d2);
+    u32 l1 = C(Dos, -84, _r[D1] = (u32)"T:", _r[D2] = -2), l2 = C(Dos, -84, _r[D1] = (u32)"T:", _r[D2] = -2);
+    s32 same = (s32)C(Dos, -420, _r[D1] = l1, _r[D2] = l2);
+    C(Dos, -90, _r[D1] = l1), C(Dos, -90, _r[D1] = l2);
+    char pn[40] = { 0 };
+    u32 gp = C(Dos, -576, _r[D1] = (u32)pn, _r[D2] = sizeof pn);
+    ok("calls", bmok && pen >= 0 && ex == -1 && pk && cd > 0 && same == 0 && gp && pn[0], (u32)(bmok << 4 | (pen >= 0) << 3 | (ex == -1) << 2 | pk << 1 | (cd > 0)), (u32)same);
+}
+
 int gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -226,6 +310,8 @@ int gmain(void)
     int only = args && args[0] == 'c';
     check_classes();
     check_tags();
+    check_iff();
+    check_calls();
     u8 *cgc = make_class(0, "gadgetclass", 0, 0);
     if (cgc)
         *(u32 *)(cgc + 8) = (u32)hook_c, *(u32 *)(cgc + 12) = (u32)cg_disp;
@@ -257,6 +343,14 @@ int gmain(void)
     check_images(w, pens);
     C(Int, -438, _r[A0] = (u32)w, _r[A1] = (u32)but, _r[D0] = (u32)-1, _r[D1] = (u32)-1, _r[A2] = 0);   /* AddGList */
     C(Int, -432, _r[A0] = (u32)but, _r[A1] = (u32)w, _r[A2] = 0, _r[D0] = (u32)-1);                     /* RefreshGList */
+    u32 top20[] = { PGA_Top, 20, 0 }, dm[3] = { OM_SET, (u32)top20, 0 }, top40[] = { PGA_Top, 40, 0 };
+    C(Int, -810, _r[A0] = (u32)prop, _r[A1] = (u32)w, _r[A2] = 0, _r[A3] = (u32)dm);         /* DoGadgetMethodA */
+    u32 t20 = get_attr(PGA_Top, prop);
+    C(Int, -660, _r[A0] = (u32)prop, _r[A1] = (u32)w, _r[A2] = 0, _r[A3] = (u32)top40);      /* SetGadgetAttrsA */
+    u32 t40 = get_attr(PGA_Top, prop);
+    u32 top0[] = { PGA_Top, 0, 0 };
+    C(Int, -660, _r[A0] = (u32)prop, _r[A1] = (u32)w, _r[A2] = 0, _r[A3] = (u32)top0);
+    ok("gadgetmethod", t20 == 20 && t40 == 40 && dm[1] == (u32)top20, t20, t40);
     ok("drawn", px(160, 60) == 3 && px(189, 79) == 3 && px(20, 60) == pens[3], px(160, 60), px(20, 60));
     pr("gboopsi: open\n", 0, 0, 0, 0);
     u8 *port = *(u8 **)(w + 86);

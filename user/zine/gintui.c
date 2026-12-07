@@ -97,7 +97,8 @@ u32 g_LockPubScreen(const char *name)
         P32(d, 18) = 1;                 /* DRIF_NEWLOOK */
         u8 *cm = d + DRI_SIZEOF;        /* the ViewPort (16.14, review 8): its size and a ColorMap of the desktop's
                                          * colours, which programs (MUI) read; the bar's and menus' borders */
-        P8(cm, 1) = 3, P16(cm, 2) = (u16)(1 << gx_depth);      /* cm_Type COLORMAP_TYPE_V39, cm_Count */
+        P8(cm, 1) = 2, P16(cm, 2) = (u16)(1 << gx_depth);      /* cm_Type COLORMAP_TYPE_V39, cm_Count */
+        P32(cm, 20) = (u32)(s + SC_ViewPort);                     /* cm_vp */
         P32(s, SC_ViewPort + 4) = (u32)cm;
         P16(s, SC_ViewPort + 24) = dpy_w, P16(s, SC_ViewPort + 26) = dpy_h;
         P8(s, 31) = 1, P8(s, 32) = 5, P8(s, 33) = 2, P8(s, 34) = 4;     /* Bar V/HBorder, Menu V/HBorder */
@@ -131,7 +132,7 @@ u32 g_GetScreenData(u8 *buf, u32 size, u32 type, u8 *scr)
     return 1;
 }
 u32 g_GetScreenDrawInfo(u8 *s) { return s && s == pubscr ? (u32)dri : 0; }
-u8 *gx_dri(void) { if (!pubscr) g_LockPubScreen(0); return dri; }
+u8 *gx_dri(void) { return dri; }         /* 0 until the public screen is made (the first window's LockPubScreen) */
 void g_FreeScreenDrawInfo(u8 *s, u8 *d) { (void)s, (void)d; }
 
 /* ---- the canvas ---- */
@@ -588,8 +589,14 @@ static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s
     if (!port || !(P32(w, WD_IDCMPFlags) & cls))
         return;
     u32 nt = 0;
-    for (zu32 *l = (zu32 *)tags; tags && c_NextTagItem(&l) && nt < 256;)
+    for (zu32 *l = (zu32 *)tags; tags && c_NextTagItem(&l) && nt < 257;)
         nt++;
+    if (nt > 256) {                     /* a notification's tags: 256 at most (limits.md), said once */
+        static int said;
+        if (!said++)
+            gx_say("an IDCMPUPDATE message with more than 256 tags: the first 256 sent");
+        nt = 256;
+    }
     u32 size = IM_SIZEOF + IM_OWN + (tags ? nt * 8 + 8 : 0);
     u8 *m = (u8 *)gx_alloc(size, MEMF_PUBLIC | MEMF_CLEAR);
     if (!m)
@@ -969,6 +976,8 @@ void g_GetRGB32(u8 *cm, u32 first, u32 n, u32 *t)
 {
     (void)cm;
     pal_get();
+    if (n > 256)                        /* (a ColorMap has at most 256) */
+        n = 256;
     for (u32 i = 0; t && i < n; i++) {
         u16 c = first + i < 16 ? pal16[first + i] : 0;
         for (int k = 0; k < 3; k++)
