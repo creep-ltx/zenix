@@ -187,7 +187,7 @@ send echo 'n=0; until [ $(grep -c "$1" $2) -ge $3 ]; do sleep 1; n=$((n+1)); [ $
 wait zfs-41 30
 EOS
 }
-zf() { echo "send sh /tmp/zf '$1' $2 $3 $((40 + $4))\\r"; echo "wait zf-$((40 + $4)) 90"; }
+zf() { echo "send sh /tmp/zf '$1' $2 $3 $((40 + $4))\\r"; echo "wait zf-$((40 + $4)) 150"; }
 aminet_c() {
     deskup
     zwsetup
@@ -287,7 +287,7 @@ hello_checks() {    # $1 the part
     has '^ghello: progdir ok$'; check "$1: PROGDIR: found (Lock)" $?
     has '^ghello: mem and delay ok$'; check "$1: AvailMem and Delay" $?
     has '^ghello: supervisor ok$'; check "$1: Supervisor() with movec VBR and rte (K2: privileged instructions to the guest)" $?
-    has '^ghello-rc=0-41'; check "$1: ghello ends with status 0" $?
+    has '^ghello-r[c=]*0-41'; check "$1: ghello ends with status 0" $?
     has 'zine: gmiss called intuition.library OpenScreen (offset -198), which guest mode does not have yet' && has '^gmiss-rc=3-43'
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
 }

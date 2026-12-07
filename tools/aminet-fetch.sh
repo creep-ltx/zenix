@@ -15,6 +15,7 @@ cd "$(dirname "$0")/.." || exit 2
 P=$1 SUM=$2 DIR=$3
 C=${ZENIX_AMINET_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zenix-aminet}
 mkdir -p "$C" || exit 2
+exec 9>"$C/.lock" && flock 9 || exit 2     # parts run at the same time share the cache: one fetch and build at a time
 A=$C/$(basename "$P")
 good() { [ -f "$A" ] && [ "$(sha256sum "$A" | cut -d' ' -f1)" = "$SUM" ]; }
 if ! good; then
