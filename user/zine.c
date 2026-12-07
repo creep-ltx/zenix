@@ -576,11 +576,11 @@ static int guest(int argc, char **argv, int wb)
     if (argc >= 60)
         die("zine: %s", zwhy("argument list too long"));
     av[n] = 0;
+    signal(SIGUSR1, detached);          /* (before the spawn: a guest may detach at once) */
     int pid = sys_spawn("/lib/zine/guest", av, 0);
     if (pid < 0)
         die("zine: /lib/zine/guest: %s", zwhy(pid == -ENOENT ? "no such file" : "cannot be run"));
     signal(SIGINT, SIG_IGN);            /* Ctrl-C is the guest's (its SIGBREAKF_CTRL_C); zine waits on */
-    signal(SIGUSR1, detached);
     int st = sys_wait(pid);
     if (st == 139) {
         const char *nm = strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1];

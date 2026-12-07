@@ -118,7 +118,7 @@ void gx_intui_opened(void)
 u32 g_GetScreenData(u8 *buf, u32 size, u32 type, u8 *scr)
 {
     u8 *s = (u8 *)g_LockPubScreen(0);
-    if (!buf || !s || (type != 1 && scr != s))
+    if (!buf || !s || (type != 1 && type != 2 && scr != s))      /* WBENCHSCREEN, PUBLICSCREEN, or it */
         return 0;
     memcpy(buf, s, size < SC_SIZEOF ? size : SC_SIZEOF);
     return 1;
@@ -765,8 +765,8 @@ void g_PolyDraw(u8 *rp, s32 n, const s16 *xy)
 }
 s32 g_WritePixel(u8 *rp, s32 x, s32 y)
 {
-    s32 r = 0;
-    GL_EACH(rp, r &= c_WritePixel(rp, x, y));
+    s32 r = -1;                         /* -1 unless some rectangle of the clip held the pixel */
+    GL_EACH(rp, if (c_WritePixel(rp, x, y) == 0) r = 0);
     gx_drew(rp, x, y, x + 1, y + 1);
     return r;
 }
@@ -974,11 +974,13 @@ static void key_seen(const struct dpyev *e)
 }
 u32 gx_key_seen(u32 code, u32 qual, u8 *b)
 {
-    for (int i = 0; i < 16; i++)
+    for (int k = 1; k <= 16; k++) {     /* the newest first (review: dead keys give one code two characters) */
+        int i = (seen_at + 16 - k) % 16;
         if (seen[i].n && seen[i].code == code && seen[i].qual == (qual & 0x3F)) {
             memcpy(b, seen[i].ch, seen[i].n);
             return seen[i].n;
         }
+    }
     return 0;
 }
 

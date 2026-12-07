@@ -197,12 +197,13 @@ aminet_c() {
     zm 'event 32 ' 51
     # VClock from the shell at 16,40 (its own options: 300 x 60 inside): the digits, the seconds moving on
     echo 'send sh /tmp/zg vc -g /tests/aminet/vclock/vClock/vClock -x 16 -y 40 -w 300 -h 60 &\r'
-    zf 'window . at' /tmp/vc.log 1 52
+    zf 'window [0-9]* at' /tmp/vc.log 1 52
     zf 'post 4 ' /tmp/vc.log 1 53       # (its first IDCMP message: drawn by then)
+    # (the seconds: two of Zenix's clock, which VClock reads through DateStamp, whatever the emulator's speed)
     echo 'send free; ps; echo mem-vc-$((40+7))\r'
     echo 'wait mem-vc-47 30'
     echo 'shot vclock1'
-    echo 'send sleep 3; echo vs-$((40+4))\r'
+    echo 'send t=$(date +%s); until [ $(date +%s) -ge $((t+2)) ]; do sleep 1; done; echo vs-$((40+4))\r'
     echo 'wait vs-44 30'
     echo 'shot vclock2'
     # the size gadget dragged 80 across and 40 down: NEWSIZE, the digits drawn again bigger
@@ -217,15 +218,16 @@ aminet_c() {
     echo 'wait vc-done-46 30'
     # VClock as from the Workbench: its icon's tool types (X=0 Y=15 WIDTH=300 HEIGHT=47)
     echo 'send sh /tmp/zg vw -w /tests/aminet/vclock/vClock/vClock &\r'
-    zf 'window . at' /tmp/vw.log 1 56
+    zf 'window [0-9]* at' /tmp/vw.log 1 56
     # Lister on a long text at 328,20 (300 x 200, its own options)
     echo 'send sh /tmp/zg ls -g /tests/aminet/lister/lister /tests/cmds.sh LEFT=328 TOP=24 WIDTH=300 HEIGHT=200 &\r'
-    zf 'window . at' /tmp/ls.log 1 57
+    zf 'window [0-9]* at' /tmp/ls.log 1 57
     zf 'post 4 ' /tmp/ls.log 1 58
     # Calci: it detaches, the shell's prompt comes back; 12 + 3 = (Return) shown as typing 15 shows it
     echo 'send zine -g /tests/aminet/calci/Calci/Calci; echo calci-rc=$?-$((40+3))\r'
     echo 'wait -43 60'
     zm 'event 32 ' 59
+    echo 'shot calc0'
     key 01 81 02 82 5e de 03 83 44 c4
     echo 'send sleep 2; echo cs-$((40+5))\r'
     echo 'wait cs-45 30'
@@ -303,16 +305,17 @@ gwin_checks() {    # $1 the part
 }
 
 c_checks() {    # $1 the part
-    has 'zine: vClock: window . at 16,40 size 308 x 73 (GZZ)'; check "$1: VClock from the shell: its GimmeZeroZero window as it asked (GetScreenData's borders)" $?
+    has 'zine: vClock: window [0-9]* at 16,40 size 308 x 73 (GZZ)'; check "$1: VClock from the shell: its GimmeZeroZero window as it asked (GetScreenData's borders)" $?
     grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
     check "$1: VClock ended by its menu's Quit (Right Amiga+Q), status 0" $?
-    has 'zine: vClock: icon.library 37.1 loaded from /lib/zine/libs/icon.library' && has 'zine: vClock: window . at 0,15 size 308 x 60 (GZZ)'
+    has 'zine: vClock: icon.library 37.1 loaded from /lib/zine/libs/icon.library' && has 'zine: vClock: window [0-9]* at 0,15 size 308 x 60 (GZZ)'
     check "$1: zine -w VClock: icon.library loaded on demand, its icon's tool types taken (X=0 Y=15 WIDTH=300 HEIGHT=47)" $?
     ! has 'without replying its Workbench message' && grep -a -B2 '^lw-49' "$L" | grep -aq '^rc=0'
     check "$1: the Workbench VClock closed by its close gadget (status 0), its Workbench message replied" $?
-    has 'zine: lister: window . at 328,24 size 300 x 200'; check "$1: Lister's window (ReadArgs, its GadTools list view)" $?
+    has 'zine: lister: window [0-9]* at 328,24 size 300 x 200' && [ "$(grep -a -B12 '^lw-49' "$L" | grep -ac '^rc=0')" -ge 2 ]
+    check "$1: Lister's window (ReadArgs, its GadTools list view), closed by its close gadget (status 0)" $?
     has '^calci-rc=0-43'; check "$1: Calci detaches: the shell's prompt back at once (status 0), the program lives on" $?
-    for t in screendata gzz area region template clipblit scroll icon 'icon refused' keys getvar exnext assign locale; do
+    for t in screendata gzz area region template clipblit 'clipblit bytes' scroll icon 'icon refused' keys getvar exnext assign locale; do
         has "^ggfx: $t ok\$"; check "$1: ggfx $t" $?
     done
     has '^ggfx: moved 336 60 (from 300 40)$'; check "$1: ggfx MoveWindow: CHANGEWINDOW at its new place" $?
@@ -406,7 +409,7 @@ EOS
         has '^gpeek-rc=139-45' && has 'zine: gpeek ended by a fault'
         check "m: a guest that reads memory not its own ends (139)" $?
         if [ -z "${NOAMINET-}" ]; then
-            has 'zine: vClock: window . at 16,40 size 308 x 73 (GZZ)' && grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
+            has 'zine: vClock: window [0-9]* at 16,40 size 308 x 73 (GZZ)' && grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
             check "m: VClock under memory protection (GZZ, Area), ended by its Quit" $?
             for t in gzz area region template clipblit scroll icon keys getvar exnext assign locale; do
                 has "^ggfx: $t ok\$"; check "m: ggfx $t" $?
@@ -420,7 +423,7 @@ EOS
         aminet_c > "$OUT/c.txt"
         run c fsuae/a1200-020-fast.fs-uae "$OUT/c.txt" "${ZGUEST_SET-}"
         c_checks c
-        for s in vclock1 vclock2 vclock3 calc1 calc2 all ggfx; do
+        for s in vclock1 vclock2 vclock3 calc0 calc1 calc2 all ggfx; do
             [ -f "$OUT/c/d-$s.png" ] || { echo "FAIL c: no screenshot $s"; pass=0; }
         done
         python3 tools/colour-test.py columns "$OUT/c/d-columns.png" > "$OUT/geomc"
@@ -435,7 +438,7 @@ EOS
         check "c: VClock's seconds move on (timer.device, its own redraw)" $?
         dt colours "$S-vclock3.png" "$OUT/geomc" 330,51,60,80 20 EEE
         check "c: VClock made bigger by its size gadget: NEWSIZE, its digits drawn again at the new size" $?
-        dt samerect "$S-calc1.png" "$S-calc2.png" "$OUT/geomc" 400,12,240,48 && dt differ "$S-vclock1.png" "$S-calc1.png" "$OUT/geomc" 400,12,240,48
+        dt samerect "$S-calc1.png" "$S-calc2.png" "$OUT/geomc" 400,12,240,48 && dt differ "$S-calc0.png" "$S-calc1.png" "$OUT/geomc" 400,12,240,48
         check "c: Calci: 12 + 3 = gives what typing 15 gives (RawKeyConvert, its own drawing)" $?
         for s in vclock1 vclock3 all ggfx; do       # true-size pictures for the partner
             dt truesize "$S-$s.png" "$OUT/geomc" "$OUT/c/true-$s.png" >/dev/null

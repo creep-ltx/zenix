@@ -75,8 +75,10 @@ s32 g_AreaEllipse(u8 *rp, s32 cx, s32 cy, s32 a, s32 b)
 struct edge { s32 x0, y0, x1, y1; };
 static struct edge *edges;              /* the runtime's scratch (allocated once, NEDGE edges) */
 static int nedge;
+static s32 lim(s32 v) { return v < -16383 ? -16383 : v > 16383 ? 16383 : v; }
 static void edge(s32 x0, s32 y0, s32 x1, s32 y1)
 {
+    x0 = lim(x0), y0 = lim(y0), x1 = lim(x1), y1 = lim(y1);   /* (the fill's products stay within 32 bits) */
     if (nedge < NEDGE)
         edges[nedge++] = (struct edge){ x0, y0, x1, y1 };
 }
@@ -117,10 +119,20 @@ static void fillpass(u8 *rp)
         if (e->y0 > ymax) ymax = e->y0;
         if (e->y1 > ymax) ymax = e->y1;
     }
+    if (ymin < zd_clip.y0 - zd_clip.dy)     /* only the lines the clip holds */
+        ymin = zd_clip.y0 - zd_clip.dy;
+    if (ymax > zd_clip.y1 - zd_clip.dy)
+        ymax = zd_clip.y1 - zd_clip.dy;
     s32 xs[64];
+    static u8 said;
     for (s32 y = ymin; y <= ymax; y++) {
         int n = 0;
-        for (int i = 0; i < nedge && n < 64; i++) {
+        for (int i = 0; i < nedge; i++) {
+            if (n == 64) {
+                if (!said++)
+                    gx_say("an area with more than 64 crossings of a line: the rest left out");
+                break;
+            }
             struct edge *e = &edges[i];
             if (e->y0 == e->y1)
                 continue;
@@ -128,7 +140,8 @@ static void fillpass(u8 *rp)
             if (y < ya || y >= yb)      /* half-open: a vertex between two edges counts once */
                 continue;
             /* x at the line's centre (y + 0.5), rounded: 2x the slope in integers */
-            s32 num = (2 * (y - e->y0) + 1) * (e->x1 - e->x0), den = 2 * (e->y1 - e->y0);
+            s32 num = (2 * (y - e->y0) + 1) * (e->x1 - e->x0), den = 2 * (e->y1 - e->y0);   /* (edges within
+                                         * +-16383: no overflow, edge() says why) */
             if (den < 0)
                 num = -num, den = -den;
             xs[n++] = e->x0 + (num >= 0 ? (num + den / 2) / den : -((-num + den / 2) / den));
@@ -276,10 +289,9 @@ static void put(u8 *p, u32 bpr, s32 x, s32 y, int v)
     u8 *b = p + (u32)y * bpr + (u32)x / 8, m = (u8)(0x80 >> (x & 7));
     *b = v ? *b | m : *b & (u8)~m;
 }
-static u8 *plane(const u8 *bm, u32 k)
+static u8 *plane(const u8 *bm, u32 k)  /* 0: no plane (all zeros); -1: all ones (the autodoc) */
 {
-    u8 *p = (u8 *)P32(bm, ZO_BitMap_Planes + 4 * k);
-    return p == (u8 *)-1 ? 0 : p;
+    return (u8 *)P32(bm, ZO_BitMap_Planes + 4 * k);
 }
 /* src's rectangle (sx, sy, w, h) onto dst at (dx, dy), each clipped to its BitMap and dst also to x0..x1, y0..y1;
  * through a copy of the source when the two overlap. The planes copied */
@@ -312,8 +324,11 @@ static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s3
     for (u32 k = 0; k < depth && k < 8; k++) {
         u8 *d = plane(dbm, k);
         const u8 *s = k < sdepth ? plane(sbm, k) : 0;
-        if (!d || !(mask & (1u << k)))
+        if (!d || d == (u8 *)-1 || !(mask & (1u << k)))
             continue;
+        int ones = s == (const u8 *)-1;
+        if (ones)
+            s = 0;
         n++;
         const u8 *src = s;
         u32 spr = sbpr;
@@ -326,7 +341,7 @@ static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s3
                     put(tmp, tb, x, y, bit(s, sbpr, sx + x, sy + y));
             src = tmp, spr = tb, bx = 0, by = 0;
         }
-        if (mt == 0xC0 && src && !((bx ^ dx) & 7) && w >= 16) {     /* a plain copy, the same bit offset: bytes */
+        if (mt == 0xC0 && src && !ones && !((bx ^ dx) & 7) && w >= 16) {     /* a plain copy, the same bit offset: bytes */
             for (s32 y = 0; y < h; y++) {
                 const u8 *a = src + (u32)(by + y) * spr;
                 u8 *b = d + (u32)(dy + y) * dbpr;
@@ -342,7 +357,7 @@ static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s3
         }
         for (s32 y = 0; y < h; y++)
             for (s32 x = 0; x < w; x++) {
-                int B = src ? bit(src, spr, bx + x, by + y) : 0, C = bit(d, dbpr, dx + x, dy + y);
+                int B = ones ? 1 : src ? bit(src, spr, bx + x, by + y) : 0, C = bit(d, dbpr, dx + x, dy + y);
                 put(d, dbpr, dx + x, dy + y, (int)(mt >> (4 + 2 * B + C)) & 1);
             }
     }

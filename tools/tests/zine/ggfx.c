@@ -187,6 +187,10 @@ static void check_locale(void)
     u32 args[2] = { 42, (u32)"x" };
     C(Loc, -66, _r[A0] = (u32)l, _r[A1] = (u32)"%ld-%s", _r[A2] = (u32)args, _r[A3] = (u32)hook);
     int fs_ok = seq(out, "42-x");
+    hook[4] = (u32)out;
+    u32 ds2[3] = { 17872, 13 * 60 + 5, 0 };
+    C(Loc, -60, _r[A0] = (u32)l, _r[A1] = (u32)"%q/%Q", _r[A2] = (u32)ds2, _r[A3] = (u32)hook);
+    fs_ok = fs_ok && seq(out, "13/1");          /* %q the 24-hour hour, %Q the 12-hour one (the autodoc) */
     u32 up = C(Loc, -54, _r[A0] = (u32)l, _r[D0] = 0xE4);              /* ConvToUpper: a-umlaut */
     s32 cmp = (s32)C(Loc, -180, _r[A0] = (u32)l, _r[A1] = (u32)"abc", _r[A2] = (u32)"ABD", _r[D0] = 3, _r[D1] = 1);
     ok("locale", mon && seq(mon, "Monday") && !cat && seq(def, "built in") && fd_ok && fs_ok && up == 0xC4 && cmp < 0,
@@ -279,6 +283,11 @@ int gmain(void)
     C(Gfx, -552, _r[A0] = (u32)rp, _r[D0] = 10, _r[D1] = 20, _r[A1] = (u32)rp, _r[D2] = 60, _r[D3] = 20, _r[D4] = 31,
       _r[D5] = 31, _r[D6] = 0xC0);
     ok("clipblit", pen(75, 35) == 2 && pen(60, 35) == 1 && pen(59, 35) == 3, (u32)pen(75, 35), (u32)pen(60, 35));
+    /* again with the source and the destination at the same bit offset (the byte copy) */
+    C(Gfx, -552, _r[A0] = (u32)rp, _r[D0] = 0, _r[D1] = 20, _r[A1] = (u32)rp, _r[D2] = 128, _r[D3] = 20, _r[D4] = 32,
+      _r[D5] = 31, _r[D6] = 0xC0);
+    ok("clipblit bytes", pen(140, 35) == 2 && pen(138, 35) == 1 && pen(137, 35) == 3, (u32)pen(140, 35),
+       (u32)pen(138, 35));
     /* ScrollRaster: up by 10; the strip left at the bottom in BgPen */
     C(Gfx, -348, _r[A1] = (u32)rp, _r[D0] = 0);                         /* SetBPen 0 */
     C(Gfx, -396, _r[A1] = (u32)rp, _r[D0] = 0, _r[D1] = 10, _r[D2] = 0, _r[D3] = 0, _r[D4] = 199, _r[D5] = 99);

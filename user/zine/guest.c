@@ -268,6 +268,7 @@ int gx_lib_add(const char *name, u8 *base)
 static int nbuilt;                      /* G.lib[0 .. nbuilt-1] are built in; the rest came from files */
 u32 gx_loadseg(const char *path, char *msg, u32 cap);
 void gx_unloadseg(u32 seg);
+extern void gx_missing(void);           /* gstub.S: "jsr gx_missing" in a slot stops with the slot's name */
 u32 g_LoadSeg(const char *name)
 {
     char p[300], msg[200];
@@ -310,7 +311,7 @@ static u32 lib_file(const char *bn)
         u32 neg = P16(lib, ZO_Library_lib_NegSize);
         for (u32 o = 6; o <= neg; o += 6)
             if (P16(lib, -(s32)o) == 0x4EF9 && P32(lib, -(s32)o + 2) == 0)
-                P16(lib, -(s32)o) = 0x4EB9, P32(lib, -(s32)o + 2) = (u32)gx_missing_slot;
+                P16(lib, -(s32)o) = 0x4EB9, P32(lib, -(s32)o + 2) = (u32)gx_missing;   /* (its slot + 6 back) */
         sys3(103, GUEST_CACHE_OP, 0, 0);
     }
     u32 n = strlen(bn) + 1;

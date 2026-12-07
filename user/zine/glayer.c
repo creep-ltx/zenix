@@ -145,6 +145,25 @@ static void rg_clear(u8 *rg)
 /* the list l written back as the region's rectangles; l freed */
 static int rg_put(u8 *rg, struct rl *l)
 {
+    u8 *first = 0, *prev = 0;           /* the new rectangles first: the region as it was if they cannot be made */
+    for (s32 i = 0; i < l->n; i++) {
+        u8 *r = (u8 *)gx_alloc(RR_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
+        if (!r) {
+            for (u8 *q = first; q;) {
+                u8 *nx = (u8 *)P32(q, RR_Next);
+                zx_FreeMem((u32)q, RR_SIZEOF);
+                q = nx;
+            }
+            rl_free(l);
+            return -1;
+        }
+        P32(r, RR_Prev) = (u32)prev;
+        if (prev)
+            P32(prev, RR_Next) = (u32)r;
+        else
+            first = r;
+        prev = r;
+    }
     rg_clear(rg);
     s32 a = 0x7FFF, b = 0x7FFF, c = -0x8000, d = -0x8000;
     for (s32 i = 0; i < l->n; i++) {
@@ -158,25 +177,14 @@ static int rg_put(u8 *rg, struct rl *l)
         S16(rg, RG_bounds) = (s16)a, S16(rg, RG_bounds + 2) = (s16)b;
         S16(rg, RG_bounds + 4) = (s16)c, S16(rg, RG_bounds + 6) = (s16)d;
     }
-    u8 *prev = 0;
-    int ok = 0;
-    for (s32 i = 0; i < l->n; i++) {
-        u8 *r = (u8 *)gx_alloc(RR_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
-        if (!r) {
-            ok = -1;
-            break;
-        }
+    P32(rg, RG_First) = (u32)first;
+    u8 *r = first;
+    for (s32 i = 0; i < l->n; i++, r = (u8 *)P32(r, RR_Next)) {
         S16(r, RR_bounds) = (s16)(l->r[i][0] - a), S16(r, RR_bounds + 2) = (s16)(l->r[i][1] - b);
         S16(r, RR_bounds + 4) = (s16)(l->r[i][2] - a), S16(r, RR_bounds + 6) = (s16)(l->r[i][3] - b);
-        P32(r, RR_Prev) = (u32)prev;
-        if (prev)
-            P32(prev, RR_Next) = (u32)r;
-        else
-            P32(rg, RG_First) = (u32)r;
-        prev = r;
     }
     rl_free(l);
-    return ok;
+    return 0;
 }
 static void rect_of(const u8 *rc, s32 *o)
 {

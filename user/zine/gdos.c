@@ -757,7 +757,7 @@ static const char *lk_path(u32 lk) { return lk ? (const char *)((lk << 2) + ZO_F
  * of the runtime's that the fib's private DiskKey names (14.5, 13.11 finding 29: no rescan per entry); the list goes
  * at its end, at UnLock, or when a seventeenth is made (the oldest); an unknown key says there are no more */
 #define NEXL 16
-static struct exl { u32 id, lock, n, at, bytes; char *names; } exl[NEXL];
+static struct exl { u32 id, lock, n, at, bytes, pos; char *names; } exl[NEXL];
 static u32 exl_ids;
 static void exl_free(struct exl *x)
 {
@@ -799,7 +799,7 @@ static struct exl *exl_read(u32 lk, const char *dir)
             k += l, m++;
         }
     sys_close(fd);
-    *x = (struct exl){ ++exl_ids, lk, m, 0, bytes + 1, b };
+    *x = (struct exl){ ++exl_ids, lk, m, 0, bytes + 1, 0, b };
     return x;
 }
 static void exl_unlock(u32 lk)
@@ -831,9 +831,8 @@ u32 g_ExNext(u32 lk, u8 *fib)
         ioerr(232);                     /* ERROR_NO_MORE_ENTRIES */
         return 0;
     }
-    const char *nm = x->names;
-    for (u32 i = 0; i < x->at; i++)
-        nm += strlen(nm) + 1;
+    const char *nm = x->names + x->pos;
+    x->pos += strlen(nm) + 1;
     x->at++;
     P32(fib, ZO_FileInfoBlock_fib_DiskKey) = x->id;
     char p[PMAX];
@@ -1319,8 +1318,10 @@ u32 g_AssignLock(const char *name, u32 lk)
         return 1;
     }
     assign(n, lk_path(lk), 0);
+    if (as_find(n) < 0)
+        return 0;                       /* (no room: the lock stays the caller's) */
     g_UnLock(lk);
-    return as_find(n) >= 0;
+    return 1;
 }
 u32 g_AssignPath(const char *name, const char *path)
 {

@@ -39,7 +39,7 @@ static const u8 *take(struct rd *r, u32 n)
 static u8 *put(struct rd *r, const void *src, u32 n)
 {
     u32 a = (r->used + 3) & ~3u;
-    if (r->bad || n > r->cap - a) {
+    if (r->bad || a > r->cap || n > r->cap - a) {
         r->bad = 1;
         return 0;
     }
@@ -111,7 +111,7 @@ u32 c_GetDiskObject(const char *name)
         Close(fh);
         if (f)
             FreeVec(f);
-        SetIoErr(size > 0 && (u32)size > MAXICON ? ERROR_OBJECT_WRONG_TYPE : ERROR_NO_FREE_STORE);
+        SetIoErr(size <= 0 || (u32)size > MAXICON ? ERROR_OBJECT_WRONG_TYPE : ERROR_NO_FREE_STORE);
         return 0;
     }
     Close(fh);
@@ -126,11 +126,15 @@ u32 c_GetDiskObject(const char *name)
     u8 *d = put(&r, take(&r, DO_SIZEOF), DO_SIZEOF);
     if (!d || P16(d, 0) != WB_DISKMAGIC || P16(d, 2) != 1)
         r.bad = 1;
+    else                                /* pointers in the file mean nothing here: NextGadget, GadgetText, SpecialInfo */
+        P32(d, DO_Gadget + 0) = P32(d, DO_Gadget + 26) = P32(d, DO_Gadget + 34) = 0;
     if (!r.bad && P32(d, DO_DrawerData)) {
         u8 *dd = put(&r, 0, DD_SIZEOF);
         const u8 *src = take(&r, DD_FILE);
-        if (dd && src)
+        if (dd && src) {
             zl_copy(dd, src, DD_FILE);
+            P32(dd, 18) = P32(dd, 26) = P32(dd, 30) = P32(dd, 34) = 0;  /* its NewWindow's pointers */
+        }
         P32(d, DO_DrawerData) = (u32)dd;
     }
     if (!r.bad)                         /* the images: by their pointers (review 13) */
@@ -155,7 +159,8 @@ u32 c_GetDiskObject(const char *name)
     if (!r.bad && P32(d, DO_ToolWindow))
         P32(d, DO_ToolWindow) = (u32)string(&r);
     u8 t = d ? P8(d, DO_Type) : 0;      /* DrawerData2, only a drawer's (WBDISK 1, WBDRAWER 2, WBGARBAGE 5) */
-    if (!r.bad && P32(d, DO_DrawerData) && P32(d, DO_Gadget + 40) == 1 && (t == 1 || t == 2 || t == 5)) {
+    if (!r.bad && P32(d, DO_DrawerData) && P32(d, DO_Gadget + 40) == 1 && (t == 1 || t == 2 || t == 5) &&
+        r.n - r.at >= 6) {              /* (an icon without it is still good) */
         const u8 *x = take(&r, 6);
         if (x)
             zl_copy((u8 *)P32(d, DO_DrawerData) + DD_FILE, x, 6);
@@ -228,11 +233,11 @@ u32 c_BumpRevision(char *nw, const char *old)
         return (u32)nw;
     const char *p = old;
     int is = 1;
-    for (u32 i = 0; i < 5; i++)
+    for (u32 i = 0; i < 5 && is; i++)   /* (stops at a short name's end) */
         if (lower((u8)p[i]) != c_[i])
             is = 0;
     if (is) {
-        if (lower((u8)p[5]) == 'o' && lower((u8)p[6]) == 'f' && p[7] == ' ')
+        if (lower((u8)p[5]) == 'o' && p[6] && lower((u8)p[6]) == 'f' && p[7] == ' ')
             rest = p + 8;
         else {
             u32 k = 0, i = 5;

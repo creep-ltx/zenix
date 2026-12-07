@@ -30,12 +30,12 @@ u32 c_OpenLocale(const char *name)
         P32(loc, 60) = 44;
         P8(loc, 68) = 0;                            /* MS_ISO */
         P8(loc, 69) = 1;                            /* CT_7MON */
-        P32(loc, 72) = (u32)"%A %e %B %Y %Q:%M:%S"; /* date and time */
+        P32(loc, 72) = (u32)"%A %e %B %Y %H:%M:%S"; /* date and time */
         P32(loc, 76) = (u32)"%A %e %B %Y";
-        P32(loc, 80) = (u32)"%Q:%M:%S";
-        P32(loc, 84) = (u32)"%e-%b-%y %Q:%M:%S";
+        P32(loc, 80) = (u32)"%H:%M:%S";
+        P32(loc, 84) = (u32)"%e-%b-%y %H:%M:%S";
         P32(loc, 88) = (u32)"%e-%b-%y";
-        P32(loc, 92) = (u32)"%Q:%M";
+        P32(loc, 92) = (u32)"%H:%M";
         P32(loc, 96) = (u32)".";                    /* loc_DecimalPoint */
         P32(loc, 100) = (u32)",";
         P32(loc, 104) = (u32)"";
@@ -131,6 +131,8 @@ void c_FormatDate(u8 *l, const char *fmt, const u32 *ds, u8 *hook)
     u32 days = ds[0], mins = ds[1], ticks = ds[2];
     u32 wday = (days + 0) % 7;          /* 1978-01-01 was a Sunday */
     u32 y = 1978, d = days;
+    if (days > 366u * 200)              /* (beyond 2177: not walked year by year) */
+        d = days % (366u * 200);
     static const u8 ml[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
     for (;;) {
         u32 yl = (y % 4 == 0 && (y % 100 || y % 400 == 0)) ? 366 : 365;
@@ -168,8 +170,8 @@ void c_FormatDate(u8 *l, const char *fmt, const u32 *ds, u8 *hook)
         case 'M': num(mi, 2, '0'); break;
         case 'n': out('\n'); break;
         case 'p': outs(hr < 12 ? "AM" : "PM"); break;
-        case 'q': num(hr % 12 ? hr % 12 : 12, 1, ' '); break;
-        case 'Q': num(hr, 1, ' '); break;
+        case 'q': num(hr, 1, ' '); break;                       /* 24 hours, no padding */
+        case 'Q': num(hr % 12 ? hr % 12 : 12, 1, ' '); break;   /* 12 hours */
         case 'r': c_FormatDate(l, "%I:%M:%S %p", ds, hook); break;
         case 'R': c_FormatDate(l, "%H:%M", ds, hook); break;
         case 'S': num(se, 2, '0'); break;
@@ -190,8 +192,10 @@ void c_FormatDate(u8 *l, const char *fmt, const u32 *ds, u8 *hook)
 void c_FormatDate0(u8 *l, const char *fmt, const u32 *ds, u8 *hook)
 {
     c_FormatDate(l, fmt, ds, hook);
-    if (fmt && ds && hook)
+    if (hook && (!fmt || ds)) {         /* the trailing NUL; a NULL template sends only it (the autodoc) */
+        fh_hook = hook;
         out(0);
+    }
 }
 /* FormatString(locale a0, fmt a1, data a2, hook a3) (-66): exec's RawDoFmt, each character to the hook (locale.S's
  * zl_puthook); the data stream after the arguments used */
