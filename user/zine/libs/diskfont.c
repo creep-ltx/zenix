@@ -6,7 +6,7 @@
 #include "dfhook.h"
 
 #define C(base, lvo, ...) ({ u32 _r[14] = { 0 }; __VA_ARGS__; zl_call(base, lvo, _r); })
-struct df_z df_z;
+static struct df_z df_z;
 const char *df_prog = "the program";
 #define MAXFILE (256u * 1024)           /* af_load's own limit (AF_MAXFILE) */
 
@@ -19,6 +19,7 @@ static u8 *gfx(void)
         df_prog = (const char *)P32(me, 10);
     return df_z.lib[1];
 }
+struct df_z *df_get(void) { gfx(); return &df_z; }
 u32 c_TypeOfMem(u32 a) { return C(zl_sys, -534, _r[A(1)] = a); }
 u32 c_OpenFont(const u8 *ta) { return C(gfx(), -72, _r[A(0)] = (u32)ta); }
 void c_CloseFont(u8 *tf) { C(gfx(), -78, _r[A(1)] = (u32)tf); }

@@ -1708,3 +1708,64 @@ the rest decided here (these lines win over 15.1-15.13 where they differ):
 | 23: a host test of the prefix tool | not in this step: the hostile cases (a name with `;`/`$()`, a forged list, `..` in uninstall, two top-level folders, a second install) are run in part d on the Amiga instead, with archives packed at test time |
 | 24: negative checks, the blob after bfont.c | uninstall of `../x` and of an unknown name refused; install over a folder not installed refused; zine-test after the bfont.c change |
 | 25: order | `LockDosList` before the asl window; zdesk's menu after install/uninstall/list work; reqtools' readme read first, outside the estimate |
+
+### 15.15 As built (2026-12-07, branch d57-stepd, FS-UAE)
+
+Built as 15.2-15.12 and 15.14's answers say, with these details read from the code:
+- **Files**: `user/zine/prefix.c` (`/lib/zine/prefix`), `user/zine/zprefix.[ch]` (the prefix's place and folders, built
+  into the runtime and the tool), `user/zine/libs/asl.c`/`.S`, `diskfont.c`/`.S`/`dfhook.h` (take-over's `bfont.c`
+  with `-DZFONT_LIB`: its file access through four hooks; the blob's object -12 bytes, its behaviour the same),
+  `icon.c` (PutDiskObject in two passes: counted, then written), `locale.c` (catalogs, ParseDate, StrConvert), dos's
+  list and the overlay loader in `gdos.c`/`guest.c`, `ZipWindow`, `AddFont`/`RemFont`, OpenFont from graphics' font
+  list in `gintui.c`, `MENUNULL`/`MENUVERIFY` in `gmenu.c`; zdesk's Amiga sub-menu (`conf.c`, `bar.c`); the menu 255
+  filter in displayd; `tools/tests/zine/gasl.c`, `tools/zine-arcs.py` (hostile and LZX archives packed with
+  tools/mkarc.py's writer at test time).
+- **The detached program's status** (15.2 said a pipe): Zenix's spawn passes only descriptors 0-2 to a child, so the
+  guest writes the byte into a new file in its checked T: folder (`detach.ZINEPID`, `O_EXCL` after an unlink) before
+  the signal, and zine reads it only when `lstat` shows the user's own plain file.
+- **Moving the program's folder into `Work:`**: Zenix's file server refuses to rename a folder into another parent
+  (EXDEV); the tool renames when it can, else copies and removes.
+- **The install lock** is `/tmp/zine-UID/install.lock` (a RAM disk: no stale lock after a crash or reboot), not in the
+  prefix; an existing file kept by an install is listed as `k` (another program's uninstall then leaves it).
+- **zdesk** gives the guest's environment to the programs it starts; the tests start it with `ZINE_GDEBUG`, and the
+  guest says "window N shown" at a window's first picture (the tests wait on it instead of a time).
+- **asl's file requester** grows its list to the height a program asks (`ASLFR_InitialHeight`: Lister's 234 lines
+  give 15 rows); Cancel puts `fr_File`/`fr_Drawer` back as they were; no `REFRESHWINDOW` (smart refresh).
+- **Overlaid programs** run as guests (take-over's `zovl` test program: both nodes loaded by `LoadSeg(NULL, table,
+  handle)` through hunk.c's `zh_node`/`zh_load_node`).
+- **Left for later** (not reached in this step, decided in 15.14): console windows (`CON:`/`RAW:` through a pty and
+  `term`: Zenix has no `stty` and a spawn passes only descriptors 0-2, so the bridge needs its own small program),
+  reqtools.library (its readme not read, nothing fetched), "Install" in the file view, a zoom gadget drawn in the
+  title bar (`ZipWindow` works from the program), `GetDefDiskObject` reading `ENVARC:Sys/def_*`, the font
+  requester's pen and style gadgets, asl's hooks and sorting options, errors of a program started from the menu shown
+  to the user (they go to zdesk's output), stale `Work/.inst-PID` folders after a crash removed at the next install.
+
+### 15.16 The review of the code (2026-12-07), and what was done
+
+One independent review of the diff (a model of the sonnet class, given the diff and the code). It checked the LVOs
+and register lists of asl, icon, diskfont, locale and the new stubs against the NDK's `.fd` files and the request,
+Catalog, Image and DosList offsets against its includes (right but for finding 1), the menu quoting, `allowed()`, the
+set-user-id drop, the take-over side of `bfont.c` (unchanged) and the frozen entries. Its findings:
+
+| Finding | Done |
+|---|---|
+| 1: `LDF_*` were 1, 2, 4; the NDK has `LDF_READ` 1, `LDF_WRITE` 2, `LDF_DEVICES` 4, `LDF_VOLUMES` 8, `LDF_ASSIGNS` 16 (and asl and gasl used the same wrong numbers, so the test passed) | the NDK's numbers in gdos.c, asl.c and gasl.c |
+| 2: an unreadable or too big menu file was taken as empty and replaced | only a missing file is empty; anything else refused, nothing written |
+| 3: `tool_icon` copied a long name into 64 bytes on the stack | names that do not fit are skipped |
+| 4: the detach file in `/tmp/zine-UID` could be a planted link | written only in T:'s checked folder, `O_EXCL` after an unlink; zine reads it only when `lstat` shows the user's own plain file |
+| 5: `LockDosList` freed the list twice after a failed allocation and freed a list still held | the list kept while any `LockDosList` holds it; the pointer cleared after a free |
+| 6: a failed copy still said "installed" | counted; the install fails and is undone |
+| 7: a library kept for a second program was removed with the first | an existing file the install keeps is listed as `k`; uninstall leaves a file another list names as `l` or `k` (frozen entry grown) |
+| 8: a stale lock in the prefix after a crash | the lock in the user's `/tmp` folder (a RAM disk) |
+| 9: paths cut by `snprintf` (a long `ZINE_PREFIX` could make `rm_r` remove another folder) | every one checked |
+| 10: a list line written before the file was made | written after a successful `O_EXCL` open |
+| 11: `zine list` now hides a program named list | said in the manual page (`zine ./list`) |
+| 12: `PutDefDiskObject`'s folder and names | `SYS/Envarc/Sys` made with the prefix; `WBDEVICE` as `def_disk`; that `GetDefDiskObject` does not read them back is said (15.15) |
+| 13: the Gadget's `UserData` overwritten | kept, set to 1 only for a drawer with `DrawerData2` |
+| 14: font sizes above 255 | a 16-bit field |
+| 15: `REFRESHWINDOW` asked and never answered | not asked (every guest window is smart refresh) |
+| 16: Cancel left a clicked name in `fr_File` | both fields put back on Cancel |
+| 17: a language with `/` or `:` | refused (no catalog) |
+| 19: `OpenFont`'s case folding of non-letters | only A-Z folded |
+| 18, 20-22 | left: the fonts of both FONTS: folders listed (a name may come twice), the verify sent to the focused window (the server drops it for other kinds), `StrConvert`'s English collation (upper case, said in the notes), an update that fails after removing the old install |
+| 23: tests | uninstall of evil checked; an overlaid program, the badname archive's one line; the rest (forged lists, `..` in archives, which unlha refuses and arc-test checks) left |

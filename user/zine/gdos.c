@@ -154,6 +154,8 @@ static void tmpdir(char *out)
     }
 }
 
+static char tdir[PMAX];
+const char *gx_tdir(void) { return tdir; }        /* T:'s folder, checked ("/nonexistent" when refused) */
 void gx_progdir(const char *dir) { assign("PROGDIR", dir, 0); snprintf(progdir, sizeof progdir, "%s", dir); }
 
 void gx_dos_init(void)
@@ -181,6 +183,7 @@ void gx_dos_init(void)
     assign("Home", home && *home ? home : "/", 0);
     assign("Zenix", "/", 0);
     tmpdir(q);
+    snprintf(tdir, sizeof tdir, "%s", q);
     assign("T", q, 0);
     assign("RAM", q, 0);
     read_assigns();
@@ -1356,27 +1359,32 @@ u32 g_RemAssignList(const char *name, u32 lk)
 #define DOL_SIZEOF 44
 #define DLT_DIRECTORY 1
 #define DLT_VOLUME 2
-#define LDF_DEVICES 1
-#define LDF_VOLUMES 2
-#define LDF_ASSIGNS 4
+#define LDF_DEVICES 4                   /* dos/dosextens.h: LDF_READ 1, LDF_WRITE 2 */
+#define LDF_VOLUMES 8
+#define LDF_ASSIGNS 16
 static u8 *dl_mem;
 static u32 dl_size;
 static u32 dl_type_ok(u32 t, u32 fl)
 {
     return (t == DLT_DIRECTORY && (fl & LDF_ASSIGNS)) || (t == DLT_VOLUME && (fl & LDF_VOLUMES));
 }
+static int dl_locks;                    /* the list is made again only when no LockDosList holds it */
 u32 g_LockDosList(u32 fl)
 {
     (void)fl;
+    if (dl_locks++ && dl_mem)
+        return (u32)dl_mem;
     if (dl_mem)
-        zx_FreeMem((u32)dl_mem, dl_size);
+        zx_FreeMem((u32)dl_mem, dl_size), dl_mem = 0;
     u32 n = 1;
     for (int i = 0; i < NASSIGN; i++)
         n += as[i].name[0] != 0;
     dl_size = n * (DOL_SIZEOF + 36);
     dl_mem = (u8 *)gx_alloc(dl_size, MEMF_PUBLIC | MEMF_CLEAR);
-    if (!dl_mem)
+    if (!dl_mem) {
+        dl_locks--;
         return 0;
+    }
     u8 *head = dl_mem, *prev = head;    /* the handle: an entry of no type, the list's start */
     u32 k = 1;
     for (int i = 0; i < NASSIGN; i++) {
@@ -1394,7 +1402,7 @@ u32 g_LockDosList(u32 fl)
     P32(head, DOL_Type) = 0xFFFFFFFFu;
     return (u32)head;
 }
-void g_UnLockDosList(u32 fl) { (void)fl; }
+void g_UnLockDosList(u32 fl) { (void)fl; if (dl_locks) dl_locks--; }
 u32 g_NextDosEntry(u32 dl, u32 fl)
 {
     for (u8 *e = dl ? (u8 *)(P32(dl, DOL_Next) << 2) : 0; e; e = (u8 *)(P32(e, DOL_Next) << 2))

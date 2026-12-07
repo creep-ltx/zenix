@@ -47,7 +47,7 @@ case " $PARTS " in *" c "*|*" m "*|*" d "*)
 esac
 # part d (15.12): the archives themselves on the test disk's /tests/aminet/arc (zine install unpacks them there), and
 # hostile ones packed here by tools/mkarc.py's writer (a name that would run a command, an LZX archive)
-case " $PARTS " in *" d "*)
+case " $PARTS " in *" d "*|*" m "*)
     AC=${ZENIX_AMINET_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zenix-aminet}
     mkdir -p "$B/zinetests/aminet/arc" &&
         cp "$AC/vclock-1.9a.lha" "$AC/Lister.lha" "$AC/Calci.lha" "$B/zinetests/aminet/arc/" &&
@@ -268,6 +268,12 @@ aminet_c() {
     echo 'wait -lw-49 30'
     ggfx_run
 }
+m_d() {    # part m: an install and gasl's checks under protection
+    echo 'send zine install /tests/aminet/arc/Lister.lha; echo mi-rc=$?-$((40+18))\r'
+    echo 'wait -58 120'
+    echo 'send zine -g /tests/zine/gasl checks; echo mg-rc=$?-$((40+19))\r'
+    echo 'wait -59 120'
+}
 m_c() {    # part m: VClock (its GZZ window and Area fills under protection) and ggfx
     echo 'send sh /tmp/zg vc -g /tests/aminet/vclock/vClock/vClock -x 16 -y 40 -w 300 -h 60 &\r'
     zf 'post 4 ' /tmp/vc.log 1 52
@@ -344,7 +350,7 @@ EOS
     echo 'wait mem-d-49 30'
     echo 'send zine uninstall Calci; cat ~/.config/zdesk/amiga; ls ~/.zine/default/Work; echo u1-rc=$?-$((40+11))\r'
     echo 'wait -51 60'
-    echo 'send grep "zine: lister\|zine: install\|zine: uninstall" /tmp/z.log; echo zl-$((40+12))\r'
+    echo 'send grep lister /tmp/z.log; grep "win [0-9] code" /tmp/z.log; echo zl-$((40+12))\r'
     echo 'wait zl-52 30'
     gasl_run
 }
@@ -375,10 +381,12 @@ gasl_run() {
     key 4e ce; zm '^zdesk: menu drawn' 92
     key 45 c5
     zf '^rc=' /tmp/gs.log 1 93
-    echo 'send grep -v "post\|event" /tmp/gs.log; echo gs-$((40+14))\r'
+    echo 'send grep gasl: /tmp/gs.log; echo gs-$((40+14))\r'
     echo 'wait gs-54 30'
     echo 'send zine -g /tests/zine/gasl detach; echo dt-rc=$?-$((40+15))\r'
     echo 'wait -55 60'
+    echo 'send zine -g /tests/zine/zovl; echo ov-rc=$?-$((40+17))\r'
+    echo 'wait -57 120'
 }
 
 run() {    # $1 the part, $2 the config, $3 the script, $4 FS-UAE's settings
@@ -452,7 +460,13 @@ d_checks() {    # $1 the part
     check "$1: a name that would run a command: quoted in the menu line, nothing run (sh -c of the line)" $?
     has '^Tool: installed' && has "Tool = zine -g '/.zine/default/Work/Tool/Tool'" && has '^i5-rc=0-49'
     check "$1: an LZX archive (unlzx)" $?
-    has '^n5-rc=1-56'; check "$1: a name with a newline refused" $?
+    has "^two_lines = zine -g '/.zine/default/Work/badname/two_lines'" && ! has '^two.lines = .*[^_]lines'
+    check "$1: a name with a newline: made one line by unlha (two_lines), no second menu line" $?
+    has '^evil: uninstalled' && ! grep -a -A2 '^evil: uninstalled' "$L" | grep -aq "^x'"
+    check "$1: zine uninstall evil: its menu line gone" $?
+    has '^zovl: node B ran; its BSS hunk was clear$' && has '^zovl: the data after the last node read through the overlay handle$' &&
+        [ "$(grep -ac '^zovl: node A ran; the root.s data says: hello from the root.s data hunk$' "$L")" = 2 ]   # (its last step compares the machine's free memory, which the desktop changes meanwhile)
+    check "$1: an overlaid program (take-over's zovl) as a guest: its nodes loaded by LoadSeg(NULL, table, handle)" $?
     has '^Calci: uninstalled' && has '^u1-rc=0-51' && ! grep -a -A4 '^Calci: uninstalled' "$L" | grep -aq '^Calci = '
     check "$1: zine uninstall Calci: its folder and its menu line gone, the others kept" $?
     has 'zine: lister: asl.library 40.1 loaded from /lib/zine/libs/asl.library'
@@ -541,14 +555,14 @@ for p in $PARTS; do
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -6
         ;;
     m)
-        { hello; desk; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; }; cat <<'EOS'
+        { hello; desk; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; m_d; }; cat <<'EOS'
 send zine -g /tests/zine/gpoke; echo gpoke-rc=$?-$((40+4))\r
 wait -44 60
 send zine -g /tests/zine/gpeek; echo gpeek-rc=$?-$((40+5))\r
 wait -45 60
 EOS
         } > "$OUT/m.txt"
-        run m fsuae/matrix/a1200-040.fs-uae "$OUT/m.txt" "uae_fpu_model=68040"
+        SHOT_LIMIT=1200 RUN_LIMIT=1500 run m fsuae/matrix/a1200-040.fs-uae "$OUT/m.txt" "uae_fpu_model=68040"
         has 'mmu: memory protection on'; check "m: memory protection on (68040)" $?
         hello_checks m
         gwin_checks m
@@ -564,6 +578,11 @@ EOS
                 has "^ggfx: $t ok\$"; check "m: ggfx $t" $?
             done
             has '^ggfx: end$'; check "m: ggfx closed" $?
+            has '^Lister: installed in Work:Lister' && has '^mi-rc=0-58'; check "m: zine install under protection" $?
+            for t in offsets doslist catalog parsedate strconvert puticon; do
+                has "^gasl: $t ok\$"; check "m: gasl $t" $?
+            done
+            has '^mg-rc=0-59'; check "m: gasl's checks end (status 0)" $?
         else
             echo "SKIP m: VClock and ggfx (the Aminet programs could not be fetched)"
         fi

@@ -270,17 +270,20 @@ static int nbuilt;                      /* G.lib[0 .. nbuilt-1] are built in; th
 u32 gx_loadseg(const char *path, char *msg, u32 cap);
 void gx_unloadseg(u32 seg);
 extern void gx_missing(void);           /* gstub.S: "jsr gx_missing" in a slot stops with the slot's name */
-u32 g_LoadSeg(const char *name)
+static u32 ovl_node(u32 tab, u32 fh);
+u32 g_LoadSeg(const char *name, u32 tab, u32 fh)
 {
     char p[300], msg[200];
-    if (!name || gx_path(name, p, sizeof p) < 0)
+    if (!name)                          /* an overlay supervisor's node load (15.10) */
+        return ovl_node(tab, fh);
+    if (gx_path(name, p, sizeof p) < 0)
         return 0;
     u32 seg = gx_loadseg(p, msg, sizeof msg);
     if (!seg && !strstr(msg, "no such file"))
         gx_say("%s", msg);
     return seg;
 }
-void g_UnLoadSeg(u32 seg) { gx_unloadseg(seg); }
+
 static u32 lib_file(const char *bn)
 {
     char p[300], msg[200];
@@ -536,6 +539,90 @@ static int h_alloc(void *u, zu32 size, zu32 memf, struct zh_seg *out)
 }
 static void h_free(void *u, const struct zh_seg *s) { (void)u; zx_FreeMem(s->addr, s->size); }
 
+/* ---- overlaid programs (15.10; d29 16.6, the Guru Book 19.3.2.2 and 22.2.10, as take-over mode loads them): the
+ * root's hunks, a hunk table (the header's table size + 1 longwords), a copy of the overlay block, the file open at the
+ * byte after the block; with the overlay mark $0000ABCD at the first hunk's offset 4, offsets 8-20 get the handle,
+ * the block's copy, the table (a BPTR) and the global vector (0). LoadSeg(NULL, table, handle) loads the node at the
+ * handle's place (hunk.c's zh_node and zh_load_node, take-over's calls) and leaves the handle after it. ---- */
+#define NOVL 4
+u32 g_Close(u32 fh);
+static struct { u32 root, tab, tabn, ovl, osz, fh; } ovls[NOVL];
+static int ovl_root(const char *path, const struct zh_info *inf, const u8 *f, const struct zh_seg *work, u32 seg)
+{
+    int k = 0;
+    while (k < NOVL && ovls[k].root)
+        k++;
+    u32 tabn = inf->tabsize + 1, osz = inf->ovl_words * 4;
+    u32 tab = k < NOVL ? gx_alloc(tabn * 4, MEMF_PUBLIC | MEMF_CLEAR) : 0, ov = tab ? gx_alloc(osz ? osz : 4, MEMF_PUBLIC) : 0;
+    int fd = ov ? sys_open(path, O_RDONLY) : -1;
+    u32 fh = fd >= 0 ? gx_fh_new(fd, 1) : 0;
+    if (!fh) {
+        if (fd >= 0) sys_close(fd);
+        if (ov) zx_FreeMem(ov, osz ? osz : 4);
+        if (tab) zx_FreeMem(tab, tabn * 4);
+        return -1;
+    }
+    zh_table(inf, work, (zu8 *)tab, tabn);
+    memcpy((void *)ov, f + inf->ovl, osz);
+    sys_lseek(fd, (int)inf->end, 0);
+    ovls[k].root = seg, ovls[k].tab = tab, ovls[k].tabn = tabn, ovls[k].ovl = ov, ovls[k].osz = osz ? osz : 4;
+    ovls[k].fh = fh;
+    u32 code = work[0].addr + 8;
+    if (work[0].size >= 8 + 24 && P32(code, 4) == 0xABCDu) {
+        P32(code, 8) = fh, P32(code, 12) = ov, P32(code, 16) = tab >> 2, P32(code, 20) = 0;
+    } else
+        gx_say("%s has overlays but no overlay header ($0000ABCD at its start + 4)", path);
+    return 0;
+}
+static u32 ovl_node(u32 tab, u32 fh)
+{
+    int k = 0;
+    while (k < NOVL && !(ovls[k].root && ovls[k].tab >> 2 == tab))
+        k++;
+    if (k == NOVL || !fh) {
+        gx_say("an overlay part loaded with a hunk table or file guest mode did not give");
+        return 0;
+    }
+    int fd = (int)P32(fh << 2, ZO_FileHandle_fh_Args), pos = sys_lseek(fd, 0, 1);
+    struct ustat st;
+    u8 *f = 0;
+    if (pos < 0 || sys_fstat(fd, &st) < 0 || !st.size || !(f = sys_memalloc(st.size)) || sys_lseek(fd, 0, 0) < 0 ||
+        sys_read(fd, f, st.size) != (int)st.size) {
+        if (f) sys_memfree(f);
+        gx_say("an overlay part could not be read");
+        return 0;
+    }
+    struct zh_info inf;
+    char msg[160];
+    zu32 seg = 0;
+    if (zh_node(f, st.size, (u32)pos, G.name, &inf, msg, sizeof msg) < 0)
+        gx_say("%s (the overlay part at byte %d)", msg, pos);
+    else {
+        struct zh_seg *work = (struct zh_seg *)gx_alloc(inf.nhunks * sizeof *work + 8, MEMF_PUBLIC);
+        struct zh_ops ops = { h_alloc, h_free, 0 };
+        if (!work || zh_load_node(f, st.size, &inf, &ops, work, (zu8 *)ovls[k].tab, ovls[k].tabn, &seg) < 0)
+            seg = 0;
+        if (work)
+            zx_FreeMem((u32)work, inf.nhunks * sizeof *work + 8);
+        sys_lseek(fd, seg ? (int)inf.end : pos, 0);
+        if (seg)
+            sys3(103, GUEST_CACHE_OP, 0, 0);
+    }
+    sys_memfree(f);
+    return seg;
+}
+void g_UnLoadSeg(u32 seg)
+{
+    for (int k = 0; k < NOVL; k++)
+        if (seg && ovls[k].root == seg) {
+            g_Close(ovls[k].fh);
+            zx_FreeMem(ovls[k].tab, ovls[k].tabn * 4);
+            zx_FreeMem(ovls[k].ovl, ovls[k].osz);
+            ovls[k].root = 0;
+        }
+    gx_unloadseg(seg);
+}
+
 /* a hunk file loaded (LoadSeg's work): its segment list, or 0 with why in msg */
 u32 gx_loadseg(const char *path, char *msg, u32 cap)
 {
@@ -560,13 +647,15 @@ u32 gx_loadseg(const char *path, char *msg, u32 cap)
     zu32 seg = 0;
     if (zh_check(f, st.size, nm, &inf, msg, cap) < 0)
         seg = 0;
-    else if (inf.ovl)
-        snprintf(msg, cap, "%s uses overlays, which guest mode does not have yet: zine -t %s", nm, nm);
     else {
         struct zh_seg *work = (struct zh_seg *)gx_alloc(inf.nhunks * sizeof *work + 8, MEMF_PUBLIC);
         struct zh_ops ops = { h_alloc, h_free, 0 };
         if (!work || zh_load(f, st.size, &inf, &ops, work, &seg) < 0)
             snprintf(msg, cap, "%s: %s", path, zwhy("out of memory")), seg = 0;
+        if (seg && inf.ovl && ovl_root(path, &inf, f, work, seg) < 0) {
+            snprintf(msg, cap, "%s: its overlay tables: %s", nm, zwhy("out of memory"));
+            gx_unloadseg(seg), seg = 0;
+        }
         if (work)
             zx_FreeMem((u32)work, inf.nhunks * sizeof *work + 8);
         if (seg)

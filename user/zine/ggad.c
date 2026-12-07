@@ -267,10 +267,12 @@ int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual)
             str_start(g, nx, -1);
         return 1;
     }
-    if (code == 0x45) {                 /* Esc: the edit undone, the gadget left */
+    if (code == 0x45) {                 /* Esc: the edit undone, the gadget left, and the key given to the window
+                                         * as VANILLAKEY 27 when it asks (15.15: a requester's Esc cancels it) */
         if (undo && undo != buf)
             strcpy(buf, undo);
         str_end(g, 0, 0, qual);
+        gx_post(g, IDCMP_VANILLAKEY, 27, qual, 0);
         return 1;
     }
     if (qual & GQ_RAMIGA) {

@@ -7,7 +7,7 @@
  * the test waits for: the file requester ("gasl: file DRAWER NAME" or "gasl: cancel"), a second one cancelled, the font
  * requester (its font opened with diskfont.library and a line drawn in it: "gasl: diskfont ok NAME SIZE"), the screen
  * mode requester ("gasl: mode ID W H D"); then its menus opened and closed without a pick ("gasl: verify",
- * "gasl: menunull"), then "gasl: end". `gasl detach`: a second process lives on, the main one returns 5 (zine's
+ * "gasl: menunull"), then "gasl: end". `gasl checks`: the checks only. `gasl detach`: a second process lives on, the main one returns 5 (zine's
  * status 5 at once, 15.2). */
 typedef unsigned int u32;
 typedef int s32;
@@ -64,8 +64,8 @@ static void check_offsets(void)         /* the UserData fields where libraries/a
 static void check_doslist(void)
 {
     int work = 0, home = 0;
-    u32 dl = C(Dos, -654, _r[D1] = 4 | 2 | 8);
-    for (u32 e = dl; (e = C(Dos, -690, _r[D1] = e, _r[D2] = 4 | 2)) != 0;) {
+    u32 dl = C(Dos, -654, _r[D1] = 16 | 8 | 1);       /* LDF_ASSIGNS | LDF_VOLUMES | LDF_READ */
+    for (u32 e = dl; (e = C(Dos, -690, _r[D1] = e, _r[D2] = 16 | 8)) != 0;) {
         const u8 *b = (const u8 *)(*(u32 *)(e + 40) << 2);
         char n[40];
         u32 k = b[0] < 39 ? b[0] : 39;
@@ -74,8 +74,8 @@ static void check_doslist(void)
         work |= seq(n, "Work");
         home |= seq(n, "Home");
     }
-    u32 f = C(Dos, -684, _r[D1] = dl, _r[D2] = (u32)"work:", _r[D3] = 4);
-    C(Dos, -660, _r[D1] = 4 | 2 | 8);
+    u32 f = C(Dos, -684, _r[D1] = dl, _r[D2] = (u32)"work:", _r[D3] = 16);
+    C(Dos, -660, _r[D1] = 16 | 8 | 1);
     ok("doslist", work && home && f, (u32)work, (u32)home);
 }
 static void check_catalog(void)         /* a catalog of two strings in svenska, written here */
@@ -150,6 +150,13 @@ static u32 wait_msg(u32 cls, u32 *code)
     return 0;
 }
 
+static int zip_to(int w, int h)         /* CHANGEWINDOWs until the window has that size (the one from its opening first) */
+{
+    for (int k = 0; k < 8; k++)
+        if (wait_msg(0x2000000u, 0) && *(s16 *)(win + 8) == w && *(s16 *)(win + 10) == h)
+            return 1;
+    return 0;
+}
 static void child(void)                 /* gasl detach's second process: a second, then its end */
 {
     C(Dos, -198, _r[D1] = 50);
@@ -184,6 +191,10 @@ int gmain(void)
     check_catalog();
     check_locale();
     check_icon();
+    if (args && args[0] == 'c') {       /* `gasl checks`: the checks only (part m, with memory protection) */
+        pr("gasl: end\n", 0, 0, 0, 0);
+        return 0;
+    }
     /* its window, with a menu and a zoom box */
     static s16 zoom[4] = { 20, 30, 200, 40 };
     u8 *scr = (u8 *)C(Int, -510, _r[A0] = 0);
@@ -204,11 +215,11 @@ int gmain(void)
         C(Gt, -66, _r[A0] = (u32)menu, _r[A1] = (u32)vi, _r[A2] = 0);
         C(Int, -264, _r[A0] = (u32)win, _r[A1] = (u32)menu);
     }
-    C(Int, -504, _r[A0] = (u32)win);    /* ZipWindow: to the zoom box, and back */
-    int z1 = wait_msg(0x2000000u, 0) && *(s16 *)(win + 8) == 200 && *(s16 *)(win + 10) == 40;
+    C(Int, -504, _r[A0] = (u32)win);    /* ZipWindow: to the zoom box, and back (CHANGEWINDOW at that size) */
+    int z1 = zip_to(200, 40);
     u32 w1 = *(s16 *)(win + 8);
     C(Int, -504, _r[A0] = (u32)win);
-    int z2 = wait_msg(0x2000000u, 0) && *(s16 *)(win + 8) == 400 && *(s16 *)(win + 10) == 110;
+    int z2 = zip_to(400, 110);
     ok("zip", z1 && z2, w1, *(s16 *)(win + 8));
     /* the requesters */
     u32 ft[] = { ASL_TB + 9, (u32)"Zenix:tests/zine", ASL_TB + 1, (u32)"gasl file", ASL_TB + 2, (u32)win, 0 };

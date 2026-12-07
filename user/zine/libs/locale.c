@@ -114,6 +114,9 @@ u32 c_OpenCatalogA(u8 *l, const char *name, u32 *tags)
             if (lang[i] == '\n' || lang[i] == ' ')
                 lang[i] = 0;
     }
+    for (u32 i = 0; lang[i]; i++)       /* a language is a folder's name: no path in it */
+        if (lang[i] == '/' || lang[i] == ':')
+            lang[0] = 0;
     SetIoErr(0);
     if (!name || !lang[0] || (built && !c_StrnCmp(0, (const u8 *)built, (const u8 *)lang, -1, 1)))
         return 0;                       /* the built-in strings serve */

@@ -680,6 +680,6 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   nothing done for any other window. `zine install ARCHIVE [NAME]`, `zine uninstall NAME`, `zine list` (zine's manual
   page). The guest prefix's layout (12.4) grows by `SYS/Locale` (the assign `LOCALE:`, with `Catalogs/LANG/`) and
   `FONTS:` as two folders (the prefix's `SYS/Fonts`, then `/usr/share/fonts/amiga`); an install's list
-  `Installed/NAME` in the prefix (`KIND PATH` lines, KIND `f` a file, `d` a folder, `l` a library in `SYS:Libs`, `m` a
+  `Installed/NAME` in the prefix (`KIND PATH` lines, KIND `f` a file, `d` a folder, `l` a library in `SYS:Libs`, `k` a file that was there already and was kept, `m` a
   line of the Amiga menu file; `#` comments); zdesk's `~/.config/zdesk/amiga` in the `menu` file's format (`LABEL =
   COMMAND`), shown as the Zenix menu's "Amiga" sub-menu.

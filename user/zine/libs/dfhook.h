@@ -9,8 +9,8 @@
 struct znode { struct znode *succ, *pred; zu8 type; int8_t pri; char *name; };
 struct zlist { struct znode *head, *tail, *tailpred; zu8 type, pad; };
 struct df_z { u8 *lib[2]; };
-extern struct df_z df_z;                /* lib[1]: graphics' base, as take-over's Z.lib[1] */
-#define Z df_z
+struct df_z *df_get(void);              /* lib[1]: graphics' base (opened at the first use), as take-over's Z.lib[1] */
+#define Z (*df_get())
 u32 c_TypeOfMem(u32 a);
 u32 c_OpenFont(const u8 *ta);
 void c_CloseFont(u8 *tf);

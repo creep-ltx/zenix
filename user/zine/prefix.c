@@ -134,24 +134,28 @@ static void note(char kind, const char *path)
 }
 
 /* ---- copies into SYS: (15.3): each file the install writes is listed; one already there is kept, said ---- */
-static int ncopied, nkept, nlibs, nfonts;
+static int ncopied, nkept, nlibs, nfonts, nfailed;
 static int copy_file(const char *s, const char *d, char kind)
 {
-    if (exists(d)) {
+    if (exists(d)) {                    /* kept, and listed as kept ('k'): another install's uninstall leaves it */
         nkept++;
+        note('k', d);
         dprintf(1, "zine: install: %s: kept (already there)\n", d);
         return 0;
     }
     int in = sys_open(s, O_RDONLY);
-    if (in < 0)
+    if (in < 0) {
+        nfailed++;
         return -1;
-    note(kind, d);
+    }
     int out = sys_open(d, O_WRONLY | O_CREAT | O_EXCL);
     if (out < 0) {
         sys_close(in);
         say(d, zwhy("cannot be written"));
+        nfailed++;
         return -1;
     }
+    note(kind, d);                      /* (only a file this install made is listed as its own) */
     static char buf[4096];
     int r, ok = 0;
     while ((r = sys_read(in, buf, sizeof buf)) > 0)
@@ -163,6 +167,7 @@ static int copy_file(const char *s, const char *d, char kind)
     sys_close(out);
     if (r < 0 || ok < 0) {
         say(d, zwhy("cannot be written"));
+        nfailed++;
         return -1;
     }
     ncopied++;
@@ -273,6 +278,10 @@ static char *menu_text(void)
         return 0;
     u32 n;
     char *t = zslurp(menup, MENUMAX, &n);
+    if (!t && zerrno != ENOENT) {       /* (only a missing file is an empty one: never write over what was not read) */
+        say(menup, zerrno == EFBIG ? "more than 16 KB: zdesk would not read it (nothing changed)" : zwhy("cannot be read"));
+        return 0;
+    }
     return t ? t : strdup("");
 }
 /* the text written whole to a new file, then renamed over the old one: zdesk never reads half a file */
@@ -359,6 +368,8 @@ static int tool_icon(const char *dir, const char *name)    /* NAME.info (without
         if (l != strlen(name) + 5 || !ends(nm[i], ".info"))
             continue;
         char base[64];
+        if (l - 5 >= sizeof base)
+            continue;
         memcpy(base, nm[i], l - 5);
         base[l - 5] = 0;
         if (!ieq(base, name))
@@ -443,7 +454,10 @@ static int install(const char *arc, const char *want)
         fail(want, "not a name for a program (letters, digits, . _ - + and spaces, at most 30)");
     if (!exists(up))
         fail(up, "not installed (zine install needs the package archive)");
-    snprintf(tmp, sizeof tmp, "%s/Work/.inst-%d", prefix, sys_getpid());
+    if ((u32)snprintf(tmp, sizeof tmp, "%s/Work/.inst-%d", prefix, sys_getpid()) >= sizeof tmp) {
+        tmp[0] = 0;
+        fail(prefix, zwhy("name too long"));
+    }
     rm_r(tmp);
     if (sys_mkdir(tmp) < 0)
         fail(tmp, zwhy("cannot be made"));
@@ -489,7 +503,8 @@ static int install(const char *arc, const char *want)
     char *dest = pj(prefix, "Work"), *d2 = pj(dest, name);
     free(dest);
     dest = d2;
-    snprintf(listp, sizeof listp, "%s/Installed/%s", prefix, name);
+    if ((u32)snprintf(listp, sizeof listp, "%s/Installed/%s", prefix, name) >= sizeof listp)
+        fail(prefix, zwhy("name too long"));
     if (exists(dest)) {
         if (!exists(listp))
             fail(dest, "already there and not put there by zine install");
@@ -539,6 +554,8 @@ static int install(const char *arc, const char *want)
     dir_free(nm, k);
     free(prog);
     to_sys(dest);
+    if (nfailed)
+        fail(name, "files could not be copied into the prefix (the install undone)");
     int menu = entries(dest);
     char *inst = 0;
     struct ustat st;
@@ -598,7 +615,7 @@ static int named_elsewhere(const char *path, const char *name)   /* another inst
             for (char *l = t; l && *l && !r;) {
                 char *e = strchr(l, '\n');
                 if (e) *e = 0;
-                r = l[0] == 'l' && l[1] == ' ' && !strcmp(l + 2, path);
+                r = (l[0] == 'l' || l[0] == 'k') && l[1] == ' ' && !strcmp(l + 2, path);
                 l = e ? e + 1 : 0;
             }
             free(t);
@@ -615,7 +632,8 @@ static int uninstall(const char *name, int quiet)
     if (!good_name(name))
         fail(name, "not a name for a program");
     char lp[ZP_MAX];
-    snprintf(lp, sizeof lp, "%s/Installed/%s", prefix, name);
+    if ((u32)snprintf(lp, sizeof lp, "%s/Installed/%s", prefix, name) >= sizeof lp)
+        fail(prefix, zwhy("name too long"));
     u32 n;
     char *t = zslurp(lp, 65536, &n);
     if (!t)
@@ -712,7 +730,17 @@ int main(int argc, char **argv)
     free(in);
     if (ls)
         return list();
-    snprintf(lockp, sizeof lockp, "%s/.lock", prefix);
+    /* the lock: in the user's own folder of /tmp (a RAM disk: a crash or a reboot leaves no stale lock behind) */
+    u32 uid = (u32)sys_getuid();
+    struct ustat st;
+    snprintf(lockp, sizeof lockp, "/tmp/zine-%u", uid);
+    sys_mkdir(lockp);
+    sys_chmod(lockp, 0700);
+    if (sys_lstat(lockp, &st) < 0 || (st.mode & S_IFMT) != S_IFDIR || st.uid != uid) {
+        say(lockp, "not this user's own folder");
+        return 1;
+    }
+    strcat(lockp, "/install.lock");
     lockfd = sys_open(lockp, O_WRONLY | O_CREAT | O_EXCL);
     if (lockfd < 0) {
         say(lockp, "another install or uninstall is running (remove the file if none is)");

@@ -419,9 +419,11 @@ void gx_task_done(u32 rc)
         extern int gx_zine_pid;
         main_gone = 1, main_rc = rc;
         if (gx_zine_pid > 0) {          /* its return code for zine first (15.2: zine ends with it), then the signal */
-            char f[48];
-            snprintf(f, sizeof f, "/tmp/zine-%u/detach.%d", (u32)sys_getuid(), gx_zine_pid);
-            int fd = sys_open(f, O_WRONLY | O_CREAT | O_TRUNC);
+            extern const char *gx_tdir(void);
+            char f[300];                /* (T:'s folder, checked to be the user's own and no link; a new file) */
+            snprintf(f, sizeof f, "%s/detach.%d", gx_tdir(), gx_zine_pid);
+            sys_unlink(f);
+            int fd = sys_open(f, O_WRONLY | O_CREAT | O_EXCL);
             if (fd >= 0) {
                 u8 b = (u8)rc;
                 sys_write(fd, &b, 1);

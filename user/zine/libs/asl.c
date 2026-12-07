@@ -67,7 +67,7 @@ static const u32 *next_tag(const u32 **tp)
 #define NPAT 64
 #define NENT 1000                       /* entries a drawer: more are said once and left out */
 
-struct ent { u8 node[14]; u8 dir; u8 pad; char show[64]; char name[NFILE]; };
+struct ent { u8 node[14]; u8 dir; u8 pad; u16 size; char show[64]; char name[NFILE]; };
 struct req {
     u8 pub[64];                         /* the public structure: FileRequester, FontRequester, ScreenModeRequester */
     u32 type;
@@ -78,7 +78,7 @@ struct req {
     s16 x, y, w, h;
     u8 *win, *scr;
     u8 wbarg[8];
-    char fname[40];
+    char fname[40], ffull[48];          /* the font's name; with .font, as fo_Attr gives it */
     u16 fsize;
 };
 
@@ -194,7 +194,7 @@ static u8 *win_open(struct req *q, struct box *b, int iw, int ih, u8 *glist, con
     if (x < 0) x = 0;
     if (y < 12) y = 12;
     u32 t[] = { WA(1), (u32)x, WA(2), (u32)y, WA(3), (u32)w, WA(4), (u32)h, WA(0x0B), (u32)title,
-                WA(7), IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_VANILLAKEY | IDCMP_REFRESHWINDOW,
+                WA(7), IDCMP_GADGETUP | IDCMP_CLOSEWINDOW | IDCMP_VANILLAKEY,   /* (smart refresh: no REFRESHWINDOW) */
                 WA(0x1F), 1, WA(0x20), 1, WA(0x21), 1, WA(0x26), 1, WA(9), (u32)glist,
                 b->pub ? WA(0x16) : WA(0x0D), (u32)b->scr, 0 };
     return (u8 *)C(Int, -606, _r[A(0)] = 0, _r[A(1)] = (u32)t);
@@ -281,8 +281,8 @@ static int match(const u8 *pp, const char *name)
 }
 static int vol_list(struct elist *l)    /* the assigns and volumes (dos's list, 15.4) */
 {
-    u32 dl = C(zl_dos, -654, _r[D(1)] = 4 | 2 | 8);    /* LDF_ASSIGNS | LDF_VOLUMES | LDF_READ */
-    for (u32 e = dl; (e = C(zl_dos, -690, _r[D(1)] = e, _r[D(2)] = 4 | 2)) != 0;) {
+    u32 dl = C(zl_dos, -654, _r[D(1)] = 16 | 8 | 1);   /* LDF_ASSIGNS | LDF_VOLUMES | LDF_READ */
+    for (u32 e = dl; (e = C(zl_dos, -690, _r[D(1)] = e, _r[D(2)] = 16 | 8)) != 0;) {
         const u8 *bs = (const u8 *)(P32(e, 40) << 2);
         char n[40];
         u32 k = bs ? bs[0] : 0;
@@ -291,7 +291,7 @@ static int vol_list(struct elist *l)    /* the assigns and volumes (dos's list, 
         n[k] = ':', n[k + 1] = 0;
         el_add(l, n, 2);
     }
-    C(zl_dos, -660, _r[D(1)] = 4 | 2 | 8);
+    C(zl_dos, -660, _r[D(1)] = 16 | 8 | 1);
     return 0;
 }
 static int dir_read(struct req *q, struct elist *l, int *more)
@@ -387,6 +387,9 @@ static int file_req(struct req *q)
     C(Gt, -84, _r[A(0)] = (u32)w, _r[A(1)] = 0);
     C(Int, -462, _r[A(0)] = (u32)gf, _r[A(1)] = (u32)w, _r[A(2)] = 0);    /* typing goes to the file's name */
     int answer = -1, vols = 0, more = 0;
+    char *keep = (char *)AllocVec(NFILE + NDRAWER, MEMF_PUBLIC);     /* the fields as they were: back on Cancel */
+    if (keep)
+        zl_copy(keep, q->file, NFILE), zl_copy(keep + NFILE, q->drawer, NDRAWER);
     u32 lsec = 0, lmic = 0;
     int lord = -1;
     for (int reload = 1; answer < 0;) {
@@ -458,6 +461,10 @@ static int file_req(struct req *q)
         if (reload)
             continue;
     }
+    if (!answer && keep)
+        zl_copy(q->file, keep, NFILE), zl_copy(q->drawer, keep + NFILE, NDRAWER);
+    if (keep)
+        FreeVec(keep);
     if (answer) {                       /* the strings typed but not yet entered count */
         scopy(q->file, gstr(gf), NFILE);
         scopy(q->drawer, gstr(gd), NDRAWER);
@@ -523,17 +530,18 @@ static int font_list(struct req *q, struct elist *names, struct elist *sizes, co
             for (u32 k = 0; k < sizes->n; k++)
                 seen |= !icmp(sizes->v[k]->name, s);
             if (!seen && el_add(sizes, s, 0))
-                sizes->v[sizes->n - 1]->pad = (u8)ys;
+                sizes->v[sizes->n - 1]->size = (u16)ys;
         }
     }
     FreeVec(buf);
     return n;
 }
-static int byte_size(struct elist *l, int i) { return i >= 0 && i < (int)l->n ? l->v[i]->pad : 0; }
+static int byte_size(struct elist *l, int i) { return i >= 0 && i < (int)l->n ? l->v[i]->size : 0; }
 static void sample(u8 *w, struct req *q, int x, int y, int iw)
 {
     u8 *rp = (u8 *)P32(w, WD_RPort);
-    C(Gfx, -342, _r[A(1)] = (u32)rp, _r[D(0)] = 0);
+    u32 bgp = P8(rp, 26), fgp = bgp == 1 ? 2 : 1;      /* the window's background (RP_BgPen); text in pen 1 */
+    C(Gfx, -342, _r[A(1)] = (u32)rp, _r[D(0)] = bgp);
     C(Gfx, -306, _r[A(1)] = (u32)rp, _r[D(0)] = (u32)x, _r[D(1)] = (u32)y, _r[D(2)] = (u32)(x + iw - 1), _r[D(3)] = (u32)(y + 31));
     char fn[48];
     scopy(fn, q->fname, 40);
@@ -545,7 +553,7 @@ static void sample(u8 *w, struct req *q, int x, int y, int iw)
         return;
     u8 *of = (u8 *)P32(rp, 52);
     C(Gfx, -66, _r[A(1)] = (u32)rp, _r[A(0)] = (u32)f);
-    C(Gfx, -342, _r[A(1)] = (u32)rp, _r[D(0)] = 1);
+    C(Gfx, -342, _r[A(1)] = (u32)rp, _r[D(0)] = fgp);
     C(Gfx, -354, _r[A(1)] = (u32)rp, _r[D(0)] = 0);
     static const char s[] = "The quick brown fox";
     C(Gfx, -240, _r[A(1)] = (u32)rp, _r[D(0)] = (u32)x + 2, _r[D(1)] = (u32)y + P16(f, 26) + 2);
@@ -591,7 +599,7 @@ static int font_req(struct req *q)
     C(Gt, -84, _r[A(0)] = (u32)w, _r[A(1)] = 0);
     int si = 0;
     for (u32 k = 0; k < sz.n; k++)
-        if (sz.v[k]->pad == q->fsize)
+        if (sz.v[k]->size == q->fsize)
             si = (int)k;
     q->fsize = (u16)byte_size(&sz, si);
     sample(w, q, x, sy, iw);
@@ -764,7 +772,9 @@ static void out(struct req *q)          /* the public structure from the private
         P16(p, FR_LeftEdge) = (u16)q->x, P16(p, FR_LeftEdge + 2) = (u16)q->y;
         P16(p, FR_LeftEdge + 4) = (u16)q->w, P16(p, FR_LeftEdge + 6) = (u16)q->h;
     } else if (q->type == ASL_FontRequest) {
-        P32(p, FO_Attr) = P32(p, FO_TAttr) = (u32)q->fname;
+        scopy(q->ffull, q->fname, 40);
+        cat(q->ffull, ".font", sizeof q->ffull);
+        P32(p, FO_Attr) = P32(p, FO_TAttr) = (u32)q->ffull;
         P16(p, FO_Attr + 4) = P16(p, FO_TAttr + 4) = q->fsize;
         P16(p, FO_LeftEdge) = (u16)q->x, P16(p, FO_LeftEdge + 2) = (u16)q->y;
         P16(p, FO_LeftEdge + 4) = (u16)q->w, P16(p, FO_LeftEdge + 6) = (u16)q->h;

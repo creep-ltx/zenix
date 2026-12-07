@@ -323,7 +323,8 @@ static void icon_out(struct wr *w_, const u8 *d)
     int dd2 = dd && (t == 1 || t == 2 || t == 5);
     P32(h, DO_Gadget + 0) = P32(h, DO_Gadget + 26) = P32(h, DO_Gadget + 34) = 0;
     P32(h, DO_Gadget + 18) = gr ? 1 : 0, P32(h, DO_Gadget + 22) = sr ? 1 : 0;
-    P32(h, DO_Gadget + 40) = dd2 ? 1 : 0;
+    if (dd2)
+        P32(h, DO_Gadget + 40) = 1;      /* (DrawerData2 follows; another icon's UserData kept as it is) */
     P32(h, DO_DrawerData) = dd ? 1 : 0, P32(h, DO_DefaultTool) = dt ? 1 : 0;
     P32(h, DO_ToolTypes) = tt ? 1 : 0, P32(h, DO_ToolWindow) = tw ? 1 : 0;
     wput(wp, h, DO_SIZEOF);
@@ -397,10 +398,11 @@ u32 c_DeleteDiskObject(const char *name)
     FreeVec(path);
     return r ? 1 : 0;
 }
-/* PutDefDiskObject(diskobj a0) (-126): ENVARC:Sys/def_TYPE.info (disk, drawer, tool, project, garbage, kick) */
+/* PutDefDiskObject(diskobj a0) (-126): ENVARC:Sys/def_TYPE.info (disk, drawer, tool, project, trashcan, a device as
+ * disk, kick, appicon); GetDefDiskObject does not read them back yet (its plain icons: 15.15) */
 u32 c_PutDefDiskObject(const u8 *d)
 {
-    static const char *const nm[] = { "", "disk", "drawer", "tool", "project", "trashcan", "device", "kick", "appicon" };
+    static const char *const nm[] = { "", "disk", "drawer", "tool", "project", "trashcan", "disk", "kick", "appicon" };
     u8 t = d ? P8(d, DO_Type) : 0;
     if (!t || t > 8) {
         SetIoErr(ERROR_OBJECT_WRONG_TYPE);

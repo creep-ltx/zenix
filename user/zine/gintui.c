@@ -205,8 +205,10 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
 static void flush(struct gw *g)
 {
     int any = g->nr;
-    for (int k = 0; k < g->nr; k++)
-        show(g, g->r[k][0], g->r[k][1], g->r[k][2], g->r[k][3]);
+    for (int k = 0; k < g->nr; k++) {   /* (clipped to the canvas: a rectangle from before it shrank) */
+        s16 *r = g->r[k];
+        show(g, r[0] < 0 ? 0 : r[0], r[1] < 0 ? 0 : r[1], r[2] > g->cw ? g->cw : r[2], r[3] > g->ch ? g->ch : r[3]);
+    }
     g->nr = 0;
     if (any && !g->seen) {              /* (the tests wait for a window's first picture, not a fixed time) */
         g->seen = 1;
@@ -305,7 +307,10 @@ static void frame(struct gw *g)
         P8(rp, RP_DrawMode) = 0;        /* JAM1 */
         c_SetAPen(rp, act ? gx_pens[6] : gx_pens[2]);
         c_Move(rp, (u32)(gx0 + 4), (u32)((bt - 8) / 2 + 6));
+        u32 of = P32(rp, RP_Font);      /* the title in the screen's topaz 8, whatever font the program set (15.15) */
+        P32(rp, RP_Font) = P32(G.gfx, ZO_GfxBase_DefaultFont);
         c_Text(rp, (const u8 *)t, n < room ? n : room);
+        P32(rp, RP_Font) = of;
     }
     P8(rp, RP_FgPen) = fg, P8(rp, RP_BgPen) = bg, P8(rp, RP_DrawMode) = md;
     S16(rp, RP_cp_x) = cx, S16(rp, RP_cp_y) = cy;
@@ -945,7 +950,8 @@ u32 g_OpenFont(const u8 *ta)
         if (!n || !fn)
             continue;
         u32 i = 0;
-        while (n[i] && fn[i] && (n[i] | 0x20) == (fn[i] | 0x20))
+        while (n[i] && fn[i] && (n[i] >= 'A' && n[i] <= 'Z' ? n[i] + 32 : n[i]) ==
+                                 (fn[i] >= 'A' && fn[i] <= 'Z' ? fn[i] + 32 : fn[i]))
             i++;
         if (n[i] || fn[i])
             continue;
