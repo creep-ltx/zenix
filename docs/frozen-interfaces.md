@@ -669,3 +669,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   shown one of its layer, else to the front) and `WS_FLAGS` 4 (a[2] the `WF_*` flags); the window flag `WF_RMB` 2 (no
   `EV_WM_CLICK` for a right press on it); the event `EV_MOVED` 11 (x, y the frame's new place; only to the client of
   a `WK_GUEST` window).
+- **D57 step (c) (branch d57-stepc, 2026-12-07; docs/d57-zine-guest.md 14.2):** `DPY_WIN_SET` what `WS_PLACE` 5 (a[2]
+  `x << 16 | y`, the frame's wanted top left: with a window manager it gets `EV_WM_SIZE` with that place and the present
+  inside, else the server places it; `EV_MOVED` to the client) and `WS_STACK` 6 (a[2] 0 to the front, 1 to the back of
+  its layer; the focus kept); both only for a `WK_GUEST` window of the caller's (-EINVAL else, -ENOENT not the
+  caller's). `zine -w PROGRAM [FILE...]` (the guest started as Workbench starts a tool, a `WBStartup` message).

@@ -4,7 +4,7 @@ Status: **approved, building** (the partner 2026-12-06, docs/decisions.md "Five 
 section 11 answered 2026-11-17, decisions.md "The order to 1.0, and D57"). Revision 2 (2026-12-07) brings the study up
 to today's main (`3d5c0ac`: D60 full protection through stage 7/D69, D65 native RTG, D66 UI scaling, D68 the debugger
 on demand) and fixes the plan for the first milestone, steps 0 and (a) of section 9: **section 12 is the plan being
-built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07). Revision 1 was a design study written 2026-11-17 for the partner's
+built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s. Revision 1 was a design study written 2026-11-17 for the partner's
 dream of that day: "Installing and running an Amiga gui program on the desktop using zine is the dream ... Kinda how
 wine does it in Linux." Facts about Zenix are *read* from main; facts about AmigaOS come from the public autodocs and
 manuals (knowledge base `manuals/`), the NDK 3.2's interface files (names and numbers only), the knowledge base's
@@ -1140,3 +1140,191 @@ screenprefs-test, card-test, mounttest, zup-host-test, zpkg-test.
 
 *13.1-13.8 written 2026-12-07 from main `4cff994` (the code read there), the RKRM autodocs (intuition, gadtools,
 timer.device, utility, the math libraries, dos) and the NDK 3.2's names and numbers; nothing of AmigaOS's code.*
+
+## 14. Step (c) (2026-12-07): real Aminet programs beside Zenix programs
+
+The plan for step (c) of section 9, built on branch `d57-stepc` from main `82a1cc0` (steps 0, (a) and (b) merged).
+Where it differs from sections 3-9 it wins; sections 12 and 13 stay as built. *Proposed* until 14.10 says what was
+built. The order of work is driven by the guest's stop line, as section 9 says: each program was run first, and the
+first calls it stopped at are in 14.1.
+
+### 14.1 The programs, their licences, and where they stop today
+
+Fetched by the test at test time into a cache outside the repository (`tools/aminet-fetch.sh`: the Aminet path and
+the archive's SHA-256, unpacked by Zenix's own `unlha` built for the PC) and put on the test disk's `/tests/aminet`;
+never committed. Each licence was read from the archive's readme and documents before use (2026-12-07):
+
+| Program | Aminet | What it is | Licence (its own words) | Stops today at |
+|---|---|---|---|---|
+| **VClock 1.9a** (Tobias Ferber) | `util/time/vclock-1.9a.lha` | a resizable seven-segment clock in a `GIMMEZEROZERO` window, `timer.device`, graphics' `Area` calls, a menu built by hand, tooltypes when started from its icon (`wbmain`) | readme: "VCLOCK and source is in the PUBLIC DOMAIN. I claim no copyright at all." | intuition `GetScreenData`; then the GZZ window |
+| **Lister 1.0** (D. Keletsekis) | `text/show/Lister.lha` | a text viewer: one GadTools `LISTVIEW_KIND` gadget, `ReadArgs`, tooltypes, an ASL requester when no file is named | Lister.doc: "You may use Lister and distribute it free of charge, to anyone who will have it ... for ever" (FreeWare) | `OpenLibrary("icon.library")` answered 0: it quits |
+| **Calci 2.0** (W. Breyha) | `misc/math/Calci.lha` | a keyboard calculator for coders (four bases), a window sized to the default font, `console.device` for keys, detaches from the shell | readme: "public domain. source included"; its doc: freely distributable when no money is made and its files go together (we never distribute it) | exec `AllocEntry` (the detach) |
+
+Candidates looked at and left: HexCalc (Fish; its README calls it public domain but the program says "Rights
+Reserved"), 4Calc (no licence stated), IntuiCalc (freeware "all rights reserved", needs mtool.library), TextSee (no
+licence stated), CType (freely redistributable but a `RAW:` console reader, no window), Many (no licence stated,
+needs nofrag and powerpacker), Most (giftware: a fine later candidate, but locale, ASL, AppIcons and a process per
+text). **The calculator is Calci, the text viewer Lister**, VClock first (the task's first target).
+
+### 14.2 Interface changes (claimed first, docs/claims.md and docs/frozen-interfaces.md)
+
+No kernel change, no new system call: kernel.bin stays as it is.
+
+- **`DPY_WIN_SET` what `WS_PLACE` 5**, a[2] `x << 16 | y`: the frame's wanted top left (`MoveWindow`,
+  `ChangeWindowBox`, `ZipWindow`'s place). With a window manager the server sends it `EV_WM_SIZE` with that place and
+  the window's present inside, as for `WS_SIZE` (zdesk already answers `EV_WM_SIZE` with `DPY_WM_PLACE` at the place
+  given, so zdesk needs no change); without one the server places it. The client of a `WK_GUEST` window gets
+  `EV_MOVED` as after a drag. Only for `WK_GUEST` windows (-EINVAL else).
+- **`DPY_WIN_SET` what `WS_STACK` 6**, a[2] 0 to the front, 1 to the back of its layer (`WindowToFront`,
+  `WindowToBack`, `MoveWindowInFrontOf` as front): done by the server as `FP_DEPTH` is, the focus kept (Intuition's
+  rule: depth arrangement does not activate). Only for `WK_GUEST` windows (-EINVAL else).
+- **`zine -w PROGRAM [FILE...]`**: the guest started as Workbench starts a tool: no CLI, a `WBStartup` message on its
+  process's port with the program and each FILE as `WBArg`s (a lock on the folder, the name), the tool's own `.info`
+  read for its stack size. The desktop will start Amiga icons this way at step (d). A command option, in zine's
+  manual page; nothing numbered.
+- **`/lib/zine/libs/`**: the runtime's own libraries loaded on demand (14.4). Internal (the runtime and its libraries
+  ship in one package and are replaced together), not frozen.
+
+### 14.3 Drawing through layers: GZZ windows and clip regions
+
+Today every graphics call draws straight into the canvas with the window's (0, 0) at the frame's corner, clipped only
+by the BitMap. Step (c) adds AmigaOS's layer rules where a program can see them:
+- **A clip and an origin in bdraw.c** (shared): each drawing primitive (the text's runs, the fill, the pixel, the line,
+  `ReadPixel`) takes its coordinates through an origin (dx, dy) and clips to one rectangle `zd_clip`, both set from
+  the RastPort's layer. **The take-over build** (`ZINE_BLOB`) compiles the clip as the BitMap's bounds and the origin
+  as 0, the code it has today: the blob's size is measured before and after and must stay within a few bytes; its
+  speed is the same instructions.
+- **The guest's layers** (`glayer.c`): a window's RastPort has its own `Layer` whose `bounds` are in the canvas's
+  coordinates. A normal window: one layer, the whole window. A **`WFLG_GIMMEZEROZERO`** window: two, as Intuition
+  makes them: the border layer (`Window.BorderRPort`, the whole window: the runtime draws the frame and the gadgets
+  there) and the inner layer (`Window.RPort`, the inside: its (0, 0) the inside's top left, clipped to it);
+  `GZZMouseX/Y`, `GZZWidth/Height` set; `IDCMP` mouse coordinates stay the window's, as the autodocs say.
+- **Clip regions**: graphics' `NewRegion`, `DisposeRegion`, `ClearRegion`, `OrRectRegion`, `AndRectRegion`,
+  `XorRectRegion`, `ClearRectRegion`, `OrRegionRegion`, `AndRegionRegion`, `XorRegionRegion`, `DisposeRegion`, with
+  the NDK's `Region` and `RegionRectangle` (each rectangle relative to the region's bounds); the runtime keeps them as
+  lists of disjoint rectangles. **`layers.library`**, a small built-in base: `InstallClipRegion` (the old one back),
+  `LockLayer`, `UnlockLayer`, `LockLayerInfo`, `UnlockLayerInfo`, `LockLayerRom`/`UnlockLayerRom` in graphics
+  (counters: only the guest's own tasks contend). A drawing call on a layer with a clip region runs once per
+  rectangle of the region that meets the layer (the text's and the line's pen position put back between runs, left
+  where the last one ends). `BeginRefresh`/`EndRefresh` stay as they are (every canvas is smart refresh).
+- **What is drawn without a wrapper** (a CFD stub) goes through the same primitives, so it gets the layer's origin
+  and its bounds; only a clip region's inner shape is missed there, and the wrappers of 13.4 cover every drawing call
+  a program reaches.
+
+### 14.4 Libraries loaded on demand (the partner's "modular, load on demand")
+
+The runtime is 124 KB and every guest pays for all of it. Libraries that few programs open are **our own Amiga
+libraries in files**, `/lib/zine/libs/NAME.library`, loaded only when a program opens them, exactly as a third-party
+disk library is loaded (6.1): `LoadSeg`, its `RomTag`, `InitResident` (auto-init: `MakeLibrary` from its table,
+`InitStruct`, its init code), then its `Open` vector. So one path serves our on-demand libraries now and the
+native ones (`LIBS:` in the prefix, step (d)'s reqtools) later.
+- **The loader**: `InitStruct`, `MakeFunctions`, `MakeLibrary`, `AddLibrary`, `InitResident` and the RomTag search are
+  moved out of blibload.c into a shared `bres.c` (unchanged in behaviour; the blob measured before and after) and used
+  by the guest's `OpenLibrary`: the built-in bases first, then `/lib/zine/libs/NAME` (ours), then `LIBS:NAME` (the
+  prefix's, native), each found library added to the runtime's list (`gx_lib_add`) so a missing call in it is named.
+  `CloseLibrary` calls the library's `Close` vector; its `Expunge` is called when the guest ends (nothing is unloaded
+  while it runs: libraries are small and programs reopen them).
+- **How ours are built**: C, compiled for 68020-60 at -Os, freestanding (no libz, no Zenix call: an Amiga library
+  calls only exec and dos through their bases, as any disk library does), one code hunk by tools/mkhunktest.py `-r`
+  (ggad's way); its functions behind the `CF` stubs of zcf.i (registers onto the C stack); its exec and dos calls
+  through small inline register-loading calls with the NDK's offsets (`zlib.h`). A slot whose vector is 0 in our
+  table becomes the runtime's missing-call stop when the runtime loads one of **its own** libraries.
+- **`icon.library`** (`user/zine/libs/icon.c`): `GetDiskObject`, `GetDiskObjectNew` (a default when there is no
+  `.info`), `FreeDiskObject`, `FindToolType`, `MatchToolValue`, `GetDefDiskObject`, `BumpRevision`; `PutDiskObject` and
+  `DeleteDiskObject` stop as missing calls (no chosen program writes icons). The file format: the 78-byte `DiskObject`
+  (`WB_DISKMAGIC` 0xE310, version 1) with its `Gadget`, then the `DrawerData` (56 bytes) when `do_DrawerData` is set,
+  the render `Image` (20 bytes and its planes) and the select image when `GFLG_GADGHIMAGE`, the default tool, the tool
+  types (their count as `(n + 1) x 4`, then each string as a length and its bytes), the tool window, and the 6 bytes of
+  `DrawerData2` when the gadget's `UserData` is 1. Every length is checked against the file's end (a damaged icon is
+  refused: 0 and `IoErr` `ERROR_OBJECT_WRONG_TYPE`). The layout was checked on VClock's and Lister's own icons: each
+  parses to its last byte. The images are kept (a program may draw its icon).
+- **`locale.library`** (`libs/locale.c`) with built-in English strings: `OpenLocale` (the built-in English locale: its
+  `Locale` structure with the NDK's fields, the date format "%A %e-%b-%y"-style strings of the English defaults, the
+  decimal point "."), `CloseLocale`, `OpenCatalogA` (no catalogs in this step: 0, so the program uses its built-in
+  strings, as AmigaOS does for English), `CloseCatalog`, `GetCatalogStr` (the default string given), `GetLocaleStr`
+  (days, months, "Yes"/"No"... the English ones), `FormatDate`, `FormatString` (RawDoFmt's rules through a hook),
+  `ConvToLower`, `ConvToUpper`, `IsAlpha` and the other `Is*` (Latin-1), `StrnCmp`, `ParseDate` (the English formats).
+- **`diskfont.library`** (`libs/diskfont.c`): `OpenDiskFont` and `AvailFonts` on `FONTS:` (the prefix's `Fonts` folder
+  and Zenix's `/usr/share/fonts/amiga`, a two-folder assign), each `.font` and font file checked by the desktop's
+  reader `display/server/amifont.c` (plain C: compiled into the library as it is) before `LoadSeg`, its `TextFont` put
+  on graphics' list with `AddFont`; `OpenFont` (built in) finds a font already in memory, as on AmigaOS. graphics
+  gains `AddFont`, `RemFont`; a window's `IFont` and `SetFont` follow. ZINE's take-over `bfont.c` stays as it is (it
+  reads the in-memory volume; sharing its middle is later work).
+- **The cost**: the runtime grows only by the loader and the stubs (about 1.5 KB); each library costs a guest only when
+  opened (icon about 2-3 KB, locale 2-3 KB, diskfont 4-5 KB with the reader).
+
+### 14.5 graphics, intuition, exec and dos
+
+- **graphics** (`garea.c` new, the rest in gintui.c): `InitArea`, `AreaMove`, `AreaDraw`, `AreaEnd` (the polygons
+  collected in the program's `AreaInfo` vector table as AmigaOS keeps them, then filled by scanlines with the even-odd
+  rule, `FgPen`, the `AreaPtrn` when set; the outline in `AOlPen` when the RastPort's `AREAOUTLINE` flag is set, as
+  `SetOPen` sets it), `AreaEllipse`, `DrawEllipse`, `InitTmpRas` (accepted: our fill needs no TmpRas), `AllocRaster`,
+  `FreeRaster` (chip memory as the autodoc says), `SetOutlinePen`, `BltTemplate`, `BltBitMap`, `BltBitMapRastPort`,
+  `ClipBlit` (minterms `0xC0` copy and the common others: `0x30` inverted, `0x50` invert destination, `0x60`, `0x80`,
+  `0xE0`/`0xEE` or; others stop as "needs the blitter's minterm N" said once and treated as copy), `BltClear`,
+  `ScrollRaster` (and `ScrollRasterBF`), `SetRast` through the layer, `Flood` (mode 1, the colour rule).
+- **intuition**: `GetScreenData` (a copy of the public screen's structure, the size asked), `MoveWindow`,
+  `ChangeWindowBox`'s place, `ZipWindow` (as a size change), `WindowToFront`, `WindowToBack`, `MoveWindowInFrontOf`
+  (14.2's `WS_PLACE` and `WS_STACK`), `ScreenToFront`/`Back` of the public screen (accepted, nothing), and whatever
+  Lister and Calci are found to call; `IntuitionBase` gets `FirstScreen`/`ActiveScreen` (the public screen) and
+  `ActiveWindow`, which programs read directly (Calci walks the screen list).
+- **The Workbench start** (`zine -w`, 14.2): the main Process without a CLI (`pr_CLI` 0), the `WBStartup` message
+  (`sm_Process` the main process's port, `sm_Segment`, `sm_NumArgs`, `sm_ToolWindow` 0, `sm_ArgList`: `WBArg`s of a
+  lock on the folder and the name) put on `pr_MsgPort` before the program runs; the program's startup code gets it and
+  replies it at its end (after `Forbid`), and the runtime checks that it came back. The stack size from the tool's icon
+  (`do_StackSize`, at least the main task's 32 KB of 12.4).
+- **exec**: `AllocEntry`, `FreeEntry`, and what the programs call next (`CreateProc`, the detach of Calci, if it is
+  reached).
+- **dos**: `GetVar`'s `GVF_LONG_VAR`/buffer rule (13.11 finding 11: a value longer than the buffer is cut, the buffer
+  0-ended, `IoErr` `ERROR_LINE_TOO_LONG` and the cut length returned, as the autodoc says); `ExNext` from the list read
+  at `Examine` (13.11 finding 29: no rescan; the list freed at the last entry, at `UnLock`, or at another `Examine`
+  with the same FileInfoBlock); **`Assign`**: `AssignLock`, `AssignLate`, `AssignPath`, `AssignAdd`, `RemAssignList`,
+  `GetDeviceProc`/`FreeDeviceProc` as far as names go (the guest's assign table of 12.4, changed for this run only).
+- **console.device** for Calci (if reached): `OpenDevice("console.device", -1)` for `RawKeyConvert` only (the desktop's
+  keymap as `MapRawKey`, keymap.library's `MapRawKey`/`MapANSI` built in from the same table).
+
+### 14.6 Left as they are, and why
+
+- **GadTools' underscore keys**: the RKRM (Libraries, GadTools, "Implementing a Gadget's Keyboard Equivalent
+  Behaviour") says GadTools itself does not act on them: the program does. Step (b) draws the underscore; nothing is
+  missing.
+- **The 10 Hz tick**: `IDCMP_INTUITICKS` exists since 13.3 (ten a second to the active window that asks); nothing new.
+- **`MENUVERIFY` and a `MENUNULL` pick**: they need zdesk to ask the program before a menu opens and to say when one
+  closed without a pick (a round trip through the display server). None of the three programs uses them; left for
+  step (d) with the menus' other refinements.
+
+### 14.7 Memory, size and protection
+
+- kernel.bin unchanged; zdesk unchanged; displayd grows by `WS_PLACE`/`WS_STACK` (about 150 bytes); zine by `-w`
+  (about 200 bytes); the take-over blob within a few bytes (the moves of 14.3/14.4). The guest runtime grows by the
+  layers, the clip, the regions, `Area` and the blits, the Workbench start and the loader: about 10-14 KB at -Os. The
+  libraries of 14.4 are files of their own, paid for only when opened.
+- With a guest running VClock on the stock A1200 + 4 MB fast: VClock's `AllocRaster` of a full screen (640 x 256 /
+  8 = 20 KB of chip RAM, its TmpRas) is the largest new cost; reported in 14.10.
+- Memory protection: nothing new (the guest is the same protected process; displayd reads nothing more of it);
+  part `m` runs VClock and the graphics test on the 68040 with protection on.
+
+### 14.8 Tests
+
+- **`ggfx`** (ours, in C like ggad, 13.8): a GZZ window; each new graphics call drawn and read back with `ReadPixel`
+  (an `Area` polygon and an ellipse filled with its outline, `BltTemplate`, `BltBitMapRastPort`, `ClipBlit`,
+  `ScrollRaster`, a clip region with two rectangles: drawing outside them leaves the pixels alone, the GZZ origin and
+  clip); `GetScreenData`; `MoveWindow`/`WindowToFront` (`CHANGEWINDOW` at the new place); icon.library on its own
+  `.info` (tooltypes found and matched), locale (`GetLocaleStr`, `FormatDate`, `OpenCatalogA` 0, `GetCatalogStr` the
+  default); dos (`Assign` then a file through it, `GetVar` with `GVF_LONG_VAR` cut, `ExNext` over 40 files without a
+  rescan: it counts the folder reads with `ZINE_GDEBUG`); `OpenDiskFont` of a desktop font, text drawn in it; one line
+  per check, as ggad's.
+- **`tools/zine-guest-test.sh` part `c`** (the stock A1200 + 4 MB fast): VClock from the shell on the desktop beside a
+  terminal: its window, the digits drawn (pixels of the set and unset segments' pens), the seconds changing between
+  two screenshots, the size gadget dragged (the digits drawn again bigger: pixels), Right Amiga+Q (its menu's Quit) ends
+  it with status 0; `zine -w` VClock: the tooltypes of its icon taken (`ZINE_GDEBUG`'s line of the window's place and
+  size: 0,15 as its icon says), closed by its close gadget; Lister on a text file: its list view shows the lines, the
+  scroller's arrow scrolls (pixels), its close gadget ends it; Calci if reached: keys typed, the result's pixels;
+  `ggfx`'s lines; free memory and `ps` with VClock open. True-size screenshots of each program beside a Zenix terminal
+  copied to the partner's folder (as 13.8).
+- **Part `m`**: ggfx and VClock on the 68040 with protection. **The regression list** of step (b), plus `zine-test`
+  for the moves out of the blob.
+
+### 14.9 The review (2026-12-07), and what was done with each finding
+
+(filled in after the review)

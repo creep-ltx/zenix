@@ -187,6 +187,10 @@ struct dpycanvas {
                              * (the grab dropped: the release goes to the drag), or FP_DEPTH: to the back if it is
                              * the front shown window of its layer, else to the front (the focus kept) */
 #define WS_FLAGS        4   /* (D57) a[2] the window's WF_* flags from now on */
+#define WS_PLACE        5   /* (D57 (c)) a[2] x << 16 | y: a WK_GUEST window's wanted frame place (with a manager:
+                             * EV_WM_SIZE with that place and the present inside, it decides); EV_MOVED follows */
+#define WS_STACK        6   /* (D57 (c)) a[2] 0 to the front, 1 to the back of its layer: a WK_GUEST window, the focus
+                             * kept */
 
 /* DPY_WM_HIDE's why */
 #define HIDE_MINIMISE   1
