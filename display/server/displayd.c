@@ -1480,8 +1480,10 @@ static void button(int which, int down, u16 qual)
     if (down) {
         grab_w = s;
         grab_id = w->id;
-        if (wm_cl >= 0)
-            ev_wm(EV_WM_CLICK, w->id, which, 0, ptx, pty, 0, 0);
+        if (wm_cl >= 0) {
+            if (which != 2 || !(w->flags & WF_RMB))     /* D57: the program's own right button */
+                ev_wm(EV_WM_CLICK, w->id, which, 0, ptx, pty, 0, 0);
+        }
         else if (w->kind != WK_DESKTOP && w->kind != WK_BAR) {
             win_stack(s, 0);
             win_focus(s);
@@ -1833,6 +1835,32 @@ static int req(struct umsg *m)
             ev_wm(EV_WM_TITLE, w->id, 0, 0, 0, 0, 0, 0);
             return 0;
         }
+        if (a[1] == WS_FRAME) {         /* D57: a guest's own frame, pressed while it holds the left button */
+            int s2 = (int)(w - wins);
+            grab_check();
+            if (w->kind != WK_GUEST || grab_w != s2 || !(btns & GQ_LBUTTON) || dragging)
+                return -EINVAL;
+            if (a[2] == FP_DEPTH) {
+                win_stack(s2, win_front(s2));
+                return 0;
+            }
+            if (a[2] != FP_TITLE && a[2] != FP_SIZE)
+                return -EINVAL;
+            grab_w = -1;                /* the release goes to the drag, never to the client */
+            if (wm_cl >= 0) {
+                fpress = (typeof(fpress)){ w->id, ptx, pty, 0, 0, 0 };
+                ev_wm(EV_WM_FRAME, w->id, (int)a[2], 1, ptx, pty, 0, 0);
+            } else {
+                win_stack(s2, 0);
+                win_focus(s2);
+                win_drag(s2, (a[2] == FP_TITLE ? DRAG_MOVE : DRAG_RESIZE) | style.drag, ptx, pty);
+            }
+            return 0;
+        }
+        if (a[1] == WS_FLAGS) {
+            w->flags = (u16)(a[2] & (WF_MOTION | WF_RMB));
+            return 0;
+        }
         if (a[1] == WS_SIZE) {
             if (wm_cl >= 0 && cl != wm_cl)
                 ev_wm(EV_WM_SIZE, w->id, 0, 0, w->fx, w->fy, (int)(a[2] >> 16), (int)(a[2] & 0xFFFF));
@@ -1995,8 +2023,8 @@ static int req(struct umsg *m)
     case DPY_MENU: {
         if (!(w = mine(cl, a[0])) || w->cl != cl)
             return -ENOENT;
-        if (a[2] > DPY_MENUMAX || (a[2] && peer(m, PEER_RD, a[1], a[2]) < 0))
-            return a[2] > DPY_MENUMAX ? -EINVAL : -EFAULT;
+        if (a[2] > DPY_MENUBIG || (a[2] && peer(m, PEER_RD, a[1], a[2]) < 0))
+            return a[2] > DPY_MENUBIG ? -EINVAL : -EFAULT;
         char *t = a[2] ? malloc(a[2]) : 0;
         if (a[2] && !t)
             return -ENOMEM;

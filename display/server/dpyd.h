@@ -147,6 +147,7 @@ void drag_show(void);
 
 /* displayd.c */
 void ev_to(int cl, struct dpyev *e);                        /* an event for a client (queued, posted later) */
+int win_front(int s);
 void ev_win(int slot, int type, int code, int arg, int x, int y, int w, int h);
 void ev_wm(int type, int win, int code, int arg, int x, int y, int w, int h);
 extern int wm_cl;               /* the window manager's client slot, -1 none */

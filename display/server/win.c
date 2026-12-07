@@ -533,7 +533,7 @@ void win_place(int s, int x, int y, int iw, int ih)
     if (ih > scr.h) ih = scr.h;
     x = ((x + bl(w)) & ~7) - bl(w);
     onscreen(w, iw, ih, &x, &y);
-    int resized = iw != w->iw || ih != w->ih;
+    int resized = iw != w->iw || ih != w->ih, moved = x != w->fx || y != w->fy;
     before();
     damage_of(s, &d, 1);
     if (resized)
@@ -549,6 +549,8 @@ void win_place(int s, int x, int y, int iw, int ih)
         oshown[s] = 0;
         ev_win(s, EV_RESIZE, 0, 0, 0, 0, iw, ih);
     }
+    if (moved && w->kind == WK_GUEST)   /* D57: a guest keeps its Window's LeftEdge/TopEdge */
+        ev_win(s, EV_MOVED, 0, 0, x, y, 0, 0);
     if (shown(w) || oshown[s])
         after(&d);
     else {
@@ -559,6 +561,17 @@ void win_place(int s, int x, int y, int iw, int ih)
         reclamp();
 }
 
+/* D57 FP_DEPTH: s is the front shown window of its layer */
+int win_front(int s)
+{
+    int k = 0;
+    while (k < norder && order[k] != s)
+        k++;
+    for (k++; k < norder; k++)
+        if (shown(&wins[order[k]]) && layer(&wins[order[k]]) == layer(&wins[s]))
+            return 0;
+    return 1;
+}
 void win_stack(int s, int back)
 {
     struct rect d;

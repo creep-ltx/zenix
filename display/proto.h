@@ -33,8 +33,17 @@
 #define DPY_WIN_INFO    10  /* a[0] id, a[1] struct dpyinfo * -> 0: the window's place, size, state, title */
 #define DPY_IMAGE_FREE  11  /* a[0] id */
 #define DPY_MENU        12  /* a[0] id, a[1] the window's menus (the client's memory), a[2] their bytes (at most
-                             * DPY_MENUMAX; 0: none): "Title\tItem\tItem\nTitle\tItem..." - the bar draws them (D38
-                             * revision 2), a pick comes back as EV_MENU */
+                             * DPY_MENUBIG; 0: none): "Title\tItem\tItem\nTitle\tItem..." - the bar draws them (D38
+                             * revision 2), a pick comes back as EV_MENU (arg: the item, the sub-item + 1 << 8).
+                             * D57: in a title or an item the bytes MNU_* below: menu := [MNU_OFF] title {\t item},
+                             * item := {MNU_OFF|MNU_CHECKIT|MNU_CHECKED|MNU_BAR} label [MNU_KEY key]
+                             * {MNU_SUB {flags} label [MNU_KEY key]} */
+#define MNU_OFF         1   /* disabled (before a title: the whole menu) */
+#define MNU_CHECKIT     2   /* room for a check mark */
+#define MNU_CHECKED     3   /* checked (and MNU_CHECKIT) */
+#define MNU_BAR         4   /* a separator, no label */
+#define MNU_KEY         5   /* after the label: the shortcut's text */
+#define MNU_SUB         6   /* after the label (and key): a sub-item */
 #define DPY_SESSION     13  /* root only: a[0] the uid whose programs may use the desktop from now on (dlogin's, D38
                              * revision 3: the greeter's root, then the user's session, then root again) */
 #define DPY_STAT        14  /* a[0] u32[6] (the client's memory): blits started, pixels drawn (a rectangle once for all
@@ -173,6 +182,11 @@ struct dpycanvas {
 /* DPY_WIN_SET's what */
 #define WS_TITLE        1   /* a[2] the title (the client's memory, at most DPY_TITLE - 1 bytes) */
 #define WS_SIZE         2   /* a[2] w << 16 | h: the inside's wanted size (with a manager: EV_WM_SIZE, it decides) */
+#define WS_FRAME        3   /* (D57) a[2] FP_TITLE, FP_SIZE or FP_DEPTH: a press on the frame a WK_GUEST window draws
+                             * itself, while it holds the left button (-EINVAL else): a drag as a server frame's press
+                             * (the grab dropped: the release goes to the drag), or FP_DEPTH: to the back if it is
+                             * the front shown window of its layer, else to the front (the focus kept) */
+#define WS_FLAGS        4   /* (D57) a[2] the window's WF_* flags from now on */
 
 /* DPY_WM_HIDE's why */
 #define HIDE_MINIMISE   1
@@ -186,7 +200,8 @@ struct dpycanvas {
 #define DPY_TITLE       40
 #define DPY_NAME        16
 #define DPY_MAXGRAB     64
-#define DPY_MENUMAX     512
+#define DPY_MENUMAX     512  /* the first limit; DPY_MENUBIG since D57 */
+#define DPY_MENUBIG     4096
 
 struct dpyhello {
     unsigned size;           /* sizeof (the first size: DPYHELLO_FIRST) */
@@ -229,6 +244,7 @@ struct dpywin {
 #define WK_GUEST        4    /* D57: no frame or shadow of the server's (an AmigaOS window draws its own); managed as
                               * WK_NORMAL otherwise */
 #define WF_MOTION       1    /* motion events also without a button held */
+#define WF_RMB          2    /* (D57) the program takes the right button: no EV_WM_CLICK for a right press on it */
 
 struct dpyinfo {             /* DPY_WIN_INFO */
     unsigned size;
@@ -372,6 +388,7 @@ struct dpyev {
                              * the screen's depth (0 from an older server); y (D66) the scale in halves (2: 1x; 0 from
                              * an older server: as it was) */
 #define DPYS_FONT       1
+#define EV_MOVED        11  /* (D57) only to a WK_GUEST window's client: its frame's place changed to x, y */
 /* to the window manager */
 #define EV_WM_NEW       32  /* a window wants to appear: win, w, h its wanted inside, x, y its wanted place, arg kind */
 #define EV_WM_FRAME     33  /* a click on a frame: code the part (FP_*), qual the buttons, x, y */
@@ -388,3 +405,4 @@ struct dpyev {
 #define FP_ZOOM         4
 #define FP_BORDER       5
 #define FP_SIZE         6   /* the bottom right corner: resize */
+#define FP_DEPTH        7   /* (D57) only in WS_FRAME: the depth gadget a guest window draws */

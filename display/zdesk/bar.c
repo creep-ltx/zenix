@@ -20,7 +20,7 @@ static void hit(int x0, int x1, int type, int arg)
 }
 
 /* ---- the active program's menus: "Title\tItem\tItem\nTitle..." ---- */
-static char amenu[DPY_MENUMAX + 1];
+static char amenu[DPY_MENUBIG + 1];
 static int amenu_win;
 static const char *menu_title(int m)            /* the m-th title (its length up to \t or \n), 0 past the last */
 {
@@ -41,7 +41,7 @@ static void app_menus(void)
     amenu[0] = 0;
     amenu_win = focus_id;
     if (focus_id > 0) {
-        int n = dpy_call(DPY_WM_MENUGET, (u32)focus_id, (u32)amenu, DPY_MENUMAX, 0);
+        int n = dpy_call(DPY_WM_MENUGET, (u32)focus_id, (u32)amenu, DPY_MENUBIG, 0);
         amenu[n > 0 ? n : 0] = 0;
     }
 }
@@ -116,8 +116,8 @@ void bar_draw(void)
             } else if (k->kind == B_MENUS) {
                 for (int m = 0; menu_title(m); m++) {
                     const char *t = menu_title(m);
-                    int x0 = x;
-                    x = text(x, t, seglen(t), fg, bg, 0);
+                    int off = *t == MNU_OFF, x0 = x;
+                    x = text(x, t + off, seglen(t) - off, off ? pen(R_BARDIM) : fg, bg, 0);
                     hit(x0 - 4, x + 4, H_MENU, m);
                     x += 16;
                 }
@@ -334,17 +334,48 @@ static int mopen = -2;                  /* -2 none, -1 the Zenix menu, else the 
 static int mopen_q(void) { return mopen; }
 static int mfor;                        /* the window whose menu is open (a pick goes to it, not to a newer focus) */
 static int mwin, mx, mw, mh, sel = -1, nitems, held, sticky, kbd;
-static int mtitle_x;
-static const char *item_text(int i, int *len)  /* the i-th item of the open menu */
+static int mtitle_x, mcheck;            /* mcheck: the menu has check marks (their room at the left) */
+static int swin, sx, sy, sw, sh, ssel = -1, nsub, sfor = -1, scheck;    /* the open item's sub-menu (D57) */
+#define NMI 63                          /* Intuition's most items a menu */
+/* an item of the menus' text (D57, display/proto.h's grammar): its flags, label, shortcut and sub-items */
+struct mitem { const char *lab, *key, *sub; int llen, klen; u8 off, chk, ckd, bar; };
+static const char *parse_item(const char *s, struct mitem *it)
 {
-    *len = 0;
+    memset(it, 0, sizeof *it);
+    for (;; s++) {
+        if (*s == MNU_OFF) it->off = 1;
+        else if (*s == MNU_CHECKIT) it->chk = 1;
+        else if (*s == MNU_CHECKED) it->chk = it->ckd = 1;
+        else if (*s == MNU_BAR) it->bar = 1;
+        else break;
+    }
+    it->lab = s;
+    while (*s && *s != '\t' && *s != '\n' && *s != MNU_KEY && *s != MNU_SUB)
+        s++;
+    it->llen = (int)(s - it->lab);
+    if (*s == MNU_KEY) {
+        it->key = ++s;
+        while (*s && *s != '\t' && *s != '\n' && *s != MNU_SUB)
+            s++;
+        it->klen = (int)(s - it->key);
+    }
+    if (*s == MNU_SUB && !it->sub)
+        it->sub = s;
+    return s;
+}
+static int title_off(int m) { const char *t = menu_title(m); return t && *t == MNU_OFF; }
+/* the i-th item of the open menu (0 past the last) */
+static int item_get(int i, struct mitem *it)
+{
+    memset(it, 0, sizeof *it);
     if (mopen == -1) {
-        if (i < nmenu_items) { *len = (int)strlen(menu_items[i].label); return menu_items[i].label; }
-        if (i > nmenu_items + 1)
+        const char *t = i < nmenu_items ? menu_items[i].label : i == nmenu_items ? "About Zenix" :
+                        i == nmenu_items + 1 ? "Log out" : 0;
+        if (!t)
             return 0;
-        const char *t = i == nmenu_items ? "About Zenix" : "Log out";
-        *len = (int)strlen(t);
-        return t;
+        it->lab = t;
+        it->llen = (int)strlen(t);
+        return 1;
     }
     const char *s = menu_title(mopen);
     for (int k = 0; s && k <= i; k++) {
@@ -353,47 +384,156 @@ static const char *item_text(int i, int *len)  /* the i-th item of the open menu
             return 0;
         s++;
     }
-    if (s)
-        *len = seglen(s);
-    return s;
+    if (!s)
+        return 0;
+    parse_item(s, it);
+    if (title_off(mopen))
+        it->off = 1;
+    return 1;
 }
-/* item i (ih() lines from line 2): every pixel drawn once, in its final colour - the text with its background, the
- * margins around it filled - so a changed highlight never shows a cleared item */
+/* the j-th sub-item of item it */
+static int sub_get(const struct mitem *it, int j, struct mitem *o)
+{
+    const char *s = it->sub;
+    for (int k = 0; s && *s == MNU_SUB; k++) {
+        s = parse_item(s + 1, o);
+        if (k == j) {
+            o->sub = 0;
+            o->off |= it->off;
+            return 1;
+        }
+    }
+    return 0;
+}
+static int pickable(const struct mitem *it) { return !it->off && !it->bar; }
+/* a label cut at 60 bytes on a whole UTF-8 character: the menu stays on the screen */
+static int item_n(const char *s, int n)
+{
+    if (n <= 60)
+        return n;
+    n = 60;
+    while (n > 0 && ((u8)s[n] & 0xC0) == 0x80)
+        n--;
+    return n;
+}
 static int ih(void) { return fh + 2; }
-static int item_n(int n) { return n > 60 ? 60 : n; }   /* a long item cut at 60 bytes: the menu stays on the screen */
+static int item_w(const struct mitem *it, int chk)      /* its width without the margins */
+{
+    int w = (chk ? 14 : 0) + tw(it->lab, item_n(it->lab, it->llen));
+    if (it->klen) w += 16 + tw(it->key, it->klen);
+    if (it->sub) w += 16;
+    return w;
+}
+static void check_mark(int win, int x, int y, int pen)  /* a tick from fills (no glyph needed) */
+{
+    static const u8 tick[7][2] = { { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 5 }, { 4, 4 }, { 5, 3 }, { 6, 2 } };
+    for (int k = 0; k < 7; k++)
+        dpy_fill(win, x + tick[k][0], y + tick[k][1], 2, 1, pen);
+}
+/* item i of a menu window (ih() lines from line 2): every pixel drawn once, in its final colour */
+static void draw_item(int win, int w, const struct mitem *it, int i, int on, int chk)
+{
+    int bg = pen(on ? R_SELBG : R_MENUBG), fg = it->off ? pen(R_BARDIM) : pen(on ? R_SELFG : R_MENUFG);
+    int y = 2 + ih() * i, x = 8 + (chk ? 14 : 0);
+    dpy_fill(win, 1, y, w - 2, ih(), bg);
+    if (it->bar) {
+        dpy_fill(win, 4, y + ih() / 2, w - 8, 1, pen(R_BARDIM));
+        return;
+    }
+    if (it->ckd)
+        check_mark(win, 6, y + (fh - 8) / 2 + 1, fg);
+    int n = item_n(it->lab, it->llen), lw = tw(it->lab, n), right = w - 8 - (it->sub ? 12 : 0);
+    if (x + lw > right)
+        lw = right - x;
+    utext(win, x, y + 1, fg, bg, 0, it->lab, n);
+    if (it->klen) {
+        int kw = tw(it->key, it->klen);
+        utext(win, right - kw, y + 1, fg, bg, 0, it->key, it->klen);
+    }
+    if (it->sub)
+        utext(win, w - 16, y + 1, fg, bg, 0, "\xC2\xBB", 2);   /* » */
+}
 static void menu_item(int i)
 {
-    int n;
-    const char *t = item_text(i, &n);
-    if (!t)
-        return;
-    n = item_n(n);
-    int on = i == sel, bg = pen(on ? R_SELBG : R_MENUBG), y = 2 + ih() * i, w = tw(t, n);
-    if (8 + w > mw - 1)
-        w = mw - 9;
-    dpy_fill(mwin, 1, y, mw - 2, 1, bg);
-    dpy_fill(mwin, 1, y + 1, 7, fh, bg);
-    utext(mwin, 8, y + 1, pen(on ? R_SELFG : R_MENUFG), bg, 0, t, n);
-    dpy_fill(mwin, 8 + w, y + 1, mw - 9 - w, fh, bg);
-    dpy_fill(mwin, 1, y + 1 + fh, mw - 2, 1, bg);
+    struct mitem it;
+    if (mwin && item_get(i, &it))
+        draw_item(mwin, mw, &it, i, i == sel, mcheck);
+}
+static void sub_item(int j)
+{
+    struct mitem it, o;
+    if (swin && item_get(sfor, &it) && sub_get(&it, j, &o))
+        draw_item(swin, sw, &o, j, j == ssel, scheck);
+}
+static void frame_of(int win, int w, int h)
+{
+    int fg = pen(R_MENUFG), bg = pen(R_MENUBG);
+    dpy_fill(win, 0, 0, w, 1, fg);
+    dpy_fill(win, 0, h - 1, w, 1, fg);
+    dpy_fill(win, 0, 1, 1, h - 2, fg);
+    dpy_fill(win, w - 1, 1, 1, h - 2, fg);
+    dpy_fill(win, 1, 1, w - 2, 1, bg);
+    dpy_fill(win, 1, h - 2, w - 2, 1, bg);
 }
 static void menu_paint(void)            /* the whole menu: when it opens, and on EV_EXPOSE */
 {
     if (!mwin)
         return;
     u32 t0 = sys_hrtime();
-    int fg = pen(R_MENUFG), bg = pen(R_MENUBG);
-    dpy_fill(mwin, 0, 0, mw, 1, fg);
-    dpy_fill(mwin, 0, mh - 1, mw, 1, fg);
-    dpy_fill(mwin, 0, 1, 1, mh - 2, fg);
-    dpy_fill(mwin, mw - 1, 1, 1, mh - 2, fg);
-    dpy_fill(mwin, 1, 1, mw - 2, 1, bg);
-    dpy_fill(mwin, 1, mh - 2, mw - 2, 1, bg);
+    frame_of(mwin, mw, mh);
     for (int i = 0; i < nitems; i++)
         menu_item(i);
     dpy_flush();
     if (verbose)                        /* the E-clock (709,379 Hz on PAL): the server's drawing included */
         dprintf(1, "zdesk: menu drawn in %u us\n", (u32)(sys_hrtime() - t0) * 1000u / 709u);
+}
+static void sub_paint(void)
+{
+    if (!swin)
+        return;
+    frame_of(swin, sw, sh);
+    for (int j = 0; j < nsub; j++)
+        sub_item(j);
+    dpy_flush();
+}
+static void sub_close(void)
+{
+    if (swin)
+        dpy_destroy(swin);
+    swin = 0;
+    sfor = -1;
+    ssel = -1;
+    nsub = 0;
+}
+static void sub_open(int i)             /* item i's sub-menu beside it, if it has one */
+{
+    struct mitem it, o;
+    if (i == sfor)
+        return;
+    sub_close();
+    if (i < 0 || !item_get(i, &it) || !it.sub || it.off)
+        return;
+    int maxw = 32;
+    scheck = 0;
+    for (nsub = 0; nsub < 31 && sub_get(&it, nsub, &o); nsub++)
+        scheck |= o.chk;
+    for (int j = 0; j < nsub; j++) {
+        sub_get(&it, j, &o);
+        int w = item_w(&o, scheck);
+        if (w > maxw) maxw = w;
+    }
+    if (!nsub)
+        return;
+    sw = maxw + 16;
+    sh = ih() * nsub + 4;
+    sx = (mx + mw - 8 + sw > dpy_w ? mx - sw + 8 : mx + mw - 8) & ~7;
+    if (sx < 0) sx = 0;
+    sy = bar_h + ih() * i;
+    if (sy + sh > dpy_h) sy = dpy_h - sh;
+    sfor = i;
+    swin = dpy_window(WK_BAR, "", sx, sy, sw, sh, WF_MOTION);
+    if (swin < 0)
+        swin = 0;                       /* drawn at its EV_EXPOSE */
 }
 static void menu_select(int s)          /* the highlight moves: the two items that change, nothing else */
 {
@@ -409,13 +549,26 @@ static void menu_select(int s)          /* the highlight moves: the two items th
     if (s >= 0)
         menu_item(s);
     dpy_flush();
+    if (s >= 0)
+        sub_open(s);
     if (verbose)
         dprintf(1, "zdesk: highlight moved in %u us\n", (u32)(sys_hrtime() - t0) * 1000u / 709u);
 }
+static void sub_select(int j)
+{
+    if (j == ssel)
+        return;
+    int old = ssel;
+    ssel = j;
+    if (old >= 0) sub_item(old);
+    if (j >= 0) sub_item(j);
+    dpy_flush();
+}
 int menu_open(void) { return mopen != -2; }
-int menu_win(int id) { return id && id == mwin; }
+int menu_win(int id) { return id && (id == mwin || id == swin); }
 void menu_close(void)
 {
+    sub_close();
     if (mwin)
         dpy_destroy(mwin);
     mwin = 0;
@@ -432,19 +585,25 @@ static void menu_show(int which, int x)
 {
     if (which == mopen)
         return;
+    sub_close();
     if (mwin)
         dpy_destroy(mwin);
     mwin = 0;
     mopen = which;
     sel = -1;
     nitems = 0;
-    int maxw = 32, n;
-    const char *t;
+    mcheck = 0;
+    int maxw = 32, most = (dpy_h - bar_h - 4) / ih();
+    struct mitem it;
     mfor = focus_id;
-    while (nitems < 32 && (t = item_text(nitems, &n))) {
-        int w = tw(t, item_n(n));
-        if (w > maxw) maxw = w;
+    while (nitems < NMI && nitems < most && item_get(nitems, &it)) {
+        mcheck |= it.chk;
         nitems++;
+    }
+    for (int i = 0; i < nitems; i++) {
+        item_get(i, &it);
+        int w = item_w(&it, mcheck);
+        if (w > maxw) maxw = w;
     }
     if (maxw > dpy_w - 32)
         maxw = dpy_w - 32;
@@ -460,16 +619,22 @@ static void menu_show(int which, int x)
 }
 static void pick(void)
 {
-    int m = mopen, i = sel;
+    int m = mopen, i = sel, j = ssel;
+    struct mitem it, o;
+    int ok = i >= 0 && item_get(i, &it) && pickable(&it);
+    if (ok && it.sub)                   /* an item with sub-items is picked by one of them */
+        ok = j >= 0 && sub_get(&it, j, &o) && pickable(&o);
+    else
+        j = -1;
     menu_close();
-    if (i < 0)
+    if (!ok)
         return;
     if (m == -1) {
         if (i < nmenu_items) run(menu_items[i].cmd);
         else if (i == nmenu_items) about();
         else logout();
     } else if (mfor > 0)
-        dpy_call(DPY_WM_MENUPICK, (u32)mfor, (u32)m, (u32)i, 0);
+        dpy_call(DPY_WM_MENUPICK, (u32)mfor, (u32)m, (u32)i | (u32)(j + 1) << 8, 0);
 }
 static int title_at(int x, int *which, int *tx)
 {
@@ -487,10 +652,25 @@ static void track(int x, int y)
     int w, tx;
     if (y < bar_h && title_at(x, &w, &tx))
         menu_show(w, tx);
+    if (swin && x >= sx && x < sx + sw && y >= sy + 2 && y < sy + 2 + ih() * nsub) {
+        struct mitem it, o;
+        int j = (y - sy - 2) / ih();
+        sub_select(item_get(sfor, &it) && sub_get(&it, j, &o) && pickable(&o) ? j : -1);
+        return;
+    }
+    if (swin)
+        sub_select(-1);
     int s = -1;
-    if (mwin && x >= mx && x < mx + mw && y >= bar_h + 2 && y < bar_h + 2 + ih() * nitems)
+    if (mwin && x >= mx && x < mx + mw && y >= bar_h + 2 && y < bar_h + 2 + ih() * nitems) {
+        struct mitem it;
         s = (y - bar_h - 2) / ih();
+        if (!item_get(s, &it) || !pickable(&it))
+            s = -1;
+    } else if (swin)
+        return;                         /* between the menu and its sub-menu: both stay */
     menu_select(s);
+    if (s < 0)
+        sub_close();
 }
 void menu_hold(int button)
 {
@@ -513,15 +693,34 @@ void menu_keyboard(void)
     kbd = 1;
     grabs_set(1);
 }
+static void key_step(int d)             /* Up/Down: the next item that can be picked */
+{
+    struct mitem it, o;
+    if (swin && ssel >= 0) {
+        item_get(sfor, &it);
+        for (int k = 1; k <= nsub; k++) {
+            int j = (ssel + (d > 0 ? k : nsub - k)) % nsub;
+            if (sub_get(&it, j, &o) && pickable(&o)) { sub_select(j); return; }
+        }
+        return;
+    }
+    for (int k = 1; k <= nitems; k++) {
+        int i = ((sel < 0 ? (d > 0 ? -1 : 0) : sel) + (d > 0 ? k : nitems - k) + nitems) % (nitems ? nitems : 1);
+        if (item_get(i, &it) && pickable(&it)) { menu_select(i); return; }
+    }
+}
 void menu_key(int code)
 {
     int w, tx;
+    struct mitem it, o;
     if (code == 0x45) { menu_close(); return; }                 /* Esc */
     if (code == 0x44 || code == 0x43) { pick(); return; }       /* Return */
-    if (code == 0x4C || code == 0x4D) {                         /* Up, Down */
-        menu_select((sel + (code == 0x4D ? 1 : nitems - 1)) % (nitems ? nitems : 1));
-        return;
+    if (code == 0x4C || code == 0x4D) { key_step(code == 0x4D ? 1 : -1); return; }      /* Up, Down */
+    if (code == 0x4E && swin && ssel < 0 && item_get(sfor, &it)) {      /* Right: into the sub-menu */
+        for (int j = 0; j < nsub; j++)
+            if (sub_get(&it, j, &o) && pickable(&o)) { sub_select(j); return; }
     }
+    if (code == 0x4F && swin && ssel >= 0) { sub_select(-1); return; }  /* Left: out of it */
     if (code == 0x4E || code == 0x4F) {                         /* Right, Left: the next or previous menu */
         int k = -1, cur = -1;
         for (int i = 0; i < nhits; i++)
@@ -533,7 +732,8 @@ void menu_key(int code)
         }
         if (k >= 0 && title_at(hits[k].x0 + 4, &w, &tx)) {
             menu_show(w, tx);
-            sel = 0;
+            sel = -1;
+            key_step(1);
         }
     }
 }
@@ -547,7 +747,9 @@ void bar_menus_changed(void)
 void bar_event(const struct dpyev *e)
 {
     if (e->type == EV_EXPOSE) {
-        if (e->win == mwin)
+        if (e->win == swin && swin)
+            sub_paint();
+        else if (e->win == mwin)
             menu_paint();
         else if (e->win == bar_id)
             bar_draw();
@@ -557,6 +759,9 @@ void bar_event(const struct dpyev *e)
     if (e->win == mwin) {               /* the menu's own window: window-relative */
         x += mx;
         y += bar_h;
+    } else if (swin && e->win == swin) {    /* the sub-menu's (D57) */
+        x += sx;
+        y += sy;
     }
     if (held || (mopen != -2 && e->type == EV_MOTION)) {
         if (e->type == EV_MOTION)
@@ -585,7 +790,7 @@ void bar_event(const struct dpyev *e)
     }
     if (b != 1)
         return;
-    if (e->win == mwin) {               /* a click in a menu that stayed */
+    if (e->win == mwin || (swin && e->win == swin)) {      /* a click in a menu that stayed */
         track(x, y);
         pick();
         return;
