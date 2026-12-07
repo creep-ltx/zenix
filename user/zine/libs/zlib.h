@@ -18,10 +18,13 @@ static inline void FreeVec(void *p) { u32 r[14] = { [A(1)] = (u32)p }; zl_call(z
 static inline u32 Open(const char *n, s32 m) { u32 r[14] = { [D(1)] = (u32)n, [D(2)] = (u32)m }; return zl_call(zl_dos, -30, r); }
 static inline void Close(u32 fh) { u32 r[14] = { [D(1)] = fh }; zl_call(zl_dos, -36, r); }
 static inline s32 Read(u32 fh, void *b, s32 n) { u32 r[14] = { [D(1)] = fh, [D(2)] = (u32)b, [D(3)] = (u32)n }; return (s32)zl_call(zl_dos, -42, r); }
+static inline s32 Write(u32 fh, const void *b, s32 n) { u32 r[14] = { [D(1)] = fh, [D(2)] = (u32)b, [D(3)] = (u32)n }; return (s32)zl_call(zl_dos, -48, r); }
+static inline u32 DeleteFile(const char *n) { u32 r[14] = { [D(1)] = (u32)n }; return zl_call(zl_dos, -72, r); }
 static inline s32 Seek(u32 fh, s32 p, s32 m) { u32 r[14] = { [D(1)] = fh, [D(2)] = (u32)p, [D(3)] = (u32)m }; return (s32)zl_call(zl_dos, -66, r); }
 static inline u32 IoErr(void) { u32 r[14] = { 0 }; return zl_call(zl_dos, -132, r); }
 static inline void SetIoErr(u32 e) { u32 r[14] = { [D(1)] = e }; zl_call(zl_dos, -462, r); }
 #define MODE_OLDFILE 1005
+#define MODE_NEWFILE 1006
 #define OFFSET_BEGINNING (-1)
 #define OFFSET_END 1
 #define P8(p, o)  (*(u8 *)((u8 *)(p) + (o)))

@@ -2278,6 +2278,8 @@ static int req(struct umsg *m)
     case DPY_WM_MENUPICK:
         if (a[1] > 255 || a[2] > 0xFFFF)
             return -EINVAL;
+        if (a[1] == 255 && a[2] >= MENUPICK_VERIFY && wins[s].kind != WK_GUEST)
+            return 0;                   /* (D57 (d): the null pick and the verify only for guests) */
         ev_win(s, EV_MENU, (int)a[1], (int)a[2], 0, 0, 0, 0);
         return 0;
     case DPY_WM_PGRAB:

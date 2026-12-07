@@ -38,3 +38,14 @@ hook_put:
     move.b  %d0,(%a1)+
     move.l  %a1,16(%a0)
     rts
+
+/* gasl (15.12): a Hook's entry giving the bytes at its h_Data one by one in d0 (ParseDate's getCharFunc), 0 at the end */
+    .text
+    .globl  hook_get
+hook_get:
+    move.l  16(%a0),%a1
+    moveq   #0,%d0
+    move.b  (%a1),%d0
+    beq.s   1f
+    addq.l  #1,16(%a0)
+1:  rts

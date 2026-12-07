@@ -643,6 +643,12 @@ needs its x bit) and reads its header; two kinds start another program instead o
   through `EV_WM_SIZE`), its `WindowToFront`/`WindowToBack` `WS_STACK` (the focus kept) (D57 step (c), 14.2). The
   runtime's own Amiga libraries that few programs open (icon.library, locale.library) are files in `/lib/zine/libs`,
   loaded by the guest only when a program opens them, as a disk library is (`LoadSeg`, its RomTag, `InitResident`).
+  Step (d) (docs/d57-zine-guest.md 15): asl.library and diskfont.library join them (asl draws its requesters with the
+  guest's own GadTools through the bases, as a native library would; diskfont is take-over's `bfont.c` built with its
+  files through dos). `zine install`, `uninstall` and `list` run the prefix tool `/lib/zine/prefix` as the user; zdesk
+  shows `~/.config/zdesk/amiga` as its Zenix menu's Amiga sub-menu, read again when the file changed. zdesk sends
+  `DPY_WM_MENUPICK` menu 255 `MENUPICK_NULL`/`MENUPICK_VERIFY` when a program's menus close without a pick or are
+  about to show; displayd passes them on only to `WK_GUEST` windows.
 - **A script** (the bytes `#!`, DESIGN D53, docs/d53-shebang.md): its first 128 bytes are read into a block of the
   kernel heap (zeros after a shorter file) and `shebang_parse` (`kernel/shebang.h`) cuts the first line: the
   interpreter's path and at most one argument (the rest of the line, its inner spaces kept, the ones at its end cut). A

@@ -4,6 +4,7 @@
  * a descriptor: NFD is 16), processes made by CreateNewProc. Written from the AmigaDOS Manual and the RKRM's dos
  * autodocs (behaviour), the NDK's names and numbers. */
 #include "guest.h"
+#include "zprefix.h"
 
 /* dos's error codes (dos/dos.h) */
 #define ERROR_NO_FREE_STORE 103
@@ -97,31 +98,14 @@ static void assign(const char *name, const char *d0, const char *d1)
         snprintf(as[k].dir[1], PMAX, "%s", d1);
 }
 
-static void mkdirs(const char *base, const char *const *sub, int n)
-{
-    char p[PMAX];
-    sys_mkdir(base);
-    for (int i = 0; i < n; i++) {
-        snprintf(p, sizeof p, "%s/%s", base, sub[i]);
-        sys_mkdir(p);
-    }
-}
-
 /* the prefix's assigns file: "NAME: FOLDER [FOLDER...]" lines, # comments */
 static void read_assigns(void)
 {
     char p[PMAX];
     snprintf(p, sizeof p, "%s/assigns", prefix);
     int fd = sys_open(p, O_RDONLY);
-    if (fd < 0) {
-        fd = sys_open(p, O_WRONLY | O_CREAT);
-        if (fd >= 0) {
-            static const char t[] = "# guest mode's assigns (zine -g): NAME: FOLDER [FOLDER...] lines\n";
-            sys_write(fd, t, sizeof t - 1);
-            sys_close(fd);
-        }
+    if (fd < 0)
         return;
-    }
     static char buf[2048];
     int n = sys_read(fd, buf, sizeof buf - 1);
     sys_close(fd);
@@ -175,29 +159,23 @@ void gx_progdir(const char *dir) { assign("PROGDIR", dir, 0); snprintf(progdir, 
 void gx_dos_init(void)
 {
     const char *home = getenv("HOME");
-    const char *pf = getenv("ZINE_PREFIX");
     char p[PMAX], q[PMAX];
-    if (pf && *pf)
-        snprintf(prefix, sizeof prefix, "%s", pf);
-    else {
-        snprintf(p, sizeof p, "%s/.zine", home && *home ? home : "/tmp");
-        sys_mkdir(p);
-        snprintf(prefix, sizeof prefix, "%s/default", p);
-    }
-    static const char *const top[] = { "SYS", "ENV", "Work" };
-    static const char *const sys[] = { "C", "S", "L", "Libs", "Devs", "Fonts", "Prefs", "Envarc" };
-    mkdirs(prefix, top, 3);
+    if (zp_where(prefix, sizeof prefix) < 0)
+        gx_die("the prefix", zwhy("name too long"));
+    zp_make(prefix);
     snprintf(p, sizeof p, "%s/SYS", prefix);
-    mkdirs(p, sys, 8);
     assign("SYS", p, 0);
     static const char *const sysa[][2] = { { "C", "C" }, { "S", "S" }, { "L", "L" }, { "LIBS", "Libs" },
-                                           { "DEVS", "Devs" }, { "FONTS", "Fonts" }, { "ENVARC", "Envarc" } };
+                                           { "DEVS", "Devs" }, { "ENVARC", "Envarc" }, { "LOCALE", "Locale" } };
     for (u32 i = 0; i < sizeof sysa / sizeof sysa[0]; i++) {
         snprintf(q, sizeof q, "%s/SYS/%s", prefix, sysa[i][1]);
         assign(sysa[i][0], q, 0);
     }
-    snprintf(q, sizeof q, "%s/ENV", prefix);
-    assign("ENV", q, 0);
+    snprintf(q, sizeof q, "%s/SYS/Fonts", prefix);      /* FONTS: the prefix's, then the desktop's (15.2) */
+    assign("FONTS", q, "/usr/share/fonts/amiga");
+    snprintf(p, sizeof p, "%s/ENV", prefix);            /* ENV: then ENVARC: (15.14 review 12) */
+    snprintf(q, sizeof q, "%s/SYS/Envarc", prefix);
+    assign("ENV", p, q);
     snprintf(q, sizeof q, "%s/Work", prefix);
     assign("Work", q, 0);
     assign("Home", home && *home ? home : "/", 0);
@@ -305,15 +283,20 @@ static int path2(const char *a, char *out, u32 max)
     for (int i = 0; i < NASSIGN; i++) {
         if (!as[i].name[0] || strlen(as[i].name) != nl || !ieq(as[i].name, a, nl))
             continue;
-        for (int k = 0; k < 3 && as[i].dir[k][0]; k++) {
+        for (int k = 0; k < 3 && as[i].dir[k][0]; k++) {   /* the first folder holding it; none: the first (a new
+                                                             * file goes there, as AmigaDOS's multi-assigns) */
             int r = join(out, max, as[i].dir[k], c + 1);
             if (r)
                 return r;
             nocase(out);
             struct ustat st;
-            if (k == 2 || !as[i].dir[k + 1][0] || sys_lstat(out, &st) >= 0)
+            if (!as[i].dir[1][0] || sys_lstat(out, &st) >= 0)
                 return 0;
         }
+        int r = join(out, max, as[i].dir[0], c + 1);
+        if (!r)
+            nocase(out);
+        return r;
     }
     if (nl == 3 && ieq(a, "NIL", 3) && !c[1]) {
         snprintf(out, max, "/dev/null");
@@ -1361,5 +1344,73 @@ u32 g_RemAssignList(const char *name, u32 lk)
                 memset(&as[i], 0, sizeof as[i]);
             return 1;
         }
+    return 0;
+}
+
+/* ---- dos's list (15.4): LockDosList, NextDosEntry, FindDosEntry, UnLockDosList over the assign table. Every assign
+ * is a DLT_DIRECTORY entry and Zenix: (the whole file system) a DLT_VOLUME; dol_Lock is 0 (the name is what programs
+ * use: a requester's "Volumes", Assign's listing). The entries are made again at each LockDosList. ---- */
+#define DOL_Next 0
+#define DOL_Type 4
+#define DOL_Name 40
+#define DOL_SIZEOF 44
+#define DLT_DIRECTORY 1
+#define DLT_VOLUME 2
+#define LDF_DEVICES 1
+#define LDF_VOLUMES 2
+#define LDF_ASSIGNS 4
+static u8 *dl_mem;
+static u32 dl_size;
+static u32 dl_type_ok(u32 t, u32 fl)
+{
+    return (t == DLT_DIRECTORY && (fl & LDF_ASSIGNS)) || (t == DLT_VOLUME && (fl & LDF_VOLUMES));
+}
+u32 g_LockDosList(u32 fl)
+{
+    (void)fl;
+    if (dl_mem)
+        zx_FreeMem((u32)dl_mem, dl_size);
+    u32 n = 1;
+    for (int i = 0; i < NASSIGN; i++)
+        n += as[i].name[0] != 0;
+    dl_size = n * (DOL_SIZEOF + 36);
+    dl_mem = (u8 *)gx_alloc(dl_size, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!dl_mem)
+        return 0;
+    u8 *head = dl_mem, *prev = head;    /* the handle: an entry of no type, the list's start */
+    u32 k = 1;
+    for (int i = 0; i < NASSIGN; i++) {
+        if (!as[i].name[0] || !strcmp(as[i].name, "PROGDIR"))
+            continue;
+        u8 *e = dl_mem + k++ * (DOL_SIZEOF + 36), *bs = e + DOL_SIZEOF;
+        u32 l = strlen(as[i].name);
+        bs[0] = (u8)l;
+        memcpy(bs + 1, as[i].name, l);
+        P32(e, DOL_Type) = strcmp(as[i].name, "Zenix") ? DLT_DIRECTORY : DLT_VOLUME;
+        P32(e, DOL_Name) = (u32)bs >> 2;
+        P32(prev, DOL_Next) = (u32)e >> 2;
+        prev = e;
+    }
+    P32(head, DOL_Type) = 0xFFFFFFFFu;
+    return (u32)head;
+}
+void g_UnLockDosList(u32 fl) { (void)fl; }
+u32 g_NextDosEntry(u32 dl, u32 fl)
+{
+    for (u8 *e = dl ? (u8 *)(P32(dl, DOL_Next) << 2) : 0; e; e = (u8 *)(P32(e, DOL_Next) << 2))
+        if (dl_type_ok(P32(e, DOL_Type), fl))
+            return (u32)e;
+    return 0;
+}
+u32 g_FindDosEntry(u32 dl, const char *name, u32 fl)
+{
+    char n[32];
+    if (!name || as_name(name, n) < 0)
+        return 0;
+    for (u32 e = dl; (e = g_NextDosEntry(e, fl)) != 0;) {
+        const u8 *bs = (const u8 *)(P32(e, DOL_Name) << 2);
+        if (bs[0] == strlen(n) && ieq((const char *)bs + 1, n, bs[0]))
+            return e;
+    }
     return 0;
 }

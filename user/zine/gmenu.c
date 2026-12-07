@@ -217,6 +217,15 @@ static void picked(struct gw *g, u32 mn, u32 in, u32 sn, u32 qual)
 void gx_menu_pick(struct gw *g, u32 menu, u32 arg, u32 qual)
 {
     u32 in = arg & 0xFF, sub = arg >> 8 & 0xFF;
+    if (menu == 255) {                  /* (15.9) zdesk's null pick and its verify, only for a window with menus */
+        if (!P32(g->w, WD_MenuStrip))
+            return;
+        if (arg == 0xFFFF)              /* MENUPICK_NULL: IDCMP_MENUPICK with MENUNULL */
+            gx_post(g, IDCMP_MENUPICK, MENUNULL, qual, 0);
+        else if (arg == 0xFFFE)         /* MENUPICK_VERIFY: IDCMP_MENUVERIFY, MENUHOT; the menus do not wait */
+            gx_post(g, 0x2000u, 1, qual, 0);
+        return;
+    }
     picked(g, menu, in, sub ? sub - 1 : NOSUB, qual);
 }
 

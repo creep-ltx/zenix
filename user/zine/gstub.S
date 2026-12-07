@@ -284,6 +284,8 @@ gx_jumptable:
     CF  gs_Text, g_Text, 3, %a1, %a0, %d0
     CF  gs_SetFont, c_SetFont, 2, %a1, %a0
     CF  gs_OpenFont, g_OpenFont, 1, %a0
+    CF  gs_AddFont, g_AddFont, 1, %a1
+    CF  gs_RemFont, g_RemFont, 1, %a1
     CF  gs_CloseFont, c_CloseFont, 1, %a1
     CF  gs_AskFont, c_AskFont, 2, %a1, %a0
     CF  gs_InitRastPort, g_InitRastPort, 1, %a1
@@ -349,6 +351,7 @@ gx_jumptable:
     CF  gs_AndRegionRegion, g_AndRegionRegion, 2, %a0, %a1
     CF  gs_XorRegionRegion, g_XorRegionRegion, 2, %a0, %a1
     CF  gs_GetScreenData, g_GetScreenData, 4, %a0, %d0, %d1, %a1
+    CF  gs_ZipWindow, g_ZipWindow, 1, %a0
     CF  gs_MoveWindowInFrontOf, g_MoveWindowInFrontOf, 2, %a0, %a1
     CF  gs_LoadSeg, g_LoadSeg, 1, %d1
     CF  gs_AllocEntry, g_AllocEntry, 1, %a0
@@ -359,6 +362,10 @@ gx_jumptable:
     CF  gs_AssignPath, g_AssignPath, 2, %d1, %d2
     CF  gs_AssignAdd, g_AssignAdd, 2, %d1, %d2
     CF  gs_RemAssignList, g_RemAssignList, 2, %d1, %d2
+    CF  gs_LockDosList, g_LockDosList, 1, %d1
+    CF  gs_UnLockDosList, g_UnLockDosList, 1, %d1
+    CF  gs_NextDosEntry, g_NextDosEntry, 2, %d1, %d2
+    CF  gs_FindDosEntry, g_FindDosEntry, 3, %d1, %d2, %d3
     CF  gs_FreeEntry, g_FreeEntry, 1, %a0
     CF  gs_UnLoadSeg, g_UnLoadSeg, 1, %d1
     CF  gs_InstallClipRegion, l_InstallClipRegion, 2, %a0, %a1

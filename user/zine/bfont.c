@@ -6,8 +6,32 @@
  * refused with its reason) before the font file is loaded as AmigaOS loads it (LoadSeg) and its TextFont put on
  * graphics' list. Written from the RKRM (Libraries, "Graphics Library and Text"), the autodocs and the NDK 3.2's
  * include and .fd files; never from AmigaOS code. */
+#ifdef ZFONT_LIB                        /* the guest's diskfont.library (D57 15.5): the files through dos */
+#include "libs/dfhook.h"
+#else                                   /* take-over: the files in the in-memory volume */
 #include "blob.h"
 #include "zvol.h"
+#define zb_file_done(d) ((void)0)       /* (the volume's bytes: nothing to give back) */
+#define ZF_PROG (Z.blk->name)
+/* the next NAME.font candidate of FONTS: after *it (0 the first): 1 and its name and bytes, 0 at the end */
+static int zf_font_next(u32 *it, const char **name, u32 *nl, const u8 **d, u32 *sz)
+{
+    static u32 dir, k;
+    if (!*it && (k = 0, !zb_dir_ent("FONTS:", &dir)))
+        return 0;
+    const void *vol = (const void *)Z.a.vol;
+    u32 e = zv_next(vol, dir, *it);
+    if (!e || k++ >= 500)
+        return 0;
+    const struct zv_ent *en = zv_ent(vol, e);
+    *it = e;
+    *name = en->dir || en->nx ? "" : en->name;
+    *nl = en->dir || en->nx ? 0 : en->namelen;
+    *d = (const u8 *)vol + en->off;
+    *sz = en->size;
+    return 1;
+}
+#endif
 #include "../../display/server/amifont.h"
 
 #define FPF_DISKFONT 0x02
@@ -75,7 +99,7 @@ static void say_num(u32 v)
 static void say_font(const char *what, const char *name, u32 size, const char *rest)
 {
     zb_say("ZINE: ");
-    zb_say(Z.blk->name);
+    zb_say(ZF_PROG);
     zb_say(what);
     zb_say(name);
     zb_say(" size ");
@@ -128,6 +152,7 @@ u32 c_OpenDiskFont(const u8 *ta)
             zb_say(" given instead\n");
         }
     }
+    zb_file_done(d);
     if (why) {
         int nosize = 1;
         for (const char *a = why, *b = "no such size"; nosize && (*a || *b); a++, b++)
@@ -157,9 +182,12 @@ u32 c_OpenDiskFont(const u8 *ta)
         return 0;
     }
     struct af_font *chk = (struct af_font *)zx_AllocMem(sizeof *chk, MEMF_PUBLIC);   /* the reader's result: 2 KB */
-    if (!chk)
+    if (!chk) {
+        zb_file_done(fd);
         return 0;
+    }
     why = af_load(fd, fsz, chk, 0);
+    zb_file_done(fd);
     zx_FreeMem((u32)chk, sizeof *chk);
     if (why) {
         say_font(": the font ", bn, got, " cannot be used: ");
@@ -223,16 +251,15 @@ u32 c_AvailFonts(u8 *buf, s32 size, u32 flags)
                 av_add(&a, AFF_MEMORY, f->name, len(f->name), *(u16 *)((u8 *)f + ZO_TextFont_tf_YSize),
                        ((u8 *)f)[ZO_TextFont_tf_Style], ((u8 *)f)[ZO_TextFont_tf_Style + 1]);
     }
-    u32 dir;
-    if ((flags & AFF_DISK) && zb_dir_ent("FONTS:", &dir)) {
-        const void *vol = (const void *)Z.a.vol;
-        for (u32 e = zv_next(vol, dir, 0), k = 0; e && k < 500; e = zv_next(vol, dir, e), k++) {
-            const struct zv_ent *en = zv_ent(vol, e);
-            if (en->dir || en->nx || en->namelen < 6 || lower(en->name[en->namelen - 5]) != '.' ||
-                lower(en->name[en->namelen - 4]) != 'f' || lower(en->name[en->namelen - 1]) != 't')
+    const char *nm;
+    const u8 *fd;
+    u32 nl, fsz;
+    if (flags & AFF_DISK) {
+        for (u32 it = 0; zf_font_next(&it, &nm, &nl, &fd, &fsz);) {
+            if (nl < 6 || lower(nm[nl - 5]) != '.' || lower(nm[nl - 4]) != 'f' || lower(nm[nl - 1]) != 't')
                 continue;
             char sizes[64], file[8];
-            af_contents((const u8 *)vol + en->off, en->size, -1, file, sizeof file, sizes, sizeof sizes);
+            af_contents(fd, fsz, -1, file, sizeof file, sizes, sizeof sizes);
             for (const char *p = sizes; *p;) {
                 u32 v = 0;
                 while (*p >= '0' && *p <= '9')
@@ -240,7 +267,7 @@ u32 c_AvailFonts(u8 *buf, s32 size, u32 flags)
                 while (*p == ' ')
                     p++;
                 if (v)
-                    av_add(&a, AFF_DISK, en->name, en->namelen, v, 0, FPF_DISKFONT);
+                    av_add(&a, AFF_DISK, nm, nl, v, 0, FPF_DISKFONT);
             }
         }
     }
@@ -250,6 +277,7 @@ u32 c_AvailFonts(u8 *buf, s32 size, u32 flags)
     return 0;
 }
 
+#ifndef ZFONT_LIB
 /* ---- the library: built at the start (bmore.c's zb_more_init), the fifth .fd function on stopping it ---- */
 #define F(x) extern void zs_##x(void)
 F(OpenDiskFont); F(AvailFonts); F(rts);
@@ -258,3 +286,4 @@ static void (*const df_fn[])(void) = { zs_OpenDiskFont, zs_AvailFonts, zs_rts, z
 const u16 *const zb_df_lvo = df_lvo;
 void (*const *const zb_df_fn)(void) = df_fn;
 const u16 zb_df_n = sizeof df_lvo / 2;
+#endif

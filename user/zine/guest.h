@@ -258,6 +258,9 @@ struct gw {
     u8 inside;                          /* the pointer is over agad (a boolean's highlight) */
     s16 ax, ay;                         /* where the press was, and the knob's offset in it */
     u32 arep;                           /* the next repeat (a held arrow), in ticks */
+    s16 zoom[4];                        /* ZipWindow's other box (WA_Zoom, 15.9), hasz when it has one */
+    u8 hasz;
+    u8 seen;                            /* shown once (ZINE_GDEBUG says it: the tests' mark) */
     u8 *menutext;                       /* the menus' text sent to the desktop (gmenu.c), its size */
     u32 menulen;
 };

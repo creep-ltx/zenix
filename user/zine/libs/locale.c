@@ -54,12 +54,148 @@ u32 c_OpenLocale(const char *name)
     return (u32)loc;
 }
 void c_CloseLocale(u8 *l) { (void)l; }
-/* OpenCatalogA(locale a0, name a1, tags a2) (-150): no catalogs in this step: 0, the program's own strings */
-u32 c_OpenCatalogA(u8 *l, const char *n, u32 *t) { (void)l, (void)n, (void)t; return 0; }
-void c_CloseCatalog(u8 *c) { (void)c; }
-/* GetCatalogStr(catalog a0, id d0, default a1) (-72): the default (built-in) string */
-u32 c_GetCatalogStr(u8 *c, s32 id, const char *def) { (void)c, (void)id; return (u32)def; }
-/* GetLocaleStr(locale a0, id d0) (-78): the English names; 0 for a number not known */
+/* ---- catalogs (15.7): PROGDIR:Catalogs/LANGUAGE/NAME, then LOCALE:Catalogs/LANGUAGE/NAME, an IFF FORM CTLG whose
+ * STRS chunk holds {id, length, the string padded to a long}; every length checked against the file. The language:
+ * OC_Language, else the prefix's ENV:Language (a line), else none (English built in: no catalog, IoErr 0) ---- */
+s32 c_StrnCmp(u8 *l, const u8 *a, const u8 *b, s32 len, u32 type);
+#define CAT_SIZEOF 28                   /* struct Catalog: Node, pad, Language, CodeSet, Version, Revision */
+struct cat { u8 pub[CAT_SIZEOF]; u32 n; u32 *ids; const char **s; char lang[32]; };
+#define OC_TB 0x80090000u
+#define MAXCAT (256u * 1024)
+static u8 *cat_file(const char *dir, const char *lang, const char *name, u32 *size)
+{
+    char p[200];
+    u32 k = 0;
+    for (const char *q = dir; *q && k < 150; q++) p[k++] = *q;
+    for (const char *q = lang; *q && k < 180; q++) p[k++] = *q;
+    p[k++] = '/';
+    for (const char *q = name; *q && k < 198; q++) p[k++] = *q;
+    p[k] = 0;
+    u32 fh = Open(p, MODE_OLDFILE);
+    if (!fh)
+        return 0;
+    Seek(fh, 0, OFFSET_END);
+    s32 n = Seek(fh, 0, OFFSET_BEGINNING);
+    u8 *b = n >= 12 && (u32)n <= MAXCAT ? (u8 *)AllocVec((u32)n, MEMF_PUBLIC) : 0;
+    if (b && Read(fh, b, n) != n)
+        FreeVec(b), b = 0;
+    Close(fh);
+    *size = (u32)n;
+    return b;
+}
+u32 c_OpenCatalogA(u8 *l, const char *name, u32 *tags)
+{
+    (void)l;
+    char lang[32] = "";
+    const char *built = "english";
+    u32 ver = 0;
+    for (u32 *t = tags; t && t[0]; t += 2) {
+        if (t[0] == 2) {                /* TAG_MORE */
+            t = (u32 *)t[1];
+            if (!t)
+                break;
+            t -= 2;
+            continue;
+        }
+        if (t[0] == OC_TB + 4 && t[1]) {
+            u32 i = 0;
+            for (const char *q = (const char *)t[1]; *q && i < 31; q++) lang[i++] = *q;
+            lang[i] = 0;
+        } else if (t[0] == OC_TB + 1)
+            built = (const char *)t[1];
+        else if (t[0] == OC_TB + 3)
+            ver = t[1] & 0xFFFF;
+    }
+    if (!lang[0]) {                     /* the user's preferred language: ENV:Language (GetVar, global) */
+        u32 r[14] = { [D(1)] = (u32)"Language", [D(2)] = (u32)lang, [D(3)] = sizeof lang, [D(4)] = 0x100 };
+        if ((s32)zl_call(zl_dos, -906, r) <= 0)
+            lang[0] = 0;
+        for (u32 i = 0; lang[i]; i++)
+            if (lang[i] == '\n' || lang[i] == ' ')
+                lang[i] = 0;
+    }
+    SetIoErr(0);
+    if (!name || !lang[0] || (built && !c_StrnCmp(0, (const u8 *)built, (const u8 *)lang, -1, 1)))
+        return 0;                       /* the built-in strings serve */
+    u32 size = 0;
+    u8 *f = cat_file("PROGDIR:Catalogs/", lang, name, &size);
+    if (!f)
+        f = cat_file("LOCALE:Catalogs/", lang, name, &size);
+    if (!f || P32(f, 0) != 0x464F524Du || P32(f, 8) != 0x43544C47u || P32(f, 4) > size - 8) {   /* FORM CTLG */
+        if (f) FreeVec(f);
+        return 0;
+    }
+    u32 end = 8 + P32(f, 4), vers = 0;
+    const u8 *strs = 0;
+    u32 slen = 0;
+    for (u32 at = 12; at + 8 <= end;) {
+        u32 id = P32(f, at), len = P32(f, at + 4);
+        if (len > end - at - 8)
+            break;
+        if (id == 0x53545253u)          /* STRS */
+            strs = f + at + 8, slen = len;
+        else if (id == 0x46564552u) {   /* FVER: "$VER: name V.R (date)" */
+            const u8 *v = f + at + 8;
+            for (u32 i = 0; i + 1 < len; i++)
+                if (v[i] == ' ' && v[i + 1] >= '0' && v[i + 1] <= '9' && i > 6) {
+                    for (i++; i < len && v[i] >= '0' && v[i] <= '9'; i++)
+                        vers = vers * 10 + (v[i] - '0');
+                    break;
+                }
+        }
+        at += 8 + ((len + 1) & ~1u);
+    }
+    if (!strs || (ver && vers != ver)) {
+        FreeVec(f);
+        return 0;
+    }
+    u32 n = 0;
+    for (u32 at = 0; at + 8 <= slen && n < 65536; n++) {   /* counted, every length checked */
+        u32 len = P32(strs, at + 4);
+        if (len > slen - at - 8)
+            break;
+        at += 8 + ((len + 3) & ~3u);
+    }
+    struct cat *c = (struct cat *)AllocVec(sizeof *c + n * 8 + slen + n, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!c) {
+        FreeVec(f);
+        return 0;
+    }
+    c->ids = (u32 *)(c + 1), c->s = (const char **)(c->ids + n);
+    char *z = (char *)(c->s + n);       /* each string copied and 0-ended */
+    for (u32 at = 0, i = 0; i < n; i++) {
+        u32 len = P32(strs, at + 4);
+        c->ids[i] = P32(strs, at);
+        c->s[i] = z;
+        zl_copy(z, strs + at + 8, len);
+        z[len] = 0;
+        z += len + 1;
+        at += 8 + ((len + 3) & ~3u);
+    }
+    FreeVec(f);
+    c->n = n;
+    for (u32 i = 0; lang[i]; i++) c->lang[i] = lang[i];
+    P8(c->pub, 8) = 0;
+    P32(c->pub, 16) = (u32)c->lang;     /* cat_Language */
+    P16(c->pub, 24) = (u16)vers;
+    return (u32)c;
+}
+void c_CloseCatalog(u8 *cp)
+{
+    struct cat *c = (struct cat *)cp;
+    if (!c)
+        return;
+    FreeVec(c);
+}
+/* GetCatalogStr(catalog a0, id d0, default a1) (-72): the catalog's string of that number, else the default */
+u32 c_GetCatalogStr(u8 *cp, s32 id, const char *def)
+{
+    struct cat *c = (struct cat *)cp;
+    for (u32 i = 0; c && i < c->n; i++)
+        if (c->ids[i] == (u32)id)
+            return (u32)c->s[i];
+    return (u32)def;
+}
 u32 c_GetLocaleStr(u8 *l, u32 id) { (void)l; return id && id <= 50 ? (u32)str[id] : 0; }
 
 /* the Latin-1 classes (the ISO 8859-1 code set) */
@@ -206,4 +342,113 @@ u32 c_FormatString(u8 *l, const char *fmt, u8 *data, u8 *hook)
     struct ph ph = { hook, l ? l : loc };
     u32 r[14] = { [A(0)] = (u32)fmt, [A(1)] = (u32)data, [A(2)] = (u32)zl_puthook, [A(3)] = (u32)&ph };
     return zl_call(zl_sys, -522, r);
+}
+
+/* StrConvert(locale a0, string a1, buffer a2, size d0, type d1) (-174): SC_ASCII the string as it is; SC_COLLATE1 and
+ * 2 its upper case (StrnCmp's built-in English collation, without case); the bytes put minus 1 */
+u32 c_StrConvert(u8 *l, const u8 *s, u8 *buf, u32 size, u32 type)
+{
+    (void)l;
+    u32 n = 0;
+    if (!s || !buf || !size)
+        return 0;
+    for (; s[n] && n + 1 < size; n++)
+        buf[n] = (u8)(type ? c_ConvToUpper(0, s[n]) : s[n]);
+    buf[n] = 0;
+    return n;
+}
+
+/* ParseDate(locale a0, date a1, template a2, hook a3) (-162): the characters from the hook (a0 the hook, a1 the
+ * locale, a2 0; one in d0, 0 at the end) read as the template's %a %A %b %B %d %e %h %H %I %m %M %p %S %y %Y say, into
+ * a DateStamp (days since 1978-01-01, minutes, ticks); FALSE when they do not fit it */
+static u8 *pd_hook;
+static u32 pd_c;
+static void pd_next(void)
+{
+    u32 r[14] = { [A(0)] = (u32)pd_hook, [A(1)] = (u32)loc, [A(2)] = 0 };
+    pd_c = zl_call((void *)P32(pd_hook, 8), 0, r) & 0xFF;
+}
+static int pd_num(int max, u32 *v)
+{
+    int k = 0;
+    *v = 0;
+    while (pd_c == ' ' && k == 0)
+        pd_next();
+    while (pd_c >= '0' && pd_c <= '9' && k < max) {
+        *v = *v * 10 + (pd_c - '0');
+        pd_next(), k++;
+    }
+    return k > 0;
+}
+static int pd_word(int from, int n, u32 *v)     /* one of str[from .. from+n-1], without case (a prefix of 3 at least) */
+{
+    char w[16];
+    int k = 0;
+    while (k < 15 && (lo(pd_c) || up(pd_c)))
+        w[k++] = (char)pd_c, pd_next();
+    w[k] = 0;
+    for (int i = 0; i < n && k >= 3; i++) {
+        const char *s = str[from + i];
+        int j = 0;
+        while (j < k && s[j] && c_ConvToUpper(0, (u8)s[j]) == c_ConvToUpper(0, (u8)w[j]))
+            j++;
+        if (j == k) {
+            *v = (u32)i;
+            return 1;
+        }
+    }
+    return 0;
+}
+u32 c_ParseDate(u8 *l, u32 *ds, const char *fmt, u8 *hook)
+{
+    (void)l;
+    if (!fmt || !hook)
+        return 0;
+    pd_hook = hook;
+    pd_next();
+    u32 y = 1978, m = 0, d = 1, hr = 0, mi = 0, se = 0, v, pm = 2;
+    for (const char *f = fmt; *f; f++) {
+        if (*f != '%' || !f[1]) {
+            if (*f == ' ') {
+                while (pd_c == ' ') pd_next();
+            } else if (pd_c == (u8)*f)
+                pd_next();
+            else
+                return 0;
+            continue;
+        }
+        switch (*++f) {
+        case 'a': case 'A': if (!pd_word(1, 7, &v) && !pd_word(8, 7, &v)) return 0; break;
+        case 'b': case 'B': case 'h':
+            if (pd_word(15, 12, &v) || pd_word(27, 12, &v)) m = v; else return 0;
+            break;
+        case 'd': case 'e': if (!pd_num(2, &d) || !d || d > 31) return 0; break;
+        case 'H': if (!pd_num(2, &hr) || hr > 23) return 0; break;
+        case 'I': if (!pd_num(2, &hr) || !hr || hr > 12) return 0; break;
+        case 'm': if (!pd_num(2, &v) || !v || v > 12) return 0; m = v - 1; break;
+        case 'M': if (!pd_num(2, &mi) || mi > 59) return 0; break;
+        case 'S': if (!pd_num(2, &se) || se > 59) return 0; break;
+        case 'p': if (!pd_word(41, 2, &pm)) return 0; break;
+        case 'y': if (!pd_num(2, &v)) return 0; y = v < 78 ? 2000 + v : 1900 + v; break;
+        case 'Y': if (!pd_num(4, &y) || y < 1978) return 0; break;
+        default: return 0;
+        }
+    }
+    if (pd_c)
+        return 0;
+    if (pm < 2)
+        hr = hr % 12 + (pm ? 12 : 0);
+    static const u8 ml[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    u32 leap = y % 4 == 0 && (y % 100 || y % 400 == 0);
+    if (d > ml[m] + (m == 1 && leap))
+        return 0;
+    u32 days = 0;
+    for (u32 yy = 1978; yy < y; yy++)
+        days += (yy % 4 == 0 && (yy % 100 || yy % 400 == 0)) ? 366 : 365;
+    for (u32 k = 0; k < m; k++)
+        days += ml[k] + (k == 1 && leap);
+    days += d - 1;
+    if (ds)
+        ds[0] = days, ds[1] = hr * 60 + mi, ds[2] = se * 50;
+    return 1;
 }

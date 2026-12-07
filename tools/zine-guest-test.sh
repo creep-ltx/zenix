@@ -26,7 +26,7 @@
 #     other's switches (K3); ggad's start checks (the math libraries on the FPU, utility, timer.device)
 # usage: tools/zine-guest-test.sh [a] [b] [c] [m] [f]   (default: all five). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
-PARTS="${*:-a b c m f}"
+PARTS="${*:-a b c d m f}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -39,11 +39,19 @@ has() { grep -aq -- "$1" "$L"; }
 aminet() {    # $1 Aminet path, $2 its sha256, $3 the folder under /tests/aminet
     tools/aminet-fetch.sh "$1" "$2" "$B/zinetests/aminet/$3" || { echo "SKIP c: $1 could not be fetched"; return 1; }
 }
-case " $PARTS " in *" c "*|*" m "*)
+case " $PARTS " in *" c "*|*" m "*|*" d "*)
     aminet util/time/vclock-1.9a.lha 388ce4f24d6fe87f8b756ff5940ab2981f87aae5b654cdfc1c985cdf9d828f5e vclock || NOAMINET=1
     aminet text/show/Lister.lha d6cf5deb65de04f093d1df0ed0505869827a15d04acb838e6770ea82b3b0d4a0 lister || NOAMINET=1
     aminet misc/math/Calci.lha 23b20ea6cad5a553ce57e3c4a445e33756a7c0f609a2928603537d1b202eaacf calci || NOAMINET=1
-    if [ -n "${NOAMINET-}" ]; then PARTS=${PARTS/c/}; fi ;;
+    if [ -n "${NOAMINET-}" ]; then PARTS=${PARTS/c/}; PARTS=${PARTS/d/}; fi ;;
+esac
+# part d (15.12): the archives themselves on the test disk's /tests/aminet/arc (zine install unpacks them there), and
+# hostile ones packed here by tools/mkarc.py's writer (a name that would run a command, an LZX archive)
+case " $PARTS " in *" d "*)
+    AC=${ZENIX_AMINET_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zenix-aminet}
+    mkdir -p "$B/zinetests/aminet/arc" &&
+        cp "$AC/vclock-1.9a.lha" "$AC/Lister.lha" "$AC/Calci.lha" "$B/zinetests/aminet/arc/" &&
+        python3 -I tools/zine-arcs.py "$B/zinetests/aminet/arc" || { echo "FAIL d: the archives could not be put on the disk"; exit 1; } ;;
 esac
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
@@ -111,6 +119,19 @@ at() { local r="" x y
        for e in $recs; do PX=$((PX + ${e%%,*})); e=${e#*,}; PY=$((PY + ${e%%,*} / 2)); done
        echo "send gcontest mouse $r$recs\\r"; }
 key() { echo "send gcontest keys $*\\r"; }
+# text typed as raw keys (the USA keymap's codes; the shift held for the capitals and ":"), Return at the end with -r
+typed() { local s=$1 out="" c k i
+    for ((i = 0; i < ${#s}; i++)); do
+        c=${s:i:1}
+        case $c in [a-z]) k=$(python3 -c "print('%02x' % {'q':16,'w':17,'e':18,'r':19,'t':20,'y':21,'u':22,'i':23,'o':24,'p':25,'a':32,'s':33,'d':34,'f':35,'g':36,'h':37,'j':38,'k':39,'l':40,'z':49,'x':50,'c':51,'v':52,'b':53,'n':54,'m':55}['$c'])")
+                   out="$out $k $(printf %02x $((0x$k | 0x80)))";;
+            [A-Z]) k=$(python3 -c "print('%02x' % {'q':16,'w':17,'e':18,'r':19,'t':20,'y':21,'u':22,'i':23,'o':24,'p':25,'a':32,'s':33,'d':34,'f':35,'g':36,'h':37,'j':38,'k':39,'l':40,'z':49,'x':50,'c':51,'v':52,'b':53,'n':54,'m':55}['${c,,}'])")
+                   out="$out 60 $k $(printf %02x $((0x$k | 0x80))) e0";;
+            :) out="$out 60 29 a9 e0";; /) out="$out 3a ba";; .) out="$out 39 b9";; -) out="$out 0b 8b";;
+        esac
+    done
+    [ "${2-}" = -r ] && out="$out 44 c4"
+    echo "send gcontest keys$out\\r"; }
 # zdesk's log (zdesk -v, /tmp/z.log) has PATTERN at least N times, or more than when zb counted (zm): then the marker
 # zw-(40 + M) on the serial line (small scripts typed once by zwsetup: a long line typed each time is slow)
 zwsetup() {
@@ -267,12 +288,105 @@ ggfx_run() {
     echo 'wait gx-50 30'
 }
 
+# step (d) (15.12): zine install of the three archives, zdesk's Amiga menu, Lister from it with its ASL requester
+install_d() {
+    cat <<'EOS'
+send zine install /tests/aminet/arc/vclock-1.9a.lha; echo i1-rc=$?-$((40+1))\r
+wait -41 120
+send zine install /tests/aminet/arc/Lister.lha; echo i2-rc=$?-$((40+2))\r
+wait -42 120
+send cat ~/.config/zdesk/amiga; ls ~/.zine/default/Work ~/.zine/default/Installed; echo i3-$((40+3))\r
+wait i3-43 30
+EOS
+    deskup | sed 's/send zdesk -v/send ZINE_GDEBUG=1 zdesk -v/'
+    zwsetup
+    cwsetup
+    cat <<'EOS'
+send zine install /tests/aminet/arc/Calci.lha; echo i4-rc=$?-$((40+4))\r
+wait -44 120
+send zine uninstall ../x; echo n1-rc=$?-$((40+5))\r
+wait -45 30
+send zine uninstall Nothing; echo n2-rc=$?-$((40+6))\r
+wait -46 30
+send mkdir ~/.zine/default/Work/Taken; zine install /tests/aminet/arc/Lister.lha Taken; echo n3-rc=$?-$((40+7))\r
+wait -47 60
+send zine install /tests/aminet/arc/evil.lha; echo n4-rc=$?-$((40+8))\r
+wait -48 60
+send zine install /tests/aminet/arc/Tool.lzx; echo i5-rc=$?-$((40+9))\r
+wait -49 60
+send zine install /tests/aminet/arc/badname.lha; echo n5-rc=$?-$((40+16))\r
+wait -56 60
+send zine list; cd /tmp; sh -c "$(grep "^x'" ~/.config/zdesk/amiga | sed 's/^.* = //')"; ls BAD; cd /; zine uninstall evil; echo i6-$((40+10))\r
+wait i6-50 30
+EOS
+    zb 'event 32 ' 70
+    # the Zenix menu from the keyboard: Amiga+Space, down to Amiga (the menu file's six programs, then Amiga), Right
+    key 66 40 c0 e6; zw '^zdesk: menu drawn' 1 71
+    key 4d cd 4d cd 4d cd 4d cd 4d cd 4d cd; zw 'highlight moved' 6 72
+    key 4e ce; zw 'sub-menu drawn' 1 73
+    echo 'shot amenu'
+    # its second program: Lister, started as from the Workbench; with no file it opens its ASL file requester (the
+    # guest's ZINE_GDEBUG, from zdesk's environment, says when a window's first picture was shown)
+    key 4d cd; zw 'sub highlight 1' 1 74
+    key 44 c4
+    zw 'window [0-9]* shown' 1 75
+    echo 'shot asl'
+    # the file's name typed in the file gadget (active from the start), relative to the drawer Lister gave (SYS:,
+    # the prefix's SYS folder: three folders up is Zenix's /), Return: Lister shows that file in its own window
+    typed ///tests/cmds.sh
+    echo 'send echo ty-$((40+7))\r'
+    echo 'wait ty-47 30'
+    echo 'shot asltyped'
+    key 44 c4
+    zw 'window [0-9]* shown' 2 77
+    echo 'shot listed'
+    echo 'send free; ps; echo mem-d-$((40+9))\r'
+    echo 'wait mem-d-49 30'
+    echo 'send zine uninstall Calci; cat ~/.config/zdesk/amiga; ls ~/.zine/default/Work; echo u1-rc=$?-$((40+11))\r'
+    echo 'wait -51 60'
+    echo 'send grep "zine: lister\|zine: install\|zine: uninstall" /tmp/z.log; echo zl-$((40+12))\r'
+    echo 'wait zl-52 30'
+    gasl_run
+}
+# gasl (15.12): its checks, then each requester answered from the keyboard, its menus opened and closed
+gasl_run() {
+    echo 'send cp -r /tests/fonts/ztest /tests/fonts/ztest.font ~/.zine/default/SYS/Fonts/; echo gf-$((40+13))\r'
+    echo 'wait gf-53 30'
+    echo 'send sh /tmp/zg gs -g /tests/zine/gasl &\r'
+    zf 'gasl: file-req' /tmp/gs.log 1 80
+    zf 'window [0-9]* shown' /tmp/gs.log 2 81
+    echo 'shot aslfile'
+    typed ghello -r
+    zf 'gasl: cancel-req' /tmp/gs.log 1 82
+    zf 'window [0-9]* shown' /tmp/gs.log 3 83
+    key 45 c5
+    zf 'gasl: font-req' /tmp/gs.log 1 84
+    zf 'window [0-9]* shown' /tmp/gs.log 4 85
+    echo 'shot aslfont'
+    key 44 c4
+    zf 'gasl: mode-req' /tmp/gs.log 1 86
+    zf 'window [0-9]* shown' /tmp/gs.log 5 87
+    key 44 c4
+    zf 'gasl: menus' /tmp/gs.log 1 88
+    echo 'shot gaslfont'
+    zb '^zdesk: menu drawn' 89
+    key 66 40 c0 e6; zm '^zdesk: menu drawn' 90
+    zb '^zdesk: menu drawn' 91
+    key 4e ce; zm '^zdesk: menu drawn' 92
+    key 45 c5
+    zf '^rc=' /tmp/gs.log 1 93
+    echo 'send grep -v "post\|event" /tmp/gs.log; echo gs-$((40+14))\r'
+    echo 'wait gs-54 30'
+    echo 'send zine -g /tests/zine/gasl detach; echo dt-rc=$?-$((40+15))\r'
+    echo 'wait -55 60'
+}
+
 run() {    # $1 the part, $2 the config, $3 the script, $4 FS-UAE's settings
     local o=$OUT/$1
     mkdir -p "$o"
     { echo 'wait zenix:/# 240'; cat "$3"; echo 'send echo zguest-end-$((40+2))\r'; echo 'wait zguest-end-42 30'; echo 'shot end'; } > "$o/script.txt"   # (a shot line: the run lasts as long as its script)
     ZENIX_BUILD="$B" ZENIX_FSUAE_SET="$4" python3 tools/fsuae_conf.py "$2" "$o/run.fs-uae" || exit 1
-    ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 900 python3 tools/shot.py "$o/run.fs-uae" "$o/script.txt" "$o/d" >"$o/shot.out" 2>&1
+    ZOOMOUT=0 SHOT_LIMIT=${SHOT_LIMIT:-600} timeout -k 20 ${RUN_LIMIT:-900} python3 tools/shot.py "$o/run.fs-uae" "$o/script.txt" "$o/d" >"$o/shot.out" 2>&1
     L=$o/serial.txt
     tr -d '\r' < "$o/d.serial.log" > "$L" 2>/dev/null
     has '^zguest-end-42' || { echo "FAIL $1: the run did not reach its end (see $o/d.serial.log)"; pass=0; }
@@ -320,6 +434,41 @@ c_checks() {    # $1 the part
     done
     has '^ggfx: moved 336 60 (from 300 40)$'; check "$1: ggfx MoveWindow: CHANGEWINDOW at its new place" $?
     has '^ggfx: end$'; check "$1: ggfx closed by its close gadget" $?
+}
+
+d_checks() {    # $1 the part
+    has '^vClock: installed in Work:vClock (1 in the Amiga menu' && has '^i1-rc=0-41'
+    check "$1: zine install of VClock's archive: its folder in Work:, one menu entry" $?
+    has '^Lister: installed in Work:Lister (1 in the Amiga menu' && has '^i2-rc=0-42'
+    check "$1: Lister's archive (loose files): a folder named from the archive" $?
+    has "^lister = zine -w '/.zine/default/Work/Lister/lister'\$" && has "^vClock = zine -w '/.zine/default/Work/vClock/vClock'\$"
+    check "$1: the Amiga menu file's lines (zine -w, the path quoted)" $?
+    has '^Calci: installed' && has "Calci = zine -g '/.zine/default/Work/Calci/Calci'"
+    check "$1: Calci (no tool icon): zine -g, installed while zdesk runs" $?
+    has 'uninstall: ../x: not a name' && has '^n1-rc=1-45' && has '^n2-rc=1-46' &&
+        has 'Taken: already there and not put there by zine install' && has '^n3-rc=1-47'
+    check "$1: refused: uninstall ../x, uninstall of a name not installed, install over a folder it did not make" $?
+    grep -aqF "x';touch BAD;' = zine -w '/.zine/default/Work/evil/x'\\'';touch BAD;'\\'''" "$L" && has '^ls: BAD: not found'
+    check "$1: a name that would run a command: quoted in the menu line, nothing run (sh -c of the line)" $?
+    has '^Tool: installed' && has "Tool = zine -g '/.zine/default/Work/Tool/Tool'" && has '^i5-rc=0-49'
+    check "$1: an LZX archive (unlzx)" $?
+    has '^n5-rc=1-56'; check "$1: a name with a newline refused" $?
+    has '^Calci: uninstalled' && has '^u1-rc=0-51' && ! grep -a -A4 '^Calci: uninstalled' "$L" | grep -aq '^Calci = '
+    check "$1: zine uninstall Calci: its folder and its menu line gone, the others kept" $?
+    has 'zine: lister: asl.library 40.1 loaded from /lib/zine/libs/asl.library'
+    check "$1: Lister from the Amiga menu: asl.library loaded on demand" $?
+    for t in offsets doslist catalog parsedate strconvert puticon zip; do
+        has "^gasl: $t ok\$"; check "$1: gasl $t" $?
+    done
+    has '^gasl: file Zenix:tests/zine ghello$'; check "$1: the ASL file requester: a name typed, Return (fr_Drawer, fr_File)" $?
+    has '^gasl: cancel$'; check "$1: the ASL file requester cancelled by Esc (FALSE)" $?
+    has '^gasl: font ztest.font 11$' && has '^gasl: diskfont ok ztest.font 11$'
+    check "$1: the ASL font requester, its font opened by diskfont.library (FONTS: in the prefix) and drawn" $?
+    has '^gasl: mode [0-9a-f]* 640 256 [34]$'; check "$1: the ASL screen mode requester (the desktop's mode)" $?
+    has '^gasl: verify 1$' && has '^gasl: menunull ffff$'
+    check "$1: MENUVERIFY before the menus show, MENUNULL when they close without a pick" $?
+    has '^gasl: end$'; check "$1: gasl ends" $?
+    has '^dt-rc=5-55'; check "$1: a program that detaches: zine ends at once with the main task's status (5)" $?
 }
 
 ggad_checks() {    # $1 the part
@@ -444,6 +593,21 @@ EOS
         check "c: Calci: 12 + 3 = gives what typing 15 gives (RawKeyConvert, its own drawing)" $?
         for s in vclock1 vclock3 all ggfx; do       # true-size pictures for the partner
             dt truesize "$S-$s.png" "$OUT/geomc" "$OUT/c/true-$s.png" >/dev/null
+        done
+        grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
+        ;;
+    d)
+        install_d > "$OUT/d.txt"
+        # at stock speed even in check.sh's fast mode, as part c: in warp mode FS-UAE shows few frames, and a
+        # screenshot taken at a serial mark may show an older picture
+        SHOT_LIMIT=1500 RUN_LIMIT=1800 run d fsuae/a1200-020-fast.fs-uae "$OUT/d.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
+        d_checks d
+        for s in amenu asl asltyped listed aslfile aslfont gaslfont; do
+            [ -f "$OUT/d/d-$s.png" ] || { echo "FAIL d: no screenshot $s"; pass=0; }
+        done
+        python3 tools/colour-test.py columns "$OUT/d/d-columns.png" > "$OUT/geomd"
+        for s in amenu asl listed aslfile aslfont gaslfont; do     # true-size pictures for the partner
+            python3 tools/dpy-test.py truesize "$OUT/d/d-$s.png" "$OUT/geomd" "$OUT/d/true-$s.png" >/dev/null
         done
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
         ;;

@@ -555,7 +555,35 @@ static void pre_free(void *u, const struct zh_seg *s) { (void)u, (void)s; }   /*
 
 /* zine -g (DESIGN D57, docs/d57-zine-guest.md 12.2): the program as a guest, an ordinary process (/lib/zine/guest)
  * running as the user who started zine (the set-user-id given up first); zine waits for it and passes its status on */
-static void detached(int sig) { (void)sig; sys_exit(0); }   /* the guest's main task ended, its others live on */
+/* the guest's main task ended, its others live on: zine ends with the main task's return code, which the guest wrote
+ * into its T: folder before the signal (15.2) */
+static void detached(int sig)
+{
+    (void)sig;
+    char f[48];
+    u8 b = 0;
+    snprintf(f, sizeof f, "/tmp/zine-%u/detach.%d", (u32)sys_getuid(), sys_getpid());
+    int fd = sys_open(f, O_RDONLY);
+    if (fd >= 0) {
+        if (sys_read(fd, &b, 1) != 1)
+            b = 0;
+        sys_close(fd);
+        sys_unlink(f);
+    }
+    sys_exit(b);
+}
+/* zine install, uninstall, list (15.3): the prefix tool, as the user */
+static int prefix_tool(char **argv)
+{
+    if (sys_setuid((u32)sys_getuid()) < 0)
+        die("zine: %s", zwhy("permission denied"));
+    argv[0] = "prefix";
+    int pid = sys_spawn("/lib/zine/prefix", argv, 0);
+    if (pid < 0)
+        die("zine: /lib/zine/prefix: %s", zwhy(pid == -ENOENT ? "no such file" : "cannot be run"));
+    int st = sys_wait(pid);
+    return st < 0 ? 1 : st;
+}
 static int guest(int argc, char **argv, int wb)
 {
     if (argc < 2)
@@ -590,7 +618,8 @@ static int guest(int argc, char **argv, int wb)
     return st < 0 ? 1 : st;
 }
 
-static const char USAGE[] = "usage: zine [-g | -w | -t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n";
+static const char USAGE[] = "usage: zine [-g | -w | -t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n"
+                            "       zine install ARCHIVE [NAME] | zine uninstall NAME | zine list\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -598,6 +627,8 @@ int main(int argc, char **argv)
         return guest(argc - 1, argv + 1, 0);
     if (argc > 1 && (!strcmp(argv[1], "-w") || !strcmp(argv[1], "--workbench")))
         return guest(argc - 1, argv + 1, 1);
+    if (argc > 1 && (!strcmp(argv[1], "install") || !strcmp(argv[1], "uninstall") || !strcmp(argv[1], "list")))
+        return prefix_tool(argv);
     if (argc > 1 && (!strcmp(argv[1], "-t") || !strcmp(argv[1], "--take-over")))
         argv++, argc--;                 /* the whole machine: as without an option */
     if (argc > 3 && !strcmp(argv[1], "--blob")) {     /* the tests' other blobs (/tests/zine/null.blob): root only */

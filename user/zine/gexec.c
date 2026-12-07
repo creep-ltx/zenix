@@ -418,8 +418,17 @@ void gx_task_done(u32 rc)
                                          * that started it gets its prompt back (zine ends) */
         extern int gx_zine_pid;
         main_gone = 1, main_rc = rc;
-        if (gx_zine_pid > 0)
+        if (gx_zine_pid > 0) {          /* its return code for zine first (15.2: zine ends with it), then the signal */
+            char f[48];
+            snprintf(f, sizeof f, "/tmp/zine-%u/detach.%d", (u32)sys_getuid(), gx_zine_pid);
+            int fd = sys_open(f, O_WRONLY | O_CREAT | O_TRUNC);
+            if (fd >= 0) {
+                u8 b = (u8)rc;
+                sys_write(fd, &b, 1);
+                sys_close(fd);
+            }
             sys_killsig(gx_zine_pid, SIGUSR1);
+        }
     }
     struct gt *g = gt_of(t);
     P8(t, ZO_Task_tc_State) = TS_REMOVED;

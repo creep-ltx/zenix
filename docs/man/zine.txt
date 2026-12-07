@@ -7,6 +7,9 @@ SYNOPSIS
     zine [-t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]
     zine -g PROGRAM [ARGS...]
     zine -w PROGRAM [FILE...]
+    zine install ARCHIVE [NAME]
+    zine uninstall NAME
+    zine list
 
 DESCRIPTION
     Runs PROGRAM, an AmigaOS executable, under ZINE: Zenix pauses, gives
@@ -198,22 +201,47 @@ DESCRIPTION
     Workbench message naming it and each FILE, its icon's stack size
     and tool types (the desktop will start Amiga icons this way).
 
-    This version (steps 0, (a), (b) and (c) of the design) has exec, dos
+    zine install puts an AmigaOS program from an LhA or LZX archive into
+    the prefix (DESIGN D57 15.3), as the user, nothing in it run: the
+    archive is unpacked by unlha or unlzx (the package archive) into the
+    prefix, its one top-level folder (or everything, in a folder named
+    after the archive) becomes Work:NAME, its Libs/, Fonts/, C/,
+    Catalogs/ and Prefs/Env-Archive/ are also copied into the prefix's
+    SYS folders (a file already there is kept and said), and each
+    program with a tool icon (without any icons: up to eight programs)
+    gets a line in ~/.config/zdesk/amiga, which zdesk shows as the
+    Amiga sub-menu of its Zenix menu (zine -w for a tool, zine -g
+    otherwise). What went where is listed in the prefix's
+    Installed/NAME; zine uninstall NAME removes only what that list
+    names, and only under the prefix's own folders and the menu file.
+    An Installer script is not run. A second install of the same NAME
+    replaces the first; a folder in Work: that zine install did not put
+    there is refused. zine list shows the installed programs and their
+    menu lines. NAME: letters, digits, . _ - + and spaces, at most 30.
+
+    This version (steps 0, (a) to (d) of the design) has exec, dos
     (files, folders, ReadArgs, patterns, variables, Assign), the window
     parts of graphics (areas, ellipses, blits, clip regions) and
     intuition with Intuition's gadgets, GimmeZeroZero windows, gadtools
     (its twelve kinds and its menus), layers, utility, the math
     libraries, keymap, timer.device and console.device's RawKeyConvert;
-    icon.library and locale.library (its English strings; no catalogs)
-    are loaded from /lib/zine/libs only when a program opens them, and a
-    program's own libraries from the prefix's LIBS:. Real Aminet
+    icon.library, locale.library (English built in; catalogs from
+    LOCALE:Catalogs/LANGUAGE for the language in ENV:Language),
+    asl.library (the file, font and screen mode requesters) and
+    diskfont.library (the fonts in FONTS:, the prefix's SYS/Fonts then
+    /usr/share/fonts/amiga) are loaded from /lib/zine/libs only when a
+    program opens them, and a program's own libraries from the prefix's
+    LIBS:. Real Aminet
     programs run: VClock, Lister and Calci. The window's menus are in
     the desktop's bar (sub-items, check marks, Right Amiga shortcuts);
     EasyRequest shows a small requester; the title bar drags the window
     and the depth gadget raises or lowers it, as MoveWindow,
     WindowToFront and WindowToBack do from the program. A program that
     detaches from the shell (its main task ends while another lives on)
-    gives the prompt back at once; the guest ends with its last task. A
+    gives the prompt back at once, zine ending with the main task's
+    return code; the guest ends with its last task. A menu closed
+    without a pick gives the program MENUNULL; MENUVERIFY is sent before
+    its menus show, but they do not wait for the answer. A
     program that calls a function guest mode does not have yet stops
     with a line naming it (status 3), one that needs the hardware with
     "zine -t" in its line.
@@ -224,6 +252,8 @@ OPTIONS
                   run PROGRAM as a guest started as from the Workbench
     -t, --take-over
                   the whole machine, as without an option
+    install, uninstall, list
+                  the prefix's programs (above)
     --blob FILE   use FILE instead of /lib/zine/zine.blob (the tests'
                   /tests/zine/null.blob pauses and resumes only)
     -c, --chip-only
@@ -242,11 +272,24 @@ EXAMPLES
     zine /home/demos/mydemo
     zine -c /home/demos/olddemo    (chip RAM only)
     chmod +x mydemo; ./mydemo      (the same, by name)
+    zine install Lister.lha        (into ~/.zine/default/Work/Lister)
+    zine uninstall Lister
 
 EXIT STATUS
     The program's return code; 1 when it could not run, crashed or was
     stopped; 2 for bad arguments. A guest (-g): 3 when it called what
     guest mode does not have yet, 139 when it ended by a fault.
+    install, uninstall, list: 0, 1 when something failed (said), 2 for
+    bad arguments.
+
+FILES
+    ~/.zine/default            the prefix ($ZINE_PREFIX names another)
+    ~/.zine/default/Installed/NAME
+                               what zine install put where
+    ~/.config/zdesk/amiga      the Amiga menu's lines
+    /lib/zine/guest, /lib/zine/prefix, /lib/zine/libs/
+                               the guest runtime, the prefix tool and
+                               the libraries loaded on demand
 
 SEE ALSO
-    free(1)
+    free(1), zdesk(1), unlha(1)

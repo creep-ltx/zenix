@@ -39,6 +39,11 @@ extern int nkeys;
 struct item { char *label, *cmd; char art[8]; };    /* a menu entry or a desktop icon */
 extern struct item menu_items[NITEM], icons[NITEM];
 extern int nmenu_items, nicons;
+#define NAMIGA 31                       /* the Amiga menu's programs (a sub-menu's most, D57 15.2) */
+extern struct item amiga_items[NAMIGA];
+extern int namiga;
+extern char amiga_sub[];
+void amiga_load(void);
 /* the bar's modules */
 enum { B_ZENIX = 1, B_MENUS, B_WINDOWS, B_WORKSPACES, B_CLOCK, B_MEMORY, B_NETWORK, B_CPU, B_CMD };
 #define NBLOCK 12

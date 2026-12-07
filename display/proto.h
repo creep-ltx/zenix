@@ -173,6 +173,9 @@ struct dpycanvas {
 #define DPY_WM_KILL     42  /* a[0] id: the window goes now (a program that does not answer EV_CLOSE) */
 #define DPY_WM_MENUGET  43  /* a[0] id, a[1] a buffer, a[2] its size -> the menus' bytes copied (DPY_MENU's text) */
 #define DPY_WM_MENUPICK 44  /* a[0] id, a[1] the menu (0..), a[2] the item (0..): EV_MENU to the window's program */
+#define MENUPICK_NULL   0xFFFF  /* (D57 (d)) with menu 255: the window's menus closed without a pick; only a WK_GUEST
+                                 * window's client gets it (EV_MENU code 255), for any other window nothing is done */
+#define MENUPICK_VERIFY 0xFFFE  /* (D57 (d)) with menu 255: its menus are about to show (the same rule) */
 #define DPY_WM_PGRAB    45  /* a[0] one of the manager's windows: every pointer event goes to it until the buttons are
                              * all up (a menu held with the right button); -EINVAL if none is held */
 #define DPY_WM_BYE      46  /* the window manager leaves the role (dlogin before the user's session starts its own) */

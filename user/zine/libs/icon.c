@@ -271,3 +271,145 @@ u32 c_BumpRevision(char *nw, const char *old)
     zl_copy(nw, buf, (k < 30 ? k : 30) + 1);
     return (u32)nw;
 }
+
+/* ---- writing (15.6): the same layout GetDiskObject reads, a pointer in the file only saying "it follows" ---- */
+struct wr { u8 *b; u32 n, cap; int bad; };
+static void wput(struct wr *w, const void *s, u32 n)
+{
+    if (w->bad || n > w->cap - w->n) {
+        w->bad = 1;
+        return;
+    }
+    if (s && w->b)
+        zl_copy(w->b + w->n, s, n);
+    w->n += n;
+}
+static void wlong(struct wr *w, u32 v) { wput(w, &v, 4); }
+static void wstring(struct wr *w, const char *s)
+{
+    u32 n = zl_strlen(s) + 1;
+    if (n > 4096) {
+        w->bad = 1;
+        return;
+    }
+    wlong(w, n);
+    wput(w, s, n);
+}
+static void wimage(struct wr *w, const u8 *im)
+{
+    u8 h[IM_SIZEOF];
+    zl_copy(h, im, IM_SIZEOF);
+    u32 wd = P16(h, 4), ht = P16(h, 6), dep = P16(h, 8);
+    if (wd > 1024 || ht > 1024 || dep > 8) {
+        w->bad = 1;
+        return;
+    }
+    const u8 *data = (const u8 *)P32(h, 10);
+    P32(h, 10) = data ? 1 : 0, P32(h, 16) = 0;
+    wput(w, h, IM_SIZEOF);
+    if (data)
+        wput(w, data, (wd + 15) / 16 * 2 * ht * dep);
+}
+static void icon_out(struct wr *w_, const u8 *d)
+{
+    struct wr *wp = w_;
+    u8 h[DO_SIZEOF];
+    zl_copy(h, d, DO_SIZEOF);
+    const u8 *dd = (const u8 *)P32(d, DO_DrawerData), *gr = (const u8 *)P32(d, DO_Gadget + 18),
+             *sr = (const u8 *)P32(d, DO_Gadget + 22);
+    const char *dt = (const char *)P32(d, DO_DefaultTool), *tw = (const char *)P32(d, DO_ToolWindow);
+    char **tt = (char **)P32(d, DO_ToolTypes);
+    u8 t = P8(d, DO_Type);
+    int dd2 = dd && (t == 1 || t == 2 || t == 5);
+    P32(h, DO_Gadget + 0) = P32(h, DO_Gadget + 26) = P32(h, DO_Gadget + 34) = 0;
+    P32(h, DO_Gadget + 18) = gr ? 1 : 0, P32(h, DO_Gadget + 22) = sr ? 1 : 0;
+    P32(h, DO_Gadget + 40) = dd2 ? 1 : 0;
+    P32(h, DO_DrawerData) = dd ? 1 : 0, P32(h, DO_DefaultTool) = dt ? 1 : 0;
+    P32(h, DO_ToolTypes) = tt ? 1 : 0, P32(h, DO_ToolWindow) = tw ? 1 : 0;
+    wput(wp, h, DO_SIZEOF);
+    if (dd) {
+        u8 o[DD_FILE];
+        zl_copy(o, dd, DD_FILE);
+        P32(o, 18) = P32(o, 26) = P32(o, 30) = P32(o, 34) = 0;
+        wput(wp, o, DD_FILE);
+    }
+    if (gr) wimage(wp, gr);
+    if (sr) wimage(wp, sr);
+    if (dt) wstring(wp, dt);
+    if (tt) {
+        u32 n = 0;
+        while (tt[n] && n < 1023)
+            n++;
+        wlong(wp, (n + 1) * 4);
+        for (u32 i = 0; i < n; i++)
+            wstring(wp, tt[i]);
+    }
+    if (tw) wstring(wp, tw);
+    if (dd2)
+        wput(wp, dd + DD_FILE, 6);
+}
+/* PutDiskObject(name a0, diskobj a1) (-84): NAME.info written; TRUE, or FALSE and IoErr */
+u32 c_PutDiskObject(const char *name, const u8 *d)
+{
+    if (!name || !d || P16(d, 0) != WB_DISKMAGIC) {
+        SetIoErr(ERROR_OBJECT_WRONG_TYPE);
+        return 0;
+    }
+    u32 nl = zl_strlen(name);
+    char *path = (char *)AllocVec(nl + 6, MEMF_PUBLIC);
+    if (!path) {
+        SetIoErr(ERROR_NO_FREE_STORE);
+        return 0;
+    }
+    zl_copy(path, name, nl);
+    zl_copy(path + nl, ".info", 6);
+    struct wr w = { 0, 0, MAXICON, 0 };
+    icon_out(&w, d);                    /* counted first, then written into memory of that size */
+    u32 need = w.n;
+    w.b = w.bad ? 0 : (u8 *)AllocVec(need ? need : 1, MEMF_PUBLIC);
+    if (!w.b) {
+        FreeVec(path);
+        SetIoErr(w.bad ? ERROR_OBJECT_WRONG_TYPE : ERROR_NO_FREE_STORE);
+        return 0;
+    }
+    w.n = 0, w.cap = need;
+    icon_out(&w, d);
+    u32 fh = w.bad ? 0 : Open(path, MODE_NEWFILE);
+    int ok = fh && Write(fh, w.b, (s32)w.n) == (s32)w.n;
+    if (fh)
+        Close(fh);
+    FreeVec(path);
+    FreeVec(w.b);
+    if (w.bad)
+        SetIoErr(ERROR_OBJECT_WRONG_TYPE);
+    return ok ? 1 : 0;
+}
+/* DeleteDiskObject(name a0) (-138): NAME.info deleted */
+u32 c_DeleteDiskObject(const char *name)
+{
+    u32 nl = name ? zl_strlen(name) : 0;
+    char *path = name ? (char *)AllocVec(nl + 6, MEMF_PUBLIC) : 0;
+    if (!path)
+        return 0;
+    zl_copy(path, name, nl);
+    zl_copy(path + nl, ".info", 6);
+    u32 r = DeleteFile(path);
+    FreeVec(path);
+    return r ? 1 : 0;
+}
+/* PutDefDiskObject(diskobj a0) (-126): ENVARC:Sys/def_TYPE.info (disk, drawer, tool, project, garbage, kick) */
+u32 c_PutDefDiskObject(const u8 *d)
+{
+    static const char *const nm[] = { "", "disk", "drawer", "tool", "project", "trashcan", "device", "kick", "appicon" };
+    u8 t = d ? P8(d, DO_Type) : 0;
+    if (!t || t > 8) {
+        SetIoErr(ERROR_OBJECT_WRONG_TYPE);
+        return 0;
+    }
+    char p[40] = "ENVARC:Sys/def_";
+    u32 k = zl_strlen(p);
+    for (const char *q = nm[t]; *q; q++)
+        p[k++] = *q;
+    p[k] = 0;
+    return c_PutDiskObject(p, d);
+}

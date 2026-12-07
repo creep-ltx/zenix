@@ -368,13 +368,16 @@ static int title_off(int m) { const char *t = menu_title(m); return t && *t == M
 static int item_get(int i, struct mitem *it)
 {
     memset(it, 0, sizeof *it);
-    if (mopen == -1) {
-        const char *t = i < nmenu_items ? menu_items[i].label : i == nmenu_items ? "About Zenix" :
-                        i == nmenu_items + 1 ? "Log out" : 0;
+    if (mopen == -1) {                  /* the programs, Amiga (its sub-menu, D57 15.2), About Zenix, Log out */
+        int a = namiga > 0, k = i - nmenu_items;
+        const char *t = i < nmenu_items ? menu_items[i].label : a && k == 0 ? "Amiga" : k == a ? "About Zenix" :
+                        k == a + 1 ? "Log out" : 0;
         if (!t)
             return 0;
         it->lab = t;
         it->llen = (int)strlen(t);
+        if (a && k == 0)
+            it->sub = amiga_sub;
         return 1;
     }
     const char *s = menu_title(mopen);
@@ -574,8 +577,12 @@ static void sub_select(int j)
 }
 int menu_open(void) { return mopen != -2; }
 int menu_win(int id) { return id && (id == mwin || id == swin); }
+static int picked;                      /* menu_close from pick(): no MENUPICK_NULL */
 void menu_close(void)
 {
+    if (mopen >= 0 && !picked && mfor > 0) /* the program's menus closed without a pick (D57 15.9: guests only) */
+        dpy_call(DPY_WM_MENUPICK, (u32)mfor, 255, MENUPICK_NULL, 0);
+    picked = 0;
     sub_close();
     if (mwin)
         dpy_destroy(mwin);
@@ -593,6 +600,10 @@ static void menu_show(int which, int x)
 {
     if (which == mopen)
         return;
+    if (which == -1)
+        amiga_load();                   /* (D57 15.2: an install shows without a restart) */
+    if (which >= 0 && mopen < 0 && focus_id > 0)  /* a program's menus about to show (D57 15.9: guests only) */
+        dpy_call(DPY_WM_MENUPICK, (u32)focus_id, 255, MENUPICK_VERIFY, 0);
     sub_close();
     if (mwin)
         dpy_destroy(mwin);
@@ -634,12 +645,15 @@ static void pick(void)
         ok = j >= 0 && sub_get(&it, j, &o) && pickable(&o);
     else
         j = -1;
+    picked = ok;
     menu_close();
     if (!ok)
         return;
     if (m == -1) {
+        int a = namiga > 0, k = i - nmenu_items;
         if (i < nmenu_items) run(menu_items[i].cmd);
-        else if (i == nmenu_items) about();
+        else if (a && k == 0) { if (j >= 0 && j < namiga) run(amiga_items[j].cmd); }
+        else if (k == a) about();
         else logout();
     } else if (mfor > 0)
         dpy_call(DPY_WM_MENUPICK, (u32)mfor, (u32)m, (u32)i | (u32)(j + 1) << 8, 0);

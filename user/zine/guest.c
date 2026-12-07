@@ -116,7 +116,8 @@ extern void gs_Open(void), gs_Close(void), gs_Read(void), gs_Write(void), gs_Inp
     gs_GetProgramDir(void), gs_GetCurrentDirName(void), gs_SetCurrentDirName(void), gs_FindArg(void),
     gs_StrToLong(void), gs_ReadArgs(void), gs_FreeArgs(void), gs_Fault(void), gs_PrintFault(void),
     gs_LoadSeg(void), gs_UnLoadSeg(void), gs_CreateProc(void), gs_AssignLock(void), gs_AssignPath(void),
-    gs_AssignAdd(void), gs_RemAssignList(void);
+    gs_AssignAdd(void), gs_RemAssignList(void), gs_LockDosList(void), gs_UnLockDosList(void),
+    gs_NextDosEntry(void), gs_FindDosEntry(void);
 static const u16 dos_lvo[] = {
     ZL_dos_Open, ZL_dos_Close, ZL_dos_Read, ZL_dos_Write, ZL_dos_Input, ZL_dos_Output, ZL_dos_Seek, ZL_dos_DeleteFile,
     ZL_dos_Lock, ZL_dos_UnLock, ZL_dos_DupLock, ZL_dos_Examine, ZL_dos_CurrentDir, ZL_dos_IoErr, ZL_dos_SetIoErr,
@@ -124,7 +125,7 @@ static const u16 dos_lvo[] = {
     ZL_dos_PutStr, ZL_dos_VPrintf, ZL_dos_VFPrintf, ZL_dos_FPuts, ZL_dos_FPutC, ZL_dos_FGetC, ZL_dos_Flush,
     ZL_dos_FilePart, ZL_dos_PathPart, ZL_dos_AddPart, ZL_dos_Exit,
     108, 390, 210, 402, 120, 78, 186, 180, 114, 324, 330, 336, 318, 906, 900, 912, 846, 972, 840, 966, 708, 600, 564,
-    558, 804, 816, 798, 858, 468, 474, 150, 156, 138, 612, 618, 624, 630, 636 };
+    558, 804, 816, 798, 858, 468, 474, 150, 156, 138, 612, 618, 624, 630, 636, 654, 660, 690, 684 };
 static void (*const dos_fn[])(void) = {
     gs_Open, gs_Close, gs_Read, gs_Write, gs_Input, gs_Output, gs_Seek, gs_DeleteFile, gs_Lock, gs_UnLock, gs_DupLock,
     gs_Examine, gs_CurrentDir, gs_IoErr, gs_SetIoErr, gs_Delay, gs_DateStamp, gs_IsInteractive, gs_CreateNewProc,
@@ -135,7 +136,7 @@ static void (*const dos_fn[])(void) = {
     gs_MatchPatternNoCase, gs_ParsePattern, gs_ParsePatternNoCase, gs_IsFileSystem, gs_GetProgramDir,
     gs_GetCurrentDirName, gs_SetCurrentDirName, gs_FindArg, gs_StrToLong, gs_ReadArgs, gs_FreeArgs, gs_Fault,
     gs_PrintFault, gs_LoadSeg, gs_UnLoadSeg, gs_CreateProc, gs_AssignLock, gs_AssignPath, gs_AssignPath, gs_AssignAdd,
-    gs_RemAssignList };
+    gs_RemAssignList, gs_LockDosList, gs_UnLockDosList, gs_NextDosEntry, gs_FindDosEntry };
 extern void gs_TextLength(void), gs_Text(void), gs_SetFont(void), gs_OpenFont(void), gs_CloseFont(void),
     gs_AskFont(void), gs_InitRastPort(void), gs_InitBitMap(void), gs_SetRast(void), gs_Move(void), gs_Draw(void),
     gs_PolyDraw(void), gs_RectFill(void), gs_ReadPixel(void), gs_WritePixel(void), gs_SetAPen(void), gs_SetBPen(void),
@@ -148,7 +149,7 @@ extern void gs_TextLength(void), gs_Text(void), gs_SetFont(void), gs_OpenFont(vo
     gs_BltTemplate(void), gs_ScrollRaster(void), gs_NewRegion(void), gs_DisposeRegion(void), gs_ClearRegion(void),
     gs_OrRectRegion(void), gs_AndRectRegion(void), gs_XorRectRegion(void), gs_ClearRectRegion(void),
     gs_OrRegionRegion(void), gs_AndRegionRegion(void), gs_XorRegionRegion(void), gs_lnop(void), gs_ltrue(void),
-    gs_GetScreenData(void), gs_InstallClipRegion(void);
+    gs_GetScreenData(void), gs_InstallClipRegion(void), gs_AddFont(void), gs_RemFont(void);
 static const u16 gfx_lvo[] = {
     ZL_graphics_TextLength, ZL_graphics_Text, ZL_graphics_SetFont, ZL_graphics_OpenFont, ZL_graphics_CloseFont,
     ZL_graphics_AskFont, ZL_graphics_InitRastPort, ZL_graphics_InitBitMap, ZL_graphics_SetRast, ZL_graphics_Move,
@@ -156,7 +157,7 @@ static const u16 gfx_lvo[] = {
     ZL_graphics_SetAPen, ZL_graphics_SetBPen, ZL_graphics_SetDrMd, ZL_graphics_WaitTOF, 894,
     810, 984, 288, 192, 582, 840, 1008, 948, 690, 960,
     282, 252, 258, 264, 186, 180, 468, 492, 498, 978, 876, 300, 30, 606, 552, 36, 396, 1002, 516, 534, 528, 510, 504,
-    558, 522, 612, 624, 618, 432, 438, 654 };  /* SetABPenDrMd: V39; step (c): 14.5 */
+    558, 522, 612, 624, 618, 432, 438, 654, 480, 486 };  /* SetABPenDrMd: V39; step (c): 14.5 */
 static void (*const gfx_fn[])(void) = {
     gs_TextLength, gs_Text, gs_SetFont, gs_OpenFont, gs_CloseFont, gs_AskFont, gs_InitRastPort, gs_InitBitMap,
     gs_SetRast, gs_Move, gs_Draw, gs_PolyDraw, gs_RectFill, gs_ReadPixel, gs_WritePixel, gs_SetAPen, gs_SetBPen,
@@ -167,7 +168,7 @@ static void (*const gfx_fn[])(void) = {
     gs_FreeRaster, gs_SetOutlinePen, gs_GetOutlinePen, gs_BltClear, gs_BltBitMap, gs_BltBitMapRastPort, gs_ClipBlit,
     gs_BltTemplate, gs_ScrollRaster, gs_ScrollRaster, gs_NewRegion, gs_DisposeRegion, gs_ClearRegion, gs_OrRectRegion,
     gs_AndRectRegion, gs_XorRectRegion, gs_ClearRectRegion, gs_OrRegionRegion, gs_AndRegionRegion, gs_XorRegionRegion,
-    gs_lnop, gs_lnop, gs_ltrue };
+    gs_lnop, gs_lnop, gs_ltrue, gs_AddFont, gs_RemFont };
 extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs_ModifyIDCMP(void),
     gs_OpenWindow(void), gs_SetWindowTitles(void), gs_SizeWindow(void), gs_WindowLimits(void), gs_BeginRefresh(void),
     gs_EndRefresh(void), gs_ActivateWindow(void), gs_RefreshWindowFrame(void), gs_ChangeWindowBox(void),
@@ -180,7 +181,7 @@ extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs
     gs_EasyRequestArgs(void), gs_BuildEasyRequestArgs(void), gs_SysReqHandler(void), gs_FreeSysRequest(void),
     gs_AutoRequest(void), gs_ReportMouse(void), gs_MoveWindow(void), gs_WindowToFront(void), gs_WindowToBack(void),
     gs_SetPointer(void), gs_ClearPointer(void), gs_AllocRemember(void), gs_FreeRemember(void), gs_ModifyProp(void),
-    gs_GetScreenData(void), gs_MoveWindowInFrontOf(void);
+    gs_GetScreenData(void), gs_MoveWindowInFrontOf(void), gs_ZipWindow(void);
 static const u16 int_lvo[] = {
     ZL_intuition_CloseWindow, ZL_intuition_CurrentTime, ZL_intuition_DisplayBeep, ZL_intuition_ModifyIDCMP,
     ZL_intuition_OpenWindow, ZL_intuition_SetWindowTitles, ZL_intuition_SizeWindow, ZL_intuition_WindowLimits,
@@ -188,7 +189,7 @@ static const u16 int_lvo[] = {
     ZL_intuition_ChangeWindowBox, ZL_intuition_LockPubScreen, ZL_intuition_UnlockPubScreen,
     ZL_intuition_OpenWindowTagList, ZL_intuition_GetScreenDrawInfo, ZL_intuition_FreeScreenDrawInfo,
     42, 438, 228, 444, 222, 432, 186, 174, 462, 468, 108, 114, 216, 330, 264, 702, 54, 192, 180, 144, 588, 594, 600,
-    372, 348, 234, 168, 312, 306, 270, 60, 396, 408, 156, 426, 480 };
+    372, 348, 234, 168, 312, 306, 270, 60, 396, 408, 156, 426, 480, 504 };
 static void (*const int_fn[])(void) = {
     gs_CloseWindow, gs_CurrentTime, gs_DisplayBeep, gs_ModifyIDCMP, gs_OpenWindow, gs_SetWindowTitles, gs_SizeWindow,
     gs_WindowLimits, gs_BeginRefresh, gs_EndRefresh, gs_ActivateWindow, gs_RefreshWindowFrame, gs_ChangeWindowBox,
@@ -198,7 +199,7 @@ static void (*const int_fn[])(void) = {
     gs_SetMenuStrip, gs_ResetMenuStrip, gs_ClearMenuStrip, gs_OnMenu, gs_OffMenu, gs_ItemAddress, gs_EasyRequestArgs,
     gs_BuildEasyRequestArgs, gs_SysReqHandler, gs_FreeSysRequest, gs_AutoRequest, gs_ReportMouse, gs_MoveWindow,
     gs_WindowToFront, gs_WindowToBack, gs_SetPointer, gs_ClearPointer, gs_AllocRemember, gs_FreeRemember, gs_ModifyProp,
-    gs_GetScreenData, gs_MoveWindowInFrontOf };
+    gs_GetScreenData, gs_MoveWindowInFrontOf, gs_ZipWindow };
 extern void gs_CreateGadgetA(void), gs_FreeGadgets(void), gs_GT_SetGadgetAttrsA(void), gs_CreateMenusA(void),
     gs_FreeMenus(void), gs_LayoutMenuItemsA(void), gs_LayoutMenusA(void), gs_GT_GetIMsg(void),
     gs_GT_ReplyIMsg(void), gs_GT_RefreshWindow(void), gs_GT_BeginRefresh(void), gs_GT_EndRefresh(void),

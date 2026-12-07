@@ -24,9 +24,9 @@
     VEC ls_IsXDigit                 /* -144 */
     VEC ls_OpenCatalogA             /* -150 */
     VEC ls_OpenLocale               /* -156 */
-    VEC 0                           /* -162 ParseDate */
+    VEC ls_ParseDate                /* -162 */
     VEC 0                           /* -168 private */
-    VEC 0                           /* -174 StrConvert */
+    VEC ls_StrConvert               /* -174 */
     VEC ls_StrnCmp                  /* -180 */
     ENDLIB
     CF  ls_CloseCatalog, c_CloseCatalog, 1, %a0
@@ -51,6 +51,8 @@
     CF  ls_OpenCatalogA, c_OpenCatalogA, 3, %a0, %a1, %a2
     CF  ls_OpenLocale, c_OpenLocale, 1, %a0
     CF  ls_StrnCmp, c_StrnCmp, 5, %a0, %a1, %a2, %d0, %d1
+    CF  ls_ParseDate, c_ParseDate, 4, %a0, %a1, %a2, %a3
+    CF  ls_StrConvert, c_StrConvert, 5, %a0, %a1, %a2, %d0, %d1
 /* RawDoFmt's PutChProc for FormatString: d0 the character, a3 {hook, locale}; the hook called with a0 the hook, a1 the
  * character, a2 the locale */
     .globl  zl_puthook

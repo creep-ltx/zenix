@@ -204,9 +204,15 @@ static void show(struct gw *g, int x0, int y0, int x1, int y1)
 
 static void flush(struct gw *g)
 {
+    int any = g->nr;
     for (int k = 0; k < g->nr; k++)
         show(g, g->r[k][0], g->r[k][1], g->r[k][2], g->r[k][3]);
     g->nr = 0;
+    if (any && !g->seen) {              /* (the tests wait for a window's first picture, not a fixed time) */
+        g->seen = 1;
+        if (getenv("ZINE_GDEBUG"))
+            gx_say("window %d shown", g->id);
+    }
 }
 void gx_flush_now(struct gw *g) { if (dpy_ok) flush(g); }
 
@@ -358,6 +364,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     u32 idcmp = 0, fl = 0;
     const char *title = 0;
     u8 *gads = 0;
+    const s16 *zoom = 0;
     if (nw) {
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
         idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
@@ -410,6 +417,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 0x26: fl = d ? fl | WFLG_ACTIVATE : fl & ~WFLG_ACTIVATE; break;
         case 0x27: fl = d ? fl | 0x10000 : fl & ~0x10000u; break;      /* WA_RMBTrap */
         case 0x2E: fl = d ? fl | WFLG_GIMMEZEROZERO : fl & ~WFLG_GIMMEZEROZERO; break;
+        case 0x1A: zoom = (const s16 *)d; break;    /* WA_Zoom: ZipWindow's other box (15.9) */
         default: break;
         }
     }
@@ -499,6 +507,17 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         d.maxh = (unsigned short)(maxh > 0 && maxh < 4096 ? maxh : 0);
     } else
         d.minw = d.maxw = (unsigned short)W, d.minh = d.maxh = (unsigned short)H;
+    if (zoom) {                         /* the desktop allows both boxes' sizes */
+        s32 zw = zoom[2] > 0 ? zoom[2] : W, zh = zoom[3] > 0 ? zoom[3] : H;
+        memcpy(g->zoom, zoom, 8);
+        g->zoom[0] = zoom[0] < 0 ? (s16)x : zoom[0], g->zoom[1] = zoom[1] < 0 ? (s16)y : zoom[1];
+        g->zoom[2] = (s16)zw, g->zoom[3] = (s16)zh;
+        g->hasz = 1;
+        if (zw < d.minw) d.minw = (unsigned short)zw;
+        if (zh < d.minh) d.minh = (unsigned short)zh;
+        if (d.maxw && zw > d.maxw) d.maxw = (unsigned short)zw;
+        if (d.maxh && zh > d.maxh) d.maxh = (unsigned short)zh;
+    }
     snprintf(d.title, sizeof d.title, "%s", title ? title : G.name);
     int id = dpy_newwin(&d);
     if (id < 0) {
@@ -672,6 +691,25 @@ void g_ChangeWindowBox(u8 *w, s32 x, s32 y, s32 W, s32 H)
         return;
     if (dpy_call(DPY_WIN_SET, (u32)g->id, WS_PLACE, (u32)(u16)(s16)x << 16 | (u16)(s16)y, (u32)W << 16 | (u32)H) < 0)
         dpy_resize(g->id, W, H);
+}
+/* ZipWindow(window a0) (-504): to the other box (WA_Zoom's, or without one the smallest size at the same place) and
+ * back; CHANGEWINDOW as for ChangeWindowBox (15.9) */
+void g_ZipWindow(u8 *w)
+{
+    struct gw *g = gx_gw_of(w);
+    if (!g || !g->id)
+        return;
+    s16 cur[4] = { S16(w, WD_LeftEdge), S16(w, WD_TopEdge), S16(w, WD_Width), S16(w, WD_Height) };
+    if (!g->hasz) {
+        g->zoom[0] = cur[0], g->zoom[1] = cur[1];
+        g->zoom[2] = (s16)(P16(w, WD_MinWidth) ? P16(w, WD_MinWidth) : cur[2]);
+        g->zoom[3] = (s16)(P16(w, WD_MinHeight) ? P16(w, WD_MinHeight) : cur[3]);
+        g->hasz = 1;
+    }
+    s16 to[4];
+    memcpy(to, g->zoom, 8);
+    memcpy(g->zoom, cur, 8);
+    g_ChangeWindowBox(w, to[0], to[1], to[2], to[3]);
 }
 void g_CurrentTime(u32 *s, u32 *us)
 {
@@ -893,15 +931,36 @@ u32 g_GetBitMapAttr(const u8 *bm, u32 a)
 }
 
 /* ---- graphics' calls that need the runtime ---- */
+/* OpenFont(textAttr a0) (-72): a font on graphics' list (topaz 8, and the ones diskfont.library loaded: 15.5) of that
+ * name, the size asked or else the nearest it has (the autodoc's "best match"); 0 for a name not in memory */
 u32 g_OpenFont(const u8 *ta)
 {
-    u8 *tf = (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont);
     const char *n = ta ? (const char *)P32(ta, ZO_TextAttr_ta_Name) : 0;
-    if (n && strcmp(n, "topaz.font"))
-        return 0;                       /* other fonts: step (b) */
-    P16(tf, ZO_TextFont_tf_Accessors)++;
-    return (u32)tf;
+    u32 want = ta ? P16(ta, ZO_TextAttr_ta_YSize) : 8;
+    u8 *best = 0;
+    u32 bd = 0xFFFF;
+    struct zlist *fl = (struct zlist *)(G.gfx + ZO_GfxBase_TextFonts);
+    for (struct znode *f = fl->head; f && f->succ; f = f->succ) {
+        const char *fn = f->name;
+        if (!n || !fn)
+            continue;
+        u32 i = 0;
+        while (n[i] && fn[i] && (n[i] | 0x20) == (fn[i] | 0x20))
+            i++;
+        if (n[i] || fn[i])
+            continue;
+        u32 ys = P16(f, ZO_TextFont_tf_YSize), d = ys > want ? ys - want : want - ys;
+        if (d < bd)
+            bd = d, best = (u8 *)f;
+    }
+    if (!best && (!n || !strcmp(n, "topaz.font")))
+        best = (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont);
+    if (best)
+        P16(best, ZO_TextFont_tf_Accessors)++;
+    return (u32)best;
 }
+void g_AddFont(u8 *tf) { if (tf) c_AddTail((struct zlist *)(G.gfx + ZO_GfxBase_TextFonts), (struct znode *)tf); }
+void g_RemFont(u8 *tf) { if (tf && tf != (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont)) c_Remove((struct znode *)tf); }
 void g_InitRastPort(u8 *rp)
 {
     zmemset(rp, 0, RP_SIZEOF);

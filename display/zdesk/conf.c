@@ -245,7 +245,7 @@ static int key_line(char **w, int n)
 }
 
 /* "LABEL = COMMAND" (the menu), "ART LABEL = COMMAND" (the icons) */
-static void item_file(const char *name, struct item *it, int *n, int art)
+static void item_file_max(const char *name, struct item *it, int *n, int art, int max)
 {
     char path[ZPATH_MAX];
     conf_file(name, path);
@@ -253,7 +253,7 @@ static void item_file(const char *name, struct item *it, int *n, int art)
     if (!b)
         return;
     int ln = 0;
-    while ((l = next_line(&p)) && *n < NITEM) {
+    while ((l = next_line(&p)) && *n < max) {
         ln++;
         while (*l == ' ') l++;
         if (!*l || *l == '#')
@@ -280,9 +280,43 @@ static void item_file(const char *name, struct item *it, int *n, int art)
         }
         (*n)++;
     }
-    if (l && *n >= NITEM)
-        dprintf(2, "zdesk: %s: more than %d entries: the rest are not used\n", path, NITEM);
+    if (l && *n >= max)
+        dprintf(2, "zdesk: %s: more than %d entries: the rest are not used\n", path, max);
     free(b);
+}
+static void item_file(const char *name, struct item *it, int *n, int art) { item_file_max(name, it, n, art, NITEM); }
+
+/* the Amiga menu (D57 15.2): ~/.config/zdesk/amiga, the menu file's format, written by zine install; read again when
+ * the Zenix menu opens and the file changed (its inode, time or size: zine install renames a new file over it) */
+struct item amiga_items[NAMIGA];
+int namiga;
+char amiga_sub[NAMIGA * 64 + 1];        /* the "Amiga" item's sub-items, as a program's menu text has them (MNU_SUB) */
+void amiga_load(void)
+{
+    static u32 ino, mtime, size;
+    char path[ZPATH_MAX];
+    struct ustat st;
+    if (sys_stat(conf_file("amiga", path), &st) < 0)
+        st.ino = st.mtime = st.size = 0;
+    if (st.ino == ino && st.mtime == mtime && st.size == size)
+        return;
+    ino = st.ino, mtime = st.mtime, size = st.size;
+    for (int i = 0; i < namiga; i++) {
+        free(amiga_items[i].label);
+        free(amiga_items[i].cmd);
+    }
+    namiga = 0;
+    item_file_max("amiga", amiga_items, &namiga, 0, NAMIGA);
+    u32 k = 0;
+    for (int i = 0; i < namiga; i++) {
+        u32 l = strlen(amiga_items[i].label);
+        if (l > 60)
+            l = 60;
+        amiga_sub[k++] = MNU_SUB;
+        for (u32 j = 0; j < l; j++)     /* (a label's own control bytes would end it: made spaces) */
+            amiga_sub[k++] = (u8)amiga_items[i].label[j] < 32 ? ' ' : amiga_items[i].label[j];
+    }
+    amiga_sub[k] = 0;
 }
 
 

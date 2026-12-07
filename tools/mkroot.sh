@@ -118,6 +118,7 @@ esac
 if [ -f "$B/zine.blob" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine" && cp "$B/zine.blob" "$T/lib/zine/"; fi
 if [ -f "$B/guest.zx" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine" && cp "$B/guest.zx" "$T/lib/zine/guest" && chmod 755 "$T/lib/zine/guest"; fi   # D57: guest mode
 if [ -d "$B/zlibs" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine/libs" && cp "$B"/zlibs/*.library "$T/lib/zine/libs/"; fi   # D57 14.4: on demand
+if [ -f "$B/zprefix.zx" ] && [ -f "$T/bin/zine" ]; then cp "$B/zprefix.zx" "$T/lib/zine/prefix" && chmod 755 "$T/lib/zine/prefix"; fi   # D57 15.3: zine install
 # and its CPU support packages (d29 16.14: Motorola's 68060 and 68040 packages, their notice with them); not on the
 # demo floppies, whose root is a RAM disk on every machine (102 KB more for the 68040/060 alone; zup adds them)
 if [ -z "$DEMO" ] && [ -f "$B/sp060" ] && [ -f "$B/sp040" ] && [ -f "$T/bin/zine" ]; then
