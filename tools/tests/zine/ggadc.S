@@ -27,3 +27,14 @@ lcall:
     rts
     .data
 lcall_d1: .long 0
+
+/* ggfx (14.8): a Hook's entry (a0 the hook, a1 a character): the character stored at the hook's h_Data, which moves
+ * on (FormatDate's and FormatString's output collected) */
+    .text
+    .globl  hook_put
+hook_put:
+    move.l  %a1,%d0
+    move.l  16(%a0),%a1
+    move.b  %d0,(%a1)+
+    move.l  %a1,16(%a0)
+    rts

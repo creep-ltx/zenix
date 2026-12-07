@@ -555,6 +555,7 @@ static void pre_free(void *u, const struct zh_seg *s) { (void)u, (void)s; }   /*
 
 /* zine -g (DESIGN D57, docs/d57-zine-guest.md 12.2): the program as a guest, an ordinary process (/lib/zine/guest)
  * running as the user who started zine (the set-user-id given up first); zine waits for it and passes its status on */
+static void detached(int sig) { (void)sig; sys_exit(0); }   /* the guest's main task ended, its others live on */
 static int guest(int argc, char **argv, int wb)
 {
     if (argc < 2)
@@ -563,18 +564,23 @@ static int guest(int argc, char **argv, int wb)
         die("zine: %s", zwhy("permission denied"));
     char *av[64];
     int n = 0;
+    char me[16];
+    snprintf(me, sizeof me, "%d", sys_getpid());
     av[n++] = "guest";
+    av[n++] = "--zine";                 /* (14.5) a program that detaches gives the shell back: SIGUSR1 to zine */
+    av[n++] = me;
     if (wb)                             /* (14.2) started as the Workbench starts a tool */
         av[n++] = "-w";
     for (int i = 1; i < argc && n < 63; i++)
         av[n++] = argv[i];
-    if (argc >= 62)
+    if (argc >= 60)
         die("zine: %s", zwhy("argument list too long"));
     av[n] = 0;
     int pid = sys_spawn("/lib/zine/guest", av, 0);
     if (pid < 0)
         die("zine: /lib/zine/guest: %s", zwhy(pid == -ENOENT ? "no such file" : "cannot be run"));
     signal(SIGINT, SIG_IGN);            /* Ctrl-C is the guest's (its SIGBREAKF_CTRL_C); zine waits on */
+    signal(SIGUSR1, detached);
     int st = sys_wait(pid);
     if (st == 139) {
         const char *nm = strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1];

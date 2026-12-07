@@ -1,8 +1,15 @@
-send ZINE_GDEBUG=1 zine -w /tests/aminet/vclock/vClock/vClock &\r
-send sleep 10; echo vc-$((40+1))\r
-wait vc-41 60
-shot vclock
-send ZINE_GDEBUG=1 zine -g /tests/aminet/lister/lister /etc/motd &\r
-send sleep 12; echo ls-$((40+2))\r
-wait ls-42 60
-shot lister
+send ZINE_GDEBUG=1 zine -g /tests/zine/ggfx > /tmp/gx.log 2>&1 &\r
+send sleep 20; grep -v 'post\|event' /tmp/gx.log; echo gx-$((40+1))\r
+wait gx-41 120
+send zine -g /tests/aminet/calci/Calci/Calci; echo calci-rc=$?-$((40+3))\r
+wait -43 60
+send sleep 3; echo cs-$((40+4))\r
+wait cs-44 30
+send gcontest keys 01 81 02 82 5e de 03 83 44 c4\r
+send sleep 2; echo cs-$((40+5))\r
+wait cs-45 30
+shot calc1
+send gcontest keys 46 c6 01 81 05 85\r
+send sleep 2; echo cs-$((40+6))\r
+wait cs-46 30
+shot calc2

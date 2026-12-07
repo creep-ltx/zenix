@@ -54,6 +54,11 @@ typedef signed char s8;
 #define WD_WLayer 124
 #define WD_IFont 128
 #define WD_SIZEOF 136
+#define WD_NextWindow 0
+#define SC_FirstWindow 4
+#define IB_ActiveWindow 52                 /* IntuitionBase */
+#define IB_ActiveScreen 56
+#define IB_FirstScreen 60
 #define SC_Width 12
 #define SC_Height 14
 #define SC_Flags 20
@@ -367,6 +372,7 @@ u32 c_Output(void);
 
 /* gintui.c */
 void gx_intui_init(void);
+void gx_intui_opened(void);             /* the public screen made at the first OpenLibrary("intuition.library") */
 void gx_pump(void);                     /* the display's events into IDCMP messages; changed canvases shown */
 int gx_dpy_port(void);                  /* the display's port, or -1 */
 void gx_flush_all(void);
@@ -392,5 +398,6 @@ u32 c_InitResident(const u8 *rt, u32 seg);
 const u8 *zr_romtag(u32 seg);                 /* the first RomTag in a segment list, or 0 */
 void zx_CacheClearU(void);
 
+u32 gx_key_seen(u32 code, u32 qual, u8 *b);   /* gintui.c: the desktop's characters for a key it sent */
 u32 gx_libcall(u32 fn, u32 a6, u32 d0, u32 a0, u32 d1, u32 a1);    /* a library's code called as exec calls it */
 void gx_jumptable(u8 *base, u32 slots, const u16 *lvo, void (*const *fn)(void), u32 n);

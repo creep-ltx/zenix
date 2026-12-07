@@ -403,11 +403,24 @@ u32 g_AddTask(u8 *t, u32 pc, u32 finalpc)
 
 /* a task ends (RemTask, its code returned, Exit in a process that is not the main one): off every list, its memory
  * (the stack we made, its tc_MemEntry lists) freed, the CPU to another. The main task's end ends the guest. */
+static int main_gone;                   /* the main task ended while others lived (14.5, review 5): its return code */
+static u32 main_rc;
+static int others(void)
+{
+    return ((struct zlist *)READY)->head->succ || ((struct zlist *)(G.exec + ZO_ExecBase_TaskWait))->head->succ;
+}
 void gx_task_done(u32 rc)
 {
     u8 *t = THIS;
-    if (t == G.main)
+    if (t == G.main && !others())
         gx_exit(rc);
+    if (t == G.main) {                  /* a detached task lives on: the guest ends with the last one, and the shell
+                                         * that started it gets its prompt back (zine ends) */
+        extern int gx_zine_pid;
+        main_gone = 1, main_rc = rc;
+        if (gx_zine_pid > 0)
+            sys_killsig(gx_zine_pid, SIGUSR1);
+    }
     struct gt *g = gt_of(t);
     P8(t, ZO_Task_tc_State) = TS_REMOVED;
     struct zlist *me = (struct zlist *)(t + ZO_Task_tc_MemEntry);
@@ -426,6 +439,8 @@ void gx_task_done(u32 rc)
         fold_breaks();
         if ((n = (u8 *)c_RemHead(READY)))
             break;
+        if (main_gone && !others())
+            gx_exit(main_rc);
         gx_idle();
     }
     if (stk)
@@ -616,3 +631,41 @@ void g_ReleaseSemaphore(u8 *s)
 void g_CacheClearU(void) { sys3(103, 2, 0, 0); }
 void zx_CacheClearU(void) { g_CacheClearU(); }    /* (bres.c's MakeFunctions) */
 u32 g_CacheControl(u32 bits, u32 mask) { (void)bits, (void)mask; sys3(103, 2, 0, 0); return 0; }
+
+/* AllocEntry(memList a0) (-222): a new MemList (the node copied) whose entries hold the memory each one asks for; if
+ * one fails, everything is given back and the answer is that entry's requirements with bit 31 set (the autodoc);
+ * FreeEntry(memList a0) (-228): each entry's memory and the list itself */
+u32 g_AllocEntry(const u8 *ml)
+{
+    if (!ml)
+        return 0x80000000u;
+    u32 n = P16(ml, ZO_MemList_ml_NumEntries);
+    u8 *nl = (u8 *)gx_alloc(ZO_MemList_ml_ME + n * 8, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!nl)
+        return 0x80000000u | MEMF_PUBLIC;
+    memcpy(nl, ml, ZO_MemList_ml_ME);
+    for (u32 i = 0; i < n; i++) {
+        u32 reqs = P32(ml, ZO_MemList_ml_ME + 8 * i), len = P32(ml, ZO_MemList_ml_ME + 8 * i + 4);
+        u32 m = len ? gx_alloc(len, reqs) : 0;
+        if (len && !m) {
+            for (u32 k = 0; k < i; k++)
+                if (P32(nl, ZO_MemList_ml_ME + 8 * k + 4))
+                    zx_FreeMem(P32(nl, ZO_MemList_ml_ME + 8 * k), P32(nl, ZO_MemList_ml_ME + 8 * k + 4));
+            zx_FreeMem((u32)nl, ZO_MemList_ml_ME + n * 8);
+            return 0x80000000u | reqs;
+        }
+        P32(nl, ZO_MemList_ml_ME + 8 * i) = m;
+        P32(nl, ZO_MemList_ml_ME + 8 * i + 4) = len;
+    }
+    return (u32)nl;
+}
+void g_FreeEntry(u8 *ml)
+{
+    if (!ml)
+        return;
+    u32 n = P16(ml, ZO_MemList_ml_NumEntries);
+    for (u32 i = 0; i < n; i++)
+        if (P32(ml, ZO_MemList_ml_ME + 8 * i) && P32(ml, ZO_MemList_ml_ME + 8 * i + 4))
+            zx_FreeMem(P32(ml, ZO_MemList_ml_ME + 8 * i), P32(ml, ZO_MemList_ml_ME + 8 * i + 4));
+    zx_FreeMem((u32)ml, ZO_MemList_ml_ME + n * 8);
+}

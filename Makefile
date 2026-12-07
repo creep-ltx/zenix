@@ -1504,13 +1504,13 @@ $(BUILD)/zine.uo: user/zine.c $(ZINEH) user/pw.h user/libz.h user/usys.h | $(BUI
 ZINECMD := $(BUILD)/zine.uo $(BUILD)/pw.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
 $(BUILD)/zine.uelf: $(ZINECMD) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZINECMD) $(BUILD)/libz.uo $(LIBGCC) -o $@
-ZBLOBOBJS := $(BUILD)/zb-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
+ZBLOBOBJS := $(BUILD)/zb-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
 $(BUILD)/zb-blobs.o: user/zine/blobs.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) $< -o $@
 # the blob writes low memory (the vectors at 0, ExecBase at 0x800): addresses near 0 are not null pointers to it
 ZBFLAGS := -Os -fno-delete-null-pointer-checks --param=min-pagesize=0
 # bargs.c (shared with the guest, D57 13.3) reaches the take-over session's fields directly; bdraw.c has no layers there (14.3)
-$(BUILD)/zb-bargs.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-bres.o: ZBFLAGS += -DZINE_BLOB
+$(BUILD)/zb-bargs.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o: ZBFLAGS += -DZINE_BLOB
 $(BUILD)/zb-%.o: user/zine/%.c $(ZINEH) | $(BUILD)
 	$(CC) $(UCFLAGS) $(ZBFLAGS) -c $< -o $@
 # the math libraries on the FPU when there is one (16.13): the soft-float calls wrapped (bfpu.S)
@@ -1568,7 +1568,7 @@ $(BUILD)/%.card: $(BUILD)/%.cardelf tools/mkzexe.py tools/mkcarddrv.py tools/che
 	tools/mkzexe.py $< $@.zx
 	python3 tools/mkcarddrv.py $@.zx $@ $<
 # the trace build (tests only, /tests/zine/trace.blob): every library call named on the serial port
-ZTBLOBOBJS := $(BUILD)/zt-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
+ZTBLOBOBJS := $(BUILD)/zt-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
 $(BUILD)/zt-blobs.o: user/zine/blobs.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) -DZINE_TRACE $< -o $@
 $(BUILD)/zine-trace.elf: $(ZTBLOBOBJS) link/user.ld
@@ -1616,7 +1616,7 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
 GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gstub.o \
              $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo \
-             $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-bres.uo \
+             $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
              $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
 $(BUILD)/gq-%.uo: user/zine/%.c user/zine/guest.h user/zine/bshare.h $(ZINEH) user/libz.h user/usys.h display/display.h display/proto.h | $(BUILD)
@@ -1630,7 +1630,7 @@ $(BUILD)/guest.zx: $(BUILD)/guest.uelf tools/mkzexe.py tools/check-68020-60.sh
 	tools/mkzexe.py $< $@ $(STACK_DEFAULT)
 # the runtime's own Amiga libraries, loaded on demand (14.4): /lib/zine/libs/NAME.library, each one code hunk built from
 # freestanding C (only exec and dos through their bases), its start and vectors (user/zine/libs/NAME.S, zlib.i)
-GUESTLIBS := icon
+GUESTLIBS := icon locale
 ZLCF := -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall
 $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
@@ -1641,7 +1641,7 @@ $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/libs/z
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/$*-s.o $(BUILD)/zlibs/$*-c.o $(BUILD)/zlibs/$*-lc.o -o $(BUILD)/zlibs/$*.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/$*.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad
+GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
@@ -1650,6 +1650,14 @@ $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/ggad-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/ggad-s.o $(BUILD)/zinetests/ggad-c.o -o $(BUILD)/zinetests/ggad.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/ggad.o $@
+# ggfx (14.8) in C, built as ggad is (its start and lcall from ggadc.S)
+$(BUILD)/zinetests/ggfx: tools/tests/zine/ggfx.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/ggfx.c -o $(BUILD)/zinetests/ggfx-c.o
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/ggfx-c.o
+	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/ggfx-s.o
+	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/ggfx-s.o $(BUILD)/zinetests/ggfx-c.o -o $(BUILD)/zinetests/ggfx.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/ggfx.o $@
 $(BUILD)/zinetests/g%: tools/tests/zine/g%.S tools/tests/zine/gt.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
 	$(CC) $(ASFLAGS) -m68881 -Itools/tests/zine $< -o $(BUILD)/zinetests/g$*.o

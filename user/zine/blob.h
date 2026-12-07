@@ -166,6 +166,7 @@ u32 c_InitResident(const u8 *rt, u32 seg);
 const u8 *zr_romtag(u32 seg);                 /* the first RomTag in a segment list, or 0 */
 void zx_CacheClearU(void);
 
+u32 zk_convert(u16 code, u16 q, u8 *b);   /* bkeys.c: a key-down as the console gives it */
 u32 zb_libcall(u32 fn, u32 a6, u32 d0, u32 a0, u32 d1, u32 a1);    /* blobs.S: d2-d7/a2-a6 kept */
 u32 zb_lib_open(const char *name, u32 version);
 void zb_lib_close(u32 lib);

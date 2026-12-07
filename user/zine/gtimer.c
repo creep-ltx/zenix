@@ -24,6 +24,7 @@
 #define EFREQ 709379u                   /* the PAL E-clock: every machine reports it in this step (13.9) */
 
 u8 *gx_timer;                           /* timer.device's base (guest.c makes it) */
+u8 *gx_console;                         /* console.device's, for RawKeyConvert only */
 #define NPEND 32
 static struct { u8 *io; u32 due; } pend[NPEND];
 
@@ -205,9 +206,17 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         P16(gx_timer, ZO_Library_lib_OpenCnt)++;
         return 0;
     }
+    if (p && !strcmp(p, "console.device") && unit == 0xFFFFFFFFu) {    /* CONU_LIBRARY: RawKeyConvert only (14.5) */
+        extern u8 *gx_console;
+        P32(io, IO_Device) = (u32)gx_console;
+        P32(io, IO_Unit) = 0;
+        P8(io, IO_Error) = 0;
+        return 0;
+    }
     static u8 said;
     if (p && !said++)
-        gx_say("%s is not in guest mode yet (opened as missing)", p);
+        gx_say("%s%s is not in guest mode yet (opened as missing)", p,
+               !strcmp(p, "console.device") ? "'s console windows" : "");
     P8(io, IO_Error) = (u8)IOERR_OPENFAIL;
     return IOERR_OPENFAIL;
 }

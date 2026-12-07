@@ -51,12 +51,13 @@ gx_run:
     moveq   #0,%d1
     sub.l   %a5,%a5
     jmp     (%a1)
-gx_ret:
-    move.l  %d0,%d1
-    bra.s   1f
+gx_ret:                             /* the main task's code returned: the guest ends, or lives on with its other
+                                     * tasks (14.5) */
+    move.l  %d0,-(%sp)
+    jsr     gx_task_done            /* returns only through gx_exit */
 gx_exit:
     move.l  4(%sp),%d1
-1:  move.l  gx_rootsp,%sp
+    move.l  gx_rootsp,%sp
     move.l  %d1,%d0
     movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
@@ -348,7 +349,17 @@ gx_jumptable:
     CF  gs_AndRegionRegion, g_AndRegionRegion, 2, %a0, %a1
     CF  gs_XorRegionRegion, g_XorRegionRegion, 2, %a0, %a1
     CF  gs_GetScreenData, g_GetScreenData, 4, %a0, %d0, %d1, %a1
+    CF  gs_MoveWindowInFrontOf, g_MoveWindowInFrontOf, 2, %a0, %a1
     CF  gs_LoadSeg, g_LoadSeg, 1, %d1
+    CF  gs_AllocEntry, g_AllocEntry, 1, %a0
+    CF  gs_RawKeyConvert, c_RawKeyConvert, 3, %a0, %a1, %d1
+    CF  gs_MapANSI, c_MapANSI, 4, %a0, %d0, %a1, %d1
+    CF  gs_CreateProc, g_CreateProc, 4, %d1, %d2, %d3, %d4
+    CF  gs_AssignLock, g_AssignLock, 2, %d1, %d2
+    CF  gs_AssignPath, g_AssignPath, 2, %d1, %d2
+    CF  gs_AssignAdd, g_AssignAdd, 2, %d1, %d2
+    CF  gs_RemAssignList, g_RemAssignList, 2, %d1, %d2
+    CF  gs_FreeEntry, g_FreeEntry, 1, %a0
     CF  gs_UnLoadSeg, g_UnLoadSeg, 1, %d1
     CF  gs_InstallClipRegion, l_InstallClipRegion, 2, %a0, %a1
     .globl  gs_lnop, gs_ltrue

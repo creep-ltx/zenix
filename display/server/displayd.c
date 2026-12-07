@@ -1865,6 +1865,24 @@ static int req(struct umsg *m)
             w->flags = (u16)((w->flags & ~(WF_MOTION | WF_RMB)) | (a[2] & (WF_MOTION | WF_RMB)));
             return 0;
         }
+        if (a[1] == WS_PLACE || a[1] == WS_STACK) {     /* D57 (c): a guest's MoveWindow, ChangeWindowBox, depth */
+            int s2 = (int)(w - wins);
+            if (w->kind != WK_GUEST)
+                return -EINVAL;
+            if (a[1] == WS_STACK) {
+                if (a[2] > 1)
+                    return -EINVAL;
+                win_stack(s2, (int)a[2]);
+                return 0;
+            }
+            int nx = (s16)(a[2] >> 16), ny = (s16)(a[2] & 0xFFFF);
+            int nw = a[3] ? (int)(a[3] >> 16) : w->iw, nh = a[3] ? (int)(a[3] & 0xFFFF) : w->ih;
+            if (wm_cl >= 0 && cl != wm_cl)
+                ev_wm(EV_WM_SIZE, w->id, 0, 0, nx, ny, nw, nh);
+            else
+                win_place(s2, nx, ny, nw, nh);
+            return 0;
+        }
         if (a[1] == WS_SIZE) {
             if (wm_cl >= 0 && cl != wm_cl)
                 ev_wm(EV_WM_SIZE, w->id, 0, 0, w->fx, w->fy, (int)(a[2] >> 16), (int)(a[2] & 0xFFFF));

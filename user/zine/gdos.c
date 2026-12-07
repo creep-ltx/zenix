@@ -456,8 +456,10 @@ u32 g_Lock(const char *name, s32 mode)
     return lock_new(p, mode);
 }
 
+static void exl_unlock(u32 lk);
 void g_UnLock(u32 lk)
 {
+    exl_unlock(lk);
     if (lk) {
         u8 *l = (u8 *)(lk << 2);
         zx_FreeMem((u32)l, ZO_FileLock_SIZEOF + P32(l, ZO_FileLock_fl_Key));
@@ -751,7 +753,61 @@ u32 g_CreateNewProc(const u32 *tags)
 /* ---- the rest of dos (13.3) ---- */
 static const char *lk_path(u32 lk) { return lk ? (const char *)((lk << 2) + ZO_FileLock_SIZEOF) : "."; }
 
-/* ExNext(lock d1, fib d2) (-108): the directory's next entry after the fib's place (its DiskKey) */
+/* ExNext(lock d1, fib d2) (-108): the directory's names read once, at the first ExNext after Examine, into a list
+ * of the runtime's that the fib's private DiskKey names (14.5, 13.11 finding 29: no rescan per entry); the list goes
+ * at its end, at UnLock, or when a seventeenth is made (the oldest); an unknown key says there are no more */
+#define NEXL 16
+static struct exl { u32 id, lock, n, at, bytes; char *names; } exl[NEXL];
+static u32 exl_ids;
+static void exl_free(struct exl *x)
+{
+    if (x->names)
+        zx_FreeMem((u32)x->names, x->bytes);
+    memset(x, 0, sizeof *x);
+}
+static struct exl *exl_read(u32 lk, const char *dir)
+{
+    int fd = sys_open(dir, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    struct udirent d;
+    u32 n = 0, bytes = 0;
+    while (sys_readdir(fd, &d) > 0)
+        if (strcmp(d.name, ".") && strcmp(d.name, ".."))
+            n++, bytes += strlen(d.name) + 1;
+    struct exl *x = &exl[0];
+    for (int i = 0; i < NEXL; i++)      /* a free slot, else the oldest */
+        if (!exl[i].id || exl[i].id < x->id)
+            x = &exl[i];
+    if (x->id)
+        exl_free(x);
+    char *b = (char *)gx_alloc(bytes + 1, MEMF_PUBLIC);
+    sys_close(fd);
+    fd = b ? sys_open(dir, O_RDONLY) : -1;     /* (read again from its start) */
+    if (fd < 0) {
+        if (b)
+            zx_FreeMem((u32)b, bytes + 1);
+        return 0;
+    }
+    u32 k = 0, m = 0;
+    while (sys_readdir(fd, &d) > 0 && m < n)
+        if (strcmp(d.name, ".") && strcmp(d.name, "..")) {
+            u32 l = strlen(d.name) + 1;
+            if (k + l > bytes)
+                break;                  /* (the folder grew meanwhile: the names it had) */
+            memcpy(b + k, d.name, l);
+            k += l, m++;
+        }
+    sys_close(fd);
+    *x = (struct exl){ ++exl_ids, lk, m, 0, bytes + 1, b };
+    return x;
+}
+static void exl_unlock(u32 lk)
+{
+    for (int i = 0; i < NEXL; i++)
+        if (exl[i].id && exl[i].lock == lk)
+            exl_free(&exl[i]);
+}
 u32 g_ExNext(u32 lk, u8 *fib)
 {
     const char *dir = lk_path(lk);
@@ -759,35 +815,34 @@ u32 g_ExNext(u32 lk, u8 *fib)
         ioerr(ERROR_OBJECT_NOT_FOUND);
         return 0;
     }
-    int fd = sys_open(dir, O_RDONLY);
-    if (fd < 0) {
+    u32 key = P32(fib, ZO_FileInfoBlock_fib_DiskKey);
+    struct exl *x = 0;
+    for (int i = 0; key && i < NEXL && !x; i++)
+        if (exl[i].id == key && exl[i].lock == lk)
+            x = &exl[i];
+    if (!key && !(x = exl_read(lk, dir))) {
         ioerr(ERROR_OBJECT_WRONG_TYPE);
         return 0;
     }
-    struct udirent d;
-    u32 want = P32(fib, ZO_FileInfoBlock_fib_DiskKey), k = 0;
-    int got = 0;
-    while (sys_readdir(fd, &d) > 0) {
-        if (!strcmp(d.name, ".") || !strcmp(d.name, ".."))
-            continue;
-        if (k++ == want) {
-            got = 1;
-            break;
-        }
-    }
-    sys_close(fd);
-    if (!got) {
+    if (!x || x->at >= x->n) {
+        if (x)
+            exl_free(x);
+        P32(fib, ZO_FileInfoBlock_fib_DiskKey) = 0xFFFFFFFFu;     /* (another ExNext: no more, not a new reading) */
         ioerr(232);                     /* ERROR_NO_MORE_ENTRIES */
         return 0;
     }
+    const char *nm = x->names;
+    for (u32 i = 0; i < x->at; i++)
+        nm += strlen(nm) + 1;
+    x->at++;
+    P32(fib, ZO_FileInfoBlock_fib_DiskKey) = x->id;
     char p[PMAX];
     struct ustat st;
-    snprintf(p, sizeof p, "%s/%s", dir, d.name);
+    snprintf(p, sizeof p, "%s/%s", dir, nm);
     if (sys_lstat(p, &st) < 0)
         memset(&st, 0, sizeof st);
     fib_fill(fib, &st);
-    fib_name(fib, d.name);
-    P32(fib, ZO_FileInfoBlock_fib_DiskKey) = want + 1;
+    fib_name(fib, nm);
     return 1;
 }
 /* ExamineFH(fh d1, fib d2) (-390) */
@@ -941,19 +996,30 @@ static int lvar_at(const char *n)
     return -1;
 }
 /* GetVar(name d1, buffer d2, size d3, flags d4) (-906): the length, -1 when there is none */
+/* GetVar(name d1, buffer d2, size d3, flags d4) (-906): the autodoc's rule (14.5, 13.11 finding 11): the value up to
+ * its first newline (all of it with GVF_BINARY_VAR), cut to the buffer, 0-ended (not with GVF_DONT_NULL_TERM); the
+ * answer the characters put in the buffer, IoErr the variable's whole size; -1 and ERROR_OBJECT_NOT_FOUND (205) when
+ * there is none, ERROR_BAD_NUMBER (115) for a size of 0 */
+static s32 var_out(const char *v, u32 len, char *buf, s32 size, u32 fl)
+{
+    u32 n = 0;
+    while (n < len && (n < (u32)size - 1 || ((fl & 0x800) && n < (u32)size)) && ((fl & 0x400) || v[n] != '\n'))
+        n++;
+    memcpy(buf, v, n);
+    if (!(fl & 0x800))
+        buf[n] = 0;
+    ioerr(len);
+    return (s32)n;
+}
 s32 g_GetVar(const char *name, char *buf, s32 size, u32 fl)
 {
     if (!name || !buf || size < 1) {
-        ioerr(205);
+        ioerr(name && buf ? 115 : 205);
         return -1;
     }
     int i = (fl & GVF_GLOBAL_ONLY) ? -1 : lvar_at(name);
-    if (i >= 0) {
-        u32 n = lvar[i].len < (u32)size - 1 ? lvar[i].len : (u32)size - 1;
-        memcpy(buf, lvar[i].val, n);
-        buf[n] = 0;
-        return (s32)n;
-    }
+    if (i >= 0)
+        return var_out(lvar[i].val, lvar[i].len, buf, size, fl);
     if (fl & GVF_LOCAL_ONLY) {
         ioerr(205);
         return -1;
@@ -961,18 +1027,26 @@ s32 g_GetVar(const char *name, char *buf, s32 size, u32 fl)
     char p[PMAX], a[PMAX];
     snprintf(a, sizeof a, "ENV:%s", name);
     int fd = gx_path(a, p, sizeof p) >= 0 ? sys_open(p, O_RDONLY) : -1;
-    if (fd < 0) {
+    struct ustat st;
+    if (fd < 0 || sys_fstat(fd, &st) < 0) {
+        if (fd >= 0)
+            sys_close(fd);
         ioerr(205);
         return -1;
     }
-    int r = sys_read(fd, buf, (u32)size - 1);
+    u32 len = st.size > 65536 ? 65536 : st.size;
+    char *v = (char *)gx_alloc(len + 1, MEMF_PUBLIC);
+    int r = v ? sys_read(fd, v, len) : -1;
     sys_close(fd);
-    if (r < 0)
-        r = 0;
-    if (!(fl & 0x400) && r > 0 && buf[r - 1] == '\n')     /* GVF_BINARY_VAR 0x400 keeps the newline */
-        r--;
-    buf[r] = 0;
-    return r;
+    if (r < 0) {
+        if (v)
+            zx_FreeMem((u32)v, len + 1);
+        ioerr(v ? 205 : 103);
+        return -1;
+    }
+    s32 n = var_out(v, (u32)r, buf, size, fl);
+    zx_FreeMem((u32)v, len + 1);
+    return n;
 }
 /* SetVar(name d1, buffer d2, size d3, flags d4) (-900): a local one in memory, else ENV:'s file */
 u32 g_SetVar(const char *name, const char *buf, s32 size, u32 fl)
@@ -1198,4 +1272,93 @@ s32 g_StrToLong(const char *s, s32 *v)
     if (v)
         *v = neg ? -x : x;
     return (s32)(p - s);
+}
+
+/* CreateProc(name d1, pri d2, seglist d3, stack d4) (-138): a process running the segment list (its first segment's
+ * code), as CreateNewProc; the answer is its MsgPort (the autodoc), 0 when it cannot be made */
+u32 g_CreateProc(const char *name, s32 pri, u32 seg, u32 stack)
+{
+    u32 tags[] = { 0x800003E8u + 1, seg, 0x800003E8u + 12, (u32)(name ? name : "New Process"), 0x800003E8u + 13,
+                   (u32)pri, 0x800003E8u + 11, stack, 0 };
+    u32 pr = g_CreateNewProc(tags);
+    return pr ? pr + ZO_Process_pr_MsgPort : 0;
+}
+
+/* ---- Assign (14.5): AssignLock (-612), AssignLate (-618), AssignPath (-624), AssignAdd (-630), RemAssignList (-636):
+ * the guest's assign table, for this run only; a lock given becomes the assign's (it is unlocked here: the assign
+ * holds the path); a path is taken as it is now (no late binding: names are paths here) ---- */
+static int as_name(const char *in, char *out)
+{
+    u32 n = in ? strlen(in) : 0;
+    if (n && in[n - 1] == ':')
+        n--;
+    if (!n || n >= 32) {
+        ioerr(ERROR_OBJECT_NOT_FOUND);
+        return -1;
+    }
+    memcpy(out, in, n);
+    out[n] = 0;
+    return 0;
+}
+static int as_find(const char *name)
+{
+    for (int i = 0; i < NASSIGN; i++)
+        if (as[i].name[0] && strlen(as[i].name) == strlen(name) && ieq(as[i].name, name, strlen(name)))
+            return i;
+    return -1;
+}
+u32 g_AssignLock(const char *name, u32 lk)
+{
+    char n[32];
+    if (as_name(name, n) < 0)
+        return 0;
+    if (!lk) {                          /* the assign removed */
+        int i = as_find(n);
+        if (i >= 0)
+            memset(&as[i], 0, sizeof as[i]);
+        return 1;
+    }
+    assign(n, lk_path(lk), 0);
+    g_UnLock(lk);
+    return as_find(n) >= 0;
+}
+u32 g_AssignPath(const char *name, const char *path)
+{
+    char n[32], p[PMAX];
+    if (as_name(name, n) < 0 || !path || gx_path(path, p, sizeof p) < 0)
+        return 0;
+    assign(n, p, 0);
+    return as_find(n) >= 0;
+}
+u32 g_AssignAdd(const char *name, u32 lk)
+{
+    char n[32];
+    int i;
+    if (as_name(name, n) < 0 || !lk || (i = as_find(n)) < 0)
+        return 0;
+    for (int k = 1; k < 3; k++)
+        if (!as[i].dir[k][0]) {
+            snprintf(as[i].dir[k], PMAX, "%s", lk_path(lk));
+            g_UnLock(lk);
+            return 1;
+        }
+    gx_say("assign %s: at most 3 folders", n);
+    return 0;
+}
+u32 g_RemAssignList(const char *name, u32 lk)
+{
+    char n[32];
+    int i;
+    if (as_name(name, n) < 0 || !lk || (i = as_find(n)) < 0)
+        return 0;
+    for (int k = 0; k < 3; k++)
+        if (as[i].dir[k][0] && !strcmp(as[i].dir[k], lk_path(lk))) {
+            for (int j = k; j < 2; j++)
+                memcpy(as[i].dir[j], as[i].dir[j + 1], PMAX);
+            as[i].dir[2][0] = 0;
+            if (!as[i].dir[0][0])
+                memset(&as[i], 0, sizeof as[i]);
+            return 1;
+        }
+    return 0;
 }

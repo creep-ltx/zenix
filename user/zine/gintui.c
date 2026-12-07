@@ -33,11 +33,14 @@ static int nearest(const u16 *pal, int n, u16 want)
     return best;
 }
 
+static int quiet;
 static int display(void)
 {
     if (dpy_ok)
         return 0;
     int r = dpy_open(G.name);
+    if (r < 0 && quiet)
+        return r;
     if (r < 0) {
         gx_say("the desktop: %s", zwhy(r == -ECONNREFUSED ? "no display service" : "cannot be opened"));
         return r;
@@ -94,10 +97,22 @@ u32 g_LockPubScreen(const char *name)
         P32(d, 18) = 1;                 /* DRIF_NEWLOOK */
         pubscr = s;
         dri = d;
+        /* IntuitionBase's fields programs read directly (review 11): the screen list is the public screen */
+        P32(G.intui, IB_FirstScreen) = P32(G.intui, IB_ActiveScreen) = (u32)s;
     }
     return (u32)pubscr;
 }
 void g_UnlockPubScreen(const char *name, u32 s) { (void)name, (void)s; }
+/* at the first OpenLibrary of intuition: the public screen in IntuitionBase before the program looks (Calci reads
+ * ActiveScreen first); nothing said when there is no desktop (a program that never opens a window) */
+void gx_intui_opened(void)
+{
+    if (pubscr)
+        return;
+    quiet = 1;
+    g_LockPubScreen(0);
+    quiet = 0;
+}
 /* GetScreenData(buffer a0, size d0, type d1, screen a1) (-426): a copy of the public screen's structure, at most the
  * size asked (the Workbench's, or a "custom" screen that is the public one) */
 u32 g_GetScreenData(u8 *buf, u32 size, u32 type, u8 *scr)
@@ -465,6 +480,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         P32(g->ilayer, 40) = (u32)w;
         P32(w, WD_RPort) = (u32)g->irp;
         P32(w, WD_BorderRPort) = (u32)rp;
+        P32(w, WD_WLayer) = (u32)g->ilayer; /* the inner layer, as RPort's (review 10) */
     }
     if (canvas(g, W, H) < 0) {
         zx_FreeMem((u32)m, WIN_BYTES);
@@ -499,6 +515,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         P32(w, WD_UserPort) = (u32)g->port;
     }
     P32(w, WD_IDCMPFlags) = idcmp;
+    P32(w, WD_NextWindow) = P32(s, SC_FirstWindow);    /* the screen's window list (review 11) */
+    P32(s, SC_FirstWindow) = (u32)w;
     if (getenv("ZINE_GDEBUG"))          /* (the tests: where and how big, 14.8) */
         gx_say("window %d at %d,%d size %d x %d%s", id, d.x, d.y, W, H, fl & WFLG_GIMMEZEROZERO ? " (GZZ)" : "");
     frame(g);
@@ -568,6 +586,13 @@ void g_CloseWindow(u8 *w)
         return;
     if (g->id)
         dpy_destroy(g->id);
+    for (u32 *l = pubscr ? (u32 *)(pubscr + SC_FirstWindow) : 0; l && *l; l = (u32 *)(*l + WD_NextWindow))
+        if (*l == (u32)w) {             /* off the screen's window list */
+            *l = P32(w, WD_NextWindow);
+            break;
+        }
+    if (P32(G.intui, IB_ActiveWindow) == (u32)w)
+        P32(G.intui, IB_ActiveWindow) = 0;
     u8 *port = (u8 *)P32(w, WD_UserPort);
     if (port) {                         /* its messages not yet taken go with it */
         struct zlist *l = (struct zlist *)(port + ZO_MsgPort_mp_MsgList);
@@ -636,11 +661,16 @@ void g_SizeWindow(u8 *w, s32 dx, s32 dy)
     if (g && g->id)
         dpy_resize(g->id, g->cw + dx, g->ch + dy);
 }
+/* ChangeWindowBox(window a0, left d0, top d1, width d2, height d3) (V36): place and size in one request (14.2,
+ * review 6); an older desktop without WS_PLACE: the size only */
 void g_ChangeWindowBox(u8 *w, s32 x, s32 y, s32 W, s32 H)
 {
-    (void)x, (void)y;
     struct gw *g = gx_gw_of(w);
-    if (g && g->id)
+    if (!g || !g->id)
+        return;
+    if (W < 1 || H < 1 || W > 4095 || H > 4095)
+        return;
+    if (dpy_call(DPY_WIN_SET, (u32)g->id, WS_PLACE, (u32)(u16)(s16)x << 16 | (u16)(s16)y, (u32)W << 16 | (u32)H) < 0)
         dpy_resize(g->id, W, H);
 }
 void g_CurrentTime(u32 *s, u32 *us)
@@ -777,12 +807,25 @@ void g_ReportMouse(u32 on, u8 *w)       /* ReportMouse(flag d0, window a0) (-234
     u32 f = (on ? WF_MOTION : 0) | (P32(w, WD_Flags) & WFLG_RMBTRAP ? WF_RMB : 0);
     dpy_call(DPY_WIN_SET, (u32)g->id, WS_FLAGS, f, 0);
 }
+/* MoveWindow(window a0, dx d0, dy d1) (-168): asked of the desktop (WS_PLACE; the window manager decides), the
+ * window's place and IDCMP_CHANGEWINDOW when it comes (EV_MOVED); WindowToFront/Back (-312/-306) and
+ * MoveWindowInFrontOf (-480, as to the front) by WS_STACK, the focus kept (14.2) */
 void g_MoveWindow(u8 *w, s32 dx, s32 dy)
 {
-    (void)w, (void)dx, (void)dy;        /* the desktop places windows (zdesk); a program's own move: step (c) */
+    struct gw *g = gx_gw_of(w);
+    if (g && g->id && (dx || dy))
+        dpy_call(DPY_WIN_SET, (u32)g->id, WS_PLACE,
+                 (u32)(u16)(s16)(S16(w, WD_LeftEdge) + (s16)dx) << 16 | (u16)(s16)(S16(w, WD_TopEdge) + (s16)dy), 0);
 }
-void g_WindowToFront(u8 *w) { (void)w; }
-void g_WindowToBack(u8 *w) { (void)w; }
+static void stack(u8 *w, u32 back)
+{
+    struct gw *g = gx_gw_of(w);
+    if (g && g->id)
+        dpy_call(DPY_WIN_SET, (u32)g->id, WS_STACK, back, 0);
+}
+void g_WindowToFront(u8 *w) { stack(w, 0); }
+void g_WindowToBack(u8 *w) { stack(w, 1); }
+void g_MoveWindowInFrontOf(u8 *w, u8 *behind) { (void)behind; stack(w, 0); }
 void g_SetPointer(u8 *w, u16 *d, s32 h, s32 wd, s32 x, s32 y) { (void)w, (void)d, (void)h, (void)wd, (void)x, (void)y; }
 void g_ClearPointer(u8 *w) { (void)w; }
 /* AllocRemember(rememberKey a0, size d0, flags d1) (-396), FreeRemember(rememberKey a0, reallyForget d0) (-408):
@@ -910,6 +953,35 @@ static int frame_call(struct gw *g, int part)
     return r;
 }
 
+/* the desktop's characters for the last keys (RawKeyConvert, MapRawKey: 14.5): its keymap, not the USA one */
+static struct { u8 code; u16 qual; u8 n, ch[4]; } seen[16];
+static u8 seen_at;
+static void key_seen(const struct dpyev *e)
+{
+    if (e->code & 0x80)
+        return;
+    u8 n = 0, b[4];
+    u32 c = e->ch[0];
+    if (c >= 0xC2 && c <= 0xC3 && (e->ch[1] & 0xC0) == 0x80)    /* Latin-1 from UTF-8 */
+        b[n++] = (u8)((c & 0x1F) << 6 | (e->ch[1] & 0x3F));
+    else if (c && c < 0x80)
+        b[n++] = (u8)c;
+    if (!n)
+        return;                         /* (a key without a character: the console's sequence, bkeys.c) */
+    seen[seen_at].code = (u8)e->code, seen[seen_at].qual = (u16)(e->qual & 0x3F), seen[seen_at].n = n;
+    memcpy(seen[seen_at].ch, b, n);
+    seen_at = (u8)((seen_at + 1) % 16);
+}
+u32 gx_key_seen(u32 code, u32 qual, u8 *b)
+{
+    for (int i = 0; i < 16; i++)
+        if (seen[i].n && seen[i].code == code && seen[i].qual == (qual & 0x3F)) {
+            memcpy(b, seen[i].ch, seen[i].n);
+            return seen[i].n;
+        }
+    return 0;
+}
+
 struct gw *gx_modal;                    /* a requester's window: the others get no input meanwhile (greq.c) */
 static void event(const struct dpyev *e)
 {
@@ -932,6 +1004,7 @@ static void event(const struct dpyev *e)
     switch (e->type) {
     case EV_KEY: {
         u32 code = e->code, ch = e->ch[0];
+        key_seen(e);
         if (ch >= 0xC2 && ch <= 0xC3 && (e->ch[1] & 0xC0) == 0x80)   /* a Latin-1 character in UTF-8 */
             ch = (ch & 0x1F) << 6 | (e->ch[1] & 0x3F);
         else if (ch >= 0x80)
@@ -1026,10 +1099,13 @@ static void event(const struct dpyev *e)
         dirty(g, e->x, e->y, e->x + e->w, e->y + e->h);
         break;
     case EV_FOCUS:
-        if (e->arg)
+        if (e->arg) {
             P32(w, WD_Flags) |= WFLG_WINDOWACTIVE;
-        else {
+            P32(G.intui, IB_ActiveWindow) = (u32)w;
+        } else {
             P32(w, WD_Flags) &= ~WFLG_WINDOWACTIVE;
+            if (P32(G.intui, IB_ActiveWindow) == (u32)w)
+                P32(G.intui, IB_ActiveWindow) = 0;
             gx_gad_end(g);
             g->press = 0;
         }
