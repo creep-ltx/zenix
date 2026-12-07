@@ -919,14 +919,31 @@ No kernel change and no new system call: the kernel's size stays the same (CLAUD
   as now.
 - **`EV_MENU`'s `arg`**: the item in its low byte (as now for every item below 256) and the sub-item + 1 in its high
   byte (0: the item itself). `DPY_WM_MENUPICK`'s a[2] carries it unchanged (it allowed 0-0xFFFF already).
-- **`DPY_WIN_SET` what `WS_FRAME` 3**, a[2] a part: a click on a frame the client draws itself (only `WK_GUEST`;
-  -EINVAL else or for another part). `FP_TITLE`: exactly what a press on a server-drawn title bar does (to the
-  manager as `EV_WM_FRAME`, which answers with `DPY_WM_DRAG`; without a manager the server's own drag), while the
-  left button is held; let go already, the drag ends where it was let go (the existing `fpress` rule). **`FP_DEPTH`
-  7** (a new frame part, only from `WS_FRAME`): the window to the front, or to the back if it is already the front
-  window of its layer; to the manager as `EV_WM_FRAME`, or done by the server without one.
-- **`DPY_WM_STACK`'s a[1] 2** (`STACK_DEPTH`): "to the back if it is the front window of its layer, else to the
-  front" (zdesk's answer to `FP_DEPTH`; the server knows the order, zdesk does not).
+- **The grammar** (review 15): `menus := menu {"\n" menu}`, `menu := [1] title {"\t" item}`, `item := {flag} label
+  [5 key] {6 {flag} label [5 key]}`, `flag := 1 | 2 | 3 | 4`; a label or key holds no byte below 32 (the runtime
+  turns those of a program's labels into blanks). A text over 4096 bytes is cut by the runtime after the last whole
+  item that fits, said once on its error output; an older displayd (-EINVAL above 512) gets the text cut at 512 the
+  same way (review 5).
+- **`DPY_WIN_SET` what `WS_FRAME` 3**, a[2] a part: a press on a frame the client draws itself, only for a
+  `WK_GUEST` window that holds the left button (`grab_w` is that window and the button is down; -EINVAL else, and
+  for a part other than these; review 1). `FP_TITLE` or `FP_SIZE`: exactly what a press on a server-drawn title bar
+  or size corner does (`fpress` set from the pointer now, to the manager as `EV_WM_FRAME`, which answers with
+  `DPY_WM_DRAG`; without a manager the server's own drag); the server forgets the client's grab (`grab_w`), so the
+  release goes to the drag and never to the client, which forgets its press when the call answers 0 (review 2).
+  **`FP_DEPTH` 7** (a part only `WS_FRAME` uses, never sent in `EV_WM_FRAME`): the server itself puts the window to
+  the back if it is the front *shown* window of its layer, else to the front; the focus does not change (Intuition's
+  rule; review 8).
+- **`DPY_WIN_SET` what `WS_FLAGS` 4**, a[2] the window's `WF_*` flags from now on (review 9): `WF_MOTION` as at
+  `DPY_WIN_NEW` (`ReportMouse`, `WFLG_REPORTMOUSE` changed by `ModifyIDCMP`), and **`WF_RMB` 2**: the window's
+  program takes the right button, so a right press on its inside is not given to the manager (`EV_WM_CLICK` with
+  code 2 is not sent; zdesk's menus stay on the bar for that window): `WFLG_RMBTRAP` (review 7). Also allowed in
+  `struct dpywin`'s `flags` at `DPY_WIN_NEW`.
+- **`EV_MOVED` 11**, to the client of a `WK_GUEST` window whose frame's place changed (a drag, zdesk's keys, a
+  workspace): x, y the new place of its top left (review 3). Only guest windows get it, so no older client sees a new
+  event.
+- **No version bump**: `DPY_VERSION` stays 1. A guest on an older displayd gets -EINVAL for `WS_FRAME`/`WS_FLAGS`
+  (no drag, no depth gadget: said once) and the 512-byte cut; zdesk and displayd ship together in one package
+  (review 5).
 
 **ZINE's interface files**: none; the guest runtime's own structures are internal.
 
@@ -981,13 +998,15 @@ and frame drawing by the runtime adds its exact rectangle the same way.
 
 ### 13.5 zdesk and displayd (D2)
 
-- **displayd**: `WS_FRAME` (with the `fpress` record, so `DPY_WM_DRAG` follows the press), `FP_DEPTH`, `STACK_DEPTH`,
-  the menus' limit 4096. About 300 bytes.
+- **displayd**: `WS_FRAME` (the button and the grab checked, `fpress` set, the grab dropped), `FP_DEPTH`, `WS_FLAGS`
+  with `WF_RMB`, `EV_MOVED`, the menus' limit 4096. About 400 bytes.
 - **zdesk**: the menus' text parsed with the new bytes: a check mark (drawn from fills, no font glyph needed), a dim
   disabled item that the highlight skips, a separator line, the shortcut right-aligned, a "»" mark on an item with
   sub-items and a second menu window beside it when the highlight is on that item (the pointer moves into it; the
-  keyboard's Right and Left enter and leave it); the pick sends the item and the sub-item; `FP_DEPTH` -> `DPY_WM_STACK`
-  `STACK_DEPTH`. About 1.5 KB. zdesk's buffer for the active window's menus grows to 4 KB (bss).
+  keyboard's Right and Left enter and leave it); the sub-menu is a second `WK_BAR` window whose events are put in screen
+  coordinates as the menu's are (with the right button held every pointer event comes to the bar's window anyway); up
+  to 63 items a menu (Intuition's most), as many as fit on the screen shown, labels cut on a whole UTF-8 character;
+  the pick sends the item and the sub-item. About 1.5 KB. zdesk's buffer for the active window's menus grows to 4 KB (bss).
 
 ### 13.6 Memory and size (*proposed*, measured at the build)
 
@@ -1022,6 +1041,31 @@ before. mmu-test and dpy-mmu-test must pass unchanged, and part `m` of the test 
   moved; `CHANGEWINDOW`) and sent behind a terminal by its depth gadget (pixels); `INTUITICKS` counted while active.
   The screenshots checked by pixels as in step (a), and copied true-size to the partner's folder.
 - The regression list of the step (a) report, plus `zdesk-test`, `dpy-test`, `dpy-mmu-test` for D2.
+
+### 13.9 The review (2026-12-07), and what was done with each finding
+
+One independent review of 13.1-13.8 (a model of the sonnet class, given the note and the code). Taken into the text
+above where marked; the rest:
+
+| Finding | Done |
+|---|---|
+| 1, 2: `WS_FRAME` after the release starts an endless drag; the client's grab stays | the button and the grab are checked, the grab dropped, the client forgets its press (13.2) |
+| 3: no event for a move | `EV_MOVED` 11, only to guest windows (13.2) |
+| 4: the bases and tables for the new libraries | guest.c gets a base with a jump table for gadtools, utility, the six math libraries and `timer.device` (a device base: `BeginIO`, `AbortIO` and the base calls), and exec's device calls in its table; `OpenLibrary` finds them by name |
+| 5: the limit, older servers, a version | the grammar and the cut at a whole item; no version bump, the fallbacks stated (13.2) |
+| 6: 32 items, sub-menus with the right button held | 63 items, cut at the screen; the sub-menu a second window in screen coordinates (13.5) |
+| 7: the right button and `RMBTRAP` | `WF_RMB` (13.2) |
+| 8: `FP_DEPTH` with hidden windows, focus, `STACK_DEPTH`'s meaning | done by the server on shown windows, the focus kept; `STACK_DEPTH` withdrawn (never used) |
+| 9: `ReportMouse` later | `WS_FLAGS` (13.2) |
+| 10: timer clock and rules | one clock: the wall time read once at the start plus the 100 Hz ticks since (`IM_Seconds/Micros`, `GetSysTime`, `TR_GETSYSTIME`, `WAITUNTIL` all from it; 10 ms resolution, said in the notes); `ReadEClock` from `hrtime` widened to 64 bits at every look (the runtime looks at least each idle wake, far under its 1.7-hour wrap); `CmpTime`'s sign as the autodoc's (+1 when dest is less); `CheckIO`, `AbortIO` (`IOERR_ABORTED` -2, the request replied), `WaitIO` taking the reply off its port; due requests are replied also from `GetMsg`, `SetSignal` and `CheckIO` (a polling program); the E-clock frequency stays PAL's (709,379) on every machine in this step (said) |
+| 11: `EasyRequest` modal | while a requester is open the guest's other windows' input is dropped; it is centred on its window, the pump and the other windows' showing run on; `-1` when it cannot open; `SysReqHandler` answers -2 while there is no answer yet |
+| 12: GadTools' and menus' details | sliders and scrollers: `GADGETDOWN` only with `GA_Immediate`, `GADGETUP` only with `GA_RelVerify`, `MOUSEMOVE` only when the level changes, codes as signed words; the cycle's Shift+click goes back; `CHECKIT` without `MENUTOGGLE` only sets; a shortcut that picks is not also given as a key; a disabled item's shortcut does nothing; a menu closed without a pick gives no `MENUNULL` message (the bar does not say; step (c) if a program needs it); one pick a message |
+| 13: resize, missing calls, clipping | `WS_FRAME` `FP_SIZE` for the size gadget; `MoveWindow`, `WindowToFront`/`Back`, `SetPointer`/`ClearPointer` (accepted, the desktop's pointer kept), `AllocRemember`/`FreeRemember`, `TextExtent`, `GetRGB4`, `GetBitMapAttr` added; gadget text cut to its gadget's box; BOOPSI, `ClipBlit`, the blits, `Area*` stay steps (c)/(e) as section 9 says |
+| 14: rectangles too small, unwrapped calls, the cost | the text's rectangle includes the font's whole height, the style's extra pixel and its background; anything drawn without a wrapper (a program's own RastPort on the window's BitMap) still marks the whole window (`gx_drawn` stays); the number of requests against one box is measured (13.10) |
+| 15: grammar, labels with control bytes, a resend under an open menu | the grammar (13.2); labels cleaned; the text is sent again only after a pick (the menu is closed then) |
+| 16: the moved code | `zs_ioerr` sets the running process's `pr_Result2` in the guest; the take-over build reaches its session's fields directly (no call, measured); `ZBWRAP` on the guest's link, `zm_fpu` from its AttnFlags; part `f` runs the math libraries on the 68060 |
+| 17, 18: cost, MMU | `INTUITICKS` wakes only while an active window asks for them; part `m` runs ggad with a menu text over one page |
+| 19: tests | added where they test this step's code: the quick title drag (no endless drag), depth with the focus kept, `RMBTRAP`, a slider's message counts, the math on 020 and 060, the timer's `CmpTime`/abort; older-server combinations are not tested (they ship together) |
 
 *13.1-13.8 written 2026-12-07 from main `4cff994` (the code read there), the RKRM autodocs (intuition, gadtools,
 timer.device, utility, the math libraries, dos) and the NDK 3.2's names and numbers; nothing of AmigaOS's code.*

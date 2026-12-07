@@ -664,6 +664,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `MNU_BAR` 4 before a label (`MNU_OFF` also before a title) and `MNU_KEY` 5 (the shortcut's text) and `MNU_SUB` 6 (a
   sub-item, repeated) after it; a text without them means what it meant; the limit `DPY_MENUBIG` 4096 bytes
   (`DPY_MENUMAX` 512 stays, the first limit). `EV_MENU`'s `arg`: the item in the low byte, the sub-item + 1 in the high
-  byte (0 for the item itself). `DPY_WIN_SET` what `WS_FRAME` 3 (a[2] `FP_TITLE` or `FP_DEPTH`; `WK_GUEST` windows
-  only, -EINVAL else); the frame part `FP_DEPTH` 7 in `EV_WM_FRAME`; `DPY_WM_STACK` a[1] `STACK_DEPTH` 2 (to the back
-  if the window is the front one of its layer, else to the front).
+  byte (0 for the item itself). `DPY_WIN_SET` what `WS_FRAME` 3 (a[2] `FP_TITLE`, `FP_SIZE` or `FP_DEPTH` 7; a
+  `WK_GUEST` window holding the left button only, -EINVAL else; `FP_DEPTH`: to the back if the window is the front
+  shown one of its layer, else to the front) and `WS_FLAGS` 4 (a[2] the `WF_*` flags); the window flag `WF_RMB` 2 (no
+  `EV_WM_CLICK` for a right press on it); the event `EV_MOVED` 11 (x, y the frame's new place; only to the client of
+  a `WK_GUEST` window).
