@@ -1350,3 +1350,87 @@ One independent review of 14.1-14.8 (a model of the sonnet class, given the note
 | 15: clipped `Text` and `Draw` | the pen ends at start + `TextLength` and at the line's end, drawn or not |
 | 16: a missing cache | part `c` says `SKIP` and fails nothing it could not run, never `PASS` |
 | 17: console.device | `RawKeyConvert` on unit -1 only; input.device's `IND_WRITEEVENT` (Calci's "send to editor") stops as a missing call |
+
+### 14.10 As built (2026-12-07, branch d57-stepc, FS-UAE)
+
+Built as 14.2-14.8 and 14.9's answers say, with these details read from the code:
+- **The three programs run** on the stock A1200 with 4 MB fast beside a Zenix terminal: VClock from the shell (its
+  GZZ window, the seven-segment digits by `AreaMove`/`AreaDraw`/`AreaEnd` with the outline pen, the seconds from
+  timer.device, the size gadget making the digits bigger, its menu's Quit by Right Amiga+Q) and from the Workbench
+  (`zine -w`: icon.library loaded on demand, the icon's tool types X=0 Y=15 WIDTH=300 HEIGHT=47 taken, the WBStartup
+  message replied); Lister on a long text (its GadTools list view, `ReadArgs`; asl.library is opened and missing, and
+  Lister goes on without its file requester when a file is named); Calci (it detaches: the shell's prompt comes back,
+  the program lives on; keys through `RawKeyConvert`: 12 + 3 = shows what typing 15 shows).
+- **Files**: `user/zine/glayer.c` (zd_clip from a RastPort's layer, the regions, layers.library's base), `garea.c`
+  (the area table, the even-odd scanline fill of every polygon at once, ellipses as polygons of 16-128 points from a
+  quarter-wave table, BltTemplate, a CPU blit with any minterm and a byte copy for 0xC0 at the same bit offset,
+  ScrollRaster, BltClear, AllocRaster in any memory), `bres.c` (InitStruct, MakeFunctions, MakeLibrary, AddLibrary,
+  InitResident and the RomTag search moved out of blibload.c), `bkeys.c` (the USA keymap, RawKeyConvert, MapANSI moved
+  out of binput.c; the guest asks first the desktop's characters of the last 16 keys it saw), `libs/zlib.i`,
+  `zlib.h`, `zlibc.c`, `libs.ld`, `icon.c`/`icon.S`, `locale.c`/`locale.S`; `tools/aminet-fetch.sh`,
+  `tools/tests/zine/ggfx.c`; `dpy-test.py` gained `differ`, `samerect`, `colours` and `truesize`.
+- **The take-over blob**: bdraw.c's clip and origin are inside `#ifndef ZINE_BLOB`; the blob's bdraw object
+  disassembles to the same instructions before and after. The moves of bres.c and bkeys.c: zine.blob 146,736 -> 146,700
+  bytes (-36).
+- **The Workbench start**: `/lib/zine/guest -w`; the reply port is the runtime's; after the program ends the runtime
+  looks for the reply and says once if there was none. `zine` passes its pid (`--zine PID`): a guest whose main task
+  ends while another task lives sends it SIGUSR1, and zine ends with status 0 (the program's own status is not known
+  then).
+- **The detach** keeps the guest until its last task ends; a task waiting for ever keeps it for ever, as on AmigaOS.
+- **`$ZINE_GPROBE`** (a test aid, said in the code): a missing call is named and answers 0, and a library guest mode
+  does not have opens as a base of missing calls, so one run lists what a program needs.
+- **IntuitionBase** gets `FirstScreen`/`ActiveScreen` at the first `OpenLibrary("intuition.library")` (quietly without
+  a desktop), `ActiveWindow` from the focus, and the public screen's `FirstWindow` list.
+- **Left for step (d)**: diskfont and fonts other than topaz 8 (bfont.c reads take-over's in-memory volume; sharing it
+  needs its file and folder access behind a hook, about 7 KB as a built-in, or a library of its own: no chosen program
+  needs it), `MENUVERIFY` and a `MENUNULL` pick, asl.library, `PutDiskObject`, locale's catalogs, `ParseDate` and
+  `StrConvert`, console windows (console.device units other than -1), `ZipWindow`, overlaid programs in a guest.
+- **Sizes** (built 2026-12-07): kernel.bin 245,228 bytes (unchanged); `/lib/zine/guest` 124,408 -> 147,000 bytes
+  (+22,592 after the review's fixes; at the first build +22,216: garea.c 5.7 KB, glayer.c 3.2 KB, bres.c 1.1 KB, bkeys.c 0.8 KB, the loader, the Workbench start and the
+  probe in guest.c 3.1 KB, dos's GetVar/ExNext/Assign/CreateProc 1.8 KB, intuition's new calls 1.7 KB, the stubs
+  0.8 KB, relocations; more than 14.7's 10-14 KB); `/lib/zine/libs/icon.library` 3,424 bytes and `locale.library`
+  5,972 bytes, loaded only when opened; displayd 101,736 -> 101,880 (+144); zdesk 49,472 (unchanged); zine 47,368 ->
+  47,868 (+500: the detach's signal handler); zine.blob -36.
+- **Memory** on the stock A1200 with 4 MB fast, the desktop, a terminal and VClock open: chip 1,666 KB and fast
+  2,622 KB free; VClock's guest 341 KB (its 20 KB TmpRas raster among it), `zine` waiting beside it 66 KB. With the
+  Workbench VClock, Lister and Calci open as well: chip 1,632 KB and fast 1,915 KB free (the guests 341, 309 and
+  244 KB).
+- **Found by the tests**: a downscaled screenshot's seven-segment 7 read as a 1 looked like a wrong clock; at full size
+  the clock was right (the knowledge base note says so). Editing the test script while it runs breaks bash (it reads
+  the script as it goes): the run before the last one ended with a syntax error for that reason.
+
+### 14.11 The review of the code (2026-12-07), and what was done
+
+One independent review of the diff (a model of the sonnet class, given the diff and the code). It checked every new
+LVO and stub register list against the NDK's `.fd` files and the struct offsets against its includes (all right), the
+take-over build (unchanged) and displayd's two new requests (only the caller's own guest windows). Its findings:
+
+| Finding | Done |
+|---|---|
+| 1: zine's SIGUSR1 handler set after the spawn (a quick detach could kill zine) | set before the spawn; the program's status on a detach is not passed on (zine ends 0: said in 14.10) |
+| 2: an empty vector in our own library jumped into the stop's template (the wrong slot named; with the probe, a crash) | the slot gets `jsr gx_missing` itself |
+| 3: `AssignLock` unlocked the caller's lock when the assign could not be made | the lock stays the caller's then |
+| 4: `WritePixel` always answered 0 | -1 unless a rectangle of the clip held the pixel |
+| 5: the desktop's characters of a key: the oldest of the last 16 | the newest first |
+| 6-8: icon.library: a drawer icon without DrawerData2 refused; an aligned position past the buffer; the file's pointers kept | DrawerData2 read only when there; the check before the subtraction; NextGadget, GadgetText, SpecialInfo and the NewWindow's pointers cleared |
+| 9: a region half changed when memory ran out | the new rectangles are made first, the region changed only whole |
+| 10: `%q`/`%Q` swapped | `%q` the 24-hour hour, `%Q` the 12-hour one (the NDK's locale autodoc); the built-in formats in 24 hours with `%H`; ggfx checks it |
+| 11: the fill walked a huge polygon's every line; products could overflow; more than 64 crossings dropped silently | the lines clamped to the clip, the edges to +-16383 (32-bit products), the 64-crossing limit said once |
+| 12: a source plane of -1 (all ones) read as all zeros | read as ones |
+| 13, 16: ScrollRaster across a clip region's gaps; relative `MoveWindow` from a place the desktop has not confirmed yet | left (small; said here) |
+| 14, 15: a library that `gx_lib_add` cannot take stays loaded; a detached guest keeps its main Process until it ends | left (bounded) |
+| 17-20: tests: Calci's check could pass with nothing drawn; a missing cache passes; Lister's status unchecked; ClipBlit's byte copy, icon images, `%q` untested | Calci compared with its window before typing; a missing cache prints SKIP lines (as other tests' missing tools do); Lister's status checked; a ClipBlit at the same bit offset and `%q`/`%Q` in ggfx (VClock's icon covers the images) |
+| 21-28: nits | `GetScreenData` with `PUBLICSCREEN`; an empty `.info` refused as not an icon; `BumpRevision` reads no further than a short name; `ExNext` walks on from where it was; the rest left |
+
+### 14.12 Tests (2026-12-07, FS-UAE, `tools/check.sh` fast mode)
+
+`tools/zine-guest-test.sh` all five parts passed: a, b, f as before; c (stock speed: VClock from the shell and from
+the Workbench, Lister, Calci, ggfx's 17 checks; the true-size pictures) and m (the 68040 with protection: VClock and
+ggfx added) through `tools/check.sh` and a rerun of part c after the review's fixes. The regression list passed:
+zine-test, zine-emu-test, zine-input-test, mmu-test, dpy-test, dpy-mmu-test, zdesk-test, mouse-test,
+screenprefs-test, card-test (its 68030 part timed out once at its end and passed when run again), mounttest,
+zup-host-test, zpkg-test.
+
+*14.1-14.8 written 2026-12-07 from main `82a1cc0` (the code read there), the RKRM and its autodocs, the NDK 3.2's
+names and numbers and the locale autodoc; the three programs' own readmes and sources (VClock's and Calci's, public
+domain) for what they call; nothing of AmigaOS's code.*
