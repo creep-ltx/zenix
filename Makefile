@@ -1616,7 +1616,7 @@ $(BUILD)/zinetests/zlibs: tools/tests/zine/zlibs.S tools/tests/zine/zt.i tools/m
 # LVO names; the test programs g* (tools/tests/zine/g*.S) in /tests/zine ----
 GUESTOBJS := $(BUILD)/gq-guest.uo $(BUILD)/gq-gexec.uo $(BUILD)/gq-gdos.uo $(BUILD)/gq-gintui.uo $(BUILD)/gq-gstub.o \
              $(BUILD)/gq-ggad.uo $(BUILD)/gq-ggt.uo $(BUILD)/gq-gmenu.uo $(BUILD)/gq-greq.uo $(BUILD)/gq-gtimer.uo \
-             $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo \
+             $(BUILD)/gq-glayer.uo $(BUILD)/gq-garea.uo $(BUILD)/gq-bres.uo $(BUILD)/gq-bkeys.uo $(BUILD)/gq-gutil.uo \
              $(BUILD)/gq-bcore.uo $(BUILD)/gq-bmem.uo $(BUILD)/gq-bdraw.uo $(BUILD)/gq-butil.uo $(BUILD)/gq-bargs.uo \
              $(BUILD)/gq-zprefix.uo $(BUILD)/gq-bmath.uo $(BUILD)/zb-bfpu.o $(BUILD)/zc-hunk.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
 $(BUILD)/gq-%.uo: user/zine/%.c user/zine/guest.h user/zine/bshare.h $(ZINEH) user/libz.h user/usys.h display/display.h display/proto.h | $(BUILD)
@@ -1637,7 +1637,7 @@ $(BUILD)/zprefix.zx: $(BUILD)/zprefix.uelf tools/mkzexe.py tools/check-68020-60.
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/zprefix.zx
 # the runtime's own Amiga libraries, loaded on demand (14.4): /lib/zine/libs/NAME.library, each one code hunk built from
 # freestanding C (only exec and dos through their bases), its start and vectors (user/zine/libs/NAME.S, zlib.i)
-GUESTLIBS := icon locale asl diskfont
+GUESTLIBS := icon locale asl diskfont boopsi commodities
 ZLCF := -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall
 $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
@@ -1661,7 +1661,7 @@ $(BUILD)/zlibs/diskfont.library: user/zine/libs/diskfont.c user/zine/libs/dfhook
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/diskfont-s.o $(BUILD)/zlibs/diskfont-c.o $(BUILD)/zlibs/diskfont-b.o $(BUILD)/zlibs/diskfont-a.o $(BUILD)/zlibs/diskfont-lc.o -o $(BUILD)/zlibs/diskfont.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/diskfont.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx gasl
+GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx gasl gboopsi gfakemui
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
@@ -1685,6 +1685,14 @@ $(BUILD)/zinetests/gasl: tools/tests/zine/gasl.c tools/tests/zine/ggadc.S tools/
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gasl-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gasl-s.o $(BUILD)/zinetests/gasl-c.o -o $(BUILD)/zinetests/gasl.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gasl.o $@
+# gboopsi (16.10) in C, built as ggfx is
+$(BUILD)/zinetests/gboopsi: tools/tests/zine/gboopsi.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gboopsi.c -o $(BUILD)/zinetests/gboopsi-c.o
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gboopsi-c.o
+	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gboopsi-s.o
+	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gboopsi-s.o $(BUILD)/zinetests/gboopsi-c.o -o $(BUILD)/zinetests/gboopsi.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gboopsi.o $@
 $(BUILD)/zinetests/g%: tools/tests/zine/g%.S tools/tests/zine/gt.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
 	$(CC) $(ASFLAGS) -m68881 -Itools/tests/zine $< -o $(BUILD)/zinetests/g$*.o

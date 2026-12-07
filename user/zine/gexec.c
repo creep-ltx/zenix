@@ -120,6 +120,9 @@ u32 gx_alloc(u32 size, u32 attrs) { return zx_AllocMem(size, attrs); }
 
 /* AvailMem(attributes d1): the arenas' free bytes and what Zenix's free memory would give (MEMF_LARGEST: the
  * largest of both) */
+/* AllocAbs(size d0, location a1) (-204): memory at a fixed address; a guest owns no address of its choosing, so 0 (the
+ * autodoc's answer when the memory is taken) */
+u32 g_AllocAbs(u32 size, u32 at) { (void)size, (void)at; return 0; }
 u32 g_AvailMem(u32 attrs)
 {
     u32 mi[4] = { 0, 0, 0, 0 }, req = attrs & MEMF_REQ, a = 0, big = 0;

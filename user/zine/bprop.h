@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#pragma once
+/* A proportional gadget's knob, one axis (DESIGN D57, docs/d57-zine-guest.md 16.4): shared by Intuition's own prop
+ * gadgets in the guest runtime (ggad.c) and BOOPSI's propgclass (libs/boopsi.c), so the two always agree. Pots and
+ * bodies are 0..0xFFFF as in a PropInfo (intuition/intuition.h). */
+
+/* the room len, a body and a pot -> the knob's offset and size (at least 6 pixels, at most the room) */
+static inline void zp_knob(int len, unsigned body, unsigned pot, int *off, int *size)
+{
+    int k = (int)((unsigned)len * body / 0xFFFFu);
+    if (k < 6) k = 6;
+    if (k > len) k = len;
+    *size = k;
+    *off = (int)((unsigned)(len - k) * pot / 0xFFFFu);
+}
+
+/* the knob's place pos in the room len (knob size ksize) -> its pot */
+static inline unsigned zp_pot_at(int pos, int len, int ksize)
+{
+    if (len - ksize <= 0)
+        return 0;
+    if (pos < 0) pos = 0;
+    if (pos > len - ksize) pos = len - ksize;
+    return (unsigned)pos * 0xFFFFu / (unsigned)(len - ksize);
+}

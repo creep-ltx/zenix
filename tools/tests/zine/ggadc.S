@@ -49,3 +49,18 @@ hook_get:
     beq.s   1f
     addq.l  #1,16(%a0)
 1:  rts
+
+/* gboopsi (D57 16.10): a Hook's entry as amiga.lib's HookEntry: (hook a0, object a2, message a1) onto the C stack and
+ * the C function in h_SubEntry (offset 12) called; a BOOPSI class's dispatcher */
+    .text
+    .globl  hook_c
+hook_c:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    move.l  %a1,-(%sp)
+    move.l  %a2,-(%sp)
+    move.l  %a0,-(%sp)
+    move.l  12(%a0),%a3
+    jsr     (%a3)
+    lea     12(%sp),%sp
+    movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts

@@ -686,4 +686,6 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
 - **D57 step (e) (branch d57-stepe, 2026-12-07; docs/d57-zine-guest.md 16.8):** the guest prefix's built-in `LIBS:`
   is two folders, the prefix's `SYS/Libs` then `/lib/zine/openmui/Libs` (the OpenMUI package's place: its
   `muimaster.library` and `OpenMUI/` class files), the first folder holding a name winning, so a user's own
-  `muimaster.library` in the prefix is used before OpenMUI's.
+  `muimaster.library` in the prefix is used before OpenMUI's; OpenMUI's class files are `Libs/OpenMUI/NAME.mui` there
+  (OpenMUI's own layout, which it opens as `LIBS:OpenMUI/NAME.mui`). An `assigns` line for `LIBS:` replaces both
+  folders, as 12.4's rule says for every assign.

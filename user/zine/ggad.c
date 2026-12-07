@@ -7,11 +7,29 @@
  * NDK's names and numbers. */
 #include "guest.h"
 #include "../../display/display.h"
+#include "bprop.h"
 
 #define AM_BOOL 1
 #define AM_PROP 2
 #define AM_STR 3
 #define AM_GT 4
+#define AM_CUST 5                       /* a BOOPSI gadget (GTYP_CUSTOMGADGET) is active (16.4) */
+#define GM_HITTEST 0
+#define GM_RENDER 1
+#define GM_GOACTIVE 2
+#define GM_HANDLEINPUT 3
+#define GM_GOINACTIVE 4
+#define GM_LAYOUT 6
+#define GMR_GADGETHIT 4
+#define GMR_NOREUSE 2
+#define GMR_REUSE 4
+#define GMR_VERIFY 8
+#define GFLG_RELSPECIAL 0x4000
+#define GACT_BORDERS 0x00F0             /* GACT_RIGHT/LEFT/TOP/BOTTOMBORDER */
+#define IECLASS_RAWKEY 1
+#define IECLASS_RAWMOUSE 2
+#define IECLASS_TIMER 6
+#define GI_SIZE 58
 #define SHINE (gx_pens[3])
 #define SHADOW (gx_pens[4])
 #define BGPEN (gx_pens[7])
@@ -80,6 +98,11 @@ void gx_image(u8 *rp, const u8 *im, int x, int y)
 {
     for (int k = 0; im && k < 64 && c_TypeOfMem((u32)im); k++, im = (const u8 *)P32(im, 16)) {
         int w = S16(im, 4), h = S16(im, 6), d = S16(im, 8);
+        if (d == -1) {                  /* a BOOPSI image (CUSTOMIMAGEDEPTH) draws itself: IM_DRAW (16.4) */
+            u32 m[5] = { 0x202, (u32)rp, (u32)(x & 0xFFFF) << 16 | (u32)(y & 0xFFFF), 0, (u32)gx_dri() };
+            gx_dometh((u8 *)im, m);
+            return;
+        }
         const u8 *data = (const u8 *)P32(im, 10);
         u8 pick = P8(im, 14), onoff = P8(im, 15);
         int wpr = (w + 15) / 16 * 2, x0 = x + S16(im, 0), y0 = y + S16(im, 2);
@@ -216,10 +239,13 @@ static void str_end(struct gw *g, int msg, u32 code, u32 qual)
     else if (P16(gad, GG_Activation) & GACT_RELVERIFY)
         gx_post(g, IDCMP_GADGETUP, code, qual, (u32)gad);
 }
+static void cg_abort(struct gw *g);
+static void cg_input(struct gw *g, u8 *gad, u32 method, u32 cls, u32 code, u32 qual, int px, int py);
 void gx_gad_end(struct gw *g)
 {
     if (g->agad && g->amode == AM_STR)
         str_end(g, 0, 0, 0);
+    cg_abort(g);
 }
 
 /* the next (or previous) string gadget with GFLG_TABCYCLE after gad */
@@ -242,6 +268,10 @@ static u8 *tab_next(struct gw *g, u8 *gad, int back)
 
 int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual)
 {
+    if (g->agad && g->amode == AM_CUST) {      /* a BOOPSI gadget takes the keys while it is active (strgclass) */
+        cg_input(g, g->agad, GM_HANDLEINPUT, IECLASS_RAWKEY, code, qual, S16(g->w, WD_MouseX), S16(g->w, WD_MouseY));
+        return 1;
+    }
     if (!g->agad || g->amode != AM_STR)
         return 0;
     if (code & 0x80)
@@ -316,15 +346,6 @@ int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual)
 }
 
 /* ---- proportional gadgets ---- */
-/* the knob along one axis: room len, body and pot (0..0xFFFF) -> its offset and size */
-static void knob(int len, u32 body, u32 pot, int *off, int *size)
-{
-    int k = (int)((u32)len * body / 0xFFFFu);
-    if (k < 6) k = 6;
-    if (k > len) k = len;
-    *size = k;
-    *off = (int)((u32)(len - k) * pot / 0xFFFFu);
-}
 static void prop_inner(struct gw *g, u8 *gad, int *x, int *y, int *w, int *h)
 {
     u8 *pi = (u8 *)P32(gad, GG_Special);
@@ -341,12 +362,12 @@ static void prop_knob(struct gw *g, u8 *gad, int *kx, int *ky, int *kw, int *kh)
     *kx = x, *ky = y, *kw = w, *kh = h;
     if (f & FREEHORIZ) {
         int o, s;
-        knob(w, P16(pi, PI_HBody), P16(pi, PI_HPot), &o, &s);
+        zp_knob(w, P16(pi, PI_HBody), P16(pi, PI_HPot), &o, &s);
         *kx = x + o, *kw = s;
     }
     if (f & FREEVERT) {
         int o, s;
-        knob(h, P16(pi, PI_VBody), P16(pi, PI_VPot), &o, &s);
+        zp_knob(h, P16(pi, PI_VBody), P16(pi, PI_VPot), &o, &s);
         *ky = y + o, *kh = s;
     }
 }
@@ -370,13 +391,115 @@ static void prop_draw(struct gw *g, u8 *gad)
         gx_image(rp, (const u8 *)P32(gad, GG_Render), kx, ky);
     gx_dirty(g, x, y, x + w, y + h);
 }
-static u32 pot_at(int pos, int len, int ksize)
+/* ---- BOOPSI gadgets (16.4): Intuition's side; the methods sent through the gadget's class ---- */
+
+/* a GadgetInfo for gad in w (the NDK's cghooks.h): the domain the whole window, or a GimmeZeroZero window's inside
+ * for its inside's gadgets, with its RastPort and layer */
+int gx_ginfo(u8 *w, u8 *req, u8 *gad, u8 *gi)
 {
-    if (len - ksize <= 0)
+    struct gw *g = gx_gw_of(w);
+    if (!g || !gi)
         return 0;
-    if (pos < 0) pos = 0;
-    if (pos > len - ksize) pos = len - ksize;
-    return (u32)pos * 0xFFFFu / (u32)(len - ksize);
+    memset(gi, 0, GI_SIZE);
+    u8 *rp = g->rp, *ly = g->layer;
+    s16 d[4] = { 0, 0, (s16)g->cw, (s16)g->ch };
+    if (g->ilayer && gad && !(P16(gad, GG_Type) & 0x2000)) {        /* GTYP_GZZGADGET: the border's */
+        rp = g->irp, ly = g->ilayer;
+        d[0] = S16(ly, LY_MinX), d[1] = S16(ly, LY_MinX + 2);
+        d[2] = (s16)(S16(ly, LY_MinX + 4) - d[0] + 1), d[3] = (s16)(S16(ly, LY_MinX + 6) - d[1] + 1);
+    }
+    P32(gi, 0) = P32(w, WD_WScreen), P32(gi, 4) = (u32)w, P32(gi, 8) = (u32)req;
+    P32(gi, 12) = (u32)rp, P32(gi, 16) = (u32)ly;
+    memcpy(gi + 20, d, 8);
+    P8(gi, 28) = P8(w, WD_DetailPen), P8(gi, 29) = P8(w, WD_BlockPen);
+    P32(gi, 30) = (u32)gx_dri();
+    return 1;
+}
+/* the GadgetInfo, the InputEvent and GM_RENDER's RastPort (a copy of the window's, so its pens stay the program's):
+ * in the guest's arenas, where the shared code's pointer checks (TypeOfMem: RawKeyConvert's) accept them */
+static u8 *cg_mem, *cg_gi, *cg_ie, *cg_rp;
+static int cg_init(void)
+{
+    if (!cg_mem && (cg_mem = (u8 *)gx_alloc(GI_SIZE + 2 + 24 + RP_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR)))
+        cg_gi = cg_mem, cg_ie = cg_mem + GI_SIZE + 2, cg_rp = cg_ie + 24;
+    return cg_mem != 0;
+}
+static u8 *cg_rport(struct gw *g, u8 *gad)
+{
+    if (!cg_init())
+        return 0;
+    gx_ginfo(g->w, 0, gad, cg_gi);
+    memcpy(cg_rp, (u8 *)P32(cg_gi, 12), RP_SIZEOF);
+    return cg_rp;
+}
+static void cg_render(struct gw *g, u8 *gad, u32 how)
+{
+    u8 *rp = cg_rport(g, gad);
+    u32 m[4] = { GM_RENDER, (u32)cg_gi, (u32)rp, how };
+    if (rp)
+        gx_dometh(gad, m);
+}
+static int cg_hit(struct gw *g, u8 *gad, int px, int py)
+{
+    int x, y, w, h;
+    if (!cg_init())
+        return 0;
+    gx_gad_box(g, gad, &x, &y, &w, &h);
+    gx_ginfo(g->w, 0, gad, cg_gi);
+    u32 m[3] = { GM_HITTEST, (u32)cg_gi, (u32)((px - x) & 0xFFFF) << 16 | (u32)((py - y) & 0xFFFF) };
+    return gx_dometh(gad, m) == GMR_GADGETHIT;
+}
+/* GM_GOACTIVE or GM_HANDLEINPUT with one input event; the gadget's answer (GMR_*) acted on: it stays active, or it
+ * ends (GMR_VERIFY: IDCMP_GADGETUP with its termination code) and gets GM_GOINACTIVE */
+static void cg_input(struct gw *g, u8 *gad, u32 method, u32 cls, u32 code, u32 qual, int px, int py)
+{
+    int x, y, w, h;
+    u32 term = 0;
+    if (!cg_init())
+        return;
+    gx_gad_box(g, gad, &x, &y, &w, &h);
+    gx_ginfo(g->w, 0, gad, cg_gi);
+    memset(cg_ie, 0, 22);
+    P8(cg_ie, 4) = (u8)cls, P16(cg_ie, 6) = (u16)code, P16(cg_ie, 8) = (u16)qual;
+    u32 m[6] = { method, (u32)cg_gi, (u32)cg_ie, (u32)&term, (u32)((px - x) & 0xFFFF) << 16 | (u32)((py - y) & 0xFFFF), 0 };
+    u32 r = gx_dometh(gad, m);
+    if (!(r & (GMR_NOREUSE | GMR_REUSE)) || g->agad != gad)
+        return;                         /* still active (or another gadget took over meanwhile) */
+    g->agad = 0, g->amode = 0, g->arep = 0;
+    if ((r & GMR_VERIFY) && (P16(gad, GG_Activation) & GACT_RELVERIFY))
+        gx_post(g, IDCMP_GADGETUP, term & 0xFFFF, qual, (u32)gad);
+    u32 gi[3] = { GM_GOINACTIVE, (u32)cg_gi, 0 };
+    gx_ginfo(g->w, 0, gad, cg_gi);
+    gx_dometh(gad, gi);
+}
+static void cg_abort(struct gw *g)
+{
+    u8 *gad = g->agad;
+    if (!gad || g->amode != AM_CUST)
+        return;
+    g->agad = 0, g->amode = 0, g->arep = 0;
+    if (!cg_init())
+        return;
+    gx_ginfo(g->w, 0, gad, cg_gi);
+    u32 m[3] = { GM_GOINACTIVE, (u32)cg_gi, 1 };
+    gx_dometh(gad, m);
+}
+void gx_cg_layout(struct gw *g, int initial)
+{
+    u8 *q = (u8 *)P32(g->w, WD_FirstGadget);
+    for (int k = 0; q && k < 512; k++, q = (u8 *)P32(q, GG_Next))
+        if (gtype(q) == GTYP_CUSTOMGADGET && (P16(q, GG_Flags) & GFLG_RELSPECIAL) && cg_init()) {
+            gx_ginfo(g->w, 0, q, cg_gi);
+            u32 m[3] = { GM_LAYOUT, (u32)cg_gi, (u32)initial };
+            gx_dometh(q, m);
+        }
+}
+void gx_border_gads(struct gw *g)
+{
+    u8 *q = (u8 *)P32(g->w, WD_FirstGadget);
+    for (int k = 0; q && k < 512; k++, q = (u8 *)P32(q, GG_Next))
+        if (P16(q, GG_Activation) & GACT_BORDERS)
+            gx_gad_draw(g, q);
 }
 
 /* ---- drawing a gadget ---- */
@@ -405,8 +528,13 @@ void gx_gad_draw(struct gw *g, u8 *gad)
         prop_draw(g, gad);
         return;
     }
-    if ((t & 7) == GTYP_CUSTOMGADGET)
-        return;                         /* BOOPSI gadgets: step (e) */
+    if ((t & 7) == GTYP_CUSTOMGADGET) { /* a BOOPSI gadget draws itself (16.4) */
+        int x, y, w, h;
+        cg_render(g, gad, 1);
+        gx_gad_box(g, gad, &x, &y, &w, &h);
+        gx_dirty(g, x, y, x + w, y + h);
+        return;
+    }
     u8 *rp = gx_rp(g);
     int x, y, w, h;
     gx_gad_box(g, gad, &x, &y, &w, &h);
@@ -478,6 +606,10 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
 {
     if (!down) {
         u8 *gad = g->agad;
+        if (gad && g->amode == AM_CUST) {
+            cg_input(g, gad, GM_HANDLEINPUT, IECLASS_RAWMOUSE, 0xE8, qual, px, py);
+            return 1;
+        }
         if (!gad || g->amode == AM_STR)
             return 0;
         int in = hit(g, gad, px, py);
@@ -511,8 +643,11 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
     u8 *gad = 0;
     u8 *q = (u8 *)P32(g->w, WD_FirstGadget);
     for (int k = 0; q && !gad && k < 512; k++, q = (u8 *)P32(q, GG_Next))
-        if (!(P16(q, GG_Type) & GTYP_SYSGADGET) && !(P16(q, GG_Flags) & GFLG_DISABLED) && hit(g, q, px, py))
+        if (!(P16(q, GG_Type) & GTYP_SYSGADGET) && !(P16(q, GG_Flags) & GFLG_DISABLED) && hit(g, q, px, py) &&
+            (gtype(q) != GTYP_CUSTOMGADGET || cg_hit(g, q, px, py)))
             gad = q;
+    if (g->agad && g->amode == AM_CUST)
+        cg_abort(g);                    /* (a press while one is active: it never asked for this one) */
     if (g->agad && g->amode == AM_STR && g->agad != gad)
         str_end(g, 0, 0, qual);         /* a click elsewhere ends it, without a message */
     if (!gad)
@@ -535,6 +670,14 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
     }
     g->agad = gad;
     g->ax = (s16)px, g->ay = (s16)py;
+    if (gtype(gad) == GTYP_CUSTOMGADGET) {
+        g->amode = AM_CUST;
+        g->arep = gx_now() + 10;        /* IECLASS_TIMER at Intuition's ticks while it is held */
+        if (act & GACT_IMMEDIATE)
+            gx_post(g, IDCMP_GADGETDOWN, 0, qual, (u32)gad);
+        cg_input(g, gad, GM_GOACTIVE, IECLASS_RAWMOUSE, 0x68, qual, px, py);
+        return 1;
+    }
     if (gt_is(gad)) {
         g->amode = AM_GT;
         gt_press(g, gad, px, py, qual);
@@ -587,6 +730,10 @@ void gx_gad_motion(struct gw *g, int px, int py, u32 qual)
     u8 *gad = g->agad;
     if (!gad)
         return;
+    if (g->amode == AM_CUST) {
+        cg_input(g, gad, GM_HANDLEINPUT, IECLASS_RAWMOUSE, 0xFF, qual, px, py);   /* IECODE_NOBUTTON */
+        return;
+    }
     if (g->amode == AM_GT) {
         gt_move(g, gad, px, py, qual);
         return;
@@ -602,9 +749,9 @@ void gx_gad_motion(struct gw *g, int px, int py, u32 qual)
         prop_knob(g, gad, &kx, &ky, &kw, &kh);
         u16 f = P16(pi, PI_Flags);
         if (f & FREEHORIZ)
-            P16(pi, PI_HPot) = (u16)pot_at(px - g->ax - x, w, kw);
+            P16(pi, PI_HPot) = (u16)zp_pot_at(px - g->ax - x, w, kw);
         if (f & FREEVERT)
-            P16(pi, PI_VPot) = (u16)pot_at(py - g->ay - y, h, kh);
+            P16(pi, PI_VPot) = (u16)zp_pot_at(py - g->ay - y, h, kh);
         prop_draw(g, gad);
         if (P16(gad, GG_Activation) & GACT_FOLLOWMOUSE)
             gx_post(g, IDCMP_MOUSEMOVE, 0, qual, (u32)gad);
@@ -613,7 +760,10 @@ void gx_gad_motion(struct gw *g, int px, int py, u32 qual)
 
 void gx_gad_tick(struct gw *g)
 {
-    if (g->agad && g->amode == AM_GT)
+    if (g->agad && g->amode == AM_CUST) {
+        g->arep = gx_now() + 10;
+        cg_input(g, g->agad, GM_HANDLEINPUT, IECLASS_TIMER, 0xFE, 0, S16(g->w, WD_MouseX), S16(g->w, WD_MouseY));
+    } else if (g->agad && g->amode == AM_GT)
         gt_tick(g, g->agad);
     else
         g->arep = 0;
@@ -654,6 +804,12 @@ u32 g_AddGList(u8 *w, u8 *gad, u32 pos, s32 num, u8 *req)
         P32(prev, GG_Next) = (u32)gad;
     else
         P32(w, WD_FirstGadget) = (u32)gad;
+    struct gw *g = gx_gw_of(w);
+    for (u8 *r = gad; g && r; r = r == last ? 0 : (u8 *)P32(r, GG_Next))
+        if (gtype(r) == GTYP_CUSTOMGADGET && (P16(r, GG_Flags) & GFLG_RELSPECIAL)) {
+            gx_cg_layout(g, 1);         /* GM_LAYOUT at AddGList time (16.4) */
+            break;
+        }
     return p;
 }
 u32 g_AddGadget(u8 *w, u8 *gad, u32 pos) { return g_AddGList(w, gad, pos, 1, 0); }
@@ -669,6 +825,15 @@ u32 g_RemoveGList(u8 *w, u8 *gad, s32 num)
     if (!q)
         return (u32)-1;
     struct gw *g = gx_gw_of(w);
+    if (g && g->agad) {                 /* the active gadget among them: it ends first (a BOOPSI one aborted) */
+        u8 *r = gad;
+        for (int n = 0; r && (num < 0 || n < num) && n < 512; n++, r = (u8 *)P32(r, GG_Next))
+            if (r == g->agad) {
+                gx_gad_end(g);
+                g->agad = 0, g->amode = 0;
+                break;
+            }
+    }
     for (int n = 0; gad && (num < 0 || n < num) && n < 512; n++) {
         u8 *nx = (u8 *)P32(gad, GG_Next);
         if (g && g->agad == gad)

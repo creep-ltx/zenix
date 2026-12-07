@@ -70,7 +70,9 @@ typedef signed char s8;
 #define SC_WBorRight 37
 #define SC_WBorBottom 38
 #define SC_Font 40
+#define SC_ViewPort 44
 #define SC_RastPort 84
+#define CM_SIZEOF 52
 #define SC_BitMap 184
 #define SC_SIZEOF 346
 #define IM_Class 20
@@ -297,7 +299,12 @@ void gx_bevel(u8 *rp, int x, int y, int w, int h, int recessed);
 void gx_itext(u8 *rp, const u8 *it, int x, int y);
 void gx_image(u8 *rp, const u8 *im, int x, int y);
 void gx_str_draw(struct gw *g, u8 *gad);
-void gx_gad_end(struct gw *g);          /* an active string gadget ended without a message (a click elsewhere) */
+void gx_gad_end(struct gw *g);          /* an active string gadget ended without a message (a click elsewhere); an
+                                         * active BOOPSI gadget aborted (GM_GOINACTIVE) */
+void gx_border_gads(struct gw *g);      /* the gadgets in the window's borders drawn again (after the frame) */
+void gx_cg_layout(struct gw *g, int initial);  /* GM_LAYOUT to the GFLG_RELSPECIAL BOOPSI gadgets */
+u32 gx_dometh(u8 *obj, const u32 *msg); /* gstub.S: a BOOPSI method (DoMethod) */
+u8 *gx_dri(void);                       /* gintui.c: the public screen's DrawInfo */
 
 /* ggt.c */
 int gt_is(const u8 *gad);

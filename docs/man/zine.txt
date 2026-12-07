@@ -248,6 +248,22 @@ DESCRIPTION
     with a line naming it (status 3), one that needs the hardware with
     "zine -t" in its line.
 
+    MUI programs (step (e)) run with OpenMUI, the open MUI work-alike,
+    a package of its own installed in /lib/zine/openmui: LIBS: is two
+    folders, the prefix's SYS/Libs first, then /lib/zine/openmui/Libs
+    (muimaster.library and its OpenMUI/*.mui class files). A user's own
+    muimaster.library (MUI 3.8, never shipped with Zenix) put into the
+    prefix's SYS/Libs is used instead; its classes go where its own
+    installer puts them, with a line "MUI: FOLDER" in the prefix's
+    assigns file. An assigns line for LIBS: replaces both folders: add
+    /lib/zine/openmui/Libs to it to keep OpenMUI. An archive that brings
+    a muimaster.library of its own puts it into SYS/Libs at zine install
+    and so replaces OpenMUI for that prefix. BOOPSI (intuition's object
+    classes: rootclass, imageclass, frameiclass, sysiclass, gadgetclass,
+    buttongclass, propgclass, strgclass, groupgclass, icclass,
+    modelclass and the others) and commodities.library are loaded from
+    /lib/zine/libs only when a program first uses them.
+
 OPTIONS
     -g, --guest   run PROGRAM as a guest (guest mode above)
     -w, --workbench
@@ -292,6 +308,8 @@ FILES
     /lib/zine/guest, /lib/zine/prefix, /lib/zine/libs/
                                the guest runtime, the prefix tool and
                                the libraries loaded on demand
+    /lib/zine/openmui/Libs     OpenMUI (its own package), the second
+                               folder of LIBS:
 
 SEE ALSO
     free(1), zdesk(1), unlha(1)

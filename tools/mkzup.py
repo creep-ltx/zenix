@@ -304,7 +304,9 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                          ("f", 0o644, "build:zlibs/icon.library", "/lib/zine/libs/icon.library"),   # 14.4: on demand
                          ("f", 0o644, "build:zlibs/locale.library", "/lib/zine/libs/locale.library"),
                          ("f", 0o644, "build:zlibs/asl.library", "/lib/zine/libs/asl.library"),
-                         ("f", 0o644, "build:zlibs/diskfont.library", "/lib/zine/libs/diskfont.library")],
+                         ("f", 0o644, "build:zlibs/diskfont.library", "/lib/zine/libs/diskfont.library"),
+                         ("f", 0o644, "build:zlibs/boopsi.library", "/lib/zine/libs/boopsi.library"),   # 16.4
+                         ("f", 0o644, "build:zlibs/commodities.library", "/lib/zine/libs/commodities.library")],
                 "games": [("f", 0o755, "games/gridrun.lua", "/bin/gridrun"),
                           ("f", 0o644, "build:bg/fortunes", "/usr/share/games/fortune/fortunes"),
                           ("f", 0o644, "build:bg/fortunes.dat", "/usr/share/games/fortune/fortunes.dat"),

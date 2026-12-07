@@ -441,7 +441,8 @@ dropped on them until the broker of 3.5).
   its code; it is the hardest native library to run and the best proof that our layer is right. It needs everything
   in 6.2, BOOPSI in full, and behaves best on a custom screen or the Workbench with enough pens.
 - **OpenMUI** (the partner's open MUI 3.8 work-alike, `creep-ltx/openmui`, AROS Public License): the **MUI provider
-  guest mode can offer** (Wine's wine-mono idea): `zine install-mui` puts it in a prefix, and any MUI program runs
+  guest mode can offer** (Wine's wine-mono idea; *as built in 16.3: its own package in `/lib/zine/openmui`, the second
+  folder of every prefix's `LIBS:`, not a `zine install-mui`*): installed once, and any MUI program runs
   without the closed original. Its licence lets it be shipped as a separate package (a 68k library loaded by the
   guest is a separate work from Zenix's GPL code; to confirm with the partner). It gives both projects a shared test
   bed: a program that runs with MUI 3.8 and not with OpenMUI in the same guest is an OpenMUI bug, and the reverse is a
@@ -1796,7 +1797,7 @@ set-user-id drop, the take-over side of `bfont.c` (unchanged) and the frozen ent
 ## 16. Step (e), part 1 (2026-12-07): BOOPSI and MUI programs with OpenMUI
 
 The plan for the first half of step (e) of section 9, built on branch `d57-stepe` from main `8def84d` (steps 0 and
-(a)-(d) merged). Where it differs from sections 3-9 it wins; sections 12-15 stay as built. *Proposed* until 16.12
+(a)-(d) merged). Where it differs from sections 3-9 it wins; sections 12-15 stay as built. *Proposed* until 16.13
 says what was built. The order is driven by the stop line, as in step (c): OpenMUI's simplest demo (`HelloZune`, a
 window with a button: OpenMUI's own tutorial example) was run first with `ZINE_GPROBE`, and it stops at
 dos `GetProgramName` (-576), exec `AllocAbs` (-204) and `MakeLibrary` (-84) (its startup code and the library's own
@@ -1821,7 +1822,7 @@ used by a test) put into the prefix's `SYS:Libs` is used instead of OpenMUI.
   compiler or the source the part says `SKIP`.
 - **Decided: a test builds it, the package comes later.** The partner decided OpenMUI ships as its own package
   (decisions.md, 2026-11-17). A Zenix package needs a build of OpenMUI that Zenix's own build cannot make (another
-  compiler, another project's release): that package is part 2's (16.13). This step fixes only where it goes:
+  compiler, another project's release): that package is part 2's (16.16). This step fixes only where it goes:
   **`/lib/zine/openmui/Libs`** (`muimaster.library` and `OpenMUI/*.mui`); the test copies the build there, as the
   package will.
 - **Licence**: the AROS Public License 1.1 (OpenMUI's `LICENSE`; parts LGPL 2.1, its `LEGAL`); a 68k library run by the
@@ -1912,7 +1913,7 @@ stops at is fixed when small. If the licence is not clearly allowing, it is skip
 ### 16.7 A free MUI program from Aminet
 
 After OpenMUI's examples: one small MUI program with a free licence read from its readme (candidates looked at first,
-the choice and its licence written in 16.12), fetched by aminet-fetch.sh as in step (c). It runs with OpenMUI.
+the choice and its licence written in 16.13), fetched by aminet-fetch.sh as in step (c). It runs with OpenMUI.
 
 ### 16.8 Interface changes (claimed first, docs/frozen-interfaces.md)
 
@@ -1929,7 +1930,7 @@ with the runtime), not frozen.
   workbench under 1 KB. OpenMUI's library is about 230 KB (its own figure: `muimaster.library` 234,348 bytes stripped,
   its class files 380 KB on disk, loaded as a program needs them).
 - On the stock A1200 + 4 MB fast a MUI guest costs the runtime (151 KB) + OpenMUI (230 KB, about 190 KB a further
-  program in OpenMUI's own measurements under AmigaOS) + the program's objects; measured and reported in 16.12 with
+  program in OpenMUI's own measurements under AmigaOS) + the program's objects; measured and reported in 16.15 with
   free memory with HelloZune open.
 - Memory protection: nothing new (a library is the guest's own memory); part `e`'s programs also run in part `m` on
   the 68040 with protection; mmu-test and dpy-mmu-test unchanged.
@@ -1962,4 +1963,38 @@ with the runtime), not frozen.
    groupgclass, strgclass), gboopsi's checks for each (6-8 h).
 5. Notify/HGroup/VGroup, the Aminet MUI program, iffparse/commodities/workbench as far as they ask; reqtools (6-8 h).
 In all about 30-40 hours. At about 35 hours the work stops at a clean, merge-ready point after item 3 at least, and
-what is not done is listed in 16.13 for part 2.
+what is not done is listed in 16.16 for part 2.
+
+*16.1-16.11 written 2026-12-07 from main `8def84d` (the code read there), the intuition, utility and commodities
+autodocs, the RKRM Libraries manual's BOOPSI chapter and Appendix B, the NDK 3.2's names and numbers, OpenMUI's own
+sources (its repository, read freely: the partner's project) and HelloZune's probe runs; nothing of AmigaOS's code.*
+
+### 16.12 The review (2026-12-07), and what was done with each finding
+
+One independent review of 16.1-16.11 (a model of the sonnet class, given the note, the code and OpenMUI's sources).
+It checked the IClass and object layouts against the NDK, the intuition LVOs against intuition_lib.fd, and that what
+OpenMUI's library opens at its start exists. Taken into the code as follows (these lines win over 16.1-16.11):
+
+| Finding | Done |
+|---|---|
+| 1: class methods run inside `gx_pump`, on whichever task polls; a method that waits re-enters the pump | the pump does not nest: a `GetMsg`/`Wait` inside a method (or anything event() calls) replies due timers and leaves the desktop's events for later |
+| 2a: the slot loader's registers | every register saved around the load; the call continues into the patched slot with the program's registers |
+| 2b: a slot's old contents called through a pointer (a `SetFunction` answer) | the stub checks that its return address is one of the 17 slots of intuition's table, else stops with a line |
+| 2c: recursion while loading | marked loaded before the library starts; the library's own start calls its own functions, never intuition's slots |
+| 2d: the loader on a small task's stack | a native library from `LIBS:` (MUI, reqtools: the likely BOOPSI users) loads boopsi.library at once, from `OpenLibrary` on the opening task, before its own start runs |
+| 2e: the cache | `GUEST_CACHE` after the copy (as planned) |
+| 2f: the library's interface to the runtime | a private table given at `zb_setup` (-132): an ABI number (1: a boopsi.library of another runtime is refused with a line), IDCMPUPDATE's post, a GadgetInfo for a window's gadget, the public screen's DrawInfo; they ship in one package |
+| 3: notification | gadgetclass keeps `ICA_TARGET`/`ICA_MAP` and answers `OM_NOTIFY` as icclass; every gadget notification carries its `GA_ID`; `OPUF_INTERIM` becomes `IEQUALIFIER_REPEAT` in the IDCMPUPDATE message's Qualifier; `ICSPECIAL_CODE` its Code; the `ICM_*LOOP` methods; the tag copy lives in the message's own block, made only after the window's IDCMP test (nothing to leak) |
+| 4: the custom gadgets' input | `GM_HITTEST` in list order (a gadget that answers no is passed over), `GM_GOACTIVE`/`GM_HANDLEINPUT` with an InputEvent of class and code (mouse: `SELECTDOWN`, `SELECTUP`, `IECODE_NOBUTTON` for moves; `IECLASS_TIMER` ten times a second while held; `IECLASS_RAWKEY` keys while active), `GMR_VERIFY` -> `GADGETUP` with `*gpi_Termination` and the gadget; `GM_GOINACTIVE` (abort 1) at `RemoveGList`, `CloseWindow` and focus loss; `GMR_NEXTACTIVE`/`PREVACTIVE` end the gadget without activating another (said); the domain the whole window (a GZZ inside's gadgets: the inside); `ObtainGIRPort` a copy of the RastPort |
+| 5: calls OpenMUI reaches | the probe's stops and the review's list taken together: exec `AddLibrary`, `RemLibrary`, the shared semaphores (the exclusive ones: one task runs at a time); dos `StartNotify` (FALSE), `EndNotify`, `AllocDosObject`/`FreeDosObject`, `CompareDates`, `SameLock`; graphics `GetAPen`/`GetBPen`/`GetDrMd`, `GetRGB32`, `SetRGB32`/`LoadRGB32`/`SetRGB32CM` (ignored), `SetSoftStyle`/`AskSoftStyle`, `WaitBlit`, `AllocBitMap`/`FreeBitMap`, `ObtainPen`, `SetRPAttrsA`/`GetRPAttrsA`; intuition `ScrollWindowRaster` (a ScrollRaster: the canvas keeps every pixel, so nothing is to be refreshed), `SetWindowPointerA` (accepted), `LockPubScreenList`, `DoubleClick`, `LockIBase`, `ScreenToFront/Back` (accepted); the rest by the stop line as programs reach them |
+| 6: `OpenLibrary` of a path; libraries a program adds itself | a name with `:` or `/` is loaded from that path (a relative one in `LIBS:`, as ramlib looks); a library added with `AddLibrary` is found by name in exec's list; `Expunge` is never called (14.4's sentence corrected in 16.13) |
+| 7: the 16 memory regions | measured with MUI programs (16.15); grown arenas when the own blocks run out is part 2's if a program hits it |
+| 8: the public screen's holes | its ViewPort's size, a ColorMap of the desktop's colours (`cm_Count`), the bar's and menus' borders, its RastPort's text height; `ObtainPen` gives the nearest desktop colour, an exclusive pen -1 (16.5) |
+| 9: LIBS: and the `assigns` file | an `assigns` line for `LIBS:` replaces both folders (12.4's rule, now in zine's manual page with the way to keep OpenMUI); the `LIBS:OpenMUI/*.mui` layout is OpenMUI's own and stated in the frozen entry; an Aminet archive's muimaster.library put into `SYS:Libs` by `zine install` shadows OpenMUI by design (said in the manual page) |
+| 10: tests | gboopsi checks registers through the loader implicitly (every later call works), the notifications' contents (GA_ID, REPEAT), `FreeClass` refused, an unknown class, `DisposeObject(NULL)`; waits on "window N shown", never sleeps; Esc through RAWKEY closes the MUI programs; a free-memory figure with HelloZune open. A program that `SetFunction`s a slot and a faulting dispatcher under the MMU are not tested (said) |
+| 11: estimates, sizes | boopsi.library measured at about 20 KB (16.15) |
+| 12: class API details | done as listed (counts, the public list by name, `RemoveClass` in `FreeClass`, a failed `MakeClass` changes no count) |
+| 13: OpenMUI's own title gadgets | not used (its default `window_buttons` 0); noted |
+| 14: shared drawing; the build script | sysiclass and frameiclass draw in the library (they draw through graphics like any program; the runtime's frame stays the runtime's); the knob's arithmetic is shared (`bprop.h`); strgclass's editing is the library's own (a key's effect is a few lines; ggad.c's string code is bound to its window state). The script refuses to replace a folder it did not make; its variables in docs/README.md |
+| 15: memory protection | nothing new; part `m` runs gboopsi and HelloZune with protection on |
+| 16: the frozen entry | the `Libs/OpenMUI/` layout and the `assigns` rule added; the runtime-library table is internal (they ship together; the ABI number refuses a mixed `/lib/zine`); section 6.3's `zine install-mui` corrected to point here |

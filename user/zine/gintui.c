@@ -67,7 +67,7 @@ u32 g_LockPubScreen(const char *name)
     if (display() < 0)
         return 0;
     if (!pubscr) {
-        u8 *s = (u8 *)gx_alloc(SC_SIZEOF + ZO_TextAttr_SIZEOF + 12 * 2 + 2 + DRI_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
+        u8 *s = (u8 *)gx_alloc(SC_SIZEOF + ZO_TextAttr_SIZEOF + 12 * 2 + 2 + DRI_SIZEOF + CM_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
         if (!s)
             return 0;
         u8 *ta = s + SC_SIZEOF, *pn = ta + ZO_TextAttr_SIZEOF, *d = pn + 26;
@@ -95,6 +95,13 @@ u32 g_LockPubScreen(const char *name)
         P16(d, 12) = (u16)gx_depth;
         P16(d, 14) = 44, P16(d, 16) = 44;
         P32(d, 18) = 1;                 /* DRIF_NEWLOOK */
+        u8 *cm = d + DRI_SIZEOF;        /* the ViewPort (16.14, review 8): its size and a ColorMap of the desktop's
+                                         * colours, which programs (MUI) read; the bar's and menus' borders */
+        P8(cm, 1) = 3, P16(cm, 2) = (u16)(1 << gx_depth);      /* cm_Type COLORMAP_TYPE_V39, cm_Count */
+        P32(s, SC_ViewPort + 4) = (u32)cm;
+        P16(s, SC_ViewPort + 24) = dpy_w, P16(s, SC_ViewPort + 26) = dpy_h;
+        P8(s, 31) = 1, P8(s, 32) = 5, P8(s, 33) = 2, P8(s, 34) = 4;     /* Bar V/HBorder, Menu V/HBorder */
+        P16(s, SC_RastPort + 58) = 8, P16(s, SC_RastPort + 60) = 8, P16(s, SC_RastPort + 62) = 6;
         pubscr = s;
         dri = d;
         /* IntuitionBase's fields programs read directly (review 11): the screen list is the public screen */
@@ -124,6 +131,7 @@ u32 g_GetScreenData(u8 *buf, u32 size, u32 type, u8 *scr)
     return 1;
 }
 u32 g_GetScreenDrawInfo(u8 *s) { return s && s == pubscr ? (u32)dri : 0; }
+u8 *gx_dri(void) { if (!pubscr) g_LockPubScreen(0); return dri; }
 void g_FreeScreenDrawInfo(u8 *s, u8 *d) { (void)s, (void)d; }
 
 /* ---- the canvas ---- */
@@ -315,6 +323,7 @@ static void frame(struct gw *g)
     P8(rp, RP_FgPen) = fg, P8(rp, RP_BgPen) = bg, P8(rp, RP_DrawMode) = md;
     S16(rp, RP_cp_x) = cx, S16(rp, RP_cp_y) = cy;
     dirty(g, 0, 0, W, H);
+    gx_border_gads(g);                  /* the gadgets in the borders on top of it (MUI's scrollers, 16.4) */
 }
 
 /* the canvas at the window's size: allocated (fast RAM where there is some), the old pixels kept where they fit */
@@ -553,24 +562,46 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
 
 u32 g_OpenWindow(const u8 *nw) { return g_OpenWindowTagList(nw, 0); }
 
-/* an IntuiMessage: 52 bytes, then the runtime's mark and the window (gx_imsg_reply knows its own by them) */
+/* an IntuiMessage: 52 bytes, then the runtime's mark, the window and the block's size (gx_imsg_reply knows its own by
+ * them); IDCMP_IDCMPUPDATE's copy of a tag list after them in the same block */
 static int dbg = -1;                    /* $ZINE_GDEBUG: every desktop event said on the error output */
 #define IM_MARK 0x47494D53u             /* "GIMS" */
-static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s32 my);
+#define IM_OWN 12
+static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s32 my, const u32 *tags);
 void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr)
 {
-    post(g, cls, code, qual, iaddr, S16(g->w, WD_MouseX), S16(g->w, WD_MouseY));
+    post(g, cls, code, qual, iaddr, S16(g->w, WD_MouseX), S16(g->w, WD_MouseY), 0);
 }
-static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s32 my)
+/* IDCMP_IDCMPUPDATE (16.4: a BOOPSI object's ICTARGET_IDCMP): IAddress a copy of tags (the system tags followed),
+ * freed with the message when it is replied; an interim notification's Qualifier has IEQUALIFIER_REPEAT */
+void gx_post_tags(u8 *w, const u32 *tags, u32 code, u32 qual)
+{
+    struct gw *g = gx_gw_of(w);
+    if (g && tags)
+        post(g, 0x00800000u, code, qual, 0, S16(w, WD_MouseX), S16(w, WD_MouseY), tags);
+}
+static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s32 my, const u32 *tags)
 {
     u8 *w = g->w, *port = (u8 *)P32(w, WD_UserPort);
     if (dbg > 0)
         dprintf(2, "zine: post %x to %x (idcmp %x)\n", cls, (u32)port, P32(w, WD_IDCMPFlags));
     if (!port || !(P32(w, WD_IDCMPFlags) & cls))
         return;
-    u8 *m = (u8 *)gx_alloc(IM_SIZEOF + 8, MEMF_PUBLIC | MEMF_CLEAR);
+    u32 nt = 0;
+    for (zu32 *l = (zu32 *)tags; tags && c_NextTagItem(&l) && nt < 256;)
+        nt++;
+    u32 size = IM_SIZEOF + IM_OWN + (tags ? nt * 8 + 8 : 0);
+    u8 *m = (u8 *)gx_alloc(size, MEMF_PUBLIC | MEMF_CLEAR);
     if (!m)
         return;
+    if (tags) {
+        u32 *d = (u32 *)(m + IM_SIZEOF + IM_OWN), *t;
+        zu32 *l = (zu32 *)tags;
+        for (u32 k = 0; k < nt && (t = (u32 *)c_NextTagItem(&l)); k++)
+            *d++ = t[0], *d++ = t[1];
+        *d = 0;                         /* TAG_DONE (cleared memory) */
+        iaddr = (u32)(m + IM_SIZEOF + IM_OWN);
+    }
     P16(m, ZO_Message_mn_Length) = IM_SIZEOF;
     P32(m, IM_Class) = cls;
     P16(m, IM_Code) = (u16)code;
@@ -583,6 +614,7 @@ static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s
         g->ticked = 1;
     P32(m, IM_SIZEOF) = IM_MARK;
     P32(m, IM_SIZEOF + 4) = (u32)w;
+    P32(m, IM_SIZEOF + 8) = size;
     P8(m, ZO_Node_ln_Type) = NT_MESSAGE;
     c_AddTail((struct zlist *)(port + ZO_MsgPort_mp_MsgList), (struct znode *)m);
     gx_wake((u8 *)P32(port, ZO_MsgPort_mp_SigTask), 1u << (P8(port, ZO_MsgPort_mp_SigBit) & 31));
@@ -591,7 +623,10 @@ static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s
 int gx_imsg_reply(u8 *m)
 {
     if (P32(m, IM_SIZEOF) != IM_MARK || P16(m, ZO_Message_mn_Length) != IM_SIZEOF ||
-        c_TypeOfMem((u32)m + IM_SIZEOF + 7) == 0)
+        c_TypeOfMem((u32)m + IM_SIZEOF + IM_OWN - 1) == 0)
+        return 0;
+    u32 size = P32(m, IM_SIZEOF + 8);
+    if (size < IM_SIZEOF + IM_OWN || c_TypeOfMem((u32)m + size - 1) == 0)
         return 0;
     P32(m, IM_SIZEOF) = 0;
     if (P32(m, IM_Class) == IDCMP_INTUITICKS) {
@@ -599,7 +634,7 @@ int gx_imsg_reply(u8 *m)
         if (g)
             g->ticked = 0;
     }
-    zx_FreeMem((u32)m, IM_SIZEOF + 8);
+    zx_FreeMem((u32)m, size);
     return 1;
 }
 
@@ -608,6 +643,7 @@ void g_CloseWindow(u8 *w)
     struct gw *g = gx_gw_of(w);
     if (!g)
         return;
+    gx_gad_end(g);                      /* an active BOOPSI gadget hears it ends (GM_GOINACTIVE, 16.4) */
     if (g->id)
         dpy_destroy(g->id);
     for (u32 *l = pubscr ? (u32 *)(pubscr + SC_FirstWindow) : 0; l && *l; l = (u32 *)(*l + WD_NextWindow))
@@ -917,6 +953,134 @@ u32 g_FindColor(u8 *cm, u32 r, u32 gr, u32 b, s32 max)
 }
 u32 g_ObtainBestPenA(u8 *cm, u32 r, u32 gr, u32 b, u32 *tags) { (void)tags; return g_FindColor(cm, r, gr, b, -1); }
 void g_ReleasePen(u8 *cm, u32 n) { (void)cm, (void)n; }
+/* ObtainPen(cm a0, n d0, r d1, g d2, b d3, flags d4) (-954): the desktop's colours are fixed: a shared pen is the
+ * nearest one (n -1) or n itself when it is a desktop pen and its colour is asked for anyway; PEN_EXCLUSIVE (1) and a
+ * colour change of a given pen are refused (-1), as on a full Workbench screen (16.5) */
+s32 g_ObtainPen(u8 *cm, s32 n, u32 r, u32 gr, u32 b, u32 fl)
+{
+    if (fl & 1)
+        return -1;
+    if (n >= 0)
+        return n < (1 << gx_depth) && g_FindColor(cm, r, gr, b, -1) == (u32)n ? n : -1;
+    return (s32)g_FindColor(cm, r, gr, b, -1);
+}
+/* GetRGB32(cm a0, first d0, n d1, table a1) (-900): the desktop's colours, each component in 32 bits */
+void g_GetRGB32(u8 *cm, u32 first, u32 n, u32 *t)
+{
+    (void)cm;
+    pal_get();
+    for (u32 i = 0; t && i < n; i++) {
+        u16 c = first + i < 16 ? pal16[first + i] : 0;
+        for (int k = 0; k < 3; k++)
+            *t++ = ((c >> (8 - 4 * k)) & 15) * 0x11111111u;
+    }
+}
+/* SetRGB32 (-852), LoadRGB32 (-882), SetRGB32CM (-996): the desktop's colours are the looks', never a program's */
+void g_SetRGB32(u8 *vp, u32 n, u32 r, u32 gr, u32 b) { (void)vp, (void)n, (void)r, (void)gr, (void)b; }
+/* ScrollWindowRaster(win a1, dx d0, dy d1, xmin d2, ymin d3, xmax d4, ymax d5) (-798): ScrollRaster in the window's
+ * RastPort; every guest window keeps its pixels, so the uncovered strip is cleared and nothing is to be refreshed */
+void g_ScrollRaster(u8 *rp, s32 dx, s32 dy, s32 x0, s32 y0, s32 x1, s32 y1);
+void g_ScrollWindowRaster(u8 *w, s32 dx, s32 dy, s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    if (w && P32(w, WD_RPort))
+        g_ScrollRaster((u8 *)P32(w, WD_RPort), dx, dy, x0, y0, x1, y1);
+}
+/* DoubleClick(s1 d0, m1 d1, s2 d2, m2 d3) (-102): the two clicks within half a second (Input preferences' default) */
+u32 g_DoubleClick(u32 s1, u32 m1, u32 s2, u32 m2)
+{
+    if (s2 < s1 || s2 - s1 > 1)
+        return 0;
+    s32 d = (s32)(s2 - s1) * 1000000 + (s32)m2 - (s32)m1;
+    return d >= 0 && d <= 500000;
+}
+/* LockPubScreenList (-522): a list holding the public screen, as a PubScreenNode's list (ln_Name "Workbench",
+ * psn_Screen at 14); UnlockPubScreenList (-528) */
+u32 g_LockPubScreenList(void)
+{
+    static u8 l[14], node[30];
+    if (!P32(l, 0)) {
+        g_LockPubScreen(0);
+        P32(node, 10) = (u32)"Workbench", P32(node, 14) = (u32)pubscr;
+        P32(l, 0) = (u32)node, P32(l, 4) = 0, P32(l, 8) = (u32)node;
+        P32(node, 0) = (u32)l + 4, P32(node, 4) = (u32)l;
+    }
+    return (u32)l;
+}
+u32 g_LockIBase(u32 x) { (void)x; return 0; }
+u32 g_GetAPen(u8 *rp) { return rp ? P8(rp, RP_FgPen) : 0; }
+u32 g_GetBPen(u8 *rp) { return rp ? P8(rp, RP_BgPen) : 0; }
+u32 g_GetDrMd(u8 *rp) { return rp ? P8(rp, RP_DrawMode) : 0; }
+/* SetSoftStyle(rp a1, style d0, enable d1) (-90): the style bits the font has no own glyphs for, kept in AlgoStyle (56);
+ * AskSoftStyle (-84) the bits that may be set (bold, italic, underlined) */
+u32 g_SetSoftStyle(u8 *rp, u32 st, u32 en)
+{
+    if (!rp)
+        return 0;
+    P8(rp, 56) = (u8)((P8(rp, 56) & ~en) | (st & en & 7));
+    u8 *f = (u8 *)P32(rp, RP_Font);
+    return (u32)P8(rp, 56) | (f ? P8(f, 22) : 0);
+}
+u32 g_AskSoftStyle(u8 *rp) { (void)rp; return 7; }
+/* AllocBitMap(w d0, h d1, depth d2, flags d3, friend a0) (-918): a planar BitMap, its planes one after another in any
+ * memory (the guest's drawing is the CPU's), cleared with BMF_CLEAR (1); FreeBitMap (-924). The planes' block and
+ * the BitMap in one allocation: 40 bytes, then the size, then the planes */
+u32 g_AllocBitMap(u32 w, u32 h, u32 depth, u32 fl, u8 *fr)
+{
+    (void)fr;
+    if (depth > 8 || !w || !h || w > 8192 || h > 8192)
+        return 0;
+    u32 bpr = (w + 15) / 16 * 2, ps = bpr * h, n = 48 + ps * depth;
+    u8 *m = (u8 *)gx_alloc(n, (fl & 1) ? MEMF_PUBLIC | MEMF_CLEAR : MEMF_PUBLIC);
+    if (!m)
+        return 0;
+    P32(m, 0) = n;
+    u8 *bm = m + 8;
+    memset(bm, 0, 40);
+    P16(bm, 0) = (u16)bpr, P16(bm, 2) = (u16)h, P8(bm, 5) = (u8)depth;
+    for (u32 i = 0; i < depth; i++)
+        P32(bm, 8 + 4 * i) = (u32)(m + 48 + i * ps);
+    P32(m, 4) = 0x5A424D50u;            /* "ZBMP": FreeBitMap's check */
+    return (u32)bm;
+}
+void g_FreeBitMap(u8 *bm)
+{
+    if (!bm || P32(bm, -4) != 0x5A424D50u)
+        return;
+    P32(bm, -4) = 0;
+    zx_FreeMem((u32)(bm - 8), P32(bm, -8));
+}
+/* SetRPAttrsA (-1038), GetRPAttrsA (-1044): RPTAG_Font, APen, BPen, DrMd, OutlinePen, WriteMask, MaxPen */
+void g_SetRPAttrsA(u8 *rp, u32 *tags)
+{
+    zu32 *l = (zu32 *)tags;
+    u32 *t;
+    while (rp && (t = (u32 *)c_NextTagItem(&l)))
+        switch (t[0]) {
+        case 0x80000000u: c_SetFont(rp, (u8 *)t[1]); break;
+        case 0x80000002u: P8(rp, RP_FgPen) = (u8)t[1]; break;
+        case 0x80000003u: P8(rp, RP_BgPen) = (u8)t[1]; break;
+        case 0x80000004u: P8(rp, RP_DrawMode) = (u8)t[1]; break;
+        case 0x80000005u: P8(rp, 27) = (u8)t[1]; break;
+        case 0x80000006u: P8(rp, RP_Mask) = (u8)t[1]; break;
+        }
+}
+void g_GetRPAttrsA(u8 *rp, u32 *tags)
+{
+    zu32 *l = (zu32 *)tags;
+    u32 *t;
+    while (rp && (t = (u32 *)c_NextTagItem(&l))) {
+        u32 *st = (u32 *)t[1];
+        switch (t[0]) {
+        case 0x80000000u: *st = P32(rp, RP_Font); break;
+        case 0x80000002u: *st = P8(rp, RP_FgPen); break;
+        case 0x80000003u: *st = P8(rp, RP_BgPen); break;
+        case 0x80000004u: *st = P8(rp, RP_DrawMode); break;
+        case 0x80000005u: *st = P8(rp, 27); break;
+        case 0x80000006u: *st = P8(rp, RP_Mask); break;
+        case 0x80000007u: *st = 1u << gx_depth; break;      /* RPTAG_MaxPen */
+        }
+    }
+}
 /* TextExtent(rp a1, string a0, count d0, textExtent a2) (-690): te_Width 0, te_Height 2, te_Extent 4 (MinX, MinY,
  * MaxX, MaxY) */
 u32 g_TextExtent(u8 *rp, const char *s, u32 n, s16 *te)
@@ -1081,9 +1245,9 @@ static void event(const struct dpyev *e)
         if (!(code & 0x80) && ch && (e->qual & GQ_RAMIGA) && gx_menu_key(g, ch, e->qual))
             break;
         if (!(code & 0x80) && ch && (P32(w, WD_IDCMPFlags) & IDCMP_VANILLAKEY))
-            post(g, IDCMP_VANILLAKEY, ch, e->qual, 0, e->x, e->y);
+            post(g, IDCMP_VANILLAKEY, ch, e->qual, 0, e->x, e->y, 0);
         else
-            post(g, IDCMP_RAWKEY, code, e->qual, (u32)&zero_keys, e->x, e->y);
+            post(g, IDCMP_RAWKEY, code, e->qual, (u32)&zero_keys, e->x, e->y, 0);
         break;
     }
     case EV_BUTTON: {
@@ -1098,7 +1262,7 @@ static void event(const struct dpyev *e)
                     break;              /* the drag has the button now: its release never comes here */
             } else if (f == FG_DEPTH) {     /* at the press (the desktop acts while the button is held) */
                 if (frame_call(g, FP_DEPTH) == 0)
-                    post(g, IDCMP_CHANGEWINDOW, 0, e->qual, 0, e->x, e->y);
+                    post(g, IDCMP_CHANGEWINDOW, 0, e->qual, 0, e->x, e->y, 0);
                 g->swallow = 1;         /* its release is not the program's */
                 break;
             } else if (f) {
@@ -1112,7 +1276,7 @@ static void event(const struct dpyev *e)
             if (fg_at(g, e->x, e->y) != f)
                 break;
             if (f == FG_CLOSE)
-                post(g, IDCMP_CLOSEWINDOW, 0, e->qual, 0, e->x, e->y);
+                post(g, IDCMP_CLOSEWINDOW, 0, e->qual, 0, e->x, e->y, 0);
             break;
         }
         if (b == 1 && up && g->swallow) {   /* the release of a press a gadget or the frame took */
@@ -1126,9 +1290,9 @@ static void event(const struct dpyev *e)
             break;
         }
         if (b == 1)
-            post(g, IDCMP_MOUSEBUTTONS, up ? 0xE8 : 0x68, e->qual, 0, e->x, e->y);
+            post(g, IDCMP_MOUSEBUTTONS, up ? 0xE8 : 0x68, e->qual, 0, e->x, e->y, 0);
         else if (b == 2 && (P32(w, WD_Flags) & WFLG_RMBTRAP))   /* the right button is the program's */
-            post(g, IDCMP_MOUSEBUTTONS, up ? 0xE9 : 0x69, e->qual, 0, e->x, e->y);
+            post(g, IDCMP_MOUSEBUTTONS, up ? 0xE9 : 0x69, e->qual, 0, e->x, e->y, 0);
         break;
     }
     case EV_MOTION:
@@ -1137,7 +1301,7 @@ static void event(const struct dpyev *e)
         if (g->agad)
             gx_gad_motion(g, e->x, e->y, e->qual);
         else if (P32(w, WD_Flags) & WFLG_REPORTMOUSE)
-            post(g, IDCMP_MOUSEMOVE, 0, e->qual, 0, e->x, e->y);
+            post(g, IDCMP_MOUSEMOVE, 0, e->qual, 0, e->x, e->y, 0);
         break;
     case EV_MENU:
         gx_menu_pick(g, e->code, e->arg, e->qual);
@@ -1149,18 +1313,19 @@ static void event(const struct dpyev *e)
                 gx_say("no memory for the window's new size");
                 break;
             }
+            gx_cg_layout(g, 0);         /* GFLG_RELSPECIAL gadgets placed again (16.4) */
             frame(g);
             gx_gads_draw(g, (u8 *)P32(w, WD_FirstGadget), -1);
         }
-        post(g, IDCMP_NEWSIZE, 0, 0, 0, 0, 0);
-        post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0);
+        post(g, IDCMP_NEWSIZE, 0, 0, 0, 0, 0, 0);
+        post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0, 0);
         if (bigger)
-            post(g, IDCMP_REFRESHWINDOW, 0, 0, 0, 0, 0);
+            post(g, IDCMP_REFRESHWINDOW, 0, 0, 0, 0, 0, 0);
         break;
     }
     case EV_MOVED:
         S16(w, WD_LeftEdge) = e->x, S16(w, WD_TopEdge) = e->y;
-        post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0);
+        post(g, IDCMP_CHANGEWINDOW, 0, 0, 0, 0, 0, 0);
         break;
     case EV_EXPOSE:
         dirty(g, e->x, e->y, e->x + e->w, e->y + e->h);
@@ -1177,10 +1342,10 @@ static void event(const struct dpyev *e)
             g->press = 0;
         }
         frame(g);
-        post(g, e->arg ? IDCMP_ACTIVEWINDOW : IDCMP_INACTIVEWINDOW, 0, 0, 0, 0, 0);
+        post(g, e->arg ? IDCMP_ACTIVEWINDOW : IDCMP_INACTIVEWINDOW, 0, 0, 0, 0, 0, 0);
         break;
     case EV_CLOSE:
-        post(g, IDCMP_CLOSEWINDOW, 0, 0, 0, 0, 0);
+        post(g, IDCMP_CLOSEWINDOW, 0, 0, 0, 0, 0, 0);
         break;
     default:
         break;
@@ -1212,9 +1377,12 @@ s32 gx_intui_soon(u32 now)
 
 void gx_pump(void)
 {
+    static int in;                      /* a gadget's method (a BOOPSI class's, a program's) that waits or polls runs
+                                         * inside event(): the desktop's next events wait until it returns (16.12) */
     gx_timer_soon(gx_now());            /* due timer requests replied (a polling program too: 13.9) */
-    if (!dpy_ok)
+    if (!dpy_ok || in)
         return;
+    in = 1;
     struct dpyev e;
     while (dpy_next(&e, 0) == 1)
         event(&e);
@@ -1235,6 +1403,7 @@ void gx_pump(void)
             gx_gad_tick(&wins[i]);
     if ((s32)(now - last_flush) >= 2)   /* a program that polls is shown at most every 2 ticks (12.5) */
         gx_flush_all();
+    in = 0;
 }
 
 /* a window of the runtime's own (greq.c's requesters): centred where asked, the inside iw x ih */

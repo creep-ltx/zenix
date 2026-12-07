@@ -75,6 +75,39 @@ gx_missing:
 gx_missing_slot:
     jsr     gx_missing
 
+/* BOOPSI's intuition slots before boopsi.library is loaded (16.4): "jsr gx_boopsi"; the library loaded and its vectors
+ * copied into intuition's table by gx_boopsi_load, then on into the slot, now a jmp to the library, with every register
+ * as the program left it */
+    .globl  gx_boopsi
+gx_boopsi:
+    movem.l %d0-%d7/%a0-%a6,-(%sp)
+    move.l  60(%sp),-(%sp)          /* the slot + 6 */
+    jsr     gx_boopsi_load          /* returns only when the library is in place (else the guest stops) */
+    addq.l  #4,%sp
+    movem.l (%sp)+,%d0-%d7/%a0-%a6
+    subq.l  #6,(%sp)                /* back to the slot */
+    rts
+
+/* u32 gx_dometh(object, message): the object's class's hook (its h_Entry, offset 8) with a0 the class, a2 the object,
+ * a1 the message, as amiga.lib's DoMethod; 0 for no object or no dispatcher */
+    .globl  gx_dometh
+gx_dometh:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    move.l  48(%sp),%a2
+    move.l  52(%sp),%a1
+    moveq   #0,%d0
+    move.l  %a2,%d1
+    beq.s   1f
+    move.l  -4(%a2),%a0
+    move.l  %a0,%d1
+    beq.s   1f
+    move.l  8(%a0),%d1
+    beq.s   1f
+    move.l  %d1,%a3
+    jsr     (%a3)
+1:  movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
+
 /* Supervisor(userFunc a5) (exec -30): in a guest the function runs in user mode on a 68010-style frame (SR, PC, a
  * format word) as exec builds it; its privileged instructions and its RTE come to gx_signal through K2 */
     .globl  gs_Supervisor
@@ -410,6 +443,39 @@ gs_ltrue:
     CF  gs_IsFileSystem, g_IsFileSystem, 1, %d1
     CF  gs_GetProgramDir, g_GetProgramDir, 0
     CF  gs_GetCurrentDirName, g_GetCurrentDirName, 2, %d1, %d2
+    CF  gs_GetProgramName, g_GetProgramName, 2, %d1, %d2
+    CF  gs_MakeLibrary, c_MakeLibrary, 5, %a0, %a1, %a2, %d0, %d1
+    CF  gs_AllocAbs, g_AllocAbs, 2, %d0, %a1
+    /* step (e) (16.5): what OpenMUI's library and programs reach */
+    CF  gs_AddLibrary, c_AddLibrary, 1, %a1
+    CF  gs_RemLibrary, c_RemLibrary, 1, %a1
+    CF  gs_StartNotify, g_StartNotify, 1, %d1
+    CF  gs_EndNotify, g_EndNotify, 1, %d1
+    CF  gs_AllocDosObject, g_AllocDosObject, 2, %d1, %d2
+    CF  gs_FreeDosObject, g_FreeDosObject, 2, %d1, %d2
+    CF  gs_CompareDates, g_CompareDates, 2, %d1, %d2
+    CF  gs_SameLock, g_SameLock, 2, %d1, %d2
+    CF  gs_ObtainPen, g_ObtainPen, 6, %a0, %d0, %d1, %d2, %d3, %d4
+    CF  gs_GetRGB32, g_GetRGB32, 4, %a0, %d0, %d1, %a1
+    CF  gs_SetRGB32, g_SetRGB32, 5, %a0, %d0, %d1, %d2, %d3
+    CF  gs_ScrollWindowRaster, g_ScrollWindowRaster, 7, %a1, %d0, %d1, %d2, %d3, %d4, %d5
+    CF  gs_DoubleClick, g_DoubleClick, 4, %d0, %d1, %d2, %d3
+    CF  gs_LockPubScreenList, g_LockPubScreenList, 0
+    CF  gs_LockIBase, g_LockIBase, 1, %d0
+    CF  gs_GetAPen, g_GetAPen, 1, %a0
+    CF  gs_GetBPen, g_GetBPen, 1, %a0
+    CF  gs_GetDrMd, g_GetDrMd, 1, %a0
+    CF  gs_SetSoftStyle, g_SetSoftStyle, 3, %a1, %d0, %d1
+    CF  gs_AskSoftStyle, g_AskSoftStyle, 1, %a1
+    CF  gs_AllocBitMap, g_AllocBitMap, 5, %d0, %d1, %d2, %d3, %a0
+    CF  gs_FreeBitMap, g_FreeBitMap, 1, %a0
+    CF  gs_SetRPAttrsA, g_SetRPAttrsA, 2, %a0, %a1
+    CF  gs_GetRPAttrsA, g_GetRPAttrsA, 2, %a0, %a1
+    CF  gs_FilterTagChanges, g_FilterTagChanges, 3, %a0, %a1, %d0
+    CF  gs_MapTags, g_MapTags, 3, %a0, %a1, %d0
+    CF  gs_RefreshTagItemClones, g_RefreshTagItemClones, 2, %a0, %a1
+    CF  gs_FilterTagItems, g_FilterTagItems, 3, %a0, %a1, %d0
+    CF  gs_ApplyTagChanges, g_ApplyTagChanges, 2, %a0, %a1
     CF  gs_SetCurrentDirName, g_SetCurrentDirName, 1, %d1
     CF  gs_FindArg, g_FindArg, 2, %d1, %d2
     CF  gs_StrToLong, g_StrToLong, 2, %d1, %d2

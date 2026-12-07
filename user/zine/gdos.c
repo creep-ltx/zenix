@@ -167,12 +167,15 @@ void gx_dos_init(void)
     zp_make(prefix);
     snprintf(p, sizeof p, "%s/SYS", prefix);
     assign("SYS", p, 0);
-    static const char *const sysa[][2] = { { "C", "C" }, { "S", "S" }, { "L", "L" }, { "LIBS", "Libs" },
+    static const char *const sysa[][2] = { { "C", "C" }, { "S", "S" }, { "L", "L" },
                                            { "DEVS", "Devs" }, { "ENVARC", "Envarc" }, { "LOCALE", "Locale" } };
     for (u32 i = 0; i < sizeof sysa / sizeof sysa[0]; i++) {
         snprintf(q, sizeof q, "%s/SYS/%s", prefix, sysa[i][1]);
         assign(sysa[i][0], q, 0);
     }
+    snprintf(q, sizeof q, "%s/SYS/Libs", prefix);       /* LIBS: the prefix's (a user's own MUI first), then OpenMUI's
+                                                         * package (16.3) */
+    assign("LIBS", q, "/lib/zine/openmui/Libs");
     snprintf(q, sizeof q, "%s/SYS/Fonts", prefix);      /* FONTS: the prefix's, then the desktop's (15.2) */
     assign("FONTS", q, "/usr/share/fonts/amiga");
     snprintf(p, sizeof p, "%s/ENV", prefix);            /* ENV: then ENVARC: (15.14 review 12) */
@@ -964,6 +967,55 @@ u32 g_GetProgramDir(void)
     if (!pd)
         pd = lock_new(progdir, SHARED_LOCK);
     return pd;
+}
+/* StartNotify(notify d1) (-888): no notifications in this step: DOSFALSE, as for a file system without them (MUI
+ * then reads its settings when it starts); EndNotify (-894) nothing */
+u32 g_StartNotify(u8 *nr) { (void)nr; ioerr(209); return 0; }     /* ERROR_ACTION_NOT_KNOWN */
+void g_EndNotify(u8 *nr) { (void)nr; }
+/* AllocDosObject(type d1, tags d2) (-228): DOS_FIB 2 (260 bytes), DOS_EXALLCONTROL 3 (16), DOS_RDARGS 5 (32), cleared;
+ * other types 0; FreeDosObject(type d1, ptr d2) (-234) */
+u32 g_AllocDosObject(u32 type, u32 *tags)
+{
+    (void)tags;
+    static const u16 size[] = { 0, 0, 260, 16, 0, 32 };
+    if (type >= sizeof size / 2 || !size[type])
+        return 0;
+    return c_AllocVec(size[type], MEMF_PUBLIC | MEMF_CLEAR);
+}
+void g_FreeDosObject(u32 type, u32 p) { (void)type; if (p) c_FreeVec(p); }
+/* CompareDates(date1 d1, date2 d2) (-738): <0 when date1 is later, 0 the same, >0 when date2 is later */
+s32 g_CompareDates(const s32 *a, const s32 *b)
+{
+    for (int i = 0; i < 3; i++)
+        if (a[i] != b[i])
+            return a[i] > b[i] ? -1 : 1;
+    return 0;
+}
+/* SameLock(lock1 d1, lock2 d2) (-420): LOCK_SAME 0 (the same Zenix path), LOCK_SAME_VOLUME 1, LOCK_DIFFERENT -1 */
+s32 g_SameLock(u32 l1, u32 l2)
+{
+    if (!l1 || !l2)
+        return -1;
+    const char *a = (const char *)((l1 << 2) + ZO_FileLock_SIZEOF), *b = (const char *)((l2 << 2) + ZO_FileLock_SIZEOF);
+    return strcmp(a, b) ? 1 : 0;        /* one volume: Zenix's single tree */
+}
+/* GetProgramName(buf d1, len d2) (-576): the CLI's cli_CommandName (a BSTR), as take-over's c_GetProgramName; cut:
+ * DOSFALSE and ERROR_LINE_TOO_LONG; without a CLI ERROR_OBJECT_WRONG_TYPE */
+u32 g_GetProgramName(char *buf, s32 len)
+{
+    if (len <= 0)
+        return 0;
+    u32 cli = P32(THIS, ZO_Process_pr_CLI) << 2;
+    const u8 *b = cli ? (const u8 *)(P32(cli, ZO_CommandLineInterface_cli_CommandName) << 2) : 0;
+    u32 n = b ? b[0] : 0, k = n < (u32)len - 1 ? n : (u32)len - 1;
+    if (b)
+        memcpy(buf, b + 1, k);
+    buf[k] = 0;
+    if (!cli || k < n) {
+        ioerr(cli ? 120 : 212);
+        return 0;
+    }
+    return (u32)-1;
 }
 u32 g_GetCurrentDirName(char *buf, s32 len) { return g_NameFromLock(P32(THIS, ZO_Process_pr_CurrentDir), buf, (u32)len); }
 u32 g_SetCurrentDirName(const char *n) { (void)n; return (u32)-1; }
