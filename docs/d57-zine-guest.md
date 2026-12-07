@@ -1461,7 +1461,9 @@ No kernel change and no new system call: kernel.bin stays as it is.
   The prefix is `$ZINE_PREFIX` or `~/.zine/default`, as for `-g` (one rule, 12.4).
 - **The prefix's layout grows** (12.4's list, a file format): `SYS/Locale/Catalogs`, `SYS/Fonts`, `SYS/C` used by the
   install; the built-in assign `LOCALE:` (the prefix's `SYS/Locale`); `FONTS:` becomes two folders, the prefix's
-  `SYS/Fonts` then Zenix's `/usr/share/fonts/amiga` (D38's fonts usable by guests at once). **`Work/NAME/.zine-installed`**:
+  `SYS/Fonts` then Zenix's `/usr/share/fonts/amiga` (D38's fonts usable by guests at once); `ENV:` two folders, the
+  prefix's `ENV` then `SYS/Envarc` (review 12). **`Installed/NAME`** in the prefix (outside the program's folder, which
+  comes from the archive: review 2):
   what an install put where, one line each, `KIND PATH` with KIND `f` (a file the install wrote), `d` (a folder it
   made), `l` (a library it put into `SYS:Libs`), `m` (its line in the Amiga menu file), PATH absolute; `#` comments.
   `zine uninstall` reads only that list (and never removes a path outside the prefix and the menu file).
@@ -1492,11 +1494,11 @@ A small program of its own (not inside zine: zine is set-user-id root and every 
   - a top-level folder (with or without its drawer icon `NAME.info` beside it) is the program's folder; files at the
     top with no folder (Lister) make a folder named after the archive (`Lister.lha` -> `Lister`, or NAME);
   - the program's folder goes to `Work:NAME` whole (icons too); a folder of that name already there is refused
-    unless it holds an `.zine-installed` of an earlier install (then the old install is undone first: an update);
+    unless the prefix's `Installed/NAME` names it (an earlier install: then the old install is undone first: an update);
   - inside the program's folder (or at the archive's top): `Libs/*.library` to `SYS:Libs` **only if newer** (the
     version from the library's RomTag or `$VER:` string, as Installer compares them; equal or older: kept, said),
     `Fonts/` to `SYS:Fonts`, `Catalogs/LANG/` and `Locale/Catalogs/LANG/` to `SYS:Locale/Catalogs/LANG`,
-    `C/` to `SYS:C`, `Prefs/Env-Archive/` to `ENVARC:` (each file listed in `.zine-installed`; an existing file there
+    `C/` to `SYS:C`, `Prefs/Env-Archive/` to `ENVARC:` (each file listed in `Installed/NAME`; an existing file there
     that the install did not write is kept and said);
   - **the menu entries**: each AmigaOS program (a file starting with `HUNK_HEADER` 0x3F3) at the top of the program's
     folder with a tool icon (`NAME.info`, `do_Type` `WBTOOL` 3, its name matched without case) becomes
@@ -1508,7 +1510,7 @@ A small program of its own (not inside zine: zine is set-user-id root and every 
   The output: one line per kind of thing done ("Lister: installed in Work:Lister (two Amiga tools, one library newer than
   the prefix's, one menu entry)"), errors as `zine: install: OBJECT: REASON` with the system's reasons; exit 0, 1, 2.
 - **Uninstall NAME**: the list read, every `f` and `l` path removed (an `l` library only when no other program's
-  `.zine-installed` names it), `d` folders removed when empty, `m` lines taken out of the menu file, then
+  `Installed/NAME` names it), `d` folders removed when empty, `m` lines taken out of the menu file, then
   `Work:NAME` itself. **List**: the installed programs and their menu commands.
 - Limits said, never silent: at most 512 files an install (Aminet tools are small); a path longer than 255 bytes is
   refused; the archive's names go through unlha's own checks (no `..`, no absolute names: D33).
@@ -1672,3 +1674,37 @@ least, and what is not done is listed in 15.15 for a later step.
 
 *15.1-15.13 written 2026-12-07 from main `87a1120` (the code read there), the asl, diskfont, icon, locale, dos and
 intuition autodocs, the NDK 3.2's names and numbers, and Lister's probe run; nothing of AmigaOS's code.*
+
+### 15.14 The review (2026-12-07), and what was done with each finding
+
+One independent review of 15.1-15.13 (a model of the sonnet class, given the note and the code; it checked the asl
+LVOs against asl_lib.fd and the request structures against the NDK's asl.h). Taken into the text above where marked;
+the rest decided here (these lines win over 15.1-15.13 where they differ):
+
+| Finding | Done |
+|---|---|
+| 1: a menu line from archive names runs through `sh -c` | the PATH in the command is single-quoted (`'` written as `'\''`); a LABEL keeps only printable characters without `=`, cut to 40; a name with a control byte or a newline is refused, said |
+| 2: an archive could bring its own list and make uninstall delete anything | the list is the prefix's `Installed/NAME`, never in the program's folder; uninstall removes only paths under the prefix's `Work/NAME`, `SYS/Libs`, `SYS/Fonts`, `SYS/Locale`, `SYS/C`, `SYS/Envarc` (no `..` part, `lstat`: a link is removed as a link, never followed) and only lines of the Amiga menu file equal to the ones the list names |
+| 3: NAME unchecked | letters, digits, `. _ - +` and space, not starting with `.`, at most 30 bytes; matched exactly |
+| 4: LZX needs `unlzx`; the size limit | the archive's first bytes choose `unlha` or `unlzx`; `-L 16` (16 MB unpacked at most), at most 512 entries counted after the unpack (the unpack's folder removed when over) |
+| 5: unpacking into `/tmp` costs RAM twice | unpacked into the prefix's own `Work/.inst-PID`, then renamed into place; removed on every way out |
+| 6: no transaction, two installs at once | `Installed/NAME` is written before each copy (an interrupted install is undone by `uninstall`); the menu file is written whole to a new file and renamed; a lock file `.lock` in the prefix (`O_EXCL`), refused with a line saying so while it exists |
+| 7: "only if newer" needs a hunk parser | not done: a library already in `SYS:Libs` is kept and said, an absent one copied; the runtime's own libraries (`/lib/zine/libs`) are found first anyway (said) |
+| 8: the set-user-id | dropped first, `ZINE_PREFIX` and `HOME` read after it |
+| 9: `sm_UserData` is at 44 | 44 (the code; gasl checks the offsets) |
+| 10: zdesk's Zenix menu has no sub-menu path | built: a second item list (`amiga`, 31 at most, more said once on zdesk's error output), the "Amiga" item's sub-items made from it, the pick runs the sub-item's command; its size measured |
+| 11: the pipe against `sys_wait` | the guest writes the byte into the pipe and then sends SIGUSR1; zine's handler reads it (it is there before the signal) and exits with it; a fault still ends in `sys_wait`'s 139 |
+| 12: ENV:, ENVARC:, LOCALE: | `ENV:` two folders (ENV then Envarc); `SYS/Locale/Catalogs` and `LOCALE:` in the shared prefix helper |
+| 13: "Install" in the file view | not in this step (15.1's mention dropped; listed for later) |
+| 14: zine needs unlha; packages, pages | the zine package depends on archive; the libraries and the prefix tool in its file list and mkroot.sh; zine's and zdesk's manual pages |
+| 15: CON: as a second terminal emulator | **changed**: no console in the runtime or a library. A `CON:` window is a `term` window: the guest opens a pty of its own and starts `term -e /bin/sh -c 'stty ...; cat PTY & exec cat > PTY'`, so the line editing is the pty's and the drawing term's (the one system); Amiga's 0x9B CSI is written as `ESC [`. `term` gains a window title option. If this is not reached it is listed for later |
+| 16: scope | the task names every item; the order of 15.13 stays, each item tested on its own lines in gasl so any cut point is testable |
+| 17: menu 255 only for app menus | zdesk sends it only for the active program's menus, never the Zenix menu's; 255 with item 0xFFFE/0xFFFF reserved (an item 255 with sub-item 254/255 cannot be meant) |
+| 18: MENUVERIFY changes come too late | said in the notes: a program that changes its menus in its MENUVERIFY answer shows them changed at the next opening |
+| 19: other archive layouts | exactly one top-level folder (its `.info` and loose `*.readme`/`*.doc`/`*.info` beside it allowed): the program's folder; anything else: everything at the top into a folder named from the archive; `Libs/`, `Fonts/`, `C/` stay in the program's folder as well as being copied (small) |
+| 20: icons read for the menu; too many entries | only the first 78 bytes, the magic and version checked; without tool icons at most eight Amiga tools become entries (said) |
+| 21: errors of a program started from the menu are not seen | listed for later (a requester or the desktop's log) |
+| 22: asl's limits, names, locks | 1000 entries, "(more not shown)" as the list's last line; names are Latin-1 from dos already; the multi-select WBArg's lock unlocked at the next request and at free; a parent window that closes meanwhile: the requester is modal in the same task, so it cannot |
+| 23: a host test of the prefix tool | not in this step: the hostile cases (a name with `;`/`$()`, a forged list, `..` in uninstall, two top-level folders, a second install) are run in part d on the Amiga instead, with archives packed at test time |
+| 24: negative checks, the blob after bfont.c | uninstall of `../x` and of an unknown name refused; install over a folder not installed refused; zine-test after the bfont.c change |
+| 25: order | `LockDosList` before the asl window; zdesk's menu after install/uninstall/list work; reqtools' readme read first, outside the estimate |
