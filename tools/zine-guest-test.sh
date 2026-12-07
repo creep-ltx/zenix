@@ -243,8 +243,8 @@ aminet_c() {
     zf '^rc=' /tmp/ls.log 1 60
     at 5 20                             # the Workbench VClock's close gadget
     zf '^rc=' /tmp/vw.log 1 61
-    echo 'send grep -hv "post\|event" /tmp/ls.log /tmp/vw.log; echo lw-$((40+9))\r'
-    echo 'wait lw-49 30'
+    echo 'send grep -hv "post\|event" /tmp/ls.log /tmp/vw.log; echo ls-$(grep -c "^rc=0" /tmp/ls.log)-vw-$(grep -c "^rc=0" /tmp/vw.log)-lw-$((40+9))\r'
+    echo 'wait -lw-49 30'
     ggfx_run
 }
 m_c() {    # part m: VClock (its GZZ window and Area fills under protection) and ggfx
@@ -310,9 +310,9 @@ c_checks() {    # $1 the part
     check "$1: VClock ended by its menu's Quit (Right Amiga+Q), status 0" $?
     has 'zine: vClock: icon.library 37.1 loaded from /lib/zine/libs/icon.library' && has 'zine: vClock: window [0-9]* at 0,15 size 308 x 60 (GZZ)'
     check "$1: zine -w VClock: icon.library loaded on demand, its icon's tool types taken (X=0 Y=15 WIDTH=300 HEIGHT=47)" $?
-    ! has 'without replying its Workbench message' && grep -a -B2 '^lw-49' "$L" | grep -aq '^rc=0'
+    ! has 'without replying its Workbench message' && has '^ls-.-vw-1-lw-49'
     check "$1: the Workbench VClock closed by its close gadget (status 0), its Workbench message replied" $?
-    has 'zine: lister: window [0-9]* at 328,24 size 300 x 200' && [ "$(grep -a -B12 '^lw-49' "$L" | grep -ac '^rc=0')" -ge 2 ]
+    has 'zine: lister: window [0-9]* at 328,24 size 300 x 200' && has '^ls-1-vw-.-lw-49'
     check "$1: Lister's window (ReadArgs, its GadTools list view), closed by its close gadget (status 0)" $?
     has '^calci-rc=0-43'; check "$1: Calci detaches: the shell's prompt back at once (status 0), the program lives on" $?
     for t in screendata gzz area region template clipblit 'clipblit bytes' scroll icon 'icon refused' keys getvar exnext assign locale; do
@@ -421,7 +421,9 @@ EOS
         ;;
     c)
         aminet_c > "$OUT/c.txt"
-        run c fsuae/a1200-020-fast.fs-uae "$OUT/c.txt" "${ZGUEST_SET-}"
+        # at stock speed even in check.sh's fast mode: the seconds compared between two screenshots by the cage rig
+        # (in warp mode FS-UAE shows few frames, and a picture may be an old one)
+        run c fsuae/a1200-020-fast.fs-uae "$OUT/c.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
         c_checks c
         for s in vclock1 vclock2 vclock3 calc0 calc1 calc2 all ggfx; do
             [ -f "$OUT/c/d-$s.png" ] || { echo "FAIL c: no screenshot $s"; pass=0; }
