@@ -614,4 +614,5 @@ void g_ReleaseSemaphore(u8 *s)
 
 /* ---- caches: after code was written (a loaded program, a library), the kernel flushes them (12.3, GUEST_CACHE) ---- */
 void g_CacheClearU(void) { sys3(103, 2, 0, 0); }
+void zx_CacheClearU(void) { g_CacheClearU(); }    /* (bres.c's MakeFunctions) */
 u32 g_CacheControl(u32 bits, u32 mask) { (void)bits, (void)mask; sys3(103, 2, 0, 0); return 0; }

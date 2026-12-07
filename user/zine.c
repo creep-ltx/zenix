@@ -14,7 +14,7 @@ typedef int s32;
 
 #define BLOB "/lib/zine/zine.blob"
 static const char *name, *blobpath = BLOB;
-static const char USAGE_G[] = "usage: zine -g PROGRAM [ARGS...]\n";
+static const char USAGE_G[] = "usage: zine -g PROGRAM [ARGS...] | zine -w PROGRAM [FILE...]\n";
 static u32 memmode = ZV_MEM_ALL;        /* d29 16.23: -c chip RAM only, -l no fast RAM above 16 MB */
 static int inmem;                       /* d29 16.23: -m, every file in memory (no file read from the disk) */
 
@@ -555,7 +555,7 @@ static void pre_free(void *u, const struct zh_seg *s) { (void)u, (void)s; }   /*
 
 /* zine -g (DESIGN D57, docs/d57-zine-guest.md 12.2): the program as a guest, an ordinary process (/lib/zine/guest)
  * running as the user who started zine (the set-user-id given up first); zine waits for it and passes its status on */
-static int guest(int argc, char **argv)
+static int guest(int argc, char **argv, int wb)
 {
     if (argc < 2)
         zusage(USAGE_G);
@@ -564,9 +564,11 @@ static int guest(int argc, char **argv)
     char *av[64];
     int n = 0;
     av[n++] = "guest";
+    if (wb)                             /* (14.2) started as the Workbench starts a tool */
+        av[n++] = "-w";
     for (int i = 1; i < argc && n < 63; i++)
         av[n++] = argv[i];
-    if (argc >= 63)
+    if (argc >= 62)
         die("zine: %s", zwhy("argument list too long"));
     av[n] = 0;
     int pid = sys_spawn("/lib/zine/guest", av, 0);
@@ -582,12 +584,14 @@ static int guest(int argc, char **argv)
     return st < 0 ? 1 : st;
 }
 
-static const char USAGE[] = "usage: zine [-g | -t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n";
+static const char USAGE[] = "usage: zine [-g | -w | -t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     if (argc > 1 && (!strcmp(argv[1], "-g") || !strcmp(argv[1], "--guest")))
-        return guest(argc - 1, argv + 1);
+        return guest(argc - 1, argv + 1, 0);
+    if (argc > 1 && (!strcmp(argv[1], "-w") || !strcmp(argv[1], "--workbench")))
+        return guest(argc - 1, argv + 1, 1);
     if (argc > 1 && (!strcmp(argv[1], "-t") || !strcmp(argv[1], "--take-over")))
         argv++, argc--;                 /* the whole machine: as without an option */
     if (argc > 3 && !strcmp(argv[1], "--blob")) {     /* the tests' other blobs (/tests/zine/null.blob): root only */

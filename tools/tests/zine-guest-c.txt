@@ -1,0 +1,8 @@
+send ZINE_GDEBUG=1 zine -w /tests/aminet/vclock/vClock/vClock &\r
+send sleep 10; echo vc-$((40+1))\r
+wait vc-41 60
+shot vclock
+send ZINE_GDEBUG=1 zine -g /tests/aminet/lister/lister /etc/motd &\r
+send sleep 12; echo ls-$((40+2))\r
+wait ls-42 60
+shot lister

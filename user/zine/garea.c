@@ -1,0 +1,461 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* The guest runtime's area fills, ellipses and blits (DESIGN D57, docs/d57-zine-guest.md 14.5): graphics' Area calls,
+ * DrawEllipse, BltTemplate, BltBitMap, BltBitMapRastPort, ClipBlit, ScrollRaster, BltClear, AllocRaster, all by the
+ * CPU into BitMaps (a window's canvas through its layer: bdraw.c's origin and clip, glayer.c's clip region). Written
+ * from the RKRM (Libraries, "Graphics Primitives": area fills, blitter operations) and the graphics autodocs, with the
+ * NDK 3.2's names and numbers (AreaInfo, TmpRas, RastPort's AOlPen and AREAOUTLINE); never from AmigaOS code. */
+#include "guest.h"
+
+#define RP_TmpRas 12
+#define RP_AreaInfo 16
+#define RP_AOlPen 27
+#define RP_Flags 32
+#define AREAOUTLINE 0x08
+#define AI_VctrTbl 0                    /* struct AreaInfo */
+#define AI_VctrPtr 4
+#define AI_FlagTbl 8
+#define AI_FlagPtr 12
+#define AI_Count 16
+#define AI_MaxCount 18
+#define AI_FirstX 20
+#define AI_FirstY 22
+#define AF_MOVE 0                       /* the runtime's own flags in the program's flag table */
+#define AF_DRAW 1
+#define AF_ELLIPSE 2                    /* this vector the centre, the next one the radii */
+
+/* ---- the area table (InitArea, AreaMove, AreaDraw, AreaEllipse) ---- */
+void g_InitArea(u8 *ai, u8 *buf, s32 max)
+{
+    if (!ai)
+        return;
+    P32(ai, AI_VctrTbl) = P32(ai, AI_VctrPtr) = (u32)buf;
+    P32(ai, AI_FlagTbl) = P32(ai, AI_FlagPtr) = (u32)buf + (u32)max * 4;
+    S16(ai, AI_Count) = 0, S16(ai, AI_MaxCount) = (s16)max;
+    S16(ai, AI_FirstX) = S16(ai, AI_FirstY) = 0;
+}
+static s32 add(u8 *rp, s32 x, s32 y, u8 flag)
+{
+    u8 *ai = rp ? (u8 *)P32(rp, RP_AreaInfo) : 0;
+    if (!ai || S16(ai, AI_Count) >= S16(ai, AI_MaxCount))
+        return -1;
+    s16 *v = (s16 *)P32(ai, AI_VctrPtr);
+    u8 *f = (u8 *)P32(ai, AI_FlagPtr);
+    v[0] = (s16)x, v[1] = (s16)y, *f = flag;
+    P32(ai, AI_VctrPtr) += 4, P32(ai, AI_FlagPtr) += 1;
+    S16(ai, AI_Count)++;
+    return 0;
+}
+s32 g_AreaMove(u8 *rp, s32 x, s32 y)
+{
+    u8 *ai = rp ? (u8 *)P32(rp, RP_AreaInfo) : 0;
+    if (add(rp, x, y, AF_MOVE) < 0)
+        return -1;
+    S16(ai, AI_FirstX) = (s16)x, S16(ai, AI_FirstY) = (s16)y;
+    return 0;
+}
+s32 g_AreaDraw(u8 *rp, s32 x, s32 y)
+{
+    u8 *ai = rp ? (u8 *)P32(rp, RP_AreaInfo) : 0;
+    if (ai && !S16(ai, AI_Count))       /* a first point without AreaMove starts the polygon */
+        return g_AreaMove(rp, x, y);
+    return add(rp, x, y, AF_DRAW);
+}
+s32 g_AreaEllipse(u8 *rp, s32 cx, s32 cy, s32 a, s32 b)
+{
+    u8 *ai = rp ? (u8 *)P32(rp, RP_AreaInfo) : 0;
+    if (!ai || S16(ai, AI_Count) + 2 > S16(ai, AI_MaxCount))
+        return -1;
+    add(rp, cx, cy, AF_ELLIPSE);
+    add(rp, a, b, AF_ELLIPSE);
+    return 0;
+}
+
+/* ---- AreaEnd: every polygon of the table filled in one even-odd pass, the outline in AOlPen when asked ---- */
+#define NEDGE 1024
+struct edge { s32 x0, y0, x1, y1; };
+static struct edge *edges;              /* the runtime's scratch (allocated once, NEDGE edges) */
+static int nedge;
+static void edge(s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    if (nedge < NEDGE)
+        edges[nedge++] = (struct edge){ x0, y0, x1, y1 };
+}
+/* an ellipse as a polygon of n points (enough that its steps are under a pixel) */
+static int ell_n(s32 a, s32 b)
+{
+    s32 r = a > b ? a : b;
+    return r < 8 ? 16 : r < 32 ? 32 : r < 96 ? 64 : 128;
+}
+static void ell_pt(s32 cx, s32 cy, s32 a, s32 b, int i, int n, s32 *x, s32 *y)
+{
+    /* a quarter-wave table of sines (Q14) for 32 steps a quarter, read at i of n */
+    static const s16 sn[33] = { 0, 804, 1606, 2404, 3196, 3981, 4756, 5520, 6270, 7005, 7723, 8423, 9102, 9760, 10394,
+                                11003, 11585, 12140, 12665, 13160, 13623, 14053, 14449, 14811, 15137, 15426, 15679,
+                                15893, 16069, 16207, 16305, 16364, 16384 };
+    int k = i * 128 / n;                /* 0..127: the angle in 128ths of a turn */
+    int q = k / 32, r = k % 32;
+    s32 s = q == 0 ? sn[r] : q == 1 ? sn[32 - r] : q == 2 ? -sn[r] : -sn[32 - r];
+    s32 c = q == 0 ? sn[32 - r] : q == 1 ? -sn[r] : q == 2 ? -sn[32 - r] : sn[r];
+    *x = cx + (a * c + (c >= 0 ? 8192 : -8192)) / 16384;
+    *y = cy + (b * s + (s >= 0 ? 8192 : -8192)) / 16384;
+}
+static void outline(u8 *rp)
+{
+    u8 pen = P8(rp, RP_AOlPen), mode = P8(rp, RP_DrawMode) & 2;    /* COMPLEMENT kept, else the pen */
+    s16 cx = S16(rp, RP_cp_x), cy = S16(rp, RP_cp_y);
+    for (int i = 0; i < nedge; i++)
+        zd_line(rp, edges[i].x0, edges[i].y0, edges[i].x1, edges[i].y1, pen, mode);
+    S16(rp, RP_cp_x) = cx, S16(rp, RP_cp_y) = cy;
+}
+static void fillpass(u8 *rp)
+{
+    s32 ymin = 0x7FFF, ymax = -0x8000;
+    for (int i = 0; i < nedge; i++) {
+        struct edge *e = &edges[i];
+        if (e->y0 < ymin) ymin = e->y0;
+        if (e->y1 < ymin) ymin = e->y1;
+        if (e->y0 > ymax) ymax = e->y0;
+        if (e->y1 > ymax) ymax = e->y1;
+    }
+    s32 xs[64];
+    for (s32 y = ymin; y <= ymax; y++) {
+        int n = 0;
+        for (int i = 0; i < nedge && n < 64; i++) {
+            struct edge *e = &edges[i];
+            if (e->y0 == e->y1)
+                continue;
+            s32 ya = e->y0 < e->y1 ? e->y0 : e->y1, yb = e->y0 < e->y1 ? e->y1 : e->y0;
+            if (y < ya || y >= yb)      /* half-open: a vertex between two edges counts once */
+                continue;
+            /* x at the line's centre (y + 0.5), rounded: 2x the slope in integers */
+            s32 num = (2 * (y - e->y0) + 1) * (e->x1 - e->x0), den = 2 * (e->y1 - e->y0);
+            if (den < 0)
+                num = -num, den = -den;
+            xs[n++] = e->x0 + (num >= 0 ? (num + den / 2) / den : -((-num + den / 2) / den));
+        }
+        for (int i = 1; i < n; i++)     /* a few crossings a line: insertion sort */
+            for (int k = i; k > 0 && xs[k - 1] > xs[k]; k--) {
+                s32 t = xs[k];
+                xs[k] = xs[k - 1], xs[k - 1] = t;
+            }
+        for (int i = 0; i + 1 < n; i += 2)
+            if (xs[i] <= xs[i + 1])
+                c_RectFill(rp, xs[i], y, xs[i + 1], y);
+    }
+}
+s32 g_AreaEnd(u8 *rp)
+{
+    u8 *ai = rp ? (u8 *)P32(rp, RP_AreaInfo) : 0;
+    if (!ai || !P32(rp, RP_TmpRas))     /* AmigaOS needs its TmpRas: the same answer without one */
+        return -1;
+    if (!edges && !(edges = (struct edge *)gx_alloc(NEDGE * sizeof *edges, MEMF_PUBLIC)))
+        return -1;
+    nedge = 0;
+    s32 cnt = S16(ai, AI_Count);
+    s16 *v = (s16 *)P32(ai, AI_VctrTbl);
+    u8 *f = (u8 *)P32(ai, AI_FlagTbl);
+    s32 fx = 0, fy = 0, px = 0, py = 0;
+    int open = 0;
+    for (s32 i = 0; i < cnt; i++) {
+        s32 x = v[2 * i], y = v[2 * i + 1];
+        if (f[i] == AF_ELLIPSE && i + 1 < cnt) {
+            if (open && (px != fx || py != fy))
+                edge(px, py, fx, fy);
+            open = 0;
+            s32 a = v[2 * i + 2], b = v[2 * i + 3], x0, y0, x1, y1;
+            int n = ell_n(a, b);
+            ell_pt(x, y, a, b, 0, n, &x0, &y0);
+            for (int k = 1; k <= n; k++) {
+                ell_pt(x, y, a, b, k % n, n, &x1, &y1);
+                edge(x0, y0, x1, y1);
+                x0 = x1, y0 = y1;
+            }
+            i++;
+            continue;
+        }
+        if (f[i] == AF_MOVE) {
+            if (open && (px != fx || py != fy))
+                edge(px, py, fx, fy);   /* the polygon before is closed */
+            fx = px = x, fy = py = y, open = 1;
+            continue;
+        }
+        edge(px, py, x, y);
+        px = x, py = y;
+    }
+    if (open && (px != fx || py != fy))
+        edge(px, py, fx, fy);
+    static u8 said;
+    if (nedge == NEDGE && !said++)
+        gx_say("an area of more than %d edges: the rest left out", NEDGE);
+    if (P32(rp, 8) && !(said & 2))       /* AreaPtrn: drawn solid */
+        said |= 2, gx_say("an area pattern: filled solid");
+    GL_EACH(rp, fillpass(rp); if (P16(rp, RP_Flags) & AREAOUTLINE) outline(rp));
+    s32 x0 = 0x7FFF, y0 = 0x7FFF, x1 = -0x8000, y1 = -0x8000;
+    for (int i = 0; i < nedge; i++) {
+        struct edge *e = &edges[i];
+        if (e->x0 < x0) x0 = e->x0;
+        if (e->x1 < x0) x0 = e->x1;
+        if (e->y0 < y0) y0 = e->y0;
+        if (e->y1 < y0) y0 = e->y1;
+        if (e->x0 > x1) x1 = e->x0;
+        if (e->x1 > x1) x1 = e->x1;
+        if (e->y0 > y1) y1 = e->y0;
+        if (e->y1 > y1) y1 = e->y1;
+    }
+    if (nedge)
+        gx_drew(rp, x0, y0, x1 + 1, y1 + 1);
+    g_InitArea(ai, (u8 *)P32(ai, AI_VctrTbl), S16(ai, AI_MaxCount));
+    return 0;
+}
+
+/* DrawEllipse(rp a1, cx d0, cy d1, a d2, b d3) (-180): the outline in FgPen */
+void g_DrawEllipse(u8 *rp, s32 cx, s32 cy, s32 a, s32 b)
+{
+    if (!rp || a < 0 || b < 0)
+        return;
+    s16 px = S16(rp, RP_cp_x), py = S16(rp, RP_cp_y);
+    int n = ell_n(a, b);
+    s32 x0, y0, x1, y1;
+    ell_pt(cx, cy, a, b, 0, n, &x0, &y0);
+    for (int k = 1; k <= n; k++) {
+        ell_pt(cx, cy, a, b, k % n, n, &x1, &y1);
+        GL_EACH(rp, zd_line(rp, x0, y0, x1, y1, P8(rp, RP_FgPen), P8(rp, RP_DrawMode)));
+        x0 = x1, y0 = y1;
+    }
+    S16(rp, RP_cp_x) = px, S16(rp, RP_cp_y) = py;
+    gx_drew(rp, cx - a, cy - b, cx + a + 1, cy + b + 1);
+}
+
+/* InitTmpRas(tmpras a0, buffer a1, size d0) (-468): filled and given back (our fills need no TmpRas) */
+u32 g_InitTmpRas(u8 *tr, u32 buf, u32 size)
+{
+    if (tr)
+        P32(tr, 0) = buf, P32(tr, 4) = size;
+    return (u32)tr;
+}
+/* AllocRaster(width d0, height d1) (-492), FreeRaster(p a0, width d0, height d1) (-498): any memory (review 9: the
+ * guest's blits are the CPU's), cleared */
+#define RASSIZE(w, h) ((((w) + 15) >> 4) * 2 * (h))
+u32 g_AllocRaster(u32 w, u32 h)
+{
+    if (!w || !h || w > 8192 || h > 8192)
+        return 0;
+    return gx_alloc(RASSIZE(w, h), MEMF_PUBLIC | MEMF_CLEAR);
+}
+void g_FreeRaster(u32 p, u32 w, u32 h) { if (p && w && h) zx_FreeMem(p, RASSIZE(w, h)); }
+/* SetOutlinePen(rp a0, pen d0) (-978): the old one; the outline on from now on (as SetOPen) */
+u32 g_SetOutlinePen(u8 *rp, u32 pen)
+{
+    if (!rp)
+        return 0;
+    u32 old = P8(rp, RP_AOlPen);
+    P8(rp, RP_AOlPen) = (u8)pen;
+    P16(rp, RP_Flags) |= AREAOUTLINE;
+    return old;
+}
+u32 g_GetOutlinePen(u8 *rp) { return rp ? P8(rp, RP_AOlPen) : 0; }
+
+/* BltClear(mem a1, count d0, flags d1) (-300): bit 1: count is rows << 16 | bytes a row; bit 2: the upper 16 bits of
+ * flags are the words written (else 0) */
+void g_BltClear(u8 *mem, u32 count, u32 flags)
+{
+    u32 n = flags & 2 ? (count >> 16) * (count & 0xFFFF) : count;
+    u16 w = flags & 4 ? (u16)(flags >> 16) : 0;
+    if (!mem)
+        return;
+    for (u32 i = 0; i + 1 < n; i += 2)
+        *(u16 *)(mem + i) = w;
+    if (n & 1)
+        mem[n - 1] = (u8)(w >> 8);
+}
+
+/* ---- blits by the CPU: a rectangle of planes, any minterm (A is all ones, B the source, C the destination) ---- */
+static int bit(const u8 *p, u32 bpr, s32 x, s32 y) { return (p[(u32)y * bpr + (u32)x / 8] >> (7 - (x & 7))) & 1; }
+static void put(u8 *p, u32 bpr, s32 x, s32 y, int v)
+{
+    u8 *b = p + (u32)y * bpr + (u32)x / 8, m = (u8)(0x80 >> (x & 7));
+    *b = v ? *b | m : *b & (u8)~m;
+}
+static u8 *plane(const u8 *bm, u32 k)
+{
+    u8 *p = (u8 *)P32(bm, ZO_BitMap_Planes + 4 * k);
+    return p == (u8 *)-1 ? 0 : p;
+}
+/* src's rectangle (sx, sy, w, h) onto dst at (dx, dy), each clipped to its BitMap and dst also to x0..x1, y0..y1;
+ * through a copy of the source when the two overlap. The planes copied */
+static s32 blit(const u8 *sbm, s32 sx, s32 sy, const u8 *dbm, s32 dx, s32 dy, s32 w, s32 h, u32 mt, u32 mask,
+                s32 cx0, s32 cy0, s32 cx1, s32 cy1)
+{
+    if (!sbm || !dbm || w <= 0 || h <= 0)
+        return 0;
+    u32 sbpr = P16(sbm, ZO_BitMap_BytesPerRow), dbpr = P16(dbm, ZO_BitMap_BytesPerRow);
+    s32 sw = (s32)sbpr * 8, shh = P16(sbm, ZO_BitMap_Rows), dw = (s32)dbpr * 8, dh = P16(dbm, ZO_BitMap_Rows);
+    if (cx0 < 0) cx0 = 0;
+    if (cy0 < 0) cy0 = 0;
+    if (cx1 > dw - 1) cx1 = dw - 1;
+    if (cy1 > dh - 1) cy1 = dh - 1;
+    /* clip: the source to its BitMap, the destination to the clip, each cut applied to both */
+    if (sx < 0) dx -= sx, w += sx, sx = 0;
+    if (sy < 0) dy -= sy, h += sy, sy = 0;
+    if (dx < cx0) sx += cx0 - dx, w -= cx0 - dx, dx = cx0;
+    if (dy < cy0) sy += cy0 - dy, h -= cy0 - dy, dy = cy0;
+    if (sx + w > sw) w = sw - sx;
+    if (sy + h > shh) h = shh - sy;
+    if (dx + w - 1 > cx1) w = cx1 - dx + 1;
+    if (dy + h - 1 > cy1) h = cy1 - dy + 1;
+    if (w <= 0 || h <= 0)
+        return 0;
+    u32 depth = P8(dbm, ZO_BitMap_Depth), sdepth = P8(sbm, ZO_BitMap_Depth);
+    s32 n = 0;
+    u32 tb = (u32)(w + 7) / 8;
+    u8 *tmp = 0;
+    for (u32 k = 0; k < depth && k < 8; k++) {
+        u8 *d = plane(dbm, k);
+        const u8 *s = k < sdepth ? plane(sbm, k) : 0;
+        if (!d || !(mask & (1u << k)))
+            continue;
+        n++;
+        const u8 *src = s;
+        u32 spr = sbpr;
+        s32 bx = sx, by = sy;
+        if (s && s + (u32)sy * sbpr < d + (u32)(dy + h) * dbpr && d + (u32)dy * dbpr < s + (u32)(sy + h) * sbpr) {
+            if (!tmp && !(tmp = (u8 *)gx_alloc(tb * (u32)h, MEMF_PUBLIC)))
+                return n;               /* (out of memory: the rest left) */
+            for (s32 y = 0; y < h; y++)
+                for (s32 x = 0; x < w; x++)
+                    put(tmp, tb, x, y, bit(s, sbpr, sx + x, sy + y));
+            src = tmp, spr = tb, bx = 0, by = 0;
+        }
+        if (mt == 0xC0 && src && !((bx ^ dx) & 7) && w >= 16) {     /* a plain copy, the same bit offset: bytes */
+            for (s32 y = 0; y < h; y++) {
+                const u8 *a = src + (u32)(by + y) * spr;
+                u8 *b = d + (u32)(dy + y) * dbpr;
+                s32 x = 0;
+                for (; x < w && ((dx + x) & 7); x++)
+                    put(d, dbpr, dx + x, dy + y, bit(src, spr, bx + x, by + y));
+                for (; x + 8 <= w; x += 8)
+                    b[(dx + x) / 8] = a[(bx + x) / 8];
+                for (; x < w; x++)
+                    put(d, dbpr, dx + x, dy + y, bit(src, spr, bx + x, by + y));
+            }
+            continue;
+        }
+        for (s32 y = 0; y < h; y++)
+            for (s32 x = 0; x < w; x++) {
+                int B = src ? bit(src, spr, bx + x, by + y) : 0, C = bit(d, dbpr, dx + x, dy + y);
+                put(d, dbpr, dx + x, dy + y, (int)(mt >> (4 + 2 * B + C)) & 1);
+            }
+    }
+    if (tmp)
+        zx_FreeMem((u32)tmp, tb * (u32)h);
+    return n;
+}
+
+/* BltBitMap(src a0, sx d0, sy d1, dst a1, dx d2, dy d3, w d4, h d5, minterm d6, mask d7, temp a2) (-30) */
+s32 g_BltBitMap(const u8 *s, s32 sx, s32 sy, u8 *d, s32 dx, s32 dy, s32 w, s32 h, u32 mt, u32 mask, u8 *tmp)
+{
+    (void)tmp;
+    s32 n = blit(s, (s16)sx, (s16)sy, d, (s16)dx, (s16)dy, (s16)w, (s16)h, mt & 0xFF, mask, 0, 0, 0x7FFF, 0x7FFF);
+    gx_drew_bm(d, (s16)dx, (s16)dy, (s16)dx + (s16)w, (s16)dy + (s16)h);   /* a window's canvas written directly */
+    return n;
+}
+/* onto a RastPort: through its layer's place and clip (rectangle by rectangle of a clip region) */
+static void to_rp(const u8 *s, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt)
+{
+    u8 *bm = rp ? (u8 *)P32(rp, RP_BitMap) : 0;
+    if (!bm)
+        return;
+    u32 mask = P8(rp, RP_Mask);
+    int n = gl_begin(rp);
+    for (int i = 0; i < n; i++) {
+        gl_rect(i);
+        blit(s, sx, sy, bm, dx + zd_clip.dx, dy + zd_clip.dy, w, h, mt, mask, zd_clip.x0, zd_clip.y0, zd_clip.x1,
+             zd_clip.y1);
+    }
+    gl_end();
+    gx_drew(rp, dx, dy, dx + w, dy + h);
+}
+/* BltBitMapRastPort(src a0, sx d0, sy d1, rp a1, dx d2, dy d3, w d4, h d5, minterm d6) (-606) */
+void g_BltBitMapRastPort(const u8 *s, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt)
+{
+    to_rp(s, (s16)sx, (s16)sy, rp, (s16)dx, (s16)dy, (s16)w, (s16)h, mt & 0xFF);
+}
+/* ClipBlit(srcrp a0, sx d0, sy d1, dstrp a1, dx d2, dy d3, w d4, h d5, minterm d6) (-552): the source through its
+ * layer's place too */
+void g_ClipBlit(u8 *srp, s32 sx, s32 sy, u8 *rp, s32 dx, s32 dy, s32 w, s32 h, u32 mt)
+{
+    u8 *sbm = srp ? (u8 *)P32(srp, RP_BitMap) : 0;
+    if (!sbm)
+        return;
+    zd_clip.fixed = 0;
+    zd_enter(srp);
+    s32 ox = zd_clip.dx, oy = zd_clip.dy;
+    to_rp(sbm, (s16)sx + ox, (s16)sy + oy, rp, (s16)dx, (s16)dy, (s16)w, (s16)h, mt & 0xFF);
+}
+/* BltTemplate(source a0, xSrc d0, srcMod d1, rp a1, xDest d2, yDest d3, xSize d4, ySize d5) (-36): a one-plane
+ * template's set bits in FgPen (JAM1), its clear ones in BgPen too (JAM2), set ones complemented (COMPLEMENT);
+ * INVERSVID swaps set and clear */
+void g_BltTemplate(const u8 *src, s32 xs, s32 mod, u8 *rp, s32 xd, s32 yd, s32 w, s32 h)
+{
+    if (!src || !rp || w <= 0 || h <= 0)
+        return;
+    u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
+    xs = (s16)xs, mod = (s16)mod, xd = (s16)xd, yd = (s16)yd, w = (s16)w, h = (s16)h;
+    int n = gl_begin(rp);
+    for (int i = 0; i < n; i++) {
+        gl_rect(i);
+        for (s32 y = 0; y < h; y++)
+            for (s32 x = 0; x < w; x++) {
+                int on = (src[y * mod + (xs + x) / 8] >> (7 - ((xs + x) & 7))) & 1;
+                if (md & 4)
+                    on = !on;
+                if (on) {
+                    P8(rp, RP_DrawMode) = md & 2;       /* JAM1 or COMPLEMENT */
+                    c_WritePixel(rp, xd + x, yd + y);
+                } else if (md & 1 && !(md & 2)) {
+                    P8(rp, RP_FgPen) = P8(rp, RP_BgPen), P8(rp, RP_DrawMode) = 0;
+                    c_WritePixel(rp, xd + x, yd + y);
+                    P8(rp, RP_FgPen) = fg;
+                }
+            }
+    }
+    gl_end();
+    P8(rp, RP_DrawMode) = md;
+    gx_drew(rp, xd, yd, xd + w, yd + h);
+}
+/* ScrollRaster(rp a1, dx d0, dy d1, xMin d2, yMin d3, xMax d4, yMax d5) (-396), ScrollRasterBF (-1002): the rectangle's
+ * pixels move by (-dx, -dy); what they leave is filled with BgPen (the layer's backfill: the same here) */
+void g_ScrollRaster(u8 *rp, s32 dx, s32 dy, s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    u8 *bm = rp ? (u8 *)P32(rp, RP_BitMap) : 0;
+    dx = (s16)dx, dy = (s16)dy, x0 = (s16)x0, y0 = (s16)y0, x1 = (s16)x1, y1 = (s16)y1;
+    if (!bm || x0 > x1 || y0 > y1)
+        return;
+    s32 w = x1 - x0 + 1, h = y1 - y0 + 1;
+    u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
+    int n = gl_begin(rp);
+    for (int i = 0; i < n; i++) {
+        gl_rect(i);
+        s32 ox = zd_clip.dx, oy = zd_clip.dy;   /* the rectangle in the canvas, cut to the clip */
+        s32 cx0 = x0 + ox > zd_clip.x0 ? x0 + ox : zd_clip.x0, cy0 = y0 + oy > zd_clip.y0 ? y0 + oy : zd_clip.y0;
+        s32 cx1 = x1 + ox < zd_clip.x1 ? x1 + ox : zd_clip.x1, cy1 = y1 + oy < zd_clip.y1 ? y1 + oy : zd_clip.y1;
+        if (cx0 > cx1 || cy0 > cy1)
+            continue;
+        if (dx < w && -dx < w && dy < h && -dy < h)
+            blit(bm, cx0 + dx, cy0 + dy, bm, cx0, cy0, cx1 - cx0 + 1, cy1 - cy0 + 1, 0xC0, P8(rp, RP_Mask), cx0, cy0,
+                 cx1, cy1);
+        P8(rp, RP_FgPen) = P8(rp, RP_BgPen), P8(rp, RP_DrawMode) = 1;
+        /* the strips left: in the layer's coordinates, clipped by the fill itself */
+        if (dx > 0)
+            c_RectFill(rp, x1 - dx + 1 > x0 ? x1 - dx + 1 : x0, y0, x1, y1);
+        else if (dx < 0)
+            c_RectFill(rp, x0, y0, x0 - dx - 1 < x1 ? x0 - dx - 1 : x1, y1);
+        if (dy > 0)
+            c_RectFill(rp, x0, y1 - dy + 1 > y0 ? y1 - dy + 1 : y0, x1, y1);
+        else if (dy < 0)
+            c_RectFill(rp, x0, y0, x1, y0 - dy - 1 < y1 ? y0 - dy - 1 : y1);
+        P8(rp, RP_FgPen) = fg, P8(rp, RP_DrawMode) = md;
+    }
+    gl_end();
+    gx_drew(rp, x0, y0, x1 + 1, y1 + 1);
+}

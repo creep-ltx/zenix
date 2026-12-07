@@ -35,13 +35,18 @@ void gx_die(const char *what, const char *why)
 u32 gx_now(void) { return sys_ticks(); }
 
 /* ---- a vector guest mode lacks (12.2): the library and the function named, the guest ends with status 3 ---- */
-static const char *const libname[G_NLIB] = { "exec.library", "dos.library", "graphics.library", "intuition.library",
+static const char *libname[G_NMAX] = { "exec.library", "dos.library", "graphics.library", "intuition.library",
     "utility.library", "gadtools.library", "mathffp.library", "mathtrans.library", "mathieeedoubbas.library",
     "mathieeedoubtrans.library", "mathieeesingbas.library", "mathieeesingtrans.library", "timer.device" };
-void gx_missing_c(u32 slot) __attribute__((noreturn));
+/* $ZINE_GPROBE (a test aid): a missing call is said and answers 0, so one run lists every call a program makes that
+ * guest mode lacks (the program may then go wrong: what it says after the first line is not to be trusted) */
+static int probe = -1;
+void gx_missing_c(u32 slot);
 void gx_missing_c(u32 slot)
 {
-    for (int i = 0; i < G_NLIB; i++) {
+    if (probe < 0)
+        probe = getenv("ZINE_GPROBE") != 0;
+    for (int i = 0; i < G.nlib; i++) {
         u8 *b = G.lib[i];
         if (!b || slot >= (u32)b || slot < (u32)b - P16(b, ZO_Library_lib_NegSize))
             continue;
@@ -51,11 +56,14 @@ void gx_missing_c(u32 slot)
             fn = zl_name40(libname[i], off);
         dprintf(2, "zine: %s called %s %s (offset -%u), which guest mode does not have yet\n", G.name, libname[i],
                 fn && *fn ? fn : "(no name)", off);
+        if (probe)
+            return;
         sys_exit(3);
     }
     dprintf(2, "zine: %s called a library vector at %x, which guest mode does not have yet\n", G.name, slot);
+    if (probe)
+        return;
     sys_exit(3);
-    __builtin_unreachable();
 }
 
 /* ---- the bases (12.2) ---- */
@@ -106,7 +114,8 @@ extern void gs_Open(void), gs_Close(void), gs_Read(void), gs_Write(void), gs_Inp
     gs_UnGetC(void), gs_GetVar(void), gs_SetVar(void), gs_DeleteVar(void), gs_MatchPattern(void),
     gs_MatchPatternNoCase(void), gs_ParsePattern(void), gs_ParsePatternNoCase(void), gs_IsFileSystem(void),
     gs_GetProgramDir(void), gs_GetCurrentDirName(void), gs_SetCurrentDirName(void), gs_FindArg(void),
-    gs_StrToLong(void), gs_ReadArgs(void), gs_FreeArgs(void), gs_Fault(void), gs_PrintFault(void);
+    gs_StrToLong(void), gs_ReadArgs(void), gs_FreeArgs(void), gs_Fault(void), gs_PrintFault(void),
+    gs_LoadSeg(void), gs_UnLoadSeg(void);
 static const u16 dos_lvo[] = {
     ZL_dos_Open, ZL_dos_Close, ZL_dos_Read, ZL_dos_Write, ZL_dos_Input, ZL_dos_Output, ZL_dos_Seek, ZL_dos_DeleteFile,
     ZL_dos_Lock, ZL_dos_UnLock, ZL_dos_DupLock, ZL_dos_Examine, ZL_dos_CurrentDir, ZL_dos_IoErr, ZL_dos_SetIoErr,
@@ -114,7 +123,7 @@ static const u16 dos_lvo[] = {
     ZL_dos_PutStr, ZL_dos_VPrintf, ZL_dos_VFPrintf, ZL_dos_FPuts, ZL_dos_FPutC, ZL_dos_FGetC, ZL_dos_Flush,
     ZL_dos_FilePart, ZL_dos_PathPart, ZL_dos_AddPart, ZL_dos_Exit,
     108, 390, 210, 402, 120, 78, 186, 180, 114, 324, 330, 336, 318, 906, 900, 912, 846, 972, 840, 966, 708, 600, 564,
-    558, 804, 816, 798, 858, 468, 474 };
+    558, 804, 816, 798, 858, 468, 474, 150, 156 };
 static void (*const dos_fn[])(void) = {
     gs_Open, gs_Close, gs_Read, gs_Write, gs_Input, gs_Output, gs_Seek, gs_DeleteFile, gs_Lock, gs_UnLock, gs_DupLock,
     gs_Examine, gs_CurrentDir, gs_IoErr, gs_SetIoErr, gs_Delay, gs_DateStamp, gs_IsInteractive, gs_CreateNewProc,
@@ -124,25 +133,39 @@ static void (*const dos_fn[])(void) = {
     gs_Info, gs_FRead, gs_FWrite, gs_FGets, gs_UnGetC, gs_GetVar, gs_SetVar, gs_DeleteVar, gs_MatchPattern,
     gs_MatchPatternNoCase, gs_ParsePattern, gs_ParsePatternNoCase, gs_IsFileSystem, gs_GetProgramDir,
     gs_GetCurrentDirName, gs_SetCurrentDirName, gs_FindArg, gs_StrToLong, gs_ReadArgs, gs_FreeArgs, gs_Fault,
-    gs_PrintFault };
+    gs_PrintFault, gs_LoadSeg, gs_UnLoadSeg };
 extern void gs_TextLength(void), gs_Text(void), gs_SetFont(void), gs_OpenFont(void), gs_CloseFont(void),
     gs_AskFont(void), gs_InitRastPort(void), gs_InitBitMap(void), gs_SetRast(void), gs_Move(void), gs_Draw(void),
     gs_PolyDraw(void), gs_RectFill(void), gs_ReadPixel(void), gs_WritePixel(void), gs_SetAPen(void), gs_SetBPen(void),
     gs_SetDrMd(void), gs_WaitTOF(void), gs_SetABPenDrMd(void),
     gs_EraseRect(void), gs_SetWriteMask(void), gs_SetRGB4(void), gs_LoadRGB4(void), gs_GetRGB4(void),
-    gs_ObtainBestPenA(void), gs_FindColor(void), gs_ReleasePen(void), gs_TextExtent(void), gs_GetBitMapAttr(void);
+    gs_ObtainBestPenA(void), gs_FindColor(void), gs_ReleasePen(void), gs_TextExtent(void), gs_GetBitMapAttr(void),
+    gs_InitArea(void), gs_AreaMove(void), gs_AreaDraw(void), gs_AreaEnd(void), gs_AreaEllipse(void),
+    gs_DrawEllipse(void), gs_InitTmpRas(void), gs_AllocRaster(void), gs_FreeRaster(void), gs_SetOutlinePen(void),
+    gs_GetOutlinePen(void), gs_BltClear(void), gs_BltBitMap(void), gs_BltBitMapRastPort(void), gs_ClipBlit(void),
+    gs_BltTemplate(void), gs_ScrollRaster(void), gs_NewRegion(void), gs_DisposeRegion(void), gs_ClearRegion(void),
+    gs_OrRectRegion(void), gs_AndRectRegion(void), gs_XorRectRegion(void), gs_ClearRectRegion(void),
+    gs_OrRegionRegion(void), gs_AndRegionRegion(void), gs_XorRegionRegion(void), gs_lnop(void), gs_ltrue(void),
+    gs_GetScreenData(void), gs_InstallClipRegion(void);
 static const u16 gfx_lvo[] = {
     ZL_graphics_TextLength, ZL_graphics_Text, ZL_graphics_SetFont, ZL_graphics_OpenFont, ZL_graphics_CloseFont,
     ZL_graphics_AskFont, ZL_graphics_InitRastPort, ZL_graphics_InitBitMap, ZL_graphics_SetRast, ZL_graphics_Move,
     ZL_graphics_Draw, ZL_graphics_PolyDraw, ZL_graphics_RectFill, ZL_graphics_ReadPixel, ZL_graphics_WritePixel,
     ZL_graphics_SetAPen, ZL_graphics_SetBPen, ZL_graphics_SetDrMd, ZL_graphics_WaitTOF, 894,
-    810, 984, 288, 192, 582, 840, 1008, 948, 690, 960 };  /* SetABPenDrMd: V39 */
+    810, 984, 288, 192, 582, 840, 1008, 948, 690, 960,
+    282, 252, 258, 264, 186, 180, 468, 492, 498, 978, 876, 300, 30, 606, 552, 36, 396, 1002, 516, 534, 528, 510, 504,
+    558, 522, 612, 624, 618, 432, 438, 654 };  /* SetABPenDrMd: V39; step (c): 14.5 */
 static void (*const gfx_fn[])(void) = {
     gs_TextLength, gs_Text, gs_SetFont, gs_OpenFont, gs_CloseFont, gs_AskFont, gs_InitRastPort, gs_InitBitMap,
     gs_SetRast, gs_Move, gs_Draw, gs_PolyDraw, gs_RectFill, gs_ReadPixel, gs_WritePixel, gs_SetAPen, gs_SetBPen,
     gs_SetDrMd, gs_WaitTOF, gs_SetABPenDrMd,
     gs_EraseRect, gs_SetWriteMask, gs_SetRGB4, gs_LoadRGB4, gs_GetRGB4, gs_ObtainBestPenA, gs_FindColor, gs_ReleasePen,
-    gs_TextExtent, gs_GetBitMapAttr };
+    gs_TextExtent, gs_GetBitMapAttr,
+    gs_InitArea, gs_AreaMove, gs_AreaDraw, gs_AreaEnd, gs_AreaEllipse, gs_DrawEllipse, gs_InitTmpRas, gs_AllocRaster,
+    gs_FreeRaster, gs_SetOutlinePen, gs_GetOutlinePen, gs_BltClear, gs_BltBitMap, gs_BltBitMapRastPort, gs_ClipBlit,
+    gs_BltTemplate, gs_ScrollRaster, gs_ScrollRaster, gs_NewRegion, gs_DisposeRegion, gs_ClearRegion, gs_OrRectRegion,
+    gs_AndRectRegion, gs_XorRectRegion, gs_ClearRectRegion, gs_OrRegionRegion, gs_AndRegionRegion, gs_XorRegionRegion,
+    gs_lnop, gs_lnop, gs_ltrue };
 extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs_ModifyIDCMP(void),
     gs_OpenWindow(void), gs_SetWindowTitles(void), gs_SizeWindow(void), gs_WindowLimits(void), gs_BeginRefresh(void),
     gs_EndRefresh(void), gs_ActivateWindow(void), gs_RefreshWindowFrame(void), gs_ChangeWindowBox(void),
@@ -154,7 +177,8 @@ extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs
     gs_ResetMenuStrip(void), gs_ClearMenuStrip(void), gs_OnMenu(void), gs_OffMenu(void), gs_ItemAddress(void),
     gs_EasyRequestArgs(void), gs_BuildEasyRequestArgs(void), gs_SysReqHandler(void), gs_FreeSysRequest(void),
     gs_AutoRequest(void), gs_ReportMouse(void), gs_MoveWindow(void), gs_WindowToFront(void), gs_WindowToBack(void),
-    gs_SetPointer(void), gs_ClearPointer(void), gs_AllocRemember(void), gs_FreeRemember(void), gs_ModifyProp(void);
+    gs_SetPointer(void), gs_ClearPointer(void), gs_AllocRemember(void), gs_FreeRemember(void), gs_ModifyProp(void),
+    gs_GetScreenData(void);
 static const u16 int_lvo[] = {
     ZL_intuition_CloseWindow, ZL_intuition_CurrentTime, ZL_intuition_DisplayBeep, ZL_intuition_ModifyIDCMP,
     ZL_intuition_OpenWindow, ZL_intuition_SetWindowTitles, ZL_intuition_SizeWindow, ZL_intuition_WindowLimits,
@@ -162,7 +186,7 @@ static const u16 int_lvo[] = {
     ZL_intuition_ChangeWindowBox, ZL_intuition_LockPubScreen, ZL_intuition_UnlockPubScreen,
     ZL_intuition_OpenWindowTagList, ZL_intuition_GetScreenDrawInfo, ZL_intuition_FreeScreenDrawInfo,
     42, 438, 228, 444, 222, 432, 186, 174, 462, 468, 108, 114, 216, 330, 264, 702, 54, 192, 180, 144, 588, 594, 600,
-    372, 348, 234, 168, 312, 306, 270, 60, 396, 408, 156 };
+    372, 348, 234, 168, 312, 306, 270, 60, 396, 408, 156, 426 };
 static void (*const int_fn[])(void) = {
     gs_CloseWindow, gs_CurrentTime, gs_DisplayBeep, gs_ModifyIDCMP, gs_OpenWindow, gs_SetWindowTitles, gs_SizeWindow,
     gs_WindowLimits, gs_BeginRefresh, gs_EndRefresh, gs_ActivateWindow, gs_RefreshWindowFrame, gs_ChangeWindowBox,
@@ -171,8 +195,8 @@ static void (*const int_fn[])(void) = {
     gs_OffGadget, gs_ActivateGadget, gs_NewModifyProp, gs_DrawBorder, gs_DrawImage, gs_PrintIText, gs_IntuiTextLength,
     gs_SetMenuStrip, gs_ResetMenuStrip, gs_ClearMenuStrip, gs_OnMenu, gs_OffMenu, gs_ItemAddress, gs_EasyRequestArgs,
     gs_BuildEasyRequestArgs, gs_SysReqHandler, gs_FreeSysRequest, gs_AutoRequest, gs_ReportMouse, gs_MoveWindow,
-    gs_WindowToFront, gs_WindowToBack, gs_SetPointer, gs_ClearPointer, gs_AllocRemember, gs_FreeRemember, gs_ModifyProp
-    };
+    gs_WindowToFront, gs_WindowToBack, gs_SetPointer, gs_ClearPointer, gs_AllocRemember, gs_FreeRemember, gs_ModifyProp,
+    gs_GetScreenData };
 extern void gs_CreateGadgetA(void), gs_FreeGadgets(void), gs_GT_SetGadgetAttrsA(void), gs_CreateMenusA(void),
     gs_FreeMenus(void), gs_LayoutMenuItemsA(void), gs_LayoutMenusA(void), gs_GT_GetIMsg(void),
     gs_GT_ReplyIMsg(void), gs_GT_RefreshWindow(void), gs_GT_BeginRefresh(void), gs_GT_EndRefresh(void),
@@ -227,18 +251,117 @@ static int name_is(const char *n, const char *lib)
     return !strcmp(p, lib);
 }
 
+/* a library the runtime knows by name from now on (its missing calls named; OpenLibrary finds it) */
+int gx_lib_add(const char *name, u8 *base)
+{
+    if (G.nlib >= G_NMAX)
+        return -1;
+    libname[G.nlib] = name;
+    G.lib[G.nlib++] = base;
+    return 0;
+}
+
+/* ---- libraries from files (14.4): the runtime's own in /lib/zine/libs (loaded on demand), then the prefix's
+ * LIBS: (native); InitResident makes them as exec does, their Open and Close vectors are called ---- */
+static int nbuilt;                      /* G.lib[0 .. nbuilt-1] are built in; the rest came from files */
+u32 gx_loadseg(const char *path, char *msg, u32 cap);
+void gx_unloadseg(u32 seg);
+u32 g_LoadSeg(const char *name)
+{
+    char p[300], msg[200];
+    if (!name || gx_path(name, p, sizeof p) < 0)
+        return 0;
+    u32 seg = gx_loadseg(p, msg, sizeof msg);
+    if (!seg && !strstr(msg, "no such file"))
+        gx_say("%s", msg);
+    return seg;
+}
+void g_UnLoadSeg(u32 seg) { gx_unloadseg(seg); }
+static u32 lib_file(const char *bn)
+{
+    char p[300], msg[200];
+    int own = 1;
+    snprintf(p, sizeof p, "/lib/zine/libs/%s", bn);
+    u32 seg = gx_loadseg(p, msg, sizeof msg);
+    if (!seg && strstr(msg, "no such file")) {      /* not one of ours: the prefix's LIBS: */
+        char an[120];
+        own = 0;
+        snprintf(an, sizeof an, "LIBS:%s", bn);
+        if (gx_path(an, p, sizeof p) < 0)
+            return 0;
+        seg = gx_loadseg(p, msg, sizeof msg);
+        if (!seg && strstr(msg, "no such file"))
+            return 0;
+    }
+    if (!seg) {
+        gx_say("%s", msg);
+        return 0;
+    }
+    const u8 *rt = zr_romtag(seg);
+    u8 *lib = rt ? (u8 *)c_InitResident(rt, seg) : 0;
+    if (!lib) {
+        gx_say("%s: %s", p, rt ? "its initialisation failed" : "holds no RomTag: not a library");
+        gx_unloadseg(seg);
+        return 0;
+    }
+    if (own) {                          /* our own tables: a vector 0 is a call not written yet (the stop line) */
+        u32 neg = P16(lib, ZO_Library_lib_NegSize);
+        for (u32 o = 6; o <= neg; o += 6)
+            if (P16(lib, -(s32)o) == 0x4EF9 && P32(lib, -(s32)o + 2) == 0)
+                P16(lib, -(s32)o) = 0x4EB9, P32(lib, -(s32)o + 2) = (u32)gx_missing_slot;
+        sys3(103, GUEST_CACHE_OP, 0, 0);
+    }
+    u32 n = strlen(bn) + 1;
+    char *cp = (char *)gx_alloc(n, MEMF_PUBLIC);
+    if (!cp || gx_lib_add(cp, lib) < 0) {
+        gx_say("%s: more than %d libraries", bn, G_NMAX);
+        return 0;
+    }
+    memcpy(cp, bn, n);
+    if (getenv("ZINE_GDEBUG"))
+        gx_say("%s %u.%u loaded from %s", bn, P16(lib, ZO_Library_lib_Version), P16(lib, ZO_Library_lib_Revision), p);
+    return (u32)lib;
+}
+
 static u8 said_lib[8];
 u32 g_OpenLibrary(const char *name, u32 ver)
 {
     if (!name)
         return 0;
-    for (int i = 0; i < G_NLIB - 1; i++)        /* (the last is timer.device: OpenDevice's) */
-        if (name_is(name, libname[i])) {
-            if (ver > 40)
+    for (int i = 0; i < G.nlib; i++)
+        if (i != G_TIMER && name_is(name, libname[i])) {   /* (timer.device: OpenDevice's) */
+            if (ver > P16(G.lib[i], ZO_Library_lib_Version))
                 return 0;
+            if (i >= nbuilt)            /* from a file: its own Open vector */
+                return gx_libcall((u32)G.lib[i] - 6, (u32)G.lib[i], ver, 0, 0, 0);
             P16(G.lib[i], ZO_Library_lib_OpenCnt)++;
             return (u32)G.lib[i];
         }
+    {
+        const char *bn = name;
+        for (const char *q = name; *q; q++)
+            if (*q == ':' || *q == '/')
+                bn = q + 1;
+        u32 lib = lib_file(bn);
+        if (lib)
+            return ver > P16(lib, ZO_Library_lib_Version) ? 0 : gx_libcall(lib - 6, lib, ver, 0, 0, 0);
+    }
+    if (probe < 0)
+        probe = getenv("ZINE_GPROBE") != 0;
+    if (probe) {                        /* every call into it said */
+        const char *b = name;
+        for (const char *q = name; *q; q++)
+            if (*q == ':' || *q == '/')
+                b = q + 1;
+        u32 n = strlen(b) + 1;
+        char *cp = (char *)gx_alloc(n, MEMF_PUBLIC);
+        u8 *base = cp ? base_new(cp, 200, 64, 0, 0, 0) : 0;
+        if (base && gx_lib_add(cp, base) == 0) {
+            memcpy(cp, b, n);
+            gx_say("%s opened as a probe (ZINE_GPROBE)", cp);
+            return (u32)base;
+        }
+    }
     static const char *const later[] = { "asl.library", "diskfont.library", "layers.library", "icon.library",
                                          "workbench.library", "locale.library", "keymap.library", "iffparse.library" };
     for (u32 i = 0; i < sizeof later / sizeof later[0]; i++)
@@ -249,8 +372,10 @@ u32 g_OpenLibrary(const char *name, u32 ver)
 u32 g_OldOpenLibrary(const char *name) { return g_OpenLibrary(name, 0); }
 void g_CloseLibrary(u8 *b)
 {
-    for (int i = 0; b && i < G_NLIB; i++)
-        if (b == G.lib[i] && P16(b, ZO_Library_lib_OpenCnt))
+    for (int i = 0; b && i < G.nlib; i++)
+        if (b == G.lib[i] && i >= nbuilt)       /* its own Close (a delayed expunge's answer kept: it stays) */
+            gx_libcall((u32)b - 12, (u32)b, 0, 0, 0, 0);
+        else if (b == G.lib[i] && P16(b, ZO_Library_lib_OpenCnt))
             P16(b, ZO_Library_lib_OpenCnt)--;
 }
 
@@ -296,6 +421,13 @@ static void bases(void)
         G.lib[6 + i] = base_new(libname[6 + i], zb_mlibs[i].slots, 64, zb_mlibs[i].lvo, zb_mlibs[i].fn, zb_mlibs[i].n);
     G.lib[12] = gx_timer = base_new(libname[12], 11, 64, tim_lvo, tim_fn, sizeof tim_lvo / 2);
     P8(gx_timer, ZO_Node_ln_Type) = NT_DEVICE;
+    G.nlib = G_NLIB;
+    /* step (c) (14.3): layers.library, small: the clip region and the locks as counters */
+    static const u16 ly_lvo[] = { 174, 96, 102, 120, 138, 108, 114, 78, 84 };
+    static void (*const ly_fn[])(void) = { gs_InstallClipRegion, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop, gs_lnop,
+                                           gs_ltrue, gs_lnop };
+    gx_lib_add("layers.library", base_new("layers.library", 30, 64, ly_lvo, ly_fn, sizeof ly_lvo / 2));
+    nbuilt = G.nlib;
     for (int i = 0; i < G_NLIB - 1; i++)
         c_AddTail((struct zlist *)(G.exec + ZO_ExecBase_LibList), (struct znode *)G.lib[i]);
     /* graphics: topaz 8 its default font, on its font list */
@@ -390,44 +522,130 @@ static int h_alloc(void *u, zu32 size, zu32 memf, struct zh_seg *out)
 }
 static void h_free(void *u, const struct zh_seg *s) { (void)u; zx_FreeMem(s->addr, s->size); }
 
-static u32 load(const char *path)
+/* a hunk file loaded (LoadSeg's work): its segment list, or 0 with why in msg */
+u32 gx_loadseg(const char *path, char *msg, u32 cap)
 {
     int fd = sys_open(path, O_RDONLY);
-    if (fd < 0)
-        gx_die(path, zwhy(zerrno == ENOENT ? "no such file" : "cannot be read"));
+    if (fd < 0) {
+        snprintf(msg, cap, "%s: %s", path, zwhy(zerrno == ENOENT ? "no such file" : "cannot be read"));
+        return 0;
+    }
     struct ustat st;
-    if (sys_fstat(fd, &st) < 0 || (st.mode & S_IFMT) != S_IFREG)
-        gx_die(path, zwhy("not a file"));
-    u8 *f = st.size ? sys_memalloc(st.size) : 0;
-    if (!f)
-        gx_die(path, zwhy("out of memory"));
-    if (sys_read(fd, f, st.size) != (int)st.size)
-        gx_die(path, zwhy("cannot be read"));
+    u8 *f = 0;
+    if (sys_fstat(fd, &st) < 0 || (st.mode & S_IFMT) != S_IFREG || !st.size || !(f = sys_memalloc(st.size)) ||
+        sys_read(fd, f, st.size) != (int)st.size) {
+        snprintf(msg, cap, "%s: %s", path, zwhy(!f ? "out of memory" : "cannot be read"));
+        sys_close(fd);
+        if (f)
+            sys_memfree(f);
+        return 0;
+    }
     sys_close(fd);
     struct zh_info inf;
-    char msg[160];
-    if (zh_check(f, st.size, G.name, &inf, msg, sizeof msg) < 0) {
-        dprintf(2, "zine: %s\n", msg);
-        sys_exit(1);
-    }
-    if (inf.ovl) {
-        dprintf(2, "zine: %s uses overlays, which guest mode does not have yet: zine -t %s\n", G.name, G.name);
-        sys_exit(3);
-    }
-    struct zh_seg *work = (struct zh_seg *)gx_alloc(inf.nhunks * sizeof *work + 8, MEMF_PUBLIC);
-    struct zh_ops ops = { h_alloc, h_free, 0 };
+    const char *nm = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
     zu32 seg = 0;
-    if (!work || zh_load(f, st.size, &inf, &ops, work, &seg) < 0)
-        gx_die(path, zwhy("out of memory"));
-    zx_FreeMem((u32)work, inf.nhunks * sizeof *work + 8);
+    if (zh_check(f, st.size, nm, &inf, msg, cap) < 0)
+        seg = 0;
+    else if (inf.ovl)
+        snprintf(msg, cap, "%s uses overlays, which guest mode does not have yet: zine -t %s", nm, nm);
+    else {
+        struct zh_seg *work = (struct zh_seg *)gx_alloc(inf.nhunks * sizeof *work + 8, MEMF_PUBLIC);
+        struct zh_ops ops = { h_alloc, h_free, 0 };
+        if (!work || zh_load(f, st.size, &inf, &ops, work, &seg) < 0)
+            snprintf(msg, cap, "%s: %s", path, zwhy("out of memory")), seg = 0;
+        if (work)
+            zx_FreeMem((u32)work, inf.nhunks * sizeof *work + 8);
+        if (seg)
+            sys3(103, GUEST_CACHE_OP, 0, 0);    /* code written (CLAUDE.md) */
+    }
     sys_memfree(f);
     return seg;
 }
+void gx_unloadseg(u32 seg)
+{
+    for (u32 n = 0; seg && n < 4096; n++) {
+        u32 a = (seg << 2) - 4, next = P32(a, 4);
+        zx_FreeMem(a, P32(a, 0));
+        seg = next;
+    }
+}
+static u32 load(const char *path)
+{
+    char msg[200];
+    u32 seg = gx_loadseg(path, msg, sizeof msg);
+    if (!seg) {
+        dprintf(2, "zine: %s\n", msg);
+        sys_exit(strstr(msg, "overlays") ? 3 : 1);
+    }
+    return seg;
+}
 
-static const char USAGE[] = "usage: /lib/zine/guest PROGRAM [ARGS...] (run by zine -g)\n";
+/* ---- the Workbench start (14.2, 14.5): a WBStartup message instead of a CLI ---- */
+#define SM_Process 20                   /* struct WBStartup: the Message, then these (NDK workbench/startup.h) */
+#define SM_Segment 24
+#define SM_NumArgs 28
+#define SM_ToolWindow 32
+#define SM_ArgList 36
+#define SM_SIZEOF 40
+#define WA_SIZEOF 8                     /* struct WBArg: wa_Lock (a BPTR), wa_Name */
+u32 g_Lock(const char *name, s32 mode);
+void g_UnLock(u32 lk);
+/* a Zenix path as an Amiga name through Zenix: (12.4's assign of /), absolute */
+static char *amiga_name(const char *zp)
+{
+    char cwd[256];
+    int rel = zp[0] != '/';
+    if (rel && sys_getcwd(cwd, sizeof cwd) < 0)
+        return 0;
+    u32 n = 6 + (rel ? strlen(cwd) + 1 : 0) + strlen(zp) + 1;
+    char *a = (char *)gx_alloc(n, MEMF_PUBLIC);
+    if (a)
+        snprintf(a, n, "Zenix:%s%s%s", rel ? cwd + 1 : "", rel && cwd[1] ? "/" : "", rel ? zp : zp + 1);
+    return a;
+}
+/* a WBArg for path: a lock on its folder and its last part (14.5) */
+static int wbarg(u8 *wa, const char *path)
+{
+    char *a = amiga_name(path);
+    if (!a)
+        return -1;
+    char *slash = strrchr(a, '/'), *colon = strchr(a, ':');
+    char *name = slash ? slash + 1 : colon + 1;
+    char keep = *name;
+    *name = 0;                          /* "Zenix:dir/" -> the folder's lock */
+    if (slash && slash > colon + 1)
+        *slash = 0;
+    u32 lk = g_Lock(a, -2);
+    if (slash && slash > colon + 1)
+        *slash = '/';
+    *name = keep;
+    if (!lk)
+        return -1;
+    P32(wa, 0) = lk;
+    P32(wa, 4) = (u32)name;
+    return 0;
+}
+/* the stack its icon asks for (do_StackSize at 74 of a DiskObject, WB_DISKMAGIC 0xE310 first), 0 for none */
+static u32 icon_stack(const char *path)
+{
+    char ip[256];
+    u8 d[78];
+    snprintf(ip, sizeof ip, "%s.info", path);
+    int fd = sys_open(ip, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    int n = sys_read(fd, d, sizeof d);
+    sys_close(fd);
+    return n == (int)sizeof d && P16(d, 0) == 0xE310 ? P32(d, 74) : 0;
+}
+
+static const char USAGE[] = "usage: /lib/zine/guest [-w] PROGRAM [ARGS...] (run by zine -g and zine -w)\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
+    int wb = argc > 1 && !strcmp(argv[1], "-w");
+    if (wb)
+        argc--, argv++;
     if (argc < 2)
         zusage(USAGE);
     const char *path = argv[1];
@@ -462,8 +680,16 @@ int main(int argc, char **argv)
     memcpy(dir, path, dl);
     dir[dl] = 0;
     gx_progdir(dl ? dir : ".");
-    /* the main Process with its CLI (12.4, review B 6) */
-    const u32 stack = 32768;
+    /* the main Process with its CLI (12.4, review B 6), or started as from the Workbench (14.5): the icon's stack,
+     * at least 32 KB, at most 1 MB */
+    u32 stack = 32768;
+    if (wb) {
+        u32 is = icon_stack(path);
+        if (is > (1u << 20))
+            gx_say("the icon asks for a stack of %u bytes: 1 MB given", is), is = 1u << 20;
+        if (is > stack)
+            stack = (is + 3) & ~3u;
+    }
     u8 *pr = gx_task_new(ZO_Process_SIZEOF, G.name, 0, stack, 0, 0, NT_PROCESS);
     if (!pr)
         gx_die("starting", zwhy("out of memory"));
@@ -497,6 +723,29 @@ int main(int argc, char **argv)
     P32(cli, ZO_CommandLineInterface_cli_CurrentOutput) = G.out_fh;
     P32(cli, ZO_CommandLineInterface_cli_FailLevel) = 10;
     P32(pr, ZO_Process_pr_CLI) = (u32)cli >> 2;
+    u8 *wbmsg = 0, *wbport = 0;
+    if (wb) {                           /* no CLI, no streams: the WBStartup message on the process's port */
+        P32(pr, ZO_Process_pr_CLI) = 0;
+        P32(pr, ZO_Process_pr_CIS) = P32(pr, ZO_Process_pr_COS) = 0;
+        u32 nargs = (u32)argc - 1;
+        wbmsg = (u8 *)gx_alloc(SM_SIZEOF + nargs * WA_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
+        wbport = (u8 *)c_CreateMsgPort();
+        if (!wbmsg || !wbport)
+            gx_die("starting", zwhy("out of memory"));
+        u8 *wa = wbmsg + SM_SIZEOF;
+        for (u32 i = 0; i < nargs; i++)
+            if (wbarg(wa + i * WA_SIZEOF, argv[1 + i]) < 0)
+                gx_die(argv[1 + i], zwhy("no such file"));
+        P8(wbmsg, ZO_Node_ln_Type) = 5;                 /* NT_MESSAGE */
+        P32(wbmsg, ZO_Message_mn_ReplyPort) = (u32)wbport;
+        P16(wbmsg, ZO_Message_mn_Length) = SM_SIZEOF;
+        P32(wbmsg, SM_Process) = (u32)(pr + ZO_Process_pr_MsgPort);
+        P32(wbmsg, SM_Segment) = G.seglist;
+        P32(wbmsg, SM_NumArgs) = nargs;
+        P32(wbmsg, SM_ArgList) = (u32)wa;
+        P32(pr, ZO_Process_pr_CurrentDir) = P32(wa, 0);   /* (the startup code sets it again from the first WBArg) */
+        c_PutMsg(pr + ZO_Process_pr_MsgPort, wbmsg);
+    }
     u32 k = 0;
     for (int i = 2; i < argc; i++) {
         u32 l = strlen(argv[i]);
@@ -510,7 +759,9 @@ int main(int argc, char **argv)
     sys3(103, GUEST_CACHE_OP, 0, 0);    /* the program's code and the jump tables written: the caches flushed */
     u32 top = P32(pr, ZO_Task_tc_SPUpper) - 4;
     P32(top, 0) = stack;                /* 4(sp) at the entry: the stack's size, as the CLI gives it */
-    u32 rc = gx_run((G.seglist << 2) + 4, top, (u32)args, k);
+    u32 rc = gx_run((G.seglist << 2) + 4, top, wb ? 0 : (u32)args, wb ? 0 : k);
     gx_flush_all();
+    if (wb && !c_GetMsg(wbport))        /* the startup code replies its message at its end (after Forbid) */
+        gx_say("the program ended without replying its Workbench message");
     sys_exit((int)(rc & 0xFF));
 }

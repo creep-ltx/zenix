@@ -299,7 +299,8 @@ FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zin
 # DESIGN D58/D59: the TLS helper of irc and mail, a package of its own (two packages may not own one file); a family
 # with no program, built for its files
 FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
-                "zine": [("f", 0o755, "build:guest.zx", "/lib/zine/guest")],      # D57: guest mode
+                "zine": [("f", 0o755, "build:guest.zx", "/lib/zine/guest"),       # D57: guest mode
+                         ("f", 0o644, "build:zlibs/icon.library", "/lib/zine/libs/icon.library")],   # 14.4: on demand
                 "games": [("f", 0o755, "games/gridrun.lua", "/bin/gridrun"),
                           ("f", 0o644, "build:bg/fortunes", "/usr/share/games/fortune/fortunes"),
                           ("f", 0o644, "build:bg/fortunes.dat", "/usr/share/games/fortune/fortunes.dat"),

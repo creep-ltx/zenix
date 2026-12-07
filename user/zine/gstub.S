@@ -67,7 +67,10 @@ gx_missing:
     move.l  (%sp)+,%d0
     subq.l  #6,%d0
     move.l  %d0,-(%sp)
-    jsr     gx_missing_c            /* never returns */
+    jsr     gx_missing_c            /* returns only with $ZINE_GPROBE: the call answers 0 */
+    addq.l  #4,%sp
+    moveq   #0,%d0
+    rts
 gx_missing_slot:
     jsr     gx_missing
 
@@ -137,6 +140,21 @@ gx_sigentry:
     moveq   #86,%d0
     trap    #0
 1:  bra.s   1b
+
+/* gx_libcall(fn, a6, d0, a0, d1, a1): a library's vector or init code called as exec calls it (14.4); d2-d7/a2-a6
+ * kept */
+    .globl  gx_libcall
+gx_libcall:
+    movem.l %d2-%d7/%a2-%a6,-(%sp)
+    move.l  48(%sp),%a5
+    move.l  52(%sp),%a6
+    move.l  56(%sp),%d0
+    move.l  60(%sp),%a0
+    move.l  64(%sp),%d1
+    move.l  68(%sp),%a1
+    jsr     (%a5)
+    movem.l (%sp)+,%d2-%d7/%a2-%a6
+    rts
 
 /* gx_jumptable(base, slots, lvo[], fn[], n): every slot "jsr gx_missing", then each of the n functions "jmp fn" */
     .globl  gx_jumptable
@@ -300,6 +318,45 @@ gx_jumptable:
     CF  gs_OpenWindowTagList, g_OpenWindowTagList, 2, %a0, %a1
     CF  gs_GetScreenDrawInfo, g_GetScreenDrawInfo, 1, %a0
     CF  gs_FreeScreenDrawInfo, g_FreeScreenDrawInfo, 2, %a0, %a1
+
+    /* step (c) (14.3, 14.5): areas, ellipses, blits, regions, layers, GetScreenData */
+    CF  gs_InitArea, g_InitArea, 3, %a0, %a1, %d0
+    CF  gs_AreaMove, g_AreaMove, 3, %a1, %d0, %d1
+    CF  gs_AreaDraw, g_AreaDraw, 3, %a1, %d0, %d1
+    CF  gs_AreaEnd, g_AreaEnd, 1, %a1
+    CF  gs_AreaEllipse, g_AreaEllipse, 5, %a1, %d0, %d1, %d2, %d3
+    CF  gs_DrawEllipse, g_DrawEllipse, 5, %a1, %d0, %d1, %d2, %d3
+    CF  gs_InitTmpRas, g_InitTmpRas, 3, %a0, %a1, %d0
+    CF  gs_AllocRaster, g_AllocRaster, 2, %d0, %d1
+    CF  gs_FreeRaster, g_FreeRaster, 3, %a0, %d0, %d1
+    CF  gs_SetOutlinePen, g_SetOutlinePen, 2, %a0, %d0
+    CF  gs_GetOutlinePen, g_GetOutlinePen, 1, %a0
+    CF  gs_BltClear, g_BltClear, 3, %a1, %d0, %d1
+    CF  gs_BltBitMap, g_BltBitMap, 11, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6, %d7, %a2
+    CF  gs_BltBitMapRastPort, g_BltBitMapRastPort, 9, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6
+    CF  gs_ClipBlit, g_ClipBlit, 9, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5, %d6
+    CF  gs_BltTemplate, g_BltTemplate, 8, %a0, %d0, %d1, %a1, %d2, %d3, %d4, %d5
+    CF  gs_ScrollRaster, g_ScrollRaster, 7, %a1, %d0, %d1, %d2, %d3, %d4, %d5
+    CF  gs_NewRegion, g_NewRegion, 0
+    CF  gs_DisposeRegion, g_DisposeRegion, 1, %a0
+    CF  gs_ClearRegion, g_ClearRegion, 1, %a0
+    CF  gs_OrRectRegion, g_OrRectRegion, 2, %a0, %a1
+    CF  gs_AndRectRegion, g_AndRectRegion, 2, %a0, %a1
+    CF  gs_XorRectRegion, g_XorRectRegion, 2, %a0, %a1
+    CF  gs_ClearRectRegion, g_ClearRectRegion, 2, %a0, %a1
+    CF  gs_OrRegionRegion, g_OrRegionRegion, 2, %a0, %a1
+    CF  gs_AndRegionRegion, g_AndRegionRegion, 2, %a0, %a1
+    CF  gs_XorRegionRegion, g_XorRegionRegion, 2, %a0, %a1
+    CF  gs_GetScreenData, g_GetScreenData, 4, %a0, %d0, %d1, %a1
+    CF  gs_LoadSeg, g_LoadSeg, 1, %d1
+    CF  gs_UnLoadSeg, g_UnLoadSeg, 1, %d1
+    CF  gs_InstallClipRegion, l_InstallClipRegion, 2, %a0, %a1
+    .globl  gs_lnop, gs_ltrue
+gs_lnop:
+    rts
+gs_ltrue:
+    moveq   #1,%d0
+    rts
 
     /* step (b) (13.3): exec's IO, dos's rest, graphics' pens, intuition's gadgets, menus and requesters, gadtools,
      * timer.device's base */

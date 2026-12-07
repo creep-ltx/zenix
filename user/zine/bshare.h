@@ -100,6 +100,15 @@ int32_t c_WritePixel(zu8 *rp, int32_t x, int32_t y);
 int32_t c_ReadPixel(zu8 *rp, int32_t x, int32_t y);
 void zd_line(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, zu8 pen, zu8 mode);
 void c_DrawBorder(zu8 *rp, const zu8 *b, int32_t left, int32_t top);
+#ifndef ZINE_BLOB
+/* D57 14.3, the guest build only: the drawing primitives move every coordinate by (dx, dy), the RastPort's layer's
+ * place in the canvas, and clip to the rectangle x0..x1, y0..y1 (inclusive, the canvas's) besides the BitMap;
+ * zd_enter(rp) sets both from the RastPort's layer unless a caller fixed them (a clip region's rectangles one by one,
+ * glayer.c). The take-over build has neither: its code is today's. */
+struct zdclip { int16_t dx, dy, x0, y0, x1, y1; zu8 fixed; };
+extern struct zdclip zd_clip;
+void zd_enter(zu8 *rp);
+#endif
 
 /* butil.c: utility.library's C half; the Latin-1 letters as AmigaDOS compares them */
 zu32 zu_up1(zu32 c);

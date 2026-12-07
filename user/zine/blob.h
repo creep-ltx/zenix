@@ -153,6 +153,19 @@ int zb_ovl_root(u32 ent, const u8 *f, const struct zh_info *inf, const struct zh
                 const char *name);
 void zx_FreeMem(u32 p, u32 size);
 /* libraries from files, the exec calls that build them, semaphores, audio.device (blibload.c; d29 16.8) */
+/* bres.c: exec's library building (D57 14.4: shared) */
+void c_InitStruct(const u8 *t, u8 *mem, u32 size);
+u32 c_MakeFunctions(u8 *target, const u8 *funcs, u32 disp);
+u32 c_MakeLibrary(const u8 *vec, const u8 *st, u32 init, u32 dsize, u32 seg);
+void c_AddLibrary(struct zlib *l);
+u32 c_RemLibrary(u32 lib);
+void c_SumLibrary(u32 lib);
+void c_AddResource(struct znode *r);
+u32 c_FindResident(const char *name);
+u32 c_InitResident(const u8 *rt, u32 seg);
+const u8 *zr_romtag(u32 seg);                 /* the first RomTag in a segment list, or 0 */
+void zx_CacheClearU(void);
+
 u32 zb_libcall(u32 fn, u32 a6, u32 d0, u32 a0, u32 d1, u32 a1);    /* blobs.S: d2-d7/a2-a6 kept */
 u32 zb_lib_open(const char *name, u32 version);
 void zb_lib_close(u32 lib);

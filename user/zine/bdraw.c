@@ -26,6 +26,20 @@ _Static_assert(ZD_TOPAZ_BYTES == ZO_TextFont_SIZEOF + ZF_N * 4 + ZF_ROWS * ZF_N,
 #define TF_(f) ZO_TextFont_##f
 u8 *zd_topaz;
 static const char topaz_name[] = "topaz.font";
+/* the layer's origin and clip (bshare.h, D57 14.3): nothing in the take-over build */
+#ifdef ZINE_BLOB
+#define ENTER(rp) ((void)0)
+#define OX 0
+#define OY 0
+#define OUTX(x) 0
+#define OUTY(y) 0
+#else
+#define ENTER(rp) zd_enter(rp)
+#define OX zd_clip.dx
+#define OY zd_clip.dy
+#define OUTX(x) ((x) < zd_clip.x0 || (x) > zd_clip.x1)
+#define OUTY(y) ((y) < zd_clip.y0 || (y) > zd_clip.y1)
+#endif
 #define topaz zd_topaz
 
 u8 *zd_topaz_make(u8 *tf)
@@ -132,13 +146,13 @@ static void put8(u8 *bm, s32 x, s32 y, u32 bits, u32 nbits, u8 fg, u8 bg, u8 mod
 {
     u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows);
     u32 depth = bm[ZO_BitMap_Depth];
-    if (y < 0 || (u32)y >= rows)
+    if (y < 0 || (u32)y >= rows || OUTY(y))
         return;
     if (mode & INVERSVID)
         bits = ~bits & ((1u << nbits) - 1) << (8 - nbits);
     for (u32 px = 0; px < nbits; px++) {
         s32 xx = x + (s32)px;
-        if (xx < 0 || (u32)xx >= bpr * 8)
+        if (xx < 0 || (u32)xx >= bpr * 8 || OUTX(xx))
             continue;
         int on = (bits >> (7 - px)) & 1;
         if (!on && !(mode & JAM2))
@@ -173,7 +187,8 @@ u32 c_Text(u8 *rp, const u8 *s, u32 n)
     u8 *tf = *(u8 **)(rp + RP_Font) ? *(u8 **)(rp + RP_Font) : topaz;
     if (!tf)
         return 0;
-    s32 x = *(s16 *)(rp + RP_cp_x), y = *(s16 *)(rp + RP_cp_y) - *(s16 *)(tf + TF_(tf_Baseline));
+    ENTER(rp);
+    s32 x = *(s16 *)(rp + RP_cp_x) + OX, y = *(s16 *)(rp + RP_cp_y) - *(s16 *)(tf + TF_(tf_Baseline)) + OY;
     u32 h = *(u16 *)(tf + TF_(tf_YSize)), mod = *(u16 *)(tf + TF_(tf_Modulo));
     const u8 *cd = *(const u8 **)(tf + TF_(tf_CharData));
     for (u32 i = 0; i < n; i++) {
@@ -196,7 +211,7 @@ u32 c_Text(u8 *rp, const u8 *s, u32 n)
         }
         x += adv;
     }
-    *(s16 *)(rp + RP_cp_x) = (s16)x;
+    *(s16 *)(rp + RP_cp_x) = (s16)(x - OX);
     return 0;
 }
 
@@ -211,6 +226,14 @@ static void fill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
         return;
     u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow);
     s32 w = (s32)bpr * 8, h = *(u16 *)(bm + ZO_BitMap_Rows);
+#ifndef ZINE_BLOB
+    ENTER(rp);
+    x0 += OX, x1 += OX, y0 += OY, y1 += OY;
+    if (x0 < zd_clip.x0) x0 = zd_clip.x0;
+    if (y0 < zd_clip.y0) y0 = zd_clip.y0;
+    if (x1 > zd_clip.x1) x1 = zd_clip.x1;
+    if (y1 > zd_clip.y1) y1 = zd_clip.y1;
+#endif
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 >= w) x1 = w - 1;
@@ -250,6 +273,14 @@ void c_SetRast(u8 *rp, u32 pen)
     u8 *bm = rp ? *(u8 **)(rp + RP_BitMap) : 0;
     if (!bm)
         return;
+#ifndef ZINE_BLOB
+    ENTER(rp);
+    if (zd_clip.dx || zd_clip.dy || zd_clip.x0 > 0 || zd_clip.y0 > 0 || zd_clip.x1 < 0x7FFF || zd_clip.y1 < 0x7FFF) {
+        fill(rp, zd_clip.x0 - zd_clip.dx, zd_clip.y0 - zd_clip.dy, zd_clip.x1 - zd_clip.dx, zd_clip.y1 - zd_clip.dy,
+             (u8)pen, 0);               /* a layer: its own part only (JAM1, every plane the Mask allows) */
+        return;
+    }
+#endif
     u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows);
     for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
         u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
@@ -263,7 +294,7 @@ void c_SetRast(u8 *rp, u32 pen)
 static void pixel(u8 *bm, s32 x, s32 y, u8 pen, u8 mode, u8 mask)
 {
     u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows);
-    if (x < 0 || y < 0 || (u32)x >= bpr * 8 || (u32)y >= rows)
+    if (x < 0 || y < 0 || (u32)x >= bpr * 8 || (u32)y >= rows || OUTX(x) || OUTY(y))
         return;
     u32 o = (u32)y * bpr + (u32)x / 8;
     u8 m = (u8)(0x80 >> (x & 7));
@@ -282,6 +313,9 @@ static void pixel(u8 *bm, s32 x, s32 y, u8 pen, u8 mode, u8 mask)
 void zd_line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
 {
     u8 *bm = *(u8 **)(rp + RP_BitMap);
+    s32 ex = x1, ey = y1;
+    ENTER(rp);
+    x0 += OX, y0 += OY, x1 += OX, y1 += OY;
     if (bm && c_TypeOfMem((u32)bm)) {
         s32 dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
         s32 sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
@@ -296,7 +330,7 @@ void zd_line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
                 err += dx, y0 += sy;
         }
     }
-    *(s16 *)(rp + RP_cp_x) = (s16)x1, *(s16 *)(rp + RP_cp_y) = (s16)y1;
+    *(s16 *)(rp + RP_cp_x) = (s16)ex, *(s16 *)(rp + RP_cp_y) = (s16)ey;
 }
 void c_Draw(u8 *rp, s32 x, s32 y)
 {
@@ -314,6 +348,12 @@ void c_PolyDraw(u8 *rp, s32 n, const s16 *xy)
 s32 c_WritePixel(u8 *rp, s32 x, s32 y)
 {
     u8 *bm = rp && c_TypeOfMem((u32)rp) ? *(u8 **)(rp + RP_BitMap) : 0;
+    ENTER(rp);
+    x += OX, y += OY;
+#ifndef ZINE_BLOB
+    if (OUTX(x) || OUTY(y))
+        return -1;
+#endif
     if (!bm || !c_TypeOfMem((u32)bm) || x < 0 || y < 0 || (u32)x >= *(u16 *)(bm + ZO_BitMap_BytesPerRow) * 8u ||
         (u32)y >= *(u16 *)(bm + ZO_BitMap_Rows))
         return -1;
@@ -323,6 +363,12 @@ s32 c_WritePixel(u8 *rp, s32 x, s32 y)
 s32 c_ReadPixel(u8 *rp, s32 x, s32 y)
 {
     u8 *bm = rp && c_TypeOfMem((u32)rp) ? *(u8 **)(rp + RP_BitMap) : 0;
+    ENTER(rp);
+    x += OX, y += OY;
+#ifndef ZINE_BLOB
+    if (OUTX(x) || OUTY(y))
+        return -1;
+#endif
     if (!bm || !c_TypeOfMem((u32)bm) || x < 0 || y < 0 || (u32)x >= *(u16 *)(bm + ZO_BitMap_BytesPerRow) * 8u ||
         (u32)y >= *(u16 *)(bm + ZO_BitMap_Rows))
         return -1;

@@ -117,6 +117,7 @@ esac
 # the null blob and the test programs (AmigaOS hunk executables written for the purpose) in /tests/zine
 if [ -f "$B/zine.blob" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine" && cp "$B/zine.blob" "$T/lib/zine/"; fi
 if [ -f "$B/guest.zx" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine" && cp "$B/guest.zx" "$T/lib/zine/guest" && chmod 755 "$T/lib/zine/guest"; fi   # D57: guest mode
+if [ -d "$B/zlibs" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine/libs" && cp "$B"/zlibs/*.library "$T/lib/zine/libs/"; fi   # D57 14.4: on demand
 # and its CPU support packages (d29 16.14: Motorola's 68060 and 68040 packages, their notice with them); not on the
 # demo floppies, whose root is a RAM disk on every machine (102 KB more for the 68040/060 alone; zup adds them)
 if [ -z "$DEMO" ] && [ -f "$B/sp060" ] && [ -f "$B/sp040" ] && [ -f "$T/bin/zine" ]; then
@@ -129,6 +130,9 @@ if [ -z "$NOTESTS" ] && [ -f "$B/zine-null.blob" ] && [ -d "$B/zinetests" ]; the
     cp "$(dirname "$0")/tests/zine/null20" "$(dirname "$0")/tests/zine/zfix16" "$(dirname "$0")/tests/zine/zfix17" "$(dirname "$0")/tests/zine/zprep17" "$T/tests/zine/"
     cp "$B/zinetests/zexit" "$T/tests/zine/zexit-with-a-name-longer-than-31-bytes"   # the name in full (2026-10-31)
     if [ -d "$B/zinetests/big" ]; then mkdir -p "$T/tests/zinebig" && cp "$B"/zinetests/big/* "$T/tests/zinebig/"; fi   # d29 16.12
+    # D57 step (c): freely licensed Aminet programs a test fetched into its own build folder (tools/aminet-fetch.sh;
+    # never in the repository), in /tests/aminet
+    if [ -d "$B/zinetests/aminet" ]; then mkdir -p "$T/tests/aminet" && cp -r "$B"/zinetests/aminet/. "$T/tests/aminet/"; fi
     if [ -d "$B/zinetests/lean" ]; then mkdir -p "$T/tests/zinelean" && cp "$B"/zinetests/lean/* "$T/tests/zinelean/"; fi   # d29 16.19
 fi
 # zinstall's boot partition programs (DESIGN D35) on the full images, as its package (the RAM disk of the install floppies has them on the set)

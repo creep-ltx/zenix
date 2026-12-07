@@ -38,6 +38,7 @@ typedef signed char s8;
 #define WD_Title 32
 #define WD_WScreen 46
 #define WD_RPort 50
+#define WD_BorderRPort 58
 #define WD_BorderLeft 54
 #define WD_BorderTop 55
 #define WD_BorderRight 56
@@ -235,7 +236,8 @@ typedef signed char s8;
 struct gw {
     u8 *w;                              /* the Window (0: a free slot) */
     int id;                             /* the desktop's window */
-    u8 *rp, *bm, *layer;
+    u8 *rp, *bm, *layer;                /* the window's RastPort (a GZZ window's border one), BitMap and layer */
+    u8 *irp, *ilayer;                   /* a GimmeZeroZero window's inside (14.3), else 0 */
     u8 *planes;                         /* the canvas: depth planes of psize bytes, one after another */
     u32 bytes;                          /* planes' allocation */
     u16 cw, ch, bpr;                    /* its size; a plane's line */
@@ -259,11 +261,20 @@ extern struct gw *gx_modal;            /* a requester's window: the others get n
 extern int gx_depth;                    /* the canvases' depth */
 extern u16 gx_pens[12];                 /* the DrawInfo's pens */
 struct gw *gx_gw_of(u8 *w);
+struct gw *gx_gw_of_layer(u8 *ly);      /* the window whose layer ly is (its own or a GZZ inside) */
+/* glayer.c: one drawing call once per rectangle of the RastPort's clip region (14.3) */
+int gl_begin(u8 *rp);
+void gl_rect(int i);
+void gl_end(void);
+#define GL_EACH(rp, call) do { int n_ = gl_begin(rp); s16 x_ = (rp) ? S16(rp, RP_cp_x) : 0, y_ = (rp) ? S16(rp, RP_cp_y) : 0; \
+        for (int i_ = 0; i_ < n_; i_++) { gl_rect(i_); if (rp) S16(rp, RP_cp_x) = x_, S16(rp, RP_cp_y) = y_; call; } \
+        gl_end(); } while (0)
 void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1);
 void gx_post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr);
 u8 *gx_rp(struct gw *g);                /* a RastPort of the runtime's own onto g's canvas (pens JAM2, topaz 8) */
 void gx_flush_now(struct gw *g);
 void gx_drew(u8 *rp, int x0, int y0, int x1, int y1);  /* a RastPort drew there: its window's rectangle */
+void gx_drew_bm(u8 *bm, int x0, int y0, int x1, int y1);   /* a BitMap written there: a window's canvas changed */
 u32 gx_open_internal(int x, int y, int iw, int ih, const char *title, u32 idcmp, u32 flags, u8 *gads);
 
 /* ggad.c */
@@ -300,9 +311,12 @@ void gx_systime(u32 *tv);              /* seconds since 1978 and micros: the one
 
 /* the runtime's state */
 #define G_NLIB 13                       /* exec, dos, graphics, intuition, utility, gadtools, six math, timer */
+#define G_TIMER 12
+#define G_NMAX 32                       /* and those added later (gx_lib_add): built in, loaded on demand, native */
 struct gstate {
     u8 *exec, *dos, *gfx, *intui;       /* the bases */
-    u8 *lib[G_NLIB];
+    u8 *lib[G_NMAX];
+    int nlib;
     const char *name;                   /* the program's name (its file's last part) */
     u8 *main;                           /* the main task (a Process) */
     u32 seglist;                        /* its BPTR */
@@ -319,6 +333,7 @@ void gx_die(const char *what, const char *why) __attribute__((noreturn));      /
 void gx_say(const char *fmt, ...);      /* a line to the guest's error output */
 u32 gx_alloc(u32 size, u32 attrs);      /* AllocMem's (gexec.c) */
 u32 gx_now(void);                       /* the 100 Hz ticks since the boot */
+int gx_lib_add(const char *name, u8 *base);    /* guest.c: a library known by name from now on */
 
 /* gexec.c */
 int gx_mem_init(void);
@@ -364,4 +379,18 @@ void gx_exit(u32 rc) __attribute__((noreturn));      /* back out of gx_run with 
 extern const u16 gx_missing_slot[3];    /* "jsr gx_missing" */
 void gx_task_entry(void);               /* a new task's first return address (its pc and finalpc on its stack) */
 void gx_sigentry(void);                 /* the Unix signals' entry */
+/* bres.c: exec's library building (D57 14.4: shared) */
+void c_InitStruct(const u8 *t, u8 *mem, u32 size);
+u32 c_MakeFunctions(u8 *target, const u8 *funcs, u32 disp);
+u32 c_MakeLibrary(const u8 *vec, const u8 *st, u32 init, u32 dsize, u32 seg);
+void c_AddLibrary(struct zlib *l);
+u32 c_RemLibrary(u32 lib);
+void c_SumLibrary(u32 lib);
+void c_AddResource(struct znode *r);
+u32 c_FindResident(const char *name);
+u32 c_InitResident(const u8 *rt, u32 seg);
+const u8 *zr_romtag(u32 seg);                 /* the first RomTag in a segment list, or 0 */
+void zx_CacheClearU(void);
+
+u32 gx_libcall(u32 fn, u32 a6, u32 d0, u32 a0, u32 d1, u32 a1);    /* a library's code called as exec calls it */
 void gx_jumptable(u8 *base, u32 slots, const u16 *lvo, void (*const *fn)(void), u32 n);

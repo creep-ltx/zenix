@@ -29,6 +29,16 @@ trap 'rm -rf "$B"' EXIT
 pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
 has() { grep -aq -- "$1" "$L"; }
+# part c: the Aminet programs (docs/d57-zine-guest.md 14.1, their licences there), fetched at test time into a cache
+# outside the repository and put on the test disk's /tests/aminet (tools/mkroot.sh)
+aminet() {    # $1 Aminet path, $2 its sha256, $3 the folder under /tests/aminet
+    tools/aminet-fetch.sh "$1" "$2" "$B/zinetests/aminet/$3" || { echo "SKIP c: $1 could not be fetched"; return 1; }
+}
+case " $PARTS " in *" c "*)
+    aminet util/time/vclock-1.9a.lha 388ce4f24d6fe87f8b756ff5940ab2981f87aae5b654cdfc1c985cdf9d828f5e vclock || PARTS=${PARTS/c/}
+    aminet text/show/Lister.lha d6cf5deb65de04f093d1df0ed0505869827a15d04acb838e6770ea82b3b0d4a0 lister
+    aminet misc/math/Calci.lha 23b20ea6cad5a553ce57e3c4a445e33756a7c0f609a2928603537d1b202eaacf calci ;;
+esac
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 
@@ -285,6 +295,11 @@ EOS
         check "m: a guest that writes the custom chips ends (139) with zine's hint" $?
         has '^gpeek-rc=139-45' && has 'zine: gpeek ended by a fault'
         check "m: a guest that reads memory not its own ends (139)" $?
+        ;;
+    c)
+        { deskup; cat tools/tests/zine-guest-c.txt; } > "$OUT/c.txt"
+        run c fsuae/a1200-020-fast.fs-uae "$OUT/c.txt" "${ZGUEST_SET-}"
+        grep -a 'zine:\|vclock\|lister\|calci' "$L" | head -40
         ;;
     f)
         cat > "$OUT/f.txt" <<'EOS'

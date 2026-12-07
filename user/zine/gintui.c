@@ -98,6 +98,16 @@ u32 g_LockPubScreen(const char *name)
     return (u32)pubscr;
 }
 void g_UnlockPubScreen(const char *name, u32 s) { (void)name, (void)s; }
+/* GetScreenData(buffer a0, size d0, type d1, screen a1) (-426): a copy of the public screen's structure, at most the
+ * size asked (the Workbench's, or a "custom" screen that is the public one) */
+u32 g_GetScreenData(u8 *buf, u32 size, u32 type, u8 *scr)
+{
+    u8 *s = (u8 *)g_LockPubScreen(0);
+    if (!buf || !s || (type != 1 && scr != s))
+        return 0;
+    memcpy(buf, s, size < SC_SIZEOF ? size : SC_SIZEOF);
+    return 1;
+}
 u32 g_GetScreenDrawInfo(u8 *s) { return s && s == pubscr ? (u32)dri : 0; }
 void g_FreeScreenDrawInfo(u8 *s, u8 *d) { (void)s, (void)d; }
 
@@ -106,6 +116,13 @@ struct gw *gx_gw_of(u8 *w)
 {
     for (int i = 0; i < NWIN; i++)
         if (w && wins[i].w == w)
+            return &wins[i];
+    return 0;
+}
+struct gw *gx_gw_of_layer(u8 *ly)
+{
+    for (int i = 0; i < NWIN; i++)
+        if (ly && wins[i].w && (wins[i].layer == ly || wins[i].ilayer == ly))
             return &wins[i];
     return 0;
 }
@@ -308,10 +325,17 @@ static int canvas(struct gw *g, int W, int H)
     P16(w, WD_GZZWidth) = (u16)(W - P8(w, WD_BorderLeft) - P8(w, WD_BorderRight));
     P16(w, WD_GZZHeight) = (u16)(H - P8(w, WD_BorderTop) - P8(w, WD_BorderBottom));
     S16(g->layer, LY_MinX + 4) = (s16)(W - 1), S16(g->layer, LY_MinX + 6) = (s16)(H - 1);
+    if (g->ilayer) {                    /* a GZZ window's inside (14.3): its (0, 0) the inside's top left */
+        u8 *l = g->ilayer;
+        S16(l, LY_MinX) = (s16)P8(w, WD_BorderLeft), S16(l, LY_MinX + 2) = (s16)P8(w, WD_BorderTop);
+        S16(l, LY_MinX + 4) = (s16)(W - 1 - P8(w, WD_BorderRight));
+        S16(l, LY_MinX + 6) = (s16)(H - 1 - P8(w, WD_BorderBottom));
+    }
     return 0;
 }
 
 /* ---- windows (12.6) ---- */
+#define WIN_BYTES (WD_SIZEOF + 2 * RP_SIZEOF + ZO_BitMap_SIZEOF + 2 * LY_SIZEOF)   /* a GZZ window's second pair too */
 #define TAG(n) (0x80000063u + (n))      /* WA_Dummy + n */
 u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
 {
@@ -323,7 +347,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
         idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
         minw = S16(nw, 38), minh = S16(nw, 40), maxw = P16(nw, 42), maxh = P16(nw, 44);
-        if (P16(nw, 46) != 1 && P16(nw, 46) != 0)  /* Type: WBENCHSCREEN 1 or a custom screen 15 */
+        if (P16(nw, 46) != 1 && P16(nw, 46) != 0 &&     /* Type: WBENCHSCREEN 1 or a custom screen 15 */
+            !(P16(nw, 46) == 15 && P32(nw, 30) && P32(nw, 30) == (u32)pubscr))  /* (the public one: review 3) */
             return gx_say("a window on a custom screen: guest mode has the public screen only"), 0;
     }
     for (const u32 *t = tags; t; t += 2) {
@@ -351,7 +376,10 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 8: fl = d; break;
         case 9: gads = (u8 *)d; break;
         case 0xB: title = (const char *)d; break;
-        case 0xD: return gx_say("a window on a custom screen: guest mode has the public screen only"), 0;
+        case 0xD:
+            if (d && d == (u32)pubscr)  /* WA_CustomScreen: the public screen itself (review 3) */
+                break;
+            return gx_say("a window on a custom screen: guest mode has the public screen only"), 0;
         case 0xF: minw = (s32)d; break;
         case 0x10: minh = (s32)d; break;
         case 0x11: maxw = (s32)d; break;
@@ -370,8 +398,6 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         default: break;
         }
     }
-    if (fl & WFLG_GIMMEZEROZERO)
-        return gx_say("a GimmeZeroZero window, which guest mode does not have yet"), 0;
     u8 *s = (u8 *)g_LockPubScreen(0);
     if (!s)
         return 0;
@@ -381,12 +407,14 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
             g = &wins[i];
     if (!g)
         return gx_say("more than %d windows", NWIN), 0;
-    u8 *m = (u8 *)gx_alloc(WD_SIZEOF + RP_SIZEOF + ZO_BitMap_SIZEOF + LY_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
+    u8 *m = (u8 *)gx_alloc(WIN_BYTES, MEMF_PUBLIC | MEMF_CLEAR);
     if (!m)
         return 0;
     memset(g, 0, sizeof *g);
     u8 *w = m;
     g->w = w, g->rp = m + WD_SIZEOF, g->bm = g->rp + RP_SIZEOF, g->layer = g->bm + ZO_BitMap_SIZEOF;
+    if (fl & WFLG_GIMMEZEROZERO)
+        g->irp = g->layer + LY_SIZEOF, g->ilayer = g->irp + RP_SIZEOF;
     /* the borders as AmigaOS's: the title bar the screen's WBorTop + the font's height + 1 (review B 11) */
     int deco = (fl & (WFLG_DRAGBAR | WFLG_CLOSEGADGET | WFLG_DEPTHGADGET)) || title;
     int bl = 4, br = 4, bt = deco ? P8(s, SC_WBorTop) + 8 + 1 : P8(s, SC_WBorTop), bb = 2;
@@ -428,9 +456,18 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     P8(rp, RP_BgPen) = (u8)gx_pens[7];     /* the window's background (the DrawInfo's BACKGROUNDPEN, 12.5) */
     P8(rp, RP_DrawMode) = 1;            /* JAM2 */
     c_SetFont(rp, (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont));
-    P32(g->layer, 12) = (u32)rp;        /* the Layer's rp */
+    P32(g->layer, 12) = (u32)rp;        /* the Layer's rp and its window */
+    P32(g->layer, 40) = (u32)w;
+    if (g->irp) {                       /* GZZ (14.3): the program draws on the inside, the frame on the border */
+        memcpy(g->irp, rp, RP_SIZEOF);
+        P32(g->irp, RP_Layer) = (u32)g->ilayer;
+        P32(g->ilayer, 12) = (u32)g->irp;
+        P32(g->ilayer, 40) = (u32)w;
+        P32(w, WD_RPort) = (u32)g->irp;
+        P32(w, WD_BorderRPort) = (u32)rp;
+    }
     if (canvas(g, W, H) < 0) {
-        zx_FreeMem((u32)m, WD_SIZEOF + RP_SIZEOF + ZO_BitMap_SIZEOF + LY_SIZEOF);
+        zx_FreeMem((u32)m, WIN_BYTES);
         g->w = 0;
         return 0;
     }
@@ -451,7 +488,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     if (id < 0) {
         gx_say("the desktop refused the window (%s)", zwhy(id == -ENOMEM ? "out of memory" : "an error"));
         zx_FreeMem((u32)g->planes, g->bytes);
-        zx_FreeMem((u32)m, WD_SIZEOF + RP_SIZEOF + ZO_BitMap_SIZEOF + LY_SIZEOF);
+        zx_FreeMem((u32)m, WIN_BYTES);
         g->w = 0;
         return 0;
     }
@@ -462,6 +499,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         P32(w, WD_UserPort) = (u32)g->port;
     }
     P32(w, WD_IDCMPFlags) = idcmp;
+    if (getenv("ZINE_GDEBUG"))          /* (the tests: where and how big, 14.8) */
+        gx_say("window %d at %d,%d size %d x %d%s", id, d.x, d.y, W, H, fl & WFLG_GIMMEZEROZERO ? " (GZZ)" : "");
     frame(g);
     if (gads) {
         P32(w, WD_FirstGadget) = (u32)gads;
@@ -547,7 +586,7 @@ void g_CloseWindow(u8 *w)
     if (gx_modal == g)
         gx_modal = 0;
     zx_FreeMem((u32)g->planes, g->bytes);
-    zx_FreeMem((u32)w, WD_SIZEOF + RP_SIZEOF + ZO_BitMap_SIZEOF + LY_SIZEOF);
+    zx_FreeMem((u32)w, WIN_BYTES);
     g->w = 0;
 }
 
@@ -624,7 +663,7 @@ static struct gw *rp_win(u8 *rp, int *whole)
         return 0;
     u8 *ly = (u8 *)P32(rp, RP_Layer), *bm = (u8 *)P32(rp, RP_BitMap);
     for (int i = 0; i < NWIN; i++)
-        if (wins[i].w && ly && ly == wins[i].layer)
+        if (wins[i].w && ly && (ly == wins[i].layer || ly == wins[i].ilayer))
             return &wins[i];
     for (int i = 0; i < NWIN; i++)
         if (wins[i].w && bm == wins[i].bm) {
@@ -641,33 +680,42 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
         return;
     if (whole)
         dirty(g, 0, 0, g->cw, g->ch);
-    else
-        dirty(g, x0, y0, x1, y1);
+    else {
+        u8 *ly = (u8 *)P32(rp, RP_Layer);   /* the layer's place in the canvas (a GZZ inside) */
+        int dx = S16(ly, LY_MinX), dy = S16(ly, LY_MinX + 2);
+        dirty(g, x0 + dx, y0 + dy, x1 + dx, y1 + dy);
+    }
+}
+void gx_drew_bm(u8 *bm, int x0, int y0, int x1, int y1)
+{
+    for (int i = 0; bm && i < NWIN; i++)
+        if (wins[i].w && wins[i].bm == bm)
+            dirty(&wins[i], x0, y0, x1, y1);
 }
 u32 g_Text(u8 *rp, const u8 *str, u32 n)
 {
     if (!rp)
         return 0;
     int x = S16(rp, RP_cp_x), y = S16(rp, RP_cp_y), h = P16(rp, 58), base = P16(rp, 62);
-    u32 w = c_TextLength(rp, (const char *)str, n);
-    u32 r = c_Text(rp, str, n);
+    u32 w = c_TextLength(rp, (const char *)str, n), r = 0;
+    GL_EACH(rp, r = c_Text(rp, str, n));
     gx_drew(rp, x - 1, y - base - 1, x + (int)w + 2, y - base + h + 1);    /* a style's extra pixel and its background */
     return r;
 }
 void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
 {
-    c_RectFill(rp, x0, y0, x1, y1);
+    GL_EACH(rp, c_RectFill(rp, x0, y0, x1, y1));
     gx_drew(rp, x0, y0, x1 + 1, y1 + 1);
 }
 void g_SetRast(u8 *rp, u32 pen)
 {
-    c_SetRast(rp, pen);
-    gx_drew(rp, 0, 0, 30000, 30000);
+    GL_EACH(rp, c_SetRast(rp, pen));
+    gx_drew(rp, -30000, -30000, 30000, 30000);
 }
 void g_Draw(u8 *rp, s32 x, s32 y)
 {
     int x0 = rp ? S16(rp, RP_cp_x) : 0, y0 = rp ? S16(rp, RP_cp_y) : 0;
-    c_Draw(rp, x, y);
+    GL_EACH(rp, c_Draw(rp, x, y));
     gx_drew(rp, (x0 < x ? x0 : x), (y0 < y ? y0 : y), (x0 > x ? x0 : x) + 1, (y0 > y ? y0 : y) + 1);
 }
 void g_PolyDraw(u8 *rp, s32 n, const s16 *xy)
@@ -682,12 +730,13 @@ void g_PolyDraw(u8 *rp, s32 n, const s16 *xy)
         if (y < b) b = y;
         if (y > d) d = y;
     }
-    c_PolyDraw(rp, n, xy);
+    GL_EACH(rp, c_PolyDraw(rp, n, xy));
     gx_drew(rp, a, b, c + 1, d + 1);
 }
 s32 g_WritePixel(u8 *rp, s32 x, s32 y)
 {
-    s32 r = c_WritePixel(rp, x, y);
+    s32 r = 0;
+    GL_EACH(rp, r &= c_WritePixel(rp, x, y));
     gx_drew(rp, x, y, x + 1, y + 1);
     return r;
 }
@@ -900,6 +949,7 @@ static void event(const struct dpyev *e)
     case EV_BUTTON: {
         int up = e->code & 0x80, b = e->code & 0x7F;
         S16(w, WD_MouseX) = e->x, S16(w, WD_MouseY) = e->y;
+        S16(w, WD_GZZMouseX) = (s16)(e->x - P8(w, WD_BorderLeft)), S16(w, WD_GZZMouseY) = (s16)(e->y - P8(w, WD_BorderTop));
         if (b == 1 && !up && !g->agad) {
             int f = fg_at(g, e->x, e->y);
             if (f == FG_DRAG || f == FG_SIZE) {
@@ -943,6 +993,7 @@ static void event(const struct dpyev *e)
     }
     case EV_MOTION:
         S16(w, WD_MouseX) = e->x, S16(w, WD_MouseY) = e->y;
+        S16(w, WD_GZZMouseX) = (s16)(e->x - P8(w, WD_BorderLeft)), S16(w, WD_GZZMouseY) = (s16)(e->y - P8(w, WD_BorderTop));
         if (g->agad)
             gx_gad_motion(g, e->x, e->y, e->qual);
         else if (P32(w, WD_Flags) & WFLG_REPORTMOUSE)
