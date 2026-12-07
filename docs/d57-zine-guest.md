@@ -4,7 +4,7 @@ Status: **approved, building** (the partner 2026-12-06, docs/decisions.md "Five 
 section 11 answered 2026-11-17, decisions.md "The order to 1.0, and D57"). Revision 2 (2026-12-07) brings the study up
 to today's main (`3d5c0ac`: D60 full protection through stage 7/D69, D65 native RTG, D66 UI scaling, D68 the debugger
 on demand) and fixes the plan for the first milestone, steps 0 and (a) of section 9: **section 12 is the plan being
-built and wins where the older sections differ**. Revision 1 was a design study written 2026-11-17 for the partner's
+built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07). Revision 1 was a design study written 2026-11-17 for the partner's
 dream of that day: "Installing and running an Amiga gui program on the desktop using zine is the dream ... Kinda how
 wine does it in Linux." Facts about Zenix are *read* from main; facts about AmigaOS come from the public autodocs and
 manuals (knowledge base `manuals/`), the NDK 3.2's interface files (names and numbers only), the knowledge base's
@@ -887,3 +887,141 @@ Built as 12.2-12.8 say, with these details read from the code:
   (kept for the next window).
 - **Found on the way**: in m68k gas `|` starts a comment, so `.long A | B` in a test program silently kept only A
   (the window had no close gadget and IDCMP only CLOSEWINDOW): the test programs add flags with `+`.
+
+## 13. Step (b) (2026-12-07): gadgets, GadTools and menus in the desktop's bar
+
+The plan for step (b) of section 9, built on branch `d57b` from main `4cff994` (steps 0 and (a) merged). Where it
+differs from sections 3-9 it wins; section 12 stays as built. *Proposed* until 13.9 says what was built.
+
+### 13.1 What the partner sees
+
+`zine -g /tests/zine/ggad` opens one Amiga window on the desktop holding one gadget of each GadTools kind (a button,
+a check box, an integer and a string gadget, a list view, radio buttons (`MX`), a number, a cycle gadget, a palette,
+a scroller, a slider, a text) and an Intuition boolean gadget; each one answers a click or typing at once, drawn in the
+classic look. The window's menus are in zdesk's bar (the right button anywhere, as on the Workbench, or a click on
+the bar), with sub-items, check marks (one toggling, two mutually exclusive), a disabled item, a separator and
+Right Amiga shortcuts; a menu item opens an `EasyRequest`. The window is dragged by its title bar and sent back or
+front by its depth gadget.
+
+### 13.2 Interface changes (claimed first, docs/claims.md and docs/frozen-interfaces.md)
+
+No kernel change and no new system call: the kernel's size stays the same (CLAUDE.md "Measure").
+
+**D2, the display protocol** (display/proto.h), only growth:
+- **The menus' text** (`DPY_MENU`): bytes 1-6 in a title or an item, which no text used before (zdesk drew them as
+  boxes), now mean, *before* the label: `MNU_OFF` 1 (disabled: drawn dim, never picked; before a title: the whole menu),
+  `MNU_CHECKIT` 2 (the item has a check mark's room), `MNU_CHECKED` 3 (checked; implies 2), `MNU_BAR` 4 (a separator
+  line, no label, never picked); *after* the label: `MNU_KEY` 5 then the shortcut's text (drawn at the item's right,
+  "RA-Q": Zenix's name for Right Amiga+Q), `MNU_SUB` 6 then a sub-item (the same flags, label and key), as many as
+  there are, up to the next `\t` or `\n`. A text without them means what it meant. Its limit grows from `DPY_MENUMAX`
+  512 (kept: the first limit's name) to `DPY_MENUBIG` 4096 bytes (an Amiga program has up to 31 menus of 63 items of
+  31 sub-items; a typical one's text is 0.5-2 KB); displayd keeps each window's text in memory of the text's own size,
+  as now.
+- **`EV_MENU`'s `arg`**: the item in its low byte (as now for every item below 256) and the sub-item + 1 in its high
+  byte (0: the item itself). `DPY_WM_MENUPICK`'s a[2] carries it unchanged (it allowed 0-0xFFFF already).
+- **`DPY_WIN_SET` what `WS_FRAME` 3**, a[2] a part: a click on a frame the client draws itself (only `WK_GUEST`;
+  -EINVAL else or for another part). `FP_TITLE`: exactly what a press on a server-drawn title bar does (to the
+  manager as `EV_WM_FRAME`, which answers with `DPY_WM_DRAG`; without a manager the server's own drag), while the
+  left button is held; let go already, the drag ends where it was let go (the existing `fpress` rule). **`FP_DEPTH`
+  7** (a new frame part, only from `WS_FRAME`): the window to the front, or to the back if it is already the front
+  window of its layer; to the manager as `EV_WM_FRAME`, or done by the server without one.
+- **`DPY_WM_STACK`'s a[1] 2** (`STACK_DEPTH`): "to the back if it is the front window of its layer, else to the
+  front" (zdesk's answer to `FP_DEPTH`; the server knows the order, zdesk does not).
+
+**ZINE's interface files**: none; the guest runtime's own structures are internal.
+
+### 13.3 The runtime's new parts (user/zine/, guest build only unless said)
+
+| File | What |
+|---|---|
+| `ggad.c` | Intuition's gadgets: the window's gadget list (`AddGadget`, `AddGList`, `RemoveGadget`, `RemoveGList`, `RefreshGadgets`, `RefreshGList`, `OnGadget`, `OffGadget`, `ActivateGadget`, `ModifyProp`, `NewModifyProp`, `WA_Gadgets`, `NewWindow.FirstGadget`), their drawing (`DrawBorder` shared from bnext.c, `DrawImage`, `PrintIText`, `IntuiTextLength`; `GADGHCOMP`/`HBOX`/`HIMAGE`/`HNONE`, `SELECTED`, `DISABLED` ghosted), the positions relative to the window's edges (`GFLG_RELRIGHT`/`RELBOTTOM`/`RELWIDTH`/`RELHEIGHT`), and their input: boolean (`TOGGLESELECT`, `IMMEDIATE` -> `GADGETDOWN`, `RELVERIFY` -> `GADGETUP` when let go over it), proportional (the knob dragged or the container clicked a page, `FOLLOWMOUSE` -> `MOUSEMOVE` with the gadget in `IAddress`), string (activated by a click or `ActivateGadget`; editing keys: the cursor, Backspace, Del, Right Amiga+X clears, Right Amiga+Q undoes, Return/Enter -> `GADGETUP` code 0, Tab/Shift+Tab with `GFLG_TABCYCLE` -> `GADGETUP` code 9 and the next or previous string gadget active; `LONGINT` integers; a click elsewhere ends it without a message) |
+| `ggt.c` | GadTools: `CreateContext`, `CreateGadgetA` of the 12 kinds, `FreeGadgets`, `GT_SetGadgetAttrsA`, `GT_GetGadgetAttrsA`, `GT_GetIMsg`, `GT_ReplyIMsg`, `GT_FilterIMsg`, `GT_PostFilterIMsg`, `GT_RefreshWindow`, `GT_BeginRefresh`, `GT_EndRefresh`, `DrawBevelBoxA`, `GetVisualInfoA`, `FreeVisualInfo`, `CreateMenusA`, `LayoutMenusA`, `LayoutMenuItemsA`, `FreeMenus`. Each GadTools gadget is a real `struct Gadget` (`GTYP_GADTOOLS`) with the kind's state behind it; the runtime's input code calls the kind's handler, which draws it and posts the message GadTools would give after `GT_GetIMsg` (`GADGETUP` with `Code` the new state: the check box's, the cycle's index, the slider's level, the scroller's top, the list view's ordinal, the palette's colour; `GADGETDOWN` for `MX`; `MOUSEMOVE` for sliders and scrollers while dragged). So `GT_GetIMsg` is exec's `GetMsg` plus the refresh work. Labels with `GT_Underscore` drawn with the letter underlined; the keyboard choice of a gadget by that letter is step (c). |
+| `gmenu.c` | `SetMenuStrip`, `ResetMenuStrip`, `ClearMenuStrip`, `OnMenu`, `OffMenu`, `ItemAddress`: the strip turned into `DPY_MENU`'s text (labels from `ITEMTEXT` IntuiTexts, Latin-1 to UTF-8; an image item as "?"), sent again when a check mark changes; `EV_MENU` -> `IDCMP_MENUPICK` with the `FULLMENUNUM` (`NextSelect` `MENUNULL`: one pick a message), `CHECKIT` items toggled (`MENUTOGGLE`) or set with their `MutualExclude` cleared, as Intuition does before the message; Right Amiga + a key (`EV_KEY` with `GQ_RAMIGA`, the item's `Command` letter without case, `COMMSEQ`) -> the same pick. Menus of a window with `WFLG_RMBTRAP` are still shown in the bar (zdesk owns the right button); `MENUVERIFY` is step (c). |
+| `greq.c` | `EasyRequestArgs`, `BuildEasyRequestArgs`, `SysReqHandler`, `FreeSysRequest`, `AutoRequest`: a small Amiga window of its own (the same `WK_GUEST` path) with the body's lines (`RawDoFmt` of the format and the arguments, `\n` between lines), one boolean gadget a choice from `es_GadgetFormat`'s `|`-separated labels; the answer 1, 2, ... and 0 for the rightmost, as the autodoc says; Left Amiga+V and Left Amiga+B as the first and last choice. |
+| `gtimer.c` | exec's device calls (`OpenDevice`, `CloseDevice`, `DoIO`, `SendIO`, `CheckIO`, `WaitIO`, `AbortIO`, `CreateIORequest`, `DeleteIORequest`, `CreateExtIO`/`DeleteExtIO` in amiga.lib are the program's own) and `timer.device` (units `MICROHZ`, `VBLANK`, `ECLOCK`, `WAITUNTIL`, `WAITECLOCK`; `TR_ADDREQUEST`, `TR_GETSYSTIME`; `TR_SETSYSTIME` refused with `IOERR_NOCMD`; the base's `AddTime`, `SubTime`, `CmpTime`, `ReadEClock`, `GetSysTime`). Requests wait in one list by due time; the idle wait (12.4) wakes for the earliest; each reply is a `ReplyMsg` to the request's port. Other devices answer `OpenDevice` with `IOERR_OPENFAIL` (-1). |
+| `butil.c` (shared) | utility.library's C half moved out of bmore.c unchanged (tags, dates, `Stricmp`, the 64-bit multiplies), built into both. |
+| `bmath.c` (shared) | already plain C: built into the guest too, with bfpu.S's FPU wraps (`ZBWRAP`), `zm_fpu` set from the guest's AttnFlags; an FPU guest's registers are kept by K3. |
+| `zlibx.i` (shared) | the assembler stubs of utility and the math libraries (`CFM`, `CFT`, `zs_CallHookPkt`, the 32-bit multiplies and divides) moved out of blobs.S into an include file, as zcf.i was. |
+| `bargs.c` (shared) | `ReadArgs`, `FreeArgs`, `FindArg`, `StrToLong`, `Fault`, `PrintFault` moved out of bmore.c and bnext.c; their two uses of the session (`Z.ioerr`, `Output()`) become `zs_ioerr()` and `zs_out()` that each build provides. |
+
+The take-over blob must come out the same size within a few bytes (moving is not adding); measured before and after.
+
+**intuition and graphics in gintui.c** (beyond 12.6): `IDCMP_GADGETDOWN`/`GADGETUP`/`MOUSEMOVE`/`MENUPICK`/
+`INTUITICKS`/`REFRESHWINDOW`/`CHANGEWINDOW`; `ReportMouse`; `WFLG_REPORTMOUSE` asks the desktop for motion
+(`WF_MOTION`) when the window opens; `IDCMP_INTUITICKS` ten times a second to the active window, never while the last
+one is unreplied (the idle wait then wakes every 10 ticks, only while such a window is active); the title bar's drag
+(`WS_FRAME` `FP_TITLE` on a left press in the title bar outside the gadgets, `WFLG_DRAGBAR`) and the depth gadget
+(`FP_DEPTH`, on the release over it); `IDCMP_CHANGEWINDOW` when the window's place changes (`EV_RESIZE` with a new
+place, and a `DPY_WIN_INFO` after a drag). `REFRESHWINDOW` for `WFLG_SIMPLE_REFRESH`: as 12.6 (every canvas keeps its
+pixels), `BeginRefresh`/`EndRefresh`/`GT_BeginRefresh` nothing more. graphics: `EraseRect`, `SetWriteMask`,
+`DrawImage`'s planes (`PlanePick`, `PlaneOnOff`), `BltTemplate` (for check marks and arrows drawn from small
+templates), `ScrollRaster` inside the canvas (the list view scrolls with it), `SetRGB4`/`LoadRGB4` on the public
+screen ignored, `ObtainBestPenA`/`FindColor` (the nearest of the desktop's colours), `ReleasePen`.
+
+**dos in gdos.c** (review B 13's rest): `ExNext` (a lock's directory read once into a list held by the
+`FileInfoBlock`'s private `fib_DiskKey`, freed at the end or at `UnLock`), `ExamineFH`, `ParentDir`, `NameFromLock`
+(the Amiga name: the assign's name when the path is under one, else `Zenix:`), `CreateDir`, `Rename`,
+`SetProtection` (the owner's bits), `SetComment` (accepted, kept nowhere: said in the note), `Info` (sizes from
+`statfs`), `FRead`, `FWrite`, `FGets`, `UnGetC` (one character), `GetVar`/`SetVar`/`DeleteVar` (the `ENV:` folder's
+files; `GVF_LOCAL_ONLY` variables in a small list in memory), `MatchPatternNoCase`/`ParsePatternNoCase` and the
+cased ones (`#?`, `?`, `#x`, `(a|b)`, `~`, `[a-z]`), `IsFileSystem`, `GetProgramDir`, `GetCurrentDirName`,
+`SetCurrentDirName`; `Open` of `NIL:` (`/dev/null`), `*` and `CONSOLE:` (the guest's terminal), `CON:...`/`RAW:...`
+(the guest's terminal too: no console window of its own in this step); names with bytes 128-255 are Latin-1 turned
+into UTF-8 on the way to Zenix and back in `Examine`/`ExNext`.
+
+### 13.4 Smaller change rectangles
+
+12.11's stubs only said "something changed": every window was sent whole. Now each drawing call adds its own
+rectangle to its window's list of changed rectangles: the stubs call a C wrapper that works out the rectangle from
+the arguments and the RastPort (the text's box from the font's height and `TextLength`, a line's or a polygon's box,
+the fill's rectangle, the whole window for `SetRast`), finds the window from the RastPort's layer, and adds it. Each
+window keeps up to 4 rectangles; a fifth is merged into the one it grows least. The show (12.5) sends each rectangle
+as its own bands. Drawing into a RastPort that belongs to no window (the program's own BitMap) adds nothing. Gadget
+and frame drawing by the runtime adds its exact rectangle the same way.
+
+### 13.5 zdesk and displayd (D2)
+
+- **displayd**: `WS_FRAME` (with the `fpress` record, so `DPY_WM_DRAG` follows the press), `FP_DEPTH`, `STACK_DEPTH`,
+  the menus' limit 4096. About 300 bytes.
+- **zdesk**: the menus' text parsed with the new bytes: a check mark (drawn from fills, no font glyph needed), a dim
+  disabled item that the highlight skips, a separator line, the shortcut right-aligned, a "»" mark on an item with
+  sub-items and a second menu window beside it when the highlight is on that item (the pointer moves into it; the
+  keyboard's Right and Left enter and leave it); the pick sends the item and the sub-item; `FP_DEPTH` -> `DPY_WM_STACK`
+  `STACK_DEPTH`. About 1.5 KB. zdesk's buffer for the active window's menus grows to 4 KB (bss).
+
+### 13.6 Memory and size (*proposed*, measured at the build)
+
+- The runtime grows from 57,660 bytes by about 30-40 KB (gadgets, GadTools, menus, requesters, timer, the moved
+  utility and math libraries, dos) at -Os; it is loaded only by `zine -g`: take-over mode and every other program pay
+  nothing. Its data: about 1 KB of state; each gadget's GadTools state 16-60 bytes in the guest's arenas.
+- kernel.bin unchanged; zine.blob within a few bytes; displayd +0.3 KB; zdesk +1.5 KB plus 3.5 KB of bss.
+- Free memory on the stock A1200 + 4 MB fast with the desktop and ggad open: reported in 13.9 (FS-UAE).
+
+### 13.7 Memory protection
+
+Nothing new: the guest is the same protected process (12.7); displayd reads its menus' text with `SYS_peer` as
+before. mmu-test and dpy-mmu-test must pass unchanged, and part `m` of the test runs ggad with protection on.
+
+### 13.8 Tests
+
+- **`ggad`** (ours, tools/tests/zine/ggad.c, **in C**: built with the project's 68k compiler, `-m68020 -Os`,
+  its sections linked into one code hunk by tools/mkhunktest.py `-r`, library calls through a small register-loading
+  stub with the NDK's names and numbers; no NDK file is used or committed): opens the window of 13.1 and prints one
+  line per message (`ggad: up ID CODE`, `ggad: down ID CODE`, `ggad: move ID CODE`, `ggad: menu M I S`, `ggad: string
+  TEXT`, `ggad: req N`, `ggad: ticks`, `ggad: change X Y`); at its start it also checks utility (tags, `SDivMod32`,
+  dates), the math libraries (mathffp, mathtrans, mathieeedoubbas/trans: a few computations compared), dos
+  (`ReadArgs` of its arguments, `ExNext` over a folder of three files, `GetVar`/`SetVar`, `MatchPatternNoCase`) and a
+  half-second `timer.device` request, each as one "ok" line.
+- **tools/zine-guest-test.sh** grows part `a` (the stock A1200 + 4 MB fast) and `m` (68040, protection): ggad's start
+  lines; clicks on the button, the boolean gadget, the check box, the cycle, `MX`, the palette, the list view, the
+  scroller's arrow and the slider's container, each answered with the expected `Code`; a click in the string gadget,
+  typed text and Return -> `GADGETUP` and the text; the integer gadget's number; the menu opened by a click on its
+  title in the bar (a true-size screenshot with the menu open, and one with a sub-menu open), an item and a sub-item
+  picked, a check mark toggled and shown in the menu again, a mutual exclusion, Right Amiga+Q -> the same pick as the
+  menu's; `EasyRequest` opened from the menu and answered by a click; the window dragged by its title bar (pixels: it
+  moved; `CHANGEWINDOW`) and sent behind a terminal by its depth gadget (pixels); `INTUITICKS` counted while active.
+  The screenshots checked by pixels as in step (a), and copied true-size to the partner's folder.
+- The regression list of the step (a) report, plus `zdesk-test`, `dpy-test`, `dpy-mmu-test` for D2.
+
+*13.1-13.8 written 2026-12-07 from main `4cff994` (the code read there), the RKRM autodocs (intuition, gadtools,
+timer.device, utility, the math libraries, dos) and the NDK 3.2's names and numbers; nothing of AmigaOS's code.*
