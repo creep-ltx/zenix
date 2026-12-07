@@ -13,160 +13,47 @@
 #define CUST32(o) (*(volatile u32 *)(0xDFF000u + (o)))
 #define BUSY 0x4000u                    /* DMACONR's BBUSY */
 
-/* ---- the blitter (section 4): a queue of checked records, the next started by the blitter's interrupt ---- */
+/* ---- the blitter (section 4): each checked record started by the kernel when the blitter is free ---- */
 
-/* resident (mem.c's and gfx.c's hooks read them; set only with protection on): a record of the display server's is
- * queued or running, and the span every one of them may touch */
+/* resident (mem.c's and gfx.c's hooks read them; set only with protection on): a record of the display server's may
+ * be running (the last one started), and its reach */
 u8 cbl_on;
 static u32 cbl_lo, cbl_hi;
-static u8 bl_stuck, bl_kw;
-static u32 bl_waiters;                  /* the slots waiting for the queue to move (qwait) */
+static u8 bl_stuck;
 
-/* kwork (gcon_work, resident): the queue moved in the blitter's interrupt: its waiters woken */
-void chips_wake(void)
+/* until the blitter is free: -> 0, or -ETIMEDOUT after 500 ms (said once). With interrupts masked if the caller had
+ * them so; the E-clock read only every 64 looks (it costs as much as many of them) */
+static int bfree(void)
 {
-    if (bl_kw) {
-        bl_kw = 0;
-        ev_wake(&bl_waiters);
-    }
+    u32 t0 = 0, n = 0;
+    while ((CUST16(0x002), CUST16(0x002) & BUSY))
+        if (!(++n & 63)) {
+            if (!t0)
+                t0 = hr_time();
+            else if ((u32)(hr_time() - t0) > eclock_hz / 2) {
+                if (!bl_stuck++)
+                    kprintf("display: the blitter did not finish in 500 ms (DMACONR %x)\n", (u32)CUST16(0x002));
+                return -ETIMEDOUT;
+            }
+        }
+    cbl_on = 0;
+    return 0;
 }
 
 /* mem.c, gfx.c, proc_exit (resident): the block [lo, hi) is freed or handed to another process (or the kernel draws
- * itself) while the display server's blits may run: if they may touch it, the queue is run to its end first, so a
- * blit never writes into (or reads from) memory that changed hands. May run with interrupts masked (proc_exit,
- * end_grab): the next record started here when the blitter is free; bounded. */
+ * itself) while the display server's last blit may run: if it may touch it, it ends first, so a blit never writes into
+ * (or reads from) memory that changed hands. May run with interrupts masked; bounded */
 void cblit_freed(u32 lo, u32 hi)
 {
-    if (!cbl_on || (hi != ~0u && !(cbl_lo < hi && lo < cbl_hi)))
-        return;
-    u32 t0 = hr_time();
-    while (cbl_on) {
-        u16 s = irq_save();
-        (void)CUST16(0x002);
-        if (!(CUST16(0x002) & BUSY))
-            mmu_ops->chips(CHIPS_KICK, 0, 0);
-        irq_restore(s);
-        u32 now = hr_time();
-        if ((u32)(now - t0) > eclock_hz) {      /* (the queue holds at most QWORDS words: never) */
-            mmu_ops->chips(CHIPS_KICK, 1, 0);   /* the rest dropped, the running one waited for below */
-            break;
-        }
-        while ((u32)(hr_time() - now) < 20)
-            ;                           /* (~28 us by the E-clock between looks: the bus is the blitter's) */
-    }
-    u32 t1 = hr_time();                 /* a record still running: never left writing into the block */
-    while ((CUST16(0x002), CUST16(0x002) & BUSY) && (u32)(hr_time() - t1) < eclock_hz / 2) {
-        u32 now = hr_time();
-        while ((u32)(hr_time() - now) < 20)
-            ;
-    }
+    if (cbl_on && (hi == ~0u || (cbl_lo < hi && lo < cbl_hi)))
+        bfree();
 }
 
-#define QN 32
-#define QWORDS 65536u                  /* the words queued and running at most: a drain fits the 1 s bound */
-struct bq { struct ublit r[QN]; u32 words, runw; u8 h, n, run; };   /* in the grab's state (ck, below) */
-static struct bq *bqp;
-static u32 rwords(const struct ublit *k)        /* a record's words, width x lines */
-{
-    return ((k->size & 63) ? (u32)(k->size & 63) : 64) * ((k->size >> 6) ? (u32)(k->size >> 6) : 1024);
-}
 
-/* interrupts masked, the blitter free: the next record started, or the queue's end said (cbl_on 0) */
-KMMU static void kick(int drop)
-{
-    struct bq *q = bqp;
-    if (bl_waiters) {                   /* (a sleeping waiter woken by kwork) */
-        bl_kw = 1;
-        kwork_pending = 1;
-    }
-    if (drop && q)
-        q->n = 0, q->words = 0;
-    if (q)
-        q->runw = 0;
-    if (!q || !q->n) {
-        if (q)
-            q->run = 0;
-        cbl_on = 0;
-        cbl_lo = cbl_hi = 0;
-        return;
-    }
-    const struct ublit *k = &q->r[q->h];
-    q->h = (u8)((q->h + 1) % QN);
-    q->n--;
-    q->run = 1;
-    q->runw = rwords(k);
-    q->words -= q->runw;
-    CUST16(0x040) = k->con0;
-    CUST16(0x042) = k->con1;
-    CUST16(0x044) = k->afwm;
-    CUST16(0x046) = k->alwm;
-    CUST32(0x048) = k->cpt;
-    CUST32(0x04C) = k->bpt;
-    CUST32(0x050) = k->apt;
-    CUST32(0x054) = k->dpt;
-    CUST16(0x060) = (u16)k->cmod;
-    CUST16(0x062) = (u16)k->bmod;
-    CUST16(0x064) = (u16)k->amod;
-    CUST16(0x066) = (u16)k->dmod;
-    CUST16(0x070) = k->cdat;
-    CUST16(0x072) = k->bdat;
-    CUST16(0x074) = k->adat;
-    CUST16(0x058) = k->size;            /* it starts */
-}
-
-/* until there is room in the queue (full) or every record has ended: the queue moved on by hand when the blitter is
- * free (an interrupt lost or masked). The first 2 ms the blitter is looked at every ~30 us (timed by the CIA: a CPU
- * reading the chips without a pause takes the blitter's bus cycles), then the caller sleeps until the queue moves
- * (the blitter's interrupt asks kwork to wake it, chips_wake) or a tick passes. 500 ms without progress: stuck (said
- * once) -> 0, -ETIMEDOUT, -EINTR (the caller was killed or a signal came) */
-KMMU static long qwait(u32 need)  /* need 0: every record ended; else room for that many words */
-{
-    u32 t0 = hr_time();
-    u8 was = bqp ? bqp->n : 0;
-    int sigwait = 0;
-    for (;;) {
-        ev_arm(&bl_waiters);            /* (registered before the test: a wake after it is not lost) */
-        u16 s = irq_save();
-        int busy = (CUST16(0x002), CUST16(0x002) & BUSY) != 0;
-        if (!busy && cbl_on)
-            kick(0);
-        int done = need ? !bqp || (bqp->n < QN && bqp->words + bqp->runw + need <= QWORDS) : !cbl_on && !busy;
-        irq_restore(s);
-        if (done)
-            return 0;
-        u32 now = hr_time();
-        if (bqp && bqp->n != was) {
-            was = bqp->n;
-            t0 = now;
-        }
-        if ((u32)(now - t0) > eclock_hz / 2) {
-            if (!bl_stuck++)
-                kprintf("display: the blitter did not finish in 500 ms (DMACONR %x)\n", (u32)CUST16(0x002));
-            return -ETIMEDOUT;
-        }
-        if (current->killed)
-            return -EINTR;
-        if ((u32)(now - t0) < eclock_hz / 500) {
-            while ((u32)(hr_time() - now) < 20)
-                ;                       /* (~28 us by the E-clock, not a loop's count) */
-            continue;
-        }
-        if (kwork_pending)
-            kwork();
-        if (need_resched)
-            resched();                  /* (a better process runs: the kernel is not preempted while it polls) */
-        if (sigwait) {                  /* (a signal due: ev_block would end at once; looked at by the CIA) */
-            while ((u32)(hr_time() - now) < 20)
-                ;
-            continue;
-        }
-        if (ev_block(EV_IO, 1, ticks + 2, 0))
-            sigwait = 1;                /* a signal: the call goes on (records may be queued already) */
-    }
-}
-
-static int okpid, oki;                  /* reach()'s last block: the process, -1 its block or a region's index */
-static u32 okb, oke;
+#define NOK 4                           /* reach()'s last blocks (D69 9: a copy's source and target are two bitmaps) */
+static int okpid;                       /* the process they are of */
+static struct { int i; u32 b, e; } ok[NOK];      /* -1 its block or a region's index, its span (e 0: none) */
+static u8 okn;
 
 /* a channel's reach (section 4): with W words a line, H lines and the modulo M, a line's step is S = 2W + M; ascending
  * line r covers [P + rS, P + rS + 2W), descending (P the last word) [P - rS - 2W + 2, P - rS + 2): the ends of the first
@@ -187,21 +74,32 @@ KMMU static int reach(u32 p, short mod, u32 w, u32 h, int desc, int wr, u32 *lo,
     u32 x = p + (u32)a, n = (u32)(b - a);
     if (x + n < x)
         return -EFAULT;
-    /* the block of the last check (most blits go to and from the same few bitmaps): still the caller's, unchanged */
+    /* the blocks of the last checks (most blits go to and from the same few bitmaps): still the caller's, unchanged */
     const struct proc *c = current;
-    int hit = okpid == c->pid && x >= okb && x + n <= oke &&
-              (oki < 0 ? c->base == okb && c->base + c->span == oke : c->reg[oki].base == okb &&
-                                                                     c->reg[oki].base + c->reg[oki].size == oke);
+    int hit = 0;
+    if (okpid != c->pid) {
+        okpid = c->pid;
+        for (int j = 0; j < NOK; j++)
+            ok[j].e = 0;
+    }
+    for (int t = 0, j = okn; t < NOK && !hit; t++, j = (j + 1) % NOK) {    /* (the last found first) */
+        int i = ok[j].i;
+        hit = x >= ok[j].b && x + n <= ok[j].e &&
+              (i < 0 ? c->base == ok[j].b && c->base + c->span == ok[j].e
+                     : c->reg[i].base == ok[j].b && c->reg[i].base + c->reg[i].size == ok[j].e);
+        if (hit)
+            okn = (u8)j;
+    }
     if (!hit) {
         if (!(wr ? user_ok_wr(c, x, n) : user_ok_rd(c, x, n)) || !chip_ok(x, n))
             return -EFAULT;
         for (int i = -1; i < NREG; i++) {               /* (remembered: the one block or region that holds it) */
             u32 lo = i < 0 ? c->base : c->reg[i].base, hi = i < 0 ? c->base + c->span : lo + c->reg[i].size;
             if (lo && x >= lo && x + n <= hi && chip_ok(lo, hi - lo)) {
-                okpid = c->pid;
-                oki = i;
-                okb = lo;
-                oke = hi;
+                okn = (u8)((okn + 1) % NOK);
+                ok[okn].i = i;
+                ok[okn].b = lo;
+                ok[okn].e = hi;
                 break;
             }
         }
@@ -211,59 +109,79 @@ KMMU static int reach(u32 p, short mod, u32 w, u32 h, int desc, int wr, u32 *lo,
     return 0;
 }
 
-/* CON_BLIT: a2 the records, a3 their count | CONB_WAIT */
+/* CON_BLIT: a2 the records, a3 their count | CONB_WAIT. Each record is read once into the kernel's copy, checked, and
+ * started from it when the blitter is free (D69 9, as the server did itself before: no queue, no interrupt); the
+ * last one runs on after the call (cbl_on, its reach: memory that changes hands waits for it) */
 KMMU static long blit(u32 a2, u32 a3)
 {
     u32 n = a3 & 0xFF;
     if ((a3 & ~(0xFFu | CONB_WAIT)) || n > UBLIT_MAX)
         return -EINVAL;
-    struct ublit b[UBLIT_MAX];
-    u32 lo[UBLIT_MAX][4], hi[UBLIT_MAX][4];
-    if (n && !user_ok_rd(current, a2, n * (u32)sizeof *b))
+    if (n && !user_ok_rd(current, a2, n * (u32)sizeof(struct ublit)))
         return -EFAULT;
-    memcpy(b, (const void *)a2, n * sizeof *b);         /* checked and used from the kernel's copy */
-    for (u32 i = 0; i < n; i++) {
-        const struct ublit *k = &b[i];
-        if (k->con1 & 1)
-            return -EINVAL;             /* line mode: the pointers and modulos are slope terms */
-        u32 w = (k->size & 63) ? (u32)(k->size & 63) : 64, h = (k->size >> 6) ? (u32)(k->size >> 6) : 1024;
-        if (w * h > UBLIT_AREA)
-            return -EINVAL;             /* (so even a blitter starved by the display ends well within the timeouts) */
-        const u32 pt[4] = { k->apt, k->bpt, k->cpt, k->dpt };
-        const short md[4] = { k->amod, k->bmod, k->cmod, k->dmod };
-        for (int c = 0; c < 4; c++) {
-            lo[i][c] = hi[i][c] = 0;
-            if (k->con0 & (0x800u >> c)) {
-                int e = reach(pt[c], md[c], w, h, k->con1 & 2, c == 3, &lo[i][c], &hi[i][c]);
-                if (e)
-                    return e;
-            }
-        }
-    }
     long r = 0;
-    for (u32 i = 0; i < n && !r; i++) {
-        if ((r = qwait(rwords(&b[i]))) != 0)    /* room in the queue */
-            break;
-        u16 sr = irq_save();
-        struct bq *q = bqp;
-        q->r[(q->h + q->n) % QN] = b[i];
-        q->n++;
-        q->words += rwords(&b[i]);
+    for (u32 i = 0; i < n; i++) {       /* (in order; a refused one ends the call, those before it ran) */
+        if (need_resched)
+            resched();                  /* (a better process first, before the check: what it finds holds until the
+                                         * start, the wait for the blitter being no switch) */
+        if (current->killed)
+            return -EINTR;
+        struct ublit k;
+        memcpy(&k, (const void *)(a2 + i * sizeof k), sizeof k);
+        if (k.con1 & 1)
+            return -EINVAL;             /* line mode: the pointers and modulos are slope terms */
+        u32 w = (k.size & 63) ? (u32)(k.size & 63) : 64, h = (k.size >> 6) ? (u32)(k.size >> 6) : 1024;
+        if (w * h > UBLIT_AREA)
+            return -EINVAL;             /* (a blitter starved by the display ends well within the timeouts) */
+        u32 lo = ~0u, hi = 0;           /* (the record's reach, all channels) */
         for (int c = 0; c < 4; c++)
-            if (hi[i][c]) {
-                if (!cbl_on || lo[i][c] < cbl_lo)
-                    cbl_lo = lo[i][c];
-                if (!cbl_on || hi[i][c] > cbl_hi)
-                    cbl_hi = hi[i][c];
-                cbl_on = 1;
+            if ((k.con0 & (0x800u >> c)) && !(c == 2 && (k.con0 & 0x100) && k.cpt == k.dpt && k.cmod == k.dmod)) {
+                /* (C the same as D, as most drawing has it: D's check, writable, covers it) */
+                u32 l, e;
+                int x = reach((&k.apt)[c], (&k.amod)[c], w, h, k.con1 & 2, c == 3, &l, &e);
+                if (x)
+                    return x;
+                lo = l < lo ? l : lo;
+                hi = e > hi ? e : hi;
             }
+        u16 sr;
+        do {                            /* (waited for with interrupts open; started with them masked) */
+            if ((r = bfree()) != 0)
+                return r;
+            sr = irq_save();
+        } while ((CUST16(0x002) & BUSY) && (irq_restore(sr), 1));      /* (long after any start: one read) */
+        cbl_lo = lo;
+        cbl_hi = hi;
         cbl_on = 1;
-        if (!q->run && !((CUST16(0x002), CUST16(0x002)) & BUSY))
-            kick(0);                    /* (a blit of the kernel's: its interrupt starts ours) */
+        CUST16(0x040) = k.con0;         /* (a channel on: its pointer and modulo; off: its data register, the
+                                         * constant it gives: each chip write is a bus cycle) */
+        CUST16(0x042) = k.con1;
+        CUST16(0x044) = k.afwm;
+        CUST16(0x046) = k.alwm;
+        if (k.con0 & 0x200) {
+            CUST32(0x048) = k.cpt;
+            CUST16(0x060) = (u16)k.cmod;
+        } else
+            CUST16(0x070) = k.cdat;
+        if (k.con0 & 0x400) {
+            CUST32(0x04C) = k.bpt;
+            CUST16(0x062) = (u16)k.bmod;
+        } else
+            CUST16(0x072) = k.bdat;
+        if (k.con0 & 0x800) {
+            CUST32(0x050) = k.apt;
+            CUST16(0x064) = (u16)k.amod;
+        } else
+            CUST16(0x074) = k.adat;
+        if (k.con0 & 0x100) {
+            CUST32(0x054) = k.dpt;
+            CUST16(0x066) = (u16)k.dmod;
+        }
+        CUST16(0x058) = k.size;         /* it starts */
         irq_restore(sr);
     }
-    if (!r && (!n || (a3 & CONB_WAIT)))
-        r = qwait(0);
+    if (a3 & CONB_WAIT || !n)
+        r = bfree();
     return r;
 }
 
@@ -277,12 +195,14 @@ KMMU static long blit(u32 a2, u32 a3)
 
 struct ghold { u32 base, size; int pid; };       /* gcon.c's holds (D55 CON_HOLD), as its struct gcon has them */
 static struct ck {
-    struct bq q;                        /* the blits (section 4) */
     const struct ghold *hold;           /* the grab's NHOLD holds */
     u32 spr;                            /* its sprite (the vertical blank writes its control words) */
     void *sblk;                         /* the stubs' block (kernel chip RAM) */
     u32 stub[2], blank;                 /* stub 0 (the long field's), stub 1, the blank list */
-    struct { u32 base, size; } a[NARENA];
+    struct { u32 base, size; u8 lit; } a[NARENA];   /* lit: a stub or a jump pair has named it (D69 9) */
+    u16 *cbuf;                          /* COPA_WRITE's sources copied here first (UCOPW_WORDS): checked and written
+                                         * from the kernel's copy (code review of revision 3: a shared region's other
+                                         * holder could change them between the check and the write) */
 } *ck;                                  /* the checked grab's (one grab at a time, gcon.c) */
 static u8 ck_said, chk_seen, pol_said;
 
@@ -404,7 +324,7 @@ KMMU static long window(u16 *sr, u32 *t0, u32 *tries)
         if (l >= 1 && l < XLINE - 3) {
             *tries = 0;                 /* (a window caught: a long write goes on in the next frames, never stopped) */
             CUST16(0x088) = 0;          /* COPJMP1 */
-            *t0 = hr_time() - (u32)l * (eclock_hz / 15625u);    /* (as if at line 0: a line is 64 us) */
+            *t0 = (u32)gfx_vwait(CONV_ASK) | 0x80000000u;      /* (the frame of the strobe) */
             return 0;
         }
         if (*tries >= 2) {
@@ -433,8 +353,9 @@ KMMU static void wclose(long mode, u16 sr)
     }
     irq_restore(sr);
 }
-/* still inside the window opened at t0 (the same frame, before line XLINE - 1)? interrupts masked */
-KMMU static int in_window(u32 t0) { return (u32)(hr_time() - t0) < (XLINE - 2) * (eclock_hz / 15625u); }
+/* still in the frame of the window opened at t0? (the caller looks at the line) interrupts masked */
+KMMU static int in_window(u32 t0) { return t0 == ((u32)gfx_vwait(CONV_ASK) | 0x80000000u); }   /* (D69 9: by the
+                                         * frame count, not the clock, whose reading costs as much as a group) */
 
 KMMU static int changed(const struct ucopw *w, u32 x) { return *(volatile u16 *)x != nw(w, x); }
 
@@ -442,6 +363,25 @@ KMMU static int pairfirst(const struct ucopw *w, u32 x)        /* old or new: th
 {
     int a = kind(*(volatile u16 *)x, *(volatile u16 *)(x + 2)), b = kind(nw(w, x), nw(w, x + 2));
     return a == T_PH || a == T_JH || b == T_PH || b == T_JH;
+}
+
+/* arena j becomes reachable (a stub names it, or a jump in a lit arena): so do the arenas its own jump pairs name
+ * (D69 9: a dark arena, never reachable yet, is written at once) */
+KMMU static void lscan(int j);
+KMMU static void light(int j)
+{
+    if (j < 0 || ck->a[j].lit)
+        return;
+    ck->a[j].lit = 1;
+    lscan(j);
+}
+KMMU static void lscan(int j)           /* the arenas lit arena j's jump pairs name, lit (as it holds them now) */
+{
+    for (u32 x = ck->a[j].base; x + 8 <= ck->a[j].base + ck->a[j].size; x += 8) {
+        const volatile u16 *w = (const volatile u16 *)x;
+        if (w[0] == 0x084 && w[2] == 0x086)
+            light(arena_of((u32)w[1] << 16 | w[3]));    /* (NARENA deep at most: each arena lit once) */
+    }
 }
 
 /* COPA_WRITE */
@@ -472,9 +412,19 @@ KMMU static long cwrite(u32 a3)
     }
     if (total > UCOPW_WORDS)
         return -EINVAL;
-    long r = qwait(0);                  /* no blit of the caller's runs into its words while they are read twice */
-    if (r)
-        return r;
+    int bw = 0;                         /* no blit of the caller's may run into its words while they are copied: one
+                                         * whose reach meets them ends first (D69 9: the shadows are in other memory) */
+    for (u32 i = 0; i < w.n; i++)
+        if (cbl_on && w.seg[i].src < cbl_hi && cbl_lo < w.seg[i].src + 2 * w.seg[i].words)
+            bw = 1;
+    if (bw && bfree())
+        return -ETIMEDOUT;
+    for (u32 i = 0, at = 0; i < w.n; i++) {     /* (read once: from here on only the copy) */
+        memcpy(ck->cbuf + at, (const void *)w.seg[i].src, 2 * w.seg[i].words);
+        w.seg[i].src = (u32)(ck->cbuf + at);
+        at += w.seg[i].words;
+    }
+    long r = 0;
     /* one pass over the instructions the segments touch: what changes, and every changed instruction and its two
      * neighbours valid as the arena will be (an unchanged one between unchanged neighbours stays as valid as it was).
      * Then at once when every changed instruction changes in one word only and keeps its kind: valid alone before and
@@ -483,9 +433,13 @@ KMMU static long cwrite(u32 a3)
      * unchanged (old and new both checked targets): one 16-bit write each, so every state between is checked. This
      * keeps colours every frame (D55's SS_COLOURS), a screen's flip and a drag's step off the window */
     int quick = 1;
-    u32 nch = 0;
+    u32 nch = 0, dk = 0;                /* dk: the segments in arenas the Copper cannot reach yet (D69 9), no stub nor
+                                         * jump pair of a lit arena having named them before this call */
+    for (u32 i = 0; i < w.n; i++)
+        if (!ck->a[arena_of(w.seg[i].dst)].lit)
+            dk |= 1u << i;
     for (u32 i = 0; i < w.n; i++) {
-        int j = arena_of(w.seg[i].dst);
+        int j = arena_of(w.seg[i].dst), lq = !(dk >> i & 1);
         u32 b = ck->a[j].base, e = b + ck->a[j].size - 8, d = w.seg[i].dst, de = d + 2 * w.seg[i].words;
         const u16 *src = (const u16 *)w.seg[i].src;
         for (u32 x = b + ((d - b) & ~3u); x < de; x += 4) {
@@ -496,18 +450,23 @@ KMMU static long cwrite(u32 a3)
             int ko = kind(o0, o1), kn = kind(n0, n1), c1 = o1 != n1;
             if (ko == T_OK && kn == T_OK) {     /* (valid alone before and after: its neighbours do not depend on it,
                                                  * nor it on them: nothing more to check) */
-                if (o0 != n0 && c1)
+                if (o0 != n0 && c1 && lq)
                     quick = 0;
                 if (!(++nch & 63) && need_resched)
                     resched();
                 continue;
             }
-            if (quick) {                /* (one word of the instruction, its kind kept: see above) */
+            if (quick && lq) {          /* (one word of the instruction, its kind kept: see above) */
                 if ((o0 != n0 && c1) ||
                     !((ko == T_OK && kn == T_OK) || (c1 && ko == kn && (ko == T_PH || ko == T_PL)) ||
                       (c1 && ko == kn && ko == T_JL && !changed(&w, x - 4) && !changed(&w, x - 2)) ||
                       (c1 && ko == kn && ko == T_JH && !changed(&w, x + 4) && !changed(&w, x + 6))))
                     quick = 0;
+            }
+            if ((kn == T_JH || kn == T_JL) && ck->a[j].lit) {  /* (from a lit arena: its target's arena lit
+                                         * too, the Copper may go there now) */
+                u32 y = kn == T_JH ? x : x - 4;
+                light(arena_of((u32)nw(&w, y + 2) << 16 | nw(&w, y + 6)));
             }
             for (u32 y = x > b ? x - 4 : x; y <= x + 4 && y < e; y += 4)
                 if (!valid(&w, j, y)) {
@@ -520,70 +479,129 @@ KMMU static long cwrite(u32 a3)
                 resched();              /* (a long list checked: a better process runs; nothing here changes meanwhile) */
         }
     }
-    if (quick) {
+    for (u32 pass = 0; pass < 2; pass++) {      /* (the dark segments first, at once: nothing reaches them before a
+                                         * jump written after them; then the rest at once if quick) */
+        if (pass == 1)                  /* (an arena dark at the call's start but lit by it, its jump pairs now as
+                                         * written: what they name lit too - code review of revision 3: lit while
+                                         * still holding its old words, its new pairs were missed) */
+            for (u32 i = 0; i < w.n; i++)
+                if ((dk >> i & 1) && ck->a[arena_of(w.seg[i].dst)].lit)
+                    lscan(arena_of(w.seg[i].dst));
+        if (pass && !quick)
+            break;
         for (u32 i = 0; i < w.n; i++) {
+            if ((dk >> i & 1) == pass)
+                continue;
             const u16 *src = (const u16 *)w.seg[i].src;
             for (u32 k = 0; k < w.seg[i].words; k++) {
-                volatile u16 *y = (volatile u16 *)w.seg[i].dst + k;
-                if (*y != src[k])
-                    *y = src[k];
+                ((volatile u16 *)w.seg[i].dst)[k] = src[k];    /* (an unchanged word gets its own value: no
+                                         * second read of chip RAM) */
             }
         }
+    }
+    if (quick || dk == (1u << w.n) - 1) {
         return 0;
     }
-    /* in the window, at most 8 instructions with interrupts masked, in the caller's order; a pair (old or new) always
-     * whole in one chunk, so a frame that comes between two chunks sees only whole, checked groups. A grab not on
-     * show: its lists do not run (the kernel's list does), written at once */
-    u32 tries = 0, t0 = 0;
-    u16 sr = 0;
-    int open = 0, n = 0;
-    long mode = 0;
-    for (u32 i = 0; i < w.n && !r; i++) {
-        int j = arena_of(w.seg[i].dst);
-        u32 b = ck->a[j].base, x = b + ((w.seg[i].dst - b) & ~3u), hi = w.seg[i].dst + 2 * w.seg[i].words;
-        u32 d = w.seg[i].dst;
-        const u16 *src = (const u16 *)w.seg[i].src;
-        for (; x < hi; x += 4) {
-            if (*(volatile u16 *)x == (x >= d ? src[(x - d) >> 1] : nw(&w, x)) &&
-                *(volatile u16 *)(x + 2) == (x + 2 < hi ? src[(x + 2 - d) >> 1] : nw(&w, x + 2)))
-                continue;               /* (unchanged: nothing to write; a pair's other half is written with it) */
-            /* the group (a pair, old or new, whole) worked out with interrupts open; then, masked, the beam looked
-             * at before every group (code review 1: a group never begins after line XLINE - 3) */
-            u32 y0 = x > b && pairfirst(&w, x - 4) ? x - 4 : x, y1 = pairfirst(&w, x) ? x + 8 : x + 4;
-            u16 v[6];
-            for (u32 y = y0, k = 0; y < y1; y += 2)
-                v[k++] = nw(&w, y);
-            if (open && mode == 0 && gcon_active() && gfx_server_shown() &&
-                !(in_window(t0) && beam_line() < XLINE - 3)) {
-                wclose(mode, sr);
-                open = 0;
+    /* in the window, in the caller's order; a pair (old or new) always whole in one group, so a frame that comes
+     * between two groups sees only whole, checked groups. The groups are worked out first, GCH at a time, with
+     * interrupts open; then written, each with interrupts masked and the beam looked at first (code review 1: a group
+     * never begins after line XLINE - 3), as many as the window holds (D69 9). A grab not on show: its lists do not
+     * run (the kernel's list does), written at once */
+#define GCH 32
+    struct { u32 y0; u16 n, v[6]; } g[GCH];
+    u32 tries = 0, t0 = 0, ng = 0;
+    for (u32 i = 0, x = 0, started = 0; !r; ) {
+        /* gather up to GCH groups from where the last chunk ended */
+        ng = 0;
+        for (; i < w.n && ng < GCH; i++, started = 0) {
+            if (dk >> i & 1)
+                continue;               /* (written above) */
+            int j = arena_of(w.seg[i].dst);
+            u32 b = ck->a[j].base, hi = w.seg[i].dst + 2 * w.seg[i].words, d = w.seg[i].dst;
+            const u16 *src = (const u16 *)w.seg[i].src;
+            if (!started)
+                x = b + ((d - b) & ~3u), started = 1;
+            for (; x < hi && ng < GCH; x += 4) {
+                if (*(volatile u16 *)x == (x >= d ? src[(x - d) >> 1] : nw(&w, x)) &&
+                    *(volatile u16 *)(x + 2) == (x + 2 < hi ? src[(x + 2 - d) >> 1] : nw(&w, x + 2)))
+                    continue;           /* (unchanged: nothing to write; a pair's other half is written with it) */
+                u32 y0 = x > b && pairfirst(&w, x - 4) ? x - 4 : x, y1 = pairfirst(&w, x) ? x + 8 : x + 4;
+                g[ng].y0 = y0;
+                g[ng].n = (u16)((y1 - y0) / 2);
+                for (u32 y = y0, k = 0; y < y1; y += 2)
+                    g[ng].v[k++] = nw(&w, y);
+                ng++;
             }
-            if (!open) {
-                u16 s0 = irq_save();
-                if (!gcon_active() || !gfx_server_shown() || (t0 && in_window(t0) && beam_line() < XLINE - 3)) {
-                    sr = s0;
-                    mode = 0;
-                } else {
-                    irq_restore(s0);
+            if (x < hi) {
+                started = 1;            /* (the chunk is full inside this segment: go on from x next time) */
+                break;
+            }
+        }
+        if (!ng)
+            break;
+        /* write them: each in the window (or with the Copper stopped, 32 a stop, or at once when not on show) */
+        for (u32 k = 0; k < ng; ) {
+            u16 sr;
+            long mode;
+            if (!gcon_active() || !gfx_server_shown()) {
+                sr = irq_save();
+                mode = 0;
+            } else {
+                sr = irq_save();
+                int l = beam_line();
+                if (t0 && in_window(t0) && l >= 1 && l < XLINE - 3)
+                    mode = 0;           /* (still the window opened before: no strobe needed) */
+                else {
+                    irq_restore(sr);
                     if ((mode = window(&sr, &t0, &tries)) < 0) {
                         r = mode;
                         break;
                     }
                 }
-                open = 1;
-                n = 0;
             }
-            for (u32 y = y0, k = 0; y < y1; y += 2)
-                *(volatile u16 *)y = v[k++];    /* (a word written twice gets the same value) */
-            if (mode == 0 || ++n >= 32) {
-                wclose(mode, sr);       /* (interrupts open between groups; a stopped Copper started again after 32) */
-                open = 0;
+            u32 lim = mode == 1 ? k + 32 : k + 1;
+            for (; k < ng && k < lim; k++) {
+                volatile u16 *y = (volatile u16 *)g[k].y0;
+                for (u32 q = 0; q < g[k].n; q++)
+                    y[q] = g[k].v[q];   /* (a word written twice gets the same value) */
             }
+            wclose(mode, sr);           /* (interrupts open between groups; a stopped Copper started again) */
         }
     }
-    if (open)
-        wclose(mode, sr);
     return r;
+}
+
+/* COPA_POKE (D69 9): sparse data words, as a screen's colours every frame. Each the second word of an instruction valid
+ * alone with it (the instruction's kind by its first word and the new value; as the arena holds only checked words,
+ * its old state was valid alone too): one 16-bit write, so the Copper sees the old or the new, both checked */
+KMMU static long cpoke(u32 a3)
+{
+    if (!user_ok_rd(current, a3, 4))
+        return -EFAULT;
+    u32 n = *(const u32 *)a3;
+    if (n < 1 || n > UCOPP_MAX || !user_ok_rd(current, a3 + 4, 8 * n))
+        return -EINVAL;
+    const u32 *p = (const u32 *)(a3 + 4);
+    u32 lo = 1, hi = 0, base = 0;       /* (the arena of the last one: [lo, hi) the places a data word may be) */
+    for (u32 i = 0; i < n; i++, p += 2) {
+        u32 x = p[0];
+        u16 v = (u16)(p[1] >> 16);      /* (read once: the check and the write use these) */
+        if (x < lo || x >= hi) {
+            int j = arena_of(x - 2);
+            if (j < 0)
+                return -EINVAL;
+            base = ck->a[j].base;
+            lo = base + 2;
+            hi = base + ck->a[j].size - 8;      /* (an arena's last 8 bytes: its end, for good) */
+            if (x < lo || x >= hi)
+                return -EINVAL;
+        }
+        u16 w0 = *(volatile u16 *)(x - 2);
+        if (((x - base) & 3) != 2 || ((w0 & 0xFFC1) != 0x0180 && kind(w0, v) != T_OK))
+            return -EINVAL;             /* (a colour's MOVE by its register alone, the rest by its kind) */
+        *(volatile u16 *)x = v;
+    }
+    return 0;
 }
 
 /* a stub's jump (its COP2LC halves) to entry e, written in the window (the Copper is then held at the stub's WAIT) */
@@ -595,6 +613,8 @@ KMMU static long stubs_to(u32 e0, u32 e1)
     if (r < 0)
         return r;
     const u32 e[2] = { e0, e1 };
+    light(arena_of(e0));                /* (entries: checked in an arena by the caller) */
+    light(arena_of(e1));
     for (int f = 0; f < 2; f++) {
         volatile u16 *s = (volatile u16 *)ck->stub[f];
         s[3] = (u16)(e[f] >> 16);
@@ -678,6 +698,7 @@ KMMU static long cnew(u32 bytes)
     }
     ck->a[j].base = (u32)p;
     ck->a[j].size = n;
+    ck->a[j].lit = 0;
     return (long)p;
 }
 
@@ -685,12 +706,15 @@ KMMU static long cnew(u32 bytes)
 KMMU static long cgrab(u32 hold, u32 spr)
 {
     struct ck *k = kmalloc(sizeof *k);
-    u8 *b = k ? mem_alloc(128, MEM_CHIP, 0) : 0;        /* the stubs: 40 bytes in one 64 KB unit (one high word) */
+    u16 *cb = k ? kmalloc(2 * UCOPW_WORDS) : 0;
+    u8 *b = cb ? mem_alloc(128, MEM_CHIP, 0) : 0;       /* the stubs: 40 bytes in one 64 KB unit (one high word) */
     if (!b) {
+        kfree(cb);
         kfree(k);
         return -ENOMEM;
     }
     memset(k, 0, sizeof *k);
+    k->cbuf = cb;
     k->hold = (const struct ghold *)hold;
     k->spr = spr;
     u32 s = ((u32)b + 15) & ~15u;
@@ -717,8 +741,6 @@ KMMU static long cgrab(u32 hold, u32 spr)
     z[3] = COP_END1;
     CUST16(0x02E) = 0;                  /* COPCON: the danger bit clear (the rules hold either way) */
     ck = k;
-    bqp = &k->q;
-    CUST16(0x09A) = 0x8040;             /* INTENA: the blitter's end starts the next record (main.c irq3_c) */
     return (long)k->stub[0];
 }
 
@@ -729,17 +751,13 @@ KMMU static void cend(void)
     struct ck *k = ck;
     if (!k)
         return;
-    cblit_freed(0, ~0u);                /* (the queue run to its end, also with interrupts masked) */
-    u16 s = irq_save();
-    CUST16(0x09A) = 0x0040;             /* INTENA: the blitter's interrupt off */
-    bqp = 0;
-    cbl_on = 0;
-    irq_restore(s);
+    cblit_freed(0, ~0u);                /* (its last blit ended, also with interrupts masked) */
     ck = 0;
     for (int i = 0; i < NARENA; i++)
         if (k->a[i].size)
             mem_free((void *)k->a[i].base);
     mem_free(k->sblk);
+    kfree(k->cbuf);
     kfree(k);
 }
 
@@ -773,11 +791,6 @@ KMMU long chips_span_(u32 op, u32 a2, u32 a3)
         cend();
         return 0;
     }
-    if (op == CHIPS_KICK) {             /* (interrupts masked: cblit_freed, or the blitter's interrupt) */
-        if (a2 || !((CUST16(0x002), CUST16(0x002)) & BUSY))
-            kick((int)a2);
-        return 0;
-    }
     if (!ck)
         return -EBADF;
     if (op == CON_BLIT)
@@ -809,5 +822,7 @@ KMMU long chips_span_(u32 op, u32 a2, u32 a3)
     }
     if (a2 == COPA_BEAM)
         return (long)beam();          /* (never negative: LOF left out) */
+    if (a2 == COPA_POKE)
+        return cpoke(a3);
     return -EINVAL;
 }

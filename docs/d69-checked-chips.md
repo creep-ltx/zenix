@@ -80,8 +80,8 @@ GPU that can DMA), and the way D60 stage 4 already closed Paula (`DRV_AUDIO`).
 ## 4. The blitter: `CON_BLIT`
 
 `SYS_console` op `CON_BLIT` (15) on the grab's descriptor (op word `CON_BLIT | (fd + 1) << 8`), a2 an array of
-`struct ublit`, a3 their count (0 to `UBLIT_MAX` 8) `| CONB_WAIT` (0x100: return when every record has ended; a count
-of 0 with it: only wait, the server's `blit_idle`). Other bits of a3: -EINVAL (kept for growth).
+`struct ublit`, a3 their count (0 to `UBLIT_MAX` 32; 8 before revision 3) `| CONB_WAIT` (0x100: return when every
+record has ended; a count of 0 with it: only wait, the server's `blit_idle`). Other bits of a3: -EINVAL (kept for growth).
 
 ```c
 struct ublit {               /* 40 bytes, fixed (frozen, kernel/chipsproto.h) */
@@ -94,7 +94,9 @@ struct ublit {               /* 40 bytes, fixed (frozen, kernel/chipsproto.h) */
 };
 ```
 
-- **Checked whole before any is queued** (as `DRV_AUDIO`): the batch is copied into the kernel first. `con1`'s `LINE`
+- **Each record read once into the kernel and checked there** (revision 3: in order, each started before the next is
+  checked; a refused record ends the call with -EINVAL or -EFAULT, the ones before it have run; revision 2 checked the
+  whole batch first, which kept a copy of 8 on the kernel stack). `con1`'s `LINE`
   bit (line mode) is refused (-EINVAL: the server draws no lines, and line mode uses the pointers and modulos as slope
   terms); so is an odd pointer or modulo, and a record of more than `UBLIT_AREA` (32,768) words, width times lines, so
   that even a blitter the display starves of bus cycles ends a record well within the kernel's 500 ms (review A 2: a
@@ -106,23 +108,25 @@ struct ublit {               /* 40 bytes, fixed (frozen, kernel/chipsproto.h) */
   overflow refused, must lie in **one** block of the caller's own memory (`user_ok_rd` for A, B and C, `user_ok_wr`
   for D: its block or one memalloc region, never two neighbours, whose header lies between) and in chip RAM
   (`chip_ok`). A taken shared region, a window, the Copper arenas, a held screen's planes are not the caller's own
-  memory and are refused (-EFAULT): the server blits only into its own bitmaps. The block of the last check is kept
-  (its process, its index, its bounds) and a span inside it, the block unchanged, passes without the search.
-- **A queue, run by the blitter's interrupt**: the checked records go into a queue of 32 in the grab's kernel state;
-  if the blitter is free the first starts at once (interrupts masked from the busy test to `BLTSIZE`), and each
-  blit's end (`INTREQ` BLIT, level 3, enabled only during a checked grab; main.c's `irq3_c`) starts the next: a few
-  register writes in the interrupt, as the vertical blank writes the pointer's two control words (gcon.c). So the call
-  returns at once, the server's CPU work overlaps its blits and the blitter runs them back to back. With the queue
-  full, or with `CONB_WAIT`, the caller waits: for 2 ms it looks at the blitter every ~30 us (timed by the CIA: a CPU
-  reading the chips without a pause would take the blitter's bus cycles), then sleeps until the interrupt moves the
-  queue (kwork wakes it) or a tick passes; a free blitter with records left is started by hand (an interrupt masked
-  or lost). 500 ms without progress: "the blitter did not finish" (said once), -ETIMEDOUT; a killed caller: -EINTR.
-- **Memory that changes hands under a queued blit**: the kernel keeps one span covering every queued and running
-  record (`cbl_lo`, `cbl_hi`, `cbl_on`). `mem.c`'s `free_blk` and `mem_set_owner` call `cblit_freed(lo, hi)` when
-  `cbl_on` is set (one resident byte test, as `aud_valid` is for Paula): a block that overlaps it waits until the
-  queue has run to its end, starting the records by hand when interrupts are masked. `proc_exit` runs the queue to its
-  end before it masks interrupts (review A 7), and so does the kernel's own console blit (gfx.c's `blit_wait`), so its
-  register writes never meet a queued record.
+  memory and are refused (-EFAULT): the server blits only into its own bitmaps. The blocks of the last four checks are
+  kept (the process, each one's index and bounds, the last found tried first) and a span inside one, the block
+  unchanged, passes without the search; C is not checked when it is D (same pointer and modulo: D's writable check
+  covers it), as most drawing has it.
+- **Started by the kernel when the blitter is free** (revision 3; revision 2 had a queue of 32 run by the blitter's
+  interrupt): after its check, a record waits for the blitter's busy bit to clear (with interrupts open; the E-clock,
+  whose reading costs as much as many looks, read every 64 looks for the 500 ms bound), then, with interrupts masked
+  and the bit looked at again, its registers are written from the kernel's copy and `BLTSIZE` starts it. That is what
+  the server did itself before (main's `blit_wait_direct` and `blit_go`): no interrupt, no wake-up, no second copy into
+  a queue. The last record runs on after the call returns, so the server's CPU work overlaps its last blit, as before.
+  Before each record's check the kernel lets a better process run (`need_resched`), and a killed caller gets -EINTR:
+  what the check finds holds until the start, the wait for the blitter being no switch. 500 ms on one blit: "the
+  blitter did not finish" (said once), -ETIMEDOUT. The queue was measured (section 15): per record the copy into the
+  queue, the interrupt and its wake-ups cost more than they overlapped.
+- **Memory that changes hands under the running blit**: the kernel keeps the last started record's reach (`cbl_lo`,
+  `cbl_hi`, `cbl_on`). `mem.c`'s `free_blk` and `mem_set_owner` call `cblit_freed(lo, hi)` when `cbl_on` is set (one
+  resident byte test, as `aud_valid` is for Paula): a block that overlaps it waits until the blitter is free (bounded,
+  also with interrupts masked). `proc_exit` waits before it masks interrupts (review A 7), and so does the kernel's own
+  console blit (gfx.c's `blit_wait`), so its register writes never meet the server's record.
 - **Who**: the grab's own process, in a checked grab (5.1); -EBADF otherwise. Allowed whether or not the console is
   shown: the kernel serialises the server's blits with its own, which ends D38's reason for a forced switch's CPU
   drawing in a checked grab.
@@ -159,6 +163,7 @@ The server asks for its list memory in **arenas** (5.2), fills them (5.3), and n
 | `COPA_WRITE` 3 | `struct ucopw *` | 0, or -EINVAL / -EFAULT (nothing written), -ETIMEDOUT, -EINTR |
 | `COPA_ENTRY` 4 | `struct ucopent *` (entry0, entry1) | 0, -EINVAL |
 | `COPA_BEAM` 5 | - | `(VPOSR & 0x7FFF) << 16 | VHPOSR`, read consistently (never negative) |
+| `COPA_POKE` 6 | `struct ucoppoke *` (revision 3: n, then n data words `{dst, val}`, 5.4) | 0, -EINVAL (at the first refused; those before it written), -EFAULT |
 
 An arena is kernel memory: chip RAM in whole pages (`MEM_USER` with a kernel owner `GCON_OWNER`, so page aligned and in
 nobody's tree), filled with the Copper's end (`WAIT $FFFF,$FFFE`) when made; its last 8 bytes stay that end for good
@@ -232,9 +237,11 @@ window; measured necessary (13): through the window they took most of a second a
 the picture, the kernel makes the Copper wait in a stub. It sleeps until a frame's start (as `CON_VBLANK` does), checks
 with interrupts masked that the beam is between line 1 and X - 2, strobes `COPJMP1` (the Copper jumps to `COP1LC`,
 always a stub, whose `WAIT` holds it until line X, whatever the hardware's own restart did; the AHRM says both "the
-start" and "the end" of the vertical blank), and writes group by group: at most 8 instructions with interrupts masked,
-a pair (old or new) always in one group, reading the beam before each (and the time since the strobe: a group never
-starts past line X - 1 of that frame). A call longer than one window goes on in the next frames; every group is whole
+start" and "the end" of the vertical blank), and writes group by group: an instruction, or a pair (old or new) always
+in one group, with interrupts masked, reading the beam before each (and that it is still the strobe's frame, by the
+vertical blank's count: a group never starts past line X - 3 of that frame). Revision 3: the groups are worked out
+first, 32 at a time, with interrupts open, and the window only writes them (revision 2 worked each out inside the
+window and read the E-clock per group: about 4 groups a frame in FS-UAE, so a screen's first build took seconds). A call longer than one window goes on in the next frames; every group is whole
 when the Copper may see it, so a frame between two groups sees only checked states (the picture may show a mix for a
 frame; displayd builds its new lists in a buffer not shown). The server's lists run from line X anyway, so the strobe
 cuts nothing of theirs (displayd's interlace choice of the next field's stub is made at its frame's last line).
@@ -252,6 +259,23 @@ cuts nothing of theirs (displayd's interlace choice of the next field's stub is 
   would restart the text console's list; a strobe for a list nobody sees is wasted).
 - Writing a word costs a few us; a desktop flip or a drag step (tens of instructions) fits one window; a D55 screen's
   list of 4,000 moves takes some frames to build.
+- **Dark arenas, at once** (revision 3): an arena no stub and no jump pair of a reachable arena has named yet cannot be
+  run by the Copper, so what a `COPA_WRITE` writes there goes at once (still checked), before the call's other
+  segments; the window is only for arenas the Copper may reach. The kernel marks an arena reachable ("lit") when a
+  stub's entry names it (`COPA_ENTRY`) or a jump pair written in a lit arena names it, and then also every arena the
+  newly lit one's own jump pairs name (a scan, each arena lit once; never unlit while it lives; a new arena starts
+  dark, and `COPA_FREE` already refuses an arena any jump pair names). A new screen's lists are built in its own new
+  arena, so they no longer go through the window. Reachability is conservative: a jump pair in a dark arena counts
+  once that arena is lit.
+- **`COPA_POKE`** (revision 3, op 6): `struct ucoppoke { u32 n; struct { u32 dst; u16 val, pad; } p[UCOPP_MAX 1024]; }`,
+  data words alone: each `dst` the second word of an instruction in an arena (its start a multiple of 4 from the
+  arena's start, not in its last 8 bytes), each read once, the instruction valid alone with the new value (a colour's
+  MOVE by its register alone, the rest by `kind`; its old state was valid alone too, as the arena holds only checked
+  words), written at once: one 16-bit write, the Copper sees the old or the new value, both checked. The first refused
+  entry ends the call (-EINVAL; those before it written). displayd's `SS_COLOURS` sends the changed colour words this
+  way instead of a range: a few hundred pokes instead of rereading every instruction of both lists.
+- **No wait for the blitter** (revision 3): a `COPA_WRITE` waits for the server's running blit only when that blit's
+  reach meets one of the segments' sources (they are the server's shadows, normally in other memory).
 
 ### 5.5 Freeing, the grab's end, a panic
 
@@ -270,9 +294,9 @@ kernel refuses it (review B 11: the new displayd started on the old kernel befor
 protection everything stays as it is (the same source, the direct writes; section 8).
 
 - **Blits** (draw.c): `blit_rect`, `blit_copy` and `blit_block1` fill a `struct ublit`; `blit_go` writes the registers
-  (no protection) or queues it, 8 a call, cut into pieces of at most `UBLIT_AREA` words. `blit_idle`, which every
-  drawing by the CPU and every wait for the beam calls first, sends the queue with `CONB_WAIT`, and makes no call when
-  nothing is out. `dpy_beam` reads `COPA_BEAM`.
+  (no protection) or gathers it, 32 a call, cut into pieces of at most `UBLIT_AREA` words. `blit_idle`, which every
+  drawing by the CPU and every wait for the beam calls first, sends what is gathered with `CONB_WAIT`, and makes no
+  call when nothing is out; the main loop sends what is gathered before it sleeps (`blit_flush`, revision 3). `dpy_beam` reads `COPA_BEAM`.
 - **Bitmaps**: with a checked grab every planar bitmap has 8 bytes of displayd's own memory before and after it (the
   window drag's playfield 1 points 8 bytes before the screen, review B 2; a shifted copy reads one word past a line's
   end, past the last plane's last line too: found by the kernel's check).
@@ -312,11 +336,14 @@ in gcon.c, `cblit_freed`, `chips_wake` and their tests in mem.c, gfx.c, proc.c a
 
 ## 9. Speed
 
-The cost is CPU time per blit record and per Copper change, never the blits themselves: a system call per 8 records
-(or at `blit_idle`), a check of each record's channels (a few dozen instructions with the last block kept), the queue
-run by the interrupt. Copper changes wait for the next frame's window, as displayd's flips already waited for the
-frame (`dyn_settle`). Measured in section 15; the budget is D60 9.4's (+10% for a redraw and a window drag), and as
-for D60 the emulators give ratios and the Apollo 1260 the truth.
+The cost is CPU time per blit record and per Copper change, never the blits themselves. Revision 3 (after the
+partner's review of revision 2's figures): a system call per 32 records (or at `blit_idle`); each record read once
+into the kernel, its channels checked (the last four blocks kept, C skipped when it is D) and started by the kernel
+when the blitter is free, with only the enabled channels' registers written: no queue, no interrupt, no wake-up;
+Copper changes go at once when they are one word each, into arenas the Copper cannot reach yet, or as `COPA_POKE`'s
+sparse data words, and through the window otherwise (5.4), its groups worked out before the window opens. Measured in
+section 15; the budget is D60 9.4's (+10% for a redraw and a window drag), and as for D60 the emulators give ratios
+and the Apollo 1260 the truth.
 
 ## 10. What stays outside, honestly (for limits.md)
 
@@ -364,12 +391,14 @@ diskd as before. With an MMU the handed block is in nobody's tree (usbd runs onl
 
 ## 12. Interfaces (claims.md, frozen-interfaces.md)
 
-- `SYS_console` op 15 `CON_BLIT` (the grab's descriptor; `struct ublit` 40 bytes fixed, `UBLIT_MAX` 8, `CONB_WAIT`
+- `SYS_console` op 15 `CON_BLIT` (the grab's descriptor; `struct ublit` 40 bytes fixed, `UBLIT_MAX` 32 (8 before
+  revision 3; each record checked and started in order, a refused one ends the call), `CONB_WAIT`
   0x100, `UBLIT_AREA` 32,768; other bits of a3 -EINVAL; -EOPNOTSUPP without protection, -EBADF not a checked grab's
   descriptor, -EINVAL line mode, an odd pointer or modulo, too big; -EFAULT a span outside the caller's chip RAM,
   -ETIMEDOUT, -EINTR).
-- op 16 `CON_COPPER` (the grab's descriptor; requests `COPA_INFO` 0 .. `COPA_BEAM` 5; `struct ucopinfo` 16 bytes,
-  `struct ucopw` 4 + 12 n, `UCOPW_MAX` 8 segments, `UCOPW_WORDS` 8,192 words a call, `struct ucopent` 8 bytes;
+- op 16 `CON_COPPER` (the grab's descriptor; requests `COPA_INFO` 0 .. `COPA_POKE` 6; `struct ucopinfo` 16 bytes,
+  `struct ucopw` 4 + 12 n, `UCOPW_MAX` 8 segments, `UCOPW_WORDS` 8,192 words a call, `struct ucopent` 8 bytes,
+  `struct ucoppoke` 4 + 8 n, `UCOPP_MAX` 1,024;
   `NARENA` 6, `COPA_MAXBYTES` 64 KB).
 - `CON_GRAB`: `cop` 0 is a checked grab (with full protection; -EINVAL without, where it was -EFAULT). With protection
   on, an old grab is -EPERM but on a boot that brought an update, before its first checked grab, and under `MMU=D41`:
@@ -390,7 +419,9 @@ diskd as before. With an MMU the handed block is in nobody's tree (usbd runs onl
   `BLTCON0`, `BLTAPT`, `AUD0LCH`, `BEAMCON0`, `BPLCON0` with `ERSY`, a `SKIP`, a MOVE with bits 15-9 set, a write into
   the arena's last 8 bytes (all -EINVAL); a valid list (a colour, its own plane, a jump in its arena, `COPJMP2`; done)
   and its entries; an arena freed while a stub names it (-EBUSY) and after the stubs moved (0); then an old grab
-  (-EPERM: no update this boot); last a CPU write to `COLOR00` (ended with the protection line). `msgpingd -dpyarena`:
+  (-EPERM: no update this boot); `COPA_POKE` of a colour (0) and of a jump's half, a pointer's half, an instruction's
+  first word, the arena's end and outside (-EINVAL, revision 3); last a CPU write to `COLOR00` (ended with the
+  protection line). `msgpingd -dpyarena`:
   a CPU write into its arena ends it with the protection line.
 - **dpy-mmu-test** (new, `tools/dpy-mmu-test.sh`): dpy-test, zdesk-test, drag-test (a window dragged by the Copper's
   playfield 2, the beam-timed shows), screen-test (D55's screens) and intro-test (a screen's colours every frame) on
@@ -421,69 +452,65 @@ amendment 3). The old-grab rule (7) covers a first boot whose root half failed.
 
 ## 15. As built (2026-12-07, branch d60st7)
 
-**Files.** `kernel/chips.c` (new: the checks, the blit queue, the arenas, stubs, rules and window; all but
-`cblit_freed`, `chips_wake` and a few bytes of BSS in the protection span), `kernel/chipsproto.h` (new, the frozen
+**Files.** `kernel/chips.c` (new: the checks, the blitter's start, the arenas, stubs, rules, window, `COPA_POKE`; all
+but `cblit_freed`, `bfree` and a few bytes of BSS in the protection span), `kernel/chipsproto.h` (new, the frozen
 structs), `kernel/gcon.c` (the checked grab, `CON_BLIT`/`CON_COPPER` dispatch, the old grab through `CHIPS_POLICY`),
-`kernel/gfx.c` (the Copper stopped while `COP1LC` changes; the kernel's blits wait for the queue), `kernel/main.c`
-(the blitter's interrupt on level 3), `kernel/mem.c`, `kernel/proc.c` (the hooks), `kernel/term.c`, `kernel/mmu.c`/
-`mmu.h` (`mmu_ops->chips`, `card_part_bad` in `zine_bad`), `kernel/card.c` and `tools/mkcarddrv.py` (11a),
-`kernel/drv.c`, `kernel/netproto.h`, `user/diskd.c` (11b), `display/server/{draw,displayd,screen,win}.c` and `dpyd.h`
-(6), `user/msgpingd.c` (`-dpy`, `-dpyarena`), `user/usys.h` (`sys_conblit`, `sys_concopper`); tests
-`tools/mmu-test.sh`, `tools/dpy-mmu-test.sh` (new) with `DPY_CONF` in dpy-, zdesk-, drag-, screen-, intro- and
-screenprefs-test, `tools/disk-host-test.sh` and `tools/host/diskd-host.c`.
+`kernel/gfx.c` (the Copper stopped while `COP1LC` changes; the kernel's blits wait for the server's), `kernel/mem.c`,
+`kernel/proc.c` (the hooks), `kernel/term.c`, `kernel/mmu.c`/`mmu.h` (`mmu_ops->chips`, `card_part_bad` in
+`zine_bad`), `kernel/card.c` and `tools/mkcarddrv.py` (11a), `kernel/drv.c`, `kernel/netproto.h`, `user/diskd.c`
+(11b), `display/server/{draw,displayd,screen,win}.c` and `dpyd.h` (6), `user/msgpingd.c` (`-dpy`, `-dpyarena`),
+`user/usys.h` (`sys_conblit`, `sys_concopper`); tests `tools/mmu-test.sh`, `tools/dpy-mmu-test.sh` (new) with
+`DPY_CONF` in dpy-, zdesk-, drag-, screen-, intro- and screenprefs-test, `tools/disk-host-test.sh` and
+`tools/host/diskd-host.c`.
 
-**Where the code differs from sections 2-12:** nothing left; the reviews' changes are in the sections above. Kept in
-mind for later: the check costs CPU time per record (below); a record naming registered bitmaps by number instead of
-addresses would make the check a few compares, an interface change left for the 1260's verdict.
+**Revision 3** (after the partner's review of revision 2, 2026-12-07): two blockers, the card-test failures and the
+speed. *card-test*: its part 3 (a 68030 with a Picasso II and protection) was run 8 times on main and 8 times on this
+branch, interleaved, each under `tools/check.sh card-test` (the same three parallel parts, the same machine): main
+failed 3 of 8, the branch 2 of 8, every failure FS-UAE's Gayle IDE hang (`ide: no answer ... status d0`); so the
+failure is the emulator's, not D69's. *Speed*: measured with counters in the kernel and timers in displayd, then:
+the blit queue and the blitter's interrupt replaced by the kernel starting each checked record itself (section 4;
+the queue's copy, interrupt and wake-ups cost more than they overlapped), 32 records a call, four checked blocks kept,
+C's check skipped when it is D, only the enabled channels' registers written; a Copper write waits for the server's
+blit only when its reach meets the sources; dark arenas written at once, the window's groups worked out before the
+window opens and timed by the frame count (5.4: a screen's first build took seconds); `COPA_POKE` for a screen's
+colours (5.4). On the way: displayd left the last blits of a request in its own memory until the next request or wait
+(a latent fault since revision 2, shown by the 32-record batches: dpy-test's scroll); the main loop now sends them
+before it sleeps (`blit_flush`). Tried and dropped: the kernel waking a process from the frame's interrupt when it cut
+into user code (no measurable change), not reading the instruction's first word in `COPA_POKE` (0.5 ms a frame of
+zintro: not worth a kernel table).
 
-**Size.** kernel.bin 235,552 -> 244,100 bytes (+8,548): `chips` 6,949 bytes of code (in the span, given back at the boot
-without an MMU, but `cblit_freed` and `chips_wake`), `gcon` 5,042 -> 5,342, `drv` +211 (`DRV_HOLD`), `card` +55, `mem`
-+67, `main` +63, `gfx` +63, the built-in diskd +172, the rest a few bytes; the mount tests' RAM disk 645 -> 639 KB (the
-floppy keeps 1,728 bytes, the 800 kept; the RAM floppy 704). Resident on a machine without an MMU: 1,872 bytes of kernel (measured after the boot's give-backs: gcon's checked-grab tests, the hooks, `DRV_HOLD`, the card's sum, the built-in diskd). displayd 93,664 -> 99,028 bytes on
-disk (text +4.4 KB, bss +0.5 KB: both paths in one file; it runs only with the desktop); msgpingd +4.1 KB (tests);
-diskd +208 bytes. **Free memory on the stock A1200** (FS-UAE, 2 MB chip RAM, no fast RAM, one login, `free`): 1,356 KB before, 1,354 KB after.
+**Size.** kernel.bin 235,552 -> 243,892 bytes (+8,340): `chips` 6,877 bytes of code (in the span, given back at the
+boot without an MMU, but `cblit_freed` and `bfree`), `gcon` +294, `drv` +321 (`DRV_HOLD`), `card` +134, `mem` +112,
+`gfx` +110, `proc` +22, the built-in diskd +172; the mount tests' RAM disk 645 -> 640 KB (the floppy keeps 844 bytes,
+the 800 kept). A checked grab takes 16 KB of kernel memory for `COPA_WRITE`'s copy of its sources, on a machine with
+an MMU only. displayd 93,664 -> 99,676 bytes on disk (both paths in one file; it runs only with the desktop); msgpingd
++4.3 KB (tests); diskd +208 bytes. **Free memory on the stock A1200**: (FS-UAE, 2 MB chip RAM, no fast RAM, one login, `free`): 1,356 KB before, 1,354 KB after (1,760 bytes more resident after the boot's give-backs: the hooks, `bfree`, `DRV_HOLD`, the card's sum, gcon's checked-grab tests, the built-in diskd's hold).
 
-**Speed** (`dpytest time A 40`: a window raised and moved 40 times each, the mean round trip; emulator figures, ratios
-only: neither emulator charges the 040/060's caches, and FS-UAE runs the matrix CPUs at the A1200's own cycle-exact
-pace, so CPU time per blit weighs far more there than on a real 25-50 MHz 030/040/060):
+**Speed** (`dpytest time A 40` after `wm`: a window raised and moved 40 times each, the mean round trip; emulator
+figures, ratios only: neither emulator charges the 040/060's caches, FS-UAE runs the matrix CPUs at the A1200's own
+cycle-exact pace, and both matrix 68030s have only 16-bit Zorro II fast RAM with the data cache off, so CPU time per
+blit weighs far more there than on a real 030 card with 32-bit RAM):
 
-| Machine | before (main; protection on, displayd holding the chips) | after (the checked grab) |
-|---|---|---|
-| FS-UAE 68020, no MMU (direct path both) | raise 50.8 ms, move 42.1 ms | 51.5 ms (+1.5%), 42.0 ms (+0%) |
-| FS-UAE 68030 | 48.7, 42.8 | 69.1 (+42%), 103.8 (+142%) |
-| FS-UAE 68040 / 68060 | 29.4, 25.2 | 38.0 (+29%), 54.4 (+116%) |
-| Amiberry 68030 | 25.5, 18.2 | 30.6 (+20%), 34.5 (+90%) |
-| Amiberry 68040 / 68060 | 24.4, 14.6 | 26.3 (+8%), 21.0 (+44%) |
+| Machine | before (main; protection on, displayd holding the chips) | revision 2 | revision 3 |
+|---|---|---|---|
+| FS-UAE 68020, no MMU (direct path both) | raise 50.8 ms, move 42.1 ms | 51.5, 42.0 | (unchanged path) |
+| FS-UAE 68030 | 48.7, 42.8 | 69.1, 103.8 | 58.3 (+20%), 66.7 (+56%) |
+| FS-UAE 68040 / 68060 | 29.4, 25.2 | 38.0, 54.4 | 33.7 (+15%), 35.8 (+42%) |
+| Amiberry 68030 | 25.5, 18.2 | 30.6, 34.5 | 28.6 (+12%), 25.1 (+38%) |
+| Amiberry 68040 | 24.4, 14.6 | 26.3, 21.0 | 25.6 (+5%), 17.1 (+17%) |
 
-(These figures are of the build before the code review's changes and the Copper speed work below; the blit path did
-not change after them.) **Copper-heavy programs**: zintro (D55, 167 colours and a screen flip every frame) on FS-UAE's
-040 draws 50 frames a second on main (its two requests to the server 5.8 ms a frame) and about 11 with the checked grab
-(67 ms a frame: some 8 ms in the kernel for each change of the lists, the rest the server's shadows and calls), after the
-work this section's last paragraph names; the window drag follows the pointer a few frames late. Both are emulator
-figures on a CPU FS-UAE runs without caches at the A1200's pace; dpy-mmu-test reports the two checks that rest on the
-68020's pace (13) instead of failing them. The same build with protection off (`MMU=OFF`, the direct path) on FS-UAE's 040: 29.1 and 25.7 ms, so the cost is the
-checked path's, not protection's. Where it goes (FS-UAE 040, measured with counters): a window's raise or move is about
-97 blit records; the kernel's check of a record (copy, three channels) costs about 76 us there, the system calls (one
-per 8 records) and the queue the rest; the blitter's work is unchanged. Tried and dropped (no measurable change):
-polling the blitter less often, skipping unchanged blitter registers, waking waiters only when someone sleeps, 16
-records a call. **Against D60 9.4's +10% for the desktop this misses in both emulators** (move most); as for D60, the
-emulators charge CPU time the real 1260 will not, and the real 68060 must judge it before 1.0 is declared for the
-desktop. Copper speed work, measured on zintro in dpy-mmu-test: writes that change one word of an instruction and keep
-its kind go at once (5.4: colours, places, pointers, jump targets; through the window a frame took most of a second);
-only changed instructions and their neighbours are checked, an instruction valid alone needing no neighbour; displayd
-writes a screen's colours and pointers into its shadow and sends one range a list. Tried and dropped: a kernel mirror of
-each arena in fast RAM (to avoid reading chip RAM; it broke zintro's run and was taken out unfinished).
+**Copper-heavy programs**: zintro (D55, 167 colours and a screen flip every frame) on FS-UAE's 040 draws 50 frames a
+second on main (its two requests 5.8 ms a frame), about 11 with revision 2, and 41 with revision 3 (422 frames in 514; its two requests 13.6 ms a frame: `SS_COLOURS` 7.1, `SS_PLANES` 6.6 with the screen's opening counted in); with the music on and the opening in the count, 36 (566 in 789). **Against the targets** (the
+partner's: a raise or move within about 25% of main on Amiberry's 030 and 040, zintro at 40 frames a second or more on
+FS-UAE's 040): met on Amiberry's 040 (raise +5%, move +17%) and for the raise on Amiberry's 030 (+12%); zintro 41 frames a second without the music, 36 with it; missed for the move on Amiberry's 030 (+38%). **The floor**: a window's move is about 140 blit records of some 200 pixels each, a raise
+about 54; per record the kernel reads 40 bytes, checks one or two channels and writes the registers the server wrote
+itself before, about 45 us more than main on Amiberry's 030 (a 14 MHz-class 030 running from 16-bit Zorro II RAM with
+the data cache off: every word of code and data a slow bus cycle). What would go lower: fewer, larger records from
+displayd (a move's many small blits merged), or a record naming registered bitmaps by number (an interface change);
+neither removes the system call and the copy. The real Apollo 1260 and a real 030 card must judge it before 1.0.
 
-**Reviews and tests**: section 16 (design), the code review below; the tests as section 13 lists, results:
-all of section 13's list passed in a full `tools/check.sh` run of them (mmu-test on every model with protection,
-dpy-mmu-test's five, zdb, mouse, gcon, dpy, zdesk, rtg, screenprefs, con, mounttest, bootmem, disk-host, usb, exfat,
-zine-emu, zine, cmds2, zup-host, zpkg, card-host, kmod-host) but card-test's part 3 (a 68030 with a card and
-protection), which failed in about half of the runs under check.sh (passing when run alone) and never on main (6 of
-6). All but one of the failures are FS-UAE's Gayle IDE hang (`ide: no answer ... status d0`, BSY for good; Knowledge
-`amiga/fs-uae-speed-settings.md` has it on non-cycle-exact models), and in two of the runs it came right after the boot's network
-probe, before the display server started: no D69 code had run (no grab, so the queue and the window were never used,
-the hooks return at `cbl_on`). The other one: `/tmp`'s directory read back damaged from the disk (ext2) after the display server started on the card. Why this build's runs hit it and main's did not is not known (timing: the disk image's
-layout, the kernel's size); it stays open: most likely the emulator's IDE, but a write into a disk buffer is not ruled out.
+**Reviews and tests**: section 16 (design), the code reviews below; the tests as section 13 lists, results:
+all passed in `tools/check.sh` runs of them with revision 3: mmu-test (every model with protection, the new `COPA_POKE` line too), dpy-mmu-test's five, dpy, zdesk, gcon, mouse, rtg, screenprefs, drag, screen, intro, card-test (this run; its part 3 is FS-UAE's IDE hang a third of the time on main and branch alike, above), bootmem; and, on the build before the code review's two fixes (which touch only `COPA_WRITE`), con, zine-emu, zine-input, zine, zdb, usb, exfat, mounttest, cmds2, zup-host, zpkg, disk-host, card-host, kmod-host.
 
 ## 16. Reviews
 
@@ -549,3 +576,14 @@ longer ends a blit call half queued; `DRV_HOLD` the disk service's alone (`svc_p
 leaves out its headers. Noted, not changed: a disabled channel's pointer written to the blitter (no DMA, harmless);
 `qwait`'s registration bit left set (the waiters re-check); the window assumes 15,625 Hz lines (displayd shows only
 PAL and NTSC modes).
+
+**The code review of revision 3** (one, on the diff, 2026-12-07; taken): *must*: an arena dark at a call's start and
+lit by a jump written in the same call was scanned for its own jump pairs while it still held its old words, so an
+arena its new words name stayed dark, and a later write there would have gone at once, letting the Copper see a
+half-new jump pair: now, after the dark segments are written, every arena among them that the call lit is scanned
+again (`lscan`), before the lit segments are written. *Must*: `COPA_WRITE` read the caller's sources again after
+checking them, with a `resched` between, and a source in a region the server shared (`SYS_shm`) could be changed by the
+other holder: now the sources are copied once into a kernel buffer (16 KB a grab) and checked and written from it.
+Taken too: the reach cache's most recent entry moves only on a hit. Noted, not changed: `cblit_freed` after a 500 ms
+timeout lets the block go (a record is at most 32,768 words, so a blit that long means a stuck blitter); after a
+refused poke, displayd's pending poke entries are dropped and the ranges written instead (harmless).

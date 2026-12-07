@@ -179,14 +179,6 @@ void exc_c(u32 *rb)
 
 void irq3_c(void)
 {
-    u16 r = INTREQR;
-    if (r & 0x0040) {                   /* D69: the blitter's end (enabled only in a checked grab): the next record */
-        INTREQ = 0x0040;
-        if (cbl_on)
-            mmu_ops->chips(CHIPS_KICK, 0, 0);
-        if (!(r & INTF_VERTB))
-            return;
-    }
     INTREQ = INTF_VERTB;
     gfx_vblank();
 }

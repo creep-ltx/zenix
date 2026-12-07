@@ -63,6 +63,7 @@ extern u32 nshows, tshows, twaits, nlate;   /* shows onto the screen on view, th
 
 /* draw.c */
 void blit_idle(void);           /* the blitter's last blit ended (before letting go of it) */
+void blit_flush(void);          /* D69: the blits gathered for the kernel sent (not waited for): before sleeping */
 void bm_fill(struct bm *b, const struct rect *r, int pen);
 void bm_xor(struct bm *b, const struct rect *r, int pen);            /* invert the pen's planes */
 void bm_copy(struct bm *s, int sx, int sy, struct bm *d, const struct rect *dr);   /* dr's size from (sx, sy) */

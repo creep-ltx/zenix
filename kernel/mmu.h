@@ -103,10 +103,7 @@ long chips_span_(u32 op, u32 a2, u32 a3);
 #define CHIPS_END  0x101                /* gcon.c: it ends (also with interrupts masked) */
 #define CHIPS_POLICY 0x103              /* gcon.c's CON_GRAB (a2 1: a checked one) -> 0, -EINVAL, -EPERM (D69 7)
                                          * */
-#define CHIPS_KICK 0x102                /* interrupts masked: the next queued blit started if the blitter is free (a2 1:
-                                         * the rest dropped) */
-extern u8 cbl_on;                       /* chips.c (resident): a blit of the display server's is queued or running */
-void chips_wake(void);                  /* chips.c (resident): kwork wakes the blitter queue's waiters */
+extern u8 cbl_on;                       /* chips.c (resident): a blit of the display server's may be running */
 void cblit_freed(u32 lo, u32 hi);       /* chips.c (resident): mem.c's hook while cbl_on */
 long drv_span_(u32 op, void *claim, u32 a);
 /* D60 stage 3, SYS_callv: the declaration of the call being made (syscall.c sets it, mmu_rec takes it; resident) */

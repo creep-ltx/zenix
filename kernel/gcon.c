@@ -561,7 +561,6 @@ void gcon_vblank(void)
 void gcon_work(void)
 {
     gfx_vwake();                        /* D55: the vertical blank's waiters (the interrupt only counted) */
-    chips_wake();                       /* D69: the blitter's queue moved: its waiters */
     card_work();                        /* D65: a card's switch noted with the interrupts off */
     if (redraw_to) {
         int to = redraw_to;

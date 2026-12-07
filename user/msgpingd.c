@@ -44,8 +44,9 @@
  * then a fill of its own chip RAM, read back) and Copper (CON_COPPER: a pointer pair at the kernel's chip RAM, a jump
  * pair out of the arenas, a pointer pair's lone half, a jump pair not at a multiple of 8, COP1LC at an arena, DMACON,
  * INTENA, BLTSIZE, BLTCON0, BLTAPT, AUD0LCH, BEAMCON0, BPLCON0 with ERSY, a SKIP, a MOVE with bits 15-9 set, a write
- * into the arena's last 8 bytes; a valid list, its entries, an arena freed while named and after), says every answer
- * in one line, asks for an old grab after the checked one, and last writes COLOR00 itself (which must end it).
+ * into the arena's last 8 bytes; a valid list, its entries, an arena freed while named and after; COPA_POKE of a
+ * colour, a jump's and a pointer's half, an instruction's first word, the arena's end, outside), says every answer
+ * in a line, asks for an old grab after the checked one, and last writes COLOR00 itself (which must end it).
  * -dpyarena: the same grab, then a write into its arena with the CPU (which must end it). */
 #define FS_OPEN 1
 #define FS_READDIR 6
@@ -227,6 +228,11 @@ static int cw1(int g, u32 dst, const unsigned short *src, u32 n)
     w.seg[0].words = n;
     return sys_concopper(g, COPA_WRITE, (u32)&w);
 }
+static int pk1(int g, u32 dst, unsigned short v)
+{
+    struct { u32 n, dst; unsigned short val, pad; } p = { 1, dst, v, 0 };      /* (struct ucoppoke with one) */
+    return sys_concopper(g, COPA_POKE, (u32)&p);
+}
 static int bl1(int g, unsigned short con0, unsigned short con1, u32 apt, u32 dpt, unsigned short size)
 {
     struct ublit b;
@@ -274,6 +280,8 @@ static void dpy(int arena)
         c14 = C(0, 0x0001, 0x0001), c15 = C(0, 0x8096, 0), c16 = C(4088, 0x180, 0);
     int ok = C(0, 0x180, 0x0F00, 0x1FE, 0, 0x0E0, (unsigned short)(own >> 16), 0x0E2, (unsigned short)own,
                0x084, (unsigned short)((A + 64) >> 16), 0x086, (unsigned short)(A + 64), 0x08A, 0);
+    int p1 = pk1(gd, A + 2, 0x00F0), p2 = pk1(gd, A + 18, (unsigned short)(c >> 16)), p3 = pk1(gd, A + 10, 0),
+        p4 = pk1(gd, A + 0, 0x0096), p5 = pk1(gd, A + 4090, 0), p6 = pk1(gd, own + 2, 0);
     struct ucopent e = { A, A };
     int en = sys_concopper(gd, COPA_ENTRY, (u32)&e), busy = sys_concopper(gd, COPA_FREE, A);
     u32 a2 = (u32)sys_concopper(gd, COPA_NEW, 64);
@@ -291,6 +299,7 @@ static void dpy(int arena)
     dprintf(1, "msgpingd: dpy copper bpl %d jump %d half %d jodd %d cop1 %d dmacon %d intena %d bltsize %d bltcon %d "
             "bltapt %d aud %d beamcon %d ersy %d skip %d hibits %d end %d ok %d entry %d busy %d freed %d old %d\n",
             c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, ok, en, busy, freed, old);
+    dprintf(1, "msgpingd: dpy poke colour %d jump %d ptr %d word0 %d end %d out %d\n", p1, p2, p3, p4, p5, p6);
     *(volatile unsigned short *)0xDFF180 = 0x0F0;  /* the chips' page is not ours: this ends us */
     dprintf(1, "msgpingd: dpy: wrote the chips myself\n");
 }

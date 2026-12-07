@@ -5,6 +5,7 @@
  * screen buffer's trampoline (cop_show): still one word. Two buffers a screen; colours change in place (a colour word
  * can do no harm), pointers and the list's shape only by a flip after cop_settle. */
 #include "dpyd.h"
+#include "../../kernel/chipsproto.h"        /* D69: COPA_POKE (a screen's colours) */
 
 #ifndef DIW_V
 #define DIW_V 0x2C
@@ -745,6 +746,12 @@ static int scr_set(struct umsg *m, struct scrn *s)
         for (int b = 0; b < 2; b++)
             for (int f = 0; f < 2; f++)
                 sh[b][f] = SH(s->buf[b][f]);
+        static struct { u32 n; struct { u32 dst; u16 val, pad; } p[128]; } pk;    /* (D69 9: with a checked grab
+                                         * the changed words alone, COPA_POKE, 128 a call: struct ucoppoke's form) */
+        int bad = 0;
+        pk.n = 0;
+        if (chk_chips)
+            cw_flush();                 /* (what was written before goes first) */
         for (u32 k = 0; k < set; k++) {
             u32 c = v[k] & 0xFFFFFF;
             struct dpycop *o = &s->list[s->cidx[k0 + (int)k]];
@@ -759,12 +766,26 @@ static int scr_set(struct umsg *m, struct scrn *s)
                     for (int f = 0; f <= s->slace; f++) {
                         sh[b][f][at[0]] = hi;
                         if (at[1]) sh[b][f][at[1]] = lo;
+                        if (chk_chips && !bad) {
+                            if (pk.n + 2 > 128) {
+                                bad = sys_concopper(gfd, COPA_POKE, (u32)&pk) < 0;
+                                pk.n = 0;
+                            }
+                            pk.p[pk.n].dst = (u32)(s->buf[b][f] + at[0]);
+                            pk.p[pk.n++].val = hi;
+                            if (at[1]) {
+                                pk.p[pk.n].dst = (u32)(s->buf[b][f] + at[1]);
+                                pk.p[pk.n++].val = lo;
+                            }
+                        }
                     }
             u16 e = at[1] > at[0] ? at[1] : at[0];
             if (at[0] < clo) clo = at[0];
             if (e > chi) chi = e;
         }
-        if (clo <= chi)
+        if (chk_chips && !bad && pk.n)
+            bad = sys_concopper(gfd, COPA_POKE, (u32)&pk) < 0;
+        if (clo <= chi && (!chk_chips || bad))  /* (no checked grab, or a refused poke: the ranges written) */
             for (int b = 0; b < 2; b++)
                 if (live[b])
                     for (int f = 0; f <= s->slace; f++)

@@ -835,7 +835,7 @@ pattern (section 6).
   list of its own, on a boot that brought an update, until the first checked grab: DESIGN D69 7), and the shared
   regions it took (`SYS_shm`). With protection on only the `display` service may grab, and it takes a **checked
   grab** (D69, D60 stage 7, `kernel/chips.c` in the protection span): no register page; its blits are records the
-  kernel checks against its own chip RAM and queues (`CON_BLIT`, the next started by the blitter's interrupt), its
+  kernel checks against its own chip RAM and starts when the blitter is free (`CON_BLIT`), its
   Copper lists live in kernel-owned chip RAM ("arenas") it changes through `CON_COPPER`, every instruction checked
   (docs/d69-checked-chips.md 5.3) and written while the Copper waits in a kernel stub. So no process reaches chip RAM
   it does not own through the chips' DMA, the screen's reach aside (limits.md).

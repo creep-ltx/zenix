@@ -77,6 +77,12 @@ static void blit_wait_direct(void);
 static __attribute__((noinline)) void blit_q(const struct ublit *b)
 {
     u32 w = (b->size & 63) ? (u32)(b->size & 63) : 64, h = (b->size >> 6) ? (u32)(b->size >> 6) : 1024;
+    if (w * h <= UBLIT_AREA) {          /* (most: one record, no division) */
+        bq[nbq++] = *b;
+        if (nbq == UBLIT_MAX)
+            bq_send(0);
+        return;
+    }
     u32 hp = UBLIT_AREA / w;
     struct ublit q = *b;
     while (h) {
@@ -119,6 +125,13 @@ static inline __attribute__((always_inline)) void blit_go(const struct ublit *b)
     bptr(0x048, (const void *)b->cpt);
     bptr(0x054, (const void *)b->dpt);
     BLTSIZE = b->size;
+}
+/* D69: what is gathered for the kernel sent now, not waited for (the main loop, before it sleeps: a request's last
+ * blits never wait in our own memory for the next request) */
+void blit_flush(void)
+{
+    if (chk_chips && nbq)
+        bq_send(0);
 }
 /* the blitter's last blit ended (the queue sent first) */
 void blit_idle(void)

@@ -4,13 +4,13 @@
  * descriptor (CON_GRAB with ucongrab.cop 0, full memory protection only; -EOPNOTSUPP without). Needs only u32
  * (usys.h and kernel.h both have them), so programs include it too. */
 
-/* CON_BLIT (op | (fd + 1) << 8): a2 an array of struct ublit, a3 their count (0..UBLIT_MAX) | CONB_WAIT. Every record
- * is checked before any starts (-EINVAL line mode, an odd pointer or modulo, a count over UBLIT_MAX, more than UBLIT_AREA words; -EFAULT a channel
- * reaching outside one block of the caller's own chip RAM: A, B, C readable, D writable); then each starts when the
- * blitter is free. Returns when the last has started, or with CONB_WAIT when it has ended -> 0, -ETIMEDOUT (the
+/* CON_BLIT (op | (fd + 1) << 8): a2 an array of struct ublit, a3 their count (0..UBLIT_MAX) | CONB_WAIT. Each record
+ * is checked, in order, before it is queued (-EINVAL line mode, an odd pointer or modulo, a count over UBLIT_MAX, more
+ * than UBLIT_AREA words; -EFAULT a channel reaching outside one block of the caller's own chip RAM: A, B, C readable, D
+ * writable; a refused record ends the call, the ones before it run); each starts when the blitter is free. Returns when the last has started, or with CONB_WAIT when it has ended -> 0, -ETIMEDOUT (the
  * blitter stuck for 500 ms), -EINTR (killed while waiting). The bits of a3 above CONB_WAIT: 0 (-EINVAL else) */
 #define CON_BLIT        15
-#define UBLIT_MAX       8
+#define UBLIT_MAX       32
 #define CONB_WAIT       0x100
 #define UBLIT_AREA      32768   /* the most words (width x lines) a record may blit */
 struct ublit {               /* 40 bytes, fixed */
@@ -33,6 +33,10 @@ struct ublit {               /* 40 bytes, fixed */
 #define COPA_ENTRY      4    /* a3 struct ucopent * (each field's first list: an arena address, a multiple of 8 from its
                               * start) -> 0, -EINVAL */
 #define COPA_BEAM       5    /* -> VPOSR << 16 | VHPOSR, read consistently */
+#define COPA_POKE       6    /* a3 struct ucoppoke *: data words of instructions valid alone (a colour, a modulo, a
+                              * WAIT's place; valid alone after too), each written at once -> 0, -EINVAL/-EFAULT at
+                              * the first refused (those before it written) */
+#define UCOPP_MAX       1024 /* words a COPA_POKE */
 #define NARENA          6
 #define COPA_MAXBYTES   (64u << 10)
 #define UCOPW_MAX       8    /* segments a COPA_WRITE */
@@ -48,3 +52,7 @@ struct ucopw {               /* 4 + 12 n bytes */
     struct ucopseg seg[UCOPW_MAX];
 };
 struct ucopent { u32 entry0, entry1; };
+struct ucoppoke {            /* 4 + 8 n bytes */
+    u32 n;                   /* 1..UCOPP_MAX */
+    struct { u32 dst; unsigned short val, pad; } p[UCOPP_MAX];   /* dst: an instruction's second word in an arena */
+};

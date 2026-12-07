@@ -314,6 +314,8 @@ for cpu in $CPUS; do
             'msgpingd: dpy blit kernel -14 past -14 fast -14 below -14 akernel -14 line -22 area -22 own 0 filled 1'
         chk "D69: the checked Copper refuses foreign pointers, jumps out, lone halves, the danger registers; a valid list" \
             'msgpingd: dpy copper bpl -22 jump -22 half -22 jodd -22 cop1 -22 dmacon -22 intena -22 bltsize -22 bltcon -22 bltapt -22 aud -22 beamcon -22 ersy -22 skip -22 hibits -22 end -22 ok 0 entry 0 busy -16 freed 0 old -1'
+        chk "... COPA_POKE: a colour's word at once; a jump's or a pointer's half, an instruction's first word, the end, outside: refused" \
+            'msgpingd: dpy poke colour 0 jump -22 ptr -22 word0 -22 end -22 out -22'
         chk "... and the display server writing the chips itself ends (no chips' page)" \
             'pid [0-9]+ \(msgpingd\): memory protection: a write to 0xdff180'
         if grep -qa 'dpy: wrote the chips myself' "$L"; then echo "  FAIL the display server wrote the chips itself"; ok=0; fi

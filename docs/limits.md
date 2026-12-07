@@ -49,11 +49,11 @@ lists do not reload runs on through memory, a modulo moves it, a pointer checked
 later; the pointer rule catches accidents only); a sound server built before D60 holds the chips' page by 5.8's
 old-server rule until `MMU=STRICT`, and so does an old display server, only on a boot that brought an update, until
 the first checked grab; the display server can use up the blitter's and the Copper's time; every blit and Copper change costs CPU time in
-the kernel's checks (in FS-UAE's 68040 a window's move about twice as long, a screen changed every frame at about a
-fifth of its rate: d69 section 15, emulator figures); a record blits at most
-32,768 words and a call queues at most 8 (32 queued); a Copper list change waits for the next frame's first lines
-(0.8 ms of window a frame: a big screen list takes some frames, and on a busy machine a missed window stops the
-Copper once, the picture restarting mid-frame); 6 arenas a grab, 256 KB in all; the display server's bitmaps have
+the kernel's checks (emulator figures, d69 section 15: a window's move 17% longer on Amiberry's 68040, 38% on its
+68030, a raise 5% and 12%; zintro's screen changed every frame at 41 frames a second against 50 on FS-UAE's 68040); a
+record blits at most 32,768 words and a call carries at most 32; a Copper list change the Copper may see half done
+waits for the next frame's first lines (0.8 ms of window a frame: a big list in a reachable arena takes some frames,
+and on a busy machine a missed window stops the Copper once, the picture restarting mid-frame); 6 arenas a grab, 256 KB in all; the display server's bitmaps have
 8 bytes of padding on each side under a checked grab. The kernel itself trusts nothing in chip RAM. `CON_GRAB` is the display service's alone with protection on, but root can name the program of the `display`
 service (`svctest reg`) or debug displayd (`zdb`), as root can replace /sbin/displayd: root's way to the chips is
 through the service manager's door, not raw. Paula takes a channel's pointer and length at a block's end, so in the

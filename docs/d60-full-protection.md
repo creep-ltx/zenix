@@ -1633,8 +1633,8 @@ Tests (FS-UAE 3.2.35 in fast mode, Amiberry 8.5.0; protection on where the CPU h
 ## 24. Stage 7: the checked blitter and Copper (2026-12-07, branch d60st7)
 
 Built as its own design note, docs/d69-checked-chips.md (two independent reviews): the display server takes a
-*checked grab* with no register page; its blits are records the kernel checks against its own chip RAM and runs from a
-queue (`CON_BLIT`), its Copper lists live in kernel-owned arenas changed only through `CON_COPPER`, every instruction
+*checked grab* with no register page; its blits are records the kernel checks against its own chip RAM and starts
+itself (`CON_BLIT`), its Copper lists live in kernel-owned arenas changed only through `CON_COPPER`, every instruction
 checked. Section 6.3's "the display server can read and write any chip RAM and stop the machine" no longer holds; what
 stays is d69 section 10 (the screen can show chip RAM, ZINE's take-over, bus masters). With it D60 has no trusted
 process left.

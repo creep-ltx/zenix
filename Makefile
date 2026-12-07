@@ -310,9 +310,9 @@ RAMDISK_K := 640
 # paid for the rest; the floppy had 236 bytes left). 645 since DESIGN D66 (2026-12-06, UI scaling: about 390 bytes of
 # kernel.bin, all but 16 of them in the card span; the floppy had 540 bytes left). DESIGN D68 (2026-12-06, the debugger's
 # kernel part loaded on first use, /lib/zdb/dbg.kmod) made kernel.bin 2.9 KB smaller; the RAM disk was left as it is.
-# 639 since DESIGN D69 (2026-12-07, D60 stage 7, the checked blitter and Copper: 8.5 KB more kernel.bin, 6.9 KB of
-# it the protection span given back at boot without an MMU; the floppy keeps 1,728 bytes).
-RAMDISK_MOUNT_K := 639
+# 640 since DESIGN D69 (2026-12-07, D60 stage 7, the checked blitter and Copper: 8.1 KB more kernel.bin, 6.3 KB of
+# it the protection span given back at boot without an MMU; the floppy keeps 1,072 bytes).
+RAMDISK_MOUNT_K := 640
 KERNEL_MAX := $(shell echo $$((901120 - 1024 - $(RAMDISK_K) * 1024)))
 KERNEL_MAX_MOUNT := $(shell echo $$((901120 - 1024 - $(RAMDISK_MOUNT_K) * 1024)))
 $(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py

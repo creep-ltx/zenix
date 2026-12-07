@@ -2233,6 +2233,7 @@ int main(int argc, char **argv)
     u32 alive_at = sys_ticks();
     for (;;) {
         struct pollfd p[2] = { { port, POLLPORT | POLLIN, 0 }, { gfd, POLLIN, 0 } };
+        blit_flush();                   /* (D69: nothing of the last pass left unsent while we sleep) */
         sys_evwait(p, gfd >= 0 ? 2 : 1, 50);
         if (gfd >= 0)
             kernel_events();

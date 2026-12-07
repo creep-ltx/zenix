@@ -184,10 +184,11 @@ start     4850   8200
 # resident: the SYS_debug stub and DBG_LOAD's loader, the nodebug rule, the crash lines, the stray trace rule, the part's
 # sum for ZINE's check), dbgmod new 3,700 and bss 20 (the part, /lib/zdb/dbg.kmod: not in kernel.bin, kernel memory only
 # after the first debugger), main 5,950 -> 5,960 (exc_c's guard); kernel.bin 238,420 -> 235,552, TOTAL 238,500 -> 235,600.
-# 2026-12-07 (DESIGN D69, D60 stage 7: the checked blitter and Copper): chips new 6,949 (in the protection span but
-# cblit_freed and chips_wake), gcon 5,042 -> 5,342 (the checked grab), drv +211 (DRV_HOLD), card +55 (the driver's
-# sum), mem +67, main +63, gfx +63, proc +7, embed +172 (the built-in diskd's hold); kernel.bin 235,552 -> 244,100,
-# TOTAL 244,200; the mount tests' RAM disk 645 -> 639 KB.
+# 2026-12-07 (DESIGN D69, D60 stage 7: the checked blitter and Copper; revision 3 after the review, the queue gone):
+# chips new 6,659 of text (in the protection span but cblit_freed and bfree; bss 70: four checked blocks kept), gcon
+# 5,042 -> 5,336 (the checked grab), drv +321 (DRV_HOLD), card +134 (the driver's sum), mem +112, gfx +110, proc +22
+# (the hooks), embed +172 (the built-in diskd's hold); kernel.bin 235,552 -> 243,664, TOTAL 244,200; the mount tests'
+# RAM disk 645 -> 640 KB.
 main      6100   1700
 serial    6300   6500
 mem       4900    248
@@ -218,7 +219,7 @@ drv       7250    724
 zine      2050     16
 cache     1800     32
 gcon      5400     17
-chips     7000     48
+chips     7000     80
 card      4000     96
 dbg       1200     24
 dbgmod    3700     20
