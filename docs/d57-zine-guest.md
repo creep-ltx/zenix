@@ -1,12 +1,15 @@
-# D57: ZINE's guest mode, AmigaOS window programs on the Zenix desktop (design study)
+# D57: ZINE's guest mode, AmigaOS window programs on the Zenix desktop (design note)
 
-Status: **proposed, not approved to build.** A design study written 2026-11-17 for the partner's dream of that day:
-"Installing and running an Amiga gui program on the desktop using zine is the dream ... Kinda how wine does it in
-Linux." Nothing here is built and no number is claimed; every estimate is *proposed*. Facts about Zenix are *read* from
-main (`6bc369f`); facts about AmigaOS come from the public autodocs and manuals (knowledge base `manuals/`), the NDK
-3.2's interface files (names and numbers only), the knowledge base's AmigaOS 3.1 study notes (aos31-study/, ideas
-only), and Wine's public design documents (ideas only). No AmigaOS source was read for this. Marks: *read*,
-*verified*, *proposed*, as in D29.
+Status: **approved, building** (the partner 2026-12-06, docs/decisions.md "Five approvals" item 2; the questions of
+section 11 answered 2026-11-17, decisions.md "The order to 1.0, and D57"). Revision 2 (2026-12-07) brings the study up
+to today's main (`3d5c0ac`: D60 full protection through stage 7/D69, D65 native RTG, D66 UI scaling, D68 the debugger
+on demand) and fixes the plan for the first milestone, steps 0 and (a) of section 9: **section 12 is the plan being
+built and wins where the older sections differ**. Revision 1 was a design study written 2026-11-17 for the partner's
+dream of that day: "Installing and running an Amiga gui program on the desktop using zine is the dream ... Kinda how
+wine does it in Linux." Facts about Zenix are *read* from main; facts about AmigaOS come from the public autodocs and
+manuals (knowledge base `manuals/`), the NDK 3.2's interface files (names and numbers only), the knowledge base's
+AmigaOS 3.1 study notes (aos31-study/, ideas only), and Wine's public design documents (ideas only). No AmigaOS source
+was read for this. Marks: *read*, *verified*, *proposed*, as in D29.
 
 ## 1. In plain words
 
@@ -56,7 +59,9 @@ only), and Wine's public design documents (ideas only). No AmigaOS source was re
   `-msoft-float`; nothing in `kernel/` saves FP registers).
 - **Memory protection** (D41, optional, 68030/040/060 with an MMU): identity mapped, one tree; a protected process
   sees only its own blocks; page 0 (address 4 included), the ROM and the custom chips are not its own; a fault ends
-  only that process (status 139).
+  only that process (status 139). *Revision 2:* since D60 (stages 0-7, D69) every process, the servers included, has
+  a tree of its own, buffers are lent to servers only for the time of a request, and the display server's blitter and
+  Copper are checked by the kernel against its own chip RAM (section 12.1).
 - **Archives** (D33): LhA and LZX unpacking; packages (D22, zpkg).
 
 ### 2.2 Elsewhere (searched 2026-11-17)
@@ -89,7 +94,8 @@ only), and Wine's public design documents (ideas only). No AmigaOS source was re
 per Amiga program**, the guest. In its own memory it holds:
 
 - **The guest runtime**: ZINE's library code built a second time, for user mode, without the hardware parts (section
-  3.3). A ZEX2 program with shared code (D13), so a second guest shares the code and pays only for its data.
+  3.3). *Revision 2:* a ZEXE program like every command (ZEX2's shared code is used only by test programs today), so a
+  second guest pays for the code again (12.2).
 - **Its own ExecBase and library bases**, with jump tables pointing into the runtime. Every library call is a `jsr
   -LVO(a6)` that lands in a small assembler stub (`blobs.S`'s are the model): it saves the program's `a5`, loads the
   runtime's own data base (Zenix's pure programs keep it in `a5`, D13) from a private field of the library base, calls
@@ -223,6 +229,9 @@ worst one, and is a question for the partner (11).
   uncovering it never asks the program to draw again (Intuition's smart refresh, which D38 already chose for the
   desktop). `WFLG_SIMPLE_REFRESH` windows simply get fewer `IDCMP_REFRESHWINDOW` messages: one after a resize (the new
   area) and none for being uncovered. `WFLG_SUPER_BITMAP` is the same thing with the program's own BitMap.
+- *Revision 2: D69's checked blitter reaches only the display server's own chip RAM, so the canvas is copied at the
+  request instead of blitted in place; the canvas lives in the guest's fast RAM (12.5). The paragraph below is the
+  study's first idea.*
 - **New displayd request, `DPY_CANVAS`** (D1-style: the client's memory read in place): "this window's inside is this
   planar bitmap in my chip RAM; these rectangles changed". displayd blits the changed rectangles onto the screen,
   clipped to what is visible, with the blitter, and for a window whose canvas is complete it need not keep hidden
@@ -528,6 +537,10 @@ collects them; that list drives the order of work after (c), as the Top 100 drov
 
 ## 11. Questions for the partner
 
+*Answered 2026-11-17 (decisions.md "The order to 1.0, and D57"): yes to every default below; colours 0-3 Workbench-like
+as an option; OpenMUI as its own package; the user's own AmigaOS libraries as an option, never shipped; building
+approved 2026-12-06 ("Zine (just like wine), yes"), steps 0 and (a) first.*
+
 1. **Is guest mode the direction** for "Amiga GUI programs on the desktop", next to take-over mode for demos? (This
    note's default: yes, both, chosen by where a program is started.)
 2. **One process per Amiga program** (crash isolation with D41, no sharing between Amiga programs until a broker), or
@@ -552,3 +565,297 @@ collects them; that list drives the order of work after (c), as the Top 100 drov
 *Written 2026-11-17 as a design study: Zenix facts read from main `6bc369f`, AmigaOS facts from the public autodocs,
 the NDK 3.2's interface files and the knowledge base's AmigaOS 3.1 study notes, other projects from their public pages
 (vamos, Janus-UAE, Emumiga, AROS, Wine) the same day. Nothing measured; every number proposed.*
+
+## 12. Revision 2 (2026-12-07): steps 0 and (a) against today's main
+
+This section is the plan being built on branch `d57guest`. Where it differs from sections 3-9, it wins; the reasons
+are given.
+
+### 12.1 What changed in Zenix since revision 1, and what it means here (*read*, main `3d5c0ac`)
+
+| Since 6bc369f | What it means for guest mode |
+|---|---|
+| **D60 full protection** (stages 0-7): every process, servers included, has its own translation tree; a buffer in a request is lent to the server only while the request is held (`SYS_peer`, `SYS_callv`); the kernel's memory is never in a tree | A guest is an ordinary protected process: it sees its own memory, page 0 only if K1 grants it read only, never the chips or another process. Nothing of D60 changes for it. |
+| **D69 (stage 7)**: with protection on, displayd has no register page; each blit is a record the kernel checks (`CON_BLIT`): every channel must lie in **one block of the display server's own chip RAM**; Copper lists live in kernel arenas | displayd cannot blit from a guest's canvas in place (revision 1's `DPY_CANVAS`, the planes held with `CON_HOLD`). Revised: the server copies the changed rectangle at the request into chip RAM of its own and draws it like an image (12.5). No change to D69's rules. |
+| **D65 native RTG** (Zenix's own card drivers) and D43: on a card the screen is a chunky pens bitmap shown by the driver | The copy goes through displayd's image path (`bm_image`), which already turns planar pixels into a card's pens: the canvas is planar everywhere. |
+| **D66 UI scaling**: programs see the logical size (`dpy_w`, `dpy_h`), displayd enlarges | The canvas is in logical pixels; an Amiga window is enlarged with the rest of the desktop. |
+| **D62**: the desktop in 8 or 16 colours, super-hires on AGA | The canvas's depth is the hello's depth (3 or 4; 4 on a card, whose desktop has 16 pens). |
+| **D68**: the debugger's kernel part loaded on demand | zdb attaches to a guest like any process. K2 keeps D54's order in `exc_c`: a traced process's breakpoint (`ILLEGAL` 0x4AFC) and a trace go to the debugger first. |
+| **D13 shared code** is used only by `/tests` programs; commands are ZEXE | The runtime is a ZEXE program, `/lib/zine/guest`; a second guest pays for its code again (its size in 12.8). |
+| **Sizes**: kernel.bin 243,892 bytes against the budget's TOTAL 244,200 (308 bytes left), ROOM 800 on the mount tests' floppy; zine.blob 146,544 | K1-K3 raise the kernel's budget lines in the commit that grows them (CLAUDE.md "Measure"); the take-over blob must stay the same size within a few bytes (12.2's split moves code, it adds none). |
+
+### 12.2 The runtime and the split
+
+- **`zine -g PROGRAM [ARGS]`**: zine (set-user-id root for take-over) handles `-g` before anything else: it sets its
+  user id back to the real one (`SYS_setuid(ruid)`: a guest never runs as root unless root started it), spawns
+  `/lib/zine/guest PROGRAM ARGS` on the same descriptors, waits, and exits with its status. A guest ended by a fault
+  (139) gets one line from zine: "zine: NAME ended by a fault (a program that touches the hardware needs the whole
+  machine: zine -t NAME)". `-t` is the explicit take-over (today's behaviour, also without an option). Take-over pays
+  only those few instructions in zine.
+- **One source, two builds, as far as this milestone needs**: the pure parts the guest uses are moved out of the
+  take-over files into shared ones, unchanged in behaviour (the one change: bmem.c's list of headers is a pointer the
+  build sets instead of the constant address; the blob is measured before and after: review B 7), built into both the blob and the runtime:
+  `user/zine/bcore.c` (exec's lists, `RawDoFmt`), `user/zine/bmem.c` (MemHeaders, `Allocate`/`Deallocate`,
+  `FreeMem`'s checks, `TypeOfMem`, `AllocVec`, the pools; the list of headers a pointer the build sets),
+  `user/zine/bdraw.c` (RastPort text, fills, lines and pixels, `TextLength`, the pens, `SetFont`/`AskFont`, topaz 8
+  from `zfont.h`),
+  and the existing `hunk.c`, `zpath.c`, `lvo.c`/`lvo40.c`. The stub macro (`CF`: a library vector's registers onto
+  the C stack) moves into `user/zine/zcf.i`, included by both `.S` files. **New, guest only** (the "(2')" of 3.3):
+  `guest.c` (the start, the prefix, the loader's memory, the bases and their jump tables, the stop line),
+  `gexec.c` (tasks as coroutines, signals, ports, the arenas, `Forbid`/`Disable` as counters), `gdos.c` (files),
+  `gintui.c` (intuition and graphics glue: the public screen, windows, the frame, IDCMP, the canvas), `gstub.S`
+  (the stubs, the switch, the fault entry). Tasks and dos are written again rather than shared: the take-over ones
+  are built around the supervisor switch and the in-memory volume (3.3's "where a function mixes"); sharing them is
+  later work, and the rule stays: a fix to a shared function helps both.
+- **A call guest mode lacks** stops the program with one line on its error output, named from the LVO tables:
+  "zine: NAME called intuition.library DrawImage (offset -114), which guest mode does not have yet", and the guest
+  ends with status 3.
+- **The bases**: ExecBase and the library bases (exec, dos, graphics, intuition; `utility` and others answer
+  `OpenLibrary` with 0 in this milestone unless listed in 12.4/12.6) are in the guest's own memory, each with a full
+  jump table of its library's slots: listed functions `jmp` to their stubs, every other slot a `jsr` to the
+  missing-call stop. `SysBase->ChkBase` is deliberately wrong (3.4).
+
+### 12.3 The kernel: one system call, `guest` (103), for K1, K2 and K3
+
+`guest(op, a, b)`:
+- op `GUEST_ON` 1, a = the long the program wants at address 4: the calling process becomes a guest until it ends ->
+  the AttnFlags the boot recorded (the CPU and FPU bits a guest's ExecBase reports), or -EINVAL (a second call, op
+  unknown, a not in the caller's own memory or odd, or a long at a whose ChkBase (a + 38) is its complement: a valid
+  ExecBase is refused), -ENOMEM (no kernel memory for the FPU's area, or no grant entry for page 0 under D60).
+- op `GUEST_CACHE` 2: the caches flushed as after a program's load (`cache_flush_code`: the data pushed, the
+  instruction cache and Emu68's translations dropped) -> 0. Any process; the runtime calls it after loading the
+  program and building the jump tables, and for `CacheClearU`/`CacheClearE`/`CacheControl` and an emulated `movec` to
+  CACR (review A 1, review B 1).
+
+- **K1, address 4**: `struct proc` gets `u32 g4` (0: not a guest). The switch in `schedule()` writes `*(u32 *)4 =
+  n->g4` when the process coming in has one, and **0 when the process leaving had one and the one coming in has none**
+  (one test of each for everyone, a store only around a guest); `GUEST_ON` writes it at once; `machine_reset`, the
+  keyboard's reset and a panic write 0 first. A guest could rewrite its ExecBase after `GUEST_ON` into one the ROM
+  would believe at a reset (ColdCapture run in supervisor mode): so no guest's long is ever left at address 4 when a
+  reset can come from the kernel (review A 2). Without an MMU any process can write address 4 anyway (D8). Nobody else reads address 4 in Zenix (*read*: kernel and servers; the boot loaders read it under AmigaOS only,
+  before Zenix). With memory protection on, `GUEST_ON` grants page 0 read only in the guest's tree (`mmu_grant(p, 0,
+  4096, G_RO)`); a guest's write there faults as any stray write. Page 0 is outside the memory pools (`mem_init`'s
+  first excluded range is 0-0x2000) and holds nothing of the kernel's: the vectors are at the kernel's VBR. A take-over
+  session writes its own ExecBase there; the next switch to a guest writes the guest's again.
+- **K2, faults to the guest**: in `exc_c`, before the kill: a guest whose fault is vector 4 (illegal), 8
+  (privilege), 10 (line A) or 11 (line F), in a frame of format 0 or 2, and that catches SIGILL without having it
+  blocked, gets a signal frame built by a small function of its own (not `sig_deliver`, which delivers the lowest
+  pending signal: review A 5): the `struct sigframe` grown at its end by `u32 vec` (`size` 88, `SIGFRAME_GUEST`; every
+  other frame stays 84), the same checks of the user stack, d0 = SIGILL, a0 = the frame. The frame's PC is the
+  faulting instruction, so the handler can emulate it, edit the saved registers and the PC, and `sigreturn`
+  (`sig_return` restores all of them). D54: a traced guest's emulated instructions go to K2 first; only an `ILLEGAL`
+  (0x4AFC, zdb's breakpoint) and the trace go to the debugger (review A 7). Vectors 5, 6, 7, the TRAPs and the 060's
+  60/61 are not reflected: such a guest ends (139); a `trap #0` is a Zenix system call (review A 16, 17). Every other case (another
+  vector, SIGILL blocked because the handler itself faulted, a non-guest) is killed as today, status 139. The runtime
+  emulates `move sr,Dn` (the user byte), `movec` from VBR (0) and CACR (0), `movec` to CACR (ignored), and `rte` at the
+  end of a `Supervisor()` function; anything else stops the guest with "NAME needs the whole machine (a privileged
+  instruction): zine -t NAME". The 68040/060's missing FPU instructions are not emulated in this milestone (their
+  stand-ins from ZINE come later); such a program stops with the same line.
+- **K2, the stack check**: the guest's tasks run on stacks in its own regions (12.4). `stack_bad()` (every switch,
+  system call and tick) and its fast test `stack_user_suspect` (review A 6, B 8) accept a guest's user stack pointer
+  inside any of its regions (`reg[]`) as well as its stack block; the guard words at the stack block's bottom are still checked. `sig_deliver`'s 512-byte rule applies only
+  inside the stack block, as now. The runtime keeps a guard long at the bottom of each task stack and checks it at
+  every task switch.
+- **K3, the FPU**: on a machine whose AttnFlags have an FPU, `GUEST_ON` takes 324 bytes of kernel heap (the 216-byte
+  `fsave` frame, eight 12-byte registers, three control registers) into `struct proc`'s `fpu`. **Eager, not lazy**
+  (review A 3): a switch away from a process with an area saves its state there and resets the FPU (`frestore` of a
+  null frame), a switch to one restores it. So no other process (a hand-written one, a take-over session) ever sees
+  or changes a guest's FP registers, and no pointer to a dead process's area exists. The save is ZINE's (16.16):
+  `fsave` first (it takes no pending exception and leaves the FPU idle, so the `fmovem` after it cannot fault in the
+  kernel: review A 4), the registers only when the frame is not null (byte 0; byte 2 on the 68060); the restore the
+  registers, then the frame. On a 68060 whose FPU is still off in the PCR nothing is touched (the PCR read only on a
+  68060). Cost for non-guests: one test of `old->fpu` and one of `n->fpu` at a switch.
+- **Size**: about 600-800 bytes resident, plus 8 bytes in each of the 32 process slots, measured at the build; the
+  budget lines grow in the same commit. Review A 8 asked for K2, K3 and `GUEST_ON` as an on-demand part like D68's;
+  taken as a later improvement if the measured size hurts (the switch's tests stay resident either way), said in the
+  report. `-DNO_GUEST` for the mount tests' floppy only if ROOM would be broken.
+- **Frozen**: the call's number, ops 1 and 2 and their answers, `struct sigframe`'s `vec` at 84 (`SIGFRAME_GUEST` 88:
+  only in a guest's SIGILL frame); D16's "faults have no handlers" holds for every process that did not call
+  `GUEST_ON` (docs/frozen-interfaces.md, docs/claims.md, claimed in a commit of their own first: review A 10).
+  `struct proc`'s new fields are internal.
+
+### 12.4 exec and dos for step 0
+
+- **Memory**: exec's MemHeaders (bmem.c) over arenas from `memalloc`: a fast arena of 64 KB at the start (chip when
+  the machine has no fast RAM), more in doubling steps (64, 128, 256 KB...) when a request does not fit; a request of
+  more than half an arena step gets a region of its own (canvases, big buffers), given back when freed. `MEMF_CHIP`
+  gets chip arenas (32 KB, doubling). At most 10 of the process's 16 regions are arenas and 6 are blocks of their own
+  (`NREG`; review A 12, B 9); past that an allocation fails as on a full Amiga, said once. `AvailMem` answers the arenas' free bytes plus what Zenix's free memory
+  (`meminfo`) would give. The hunk loader's memory comes from the same arenas (`MEMF_CHIP` hunks too).
+- **Tasks** (`gexec.c`): exec's Task structures in the arenas, `TaskReady`/`TaskWait` as exec has them; the switch is
+  a user-mode coroutine swap (`d2-d7/a2-a6` and the stack pointer, in `tc_SPReg`). Cooperative: a task gives the CPU
+  away in `Wait` (and the calls that wait on it), and at once when it readies a task of higher priority (`Signal`,
+  `PutMsg`, `ReplyMsg`) unless `Forbid`; `Forbid`/`Disable` are counters. `AddTask`, `RemTask`, `FindTask`,
+  `SetTaskPri`, `CreateNewProc` (a dos process: its own `pr_MsgPort`, CLI fields empty), `Exit` from a task ends that
+  task. The main task's stack: 32 KB (Amiga programs ask 4 KB by default; the runtime's own C code and a signal frame
+  run on the task's stack too; the `programs` file of 5.2 will set it). The main task is a Process with a real CLI
+  (`cli_CommandName`, `cli_DefaultStack`, `cli_Module`, `cli_Interactive`), `pr_MsgPort`, `pr_WindowPtr` -1,
+  `pr_CIS`/`pr_COS`, entered with d0/a0 the argument line ended by a newline and 4(sp) the stack size (review B 6).
+- **Waiting**: when no task is ready, the runtime reads the display's event ring (12.6) and calls `evwait` on the
+  display port and the earliest timeout (`Delay`), at most 20 ticks: a Ctrl-C between the runtime's look and the
+  wait is seen within 0.2 s (review B 3); a signal during the wait ends it at once. An idle guest wakes 5 times a
+  second for a few instructions.
+- **Ctrl-C**: SIGINT is caught; it sets `SIGBREAKF_CTRL_C` on the main task, folded in by `Wait`, `SetSignal`,
+  `GetMsg` and the idle wait (review B 4), as AmigaOS's console does. SIGTERM ends the guest. `zine -g` ignores SIGINT
+  while it waits for its guest (review B 3).
+- **dos** (`gdos.c`): files are Zenix files through Zenix descriptors (a FileHandle's `fh_Args` is the descriptor);
+  `Open` (`MODE_OLDFILE`, `MODE_NEWFILE`, `MODE_READWRITE`), `Close`, `Read`, `Write`, `Seek`, `Input`, `Output` (the
+  guest's descriptors 0 and 1), `PutStr`, `VPrintf`, `VFPrintf`, `FPuts`, `FPutC`, `FGetC`, `Flush`, `IoErr`,
+  `SetIoErr`, `Lock` (a lock holds its Zenix path, never a descriptor: `NFD` is 16; review B 9), `UnLock`, `DupLock`,
+  `Examine`, `CurrentDir`, `DeleteFile`, `Delay`, `DateStamp`, `Exit`, `GetArgStr`, `Cli`, `IsInteractive`,
+  `FilePart`, `PathPart`, `AddPart`, `CreateNewProc`. `IoErr` is per process (`pr_Result2`). Names are Latin-1 bytes
+  as the program gives them (UTF-8 conversion, `ExNext`, `ReadArgs` and the rest of review B 13: step (b)). Names go through the assign table: `NAME:rest` -> the assign's Zenix
+  folder + rest (the first folder of a multi-folder assign holding the name, as `zpath.c` does); a name without a
+  volume is relative to the current directory (the program's folder at the start, as a CLI's `cd` would be). AmigaDOS
+  names are case-insensitive: an exact match first, then the folder is read for a case-insensitive one (zpath's rule).
+- **The prefix** (5.2): `~/.zine/default` (`$ZINE_PREFIX` names another), made at the first `zine -g` with `SYS/`
+  (`C S L Libs Devs Fonts Prefs Envarc`), `ENV/`, `Work/` and an `assigns` file. Built-in assigns: `SYS:`, `C:`, `S:`,
+  `L:`, `LIBS:`, `DEVS:`, `FONTS:`, `ENVARC:` (the prefix's `SYS` folders), `ENV:`, `Work:`, `PROGDIR:` (the
+  program's folder), `Home:` (`$HOME`), `RAM:` and `T:` (`/tmp/zine-UID`, made at the start with mode 700),
+  `Zenix:` (`/`). `T:`'s folder is used only when it is the user's own folder and not a link (review A 13). The `assigns` file adds or replaces (`NAME: FOLDER [FOLDER ...]`, `#` comments; up to 32 assigns of
+  up to three folders, each path up to 255 bytes). `Assign` from a program and `S:User-Startup` come later.
+
+### 12.5 The canvas and the window kind: `DPY_CANVAS` 24, `WK_GUEST` 4
+
+- **The canvas**: each Amiga window has a planar bitmap of its whole size (frame included) in the guest's memory,
+  fast RAM where there is some (the CPU draws faster there, and displayd copies from it), **plane after plane** (an
+  ordinary Amiga BitMap: `BytesPerRow` one plane's line, the planes one after another; interleaving would break
+  `SetRast` and programs that copy planes: review B 2). Every graphics call draws into it by the CPU, clipped to the
+  BitMap, which is the window's size. `WFLG_GIMMEZEROZERO` windows are refused with the stop line in this milestone
+  (they need a layer's origin; review B 11).
+- **`DPY_CANVAS` 24**: a[0] the window, a[1] `struct dpycanvas *` (`size` `DPYCANVAS_FIRST` 24; `data` plane 0's
+  first line; `pstride` plane k + 1 after plane k; `bpr` a plane's line; `depth` 1-4; `x, y, w, h` the rectangle of the
+  inside to show) -> 0, -ENOENT (not the caller's window), -EINVAL (a rectangle outside the inside, a `bpr` smaller
+  than the inside's words, depth not 1-4), -E2BIG (more than one band: the words of the rectangle's columns times its
+  lines times the depth above 16 KB), -EFAULT, -ENOMEM. **One band a request** (review A 11: a 14 MHz displayd never
+  copies more than 16 KB for one client at once); the runtime sends a big change as several requests. displayd checks
+  each plane's lines `[data + k x pstride + y x bpr, ... + h x bpr)` with `SYS_peer`, waits for the blitter
+  (`blit_idle`: a blit of the last band may still read its bitmap), copies the words that cover the rectangle into a
+  chip RAM bitmap of its own (one per server, grown to the largest band asked, at most 16 KB, outside the kept copies'
+  budget), and draws it exactly as `O_IMAGE` draws an image: onto the visible parts of the window and into its kept copy (D38 smart refresh), or onto a card's
+  pens (D43/D65), enlarged with the desktop (D66). Cost: the copy (the CPU) plus one blit per visible rectangle (the
+  checked blitter under D69). No `CON_HOLD`, no new kernel call.
+- **When the runtime shows**: the changed rectangle (one bounding box per window) is sent before every wait (`Wait`,
+  `WaitPort`, `Delay`), and from `GetMsg`/`SetSignal` at most once in 2 ticks (a program that polls in a loop: review
+  B 14). `EV_EXPOSE` (a window that turned simple refresh, D38 6.2) is
+  answered from the canvas by the runtime, never by the program.
+- **`WK_GUEST` 4**: a window displayd draws no frame and no shadow around (the guest draws the Amiga frame into its
+  canvas); zdesk places, focuses, minimises and lists it like a normal window, and displayd keeps it on the screen as
+  a normal window ("has a frame" and "is managed" are two tests in win.c: review A 11). Its size is the Amiga window's
+  whole size, frame included. Any client may open one (a frameless window of the same session's user: nothing a
+  `WK_DIALOG` could not already show).
+- **The frame** (step (a)): the classic look drawn from the DrawInfo pens: the title bar with the close gadget at the
+  left and the depth gadget at the right, the left, right and bottom borders, the size gadget at the bottom right when
+  `WFLG_SIZEGADGET`; active and inactive (EV_FOCUS); `WFLG_BORDERLESS` has none. Hit-testing: a left click released
+  over the close gadget gives `IDCMP_CLOSEWINDOW`; the depth gadget sends the window to the back or front through
+  zdesk (later); dragging by the title bar is step (b) (it needs a request zdesk does not have yet).
+- **Pens**: canvas pixels are the desktop's pen numbers, unmapped (a map at the drawing breaks `COMPLEMENT` and
+  `ReadPixel`, and costs take-over cycles: review A 8). The DrawInfo's pens (`SHINEPEN`, `SHADOWPEN`, `FILLPEN`,
+  `TEXTPEN`, `BACKGROUNDPEN`...) are the desktop palette's nearest colours to the Workbench's (`DPY_PALETTE`), so
+  programs that draw with the DrawInfo look right on any look; programs that assume pens 0-3 are the Workbench's
+  colours look right with decisions.md's "colours 0-3 Workbench-like" option for the looks.
+
+### 12.6 intuition and graphics for step (a)
+
+- **The public screen**: `LockPubScreen(NULL or "Workbench")` gives a `struct Screen` of the desktop's logical size and
+  depth, `Font` topaz 8, `BarHeight` and the `WBor*` widths of the frame, its `RastPort` with a BitMap of the true
+  depth and size whose planes are 0 (drawing there draws nothing), `GetScreenDrawInfo` the DrawInfo with the pens of
+  12.5. A window's `BorderTop` is the screen's `WBorTop` + the font's height + 1, its right and bottom borders as wide
+  as the size gadget when it has one (the autodocs; review B 11). ColorMap calls are step (b). `UnlockPubScreen`, `FreeScreenDrawInfo`.
+- **Windows**: `OpenWindowTagList` / `OpenWindow` (the NewWindow and the tags `WA_Left/Top/Width/Height`,
+  `WA_InnerWidth/Height`, `WA_Title`, `WA_IDCMP`, `WA_Flags` and the flag tags, `WA_MinWidth...`, `WA_PubScreen`,
+  `WA_AutoAdjust`, `WA_Activate`) -> a real `struct Window` (`RPort`, `UserPort` made by the runtime when IDCMP is
+  asked, `Border*`, `Width/Height`, `GZZWidth/Height`, `MouseX/Y`, `Flags`, `Title`, `WScreen`, `IFont`); a desktop
+  window of kind `WK_GUEST`; `CloseWindow` (pending messages freed), `ModifyIDCMP`, `SetWindowTitles`,
+  `RefreshWindowFrame`, `WindowLimits`, `SizeWindow`/`ChangeWindowBox` (the new size asked through `WS_SIZE`; zdesk
+  decides), `ActivateWindow`, `BeginRefresh`/`EndRefresh` (nothing to do: every window is smart refresh).
+- **IDCMP** (4.3's table, this milestone's rows): `EV_KEY` -> `IDCMP_RAWKEY` (the code, qualifiers from `GQ_*`, which
+  are IEQUALIFIER's bits; key-up with bit 7; a repeat with `IEQUALIFIER_REPEAT`) and, for a key-down whose character is
+  one Latin-1 byte (Ctrl+letter 1-26, Backspace 8, Tab 9, Return 13, Esc 27, Del 127 included), `IDCMP_VANILLAKEY`
+  instead when the window asks for it (AmigaOS's rule: VANILLAKEY wins where it applies, key-ups and keys without a
+  character stay RAWKEY; review B 12); `EV_BUTTON` -> `IDCMP_MOUSEBUTTONS` (`SELECTDOWN`
+  0x68, `SELECTUP` 0xE8, `MENUDOWN` 0x69, `MENUUP` 0xE9) unless it is a frame gadget's; the close gadget and
+  `EV_CLOSE` -> `IDCMP_CLOSEWINDOW`; `EV_RESIZE` -> the canvas made again at the new size (the old pixels kept), the
+  frame redrawn, `IDCMP_NEWSIZE` (and `IDCMP_REFRESHWINDOW` when the window asks for it: a smart-refresh window made
+  bigger gets one for the new part, review B 10); `EV_FOCUS` -> `IDCMP_ACTIVEWINDOW`/`INACTIVEWINDOW`, the frame redrawn. IntuiMessages
+  come from the arenas, each freed when replied (or at `CloseWindow`); `im_Seconds/Micros` from the clock;
+  `MouseX/Y` window-relative.
+- **graphics**: `Move`, `Draw`, `Text`, `TextLength`, `SetAPen`, `SetBPen`, `SetDrMd`, `RectFill`, `SetRast`,
+  `WritePixel`, `ReadPixel`, `SetFont`, `AskFont`, `OpenFont` (topaz 8; other fonts later), `CloseFont`,
+  `InitRastPort`, `InitBitMap`; all drawing through bdraw.c (and bnext.c's `Draw`/`WritePixel` lines move there too).
+
+### 12.7 Memory protection, honestly
+
+- On an MMU machine (protection on by default since D60), a guest is a protected process: a write to the custom chips,
+  the CIAs, another process's memory or the kernel's faults (vector 2, never given to K2's handler) and ends that
+  guest with D60's line; zine adds the "zine -t" hint. Page 0 is the only memory added to its view, read only.
+- Without an MMU (the stock A1200, the PiStorm's Emu68) a guest is as trusted as any Zenix program (D8): it can poke
+  the chips. The runtime refuses what goes through libraries (`OwnBlitter`, `LoadView`, `SetIntVector`, `AddIntServer`
+  on hardware levels, `AddICRVector`) with the "needs the whole machine" line; those calls are simply not in the guest's
+  tables in this milestone, so they stop it as missing calls.
+- The tests check both on a 68040 with protection on: `gpoke` (writes `$DFF180`) and `gpeek` (reads a fast RAM address
+  outside its own memory) end with status 139 and zine's hint; ghello and gwin pass there too; mmu-test and
+  dpy-mmu-test are unchanged.
+
+### 12.8 Tests, sizes and what is measured
+
+- **Test programs** (ours, assembled with the project's toolchain like ZINE's, `tools/tests/zine/g*.S`): `ghello`
+  (`PutStr`, `VPrintf`, a second task by `CreateNewProc` that prints and signals the first, a file written and read
+  back through `T:` and `PROGDIR:`, `AvailMem`), `gwin` (a window on the public screen with text, boxes and a frame;
+  prints each IDCMP message it gets: keys, buttons, a size it asks for itself at a key, `CLOSEWINDOW`, then ends),
+  `gpoke`, `gpeek`.
+- **`tools/zine-guest-test.sh`**, parts: `a` the stock A1200 with 4 MB fast (68EC020): ghello's lines, gwin on the
+  desktop with zdesk (a screenshot checked by pixels: the frame, the text, the boxes; keys through CON_INPUT echoed
+  as VANILLAKEY and RAWKEY; a click inside as MOUSEBUTTONS; `NEWSIZE` after its own `SizeWindow`; a click on the close
+  gadget ends it); `m` the 68040 with protection on: ghello, gwin, gpoke and gpeek; `f` the 68060 with its FPU: two
+  guests keep their FP registers across each other's switches (`gfpu`). Registered in `tools/check.sh` (the screenshot
+  parts in `STOCK`, as dpy-test).
+- **Sizes reported** at the build: kernel.bin and its budget, zine.blob (before and after the split), `/lib/zine/guest`,
+  zine; the memory of a running guest (`ps`'s memory column) with ghello and with gwin; free memory on the stock
+  A1200 with 4 MB fast with gwin open (FS-UAE, emulator figures).
+
+### 12.9 The two reviews (2026-12-07), and what was done with each finding
+
+Two independent design reviews of this section (models of the sonnet class, given the note and the code). Taken into
+the text above where marked; the rest:
+
+| Finding | Done |
+|---|---|
+| A1, B1: no cache flush from user mode | `GUEST_CACHE` (12.3) |
+| A2: a guest's long at address 4 could make the ROM run its code at a reset | validated at `GUEST_ON`, 0 written when leaving a guest and before every kernel reset (12.3) |
+| A3, A4: take-over and other processes see a guest's FPU; `fmovem` in the switch | K3 eager with a reset, `fsave` first (12.3) |
+| A5: `sig_deliver` delivers the lowest pending signal; d1 lost | a K2 frame of its own, `vec` at the frame's end (12.3) |
+| A6, B8: `stack_user_suspect`; signal frames on small task stacks | both checks accept a guest's regions; the main stack 32 KB; task stacks are the program's choice, as on AmigaOS |
+| A7: zdb stops at every emulated instruction | K2 before the debugger except `ILLEGAL` and the trace |
+| A8: size; the pen map breaks XOR and costs take-over | sizes measured and reported; no pen map (12.5) |
+| A9: the page-0 grant uses a shared table entry | -ENOMEM when none is free; 8 KB pages (`MMU_PAGE8`, a test variant) not supported for guests |
+| A10: claims first | claims and frozen items in their own commit before the code |
+| A11: frame and management tests; one band; `blit_idle`; the budget | all four (12.5) |
+| A12, B9: regions and descriptors | 10 arenas + 6 own blocks; locks hold paths |
+| A13: `T:` in a shared `/tmp` | checked (12.4) |
+| A14: zine's hint for status 139 | says "may" |
+| A15: privilege drop and zdb | as reviewed: `setuid` sets both ids, zdb attaches |
+| A16, A17: other vectors | stated (12.3) |
+| A18: free order of the FPU area | eager K3 keeps no pointer to it |
+| A19, B15: more tests | the fake-ExecBase refusal, a missing call's stop line, Ctrl-C, the FPU across guests (gfpu); a compiler-built program and >16 files are step (b)'s |
+| B2: interleaved canvas | plane after plane (12.5) |
+| B3, B4: Ctrl-C races and polling | 20-tick wait cap; folded in `SetSignal`/`GetMsg` (12.4) |
+| B5: `Wait` breaks `Forbid` | the nest counts kept per task, restored when it runs |
+| B6: the main Process and the CLI | specified (12.4) |
+| B7: the split's dependencies; utility.library | the shared files take only what has no `Z`, `EB()` or session; utility and the math libraries are step (b) (most real programs need them: step (c) at the latest) |
+| B10: REFRESHWINDOW, NEWSIZE | sent (12.6) |
+| B11: borders, the screen's BitMap, GZZ | specified; GZZ refused (12.5, 12.6) |
+| B12: keys | specified (12.6) |
+| B13: dos's holes, Latin-1 names | the milestone's list (12.4); the rest step (b) |
+| B14: flush policy | at most once in 2 ticks from polls (12.5) |
+| B16: minor | `MEMF_*` once in bshare.h; timer.device step (b) |
+
+### 12.10 What step (a) leaves for step (b)
+
+Intuition's own gadgets and GadTools' kinds drawn and handled; menus in zdesk's bar (displayd/zdesk change D2);
+dragging by the title bar and the depth gadget through zdesk; `EasyRequest`; Amiga-key shortcuts; `IDCMP_MOUSEMOVE`
+(`WF_MOTION`), `IDCMP_INTUITICKS`, `IDCMP_REFRESHWINDOW` for simple-refresh programs; fonts other than topaz 8; the
+68040/060 FPU stand-ins in user mode; `Assign` and `S:User-Startup`; ZEX2 for the runtime if a second guest's code
+copy matters; utility.library and the math libraries in the shared set; the rest of dos (`ExNext`, `ReadArgs`,
+`PrintFault`, `CreateDir`, `Rename`, variables, `CON:`/`NIL:`), Latin-1 names as UTF-8; timer.device; ColorMap calls;
+GZZ windows; a broker so guests find each other's ports (3.5).
