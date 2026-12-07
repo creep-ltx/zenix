@@ -4,7 +4,7 @@ Status: **approved, building** (the partner 2026-12-06, docs/decisions.md "Five 
 section 11 answered 2026-11-17, decisions.md "The order to 1.0, and D57"). Revision 2 (2026-12-07) brings the study up
 to today's main (`3d5c0ac`: D60 full protection through stage 7/D69, D65 native RTG, D66 UI scaling, D68 the debugger
 on demand) and fixes the plan for the first milestone, steps 0 and (a) of section 9: **section 12 is the plan being
-built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s, section 15 step (d)'s. Revision 1 was a design study written 2026-11-17 for the partner's
+built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s, section 15 step (d)'s, section 16 step (e)'s first part. Revision 1 was a design study written 2026-11-17 for the partner's
 dream of that day: "Installing and running an Amiga gui program on the desktop using zine is the dream ... Kinda how
 wine does it in Linux." Facts about Zenix are *read* from main; facts about AmigaOS come from the public autodocs and
 manuals (knowledge base `manuals/`), the NDK 3.2's interface files (names and numbers only), the knowledge base's
@@ -1792,3 +1792,174 @@ set-user-id drop, the take-over side of `bfont.c` (unchanged) and the frozen ent
   overlaid zovl as a guest; part m: an install and gasl's checks with memory protection); zine-test (with
   `ZENIX_NDK_FD`: no part skipped), zine-emu-test, zine-input-test, mmu-test, dpy-test, dpy-mmu-test, zdesk-test,
   mouse-test, screenprefs-test, card-test, mounttest, zup-host-test, zpkg-test, docs-check all passed.
+
+## 16. Step (e), part 1 (2026-12-07): BOOPSI and MUI programs with OpenMUI
+
+The plan for the first half of step (e) of section 9, built on branch `d57-stepe` from main `8def84d` (steps 0 and
+(a)-(d) merged). Where it differs from sections 3-9 it wins; sections 12-15 stay as built. *Proposed* until 16.12
+says what was built. The order is driven by the stop line, as in step (c): OpenMUI's simplest demo (`HelloZune`, a
+window with a button: OpenMUI's own tutorial example) was run first with `ZINE_GPROBE`, and it stops at
+dos `GetProgramName` (-576), exec `AllocAbs` (-204) and `MakeLibrary` (-84) (its startup code and the library's own
+init), then intuition `MakeClass` (-678) five times: muimaster.library makes its classes on BOOPSI's root class, and
+without it nothing more happens. Everything after BOOPSI is found the same way, one stop at a time.
+
+### 16.1 What the partner sees
+
+`zine -g HelloZune` (OpenMUI's tutorial program) opens a MUI window on the desktop: its title, the "Hello Zune" button
+drawn in MUI's look, the button pressed by a click, the window closed by its close gadget (or Esc, MUI's own key).
+Then OpenMUI's other tutorial programs (`Notify`, `HGroup`, `VGroup`), and a small freely licensed MUI program from
+Aminet (its licence read from its readme first). A user's own `muimaster.library` (MUI 3.8, never shipped, never
+used by a test) put into the prefix's `SYS:Libs` is used instead of OpenMUI.
+
+### 16.2 OpenMUI: built from its own repository, never committed here
+
+- **Where it comes from**: `tools/openmui-build.sh FOLDER` clones OpenMUI (`$ZENIX_OPENMUI_REPO`, default the public
+  `github.com/creep-ltx/openmui`) at a pinned commit (1.1b4, `8973524`) into a cache outside the repository
+  (`~/.cache/zenix-openmui`), builds its library, class files and tutorial examples there with the AmigaOS cross
+  compiler (its own `GNUmakefile`; nothing in OpenMUI's repository is changed), and copies the stripped files to
+  FOLDER. The test (part `e`) puts them on the test disk (`/tests/aminet/openmui`, as step (c)'s archives). Without a
+  compiler or the source the part says `SKIP`.
+- **Decided: a test builds it, the package comes later.** The partner decided OpenMUI ships as its own package
+  (decisions.md, 2026-11-17). A Zenix package needs a build of OpenMUI that Zenix's own build cannot make (another
+  compiler, another project's release): that package is part 2's (16.13). This step fixes only where it goes:
+  **`/lib/zine/openmui/Libs`** (`muimaster.library` and `OpenMUI/*.mui`); the test copies the build there, as the
+  package will.
+- **Licence**: the AROS Public License 1.1 (OpenMUI's `LICENSE`; parts LGPL 2.1, its `LEGAL`); a 68k library run by the
+  guest is a separate work, never linked with Zenix's GPL code; nothing of it is in this repository.
+
+### 16.3 Which muimaster.library: the user's first, then OpenMUI
+
+`LIBS:` becomes **two folders**: the prefix's `SYS/Libs`, then `/lib/zine/openmui/Libs` (the multi-folder assign of
+12.4, the rule `FONTS:` already follows: the first folder that holds the name wins). So
+`OpenLibrary("muimaster.library")` finds a user's own copy in the prefix first and OpenMUI's otherwise, and OpenMUI's
+class files (`LIBS:OpenMUI/X.mui`) are found beside it. MUI 3.8's own classes live in `MUI:Libs/mui`; the user names
+the `MUI:` assign in the prefix's `assigns` file (`MUI: /home/ann/MUI`), as AmigaOS's MUI installer adds it to
+`S:User-Startup`. Documented in zine's manual page. The runtime's own libraries (`/lib/zine/libs`) stay first for the
+names they have (14.4); muimaster is not one of them.
+
+### 16.4 BOOPSI, loaded on demand (`user/zine/libs/boopsi.library`, private)
+
+Intuition's BOOPSI is about 15 KB that most window programs (VClock, Lister, Calci, every GadTools tool) never call.
+So it is **a library of its own, loaded the first time a program calls one of its functions**, and every other guest
+and take-over mode pay nothing:
+- **The intuition slots**: `NewObjectA` -636, `DisposeObject` -642, `SetAttrsA` -648, `GetAttr` -654,
+  `SetGadgetAttrsA` -660, `NextObject` -666, `MakeClass` -678, `AddClass` -684, `RemoveClass` -708, `FreeClass` -714,
+  `DoGadgetMethodA` -810, `ObtainGIRPort` -558, `ReleaseGIRPort` -564, `GadgetMouse` -570, `DrawImageState` -618,
+  `PointInImage` -624, `EraseImage` -630 start as `jsr gx_boopsi` in intuition's jump table (the missing-call stop's
+  trick: the return address names the slot). The first call loads `/lib/zine/libs/boopsi.library` (14.4's loader),
+  copies its vectors for those slots into intuition's table, flushes the cache (`GUEST_CACHE`) and continues into the
+  slot with the program's registers untouched. Later calls go straight to the library: no extra cost.
+- **What it holds** (written from the intuition autodocs, `classes.h`/`classusr.h`/`imageclass.h`/`gadgetclass.h`/
+  `icclass.h` names and numbers): the class list and `MakeClass`/`AddClass`/`RemoveClass`/`FreeClass` (the NDK's
+  52-byte `IClass`; an object's hidden 12-byte `_Object` header in front of its handle; `cl_InstOffset` the
+  superclass's offset + size; a class with objects or subclasses is not freed: `FreeClass` answers FALSE);
+  `NewObjectA` (`OM_NEW` to the true class: the root class allocates `SIZEOF_INSTANCE` once), `DisposeObject`
+  (`OM_DISPOSE`), `SetAttrsA` (`OM_SET`), `GetAttr` (`OM_GET`), `SetGadgetAttrsA` (`OM_SET` with a `GadgetInfo` when the
+  gadget is in a window), `DoGadgetMethodA`, `NextObject` (a MinList of objects added by `OM_ADDTAIL`),
+  `ObtainGIRPort`/`ReleaseGIRPort`, `GadgetMouse`, `DrawImageState`/`PointInImage`/`EraseImage` (an `Image` whose
+  `Depth` is `CUSTOMIMAGEDEPTH` -1 is a BOOPSI image: `IM_DRAW`, `IM_HITTEST`, `IM_ERASE`; a plain one as `DrawImage`).
+- **The public classes**, as the autodocs describe them: `rootclass` (OM_NEW/DISPOSE/ADDTAIL/REMOVE/SET/GET/NOTIFY/
+  UPDATE/ADDMEMBER/REMMEMBER as the root class answers them), `icclass` (`ICA_TARGET`, `ICA_MAP`, `ICTARGET_IDCMP`:
+  an `IDCMP_IDCMPUPDATE` message whose `IAddress` is a copy of the tag list, freed when replied), `modelclass` (a
+  broadcast to its members), `imageclass` (`IA_*`, `IM_DRAW`/`IM_DRAWFRAME`/`IM_HITTEST`/`IM_ERASE`/`IM_HITFRAME`/
+  `IM_ERASEFRAME`), `frameiclass` (`FRAME_DEFAULT`, `FRAME_BUTTON`, `FRAME_RIDGE`, `FRAME_ICONDROPBOX`, recessed,
+  `IM_FRAMEBOX`), `sysiclass` (`SYSIA_Which`: the depth, zoom, size, close, arrow, check mark and MX images drawn from
+  the DrawInfo's pens at Intuition's sizes; `SYSIA_Size`), `fillrectclass`, `itexticlass`, `gadgetclass` (`GA_*`,
+  `GM_HITTEST`, `GM_RENDER`, `GM_GOACTIVE`, `GM_HANDLEINPUT`, `GM_GOINACTIVE`, `GM_LAYOUT`), `buttongclass`,
+  `frbuttonclass`, `propgclass` (`PGA_*`, the knob dragged and the container paged, `PGA_Top` notified while it
+  moves), `groupgclass`, `strgclass` (`STRINGA_*`, a string gadget's editing). Where Intuition's own prop and string
+  gadgets already compute the same thing (the knob's box from a `PropInfo`, a key's effect on a `StringInfo`), the
+  pure part is moved out of ggad.c into a shared file built into both (`bprop.c`; one rule, as bfont.c is shared with
+  diskfont.library).
+- **The runtime's part (Intuition's input)**: a gadget of type `GTYP_CUSTOMGADGET` in a window's list is answered
+  through its class: `GM_HITTEST` on a press inside its box, then `GM_GOACTIVE`, `GM_HANDLEINPUT` with each mouse event
+  (an `InputEvent` with the qualifiers and the mouse in the gadget's coordinates) until it answers `GMR_NOREUSE`/
+  `GMR_REUSE` (with `GMR_VERIFY`: `IDCMP_GADGETUP` with the code it gave), then `GM_GOINACTIVE`; `GM_RENDER`
+  (`GREDRAW_REDRAW`) from `AddGList`/`RefreshGList`/the window's first drawing and its frame redraw; `GM_LAYOUT` for
+  `GFLG_RELSPECIAL` gadgets at the open and at a resize; a `GadgetInfo` (screen, window, its RastPort and layer, the
+  domain, the pens, the DrawInfo) built by the runtime. A method is sent by calling the class's hook (`h_Entry` with
+  a0 the class, a2 the object, a1 the message): a few instructions of assembler. About 1.5 KB in the runtime, the
+  only BOOPSI code every guest carries. `DrawImage` of a BOOPSI image (`Depth` -1) loads the library too.
+
+### 16.5 The rest of what MUI programs need, in the stop line's order
+
+Each found by running the program, fixed, run again (step (c)'s rule; the order is not known before the run). What
+MUI is known to reach (OpenMUI's sources and the knowledge base's note on its start, `zune-on-os3.md`):
+- **exec/dos**: `MakeLibrary` (bres.c's, in exec's table), `AllocAbs` (answers 0: no absolute memory in a guest),
+  `GetProgramName`, and whatever comes next.
+- **utility**: hooks and tag lists in full: `CallHookPkt` (there), `NextTagItem`, `FindTagItem`, `GetTagData`,
+  `TagInArray`, `FilterTagItems`, `MapTags`, `CloneTagItems`, `FreeTagItems`, `RefreshTagItemClones`, `AllocateTagItems`,
+  `PackBoolTags`, `FilterTagChanges`, `ApplyTagChanges`, the named objects only if reached.
+- **graphics**: `ObtainPen`/`ReleasePen` (a shared pen: the desktop's nearest colour, as `ObtainBestPenA`; an exclusive
+  one -1, as on a full Workbench screen), `AllocBitMap`/`FreeBitMap` (planar, any memory, `BMF_CLEAR`, a friend
+  bitmap's depth and layout), `BltMaskBitMapRastPort`, `SetRPAttrsA`/`GetRPAttrsA`, `WriteChunkyPixels`/`ReadPixelLine8`
+  if reached; **clip regions everywhere**: every drawing path the runtime has (the frame, gadgets, images, text, blits)
+  goes through 14.3's clip so a program's `InstallClipRegion` holds for all of it.
+- **iffparse.library, commodities.library, workbench.library**: our own small libraries loaded on demand (14.4), as
+  far as MUI programs call them: iffparse's DOS streams, `ParseIFF` with `StopChunk`/`PropChunk`/`FindProp`, reading
+  and writing chunks (MUI's settings files), `OpenClipboard` answering 0 (the clipboard is the broker's, later);
+  commodities' brokers and objects accepted and kept, nothing delivered (hotkeys are the desktop's); workbench's
+  `AddAppWindowA`/`AddAppMenuItemA` accepted, `AddAppIconA` refused (0: no icons on the desktop to give back an
+  iconified program, so MUI keeps the window open), as section 6.2 planned.
+- **rexxsyslib, datatypes, others**: opened as missing unless a program cannot go on without them.
+
+### 16.6 reqtools.library: the bridge test (only if its readme allows a test to fetch it)
+
+Before MUI, `util/libs/ReqToolsUsr.lha`'s readme is read (15.11). If it lets a test fetch it, part e fetches it with
+aminet-fetch.sh into the prefix's `SYS:Libs` and our `greq` (C, the NDK's names) calls `rtEZRequestA`; whatever it
+stops at is fixed when small. If the licence is not clearly allowing, it is skipped and that is said here.
+
+### 16.7 A free MUI program from Aminet
+
+After OpenMUI's examples: one small MUI program with a free licence read from its readme (candidates looked at first,
+the choice and its licence written in 16.12), fetched by aminet-fetch.sh as in step (c). It runs with OpenMUI.
+
+### 16.8 Interface changes (claimed first, docs/frozen-interfaces.md)
+
+No kernel change, no system call, no message: no number is claimed. The guest prefix's layout grows (a file format,
+frozen): the built-in `LIBS:` is two folders, the prefix's `SYS/Libs` then `/lib/zine/openmui/Libs` (the OpenMUI
+package's place). boopsi.library, iffparse, commodities and workbench in `/lib/zine/libs/` are internal (they ship
+with the runtime), not frozen.
+
+### 16.9 Memory, size and protection
+
+- kernel.bin, displayd, zdesk and zine unchanged; the take-over blob unchanged within a few bytes (bprop.c's move).
+  The runtime grows by the custom gadgets' input, the loader's slot trick and the calls of 16.5: about 3-5 KB. The
+  libraries are files, paid for only when opened: boopsi about 12-16 KB, iffparse 3-4 KB, commodities 1-2 KB,
+  workbench under 1 KB. OpenMUI's library is about 230 KB (its own figure: `muimaster.library` 234,348 bytes stripped,
+  its class files 380 KB on disk, loaded as a program needs them).
+- On the stock A1200 + 4 MB fast a MUI guest costs the runtime (151 KB) + OpenMUI (230 KB, about 190 KB a further
+  program in OpenMUI's own measurements under AmigaOS) + the program's objects; measured and reported in 16.12 with
+  free memory with HelloZune open.
+- Memory protection: nothing new (a library is the guest's own memory); part `e`'s programs also run in part `m` on
+  the 68040 with protection; mmu-test and dpy-mmu-test unchanged.
+
+### 16.10 Tests
+
+- **`gboopsi`** (ours, in C like ggad): makes a class on `rootclass` (its own dispatcher, instance data at the right
+  offset, `OM_SET`/`OM_GET`, a subclass of it), an `icclass` target with `ICA_MAP`, a `modelclass` broadcast,
+  `frameiclass` and `sysiclass` images drawn (pixels read back from its canvas), a `buttongclass` and a `propgclass`
+  in its window (clicked and dragged by the test: `IDCMP_GADGETUP`, `IDCMP_IDCMPUPDATE` with `PGA_Top`), a custom
+  gadget class of its own on `gadgetclass` (`GM_RENDER`, `GM_HANDLEINPUT`), `FreeClass` refusing a class with objects;
+  utility's tag calls; one line per check.
+- **`tools/zine-guest-test.sh` part `e`** (the stock A1200 + 4 MB fast, at stock speed for its screenshots, registered
+  in check.sh's SPLIT): OpenMUI built and installed in `/lib/zine/openmui`; boopsi.library loaded on demand (the
+  guest's line) and never by ggad (part b's run); gboopsi's lines; HelloZune: its window shown (a true-size screenshot,
+  pixels of the button's frame and text), a click on the button, closed by its close gadget (status 0); Notify, HGroup
+  and VGroup open and close; the Aminet MUI program; a muimaster.library in the prefix's `SYS:Libs` (a small test
+  library of ours with that name, not MUI 3.8) chosen before OpenMUI; free memory with HelloZune open. Part `m`:
+  gboopsi and HelloZune with protection. Screenshots true-size in `~/.cache/zd57e/shots/` (`ZD57_SHOTS`).
+- **The regression list** of step (d).
+
+### 16.11 Order of work and the cut line
+
+1. The frozen entry (its own commit); the review of this plan; `tools/openmui-build.sh` and part e's frame.
+2. boopsi.library's core and the root class, the slot loader; the custom gadgets' input in the runtime; `gboopsi`'s
+   core checks (8-10 h).
+3. HelloZune by the stop line: everything it stops at until its window shows and its button and close gadget work
+   (8-12 h). **This is the minimum** the task names; the branch is merge-ready here.
+4. The other public classes (icclass/modelclass, image classes, gadget classes, propgclass with the shared knob code,
+   groupgclass, strgclass), gboopsi's checks for each (6-8 h).
+5. Notify/HGroup/VGroup, the Aminet MUI program, iffparse/commodities/workbench as far as they ask; reqtools (6-8 h).
+In all about 30-40 hours. At about 35 hours the work stops at a clean, merge-ready point after item 3 at least, and
+what is not done is listed in 16.13 for part 2.
