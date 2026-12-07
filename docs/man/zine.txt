@@ -6,6 +6,7 @@ NAME
 SYNOPSIS
     zine [-t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]
     zine -g PROGRAM [ARGS...]
+    zine -w PROGRAM [FILE...]
 
 DESCRIPTION
     Runs PROGRAM, an AmigaOS executable, under ZINE: Zenix pauses, gives
@@ -193,19 +194,34 @@ DESCRIPTION
     The prefix's file assigns adds NAME: FOLDER [FOLDER...] lines.
     Ctrl-C reaches the program as SIGBREAKF_CTRL_C.
 
-    This version (steps 0, (a) and (b) of the design) has exec, dos
-    (files, folders, ReadArgs, patterns, variables), the window parts of
-    graphics and intuition with Intuition's gadgets, gadtools (its twelve
-    kinds and its menus), utility, the math libraries and timer.device.
-    The window's menus are in the desktop's bar (sub-items, check marks,
-    Right Amiga shortcuts); EasyRequest shows a small requester; the
-    title bar drags the window and the depth gadget raises or lowers it.
-    A program that calls a function guest mode does not have yet stops
+    zine -w starts PROGRAM as the Workbench starts a tool: no CLI, a
+    Workbench message naming it and each FILE, its icon's stack size
+    and tool types (the desktop will start Amiga icons this way).
+
+    This version (steps 0, (a), (b) and (c) of the design) has exec, dos
+    (files, folders, ReadArgs, patterns, variables, Assign), the window
+    parts of graphics (areas, ellipses, blits, clip regions) and
+    intuition with Intuition's gadgets, GimmeZeroZero windows, gadtools
+    (its twelve kinds and its menus), layers, utility, the math
+    libraries, keymap, timer.device and console.device's RawKeyConvert;
+    icon.library and locale.library (its English strings; no catalogs)
+    are loaded from /lib/zine/libs only when a program opens them, and a
+    program's own libraries from the prefix's LIBS:. Real Aminet
+    programs run: VClock, Lister and Calci. The window's menus are in
+    the desktop's bar (sub-items, check marks, Right Amiga shortcuts);
+    EasyRequest shows a small requester; the title bar drags the window
+    and the depth gadget raises or lowers it, as MoveWindow,
+    WindowToFront and WindowToBack do from the program. A program that
+    detaches from the shell (its main task ends while another lives on)
+    gives the prompt back at once; the guest ends with its last task. A
+    program that calls a function guest mode does not have yet stops
     with a line naming it (status 3), one that needs the hardware with
     "zine -t" in its line.
 
 OPTIONS
     -g, --guest   run PROGRAM as a guest (guest mode above)
+    -w, --workbench
+                  run PROGRAM as a guest started as from the Workbench
     -t, --take-over
                   the whole machine, as without an option
     --blob FILE   use FILE instead of /lib/zine/zine.blob (the tests'

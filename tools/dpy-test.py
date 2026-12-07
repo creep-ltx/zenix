@@ -23,6 +23,13 @@ tools/colour-test.py columns found ("x0 x1 yc h": an Amiga pixel is (x1 - x0 + 1
                                          same at two places
   dpy-test.py title SHOT GEOM X0 X1 Y    the title bar's lines Y+2 .. Y+9: columns X0 .. X1-1 (the gap after a
                                          gadget) one colour, and the 12 columns after X1 hold another (the title)
+  dpy-test.py differ A B GEOM X,Y,W,H    some Amiga pixel of the rectangle differs between shots A and B (a tolerance
+                                         of 40): a clock's seconds moved on (D57 14.8)
+  dpy-test.py samerect A B GEOM X,Y,W,H  every Amiga pixel of the rectangle as in shot A (a tolerance of 40)
+  dpy-test.py colours SHOT GEOM X,Y,W,H N RGB...
+                                         the rectangle holds each colour RGB (within 40) on at least N pixels
+  dpy-test.py truesize SHOT GEOM OUT     the screen as the Amiga has it, 640 x LINES, each pixel sampled at its middle
+                                         (the true-size picture for the partner)
 Prints what it found and exits 1 on a failure."""
 import os
 import sys
@@ -145,7 +152,50 @@ def whole(a):
     return 0 if abs(x1 - x0 - w) <= 2 and y1 - y0 == h and fill >= 0.98 else 1
 
 
+def differ(a):
+    A, B = load(a[0], a[2]), load(a[1], a[2])
+    x0, y0, x1, y1 = rect(a[3])
+    n = sum(any(abs(p - q) > 40 for p, q in zip(A(x, y), B(x, y))) for y in range(y0, y1) for x in range(x0, x1))
+    print(f"differ: {n} pixels differ")
+    return 0 if n else 1
+
+
+def samerect(a):
+    return 1 - differ(a)
+
+
+def colours(a):
+    P = load(a[0], a[1])
+    x0, y0, x1, y1 = rect(a[2])
+    need, bad = int(a[3]), 0
+    for c in a[4:]:
+        want = rgb12(c)
+        n = sum(all(abs(p - q) <= 40 for p, q in zip(P(x, y), want)) for y in range(y0, y1) for x in range(x0, x1))
+        print(f"colours: {c} on {n} pixels")
+        bad |= n < need
+    return bad
+
+
+def truesize(a):
+    P = load(a[0], a[1])
+    out = Image.new("RGB", (640, LINES))
+    px = out.load()
+    for y in range(LINES):
+        for x in range(640):
+            px[x, y] = P(x, y)
+    out.save(a[2])
+    return 0
+
+
 def main(a):
+    if a[0] == "differ":
+        return differ(a[1:])
+    if a[0] == "samerect":
+        return samerect(a[1:])
+    if a[0] == "colours":
+        return colours(a[1:])
+    if a[0] == "truesize":
+        return truesize(a[1:])
     if a[0] == "whole":
         return whole(a[1:])
     if a[0] == "same":

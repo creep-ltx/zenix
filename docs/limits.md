@@ -178,18 +178,20 @@ pointers.
 
 ## Hard numbers worth knowing
 
-- ZINE's guest mode (DESIGN D57, steps 0, (a) and (b), docs/d57-zine-guest.md 12, 13): a guest has at most 16 tasks, 8
+- ZINE's guest mode (DESIGN D57, steps 0, (a), (b) and (c), docs/d57-zine-guest.md 12-14): a guest has at most 16 tasks, 8
   windows (a requester is one), 4 requesters at once, 32 timer requests waiting, 16 local variables, 32 assigns of up
   to three folders, paths of 255 bytes, 10 arenas and 6 blocks of their own among its 16 memory regions (a request past
   them fails as on a full Amiga, said once); the main task's stack is 32 KB. exec, dos, graphics, intuition, utility,
-  gadtools and the six math libraries answer `OpenLibrary`, timer.device `OpenDevice` (its clock in 10 ms steps, the
-  E-clock reported as PAL's); asl, layers, diskfont and the rest do not yet; a call guest mode lacks stops the guest
-  (status 3). Menus: one pick a message (no multi-select, no `MENUVERIFY`, no `MENUNULL` when a menu closes without a
-  pick), at most 4,096 bytes of menu text (cut at a whole item, said once), picture items shown as "?". A program cannot
-  move or raise its own window (`MoveWindow`, `WindowToFront`: accepted, nothing happens); BOOPSI gadgets are not
-  drawn. Sizes (2026-12-07, step (b)): `/lib/zine/guest` 124,408 bytes on the disk; ggad's guest 258 KB with its window
-  open on the stock A1200 with 4 MB fast (chip 1,655 KB and fast 2,985 KB free with the desktop and ggad). The public screen only: no custom screens, no GimmeZeroZero windows; topaz 8
-  the only font; pens are the desktop's own (a program that assumes pens 0-3 are the Workbench's colours looks right
+  gadtools, layers, keymap and the six math libraries answer `OpenLibrary` (icon and locale from `/lib/zine/libs` on
+  demand, others from the prefix's `LIBS:`; at most 32 libraries in all), timer.device `OpenDevice` (its clock in 10 ms
+  steps, the E-clock reported as PAL's), console.device only as unit -1 (`RawKeyConvert`: no console windows); asl,
+  diskfont and the rest do not yet; a call guest mode lacks stops the guest (status 3). A clip region is drawn through
+  its first 64 rectangles, an area fill through its first 1,024 edges (said once); 16 folders are read by `ExNext` at
+  once (a seventeenth drops the oldest's list); no catalogs (locale's English strings only). Menus: one pick a message (no multi-select, no `MENUVERIFY`, no `MENUNULL` when a menu closes without a
+  pick), at most 4,096 bytes of menu text (cut at a whole item, said once), picture items shown as "?". BOOPSI gadgets
+  are not drawn. Sizes (2026-12-07, step (b)): `/lib/zine/guest` 124,408 bytes on the disk; ggad's guest 258 KB with its window
+  open on the stock A1200 with 4 MB fast (chip 1,655 KB and fast 2,985 KB free with the desktop and ggad). The public screen only: no custom screens (a window asked for "on" the public screen
+  as a custom one is allowed); topaz 8 the only font; pens are the desktop's own (a program that assumes pens 0-3 are the Workbench's colours looks right
   only with a look that keeps them so). No 68040/060 FPU emulation in a guest; a 68040 whose AttnFlags lack the FPU
   gets no FPU state kept. Without an MMU a guest can poke the chips like any program (D8); a keyboard without the reset
   warning resets at once, so a guest's ExecBase may be at address 4 at that reset (the ROM then needs a checksum the

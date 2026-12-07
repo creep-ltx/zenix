@@ -638,7 +638,11 @@ needs its x bit) and reads its header; two kinds start another program instead o
   A guest's windows are `WK_GUEST` windows: no frame of the server's; the guest's own title bar, size corner and depth
   gadget reach the server as `DPY_WIN_SET` `WS_FRAME` while it holds the left button (the server's drag, or front/back
   by the order at the press), `WS_FLAGS` sets `WF_MOTION` and `WF_RMB` (its own right button: zdesk's menus not
-  opened from it), and `EV_MOVED` tells it its new place (D57 step (b), docs/d57-zine-guest.md 13.2).
+  opened from it), and `EV_MOVED` tells it its new place (D57 step (b), docs/d57-zine-guest.md 13.2). A guest's own
+  `MoveWindow`/`ChangeWindowBox` is `WS_PLACE` (a place and a size in one request; with a window manager it decides,
+  through `EV_WM_SIZE`), its `WindowToFront`/`WindowToBack` `WS_STACK` (the focus kept) (D57 step (c), 14.2). The
+  runtime's own Amiga libraries that few programs open (icon.library, locale.library) are files in `/lib/zine/libs`,
+  loaded by the guest only when a program opens them, as a disk library is (`LoadSeg`, its RomTag, `InitResident`).
 - **A script** (the bytes `#!`, DESIGN D53, docs/d53-shebang.md): its first 128 bytes are read into a block of the
   kernel heap (zeros after a shorter file) and `shebang_parse` (`kernel/shebang.h`) cuts the first line: the
   interpreter's path and at most one argument (the rest of the line, its inner spaces kept, the ones at its end cut). A

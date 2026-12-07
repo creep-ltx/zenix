@@ -17,11 +17,16 @@
 #     gadgets, the menus open and the requester
 #  m  the matrix A1200 with a 68040 and memory protection on: ghello, gwin and ggad as in a and b; gpoke (writes
 #     COLOR00) and gpeek (reads the kernel's low memory) end with status 139 and zine's hint
+#  c  the stock A1200 with 4 MB fast (step (c), docs/d57-zine-guest.md 14.8): three Aminet programs fetched at test
+#     time (tools/aminet-fetch.sh, a cache outside the repository; without it part c says SKIP): VClock from the shell
+#     (its digits, the seconds moving on, its size gadget, its menu's Quit) and from the Workbench (zine -w: icon.library
+#     on demand, its tool types), Lister on a long text, Calci (detaches; 12 + 3 =); ggfx's checks (GZZ, Area, a clip
+#     region, the blits, icon, keys, GetVar, ExNext, Assign, locale, MoveWindow); true-size pictures
 #  f  the 68060 with its FPU (memory protection on): two gfpu guests at once keep their own FP0 and FP7 across each
 #     other's switches (K3); ggad's start checks (the math libraries on the FPU, utility, timer.device)
-# usage: tools/zine-guest-test.sh [a] [b] [m] [f]   (default: all four). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+# usage: tools/zine-guest-test.sh [a] [b] [c] [m] [f]   (default: all five). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
-PARTS="${*:-a b m f}"
+PARTS="${*:-a b c m f}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -34,10 +39,11 @@ has() { grep -aq -- "$1" "$L"; }
 aminet() {    # $1 Aminet path, $2 its sha256, $3 the folder under /tests/aminet
     tools/aminet-fetch.sh "$1" "$2" "$B/zinetests/aminet/$3" || { echo "SKIP c: $1 could not be fetched"; return 1; }
 }
-case " $PARTS " in *" c "*)
-    aminet util/time/vclock-1.9a.lha 388ce4f24d6fe87f8b756ff5940ab2981f87aae5b654cdfc1c985cdf9d828f5e vclock || PARTS=${PARTS/c/}
-    aminet text/show/Lister.lha d6cf5deb65de04f093d1df0ed0505869827a15d04acb838e6770ea82b3b0d4a0 lister
-    aminet misc/math/Calci.lha 23b20ea6cad5a553ce57e3c4a445e33756a7c0f609a2928603537d1b202eaacf calci ;;
+case " $PARTS " in *" c "*|*" m "*)
+    aminet util/time/vclock-1.9a.lha 388ce4f24d6fe87f8b756ff5940ab2981f87aae5b654cdfc1c985cdf9d828f5e vclock || NOAMINET=1
+    aminet text/show/Lister.lha d6cf5deb65de04f093d1df0ed0505869827a15d04acb838e6770ea82b3b0d4a0 lister || NOAMINET=1
+    aminet misc/math/Calci.lha 23b20ea6cad5a553ce57e3c4a445e33756a7c0f609a2928603537d1b202eaacf calci || NOAMINET=1
+    if [ -n "${NOAMINET-}" ]; then PARTS=${PARTS/c/}; fi ;;
 esac
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
@@ -172,6 +178,93 @@ EOS
     key 67 10 90 e7; echo 'wait ggad: end 30'
 }
 
+# step (c) (14.8): small scripts typed once: zg NAME -g|-w PROGRAM ARGS (a guest with ZINE_GDEBUG, its lines and then
+# "rc=STATUS" in /tmp/NAME.log), zf PATTERN FILE N MARK (FILE has PATTERN N times, then the marker zf-MARK)
+cwsetup() {
+    cat <<'EOS'
+send echo 'n=$1; shift; ZINE_GDEBUG=1 zine "$@" > /tmp/$n.log 2>&1; echo rc=$? >> /tmp/$n.log' > /tmp/zg\r
+send echo 'n=0; until [ $(grep -c "$1" $2) -ge $3 ]; do sleep 1; n=$((n+1)); [ $n -gt 60 ] && break; done; echo zf-$4' > /tmp/zf; echo zfs-$((40+1))\r
+wait zfs-41 30
+EOS
+}
+zf() { echo "send sh /tmp/zf '$1' $2 $3 $((40 + $4))\\r"; echo "wait zf-$((40 + $4)) 90"; }
+aminet_c() {
+    deskup
+    zwsetup
+    cwsetup
+    zb 'event 32 ' 50                   # (zdesk's EV_WM_NEW: a window more than now)
+    echo 'send term &\r'
+    zm 'event 32 ' 51
+    # VClock from the shell at 16,40 (its own options: 300 x 60 inside): the digits, the seconds moving on
+    echo 'send sh /tmp/zg vc -g /tests/aminet/vclock/vClock/vClock -x 16 -y 40 -w 300 -h 60 &\r'
+    zf 'window . at' /tmp/vc.log 1 52
+    zf 'post 4 ' /tmp/vc.log 1 53       # (its first IDCMP message: drawn by then)
+    echo 'send free; ps; echo mem-vc-$((40+7))\r'
+    echo 'wait mem-vc-47 30'
+    echo 'shot vclock1'
+    echo 'send sleep 3; echo vs-$((40+4))\r'
+    echo 'wait vs-44 30'
+    echo 'shot vclock2'
+    # the size gadget dragged 80 across and 40 down: NEWSIZE, the digits drawn again bigger
+    at 320 109 "0,0,1 40,0,1 40,80,1 0,0,0"
+    zf 'event 5 ' /tmp/vc.log 2 54
+    echo 'send sleep 2; echo vs-$((40+5))\r'
+    echo 'wait vs-45 30'
+    echo 'shot vclock3'
+    key 67 10 90 e7                     # Right Amiga+Q: its menu's Quit
+    zf '^rc=' /tmp/vc.log 1 55
+    echo 'send cat /tmp/vc.log | grep -v "post\|event"; echo vc-done-$((40+6))\r'
+    echo 'wait vc-done-46 30'
+    # VClock as from the Workbench: its icon's tool types (X=0 Y=15 WIDTH=300 HEIGHT=47)
+    echo 'send sh /tmp/zg vw -w /tests/aminet/vclock/vClock/vClock &\r'
+    zf 'window . at' /tmp/vw.log 1 56
+    # Lister on a long text at 328,20 (300 x 200, its own options)
+    echo 'send sh /tmp/zg ls -g /tests/aminet/lister/lister /tests/cmds.sh LEFT=328 TOP=24 WIDTH=300 HEIGHT=200 &\r'
+    zf 'window . at' /tmp/ls.log 1 57
+    zf 'post 4 ' /tmp/ls.log 1 58
+    # Calci: it detaches, the shell's prompt comes back; 12 + 3 = (Return) shown as typing 15 shows it
+    echo 'send zine -g /tests/aminet/calci/Calci/Calci; echo calci-rc=$?-$((40+3))\r'
+    echo 'wait -43 60'
+    zm 'event 32 ' 59
+    key 01 81 02 82 5e de 03 83 44 c4
+    echo 'send sleep 2; echo cs-$((40+5))\r'
+    echo 'wait cs-45 30'
+    echo 'shot calc1'
+    key 46 c6 01 81 05 85
+    echo 'send sleep 2; echo cs-$((40+6))\r'
+    echo 'wait cs-46 30'
+    echo 'shot calc2'
+    echo 'shot all'
+    echo 'send free; ps; echo mem-all-$((40+8))\r'
+    echo 'wait mem-all-48 30'
+    at 333 29                           # Lister's close gadget
+    zf '^rc=' /tmp/ls.log 1 60
+    at 5 20                             # the Workbench VClock's close gadget
+    zf '^rc=' /tmp/vw.log 1 61
+    echo 'send grep -hv "post\|event" /tmp/ls.log /tmp/vw.log; echo lw-$((40+9))\r'
+    echo 'wait lw-49 30'
+    ggfx_run
+}
+m_c() {    # part m: VClock (its GZZ window and Area fills under protection) and ggfx
+    echo 'send sh /tmp/zg vc -g /tests/aminet/vclock/vClock/vClock -x 16 -y 40 -w 300 -h 60 &\r'
+    zf 'post 4 ' /tmp/vc.log 1 52
+    key 67 10 90 e7
+    zf '^rc=' /tmp/vc.log 1 55
+    echo 'send cat /tmp/vc.log | grep -v "post\|event"; echo vc-done-$((40+6))\r'
+    echo 'wait vc-done-46 30'
+    PX=-1 PY=-1
+    ggfx_run
+}
+ggfx_run() {
+    echo 'send sh /tmp/zg gx -g /tests/zine/ggfx &\r'
+    zf 'ggfx: ready\|ggfx: no\|^rc=' /tmp/gx.log 1 62
+    echo 'shot ggfx'
+    at 341 65                           # its close gadget, after its MoveWindow to 336,60
+    zf '^rc=' /tmp/gx.log 1 63
+    echo 'send grep -v "post\|event" /tmp/gx.log; echo gx-$((40+10))\r'
+    echo 'wait gx-50 30'
+}
+
 run() {    # $1 the part, $2 the config, $3 the script, $4 FS-UAE's settings
     local o=$OUT/$1
     mkdir -p "$o"
@@ -207,6 +300,23 @@ gwin_checks() {    # $1 the part
     has 'gwin: key s$' && has 'gwin: newsize 340 130$'
     check "$1: SizeWindow through zdesk comes back as IDCMP_NEWSIZE (340 x 130)" $?
     has 'gwin: close$'; check "$1: a click on the close gadget gives IDCMP_CLOSEWINDOW" $?
+}
+
+c_checks() {    # $1 the part
+    has 'zine: vClock: window . at 16,40 size 308 x 73 (GZZ)'; check "$1: VClock from the shell: its GimmeZeroZero window as it asked (GetScreenData's borders)" $?
+    grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
+    check "$1: VClock ended by its menu's Quit (Right Amiga+Q), status 0" $?
+    has 'zine: vClock: icon.library 37.1 loaded from /lib/zine/libs/icon.library' && has 'zine: vClock: window . at 0,15 size 308 x 60 (GZZ)'
+    check "$1: zine -w VClock: icon.library loaded on demand, its icon's tool types taken (X=0 Y=15 WIDTH=300 HEIGHT=47)" $?
+    ! has 'without replying its Workbench message' && grep -a -B2 '^lw-49' "$L" | grep -aq '^rc=0'
+    check "$1: the Workbench VClock closed by its close gadget (status 0), its Workbench message replied" $?
+    has 'zine: lister: window . at 328,24 size 300 x 200'; check "$1: Lister's window (ReadArgs, its GadTools list view)" $?
+    has '^calci-rc=0-43'; check "$1: Calci detaches: the shell's prompt back at once (status 0), the program lives on" $?
+    for t in screendata gzz area region template clipblit scroll icon 'icon refused' keys getvar exnext assign locale; do
+        has "^ggfx: $t ok\$"; check "$1: ggfx $t" $?
+    done
+    has '^ggfx: moved 336 60 (from 300 40)$'; check "$1: ggfx MoveWindow: CHANGEWINDOW at its new place" $?
+    has '^ggfx: end$'; check "$1: ggfx closed by its close gadget" $?
 }
 
 ggad_checks() {    # $1 the part
@@ -279,7 +389,7 @@ for p in $PARTS; do
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -6
         ;;
     m)
-        { hello; desk; ggad; cat <<'EOS'
+        { hello; desk; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; }; cat <<'EOS'
 send zine -g /tests/zine/gpoke; echo gpoke-rc=$?-$((40+4))\r
 wait -44 60
 send zine -g /tests/zine/gpeek; echo gpeek-rc=$?-$((40+5))\r
@@ -295,11 +405,42 @@ EOS
         check "m: a guest that writes the custom chips ends (139) with zine's hint" $?
         has '^gpeek-rc=139-45' && has 'zine: gpeek ended by a fault'
         check "m: a guest that reads memory not its own ends (139)" $?
+        if [ -z "${NOAMINET-}" ]; then
+            has 'zine: vClock: window . at 16,40 size 308 x 73 (GZZ)' && grep -a -B3 '^vc-done' "$L" | grep -aq '^rc=0'
+            check "m: VClock under memory protection (GZZ, Area), ended by its Quit" $?
+            for t in gzz area region template clipblit scroll icon keys getvar exnext assign locale; do
+                has "^ggfx: $t ok\$"; check "m: ggfx $t" $?
+            done
+            has '^ggfx: end$'; check "m: ggfx closed" $?
+        else
+            echo "SKIP m: VClock and ggfx (the Aminet programs could not be fetched)"
+        fi
         ;;
     c)
-        { deskup; cat tools/tests/zine-guest-c.txt; } > "$OUT/c.txt"
+        aminet_c > "$OUT/c.txt"
         run c fsuae/a1200-020-fast.fs-uae "$OUT/c.txt" "${ZGUEST_SET-}"
-        grep -a 'zine:\|vclock\|lister\|calci' "$L" | head -40
+        c_checks c
+        for s in vclock1 vclock2 vclock3 calc1 calc2 all ggfx; do
+            [ -f "$OUT/c/d-$s.png" ] || { echo "FAIL c: no screenshot $s"; pass=0; }
+        done
+        python3 tools/colour-test.py columns "$OUT/c/d-columns.png" > "$OUT/geomc"
+        dt() { python3 tools/dpy-test.py "$1" "${@:2}"; }
+        S=$OUT/c/d
+        # VClock at 16,40 (308 x 73, GZZ, its inside 20..319 x 51..102): set segments in pen 2 (EEE), the unset ones
+        # and the background in pen 3 (223); the seconds' digit changed in
+        # three seconds; made bigger, digits reach past the old right edge
+        dt colours "$S-vclock1.png" "$OUT/geomc" 20,51,300,52 40 EEE 223
+        check "c: VClock's window: its seven-segment digits drawn by the Area calls (the set and unset pens)" $?
+        dt differ "$S-vclock1.png" "$S-vclock2.png" "$OUT/geomc" 270,51,49,52
+        check "c: VClock's seconds move on (timer.device, its own redraw)" $?
+        dt colours "$S-vclock3.png" "$OUT/geomc" 330,51,60,80 20 EEE
+        check "c: VClock made bigger by its size gadget: NEWSIZE, its digits drawn again at the new size" $?
+        dt samerect "$S-calc1.png" "$S-calc2.png" "$OUT/geomc" 400,12,240,48 && dt differ "$S-vclock1.png" "$S-calc1.png" "$OUT/geomc" 400,12,240,48
+        check "c: Calci: 12 + 3 = gives what typing 15 gives (RawKeyConvert, its own drawing)" $?
+        for s in vclock1 vclock3 all ggfx; do       # true-size pictures for the partner
+            dt truesize "$S-$s.png" "$OUT/geomc" "$OUT/c/true-$s.png" >/dev/null
+        done
+        grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
         ;;
     f)
         cat > "$OUT/f.txt" <<'EOS'
@@ -317,5 +458,5 @@ EOS
         ;;
     esac
 done
-mkdir -p "${ZD57_SHOTS:-/dev/null/x}" 2>/dev/null && cp "$OUT"/*/d-*.png "$ZD57_SHOTS/" 2>/dev/null
+mkdir -p "${ZD57_SHOTS:-/dev/null/x}" 2>/dev/null && cp "$OUT"/*/d-*.png "$OUT"/*/true-*.png "$ZD57_SHOTS/" 2>/dev/null
 [ $pass = 1 ] && echo "zine-guest-test: all passed" || { echo "zine-guest-test: FAILED (see $OUT)"; exit 1; }

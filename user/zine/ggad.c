@@ -24,10 +24,15 @@ static int gtype(const u8 *gad) { return P16(gad, GG_Type) & GTYP_GTYPEMASK; }
 void gx_gad_box(struct gw *g, const u8 *gad, int *x, int *y, int *w, int *h)
 {
     u16 f = P16(gad, GG_Flags);
-    *x = S16(gad, GG_Left) + (f & GFLG_RELRIGHT ? g->cw - 1 : 0);
-    *y = S16(gad, GG_Top) + (f & GFLG_RELBOTTOM ? g->ch - 1 : 0);
-    *w = S16(gad, GG_Width) + (f & GFLG_RELWIDTH ? g->cw : 0);
-    *h = S16(gad, GG_Height) + (f & GFLG_RELHEIGHT ? g->ch : 0);
+    int ox = 0, oy = 0, cw = g->cw, ch = g->ch;
+    if (g->ilayer && !(P16(gad, GG_Type) & 0x2000)) {  /* a GZZ window: the inside's, unless GTYP_GZZGADGET (14.3) */
+        ox = S16(g->ilayer, LY_MinX), oy = S16(g->ilayer, LY_MinX + 2);
+        cw = S16(g->ilayer, LY_MinX + 4) - ox + 1, ch = S16(g->ilayer, LY_MinX + 6) - oy + 1;
+    }
+    *x = ox + S16(gad, GG_Left) + (f & GFLG_RELRIGHT ? cw - 1 : 0);
+    *y = oy + S16(gad, GG_Top) + (f & GFLG_RELBOTTOM ? ch - 1 : 0);
+    *w = S16(gad, GG_Width) + (f & GFLG_RELWIDTH ? cw : 0);
+    *h = S16(gad, GG_Height) + (f & GFLG_RELHEIGHT ? ch : 0);
 }
 
 static void fillr(u8 *rp, int pen, int x0, int y0, int x1, int y1)
