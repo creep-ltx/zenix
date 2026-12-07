@@ -2031,3 +2031,71 @@ Its findings:
 | 15b: calls untested | gboopsi's `matchix`, `calls` (AllocBitMap, ObtainPen, AllocDosObject, CompareDates, SameLock, GetProgramName) and `gadgetmethod` (DoGadgetMethodA, SetGadgetAttrsA) checks; the aborts are reached by HelloZune's and gboopsi's closes |
 | 15c, d: fixed places on the screen; part e needs a cross compiler | they fail loudly; docs/README.md says what part e needs, and without it part e says SKIP |
 | 16: docs | `bprop.h` (not a .c, the blob untouched) said in 16.4 and 16.9; the library rule depends on bprop.h; iffparse is in the build now |
+
+### 16.13 As built (2026-12-07, branch d57-stepe, FS-UAE)
+
+Built as 16.2-16.10 and the review's answers (16.12) say, with these details read from the code:
+- **What runs**: OpenMUI's tutorial programs HelloZune, Notify, HGroup and VGroup and MUImem 1.1 (Aminet
+  `util/wb/MUImem.lha`, Roland Fulde: "MUImem is Freeware", its readme) on the stock A1200 with 4 MB fast: OpenMUI's
+  whole library (234 KB, unchanged) from `/lib/zine/openmui/Libs`, its windows centred on the desktop in MUI's look,
+  HelloZune's button pressed (MUI's filled, recessed look) and its close gadget, Esc closing the others (MUI's own
+  shortcut through commodities' `ParseIX`/`MatchIX`), MUImem's menus in the desktop's bar and its figures from
+  `AvailMem`. The probe's list was short: after BOOPSI, HelloZune stopped only at `AddLibrary`, the shared semaphores,
+  commodities, `GetRGB32` and `StartNotify`.
+- **Files**: `user/zine/libs/boopsi.c`/`.S` (boopsi.library: the 17 functions and the 14 public classes),
+  `libs/commodities.c`/`.S`, `libs/iffparse.c`/`.S` (no clipboard, entry/exit handlers or collections: their slots stop
+  as missing calls), `user/zine/gutil.c` (utility's tag calls, guest only), `user/zine/bprop.h` (the knob's
+  arithmetic shared by ggad.c and propgclass); in the runtime: the slot loader (guest.c, gstub.S `gx_boopsi`,
+  `gx_dometh`), the custom gadgets' input (ggad.c), IDCMPUPDATE (gintui.c), the calls of 16.12's finding 5;
+  `tools/openmui-build.sh`, `tools/tests/zine/gboopsi.c`, `gfakemui.S`.
+- **reqtools.library: skipped.** `util/libs/ReqToolsUsr.readme` (2.9a) names its copyright holders (Nico François,
+  Magnus Holmgren) and states no licence and no permission to redistribute or fetch; by 16.6's rule it is not fetched.
+- **Found on the way**: the guest's `AvailMem` read `meminfo`'s longs as totals (they are the free chip and fast RAM
+  and two sharing figures), so MUImem showed a negative "in use", and the runtime's "no fast RAM" test looked at the
+  wrong long; both now come from `ZINE_INFO` (any process may ask it). An InputEvent in the runtime's bss was refused
+  by `RawKeyConvert`'s `TypeOfMem` check (strgclass typed nothing): the gadgets' scratch structures live in the arenas.
+  Editing the test script while two parts ran broke both runs' last lines (bash reads its script as it goes): the
+  knowledge note's warning, met again.
+- **14.4's sentence** "its `Expunge` is called when the guest ends" is not what the code does: nothing is expunged
+  (libraries go with the process). Left so (OpenMUI's per-identity bases make an expunge order matter).
+
+### 16.15 Sizes, memory and tests (2026-12-07, FS-UAE)
+
+- **Sizes** (built 2026-12-07): kernel.bin 245,228 bytes (unchanged); zine.blob 146,688 (unchanged: no shared file of
+  take-over's touched); zine, displayd and zdesk unchanged; `/lib/zine/guest` 151,260 -> 159,056 bytes (+7,796: the
+  custom gadgets' input and GadgetInfo, IDCMPUPDATE, the slot loader, utility's tag calls, the calls of 16.12's finding
+  5, the public screen's ViewPort); on demand: boopsi.library 20,912 bytes (more than 16.9's 12-16 KB: fourteen
+  classes), commodities.library 3,728, iffparse.library 4,944, each loaded only when a program first uses it (ghello
+  loads none: checked). OpenMUI 1.1b4 (its own package, not in Zenix's images): muimaster.library 234,348 bytes
+  stripped, its 54 class files 380 KB on disk, loaded as a program needs them (HelloZune: none).
+- **Memory** on the stock A1200 with 4 MB fast, the desktop and HelloZune open: chip 1,754 KB and fast 2,409 KB free;
+  HelloZune's guest 597 KB (the runtime about 180 KB with its data, OpenMUI's library 234 KB, boopsi, commodities
+  and locale 34 KB, the program's MUI objects and its window's canvas the rest); `zine` waiting beside it 66 KB.
+- **Tests** (`tools/check.sh`, fast mode; parts c, d and e at stock speed): zine-guest-test all seven parts, 209 checks
+  (part e 31: BOOPSI never loaded by ghello and loaded by gboopsi; gboopsi's rootclass, freeclass, icclass, modelclass,
+  disposed, unknown, tags, iffparse, matchix, calls, gadgets, frameiclass, sysiclass, gadgetmethod, drawn, freed;
+  the button's IDCMPUPDATE with its GA_ID and its GADGETUP, the prop dragged with REPEAT notifications, a gadget class of
+  its own, strgclass typed into; HelloZune from OpenMUI's place, its button pressed and let go (pixels), its close
+  gadget; Notify, HGroup, VGroup and MUImem closed by Esc; gfakemui chosen before OpenMUI; part m adds gboopsi's checks
+  and HelloZune under memory protection on the 68040); zine-test, zine-emu-test, zine-input-test, mmu-test, dpy-test,
+  dpy-mmu-test, zdesk-test, mouse-test, screenprefs-test, mounttest, zup-host-test, zpkg-test passed; card-test's
+  68030 part stopped twice at FS-UAE's IDE hang ("status d0", the known flake) and passed when run again (14 checks).
+
+### 16.16 Left for part 2
+
+- **The OpenMUI package**: a zpkg package of OpenMUI's build (its own licence, its own version), installing into
+  `/lib/zine/openmui`; how it is built (OpenMUI's release archive, or a build machine with the AmigaOS compiler) is the
+  partner's choice of where packages of other projects come from.
+- **The partner's own MUI 3.8 by hand** (section 9's step (e) row): needs what MUI 3.8 calls beyond OpenMUI, found by
+  its stop line; iffparse's entry/exit handlers and collections, the clipboard (a broker, 3.5), workbench.library
+  (`AddAppIconA` and iconify: an icon on the desktop to give the window back), datatypes (MUI's images), rexxsyslib (MUI's
+  ARexx port), `pointerclass`.
+- **Bigger MUI programs from Aminet** (lists with scrollbars in the window's border, register groups, pop-up windows):
+  the border scroller gadgets' look and the arrows' repeat are written but untested with a real program; `ScrollWindowRaster`
+  for MUI's virtual groups.
+- **Memory**: the 16 regions (16.12 finding 7) when a big MUI program allocates many blocks of its own; a figure for
+  a second MUI guest (the runtime and OpenMUI paid again: ZEX2 or a shared OpenMUI later).
+- From 16.12/16.14 left on purpose: a REUSE'd press given on, NEXT/PREVACTIVE activating the next gadget, a
+  `SetFunction` on a BOOPSI slot before its first call, the loader on a small task's stack for libraries other than MUI
+  and reqtools, a faulting dispatcher under the MMU and a `SetFunction`ing program as tests.
+- reqtools: only if its licence is made clear (16.13).
