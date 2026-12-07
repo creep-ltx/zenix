@@ -7,7 +7,8 @@
  * Intuition boolean gadget, and two menus (sub-items, check marks, a disabled item, a separator, shortcuts). Each
  * message is one line: "ggad: up ID CODE", "down ID CODE", "move ID CODE", "menu M I S" (with "checks T A B" after an
  * Options pick), "string TEXT", "integer N", "req N" (the menu's Request: an EasyRequest), "ticks" (five INTUITICKS),
- * "change X Y"; Quit or the close gadget ends it with "ggad: end". */
+ * "change X Y"; Quit or the close gadget ends it with "ggad: end". With the name "checks" (ggad checks COUNT 3 QUIET) only
+ * the start's checks run. */
 typedef unsigned int u32;
 typedef int s32;
 typedef unsigned short u16;
@@ -19,6 +20,7 @@ extern u32 lcall_d1;
 enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5 };
 
 static void *Sys, *Dos, *Int, *Gt, *Ut, *Ffp, *Ftr, *Dbas, *Dtr, *Tim;
+static int only_checks;                 /* NAME "checks": the start's checks only (no window: part f) */
 
 void *memset(void *d, int c, unsigned long n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
 void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
@@ -69,7 +71,9 @@ static void check_dos(void)
     u32 arr[3] = { 0, 0, 0 };
     u32 rda = C(Dos, -798, _r[D1] = (u32)"NAME/A,COUNT/N,QUIET/S", _r[D2] = (u32)arr, _r[D3] = 0);
     u32 count = rda && arr[1] ? *(u32 *)arr[1] : 0;
-    int args_ok = rda && arr[0] && seq((const char *)arr[0], "test") && count == 3 && arr[2];
+    int args_ok = rda && arr[0] && (seq((const char *)arr[0], "test") || seq((const char *)arr[0], "checks")) &&
+                  count == 3 && arr[2];
+    only_checks = arr[0] && seq((const char *)arr[0], "checks");
     if (rda)
         C(Dos, -858, _r[D1] = rda);
     static const char *const names[] = { "T:ggd/a.txt", "T:ggd/b.TXT", "T:ggd/c.dat" };
@@ -208,6 +212,8 @@ int gmain(void)
     check_math();
     check_dos();
     check_timer();
+    if (only_checks)
+        return 0;
     u8 *scr = (u8 *)C(Int, -510, _r[A0] = 0);
     void *vi = (void *)C(Gt, -126, _r[A0] = (u32)scr, _r[A1] = 0);
     u32 glist = 0;

@@ -9,11 +9,17 @@
 #     and boxes checked by pixels on a screenshot; keys typed (VANILLAKEY a, RAWKEY for F1 and key-ups), a click inside
 #     (MOUSEBUTTONS with the window's coordinates), its own SizeWindow (NEWSIZE 340 x 130), a click on the close gadget
 #     (CLOSEWINDOW: it ends 0); a second screenshot after it closed: the desktop again
-#  m  the matrix A1200 with a 68040 and memory protection on: ghello and gwin as in a; gpoke (writes COLOR00) and
-#     gpeek (reads the kernel's low memory) end with status 139 and zine's hint
+#  b  the stock A1200 with 4 MB fast (step (b), docs/d57-zine-guest.md 13.8): ggad's start checks (utility, the math
+#     libraries, dos, timer.device), a click on each GadTools kind and an Intuition boolean gadget with the message
+#     and code each gives, typing in the string and integer gadgets, zdesk's bar menus from the keyboard (a sub-item,
+#     check marks with a mutual exclusion), Right Amiga shortcuts, an EasyRequest, INTUITICKS, the title bar's drag
+#     (CHANGEWINDOW at the new place) and the depth gadget in front of and behind gwin (pixels); screenshots of the
+#     gadgets, the menus open and the requester
+#  m  the matrix A1200 with a 68040 and memory protection on: ghello, gwin and ggad as in a and b; gpoke (writes
+#     COLOR00) and gpeek (reads the kernel's low memory) end with status 139 and zine's hint
 #  f  the 68060 with its FPU (memory protection on): two gfpu guests at once keep their own FP0 and FP7 across each
-#     other's switches (K3)
-# usage: tools/zine-guest-test.sh [a] [m] [f]   (default: all three). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+#     other's switches (K3); ggad's start checks (the math libraries on the FPU, utility, timer.device)
+# usage: tools/zine-guest-test.sh [a] [b] [m] [f]   (default: all four). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
 PARTS="${*:-a b m f}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
@@ -281,10 +287,14 @@ EOS
         cat > "$OUT/f.txt" <<'EOS'
 send zine -g /tests/zine/gfpu 3 & zine -g /tests/zine/gfpu 7; wait; echo gfpu-done-$((40+2))\r
 wait gfpu-done-42 120
+send zine -g /tests/zine/ggad checks COUNT 3 QUIET; echo ggad-rc=$?-$((40+3))\r
+wait -43 120
 EOS
         run f fsuae/zine/a1200-060fpu.fs-uae "$OUT/f.txt" ""
         has '^gfpu: 3 ok$' && has '^gfpu: 7 ok$'
         check "f: two guests keep their own FP registers across each other's switches (K3, 68060)" $?
+        has 'ggad: math ok' && has 'ggad: utility ok' && has 'ggad: timer ok' && has 'ggad-rc=0-43'
+        check "f: the math libraries on the 68060's FPU (bfpu.S's wraps), utility, timer.device" $?
         ;;
     esac
 done
