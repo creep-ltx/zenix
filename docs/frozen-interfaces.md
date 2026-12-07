@@ -674,3 +674,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   inside, else the server places it; `EV_MOVED` to the client) and `WS_STACK` 6 (a[2] 0 to the front, 1 to the back of
   its layer; the focus kept); both only for a `WK_GUEST` window of the caller's (-EINVAL else, -ENOENT not the
   caller's). `zine -w PROGRAM [FILE...]` (the guest started as Workbench starts a tool, a `WBStartup` message).
+- **D57 step (d) (branch d57-stepd, 2026-12-07; docs/d57-zine-guest.md 15.2):** `DPY_WM_MENUPICK`'s menu 255 with
+  item `MENUPICK_NULL` 0xFFFF (the focused window's menus closed without a pick) and `MENUPICK_VERIFY` 0xFFFE (its
+  menus about to show): passed on as `EV_MENU` (code 255, arg as given) only to a `WK_GUEST` window's client, 0 and
+  nothing done for any other window. `zine install ARCHIVE [NAME]`, `zine uninstall NAME`, `zine list` (zine's manual
+  page). The guest prefix's layout (12.4) grows by `SYS/Locale` (the assign `LOCALE:`, with `Catalogs/LANG/`) and
+  `FONTS:` as two folders (the prefix's `SYS/Fonts`, then `/usr/share/fonts/amiga`); an install's list
+  `Work/NAME/.zine-installed` (`KIND PATH` lines, KIND `f` a file, `d` a folder, `l` a library in `SYS:Libs`, `m` a
+  line of the Amiga menu file; `#` comments); zdesk's `~/.config/zdesk/amiga` in the `menu` file's format (`LABEL =
+  COMMAND`), shown as the Zenix menu's "Amiga" sub-menu.
