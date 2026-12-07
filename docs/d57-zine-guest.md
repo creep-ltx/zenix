@@ -859,3 +859,31 @@ dragging by the title bar and the depth gadget through zdesk; `EasyRequest`; Ami
 copy matters; utility.library and the math libraries in the shared set; the rest of dos (`ExNext`, `ReadArgs`,
 `PrintFault`, `CreateDir`, `Rename`, variables, `CON:`/`NIL:`), Latin-1 names as UTF-8; timer.device; ColorMap calls;
 GZZ windows; a broker so guests find each other's ports (3.5).
+
+### 12.11 As built (2026-12-07, branch d57guest, FS-UAE)
+
+Built as 12.2-12.8 say, with these details read from the code:
+- **Files**: `user/zine/bshare.h`, `bcore.c`, `bmem.c`, `bdraw.c` (moved out of blibs.c, blob.c, bmore.c, bnext.c;
+  the blob 146,544 -> 146,612 bytes: the memory list a pointer), `zcf.i` (the stub macro, included by blobs.S and
+  gstub.S); `guest.h`, `guest.c`, `gexec.c`, `gdos.c`, `gintui.c`, `gstub.S` (`/lib/zine/guest`, 57,660 bytes, 86 KB
+  in memory before the program); `kernel/gfpu.S`; `zine -g` and `-t` in `user/zine.c` (zine 46,316 -> 47,368 bytes:
+  its `signal()` for ignoring Ctrl-C while it waits).
+- **The kernel** (K1-K3, `SYS_guest`): kernel.bin 243,892 -> 245,228 bytes (+1,336: the switch's tests 90, K2's
+  delivery in a cold function of signal.c 330, `guest_call` with the 68060's FPU switch 300, the stack checks 100,
+  gfpu.S 172, the address-4 clears before resets); the RAM floppy's RAM disk 640 -> 639 KB, the mount tests' 640 ->
+  638 KB (tools/ksize-budget). The scheduler's own check of the process coming in (not only `stack_bad`) accepts a
+  guest's regions (found by the test: ghello's second task was killed there). A full 68060 whose FPU AmigaOS left
+  off (no 68060.library: AttnFlags without FPU bits) has it switched on at the first `GUEST_ON` (PCR's DFP cleared)
+  and the guest's AttnFlags say `AFF_FPU40`.
+- **What the canvas shows**: the drawing calls' stubs mark that a window changed (`CFD`, gstub.S) without knowing
+  where; the next show sends every window whole, band by band (a 300 x 110 window at 4 planes: 1 band). A finer
+  rectangle per call is later work if the measured cost on the real A1200 asks for it.
+- **The window's RastPort** starts with `BgPen` = `BACKGROUNDPEN` (the window's background), so `JAM2` text on a fresh
+  window looks as on the Workbench; AmigaOS's own is 0, the Workbench's grey, which the desktop's pen 0 is not.
+- **Test** (`tools/zine-guest-test.sh`, all three parts passed 2026-12-07): a 19 checks on the stock A1200 with 4 MB
+  fast (ghello, gmiss, gwin with three screenshots checked by pixels), m 18 on the 68040 with protection (the same,
+  gpoke and gpeek ended with 139), f two FPU guests on the 68060. Memory there with the desktop and gwin open: chip
+  1,690 KB and fast 3,050 KB free; gwin's guest 164 KB, zine waiting 66 KB, displayd's canvas copy 16 KB of chip RAM
+  (kept for the next window).
+- **Found on the way**: in m68k gas `|` starts a comment, so `.long A | B` in a test program silently kept only A
+  (the window had no close gadget and IDCMP only CLOSEWINDOW): the test programs add flags with `+`.

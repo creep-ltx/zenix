@@ -135,6 +135,20 @@ struct dpycard {
                              * drag); every client gets EV_SCREEN (the new size, y the scale); an older server -EINVAL */
 #define DPYSC_AUTO      0xFF
 #define DPYSCF_AUTO     0x100
+/* DESIGN D57 (docs/d57-zine-guest.md 12.5): an AmigaOS window's picture, its planar canvas in the client's memory. One
+ * band a request: the words covering x .. x + w times h lines times depth at most DPYCANVAS_BAND bytes (-E2BIG) */
+#define DPY_CANVAS      24  /* a[0] the window, a[1] struct dpycanvas * -> 0, -ENOENT, -EINVAL, -E2BIG, -EFAULT, -ENOMEM */
+struct dpycanvas {
+    unsigned size;           /* DPYCANVAS_FIRST or more */
+    unsigned data;           /* plane 0's first line (the inside's (0, 0)), the client's memory */
+    unsigned pstride;        /* plane k + 1 starts this many bytes after plane k */
+    unsigned short bpr;      /* a plane's line to its next */
+    unsigned short depth;    /* planes, 1-4 */
+    short x, y;              /* the rectangle of the inside to show */
+    unsigned short w, h;
+};
+#define DPYCANVAS_FIRST 24
+#define DPYCANVAS_BAND  16384
 /* the window manager's (only after DPY_WM_HELLO; one window manager at a time) */
 #define DPY_WM_HELLO    32  /* become the window manager -> 0, -EBUSY (another one), -EPERM (not the session's user) */
 #define DPY_WM_STYLE    33  /* a[0] struct dpystyle *: frames from now on (and the screen's palette) */
@@ -212,6 +226,8 @@ struct dpywin {
 #define WK_DIALOG       1
 #define WK_BAR          2    /* the manager's bar: no frame, always in front */
 #define WK_DESKTOP      3    /* the manager's desktop: no frame, always at the back, the whole screen */
+#define WK_GUEST        4    /* D57: no frame or shadow of the server's (an AmigaOS window draws its own); managed as
+                              * WK_NORMAL otherwise */
 #define WF_MOTION       1    /* motion events also without a button held */
 
 struct dpyinfo {             /* DPY_WIN_INFO */

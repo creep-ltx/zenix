@@ -11,76 +11,6 @@
 static u32 cia_base[2];                 /* ZINE's ciaa.resource and ciab.resource (below) */
 static u32 timer_base;                  /* ZINE's timer.device (below) */
 static int timer_step(void);
-static void newlist(struct zlist *l, u8 type)
-{
-    l->head = (struct znode *)&l->tail;
-    l->tail = 0;
-    l->tailpred = (struct znode *)&l->head;
-    l->type = type;
-}
-
-void c_AddHead(struct zlist *l, struct znode *n)
-{
-    n->succ = l->head;
-    n->pred = (struct znode *)&l->head;
-    l->head->pred = n;
-    l->head = n;
-}
-
-void c_AddTail(struct zlist *l, struct znode *n)
-{
-    n->succ = (struct znode *)&l->tail;
-    n->pred = l->tailpred;
-    l->tailpred->succ = n;
-    l->tailpred = n;
-}
-
-void c_Insert(struct zlist *l, struct znode *n, struct znode *after)
-{
-    if (!after) {
-        c_AddHead(l, n);
-        return;
-    }
-    n->succ = after->succ;
-    n->pred = after;
-    after->succ->pred = n;
-    after->succ = n;
-}
-
-void c_Remove(struct znode *n)
-{
-    n->pred->succ = n->succ;
-    n->succ->pred = n->pred;
-}
-
-u32 c_RemHead(struct zlist *l)
-{
-    struct znode *n = l->head;
-    if (!n->succ)
-        return 0;
-    c_Remove(n);
-    return (u32)n;
-}
-
-u32 c_RemTail(struct zlist *l)
-{
-    struct znode *n = l->tailpred;
-    if (!n->pred)
-        return 0;
-    c_Remove(n);
-    return (u32)n;
-}
-
-void c_Enqueue(struct zlist *l, struct znode *n)
-{
-    struct znode *s = l->head;
-    while (s->succ && s->pri >= n->pri)
-        s = s->succ;
-    n->succ = s;
-    n->pred = s->pred;
-    s->pred->succ = n;
-    s->pred = n;
-}
 
 static int streq(const char *a, const char *b)
 {
@@ -89,14 +19,6 @@ static int streq(const char *a, const char *b)
     return *a == *b;
 }
 
-u32 c_FindName(struct zlist *l, const char *name)
-{
-    struct znode *n = (struct znode *)l;     /* from a list, or from a node: the search starts after it */
-    for (n = n->succ; n && n->succ; n = n->succ)
-        if (n->name && streq(n->name, name))
-            return (u32)n;
-    return 0;
-}
 
 /* ---- the running task's signals (FindTask, SetTaskPri, Signal, SetSignal, Wait: btask.c, d29 16.16) ---- */
 #define TASK(o, t) (*(volatile t *)(EB(ZO_ExecBase_ThisTask, u32) + ZO_Task_##o))
@@ -338,121 +260,6 @@ u32 zb_cachectl(u32 bits, u32 mask)
         __asm__ volatile("movec %0,%%cacr" : : "d"(c) : "memory");
     }
     return old;
-}
-
-/* RawDoFmt (exec): %[-][0][width][.limit][l](d u x X s b c), %% ; without l a number is a 16-bit word */
-typedef void (*zput)(void *u, u32 c);
-static const u8 *fmt(const char *f, const u8 *d, zput put, void *u)
-{
-    for (; *f; f++) {
-        if (*f != '%') {
-            put(u, (u8)*f);
-            continue;
-        }
-        f++;
-        int left = 0, zero = 0, lng = 0;
-        u32 width = 0, limit = 0xFFFFFFFFu;
-        if (*f == '-')
-            left = 1, f++;
-        if (*f == '0')
-            zero = 1, f++;
-        while (*f >= '0' && *f <= '9')
-            width = width * 10 + (u32)(*f++ - '0');
-        if (*f == '.') {
-            limit = 0;
-            for (f++; *f >= '0' && *f <= '9'; f++)
-                limit = limit * 10 + (u32)(*f - '0');
-        }
-        if (*f == 'l')
-            lng = 1, f++;
-        char buf[12], *s = buf + sizeof buf, *str = 0;
-        u32 len = 0, v = 0;
-        switch (*f) {
-        case 'd': case 'D': case 'u': case 'U': case 'x': case 'X': case 'c':
-            if (lng) {
-                v = (u32)d[0] << 24 | (u32)d[1] << 16 | (u32)d[2] << 8 | d[3];
-                d += 4;
-            } else {
-                v = (u32)d[0] << 8 | d[1];
-                if (*f == 'd' || *f == 'D')
-                    v = (u32)(s32)(int16_t)v;
-                d += 2;
-            }
-            break;
-        case 's': case 'b':
-            v = (u32)d[0] << 24 | (u32)d[1] << 16 | (u32)d[2] << 8 | d[3];
-            d += 4;
-            break;
-        case 0:
-            return d;
-        default:
-            put(u, (u8)*f);
-            continue;
-        }
-        int neg = 0;
-        switch (*f) {
-        case 'd': case 'D':
-            if ((s32)v < 0)
-                neg = 1, v = -v;
-            /* fall through */
-        case 'u': case 'U':
-            do
-                *--s = (char)('0' + v % 10);
-            while (v /= 10);
-            if (neg)
-                *--s = '-';
-            str = s, len = (u32)(buf + sizeof buf - s);
-            break;
-        case 'x': case 'X':
-            do
-                *--s = "0123456789ABCDEF"[v & 15] | (*f == 'x' ? 0x20 : 0);
-            while (v >>= 4);
-            str = s, len = (u32)(buf + sizeof buf - s);
-            break;
-        case 'c':
-            buf[0] = (char)v, str = buf, len = 1;
-            break;
-        case 's':
-            str = (char *)v;
-            for (len = 0; str && str[len] && len < limit; len++)
-                ;
-            break;
-        case 'b':
-            str = v ? (char *)(v << 2) + 1 : 0;
-            len = v ? *(u8 *)(v << 2) : 0;
-            if (len > limit)
-                len = limit;
-            break;
-        }
-        for (u32 i = len; !left && i < width; i++)
-            put(u, zero ? '0' : ' ');
-        for (u32 i = 0; i < len; i++)
-            put(u, (u8)str[i]);
-        for (u32 i = len; left && i < width; i++)
-            put(u, ' ');
-    }
-    return d;
-}
-
-struct rawput { u32 proc, a3; };
-static void raw_put(void *u, u32 c)
-{
-    struct rawput *r = u;
-    if (!r->proc)
-        return;
-    if (*(const u32 *)r->proc == 0x16C04E75u) {     /* the usual "move.b d0,(a3)+; rts": done here */
-        *(u8 *)r->a3 = (u8)c;
-        r->a3++;
-    } else
-        zb_putch(r->proc, &r->a3, c);
-}
-
-u32 c_RawDoFmt(const char *f, const u8 *data, u32 proc, u32 a3)
-{
-    struct rawput r = { proc, a3 };
-    const u8 *e = fmt(f, data, raw_put, &r);
-    raw_put(&r, 0);
-    return (u32)e;
 }
 
 /* ---- dos (5.4, the first set): the output into the ring `zine` shows after the session ---- */
@@ -2105,7 +1912,7 @@ u32 c_VFPrintf(u32 fh, const char *f, const u8 *argv)
 {
     if (fh == Z.out_fh) {
         u32 before = Z.blk->outlen + Z.blk->outlost;
-        fmt(f, argv, out_put, 0);
+        zl_fmt(f, argv, out_put, 0);
         return Z.blk->outlen + Z.blk->outlost - before;
     }
     if (slot_of(fh) < 0) {
@@ -2113,7 +1920,7 @@ u32 c_VFPrintf(u32 fh, const char *f, const u8 *argv)
         return (u32)-1;
     }
     struct fput p = { fh, 0, 0 };       /* one of ZINE's files (a command's redirected output, 16.11) */
-    fmt(f, argv, file_put, &p);
+    zl_fmt(f, argv, file_put, &p);
     return p.err ? (u32)-1 : p.n;
 }
 
@@ -3011,7 +2818,7 @@ static void say_fmt(const char *f, const u8 **args, char *b, u32 max)
 {
     struct zbuf z = { b, 0, max };
     if (f && c_TypeOfMem((u32)f))
-        *args = fmt(f, *args, buf_put, &z);
+        *args = zl_fmt(f, *args, buf_put, &z);
     b[z.n] = 0;
     for (u32 i = 0; i < z.n; i++)
         if ((u8)b[i] < 32)
@@ -3121,7 +2928,7 @@ void zb_screen_frame(void)
 #define MP_SIZEOF 34
 static void initport(u8 *mp)
 {
-    newlist((struct zlist *)(mp + MP_MsgList), 5);     /* NT_MESSAGE */
+    zl_new((struct zlist *)(mp + MP_MsgList), 5);     /* NT_MESSAGE */
     mp[8] = 4;                          /* ln_Type NT_MSGPORT */
     mp[MP_SigBit] = 16;
     *(u32 *)(mp + MP_SigTask) = *(u32 *)(ZEXEC + ZO_ExecBase_ThisTask);
@@ -4219,7 +4026,7 @@ void zb_libs_init(void)
                                  ZO_ExecBase_TaskReady, ZO_ExecBase_TaskWait, ZO_ExecBase_SemaphoreList };
     static const u8 ltype[] = { NT_MEMORY, NT_RESOURCE, 3, NT_INTERRUPT, NT_LIBRARY, NT_MSGPORT, NT_TASK, NT_TASK, 15 };
     for (u32 i = 0; i < sizeof lists / 2; i++)
-        newlist((struct zlist *)(ZEXEC + lists[i]), ltype[i]);
+        zl_new((struct zlist *)(ZEXEC + lists[i]), ltype[i]);
     for (int i = 0; i < 4; i++)
         EB(ZO_ExecBase_LastAlert + 4 * i, u32) = 0xFFFFFFFFu;
     EB(ZO_ExecBase_VBlankFrequency, u8) = Z.pal ? 50 : 60;
@@ -4231,7 +4038,7 @@ void zb_libs_init(void)
     static const u8 ch[] = { 3, 4, 5, 13, 15 };
     for (u32 i = 0; i < sizeof ch; i++) {
         u32 n = ch[i];
-        newlist(&chains[n], NT_INTERRUPT);
+        zl_new(&chains[n], NT_INTERRUPT);
         chainint[n].node.type = NT_INTERRUPT;
         chainint[n].node.name = (char *)chainname;
         chainint[n].data = (u32)&chains[n];
@@ -4305,7 +4112,7 @@ void zb_libs_init(void)
     pn->type = NT_PROCESS;
     pn->name = b->name;
     *(u32 *)(pr + ZO_Task_tc_SigAlloc) = 0xFFFF;
-    newlist((struct zlist *)(pr + ZO_Process_pr_MsgPort + ZO_MsgPort_mp_MsgList), NT_MESSAGE);
+    zl_new((struct zlist *)(pr + ZO_Process_pr_MsgPort + ZO_MsgPort_mp_MsgList), NT_MESSAGE);
     pr[ZO_Process_pr_MsgPort + ZO_Node_ln_Type] = NT_MSGPORT;
     *(u32 *)(pr + ZO_Process_pr_MsgPort + ZO_MsgPort_mp_SigTask) = (u32)pr;
     pr[ZO_Process_pr_MsgPort + ZO_MsgPort_mp_SigBit] = 8;   /* SIGB_DOS */
@@ -4313,7 +4120,7 @@ void zb_libs_init(void)
     u32 out = take(ZO_FileHandle_SIZEOF), in = take(ZO_FileHandle_SIZEOF);
     Z.out_fh = out >> 2, Z.in_fh = in >> 2;
     u8 *hp = (u8 *)take(MP_SIZEOF);     /* the handler port (16.7): no task to signal, PA_IGNORE */
-    newlist((struct zlist *)(hp + MP_MsgList), NT_MESSAGE);
+    zl_new((struct zlist *)(hp + MP_MsgList), NT_MESSAGE);
     hp[8] = NT_MSGPORT;
     hp[14] = 2;
     Z.hport = (u32)hp;

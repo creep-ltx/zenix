@@ -5,7 +5,6 @@
  * GetBitMapAttr, BestModeIDA; utility.library. Written from the RKRM Includes and Autodocs (2.04) and the NDK 3.2's
  * include and .fd files (names and numbers only); never from AmigaOS code. */
 #include "blob.h"
-#include "zfont.h"
 
 static u32 len0(const char *s)
 {
@@ -536,34 +535,12 @@ void c_FreeArgs(u8 *rda)
 #define RP_TxBaseline 62
 #define RP_TxSpacing 64
 #define TF_(f) ZO_TextFont_##f
-static u8 *topaz;                       /* the TextFont (in the ZINE block) */
-static const char topaz_name[] = "topaz.font";
+#define topaz zd_topaz                  /* the TextFont (bdraw.c's, in the ZINE block) */
+static const char topaz_name[] = "topaz.font";  /* (bdraw.c names it the same) */
 
 void zb_font_init(u32 (*take)(u32))
 {
-    u8 *tf = (u8 *)take(ZO_TextFont_SIZEOF + ZF_N * 4 + ZF_ROWS * ZF_N);
-    u32 *loc = (u32 *)(tf + ZO_TextFont_SIZEOF);
-    u8 *data = (u8 *)(loc + ZF_N);
-    for (u32 i = 0; i < ZF_N; i++)
-        loc[i] = (i * 8) << 16 | 8;
-    for (u32 r = 0; r < ZF_ROWS; r++)
-        for (u32 i = 0; i < ZF_N; i++)
-            data[r * ZF_N + i] = zfont[i][r];
-    tf[8] = 12;                         /* ln_Type NT_FONT */
-    *(const char **)(tf + 10) = topaz_name;
-    *(u16 *)(tf + 18) = ZO_TextFont_SIZEOF;  /* mn_Length */
-    *(u16 *)(tf + TF_(tf_YSize)) = ZF_ROWS;
-    tf[TF_(tf_Style)] = 0;
-    tf[TF_(tf_Style) + 1] = 0x01 | 0x40;    /* tf_Flags: FPF_ROMFONT, FPF_DESIGNED */
-    *(u16 *)(tf + TF_(tf_XSize)) = 8;
-    *(u16 *)(tf + TF_(tf_Baseline)) = ZF_BASE;
-    *(u16 *)(tf + TF_(tf_BoldSmear)) = 1;
-    tf[TF_(tf_LoChar)] = ZF_LO;
-    tf[TF_(tf_HiChar)] = ZF_HI;
-    *(u32 *)(tf + TF_(tf_CharData)) = (u32)data;
-    *(u16 *)(tf + TF_(tf_Modulo)) = ZF_N;
-    *(u32 *)(tf + TF_(tf_CharLoc)) = (u32)loc;
-    topaz = tf;
+    u8 *tf = zd_topaz_make((u8 *)take(ZD_TOPAZ_BYTES));
     u32 gb = Z.lib[1];
     *(u32 *)(gb + ZO_GfxBase_DefaultFont) = (u32)tf;
     struct zlist *fl = (struct zlist *)(gb + ZO_GfxBase_TextFonts);
@@ -615,210 +592,7 @@ u32 c_OpenFont(const u8 *ta)
     return 0;
 }
 
-void c_CloseFont(u8 *tf)
-{
-    if (tf && *(u16 *)(tf + TF_(tf_Accessors)))
-        (*(u16 *)(tf + TF_(tf_Accessors)))--;
-}
-
-void c_SetFont(u8 *rp, u8 *tf)
-{
-    if (!rp || !tf)
-        return;
-    *(u32 *)(rp + RP_Font) = (u32)tf;
-    *(u16 *)(rp + RP_TxHeight) = *(u16 *)(tf + TF_(tf_YSize));
-    *(u16 *)(rp + RP_TxWidth) = *(u16 *)(tf + TF_(tf_XSize));
-    *(u16 *)(rp + RP_TxBaseline) = *(u16 *)(tf + TF_(tf_Baseline));
-    *(u16 *)(rp + RP_TxSpacing) = 0;
-}
-
 void zb_rp_font(u8 *rp) { if (topaz) c_SetFont(rp, topaz); }
-
-/* AskFont(rp a1, textAttr a0) (-474): the RastPort's font as a TextAttr */
-void c_AskFont(u8 *rp, u8 *ta)
-{
-    u8 *tf = rp ? *(u8 **)(rp + RP_Font) : 0;
-    if (!ta || !tf)
-        return;
-    *(u32 *)(ta + ZO_TextAttr_ta_Name) = *(u32 *)(tf + 10);
-    *(u16 *)(ta + ZO_TextAttr_ta_YSize) = *(u16 *)(tf + TF_(tf_YSize));
-    ta[ZO_TextAttr_ta_Style] = tf[TF_(tf_Style)];
-    ta[ZO_TextAttr_ta_Flags] = tf[TF_(tf_Style) + 1];
-}
-
-/* a character of a font: its strike's bit offset and width, where it is drawn (kern) and how far the pen then moves
- * (16.13: a disk font may be proportional, FPF_PROPORTIONAL 0x20 and a CharSpace table; the RKM's rule) */
-static void glyph(const u8 *tf, u32 ch, u32 *bit, u32 *w, s32 *kern, s32 *adv)
-{
-    u8 lo = tf[TF_(tf_LoChar)], hi = tf[TF_(tf_HiChar)];
-    u32 c = ch >= lo && ch <= hi ? ch - lo : (u32)(hi - lo + 1);
-    const u32 *loc = *(const u32 *const *)(tf + TF_(tf_CharLoc));
-    const s16 *sp = *(const s16 *const *)(tf + TF_(tf_CharSpace)), *kn = *(const s16 *const *)(tf + TF_(tf_CharKern));
-    *bit = loc ? loc[c] >> 16 : 0;
-    *w = loc ? loc[c] & 0xFFFF : 0;
-    *kern = kn ? kn[c] : 0;
-    *adv = (tf[TF_(tf_Style) + 1] & 0x20) && sp ? sp[c] + *kern : *(const u16 *)(tf + TF_(tf_XSize));
-}
-
-/* TextLength(rp a1, string a0, count d0) (-54): the pen's movement over the text */
-u32 c_TextLength(u8 *rp, const char *s, u32 n)
-{
-    u8 *tf = rp ? *(u8 **)(rp + RP_Font) : 0;
-    if (!tf || !s)
-        return n * 8u;
-    s32 x = 0;
-    for (u32 i = 0; i < n; i++) {
-        u32 bit, w;
-        s32 k, a;
-        glyph(tf, (u8)s[i], &bit, &w, &k, &a);
-        x += a;
-    }
-    return (u32)x;
-}
-
-void c_Move(u8 *rp, u32 x, u32 y)
-{
-    if (rp)
-        *(s16 *)(rp + RP_cp_x) = (s16)x, *(s16 *)(rp + RP_cp_y) = (s16)y;
-}
-void c_SetAPen(u8 *rp, u32 p) { if (rp) rp[RP_FgPen] = (u8)p; }
-void c_SetBPen(u8 *rp, u32 p) { if (rp) rp[RP_BgPen] = (u8)p; }
-void c_SetDrMd(u8 *rp, u32 m) { if (rp) rp[RP_DrawMode] = (u8)m; }
-
-/* one byte-aligned or not run of 8 pixels into every plane: bits the glyph row's (set: FgPen), the others BgPen
- * (JAM2), left alone (JAM1), or every set pixel complemented (COMPLEMENT); INVERSVID swaps set and clear first */
-#define JAM2 1
-#define COMPLEMENT 2
-#define INVERSVID 4
-static void put8(u8 *bm, s32 x, s32 y, u32 bits, u32 nbits, u8 fg, u8 bg, u8 mode, u8 mask)
-{
-    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows);
-    u32 depth = bm[ZO_BitMap_Depth];
-    if (y < 0 || (u32)y >= rows)
-        return;
-    if (mode & INVERSVID)
-        bits = ~bits & ((1u << nbits) - 1) << (8 - nbits);
-    for (u32 px = 0; px < nbits; px++) {
-        s32 xx = x + (s32)px;
-        if (xx < 0 || (u32)xx >= bpr * 8)
-            continue;
-        int on = (bits >> (7 - px)) & 1;
-        if (!on && !(mode & JAM2))
-            continue;
-        u32 o = (u32)y * bpr + (u32)xx / 8;
-        u8 m = (u8)(0x80 >> (xx & 7));
-        for (u32 pl = 0; pl < depth && pl < 8; pl++) {
-            if (!(mask & (1u << pl)))
-                continue;
-            u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
-            if (!p || p == (u8 *)-1)
-                continue;
-            if (mode & COMPLEMENT) {
-                if (on)
-                    p[o] ^= m;
-                continue;
-            }
-            u8 col = on ? fg : bg;
-            if (col & (1u << pl))
-                p[o] |= m;
-            else
-                p[o] &= (u8)~m;
-        }
-    }
-}
-
-u32 c_Text(u8 *rp, const u8 *s, u32 n)
-{
-    if (!rp || !s)
-        return 0;
-    u8 *bm = *(u8 **)(rp + RP_BitMap);
-    u8 *tf = *(u8 **)(rp + RP_Font) ? *(u8 **)(rp + RP_Font) : topaz;
-    if (!tf)
-        return 0;
-    s32 x = *(s16 *)(rp + RP_cp_x), y = *(s16 *)(rp + RP_cp_y) - *(s16 *)(tf + TF_(tf_Baseline));
-    u32 h = *(u16 *)(tf + TF_(tf_YSize)), mod = *(u16 *)(tf + TF_(tf_Modulo));
-    const u8 *cd = *(const u8 **)(tf + TF_(tf_CharData));
-    for (u32 i = 0; i < n; i++) {
-        u32 bit, w;
-        s32 kern, adv;
-        glyph(tf, s[i], &bit, &w, &kern, &adv);
-        if (w > 64)
-            w = 64;
-        for (u32 r = 0; bm && cd && r < h; r++) {
-            const u8 *row = cd + r * mod;
-            for (u32 k0 = 0; k0 < w || (!w && !k0 && adv > 0); k0 += 8) {   /* 8 pixels at a time, any bit offset */
-                u32 b = 0, nb = w - k0 < 8 ? w - k0 : 8;
-                for (u32 k = 0; k < nb; k++)
-                    b |= ((row[(bit + k0 + k) >> 3] >> (7 - ((bit + k0 + k) & 7))) & 1u) << (7 - k);
-                put8(bm, x + kern + (s32)k0, y + (s32)r, b, nb ? nb : (u32)(adv < 8 ? adv : 8), rp[RP_FgPen],
-                     rp[RP_BgPen], rp[RP_DrawMode], rp[RP_Mask]);
-                if (!w)
-                    break;
-            }
-        }
-        x += adv;
-    }
-    *(s16 *)(rp + RP_cp_x) = (s16)x;
-    return 0;
-}
-
-/* RectFill(rp a1, xmin d0, ymin d1, xmax d2, ymax d3) (-306) and SetRast(rp a1, pen d0) (-234): FgPen's colour (SetRast
- * the pen given) into the BitMap's planes the Mask allows, clipped; COMPLEMENT flips them */
-/* a rectangle in the pen, or complemented (16.18: a byte at a time, the edges masked, the middle of a row whole; it
- * was a pixel at a time, which kept deeppan's frames from the screen for minutes) */
-static void fill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
-{
-    u8 *bm = rp ? *(u8 **)(rp + RP_BitMap) : 0;
-    if (!bm)
-        return;
-    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow);
-    s32 w = (s32)bpr * 8, h = *(u16 *)(bm + ZO_BitMap_Rows);
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 >= w) x1 = w - 1;
-    if (y1 >= h) y1 = h - 1;
-    if (x0 > x1 || y0 > y1)
-        return;
-    u32 b0 = (u32)x0 >> 3, b1 = (u32)x1 >> 3;
-    u8 lm = (u8)(0xFF >> (x0 & 7)), rm = (u8)(0xFF << (7 - (x1 & 7)));
-    if (b0 == b1)
-        lm &= rm;
-    for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
-        u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
-        if (!p || p == (u8 *)-1 || !(rp[RP_Mask] & (1u << pl)))
-            continue;
-        int cpl = mode & COMPLEMENT, set = (pen >> pl) & 1;
-        for (s32 y = y0; y <= y1; y++) {
-            u8 *r = p + (u32)y * bpr;
-            for (u32 b = b0; b <= b1; b++) {
-                u8 m = b == b0 ? lm : b == b1 ? rm : 0xFF;
-                if (cpl)
-                    r[b] ^= m;
-                else if (set)
-                    r[b] |= m;
-                else
-                    r[b] &= (u8)~m;
-            }
-        }
-    }
-}
-void c_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
-{
-    if (rp && x0 <= x1 && y0 <= y1)
-        fill(rp, x0, y0, x1, y1, rp[RP_FgPen], rp[RP_DrawMode]);
-}
-void c_SetRast(u8 *rp, u32 pen)
-{
-    u8 *bm = rp ? *(u8 **)(rp + RP_BitMap) : 0;
-    if (!bm)
-        return;
-    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows);
-    for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
-        u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
-        if (p && p != (u8 *)-1)
-            zmemset(p, pen & (1u << pl) ? 0xFF : 0, bpr * rows);
-    }
-}
 
 /* SetChipRev(want d0) (-888, V39): the chips are what they are; the answer the revision bits they have
  * (gb_ChipRevBits0) */

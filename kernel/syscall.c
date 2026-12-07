@@ -370,6 +370,9 @@ void syscall_c(u32 *rb)
             r = port_find(name);
         break;
     }
+    case SYS_guest:                     /* D57 12.3: ZINE's guest mode (proc.c) */
+        r = guest_call(a1, a2, a3);
+        break;
     case SYS_callv:                     /* D60 5.5: with protection on, mmu.c records the declared buffers */
         if (mmu_on) {
             r = (s32)mmu_ops->callv(a1, a2, a3);

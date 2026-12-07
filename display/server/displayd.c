@@ -1866,6 +1866,45 @@ static int req(struct umsg *m)
         }
         return 0;
     }
+    case DPY_CANVAS: {                  /* D57 12.5: a band of an AmigaOS window's canvas, copied, drawn as an image */
+        static struct bm cv;            /* the copy (chip RAM; grown to the largest band, outside the kept copies' budget) */
+        struct dpycanvas c;
+        if (!(w = win_get((int)a[0])) || w->cl != cl)
+            return -ENOENT;
+        if ((a[1] & 1) || peer(m, PEER_RD, a[1], DPYCANVAS_FIRST) < 0)
+            return -EFAULT;
+        memcpy(&c, (const void *)a[1], sizeof c);
+        if (c.size < DPYCANVAS_FIRST || c.depth < 1 || c.depth > 4 || c.x < 0 || c.y < 0 || !c.w || !c.h ||
+            c.x + c.w > w->iw || c.y + c.h > w->ih || c.bpr < (w->iw + 15) / 16 * 2 || (c.bpr & 1) || (c.data & 1) ||
+            (c.depth > 1 && c.pstride < (u32)c.bpr * w->ih))
+            return -EINVAL;
+        int x0 = c.x & ~15, x1 = (c.x + c.w + 15) & ~15;
+        u32 wb = (u32)(x1 - x0) / 8, need = wb * c.h * c.depth;
+        if (need > DPYCANVAS_BAND)
+            return -E2BIG;
+        for (int k = 0; k < c.depth; k++)
+            if (peer(m, PEER_RD, c.data + (u32)k * c.pstride + (u32)c.y * c.bpr, (u32)c.h * c.bpr) < 0)
+                return -EFAULT;
+        if (!cv.p || cv.w < x1 - x0 || cv.h < c.h || cv.depth != c.depth) {
+            int nw = x1 - x0 > (cv.depth == c.depth ? cv.w : 0) ? x1 - x0 : cv.w, nh = c.h > cv.h ? c.h : cv.h;
+            if ((u32)(nw / 8) * nh * c.depth > DPYCANVAS_BAND)
+                nw = x1 - x0, nh = c.h;
+            bm_free(&cv);
+            if (bm_alloc(&cv, nw, nh, c.depth) < 0)
+                return -ENOMEM;
+            chip_used -= cv.stride * cv.h;
+            cv.kept = 0;
+        }
+        blit_idle();                    /* (a blit of the last band may still read it) */
+        for (int k = 0; k < c.depth; k++)
+            for (int y = 0; y < c.h; y++)
+                memcpy(cv.p + (u32)y * cv.stride + (u32)k * cv.bpr,
+                       (const u8 *)c.data + (u32)k * c.pstride + (u32)(c.y + y) * c.bpr + (u32)x0 / 8, wb);
+        drag_hide();
+        win_canvas((int)(w - wins), &cv, c.x - x0, c.x, c.y, c.w, c.h);
+        drag_show();
+        return 0;
+    }
     case DPY_FONT: {                    /* a[0] 0: the desktop's font; any name: the 8 x 8 (the terminals') */
         struct dpyfont fi;
         font_info(a[0] ? 0 : DPYF_UI, &fi);

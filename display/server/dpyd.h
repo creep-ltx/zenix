@@ -134,6 +134,7 @@ void win_show(int slot, int show, int why);
 void win_focus(int slot);
 void win_title(int slot);
 void win_style(const struct dpystyle *s);
+void win_canvas(int s, struct bm *img, int sx, int dx, int dy, int w, int h);  /* D57: an image band at dx, dy */
 void win_draw(int slot, const u16 *o, u32 nwords, u32 *bad);    /* a DRAW batch */
 int win_at(int x, int y, int *part);   /* the window under a point (front first) and the part (0 inside, FP_*) */
 void win_redraw_all(void);

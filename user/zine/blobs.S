@@ -576,33 +576,8 @@ zb_putch:
     movem.l (%sp)+,%d2-%d7/%a2-%a6
     rts
 
-/* ---- the register-to-C stubs of the other functions ----
- * CF name, cfunc, n, r1..r4: the arguments pushed as C wants them (r1 first), the C function called; d2-d7/a2-a6 are
- * kept by C as exec's functions must keep them, d0 is the answer. */
-.macro CF name, fn, n, r1=%d0, r2=%d0, r3=%d0, r4=%d0, r5=%d0
-    .globl  \name
-\name:
-    .if \n >= 5
-    move.l  \r5,-(%sp)
-    .endif
-    .if \n >= 4
-    move.l  \r4,-(%sp)
-    .endif
-    .if \n >= 3
-    move.l  \r3,-(%sp)
-    .endif
-    .if \n >= 2
-    move.l  \r2,-(%sp)
-    .endif
-    .if \n >= 1
-    move.l  \r1,-(%sp)
-    .endif
-    jsr     \fn
-    .if \n
-    lea     4*\n(%sp),%sp
-    .endif
-    rts
-.endm
+/* ---- the register-to-C stubs of the other functions (CF: zcf.i) ---- */
+#include "zcf.i"
 /* CFS: as CF, then a task switch the call made due (it readied a task of higher priority) taken at once (16.16) */
 .macro CFS name, fn, n, r1=%d0, r2=%d0, r3=%d0, r4=%d0
     CF  \name\()_c, \fn, \n, \r1, \r2, \r3, \r4

@@ -1,0 +1,610 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* The guest runtime's exec (DESIGN D57, docs/d57-zine-guest.md 12.4): memory as MemHeaders over arenas from Zenix,
+ * the program's tasks as coroutines inside this one process (a user-mode swap, cooperative: a task gives the CPU away
+ * when it waits, or when it readies a task of higher priority), signals, ports, semaphores. An idle guest waits in
+ * evwait. Written from the RKRM's exec autodocs (behaviour) and the NDK's names and numbers. */
+#include "guest.h"
+
+/* ---- memory: arenas (12.4) ---- */
+#define NARENA 10                       /* of the process's 16 regions (NREG): the rest for the program's big blocks */
+static struct { u8 *base; u32 size; u8 own; } arena[NARENA + 6];
+struct zlist *zm_list;                  /* bmem.c's headers: ExecBase's MemList (guest.c sets it) */
+static u32 fast_step = 65536, chip_step = 32768;
+static int nofast;                      /* the machine has no fast RAM (the stock A1200): every arena is chip RAM */
+
+static struct zmh *header_add(u8 *mem, u32 size, u32 attrs, int own)
+{
+    struct zmh *h = (struct zmh *)mem;
+    u32 lo = ((u32)mem + sizeof *h + 7) & ~7u, hi = ((u32)mem + size) & ~7u;
+    zmemset(h, 0, sizeof *h);
+    h->node.type = NT_MEMORY;
+    h->node.pri = own ? -10 : 0;
+    h->attrs = (unsigned short)(attrs | MEMF_PUBLIC);
+    h->lower = lo;
+    h->upper = hi;
+    if (!own) {
+        struct zchunk *c = (struct zchunk *)lo;
+        c->next = 0;
+        c->bytes = hi - lo;
+        h->first = c;
+        h->free = hi - lo;
+    }
+    c_Enqueue(zm_list, &h->node);
+    return h;
+}
+
+/* one more region: attrs MEMF_CHIP or MEMF_FAST; own: one block of its own (size bytes usable, all of it taken) */
+static struct zmh *region(u32 size, u32 attrs, int own)
+{
+    int i;
+    for (i = 0; i < NARENA + 6 && arena[i].base; i++)
+        ;
+    if (i == NARENA + 6 || (!own && i >= NARENA))
+        return 0;
+    u32 n = size + sizeof(struct zmh) + 16;
+    u8 *m = (attrs & MEMF_CHIP) || nofast ? sys_memalloc_chip(n) : sys_memalloc(n);
+    if (!m)
+        return 0;
+    arena[i].base = m;
+    arena[i].size = n;
+    arena[i].own = (u8)own;
+    return header_add(m, n, (attrs & MEMF_CHIP) || nofast ? MEMF_CHIP | (nofast ? MEMF_FAST : 0) : MEMF_FAST, own);
+}
+
+int gx_mem_init(void)
+{
+    u32 mi[4];
+    nofast = sys_meminfo(mi) >= 0 && mi[3] == 0;     /* meminfo: chip total, chip free, fast total, fast free */
+    if (nofast)
+        fast_step = 32768;
+    return region(fast_step, MEMF_FAST, 0) ? 0 : -ENOMEM;
+}
+
+static u8 said_mem;
+zu32 zx_AllocMem(zu32 size, zu32 attrs)
+{
+    if (!size || size > 0x7FFFFFF0u)
+        return 0;
+    u32 r = zm_alloc(size, attrs);
+    if (r)
+        return r;
+    int chip = (attrs & MEMF_CHIP) != 0;
+    if (chip && (attrs & MEMF_FAST))
+        return 0;
+    u32 step = chip ? chip_step : fast_step;
+    if (size > step / 2) {              /* a big block: a region of its own */
+        struct zmh *h = region((size + 7) & ~7u, chip ? MEMF_CHIP : MEMF_FAST, 1);
+        if (!h) {
+            if (!said_mem++)
+                gx_say("no memory for %u bytes (%s)", size, chip ? "chip" : "any");
+            return 0;
+        }
+        h->free = 0;
+        if (attrs & MEMF_CLEAR)
+            zmemset((void *)h->lower, 0, (size + 7) & ~7u);
+        return h->lower;
+    }
+    if (!region(step, chip ? MEMF_CHIP : MEMF_FAST, 0)) {
+        if (!said_mem++)
+            gx_say("no memory for %u bytes (%s)", size, chip ? "chip" : "any");
+        return 0;
+    }
+    if (chip)
+        chip_step = chip_step < 262144 ? chip_step * 2 : chip_step;
+    else
+        fast_step = fast_step < 524288 ? fast_step * 2 : fast_step;
+    return zm_alloc(size, attrs);
+}
+
+void zx_FreeMem(zu32 p, zu32 size)
+{
+    if (!p || !size)
+        return;
+    struct zmh *h = zm_header_of(p & ~7u, 1);
+    if (h && h->node.pri == -10) {      /* a block's own region: given back to Zenix */
+        c_Remove(&h->node);
+        for (int i = 0; i < NARENA + 6; i++)
+            if (arena[i].base == (u8 *)h) {
+                arena[i].base = 0;
+                sys_memfree(h);
+            }
+        return;
+    }
+    if (zm_free(p, size) < 0) {
+        gx_say("FreeMem of %u bytes at %x, which it was never given", size, p);
+        c_Alert(AT_DeadEnd | AN_BadFreeAddr);
+    }
+}
+
+u32 gx_alloc(u32 size, u32 attrs) { return zx_AllocMem(size, attrs); }
+
+/* AvailMem(attributes d1): the arenas' free bytes and what Zenix's free memory would give (MEMF_LARGEST: the
+ * largest of both) */
+u32 g_AvailMem(u32 attrs)
+{
+    u32 mi[4] = { 0, 0, 0, 0 }, req = attrs & MEMF_REQ, a = 0, big = 0;
+    for (struct zmh *h = (struct zmh *)zm_list->head; h->node.succ; h = (struct zmh *)h->node.succ) {
+        if ((h->attrs & req) != req)
+            continue;
+        a += h->free;
+        for (struct zchunk *c = h->first; c; c = c->next)
+            big = c->bytes > big ? c->bytes : big;
+    }
+    sys_meminfo(mi);
+    u32 z = (attrs & MEMF_CHIP) || nofast ? mi[1] : (attrs & MEMF_FAST) ? mi[3] : mi[1] + mi[3];
+    if (attrs & MEMF_TOTAL)
+        return (attrs & MEMF_CHIP) || nofast ? mi[0] : (attrs & MEMF_FAST) ? mi[2] : mi[0] + mi[2];
+    if (attrs & MEMF_LARGEST)
+        return big > z ? big : z;
+    return a + z;
+}
+
+void c_Alert(zu32 code)
+{
+    gx_say("Alert %x (the program's memory is damaged or it gave back memory twice)", code);
+    sys_exit(3);
+}
+
+void *zmemset(void *d, int c, zu32 n) { return memset(d, c, n); }
+void *zmemcpy(void *d, const void *s, zu32 n) { memmove(d, s, n); return d; }
+
+/* ---- tasks (12.4) ---- */
+#define NTASK 16
+struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; };
+static struct gt tasks[NTASK];
+u8 gx_held;                             /* a switch due while Forbid or Disable held it (gstub.S's Permit, Enable) */
+#define THIS ((u8 *)EXEC(ZO_ExecBase_ThisTask))
+#define READY ((struct zlist *)(G.exec + ZO_ExecBase_TaskReady))
+#define WAITQ ((struct zlist *)(G.exec + ZO_ExecBase_TaskWait))
+#define TDN (*(s8 *)(G.exec + ZO_ExecBase_TDNestCnt))
+#define IDN (*(s8 *)(G.exec + ZO_ExecBase_IDNestCnt))
+
+static struct gt *gt_of(u8 *tc)
+{
+    for (int i = 0; i < NTASK; i++)
+        if (tasks[i].tc == tc)
+            return &tasks[i];
+    return 0;
+}
+
+/* to task n (already off the lists, state set): the running one's nest counts kept, n's taken (Wait breaks Forbid
+ * and Disable: the autodoc), its stack's guard checked */
+static void switch_to(u8 *n)
+{
+    u8 *cur = THIS;
+    if (n == cur)
+        return;
+    struct gt *a = gt_of(cur), *b = gt_of(n);
+    a->td = TDN, a->id = IDN;
+    EXEC(ZO_ExecBase_ThisTask) = (u32)n;
+    TDN = b->td, IDN = b->id;
+    P8(n, ZO_Task_tc_State) = TS_RUN;
+    if (b->stack && P32(b->stack, 0) != 0x5A475354u)    /* "ZGST" */
+        gx_die(P32(n, ZO_Node_ln_Name) ? (const char *)P32(n, ZO_Node_ln_Name) : "a task", "overflowed its stack");
+    gx_swap(&a->sp, b->sp);
+}
+
+static void fold_breaks(void)
+{
+    u32 b = gx_brk;
+    if (b) {
+        gx_brk = 0;
+        gx_wake(G.main, b);
+    }
+}
+
+/* the running task gives the CPU to the best ready one, waiting (idle) while none is ready; the running task must be
+ * on a list already (ready or waiting) */
+static void schedule(void)
+{
+    for (;;) {
+        fold_breaks();
+        u8 *n = (u8 *)c_RemHead(READY);
+        if (n) {
+            switch_to(n);
+            return;
+        }
+        gx_idle();
+    }
+}
+
+/* the running task makes way if a ready task is better, unless Forbid or Disable holds it (then gx_held) */
+void gx_resched(void)
+{
+    gx_held = 0;
+    struct znode *h = READY->head;
+    if (!h->succ || h->pri <= ((struct znode *)THIS)->pri)
+        return;
+    if (TDN >= 0 || IDN >= 0) {
+        gx_held = 1;
+        return;
+    }
+    P8(THIS, ZO_Task_tc_State) = TS_READY;
+    c_Enqueue(READY, (struct znode *)THIS);
+    schedule();
+}
+
+/* signals to a task without a switch: a waiting task whose wait they meet becomes ready */
+void gx_wake(u8 *t, u32 sigs)
+{
+    if (!t)
+        return;
+    P32(t, ZO_Task_tc_SigRecvd) |= sigs;
+    if (P8(t, ZO_Task_tc_State) == TS_WAIT && (P32(t, ZO_Task_tc_SigRecvd) & P32(t, ZO_Task_tc_SigWait))) {
+        c_Remove((struct znode *)t);
+        P8(t, ZO_Task_tc_State) = TS_READY;
+        c_Enqueue(READY, (struct znode *)t);
+    }
+}
+
+void c_Signal(u8 *t, u32 sigs)
+{
+    gx_wake(t, sigs);
+    gx_resched();
+}
+
+u32 c_Wait(u32 mask)
+{
+    u8 *t = THIS;
+    for (;;) {
+        fold_breaks();
+        u32 got = P32(t, ZO_Task_tc_SigRecvd) & mask;
+        if (got) {
+            P32(t, ZO_Task_tc_SigRecvd) &= ~got;
+            return got;
+        }
+        gx_flush_all();                 /* what the program drew is shown before it waits (12.5) */
+        P32(t, ZO_Task_tc_SigWait) = mask;
+        P8(t, ZO_Task_tc_State) = TS_WAIT;
+        c_AddTail(WAITQ, (struct znode *)t);
+        schedule();
+    }
+}
+
+u32 c_SetSignal(u32 nw, u32 mask)
+{
+    fold_breaks();
+    gx_pump();                          /* a program that polls (SetSignal(0, 0), CheckSignal) sees its input too */
+    u8 *t = THIS;
+    u32 old = P32(t, ZO_Task_tc_SigRecvd);
+    P32(t, ZO_Task_tc_SigRecvd) = (old & ~mask) | (nw & mask);
+    return old;
+}
+
+u32 c_AllocSignal(u32 n)
+{
+    s32 want = (s8)n;
+    u8 *t = THIS;
+    u32 alloc = P32(t, ZO_Task_tc_SigAlloc);
+    for (s32 i = want < 0 ? 31 : want; i >= (want < 0 ? 16 : want); i--)
+        if (!(alloc & (1u << i))) {
+            P32(t, ZO_Task_tc_SigAlloc) = alloc | 1u << i;
+            P32(t, ZO_Task_tc_SigRecvd) &= ~(1u << i);
+            return (u32)i;
+        }
+    return (u32)-1;
+}
+
+void c_FreeSignal(u32 n)
+{
+    if ((s32)n >= 16 && n < 32)
+        P32(THIS, ZO_Task_tc_SigAlloc) &= ~(1u << n);
+}
+
+u32 c_FindTask(const char *name)
+{
+    if (!name)
+        return (u32)THIS;
+    const char *me = (const char *)P32(THIS, ZO_Node_ln_Name);
+    if (me && !strcmp(me, name))
+        return (u32)THIS;
+    u32 r = c_FindName(READY, name);
+    return r ? r : c_FindName(WAITQ, name);
+}
+
+u32 g_SetTaskPri(u8 *t, s32 pri)
+{
+    s8 old = ((struct znode *)t)->pri;
+    ((struct znode *)t)->pri = (s8)pri;
+    if (P8(t, ZO_Task_tc_State) == TS_READY) {
+        c_Remove((struct znode *)t);
+        c_Enqueue(READY, (struct znode *)t);
+    }
+    gx_resched();
+    return (u32)(s32)old;
+}
+
+u32 g_SetSR(u32 nw, u32 mask)
+{
+    (void)nw, (void)mask;
+    u32 sr;
+    __asm__ volatile("move.w %%ccr,%0" : "=d"(sr));
+    return sr & 0x1F;
+}
+
+/* a task's record and its first stack: t the Task (or Process) the program made (0: one of size bytes is made here),
+ * its stack [lo, hi) the program's (stack 0) or made here; the first swap into it lands in gx_task_entry, which jumps
+ * to pc with finalpc as its return address */
+static u8 *task_add(u8 *t, u32 pc, u32 finalpc)
+{
+    struct gt *g = 0;
+    for (int i = 0; i < NTASK && !g; i++)
+        if (!tasks[i].tc)
+            g = &tasks[i];
+    if (!g) {
+        gx_say("more than %d tasks", NTASK);
+        return 0;
+    }
+    extern void gx_task_end(void);
+    u32 *sp = (u32 *)(P32(t, ZO_Task_tc_SPReg) & ~3u);
+    *--sp = finalpc ? finalpc : (u32)gx_task_end;
+    *--sp = pc;
+    *--sp = (u32)gx_task_entry;
+    for (int k = 0; k < 11; k++)
+        *--sp = 0;
+    zmemset(g, 0, sizeof *g);
+    g->tc = t;
+    g->sp = (u32)sp;
+    g->td = -1, g->id = -1;
+    if (P32(t, ZO_Task_tc_SPLower) && P32(t, ZO_Task_tc_SPLower) + 4 < (u32)sp) {
+        g->stack = P32(t, ZO_Task_tc_SPLower);
+        if (P32(g->stack, 0) != 0x5A475354u)
+            g->stack = 0;               /* the program's own stack: no guard of ours there */
+    }
+    zl_new((struct zlist *)(t + ZO_Task_tc_MemEntry), 10);
+    P8(t, ZO_Task_tc_State) = TS_READY;
+    c_Enqueue(READY, (struct znode *)t);
+    return t;
+}
+
+u8 *gx_task_new(u32 size, const char *name, s32 pri, u32 stack, u32 pc, u32 finalpc, u8 type)
+{
+    u8 *t = (u8 *)gx_alloc(size, MEMF_PUBLIC | MEMF_CLEAR);
+    u8 *s = (u8 *)gx_alloc(stack, MEMF_PUBLIC);
+    if (!t || !s) {
+        if (t)
+            zx_FreeMem((u32)t, size);
+        if (s)
+            zx_FreeMem((u32)s, stack);
+        return 0;
+    }
+    P32(s, 0) = 0x5A475354u;            /* the guard at its bottom */
+    P8(t, ZO_Node_ln_Type) = type;
+    P8(t, ZO_Node_ln_Pri) = (u8)pri;
+    P32(t, ZO_Node_ln_Name) = (u32)name;
+    P32(t, ZO_Task_tc_SPLower) = (u32)s;
+    P32(t, ZO_Task_tc_SPUpper) = (u32)s + stack;
+    P32(t, ZO_Task_tc_SPReg) = (u32)s + stack;
+    P32(t, ZO_Task_tc_SigAlloc) = 0xFFFF;
+    if (!pc) {                          /* the main task: its record only (gx_run enters it) */
+        struct gt *g = &tasks[0];
+        g->tc = t, g->stack = (u32)s, g->stacksize = stack, g->own = 1, g->td = -1, g->id = -1;
+        zl_new((struct zlist *)(t + ZO_Task_tc_MemEntry), 10);
+        P8(t, ZO_Task_tc_State) = TS_RUN;
+        EXEC(ZO_ExecBase_ThisTask) = (u32)t;
+        return t;
+    }
+    if (!task_add(t, pc, finalpc))
+        return 0;
+    struct gt *g = gt_of(t);
+    g->stack = (u32)s, g->stacksize = stack, g->own = 1;
+    return t;
+}
+
+/* AddTask(task a1, initialPC a2, finalPC a3): the program's Task with its stack in tc_SPReg */
+u32 g_AddTask(u8 *t, u32 pc, u32 finalpc)
+{
+    if (!t || !task_add(t, pc, finalpc))
+        return 0;
+    gx_resched();
+    return (u32)t;
+}
+
+/* a task ends (RemTask, its code returned, Exit in a process that is not the main one): off every list, its memory
+ * (the stack we made, its tc_MemEntry lists) freed, the CPU to another. The main task's end ends the guest. */
+void gx_task_done(u32 rc)
+{
+    u8 *t = THIS;
+    if (t == G.main)
+        gx_exit(rc);
+    struct gt *g = gt_of(t);
+    P8(t, ZO_Task_tc_State) = TS_REMOVED;
+    struct zlist *me = (struct zlist *)(t + ZO_Task_tc_MemEntry);
+    for (u8 *ml; (ml = (u8 *)c_RemHead(me));) {     /* MemList: 14 node, 2 count, then {addr, length} */
+        u32 n = P16(ml, 14);
+        for (u32 k = 0; k < n && k < 64; k++)
+            zx_FreeMem(P32(ml, 16 + 8 * k), P32(ml, 20 + 8 * k));
+    }
+    u32 stk = g && g->own ? g->stack : 0, ss = g ? g->stacksize : 0;
+    if (g)
+        g->tc = 0;
+    /* the stack this code runs on is freed only after the switch away: the next task to start reuses no arena
+     * memory before its first swap, and nothing allocates between the free and the swap */
+    u8 *n;
+    for (;;) {
+        fold_breaks();
+        if ((n = (u8 *)c_RemHead(READY)))
+            break;
+        gx_idle();
+    }
+    if (stk)
+        zx_FreeMem(stk, ss);
+    struct gt *b = gt_of(n);
+    EXEC(ZO_ExecBase_ThisTask) = (u32)n;
+    TDN = b->td, IDN = b->id;
+    P8(n, ZO_Task_tc_State) = TS_RUN;
+    u32 dummy;
+    gx_swap(&dummy, b->sp);
+    for (;;)
+        ;
+}
+
+void g_RemTask(u8 *t)
+{
+    if (!t || t == THIS)
+        gx_task_done(0);
+    struct gt *g = gt_of(t);
+    if (!g)
+        return;
+    c_Remove((struct znode *)t);
+    P8(t, ZO_Task_tc_State) = TS_REMOVED;
+    if (g->own)
+        zx_FreeMem(g->stack, g->stacksize);
+    g->tc = 0;
+}
+
+/* ---- the idle wait (12.4): the display's events and Delay's sleepers until a task is ready ---- */
+void gx_sleeper(u8 *t, u32 at)
+{
+    struct gt *g = gt_of(t);
+    if (g)
+        g->wake = at ? at : 1;
+}
+
+void gx_idle(void)
+{
+    for (;;) {
+        gx_pump();
+        u32 now = gx_now(), soon = 0;
+        for (int i = 0; i < NTASK; i++) {
+            struct gt *g = &tasks[i];
+            if (!g->tc || !g->wake)
+                continue;
+            if ((s32)(now - g->wake) >= 0) {
+                g->wake = 0;
+                gx_wake(g->tc, SIGF_SINGLE);
+            } else if (!soon || (s32)(g->wake - soon) < 0)
+                soon = g->wake;
+        }
+        fold_breaks();
+        if (READY->head->succ)
+            return;
+        /* at most 20 ticks: a Ctrl-C that came between the look above and the wait is seen within 0.2 s (a signal
+         * that arrives during the wait ends it at once, -EINTR) */
+        s32 ticks = soon ? (s32)(soon - now) : 20;
+        if (ticks > 20)
+            ticks = 20;
+        struct pollfd pf = { gx_dpy_port(), POLLPORT | POLLRDBAND, 0 };
+        sys_evwait(&pf, pf.fd >= 0 ? 1 : 0, ticks);
+    }
+}
+
+/* ---- ports (12.4): PA_SIGNAL and PA_IGNORE; a soft interrupt port is taken as PA_IGNORE ---- */
+void gx_port_init(u8 *p, u8 *task, u32 sig)
+{
+    P8(p, ZO_Node_ln_Type) = NT_MSGPORT;
+    P8(p, ZO_MsgPort_mp_Flags) = 0;
+    P8(p, ZO_MsgPort_mp_SigBit) = (u8)sig;
+    P32(p, ZO_MsgPort_mp_SigTask) = (u32)task;
+    zl_new((struct zlist *)(p + ZO_MsgPort_mp_MsgList), NT_MESSAGE);
+}
+
+void c_PutMsg(u8 *p, u8 *m)
+{
+    P8(m, ZO_Node_ln_Type) = NT_MESSAGE;
+    c_AddTail((struct zlist *)(p + ZO_MsgPort_mp_MsgList), (struct znode *)m);
+    if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 0)
+        c_Signal((u8 *)P32(p, ZO_MsgPort_mp_SigTask), 1u << (P8(p, ZO_MsgPort_mp_SigBit) & 31));
+}
+
+u32 c_GetMsg(u8 *p)
+{
+    struct zlist *l = (struct zlist *)(p + ZO_MsgPort_mp_MsgList);
+    if (!l->head->succ) {
+        fold_breaks();
+        gx_pump();                      /* a program that polls its window's port gets its input (3.2) */
+    }
+    return c_RemHead(l);
+}
+
+void c_ReplyMsg(u8 *m)
+{
+    if (!m || gx_imsg_reply(m))
+        return;
+    u8 *rp = (u8 *)P32(m, ZO_Message_mn_ReplyPort);
+    if (!rp) {
+        P8(m, ZO_Node_ln_Type) = NT_FREEMSG;
+        return;
+    }
+    c_PutMsg(rp, m);
+    P8(m, ZO_Node_ln_Type) = NT_REPLYMSG;
+}
+
+u32 c_WaitPort(u8 *p)
+{
+    struct zlist *l = (struct zlist *)(p + ZO_MsgPort_mp_MsgList);
+    while (!l->head->succ) {
+        gx_pump();
+        if (l->head->succ)
+            break;
+        c_Wait(1u << (P8(p, ZO_MsgPort_mp_SigBit) & 31));
+    }
+    return (u32)l->head;
+}
+
+u32 c_CreateMsgPort(void)
+{
+    u8 *p = (u8 *)gx_alloc(ZO_MsgPort_SIZEOF, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!p)
+        return 0;
+    u32 s = c_AllocSignal((u32)-1);
+    if (s == (u32)-1) {
+        zx_FreeMem((u32)p, ZO_MsgPort_SIZEOF);
+        return 0;
+    }
+    gx_port_init(p, THIS, s);
+    return (u32)p;
+}
+
+void c_DeleteMsgPort(u8 *p)
+{
+    if (!p)
+        return;
+    c_FreeSignal(P8(p, ZO_MsgPort_mp_SigBit));
+    zx_FreeMem((u32)p, ZO_MsgPort_SIZEOF);
+}
+
+#define PORTS ((struct zlist *)(G.exec + ZO_ExecBase_PortList))
+void g_AddPort(u8 *p)
+{
+    zl_new((struct zlist *)(p + ZO_MsgPort_mp_MsgList), NT_MESSAGE);
+    P8(p, ZO_Node_ln_Type) = NT_MSGPORT;
+    c_Enqueue(PORTS, (struct znode *)p);
+}
+void g_RemPort(u8 *p) { if (p) c_Remove((struct znode *)p); }
+u32 g_FindPort(const char *n) { return n ? c_FindName(PORTS, n) : 0; }
+
+/* ---- semaphores: one owner (nested), others wait their turn (exclusive only in this milestone) ---- */
+#define SS_NestCount 14
+#define SS_Owner 40
+#define SS_QueueCount 44
+void g_InitSemaphore(u8 *s)
+{
+    zmemset(s, 0, ZO_SignalSemaphore_SIZEOF);
+    P8(s, ZO_Node_ln_Type) = 15;        /* NT_SIGNALSEM */
+    P16(s, SS_QueueCount) = 0xFFFF;
+}
+u32 g_AttemptSemaphore(u8 *s)
+{
+    if (P32(s, SS_Owner) && P32(s, SS_Owner) != (u32)THIS)
+        return 0;
+    P32(s, SS_Owner) = (u32)THIS;
+    P16(s, SS_NestCount)++;
+    return 1;
+}
+void g_ObtainSemaphore(u8 *s)
+{
+    while (!g_AttemptSemaphore(s)) {    /* the owner runs on when this task waits a moment */
+        gx_sleeper(THIS, gx_now() + 1);
+        c_Wait(SIGF_SINGLE);
+    }
+}
+void g_ReleaseSemaphore(u8 *s)
+{
+    if (P32(s, SS_Owner) == (u32)THIS && P16(s, SS_NestCount) && !--P16(s, SS_NestCount))
+        P32(s, SS_Owner) = 0;
+}
+
+/* ---- caches: after code was written (a loaded program, a library), the kernel flushes them (12.3, GUEST_CACHE) ---- */
+void g_CacheClearU(void) { sys3(103, 2, 0, 0); }
+u32 g_CacheControl(u32 bits, u32 mask) { (void)bits, (void)mask; sys3(103, 2, 0, 0); return 0; }

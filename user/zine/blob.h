@@ -56,40 +56,7 @@ typedef int16_t s16;
 enum { CIA_PRA, CIA_PRB, CIA_DDRA, CIA_DDRB, CIA_TALO, CIA_TAHI, CIA_TBLO, CIA_TBHI, CIA_TODLO, CIA_TODMID, CIA_TODHI,
        CIA_UNUSED, CIA_SDR, CIA_ICR, CIA_CRA, CIA_CRB };
 
-/* exec/memory.h */
-#define MEMF_PUBLIC   (1u << 0)
-#define MEMF_CHIP     (1u << 1)
-#define MEMF_FAST     (1u << 2)
-#define MEMF_LOCAL    (1u << 8)
-#define MEMF_24BITDMA (1u << 9)
-#define MEMF_KICK     (1u << 10)
-#define MEMF_CLEAR    (1u << 16)
-#define MEMF_LARGEST  (1u << 17)
-#define MEMF_REVERSE  (1u << 18)
-#define MEMF_TOTAL    (1u << 19)
-#define MEMF_REQ      (MEMF_PUBLIC | MEMF_CHIP | MEMF_FAST | MEMF_LOCAL | MEMF_24BITDMA | MEMF_KICK)
-#define AT_DeadEnd    0x80000000u
-#define AN_FreeTwice  0x01000009u
-#define AN_BadFreeAddr 0x0100000Fu
-/* exec/nodes.h */
-#define NT_TASK      1
-#define NT_MESSAGE   5
-#define NT_INTERRUPT 2
-#define NT_MSGPORT   4
-#define NT_LIBRARY   9
-#define NT_MEMORY    10
-#define NT_RESOURCE  8
-#define NT_PROCESS   13
-
-/* exec's structures (exec/nodes.h, lists.h, memory.h, libraries.h, interrupts.h): gcc lays them out for the 68k as
- * the Amiga's compilers do (longs on even addresses), checked against amigaofs.h's offsets */
-struct znode { struct znode *succ, *pred; u8 type; s8 pri; char *name; };
-struct zlist { struct znode *head, *tail, *tailpred; u8 type, pad; };
-struct zchunk { struct zchunk *next; u32 bytes; };
-struct zmh { struct znode node; u16 attrs; struct zchunk *first; u32 lower, upper, free; };
-struct zlib { struct znode node; u8 flags, pad; u16 negsize, possize, version, revision; char *idstring; u32 sum;
-              u16 opencnt; };
-struct zint { struct znode node; u32 data, code; };
+#include "bshare.h"               /* exec's structures and the shared parts (D57 12.2) */
 struct ziv { u32 data, code; struct znode *node; };
 
 /* where things are: ExecBase in the low page (chip RAM: 0x400-0xFFF is ZINE's; 9.3's capture code is not built, the

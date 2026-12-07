@@ -116,6 +116,7 @@ esac
 # ZINE (DESIGN D29): its blob, the small AmigaOS /bin/zine loads (only on images with /bin/zine), and on test images
 # the null blob and the test programs (AmigaOS hunk executables written for the purpose) in /tests/zine
 if [ -f "$B/zine.blob" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine" && cp "$B/zine.blob" "$T/lib/zine/"; fi
+if [ -f "$B/guest.zx" ] && [ -f "$T/bin/zine" ]; then mkdir -p "$T/lib/zine" && cp "$B/guest.zx" "$T/lib/zine/guest" && chmod 755 "$T/lib/zine/guest"; fi   # D57: guest mode
 # and its CPU support packages (d29 16.14: Motorola's 68060 and 68040 packages, their notice with them); not on the
 # demo floppies, whose root is a RAM disk on every machine (102 KB more for the 68040/060 alone; zup adds them)
 if [ -z "$DEMO" ] && [ -f "$B/sp060" ] && [ -f "$B/sp040" ] && [ -f "$T/bin/zine" ]; then
@@ -123,7 +124,7 @@ if [ -z "$DEMO" ] && [ -f "$B/sp060" ] && [ -f "$B/sp040" ] && [ -f "$T/bin/zine
     [ -z "$NOMAN" ] && lic user/zine/msp/060/README m68060sp && lic user/zine/msp/040/README m68040fpsp
 fi
 if [ -z "$NOTESTS" ] && [ -f "$B/zine-null.blob" ] && [ -d "$B/zinetests" ]; then
-    mkdir -p "$T/tests/zine" && cp "$B/zine-null.blob" "$T/tests/zine/null.blob" && { [ ! -f "$B/zine-trace.blob" ] || cp "$B/zine-trace.blob" "$T/tests/zine/trace.blob"; } && cp "$B"/zinetests/z[a-z]* "$T/tests/zine/"
+    mkdir -p "$T/tests/zine" && cp "$B/zine-null.blob" "$T/tests/zine/null.blob" && { [ ! -f "$B/zine-trace.blob" ] || cp "$B/zine-trace.blob" "$T/tests/zine/trace.blob"; } && cp "$B"/zinetests/z[a-z]* "$T/tests/zine/" && { ! ls "$B"/zinetests/g[a-z]* >/dev/null 2>&1 || cp $(ls "$B"/zinetests/g[a-z]* | grep -v '\.o$') "$T/tests/zine/"; }
     rm -f "$T"/tests/zine/*.o
     cp "$(dirname "$0")/tests/zine/null20" "$(dirname "$0")/tests/zine/zfix16" "$(dirname "$0")/tests/zine/zfix17" "$(dirname "$0")/tests/zine/zprep17" "$T/tests/zine/"
     cp "$B/zinetests/zexit" "$T/tests/zine/zexit-with-a-name-longer-than-31-bytes"   # the name in full (2026-10-31)

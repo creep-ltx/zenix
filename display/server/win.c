@@ -27,7 +27,10 @@ static u16 next_id = 1;
 static void lift_end(void);
 
 /* ---- geometry ---- */
-static int framed(const struct win *w) { return w->kind != WK_BAR && w->kind != WK_DESKTOP; }
+/* managed: placed and kept on the screen as a normal window; framed: also drawn with the manager's frame (D57: a
+ * WK_GUEST window is managed but draws its own Amiga frame) */
+static int managed(const struct win *w) { return w->kind != WK_BAR && w->kind != WK_DESKTOP; }
+static int framed(const struct win *w) { return managed(w) && w->kind != WK_GUEST; }
 static int bl(const struct win *w) { return framed(w) ? style.left : 0; }
 static int br(const struct win *w) { return framed(w) ? style.right : 0; }
 static int bt(const struct win *w) { return framed(w) ? style.top : 0; }
@@ -425,7 +428,7 @@ static void edges(int *top, int *bot)
 }
 static void onscreen(const struct win *w, int iw, int ih, int *x, int *y)
 {
-    if (!framed(w))
+    if (!managed(w))
         return;
     int top, bot;
     edges(&top, &bot);
@@ -441,7 +444,7 @@ static void reclamp(void)
 {
     for (int i = 0; i < NWIN; i++) {
         struct win *w = &wins[i];
-        if (!w->id || !w->placed || !framed(w) || w->lifted || dragging == i + 1)
+        if (!w->id || !w->placed || !managed(w) || w->lifted || dragging == i + 1)
             continue;
         int x = w->fx, y = w->fy;
         onscreen(w, w->iw, w->ih, &x, &y);
@@ -463,7 +466,7 @@ int win_new(int cl, const struct dpywin *d)
         if (!wins[i].id) { s = i; break; }
     if (s < 0)
         return -ENOSPC;
-    if (d->kind > WK_DESKTOP)
+    if (d->kind > WK_GUEST)
         return -EINVAL;
     struct win *w = &wins[s];
     memset(w, 0, sizeof *w);
@@ -644,7 +647,7 @@ void win_style(const struct dpystyle *st)
     style = *st;
     for (int i = 0; i < NWIN; i++) {
         bm_free(&wins[i].back);
-        if (wins[i].id && framed(&wins[i]) && !wins[i].lifted && dragging != i + 1) {
+        if (wins[i].id && managed(&wins[i]) && !wins[i].lifted && dragging != i + 1) {
             int x = wins[i].fx, y = wins[i].fy;    /* new borders: still on the screen (all is painted again) */
             onscreen(&wins[i], wins[i].iw, wins[i].ih, &x, &y);
             wins[i].fx = (s16)x;
@@ -670,7 +673,7 @@ void win_screen(void)
         if (w->kind == WK_DESKTOP) {
             iw = scr.w;
             ih = scr.h;
-        } else if (framed(w) && bt(w) + ih + bb(w) > bot - top) {
+        } else if (managed(w) && bt(w) + ih + bb(w) > bot - top) {
             ih = clampsz(bot - top - bt(w) - bb(w), w->minh, 0, w->steph, w->steph ? w->ih % w->steph : 0);
         } else if (ih > scr.h)
             ih = scr.h;
@@ -679,7 +682,7 @@ void win_screen(void)
             w->ih = (u16)ih;
             ev_win(i, EV_RESIZE, 0, 0, 0, 0, iw, ih);
         }
-        if (framed(w) && !w->lifted) {
+        if (managed(w) && !w->lifted) {
             int x = w->fx, y = w->fy;
             onscreen(w, w->iw, w->ih, &x, &y);
             w->fx = (s16)x;
@@ -795,6 +798,21 @@ static void d_image(struct bm *b, const struct rect *c, int unused, int inback, 
 }
 
 static int s16ok(int v) { return v >= -2048 && v <= 4095; }
+
+/* D57 (docs/d57-zine-guest.md 12.5): a band of an AmigaOS window's canvas, copied into img by DPY_CANVAS, drawn at
+ * dx, dy of the inside as O_IMAGE draws an image (the visible parts and the kept copy); the program's clip not used */
+void win_canvas(int s, struct bm *img, int sx, int dx, int dy, int w, int h)
+{
+    struct win *wn = &wins[s];
+    dr_slot = s;
+    win_inside(wn, &dr_in);
+    struct rect keep = wn->clip;
+    wn->clip.x1 = 0;
+    struct imgarg ia = { img, 0, sx, 0, dx, dy };
+    struct rect r = { (s16)dx, (s16)dy, (s16)(dx + w), (s16)(dy + h) };
+    each(&r, d_image, 0, &ia);
+    wn->clip = keep;
+}
 
 void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
 {

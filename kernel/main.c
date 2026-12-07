@@ -97,6 +97,7 @@ static int panic_printing, panic_noscreen;
 static void panic_begin(void)
 {
     ints_off();
+    guest_reset4();                     /* D57: no guest's ExecBase at address 4 for the reset that follows */
     serdev_drop();                      /* the panic text goes on the wire also while a program has /dev/ttyS0 (A10) */
     klog_set_reason(KLOG_END_PANIC);
     card_panic_begin();                 /* D65: a card shows the consoles' picture, its blitter reset (once; a panic
@@ -153,6 +154,10 @@ void exc_c(u32 *rb)
         /* user-mode fault: kill just this process, free what it owned (an overflowed stack is the likely cause, and
          * then says so first) */
         int bad = stack_bad(current, (u32)rb, get_usp());
+        /* D57 K2: a guest's privileged or missing instruction to its own handler (zdb keeps its breakpoints, the
+         * ILLEGAL word, and the trace) */
+        if (__builtin_expect(current->g4 != 0, 0) && !bad && guest_fault(rb, vec | (u32)fmt << 16))
+            return;
         if (bad != STK_KERNEL && ((current->dbgf & DBGF_TRACED) || vec == 9) && dbg_exc_r(rb, vec, pc, faddr))
             return;                     /* D54: a step, a breakpoint (a fault is held first, then ends below); D68:
                                          * the part's, or a stray trace bit cleared (dbg.c) */

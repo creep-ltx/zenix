@@ -244,7 +244,8 @@ int stack_bad(const struct proc *p, u32 ksp, u32 usp)
 {
     if (!guard_ok(p->kstk) || ksp < p->kstk + GUARD_BYTES || ksp > p->ktop)
         return STK_KERNEL;
-    if (p->ustk && (!guard_ok(p->ustk) || (usp && (usp < p->ustk + GUARD_BYTES || usp > p->base + p->span))))
+    if (p->ustk && (!guard_ok(p->ustk) || (usp && (usp < p->ustk + GUARD_BYTES || usp > p->base + p->span) &&
+                                            !guest_stack(p, usp))))
         return STK_USER;
     return 0;
 }
@@ -877,8 +878,17 @@ void schedule(void)
             kprintf("\n[kernel] pid %d (%s): saved kernel stack pointer %p outside its stack\n", n->pid, n->name, n->ksp);
             panic("a saved kernel stack pointer is outside its stack");
         }
-        if (n->ustk && !n->killed && (n->usp < n->ustk + GUARD_BYTES || n->usp > n->base + n->span))
+        if (n->ustk && !n->killed && (n->usp < n->ustk + GUARD_BYTES || n->usp > n->base + n->span) &&
+            !guest_stack(n, n->usp))      /* (D57: a guest's tasks run on stacks in its regions) */
             stack_fail(n, STK_USER);
+        if (__builtin_expect(old->fpu != 0, 0))
+            gfpu_save(old->fpu);        /* D57 K3: a guest's FPU kept, the FPU reset for whoever comes next */
+        if (__builtin_expect(n->fpu != 0, 0))
+            gfpu_restore(n->fpu);
+        if (__builtin_expect(n->g4 != 0, 0))
+            guest_put4(n->g4);          /* D57 K1: its ExecBase at address 4 */
+        else if (__builtin_expect(old->g4 != 0, 0))
+            guest_put4(0);              /* never left there for a reset to find (12.3) */
         current = n;
         mmu_switch(n);                  /* D41: its view in, or every access let through for a system process */
         switch_to(old, n);
@@ -1012,6 +1022,12 @@ void proc_exit(int code)
         p->alarm_on = 0;
         ntimer--;
     }
+    if (p->fpu) {                       /* D57 K3: its FP registers out of the FPU, its area freed (no switch saves
+                                         * into it any more) */
+        gfpu_reset();
+        kfree(p->fpu);
+        p->fpu = 0;
+    }
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;
     cwd_drop(p->cwd);                   /* OS-6: a zombie's working directory is "/" (umount's busy check) */
@@ -1128,3 +1144,72 @@ void proc_reap_orphans(void)
             }
         }
 }
+
+/* ---- D57 (docs/d57-zine-guest.md 12.3): ZINE's guest mode, its kernel part ---- */
+/* usp lies in one of the guest's regions (its tasks' stacks): stack_bad accepts it */
+int guest_stack(const struct proc *p, u32 usp)
+{
+    if (!p->g4)
+        return 0;
+    for (int i = 0; i < NREG; i++)
+        if (p->reg[i].base && usp > p->reg[i].base + 16 && usp <= p->reg[i].base + p->reg[i].size)
+            return 1;
+    return 0;
+}
+
+/* before a reset the kernel makes: no guest's ExecBase at address 4 (a guest could have made it one the ROM
+ * believes: its ColdCapture would run in supervisor mode) */
+void guest_reset4(void)
+{
+    for (int i = 1; i < NPROC; i++)
+        if (procs[i].g4) {
+            guest_put4(0);
+            return;
+        }
+}
+
+#pragma GCC push_options
+#pragma GCC optimize("Os")              /* cold: once a guest */
+long cpu_pcr(void);                     /* start.S: the 68060's PCR, -1 without one */
+long guest_call(u32 op, u32 a, u32 b)
+{
+    struct proc *c = current;
+    (void)b;
+    if (op == GUEST_CACHE) {
+        cache_flush_code();
+        return 0;
+    }
+    if (op != GUEST_ON || c->g4 || !a || (a & 1) || !user_ok_wr(c, a, 616))
+        return -EINVAL;
+    if (*(const u32 *)(a + 38) == ~a)   /* ChkBase: a valid ExecBase is refused */
+        return -EINVAL;
+    if (mmu_on && MMU_PG != 4096)
+        return -EINVAL;                 /* 8 KB pages (a test variant): page 0 would show bootinfo at 0x1000 */
+    u32 attn = BOOTINFO_K->attn;
+    if ((attn & 0x80) && !(attn & 0x70) && (u32)cpu_pcr() >> 16 == 0x0430) {
+        gfpu_on060();                   /* a full 68060 (not EC, LC) whose FPU AmigaOS left off without its
+                                         * 68060.library: on, and said in the guest's AttnFlags (AFF_FPU40) */
+        attn |= 0x40;
+    }
+    if (attn & 0x70) {                  /* AFF_68881, AFF_68882, AFF_FPU40: K3 */
+        u8 *f = kmalloc(GFPU_BYTES);
+        if (!f)
+            return -ENOMEM;
+        memset(f, 0, GFPU_BYTES);
+        gfpu_060 = (attn & 0x80) != 0;
+        c->fpu = f;
+    }
+    if (mmu_grant(c, 0, MMU_PG, G_RO) < 0) {    /* K1 under D60: page 0, read only */
+        kfree(c->fpu);
+        c->fpu = 0;
+        return -ENOMEM;
+    }
+    u16 s = irq_save();
+    c->g4 = a;
+    guest_put4(a);
+    if (c->fpu)
+        gfpu_restore(c->fpu);           /* (a null frame: a clean FPU) */
+    irq_restore(s);
+    return (long)attn;
+}
+#pragma GCC pop_options

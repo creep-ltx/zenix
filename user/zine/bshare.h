@@ -1,0 +1,109 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#pragma once
+/* The parts of ZINE's small AmigaOS built twice (DESIGN D57, docs/d57-zine-guest.md 12.2): into the take-over blob
+ * (supervisor mode, the machine taken over) and into the guest runtime /lib/zine/guest (an ordinary user process).
+ * Plain C over exec's own structures, no hardware and no session: bcore.c (lists, RawDoFmt), bmem.c (MemHeaders,
+ * pools), bdraw.c (RastPort drawing by the CPU, topaz 8). Types are zcore.h's, so the guest's files may include libz
+ * (whose u32 is another type of the same size) beside this header. Each build provides the few calls listed at the
+ * end. Written from the public interface documents only (the RKRM, the NDK 3.2's names and numbers). */
+#include "zcore.h"
+#include "amigaofs.h"
+
+/* exec's structures (exec/nodes.h, lists.h, memory.h, libraries.h, interrupts.h) as the Amiga's compilers lay them out */
+struct znode { struct znode *succ, *pred; zu8 type; int8_t pri; char *name; };
+struct zlist { struct znode *head, *tail, *tailpred; zu8 type, pad; };
+struct zchunk { struct zchunk *next; zu32 bytes; };
+struct zmh { struct znode node; zu16 attrs; struct zchunk *first; zu32 lower, upper, free; };
+struct zlib { struct znode node; zu8 flags, pad; zu16 negsize, possize, version, revision; char *idstring; zu32 sum;
+              zu16 opencnt; };
+struct zint { struct znode node; zu32 data, code; };
+
+/* exec/memory.h */
+#define MEMF_PUBLIC   (1u << 0)
+#define MEMF_CHIP     (1u << 1)
+#define MEMF_FAST     (1u << 2)
+#define MEMF_LOCAL    (1u << 8)
+#define MEMF_24BITDMA (1u << 9)
+#define MEMF_KICK     (1u << 10)
+#define MEMF_CLEAR    (1u << 16)
+#define MEMF_LARGEST  (1u << 17)
+#define MEMF_REVERSE  (1u << 18)
+#define MEMF_TOTAL    (1u << 19)
+#define MEMF_REQ      (MEMF_PUBLIC | MEMF_CHIP | MEMF_FAST | MEMF_LOCAL | MEMF_24BITDMA | MEMF_KICK)
+#define AT_DeadEnd    0x80000000u
+#define AN_FreeTwice  0x01000009u
+#define AN_BadFreeAddr 0x0100000Fu
+/* exec/nodes.h */
+#define NT_TASK      1
+#define NT_INTERRUPT 2
+#define NT_DEVICE    3
+#define NT_MSGPORT   4
+#define NT_MESSAGE   5
+#define NT_FREEMSG   6
+#define NT_REPLYMSG  7
+#define NT_RESOURCE  8
+#define NT_LIBRARY   9
+#define NT_MEMORY    10
+#define NT_FONT      12
+#define NT_PROCESS   13
+
+/* bcore.c: exec's lists, RawDoFmt */
+void zl_new(struct zlist *l, zu8 type);
+void c_AddHead(struct zlist *l, struct znode *n);
+void c_AddTail(struct zlist *l, struct znode *n);
+void c_Insert(struct zlist *l, struct znode *n, struct znode *after);
+void c_Remove(struct znode *n);
+zu32 c_RemHead(struct zlist *l);
+zu32 c_RemTail(struct zlist *l);
+void c_Enqueue(struct zlist *l, struct znode *n);
+zu32 c_FindName(struct zlist *l, const char *name);
+zu32 c_RawDoFmt(const char *f, const zu8 *data, zu32 proc, zu32 a3);
+/* RawDoFmt's formatting alone: each character to put(u, c); the data after the last argument used */
+typedef void (*zput)(void *u, zu32 c);
+const zu8 *zl_fmt(const char *f, const zu8 *d, zput put, void *u);
+
+/* bmem.c: exec's memory over the MemHeaders on zm_list (the build sets it: ExecBase's MemList) */
+extern struct zlist *zm_list;
+zu32 zm_alloc(zu32 size, zu32 attrs);           /* first fit in the headers whose attributes match; 0 if none */
+int zm_free(zu32 p, zu32 size);                 /* 0, or -1: in no header (the caller says so); AN_FreeTwice alerts */
+struct zmh *zm_header_of(zu32 p, zu32 n);
+zu32 c_Allocate(struct zmh *h, zu32 size);
+void c_Deallocate(struct zmh *h, zu32 p, zu32 size);
+zu32 c_TypeOfMem(zu32 a);
+zu32 c_AllocVec(zu32 size, zu32 attrs);
+void c_FreeVec(zu32 p);
+void c_CopyMem(zu32 s, zu32 d, zu32 n);
+zu32 c_CreatePool(zu32 req, zu32 puddle, zu32 thresh);
+zu32 c_AllocPooled(zu32 pool, zu32 size);
+void c_FreePooled(zu32 pool, zu32 mem, zu32 size);
+void c_DeletePool(zu32 pool);
+
+/* bdraw.c: graphics' drawing by the CPU into a RastPort's BitMap (the RastPort's Mask, FgPen, BgPen, DrawMode),
+ * clipped to the BitMap */
+extern zu8 *zd_topaz;                           /* topaz 8, the TextFont zd_topaz_make built */
+#define ZD_TOPAZ_BYTES (ZO_TextFont_SIZEOF + 96 * 4 + 8 * 96)
+zu8 *zd_topaz_make(zu8 *mem);                   /* topaz 8 into ZD_TOPAZ_BYTES at mem (Zenix's console glyphs, zfont.h) */
+zu32 c_TextLength(zu8 *rp, const char *s, zu32 n);
+void c_Move(zu8 *rp, zu32 x, zu32 y);
+void c_SetAPen(zu8 *rp, zu32 p);
+void c_SetBPen(zu8 *rp, zu32 p);
+void c_SetDrMd(zu8 *rp, zu32 m);
+zu32 c_Text(zu8 *rp, const zu8 *s, zu32 n);
+void c_RectFill(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+void c_SetRast(zu8 *rp, zu32 pen);
+void c_SetFont(zu8 *rp, zu8 *tf);
+void c_AskFont(zu8 *rp, zu8 *ta);
+void c_CloseFont(zu8 *tf);
+void c_Draw(zu8 *rp, int32_t x, int32_t y);
+void c_PolyDraw(zu8 *rp, int32_t n, const int16_t *xy);
+int32_t c_WritePixel(zu8 *rp, int32_t x, int32_t y);
+int32_t c_ReadPixel(zu8 *rp, int32_t x, int32_t y);
+void zd_line(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, zu8 pen, zu8 mode);
+
+/* what each build provides */
+zu32 zb_putch(zu32 proc, zu32 *a3, zu32 c);     /* RawDoFmt's PutChProc called with d0 = c, a3 */
+void c_Alert(zu32 code);
+zu32 zx_AllocMem(zu32 size, zu32 attrs);
+void zx_FreeMem(zu32 p, zu32 size);
+void *zmemset(void *d, int c, zu32 n);
+void *zmemcpy(void *d, const void *s, zu32 n);

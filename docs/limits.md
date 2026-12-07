@@ -178,6 +178,19 @@ pointers.
 
 ## Hard numbers worth knowing
 
+- ZINE's guest mode (DESIGN D57, steps 0 and (a), docs/d57-zine-guest.md 12): a guest has at most 16 tasks, 8 windows,
+  32 assigns of up to three folders, paths of 255 bytes, 10 arenas and 6 blocks of their own among its 16 memory
+  regions (a request past them fails as on a full Amiga, said once); the main task's stack is 32 KB. Only exec, dos,
+  graphics and intuition answer `OpenLibrary` (utility, gadtools, asl, layers and the rest: step (b) on); a call guest
+  mode lacks stops the guest (status 3). The public screen only: no custom screens, no GimmeZeroZero windows; topaz 8
+  the only font; pens are the desktop's own (a program that assumes pens 0-3 are the Workbench's colours looks right
+  only with a look that keeps them so). No 68040/060 FPU emulation in a guest; a 68040 whose AttnFlags lack the FPU
+  gets no FPU state kept. Without an MMU a guest can poke the chips like any program (D8); a keyboard without the reset
+  warning resets at once, so a guest's ExecBase may be at address 4 at that reset (the ROM then needs a checksum the
+  runtime never gives it). Sizes (2026-12-07, FS-UAE): kernel.bin +1,336 bytes for K1-K3; `/lib/zine/guest` 57,660
+  bytes on the disk, 86 KB in memory before the program; gwin's guest 164 KB with its window open on the stock A1200
+  with 4 MB fast (chip 1,690 KB and fast 3,050 KB free with the desktop and gwin), `zine` waiting beside it 66 KB.
+
 - The kernel's memory (DESIGN D45): `kernel.bin` 193,948 bytes; of its image, 25,328 bytes of boot-only code and data,
   752 of CD-drive code and 2,928 of memory protection's runtime code are given back to the pool after the boot (the
   CD's kept when a drive answered, the MMU's while protection is on), so a running kernel holds about 28.4 KB less

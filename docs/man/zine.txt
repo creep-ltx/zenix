@@ -4,7 +4,8 @@ NAME
     zine - run an AmigaOS program under Zenix
 
 SYNOPSIS
-    zine [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]
+    zine [-t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]
+    zine -g PROGRAM [ARGS...]
 
 DESCRIPTION
     Runs PROGRAM, an AmigaOS executable, under ZINE: Zenix pauses, gives
@@ -177,7 +178,30 @@ DESCRIPTION
     Ctrl-Amiga-Amiga while the program runs restarts the machine into
     Zenix.
 
+    Guest mode: zine -g runs PROGRAM as a guest instead (DESIGN D57):
+    inside an ordinary Zenix process, next to the other programs, the way
+    Wine runs
+    Windows programs. Nothing pauses; any user may run it; zine gives up
+    its root first, so the guest runs as the user who started it. The
+    runtime is /lib/zine/guest. The program's windows are windows on the
+    desktop (zdesk), with their own Amiga frames: the close gadget, keys
+    and the mouse reach the program as IntuiMessages. Its files are real
+    Zenix files through a prefix, ~/.zine/default ($ZINE_PREFIX names
+    another), made at the first run: SYS: and C: S: L: LIBS: DEVS:
+    FONTS: ENVARC: are its SYS folders, ENV:, Work:, PROGDIR: the
+    program's folder, Home: $HOME, RAM: and T: /tmp/zine-UID, Zenix: /.
+    The prefix's file assigns adds NAME: FOLDER [FOLDER...] lines.
+    Ctrl-C reaches the program as SIGBREAKF_CTRL_C.
+
+    This first version (steps 0 and (a) of the design) has exec, dos and
+    the window parts of graphics and intuition; a program that calls a
+    function guest mode does not have yet stops with a line naming it
+    (status 3), one that needs the hardware with "zine -t" in its line.
+
 OPTIONS
+    -g, --guest   run PROGRAM as a guest (guest mode above)
+    -t, --take-over
+                  the whole machine, as without an option
     --blob FILE   use FILE instead of /lib/zine/zine.blob (the tests'
                   /tests/zine/null.blob pauses and resumes only)
     -c, --chip-only
@@ -199,7 +223,8 @@ EXAMPLES
 
 EXIT STATUS
     The program's return code; 1 when it could not run, crashed or was
-    stopped; 2 for bad arguments.
+    stopped; 2 for bad arguments. A guest (-g): 3 when it called what
+    guest mode does not have yet, 139 when it ended by a fault.
 
 SEE ALSO
     free(1)

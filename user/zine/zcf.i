@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* ZINE's register-to-C stub (DESIGN D29 5, D57 12.2), shared by the take-over blob (blobs.S) and the guest runtime
+ * (gstub.S). CF name, cfunc, n, r1..r5: the arguments pushed as C wants them (r1 first), the C function called;
+ * d2-d7/a2-a6 are kept by C as exec's functions must keep them, d0 is the answer. */
+.macro CF name, fn, n, r1=%d0, r2=%d0, r3=%d0, r4=%d0, r5=%d0
+    .globl  \name
+\name:
+    .if \n >= 5
+    move.l  \r5,-(%sp)
+    .endif
+    .if \n >= 4
+    move.l  \r4,-(%sp)
+    .endif
+    .if \n >= 3
+    move.l  \r3,-(%sp)
+    .endif
+    .if \n >= 2
+    move.l  \r2,-(%sp)
+    .endif
+    .if \n >= 1
+    move.l  \r1,-(%sp)
+    .endif
+    jsr     \fn
+    .if \n
+    lea     4*\n(%sp),%sp
+    .endif
+    rts
+.endm

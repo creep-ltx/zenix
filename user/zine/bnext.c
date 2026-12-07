@@ -442,63 +442,6 @@ void c_FreeSpriteData(u8 *es)
     zx_FreeMem((u32)es, ES_SIZE);
 }
 
-/* lines into a RastPort's BitMap (Draw -246, PolyDraw -336; intuition's DrawBorder): every pixel the FgPen in the
- * planes the Mask allows (COMPLEMENT flips them), clipped to the BitMap; the pen ends at the line's end */
-#define RP_BitMap 4
-#define RP_Mask 24
-#define RP_FgPen 25
-#define RP_DrawMode 28
-#define RP_cp_x 36
-#define RP_cp_y 38
-static void pixel(u8 *bm, s32 x, s32 y, u8 pen, u8 mode, u8 mask)
-{
-    u32 bpr = *(u16 *)(bm + ZO_BitMap_BytesPerRow), rows = *(u16 *)(bm + ZO_BitMap_Rows);
-    if (x < 0 || y < 0 || (u32)x >= bpr * 8 || (u32)y >= rows)
-        return;
-    u32 o = (u32)y * bpr + (u32)x / 8;
-    u8 m = (u8)(0x80 >> (x & 7));
-    for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
-        u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
-        if (!(mask & (1u << pl)) || !p || p == (u8 *)-1)
-            continue;
-        if (mode & 2)                   /* COMPLEMENT */
-            p[o] ^= m;
-        else if (pen & (1u << pl))
-            p[o] |= m;
-        else
-            p[o] &= (u8)~m;
-    }
-}
-static void line(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
-{
-    u8 *bm = *(u8 **)(rp + RP_BitMap);
-    if (bm && c_TypeOfMem((u32)bm)) {
-        s32 dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
-        s32 sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
-        for (u32 n = 0; n < 4096; n++) {    /* no line on a BitMap is longer */
-            pixel(bm, x0, y0, pen, mode, rp[RP_Mask]);
-            if (x0 == x1 && y0 == y1)
-                break;
-            s32 e2 = 2 * err;
-            if (e2 >= dy)
-                err += dy, x0 += sx;
-            if (e2 <= dx)
-                err += dx, y0 += sy;
-        }
-    }
-    *(s16 *)(rp + RP_cp_x) = (s16)x1, *(s16 *)(rp + RP_cp_y) = (s16)y1;
-}
-void c_Draw(u8 *rp, s32 x, s32 y)
-{
-    if (rp)
-        line(rp, *(s16 *)(rp + RP_cp_x), *(s16 *)(rp + RP_cp_y), (s16)x, (s16)y, rp[RP_FgPen], rp[RP_DrawMode]);
-}
-void c_PolyDraw(u8 *rp, s32 n, const s16 *xy)
-{
-    for (s32 i = 0; rp && xy && i < n && i < 4096; i++)
-        c_Draw(rp, xy[2 * i], xy[2 * i + 1]);
-}
-
 /* ---- intuition ---- */
 
 /* QueryOverscan(displayID a0, rect a1, oScanType d0) (-474, V36): the overscan rectangles ZINE's display has, in the
@@ -594,7 +537,7 @@ void c_DrawBorder(u8 *rp, const u8 *b, s32 left, s32 top)
         if (!xy || !c_TypeOfMem((u32)xy))
             continue;
         for (u32 i = 1; i < b[7]; i++)
-            line(rp, x0 + xy[2 * i - 2], y0 + xy[2 * i - 1], x0 + xy[2 * i], y0 + xy[2 * i + 1], b[4], b[6]);
+            zd_line(rp, x0 + xy[2 * i - 2], y0 + xy[2 * i - 1], x0 + xy[2 * i], y0 + xy[2 * i + 1], b[4], b[6]);
     }
 }
 
@@ -845,28 +788,3 @@ void c_WaitBOVP(const u8 *vp)
     }
 }
 
-/* WritePixel(rp a1, x d0, y d1) (-324): the FgPen's colour (a pixel outside the BitMap: -1); ReadPixel (-318): the
- * pen at x, y (-1 outside) */
-s32 c_WritePixel(u8 *rp, s32 x, s32 y)
-{
-    u8 *bm = rp && c_TypeOfMem((u32)rp) ? *(u8 **)(rp + RP_BitMap) : 0;
-    if (!bm || !c_TypeOfMem((u32)bm) || x < 0 || y < 0 || (u32)x >= *(u16 *)(bm + ZO_BitMap_BytesPerRow) * 8u ||
-        (u32)y >= *(u16 *)(bm + ZO_BitMap_Rows))
-        return -1;
-    pixel(bm, x, y, rp[RP_FgPen], rp[RP_DrawMode], rp[RP_Mask]);
-    return 0;
-}
-s32 c_ReadPixel(u8 *rp, s32 x, s32 y)
-{
-    u8 *bm = rp && c_TypeOfMem((u32)rp) ? *(u8 **)(rp + RP_BitMap) : 0;
-    if (!bm || !c_TypeOfMem((u32)bm) || x < 0 || y < 0 || (u32)x >= *(u16 *)(bm + ZO_BitMap_BytesPerRow) * 8u ||
-        (u32)y >= *(u16 *)(bm + ZO_BitMap_Rows))
-        return -1;
-    u32 o = (u32)y * *(u16 *)(bm + ZO_BitMap_BytesPerRow) + (u32)x / 8, pen = 0;
-    for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
-        u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
-        if (p && p != (u8 *)-1 && (p[o] & (0x80 >> (x & 7))))
-            pen |= 1u << pl;
-    }
-    return (s32)pen;
-}

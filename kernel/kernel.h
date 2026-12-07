@@ -457,6 +457,7 @@ extern u32 serdev_wait;
 #define SIGHUP   1
 #define SIGINT   2
 #define SIGQUIT  3
+#define SIGILL   4        /* D57 K2: a guest's illegal or privileged instruction (no other process gets it) */
 #define SIGKILL  9
 #define SIGUSR1  10
 #define SIGUSR2  12
@@ -599,7 +600,9 @@ struct proc {                   /* start.S relies on the first three: */
     u8 ngroups;
     u16 groups[NGROUPS];
     u32 grp_id;                 /* which list it holds: a new number at every set (0: none set), so that the cache
-                                 * of a mount's search check (vfs.c mount_search) is keyed by uid, gid and this */
+                                 * of a mount's search check (vfs.c mount_search) is keyed by uid, gid and this */    /* D57 (docs/d57-zine-guest.md 12.3, proc.c guest_*): a guest of ZINE's guest mode */
+    u32 g4;                     /* K1: the long written at address 4 while it runs (0: not a guest) */
+    u8 *fpu;                    /* K3: its FPU state while another process runs (kernel heap, GFPU_BYTES; 0: none) */
 };
 u32 vfs_new_grp_id(void);           /* vfs.c: the number of a list SYS_groups sets */
 extern struct proc procs[NPROC];
@@ -649,6 +652,7 @@ void stack_fail(struct proc *p, int which);
 #define STACK_GUARD0 0x5A53544Bu        /* the guard's first word ("ZSTK"), the one nearest the stack */
 /* the cheap form for every system call and tick: the user stack pointer in bounds and the guard's first word intact;
  * the full check (all guard words, both stacks) runs at every task switch, and when this one fails */
+/* (D57: a guest's tasks run on stacks in its regions: outside the stack block it is suspect, and stack_bad accepts it) */
 static inline int stack_user_suspect(const struct proc *p, u32 usp)
 {
     return p->ustk && (usp < p->ustk + 16 || usp > p->base + p->span || *(const u32 *)(unsigned long)p->ustk != STACK_GUARD0);
@@ -1230,6 +1234,22 @@ struct ushm { u32 size, owner, holders, flags; };
 #define CALLB_WR        2    /* ... and write it */
 struct ucallbuf { u32 addr, len, flags; };
 struct ucalldecl { u32 n; struct ucallbuf b[NCALLB]; };     /* n 0..NCALLB */
+/* D57 (docs/d57-zine-guest.md 12.3): ZINE's guest mode. guest(op, a, b) */
+#define SYS_guest      103
+#define GUEST_ON        1    /* a: the long for address 4 (in the caller's memory, not a valid ExecBase) -> AttnFlags */
+#define GUEST_CACHE     2    /* the caches flushed as after a program's load -> 0 (any process) */
+#define SIGFRAME_GUEST 88    /* a guest's SIGILL frame (K2): struct sigframe, then u32 vec (the exception's vector) */
+#define GFPU_BYTES    328    /* K3: kept flag (2), FPCR/FPSR/FPIAR (12), FP0-7 (96), pad (2), the fsave frame (216) */
+long guest_call(u32 op, u32 a, u32 b);         /* proc.c */
+int guest_fault(u32 *rb, u32 vec);              /* signal.c: K2, 1 when a SIGILL frame was built */
+int guest_stack(const struct proc *p, u32 usp); /* proc.c: usp in one of a guest's regions */
+static inline void guest_put4(u32 v) { __asm__ volatile("move.l %0,4.w" : : "d"(v) : "memory"); }
+void guest_reset4(void);                        /* proc.c: address 4 cleared before a reset the kernel makes */
+void gfpu_save(u8 *area);                       /* gfpu.S: the FPU's state into area, then the FPU reset */
+void gfpu_restore(u8 *area);                    /* gfpu.S: area's state into the FPU */
+void gfpu_reset(void);                          /* gfpu.S: the FPU reset (a null frame) */
+void gfpu_on060(void);                          /* gfpu.S: a 68060's FPU switched on (PCR's DFP cleared) */
+extern u8 gfpu_060;                             /* gfpu.S: the FPU is a 68060's (its PCR may have it off) */
 int svc_any(void);           /* current is the process the service manager started (or runs) for some service */
 struct uatapi;
 int ide_atapi(struct uatapi *q);

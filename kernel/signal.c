@@ -298,3 +298,44 @@ long sig_return(u32 *rb, u32 f)
     sig_unblocked(c);
     return (long)sf->regs[0];
 }
+
+/* D57 K2 (docs/d57-zine-guest.md 12.3): a guest's illegal, privileged, line-A or line-F instruction as SIGILL, when
+ * it catches SIGILL and does not block it (a fault inside its own handler is killed by the caller as before). Not
+ * sig_deliver: that one takes the lowest pending signal. The frame is struct sigframe and the vector after it (size
+ * SIGFRAME_GUEST), on the user stack as sig_deliver puts one; the PC is the faulting instruction's, so the handler can
+ * emulate it, edit the saved registers and the PC, and sigreturn. */
+#pragma GCC push_options
+#pragma GCC optimize("Os")              /* cold */
+int guest_fault(u32 *rb, u32 vf)
+{
+    struct proc *c = current;
+    u32 b = SIGBIT(SIGILL), vec = vf & 0xFFFF, fmt = vf >> 16;
+    u8 *fr = (u8 *)(rb + 15);
+    u32 pc = *(u32 *)(fr + 2);
+    if ((vec != 4 && vec != 8 && vec != 10 && vec != 11) || (fmt != 0 && fmt != 2))
+        return 0;
+    if (vec == 4 && (c->dbgf & DBGF_TRACED) && user_ok_rd(c, pc, 2) && *(const u16 *)pc == 0x4AFC)
+        return 0;                       /* zdb's breakpoint stays the debugger's */
+    if (!(c->sig_catch & b) || (c->sig_block & b) || c->killed || c->exiting || !c->sig_entry)
+        return 0;
+    u32 usp = get_usp(), f = (usp - SIGFRAME_GUEST) & ~3u;
+    if (f >= usp || !user_ok_wr(c, f, SIGFRAME_GUEST))
+        return 0;
+    struct sigframe *sf = (struct sigframe *)f;
+    sf->size = SIGFRAME_GUEST;
+    memcpy(sf->regs, rb, 60);
+    sf->regs[15] = usp;
+    sf->pc = pc;
+    sf->ccr = *(u16 *)fr & 0x1F;
+    sf->sig = SIGILL;
+    sf->blocked = c->sig_block;
+    *(u32 *)(f + SIGFRAME_FIRST) = vec;
+    c->sig_block = (c->sig_block | b | (c->sig_mask ? c->sig_mask[SIGILL] : 0)) & ~SIG_UNCATCHABLE;
+    set_usp(f);
+    rb[0] = SIGILL;
+    rb[8] = f;
+    rb[13] = c->a5;
+    *(u32 *)(fr + 2) = c->sig_entry;
+    return 1;
+}
+#pragma GCC pop_options

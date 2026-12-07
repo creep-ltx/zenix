@@ -14,6 +14,7 @@ typedef int s32;
 
 #define BLOB "/lib/zine/zine.blob"
 static const char *name, *blobpath = BLOB;
+static const char USAGE_G[] = "usage: zine -g PROGRAM [ARGS...]\n";
 static u32 memmode = ZV_MEM_ALL;        /* d29 16.23: -c chip RAM only, -l no fast RAM above 16 MB */
 static int inmem;                       /* d29 16.23: -m, every file in memory (no file read from the disk) */
 
@@ -552,10 +553,43 @@ static int pre_alloc(void *u, zu32 size, zu32 memf, struct zh_seg *out)
 }
 static void pre_free(void *u, const struct zh_seg *s) { (void)u, (void)s; }   /* the regions go with zine */
 
-static const char USAGE[] = "usage: zine [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n";
+/* zine -g (DESIGN D57, docs/d57-zine-guest.md 12.2): the program as a guest, an ordinary process (/lib/zine/guest)
+ * running as the user who started zine (the set-user-id given up first); zine waits for it and passes its status on */
+static int guest(int argc, char **argv)
+{
+    if (argc < 2)
+        zusage(USAGE_G);
+    if (sys_setuid((u32)sys_getuid()) < 0)
+        die("zine: %s", zwhy("permission denied"));
+    char *av[64];
+    int n = 0;
+    av[n++] = "guest";
+    for (int i = 1; i < argc && n < 63; i++)
+        av[n++] = argv[i];
+    if (argc >= 63)
+        die("zine: %s", zwhy("argument list too long"));
+    av[n] = 0;
+    int pid = sys_spawn("/lib/zine/guest", av, 0);
+    if (pid < 0)
+        die("zine: /lib/zine/guest: %s", zwhy(pid == -ENOENT ? "no such file" : "cannot be run"));
+    signal(SIGINT, SIG_IGN);            /* Ctrl-C is the guest's (its SIGBREAKF_CTRL_C); zine waits on */
+    int st = sys_wait(pid);
+    if (st == 139) {
+        const char *nm = strrchr(argv[1], '/') ? strrchr(argv[1], '/') + 1 : argv[1];
+        dprintf(2, "zine: %s ended by a fault (a program that touches the hardware may need the whole machine: zine -t %s)\n",
+                nm, argv[1]);
+    }
+    return st < 0 ? 1 : st;
+}
+
+static const char USAGE[] = "usage: zine [-g | -t] [--blob FILE] [-c | -l] [-m] PROGRAM [ARGS...]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
+    if (argc > 1 && (!strcmp(argv[1], "-g") || !strcmp(argv[1], "--guest")))
+        return guest(argc - 1, argv + 1);
+    if (argc > 1 && (!strcmp(argv[1], "-t") || !strcmp(argv[1], "--take-over")))
+        argv++, argc--;                 /* the whole machine: as without an option */
     if (argc > 3 && !strcmp(argv[1], "--blob")) {     /* the tests' other blobs (/tests/zine/null.blob): root only */
         if (sys_getuid() != 0)
             die("zine: --blob is for root%s", "");

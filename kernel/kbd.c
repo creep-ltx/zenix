@@ -326,6 +326,7 @@ volatile int disk_frozen;               /* set once the reset-warning flush is d
 
 static void reset_release(void)
 {
+    guest_reset4();                     /* D57 12.3: no guest's ExecBase at address 4 for the ROM to believe */
     CIAA(CIA_CRA) &= (u8)~0x40;         /* KDAT high again: the keyboard resets the machine now */
     kbd_reset_state = KRS_DONE;
 }
@@ -390,6 +391,7 @@ void kbd_zine(void)
 void machine_reset(void)
 {
     ints_off();                         /* nothing may dirty a line between the push and the reset (review D37) */
+    guest_reset4();                     /* D57 12.3: no guest's ExecBase at address 4 for the ROM to believe */
     cache_before_reset();               /* D37: dirty lines pushed, the caches and TTRs as the ROM expects them */
     __asm__ volatile(
         "move.w #0x2700,%%sr\n\t"

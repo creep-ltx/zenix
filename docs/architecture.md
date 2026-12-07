@@ -625,6 +625,16 @@ messages must stay ZEXE (limits.md); `sh` and `login` send none.
 **Files that are not Zenix programs** (`proc_spawn`, `spawn1` in `kernel/proc.c`). `spawn1` opens the file (the caller
 needs its x bit) and reads its header; two kinds start another program instead of being loaded:
 - **An AmigaOS program** (the long word `0x3F3`, `HUNK_HEADER`, DESIGN D29 12.1) runs as `/bin/zine PATH ARGS...`.
+- **ZINE's guest mode** (DESIGN D57, docs/d57-zine-guest.md 12.3): `zine -g PROGRAM` spawns `/lib/zine/guest`, an
+  ordinary process that runs the AmigaOS program inside itself (its exec's tasks as coroutines, its library calls our
+  own code). `SYS_guest` 103 makes the caller a guest: `GUEST_ON` (a: its ExecBase, refused if it is a valid one; the
+  answer the boot's AttnFlags) and `GUEST_CACHE` (the caches flushed after code was written; any process). For a guest
+  the kernel (K1) writes its long at address 4 at every switch to it and 0 when the CPU leaves it for a non-guest (and
+  before every reset the kernel makes), with memory protection page 0 read only in its tree; (K2) gives its illegal,
+  privileged, line-A and line-F instructions to its SIGILL handler in a frame of `SIGFRAME_GUEST` bytes (`struct
+  sigframe` and the vector) instead of killing it, zdb's breakpoints excepted; accepts its user stack pointer in any of
+  its regions (its tasks' stacks); (K3) on a machine with an FPU saves its FPU state when it leaves the CPU, resets the
+  FPU, and restores it when it comes back (`kernel/gfpu.S`). Every other process: one test of each at a switch.
 - **A script** (the bytes `#!`, DESIGN D53, docs/d53-shebang.md): its first 128 bytes are read into a block of the
   kernel heap (zeros after a shorter file) and `shebang_parse` (`kernel/shebang.h`) cuts the first line: the
   interpreter's path and at most one argument (the rest of the line, its inner spaces kept, the ones at its end cut). A
@@ -957,11 +967,11 @@ pattern (section 6).
 
 ## 7. System calls (`kernel/syscall.c`)
 
-`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 99 system calls (the numbers and
-a line on each are in `kernel/kernel.h`; numbers 1-102, of which 39, 40 and 68 are unused; the next free number is
+`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 100 system calls (the numbers and
+a line on each are in `kernel/kernel.h`; numbers 1-103, of which 39, 40 and 68 are unused; the next free number is
 claimed in docs/claims.md first): the network (`sock`, `netsrv`, `drv`: section 11, "Sockets" and "The network's drivers"), files (`open close read write lseek readdir readdirs stat fstat lstat chdir getcwd mkdir unlink
 rmdir rename link symlink readlink chmod chown utimes dup dup2 pipe sync isatty`, and `statfs`, which takes a mount
-index), processes (`spawn wait exit yield sleep getpid kill jobctl procinfo getpriority setpriority setpgid`, and `debug`, the debugger's: section 6),
+index), processes (`spawn wait exit yield sleep getpid kill jobctl procinfo getpriority setpriority setpgid`, and `debug`, the debugger's: section 6, and `guest`, ZINE's guest mode's: below),
 events and signals (`evwait sigaction sigprocmask sigreturn alarm`, section 6), the machine (`reboot`,
 `update`), services (`svc`), memory (`memalloc memfree meminfo`),
 time (`ticks hrtime time settime`; `ticks` with 0 is the 100 Hz tick count, a 32-bit number that wraps after 497 days, and with 1 the whole seconds since boot, the clock's own count that wraps after 136 years (`uptime`; audit 2026-10-26 F9); `time` is the seconds since 1970 as an **unsigned** 32-bit number, good until
