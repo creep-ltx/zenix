@@ -191,7 +191,7 @@ pointers.
   are not drawn. Sizes (2026-12-07, step (b)): `/lib/zine/guest` 124,408 bytes on the disk; ggad's guest 258 KB with its window
   open on the stock A1200 with 4 MB fast (chip 1,655 KB and fast 2,985 KB free with the desktop and ggad). Step (c):
   `/lib/zine/guest` 147,000 bytes, icon.library 3,424 and locale.library 5,972 (loaded only when opened); VClock's
-  guest 341 KB (chip 1,666 KB and fast 2,622 KB free with the desktop, a terminal and VClock). The public screen only: no custom screens (a window asked for "on" the public screen
+  guest 341 KB (chip 1,666 KB and fast 2,622 KB free with the desktop, a terminal and VClock). Step (d): `/lib/zine/guest` 151,260 bytes; asl.library 12,772, diskfont.library 10,268, icon.library 5,420 and locale.library 9,308 (each loaded only when opened); `/lib/zine/prefix` 24,956 (run only by `zine install`, `uninstall` and `list`). The public screen only: no custom screens (a window asked for "on" the public screen
   as a custom one is allowed); fonts from `FONTS:` through diskfont.library (a window's own font stays topaz 8); asl's file requester lists at most 1,000 entries (said in the list); `zine install` takes at most 512 entries and 16 MB unpacked an archive, the Amiga menu 31 entries, eight tools without icons an install; overlaid programs are refused ("zine -t"); pens are the desktop's own (a program that assumes pens 0-3 are the Workbench's colours looks right
   only with a look that keeps them so). No 68040/060 FPU emulation in a guest; a 68040 whose AttnFlags lack the FPU
   gets no FPU state kept. Without an MMU a guest can poke the chips like any program (D8); a keyboard without the reset

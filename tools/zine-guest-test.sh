@@ -119,7 +119,8 @@ at() { local r="" x y
        for e in $recs; do PX=$((PX + ${e%%,*})); e=${e#*,}; PY=$((PY + ${e%%,*} / 2)); done
        echo "send gcontest mouse $r$recs\\r"; }
 key() { echo "send gcontest keys $*\\r"; }
-# text typed as raw keys (the USA keymap's codes; the shift held for the capitals and ":"), Return at the end with -r
+# text typed as raw keys (the kernel's default keymap, sv: the letters as USA's, ":" Shift+., "/" Shift+7, "-" the
+# key right of .), Return at the end with -r
 typed() { local s=$1 out="" c k i
     for ((i = 0; i < ${#s}; i++)); do
         c=${s:i:1}
@@ -127,7 +128,7 @@ typed() { local s=$1 out="" c k i
                    out="$out $k $(printf %02x $((0x$k | 0x80)))";;
             [A-Z]) k=$(python3 -c "print('%02x' % {'q':16,'w':17,'e':18,'r':19,'t':20,'y':21,'u':22,'i':23,'o':24,'p':25,'a':32,'s':33,'d':34,'f':35,'g':36,'h':37,'j':38,'k':39,'l':40,'z':49,'x':50,'c':51,'v':52,'b':53,'n':54,'m':55}['${c,,}'])")
                    out="$out 60 $k $(printf %02x $((0x$k | 0x80))) e0";;
-            :) out="$out 60 29 a9 e0";; /) out="$out 3a ba";; .) out="$out 39 b9";; -) out="$out 0b 8b";;
+            :) out="$out 60 39 b9 e0";; /) out="$out 60 07 87 e0";; .) out="$out 39 b9";; -) out="$out 3a ba";;
         esac
     done
     [ "${2-}" = -r ] && out="$out 44 c4"
@@ -338,19 +339,22 @@ EOS
     zw 'window [0-9]* shown' 1 75
     echo 'shot asl'
     # the file's name typed in the file gadget (active from the start), relative to the drawer Lister gave (SYS:,
-    # the prefix's SYS folder: three folders up is Zenix's /), Return: Lister shows that file in its own window
-    typed ///tests/cmds.sh
-    echo 'send echo ty-$((40+7))\r'
+    # the prefix's SYS folder: three folders up is Zenix's /), Return: Lister shows that file in its own window (a
+    # small one: a long file takes Lister a while to read on a 68020)
+    typed ///etc/motd
+    echo 'send sleep 2; echo ty-$((40+7))\r'
     echo 'wait ty-47 30'
     echo 'shot asltyped'
     key 44 c4
     zw 'window [0-9]* shown' 2 77
+    echo 'send sleep 3; echo ls-$((40+8))\r'
+    echo 'wait ls-48 30'
     echo 'shot listed'
     echo 'send free; ps; echo mem-d-$((40+9))\r'
     echo 'wait mem-d-49 30'
     echo 'send zine uninstall Calci; cat ~/.config/zdesk/amiga; ls ~/.zine/default/Work; echo u1-rc=$?-$((40+11))\r'
     echo 'wait -51 60'
-    echo 'send grep lister /tmp/z.log; grep "win [0-9] code" /tmp/z.log; echo zl-$((40+12))\r'
+    echo 'send grep --color=never lister /tmp/z.log; echo zl-$((40+12))\r'
     echo 'wait zl-52 30'
     gasl_run
 }
@@ -381,7 +385,7 @@ gasl_run() {
     key 4e ce; zm '^zdesk: menu drawn' 92
     key 45 c5
     zf '^rc=' /tmp/gs.log 1 93
-    echo 'send grep gasl: /tmp/gs.log; echo gs-$((40+14))\r'
+    echo 'send grep --color=never gasl: /tmp/gs.log; echo gs-$((40+14))\r'
     echo 'wait gs-54 30'
     echo 'send zine -g /tests/zine/gasl detach; echo dt-rc=$?-$((40+15))\r'
     echo 'wait -55 60'
@@ -471,6 +475,8 @@ d_checks() {    # $1 the part
     check "$1: zine uninstall Calci: its folder and its menu line gone, the others kept" $?
     has 'zine: lister: asl.library 40.1 loaded from /lib/zine/libs/asl.library'
     check "$1: Lister from the Amiga menu: asl.library loaded on demand" $?
+    [ "$(grep -ac 'zine: lister: window [0-9]* shown' "$L")" = 2 ]
+    check "$1: Lister's ASL requester: a file typed (sys:///etc/motd), Lister opened its window on it" $?
     for t in offsets doslist catalog parsedate strconvert puticon zip; do
         has "^gasl: $t ok\$"; check "$1: gasl $t" $?
     done

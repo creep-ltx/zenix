@@ -1769,3 +1769,26 @@ set-user-id drop, the take-over side of `bfont.c` (unchanged) and the frozen ent
 | 19: `OpenFont`'s case folding of non-letters | only A-Z folded |
 | 18, 20-22 | left: the fonts of both FONTS: folders listed (a name may come twice), the verify sent to the focused window (the server drops it for other kinds), `StrConvert`'s English collation (upper case, said in the notes), an update that fails after removing the old install |
 | 23: tests | uninstall of evil checked; an overlaid program, the badname archive's one line; the rest (forged lists, `..` in archives, which unlha refuses and arc-test checks) left |
+
+### 15.17 Sizes, memory and tests (2026-12-07, FS-UAE)
+
+- **Sizes** (built 2026-12-07): kernel.bin 245,228 bytes (unchanged); `/lib/zine/guest` 147,000 -> 151,260 (+4,260:
+  dos's list, overlays, `ZipWindow`, the fonts' list, the null pick, the detach status, the test mark); on demand
+  asl.library 12,772, diskfont.library 10,268 (amifont.c's checks in it), icon.library 3,600 -> 5,420 (writing),
+  locale.library 5,988 -> 9,308 (catalogs, `ParseDate`); `/lib/zine/prefix` 24,956 (libz's directory and file
+  helpers; run only by `zine install`/`uninstall`/`list`); zine 47,868 -> 48,440 (+572); displayd 101,880 -> 101,928
+  (+48); zdesk 49,472 -> 50,216 (+744); zine.blob 146,700 -> 146,688 (-12). Take-over mode and other programs load
+  none of the new files.
+- **Memory** on the stock A1200 with 4 MB fast, the desktop and Lister open on a file picked in its ASL requester:
+  chip 1,754 KB and fast 2,620 KB free; Lister's guest 385 KB.
+- **Esc in a string gadget** (found by the test): the guest's string gadget took Esc and left without a message, so
+  a requester whose file gadget was active could not be cancelled from the keyboard; the Esc is now also given to the
+  window as `VANILLAKEY` 27 (said in the notes: Intuition's own behaviour there is not documented in the autodocs).
+- **Tests** (`tools/check.sh`, fast mode; parts c and d at stock speed): zine-guest-test all six parts, 165 checks
+  (part d: the three archives installed, an LZX one, a name that would run a command quoted and nothing run, the
+  refusals, uninstall, Lister picked from the Amiga menu with its ASL file requester and a file typed there shown by
+  Lister, gasl's 20 checks: offsets, dos's list, a catalog, ParseDate, StrConvert, icons written, ZipWindow, the file,
+  font and screen mode requesters, a disk font drawn, MENUVERIFY and MENUNULL, a detached program's status 5, take-over's
+  overlaid zovl as a guest; part m: an install and gasl's checks with memory protection); zine-test (with
+  `ZENIX_NDK_FD`: no part skipped), zine-emu-test, zine-input-test, mmu-test, dpy-test, dpy-mmu-test, zdesk-test,
+  mouse-test, screenprefs-test, card-test, mounttest, zup-host-test, zpkg-test, docs-check all passed.
