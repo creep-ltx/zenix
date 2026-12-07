@@ -4,7 +4,7 @@ Status: **approved, building** (the partner 2026-12-06, docs/decisions.md "Five 
 section 11 answered 2026-11-17, decisions.md "The order to 1.0, and D57"). Revision 2 (2026-12-07) brings the study up
 to today's main (`3d5c0ac`: D60 full protection through stage 7/D69, D65 native RTG, D66 UI scaling, D68 the debugger
 on demand) and fixes the plan for the first milestone, steps 0 and (a) of section 9: **section 12 is the plan being
-built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s. Revision 1 was a design study written 2026-11-17 for the partner's
+built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s, section 15 step (d)'s. Revision 1 was a design study written 2026-11-17 for the partner's
 dream of that day: "Installing and running an Amiga gui program on the desktop using zine is the dream ... Kinda how
 wine does it in Linux." Facts about Zenix are *read* from main; facts about AmigaOS come from the public autodocs and
 manuals (knowledge base `manuals/`), the NDK 3.2's interface files (names and numbers only), the knowledge base's
@@ -1434,3 +1434,241 @@ zup-host-test, zpkg-test.
 *14.1-14.8 written 2026-12-07 from main `82a1cc0` (the code read there), the RKRM and its autodocs, the NDK 3.2's
 names and numbers and the locale autodoc; the three programs' own readmes and sources (VClock's and Calci's, public
 domain) for what they call; nothing of AmigaOS's code.*
+
+## 15. Step (d) (2026-12-07): installing, the Amiga menu, ASL requesters
+
+The plan for step (d) of section 9, built on branch `d57-stepd` from main `87a1120` (steps 0, (a), (b) and (c)
+merged). Where it differs from sections 3-9 it wins; sections 12-14 stay as built. *Proposed* until 15.15 says what
+was built. The order is driven by what the programs call: Lister started from the Workbench without a file was run
+with `ZINE_GPROBE` first and calls asl.library's `AllocAslRequest` (-48), `AslRequest` (-60) and `FreeAslRequest`
+(-54), then closes it; nothing else is missing for the three programs of step (c).
+
+### 15.1 What the partner sees
+
+`zine install Lister.lha` in a terminal (or "Install" on the archive in the file view) puts Lister into the user's
+prefix (`~/.zine/default/Work/Lister`) and says what went where; zdesk's Zenix menu gets an **Amiga** item whose
+sub-menu lists the installed programs (Lister, VClock, Calci). Picking Lister there starts it as from the Workbench;
+with no file named it opens an **ASL file requester** (a GadTools window drawn by the guest: the drawer, the files
+and folders of a Zenix folder, Parent, Volumes, OK, Cancel); a double click on a file (or OK) gives it to Lister, which
+shows it. `zine uninstall Lister` removes what the install put there, and the menu entry with it.
+
+### 15.2 Interface changes (claimed first, docs/claims.md and docs/frozen-interfaces.md)
+
+No kernel change and no new system call: kernel.bin stays as it is.
+
+- **`zine install ARCHIVE [NAME]`, `zine uninstall NAME`, `zine list`** (commands of zine's manual page, nothing
+  numbered): zine gives up its set-user-id first (as for `-g`) and runs the prefix tool `/lib/zine/prefix` (15.3).
+  The prefix is `$ZINE_PREFIX` or `~/.zine/default`, as for `-g` (one rule, 12.4).
+- **The prefix's layout grows** (12.4's list, a file format): `SYS/Locale/Catalogs`, `SYS/Fonts`, `SYS/C` used by the
+  install; the built-in assign `LOCALE:` (the prefix's `SYS/Locale`); `FONTS:` becomes two folders, the prefix's
+  `SYS/Fonts` then Zenix's `/usr/share/fonts/amiga` (D38's fonts usable by guests at once). **`Work/NAME/.zine-installed`**:
+  what an install put where, one line each, `KIND PATH` with KIND `f` (a file the install wrote), `d` (a folder it
+  made), `l` (a library it put into `SYS:Libs`), `m` (its line in the Amiga menu file), PATH absolute; `#` comments.
+  `zine uninstall` reads only that list (and never removes a path outside the prefix and the menu file).
+- **zdesk's Amiga menu, `~/.config/zdesk/amiga`**: the `menu` file's format (`LABEL = COMMAND`, D38), written by the
+  prefix tool, shown as the Zenix menu's item "Amiga" with one sub-item per line (at most 31, the sub-menus' limit;
+  more are said once). zdesk reads the file again when the Zenix menu opens and the file's time changed (one `stat`
+  a menu opening), so an install shows without restarting the desktop. No `/etc/zdesk/amiga` (a system-wide one
+  could come later: the rule of `conf_file` already allows it).
+- **`DPY_WM_MENUPICK`'s menu 255** (D2): item `0xFFFF` `MENUPICK_NULL` ("the active window's menus closed without a
+  pick") and `0xFFFE` `MENUPICK_VERIFY` ("its menus are about to show"), sent by zdesk to the focused window; displayd
+  passes them on as `EV_MENU` (code 255, arg as given) **only to `WK_GUEST` windows** and answers 0 doing nothing for
+  any other window, so no older program ever sees them.
+- **zine and the guest** (internal: they ship in one package): `--zine FD` (was `--zine PID`): a pipe's write end;
+  the guest writes the main task's return code (one byte) there when the main task ends while another task lives
+  (a detach), and zine exits with that byte at once (14.10's "zine ends 0" ends). zine's SIGUSR1 handler goes.
+- **`/lib/zine/libs/`** grows by `asl.library`, `diskfont.library` and `zcon.library` (the console windows' private
+  library, 15.8); internal, not frozen.
+
+### 15.3 The prefix tool, `/lib/zine/prefix` (ZEXE, run by zine as the user)
+
+A small program of its own (not inside zine: zine is set-user-id root and every take-over start would carry it),
+`user/zine/prefix.c`, about 6-8 KB:
+- **The prefix made** as the guest makes it (the folder list and the `assigns` file of 12.4 in one shared helper,
+  `user/zine/zprefix.c`, built into both: one rule, no copy).
+- **Install**: the archive unpacked into a fresh folder under the user's `T:` (`/tmp/zine-UID/inst.PID`) by Zenix's
+  own `unlha` (D33, spawned: `unlha x -q -d DIR ARCHIVE`; LZX through the same program; nothing is run from the
+  archive); then the layout recognised (5.3's rules, as Aminet archives are laid out):
+  - a top-level folder (with or without its drawer icon `NAME.info` beside it) is the program's folder; files at the
+    top with no folder (Lister) make a folder named after the archive (`Lister.lha` -> `Lister`, or NAME);
+  - the program's folder goes to `Work:NAME` whole (icons too); a folder of that name already there is refused
+    unless it holds an `.zine-installed` of an earlier install (then the old install is undone first: an update);
+  - inside the program's folder (or at the archive's top): `Libs/*.library` to `SYS:Libs` **only if newer** (the
+    version from the library's RomTag or `$VER:` string, as Installer compares them; equal or older: kept, said),
+    `Fonts/` to `SYS:Fonts`, `Catalogs/LANG/` and `Locale/Catalogs/LANG/` to `SYS:Locale/Catalogs/LANG`,
+    `C/` to `SYS:C`, `Prefs/Env-Archive/` to `ENVARC:` (each file listed in `.zine-installed`; an existing file there
+    that the install did not write is kept and said);
+  - **the menu entries**: each AmigaOS program (a file starting with `HUNK_HEADER` 0x3F3) at the top of the program's
+    folder with a tool icon (`NAME.info`, `do_Type` `WBTOOL` 3, its name matched without case) becomes
+    `LABEL = zine -w PATH` (LABEL the program's name); when the folder has no tool icon at all, each program at its
+    top becomes `LABEL = zine -g PATH`. The lines go to `~/.config/zdesk/amiga` (made with the folder if missing),
+    replacing lines with the same command;
+  - an Installer script (`Install*` with no hunk header, a text) is not run: the tool says "has an Installer script:
+    not run (step 5.3 item 4); its files were copied as above".
+  The output: one line per kind of thing done ("Lister: installed in Work:Lister (two Amiga tools, one library newer than
+  the prefix's, one menu entry)"), errors as `zine: install: OBJECT: REASON` with the system's reasons; exit 0, 1, 2.
+- **Uninstall NAME**: the list read, every `f` and `l` path removed (an `l` library only when no other program's
+  `.zine-installed` names it), `d` folders removed when empty, `m` lines taken out of the menu file, then
+  `Work:NAME` itself. **List**: the installed programs and their menu commands.
+- Limits said, never silent: at most 512 files an install (Aminet tools are small); a path longer than 255 bytes is
+  refused; the archive's names go through unlha's own checks (no `..`, no absolute names: D33).
+
+### 15.4 asl.library, loaded on demand (`user/zine/libs/asl.c`)
+
+A real disk library like 14.4's, written against the public autodoc (asl.doc) and the NDK's structures, **built from
+our own GadTools and Intuition through their bases** (it opens intuition, graphics, gadtools and dos as a native
+library would): every window it opens is an ordinary guest window, and it is a strong test of step (b)'s GadTools.
+- **Calls**: `AllocAslRequest` (with tags), `AslRequest` (with tags), `FreeAslRequest`, the old `AllocFileRequest`,
+  `RequestFile`, `FreeFileRequest`; `AbortAslRequest`/`ActivateAslRequest` accepted (no other task can reach a modal
+  requester here: nothing to do). The structures the NDK's `libraries/asl.h` gives: `FileRequester` (`fr_File` 4,
+  `fr_Drawer` 8, `fr_LeftEdge`.. 22, `fr_NumArgs` 32, `fr_ArgList` 36, `fr_UserData` 40, `fr_Pattern` 52),
+  `FontRequester` (`fo_Attr` 8, pens, `fo_UserData` 20, `fo_TAttr` 32), `ScreenModeRequester` (`sm_DisplayID` 0 ...
+  `sm_UserData` 46); each allocated with the library's private state after it.
+- **The file requester**: a window on the public screen (or `ASLFR_Window`'s screen; `ASLFR_SleepWindow` drops the
+  parent's input as `EasyRequest` does) with the title (`ASLFR_TitleText`), a `LISTVIEW_KIND` of the drawer's entries
+  (folders first, marked "(dir)"... drawn as ASL draws them: names left, "Drawer" right), `STRING_KIND` gadgets for
+  the drawer and the file (and the pattern with `ASLFR_DoPatterns`), buttons OK (`ASLFR_PositiveText`), Volumes,
+  Parent, Cancel (`ASLFR_NegativeText`). Tags honoured: `InitialDrawer`, `InitialFile`, `InitialPattern`,
+  `InitialLeftEdge/TopEdge/Width/Height`, `DoSaveMode` (a file that does not exist may be typed), `DrawersOnly`,
+  `RejectIcons`, `AcceptPattern`/`RejectPattern` (dos `MatchPatternNoCase`), `DoMultiSelect` (one file still gives
+  `fr_NumArgs` 1 and an `fr_ArgList`), `Flags1/Flags2` for the same bits, `UserData`. Not done (said in the notes):
+  `FilterFunc`/`HookFunc`/`IntuiMsgFunc` hooks are called with the NDK's arguments only for the filter; sorting
+  options other than by name.
+- **Volumes**: the guest's assigns and Amiga volume names as one list (dos `LockDosList`/`NextDosEntry`/`UnLockDosList`
+  /`FindDosEntry` built in gdos.c over the assign table: `DLT_DIRECTORY` entries with their BSTR names, and the same
+  for `Zenix:` and `Home:`; programs that list volumes get them too).
+- **Answers**: OK, Return in the file gadget or a double click on a file -> TRUE, `fr_Drawer` the drawer as typed or
+  walked ("Home:", "Zenix:usr/share", or the program's own relative form), `fr_File` the name; Cancel, Esc or the close
+  gadget -> FALSE with `IoErr` 0. The strings live in the request's state until the next `AslRequest` or
+  `FreeAslRequest` (the autodoc's rule).
+- **The font requester**: the font names from `AvailFonts` (diskfont.library, 15.5; built-in topaz always), a list of
+  the chosen font's sizes, OK and Cancel; a sample line drawn in the chosen font; `fo_Attr`/`fo_TAttr` filled
+  (`InitialName/Size/Style/Flags`, `FixedWidthOnly`, `MinHeight`/`MaxHeight` honoured; the pens and style gadgets of
+  `DoFrontPen`/`DoStyle` are not drawn yet, said).
+- **The screen mode requester**: one list of the modes the desktop can show its guests on (the public screen's: its
+  width, height and depth; guests have no screens of their own before step (f)); OK fills `sm_DisplayID` (the
+  NDK's `HIRES_KEY`/`HIRESLACE_KEY`/`SUPER_KEY` of the desktop's mode), the sizes and depth; Cancel FALSE.
+- Size about 8-10 KB, paid only when a program opens asl.library.
+
+### 15.5 diskfont.library and fonts other than topaz 8 (`user/zine/libs/diskfont.c`)
+
+- **Take-over's font code shared** (14.10's "behind a file-access hook"): bfont.c's `OpenDiskFont` and `AvailFonts`
+  read their files through four helpers (the file's bytes, the next `.font` in `FONTS:`, `LoadSeg`, adding a font to
+  graphics' list); the take-over build keeps its in-memory-volume helpers (its object compared before and after: the
+  blob within a few bytes), the guest's library gets dos-based ones (`Open`/`Read` into `AllocVec`, `Lock`/`ExNext`
+  over each folder of `FONTS:`, dos `LoadSeg`, graphics `AddFont`). display/server/amifont.c (plain C) checks every
+  `.font` and font file before it is loaded, as in take-over mode.
+- **graphics**: `AddFont`, `RemFont`; `OpenFont` finds a loaded font by name and size (it does already); `SetFont`
+  of a disk font draws through bdraw.c, which already handles proportional fonts, kerning and other heights
+  (take-over's code, 16.13 of d29).
+- **Intuition**: a window's `IFont` stays the screen's topaz 8; `OpenWindowTags`' `WA_` and GadTools' `ng_TextAttr`
+  open their font with `OpenFont` and, if not loaded, are drawn in topaz (as AmigaOS does without diskfont).
+- Size about 4-6 KB with amifont.c, paid only when opened.
+
+### 15.6 icon.library's `PutDiskObject` (and `DeleteDiskObject`, `PutDefDiskObject`)
+
+Write the format `GetDiskObject` reads (14.4, the layout checked on real icons): the DiskObject with its Gadget, the
+DrawerData for a drawer, the render and select Images with their planes, the default tool, the tool types, the tool
+window; a written icon read back gives the same structure (gasl checks it). `DeleteDiskObject` deletes `NAME.info`;
+`PutDefDiskObject` writes `ENVARC:Sys/def_TYPE.info`. About 1 KB in icon.library.
+
+### 15.7 locale: catalogs, `ParseDate`, `StrConvert`
+
+- **Catalogs**: `OpenCatalogA` reads `LOCALE:Catalogs/LANGUAGE/NAME` (then `PROGDIR:Catalogs/LANGUAGE/NAME`), an IFF
+  `FORM CTLG` (`FVER`, `LANG`, `CSET`, `STRS`: ID, length, the string padded to a long; the NDK's catalog format as
+  CatComp writes it, the locale autodoc): each chunk's length checked against the file. LANGUAGE is `OC_Language`, else
+  the locale's preferred languages: the prefix's `ENV:Language` (a line, "svenska"), else `$LANG`'s language mapped to
+  AmigaOS's names (sv svenska, de deutsch, fr français, it italiano, es español, nl nederlands, da dansk, no norsk,
+  fi suomi, pl polski; others none), else none (English built in, as now). `GetCatalogStr` finds the ID (binary
+  search: the IDs are sorted when read); `CloseCatalog` frees it.
+- **`ParseDate`** (the English formats of the built-in locale's `%`-codes, through its hook), **`StrConvert`**
+  (`SC_ASCII`: the string as it is; `SC_COLLATE1`/`2`: the upper-case form the built-in English collation compares),
+  **`StrnCmp`** with the same types.
+
+### 15.8 Console windows: `CON:` and `RAW:` on the desktop (`user/zine/libs/zcon.library`, private)
+
+`Open("CON:x/y/w/h/TITLE/OPTIONS")` (and `RAW:`; also the startup code's own CLI window of a Workbench-started CLI
+program) opens a guest window holding a small console: text written with `Write` drawn in topaz 8, `\n`, `\r`, `\b`,
+`\t`, `\f`, the bell (`DisplayBeep`), the window scrolled with `ScrollRaster`, the CSI sequences programs commonly send
+(`ESC[nA..D` cursor moves, `ESC[H`, `ESC[J`, `ESC[K`, `ESC[0..7m` with pens, `ESC[0 p` cursor off/on, others skipped);
+`Read` gives a typed line (CON:: the line edited with Backspace, Return ends it) or the keys as they come (RAW:);
+options `CLOSE` (the close gadget gives end of file), `WAIT` (stays open after the last `Close` until the close
+gadget), `AUTO` (opened at the first write), `INACTIVE`, `NOSIZE`, `SMART`/`SIMPLE` (accepted). The runtime's gdos.c
+loads the private library on the first `CON:`/`RAW:` and calls its four vectors (open, read, write, close) with the
+FileHandle; nothing of it is in the runtime. About 3-4 KB.
+
+### 15.9 Intuition: `ZipWindow`, `MENUVERIFY`, `MENUNULL`
+
+- **`ZipWindow`**: switches between the window's two boxes, the normal one and `WA_Zoom`'s (or, without one, the
+  smallest size `WindowLimits` allows at the same place), through `WS_PLACE` (14.2); a zoom gadget in the title bar
+  when `WA_Zoom` is given (Intuition's place: left of the depth gadget), giving `IDCMP_CHANGEWINDOW`.
+- **`MENUNULL`**: a menu of this window closed without a pick gives `IDCMP_MENUPICK` with `Code` `MENUNULL` (0xFFFF)
+  (`MENUPICK_NULL`, 15.2). zdesk sends it when the active program's menus close by Esc, a click outside or a release
+  over nothing.
+- **`MENUVERIFY`**: a window with `IDCMP_MENUVERIFY` gets the message (`Code` `MENUHOT`) when zdesk is about to show
+  its menus (`MENUPICK_VERIFY`); **the menus do not wait** for the reply and a `MENUCANCEL` reply does not stop them
+  (zdesk would have to wait on a guest: a hung program would hang the bar). The reason MENUVERIFY exists on AmigaOS
+  (Intuition locks the screen's layers while menus show, so a program finishes its drawing first) does not apply:
+  nothing is locked here. Programs that want the right button for themselves use `WFLG_RMBTRAP`, which works (13.2).
+  Said in the notes.
+
+### 15.10 Overlaid programs in a guest
+
+The guest's loader accepts an overlaid program as take-over mode does (d29 16.6): the root loaded with hunk.c, the
+overlay table and the hunk table kept, the file kept open as the overlay handle (`pr_SegList`'s and the table's
+fields as the Guru Book describes); the overlay supervisor's node loads (dos `LoadSeg` with a 0 name, its table and
+handle, as take-over answers them) go through hunk.c's `zh_node` / `zh_load_node`, the same calls take-over uses (shared code; only the file access is the
+guest's). Nested overlays are refused as there. About 1 KB in the runtime. Tested with take-over's own `zovl` test
+program run as a guest.
+
+### 15.11 reqtools.library, a native library (only if its readme allows a test to fetch it)
+
+`util/libs/ReqToolsUsr.lha` is read first: if its licence lets a test fetch it (freely distributable, no permission
+needed), the test fetches it with aminet-fetch.sh into the prefix's `SYS:Libs` and our `greq` (C, the NDK's names)
+calls `rtEZRequestA` and `rtFileRequestA`; whatever it stops at is fixed when small, otherwise listed for step (e)
+(reqtools uses its own gadgets and BOOPSI images, close to MUI's needs). If the readme does not allow it, it is not
+fetched and this is said.
+
+### 15.12 Memory, size, protection and tests
+
+- **Sizes** (*proposed*): kernel.bin unchanged; zine within a few hundred bytes (`install`/`uninstall`/`list`, the
+  pipe instead of the signal); the take-over blob within a few bytes (bfont.c's hooks); `/lib/zine/guest` +2-4 KB
+  (the dos list, overlays, `ZipWindow`/`MENUNULL`, the console's loader, the pipe); `/lib/zine/prefix` 6-8 KB, run
+  only by `zine install`/`uninstall`/`list`; asl 8-10 KB, diskfont 4-6 KB, zcon 3-4 KB, each loaded only when opened;
+  displayd +50 bytes (the menu 255 filter); zdesk +0.5-1 KB (the Amiga sub-menu, the file's time). Measured and
+  reported in 15.15 with free memory on the stock A1200 + 4 MB fast with Lister and its requester open.
+- **Protection**: nothing new; part `m` runs gasl with protection on; mmu-test and dpy-mmu-test unchanged.
+- **`gasl`** (ours, C like ggfx): opens asl.library; the file requester on a test folder (the test clicks a file and
+  OK, it prints `gasl: file DRAWER NAME`); Cancel (`gasl: cancel`); the font requester (picks a test font from
+  `/tests/fonts` through `FONTS:`), then opens it with `OpenDiskFont` and draws a line of text in it in its window
+  (pixels: taller glyphs than topaz's); the screen mode requester's OK (`sm_DisplayID`, the desktop's size);
+  `PutDiskObject` then `GetDiskObject` of the written icon (tool types equal); a catalog (the test writes a small
+  `CTLG` file into the prefix's `LOCALE:Catalogs/svenska`) read through `ENV:Language`; `ParseDate`/`StrConvert`;
+  `LockDosList` lists `Work` and `Home`; a `CON:` window written to and read from (keys typed); `ZipWindow`
+  (`CHANGEWINDOW` with the zoom box); `MENUNULL` after Esc on its open menu; the detach status (a second program
+  that detaches and returns 5: zine's status 5).
+- **`tools/zine-guest-test.sh` part `d`** (the stock A1200 + 4 MB fast, registered in check.sh's SPLIT, in STOCK for
+  the screenshots if needed): `zine install` of the three step (c) archives (fetched as in part c) into a fresh prefix,
+  its output and the prefix's files checked (`Work:vClock/vClock`, Lister's folder named from the archive, the menu
+  file's three lines); zdesk started after one install and the menu file changed under it (a fourth line after a second
+  install shows without a restart); the Zenix menu opened from the keyboard, the Amiga sub-menu (a screenshot, its
+  pixels), Lister picked: its ASL file requester (a screenshot, pixels), a file of `/tests` picked by a double click,
+  Lister showing it (its window's title or pixels); `zine uninstall Calci` (its files and menu line gone, the others
+  kept); gasl's lines; true-size screenshots (the requester, the Amiga menu, gasl's window in the disk font) into the
+  partner's folder. Part `m`: gasl and an install with protection on.
+- **The regression list** of step (c) plus `zine-test` (bfont.c's hooks), `font-test` if bfont/amifont change.
+
+### 15.13 Order of work and the cut line
+
+1. The prefix tool, `zine install`/`uninstall`/`list`, zdesk's Amiga menu (6-8 h).
+2. asl.library's file requester, the dos list, Lister's requester from the menu; part d's install, menu and requester
+   checks (8-10 h). **This is the minimum** the task names; the branch is merge-ready at this point.
+3. diskfont.library (bfont.c's hooks), the font requester, gasl's font line (4-5 h).
+4. The detach status, `ZipWindow`, `MENUNULL`/`MENUVERIFY`, `PutDiskObject`, `ParseDate`/`StrConvert`, the screen
+   mode requester (4-5 h).
+5. Catalogs, console windows (4-6 h); overlays, reqtools (3-5 h).
+In all about 30-40 hours. If the work grows past about 35 hours it stops at a clean, merge-ready point after item 2 at
+least, and what is not done is listed in 15.15 for a later step.
+
+*15.1-15.13 written 2026-12-07 from main `87a1120` (the code read there), the asl, diskfont, icon, locale, dos and
+intuition autodocs, the NDK 3.2's names and numbers, and Lister's probe run; nothing of AmigaOS's code.*
