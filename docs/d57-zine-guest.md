@@ -2099,3 +2099,194 @@ Built as 16.2-16.10 and the review's answers (16.12) say, with these details rea
   `SetFunction` on a BOOPSI slot before its first call, the loader on a small task's stack for libraries other than MUI
   and reqtools, a faulting dispatcher under the MMU and a `SetFunction`ing program as tests.
 - reqtools: only if its licence is made clear (16.13).
+
+## 17. Step (e), part 2 (2026-12-08): the OpenMUI package, bigger MUI programs, what MUI 3.8 needs
+
+The plan for the second half of step (e), built on branch `d57-stepf` from main `5352a9d` (part 1 merged). It takes
+16.16's list in the partner's order (the task of 2026-12-08). Where it differs from section 16 it wins; 16.1-16.16
+stay as built. *Proposed* until 17.12 says what was built. Stop line: about 30 hours; the current item is finished
+and the rest written into 17.14.
+
+### 17.1 What the partner sees
+
+`zpkg -S openmui` installs OpenMUI (its own package, its own licence) and every MUI program finds it; without it
+`zine` says which package is missing when a program opens `muimaster.library`. MUI programs with lists, register
+pages, scroll bars in the window's border, virtual groups and string gadgets work: OpenMUI's own preferences editor
+and its screen inspector, ToDo and MUIMine from Aminet. A MUI program iconified (MUI's iconify, `MUIA_Application_
+Iconified`) leaves a small icon window on the desktop; a double-click on it brings the program back. A user who copies
+their own MUI 3.8 into the prefix by hand finds the libraries MUI 3.8 opens beyond OpenMUI's (17.6).
+
+### 17.2 The package `openmui` (the partner's decision of 2026-12-08)
+
+- **Built in the release flow**: the Makefile's `$(BUILD)/pkg/list` (what `mkrepo.py add` and every release reads)
+  first runs `tools/openmui-build.sh --package $(BUILD)/openmui` (the pinned commit, 1.1b4, stripped; 16.2), then
+  `tools/mkzup.py packages` makes the package `openmui` from that folder beside the system's packages. Without the
+  AmigaOS cross compiler or OpenMUI's source (no clone at hand and no network) the rule says so on one line
+  (`pkg/list: the optional package openmui is left out: REASON`) and the list is made without it; `ZENIX_OPENMUI=0`
+  leaves it out on purpose (said the same way). The script's exit status tells "not available" (2) from "the build
+  failed" (1): a failed build of an available OpenMUI stops `make` (a release must not lose the package by accident).
+- **What it holds** (mkzup.py's `openmui_package`): `/lib/zine/openmui/Libs/muimaster.library`, `/lib/zine/openmui/
+  Libs/OpenMUI/*.mui` (16.2's place, frozen there), `/usr/share/licenses/openmui` (OpenMUI's `LICENSE`, the AROS Public
+  License 1.1, and its `LEGAL`'s LGPL note as `openmui-legal`); no examples. `depends zine`; its `desc` names OpenMUI's
+  version. Version: the build's, as every package (mkrepo's 3.4 rule: a new pool file only when its files change).
+  Not in any image's database (mkroot's `installdb` takes only packages whose files are on the image) and not in the
+  base group; `zup-host-test`'s count of an image's packages leaves it out as it leaves out `zpkg-new`.
+- **Signed and listed like the others**: nothing special in `mkrepo.py` (it reads `pkg/list`); `zpkg-test`'s repo
+  part gains a check that a build with the package lists and signs it and one without does not.
+- **zine's word**: `OpenLibrary("muimaster.library")` finding neither the prefix's nor the package's copy says once
+  "muimaster.library: not found (zpkg -S openmui installs OpenMUI)".
+- **Test**: part `g` (17.10) installs the package with `zpkg -U` (a package bundle of `$B/pkg/openmui`, signed with
+  the TEST key, as zpkg-emu-test does), then runs HelloZune from it; part `e` keeps copying the build (its checks
+  stay as they are).
+
+### 17.3 Bigger MUI programs
+
+By the stop line, one program at a time (step (c)'s rule), in this order:
+1. **`gmui`, ours** (C against OpenMUI's headers, built at test time by `openmui-build.sh --prog`, never shipped): one
+   window with a `Register` group of three pages; page 1 a `Listview` of a `List` (60 lines, multi-select off) with
+   its scroll bar, page 2 a `Scrollgroup` with `MUIA_Scrollgroup_UseWinBorder` (the window's border scrollers) around a
+   `Virtgroup` bigger than the window, page 3 two `String` gadgets (one with `MUIA_String_Accept` digits); a button
+   that iconifies the application. Every notification (the active line, the page, the virtual group's left/top, the
+   string's contents at Return) printed on its output, so the test checks lines, not only pixels. Each stop met is
+   fixed in the runtime.
+2. **OpenMUI's own programs**: its preferences editor `Prefs/OpenMUI` (a list of pages, cycle gadgets, sliders,
+   pop-ups, string gadgets) and `PSI` (the public screen inspector: lists), built by `openmui-build.sh` with the rest.
+   Shown, a page changed by a click in its list, closed.
+3. **Aminet, at most two** (readmes read first, 17.9): **ToDo 1.0** (`util/misc/ToDo.lha`: "This program is public
+   domain: do what you like with it", its guide; Register, List, String, check marks, a commodity) and **MUIMine 1.2**
+   (`game/think/MUIMine.lha`: "can be redistributed without permission" unmodified, freeware, its doc file; custom
+   classes drawing images). Fetched by aminet-fetch.sh, pinned by SHA-256, never committed.
+
+What these are known to reach beyond part 1 (OpenMUI's sources): the window's border gadgets as BOOPSI prop and
+button gadgets with `GACT_RIGHTBORDER`/`BOTTOMBORDER` and `GFLG_REL*` (16.16: written, untested), `ScrollWindowRaster`
+(virtual groups), `MUIA_Window_ActiveObject` and the TAB cycle (17.7), class files loaded by `LoadSeg` from
+`LIBS:OpenMUI` while the program runs (17.4's regions), `OpenClipboard` for the string's cut and paste (17.6).
+
+### 17.4 Memory: the 16 regions, a second MUI guest
+
+- **The trap** (read from gexec.c and guest.c, before measuring): the arenas (10) and the big blocks of their own (6)
+  together take all 16 of the process's regions, and `LoadSeg` reads the file into one more region for a moment. A MUI
+  program that loads a class file after its arenas and own blocks are all taken fails to load it.
+- **Measured first**: `ZINE_GDEBUG` says at the guest's end the most regions held at once (arenas, own blocks, the
+  loader's) and the biggest arena step reached; parts e and g print it for every MUI program.
+- **The fix** (whatever the figures say, the trap is real): one pool of 15 slots for arenas and own blocks together
+  (the 16th kept free for the loader's moment and the runtime's own needs); a big block for which no slot is free goes
+  into a new arena of its size when one slot is left, else into the arenas' free space when it fits, else fails as on
+  a full Amiga (said once, as now). The loader reads the file into a region only when one is free, else into the
+  guest's own memory (`AllocMem`, freed at once). No change for small programs (the arena steps are the same).
+- **A second MUI guest**: HelloZune and gmui running at once on the stock A1200 + 4 MB fast; free chip and fast RAM
+  with one, with two (the runtime and OpenMUI paid again: no sharing between guests yet, ZEX2's question), recorded in
+  17.13.
+
+### 17.5 workbench.library (iconify) on demand
+
+`/lib/zine/libs/workbench.library` (written from the workbench autodocs and the NDK's names): `AddAppWindowA`,
+`RemoveAppWindow`, `AddAppMenuItemA`, `RemoveAppMenuItem` (accepted and kept: the desktop sends no drops or Tools menu
+picks yet), `AddAppIconA`/`RemoveAppIcon` and `WBInfo` (answers 0). An AppIcon is **a small borderless window of the
+guest** (opened by the library through intuition like any program's: no new protocol, no server change), placed at
+the desktop's lower left (the next one to its right), drawn from the DiskObject's image (`DrawImage` of its
+GadgetRender, a default box when there is none) with the text under it; a task of the library's waits on its port, and
+a double-click (two clicks within `DoubleClick`'s time) puts an `AppMessage` (`AMTYPE_APPICON`, no arguments, the id and
+user data given) on the program's port. `RemoveAppIcon` closes the window and ends the task once all icons are gone.
+MUI's iconify (OpenMUI's `zune_app_iconify`, MUI 3.8's own) uses exactly this. A program that never iconifies pays
+nothing.
+
+### 17.6 What MUI 3.8 opens beyond OpenMUI (for the partner's own copy; never used or opened by us)
+
+From the RKRM/autodocs and what OpenMUI itself reaches in the same places (its lazy libraries, `lazylib.h`), the
+libraries a MUI 3.x muimaster.library opens: workbench (17.5), iffparse with clipboard, datatypes, rexxsyslib, and
+BOOPSI's `pointerclass`. Each on demand; none is tested with MUI 3.8 (the rule), each by our own `gmui38` test program
+(C, the NDK's names) calling them as the autodocs describe:
+- **iffparse.library**: `EntryHandler`/`ExitHandler` (a context node's handler hook called at `IFFPARSE_SCAN` entry
+  and exit; `IFF_RETURN2CLIENT` from it ends ParseIFF with that code), `CollectionChunk`/`FindCollection` (every
+  instance of a chunk kept in a chain, newest first, freed with its context), `OpenClipboard`/`CloseClipboard` and
+  `InitIFFasClip` (the stream on clipboard.device's unit), `StoreItemInContext`, `StoreLocalItem` as far as they are
+  reached.
+- **clipboard.device on demand** (`/lib/zine/libs/clipboard.device`, the runtime's first device from a file: OpenDevice
+  loads it by the libraries' loader and sends `BeginIO`/`AbortIO` to it): `CMD_READ`, `CMD_WRITE`, `CMD_UPDATE`,
+  `CBD_POST` (answered at once: the data is written), `CBD_CURRENTREADID`/`CURRENTWRITEID`, `CBD_CHANGEHOOK` (kept,
+  called after an update). Each unit (0-255) is the file `CLIPS:N` as AmigaOS keeps it; `CLIPS:` is a new built-in
+  assign to T:'s `Clipboards` folder (`RAM:Clipboards` on AmigaOS): shared by the user's guests, gone at the restart
+  as RAM: is. The desktop's own clipboard (a broker, 3.5) is later; this one already works between Amiga programs.
+- **datatypes.library on demand** (basics): `NewDTObjectA` for a picture (ILBM only: its `BMHD`, `CMAP`, `BODY` with
+  ByteRun1, `CAMG`; anything else answers 0 with `ERROR_OBJECT_WRONG_TYPE`, as for a file no datatype knows),
+  `DisposeDTObject`, `GetDTAttrsA`/`SetDTAttrsA`, `DoDTMethodA` (`DTM_PROCLAYOUT`, `DTM_FRAMEBOX`), `ObtainDataTypeA`/
+  `ReleaseDataType` (the ILBM descriptor only), `GetDTString`; the object a BOOPSI object of a private
+  `picture.datatype`-like class made on boopsi.library (`PDTA_BitMap`, `PDTA_DestBitMap` after layout, `PDTA_ColorRegisters`,
+  `PDTA_CRegs`, `PDTA_NumColors`, `PDTA_ModeID`, `PDTA_Screen`, `PDTA_Remap` (the desktop's nearest colours, as
+  `ObtainBestPenA`), `DTA_NominalHoriz/Vert`, `PDTA_BitMapHeader`). MUI's picture image specs and MUIMine's images
+  (if it uses datatypes) use exactly these.
+- **rexxsyslib.library on demand** (a stub with real argstrings): `CreateArgstring`, `DeleteArgstring`,
+  `LengthArgstring`, `CreateRexxMsg`, `DeleteRexxMsg`, `ClearRexxMsg`, `FillRexxMsg`, `IsRexxMsg`, `LockRexxBase`/
+  `UnlockRexxBase`; no ARexx interpreter (a program's port exists, nobody sends to it; `RexxMast` is not there).
+- **`pointerclass`** in boopsi.library (`POINTERA_BitMap`, `XOffset`, `YOffset`, `WordWidth`, `XResolution`,
+  `YResolution` kept; `SetWindowPointerA` with it accepted as before: the desktop's pointer stays).
+- **The manual page** says what a user copying MUI 3.8 in needs (`MUI:` assign, the key file is theirs) and that
+  these libraries are there.
+
+### 17.7 Part 1's deliberate gaps (cheap ones)
+
+- **`GMR_REUSE` handed over**: the event that ended a custom gadget with `GMR_REUSE` is given to the window again
+  (another gadget's hit test, the frame, or the program's IDCMP), as Intuition does; once only (no loop).
+- **`GMR_NEXTACTIVE`/`PREVACTIVE`**: the next (previous) gadget in the window's list with `GFLG_TABCYCLE` is activated
+  (a string gadget: the cursor in it; a custom gadget: `GM_GOACTIVE`), wrapping round; none with the flag: none.
+- **`SetFunction` on a BOOPSI slot before its first call**: `SetFunction` on intuition's base at one of the 17 slots
+  loads boopsi.library first, so the program's patch replaces the real vector and its answer (the old one) works.
+
+### 17.8 Interface changes (claimed first; docs/frozen-interfaces.md)
+
+No kernel change, no system call, no message, no display protocol: nothing claimed in claims.md. Frozen (growth): the
+package `openmui` (its name and the paths of 17.2 under 16.2's place); the built-in assign `CLIPS:` (T:'s
+`Clipboards`, unit files named by number). Internal (ship with the runtime): workbench.library, datatypes.library,
+rexxsyslib.library, clipboard.device in `/lib/zine/libs`, the private picture class, boopsi.library's ABI.
+
+### 17.9 Licences of what tests fetch (read from each archive's own documents, 2026-12-08)
+
+- OpenMUI: AROS Public License 1.1 (parts LGPL 2.1): built from its repository at a pinned commit, a separate package.
+- ToDo 1.0 (Renaud Schweingruber, `util/misc/ToDo.lha`): its guide, "This program is public domain: do what you like
+  with it."
+- MUIMine 1.2 (Geoffrey Whaite, `game/think/MUIMine.lha`): its doc, "The MUIMine archive can be redistributed without
+  permission" (unmodified, no charge), "MUIMine is freeware".
+- MUIMem 1.1 (part 1): freeware.
+
+### 17.10 Tests
+
+- **zine-guest-test part `g`** (new, the stock A1200 + 4 MB fast, at stock speed for its screenshots, registered in
+  check.sh's SPLIT): the package installed by `zpkg -U` and HelloZune run from it; gmui: each page (clicks on the
+  register's tabs), a line of the list chosen by a click and by the scroll bar, the virtual group scrolled by the
+  window's border scroller, text typed into both strings (the digits-only one refusing a letter), TAB moving to the
+  next gadget, iconified by its button and brought back by a double-click on its icon window; OpenMUI's preferences
+  editor and PSI shown and closed; ToDo (a task typed and added, its check mark ticked, the Done page) and MUIMine
+  shown and closed; gmui38's lines (iffparse handlers and collections, the clipboard written and read back by a
+  second guest, a datatypes picture from an ILBM the test makes, rexxsyslib, pointerclass, workbench's AppIcon and
+  its double-click); the regions' figures; free memory with one and two MUI guests. True-size screenshots of every new
+  program in `~/.cache/zd57f/shots/` (`ZD57_SHOTS`).
+- **gboopsi** gains: `SetFunction` on a BOOPSI slot before the first call, `GMR_REUSE` handed over and
+  `GMR_NEXTACTIVE` activating the next gadget (its own gadget class answering them).
+- **zpkg-test repo**: a build with the openmui package lists and signs it. **zup-host-test**: its counts leave it out.
+- The regression list: zine-guest-test's other parts, zine-test, zine-emu-test, dpy-test, zdesk-test, zup-host-test,
+  zpkg-test.
+
+### 17.11 Order of work and the cut line
+
+1. This plan, its review (17.12), the frozen entries; the package (17.2) and part g's frame with the zpkg install (4 h).
+2. gmui and the stops it meets; the regions figure and the pool fix; the second guest (8-10 h).
+3. OpenMUI's prefs and PSI, ToDo, MUIMine by the stop line (5-7 h).
+4. workbench.library and iconify; rexxsyslib; pointerclass; iffparse's handlers and collections; clipboard.device;
+   datatypes basics; gmui38 (8-10 h).
+5. The three gaps (2 h); docs, sizes, the code review, the full regression list.
+About 30 hours; at the stop line the current item is finished and the rest listed in 17.14.
+
+### 17.12 The plan's own review (2026-12-08), and what changed
+
+Read again against the code (gexec.c, gintui.c, gtimer.c, mkzup.py, mkroot.sh, zup-host-test.sh) before building;
+these lines win over 17.1-17.11:
+
+| Finding | Done |
+|---|---|
+| 1: an AppIcon's task would keep the guest alive after the program ends (a guest lives while a task does, 14.5) | no task: the icon window's port is a `PA_SOFTINT` port (exec's soft interrupt port, which guest mode took as `PA_IGNORE`): `PutMsg` on it calls the interrupt's code (a1 `is_Data`, a5 `is_Code`), which may `PutMsg`/`ReplyMsg` and never waits, as on AmigaOS. The window shares that port (the RKRM's shared-port idiom: `IDCMP` 0 at the open, `UserPort` set, then `ModifyIDCMP`) |
+| 2: part g alone would pass the 30-minute limit of a stock-speed run | two parts: `g` (the package, gmui, iconify, the regions, two guests) and `h` (OpenMUI's prefs and PSI, ToDo, MUIMine, gmui38); both in check.sh's SPLIT |
+| 3: a failed OpenMUI build stopping `make` stops every test build too | kept (a release must not lose the package silently); `ZENIX_OPENMUI=0` leaves it out on purpose, said on the line; the cache keeps a good build, so only a changed pin builds again |
+| 4: the Makefile is a shared file (CLAUDE.md) | its change (the pkg/list rule, the new libraries in GUESTLIBS) is one small commit of its own, first, to be merged first |
+| 5: memory protection | part m adds gmui shown and closed on the 68040 with protection (the border gadgets and class files loaded at run time) |
+| 6: the loader's region | measured by the same figure (17.4); the fallback into the guest's memory only when no region is free |
