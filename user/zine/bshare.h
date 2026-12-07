@@ -100,7 +100,25 @@ int32_t c_WritePixel(zu8 *rp, int32_t x, int32_t y);
 int32_t c_ReadPixel(zu8 *rp, int32_t x, int32_t y);
 void zd_line(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1, zu8 pen, zu8 mode);
 
+/* butil.c: utility.library's C half; the Latin-1 letters as AmigaDOS compares them */
+zu32 zu_up1(zu32 c);
+zu32 zu_low1(zu32 c);
+zu32 c_NextTagItem(zu32 **pp);
+zu32 c_FindTagItem(zu32 tag, zu32 *list);
+zu32 c_GetTagData(zu32 tag, zu32 def, zu32 *list);
+
+/* bargs.c: ReadArgs, FreeArgs, Fault, PrintFault */
+zu32 c_ReadArgs(const char *tmpl, zu32 *array, zu8 *rda);
+void c_FreeArgs(zu8 *rda);
+zu32 c_Fault(zu32 code, const char *hdr, char *buf, int32_t len);
+zu32 c_PrintFault(zu32 code, const char *hdr);
+
 /* what each build provides */
+#ifndef ZINE_BLOB                       /* (the take-over build of bargs.c sets its session's fields at once) */
+void zs_ioerr(zu32 e);                          /* IoErr set (bargs.c) */
+const zu8 *zs_args(void);                       /* the running process's argument line (bargs.c) */
+#endif
+
 zu32 zb_putch(zu32 proc, zu32 *a3, zu32 c);     /* RawDoFmt's PutChProc called with d0 = c, a3 */
 void c_Alert(zu32 code);
 zu32 zx_AllocMem(zu32 size, zu32 attrs);

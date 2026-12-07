@@ -8,7 +8,11 @@
  * bit 7 the sign, bits 6-0 the exponent + 64; 0 is all zero. Two-argument FFP calls take d1 and d0 and answer as
  * the autodocs say: SPCmp "GT: fnum2 > fnum1" (fnum2 the d0 one), SPPow "fnum2 raised to the fnum1 power"; so
  * SPSub and SPDiv are d0 - d1 and d0 / d1 (the same order; *read*, the autodocs' wording, not measured on AmigaOS). */
-#include "blob.h"
+#include "bshare.h"
+typedef zu8 u8;
+typedef zu16 u16;
+typedef zu32 u32;
+typedef int32_t s32;
 
 typedef unsigned long long u64;
 union f32 { float f; u32 u; };

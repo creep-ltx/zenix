@@ -725,56 +725,7 @@ u32 c_AddPart(char *dir, const char *name, u32 size)
     return (u32)-1;
 }
 
-/* Fault(code d1, header d2, buffer d3, len d4) (-468): "header: text" for the code (the commonest ones' texts, else
- * "error N"), its length; PrintFault(code d1, header d2) (-474): that line to Output() */
-static const struct { u16 code; const char *t; } faults[] = {
-    { 103, "not enough memory available" }, { 120, "argument line invalid or too long" },
-    { 202, "object is in use" }, { 205, "object not found" }, { 212, "object is not of required type" },
-    { 213, "disk not validated" }, { 214, "disk is write-protected" }, { 218, "device (or volume) is not mounted" },
-    { 221, "disk is full" }, { 232, "no more entries in directory" } };
-u32 c_Fault(u32 code, const char *hdr, char *buf, s32 len)
-{
-    if (!buf || len < 1)
-        return 0;
-    char t[80];
-    u32 n = 0;
-    for (const char *h = hdr && c_TypeOfMem((u32)hdr) ? hdr : ""; *h && n < 40; h++)
-        t[n++] = *h;
-    if (n)
-        t[n++] = ':', t[n++] = ' ';
-    const char *m = 0;
-    for (u32 i = 0; i < sizeof faults / sizeof faults[0]; i++)
-        if (faults[i].code == code)
-            m = faults[i].t;
-    if (m)
-        while (*m && n < sizeof t - 1)
-            t[n++] = *m++;
-    else {
-        const char *e = "error ";
-        while (*e)
-            t[n++] = *e++;
-        char d[12], *p = d + sizeof d;
-        u32 v = code;
-        do
-            *--p = (char)('0' + v % 10);
-        while ((v /= 10) && p > d);
-        while (p < d + sizeof d)
-            t[n++] = *p++;
-    }
-    if (n > (u32)len - 1)
-        n = (u32)len - 1;
-    zmemcpy(buf, t, n);
-    buf[n] = 0;
-    return n;
-}
-u32 c_PrintFault(u32 code, const char *hdr)
-{
-    char t[84];
-    u32 n = c_Fault(code, hdr, t, 82);
-    t[n++] = '\n';
-    c_Write(c_Output(), t, (s32)n);
-    return (u32)-1;
-}
+/* Fault and PrintFault: bargs.c (shared with the guest, D57 13.3) */
 
 /* WaitBOVP(vp a0) (-402): until the beam is below the ViewPort (its DHeight lines from the display's top, ZINE's
  * screens start at line $2C), at most a frame */
