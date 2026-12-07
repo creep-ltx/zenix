@@ -147,7 +147,7 @@ EOS
 } > "$OUT/script.txt"
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
-ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
+ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "${DPY_CONF:-fsuae/a1200-020-fast.fs-uae}" "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 900 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/z" >/dev/null 2>&1
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/z.serial.log" > "$L"
 for s in columns wins dragged menuclick about aboutgone heldmenu twoterms typed ws2 before-logout text workbench platinum; do
@@ -155,7 +155,8 @@ for s in columns wins dragged menuclick about aboutgone heldmenu twoterms typed 
 done
 python3 tools/colour-test.py columns "$OUT/z-columns.png" > "$OUT/geom"; rc=$?; check "the text console's geometry ($(head -1 "$OUT/geom"))" $rc
 px() { s=$1; shift; python3 tools/dpy-test.py px "$OUT/z-$s.png" "$OUT/geom" "$@"; }
-grep -q "^zdesk: running, theme flat, [0-9]* keys, 2 icons, drag outline" "$L"; check "zdesk runs: the flat theme, the keys, two icons, the outline drag on a 68020" $?
+dm=outline; [ -n "$DPY_CONF" ] && dm='[a-z]*'      # (D69: dpy-mmu-test runs it on a 68040, whose drag zdesk chooses)
+grep -q "^zdesk: running, theme flat, [0-9]* keys, 2 icons, drag $dm" "$L"; check "zdesk runs: the flat theme, the keys, two icons, the outline drag on a 68020 (another CPU: its own)" $?
 px wins 300,5,112 400,200,344 100,25,BBC 150,37,47B 120,72,D54; check "the bar, the desktop, A and B placed below the bar, B active" $?
 grep -q "^zdesk: bar right: chip [0-9.]*[KMG] fast [0-9.]*[KMG]  [0-9][0-9]:[0-9][0-9]  hello-bar" "$L"
 check "the bar's right zone: memory, the clock, a command block's line" $?

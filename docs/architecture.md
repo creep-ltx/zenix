@@ -831,8 +831,14 @@ pattern (section 6).
   (`SYS_drv` `DRV_CLAIM`: a Zorro board's window, the PC Card slot's 0xA00000-0xA4FFFF, the custom chips' page for
   an old sound server only (D60 stage 4: a sound server built with D60 drives Paula through `DRV_AUDIO`, the
   parallel port's driver gets no CIA page and its transfers are `DRV_PARXFER`); inhibited, serialized, on the 030
-  CI), its claim's DMA memory (whole pages), the custom chips' page for the display server (`CON_GRAB`, until the
-  grab ends; with protection on only the `display` service may grab), and the shared regions it took (`SYS_shm`).
+  CI), its claim's DMA memory (whole pages), the custom chips' page for an old display server only (`CON_GRAB` with a
+  list of its own, on a boot that brought an update, until the first checked grab: DESIGN D69 7), and the shared
+  regions it took (`SYS_shm`). With protection on only the `display` service may grab, and it takes a **checked
+  grab** (D69, D60 stage 7, `kernel/chips.c` in the protection span): no register page; its blits are records the
+  kernel checks against its own chip RAM and queues (`CON_BLIT`, the next started by the blitter's interrupt), its
+  Copper lists live in kernel-owned chip RAM ("arenas") it changes through `CON_COPPER`, every instruction checked
+  (docs/d69-checked-chips.md 5.3) and written while the Copper waits in a kernel stub. So no process reaches chip RAM
+  it does not own through the chips' DMA, the screen's reach aside (limits.md).
   The kernel trusts nothing in chip RAM (stage 4, d60 6.3): it reads the bootinfo and the hardware table from its own
   copies (`kboot`, `khw`, made first in `kmain`), keeps the kernel log's indices in its own memory, checks a block's
   back link before it merges, and with protection on takes its own blocks (heap, stacks, translation tables, bounce
@@ -1746,7 +1752,9 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   same), and a session that ends is followed by a new login. So a console costs memory only once it is used.
   **Graphics mode** (`gcon.c`, DESIGN D38 step 2, Linux's `KD_GRAPHICS` with `VT_PROCESS`): `SYS_console` `CON_GRAB`
   (root; the console named by a descriptor; `struct ucongrab`: the server's Copper list and sprite 0 in its chip RAM,
-  the list checked to end within 4,096 moves) hands one console to a display server and gives it a new descriptor.
+  the list checked to end within 4,096 moves; with full memory protection `cop` 0, a checked grab: the kernel's stubs
+  run, the server's lists in arenas and its blits through the kernel, DESIGN D69 and section 6 above) hands one
+  console to a display server and gives it a new descriptor.
   While that console is shown the Copper runs the server's list (the kernel's own blit ends first; sprite DMA on),
   `gfx_up()` is 0 so the kernel draws nothing (output to the console's tty still goes into its grid, and to the
   serial port), and every key but Amiga+F1..F10 is a 16-byte record (`struct ugevent`: the raw code, the qualifiers

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "kernel.h"
+#include "mmu.h"
 #include "hw.h"
 #define ZENIX_KERNEL_CARD
 #include "card.h"
@@ -213,6 +214,8 @@ static int blit_stuck;
 
 static void blit_wait(void)
 {
+    if (cbl_on)
+        cblit_freed(0, ~0u);            /* D69: the display server's queued blits first */
     (void)DMACONR;
     if (!(DMACONR & DMAB_BLTBUSY))
         return;
@@ -1088,6 +1091,7 @@ int gfx_up(void) { return up && !held; }
 int gfx_rows(void) { return grows; }    /* D65: the chipset's own text rows */
 const u16 *gfx_cga_palette(void) { return cga_palette; }
 int gfx_present(void) { return up; }
+int gfx_server_shown(void) { return up && held; }      /* D69: the Copper runs a display server's list */
 void gfx_blit_cpu(int on) { blit_wait(); blit_cpu = on; }
 
 /* the kernel's display back from a display server at once (gfx_hand(0), a panic): its Copper list from now on
@@ -1095,6 +1099,9 @@ void gfx_blit_cpu(int on) { blit_wait(); blit_cpu = on; }
 static void reclaim(void)
 {
     held = 0;
+    DMACON = DMAF_COPEN;                /* D69 5.5: the Copper stopped while COP1LC changes (a server's list may write its
+                                         * halves too); a MOVE under way lands before the read ends */
+    (void)DMACONR;
     if (lace)
         cop_next(cop, cop_end, (u32)cop, (u32)(cop + COP_WORDS));
     COP1LCH = (u16)((u32)cop >> 16);
@@ -1129,10 +1136,20 @@ void gfx_hand(u32 c)
     u16 s = irq_save();
     if (c) {
         held = 1;
+        if (mmu_on) {                   /* D69: stopped while the kernel's list and COP1LC change, started at once on
+                                         * the server's (its stub) */
+            DMACON = DMAF_COPEN;
+            (void)DMACONR;
+        }
         if (lace)                       /* the kernel's lists would name themselves again at the field's end */
             cop_next(cop, cop_end, c, c);
         COP1LCH = (u16)(c >> 16);
         COP1LCL = (u16)c;
+        if (mmu_on) {
+            COPJMP1 = 0;
+            DMACON = DMAF_SETCLR | DMAF_COPEN;
+            COPJMP1 = 0;
+        }
         DMACON = DMAF_SETCLR | DMAF_SPREN;
     } else
         reclaim();

@@ -979,7 +979,7 @@ static int lift_start(int s)
         return 0;
     u8 *base = (u8 *)(((u32)m + 7) & ~7u);
     memset(base, 0, 88);
-    lb = (struct bm){ base + 88, (u16)(S * 8), (u16)h, (u16)S, 4, S * 4, 0 };
+    lb = (struct bm){ base + 88, (u16)(S * 8), (u16)h, (u16)S, 4, S * 4, 0, 0 };
     struct rect all = { 0, 0, (s16)lb.w, (s16)h };
     struct bm save = scr;
     scr = lb;

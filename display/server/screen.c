@@ -31,6 +31,7 @@ struct scrn {
     u16 *buf[2][2];                     /* [buffer][field]: the lists (chip RAM) */
     u32 room;                           /* each list's words */
     u32 chip;                           /* their bytes, for the budget */
+    u16 *arena;                         /* D69: the lists' own memory with a checked grab (the kernel's), else 0 */
     void *chipmem;                      /* the one region all of it is in (this record, the lists, the arrays): no
                                          * growth of displayd's heap, whose regions its images need too */
     u32 gen, bgen[2];                   /* the shape's version, each buffer's */
@@ -243,7 +244,7 @@ static int check(const struct scrn *s, const struct dpycop *l, int n, s32 *lo, s
         seg(s, &k, p, H);
     *lo = k.lo;
     *hi = k.hi;
-    if (pre + base_moves(s) > VBLINE * (DIW_V - 2))
+    if (pre + base_moves(s) > VBLINE * (DIW_V - cop_wline - 2))
         return -1;                      /* more than the vertical blank can hold before the picture */
     return words;
 }
@@ -272,7 +273,7 @@ static u16 *wait_to(u16 *c, int beam, int hp)
 }
 static void build(struct scrn *s, int b, int f, int rec)
 {
-    u16 *c0 = s->buf[b][f], *c = c0;
+    u16 *l0 = s->buf[b][f], *c0 = SH(l0), *c = c0;     /* (D69: written into its shadow with a checked grab) */
     u32 pa = s->planes + s->off;
     s32 m[2] = { s->mod0, s->mod0 };
 #define MOVE(r, v) do { *c++ = (u16)(r); *c++ = (u16)(v); } while (0)
@@ -395,24 +396,31 @@ static void build(struct scrn *s, int b, int f, int rec)
     }
     if (s->slace) {                     /* the desktop's field scheme: the long field's list next, the short one's at
                                          * the line only a long field has */
-        MOVE(0x080, (u32)copl[0] >> 16);
-        MOVE(0x082, (u32)copl[0]);
+        MOVE(0x080, cop1[0] >> 16);
+        MOVE(0x082, cop1[0]);
         c = wait_to(c, 256, 0);         /* (only the wrap, if not passed yet) */
         c -= 2;
         *c++ = (u16)((frame_l & 0xFF) << 8 | 0x01);
         *c++ = 0xFFFE;
-        MOVE(0x080, (u32)copl[1] >> 16);
-        MOVE(0x082, (u32)copl[1]);
+        MOVE(0x080, cop1[1] >> 16);
+        MOVE(0x082, cop1[1]);
     } else {
-        MOVE(0x080, (u32)copl[0] >> 16);
-        MOVE(0x082, (u32)copl[0]);
+        MOVE(0x080, cop1[0] >> 16);
+        MOVE(0x082, cop1[0]);
     }
     *c++ = 0xFFFF;
     *c++ = 0xFFFE;
+    u32 used = (u32)(c - c0);
+    if (chk_chips)                      /* D69: the rest of the list's room ends too (no lone half left behind) */
+        while (c < c0 + 2 * s->room) {
+            *c++ = 0xFFFF;
+            *c++ = 0xFFFE;
+        }
+    cdirty(l0, (u32)(c - c0));
 #undef PTR
 #undef MOVE
-    if ((u32)(c - c0) > 2 * s->room)    /* never: check() counted the instructions */
-        dprintf(2, "displayd: a screen's list overran its room (%u > %u)\n", (u32)(c - c0) / 2, s->room);
+    if (used > 2 * s->room)             /* never: check() counted the instructions */
+        dprintf(2, "displayd: a screen's list overran its room (%u > %u)\n", used / 2, s->room);
 }
 static void build_all(struct scrn *s, int b)
 {
@@ -425,12 +433,17 @@ static void build_all(struct scrn *s, int b)
 static void points(struct scrn *s, int b)
 {
     for (int f = 0; f <= s->slace; f++) {
-        u16 *c = s->buf[b][f];
+        u16 *c = SH(s->buf[b][f]), lo = 0xFFFF, hi = 0;     /* (D69: its shadow, one range sent) */
         for (int i = 0; i < s->nptr; i++) {
             u32 a = s->planes + s->off + (u32)(f ? s->ptrs[i].rel1 : s->ptrs[i].rel0);
-            c[s->ptrs[i].at] = (u16)(a >> 16);
-            c[s->ptrs[i].at + 2] = (u16)a;
+            u16 at = s->ptrs[i].at;
+            c[at] = (u16)(a >> 16);
+            c[at + 2] = (u16)a;
+            if (at < lo) lo = at;
+            if (at + 2 > hi) hi = (u16)(at + 2);
         }
+        if (s->nptr)
+            cdirty(s->buf[b][f] + lo, (u32)(hi - lo + 1));
     }
 }
 static void show_buf(struct scrn *s, int b)
@@ -448,6 +461,7 @@ static void flip(struct scrn *s)
         points(s, b);
     if (s->slot == front)
         show_buf(s, b);
+    cw_flush();
     s->cur = b;
 }
 /* colours written in place into every buffer of the current shape */
@@ -456,9 +470,10 @@ static void poke(struct scrn *s, u16 at, u16 atlo, u32 v)
     for (int b = 0; b < 2; b++)
         if (s->bgen[b] == s->gen)
             for (int f = 0; f <= s->slace; f++) {
-                if (at) s->buf[b][f][at] = rgb12(v);
-                if (atlo) s->buf[b][f][atlo] = rgblo(v);
+                if (at) cw(&s->buf[b][f][at], rgb12(v));
+                if (atlo) cw(&s->buf[b][f][atlo], rgblo(v));
             }
+    cw_flush();
 }
 
 /* ---- front and back ---- */
@@ -493,6 +508,15 @@ static void scr_free(struct scrn *s)
     if (last == i)
         last = -1;
     cop_settle();                       /* the Copper is off its lists and planes from here */
+    if (s->arena) {                     /* D69: its trampolines out (the arena is not given back while one names it) */
+        for (int b = 0; b < 2; b++)
+            for (int f = 0; f < 2; f++)
+                for (int k = 0; k < trampw; k += 2) {
+                    cw(&s->tramp[b][f][k], 0xFFFF);
+                    cw(&s->tramp[b][f][k + 1], 0xFFFE);
+                }
+        cop_free(s->arena);
+    }
     void *mem = s->chipmem;
     u32 planes = s->planes;
     chip_lists -= s->chip;
@@ -598,32 +622,46 @@ static int scr_make(struct umsg *m, struct scrn *s, const struct dpyscr *qp, int
     u32 room = (u32)(base_moves(s) + 4 * q.ncop + tail_moves(s) + 4);
     if (room > MAXMOVES)
         room = MAXMOVES;
-    u32 lists = 2 * (1 + (u32)slace) * room * 4, nl = q.ncop, rec = (sizeof *s + 7) & ~7u;
-    u32 bytes = rec + lists + 2 * nl * (u32)sizeof(struct dpycop) + (q.depth + nl) * (u32)sizeof(struct ptr) +
+    u32 lw = chk_chips ? (2 * room + 3) & ~3u : 2 * room;    /* a list's words (D69: each starts at a multiple of 8) */
+    u32 lists = 2 * (1 + (u32)slace) * lw * 2, nl = q.ncop, rec = (sizeof *s + 7) & ~7u;
+    u32 inl = chk_chips ? 0 : lists;    /* (D69: with a checked grab the lists are an arena of the kernel's) */
+    u32 bytes = rec + inl + 2 * nl * (u32)sizeof(struct dpycop) + (q.depth + nl) * (u32)sizeof(struct ptr) +
                 (nl + 1) * 4 + (((nl + 1) * 2 + 7) & ~7u);
-    u8 *mem;
-    if (chip_lists + bytes > SCR_BUDGET || !(mem = sys_memalloc_chip(bytes))) {
+    u8 *mem = 0;
+    u16 *ar = 0;
+    if (chip_lists + bytes + lists - inl > SCR_BUDGET || (chk_chips && !(ar = cop_new(lists))) ||
+        !(mem = sys_memalloc_chip(bytes))) {
+        if (ar)
+            cop_free(ar);
         sys_conhold(gfd, 0, q.planes);
         return -ENOMEM;
     }
+    s->arena = ar;
+    bytes += lists - inl;
     s->room = room;
     s->chip = bytes;
     s->chipmem = mem;
     chip_lists += bytes;
-    u16 *c = (u16 *)(mem + rec);
+    u16 *c = ar ? ar : (u16 *)(mem + rec);
     for (int b = 0; b < 2; b++)
         for (int f = 0; f < 2; f++) {
             s->buf[b][f] = f && !slace ? s->buf[b][0] : c;
             if (!f || slace)
-                c += 2 * room;
-            u16 *t = scr_tramp + 6 * (4 * i + 2 * b + f);  /* the screen slot's trampolines (displayd.c's block) */
+                c += lw;
+            u16 *tr = scr_tramp + trampw * (4 * i + 2 * b + f), *t = SH(tr);  /* the slot's trampolines (displayd.c's
+                                                                             * block; D69: 8 words, a pair at 8) */
             u32 a = (u32)s->buf[b][f];
             t[0] = 0x084; t[1] = (u16)(a >> 16);
             t[2] = 0x086; t[3] = (u16)a;
             t[4] = 0x08A; t[5] = 0;
-            s->tramp[b][f] = t;
+            if (trampw == 8) {
+                t[6] = 0x1FE;
+                t[7] = 0;
+            }
+            cdirty(tr, (u32)trampw);
+            s->tramp[b][f] = tr;
         }
-    u8 *p = mem + rec + lists;
+    u8 *p = mem + rec + inl;
     s->list = (struct dpycop *)p; p += nl * sizeof(struct dpycop);
     s->spare = (struct dpycop *)p; p += nl * sizeof(struct dpycop);
     s->ptrs = (struct ptr *)p; p += (q.depth + nl) * sizeof(struct ptr);
@@ -703,6 +741,10 @@ static int scr_set(struct umsg *m, struct scrn *s)
         u32 have = (u32)(s->ncidx - k0), set = n < have ? n : have;
         const u32 *v = (const u32 *)a[2];
         int live[2] = { s->bgen[0] == s->gen, s->bgen[1] == s->gen };
+        u16 *sh[2][2], clo = 0xFFFF, chi = 0;   /* (D69: the shadows written, one range a list sent) */
+        for (int b = 0; b < 2; b++)
+            for (int f = 0; f < 2; f++)
+                sh[b][f] = SH(s->buf[b][f]);
         for (u32 k = 0; k < set; k++) {
             u32 c = v[k] & 0xFFFFFF;
             struct dpycop *o = &s->list[s->cidx[k0 + (int)k]];
@@ -715,10 +757,19 @@ static int scr_set(struct umsg *m, struct scrn *s)
             for (int b = 0; b < 2; b++)
                 if (live[b])
                     for (int f = 0; f <= s->slace; f++) {
-                        s->buf[b][f][at[0]] = hi;
-                        if (at[1]) s->buf[b][f][at[1]] = lo;
+                        sh[b][f][at[0]] = hi;
+                        if (at[1]) sh[b][f][at[1]] = lo;
                     }
+            u16 e = at[1] > at[0] ? at[1] : at[0];
+            if (at[0] < clo) clo = at[0];
+            if (e > chi) chi = e;
         }
+        if (clo <= chi)
+            for (int b = 0; b < 2; b++)
+                if (live[b])
+                    for (int f = 0; f <= s->slace; f++)
+                        cdirty(s->buf[b][f] + clo, (u32)(chi - clo + 1));
+        cw_flush();
         if (set < n) {                  /* fewer colours in the list than given: those found are set */
             a[3] = set;
             return -EINVAL;

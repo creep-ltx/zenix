@@ -985,6 +985,9 @@ void proc_kill(struct proc *p)
 
 void proc_exit(int code)
 {
+    if (cbl_on)
+        cblit_freed(0, ~0u);            /* D69 4: a blit started for the display server ends before interrupts are
+                                         * masked (its memory may be freed below) */
     ints_off();
     struct proc *p = current;
     p->exiting = 1;

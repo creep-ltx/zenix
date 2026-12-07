@@ -18,6 +18,7 @@ struct bm {
     u16 depth;
     u32 stride;                 /* bytes a line: bpr * depth */
     u8 kept;                    /* a kept copy: counted in chip_used */
+    u8 lead;                    /* D69: bytes allocated before p (a checked grab: the drag's playfield 1 names p - 8) */
 };
 struct rect { s16 x0, y0, x1, y1; };    /* x1, y1 exclusive */
 #define RMAX 24                 /* rectangles a region holds; more: the rest is not drawn (too little, never over
@@ -161,7 +162,20 @@ void hw_wait(void);             /* the last change in effect */          /* the 
 extern int gfd;                 /* the grab's descriptor (CON_HOLD) */
 extern int base_w, base_h;      /* the console's size: a field's lines */
 extern u16 *copl[2];            /* the fixed parts (a screen's list names them in COP1LC) */
-extern u16 *scr_tramp;          /* 4 screens x 2 buffers x 2 fields x 6 words, in the jump word's 64 KB */
+extern u16 *scr_tramp;          /* 4 screens x 2 buffers x 2 fields x TRAMPW words, in the jump word's 64 KB */
+/* DESIGN D69 (docs/d69-checked-chips.md 6): with full memory protection the Copper lists live in the kernel's arenas,
+ * which displayd cannot write: it writes a shadow of each (SH) and hands what changed to the kernel (cw_flush, which
+ * waits for the next frame's start); without protection SH is the list itself and cw_flush nothing */
+extern int chk_chips;           /* draw.c: the kernel's checked grab (blits, the beam, the Copper through it) */
+extern u32 cop1[2];             /* COP1LC's two values: copl[0], copl[1], or the kernel's stubs */
+extern int cop_wline;           /* the stubs' WAIT line (0 without): the server's lists run from it */
+extern int trampw;              /* a trampoline's words: 6, or 8 (a jump pair at a multiple of 8, its NOOP after) */
+u16 *SH(u16 *p);                /* where displayd writes the list word at p */
+void cdirty(u16 *p, u32 words); /* the list words from p were written (through SH) */
+void cw(u16 *p, u16 v);         /* one list word */
+void cw_flush(void);            /* what changed into the kernel's arenas */
+u16 *cop_new(u32 bytes);        /* list memory: chip RAM of displayd's (no protection) or an arena; 0 if none */
+void cop_free(u16 *p);
 extern u8 *scr_zero;            /* 96 zero bytes, 8-aligned, chip RAM */
 void cop_show(const u16 *t0, const u16 *t1);    /* the jump words at these trampolines (0: the desktop's lists) */
 void cop_settle(void);          /* until the Copper runs only what the last flip named */

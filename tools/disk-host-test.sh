@@ -231,8 +231,10 @@ read $H 5 30
 usb alive
 unmount $H 30
 usb add
+usb held
 open usb0p1 mount 31
 usb del
+usb held
 read $H 5 31
 list
 unmount $H 31
@@ -274,7 +276,8 @@ uwant "a write refused: read-only" "write $H 0 30 -> -30"
 uwant "the server's error comes back (-EIO)" "read $H 5 30 -> -5"
 [ "$(sed -n '/^rescan/,/^usb dead/p' $T/usb.out | grep -c 'list -> usb0')" = 3 ] && check "usb0: a rescan for df0 or the table keeps the stick's devices" ok || { check "usb0: rescan keeps them" bad; cat $T/usb.out; }
 grep -A2 '^usb dead' $T/usb.out | grep -q -- '-> -5' && check "usb0: a server that stops answering: -EIO after the wait, nothing hangs" ok || check "usb0: dead server" bad
-grep -A1 '^usb del' $T/usb.out | grep -q -- "read $H 5 31 -> -116" && check "usb0: the stick pulled under a mount: -ESTALE" ok || check "usb0: pulled under a mount" bad
+grep -A2 '^usb del' $T/usb.out | grep -q -- "read $H 5 31 -> -116" && check "usb0: the stick pulled under a mount: -ESTALE" ok || check "usb0: pulled under a mount" bad
+grep -q '^usb held -> 1' $T/usb.out && grep -A1 '^usb del' $T/usb.out | grep -q '^usb held -> 0' && check "usb0: diskd holds the USB server's bounce buffer while the stick is there, lets go when it goes (D69 11b)" ok || check "usb0: the bounce buffer's hold (DRV_HOLD)" bad
 [ "$(sed -n "/^unmount $H 31/,/^usb add/p" $T/usb.out | grep -c 'list -> usb0')" = 0 ] && check "usb0: unmounted, gone from the list" ok || check "usb0: gone after unmount" bad
 grep -A3 '^restart' $T/usb.out | grep -q "read $H 5 30 -> -116" && grep -A7 '^restart' $T/usb.out | grep -q "read $H 5 30 -> 0" \
     && check "usb0: a restarted diskd keeps the mount's slot, stale (D67: never taken over by whichever stick comes); the heartbeat brings the stick back for a new mount" ok || { check "usb0: restart" bad; cat $T/usb.out; }

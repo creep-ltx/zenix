@@ -139,8 +139,8 @@ public exFAT specification (2019) is the only source of the format; no other imp
   kernel frees after usbd ends. So just before the copy diskd checks that usbd is the same live process: the port
   `usb` still names its port and a post of nothing into usbd's window is taken (it fails once usbd has ended). The
   time between that check and the copy is a few instructions in diskd, against an end that needs usbd's death, the
-  quiesce and the reap; the full answer (the kernel keeping a claim's DMA memory until diskd lets go) is a kernel
-  change, written in 11a as a limit and left to the main session.
+  quiesce and the reap; the full answer (the kernel keeping a claim's DMA memory until diskd lets go) came with DESIGN
+  D69 11b: `DRV_HOLD`.
 - **diskd waits, the other disks wait with it** (as for every request: diskd answers one at a time): a write to a
   slow stick holds an IDE request for its time. Said in 11a; a diskd that parks a stick's request and serves the
   others meanwhile is later work.
@@ -334,8 +334,9 @@ On the PiStorm A1200 with the partner's stick (a scratch copy of its files first
 ## 11a. Limits (also in docs/limits.md)
 
 One stick, one request at a time, 64 KB a request, polled (D46); while diskd waits for a slow stick (up to 13 s a
-write, 21 s a flush) every other disk's request waits too. The bounce buffer's last risk (4): a usbd that ends in the
-few instructions between diskd's check and its copy. A write-through stick reports `DISKCAP_FLUSH`: what it
+write, 21 s a flush) every other disk's request waits too. The bounce buffer's last risk (4), a usbd that ends in the
+few instructions between diskd's check and its copy, is closed since DESIGN D69 11b (`DRV_HOLD`: the block becomes
+diskd's instead of being freed). A write-through stick reports `DISKCAP_FLUSH`: what it
 acknowledged is on its flash (*read*: what write-through means), not checked here. Flash sticks may reorder or tear
 writes inside one flushed batch across a power cut; the crash order holds only where the medium keeps it. exFAT: files under 4 GB; TexFAT volumes read-only;
 names folded for lookups in Latin, Greek and Cyrillic only (a new name that differs from an existing one only in the

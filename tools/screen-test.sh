@@ -142,7 +142,7 @@ EOS
 if [ -z "$SCR_RECHECK" ]; then
     make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
         { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
-    ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
+    ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "${DPY_CONF:-fsuae/a1200-020-fast.fs-uae}" "$OUT/run.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 900 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/s" >/dev/null 2>&1
 fi
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/s.serial.log" > "$L"

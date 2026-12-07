@@ -30,6 +30,10 @@
 # Paula's DMA into the kernel's chip RAM, past its own block, into its fast RAM, or set DMAEN, is refused; a block it
 # frees while a channel plays from it stops that channel; writing Paula itself ends it. Root's CON_GRAB from a shell
 # (gcontest, not the display service) is refused.
+# DESIGN D69 (docs/d69-checked-chips.md 13): a display server (msgpingd -dpy as the service "display") in a checked grab:
+# the kernel's blitter refuses blits outside its own chip RAM, line mode and too big ones, and does its own fill; the
+# kernel's Copper refuses every rule-breaking instruction and takes a valid list; an old grab after it is refused; its
+# own write to COLOR00, and (msgpingd -dpyarena) to its Copper arena, end it with the protection line.
 # DESIGN D60 stage 5 (5.8, 12): an old sound server (msgpingd -paula -old) writes Paula itself through the custom chips'
 # page its claim got. The models +strict and +d41 (a 030, 040 or 060 with its kernel made MMU=STRICT or MMU=D41,
 # tools/kopts.py): with STRICT an old server's request is refused (-13) and the old sound server ends at its write;
@@ -130,6 +134,10 @@ send svctest reg audio 0 /bin/msgpingd -port audio -paula -old; msgping call aud
 wait $P 30
 send gcontest ack 1 < /dev/tty1; echo grab-status \$?\r
 wait $P 30
+send svctest reg display 0 /bin/msgpingd -port display -dpy; msgping call display; sleep 1; echo dpy-done\r
+wait dpy-done 60
+send svctest reg display 0 /bin/msgpingd -port display -dpyarena; msgping call display; sleep 1; echo dpyarena-done\r
+wait dpyarena-done 60
 EOF
 # the confined filesystem server's stray writes: each ends msgpingd -fswin, which is started again for the next
 sed -i -e '/^@CONFINE@$/r /dev/stdin' -e '/^@CONFINE@$/d' "$OUT/script.txt" <<EOF
@@ -302,6 +310,15 @@ for cpu in $CPUS; do
             'msgpingd: paula \(old\): wrote Paula myself'
         [ "$(grep -caE 'memory protection: a write to 0xdff0a8' "$L")" = 1 ] && echo "  ok   ... and is not ended for it" ||
             { echo "  FAIL ... the protection line for 0xdff0a8 $(grep -caE 'memory protection: a write to 0xdff0a8' "$L") times, not 1"; ok=0; }
+        chk "D69: the checked blitter refuses a blit outside the display server's own chip RAM, line mode, a big one" \
+            'msgpingd: dpy blit kernel -14 past -14 fast -14 below -14 akernel -14 line -22 area -22 own 0 filled 1'
+        chk "D69: the checked Copper refuses foreign pointers, jumps out, lone halves, the danger registers; a valid list" \
+            'msgpingd: dpy copper bpl -22 jump -22 half -22 jodd -22 cop1 -22 dmacon -22 intena -22 bltsize -22 bltcon -22 bltapt -22 aud -22 beamcon -22 ersy -22 skip -22 hibits -22 end -22 ok 0 entry 0 busy -16 freed 0 old -1'
+        chk "... and the display server writing the chips itself ends (no chips' page)" \
+            'pid [0-9]+ \(msgpingd\): memory protection: a write to 0xdff180'
+        if grep -qa 'dpy: wrote the chips myself' "$L"; then echo "  FAIL the display server wrote the chips itself"; ok=0; fi
+        chk "... and writing its Copper arena with the CPU ends it" 'msgpingd: dpyarena: arena at'
+        if grep -qa 'dpyarena: wrote the arena myself' "$L"; then echo "  FAIL the display server wrote its arena"; ok=0; fi
         chk "CON_GRAB by root, not the display service: refused" 'display: pid [0-9]+ \(gcontest\) is not the display service'
         chk "... with -EPERM" 'gcontest: grab refused -1'
         chk "SYS_shm: offered, taken, shared both ways, freed early, kept, dropped" 'msgping: shm ok'

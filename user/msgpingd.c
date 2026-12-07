@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #include "libz.h"
 #include "../kernel/netproto.h"
+#include "../kernel/chipsproto.h"
 /* test server: port "ping" (or -port NAME); type 1 = add a[0]+a[1] into a[2]; type 2 = copy the client's string a[0]
  * (pointer into the client's memory) to upper case in place; type 3 = answer with its sys_svc_self() (the start count and
  * SVC_MIDREQ: audit A8's test); type 7 = wait a second, then crash (an illegal
@@ -36,7 +37,16 @@
  * DMAEN, with an AUDxLCH alone; plays from its own chip RAM and frees it (the channel must stop) and turns the channel
  * on again without a new pointer; says every answer in one line, then writes Paula itself (which must end it).
  * DESIGN D60 stage 5: -paula -old, an old sound server (its port not marked): claims Paula and writes it itself, which
- * the custom chips' page granted at its claim allows (5.8), and says so; with MMU=STRICT it gets no page and ends. */
+ * the custom chips' page granted at its claim allows (5.8), and says so; with MMU=STRICT it gets no page and ends.
+ * DESIGN D69 (tools/mmu-test.sh): -dpy, registered as the service "display", takes a checked grab of console 1 and
+ * tries the kernel's checked blitter (CON_BLIT: D in the kernel's chip RAM, past its own block, in its fast RAM, a
+ * descending blit below its block, A from the kernel's chip RAM, line mode, a blit of more than UBLIT_AREA words;
+ * then a fill of its own chip RAM, read back) and Copper (CON_COPPER: a pointer pair at the kernel's chip RAM, a jump
+ * pair out of the arenas, a pointer pair's lone half, a jump pair not at a multiple of 8, COP1LC at an arena, DMACON,
+ * INTENA, BLTSIZE, BLTCON0, BLTAPT, AUD0LCH, BEAMCON0, BPLCON0 with ERSY, a SKIP, a MOVE with bits 15-9 set, a write
+ * into the arena's last 8 bytes; a valid list, its entries, an arena freed while named and after), says every answer
+ * in one line, asks for an old grab after the checked one, and last writes COLOR00 itself (which must end it).
+ * -dpyarena: the same grab, then a write into its arena with the CPU (which must end it). */
 #define FS_OPEN 1
 #define FS_READDIR 6
 #define FS_CLOSE 24
@@ -207,7 +217,85 @@ static void paula(int old)
     dprintf(1, "msgpingd: paula: wrote Paula myself\n");
 }
 
-static const char USAGE[] = "usage: msgpingd [-port NAME] [-call NAME] [-uid N] [-old] [-paula]\n       [-fs | -fsstall | -fsbad | -fslinked | -fsdir | -fswin]\n       [count]\n";
+/* -dpy, -dpyarena: the hostile checks of the checked blitter and Copper (DESIGN D69) */
+static int cw1(int g, u32 dst, const unsigned short *src, u32 n)
+{
+    struct ucopw w;
+    w.n = 1;
+    w.seg[0].dst = dst;
+    w.seg[0].src = (u32)src;
+    w.seg[0].words = n;
+    return sys_concopper(g, COPA_WRITE, (u32)&w);
+}
+static int bl1(int g, unsigned short con0, unsigned short con1, u32 apt, u32 dpt, unsigned short size)
+{
+    struct ublit b;
+    memset(&b, 0, sizeof b);
+    b.con0 = con0;
+    b.con1 = con1;
+    b.apt = apt;
+    b.dpt = dpt;
+    b.afwm = b.alwm = 0xFFFF;
+    b.size = size;
+    return sys_conblit(g, &b, 1 | CONB_WAIT);
+}
+static void dpy(int arena)
+{
+    int con = sys_open("/dev/tty1", O_RDWR);
+    unsigned short *chip = sys_memalloc_chip(8192);
+    char *fast = sys_memalloc(8192);
+    struct ucongrab g;
+    memset(&g, 0, sizeof g);
+    g.size = UCONGRAB_FIRST;
+    g.sprite = (u32)chip;
+    g.sprh = 1;
+    int gd = con < 0 || !chip || !fast ? -1 : sys_congrab(con, &g);
+    if (gd < 0) { dprintf(1, "msgpingd: dpy: grab %d\n", gd); return; }
+    unsigned short *a = (unsigned short *)sys_concopper(gd, COPA_NEW, 1024);
+    if (arena) {
+        dprintf(1, "msgpingd: dpyarena: arena at %p\n", a);
+        a[0] = 0x096;                               /* not ours to write: this ends us */
+        dprintf(1, "msgpingd: dpyarena: wrote the arena myself\n");
+        return;
+    }
+    u32 k = 0x2000, c = (u32)chip, f = (u32)fast, own = c + 512, A = (u32)a;
+    int b1 = bl1(gd, 0x01FF, 0, 0, k, 1 << 6 | 4), b2 = bl1(gd, 0x01FF, 0, 0, c + 8190, 1 << 6 | 4),
+        b3 = bl1(gd, 0x01FF, 0, 0, f, 1 << 6 | 4), b4 = bl1(gd, 0x01FF, 2, 0, c + 2, 1 << 6 | 4),
+        b5 = bl1(gd, 0x09F0, 0, k, own, 1 << 6 | 4), b6 = bl1(gd, 0x01FF, 1, 0, own, 1 << 6 | 4),
+        b7 = bl1(gd, 0x01FF, 0, 0, own, 0), b8 = bl1(gd, 0x01FF, 0, 0, own, 2 << 6 | 4);
+    int filled = chip[256] == 0xFFFF && chip[263] == 0xFFFF && chip[264] == 0;
+#define W(...) ((const unsigned short[]){ __VA_ARGS__ })
+#define C(at, ...) cw1(gd, A + (at), W(__VA_ARGS__), (u32)(sizeof W(__VA_ARGS__) / 2))
+    int c1 = C(0, 0x0E0, (unsigned short)(k >> 16), 0x0E2, (unsigned short)k),
+        c2 = C(0, 0x084, (unsigned short)(c >> 16), 0x086, (unsigned short)c), c3 = C(0, 0x0E2, 0, 0x1FE, 0),
+        c4 = C(4, 0x084, (unsigned short)(A >> 16), 0x086, (unsigned short)A), c5 = C(0, 0x082, (unsigned short)A),
+        c6 = C(0, 0x096, 0x8200), c7 = C(0, 0x09A, 0x4000), c8 = C(0, 0x058, 0x0041), c9 = C(0, 0x040, 0x09F0),
+        c10 = C(0, 0x050, 0), c11 = C(0, 0x0A0, 0), c12 = C(0, 0x1DC, 0), c13 = C(0, 0x100, 0x0202),
+        c14 = C(0, 0x0001, 0x0001), c15 = C(0, 0x8096, 0), c16 = C(4088, 0x180, 0);
+    int ok = C(0, 0x180, 0x0F00, 0x1FE, 0, 0x0E0, (unsigned short)(own >> 16), 0x0E2, (unsigned short)own,
+               0x084, (unsigned short)((A + 64) >> 16), 0x086, (unsigned short)(A + 64), 0x08A, 0);
+    struct ucopent e = { A, A };
+    int en = sys_concopper(gd, COPA_ENTRY, (u32)&e), busy = sys_concopper(gd, COPA_FREE, A);
+    u32 a2 = (u32)sys_concopper(gd, COPA_NEW, 64);
+    e.entry0 = e.entry1 = a2;
+    sys_concopper(gd, COPA_ENTRY, (u32)&e);
+    int freed = sys_concopper(gd, COPA_FREE, A);
+    sys_close(gd);
+    unsigned short *l = chip + 1024;
+    l[0] = 0xFFFF;
+    l[1] = 0xFFFE;
+    g.cop = (u32)l;
+    int old = sys_congrab(con, &g);
+    dprintf(1, "msgpingd: dpy blit kernel %d past %d fast %d below %d akernel %d line %d area %d own %d filled %d\n",
+            b1, b2, b3, b4, b5, b6, b7, b8, filled);
+    dprintf(1, "msgpingd: dpy copper bpl %d jump %d half %d jodd %d cop1 %d dmacon %d intena %d bltsize %d bltcon %d "
+            "bltapt %d aud %d beamcon %d ersy %d skip %d hibits %d end %d ok %d entry %d busy %d freed %d old %d\n",
+            c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, ok, en, busy, freed, old);
+    *(volatile unsigned short *)0xDFF180 = 0x0F0;  /* the chips' page is not ours: this ends us */
+    dprintf(1, "msgpingd: dpy: wrote the chips myself\n");
+}
+
+static const char USAGE[] = "usage: msgpingd [-port NAME] [-call NAME] [-uid N] [-old] [-paula] [-dpy | -dpyarena]\n       [-fs | -fsstall | -fsbad | -fslinked | -fsdir | -fswin]\n       [count]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -224,6 +312,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-uid") && i + 1 < argc) uid = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-old")) old = 1;
         else if (!strcmp(argv[i], "-paula")) pau = 1;
+        else if (!strcmp(argv[i], "-dpy")) pau = 2;
+        else if (!strcmp(argv[i], "-dpyarena")) pau = 3;
         else if (!strcmp(argv[i], "-call") && i + 1 < argc) {
             struct umsg c;
             memset(&c, 0, sizeof c);
@@ -234,8 +324,10 @@ int main(int argc, char **argv)
     }
     int port = old ? sys3(29, (u32)pname, 0, 0) : sys_port_create(pname);    /* (-old: not marked PEER_EXACT) */
     if (port < 0) { dprintf(1, "msgpingd: port busy\n"); return 1; }
-    if (pau)
+    if (pau == 1)
         paula(old);
+    else if (pau)
+        dpy(pau == 3);
     if (uid >= 0 && sys_setuid((u32)uid) < 0) { dprintf(1, "msgpingd: setuid %d failed\n", uid); return 1; }
     struct umsg *m = sys_recv(port, 1);
     for (;;) {

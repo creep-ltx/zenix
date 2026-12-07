@@ -2458,8 +2458,9 @@ KMMU static int used_blk(u32 a, u32 owner)     /* a lies in a block in use (of o
 }
 KMMU static const char *zine_bad(void)
 {
-    if (ksum() != ksum0 || dbg_part_bad())
-        return "code";                  /* (D68: the debugger's part, when loaded, against its sum at the load) */
+    if (ksum() != ksum0 || dbg_part_bad() || card_part_bad())
+        return "code";                  /* (D68: the debugger's part, when loaded, against its sum at the load; D69 11a: a
+                                         * graphics card's driver the same) */
     if (mem_sane())
         return "blocks";
     for (int i = 0; i < NPROC; i++)     /* (stage 6: every lookup by slot trusts it) */
@@ -2887,9 +2888,10 @@ static int nop_sf(u32 a) { (void)a; return 0; }
 static long nop_cv(u32 a, u32 b, u32 c) { (void)a; (void)b; (void)c; return -ENOSYS; }
 static void nop_pb(struct port *a, u32 b, struct port *c, u32 d, u32 e) { (void)a; (void)b; (void)c; (void)d; (void)e; }
 static long nop_dv(u32 op, void *c, u32 a) { (void)op; (void)c; (void)a; return -EOPNOTSUPP; }
+static long nop_ch(u32 op, u32 a, u32 b) { (void)op; (void)a; (void)b; return -EOPNOTSUPP; }   /* D69 */
 static const struct mmu_ops mmu_ops_off = { nop_p, nop_p, nop_p, nop_b, nop_v, nop_3, nop_h0, nop_v, nop_f,
                                             nop_r, nop_m, nop_g, nop_k, nop_k, nop_c, nop_v, nop_h,
-                                            nop_gr, nop_ug, nop_pe, nop_sh, nop_sf, nop_cv, nop_cv, nop_pb, nop_dv, nop_mk, nop_v };
+                                            nop_gr, nop_ug, nop_pe, nop_sh, nop_sf, nop_cv, nop_cv, nop_pb, nop_dv, nop_mk, nop_v, nop_ch };
 const struct mmu_ops *mmu_ops = &mmu_ops_off;
 
 /* the live table: read-only data in the span (.zhwmmu.rodata), the only place that holds span functions' addresses;
@@ -2899,7 +2901,7 @@ __attribute__((section(".zhwmmu.rodata"))) static const struct mmu_ops mmu_ops_o
     mmu_hand_, mmu_before_reset_, mmu_fault_,
     mmu_rec_, mmu_unrec_, mmu_give_, mmu_take_, mmu_end_, mmu_callok_, mmu_unsync_, mmu_held_,
     mmu_grant_, mmu_ungrant_, mmu_peer_, mmu_shm_, mmu_shmfree_, mmu_callv_, mmu_ramdisk_,
-    mmu_postbuf_, drv_span_, mmu_mark_, mmu_unkeep_ };
+    mmu_postbuf_, drv_span_, mmu_mark_, mmu_unkeep_, chips_span_ };
 
 /* the only writer of mmu_on besides mmu_before_reset_ (tools/check-init.py): armed exactly while it is set */
 KMMU __attribute__((noinline)) static void mmu_arm(u8 f)

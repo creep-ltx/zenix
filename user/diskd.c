@@ -6,6 +6,7 @@
 #include "libz.h"
 #endif
 #include "../kernel/diskproto.h"
+#include "../kernel/netproto.h"
 #include "rdb.h"
 #include "say.h"
 #ifndef ZHOST
@@ -105,6 +106,17 @@ static struct diskinfo usb_cands[8];    /* the stick's devices as its table was 
                                          * read the stick again), -1: read it at the next scan */
 static int usb_nc = -1;
 #define USB_DONE_WAIT 0x7FFFFFFF
+/* D69 11b: the kernel holds usbd's bounce buffer for us (DRV_HOLD): should usbd end between our check and a copy, the
+ * block becomes ours instead of being freed, so the copy never lands in memory another process was given */
+static u8 *usb_held;
+static void usb_hold(u8 *b)
+{
+    if (usb_held == b)
+        return;
+    if (usb_held)
+        sys_drv(DRV_HOLD, (u32)usb_held, 0);
+    usb_held = b && sys_drv(DRV_HOLD, (u32)b, 1) == 0 ? b : 0;
+}
 /* take usbd's new records: the answer to request "want", and news of the stick (looked at by the main loop). usbd is a
  * registered root service: the bounce buffer and the label it names are trusted as the hardware table is */
 static void usb_take(u32 want)
@@ -124,11 +136,12 @@ static void usb_take(u32 want)
         else if (r->kind == UR_ADD && r->unit == 0 && r->lba && r->count) {
             usb_sectors = r->lba; usb_max = r->count > 128 ? 128 : r->count;
             usb_bounce = (u8 *)r->a;
+            usb_hold(usb_bounce);
             usb_rw_ok = (u32)r->result & UR_WRITABLE;
             memcpy(usb_label, (const void *)r->b, sizeof usb_label - 1);
             if (!(r->result & UR_REFRESH)) usb_gen++;   /* D67: the same stick, its flags changed: mounts stay */
             usb_news = 1; usb_nc = -1; usb_late = 0;
-        } else if (r->kind == UR_DEL && r->unit == 0) { usb_sectors = 0; usb_gen++; usb_news = 1; usb_nc = -1; usb_late = 0; }
+        } else if (r->kind == UR_DEL && r->unit == 0) { usb_sectors = 0; usb_gen++; usb_news = 1; usb_nc = -1; usb_late = 0; usb_hold(0); }
     }
 }
 /* wait at most T ticks for the answer to request WANT (in usb_res), while the stick stays the same */
@@ -155,7 +168,7 @@ static int usb_rw(u32 kind, u32 lba, u32 n, void *buf)
     }
     struct upost w = { 0, 0, 0 };                     /* usbd is still the same live process (its DMA memory, where the
                                                          * sectors go, is freed when it ends): a post of nothing taken */
-    if (!usb_sectors || usb_gen != gen || sys_post(POST_WRITE, usb_port, &w) < 0) { usb_sectors = 0; usb_news = 1; return -ENODEV; }
+    if (!usb_sectors || usb_gen != gen || sys_post(POST_WRITE, usb_port, &w) < 0) { usb_sectors = 0; usb_news = 1; usb_hold(0); return -ENODEV; }
     if (kind != UR_READ && !usb_rw_ok) return kind == UR_FLUSH ? 0 : -EROFS;   /* a write-protected stick: nothing to flush */
     if (kind == UR_WRITE) memcpy(usb_bounce, buf, n * 512);     /* usbd sends them from there (it never reads ours) */
     struct urec q = { kind, ++usb_out, 0, lba, n, 0, (sys_ticks() + lim) | 1, 0 };

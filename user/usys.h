@@ -329,6 +329,9 @@ static inline int sys_conread(int fd, struct uconread *r) { return sys3(89, CON_
 #define CONRF_CELL4 1
 static inline int sys_conread4(int fd, struct uconread *r) { return sys3(89, CON_READ | (u32)(fd + 1) << 8, (u32)r, CONRF_CELL4); }
 static inline int sys_conline(int fd, int line, struct uconline *d) { return sys3(89, CON_LINE | (u32)(fd + 1) << 8, (u32)line, (u32)d); }
+/* DESIGN D69 (kernel/chipsproto.h): a checked grab's blits and Copper lists, through the kernel (full memory protection) */
+static inline int sys_conblit(int gfd, const void *b, u32 n) { return sys3(89, 15 | (u32)(gfd + 1) << 8, (u32)b, n); }
+static inline int sys_concopper(int gfd, u32 req, u32 arg) { return sys3(89, 16 | (u32)(gfd + 1) << 8, req, arg); }
 static inline int sys_coninput(int fd, int kind, const void *b, u32 n) { return sys3(89, CON_INPUT | (u32)(fd + 1) << 8, (u32)b, n | (u32)kind << 16); }
 /* DESIGN D38 step 2: a console in graphics mode for the display server (root; kernel/kernel.h has the whole contract).
  * CON_GRAB on a console's descriptor -> a descriptor that reads struct ugevent records; CON_GACK on that one answers a

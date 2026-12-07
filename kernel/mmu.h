@@ -95,7 +95,19 @@ struct mmu_ops {
     long (*drv)(u32, void *, u32);      /* D60 stage 4: drv.c's DRV_AUDIO and DRV_PARXFER (op, the caller's claim, b) */
     void (*mark)(struct proc *, int);   /* D60 stage 5: 0 MMU=D41's system process (D41 7), 1 the bundle asked for */
     void (*unkeep)(void);               /* D60 stage 6: ipc_replyrecv returns: the pages kept at its reply out */
+    long (*chips)(u32, u32, u32);       /* D69: chips.c's CON_BLIT, CON_COPPER (op, a2, a3), CHIPS_GRAB, CHIPS_END */
 };
+long chips_span_(u32 op, u32 a2, u32 a3);
+#define CHIPS_GRAB 0x100                /* gcon.c: a checked grab begins (a2 its holds, a3 its sprite) -> stub 0's
+                                         * address, or -ENOMEM */
+#define CHIPS_END  0x101                /* gcon.c: it ends (also with interrupts masked) */
+#define CHIPS_POLICY 0x103              /* gcon.c's CON_GRAB (a2 1: a checked one) -> 0, -EINVAL, -EPERM (D69 7)
+                                         * */
+#define CHIPS_KICK 0x102                /* interrupts masked: the next queued blit started if the blitter is free (a2 1:
+                                         * the rest dropped) */
+extern u8 cbl_on;                       /* chips.c (resident): a blit of the display server's is queued or running */
+void chips_wake(void);                  /* chips.c (resident): kwork wakes the blitter queue's waiters */
+void cblit_freed(u32 lo, u32 hi);       /* chips.c (resident): mem.c's hook while cbl_on */
 long drv_span_(u32 op, void *claim, u32 a);
 /* D60 stage 3, SYS_callv: the declaration of the call being made (syscall.c sets it, mmu_rec takes it; resident) */
 extern const struct ucalldecl *mmu_decl;

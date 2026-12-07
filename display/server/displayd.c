@@ -16,6 +16,7 @@
 #include "../../kernel/cardproto.h"
 #include "../../kernel/hwinfo.h"
 #include "../../kernel/netproto.h"          /* DRV_HWINFO (D60 stage 3) */
+#include "../../kernel/chipsproto.h"        /* D69: the checked grab's Copper arenas */
 
 int aga;
 int wm_cl = -1;
@@ -33,6 +34,184 @@ int shres;                              /* D62: super-hires, 1280 pixels across 
 int frame_l = 312;                      /* a frame's lines: 312 PAL, 262 NTSC (a long field one more) */
 int base_w, base_h;                     /* the console's size (640 x 256 PAL, 640 x 200 NTSC): a field's */
 u16 *scr_tramp;                         /* D55: the screens' trampolines (in the changing part's block) */
+u32 cop1[2];
+int trampw = 6;
+int cop_wline;                          /* D69: the stubs' WAIT line (0: no checked grab): D55's check counts from it */
+
+/* ---- D69: the Copper lists in the kernel's arenas (a checked grab), written through shadows ---- */
+static struct { u16 *base, *sh; u32 size; } ar[NARENA];
+static struct { u16 *p; u32 n; } dty[UCOPW_MAX];        /* what changed since the last cw_flush (list words) */
+static int ndty;
+static int arena_i(const u16 *p);
+u16 *SH(u16 *p)
+{
+    int i = chk_chips ? arena_i(p) : -1;
+    return i < 0 ? p : ar[i].sh + (p - ar[i].base);     /* (-1 with a checked grab: not a list, never) */
+}
+static int arena_last;                  /* (the arena of the last look: most writes stay in one) */
+static int arena_i(const u16 *p)        /* the arena holding p, or -1 */
+{
+    int l = arena_last;
+    if (ar[l].base && p >= ar[l].base && p < ar[l].base + ar[l].size / 2)
+        return l;
+    for (int i = 0; i < NARENA; i++)
+        if (ar[i].base && p >= ar[i].base && p < ar[i].base + ar[i].size / 2)
+            return arena_last = i;
+    return -1;
+}
+static int dty_bar;                     /* ranges before it are sent before any after it (cbarrier) */
+/* what is written from now on goes to the kernel after everything written so far (a flip after its build) */
+static void cbarrier(void) { dty_bar = ndty; }
+void cdirty(u16 *p, u32 n)
+{
+    if (!chk_chips || !n)
+        return;
+    int ai = arena_i(p);
+    for (int i = 0; i < ndty; i++) {    /* (an overlap with a range before the barrier: what is pending sent first) */
+        if (i < dty_bar && p < dty[i].p + dty[i].n && dty[i].p < p + n) {
+            cw_flush();
+            break;
+        }
+    }
+    /* joined with the ranges after the barrier it is near (64 words: a pointer pair's halves, a screen's colours on
+     * every line), in one arena only, again until no two overlap; the kernel writes the segments in their order */
+    for (int i = dty_bar; i < ndty; i++) {
+        u16 *a = dty[i].p, *e = a + dty[i].n;
+        if (arena_i(a) != ai || p > e + 64 || p + n + 64 < a)
+            continue;
+        u16 *lo = p < a ? p : a, *hi = p + n > e ? p + n : e;
+        if ((u32)(hi - lo) > UCOPW_WORDS)
+            continue;
+        for (int k = i; k < ndty - 1; k++)      /* (taken out, the order of the others kept) */
+            dty[k] = dty[k + 1];
+        ndty--;
+        p = lo;
+        n = (u32)(hi - lo);
+        i = dty_bar - 1;
+    }
+    if (ndty == UCOPW_MAX)
+        cw_flush();
+    dty[ndty].p = p;
+    dty[ndty++].n = n;
+}
+void cw(u16 *p, u16 v)
+{
+    if (!chk_chips) {
+        *p = v;
+        return;
+    }
+    int ai = arena_i(p);
+    if (ai < 0)
+        return;                         /* (not a list: never) */
+    u16 *q = ar[ai].sh + (p - ar[ai].base);
+    if (*q == v)
+        return;                         /* (unchanged: nothing to send) */
+    *q = v;
+    for (int i = ndty - 1; i >= dty_bar; i--)   /* (the common case: inside or just after a range of this arena) */
+        if (p >= dty[i].p && p <= dty[i].p + dty[i].n && arena_i(dty[i].p) == ai) {
+            if (p == dty[i].p + dty[i].n) {
+                if (dty[i].n >= UCOPW_WORDS)
+                    break;
+                dty[i].n++;
+                for (int k = i + 1; k < ndty; k++)
+                    if (dty[k].p == p + 1 || (p >= dty[k].p && p < dty[k].p + dty[k].n))
+                        goto slow;      /* (it now meets the next: the slow way joins them) */
+            }
+            return;
+        }
+slow:
+    cdirty(p, 1);
+}
+void cw_flush(void)
+{
+    if (!ndty)
+        return;
+    extern u32 ncopw;
+    ncopw++;
+    struct ucopw w;
+    w.n = 0;
+    u32 words = 0;
+    for (int i = 0; i < ndty; i++) {
+        if (words + dty[i].n > UCOPW_WORDS) {   /* (a list at most 8,058 words: never split) */
+            int r = sys_concopper(gfd, COPA_WRITE, (u32)&w);
+            if (r < 0)
+                dprintf(2, "displayd: the kernel refused a Copper list (%s)\n", zwhy("refused"));
+            w.n = 0;
+            words = 0;
+        }
+        w.seg[w.n].dst = (u32)dty[i].p;
+        w.seg[w.n].src = (u32)SH(dty[i].p);
+        w.seg[w.n++].words = dty[i].n;
+        words += dty[i].n;
+    }
+    ndty = 0;
+    dty_bar = 0;
+    int r = sys_concopper(gfd, COPA_WRITE, (u32)&w);
+    static int said;
+    if (r < 0 && !said++)
+        dprintf(2, "displayd: the kernel refused a Copper list (%s)\n", zwhy("refused"));
+}
+u16 *cop_new(u32 bytes)
+{
+    if (!chk_chips)
+        return sys_memalloc_chip(bytes);
+    int i = 0;
+    while (i < NARENA && ar[i].base)
+        i++;
+    u16 *sh = i < NARENA ? malloc(bytes) : 0;
+    long a = sh ? sys_concopper(gfd, COPA_NEW, bytes) : -ENOMEM;
+    if (a < 0 && a > -4096) {
+        free(sh);
+        return 0;
+    }
+    for (u32 k = 0; k < bytes / 2; k += 2) {    /* as the kernel filled it: the Copper's end */
+        sh[k] = 0xFFFF;
+        sh[k + 1] = 0xFFFE;
+    }
+    ar[i].base = (u16 *)a;
+    ar[i].sh = sh;
+    ar[i].size = bytes;
+    return ar[i].base;
+}
+/* the lists written, then the kernel's stubs pointed at the fixed lists (a checked grab) */
+static void cop_entries(void)
+{
+    cw_flush();
+    struct ucopent e = { (u32)copl[0], (u32)copl[1] };
+    if (chk_chips && sys_concopper(gfd, COPA_ENTRY, (u32)&e) < 0)
+        dprintf(2, "displayd: the kernel refused the Copper lists' start (%s)\n", zwhy("refused"));
+}
+void cop_free(u16 *p)
+{
+    if (!chk_chips) {
+        sys_memfree(p);
+        return;
+    }
+    cw_flush();
+    for (int i = 0; i < NARENA; i++)
+        if (ar[i].base == p) {
+            if (sys_concopper(gfd, COPA_FREE, (u32)p) < 0) {    /* (kept: the kernel still holds it) */
+                dprintf(2, "displayd: a Copper arena not given back (%s)\n", zwhy("refused"));
+                return;
+            }
+            free(ar[i].sh);
+            ar[i].base = 0;
+        }
+}
+/* the grab ended or failed: the kernel freed the arenas; ours forgotten */
+static void cop_reset(void)
+{
+    for (int i = 0; i < NARENA; i++)
+        if (ar[i].base) {
+            free(ar[i].sh);
+            ar[i].base = 0;
+        }
+    ndty = 0;
+    dty_bar = 0;
+    chk_chips = 0;
+    cop_wline = 0;
+    trampw = 6;
+}
 u8 *scr_zero;                           /* ... and an empty line of 96 bytes (8-aligned): an empty sprite, a short screen's end */
 static u16 *spr;                        /* the pointer: sprite 0 */
 static int ptx, pty;                    /* the pointer, from the kernel */
@@ -229,7 +408,8 @@ static void drv_palette(void);
 static void set_palette(void)
 {
     if (rtg) {                          /* D43: the card's pens, all shown again; the chipset's colour 0 */
-        copl[0][cop_col + 1] = style.palette[0] & 0xFFF;
+        cw(&copl[0][cop_col + 1], style.palette[0] & 0xFFF);
+        cw_flush();
         fb_pens(&card, style.palette, 16, ptrcol);
 #ifndef NO_RTG
         drv_palette();                  /* D65: an 8-bit picture's colours are the card's palette */
@@ -240,11 +420,12 @@ static void set_palette(void)
     }
     for (int f = 0; f < 2; f++) {
         for (int i = 0; i < 16; i++)    /* (D62: all 16, so a deeper screen later finds its colours set) */
-            copl[f][cop_col + 2 * i + 1] = style.palette[i] & 0xFFF;
+            cw(&copl[f][cop_col + 2 * i + 1], style.palette[i] & 0xFFF);
         if (cop_col2)
             for (int i = 0; i < 16; i++)
-                copl[f][cop_col2 + 2 * i + 1] = style.palette[i == pf2_pen ? 0 : i] & 0xFFF;
+                cw(&copl[f][cop_col2 + 2 * i + 1], style.palette[i == pf2_pen ? 0 : i] & 0xFFF);
     }
+    cw_flush();
 }
 
 /* ---- the Copper list's changing part (D38 "Dragging with the chips") ----
@@ -254,8 +435,9 @@ static void set_palette(void)
 static const struct bm *lift;
 static int hx, hy;
 static const u8 *zero88;
-static void dyn_build(u16 *c, int on, int f)    /* f: the field (0 long: lines 0, 2...; 1 short: 1, 3...) */
+static void dyn_build(u16 *c0, int on, int f)   /* f: the field (0 long: lines 0, 2...; 1 short: 1, 3...) */
 {
+    u16 *c = SH(c0);                    /* (D69: its shadow with a checked grab) */
 #define MOVE(r, v) do { *c++ = (u16)(r); *c++ = (u16)(v); } while (0)
     int depth = scr.depth, f3 = aga, wrapped = 0;
     u32 fo = lace && f ? scr.stride : 0;    /* the short field's planes start a line further in */
@@ -319,21 +501,29 @@ static void dyn_build(u16 *c, int on, int f)    /* f: the field (0 long: lines 0
     if (lace) {
         /* the next field's list, kept right by the Copper: the long field's after a short one; only a long field has
          * line frame_l (312 PAL, 262 NTSC), and there the short field's is named instead */
-        MOVE(0x080, (u32)copl[0] >> 16);
-        MOVE(0x082, (u32)copl[0]);
+        MOVE(0x080, cop1[0] >> 16);
+        MOVE(0x082, cop1[0]);
         if (!wrapped) {
             *c++ = 0xFFDF; *c++ = 0xFFFE;
         }
         *c++ = (u16)((frame_l & 0xFF) << 8 | 0x01);
         *c++ = 0xFFFE;
-        MOVE(0x080, (u32)copl[1] >> 16);
-        MOVE(0x082, (u32)copl[1]);
+        MOVE(0x080, cop1[1] >> 16);
+        MOVE(0x082, cop1[1]);
     } else {                            /* D55: after an interlaced screen alternated the fields, the one list again */
-        MOVE(0x080, (u32)copl[0] >> 16);
-        MOVE(0x082, (u32)copl[0]);
+        MOVE(0x080, cop1[0] >> 16);
+        MOVE(0x082, cop1[0]);
     }
     *c++ = 0xFFFF;
     *c++ = 0xFFFE;
+    if (chk_chips) {                    /* D69: the rest of the buffer ends too (a lone half left by a longer list
+                                         * would be refused, reachable or not) */
+        while (c < SH(c0) + 128) {
+            *c++ = 0xFFFF;
+            *c++ = 0xFFFE;
+        }
+    }
+    cdirty(c0, (u32)(c - SH(c0)));
 #undef MOVE
 }
 /* the other buffer's lists written, then the words that name them (both fields'): the Copper takes them at the top
@@ -364,18 +554,24 @@ static void dyn_flip(int on)
     for (int f = 0; f < 2; f++)
         dyn_build(dyn[b][f], on, f);
     dyn_cur = b;
-    if (scr_shown())                    /* D55: a screen is in front; the desktop's lists wait for its return */
+    if (scr_shown()) {                  /* D55: a screen is in front; the desktop's lists wait for its return */
+        cw_flush();
         return;
+    }
+    cbarrier();                         /* (D69: the build and then the flip, in that order, in one call) */
     for (int f = 0; f < 2; f++)
-        *cop_jmp[f] = (u16)(u32)dyn[b][f];
+        cw(cop_jmp[f], (u16)(u32)dyn[b][f]);
+    cw_flush();
     flip_mark();
 }
 /* D55: show a screen's trampolines (t0, t1: the fields'), or the desktop's changing part again (0) */
 void cop_show(const u16 *t0, const u16 *t1)
 {
     dyn_settle();
+    cbarrier();                         /* (D69: what was built before, sent before the jump words) */
     for (int f = 0; f < 2; f++)
-        *cop_jmp[f] = (u16)(u32)(t0 ? (f ? t1 : t0) : dyn[dyn_cur][f]);
+        cw(cop_jmp[f], (u16)(u32)(t0 ? (f ? t1 : t0) : dyn[dyn_cur][f]));
+    cw_flush();
     flip_mark();
 }
 void cop_settle(void) { dyn_settle(); }
@@ -453,7 +649,8 @@ static void mouse_image(void)
     memcpy(spr + 2, ms.image, sizeof ms.image);         /* sprite DMA reads it next frame */
     for (int f = 0; f < 2; f++)
         for (int i = 0; i < 3; i++)
-            copl[f][cop_ptr + 2 * i + 1] = ptrcol[i];
+            cw(&copl[f][cop_ptr + 2 * i + 1], ptrcol[i]);
+    cw_flush();
 }
 /* the kernel's pointer (CON_MOUSE's struct umouse) for the screen shown, at X, Y (negative: where it is) */
 static void mouse_apply(int x, int y)
@@ -906,6 +1103,7 @@ static int scale_switch(u32 a) { (void)a; return -ENODEV; }
 
 static int screen_up(int con)
 {
+    cop_reset();                        /* (D69: nothing of an earlier grab's arenas) */
     char dev[12] = "/dev/tty";
     if (con >= 10) { dev[8] = '1'; dev[9] = '0'; dev[10] = 0; } else { dev[8] = (char)('0' + con); dev[9] = 0; }
     confd = sys_open(dev, O_RDWR);
@@ -934,11 +1132,41 @@ static int screen_up(int con)
      * (doubled in interlace) - asked with a list that is only its end, then the real one written in place before the
      * hand-over takes effect (the Copper reads it from the next frame) */
     copl[0][0] = 0xFFFF; copl[0][1] = 0xFFFE;
+    chk_chips = prot_full();            /* D69: with full protection the checked grab (cop 0): the kernel's arenas */
+    if (chk_chips)
+        g.cop = 0;
     gfd = sys_congrab(confd, &g);
+    if (gfd < 0 && chk_chips) {         /* (a kernel without it: the old grab) */
+        chk_chips = 0;
+        g.cop = (u32)copl[0];
+        gfd = sys_congrab(confd, &g);
+    }
     if (gfd < 0) {
         sys_close(confd);
         sys_memfree(mem);
         return gfd;
+    }
+    cop1[0] = (u32)copl[0];
+    cop1[1] = (u32)copl[1];
+    if (chk_chips) {                    /* the fixed lists, the changing part's four and the trampolines in one arena;
+                                         * the zero line in our chip RAM, where the fixed lists were */
+        struct ucopinfo ci = { sizeof ci, 0, 0, 0 };
+        u16 *a = sys_concopper(gfd, COPA_INFO, (u32)&ci) < 0 ? 0 : cop_new(2048);
+        if (!a) {
+            sys_close(gfd);
+            gfd = -1;
+            sys_close(confd);
+            sys_memfree(mem);
+            return -ENOMEM;
+        }
+        scr_zero = (u8 *)(mem + 64);
+        memset(scr_zero, 0, 96);        /* (the probe's end words were written there) */
+        copl[0] = a;
+        copl[1] = a + 128;
+        cop1[0] = ci.stub0;
+        cop1[1] = ci.stub1;
+        cop_wline = (int)ci.line;
+        trampw = 8;
     }
     aga = g.chips & GCHIP_AGA;
     int depth = aga ? 4 : 3, m;
@@ -962,9 +1190,9 @@ static int screen_up(int con)
         font_init(topaz);
         if (font_name[0])
             font_ui_load(font_name, font_size);
-        u16 *c = copl[0];
+        u16 *c = SH(copl[0]);
         *c++ = 0x100; *c++ = 0x0200;    /* BPLCON0: no planes, colour 0 alone */
-        cop_col = (int)(c - copl[0]);
+        cop_col = (int)(c - SH(copl[0]));
         *c++ = 0x180; *c++ = 0;
         for (int i = 0; i < 8; i++) {
             u32 a = i ? (u32)nul : (u32)spr;
@@ -972,6 +1200,8 @@ static int screen_up(int con)
             *c++ = (u16)(0x122 + 4 * i); *c++ = (u16)a;
         }
         *c++ = 0xFFFF; *c++ = 0xFFFE;
+        cdirty(copl[0], (u32)(c - SH(copl[0])));
+        cop_entries();
         set_palette();
         ptx = card.w / 2;
         pty = card.h / 2;
@@ -1015,7 +1245,7 @@ static int screen_up(int con)
 #else
 #define DYNBLOCK 1312                   /* and D55's trampolines (192 bytes) and empty line (96) */
 #endif
-    u16 *dm = sys_memalloc_chip(2 * DYNBLOCK);
+    u16 *dm = chk_chips ? copl[0] : sys_memalloc_chip(2 * DYNBLOCK);    /* (D69: in the arena, after the fixed lists) */
     if (!dm) {
         sys_close(gfd);
         gfd = -1;
@@ -1025,21 +1255,23 @@ static int screen_up(int con)
         return -ENOMEM;
     }
     /* the block (DYNBLOCK bytes) must cross no 64 KB boundary (one word flips): in twice its size, a boundary leaves
-     * one side at least that big */
+     * one side at least that big (an arena is whole pages: never crosses one) */
     u32 a0 = ((u32)dm + 7) & ~7u;
     if ((a0 & 0xFFFF) + DYNBLOCK > 0x10000)
         a0 = (a0 + 0xFFFF) & ~0xFFFFu;
-    u16 *d0 = (u16 *)a0;
+    u16 *d0 = chk_chips ? copl[0] + 256 : (u16 *)a0;
 #ifndef NO_SCREEN
     scr_tramp = d0 + 512;
-    scr_zero = (u8 *)(d0 + 512 + 96);
-    memset(scr_tramp, 0, 192 + 96);
+    if (!chk_chips) {
+        scr_zero = (u8 *)(d0 + 512 + 96);
+        memset(scr_tramp, 0, 192 + 96);
+    }
 #endif
     for (int b = 0; b < 2; b++)
         for (int f = 0; f < 2; f++)
             dyn[b][f] = d0 + 128 * (2 * b + f);
     for (int f = 0; f < 2; f++) {
-        u16 *c = copl[f];
+        u16 *c = SH(copl[f]), *c0 = c;    /* (D69: the shadow; the offsets are the list's) */
         int f3 = aga;
 #define MOVE(r, v) do { *c++ = (u16)(r); *c++ = (u16)(v); } while (0)
         if (aga) {
@@ -1047,16 +1279,16 @@ static int screen_up(int con)
             MOVE(0x106, 0x1400);        /* BPLCON3: bank 0, playfield 2's colours from 32 (PF2OF) */
             MOVE(0x10C, 0x0011);        /* BPLCON4: the sprites' colours 16-31 */
         }
-        cop_col = (int)(c - copl[f]);
+        cop_col = (int)(c - c0);
         for (int i = 0; i < 16; i++)    /* D62: every depth's colours (a depth chosen later finds them) */
             MOVE(0x180 + 2 * i, 0);
-        cop_ptr = (int)(c - copl[f]);
+        cop_ptr = (int)(c - c0);
         MOVE(0x1A2, ptrcol[0]);         /* the pointer: black outline, white face (DPY_MOUSE's colours) */
         MOVE(0x1A4, ptrcol[1]);
         MOVE(0x1A6, ptrcol[2]);
         if (aga) {                      /* playfield 2's colours (32-47): bank 1 */
             MOVE(0x106, 0x3400);
-            cop_col2 = (int)(c - copl[f]);
+            cop_col2 = (int)(c - c0);
             for (int i = 0; i < 16; i++)
                 MOVE(0x180 + 2 * i, 0);
             MOVE(0x106, 0x1400);
@@ -1067,13 +1299,17 @@ static int screen_up(int con)
             MOVE(0x120 + 4 * i, (u32)nul >> 16);
             MOVE(0x122 + 4 * i, (u32)nul);
         }
+        if (chk_chips && ((c - c0) & 3))
+            MOVE(0x1FE, 0);             /* D69: a jump pair starts at a multiple of 8 */
         MOVE(0x084, (u32)dyn[0][f] >> 16);  /* COP2LC: the field's list in use; the low word is the one a change writes */
-        cop_jmp[f] = c + 1;
+        cop_jmp[f] = copl[f] + (c - c0) + 1;
         MOVE(0x086, (u32)dyn[0][f]);
         MOVE(0x08A, 0);                 /* COPJMP2 */
+        cdirty(copl[f], (u32)(c - c0));
 #undef MOVE
         dyn_build(dyn[0][f], 0, f);
     }
+    cop_entries();
     set_palette();
     ptx = scr.w / 2;
     pty = scr.h / 2;

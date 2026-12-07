@@ -61,6 +61,7 @@ struct gcon {
     volatile u16 btn;           /* its buttons, as GQ_*BUTTON bits (the tick) */
     volatile u16 bdown, bup;    /* buttons pressed, released since kwork last looked (the tick latches them) */
     u8 forced;                  /* switched away without the server's answer: the kernel draws with the CPU */
+    u8 chk;                     /* D69: a checked grab (no chips' page: CON_BLIT, CON_COPPER; cop is stub 0) */
     short lx, ly;                 /* what the ring was last told */
     u16 lbtn;
     u16 lost;                   /* input records dropped (a full ring): GEV_LOST says how many */
@@ -205,6 +206,17 @@ long gcon_grab(int con, u32 a2)
     struct ucongrab *u = (struct ucongrab *)a2;
     if (u->size < UCONGRAB_FIRST || u->sprh < 1 || u->sprh > 255 || (u->cop & 1) || (u->sprite & 1))
         return -EINVAL;
+    /* D69 (docs/d69-checked-chips.md 5.1, 7): cop 0 asks for a checked grab (full memory protection only): no chips'
+     * page, the blits and the Copper lists through the kernel. A grab with a list of its own is an old server's: with
+     * protection on (not MMU=D41) it gets the chips' page as before only on a boot that brought an update (the old
+     * displayd of a failed root half, D15), until the first checked grab, and never under MMU=STRICT */
+    int chk = !u->cop;
+    if (mmu_on) {
+        long e = mmu_ops->chips(CHIPS_POLICY, (u32)chk, 0);     /* (the rules and their log lines: chips.c) */
+        if (e)
+            return e;
+    } else if (chk)
+        return -EINVAL;
     u32 sbytes = 4u * (u->sprh + 2u);
     if (!user_ok_wr(current, u->sprite, sbytes) || !chip_ok(u->sprite, sbytes))
         return -EFAULT;
@@ -213,7 +225,7 @@ long gcon_grab(int con, u32 a2)
         return -EFAULT;
     /* the Copper list: the caller's chip RAM up to its end (0xFFFF 0xFFFE), at most 4,096 instructions */
     u32 n = 0;
-    for (;; n++) {
+    for (; !chk; n++) {
         u32 a = u->cop + 4 * n;
         if (n >= 4096 || !user_ok_rd(current, a, 4) || !chip_ok(a, 4))
             return n >= 4096 ? -EINVAL : -EFAULT;
@@ -221,15 +233,20 @@ long gcon_grab(int con, u32 a2)
         if (w[0] == 0xFFFF && w[1] == 0xFFFE)
             break;
     }
-    if (mmu_grant(current, 0xDFF000u, 0xDFF200u, G_IO) < 0)    /* D60 stage 3: the custom chips' page (it drives the
-                                         * blitter and its Copper list; its chip RAM is its own memory, 6.2) */
+    if (!chk && mmu_grant(current, 0xDFF000u, 0xDFF200u, G_IO) < 0)    /* D60 stage 3: an old server's chips' page
+                                         * (it drives the blitter and its Copper list itself) */
         return -ENOMEM;
     struct gcon *g = kmalloc(sizeof *g);
     struct file *f = g ? file_new(FT_GCON) : 0;
-    if (!f) {
+    long st = f && chk ? mmu_ops->chips(CHIPS_GRAB, (u32)g->hold, u->sprite) : 0;  /* D69: the stubs (cop is stub
+                                         * 0); the holds and the sprite for its checks */
+    if (!f || st < 0) {
+        if (f)
+            f->type = FT_NONE;
         kfree(g);
-        mmu_ungrant(current, 0xDFF000u);
-        return g ? -ENFILE : -ENOMEM;
+        if (!chk)
+            mmu_ungrant(current, 0xDFF000u);
+        return !g || st < 0 ? -ENOMEM : -ENFILE;
     }
     memset(g, 0, sizeof *g);
     g->m.mult = 0x100;                  /* no acceleration until CON_MOUSE */
@@ -239,7 +256,10 @@ long gcon_grab(int con, u32 a2)
     if (fd < 0) {
         f->type = FT_NONE;
         kfree(g);
-        mmu_ungrant(current, 0xDFF000u);
+        if (chk)
+            mmu_ops->chips(CHIPS_END, 0, 0);
+        else
+            mmu_ungrant(current, 0xDFF000u);
         return fd;
     }
     g->file = f;
@@ -247,7 +267,8 @@ long gcon_grab(int con, u32 a2)
     mmu_sysmark(current);               /* (MMU=D41, D60 12: D41 7's system process) */
     g->con = (u8)con;
     g->target = (u8)con;
-    g->cop = u->cop;
+    g->cop = chk ? (u32)st : u->cop;
+    g->chk = (u8)chk;
     g->spr = (volatile u16 *)u->sprite;
     g->sprh = u->sprh;
     g->m.hotx = u->hotx;
@@ -347,7 +368,9 @@ static void end_grab(struct gcon *g)
     card_grab_end(g->pid);              /* D65: its desktop picture's grant out; kwork switches the card */
     kprintf("display: console %d given back by pid %d\n", g->con, g->pid);
     struct proc *gp = proc_by_pid(g->pid);
-    if (gp)
+    if (g->chk)
+        mmu_ops->chips(CHIPS_END, 0, 0);        /* D69: the arenas and stubs (the kernel's list runs: gfx_hand(0)) */
+    else if (gp)
         mmu_ungrant(gp, 0xDFF000u);     /* D60 stage 3: the chips' page out of its tree */
     kfree(g);
 }
@@ -445,6 +468,17 @@ int gcon_uses(u32 base, u32 size)
            ((g->cop >= base && g->cop < base + size) || ((u32)g->spr >= base && (u32)g->spr < base + size));
 }
 
+/* D69: CON_BLIT and CON_COPPER on the grab's descriptor, by the grab's process, in a checked grab (chips.c) */
+long gcon_chips(struct file *f, u32 op, u32 a2, u32 a3)
+{
+    struct gcon *g = gc;
+    if (f->type != FT_GCON || !g || g->file != f || g->pid != current->pid)
+        return -EBADF;
+    if (!g->chk)
+        return mmu_on ? -EBADF : -EOPNOTSUPP;
+    return mmu_ops->chips(op, a2, a3);
+}
+
 /* read: whole records (a buffer under one record: -EINVAL); waits for one unless O_NONBLOCK */
 long gcon_read(struct file *f, void *buf, u32 n)
 {
@@ -527,6 +561,7 @@ void gcon_vblank(void)
 void gcon_work(void)
 {
     gfx_vwake();                        /* D55: the vertical blank's waiters (the interrupt only counted) */
+    chips_wake();                       /* D69: the blitter's queue moved: its waiters */
     card_work();                        /* D65: a card's switch noted with the interrupts off */
     if (redraw_to) {
         int to = redraw_to;

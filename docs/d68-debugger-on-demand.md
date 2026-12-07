@@ -264,7 +264,8 @@ mkzexe-test, docs-check: all pass. signal-test fails one check (`sigtest pipenb`
 
 - The part stays until the restart once loaded (as a card driver). Unloading would need the proof of section 3 (c).
 - Not on `kernel-zfs.bin` (a test kernel) unless it gets its own part.
-- D65's card drivers are kernel heap code too, outside ZINE's check: the same sum would close that gap (not done here).
+- D65's card drivers are kernel heap code too, outside ZINE's check: the same sum would close that gap (not done here;
+  done since DESIGN D69 11a: `card_part_bad`).
 - The load's time (one BLAKE2s over 4 KB with the kernel not preempted) is not measured on a real 68020.
 - A machine that wants no debugging at all (a locked-down server) has no switch to forbid the load; deleting
   `/lib/zdb/dbg.kmod` (or not installing `devel`) does it in practice. A setting could come later with D60's wishes.

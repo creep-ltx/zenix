@@ -24,6 +24,17 @@ static u32 desk_lo, desk_hi;            /* the desktop picture's memory, granted
 static u16 dw, dh;
 static u8 dbits, dformat;
 static u32 dbase, dbpr;
+static u32 drv_lo, drv_hi, drv_sum0;    /* D69 11a: the loaded driver's code and constants, their sum at the load (ZINE's
+                                         * check, as D68's part); resident: zine_bad calls it */
+
+static u32 drv_sum(void)                /* add and rotate over every long word, as ZINE's kernel check (mmu.c ksum) */
+{
+    u32 s = 0;
+    for (const u32 *a = (const u32 *)drv_lo; a < (const u32 *)drv_hi; a++)
+        s = (s << 1 | s >> 31) ^ *a;
+    return s;
+}
+int card_part_bad(void) { return drv_hi && drv_sum() != drv_sum0; }
 
 static int irq_masked(void)
 {
@@ -231,6 +242,13 @@ KHWCARD static long load(const struct ucard *u)
         goto out;
     }
     cops = o;
+    drv_hi = 0;
+    if (z->reserved > CARD_HDR_OFF + sizeof *h && z->reserved <= z->image_size) {  /* D69 11a: the code's length
+                                         * (mkcarddrv.py, the ZEXE's +28); the headers left out */
+        drv_lo = (u32)img + CARD_HDR_OFF + sizeof *h;
+        drv_hi = (u32)img + (z->reserved & ~3u);
+        drv_sum0 = drv_sum();
+    }
     r = 0;
     kprintf("card: driver %s loaded: %s, %u KB\n", h->name, o->name, o->vram >> 10);
     view_now();                         /* (the consoles are still the chipset's: its picture) */

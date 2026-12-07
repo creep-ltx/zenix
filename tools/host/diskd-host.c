@@ -25,6 +25,7 @@
  *   usb late N                    answers come only at diskd's N-th wait for them (0: at once)
  *   usb flood N                   N records of news posted at once (more than the window holds: some are lost)
  *   usb beat                      the server's heartbeat: a diskd without our window (it started again) gets the hello
+ *   usb held                      D69 11b: 1 if diskd holds the bounce buffer (DRV_HOLD), 0 if nothing
  * Every command prints one line "COMMAND LINE -> RESULT". */
 #include "zhost.h"
 #include "../../kernel/diskproto.h"
@@ -174,6 +175,9 @@ static int peer_wr(struct umsg *m, u32 a, u32 n) { (void)m; (void)a; (void)n; re
 static int prot_full(void) { return 0; }
 static int sys_blk_ramrw(u32 lba, u32 n, void *buf, int w) { (void)lba; (void)n; (void)buf; (void)w; return -1; }
 #define main diskd_main
+#include "../../kernel/netproto.h"
+static u32 held_dma;                    /* D69 11b: the kernel's hold of usbd's buffer (DRV_HOLD), one at a time */
+static int sys_drv(u32 op, u32 a, u32 b) { if (op != DRV_HOLD) return -1; if (b) { if (held_dma) return -16; held_dma = a; } else { if (held_dma != a) return -2; held_dma = 0; } return 0; }
 #include "../../user/diskd.c"
 #undef main
 #undef sys_port_find
@@ -255,6 +259,7 @@ int main(void)
                 usb_loop();
             }
             else if (!strcmp(a, "del")) { to_diskd((struct urec){ UR_DEL, 0, 0, 0, 0, 0, 0, 0 }); usb_loop(); }
+            else if (!strcmp(a, "held")) r = held_dma == (u32)bounce ? 1 : held_dma ? 2 : 0;   /* D69 11b */
             else if (!strcmp(a, "dead")) usb_dead = 1;
             else if (!strcmp(a, "alive")) usb_dead = 0;
             else if (!strcmp(a, "fail")) usb_fail = atoi(b);

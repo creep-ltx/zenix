@@ -1,0 +1,813 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* DESIGN D69 (docs/d69-checked-chips.md; D60 stage 7): the checked blitter and Copper. With memory protection on, the
+ * display server holds no register page: it hands the kernel each blit (CON_BLIT), whose whole reach is checked
+ * against its own chip RAM, and its Copper lists live in kernel-owned chip RAM ("arenas") it changes only through
+ * CON_COPPER, which checks every instruction (section 5.3's rules). Everything here but cblit_freed (mem.c's hook) is
+ * in the memory protection span (KMMU, D45 13), reached through mmu_ops->chips: a machine without an MMU gives it back
+ * at the boot and its display server writes the chips itself, as before. */
+#include "kernel.h"
+#include "hw.h"
+#include "mmu.h"
+
+#define CUST16(o) (*(volatile u16 *)(0xDFF000u + (o)))
+#define CUST32(o) (*(volatile u32 *)(0xDFF000u + (o)))
+#define BUSY 0x4000u                    /* DMACONR's BBUSY */
+
+/* ---- the blitter (section 4): a queue of checked records, the next started by the blitter's interrupt ---- */
+
+/* resident (mem.c's and gfx.c's hooks read them; set only with protection on): a record of the display server's is
+ * queued or running, and the span every one of them may touch */
+u8 cbl_on;
+static u32 cbl_lo, cbl_hi;
+static u8 bl_stuck, bl_kw;
+static u32 bl_waiters;                  /* the slots waiting for the queue to move (qwait) */
+
+/* kwork (gcon_work, resident): the queue moved in the blitter's interrupt: its waiters woken */
+void chips_wake(void)
+{
+    if (bl_kw) {
+        bl_kw = 0;
+        ev_wake(&bl_waiters);
+    }
+}
+
+/* mem.c, gfx.c, proc_exit (resident): the block [lo, hi) is freed or handed to another process (or the kernel draws
+ * itself) while the display server's blits may run: if they may touch it, the queue is run to its end first, so a
+ * blit never writes into (or reads from) memory that changed hands. May run with interrupts masked (proc_exit,
+ * end_grab): the next record started here when the blitter is free; bounded. */
+void cblit_freed(u32 lo, u32 hi)
+{
+    if (!cbl_on || (hi != ~0u && !(cbl_lo < hi && lo < cbl_hi)))
+        return;
+    u32 t0 = hr_time();
+    while (cbl_on) {
+        u16 s = irq_save();
+        (void)CUST16(0x002);
+        if (!(CUST16(0x002) & BUSY))
+            mmu_ops->chips(CHIPS_KICK, 0, 0);
+        irq_restore(s);
+        u32 now = hr_time();
+        if ((u32)(now - t0) > eclock_hz) {      /* (the queue holds at most QWORDS words: never) */
+            mmu_ops->chips(CHIPS_KICK, 1, 0);   /* the rest dropped, the running one waited for below */
+            break;
+        }
+        while ((u32)(hr_time() - now) < 20)
+            ;                           /* (~28 us by the E-clock between looks: the bus is the blitter's) */
+    }
+    u32 t1 = hr_time();                 /* a record still running: never left writing into the block */
+    while ((CUST16(0x002), CUST16(0x002) & BUSY) && (u32)(hr_time() - t1) < eclock_hz / 2) {
+        u32 now = hr_time();
+        while ((u32)(hr_time() - now) < 20)
+            ;
+    }
+}
+
+#define QN 32
+#define QWORDS 65536u                  /* the words queued and running at most: a drain fits the 1 s bound */
+struct bq { struct ublit r[QN]; u32 words, runw; u8 h, n, run; };   /* in the grab's state (ck, below) */
+static struct bq *bqp;
+static u32 rwords(const struct ublit *k)        /* a record's words, width x lines */
+{
+    return ((k->size & 63) ? (u32)(k->size & 63) : 64) * ((k->size >> 6) ? (u32)(k->size >> 6) : 1024);
+}
+
+/* interrupts masked, the blitter free: the next record started, or the queue's end said (cbl_on 0) */
+KMMU static void kick(int drop)
+{
+    struct bq *q = bqp;
+    if (bl_waiters) {                   /* (a sleeping waiter woken by kwork) */
+        bl_kw = 1;
+        kwork_pending = 1;
+    }
+    if (drop && q)
+        q->n = 0, q->words = 0;
+    if (q)
+        q->runw = 0;
+    if (!q || !q->n) {
+        if (q)
+            q->run = 0;
+        cbl_on = 0;
+        cbl_lo = cbl_hi = 0;
+        return;
+    }
+    const struct ublit *k = &q->r[q->h];
+    q->h = (u8)((q->h + 1) % QN);
+    q->n--;
+    q->run = 1;
+    q->runw = rwords(k);
+    q->words -= q->runw;
+    CUST16(0x040) = k->con0;
+    CUST16(0x042) = k->con1;
+    CUST16(0x044) = k->afwm;
+    CUST16(0x046) = k->alwm;
+    CUST32(0x048) = k->cpt;
+    CUST32(0x04C) = k->bpt;
+    CUST32(0x050) = k->apt;
+    CUST32(0x054) = k->dpt;
+    CUST16(0x060) = (u16)k->cmod;
+    CUST16(0x062) = (u16)k->bmod;
+    CUST16(0x064) = (u16)k->amod;
+    CUST16(0x066) = (u16)k->dmod;
+    CUST16(0x070) = k->cdat;
+    CUST16(0x072) = k->bdat;
+    CUST16(0x074) = k->adat;
+    CUST16(0x058) = k->size;            /* it starts */
+}
+
+/* until there is room in the queue (full) or every record has ended: the queue moved on by hand when the blitter is
+ * free (an interrupt lost or masked). The first 2 ms the blitter is looked at every ~30 us (timed by the CIA: a CPU
+ * reading the chips without a pause takes the blitter's bus cycles), then the caller sleeps until the queue moves
+ * (the blitter's interrupt asks kwork to wake it, chips_wake) or a tick passes. 500 ms without progress: stuck (said
+ * once) -> 0, -ETIMEDOUT, -EINTR (the caller was killed or a signal came) */
+KMMU static long qwait(u32 need)  /* need 0: every record ended; else room for that many words */
+{
+    u32 t0 = hr_time();
+    u8 was = bqp ? bqp->n : 0;
+    int sigwait = 0;
+    for (;;) {
+        ev_arm(&bl_waiters);            /* (registered before the test: a wake after it is not lost) */
+        u16 s = irq_save();
+        int busy = (CUST16(0x002), CUST16(0x002) & BUSY) != 0;
+        if (!busy && cbl_on)
+            kick(0);
+        int done = need ? !bqp || (bqp->n < QN && bqp->words + bqp->runw + need <= QWORDS) : !cbl_on && !busy;
+        irq_restore(s);
+        if (done)
+            return 0;
+        u32 now = hr_time();
+        if (bqp && bqp->n != was) {
+            was = bqp->n;
+            t0 = now;
+        }
+        if ((u32)(now - t0) > eclock_hz / 2) {
+            if (!bl_stuck++)
+                kprintf("display: the blitter did not finish in 500 ms (DMACONR %x)\n", (u32)CUST16(0x002));
+            return -ETIMEDOUT;
+        }
+        if (current->killed)
+            return -EINTR;
+        if ((u32)(now - t0) < eclock_hz / 500) {
+            while ((u32)(hr_time() - now) < 20)
+                ;                       /* (~28 us by the E-clock, not a loop's count) */
+            continue;
+        }
+        if (kwork_pending)
+            kwork();
+        if (need_resched)
+            resched();                  /* (a better process runs: the kernel is not preempted while it polls) */
+        if (sigwait) {                  /* (a signal due: ev_block would end at once; looked at by the CIA) */
+            while ((u32)(hr_time() - now) < 20)
+                ;
+            continue;
+        }
+        if (ev_block(EV_IO, 1, ticks + 2, 0))
+            sigwait = 1;                /* a signal: the call goes on (records may be queued already) */
+    }
+}
+
+static int okpid, oki;                  /* reach()'s last block: the process, -1 its block or a region's index */
+static u32 okb, oke;
+
+/* a channel's reach (section 4): with W words a line, H lines and the modulo M, a line's step is S = 2W + M; ascending
+ * line r covers [P + rS, P + rS + 2W), descending (P the last word) [P - rS - 2W + 2, P - rS + 2): the ends of the first
+ * and the last line bound it all. It must lie in one block of the caller's own memory (readable, or writable for D)
+ * and in chip RAM -> 0 and the span in *lo, *hi, or -EINVAL, -EFAULT */
+KMMU static int reach(u32 p, short mod, u32 w, u32 h, int desc, int wr, u32 *lo, u32 *hi)
+{
+    if ((p | (u32)(u16)mod) & 1)
+        return -EINVAL;
+    s32 s = (s32)(2 * w) + mod, last = (s32)(h - 1) * s;      /* (|last| < 1024 * 32,896: no overflow) */
+    s32 a = desc ? 2 - (s32)(2 * w) : 0, b = desc ? 2 : (s32)(2 * w);
+    if (desc)
+        last = -last;
+    a += last < 0 ? last : 0;
+    b += last > 0 ? last : 0;
+    if (a < 0 && p < (u32)-a)
+        return -EFAULT;
+    u32 x = p + (u32)a, n = (u32)(b - a);
+    if (x + n < x)
+        return -EFAULT;
+    /* the block of the last check (most blits go to and from the same few bitmaps): still the caller's, unchanged */
+    const struct proc *c = current;
+    int hit = okpid == c->pid && x >= okb && x + n <= oke &&
+              (oki < 0 ? c->base == okb && c->base + c->span == oke : c->reg[oki].base == okb &&
+                                                                     c->reg[oki].base + c->reg[oki].size == oke);
+    if (!hit) {
+        if (!(wr ? user_ok_wr(c, x, n) : user_ok_rd(c, x, n)) || !chip_ok(x, n))
+            return -EFAULT;
+        for (int i = -1; i < NREG; i++) {               /* (remembered: the one block or region that holds it) */
+            u32 lo = i < 0 ? c->base : c->reg[i].base, hi = i < 0 ? c->base + c->span : lo + c->reg[i].size;
+            if (lo && x >= lo && x + n <= hi && chip_ok(lo, hi - lo)) {
+                okpid = c->pid;
+                oki = i;
+                okb = lo;
+                oke = hi;
+                break;
+            }
+        }
+    }
+    *lo = x;
+    *hi = x + n;
+    return 0;
+}
+
+/* CON_BLIT: a2 the records, a3 their count | CONB_WAIT */
+KMMU static long blit(u32 a2, u32 a3)
+{
+    u32 n = a3 & 0xFF;
+    if ((a3 & ~(0xFFu | CONB_WAIT)) || n > UBLIT_MAX)
+        return -EINVAL;
+    struct ublit b[UBLIT_MAX];
+    u32 lo[UBLIT_MAX][4], hi[UBLIT_MAX][4];
+    if (n && !user_ok_rd(current, a2, n * (u32)sizeof *b))
+        return -EFAULT;
+    memcpy(b, (const void *)a2, n * sizeof *b);         /* checked and used from the kernel's copy */
+    for (u32 i = 0; i < n; i++) {
+        const struct ublit *k = &b[i];
+        if (k->con1 & 1)
+            return -EINVAL;             /* line mode: the pointers and modulos are slope terms */
+        u32 w = (k->size & 63) ? (u32)(k->size & 63) : 64, h = (k->size >> 6) ? (u32)(k->size >> 6) : 1024;
+        if (w * h > UBLIT_AREA)
+            return -EINVAL;             /* (so even a blitter starved by the display ends well within the timeouts) */
+        const u32 pt[4] = { k->apt, k->bpt, k->cpt, k->dpt };
+        const short md[4] = { k->amod, k->bmod, k->cmod, k->dmod };
+        for (int c = 0; c < 4; c++) {
+            lo[i][c] = hi[i][c] = 0;
+            if (k->con0 & (0x800u >> c)) {
+                int e = reach(pt[c], md[c], w, h, k->con1 & 2, c == 3, &lo[i][c], &hi[i][c]);
+                if (e)
+                    return e;
+            }
+        }
+    }
+    long r = 0;
+    for (u32 i = 0; i < n && !r; i++) {
+        if ((r = qwait(rwords(&b[i]))) != 0)    /* room in the queue */
+            break;
+        u16 sr = irq_save();
+        struct bq *q = bqp;
+        q->r[(q->h + q->n) % QN] = b[i];
+        q->n++;
+        q->words += rwords(&b[i]);
+        for (int c = 0; c < 4; c++)
+            if (hi[i][c]) {
+                if (!cbl_on || lo[i][c] < cbl_lo)
+                    cbl_lo = lo[i][c];
+                if (!cbl_on || hi[i][c] > cbl_hi)
+                    cbl_hi = hi[i][c];
+                cbl_on = 1;
+            }
+        cbl_on = 1;
+        if (!q->run && !((CUST16(0x002), CUST16(0x002)) & BUSY))
+            kick(0);                    /* (a blit of the kernel's: its interrupt starts ours) */
+        irq_restore(sr);
+    }
+    if (!r && (!n || (a3 & CONB_WAIT)))
+        r = qwait(0);
+    return r;
+}
+
+/* ---- the Copper (section 5): stubs, arenas, the rules, writes at once or in the stubs' window ---- */
+
+#define GCON_OWNER 0x80000200u          /* an arena's owner: never a pid, so in nobody's tree (as DRV_OWNER) */
+#define XLINE 14                        /* the stubs' WAIT line: from line 1 to it the Copper runs no list of the server's */
+#define ARENA_ALL (288u << 10)          /* every arena of a grab together */
+#define COP_END0 0xFFFF
+#define COP_END1 0xFFFE
+
+struct ghold { u32 base, size; int pid; };       /* gcon.c's holds (D55 CON_HOLD), as its struct gcon has them */
+static struct ck {
+    struct bq q;                        /* the blits (section 4) */
+    const struct ghold *hold;           /* the grab's NHOLD holds */
+    u32 spr;                            /* its sprite (the vertical blank writes its control words) */
+    void *sblk;                         /* the stubs' block (kernel chip RAM) */
+    u32 stub[2], blank;                 /* stub 0 (the long field's), stub 1, the blank list */
+    struct { u32 base, size; } a[NARENA];
+} *ck;                                  /* the checked grab's (one grab at a time, gcon.c) */
+static u8 ck_said, chk_seen, pol_said;
+
+KMMU static u32 beam(void)               /* VPOSR (LOF left out) << 16 | VHPOSR, read consistently */
+{
+    u16 a, b, c;
+    do {
+        a = CUST16(0x004);
+        b = CUST16(0x006);
+        c = CUST16(0x004);
+    } while ((a ^ c) & 1);
+    return (u32)(a & 0x7FFF) << 16 | b;
+}
+KMMU static int beam_line(void) { return (int)(beam() >> 8 & 0x1FF); }
+
+KMMU static int arena_of(u32 x)         /* the arena holding byte x, or -1 */
+{
+    for (int i = 0; i < NARENA; i++)
+        if (ck->a[i].size && x >= ck->a[i].base && x < ck->a[i].base + ck->a[i].size)
+            return i;
+    return -1;
+}
+
+enum { T_OK, T_JH, T_JL, T_PH, T_PL, T_BAD, T_J2 };
+/* an instruction's kind by itself (5.3): T_BAD refused, T_OK valid alone, the halves of a jump or pointer pair */
+KMMU static int kind(u16 w0, u16 w1)
+{
+    if (w0 & 1)
+        return (w1 & 1) ? T_BAD : T_OK; /* SKIP refused; WAIT always */
+    if (w0 & 0xFE00)
+        return T_BAD;
+    u16 r = w0 & 0x1FE;
+    if (r == 0x080)
+        return w1 == (u16)(ck->stub[0] >> 16) ? T_OK : T_BAD;   /* (both stubs share their high word) */
+    if (r == 0x082)
+        return w1 == (u16)ck->stub[0] || w1 == (u16)ck->stub[1] ? T_OK : T_BAD;
+    if (r == 0x084)
+        return T_JH;
+    if (r == 0x086)
+        return T_JL;
+    if ((r >= 0x0E0 && r <= 0x0FE) || (r >= 0x120 && r <= 0x13E))
+        return (r & 2) ? T_PL : T_PH;
+    if (r == 0x100)
+        return (w1 & 0x8A) ? T_BAD : T_OK;      /* BPLCON0's ERSY (the beam stopped), LPEN (the beam's position
+                                         * latched: the window never seen), UHRES (its own unset pointers) */
+    if (r == 0x08A)
+        return T_J2;
+    if (r == 0x088 || (r >= 0x08E && r <= 0x094) || (r >= 0x102 && r <= 0x10C) ||
+        (r >= 0x110 && r <= 0x11E) || (r >= 0x140 && r <= 0x1BE) || r == 0x1E4 || r == 0x1FC || r == 0x1FE)
+        return T_OK;
+    return T_BAD;                       /* the blitter, DMACON, INTENA, INTREQ, ADKCON, Paula, the disk, the beam's timing */
+}
+
+/* the word at arena address x after a COPA_WRITE's segments (checked, disjoint; w 0: as it is) */
+KMMU static u16 nw(const struct ucopw *w, u32 x)
+{
+    for (u32 i = 0; w && i < w->n; i++)
+        if (x >= w->seg[i].dst && x < w->seg[i].dst + 2 * w->seg[i].words)
+            return ((const u16 *)w->seg[i].src)[(x - w->seg[i].dst) >> 1];
+    return *(volatile u16 *)x;
+}
+
+/* a pointer pair's address: the caller's own chip RAM, or a region the grab holds for a screen (CON_HOLD) */
+KMMU static int ptr_ok(u32 a)
+{
+    if (user_ok_rd(current, a, 2) && chip_ok(a, 2))
+        return 1;
+    for (int i = 0; i < NHOLD; i++)
+        if (ck->hold[i].base && a >= ck->hold[i].base && a + 2 <= ck->hold[i].base + ck->hold[i].size)
+            return 1;
+    return 0;
+}
+
+/* instruction x (an address in arena i) valid in the state nw() gives (5.3) */
+KMMU static int valid(const struct ucopw *w, int i, u32 x)
+{
+    u32 b = ck->a[i].base, e = b + ck->a[i].size - 8;   /* (the last 8 bytes: the end, for good) */
+    u16 w0 = nw(w, x), w1 = nw(w, x + 2);
+    int t = kind(w0, w1);
+    if (t == T_OK)
+        return 1;
+    if (t == T_BAD)
+        return 0;
+    if (t == T_J2)                      /* COPJMP2 only right after a jump pair (defence: COP2LC is whole anyway) */
+        return x > b && kind(nw(w, x - 4), nw(w, x - 2)) == T_JL;
+    if (t == T_PL || t == T_JL) {       /* a second half: right after its first */
+        if (x == b)
+            return 0;
+        u16 p0 = nw(w, x - 4);
+        return kind(p0, nw(w, x - 2)) == t - 1 && (p0 & 0x1FE) + 2 == (w0 & 0x1FE) && (t != T_JL || ((x - b) & 7) == 4);
+    }
+    if (x + 4 >= e + 8)
+        return 0;
+    u16 n0 = nw(w, x + 4), n1 = nw(w, x + 6);
+    if (kind(n0, n1) != t + 1 || (n0 & 0x1FE) != (w0 & 0x1FE) + 2)
+        return 0;
+    u32 a = (u32)w1 << 16 | n1;
+    if (t == T_PH)
+        return ptr_ok(a);
+    int j = arena_of(a);                /* a jump pair: at a multiple of 8, to one in an arena */
+    return ((x - b) & 7) == 0 && j >= 0 && ((a - ck->a[j].base) & 7) == 0 && a < ck->a[j].base + ck->a[j].size;
+}
+
+/* the stubs' window (5.4): sleep until a frame's start, then, with interrupts masked and the beam between line 1 and
+ * XLINE - 2, send the Copper to its stub (COPJMP1: COP1LC is always one), where its WAIT holds it until line XLINE:
+ * -> 0, interrupts masked (*sr), the strobe's time in *t0. After two frames missed in a row (a busy machine: the
+ * woken caller came too late) the Copper is stopped instead (COPEN off; a MOVE under way lands before the dummy read ends) -> 1,
+ * and wclose starts it again at its stub (one frame shows the lists from their start mid-frame). A grab not on show
+ * runs the kernel's list, never the server's: -> 0 at once, no strobe. Or -EINTR, -ENODEV */
+KMMU static long window(u16 *sr, u32 *t0, u32 *tries)
+{
+    for (;;) {
+        u16 s = irq_save();
+        int l = beam_line();
+        *t0 = 0;
+        *sr = s;
+        if (!gcon_active() || !gfx_server_shown())
+            return 0;                   /* (the kernel's list runs, or the chipset is not up: a card's desktop) */
+        if (l >= 1 && l < XLINE - 3) {
+            *tries = 0;                 /* (a window caught: a long write goes on in the next frames, never stopped) */
+            CUST16(0x088) = 0;          /* COPJMP1 */
+            *t0 = hr_time() - (u32)l * (eclock_hz / 15625u);    /* (as if at line 0: a line is 64 us) */
+            return 0;
+        }
+        if (*tries >= 2) {
+            CUST16(0x096) = 0x0080;     /* DMACON: COPEN off */
+            (void)CUST16(0x002);
+            return 1;
+        }
+        irq_restore(s);
+        ++*tries;
+        long n = gfx_vwait(CONV_ASK);
+        if (n < 0)
+            return n;
+        gfx_vwait((u32)n + 1);
+        if (current->killed)
+            return -EINTR;
+    }
+}
+KMMU static void wclose(long mode, u16 sr)
+{
+    if (mode == 1) {                    /* (strobe, on, strobe: whichever loads the program counter, it is a stub;
+                                         * an instruction run between finds COP2LC rewritten by the stub before any
+                                         * jump through it) */
+        CUST16(0x088) = 0;
+        CUST16(0x096) = 0x8080;
+        CUST16(0x088) = 0;
+    }
+    irq_restore(sr);
+}
+/* still inside the window opened at t0 (the same frame, before line XLINE - 1)? interrupts masked */
+KMMU static int in_window(u32 t0) { return (u32)(hr_time() - t0) < (XLINE - 2) * (eclock_hz / 15625u); }
+
+KMMU static int changed(const struct ucopw *w, u32 x) { return *(volatile u16 *)x != nw(w, x); }
+
+KMMU static int pairfirst(const struct ucopw *w, u32 x)        /* old or new: the first half of a pair (never split from its second) */
+{
+    int a = kind(*(volatile u16 *)x, *(volatile u16 *)(x + 2)), b = kind(nw(w, x), nw(w, x + 2));
+    return a == T_PH || a == T_JH || b == T_PH || b == T_JH;
+}
+
+/* COPA_WRITE */
+KMMU static long cwrite(u32 a3)
+{
+    struct ucopw w;
+    if (!user_ok_rd(current, a3, 4))
+        return -EFAULT;
+    w.n = *(const u32 *)a3;
+    if (w.n < 1 || w.n > UCOPW_MAX || !user_ok_rd(current, a3, 4 + 12 * w.n))
+        return -EINVAL;
+    memcpy(w.seg, (const void *)(a3 + 4), 12 * w.n);
+    u32 total = 0;
+    for (u32 i = 0; i < w.n; i++) {
+        const struct ucopseg *g = &w.seg[i];
+        int j = arena_of(g->dst);
+        if (!g->words || g->words > UCOPW_WORDS || (g->dst & 1) || (g->src & 1) || j < 0 ||
+            g->dst + 2 * g->words > ck->a[j].base + ck->a[j].size - 8 || g->dst + 2 * g->words < g->dst)
+            return -EINVAL;
+        for (u32 k = 0; k < i; k++)     /* disjoint (written in the caller's order: a flip after its build) */
+            if (g->dst < w.seg[k].dst + 2 * w.seg[k].words && w.seg[k].dst < g->dst + 2 * g->words)
+                return -EINVAL;
+        if (!user_ok_rd(current, g->src, 2 * g->words) ||
+            (g->src < ck->spr + 4 * (255 + 2) && ck->spr < g->src + 2 * g->words))
+            return -EFAULT;             /* (own memory only, never the pointer's sprite, whose control words the
+                                         * vertical blank writes: nobody changes them between the check and the use) */
+        total += g->words;
+    }
+    if (total > UCOPW_WORDS)
+        return -EINVAL;
+    long r = qwait(0);                  /* no blit of the caller's runs into its words while they are read twice */
+    if (r)
+        return r;
+    /* one pass over the instructions the segments touch: what changes, and every changed instruction and its two
+     * neighbours valid as the arena will be (an unchanged one between unchanged neighbours stays as valid as it was).
+     * Then at once when every changed instruction changes in one word only and keeps its kind: valid alone before and
+     * after (a colour, a modulo, a WAIT's place, the next field's stub), a pointer half's value (the screen's reach
+     * only: a frame may show the pair half old, half new, section 10), or a jump half's value with its other half
+     * unchanged (old and new both checked targets): one 16-bit write each, so every state between is checked. This
+     * keeps colours every frame (D55's SS_COLOURS), a screen's flip and a drag's step off the window */
+    int quick = 1;
+    u32 nch = 0;
+    for (u32 i = 0; i < w.n; i++) {
+        int j = arena_of(w.seg[i].dst);
+        u32 b = ck->a[j].base, e = b + ck->a[j].size - 8, d = w.seg[i].dst, de = d + 2 * w.seg[i].words;
+        const u16 *src = (const u16 *)w.seg[i].src;
+        for (u32 x = b + ((d - b) & ~3u); x < de; x += 4) {
+            u16 o0 = *(volatile u16 *)x, o1 = *(volatile u16 *)(x + 2);
+            u16 n0 = x >= d ? src[(x - d) >> 1] : nw(&w, x), n1 = x + 2 < de ? src[(x + 2 - d) >> 1] : nw(&w, x + 2);
+            if (o0 == n0 && o1 == n1)
+                continue;
+            int ko = kind(o0, o1), kn = kind(n0, n1), c1 = o1 != n1;
+            if (ko == T_OK && kn == T_OK) {     /* (valid alone before and after: its neighbours do not depend on it,
+                                                 * nor it on them: nothing more to check) */
+                if (o0 != n0 && c1)
+                    quick = 0;
+                if (!(++nch & 63) && need_resched)
+                    resched();
+                continue;
+            }
+            if (quick) {                /* (one word of the instruction, its kind kept: see above) */
+                if ((o0 != n0 && c1) ||
+                    !((ko == T_OK && kn == T_OK) || (c1 && ko == kn && (ko == T_PH || ko == T_PL)) ||
+                      (c1 && ko == kn && ko == T_JL && !changed(&w, x - 4) && !changed(&w, x - 2)) ||
+                      (c1 && ko == kn && ko == T_JH && !changed(&w, x + 4) && !changed(&w, x + 6))))
+                    quick = 0;
+            }
+            for (u32 y = x > b ? x - 4 : x; y <= x + 4 && y < e; y += 4)
+                if (!valid(&w, j, y)) {
+                    if (!ck_said++)
+                        kprintf("display: pid %d: a Copper instruction refused (%x %x at %p)\n", current->pid,
+                                (u32)nw(&w, y), (u32)nw(&w, y + 2), y);
+                    return -EINVAL;
+                }
+            if (!(++nch & 63) && need_resched)
+                resched();              /* (a long list checked: a better process runs; nothing here changes meanwhile) */
+        }
+    }
+    if (quick) {
+        for (u32 i = 0; i < w.n; i++) {
+            const u16 *src = (const u16 *)w.seg[i].src;
+            for (u32 k = 0; k < w.seg[i].words; k++) {
+                volatile u16 *y = (volatile u16 *)w.seg[i].dst + k;
+                if (*y != src[k])
+                    *y = src[k];
+            }
+        }
+        return 0;
+    }
+    /* in the window, at most 8 instructions with interrupts masked, in the caller's order; a pair (old or new) always
+     * whole in one chunk, so a frame that comes between two chunks sees only whole, checked groups. A grab not on
+     * show: its lists do not run (the kernel's list does), written at once */
+    u32 tries = 0, t0 = 0;
+    u16 sr = 0;
+    int open = 0, n = 0;
+    long mode = 0;
+    for (u32 i = 0; i < w.n && !r; i++) {
+        int j = arena_of(w.seg[i].dst);
+        u32 b = ck->a[j].base, x = b + ((w.seg[i].dst - b) & ~3u), hi = w.seg[i].dst + 2 * w.seg[i].words;
+        u32 d = w.seg[i].dst;
+        const u16 *src = (const u16 *)w.seg[i].src;
+        for (; x < hi; x += 4) {
+            if (*(volatile u16 *)x == (x >= d ? src[(x - d) >> 1] : nw(&w, x)) &&
+                *(volatile u16 *)(x + 2) == (x + 2 < hi ? src[(x + 2 - d) >> 1] : nw(&w, x + 2)))
+                continue;               /* (unchanged: nothing to write; a pair's other half is written with it) */
+            /* the group (a pair, old or new, whole) worked out with interrupts open; then, masked, the beam looked
+             * at before every group (code review 1: a group never begins after line XLINE - 3) */
+            u32 y0 = x > b && pairfirst(&w, x - 4) ? x - 4 : x, y1 = pairfirst(&w, x) ? x + 8 : x + 4;
+            u16 v[6];
+            for (u32 y = y0, k = 0; y < y1; y += 2)
+                v[k++] = nw(&w, y);
+            if (open && mode == 0 && gcon_active() && gfx_server_shown() &&
+                !(in_window(t0) && beam_line() < XLINE - 3)) {
+                wclose(mode, sr);
+                open = 0;
+            }
+            if (!open) {
+                u16 s0 = irq_save();
+                if (!gcon_active() || !gfx_server_shown() || (t0 && in_window(t0) && beam_line() < XLINE - 3)) {
+                    sr = s0;
+                    mode = 0;
+                } else {
+                    irq_restore(s0);
+                    if ((mode = window(&sr, &t0, &tries)) < 0) {
+                        r = mode;
+                        break;
+                    }
+                }
+                open = 1;
+                n = 0;
+            }
+            for (u32 y = y0, k = 0; y < y1; y += 2)
+                *(volatile u16 *)y = v[k++];    /* (a word written twice gets the same value) */
+            if (mode == 0 || ++n >= 32) {
+                wclose(mode, sr);       /* (interrupts open between groups; a stopped Copper started again after 32) */
+                open = 0;
+            }
+        }
+    }
+    if (open)
+        wclose(mode, sr);
+    return r;
+}
+
+/* a stub's jump (its COP2LC halves) to entry e, written in the window (the Copper is then held at the stub's WAIT) */
+KMMU static long stubs_to(u32 e0, u32 e1)
+{
+    u32 tries = 0, t0;
+    u16 sr;
+    long r = window(&sr, &t0, &tries);
+    if (r < 0)
+        return r;
+    const u32 e[2] = { e0, e1 };
+    for (int f = 0; f < 2; f++) {
+        volatile u16 *s = (volatile u16 *)ck->stub[f];
+        s[3] = (u16)(e[f] >> 16);
+        s[5] = (u16)e[f];
+    }
+    wclose(r, sr);
+    return 0;
+}
+
+KMMU static int entry_ok(u32 e)         /* a list's start: in an arena, a multiple of 8 from its start */
+{
+    int j = arena_of(e);
+    return j >= 0 && !((e - ck->a[j].base) & 7);
+}
+
+KMMU static u32 stub_entry(int f)
+{
+    volatile u16 *s = (volatile u16 *)ck->stub[f];
+    return (u32)s[3] << 16 | s[5];
+}
+
+/* COPA_FREE: refused while a stub or a jump pair of another arena names it; then freed in the window (the Copper is in
+ * a stub, and nothing leads into this arena any more) */
+KMMU static long cfree(u32 a)
+{
+    int j = -1;
+    for (int i = 0; i < NARENA; i++)
+        if (ck->a[i].size && ck->a[i].base == a)
+            j = i;
+    if (j < 0)
+        return -EINVAL;
+    u32 lo = a, hi = a + ck->a[j].size;
+    for (int f = 0; f < 2; f++)
+        if (stub_entry(f) >= lo && stub_entry(f) < hi)
+            return -EBUSY;
+    for (int i = 0; i < NARENA; i++) {
+        if (i == j || !ck->a[i].size)
+            continue;
+        for (u32 x = ck->a[i].base; x + 8 <= ck->a[i].base + ck->a[i].size; x += 8) {
+            const volatile u16 *w = (const volatile u16 *)x;
+            if (w[0] == 0x084 && w[2] == 0x086) {
+                u32 t = (u32)w[1] << 16 | w[3];
+                if (t >= lo && t < hi)
+                    return -EBUSY;
+            }
+        }
+    }
+    u32 tries = 0, t0;
+    u16 sr;
+    long r = window(&sr, &t0, &tries);
+    if (r < 0)
+        return r;
+    wclose(r, sr);
+    mem_free((void *)a);
+    ck->a[j].base = ck->a[j].size = 0;
+    return 0;
+}
+
+/* COPA_NEW */
+KMMU static long cnew(u32 bytes)
+{
+    if (!bytes || bytes > COPA_MAXBYTES)
+        return -EINVAL;
+    u32 n = (bytes + 8 + MMU_PG - 1) & ~(MMU_PG - 1), all = n;     /* (8 more: the end that stays) */
+    int j = -1;
+    for (int i = 0; i < NARENA; i++) {
+        all += ck->a[i].size;
+        if (!ck->a[i].size && j < 0)
+            j = i;
+    }
+    if (j < 0)
+        return -EBUSY;
+    if (all > ARENA_ALL)
+        return -ENOMEM;
+    u16 *p = mem_alloc(n, MEM_CHIP | MEM_USER, GCON_OWNER);    /* whole pages, in nobody's tree */
+    if (!p)
+        return -ENOMEM;
+    for (u32 i = 0; i < n / 2; i += 2) {
+        p[i] = COP_END0;
+        p[i + 1] = COP_END1;
+    }
+    ck->a[j].base = (u32)p;
+    ck->a[j].size = n;
+    return (long)p;
+}
+
+/* CON_GRAB in checked mode (gcon.c): the stubs, COPCON clear -> stub 0's address (the grab's Copper list) or -ENOMEM */
+KMMU static long cgrab(u32 hold, u32 spr)
+{
+    struct ck *k = kmalloc(sizeof *k);
+    u8 *b = k ? mem_alloc(128, MEM_CHIP, 0) : 0;        /* the stubs: 40 bytes in one 64 KB unit (one high word) */
+    if (!b) {
+        kfree(k);
+        return -ENOMEM;
+    }
+    memset(k, 0, sizeof *k);
+    k->hold = (const struct ghold *)hold;
+    k->spr = spr;
+    u32 s = ((u32)b + 15) & ~15u;
+    if ((s & 0xFFFF) + 48 > 0x10000)
+        s = (s + 0xFFFF) & ~0xFFFFu;    /* (in 128 bytes one side of a boundary has 48) */
+    k->sblk = b;
+    k->blank = s + 32;
+    for (int f = 0; f < 2; f++) {
+        u16 *w = (u16 *)(s + 16 * f);
+        k->stub[f] = (u32)w;
+        w[0] = (u16)(XLINE << 8 | 1);   /* WAIT line XLINE: before it the Copper runs nothing of the server's */
+        w[1] = 0xFFFE;
+        w[2] = 0x084;
+        w[3] = (u16)(k->blank >> 16);
+        w[4] = 0x086;
+        w[5] = (u16)k->blank;
+        w[6] = 0x08A;                   /* COPJMP2 */
+        w[7] = 0;
+    }
+    u16 *z = (u16 *)k->blank;
+    z[0] = 0x100;                       /* the blank list: no planes, then the end */
+    z[1] = 0x0200;
+    z[2] = COP_END0;
+    z[3] = COP_END1;
+    CUST16(0x02E) = 0;                  /* COPCON: the danger bit clear (the rules hold either way) */
+    ck = k;
+    bqp = &k->q;
+    CUST16(0x09A) = 0x8040;             /* INTENA: the blitter's end starts the next record (main.c irq3_c) */
+    return (long)k->stub[0];
+}
+
+/* the grab ends (gcon.c, also with interrupts masked): the Copper already runs the kernel's list (gfx_hand(0)'s
+ * COPJMP1, or a switch away before), which never jumps through COP2LC: the arenas and the stubs go */
+KMMU static void cend(void)
+{
+    struct ck *k = ck;
+    if (!k)
+        return;
+    cblit_freed(0, ~0u);                /* (the queue run to its end, also with interrupts masked) */
+    u16 s = irq_save();
+    CUST16(0x09A) = 0x0040;             /* INTENA: the blitter's interrupt off */
+    bqp = 0;
+    cbl_on = 0;
+    irq_restore(s);
+    ck = 0;
+    for (int i = 0; i < NARENA; i++)
+        if (k->a[i].size)
+            mem_free((void *)k->a[i].base);
+    mem_free(k->sblk);
+    kfree(k);
+}
+
+/* mmu_ops->chips: CON_BLIT, CON_COPPER (a2 the request), and gcon.c's CHIPS_GRAB, CHIPS_END; the caller is the
+ * checked grab's own process (gcon.c) */
+KMMU long chips_span_(u32 op, u32 a2, u32 a3)
+{
+    if (op == CHIPS_GRAB) {
+        long r = cgrab(a2, a3);
+        if (r > 0)
+            chk_seen = 1;
+        return r;
+    }
+    if (op == CHIPS_POLICY) {           /* D69 7: an old grab (a2 0) only on a boot that brought an update, before its
+                                         * first checked grab, never under MMU=STRICT; MMU=D41: the old one only */
+        if (a2)
+            return mmu_d41 ? -EINVAL : 0;
+        if (mmu_d41)
+            return 0;
+        if (mmu_strict || chk_seen || !BOOTINFO_K->upd_size) {
+            if (!pol_said++)
+                kprintf("display: pid %d (%s): an old display server, the chips not checked: refused\n",
+                        current->pid, current->name);
+            return -EPERM;
+        }
+        kprintf("display: pid %d (%s): an old display server holds the chips: chip RAM unprotected\n", current->pid,
+                current->name);
+        return 0;
+    }
+    if (op == CHIPS_END) {
+        cend();
+        return 0;
+    }
+    if (op == CHIPS_KICK) {             /* (interrupts masked: cblit_freed, or the blitter's interrupt) */
+        if (a2 || !((CUST16(0x002), CUST16(0x002)) & BUSY))
+            kick((int)a2);
+        return 0;
+    }
+    if (!ck)
+        return -EBADF;
+    if (op == CON_BLIT)
+        return blit(a2, a3);
+    if (a2 == COPA_INFO) {               /* (no switch: a jump table's computed jump in the span, check-init.py) */
+        if (!user_ok_wr(current, a3, sizeof(struct ucopinfo)))
+            return -EFAULT;
+        struct ucopinfo *u = (struct ucopinfo *)a3;
+        if (u->size < sizeof *u)
+            return -EINVAL;
+        u->stub0 = ck->stub[0];
+        u->stub1 = ck->stub[1];
+        u->line = XLINE;
+        return 0;
+    }
+    if (a2 == COPA_NEW)
+        return cnew(a3);
+    if (a2 == COPA_FREE)
+        return cfree(a3);
+    if (a2 == COPA_WRITE)
+        return cwrite(a3);
+    if (a2 == COPA_ENTRY) {
+        if (!user_ok_rd(current, a3, sizeof(struct ucopent)))
+            return -EFAULT;
+        struct ucopent e = *(const struct ucopent *)a3;
+        if (!entry_ok(e.entry0) || !entry_ok(e.entry1))
+            return -EINVAL;
+        return stubs_to(e.entry0, e.entry1);
+    }
+    if (a2 == COPA_BEAM)
+        return (long)beam();          /* (never negative: LOF left out) */
+    return -EINVAL;
+}

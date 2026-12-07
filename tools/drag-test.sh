@@ -32,6 +32,9 @@ B=$OUT/build
 trap 'rm -rf "$B"' EXIT
 pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
+# DESIGN D69: on another machine (DPY_CONF, tools/dpy-mmu-test.sh) a check that rests on the 68020's pace is said, not
+# failed: the checked blitter and Copper cost CPU time per change, which FS-UAE's slow MMU CPUs make many frames
+timed() { if [ -z "$DPY_CONF" ]; then check "$@"; elif [ "$2" = 0 ]; then echo "PASS $1"; else echo "INFO (not failed: a 68020's pace, D69) $1"; fi; }
 NSHOT=14
 {
 cat <<EOS
@@ -125,7 +128,7 @@ EOS
 sed -i "s/78,PY,0/78,$PY,0/; s/hole A 8 32 16 8/hole A $HOLE/; s/mouse 20,16,0 0,0,1/mouse 20,$CDY,0 0,0,1/" "$OUT/script.txt"     # the title bar's line: frame lines (two lines each in interlace)
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
-ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/run.fs-uae" || exit 1
+ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "${DPY_CONF:-fsuae/a1200-020-fast.fs-uae}" "$OUT/run.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=600 timeout -k 20 800 python3 tools/shot.py "$OUT/run.fs-uae" "$OUT/script.txt" "$OUT/z" >/dev/null 2>&1
 L=$OUT/serial.txt; tr -d '\r' < "$OUT/z.serial.log" > "$L"
 for s in columns pre post; do
@@ -183,7 +186,7 @@ nm=$((nm / NF))
 if [ "$MODE" = lace ]; then
     echo "  (interlaced: the moving picture compared field by field, for the record only: $bad of $((nm * NF)) differ)"
 else
-    [ "$nm" -ge $((NSHOT - 2)) ] && [ "$bad" = 0 ]; check "mid-drag A's frame and inside in $nm screenshots pixel for pixel as after the drop ($bad not)" $?
+    [ "$nm" -ge $((NSHOT - 2)) ] && [ "$bad" = 0 ]; timed "mid-drag A's frame and inside in $nm screenshots pixel for pixel as after the drop ($bad not)" $?
 fi
 # the whole screen held as after the drop: playfield 2 transparent outside the window (its bitmap allocated from chip
 # RAM that gcontest dirty filled with 0xFF, as a real Amiga's holds old pictures: the owner's A1200 of 2026-11-06

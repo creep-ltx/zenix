@@ -34,7 +34,10 @@ DESCRIPTION
     -EIO and the next waits for its late answer; listed once usbd has
     told it of a stick; a stick pulled out makes a mount of it answer
     -ESTALE, and its devices go when unmounted; a mount kept across a
-    restart of diskd is stale, never taken over by another stick).
+    restart of diskd is stale, never taken over by another stick; while
+    a stick is there diskd holds usbd's bounce buffer through the kernel,
+    DRV_HOLD, D69, so a usbd that ends between diskd's check and its copy
+    leaves the buffer to diskd instead of freeing it).
     Access through a partition is limited to that partition.
     A handle is the device's slot. A slot keeps its device across rescans
     (the same sectors of the same medium; a partition renumbered by a change

@@ -41,15 +41,20 @@ request to an old server (its port not `PEER_EXACT`) that could not debug its cl
 handed to a system call is refused (-EFAULT).
 Since D60 stage 3 (2026-11-23) there are no system processes: the servers, drivers, `init` and the services are
 confined too. Since stage 4 (2026-11-23) the sound server and the plipbox driver hold no register page (`DRV_AUDIO`,
-`DRV_PARXFER`). What stays: the display server holds the custom chips' page (and so does a sound server built
-before D60, by 5.8's old-server rule, until `MMU=STRICT`), so through the blitter, the Copper and Paula's DMA it can
-read and write any chip RAM, never fast RAM (stage 7's checked blitter closes it), and the chips' page also holds
-`INTENA`, `DMACON` and `DSKLEN`, so it can stop the machine. Being trusted for chip RAM is being trusted for the
-system: the floppy's track buffer and the A3000's SCSI bounce buffer are chip RAM, so the holder of the chips can
-change what is read from a floppy or SCSI disk (the next kernel too), and the update note in the kernel log's area.
-The kernel itself trusts nothing in chip RAM only where it lives in fast RAM: on an MMU machine without fast RAM (or
-with the kernel loaded into chip RAM) its heap, stacks and tables are chip RAM, reachable by the display server.
-`CON_GRAB` is the display service's alone with protection on, but root can name the program of the `display`
+`DRV_PARXFER`). Since D60 stage 7 (DESIGN D69, 2026-12-07) the display server holds no register page either: its
+blits and Copper lists go through the kernel, which checks them against its own chip RAM, so no process can make the
+blitter or the Copper write (or read into its memory) chip RAM it does not own, nor stop the machine's interrupts or
+DMA through them. What stays (d69 section 10): the screen can show any chip RAM, never to a process (a pointer the
+lists do not reload runs on through memory, a modulo moves it, a pointer checked when written may show a block freed
+later; the pointer rule catches accidents only); a sound server built before D60 holds the chips' page by 5.8's
+old-server rule until `MMU=STRICT`, and so does an old display server, only on a boot that brought an update, until
+the first checked grab; the display server can use up the blitter's and the Copper's time; every blit and Copper change costs CPU time in
+the kernel's checks (in FS-UAE's 68040 a window's move about twice as long, a screen changed every frame at about a
+fifth of its rate: d69 section 15, emulator figures); a record blits at most
+32,768 words and a call queues at most 8 (32 queued); a Copper list change waits for the next frame's first lines
+(0.8 ms of window a frame: a big screen list takes some frames, and on a busy machine a missed window stops the
+Copper once, the picture restarting mid-frame); 6 arenas a grab, 256 KB in all; the display server's bitmaps have
+8 bytes of padding on each side under a checked grab. The kernel itself trusts nothing in chip RAM. `CON_GRAB` is the display service's alone with protection on, but root can name the program of the `display`
 service (`svctest reg`) or debug displayd (`zdb`), as root can replace /sbin/displayd: root's way to the chips is
 through the service manager's door, not raw. Paula takes a channel's pointer and length at a block's end, so in the
 few bus cycles between the kernel's writes of a pair it could take a half-written one (read only, at most 128 KB
@@ -143,8 +148,7 @@ pointers.
   plugged straight in (no hubs), read and written (D67; read-only when write-protected), 512-byte sectors, LUN 0, 64 KB
   a request, one request at a time, polled; each request has diskd's deadline (5 s a read, 12 s a write, 20 s a flush):
   one that misses it is an I/O error and the next waits for its late answer; while diskd waits for the stick, every
-  other disk's request waits too; a mount kept across a restart of diskd is stale; the bounce buffer's last risk (a
-  usbd that ends between diskd's check and its copy, docs/d67-usb-writes.md 4); no keyboards or mice, no USB 3, no
+  other disk's request waits too; a mount kept across a restart of diskd is stale; no keyboards or mice, no USB 3, no
   Amiga USB card; not yet run on a real PiStorm (docs/d46-usb.md 6.2).
 - Sound (D40): two sound streams or one module at a time (the channels are allocated, not mixed); a server's queue of
   16 frames, a bank of at most 1 MB; a module's tick within about 5 ms of its time; floppy activity can starve the

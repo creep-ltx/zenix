@@ -218,6 +218,39 @@ static int regs(const struct claim *c, struct proc *p, int in)
     return 0;
 }
 
+/* D69 11b (docs/d69-checked-chips.md; D67 4, 11a): the disk server copies sectors into and out of the USB server's DMA
+ * memory (its bounce buffer). While it holds that memory, the claim's end hands the block to the disk server instead
+ * of the driver, so a copy made just after the driver ended never lands in memory someone else was given. One hold
+ * (one stick); blk set: the block is the holder's now, freed when it lets go (or with its memory at its end) */
+static struct { int pid; u32 dma; void *blk; } dh;
+
+static long dma_hold(u32 a, u32 on)
+{
+    if (!current->priv || svc_pid("disk") != current->pid)
+        return -EPERM;                  /* the disk server only */
+    if (!on) {
+        if (dh.pid != current->pid || dh.dma != a || !a)
+            return -ENOENT;
+        if (dh.blk)
+            mem_free(dh.blk);           /* (handed to us at the claim's end) */
+        dh.pid = 0;
+        dh.dma = 0;
+        dh.blk = 0;
+        return 0;
+    }
+    if (dh.pid && proc_by_pid(dh.pid))
+        return -EBUSY;
+    int usb = svc_pid("usb");
+    for (int i = 0; i < NCLAIM; i++)
+        if (usb && claims[i].pid == usb && claims[i].dma == a && a) {
+            dh.pid = current->pid;
+            dh.dma = a;
+            dh.blk = 0;
+            return 0;
+        }
+    return -ENOENT;
+}
+
 static void release(struct claim *c, const char *why)
 {
     int stuck = quiesce(c);
@@ -229,7 +262,10 @@ static void release(struct claim *c, const char *why)
         regs(c, p, 0);                  /* (its DMA memory stays in its tree: it is the driver's until it is reaped) */
     if (stuck)                          /* D46: its DMA may still run: the memory stays the claim's, never freed */
         kprintf("drv: the device at %p did not say it stopped: its DMA memory is kept\n", c->base);
-    else if (c->blk)
+    else if (c->blk && dh.dma == c->dma && dh.pid && proc_by_pid(dh.pid)) {
+        mem_set_owner(c->blk, (u32)dh.pid);     /* D69 11b: the disk server holds it: its block until it lets go */
+        dh.blk = c->blk;
+    } else if (c->blk)
         mem_set_owner(c->blk, (u32)c->pid);
     kprintf("drv: claim of %p (pid %d) released (%s): %u quiesce steps run%s\n", c->base, c->pid, why, c->nq,
             c->blk ? ", its DMA memory freed when the driver is reaped" : "");
@@ -240,6 +276,11 @@ static void release(struct claim *c, const char *why)
  * its children hold (not the sound server's Paula, D40, nor the USB server's controller, D46) */
 void drv_exit(struct proc *p)
 {
+    if (dh.pid == p->pid) {             /* D69 11b: a handed block goes with the holder's memory (its owner now) */
+        dh.pid = 0;
+        dh.dma = 0;
+        dh.blk = 0;
+    }
     int srv = svc_pid("net") == p->pid;
     for (int i = 0; i < NCLAIM; i++) {
         struct proc *q = claims[i].pid ? proc_by_pid(claims[i].pid) : 0;
@@ -544,6 +585,8 @@ long drv_sys(u32 opw, u32 a, u32 b)
     u32 op = opw & 0xFF;
     const struct hwinfo *h = hw();
     int usb = svc_pid("usb") == current->pid;
+    if (op == DRV_HOLD)
+        return dma_hold(a, b);          /* D69 11b: the disk server's, before every other gate */
     int dpy = op == DRV_HWINFO && svc_is("display");  /* D60 stage 3: the display server reads the whole table (D43's
                                          * fb after the drivers' part) through the kernel, not at 0x1100 */
     if (dpy) {

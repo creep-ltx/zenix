@@ -14,7 +14,10 @@ DESCRIPTION
     (SYS_console CON_GRAB) and owns the screen, the blitter, the keyboard
     and the mouse while that console is shown. Amiga+F1..F10 still show
     the other consoles; it lets go of the screen when asked and takes it
-    back when its console is shown again.
+    back when its console is shown again. With full memory protection
+    (an MMU) it takes the kernel's checked grab (DESIGN D69): its blits
+    and its Copper lists go through the kernel, which checks every one
+    against its own chip RAM; without an MMU it drives the chips itself.
 
     It draws everything: the windows' frames from the window manager's
     style (without one, a plain built-in style), the programs' drawing

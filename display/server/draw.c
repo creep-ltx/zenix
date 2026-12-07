@@ -5,6 +5,7 @@
  * Every rectangle is clipped to its bitmap here, so no order can write outside the screen or a kept copy. */
 #include "dpyd.h"
 #include "fb.h"
+#include "../../kernel/chipsproto.h"
 
 #define FBR(r) (&(struct fbr){ (r).x0, (r).y0, (r).x1, (r).y1 })   /* displayd's rectangle as fb.c's */
 
@@ -32,10 +33,106 @@ u32 nblits, npix, nglyphs, ncopies;              /* DPY_STAT's counters: blits s
 u32 chip_used, chip_budget = 256u << 10;
 u32 nshows, tshows, twaits, nlate;
 
+/* DESIGN D69 (docs/d69-checked-chips.md 6): with full memory protection the kernel's checked grab: no register page,
+ * each blit a record handed to the kernel (CON_BLIT), queued and sent UBLIT_MAX at a time or at blit_idle, which every
+ * drawing by the CPU and every wait for the beam calls first; the beam read through the kernel too */
+int chk_chips;
+u32 ncopw;
+static void bptr(u32 reg, const void *p)
+{
+    CUST(reg) = (u16)((u32)p >> 16);
+    CUST(reg + 2) = (u16)(u32)p;
+}
+static struct ublit bq[UBLIT_MAX];
+static int nbq;
+static int bq_out;                      /* records sent since the last wait: the blitter may still run them */
+static void bq_send(int wait)
+{
+    if (!nbq && (!wait || !bq_out))
+        return;                         /* (nothing queued, nothing out: no call) */
+    bq_out = !wait;
+#ifdef DPY_DEBUG_BLIT
+    static u32 ncalls, nrec, nwait, tw, tn;
+    ncalls++; nrec += (u32)nbq; nwait += wait != 0;
+    if (!(ncalls % 500)) dprintf(2, "blitdbg calls %u recs %u waits %u copw %u tw %u tn %u\n", ncalls, nrec, nwait, ncopw, tw, tn);
+    u32 t0 = sys_hrtime();
+#endif
+    int r = sys_conblit(gfd, bq, (u32)nbq | (wait ? CONB_WAIT : 0));
+#ifdef DPY_DEBUG_BLIT
+    if (wait) tw += sys_hrtime() - t0; else tn += sys_hrtime() - t0;
+#endif
+    static int said;
+    if (r < 0 && !said++) {
+        dprintf(2, "displayd: the kernel refused a blit (%s): drawing goes on\n", zwhy("refused"));
+#ifdef DPY_DEBUG_BLIT
+        for (int i = 0; i < nbq; i++)
+            dprintf(2, "  con %x %x a %x b %x c %x d %x mod %d %d %d %d size %x\n", bq[i].con0, bq[i].con1, bq[i].apt,
+                    bq[i].bpt, bq[i].cpt, bq[i].dpt, bq[i].amod, bq[i].bmod, bq[i].cmod, bq[i].dmod, bq[i].size);
+#endif
+    }
+    nbq = 0;
+}
+static void blit_wait_direct(void);
+/* a blit for the kernel's queue (a checked grab): taller than UBLIT_AREA words in pieces */
+static __attribute__((noinline)) void blit_q(const struct ublit *b)
+{
+    u32 w = (b->size & 63) ? (u32)(b->size & 63) : 64, h = (b->size >> 6) ? (u32)(b->size >> 6) : 1024;
+    u32 hp = UBLIT_AREA / w;
+    struct ublit q = *b;
+    while (h) {
+        u32 k = h < hp ? h : hp;
+        q.size = (u16)((k & 1023) << 6 | (w & 63));
+        bq[nbq++] = q;
+        if (nbq == UBLIT_MAX)
+            bq_send(0);
+        s32 st[4] = { (s32)k * (s32)(2 * w + q.amod), (s32)k * (s32)(2 * w + q.bmod),
+                      (s32)k * (s32)(2 * w + q.cmod), (s32)k * (s32)(2 * w + q.dmod) };
+        int up = (q.con1 & 2) ? -1 : 1;
+        q.apt += (u32)(up * st[0]);
+        q.bpt += (u32)(up * st[1]);
+        q.cpt += (u32)(up * st[2]);
+        q.dpt += (u32)(up * st[3]);
+        h -= k;
+    }
+}
+/* a blit: queued for the kernel (a checked grab) or written to the registers once the last one ended (inlined: the
+ * record's fields are the callers' constants, so the stock A1200's path writes the registers as before) */
+static inline __attribute__((always_inline)) void blit_go(const struct ublit *b)
+{
+    nblits++;
+    if (chk_chips) {
+        blit_q(b);
+        return;
+    }
+    blit_wait_direct();
+    BLTCON0 = b->con0;
+    BLTCON1 = b->con1;
+    BLTAFWM = b->afwm;
+    BLTALWM = b->alwm;
+    BLTADAT = b->adat;
+    BLTCMOD = (u16)b->cmod;
+    BLTDMOD = (u16)b->dmod;
+    if (b->con0 & 0x0400) {
+        BLTBMOD = (u16)b->bmod;
+        bptr(0x04C, (const void *)b->bpt);
+    }
+    bptr(0x048, (const void *)b->cpt);
+    bptr(0x054, (const void *)b->dpt);
+    BLTSIZE = b->size;
+}
+/* the blitter's last blit ended (the queue sent first) */
+void blit_idle(void)
+{
+    if (chk_chips) {
+        bq_send(1);
+        return;
+    }
+    blit_wait_direct();
+}
 /* the blitter's busy bit, read twice (the first read may come before the blit starts); a blit of a screen takes tens
  * of milliseconds: past half a second (the E-clock) it is stuck, and drawing goes on (a rule of the project: every wait
  * on hardware has an end) */
-void blit_idle(void)
+static void blit_wait_direct(void)
 {
     (void)DMACONR;
     if (!(DMACONR & 0x4000))
@@ -46,11 +143,6 @@ void blit_idle(void)
             dprintf(2, "displayd: the blitter did not finish in 500 ms\n");
             return;
         }
-}
-static void bptr(u32 reg, const void *p)
-{
-    CUST(reg) = (u16)((u32)p >> 16);
-    CUST(reg + 2) = (u16)(u32)p;
 }
 
 /* ---- rectangles and regions ---- */
@@ -133,9 +225,15 @@ int bm_alloc(struct bm *b, int w, int h, int depth)
     b->depth = (u16)depth;
     b->stride = depth == CHUNKY ? (u32)w : (u32)b->bpr * depth;
     u32 n = b->stride * (u32)h;
-    b->p = !n ? 0 : depth == CHUNKY ? sys_memalloc(n) : sys_memalloc_chip(n);   /* D43: the CPU's, in fast RAM */
+    /* D69: with a checked grab 8 bytes before (the drag's playfield 1 names p - 8) and 8 after (a shifted copy reads
+     * one word past a line's end: past the last plane's last line too) the bitmap, all displayd's own memory */
+    b->lead = depth != CHUNKY && chk_chips ? 8 : 0;
+    b->p = !n ? 0 : depth == CHUNKY ? sys_memalloc(n) : sys_memalloc_chip(n + 2u * b->lead);  /* D43: CPU's, fast RAM */
     if (!b->p)
         return -ENOMEM;
+    memset(b->p, 0, b->lead);
+    memset(b->p + b->lead + n, 0, b->lead);
+    b->p += b->lead;
     memset(b->p, 0, n);
     b->kept = 1;
     chip_used += n;
@@ -148,7 +246,7 @@ void bm_free(struct bm *b)
     blit_idle();
     if (b->kept)
         chip_used -= b->stride * b->h;
-    sys_memfree(b->p);
+    sys_memfree(b->p - b->lead);
     b->p = 0;
 }
 static int clip_bm(const struct bm *b, struct rect *r)
@@ -182,17 +280,15 @@ static void blit_rect(struct bm *b, const struct rect *r, int plane, u8 mt)
     u8 *p = b->p + (u32)r->y0 * b->stride + (u32)plane * b->bpr + (u32)w0 * 2;
     while (h > 0) {
         int k = h > 1024 ? 1024 : h;
-        blit_idle();
-        BLTCON0 = (u16)(0x0300 | mt);   /* C and D on, A from BLTADAT */
-        BLTCON1 = 0;
-        BLTAFWM = W == 1 ? (u16)(fmask(r->x0) & lmask(r->x1)) : fmask(r->x0);
-        BLTALWM = W == 1 ? (u16)(fmask(r->x0) & lmask(r->x1)) : lmask(r->x1);
-        BLTADAT = 0xFFFF;
-        BLTCMOD = BLTDMOD = (u16)(b->stride - (u32)W * 2);
-        bptr(0x048, p);
-        bptr(0x054, p);
-        BLTSIZE = (u16)((k & 1023) << 6 | (W & 63));
-        nblits++;
+        struct ublit q = { 0 };
+        q.con0 = (u16)(0x0300 | mt);    /* C and D on, A from BLTADAT */
+        q.afwm = W == 1 ? (u16)(fmask(r->x0) & lmask(r->x1)) : fmask(r->x0);
+        q.alwm = W == 1 ? (u16)(fmask(r->x0) & lmask(r->x1)) : lmask(r->x1);
+        q.adat = 0xFFFF;
+        q.cmod = q.dmod = (short)(b->stride - (u32)W * 2);
+        q.cpt = q.dpt = (u32)p;
+        q.size = (u16)((k & 1023) << 6 | (W & 63));
+        blit_go(&q);
         p += (u32)k * b->stride;
         h -= k;
     }
@@ -279,25 +375,24 @@ static void blit_copy(struct bm *s, int sx, int sy, struct bm *d, const struct r
     int sh = (r->x0 & 15) - (sx & 15), sw0 = sx >> 4;
     u16 fw = W == 1 ? (u16)(fmask(r->x0) & lmask(r->x1)) : fmask(r->x0);
     u16 lw = W == 1 ? fw : lmask(r->x1);
-    blit_idle();
-    BLTCON0 = 0x07CA;                   /* B, C, D on; A (the masks) from BLTADAT, never shifted */
-    BLTCON1 = (u16)((sh & 15) << 12 | (desc ? 2 : 0));
-    BLTAFWM = desc ? lw : fw;
-    BLTALWM = desc ? fw : lw;
-    BLTADAT = 0xFFFF;
-    BLTBMOD = (u16)(s->stride - (u32)W * 2);
-    BLTCMOD = BLTDMOD = (u16)(d->stride - (u32)W * 2);
+    struct ublit q = { 0 };
+    q.con0 = 0x07CA;                    /* B, C, D on; A (the masks) from BLTADAT, never shifted */
+    q.con1 = (u16)((sh & 15) << 12 | (desc ? 2 : 0));
+    q.afwm = desc ? lw : fw;
+    q.alwm = desc ? fw : lw;
+    q.adat = 0xFFFF;
+    q.bmod = (short)(s->stride - (u32)W * 2);
+    q.cmod = q.dmod = (short)(d->stride - (u32)W * 2);
     const u8 *sp = s->p + (u32)sy * s->stride + (u32)plane * s->bpr + (u32)sw0 * 2;
     u8 *dp = d->p + (u32)r->y0 * d->stride + (u32)plane * d->bpr + (u32)dw0 * 2;
     if (desc) {
         sp += (u32)(h - 1) * s->stride + (u32)(W - 1) * 2;
         dp += (u32)(h - 1) * d->stride + (u32)(W - 1) * 2;
     }
-    bptr(0x04C, sp);
-    bptr(0x048, dp);
-    bptr(0x054, dp);
-    BLTSIZE = (u16)((h & 1023) << 6 | (W & 63));
-    nblits++;
+    q.bpt = (u32)sp;
+    q.cpt = q.dpt = (u32)dp;
+    q.size = (u16)((h & 1023) << 6 | (W & 63));
+    blit_go(&q);
 }
 /* every plane at once, unshifted: an interleaved bitmap's lines of all planes follow each other bpr apart, so the
  * rectangle is one block of h x depth lines. On whole words B to D only (half the bus slots of A, B, C, D); with
@@ -345,19 +440,18 @@ static void blit_block1(struct bm *s, int sx, int sy, struct bm *d, const struct
         sp += (u32)(n - 1) * s->bpr + (u32)(W - 1) * 2;
         dp += (u32)(n - 1) * d->bpr + (u32)(W - 1) * 2;
     }
-    blit_idle();
-    BLTCON0 = edges ? 0x07CA : 0x05CC;  /* D = AB + ~AC, or D = B */
-    BLTCON1 = (u16)(desc ? 2 : 0);
-    BLTAFWM = edges ? (desc ? lw : fw) : 0xFFFF;
-    BLTALWM = edges ? (desc ? fw : lw) : 0xFFFF;
-    BLTADAT = 0xFFFF;
-    BLTBMOD = (u16)(s->bpr - (u32)W * 2);
-    BLTCMOD = BLTDMOD = (u16)(d->bpr - (u32)W * 2);
-    bptr(0x04C, sp);
-    bptr(0x048, dp);
-    bptr(0x054, dp);
-    BLTSIZE = (u16)((n & 1023) << 6 | (W & 63));
-    nblits++;
+    struct ublit q = { 0 };
+    q.con0 = edges ? 0x07CA : 0x05CC;   /* D = AB + ~AC, or D = B */
+    q.con1 = (u16)(desc ? 2 : 0);
+    q.afwm = edges ? (desc ? lw : fw) : 0xFFFF;
+    q.alwm = edges ? (desc ? fw : lw) : 0xFFFF;
+    q.adat = 0xFFFF;
+    q.bmod = (short)(s->bpr - (u32)W * 2);
+    q.cmod = q.dmod = (short)(d->bpr - (u32)W * 2);
+    q.bpt = (u32)sp;
+    q.cpt = q.dpt = (u32)dp;
+    q.size = (u16)((n & 1023) << 6 | (W & 63));
+    blit_go(&q);
 }
 /* ---- a drawn screen and the one on view (a whole window's drag; D38 6.3, the owner's A1200 of 2026-11-05) ----
  * Moving a window paints the damage back to front: the background, the frames, the insides from their copies, each
@@ -413,6 +507,12 @@ static int frame_lines(void) { return frame_l; }
 int dpy_beam(void)
 {
     u16 a, b, c;
+    if (chk_chips) {                    /* D69: the kernel reads it (no register page is ours) */
+        u32 v = (u32)sys_concopper(gfd, COPA_BEAM, 0);
+        a = (u16)(v >> 16);
+        b = (u16)v;
+        return ((a & 1) << 8 | b >> 8) - DIW_V;
+    }
     do {
         a = VPOSR;
         b = VHPOSR;
@@ -568,9 +668,12 @@ int shadow_begin(void)
         return shadowing = 1;
     if (!use_blit || !scr.p)
         return 0;
-    u8 *p = sys_memalloc_chip(scr.stride * scr.h);
+    u8 *p = sys_memalloc_chip(scr.stride * scr.h + 2u * scr.lead);    /* (D69: the screen's pads) */
     if (!p)
         return 0;
+    memset(p, 0, scr.lead);
+    memset(p + scr.lead + scr.stride * scr.h, 0, scr.lead);
+    p += scr.lead;
     shown = scr;
     struct bm d = scr;
     d.p = p;
@@ -653,7 +756,7 @@ void shadow_end(void)
     u8 *p = scr.p;
     scr.p = shown.p;
     shadowing = 0;
-    sys_memfree(p);
+    sys_memfree(p - scr.lead);
 }
 
 void bm_copy(struct bm *s, int sx, int sy, struct bm *d, const struct rect *dr)

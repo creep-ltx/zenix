@@ -1138,6 +1138,7 @@ struct ugevent {             /* a record of the grab's ring (16 bytes, frozen) *
 #define GQ_MBUTTON      0x1000
 #define GQ_RBUTTON      0x2000
 #define GQ_LBUTTON      0x4000
+#include "chipsproto.h"                /* DESIGN D69: CON_BLIT 15, CON_COPPER 16 and their structs (frozen) */
 long gcon_grab(int con, u32 a2);
 long gcon_ack(struct file *f, u32 op, u32 a, u32 m);    /* CON_GACK, CON_MOUSE */
 long gcon_hold(struct file *f, u32 pid, u32 base);      /* CON_HOLD (D55) */
@@ -1155,8 +1156,10 @@ void gcon_work(void);                   /* kwork: the pointer's records, the rel
 void gcon_vblank(void);                 /* the vertical-blank interrupt: the pointer's control words */
 void gcon_proc_exit(int pid);           /* the server ends: the grab with it */
 int gcon_uses(u32 base, u32 size);      /* SYS_memfree: the grab's Copper list or sprite lies in this region */
+long gcon_chips(struct file *f, u32 op, u32 a2, u32 a3);   /* D69: CON_BLIT, CON_COPPER (chips.c through mmu_ops) */
 void gfx_blit_cpu(int on);              /* the kernel copies and fills with the CPU (a forced switch) */
 int gfx_present(void);                  /* the display is up (also while a server has it: a panic takes it back) */
+int gfx_server_shown(void);             /* D69: the chipset's Copper runs a display server's list now */
 void gfx_reclaim(void);                 /* a panic: the kernel's display back at once */
 void kbd_forget(void);                  /* no key repeats on (a switch between text and graphics mode) */
 void gfx_hand(u32 cop);                 /* the Copper list shown: a server's (sprites on), or 0 the kernel's */
@@ -1243,6 +1246,7 @@ int dbg_exc_r(u32 *rb, u32 vec, u32 pc, u32 faddr); /* exc_c: 1 = handled (retur
 int dbg_readable(u32 mode, u32 uid, u32 gid, const struct proc *c);  /* may c's real id read a file of this mode? */
 void dbg_crash(const struct proc *p, const u32 *rb); /* exc_c: the register and frame lines (section 17) */
 int dbg_part_bad(void);                 /* D68 7: the loaded part's code no longer its sum at the load (ZINE's check) */
+int card_part_bad(void);                /* D69 11a: a card driver's code no longer its sum at the load (ZINE's check) */
 /* DESIGN D68 (docs/d68-debugger-on-demand.md section 6): the debugger's part (kernel/dbgmod.c, /lib/zdb/dbg.kmod) is
  * loaded on first use; the hooks call it through dbgm, each only behind a bit only the part sets (DBGF_TRACED,
  * DBGF_NEXT, ndbg), so dbgm is never 0 there. Kernel-internal: the part and the kernel are one build, pinned by hash. */

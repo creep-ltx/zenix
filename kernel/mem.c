@@ -348,6 +348,8 @@ static struct mblk *free_blk(struct range *r, struct mblk *b)
 {
     if (__builtin_expect(aud_valid, 0))
         drv_freed((u32)(b + 1), (u32)b + SZ(b));        /* D60 6.2: a channel playing from it stops first */
+    if (__builtin_expect(cbl_on, 0))
+        cblit_freed((u32)(b + 1), (u32)b + SZ(b));      /* D69 4: a blit started for the display server ends first */
     mmu_freed((u32)(b + 1), SZ(b) - HDR, b->owner);     /* D41: its whole pages invalid for every program */
     freeb[r->chip] += SZ(b);
     b->size &= ~1u;
@@ -400,6 +402,8 @@ void mem_set_owner(void *p, u32 owner)
         panic("mem_set_owner: not a block in use");
     if (__builtin_expect(aud_valid, 0))
         drv_freed((u32)p, (u32)b + SZ(b));      /* D60 6.2: handed to another: a channel playing from it stops */
+    if (__builtin_expect(cbl_on, 0))
+        cblit_freed((u32)p, (u32)b + SZ(b));    /* D69 4: handed to another: a blit that may touch it ends first */
     b->owner = owner;
 }
 

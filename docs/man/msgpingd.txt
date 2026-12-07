@@ -5,6 +5,7 @@ NAME
 
 SYNOPSIS
     msgpingd [-port NAME] [-call NAME] [-uid N] [-old] [-paula]
+             [-dpy | -dpyarena]
              [-fs | -fsstall | -fsbad | -fslinked | -fsdir | -fswin]
              [count]
 
@@ -46,6 +47,18 @@ DESCRIPTION
                 itself ("msgpingd: paula (old): wrote Paula myself"): the
                 custom chips' page an old one gets at its claim allows it,
                 and with MMU=STRICT (zenixboot(8)) it ends instead.
+    -dpy        (registered as the service "display") take a checked
+                grab of console 1 and try the kernel's checked blitter and
+                Copper (DESIGN D69): blits outside its own chip RAM, in
+                line mode, too big, then a fill of its own; Copper
+                instructions that break the rules (foreign pointers, jumps
+                out of its arenas, lone halves, DMACON, INTENA, the
+                blitter, Paula, BEAMCON0, BPLCON0's ERSY, a SKIP...), then
+                a valid list; an old grab after it; two lines "msgpingd:
+                dpy ..." with the answers, then it writes COLOR00 itself,
+                which ends it (tools/mmu-test.sh).
+    -dpyarena   the same grab, then a write into its Copper arena with the
+                CPU, which ends it.
     -call NAME  call port NAME once before opening its own port (a server
                 whose start needs another service; D11's tests use it to
                 make a cycle).

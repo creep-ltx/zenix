@@ -635,3 +635,19 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   WxH [*]`, `-q`'s ends `, cell CELL` and `, scale N` after D63's `, pi ...`; `console-card WxH CxR`'s CxR is now the
   text at the cell in effect; gfxcard's line ends `, CELL cells` (`gfxcard: NAME, N KB: the consoles at WxH, CxR, 8x16
   cells`).
+- **D69 (the checked blitter and Copper, D60 stage 7, branch d60st7, 2026-12-07; kernel/chipsproto.h):** `SYS_console`
+  op 15 `CON_BLIT` (the descriptor of a checked grab: a2 an array of `struct ublit`, 40 bytes fixed: con0, con1, afwm,
+  alwm, apt, bpt, cpt, dpt, amod, bmod, cmod, dmod, adat, bdat, cdat, size; a3 the count 0..`UBLIT_MAX` 8 \|
+  `CONB_WAIT` 0x100, the other bits 0 (-EINVAL); a record of more than `UBLIT_AREA` 32,768 words, line mode, an odd
+  pointer or modulo -EINVAL; a channel outside one block of the caller's own chip RAM -EFAULT; -ETIMEDOUT, -EINTR;
+  -EOPNOTSUPP without protection, -EBADF not a checked grab's descriptor) and op 16 `CON_COPPER` (a2 `COPA_INFO` 0,
+  `COPA_NEW` 1, `COPA_FREE` 2, `COPA_WRITE` 3, `COPA_ENTRY` 4, `COPA_BEAM` 5; `struct ucopinfo` 16 bytes: size, stub0,
+  stub1, line; `struct ucopw`: n 1..`UCOPW_MAX` 8, then n `{dst, src, words}`, at most `UCOPW_WORDS` 8,192 words a
+  call, written in their order; `struct ucopent` {entry0, entry1}; `NARENA` 6, `COPA_MAXBYTES` 64 KB; the rules of what
+  an arena may hold, docs/d69-checked-chips.md 5.3, only grow stricter where a register is dangerous). `CON_GRAB`'s
+  `cop` 0 asks for a checked grab (full protection; -EINVAL without, where it was -EFAULT); **a change of meaning,
+  accepted under the partner's "Full memory protection, yes" (2026-12-06)**: with protection on (not `MMU=D41`) a grab
+  with a list of its own is -EPERM but on a boot that brought an update bundle, before its first checked grab.
+  `SYS_drv` op 11 `DRV_HOLD` (the disk server; a the DMA memory of the `usb` service's claim, b 1 hold, 0 let go;
+  -EPERM, -ENOENT, -EBUSY). A graphics card driver file's ZEXE header `+28`: the length of its code and constants (0:
+  not given; the kernel sums them for ZINE's check).
