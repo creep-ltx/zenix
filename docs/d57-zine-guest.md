@@ -1067,5 +1067,76 @@ above where marked; the rest:
 | 17, 18: cost, MMU | `INTUITICKS` wakes only while an active window asks for them; part `m` runs ggad with a menu text over one page |
 | 19: tests | added where they test this step's code: the quick title drag (no endless drag), depth with the focus kept, `RMBTRAP`, a slider's message counts, the math on 020 and 060, the timer's `CmpTime`/abort; older-server combinations are not tested (they ship together) |
 
+### 13.10 As built (2026-12-07, branch d57b, FS-UAE)
+
+Built as 13.2-13.8 say, with these details read from the code:
+- **Files**: `user/zine/ggad.c` (Intuition's gadgets), `ggt.c` (GadTools), `gmenu.c`, `greq.c`, `gtimer.c`; the
+  shared `butil.c`, `bargs.c` (with `-DZINE_BLOB` the take-over build reaches its session's fields directly: no
+  call), `zlibx.i`, `bmath.c` (now built in both), `DrawBorder` moved to `bdraw.c`; `zcf.i`'s stub takes up to nine
+  registers (`NewModifyProp`); the stubs and LVO tables were generated from the NDK 3.2's `.fd` files (names and
+  numbers). The guest links bfpu.S's FPU wraps (`ZBWRAP`).
+- **displayd**: `FP_DEPTH` is decided by the stacking order recorded at the press (`gfront`): zdesk raises a clicked
+  window meanwhile, so the order at the time of `WS_FRAME` would always say "front". `EV_MOVED` is also sent after a
+  lifted (hardware) drag, which ends without `win_place`.
+- **The depth gadget acts at the press** (the server needs the button held), not at the release as Intuition's.
+- **The runtime's own RastPort** for gadgets and requesters lives in the guest's arenas: the shared drawing code
+  (`DrawBorder`) checks with `TypeOfMem` that its RastPort is guest memory.
+- **GadTools' `MX_KIND`**: the Gadget covers all its choices (ng_Height is one choice's height).
+- **zdesk** logs `sub-menu drawn` and `sub highlight N` with `-v` (the tests wait on them).
+- **Sizes** (built 2026-12-07): kernel.bin 245,228 bytes, the same as step (a) (no kernel change); zine.blob 146,612
+  -> 146,736 bytes (+124: the moved code's alignment and two inlining changes); `/lib/zine/guest` 57,976 -> 123,436
+  bytes (+65 KB: GadTools 11 KB, Intuition's gadgets 7 KB, the math libraries 10 KB plus libgcc's soft float, dos's
+  rest 6 KB, menus, requesters and timer 6 KB, the stubs 3 KB; more than 13.6's 30-40 KB, and loaded only by
+  `zine -g`); displayd 100,732 -> 101,536 bytes (+804); zdesk 46,596 -> 49,424 bytes (+2,828, more than 13.5's 1.5 KB:
+  the sub-menu window and the item parser).
+- **Memory** on the stock A1200 with 4 MB fast, the desktop and ggad open: chip 1,655 KB and fast 2,985 KB free (gwin
+  in step (a): 1,690 and 3,050); ggad's guest 258 KB, `zine` waiting beside it 66 KB.
+- **Found by the tests**: graphics' base had 150 slots while `FindColor` is at -1008: its jump table was written
+  before the base's memory, over the dos base before it, and dos calls jumped into garbage on some runs; the bases
+  now cover their tables (graphics 180 slots) and `base_new` refuses a vector outside its table. ggad, built for
+  the 68020 alone, used a 64-bit `mulu.l` the 68060 lacks (gcc's division by a constant): it is built for 68020-60 and
+  checked like the runtime.
+- **Tests**: see 13.12.
+
+### 13.11 The review of the code (2026-12-07), and what was done
+
+One independent review of the diff (a model of the sonnet class, given the diff and the code). It checked every new
+LVO and stub register list against the NDK's `.fd` files (all right but `AutoRequest`'s unused size arguments) and
+found the shared-code moves line-for-line. Its findings:
+
+| Finding | Done |
+|---|---|
+| 1: `fib_FileName` written with a length byte | a 0-ended name as the NDK says; ggad checks a name exactly |
+| 2: `UNIT_ECLOCK` treated as E-clock counts | kept: the RKRM Devices manual says the E-clock units' values are compared against the E-clock; a high long now counts (2^32 / 7,094 ticks) instead of meaning "never" |
+| 3: `gx_modal` left pointing at a closed requester | restored only by the requester that set it; cleared when its window closes |
+| 4: `#?` failed on names of 64 characters or more | the depth limit counts nesting only; ggad matches a 72-character name |
+| 5: a string gadget's cursor past the text's end | clamped, the buffer 0-ended at MaxChars before editing |
+| 6: Examine then SetProtection made files executable | a file's x bit is kept by SetProtection |
+| 7: SetVar without flags wrote ENV: | local by default (the autodoc), ENV: only with `GVF_GLOBAL_ONLY`; the local table's limit said once |
+| 8: NameFromLock answered UTF-8 | turned into Latin-1 as `Examine` does |
+| 9: Right Amiga + a key without a character matched by its raw code | only characters |
+| 10: a stray SELECTUP after the depth gadget or a string gadget's activation | the release of a press the runtime took is not given to the program |
+| 11: GetVar truncates without an error | left: AmigaDOS's `GVF_LONG_VAR`/buffer-overflow rule is step (c) |
+| 12-17: GadTools: a label drawn twice with `NG_HIGHLABEL`; `GTBB_Recessed, FALSE`; NUMBER_KIND in 16 bits; `GTTX_CopyText`; an MX divide by zero; active choices unchecked | all fixed |
+| 18-21: undo buffer overflow; an endless gadget list; a requester's labels freed with the wrong size; a requester of 600 lines | bounded, capped at 512 gadgets, the size kept, 20 lines |
+| 22: `NM_COMMANDSTRING` taken as a shortcut; orphan menu items leaked | no shortcut from a command string; orphans freed |
+| 23-24: a sub-menu taller or wider than the screen | cut to the screen as the menus are |
+| 25: `EV_MOVED` missing when a style or screen change moves a window | sent there too |
+| 26: `WS_FLAGS` replaced every flag | only `WF_MOTION` and `WF_RMB` change |
+| 27: the trace blob's stubs did not depend on zcf.i/zlibx.i | the dependency added |
+| 28: the E-clock's wrap watched only after the clock was read once | watched once `ReadEClock` or an E-clock unit was used |
+| 29-32: ExNext re-reads the folder; `'` in ParsePattern; a level text past its room; IntuiText fonts | ExNext's rescans left (folders are small; a list is step (c)); the level text cut; the rest as they are |
+| 33: the FPU check proved only the answers | with `ZINE_GDEBUG` the runtime says "the math libraries on the FPU"; part f checks it |
+| 34-37: weak test checks | the dos check matches cased and grouped patterns and an exact name; the slider drag waits for its own level; the sub-menu and the check marks checked by pixels |
+
+### 13.12 Tests (2026-12-07, FS-UAE, `tools/check.sh` fast mode)
+
+`tools/zine-guest-test.sh` all four parts passed, 89 checks: a (step (a)'s ghello, gmiss now stopped at
+`OpenScreen`, gwin), b (ggad on the stock A1200 with 4 MB fast: 30 checks of 13.8 with the screenshots of the gadgets,
+the sub-menu, the check marks, the requester and the depth gadget checked by pixels), m (all of it on the 68040 with
+protection, gpoke and gpeek ended), f (two FPU guests; the math libraries through the 68060's FPU). The regression
+list passed: zine-test, zine-emu-test, zine-input-test, mmu-test, dpy-test, dpy-mmu-test, zdesk-test, mouse-test,
+screenprefs-test, card-test, mounttest, zup-host-test, zpkg-test.
+
 *13.1-13.8 written 2026-12-07 from main `4cff994` (the code read there), the RKRM autodocs (intuition, gadtools,
 timer.device, utility, the math libraries, dos) and the NDK 3.2's names and numbers; nothing of AmigaOS's code.*

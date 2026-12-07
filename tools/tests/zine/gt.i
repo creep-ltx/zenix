@@ -37,6 +37,7 @@
 #define LVO_CloseWindow -72
 #define LVO_SizeWindow  -288
 #define LVO_DrawImage   -114
+#define LVO_OpenScreen  -198
 #define LVO_OpenWindowTagList -606
 #define MODE_OLDFILE    1005
 #define MODE_NEWFILE    1006

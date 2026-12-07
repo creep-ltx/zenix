@@ -204,6 +204,9 @@ static u8 *base_new(const char *name, u32 slots, u32 possize, const u16 *lvo, vo
     if (!m)
         gx_die("starting", zwhy("out of memory"));
     u8 *b = m + neg;
+    for (u32 i = 0; i < n; i++)
+        if (lvo[i] > neg || lvo[i] % 6)
+            gx_die(name, "a vector outside its jump table (the runtime's own table is wrong)");
     gx_jumptable(b, slots, lvo, fn, n);
     P8(b, ZO_Node_ln_Type) = NT_LIBRARY;
     P32(b, ZO_Node_ln_Name) = (u32)name;
@@ -277,7 +280,7 @@ static void bases(void)
     P32(G.exec, ZO_ExecBase_ex_EClockFrequency) = 709379;
     P32(G.exec, ZO_ExecBase_ChkBase) = ~(u32)G.exec ^ 1;   /* deliberately wrong: no reset believes it (3.4) */
     G.dos = base_new(libname[1], 170, ZO_DosLibrary_SIZEOF, dos_lvo, dos_fn, sizeof dos_lvo / 2);
-    G.gfx = base_new(libname[2], 150, ZO_GfxBase_SIZEOF, gfx_lvo, gfx_fn, sizeof gfx_lvo / 2);
+    G.gfx = base_new(libname[2], 180, ZO_GfxBase_SIZEOF, gfx_lvo, gfx_fn, sizeof gfx_lvo / 2);
     G.intui = base_new(libname[3], 140, ZO_IntuitionBase_SIZEOF, int_lvo, int_fn, sizeof int_lvo / 2);
     G.lib[0] = G.exec, G.lib[1] = G.dos, G.lib[2] = G.gfx, G.lib[3] = G.intui;
     /* step (b) (13.3): utility, gadtools, the six math libraries (shared with take-over: butil.c, bmath.c, zlibx.i),
@@ -446,6 +449,8 @@ int main(int argc, char **argv)
     G.fpu = (attn & 0x70) != 0;
     extern u8 zm_fpu;                   /* bfpu.S: the math libraries on the FPU when there is one (13.3) */
     zm_fpu = (u8)G.fpu;
+    if (zm_fpu && getenv("ZINE_GDEBUG"))
+        gx_say("the math libraries on the FPU");   /* (the tests: the FPU's path, not only its answers) */
     signals();
     gx_dos_init();
     gx_intui_init();

@@ -163,9 +163,13 @@ static void str_start(struct gw *g, u8 *gad, int px)
     if (!si || !P32(si, SI_Buffer))
         return;
     char *buf = (char *)P32(si, SI_Buffer), *undo = (char *)P32(si, SI_Undo);
+    u32 max = P16(si, SI_MaxChars);
+    if (max)
+        buf[max - 1] = 0;
     int n = (int)strlen(buf), x, y, w, h;
-    if (undo && undo != buf)
-        strcpy(undo, buf);
+    if (undo && undo != buf && max) {   /* the undo buffer is MaxChars long too */
+        memcpy(undo, buf, (u32)n + 1);
+    }
     gx_gad_box(g, gad, &x, &y, &w, &h);
     int pos = px < 0 ? n : P16(si, SI_DispPos) + (px - x) / 8;
     P16(si, SI_BufferPos) = (u16)(pos < 0 ? 0 : pos > n ? n : pos);
@@ -239,7 +243,13 @@ int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual)
         return 1;                       /* its key-ups too */
     u8 *gad = g->agad, *si = (u8 *)P32(gad, GG_Special);
     char *buf = (char *)P32(si, SI_Buffer), *undo = (char *)P32(si, SI_Undo);
-    int n = (int)strlen(buf), pos = P16(si, SI_BufferPos), max = P16(si, SI_MaxChars);
+    int max = P16(si, SI_MaxChars);
+    if (max < 1)
+        return 1;
+    buf[max - 1] = 0;                   /* (the program's buffer may have changed under it) */
+    int n = (int)strlen(buf), pos = P16(si, SI_BufferPos);
+    if (pos > n)
+        pos = n;
     int shift = (qual & (GQ_LSHIFT | GQ_RSHIFT)) != 0;
     if (code == 0x44 || code == 0x43) { /* Return, Enter */
         str_end(g, 1, 0, qual);
@@ -492,7 +502,8 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
         return 1;
     }
     u8 *gad = 0;
-    for (u8 *q = (u8 *)P32(g->w, WD_FirstGadget); q && !gad; q = (u8 *)P32(q, GG_Next))
+    u8 *q = (u8 *)P32(g->w, WD_FirstGadget);
+    for (int k = 0; q && !gad && k < 512; k++, q = (u8 *)P32(q, GG_Next))
         if (!(P16(q, GG_Type) & GTYP_SYSGADGET) && !(P16(q, GG_Flags) & GFLG_DISABLED) && hit(g, q, px, py))
             gad = q;
     if (g->agad && g->amode == AM_STR && g->agad != gad)

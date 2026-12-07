@@ -243,6 +243,7 @@ struct gw {
     s16 r[GW_NRECT][4];                 /* the changed rectangles (x0, y0, x1, y1), nr of them (13.4) */
     u8 nr;
     u8 press;                           /* the frame's gadget the left button went down on (FG_*) */
+    u8 swallow;                         /* the left button's release belongs to a press the runtime took */
     u8 ticked;                          /* an INTUITICKS not yet replied */
     u8 *port;                           /* the UserPort the runtime made (0: the program's own, or none) */
     u8 *agad;                           /* the gadget the left button holds, or the active string gadget */
@@ -253,6 +254,8 @@ struct gw {
     u8 *menutext;                       /* the menus' text sent to the desktop (gmenu.c), its size */
     u32 menulen;
 };
+struct gw;
+extern struct gw *gx_modal;            /* a requester's window: the others get no input meanwhile (greq.c) */
 extern int gx_depth;                    /* the canvases' depth */
 extern u16 gx_pens[12];                 /* the DrawInfo's pens */
 struct gw *gx_gw_of(u8 *w);

@@ -44,6 +44,7 @@ void gx_systime(u32 *tv)
     tv[1] = d % 100 * 10000;
 }
 static u32 ec_hi, ec_last;
+static int ec_used;                     /* ReadEClock or an E-clock unit was used: its wrap watched at every look */
 static void eclock(u32 *ev)
 {
     u32 lo = sys_hrtime();
@@ -77,7 +78,7 @@ s32 g_CmpTime(const u32 *d, const u32 *s)
         return d[1] > s[1] ? -1 : 1;
     return 0;
 }
-u32 g_ReadEClock(u32 *ev) { eclock(ev); return EFREQ; }
+u32 g_ReadEClock(u32 *ev) { ec_used = 1; eclock(ev); return EFREQ; }
 void g_GetSysTime(u32 *tv) { if (tv) gx_systime(tv); }
 
 /* ---- requests ---- */
@@ -95,6 +96,7 @@ static u32 ticks_of(u8 *io)
     u32 unit = P32(io, IO_Unit), s = P32(io, TR_Secs), us = P32(io, TR_Micro);
     if (unit == 2 || unit == 4) {       /* ECLOCK, WAITECLOCK: an EClockVal (hi, lo) */
         u32 ev[2];
+        ec_used = 1;
         eclock(ev);
         u32 hi = s, lo = us;
         if (unit == 4) {                /* until: its difference from now */
@@ -104,9 +106,9 @@ static u32 ticks_of(u8 *io)
             hi = hi - ev[0] - (lo < ev[1]);
             lo = dlo;
         }
-        if (hi)
+        if (hi > 3000)                  /* (beyond about 5 hours: as good as never) */
             return 0x7FFFFFFF;
-        return (lo + 7093) / 7094;      /* E-clock counts a tick */
+        return hi * 605437u + (lo + 7093) / 7094;   /* E-clock counts a tick (2^32 / 7094 a high long) */
     }
     if (unit == 3) {                    /* WAITUNTIL: the system time */
         u32 tv[2];
@@ -169,7 +171,7 @@ void g_TimerAbortIO(u8 *io)
 s32 gx_timer_soon(u32 now)
 {
     s32 soon = -1;
-    if (clock_set)
+    if (ec_used)
         eclock(0);                      /* the E-clock's wrap seen at every look (13.9) */
     for (int i = 0; i < NPEND; i++) {
         if (!pend[i].io)

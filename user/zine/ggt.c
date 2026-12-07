@@ -70,6 +70,8 @@ struct gtx {
     u8 arrows, border, depth, maxlen, lplace, part, n, pad;
     s16 v, min, max, total, visible, off;    /* the state: checked/active/level/top/number/colour, the bounds */
     s16 numcol;
+    s32 num;                            /* NUMBER_KIND's number (a long) */
+    u32 tlen;                           /* GTTX_CopyText: the copy's size (freed with the gadget) */
     const char *label;
     const char **labels;                /* cycle, mx */
     u8 *list;                           /* listview: a struct List of Nodes */
@@ -135,7 +137,7 @@ static void text_in(u8 *rp, int x, int y, int w, int h, int pen, const char *t, 
 static void label(struct gw *g, u8 *gad, int x, int y, int w, int h)
 {
     struct gtx *t = X(gad);
-    if (!t->label || t->place == PLACETEXT_IN)
+    if (!t->label || (t->place & 0x1F) == PLACETEXT_IN)
         return;
     u8 *rp = gx_rp(g);
     int tw = text_w(t->label, t->under), lx, ly;
@@ -330,7 +332,7 @@ void gt_draw(struct gw *g, u8 *gad)
         char nb[16];
         const char *s = t->text;
         if (t->kind == NUMBER) {
-            snprintf(nb, sizeof nb, "%d", (int)t->v);
+            snprintf(nb, sizeof nb, "%ld", (long)t->num);
             s = nb;
         }
         fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
@@ -373,7 +375,10 @@ void gt_draw(struct gw *g, u8 *gad)
         if (t->kind == SLIDER && t->fmt) {      /* the level, where GTSL_LevelPlace says */
             char lb[24];
             snprintf(lb, sizeof lb, t->fmt, (int)t->v);
-            int n = (int)strlen(lb), ml = t->maxlen ? t->maxlen : n, lx = t->lplace == PLACETEXT_RIGHT ? x + w + 8 :
+            int n = (int)strlen(lb), ml = t->maxlen ? t->maxlen : n;
+            if (n > ml)
+                n = ml;                 /* (cut to its room) */
+            int lx = t->lplace == PLACETEXT_RIGHT ? x + w + 8 :
                                                                               x - ml * 8 - 8;
             fillr(rp, BGPEN, lx, y + (h - 8) / 2, lx + ml * 8 - 1, y + (h - 8) / 2 + 7);
             text_at(rp, lx + (ml - n) * 8, y + (h - 8) / 2, TEXTP, lb, n, 0);
@@ -483,7 +488,7 @@ void gt_press(struct gw *g, u8 *gad, int px, int py, u32 qual)
         gt_draw(g, gad);
         break;
     case MX: {
-        int i = (py - y) / (t->total + t->off);
+        int i = (py - y) / (t->total + t->off > 0 ? t->total + t->off : 1);
         if (i >= 0 && i < t->n && i != t->v) {
             t->v = (s16)i;
             gt_draw(g, gad);
@@ -671,20 +676,35 @@ static void setattrs(u8 *gad, const u32 *tags, int create)
         case GA_TabCycle: if (d) P16(gad, GG_Flags) |= GFLG_TABCYCLE; else P16(gad, GG_Flags) &= ~GFLG_TABCYCLE; break;
         case PGA_Freedom: t->vert = d == LORIENT_VERT; break;
         case GTCB_Checked: if (t->kind == CHECKBOX) t->v = d != 0; break;
-        case GTCY_Active: case GTMX_Active: if (t->kind == CYCLE || t->kind == MX) t->v = (s16)d; break;
+        case GTCY_Active: case GTMX_Active: if (t->kind == CYCLE || t->kind == MX) t->v = (s16)d; break;   /* (clamped below) */
         case GTCY_Labels: case GTMX_Labels:
             if (t->kind == CYCLE || t->kind == MX) {
                 t->labels = (const char **)d;
                 t->n = 0;
-                while (t->labels && t->labels[t->n] && t->n < 64)
+                while (t->labels && t->n < 64 && t->labels[t->n])
                     t->n++;
-                if (t->v >= t->n) t->v = 0;
             }
             break;
         case GTMX_Spacing: if (t->kind == MX) t->off = (s16)d; break;
-        case GTTX_Text: if (t->kind == TEXT) t->text = (const char *)d; break;
+        case GTTX_Text:
+            if (t->kind != TEXT)
+                break;
+            if (t->tlen) {              /* the earlier copy goes */
+                zx_FreeMem((u32)t->text, t->tlen);
+                t->tlen = 0;
+            }
+            t->text = (const char *)d;
+            if (d && c_GetTagData(GTTX_CopyText, 0, (zu32 *)tags)) {   /* a copy of its own: the program's may go */
+                u32 l = strlen((const char *)d) + 1;
+                char *c = (char *)gx_alloc(l, MEMF_PUBLIC);
+                if (c) {
+                    memcpy(c, (const char *)d, l);
+                    t->text = c, t->tlen = l;
+                }
+            }
+            break;
         case GTTX_Border: case GTNM_Border: t->border = d != 0; break;
-        case GTNM_Number: if (t->kind == NUMBER) t->v = (s16)d; break;
+        case GTNM_Number: if (t->kind == NUMBER) t->num = (s32)d; break;
         case GTPA_Depth: t->depth = (u8)d; break;
         case GTPA_Color: if (t->kind == PALETTE) t->v = (s16)d; break;
         case GTPA_ColorOffset: if (t->kind == PALETTE) t->off = (s16)d; break;
@@ -725,6 +745,8 @@ static void setattrs(u8 *gad, const u32 *tags, int create)
         default: break;
         }
     }
+    if ((t->kind == CYCLE || t->kind == MX) && (t->v < 0 || t->v >= t->n))
+        t->v = 0;
     if (t->kind == SLIDER && t->max < t->min)
         t->max = t->min;
     if (t->kind == SLIDER && (t->v < t->min || t->v > t->max))
@@ -800,6 +822,8 @@ void g_FreeGadgets(u8 *g)
     for (int n = 0; g && n < 4096; n++) {
         u8 *next = (u8 *)P32(g, GG_Next);
         if (gt_is(g)) {
+            if (X(g)->tlen)
+                zx_FreeMem((u32)X(g)->text, X(g)->tlen);
             u32 extra = X(g)->si ? SI_SIZEOF + 2 * ((P16(X(g)->si, SI_MaxChars) + 3) & ~3u) : 0;
             X(g)->mark = 0;
             zx_FreeMem((u32)g, GG_SIZEOF + sizeof(struct gtx) + extra + 4);
@@ -835,7 +859,8 @@ u32 g_GT_GetGadgetAttrsA(u8 *gad, u8 *w, u8 *req, const u32 *tags)
         switch (ti[0]) {
         case GA_Disabled: v = (P16(gad, GG_Flags) & GFLG_DISABLED) != 0; break;
         case GTCB_Checked: case GTCY_Active: case GTMX_Active: case GTSL_Level: case GTSC_Top: case GTLV_Top:
-        case GTPA_Color: case GTNM_Number: v = (u32)(s32)t->v; break;
+        case GTPA_Color: v = (u32)(s32)t->v; break;
+        case GTNM_Number: v = (u32)t->num; break;
         case GTSL_Min: v = (u32)(s32)t->min; break;
         case GTSL_Max: v = (u32)(s32)t->max; break;
         case GTSC_Total: v = (u32)(s32)t->total; break;
@@ -878,7 +903,7 @@ void g_DrawBevelBoxA(u8 *rp, s32 x, s32 y, s32 w, s32 h, const u32 *tags)
     if (!rp)
         return;
     u8 fg = P8(rp, RP_FgPen), md = P8(rp, RP_DrawMode);
-    gx_bevel(rp, x, y, w, h, c_FindTagItem(GTBB_Recessed, (zu32 *)tags) != 0);
+    gx_bevel(rp, x, y, w, h, c_GetTagData(GTBB_Recessed, 0, (zu32 *)tags) != 0);
     P8(rp, RP_FgPen) = fg, P8(rp, RP_DrawMode) = md;
     gx_drew(rp, x, y, x + w, y + h);
 }
@@ -956,7 +981,8 @@ u32 g_CreateMenusA(const u8 *nm, const u32 *tags)
             P32(it, MI_Fill) = (u32)lab;            /* an image */
         else
             f &= (u16)~ITEMENABLED;     /* a bar */
-        if (key) {
+        f &= (u16)~COMMSEQ;
+        if (key && !(fl & COMMSEQ)) {   /* (NM_COMMANDSTRING: a text to show, not a key: no shortcut here) */
             P8(it, MI_Command) = (u8)key[0];
             f |= COMMSEQ;
         }
@@ -974,6 +1000,9 @@ u32 g_CreateMenusA(const u8 *nm, const u32 *tags)
             else
                 P32(item, MI_Sub) = (u32)it;
             lasts = sub = it;
+        } else {                        /* a sub-item without its item, a type unknown: not kept */
+            P32(it, NMI_BYTES) = 0;
+            zx_FreeMem((u32)it, NMI_BYTES + 4);
         }
     }
     (void)sub;

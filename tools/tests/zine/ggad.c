@@ -92,13 +92,24 @@ static void check_dos(void)
     u32 lk = C(Dos, -84, _r[D1] = (u32)"T:ggd", _r[D2] = (u32)-2);
     static u32 fibm[260 / 4 + 1];
     u8 *fib = (u8 *)fibm;
-    int n = 0, txt = 0;
+    int n = 0, txt = 0, exact = 0;
     if (lk && C(Dos, -102, _r[D1] = lk, _r[D2] = (u32)fib))
         while (C(Dos, -108, _r[D1] = lk, _r[D2] = (u32)fib)) {
             n++;
             if (C(Dos, -972, _r[D1] = (u32)pat, _r[D2] = (u32)(fib + 8)))
                 txt++;
+            if (seq((const char *)(fib + 8), "a.txt"))     /* fib_FileName: a 0-ended name */
+                exact++;
         }
+    /* the cased match, alternatives, and a name longer than 64 characters */
+    char p2[80], p3[80];
+    C(Dos, -840, _r[D1] = (u32)"#?.txt", _r[D2] = (u32)p2, _r[D3] = sizeof p2);           /* ParsePattern */
+    C(Dos, -840, _r[D1] = (u32)"(a|b)#?x", _r[D2] = (u32)p3, _r[D3] = sizeof p3);
+    static const char longname[] = "a-name-of-more-than-sixty-four-characters-to-see-the-matcher-keeps-up-x";
+    int pats = !C(Dos, -846, _r[D1] = (u32)p2, _r[D2] = (u32)"b.TXT") &&                 /* MatchPattern */
+               C(Dos, -846, _r[D1] = (u32)p2, _r[D2] = (u32)"a.txt") &&
+               C(Dos, -846, _r[D1] = (u32)p3, _r[D2] = (u32)longname) &&
+               !C(Dos, -846, _r[D1] = (u32)p3, _r[D2] = (u32)"cx");
     if (lk)
         C(Dos, -90, _r[D1] = lk);
     for (int i = 0; i < 3; i++)
@@ -107,10 +118,11 @@ static void check_dos(void)
     char v[16];
     C(Dos, -900, _r[D1] = (u32)"ggadvar", _r[D2] = (u32)"hi", _r[D3] = (u32)-1, _r[D4] = 0x200);     /* SetVar local */
     s32 vl = (s32)C(Dos, -906, _r[D1] = (u32)"ggadvar", _r[D2] = (u32)v, _r[D3] = sizeof v, _r[D4] = 0x200);
-    if (args_ok && n == 3 && txt == 2 && wild == 1 && vl == 2 && seq(v, "hi"))
+    if (args_ok && n == 3 && txt == 2 && exact == 1 && pats && wild == 1 && vl == 2 && seq(v, "hi"))
         pr("ggad: dos ok 3 files, 2 match\n", 0, 0, 0, 0);
     else
-        pr("ggad: dos BAD args %ld files %ld match %ld var %ld\n", (u32)args_ok, (u32)n, (u32)txt, (u32)vl);
+        pr("ggad: dos BAD args %ld files %ld match %ld var %ld\n", (u32)args_ok, (u32)n, (u32)(txt + 10 * exact + 100 * pats),
+           (u32)vl);
 }
 static void check_timer(void)
 {

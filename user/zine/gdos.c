@@ -491,10 +491,10 @@ u32 g_DateStamp(u32 *ds)
     return (u32)ds;
 }
 
-/* a Zenix name (UTF-8) into a FileInfoBlock as the BSTR-like Latin-1 name dos fills, a 0 after it */
+/* a Zenix name (UTF-8) into a FileInfoBlock as Latin-1, 0-ended (a character Latin-1 lacks: '?') */
 static void fib_name(u8 *fib, const char *b)
 {
-    u8 *o = fib + ZO_FileInfoBlock_fib_FileName + 1;
+    u8 *o = fib + ZO_FileInfoBlock_fib_FileName;      /* a 0-ended name (the NDK's fib_FileName) */
     u32 n = 0;
     for (const u8 *q = (const u8 *)b; *q && n < 106; q++) {
         u32 c = *q;
@@ -509,7 +509,6 @@ static void fib_name(u8 *fib, const char *b)
         o[n++] = (u8)(c > 0xFF ? '?' : c);
     }
     o[n] = 0;
-    P8(fib, ZO_FileInfoBlock_fib_FileName) = (u8)n;
 }
 static void fib_fill(u8 *fib, const struct ustat *st)
 {
@@ -848,6 +847,20 @@ u32 g_NameFromLock(u32 lk, char *buf, u32 len)
         ioerr(212);
         return 0;
     }
+    u8 *o = (u8 *)buf;                  /* Zenix's UTF-8 back to AmigaDOS's Latin-1 (in place: it only shrinks) */
+    for (const u8 *q = (const u8 *)buf; *q; q++) {
+        u32 c = *q;
+        if ((c & 0xE0) == 0xC0 && (q[1] & 0xC0) == 0x80) {
+            c = (c & 0x1F) << 6 | (q[1] & 0x3F);
+            q++;
+        } else if (c >= 0x80) {
+            while ((q[1] & 0xC0) == 0x80)
+                q++;
+            c = '?';
+        }
+        *o++ = (u8)(c > 0xFF ? '?' : c);
+    }
+    *o = 0;
     return (u32)-1;
 }
 static u32 fail(int r) { ioerr(dos_err(r)); return 0; }
@@ -880,8 +893,9 @@ u32 g_SetProtection(const char *name, u32 m)
     if (r >= 0)
         r = sys_stat(p, &st);
     if (r >= 0) {
-        u32 mode = st.mode & 07777 & ~0700u;
-        mode |= (m & 8 ? 0 : 0400) | (m & 4 ? 0 : 0200) | (m & 2 ? 0 : 0100);
+        int dir = (st.mode & S_IFMT) == S_IFDIR;   /* (Examine says E for every file: a file's x bit is kept) */
+        u32 mode = st.mode & 07777 & ~(dir ? 0700u : 0600u);
+        mode |= (m & 8 ? 0 : 0400) | (m & 4 ? 0 : 0200) | (dir ? (m & 2 ? 0 : 0100) : 0);
         r = sys_chmod(p, mode);
     }
     return r < 0 ? fail(r) : (u32)-1;
@@ -966,13 +980,18 @@ u32 g_SetVar(const char *name, const char *buf, s32 size, u32 fl)
     if (!name || !buf)
         return 0;
     u32 n = size < 0 ? strlen(buf) : (u32)size;
-    if (fl & GVF_LOCAL_ONLY) {
+    if (!(fl & GVF_GLOBAL_ONLY)) {      /* the default is a local variable (the autodoc); ENV: only for GLOBAL_ONLY */
         int i = lvar_at(name);
         for (int k = 0; i < 0 && k < NLVAR; k++)
             if (!lvar[k].val)
                 i = k;
-        if (i < 0 || strlen(name) >= 32)
+        if (i < 0 || strlen(name) >= 32) {
+            static u8 said;
+            if (!said++)
+                gx_say("more than %d local variables, or a name of 32 bytes or more", NLVAR);
+            ioerr(ERROR_NO_FREE_STORE);
             return 0;
+        }
         char *v = (char *)gx_alloc(n + 1, MEMF_PUBLIC);
         if (!v)
             return 0;
@@ -1050,7 +1069,7 @@ static int rep(const u8 *q, const u8 *qe, const u8 *s, const u8 *se, int nc, int
     if (s == se)
         return 1;
     for (const u8 *k = s + 1; k <= se; k++)
-        if (pm(q, qe, s, k, nc, depth + 1) && rep(q, qe, k, se, nc, depth + 1))
+        if (pm(q, qe, s, k, nc, depth + 1) && rep(q, qe, k, se, nc, depth))  /* (the depth counts nesting, not length) */
             return 1;
     return 0;
 }

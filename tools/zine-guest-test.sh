@@ -128,7 +128,7 @@ EOS
     at 360 118; echo 'wait ggad: up 6 2 30'
     at 274 140; echo 'wait ggad: up 10 1 30'
     at 270 160; echo 'wait ggad: up 11 6 30'
-    at 205 160 "0,0,1 15,0,1 15,0,1 0,0,0"; echo 'wait ggad: up 11 30'
+    at 205 160 "0,0,1 15,0,1 15,0,1 0,0,0"; echo 'wait ggad: up 11 [7-9] 30'
     echo 'shot gadgets'
     # the menus from the keyboard: Amiga+Space (the Zenix menu), Right (Project), Down Down (Sub, past the bar),
     # Right (into its sub-items), Down (Beta), Return; each step after zdesk said it (its log)
@@ -183,7 +183,7 @@ hello_checks() {    # $1 the part
     has '^ghello: mem and delay ok$'; check "$1: AvailMem and Delay" $?
     has '^ghello: supervisor ok$'; check "$1: Supervisor() with movec VBR and rte (K2: privileged instructions to the guest)" $?
     has '^ghello-rc=0-41'; check "$1: ghello ends with status 0" $?
-    has 'zine: gmiss called intuition.library DrawImage (offset -114), which guest mode does not have yet' && has '^gmiss-rc=3-43'
+    has 'zine: gmiss called intuition.library OpenScreen (offset -198), which guest mode does not have yet' && has '^gmiss-rc=3-43'
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
 }
 
@@ -216,7 +216,7 @@ ggad_checks() {    # $1 the part
     has 'ggad: up 6 2$'; check "$1: LISTVIEW_KIND: the third row (ordinal 2)" $?
     has 'ggad: up 10 1$'; check "$1: SCROLLER_KIND: its arrow, top 1" $?
     has 'ggad: up 11 6$'; check "$1: SLIDER_KIND: a click on the track, level 6" $?
-    has 'ggad: move 11 [0-9]' && has 'ggad: up 11 [0-9]'; check "$1: SLIDER_KIND: the knob dragged (MOUSEMOVE, GADGETUP)" $?
+    has 'ggad: move 11 [7-9]' && has 'ggad: up 11 [7-9]'; check "$1: SLIDER_KIND: the knob dragged (MOUSEMOVE, GADGETUP)" $?
     has 'ggad: menu 0 3 1$'; check "$1: a sub-item picked in zdesk's bar from the keyboard (FULLMENUNUM 0 3 1)" $?
     has 'ggad: checks 1 1 0$' && has 'ggad: checks 1 0 1$'
     check "$1: check marks: a toggle set, a mutually exclusive pair switched" $?
@@ -263,6 +263,9 @@ for p in $PARTS; do
         # then behind it again
         pxb front 300,120,EEE && pxb back 300,120,BBC
         check "b: the depth gadget: in front of gwin, then behind it (the focus kept)" $?
+        # the sub-menu open beside Project's Sub with Beta highlighted; Options with the check marks of Toggle and Mode A
+        pxb menusub 200,57,47B && pxb menucheck 136,29,112 136,19,FFF
+        check "b: zdesk's bar: a sub-menu open with its item highlighted, the check marks drawn" $?
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -6
         ;;
     m)
@@ -287,13 +290,14 @@ EOS
         cat > "$OUT/f.txt" <<'EOS'
 send zine -g /tests/zine/gfpu 3 & zine -g /tests/zine/gfpu 7; wait; echo gfpu-done-$((40+2))\r
 wait gfpu-done-42 120
-send zine -g /tests/zine/ggad checks COUNT 3 QUIET; echo ggad-rc=$?-$((40+3))\r
+send ZINE_GDEBUG=1 zine -g /tests/zine/ggad checks COUNT 3 QUIET; echo ggad-rc=$?-$((40+3))\r
 wait -43 120
 EOS
         run f fsuae/zine/a1200-060fpu.fs-uae "$OUT/f.txt" ""
         has '^gfpu: 3 ok$' && has '^gfpu: 7 ok$'
         check "f: two guests keep their own FP registers across each other's switches (K3, 68060)" $?
-        has 'ggad: math ok' && has 'ggad: utility ok' && has 'ggad: timer ok' && has 'ggad-rc=0-43'
+        has 'the math libraries on the FPU' && has 'ggad: math ok' && has 'ggad: utility ok' &&
+            has 'ggad: dos ok' && has 'ggad: timer ok' && has 'ggad-rc=0-43'
         check "f: the math libraries on the 68060's FPU (bfpu.S's wraps), utility, timer.device" $?
         ;;
     esac

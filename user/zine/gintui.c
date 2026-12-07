@@ -544,6 +544,8 @@ void g_CloseWindow(u8 *w)
         c_DeleteMsgPort(g->port);
     if (g->menutext)
         zx_FreeMem((u32)g->menutext, g->menulen + 1);
+    if (gx_modal == g)
+        gx_modal = 0;
     zx_FreeMem((u32)g->planes, g->bytes);
     zx_FreeMem((u32)w, WD_SIZEOF + RP_SIZEOF + ZO_BitMap_SIZEOF + LY_SIZEOF);
     g->w = 0;
@@ -887,7 +889,7 @@ static void event(const struct dpyev *e)
             ch = 0;
         if (gx_gad_key(g, code, ch, e->qual))
             break;
-        if (!(code & 0x80) && (e->qual & GQ_RAMIGA) && gx_menu_key(g, ch ? ch : code, e->qual))
+        if (!(code & 0x80) && ch && (e->qual & GQ_RAMIGA) && gx_menu_key(g, ch, e->qual))
             break;
         if (!(code & 0x80) && ch && (P32(w, WD_IDCMPFlags) & IDCMP_VANILLAKEY))
             post(g, IDCMP_VANILLAKEY, ch, e->qual, 0, e->x, e->y);
@@ -907,6 +909,7 @@ static void event(const struct dpyev *e)
             } else if (f == FG_DEPTH) {     /* at the press (the desktop acts while the button is held) */
                 if (frame_call(g, FP_DEPTH) == 0)
                     post(g, IDCMP_CHANGEWINDOW, 0, e->qual, 0, e->x, e->y);
+                g->swallow = 1;         /* its release is not the program's */
                 break;
             } else if (f) {
                 g->press = (u8)f;
@@ -922,8 +925,16 @@ static void event(const struct dpyev *e)
                 post(g, IDCMP_CLOSEWINDOW, 0, e->qual, 0, e->x, e->y);
             break;
         }
-        if (b == 1 && gx_gad_button(g, !up, e->x, e->y, e->qual))
+        if (b == 1 && up && g->swallow) {   /* the release of a press a gadget or the frame took */
+            g->swallow = 0;
+            gx_gad_button(g, 0, e->x, e->y, e->qual);
             break;
+        }
+        if (b == 1 && gx_gad_button(g, !up, e->x, e->y, e->qual)) {
+            if (!up)
+                g->swallow = 1;
+            break;
+        }
         if (b == 1)
             post(g, IDCMP_MOUSEBUTTONS, up ? 0xE8 : 0x68, e->qual, 0, e->x, e->y);
         else if (b == 2 && (P32(w, WD_Flags) & WFLG_RMBTRAP))   /* the right button is the program's */

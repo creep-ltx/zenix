@@ -517,7 +517,8 @@ static void sub_open(int i)             /* item i's sub-menu beside it, if it ha
         return;
     int maxw = 32;
     scheck = 0;
-    for (nsub = 0; nsub < 31 && sub_get(&it, nsub, &o); nsub++)
+    int most = (dpy_h - 4) / ih();      /* as many as fit on the screen (as the menu itself) */
+    for (nsub = 0; nsub < 31 && nsub < most && sub_get(&it, nsub, &o); nsub++)
         scheck |= o.chk;
     for (int j = 0; j < nsub; j++) {
         sub_get(&it, j, &o);
@@ -526,12 +527,15 @@ static void sub_open(int i)             /* item i's sub-menu beside it, if it ha
     }
     if (!nsub)
         return;
+    if (maxw > dpy_w - 32)
+        maxw = dpy_w - 32;
     sw = maxw + 16;
     sh = ih() * nsub + 4;
     sx = (mx + mw - 8 + sw > dpy_w ? mx - sw + 8 : mx + mw - 8) & ~7;
     if (sx < 0) sx = 0;
     sy = bar_h + ih() * i;
     if (sy + sh > dpy_h) sy = dpy_h - sh;
+    if (sy < 0) sy = 0;
     sfor = i;
     swin = dpy_window(WK_BAR, "", sx, sy, sw, sh, WF_MOTION);
     if (swin < 0)

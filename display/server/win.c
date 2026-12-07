@@ -452,6 +452,8 @@ static void reclamp(void)
             if (w->state & WST_SHOWN)
                 win_place(i, x, y, w->iw, w->ih);
             else {
+                if (w->kind == WK_GUEST)
+                    ev_win(i, EV_MOVED, 0, 0, x, y, 0, 0);  /* D57 */
                 w->fx = (s16)x;
                 w->fy = (s16)y;
             }
@@ -663,6 +665,8 @@ void win_style(const struct dpystyle *st)
         if (wins[i].id && managed(&wins[i]) && !wins[i].lifted && dragging != i + 1) {
             int x = wins[i].fx, y = wins[i].fy;    /* new borders: still on the screen (all is painted again) */
             onscreen(&wins[i], wins[i].iw, wins[i].ih, &x, &y);
+            if ((x != wins[i].fx || y != wins[i].fy) && wins[i].kind == WK_GUEST)
+                ev_win(i, EV_MOVED, 0, 0, x, y, 0, 0);      /* D57 */
             wins[i].fx = (s16)x;
             wins[i].fy = (s16)y;
         }
@@ -698,6 +702,8 @@ void win_screen(void)
         if (managed(w) && !w->lifted) {
             int x = w->fx, y = w->fy;
             onscreen(w, w->iw, w->ih, &x, &y);
+            if ((x != w->fx || y != w->fy) && w->kind == WK_GUEST)
+                ev_win(i, EV_MOVED, 0, 0, x, y, 0, 0);      /* D57 */
             w->fx = (s16)x;
             w->fy = (s16)y;
         }

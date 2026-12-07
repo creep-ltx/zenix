@@ -1862,7 +1862,7 @@ static int req(struct umsg *m)
             return 0;
         }
         if (a[1] == WS_FLAGS) {
-            w->flags = (u16)(a[2] & (WF_MOTION | WF_RMB));
+            w->flags = (u16)((w->flags & ~(WF_MOTION | WF_RMB)) | (a[2] & (WF_MOTION | WF_RMB)));
             return 0;
         }
         if (a[1] == WS_SIZE) {

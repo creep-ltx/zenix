@@ -8,7 +8,7 @@
 
 #define NREQ 4
 #define TMAX 600
-static struct rq { u8 *w, *glist, *prev; char *text; int nbut; } rq[NREQ];
+static struct rq { u8 *w, *glist, *prev; char *text; u32 tlen; int nbut; } rq[NREQ];
 extern struct gw *gx_modal;
 u32 g_CreateContext(u32 *gl);
 u32 g_CreateGadgetA(u32 kind, u8 *prev, const u8 *ng, const u32 *tags);
@@ -41,7 +41,7 @@ static u8 *build(u8 *parent, const char *title, const char *body, const char *ch
     if (!r)
         return 0;
     int lines = 1, cur = 0, longest = 0, nb = 1, bw = 0;
-    for (const char *p = body; *p; p++)
+    for (const char *p = body; *p && lines < 20; p++)      /* at most 20 lines (the rest not shown) */
         if (*p == '\n') {
             lines++;
             cur = 0;
@@ -114,7 +114,7 @@ static u8 *build(u8 *parent, const char *title, const char *body, const char *ch
         zx_FreeMem((u32)lab, strlen(choices) + 1);
         return 0;
     }
-    r->w = w, r->glist = (u8 *)gl, r->text = lab, r->nbut = nb;
+    r->w = w, r->glist = (u8 *)gl, r->text = lab, r->tlen = strlen(choices) + 1, r->nbut = nb;
     r->prev = (u8 *)gx_modal;
     struct gw *g = gx_gw_of(w);
     if (g) {
@@ -141,10 +141,11 @@ static u8 *build(u8 *parent, const char *title, const char *body, const char *ch
 
 static void unbuild(struct rq *r)
 {
-    gx_modal = (struct gw *)r->prev;
+    if (gx_modal && gx_modal->w == r->w)        /* (requesters freed out of order: the newer one stays modal) */
+        gx_modal = (struct gw *)r->prev;
     g_CloseWindow(r->w);
     g_FreeGadgets(r->glist);
-    zx_FreeMem((u32)r->text, strlen(r->text) + 1);
+    zx_FreeMem((u32)r->text, r->tlen);
     memset(r, 0, sizeof *r);
 }
 

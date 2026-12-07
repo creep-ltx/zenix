@@ -1569,7 +1569,7 @@ $(BUILD)/%.card: $(BUILD)/%.cardelf tools/mkzexe.py tools/mkcarddrv.py tools/che
 	python3 tools/mkcarddrv.py $@.zx $@ $<
 # the trace build (tests only, /tests/zine/trace.blob): every library call named on the serial port
 ZTBLOBOBJS := $(BUILD)/zt-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
-$(BUILD)/zt-blobs.o: user/zine/blobs.S | $(BUILD)
+$(BUILD)/zt-blobs.o: user/zine/blobs.S user/zine/zcf.i user/zine/zlibx.i | $(BUILD)
 	$(CC) $(ASFLAGS) -DZINE_TRACE $< -o $@
 $(BUILD)/zine-trace.elf: $(ZTBLOBOBJS) link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ZBWRAP) $(ZTBLOBOBJS) $(LIBGCC) -o $@
@@ -1631,7 +1631,8 @@ GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
-	$(CC) -m68020 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/ggad.c -o $(BUILD)/zinetests/ggad-c.o
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/ggad.c -o $(BUILD)/zinetests/ggad-c.o
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/ggad-c.o
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/ggad-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/ggad-s.o $(BUILD)/zinetests/ggad-c.o -o $(BUILD)/zinetests/ggad.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/ggad.o $@
