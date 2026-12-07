@@ -53,8 +53,9 @@ static struct zmh *region(u32 size, u32 attrs, int own)
 
 int gx_mem_init(void)
 {
-    u32 mi[4];
-    nofast = sys_meminfo(mi) >= 0 && mi[3] == 0;     /* meminfo: chip total, chip free, fast total, fast free */
+    u32 zi[7] = { 0 }, mi[4] = { 0 };   /* zine's ZINE_INFO (struct uzine_info: fast_total at 20); without it meminfo's
+                                         * free fast RAM (its first two longs are free chip and free fast RAM) */
+    nofast = sys3(93, 0, (u32)zi, sizeof zi) >= 0 ? zi[5] == 0 : sys_meminfo(mi) >= 0 && mi[1] == 0;
     if (nofast)
         fast_step = 32768;
     return region(fast_step, MEMF_FAST, 0) ? 0 : -ENOMEM;
@@ -133,10 +134,17 @@ u32 g_AvailMem(u32 attrs)
         for (struct zchunk *c = h->first; c; c = c->next)
             big = c->bytes > big ? c->bytes : big;
     }
-    sys_meminfo(mi);
-    u32 z = (attrs & MEMF_CHIP) || nofast ? mi[1] : (attrs & MEMF_FAST) ? mi[3] : mi[1] + mi[3];
+    /* the machine's memory from zine's own call (ZINE_INFO, any process): size, layout, attn, chip total, chip free,
+     * fast total, fast free (struct uzine_info); meminfo's first longs are the free chip and fast RAM, not totals
+     * (found 2026-12-07 by MUImem's figures: "in use" came out negative) */
+    u32 zi[7] = { 0 };
+    if (sys3(93, 0, (u32)zi, sizeof zi) < 0) {
+        sys_meminfo(mi);
+        zi[3] = zi[4] = mi[0], zi[5] = zi[6] = mi[1];
+    }
+    u32 z = (attrs & MEMF_CHIP) || nofast ? zi[4] : (attrs & MEMF_FAST) ? zi[6] : zi[4] + zi[6];
     if (attrs & MEMF_TOTAL)
-        return (attrs & MEMF_CHIP) || nofast ? mi[0] : (attrs & MEMF_FAST) ? mi[2] : mi[0] + mi[2];
+        return (attrs & MEMF_CHIP) || nofast ? zi[3] : (attrs & MEMF_FAST) ? zi[5] : zi[3] + zi[5];
     if (attrs & MEMF_LARGEST)
         return big > z ? big : z;
     return a + z;

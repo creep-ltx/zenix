@@ -475,7 +475,7 @@ mui_e() {
     echo 'send grep -v "post\|event" /tmp/mm.log; echo mm-$((40+28))\r'
     echo 'wait mm-68 30'
     # a user's own muimaster.library in the prefix is found before OpenMUI's (gfakemui: version 1, its Open refuses)
-    echo 'send cp /tests/zine/gfakemui /.zine/default/SYS/Libs/muimaster.library; sh /tmp/zg fk -g /tests/aminet/openmui/Examples/HelloZune; rm /.zine/default/SYS/Libs/muimaster.library; grep loaded /tmp/fk.log; echo fk-$((40+30))\r'
+    echo 'send cp /tests/zine/gfakemui /.zine/default/SYS/Libs/muimaster.library; sh /tmp/zg fk -g /tests/aminet/openmui/Examples/HelloZune; rm /.zine/default/SYS/Libs/muimaster.library; grep --color=never loaded /tmp/fk.log; echo fk-$((40+30))\r'
     echo 'wait fk-70 120'
 }
 
