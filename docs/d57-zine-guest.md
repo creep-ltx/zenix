@@ -1171,7 +1171,8 @@ text). **The calculator is Calci, the text viewer Lister**, VClock first (the ta
 No kernel change, no new system call: kernel.bin stays as it is.
 
 - **`DPY_WIN_SET` what `WS_PLACE` 5**, a[2] `x << 16 | y`: the frame's wanted top left (`MoveWindow`,
-  `ChangeWindowBox`, `ZipWindow`'s place). With a window manager the server sends it `EV_WM_SIZE` with that place and
+  `ChangeWindowBox`, `ZipWindow`'s place), x and y signed 16-bit; a[3] `w << 16 | h` the inside's wanted size, 0 the
+  present one (one request for both, review 6). With a window manager the server sends it `EV_WM_SIZE` with that place and
   the window's present inside, as for `WS_SIZE` (zdesk already answers `EV_WM_SIZE` with `DPY_WM_PLACE` at the place
   given, so zdesk needs no change); without one the server places it. The client of a `WK_GUEST` window gets
   `EV_MOVED` as after a drag. Only for `WK_GUEST` windows (-EINVAL else).
@@ -1327,4 +1328,25 @@ native ones (`LIBS:` in the prefix, step (d)'s reqtools) later.
 
 ### 14.9 The review (2026-12-07), and what was done with each finding
 
-(filled in after the review)
+One independent review of 14.1-14.8 (a model of the sonnet class, given the note, the code and the programs' sources;
+2026-12-07). Taken into the text above where marked; the rest:
+
+| Finding | Done |
+|---|---|
+| 1: the plan builds what none of the three programs calls (locale, diskfont, Assign, Flood, regions, minterms); the order should follow the stop line | **the order changes**: first what VClock, Lister and Calci stop at (the stop line, one program after the other); then, as the budget allows, the rest of the task's list in this order: regions (already written with the layers), `Assign`, `GetVar`'s rule, `ExNext`, locale, diskfont. What is not reached is listed for step (d) in 14.10 |
+| 2: Lister opens asl.library | a file name is given in the test; if Lister stops without asl, a minimal `asl.library` (`AllocAslRequest`, `AslRequest` answering "cancelled", `FreeAslRequest`) is added and said |
+| 3: Calci opens its window with `WA_CustomScreen` on `IntuitionBase->ActiveScreen` | `CUSTOMSCREEN`/`WA_CustomScreen` accepted when the screen is the public screen; refused for others as now |
+| 4: `ggfx`'s check by `ReadPixel` is circular | ggfx reads its window's canvas planes directly (`RPort->BitMap`'s planes at the canvas's coordinates) and draws partly outside the inner layer |
+| 5: Calci's detach and a process whose main task ends | the guest lives until its last task ends (a detached task keeps it); `zine -g` waits for it, said in zine's manual page |
+| 6: `ChangeWindowBox` as two requests would race (the size's request carries the old place) | `WS_PLACE`'s a[3] carries the size too (`w << 16 | h` of the inside, 0: the present one): one request, one `EV_WM_SIZE` (the frozen entry says so) |
+| 7: `WS_PLACE`'s signs, the snap and the clamp | x and y as signed 16-bit; the test accepts the place the window manager chose (snapped, below the bar); `EV_MOVED` already comes from `win_place` |
+| 8: `InitTmpRas` returns its TmpRas; Area's rules | `InitTmpRas` fills `RasPtr` and `Size` and returns the TmpRas; `AreaEnd` answers -1 without a TmpRas; `AreaDraw`/`AreaMove` -1 when the table is full; `AreaMove` closes the polygon before; `AreaEnd` fills every polygon in one even-odd pass and empties the table |
+| 9: `AllocRaster` of chip memory is VClock's largest cost | any memory (fast first): the guest's blits and fills are the CPU's, nothing needs chip RAM for a raster; said in the notes |
+| 10: GZZ touches the dirty rectangles, both layers on a resize, `WLayer` | the wrappers add the layer's place; `canvas()` sets both layers; `WLayer` and `RPort->Layer` are the inner layer for GZZ, `BorderRPort`'s the outer (the RKRM: "the RastPort for the outer layer") |
+| 11: Calci reads screens and windows directly | the public screen gets `Title` (non-0), `Font` (a TextAttr), `FirstWindow`/`NextWindow` kept as windows open and close, and `GetScreenData` copies at most the size asked |
+| 12: moving the loader into bres.c risks the blob | the blob's file is left alone; the guest gets its own small loader (MakeLibrary, InitResident) and a register-loading call of a library's vectors |
+| 13: the icon format | images read when `GadgetRender`/`SelectRender` are set; `DrawerData2` only for drawers; a tail after the classic data (OS 3.5's IFF) ignored; `do_StackSize` capped (at most 1 MB, at least 32 KB) |
+| 14: the WBStartup handshake | a real reply port, the reply waited for after the program ends; `CurrentDir` the first `WBArg`'s lock; `Output()` 0 without a CLI is handled |
+| 15: clipped `Text` and `Draw` | the pen ends at start + `TextLength` and at the line's end, drawn or not |
+| 16: a missing cache | part `c` says `SKIP` and fails nothing it could not run, never `PASS` |
+| 17: console.device | `RawKeyConvert` on unit -1 only; input.device's `IND_WRITEEVENT` (Calci's "send to editor") stops as a missing call |
