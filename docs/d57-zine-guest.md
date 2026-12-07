@@ -1084,10 +1084,10 @@ Built as 13.2-13.8 say, with these details read from the code:
 - **GadTools' `MX_KIND`**: the Gadget covers all its choices (ng_Height is one choice's height).
 - **zdesk** logs `sub-menu drawn` and `sub highlight N` with `-v` (the tests wait on them).
 - **Sizes** (built 2026-12-07): kernel.bin 245,228 bytes, the same as step (a) (no kernel change); zine.blob 146,612
-  -> 146,736 bytes (+124: the moved code's alignment and two inlining changes); `/lib/zine/guest` 57,976 -> 123,436
-  bytes (+65 KB: GadTools 11 KB, Intuition's gadgets 7 KB, the math libraries 10 KB plus libgcc's soft float, dos's
+  -> 146,736 bytes (+124: the moved code's alignment and two inlining changes); `/lib/zine/guest` 57,976 -> 124,408
+  bytes (+66 KB: GadTools 11 KB, Intuition's gadgets 7 KB, the math libraries 10 KB plus libgcc's soft float, dos's
   rest 6 KB, menus, requesters and timer 6 KB, the stubs 3 KB; more than 13.6's 30-40 KB, and loaded only by
-  `zine -g`); displayd 100,732 -> 101,536 bytes (+804); zdesk 46,596 -> 49,424 bytes (+2,828, more than 13.5's 1.5 KB:
+  `zine -g`); displayd 100,732 -> 101,736 bytes (+1,004); zdesk 46,596 -> 49,472 bytes (+2,876, more than 13.5's 1.5 KB:
   the sub-menu window and the item parser).
 - **Memory** on the stock A1200 with 4 MB fast, the desktop and ggad open: chip 1,655 KB and fast 2,985 KB free (gwin
   in step (a): 1,690 and 3,050); ggad's guest 258 KB, `zine` waiting beside it 66 KB.
