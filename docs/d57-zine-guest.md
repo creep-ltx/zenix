@@ -2373,7 +2373,7 @@ Built as 17.2-17.10 and the review's answers (17.12) say, with these details rea
 ## 18. Step (g) (2026-12-08): part 2's known gaps closed
 
 The plan for the step after part 2, built on branch `d57-stepg` from main `8d684c5`. It takes 17.14's list and the
-older left-over lists (15.15, 16.16) in the partner's order (the task of 2026-12-08). *Proposed* until 18.x says what
+older left-over lists (15.15, 16.16) in the partner's order (the task of 2026-12-08). *Proposed* until 18.3 says what
 was built. Stop line: about 30 hours; the current item is finished and the rest written into the left-over list.
 
 ### 18.1 What the partner sees
@@ -2410,3 +2410,126 @@ title bar, `GetDefDiskObject`, the font requester's pens and styles; last, conso
 
 No kernel change, system call, message or display protocol is planned; a change found necessary is claimed first
 (docs/claims.md) and said here. Every addition stays on demand (the runtime's size said at the end).
+
+### 18.3 As built (2026-12-08, branch d57-stepg, FS-UAE)
+
+Each of the four bugs was traced first (ZINE_GDEBUG's event and message lines, the program's own lines, and a new
+call trace, `ZINE_GTRACE`, below); what each turned out to be:
+- **The AppIcon's double-click**: the AppMessage did arrive (a run with every event said showed the program back);
+  part 2's test had never clicked where the icon is. Found on the way, a real fault: exec's `ReplyMsg` set
+  `NT_REPLYMSG` *after* putting the message, so a `PA_SOFTINT` port's code (workbench.library's, run inside the put)
+  saw a replied AppMessage as a new one and replied it again, for ever. The type is now set before the message is
+  queued, as exec does. The icon itself was a dark box: OpenMUI asks `GetDefDiskObject(WBAPPICON)` and our icon.library
+  gave a DiskObject without an image; it now reads `ENV:Sys/def_TYPE.info`, then `ENVARC:`'s (what
+  `PutDefDiskObject` writes), else makes a small built-in icon (a window drawn in two planes, 28 x 14). Part g
+  double-clicks it, waits for `gmui: iconified 0`, and ends that gmui by its Quit.
+- **The border scroller**: not the pointer's place. gmui now prints the window's border gadgets as Intuition has them
+  and the arrows were 0 x 0: MUI makes them as `buttongclass` objects with `GA_Image` and no size, and Intuition's
+  gadget then takes its image's size; ours kept 0, so nothing could hit them (the prop gadgets beside them, which MUI
+  sizes, worked). buttongclass's `OM_NEW` now takes the image's width and height for a gadget given neither (its own
+  class only: frbuttonclass sizes from its frame). A click on the right arrow moves the virtual group; MUI moves it
+  through its prop object with no notification on `MUIA_Virtgroup_Left`, so gmui prints the group's place when it
+  changed (`gmui: virt left N`).
+- **MUIMine's "Could not open Mine Field Window"**: the trace showed no `NewDTObjectA` at all: its picture loader
+  looks for `PROGDIR:Images/def_MineFieldImage` and the folder is `images`. The guest's paths were found without case
+  in their last part only; every part is now (`nocase`: a path that is there as written costs one `lstat` as before;
+  a missing part is looked up in the folder before it, same length). The field opens, its counters and face show,
+  and part h's click opens cells.
+- **ToDo's black arrows**: its row arrows are MUI image buttons, disabled where they cannot move a task; MUI ghosts a
+  disabled object with `SetAfPt` and a `RectFill` in the shadow pen, and our `RectFill` ignored area patterns (filled
+  solid). `RectFill` (and so the Area fills, which go through it) now draws through `rp_AreaPtrn` (JAM1, JAM2 with
+  the background pen, COMPLEMENT), the guest only: take-over's blob is byte for byte the same (compared).
+- **The Amiga menu's errors**: zdesk starts an Amiga menu item with its error output on a pipe of its own, passes it
+  on to its own error output as it comes (the tests' waits on zdesk's log still see a guest's lines at once) and keeps
+  the last 512 bytes; when the program's shell ends with an error, its last lines (at most 6) are shown in a small
+  notice window (OK or Return closes it). The pipe is read to its end even after the shell has ended, so a program
+  that detached never meets a broken pipe. No change in zine or the guest. (A first version wrote the error output
+  into a file instead: part d's waits on zdesk's log then saw nothing.)
+- **Stale unpack folders**: `zine install` holds its lock while it works, so any `Work/.inst-N` it finds is a dead
+  install's; it removes them before unpacking (said on its output).
+- **"Install" in the file view**: an Amiga archive (LhA, LZX: the same first bytes zine install checks) is a kind of
+  its own in `files`' opening by type: "Install NAME for Amiga programs? (y/n)", then `zine install` in a terminal
+  window that stays until a key (the D48 table grew one row).
+- **The zoom gadget**: a window opened with `WA_Zoom` gets `WFLG_HASZOOM` and the gadget left of the depth gadget; a
+  click (press and release on it) calls `ZipWindow`.
+- **The font requester**: with `FOF_DOFRONTPEN`, `FOF_DOBACKPEN`, `FOF_DOSTYLE`, `FOF_DODRAWMODE` (ASLFO_Flags) it
+  shows two GadTools palettes, three check boxes and a cycle gadget between the sample and the buttons; the sample
+  is drawn in the chosen pens, style and mode; `ASLFO_InitialFrontPen`/`BackPen`/`Style`/`DrawMode` set the start and
+  the answer goes to `fo_FrontPen`, `fo_BackPen`, `fo_DrawMode` and `ta_Style`.
+- **`ZINE_GTRACE=lib,lib`** (a debugging aid, found necessary for MUIMine): each named library's `jmp` slots become
+  `jsr gx_trace` at its first `OpenLibrary`, the real targets kept in a table of the library's own; every call is said
+  with d0, d1, a0, a1 before it runs. Nothing is paid without the variable.
+
+### 18.4 Console windows (the design; not built in this step, and why)
+
+What a program expects: `Open("CON:x/y/w/h/title/options", MODE_NEWFILE)` gives a window that is a file: writes
+show text (with the console's CSI sequences), reads give typed lines, edited and echoed by the console (cooked);
+`RAW:` (or `SetMode(fh, 1)`, `ACTION_SCREEN_MODE`) gives every key at once with no echo. Today the guest answers
+`CON:` and `RAW:` with its own output and input (the shell's terminal, or nothing under the desktop).
+
+The design that fits Zenix: the guest opens a pty pair at the `Open` (`/dev/ptmx`, then the slave), keeps the
+slave as the FileHandle's descriptor, and starts `term` on the master. `spawn` passes only descriptors 0-2, so term
+needs one small option: `-m` "descriptor 0 is the master of a pty that is already open; start no program" (the
+window placed and sized from the `CON:` spec by term's existing `-p X,Y`, `-c`, `-r`, its title from the spec).
+`Close` closes the slave; term sees the end and closes its window; a closed window gives the guest's next `Read` 0
+(end of file), as a closed console does. Load on demand: the code is paid by the runtime only once a program opens
+a console (a few hundred bytes in the guest, a dozen lines in term).
+
+Why not now: the cooked/raw switch. AmigaOS's console edits lines itself, so `CON:` maps onto a pty's cooked mode,
+but `RAW:` and `SetMode` need the slave raw, and Zenix sets a terminal's mode only for the caller's controlling
+terminal (`SYS_ttymode`); the guest's controlling terminal is its own shell's, and making the console pty its
+controlling terminal would take the guest out of its session (Ctrl-C, job control). The clean way is a `TTYC_MODE`
+operation of `SYS_ttyctl` on a descriptor (the pty's slave), which is a kernel change: claimed and reviewed on its
+own (docs/claims.md), then the guest part above. A `CON:` without `RAW:` alone would be half a feature (shells and
+editors switch to raw), so it waits for that.
+
+### 18.5 Left for later
+
+- Console windows (18.4): needs `SYS_ttyctl`'s `TTYC_MODE` first.
+- **PSI** needs `muiscreen.library` (not packaged; one public screen makes it of little use).
+- **No ARexx**, no deferred clipboard posts, AppWindows and AppMenuItems kept but never used (17.14, unchanged).
+- **Sharing OpenMUI between guests** (ZEX2), the loader on a small task's stack for libraries other than MUI and
+  reqtools, a faulting dispatcher under the MMU as a test, reqtools (its licence) (17.14, unchanged).
+- **The font requester**: `ASLFO_ModeList` (a program's own names for the draw modes) and the pen lists
+  (`ASLFO_FrontPens`, `ASLFO_MaxFrontPen`) are not read; palettes show at most 16 colours.
+- **asl's hooks and sorting options** (15.15, unchanged).
+- The true-size pictures of these runs are sometimes shifted by a few lines (the cage rig's picture against its
+  colour columns); clicks are placed from the programs' own lines (gmui's boxes and border gadgets, the guest's
+  window lines), never from the pictures.
+
+### 18.6 The review of the code (2026-12-08), and what was done
+
+One independent review of the diff (given the diff and the code, not this note). Its findings:
+
+| Finding | Done |
+|---|---|
+| 1: zdesk's general reap (any child) could take an Amiga menu program's status between its own check and the general one; a later pid's reuse could even give it another child's | the programs `run()` starts are reaped by their pids; the general reap runs only while no Amiga menu program is watched |
+| 2: the notice kept the last 6 lines by newlines, then cut long ones, so cut pieces could push the reason out | every line cut first, the last 6 pieces kept |
+| 3: the area pattern applied to every `RectFill` on the window's RastPort, the runtime's own frame, gadgets, `EraseRect` and `ScrollRaster`'s strips too | only the program's `RectFill` and Area fills go through the pattern (`c_RectFillPat`); the runtime's drawing stays solid, as Intuition's own RastPorts are |
+| 4: `ZINE_GTRACE` ending in a comma (or empty) traced every library | the names compared whole, an empty one matching nothing |
+| 5: `nocase` did an `lstat` per part for every missing file (a new file's `Open`) | the folder checked first: only when it is not there as written are its parts looked up |
+| 6: zdesk read a program's error pipe for as long as it had data | at most 2 KB a turn |
+| 7: the font requester's sample left the window's back pen and draw mode changed, and drew a style the program had not asked gadgets for | both put back; the style only with `FOF_DOSTYLE` |
+| 8: the "a cut first line" test looked at the length after trimming | the buffer's fullness taken before trimming |
+| 9: an untracked development copy of the test script in tools/ | removed |
+| 10: draw modes with INVERSVID shown as "Text" while answered otherwise | the cycle shows `mode & 3`; a change keeps INVERSVID |
+
+### 18.7 Sizes, memory and tests (2026-12-08, FS-UAE)
+
+- **Sizes** (main `8d684c5` against this branch, the same `DIWV=0x38` build): kernel.bin, zine, displayd and the
+  take-over blob unchanged (the blob compared byte for byte: the pattern fill is the guest's only); `/lib/zine/guest`
+  163,000 -> 164,676 bytes (+1,676: the trace, the path's parts without case, the patterned fill, the zoom gadget,
+  ReplyMsg's order); zdesk 50,216 -> 53,412 (+3,196: the notice window, the menu programs' pipes, reaping by pid; its
+  buffers are allocated only while an Amiga menu program runs); files 44,360 -> 44,680 (+320); `/lib/zine/prefix`
+  24,956 -> 25,288 (+332). On demand, each loaded only when a program first uses it: asl.library 12,772 -> 14,020
+  (the font requester's options), icon.library 5,420 -> 5,772 (GetDefDiskObject), boopsi.library 21,168 -> 21,248;
+  workbench.library unchanged. A program using none of these pays nothing new.
+- **Memory** (stock A1200 with 4 MB fast, the desktop running, part g): chip 1,768 KB and fast 3,146 KB free; with
+  gmui 1,722 and 2,337 KB; with HelloZune beside it 1,693 and 1,591 KB (part 2: 3,149, 2,342, 1,598: the same within
+  a few KB). Regions at most: OpenMUI's preferences editor 8 of 15, gmui and ToDo 5, MUIMine and HelloZune 4.
+- **Tests** (2026-12-08, FS-UAE, `tools/check.sh` in fast mode, the guest parts at stock speed): zine-guest-test all
+  nine parts, 247 checks, none skipped (part d 32 with the notice, Install in the file view, the stale folder, the
+  zoom gadget and the font requester's options; part g with the AppIcon's double-click and the border scroller; part
+  h with MUIMine's field and a cell opened and ToDo's ghosted arrows; part m with gmui under protection), zine-test,
+  zine-emu-test, dpy-test, zdesk-test, zup-host-test, zpkg-test and files-test passed. True-size pictures in
+  `~/.cache/zd57g/shots/`.

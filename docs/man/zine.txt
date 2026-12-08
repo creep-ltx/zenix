@@ -247,7 +247,14 @@ DESCRIPTION
     its menus show, but they do not wait for the answer. A
     program that calls a function guest mode does not have yet stops
     with a line naming it (status 3), one that needs the hardware with
-    "zine -t" in its line.
+    "zine -t" in its line. Names are found without case in every part
+    of a path, as AmigaDOS finds them (PROGDIR:Images/x opens
+    images/x). A window opened with WA_Zoom has the zoom gadget in its
+    title bar, left of the depth gadget. The font requester shows the
+    pen, style and draw mode gadgets a program asks for (FOF_DOFRONTPEN,
+    FOF_DOBACKPEN, FOF_DOSTYLE, FOF_DODRAWMODE). zine install, and
+    "Install" in the desktop's file view for an Amiga archive, remove
+    an unpack folder an install that crashed left behind.
 
     MUI programs (step (e)) run with OpenMUI, the open MUI work-alike,
     a package of its own (zpkg -S openmui) installed in
@@ -271,7 +278,9 @@ DESCRIPTION
     and clipboard.device are loaded from /lib/zine/libs only when a
     program first uses them. An iconified program (MUI's iconify)
     leaves a small icon window at the desktop's lower edge: a
-    double-click on it brings the program back. The clipboard's units
+    double-click on it brings the program back; its icon is the
+    prefix's ENV:Sys/def_TYPE.info (ENVARC: next, as GetDefDiskObject
+    reads them), else a small built-in one. The clipboard's units
     are the files CLIPS:0 to CLIPS:255 (CLIPS: is T:'s Clipboards
     folder), shared by the user's guests and gone at the restart.
 
@@ -303,6 +312,21 @@ OPTIONS
     -m, --in-memory
                   every file of the folder copied into memory, none
                   read from the disk during the session
+
+ENVIRONMENT
+    ZINE_GDEBUG    a guest says where its windows are, when each is
+                   first shown, which libraries it loaded, every
+                   desktop event and IDCMP message (quiet: not those
+                   two), and the memory regions it held, on its error
+                   output (the tests' aid)
+    ZINE_GPROBE    a call guest mode lacks is said and answers 0
+                   instead of stopping the guest (a list of what a
+                   program needs; it may go wrong after the first)
+    ZINE_GTRACE    LIB,LIB...: every call through those libraries'
+                   vectors (dos, graphics, intuition, a library from
+                   a file: its name without .library) said with its
+                   d0, d1, a0 and a1 before it runs
+    ZINE_PREFIX    another prefix than ~/.zine/default
 
 EXAMPLES
     zine /home/demos/mydemo

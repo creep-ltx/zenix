@@ -34,6 +34,10 @@ DESCRIPTION
     holding the right mouse button anywhere, the Workbench way, or from
     the keyboard (Amiga+Space, the arrows, Return, Esc), as the theme
     says. The desktop's icons start their command on a double click.
+    A program started from the Amiga sub-menu (the programs zine
+    install put there) that ends with an error says why in a small
+    notice window (its last lines of error output; OK or Return closes
+    it); its error output also goes on to zdesk's own, as before.
 
 OPTIONS
     -theme NAME  /etc/zdesk/themes/NAME.theme instead of the chosen one

@@ -122,6 +122,7 @@ column goes to that folder. The menus are in the bar (section 2). Dragging files
 | a Zenix program (`ZEXE`/`ZEX2` at byte 4), an AmigaOS program (the hunk header `000003F3`: ZINE runs it) or a script (`#!`), with any `x` bit (the kernel's loader says no to one this user may not run) | asks "Run NAME? (y/n)", then `term -H -e PATH` |
 | text (no NUL byte, few control bytes) | `term -H -e less PATH` |
 | a picture `show` reads (IFF ILBM: `FORM` .... `ILBM`; GIF: `GIF87a`, `GIF89a`), when `/bin/show` is there (added by D50, docs/d50-viewers.md) | `show PATH`, started bare in the folder (no terminal: it draws its own window) |
+| an Amiga archive (LhA: `-lh?-`/`-lz?-` at byte 2; LZX: `LZX` at byte 0), when `/bin/zine` is there (added by D57 step (g), docs/d57-zine-guest.md 18) | asks "Install NAME for Amiga programs? (y/n)", then `term -H -e /bin/zine install PATH` (its lines kept until a key) |
 | anything else (a picture, a sound, an archive, data), and anything not a plain file (a device, a FIFO: never read, it could wait for ever) | asks "Open NAME with:", the line typed is the program and its words (at most 12), the path added last, run as `term -H -e WORDS... PATH`; Esc or an empty line does nothing |
 
 `i` always views with `less`; `E` edits with `$EDITOR`, else `sumi` when `/bin/sumi` is there, else `edit` (Ahiru's
