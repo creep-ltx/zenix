@@ -117,6 +117,7 @@ struct win {
     char *menu;                 /* DPY_MENU's text (malloc'd), 0 none */
     u16 nmenu;
     u8 lifted;                  /* in playfield 2 for the chips' drag: not shown on the screen's planes */
+    void *ptr;                  /* D57 21.3: a WK_GUEST window's own pointer (WS_POINTER, a struct dpyptr malloc'd), 0 none */
 };
 extern struct win wins[NWIN];
 extern u16 order[NWIN];         /* slots, back to front */
@@ -180,6 +181,10 @@ void cw_flush(void);            /* what changed into the kernel's arenas */
 u16 *cop_new(u32 bytes);        /* list memory: chip RAM of displayd's (no protection) or an arena; 0 if none */
 void cop_free(u16 *p);
 extern u8 *scr_zero;            /* 96 zero bytes, 8-aligned, chip RAM */
+void ptr_update(void);          /* displayd.c (D57 21.3): the pointer's picture for the screen or window in front */
+struct dpyptr;
+int ptr_read(struct umsg *m, u32 addr, struct dpyptr *out);
+const struct dpyptr *scr_ptr(void);     /* screen.c: the front screen's own pointer, or 0 */
 extern u16 *ptr_spr;               /* the pointer's sprite (chip RAM; a screen with DPYSF_POINTER shows it) */
 void cop_show(const u16 *t0, const u16 *t1);    /* the jump words at these trampolines (0: the desktop's lists) */
 void cop_settle(void);          /* until the Copper runs only what the last flip named */

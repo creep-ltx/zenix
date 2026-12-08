@@ -556,6 +556,12 @@ void win_close(int s)
     w->menu = 0;
     w->id = 0;
     w->state = 0;
+    if (w->ptr) {                       /* (D57 21.3: off the sprite before it is freed) */
+        void *p = w->ptr;
+        w->ptr = 0;
+        ptr_update();
+        free(p);
+    }
     order_rm(s);
     if (was)
         after(&d);
@@ -654,7 +660,7 @@ void win_show(int s, int show, int why)
     else {
         w->state = (u16)((w->state & ~WST_SHOWN) | (why == HIDE_WORKSPACE ? WST_WORKSPACE : WST_MINIMISED));
         if (focus == s)
-            focus = -1;
+            focus = -1, ptr_update();
     }
     after(&d);
     if (!show && why == HIDE_WORKSPACE)
@@ -686,6 +692,7 @@ void win_focus(int s)
         ev_win(t, EV_FOCUS, 0, k, 0, 0, 0, 0);
     }
     drag_show();
+    ptr_update();                       /* (D57 21.3: a guest window's own pointer while it has the focus) */
 }
 
 void win_title(int s)

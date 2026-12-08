@@ -50,6 +50,8 @@ struct scrn {
     u16 nowed[2];
     u32 owed_t;                         /* the tick of the front's first debt */
     u16 palat[256][2];
+    struct dpyptr ptr;                  /* D57 21.3: its own pointer (SS_POINTER) when hasptr */
+    u8 hasptr;
 };
 static struct scrn *scrs[NSCR];         /* allocated while open: no memory taken for screens never opened */
 static int front = -1, last = -1;       /* the screen in front; the one in front last (Left Amiga+N brings it back) */
@@ -57,6 +59,7 @@ static u32 chip_lists;
 static int nofocus = 1;                 /* the console is not shown (GEV_RELEASE) */
 
 int scr_shown(void) { return front >= 0; }
+const struct dpyptr *scr_ptr(void) { return front >= 0 && scrs[front]->hasptr ? &scrs[front]->ptr : 0; }
 
 static struct scrn *of(int cl)
 {
@@ -588,6 +591,7 @@ static void to_front(int i)
             tell(scrs[i], EV_FOCUS, 0, 1, 0, 0, 0, 0);
     } else
         cop_show(0, 0);
+    ptr_update();                       /* (D57 21.3: the front screen's own pointer, or the desktop's) */
 }
 void scr_focus(int in)                  /* the console shown (1) or switched away (0) */
 {
@@ -821,6 +825,23 @@ static int scr_set(struct umsg *m, struct scrn *s)
         s->off = off;
         flip(s);
         return when();
+    }
+    case SS_POINTER: {                  /* D57 21.3: the screen's own pointer picture */
+        if (!(s->flags & DPYSF_POINTER))
+            return -EINVAL;
+        if (!a[1])
+            s->hasptr = 0;
+        else {
+            struct dpyptr q;
+            int r = ptr_read(m, a[1], &q);
+            if (r < 0)
+                return r;
+            s->ptr = q;
+            s->hasptr = 1;
+        }
+        if (front == s->slot)
+            ptr_update();
+        return 0;
     }
     case SS_FRONT:
         if (dragging || shadowing)

@@ -93,7 +93,19 @@
 #define SS_COLOURS      5   /* a[1] first instruction | count << 16, a[2] count colours: the next count CO_COLOURs from
                              * that instruction on (other instructions passed over) get them, in place; -EINVAL with
                              * a[3] the colours set when the list has fewer */
+#define SS_POINTER      6   /* (D57 21.3) a[1] a struct dpyptr * (the client's memory) or 0: the pointer's picture
+                             * while this screen is in front (its colours 17-19 the struct's), 0 the desktop's again
+                             * -> 0; -EINVAL (a screen without DPYSF_POINTER, a hot spot out of range), -EFAULT */
 #define DPYSCR_COPMAX   1024
+struct dpyptr {              /* SS_POINTER, WS_POINTER (D57 21.3): a pointer of the client's own (first size
+                              * DPYPTR_FIRST 76) */
+    unsigned short size;     /* DPYPTR_FIRST or more */
+    signed char hotx, hoty;  /* its hot spot in the picture, 0..15 (lores pixels, lines) */
+    unsigned short colour[3];   /* sprite colours 17-19, 0x0RGB (SS_POINTER only; WS_POINTER keeps the desktop's) */
+    unsigned short pad;
+    unsigned short image[32];   /* its picture: 16 rows of two words, sprite 0's own layout (as struct dpymouse) */
+};
+#define DPYPTR_FIRST    76
 /* DESIGN D61 (docs/d61-mouse.md 5): the mouse's setting. Any client of the desktop's session, as DPY_MODE */
 #define DPY_MOUSE       21  /* a[0] struct dpymouse * (the client's memory), a[1] DPYMO_SET or DPYMO_GET -> 0, -EINVAL
                              * (a value out of range: nothing changes), -EFAULT */
@@ -195,6 +207,9 @@ struct dpycanvas {
                              * decides; EV_MOVED follows */
 #define WS_STACK        6   /* (D57 (c)) a[2] 0 to the front, 1 to the back of its layer: a WK_GUEST window, the focus
                              * kept */
+#define WS_POINTER      7   /* (D57 21.3) a[2] a struct dpyptr * or 0: a WK_GUEST window's pointer picture while it
+                             * has the focus and no screen of its own is in front (the desktop's colours); 0 the
+                             * desktop's again -> 0; -EINVAL (another kind, a hot spot out of range), -EFAULT */
 
 /* DPY_WM_HIDE's why */
 #define HIDE_MINIMISE   1

@@ -692,6 +692,16 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   64: sprite 0 shows the desktop's pointer on that screen (its colours are the screen's 17-19 where the screen sets
   them, else the fixed part's); an older displayd refuses the bit with -EINVAL, as it refuses every unknown flag (a
   client opens again without it). The other flags and checks of D55 unchanged.
+- **D57 21.3 (a pointer's picture of the client's own, branch d57-stepj, 2026-12-08; docs/d57-zine-guest.md 21.3):**
+  `struct dpyptr` (76 bytes, first size `DPYPTR_FIRST` 76: `size`, `hotx`, `hoty` (signed bytes, 0..15: the hot spot in
+  the picture), `colour[3]` (sprite colours 17-19, 0x0RGB), `pad`, `image[32]` (16 rows of two words, sprite 0's
+  layout, as `struct dpymouse`'s `image`)); `DPY_SCR_SET`'s what `SS_POINTER` 6 (a[1] the struct in the client's
+  memory, or 0 for the desktop's pointer again -> 0: shown while that screen is in front, with the struct's colours;
+  -EINVAL for a screen without `DPYSF_POINTER` or a hot spot out of range, -EFAULT); `DPY_WIN_SET`'s what
+  `WS_POINTER` 7 (a[2] the struct or 0 -> 0: a `WK_GUEST` window's pointer while it has the focus and no screen of its
+  own is in front, in the desktop's pointer colours, the struct's colours ignored; -EINVAL for another kind of window
+  or a hot spot out of range, -EFAULT; -ENOMEM). The struct is read once when given. An older displayd answers both
+  with -EINVAL (unknown `what`): a client keeps the desktop's pointer.
 - **D57 step (e) (branch d57-stepe, 2026-12-07; docs/d57-zine-guest.md 16.8):** the guest prefix's built-in `LIBS:`
   is two folders, the prefix's `SYS/Libs` then `/lib/zine/openmui/Libs` (the OpenMUI package's place: its
   `muimaster.library` and `OpenMUI/` class files), the first folder holding a name winning, so a user's own

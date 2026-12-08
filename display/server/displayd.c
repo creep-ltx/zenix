@@ -607,6 +607,11 @@ static const char *const arrow[16] = {
 
 /* ---- D61 (docs/d61-mouse.md 5): the mouse's setting, DPY_MOUSE ---- */
 static struct dpymouse ms;              /* in effect */
+static const struct dpyptr *ptr_cur;    /* D57 21.3: a client's pointer shown instead of ms's picture, or 0 */
+static int ptr_col;                     /* ... with its own colours (a screen's) */
+#define PHX (ptr_cur ? ptr_cur->hotx : ms.hotx)     /* the hot spot shown */
+#define PHY (ptr_cur ? ptr_cur->hoty : ms.hoty)
+_Static_assert(sizeof(struct dpyptr) == DPYPTR_FIRST, "struct dpyptr");
 static u16 ptr_pa[16], ptr_pb[16];      /* a card's pointer: its picture's two planes */
 static u8 pend;                         /* a card: the pointer moved and is not on the glass yet */
 static u32 pend_t;                      /* the tick of the record that moved it */
@@ -631,27 +636,59 @@ static void mouse_defaults(void)
             if (arrow[y][x] == 'w') ms.image[2 * y + 1] |= (u16)(0x8000 >> x);
         }
 }
-/* the picture and colours in ms onto the sprite (the chipset) or the card's pointer */
+/* the picture and colours in effect (ptr_cur: a client's own, D57 21.3; else ms) onto the sprite (the chipset) or the
+ * card's pointer */
 static void mouse_image(void)
 {
-    memcpy(ptrcol, ms.colour, sizeof ptrcol);
+    const u16 *img = ptr_cur ? ptr_cur->image : ms.image;
+    memcpy(ptrcol, ptr_cur && ptr_col ? ptr_cur->colour : ms.colour, sizeof ptrcol);
     if (rtg) {
         for (int y = 0; y < 16; y++) {
-            ptr_pa[y] = ms.image[2 * y];
-            ptr_pb[y] = ms.image[2 * y + 1];
+            ptr_pa[y] = img[2 * y];
+            ptr_pb[y] = img[2 * y + 1];
         }
         fb_pointer_image(ptr_pa, ptr_pb);
         if (grabbed) {                  /* (at the start the card's set-up draws it) */
-            fb_pointer(ptx - ms.hotx, pty - ms.hoty);
+            fb_pointer(ptx - PHX, pty - PHY);
             set_palette();
         }
         return;
     }
-    memcpy(ptr_spr + 2, ms.image, sizeof ms.image);         /* sprite DMA reads it next frame */
+    memcpy(ptr_spr + 2, img, sizeof ms.image);              /* sprite DMA reads it next frame */
     for (int f = 0; f < 2; f++)
         for (int i = 0; i < 3; i++)
             cw(&copl[f][cop_ptr + 2 * i + 1], ptrcol[i]);
     cw_flush();
+}
+static void mouse_apply(int x, int y);
+/* D57 21.3: the pointer to show now: the front screen's own (SS_POINTER), else, with the desktop in front, the focused
+ * guest window's (WS_POINTER), else the desktop's; shown when it changed */
+void ptr_update(void)
+{
+    const struct dpyptr *p = scr_shown() ? scr_ptr() : focus >= 0 && wins[focus].id && wins[focus].kind == WK_GUEST ?
+                                                        (const struct dpyptr *)wins[focus].ptr : 0;
+    int col = p && scr_shown();
+    if (p == ptr_cur && col == ptr_col && !p)
+        return;
+    int hx = PHX, hy = PHY;
+    ptr_cur = p;
+    ptr_col = col;
+    if (!grabbed && !rtg)
+        return;                         /* (shown at the grab) */
+    mouse_image();
+    if (hx != PHX || hy != PHY)
+        mouse_apply(-1, -1);            /* (the kernel's hot spot) */
+}
+/* a client's struct dpyptr read once and checked (SS_POINTER, WS_POINTER): 0, -EFAULT or -EINVAL */
+int ptr_read(struct umsg *m, u32 addr, struct dpyptr *out)
+{
+    if ((addr & 1) || dpy_peer(m, PEER_RD, addr, DPYPTR_FIRST) < 0)
+        return -EFAULT;
+    memcpy(out, (const void *)addr, DPYPTR_FIRST);
+    if (out->size < DPYPTR_FIRST || (u8)out->hotx > 15 || (u8)out->hoty > 15)
+        return -EINVAL;
+    out->size = DPYPTR_FIRST;
+    return 0;
 }
 /* the kernel's pointer (CON_MOUSE's struct umouse) for the screen shown, at X, Y (negative: where it is) */
 static void mouse_apply(int x, int y)
@@ -676,8 +713,8 @@ static void mouse_apply(int x, int y)
     u.h = (u16)H;
     u.x = (short)x;
     u.y = (short)y;
-    u.hotx = (signed char)(2 * ms.hotx);         /* the sprite's pixels are lores: two hires pixels */
-    u.hoty = ms.hoty;
+    u.hotx = (signed char)(2 * PHX);             /* the sprite's pixels are lores: two hires pixels */
+    u.hoty = PHY;
     sys_conmouseset(gfd, &u);
 }
 /* DPY_MOUSE's checks: 0, or -EINVAL */
@@ -1041,7 +1078,7 @@ static void screen_resized(int ow, int oh)
             ev_to(i, &e);
     set_palette();                      /* the pens' table for the new depth (and the card's pens at 8 bits) */
     win_screen();
-    fb_pointer(ptx - ms.hotx, pty - ms.hoty);
+    fb_pointer(ptx - PHX, pty - PHY);
 }
 /* DPY_SCALE (docs/d66-ui-scaling.md 3.1): a[0] 0 asks, DPYSC_AUTO, or a scale in halves -> the scale in effect |
  * DPYSCF_AUTO, -ENODEV (the chipset's screen), -EINVAL, -E2BIG, -ENOMEM, -EBUSY */
@@ -1210,7 +1247,7 @@ static int screen_up(int con)
 #ifndef NO_RTG
         fb_band_hook = band_hook;
 #endif
-        fb_pointer(ptx - ms.hotx, pty - ms.hoty);
+        fb_pointer(ptx - PHX, pty - PHY);
         return 0;
     }
     m = file_mode;
@@ -1537,7 +1574,7 @@ static void pointer(const struct ugevent *e)
     ptx = x;
     pty = y;
     if (moved && rtg) {
-        fb_pointer(ptx - ms.hotx, pty - ms.hoty);
+        fb_pointer(ptx - PHX, pty - PHY);
         if (!pend) {                    /* on the glass at the pass's next look (ptr_show), not at its end */
             pend = 1;
             pend_t = e->time;
@@ -1638,7 +1675,7 @@ static void kernel_events(void)
                 ptx = e->x;             /* (D61: the screen's own pixels) */
                 pty = e->y;
                 if (rtg)
-                    fb_pointer(ptx - ms.hotx, pty - ms.hoty);
+                    fb_pointer(ptx - PHX, pty - PHY);
                 hvs_show(1);
                 scr_focus(1);
                 break;
@@ -1859,6 +1896,26 @@ static int req(struct umsg *m)
                 win_focus(s2);
                 win_drag(s2, (a[2] == FP_TITLE ? DRAG_MOVE : DRAG_RESIZE) | style.drag, ptx, pty);
             }
+            return 0;
+        }
+        if (a[1] == WS_POINTER) {       /* D57 21.3: a guest window's own pointer picture */
+            if (w->kind != WK_GUEST)
+                return -EINVAL;
+            struct dpyptr q;
+            if (a[2]) {
+                int r = ptr_read(m, a[2], &q);
+                if (r < 0)
+                    return r;
+                if (!w->ptr && !(w->ptr = malloc(sizeof q)))
+                    return -ENOMEM;
+                memcpy(w->ptr, &q, sizeof q);
+            } else if (w->ptr) {
+                void *p = w->ptr;
+                w->ptr = 0;
+                ptr_update();
+                free(p);
+            }
+            ptr_update();
             return 0;
         }
         if (a[1] == WS_FLAGS) {
