@@ -564,7 +564,8 @@ def openmui_package(out, om, vnum, vstr):
              ("f", 0o644, 0, 0, os.path.join(om, "LICENSE"), "/usr/share/licenses/openmui"),
              ("f", 0o644, 0, 0, os.path.join(om, "LEGAL"), "/usr/share/licenses/openmui-legal")]
     make_package(out, "openmui", vnum, vstr, ents, deps=[("base", vnum), ("zine", vnum)],
-                 desc="OpenMUI %s, MUI for ZINE's guest mode (AROS Public License 1.1)" % ver)
+                 desc="OpenMUI %s, MUI for ZINE's guest mode (AROS Public License 1.1)" % ver,
+                 takes=("utils", "man"))      # as every package outside the base group: the split's rule (D22 8.4.4)
     return "openmui"
 
 

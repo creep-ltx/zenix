@@ -565,7 +565,8 @@ u32 g_OpenWindow(const u8 *nw) { return g_OpenWindowTagList(nw, 0); }
 
 /* an IntuiMessage: 52 bytes, then the runtime's mark, the window and the block's size (gx_imsg_reply knows its own by
  * them); IDCMP_IDCMPUPDATE's copy of a tag list after them in the same block */
-static int dbg = -1;                    /* $ZINE_GDEBUG: every desktop event said on the error output */
+static int dbg = -1;                    /* $ZINE_GDEBUG: every desktop event said on the error output (not when it is
+                                         * "quiet") */
 #define IM_MARK 0x47494D53u             /* "GIMS" */
 #define IM_OWN 12
 static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s32 my, const u32 *tags);
@@ -1225,8 +1226,10 @@ u32 gx_key_seen(u32 code, u32 qual, u8 *b)
 struct gw *gx_modal;                    /* a requester's window: the others get no input meanwhile (greq.c) */
 static void event(const struct dpyev *e)
 {
-    if (dbg < 0)
-        dbg = getenv("ZINE_GDEBUG") != 0;
+    if (dbg < 0) {                      /* (ZINE_GDEBUG=quiet: the guest's own lines, not every event and message) */
+        const char *d = getenv("ZINE_GDEBUG");
+        dbg = d && *d != 'q';
+    }
     if (dbg)
         dprintf(2, "zine: event %d win %d code %x qual %x arg %d at %d,%d\n", e->type, e->win, e->code, e->qual, e->arg,
                 e->x, e->y);
