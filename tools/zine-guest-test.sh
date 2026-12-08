@@ -28,6 +28,14 @@
 #     gadgets clicked, dragged and typed into; OpenMUI's tutorial programs (HelloZune's button pressed, its close
 #     gadget; Notify, HGroup, VGroup closed by Esc), MUImem from Aminet (freeware), a user's muimaster.library chosen
 #     first; true-size pictures
+#  d  the stock A1200 with 4 MB fast (step (d), 15.12): zine install and uninstall (hostile archives refused, a stale
+#     unpack folder removed), Lister from zdesk's Amiga menu with its ASL file requester, "Install" in the file view,
+#     a program from the Amiga menu that stops shown in zdesk's notice, gasl's checks and requesters (the font
+#     requester's pen, style and draw mode gadgets, the zoom gadget)
+#  g  the stock A1200 with 4 MB fast (17.10, 18): the openmui package by zpkg -U, gmui's list, pages, strings, the
+#     window's border scroller, iconify and the AppIcon's double-click, two MUI guests, the regions
+#  h  the stock A1200 with 4 MB fast (17.10, 18): OpenMUI's preferences editor, ToDo (its ghosted row arrows) and
+#     MUIMine (its mine field, a cell opened) from Aminet, gmui38's checks
 #  f  the 68060 with its FPU (memory protection on): two gfpu guests at once keep their own FP0 and FP7 across each
 #     other's switches (K3); ggad's start checks (the math libraries on the FPU, utility, timer.device)
 # usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f]   (default: all nine). ZENIX_SERIAL, ZENIX_OUT as the other tests.
@@ -370,8 +378,12 @@ EOS
     zwsetup
     cwsetup
     cat <<'EOS'
+send mkdir -p ~/.zine/default/Work/.inst-999/x; echo s > ~/.zine/default/Work/.inst-999/x/f; echo st-$((40+17))\r
+wait st-57 30
 send zine install /tests/aminet/arc/Calci.lha; echo i4-rc=$?-$((40+4))\r
 wait -44 120
+send ls -a ~/.zine/default/Work | grep -c inst; echo st-$((40+18))\r
+wait st-58 30
 send zine uninstall ../x; echo n1-rc=$?-$((40+5))\r
 wait -45 30
 send zine uninstall Nothing; echo n2-rc=$?-$((40+6))\r
@@ -417,6 +429,35 @@ EOS
     echo 'wait -51 60'
     echo 'send grep --color=never lister /tmp/z.log; echo zl-$((40+12))\r'
     echo 'wait zl-52 30'
+    # "Install" in the file view (18): Return on an Amiga archive asks, y runs zine install in a terminal window (its
+    # lines kept there until a key); Calci (uninstalled just before) is in the prefix again
+    echo 'send files -v /tests/aminet/arc > /tmp/fv.log 2>&1 & echo $! > /tmp/fvpid; echo fv-$((40+20))\r'
+    echo 'wait fv-60 30'
+    zf 'files: row' /tmp/fv.log 1 97
+    typed /Calci -r
+    zf 'files: row [0-9]*\*: *Calci' /tmp/fv.log 1 98
+    key 44 c4; zf 'say: Install Calci.lha for Amiga programs' /tmp/fv.log 1 99
+    typed y
+    echo 'send n=0; until ls ~/.zine/default/Work | grep -q Calci; do sleep 1; n=$((n+1)); [ $n -gt 60 ] && break; done; sleep 2; echo fi-$((40+21))\r'
+    echo 'wait fi-61 90'
+    echo 'shot fileinstall'
+    key 44 c4
+    echo 'send kill $(cat /tmp/fvpid); grep --color=never "start /bin/term" /tmp/fv.log; ls ~/.zine/default/Work; echo fi-$((40+22))\r'
+    echo 'wait fi-62 30'
+    # a program from the Amiga menu that stops (gmiss: a call guest mode lacks): its error in zdesk's notice (18),
+    # closed by Return
+    echo "send cp ~/.config/zdesk/amiga /tmp/amiga.bak; echo 'Stops = zine -g /tests/zine/gmiss' > ~/.config/zdesk/amiga; echo am-\$((40+14))\\r"
+    echo 'wait am-54 30'
+    zb '^zdesk: menu drawn' 80; key 66 40 c0 e6; zm '^zdesk: menu drawn' 81
+    zb 'highlight moved' 82; key 4d cd 4d cd 4d cd 4d cd 4d cd 4d cd; zm 'highlight moved' 83
+    zb 'sub-menu drawn' 84; key 4e ce; zm 'sub-menu drawn' 85
+    key 44 c4; zw 'zdesk: notice Stops' 1 86
+    echo 'send sleep 2; echo nt-$((40+15))\r'
+    echo 'wait nt-55 30'
+    echo 'shot notice'
+    key 44 c4
+    echo 'send sleep 2; cp /tmp/amiga.bak ~/.config/zdesk/amiga; grep -c notice /tmp/z.log; grep -c "gmiss called" /tmp/z.log; echo nt-$((40+16))\r'
+    echo 'wait nt-56 30'
     gasl_run
 }
 # gasl (15.12): its checks, then each requester answered from the keyboard, its menus opened and closed
@@ -438,6 +479,12 @@ gasl_run() {
     zf 'gasl: mode-req' /tmp/gs.log 1 86
     zf 'window [0-9]* shown' /tmp/gs.log 5 87
     key 44 c4
+    # the zoom gadget left of the depth gadget (gasl at 20,30, 400 x 110; its zoom box 200 x 40): there and back
+    zf 'gasl: zoom-gadget' /tmp/gs.log 1 94
+    at 402 35; zf 'gasl: zoomed' /tmp/gs.log 1 95
+    echo 'send sleep 1; echo zg-$((40+19))\r'; echo 'wait zg-59 30'
+    echo 'shot zoomed'
+    at 202 35; zf 'gasl: unzoomed' /tmp/gs.log 1 96
     zf 'gasl: menus' /tmp/gs.log 1 88
     echo 'shot gaslfont'
     zb '^zdesk: menu drawn' 89
@@ -569,6 +616,9 @@ mui_g() {
     key 4d cd 4d cd 4d cd; zf 'gmui: active' /tmp/gm.log 4 13      # (the cursor keys move the active line)
     echo 'shot gmuilist'
     at 210 64; zf 'gmui: page 1' /tmp/gm.log 1 14
+    # the window's bottom border scroller's right arrow (gmui's "border bottom 312 160 16 10": 352..367 x 190..199 on
+    # the screen) moves the virtual group (18: the arrows take their image's size, so they can be hit)
+    at 360 195; zf 'gmui: virt left [1-9]' /tmp/gm.log 1 15
     echo 'shot gmuivirt'
     at 310 64; zf 'gmui: page 2' /tmp/gm.log 1 17
     echo 'shot gmuistr'
@@ -579,13 +629,17 @@ mui_g() {
     at 295 50; zf '^rc=' /tmp/gm.log 1 25
     echo 'send grep -v "post\|event" /tmp/gm.log; echo gm-$((40+26))\r'
     echo 'wait gm-66 30'
-    # iconified by its button (a second gmui): the AppIcon window at the desktop's lower left (workbench.library); the
-    # double-click that brings it back is not checked (17.14), so this gmui is left running at the end
+    # iconified by its button (a second gmui): the AppIcon window at the desktop's lower left (workbench.library, its
+    # default icon from icon.library's GetDefDiskObject); a double-click on it brings the program back (18), then Quit
     echo 'send sh /tmp/zq g2 -g /tests/aminet/gmui/gmui &\r'
     zf 'window [0-9]* shown\|^rc=' /tmp/g2.log 1 27
     at 100 48; zf 'gmui: iconified 1' /tmp/g2.log 1 21
     zf 'window [0-9]* shown' /tmp/g2.log 2 22
     echo 'shot appicon'
+    at 54 236 "0,0,1 0,0,0 0,0,1 0,0,0"; zf 'gmui: iconified 0' /tmp/g2.log 1 23
+    zf 'window [0-9]* shown' /tmp/g2.log 3 24
+    echo 'shot uniconified'
+    at 295 50; zf '^rc=' /tmp/g2.log 1 28
     echo 'send cat /tmp/g2.log; echo g2-$((40+30))\r'
     echo 'wait g2-70 30'
 }
@@ -635,6 +689,12 @@ mui_h() {
     echo 'send sleep 3; echo mi-$((40+16))\r'
     echo 'wait mi-56 30'
     echo 'shot muimine'
+    # its mine field (MUIMine at 233,31, 174 x 193: the field's 8 x 8 cells of 16 below the counters): a cell opened by
+    # a click in its middle (18: the field window opens since PROGDIR:Images finds its "images" folder)
+    at 318 150 "0,0,1 0,0,0 120,-100,0"     # (the pointer off the field again for the picture)
+    echo 'send sleep 3; echo mi-$((40+19))\r'
+    echo 'wait mi-59 30'
+    echo 'shot mmcell'
     key 45 c5; zf '^rc=' /tmp/mi.log 1 17
     echo 'send grep -v post /tmp/mi.log | grep -v event; echo mi-$((40+18))\r'
     echo 'wait mi-58 30'
@@ -734,6 +794,16 @@ d_checks() {    # $1 the part
     has '^gasl: mode [0-9a-f]* 640 256 [34]$'; check "$1: the ASL screen mode requester (the desktop's mode)" $?
     has '^gasl: verify 1$' && has '^gasl: menunull ffff$'
     check "$1: MENUVERIFY before the menus show, MENUNULL when they close without a pick" $?
+    [ "$(grep -a -B2 '^nt-56' "$L" | grep -ac '^1$')" = 2 ] && [ -f "$OUT/d/d-notice.png" ]
+    check "$1: a program from the Amiga menu that stops: its error shown in zdesk's notice (and passed on to zdesk's output), closed by Return" $?
+    has 'zine: install: an unpack folder left by an earlier install removed (.inst-999)' && grep -a -B2 '^st-58' "$L" | grep -aq '^0$'
+    check "$1: a stale unpack folder (a crashed install's) removed by the next install" $?
+    has '^gasl: zoomed 1$' && has '^gasl: unzoomed 1$'
+    check "$1: the zoom gadget in the title bar (WA_Zoom): to the zoom box and back (ZipWindow, CHANGEWINDOW)" $?
+    has '^gasl: fontopts 2 3 0 2$'
+    check "$1: the ASL font requester's pen, style and draw mode gadgets: the given choices answered (fo_FrontPen, fo_BackPen, fo_DrawMode, ta_Style)" $?
+    has 'files: start /bin/term -H -e /bin/zine install /tests/aminet/arc/Calci.lha' && grep -a -B4 '^fi-62' "$L" | grep -aq '^Calci'
+    check "$1: Install in the file view: Return on an Amiga archive, y: zine install in a terminal window (Calci in the prefix again)" $?
     has '^gasl: end$'; check "$1: gasl ends" $?
     has '^dt-rc=5-55'; check "$1: a program that detaches: zine ends at once with the main task's status (5)" $?
 }
@@ -787,6 +857,10 @@ g_checks() {    # $1 the part
     check "$1: a digits-only string (MUIA_String_Accept) refusing a letter" $?
     has '^gmui: iconified 1$' && has 'zine: gmui: workbench.library [0-9.]* loaded' && has 'zine: gmui: window [0-9]* at 34,2[0-9]* size'
     check "$1: iconified by MUI: workbench.library's AppIcon, a small window at the desktop's lower left" $?
+    has '^gmui: iconified 0$' && grep -a -B3 '^g2-70' "$L" | grep -aq '^rc=0'
+    check "$1: the AppIcon's double-click brings the MUI program back (its AppMessage), then its Quit" $?
+    has '^gmui: virt left [1-9]'
+    check "$1: the window's border scroller's arrow moves MUI's virtual group (MUIA_Virtgroup_Left)" $?
     grep -a -B6 '^gm-66' "$L" | grep -aq '^rc=0' && has '^gmui: quit 1$' && has '^gmui: end 0$'
     check "$1: gmui ended by its Quit button (status 0)" $?
     has 'zine: gmui: regions: at most [0-9]* of 15'; check "$1: the regions gmui held (ZINE_GDEBUG)" $?
@@ -805,9 +879,9 @@ h_checks() {    # $1 the part
     check "$1: ToDo (Aminet, public domain) shown, ended by its menu's Quit (Amiga+Q)" $?
     grep -a -B12 '^td-54' "$L" | grep -aqi 'buymilk'
     check "$1: ToDo: a task typed into its string gadget and added (its list, its file PROGDIR:ToDo.db)" $?
-    has 'zine: MUIMine: window [0-9]* shown' && grep -a -B12 '^mi-58' "$L" | grep -aq '^rc=0'
-    has 'zine: MUIMine: datatypes.library [0-9.]* loaded'
-    check "$1: MUIMine (Aminet, freeware) starts (its images through datatypes.library), closed by Esc (its own requester: its mine field window does not open yet, docs/d57-zine-guest.md 17.14)" $?
+    has 'zine: MUIMine: window [0-9]* at [0-9]*,[0-9]* size 174 x 193' && grep -a -B12 '^mi-58' "$L" | grep -aq '^rc=0' &&
+        has 'zine: MUIMine: datatypes.library [0-9.]* loaded'
+    check "$1: MUIMine (Aminet, freeware): its mine field window (its images through datatypes.library, PROGDIR:Images found without case), closed by Esc" $?
 }
 
 ggad_checks() {    # $1 the part
@@ -958,11 +1032,11 @@ EOS
         # screenshot taken at a serial mark may show an older picture
         SHOT_LIMIT=1500 RUN_LIMIT=1800 run d fsuae/a1200-020-fast.fs-uae "$OUT/d.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
         d_checks d
-        for s in amenu asl asltyped listed aslfile aslfont gaslfont; do
+        for s in amenu asl asltyped listed fileinstall notice aslfile aslfont zoomed gaslfont; do
             [ -f "$OUT/d/d-$s.png" ] || { echo "FAIL d: no screenshot $s"; pass=0; }
         done
         python3 tools/colour-test.py columns "$OUT/d/d-columns.png" > "$OUT/geomd"
-        for s in amenu asl listed aslfile aslfont gaslfont; do     # true-size pictures for the partner
+        for s in amenu asl listed fileinstall notice aslfile aslfont zoomed gaslfont; do     # true-size pictures for the partner
             python3 tools/dpy-test.py truesize "$OUT/d/d-$s.png" "$OUT/geomd" "$OUT/d/true-$s.png" >/dev/null
         done
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
@@ -993,7 +1067,7 @@ EOS
         SHOT_LIMIT=2400 RUN_LIMIT=2700 run g fsuae/a1200-020-fast.fs-uae "$OUT/g.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
         g_checks g
         python3 tools/colour-test.py columns "$OUT/g/d-columns.png" > "$OUT/geomg"
-        for s in hzpkg gmui twomui gmuilist gmuivirt gmuistr gmuityped appicon; do
+        for s in hzpkg gmui twomui gmuilist gmuivirt gmuistr gmuityped appicon uniconified; do
             [ -f "$OUT/g/d-$s.png" ] || { echo "FAIL g: no screenshot $s"; pass=0; continue; }
             python3 tools/dpy-test.py truesize "$OUT/g/d-$s.png" "$OUT/geomg" "$OUT/g/true-$s.png" >/dev/null
         done
@@ -1004,10 +1078,16 @@ EOS
         SHOT_LIMIT=1500 RUN_LIMIT=1800 run h fsuae/a1200-020-fast.fs-uae "$OUT/h.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
         h_checks h
         python3 tools/colour-test.py columns "$OUT/h/d-columns.png" > "$OUT/geomh"
-        for s in OpenMUI-Prefs todo todoadded tododone muimine; do
+        for s in OpenMUI-Prefs todo todoadded tododone muimine mmcell; do
             [ -f "$OUT/h/d-$s.png" ] || { echo "FAIL h: no screenshot $s"; pass=0; continue; }
             python3 tools/dpy-test.py truesize "$OUT/h/d-$s.png" "$OUT/geomh" "$OUT/h/true-$s.png" >/dev/null
         done
+        # ToDo's row arrows (its one task: both disabled), at 382..405 x 86..93: MUI's ghost pattern (SetAfPt in
+        # RectFill, 18) leaves the button's background showing; drawn solid they were black boxes
+        python3 tools/dpy-test.py colours "$OUT/h/d-todoadded.png" "$OUT/geomh" 382,86,22,8 30 BBC
+        check "h: ToDo's disabled row arrows ghosted by MUI's area pattern (not black boxes)" $?
+        python3 tools/dpy-test.py differ "$OUT/h/d-muimine.png" "$OUT/h/d-mmcell.png" "$OUT/geomh" 256,96,124,110
+        check "h: MUIMine: a click on its mine field opens cells (its custom class's drawing from the image's bitmap)" $?
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
         ;;
     f)

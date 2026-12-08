@@ -107,6 +107,21 @@ int main(int argc, char **argv)
             get(o[i], MUIA_LeftEdge, &x), get(o[i], MUIA_TopEdge, &y), get(o[i], MUIA_Width, &w), get(o[i], MUIA_Height, &h);
             printf("gmui: box %s %ld %ld %ld %ld\n", n[i], x, y, w, h);
         }
+        {   /* the window's border gadgets (the border scrollers' prop and arrows: GACT_RIGHTBORDER, BOTTOMBORDER),
+             * where Intuition has them, for the test's clicks on them */
+            struct Window *w = 0;
+            struct Gadget *g;
+            get(win, MUIA_Window_Window, &w);
+            for (g = w ? w->FirstGadget : 0; g; g = g->NextGadget)
+                if (g->Activation & (GACT_RIGHTBORDER | GACT_BOTTOMBORDER)) {
+                    WORD x = g->LeftEdge + (g->Flags & GFLG_RELRIGHT ? w->Width - 1 : 0);
+                    WORD y = g->TopEdge + (g->Flags & GFLG_RELBOTTOM ? w->Height - 1 : 0);
+                    WORD gw = g->Width + (g->Flags & GFLG_RELWIDTH ? w->Width : 0);
+                    WORD gh = g->Height + (g->Flags & GFLG_RELHEIGHT ? w->Height : 0);
+                    printf("gmui: border %s %d %d %d %d\n", g->Activation & GACT_RIGHTBORDER ? "right" : "bottom",
+                           x, y, gw, gh);
+                }
+        }
         fflush(stdout);
     }
     while ((id = DoMethod(app, MUIM_Application_NewInput, &sigs)) != MUIV_Application_ReturnID_Quit) {
@@ -129,6 +144,16 @@ int main(int argc, char **argv)
         }
         if (id == MUIV_Application_ReturnID_Quit)
             break;
+        {   /* the virtual group's place, said when it moved (the window's border scrollers move it through their
+             * MUI prop objects without a notification on MUIA_Virtgroup_Left/Top) */
+            static LONG ol, ot;
+            LONG l = 0, t = 0;
+            get(virt, MUIA_Virtgroup_Left, &l), get(virt, MUIA_Virtgroup_Top, &t);
+            if (l != ol)
+                say("virt left %ld", l), ol = l;
+            if (t != ot)
+                say("virt top %ld", t), ot = t;
+        }
         if (sigs && ((sigs = Wait(sigs | SIGBREAKF_CTRL_C)) & SIGBREAKF_CTRL_C)) {
             say("ctrl-c %ld", 1);
             break;

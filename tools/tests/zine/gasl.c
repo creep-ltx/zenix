@@ -235,13 +235,17 @@ int gmain(void)
     else
         pr("gasl: cancel\n", 0, 0, 0, 0);
     C(Asl, -54, _r[A0] = (u32)fr);
-    u32 ot[] = { ASL_TB + 10, (u32)"ztest.font", ASL_TB + 11, 11, ASL_TB + 2, (u32)win, 0 };
+    /* (18) with the pen, style and draw mode gadgets (FOF_DOFRONTPEN | DOBACKPEN | DOSTYLE | DODRAWMODE): front pen 2,
+     * back pen 3, bold, JAM1 given, answered back as chosen when the user changes nothing */
+    u32 ot[] = { ASL_TB + 10, (u32)"ztest.font", ASL_TB + 11, 11, ASL_TB + 2, (u32)win, ASL_TB + 20, 0x0F,
+                 ASL_TB + 14, 2, ASL_TB + 15, 3, ASL_TB + 12, 2, ASL_TB + 59, 0, 0 };
     u8 *fo = (u8 *)C(Asl, -48, _r[D0] = 1, _r[A0] = (u32)ot);
     pr("gasl: font-req\n", 0, 0, 0, 0);
     if (fo && C(Asl, -60, _r[A0] = (u32)fo, _r[A1] = 0)) {
         const char *fn = (const char *)*(u32 *)(fo + 8);
         u32 sz = *(u16 *)(fo + 12);
         pr("gasl: font %s %ld\n", (u32)fn, sz, 0, 0);
+        pr("gasl: fontopts %ld %ld %ld %ld\n", fo[16], fo[17], fo[18], fo[8 + 6]);   /* pens, mode, ta_Style */
         Df = lib("diskfont.library");
         char nb[48];
         u32 k = slen(fn);
@@ -272,6 +276,12 @@ int gmain(void)
         pr("gasl: mode BAD\n", 0, 0, 0, 0);
     C(Asl, -54, _r[A0] = (u32)sm);
     /* its menus opened and closed without a pick: MENUVERIFY, then MENUPICK with MENUNULL */
+    /* the zoom gadget in the title bar (WA_Zoom, 18): clicked by the test, to the zoom box and back */
+    pr("gasl: zoom-gadget\n", 0, 0, 0, 0);
+    int g1 = zip_to(200, 40);
+    pr("gasl: zoomed %ld\n", g1, 0, 0, 0);
+    int g2 = zip_to(400, 110);
+    pr("gasl: unzoomed %ld\n", g2, 0, 0, 0);
     pr("gasl: menus\n", 0, 0, 0, 0);
     u32 code = 0;
     if (wait_msg(0x2000u, &code))
