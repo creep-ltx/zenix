@@ -43,6 +43,12 @@ struct scrn {
     u16 (*colat)[2];                    /* each instruction's colour words (hi, lo; 0: not a colour) */
     u16 *cidx;                          /* the CO_COLOURs' instruction indexes, in order (SS_COLOURS' fast path) */
     int ncidx;
+    u32 *owed[2];                       /* D69 17 (a checked grab): the colours (bit k: CO_COLOUR cidx[k]) each buffer
+                                         * still lacks: SS_COLOURS writes the back buffer at once, the front by the
+                                         * next tick (owe_due) unless a flip comes first; a flip pays what the buffer
+                                         * it shows still lacks before it shows it */
+    u16 nowed[2];
+    u32 owed_t;                         /* the tick of the front's first debt */
     u16 palat[256][2];
 };
 static struct scrn *scrs[NSCR];         /* allocated while open: no memory taken for screens never opened */
@@ -104,8 +110,14 @@ static u16 con0(const struct scrn *s)
     u16 v = (u16)(0x0200 | (s->hires ? 0x8000 : 0) | (s->flags & DPYSF_HAM ? 0x0800 : 0) | (s->slace ? 4 : 0));
     return s->depth == 8 ? (u16)(v | 0x0010) : (u16)(v | (u16)(s->depth << 12));
 }
-static u16 rgb12(u32 c) { return (u16)((c >> 12 & 0xF00) | (c >> 8 & 0x0F0) | (c >> 4 & 0x00F)); }
-static u16 rgblo(u32 c) { return (u16)((c >> 8 & 0xF00) | (c >> 4 & 0x0F0) | (c & 0x00F)); }
+static inline __attribute__((always_inline)) u16 rgb12(u32 c)
+{
+    return (u16)((c >> 12 & 0xF00) | (c >> 8 & 0x0F0) | (c >> 4 & 0x00F));
+}
+static inline __attribute__((always_inline)) u16 rgblo(u32 c)
+{
+    return (u16)((c >> 8 & 0xF00) | (c >> 4 & 0x0F0) | (c & 0x00F));
+}
 /* the hardware modulo for a client's modulo m (interlaced: each field passes over the other's line) */
 static s32 hwmod(const struct scrn *s, s32 m) { return s->slace ? s->fetch + 2 * m : m; }
 static int hold_ok(s32 v) { return v >= -32768 && v <= 32767; }
@@ -429,6 +441,87 @@ static void build_all(struct scrn *s, int b)
     if (s->slace)
         build(s, b, 1, 0);
     s->bgen[b] = s->gen;
+    if (s->nowed[b]) {                  /* (D69 17: every colour of the list written) */
+        memset(s->owed[b], 0, ((u32)s->ncop + 31) / 32 * 4);
+        s->nowed[b] = 0;
+    }
+}
+/* D69 17: the colours buffer b lacks, written (its shadow and COPA_POKE: the changed words alone) */
+#define NPOKE 512                       /* (a frame of zintro's colours, ~140 words, in one call) */
+static struct { u32 n; struct { u32 dst; u16 val, pad; } p[NPOKE]; } pk __attribute__((aligned(4)));
+                                        /* (struct ucoppoke's form; its longs on longs) */
+static int pk_bad;                      /* a refused poke: the ranges are written instead (never: the words are
+                                         * colours' data words) */
+static void pk_send(void)
+{
+    if (pk.n && !pk_bad && sys_concopper(gfd, COPA_POKE, (u32)&pk) < 0) {
+        pk_bad = 1;
+        dprintf(2, "displayd: the kernel refused a screen's colours (%s)\n", zwhy("refused"));
+    }
+    pk.n = 0;
+}
+/* a buffer's lists and their shadows, once a request (its fields) */
+struct pkb { u16 *l[2], *sh[2]; int nf; u16 clo, chi; };
+static void pk_buf(struct scrn *s, int b, struct pkb *q)
+{
+    q->nf = s->slace + 1;
+    for (int f = 0; f < q->nf; f++)
+        q->sh[f] = SH(q->l[f] = s->buf[b][f]);
+    q->clo = 0xFFFF;
+    q->chi = 0;
+}
+/* colour cidx[k]'s words into the buffer's lists (shadow, and the poke queue); q->clo, q->chi: the words' span */
+static void pk_colour(const struct scrn *s, struct pkb *q, int k)
+{
+    const struct dpycop *o = &s->list[s->cidx[k]];
+    u32 c = (u32)o->b << 16 | o->c;
+    const u16 *at = s->colat[s->cidx[k]];
+    u16 a0 = at[0], a1 = at[1], hi = rgb12(c), lo = rgblo(c);
+    for (int f = 0; f < q->nf; f++) {
+        u16 *sh = q->sh[f];
+        if (pk.n + 2 > NPOKE)
+            pk_send();
+        if (sh[a0] != hi) {             /* (a word the list holds already is not sent: often one of AGA's halves) */
+            sh[a0] = hi;
+            pk.p[pk.n].dst = (u32)(q->l[f] + a0);
+            pk.p[pk.n++].val = hi;
+        }
+        if (a1 && sh[a1] != lo) {
+            sh[a1] = lo;
+            pk.p[pk.n].dst = (u32)(q->l[f] + a1);
+            pk.p[pk.n++].val = lo;
+        }
+    }
+    u16 e = a1 > a0 ? a1 : a0;
+    if (a0 < q->clo) q->clo = a0;
+    if (e > q->chi) q->chi = e;
+}
+/* what buffer b lacks into the poke queue */
+static void owe_queue(struct scrn *s, int b, struct pkb *q)
+{
+    if (!s->nowed[b])
+        return;
+    for (int w = 0; w < (s->ncidx + 31) / 32; w++)
+        for (u32 m = s->owed[b][w]; m; m &= m - 1)
+            pk_colour(s, q, w * 32 + __builtin_ctz(m));
+    memset(s->owed[b], 0, ((u32)s->ncop + 31) / 32 * 4);
+    s->nowed[b] = 0;
+}
+static void pk_done(struct pkb *q)       /* the queue sent; a refused poke: the ranges from the shadows instead */
+{
+    pk_send();
+    if (pk_bad && q->clo <= q->chi)
+        for (int f = 0; f < q->nf; f++)
+            cdirty(q->l[f] + q->clo, (u32)(q->chi - q->clo + 1));
+}
+static void owe_pay(struct scrn *s, int b)
+{
+    if (!s->nowed[b])
+        return;
+    struct pkb q;
+    pk_buf(s, b, &q);
+    owe_queue(s, b, &q);
+    pk_done(&q);
 }
 /* a buffer's pointers for the offset off now (its shape the current one) */
 static void points(struct scrn *s, int b)
@@ -458,8 +551,10 @@ static void flip(struct scrn *s)
     int b = s->cur ^ 1;
     if (s->bgen[b] != s->gen)
         build_all(s, b);
-    else
+    else {
         points(s, b);
+        owe_pay(s, b);                  /* (D69 17: its colours in place before it is shown) */
+    }
     if (s->slot == front)
         show_buf(s, b);
     cw_flush();
@@ -626,8 +721,9 @@ static int scr_make(struct umsg *m, struct scrn *s, const struct dpyscr *qp, int
     u32 lw = chk_chips ? (2 * room + 3) & ~3u : 2 * room;    /* a list's words (D69: each starts at a multiple of 8) */
     u32 lists = 2 * (1 + (u32)slace) * lw * 2, nl = q.ncop, rec = (sizeof *s + 7) & ~7u;
     u32 inl = chk_chips ? 0 : lists;    /* (D69: with a checked grab the lists are an arena of the kernel's) */
+    u32 ow = chk_chips ? (nl + 31) / 32 * 4 : 0;   /* (D69 17: each buffer's debts, a bit a colour) */
     u32 bytes = rec + inl + 2 * nl * (u32)sizeof(struct dpycop) + (q.depth + nl) * (u32)sizeof(struct ptr) +
-                (nl + 1) * 4 + (((nl + 1) * 2 + 7) & ~7u);
+                (nl + 1) * 4 + (((nl + 1) * 2 + 7) & ~7u) + 2 * ow;
     u8 *mem = 0;
     u16 *ar = 0;
     if (chip_lists + bytes + lists - inl > SCR_BUDGET || (chk_chips && !(ar = cop_new(lists))) ||
@@ -667,7 +763,11 @@ static int scr_make(struct umsg *m, struct scrn *s, const struct dpyscr *qp, int
     s->spare = (struct dpycop *)p; p += nl * sizeof(struct dpycop);
     s->ptrs = (struct ptr *)p; p += (q.depth + nl) * sizeof(struct ptr);
     s->colat = (u16 (*)[2])p; p += (nl + 1) * 4;
-    s->cidx = (u16 *)p;
+    s->cidx = (u16 *)p; p += ((nl + 1) * 2 + 7) & ~7u;
+    s->owed[0] = (u32 *)p;
+    s->owed[1] = (u32 *)(p + ow);
+    memset(p, 0, 2 * ow);
+    s->nowed[0] = s->nowed[1] = 0;
     memcpy(mem, s, sizeof *s);          /* the record into its region */
     *out = (struct scrn *)mem;
     return 0;
@@ -742,55 +842,75 @@ static int scr_set(struct umsg *m, struct scrn *s)
         u32 have = (u32)(s->ncidx - k0), set = n < have ? n : have;
         const u32 *v = (const u32 *)a[2];
         int live[2] = { s->bgen[0] == s->gen, s->bgen[1] == s->gen };
-        u16 *sh[2][2], clo = 0xFFFF, chi = 0;   /* (D69: the shadows written, one range a list sent) */
-        for (int b = 0; b < 2; b++)
-            for (int f = 0; f < 2; f++)
-                sh[b][f] = SH(s->buf[b][f]);
-        static struct { u32 n; struct { u32 dst; u16 val, pad; } p[128]; } pk;    /* (D69 9: with a checked grab
-                                         * the changed words alone, COPA_POKE, 128 a call: struct ucoppoke's form) */
-        int bad = 0;
-        pk.n = 0;
-        if (chk_chips)
+        if (chk_chips && !pk_bad) {     /* D69 17: the back buffer's words at once (COPA_POKE), the front's owed */
+            int bk = s->cur ^ 1, fr = s->cur;
+            struct pkb q;
+            pk_buf(s, bk, &q);
             cw_flush();                 /* (what was written before goes first) */
-        for (u32 k = 0; k < set; k++) {
-            u32 c = v[k] & 0xFFFFFF;
-            struct dpycop *o = &s->list[s->cidx[k0 + (int)k]];
-            if (((u32)o->b << 16 | o->c) == c)
-                continue;               /* (a colour a line: most lines keep theirs) */
-            o->b = (u16)(c >> 16);
-            o->c = (u16)c;
-            const u16 *at = s->colat[s->cidx[k0 + (int)k]];
-            u16 hi = rgb12(c), lo = rgblo(c);
-            for (int b = 0; b < 2; b++)
-                if (live[b])
-                    for (int f = 0; f <= s->slace; f++) {
-                        sh[b][f][at[0]] = hi;
-                        if (at[1]) sh[b][f][at[1]] = lo;
-                        if (chk_chips && !bad) {
-                            if (pk.n + 2 > 128) {
-                                bad = sys_concopper(gfd, COPA_POKE, (u32)&pk) < 0;
-                                pk.n = 0;
-                            }
-                            pk.p[pk.n].dst = (u32)(s->buf[b][f] + at[0]);
-                            pk.p[pk.n++].val = hi;
-                            if (at[1]) {
-                                pk.p[pk.n].dst = (u32)(s->buf[b][f] + at[1]);
-                                pk.p[pk.n++].val = lo;
-                            }
-                        }
+            for (u32 k = 0; k < set; k++) {
+                u32 c = v[k] & 0xFFFFFF;
+                int ki = k0 + (int)k;
+                struct dpycop *o = &s->list[s->cidx[ki]];
+                if (((u32)o->b << 16 | o->c) == c)
+                    continue;           /* (a colour a line: most lines keep theirs) */
+                o->b = (u16)(c >> 16);
+                o->c = (u16)c;
+                u32 bit = 1u << (ki & 31);
+                if (live[bk]) {
+                    pk_colour(s, &q, ki);
+                    if (s->owed[bk][ki >> 5] & bit) {
+                        s->owed[bk][ki >> 5] &= ~bit;
+                        s->nowed[bk]--;
                     }
-            u16 e = at[1] > at[0] ? at[1] : at[0];
-            if (at[0] < clo) clo = at[0];
-            if (e > chi) chi = e;
-        }
-        if (chk_chips && !bad && pk.n)
-            bad = sys_concopper(gfd, COPA_POKE, (u32)&pk) < 0;
-        if (clo <= chi && (!chk_chips || bad))  /* (no checked grab, or a refused poke: the ranges written) */
+                }
+                if (live[fr] && !(s->owed[fr][ki >> 5] & bit)) {
+                    if (!s->nowed[fr])
+                        s->owed_t = pass_ticks;
+                    s->owed[fr][ki >> 5] |= bit;
+                    s->nowed[fr]++;
+                }
+            }
+            if (live[bk])
+                owe_queue(s, bk, &q);   /* (and what it lacked from before: in the same call, so a flip after
+                                         * this pays nothing) */
+            pk_done(&q);
+            if (pk_bad)
+                owe_pay(s, fr);
+        } else {                        /* (the chips our own, or a refused poke: both buffers, in place) */
+            u16 clo = 0xFFFF, chi = 0;
             for (int b = 0; b < 2; b++)
-                if (live[b])
-                    for (int f = 0; f <= s->slace; f++)
-                        cdirty(s->buf[b][f] + clo, (u32)(chi - clo + 1));
-        cw_flush();
+                if (chk_chips && live[b])
+                    owe_pay(s, b);      /* (a refused poke: what they lacked, as ranges) */
+            u16 *sh[2][2];
+            for (int b = 0; b < 2; b++)
+                for (int f = 0; f < 2; f++)
+                    sh[b][f] = SH(s->buf[b][f]);
+            for (u32 k = 0; k < set; k++) {
+                u32 c = v[k] & 0xFFFFFF;
+                struct dpycop *o = &s->list[s->cidx[k0 + (int)k]];
+                if (((u32)o->b << 16 | o->c) == c)
+                    continue;
+                o->b = (u16)(c >> 16);
+                o->c = (u16)c;
+                const u16 *at = s->colat[s->cidx[k0 + (int)k]];
+                u16 hi = rgb12(c), lo = rgblo(c);
+                for (int b = 0; b < 2; b++)
+                    if (live[b])
+                        for (int f = 0; f <= s->slace; f++) {
+                            sh[b][f][at[0]] = hi;
+                            if (at[1]) sh[b][f][at[1]] = lo;
+                        }
+                u16 e = at[1] > at[0] ? at[1] : at[0];
+                if (at[0] < clo) clo = at[0];
+                if (e > chi) chi = e;
+            }
+            if (clo <= chi)             /* (with a checked grab: the ranges written from the shadows) */
+                for (int b = 0; b < 2; b++)
+                    if (live[b])
+                        for (int f = 0; f <= s->slace; f++)
+                            cdirty(s->buf[b][f] + clo, (u32)(chi - clo + 1));
+            cw_flush();
+        }
         if (set < n) {                  /* fewer colours in the list than given: those found are set */
             a[3] = set;
             return -EINVAL;
@@ -801,6 +921,29 @@ static int scr_set(struct umsg *m, struct scrn *s)
     return -EINVAL;
 }
 
+/* D69 17: a screen's front buffer owes colours (SS_COLOURS wrote the back one): the main loop's wait ends by then */
+int scr_owing(void)
+{
+    for (int i = 0; i < NSCR; i++)
+        if (scrs[i] && scrs[i]->nowed[scrs[i]->cur])
+            return 1;
+    return 0;
+}
+/* ... and pays them once two ticks have passed since the first (no flip came, which would have made it the back) */
+void scr_owe_due(void)
+{
+    for (int i = 0; i < NSCR; i++) {
+        struct scrn *s = scrs[i];
+        if (!s || !s->nowed[s->cur])
+            continue;
+        if (s->bgen[s->cur] != s->gen) {        /* (not of the current shape: its flip rebuilds it) */
+            memset(s->owed[s->cur], 0, ((u32)s->ncop + 31) / 32 * 4);
+            s->nowed[s->cur] = 0;
+        } else if (pass_ticks - s->owed_t >= 2)     /* (the pass's tick: a pass woken by the wait's end
+                                                     * reads a tick at least two on) */
+            owe_pay(s, s->cur);
+    }
+}
 int scr_req(struct umsg *m, int cl)
 {
     if (m->type == DPY_SCREEN)

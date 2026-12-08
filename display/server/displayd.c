@@ -2310,6 +2310,7 @@ static int req(struct umsg *m)
     return -ENOSYS;
 }
 
+u32 pass_ticks;
 int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++)
@@ -2325,13 +2326,18 @@ int main(int argc, char **argv)
     for (;;) {
         struct pollfd p[2] = { { port, POLLPORT | POLLIN, 0 }, { gfd, POLLIN, 0 } };
         blit_flush();                   /* (D69: nothing of the last pass left unsent while we sleep) */
+#ifndef NO_SCREEN
+        sys_evwait(p, gfd >= 0 ? 2 : 1, scr_owing() ? 2 : 50);    /* (D69 17: a front buffer's colours by then) */
+#else
         sys_evwait(p, gfd >= 0 ? 2 : 1, 50);
+#endif
         if (gfd >= 0)
             kernel_events();
         if (rtg)
             ptr_show(0);                /* D61: a card's pointer on the glass before the requests are served */
         struct umsg *m;
         u32 kt = sys_ticks();
+        pass_ticks = kt;                /* (D69 17: the pass's tick, for the screens' colour debts) */
         while ((m = sys_recv(port, 0)) && (int)m != -1) {
             int r = req(m);
             sys_reply(m, r);
@@ -2341,6 +2347,9 @@ int main(int argc, char **argv)
                 ptr_show(0);
             }
         }
+#ifndef NO_SCREEN
+        scr_owe_due();
+#endif
         /* a whole drag (D38 6.3): one move a pass, to where the mouse is by then; what changed shown at once, timed
          * to the beam - unless a program still has to draw a part the move uncovered (then the next pass) */
         if (expose_wait && (!shadowing || (u32)(sys_hrtime() - expose_t) >= 42000u))

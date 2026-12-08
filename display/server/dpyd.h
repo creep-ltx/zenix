@@ -203,6 +203,9 @@ int scr_req(struct umsg *m, int cl);    /* DPY_SCREEN, DPY_SCR_SET, DPY_SCR_CLOS
 void scr_drop(int cl);
 void scr_gone(u32 base);        /* GEV_GONE */
 int scr_shown(void);            /* a screen is in front */
+int scr_owing(void);            /* D69 17: a screen's front buffer owes colours (the main loop wakes within 2 ticks) */
+void scr_owe_due(void);         /* ... paid when due */
+extern u32 pass_ticks;          /* the main loop's pass began at this tick (sys_ticks) */
 void scr_focus(int in);         /* the console shown again (1), switched away (0) */
 int scr_key(const struct ugevent *e);   /* 1: taken (Left Amiga+N, a screen in front) */
 int scr_pointer(const struct ugevent *e, u16 old, u16 now, int moved);
