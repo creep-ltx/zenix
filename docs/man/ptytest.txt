@@ -40,6 +40,12 @@ DESCRIPTION
              another user cannot open root's pty until TTYC_OWNER gives it;
              a user may open a pty of its own but not set its owner; a
              console's size cannot be set
+    mode, mode-refused
+             TTYC_MODE sets a slave this process holds (not its
+             controlling tty) raw: three bytes without a newline readable,
+             no echo, ^C a byte with TTY_NOSIG, the old mode answered; set
+             cooked again, half a line is not readable; other bits, the
+             master and a console are refused (EINVAL)
     no-reuse, reuse
              a hung-up pty that a living process still names is not given
              out again; it is once that process has ended

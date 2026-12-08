@@ -745,6 +745,15 @@ long tty_ctl(struct file *f, u32 op, u32 arg)
             return t == dead ? -EIO : -EINVAL;
         t->ouid = (u16)arg;
         return 0;
+    case TTYC_MODE: {                   /* D57 19.2: a pty's slave by its descriptor (the guest's console windows) */
+        if (f->type != FT_TTY || !is_pty(i) || (arg & ~(u32)(TTY_RAW | TTY_NOSIG)))
+            return -EINVAL;                 /* a master, a console (SYS_ttymode, one's own), other bits */
+        if (t == dead || t->hup)
+            return -EIO;
+        int old = t->mode;
+        tty_setmode(i, (int)arg, current->pid);     /* (the same rules: type-ahead kept, cooked again at the end) */
+        return old;
+    }
     case TTYC_SCTTY: {
         if (arg || f->type != FT_TTY)
             return -EINVAL;

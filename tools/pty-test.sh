@@ -11,7 +11,7 @@ OUT=${ZENIX_OUT:-/tmp/zenix-pty}; mkdir -p $OUT
 tools/run-test.sh fsuae/a1200-020-fast.fs-uae 150 tools/tests/pty-test.txt 2>&1 | sed 's/\x1b\[[0-9;:]*[mK]//g' | tr -d '\r' > $OUT/run.log
 pass=1
 for t in open ptsname master-ino slave-ino isatty default-size second freed no-such-slave master-eio master-write-eio hung-up-slave \
-         onlcr echo cooked erase size winch raw intr hangup owner-refused owner-set owner-user console-size no-reuse reuse \
+         onlcr echo cooked erase size winch raw intr hangup owner-refused owner-set owner-user console-size mode mode-refused no-reuse reuse \
          sh-echo sh-ls sh-hup; do
     l=$(grep -a "^ptytest $t: " $OUT/run.log | head -1)
     case "$l" in *": PASS"*) echo "PASS ${l#ptytest }" ;; *) echo "FAIL ptytest $t: ${l:-no result}"; pass=0 ;; esac

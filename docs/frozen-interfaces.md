@@ -83,6 +83,11 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   the reviews, `openpty` opens both first), its write -EIO when no slave is open and no living process names the pty
   (no wait for a reader that will not come), its `poll` POLLOUT only when a printable byte fits; the hang-up's SIGHUP then SIGCONT, a hung-up slave's read 0 and write -EIO;
   LF written to a slave reaching the master as CR LF; libz's and the C library's `ioctl` numbers (Linux's).
+- **D57 19.2 (a pty's mode by its descriptor, branch d57-steph, 2026-12-08):** `SYS_ttyctl`'s op `TTYC_MODE` 5 (arg the
+  `TTY_*` bits, `TTY_RAW` 1 and `TTY_NOSIG` 2, others -EINVAL; the descriptor a pty's slave, a master or a console
+  -EINVAL; a pty gone or hung up -EIO; the answer the mode it had, 0..3). The same rules as `SYS_ttymode`: the
+  half-typed line kept on the switch to raw, the caller the mode's owner (cooked again when it ends). Anyone holding
+  the slave may set it.
 - **D38 step 2 (a console in graphics mode, branch desk, 2026-11-04):** `SYS_console` ops 8 `CON_GRAB` (root, else
   -EPERM; with full memory protection the display service only, the change of meaning of D60 stage 4 below; the op word's descriptor a console; a2 `struct ucongrab`, first size `UCONGRAB_FIRST` 24: size, the Copper
   list and sprite 0 (the caller's chip RAM, even; the list ends 0xFFFF 0xFFFE within 4,096 moves, else -EINVAL;

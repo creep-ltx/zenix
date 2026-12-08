@@ -194,6 +194,8 @@ start     4850   8200
 # 5,042 -> 5,336 (the checked grab), drv +321 (DRV_HOLD), card +134 (the driver's sum), mem +112, gfx +110, proc +22
 # (the hooks), embed +172 (the built-in diskd's hold); kernel.bin 235,552 -> 243,664, TOTAL 244,200; the mount tests'
 # RAM disk 645 -> 640 KB.
+# 2026-12-08 (DESIGN D57 19.2, SYS_ttyctl's TTYC_MODE: a pty's slave set raw by its descriptor): tty 5,900 -> 6,000
+# (the op: +42 bytes of text, tty 5,929).
 main      6200   1700
 serial    6300   6500
 mem       4900    248
@@ -208,7 +210,7 @@ rtc       1550      4
 proc     11650  13650
 syscall   7650      0
 vfs      12000   1600
-tty       5900    100
+tty       6000    100
 gfx       9900   2450
 term     15450    460
 confont   3100     32

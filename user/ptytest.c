@@ -254,6 +254,37 @@ static void owner(void)
     sys_close(m);
 }
 
+/* TTYC_MODE (D57 19.2): a slave that is not this process's controlling tty set raw and back by its descriptor */
+static int readable(int fd, int ms)
+{
+    struct pollfd p = { fd, POLLIN, 0 };
+    return poll(&p, 1, ms) > 0 && (p.revents & POLLIN);
+}
+static void mode(void)
+{
+    int m = posix_openpt(O_RDWR);
+    int s = m >= 0 ? sys_open(ptsname(m), O_RDWR) : -1;
+    int old = sys_ttyctl(s, TTYC_MODE, TTY_RAW | TTY_NOSIG);
+    ngot = 0;
+    put(m, "xyz");
+    char b[16];
+    int n = readable(s, 2000) ? sys_read(s, b, sizeof b) : -1;
+    int echo = readable(m, 300);        /* raw: nothing echoed to the master */
+    put(m, "\003");                     /* TTY_NOSIG: ^C a byte */
+    int c = readable(s, 2000) ? sys_read(s, b + 4, 4) : -1;
+    int raw = sys_ttyctl(s, TTYC_MODE, 0);
+    put(m, "ab");
+    int part = readable(s, 300);        /* cooked: no whole line yet */
+    result("mode", old == 0 && n == 3 && !memcmp(b, "xyz", 3) && !echo && c == 1 && b[4] == 3 && raw == 3 && !part,
+           "TTYC_MODE on a slave: old %d, raw read %d, echo %d, ^C %d, back %d, half line readable %d", old, n, echo, c,
+           raw, part);
+    int e1 = sys_ttyctl(s, TTYC_MODE, 4), e2 = sys_ttyctl(m, TTYC_MODE, TTY_RAW), e3 = sys_ttyctl(0, TTYC_MODE, 0);
+    result("mode-refused", e1 == -EINVAL && e2 == -EINVAL && (e3 == -EINVAL || e3 == -ENOTTY),
+           "other bits %d, the master %d, standard input (a console or no tty) %d", e1, e2, e3);
+    sys_close(s);
+    sys_close(m);
+}
+
 static int alive(int pid)
 {
     struct uproc p;
@@ -344,6 +375,7 @@ int main(int argc, char **argv)
     names();
     talk();
     owner();
+    mode();
     reuse();
     shell();
     dprintf(1, "ptytest: %d failed\n", fails);

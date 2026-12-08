@@ -1194,6 +1194,8 @@ int tty_type(int con, const u8 *b, int n);      /* CON_INPUT's text -> bytes tak
 #define TTYC_OWNER      3    /* arg a uid: root only, a pty: who may open its slave (login sets the user) */
 #define TTYC_SCTTY      4    /* arg 0: the caller's controlling tty becomes this one and the caller its session leader,
                               * if nobody (else) living leads it (-EPERM); TIOCSCTTY's subset, used by libz's setsid */
+#define TTYC_MODE       5    /* arg TTY_* bits: a pty's SLAVE's mode (as SYS_ttymode on one's own tty) -> the old mode;
+                              * -EINVAL for other bits, a master, a console (D57 19.2) */
 struct uwinsize { u16 row, col, xpixel, ypixel; };   /* Linux's struct winsize (frozen) */
 /* DESIGN D38 step 3 (frozen; ipc.c): what a server needs to serve clients that are not the kernel without an MMU. */
 #define SYS_peer        96   /* msg (a request the caller is serving), op (PEER_*), arg */
