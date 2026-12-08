@@ -106,7 +106,7 @@ displayd's screens' budget `SCR_BUDGET` 160 KB), -ENOSPC (four screens open: `NS
 | `SS_COPPER` 2 | the instructions, their count (0 .. `ncop`) | the list replaced (a flip); -EINVAL with the bad instruction's index in a[3] |
 | `SS_PLANES` 3 | the offset of plane 0 in `planes` | double buffering (a flip); every fetch checked again |
 | `SS_FRONT` 4 | 1 in front, 0 behind | answers 0 (not a count); -EBUSY during a drag |
-| `SS_COLOURS` 5 | first index \| count << 16, count colours | new values for the next count `CO_COLOUR` instructions from instruction first on (other instructions passed over: one call for a colour a line), written in place (no flip); -EINVAL with a[3] the colours set if the list has fewer |
+| `SS_COLOURS` 5 | first index \| count << 16, count colours | new values for the next count `CO_COLOUR` instructions from instruction first on (other instructions passed over: one call for a colour a line), written in place (no flip; with full memory protection, DESIGN D69 17.3: into the buffer not shown at once and into the shown one within two ticks unless a flip shows the other first; the answer then two frames on); -EINVAL with a[3] the colours set if the list has fewer |
 
 In place means: the value words of colour moves are rewritten in the lists the Copper may be running. A colour word
 can do no harm; a frame may show half of the old colours and half of the new. Everything else (pointers, waits,

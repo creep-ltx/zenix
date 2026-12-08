@@ -1,6 +1,6 @@
 # D69: the checked blitter and Copper (D60 stage 7)
 
-Revision 2, 2026-12-07: revision 1 after its two independent design reviews, every finding folded in or answered
+Revision 4, 2026-12-08: the speed pass (section 17). Revision 2, 2026-12-07: revision 1 after its two independent design reviews, every finding folded in or answered
 (section 16); built on branch `d60st7` (section 15). It changes the kernel's display hand-over, a frozen call's meaning
 and the display server's drawing. The partner's words: "the memory
 protection should be like real full memory protection, like you expect from a modern operating system" (2026-11-17),
@@ -343,7 +343,8 @@ when the blitter is free, with only the enabled channels' registers written: no 
 Copper changes go at once when they are one word each, into arenas the Copper cannot reach yet, or as `COPA_POKE`'s
 sparse data words, and through the window otherwise (5.4), its groups worked out before the window opens. Measured in
 section 15; the budget is D60 9.4's (+10% for a redraw and a window drag), and as for D60 the emulators give ratios
-and the Apollo 1260 the truth.
+and the Apollo 1260 the truth. Revision 4 (section 17): fewer records (a fill or a copy of every plane in one, only
+what changed painted), a flip's write checked once a pair, and a flipping screen's colours written once a frame.
 
 ## 10. What stays outside, honestly (for limits.md)
 
@@ -502,7 +503,7 @@ blit weighs far more there than on a real 030 card with 32-bit RAM):
 **Copper-heavy programs**: zintro (D55, 167 colours and a screen flip every frame) on FS-UAE's 040 draws 50 frames a
 second on main (its two requests 5.8 ms a frame), about 11 with revision 2, and 41 with revision 3 (422 frames in 514; its two requests 13.6 ms a frame: `SS_COLOURS` 7.1, `SS_PLANES` 6.6 with the screen's opening counted in); with the music on and the opening in the count, 36 (566 in 789). **Against the targets** (the
 partner's: a raise or move within about 25% of main on Amiberry's 030 and 040, zintro at 40 frames a second or more on
-FS-UAE's 040): met on Amiberry's 040 (raise +5%, move +17%) and for the raise on Amiberry's 030 (+12%); zintro 41 frames a second without the music, 36 with it; missed for the move on Amiberry's 030 (+38%). **The floor**: a window's move is about 140 blit records of some 200 pixels each, a raise
+FS-UAE's 040): met on Amiberry's 040 (raise +5%, move +17%) and for the raise on Amiberry's 030 (+12%); zintro 41 frames a second without the music, 36 with it; missed for the move on Amiberry's 030 (+38%): won back by revision 4 (section 17: all targets met). **The floor**: a window's move is about 140 blit records of some 200 pixels each, a raise
 about 54; per record the kernel reads 40 bytes, checks one or two channels and writes the registers the server wrote
 itself before, about 45 us more than main on Amiberry's 030 (a 14 MHz-class 030 running from 16-bit Zorro II RAM with
 the data cache off: every word of code and data a slow bus cycle). What would go lower: fewer, larger records from
@@ -619,7 +620,7 @@ and in the kernel (`-DCHIPS_PROF`):
   plane too.
 - **zintro** (FS-UAE 040, kernel time, steady state): a frame's `COPA_WRITE` (the flip: four pointer pairs and a
   trampoline word) ~1.0 ms, its `COPA_POKE`s ~1.6 ms (2.7 calls, ~105 words each: every changed colour is poked as
-  both its words in both buffers), `COPA_BEAM` 3 calls; about 7 system calls a frame more than before D69, each
+  both its words in both buffers), `COPA_BEAM` 3 calls; about seven calls into the kernel a frame more than before D69, each
   ~0.1 ms of FS-UAE's slow 040 kernel path. The drawing (7 ms) and the requests (12.5 ms) together fill the 20 ms
   frame, so with the music's own time about half the frames are late.
 
@@ -648,3 +649,96 @@ work is fewer records and fewer calls, and less kernel work per call where the s
 
 No interface changes are planned (no `ublit`/`ucopw` change, nothing in kernel.h, usys.h or the display protocol); a
 record naming registered bitmaps (section 15's other idea) is left out unless 1-4 fall short.
+
+### 17.3 As built (revision 4)
+
+**What changed** (no interface: `struct ublit`, `struct ucopw`, `struct ucoppoke`, the calls and the display protocol
+are as frozen; every record and every Copper word still goes through sections 4 and 5's checks):
+
+- **displayd, the drawing** (draw.c): a fill whose pen sets or clears every plane, and an inverse of every plane, are
+  one record of `h x depth` plane lines (`blit_rect`'s `np`); a shifted copy between bitmaps of the same depth
+  (the kept copies onto the screen) is one record for all planes (`blit_copy`'s `np`; the bits a line's start shifts
+  in lie outside the first word's mask, so the pixels are the plane-by-plane ones; for a copy inside one bitmap only
+  the ascending case reaches it, whose reads stay ahead of its writes in the interleaved order). Taller than 1,024
+  plane lines: plane by plane, as before. Without an MMU the same code writes the registers itself: fewer blits there
+  too.
+- **displayd, what is painted** (win.c `paint`): after a move, raise, show or close, a window that stayed where it was
+  and was shown before already shows every pixel it showed (its frame changes only through `win_focus` and
+  `win_title`, which paint at once): only its newly visible part (`fresh`) gets its frame painted, and its kept copy is
+  copied by the visible pieces that meet a fresh one (pieces cut at a fresh edge could need the CPU's copy; the other
+  pixels of such a piece get the values they show: the kept copy is drawn as the screen is). The background is filled
+  only where a window was before (the old visible regions, which cover exactly what the windows covered). When the
+  background's pieces overflow, after `win_redraw_all` (a style or screen change) and for a moved, resized or newly
+  shown window, all is painted as before.
+- **The kernel** (chips.c): `COPA_WRITE`'s check of an instruction that keeps its first word and kind (only its data
+  word changes: a flip's pointer halves, a trampoline's jump word) checks the pair it belongs to once (a second half:
+  its first half, whose check covers the pair: the second half after it, the registers in order, a jump's alignment,
+  the address), not the three instructions around it, and never the same instruction twice in a row; its
+  neighbours' checks read only its kind and register, which hang on the first word alone except for kinds valid
+  alone. `kind()` finds the colours first, `ptr_ok()` a screen's holds first; `COPA_POKE`'s loop keeps the arena's
+  span in two registers. A flip's write went from ~0.62 ms of checking to less (FS-UAE 040, kernel time).
+  `tools/check-init.py` learnt that `movea.w` writes a whole address register (M68000PM, MOVEA: sign-extended), which
+  the new register allocation in `cwrite` used.
+- **A screen's colours** (screen.c, with a checked grab only): `SS_COLOURS` pokes the changed colours into the buffer
+  not shown (and what that buffer still lacked) in one `COPA_POKE` call, and notes them as owed by the shown buffer;
+  a flip pays what the buffer it shows lacks before it shows it; the main loop pays the shown buffer's debt two ticks
+  on (its wait shortened to 2 ticks while one is owed) when no flip came. So a program that flips every frame (zintro)
+  has each colour written once a frame instead of twice, and the colours change with their picture, never on the old
+  picture mid-frame; a program that only changes colours sees them on the screen within two ticks (20 ms) instead of
+  at once (d55's "in place, no flip" holds; what changes is the moment, never a pixel's final value). Words a list
+  holds already are not sent; the poke queue (256 entries, 2 KB) on longs. Without a checked grab both buffers are
+  written at once, as before. The answer of such an `SS_COLOURS` is two frames later than before (the count from
+  which the shown buffer surely has them); `SS_FRONT` pays the debt before the screen comes to the front. A program
+  that flips and sends its colours after the flip (zintro sends them before) sees them with the next picture, not
+  on this one.
+
+**Where the time went, and what came back** (the counters of 17.1 kept in builds of their own, not in the tree):
+a raise or move went from 97 records to 48; a frame of zintro from ~277 poked words in 2.7 calls to ~140 in one,
+and displayd's own work a colour (the shadows looked up once a request, the colour's words worked out inline) mattered
+as much as the kernel's: on FS-UAE's 68040 the emulated CPU runs displayd's loops at a few million instructions a
+second, so a dozen instructions a colour show.
+
+**Speed** (the same setup as 17.1, emulator figures, ratios only; raise / move in ms, `dpytest time A 40`):
+
+| Machine | before D69 (`14624f0`) | main (`bcd0fc3`) | revision 4 | against before D69 |
+|---|---|---|---|---|
+| Amiberry 68030 | 25.5 / 18.2 | 30.3 / 26.9 | 26.6 / 18.6 | +4% / +2% |
+| Amiberry 68040 | 24.4 / 14.6 | 27.6 / 19.0 | 25.1 / 13.3 | +3% / -9% |
+| FS-UAE 68040 | 29.4 / 25.2 | 36.6 / 38.9 | 32.1 / 28.9 | +9% / +15% |
+| FS-UAE 68030 | 48.6 / 42.8 | 62.9 / 71.4 | 54.7 / 52.4 | +12% / +22% |
+| FS-UAE 68020, no MMU (direct path) | 50.8 / 42.0 | 57.7 / 48.5 | 51.3 / 39.7 | +1% / -5% |
+
+zintro (25 s, frames drawn in vertical blanks, frames a second):
+
+| Machine | before D69 | main | revision 4 |
+|---|---|---|---|
+| FS-UAE 68040, music on | 1256 in 1262 (50) | 908 in 1257 (36) | 1155 in 1255 (46) |
+| FS-UAE 68040, music off | 1260 in 1262 (50) | 1155 in 1255 (46) | 1173 in 1255 (47) |
+| Amiberry 68030, music on | 1261 in 1263 (50) | 1205 in 1262 (48) | 1211 in 1261 (48) |
+
+(zintro's two requests a frame on FS-UAE's 040, music on: 5.8 ms before D69, 12.5 ms on main, 10.2 ms now.)
+**Against the targets** (a raise or move within about 25% of before D69 on Amiberry's 030 and 040, zintro at 40 frames
+a second or more on FS-UAE's 040): all met: Amiberry's 030 +4% / +2%, its 040 +3% / -9%, zintro 46 with the music
+(the opening counted in, as in section 15). The 68020 without an MMU (no checked grab) gained from the fewer records
+and the smaller painting as well (main's move had grown 15% since D69 with D57's work; now 5% under before D69).
+
+**Sizes**: kernel.bin 245,296 -> 245,312 bytes (+16, all in the protection span); displayd 101,944 -> 104,608 bytes on
+disk (+2.6 KB: the colour debts, the one-record paths, the painting's checks), its BSS +1 KB (the poke queue); a screen
+of displayd's takes 2 x ncop / 8 bytes more (its debts, with a checked grab only: 256 bytes at most).
+
+**Tried and dropped**: a 128-entry poke queue (three calls a frame; one is cheaper), comparing every list colour
+with each buffer at a flip (the debts' bits are cheaper than working out 167 colours), and widening `COPA_POKE` to
+pointer halves (an interface change, not needed). **Left**: the real Apollo 1260 and a real 030 card must judge it
+before 1.0 (as section 15 says); `COPA_BEAM` is still read three times a frame by a flipping screen (`when()` twice,
+the settle once), ~0.4 ms of FS-UAE 040's slow system calls.
+
+**The code review of revision 4** (one, independent, on the diff, 2026-12-08; taken): the kernel's narrowed check was
+gone through kind by kind and found sound, the one-record fills and copies right (modulos, heights, the 64-word
+split, overlaps inside one bitmap), the no-MMU paths unchanged. *Should*, fixed: an old visible region that had
+dropped pieces left them stale when the background was filled only where windows were (now such a pass paints as
+before); a refused poke's fallback ranges were not flushed (now at once); `SS_FRONT` showed a buffer still owing
+colours (now paid first); `SS_COLOURS`'s answer named a frame the shown buffer might not have them yet (now two
+frames on when it owes). *Notes*: a closed slot's stale region filled background twice (now skipped); colours sent
+after a flip come with the next picture (written above); a shifted copy wider than 64 words is still not split
+(as before revision 4: no bitmap is that wide); the descending all-planes copy is not reached (blit_whole takes it).
+
