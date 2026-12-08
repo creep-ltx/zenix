@@ -4,7 +4,8 @@ NAME
     term - the terminal window of Zenix Desktop
 
 SYNOPSIS
-    term [-H] [-r ROWS] [-c COLUMNS] [-p X,Y] [-e COMMAND [ARGUMENTS]]
+    term [-H] [-r ROWS] [-c COLUMNS] [-p X,Y] [-t TITLE]
+         [-m | -e COMMAND [ARGUMENTS]]
 
 DESCRIPTION
     A window on the desktop (zdesk(1)) with the user's shell ($SHELL, else
@@ -43,6 +44,12 @@ OPTIONS
                 its arguments)
     -H          hold: the window stays when the program ends, until a key
                 or the close gadget
+    -t TITLE    the window's title (else the program's name)
+    -m          start no program: descriptor 0 is the master of a pty
+                another program opened and holds the slave of (an Amiga
+                program's CON: window, zine(1)); the window shows that pty
+                until its last slave closes. term puts itself in a process
+                group of its own (the shell's Ctrl-C is not its)
 
 NOTES
     At most 80 columns: the console's cell model keeps rows of 80. A wide

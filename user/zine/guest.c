@@ -175,7 +175,8 @@ extern void gs_Open(void), gs_Close(void), gs_Read(void), gs_Write(void), gs_Inp
     gs_AssignAdd(void), gs_RemAssignList(void), gs_LockDosList(void), gs_UnLockDosList(void),
     gs_NextDosEntry(void), gs_FindDosEntry(void), gs_GetProgramName(void), gs_StartNotify(void), gs_EndNotify(void),
     gs_AllocDosObject(void), gs_FreeDosObject(void), gs_CompareDates(void), gs_SameLock(void), gs_GetDeviceProc(void),
-    gs_FreeDeviceProc(void), gs_TextFit(void), gs_MatchFirst(void), gs_MatchNext(void), gs_MatchEnd(void);
+    gs_FreeDeviceProc(void), gs_TextFit(void), gs_MatchFirst(void), gs_MatchNext(void), gs_MatchEnd(void),
+    gs_WaitForChar(void), gs_SetMode(void);
 static const u16 dos_lvo[] = {
     ZL_dos_Open, ZL_dos_Close, ZL_dos_Read, ZL_dos_Write, ZL_dos_Input, ZL_dos_Output, ZL_dos_Seek, ZL_dos_DeleteFile,
     ZL_dos_Lock, ZL_dos_UnLock, ZL_dos_DupLock, ZL_dos_Examine, ZL_dos_CurrentDir, ZL_dos_IoErr, ZL_dos_SetIoErr,
@@ -184,7 +185,8 @@ static const u16 dos_lvo[] = {
     ZL_dos_FilePart, ZL_dos_PathPart, ZL_dos_AddPart, ZL_dos_Exit,
     108, 390, 210, 402, 120, 78, 186, 180, 114, 324, 330, 336, 318, 906, 900, 912, 846, 972, 840, 966, 708, 600, 564,
     558, 804, 816, 798, 858, 468, 474, 150, 156, 138, 612, 618, 624, 630, 636, 654, 660, 690, 684, 576, 888, 894, 228, 234, 738, 420,
-    642, 648, 822, 828, 834 };    /* 17.3: GetDeviceProc, FreeDeviceProc, MatchFirst, MatchNext, MatchEnd */
+    642, 648, 822, 828, 834,     /* 17.3: GetDeviceProc, FreeDeviceProc, MatchFirst, MatchNext, MatchEnd */
+    ZL_dos_WaitForChar, ZL_dos_SetMode };     /* 19.4 */
 static void (*const dos_fn[])(void) = {
     gs_Open, gs_Close, gs_Read, gs_Write, gs_Input, gs_Output, gs_Seek, gs_DeleteFile, gs_Lock, gs_UnLock, gs_DupLock,
     gs_Examine, gs_CurrentDir, gs_IoErr, gs_SetIoErr, gs_Delay, gs_DateStamp, gs_IsInteractive, gs_CreateNewProc,
@@ -197,7 +199,7 @@ static void (*const dos_fn[])(void) = {
     gs_PrintFault, gs_LoadSeg, gs_UnLoadSeg, gs_CreateProc, gs_AssignLock, gs_AssignPath, gs_AssignPath, gs_AssignAdd,
     gs_RemAssignList, gs_LockDosList, gs_UnLockDosList, gs_NextDosEntry, gs_FindDosEntry, gs_GetProgramName, gs_StartNotify, gs_EndNotify, gs_AllocDosObject,
     gs_FreeDosObject, gs_CompareDates, gs_SameLock, gs_GetDeviceProc, gs_FreeDeviceProc, gs_MatchFirst, gs_MatchNext,
-    gs_MatchEnd };
+    gs_MatchEnd, gs_WaitForChar, gs_SetMode };
 extern void gs_TextLength(void), gs_Text(void), gs_SetFont(void), gs_OpenFont(void), gs_CloseFont(void),
     gs_AskFont(void), gs_InitRastPort(void), gs_InitBitMap(void), gs_SetRast(void), gs_Move(void), gs_Draw(void),
     gs_PolyDraw(void), gs_RectFill(void), gs_ReadPixel(void), gs_WritePixel(void), gs_SetAPen(void), gs_SetBPen(void),
@@ -532,6 +534,29 @@ void gx_boopsi_need(int fatal)
     sys3(103, GUEST_CACHE_OP, 0, 0);
     done = 1;
 }
+/* ---- console windows on demand (19.4): zcon.library loaded at the first CON:/RAW:, given the runtime's half ---- */
+#define ZC_ABI 1                        /* (as zcon.c's: they ship together) */
+static void zc_brk(u32 m) { gx_brk |= m; }
+static void zc_say(const char *s) { gx_say("%s", s); }
+static const struct { u32 abi; void (*pump)(void); int (*dpy_port)(void); void (*brk)(u32); void (*say)(const char *); }
+    zc_rt = { ZC_ABI, gx_pump, gx_dpy_port, zc_brk, zc_say };
+const struct zc_ops *gx_zc;
+const struct zc_ops *gx_zcon(void)
+{
+    static int tried;
+    if (gx_zc || tried++)
+        return gx_zc;
+    u32 lib = lib_file("zcon.library", 1);
+    if (lib)
+        lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
+    const struct zc_ops *o = lib ? (const struct zc_ops *)gx_libcall(lib - 30, lib, 0, (u32)&zc_rt, 0, 0) : 0;
+    if (!o || o->abi != ZC_ABI)
+        gx_say("/lib/zine/libs/zcon.library could not be loaded (or is not this runtime's): CON: is the terminal");
+    else
+        gx_zc = o;
+    return gx_zc;
+}
+
 /* SetFunction(library a1, offset a0, new d0) (-420, 17.7): the slot made a jmp to the new code, the old target given
  * back; a BOOPSI slot of intuition's patched before its first call loads boopsi.library first, so the answer is its
  * real vector and not the loader's stub */
@@ -1005,6 +1030,8 @@ int main(int argc, char **argv)
     P32(pr, ZO_Process_pr_SegList) = 0;
     P32(pr, ZO_Process_pr_StackSize) = stack;
     P32(pr, ZO_Process_pr_WindowPtr) = 0xFFFFFFFFu;
+    if (!wb)
+        gx_con_std();                   /* (19.4) ZINE_CONSOLE=window: Input() and Output() a console window */
     P32(pr, ZO_Process_pr_CIS) = G.in_fh;
     P32(pr, ZO_Process_pr_COS) = G.out_fh;
     u8 *cli = (u8 *)gx_alloc(64 + 256 + 4, MEMF_PUBLIC | MEMF_CLEAR);      /* the CLI, then its command name BSTR */
@@ -1022,7 +1049,7 @@ int main(int argc, char **argv)
     P32(cli, ZO_CommandLineInterface_cli_CommandName) = (u32)cn >> 2;
     P32(cli, ZO_CommandLineInterface_cli_DefaultStack) = stack / 4;
     P32(cli, ZO_CommandLineInterface_cli_Module) = G.seglist;
-    P32(cli, ZO_CommandLineInterface_cli_Interactive) = sys_isatty(0) ? 0xFFFFFFFFu : 0;
+    P32(cli, ZO_CommandLineInterface_cli_Interactive) = sys_isatty(0) || (P32(G.in_fh << 2, ZO_FileHandle_fh_Arg2) & 2) ? 0xFFFFFFFFu : 0;  /* (2: FH_CON) */
     P32(cli, ZO_CommandLineInterface_cli_StandardInput) = G.in_fh;
     P32(cli, ZO_CommandLineInterface_cli_CurrentInput) = G.in_fh;
     P32(cli, ZO_CommandLineInterface_cli_StandardOutput) = G.out_fh;

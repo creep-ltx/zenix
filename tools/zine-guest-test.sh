@@ -38,9 +38,12 @@
 #     MUIMine (its mine field, a cell opened) from Aminet, gmui38's checks
 #  f  the 68060 with its FPU (memory protection on): two gfpu guests at once keep their own FP0 and FP7 across each
 #     other's switches (K3); ggad's start checks (the math libraries on the FPU, utility, timer.device)
-# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f]   (default: all nine). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+#  k  the stock A1200 with 4 MB fast (19.6): console windows: gcon's CON: window (its text, the bounds report, a typed
+#     line, raw keys, WaitForChar, Ctrl-C), a RAW: window with AUTO, a WAIT window that stays; a CLI guest started as
+#     the desktop starts it (ZINE_CONSOLE=window): its Output() and Input() in one window
+# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k]   (default: all ten). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
-PARTS="${*:-a b c d e g h m f}"
+PARTS="${*:-a b c d e g h m f k}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -884,6 +887,59 @@ h_checks() {    # $1 the part
     check "$1: MUIMine (Aminet, freeware): its mine field window (its images through datatypes.library, PROGDIR:Images found without case), closed by Esc" $?
 }
 
+# part k (19.6): console windows. gcon from the shell (its lines on the serial line), the keys typed into its window
+con_k() {
+    deskup
+    cat <<'EOS'
+send free; echo mem-k-$((40+8))\r
+wait mem-k-48 30
+send zine -g /tests/zine/gcon &\r
+wait gcon: type a line 120
+shot con
+send free; echo mem-k-$((40+7))\r
+wait mem-k-47 30
+send gcontest keys 20 a0 35 b5 32 b2 41 c1 33 b3 44 c4\r
+wait gcon: raw 60
+send gcontest keys 10 90\r
+wait gcon: key 60
+send gcontest keys 4c cc\r
+wait gcon: press 60
+shot conraw
+send gcontest keys 31 b1\r
+wait gcon: ctrl-c 60
+send gcontest keys 63 33 b3 e3\r
+wait gcon: end 120
+send sleep 2; echo cw-$((40+2))\r
+wait cw-42 30
+shot waitwin
+send ps | grep -c term; echo terms-$((40+3))\r
+wait terms-43 30
+send ZINE_CONSOLE=window zine -g /tests/zine/gcon print &\r
+send sleep 6; echo pw-$((40+4))\r
+wait pw-44 60
+shot printwin
+send gcontest keys 18 98 27 a7 44 c4\r
+send until [ -f /tmp/gcon-print ]; do sleep 1; done; cat /tmp/gcon-print; echo; echo pf-$((40+5))\r
+wait pf-45 60
+send sleep 2; ps | grep -c term; echo terms-$((40+6))\r
+wait terms-46 30
+shot printdone
+EOS
+}
+k_checks() {    # $1 the part
+    has 'gcon: open ok$'; check "$1: CON:20/30/400/120/gcon test/CLOSE opened (zcon.library on demand, a pty, term -m)" $?
+    has 'gcon: bounds 13 47$'; check "$1: the window's bounds asked (CSI 0 SP q) and answered on the input: 13 rows, 47 columns" $?
+    has 'gcon: line abc (4)$'; check "$1: a typed line read in cooked mode, edited by Backspace, echoed by the guest" $?
+    has 'gcon: key 113 (1)$'; check "$1: SetMode(1): one key at once (q)" $?
+    has 'gcon: csi A$'; check "$1: the Up arrow as the Amiga's CSI A" $?
+    has 'gcon: wait 0$' && has 'gcon: wait 1 122$'; check "$1: WaitForChar: 0 after its time with nothing typed, DOSTRUE for a key (z)" $?
+    has 'gcon: break ok$'; check "$1: Ctrl-C in the window: SIGBREAKF_CTRL_C to the program" $?
+    has 'gcon: raw open 1$'; check "$1: RAW:////gcon raw/AUTO opened, written (its window then), closed" $?
+    has 'gcon: end 1$'; check "$1: a WAIT window written and closed, gcon ended" $?
+    grep -a -B2 '^terms-43' "$L" | grep -aqx 1; check "$1: the WAIT window's term stays after the program ended (one term left)" $?
+    has 'line:ok$'; check "$1: started as the desktop starts it (ZINE_CONSOLE=window): Output() written and a line read from Input() in one window" $?
+}
+
 ggad_checks() {    # $1 the part
     has 'ggad: utility ok$'; check "$1: utility.library (SDivMod32, Amiga2Date, GetTagData)" $?
     has 'ggad: math ok$'; check "$1: mathffp, mathtrans, mathieeedoubbas, mathieeedoubtrans" $?
@@ -1088,6 +1144,24 @@ EOS
         check "h: ToDo's disabled row arrows ghosted by MUI's area pattern (not black boxes)" $?
         python3 tools/dpy-test.py differ "$OUT/h/d-muimine.png" "$OUT/h/d-mmcell.png" "$OUT/geomh" 256,96,124,110
         check "h: MUIMine: a click on its mine field opens cells (its custom class's drawing from the image's bitmap)" $?
+        grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
+        ;;
+    k)
+        con_k > "$OUT/k.txt"
+        SHOT_LIMIT=900 RUN_LIMIT=1200 run k fsuae/a1200-020-fast.fs-uae "$OUT/k.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
+        k_checks k
+        python3 tools/colour-test.py columns "$OUT/k/d-columns.png" > "$OUT/geomk"
+        dt() { python3 tools/dpy-test.py "$1" "${@:2}"; }
+        # gcon's window at 20,30 (47 x 13 cells): "gcon" in green (CSI 1;32m through 0x9B) in its first line, the
+        # typed line "Name: abc" in the text colour below it; the desktop's CLI start: "gcon says hello" in its window
+        dt colours "$OUT/k/d-conraw.png" "$OUT/geomk" 100,40,40,10 20 7C5 && dt colours "$OUT/k/d-conraw.png" "$OUT/geomk" 16,49,80,8 30 BBC
+        check "k: the console window's text: the 8-bit CSI's colour, the typed line echoed (pixels)" $?
+        dt colours "$OUT/k/d-printwin.png" "$OUT/geomk" 8,41,120,8 40 BBC
+        check "k: the desktop's CLI start: its Output() shown in a window (pixels)" $?
+        for s in con conraw waitwin printwin printdone; do
+            [ -f "$OUT/k/d-$s.png" ] || { echo "FAIL k: no screenshot $s"; pass=0; continue; }
+            python3 tools/dpy-test.py truesize "$OUT/k/d-$s.png" "$OUT/geomk" "$OUT/k/true-$s.png" >/dev/null
+        done
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
         ;;
     f)

@@ -648,7 +648,11 @@ needs its x bit) and reads its header; two kinds start another program instead o
   files through dos). `zine install`, `uninstall` and `list` run the prefix tool `/lib/zine/prefix` as the user; zdesk
   shows `~/.config/zdesk/amiga` as its Zenix menu's Amiga sub-menu, read again when the file changed. zdesk sends
   `DPY_WM_MENUPICK` menu 255 `MENUPICK_NULL`/`MENUPICK_VERIFY` when a program's menus close without a pick or are
-  about to show; displayd passes them on only to `WK_GUEST` windows.
+  about to show; displayd passes them on only to `WK_GUEST` windows. Console windows (docs/d57-zine-guest.md 19): a
+  program's `CON:`/`RAW:` is a pty the guest opens; its master goes to `term -m` as descriptor 0 (spawn passes only
+  0-2), its slave stays in the guest, set raw by `SYS_ttyctl`'s `TTYC_MODE`; the guest (`/lib/zine/libs/zcon.library`,
+  loaded at the first one) edits `CON:`'s lines itself as con-handler does and turns keys and output between the
+  Amiga's console and term's VT terminal; its idle wait polls the consoles' slaves with the display's port.
 - **A script** (the bytes `#!`, DESIGN D53, docs/d53-shebang.md): its first 128 bytes are read into a block of the
   kernel heap (zeros after a shorter file) and `shebang_parse` (`kernel/shebang.h`) cuts the first line: the
   interpreter's path and at most one argument (the rest of the line, its inner spaces kept, the ones at its end cut). A
@@ -1969,7 +1973,10 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   (`TTYC_SWINSZ`, 1..32767 each; a change sends SIGWINCH to the slave's foreground), sets the owner (`TTYC_OWNER`,
   root) and makes the terminal the caller's controlling tty with the caller its session leader when nobody living
   leads it (`TTYC_SCTTY`: a pty for anyone holding its slave, a console for root; the old pty freed when nobody
-  names it any more). The **session leader** is the first process spawned onto a tty from another one (`login`
+  names it any more); `TTYC_MODE` (D57 19.2) sets a pty's slave's `TTY_RAW`/`TTY_NOSIG` mode by its descriptor
+  (anyone holding the slave; the old mode answered; a master or a console -EINVAL: consoles keep `SYS_ttymode` on
+  one's own), with `SYS_ttymode`'s rules (the half line kept, cooked again when the caller ends): ZINE's guest makes
+  its console windows' ptys raw without making them its controlling tty. The **session leader** is the first process spawned onto a tty from another one (`login`
   on a pty), after D18's step-aside the shell `login` hands to; libz's `setsid` makes the caller its own group and,
   through `TTYC_SCTTY`, the leader of its fd 0's terminal if nobody leads it (no POSIX session ids). libz and the C
   library (`user/zpty.c`): `posix_openpt`, `grantpt` and `unlockpt` (nothing to do), `ptsname`, `ptsname_r`,

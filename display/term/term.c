@@ -263,15 +263,18 @@ static void menu(const struct dpyev *e)
         quit_menu_new = 2;              /* Window: Close */
 }
 
-static const char USAGE[] = "usage: term [-H] [-r ROWS] [-c COLUMNS] [-p X,Y] [-e COMMAND [ARGUMENTS]]\n";
+static const char USAGE[] = "usage: term [-H] [-r ROWS] [-c COLUMNS] [-p X,Y] [-t TITLE] [-m | -e COMMAND [ARGUMENTS]]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     char **cmd = 0;
-    int px = -1, py = -1, hold = 0;
+    const char *title = 0;
+    int px = -1, py = -1, hold = 0, given = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-e") && i + 1 < argc) { cmd = &argv[i + 1]; break; }
         if (!strcmp(argv[i], "-H")) { hold = 1; continue; }
+        if (!strcmp(argv[i], "-m")) { given = 1; continue; }    /* descriptor 0: a pty's master already open (D57 19.3) */
+        if (!strcmp(argv[i], "-t") && i + 1 < argc) { title = argv[++i]; continue; }
         if (!strcmp(argv[i], "-r") && i + 1 < argc) { rows = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "-c") && i + 1 < argc) { cols = atoi(argv[++i]); continue; }
         if (!strcmp(argv[i], "-p") && i + 1 < argc && strchr(argv[i + 1], ',')) {
@@ -298,19 +301,30 @@ int main(int argc, char **argv)
     if (rows > maxr) rows = maxr;
     int s = -1;
     struct winsize ws = { (unsigned short)rows, (unsigned short)cols, 0, 0 };
-    m = posix_openpt(O_RDWR | O_NONBLOCK);
-    if (m >= 0 && ptsname(m))
-        s = sys_open(ptsname(m), O_RDWR);
-    if (m < 0 || s < 0) {
-        dprintf(2, "term: no pseudo-terminal: %s\n", zwhy("all in use"));
-        return 1;
+    if (given) {                        /* -m: the program that opened the pty shows it here (an Amiga guest's CON:
+                                         * window, D57 19.3); a group of our own: its shell's Ctrl-C is not ours */
+        m = 0;
+        sys_setpgid(0, 0);
+        /* (opened O_NONBLOCK by that program, as posix_openpt below; ptsname: a master) */
+        if (!sys_isatty(m) || !ptsname(m)) {
+            dprintf(2, "term: -m: descriptor 0 is no pseudo-terminal's master\n");
+            return 1;
+        }
+    } else {
+        m = posix_openpt(O_RDWR | O_NONBLOCK);
+        if (m >= 0 && ptsname(m))
+            s = sys_open(ptsname(m), O_RDWR);
+        if (m < 0 || s < 0) {
+            dprintf(2, "term: no pseudo-terminal: %s\n", zwhy("all in use"));
+            return 1;
+        }
     }
     ioctl(m, TIOCSWINSZ, &ws);
     char path[ZPATH_MAX];
     const char *sh = getenv("SHELL");
     char *shv[2] = { (char *)(sh && *sh ? sh : "/bin/sh"), 0 };
     char **av = cmd ? cmd : shv;
-    if (!path_find(av[0], path, sizeof path)) {
+    if (!given && !path_find(av[0], path, sizeof path)) {
         dprintf(2, "term: %s: not found\n", av[0]);
         return 1;
     }
@@ -328,7 +342,7 @@ int main(int argc, char **argv)
     d.stepw = 8;
     d.steph = 8;
     const char *b = strrchr(av[0], '/');
-    strncpy(d.title, b ? b + 1 : av[0], DPY_TITLE - 1);
+    strncpy(d.title, title ? title : b ? b + 1 : av[0], DPY_TITLE - 1);
     win = dpy_newwin(&d);
     if (win < 0) {
         dprintf(2, "term: no window: %d\n", win);
@@ -353,10 +367,13 @@ int main(int argc, char **argv)
         if (e.type == EV_RESIZE) resize(e.w, e.h);
         else if (e.type == EV_EXPOSE) break;
     }
-    setenv("TERM", "xterm-16color", 1);
-    int io[3] = { s, s, s };
-    int pid = sys_spawn(path, av, io);
-    sys_close(s);
+    int pid = 0;
+    if (!given) {
+        setenv("TERM", "xterm-16color", 1);
+        int io[3] = { s, s, s };
+        pid = sys_spawn(path, av, io);
+        sys_close(s);
+    }
     if (pid < 0) {
         dprintf(2, "term: %s: %s\n", path, zwhy("cannot start"));
         return 1;
@@ -427,7 +444,7 @@ int main(int argc, char **argv)
         dpy_flush();
         char t[DPY_TITLE];
         const char *b = strrchr(av[0], '/');
-        snprintf(t, sizeof t, "%s (ended: a key closes)", b ? b + 1 : av[0]);
+        snprintf(t, sizeof t, "%s (ended: a key closes)", title ? title : b ? b + 1 : av[0]);
         dpy_title(win, t);
         for (;;) {
             struct dpyev e;
@@ -445,7 +462,7 @@ int main(int argc, char **argv)
     }
     sys_close(m);                       /* the pty hangs up: SIGHUP to the program */
     dpy_close();
-    for (int t = 0; t < 100 && sys_waitnb(pid) == -2; t++)   /* a second for it to end, then left to init */
+    for (int t = 0; pid > 0 && t < 100 && sys_waitnb(pid) == -2; t++)  /* a second for it to end, then init's */
         sys_sleep(1);
     return 0;
 }

@@ -550,6 +550,8 @@ void gx_idle(void)
             } else if (!soon || (s32)(g->wake - soon) < 0)
                 soon = g->wake;
         }
+        if (gx_zc)
+            gx_zc->drain();             /* console windows' keys: their echo, Ctrl-C (19.4) */
         fold_breaks();
         if (READY->head->succ)
             return;
@@ -564,8 +566,9 @@ void gx_idle(void)
             ticks = 20;
         if (ticks < 1)
             ticks = 1;
-        struct pollfd pf = { gx_dpy_port(), POLLPORT | POLLRDBAND, 0 };
-        sys_evwait(&pf, pf.fd >= 0 ? 1 : 0, ticks);
+        struct pollfd pf[5] = { { gx_dpy_port(), POLLPORT | POLLRDBAND, 0 } };   /* (a descriptor -1: ignored) */
+        int n = 1 + (gx_zc ? gx_zc->fds(pf + 1, 4) : 0);
+        sys_evwait(pf, (u32)n, ticks);
     }
 }
 

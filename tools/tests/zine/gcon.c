@@ -1,0 +1,149 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* gcon (DESIGN D57, docs/d57-zine-guest.md 19.6): console windows. Written in C with the NDK's names and numbers (no
+ * NDK file used), built like ggfx (ggadc.S's start and lcall, one code hunk). Its lines go to Output() (the shell's
+ * terminal), each step announced so the test can type into the window:
+ *   CON:20/30/400/120/gcon test/CLOSE opened ("gcon: open ok"), text with 0x9B colours and a Latin-1 letter written,
+ *   the window's bounds asked (CSI 0 SP q: "gcon: bounds ROWS COLS"), a typed line read ("gcon: line TEXT"),
+ *   SetMode(1) and single keys ("gcon: key 113", "gcon: csi A" for the Up arrow), WaitForChar with nothing typed
+ *   ("gcon: wait 0") and with a key ("gcon: wait 1"), Ctrl-C ("gcon: break ok"), RAW:////gcon raw/AUTO opened, written
+ *   and closed, the first window closed, a WAIT window written and closed ("gcon: end"; it stays on the screen).
+ * `gcon print`: Output() written and a line read from Input(), the line written to Zenix:tmp/gcon-print (the desktop's
+ * start, ZINE_CONSOLE=window: both are one window). */
+typedef unsigned int u32;
+typedef int s32;
+typedef unsigned char u8;
+
+u32 lcall(void *base, s32 lvo, u32 *r);         /* ggadc.S */
+enum { D0, D1, D2, D3, D4, D5, D6, D7, A0, A1, A2, A3, A4, A5 };
+static void *Sys, *Dos;
+
+void *memset(void *d, int c, unsigned long n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
+void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
+static u32 slen(const char *s) { u32 n = 0; while (s[n]) n++; return n; }
+
+#define C(base, lvo, ...) ({ u32 _r[14] = { 0 }; __VA_ARGS__; lcall(base, lvo, _r); })
+static void pr(const char *f, u32 a, u32 b, u32 c, u32 d)
+{
+    u32 v[4] = { a, b, c, d };
+    C(Dos, -954, _r[D1] = (u32)f, _r[D2] = (u32)v);    /* VPrintf: to Output() */
+}
+static void *lib(const char *n) { return (void *)C(Sys, -552, _r[A1] = (u32)n, _r[D0] = 0); }
+static u32 Open(const char *n, s32 m) { return C(Dos, -30, _r[D1] = (u32)n, _r[D2] = (u32)m); }
+static void Close(u32 fh) { C(Dos, -36, _r[D1] = fh); }
+static s32 Read(u32 fh, void *b, s32 n) { return (s32)C(Dos, -42, _r[D1] = fh, _r[D2] = (u32)b, _r[D3] = (u32)n); }
+static s32 Write(u32 fh, const void *b, s32 n) { return (s32)C(Dos, -48, _r[D1] = fh, _r[D2] = (u32)b, _r[D3] = (u32)n); }
+static void Puts(u32 fh, const char *s) { Write(fh, s, (s32)slen(s)); }
+static s32 WaitForChar(u32 fh, u32 us) { return (s32)C(Dos, -204, _r[D1] = fh, _r[D2] = us); }
+static u32 SetMode(u32 fh, s32 m) { return C(Dos, -426, _r[D1] = fh, _r[D2] = (u32)m); }
+static void Delay(u32 t) { C(Dos, -198, _r[D1] = t); }
+static u32 SetSignal(u32 nw, u32 mask) { return C(Sys, -306, _r[D0] = nw, _r[D1] = mask); }
+#define SIGBREAKF_CTRL_C 0x1000u
+
+static int num(const u8 **p)
+{
+    int v = 0;
+    while (**p >= '0' && **p <= '9')
+        v = v * 10 + *(*p)++ - '0';
+    return v;
+}
+/* the bounds report: CSI 1;1;ROWS;COLS SP r */
+static void bounds(u32 fh)
+{
+    u8 b[32];
+    s32 n = 0, k;
+    Puts(fh, "\2330 q");
+    while (n < 31 && (k = Read(fh, b + n, 1)) == 1 && b[n++] != 'r')
+        ;
+    b[n] = 0;
+    const u8 *p = b + 1;
+    if (n < 10 || b[0] != 0x9B || b[n - 2] != ' ') {
+        pr("gcon: bounds BAD %ld bytes\n", (u32)n, 0, 0, 0);
+        return;
+    }
+    num(&p), p++, num(&p), p++;
+    int rows = num(&p);
+    p++;
+    int cols = num(&p);
+    pr("gcon: bounds %ld %ld\n", (u32)rows, (u32)cols, 0, 0);
+}
+
+static int print_mode(void)
+{
+    u32 out = C(Dos, -60, (void)0), in = C(Dos, -54, (void)0);   /* Output(), Input() */
+    Puts(out, "gcon says hello\nType a line: ");
+    char b[80];
+    s32 n = Read(in, b, sizeof b - 1);
+    u32 f = Open("Zenix:tmp/gcon-print", 1006);
+    if (f) {
+        Write(f, "line:", 5);
+        if (n > 0)
+            Write(f, b, n);
+        Close(f);
+    }
+    Puts(out, "thank you\n");
+    return 0;
+}
+
+int gmain(void)
+{
+    __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
+    Dos = lib("dos.library");
+    const char *args = (const char *)C(Dos, -534, (void)0);
+    if (args && args[0] == 'p')
+        return print_mode();
+    u32 fh = Open("CON:20/30/400/120/gcon test/CLOSE", 1006);
+    if (!fh) {
+        pr("gcon: open BAD %ld\n", C(Dos, -132, (void)0), 0, 0, 0);
+        return 20;
+    }
+    pr("gcon: open ok\n", 0, 0, 0, 0);
+    Puts(fh, "Hello from \2331;32mgcon\2330m: caf\351 \233" "0 p\233 p\n");
+    bounds(fh);
+    pr("gcon: type a line\n", 0, 0, 0, 0);
+    Puts(fh, "Name: ");
+    char b[80];
+    s32 n = Read(fh, b, sizeof b - 1);
+    b[n > 0 ? n - (b[n - 1] == '\n') : 0] = 0;
+    pr("gcon: line %s (%ld)\n", (u32)b, (u32)n, 0, 0);
+    SetMode(fh, 1);
+    pr("gcon: raw\n", 0, 0, 0, 0);
+    u8 k[4];
+    n = Read(fh, k, 1);
+    pr("gcon: key %ld (%ld)\n", (u32)k[0], (u32)n, 0, 0);
+    n = Read(fh, k, 1);
+    if (n == 1 && k[0] == 0x9B && Read(fh, k + 1, 1) == 1)
+        pr("gcon: csi %lc\n", (u32)k[1], 0, 0, 0);
+    else
+        pr("gcon: csi BAD %ld %ld\n", (u32)k[0], (u32)n, 0, 0);
+    pr("gcon: wait %ld\n", WaitForChar(fh, 300000) ? 1 : 0, 0, 0, 0);
+    pr("gcon: press\n", 0, 0, 0, 0);
+    s32 w = WaitForChar(fh, 20000000);
+    n = w ? Read(fh, k, 1) : 0;
+    pr("gcon: wait %ld %ld\n", w ? 1 : 0, (u32)k[0], 0, 0);
+    SetSignal(0, SIGBREAKF_CTRL_C);
+    pr("gcon: ctrl-c\n", 0, 0, 0, 0);
+    int got = 0;
+    for (int i = 0; i < 300 && !got; i++) {
+        Delay(5);
+        got = (SetSignal(0, 0) & SIGBREAKF_CTRL_C) != 0;
+    }
+    pr(got ? "gcon: break ok\n" : "gcon: break BAD\n", 0, 0, 0, 0);
+    SetMode(fh, 0);
+    u32 r = Open("RAW:////gcon raw/AUTO", 1006);
+    pr("gcon: raw open %ld\n", r ? 1 : 0, 0, 0, 0);
+    if (r) {
+        Puts(r, "a raw window\n");
+        Delay(50);
+        Close(r);
+    }
+    Puts(fh, "bye\n");
+    Delay(25);
+    Close(fh);
+    u32 wt = Open("CON:0/150/300/60/gcon wait/WAIT", 1006);
+    if (wt) {
+        Puts(wt, "this window stays\n");
+        Close(wt);
+    }
+    pr("gcon: end %ld\n", wt ? 1 : 0, 0, 0, 0);
+    return 0;
+}

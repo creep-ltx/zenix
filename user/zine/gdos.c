@@ -25,6 +25,7 @@
 #define SHARED_LOCK -2
 #define EXCLUSIVE_LOCK -1
 #define FH_OWN 1                        /* fh_Arg2: the runtime opened the descriptor (Close closes it) */
+#define FH_CON 2                        /* fh_Arg2: a console window (19.4): fh_Args its number in zcon.library */
 
 #define THIS ((u8 *)EXEC(ZO_ExecBase_ThisTask))
 static int is_proc(const u8 *t) { return t && P8(t, ZO_Node_ln_Type) == NT_PROCESS; }
@@ -358,6 +359,48 @@ u32 gx_fh_new(int fd, int own)
     return (u32)fh >> 2;
 }
 static int fd_of(u32 fh) { return fh ? (int)P32(fh << 2, ZO_FileHandle_fh_Args) : -1; }
+static int con_of(u32 fh) { return fh && gx_zc && (P32(fh << 2, ZO_FileHandle_fh_Arg2) & FH_CON) ? fd_of(fh) : -1; }
+static u32 con_fh(int id)
+{
+    u32 fh = gx_fh_new(id, 0);
+    if (fh)
+        P32(fh << 2, ZO_FileHandle_fh_Arg2) = FH_CON;
+    else
+        gx_zc->close(id);
+    return fh;
+}
+/* CON:x/y/w/h/title/options and RAW: (19.4): a terminal window of zcon.library's; 0 when there is none (the
+ * library or the kernel's TTYC_MODE missing, all four in use: IoErr set) */
+u32 gx_con_open(const char *spec)
+{
+    if (!gx_zcon())
+        return 0;
+    int id = gx_zc->open(spec, G.name);
+    if (id < 0) {
+        ioerr(id == -ENOTSUP ? ERROR_OBJECT_WRONG_TYPE : id == -ENOMEM ? ERROR_NO_FREE_STORE : ERROR_OBJECT_IN_USE);
+        return 0;
+    }
+    return con_fh(id);
+}
+/* a CLI guest started by the desktop (zdesk's Amiga menu sets ZINE_CONSOLE=window): no terminal, so Input() and
+ * Output() are one console window, opened at the first read or write (the title: the program's name) */
+void gx_con_std(void)
+{
+    const char *cw = getenv("ZINE_CONSOLE");
+    u32 in = cw && !strcmp(cw, "window") ? gx_con_open("CON://///AUTO/CLOSE/WAIT") : 0;
+    if (!in)
+        return;
+    gx_zc->ref(fd_of(in));
+    u32 out = con_fh(fd_of(in));
+    if (!out) {
+        zx_FreeMem(in << 2, ZO_FileHandle_SIZEOF);
+        gx_zc->close(fd_of(in));        /* (con_fh dropped the second reference) */
+        return;
+    }
+    zx_FreeMem(G.in_fh << 2, ZO_FileHandle_SIZEOF);     /* the terminal's two, never handed out yet */
+    zx_FreeMem(G.out_fh << 2, ZO_FileHandle_SIZEOF);
+    G.in_fh = in, G.out_fh = out;
+}
 
 u32 g_Input(void) { u8 *t = THIS; return is_proc(t) ? P32(t, ZO_Process_pr_CIS) : G.in_fh; }
 u32 c_Output(void) { u8 *t = THIS; return is_proc(t) ? P32(t, ZO_Process_pr_COS) : G.out_fh; }
@@ -367,8 +410,19 @@ u32 g_Open(const char *name, s32 mode)
     char p[PMAX];
     if (!name)
         return 0;
-    if (!strcmp(name, "*") || ieq(name, "CONSOLE:", 9) || ieq(name, "CON:", 4) || ieq(name, "RAW:", 4))
+    if (ieq(name, "CON:", 4) || ieq(name, "RAW:", 4)) {    /* a window (19.4); without zcon.library the terminal */
+        u32 fh = gx_con_open(name);
+        if (fh || gx_zc)
+            return fh;
+    }
+    if (!strcmp(name, "*") || ieq(name, "CONSOLE:", 9) || ieq(name, "CON:", 4) || ieq(name, "RAW:", 4)) {
+        int id = con_of(c_Output());    /* the program's console is a window (the desktop's start): that one */
+        if (id >= 0) {
+            gx_zc->ref(id);
+            return con_fh(id);
+        }
         return mode == MODE_OLDFILE ? gx_fh_new(0, 0) : gx_fh_new(1, 0);    /* the guest's terminal (13.3) */
+    }
     int r = gx_path(name, p, sizeof p);
     if (r < 0) {
         ioerr(r == -ENOENT ? ERROR_DIR_NOT_FOUND : ERROR_INVALID_COMPONENT_NAME);
@@ -395,7 +449,9 @@ u32 g_Close(u32 fh)
     if (!fh)
         return 1;
     u8 *f = (u8 *)(fh << 2);
-    if (P32(f, ZO_FileHandle_fh_Arg2) & FH_OWN)
+    if (con_of(fh) >= 0)
+        gx_zc->close(con_of(fh));
+    else if (P32(f, ZO_FileHandle_fh_Arg2) & FH_OWN)
         sys_close((int)P32(f, ZO_FileHandle_fh_Args));
     zx_FreeMem((u32)f, ZO_FileHandle_SIZEOF);
     return 1;
@@ -406,6 +462,8 @@ s32 g_Read(u32 fh, char *buf, s32 n)
     if (n < 0)
         return -1;
     gx_flush_all();                     /* (a program that asks for input has drawn what it means to show) */
+    if (con_of(fh) >= 0)
+        return gx_zc->read(con_of(fh), buf, n);
     int r = sys_read(fd_of(fh), buf, (u32)n);
     if (r < 0) {
         ioerr(dos_err(r));
@@ -418,6 +476,8 @@ u32 c_Write(u32 fh, const char *buf, s32 n)
 {
     if (n < 0)
         return (u32)-1;
+    if (con_of(fh) >= 0)
+        return (u32)gx_zc->write(con_of(fh), buf, n);
     int r = n ? sys_write(fd_of(fh), buf, (u32)n) : 0;
     if (r < 0) {
         ioerr(dos_err(r));
@@ -428,7 +488,7 @@ u32 c_Write(u32 fh, const char *buf, s32 n)
 
 s32 g_Seek(u32 fh, s32 pos, s32 mode)
 {
-    int fd = fd_of(fh);
+    int fd = con_of(fh) >= 0 ? -1 : fd_of(fh);
     int old = sys_lseek(fd, 0, 1);
     int r = sys_lseek(fd, pos, mode + 1);       /* OFFSET_BEGINNING -1, CURRENT 0, END 1 */
     if (old < 0 || r < 0) {
@@ -631,7 +691,33 @@ u32 g_Examine(u32 lk, u8 *fib)
     return 1;
 }
 
-u32 g_IsInteractive(u32 fh) { return sys_isatty(fd_of(fh)) ? 0xFFFFFFFFu : 0; }
+u32 g_IsInteractive(u32 fh) { return con_of(fh) >= 0 || sys_isatty(fd_of(fh)) ? 0xFFFFFFFFu : 0; }
+/* WaitForChar(fh d1, timeout d2 in microseconds) (-204): DOSTRUE when a read would not wait (19.4) */
+#define FH_UNGET 0x10000u                /* fh_Arg2: a character UnGetC put back, + 1, in the bits above */
+u32 g_WaitForChar(u32 fh, u32 usec)
+{
+    gx_flush_all();
+    if (fh && P32(fh << 2, ZO_FileHandle_fh_Arg2) >= FH_UNGET)
+        return 0xFFFFFFFFu;             /* the character UnGetC put back */
+    if (con_of(fh) >= 0)
+        return (u32)gx_zc->wait(con_of(fh), usec);
+    struct pollfd p = { fd_of(fh), POLLIN, 0 };
+    if (p.fd < 0)
+        return 0;
+    return sys_evwait(&p, 1, (int)(usec / 10000)) > 0 && (p.revents & (POLLIN | POLLHUP)) ? 0xFFFFFFFFu : 0;
+}
+/* SetMode(fh d1, mode d2) (-426): 1 raw, 0 cooked: a console window's own line editing, the guest's terminal by
+ * SYS_ttymode (the kernel puts it back at the guest's end); a file: DOSFALSE */
+u32 g_SetMode(u32 fh, s32 mode)
+{
+    if (con_of(fh) >= 0)
+        return (u32)gx_zc->setmode(con_of(fh), mode);
+    if (!sys_isatty(fd_of(fh)))
+        return 0;
+    if (sys_ttyctl(fd_of(fh), TTYC_MODE, mode ? TTY_RAW : 0) < 0)   /* a pty's slave: that one (19.2) */
+        sys_ttymode(mode ? TTY_RAW : 0);        /* a console: the controlling tty, the guest's own */
+    return 0xFFFFFFFFu;
+}
 u32 g_Cli(void) { u8 *t = THIS; return is_proc(t) ? P32(t, ZO_Process_pr_CLI) << 2 : 0; }
 u32 g_GetArgStr(void) { u8 *t = THIS; return is_proc(t) ? P32(t, ZO_Process_pr_Arguments) : 0; }
 
@@ -657,7 +743,6 @@ u32 g_FPutC(u32 fh, u32 c)
     char ch = (char)c;
     return c_Write(fh, &ch, 1) == 1 ? (c & 0xFF) : (u32)-1;
 }
-#define FH_UNGET 0x10000u                /* fh_Arg2: a character UnGetC put back, + 1, in the bits above */
 s32 g_FGetC(u32 fh)
 {
     u8 ch;
@@ -931,7 +1016,7 @@ u32 g_ExNext(u32 lk, u8 *fib)
 u32 g_ExamineFH(u32 fh, u8 *fib)
 {
     struct ustat st;
-    if (!fh || !fib || sys_fstat(fd_of(fh), &st) < 0) {
+    if (!fh || !fib || con_of(fh) >= 0 || sys_fstat(fd_of(fh), &st) < 0) {    /* (a console window: no file) */
         ioerr(ERROR_OBJECT_NOT_FOUND);
         return 0;
     }

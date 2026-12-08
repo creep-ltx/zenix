@@ -4,7 +4,7 @@ Status: **approved, building** (the partner 2026-12-06, docs/decisions.md "Five 
 section 11 answered 2026-11-17, decisions.md "The order to 1.0, and D57"). Revision 2 (2026-12-07) brings the study up
 to today's main (`3d5c0ac`: D60 full protection through stage 7/D69, D65 native RTG, D66 UI scaling, D68 the debugger
 on demand) and fixes the plan for the first milestone, steps 0 and (a) of section 9: **section 12 is the plan being
-built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s, section 15 step (d)'s, section 16 step (e)'s first part. Revision 1 was a design study written 2026-11-17 for the partner's
+built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s, section 15 step (d)'s, section 16 step (e)'s first part, section 19 the console windows (`CON:`, `RAW:`; 15.8's design replaced by 18.4 and 19). Revision 1 was a design study written 2026-11-17 for the partner's
 dream of that day: "Installing and running an Amiga gui program on the desktop using zine is the dream ... Kinda how
 wine does it in Linux." Facts about Zenix are *read* from main; facts about AmigaOS come from the public autodocs and
 manuals (knowledge base `manuals/`), the NDK 3.2's interface files (names and numbers only), the knowledge base's
@@ -1590,6 +1590,8 @@ window; a written icon read back gives the same structure (gasl checks it). `Del
 
 ### 15.8 Console windows: `CON:` and `RAW:` on the desktop (`user/zine/libs/zcon.library`, private)
 
+(Replaced by 18.4 and section 19: the window is a terminal over a pty, not a console the guest draws.)
+
 `Open("CON:x/y/w/h/TITLE/OPTIONS")` (and `RAW:`; also the startup code's own CLI window of a Workbench-started CLI
 program) opens a guest window holding a small console: text written with `Write` drawn in topaz 8, `\n`, `\r`, `\b`,
 `\t`, `\f`, the bell (`DisplayBeep`), the window scrolled with `ScrollRaster`, the CSI sequences programs commonly send
@@ -2485,7 +2487,7 @@ editors switch to raw), so it waits for that.
 
 ### 18.5 Left for later
 
-- Console windows (18.4): needs `SYS_ttyctl`'s `TTYC_MODE` first.
+- Console windows (18.4): built in section 19.
 - **PSI** needs `muiscreen.library` (not packaged; one public screen makes it of little use).
 - **No ARexx**, no deferred clipboard posts, AppWindows and AppMenuItems kept but never used (17.14, unchanged).
 - **Sharing OpenMUI between guests** (ZEX2), the loader on a small task's stack for libraries other than MUI and
@@ -2533,3 +2535,212 @@ One independent review of the diff (given the diff and the code, not this note).
   h with MUIMine's field and a cell opened and ToDo's ghosted arrows; part m with gmui under protection), zine-test,
   zine-emu-test, dpy-test, zdesk-test, zup-host-test, zpkg-test and files-test passed. True-size pictures in
   `~/.cache/zd57g/shots/`.
+
+## 19. Console windows (2026-12-08): `CON:` and `RAW:` as terminal windows on the desktop
+
+The plan for 18.4's console windows, built on branch `d57-steph` from main `b7da75b`. *Proposed* until 19.9 says
+what was built. Stop line: about 25 hours.
+
+### 19.1 What the partner sees
+
+An Amiga program that opens `CON:x/y/w/h/Title/options` (or `RAW:`) gets a terminal window on the desktop, placed and
+sized from the spec, with its title; what it writes shows there (its CSI sequences, the 8-bit `0x9B` too, its
+Latin-1 letters), and what is typed there is what it reads: a line edited by the console in `CON:` (Backspace,
+Ctrl-X, Ctrl-U, Return), every key at once in `RAW:` or after `SetMode(fh, 1)`, the arrows and function keys as
+AmigaOS sends them (`CSI A`, `CSI 0~`). Ctrl-C, D, E, F are the program's break signals, as in an Amiga console.
+`WaitForChar` waits for a key with a time limit. The window goes when the program closes it; `WAIT` keeps it until
+its close gadget; `AUTO` opens it at the first read or write (and again after it was closed). A CLI program started
+from the desktop's Amiga menu (no shell, so no terminal) gets one such window for `Input()` and `Output()`, opened
+only when it reads or writes.
+
+### 19.2 The kernel change: `SYS_ttyctl`'s op 5 `TTYC_MODE` (claimed in docs/claims.md first)
+
+Why: the console window's pty must be raw (19.4: the guest is the console and edits lines itself), and the guest
+cannot use `SYS_ttymode`: that sets only the caller's controlling terminal, the guest's shell's (making the pty its
+controlling terminal would take the guest out of its shell's session: Ctrl-C and job control). The smallest change
+that fits the existing interface is one more `SYS_ttyctl` op, which already names a terminal by a descriptor:
+
+- `TTYC_MODE` 5: `sys_ttyctl(fd, TTYC_MODE, mode)`, mode the `TTY_*` bits (`TTY_RAW` 1, `TTY_NOSIG` 2, frozen) set on
+  the terminal of `fd`, which must be a pty's **slave**; the answer is the mode it had (0..3). -EINVAL for other
+  bits, for a pty's master (the mode is the slave's line discipline) and for a console (consoles keep `SYS_ttymode`
+  on the caller's own: a descriptor of another console must not change the keys of whoever sits there); -EIO for a
+  pty that is gone or hung up; -ENOTTY, -EBADF as for every op. Anyone holding the slave descriptor may do it (as
+  `SYS_ttymode` for anyone on the terminal): it already reads that terminal's input.
+- Inside, it is `tty_setmode(N, mode, caller)` as `SYS_ttymode` does, so the rules stay one: the half-typed line is
+  kept when switching to raw, and the mode goes back to cooked when the caller ends (`tty_release`, the mode's
+  owner).
+- Frozen from here (docs/frozen-interfaces.md, D20 7.2's entry): the op number and its meaning. Old kernels answer
+  -EINVAL for op 5; the runtime ships with the kernel, and the guest says it once and gives no window.
+- Cost: a dozen lines in `kernel/tty.c` (about 60 bytes of kernel.bin).
+
+**The plan's self-review** (before building), and what changed:
+
+| Question | Answer |
+|---|---|
+| Could the guest do without a kernel change? | Not for raw input: a pty in cooked mode hands over only whole lines and keeps Ctrl-C to itself (with nobody in the pty's foreground it is lost). Opening the pty as the controlling terminal is wrong (above). |
+| Why only a slave? | On Linux `tcsetattr` works on either end, but Zenix keeps one line discipline per pty, the slave's; a master holder setting it would be a second way to the same thing. A console by descriptor would let a process with an inherited console descriptor switch someone else's console raw: refused. |
+| Should it answer the old mode (a "get")? | Yes: a program can put it back without a second op; no "ask only" value (a set to the answer gives a get when needed). |
+| Who owns the mode when the caller ends? | As `SYS_ttymode`: `tty_release(pid)` sets it back to cooked. A guest that dies leaves no raw pty behind, and the pty is freed when its last holder goes anyway. |
+| Does anything else change meaning? | No: ops 1-4, `SYS_ttymode`, `SYS_ttyinfo` as before; the new op is where old callers got -EINVAL. |
+
+### 19.3 The bridge: a pty pair the guest opens, `term -m`
+
+`spawn` passes only descriptors 0-2, so the window cannot be given a descriptor 3. The guest opens `/dev/ptmx` (the
+master) and the slave (`/dev/pts/N`, N from the master's `st_ino`: `PTY_MINO` 0x100 + N), sets the slave raw
+(`TTYC_MODE`, `TTY_RAW | TTY_NOSIG`) and its size (`TTYC_SWINSZ`, from the spec), and spawns `/bin/term` with the
+**master as its descriptor 0** (stdio `{ master, -1, -1 }`: its 1 and 2 stay the guest's, so term's own errors go
+where the guest's go). term's new option `-m`: "descriptor 0 is the master of a pty already open: start no program,
+show it"; `-t TITLE` the window's title; the place and size from the existing `-p X,Y`, `-c`, `-r`; `-H` (exists)
+for `WAIT`. With `-m` term puts itself in a process group of its own, so the shell's Ctrl-C for the guest's job never
+ends the window. The guest closes its master right after the spawn and keeps only the slave (one descriptor a
+console of its 16).
+
+The end, both ways, uses only the pty's existing rules (D20 7.2): the guest's `Close` closes the slave; with no
+slave open term's read gives -EIO and term closes the window (with `-H` it stays until a key or the close gadget).
+The window's close gadget ends term, its master's close hangs the pty up: the guest's next read gives end of file
+and its writes -EIO (taken as written, as AmigaOS's console swallows output after the window went); with `AUTO` the
+next write opens a new window. The guest reaps its terms (`waitnb`) when it notices one gone, and a term left over
+at the guest's end is init's (it ends by itself when the slave closes with the process).
+
+### 19.4 The guest: `zcon.library`, loaded on demand (`user/zine/libs/zcon.c`, private)
+
+AmigaOS's console edits its lines itself (con-handler), so the guest does the same and the pty is always raw: one
+place for Amiga semantics, the same for `CON:` and `RAW:`, and Ctrl-C works in both. All of it is a private library
+of the runtime, loaded at the first `CON:`/`RAW:` (`lib_file`, as boopsi.library), its half from the runtime given
+at its start (`zc_setup`: the display's pump and port, the break signals). The runtime keeps a dozen lines: the
+`CON:`/`RAW:` test in `Open`, a `FH_CON` flag in the FileHandle's `fh_Arg2` (its `fh_Args` the console's number), and
+the calls in `Read`, `Write`, `Close`, `WaitForChar`, `SetMode`, `IsInteractive` and the idle wait. A program that
+opens no console never loads it.
+
+- **The spec**: `CON:x/y/w/h/title/options` and `RAW:`; empty fields allowed (`CON:////T`), missing ones the
+  window manager's choice; the title up to 63 bytes; the size in pixels, as AmigaOS's, inside the window's border
+  (4 + 18 across, 11 + 2 down) as columns and rows of 8 x 8, clamped to term's 20..80 x 4..32. Options, any case,
+  any order: `AUTO`, `WAIT`, `CLOSE`, `NOCLOSE`, `SCREEN name` (accepted: one screen), `WINDOW 0xADDR` (refused: the
+  open fails, ERROR_OBJECT_WRONG_TYPE), `INACTIVE`, `NOSIZE`, `NODRAG`, `NODEPTH`, `NOBORDER`, `BACKDROP`, `SIMPLE`,
+  `SMART`, `ALT x/y/w/h` (accepted, its four fields skipped).
+- **Output**: bytes pass to the slave, with three changes on the way: `0x9B` becomes `ESC [`; Latin-1 bytes 0xA0-0xFF
+  become UTF-8 (term draws UTF-8, D28); `CSI 0 SP p` / `CSI SP p` (cursor off, on) become `ESC[?25l` / `ESC[?25h`;
+  `CSI 0 SP q` (the window's bounds) is answered on the input as AmigaOS does (`CSI 1;1;ROWS;COLS SP r`, the size
+  from `TTYC_GWINSZ`); the other sequences pass unchanged (the ones Amiga programs use are VT100's: cursor, erase,
+  insert/delete, SGR; term swallows sequences it does not know). A sequence split between writes is kept until its
+  end (at most 32 bytes, then passed as it is).
+- **Input**: what term sends (UTF-8, VT keys) becomes the Amiga's: UTF-8 letters to Latin-1, Backspace (DEL) to 8,
+  `ESC[3~` (Del) to 127, the arrows to `CSI A..D`, Shift+arrows to `CSI T`, `CSI S`, `CSI SP A`, `CSI SP @`, F1-F10
+  to `CSI 0~`..`CSI 9~` (shifted `CSI 10~`..), Help to `CSI ?~`, Shift+Tab to `CSI Z`, `ESC[r;cR` (the answer to
+  `CSI 6n`) to `CSI r;cR`. Cooked: printable bytes echoed and kept in the line (255 bytes), Backspace, Ctrl-X and
+  Ctrl-U edit it, Return ends it (echo CR LF, the line with `\n` to the reader), Ctrl-\ is end of file; keys like the
+  arrows are not passed (AmigaDOS Manual: "function keys and cursor keys are not transmitted"). Raw: every byte to
+  the reader, nothing echoed. Ctrl-C/D/E/F in both: `SIGBREAKF_CTRL_C..F` to the program (the runtime's break bits,
+  folded into its main task as a shell's Ctrl-C), not passed on. Input is taken from the pty whenever the guest
+  waits (its idle wait polls the consoles' descriptors with the display's port), and at each console read, write and
+  `WaitForChar`, so the echo shows while the program is busy writing, and Ctrl-C reaches a program that only writes.
+- **Read**: what is ready (cooked: a whole line, up to the reader's length; raw: the bytes there); none: the guest
+  waits on the console and the display (its other windows stay alive), the program's own tasks paused as a `Read`
+  blocks today. End of file 0; with `CLOSE`, the close gadget's end in cooked mode answers -1 as the AmigaDOS Manual
+  says (raw: 0).
+- **`WaitForChar(fh, µs)`** (-204): DOSTRUE when a read would not wait (cooked: a line; raw: a byte), else waits up
+  to the time; on a file that is not a console: `poll` on its descriptor (the shell's terminal: a line in cooked).
+- **`SetMode(fh, mode)`** (-426): a console: raw (1) or cooked (0), the guest's own discipline, DOSTRUE; the guest's
+  shell terminal (its controlling tty): `SYS_ttymode` raw or cooked (given back at the guest's end by the kernel); a
+  file: DOSFALSE.
+- **A CLI program started from the desktop's Amiga menu**: zdesk sets `ZINE_CONSOLE=window` for the programs of its
+  Amiga menu; a CLI guest (`zine -g`) with it gets `Input()` and `Output()` on one console
+  `CON:////NAME/AUTO/CLOSE/WAIT` (opened at the first read or write: a program that prints nothing shows nothing; a
+  Workbench start has no streams, as on AmigaOS, and its startup code opens its own `CON:`).
+- **Limits**: 4 consoles a guest (each a pty of the 8 and a term process); a cooked line 255 bytes; the input kept
+  per console 512 bytes (more is left in the pty); no line history, no cursor movement in the line, no copy and
+  paste of the console's own, no raw event reports (`CSI n {`), no menus or `ACTION_*` packets on the console.
+
+### 19.5 term
+
+`-m` (the master on descriptor 0), `-t TITLE`; with `-m` no `TERM`/shell, its own process group, and `-H` keeps the
+window after the end as today. About 30 lines; term's size grows by a few hundred bytes.
+
+### 19.6 Tests
+
+- **ptytest** (pty-test): `mode`: a process holding a slave (not its controlling tty) sets raw with `TTYC_MODE`: three
+  bytes without a newline readable, no echo, the old mode answered; cooked again: no whole line, nothing readable;
+  bad bits, the master, a console: -EINVAL.
+- **zine-guest-test part k** (the stock A1200 + 4 MB fast, the desktop): our own `gcon` (tools/tests/zine/gcon.c):
+  opens `CON:20/30/400/120/gcon test/CLOSE`, writes text with `0x9B` colours and a Latin-1 letter, asks the bounds
+  (`CSI 0 SP q`) and checks the answer, reads a typed line (with a Backspace) and prints it, `SetMode(1)` and reads
+  single keys (a letter, an arrow as `CSI A`), `WaitForChar` with nothing typed (0 after its time) and with a key
+  (DOSTRUE), Ctrl-C as `SIGBREAKF_CTRL_C`, `RAW:` opened second with `AUTO`, closed; a `WAIT` window that stays after
+  the program ends; then the Amiga menu's CLI program (`ZINE_CONSOLE=window`): its `Output()` in a window. Pixels of
+  the window's text on a screenshot, the program's own lines for the rest; true-size pictures.
+- **A free Aminet console program**, fetched at test time with its SHA-256 pinned, its readme's licence read and said
+  here: chosen in the build (19.8); none suitable: said.
+- At the end: zine-guest-test (every part, no SKIP), zine-test, zine-emu-test, dpy-test, zdesk-test, mmu-test,
+  pty-test, zup-host-test, zpkg-test.
+
+### 19.7 Memory, size, protection
+
+kernel.bin: the op only (about 60 bytes). `/lib/zine/guest`: the glue (a few hundred bytes); `zcon.library` about
+3-4 KB, paid only by a program that opens a console; term a few hundred bytes. A console costs a pty (about 3.6 KB in
+the kernel), a term process (its code shared between terms, about 20 KB of data and stack) and the guest's buffers
+(about 1 KB). Under memory protection nothing new: the guest and term talk only through the pty.
+
+### 19.8 Order of work and the cut line
+
+1. The kernel op, its claim, ptytest's check. 2. term's `-m` and `-t`. 3. zcon.library: open, write, read cooked, the
+glue in the runtime; then raw, `SetMode`, `WaitForChar`, the breaks, the options. 4. The desktop's CLI start. 5. gcon
+and part k. 6. The Aminet program. 7. Docs, the review, the full tests. The cut line: items 1-5 are the feature;
+the Aminet program is dropped first if the time runs out.
+
+### 19.9 As built (2026-12-08, branch d57-steph, FS-UAE)
+
+As planned in 19.2-19.5, with these differences and details:
+- **The kernel op** is as 19.2 (commit of its own, first: it touches the shared `kernel/kernel.h` and `user/usys.h`);
+  ptytest's `mode` and `mode-refused` check it (33 checks).
+- **The pty's size** is set by the guest (`TTYC_SWINSZ`) before term starts: a program asking the bounds at once
+  read the pty's default 24 x 80 before term's own size (gcon did, in the first run).
+- **zcon.library** is 6,776 bytes (more than the plan's 3-4 KB: the key and output translations both ways, the
+  options, the waits). Its console structures (about 1.1 KB each) are allocated per window.
+- **The desktop's CLI start**: zdesk runs an Amiga menu line as `export ZINE_CONSOLE=window; LINE` (a setenv in zdesk
+  pulled in 900 bytes of libz); the guest's `gx_con_std` gives `Input()` and `Output()` one console
+  `CON://///AUTO/CLOSE/WAIT` (an empty title: the program's name).
+- **`*` and `CONSOLE:`** name the program's console window when its `Output()` is one (the desktop's start).
+- **`SetMode` on a handle that is a pty's slave** (a guest run in a terminal window) uses `TTYC_MODE` on that
+  descriptor; on a console it is `SYS_ttymode` on the guest's own terminal.
+- **RAW: with CLOSE**: the close gadget gives the raw event `CSI 11;0;0;0;0;0;0;0|` (IECLASS_CLOSEWINDOW, AmigaDOS
+  Manual), then the end of the file; CON: with CLOSE -1; without CLOSE 0.
+- **A full input** (512 bytes the program has not read): a further key in raw mode, or a Return in cooked mode, rings
+  the bell and is not taken (the cooked line stays for a later Return); the pty is still read, so Ctrl-C works.
+- **The Aminet program** (19.6): none found in the time. Looked at: jbpsnake (game/misc, a BBS door: "Copyright ...
+  All Rights Reserved", shareware, no permission given: not fetched), TheGallows (game/think: a GUI game, shareware).
+  A later candidate: any SAS/C CLI program started with `zine -w` (SAS/C's startup opens `con:10/10/320/80/` for its
+  stdio; the string is in jbpsnake's binary).
+
+### 19.10 The review of the code (2026-12-08), and what was done
+
+One independent review of the diff (given the code, not this note). Its findings:
+
+| Finding | Done |
+|---|---|
+| 1: a typed line was dropped without a word when the input had no room for it | the bell, the line kept for a later Return |
+| 2: with the input full the pty was no longer read, so Ctrl-C was lost | always read; a raw key without room rings the bell |
+| 3: ended terms could stay zombies (8 slots, reaped only in the idle wait) | reaped at every console write too; a full table reaps first, then says so once |
+| 4: the read and `WaitForChar` loops pump the desktop's events, which can run program code that closes the console: a freed console used | each wait holds a reference; a console only it holds ends the wait |
+| 5: the slave's name from the master's `st_ino` unchecked (a stack buffer of 16) | the number range-checked, else -EIO |
+| 6: `gx_con_std` leaked a handle when the second failed, and the terminal's two handles when replaced | both freed |
+| 7: RAW: with CLOSE gave end of file, not the close gadget's raw event | the event given first (19.9) |
+| 8: a new ESC or `0x9B` inside an unfinished CSI was printed as text and lost | the old bytes printed, the new sequence started |
+| 9: a control key inside a key's escape sequence (Ctrl-C after Alt+[) was swallowed; a cut `ESC [` at the end of a read kept | the sequence dropped and the key handled; a cut sequence dropped (a lone Esc is the key) |
+| 10: `WaitForChar` did not see a character `UnGetC` put back | DOSTRUE then |
+| 11: `SetMode` on a terminal handle set the controlling tty, whichever the handle was | `TTYC_MODE` on the handle's pty slave first |
+| 12: term -m's descriptors 1 and 2 might be free, so an error could go into the display connection | not so: spawn's -1 is "the same descriptor", the guest's own 1 and 2 (19.3) |
+| 13: the overlay loader reads `fh_Args` as a descriptor without the console check | left: overlay handles are files the loader opened itself |
+
+Lesser points kept as limits (19.4): a Tab's echo is taken back as one column by Backspace; a console `Read`
+pauses the program's other tasks (as a terminal `Read` did); `ZINE_CONSOLE` reaches what the program starts.
+
+### 19.11 Sizes, memory and tests (2026-12-08, FS-UAE)
+
+- **Sizes** (main `b7da75b` against this branch): kernel.bin 245,228 -> 245,296 (+68: `TTYC_MODE`); `/lib/zine/guest`
+  164,676 -> 166,536 (+1,860: the console routing in Open/Read/Write/Close/Seek/ExamineFH/IsInteractive,
+  `WaitForChar` and `SetMode` for every handle, the loader, the desktop's start, the idle wait's poll); term 39,024 ->
+  39,332 (+308: `-m`, `-t`); zdesk 53,412 -> 53,532 (+120); zcon.library new, 6,776 bytes, loaded only by a program
+  that opens a console. A program that opens none pays the runtime's glue only.
+- **Memory** (stock A1200 with 4 MB fast, the desktop running, part k): chip 1,770 KB and fast 3,212 KB free; with
+  gcon and its console window (the guest, zcon.library, a term) chip 1,770 KB and fast 2,800 KB.
+- **Tests**: 19.12.

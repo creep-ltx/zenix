@@ -383,6 +383,25 @@ void c_Delay(u32 ticks);
 u32 c_Write(u32 fh, const char *buf, s32 n);
 u32 c_Output(void);
 
+/* console windows (19.4): zcon.library's functions, loaded at the first CON:/RAW: (guest.c gx_zcon); 0 until then */
+struct pollfd;
+struct zc_ops {
+    u32 abi;
+    int (*open)(const char *spec, const char *prog);
+    void (*ref)(int id);
+    void (*close)(int id);
+    s32 (*read)(int id, char *buf, s32 n);
+    s32 (*write)(int id, const char *buf, s32 n);
+    s32 (*wait)(int id, u32 usec);
+    s32 (*setmode)(int id, s32 mode);
+    int (*fds)(struct pollfd *pf, int max);
+    void (*drain)(void);
+};
+extern const struct zc_ops *gx_zc;
+const struct zc_ops *gx_zcon(void);
+u32 gx_con_open(const char *spec);      /* a FileHandle on a console window (gdos.c), 0 when there is none */
+void gx_con_std(void);                  /* ZINE_CONSOLE=window: G.in_fh and G.out_fh on one console window */
+
 /* gintui.c */
 void gx_intui_init(void);
 void gx_intui_opened(void);             /* the public screen made at the first OpenLibrary("intuition.library") */

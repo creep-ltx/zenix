@@ -284,6 +284,28 @@ DESCRIPTION
     are the files CLIPS:0 to CLIPS:255 (CLIPS: is T:'s Clipboards
     folder), shared by the user's guests and gone at the restart.
 
+    Console windows: a program that opens CON:x/y/w/h/title/options or
+    RAW: gets a terminal window on the desktop (term -m on a pty the
+    guest opens; zcon.library from /lib/zine/libs, loaded at the first
+    one), placed and sized from the spec (the size in pixels with the
+    Amiga window's borders, in cells of 8 x 8: 20 to 80 columns, 4 to
+    32 rows), with its title. Its text is shown with the console's CSI
+    sequences (the 8-bit 0x9B too) and Latin-1 letters; a line typed
+    there is edited by the console (Backspace, Ctrl-X, Ctrl-U, Return;
+    Ctrl-\ is the end of the file) and read whole; in RAW: or after
+    SetMode(fh, 1) every key at once, the arrows and function keys as
+    AmigaOS sends them (CSI A, CSI 0~). Ctrl-C to Ctrl-F there are the
+    program's break signals. WaitForChar waits for a key with a time
+    limit. The options AUTO (the window at the first read or write, and
+    again after it was closed), WAIT (it stays after the program closed
+    it, until a key or its close gadget) and CLOSE (a read after the
+    close gadget gives -1) are kept; the others are accepted, WINDOW
+    refused. The window goes when the program closes it; its close
+    gadget gives the program the end of the file. A CLI program
+    started from the desktop's Amiga menu (ZINE_CONSOLE=window) has its
+    Input() and Output() in one such window, opened only when it reads
+    or writes. SetMode on the guest's own terminal switches it raw.
+
     Copying your own MUI 3.8 into the prefix by hand: its
     muimaster.library into SYS/Libs, its classes into a folder named by
     a "MUI: FOLDER" line in the prefix's assigns file, its key file
@@ -314,6 +336,8 @@ OPTIONS
                   read from the disk during the session
 
 ENVIRONMENT
+    ZINE_CONSOLE   window: a CLI guest's Input() and Output() are a
+                   console window (zdesk sets it for its Amiga menu)
     ZINE_GDEBUG    a guest says where its windows are, when each is
                    first shown, which libraries it loaded, every
                    desktop event and IDCMP message (quiet: not those

@@ -119,9 +119,15 @@ void run_amiga(const char *label, const char *cmd)
         run(cmd);
         return;
     }
-    char *argv[] = { "/bin/sh", "-c", (char *)cmd, 0 };
+    /* (D57 19.4) no terminal here: a CLI program's Input() and Output() are a console window */
+    u32 n = (u32)strlen(cmd) + 32;
+    char *line = malloc(n);
+    if (line)
+        snprintf(line, n, "export ZINE_CONSOLE=window; %s", cmd);
+    char *argv[] = { "/bin/sh", "-c", line ? line : (char *)cmd, 0 };
     int io[3] = { 0, 1, fd[1] };
     int pid = sys_spawn("/bin/sh", argv, io);
+    free(line);
     sys_close(fd[1]);
     if (pid < 0) {
         dprintf(2, "zdesk: %s: %s\n", cmd, zwhy("cannot start"));

@@ -446,6 +446,8 @@ gs_ltrue:
     CF  gs_FWrite, g_FWrite, 4, %d1, %d2, %d3, %d4
     CF  gs_FGets, g_FGets, 3, %d1, %d2, %d3
     CF  gs_UnGetC, g_UnGetC, 2, %d1, %d2
+    CF  gs_WaitForChar, g_WaitForChar, 2, %d1, %d2     /* 19.4 */
+    CF  gs_SetMode, g_SetMode, 2, %d1, %d2
     CF  gs_GetVar, g_GetVar, 4, %d1, %d2, %d3, %d4
     CF  gs_SetVar, g_SetVar, 4, %d1, %d2, %d3, %d4
     CF  gs_DeleteVar, g_DeleteVar, 2, %d1, %d2
