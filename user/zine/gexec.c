@@ -585,9 +585,14 @@ void c_PutMsg(u8 *p, u8 *m)
     c_AddTail((struct zlist *)(p + ZO_MsgPort_mp_MsgList), (struct znode *)m);
     if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 0)
         c_Signal((u8 *)P32(p, ZO_MsgPort_mp_SigTask), 1u << (P8(p, ZO_MsgPort_mp_SigBit) & 31));
-    else if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 1 && P32(p, ZO_MsgPort_mp_SigTask)) {
-        /* PA_SOFTINT (17.12 finding 1): the soft interrupt's code at once (a1 is_Data, a6 ExecBase), on whichever task
-         * put the message, as exec runs it after the PutMsg; it may put and reply messages, never wait */
+    else
+        gx_softint(p);
+}
+/* PA_SOFTINT (17.12 finding 1): the port's soft interrupt's code at once (a1 is_Data, a6 ExecBase), on whichever task
+ * put the message, as exec runs it after the PutMsg; it may put and reply messages, never wait. Other ports: nothing */
+void gx_softint(u8 *p)
+{
+    if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 1 && P32(p, ZO_MsgPort_mp_SigTask)) {
         u8 *is = (u8 *)P32(p, ZO_MsgPort_mp_SigTask);   /* (mp_SoftInt shares mp_SigTask's place) */
         gx_libcall(P32(is, 18), (u32)G.exec, 0, 0, 0, P32(is, 14));
     }

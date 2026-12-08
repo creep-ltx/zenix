@@ -364,12 +364,14 @@ static u32 lib_file(const char *name, int ours_only)
 u32 gx_dev_file(const char *name)
 {
     static const char *const ours[] = { "clipboard.device" };
-    for (int i = 0; i < G.nlib; i++)
-        if (name_is(name, libname[i]))
-            return (u32)G.lib[i];
-    for (u32 i = 0; i < sizeof ours / sizeof ours[0]; i++)
-        if (name_is(name, ours[i]))
-            return lib_file(ours[i], 1);
+    for (u32 k = 0; k < sizeof ours / sizeof ours[0]; k++) {
+        if (!name_is(name, ours[k]))
+            continue;                   /* (only our devices: a library's name is never taken for one) */
+        for (int i = 0; i < G.nlib; i++)
+            if (name_is(ours[k], libname[i]))
+                return (u32)G.lib[i];
+        return lib_file(ours[k], 1);
+    }
     return 0;
 }
 

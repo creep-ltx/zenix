@@ -656,6 +656,16 @@ static int hit(struct gw *g, u8 *gad, int px, int py)
 }
 
 /* ---- input ---- */
+/* a press while a BOOPSI gadget is active goes to it (GM_HANDLEINPUT): 1 when it took it (it stays active, or ends
+ * without GMR_REUSE); 0 when none is active or it ended with GMR_REUSE, the press then the window's like any other
+ * (another gadget, the frame's gadgets, the program: 17.7; gintui.c asks before the frame) */
+int gx_cust_press(struct gw *g, int px, int py, u32 qual)
+{
+    if (!g->agad || g->amode != AM_CUST)
+        return 0;
+    u32 r = cg_input(g, g->agad, GM_HANDLEINPUT, IECLASS_RAWMOUSE, 0x68, qual, px, py);
+    return (g->agad && g->amode == AM_CUST) || !(r & GMR_REUSE);
+}
 int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
 {
     if (!down) {
@@ -694,14 +704,8 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
             gx_post(g, IDCMP_GADGETUP, 0, qual, (u32)gad);
         return 1;
     }
-    if (g->agad && g->amode == AM_CUST) {      /* a press while one is active goes to it (strgclass ends at a click
-                                                 * outside with GMR_REUSE: the press is then the window's, 17.7) */
-        u32 r = cg_input(g, g->agad, GM_HANDLEINPUT, IECLASS_RAWMOUSE, 0x68, qual, px, py);
-        if (g->agad && g->amode == AM_CUST)
-            return 1;
-        if (!(r & GMR_REUSE))
-            return 1;
-    }
+    if (gx_cust_press(g, px, py, qual))
+        return 1;
     u8 *gad = 0;
     u8 *q = (u8 *)P32(g->w, WD_FirstGadget);
     for (int k = 0; q && !gad && k < 512; k++, q = (u8 *)P32(q, GG_Next))

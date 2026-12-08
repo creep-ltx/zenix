@@ -625,7 +625,10 @@ static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s
     P32(m, IM_SIZEOF + 8) = size;
     P8(m, ZO_Node_ln_Type) = NT_MESSAGE;
     c_AddTail((struct zlist *)(port + ZO_MsgPort_mp_MsgList), (struct znode *)m);
-    gx_wake((u8 *)P32(port, ZO_MsgPort_mp_SigTask), 1u << (P8(port, ZO_MsgPort_mp_SigBit) & 31));
+    if ((P8(port, ZO_MsgPort_mp_Flags) & 3) == 0)
+        gx_wake((u8 *)P32(port, ZO_MsgPort_mp_SigTask), 1u << (P8(port, ZO_MsgPort_mp_SigBit) & 31));
+    else
+        gx_softint(port);               /* (a PA_SOFTINT port: workbench.library's AppIcons, 17.5) */
 }
 
 int gx_imsg_reply(u8 *m)
@@ -1266,6 +1269,10 @@ static void event(const struct dpyev *e)
         int up = e->code & 0x80, b = e->code & 0x7F;
         S16(w, WD_MouseX) = e->x, S16(w, WD_MouseY) = e->y;
         S16(w, WD_GZZMouseX) = (s16)(e->x - P8(w, WD_BorderLeft)), S16(w, WD_GZZMouseY) = (s16)(e->y - P8(w, WD_BorderTop));
+        if (b == 1 && !up && g->agad && gx_cust_press(g, e->x, e->y, e->qual)) {
+            g->swallow = 1;             /* (an active BOOPSI gadget took the press: 17.7) */
+            break;
+        }
         if (b == 1 && !up && !g->agad) {
             int f = fg_at(g, e->x, e->y);
             if (f == FG_DRAG || f == FG_SIZE) {

@@ -292,6 +292,8 @@ void gx_gad_box(struct gw *g, const u8 *gad, int *x, int *y, int *w, int *h);
 void gx_gad_draw(struct gw *g, u8 *gad);
 void gx_gads_draw(struct gw *g, u8 *first, int n);
 int gx_gad_button(struct gw *g, int down, int x, int y, u32 qual);   /* 1: a gadget took it */
+int gx_cust_press(struct gw *g, int x, int y, u32 qual);
+void gx_softint(u8 *port);              /* gexec.c: a PA_SOFTINT port's interrupt code run (17.5) */  /* 1: an active BOOPSI gadget took the press (17.7) */
 void gx_gad_motion(struct gw *g, int x, int y, u32 qual);
 int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual);             /* 1: the active string gadget took it */
 void gx_gad_tick(struct gw *g);
