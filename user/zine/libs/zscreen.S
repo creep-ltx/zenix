@@ -16,6 +16,9 @@
     VEC zs_QueryOverscan            /* -474 */
     VEC zs_MoveScreen               /* -162 */
     VEC zs_ScreenPosition           /* -792 */
+    VEC zs_AllocScreenBuffer        /* intuition -768 (21.1) */
+    VEC zs_FreeScreenBuffer         /* -774 */
+    VEC zs_ChangeScreenBuffer       /* -780 */
     VEC zs_GetVPModeID              /* graphics -792 */
     VEC zs_ModeNotAvailable         /* -798 */
     VEC zs_FindDisplayInfo          /* -726 */
@@ -23,6 +26,9 @@
     VEC zs_GetDisplayInfoData       /* -756 */
     VEC zs_BestModeIDA              /* -1050 */
     VEC zs_ScrollVPort              /* -588 */
+    VEC zs_AllocDBufInfo            /* graphics -966 */
+    VEC zs_FreeDBufInfo             /* -972 */
+    VEC zs_ChangeVPBitMap           /* -942 */
     ENDLIB
     CF  zs_setup, c_zs_setup, 1, %a0
     CF  zs_OpenScreen, c_OpenScreen, 1, %a0
@@ -42,3 +48,9 @@
     CF  zs_GetDisplayInfoData, c_GetDisplayInfoData, 5, %a0, %a1, %d0, %d1, %d2
     CF  zs_BestModeIDA, c_BestModeIDA, 1, %a0
     CF  zs_ScrollVPort, c_ScrollVPort, 1, %a0
+    CF  zs_AllocScreenBuffer, c_AllocScreenBuffer, 3, %a0, %a1, %d0
+    CF  zs_FreeScreenBuffer, c_FreeScreenBuffer, 2, %a0, %a1
+    CF  zs_ChangeScreenBuffer, c_ChangeScreenBuffer, 2, %a0, %a1
+    CF  zs_AllocDBufInfo, c_AllocDBufInfo, 1, %a0
+    CF  zs_FreeDBufInfo, c_FreeDBufInfo, 1, %a1
+    CF  zs_ChangeVPBitMap, c_ChangeVPBitMap, 3, %a0, %a1, %a2

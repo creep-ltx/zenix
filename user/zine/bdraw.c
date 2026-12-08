@@ -285,6 +285,19 @@ static void fill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
         int cpl = mode & COMPLEMENT, set = (pen >> pl) & 1;
         for (s32 y = y0; y <= y1; y++) {
             u8 *r = p + (u32)y * bpr;
+            if (!cpl && b1 > b0 + 1) {  /* (21.1: the edges masked, the middle of the row set at once) */
+                r[b0] = set ? r[b0] | lm : r[b0] & (u8)~lm;
+                r[b1] = set ? r[b1] | rm : r[b1] & (u8)~rm;
+                u8 *q = r + b0 + 1;     /* (longs: chip RAM's bus is slow for bytes) */
+                u32 k = b1 - b0 - 1, v = set ? 0xFFFFFFFFu : 0;
+                for (; k && ((u32)q & 3); k--)
+                    *q++ = (u8)v;
+                for (; k >= 4; k -= 4, q += 4)
+                    *(u32 *)q = v;
+                while (k--)
+                    *q++ = (u8)v;
+                continue;
+            }
             for (u32 b = b0; b <= b1; b++) {
                 u8 m = b == b0 ? lm : b == b1 ? rm : 0xFF;
                 if (cpl)

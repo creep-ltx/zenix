@@ -226,7 +226,8 @@ static const u16 gfx_lvo[] = {
     810, 984, 288, 192, 582, 840, 1008, 948, 690, 960,
     282, 252, 258, 264, 186, 180, 468, 492, 498, 978, 876, 300, 30, 606, 552, 36, 396, 1002, 516, 534, 528, 510, 504,
     558, 522, 612, 624, 618, 432, 438, 654, 480, 486,
-    954, 900, 852, 882, 996, 858, 864, 870, 90, 84, 918, 924, 1038, 1044, 228, 696, 630 };    /* step (e) (16.5) */  /* SetABPenDrMd: V39; step (c): 14.5 */
+    954, 900, 852, 882, 996, 858, 864, 870, 90, 84, 918, 924, 1038, 1044, 228, 696, 630,
+    402 };    /* 21.1: WaitBOVP */    /* step (e) (16.5) */  /* SetABPenDrMd: V39; step (c): 14.5 */
 static void (*const gfx_fn[])(void) = {
     gs_TextLength, gs_Text, gs_SetFont, gs_OpenFont, gs_CloseFont, gs_AskFont, gs_InitRastPort, gs_InitBitMap,
     gs_SetRast, gs_Move, gs_Draw, gs_PolyDraw, gs_RectFill, gs_ReadPixel, gs_WritePixel, gs_SetAPen, gs_SetBPen,
@@ -240,7 +241,7 @@ static void (*const gfx_fn[])(void) = {
     gs_lnop, gs_lnop, gs_ltrue, gs_AddFont, gs_RemFont,
     gs_ObtainPen, gs_GetRGB32, gs_SetRGB32, gs_LoadRGB32, gs_SetRGB32, gs_GetAPen, gs_GetBPen, gs_GetDrMd,
     gs_SetSoftStyle, gs_AskSoftStyle, gs_AllocBitMap, gs_FreeBitMap, gs_SetRPAttrsA, gs_GetRPAttrsA, gs_lnop, gs_TextFit,
-    gs_SetRGB4CM };   /* WaitBlit: nothing */
+    gs_SetRGB4CM, gs_WaitTOF };   /* WaitBlit: nothing */
 extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs_ModifyIDCMP(void),
     gs_OpenWindow(void), gs_SetWindowTitles(void), gs_SizeWindow(void), gs_WindowLimits(void), gs_BeginRefresh(void),
     gs_EndRefresh(void), gs_ActivateWindow(void), gs_RefreshWindowFrame(void), gs_ChangeWindowBox(void),
@@ -256,7 +257,7 @@ extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs
     gs_GetScreenData(void), gs_MoveWindowInFrontOf(void), gs_ZipWindow(void), gs_ScrollWindowRaster(void),
     gs_DoubleClick(void), gs_LockPubScreenList(void), gs_LockIBase(void), gs_ScreenToFront(void), gs_ScreenToBack(void),
     gs_ScreenDepth(void), gs_WBenchToFront(void), gs_WBenchToBack(void), gs_GetDefaultPubScreen(void),
-    gs_SetDefaultPubScreen(void), gs_NextPubScreen(void);
+    gs_SetDefaultPubScreen(void), gs_NextPubScreen(void), gs_SetWindowPointerA(void);
 static const u16 int_lvo[] = {
     ZL_intuition_CloseWindow, ZL_intuition_CurrentTime, ZL_intuition_DisplayBeep, ZL_intuition_ModifyIDCMP,
     ZL_intuition_OpenWindow, ZL_intuition_SetWindowTitles, ZL_intuition_SizeWindow, ZL_intuition_WindowLimits,
@@ -277,7 +278,7 @@ static void (*const int_fn[])(void) = {
     gs_BuildEasyRequestArgs, gs_SysReqHandler, gs_FreeSysRequest, gs_AutoRequest, gs_ReportMouse, gs_MoveWindow,
     gs_WindowToFront, gs_WindowToBack, gs_SetPointer, gs_ClearPointer, gs_AllocRemember, gs_FreeRemember, gs_ModifyProp,
     gs_GetScreenData, gs_MoveWindowInFrontOf, gs_ZipWindow,
-    gs_ScrollWindowRaster, gs_lnop, gs_DoubleClick, gs_LockPubScreenList, gs_lnop, gs_LockIBase, gs_lnop,
+    gs_ScrollWindowRaster, gs_SetWindowPointerA, gs_DoubleClick, gs_LockPubScreenList, gs_lnop, gs_LockIBase, gs_lnop,
     gs_ScreenToBack, gs_ScreenToFront,
     gs_ScreenDepth, gs_WBenchToFront, gs_WBenchToBack, gs_GetDefaultPubScreen, gs_SetDefaultPubScreen, gs_NextPubScreen,
     gs_lnop };
@@ -570,8 +571,8 @@ const struct zc_ops *gx_zcon(void)
 /* ---- custom screens on demand (20.4): their intuition and graphics slots start as "jsr gx_zscreen"; the first call
  * loads zscreen.library, gives it the runtime's half and copies its vectors (-36 on) into those slots ---- */
 extern void gx_zscreen(void);
-static const u16 zs_ilvo[] = { 198, 66, 612, 282, 552, 378, 384, 390, 474, 162, 792 };
-static const u16 zs_glvo[] = { 792, 798, 726, 732, 756, 1050, 588 };
+static const u16 zs_ilvo[] = { 198, 66, 612, 282, 552, 378, 384, 390, 474, 162, 792, 768, 774, 780 };
+static const u16 zs_glvo[] = { 792, 798, 726, 732, 756, 1050, 588, 966, 972, 942 };
 #define ZS_NI (sizeof zs_ilvo / 2)
 #define ZS_NG (sizeof zs_glvo / 2)
 const struct zs_ops *gx_zs;

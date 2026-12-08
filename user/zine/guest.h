@@ -271,6 +271,7 @@ struct gw {
     u8 *dri;                            /* its screen's DrawInfo, pens and depth (the public screen's: gx_dri(), */
     u16 *pens;                          /* gx_pens, gx_depth) */
     u8 depth;
+    struct dpyptr *ptr;                 /* its own pointer (SetPointer, WA_BusyPointer: 21.3), 0 the default */
 };
 u16 gx_wpen(const struct gw *g, int i);    /* gintui.c: a pen of a window's screen (DrawInfo order; g 0: the public one) */
 #define GWPEN(g, i) gx_wpen(g, i)
@@ -283,6 +284,9 @@ extern struct gw *gx_modal;            /* a requester's window: the others get n
 extern int gx_depth;                    /* the canvases' depth */
 extern u16 gx_pens[12];                 /* the DrawInfo's pens */
 struct gw *gx_gw_of(u8 *w);
+u32 g_LockPubScreen(const char *name);   /* gintui.c */
+void g_UnlockPubScreen(const char *name, u32 s);
+u8 *gx_wb(void);
 struct gw *gx_gw_of_layer(u8 *ly);      /* the window whose layer ly is (its own or a GZZ inside) */
 /* glayer.c: one drawing call once per rectangle of the RastPort's clip region (14.3) */
 int gl_begin(u8 *rp);
@@ -376,6 +380,7 @@ void gx_task_start_main(u8 *t);
 void gx_idle(void);                     /* nothing ready: pump events and wait */
 void gx_wake(u8 *task, u32 sigs);       /* Signal without the switch (the pump) */
 void gx_sleeper(u8 *task, u32 at);      /* SIGF_SINGLE to task at the tick at */
+void gx_vsleeper(u8 *task, u32 vc);     /* ... when the vertical-blank count reaches vc (WaitTOF, 21.1) */
 u32 c_FindTask(const char *name);
 u32 c_AllocSignal(u32 n);
 void c_FreeSignal(u32 n);

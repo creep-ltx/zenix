@@ -107,11 +107,19 @@ static u8 *build(u8 *parent, const char *title, const char *body, const char *ch
     (void)p;
     struct gw *pg = parent ? gx_gw_of(parent) : 0;
     gx_req_scr = pg ? pg->scr : 0;      /* on the parent's custom screen (20.5) */
+    u8 *dps = 0;
+    if (!parent) {                      /* no window: the default public screen, which may be a custom one (21.2) */
+        dps = (u8 *)g_LockPubScreen(0);
+        if (dps && dps != gx_wb())
+            gx_req_scr = dps;
+    }
     u8 *w = (u8 *)gx_open_internal(x, y, iw, ih, title ? title : "System Request",
                                    idcmp | IDCMP_GADGETUP | IDCMP_RAWKEY | IDCMP_CLOSEWINDOW,
                                    WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_CLOSEGADGET | WFLG_ACTIVATE | WFLG_RMBTRAP,
                                    (u8 *)gl);
     gx_req_scr = 0;
+    if (dps)
+        g_UnlockPubScreen(0, (u32)dps);
     if (!w) {
         g_FreeGadgets((u8 *)gl);
         zx_FreeMem((u32)lab, strlen(choices) + 1);

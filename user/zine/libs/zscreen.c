@@ -79,6 +79,7 @@ static const struct zs_rt *rt;
 static u32 G(s32 lvo, u32 *r) { return zl_call(rt->gfx, lvo, r); }
 static void InitRastPort(u8 *rp) { u32 r[14] = { [A(1)] = (u32)rp }; G(-198, r); }
 static void SetAPen(u8 *rp, u32 p) { u32 r[14] = { [A(1)] = (u32)rp, [D(0)] = p }; G(-342, r); }
+static void SetFont(u8 *rp, u8 *f) { u32 r[14] = { [A(1)] = (u32)rp, [A(0)] = (u32)f }; G(-66, r); }
 static void SetDrMd(u8 *rp, u32 m) { u32 r[14] = { [A(1)] = (u32)rp, [D(0)] = m }; G(-354, r); }
 static void RectFill(u8 *rp, int x0, int y0, int x1, int y1)
 {
@@ -113,7 +114,7 @@ static void zero(void *p, u32 n) { u8 *q = p; while (n--) *q++ = 0; }
 /* ---- the records ---- */
 #define NSCR 4                          /* custom screens a guest */
 #define NZW 16                          /* windows on them, all screens */
-#define BAR 10                          /* BarHeight: the bar is BAR + 1 lines (topaz 8, BarVBorder 1) */
+#define BAR 10                          /* BarHeight with topaz 8: the bar is barh + 1 lines (the font's height + 2, 21.5) */
 #define MAXPUB 139                      /* MAXPUBSCREENNAME */
 struct zw {                             /* a window on a custom screen, or a screen's bar (its own) */
     struct zs *s;
@@ -128,6 +129,7 @@ struct zw {                             /* a window on a custom screen, or a scr
     s16 hx0, hy0, hx1, hy1;             /* its changes held while a drag or a menu is on the screen (window's own) */
     u8 held;
     u8 pend;                            /* activated at its first request (the runtime knows its id by then) */
+    struct dpyptr *ptr;                 /* (21.3) its own pointer (WS_POINTER from the runtime, a copy), 0 none */
 };
 struct zs {
     u8 used, mode;                      /* mode 1: a D55 screen; 2: the fallback window */
@@ -156,7 +158,20 @@ struct zs {
     u8 map[256];                        /* the fallback: each colour's nearest desktop colour */
     u8 *band;                           /* the fallback: the window's canvas in the desktop's pens */
     u16 dw, dh, ddepth;                 /* the fallback window's size, the desktop's depth */
-    s16 ry;                             /* the RasInfo's RyOffset shown */
+    s16 ry, rx;                         /* the RasInfo's RyOffset and RxOffset shown */
+    u16 xoff;                           /* (21.5) bytes from a slot's line start to the BitMap's: a narrower screen's
+                                         * margin, or a wider one's fetch unit (hscroll) */
+    u8 hscroll;                         /* (21.5) wider than shown: DPYSF_SCROLL, RxOffset by the planes' offset and
+                                         * BPLCON1 */
+    u8 barh;                            /* (21.5) BarHeight: the screen font's height + 2 (10 with topaz 8) */
+    u8 *font;                           /* (21.5) SA_Font's TextFont (OpenFont), 0 topaz 8 */
+    u32 p0, slotsz;                     /* (21.1) the buffers' slots: slot k's planes at p0 + k * slotsz (slot 0 the
+                                         * screen's own BitMap); a D55 screen's slots are its one chip region */
+    u8 nslot, cur, slotref[4];          /* the slots allocated, the one installed, each slot's buffers (slot 0 the
+                                         * screen's own: never given out) */
+    u8 *curbm, *scrbm;                  /* the BitMap installed (Screen->RastPort's), the library's RastPort's own */
+    u32 zmem;                           /* the fallback: a freed buffer's planes still shown (freed at the next change) */
+    u8 penref[256];                     /* (21.5) ObtainPen's pens: how many hold each (255: exclusive) */
 };
 static struct zs *scrs[NSCR];          /* each allocated while it is open (none in the library's file) */
 static struct zw wins[NZW];
@@ -249,6 +264,16 @@ static void rowset(u16 *d, int dx, int n, int on, int xor)  /* n bits at dx set,
     }
 }
 static u8 *plane(const struct zs *s, int k) { return (u8 *)(s->planes + (u32)k * s->pstride); }
+static void lcopy(void *d, const void *src, u32 n)     /* n bytes, longs where both are aligned */
+{
+    u8 *a = d;
+    const u8 *b = src;
+    if (!(((u32)a | (u32)b) & 3))
+        for (; n >= 4; n -= 4, a += 4, b += 4)
+            *(u32 *)a = *(const u32 *)b;
+    while (n--)
+        *a++ = *b++;
+}
 static void mark(struct zs *s, R r)     /* the fallback window shows r at the next flush */
 {
     if (s->mode != 2 || empty(r = isect(r, srect(s))))
@@ -438,9 +463,9 @@ static void bar_draw(struct zs *s)
     const u16 *pn = s->pens;
     SetDrMd(rp, 1);
     SetAPen(rp, pn[P_BARBLOCK]);
-    RectFill(rp, 0, 0, W - 1, BAR - 1);
+    RectFill(rp, 0, 0, W - 1, s->barh - 1);
     SetAPen(rp, pn[P_BARTRIM]);
-    Move(rp, 0, BAR), Draw(rp, W - 1, BAR);
+    Move(rp, 0, s->barh), Draw(rp, W - 1, s->barh);
     const char *t = 0;                  /* the active window's screen title, else the screen's */
     if (s->active && s->active->c.window)
         t = (const char *)P32(s->active->c.window, WD_ScreenTitle);
@@ -448,22 +473,24 @@ static void bar_draw(struct zs *s)
         t = (const char *)P32(s->sc, SC_Title);
     u8 buf[128];
     int n;
-    latin(buf, (W - gw - 8) / 8 > 127 ? 127 : (W - gw - 8) / 8, t, &n);
+    int cw = s->font ? P16(s->font, 24) : 8, bl = s->font ? P16(s->font, 26) : 6;
+    if (cw < 1) cw = 8;
+    latin(buf, (W - gw - 8) / cw > 127 ? 127 : (W - gw - 8) / cw, t, &n);
     SetAPen(rp, pn[P_BARDETAIL]);
     SetDrMd(rp, 0);
-    Move(rp, 4, 7);
+    Move(rp, 4, bl + 1);
     Text(rp, buf, n);
     SetDrMd(rp, 1);
     int x = W - gw;                     /* the depth gadget: a raised box, two overlapping boxes in it */
     SetAPen(rp, pn[P_SHINE]);
-    Move(rp, x, BAR - 1), Draw(rp, x, 0);
+    Move(rp, x, s->barh - 1), Draw(rp, x, 0);
     SetAPen(rp, pn[P_SHADOW]);
-    Move(rp, x + 1, BAR - 1), Draw(rp, W - 1, BAR - 1), Draw(rp, W - 1, 0);
+    Move(rp, x + 1, s->barh - 1), Draw(rp, W - 1, s->barh - 1), Draw(rp, W - 1, 0);
     int bw = (gw - 6) * 2 / 3;
     Move(rp, x + 3, 2), Draw(rp, x + 3 + bw, 2), Draw(rp, x + 3 + bw, 6), Draw(rp, x + 3, 6), Draw(rp, x + 3, 2);
     SetAPen(rp, pn[P_SHINE]);
     RectFill(rp, x + gw - 3 - bw, 4, x + gw - 3, 8);
-    show(&s->bar, rect(0, 0, W, BAR + 1));
+    show(&s->bar, rect(0, 0, W, s->barh + 1));
 }
 
 /* ---- showing a screen: displayd's own screen (D55) or the fallback window ---- */
@@ -473,6 +500,32 @@ static void col4(const struct zs *s, int i, u16 *d)    /* (the ColorMap's 12-bit
     *d = (u16)((c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 0xF));
 }
 static void remap(struct zs *s);
+static void show_ptr(struct zs *s);
+/* (21.5) the offset SS_PLANES shows the installed planes from (RyOffset's lines, RxOffset's whole fetch units), and
+ * BPLCON1's delay for the rest of RxOffset (lores or hires pixels of the screen) */
+static u32 unitb(void) { return conminfo & CONMI_AGA ? 8 : 2; }
+static u32 shown_off(const struct zs *s)
+{
+    u32 o = s->planes - s->xoff - s->base + (u32)s->ry * s->bpr;
+    if (s->hscroll)
+        o += ((u32)s->rx + unitb() * 8 - 1) / (unitb() * 8) * unitb();
+    return o;
+}
+static u16 bplcon1(const struct zs *s)
+{
+    u32 u8b = unitb() * 8, d = ((u32)s->rx + u8b - 1) / u8b * u8b - (u32)s->rx;
+    if (!(conminfo & CONMI_AGA))       /* OCS/ECS: lores pixels (a hires screen's odd pixel not reached) */
+        return (u16)((s->hires ? d / 2 : d) * 0x11);
+    u32 q = s->hires ? d * 2 : d * 4;   /* AGA (its BPLCON1 table): 35 ns steps, PF1H2-5 bits 0-3, PF1H0-1 bits 8-9,
+                                         * PF1H6-7 bits 10-11; PF2 the same 4 bits up (4-7, 12-13, 14-15) */
+    u32 v = (q >> 2 & 15) | (q & 3) << 8 | (q >> 6 & 3) << 10;
+    return (u16)((v | v << 4) & 0xFFFF);
+}
+static int hscroll_set(const struct zs *s)     /* the one-instruction list: BPLCON1 */
+{
+    struct dpycop c = { CO_SCROLL, bplcon1(s), 0, 0 };
+    return rt->dpy(DPY_SCR_SET, SS_COPPER, (u32)&c, 1, 0);
+}
 static int d55_open(struct zs *s, int front)
 {
     struct dpyscr q;
@@ -480,7 +533,9 @@ static int d55_open(struct zs *s, int front)
     q.size = sizeof q;
     q.w = (unsigned short)s->showw, q.h = (unsigned short)s->showh, q.depth = s->depth;
     q.flags = (unsigned short)((s->lace ? DPYSF_LACE : 0) | (s->ham ? DPYSF_HAM : 0) | (s->ehb ? DPYSF_EHB : 0) |
-                               DPYSF_MOTION | DPYSF_BACK | (nopointer ? 0 : DPYSF_POINTER));
+                               DPYSF_MOTION | DPYSF_BACK | (nopointer ? 0 : DPYSF_POINTER) |
+                               (s->hscroll ? DPYSF_SCROLL : 0));
+    q.ncop = s->hscroll ? 1 : 0;
     q.planes = s->base, q.bytes = s->rsize, q.pstride = s->pstride, q.bpr = s->bpr;
     q.ncol = (unsigned short)(s->ncol > 256 ? 256 : s->ncol), q.palette = (unsigned)s->pal;
     int r = rt->dpy(DPY_SCREEN, (u32)&q, 0, 0, 0);
@@ -495,11 +550,15 @@ static int d55_open(struct zs *s, int front)
         return r;
     d55 = s;
     infront = 0;
-    if ((r = rt->dpy(DPY_SCR_SET, SS_PLANES, s->planes - s->base + (u32)s->ry * s->bpr, 0, 0)) < 0) {
+    if (s->hscroll)
+        hscroll_set(s);
+    if ((r = rt->dpy(DPY_SCR_SET, SS_PLANES, shown_off(s), 0, 0)) < 0) {
         rt->dpy(DPY_SCR_CLOSE, 0, 0, 0, 0);     /* (never shown from the region's base, its header) */
         d55 = 0;
         return r;
     }
+    if (s->active && s->active->ptr)
+        show_ptr(s);                    /* (21.3: its active window's pointer, before it is in front) */
     if (front && rt->dpy(DPY_SCR_SET, SS_FRONT, 1, 0, 0) >= 0)
         infront = 1;
     return 0;
@@ -647,6 +706,8 @@ static void pal_set(struct zs *s, int first, int n)    /* s->pal[first..] change
         rt->dpy(DPY_SCR_SET, SS_PALETTE, (u32)first | (u32)n << 16, (u32)&s->pal[first], 0);
     else if (s->mode == 2)
         remap(s);
+    if (first <= 19 && first + n > 17 && s->active && s->active->ptr)
+        show_ptr(s);                    /* (21.3: the pointer's colours) */
 }
 /* a screen's colours read or set: first, n of them, 3 longs each (32-bit components) */
 static int c_colours(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
@@ -696,6 +757,14 @@ static const u32 *nexttag(const u32 **tp)  /* utility's NextTagItem for the tags
     }
     return *tp = 0, (const u32 *)0;
 }
+static void fontclose(struct zs *s)
+{
+    if (s->font) {
+        u32 r[14] = { [A(1)] = (u32)s->font };
+        G(-78, r);                      /* CloseFont */
+        s->font = 0;
+    }
+}
 static void debug_open(const struct zs *s, int n)
 {
     if (!rt->debug)
@@ -714,7 +783,7 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     u32 id = INVALID_ID, *err = 0, type = CUSTOMSCREEN, vmodes = 0;
     const char *title = 0, *pubname = 0;
     const u16 *pens = 0;
-    const u8 *colors = 0, *bitmap = 0;
+    const u8 *colors = 0, *bitmap = 0, *fta = 0;
     const u32 *colors32 = 0;
     u8 dpen = 0, bpen = 1;
     if (ns) {
@@ -723,6 +792,7 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
         vmodes = *(const u16 *)(ns + 12);
         type = *(const u16 *)(ns + 14);
         title = (const char *)P32(ns, 20);
+        fta = (const u8 *)P32(ns, 16);  /* NewScreen's Font */
         if (type & CUSTOMBITMAP)
             bitmap = (const u8 *)P32(ns, 28);
         if (type & 0x1000)              /* NS_EXTENDED: ExtNewScreen's tags at 32 */
@@ -746,6 +816,7 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
         case SA(0x06): dpen = (u8)d; break;
         case SA(0x07): bpen = (u8)d; break;
         case SA(0x08): title = (const char *)d; break;
+        case SA(0x0B): fta = (const u8 *)d; break;                 /* SA_Font (21.5) */
         case SA(0x09): colors = (const u8 *)d; break;
         case SA(0x0A): err = (u32 *)d; break;
         case SA(0x0D): type = (type & ~0xFu) | (d & 0xF); break;
@@ -816,19 +887,36 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
         s->showh &= (u16)~1u;
     u32 bpw = (u32)(W > s->showw ? W : s->showw);
     s->bpr = (u16)((bpw + 63) / 64 * 8);  /* (AGA's 64-bit fetch: a multiple of 8 bytes) */
+    if (full && W < s->showw)           /* (21.5) narrower: centred on a 16-pixel step, pen 0 at the sides */
+        s->xoff = (u16)((s->showw - W) / 2 / 16 * 2);
+    else if (full && W > s->showw) {    /* wider: its left part shown, RxOffset scrolls it (D55's DPYSF_SCROLL: a
+                                         * fetch unit more on the left of every line, BPLCON1 for the rest) */
+        u32 unit = conminfo & CONMI_AGA ? 8 : 2;
+        s->xoff = (u16)unit, s->hscroll = 1;
+        s->bpr = (u16)((unit + ((u32)W + 15) / 16 * 2 + unit + 7) / 8 * 8);
+    }
     s->psize = s->pstride = (u32)s->bpr * (u32)H;
+    /* (21.5) the screen's font: SA_Font's when it is in memory (OpenFont), else topaz 8; the bar its height + 2 */
+    if (fta) {
+        u32 fr[14] = { [A(0)] = (u32)fta };
+        s->font = (u8 *)G(-72, fr);
+    }
+    s->barh = (u8)(s->font ? P16(s->font, 20) + 2 : BAR);
+    if (s->barh < 6 || s->barh > 40)
+        s->barh = BAR;
     /* one block: the Screen, its TextAttr, DrawInfo and pens, ColorMap and its table, RasInfo, the two RastPorts and
      * the bar's BitMap */
-    u32 msize = SC_SIZEOF + 2 + 8 + DRI_SIZEOF + 2 + 28 + CM_SIZEOF + 512 + 12 + 2 * RP_SIZEOF + BM_SIZEOF + 16;
+    u32 msize = SC_SIZEOF + 2 + 8 + DRI_SIZEOF + 2 + 28 + CM_SIZEOF + 512 + 12 + 2 * RP_SIZEOF + 2 * BM_SIZEOF + 16;
     u8 *m = (u8 *)AllocVec(msize, MEMF_PUBLIC | MEMF_CLEAR);
     if (!m) {
+        fontclose(s);
         FreeVec(s);
         if (err) *err = OSERR_NOMEM;
         return 0;
     }
     u8 *sc = m, *ta = sc + SC_SIZEOF + 2, *dri = ta + 8, *pn = dri + DRI_SIZEOF + 2, *cm = pn + 28,
        *ctab = cm + CM_SIZEOF, *ri = ctab + 512, *barrp = ri + 12, *scrrp = barrp + RP_SIZEOF,
-       *barbm = scrrp + RP_SIZEOF;
+       *barbm = scrrp + RP_SIZEOF, *scrbm = barbm + BM_SIZEOF;
     s->mem = m, s->memsize = msize, s->sc = sc, s->dri = dri, s->pens = (u16 *)pn, s->ctab = (u16 *)ctab;
     s->barrp = quiet ? 0 : barrp, s->scrrp = scrrp;
     /* the planes: a chip region of their own for displayd (its CON_HOLD), or any memory for the fallback */
@@ -844,18 +932,20 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
             (u32)s->bpr * 8 < (u32)W) {
             say("a screen on a BitMap of its own smaller than the screen, or whose planes are not one after another: "
                 "refused");
-            FreeVec(m), FreeVec(s);
+            fontclose(s), FreeVec(m), FreeVec(s);
             if (err) *err = OSERR_NOMEM;
             return 0;
         }
-    } else if (full && (s->planes = rt->chip(bytes, &s->base, &s->rsize)) && !(s->base & 7))
-        ;
+    } else if (full && (s->planes = rt->chip(bytes + s->xoff, &s->base, &s->rsize)) && !(s->base & 7))
+        s->planes += s->xoff;           /* (the BitMap's origin: past the left margin, 21.5; the region a margin longer,
+                                         * as a row drawn to BytesPerRow ends xoff bytes on) */
     else {
         if (s->planes)
-            rt->chipfree(s->planes, bytes), s->planes = 0;
+            rt->chipfree(s->planes, bytes + s->xoff), s->planes = 0;
         full = 0;
+        s->xoff = 0, s->hscroll = 0;
         if (!(s->planes = AllocVec(bytes, MEMF_PUBLIC | MEMF_CLEAR))) {
-            FreeVec(m), FreeVec(s);
+            fontclose(s), FreeVec(m), FreeVec(s);
             if (err) *err = OSERR_NOMEM;
             return 0;
         }
@@ -898,11 +988,13 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     P32(dri, 18) = pens || like ? 1 : 0;        /* DRIF_NEWLOOK */
     /* the Screen */
     P32(ta, 0) = (u32)"topaz.font", P16(ta, 4) = 8;
+    if (s->font)                        /* (its name is the font's own: it stays open with the screen) */
+        P32(ta, 0) = P32(s->font, 10), P16(ta, 4) = P16(s->font, 20), P8(ta, 6) = P8(s->font, 22), P8(ta, 7) = P8(s->font, 23);
     P16(sc, SC_Width) = (u16)W, P16(sc, SC_Height) = (u16)H;
     P16(sc, SC_Flags) = (u16)((type & 0xF ? type & 0xF : CUSTOMSCREEN) | (showtitle ? SHOWTITLE : 0) |
                               (behind ? SCREENBEHIND : 0) | (quiet ? SCREENQUIET : 0) | (bitmap ? CUSTOMBITMAP : 0));
     P32(sc, SC_Title) = P32(sc, SC_DefaultTitle) = (u32)title;
-    P8(sc, SC_BarHeight) = BAR, P8(sc, 31) = 1, P8(sc, 32) = 5, P8(sc, 33) = 2, P8(sc, 34) = 4;   /* Bar/Menu V/HBorder */
+    P8(sc, SC_BarHeight) = s->barh, P8(sc, 31) = 1, P8(sc, 32) = 5, P8(sc, 33) = 2, P8(sc, 34) = 4;   /* Bar/Menu V/HBorder */
     P8(sc, 35) = 2, P8(sc, 36) = 4, P8(sc, 37) = 4, P8(sc, 38) = 2;        /* WBorTop, Left, Right, Bottom */
     P32(sc, SC_Font) = (u32)ta;
     u8 *vp = sc + SC_ViewPort;
@@ -919,9 +1011,16 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     P32(ri, 4) = (u32)bm;
     InitRastPort(sc + SC_RastPort);
     P32(sc + SC_RastPort, RP_BitMap) = (u32)bm;
+    if (s->font) {                      /* (the screen's RastPort and DrawInfo carry its font: windows' titles, 21.5) */
+        SetFont(sc + SC_RastPort, s->font);
+        P32(dri, 8) = (u32)s->font;
+    }
     P8(sc, SC_DetailPen) = dpen, P8(sc, SC_BlockPen) = bpen;
-    InitRastPort(scrrp);
-    P32(scrrp, RP_BitMap) = (u32)bm;
+    InitRastPort(scrrp);                /* (its own BitMap: the installed buffer's planes, 21.1) */
+    zl_copy(scrbm, bm, BM_SIZEOF);
+    P32(scrrp, RP_BitMap) = (u32)scrbm;
+    s->scrbm = scrbm, s->curbm = bm;
+    s->p0 = s->planes - s->xoff, s->slotsz = (bytes + s->xoff + 7) & ~7u, s->nslot = 1;
     if (wantpub) {                      /* private until PubScreenStatus */
         for (i = 0; pubname[i] && i < MAXPUB; i++)
             s->pubname[i] = pubname[i];
@@ -931,17 +1030,19 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     s->used = 1;
     /* the bar's canvas, a layer at the top (20.4) */
     if (!quiet) {
-        u32 bbpr = (u32)(W + 15) / 16 * 2, bps = bbpr * (BAR + 1);
+        u32 bbpr = (u32)(W + 15) / 16 * 2, bps = bbpr * (s->barh + 1);
         u8 *bp = (u8 *)AllocVec(bps * (u32)depth, MEMF_PUBLIC | MEMF_CLEAR);
         if (bp) {
-            s->bar.s = s, s->bar.isbar = 1, s->bar.w = (u16)W, s->bar.h = BAR + 1;
+            s->bar.s = s, s->bar.isbar = 1, s->bar.w = (u16)W, s->bar.h = s->barh + 1;
             s->bar.c.planes = (u32)bp, s->bar.c.pstride = bps, s->bar.c.bpr = (u16)bbpr, s->bar.c.depth = (u16)depth;
-            s->bar.c.w = (u16)W, s->bar.c.h = BAR + 1;
-            P16(barbm, BM_BytesPerRow) = (u16)bbpr, P16(barbm, BM_Rows) = BAR + 1, P8(barbm, BM_Depth) = (u8)depth;
+            s->bar.c.w = (u16)W, s->bar.c.h = s->barh + 1;
+            P16(barbm, BM_BytesPerRow) = (u16)bbpr, P16(barbm, BM_Rows) = s->barh + 1, P8(barbm, BM_Depth) = (u8)depth;
             for (i = 0; i < depth; i++)
                 P32(barbm, BM_Planes + 4 * i) = (u32)bp + (u32)i * bps;
             InitRastPort(barrp);
             P32(barrp, RP_BitMap) = (u32)barbm;
+            if (s->font)
+                SetFont(barrp, s->font);
         } else
             s->barrp = 0, s->quiet = 1;
     }
@@ -973,14 +1074,14 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
         if ((r = win_open(s, !behind)) < 0) {
             say("the screen cannot be shown: no desktop");
             if (s->base)
-                rt->chipfree(s->planes, bytes);
+                rt->chipfree(s->p0, s->slotsz);
             else if (!bitmap)
                 FreeVec((void *)s->planes);
             if (s->bar.c.planes)
                 FreeVec((void *)s->bar.c.planes);
             if (s->band)
                 FreeVec(s->band);
-            FreeVec(m), FreeVec(s);
+            fontclose(s), FreeVec(m), FreeVec(s);
             if (err) *err = OSERR_NOMONITOR;
             return 0;
         }
@@ -1053,6 +1154,21 @@ static void tell_size(struct zw *w)
     e.type = EV_RESIZE, e.win = (u16)w->id, e.w = w->w, e.h = w->h;
     rt->event(&e);
 }
+/* (21.3) the screen's pointer: its active window's own, in the screen's colours 17-19, or the desktop's */
+static void show_ptr(struct zs *s)
+{
+    const struct dpyptr *p = s->active && s->active->ptr ? s->active->ptr : 0;
+    if (p)
+        for (int i = 0; i < 3; i++) {
+            u16 c;
+            col4(s, 17 + i, &c);
+            ((struct dpyptr *)p)->colour[i] = c;
+        }
+    if (s->mode == 1 && d55 == s && !nopointer)
+        rt->dpy(DPY_SCR_SET, SS_POINTER, (u32)p, 0, 0);
+    else if (s->mode == 2 && s->fwin)
+        rt->dpy(DPY_WIN_SET, (u32)s->fwin, WS_POINTER, (u32)p, 0);
+}
 static void activate(struct zs *s, struct zw *w)
 {
     if (s->active == w)
@@ -1064,6 +1180,8 @@ static void activate(struct zs *s, struct zw *w)
     if (w)
         tell(w, EV_FOCUS, 0, 1, 0, 0, 0);
     bar_draw(s);                        /* (its screen title) */
+    if ((old && old->ptr) || (w && w->ptr))
+        show_ptr(s);
 }
 static int idx_of(struct zs *s, struct zw *w)
 {
@@ -1149,8 +1267,14 @@ static void win_gone(struct zw *w)
         s->pressw = 0;
     R r = wrect(w);
     unstack(s, w);
-    if (s->active == w)
+    int hadptr = w->ptr != 0;
+    if (w->ptr)
+        FreeVec(w->ptr), w->ptr = 0;
+    if (s->active == w) {
         s->active = 0, bar_draw(s);
+        if (hadptr)
+            show_ptr(s);
+    }
     if (w->menu)
         FreeVec(w->menu);
     w->used = 0;
@@ -1232,6 +1356,16 @@ static int c_req(int id, int type, u32 a1, u32 a2, u32 a3)
             return 0;
         case WS_FLAGS:
             w->rmb = (a2 & WF_RMB) != 0;
+            return 0;
+        case WS_POINTER:                /* (21.3) its own pointer, shown while it is the screen's active window */
+            if (a2 && !w->ptr && !(w->ptr = (struct dpyptr *)AllocVec(sizeof *w->ptr, MEMF_PUBLIC)))
+                return -ENOMEM;
+            if (a2)
+                zl_copy(w->ptr, (const void *)a2, sizeof *w->ptr);
+            else if (w->ptr)
+                FreeVec(w->ptr), w->ptr = 0;
+            if (w->s->active == w)
+                show_ptr(w->s);
             return 0;
         case WS_FRAME:
             return frame_press(w, (int)a2);
@@ -1551,7 +1685,7 @@ static void box_open(int mi)
     M.ni = n;
     if (!n)
         return;
-    M.box = layout(s, M.it, n, M.m[mi].x, BAR + 1);
+    M.box = layout(s, M.it, n, M.m[mi].x, s->barh + 1);
     if (save_area(s, M.box, &M.bs) < 0)
         return;
     box_draw(s, M.box, M.it, n);
@@ -1585,7 +1719,7 @@ static int item_at(struct mitem *it, int n, R b, int x, int y)
 }
 static void menu_track(int x, int y)
 {
-    if (y <= BAR) {                     /* the bar: the title under the pointer opens its menu */
+    if (y <= M.s->barh) {                  /* the bar: the title under the pointer opens its menu */
         int mi = -1;
         for (int i = 0; i < M.nm; i++)
             if (x >= M.m[i].x && x < M.m[i].x + M.m[i].w)
@@ -1652,16 +1786,16 @@ static void menu_start(struct zs *s, struct zw *w)
         x += M.m[i].w;
     }
     M.nm = n;
-    if (save_area(s, rect(0, 0, s->w, BAR + 1), &M.bar) < 0)
+    if (save_area(s, rect(0, 0, s->w, s->barh + 1), &M.bar) < 0)
         return;
     M.on = 1;
     const u16 *pn = s->pens;
-    fill(s, rect(0, 0, s->w, BAR), pn[P_BARBLOCK]);
-    fill(s, rect(0, BAR, s->w, BAR + 1), pn[P_BARTRIM]);
+    fill(s, rect(0, 0, s->w, s->barh), pn[P_BARBLOCK]);
+    fill(s, rect(0, s->barh, s->w, s->barh + 1), pn[P_BARTRIM]);
     for (int i = 0; i < n; i++) {
         text_at(s, M.m[i].x + 4, 1, M.m[i].t, M.m[i].tn, pn[P_BARDETAIL]);
         if (M.m[i].off)
-            ghost(s, rect(M.m[i].x, 0, M.m[i].x + M.m[i].w, BAR), pn[P_BARBLOCK]);
+            ghost(s, rect(M.m[i].x, 0, M.m[i].x + M.m[i].w, s->barh), pn[P_BARBLOCK]);
     }
     if (rt->debug)
         say("menus shown on the screen's bar");
@@ -1721,6 +1855,14 @@ static int c_event(const struct dpyev *e)
                 s = scrs[i];
     if (!s)
         return e->win == 0;             /* (a screen's event after it closed: nobody's) */
+    struct dpyev sh;
+    if (e->win == 0 && (s->xoff || s->rx || s->ry) &&
+        (e->type == EV_KEY || e->type == EV_BUTTON || e->type == EV_MOTION)) {
+        sh = *e;                        /* (21.5) the glass's pixels into the BitMap's: the margin, the scroll */
+        sh.x = (s16)(e->x + (s->hscroll ? s->rx : -(s->xoff * 8)));
+        sh.y = (s16)(e->y + s->ry);
+        e = &sh;
+    }
     if (e->type == EV_KEY || e->type == EV_BUTTON || e->type == EV_MOTION) {
         s->mx = e->x, s->my = e->y;
         P16(s->sc, SC_MouseX) = (u16)e->x, P16(s->sc, SC_MouseY) = (u16)e->y;
@@ -1802,6 +1944,323 @@ static int c_event(const struct dpyev *e)
     }
 }
 
+/* ---- double buffering (21.1): ScreenBuffers, their slots, ChangeScreenBuffer and the messages at the count ---- */
+#define NSB 4                           /* slots a screen (buffers with planes of their own: 3 besides the screen's) */
+#define DBI_SIZE 84                     /* graphics/view.h's DBufInfo: dbi_SafeMessage at 8, dbi_DispMessage at 40 */
+struct zsb {                            /* a ScreenBuffer: the NDK's two longs, then ours */
+    u32 bm, dbi;
+    struct zs *s;
+    u8 slot, own, foreign, pad;         /* own: its slot is its own; foreign: the program's BitMap, copied in */
+    u32 mem;                            /* the fallback's planes of its own (AllocVec), else 0 */
+    u8 rec[BM_SIZEOF];                  /* its BitMap, when the library made it */
+};
+static struct zsb *sbs[NSCR * NSB];
+static struct { u8 *dbi; u32 at; } pend[NSCR * NSB];   /* a change's DBufInfo, replied when the count reaches at */
+static int npend;
+static int sb_of(const struct zsb *b)
+{
+    for (int i = 0; b && i < NSCR * NSB; i++)
+        if (sbs[i] == b)
+            return i;
+    return -1;
+}
+static void unpend(const u8 *dbi)
+{
+    for (int i = 0; i < npend; i++)
+        if (pend[i].dbi == dbi)
+            pend[i] = pend[--npend], i--;
+}
+static int queued(u8 *port, const u8 *msg)    /* the message is in its reply port still (not collected) */
+{
+    const u8 *l = port + 20;            /* mp_MsgList */
+    int guard = 0;
+    for (const u8 *n = (const u8 *)P32(l, 0); n && P32(n, 0) && guard < 1000; n = (const u8 *)P32(n, 0), guard++)
+        if (n == msg)
+            return 1;
+    return 0;
+}
+static void reply(u8 *dbi)              /* its SafeMessage, then its DispMessage, each to its port if it has one */
+{
+    for (u32 o = 8; o <= 40; o += 32) {
+        u8 *m = dbi + o, *port = (u8 *)P32(m, 14);
+        if (!port || queued(port, m))   /* (no port: nothing; still queued from the last change: not twice) */
+            continue;
+        u32 r[14] = { [A(1)] = (u32)m };
+        zl_call(zl_sys, -378, r);       /* exec's ReplyMsg */
+    }
+}
+static int c_vnext(u32 *vc)
+{
+    if (!npend)
+        return 0;
+    u32 b = pend[0].at;
+    for (int i = 1; i < npend; i++)
+        if ((s32)((pend[i].at - b) << 1) < 0)
+            b = pend[i].at;
+    *vc = b;
+    return 1;
+}
+static void c_vdue(u32 now)
+{
+    for (int i = 0; i < npend; i++)
+        if (now == ~0u || (s32)((now - pend[i].at) << 1) >= 0) {     /* (~0: all, the display gone) */
+            u8 *d = pend[i].dbi;
+            pend[i] = pend[--npend], i--;
+            reply(d);
+        }
+}
+static void target(struct zs *s, u32 planes)   /* the planes composited into and drawn on by the library */
+{
+    s->planes = planes;
+    for (int i = 0; i < s->depth; i++)
+        P32(s->scrbm, BM_Planes + 4 * i) = planes + (u32)i * s->pstride;
+}
+static void reloc(u8 *bm, u32 lo, u32 hi, s32 d)     /* a BitMap's planes inside [lo, hi) moved by d */
+{
+    for (int i = 0; i < 8; i++) {
+        u32 p = P32(bm, BM_Planes + 4 * i);
+        if (p >= lo && p < hi)
+            P32(bm, BM_Planes + 4 * i) = p + (u32)d;
+    }
+}
+static void move_slots(struct zs *s, u32 lo, u32 len, s32 d)    /* every BitMap of the screen in [lo, lo+len) by d */
+{
+    reloc(s->sc + SC_BitMap, lo, lo + len, d);
+    for (int i = 0; i < NSCR * NSB; i++)
+        if (sbs[i] && sbs[i]->s == s && !sbs[i]->foreign)
+            reloc((u8 *)sbs[i]->bm, lo, lo + len, d);
+    target(s, s->planes + (u32)d);
+}
+/* a D55 screen's region grown to n slots: the slots copied, every BitMap of the screen moved, displayd shown the new
+ * region (the old one held until then), the old one freed; -1 with nothing changed when it cannot */
+static int grow(struct zs *s, int n)
+{
+    u32 nb = 0, nrs = 0, np = rt->chip(s->slotsz * (u32)n, &nb, &nrs);
+    if (!np || (nb & 7)) {
+        if (np)
+            rt->chipfree(np, s->slotsz * (u32)n);
+        return -1;
+    }
+    lcopy((void *)np, (const void *)s->p0, s->slotsz * s->nslot);
+    u32 o0 = s->p0, osz = s->slotsz * s->nslot, ob = s->base, ors = s->rsize, on = s->nslot;
+    int shown = d55 == s, fr = infront;
+    move_slots(s, o0, osz, (s32)(np - o0));
+    s->p0 = np, s->base = nb, s->rsize = nrs, s->nslot = (u8)n;
+    if (shown) {
+        d55_close();
+        if (d55_open(s, fr) < 0) {      /* refused: everything back on the old region, shown again */
+            move_slots(s, np, osz, (s32)(o0 - np));
+            s->p0 = o0, s->base = ob, s->rsize = ors, s->nslot = on;
+            if (d55_open(s, fr) < 0)
+                say("displayd refused the screen again after its buffers' memory could not grow");
+            rt->chipfree(np, s->slotsz * (u32)n);
+            return -1;
+        }
+    }
+    rt->chipfree(o0, osz);
+    return 0;
+}
+
+/* AllocScreenBuffer(screen a0, bitmap a1, flags d0) (-768): SB_SCREEN_BITMAP 1 the screen's installed BitMap;
+ * SB_COPY_BITMAP 2 the shown picture copied into the new one; a BitMap given (CUSTOMBITMAP screens) used as it is */
+u32 c_AllocScreenBuffer(u8 *sc, u8 *bm, u32 flags)
+{
+    struct zs *s = of_screen(sc);
+    int k = 0;
+    while (k < NSCR * NSB && sbs[k])
+        k++;
+    if (!s || k == NSCR * NSB)
+        return 0;
+    struct zsb *b = (struct zsb *)AllocVec(sizeof *b, MEMF_PUBLIC | MEMF_CLEAR);
+    u8 *dbi = (u8 *)AllocVec(DBI_SIZE, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!b || !dbi)
+        goto fail;
+    b->s = s, b->dbi = (u32)dbi;
+    if (flags & 1) {                    /* the BitMap installed now, its slot (a share of it: not given out while
+                                         * this buffer lives) */
+        b->bm = (u32)s->curbm, b->slot = s->cur;
+        if (s->mode == 1 && s->cur)
+            s->slotref[s->cur]++, b->own = 1;
+    } else if (bm && s->mode == 2) {    /* a program's own BitMap: shown from where it is (its planes one after
+                                         * another, as the screen's) */
+        for (int i = 1; i < s->depth; i++)
+            if (P32(bm, BM_Planes + 4 * i) != P32(bm, BM_Planes) + (u32)i * s->pstride)
+                goto fail;
+        if (P16(bm, BM_BytesPerRow) != s->bpr || P8(bm, BM_Depth) < s->depth || P16(bm, BM_Rows) < s->h)
+            goto fail;
+        b->bm = (u32)bm, b->foreign = 1;
+    } else if (s->mode == 2) {          /* the fallback: planes of its own anywhere */
+        if (!(b->mem = (u32)AllocVec(s->psize * s->depth, MEMF_PUBLIC | MEMF_CLEAR)))
+            goto fail;
+        zl_copy(b->rec, s->sc + SC_BitMap, BM_SIZEOF);
+        for (int i = 0; i < s->depth; i++)
+            P32(b->rec, BM_Planes + 4 * i) = b->mem + (u32)i * s->pstride;
+        b->bm = (u32)b->rec;
+        if (flags & 2)
+            lcopy((void *)b->mem, (const void *)s->planes, s->psize * s->depth);
+    } else {                            /* a slot of the screen's region (the program's BitMap copied in at changes) */
+        int sl = 1;
+        while (sl < NSB && (s->slotref[sl] || sl == s->cur))
+            sl++;
+        if (sl == NSB || (sl >= s->nslot && grow(s, sl + 1) < 0)) {
+            say("AllocScreenBuffer: no chip RAM for another buffer of the screen");
+            goto fail;
+        }
+        s->slotref[sl] = 1;
+        b->slot = (u8)sl, b->own = 1;
+        u32 pl = s->p0 + (u32)sl * s->slotsz + s->xoff;
+        zl_copy(b->rec, s->sc + SC_BitMap, BM_SIZEOF);
+        for (int i = 0; i < s->depth; i++)
+            P32(b->rec, BM_Planes + 4 * i) = pl + (u32)i * s->pstride;
+        if (flags & 2)
+            lcopy((void *)(pl - s->xoff), (const void *)(s->planes - s->xoff), s->slotsz);
+        else
+            for (u32 *q = (u32 *)(pl - s->xoff), *e = (u32 *)(pl - s->xoff + s->slotsz); q < e; q++)
+                *q = 0;
+        if (bm && (P8(bm, BM_Depth) < s->depth || P16(bm, BM_Rows) < s->h || !P16(bm, BM_BytesPerRow))) {
+            s->slotref[sl] = 0;         /* (a program's BitMap smaller than the screen: refused) */
+            goto fail;
+        }
+        b->bm = bm ? (u32)bm : (u32)b->rec;
+        b->foreign = bm != 0;
+    }
+    sbs[k] = b;
+    return (u32)b;
+fail:
+    if (b)
+        FreeVec(b);
+    if (dbi)
+        FreeVec(dbi);
+    return 0;
+}
+static void sb_free(int k)
+{
+    struct zsb *b = sbs[k];
+    sbs[k] = 0;
+    unpend((u8 *)b->dbi);
+    if (b->own)                         /* (installed still: the slot is not given to another until a change) */
+        b->s->slotref[b->slot]--;
+    if (b->mem && b->s->planes != b->mem)
+        FreeVec((void *)b->mem);
+    else if (b->mem)
+        b->s->zmem = b->mem;            /* (the fallback shows it still: freed at the next change or the close) */
+    FreeVec((void *)b->dbi);
+    FreeVec(b);
+}
+/* FreeScreenBuffer(screen a0, sb a1) (-774) */
+void c_FreeScreenBuffer(u8 *sc, struct zsb *b)
+{
+    (void)sc;
+    int k = sb_of(b);
+    if (k >= 0)
+        sb_free(k);
+}
+static void sb_drop(struct zs *s)       /* the screen closes: its buffers' records go */
+{
+    for (int k = 0; k < NSCR * NSB; k++)
+        if (sbs[k] && sbs[k]->s == s) {
+            sbs[k]->own = 0;            /* (the slots go with the screen; the fallback's own planes here) */
+            sb_free(k);
+        }
+}
+/* the buffer shown: from the count displayd answers (now when the screen is not shown), its messages then */
+static int change(struct zs *s, struct zsb *b, u8 *dbi)
+{
+    if (busy(s))                        /* a drag or a menu on the screen (the autodoc: "cannot be performed") */
+        return 0;
+    u32 pl = s->mode == 1 ? s->p0 + (u32)b->slot * s->slotsz + s->xoff : P32(b->bm, BM_Planes);
+    if (b->foreign && s->mode == 1)     /* the program's own BitMap into its slot */
+        for (int i = 0; i < s->depth; i++) {
+            const u8 *src = (const u8 *)P32(b->bm, BM_Planes + 4 * i);
+            u32 sb = P16(b->bm, BM_BytesPerRow), n = sb < (u32)(s->bpr - s->xoff) ? sb : (u32)(s->bpr - s->xoff);
+            for (int y = 0; src && y < s->h; y++)
+                lcopy((void *)(pl + (u32)i * s->pstride + (u32)y * s->bpr), src + (u32)y * sb, n);
+        }
+    if (s->mode == 1)
+        s->cur = b->slot;
+    target(s, pl);
+    if (s->zmem && s->zmem != pl)
+        FreeVec((void *)s->zmem), s->zmem = 0;
+    s->curbm = (u8 *)b->bm;
+    P32(s->sc + SC_RastPort, RP_BitMap) = b->bm;
+    u8 *ri = (u8 *)P32(s->sc, SC_ViewPort + VP_RasInfo);
+    if (ri)
+        P32(ri, 4) = b->bm;
+    s32 at = -1;
+    if (s->mode == 1 && d55 == s)
+        at = rt->dpy(DPY_SCR_SET, SS_PLANES, shown_off(s), 0, 0);
+    else
+        mark(s, srect(s));
+    if (at < 0)
+        at = sys_vblank(CONV_ASK);
+    if (dbi) {
+        unpend(dbi);
+        if (at < 0)
+            reply(dbi);
+        else if (npend < NSCR * NSB) {
+            pend[npend].dbi = dbi, pend[npend].at = (u32)at;
+            npend++;
+        }
+    }
+    return 1;
+}
+/* ChangeScreenBuffer(screen a0, sb a1) (-780): TRUE, or FALSE during a drag or a menu */
+u32 c_ChangeScreenBuffer(u8 *sc, struct zsb *b)
+{
+    struct zs *s = of_screen(sc);
+    if (!s || sb_of(b) < 0 || b->s != s)
+        return 0;
+    return (u32)change(s, b, (u8 *)b->dbi);
+}
+/* AllocDBufInfo(vp a0) (-966), FreeDBufInfo(dbi a1) (-972), ChangeVPBitMap(vp a0, bm a1, dbi a2) (-942): a custom
+ * screen's ViewPort shows one of its buffers' BitMaps (or the screen's own), the DBufInfo's messages as above */
+u32 c_AllocDBufInfo(u8 *vp) { return of_vpcm(vp) ? (u32)AllocVec(DBI_SIZE, MEMF_PUBLIC | MEMF_CLEAR) : 0; }
+void c_FreeDBufInfo(u8 *dbi) { if (dbi) unpend(dbi), FreeVec(dbi); }
+void c_ChangeVPBitMap(u8 *vp, u8 *bm, u8 *dbi)
+{
+    struct zs *s = of_vpcm(vp);
+    if (!s || !bm)
+        return;
+    struct zsb one = { (u32)bm, 0, s, 0, 0, 0, 0, 0, { 0 } }, *b = 0;
+    for (int k = 0; k < NSCR * NSB && !b; k++)
+        if (sbs[k] && sbs[k]->s == s && sbs[k]->bm == (u32)bm)
+            b = sbs[k];
+    if (!b) {
+        if (bm != s->sc + SC_BitMap && s->mode == 1)
+            return;                     /* (a BitMap no buffer of the screen has: not shown) */
+        b = &one;                       /* the screen's own (slot 0) */
+    }
+    change(s, b, dbi);
+}
+
+/* (21.5) ObtainPen(cm, n, r, g, b, flags) on a custom screen: n -1 a free pen (from the top down, not 0-3 nor the
+ * pointer's 17-19, not one obtained already); PEN_EXCLUSIVE 1 (nobody else may obtain it), PENF_NO_SETCOLOR 2 */
+static int c_pen(u8 *vpcm, int n, u32 *rgb, u32 fl)
+{
+    struct zs *s = of_vpcm(vpcm);
+    if (!s)
+        return -2;
+    if (n < 0) {
+        for (n = s->ncol - 1; n >= 4; n--)
+            if (!s->penref[n] && (n < 17 || n > 19))
+                break;
+        if (n < 4)
+            return -1;
+    } else if (n >= s->ncol || s->penref[n] == 255 || ((fl & 1) && s->penref[n]) || s->penref[n] == 254)
+        return -1;
+    s->penref[n] = fl & 1 ? 255 : (u8)(s->penref[n] + 1);
+    if (!(fl & 2) && rgb) {
+        s->pal[n] = rgb24(rgb[0], rgb[1], rgb[2]);
+        pal_set(s, n, 1);
+    }
+    return n;
+}
+static void c_penfree(u8 *vpcm, int n)  /* ReleasePen: one holder less (an exclusive pen free at once) */
+{
+    struct zs *s = of_vpcm(vpcm);
+    if (s && n >= 0 && n < 256 && s->penref[n])
+        s->penref[n] = s->penref[n] == 255 ? 0 : (u8)(s->penref[n] - 1);
+}
 /* ---- the runtime's other questions (zscreen.h) ---- */
 static u8 *c_dri(u8 *sc) { struct zs *s = of_screen(sc); return s ? s->dri : 0; }
 static u8 *c_pub(const char *name, int n)
@@ -1818,7 +2277,7 @@ static void c_bmdirty(u8 *bm, int x0, int y0, int x1, int y1)
         if (scrs[i] && scrs[i]->mode == 2) {
             if (!bm)
                 mark(scrs[i], srect(scrs[i]));
-            else if (bm == scrs[i]->sc + SC_BitMap)
+            else if (bm == scrs[i]->sc + SC_BitMap || bm == scrs[i]->curbm)
                 mark(scrs[i], rect(x0, y0, x1, y1));
         }
 }
@@ -1838,7 +2297,7 @@ static int c_publock(u8 *sc, int d)
     return s->locks;
 }
 static const struct zs_ops ops = { ZS_ABI, c_req, c_event, c_dri, c_pub, c_pubname, c_front, c_colours, c_bmdirty, c_flush,
-                                   c_publock };
+                                   c_publock, c_vnext, c_vdue, c_pen, c_penfree };
 
 /* zs_setup (-30, private): the runtime's half; the answer the library's */
 u32 c_zs_setup(const struct zs_rt *r)
@@ -1871,10 +2330,13 @@ u32 c_CloseScreen(u8 *sc)
         d55_close();
     if (s->mode == 2 && s->fwin)
         rt->dpy(DPY_WIN_CLOSE, (u32)s->fwin, 0, 0, 0);
+    sb_drop(s);                         /* (21.1: its buffers' records; their planes are the slots freed here) */
+    if (s->zmem)
+        FreeVec((void *)s->zmem);
     if (s->base)
-        rt->chipfree(s->planes, s->psize * s->depth);
+        rt->chipfree(s->p0, s->slotsz * s->nslot);
     else if (!(P16(sc, SC_Flags) & CUSTOMBITMAP))
-        FreeVec((void *)s->planes);
+        FreeVec((void *)s->p0);
     if (s->bar.c.planes)
         FreeVec((void *)s->bar.c.planes);
     if (s->band)
@@ -1891,6 +2353,7 @@ u32 c_CloseScreen(u8 *sc)
             d55_open(front_scr, 1);
     }
     relink();
+    fontclose(s);
     FreeVec(s->mem);
     FreeVec(s);
     return 1;
@@ -1903,7 +2366,7 @@ void c_ShowTitle(u8 *sc, u32 on)
         return;
     s->showtitle = on != 0;
     P16(sc, SC_Flags) = (u16)(on ? P16(sc, SC_Flags) | SHOWTITLE : P16(sc, SC_Flags) & ~SHOWTITLE);
-    refresh(s, rect(0, 0, s->w, BAR + 1));
+    refresh(s, rect(0, 0, s->w, s->barh + 1));
 }
 /* PubScreenStatus(screen a0, flags d0) (-552): PSNF_PRIVATE 1 set or cleared; the answer the old flags in bit 0 of
  * a result whose bit 0 is 1 on success (the autodoc: 0 when the screen cannot be made private) */
@@ -1921,14 +2384,27 @@ u32 c_PubScreenStatus(u8 *sc, u32 fl)
 static void scroll(struct zs *s)
 {
     u8 *ri = (u8 *)P32(s->sc, SC_ViewPort + VP_RasInfo);
-    s16 ry = ri ? *(s16 *)(ri + 10) : 0;
+    s16 ry = ri ? *(s16 *)(ri + 10) : 0, rx = ri && s->hscroll ? *(s16 *)(ri + 8) : 0;
     if (ry < 0) ry = 0;
     if (ry > s->h - s->showh) ry = (s16)(s->h - s->showh);
-    if (ry == s->ry)
+    if (rx < 0) rx = 0;
+    if (rx > s->w - s->showw) rx = (s16)(s->w - s->showw);
+    if (s->hires && !(conminfo & CONMI_AGA))
+        rx &= ~1;                       /* (OCS/ECS hires: BPLCON1 counts lores pixels, two of these) */
+    if (ry == s->ry && rx == s->rx)
         return;
-    s->ry = ry;
-    if (d55 == s)
-        rt->dpy(DPY_SCR_SET, SS_PLANES, s->planes - s->base + (u32)ry * s->bpr, 0, 0);
+    int dx = rx != s->rx;
+    s->ry = ry, s->rx = rx;
+    if (d55 == s) {
+        int r1 = dx ? hscroll_set(s) : 0, r2 = rt->dpy(DPY_SCR_SET, SS_PLANES, shown_off(s), 0, 0);
+        if (rt->debug || r1 < 0 || r2 < 0) {
+            char m[100], *p = str(m, "screen scrolled to ");
+            p = num(p, (u32)rx), p = str(p, ","), p = num(p, (u32)ry);
+            if (r1 < 0 || r2 < 0)
+                p = str(p, r1 < 0 ? ": its BPLCON1 refused" : ": its planes' offset refused");
+            say(m);
+        }
+    }
 }
 u32 c_MakeScreen(u8 *sc) { struct zs *s = of_screen(sc); if (s) scroll(s); return 0; }
 u32 c_RethinkDisplay(void)

@@ -209,7 +209,8 @@ struct dpycanvas {
                              * kept */
 #define WS_POINTER      7   /* (D57 21.3) a[2] a struct dpyptr * or 0: a WK_GUEST window's pointer picture while it
                              * has the focus and no screen of its own is in front (the desktop's colours); 0 the
-                             * desktop's again -> 0; -EINVAL (another kind, a hot spot out of range), -EFAULT */
+                             * desktop's again -> 0; -EINVAL (another kind, a hot spot out of range), -EFAULT,
+                             * -ENOMEM */
 
 /* DPY_WM_HIDE's why */
 #define HIDE_MINIMISE   1

@@ -28,6 +28,10 @@ tools/colour-test.py columns found ("x0 x1 yc h": an Amiga pixel is (x1 - x0 + 1
   dpy-test.py samerect A B GEOM X,Y,W,H  every Amiga pixel of the rectangle as in shot A (a tolerance of 40)
   dpy-test.py colours SHOT GEOM X,Y,W,H N RGB...
                                          the rectangle holds each colour RGB (within 40) on at least N pixels
+  dpy-test.py dbuf SHOT GEOM             gdbuf's frame (D57 21.1, a lores screen: two desktop pixels a pixel): the
+                                         white box on line 115 at lores x, both bands (lines 4 and 251, sampled at
+                                         eight places) in pen 1 + (x / 2) % 14 of gdbuf's palette; a torn picture (two
+                                         frames) shows two pens or a band not the box's
   dpy-test.py truesize SHOT GEOM OUT     the screen as the Amiga has it, 640 x LINES, each pixel sampled at its middle
                                          (the true-size picture for the partner)
 Prints what it found and exits 1 on a failure."""
@@ -176,6 +180,31 @@ def colours(a):
     return bad
 
 
+DBUF = [0x000000, 0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0xFF00FF, 0x00FFFF, 0x800000,
+        0x008000, 0x000080, 0x808000, 0x800080, 0x008080, 0xFF8000, 0x8000FF, 0xFFFFFF]
+
+
+def dbuf(a):
+    P = load(a[0], a[1])
+    near = lambda p, c: all(abs(u - ((c >> s) & 255)) <= 40 for u, s in zip(p, (16, 8, 0)))
+    xs = [x for x in range(0, 640, 2) if near(P(x, 115), 0xFFFFFF)]
+    if not xs:
+        print("dbuf: no box on line 115")
+        return 1
+    lx = xs[0] // 2
+    want = DBUF[1 + (lx // 2) % 14]
+    bad = 0
+    for y in (4, 251):
+        for x in range(40, 640, 80):
+            p = P(x, y)
+            if not near(p, want):
+                print(f"dbuf: box at {lx}: line {y} x {x} is {p}, wanted {want:06x}")
+                bad = 1
+    if not bad:
+        print(f"dbuf: one whole frame (the box at {lx}, pen {1 + (lx // 2) % 14})")
+    return bad
+
+
 def truesize(a):
     P = load(a[0], a[1])
     out = Image.new("RGB", (640, LINES))
@@ -194,6 +223,8 @@ def main(a):
         return samerect(a[1:])
     if a[0] == "colours":
         return colours(a[1:])
+    if a[0] == "dbuf":
+        return dbuf(a[1:])
     if a[0] == "truesize":
         return truesize(a[1:])
     if a[0] == "whole":

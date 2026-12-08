@@ -587,6 +587,7 @@ gs_StackSwap:
     CF  gs_WindowToBack, g_WindowToBack, 1, %a0
     CF  gs_SetPointer, g_SetPointer, 6, %a0, %a1, %d0, %d1, %d2, %d3
     CF  gs_ClearPointer, g_ClearPointer, 1, %a0
+    CF  gs_SetWindowPointerA, g_SetWindowPointerA, 2, %a0, %a1
     CF  gs_AllocRemember, g_AllocRemember, 3, %a0, %d0, %d1
     CF  gs_FreeRemember, g_FreeRemember, 2, %a0, %d0
     CF  gs_ModifyProp, g_NewModifyProp, 8, %a0, %a1, %a2, %d0, %d1, %d2, %d3, %d4

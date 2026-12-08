@@ -669,15 +669,17 @@ void ptr_update(void)
                                                         (const struct dpyptr *)wins[focus].ptr : 0;
     int col = p && scr_shown();
     if (p == ptr_cur && col == ptr_col && !p)
-        return;
-    int hx = PHX, hy = PHY;
+        return;                         /* (a client's own is copied again: it may have been replaced in place) */
+    static int shx, shy;                /* the hot spot the kernel has */
     ptr_cur = p;
     ptr_col = col;
     if (!grabbed && !rtg)
         return;                         /* (shown at the grab) */
     mouse_image();
-    if (hx != PHX || hy != PHY)
+    if (shx != PHX || shy != PHY) {
+        shx = PHX, shy = PHY;
         mouse_apply(-1, -1);            /* (the kernel's hot spot) */
+    }
 }
 /* a client's struct dpyptr read once and checked (SS_POINTER, WS_POINTER): 0, -EFAULT or -EINVAL */
 int ptr_read(struct umsg *m, u32 addr, struct dpyptr *out)

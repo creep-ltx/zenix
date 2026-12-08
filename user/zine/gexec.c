@@ -4,6 +4,8 @@
  * when it waits, or when it readies a task of higher priority), signals, ports, semaphores. An idle guest waits in
  * evwait. Written from the RKRM's exec autodocs (behaviour) and the NDK's names and numbers. */
 #include "guest.h"
+#include "../../display/proto.h"
+#include "zscreen.h"
 
 /* ---- memory: arenas (12.4) ---- */
 /* The process's 16 regions (NREG): one pool of 15 for the arenas and the big blocks of their own together (17.4: ten
@@ -212,7 +214,8 @@ void *zmemcpy(void *d, const void *s, zu32 n) { memmove(d, s, n); return d; }
 
 /* ---- tasks (12.4) ---- */
 #define NTASK 16
-struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; };
+struct gt { u8 *tc; u32 sp; u32 stack, stacksize; u8 own; s8 td, id; u32 wake; u32 vwake; u8 vw; };   /* vwake: the
+                                         * vertical-blank count WaitTOF waits for (vw set, 21.1) */
 static struct gt tasks[NTASK];
 u8 zt_fpu;                              /* (bfpu.S's take-over task switch reads it: unused here) */
 u8 gx_held;                             /* a switch due while Forbid or Disable held it (gstub.S's Permit, Enable) */
@@ -550,10 +553,64 @@ void gx_sleeper(u8 *t, u32 at)
         g->wake = at ? at : 1;
 }
 
+/* WaitTOF's wait (21.1): SIGF_SINGLE to task t when the vertical-blank count reaches vc */
+void gx_vsleeper(u8 *t, u32 vc)         /* (vc ~0: the wait cancelled) */
+{
+    struct gt *g = gt_of(t);
+    if (g)
+        g->vwake = vc, g->vw = vc != ~0u;
+}
+/* the earliest vertical-blank count something waits for (a task's WaitTOF, a screen buffer's messages): 1 and *vc,
+ * else 0; with now (the count, or -1 not asked yet) the tasks whose count came are woken */
+static int vdue(u32 *vc, s32 now)
+{
+    int any = 0;
+    u32 best = 0;
+    for (int i = 0; i < NTASK; i++) {
+        struct gt *g = &tasks[i];
+        if (!g->tc || !g->vw)
+            continue;
+        if (now >= 0 && (s32)(((u32)now - g->vwake) << 1) >= 0) {
+            g->vw = 0;
+            gx_wake(g->tc, SIGF_SINGLE);
+            continue;
+        }
+        if (!any || (s32)((g->vwake - best) << 1) < 0)
+            best = g->vwake;
+        any = 1;
+    }
+    u32 z;
+    if (gx_zs && gx_zs->vnext(&z)) {
+        if (now >= 0 && (s32)(((u32)now - z) << 1) >= 0) {
+            gx_zs->vdue((u32)now);
+            if (gx_zs->vnext(&z) && (!any || (s32)((z - best) << 1) < 0))
+                best = z, any = 1;
+        } else if (!any || (s32)((z - best) << 1) < 0)
+            best = z, any = 1;
+    }
+    *vc = best;
+    return any;
+}
+static void vgone(void)                 /* the display gone: WaitTOF's tasks woken, the buffers' messages replied */
+{
+    for (int i = 0; i < NTASK; i++)
+        if (tasks[i].tc && tasks[i].vw)
+            tasks[i].vw = 0, gx_wake(tasks[i].tc, SIGF_SINGLE);
+    if (gx_zs)
+        gx_zs->vdue(~0u);
+}
 void gx_idle(void)
 {
     for (;;) {
         gx_pump();
+        u32 vc;
+        if (vdue(&vc, -1)) {            /* (21.1: a vertical blank awaited: the count's tasks and messages first) */
+            s32 now = sys_vblank(CONV_ASK);
+            if (now < 0)
+                vgone();                /* (no display any more: every wait ends now) */
+            else
+                vdue(&vc, now);
+        }
         u32 now = gx_now(), soon = 0;
         for (int i = 0; i < NTASK; i++) {
             struct gt *g = &tasks[i];
@@ -581,6 +638,11 @@ void gx_idle(void)
             ticks = 20;
         if (ticks < 1)
             ticks = 1;
+        if (vdue(&vc, -1)) {            /* the next thing due is a vertical blank (at most 100 ms on): its wait */
+            if (sys_vblank(vc & 0x7FFFFFFFu) == -ENODEV)
+                vgone();
+            continue;
+        }
         struct pollfd pf[5] = { { gx_dpy_port(), POLLPORT | POLLRDBAND, 0 } };   /* (a descriptor -1: ignored) */
         int n = 1 + (gx_zc ? gx_zc->fds(pf + 1, 4) : 0);
         sys_evwait(pf, (u32)n, ticks);

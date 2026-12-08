@@ -85,6 +85,8 @@ struct req {
     char fname[40], ffull[48];          /* the font's name; with .font, as fo_Attr gives it */
     u16 fsize;
     u8 fpen, bpen, style, mode;         /* (18) the font requester's choices: pens, FSF_* styles, JAM1/JAM2/COMPLEMENT */
+    char pubname[140];                  /* (21.2) ASLxx_PubScreenName */
+    u32 smid, smdepth;                  /* (21.2) ASLSM_InitialDisplayID, ASLSM_InitialDisplayDepth */
 };
 
 /* ---- small helpers ---- */
@@ -176,12 +178,15 @@ static void gset(u8 *g, u8 *w, u32 tag, u32 v)
 }
 static const char *gstr(u8 *g) { u8 *si = (u8 *)P32(g, GG_SpecialInfo); return si ? (const char *)P32(si, 0) : ""; }
 
-/* the requester's window on the caller's screen (its window's, ASLxx_Screen, or the public one), centred */
+/* the requester's window on the caller's screen (its window's, ASLxx_Screen, ASLxx_PubScreenName's, or the default
+ * public one, which SetDefaultPubScreen may make a custom screen: 21.2), centred */
 struct box { u8 *scr, *pub; int bl, bt; };
 static void box_screen(struct req *q, struct box *b)
 {
     b->pub = 0;
     b->scr = q->win ? (u8 *)P32(q->win, WD_WScreen) : q->scr;
+    if (!b->scr && q->pubname[0])
+        b->scr = b->pub = (u8 *)C(Int, -510, _r[A(0)] = (u32)q->pubname);
     if (!b->scr)
         b->scr = b->pub = (u8 *)C(Int, -510, _r[A(0)] = 0);
     u8 *ta = b->scr ? (u8 *)P32(b->scr, SC_Font) : 0;
@@ -698,8 +703,10 @@ static int font_req(struct req *q)
     return answer && q->fsize;
 }
 
-/* ---- the screen mode requester: the desktop's mode, the one screen guests have before step (f) ---- */
+/* ---- the screen mode requester (21.2): the display database's modes (graphics' NextDisplayInfo, their names and
+ * sizes from GetDisplayInfoData), the one chosen answered with its nominal size and the most colours it has ---- */
 enum { S_LIST = 1, S_OK, S_CANCEL };
+#define NMODES 16
 static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
 {
     struct box b;
@@ -709,20 +716,54 @@ static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
         if (b.pub) C(Int, -516, _r[A(0)] = 0, _r[A(1)] = (u32)b.pub);
         return 0;
     }
-    *mw = b.scr ? P16(b.scr, SC_Width) : 640, *mh = b.scr ? P16(b.scr, SC_Height) : 256;
-    *md = b.scr ? P8(b.scr, SC_BitMap + 5) : 3;
-    *id = (*mw >= 1280 ? 0x8020u : 0x8000u) | (*mh >= 400 ? 4u : 0u);   /* SUPER_KEY / HIRES_KEY, + LACE */
-    char line[48] = "Desktop: ";
-    char t[12];
-    num(t, *mw), cat(line, t, sizeof line), cat(line, " x ", sizeof line);
-    num(t, *mh), cat(line, t, sizeof line), cat(line, ", ", sizeof line);
-    num(t, 1u << *md), cat(line, t, sizeof line), cat(line, " colours", sizeof line);
+    u32 ids[NMODES], dim[NMODES][3];
+    int n = 0, sel = 0;
+    u32 own = b.scr ? C(Gfx, -792, _r[A(0)] = (u32)(b.scr + 44)) : 0xFFFFFFFFu;   /* GetVPModeID: the screen's */
+    if (q->smid == 0xFFFFFFFFu)
+        q->smid = own;                  /* (no ASLSM_InitialDisplayID: the requester's screen's mode first) */
     struct elist l = { { 0 }, 0, 0, 0 };
-    el_add(&l, line, 0);
-    el_link(&l, 34);
-    int iw = 288, x = 4 + b.bl, y = 4 + b.bt, lh = 4 * 9 + 4, by = y + lh + 6, bw = (iw - 4) / 2;
+    for (u32 m = 0xFFFFFFFFu; n < NMODES && (m = C(Gfx, -732, _r[D(0)] = m)) != 0xFFFFFFFFu;) {
+        u8 nb[56], db[88];
+        for (int k = 0; k < 56; k++) nb[k] = 0;
+        if (!C(Gfx, -756, _r[A(0)] = 0, _r[A(1)] = (u32)nb, _r[D(0)] = 56, _r[D(1)] = 0x80003000u, _r[D(2)] = m) ||
+            !C(Gfx, -756, _r[A(0)] = 0, _r[A(1)] = (u32)db, _r[D(0)] = 88, _r[D(1)] = 0x80001000u, _r[D(2)] = m))
+            continue;
+        ids[n] = m;
+        dim[n][0] = (u32)(P16(db, 30) - P16(db, 26) + 1), dim[n][1] = (u32)(P16(db, 32) - P16(db, 28) + 1);
+        dim[n][2] = P16(db, 16);
+        char line[64] = "";
+        char t[12];
+        cat(line, (const char *)nb + 16, sizeof line), cat(line, ", ", sizeof line);
+        num(t, dim[n][0]), cat(line, t, sizeof line), cat(line, " x ", sizeof line);
+        num(t, dim[n][1]), cat(line, t, sizeof line);
+        el_add(&l, line, 0);
+        if (m == q->smid)
+            sel = n;
+        n++;
+    }
+    if (!n) {                           /* (no display database: the screen's own mode) */
+        char line[48] = "This screen: ";
+        char t[12];
+        ids[0] = 0x8000u, dim[0][0] = b.scr ? P16(b.scr, SC_Width) : 640, dim[0][1] = b.scr ? P16(b.scr, SC_Height) : 256;
+        dim[0][2] = b.scr ? P8(b.scr, SC_BitMap + 5) : 3;
+        num(t, dim[0][0]), cat(line, t, sizeof line), cat(line, " x ", sizeof line);
+        num(t, dim[0][1]), cat(line, t, sizeof line);
+        el_add(&l, line, 0);
+        n = 1;
+    }
+    /* (el_link sorts by name: the list is in the database's order, linked as it is) */
+    u8 *h = l.head;
+    P32(h, 0) = (u32)(h + 4), P32(h, 4) = 0, P32(h, 8) = (u32)h;
+    for (u32 i = 0; i < l.n; i++) {
+        struct ent *e = l.v[i];
+        scopy(e->show, e->name, sizeof e->show);
+        u8 *nd = e->node, *tail = (u8 *)P32(h, 8);
+        P32(nd, 0) = (u32)(h + 4), P32(nd, 4) = (u32)tail, P32(nd, 10) = (u32)e->show;
+        P32(tail, 0) = (u32)nd, P32(h, 8) = (u32)nd;
+    }
+    int iw = 288, x = 4 + b.bl, y = 4 + b.bt, lh = 8 * 9 + 4, by = y + lh + 6, bw = (iw - 4) / 2;
     u8 *g = (u8 *)C(Gt, -114, _r[A(0)] = (u32)&glist);
-    u32 t1[] = { GTLV_Labels, (u32)l.head, GTLV_ShowSelected, 0, GTLV_Selected, 0, 0 };
+    u32 t1[] = { GTLV_Labels, (u32)l.head, GTLV_ShowSelected, 0, GTLV_Selected, (u32)sel, 0 };
     u8 *lv = g = gad_new(g, LISTVIEW, x, y, iw, lh, 0, S_LIST, 0, vi, t1);
     g = gad_new(g, BUTTON, x, by, bw, 14, q->ok ? q->ok : "OK", S_OK, 0x10, vi, 0);
     g = gad_new(g, BUTTON, x + bw + 4, by, iw - bw - 4, 14, q->cancel ? q->cancel : "Cancel", S_CANCEL, 0x10, vi, 0);
@@ -740,7 +781,10 @@ static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
                 answer = 0;
             else if (cl == IDCMP_VANILLAKEY && code == 13)
                 answer = 1;
-            else if (cl == IDCMP_GADGETUP && P16(ga, GG_GadgetID) != S_LIST)
+            else if (cl == IDCMP_GADGETUP && P16(ga, GG_GadgetID) == S_LIST) {
+                if ((int)code < n)
+                    sel = (int)code;
+            } else if (cl == IDCMP_GADGETUP)
                 answer = P16(ga, GG_GadgetID) == S_OK;
         }
     }
@@ -748,6 +792,10 @@ static int mode_req(struct req *q, u32 *id, u32 *mw, u32 *mh, u32 *md)
         gset(lv, w, GTLV_Labels, ~0u);
     win_close(q, &b, w, glist, vi);
     el_free(&l);
+    *id = ids[sel], *mw = dim[sel][0], *mh = dim[sel][1];
+    u32 sd = b.scr ? P8(b.scr, SC_BitMap + 5) : 0;
+    *md = q->smdepth && q->smdepth <= dim[sel][2] ? q->smdepth : ids[sel] == own && sd ? sd : dim[sel][2];
+    q->smid = ids[sel];
     return answer;
 }
 
@@ -799,6 +847,9 @@ static void tags(struct req *q, const u32 *tl)
             break;
         case 22: q->f2 = v; break;
         case 40: q->scr = (u8 *)v; break;
+        case 41: scopy(q->pubname, (const char *)v, sizeof q->pubname); break;     /* ASLxx_PubScreenName (21.2) */
+        case 100: if (q->type == ASL_ScreenModeRequest) q->smid = v; break;        /* ASLSM_InitialDisplayID */
+        case 103: if (q->type == ASL_ScreenModeRequest) q->smdepth = v; break;     /* ASLSM_InitialDisplayDepth */
         case 44:
             if (q->type == ASL_FileRequest) q->f1 = v ? q->f1 | FRF_DOSAVEMODE : q->f1 & ~FRF_DOSAVEMODE;
             break;
@@ -856,6 +907,7 @@ u32 c_AllocAslRequest(u32 type, const u32 *tl)
         return 0;
     q->type = type;
     q->x = q->y = -1;
+    q->smid = 0xFFFFFFFFu;
     if (type == ASL_FontRequest) {
         scopy(q->fname, "topaz", sizeof q->fname);
         q->fsize = 8;

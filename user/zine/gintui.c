@@ -347,6 +347,12 @@ void gx_flush_all(void)
     last_flush = gx_now();
 }
 
+/* a screen's font (21.5): a custom screen's RastPort's (its SA_Font), else topaz 8 */
+static u8 *scr_font(u8 *s)
+{
+    u8 *f = s && s != pubscr ? (u8 *)P32(s + SC_RastPort, RP_Font) : 0;
+    return f ? f : (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont);
+}
 /* ---- the frame (12.5): drawn into the canvas from the DrawInfo's pens ---- */
 static void frame(struct gw *g)
 {
@@ -417,13 +423,16 @@ static void frame(struct gw *g)
         c_Draw(rp, x + 2, H - 3);
     }
     const char *t = (const char *)P32(w, WD_Title);
-    if (t && bt > 8) {
-        u32 n = strlen(t), room = gx1 > gx0 + 4 ? (u32)(gx1 - gx0 - 4) / 8 : 0;
+    u8 *tf = scr_font((u8 *)P32(w, WD_WScreen));
+    int ys = P16(tf, ZO_TextFont_tf_YSize), xs = P16(tf, ZO_TextFont_tf_XSize) ? P16(tf, ZO_TextFont_tf_XSize) : 8;
+    if (t && bt > ys) {
+        u32 n = strlen(t), room = gx1 > gx0 + 4 ? (u32)(gx1 - gx0 - 4) / (u32)xs : 0;
         P8(rp, RP_DrawMode) = 0;        /* JAM1 */
         c_SetAPen(rp, act ? pens[6] : pens[2]);
-        c_Move(rp, (u32)(gx0 + 4), (u32)((bt - 8) / 2 + 6));
-        u32 of = P32(rp, RP_Font);      /* the title in the screen's topaz 8, whatever font the program set (15.15) */
-        P32(rp, RP_Font) = P32(G.gfx, ZO_GfxBase_DefaultFont);
+        c_Move(rp, (u32)(gx0 + 4), (u32)((bt - ys) / 2 + P16(tf, ZO_TextFont_tf_Baseline)));
+        u32 of = P32(rp, RP_Font);      /* the title in the screen's font (topaz 8, or a custom screen's SA_Font:
+                                         * 21.5), whatever font the program set (15.15) */
+        P32(rp, RP_Font) = (u32)tf;
         c_Text(rp, (const u8 *)t, n < room ? n : room);
         P32(rp, RP_Font) = of;
     }
@@ -484,6 +493,36 @@ static int canvas(struct gw *g, int W, int H)
 /* ---- windows (12.6) ---- */
 #define WIN_BYTES (WD_SIZEOF + 2 * RP_SIZEOF + ZO_BitMap_SIZEOF + 2 * LY_SIZEOF)   /* a GZZ window's second pair too */
 #define TAG(n) (0x80000063u + (n))      /* WA_Dummy + n */
+/* the pointer's picture (21.3): rows of two words (sprite 0's layout), at most 16, the hot spot at -x, -y */
+static u16 busy_ptr[32];                /* WA_BusyPointer's: an hourglass of our own, made at the first use */
+static void busy_make(void)
+{
+    static const char *const glass[16] = {
+        "oooooooooooo....", "owwwwwwwwwwo....", ".owwwwwwwwo.....", "..owwwwwwo......", "...owwwwo.......",
+        "....owwo........", ".....oo.........", ".....oo.........", "....o..o........", "...o.ww.o.......",
+        "..o.wwww.o......", ".o.wwwwww.o.....", "owwwwwwwwwwo....", "oooooooooooo....", "................",
+        "................" };
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            if (glass[y][x] == 'o') busy_ptr[2 * y] |= (u16)(0x8000 >> x);
+            if (glass[y][x] == 'w') busy_ptr[2 * y + 1] |= (u16)(0x8000 >> x);
+        }
+}
+static void pointer(struct gw *g, const u16 *rows, s32 h, s32 x, s32 y)
+{
+    if (rows == busy_ptr && !busy_ptr[0])
+        busy_make();
+    if (!g->ptr && !(g->ptr = (struct dpyptr *)zx_AllocMem(sizeof(struct dpyptr), MEMF_PUBLIC | MEMF_CLEAR)))
+        return;
+    struct dpyptr *p = g->ptr;
+    memset(p, 0, sizeof *p);
+    p->size = DPYPTR_FIRST;
+    p->hotx = (signed char)(x > 0 ? 0 : x < -15 ? 15 : -x);
+    p->hoty = (signed char)(y > 0 ? 0 : y < -15 ? 15 : -y);
+    for (s32 i = 0; i < h && i < 16; i++)
+        p->image[2 * i] = rows[2 * i], p->image[2 * i + 1] = rows[2 * i + 1];
+    gx_wreq(g, DPY_WIN_SET, WS_POINTER, (u32)p, 0);
+}
 u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
 {
     s32 x = 0, y = 0, W = 0, H = 0, iw = 0, ih = 0, minw = 0, minh = 0, maxw = 0, maxh = 0;
@@ -492,7 +531,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     u8 *gads = 0, *target = 0;
     const s16 *zoom = 0;
     const char *pubname = 0, *stitle = 0;
-    int fallback = 0, named = 0;
+    int fallback = 0, named = 0, busy = 0;
     if (nw) {
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
         idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
@@ -549,6 +588,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 0x27: fl = d ? fl | 0x10000 : fl & ~0x10000u; break;      /* WA_RMBTrap */
         case 0x2E: fl = d ? fl | WFLG_GIMMEZEROZERO : fl & ~WFLG_GIMMEZEROZERO; break;
         case 0x1A: zoom = (const s16 *)d; break;    /* WA_Zoom: ZipWindow's other box (15.9) */
+        case 0x35: busy = d != 0; break;            /* WA_BusyPointer (21.3) */
         default: break;
         }
     }
@@ -590,7 +630,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         g->irp = g->layer + LY_SIZEOF, g->ilayer = g->irp + RP_SIZEOF;
     /* the borders as AmigaOS's: the title bar the screen's WBorTop + the font's height + 1 (review B 11) */
     int deco = (fl & (WFLG_DRAGBAR | WFLG_CLOSEGADGET | WFLG_DEPTHGADGET)) || title;
-    int bl = P8(s, SC_WBorLeft), br = P8(s, SC_WBorRight), bt = deco ? P8(s, SC_WBorTop) + 8 + 1 : P8(s, SC_WBorTop),
+    int bl = P8(s, SC_WBorLeft), br = P8(s, SC_WBorRight),
+        bt = deco ? P8(s, SC_WBorTop) + P16(scr_font(s), ZO_TextFont_tf_YSize) + 1 : P8(s, SC_WBorTop),
         bb = P8(s, SC_WBorBottom);
     if (fl & WFLG_SIZEGADGET) {
         if (fl & 0x10)                  /* WFLG_SIZEBRIGHT */
@@ -703,6 +744,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         P32(w, WD_FirstGadget) = (u32)gads;
         gx_gads_draw(g, gads, -1);
     }
+    if (busy)
+        pointer(g, busy_ptr, 16, 0, 0);
     return (u32)w;
 }
 
@@ -825,6 +868,8 @@ void g_CloseWindow(u8 *w)
         c_DeleteMsgPort(g->port);
     if (g->menutext)
         zx_FreeMem((u32)g->menutext, g->menulen + 1);
+    if (g->ptr)
+        zx_FreeMem((u32)g->ptr, sizeof(struct dpyptr)), g->ptr = 0;
     if (gx_modal == g)
         gx_modal = 0;
     zx_FreeMem((u32)g->planes, g->bytes);
@@ -1085,8 +1130,44 @@ static void stack(u8 *w, u32 back)
 void g_WindowToFront(u8 *w) { stack(w, 0); }
 void g_WindowToBack(u8 *w) { stack(w, 1); }
 void g_MoveWindowInFrontOf(u8 *w, u8 *behind) { (void)behind; stack(w, 0); }
-void g_SetPointer(u8 *w, u16 *d, s32 h, s32 wd, s32 x, s32 y) { (void)w, (void)d, (void)h, (void)wd, (void)x, (void)y; }
-void g_ClearPointer(u8 *w) { (void)w; }
+/* SetPointer(window a0, data a1, height d0, width d1, xoffset d2, yoffset d3) (-270), ClearPointer (-60),
+ * SetWindowPointerA(window a0, tags a1) (-816; WA_Pointer 0: the default, WA_BusyPointer: ours) (21.3): the window's
+ * own picture while it is active, through displayd's WS_POINTER (on a custom screen its library's SS_POINTER) */
+void g_SetPointer(u8 *w, u16 *d, s32 h, s32 wd, s32 x, s32 y)
+{
+    (void)wd;
+    struct gw *g = gx_gw_of(w);
+    if (g && d)
+        pointer(g, d + 2, h, x, y);     /* (past the two control words) */
+}
+void g_ClearPointer(u8 *w)
+{
+    struct gw *g = gx_gw_of(w);
+    if (g && g->ptr) {
+        gx_wreq(g, DPY_WIN_SET, WS_POINTER, 0, 0);
+        zx_FreeMem((u32)g->ptr, sizeof(struct dpyptr));
+        g->ptr = 0;
+    }
+}
+void g_SetWindowPointerA(u8 *w, const u32 *tags)
+{
+    struct gw *g = gx_gw_of(w);
+    if (!g)
+        return;
+    int busy = 0;
+    for (const u32 *t = tags; t && t[0];) {     /* (TAG_IGNORE, MORE, SKIP as utility's) */
+        if (t[0] == 1) { t += 2; continue; }
+        if (t[0] == 2) { t = (const u32 *)t[1]; continue; }
+        if (t[0] == 3) { t += 2 + 2 * t[1]; continue; }
+        if (t[0] == TAG(0x35))
+            busy = t[1] != 0;
+        t += 2;
+    }
+    if (busy)
+        pointer(g, busy_ptr, 16, 0, 0);
+    else
+        g_ClearPointer(w);              /* (WA_Pointer: a pointerclass object is not drawn: the default) */
+}
 /* AllocRemember(rememberKey a0, size d0, flags d1) (-396), FreeRemember(rememberKey a0, reallyForget d0) (-408):
  * Remember {NextRemember 0, RememberSize 4, Memory 8} */
 u32 g_AllocRemember(u32 *key, u32 size, u32 flags)
@@ -1184,8 +1265,25 @@ u32 g_FindColor(u8 *cm, u32 r, u32 gr, u32 b, s32 max)
         n = max + 1;
     return (u32)nearest(pal16, n, (u16)((r >> 28) << 8 | (gr >> 28) << 4 | b >> 28));
 }
-u32 g_ObtainBestPenA(u8 *cm, u32 r, u32 gr, u32 b, u32 *tags) { (void)tags; return g_FindColor(cm, r, gr, b, -1); }
-void g_ReleasePen(u8 *cm, u32 n) { (void)cm, (void)n; }
+/* ObtainBestPenA (-840): on a custom screen (21.5) a pen of exactly that colour shared, else a free pen given the
+ * colour, else the nearest shared; on the desktop the nearest of its fixed colours */
+u32 g_ObtainBestPenA(u8 *cm, u32 r, u32 gr, u32 b, u32 *tags)
+{
+    (void)tags;
+    u32 t[3] = { r, gr, b };
+    if (gx_zs && zcol(cm, 0, 1, 0, 0) > 0) {
+        u32 n = g_FindColor(cm, r, gr, b, -1), c[3];
+        if (zcol(cm, n, 1, c, 0) >= 0 && !((c[0] ^ r) >> 24) && !((c[1] ^ gr) >> 24) && !((c[2] ^ b) >> 24))
+            if (gx_zs->pen(cm, (s32)n, 0, 2) >= 0)
+                return n;               /* (shared: obtained, its colour as it is; an exclusive one: a free pen) */
+        s32 p = gx_zs->pen(cm, -1, t, 0);
+        if (p >= 0)
+            return (u32)p;
+        return n;
+    }
+    return g_FindColor(cm, r, gr, b, -1);
+}
+void g_ReleasePen(u8 *cm, u32 n) { if (gx_zs) gx_zs->penfree(cm, (s32)n); }
 /* ObtainPen(cm a0, n d0, r d1, g d2, b d3, flags d4) (-954): the desktop's colours are fixed: a shared pen is the
  * nearest one (n -1) or n itself when it is a desktop pen and its colour is asked for anyway; PEN_EXCLUSIVE (1) and a
  * colour change of a given pen are refused (-1), as on a full Workbench screen (16.5) */
@@ -1193,11 +1291,10 @@ s32 g_ObtainPen(u8 *cm, s32 n, u32 r, u32 gr, u32 b, u32 fl)
 {
     u32 t[3] = { r, gr, b };
     int sz = zcol(cm, 0, 1, t + 0, 0);
-    if (sz > 0) {                       /* a custom screen is the program's: pen n gets its colour (20.5) */
+    if (sz > 0) {                       /* a custom screen is the program's: pen n gets its colour (20.5), n -1 a
+                                         * free one (21.5) */
         t[0] = r, t[1] = gr, t[2] = b;
-        if (n >= 0)                     /* (PENF_NO_SETCOLOR 2: the pen as it is) */
-            return n < sz && ((fl & 2) || zcol(cm, (u32)n, 1, t, 1) >= 0) ? n : -1;
-        return (s32)g_FindColor(cm, r, gr, b, -1);     /* (no free pen is given: the nearest colour shared) */
+        return gx_zs ? gx_zs->pen(cm, n, t, fl) : -1;
     }
     if (fl & 1)
         return -1;
@@ -1413,7 +1510,22 @@ void g_InitBitMap(u8 *bm, u32 depth, u32 w, u32 h)
     P16(bm, ZO_BitMap_Rows) = (u16)h;
     P8(bm, ZO_BitMap_Depth) = (u8)depth;
 }
-void g_WaitTOF(void) { c_Delay(1); }
+/* WaitTOF (-270), WaitBOVP (-402, 21.1): until the next vertical blank by the kernel's count (CON_VBLANK), the
+ * windows' changes shown first; another task of the program runs meanwhile. Without a display: Delay(1) */
+void g_WaitTOF(void)
+{
+    s32 c = sys_vblank(CONV_ASK);
+    if (c < 0) {
+        c_Delay(1);
+        return;
+    }
+    gx_flush_all();
+    u8 *t = (u8 *)P32(G.exec, ZO_ExecBase_ThisTask);
+    P32(t, ZO_Task_tc_SigRecvd) &= ~SIGF_SINGLE;
+    gx_vsleeper(t, ((u32)c + 1) & 0x7FFFFFFFu);
+    c_Wait(SIGF_SINGLE);
+    gx_vsleeper(t, ~0u);                /* (woken by another SIGF_SINGLE: the vertical blank's wake not left behind) */
+}
 void g_SetABPenDrMd(u8 *rp, u32 a, u32 b, u32 m) { c_SetAPen(rp, a), c_SetBPen(rp, b), c_SetDrMd(rp, m); }
 
 /* ---- the desktop's events into IDCMP (12.6, 13.3) ---- */
@@ -1679,6 +1791,12 @@ void gx_pump(void)
     static int in;                      /* a gadget's method (a BOOPSI class's, a program's) that waits or polls runs
                                          * inside event(): the desktop's next events wait until it returns (16.12) */
     gx_timer_soon(gx_now());            /* due timer requests replied (a polling program too: 13.9) */
+    u32 vc;
+    if (gx_zs && gx_zs->vnext(&vc)) {   /* a screen buffer's messages whose frame came (21.1) */
+        s32 now = sys_vblank(CONV_ASK);
+        if (now >= 0)
+            gx_zs->vdue((u32)now);
+    }
     if (!dpy_ok || in)
         return;
     in = 1;

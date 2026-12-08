@@ -46,9 +46,12 @@
 #     depth gadget, a drag, the menu on the screen's bar, SetRGB32, LoadRGB4/LoadRGB32, ScreenToFront, Left Amiga+N,
 #     CloseScreen refused then done, an EasyRequest on the screen; the fallback (ZINE_SCREEN=window); Mandel from
 #     Aminet (public domain) on its own 32-colour screen; true-size pictures checked by pixels
-# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s]   (default: all eleven). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+#  j  the stock A1200 with 4 MB fast (21): double buffering (gdbuf: pictures during its run each one whole frame, 50
+#     frames a second with the messages and with WaitTOF), gsmore (the pointer, ASL on the screen, fonts, pens, widths,
+#     two screens in turn)
+# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s] [j]   (default: all twelve). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
-PARTS="${*:-a b c d e g h m f k s}"
+PARTS="${*:-a b c d e g h m f k s j}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -776,6 +779,93 @@ screens_s() {
         echo 'wait md-45 30'
     fi
 }
+# part j (21): double buffering (gdbuf: four pictures during its run, each one whole frame), its pace without messages,
+# then gsmore's checks (the pointer, ASL on the screen, fonts, pens, widths, two screens in turn)
+screens_j() {
+    deskup
+    cwsetup
+    at 630 70 "0,0,0"                   # (the pointer away from the bands and the box)
+    # each run in the shell's foreground (no polling loop meanwhile: a process started on the stock A1200 costs it
+    # frames); the pictures by the host's clock while gdbuf runs
+    echo 'send sh /tmp/zg db -g /tests/zine/gdbuf; echo db-$((40+4))\r'
+    echo 'sleep 4'
+    for k in 1 2 3 4; do echo "shot dbuf$k"; echo 'sleep 1'; done
+    echo 'wait db-44 120'
+    echo 'send free; grep -v "post\|event" /tmp/db.log; echo db-$((40+5))\r'
+    echo 'wait db-45 30'
+    for m in tof nodraw wait bench; do
+        echo "send sh /tmp/zg d$m -g /tests/zine/gdbuf $m; grep --color=never 'gdbuf: [fb]' /tmp/d$m.log; echo d$m-\$((40+6))\r"
+        echo "wait d$m-46 120"
+    done
+    # gsmore: screen C (256 x 200 lores: centred, its content x 0 at the glass's 32, two desktop pixels a pixel)
+    echo 'send mkdir -p ~/.zine/default/SYS/Fonts; cp -r /tests/fonts/zfixed /tests/fonts/zfixed.font ~/.zine/default/SYS/Fonts/; echo gf-$((40+11))\r'
+    echo 'wait gf-51 30'
+    echo 'send sh /tmp/zg gm -g /tests/zine/gsmore &\r'
+    zf 'gsmore: open C' /tmp/gm.log 1 12
+    zf 'window [0-9]* shown' /tmp/gm.log 1 13
+    at 264 80 "0,0,0"                   # inside w1 (active): its own pointer, a block of colour 17
+    echo 'send sleep 1; echo gp-$((40+14))\r'; echo 'wait gp-54 30'
+    echo 'shot ptrC'
+    key 33 b3; zf 'gsmore: cleared' /tmp/gm.log 1 15                # c: ClearPointer
+    echo 'send sleep 1; echo gp-$((40+16))\r'; echo 'wait gp-56 30'
+    echo 'shot ptrClear'
+    key 19 99; zf 'gsmore: pointer' /tmp/gm.log 1 17                # p: SetPointer again
+    # each requester's window on C counted when shown (the library's ids 16384 on: "window 16NNN shown")
+    key 23 a3; zf 'window 16[0-9]* shown' /tmp/gm.log 2 19         # f: ASL file requester (PubScreenName) on C
+    echo 'shot aslC'
+    key 44 c4; zf 'gsmore: file' /tmp/gm.log 1 20                   # Return in its File field: chosen
+    at 264 80; zf 'gsmore: button 1' /tmp/gm.log 2 40               # w1 active again (a click inside)
+    key 37 b7; zf 'window 16[0-9]* shown' /tmp/gm.log 3 21         # m: the screen mode requester over w1
+    echo 'shot modeC'
+    key 44 c4; zf 'gsmore: mode' /tmp/gm.log 1 22                   # Return: the screen's own mode
+    at 264 80; zf 'gsmore: button 1' /tmp/gm.log 4 41
+    key 12 92; zf 'window 16[0-9]* shown' /tmp/gm.log 4 23         # e: EasyRequest, no window: on C
+    echo 'shot easyC'
+    key 66 34 b4 e6; zf 'gsmore: easy' /tmp/gm.log 1 24             # Left Amiga+V: its first button
+    at 264 80; zf 'gsmore: button 1' /tmp/gm.log 6 42
+    key 22 a2; zf 'gsmore: open D' /tmp/gm.log 1 25                 # d: screen D (480 wide) in front
+    echo 'send sleep 1; echo gd-$((40+26))\r'; echo 'wait gd-66 30'
+    echo 'shot screenD'
+    key 32 b2; zf 'gsmore: scrolled' /tmp/gm.log 1 27               # x: RxOffset 100
+    echo 'send sleep 1; echo gd-$((40+28))\r'; echo 'wait gd-68 30'
+    echo 'shot scrolledD'
+    key 20 a0; zf 'gsmore: front C' /tmp/gm.log 1 29                # a: ScreenToFront(C)
+    echo 'send sleep 1; echo gd-$((40+30))\r'; echo 'wait gd-70 30'
+    echo 'shot againC'
+    key 36 b6; zf 'gsmore: front D' /tmp/gm.log 1 31                # n: ScreenToFront(D)
+    echo 'send sleep 1; echo gd-$((40+32))\r'; echo 'wait gd-72 30'
+    echo 'shot againD'
+    key 11 91; zf 'gsmore: desk' /tmp/gm.log 1 33                   # w: a desktop window with its own pointer
+    key 66 36 b6 e6; echo 'send sleep 2; echo gd-$((40+34))\r'; echo 'wait gd-74 30'    # Left Amiga+N: the desktop
+    at 400 120 "0,0,1 0,0,0"; zf 'gsmore: button 0' /tmp/gm.log 2 35   # w0 clicked: active, its pointer
+    echo 'send sleep 1; echo gd-$((40+36))\r'; echo 'wait gd-76 30'
+    echo 'shot ptrDesk'
+    key 10 90; zf '^rc=' /tmp/gm.log 1 37                           # q
+    echo 'send grep -v "post\|event" /tmp/gm.log; echo gm-$((40+38))\r'
+    echo 'wait gm-78 30'
+}
+j_checks() {    # $1 the part
+    has 'gdbuf: start messages' && has 'gdbuf: end 1'
+    check "$1: gdbuf: two ScreenBuffers (SB_SCREEN_BITMAP, SB_COPY_BITMAP), freed, the screen closed" $?
+    local f t
+    read -r f t < <(grep -a 'gdbuf: frames' "$L" | head -1 | sed 's/.*frames \([0-9]*\) ticks \([0-9]*\).*/\1 \2/')
+    [ -n "$f" ] && [ "$f" = 750 ] && [ "$t" -gt 0 ] && [ $((f * 50 / t)) -ge 48 ]
+    check "$1: gdbuf with the safe and disp messages: 750 frames in ${t-?} ticks (50 a second: at least 48 frames a second)" $?
+    read -r f t < <(grep -a 'gdbuf: frames' "$L" | sed -n 2p | sed 's/.*frames \([0-9]*\) ticks \([0-9]*\).*/\1 \2/')
+    [ -n "$f" ] && [ "$f" = 750 ] && [ "$t" -gt 0 ] && [ $((f * 50 / t)) -ge 48 ]
+    check "$1: gdbuf tof (ChangeScreenBuffer, WaitTOF): 750 frames in ${t-?} ticks (WaitTOF in step with the frames)" $?
+    has '^gsmore: font 9$' && has '^gsmore: bar 11$' && has '^gsmore: border 12$'
+    check "$1: SA_Font (zfixed 9 from diskfont): BarHeight 11, a window's BorderTop 12 (WBorTop + 9 + 1)" $?
+    has '^gsmore: pens 31 30 -1 31$'; check "$1: ObtainPen(-1) gives free pens from the top (31, 30), an exclusive one taken refused, ReleasePen" $?
+    has 'zine: gsmore: screen 0 256 x 200 depth 5 (its own screen, lores)'; check "$1: a 256-pixel screen is displayd's own (centred)" $?
+    has 'gsmore: screen window 16385 at 0,12' && has '^gsmore: file [01]$'
+    check "$1: ASL file requester by ASLFR_PubScreenName (no window) on the custom screen, answered" $?
+    has '^gsmore: mode 21000 320 256 5$'; check "$1: the screen mode requester (the display database) over w1: the screen's own mode first, its depth" $?
+    has '^gsmore: easy 1$'; check "$1: EasyRequest without a window on the default public screen (the custom one)" $?
+    has 'zine: gsmore: screen 1 480 x 256 depth 3 (its own screen, lores)' && has '^gsmore: open D 1$'
+    check "$1: a 480-pixel screen is displayd's own (scrolled by RxOffset)" $?
+    has '^gsmore: end 1$'; check "$1: gsmore ends, its screens closed" $?
+}
 m_s() {    # part m: gscreen's screen A under protection (its planes held, the D55 screen), ended by q
     cwsetup
     echo 'send sh /tmp/zg gs -g /tests/zine/gscreen &\r'
@@ -784,6 +874,8 @@ m_s() {    # part m: gscreen's screen A under protection (its planes held, the D
     key 10 90; zf '^rc=' /tmp/gs.log 1 31
     echo 'send grep -v "post\|event" /tmp/gs.log; echo ms-$((40+2))\r'
     echo 'wait ms-42 30'
+    echo "send sh /tmp/zg db -g /tests/zine/gdbuf; grep --color=never 'gdbuf: [fe]' /tmp/db.log; echo mdb-\$((40+3))\r"   # (21.1)
+    echo 'wait mdb-43 120'
 }
 s_checks() {    # $1 the part
     has 'gscreen: pub 1$'; check "$1: SA_PubName made public by PubScreenStatus, LockPubScreen(\"GSCREEN\") finds it" $?
@@ -1153,6 +1245,28 @@ for p in $PARTS; do
         done
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -8
         ;;
+    j)
+        screens_j > "$OUT/j.txt"
+        SHOT_LIMIT=1200 RUN_LIMIT=1500 run j fsuae/a1200-020-fast.fs-uae "$OUT/j.txt" "${ZGUEST_SET-}"
+        j_checks j
+        python3 tools/colour-test.py columns "$OUT/j/d-columns.png" > "$OUT/geomj"
+        for k in 1 2 3 4; do
+            python3 tools/dpy-test.py dbuf "$OUT/j/d-dbuf$k.png" "$OUT/geomj"
+            check "j: double buffering: picture $k during gdbuf's run is one whole frame (no tearing)" $?
+        done
+        pxj() { s=$1; shift; python3 tools/dpy-test.py px "$OUT/j/d-$s.png" "$OUT/geomj" "$@"; }
+        pxj ptrC 270,84,FF0 && pxj ptrClear 270,84,F0F
+        check "j: SetPointer on a custom screen: w1's block in colour 17 (yellow); ClearPointer: the arrow in the screen's 18" $?
+        pxj againC 60,5,000 68,5,888 572,5,888 600,5,000 70,10,888 70,11,FFF 110,50,F00 && pxj ptrC 500,170,FFF
+        check "j: screen C centred (the bar from the glass's 32 to 288), SA_Font's bar 11 lines, w1's red box, ObtainPen's white" $?
+        pxj screenD 16,100,F00 48,100,0F0 80,100,00F
+        check "j: screen D's left part (16-pixel stripes)" $?
+        pxj scrolledD 8,100,FFF 40,100,F00 60,100,0F0 && pxj againD 8,100,FFF 40,100,F00
+        check "j: screen D scrolled by RxOffset 100 (fetch units and BPLCON1); D again after C (two screens in turn)" $?
+        pxj ptrDesk 406,124,000
+        check "j: SetPointer on a desktop window: w0's block in the desktop's pointer colour 17 while it is active" $?
+        grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -8
+        ;;
     m)
         { hello; desk; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; m_d; }; [ -z "${NOMUI-}" ] && m_e; m_s; cat <<'EOS'
 send zine -g /tests/zine/gpoke; echo gpoke-rc=$?-$((40+4))\r
@@ -1169,6 +1283,8 @@ EOS
         has 'zine: gscreen: screen 0 640 x 256 depth 3 (its own screen, hires)' && has 'gscreen: open A 1 1$' &&
             grep -a -A3 'gscreen: end' "$L" | grep -aq '^rc=0'
         check "m: gscreen's screen and windows under memory protection, ended by q" $?
+        has 'gdbuf: frames 750 ' && has 'gdbuf: end 1'
+        check "m: gdbuf's double buffering under memory protection (its buffers' region grown, the flips, the messages)" $?
         has '^gpoke-rc=139-44' && has 'zine: gpoke ended by a fault'
         check "m: a guest that writes the custom chips ends (139) with zine's hint" $?
         has '^gpeek-rc=139-45' && has 'zine: gpeek ended by a fault'
