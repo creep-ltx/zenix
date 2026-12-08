@@ -414,7 +414,7 @@ static void draw_head(void)
 
 /* the status line: a message, a question or the line being typed, else the entry's details */
 enum { M_LIST, M_ASK, M_LINE, M_HELP };
-static int mode, askwhat;               /* askwhat: what a yes is for ('p' paste, 'd' delete, 'r' run) */
+static int mode, askwhat;               /* askwhat: what a yes is for ('p' paste, 'd' delete, 'r' run, 'i' install) */
 static char ed[ZPATH_MAX], edp[48];     /* the line typed and its prompt */
 static struct zled FE = { ed, 0, 0, sizeof ed };   /* the typed line: libz's line editor */
 #define edlen FE.n
@@ -933,6 +933,10 @@ static int kind_of(const char *path, const struct ustat *st)
          (n >= 6 && !memcmp(b, "GIF8", 4) && (b[4] == '7' || b[4] == '9') && b[5] == 'a')) &&
         sys_stat("/bin/show", &sv) == 0)
         return 4;                       /* a picture show reads (D50): IFF ILBM, GIF */
+    if (((n >= 3 && b[0] == 'L' && b[1] == 'Z' && b[2] == 'X') ||
+         (n >= 7 && b[2] == '-' && b[3] == 'l' && (b[4] == 'h' || b[4] == 'z') && b[6] == '-')) &&
+        sys_stat("/bin/zine", &sv) == 0)
+        return 5;                       /* an Amiga archive (LhA, LZX): zine install's (D57 18) */
     int ctl = 0;
     for (int i = 0; i < n; i++) {
         if (!b[i])
@@ -992,6 +996,10 @@ static void open_ent(int viewonly)
         say("Run %s? (y/n)", base_of(opath));
         mode = M_ASK;
         askwhat = 'r';
+    } else if (k == 5) {                /* (D57 18) its programs into the user's Amiga prefix and the Amiga menu */
+        say("Install %s for Amiga programs? (y/n)", base_of(opath));
+        mode = M_ASK;
+        askwhat = 'i';
     } else {
         char pr[48];
         snprintf(pr, sizeof pr, "Open %.20s with: ", base_of(opath));
@@ -1189,6 +1197,9 @@ static void answer(int yes)
     else if (yes && what == 'r') {
         char *av[] = { opath, 0 };
         in_term(av, 1);
+    } else if (yes && what == 'i') {
+        char *av[] = { "/bin/zine", "install", opath, 0 };
+        in_term(av, 1);                 /* (its lines stay in the window: what went where, or why not) */
     } else if (what == 'd') {
         for (int i = 0; i < ndset; i++)
             free(dset[i]);

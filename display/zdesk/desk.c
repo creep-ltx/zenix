@@ -116,6 +116,80 @@ void desk_event(const struct dpyev *e)
     }
 }
 
+/* ---- a notice (D57 18): a program's error lines and OK, one at a time (a new one replaces it) ---- */
+#define NLINES 6
+static int nt_id, nt_w, nt_n;
+static char nt_title[40], nt_line[NLINES][72];
+int notice_id(void) { return nt_id; }
+static int nt_h(void) { return nt_n * (fh + 1) + fh + 19; }
+static void notice_draw(void)
+{
+    int bg = pen(R_WINBG), fg = pen(R_WINFG), by = nt_h() - fh - 8, bh = fh + 4, bx = nt_w - 56;
+    dpy_fill(nt_id, 0, 0, nt_w, nt_h(), bg);
+    for (int i = 0; i < nt_n; i++)
+        utext(nt_id, 8, 4 + (fh + 1) * i, fg, bg, 0, nt_line[i], (int)strlen(nt_line[i]));
+    dpy_fill(nt_id, bx, by, 48, bh, pen(R_BTN));
+    dpy_fill(nt_id, bx, by, 48, 1, fg);
+    dpy_fill(nt_id, bx, by + bh - 1, 48, 1, fg);
+    dpy_fill(nt_id, bx, by, 1, bh, fg);
+    dpy_fill(nt_id, bx + 47, by, 1, bh, fg);
+    utext(nt_id, bx + (48 - tw("OK", 2)) / 2, by + 2, pen(R_BTNFG), pen(R_BTN), 0, "OK", 2);
+    dpy_flush();
+}
+void notice(const char *title, const char *text)
+{
+    if (nt_id > 0)
+        dpy_destroy(nt_id);
+    nt_id = 0;
+    snprintf(nt_title, sizeof nt_title, "%s", title);
+    int cols = (dpy_w - 48) / 8 < 71 ? (dpy_w - 48) / 8 : 71, longest = 8, k = 0, total = 0, wrapped = 0;
+    char cur[72];
+    for (const char *p = text; ; p++) { /* every line cut where the window ends; the last NLINES pieces kept (the
+                                         * reason is at the end) */
+        if (*p && *p != '\n' && k < cols) {
+            cur[k++] = (u8)*p < 32 ? ' ' : *p;
+            continue;
+        }
+        if (k || (*p == '\n' && !wrapped)) {     /* (a line exactly the width: no empty piece after it) */
+            cur[k] = 0;
+            memcpy(nt_line[total % NLINES], cur, (u32)k + 1);
+            total++;
+            if (k > longest)
+                longest = k;
+        }
+        k = 0;
+        wrapped = *p && *p != '\n';
+        if (!*p)
+            break;
+        if (wrapped)
+            cur[k++] = (u8)*p < 32 ? ' ' : *p;
+    }
+    nt_n = total < NLINES ? total : NLINES;
+    if (total > NLINES) {               /* the ring in order */
+        char tmp[NLINES][72];
+        for (int i = 0; i < NLINES; i++)
+            memcpy(tmp[i], nt_line[(total + i) % NLINES], 72);
+        memcpy(nt_line, tmp, sizeof tmp);
+    }
+    nt_w = longest * 8 + 16 < 120 ? 120 : longest * 8 + 16;
+    nt_id = dpy_window(WK_NORMAL, nt_title, -1, -1, nt_w, nt_h(), 0);
+    if (nt_id < 0)
+        nt_id = 0;
+    else
+        own_window(nt_id, nt_title, (dpy_w - nt_w) / 2, (dpy_h - nt_h()) / 2, nt_w, nt_h());
+}
+void notice_event(const struct dpyev *e)
+{
+    if (e->type == EV_EXPOSE || e->type == EV_RESIZE)
+        notice_draw();
+    else if (e->type == EV_CLOSE || (e->type == EV_BUTTON && e->code == 1 && e->x >= nt_w - 56 && e->x < nt_w - 8 &&
+                                     e->y >= nt_h() - fh - 8 && e->y < nt_h() - 4) ||
+             (e->type == EV_KEY && !(e->code & 0x80) && (e->ch[0] == '\r' || e->code == 0x45))) {
+        dpy_destroy(nt_id);
+        nt_id = 0;
+    }
+}
+
 /* ---- About ---- */
 static int ab_id;
 int about_id(void) { return ab_id; }

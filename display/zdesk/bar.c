@@ -652,7 +652,7 @@ static void pick(void)
     if (m == -1) {
         int a = namiga > 0, k = i - nmenu_items;
         if (i < nmenu_items) run(menu_items[i].cmd);
-        else if (a && k == 0) { if (j >= 0 && j < namiga) run(amiga_items[j].cmd); }
+        else if (a && k == 0) { if (j >= 0 && j < namiga) run_amiga(amiga_items[j].label, amiga_items[j].cmd); }
         else if (k == a) about();
         else logout();
     } else if (mfor > 0)

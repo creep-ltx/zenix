@@ -75,6 +75,18 @@ static void focus_other(int gone)
 }
 
 /* ---- running programs ---- */
+/* the programs run() started, reaped by their pids while an Amiga menu program is watched (D57 18: the general
+ * reap, any child, would take that program's status before ami_tick asks for it) */
+#define NRUN 16
+static int runpids[NRUN];
+static void run_note(int pid)
+{
+    for (int i = 0; i < NRUN; i++)
+        if (!runpids[i]) {
+            runpids[i] = pid;
+            return;
+        }
+}
 void run(const char *cmd)
 {
     if (!cmd || !*cmd)
@@ -83,10 +95,132 @@ void run(const char *cmd)
     int pid = sys_spawn("/bin/sh", argv, 0);
     if (pid < 0)
         dprintf(2, "zdesk: %s: %s\n", cmd, zwhy("cannot start"));
+    else
+        run_note(pid);
+}
+/* an Amiga program from the Amiga menu (D57 18): its error output through a pipe of zdesk's, passed on to zdesk's
+ * own error output as it comes (as before), its last 512 bytes kept; when it ends with an error (a status other than
+ * 0, or text there when its status went to the general reap), those last lines are shown in a notice, so a program
+ * that stops says why on the screen and not only in zdesk's output. The pipe is read until its end, also after the
+ * program's shell ended (a program that detached may still write: never a broken pipe for it) */
+#define NAMI 8
+#define AMIBUF 512
+static struct ami { int pid, fd, st; char label[32]; char *buf; int n; } amis[NAMI];
+void run_amiga(const char *label, const char *cmd)
+{
+    struct ami *a = 0;
+    for (int i = 0; i < NAMI && !a; i++)
+        if (!amis[i].pid && amis[i].fd <= 0 && !amis[i].buf)
+            a = &amis[i];
+    int fd[2];
+    char *buf = a ? malloc(AMIBUF) : 0;
+    if (!buf || sys_pipe(fd) < 0) {     /* (no room: started as any other) */
+        free(buf);
+        run(cmd);
+        return;
+    }
+    char *argv[] = { "/bin/sh", "-c", (char *)cmd, 0 };
+    int io[3] = { 0, 1, fd[1] };
+    int pid = sys_spawn("/bin/sh", argv, io);
+    sys_close(fd[1]);
+    if (pid < 0) {
+        dprintf(2, "zdesk: %s: %s\n", cmd, zwhy("cannot start"));
+        sys_close(fd[0]);
+        free(buf);
+        return;
+    }
+    a->pid = pid, a->fd = fd[0], a->st = -2, a->buf = buf, a->n = 0;
+    snprintf(a->label, sizeof a->label, "%s", label && *label ? label : "Amiga program");
+}
+static void ami_poll(struct pollfd *p, int *n)
+{
+    for (int i = 0; i < NAMI; i++)
+        if (amis[i].fd > 0) {
+            p[*n].fd = amis[i].fd;
+            p[*n].events = POLLIN;
+            p[*n].revents = 0;
+            (*n)++;
+        }
+}
+/* what is in its pipe now: passed on, the last AMIBUF - 1 bytes kept; the pipe's end closes it */
+static void ami_read(struct ami *a)
+{
+    char t[256];
+    for (int k = 0; k < 8; k++) {       /* (at most 2 KB a turn: a program that never stops writing does not keep the
+                                         * desktop from its events) */
+        struct pollfd p = { a->fd, POLLIN, 0 };
+        if (sys_evwait(&p, 1, 0) <= 0)
+            return;
+        int r = sys_read(a->fd, t, sizeof t);
+        if (r <= 0) {
+            sys_close(a->fd);
+            a->fd = 0;
+            return;
+        }
+        sys_write(2, t, (u32)r);
+        if (r >= AMIBUF - 1)
+            memcpy(a->buf, t + r - (AMIBUF - 1), AMIBUF - 1), a->n = AMIBUF - 1;
+        else {
+            if (a->n + r > AMIBUF - 1) {
+                int drop = a->n + r - (AMIBUF - 1);
+                memmove(a->buf, a->buf + drop, (u32)(a->n - drop));
+                a->n -= drop;
+            }
+            memcpy(a->buf + a->n, t, (u32)r);
+            a->n += r;
+        }
+    }
+}
+static void ami_ended(struct ami *a)
+{
+    int st = a->st, n = a->n, full = n == AMIBUF - 1;
+    char *b = a->buf;
+    b[n] = 0;
+    while (n && (b[n - 1] == '\n' || b[n - 1] == ' '))
+        b[--n] = 0;
+    if (!quit && (st > 0 || (st == -1 && n && !getenv("ZINE_GDEBUG")))) {     /* (not while the session ends) */
+        char *t = b;
+        if (full && strchr(t, '\n'))
+            t = strchr(t, '\n') + 1;   /* (a line cut at the front left out) */
+        if (!*t)
+            t = st == 139 ? "ended by a fault" : "ended with an error";
+        if (verbose)
+            dprintf(1, "zdesk: notice %s: status %d\n", a->label, st);
+        notice(a->label, t);
+    }
+}
+static void ami_tick(void)
+{
+    for (int i = 0; i < NAMI; i++) {
+        struct ami *a = &amis[i];
+        if (a->fd > 0)
+            ami_read(a);
+        if (a->pid) {                   /* its status: before the general reap takes it */
+            int st = sys_waitnb(a->pid);
+            if (st == -2)
+                continue;
+            a->pid = 0, a->st = st;
+            if (a->fd > 0)
+                ami_read(a);            /* (what it wrote before it ended) */
+            ami_ended(a);
+        }
+        if (!a->pid && a->fd <= 0 && a->buf) {
+            free(a->buf);
+            a->buf = 0;
+        }
+    }
 }
 static void reap(void)
 {
-    while (sys_waitnb(-1) >= 0)         /* the programs it started that ended */
+    ami_tick();                         /* the Amiga menu's programs first: their status is wanted */
+    int watched = 0;
+    for (int i = 0; i < NAMI; i++)
+        watched |= amis[i].pid != 0;
+    for (int i = 0; i < NRUN; i++)
+        if (runpids[i] && sys_waitnb(runpids[i]) != -2)
+            runpids[i] = 0;
+    while (!watched && sys_waitnb(-1) >= 0)     /* the other programs it started that ended (any child: only while no
+                                                 * Amiga menu program's status is waited for) */
         ;
 }
 
@@ -246,7 +380,8 @@ static void action(int k)
 static void screen_changed(int font);
 
 /* ---- the server's events ---- */
-static int own(int id) { return id == bar_id || id == desk_id || menu_win(id) || (about_id() && id == about_id()); }
+static int own(int id) { return id == bar_id || id == desk_id || menu_win(id) || (about_id() && id == about_id()) ||
+                                (notice_id() && id == notice_id()); }
 static void frame_click(const struct dpyev *e)
 {
     if (e->arg == 2) {                  /* the right button on a frame: the menus, the Workbench way */
@@ -348,6 +483,8 @@ static void event(const struct dpyev *e)
             bar_event(e);
         else if (about_id() && e->win == about_id())
             about_event(e);
+        else if (notice_id() && e->win == notice_id())
+            notice_event(e);
     }
 }
 
@@ -610,12 +747,13 @@ int main(int argc, char **argv)
     dprintf(1, "zdesk: running, theme %s, %d keys, %d icons, drag %s, font %s (%d lines: bar %d, title bar %d)\n",
             th.name, nkeys, nicons, ndrag ? "outline" : "whole", uf.name[0] ? uf.name : "8x8", fh, bar_h, th.st.title);
     while (!quit) {
-        struct pollfd p[17];
+        struct pollfd p[17 + NAMI];
         int n = 1;
         p[0].fd = dpy_port();
         p[0].events = POLLPORT | POLLRDBAND;
         p[0].revents = 0;
         bar_poll(p, &n);
+        ami_poll(p, &n);
         sys_evwait(p, (u32)n, 50);
         struct dpyev e;
         int got;

@@ -89,6 +89,7 @@ void own_window(int id, const char *title, int x, int y, int w, int h);   /* one
 struct zw *zw_get(int id);
 void focus_win(int id);
 void run(const char *cmd);      /* a command line, through /bin/sh -c */
+void run_amiga(const char *label, const char *cmd);   /* an Amiga menu item: its errors shown in a notice (D57 18) */
 void logout(void);
 void about(void);
 
@@ -112,4 +113,7 @@ void desk_draw(int x, int y, int w, int h);
 void desk_event(const struct dpyev *e);
 int about_id(void);
 void about_event(const struct dpyev *e);
+void notice(const char *title, const char *text);    /* a small window with lines of text and OK */
+int notice_id(void);
+void notice_event(const struct dpyev *e);
 void icon_image(u8 *planes, const char *const *art, int rows, const u8 *pens, int depth);
