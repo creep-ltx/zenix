@@ -2974,3 +2974,122 @@ One independent review of the diff (given the code). Its findings:
   Aminet; part m: gscreen under protection); zine-test (its NDK table part SKIPPED as before without
   `ZENIX_NDK_FD`), zine-emu-test, dpy-test, dpy-mmu-test, zdesk-test, mmu-test, zup-host-test and zpkg-test passed.
   True-size pictures of part s in `~/.cache/zd57i/shots/` (the partner's PC). Not yet on the A1200.
+
+## 21. Step (f), part 2 (2026-12-08): what step (f) left
+
+The plan for the left-overs of 20.10, built on branch `d57-stepj` from main `c863bb4`. Where it differs from 20 it
+wins. *Proposed* until 21.9 says what was built. Stop line: about 20 hours, in this order.
+
+### 21.1 Double buffering (`AllocScreenBuffer`, `ChangeScreenBuffer`, `ChangeVPBitMap`) and the frame's pace
+
+- **The calls** (in zscreen.library, loaded on demand as 20.4's): intuition's `AllocScreenBuffer` (-768),
+  `FreeScreenBuffer` (-774), `ChangeScreenBuffer` (-780); graphics' `AllocDBufInfo` (-966), `FreeDBufInfo` (-972),
+  `ChangeVPBitMap` (-942). A `ScreenBuffer` is the NDK's 8 bytes (`sb_BitMap`, `sb_DBufInfo`) and ours after it; a
+  `DBufInfo` the NDK's 84 bytes (its `dbi_SafeMessage` at 8 and `dbi_DispMessage` at 40 are the program's).
+- **Where the buffers live:** a D55 screen shows planes inside one chip RAM region held by the kernel (`SS_PLANES` is an
+  offset in it), so every buffer of a shown screen is a **slot** of the screen's region. `SB_SCREEN_BITMAP` wraps the
+  screen's own BitMap (its slot 0: nothing allocated). The first buffer that needs planes of its own makes the region
+  grow: a new region of as many slots as buffers (at most 4), the shown picture and every buffer's planes copied into
+  their slots, the BitMaps' plane pointers moved, the screen opened again with displayd on the new region (behind,
+  `SS_PLANES`, to the front: the desktop is not shown between), the old region freed. So a program that never
+  double-buffers pays nothing, and one that does pays one picture of chip RAM a buffer, as on AmigaOS.
+  `SB_COPY_BITMAP` copies the shown picture (the bar, the windows) into the new buffer. A program's own BitMap
+  (`CUSTOMBITMAP` screens, 20.6's fallback) is shown from where it is.
+- **`ChangeScreenBuffer`** (FALSE during a drag or with a menu open, as the autodoc says): the screen's RastPort's and
+  RasInfo's BitMap become the buffer's (the embedded `Screen->BitMap` keeps the planes the screen opened with, as
+  AmigaOS's), the windows and the bar are composited into it from then on, `SS_PLANES` shows its slot from the frame
+  displayd answers (N); the fallback window shows it at its next flush. Both messages of the buffer's DBufInfo are
+  replied (to their ports, if the program set them) once the vertical-blank count reaches N: then the old buffer is
+  no longer fetched (safe) and the new one has begun to show (disp). `ChangeVPBitMap` does the same for the screen's
+  ViewPort.
+- **The frame's pace:** `WaitTOF` and `WaitBOVP` wait for the next vertical blank by the kernel's count
+  (`CON_VBLANK`, D55 6), no longer `Delay(1)` (two of the runtime's 100 Hz ticks, never in step with the picture).
+  The task waits as `Delay`'s do (another task of the program runs meanwhile); the runtime's idle wait, when the next
+  thing due is a vertical blank (a waiting task, a buffer's messages), blocks in `CON_VBLANK` for that count instead
+  of its 10 ms ticks. Without a display (-ENODEV) both fall back to `Delay(1)`.
+- **What a program sees of displayd's answer:** N is count + 1, or count + 2 when the flip comes within the first 16
+  lines of a frame (D55 4: the count may lag the beam there). A program that waits for its safe message, draws for
+  more than about a millisecond and flips gets every frame; one that flips within a millisecond of the blank gets
+  every other one. `WaitTOF(); ChangeScreenBuffer(); draw into the old buffer` (correct on AmigaOS, where a change
+  made in the vertical blank shows in the same frame) may tear one frame here, since displayd's jump word is read
+  before the guest runs: written in the notes; the messages are the safe way, as the autodoc says.
+- **Test**: `gdbuf` (ours, C): a 320 x 256 x 4 lores screen, two buffers (`SB_SCREEN_BITMAP`, `SB_COPY_BITMAP`), 500
+  frames of a box moving two pixels a frame between two bands whose pen is the frame's number mod 14, drawn top band
+  first and bottom band last; it waits for the safe and disp messages as the autodoc's fragment does and prints the
+  frames and the ticks they took. Part s: four pictures during the run, each with both bands the same pen and the box
+  where that pen puts it (a torn picture shows two frames); at least 48 frames a second; then the same with
+  `WaitTOF` + `ChangeScreenBuffer` without messages (the pace).
+
+### 21.2 ASL requesters and EasyRequest on the screen they belong to
+
+ASL's three requesters open on the caller's window's screen (`ASLxx_Window`), `ASLxx_Screen`, `ASLxx_PubScreenName`
+(41, new: `LockPubScreen` by name, unlocked after) or the default public screen (`SetDefaultPubScreen` may name a
+custom one), in that order, as the autodoc says. The screen mode requester lists the display database (20.5's modes:
+`NextDisplayInfo`, `GetDisplayInfoData`'s names) instead of the desktop's one line, and answers the mode chosen with
+its size and the most colours it has (`ASLSM_InitialDisplayID` selects one). `EasyRequest` and `AutoRequest` with no
+window open on the default public screen likewise (with a window: its screen, as 20.5).
+
+### 21.3 `SetPointer`, `ClearPointer`, `SetWindowPointerA`: the pointer's picture (one interface change)
+
+The pointer is displayd's sprite 0; the kernel writes its two control words every frame (D38), so a program's picture
+is copied into that sprite by displayd while it is the one to show. **Interface** (claimed in claims.md, frozen,
+its own commit): `struct dpyptr` (first size `DPYPTR_FIRST` 76: size, hot spot x and y in the picture 0..15, the
+colours 17-19, the picture: 16 rows of two words in sprite 0's layout, as `struct dpymouse`'s); `DPY_SCR_SET`'s what
+`SS_POINTER` 6 (a[1] a `struct dpyptr *` or 0: the screen's pointer while it is in front, the colours its 17-19; 0
+the desktop's again; -EINVAL for a screen without `DPYSF_POINTER`) and `DPY_WIN_SET`'s what `WS_POINTER` 7 (a[2] a
+`struct dpyptr *` or 0: a `WK_GUEST` window's pointer while it has the focus and the desktop is in front, its colours
+the desktop's pointer colours, the struct's ignored). Older displayds refuse both (-EINVAL): the guest says nothing and
+the pointer stays the desktop's. On a graphics card (D43) `WS_POINTER` shows on the card's pointer.
+The guest: `SetPointer` (data: two control words, h rows of two words, two end words; taller than 16 rows cut,
+offsets -15..0 as the hot spot), `ClearPointer`, `SetWindowPointerA` (`WA_Pointer` 0 the default, `WA_BusyPointer`
+a busy picture of our own drawing) and `WA_BusyPointer` at `OpenWindowTagList`. On a custom screen the library shows
+the active window's pointer (`SS_POINTER`, the screen's colours 17-19), on the desktop the runtime sends `WS_POINTER`.
+
+### 21.4 `MoveScreen` and dragging a screen down: documented, not built
+
+A D55 screen fills the display; showing the desktop above a screen dragged down means the desktop's mode, palette and
+planes for the top lines and the screen's below: a change of every display register in mid picture (BPLCON0-4, FMODE,
+DDF, the modulos, up to 256 colours: about 10 lines of the Copper's moves on AGA), the desktop's own flips and drags
+kept in the same list, and D69's checked Copper (a base part only in the vertical blank, 40 moves a line there) taught
+a second base part. D55 left "several screens shown at once" out (its section 15) for that reason; it is a displayd
+design of its own, with its reviews, not a left-over. `MoveScreen` and `ScreenPosition` stay no-ops; the title bar
+drag does nothing (written in 21.9 and the man page).
+
+### 21.5 Fonts, pens, sizes, several screens
+
+- **`SA_Font`** (and `SA_SysFont` 1, the screen font): the font opened with `OpenFont` (a font in memory: topaz, or
+  one the program loaded with diskfont.library), else topaz 8. The bar is drawn in it and is its height + 2
+  (`BarHeight`), the screen's RastPort and DrawInfo carry it, and windows on the screen get a title bar of the screen's
+  `WBorTop` + its height + 1 with their titles in it (the runtime reads the screen's RastPort font). The menus on the
+  bar stay topaz 8 (written).
+- **`ObtainPen(cm, -1, ...)`** on a custom screen allocates a free pen (not 0-3 and 17-19, not one obtained already,
+  from the top down, as AmigaOS gives the highest free one) and sets its colour; `PEN_EXCLUSIVE` honoured,
+  `ReleasePen` frees it, `ObtainBestPenA` shares an exact colour first, else takes a free pen.
+- **Widths other than 320 and 640:** a narrower screen is shown centred (its BitMap's planes start inside a 320/640
+  pixel line, the left margin pen 0, on a 16-pixel step); a wider one shows its left part and scrolls with
+  `RasInfo->RxOffset` (`ScrollVPort`, `MakeScreen`): in whole fetch units (64 pixels on AGA, 16 on OCS/ECS) by the
+  planes' offset, the rest by `CO_SCROLL` in a one-instruction Copper list with `DPYSF_SCROLL` (D55's own scroll).
+- **Several guest screens in turn:** `ScreenToFront` between two screens and back (each keeps its planes), tested by
+  pixels in part s; Left Amiga+N and the depth gadget as before.
+
+### 21.6 20.11's two open points
+
+13 (the fallback converts the whole screen after a drawing call without a rectangle) and 17 (gadget pens on a
+screen's own RastPort): done if cheap, else left as they are.
+
+### 21.7 A real program
+
+If a free Aminet program that opens its own screen and double-buffers, with a clear licence to redistribute, is
+found, it is fetched at test time (SHA-256 pinned, never committed) and run in part s.
+
+### 21.8 Memory, size, safety
+
+zscreen.library grows (about 4-6 KB); the runtime by `WaitTOF`'s wait and the pointer (about 1 KB); displayd by the
+pointer (`SS_POINTER`, `WS_POINTER`: about 0.5 KB code, 76 bytes a screen and a guest window that sets one). A
+screen's chip RAM grows only with its buffers. Every size from the program is checked (a pointer's rows, its offsets;
+the buffers' count; a `ScreenBuffer` and `DBufInfo` are ours, found in our list before they are used). displayd
+copies the picture out of the client's memory once (`dpy_peer`), into its own sprite; nothing of D69's protection
+changes (the sprite is displayd's, the planes the guest's, held).
+
+*Plan written 2026-12-08 from main `c863bb4`'s code (read) and the NDK 3.2's autodocs (intuition.doc AllocScreenBuffer,
+ChangeScreenBuffer; graphics.doc AllocDBufInfo, WaitTOF, WaitBOVP; asl.doc) and include files' names and numbers.*
