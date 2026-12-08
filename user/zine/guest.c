@@ -595,8 +595,8 @@ static void zs_need(void)
                             getenv("ZINE_SCREEN") && !strcmp(getenv("ZINE_SCREEN"), "window") };
     const struct zs_ops *o = lib ? (const struct zs_ops *)gx_libcall(lib - 30, lib, 0, (u32)&zs_rt, 0, 0) : 0;
     if (!o || o->abi != ZS_ABI) {
-        dprintf(2, "zine: %s opens a screen of its own, and /lib/zine/libs/zscreen.library could not be loaded (or is "
-                "not this runtime's)\n", G.name);
+        dprintf(2, "zine: %s called a screen or display function, and /lib/zine/libs/zscreen.library could not be "
+                "loaded (or is not this runtime's)\n", G.name);
         sys_exit(3);
     }
     for (u32 i = 0; i < ZS_NI; i++)

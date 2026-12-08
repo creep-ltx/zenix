@@ -2754,7 +2754,7 @@ zpkg-test passed. True-size pictures of part k in `~/.cache/zd57h/shots/` (the p
 ## 20. Step (f) (2026-12-08): custom screens
 
 The plan for step (f) of section 9, built on branch `d57-stepi` from main `136f322`. Where it differs from 4.5 and
-4.7 it wins. *Proposed* until 20.10 says what was built. Stop line: about 25 hours.
+4.7 it wins. *Proposed* until 20.10 says what was built (20.10-20.12: as built, the review, the tests). Stop line: about 25 hours.
 
 ### 20.1 What the partner sees
 
@@ -2909,3 +2909,68 @@ depth 1-8, the palette's indexes, `LoadRGB32`'s counts, a pens array at most 32 
 
 *Plan written 2026-12-08 from the code of main `136f322` (read) and the autodocs and the NDK 3.2's names and numbers;
 nothing measured yet.*
+
+### 20.10 As built (2026-12-08, branch d57-stepi, FS-UAE)
+
+Built as 20.2-20.9 say, with these details read from the code:
+- **Files**: `user/zine/libs/zscreen.c` and `zscreen.S` (the library, 27,028 bytes, loaded at the first screen or
+  display-database call: its slots start as `jsr gx_zscreen`, as BOOPSI's), `user/zine/zscreen.h` (the private
+  interface, `ZS_ABI` 1: the runtime's half `struct zs_rt`, the library's `struct zs_ops`), the runtime's router
+  `gx_wreq` and the screen calls in `gintui.c`, the loader in `guest.c`, `gx_chip_region` in `gexec.c`; displayd's
+  `DPYSF_POINTER` (20.3, its own commit).
+- **The records are allocated at run time** (a screen's record about 2 KB, the menus' state about 3.8 KB at the first
+  menu): as zero-filled data in the one-section hunk they made the library's file 37 KB.
+- **A window's first request activates it** (WFLG_ACTIVATE, or the first window of a screen): the runtime knows the
+  window's id only after `DPY_WIN_NEW` returns, so a focus event sent from inside it would find no window.
+- **The fallback window** keeps a whole canvas in the desktop's pens (displayd's `DPY_CANVAS` wants `pstride` at least
+  `bpr` x the window's height: a 16 KB band buffer was refused), placed at 16,16; the screen's colours are mapped to
+  the desktop's nearest at each palette change.
+- **A screen opened in front of another of the guest's** closes the old one with displayd (one a client) and opens it
+  again when displayd refuses the new one.
+- **Mandel** (Aminet, public domain) asks a 320 x 256 lores screen of depth 4 (its source says 5; the binary is
+  older), a borderless backdrop window, and draws by `WritePixel`; it runs unchanged and ends with `q`.
+- **Not done (left)**: double buffering (`AllocScreenBuffer`, `ChangeScreenBuffer`), a program's Copper list
+  (`UCopList`, `VideoControl`), screen dragging (`MoveScreen`), `SA_Font` drawn (the bar and titles stay topaz 8),
+  a `SetPointer` image, ASL's requesters on a custom screen (they open on the desktop), `ObtainPen(-1)` giving a free
+  pen (the nearest colour is shared), gadget pens on a custom screen's own RastPort (no window: the public pens), a
+  fallback window redrawing only what a drawing call without a rectangle touched (it converts the whole screen).
+
+### 20.11 The review of the code (2026-12-08), and what was done
+
+One independent review of the diff (given the code). Its findings:
+
+| Finding | Done |
+|---|---|
+| 1: the menus' text freed while the menus were on the screen (a program changing them after MENUVERIFY) | DPY_MENU closes an open menu first; the text read after the verify |
+| 2: the menus' dots and boxes not clipped to the screen | clipped; a box wider or taller than the screen cut, titles past the edge not shown |
+| 3: a program's own BitMap smaller than the screen accepted | refused |
+| 4: GetRGB32 with no table wrote over a local | the size asked without a table |
+| 5: GetRGB4 past a custom screen's colours gave garbage | -1 |
+| 6: the Mandel status check could not fail | its own log's line before its marker |
+| 7: compositing after a resize that failed for memory read past the canvas | clipped to the canvas |
+| 8: a drag or menu on one screen held another screen's drawing | held per screen |
+| 9: a refused new screen left the old one dark | the old one opened again; its active window told |
+| 10: NewWindow `Type` PUBLICSCREEN went to the Workbench; `WA_PubScreen(NULL)` ignored the default | both as the autodocs |
+| 11: a Workbench program's display-database call loads the library, its stop line said "opens a screen" | the line names a screen or display function; the load stays (its calls are in the library) |
+| 12: CloseScreen ignored LockPubScreen's visitors | counted; refused while held |
+| 13: the fallback converts the whole screen after a drawing call without a rectangle | left (20.10) |
+| 14: ObtainPen ignored `PENF_NO_SETCOLOR` | honoured; `-1` documented |
+| 15: DrawInfo's resolution swapped | fixed |
+| 16: a long SetDefaultPubScreen name dropped silently | said |
+| 17: gadget pens on a screen's own RastPort | left (20.10) |
+| 18: a refused `SS_PLANES` would show the region's header | the screen closed, the fallback used |
+
+### 20.12 Sizes, memory and tests (2026-12-08, FS-UAE)
+
+- **Sizes** (main `136f322` against this branch): `/lib/zine/guest` 166,536 -> 172,260 bytes (+5,724, every guest:
+  the router, the per-window pens and depth, the public custom screens, the custom palettes' calls, the loader);
+  `zscreen.library` new, 27,028 bytes, loaded only by a program that calls a screen or display function; displayd
+  101,928 -> 101,944 (+16: `DPYSF_POINTER`); kernel.bin and zine unchanged.
+- **Memory** (stock A1200 with 4 MB fast, the desktop running, part s): chip 1,770 KB and fast 3,212 KB free before;
+  with gscreen's screen A (640 x 256 x 3: its planes 61 KB of chip RAM, displayd's lists) and its two windows chip
+  1,707 KB and fast 2,737 KB free, the guest 391 KB (`ps`; its runtime, the library, its arenas and the chip region).
+- **Tests** (`tools/check.sh` fast mode, the guest parts at stock speed where they say so): zine-guest-test all eleven
+  parts, 289 checks, none skipped (part s: gscreen's two screens and their pixels, the fallback window, Mandel from
+  Aminet; part m: gscreen under protection); zine-test (its NDK table part SKIPPED as before without
+  `ZENIX_NDK_FD`), zine-emu-test, dpy-test, dpy-mmu-test, zdesk-test, mmu-test, zup-host-test and zpkg-test passed.
+  True-size pictures of part s in `~/.cache/zd57i/shots/` (the partner's PC). Not yet on the A1200.

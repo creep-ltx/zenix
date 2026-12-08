@@ -142,6 +142,7 @@ struct zs {
     u32 pstride, planes, base, rsize, psize;     /* the planes; their chip region (D55) */
     u32 modeid;
     u8 hires, lace, ham, ehb, quiet, showtitle, ispub, priv;
+    int locks;                          /* LockPubScreen's visitors not yet unlocked */
     char pubname[MAXPUB + 1];
     struct zw *L[NZW];                  /* its windows from the back, backdrop windows first */
     int nl;
@@ -282,8 +283,8 @@ static void complement(struct zs *s, R r)
 /* a layer's canvas into the screen at r (the screen's coordinates, inside the layer) */
 static void put(struct zs *s, struct zw *w, R r)
 {
-    r = isect(isect(r, wrect(w)), srect(s));
-    if (empty(r) || !w->c.planes)
+    r = isect(isect(isect(r, wrect(w)), srect(s)), rect(w->x, w->y, w->x + w->c.w, w->y + w->c.h));
+    if (empty(r) || !w->c.planes)       /* (the canvas: a resize that failed for memory keeps the old one) */
         return;
     int sx = r.x0 - w->x, sy = r.y0 - w->y, n = r.x1 - r.x0, sw = w->c.bpr / 2;
     for (int k = 0; k < s->depth; k++)
@@ -331,7 +332,7 @@ static void refresh_rec(struct zs *s, struct zw **P, int top, R r)
     }
     fill(s, r, 0);
 }
-static int busy(void);
+static int busy(const struct zs *s);
 static void hold_all(struct zs *s, R r);
 static void refresh(struct zs *s, R r)
 {
@@ -339,7 +340,7 @@ static void refresh(struct zs *s, R r)
     r = isect(r, srect(s));
     if (empty(r))
         return;
-    if (busy()) {                       /* a drag's outline or a menu on the screen: painted when it is gone */
+    if (busy(s)) {                      /* a drag's outline or a menu on the screen: painted when it is gone */
         hold_all(s, r);
         return;
     }
@@ -374,7 +375,7 @@ static void show(struct zw *w, R r)     /* r in the window's coordinates */
 {
     struct zs *s = w->s;
     struct zw *P[NZW + 1];
-    if (busy()) {
+    if (busy(s)) {
         hold(w, r);
         return;
     }
@@ -494,7 +495,11 @@ static int d55_open(struct zs *s, int front)
         return r;
     d55 = s;
     infront = 0;
-    rt->dpy(DPY_SCR_SET, SS_PLANES, s->planes - s->base + (u32)s->ry * s->bpr, 0, 0);
+    if ((r = rt->dpy(DPY_SCR_SET, SS_PLANES, s->planes - s->base + (u32)s->ry * s->bpr, 0, 0)) < 0) {
+        rt->dpy(DPY_SCR_CLOSE, 0, 0, 0, 0);     /* (never shown from the region's base, its header) */
+        d55 = 0;
+        return r;
+    }
     if (front && rt->dpy(DPY_SCR_SET, SS_FRONT, 1, 0, 0) >= 0)
         infront = 1;
     return 0;
@@ -702,6 +707,7 @@ static void debug_open(const struct zs *s, int n)
     p = str(p, s->hires ? ", hires" : ", lores"), p = str(p, s->lace ? ", interlaced)" : ")");
     say(m);
 }
+static void lose_focus(struct zs *s, int out);
 static u8 *c_open(const u8 *ns, const u32 *tags)
 {
     int W = 0, H = 0, depth = 1, behind = 0, quiet = 0, showtitle = 1, like = 0, wantpub = 0, i;
@@ -834,8 +840,10 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
         for (i = 1; i < depth; i++)     /* (planes at one stride from each other, as the copy reads them) */
             if (P32(bitmap, BM_Planes + 4 * i) != s->planes + (u32)i * s->pstride)
                 break;
-        if (i < depth || !s->planes || (s->bpr & 1) || P8(bitmap, BM_Depth) < depth) {
-            say("a screen on a BitMap of its own whose planes are not one after another: refused");
+        if (i < depth || !s->planes || (s->bpr & 1) || P8(bitmap, BM_Depth) < depth || P16(bitmap, BM_Rows) < H ||
+            (u32)s->bpr * 8 < (u32)W) {
+            say("a screen on a BitMap of its own smaller than the screen, or whose planes are not one after another: "
+                "refused");
             FreeVec(m), FreeVec(s);
             if (err) *err = OSERR_NOMEM;
             return 0;
@@ -886,7 +894,7 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     }
     pp[13] = 0xFFFF;
     P16(dri, 0) = 2, P16(dri, 2) = 12, P32(dri, 4) = (u32)pp, P32(dri, 8) = P32(rt->gfx, GB_DefaultFont);
-    P16(dri, 12) = (u16)depth, P16(dri, 14) = (u16)(s->hires ? 44 : 22), P16(dri, 16) = (u16)(lace ? 22 : 44);
+    P16(dri, 12) = (u16)depth, P16(dri, 14) = (u16)(s->hires ? 22 : 44), P16(dri, 16) = (u16)(lace ? 22 : 44);
     P32(dri, 18) = pens || like ? 1 : 0;        /* DRIF_NEWLOOK */
     /* the Screen */
     P32(ta, 0) = (u32)"topaz.font", P16(ta, 4) = 8;
@@ -940,12 +948,18 @@ static u8 *c_open(const u8 *ns, const u32 *tags)
     /* shown */
     int r = -1;
     if (full) {
+        struct zs *old = 0;
+        int oldfront = infront;
         if (d55 && !behind)             /* one screen a client: the one in front now goes (its planes kept) */
-            d55_close(), d55 = 0;
+            old = d55, d55_close();
         if (!d55)
             r = d55_open(s, !behind);
         else
             r = 0;                      /* (opened behind another: shown at its ScreenToFront) */
+        if (old && r < 0 && d55_open(old, oldfront) < 0)
+            old = 0;                    /* (refused: the old one shown again; its active window keeps the keys) */
+        else if (old && r >= 0)
+            lose_focus(old, 1);
         if (r < 0) {                    /* refused (a graphics card, a mode the chips lack, four open): the window */
             char msg[100], *p = str(msg, "displayd refused a screen of its own (");
             p = str(p, r == -ENODEV ? "a graphics card, or a mode the chips lack" : r == -ENOMEM ? "no chip RAM for it" :
@@ -1189,6 +1203,8 @@ static int c_req(int id, int type, u32 a1, u32 a2, u32 a3)
         win_gone(w);
         return 0;
     case DPY_MENU: {
+        if (menu_win() == w)            /* (its menus on the screen point into the old text: closed first) */
+            menu_abort();
         if (w->menu)
             FreeVec(w->menu), w->menu = 0, w->mlen = 0;
         if (a2 && a2 <= DPY_MENUBIG && (w->menu = (u8 *)AllocVec(a2, MEMF_PUBLIC))) {
@@ -1333,7 +1349,7 @@ static struct mstate {
     struct save bar, bs, ss;
 } *mp;                                  /* allocated at the first menu (none in the library's file) */
 #define M (*mp)
-static int busy(void) { return dr.w || (mp && M.on); }
+static int busy(const struct zs *s) { return (dr.w && dr.w->s == s) || (mp && M.on && M.s == s); }
 static struct zw *menu_win(void) { return (mp && M.on) ? M.w : 0; }
 static int is_flag(u8 c) { return c >= MNU_OFF && c <= MNU_BAR; }
 static void parse_item(const u8 *p, int n, struct mitem *it)
@@ -1412,6 +1428,7 @@ static void restore_area(struct zs *s, struct save *sv)
 }
 static void ghost(struct zs *s, R r, u32 pen)  /* a disabled item's dots */
 {
+    r = isect(r, srect(s));
     for (int y = r.y0; y < r.y1; y += 2)
         for (int k = 0; k < s->depth; k++) {
             u16 *row = (u16 *)(plane(s, k) + (u32)y * s->bpr);
@@ -1471,6 +1488,9 @@ static R layout(struct zs *s, struct mitem *it, int n, int x, int y)
         h += it[i].h;
     }
     int W = lw + kw + 8 + (chk ? 14 : 0), H = h + 2;
+    if (W > s->w) W = s->w;             /* (a box wider or taller than the screen: cut to it, the items under the
+                                         * screen's edge not shown) */
+    if (H > s->h - y) H = s->h - y > 0 ? s->h - y : 0;
     if (x + W > s->w) x = s->w - W;
     if (x < 0) x = 0;
     if (y + H > s->h) {                 /* (too low: moved up, the items with it) */
@@ -1605,14 +1625,15 @@ static void menu_start(struct zs *s, struct zw *w)
 {
     const u8 *part[31];
     int len[31];
+    tell(w, EV_MENU, 255, 0xFFFE, 0, 0, 0);     /* MENUPICK_VERIFY: the menus about to show (the program may change
+                                                 * them: the text is read after it) */
+    if (!w->used || !w->menu || s->active != w)
+        return;
     int n = split(w->menu, (int)w->mlen, '\n', part, len, 31);
     if (!n || (!mp && !(mp = (struct mstate *)AllocVec(sizeof *mp, MEMF_PUBLIC))))
         return;
     zero(&M, sizeof M);
     M.s = s, M.w = w, M.menu = M.item = M.sub = M.subof = -1;
-    tell(w, EV_MENU, 255, 0xFFFE, 0, 0, 0);     /* MENUPICK_VERIFY: the menus about to show */
-    if (!w->used || !w->menu)
-        return;
     int x = 5;
     for (int i = 0; i < n; i++) {
         const u8 *p = part[i];
@@ -1624,6 +1645,10 @@ static void menu_start(struct zs *s, struct zw *w)
             t++;
         M.m[i].t = p + k, M.m[i].tn = t - k, M.m[i].off = (u8)off, M.m[i].body = p + t, M.m[i].bn = len[i] - t;
         M.m[i].x = (s16)x, M.m[i].w = (s16)(textw(p + k, t - k) + 16);
+        if (x + M.m[i].w > s->w) {      /* (titles past the screen's right edge: not shown) */
+            n = i;
+            break;
+        }
         x += M.m[i].w;
     }
     M.nm = n;
@@ -1717,7 +1742,7 @@ static int c_event(const struct dpyev *e)
         mark(s, rect(e->x, e->y, e->x + e->w, e->y + e->h));
         return 1;
     case EV_KEY:
-        if (!busy() && s->active)
+        if (!busy(s) && s->active)
             fwd(s->active, e);
         return 1;
     case EV_MOTION:
@@ -1803,7 +1828,17 @@ static void c_flush(void)
         if (scrs[i] && scrs[i]->mode == 2)
             win_flush(scrs[i]);
 }
-static const struct zs_ops ops = { ZS_ABI, c_req, c_event, c_dri, c_pub, c_pubname, c_front, c_colours, c_bmdirty, c_flush };
+static int c_publock(u8 *sc, int d)
+{
+    struct zs *s = of_screen(sc);
+    if (!s)
+        return -1;
+    if (d > 0 || s->locks > 0)
+        s->locks += d > 0 ? 1 : -1;
+    return s->locks;
+}
+static const struct zs_ops ops = { ZS_ABI, c_req, c_event, c_dri, c_pub, c_pubname, c_front, c_colours, c_bmdirty, c_flush,
+                                   c_publock };
 
 /* zs_setup (-30, private): the runtime's half; the answer the library's */
 u32 c_zs_setup(const struct zs_rt *r)
@@ -1825,8 +1860,9 @@ u32 c_CloseScreen(u8 *sc)
     struct zs *s = of_screen(sc);
     if (!s)
         return 0;
-    if (s->nl || P32(sc, SC_FirstWindow)) {
-        say("CloseScreen with windows open on it: refused (as AmigaOS)");
+    if (s->nl || P32(sc, SC_FirstWindow) || s->locks) {
+        say(s->locks ? "CloseScreen of a public screen still locked (LockPubScreen): refused (as AmigaOS)" :
+                       "CloseScreen with windows open on it: refused (as AmigaOS)");
         return 0;
     }
     if ((mp && M.on) && M.s == s)

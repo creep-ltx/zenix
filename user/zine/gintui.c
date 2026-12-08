@@ -65,14 +65,16 @@ static char defpub[40];                 /* SetDefaultPubScreen's name (one of th
 static u32 wb_screen(void);
 u32 g_LockPubScreen(const char *name)
 {
+    u8 *p = 0;
     if (name && strcmp(name, "Workbench"))  /* a public custom screen of the guest's, by its name (20.5) */
-        return gx_zs ? (u32)gx_zs->pub(name, 0) : 0;
-    if (!name && defpub[0] && gx_zs) {
-        u8 *p = gx_zs->pub(defpub, 0);
-        if (p)
-            return (u32)p;
+        p = gx_zs ? gx_zs->pub(name, 0) : 0;
+    else if (!name && defpub[0] && gx_zs)
+        p = gx_zs->pub(defpub, 0);
+    if (p) {
+        gx_zs->publock(p, 1);           /* (a visitor: CloseScreen refuses until UnlockPubScreen) */
+        return (u32)p;
     }
-    return wb_screen();
+    return name && strcmp(name, "Workbench") ? 0 : wb_screen();
 }
 u8 *gx_wb(void) { return (u8 *)wb_screen(); }
 static u32 wb_screen(void)
@@ -123,7 +125,13 @@ static u32 wb_screen(void)
     }
     return (u32)pubscr;
 }
-void g_UnlockPubScreen(const char *name, u32 s) { (void)name, (void)s; }
+void g_UnlockPubScreen(const char *name, u32 s)
+{
+    if (!s && name && strcmp(name, "Workbench") && gx_zs)   /* (by its name when no screen is given) */
+        s = (u32)gx_zs->pub(name, 0);
+    if (s && gx_zs)
+        gx_zs->publock((u8 *)s, -1);
+}
 /* at the first OpenLibrary of intuition: the public screen in IntuitionBase before the program looks (Calci reads
  * ActiveScreen first); nothing said when there is no desktop (a program that never opens a window) */
 void gx_intui_opened(void)
@@ -182,6 +190,8 @@ void g_GetDefaultPubScreen(char *buf)
 }
 void g_SetDefaultPubScreen(const char *name)
 {
+    if (name && strlen(name) >= sizeof defpub)
+        gx_say("SetDefaultPubScreen: a name of %u characters: the Workbench stays the default", (u32)strlen(name));
     if (!name || !strcmp(name, "Workbench") || strlen(name) >= sizeof defpub)
         defpub[0] = 0;
     else
@@ -487,7 +497,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
         idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
         minw = S16(nw, 38), minh = S16(nw, 40), maxw = P16(nw, 42), maxh = P16(nw, 44);
-        if ((P16(nw, 46) & 0xF) == 15)  /* Type CUSTOMSCREEN: its Screen (20.5); WBENCHSCREEN 1 or 0 the desktop */
+        if ((P16(nw, 46) & 0xF) == 15 || (P16(nw, 46) & 0xF) == 2)    /* Type CUSTOMSCREEN or PUBLICSCREEN: its
+                                         * Screen (20.5); WBENCHSCREEN 1 or 0 the desktop */
             target = (u8 *)P32(nw, 30);
     }
     for (const u32 *t = tags; t; t += 2) {
@@ -518,7 +529,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 0xD: target = (u8 *)d; break;          /* WA_CustomScreen (20.5) */
         case 0xC: stitle = (const char *)d; break;  /* WA_ScreenTitle */
         case 0x15: pubname = (const char *)d, named = 1; break;     /* WA_PubScreenName */
-        case 0x16: if (d) target = (u8 *)d; break;  /* WA_PubScreen (0: the default public screen) */
+        case 0x16: target = d ? (u8 *)d : defpub[0] && gx_zs ? gx_zs->pub(defpub, 0) : 0; break;  /* WA_PubScreen
+                                         * (0: the default public screen) */
         case 0x17: fallback = d != 0; break;        /* WA_PubScreenFallBack */
         case 0x22: fl = d ? fl | 0x100 : fl & ~0x100u; break;      /* WA_Backdrop */
         case 0xF: minw = (s32)d; break;
@@ -542,6 +554,8 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     }
     if (named && !target) {             /* a public screen by its name; without it the Workbench only with the fallback */
         target = (u8 *)g_LockPubScreen(pubname);
+        if (target)                     /* (the lock only while opening: the window holds the screen from now on) */
+            g_UnlockPubScreen(0, (u32)target);
         if (!target && !fallback)
             return 0;
     }
@@ -1139,8 +1153,9 @@ static void pal_get(void) { if (!pal16[1] && !pal16[2]) dpy_palette(pal16, 1 << 
 s32 g_GetRGB4(u8 *cm, u32 i)
 {
     u32 t[3];
-    if (zcol(cm, i, 1, t, 0) >= 0)
-        return i < 256 ? (s32)((t[0] >> 28) << 8 | (t[1] >> 28) << 4 | t[2] >> 28) : -1;
+    int sz = zcol(cm, i, 1, t, 0);
+    if (sz >= 0)                        /* a custom screen's: an entry it does not have -1 */
+        return i < (u32)sz ? (s32)((t[0] >> 28) << 8 | (t[1] >> 28) << 4 | t[2] >> 28) : -1;
     pal_get();
     return i < 16 ? pal16[i] : -1;
 }
@@ -1180,9 +1195,9 @@ s32 g_ObtainPen(u8 *cm, s32 n, u32 r, u32 gr, u32 b, u32 fl)
     int sz = zcol(cm, 0, 1, t + 0, 0);
     if (sz > 0) {                       /* a custom screen is the program's: pen n gets its colour (20.5) */
         t[0] = r, t[1] = gr, t[2] = b;
-        if (n >= 0)
-            return n < sz && zcol(cm, (u32)n, 1, t, 1) >= 0 ? n : -1;
-        return (s32)g_FindColor(cm, r, gr, b, -1);
+        if (n >= 0)                     /* (PENF_NO_SETCOLOR 2: the pen as it is) */
+            return n < sz && ((fl & 2) || zcol(cm, (u32)n, 1, t, 1) >= 0) ? n : -1;
+        return (s32)g_FindColor(cm, r, gr, b, -1);     /* (no free pen is given: the nearest colour shared) */
     }
     if (fl & 1)
         return -1;
@@ -1195,7 +1210,7 @@ void g_GetRGB32(u8 *cm, u32 first, u32 n, u32 *t)
 {
     if (n > 256)                        /* (a ColorMap has at most 256) */
         n = 256;
-    int sz = zcol(cm, 0, 1, t ? t : (u32 *)&n, 0);
+    int sz = zcol(cm, 0, 1, 0, 0);     /* (no table: only the palette's size) */
     if (sz > 0 && t) {                  /* a custom screen's palette (20.5) */
         for (u32 i = 0; i < n; i++, t += 3)
             if (first + i >= (u32)sz || zcol(cm, first + i, 1, t, 0) < 0)

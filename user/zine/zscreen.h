@@ -49,4 +49,6 @@ struct zs_ops {                         /* the library's half, the answer of zs_
                                          * components) each -> the palette's size; -1 not ours */
     void (*bmdirty)(unsigned char *bm, int x0, int y0, int x1, int y1);  /* drawn on a BitMap no window has */
     void (*flush)(void);                /* the fallback windows' changes shown (the runtime's flush) */
+    int (*publock)(unsigned char *scr, int d);  /* a public custom screen's LockPubScreen (+1) or Unlock (-1)
+                                         * count (CloseScreen refuses while it is held) -> the count, -1 not ours */
 };

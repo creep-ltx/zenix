@@ -810,7 +810,7 @@ s_checks() {    # $1 the part
     if [ -z "${NOMANDEL-}" ]; then
         has 'zine: mandel.000: screen 0 320 x 256 depth [0-9] (its own screen, lores)'
         check "$1: Mandel (Aminet): its 320 x 256 lores screen as displayd's own" $?
-        grep -a -A3 'md-43' "$L" >/dev/null; grep -a '^rc=' "$L" | tail -1 | grep -aq '^rc=0'
+        grep -a -B3 '^md-45' "$L" | grep -aq '^rc=0'      # (its own log's last line, before the marker)
         check "$1: Mandel ended by q (status 0)" $?
     else
         echo "SKIP $1: Mandel (not fetched)"
