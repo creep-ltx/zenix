@@ -242,6 +242,25 @@ static void expose(struct win *w, const struct rect *r)        /* r: on the scre
  * the copy, or cleared and exposed) - a part not fresh is on the screen already */
 static struct region fresh[NWIN];
 u32 npaints;
+static struct region ovis[NWIN];
+static u8 omoved[NWIN];
+static int part;                        /* D69 17: only what changed is painted (after(): before() took the old state) */
+/* r's pieces that some window covered before the change (the old visible regions together cover exactly what the
+ * windows covered, each pixel in one): the background is painted there only, the rest of it is the background
+ * already */
+static void bg_fill(const struct rect *r)
+{
+    if (!part) {
+        bm_fill(&scr, r, 0);
+        return;
+    }
+    for (int i = 0; i < NWIN; i++)
+        for (int j = 0; j < ovis[i].n; j++) {
+            struct rect c;
+            if (r_and(&c, r, &ovis[i].r[j]))
+                bm_fill(&scr, &c, 0);
+        }
+}
 static void paint(const struct rect *d)
 {
     npaints++;
@@ -261,7 +280,7 @@ static void paint(const struct rect *d)
         bm_fill(&scr, d, 0);
     else
         for (int i = 0; i < bg.n; i++)
-            bm_fill(&scr, &bg.r[i], 0);
+            bg_fill(&bg.r[i]);
     for (int k = 0; k < norder; k++) {
         int s = order[k];
         struct win *w = &wins[s];
@@ -269,12 +288,27 @@ static void paint(const struct rect *d)
             continue;
         struct rect in;
         win_inside(w, &in);
-        for (int i = 0; i < w->vis.n; i++) {
-            struct rect c, ci;
-            if (!r_and(&c, &w->vis.r[i], d))
+        /* D69 17: a window that stayed where it was, shown before and now, shows every pixel it showed before (its
+         * frame changes only through win_focus and win_title, painted at once; nothing here painted over it): only
+         * what is newly visible (fresh) is painted. Otherwise, or when anything was dropped, all it shows in d */
+        int only = part && !full && !omoved[s] && !fresh[s].over;
+        const struct region *pv = only ? &fresh[s] : &w->vis;
+        for (int i = 0; i < pv->n; i++) {
+            struct rect c;
+            if (r_and(&c, &pv->r[i], d))
+                frame_paint(w, &c);
+        }
+        /* the inside from its kept copy, by the visible pieces (as they are cut, the copies keep their shift: a
+         * piece cut at a fresh one's edge could need the CPU's copy); with `only` the pieces that meet a fresh one,
+         * whose other pixels the copy writes with the values they show (the kept copy is drawn as the screen is) */
+        for (int i = 0; w->back.p && i < w->vis.n; i++) {
+            struct rect c, ci, k;
+            if (!r_and(&c, &w->vis.r[i], d) || !r_and(&ci, &c, &in))
                 continue;
-            frame_paint(w, &c);
-            if (w->back.p && r_and(&ci, &c, &in))
+            int meet = !only;
+            for (int j = 0; !meet && j < fresh[s].n; j++)
+                meet = r_and(&k, &ci, &fresh[s].r[j]);
+            if (meet)
                 bm_copy(&w->back, ci.x0 - in.x0, ci.y0 - in.y0, &scr, &ci);
         }
         if (w->back.p)
@@ -294,7 +328,6 @@ static void paint(const struct rect *d)
 }
 
 /* ---- the change ---- */
-static struct region ovis[NWIN];
 static struct rect oin[NWIN];
 static u8 owhole[NWIN], oshown[NWIN];
 static void before(void)
@@ -339,6 +372,7 @@ static void after(const struct rect *d)
         struct rect in;
         win_inside(w, &in);
         int moved = oshown[i] && (in.x0 != oin[i].x0 || in.y0 != oin[i].y0);
+        omoved[i] = (u8)(moved || !oshown[i]);
         int now = shown(w) && whole(w, &w->vis);
         if (owhole[i] && (!now || moved))
             keep(i);                    /* the screen still shows it whole where it was */
@@ -350,7 +384,9 @@ static void after(const struct rect *d)
                     rg_sub(&fresh[i], &ovis[i].r[j]);
         }
     }
+    part = 1;
     paint(d);
+    part = 0;
     drag_show();
     for (int i = 0; i < NWIN; i++) {    /* whole on the screen again: the copy goes */
         struct win *w = &wins[i];

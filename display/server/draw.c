@@ -275,7 +275,9 @@ static void dirty_add(const struct rect *r);
 #define MT_SET 0xFA
 #define MT_CLR 0x0A
 #define MT_INV 0x5A
-static void blit_rect(struct bm *b, const struct rect *r, int plane, u8 mt)
+/* plane `plane` of r, or with np = depth every plane at once (D69 17: an interleaved bitmap's rectangle over all its
+ * planes is one block of h x depth plane lines, a plane's line bpr apart: one record instead of one a plane) */
+static void blit_rect(struct bm *b, const struct rect *r, int plane, u8 mt, int np)
 {
     int w0 = r->x0 >> 4, w1 = (r->x1 - 1) >> 4, W = w1 - w0 + 1, h = r->y1 - r->y0;
     if (W > 64) {                       /* BLTSIZE's width is 6 bits (0: 64 words); wider (a lifted window's bitmap with
@@ -284,23 +286,25 @@ static void blit_rect(struct bm *b, const struct rect *r, int plane, u8 mt)
                                          * the uncleared padding as garbage beside a dragged window */
         struct rect a = *r;
         a.x1 = (s16)((w0 + 64) << 4);
-        blit_rect(b, &a, plane, mt);
+        blit_rect(b, &a, plane, mt, np);
         a.x0 = a.x1;
         a.x1 = r->x1;
-        blit_rect(b, &a, plane, mt);
+        blit_rect(b, &a, plane, mt, np);
         return;
     }
     u8 *p = b->p + (u32)r->y0 * b->stride + (u32)plane * b->bpr + (u32)w0 * 2;
+    u32 step = np > 1 ? b->bpr : b->stride;     /* (a blit line: the next plane's line, or the next line's) */
+    int most = 1024 / np;                       /* (BLTSIZE's 10 bits of height: whole lines a blit) */
     while (h > 0) {
-        int k = h > 1024 ? 1024 : h;
+        int k = h > most ? most : h;
         struct ublit q = { 0 };
         q.con0 = (u16)(0x0300 | mt);    /* C and D on, A from BLTADAT */
         q.afwm = W == 1 ? (u16)(fmask(r->x0) & lmask(r->x1)) : fmask(r->x0);
         q.alwm = W == 1 ? (u16)(fmask(r->x0) & lmask(r->x1)) : lmask(r->x1);
         q.adat = 0xFFFF;
-        q.cmod = q.dmod = (short)(b->stride - (u32)W * 2);
+        q.cmod = q.dmod = (short)(step - (u32)W * 2);
         q.cpt = q.dpt = (u32)p;
-        q.size = (u16)((k & 1023) << 6 | (W & 63));
+        q.size = (u16)(((k * np) & 1023) << 6 | (W & 63));
         blit_go(&q);
         p += (u32)k * b->stride;
         h -= k;
@@ -331,10 +335,15 @@ void bm_fill(struct bm *b, const struct rect *rr, int pen)
         fb_fill(&(struct fbmap){ b->p, b->stride }, FBR(r), pen);
         return;
     }
+    int all = (1 << b->depth) - 1;
+    if (use_blit && ((pen & all) == 0 || (pen & all) == all)) {
+        blit_rect(b, &r, 0, pen & 1 ? MT_SET : MT_CLR, b->depth);  /* (every plane the same: one record) */
+        return;
+    }
     for (int k = 0; k < b->depth; k++) {
         int on = pen >> k & 1;
         if (use_blit)
-            blit_rect(b, &r, k, on ? MT_SET : MT_CLR);
+            blit_rect(b, &r, k, on ? MT_SET : MT_CLR, 1);
         else
             cpu_rect(b, &r, k, on);
     }
@@ -350,10 +359,15 @@ void bm_xor(struct bm *b, const struct rect *rr, int pen)
         fb_xor(&(struct fbmap){ b->p, b->stride }, FBR(r), pen);
         return;
     }
+    int all = (1 << b->depth) - 1;
+    if (use_blit && (pen & all) == all) {
+        blit_rect(b, &r, 0, MT_INV, b->depth);         /* (every plane: one record) */
+        return;
+    }
     for (int k = 0; k < b->depth; k++)
         if (pen >> k & 1) {
             if (use_blit)
-                blit_rect(b, &r, k, MT_INV);
+                blit_rect(b, &r, k, MT_INV, 1);
             else
                 cpu_rect(b, &r, k, 2);
         }
@@ -381,30 +395,34 @@ static void cpu_copy(struct bm *s, int sx, int sy, struct bm *d, const struct re
     }
 }
 /* the blitter's copy, ascending (shift right by s >= 0) or, for an overlap that needs it, descending with no shift:
- * A the edge masks, B the source, C and D the destination, D = AB + ~AC */
-static void blit_copy(struct bm *s, int sx, int sy, struct bm *d, const struct rect *r, int plane, int desc)
+ * A the edge masks, B the source, C and D the destination, D = AB + ~AC. Plane `plane`, or with np = depth (both
+ * bitmaps that deep) every plane at once (D69 17): h x depth plane lines, B and D stepping a plane's line; the masks
+ * act on each plane's line as on each line, and the bits shifted in at a line's start lie outside the first word's
+ * mask, so the pixels are the same as plane by plane */
+static void blit_copy(struct bm *s, int sx, int sy, struct bm *d, const struct rect *r, int plane, int desc, int np)
 {
-    int dw0 = r->x0 >> 4, dw1 = (r->x1 - 1) >> 4, W = dw1 - dw0 + 1, h = r->y1 - r->y0;
+    int dw0 = r->x0 >> 4, dw1 = (r->x1 - 1) >> 4, W = dw1 - dw0 + 1, h = r->y1 - r->y0, n = h * np;
     int sh = (r->x0 & 15) - (sx & 15), sw0 = sx >> 4;
     u16 fw = W == 1 ? (u16)(fmask(r->x0) & lmask(r->x1)) : fmask(r->x0);
     u16 lw = W == 1 ? fw : lmask(r->x1);
+    u32 ss = np > 1 ? s->bpr : s->stride, ds = np > 1 ? d->bpr : d->stride;     /* (a blit line's step) */
     struct ublit q = { 0 };
     q.con0 = 0x07CA;                    /* B, C, D on; A (the masks) from BLTADAT, never shifted */
     q.con1 = (u16)((sh & 15) << 12 | (desc ? 2 : 0));
     q.afwm = desc ? lw : fw;
     q.alwm = desc ? fw : lw;
     q.adat = 0xFFFF;
-    q.bmod = (short)(s->stride - (u32)W * 2);
-    q.cmod = q.dmod = (short)(d->stride - (u32)W * 2);
+    q.bmod = (short)(ss - (u32)W * 2);
+    q.cmod = q.dmod = (short)(ds - (u32)W * 2);
     const u8 *sp = s->p + (u32)sy * s->stride + (u32)plane * s->bpr + (u32)sw0 * 2;
     u8 *dp = d->p + (u32)r->y0 * d->stride + (u32)plane * d->bpr + (u32)dw0 * 2;
     if (desc) {
-        sp += (u32)(h - 1) * s->stride + (u32)(W - 1) * 2;
-        dp += (u32)(h - 1) * d->stride + (u32)(W - 1) * 2;
+        sp += (u32)(n - 1) * ss + (u32)(W - 1) * 2;
+        dp += (u32)(n - 1) * ds + (u32)(W - 1) * 2;
     }
     q.bpt = (u32)sp;
     q.cpt = q.dpt = (u32)dp;
-    q.size = (u16)((h & 1023) << 6 | (W & 63));
+    q.size = (u16)((n & 1023) << 6 | (W & 63));
     blit_go(&q);
 }
 /* every plane at once, unshifted: an interleaved bitmap's lines of all planes follow each other bpr apart, so the
@@ -807,16 +825,20 @@ void bm_copy(struct bm *s, int sx, int sy, struct bm *d, const struct rect *dr)
         blit_whole(s, sx, sy, d, &r, after);    /* every plane in one blit (more than 1,024 plane lines in pieces) */
         return;
     }
+    if (bl && depth == s->depth && depth == d->depth && (r.y1 - r.y0) * depth <= 1024) {
+        blit_copy(s, sx, sy, d, &r, 0, after, depth);  /* (every plane in one record, D69 17) */
+        return;
+    }
     for (int k = 0; k < depth; k++) {
         if (bl)
-            blit_copy(s, sx, sy, d, &r, k, after);
+            blit_copy(s, sx, sy, d, &r, k, after, 1);
         else {
             blit_idle();
             cpu_copy(s, sx, sy, d, &r, k);
         }
     }
     for (int k = depth; k < d->depth; k++)              /* a shallower image: the planes it lacks are 0 */
-        if (use_blit) blit_rect(d, &r, k, MT_CLR); else cpu_rect(d, &r, k, 0);
+        if (use_blit) blit_rect(d, &r, k, MT_CLR, 1); else cpu_rect(d, &r, k, 0);
 }
 
 /* an image with a mask (one plane of the image's size, 1 where drawn): pixel by pixel through the mask (icons and
