@@ -3093,3 +3093,110 @@ changes (the sprite is displayd's, the planes the guest's, held).
 
 *Plan written 2026-12-08 from main `c863bb4`'s code (read) and the NDK 3.2's autodocs (intuition.doc AllocScreenBuffer,
 ChangeScreenBuffer; graphics.doc AllocDBufInfo, WaitTOF, WaitBOVP; asl.doc) and include files' names and numbers.*
+
+### 21.9 As built (2026-12-08, branch d57-stepj, FS-UAE)
+
+Built as 21.1-21.8 say, with these details read from the code and the runs:
+- **Files**: zscreen.library (`user/zine/libs/zscreen.c`, `.S`: the buffers, the slots, the messages, the pointer of
+  the active window, the font, the pens, the margins and the scroll; `ZS_ABI` 2 with `vnext`, `vdue`, `pen`,
+  `penfree`), the runtime (`gexec.c`: `gx_vsleeper` and the idle wait's `CON_VBLANK`; `gintui.c`: `WaitTOF`,
+  `SetPointer`, `ClearPointer`, `SetWindowPointerA`, `WA_BusyPointer`, `ObtainPen`, `ObtainBestPenA`, `ReleasePen`,
+  the window title's font; `greq.c`: a requester without a window on the default public screen), `asl.c`
+  (`ASLxx_PubScreenName`, the display database's list, `ASLSM_InitialDisplayID`/`Depth`), displayd (21.3's
+  `SS_POINTER`, `WS_POINTER`: `ptr_update` picks the picture, `mouse_image` copies it into sprite 0, the kernel's hot
+  spot through `CON_MOUSE`), the tests `gdbuf` and `gsmore`, `tools/zine-guest-test.sh` part `j`.
+- **The buffers' slots**: a buffer with planes of its own makes the screen's chip region grow by a slot (at most 4
+  slots); the screen is opened again with displayd on the new region, so the desktop shows for a frame or two while
+  that happens (the plan's "not shown between" was wrong: displayd has one screen a client and a screen's region
+  cannot change in place). Programs allocate their buffers before they animate, so it is the moment the screen
+  opens. Slot 0 stays the screen's own BitMap; the embedded `Screen->BitMap`'s planes move with the region.
+- **`ChangeScreenBuffer` and the safe message**: the count displayd answers for the flip (N) is when both messages
+  are replied. The runtime's idle wait blocks in `CON_VBLANK` for the earliest count something waits for; a program
+  polling with `GetMsg` gets them at its next look (the pump asks the count when a message is due).
+- **The pace on the stock A1200** (FS-UAE's A1200 with 4 MB fast: its fast RAM is on the 16-bit bus, so the CPU runs
+  about as from chip RAM): a guest library call costs about 115 us and the guest's CPU drawing fills about 0.8 bytes a
+  microsecond (a 320 x 32 x 4 band, 5 KB: 6.6 ms, chip or fast the same), so gdbuf draws two 320 x 8 bands and a 24 x
+  24 box a frame (9.2 ms). With that it keeps 50 frames a second (750 frames in 753 ticks of the E-clock's 50 a
+  second with the messages, 769 with `WaitTOF`, 751 with no drawing). A process started meanwhile (the test's own
+  polling loop, `sleep` and `grep` once a second) took 4 frames a second from it on this machine: the test runs gdbuf
+  in the shell's foreground and takes its pictures by the host's clock.
+- **Tearing**: four pictures taken during the run each show one whole frame (both bands in the pen the box's place
+  gives). A flip asked within the first 16 lines of a frame is answered two frames on (D55 4's rule for a lagging
+  count), so a program that draws less than a millisecond a frame gets 25 frames a second; one that draws more gets
+  50 (written in 21.1).
+- **`RectFill`**: the middle of each row written by longs, not bytes (bdraw.c, shared with take-over: +192 bytes of
+  its blob).
+- **The pointer**: on a custom screen the active window's own picture (`SS_POINTER`) in the screen's colours 17-19;
+  sent again when the screen is opened again (a grown region, `ScreenToFront` of another) and when 17-19 change. On
+  the desktop a guest window's picture shows while it has the focus (`WS_POINTER`), in the desktop's pointer colours.
+- **ASL**: `ASLxx_PubScreenName` and the default public screen as 21.2. The screen mode requester lists the modes of
+  the display database (PAL or NTSC as the machine: lores, interlaced, hires, HAM, EHB; hires HAM on AGA), the
+  requester's screen's mode selected first; the answer is the mode's nominal size and, for the screen's own mode, the
+  screen's depth (else the most the mode has).
+- **`SA_Font`**: a font `OpenFont` finds (diskfont's, once the program opened it; topaz 8 otherwise); the bar is its
+  height + 2, the screen's RastPort, TextAttr and DrawInfo carry it, windows on the screen get `WBorTop` + its height +
+  1 and their titles in it. The menus on the bar and the depth gadget's drawing stay topaz-sized.
+- **`ObtainPen`** on a custom screen: `-1` takes the highest free pen (4 and up, not 17-19), an exclusive pen or one
+  already exclusive is refused, `ReleasePen` frees; `ObtainBestPenA` shares an exact colour, else takes a free pen.
+- **Widths**: narrower than 320/640: the BitMap's planes start inside the shown line on a 16-pixel step (a 256-pixel
+  screen at 32), the margins pen 0, the mouse's x moved back by the margin. Wider: `DPYSF_SCROLL`, a fetch unit (8
+  bytes AGA, 2 OCS/ECS) of margin on the left, `RxOffset` as the planes' offset in whole units plus BPLCON1's delay
+  (AGA's 35 ns steps across PFxH0-7, OCS/ECS lores pixels) in a one-instruction Copper list; the mouse's x moved on by
+  `RxOffset`, its y by `RyOffset`. A change of `RxOffset` is two flips (the list, then the offset): for a frame the
+  new delay may show with the old offset, a jitter of up to one fetch unit (written; one list with `CO_PLANE` would
+  be one flip, not needed so far). OCS/ECS hires scrolls by two pixels (BPLCON1 counts lores pixels).
+- **Found and fixed on the way (fix when found)**: displayd's short screen (lower than the display) pointed its
+  empty line's plane at the pointer's sprite since `DPYSF_POINTER` (step (f)): stripes below a 200-line screen (its
+  own commit); `MoveScreen` remains a no-op (21.4).
+- **Not done (left)**: 20.11's points 13 (the fallback converts the whole screen after a drawing call without a
+  rectangle) and 17 (gadget pens on a screen's own RastPort): neither is cheap (every drawing call would have to report
+  its rectangle; the gadget code takes its pens from a window); a pointerclass object's picture (`WA_Pointer`: the
+  default is shown); sprites wider than 16 or taller than 16 rows (cut); the menus in `SA_Font`; a real Aminet program
+  that double-buffers (21.7: none found that fits: dev/src/doublbuf.lha, the cleanest user of the calls, has no
+  licence; gfx/show/DBufDTAnim has none plainly and needs an animation file; gfx/show/CyberAnim may be distributed
+  with conditions but is an ANIM player needing a file and cybergraphics; the details in the Knowledge note).
+
+### 21.10 The review of the code (2026-12-08), and what was done
+
+One independent review of the diff (given the code, not this note's conclusions). Its findings:
+
+| Finding | Done |
+|---|---|
+| 1 (must): AGA BPLCON1's PF1H6-7 written at bits 12-13 (PF2H0-1) and PF2H6-7 lost: a lores scroll of 16 pixels or more wrong | the AGA manual's table: PF1H6-7 bits 10-11, PF2 four bits up; the Knowledge note corrected |
+| 2 (must): a centred or scrolled screen's rows drawn to BytesPerRow end xoff bytes past the last plane (past the region) | each slot (and the first region) a margin longer; a buffer's clear and copy cover the slot |
+| 3 (must): a program's own BitMap copied into its slot ran xoff bytes into the next row, its rows unchecked | the copy as wide as the row after the margin; a BitMap shallower or lower than the screen refused |
+| 4 (must): the "no desktop" failure freed the planes at the BitMap's origin, not the region's | the region's start and size |
+| 5 (must): a pointer replaced in place (same struct) kept the kernel's old hot spot | the hot spot the kernel has kept and compared |
+| 6 (should): a WaitTOF or a buffer's messages waiting when the display goes: the idle loop spun | everything woken and replied when the count says -ENODEV |
+| 7 (should): WaitTOF woken by another SIGF_SINGLE left its vertical-blank wake behind | cancelled after the wait |
+| 8 (should): an `SB_SCREEN_BITMAP` buffer of a buffer's slot did not keep the slot from being given out again | a count a slot |
+| 9 (should): ObtainBestPenA returned an exclusive pen; ReleasePen by one of two holders freed a shared pen | a count a pen (255 exclusive); an exclusive exact colour takes a free pen |
+| 10 (should): RxOffset's two flips | written (21.9) |
+| 11 (note): grow()'s region fields uninitialised when the arena is not found | set to 0 |
+| 12 (note): FreeScreenBuffer with a message replied but not collected | left: the autodoc makes it the program's |
+| 13 (note): OCS/ECS hires odd RxOffset: the mouse a pixel off | RxOffset made even there |
+| 14 (note): `WS_POINTER`'s comment in proto.h lacked -ENOMEM | added |
+| 15 (note): the same pointer copied again at every focus change | left (a client may replace its struct in place) |
+| 16 (note): a scratch copy of the test script in tools/ | deleted |
+
+### 21.11 Sizes, memory and tests (2026-12-08, FS-UAE)
+
+- **Sizes** (main `c863bb4` against this branch, files as on the disk): `/lib/zine/guest` 172,260 -> 174,880 bytes
+  (+2,620, every guest: WaitTOF's wait, the pointer calls, the pens, the window title's font); `zscreen.library`
+  27,028 -> 32,768 (+5,740, loaded only at a screen call: the buffers, the pointer, the font, the pens, the margins
+  and the scroll); `asl.library` 14,020 -> 14,868 (+848, loaded on demand); displayd 104,608 -> 105,732 (+1,124:
+  `SS_POINTER`, `WS_POINTER`); take-over's blob 146,688 -> 146,880 (+192: `RectFill`'s long writes). Kernel, zine and
+  usys.h unchanged.
+- **Memory**: a program that does not double-buffer pays nothing new; each buffer with planes of its own is one
+  picture of chip RAM more in the screen's region (gdbuf's 320 x 256 x 4: 40 KB, its two buffers 80 KB in all), a
+  ScreenBuffer record 60 bytes and its DBufInfo 84 in fast RAM; a window's own pointer 76 bytes (in the guest, and a
+  copy in displayd while it is set); a screen's record 256 bytes more (the pens' counts). gdbuf and gsmore end with at
+  most 5 of the guest's 15 regions held (`zine: regions`), chip 1,770 KB and fast 3,207 KB free before them on the
+  stock A1200 with 4 MB fast and the desktop running.
+- **Tests**: `tools/zine-guest-test.sh` part `j` (stock A1200 with 4 MB fast): gdbuf with the messages 750 frames
+  in 753 ticks of 50 a second, with `WaitTOF` 769, no drawing 751, `WaitTOF` alone 751; four pictures during the run
+  each one whole frame; gsmore's pointer on the screen (its block in colour 17, the arrow in 18 after ClearPointer)
+  and on a desktop window, the ASL file requester by PubScreenName and the screen mode requester (PAL lores, 320 x
+  256, depth 5) on screen C, EasyRequest on the default public screen, SA_Font's bar of 11 lines and BorderTop 12,
+  ObtainPen's 31 30 -1 31, the 256-pixel screen centred, the 480-pixel screen scrolled by RxOffset 100, C and D in
+  turn. Part m: gdbuf under protection on the 68040. True-size pictures in `~/.cache/zd57j/shots/` (the partner's PC).

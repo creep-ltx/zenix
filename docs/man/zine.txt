@@ -324,9 +324,23 @@ DESCRIPTION
     cannot show a screen of its own (the desktop on a graphics card, a
     mode the chips lack, super-hires, a BitMap of the program's own)
     the screen is shown in a desktop window, in the desktop's colours.
-    Screens do not move (MoveScreen does nothing); widths other than
-    320 or 640 show their left 320 or 640 pixels; the bar and the
-    windows' titles are in topaz 8.
+    Double buffering (AllocScreenBuffer, ChangeScreenBuffer,
+    ChangeVPBitMap): each buffer is a picture of chip RAM held with the
+    screen's; the safe and disp messages are replied from the frame the
+    display service shows the new buffer; WaitTOF and WaitBOVP wait for
+    the next vertical blank. A program's own pointer (SetPointer,
+    WA_BusyPointer) shows while its window is active, on a custom
+    screen in the screen's colours 17-19. ASL requesters and
+    EasyRequest open on the screen they belong to (the window's,
+    ASLxx_Screen, ASLxx_PubScreenName, or the default public screen,
+    which may be a custom one). SA_Font sets the bar's and the windows'
+    titles' font (a font in memory: open it with diskfont first); the
+    menus stay topaz 8. ObtainPen(-1) on a custom screen gives a free
+    pen. A screen narrower than 320 or 640 pixels is centred; a wider one
+    shows its left part and scrolls with the RasInfo's RxOffset
+    (ScrollVPort, MakeScreen). Screens do not move: MoveScreen does
+    nothing and the bar cannot be dragged down (the display service
+    shows one screen at a time).
 
     Copying your own MUI 3.8 into the prefix by hand: its
     muimaster.library into SYS/Libs, its classes into a folder named by
