@@ -213,7 +213,7 @@ static void cop_reset(void)
     trampw = 6;
 }
 u8 *scr_zero;                           /* ... and an empty line of 96 bytes (8-aligned): an empty sprite, a short screen's end */
-static u16 *spr;                        /* the pointer: sprite 0 */
+u16 *ptr_spr;                               /* the pointer: sprite 0 (screen.c: DPYSF_POINTER) */
 static int ptx, pty;                    /* the pointer, from the kernel */
 static u16 btns;                        /* its buttons (GQ_*BUTTON) */
 static int grab_w = -1;                 /* the window a held button belongs to */
@@ -647,7 +647,7 @@ static void mouse_image(void)
         }
         return;
     }
-    memcpy(spr + 2, ms.image, sizeof ms.image);         /* sprite DMA reads it next frame */
+    memcpy(ptr_spr + 2, ms.image, sizeof ms.image);         /* sprite DMA reads it next frame */
     for (int f = 0; f < 2; f++)
         for (int i = 0; i < 3; i++)
             cw(&copl[f][cop_ptr + 2 * i + 1], ptrcol[i]);
@@ -1114,19 +1114,19 @@ static int screen_up(int con)
     u16 *mem = sys_memalloc_chip(1024);
     if (!mem)
         return -ENOMEM;
-    spr = mem;
+    ptr_spr = mem;
     u16 *nul = mem + 2 * 16 + 4;
     copl[0] = mem + 64;                 /* the fixed part: at most 64 moves each */
     copl[1] = copl[0] + 128;
     memset(mem, 0, 1024);
     mouse_defaults();
-    memcpy(spr + 2, ms.image, sizeof ms.image);
+    memcpy(ptr_spr + 2, ms.image, sizeof ms.image);
     /* a first grab with no screen yet only to learn the machine: the kernel's answer has the chips and the size */
     struct ucongrab g;
     memset(&g, 0, sizeof g);
     g.size = sizeof g;
     g.topaz = (u32)topaz;
-    g.sprite = (u32)spr;
+    g.sprite = (u32)ptr_spr;
     g.cop = (u32)copl[0];
     g.sprh = 16;
     /* the Copper list is built for the screen's size; the size is the console's: 640 x 256 PAL, 640 x 200 NTSC
@@ -1183,7 +1183,7 @@ static int screen_up(int con)
     (void)cu;
     if (drv_take(file_dc, file_dw, file_dh, file_dbits) || (!drv && card_take())) {   /* D65: a driver's card; D43: the card
                                          * zenixboot RTG handed over; the chipset shows colour 0, the sprite blank */
-        memset(spr + 2, 0, sizeof ms.image);
+        memset(ptr_spr + 2, 0, sizeof ms.image);
         mouse_image();
         /* (mode_file read above: its font line; the mode line is the chipset's) */
         chip_used = 0;
@@ -1196,7 +1196,7 @@ static int screen_up(int con)
         cop_col = (int)(c - SH(copl[0]));
         *c++ = 0x180; *c++ = 0;
         for (int i = 0; i < 8; i++) {
-            u32 a = i ? (u32)nul : (u32)spr;
+            u32 a = i ? (u32)nul : (u32)ptr_spr;
             *c++ = (u16)(0x120 + 4 * i); *c++ = (u16)(a >> 16);
             *c++ = (u16)(0x122 + 4 * i); *c++ = (u16)a;
         }
@@ -1294,8 +1294,8 @@ static int screen_up(int con)
                 MOVE(0x180 + 2 * i, 0);
             MOVE(0x106, 0x1400);
         }
-        MOVE(0x120, (u32)spr >> 16);
-        MOVE(0x122, (u32)spr);
+        MOVE(0x120, (u32)ptr_spr >> 16);
+        MOVE(0x122, (u32)ptr_spr);
         for (int i = 1; i < 8; i++) {
             MOVE(0x120 + 4 * i, (u32)nul >> 16);
             MOVE(0x122 + 4 * i, (u32)nul);

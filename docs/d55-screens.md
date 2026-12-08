@@ -25,7 +25,8 @@ branch `intro`, 2026-11-14 (DESIGN D55 "As built": sizes, speed, tests).
   screen goes behind; its program is told and keeps running); Left Amiga+N again brings the screen back. Left
   Amiga+M on a screen does the same as N (AmigaOS's habit; on the desktop it stays zdesk's "minimise"). The program
   can ask for front or back too. Amiga+F1..F10 still switch to the text consoles.
-- **Keys and the mouse** go to the screen's program while it is in front (no pointer on a screen).
+- **Keys and the mouse** go to the screen's program while it is in front (no pointer on a screen, unless it asks
+  with `DPYSF_POINTER`: D57 step (f), docs/d57-zine-guest.md 20.3).
 - **The kernel keeps the planes alive** while they are on show: a program cannot free them under the display, and when
   it dies the kernel hands them to displayd, which takes them off the glass and only then gives them back (section 6).
 - **Not on a graphics card** (D43): refused there with a reason (section 9).
@@ -85,6 +86,7 @@ struct dpyscr {              /* DPY_SCREEN (first size DPYSCR_FIRST 36) */
 #define DPYSF_SCROLL  8      /* one more fetch unit on the left of every line (2 bytes OCS/ECS, 8 AGA) */
 #define DPYSF_BACK    16     /* opened behind the desktop (set the Copper list, then SS_FRONT) */
 #define DPYSF_MOTION  32     /* EV_MOTION also without a button held */
+#define DPYSF_POINTER 64     /* (D57 step (f), 2026-12-08) the desktop's pointer as sprite 0, its colours 17-19 */
 ```
 
 Checked: the size; w; h (even when interlaced); the depth for the chips (section 7); HAM with 6 or 8 planes (8 only

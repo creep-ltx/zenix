@@ -296,8 +296,8 @@ static void build(struct scrn *s, int b, int f, int rec)
     MOVE(0x10A, hwmod(s, s->mod0));
     MOVE(0x092, ddf_start(s));
     MOVE(0x094, ddf_stop(s));
-    u32 z = (u32)scr_zero;
-    MOVE(0x120, z >> 16);               /* sprite 0 empty: no pointer on a screen */
+    u32 z = s->flags & DPYSF_POINTER ? (u32)ptr_spr : (u32)scr_zero;
+    MOVE(0x120, z >> 16);               /* sprite 0: the desktop's pointer (DPYSF_POINTER, D57 (f)), else empty */
     MOVE(0x122, z);
     if (aga) {
         for (int bk = 0; bk * 32 < s->npal; bk++) {
@@ -561,7 +561,7 @@ static int scr_open(struct umsg *m, int cl)
     int hires = q.w == 640, slace = (q.flags & DPYSF_LACE) != 0, ham = (q.flags & DPYSF_HAM) != 0;
     int ehb = (q.flags & DPYSF_EHB) != 0;
     if ((q.w != 320 && q.w != 640) || !q.h || q.h > (u32)(base_h << slace) || (slace && (q.h & 1)) ||
-        q.depth < 1 || q.depth > 8 || (q.flags & ~63u) || (ham && ehb) || (ham && q.depth != 6 && q.depth != 8) ||
+        q.depth < 1 || q.depth > 8 || (q.flags & ~127u) || (ham && ehb) || (ham && q.depth != 6 && q.depth != 8) ||
         (ehb && q.depth != 6) || q.ncop > DPYSCR_COPMAX || q.ncol > 256)
         return -EINVAL;
     if (!aga && (q.ncol > 32 || q.depth > (hires ? 4 : 6) || (ham && q.depth == 8)))

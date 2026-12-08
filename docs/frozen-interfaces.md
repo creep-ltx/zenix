@@ -688,6 +688,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `Installed/NAME` in the prefix (`KIND PATH` lines, KIND `f` a file, `d` a folder, `l` a library in `SYS:Libs`, `k` a file that was there already and was kept, `m` a
   line of the Amiga menu file; `#` comments); zdesk's `~/.config/zdesk/amiga` in the `menu` file's format (`LABEL =
   COMMAND`), shown as the Zenix menu's "Amiga" sub-menu.
+- **D57 step (f) (branch d57-stepi, 2026-12-08; docs/d57-zine-guest.md 20.3):** `struct dpyscr`'s flag `DPYSF_POINTER`
+  64: sprite 0 shows the desktop's pointer on that screen (its colours are the screen's 17-19 where the screen sets
+  them, else the fixed part's); an older displayd refuses the bit with -EINVAL, as it refuses every unknown flag (a
+  client opens again without it). The other flags and checks of D55 unchanged.
 - **D57 step (e) (branch d57-stepe, 2026-12-07; docs/d57-zine-guest.md 16.8):** the guest prefix's built-in `LIBS:`
   is two folders, the prefix's `SYS/Libs` then `/lib/zine/openmui/Libs` (the OpenMUI package's place: its
   `muimaster.library` and `OpenMUI/` class files), the first folder holding a name winning, so a user's own

@@ -1842,7 +1842,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   chip RAM, held by `CON_HOLD`) and a Copper list of Zenix's own instructions, checked and translated into displayd's
   chip RAM; shown by pointing the changing part's jump word at a trampoline (still one word), the desktop's lists kept
   as they are; colours changed in place, pointers and a list's shape by a flip after the settle; Left Amiga+N (and
-  Left Amiga+M on a screen) flips between the desktop and the screen; refused on a graphics card.
+  Left Amiga+M on a screen) flips between the desktop and the screen; refused on a graphics card. No pointer on a
+  screen unless it asks with `DPYSF_POINTER` (D57 step (f): sprite 0 is the desktop's pointer image).
   Every change paints only its damage, back to front, each pixel once. The blitter fills, inverts and copies while
   the console is shown; while it is not (GEV_RELEASE) the CPU does, and text is always the CPU's, a byte a plane as
   the console's. Two fonts (D38 "Fonts"): the 8 x 8 (terminals) and the desktop's, an AmigaOS bitmap font named by

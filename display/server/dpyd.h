@@ -180,6 +180,7 @@ void cw_flush(void);            /* what changed into the kernel's arenas */
 u16 *cop_new(u32 bytes);        /* list memory: chip RAM of displayd's (no protection) or an arena; 0 if none */
 void cop_free(u16 *p);
 extern u8 *scr_zero;            /* 96 zero bytes, 8-aligned, chip RAM */
+extern u16 *ptr_spr;               /* the pointer's sprite (chip RAM; a screen with DPYSF_POINTER shows it) */
 void cop_show(const u16 *t0, const u16 *t1);    /* the jump words at these trampolines (0: the desktop's lists) */
 void cop_settle(void);          /* until the Copper runs only what the last flip named */
 int dpy_peer(struct umsg *m, int op, u32 addr, u32 len);

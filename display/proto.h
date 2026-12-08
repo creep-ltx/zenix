@@ -325,6 +325,7 @@ struct dpyscr {
 #define DPYSF_SCROLL    8        /* one more fetch unit on the left of each line (2 bytes OCS/ECS, 8 AGA) */
 #define DPYSF_BACK      16       /* opened behind the desktop */
 #define DPYSF_MOTION    32       /* EV_MOTION also without a button held */
+#define DPYSF_POINTER   64       /* (D57 (f)) the desktop's pointer as sprite 0 (its colours 17-19); an older server: -EINVAL */
 struct dpycop { unsigned short op, a, b, c; };  /* SS_COPPER's instructions, in screen order */
 #define CO_WAIT         1        /* a the line (interlaced: frame line a / 2), b the lores (hires) pixel across, 0 the start */
 #define CO_COLOUR       2        /* a the colour register, b << 16 | c 0x00RRGGBB */
