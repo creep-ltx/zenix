@@ -90,6 +90,7 @@ void c_SetBPen(zu8 *rp, zu32 p);
 void c_SetDrMd(zu8 *rp, zu32 m);
 zu32 c_Text(zu8 *rp, const zu8 *s, zu32 n);
 void c_RectFill(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+void c_RectFillPat(zu8 *rp, int32_t x0, int32_t y0, int32_t x1, int32_t y1);   /* (guest only: through the area pattern, D57 18) */
 void c_SetRast(zu8 *rp, zu32 pen);
 void c_SetFont(zu8 *rp, zu8 *tf);
 void c_AskFont(zu8 *rp, zu8 *ta);

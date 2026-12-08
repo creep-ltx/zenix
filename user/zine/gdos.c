@@ -227,29 +227,57 @@ static int join(char *out, u32 max, const char *dir, const char *rest)
 }
 
 /* the last part found without regard to case when the exact name is not there (AmigaDOS's names) */
-static void nocase(char *path)
+/* one name in folder dir found without case: put in place of name (the same length) when there is one */
+static int nocase1(const char *dir, char *name)
 {
-    struct ustat st;
-    if (sys_lstat(path, &st) >= 0)
-        return;
-    char *s = strrchr(path, '/');
-    if (!s)
-        return;
-    *s = 0;
-    const char *dir = *path ? path : "/";
-    int fd = sys_open(dir, O_RDONLY);
+    int fd = sys_open(*dir ? dir : "/", O_RDONLY), found = 0;
     struct udirent d;
-    int found = 0;
+    u32 n = strlen(name);
     while (fd >= 0 && sys_readdir(fd, &d) > 0)
-        if (strlen(d.name) == strlen(s + 1) && ieq(d.name, s + 1, strlen(d.name))) {
-            strcpy(s + 1, d.name);
+        if (strlen(d.name) == n && ieq(d.name, name, n)) {
+            memcpy(name, d.name, n);
             found = 1;
             break;
         }
     if (fd >= 0)
         sys_close(fd);
-    *s = '/';
-    (void)found;
+    return found;
+}
+/* the path as AmigaDOS finds it, without case (18: every part of it, not only the last: "PROGDIR:Images/x" finds
+ * "images/x"); a path that is there as written costs one lstat */
+static void nocase(char *path)
+{
+    struct ustat st;
+    if (sys_lstat(path, &st) >= 0)
+        return;
+    char *last = strrchr(path, '/');
+    if (last && last > path) {          /* the usual case: the folder is there as written, only the last part not */
+        *last = 0;
+        int there = sys_lstat(path, &st) >= 0;
+        if (there)
+            nocase1(path, last + 1);
+        *last = '/';
+        if (there)
+            return;
+    }
+    for (char *s = strchr(path + 1, '/'), *prev = path; ; s = strchr(s + 1, '/')) {
+        if (s)
+            *s = 0;
+        int ok = sys_lstat(path, &st) >= 0;
+        if (!ok) {                      /* this part: looked for in the folder before it */
+            char *b = strrchr(path, '/');
+            if (b && b >= prev) {
+                *b = 0;
+                ok = nocase1(path, b + 1);
+                *b = '/';
+            }
+        }
+        if (s)
+            *s = '/';
+        if (!ok || !s)
+            return;                     /* (a part not there: the rest is a new name, as written) */
+        prev = s;
+    }
 }
 
 /* an Amiga name as a Zenix path: "NAME:rest" through the assigns (each folder of NAME in turn, the first that holds

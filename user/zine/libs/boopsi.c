@@ -1235,6 +1235,13 @@ static u32 button_render(u8 *o, u8 *gi, u8 *rp)
 static u32 button_d(u8 *cl, u8 *o, u32 *msg)
 {
     switch (msg[0]) {
+    case OM_NEW: {                      /* (18) a gadget given no size takes its image's (the window's border arrows
+                                         * MUI makes with GA_Image alone: else nothing can hit them) */
+        u8 *n = (u8 *)dosuper(cl, o, msg), *im = n ? (u8 *)P32(n, GG_Render) : 0;
+        if (im && o == cl && (P16(n, GG_Flags) & GFLG_GADGIMAGE) && !P16(n, GG_Width) && !P16(n, GG_Height))
+            P16(n, GG_Width) = P16(im, IM_Width), P16(n, GG_Height) = P16(im, IM_Height);
+        return (u32)n;
+    }
     case GM_RENDER: {
         u8 *rp = (u8 *)msg[2], *gi = (u8 *)msg[1];
         if (!rp)

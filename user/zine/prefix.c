@@ -458,6 +458,20 @@ static int install(const char *arc, const char *want)
         tmp[0] = 0;
         fail(prefix, zwhy("name too long"));
     }
+    {   /* an unpack folder an install that crashed left (18): the lock is ours, so every .inst-N is a dead one's */
+        char **nm, *w = path_join(prefix, "Work");
+        int k = w ? dir_list(w, &nm) : -1;
+        for (int i = 0; i < k; i++)
+            if (!strncmp(nm[i], ".inst-", 6)) {
+                char *q = path_join(w, nm[i]);
+                if (q && rm_r(q) == 0)
+                    dprintf(1, "zine: install: an unpack folder left by an earlier install removed (%s)\n", nm[i]);
+                free(q);
+            }
+        if (k >= 0)
+            dir_free(nm, k);
+        free(w);
+    }
     rm_r(tmp);
     if (sys_mkdir(tmp) < 0)
         fail(tmp, zwhy("cannot be made"));

@@ -579,15 +579,18 @@ void gx_port_init(u8 *p, u8 *task, u32 sig)
     zl_new((struct zlist *)(p + ZO_MsgPort_mp_MsgList), NT_MESSAGE);
 }
 
-void c_PutMsg(u8 *p, u8 *m)
+/* (the type is set before the message is queued: a PA_SOFTINT port's code runs inside the put and must see
+ * NT_REPLYMSG on a reply, as exec's ReplyMsg sets it first) */
+static void put(u8 *p, u8 *m, u8 type)
 {
-    P8(m, ZO_Node_ln_Type) = NT_MESSAGE;
+    P8(m, ZO_Node_ln_Type) = type;
     c_AddTail((struct zlist *)(p + ZO_MsgPort_mp_MsgList), (struct znode *)m);
     if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 0)
         c_Signal((u8 *)P32(p, ZO_MsgPort_mp_SigTask), 1u << (P8(p, ZO_MsgPort_mp_SigBit) & 31));
     else
         gx_softint(p);
 }
+void c_PutMsg(u8 *p, u8 *m) { put(p, m, NT_MESSAGE); }
 /* PA_SOFTINT (17.12 finding 1): the port's soft interrupt's code at once (a1 is_Data, a6 ExecBase), on whichever task
  * put the message, as exec runs it after the PutMsg; it may put and reply messages, never wait. Other ports: nothing */
 void gx_softint(u8 *p)
@@ -617,8 +620,7 @@ void c_ReplyMsg(u8 *m)
         P8(m, ZO_Node_ln_Type) = NT_FREEMSG;
         return;
     }
-    c_PutMsg(rp, m);
-    P8(m, ZO_Node_ln_Type) = NT_REPLYMSG;
+    put(rp, m, NT_REPLYMSG);
 }
 
 u32 c_WaitPort(u8 *p)

@@ -75,6 +75,19 @@ gx_missing:
 gx_missing_slot:
     jsr     gx_missing
 
+/* $ZINE_GTRACE (18): "jsr gx_trace" in a traced slot: the call said (gx_trace_c, which answers the slot's real
+ * target), then on to that target with every register and the caller's return address as they were */
+    .globl  gx_trace
+gx_trace:
+    movem.l %d0-%d7/%a0-%a6,-(%sp)
+    move.l  %sp,-(%sp)
+    move.l  64(%sp),-(%sp)          /* the slot + 6 */
+    jsr     gx_trace_c
+    addq.l  #8,%sp
+    move.l  %d0,60(%sp)             /* the target in the return address's place */
+    movem.l (%sp)+,%d0-%d7/%a0-%a6
+    rts
+
 /* BOOPSI's intuition slots before boopsi.library is loaded (16.4): "jsr gx_boopsi"; the library loaded and its vectors
  * copied into intuition's table by gx_boopsi_load, then on into the slot, now a jmp to the library, with every register
  * as the program left it */

@@ -4,7 +4,7 @@
  * and draws its requesters with GadTools' own gadgets in an ordinary guest window. Written from the asl.library
  * autodoc (asl.doc) and the RKRM (Libraries, "ASL Library") with the NDK 3.2's names and numbers (libraries/asl.h's
  * structures and tags); never from AmigaOS code. Not done (said in docs/d57-zine-guest.md 15): the hooks other than
- * the filter, sorting other than by name, the font requester's pen and style gadgets, ASLFR_SleepWindow. */
+ * the filter, sorting other than by name, ASLFR_SleepWindow, ASLFO_ModeList and the pen lists (ASLFO_FrontPens). */
 #include "zlib.h"
 
 #define C(base, lvo, ...) ({ u32 _r[14] = { 0 }; __VA_ARGS__; zl_call(base, lvo, _r); })
@@ -62,6 +62,10 @@ static const u32 *next_tag(const u32 **tp)
 #define FRF_DRAWERSONLY 0x01u
 #define FRF_REJECTICONS 0x04u
 #define FOF_FIXEDWIDTHONLY 0x10u
+#define FOF_DOFRONTPEN 0x01u            /* (18) the front pen, the back pen, the styles, the draw mode gadgets */
+#define FOF_DOBACKPEN 0x02u
+#define FOF_DOSTYLE 0x04u
+#define FOF_DODRAWMODE 0x08u
 #define NDRAWER 256
 #define NFILE 108
 #define NPAT 64
@@ -80,6 +84,7 @@ struct req {
     u8 wbarg[8];
     char fname[40], ffull[48];          /* the font's name; with .font, as fo_Attr gives it */
     u16 fsize;
+    u8 fpen, bpen, style, mode;         /* (18) the font requester's choices: pens, FSF_* styles, JAM1/JAM2/COMPLEMENT */
 };
 
 /* ---- small helpers ---- */
@@ -145,7 +150,12 @@ static void cat(char *d, const char *s, u32 n) { u32 l = zl_strlen(d); scopy(d +
 #define GTST_MaxChars (0x80080000u + 46)
 #define GTTX_Text (0x80080000u + 11)
 #define GTTX_Border (0x80080000u + 57)
-enum { BUTTON = 1, LISTVIEW = 4, STRING = 12, TEXTK = 13 };
+enum { BUTTON = 1, CHECKBOX = 2, LISTVIEW = 4, CYCLE = 7, PALETTE = 8, STRING = 12, TEXTK = 13 };
+#define GTCB_Checked (0x80080000u + 4)
+#define GTCY_Labels (0x80080000u + 14)
+#define GTCY_Active (0x80080000u + 15)
+#define GTPA_Depth (0x80080000u + 16)
+#define GTPA_Color (0x80080000u + 17)
 
 static u8 *gad_new(u8 *prev, int kind, int x, int y, int w, int h, const char *label, int id, u32 flags, u8 *vi,
                    const u32 *tags)
@@ -553,18 +563,26 @@ static void sample(u8 *w, struct req *q, int x, int y, int iw)
         return;
     u8 *of = (u8 *)P32(rp, 52);
     C(Gfx, -66, _r[A(1)] = (u32)rp, _r[A(0)] = (u32)f);
-    C(Gfx, -342, _r[A(1)] = (u32)rp, _r[D(0)] = fgp);
-    C(Gfx, -354, _r[A(1)] = (u32)rp, _r[D(0)] = 0);
+    u32 opts = q->f1 & (FOF_DOFRONTPEN | FOF_DOBACKPEN | FOF_DOSTYLE | FOF_DODRAWMODE);
+    u32 obg = P8(rp, 26), omd = P8(rp, 28);                                      /* (put back after the sample) */
+    C(Gfx, -342, _r[A(1)] = (u32)rp, _r[D(0)] = opts ? q->fpen : fgp);
+    C(Gfx, -348, _r[A(1)] = (u32)rp, _r[D(0)] = opts ? q->bpen : bgp);           /* SetBPen */
+    C(Gfx, -354, _r[A(1)] = (u32)rp, _r[D(0)] = opts ? q->mode : 0);
+    C(Gfx, -90, _r[A(1)] = (u32)rp, _r[D(0)] = q->f1 & FOF_DOSTYLE ? q->style : 0, _r[D(1)] = 7);   /* SetSoftStyle */
     static const char s[] = "The quick brown fox";
     C(Gfx, -240, _r[A(1)] = (u32)rp, _r[D(0)] = (u32)x + 2, _r[D(1)] = (u32)y + P16(f, 26) + 2);
     u32 n = sizeof s - 1;
     while (n && C(Gfx, -54, _r[A(1)] = (u32)rp, _r[A(0)] = (u32)s, _r[D(0)] = n) > (u32)iw - 4)
         n--;
     C(Gfx, -60, _r[A(1)] = (u32)rp, _r[A(0)] = (u32)s, _r[D(0)] = n);
+    C(Gfx, -90, _r[A(1)] = (u32)rp, _r[D(0)] = 0, _r[D(1)] = 7);
+    C(Gfx, -348, _r[A(1)] = (u32)rp, _r[D(0)] = obg);
+    C(Gfx, -354, _r[A(1)] = (u32)rp, _r[D(0)] = omd);
     C(Gfx, -66, _r[A(1)] = (u32)rp, _r[A(0)] = (u32)of);
     C(Gfx, -78, _r[A(1)] = (u32)f);
 }
-enum { F_NAMES = 1, F_SIZES, F_OK, F_CANCEL };
+enum { F_NAMES = 1, F_SIZES, F_OK, F_CANCEL, F_FPEN, F_BPEN, F_BOLD, F_ITALIC, F_UNDER, F_MODE };
+static const char *const modes[] = { "Text", "Text and field", "Complement", 0 };
 static int font_req(struct req *q)
 {
     struct box b;
@@ -583,10 +601,38 @@ static int font_req(struct req *q)
     el_link(&nm, 22);
     el_link(&sz, 6);
     int iw = 288, x = 4 + b.bl, y = 4 + b.bt, lh = 10 * 9 + 4, sy = y + lh + 4, by = sy + 36;
+    u32 pens = q->f1 & (FOF_DOFRONTPEN | FOF_DOBACKPEN), sty = q->f1 & FOF_DOSTYLE, dm = q->f1 & FOF_DODRAWMODE;
+    int oy = by;                        /* (18) the option rows asked for, between the sample and the buttons */
+    by += (pens ? 18 : 0) + (sty ? 16 : 0) + (dm ? 18 : 0);
     u8 *g = (u8 *)C(Gt, -114, _r[A(0)] = (u32)&glist);
     u32 t1[] = { GTLV_Labels, (u32)nm.head, 0 }, t2[] = { GTLV_Labels, (u32)sz.head, 0 };
     u8 *ln = g = gad_new(g, LISTVIEW, x, y, 208, lh, 0, F_NAMES, 0, vi, t1);
     u8 *ls = g = gad_new(g, LISTVIEW, x + 216, y, iw - 216, lh, 0, F_SIZES, 0, vi, t2);
+    u32 depth = b.scr ? P8(b.scr, SC_BitMap + 5) : 2;
+    if (depth > 4)
+        depth = 4;                      /* (16 colours at most in a row of 100 pixels) */
+    if (q->f1 & FOF_DOFRONTPEN) {
+        u32 pt[] = { GTPA_Depth, depth, GTPA_Color, q->fpen, 0 };
+        g = gad_new(g, PALETTE, x + 48, oy, 92, 14, "Text", F_FPEN, 0x01, vi, pt);      /* PLACETEXT_LEFT */
+    }
+    if (q->f1 & FOF_DOBACKPEN) {
+        u32 pt[] = { GTPA_Depth, depth, GTPA_Color, q->bpen, 0 };
+        g = gad_new(g, PALETTE, x + 196, oy, 92, 14, "Field", F_BPEN, 0x01, vi, pt);
+    }
+    oy += pens ? 18 : 0;
+    if (sty) {
+        static const char *const sn[3] = { "Bold", "Italic", "Underlined" };
+        static const u8 sb[3] = { 2, 4, 1 };    /* FSF_BOLD, FSF_ITALIC, FSF_UNDERLINED */
+        for (int k = 0; k < 3; k++) {
+            u32 ct[] = { GTCB_Checked, (q->style & sb[k]) != 0, 0 };
+            g = gad_new(g, CHECKBOX, x + k * 88, oy, 26, 11, sn[k], F_BOLD + k, 0x02, vi, ct);  /* PLACETEXT_RIGHT */
+        }
+        oy += 16;
+    }
+    if (dm) {
+        u32 yt[] = { GTCY_Labels, (u32)modes, GTCY_Active, (q->mode & 3) > 2 ? 2 : q->mode & 3, 0 };
+        g = gad_new(g, CYCLE, x + 48, oy, iw - 48, 14, "Mode", F_MODE, 0x01, vi, yt);
+    }
     int bw = (iw - 4) / 2;
     g = gad_new(g, BUTTON, x, by, bw, 14, q->ok ? q->ok : "OK", F_OK, 0x10, vi, 0);
     g = gad_new(g, BUTTON, x + bw + 4, by, iw - bw - 4, 14, q->cancel ? q->cancel : "Cancel", F_CANCEL, 0x10, vi, 0);
@@ -626,6 +672,17 @@ static int font_req(struct req *q)
                     sample(w, q, x, sy, iw);
                 } else if (id == F_SIZES && code < sz.n) {
                     q->fsize = (u16)byte_size(&sz, (int)code);
+                    sample(w, q, x, sy, iw);
+                } else if (id == F_FPEN || id == F_BPEN) {
+                    *(id == F_FPEN ? &q->fpen : &q->bpen) = (u8)code;
+                    sample(w, q, x, sy, iw);
+                } else if (id >= F_BOLD && id <= F_UNDER) {
+                    u8 bit = id == F_BOLD ? 2 : id == F_ITALIC ? 4 : 1;
+                    q->style = code ? q->style | bit : q->style & (u8)~bit;
+                    sample(w, q, x, sy, iw);
+                } else if (id == F_MODE) {
+                    q->mode = (u8)((q->mode & 4) | (code > 2 ? 2 : code));     /* JAM1 0, JAM2 1, COMPLEMENT 2;
+                                                                                 * INVERSVID kept */
                     sample(w, q, x, sy, iw);
                 } else if (id == F_OK)
                     answer = 1;
@@ -728,6 +785,10 @@ static void tags(struct req *q, const u32 *tl)
             }
             break;
         case 11: if (q->type == ASL_FontRequest) q->fsize = (u16)v; break;
+        case 12: if (q->type == ASL_FontRequest) q->style = (u8)v; break;      /* ASLFO_InitialStyle */
+        case 14: if (q->type == ASL_FontRequest) q->fpen = (u8)v; break;       /* ASLFO_InitialFrontPen */
+        case 15: if (q->type == ASL_FontRequest) q->bpen = (u8)v; break;       /* ASLFO_InitialBackPen */
+        case 59: if (q->type == ASL_FontRequest) q->mode = (u8)v; break;       /* ASLFO_InitialDrawMode */
         case 16: if (q->type == ASL_FontRequest) q->minh = v; break;
         case 17: if (q->type == ASL_FontRequest) q->maxh = v; break;
         case 18: q->ok = (const char *)v; break;
@@ -776,6 +837,8 @@ static void out(struct req *q)          /* the public structure from the private
         cat(q->ffull, ".font", sizeof q->ffull);
         P32(p, FO_Attr) = P32(p, FO_TAttr) = (u32)q->ffull;
         P16(p, FO_Attr + 4) = P16(p, FO_TAttr + 4) = q->fsize;
+        P8(p, FO_Attr + 6) = P8(p, FO_TAttr + 6) = q->style;
+        p[FO_FrontPen] = q->fpen, p[FO_BackPen] = q->bpen, p[FO_DrawMode] = q->mode;
         P16(p, FO_LeftEdge) = (u16)q->x, P16(p, FO_LeftEdge + 2) = (u16)q->y;
         P16(p, FO_LeftEdge + 4) = (u16)q->w, P16(p, FO_LeftEdge + 6) = (u16)q->h;
     } else {
@@ -796,8 +859,7 @@ u32 c_AllocAslRequest(u32 type, const u32 *tl)
     if (type == ASL_FontRequest) {
         scopy(q->fname, "topaz", sizeof q->fname);
         q->fsize = 8;
-        q->pub[FO_FrontPen] = 1;
-        q->pub[FO_DrawMode] = 1;        /* JAM2 */
+        q->fpen = 1, q->mode = 1;       /* (pen 1, JAM2) */
     }
     tags(q, tl);
     out(q);

@@ -16,6 +16,8 @@ _Static_assert(ZD_TOPAZ_BYTES == ZO_TextFont_SIZEOF + ZF_N * 4 + ZF_ROWS * ZF_N,
 #define RP_FgPen 25
 #define RP_BgPen 26
 #define RP_DrawMode 28
+#define RP_AreaPtrn 8
+#define RP_AreaPtSz 29
 #define RP_cp_x 36
 #define RP_cp_y 38
 #define RP_Font 52
@@ -244,6 +246,38 @@ static void fill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1, u8 pen, u8 mode)
     u8 lm = (u8)(0xFF >> (x0 & 7)), rm = (u8)(0xFF << (7 - (x1 & 7)));
     if (b0 == b1)
         lm &= rm;
+#ifndef ZINE_BLOB
+    const u16 *pat = *(const u16 **)(rp + RP_AreaPtrn);
+    if (pat && (mode & 0x40)) {         /* SetAfPt's pattern (18: MUI's ghosting of a disabled object), for a program's
+                                         * own RectFill and Area fills only (c_RectFillPat): each row the
+                                         * pattern's word for the bitmap's row, bit 15 its column 0 modulo 16; JAM1 sets
+                                         * the 1s, JAM2 the 0s in BgPen too, COMPLEMENT flips the 1s */
+        signed char sz = (signed char)rp[RP_AreaPtSz];
+        u32 rows = 1u << ((sz < 0 ? -sz : sz) & 7);
+        for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
+            u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
+            if (!p || p == (u8 *)-1 || !(rp[RP_Mask] & (1u << pl)))
+                continue;
+            int on = (pen >> pl) & 1, off = (rp[RP_BgPen] >> pl) & 1;
+            for (s32 y = y0; y <= y1; y++) {
+                u8 *r = p + (u32)y * bpr;
+                u16 pw = pat[(u32)y & (rows - 1)];
+                for (u32 b = b0; b <= b1; b++) {
+                    u8 m = b == b0 ? lm : b == b1 ? rm : 0xFF, pb = (u8)(b & 1 ? pw : pw >> 8);
+                    u8 m1 = m & pb, m0 = m & (u8)~pb;
+                    if (mode & COMPLEMENT)
+                        r[b] ^= m1;
+                    else {
+                        r[b] = on ? r[b] | m1 : r[b] & (u8)~m1;
+                        if (mode & JAM2)
+                            r[b] = off ? r[b] | m0 : r[b] & (u8)~m0;
+                    }
+                }
+            }
+        }
+        return;
+    }
+#endif
     for (u32 pl = 0; pl < bm[ZO_BitMap_Depth] && pl < 8; pl++) {
         u8 *p = *(u8 **)(bm + ZO_BitMap_Planes + 4 * pl);
         if (!p || p == (u8 *)-1 || !(rp[RP_Mask] & (1u << pl)))
@@ -268,6 +302,15 @@ void c_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
     if (rp && x0 <= x1 && y0 <= y1)
         fill(rp, x0, y0, x1, y1, rp[RP_FgPen], rp[RP_DrawMode]);
 }
+#ifndef ZINE_BLOB
+/* the program's RectFill and Area fills (18): through the RastPort's area pattern; the runtime's own drawing (frames,
+ * gadgets, EraseRect, ScrollRaster's strips) stays solid, as Intuition's own RastPorts are */
+void c_RectFillPat(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    if (rp && x0 <= x1 && y0 <= y1)
+        fill(rp, x0, y0, x1, y1, rp[RP_FgPen], (u8)(rp[RP_DrawMode] | 0x40));
+}
+#endif
 void c_SetRast(u8 *rp, u32 pen)
 {
     u8 *bm = rp ? *(u8 **)(rp + RP_BitMap) : 0;

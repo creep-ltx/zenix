@@ -175,16 +175,49 @@ u32 c_GetDiskObject(const char *name)
 }
 /* FreeDiskObject(diskobj a0) (-90) */
 void c_FreeDiskObject(u8 *d) { if (d) FreeVec(d); }
-/* GetDefDiskObject(type d0) (-120): a plain icon of that type (no image) */
+/* GetDefDiskObject(type d0) (-120, 18): ENV:Sys/def_TYPE.info, else ENVARC:'s (what PutDefDiskObject writes), else
+ * the built-in icon (one for every type): a small window in two planes (frame pen 1, title bar pen 3, inside pen 2) */
+static const char *const defname[] = { "", "disk", "drawer", "tool", "project", "trashcan", "disk", "kick", "appicon" };
+#define DEFW 28
+#define DEFH 14
 u32 c_GetDefDiskObject(u32 type)
 {
-    u8 *d = (u8 *)AllocVec(DO_SIZEOF + 4, MEMF_PUBLIC | MEMF_CLEAR);
+    for (int k = 0; type && type <= 8 && k < 2; k++) {
+        char p[40];
+        const char *pre = k ? "ENVARC:Sys/def_" : "ENV:Sys/def_";
+        u32 n = zl_strlen(pre);
+        zl_copy(p, pre, n);
+        for (const char *q = defname[type]; *q; q++)
+            p[n++] = *q;
+        p[n] = 0;
+        u32 d = c_GetDiskObject(p);
+        if (d)
+            return d;
+    }
+    u32 plane = (DEFW + 15) / 16 * 2 * DEFH;
+    u8 *d = (u8 *)AllocVec(DO_SIZEOF + 2 + 20 + 2 * plane, MEMF_PUBLIC | MEMF_CLEAR);
     if (!d)
         return 0;
     P16(d, 0) = WB_DISKMAGIC, P16(d, 2) = 1;
     P8(d, DO_Type) = (u8)type;
     P32(d, 58) = P32(d, 62) = 0x80000000u;  /* NO_ICON_POSITION */
     P32(d, DO_StackSize) = 4096;
+    u8 *im = d + DO_SIZEOF + 2, *pl = im + 20;  /* (the Image on a word boundary) */
+    P16(im, 4) = DEFW, P16(im, 6) = DEFH, P16(im, 8) = 2;
+    P32(im, 10) = (u32)pl, P8(im, 14) = 3;      /* ImageData, PlanePick */
+    for (u32 y = 0; y < DEFH; y++)
+        for (u32 x = 0; x < DEFW; x++) {
+            u32 pen = y == 0 || y == DEFH - 1 || x == 0 || x == DEFW - 1 || y == 4 ? 1 : y < 4 ? 3 : 2;
+            u32 o = y * ((DEFW + 15) / 16 * 2) + x / 8;
+            u8 m = (u8)(0x80 >> (x & 7));
+            if (pen & 1)
+                pl[o] |= m;
+            if (pen & 2)
+                pl[plane + o] |= m;
+        }
+    P16(d, DO_Gadget + 8) = DEFW, P16(d, DO_Gadget + 10) = DEFH;
+    P16(d, DO_Gadget + 12) = 4;                 /* GFLG_GADGIMAGE */
+    P32(d, DO_Gadget + 18) = (u32)im;
     return (u32)d;
 }
 /* GetDiskObjectNew(name a0) (-132): GetDiskObject, else a default project icon */
@@ -399,10 +432,9 @@ u32 c_DeleteDiskObject(const char *name)
     return r ? 1 : 0;
 }
 /* PutDefDiskObject(diskobj a0) (-126): ENVARC:Sys/def_TYPE.info (disk, drawer, tool, project, trashcan, a device as
- * disk, kick, appicon); GetDefDiskObject does not read them back yet (its plain icons: 15.15) */
+ * disk, kick, appicon), which GetDefDiskObject reads back */
 u32 c_PutDefDiskObject(const u8 *d)
 {
-    static const char *const nm[] = { "", "disk", "drawer", "tool", "project", "trashcan", "disk", "kick", "appicon" };
     u8 t = d ? P8(d, DO_Type) : 0;
     if (!t || t > 8) {
         SetIoErr(ERROR_OBJECT_WRONG_TYPE);
@@ -410,7 +442,7 @@ u32 c_PutDefDiskObject(const u8 *d)
     }
     char p[40] = "ENVARC:Sys/def_";
     u32 k = zl_strlen(p);
-    for (const char *q = nm[t]; *q; q++)
+    for (const char *q = defname[t]; *q; q++)
         p[k++] = *q;
     p[k] = 0;
     return c_PutDiskObject(p, d);

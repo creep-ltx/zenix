@@ -304,6 +304,16 @@ static void frame(struct gw *g)
         c_SetAPen(rp, (u32)shine), c_RectFill(rp, x + 6, 5, x + s - 3, bt - 4);
         gx1 = x - 2;
     }
+    if ((fl & WFLG_HASZOOM) && bt > 6) {        /* the zoom gadget (18): a box with a smaller filled one at its top
+                                                 * left, left of the depth gadget */
+        int s = bt - 2, x = gx1 - s;
+        c_SetAPen(rp, (u32)shine), c_Move(rp, (u32)x, (u32)(bt - 2)), c_Draw(rp, x, 1), c_Draw(rp, x + s, 1);
+        c_SetAPen(rp, (u32)shadow), c_Draw(rp, x + s, bt - 2), c_Draw(rp, x, bt - 2);
+        c_Move(rp, (u32)(x + 3), 3), c_Draw(rp, x + s - 3, 3), c_Draw(rp, x + s - 3, bt - 4), c_Draw(rp, x + 3, bt - 4),
+            c_Draw(rp, x + 3, 3);
+        c_SetAPen(rp, (u32)shine), c_RectFill(rp, x + 4, 4, x + s / 2, bt / 2);
+        gx1 = x - 2;
+    }
     if (fl & WFLG_SIZEGADGET) {         /* the size gadget at the bottom right */
         int x = W - br, y = H - bb;
         c_SetAPen(rp, (u32)shadow);
@@ -528,6 +538,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         g->zoom[0] = zoom[0] < 0 ? (s16)x : zoom[0], g->zoom[1] = zoom[1] < 0 ? (s16)y : zoom[1];
         g->zoom[2] = (s16)zw, g->zoom[3] = (s16)zh;
         g->hasz = 1;
+        P32(w, WD_Flags) |= WFLG_HASZOOM;
         if (zw < d.minw) d.minw = (unsigned short)zw;
         if (zh < d.minh) d.minh = (unsigned short)zh;
         if (d.maxw && zw > d.maxw) d.maxw = (unsigned short)zw;
@@ -586,7 +597,7 @@ static void post(struct gw *g, u32 cls, u32 code, u32 qual, u32 iaddr, s32 mx, s
 {
     u8 *w = g->w, *port = (u8 *)P32(w, WD_UserPort);
     if (dbg > 0)
-        dprintf(2, "zine: post %x to %x (idcmp %x)\n", cls, (u32)port, P32(w, WD_IDCMPFlags));
+        dprintf(2, "zine: post %x to %x (idcmp %x) qual %x\n", cls, (u32)port, P32(w, WD_IDCMPFlags), qual);
     if (!port || !(P32(w, WD_IDCMPFlags) & cls))
         return;
     u32 nt = 0;
@@ -824,7 +835,7 @@ u32 g_Text(u8 *rp, const u8 *str, u32 n)
 }
 void g_RectFill(u8 *rp, s32 x0, s32 y0, s32 x1, s32 y1)
 {
-    GL_EACH(rp, c_RectFill(rp, x0, y0, x1, y1));
+    GL_EACH(rp, c_RectFillPat(rp, x0, y0, x1, y1));
     gx_drew(rp, x0, y0, x1 + 1, y1 + 1);
 }
 void g_SetRast(u8 *rp, u32 pen)
@@ -1167,6 +1178,7 @@ void g_SetABPenDrMd(u8 *rp, u32 a, u32 b, u32 m) { c_SetAPen(rp, a), c_SetBPen(r
 #define FG_DEPTH 2
 #define FG_DRAG 3
 #define FG_SIZE 4
+#define FG_ZOOM 5
 /* which of the frame's gadgets is at x, y (the window's own coordinates) */
 static int fg_at(struct gw *g, int x, int y)
 {
@@ -1181,8 +1193,15 @@ static int fg_at(struct gw *g, int x, int y)
         return 0;
     if ((fl & WFLG_CLOSEGADGET) && x < bt)
         return FG_CLOSE;
-    if ((fl & WFLG_DEPTHGADGET) && x >= W - 2 - (bt - 2))
+    int dx = W - 2 - (bt - 2);
+    if ((fl & WFLG_DEPTHGADGET) && x >= dx)
         return FG_DEPTH;
+    if (fl & WFLG_DEPTHGADGET)
+        dx -= 2;
+    else
+        dx = W - 2;
+    if ((fl & WFLG_HASZOOM) && x >= dx - (bt - 2) && x < dx)
+        return FG_ZOOM;
     return (fl & WFLG_DRAGBAR) ? FG_DRAG : 0;
 }
 
@@ -1296,6 +1315,8 @@ static void event(const struct dpyev *e)
                 break;
             if (f == FG_CLOSE)
                 post(g, IDCMP_CLOSEWINDOW, 0, e->qual, 0, e->x, e->y, 0);
+            else if (f == FG_ZOOM)
+                g_ZipWindow(w);         /* (its CHANGEWINDOW, NEWSIZE follow from the desktop's answer) */
             break;
         }
         if (b == 1 && up && g->swallow) {   /* the release of a press a gadget or the frame took */

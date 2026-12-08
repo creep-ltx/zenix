@@ -66,6 +66,61 @@ void gx_missing_c(u32 slot)
     sys_exit(3);
 }
 
+/* $ZINE_GTRACE (a debugging aid, 18): "graphics,intuition,...": every call through those libraries' jmp slots said
+ * with d0, d1, a0, a1 on the error output before it runs. Each slot of a library named there becomes "jsr gx_trace"
+ * when the library is first opened, its target kept in a table of the library's own; nothing is paid without it */
+static struct gtr { u8 *base; u32 *to; } gtr[G_NMAX];
+u32 gx_trace_c(u32 ret, const u32 *r);
+u32 gx_trace_c(u32 ret, const u32 *r)
+{
+    u32 slot = ret - 6;
+    for (int i = 0; i < G_NMAX; i++) {
+        u8 *b = gtr[i].base;
+        if (!b || slot >= (u32)b || slot < (u32)b - P16(b, ZO_Library_lib_NegSize))
+            continue;
+        u32 off = (u32)b - slot;
+        const char *fn = zl_name(libname[i], off);
+        if (!fn)
+            fn = zl_name40(libname[i], off);
+        dprintf(2, "zine: trace %s %s(-%u) d0=%x d1=%x a0=%x a1=%x\n", libname[i], fn && *fn ? fn : "?", off, r[0],
+                r[1], r[8], r[9]);
+        return gtr[i].to[off / 6];
+    }
+    gx_die("ZINE_GTRACE", "a traced call from a slot not in the table (a SetFunction answer?)");
+}
+extern void gx_trace(void);
+static void trace_lib(int i)
+{
+    const char *t = getenv("ZINE_GTRACE"), *n = libname[i];
+    if (!t || gtr[i].base == G.lib[i])
+        return;
+    u32 k = 0;
+    while (n[k] && n[k] != '.')
+        k++;
+    int named = 0;
+    for (const char *q = t; *q && !named; ) {   /* the comma-separated names: one equal to the library's */
+        const char *e = q;
+        while (*e && *e != ',')
+            e++;
+        named = (u32)(e - q) == k && k && !strncmp(q, n, k);
+        q = *e ? e + 1 : e;
+    }
+    if (!named)
+        return;
+    u8 *b = G.lib[i];
+    u32 neg = P16(b, ZO_Library_lib_NegSize);
+    u32 *to = (u32 *)gx_alloc(neg / 6 * 4 + 4, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!to)
+        return;
+    for (u32 o = 6; o <= neg; o += 6)
+        if (P16(b, -(s32)o) == 0x4EF9) {
+            to[o / 6] = P32(b, -(s32)o + 2);
+            P16(b, -(s32)o) = 0x4EB9, P32(b, -(s32)o + 2) = (u32)gx_trace;
+        }
+    gtr[i].base = b, gtr[i].to = to;
+    sys3(103, GUEST_CACHE_OP, 0, 0);
+}
+
 /* ---- the bases (12.2) ---- */
 extern void gs_Supervisor(void), gs_Alert(void), gs_Disable(void), gs_Enable(void), gs_Forbid(void), gs_Permit(void),
     gs_SetSR(void), gs_Allocate(void), gs_Deallocate(void), gs_AllocMem(void), gs_FreeMem(void), gs_AvailMem(void),
@@ -384,6 +439,7 @@ u32 g_OpenLibrary(const char *name, u32 ver)
         if (i != G_TIMER && name_is(name, libname[i])) {   /* (timer.device: OpenDevice's) */
             if (ver > P16(G.lib[i], ZO_Library_lib_Version))
                 return 0;
+            trace_lib(i);
             if (i == 3)
                 gx_intui_opened();
             if (i >= nbuilt)            /* from a file: its own Open vector */
@@ -402,6 +458,8 @@ u32 g_OpenLibrary(const char *name, u32 ver)
     }
     {
         u32 lib = lib_file(name, 0);
+        if (lib && G.lib[G.nlib - 1] == (u8 *)lib)
+            trace_lib(G.nlib - 1);
         if (lib)
             return ver > P16(lib, ZO_Library_lib_Version) ? 0 : gx_libcall(lib - 6, lib, ver, 0, 0, 0);
     }

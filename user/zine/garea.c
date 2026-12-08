@@ -153,7 +153,7 @@ static void fillpass(u8 *rp)
             }
         for (int i = 0; i + 1 < n; i += 2)
             if (xs[i] <= xs[i + 1])
-                c_RectFill(rp, xs[i], y, xs[i + 1], y);
+                c_RectFillPat(rp, xs[i], y, xs[i + 1], y);
     }
 }
 s32 g_AreaEnd(u8 *rp)
@@ -200,8 +200,7 @@ s32 g_AreaEnd(u8 *rp)
     static u8 said;
     if (nedge == NEDGE && !said++)
         gx_say("an area of more than %d edges: the rest left out", NEDGE);
-    if (P32(rp, 8) && !(said & 2))       /* AreaPtrn: drawn solid */
-        said |= 2, gx_say("an area pattern: filled solid");
+    /* (an area pattern, SetAfPt: RectFill's, each span below goes through it, 18) */
     GL_EACH(rp, fillpass(rp); if (P16(rp, RP_Flags) & AREAOUTLINE) outline(rp));
     s32 x0 = 0x7FFF, y0 = 0x7FFF, x1 = -0x8000, y1 = -0x8000;
     for (int i = 0; i < nedge; i++) {

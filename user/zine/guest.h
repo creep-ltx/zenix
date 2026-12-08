@@ -127,6 +127,7 @@ typedef signed char s8;
 #define WFLG_GIMMEZEROZERO 0x0400u
 #define WFLG_BORDERLESS   0x0800u
 #define WFLG_ACTIVATE     0x1000u
+#define WFLG_HASZOOM      0x20000000u   /* (WA_Zoom: the zoom gadget in the title bar, 18) */
 #define WFLG_WINDOWACTIVE 0x2000u
 #define SIGBREAKF_CTRL_C  0x1000u
 #define SIGF_SINGLE       0x0010u
