@@ -587,3 +587,64 @@ other holder: now the sources are copied once into a kernel buffer (16 KB a grab
 Taken too: the reach cache's most recent entry moves only on a hit. Noted, not changed: `cblit_freed` after a 500 ms
 timeout lets the block go (a record is at most 32,768 words, so a blit that long means a stuck blitter); after a
 refused poke, displayd's pending poke entries are dropped and the ranges written instead (harmless).
+
+## 17. The speed pass (revision 4, 2026-12-08, branch `d69-speed`)
+
+Revision 3 was merged with two misses against the partner's targets (15): a window's move on Amiberry's 68030 (+38%
+against main before D69, target +25%) and zintro with its music on FS-UAE's 68040 (36 frames a second, target 40).
+This section is the plan, written before the code, then (17.3) what was built and measured.
+
+### 17.1 Where the time goes (measured first)
+
+Same setup as section 15: the matrix A1200s (`fsuae/matrix/a1200-030` in Amiberry, `a1200-040` in FS-UAE), a test
+build with `DIWV=0x38`, `dpytest time A 40` after `wm` with windows A and B, and `zintro -v` (25 s, music on, then
+`-q`) over a dpytest window. Three builds measured side by side today: `14624f0` (before D69), main `bcd0fc3`, this
+branch. Emulator figures, ratios only.
+
+| | before D69 | main |
+|---|---|---|
+| Amiberry 030: raise / move | 25.5 / 18.2 ms | 30.3 / 26.9 ms (+19% / +48%) |
+| FS-UAE 040: zintro, music on / off (frames in 25 s, a second) | 1256 in 1262 (50) / 1260 in 1262 (50) | 908 in 1257 (36) / 1155 in 1255 (46) |
+| FS-UAE 040: zintro's two requests a frame | 5.8 ms (`SS_COLOURS` 4.3, `SS_PLANES` 1.5) | 12.5 ms (7.8, 4.8) |
+
+(Main's move has grown since section 15's 25.1 ms with D57's later changes; the target stays main before D69 + 25%:
+raise 31.9 ms, move 22.7 ms.) Counters in displayd (each chips call counted and timed, a build with `-DDPY_PROF`)
+and in the kernel (`-DCHIPS_PROF`):
+
+- **The move**: a raise or a move is 97 blit records on average (7,760 in 80), in 2.75 calls without a wait and 2 with
+  one (`blit_idle` before the CPU's text and the frame's gadget); the calls take 40% of the whole time. A fill is one
+  record **per plane** (four on the desktop), whatever its pen; and every window the damage meets is painted again in
+  it, its frame (a dozen fills and the title's text, which waits for the blitter) included, even when nothing of it
+  changed: B, in front of A, is painted again at every move of A. The kept copy's shifted copy is one record per
+  plane too.
+- **zintro** (FS-UAE 040, kernel time, steady state): a frame's `COPA_WRITE` (the flip: four pointer pairs and a
+  trampoline word) ~1.0 ms, its `COPA_POKE`s ~1.6 ms (2.7 calls, ~105 words each: every changed colour is poked as
+  both its words in both buffers), `COPA_BEAM` 3 calls; about 7 system calls a frame more than before D69, each
+  ~0.1 ms of FS-UAE's slow 040 kernel path. The drawing (7 ms) and the requests (12.5 ms) together fill the 20 ms
+  frame, so with the music's own time about half the frames are late.
+
+### 17.2 The plan
+
+Nothing here weakens a check: every record and every Copper word still goes through section 4's and 5's checks; the
+work is fewer records and fewer calls, and less kernel work per call where the same check can be had cheaper.
+
+1. **A fill in one record when every plane gets the same** (pen 0, the background and the cleared insides, and pen
+   15): an interleaved bitmap's rectangle over all planes is one block of `h x depth` plane lines (as `blit_block`
+   does for copies). The same for an inverse over every plane.
+2. **A shifted copy of every plane in one record** (the kept copies to the screen): `h x depth` plane lines, B and D
+   stepping a plane's line; the first and last word masks act on each plane's line as before, so the pixels are the
+   same.
+3. **Paint only what changed** (win.c `after`/`paint`): a window that did not move and whose frame did not change
+   (focus and title are painted at once by their own calls, never by `paint`) already shows every pixel it showed
+   before; only what became visible (`fresh`, already worked out for the exposes) is painted for it. The background
+   is painted only where a window was before (the old visible regions) and is not now. Each pixel is still painted at
+   most once and with its final value (no flash): when the background's pieces overflow (the `full` case) or after
+   `win_redraw_all`, everything is painted as before.
+4. **zintro's colours**: a word whose buffer already holds the value is not poked (the shadow says so), and the
+   remaining measured calls looked at again after 1-3; the kernel's per-word and per-call work in `COPA_WRITE`'s
+   quick path and `COPA_POKE` measured and trimmed where it repeats work (without dropping a check).
+5. Measured after each step, same setup; the screenshot tests (dpy-, zdesk-, drag-, screen-, intro-test, with and
+   without protection) judge the pixels.
+
+No interface changes are planned (no `ublit`/`ucopw` change, nothing in kernel.h, usys.h or the display protocol); a
+record naming registered bitmaps (section 15's other idea) is left out unless 1-4 fall short.
