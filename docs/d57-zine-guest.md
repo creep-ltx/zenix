@@ -3199,4 +3199,8 @@ One independent review of the diff (given the code, not this note's conclusions)
   and on a desktop window, the ASL file requester by PubScreenName and the screen mode requester (PAL lores, 320 x
   256, depth 5) on screen C, EasyRequest on the default public screen, SA_Font's bar of 11 lines and BorderTop 12,
   ObtainPen's 31 30 -1 31, the 256-pixel screen centred, the 480-pixel screen scrolled by RxOffset 100, C and D in
-  turn. Part m: gdbuf under protection on the 68040. True-size pictures in `~/.cache/zd57j/shots/` (the partner's PC).
+  turn (20 checks, at stock speed and again in fast mode, its pictures taken at gdbuf's own markers). Part m: gdbuf
+  under protection on the 68040. `tools/check.sh` (fast mode) with zine-guest-test (its eleven earlier parts, 290
+  checks, none skipped; part j joined its split after), zine-test, zine-emu-test, dpy-test, dpy-mmu-test, zdesk-test,
+  mmu-test, zup-host-test, zpkg-test and screen-test (the short screen's fix): all passed. True-size pictures in
+  `~/.cache/zd57j/shots/` (the partner's PC). Not yet on the A1200.
