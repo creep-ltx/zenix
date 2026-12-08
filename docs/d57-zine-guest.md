@@ -2290,3 +2290,82 @@ these lines win over 17.1-17.11:
 | 4: the Makefile is a shared file (CLAUDE.md) | its change (the pkg/list rule, the new libraries in GUESTLIBS) is one small commit of its own, first, to be merged first |
 | 5: memory protection | part m adds gmui shown and closed on the 68040 with protection (the border gadgets and class files loaded at run time) |
 | 6: the loader's region | measured by the same figure (17.4); the fallback into the guest's memory only when no region is free |
+
+### 17.13 As built (2026-12-08, branch d57-stepf, FS-UAE)
+
+Built as 17.2-17.10 and the review's answers (17.12) say, with these details read from the code:
+- **The package**: `make` makes `openmui` in every `pkg/list` when the AmigaOS compiler and OpenMUI's source are at
+  hand (289,245 bytes of tar.gz: `muimaster.library` 234,348 bytes and 54 class files, 656 KB installed); without
+  them one line says so (`pkg/list: the optional package openmui is left out: openmui-build: no AmigaOS cross
+  compiler ...`). Its `desc` names OpenMUI's version (`VERSION` of its source); it takes `utils` and `man` as every
+  package outside the base group (D22 8.4.4: zup-host-test's split moves an old one-piece system over family by
+  family, and refused it without). Part g installs it with `zpkg -U` and runs HelloZune
+  from it.
+- **What ran, found by the stop line**: gmui (ours) on the first try; OpenMUI's preferences editor stopped at dos
+  `GetDeviceProc` (it walks `LIBS:`'s folders for MUI classes) and `MatchFirst`; ToDo at graphics `TextFit`; MUIMine
+  at exec `StackSwap`, and after it shows only its own requester "Could not open Mine Field Window" (17.14). PSI
+  needs `muiscreen.library` (OpenMUI's, not in the package): left out. Each call is written from its autodoc:
+  `GetDeviceProc` walks a multi-folder assign (`DVPF_ASSIGN`), `MatchFirst`/`MatchNext`/`MatchEnd` match one folder
+  (no `APF_DODIR` recursion), `TextFit` measures with the font's own widths, `StackSwap` swaps the task's bounds and
+  stack pointer as take-over's does.
+- **Found on the way**: `tools/mkroot.sh` copied only `*.library` into `/lib/zine/libs`, so with clipboard.device
+  the image's `zine` package was incomplete and **left out of its package database without a word** (mkroot's
+  `installdb` takes only whole packages): `zpkg -U openmui` then refused ("needs zine"). Devices are copied too now.
+  Zenix's grep takes no `\|` (the knowledge note says so): part h's first `grep "a\|b" logs` printed nothing; Esc goes
+  to the window with the focus, so a second guest is closed by its close gadget. **The true-size pictures stretch the
+  lines** below the window's top by about 14% in these runs (MUI's own boxes, which gmui prints, against the
+  picture): clicks placed from a picture's lower part landed on other objects (a click meant for the list's scroll
+  arrow pressed the Quit button below it, which looked like a wrong hit test until gmui said where MUI had put its
+  objects); part g takes its places from gmui's "box" lines. iffparse's `StopOnExit` on a FORM never stopped a `IFFPARSE_SCAN` (only data chunks did): fixed.
+- **Found by part g**: an IDCMP message to a `PA_SOFTINT` port woke the port's Interrupt as if it were a task (the
+  runtime's IDCMP delivery has its own wake): it now runs the interrupt as `PutMsg` does. A press while a BOOPSI gadget
+  was active never reached the frame's gadgets (a close gadget click after `GMR_REUSE` became the program's
+  MOUSEBUTTONS): the active gadget now gets the press first, and a reused one goes on to the frame.
+- **AppIcons**: OpenMUI's iconify calls `AddAppIconA` with its default icon; the icon window is opened through the
+  guest's own intuition (borderless, `WA_RMBTrap`), its port a `PA_SOFTINT` one; `PutMsg` on such a port now calls the
+  soft interrupt's code at once (exec's rule for soft interrupts: never wait in it).
+- **datatypes**: an object keeps its colour tables in one block sized by its CMAP (a first version kept 3 KB of
+  tables in every object and 4 KB in the library's bss: 11,336 -> 7,760 bytes).
+
+### 17.14 Left for later, and why
+
+- **MUIMine's mine field window does not open**: its images load through datatypes.library (the library loads,
+  `NewDTObjectA`, `DTM_PROCLAYOUT`, `PDTA_BitMapHeader` and `PDTA_DestBitMap` are what its source asks), and then MUI
+  refuses to open its window ("too large for the screen, or invalid graphics files", its own requester). Not found in
+  the time of this step; the next look: its window's minimum size against the public screen's, and its custom
+  class's `MUIM_AskMinMax` with the cell size from the image's BitMapHeader.
+- **Not checked by a test yet**: the AppIcon's double-click bringing the program back (the icon window shows, at the
+  desktop's lower left, 40 x 30, and its port's soft interrupt is wired; the test's two clicks there gave no
+  `AppMessage`, not traced in this step), and the window's border scrollers moving a virtual group (drawn, their
+  gadgets in the border; the test's pointer near the screen's lower edge lands about 10 lines off, so the click is
+  not where the test means it). Both are the first things for the next step.
+- **PSI** (OpenMUI's public screen inspector) needs `muiscreen.library`; one public screen in guest mode makes it of
+  little use: not packaged.
+- **ToDo's row buttons** (its up/down arrows per row) draw as black boxes: an image class's look, not chased here.
+- **No ARexx**: rexxsyslib's port exists, nobody sends to it. **No deferred clipboard posts** (`CBD_POST` answered at
+  once). **AppWindows and AppMenuItems** are kept, nothing is dropped or picked (the desktop would have to send it).
+- **Sharing OpenMUI between guests** (ZEX2): a second MUI guest pays the runtime and OpenMUI again (17.15's figures).
+- From part 1, still: the loader on a small task's stack for libraries other than MUI and reqtools; a faulting
+  dispatcher under the MMU as a test; reqtools (its licence).
+
+### 17.15 Sizes, memory and tests (2026-12-08, FS-UAE)
+
+- **Sizes**: kernel.bin, zine, displayd, zdesk and the take-over blob unchanged; `/lib/zine/guest` 159,056 -> 162,948
+  bytes (+3,892: the pool and its figures, the soft interrupt ports, `SetFunction`, `StackSwap`, `GetDeviceProc`,
+  `MatchFirst`/`Next`/`End`, `TextFit`, the devices from files, `CLIPS:`, the custom gadgets' REUSE and TAB cycle).
+  On demand, each loaded only when a program first uses it: boopsi.library 20,912 -> 21,168 (pointerclass),
+  iffparse.library 4,944 -> 6,936 (handlers, collections, the clipboard), new workbench.library 3,500,
+  rexxsyslib.library 1,748, datatypes.library 7,760, clipboard.device 2,412. A program using none of them pays
+  nothing new (HelloZune loads the same four as in part 1). The package openmui: 289,245 bytes to fetch, 656 KB
+  installed, nothing in the base system.
+- **Memory** (stock A1200 with 4 MB fast, the desktop running): chip 1,768 KB and fast 3,149 KB free; with gmui
+  open 1,722 and 2,342 KB (gmui's guest 695 KB: the runtime, OpenMUI's library and the class files it loaded, its
+  objects and canvas); with HelloZune beside it 1,693 and 1,598 KB (the second guest 599 KB: the runtime and OpenMUI
+  paid again, no sharing between guests). Two MUI programs fit the 4 MB machine with about 1.6 MB of fast RAM left.
+- **Regions** (ZINE_GDEBUG's line at the guest's end): HelloZune at most 4 of 15 (2 big blocks), gmui 5 (1),
+  ToDo 5 (1, its biggest arena 128 KB), MUIMine 4 (1), OpenMUI's preferences editor and gmui38 2; far from the
+  limit, and no MUI program met it.
+- **Tests** (2026-12-08, FS-UAE): zine-guest-test parts a, b, c, d, e, f, g, h and m all passed (part e 34 checks with
+  part 2's SetFunction, REUSE and NEXTACTIVE ones; g 11; h 13; m with gmui under protection on the 68040; screenshots
+  true-size in `~/.cache/zd57f/shots/`); zine-test, zine-emu-test, dpy-test, zdesk-test, zpkg-test (its repo part with
+  the openmui package) and zup-host-test passed through `tools/check.sh`. Part g is about 25 minutes at stock speed.

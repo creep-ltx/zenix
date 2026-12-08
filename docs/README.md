@@ -307,8 +307,10 @@ fills it in, with the build directory and the serial port). kbd-test, zine-input
 (`tools/shot.py`) also need the headless cage rig: `ZENIX_CAGE_RIG` names its directory. zine-guest-test's parts c, d
 and m fetch freely licensed Aminet programs into a cache (`tools/aminet-fetch.sh`, `ZENIX_AMINET_CACHE`); part e builds
 OpenMUI from its own repository with the AmigaOS cross compiler into a cache (`tools/openmui-build.sh`:
-`ZENIX_OPENMUI_REPO` a git URL or a local clone, `ZENIX_AMIGAOS_CROSS` the compiler's prefix, `ZENIX_OPENMUI_CACHE`);
-without them those parts say SKIP. A single test
+`ZENIX_OPENMUI_REPO` a git URL or a local clone, `ZENIX_AMIGAOS_CROSS` the compiler's prefix, `ZENIX_OPENMUI_CACHE`),
+as parts g and h do (part h also fetches ToDo and MUIMine); without them those parts say SKIP. The same script makes
+the optional package `openmui` in every `$BUILD/pkg/list` (the release's packages): without the compiler or OpenMUI's
+source the build says on one line that it is left out, and `ZENIX_OPENMUI=0` leaves it out on purpose. A single test
 beside others: `ZENIX_SERIAL=/tmp/NAME ZENIX_BUILD=/tmp/NAME-build ZENIX_OUT=/tmp/NAME-out tools/users-test.sh` (its own
 serial port, a copy of `build/` and an output folder; without `ZENIX_BUILD` it uses `build/` of the tree, which only
 one test at a time may do). `make run` boots a window for a person, never for a test.

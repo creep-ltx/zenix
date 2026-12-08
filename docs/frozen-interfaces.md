@@ -689,3 +689,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `muimaster.library` in the prefix is used before OpenMUI's; OpenMUI's class files are `Libs/OpenMUI/NAME.mui` there
   (OpenMUI's own layout, which it opens as `LIBS:OpenMUI/NAME.mui`). An `assigns` line for `LIBS:` replaces both
   folders, as 12.4's rule says for every assign.
+- **D57 step (e) part 2 (branch d57-stepf, 2026-12-08; docs/d57-zine-guest.md 17.8):** the optional package `openmui`
+  (zpkg's name; not in the base group, never on an image's database unless installed): `/lib/zine/openmui/Libs/
+  muimaster.library`, `/lib/zine/openmui/Libs/OpenMUI/*.mui` and its licence `/usr/share/licenses/openmui` (and
+  `openmui-legal`), depending on `zine`. The guest prefix's built-in assign `CLIPS:` (T:'s folder `Clipboards`, as
+  AmigaOS's `RAM:Clipboards`): clipboard.device's unit N is the file `CLIPS:N` (0-255, the clip's IFF bytes as written).

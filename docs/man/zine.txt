@@ -250,7 +250,9 @@ DESCRIPTION
     "zine -t" in its line.
 
     MUI programs (step (e)) run with OpenMUI, the open MUI work-alike,
-    a package of its own installed in /lib/zine/openmui: LIBS: is two
+    a package of its own (zpkg -S openmui) installed in
+    /lib/zine/openmui; without it zine says which package a program
+    opening muimaster.library is missing. LIBS: is two
     folders, the prefix's SYS/Libs first, then /lib/zine/openmui/Libs
     (muimaster.library and its OpenMUI/*.mui class files). A user's own
     muimaster.library (MUI 3.8, never shipped with Zenix) put into the
@@ -262,8 +264,23 @@ DESCRIPTION
     and so replaces OpenMUI for that prefix. BOOPSI (intuition's object
     classes: rootclass, imageclass, frameiclass, sysiclass, gadgetclass,
     buttongclass, propgclass, strgclass, groupgclass, icclass,
-    modelclass and the others), commodities.library and iffparse.library
-    are loaded from /lib/zine/libs only when a program first uses them.
+    modelclass, pointerclass and the others), commodities.library,
+    iffparse.library (with entry and exit handlers, collections and the
+    clipboard), workbench.library, datatypes.library (ILBM pictures),
+    rexxsyslib.library (argstrings and messages; there is no ARexx)
+    and clipboard.device are loaded from /lib/zine/libs only when a
+    program first uses them. An iconified program (MUI's iconify)
+    leaves a small icon window at the desktop's lower edge: a
+    double-click on it brings the program back. The clipboard's units
+    are the files CLIPS:0 to CLIPS:255 (CLIPS: is T:'s Clipboards
+    folder), shared by the user's guests and gone at the restart.
+
+    Copying your own MUI 3.8 into the prefix by hand: its
+    muimaster.library into SYS/Libs, its classes into a folder named by
+    a "MUI: FOLDER" line in the prefix's assigns file, its key file
+    where MUI looks for it. The libraries MUI 3.8 opens beyond OpenMUI
+    (workbench, iffparse with the clipboard, datatypes, rexxsyslib) are
+    there; Zenix's tests never use MUI 3.8.
 
 OPTIONS
     -g, --guest   run PROGRAM as a guest (guest mode above)
@@ -311,6 +328,7 @@ FILES
                                the libraries loaded on demand
     /lib/zine/openmui/Libs     OpenMUI (its own package), the second
                                folder of LIBS:
+    /tmp/zine-UID/Clipboards   CLIPS:, the clipboard's units
 
 SEE ALSO
     free(1), zdesk(1), unlha(1)
