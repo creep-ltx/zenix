@@ -30,9 +30,9 @@
 #     first; true-size pictures
 #  f  the 68060 with its FPU (memory protection on): two gfpu guests at once keep their own FP0 and FP7 across each
 #     other's switches (K3); ggad's start checks (the math libraries on the FPU, utility, timer.device)
-# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [m] [f]   (default: all seven). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f]   (default: all nine). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
-PARTS="${*:-a b c d e m f}"
+PARTS="${*:-a b c d e g h m f}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -60,11 +60,38 @@ case " $PARTS " in *" e "*|*" m "*)
     # MUImem 1.1 (Roland Fulde): "MUImem is Freeware" (its readme; docs/d57-zine-guest.md 16.13)
     aminet util/wb/MUImem.lha d453d47e7030db3c9289da08c15982135a465d6d05ab9eced6d212949db874dc muimem || { PARTS=${PARTS/e/}; NOMUI=1; } ;;
 esac
+# parts g and h (17.10): OpenMUI's examples and programs (as part e), our gmui built against its headers, the Aminet MUI
+# programs (ToDo: public domain; MUIMine: freeware, redistributable unmodified; docs/d57-zine-guest.md 17.9)
+case " $PARTS " in *" g "*|*" h "*|*" m "*)
+    { tools/openmui-build.sh "$B/zinetests/aminet/openmui" &&
+        tools/openmui-build.sh --prog tools/tests/zine/gmui.c "$B/zinetests/aminet/gmui/gmui"; } ||
+        { echo "SKIP g h: OpenMUI could not be built"; PARTS=${PARTS/g/}; PARTS=${PARTS/h/}; NOGMUI=1; } ;;
+esac
+case " $PARTS " in *" h "*)
+    aminet util/misc/ToDo.lha c5133384ca7fde5be8f0465a9163fa9b6fb1c307358b7fb7f665a7368b33f697 todo &&
+        aminet game/think/MUIMine.lha 7a1d488fefd1316a86a0e84cfc704474f153df2ee623477e3de0f83737d6990e muimine &&
+        cp -r "$B/zinetests/aminet/muimine/MUIMineInstall/images" "$B/zinetests/aminet/muimine/MUIMineInstall/progfiles/" &&
+        for i in MineFieldImage.MWB:def_MineFieldImage FaceButtonImage.MWB:def_FaceButtonImage DigitsImage.7seg.MWB:def_DigitsImage; do
+            cp "$B/zinetests/aminet/muimine/MUIMineInstall/progfiles/images/${i%%:*}" \
+                "$B/zinetests/aminet/muimine/MUIMineInstall/progfiles/images/${i#*:}" || exit 1   # (its Install.readme's step 5)
+        done ||
+        { PARTS=${PARTS/h/}; } ;;
+esac
 case " $PARTS " in *" d "*|*" m "*)
     AC=${ZENIX_AMINET_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zenix-aminet}
     mkdir -p "$B/zinetests/aminet/arc" &&
         cp "$AC/vclock-1.9a.lha" "$AC/Lister.lha" "$AC/Calci.lha" "$B/zinetests/aminet/arc/" &&
         python3 -I tools/zine-arcs.py "$B/zinetests/aminet/arc" || { echo "FAIL d: the archives could not be put on the disk"; exit 1; } ;;
+esac
+# part g (17.2): the package openmui as zpkg -U takes it (a package bundle of this build's pkg/openmui, signed with the
+# TEST key, which a test build trusts), on the test disk's /tests/aminet/pkg
+case " $PARTS " in *" g "*)
+    make -s -j8 BUILD="$B" "$B/pkg/list" >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; tail -15 "$OUT/build.log"; exit 1; }
+    grep -qw openmui "$B/pkg/list" || { echo "FAIL g: the build's packages have no openmui ($(grep -a 'openmui' "$OUT/build.log"))"; exit 1; }
+    mkdir -p "$B/zinetests/aminet/pkg" && python3 tools/zsign.py testkey >/dev/null &&
+        python3 tools/mkzup.py bundle "$B/zinetests/aminet/pkg/openmui.zup" --no-kernel "$B/pkg" openmui >/dev/null &&
+        python3 tools/zsign.py sign --key build/sign-test/zenix-test.key "$B/zinetests/aminet/pkg/openmui.zup" >/dev/null ||
+        { echo "FAIL g: the openmui package bundle"; exit 1; } ;;
 esac
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
@@ -142,6 +169,7 @@ typed() { local s=$1 out="" c k i
             [A-Z]) k=$(python3 -c "print('%02x' % {'q':16,'w':17,'e':18,'r':19,'t':20,'y':21,'u':22,'i':23,'o':24,'p':25,'a':32,'s':33,'d':34,'f':35,'g':36,'h':37,'j':38,'k':39,'l':40,'z':49,'x':50,'c':51,'v':52,'b':53,'n':54,'m':55}['${c,,}'])")
                    out="$out 60 $k $(printf %02x $((0x$k | 0x80))) e0";;
             :) out="$out 60 39 b9 e0";; /) out="$out 60 07 87 e0";; .) out="$out 39 b9";; -) out="$out 3a ba";;
+            [1-9]) out="$out 0$c $(printf %02x $((0x0$c | 0x80)))";; 0) out="$out 0a 8a";;
         esac
     done
     [ "${2-}" = -r ] && out="$out 44 c4"
@@ -300,6 +328,13 @@ m_e() {    # part m: gboopsi's checks and HelloZune (OpenMUI) under protection, 
     at 272 113; zf '^rc=' /tmp/hz.log 1 23
     echo 'send grep -v "post\|event" /tmp/hz.log; echo hz-$((40+24))\r'
     echo 'wait hz-64 30'
+    # gmui (17.12 finding 5): its border scrollers and the class files loaded while it runs, under protection
+    echo 'send sh /tmp/zg gm -g /tests/aminet/gmui/gmui &\r'
+    zf 'window [0-9]* shown\|^rc=' /tmp/gm.log 1 25
+    at 210 64; zf 'gmui: page 1\|^rc=' /tmp/gm.log 1 26
+    at 295 48; zf '^rc=' /tmp/gm.log 1 27
+    echo 'send grep -v post /tmp/gm.log | grep -v event; echo gm-$((40+28))\r'
+    echo 'wait gm-68 30'
 }
 m_c() {    # part m: VClock (its GZZ window and Area fills under protection) and ggfx
     echo 'send sh /tmp/zg vc -g /tests/aminet/vclock/vClock/vClock -x 16 -y 40 -w 300 -h 60 &\r'
@@ -440,6 +475,11 @@ mui_e() {
     at 215 100; zf 'gboopsi: up 3 ' /tmp/gb.log 1 6
     at 76 136; typed cd -r; zf 'gboopsi: string' /tmp/gb.log 1 7
     echo 'shot gboopsi2'
+    # 17.7: its own active gadget (250,90 20x20) ends at a press on the button with GMR_REUSE, and the button gets the
+    # press; Tab in it (GMR_NEXTACTIVE) activates the next gadget with GFLG_TABCYCLE (280,90), and from there back
+    at 260 100; at 90 97; zf 'gboopsi: up 1 ' /tmp/gb.log 2 71
+    at 260 100; key 42 c2; zf 'gboopsi: activated 6' /tmp/gb.log 1 72
+    key 42 c2; zf 'gboopsi: activated 5' /tmp/gb.log 1 73
     at 45 35;  zf '^rc=' /tmp/gb.log 1 8
     echo 'send grep -v "post\|event" /tmp/gb.log; echo gb-$((40+9))\r'
     echo 'wait gb-49 30'
@@ -483,6 +523,121 @@ mui_e() {
     # a user's own muimaster.library in the prefix is found before OpenMUI's (gfakemui: version 1, its Open refuses)
     echo 'send cp /tests/zine/gfakemui /.zine/default/SYS/Libs/muimaster.library; sh /tmp/zg fk -g /tests/aminet/openmui/Examples/HelloZune; rm /.zine/default/SYS/Libs/muimaster.library; grep --color=never loaded /tmp/fk.log; echo fk-$((40+30))\r'
     echo 'wait fk-70 120'
+}
+
+# part g (17.10): the package installed by zpkg, HelloZune from it, gmui's pages, lists, border scrollers, strings,
+# iconify; the regions; two MUI guests at once
+mui_g() {
+    deskup | sed 's/send zdesk -v/send ZINE_GDEBUG=1 zdesk -v/'
+    zwsetup
+    cwsetup
+    # ZINE_GDEBUG=quiet: the guest's own lines without every event (a log that grows by each event makes every wait
+    # on it slow at stock speed)
+    echo "send echo 'n=\$1; shift; ZINE_GDEBUG=quiet zine \"\$@\" > /tmp/\$n.log 2>&1; echo rc=\$? >> /tmp/\$n.log' > /tmp/zq\\r"
+    echo 'send zpkg -U /tests/aminet/pkg/openmui.zup; echo zu-rc=$?-$((40+1))\r'
+    echo 'wait -41 300'
+    echo 'send zpkg -Q openmui; ls /lib/zine/openmui/Libs/OpenMUI | wc -l; echo zq-$((40+2))\r'
+    echo 'wait zq-42 60'
+    echo 'send sh /tmp/zq hz -g /tests/aminet/openmui/Examples/HelloZune &\r'
+    zf 'window [0-9]* shown\|^rc=' /tmp/hz.log 1 3
+    echo 'shot hzpkg'
+    key 45 c5; zf '^rc=' /tmp/hz.log 1 4
+    echo 'send grep -v "post\|event" /tmp/hz.log; echo hz-$((40+5))\r'
+    echo 'wait hz-45 30'
+    # gmui (17.3) at 40,30 (346 x 170), its objects where it says MUI put them ("gmui: box", the window's coordinates;
+    # the true-size pictures stretch the lines a little, so places are taken from those lines, not from a picture):
+    # Iconify (100,48) and Quit (295,50) on top, the register's tabs at y 64 (List 100, Virtual 210, Strings 310), the
+    # list's lines from y 80 (8 a line), the strings at y 84 and 101, the bottom border scroller's right arrow 357,195. Free
+    # memory before it, with it, and with HelloZune beside it (two MUI guests, 17.4)
+    echo 'send free; echo mem-g0-$((40+5))\r'
+    echo 'wait mem-g0-45 30'
+    echo 'send sh /tmp/zq gm -g /tests/aminet/gmui/gmui &\r'
+    zf 'window [0-9]* shown\|^rc=' /tmp/gm.log 1 6
+    echo 'send sleep 2; free; echo mem-g1-$((40+7))\r'
+    echo 'wait mem-g1-47 30'
+    echo 'shot gmui'
+    echo 'send sh /tmp/zq h2 -g /tests/aminet/openmui/Examples/HelloZune &\r'
+    zf 'window [0-9]* shown\|^rc=' /tmp/h2.log 1 8
+    echo 'send sleep 2; free; ps; echo mem-g2-$((40+9))\r'
+    echo 'wait mem-g2-49 30'
+    echo 'shot twomui'
+    at 272 113; zf '^rc=' /tmp/h2.log 1 10       # (its close gadget, HelloZune at 268,108 over gmui: Esc would go to
+                                                 # whichever window has the focus)
+    echo 'send cat /tmp/h2.log; echo h2-$((40+29))\r'
+    echo 'wait h2-69 30'
+    at 80 122; zf 'gmui: active' /tmp/gm.log 1 11
+    key 4d cd 4d cd 4d cd; zf 'gmui: active' /tmp/gm.log 4 13      # (the cursor keys move the active line)
+    echo 'shot gmuilist'
+    at 210 64; zf 'gmui: page 1' /tmp/gm.log 1 14
+    at 357 195 "0,0,1 0,0,0 0,0,1 0,0,0"; zf 'gmui: left [1-9]' /tmp/gm.log 1 15
+    echo 'shot gmuivirt'
+    at 310 64; zf 'gmui: page 2' /tmp/gm.log 1 17
+    echo 'shot gmuistr'
+    at 200 84; typed abc -r; zf 'gmui: string1' /tmp/gm.log 1 18
+    at 200 101; zf 'gmui: focus 2' /tmp/gm.log 1 19
+    typed 1a2 -r; zf 'gmui: string2' /tmp/gm.log 1 20
+    echo 'shot gmuityped'
+    # iconified by its button: the AppIcon window at the desktop's lower left (workbench.library), a double-click on it
+    # brings gmui back
+    at 100 48; zf 'gmui: iconified 1' /tmp/gm.log 1 21
+    echo 'send sleep 2; echo ic-$((40+22))\r'; echo 'wait ic-62 30'
+    echo 'shot appicon'
+    at 54 240 "0,0,1 0,0,0 0,0,1 0,0,0"; zf 'gmui: iconified 0' /tmp/gm.log 1 23
+    zf 'window [0-9]* shown' /tmp/gm.log 2 24
+    echo 'shot uniconified'
+    at 295 50; zf '^rc=' /tmp/gm.log 1 25
+    echo 'send grep -v "post\|event" /tmp/gm.log; echo gm-$((40+26))\r'
+    echo 'wait gm-66 30'
+}
+
+# part h (17.10): OpenMUI's preferences editor and PSI, ToDo and MUIMine from Aminet, gmui38's checks of what MUI 3.8
+# would open (iffparse's handlers, the clipboard read by a second guest, datatypes, rexxsyslib, pointerclass)
+mui_h() {
+    deskup | sed 's/send zdesk -v/send ZINE_GDEBUG=1 zdesk -v/'
+    zwsetup
+    cwsetup
+    # ZINE_GDEBUG=quiet: the guest's own lines without every event (a log that grows by each event makes every wait
+    # on it slow at stock speed)
+    echo "send echo 'n=\$1; shift; ZINE_GDEBUG=quiet zine \"\$@\" > /tmp/\$n.log 2>&1; echo rc=\$? >> /tmp/\$n.log' > /tmp/zq\\r"
+    echo 'send mkdir -p /lib/zine/openmui; cp -r /tests/aminet/openmui/Libs /lib/zine/openmui/; echo om-$((40+1))\r'
+    echo 'wait om-41 60'
+    echo 'send sh /tmp/zq g38 -g /tests/zine/gmui38; sh /tmp/zq g38r -g /tests/zine/gmui38 read; cat /tmp/g38.log /tmp/g38r.log; echo g38-$((40+2))\r'
+    echo 'wait g38-42 180'
+    local n=3 p
+    for p in OpenMUI-Prefs; do      # (PSI, its screen inspector, needs muiscreen.library: not in the package)
+        echo "send sh /tmp/zq $p -g /tests/aminet/openmui/Examples/$p &\\r"
+        zf 'window [0-9]* shown\|^rc=' /tmp/$p.log 1 $n
+        echo "send sleep 3; echo w-\$((40+$((n + 1))))\\r"
+        echo "wait w-$((40 + n + 1)) 30"
+        echo "shot $p"
+        key 45 c5; zf '^rc=' /tmp/$p.log 1 $((n + 2))
+        echo "send grep -v post /tmp/$p.log | grep -v event; echo $p-\$((40+$((n + 3))))\\r"
+        echo "wait $p-$((40 + n + 3)) 30"
+        n=$((n + 4))
+    done
+    echo 'send sh /tmp/zq td -g /tests/aminet/todo/ToDo/ToDo &\r'
+    zf 'window [0-9]* shown\|^rc=' /tmp/td.log 1 11
+    echo 'send sleep 3; echo td-$((40+12))\r'
+    echo 'wait td-52 30'
+    echo 'shot todo'
+    # ToDo at 163,49 (313 x 158): its string at 300,166, the add button 447,166, its tabs at y 71 (Done 390)
+    at 300 166; typed buymilk -r; at 447 166
+    echo 'send sleep 3; echo ta-$((40+19))\r'; echo 'wait ta-59 30'
+    echo 'shot todoadded'
+    at 390 71
+    echo 'send sleep 2; echo ta-$((40+20))\r'; echo 'wait ta-60 30'
+    echo 'shot tododone'
+    key 67 10 90 e7; zf '^rc=' /tmp/td.log 1 13
+    echo 'send grep -v post /tmp/td.log | grep -v event; cat /tests/aminet/todo/ToDo/ToDo.db; echo td-$((40+14))\r'
+    echo 'wait td-54 30'
+    echo 'send sh /tmp/zq mi -g /tests/aminet/muimine/MUIMineInstall/progfiles/MUIMine &\r'
+    zf 'window [0-9]* shown\|^rc=' /tmp/mi.log 1 15
+    echo 'send sleep 3; echo mi-$((40+16))\r'
+    echo 'wait mi-56 30'
+    echo 'shot muimine'
+    key 45 c5; zf '^rc=' /tmp/mi.log 1 17
+    echo 'send grep -v post /tmp/mi.log | grep -v event; echo mi-$((40+18))\r'
+    echo 'wait mi-58 30'
 }
 
 run() {    # $1 the part, $2 the config, $3 the script, $4 FS-UAE's settings
@@ -588,7 +743,7 @@ e_checks() {    # $1 the part
     check "$1: BOOPSI loaded only when a program calls it (ghello: never)" $?
     has 'zine: gboopsi: boopsi.library 40.1 loaded from /lib/zine/libs/boopsi.library'
     check "$1: boopsi.library loaded on demand at gboopsi's first BOOPSI call" $?
-    for t in rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets frameiclass sysiclass gadgetmethod drawn freed; do
+    for t in setfunction rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets frameiclass sysiclass gadgetmethod drawn freed; do
         has "^gboopsi: $t ok\$"; check "$1: gboopsi $t" $?
     done
     has '^gboopsi: update 1 ' && has '^gboopsi: up 1 1$'
@@ -597,6 +752,10 @@ e_checks() {    # $1 the part
     check "$1: propgclass dragged: PGA_Top notified with IEQUALIFIER_REPEAT while moving, GADGETUP with the top" $?
     has '^gboopsi: up 3 77$'; check "$1: a gadget class of its own (gadgetclass): GM_GOACTIVE's GMR_VERIFY, its code" $?
     has '^gboopsi: string abcd$'; check "$1: strgclass: a click in it, typed text, Return (STRINGA_TextVal)" $?
+    [ "$(grep -ac '^gboopsi: up 1 1$' "$L")" = 2 ]
+    check "$1: a gadget ending with GMR_REUSE at a press outside it: the press given on (the button under it)" $?
+    has '^gboopsi: activated 6$' && has '^gboopsi: activated 5$'
+    check "$1: GMR_NEXTACTIVE: the next gadget with GFLG_TABCYCLE activated (GM_GOACTIVE without an event), wrapping" $?
     has '^gboopsi: end$'; check "$1: gboopsi closed, its gadgets and class freed" $?
     has 'zine: HelloZune: muimaster.library [0-9.]* loaded from /lib/zine/openmui/Libs/muimaster.library' &&
         has 'zine: HelloZune: window [0-9]* shown'
@@ -610,6 +769,46 @@ e_checks() {    # $1 the part
     check "$1: MUImem (Aminet, freeware) shown with OpenMUI, closed by Esc (status 0)" $?
     has 'zine: HelloZune: muimaster.library 1.0 loaded from /.zine/default/SYS/Libs/muimaster.library'
     check "$1: a user's muimaster.library in the prefix's SYS:Libs is chosen before OpenMUI's" $?
+}
+
+g_checks() {    # $1 the part
+    has '^zu-rc=0-41'; check "$1: the package openmui installed by zpkg -U (signed with the build's key)" $?
+    has 'zine: HelloZune: muimaster.library [0-9.]* loaded from /lib/zine/openmui/Libs/muimaster.library' &&
+        has 'zine: HelloZune: window [0-9]* shown' && grep -a -B4 '^hz-45' "$L" | grep -aq '^rc=0'
+    check "$1: HelloZune with OpenMUI from the package: shown, closed by Esc (status 0)" $?
+    has '^gmui: open 1$' && has 'zine: gmui: window [0-9]* shown'; check "$1: gmui's window shown (Register, Listview, Scrollgroup with the window's border scrollers)" $?
+    [ "$(grep -ac 'zine: HelloZune: window [0-9]* shown' "$L")" -ge 2 ] && grep -a -B3 '^h2-69' "$L" | grep -aq '^rc=0'
+    check "$1: a second MUI guest (HelloZune) beside gmui, closed by its close gadget" $?
+    has '^gmui: active [0-9]' && [ "$(grep -ac '^gmui: active [0-9]' "$L")" -ge 4 ]
+    check "$1: a click on a list's line (MUIA_List_Active), the cursor keys moving it on" $?
+    has '^gmui: page 1$' && has '^gmui: page 2$'; check "$1: the register's pages chosen by their tabs" $?
+    has '^gmui: left [1-9]'; check "$1: the virtual group scrolled by the window's bottom border scroller" $?
+    has '^gmui: string1 abc$'; check "$1: a string gadget: clicked, typed, Return (MUIA_String_Acknowledge)" $?
+    has '^gmui: focus 2$' && has '^gmui: string2 12$'
+    check "$1: a digits-only string (MUIA_String_Accept) refusing a letter" $?
+    has '^gmui: iconified 1$' && has '^gmui: iconified 0$' && has 'zine: gmui: workbench.library [0-9.]* loaded'
+    check "$1: iconified (workbench.library's AppIcon window), a double-click on it brings the window back" $?
+    grep -a -B6 '^gm-66' "$L" | grep -aq '^rc=0' && has '^gmui: quit 1$' && has '^gmui: end 0$'
+    check "$1: gmui ended by its Quit button (status 0)" $?
+    has 'zine: gmui: regions: at most [0-9]* of 15'; check "$1: the regions gmui held (ZINE_GDEBUG)" $?
+}
+
+h_checks() {    # $1 the part
+    for c in handlers return2client clipboard datatypes dtlayout dtunknown rexxsyslib pointerclass; do
+        has "^gmui38: $c ok\$"; check "$1: gmui38 $c" $?
+    done
+    has '^gmui38: clip zenix clip$'; check "$1: the clipboard written by one guest read by another (CLIPS:0)" $?
+    for p in OpenMUI-Prefs; do
+        has "zine: $p: window [0-9]* shown" && grep -a -B12 "^$p-" "$L" | grep -aq '^rc=0'
+        check "$1: OpenMUI's $p shown, closed by Esc (status 0)" $?
+    done
+    has 'zine: ToDo: window [0-9]* shown' && grep -a -B12 '^td-54' "$L" | grep -aq '^rc=0'
+    check "$1: ToDo (Aminet, public domain) shown, ended by its menu's Quit (Amiga+Q)" $?
+    grep -a -B12 '^td-54' "$L" | grep -aqi 'buymilk'
+    check "$1: ToDo: a task typed into its string gadget and added (its list, its file PROGDIR:ToDo.db)" $?
+    has 'zine: MUIMine: window [0-9]* shown' && grep -a -B12 '^mi-58' "$L" | grep -aq '^rc=0'
+    has 'zine: MUIMine: datatypes.library [0-9.]* loaded'
+    check "$1: MUIMine (Aminet, freeware) starts (its images through datatypes.library), closed by Esc (its own requester: its mine field window does not open yet, docs/d57-zine-guest.md 17.14)" $?
 }
 
 ggad_checks() {    # $1 the part
@@ -714,12 +913,14 @@ EOS
             echo "SKIP m: VClock and ggfx (the Aminet programs could not be fetched)"
         fi
         if [ -z "${NOMUI-}" ]; then
-            for t in rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets; do
+            for t in setfunction rootclass freeclass icclass modelclass disposed unknown tags iffparse matchix calls gadgets; do
                 has "^gboopsi: $t ok\$"; check "m: gboopsi $t (protection on)" $?
             done
             has '^mb-rc=0-60'; check "m: gboopsi's checks end (status 0)" $?
             has 'zine: HelloZune: window [0-9]* shown' && grep -a -B3 '^hz-64' "$L" | grep -aq '^rc=0'
             check "m: HelloZune (OpenMUI) under memory protection, closed by its close gadget" $?
+            has '^gmui: page 1$' && grep -a -B12 '^gm-68' "$L" | grep -aq '^rc=0'
+            check "m: gmui (its register, the window's border scrollers) under memory protection, ended by Quit" $?
         else
             echo "SKIP m: gboopsi and HelloZune (OpenMUI could not be built)"
         fi
@@ -785,6 +986,28 @@ EOS
         check "e: HelloZune's MUI button drawn pressed while held, as before when let go" $?
         for s in gboopsi gboopsi2 hz hzpress Notify HGroup VGroup muimem; do       # true-size pictures for the partner
             dt truesize "$S-$s.png" "$OUT/geome" "$OUT/e/true-$s.png" >/dev/null
+        done
+        grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
+        ;;
+    g)
+        mui_g > "$OUT/g.txt"
+        SHOT_LIMIT=2400 RUN_LIMIT=2700 run g fsuae/a1200-020-fast.fs-uae "$OUT/g.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
+        g_checks g
+        python3 tools/colour-test.py columns "$OUT/g/d-columns.png" > "$OUT/geomg"
+        for s in hzpkg gmui twomui gmuilist gmuivirt gmuistr gmuityped appicon uniconified; do
+            [ -f "$OUT/g/d-$s.png" ] || { echo "FAIL g: no screenshot $s"; pass=0; continue; }
+            python3 tools/dpy-test.py truesize "$OUT/g/d-$s.png" "$OUT/geomg" "$OUT/g/true-$s.png" >/dev/null
+        done
+        grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
+        ;;
+    h)
+        mui_h > "$OUT/h.txt"
+        SHOT_LIMIT=1500 RUN_LIMIT=1800 run h fsuae/a1200-020-fast.fs-uae "$OUT/h.txt" "warp_mode=0${ZGUEST_SET:+;$ZGUEST_SET}"
+        h_checks h
+        python3 tools/colour-test.py columns "$OUT/h/d-columns.png" > "$OUT/geomh"
+        for s in OpenMUI-Prefs todo todoadded tododone muimine; do
+            [ -f "$OUT/h/d-$s.png" ] || { echo "FAIL h: no screenshot $s"; pass=0; continue; }
+            python3 tools/dpy-test.py truesize "$OUT/h/d-$s.png" "$OUT/geomh" "$OUT/h/true-$s.png" >/dev/null
         done
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -12
         ;;

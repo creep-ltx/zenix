@@ -135,6 +135,39 @@ static u32 cg_disp(u8 *cl, u8 *o, u32 *msg)
     }
 }
 
+/* 17.7: a gadget class that stays active: a press outside it ends it with GMR_REUSE (the press is then the window's:
+ * the button under it gets it), Tab with GMR_NEXTACTIVE (the next gadget with GFLG_TABCYCLE is activated: GM_GOACTIVE
+ * without an event, said as "activated ID") */
+#define GA_TabCycle 0x80030024u
+static u32 cg2_disp(u8 *cl, u8 *o, u32 *msg)
+{
+    switch (msg[0]) {
+    case GM_RENDER: {
+        u8 *rp = (u8 *)msg[2];
+        C(Gfx, -342, _r[A1] = (u32)rp, _r[D0] = 2);
+        C(Gfx, -306, _r[A1] = (u32)rp, _r[D0] = *(u16 *)(o + 4), _r[D1] = *(u16 *)(o + 6),
+          _r[D2] = *(u16 *)(o + 4) + *(u16 *)(o + 8) - 1u, _r[D3] = *(u16 *)(o + 6) + *(u16 *)(o + 10) - 1u);
+        return 1;
+    }
+    case GM_GOACTIVE:
+        if (!msg[2])
+            pr("gboopsi: activated %ld\n", *(u16 *)(o + 38), 0, 0, 0);
+        return 0;                       /* GMR_MEACTIVE */
+    case GM_HANDLEINPUT: {
+        u8 *ie = (u8 *)msg[2];
+        s16 mx = (s16)(msg[4] >> 16), my = (s16)msg[4];
+        if (ie[4] == 2 && *(u16 *)(ie + 6) == 0x68 &&            /* IECLASS_RAWMOUSE, SELECTDOWN outside */
+            (mx < 0 || my < 0 || mx >= *(s16 *)(o + 8) || my >= *(s16 *)(o + 10)))
+            return 4;                   /* GMR_REUSE */
+        if (ie[4] == 1 && *(u16 *)(ie + 6) == 0x42)               /* IECLASS_RAWKEY, Tab */
+            return 0x10 | 2;            /* GMR_NEXTACTIVE | GMR_NOREUSE */
+        return 0;
+    }
+    default:
+        return dosuper(cl, o, msg);
+    }
+}
+
 static void check_classes(void)
 {
     u8 *cl = make_class(0, "rootclass", 0, 4), *sub = cl ? make_class(0, 0, cl, 8) : 0;
@@ -299,6 +332,20 @@ static void check_calls(void)
     ok("calls", bmok && pen >= 0 && ex == -1 && pk && cd > 0 && same == 0 && gp && pn[0], (u32)(bmok << 4 | (pen >= 0) << 3 | (ex == -1) << 2 | pk << 1 | (cd > 0)), (u32)same);
 }
 
+/* SetFunction on a BOOPSI slot before its first call (17.7): the answer must be the real vector (boopsi.library loaded
+ * first), so a program's patch can call it or put it back; the patch answers 1234 */
+__asm__(".globl gb_patch\ngb_patch: move.l #1234,%d0\n rts");
+extern void gb_patch(void);
+static void check_setfunction(void)
+{
+    u32 old = C(Sys, -420, _r[A1] = (u32)Int, _r[A0] = (u32)-654, _r[D0] = (u32)gb_patch);
+    u32 v = C(Int, -654, _r[D0] = 1, _r[A0] = 0, _r[A1] = 0);
+    u32 back = C(Sys, -420, _r[A1] = (u32)Int, _r[A0] = (u32)-654, _r[D0] = old);
+    u32 slot = (u32)Int - 654;
+    ok("setfunction", v == 1234 && back == (u32)gb_patch && old && (old < slot - 6 || old > slot + 6) &&
+       *(u16 *)slot == 0x4EF9, v, old);
+}
+
 int gmain(void)
 {
     __asm__ volatile("move.l 4.w,%0" : "=a"(Sys));
@@ -308,6 +355,7 @@ int gmain(void)
     Util = lib("utility.library");
     const char *args = (const char *)C(Dos, -534);        /* GetArgStr */
     int only = args && args[0] == 'c';
+    check_setfunction();
     check_classes();
     check_tags();
     check_iff();
@@ -328,6 +376,13 @@ int gmain(void)
     u32 sgt[] = { GA_Left, 20, GA_Top, 100, GA_Width, 100, GA_Height, 12, GA_ID, 4, GA_RelVerify, 1, GA_Previous, (u32)cg,
                   STRINGA_TextVal, (u32)"ab", 0 };
     u8 *str = new_obj(0, "strgclass", sgt);
+    u8 *cgc2 = make_class(0, "gadgetclass", 0, 0);
+    if (cgc2)
+        *(u32 *)(cgc2 + 8) = (u32)hook_c, *(u32 *)(cgc2 + 12) = (u32)cg2_disp;
+    u32 c5t[] = { GA_Left, 210, GA_Top, 60, GA_Width, 20, GA_Height, 20, GA_ID, 5, GA_TabCycle, 1, GA_Previous, (u32)str, 0 };
+    u8 *cg5 = cgc2 ? new_obj(cgc2, 0, c5t) : 0;
+    u32 c6t[] = { GA_Left, 240, GA_Top, 60, GA_Width, 20, GA_Height, 20, GA_ID, 6, GA_TabCycle, 1, GA_Previous, (u32)cg5, 0 };
+    u8 *cg6 = cgc2 ? new_obj(cgc2, 0, c6t) : 0;
     ok("gadgets", but && prop && cg && str && *(u32 *)but == (u32)prop && *(u16 *)(prop + 16) == 5, (u32)but, (u32)prop);
     if (only)
         return 0;
@@ -380,8 +435,8 @@ int gmain(void)
     }
     C(Int, -444, _r[A0] = (u32)w, _r[A1] = (u32)but, _r[D0] = (u32)-1);        /* RemoveGList */
     C(Int, -72, _r[A0] = (u32)w);                                              /* CloseWindow */
-    dispose(but), dispose(prop), dispose(cg), dispose(str), dispose(frame);
-    ok("freed", free_class(cgc), 0, 0);
+    dispose(but), dispose(prop), dispose(cg), dispose(str), dispose(frame), dispose(cg5), dispose(cg6);
+    ok("freed", free_class(cgc) && free_class(cgc2), 0, 0);
     pr("gboopsi: end\n", 0, 0, 0, 0);
     return 0;
 }
