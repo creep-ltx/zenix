@@ -51,6 +51,7 @@
     CF  zb_frame_e, zb_frame, 3, %a0, %a2, %a1
     CF  zb_sysi_e, zb_sysi, 3, %a0, %a2, %a1
     CF  zb_fillrect_e, zb_fillrect, 3, %a0, %a2, %a1
+    CF  zb_pointer_e, zb_pointer, 3, %a0, %a2, %a1
     CF  zb_itext_e, zb_itext, 3, %a0, %a2, %a1
     CF  zb_gadget_e, zb_gadget, 3, %a0, %a2, %a1
     CF  zb_button_e, zb_button, 3, %a0, %a2, %a1

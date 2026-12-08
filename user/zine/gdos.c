@@ -189,6 +189,12 @@ void gx_dos_init(void)
     snprintf(tdir, sizeof tdir, "%s", q);
     assign("T", q, 0);
     assign("RAM", q, 0);
+    if (strcmp(q, "/nonexistent")) {    /* CLIPS: clipboard.device's units (17.6), RAM:Clipboards as on AmigaOS */
+        char c[PMAX];
+        snprintf(c, sizeof c, "%s/Clipboards", q);
+        sys_mkdir(c);
+        assign("CLIPS", c, 0);
+    }
     read_assigns();
     G.in_fh = gx_fh_new(0, 0);
     G.out_fh = gx_fh_new(1, 0);
@@ -443,6 +449,66 @@ u32 g_Lock(const char *name, s32 mode)
         return 0;
     }
     return lock_new(p, mode);
+}
+
+/* GetDeviceProc(name d1, dp d2) (-642, 17.3): a DevProc (dvp_Port, dvp_Lock, dvp_Flags, dvp_DevNode; then ours: the
+ * folder's index) for NAME's device; given the previous one (freed here), the next folder of a multi-folder assign,
+ * as programs walk LIBS: (OpenMUI's preferences editor). dvp_Port is the process's own port (no packets in guest
+ * mode), dvp_Lock a lock on the folder (DVPF_UNLOCK: FreeDeviceProc frees it), DVPF_ASSIGN for an assign's folders */
+#define DVP_SIZE 20
+void g_UnLock(u32 lk);
+void g_FreeDeviceProc(u8 *dp)
+{
+    if (!dp)
+        return;
+    if (P32(dp, 8) & 1)
+        g_UnLock(P32(dp, 4));
+    zx_FreeMem((u32)dp, DVP_SIZE);
+}
+u32 g_GetDeviceProc(const char *name, u8 *dp)
+{
+    u32 idx = dp ? P32(dp, 16) + 1 : 0;
+    g_FreeDeviceProc(dp);
+    const char *c = name ? strchr(name, ':') : 0;
+    u32 n = c ? (u32)(c - name) : 0, lock = 0, flags = 1;
+    int k = -1;
+    for (int i = 0; c && n && i < NASSIGN; i++)
+        if (as[i].name[0] && strlen(as[i].name) == n && ieq(as[i].name, name, n))
+            k = i;
+    if (k >= 0) {                       /* an assign: its next folder that exists */
+        int nd = 0;
+        for (int j = 0; j < 3; j++)
+            nd += as[k].dir[j][0] != 0;
+        for (; idx < 3 && !lock; idx++) {
+            char p[PMAX];
+            struct ustat st;
+            const char *d = as[k].dir[idx];
+            if (!d[0] || (strchr(d, ':') ? gx_path(d, p, sizeof p) : snprintf(p, sizeof p, "%s", d)) < 0 ||
+                sys_stat(p, &st) < 0)
+                continue;
+            lock = lock_new(p, SHARED_LOCK);
+            break;
+        }
+        flags |= nd > 1 ? 2 : 0;
+    } else if (!idx) {                  /* a volume (its root), or a name in the current folder */
+        char v[64];
+        snprintf(v, sizeof v, "%.*s:", (int)(n < 60 ? n : 60), name);
+        lock = g_Lock(c ? v : name, SHARED_LOCK);
+    }
+    if (!lock) {
+        if (k >= 0 || idx)
+            ioerr(232);                 /* ERROR_NO_MORE_ENTRIES: after the last folder */
+        return 0;
+    }
+    u8 *d = (u8 *)gx_alloc(DVP_SIZE, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!d) {
+        g_UnLock(lock);
+        ioerr(ERROR_NO_FREE_STORE);
+        return 0;
+    }
+    P32(d, 0) = (u32)c_FindTask(0) + ZO_Process_pr_MsgPort;
+    P32(d, 4) = lock, P32(d, 8) = flags, P32(d, 16) = idx;
+    return (u32)d;
 }
 
 static void exl_unlock(u32 lk);
@@ -1266,6 +1332,90 @@ u32 g_MatchPatternNoCase(const char *pat, const char *s)
     if (!pat || !s)
         return 0;
     return pm((const u8 *)pat + 1, (const u8 *)pat + 1 + strlen(pat + 1), (const u8 *)s, (const u8 *)s + strlen(s), 1, 0) ? (u32)-1 : 0;
+}
+
+
+/* MatchFirst(pat d1, AnchorPath d2) (-822), MatchNext(ap d1) (-828), MatchEnd(ap d1) (-834) (17.3): the names in one
+ * folder matching the pattern of the path's last part (no recursion into folders: APF_DODIR is not followed), each
+ * in ap_Info, its whole path in ap_Buf when ap_Strlen gives room, the folder's lock in ap_Current's an_Lock (an AChain:
+ * an_Child, an_Parent, an_Lock, an_Info, an_Flags; then ours: the parsed pattern). 0, or the error (ERROR_NO_MORE_ENTRIES
+ * after the last) */
+#define AP_Base 0
+#define AP_Last 4
+#define AP_Strlen 18
+#define AP_Info 20
+#define AP_Buf 280
+#define AN_Lock 8
+#define AN_Info 12
+#define AN_Pat 276                      /* (ours: the parsed pattern, then the folder's name as given) */
+#define AN_SIZE (AN_Pat + 2 * PMAX)
+static s32 match_on(u8 *ap)
+{
+    u8 *an = (u8 *)P32(ap, AP_Base);
+    if (!an) {
+        ioerr(232);
+        return 232;
+    }
+    u32 lk = P32(an, AN_Lock);
+    u8 *fib = an + AN_Info;
+    while (g_ExNext(lk, fib)) {
+        const char *nm = (const char *)fib + ZO_FileInfoBlock_fib_FileName;
+        if (!g_MatchPatternNoCase((const char *)an + AN_Pat, nm))
+            continue;
+        memcpy(ap + AP_Info, fib, ZO_FileInfoBlock_SIZEOF);
+        s32 room = (s16)P16(ap, AP_Strlen);
+        if (room > 0) {
+            const char *d = (const char *)an + AN_Pat + PMAX;
+            snprintf((char *)ap + AP_Buf, (u32)room, "%s%s%s", d, *d && d[strlen(d) - 1] != ':' ? "/" : "", nm);
+        }
+        return 0;
+    }
+    s32 e = (s32)g_IoErr();
+    return e ? e : 232;
+}
+s32 g_MatchFirst(const char *pat, u8 *ap)
+{
+    if (!pat || !ap)
+        return ERROR_OBJECT_NOT_FOUND;
+    u8 *an = (u8 *)gx_alloc(AN_SIZE, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!an) {
+        ioerr(ERROR_NO_FREE_STORE);
+        return ERROR_NO_FREE_STORE;
+    }
+    const char *last = pat;
+    for (const char *q = pat; *q; q++)
+        if (*q == '/' || *q == ':')
+            last = q + 1;
+    char *dir = (char *)an + AN_Pat + PMAX;
+    u32 dn = (u32)(last - pat);
+    if (dn >= PMAX)
+        dn = PMAX - 1;
+    memcpy(dir, pat, dn);
+    dir[dn] = 0;
+    if (dn && dir[dn - 1] == '/' && (dn < 2 || dir[dn - 2] != '/'))
+        dir[dn - 1] = 0;                /* "a/b/#?": the folder a/b ("a//" keeps its "up" slash) */
+    u32 lk = g_Lock(dir, SHARED_LOCK);
+    if (!lk || parse(last, (char *)an + AN_Pat, PMAX) < 0 || !g_Examine(lk, an + AN_Info)) {
+        s32 e = lk ? ERROR_OBJECT_WRONG_TYPE : (s32)g_IoErr();
+        if (lk)
+            g_UnLock(lk);
+        zx_FreeMem((u32)an, AN_SIZE);
+        ioerr((u32)e);
+        return e;
+    }
+    P32(an, AN_Lock) = lk;
+    P32(ap, AP_Base) = P32(ap, AP_Last) = (u32)an;
+    return match_on(ap);
+}
+s32 g_MatchNext(u8 *ap) { return ap ? match_on(ap) : ERROR_OBJECT_NOT_FOUND; }
+void g_MatchEnd(u8 *ap)
+{
+    u8 *an = ap ? (u8 *)P32(ap, AP_Base) : 0;
+    if (!an)
+        return;
+    g_UnLock(P32(an, AN_Lock));
+    zx_FreeMem((u32)an, AN_SIZE);
+    P32(ap, AP_Base) = P32(ap, AP_Last) = 0;
 }
 
 /* ---- ReadArgs and friends (bargs.c, shared with take-over): IoErr and the arguments of the running process ---- */

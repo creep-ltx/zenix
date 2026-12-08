@@ -474,3 +474,27 @@ void g_ScrollRaster(u8 *rp, s32 dx, s32 dy, s32 x0, s32 y0, s32 x1, s32 y1)
     gl_end();
     gx_drew(rp, x0, y0, x1 + 1, y1 + 1);
 }
+
+/* TextFit(rp a1, string a0, strLen d0, textExtent a2, constrainingExtent a3, strDirection d1, constrainingBitWidth d2,
+ * constrainingBitHeight d3) (-696, 17.3): how many characters (from the start, or from the end with strDirection -1)
+ * fit the width (the constraining extent's when one is given) when the font's height fits; their TextExtent */
+u32 g_TextFit(u8 *rp, const char *s, u32 n, u8 *te, const u8 *ce, s32 dir, u32 bw, u32 bh)
+{
+    u8 *tf = rp ? (u8 *)P32(rp, RP_Font) : 0;
+    u32 ys = tf ? P16(tf, 20) : 8, base = tf ? P16(tf, 26) : 6, w = 0, k = 0;
+    if (ce)
+        bw = (u32)((s16)P16(ce, 4) - (s16)P16(ce, 0) + 1), bh = (u32)((s16)P16(ce, 6) - (s16)P16(ce, 2) + 1);
+    if (s && ys <= bh)
+        for (; k < n; k++) {
+            u32 cw = c_TextLength(rp, dir < 0 ? s - k : s + k, 1);
+            if (w + cw > bw)
+                break;
+            w += cw;
+        }
+    if (te) {
+        P16(te, 0) = (u16)w, P16(te, 2) = (u16)(k ? ys : 0);
+        P16(te, 4) = 0, P16(te, 6) = (u16)-(s16)base;
+        P16(te, 8) = (u16)((s16)w - 1), P16(te, 10) = (u16)((s16)ys - (s16)base - 1);
+    }
+    return k;
+}

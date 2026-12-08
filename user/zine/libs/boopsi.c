@@ -978,6 +978,32 @@ static u32 sysi_d(u8 *cl, u8 *o, u32 *msg)
     }
 }
 
+/* pointerclass (17.6): a pointer's picture (POINTERA_BitMap, its hot spot, word width, resolutions) kept for
+ * SetWindowPointerA, which guest mode accepts while the desktop's pointer stays; OM_GET answers the kept values */
+#define POINTERA_BitMap 0x80039001u
+#define POINTERA_YResolution 0x80039006u
+struct ptr { u32 v[6]; };
+static u32 pointer_d(u8 *cl, u8 *o, u32 *msg)
+{
+    switch (msg[0]) {
+    case OM_NEW: {
+        u8 *n = (u8 *)dosuper(cl, o, msg);
+        if (n)
+            for (u32 i = 0; i < 6; i++)
+                ((struct ptr *)INST(cl, n))->v[i] = get_tag(POINTERA_BitMap + i, i == 3 ? 1 : 0, (u32 *)msg[1]);
+        return (u32)n;
+    }
+    case OM_GET:
+        if (msg[1] >= POINTERA_BitMap && msg[1] <= POINTERA_YResolution && msg[2]) {
+            *(u32 *)msg[2] = ((struct ptr *)INST(cl, o))->v[msg[1] - POINTERA_BitMap];
+            return 1;
+        }
+        return dosuper(cl, o, msg);
+    default:
+        return dosuper(cl, o, msg);
+    }
+}
+
 /* fillrectclass: a rectangle in the image's FGPen (IA_APattern a pattern of 2^IA_APatSize lines) */
 struct fillr { u16 *pat; u8 patsize, mode; };
 static u32 fillrect_d(u8 *cl, u8 *o, u32 *msg)
@@ -1822,7 +1848,7 @@ static u32 strg_d(u8 *cl, u8 *o, u32 *msg)
 /* ---- the start: the bases, the public classes ---- */
 extern void zb_root_e(void), zb_ic_e(void), zb_model_e(void), zb_image_e(void), zb_frame_e(void), zb_sysi_e(void),
     zb_fillrect_e(void), zb_itext_e(void), zb_gadget_e(void), zb_button_e(void), zb_frbutton_e(void), zb_prop_e(void),
-    zb_group_e(void), zb_strg_e(void);
+    zb_group_e(void), zb_strg_e(void), zb_pointer_e(void);
 static u8 *mk(const char *id, u8 *super, u32 isize, void (*entry)(void))
 {
     u8 *c = (u8 *)c_MakeClass(id, 0, super, isize, 0);
@@ -1857,6 +1883,7 @@ u32 c_zb_setup(const struct zb_rt *r)
     mk("frbuttonclass", but, 0, zb_frbutton_e);
     mk("propgclass", gad, sizeof(struct prop), zb_prop_e);
     mk("groupgclass", gad, sizeof(struct group), zb_group_e);
+    mk("pointerclass", root, sizeof(struct ptr), zb_pointer_e);
     u8 *last = mk("strgclass", gad, sizeof(struct strg), zb_strg_e);
     return last != 0;
 }
@@ -1876,3 +1903,4 @@ u32 zb_frbutton(u8 *cl, u8 *o, u32 *m) { return frbutton_d(cl, o, m); }
 u32 zb_prop(u8 *cl, u8 *o, u32 *m) { return prop_d(cl, o, m); }
 u32 zb_group(u8 *cl, u8 *o, u32 *m) { return group_d(cl, o, m); }
 u32 zb_strg(u8 *cl, u8 *o, u32 *m) { return strg_d(cl, o, m); }
+u32 zb_pointer(u8 *cl, u8 *o, u32 *m) { return pointer_d(cl, o, m); }

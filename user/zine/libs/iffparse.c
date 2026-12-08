@@ -3,7 +3,8 @@
  * writing IFF files (MUI's settings) on a dos stream or a stream hook of the program's: AllocIFF, FreeIFF, InitIFF,
  * InitIFFasDOS, OpenIFF, CloseIFF, ParseIFF (SCAN, STEP, RAWSTEP), StopChunk(s), PropChunk(s), FindProp, StopOnExit,
  * CurrentChunk, ParentChunk, ReadChunkBytes/Records, PushChunk, PopChunk, WriteChunkBytes/Records, GoodID, GoodType,
- * IDtoStr; OpenClipboard answers 0 (no clipboard in a guest yet: section 3.5). Written from the iffparse autodoc, the
+ * IDtoStr; step (e) part 2 (17.6): EntryHandler and ExitHandler, CollectionChunk(s) and FindCollection,
+ * OpenClipboard/CloseClipboard and InitIFFasClip on the runtime's clipboard.device. Written from the iffparse autodoc, the
  * RKRM Libraries ("IFFParse Library") and the NDK's names and numbers (libraries/iffparse.h); never from AmigaOS code.
  * Every length read from a file is checked against its enclosing chunk (a damaged file gives IFFERR_MANGLED). */
 #include "zlib.h"
@@ -35,10 +36,30 @@
 #define NCTX 24                         /* contexts deep (the RKRM's files are a few deep) */
 #define NSTOP 32                        /* stop, property and stop-on-exit chunks a handle */
 #define NPROP 32                        /* stored properties a handle */
+#define NHAND 8                         /* entry and exit handlers a handle */
+#define NCOLL 8                         /* collected chunk kinds a handle */
+#define IFFCMD_ENTRY 5
+#define IFFCMD_EXIT 6
+#define IFF_RETURN2CLIENT (-12)
+/* struct IOClipReq (devices/clipboard.h) and struct ClipboardHandle (its IOClipReq, its two ports) */
+#define IOC_ReplyPort 14
+#define IOC_Length 18
+#define IOC_Device 20
+#define IOC_Command 28
+#define IOC_Error 31
+#define IOC_Actual 32
+#define IOC_Len 36
+#define IOC_Data 40
+#define IOC_Offset 44
+#define IOC_ClipID 48
+#define CBH_SIZE (52 + 34 + 34)
 
 /* a context: the public ContextNode (MinNode, cn_ID 8, cn_Type 12, cn_Size 16, cn_Scan 20), then ours */
 struct ctx { u32 succ, pred; s32 id, type, size, scan; s32 start; u8 group, unknown; };
 struct sprop { s32 type, id; u32 depth; s32 size; u8 *data; };
+struct hand { s32 type, id, cmd; u8 *hook, *obj; };
+struct citem { struct citem *next; s32 size; u8 *data; u32 depth; };   /* a CollectionItem, then ours */
+struct coll { s32 type, id; struct citem *head; };
 struct iff {                            /* the public IFFHandle first (iff_Stream 0, iff_Flags 4, iff_Depth 8) */
     u32 stream, flags;
     s32 depth;
@@ -50,6 +71,11 @@ struct iff {                            /* the public IFFHandle first (iff_Strea
     int nstop;
     struct sprop prop[NPROP];
     int nprop;
+    struct hand hand[NHAND];
+    int nhand;
+    struct coll coll[NCOLL];
+    int ncoll;
+    u8 clip;                            /* InitIFFasClip: iff_Stream is a ClipboardHandle */
 };
 
 u32 zb_hookcall(u8 *hook, u8 *obj, const u32 *msg);     /* iffparse.S */
@@ -58,6 +84,38 @@ u32 zb_hookcall(u8 *hook, u8 *obj, const u32 *msg);     /* iffparse.S */
 static s32 io(struct iff *f, u32 cmd, void *buf, s32 n)
 {
     s32 r;
+    if (f->clip) {                      /* clipboard.device: reads and writes at the stream's place (17.6) */
+        u8 *rq = (u8 *)f->stream;
+        if (!rq)
+            return IFFERR_NOHOOK;
+        r = 0;
+        if (cmd == IFFCMD_INIT)
+            P32(rq, IOC_Offset) = 0, P32(rq, IOC_ClipID) = 0;
+        else if (cmd == IFFCMD_READ || cmd == IFFCMD_WRITE) {
+            P16(rq, IOC_Command) = cmd == IFFCMD_READ ? 2 : 3;     /* CMD_READ, CMD_WRITE */
+            P32(rq, IOC_Data) = (u32)buf, P32(rq, IOC_Len) = (u32)n, P32(rq, IOC_Offset) = (u32)f->pos;
+            u32 x[14] = { [A(1)] = (u32)rq };
+            if (zl_call(zl_sys, -456, x) || P32(rq, IOC_Actual) != (u32)n)   /* DoIO */
+                r = cmd == IFFCMD_READ ? IFFERR_READ : IFFERR_WRITE;
+        } else if (cmd == IFFCMD_CLEANUP) {
+            u32 x[14] = { [A(1)] = (u32)rq };
+            if (f->flags & IFFF_WRITE)
+                P16(rq, IOC_Command) = 4, zl_call(zl_sys, -456, x);   /* CMD_UPDATE: the clip stored */
+            else {                      /* read past the end: the device knows the reader is done */
+                u8 b[16];
+                do {
+                    P16(rq, IOC_Command) = 2, P32(rq, IOC_Data) = (u32)b, P32(rq, IOC_Len) = sizeof b;
+                    P32(rq, IOC_Offset) = (u32)f->pos;
+                    if (zl_call(zl_sys, -456, x))
+                        break;
+                    f->pos += (s32)P32(rq, IOC_Actual);
+                } while (P32(rq, IOC_Actual));
+            }
+        }
+        if (!r && cmd != IFFCMD_INIT && cmd != IFFCMD_CLEANUP)
+            f->pos += n;
+        return r;
+    }
     if (f->dos) {
         if (cmd == IFFCMD_READ)
             r = Read(f->stream, buf, n) == n ? 0 : IFFERR_READ;
@@ -112,17 +170,123 @@ static void props_free(struct iff *f, u32 depth)
         f->nprop--;
         FreeVec(f->prop[f->nprop].data);
     }
+    for (int i = 0; i < f->ncoll; i++)  /* a scope's collected chunks: the newest first in each chain */
+        while (f->coll[i].head && f->coll[i].head->depth >= depth) {
+            struct citem *c = f->coll[i].head;
+            f->coll[i].head = c->next;
+            FreeVec(c);
+        }
+}
+/* the entry or exit handlers of the context c; IFF_RETURN2CLIENT or another error from one comes back */
+static s32 handlers(struct iff *f, struct ctx *c, s32 cmd)
+{
+    for (int i = 0; i < f->nhand; i++)
+        if (f->hand[i].cmd == cmd && f->hand[i].type == c->type && f->hand[i].id == c->id) {
+            s32 m = cmd, r = (s32)zb_hookcall(f->hand[i].hook, f->hand[i].obj, (const u32 *)&m);
+            if (r)
+                return r;
+        }
+    return 0;
+}
+static s32 add_hand(struct iff *f, s32 type, s32 id, s32 pos, u8 *hook, u8 *obj, s32 cmd)
+{
+    (void)pos;                          /* (IFFSLI_*: every handler a handle has holds for the whole parse) */
+    if (!f || !hook)
+        return IFFERR_NOHOOK;
+    if (f->nhand >= NHAND)
+        return IFFERR_NOMEM;
+    struct hand *h = &f->hand[f->nhand++];
+    h->type = type, h->id = id, h->cmd = cmd, h->hook = hook, h->obj = obj;
+    return 0;
+}
+s32 c_EntryHandler(struct iff *f, s32 type, s32 id, s32 pos, u8 *hook, u8 *obj) { return add_hand(f, type, id, pos, hook, obj, IFFCMD_ENTRY); }
+s32 c_ExitHandler(struct iff *f, s32 type, s32 id, s32 pos, u8 *hook, u8 *obj) { return add_hand(f, type, id, pos, hook, obj, IFFCMD_EXIT); }
+s32 c_CollectionChunk(struct iff *f, s32 type, s32 id)
+{
+    if (!f)
+        return IFFERR_NOMEM;
+    for (int i = 0; i < f->ncoll; i++)
+        if (f->coll[i].type == type && f->coll[i].id == id)
+            return 0;
+    if (f->ncoll >= NCOLL)
+        return IFFERR_NOMEM;
+    f->coll[f->ncoll].type = type, f->coll[f->ncoll].id = id, f->coll[f->ncoll].head = 0;
+    f->ncoll++;
+    return 0;
+}
+s32 c_CollectionChunks(struct iff *f, const s32 *a, s32 n)
+{
+    for (s32 i = 0; a && i < n; i++) {
+        s32 r = c_CollectionChunk(f, a[2 * i], a[2 * i + 1]);
+        if (r)
+            return r;
+    }
+    return 0;
+}
+/* FindCollection(iff a0, type d0, id d1) (-162): the newest collected chunk of that kind; its ci_Next the older ones,
+ * the enclosing contexts' last */
+u32 c_FindCollection(struct iff *f, s32 type, s32 id)
+{
+    for (int i = 0; f && i < f->ncoll; i++)
+        if (f->coll[i].type == type && f->coll[i].id == id)
+            return (u32)f->coll[i].head;
+    return 0;
+}
+/* OpenClipboard(unit d0) (-246): a ClipboardHandle (its IOClipReq opened on clipboard.device's unit, its ports);
+ * CloseClipboard(handle a0) (-252) */
+static void port_init(u8 *p)
+{
+    u32 r[14] = { [D(0)] = (u32)-1 };
+    s32 sig = (s32)zl_call(zl_sys, -330, r);       /* AllocSignal */
+    u32 ft[14] = { [A(1)] = 0 };
+    P8(p, 8) = 4;                       /* NT_MSGPORT */
+    P8(p, 14) = 0;                      /* PA_SIGNAL */
+    P8(p, 15) = (u8)(sig < 0 ? 31 : sig);
+    P32(p, 16) = zl_call(zl_sys, -294, ft);         /* FindTask(0) */
+    P32(p, 20) = (u32)(p + 24), P32(p, 24) = 0, P32(p, 28) = (u32)(p + 20);   /* NewList */
+}
+u32 c_OpenClipboard(u32 unit)
+{
+    u8 *h = (u8 *)AllocVec(CBH_SIZE, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!h)
+        return 0;
+    port_init(h + 52), port_init(h + 86);
+    P8(h, 8) = 7;                       /* NT_REPLYMSG */
+    P32(h, IOC_ReplyPort) = (u32)(h + 52);
+    P16(h, IOC_Length) = 52;
+    u32 r[14] = { [A(0)] = (u32)"clipboard.device", [D(0)] = unit, [A(1)] = (u32)h, [D(1)] = 0 };
+    if (zl_call(zl_sys, -444, r)) {     /* OpenDevice */
+        for (int k = 0; k < 2; k++) {
+            u32 fs[14] = { [D(0)] = P8(h, 52 + 34 * k + 15) };
+            zl_call(zl_sys, -336, fs);  /* FreeSignal */
+        }
+        FreeVec(h);
+        return 0;
+    }
+    return (u32)h;
+}
+void c_CloseClipboard(u8 *h)
+{
+    if (!h)
+        return;
+    u32 r[14] = { [A(1)] = (u32)h };
+    zl_call(zl_sys, -450, r);           /* CloseDevice */
+    for (int k = 0; k < 2; k++) {
+        u32 fs[14] = { [D(0)] = P8(h, 52 + 34 * k + 15) };
+        zl_call(zl_sys, -336, fs);
+    }
+    FreeVec(h);
 }
 void c_CloseIFF(struct iff *f);
 void c_FreeIFF(struct iff *f) { if (f) { c_CloseIFF(f); FreeVec(f); } }
-void c_InitIFF(struct iff *f, u32 flags, u8 *hook) { if (f) f->flags = (f->flags & ~0xFFFEu) | (flags & 0xFFFEu), f->hook = hook, f->dos = 0; }
-void c_InitIFFasDOS(struct iff *f) { if (f) f->dos = 1, f->hook = 0; }
-void c_InitIFFasClip(struct iff *f) { if (f) f->dos = 0, f->hook = 0; }   /* no clipboard: OpenIFF then fails */
+void c_InitIFF(struct iff *f, u32 flags, u8 *hook) { if (f) f->flags = (f->flags & ~0xFFFEu) | (flags & 0xFFFEu), f->hook = hook, f->dos = 0, f->clip = 0; }
+void c_InitIFFasDOS(struct iff *f) { if (f) f->dos = 1, f->hook = 0, f->clip = 0; }
+void c_InitIFFasClip(struct iff *f) { if (f) f->dos = 0, f->hook = 0, f->clip = 1; }
 s32 c_OpenIFF(struct iff *f, u32 mode)
 {
     if (!f)
         return IFFERR_NOMEM;
-    if (!f->dos && !f->hook)
+    if (!f->dos && !f->hook && !f->clip)
         return IFFERR_NOHOOK;
     f->flags = (f->flags & ~IFFF_WRITE) | (mode & IFFF_WRITE);
     f->depth = 0, f->pos = 0, f->done = 0, f->eoc = 0, f->open = 1;
@@ -187,6 +351,9 @@ u32 c_ParentChunk(struct ctx *c) { return c ? c->succ : 0; }
 static s32 pop_read(struct iff *f)
 {
     struct ctx *c = top(f);
+    s32 h = handlers(f, c, IFFCMD_EXIT);    /* its exit handlers first (IFF_RETURN2CLIENT: back after the pop) */
+    if (h && h != IFF_RETURN2CLIENT)
+        return h;
     s32 r = skip(f, c->size - c->scan);
     if (!r && (c->size & 1))
         r = skip(f, 1);
@@ -198,7 +365,7 @@ static s32 pop_read(struct iff *f)
     if (p)
         p->scan += 8 + c->size + (c->size & 1);
     link_ctx(f);
-    return 0;
+    return h;
 }
 /* ParseIFF(iff a0, control d0) (-42) */
 s32 c_ParseIFF(struct iff *f, s32 ctl)
@@ -211,7 +378,7 @@ s32 c_ParseIFF(struct iff *f, s32 ctl)
             int exitstop = listed(f, c->type, c->id, 2);
             s32 r = pop_read(f);
             if (r)
-                return r;
+                return r == IFF_RETURN2CLIENT ? 0 : r;
             if (exitstop || ctl != IFFPARSE_SCAN)
                 return IFFERR_EOC;
             continue;
@@ -223,11 +390,11 @@ s32 c_ParseIFF(struct iff *f, s32 ctl)
                 f->eoc = 0;
                 s32 r = pop_read(f);
                 if (r)
-                    return r;
+                    return r == IFF_RETURN2CLIENT ? 0 : r;
                 continue;
             }
             f->eoc = 1;
-            if (ctl != IFFPARSE_SCAN)
+            if (ctl != IFFPARSE_SCAN || listed(f, c->type, c->id, 2))     /* (StopOnExit on a FORM: its end) */
                 return IFFERR_EOC;
             continue;
         }
@@ -255,6 +422,25 @@ s32 c_ParseIFF(struct iff *f, s32 ctl)
         struct ctx *n = &f->c[f->depth++];
         n->id = id, n->type = type, n->size = size, n->scan = group ? 4 : 0, n->group = (u8)group, n->unknown = 0;
         link_ctx(f);
+        if ((r = handlers(f, n, IFFCMD_ENTRY)))     /* its entry handlers (17.6) */
+            return r == IFF_RETURN2CLIENT ? 0 : r;
+        if (!group)                     /* a collected chunk: kept, newest first, for its enclosing FORM's scope */
+            for (int i = 0; i < f->ncoll; i++)
+                if (f->coll[i].type == type && f->coll[i].id == id) {
+                    struct citem *ci = (struct citem *)AllocVec(sizeof *ci + (u32)size + 1, MEMF_PUBLIC);
+                    if (!ci)
+                        return IFFERR_NOMEM;
+                    ci->data = (u8 *)(ci + 1), ci->size = size, ci->depth = (u32)f->depth - 1;
+                    if ((r = io(f, IFFCMD_READ, ci->data, size))) {
+                        FreeVec(ci);
+                        return r;
+                    }
+                    n->scan = size;
+                    ci->next = f->coll[i].head, f->coll[i].head = ci;
+                    break;
+                }
+        if (!group && n->scan == size && size)  /* (collected: not a property or stop chunk as well) */
+            continue;
         if (!group && listed(f, type, id, 1)) {     /* a property: stored, found later by FindProp */
             if (f->nprop < NPROP) {
                 u8 *d = (u8 *)AllocVec(size ? (u32)size : 1, MEMF_PUBLIC);

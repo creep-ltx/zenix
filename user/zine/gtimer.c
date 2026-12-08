@@ -189,6 +189,33 @@ s32 gx_timer_soon(u32 now)
 }
 
 /* ---- exec's IO calls ---- */
+/* the runtime's devices loaded from files on demand (/lib/zine/libs/NAME.device, guest.c's loader): their BeginIO
+ * (-30), AbortIO (-36), Open (-6) and Close (-12) are called as exec calls them */
+#define NFDEV 4
+static u8 *fdev[NFDEV];
+u32 gx_dev_file(const char *name);      /* guest.c */
+static u8 *fdev_open(const char *name)
+{
+    u8 *d = (u8 *)gx_dev_file(name);
+    int i, free = -1;
+    for (i = 0; i < NFDEV; i++) {
+        if (fdev[i] == d)
+            return d;
+        if (!fdev[i] && free < 0)
+            free = i;
+    }
+    if (d && free >= 0)
+        fdev[free] = d;
+    return d && free >= 0 ? d : 0;
+}
+static u8 *fdev_of(u8 *io)
+{
+    u8 *d = io ? (u8 *)P32(io, IO_Device) : 0;
+    for (int i = 0; d && i < NFDEV; i++)
+        if (fdev[i] == d)
+            return d;
+    return 0;
+}
 /* OpenDevice(name a0, unit d0, ioRequest a1, flags d1) (-444): 0, or IOERR_OPENFAIL */
 s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
 {
@@ -213,6 +240,19 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
         P8(io, IO_Error) = 0;
         return 0;
     }
+    u8 *dev = p ? fdev_open(p) : 0;     /* a device of the runtime's from a file (17.6: clipboard.device) */
+    if (dev) {
+        P32(io, IO_Device) = (u32)dev;
+        P32(io, IO_Unit) = unit;
+        P8(io, IO_Error) = 0;
+        gx_libcall((u32)dev - 6, (u32)dev, unit, 0, flags, (u32)io);     /* its Open */
+        if (P8(io, IO_Error)) {
+            s32 e = (s8)P8(io, IO_Error);
+            P32(io, IO_Device) = 0;
+            return e;
+        }
+        return 0;
+    }
     static u8 said;
     if (p && !said++)
         gx_say("%s%s is not in guest mode yet (opened as missing)", p,
@@ -222,13 +262,22 @@ s32 g_OpenDevice(const char *name, u32 unit, u8 *io, u32 flags)
 }
 void g_CloseDevice(u8 *io)
 {
+    u8 *d = fdev_of(io);
+    if (d) {
+        gx_libcall((u32)d - 12, (u32)d, 0, 0, 0, (u32)io);   /* its Close */
+        P32(io, IO_Device) = 0;
+        return;
+    }
     if (io && (u8 *)P32(io, IO_Device) == gx_timer && P16(gx_timer, ZO_Library_lib_OpenCnt))
         P16(gx_timer, ZO_Library_lib_OpenCnt)--;
 }
 static void begin(u8 *io)
 {
+    u8 *d;
     if ((u8 *)P32(io, IO_Device) == gx_timer)
         g_TimerBeginIO(io);
+    else if ((d = fdev_of(io)))
+        gx_libcall((u32)d - 30, (u32)d, 0, 0, 0, (u32)io);   /* its BeginIO */
     else {
         P8(io, IO_Error) = (u8)IOERR_NOCMD;
         if (!(P8(io, IO_Flags) & IOF_QUICK))
@@ -273,6 +322,8 @@ void g_AbortIO(u8 *io)
 {
     if (io && (u8 *)P32(io, IO_Device) == gx_timer)
         g_TimerAbortIO(io);
+    else if (fdev_of(io))
+        gx_libcall(P32(io, IO_Device) - 36, P32(io, IO_Device), 0, 0, 0, (u32)io);     /* its AbortIO */
 }
 /* CreateIORequest(port a0, size d0) (-654), DeleteIORequest (-660) */
 u32 g_CreateIORequest(u8 *port, u32 size)

@@ -6,11 +6,16 @@
 #include "guest.h"
 
 /* ---- memory: arenas (12.4) ---- */
-#define NARENA 10                       /* of the process's 16 regions (NREG): the rest for the program's big blocks */
-static struct { u8 *base; u32 size; u8 own; } arena[NARENA + 6];
+/* The process's 16 regions (NREG): one pool of 15 for the arenas and the big blocks of their own together (17.4: ten
+ * arenas and six blocks once took all 16, and LoadSeg's reading of a class file at run time needed one more); the
+ * 16th stays free for the loader's moment (guest.c) */
+#define NPOOL 15
+static struct { u8 *base; u32 size; u8 own; } arena[NPOOL];
 struct zlist *zm_list;                  /* bmem.c's headers: ExecBase's MemList (guest.c sets it) */
 static u32 fast_step = 65536, chip_step = 32768;
 static int nofast;                      /* the machine has no fast RAM (the stock A1200): every arena is chip RAM */
+static u8 peak_n, peak_own;             /* the most slots held at once, the most big blocks then (ZINE_GDEBUG) */
+static u32 peak_step;
 
 static struct zmh *header_add(u8 *mem, u32 size, u32 attrs, int own)
 {
@@ -33,22 +38,43 @@ static struct zmh *header_add(u8 *mem, u32 size, u32 attrs, int own)
     return h;
 }
 
+static int slots_free(void)
+{
+    int n = 0;
+    for (int i = 0; i < NPOOL; i++)
+        n += !arena[i].base;
+    return n;
+}
+
 /* one more region: attrs MEMF_CHIP or MEMF_FAST; own: one block of its own (size bytes usable, all of it taken) */
 static struct zmh *region(u32 size, u32 attrs, int own)
 {
-    int i;
-    for (i = 0; i < NARENA + 6 && arena[i].base; i++)
+    int i, n = 0, o = 0;
+    for (i = 0; i < NPOOL && arena[i].base; i++)
         ;
-    if (i == NARENA + 6 || (!own && i >= NARENA))
+    if (i == NPOOL)
         return 0;
-    u32 n = size + sizeof(struct zmh) + 16;
-    u8 *m = (attrs & MEMF_CHIP) || nofast ? sys_memalloc_chip(n) : sys_memalloc(n);
+    u32 sz = size + sizeof(struct zmh) + 16;
+    u8 *m = (attrs & MEMF_CHIP) || nofast ? sys_memalloc_chip(sz) : sys_memalloc(sz);
     if (!m)
         return 0;
     arena[i].base = m;
-    arena[i].size = n;
+    arena[i].size = sz;
     arena[i].own = (u8)own;
-    return header_add(m, n, (attrs & MEMF_CHIP) || nofast ? MEMF_CHIP | (nofast ? MEMF_FAST : 0) : MEMF_FAST, own);
+    for (int k = 0; k < NPOOL; k++)
+        n += arena[k].base != 0, o += arena[k].base && arena[k].own;
+    if (n > peak_n)
+        peak_n = (u8)n, peak_own = (u8)o;
+    if (!own && size > peak_step)
+        peak_step = size;
+    return header_add(m, sz, (attrs & MEMF_CHIP) || nofast ? MEMF_CHIP | (nofast ? MEMF_FAST : 0) : MEMF_FAST, own);
+}
+
+/* ZINE_GDEBUG at the guest's end (17.4): the regions it needed */
+void gx_mem_report(void)
+{
+    gx_say("regions: at most %u of %u held at once (%u big blocks of their own), the biggest arena %u KB, %u free now",
+           peak_n, NPOOL, peak_own, peak_step >> 10, slots_free());
 }
 
 int gx_mem_init(void)
@@ -73,6 +99,16 @@ zu32 zx_AllocMem(zu32 size, zu32 attrs)
     if (chip && (attrs & MEMF_FAST))
         return 0;
     u32 step = chip ? chip_step : fast_step;
+    if (size > step / 2 && slots_free() == 1) {     /* the pool's last slot: an arena big enough for the block and
+                                                     * what follows it, rather than a region the block alone holds */
+        u32 a = (size + 7) & ~7u, kind = chip ? MEMF_CHIP : MEMF_FAST;
+        if (!region(a + step > a ? a + step : a, kind, 0) && !region(a + 64, kind, 0)) {
+            if (!said_mem++)
+                gx_say("no memory for %u bytes (%s)", size, chip ? "chip" : "any");
+            return 0;
+        }
+        return zm_alloc(size, attrs);
+    }
     if (size > step / 2) {              /* a big block: a region of its own */
         struct zmh *h = region((size + 7) & ~7u, chip ? MEMF_CHIP : MEMF_FAST, 1);
         if (!h) {
@@ -104,7 +140,7 @@ void zx_FreeMem(zu32 p, zu32 size)
     struct zmh *h = zm_header_of(p & ~7u, 1);
     if (h && h->node.pri == -10) {      /* a block's own region: given back to Zenix */
         c_Remove(&h->node);
-        for (int i = 0; i < NARENA + 6; i++)
+        for (int i = 0; i < NPOOL; i++)
             if (arena[i].base == (u8 *)h) {
                 arena[i].base = 0;
                 sys_memfree(h);
@@ -533,7 +569,7 @@ void gx_idle(void)
     }
 }
 
-/* ---- ports (12.4): PA_SIGNAL and PA_IGNORE; a soft interrupt port is taken as PA_IGNORE ---- */
+/* ---- ports (12.4): PA_SIGNAL, PA_IGNORE and (17.12) PA_SOFTINT ---- */
 void gx_port_init(u8 *p, u8 *task, u32 sig)
 {
     P8(p, ZO_Node_ln_Type) = NT_MSGPORT;
@@ -549,6 +585,12 @@ void c_PutMsg(u8 *p, u8 *m)
     c_AddTail((struct zlist *)(p + ZO_MsgPort_mp_MsgList), (struct znode *)m);
     if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 0)
         c_Signal((u8 *)P32(p, ZO_MsgPort_mp_SigTask), 1u << (P8(p, ZO_MsgPort_mp_SigBit) & 31));
+    else if ((P8(p, ZO_MsgPort_mp_Flags) & 3) == 1 && P32(p, ZO_MsgPort_mp_SigTask)) {
+        /* PA_SOFTINT (17.12 finding 1): the soft interrupt's code at once (a1 is_Data, a6 ExecBase), on whichever task
+         * put the message, as exec runs it after the PutMsg; it may put and reply messages, never wait */
+        u8 *is = (u8 *)P32(p, ZO_MsgPort_mp_SigTask);   /* (mp_SoftInt shares mp_SigTask's place) */
+        gx_libcall(P32(is, 18), (u32)G.exec, 0, 0, 0, P32(is, 14));
+    }
 }
 
 u32 c_GetMsg(u8 *p)

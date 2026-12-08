@@ -24,6 +24,8 @@
 #define GMR_NOREUSE 2
 #define GMR_REUSE 4
 #define GMR_VERIFY 8
+#define GMR_NEXTACTIVE 0x10
+#define GMR_PREVACTIVE 0x20
 #define GFLG_RELSPECIAL 0x4000
 #define GACT_BORDERS 0x00F0             /* GACT_RIGHT/LEFT/TOP/BOTTOMBORDER */
 #define IECLASS_RAWKEY 1
@@ -240,7 +242,8 @@ static void str_end(struct gw *g, int msg, u32 code, u32 qual)
         gx_post(g, IDCMP_GADGETUP, code, qual, (u32)gad);
 }
 static void cg_abort(struct gw *g);
-static void cg_input(struct gw *g, u8 *gad, u32 method, u32 cls, u32 code, u32 qual, int px, int py);
+static u32 cg_input(struct gw *g, u8 *gad, u32 method, u32 cls, u32 code, u32 qual, int px, int py);
+static int gad_activate(struct gw *g, u8 *gad);
 void gx_gad_end(struct gw *g)
 {
     if (g->agad && g->amode == AM_STR)
@@ -248,7 +251,7 @@ void gx_gad_end(struct gw *g)
     cg_abort(g);
 }
 
-/* the next (or previous) string gadget with GFLG_TABCYCLE after gad */
+/* the next (or previous) string or custom gadget with GFLG_TABCYCLE after gad */
 static u8 *tab_next(struct gw *g, u8 *gad, int back)
 {
     u8 *list[64], *first = (u8 *)P32(g->w, WD_FirstGadget);
@@ -256,7 +259,8 @@ static u8 *tab_next(struct gw *g, u8 *gad, int back)
     for (u8 *q = first; q && n < 64; q = (u8 *)P32(q, GG_Next)) {
         if (q == gad)
             me = n;
-        if (gtype(q) == GTYP_STRGADGET && (P16(q, GG_Flags) & GFLG_TABCYCLE) && !(P16(q, GG_Flags) & GFLG_DISABLED))
+        if ((gtype(q) == GTYP_STRGADGET || gtype(q) == GTYP_CUSTOMGADGET) && (P16(q, GG_Flags) & GFLG_TABCYCLE) &&
+            !(P16(q, GG_Flags) & GFLG_DISABLED))
             list[n++] = q;
         else if (q == gad)
             list[n++] = q;
@@ -268,9 +272,10 @@ static u8 *tab_next(struct gw *g, u8 *gad, int back)
 
 int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual)
 {
-    if (g->agad && g->amode == AM_CUST) {      /* a BOOPSI gadget takes the keys while it is active (strgclass) */
-        cg_input(g, g->agad, GM_HANDLEINPUT, IECLASS_RAWKEY, code, qual, S16(g->w, WD_MouseX), S16(g->w, WD_MouseY));
-        return 1;
+    if (g->agad && g->amode == AM_CUST) {      /* a BOOPSI gadget takes the keys while it is active (strgclass); one
+                                                 * that ends with GMR_REUSE gives the key to the window (17.7) */
+        u32 r = cg_input(g, g->agad, GM_HANDLEINPUT, IECLASS_RAWKEY, code, qual, S16(g->w, WD_MouseX), S16(g->w, WD_MouseY));
+        return !(r & GMR_REUSE);
     }
     if (!g->agad || g->amode != AM_STR)
         return 0;
@@ -294,7 +299,7 @@ int gx_gad_key(struct gw *g, u32 code, u32 ch, u32 qual)
         u8 *nx = (P16(gad, GG_Flags) & GFLG_TABCYCLE) ? tab_next(g, gad, shift) : 0;
         str_end(g, 1, 9, qual);
         if (nx && !g->agad)
-            str_start(g, nx, -1);
+            gad_activate(g, nx);
         return 1;
     }
     if (code == 0x45) {                 /* Esc: the edit undone, the gadget left, and the key given to the window
@@ -470,31 +475,54 @@ static void cg_inactive(struct gw *g, u8 *gad, u32 abort)
     gx_dometh(gad, m);
     cg_lv--;
 }
-/* GM_GOACTIVE or GM_HANDLEINPUT with one input event; the gadget's answer (GMR_*) acted on: it stays active, or it
- * ends (GMR_NOREUSE, GMR_REUSE, GMR_NEXTACTIVE, GMR_PREVACTIVE; with GMR_VERIFY IDCMP_GADGETUP with its termination
- * code) and gets GM_GOINACTIVE. A REUSE'd press is not given to another gadget, and NEXT/PREVACTIVE activate none
- * (limits.md) */
-static void cg_input(struct gw *g, u8 *gad, u32 method, u32 cls, u32 code, u32 qual, int px, int py)
+/* GM_GOACTIVE or GM_HANDLEINPUT with one input event (none: cls 0, ActivateGadget's and the TAB cycle's GM_GOACTIVE);
+ * the gadget's answer (GMR_*) acted on: it stays active (0 back), or it ends (GMR_NOREUSE, GMR_REUSE, GMR_NEXTACTIVE,
+ * GMR_PREVACTIVE; with GMR_VERIFY IDCMP_GADGETUP with its termination code), gets GM_GOINACTIVE and its answer comes
+ * back: the caller gives a REUSE'd event to the window again (17.7). NEXT/PREVACTIVE activate the next (previous)
+ * gadget with GFLG_TABCYCLE */
+static u32 cg_input(struct gw *g, u8 *gad, u32 method, u32 cls, u32 code, u32 qual, int px, int py)
 {
     int x, y, w, h;
     u32 term = 0;
     u8 *set = cg_enter();
     if (!set)
-        return;
+        return 0;
     gx_gad_box(g, gad, &x, &y, &w, &h);
     gx_ginfo(g->w, 0, gad, set);
     u8 *ie = CG_IE(set);
     memset(ie, 0, 22);
     P8(ie, 4) = (u8)cls, P16(ie, 6) = (u16)code, P16(ie, 8) = (u16)qual;
-    u32 m[6] = { method, (u32)set, (u32)ie, (u32)&term, (u32)((px - x) & 0xFFFF) << 16 | (u32)((py - y) & 0xFFFF), 0 };
+    u32 m[6] = { method, (u32)set, cls ? (u32)ie : 0, (u32)&term,
+                 (u32)((px - x) & 0xFFFF) << 16 | (u32)((py - y) & 0xFFFF), 0 };
     u32 r = gx_dometh(gad, m);
     cg_lv--;
-    if (!(r & (GMR_NOREUSE | GMR_REUSE | 0x10 | 0x20)) || g->agad != gad)
-        return;                         /* still active (or another gadget took over meanwhile) */
+    if (!(r & (GMR_NOREUSE | GMR_REUSE | GMR_NEXTACTIVE | GMR_PREVACTIVE)) || g->agad != gad)
+        return 0;                       /* still active (or another gadget took over meanwhile) */
     g->agad = 0, g->amode = 0, g->arep = 0;
     if ((r & GMR_VERIFY) && (P16(gad, GG_Activation) & GACT_RELVERIFY))
         gx_post(g, IDCMP_GADGETUP, term & 0xFFFF, qual, (u32)gad);
     cg_inactive(g, gad, 0);
+    if ((r & (GMR_NEXTACTIVE | GMR_PREVACTIVE)) && !g->agad && (P16(gad, GG_Flags) & GFLG_TABCYCLE)) {
+        u8 *nx = tab_next(g, gad, (r & GMR_PREVACTIVE) != 0);
+        if (nx)
+            gad_activate(g, nx);
+    }
+    return r;
+}
+/* a gadget made the active one without a click (ActivateGadget, the TAB cycle): a string gadget its cursor, a custom
+ * one GM_GOACTIVE with no event */
+static int gad_activate(struct gw *g, u8 *gad)
+{
+    if (gtype(gad) == GTYP_STRGADGET) {
+        str_start(g, gad, -1);
+        return 1;
+    }
+    if (gtype(gad) != GTYP_CUSTOMGADGET)
+        return 0;
+    g->agad = gad, g->amode = AM_CUST, g->arep = gx_now() + 10;
+    g->ax = S16(g->w, WD_MouseX), g->ay = S16(g->w, WD_MouseY);
+    cg_input(g, gad, GM_GOACTIVE, 0, 0, 0, g->ax, g->ay);
+    return 1;
 }
 static void cg_abort(struct gw *g)
 {
@@ -666,14 +694,20 @@ int gx_gad_button(struct gw *g, int down, int px, int py, u32 qual)
             gx_post(g, IDCMP_GADGETUP, 0, qual, (u32)gad);
         return 1;
     }
+    if (g->agad && g->amode == AM_CUST) {      /* a press while one is active goes to it (strgclass ends at a click
+                                                 * outside with GMR_REUSE: the press is then the window's, 17.7) */
+        u32 r = cg_input(g, g->agad, GM_HANDLEINPUT, IECLASS_RAWMOUSE, 0x68, qual, px, py);
+        if (g->agad && g->amode == AM_CUST)
+            return 1;
+        if (!(r & GMR_REUSE))
+            return 1;
+    }
     u8 *gad = 0;
     u8 *q = (u8 *)P32(g->w, WD_FirstGadget);
     for (int k = 0; q && !gad && k < 512; k++, q = (u8 *)P32(q, GG_Next))
         if (!(P16(q, GG_Type) & GTYP_SYSGADGET) && !(P16(q, GG_Flags) & GFLG_DISABLED) && hit(g, q, px, py) &&
             (gtype(q) != GTYP_CUSTOMGADGET || cg_hit(g, q, px, py)))
             gad = q;
-    if (g->agad && g->amode == AM_CUST)
-        cg_abort(g);                    /* (a press while one is active: it never asked for this one) */
     if (g->agad && g->amode == AM_STR && g->agad != gad)
         str_end(g, 0, 0, qual);         /* a click elsewhere ends it, without a message */
     if (!gad)
@@ -903,11 +937,11 @@ u32 g_ActivateGadget(u8 *gad, u8 *w, u8 *req)
 {
     (void)req;
     struct gw *g = gx_gw_of(w);
-    if (!g || !gad || gtype(gad) != GTYP_STRGADGET || (P16(gad, GG_Flags) & GFLG_DISABLED))
+    if (!g || !gad || (gtype(gad) != GTYP_STRGADGET && gtype(gad) != GTYP_CUSTOMGADGET) ||
+        (P16(gad, GG_Flags) & GFLG_DISABLED))
         return 0;
     gx_gad_end(g);
-    str_start(g, gad, -1);
-    return 1;
+    return gad_activate(g, gad);
 }
 /* NewModifyProp(gadget a0, window a1, requester a2, flags d0, horizPot d1, vertPot d2, horizBody d3, vertBody d4,
  * numgad d5) (-468); ModifyProp the same without numgad (-156) */

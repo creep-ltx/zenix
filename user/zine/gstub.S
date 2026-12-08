@@ -449,12 +449,38 @@ gs_ltrue:
     /* step (e) (16.5): what OpenMUI's library and programs reach */
     CF  gs_AddLibrary, c_AddLibrary, 1, %a1
     CF  gs_RemLibrary, c_RemLibrary, 1, %a1
+    CF  gs_SetFunction, g_SetFunction, 3, %a1, %a0, %d0     /* 17.7 */
     CF  gs_StartNotify, g_StartNotify, 1, %d1
     CF  gs_EndNotify, g_EndNotify, 1, %d1
     CF  gs_AllocDosObject, g_AllocDosObject, 2, %d1, %d2
     CF  gs_FreeDosObject, g_FreeDosObject, 2, %d1, %d2
     CF  gs_CompareDates, g_CompareDates, 2, %d1, %d2
     CF  gs_SameLock, g_SameLock, 2, %d1, %d2
+    CF  gs_GetDeviceProc, g_GetDeviceProc, 2, %d1, %d2     /* 17.3 */
+    CF  gs_FreeDeviceProc, g_FreeDeviceProc, 1, %d1
+    CF  gs_MatchFirst, g_MatchFirst, 2, %d1, %d2
+    CF  gs_MatchNext, g_MatchNext, 1, %d1
+    CF  gs_MatchEnd, g_MatchEnd, 1, %d1
+    CF  gs_TextFit, g_TextFit, 8, %a1, %a0, %d0, %a2, %a3, %d1, %d2, %d3
+/* StackSwap(newStack a0) (-732, 17.3): the task's stack bounds and the stack pointer exchanged with the
+ * StackSwapStruct's (stk_Lower, stk_Upper, stk_Pointer), the return address taken from the old stack first */
+    .globl  gs_StackSwap
+gs_StackSwap:
+    move.l  (%sp)+,%a1
+    move.l  %a2,-(%sp)
+    move.l  4.w,%a2
+    move.l  276(%a2),%a2            /* ThisTask */
+    move.l  58(%a2),%d1             /* tc_SPLower */
+    move.l  (%a0),58(%a2)
+    move.l  %d1,(%a0)
+    move.l  62(%a2),%d1             /* tc_SPUpper */
+    move.l  4(%a0),62(%a2)
+    move.l  %d1,4(%a0)
+    move.l  (%sp)+,%a2
+    move.l  %sp,%d1
+    move.l  8(%a0),%sp
+    move.l  %d1,8(%a0)
+    jmp     (%a1)
     CF  gs_ObtainPen, g_ObtainPen, 6, %a0, %d0, %d1, %d2, %d3, %d4
     CF  gs_GetRGB32, g_GetRGB32, 4, %a0, %d0, %d1, %a1
     CF  gs_SetRGB32, g_SetRGB32, 5, %a0, %d0, %d1, %d2, %d3

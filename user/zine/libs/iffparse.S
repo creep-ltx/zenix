@@ -14,17 +14,17 @@
     VEC if_PushChunk                /* -84 */
     VEC if_PopChunk                 /* -90 */
     VEC if_Zero                     /* -96 reserved */
-    VEC 0                           /* -102 EntryHandler: not yet (the stop line names it) */
-    VEC 0                           /* -108 ExitHandler */
+    VEC if_EntryHandler             /* -102 */
+    VEC if_ExitHandler              /* -108 */
     VEC if_PropChunk                /* -114 */
     VEC if_PropChunks               /* -120 */
     VEC if_StopChunk                /* -126 */
     VEC if_StopChunks               /* -132 */
-    VEC 0                           /* -138 CollectionChunk */
-    VEC 0                           /* -144 CollectionChunks */
+    VEC if_CollectionChunk          /* -138 */
+    VEC if_CollectionChunks         /* -144 */
     VEC if_StopOnExit               /* -150 */
     VEC if_FindProp                 /* -156 */
-    VEC 0                           /* -162 FindCollection */
+    VEC if_FindCollection           /* -162 */
     VEC 0                           /* -168 FindPropContext */
     VEC if_CurrentChunk             /* -174 */
     VEC if_ParentChunk              /* -180 */
@@ -38,8 +38,8 @@
     VEC if_InitIFF                  /* -228 */
     VEC if_InitIFFasDOS             /* -234 */
     VEC if_InitIFFasClip            /* -240 */
-    VEC if_Zero                     /* -246 OpenClipboard: no clipboard yet (0) */
-    VEC if_Zero                     /* -252 CloseClipboard */
+    VEC if_OpenClipboard            /* -246 */
+    VEC if_CloseClipboard           /* -252 */
     VEC if_GoodID                   /* -258 */
     VEC if_GoodType                 /* -264 */
     VEC if_IDtoStr                  /* -270 */
@@ -72,6 +72,13 @@
     CF  if_IDtoStr, c_IDtoStr, 2, %d0, %a0
 /* u32 zb_hookcall(hook, object, message): a stream hook (h_Entry at 8) with a0 the hook, a2 the IFFHandle, a1 the
  * IFFStreamCmd */
+    CF  if_EntryHandler, c_EntryHandler, 6, %a0, %d0, %d1, %d2, %a1, %a2
+    CF  if_ExitHandler, c_ExitHandler, 6, %a0, %d0, %d1, %d2, %a1, %a2
+    CF  if_CollectionChunk, c_CollectionChunk, 3, %a0, %d0, %d1
+    CF  if_CollectionChunks, c_CollectionChunks, 3, %a0, %a1, %d0
+    CF  if_FindCollection, c_FindCollection, 3, %a0, %d0, %d1
+    CF  if_OpenClipboard, c_OpenClipboard, 1, %d0
+    CF  if_CloseClipboard, c_CloseClipboard, 1, %a0
     .globl  zb_hookcall
 zb_hookcall:
     movem.l %d2-%d7/%a2-%a6,-(%sp)
