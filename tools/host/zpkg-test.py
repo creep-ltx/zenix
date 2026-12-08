@@ -499,6 +499,33 @@ def part_repo(out, core):
     ok("moves: the history counts, not only the previous list: cc takes aa, but a machine two lists behind has bb own it: refused",
        rc != 0 and "from bb to cc" in msg and nofiles(r, M3), msg)
 
+    # the optional package openmui (D57, docs/d57-zine-guest.md 17.2): made by mkzup's openmui_package from
+    # tools/openmui-build.sh --package's folder (a fake one here), then listed and signed by add like any other
+    om = os.path.join(out, "omfake")
+    shutil.rmtree(om, ignore_errors=True)
+    os.makedirs(os.path.join(om, "Libs", "OpenMUI"))
+    for f, c in (("Libs/muimaster.library", b"lib"), ("Libs/OpenMUI/List.mui", b"cls"), ("LICENSE", b"APL"),
+                 ("LEGAL", b"legal"), ("VERSION", b"1.1b4"), (".openmui-build", b"commit")):
+        open(os.path.join(om, f), "wb").write(c)
+    bo = mkbuild(b + "/om", B5)
+    mkzup.openmui_package(os.path.join(bo, "pkg"), om, B5, "0.3")
+    man = mkzup.parse_manifest(open(os.path.join(bo, "pkg", "openmui.manifest"), "rb").read())
+    ok("openmui: its library, class files and licence under /lib/zine/openmui, depends base and zine",
+       man["deps"] == [("base", B5), ("zine", B5)] and "/lib/zine/openmui/Libs/OpenMUI/List.mui" in
+       [e[6] for e in man["entries"]] and "/usr/share/licenses/openmui" in [e[6] for e in man["entries"]], man)
+    names = open(os.path.join(bo, "pkg", "list")).read().split()
+    open(os.path.join(bo, "pkg", "list"), "w").write(" ".join(names + ["zine", "openmui"]) + "\n")
+    rc0, _ = py("mkzup.py", "pkg", os.path.join(bo, "pkg"), "zine", str(B5), "0.3", "--dep", "base:%d" % B5,
+                "f:755:0:0:%s:/bin/zine" % os.path.join(bo, "kernel.bin"))
+    orepo = os.path.join(out, "repo-om")
+    shutil.rmtree(orepo, ignore_errors=True)
+    rc, msg = mr("add", orepo, "test", bo, "--date", "20261030")
+    ix = index(orepo, "test") if rc == 0 else None
+    ok("openmui: listed and signed by add like any other package (its pool file and .sig)",
+       rc0 == 0 and ix and ix["pkgs"]["openmui"]["file"]["name"] == "openmui-%d.zup" % B5 and
+       os.path.getsize(os.path.join(orepo, "pool", "openmui-%d.zup.sig" % B5)) == 80 and
+       check(orepo, "--today", "20261030")[0] == 0, msg)
+
 # ---- the C parser against the Python one ----
 def part_differential(out, core, n):
     import mkrepo

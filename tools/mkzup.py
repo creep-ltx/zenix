@@ -307,7 +307,11 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                          ("f", 0o644, "build:zlibs/diskfont.library", "/lib/zine/libs/diskfont.library"),
                          ("f", 0o644, "build:zlibs/boopsi.library", "/lib/zine/libs/boopsi.library"),   # 16.4
                          ("f", 0o644, "build:zlibs/commodities.library", "/lib/zine/libs/commodities.library"),
-                         ("f", 0o644, "build:zlibs/iffparse.library", "/lib/zine/libs/iffparse.library")],
+                         ("f", 0o644, "build:zlibs/iffparse.library", "/lib/zine/libs/iffparse.library"),
+                         ("f", 0o644, "build:zlibs/workbench.library", "/lib/zine/libs/workbench.library"),   # 17.5
+                         ("f", 0o644, "build:zlibs/rexxsyslib.library", "/lib/zine/libs/rexxsyslib.library"),   # 17.6
+                         ("f", 0o644, "build:zlibs/datatypes.library", "/lib/zine/libs/datatypes.library"),
+                         ("f", 0o644, "build:zlibs/clipboard.device", "/lib/zine/libs/clipboard.device")],
                 "games": [("f", 0o755, "games/gridrun.lua", "/bin/gridrun"),
                           ("f", 0o644, "build:bg/fortunes", "/usr/share/games/fortune/fortunes"),
                           ("f", 0o644, "build:bg/fortunes.dat", "/usr/share/games/fortune/fortunes.dat"),
@@ -518,6 +522,12 @@ def std_packages(build, uapps):
                          desc="the remote control daemon (the Wasabi protocol), off by default",
                          takes=("utils", "man"))      # as every family: the split's rule (D22 8.4.4)
             names.append("wasabid")
+        # OpenMUI for ZINE's guest mode (DESIGN D57, docs/d57-zine-guest.md 17.2): an optional package of the partner's
+        # other project, its own licence, built by tools/openmui-build.sh --package into BUILD/openmui (the Makefile's
+        # pkg/list rule, which says on a line when it is left out); never on an image, never in the base group
+        om = os.path.join(build, "openmui")
+        if os.path.exists(os.path.join(om, ".openmui-build")):
+            names.append(openmui_package(out, om, vnum, vstr))
         rest = sorted(f for f in pages if f not in taken)
         make_package(out, "base-man", vnum, vstr, mandirs + [("f", 0o644, 0, 0, pages[f], "/usr/man/" + f) for f in rest],
                      deps=[("base", vnum)], desc="the manual pages of the base system and of what is not a command",
@@ -532,6 +542,30 @@ def std_packages(build, uapps):
             die("%s: no desc (every package of the system has one)" % n)
     open(os.path.join(out, "list"), "w").write(" ".join(names) + "\n")
     print("%s: packages %s, version %d (%s)" % (out, " ".join(names), vnum, vstr))
+
+
+OPENMUI_TOP = "/lib/zine/openmui"         # the package's place (docs/d57-zine-guest.md 16.2, frozen)
+
+
+def openmui_package(out, om, vnum, vstr):
+    """the package openmui from tools/openmui-build.sh --package's folder: its library, its class files, its licence"""
+    libs = os.path.join(om, "Libs")
+    classes = sorted(f for f in os.listdir(os.path.join(libs, "OpenMUI")) if f.endswith(".mui"))
+    if not os.path.isfile(os.path.join(libs, "muimaster.library")) or not classes:
+        die("%s: not a whole OpenMUI build (tools/openmui-build.sh --package)" % om)
+    ver = open(os.path.join(om, "VERSION")).read().strip()
+    if not re.match(r'^[0-9A-Za-z.]{1,12}$', ver):
+        die("%s/VERSION: %r is not a version" % (om, ver))
+    d = lambda p: ("d", 0o755, 0, 0, None, p)
+    ents = [d("/lib"), d("/lib/zine"), d(OPENMUI_TOP), d(OPENMUI_TOP + "/Libs"), d(OPENMUI_TOP + "/Libs/OpenMUI"),
+            ("f", 0o644, 0, 0, os.path.join(libs, "muimaster.library"), OPENMUI_TOP + "/Libs/muimaster.library")]
+    ents += [("f", 0o644, 0, 0, os.path.join(libs, "OpenMUI", f), OPENMUI_TOP + "/Libs/OpenMUI/" + f) for f in classes]
+    ents += [d("/usr"), d("/usr/share"), d("/usr/share/licenses"),
+             ("f", 0o644, 0, 0, os.path.join(om, "LICENSE"), "/usr/share/licenses/openmui"),
+             ("f", 0o644, 0, 0, os.path.join(om, "LEGAL"), "/usr/share/licenses/openmui-legal")]
+    make_package(out, "openmui", vnum, vstr, ents, deps=[("base", vnum), ("zine", vnum)],
+                 desc="OpenMUI %s, MUI for ZINE's guest mode (AROS Public License 1.1)" % ver)
+    return "openmui"
 
 
 # ---- bundles ----

@@ -84,7 +84,7 @@ python3 tools/mkzup.py bundle $T/wrongv.zup --kernel $B/kernel.bin --version 202
 [ $? = 1 ] && grep -q "the kernel carries version" $T/out && check "a bundle whose kernel carries another version is refused" ok || { check "a bundle whose kernel carries another version is refused" bad; cat $T/out; }
 debugfs -R "ls /var/lib/zpkg" $B/zenix.hdf 2>/dev/null | tr -s ' ' '\n' >$T/db
 grep -qx base.manifest $T/db && grep -qx coreutils.manifest $T/db && grep -qx base-man.manifest $T/db && ! grep -qx 'utils.manifest\|man.manifest' $T/db &&
-    [ "$(grep -c '\.manifest$' $T/db)" = "$(tr ' ' '\n' <$B/pkg/list | grep -vxc 'zpkg-new\|')" ] &&   # (zpkg-new: never on an image, D22 A2)
+    [ "$(grep -c '\.manifest$' $T/db)" = "$(tr ' ' '\n' <$B/pkg/list | grep -vxc 'zpkg-new\|openmui\|')" ] &&   # (zpkg-new: never on an image, D22 A2; openmui: optional, D57 17.2)
     check "the full root image holds the package database (/var/lib/zpkg): every package of the build, no utils or man" ok || { check "the full root image holds the package database" bad; cat $T/db; }
 # the split by family (DESIGN D22 8.4.4): every file of the build in exactly one package, each family taking utils
 # and man, base-man taking man, every manual page somewhere; the system bundle carries the base group only (3.1)
@@ -101,7 +101,8 @@ for n in names:
     base = m["group"] == "base"
     assert base == (n in ("zup", "base", "zpkg")), n
     if not base:
-        assert m["takes"] == (["man"] if n == "base-man" else ["utils", "man"] + mkzup.FAMILY_TAKES.get(n, [])), (n, m["takes"])
+        assert m["takes"] == (["man"] if n == "base-man" else [] if n == "openmui" else    # (openmui: never in utils or man)
+                              ["utils", "man"] + mkzup.FAMILY_TAKES.get(n, [])), (n, m["takes"])
         assert m["desc"], n
     for e in m["entries"]:
         if e[0] != "d":
