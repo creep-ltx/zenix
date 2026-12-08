@@ -2744,3 +2744,9 @@ pauses the program's other tasks (as a terminal `Read` did); `ZINE_CONSOLE` reac
 - **Memory** (stock A1200 with 4 MB fast, the desktop running, part k): chip 1,770 KB and fast 3,212 KB free; with
   gcon and its console window (the guest, zcon.library, a term) chip 1,770 KB and fast 2,800 KB.
 - **Tests**: 19.12.
+
+### 19.12 Tests (2026-12-08, FS-UAE, `tools/check.sh` fast mode, the guest parts at stock speed)
+
+zine-guest-test all ten parts, 260 checks, none skipped (part k: 13 checks with the console windows' pixels);
+zine-test, zine-emu-test, dpy-test, zdesk-test, mmu-test, pty-test (33 checks, `TTYC_MODE`'s two), zup-host-test and
+zpkg-test passed. True-size pictures of part k in `~/.cache/zd57h/shots/` (the partner's PC). Not yet on the A1200.
