@@ -6,6 +6,8 @@
 #include "guest.h"
 #include "hunk.h"
 #include "lvo.h"
+#include "zscreen.h"
+#include "../../display/display.h"
 const char *zl_name40(const char *lib, unsigned offset);     /* lvo40.c */
 
 struct gstate G;
@@ -214,7 +216,8 @@ extern void gs_TextLength(void), gs_Text(void), gs_SetFont(void), gs_OpenFont(vo
     gs_OrRegionRegion(void), gs_AndRegionRegion(void), gs_XorRegionRegion(void), gs_lnop(void), gs_ltrue(void),
     gs_GetScreenData(void), gs_InstallClipRegion(void), gs_AddFont(void), gs_RemFont(void), gs_ObtainPen(void),
     gs_GetRGB32(void), gs_SetRGB32(void), gs_GetAPen(void), gs_GetBPen(void), gs_GetDrMd(void), gs_SetSoftStyle(void),
-    gs_AskSoftStyle(void), gs_AllocBitMap(void), gs_FreeBitMap(void), gs_SetRPAttrsA(void), gs_GetRPAttrsA(void);
+    gs_AskSoftStyle(void), gs_AllocBitMap(void), gs_FreeBitMap(void), gs_SetRPAttrsA(void), gs_GetRPAttrsA(void),
+    gs_LoadRGB32(void), gs_SetRGB4CM(void);
 static const u16 gfx_lvo[] = {
     ZL_graphics_TextLength, ZL_graphics_Text, ZL_graphics_SetFont, ZL_graphics_OpenFont, ZL_graphics_CloseFont,
     ZL_graphics_AskFont, ZL_graphics_InitRastPort, ZL_graphics_InitBitMap, ZL_graphics_SetRast, ZL_graphics_Move,
@@ -223,7 +226,7 @@ static const u16 gfx_lvo[] = {
     810, 984, 288, 192, 582, 840, 1008, 948, 690, 960,
     282, 252, 258, 264, 186, 180, 468, 492, 498, 978, 876, 300, 30, 606, 552, 36, 396, 1002, 516, 534, 528, 510, 504,
     558, 522, 612, 624, 618, 432, 438, 654, 480, 486,
-    954, 900, 852, 882, 996, 858, 864, 870, 90, 84, 918, 924, 1038, 1044, 228, 696 };    /* step (e) (16.5) */  /* SetABPenDrMd: V39; step (c): 14.5 */
+    954, 900, 852, 882, 996, 858, 864, 870, 90, 84, 918, 924, 1038, 1044, 228, 696, 630 };    /* step (e) (16.5) */  /* SetABPenDrMd: V39; step (c): 14.5 */
 static void (*const gfx_fn[])(void) = {
     gs_TextLength, gs_Text, gs_SetFont, gs_OpenFont, gs_CloseFont, gs_AskFont, gs_InitRastPort, gs_InitBitMap,
     gs_SetRast, gs_Move, gs_Draw, gs_PolyDraw, gs_RectFill, gs_ReadPixel, gs_WritePixel, gs_SetAPen, gs_SetBPen,
@@ -235,8 +238,9 @@ static void (*const gfx_fn[])(void) = {
     gs_BltTemplate, gs_ScrollRaster, gs_ScrollRaster, gs_NewRegion, gs_DisposeRegion, gs_ClearRegion, gs_OrRectRegion,
     gs_AndRectRegion, gs_XorRectRegion, gs_ClearRectRegion, gs_OrRegionRegion, gs_AndRegionRegion, gs_XorRegionRegion,
     gs_lnop, gs_lnop, gs_ltrue, gs_AddFont, gs_RemFont,
-    gs_ObtainPen, gs_GetRGB32, gs_SetRGB32, gs_lnop, gs_SetRGB32, gs_GetAPen, gs_GetBPen, gs_GetDrMd, gs_SetSoftStyle,
-    gs_AskSoftStyle, gs_AllocBitMap, gs_FreeBitMap, gs_SetRPAttrsA, gs_GetRPAttrsA, gs_lnop, gs_TextFit };   /* WaitBlit: nothing */
+    gs_ObtainPen, gs_GetRGB32, gs_SetRGB32, gs_LoadRGB32, gs_SetRGB32, gs_GetAPen, gs_GetBPen, gs_GetDrMd,
+    gs_SetSoftStyle, gs_AskSoftStyle, gs_AllocBitMap, gs_FreeBitMap, gs_SetRPAttrsA, gs_GetRPAttrsA, gs_lnop, gs_TextFit,
+    gs_SetRGB4CM };   /* WaitBlit: nothing */
 extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs_ModifyIDCMP(void),
     gs_OpenWindow(void), gs_SetWindowTitles(void), gs_SizeWindow(void), gs_WindowLimits(void), gs_BeginRefresh(void),
     gs_EndRefresh(void), gs_ActivateWindow(void), gs_RefreshWindowFrame(void), gs_ChangeWindowBox(void),
@@ -250,7 +254,9 @@ extern void gs_CloseWindow(void), gs_CurrentTime(void), gs_DisplayBeep(void), gs
     gs_AutoRequest(void), gs_ReportMouse(void), gs_MoveWindow(void), gs_WindowToFront(void), gs_WindowToBack(void),
     gs_SetPointer(void), gs_ClearPointer(void), gs_AllocRemember(void), gs_FreeRemember(void), gs_ModifyProp(void),
     gs_GetScreenData(void), gs_MoveWindowInFrontOf(void), gs_ZipWindow(void), gs_ScrollWindowRaster(void),
-    gs_DoubleClick(void), gs_LockPubScreenList(void), gs_LockIBase(void);
+    gs_DoubleClick(void), gs_LockPubScreenList(void), gs_LockIBase(void), gs_ScreenToFront(void), gs_ScreenToBack(void),
+    gs_ScreenDepth(void), gs_WBenchToFront(void), gs_WBenchToBack(void), gs_GetDefaultPubScreen(void),
+    gs_SetDefaultPubScreen(void), gs_NextPubScreen(void);
 static const u16 int_lvo[] = {
     ZL_intuition_CloseWindow, ZL_intuition_CurrentTime, ZL_intuition_DisplayBeep, ZL_intuition_ModifyIDCMP,
     ZL_intuition_OpenWindow, ZL_intuition_SetWindowTitles, ZL_intuition_SizeWindow, ZL_intuition_WindowLimits,
@@ -259,7 +265,8 @@ static const u16 int_lvo[] = {
     ZL_intuition_OpenWindowTagList, ZL_intuition_GetScreenDrawInfo, ZL_intuition_FreeScreenDrawInfo,
     42, 438, 228, 444, 222, 432, 186, 174, 462, 468, 108, 114, 216, 330, 264, 702, 54, 192, 180, 144, 588, 594, 600,
     372, 348, 234, 168, 312, 306, 270, 60, 396, 408, 156, 426, 480, 504,
-    798, 816, 102, 522, 528, 414, 420, 246, 252 };    /* step (e) (16.5) */
+    798, 816, 102, 522, 528, 414, 420, 246, 252,     /* step (e) (16.5) */
+    786, 342, 336, 582, 540, 534, 546 };             /* step (f) (20.5) */
 static void (*const int_fn[])(void) = {
     gs_CloseWindow, gs_CurrentTime, gs_DisplayBeep, gs_ModifyIDCMP, gs_OpenWindow, gs_SetWindowTitles, gs_SizeWindow,
     gs_WindowLimits, gs_BeginRefresh, gs_EndRefresh, gs_ActivateWindow, gs_RefreshWindowFrame, gs_ChangeWindowBox,
@@ -270,7 +277,10 @@ static void (*const int_fn[])(void) = {
     gs_BuildEasyRequestArgs, gs_SysReqHandler, gs_FreeSysRequest, gs_AutoRequest, gs_ReportMouse, gs_MoveWindow,
     gs_WindowToFront, gs_WindowToBack, gs_SetPointer, gs_ClearPointer, gs_AllocRemember, gs_FreeRemember, gs_ModifyProp,
     gs_GetScreenData, gs_MoveWindowInFrontOf, gs_ZipWindow,
-    gs_ScrollWindowRaster, gs_lnop, gs_DoubleClick, gs_LockPubScreenList, gs_lnop, gs_LockIBase, gs_lnop, gs_lnop, gs_lnop };
+    gs_ScrollWindowRaster, gs_lnop, gs_DoubleClick, gs_LockPubScreenList, gs_lnop, gs_LockIBase, gs_lnop,
+    gs_ScreenToBack, gs_ScreenToFront,
+    gs_ScreenDepth, gs_WBenchToFront, gs_WBenchToBack, gs_GetDefaultPubScreen, gs_SetDefaultPubScreen, gs_NextPubScreen,
+    gs_lnop };
 extern void gs_CreateGadgetA(void), gs_FreeGadgets(void), gs_GT_SetGadgetAttrsA(void), gs_CreateMenusA(void),
     gs_FreeMenus(void), gs_LayoutMenuItemsA(void), gs_LayoutMenusA(void), gs_GT_GetIMsg(void),
     gs_GT_ReplyIMsg(void), gs_GT_RefreshWindow(void), gs_GT_BeginRefresh(void), gs_GT_EndRefresh(void),
@@ -557,6 +567,68 @@ const struct zc_ops *gx_zcon(void)
     return gx_zc;
 }
 
+/* ---- custom screens on demand (20.4): their intuition and graphics slots start as "jsr gx_zscreen"; the first call
+ * loads zscreen.library, gives it the runtime's half and copies its vectors (-36 on) into those slots ---- */
+extern void gx_zscreen(void);
+static const u16 zs_ilvo[] = { 198, 66, 612, 282, 552, 378, 384, 390, 474, 162, 792 };
+static const u16 zs_glvo[] = { 792, 798, 726, 732, 756, 1050, 588 };
+#define ZS_NI (sizeof zs_ilvo / 2)
+#define ZS_NG (sizeof zs_glvo / 2)
+const struct zs_ops *gx_zs;
+void gx_event(const struct dpyev *e);   /* gintui.c */
+int gx_desk(u16 *wh, u16 *pal);
+u8 *gx_wb(void);
+static int zs_dpy(int t, u32 a0, u32 a1, u32 a2, u32 a3) { return dpy_call(t, a0, a1, a2, a3); }
+static void zs_say(const char *s) { gx_say("%s", s); }
+static void zs_free(u32 p, u32 n) { zx_FreeMem(p, n); }
+static struct zs_rt zs_rt;
+static void zs_need(void)
+{
+    static int tried;
+    if (gx_zs || tried++)
+        return;
+    u32 lib = lib_file("zscreen.library", 1);
+    if (lib)
+        lib = gx_libcall(lib - 6, lib, 0, 0, 0, 0);             /* its Open */
+    zs_rt = (struct zs_rt){ ZS_ABI, G.gfx, G.intui, zs_dpy, gx_event, gx_chip_region, zs_free, zs_say, gx_desk, gx_wb,
+                            gx_now, getenv("ZINE_GDEBUG") != 0,
+                            getenv("ZINE_SCREEN") && !strcmp(getenv("ZINE_SCREEN"), "window") };
+    const struct zs_ops *o = lib ? (const struct zs_ops *)gx_libcall(lib - 30, lib, 0, (u32)&zs_rt, 0, 0) : 0;
+    if (!o || o->abi != ZS_ABI) {
+        dprintf(2, "zine: %s opens a screen of its own, and /lib/zine/libs/zscreen.library could not be loaded (or is "
+                "not this runtime's)\n", G.name);
+        sys_exit(3);
+    }
+    for (u32 i = 0; i < ZS_NI; i++)
+        memcpy(G.intui - zs_ilvo[i], (u8 *)lib - 36 - 6 * i, 6);
+    for (u32 i = 0; i < ZS_NG; i++)
+        memcpy(G.gfx - zs_glvo[i], (u8 *)lib - 36 - 6 * (ZS_NI + i), 6);
+    sys3(103, GUEST_CACHE_OP, 0, 0);
+    gx_zs = o;
+}
+/* gstub.S's gx_zscreen: ret is the slot + 6 (in intuition's or graphics' table) */
+static int zs_slot(u8 *base, u32 off)
+{
+    const u16 *l = base == G.intui ? zs_ilvo : zs_glvo;
+    u32 n = base == G.intui ? ZS_NI : ZS_NG;
+    for (u32 i = 0; i < n; i++)
+        if (off == l[i])
+            return 1;
+    return 0;
+}
+void gx_zscreen_load(u32 ret);
+void gx_zscreen_load(u32 ret)
+{
+    u32 slot = ret - 6;
+    u32 ni = P16(G.intui, ZO_Library_lib_NegSize), ng = P16(G.gfx, ZO_Library_lib_NegSize);
+    if (!((slot < (u32)G.intui && slot >= (u32)G.intui - ni && zs_slot(G.intui, (u32)G.intui - slot)) ||
+          (slot < (u32)G.gfx && slot >= (u32)G.gfx - ng && zs_slot(G.gfx, (u32)G.gfx - slot)))) {
+        dprintf(2, "zine: %s called a screen function through an old vector (from %x)\n", G.name, ret);
+        sys_exit(3);
+    }
+    zs_need();
+}
+
 /* SetFunction(library a1, offset a0, new d0) (-420, 17.7): the slot made a jmp to the new code, the old target given
  * back; a BOOPSI slot of intuition's patched before its first call loads boopsi.library first, so the answer is its
  * real vector and not the loader's stub */
@@ -568,6 +640,8 @@ u32 g_SetFunction(u8 *lib, s32 off, u32 fn)
         for (u32 i = 0; i < sizeof bo_lvo / 2; i++)
             if ((s16)off == -(s32)bo_lvo[i])
                 gx_boopsi_need(1);
+    if ((lib == G.intui || lib == G.gfx) && zs_slot(lib, (u32)-(s16)off))
+        zs_need();                      /* (a screen slot patched before its first call: its real vector first) */
     u8 *slot = lib + (s16)off;
     u32 old = P16(slot, 0) == 0x4EF9 ? P32(slot, 2) : (u32)slot;   /* (a "jsr stop" slot: the slot itself, which
                                                                      * stops as the call it is) */
@@ -621,6 +695,10 @@ static void bases(void)
     G.intui = base_new(libname[3], 140, ZO_IntuitionBase_SIZEOF, int_lvo, int_fn, sizeof int_lvo / 2);
     for (u32 i = 0; i < sizeof bo_lvo / 2; i++)
         P16(G.intui, -(s32)bo_lvo[i]) = 0x4EB9, P32(G.intui, -(s32)bo_lvo[i] + 2) = (u32)gx_boopsi;
+    for (u32 i = 0; i < ZS_NI; i++)     /* custom screens on demand (20.4) */
+        P16(G.intui, -(s32)zs_ilvo[i]) = 0x4EB9, P32(G.intui, -(s32)zs_ilvo[i] + 2) = (u32)gx_zscreen;
+    for (u32 i = 0; i < ZS_NG; i++)
+        P16(G.gfx, -(s32)zs_glvo[i]) = 0x4EB9, P32(G.gfx, -(s32)zs_glvo[i] + 2) = (u32)gx_zscreen;
     G.lib[0] = G.exec, G.lib[1] = G.dos, G.lib[2] = G.gfx, G.lib[3] = G.intui;
     /* step (b) (13.3): utility, gadtools, the six math libraries (shared with take-over: butil.c, bmath.c, zlibx.i),
      * timer.device */

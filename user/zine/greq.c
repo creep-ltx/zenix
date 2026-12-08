@@ -105,10 +105,13 @@ static u8 *build(u8 *parent, const char *title, const char *body, const char *ch
         q = e ? e + 1 : 0;
     }
     (void)p;
+    struct gw *pg = parent ? gx_gw_of(parent) : 0;
+    gx_req_scr = pg ? pg->scr : 0;      /* on the parent's custom screen (20.5) */
     u8 *w = (u8 *)gx_open_internal(x, y, iw, ih, title ? title : "System Request",
                                    idcmp | IDCMP_GADGETUP | IDCMP_RAWKEY | IDCMP_CLOSEWINDOW,
                                    WFLG_DRAGBAR | WFLG_DEPTHGADGET | WFLG_CLOSEGADGET | WFLG_ACTIVATE | WFLG_RMBTRAP,
                                    (u8 *)gl);
+    gx_req_scr = 0;
     if (!w) {
         g_FreeGadgets((u8 *)gl);
         zx_FreeMem((u32)lab, strlen(choices) + 1);
@@ -120,7 +123,7 @@ static u8 *build(u8 *parent, const char *title, const char *body, const char *ch
     if (g) {
         u8 *rp = gx_rp(g);
         int ly = P8(w, WD_BorderTop) + 8;
-        P8(rp, RP_FgPen) = (u8)gx_pens[2], P8(rp, RP_DrawMode) = 0;
+        P8(rp, RP_FgPen) = (u8)GWPEN(g, 2), P8(rp, RP_DrawMode) = 0;
         const char *s = body;
         for (int l = 0; l < lines; l++) {
             const char *e = strchr(s, '\n');

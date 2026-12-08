@@ -653,6 +653,13 @@ needs its x bit) and reads its header; two kinds start another program instead o
   0-2), its slave stays in the guest, set raw by `SYS_ttyctl`'s `TTYC_MODE`; the guest (`/lib/zine/libs/zcon.library`,
   loaded at the first one) edits `CON:`'s lines itself as con-handler does and turns keys and output between the
   Amiga's console and term's VT terminal; its idle wait polls the consoles' slaves with the display's port.
+  Custom screens (docs/d57-zine-guest.md 20): the first screen call loads `/lib/zine/libs/zscreen.library`, a small
+  window server for the guest's screens: a screen is a D55 screen of the guest's own (`DPY_SCREEN` with
+  `DPYSF_POINTER`, its planes a chip RAM region of the guest's held by `CON_HOLD`), or, where displayd refuses one, a
+  `WK_GUEST` desktop window showing it in the desktop's pens; the runtime sends the library the window requests it
+  would send displayd for a window on such a screen (`gx_wreq`), and the library composites each window's canvas into
+  the screen's planes, clipped by the windows in front of it, draws the bar, the drags and the menus, and answers with
+  the same events.
 - **A script** (the bytes `#!`, DESIGN D53, docs/d53-shebang.md): its first 128 bytes are read into a block of the
   kernel heap (zeros after a shorter file) and `shebang_parse` (`kernel/shebang.h`) cuts the first line: the
   interpreter's path and at most one argument (the rest of the line, its inner spaces kept, the ones at its end cut). A

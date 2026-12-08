@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#pragma once
+/* The guest runtime and its custom screens' library, zscreen.library (DESIGN D57, docs/d57-zine-guest.md 20.4): a
+ * private interface, the two built and shipped together (ZS_ABI). The library is a small window server for the
+ * guest's custom screens: the runtime sends it the requests it sends displayd for a desktop window (DPY_WIN_NEW,
+ * DPY_WIN_SET, DPY_CANVAS, DPY_MENU, DPY_WIN_CLOSE) when the window is on a custom screen, and the library answers
+ * with the same events (struct dpyev) through rt->event. Plain types only: included by freestanding library code. */
+
+#define ZS_ABI 1
+#define ZS_WIN 0x4000                   /* a custom screen's window ids: ZS_WIN + n (the desktop's are small numbers) */
+#define ZSR_CANVAS 100                  /* (req, private) a window's canvas is new: a1 struct zs_canvas * */
+
+struct zs_canvas {                      /* a window's canvas: plane after plane */
+    unsigned planes, pstride;
+    unsigned short bpr, depth, w, h, pad;
+    unsigned window;                    /* its struct Window (the bar shows its ScreenTitle while it is active) */
+};
+
+struct dpyev;
+struct zs_rt {                          /* the runtime's half, given to zs_setup */
+    unsigned abi;
+    unsigned char *gfx, *intui;         /* the bases (the library draws through graphics.library) */
+    int (*dpy)(int type, unsigned a0, unsigned a1, unsigned a2, unsigned a3);  /* displayd (dpy_call) */
+    void (*event)(const struct dpyev *e);      /* an event for a window of the guest's (ev.win its id) */
+    unsigned (*chip)(unsigned size, unsigned *base, unsigned *rsize);  /* a chip RAM region of its own: its usable
+                                         * start (8-aligned), the region's base and size; 0 none */
+    void (*chipfree)(unsigned p, unsigned size);
+    void (*say)(const char *s);         /* a line on the guest's error output ("zine: NAME: " before it) */
+    int (*desk)(unsigned short *wh, unsigned short *pal);  /* the desktop: w, h, then up to 16 colours -> its depth,
+                                         * or -1 without a desktop */
+    unsigned char *(*wb)(void);         /* the public screen (the Workbench's stand-in) */
+    unsigned (*now)(void);              /* 100 Hz ticks */
+    int debug;                          /* ZINE_GDEBUG set: the library says what it does */
+    int window;                         /* ZINE_SCREEN=window: every screen in a desktop window (20.6) */
+};
+
+struct zs_ops {                         /* the library's half, the answer of zs_setup */
+    unsigned abi;
+    int (*req)(int id, int type, unsigned a1, unsigned a2, unsigned a3);   /* DPY_WIN_NEW: id 0, a1 the Screen, a2
+                                         * struct dpywin * (kind WK_DESKTOP: a backdrop window), a3 struct zs_canvas * -> the window's id
+                                         * (ZS_WIN + n) */
+    int (*event)(const struct dpyev *e);       /* a display event the runtime has no window for: 1 if it was ours */
+    unsigned char *(*dri)(unsigned char *scr); /* a custom screen of ours: its DrawInfo; else 0 */
+    unsigned char *(*pub)(const char *name, int n);    /* a public custom screen by name, or (name 0) the n-th one */
+    const char *(*pubname)(unsigned char *scr);        /* its public name, 0 when it is not public */
+    void (*front)(unsigned char *scr, int back);       /* ScreenToFront/Back (scr 0: the Workbench, the desktop) */
+    int (*colours)(unsigned char *vpcm, unsigned first, unsigned n, unsigned *rgb, int set);   /* a custom screen's
+                                         * ViewPort or ColorMap: its colours read (set 0) or set, 3 longs (32-bit
+                                         * components) each -> the palette's size; -1 not ours */
+    void (*bmdirty)(unsigned char *bm, int x0, int y0, int x1, int y1);  /* drawn on a BitMap no window has */
+    void (*flush)(void);                /* the fallback windows' changes shown (the runtime's flush) */
+};

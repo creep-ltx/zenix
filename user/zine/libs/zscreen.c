@@ -1,0 +1,2029 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* zscreen.library, the guest runtime's custom screens, loaded on demand (DESIGN D57, docs/d57-zine-guest.md 20): an
+ * AmigaOS program's own screen becomes a D55 screen of its own (DPY_SCREEN: its mode, palette and planes in the guest's
+ * chip RAM, the desktop's pointer with DPYSF_POINTER), or, where displayd cannot show one (a graphics card, a mode the
+ * chips lack, ZINE_SCREEN=window), a desktop window showing it in the desktop's colours. The library is a small window
+ * server for those screens: the runtime sends it the requests it sends displayd for a desktop window, and gets the
+ * same events back (zscreen.h); every window keeps its canvas and is copied into the screen's planes, clipped by the
+ * windows in front of it; the screen's title bar, its depth gadget, the windows' drags, sizes and depth, and the
+ * menus on the bar are drawn here. Written from the RKRM (Libraries: "Intuition Screens", "Intuition Windows",
+ * "Intuition Menus", "Graphics Library and the display database") and the autodocs, with the NDK 3.2's names and
+ * numbers; never from AmigaOS code. */
+#include "zlib.h"
+#include "../../usys.h"
+#include "../../../display/proto.h"
+#include "../zscreen.h"
+
+int zerrno;                             /* (usys.h's system calls set it) */
+
+static const struct zs_rt *rt;
+
+/* ---- the Amiga structures' offsets (the NDK's intuition/screens.h, graphics/view.h, rastport.h) ---- */
+#define SC_NextScreen 0
+#define SC_FirstWindow 4
+#define SC_MouseY 16
+#define SC_MouseX 18
+#define SC_Width 12
+#define SC_Height 14
+#define SC_Flags 20
+#define SC_Title 22
+#define SC_DefaultTitle 26
+#define SC_BarHeight 30
+#define SC_Font 40
+#define SC_ViewPort 44
+#define SC_RastPort 84
+#define SC_BitMap 184
+#define SC_DetailPen 330
+#define SC_BlockPen 331
+#define SC_SIZEOF 346
+#define VP_ColorMap 4
+#define VP_DWidth 24
+#define VP_DHeight 26
+#define VP_Modes 32
+#define VP_RasInfo 36
+#define CM_SIZEOF 52
+#define RP_BitMap 4
+#define RP_Font 52
+#define RP_SIZEOF 100
+#define BM_BytesPerRow 0
+#define BM_Rows 2
+#define BM_Depth 5
+#define BM_Planes 8
+#define BM_SIZEOF 40
+#define DRI_SIZEOF 50
+#define WD_Flags 24
+#define WD_ScreenTitle 104
+#define GB_DefaultFont 154              /* GfxBase->DefaultFont */
+#define IB_ActiveScreen 56
+#define IB_FirstScreen 60
+#define TAG_USER 0x80000000u
+#define SA(n) (TAG_USER + 32 + (n))
+#define SHOWTITLE 0x0010
+#define SCREENBEHIND 0x0080
+#define SCREENQUIET 0x0100
+#define CUSTOMBITMAP 0x0040
+#define PUBLICSCREEN 0x0002
+#define CUSTOMSCREEN 0x000F
+#define INVALID_ID 0xFFFFFFFFu
+#define HIRES_KEY 0x8000u
+#define SUPER_KEY 0x8020u
+#define LACE_BIT 0x0004u
+#define HAM_KEY 0x0800u
+#define EHB_KEY 0x0080u
+#define PAL_MONITOR 0x00021000u
+#define NTSC_MONITOR 0x00011000u
+#define MONITOR_MASK 0xFFFF1000u
+#define WFLG_ACTIVATE 0x1000u
+
+/* graphics' calls, through the guest's GfxBase (the runtime's drawing code) */
+static u32 G(s32 lvo, u32 *r) { return zl_call(rt->gfx, lvo, r); }
+static void InitRastPort(u8 *rp) { u32 r[14] = { [A(1)] = (u32)rp }; G(-198, r); }
+static void SetAPen(u8 *rp, u32 p) { u32 r[14] = { [A(1)] = (u32)rp, [D(0)] = p }; G(-342, r); }
+static void SetDrMd(u8 *rp, u32 m) { u32 r[14] = { [A(1)] = (u32)rp, [D(0)] = m }; G(-354, r); }
+static void RectFill(u8 *rp, int x0, int y0, int x1, int y1)
+{
+    if (x1 < x0 || y1 < y0)
+        return;
+    u32 r[14] = { [A(1)] = (u32)rp, [D(0)] = (u32)x0, [D(1)] = (u32)y0, [D(2)] = (u32)x1, [D(3)] = (u32)y1 };
+    G(-306, r);
+}
+static void Move(u8 *rp, int x, int y) { u32 r[14] = { [A(1)] = (u32)rp, [D(0)] = (u32)x, [D(1)] = (u32)y }; G(-240, r); }
+static void Draw(u8 *rp, int x, int y) { u32 r[14] = { [A(1)] = (u32)rp, [D(0)] = (u32)x, [D(1)] = (u32)y }; G(-246, r); }
+static void Text(u8 *rp, const u8 *s, int n)
+{
+    u32 r[14] = { [A(1)] = (u32)rp, [A(0)] = (u32)s, [D(0)] = (u32)n };
+    if (n > 0)
+        G(-60, r);
+}
+static void say(const char *s) { rt->say(s); }
+static char *num(char *d, u32 v)        /* v in decimal at d; the end */
+{
+    char t[12];
+    int n = 0;
+    do t[n++] = (char)('0' + v % 10); while ((v /= 10) && n < 11);
+    while (n)
+        *d++ = t[--n];
+    *d = 0;
+    return d;
+}
+static char *str(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
+static int streq(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
+static void zero(void *p, u32 n) { u8 *q = p; while (n--) *q++ = 0; }
+
+/* ---- the records ---- */
+#define NSCR 4                          /* custom screens a guest */
+#define NZW 16                          /* windows on them, all screens */
+#define BAR 10                          /* BarHeight: the bar is BAR + 1 lines (topaz 8, BarVBorder 1) */
+#define MAXPUB 139                      /* MAXPUBSCREENNAME */
+struct zw {                             /* a window on a custom screen, or a screen's bar (its own) */
+    struct zs *s;
+    int id;
+    s16 x, y;
+    u16 w, h;
+    u8 used, backdrop, rmb, isbar;
+    struct zs_canvas c;
+    u8 *menu;                           /* the menus' text (DPY_MENU's bytes, a copy), mlen bytes */
+    u32 mlen;
+    u16 minw, minh, maxw, maxh;
+    s16 hx0, hy0, hx1, hy1;             /* its changes held while a drag or a menu is on the screen (window's own) */
+    u8 held;
+    u8 pend;                            /* activated at its first request (the runtime knows its id by then) */
+};
+struct zs {
+    u8 used, mode;                      /* mode 1: a D55 screen; 2: the fallback window */
+    u8 *sc, *dri, *mem;                 /* the Screen, its DrawInfo; mem the one block holding them (memsize) */
+    u32 memsize;
+    u16 *pens;                          /* the DrawInfo's pens (13 and ~0) */
+    u8 *barrp, *scrrp;                  /* RastPorts of the library's own: the bar's canvas, the screen's planes */
+    u32 pal[256];                       /* 0x00RRGGBB */
+    u16 *ctab;                          /* the ColorMap's 12-bit table (programs may read it) */
+    int ncol;
+    u16 w, h, depth, bpr, showw, showh; /* the BitMap; what displayd shows (320/640 x up to the display's lines) */
+    u32 pstride, planes, base, rsize, psize;     /* the planes; their chip region (D55) */
+    u32 modeid;
+    u8 hires, lace, ham, ehb, quiet, showtitle, ispub, priv;
+    char pubname[MAXPUB + 1];
+    struct zw *L[NZW];                  /* its windows from the back, backdrop windows first */
+    int nl;
+    struct zw bar;
+    struct zw *active;
+    struct zw *pressw;                  /* the window the left button went down in */
+    s16 mx, my;                         /* the pointer (the screen's pixels) */
+    int fwin;                           /* the fallback's desktop window */
+    s16 dx0, dy0, dx1, dy1;             /* the fallback: the screen's changed rectangle, isdirty */
+    u8 isdirty;
+    u8 map[256];                        /* the fallback: each colour's nearest desktop colour */
+    u8 *band;                           /* the fallback: the window's canvas in the desktop's pens */
+    u16 dw, dh, ddepth;                 /* the fallback window's size, the desktop's depth */
+    s16 ry;                             /* the RasInfo's RyOffset shown */
+};
+static struct zs *scrs[NSCR];          /* each allocated while it is open (none in the library's file) */
+static struct zw wins[NZW];
+static struct zs *d55;                  /* the screen open with displayd (one a client, D55) */
+static int infront;                     /* ... and in front */
+static int nopointer;                   /* displayd refused DPYSF_POINTER (an older one): said once */
+static u32 conminfo;                    /* CON_MODE's CONM_INFO: AGA, PAL */
+
+typedef struct { s16 x0, y0, x1, y1; } R;   /* a rectangle, its ends exclusive */
+static R rect(int x0, int y0, int x1, int y1) { R r = { (s16)x0, (s16)y0, (s16)x1, (s16)y1 }; return r; }
+static int empty(R r) { return r.x1 <= r.x0 || r.y1 <= r.y0; }
+static R isect(R a, R b)
+{
+    R r = { a.x0 > b.x0 ? a.x0 : b.x0, a.y0 > b.y0 ? a.y0 : b.y0, a.x1 < b.x1 ? a.x1 : b.x1, a.y1 < b.y1 ? a.y1 : b.y1 };
+    return r;
+}
+static R unite(R a, R b)
+{
+    if (empty(a)) return b;
+    if (empty(b)) return a;
+    R r = { a.x0 < b.x0 ? a.x0 : b.x0, a.y0 < b.y0 ? a.y0 : b.y0, a.x1 > b.x1 ? a.x1 : b.x1, a.y1 > b.y1 ? a.y1 : b.y1 };
+    return r;
+}
+static R wrect(const struct zw *w) { return rect(w->x, w->y, w->x + w->w, w->y + w->h); }
+static R srect(const struct zs *s) { return rect(0, 0, s->w, s->h); }
+static int inside(R r, int x, int y) { return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1; }
+
+static struct zs *of_screen(const u8 *sc)
+{
+    for (int i = 0; i < NSCR; i++)
+        if (sc && scrs[i] && scrs[i]->sc == sc)
+            return scrs[i];
+    return 0;
+}
+static struct zs *of_vpcm(const u8 *p)  /* a screen by its ViewPort or ColorMap */
+{
+    for (int i = 0; i < NSCR; i++)
+        if (p && scrs[i] && (p == scrs[i]->sc + SC_ViewPort || p == (u8 *)P32(scrs[i]->sc, SC_ViewPort + VP_ColorMap)))
+            return scrs[i];
+    return 0;
+}
+static struct zw *of_win(int id)
+{
+    int i = id - ZS_WIN;
+    return i >= 0 && i < NZW && wins[i].used ? &wins[i] : 0;
+}
+
+/* ---- planes: the shifted copy, the fill, the complement (plane after plane, rows of whole words) ---- */
+static u16 get16(const u16 *p, int n, int sb)  /* 16 bits from bit sb of a row of n words (outside: 0) */
+{
+    if (sb < 0)
+        return sb <= -16 ? 0 : (u16)(get16(p, n, 0) >> -sb);
+    int i = sb >> 4, sh = sb & 15;
+    u32 hi = i < n ? p[i] : 0;
+    if (!sh)
+        return (u16)hi;
+    u32 lo = i + 1 < n ? p[i + 1] : 0;
+    return (u16)((hi << 16 | lo) >> (16 - sh));
+}
+static void rowcopy(u16 *d, int dx, const u16 *sp, int sw, int sx, int n)  /* n bits from sp's bit sx to d's bit dx */
+{
+    int j0 = dx >> 4, j1 = (dx + n - 1) >> 4;
+    int aligned = !((sx - dx) & 15);
+    for (int j = j0; j <= j1; j++) {
+        int b0 = j * 16, sb = sx + b0 - dx;
+        u16 m = 0xFFFF;
+        if (b0 < dx)
+            m &= (u16)(0xFFFF >> (dx - b0));
+        if (b0 + 16 > dx + n)
+            m &= (u16)(0xFFFF << (b0 + 16 - dx - n));
+        if (aligned && m == 0xFFFF && sb >= 0 && (sb >> 4) < sw) {
+            d[j] = sp[sb >> 4];
+            continue;
+        }
+        u16 v = get16(sp, sw, sb);
+        d[j] = (u16)((d[j] & ~m) | (v & m));
+    }
+}
+static void rowset(u16 *d, int dx, int n, int on, int xor)  /* n bits at dx set, cleared or complemented */
+{
+    int j0 = dx >> 4, j1 = (dx + n - 1) >> 4;
+    for (int j = j0; j <= j1; j++) {
+        int b0 = j * 16;
+        u16 m = 0xFFFF;
+        if (b0 < dx)
+            m &= (u16)(0xFFFF >> (dx - b0));
+        if (b0 + 16 > dx + n)
+            m &= (u16)(0xFFFF << (b0 + 16 - dx - n));
+        d[j] = xor ? (u16)(d[j] ^ m) : on ? (u16)(d[j] | m) : (u16)(d[j] & ~m);
+    }
+}
+static u8 *plane(const struct zs *s, int k) { return (u8 *)(s->planes + (u32)k * s->pstride); }
+static void mark(struct zs *s, R r)     /* the fallback window shows r at the next flush */
+{
+    if (s->mode != 2 || empty(r = isect(r, srect(s))))
+        return;
+    if (!s->isdirty)
+        s->dx0 = r.x0, s->dy0 = r.y0, s->dx1 = r.x1, s->dy1 = r.y1, s->isdirty = 1;
+    else {
+        R u = unite(rect(s->dx0, s->dy0, s->dx1, s->dy1), r);
+        s->dx0 = u.x0, s->dy0 = u.y0, s->dx1 = u.x1, s->dy1 = u.y1;
+    }
+}
+static void fill(struct zs *s, R r, u32 pen)
+{
+    r = isect(r, srect(s));
+    if (empty(r))
+        return;
+    for (int k = 0; k < s->depth; k++)
+        for (int y = r.y0; y < r.y1; y++)
+            rowset((u16 *)(plane(s, k) + (u32)y * s->bpr), r.x0, r.x1 - r.x0, (int)(pen >> k & 1), 0);
+    mark(s, r);
+}
+static void complement(struct zs *s, R r)
+{
+    r = isect(r, srect(s));
+    if (empty(r))
+        return;
+    for (int k = 0; k < s->depth; k++)
+        for (int y = r.y0; y < r.y1; y++)
+            rowset((u16 *)(plane(s, k) + (u32)y * s->bpr), r.x0, r.x1 - r.x0, 0, 1);
+    mark(s, r);
+}
+/* a layer's canvas into the screen at r (the screen's coordinates, inside the layer) */
+static void put(struct zs *s, struct zw *w, R r)
+{
+    r = isect(isect(r, wrect(w)), srect(s));
+    if (empty(r) || !w->c.planes)
+        return;
+    int sx = r.x0 - w->x, sy = r.y0 - w->y, n = r.x1 - r.x0, sw = w->c.bpr / 2;
+    for (int k = 0; k < s->depth; k++)
+        for (int y = r.y0; y < r.y1; y++) {
+            u16 *d = (u16 *)(plane(s, k) + (u32)y * s->bpr);
+            if (k < w->c.depth)
+                rowcopy(d, r.x0, (const u16 *)(w->c.planes + (u32)k * w->c.pstride + (u32)(sy + y - r.y0) * w->c.bpr),
+                        sw, sx, n);
+            else
+                rowset(d, r.x0, n, 0, 0);
+        }
+    mark(s, r);
+}
+
+/* ---- the layers' order from the back: the bar behind everything after ShowTitle(FALSE), else in front of the
+ * backdrop windows; the other windows in front ---- */
+static int order(struct zs *s, struct zw **P)
+{
+    int n = 0, i = 0;
+    int bar = !s->quiet && s->bar.c.planes;
+    if (bar && !s->showtitle)
+        P[n++] = &s->bar;
+    for (; i < s->nl && s->L[i]->backdrop; i++)
+        P[n++] = s->L[i];
+    if (bar && s->showtitle)
+        P[n++] = &s->bar;
+    for (; i < s->nl; i++)
+        P[n++] = s->L[i];
+    return n;
+}
+/* r painted again: each part from the frontmost layer there, the rest pen 0 (AmigaOS's backfill) */
+static void refresh_rec(struct zs *s, struct zw **P, int top, R r)
+{
+    for (int i = top - 1; i >= 0; i--) {
+        R lr = wrect(P[i]), in = isect(r, lr);
+        if (empty(in))
+            continue;
+        put(s, P[i], in);
+        R part[4] = { rect(r.x0, r.y0, r.x1, lr.y0), rect(r.x0, lr.y1, r.x1, r.y1),
+                      rect(r.x0, in.y0, lr.x0, in.y1), rect(lr.x1, in.y0, r.x1, in.y1) };
+        for (int k = 0; k < 4; k++)
+            if (!empty(part[k] = isect(part[k], r)))
+                refresh_rec(s, P, i, part[k]);
+        return;
+    }
+    fill(s, r, 0);
+}
+static int busy(void);
+static void hold_all(struct zs *s, R r);
+static void refresh(struct zs *s, R r)
+{
+    struct zw *P[NZW + 1];
+    r = isect(r, srect(s));
+    if (empty(r))
+        return;
+    if (busy()) {                       /* a drag's outline or a menu on the screen: painted when it is gone */
+        hold_all(s, r);
+        return;
+    }
+    refresh_rec(s, P, order(s, P), r);
+}
+/* layer P[idx] shown in r where none of P[j..] covers it */
+static void show_rec(struct zs *s, struct zw **P, int np, int idx, int j, R r)
+{
+    for (; j < np; j++) {
+        R lr = wrect(P[j]), in = isect(r, lr);
+        if (empty(in))
+            continue;
+        R part[4] = { rect(r.x0, r.y0, r.x1, lr.y0), rect(r.x0, lr.y1, r.x1, r.y1),
+                      rect(r.x0, in.y0, lr.x0, in.y1), rect(lr.x1, in.y0, r.x1, in.y1) };
+        for (int k = 0; k < 4; k++)
+            if (!empty(part[k] = isect(part[k], r)))
+                show_rec(s, P, np, idx, j + 1, part[k]);
+        return;
+    }
+    put(s, P[idx], r);
+}
+static void hold(struct zw *w, R r)     /* (the window's own coordinates) */
+{
+    if (!w->held)
+        w->hx0 = r.x0, w->hy0 = r.y0, w->hx1 = r.x1, w->hy1 = r.y1, w->held = 1;
+    else {
+        R u = unite(rect(w->hx0, w->hy0, w->hx1, w->hy1), r);
+        w->hx0 = u.x0, w->hy0 = u.y0, w->hx1 = u.x1, w->hy1 = u.y1;
+    }
+}
+static void show(struct zw *w, R r)     /* r in the window's coordinates */
+{
+    struct zs *s = w->s;
+    struct zw *P[NZW + 1];
+    if (busy()) {
+        hold(w, r);
+        return;
+    }
+    int np = order(s, P), idx = -1;
+    for (int i = 0; i < np; i++)
+        if (P[i] == w)
+            idx = i;
+    r = rect(r.x0 + w->x, r.y0 + w->y, r.x1 + w->x, r.y1 + w->y);
+    r = isect(isect(r, wrect(w)), srect(s));
+    if (idx >= 0 && !empty(r))
+        show_rec(s, P, np, idx, idx + 1, r);
+}
+/* everything in r painted again after the drag or the menu (a background part too): kept as the bar's held
+ * rectangle, whose coordinates are the screen's (the bar is at 0, 0), and painted whole by unhold */
+static void hold_all(struct zs *s, R r) { hold(&s->bar, r); }
+static void unhold(struct zs *s)
+{
+    struct zw *P[NZW + 1];
+    int np = order(s, P);
+    if (s->bar.held) {                  /* the screen's held rectangle (the bar's y is 0: the same coordinates) */
+        s->bar.held = 0;
+        refresh_rec(s, P, np, isect(rect(s->bar.hx0, s->bar.hy0, s->bar.hx1, s->bar.hy1), srect(s)));
+    }
+    for (int i = 0; i < s->nl; i++) {
+        struct zw *w = s->L[i];
+        if (w->held) {
+            w->held = 0;
+            show(w, rect(w->hx0, w->hy0, w->hx1, w->hy1));
+        }
+    }
+}
+
+/* ---- the title bar (20.4): BARBLOCKPEN, the title in BARDETAILPEN, BARTRIMPEN under it, the depth gadget ---- */
+#define P_DETAIL 0
+#define P_BLOCK 1
+#define P_TEXT 2
+#define P_SHINE 3
+#define P_SHADOW 4
+#define P_FILL 5
+#define P_FILLTEXT 6
+#define P_BG 7
+#define P_HITEXT 8
+#define P_BARDETAIL 9
+#define P_BARBLOCK 10
+#define P_BARTRIM 11
+static int gadw(const struct zs *s) { return s->hires ? 23 : 13; }     /* the bar's depth gadget's width */
+static void latin(u8 *d, int max, const char *t, int *n)  /* a title as the font's Latin-1 (it is Latin-1 already) */
+{
+    int k = 0;
+    while (t && t[k] && k < max)
+        d[k] = (u8)t[k], k++;
+    *n = k;
+}
+static void bar_draw(struct zs *s)
+{
+    if (s->quiet || !s->barrp)
+        return;
+    u8 *rp = s->barrp;
+    int W = s->w, gw = gadw(s);
+    const u16 *pn = s->pens;
+    SetDrMd(rp, 1);
+    SetAPen(rp, pn[P_BARBLOCK]);
+    RectFill(rp, 0, 0, W - 1, BAR - 1);
+    SetAPen(rp, pn[P_BARTRIM]);
+    Move(rp, 0, BAR), Draw(rp, W - 1, BAR);
+    const char *t = 0;                  /* the active window's screen title, else the screen's */
+    if (s->active && s->active->c.window)
+        t = (const char *)P32(s->active->c.window, WD_ScreenTitle);
+    if (!t)
+        t = (const char *)P32(s->sc, SC_Title);
+    u8 buf[128];
+    int n;
+    latin(buf, (W - gw - 8) / 8 > 127 ? 127 : (W - gw - 8) / 8, t, &n);
+    SetAPen(rp, pn[P_BARDETAIL]);
+    SetDrMd(rp, 0);
+    Move(rp, 4, 7);
+    Text(rp, buf, n);
+    SetDrMd(rp, 1);
+    int x = W - gw;                     /* the depth gadget: a raised box, two overlapping boxes in it */
+    SetAPen(rp, pn[P_SHINE]);
+    Move(rp, x, BAR - 1), Draw(rp, x, 0);
+    SetAPen(rp, pn[P_SHADOW]);
+    Move(rp, x + 1, BAR - 1), Draw(rp, W - 1, BAR - 1), Draw(rp, W - 1, 0);
+    int bw = (gw - 6) * 2 / 3;
+    Move(rp, x + 3, 2), Draw(rp, x + 3 + bw, 2), Draw(rp, x + 3 + bw, 6), Draw(rp, x + 3, 6), Draw(rp, x + 3, 2);
+    SetAPen(rp, pn[P_SHINE]);
+    RectFill(rp, x + gw - 3 - bw, 4, x + gw - 3, 8);
+    show(&s->bar, rect(0, 0, W, BAR + 1));
+}
+
+/* ---- showing a screen: displayd's own screen (D55) or the fallback window ---- */
+static void col4(const struct zs *s, int i, u16 *d)    /* (the ColorMap's 12-bit table) */
+{
+    u32 c = s->pal[i];
+    *d = (u16)((c >> 12 & 0xF00) | (c >> 8 & 0xF0) | (c >> 4 & 0xF));
+}
+static void remap(struct zs *s);
+static int d55_open(struct zs *s, int front)
+{
+    struct dpyscr q;
+    zero(&q, sizeof q);
+    q.size = sizeof q;
+    q.w = (unsigned short)s->showw, q.h = (unsigned short)s->showh, q.depth = s->depth;
+    q.flags = (unsigned short)((s->lace ? DPYSF_LACE : 0) | (s->ham ? DPYSF_HAM : 0) | (s->ehb ? DPYSF_EHB : 0) |
+                               DPYSF_MOTION | DPYSF_BACK | (nopointer ? 0 : DPYSF_POINTER));
+    q.planes = s->base, q.bytes = s->rsize, q.pstride = s->pstride, q.bpr = s->bpr;
+    q.ncol = (unsigned short)(s->ncol > 256 ? 256 : s->ncol), q.palette = (unsigned)s->pal;
+    int r = rt->dpy(DPY_SCREEN, (u32)&q, 0, 0, 0);
+    if (r == -EINVAL && !nopointer) {   /* an older displayd: no DPYSF_POINTER (20.3) */
+        q.flags &= (unsigned short)~DPYSF_POINTER;
+        if ((r = rt->dpy(DPY_SCREEN, (u32)&q, 0, 0, 0)) >= 0) {
+            nopointer = 1;
+            say("this display service shows no pointer on a screen of its own (an older one)");
+        }
+    }
+    if (r < 0)
+        return r;
+    d55 = s;
+    infront = 0;
+    rt->dpy(DPY_SCR_SET, SS_PLANES, s->planes - s->base + (u32)s->ry * s->bpr, 0, 0);
+    if (front && rt->dpy(DPY_SCR_SET, SS_FRONT, 1, 0, 0) >= 0)
+        infront = 1;
+    return 0;
+}
+static void d55_close(void)
+{
+    if (d55)
+        rt->dpy(DPY_SCR_CLOSE, 0, 0, 0, 0);
+    d55 = 0;
+    infront = 0;
+}
+/* the fallback (20.6): a WK_GUEST desktop window of the screen's size, its picture in the desktop's colours */
+static int win_open(struct zs *s, int front)
+{
+    u16 wh[2], dpal[16];
+    int dd = rt->desk(wh, dpal);
+    if (dd < 1)
+        return -ENODEV;
+    s->ddepth = (u16)(dd > 4 ? 4 : dd);
+    struct dpywin d;
+    zero(&d, sizeof d);
+    d.size = sizeof d;
+    d.kind = WK_GUEST;
+    d.flags = WF_MOTION | WF_RMB;
+    d.x = d.y = 16;                     /* (a place of its own near the top left, as a program's first window) */
+    d.w = (unsigned short)(s->w < wh[0] ? s->w : wh[0]), d.h = (unsigned short)(s->h < wh[1] ? s->h : wh[1]);
+    d.minw = d.maxw = d.w, d.minh = d.maxh = d.h;
+    const char *t = (const char *)P32(s->sc, SC_Title);
+    int k = 0;
+    for (; t && t[k] && k < DPY_TITLE - 1; k++)
+        d.title[k] = t[k];
+    u16 rw = d.w, rh = d.h;             /* (the canvas: the size asked; displayd may give less, never more) */
+    if (!s->band && !(s->band = (u8 *)AllocVec((u32)(rw + 15) / 16 * 2 * rh * s->ddepth, MEMF_PUBLIC | MEMF_CLEAR)))
+        return -ENOMEM;
+    int id = rt->dpy(DPY_WIN_NEW, (u32)&d, 0, 0, 0);
+    if (id < 0)
+        return id;
+    s->fwin = id, s->dw = d.w < rw ? d.w : rw, s->dh = d.h < rh ? d.h : rh;
+    if (rt->debug) {
+        char m[80], *p = str(m, "screen in desktop window ");
+        p = num(p, (u32)id), p = str(p, " at "), p = num(p, (u32)d.x), p = str(p, ","), num(p, (u32)d.y);
+        say(m);
+    }
+    remap(s);
+    if (!front)
+        rt->dpy(DPY_WIN_SET, (u32)id, WS_STACK, 1, 0);
+    return 0;
+}
+/* each screen colour's nearest desktop colour (12 bits a colour there) */
+static void remap(struct zs *s)
+{
+    u16 wh[2], dpal[16];
+    int dd = rt->desk(wh, dpal), n = 1 << (dd > 4 ? 4 : dd < 1 ? 1 : dd);
+    for (int i = 0; i < s->ncol && i < 256; i++) {
+        int r = (int)(s->pal[i] >> 20 & 15), g = (int)(s->pal[i] >> 12 & 15), b = (int)(s->pal[i] >> 4 & 15), best = 0;
+        u32 bd = ~0u;
+        for (int k = 0; k < n; k++) {
+            int dr = (dpal[k] >> 8 & 15) - r, dg = (dpal[k] >> 4 & 15) - g, db = (dpal[k] & 15) - b;
+            u32 d = (u32)(dr * dr * 3 + dg * dg * 4 + db * db * 2);
+            if (d < bd)
+                bd = d, best = k;
+        }
+        s->map[i] = (u8)best;
+    }
+    mark(s, srect(s));
+}
+/* the fallback's changed rectangle into the desktop's pens (its own canvas of the window's size, as displayd's
+ * DPY_CANVAS wants a whole canvas), then sent band by band */
+static void win_flush(struct zs *s)
+{
+    if (s->mode != 2 || !s->isdirty || !s->fwin)
+        return;
+    s->isdirty = 0;
+    R r = isect(rect(s->dx0, s->dy0, s->dx1, s->dy1), rect(0, 0, s->dw, s->dh));
+    if (empty(r))
+        return;
+    int w0 = r.x0 >> 4, w1 = (r.x1 + 15) >> 4, dd = s->ddepth;
+    u32 row = (u32)(s->dw + 15) / 16 * 2, ps = row * s->dh;
+    for (int y = r.y0; y < r.y1; y++)
+        for (int wd = w0; wd < w1; wd++) {
+            u16 src[8], out[4] = { 0, 0, 0, 0 };
+            u32 off = (u32)y * s->bpr + (u32)wd * 2;
+            for (int k = 0; k < s->depth; k++)
+                src[k] = *(u16 *)(plane(s, k) + off);
+            for (int b = 15; b >= 0; b--) {
+                u32 pen = 0;
+                for (int k = 0; k < s->depth; k++)
+                    pen |= (u32)(src[k] >> b & 1) << k;
+                u32 m = s->map[pen & 255];
+                for (int k = 0; k < dd; k++)
+                    out[k] |= (u16)((m >> k & 1) << b);
+            }
+            for (int k = 0; k < dd; k++)
+                *(u16 *)(s->band + (u32)k * ps + (u32)y * row + (u32)wd * 2) = out[k];
+        }
+    u32 wb = (u32)(w1 - w0) * 2, band = DPYCANVAS_BAND / (wb * (u32)dd);
+    if (!band)
+        band = 1;
+    for (int y0 = r.y0; y0 < r.y1; y0 += (int)band) {
+        int h = r.y1 - y0 < (int)band ? r.y1 - y0 : (int)band;
+        struct dpycanvas c = { sizeof c, (unsigned)s->band, ps, (unsigned short)row, (unsigned short)dd, r.x0, (short)y0,
+                               (unsigned short)(r.x1 - r.x0), (unsigned short)h };
+        int e = rt->dpy(DPY_CANVAS, (u32)s->fwin, (u32)&c, 0, 0);
+        if (e < 0) {
+            static u8 said;
+            if (!said++)
+                say("the desktop refused the screen's picture");
+            return;
+        }
+    }
+}
+
+/* ---- screens in IntuitionBase's list (the front one first; the Workbench's, the public screen, last) ---- */
+static struct zs *front_scr;            /* the guest's custom screen in front (or last in front), or 0 */
+static void relink(void)
+{
+    u8 *wb = rt->wb(), *first = 0, **link = &first;
+    struct zs *o[NSCR];
+    int n = 0;
+    if (front_scr && front_scr->used)
+        o[n++] = front_scr;
+    for (int i = 0; i < NSCR; i++)
+        if (scrs[i] && scrs[i] != front_scr)
+            o[n++] = scrs[i];
+    for (int i = 0; i < n; i++) {
+        *link = o[i]->sc;
+        link = (u8 **)(o[i]->sc + SC_NextScreen);
+    }
+    *link = wb;
+    if (wb)
+        P32(wb, SC_NextScreen) = 0;
+    P32(rt->intui, IB_FirstScreen) = (u32)first;
+    P32(rt->intui, IB_ActiveScreen) = (u32)(infront && d55 ? d55->sc : front_scr && front_scr->mode == 2 ? front_scr->sc : wb);
+}
+
+/* ---- the colours ---- */
+static u32 rgb24(u32 r, u32 g, u32 b) { return (r >> 24) << 16 | (g >> 24) << 8 | b >> 24; }
+static void pal_set(struct zs *s, int first, int n)    /* s->pal[first..] changed: shown */
+{
+    if (n <= 0)
+        return;
+    for (int i = first; i < first + n; i++)
+        col4(s, i, &s->ctab[i]);
+    if (s->mode == 1 && d55 == s)
+        rt->dpy(DPY_SCR_SET, SS_PALETTE, (u32)first | (u32)n << 16, (u32)&s->pal[first], 0);
+    else if (s->mode == 2)
+        remap(s);
+}
+/* a screen's colours read or set: first, n of them, 3 longs each (32-bit components) */
+static int c_colours(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
+{
+    struct zs *s = of_vpcm(vpcm);
+    if (!s)
+        return -1;
+    if (first >= (u32)s->ncol || !rgb)
+        return s->ncol;
+    if (n > (u32)s->ncol - first)
+        n = (u32)s->ncol - first;
+    for (u32 i = 0; i < n; i++, rgb += 3) {
+        u32 c = s->pal[first + i];
+        if (set)
+            s->pal[first + i] = rgb24(rgb[0], rgb[1], rgb[2]);
+        else
+            rgb[0] = (c >> 16 & 255) * 0x01010101u, rgb[1] = (c >> 8 & 255) * 0x01010101u, rgb[2] = (c & 255) * 0x01010101u;
+    }
+    if (set)
+        pal_set(s, (int)first, (int)n);
+    return s->ncol;
+}
+/* the palette a new screen starts with: the Workbench's first four, then the default's, the pointer's 17-19 */
+static const u16 defpal[32] = { 0xAAA, 0x000, 0xFFF, 0x68B, 0x999, 0xBBB, 0xBA9, 0xFBA, 0x000, 0xD22, 0x0B0, 0xEE0,
+                                0x22D, 0xD0D, 0x0DD, 0xCCC, 0x444, 0xE44, 0x000, 0xEEB, 0x555, 0x666, 0x777, 0x888,
+                                0x900, 0x090, 0x009, 0x990, 0x099, 0x909, 0xBBB, 0xDDD };
+static u32 c12(u16 v) { return (u32)(v >> 8 & 15) * 0x110000u | (u32)(v >> 4 & 15) * 0x1100u | (u32)(v & 15) * 0x11u; }
+
+/* ---- OpenScreenTagList (20.5) ---- */
+#define OSERR_NOMONITOR 1
+#define OSERR_NOCHIPS 2
+#define OSERR_NOMEM 3
+#define OSERR_NOCHIPMEM 4
+#define OSERR_PUBNOTUNIQUE 5
+#define OSERR_UNKNOWNMODE 6
+static const u32 *nexttag(const u32 **tp)  /* utility's NextTagItem for the tags we read: TAG_IGNORE/MORE/SKIP */
+{
+    const u32 *t = *tp;
+    for (int guard = 0; t && guard < 1000; guard++) {
+        if (t[0] == 0)
+            return *tp = 0, (const u32 *)0;
+        if (t[0] == 1) { t += 2; continue; }
+        if (t[0] == 2) { t = (const u32 *)t[1]; continue; }
+        if (t[0] == 3) { t += 2 + 2 * t[1]; continue; }
+        *tp = t + 2;
+        return t;
+    }
+    return *tp = 0, (const u32 *)0;
+}
+static void debug_open(const struct zs *s, int n)
+{
+    if (!rt->debug)
+        return;
+    char m[120], *p = str(m, "screen ");
+    p = num(p, (u32)n), p = str(p, " ");
+    p = num(p, s->w), p = str(p, " x "), p = num(p, s->h), p = str(p, " depth "), p = num(p, s->depth);
+    p = str(p, s->mode == 1 ? " (its own screen" : " (a desktop window");
+    p = str(p, s->hires ? ", hires" : ", lores"), p = str(p, s->lace ? ", interlaced)" : ")");
+    say(m);
+}
+static u8 *c_open(const u8 *ns, const u32 *tags)
+{
+    int W = 0, H = 0, depth = 1, behind = 0, quiet = 0, showtitle = 1, like = 0, wantpub = 0, i;
+    u32 id = INVALID_ID, *err = 0, type = CUSTOMSCREEN, vmodes = 0;
+    const char *title = 0, *pubname = 0;
+    const u16 *pens = 0;
+    const u8 *colors = 0, *bitmap = 0;
+    const u32 *colors32 = 0;
+    u8 dpen = 0, bpen = 1;
+    if (ns) {
+        W = *(const s16 *)(ns + 4), H = *(const s16 *)(ns + 6), depth = *(const s16 *)(ns + 8);
+        dpen = ns[10], bpen = ns[11];
+        vmodes = *(const u16 *)(ns + 12);
+        type = *(const u16 *)(ns + 14);
+        title = (const char *)P32(ns, 20);
+        if (type & CUSTOMBITMAP)
+            bitmap = (const u8 *)P32(ns, 28);
+        if (type & 0x1000)              /* NS_EXTENDED: ExtNewScreen's tags at 32 */
+            tags = tags ? tags : (const u32 *)P32(ns, 32);
+        behind = (type & SCREENBEHIND) != 0, quiet = (type & SCREENQUIET) != 0;
+    }
+    for (const u32 *l = tags, *t; (t = nexttag(&l));)  /* SA_LikeWorkbench first: the others override it */
+        if (t[0] == SA(0x27) && t[1])
+            like = 1;
+    if (like) {
+        u16 wh[2], dp[16];
+        int dd = rt->desk(wh, dp);
+        W = wh[0], H = wh[1], depth = dd > 0 ? dd : 3, id = HIRES_KEY | (wh[1] > 300 ? LACE_BIT : 0);
+    }
+    for (const u32 *l = tags, *t; (t = nexttag(&l));) {
+        u32 d = t[1];
+        switch (t[0]) {
+        case SA(0x03): W = (s32)d; break;
+        case SA(0x04): H = (s32)d; break;
+        case SA(0x05): depth = (s32)d; break;
+        case SA(0x06): dpen = (u8)d; break;
+        case SA(0x07): bpen = (u8)d; break;
+        case SA(0x08): title = (const char *)d; break;
+        case SA(0x09): colors = (const u8 *)d; break;
+        case SA(0x0A): err = (u32 *)d; break;
+        case SA(0x0D): type = (type & ~0xFu) | (d & 0xF); break;
+        case SA(0x0E): bitmap = (const u8 *)d; break;
+        case SA(0x0F): pubname = (const char *)d, wantpub = d != 0; break;
+        case SA(0x12): id = d; break;
+        case SA(0x16): showtitle = d != 0; break;
+        case SA(0x17): behind = d != 0; break;
+        case SA(0x18): quiet = d != 0; break;
+        case SA(0x1A): pens = (const u16 *)d; break;
+        case SA(0x23): colors32 = (const u32 *)d; break;
+        default: break;
+        }
+    }
+    if (err)
+        *err = 0;
+    /* the mode: SA_DisplayID, else NewScreen's ViewModes (lores by default, as AmigaOS without a DisplayID) */
+    if (id == INVALID_ID)
+        id = (vmodes & 0x8000 ? HIRES_KEY : 0) | (vmodes & 4 ? LACE_BIT : 0) | (vmodes & 0x800 ? HAM_KEY : 0) |
+             (vmodes & 0x80 ? EHB_KEY : 0);
+    u32 mon = id & MONITOR_MASK, key = id & ~MONITOR_MASK;
+    int pal = (conminfo & CONM_PAL) || !(conminfo & CONM_NTSC);
+    if (mon == NTSC_MONITOR) pal = 0;
+    if (mon == PAL_MONITOR) pal = 1;
+    int known = mon == 0 || mon == NTSC_MONITOR || mon == PAL_MONITOR;
+    int super = (key & SUPER_KEY) == SUPER_KEY, hires = (key & HIRES_KEY) != 0, lace = (key & LACE_BIT) != 0;
+    int ham = (key & HAM_KEY) != 0, ehb = (key & EHB_KEY) != 0 && !ham;
+    int lines = pal ? 256 : 200;
+    if (W <= 0 || W > 4096)              /* STDSCREENWIDTH (-1), or nothing asked: the mode's own */
+        W = super ? 1280 : hires ? 640 : 320;
+    if (H <= 0 || H > 4096)
+        H = lines << lace;
+    if (depth < 1) depth = 1;
+    if (depth > 8) depth = 8;
+    if (ham && depth != 6 && depth != 8) depth = 6;
+    if (ehb) depth = 6;
+    if (wantpub) {
+        int len = 0;
+        while (pubname[len] && len <= MAXPUB) len++;
+        for (i = 0; i < NSCR; i++)
+            if (scrs[i] && scrs[i]->ispub && streq(scrs[i]->pubname, pubname))
+                len = MAXPUB + 1;
+        if (len > MAXPUB || !len) {
+            if (err) *err = OSERR_PUBNOTUNIQUE;
+            return 0;
+        }
+    }
+    struct zs *s = 0;
+    int n;
+    for (n = 0; n < NSCR && scrs[n]; n++)
+        ;
+    if (n == NSCR || !(s = (struct zs *)AllocVec(sizeof *s, MEMF_PUBLIC | MEMF_CLEAR))) {
+        say("more than 4 screens of its own: refused");
+        if (err) *err = OSERR_NOMEM;
+        return 0;
+    }
+    zero(s, sizeof *s);
+    s->w = (u16)W, s->h = (u16)H, s->depth = (u16)depth;
+    s->hires = (u8)(hires || super), s->lace = (u8)lace, s->ham = (u8)ham, s->ehb = (u8)ehb;
+    s->quiet = (u8)quiet, s->showtitle = (u8)showtitle;
+    s->modeid = (known ? (mon ? mon : (pal ? PAL_MONITOR : NTSC_MONITOR)) : mon) | key;
+    s->ncol = ham ? (depth == 8 ? 64 : 16) : ehb ? 32 : 1 << depth;
+    /* how it is shown: displayd's own screen where it can (20.2), else the desktop window */
+    int full = !rt->window && known && !super && !bitmap;
+    s->showw = (u16)(hires ? 640 : 320);
+    s->showh = (u16)(H < (lines << lace) ? H : lines << lace);
+    if (lace)
+        s->showh &= (u16)~1u;
+    u32 bpw = (u32)(W > s->showw ? W : s->showw);
+    s->bpr = (u16)((bpw + 63) / 64 * 8);  /* (AGA's 64-bit fetch: a multiple of 8 bytes) */
+    s->psize = s->pstride = (u32)s->bpr * (u32)H;
+    /* one block: the Screen, its TextAttr, DrawInfo and pens, ColorMap and its table, RasInfo, the two RastPorts and
+     * the bar's BitMap */
+    u32 msize = SC_SIZEOF + 2 + 8 + DRI_SIZEOF + 2 + 28 + CM_SIZEOF + 512 + 12 + 2 * RP_SIZEOF + BM_SIZEOF + 16;
+    u8 *m = (u8 *)AllocVec(msize, MEMF_PUBLIC | MEMF_CLEAR);
+    if (!m) {
+        FreeVec(s);
+        if (err) *err = OSERR_NOMEM;
+        return 0;
+    }
+    u8 *sc = m, *ta = sc + SC_SIZEOF + 2, *dri = ta + 8, *pn = dri + DRI_SIZEOF + 2, *cm = pn + 28,
+       *ctab = cm + CM_SIZEOF, *ri = ctab + 512, *barrp = ri + 12, *scrrp = barrp + RP_SIZEOF,
+       *barbm = scrrp + RP_SIZEOF;
+    s->mem = m, s->memsize = msize, s->sc = sc, s->dri = dri, s->pens = (u16 *)pn, s->ctab = (u16 *)ctab;
+    s->barrp = quiet ? 0 : barrp, s->scrrp = scrrp;
+    /* the planes: a chip region of their own for displayd (its CON_HOLD), or any memory for the fallback */
+    u32 bytes = s->psize * (u32)depth;
+    if (bitmap) {                       /* the program's own BitMap (SA_BitMap, CUSTOMBITMAP): the fallback shows it */
+        s->planes = P32(bitmap, BM_Planes);
+        s->bpr = P16(bitmap, BM_BytesPerRow);
+        s->pstride = s->psize = depth > 1 ? P32(bitmap, BM_Planes + 4) - P32(bitmap, BM_Planes) : (u32)s->bpr * (u32)H;
+        for (i = 1; i < depth; i++)     /* (planes at one stride from each other, as the copy reads them) */
+            if (P32(bitmap, BM_Planes + 4 * i) != s->planes + (u32)i * s->pstride)
+                break;
+        if (i < depth || !s->planes || (s->bpr & 1) || P8(bitmap, BM_Depth) < depth) {
+            say("a screen on a BitMap of its own whose planes are not one after another: refused");
+            FreeVec(m), FreeVec(s);
+            if (err) *err = OSERR_NOMEM;
+            return 0;
+        }
+    } else if (full && (s->planes = rt->chip(bytes, &s->base, &s->rsize)) && !(s->base & 7))
+        ;
+    else {
+        if (s->planes)
+            rt->chipfree(s->planes, bytes), s->planes = 0;
+        full = 0;
+        if (!(s->planes = AllocVec(bytes, MEMF_PUBLIC | MEMF_CLEAR))) {
+            FreeVec(m), FreeVec(s);
+            if (err) *err = OSERR_NOMEM;
+            return 0;
+        }
+    }
+    /* the palette: the defaults, the pointer's colours (17-19), then SA_Colors and SA_Colors32 */
+    for (i = 0; i < 256; i++)
+        s->pal[i] = i < 32 ? c12(defpal[i]) : (u32)(i & 255) * 0x010101u;
+    for (int k = 0; colors && k < 256; k++, colors += 8) {     /* ColorSpec: index, r, g, b (4 bits), -1 ends */
+        s16 ix = *(const s16 *)colors;
+        if (ix < 0)
+            break;
+        if (ix < 256)
+            s->pal[ix] = c12((u16)((P16(colors, 2) & 15) << 8 | (P16(colors, 4) & 15) << 4 | (P16(colors, 6) & 15)));
+    }
+    for (int k = 0; colors32 && *colors32 && k < 256; k++) {   /* LoadRGB32's table */
+        u32 cnt = *colors32 >> 16, first = *colors32 & 0xFFFF;
+        if (cnt > 256 || first + cnt > 256)
+            break;
+        for (u32 c = 0; c < cnt; c++)
+            s->pal[first + c] = rgb24(colors32[1 + 3 * c], colors32[2 + 3 * c], colors32[3 + 3 * c]);
+        colors32 += 1 + 3 * cnt;
+    }
+    /* the pens: SA_Pens (~0 ends; missing ones the new look's), else the old look's (DRIF_NEWLOOK off) */
+    static const u16 newlook[13] = { 0, 1, 1, 2, 1, 3, 1, 0, 2, 1, 2, 1, 1 };
+    u16 *pp = s->pens;
+    for (i = 0; i < 13; i++)
+        pp[i] = newlook[i];
+    if (pens || like)
+        for (i = 0; pens && i < 13 && pens[i] != 0xFFFF; i++)
+            pp[i] = (u16)(pens[i] & 255);
+    else {                              /* the old look: DetailPen and BlockPen from the screen, the rest 1 and 0 */
+        static const u16 old[13] = { 0, 1, 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1 };
+        for (i = 0; i < 13; i++)
+            pp[i] = old[i];
+        pp[P_DETAIL] = pp[P_BARDETAIL] = dpen, pp[P_BLOCK] = pp[P_BARBLOCK] = bpen;
+    }
+    pp[13] = 0xFFFF;
+    P16(dri, 0) = 2, P16(dri, 2) = 12, P32(dri, 4) = (u32)pp, P32(dri, 8) = P32(rt->gfx, GB_DefaultFont);
+    P16(dri, 12) = (u16)depth, P16(dri, 14) = (u16)(s->hires ? 44 : 22), P16(dri, 16) = (u16)(lace ? 22 : 44);
+    P32(dri, 18) = pens || like ? 1 : 0;        /* DRIF_NEWLOOK */
+    /* the Screen */
+    P32(ta, 0) = (u32)"topaz.font", P16(ta, 4) = 8;
+    P16(sc, SC_Width) = (u16)W, P16(sc, SC_Height) = (u16)H;
+    P16(sc, SC_Flags) = (u16)((type & 0xF ? type & 0xF : CUSTOMSCREEN) | (showtitle ? SHOWTITLE : 0) |
+                              (behind ? SCREENBEHIND : 0) | (quiet ? SCREENQUIET : 0) | (bitmap ? CUSTOMBITMAP : 0));
+    P32(sc, SC_Title) = P32(sc, SC_DefaultTitle) = (u32)title;
+    P8(sc, SC_BarHeight) = BAR, P8(sc, 31) = 1, P8(sc, 32) = 5, P8(sc, 33) = 2, P8(sc, 34) = 4;   /* Bar/Menu V/HBorder */
+    P8(sc, 35) = 2, P8(sc, 36) = 4, P8(sc, 37) = 4, P8(sc, 38) = 2;        /* WBorTop, Left, Right, Bottom */
+    P32(sc, SC_Font) = (u32)ta;
+    u8 *vp = sc + SC_ViewPort;
+    P32(vp, VP_ColorMap) = (u32)cm, P16(vp, VP_DWidth) = (u16)W, P16(vp, VP_DHeight) = (u16)H;
+    P16(vp, VP_Modes) = (u16)((s->hires ? 0x8000 : 0) | (lace ? 4 : 0) | (ham ? 0x800 : 0) | (ehb ? 0x80 : 0));
+    P32(vp, VP_RasInfo) = (u32)ri;
+    P8(cm, 1) = 2, P16(cm, 2) = (u16)s->ncol, P32(cm, 4) = (u32)ctab, P32(cm, 20) = (u32)vp, P32(cm, 36) = s->modeid;
+    for (i = 0; i < s->ncol; i++)
+        col4(s, i, &s->ctab[i]);
+    u8 *bm = sc + SC_BitMap;
+    P16(bm, BM_BytesPerRow) = s->bpr, P16(bm, BM_Rows) = (u16)H, P8(bm, BM_Depth) = (u8)depth;
+    for (i = 0; i < depth; i++)
+        P32(bm, BM_Planes + 4 * i) = s->planes + (u32)i * s->pstride;
+    P32(ri, 4) = (u32)bm;
+    InitRastPort(sc + SC_RastPort);
+    P32(sc + SC_RastPort, RP_BitMap) = (u32)bm;
+    P8(sc, SC_DetailPen) = dpen, P8(sc, SC_BlockPen) = bpen;
+    InitRastPort(scrrp);
+    P32(scrrp, RP_BitMap) = (u32)bm;
+    if (wantpub) {                      /* private until PubScreenStatus */
+        for (i = 0; pubname[i] && i < MAXPUB; i++)
+            s->pubname[i] = pubname[i];
+        s->ispub = 1, s->priv = 1;
+        P16(sc, SC_Flags) = (u16)((P16(sc, SC_Flags) & ~0xFu) | PUBLICSCREEN);
+    }
+    s->used = 1;
+    /* the bar's canvas, a layer at the top (20.4) */
+    if (!quiet) {
+        u32 bbpr = (u32)(W + 15) / 16 * 2, bps = bbpr * (BAR + 1);
+        u8 *bp = (u8 *)AllocVec(bps * (u32)depth, MEMF_PUBLIC | MEMF_CLEAR);
+        if (bp) {
+            s->bar.s = s, s->bar.isbar = 1, s->bar.w = (u16)W, s->bar.h = BAR + 1;
+            s->bar.c.planes = (u32)bp, s->bar.c.pstride = bps, s->bar.c.bpr = (u16)bbpr, s->bar.c.depth = (u16)depth;
+            s->bar.c.w = (u16)W, s->bar.c.h = BAR + 1;
+            P16(barbm, BM_BytesPerRow) = (u16)bbpr, P16(barbm, BM_Rows) = BAR + 1, P8(barbm, BM_Depth) = (u8)depth;
+            for (i = 0; i < depth; i++)
+                P32(barbm, BM_Planes + 4 * i) = (u32)bp + (u32)i * bps;
+            InitRastPort(barrp);
+            P32(barrp, RP_BitMap) = (u32)barbm;
+        } else
+            s->barrp = 0, s->quiet = 1;
+    }
+    /* shown */
+    int r = -1;
+    if (full) {
+        if (d55 && !behind)             /* one screen a client: the one in front now goes (its planes kept) */
+            d55_close(), d55 = 0;
+        if (!d55)
+            r = d55_open(s, !behind);
+        else
+            r = 0;                      /* (opened behind another: shown at its ScreenToFront) */
+        if (r < 0) {                    /* refused (a graphics card, a mode the chips lack, four open): the window */
+            char msg[100], *p = str(msg, "displayd refused a screen of its own (");
+            p = str(p, r == -ENODEV ? "a graphics card, or a mode the chips lack" : r == -ENOMEM ? "no chip RAM for it" :
+                       r == -ENOSPC ? "four screens open" : "an error");
+            str(p, "): it is shown in a desktop window");
+            say(msg);
+        } else
+            s->mode = 1;
+    }
+    if (s->mode != 1) {
+        if ((r = win_open(s, !behind)) < 0) {
+            say("the screen cannot be shown: no desktop");
+            if (s->base)
+                rt->chipfree(s->planes, bytes);
+            else if (!bitmap)
+                FreeVec((void *)s->planes);
+            if (s->bar.c.planes)
+                FreeVec((void *)s->bar.c.planes);
+            if (s->band)
+                FreeVec(s->band);
+            FreeVec(m), FreeVec(s);
+            if (err) *err = OSERR_NOMONITOR;
+            return 0;
+        }
+        s->mode = 2;
+    }
+    scrs[n] = s;
+    if (!behind)
+        front_scr = s;
+    relink();
+    debug_open(s, (u32)n);
+    bar_draw(s);
+    mark(s, srect(s));
+    return sc;
+}
+
+/* ---- in front and behind (20.4): the guest's front custom screen is displayd's; the Workbench is the desktop ---- */
+static void tell(struct zw *w, int type, int code, int arg, int x, int y, u16 qual);
+static void lose_focus(struct zs *s, int out)  /* the screen behind (out 1) or in front again: its active window told */
+{
+    if (s && s->active)
+        tell(s->active, EV_FOCUS, 0, !out, 0, 0, 0);
+}
+static void c_front(u8 *sc, int back)
+{
+    struct zs *s = of_screen(sc);
+    if (!sc) {                          /* the Workbench: to the front, the desktop in front; to the back, the guest's */
+        s = d55 ? d55 : front_scr;
+        if (!s)
+            return;
+        back = !back;
+    }
+    if (!s)
+        return;
+    if (s->mode == 2) {
+        rt->dpy(DPY_WIN_SET, (u32)s->fwin, WS_STACK, (u32)back, 0);
+        if (!back)
+            front_scr = s;
+    } else if (back) {
+        if (d55 == s && infront && rt->dpy(DPY_SCR_SET, SS_FRONT, 0, 0, 0) >= 0)
+            infront = 0, lose_focus(s, 1);
+    } else {
+        if (d55 != s) {                 /* another screen of the guest's was displayd's: it goes, this one comes */
+            lose_focus(d55, 1);
+            d55_close();
+            if (d55_open(s, 1) < 0) {
+                say("displayd refused the screen at its ScreenToFront");
+                return;
+            }
+            infront = 1;
+        } else if (!infront && rt->dpy(DPY_SCR_SET, SS_FRONT, 1, 0, 0) >= 0)
+            infront = 1;
+        front_scr = s;
+    }
+    relink();
+}
+
+/* ---- the windows on a screen (the runtime's requests, 20.4) ---- */
+static void tell(struct zw *w, int type, int code, int arg, int x, int y, u16 qual)
+{
+    struct dpyev e;
+    zero(&e, sizeof e);
+    e.type = (u8)type, e.code = (u8)code, e.arg = (u16)arg, e.qual = qual, e.win = (u16)w->id;
+    e.x = (s16)x, e.y = (s16)y;
+    rt->event(&e);
+}
+static void tell_size(struct zw *w)
+{
+    struct dpyev e;
+    zero(&e, sizeof e);
+    e.type = EV_RESIZE, e.win = (u16)w->id, e.w = w->w, e.h = w->h;
+    rt->event(&e);
+}
+static void activate(struct zs *s, struct zw *w)
+{
+    if (s->active == w)
+        return;
+    struct zw *old = s->active;
+    s->active = w;
+    if (old)
+        tell(old, EV_FOCUS, 0, 0, 0, 0, 0);
+    if (w)
+        tell(w, EV_FOCUS, 0, 1, 0, 0, 0);
+    bar_draw(s);                        /* (its screen title) */
+}
+static int idx_of(struct zs *s, struct zw *w)
+{
+    for (int i = 0; i < s->nl; i++)
+        if (s->L[i] == w)
+            return i;
+    return -1;
+}
+static void unstack(struct zs *s, struct zw *w)
+{
+    int i = idx_of(s, w);
+    if (i < 0)
+        return;
+    for (; i + 1 < s->nl; i++)
+        s->L[i] = s->L[i + 1];
+    s->nl--;
+}
+static void stack_in(struct zs *s, struct zw *w, int back)  /* in front of its kind (backdrop or not), or behind */
+{
+    int nb = 0;
+    while (nb < s->nl && s->L[nb]->backdrop)
+        nb++;
+    int at = w->backdrop ? (back ? 0 : nb) : (back ? nb : s->nl);
+    for (int i = s->nl; i > at; i--)
+        s->L[i] = s->L[i - 1];
+    s->L[at] = w;
+    s->nl++;
+}
+static void clamp_place(struct zw *w)   /* on the screen, as Intuition keeps windows */
+{
+    struct zs *s = w->s;
+    if (w->w > s->w) w->w = s->w;
+    if (w->h > s->h) w->h = s->h;
+    if (w->x + w->w > s->w) w->x = (s16)(s->w - w->w);
+    if (w->y + w->h > s->h) w->y = (s16)(s->h - w->h);
+    if (w->x < 0) w->x = 0;
+    if (w->y < 0) w->y = 0;
+}
+static int win_new(struct zs *s, struct dpywin *d, const struct zs_canvas *c)
+{
+    struct zw *w = 0;
+    for (int i = 0; i < NZW && !w; i++)
+        if (!wins[i].used)
+            w = &wins[i];
+    if (!w || s->nl >= NZW)
+        return -ENOSPC;
+    zero(w, sizeof *w);
+    w->used = 1, w->s = s, w->id = ZS_WIN + (int)(w - wins);
+    w->backdrop = d->kind == WK_DESKTOP;
+    w->x = d->x < 0 ? 0 : d->x, w->y = d->y < 0 ? 0 : d->y, w->w = d->w, w->h = d->h;
+    w->minw = d->minw, w->minh = d->minh, w->maxw = d->maxw, w->maxh = d->maxh;
+    w->rmb = (d->flags & WF_RMB) != 0;
+    w->c = *c;
+    clamp_place(w);
+    d->x = w->x, d->y = w->y, d->w = w->w, d->h = w->h;
+    stack_in(s, w, 0);
+    w->pend = 1;
+    if (rt->debug) {
+        char m[80], *p = str(m, "screen window ");
+        p = num(p, (u32)w->id), p = str(p, " at "), p = num(p, (u32)w->x), p = str(p, ","), num(p, (u32)w->y);
+        say(m);
+    }
+    return w->id;
+}
+static void win_activate_new(struct zw *w)     /* after the runtime knows its id: WFLG_ACTIVATE, or the first */
+{
+    struct zs *s = w->s;
+    if (!s->active || (w->c.window && (P32(w->c.window, WD_Flags) & WFLG_ACTIVATE)))
+        activate(s, w);
+}
+static void menu_abort(void);
+static void drag_abort(void);
+static struct zw *menu_win(void);
+static struct zw *drag_win(void);
+static void win_gone(struct zw *w)
+{
+    struct zs *s = w->s;
+    if (menu_win() == w)
+        menu_abort();
+    if (drag_win() == w)
+        drag_abort();
+    if (s->pressw == w)
+        s->pressw = 0;
+    R r = wrect(w);
+    unstack(s, w);
+    if (s->active == w)
+        s->active = 0, bar_draw(s);
+    if (w->menu)
+        FreeVec(w->menu);
+    w->used = 0;
+    refresh(s, r);
+}
+static void move_to(struct zw *w, int x, int y, int W, int H)  /* a new place and size; the area it left painted */
+{
+    struct zs *s = w->s;
+    R old = wrect(w);
+    int sized = W && H && (W != w->w || H != w->h);
+    w->x = (s16)x, w->y = (s16)y;
+    if (sized) {
+        if (w->minw && W < w->minw) W = w->minw;
+        if (w->minh && H < w->minh) H = w->minh;
+        if (w->maxw && W > w->maxw) W = w->maxw;
+        if (w->maxh && H > w->maxh) H = w->maxh;
+        w->w = (u16)W, w->h = (u16)H;
+    }
+    clamp_place(w);
+    if (sized)
+        tell_size(w);                   /* the runtime's canvas at the new size (ZSR_CANVAS), NEWSIZE */
+    refresh(s, unite(old, wrect(w)));
+    if (old.x0 != w->x || old.y0 != w->y)
+        tell(w, EV_MOVED, 0, 0, w->x, w->y, 0);
+}
+static int frame_press(struct zw *w, int part);
+static int c_req(int id, int type, u32 a1, u32 a2, u32 a3)
+{
+    if (type == DPY_WIN_NEW) {
+        struct zs *s = of_screen((u8 *)a1);
+        if (!s)
+            return -ENOENT;
+        return win_new(s, (struct dpywin *)a2, (const struct zs_canvas *)a3);
+    }
+    struct zw *w = of_win(id);
+    if (!w)
+        return -ENOENT;
+    if (w->pend && type != DPY_WIN_CLOSE)
+        w->pend = 0, win_activate_new(w);
+    switch (type) {
+    case DPY_CANVAS: {
+        const struct dpycanvas *c = (const struct dpycanvas *)a1;
+        show(w, rect(c->x, c->y, c->x + c->w, c->y + c->h));
+        return 0;
+    }
+    case ZSR_CANVAS:
+        w->c = *(const struct zs_canvas *)a1;
+        return 0;
+    case DPY_WIN_CLOSE:
+        win_gone(w);
+        return 0;
+    case DPY_MENU: {
+        if (w->menu)
+            FreeVec(w->menu), w->menu = 0, w->mlen = 0;
+        if (a2 && a2 <= DPY_MENUBIG && (w->menu = (u8 *)AllocVec(a2, MEMF_PUBLIC))) {
+            zl_copy(w->menu, (const void *)a1, a2);
+            w->mlen = a2;
+        }
+        return 0;
+    }
+    case DPY_WIN_SET:
+        switch (a1) {
+        case WS_TITLE:                  /* the window draws its own title; the screen's bar may show its ScreenTitle */
+            if (w->s->active == w)
+                bar_draw(w->s);
+            return 0;
+        case WS_SIZE:
+            move_to(w, w->x, w->y, (int)(a2 >> 16), (int)(a2 & 0xFFFF));
+            return 0;
+        case WS_PLACE:
+            move_to(w, (s16)(a2 >> 16), (s16)(a2 & 0xFFFF), a3 ? (int)(a3 >> 16) : 0, a3 ? (int)(a3 & 0xFFFF) : 0);
+            return 0;
+        case WS_STACK:
+            unstack(w->s, w);
+            stack_in(w->s, w, a2 != 0);
+            refresh(w->s, wrect(w));
+            return 0;
+        case WS_FLAGS:
+            w->rmb = (a2 & WF_RMB) != 0;
+            return 0;
+        case WS_FRAME:
+            return frame_press(w, (int)a2);
+        }
+        return -EINVAL;
+    }
+    return -EINVAL;
+}
+
+/* ---- the frame's gadgets (WS_FRAME from the runtime): a drag or a size with an outline, the depth gadget ---- */
+static struct { struct zw *w; int kind; s16 ox, oy; R cur; } dr;       /* kind 1 a drag, 2 a size */
+static struct zw *drag_win(void) { return dr.w; }
+static void outline(struct zs *s, R r)  /* a one-pixel frame complemented (twice: gone) */
+{
+    if (empty(r))
+        return;
+    complement(s, rect(r.x0, r.y0, r.x1, r.y0 + 1));
+    if (r.y1 - 1 > r.y0)
+        complement(s, rect(r.x0, r.y1 - 1, r.x1, r.y1));
+    if (r.y1 - 1 > r.y0 + 1) {
+        complement(s, rect(r.x0, r.y0 + 1, r.x0 + 1, r.y1 - 1));
+        if (r.x1 - 1 > r.x0)
+            complement(s, rect(r.x1 - 1, r.y0 + 1, r.x1, r.y1 - 1));
+    }
+}
+static R drag_rect(int mx, int my)
+{
+    struct zw *w = dr.w;
+    struct zs *s = w->s;
+    int dx = mx - dr.ox, dy = my - dr.oy;
+    if (dr.kind == 1) {
+        int x = w->x + dx, y = w->y + dy;
+        if (x + w->w > s->w) x = s->w - w->w;
+        if (y + w->h > s->h) y = s->h - w->h;
+        if (x < 0) x = 0;
+        if (y < 0) y = 0;
+        return rect(x, y, x + w->w, y + w->h);
+    }
+    int W = w->w + dx, H = w->h + dy;
+    if (W < (w->minw ? w->minw : 24)) W = w->minw ? w->minw : 24;
+    if (H < (w->minh ? w->minh : 16)) H = w->minh ? w->minh : 16;
+    if (w->maxw && W > w->maxw) W = w->maxw;
+    if (w->maxh && H > w->maxh) H = w->maxh;
+    if (w->x + W > s->w) W = s->w - w->x;
+    if (w->y + H > s->h) H = s->h - w->y;
+    return rect(w->x, w->y, w->x + W, w->y + H);
+}
+static int frame_press(struct zw *w, int part)
+{
+    struct zs *s = w->s;
+    if (part == FP_DEPTH) {             /* to the back when nothing of its kind in front covers it, else to the front */
+        int i = idx_of(s, w), covered = 0;
+        for (int j = i + 1; j < s->nl; j++)
+            if (s->L[j]->backdrop == w->backdrop && !empty(isect(wrect(s->L[j]), wrect(w))))
+                covered = 1;
+        unstack(s, w);
+        stack_in(s, w, !covered);
+        refresh(s, wrect(w));
+        return 0;
+    }
+    if ((part != FP_TITLE && part != FP_SIZE) || dr.w)
+        return -EINVAL;
+    dr.w = w, dr.kind = part == FP_TITLE ? 1 : 2, dr.ox = s->mx, dr.oy = s->my;
+    dr.cur = wrect(w);
+    outline(s, dr.cur);
+    return 0;
+}
+static void drag_motion(int mx, int my)
+{
+    struct zs *s = dr.w->s;
+    R n = drag_rect(mx, my);
+    if (n.x0 == dr.cur.x0 && n.y0 == dr.cur.y0 && n.x1 == dr.cur.x1 && n.y1 == dr.cur.y1)
+        return;
+    outline(s, dr.cur);
+    outline(s, n);
+    dr.cur = n;
+}
+static void drag_end(int mx, int my)
+{
+    struct zw *w = dr.w;
+    struct zs *s = w->s;
+    R n = drag_rect(mx, my);
+    outline(s, dr.cur);
+    dr.w = 0;
+    if (dr.kind == 1)
+        move_to(w, n.x0, n.y0, 0, 0);
+    else
+        move_to(w, w->x, w->y, n.x1 - n.x0, n.y1 - n.y0);
+    unhold(s);
+}
+static void drag_abort(void)
+{
+    if (!dr.w)
+        return;
+    struct zs *s = dr.w->s;
+    outline(s, dr.cur);
+    dr.w = 0;
+    unhold(s);
+}
+
+/* ---- menus on the screen's bar (20.4): the runtime's menu text (DPY_MENU's bytes) drawn here ---- */
+#define IH 10                           /* an item's height (topaz 8 and a line above and below) */
+#define SEPH 6                          /* a separator's */
+struct mitem { const u8 *lab, *key, *subs; int ln, kn, sn; u8 off, chk, checked, bar; s16 y, h; };
+struct save { R r; u8 *buf; int wpr; };
+static struct mstate {
+    int on;
+    struct zs *s;
+    struct zw *w;
+    int nm, menu, item, sub, subof;
+    struct { const u8 *t, *body; int tn, bn; u8 off; s16 x, w; } m[31];
+    struct mitem it[64], st[32];
+    int ni, ns;
+    R box, sbox;
+    struct save bar, bs, ss;
+} *mp;                                  /* allocated at the first menu (none in the library's file) */
+#define M (*mp)
+static int busy(void) { return dr.w || (mp && M.on); }
+static struct zw *menu_win(void) { return (mp && M.on) ? M.w : 0; }
+static int is_flag(u8 c) { return c >= MNU_OFF && c <= MNU_BAR; }
+static void parse_item(const u8 *p, int n, struct mitem *it)
+{
+    zero(it, sizeof *it);
+    int i = 0;
+    for (; i < n && is_flag(p[i]); i++)
+        if (p[i] == MNU_OFF) it->off = 1;
+        else if (p[i] == MNU_CHECKIT) it->chk = 1;
+        else if (p[i] == MNU_CHECKED) it->chk = it->checked = 1;
+        else it->bar = 1;
+    it->lab = p + i;
+    while (i < n && p[i] != MNU_KEY && p[i] != MNU_SUB)
+        i++;
+    it->ln = (int)(p + i - it->lab);
+    if (i < n && p[i] == MNU_KEY) {
+        it->key = p + ++i;
+        while (i < n && p[i] != MNU_SUB)
+            i++;
+        it->kn = (int)(p + i - it->key);
+    }
+    if (i < n && p[i] == MNU_SUB)
+        it->subs = p + i, it->sn = n - i;
+}
+static int to_latin(const u8 *s, int n, u8 *d, int max) /* the text's UTF-8 back into the font's Latin-1 */
+{
+    int k = 0;
+    for (int i = 0; i < n && k < max; i++) {
+        u8 c = s[i];
+        if ((c == 0xC2 || c == 0xC3) && i + 1 < n && (s[i + 1] & 0xC0) == 0x80)
+            d[k++] = (u8)((c & 0x1F) << 6 | (s[++i] & 0x3F));
+        else if (c < 0x80)
+            d[k++] = c;
+    }
+    return k;
+}
+static int textw(const u8 *s, int n) { u8 b[80]; return to_latin(s, n, b, 80) * 8; }
+static void text_at(struct zs *s, int x, int y, const u8 *t, int n, u32 pen)
+{
+    u8 b[80];
+    int k = to_latin(t, n, b, 80);
+    SetAPen(s->scrrp, pen);
+    SetDrMd(s->scrrp, 0);
+    Move(s->scrrp, x, y + 6);
+    Text(s->scrrp, b, k);
+}
+static int save_area(struct zs *s, R r, struct save *sv)
+{
+    sv->buf = 0;
+    sv->r = r = isect(r, srect(s));
+    if (empty(r))
+        return 0;
+    sv->wpr = (r.x1 - r.x0 + 15) / 16;
+    u32 n = (u32)sv->wpr * 2 * (u32)(r.y1 - r.y0) * s->depth;
+    if (!(sv->buf = (u8 *)AllocVec(n, MEMF_PUBLIC)))
+        return -1;
+    for (int k = 0; k < s->depth; k++)
+        for (int y = r.y0; y < r.y1; y++)
+            rowcopy((u16 *)(sv->buf + (((u32)k * (u32)(r.y1 - r.y0) + (u32)(y - r.y0)) * (u32)sv->wpr * 2)), 0,
+                    (const u16 *)(plane(s, k) + (u32)y * s->bpr), s->bpr / 2, r.x0, r.x1 - r.x0);
+    return 0;
+}
+static void restore_area(struct zs *s, struct save *sv)
+{
+    R r = sv->r;
+    if (!sv->buf)
+        return;
+    for (int k = 0; k < s->depth; k++)
+        for (int y = r.y0; y < r.y1; y++)
+            rowcopy((u16 *)(plane(s, k) + (u32)y * s->bpr), r.x0,
+                    (const u16 *)(sv->buf + (((u32)k * (u32)(r.y1 - r.y0) + (u32)(y - r.y0)) * (u32)sv->wpr * 2)),
+                    sv->wpr, 0, r.x1 - r.x0);
+    mark(s, r);
+    FreeVec(sv->buf);
+    sv->buf = 0;
+}
+static void ghost(struct zs *s, R r, u32 pen)  /* a disabled item's dots */
+{
+    for (int y = r.y0; y < r.y1; y += 2)
+        for (int k = 0; k < s->depth; k++) {
+            u16 *row = (u16 *)(plane(s, k) + (u32)y * s->bpr);
+            for (int x = r.x0 + (y & 2); x < r.x1; x += 4)
+                rowset(row, x, 1, (int)(pen >> k & 1), 0);
+        }
+}
+static void box_draw(struct zs *s, R b, struct mitem *it, int n)
+{
+    const u16 *pn = s->pens;
+    int chk = 0, kw = 0;
+    for (int i = 0; i < n; i++) {
+        chk |= it[i].chk;
+        if (it[i].kn && textw(it[i].key, it[i].kn) > kw)
+            kw = textw(it[i].key, it[i].kn);
+    }
+    fill(s, b, pn[P_BARBLOCK]);
+    SetAPen(s->scrrp, pn[P_BARDETAIL]);
+    SetDrMd(s->scrrp, 1);
+    Move(s->scrrp, b.x0, b.y0), Draw(s->scrrp, b.x1 - 1, b.y0), Draw(s->scrrp, b.x1 - 1, b.y1 - 1);
+    Draw(s->scrrp, b.x0, b.y1 - 1), Draw(s->scrrp, b.x0, b.y0);
+    for (int i = 0; i < n; i++) {
+        struct mitem *m = &it[i];
+        int y = m->y;
+        if (m->bar) {
+            SetAPen(s->scrrp, pn[P_BARDETAIL]);
+            Move(s->scrrp, b.x0 + 3, y + SEPH / 2), Draw(s->scrrp, b.x1 - 4, y + SEPH / 2);
+            continue;
+        }
+        int x = b.x0 + 4 + (chk ? 14 : 0);
+        text_at(s, x, y + 1, m->lab, m->ln, pn[P_BARDETAIL]);
+        if (m->checked) {               /* a check mark: a tick */
+            SetAPen(s->scrrp, pn[P_BARDETAIL]);
+            SetDrMd(s->scrrp, 1);
+            Move(s->scrrp, b.x0 + 4, y + 5), Draw(s->scrrp, b.x0 + 6, y + 7), Draw(s->scrrp, b.x0 + 11, y + 2);
+        }
+        if (m->kn)
+            text_at(s, b.x1 - 4 - textw(m->key, m->kn), y + 1, m->key, m->kn, pn[P_BARDETAIL]);
+        if (m->sn)                      /* a sub-menu's sign */
+            text_at(s, b.x1 - 12, y + 1, (const u8 *)"\xBB", 1, pn[P_BARDETAIL]);
+        if (m->off)
+            ghost(s, rect(b.x0 + 2, y, b.x1 - 2, y + IH), pn[P_BARBLOCK]);
+    }
+    (void)kw;
+}
+/* items laid out under x, y: their places and the box */
+static R layout(struct zs *s, struct mitem *it, int n, int x, int y)
+{
+    int chk = 0, lw = 0, kw = 0, h = 2;
+    for (int i = 0; i < n; i++) {
+        chk |= it[i].chk;
+        int a = textw(it[i].lab, it[i].ln) + (it[i].sn ? 16 : 0), k = it[i].kn ? textw(it[i].key, it[i].kn) + 16 : 0;
+        if (a > lw) lw = a;
+        if (k > kw) kw = k;
+        it[i].y = (s16)(y + h);
+        it[i].h = (s16)(it[i].bar ? SEPH : IH);
+        h += it[i].h;
+    }
+    int W = lw + kw + 8 + (chk ? 14 : 0), H = h + 2;
+    if (x + W > s->w) x = s->w - W;
+    if (x < 0) x = 0;
+    if (y + H > s->h) {                 /* (too low: moved up, the items with it) */
+        int dy = y + H - s->h;
+        for (int i = 0; i < n; i++)
+            it[i].y = (s16)(it[i].y - dy);
+        y -= dy;
+    }
+    return rect(x, y, x + W, y + H);
+}
+static int split(const u8 *p, int n, u8 sep, const u8 **part, int *len, int max)
+{
+    int k = 0, i = 0;
+    while (i < n && k < max) {
+        int j = i;
+        while (j < n && p[j] != sep)
+            j++;
+        part[k] = p + i, len[k] = j - i, k++;
+        i = j + 1;
+    }
+    return k;
+}
+static void sub_close(void)
+{
+    if (M.ss.buf)
+        restore_area(M.s, &M.ss);
+    M.ns = 0, M.sub = -1, M.subof = -1;
+}
+static void box_close(void)
+{
+    sub_close();
+    if (M.bs.buf)
+        restore_area(M.s, &M.bs);
+    M.ni = 0, M.item = -1;
+}
+static void hilite(R b, struct mitem *m)
+{
+    if (m && !m->bar && !m->off)
+        complement(M.s, rect(b.x0 + 2, m->y, b.x1 - 2, m->y + m->h));
+}
+static void box_open(int mi)
+{
+    struct zs *s = M.s;
+    box_close();
+    M.menu = mi;
+    if (mi < 0)
+        return;
+    const u8 *part[64];
+    int len[64], n = 0;
+    const u8 *b = M.m[mi].body;
+    if (M.m[mi].bn > 0 && b[0] == '\t')
+        n = split(b + 1, M.m[mi].bn - 1, '\t', part, len, 64);
+    for (int i = 0; i < n; i++) {
+        parse_item(part[i], len[i], &M.it[i]);
+        if (M.m[mi].off)
+            M.it[i].off = 1;
+    }
+    M.ni = n;
+    if (!n)
+        return;
+    M.box = layout(s, M.it, n, M.m[mi].x, BAR + 1);
+    if (save_area(s, M.box, &M.bs) < 0)
+        return;
+    box_draw(s, M.box, M.it, n);
+}
+static void sub_open(int ii)
+{
+    struct zs *s = M.s;
+    sub_close();
+    struct mitem *it = &M.it[ii];
+    if (!it->sn || it->off)
+        return;
+    const u8 *part[32];
+    int len[32];
+    int n = split(it->subs + 1, it->sn - 1, MNU_SUB, part, len, 32);
+    for (int i = 0; i < n; i++)
+        parse_item(part[i], len[i], &M.st[i]);
+    M.ns = n, M.subof = ii;
+    M.sbox = layout(s, M.st, n, M.box.x1 - 6, it->y);
+    if (save_area(s, M.sbox, &M.ss) < 0)
+        return;
+    box_draw(s, M.sbox, M.st, n);
+}
+static int item_at(struct mitem *it, int n, R b, int x, int y)
+{
+    if (!inside(b, x, y))
+        return -1;
+    for (int i = 0; i < n; i++)
+        if (y >= it[i].y && y < it[i].y + it[i].h)
+            return i;
+    return -1;
+}
+static void menu_track(int x, int y)
+{
+    if (y <= BAR) {                     /* the bar: the title under the pointer opens its menu */
+        int mi = -1;
+        for (int i = 0; i < M.nm; i++)
+            if (x >= M.m[i].x && x < M.m[i].x + M.m[i].w)
+                mi = i;
+        if (mi >= 0 && mi != M.menu)
+            box_open(mi);
+        return;
+    }
+    if (M.ns && inside(M.sbox, x, y)) { /* the sub-items */
+        int si = item_at(M.st, M.ns, M.sbox, x, y);
+        if (si != M.sub) {
+            if (M.sub >= 0) hilite(M.sbox, &M.st[M.sub]);
+            M.sub = si;
+            if (si >= 0) hilite(M.sbox, &M.st[si]);
+        }
+        return;
+    }
+    if (M.sub >= 0)
+        hilite(M.sbox, &M.st[M.sub]), M.sub = -1;
+    int ii = item_at(M.it, M.ni, M.box, x, y);
+    if (ii == M.item)
+        return;
+    if (ii < 0 && M.ns)                 /* (between the item and its sub-menu: kept) */
+        return;
+    if (M.item >= 0)
+        hilite(M.box, &M.it[M.item]);
+    if (M.subof >= 0 && M.subof != ii)
+        sub_close();
+    M.item = ii;
+    if (ii >= 0) {
+        if (M.it[ii].sn)
+            sub_open(ii);
+        hilite(M.box, &M.it[ii]);
+    }
+}
+static void menu_start(struct zs *s, struct zw *w)
+{
+    const u8 *part[31];
+    int len[31];
+    int n = split(w->menu, (int)w->mlen, '\n', part, len, 31);
+    if (!n || (!mp && !(mp = (struct mstate *)AllocVec(sizeof *mp, MEMF_PUBLIC))))
+        return;
+    zero(&M, sizeof M);
+    M.s = s, M.w = w, M.menu = M.item = M.sub = M.subof = -1;
+    tell(w, EV_MENU, 255, 0xFFFE, 0, 0, 0);     /* MENUPICK_VERIFY: the menus about to show */
+    if (!w->used || !w->menu)
+        return;
+    int x = 5;
+    for (int i = 0; i < n; i++) {
+        const u8 *p = part[i];
+        int k = 0, off = 0;
+        if (len[i] && p[0] == MNU_OFF)
+            off = 1, k = 1;
+        int t = k;
+        while (t < len[i] && p[t] != '\t')
+            t++;
+        M.m[i].t = p + k, M.m[i].tn = t - k, M.m[i].off = (u8)off, M.m[i].body = p + t, M.m[i].bn = len[i] - t;
+        M.m[i].x = (s16)x, M.m[i].w = (s16)(textw(p + k, t - k) + 16);
+        x += M.m[i].w;
+    }
+    M.nm = n;
+    if (save_area(s, rect(0, 0, s->w, BAR + 1), &M.bar) < 0)
+        return;
+    M.on = 1;
+    const u16 *pn = s->pens;
+    fill(s, rect(0, 0, s->w, BAR), pn[P_BARBLOCK]);
+    fill(s, rect(0, BAR, s->w, BAR + 1), pn[P_BARTRIM]);
+    for (int i = 0; i < n; i++) {
+        text_at(s, M.m[i].x + 4, 1, M.m[i].t, M.m[i].tn, pn[P_BARDETAIL]);
+        if (M.m[i].off)
+            ghost(s, rect(M.m[i].x, 0, M.m[i].x + M.m[i].w, BAR), pn[P_BARBLOCK]);
+    }
+    if (rt->debug)
+        say("menus shown on the screen's bar");
+    menu_track(s->mx, s->my);
+}
+static void menu_close(void)
+{
+    struct zs *s = M.s;
+    box_close();
+    restore_area(s, &M.bar);
+    M.on = 0;
+    unhold(s);
+}
+static void menu_abort(void) { if ((mp && M.on)) menu_close(); }
+static void menu_end(void)
+{
+    struct zw *w = M.w;
+    int mi = M.menu, ii = M.item, si = M.sub, pick = 0, arg = 0;
+    if (mi >= 0 && ii >= 0 && !M.it[ii].off && !M.it[ii].bar) {
+        if (M.it[ii].sn) {
+            if (si >= 0 && !M.st[si].off && !M.st[si].bar)
+                pick = 1, arg = ii | (si + 1) << 8;
+        } else
+            pick = 1, arg = ii;
+    }
+    menu_close();
+    if (pick)
+        tell(w, EV_MENU, mi, arg, 0, 0, 0);
+    else
+        tell(w, EV_MENU, 255, 0xFFFF, 0, 0, 0);     /* MENUPICK_NULL */
+}
+
+/* ---- the screens' events (win 0 from displayd, or the fallback window's) into their windows' (20.4) ---- */
+static void fwd(struct zw *w, const struct dpyev *e)    /* an event to w, in its coordinates */
+{
+    struct dpyev f = *e;
+    f.win = (u16)w->id;
+    f.x = (s16)(e->x - w->x), f.y = (s16)(e->y - w->y);
+    rt->event(&f);
+}
+static struct zw *hit(struct zs *s, int x, int y)
+{
+    struct zw *P[NZW + 1];
+    for (int i = order(s, P) - 1; i >= 0; i--)
+        if (inside(wrect(P[i]), x, y))
+            return P[i];
+    return 0;
+}
+static int c_event(const struct dpyev *e)
+{
+    struct zs *s = 0;
+    if (e->win == 0)
+        s = d55;
+    else
+        for (int i = 0; i < NSCR && !s; i++)
+            if (scrs[i] && scrs[i]->mode == 2 && scrs[i]->fwin == e->win)
+                s = scrs[i];
+    if (!s)
+        return e->win == 0;             /* (a screen's event after it closed: nobody's) */
+    if (e->type == EV_KEY || e->type == EV_BUTTON || e->type == EV_MOTION) {
+        s->mx = e->x, s->my = e->y;
+        P16(s->sc, SC_MouseX) = (u16)e->x, P16(s->sc, SC_MouseY) = (u16)e->y;
+    }
+    switch (e->type) {
+    case EV_FOCUS:                      /* the screen in front (1) or behind (0): Left Amiga+N, another screen */
+        if (e->win == 0)
+            infront = e->arg != 0;
+        if (e->arg)
+            front_scr = s;
+        if (!e->arg && (mp && M.on) && M.s == s)
+            menu_abort();
+        if (!e->arg && dr.w && dr.w->s == s)
+            drag_abort();
+        lose_focus(s, !e->arg);
+        relink();
+        return 1;
+    case EV_EXPOSE:
+        mark(s, rect(e->x, e->y, e->x + e->w, e->y + e->h));
+        return 1;
+    case EV_KEY:
+        if (!busy() && s->active)
+            fwd(s->active, e);
+        return 1;
+    case EV_MOTION:
+        if (dr.w)
+            drag_motion(e->x, e->y);
+        else if ((mp && M.on))
+            menu_track(e->x, e->y);
+        else if (s->active)
+            fwd(s->active, e);
+        return 1;
+    case EV_BUTTON: {
+        int b = e->code & 0x7F, up = (e->code & 0x80) != 0;
+        if (dr.w) {
+            if (b == 1 && up)
+                drag_end(e->x, e->y);
+            return 1;
+        }
+        if ((mp && M.on)) {
+            if (b == 2 && up)
+                menu_end();
+            return 1;
+        }
+        if (b == 1 && !up) {
+            struct zw *w = hit(s, e->x, e->y);
+            if (w && w->isbar) {        /* the bar: its depth gadget sends the screen behind */
+                if (e->x >= s->w - gadw(s))
+                    c_front(s->sc, 1);
+                return 1;
+            }
+            s->pressw = w;
+            if (w) {
+                activate(s, w);
+                if (w->used)
+                    fwd(w, e);
+            }
+            return 1;
+        }
+        if (b == 1) {                   /* the release to the window the press went to */
+            struct zw *w = s->pressw ? s->pressw : s->active;
+            s->pressw = 0;
+            if (w)
+                fwd(w, e);
+            return 1;
+        }
+        if (b == 2 && s->active && s->active->rmb) {    /* WFLG_RMBTRAP: the right button is the program's */
+            fwd(s->active, e);
+            return 1;
+        }
+        if (b == 2 && !up && s->active && s->active->menu)
+            menu_start(s, s->active);
+        else if (b == 3 && s->active)
+            fwd(s->active, e);
+        return 1;
+    }
+    default:
+        return 1;
+    }
+}
+
+/* ---- the runtime's other questions (zscreen.h) ---- */
+static u8 *c_dri(u8 *sc) { struct zs *s = of_screen(sc); return s ? s->dri : 0; }
+static u8 *c_pub(const char *name, int n)
+{
+    for (int i = 0; i < NSCR; i++)
+        if (scrs[i] && scrs[i]->ispub && !scrs[i]->priv && (name ? streq(scrs[i]->pubname, name) : !n--))
+            return scrs[i]->sc;
+    return 0;
+}
+static const char *c_pubname(u8 *sc) { struct zs *s = of_screen(sc); return s && s->ispub ? s->pubname : 0; }
+static void c_bmdirty(u8 *bm, int x0, int y0, int x1, int y1)
+{
+    for (int i = 0; i < NSCR; i++)
+        if (scrs[i] && scrs[i]->mode == 2) {
+            if (!bm)
+                mark(scrs[i], srect(scrs[i]));
+            else if (bm == scrs[i]->sc + SC_BitMap)
+                mark(scrs[i], rect(x0, y0, x1, y1));
+        }
+}
+static void c_flush(void)
+{
+    for (int i = 0; i < NSCR; i++)
+        if (scrs[i] && scrs[i]->mode == 2)
+            win_flush(scrs[i]);
+}
+static const struct zs_ops ops = { ZS_ABI, c_req, c_event, c_dri, c_pub, c_pubname, c_front, c_colours, c_bmdirty, c_flush };
+
+/* zs_setup (-30, private): the runtime's half; the answer the library's */
+u32 c_zs_setup(const struct zs_rt *r)
+{
+    if (!r || r->abi != ZS_ABI)
+        return 0;
+    rt = r;
+    long i = sys_console(CON_MODE, CONM_INFO);
+    conminfo = i > 0 ? (u32)i : 0;
+    return (u32)&ops;
+}
+
+/* ---- intuition's calls (vectors -36 on, copied into intuition's slots) ---- */
+u32 c_OpenScreenTagList(const u8 *ns, const u32 *tags) { return (u32)c_open(ns, tags); }
+u32 c_OpenScreen(const u8 *ns) { return (u32)c_open(ns, 0); }
+/* CloseScreen(screen a0) (-66): FALSE while windows are open on it (V36), else the screen goes */
+u32 c_CloseScreen(u8 *sc)
+{
+    struct zs *s = of_screen(sc);
+    if (!s)
+        return 0;
+    if (s->nl || P32(sc, SC_FirstWindow)) {
+        say("CloseScreen with windows open on it: refused (as AmigaOS)");
+        return 0;
+    }
+    if ((mp && M.on) && M.s == s)
+        menu_abort();
+    if (d55 == s)
+        d55_close();
+    if (s->mode == 2 && s->fwin)
+        rt->dpy(DPY_WIN_CLOSE, (u32)s->fwin, 0, 0, 0);
+    if (s->base)
+        rt->chipfree(s->planes, s->psize * s->depth);
+    else if (!(P16(sc, SC_Flags) & CUSTOMBITMAP))
+        FreeVec((void *)s->planes);
+    if (s->bar.c.planes)
+        FreeVec((void *)s->bar.c.planes);
+    if (s->band)
+        FreeVec(s->band);
+    for (int i = 0; i < NSCR; i++)
+        if (scrs[i] == s)
+            scrs[i] = 0;
+    if (front_scr == s) {               /* the next of the guest's screens in front, or the desktop */
+        front_scr = 0;
+        for (int i = 0; i < NSCR && !front_scr; i++)
+            if (scrs[i])
+                front_scr = scrs[i];
+        if (front_scr && front_scr->mode == 1 && !d55)
+            d55_open(front_scr, 1);
+    }
+    relink();
+    FreeVec(s->mem);
+    FreeVec(s);
+    return 1;
+}
+/* ShowTitle(screen a0, showIt d0) (-282): the bar in front of the backdrop windows, or behind them */
+void c_ShowTitle(u8 *sc, u32 on)
+{
+    struct zs *s = of_screen(sc);
+    if (!s || !on == !s->showtitle)
+        return;
+    s->showtitle = on != 0;
+    P16(sc, SC_Flags) = (u16)(on ? P16(sc, SC_Flags) | SHOWTITLE : P16(sc, SC_Flags) & ~SHOWTITLE);
+    refresh(s, rect(0, 0, s->w, BAR + 1));
+}
+/* PubScreenStatus(screen a0, flags d0) (-552): PSNF_PRIVATE 1 set or cleared; the answer the old flags in bit 0 of
+ * a result whose bit 0 is 1 on success (the autodoc: 0 when the screen cannot be made private) */
+u32 c_PubScreenStatus(u8 *sc, u32 fl)
+{
+    struct zs *s = of_screen(sc);
+    if (!s || !s->ispub)
+        return 0;
+    u32 old = s->priv;
+    s->priv = (u8)(fl & 1);
+    return old ? 1 : 1;
+}
+/* MakeScreen (-378), RethinkDisplay (-390), RemakeDisplay (-384), ScrollVPort (graphics -588): the RasInfo's
+ * RyOffset shown (SS_PLANES: the BitMap's lines from there) */
+static void scroll(struct zs *s)
+{
+    u8 *ri = (u8 *)P32(s->sc, SC_ViewPort + VP_RasInfo);
+    s16 ry = ri ? *(s16 *)(ri + 10) : 0;
+    if (ry < 0) ry = 0;
+    if (ry > s->h - s->showh) ry = (s16)(s->h - s->showh);
+    if (ry == s->ry)
+        return;
+    s->ry = ry;
+    if (d55 == s)
+        rt->dpy(DPY_SCR_SET, SS_PLANES, s->planes - s->base + (u32)ry * s->bpr, 0, 0);
+}
+u32 c_MakeScreen(u8 *sc) { struct zs *s = of_screen(sc); if (s) scroll(s); return 0; }
+u32 c_RethinkDisplay(void)
+{
+    for (int i = 0; i < NSCR; i++)
+        if (scrs[i])
+            scroll(scrs[i]);
+    return 0;
+}
+void c_ScrollVPort(u8 *vp) { struct zs *s = of_vpcm(vp); if (s) scroll(s); }
+/* QueryOverscan(displayID a0, rect a1, type d0) (-474): the mode's nominal size (no overscan here) */
+static int mode_dims(u32 id, int *w, int *h, int *depth);
+u32 c_QueryOverscan(u32 id, s16 *r, u32 type)
+{
+    (void)type;
+    int w, h, d;
+    if (!r || mode_dims(id, &w, &h, &d) < 0)
+        return 0;
+    r[0] = r[1] = 0, r[2] = (s16)(w - 1), r[3] = (s16)(h - 1);
+    return 1;
+}
+void c_MoveScreen(u8 *sc, s32 dx, s32 dy) { (void)sc, (void)dx, (void)dy; }     /* (displayd's screens do not move) */
+void c_ScreenPosition(u8 *sc, u32 fl, s32 a, s32 b, s32 c, s32 d) { (void)sc, (void)fl, (void)a, (void)b, (void)c, (void)d; }
+
+/* ---- the display database (graphics -792 on): the modes displayd shows, PAL or NTSC as the machine ---- */
+static const u16 keys[] = { 0x0000, 0x0004, 0x8000, 0x8004, 0x0800, 0x0804, 0x8800, 0x8804, 0x0080, 0x0084 };
+#define NKEYS (sizeof keys / 2)
+static u32 monitor(void) { return (conminfo & CONM_NTSC) && !(conminfo & CONM_PAL) ? NTSC_MONITOR : PAL_MONITOR; }
+static int mode_ok(u32 id)              /* 0, or DI_AVAIL_* */
+{
+    u32 mon = id & MONITOR_MASK, key = id & ~MONITOR_MASK;
+    int aga = (conminfo & CONMI_AGA) != 0;
+    if (mon != 0 && mon != PAL_MONITOR && mon != NTSC_MONITOR)
+        return 2;                       /* DI_AVAIL_NOMONITOR */
+    for (u32 i = 0; i < NKEYS; i++)
+        if (key == keys[i])
+            return (key & HIRES_KEY) && (key & HAM_KEY) && !aga ? 1 : 0;   /* (hires HAM: AGA's) */
+    return 1;                           /* DI_AVAIL_NOCHIPS */
+}
+static int mode_dims(u32 id, int *w, int *h, int *depth)
+{
+    if (id == INVALID_ID || mode_ok(id))
+        return -1;
+    u32 mon = id & MONITOR_MASK, key = id & ~MONITOR_MASK;
+    int pal = mon ? mon == PAL_MONITOR : monitor() == PAL_MONITOR, aga = (conminfo & CONMI_AGA) != 0;
+    *w = key & HIRES_KEY ? 640 : 320;
+    *h = (pal ? 256 : 200) << ((key & LACE_BIT) ? 1 : 0);
+    *depth = key & HAM_KEY ? (aga ? 8 : 6) : key & EHB_KEY ? 6 : aga ? 8 : key & HIRES_KEY ? 4 : 5;
+    return 0;
+}
+u32 c_GetVPModeID(u8 *vp)
+{
+    struct zs *s = of_vpcm(vp);
+    if (s)
+        return s->modeid;
+    u8 *wb = rt->wb();
+    return wb && vp == wb + SC_ViewPort ? (monitor() | HIRES_KEY) : INVALID_ID;
+}
+u32 c_ModeNotAvailable(u32 id) { return id == INVALID_ID ? 1 : (u32)mode_ok(id); }
+u32 c_FindDisplayInfo(u32 id)           /* a handle: the ID itself with a mark (GetDisplayInfoData takes the ID too) */
+{
+    return id != INVALID_ID && !mode_ok(id) ? (id | 0x80000000u) ^ 0x5A000000u : 0;
+}
+u32 c_NextDisplayInfo(u32 id)
+{
+    u32 mon = monitor();
+    if (id == INVALID_ID)
+        return mon | keys[0];
+    for (u32 i = 0; i + 1 < NKEYS; i++)
+        if ((id & ~MONITOR_MASK) == keys[i])
+            for (u32 j = i + 1; j < NKEYS; j++)
+                if (!mode_ok(mon | keys[j]))
+                    return mon | keys[j];
+    return INVALID_ID;
+}
+u32 c_GetDisplayInfoData(u32 handle, u8 *buf, u32 size, u32 tag, u32 id)
+{
+    if (handle && id == INVALID_ID)
+        id = (handle ^ 0x5A000000u) & 0x7FFFFFFFu;
+    int w, h, d;
+    if (!buf || mode_dims(id, &w, &h, &d) < 0)
+        return 0;
+    u8 t[96];
+    zero(t, sizeof t);
+    u32 n = 0, key = id & ~MONITOR_MASK;
+    P32(t, 0) = tag, P32(t, 4) = id;
+    if (tag == 0x80000000u) {           /* DTAG_DISP: DisplayInfo, 56 bytes */
+        n = 56;
+        P32(t, 18) = (key & LACE_BIT ? 1 : 0) | (key & HAM_KEY ? 8 : 0) | (key & EHB_KEY ? 0x1000 : 0) | 0x40 |
+                     ((id & MONITOR_MASK) == NTSC_MONITOR ? 0 : 0x20) | (conminfo & CONMI_AGA ? 0x10000 : 0);
+        P16(t, 22) = (u16)(key & HIRES_KEY ? 22 : 44), P16(t, 24) = (u16)(key & LACE_BIT ? 22 : 44);
+        P16(t, 26) = (u16)(key & HIRES_KEY ? 70 : 140), P16(t, 28) = 8, P16(t, 30) = 4096;
+        P8(t, 40) = P8(t, 41) = P8(t, 42) = conminfo & CONMI_AGA ? 8 : 4;
+    } else if (tag == 0x80001000u) {    /* DTAG_DIMS: DimensionInfo, 88 bytes */
+        n = 88;
+        P16(t, 16) = (u16)d, P16(t, 18) = 16, P16(t, 20) = 1, P16(t, 22) = 4096, P16(t, 24) = 4096;
+        for (int r = 0; r < 5; r++)
+            P16(t, 26 + 8 * r) = 0, P16(t, 28 + 8 * r) = 0, P16(t, 30 + 8 * r) = (u16)(w - 1), P16(t, 32 + 8 * r) = (u16)(h - 1);
+    } else if (tag == 0x80003000u) {    /* DTAG_NAME: NameInfo, 56 bytes */
+        n = 56;
+        char *p = str((char *)t + 16, (id & MONITOR_MASK) == NTSC_MONITOR ? "NTSC:" : "PAL:");
+        p = str(p, key & HIRES_KEY ? "High Res" : "Low Res");
+        if (key & LACE_BIT) p = str(p, " Laced");
+        if (key & HAM_KEY) p = str(p, " HAM");
+        if (key & EHB_KEY) str(p, " EHB");
+    } else
+        return 0;
+    P32(t, 12) = (n - 16) / 8;          /* (the local data's length in double longwords) */
+    if (n > size)
+        n = size;
+    zl_copy(buf, t, n);
+    return n;
+}
+/* BestModeIDA(tags a0) (-1050): BIDTAG_NominalWidth/Height, DesiredWidth/Height, Depth, DIPFMustHave (HAM, EHB,
+ * LACE); the smallest mode that holds them */
+u32 c_BestModeIDA(const u32 *tags)
+{
+    int W = 320, H = 200, D = 1;
+    u32 must = 0;
+    for (const u32 *l = tags, *t; (t = nexttag(&l));) {
+        u32 tag = t[0] - TAG_USER;
+        if (tag == 4 || tag == 6) W = (int)t[1];        /* BIDTAG_NominalWidth, DesiredWidth */
+        if (tag == 5 || tag == 7) H = (int)t[1];        /* ... Height */
+        if (tag == 8) D = (int)t[1];                    /* BIDTAG_Depth */
+        if (tag == 1) must = t[1];                      /* BIDTAG_DIPFMustHave */
+    }
+    u32 key = (W > 320 ? HIRES_KEY : 0) | (H > ((monitor() == PAL_MONITOR) ? 256 : 200) ? LACE_BIT : 0) |
+              (must & 8 ? HAM_KEY : 0) | (must & 0x1000 ? EHB_KEY : 0);
+    u32 id = monitor() | key;
+    int w, h, d;
+    if (mode_dims(id, &w, &h, &d) < 0 || D > d)
+        return INVALID_ID;
+    return id;
+}

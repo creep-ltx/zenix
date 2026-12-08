@@ -32,11 +32,11 @@
 #define IECLASS_RAWMOUSE 2
 #define IECLASS_TIMER 6
 #define GI_SIZE 58
-#define SHINE (gx_pens[3])
-#define SHADOW (gx_pens[4])
-#define BGPEN (gx_pens[7])
-#define TEXTP (gx_pens[2])
-#define FILLP (gx_pens[5])
+#define SHINE GWPEN(g, 3)
+#define SHADOW GWPEN(g, 4)
+#define BGPEN GWPEN(g, 7)
+#define TEXTP GWPEN(g, 2)
+#define FILLP GWPEN(g, 5)
 
 static int gtype(const u8 *gad) { return P16(gad, GG_Type) & GTYP_GTYPEMASK; }
 
@@ -68,6 +68,7 @@ static void line(u8 *rp, int pen, int x0, int y0, int x1, int y1) { zd_line(rp, 
 /* a GadTools bevel: two pixels wide at the sides, one at the top and bottom; raised (light top left) or recessed */
 void gx_bevel(u8 *rp, int x, int y, int w, int h, int recessed)
 {
+    struct gw *g = gx_gw_rp(rp);        /* (its screen's pens) */
     int a = recessed ? SHADOW : SHINE, b = recessed ? SHINE : SHADOW;
     if (w < 4 || h < 2)
         return;
@@ -96,12 +97,17 @@ void gx_itext(u8 *rp, const u8 *it, int x, int y)
 
 /* Image chains (DrawImage's): planar data, rows of whole words, plane after plane; PlanePick says which of the
  * canvas's planes get the next plane of data, PlaneOnOff what the others get */
+static int rp_depth(const u8 *rp)       /* the planes of the BitMap a RastPort draws into (a window's: its screen's) */
+{
+    const u8 *bm = rp ? (const u8 *)P32(rp, RP_BitMap) : 0;
+    return bm ? P8(bm, ZO_BitMap_Depth) : gx_depth;
+}
 void gx_image(u8 *rp, const u8 *im, int x, int y)
 {
     for (int k = 0; im && k < 64 && c_TypeOfMem((u32)im); k++, im = (const u8 *)P32(im, 16)) {
         int w = S16(im, 4), h = S16(im, 6), d = S16(im, 8);
         if (d == -1) {                  /* a BOOPSI image (CUSTOMIMAGEDEPTH) draws itself: IM_DRAW (16.4) */
-            u32 m[5] = { 0x202, (u32)rp, (u32)(x & 0xFFFF) << 16 | (u32)(y & 0xFFFF), 0, (u32)gx_dri() };
+            u32 m[5] = { 0x202, (u32)rp, (u32)(x & 0xFFFF) << 16 | (u32)(y & 0xFFFF), 0, (u32)gx_dri_rp(rp) };
             gx_dometh((u8 *)im, m);
             return;
         }
@@ -115,7 +121,7 @@ void gx_image(u8 *rp, const u8 *im, int x, int y)
             for (int xx = 0; xx < w; xx++) {
                 u32 pen = 0;
                 int src = 0;
-                for (int pl = 0; pl < gx_depth; pl++) {
+                for (int pl = 0, dep = rp_depth(rp); pl < dep; pl++) {
                     int bit;
                     if (pick >> pl & 1) {
                         bit = data && src < d ? data[(u32)src * (u32)(wpr * h) + (u32)(yy * wpr) + (u32)(xx >> 3)] >>
@@ -141,6 +147,7 @@ static void complement(u8 *rp, int x0, int y0, int x1, int y1)
 /* a disabled gadget: a dot pattern in the shadow pen over it (Intuition's ghosting) */
 static void ghost(u8 *rp, int x, int y, int w, int h)
 {
+    struct gw *g = gx_gw_rp(rp);
     P8(rp, RP_FgPen) = (u8)SHADOW;
     P8(rp, RP_DrawMode) = 1;
     for (int yy = 0; yy < h; yy++)
@@ -417,7 +424,7 @@ int gx_ginfo(u8 *w, u8 *req, u8 *gad, u8 *gi)
     P32(gi, 12) = (u32)rp, P32(gi, 16) = (u32)ly;
     memcpy(gi + 20, d, 8);
     P8(gi, 28) = P8(w, WD_DetailPen), P8(gi, 29) = P8(w, WD_BlockPen);
-    P32(gi, 30) = (u32)gx_dri();
+    P32(gi, 30) = (u32)g->dri;
     return 1;
 }
 /* the GadgetInfo, the InputEvent and GM_RENDER's RastPort (a copy of the window's, so its pens stay the program's):

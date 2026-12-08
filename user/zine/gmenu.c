@@ -101,7 +101,7 @@ static void send(struct gw *g)
         return;
     u8 *strip = (u8 *)P32(g->w, WD_MenuStrip);
     if (!strip) {
-        dpy_menu(g->id, "", 0);
+        gx_wreq(g, DPY_MENU, 0, 0, 0);
         return;
     }
     if (!g->menutext) {
@@ -115,11 +115,11 @@ static void send(struct gw *g)
     if (t.full && !said_cut++)
         gx_say("the window's menus are longer than the desktop takes (%d bytes): cut", DPY_MENUBIG);
     u32 n = t.full ? t.mark : t.n;
-    int r = dpy_menu(g->id, (const char *)t.b, (int)n);
+    int r = gx_wreq(g, DPY_MENU, (u32)t.b, n, 0);
     if (r == -EINVAL && n > DPY_MENUMAX) {      /* an older display service: its first limit */
         struct mt u = { g->menutext, 0, DPY_MENUMAX, 0, 0 };
         build(&u, strip);
-        dpy_menu(g->id, (const char *)u.b, (int)(u.full ? u.mark : u.n));
+        gx_wreq(g, DPY_MENU, (u32)u.b, u.full ? u.mark : u.n, 0);
     }
 }
 

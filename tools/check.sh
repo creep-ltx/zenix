@@ -137,7 +137,7 @@ SPLIT[rtg-test]="32|16|pi"                          # D43: a 32-bit and a 16-bit
 SPLIT[card-test]="card|panic|mmu"                   # D65: an emulated Picasso II+; its panic screen; a 68030 with protection
 SPLIT[mmu-test]="020 030 lc040|040 060 lc060|030+d41 040+strict 060+d41 060+strict"   # D41 section 19: every FS-UAE CPU model, protection on or the reason off (D60 stage 3: every server confined; stage 5: MMU=STRICT, MMU=D41)
 SPLIT[mmubench-test]="030|040|060"                  # D60 9.4: the cost of protection, one job per CPU
-SPLIT[zine-guest-test]="a|b|c|d|e|g|h|m|f|k"       # D57: the stock A1200 (step (a), step (b), step (c): the Aminet programs, step (d): zine install, the Amiga menu, ASL, step (e): BOOPSI and MUI programs with OpenMUI, g: the openmui package, bigger MUI programs, iconify, h: OpenMUI's programs, ToDo, MUIMine, what MUI 3.8 opens), the 68040 with protection, the 68060 with its FPU
+SPLIT[zine-guest-test]="a|b|c|d|e|g|h|m|f|k|s"     # D57: the stock A1200 (step (a), step (b), step (c): the Aminet programs, step (d): zine install, the Amiga menu, ASL, step (e): BOOPSI and MUI programs with OpenMUI, g: the openmui package, bigger MUI programs, iconify, h: OpenMUI's programs, ToDo, MUIMine, what MUI 3.8 opens), the 68040 with protection, the 68060 with its FPU, s: custom screens (step (f))
 SPLIT[mmu-suite]="030|040|060"                      # D41 section 19: the core suites with protection on, one job per CPU
 SPLIT[lace-test]="pal|ntsc"                         # D38 "Screen modes": PAL and NTSC
 SPLIT[screenprefs-test]="cli|con|desk|rtg"            # D62: the command line, the text form, the window, a card

@@ -306,6 +306,28 @@ DESCRIPTION
     Input() and Output() in one such window, opened only when it reads
     or writes. SetMode on the guest's own terminal switches it raw.
 
+    Custom screens: a program that opens a screen of its own
+    (OpenScreen, OpenScreenTagList) gets one in front of the desktop,
+    shown by the display service with the program's mode (lores or
+    hires, interlaced, up to 8 planes on AGA, HAM, Extra Half-Brite)
+    and palette, the desktop's pointer on it; its colour changes
+    (SetRGB4, LoadRGB4, SetRGB32, LoadRGB32) show at once. Windows on it
+    overlap as on AmigaOS, with their frames: the title bar drags,
+    the size gadget sizes, the depth gadget sends to the front or back,
+    a click activates; the screen's title bar shows the active
+    window's screen title and its depth gadget; the right button opens
+    the active window's menus on the screen's bar. Left Amiga+N puts
+    the desktop in front and back again; the program runs on behind.
+    A program may open up to 4 screens; one at a time is shown (the
+    one in front). The screen code (zscreen.library in /lib/zine/libs)
+    is loaded at the first screen call. Where the display service
+    cannot show a screen of its own (the desktop on a graphics card, a
+    mode the chips lack, super-hires, a BitMap of the program's own)
+    the screen is shown in a desktop window, in the desktop's colours.
+    Screens do not move (MoveScreen does nothing); widths other than
+    320 or 640 show their left 320 or 640 pixels; the bar and the
+    windows' titles are in topaz 8.
+
     Copying your own MUI 3.8 into the prefix by hand: its
     muimaster.library into SYS/Libs, its classes into a folder named by
     a "MUI: FOLDER" line in the prefix's assigns file, its key file
@@ -351,6 +373,9 @@ ENVIRONMENT
                    a file: its name without .library) said with its
                    d0, d1, a0 and a1 before it runs
     ZINE_PREFIX    another prefix than ~/.zine/default
+    ZINE_SCREEN    window: every custom screen in a desktop window
+                   (in the desktop's colours) instead of a screen of
+                   its own
 
 EXAMPLES
     zine /home/demos/mydemo

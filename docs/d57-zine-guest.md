@@ -4,7 +4,7 @@ Status: **approved, building** (the partner 2026-12-06, docs/decisions.md "Five 
 section 11 answered 2026-11-17, decisions.md "The order to 1.0, and D57"). Revision 2 (2026-12-07) brings the study up
 to today's main (`3d5c0ac`: D60 full protection through stage 7/D69, D65 native RTG, D66 UI scaling, D68 the debugger
 on demand) and fixes the plan for the first milestone, steps 0 and (a) of section 9: **section 12 is the plan being
-built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s, section 15 step (d)'s, section 16 step (e)'s first part, section 19 the console windows (`CON:`, `RAW:`; 15.8's design replaced by 18.4 and 19). Revision 1 was a design study written 2026-11-17 for the partner's
+built and wins where the older sections differ**; section 13 is step (b)'s plan (2026-12-07), section 14 step (c)'s, section 15 step (d)'s, section 16 step (e)'s first part, section 19 the console windows, section 20 step (f), custom screens (`CON:`, `RAW:`; 15.8's design replaced by 18.4 and 19). Revision 1 was a design study written 2026-11-17 for the partner's
 dream of that day: "Installing and running an Amiga gui program on the desktop using zine is the dream ... Kinda how
 wine does it in Linux." Facts about Zenix are *read* from main; facts about AmigaOS come from the public autodocs and
 manuals (knowledge base `manuals/`), the NDK 3.2's interface files (names and numbers only), the knowledge base's

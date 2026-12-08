@@ -5,6 +5,7 @@
  * desktop's events become IDCMP messages. Written from the RKRM's intuition autodocs and the NDK's names and numbers. */
 #include "guest.h"
 #include "../../display/display.h"
+#include "zscreen.h"
 
 #define NWIN 8
 static struct gw wins[NWIN];
@@ -60,10 +61,22 @@ static int display(void)
 }
 
 /* ---- the public screen (12.6) ---- */
+static char defpub[40];                 /* SetDefaultPubScreen's name (one of the guest's public custom screens), or "" */
+static u32 wb_screen(void);
 u32 g_LockPubScreen(const char *name)
 {
-    if (name && strcmp(name, "Workbench"))
-        return 0;
+    if (name && strcmp(name, "Workbench"))  /* a public custom screen of the guest's, by its name (20.5) */
+        return gx_zs ? (u32)gx_zs->pub(name, 0) : 0;
+    if (!name && defpub[0] && gx_zs) {
+        u8 *p = gx_zs->pub(defpub, 0);
+        if (p)
+            return (u32)p;
+    }
+    return wb_screen();
+}
+u8 *gx_wb(void) { return (u8 *)wb_screen(); }
+static u32 wb_screen(void)
+{
     if (display() < 0)
         return 0;
     if (!pubscr) {
@@ -118,21 +131,76 @@ void gx_intui_opened(void)
     if (pubscr)
         return;
     quiet = 1;
-    g_LockPubScreen(0);
+    wb_screen();
     quiet = 0;
 }
 /* GetScreenData(buffer a0, size d0, type d1, screen a1) (-426): a copy of the public screen's structure, at most the
  * size asked (the Workbench's, or a "custom" screen that is the public one) */
 u32 g_GetScreenData(u8 *buf, u32 size, u32 type, u8 *scr)
 {
-    u8 *s = (u8 *)g_LockPubScreen(0);
-    if (!buf || !s || (type != 1 && type != 2 && scr != s))      /* WBENCHSCREEN, PUBLICSCREEN, or it */
+    u8 *s = (u8 *)wb_screen();
+    if (type == 15 && scr && scr != s && gx_zs && gx_zs->dri(scr))  /* CUSTOMSCREEN: a custom screen's own (20.5) */
+        s = scr;
+    else if (!buf || !s || (type != 1 && type != 2 && scr != s))   /* WBENCHSCREEN, PUBLICSCREEN, or it */
+        return 0;
+    if (!buf)
         return 0;
     memcpy(buf, s, size < SC_SIZEOF ? size : SC_SIZEOF);
     return 1;
 }
-u32 g_GetScreenDrawInfo(u8 *s) { return s && s == pubscr ? (u32)dri : 0; }
+u32 g_GetScreenDrawInfo(u8 *s)
+{
+    if (s && s == pubscr)
+        return (u32)dri;
+    return s && gx_zs ? (u32)gx_zs->dri(s) : 0;
+}
+u8 *gx_dri_rp(u8 *rp);
 u8 *gx_dri(void) { return dri; }         /* 0 until the public screen is made (the first window's LockPubScreen) */
+
+/* ---- screens in front and behind (20.5): a custom screen's through its library; the Workbench is the desktop ---- */
+static int is_wb(const u8 *s) { return !s || s == pubscr; }
+void g_ScreenToFront(u8 *s)
+{
+    if (gx_zs)
+        gx_zs->front(is_wb(s) ? 0 : s, 0);
+}
+void g_ScreenToBack(u8 *s)
+{
+    if (gx_zs)
+        gx_zs->front(is_wb(s) ? 0 : s, 1);
+}
+void g_ScreenDepth(u8 *s, u32 flags, u8 *res) { (void)res; if (flags & 1) g_ScreenToBack(s); else g_ScreenToFront(s); }
+u32 g_WBenchToFront(void) { g_ScreenToFront(0); return 1; }
+u32 g_WBenchToBack(void) { g_ScreenToBack(0); return 1; }
+/* GetDefaultPubScreen(nameBuffer a0) (-582), SetDefaultPubScreen(name a0) (-540): the default public screen, the
+ * Workbench or a public custom screen of the guest's by name; NextPubScreen(screen a0, namebuf a1) (-534): the name of
+ * the public screen after it (the Workbench first, then the guest's), in a buffer of MAXPUBSCREENNAME + 1 */
+void g_GetDefaultPubScreen(char *buf)
+{
+    if (buf)
+        strcpy(buf, defpub[0] && gx_zs && gx_zs->pub(defpub, 0) ? defpub : "Workbench");
+}
+void g_SetDefaultPubScreen(const char *name)
+{
+    if (!name || !strcmp(name, "Workbench") || strlen(name) >= sizeof defpub)
+        defpub[0] = 0;
+    else
+        strcpy(defpub, name);
+}
+u32 g_NextPubScreen(u8 *s, char *buf)
+{
+    const char *n = 0;
+    if (!buf)
+        return 0;
+    if (is_wb(s))
+        n = gx_zs && gx_zs->pub(0, 0) ? gx_zs->pubname(gx_zs->pub(0, 0)) : 0;
+    else if (gx_zs)
+        for (int i = 0; i < 8 && !n; i++)
+            if (gx_zs->pub(0, i) == s)
+                n = gx_zs->pub(0, i + 1) ? gx_zs->pubname(gx_zs->pub(0, i + 1)) : 0;
+    strcpy(buf, n ? n : "Workbench");
+    return (u32)buf;
+}
 void g_FreeScreenDrawInfo(u8 *s, u8 *d) { (void)s, (void)d; }
 
 /* ---- the canvas ---- */
@@ -187,10 +255,23 @@ void gx_dirty(struct gw *g, int x0, int y0, int x1, int y1)
 #define dirty gx_dirty
 
 /* the rectangle shown (12.5): one band a request, at most 16 KB of planes */
+u16 gx_wpen(const struct gw *g, int i) { return g ? g->pens[i] : gx_pens[i]; }
+int gx_wreq(struct gw *g, int type, u32 a1, u32 a2, u32 a3)
+{
+    if (g->scr)
+        return gx_zs ? gx_zs->req(g->id, type, a1, a2, a3) : -ENOENT;
+    return dpy_call(type, (u32)g->id, a1, a2, a3);
+}
 static void show(struct gw *g, int x0, int y0, int x1, int y1)
 {
     if (!g->id || x1 <= x0 || y1 <= y0)
         return;
+    if (g->scr) {                       /* a custom screen's window: composited by its library (20.4) */
+        struct dpycanvas c = { sizeof c, (u32)g->planes, g->psize, g->bpr, g->depth, (s16)x0, (s16)y0, (u16)(x1 - x0),
+                               (u16)(y1 - y0) };
+        gx_wreq(g, DPY_CANVAS, (u32)&c, 0, 0);
+        return;
+    }
     int wx0 = x0 & ~15, wx1 = (x1 + 15) & ~15;
     u32 rowb = (u32)(wx1 - wx0) / 8 * (u32)gx_depth;
     int band = (int)(16384 / (rowb ? rowb : 1));
@@ -245,10 +326,14 @@ void gx_flush_all(void)
     if (gx_drawn) {
         gx_drawn = 0;
         mark_all();
+        if (gx_zs)
+            gx_zs->bmdirty(0, 0, 0, 0, 0);    /* (every custom screen's fallback window too) */
     }
     for (int i = 0; i < NWIN; i++)
         if (wins[i].w)
             flush(&wins[i]);
+    if (gx_zs)
+        gx_zs->flush();
     last_flush = gx_now();
 }
 
@@ -264,7 +349,8 @@ static void frame(struct gw *g)
     u8 fg = P8(rp, RP_FgPen), bg = P8(rp, RP_BgPen), md = P8(rp, RP_DrawMode);
     s16 cx = S16(rp, RP_cp_x), cy = S16(rp, RP_cp_y);
     int act = (fl & WFLG_WINDOWACTIVE) != 0;
-    int shine = gx_pens[3], shadow = gx_pens[4], fill = act ? gx_pens[5] : gx_pens[7], bgp = gx_pens[7];
+    const u16 *pens = g->pens;
+    int shine = pens[3], shadow = pens[4], fill = act ? pens[5] : pens[7], bgp = pens[7];
     P8(rp, RP_DrawMode) = 1;
     c_SetAPen(rp, (u32)bgp);            /* the borders */
     c_RectFill(rp, 0, 0, W - 1, bt - 1);
@@ -324,7 +410,7 @@ static void frame(struct gw *g)
     if (t && bt > 8) {
         u32 n = strlen(t), room = gx1 > gx0 + 4 ? (u32)(gx1 - gx0 - 4) / 8 : 0;
         P8(rp, RP_DrawMode) = 0;        /* JAM1 */
-        c_SetAPen(rp, act ? gx_pens[6] : gx_pens[2]);
+        c_SetAPen(rp, act ? pens[6] : pens[2]);
         c_Move(rp, (u32)(gx0 + 4), (u32)((bt - 8) / 2 + 6));
         u32 of = P32(rp, RP_Font);      /* the title in the screen's topaz 8, whatever font the program set (15.15) */
         P32(rp, RP_Font) = P32(G.gfx, ZO_GfxBase_DefaultFont);
@@ -340,13 +426,14 @@ static void frame(struct gw *g)
 /* the canvas at the window's size: allocated (fast RAM where there is some), the old pixels kept where they fit */
 static int canvas(struct gw *g, int W, int H)
 {
-    u32 bpr = (u32)(W + 15) / 16 * 2, ps = bpr * (u32)H, bytes = ps * (u32)gx_depth;
+    int depth = g->depth, bgp = g->pens[7];
+    u32 bpr = (u32)(W + 15) / 16 * 2, ps = bpr * (u32)H, bytes = ps * (u32)depth;
     u8 *p = (u8 *)gx_alloc(bytes ? bytes : 2, MEMF_PUBLIC | MEMF_CLEAR);
     if (!p)
         return -ENOMEM;
-    if (gx_pens[7])
-        for (int k = 0; k < gx_depth; k++)
-            if (gx_pens[7] >> k & 1)
+    if (bgp)
+        for (int k = 0; k < depth; k++)
+            if (bgp >> k & 1)
                 memset(p + (u32)k * ps, 0xFF, ps);
     if (g->planes) {                    /* the old inside kept (not its right and bottom borders: drawn again) */
         int ow = g->cw - P8(g->w, WD_BorderRight), oh = g->ch - P8(g->w, WD_BorderBottom);
@@ -354,7 +441,7 @@ static int canvas(struct gw *g, int W, int H)
         if (cb > bpr)
             cb = bpr;
         int ch = H < oh ? H : oh;
-        for (int k = 0; k < gx_depth; k++)
+        for (int k = 0; k < depth; k++)
             for (int y = 0; y < ch; y++)
                 memcpy(p + (u32)k * ps + (u32)y * bpr, g->planes + (u32)k * g->psize + (u32)y * g->bpr, cb);
         zx_FreeMem((u32)g->planes, g->bytes);
@@ -363,9 +450,9 @@ static int canvas(struct gw *g, int W, int H)
     u8 *bm = g->bm;
     P16(bm, ZO_BitMap_BytesPerRow) = (u16)bpr;
     P16(bm, ZO_BitMap_Rows) = (u16)H;
-    P8(bm, ZO_BitMap_Depth) = (u8)gx_depth;
+    P8(bm, ZO_BitMap_Depth) = (u8)depth;
     for (int k = 0; k < 8; k++)
-        P32(bm, ZO_BitMap_Planes + 4 * k) = k < gx_depth ? (u32)(p + (u32)k * ps) : 0;
+        P32(bm, ZO_BitMap_Planes + 4 * k) = k < depth ? (u32)(p + (u32)k * ps) : 0;
     u8 *w = g->w;
     P16(w, WD_Width) = (u16)W, P16(w, WD_Height) = (u16)H;
     P16(w, WD_GZZWidth) = (u16)(W - P8(w, WD_BorderLeft) - P8(w, WD_BorderRight));
@@ -376,6 +463,10 @@ static int canvas(struct gw *g, int W, int H)
         S16(l, LY_MinX) = (s16)P8(w, WD_BorderLeft), S16(l, LY_MinX + 2) = (s16)P8(w, WD_BorderTop);
         S16(l, LY_MinX + 4) = (s16)(W - 1 - P8(w, WD_BorderRight));
         S16(l, LY_MinX + 6) = (s16)(H - 1 - P8(w, WD_BorderBottom));
+    }
+    if (g->scr && g->id) {              /* the custom screen's library composites from the new canvas from now on */
+        struct zs_canvas zc = { (u32)p, ps, (u16)bpr, (u16)depth, (u16)W, (u16)H, 0, (u32)w };
+        gx_wreq(g, ZSR_CANVAS, (u32)&zc, 0, 0);
     }
     return 0;
 }
@@ -388,15 +479,16 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     s32 x = 0, y = 0, W = 0, H = 0, iw = 0, ih = 0, minw = 0, minh = 0, maxw = 0, maxh = 0;
     u32 idcmp = 0, fl = 0;
     const char *title = 0;
-    u8 *gads = 0;
+    u8 *gads = 0, *target = 0;
     const s16 *zoom = 0;
+    const char *pubname = 0, *stitle = 0;
+    int fallback = 0, named = 0;
     if (nw) {
         x = S16(nw, 0), y = S16(nw, 2), W = S16(nw, 4), H = S16(nw, 6);
         idcmp = P32(nw, 10), fl = P32(nw, 14), title = (const char *)P32(nw, 26), gads = (u8 *)P32(nw, 18);
         minw = S16(nw, 38), minh = S16(nw, 40), maxw = P16(nw, 42), maxh = P16(nw, 44);
-        if (P16(nw, 46) != 1 && P16(nw, 46) != 0 &&     /* Type: WBENCHSCREEN 1 or a custom screen 15 */
-            !(P16(nw, 46) == 15 && P32(nw, 30) && P32(nw, 30) == (u32)pubscr))  /* (the public one: review 3) */
-            return gx_say("a window on a custom screen: guest mode has the public screen only"), 0;
+        if ((P16(nw, 46) & 0xF) == 15)  /* Type CUSTOMSCREEN: its Screen (20.5); WBENCHSCREEN 1 or 0 the desktop */
+            target = (u8 *)P32(nw, 30);
     }
     for (const u32 *t = tags; t; t += 2) {
         u32 tag = t[0], d = t[1];
@@ -423,10 +515,12 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         case 8: fl = d; break;
         case 9: gads = (u8 *)d; break;
         case 0xB: title = (const char *)d; break;
-        case 0xD:
-            if (d && d == (u32)pubscr)  /* WA_CustomScreen: the public screen itself (review 3) */
-                break;
-            return gx_say("a window on a custom screen: guest mode has the public screen only"), 0;
+        case 0xD: target = (u8 *)d; break;          /* WA_CustomScreen (20.5) */
+        case 0xC: stitle = (const char *)d; break;  /* WA_ScreenTitle */
+        case 0x15: pubname = (const char *)d, named = 1; break;     /* WA_PubScreenName */
+        case 0x16: if (d) target = (u8 *)d; break;  /* WA_PubScreen (0: the default public screen) */
+        case 0x17: fallback = d != 0; break;        /* WA_PubScreenFallBack */
+        case 0x22: fl = d ? fl | 0x100 : fl & ~0x100u; break;      /* WA_Backdrop */
         case 0xF: minw = (s32)d; break;
         case 0x10: minh = (s32)d; break;
         case 0x11: maxw = (s32)d; break;
@@ -446,9 +540,22 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         default: break;
         }
     }
-    u8 *s = (u8 *)g_LockPubScreen(0);
+    if (named && !target) {             /* a public screen by its name; without it the Workbench only with the fallback */
+        target = (u8 *)g_LockPubScreen(pubname);
+        if (!target && !fallback)
+            return 0;
+    }
+    u8 *s = (u8 *)wb_screen();
     if (!s)
         return 0;
+    u8 *sdri = dri;
+    if (target && target != s) {        /* a custom screen: its library knows it (20.4) */
+        sdri = gx_zs ? gx_zs->dri(target) : 0;
+        if (!sdri)
+            return gx_say("a window on a screen guest mode does not know (%x)", (u32)target), 0;
+        s = target;
+    }
+    int sw = P16(s, SC_Width), sh = P16(s, SC_Height);
     struct gw *g = 0;
     for (int i = 0; i < NWIN && !g; i++)
         if (!wins[i].w)
@@ -459,13 +566,18 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     if (!m)
         return 0;
     memset(g, 0, sizeof *g);
+    g->scr = s == pubscr ? 0 : s;
+    g->dri = sdri;
+    g->pens = s == pubscr ? gx_pens : (u16 *)P32(sdri, 4);
+    g->depth = (u8)(s == pubscr ? gx_depth : P16(sdri, 12));
     u8 *w = m;
     g->w = w, g->rp = m + WD_SIZEOF, g->bm = g->rp + RP_SIZEOF, g->layer = g->bm + ZO_BitMap_SIZEOF;
     if (fl & WFLG_GIMMEZEROZERO)
         g->irp = g->layer + LY_SIZEOF, g->ilayer = g->irp + RP_SIZEOF;
     /* the borders as AmigaOS's: the title bar the screen's WBorTop + the font's height + 1 (review B 11) */
     int deco = (fl & (WFLG_DRAGBAR | WFLG_CLOSEGADGET | WFLG_DEPTHGADGET)) || title;
-    int bl = 4, br = 4, bt = deco ? P8(s, SC_WBorTop) + 8 + 1 : P8(s, SC_WBorTop), bb = 2;
+    int bl = P8(s, SC_WBorLeft), br = P8(s, SC_WBorRight), bt = deco ? P8(s, SC_WBorTop) + 8 + 1 : P8(s, SC_WBorTop),
+        bb = P8(s, SC_WBorBottom);
     if (fl & WFLG_SIZEGADGET) {
         if (fl & 0x10)                  /* WFLG_SIZEBRIGHT */
             br = 18;
@@ -480,15 +592,16 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     if (ih)
         H = ih + bt + bb;
     if (W <= 0)
-        W = dpy_w - x;
+        W = sw - x;
     if (H <= 0)
-        H = dpy_h - y;
+        H = sh - y;
     if (W < bl + br + 8) W = bl + br + 8;
     if (H < bt + bb + 4) H = bt + bb + 4;
-    if (W > dpy_w) W = dpy_w;
-    if (H > dpy_h) H = dpy_h;
+    if (W > sw) W = sw;
+    if (H > sh) H = sh;
     P32(w, WD_Flags) = fl & ~WFLG_WINDOWACTIVE;
     P32(w, WD_Title) = (u32)title;
+    P32(w, WD_ScreenTitle) = (u32)stitle;
     P32(w, WD_WScreen) = (u32)s;
     P32(w, WD_RPort) = (u32)g->rp;
     P32(w, WD_IFont) = P32(G.gfx, ZO_GfxBase_DefaultFont);
@@ -501,7 +614,7 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
     P32(rp, RP_BitMap) = (u32)g->bm;
     P8(rp, RP_Mask) = 0xFF;
     P8(rp, RP_FgPen) = 1;
-    P8(rp, RP_BgPen) = (u8)gx_pens[7];     /* the window's background (the DrawInfo's BACKGROUNDPEN, 12.5) */
+    P8(rp, RP_BgPen) = (u8)g->pens[7];     /* the window's background (the DrawInfo's BACKGROUNDPEN, 12.5) */
     P8(rp, RP_DrawMode) = 1;            /* JAM2 */
     c_SetFont(rp, (u8 *)P32(G.gfx, ZO_GfxBase_DefaultFont));
     P32(g->layer, 12) = (u32)rp;        /* the Layer's rp and its window */
@@ -545,7 +658,14 @@ u32 g_OpenWindowTagList(const u8 *nw, const u32 *tags)
         if (d.maxh && zh > d.maxh) d.maxh = (unsigned short)zh;
     }
     snprintf(d.title, sizeof d.title, "%s", title ? title : G.name);
-    int id = dpy_newwin(&d);
+    int id;
+    if (g->scr) {                       /* on a custom screen: its library places it (20.4) */
+        struct zs_canvas zc = { (u32)g->planes, g->psize, g->bpr, g->depth, g->cw, g->ch, 0, (u32)w };
+        if (fl & 0x100)
+            d.kind = WK_DESKTOP;        /* (WFLG_BACKDROP: behind the screen's other windows) */
+        id = gx_zs->req(0, DPY_WIN_NEW, (u32)s, (u32)&d, (u32)&zc);
+    } else
+        id = dpy_newwin(&d);
     if (id < 0) {
         gx_say("the desktop refused the window (%s)", zwhy(id == -ENOMEM ? "out of memory" : "an error"));
         zx_FreeMem((u32)g->planes, g->bytes);
@@ -667,8 +787,9 @@ void g_CloseWindow(u8 *w)
         return;
     gx_gad_end(g);                      /* an active BOOPSI gadget hears it ends (GM_GOINACTIVE, 16.4) */
     if (g->id)
-        dpy_destroy(g->id);
-    for (u32 *l = pubscr ? (u32 *)(pubscr + SC_FirstWindow) : 0; l && *l; l = (u32 *)(*l + WD_NextWindow))
+        gx_wreq(g, DPY_WIN_CLOSE, 0, 0, 0);
+    u8 *ws = (u8 *)P32(w, WD_WScreen);
+    for (u32 *l = ws ? (u32 *)(ws + SC_FirstWindow) : 0; l && *l; l = (u32 *)(*l + WD_NextWindow))
         if (*l == (u32)w) {             /* off the screen's window list */
             *l = P32(w, WD_NextWindow);
             break;
@@ -712,13 +833,19 @@ u32 g_ModifyIDCMP(u8 *w, u32 f)
 
 void g_SetWindowTitles(u8 *w, const char *t, const char *st)
 {
-    (void)st;
     struct gw *g = gx_gw_of(w);
-    if (!g || t == (const char *)-1)
+    if (!g)
+        return;
+    if (st != (const char *)-1) {       /* the screen's title while the window is active (its custom screen's bar) */
+        P32(w, WD_ScreenTitle) = (u32)st;
+        if (g->scr && t == (const char *)-1)
+            gx_wreq(g, DPY_WIN_SET, WS_TITLE, (u32)"", 0);
+    }
+    if (t == (const char *)-1)
         return;
     P32(w, WD_Title) = (u32)t;
     if (g->id)
-        dpy_title(g->id, t ? t : "");
+        gx_wreq(g, DPY_WIN_SET, WS_TITLE, (u32)(t ? t : ""), 0);
     frame(g);
 }
 void g_RefreshWindowFrame(u8 *w) { struct gw *g = gx_gw_of(w); if (g) frame(g); }
@@ -741,7 +868,7 @@ void g_SizeWindow(u8 *w, s32 dx, s32 dy)
 {
     struct gw *g = gx_gw_of(w);
     if (g && g->id)
-        dpy_resize(g->id, g->cw + dx, g->ch + dy);
+        gx_wreq(g, DPY_WIN_SET, WS_SIZE, (u32)(g->cw + dx) << 16 | (u16)(g->ch + dy), 0);
 }
 /* ChangeWindowBox(window a0, left d0, top d1, width d2, height d3) (V36): place and size in one request (14.2,
  * review 6); an older desktop without WS_PLACE: the size only */
@@ -752,8 +879,8 @@ void g_ChangeWindowBox(u8 *w, s32 x, s32 y, s32 W, s32 H)
         return;
     if (W < 1 || H < 1 || W > 4095 || H > 4095)
         return;
-    if (dpy_call(DPY_WIN_SET, (u32)g->id, WS_PLACE, (u32)(u16)(s16)x << 16 | (u16)(s16)y, (u32)W << 16 | (u32)H) < 0)
-        dpy_resize(g->id, W, H);
+    if (gx_wreq(g, DPY_WIN_SET, WS_PLACE, (u32)(u16)(s16)x << 16 | (u16)(s16)y, (u32)W << 16 | (u32)H) < 0)
+        gx_wreq(g, DPY_WIN_SET, WS_SIZE, (u32)W << 16 | (u32)H, 0);
 }
 /* ZipWindow(window a0) (-504): to the other box (WA_Zoom's, or without one the smallest size at the same place) and
  * back; CHANGEWINDOW as for ChangeWindowBox (15.9) */
@@ -807,8 +934,11 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
 {
     int whole;
     struct gw *g = rp_win(rp, &whole);
-    if (!g)
+    if (!g) {                           /* a custom screen's own RastPort: its fallback window shows it (20.6) */
+        if (gx_zs && rp)
+            gx_zs->bmdirty((u8 *)P32(rp, RP_BitMap), x0, y0, x1, y1);
         return;
+    }
     if (whole)
         dirty(g, 0, 0, g->cw, g->ch);
     else {
@@ -819,9 +949,23 @@ void gx_drew(u8 *rp, int x0, int y0, int x1, int y1)
 }
 void gx_drew_bm(u8 *bm, int x0, int y0, int x1, int y1)
 {
+    int any = 0;
     for (int i = 0; bm && i < NWIN; i++)
         if (wins[i].w && wins[i].bm == bm)
-            dirty(&wins[i], x0, y0, x1, y1);
+            dirty(&wins[i], x0, y0, x1, y1), any = 1;
+    if (!any && bm && gx_zs)
+        gx_zs->bmdirty(bm, x0, y0, x1, y1);
+}
+struct gw *gx_gw_rp(u8 *rp)
+{
+    int whole;
+    return rp_win(rp, &whole);
+}
+u8 *gx_dri_rp(u8 *rp)
+{
+    int whole;
+    struct gw *g = rp_win(rp, &whole);
+    return g ? g->dri : dri;
 }
 u32 g_Text(u8 *rp, const u8 *str, u32 n)
 {
@@ -906,7 +1050,7 @@ void g_ReportMouse(u32 on, u8 *w)       /* ReportMouse(flag d0, window a0) (-234
     else
         P32(w, WD_Flags) &= ~WFLG_REPORTMOUSE;
     u32 f = (on ? WF_MOTION : 0) | (P32(w, WD_Flags) & WFLG_RMBTRAP ? WF_RMB : 0);
-    dpy_call(DPY_WIN_SET, (u32)g->id, WS_FLAGS, f, 0);
+    gx_wreq(g, DPY_WIN_SET, WS_FLAGS, f, 0);
 }
 /* MoveWindow(window a0, dx d0, dy d1) (-168): asked of the desktop (WS_PLACE; the window manager decides), the
  * window's place and IDCMP_CHANGEWINDOW when it comes (EV_MOVED); WindowToFront/Back (-312/-306) and
@@ -915,14 +1059,14 @@ void g_MoveWindow(u8 *w, s32 dx, s32 dy)
 {
     struct gw *g = gx_gw_of(w);
     if (g && g->id && (dx || dy))
-        dpy_call(DPY_WIN_SET, (u32)g->id, WS_PLACE,
+        gx_wreq(g, DPY_WIN_SET, WS_PLACE,
                  (u32)(u16)(s16)(S16(w, WD_LeftEdge) + (s16)dx) << 16 | (u16)(s16)(S16(w, WD_TopEdge) + (s16)dy), 0);
 }
 static void stack(u8 *w, u32 back)
 {
     struct gw *g = gx_gw_of(w);
     if (g && g->id)
-        dpy_call(DPY_WIN_SET, (u32)g->id, WS_STACK, back, 0);
+        gx_wreq(g, DPY_WIN_SET, WS_STACK, back, 0);
 }
 void g_WindowToFront(u8 *w) { stack(w, 0); }
 void g_WindowToBack(u8 *w) { stack(w, 1); }
@@ -956,17 +1100,69 @@ void g_FreeRemember(u32 *key, u32 forget)
         zx_FreeMem((u32)r, 12);
     }
 }
-/* the public screen's colours are the desktop's: asked, never changed (12.4) */
-void g_SetRGB4(u8 *vp, u32 n, u32 r, u32 gr, u32 b) { (void)vp, (void)n, (void)r, (void)gr, (void)b; }
-void g_LoadRGB4(u8 *vp, u16 *c, u32 n) { (void)vp, (void)c, (void)n; }
+/* the public screen's colours are the desktop's: asked, never changed (12.4); a custom screen's are the program's,
+ * set through its library (20.5) */
+static int zcol(u8 *vpcm, u32 first, u32 n, u32 *rgb, int set)
+{
+    return gx_zs && vpcm ? gx_zs->colours(vpcm, first, n, rgb, set) : -1;
+}
+static u32 c4(u32 v) { return (v & 15) * 0x11111111u; }
+void g_SetRGB4(u8 *vp, u32 n, u32 r, u32 gr, u32 b)
+{
+    u32 t[3] = { c4(r), c4(gr), c4(b) };
+    zcol(vp, n, 1, t, 1);
+}
+void g_LoadRGB4(u8 *vp, u16 *c, u32 n)
+{
+    for (u32 i = 0; c && i < n && i < 256; i++) {
+        u32 t[3] = { c4(c[i] >> 8), c4(c[i] >> 4), c4(c[i]) };
+        if (zcol(vp, i, 1, t, 1) < 0)
+            return;
+    }
+}
+/* LoadRGB32(vp a0, table a1) (-882): {count << 16 | first, count x (r, g, b), ..., 0} */
+void g_LoadRGB32(u8 *vp, u32 *t)
+{
+    for (int k = 0; t && *t && k < 256; k++) {
+        u32 cnt = *t >> 16, first = *t & 0xFFFF;
+        if (cnt > 256 || first + cnt > 256)
+            return;                     /* (a table no screen has: left alone) */
+        if (zcol(vp, first, cnt, t + 1, 1) < 0)
+            return;
+        t += 1 + 3 * cnt;
+    }
+}
+/* SetRGB4CM(cm a0, n d0, r d1, g d2, b d3) (-630) */
+void g_SetRGB4CM(u8 *cm, u32 n, u32 r, u32 gr, u32 b) { g_SetRGB4(cm, n, r, gr, b); }
 static u16 pal16[16];
 static void pal_get(void) { if (!pal16[1] && !pal16[2]) dpy_palette(pal16, 1 << gx_depth); }
-s32 g_GetRGB4(u8 *cm, u32 i) { (void)cm; pal_get(); return i < 16 ? pal16[i] : -1; }
+s32 g_GetRGB4(u8 *cm, u32 i)
+{
+    u32 t[3];
+    if (zcol(cm, i, 1, t, 0) >= 0)
+        return i < 256 ? (s32)((t[0] >> 28) << 8 | (t[1] >> 28) << 4 | t[2] >> 28) : -1;
+    pal_get();
+    return i < 16 ? pal16[i] : -1;
+}
 /* ObtainBestPenA(cm a0, r d1, g d2, b d3, tags a1) (-840), FindColor(cm a3, r d1, g d2, b d3, max d4) (-1008): the
- * nearest of the desktop's colours to the 32-bit components */
+ * nearest of the desktop's colours (a custom screen's: of its palette) to the 32-bit components */
 u32 g_FindColor(u8 *cm, u32 r, u32 gr, u32 b, s32 max)
 {
-    (void)cm;
+    u32 t[3];
+    int sz = zcol(cm, 0, 1, t, 0);
+    if (sz > 0) {                       /* a custom screen: its colours one by one, 8 bits a component */
+        int n = max >= 0 && max < sz ? max + 1 : sz, best = 0;
+        u32 bd = ~0u;
+        for (int i = 0; i < n; i++) {
+            zcol(cm, (u32)i, 1, t, 0);
+            int dr = (int)(t[0] >> 24) - (int)(r >> 24), dg = (int)(t[1] >> 24) - (int)(gr >> 24),
+                db = (int)(t[2] >> 24) - (int)(b >> 24);
+            u32 d = (u32)(dr * dr * 3 + dg * dg * 4 + db * db * 2);
+            if (d < bd)
+                bd = d, best = i;
+        }
+        return (u32)best;
+    }
     pal_get();
     int n = 1 << gx_depth;
     if (max >= 0 && max < n)
@@ -980,6 +1176,14 @@ void g_ReleasePen(u8 *cm, u32 n) { (void)cm, (void)n; }
  * colour change of a given pen are refused (-1), as on a full Workbench screen (16.5) */
 s32 g_ObtainPen(u8 *cm, s32 n, u32 r, u32 gr, u32 b, u32 fl)
 {
+    u32 t[3] = { r, gr, b };
+    int sz = zcol(cm, 0, 1, t + 0, 0);
+    if (sz > 0) {                       /* a custom screen is the program's: pen n gets its colour (20.5) */
+        t[0] = r, t[1] = gr, t[2] = b;
+        if (n >= 0)
+            return n < sz && zcol(cm, (u32)n, 1, t, 1) >= 0 ? n : -1;
+        return (s32)g_FindColor(cm, r, gr, b, -1);
+    }
     if (fl & 1)
         return -1;
     if (n >= 0)
@@ -989,18 +1193,28 @@ s32 g_ObtainPen(u8 *cm, s32 n, u32 r, u32 gr, u32 b, u32 fl)
 /* GetRGB32(cm a0, first d0, n d1, table a1) (-900): the desktop's colours, each component in 32 bits */
 void g_GetRGB32(u8 *cm, u32 first, u32 n, u32 *t)
 {
-    (void)cm;
-    pal_get();
     if (n > 256)                        /* (a ColorMap has at most 256) */
         n = 256;
+    int sz = zcol(cm, 0, 1, t ? t : (u32 *)&n, 0);
+    if (sz > 0 && t) {                  /* a custom screen's palette (20.5) */
+        for (u32 i = 0; i < n; i++, t += 3)
+            if (first + i >= (u32)sz || zcol(cm, first + i, 1, t, 0) < 0)
+                t[0] = t[1] = t[2] = 0;
+        return;
+    }
+    pal_get();
     for (u32 i = 0; t && i < n; i++) {
         u16 c = first + i < 16 ? pal16[first + i] : 0;
         for (int k = 0; k < 3; k++)
             *t++ = ((c >> (8 - 4 * k)) & 15) * 0x11111111u;
     }
 }
-/* SetRGB32 (-852), LoadRGB32 (-882), SetRGB32CM (-996): the desktop's colours are the looks', never a program's */
-void g_SetRGB32(u8 *vp, u32 n, u32 r, u32 gr, u32 b) { (void)vp, (void)n, (void)r, (void)gr, (void)b; }
+/* SetRGB32 (-852), SetRGB32CM (-996): the desktop's colours are the looks', never a program's; a custom screen's */
+void g_SetRGB32(u8 *vp, u32 n, u32 r, u32 gr, u32 b)
+{
+    u32 t[3] = { r, gr, b };
+    zcol(vp, n, 1, t, 1);
+}
 /* ScrollWindowRaster(win a1, dx d0, dy d1, xmin d2, ymin d3, xmax d4, ymax d5) (-798): ScrollRaster in the window's
  * RastPort; every guest window keeps its pixels, so the uncovered strip is cleared and nothing is to be refreshed */
 void g_ScrollRaster(u8 *rp, s32 dx, s32 dy, s32 x0, s32 y0, s32 x1, s32 y1);
@@ -1021,12 +1235,22 @@ u32 g_DoubleClick(u32 s1, u32 m1, u32 s2, u32 m2)
  * psn_Screen at 14); UnlockPubScreenList (-528) */
 u32 g_LockPubScreenList(void)
 {
-    static u8 l[14], node[30];
-    if (!P32(l, 0)) {
-        g_LockPubScreen(0);
-        P32(node, 10) = (u32)"Workbench", P32(node, 14) = (u32)pubscr;
-        P32(l, 0) = (u32)node, P32(l, 4) = 0, P32(l, 8) = (u32)node;
-        P32(node, 0) = (u32)l + 4, P32(node, 4) = (u32)l;
+    static u8 l[14], node[5][30];       /* the Workbench, then the guest's public custom screens (20.5), made again at
+                                         * each call */
+    wb_screen();
+    int n = 1;
+    P32(node[0], 10) = (u32)"Workbench", P32(node[0], 14) = (u32)pubscr;
+    for (int i = 0; gx_zs && n < 5; i++) {
+        u8 *c = gx_zs->pub(0, i);
+        if (!c)
+            break;
+        P32(node[n], 10) = (u32)gx_zs->pubname(c), P32(node[n], 14) = (u32)c;
+        n++;
+    }
+    P32(l, 0) = (u32)node[0], P32(l, 4) = 0, P32(l, 8) = (u32)node[n - 1];
+    for (int i = 0; i < n; i++) {
+        P32(node[i], 0) = i + 1 < n ? (u32)node[i + 1] : (u32)l + 4;
+        P32(node[i], 4) = i ? (u32)node[i - 1] : (u32)l;
     }
     return (u32)l;
 }
@@ -1101,7 +1325,11 @@ void g_GetRPAttrsA(u8 *rp, u32 *tags)
         case 0x80000004u: *st = P8(rp, RP_DrawMode); break;
         case 0x80000005u: *st = P8(rp, 27); break;
         case 0x80000006u: *st = P8(rp, RP_Mask); break;
-        case 0x80000007u: *st = 1u << gx_depth; break;      /* RPTAG_MaxPen */
+        case 0x80000007u: {                                 /* RPTAG_MaxPen: its BitMap's colours */
+            u8 *bm = (u8 *)P32(rp, RP_BitMap);
+            *st = 1u << (bm ? P8(bm, ZO_BitMap_Depth) : gx_depth);
+            break;
+        }
         }
     }
 }
@@ -1208,7 +1436,7 @@ static int fg_at(struct gw *g, int x, int y)
 static u8 said_frame;
 static int frame_call(struct gw *g, int part)
 {
-    int r = dpy_call(DPY_WIN_SET, (u32)g->id, WS_FRAME, (u32)part, 0);
+    int r = gx_wreq(g, DPY_WIN_SET, WS_FRAME, (u32)part, 0);
     if (r < 0 && !said_frame++)
         gx_say("the desktop does not move or raise guest windows (an older display service)");
     return r;
@@ -1259,8 +1487,11 @@ static void event(const struct dpyev *e)
     for (int i = 0; i < NWIN && !g; i++)
         if (wins[i].w && wins[i].id == e->win)
             g = &wins[i];
-    if (!g)
+    if (!g) {                           /* a custom screen's (win 0) or its fallback window's: its library (20.4) */
+        if (gx_zs)
+            gx_zs->event(e);
         return;
+    }
     u8 *w = g->w;
     int input = e->type == EV_KEY || e->type == EV_BUTTON || e->type == EV_MOTION || e->type == EV_MENU ||
                 e->type == EV_CLOSE;
@@ -1392,6 +1623,19 @@ static void event(const struct dpyev *e)
     }
 }
 
+/* the custom screens' library hands the runtime its windows' events (20.4), as displayd would */
+void gx_event(const struct dpyev *e) { event(e); }
+/* the desktop for the library: its size, its depth and colours (up to 16), or -1 without one */
+int gx_desk(u16 *wh, u16 *pal)
+{
+    if (display() < 0)
+        return -1;
+    wh[0] = dpy_w, wh[1] = dpy_h;
+    pal_get();
+    memcpy(pal, pal16, sizeof pal16);
+    return gx_depth;
+}
+
 /* INTUITICKS (13.3): ten a second to the active window that asks, never two unreplied; held gadgets repeat */
 static u32 last_tick;
 s32 gx_intui_soon(u32 now)
@@ -1446,10 +1690,14 @@ void gx_pump(void)
     in = 0;
 }
 
-/* a window of the runtime's own (greq.c's requesters): centred where asked, the inside iw x ih */
+/* a window of the runtime's own (greq.c's requesters): centred where asked, the inside iw x ih, on gx_req_scr (the
+ * parent window's custom screen, 20.5) or the public screen */
+u8 *gx_req_scr;
 u32 gx_open_internal(int x, int y, int iw, int ih, const char *title, u32 idcmp, u32 flags, u8 *gads)
 {
     u32 tags[] = { TAG(1), (u32)x, TAG(2), (u32)y, TAG(0x13), (u32)iw, TAG(0x14), (u32)ih, TAG(0xB), (u32)title,
-                   TAG(7), idcmp, TAG(8), flags, TAG(9), (u32)gads, TAG_DONE };
+                   TAG(7), idcmp, TAG(8), flags, TAG(9), (u32)gads, TAG(0xD), (u32)gx_req_scr, TAG_DONE };
+    if (!gx_req_scr)
+        tags[16] = TAG_DONE;            /* (the public screen) */
     return g_OpenWindowTagList(0, tags);
 }

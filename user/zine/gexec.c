@@ -154,6 +154,21 @@ void zx_FreeMem(zu32 p, zu32 size)
 }
 
 u32 gx_alloc(u32 size, u32 attrs) { return zx_AllocMem(size, attrs); }
+/* a chip RAM region of its own (20.4: a custom screen's planes, which displayd's CON_HOLD wants as a region): its
+ * usable start (8-aligned) and the region's base and size; 0 when there is none (no slot, no chip RAM). Given back
+ * with zx_FreeMem(start, size) as every block of its own */
+u32 gx_chip_region(u32 size, u32 *base, u32 *rsize)
+{
+    struct zmh *h = size && size < 0x7FFFFFF0u ? region((size + 7) & ~7u, MEMF_CHIP, 1) : 0;
+    if (!h)
+        return 0;
+    h->free = 0;
+    for (int i = 0; i < NPOOL; i++)
+        if (arena[i].base == (u8 *)h)
+            *base = (u32)h, *rsize = arena[i].size;
+    zmemset((void *)h->lower, 0, (size + 7) & ~7u);
+    return h->lower;
+}
 
 /* AvailMem(attributes d1): the arenas' free bytes and what Zenix's free memory would give (MEMF_LARGEST: the
  * largest of both) */

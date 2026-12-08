@@ -41,9 +41,14 @@
 #  k  the stock A1200 with 4 MB fast (19.6): console windows: gcon's CON: window (its text, the bounds report, a typed
 #     line, raw keys, WaitForChar, Ctrl-C), a RAW: window with AUTO, a WAIT window that stays; a CLI guest started as
 #     the desktop starts it (ZINE_CONSOLE=window): its Output() and Input() in one window
-# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k]   (default: all ten). ZENIX_SERIAL, ZENIX_OUT as the other tests.
+#  s  the stock A1200 with 4 MB fast (20.9): custom screens: gscreen's two screens (8 colours hires, 32 colours
+#     lores) as displayd's own screens with their palettes, the title bar, two overlapping windows, a click, the
+#     depth gadget, a drag, the menu on the screen's bar, SetRGB32, LoadRGB4/LoadRGB32, ScreenToFront, Left Amiga+N,
+#     CloseScreen refused then done, an EasyRequest on the screen; the fallback (ZINE_SCREEN=window); Mandel from
+#     Aminet (public domain) on its own 32-colour screen; true-size pictures checked by pixels
+# usage: tools/zine-guest-test.sh [a] [b] [c] [d] [e] [g] [h] [m] [f] [k] [s]   (default: all eleven). ZENIX_SERIAL, ZENIX_OUT as the other tests.
 cd "$(dirname "$0")/.." || exit 1
-PARTS="${*:-a b c d e g h m f k}"
+PARTS="${*:-a b c d e g h m f k s}"
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zguest-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zguest.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
@@ -66,6 +71,10 @@ esac
 # hostile ones packed here by tools/mkarc.py's writer (a name that would run a command, an LZX archive)
 # part e (16): OpenMUI built from its own repository into a cache outside this one (tools/openmui-build.sh), its
 # library, class files and examples on the test disk's /tests/aminet/openmui
+case " $PARTS " in *" s "*)
+    # Mandel (20.9): "This program is hereby placed into the public domain." (its readme)
+    aminet gfx/fract/mandel.lha a3999237532df0394c7d1dcd8d8b459390d72f76c04f8c2b2cdc3be70f9a995b mandel || NOMANDEL=1 ;;
+esac
 case " $PARTS " in *" e "*|*" m "*)
     tools/openmui-build.sh "$B/zinetests/aminet/openmui" || { echo "SKIP e: OpenMUI could not be built"; PARTS=${PARTS/e/}; NOMUI=1; }
     # MUImem 1.1 (Roland Fulde): "MUImem is Freeware" (its readme; docs/d57-zine-guest.md 16.13)
@@ -703,6 +712,111 @@ mui_h() {
     echo 'wait mi-58 30'
 }
 
+# part s (20.9): gscreen's screen A (640 x 256 hires: its pixels are the desktop's), then B (320 x 256 lores: two
+# desktop pixels a screen pixel); keys go to the active window of the screen in front
+screens_s() {
+    deskup
+    cwsetup
+    echo 'send free; echo mem-s-$((40+1))\r'
+    echo 'wait mem-s-41 30'
+    echo 'send sh /tmp/zg gs -g /tests/zine/gscreen &\r'
+    zf 'gscreen: open A' /tmp/gs.log 1 2
+    zf 'window [0-9]* shown' /tmp/gs.log 2 3
+    echo 'send free; ps; echo mem-s-$((40+4))\r'
+    echo 'wait mem-s-44 30'
+    echo 'shot screenA'
+    at 100 80; zf 'gscreen: button 1 e8' /tmp/gs.log 1 5           # inside window one (behind two)
+    at 313 25; zf 'gscreen: change 1' /tmp/gs.log 1 6              # one's depth gadget: in front of two
+    echo 'shot front1'
+    at 400 95 "0,0,1 30,30,1 30,30,1 0,0,0"; zf 'gscreen: change 2' /tmp/gs.log 1 7    # two dragged by its title
+    echo 'shot dragged'
+    at 100 80; zf 'gscreen: button 1 e8' /tmp/gs.log 2 23          # window one active again (its menus)
+    at 30 5 "0,0,2 0,24,2"; zf 'menus shown' /tmp/gs.log 1 8       # the right button on the bar: Project, Hello
+    echo 'shot menu'
+    echo 'send gcontest mouse 0,0,0\r'; zf 'gscreen: menu 1' /tmp/gs.log 1 9
+    key 19 99; zf 'gscreen: palette' /tmp/gs.log 1 10              # p: SetRGB32, colour 4 blue
+    echo 'shot palette'
+    key 35 b5; zf 'gscreen: open B' /tmp/gs.log 1 11               # b: screen B in front
+    zf 'window [0-9]* shown' /tmp/gs.log 3 12
+    echo 'shot screenB'
+    key 20 a0; zf 'gscreen: front A' /tmp/gs.log 1 13              # a: ScreenToFront(A)
+    echo 'shot backA'
+    key 66 36 b6 e6; echo 'send sleep 2; echo ln-$((40+4))\r'; echo 'wait ln-44 30'    # Left Amiga+N: the desktop
+    echo 'shot desk'
+    key 66 36 b6 e6; echo 'send sleep 2; echo ln-$((40+5))\r'; echo 'wait ln-45 30'    # and the screen again
+    echo 'shot againA'
+    key 36 b6; zf 'gscreen: front B' /tmp/gs.log 1 14              # n: ScreenToFront(B)
+    key 33 b3; zf 'gscreen: closed B' /tmp/gs.log 1 15             # c: CloseScreen refused, then done
+    echo 'send sleep 2; echo cb-$((40+6))\r'; echo 'wait cb-46 30'
+    echo 'shot closedB'
+    key 13 93; zf 'window [0-9]* shown' /tmp/gs.log 4 16                # r: an EasyRequest on screen A
+    echo 'shot request'
+    key 66 34 b4 e6; zf 'gscreen: req' /tmp/gs.log 1 17            # Left Amiga+V: its first button
+    at 25 25; zf '^rc=' /tmp/gs.log 1 18                           # window one's close gadget: the end
+    echo 'send sleep 2; echo ge-$((40+9))\r'; echo 'wait ge-49 30'
+    echo 'shot gone'
+    echo 'send grep -v "post\|event" /tmp/gs.log; echo gs-$((40+8))\r'
+    echo 'wait gs-48 30'
+    # the fallback: the screen in a desktop window at 16,16 (window one's close gadget at 41,41 there)
+    echo 'send ZINE_SCREEN=window sh /tmp/zg gq -g /tests/zine/gscreen quick &\r'
+    zf 'window [0-9]* shown' /tmp/gq.log 1 19
+    echo 'send sleep 2; echo gq-$((40+0))\r'; echo 'wait gq-40 30'
+    echo 'shot fallback'
+    at 140 90; zf 'gscreen: button 1 e8' /tmp/gq.log 1 20
+    at 41 41; zf '^rc=' /tmp/gq.log 1 21
+    echo 'send grep -v "post\|event" /tmp/gq.log; echo gq-$((40+2))\r'
+    echo 'wait gq-42 30'
+    if [ -z "${NOMANDEL-}" ]; then
+        echo 'send sh /tmp/zg mandel -g /tests/aminet/mandel/mandel.000 &\r'
+        zf 'screen 0 320 x 256' /tmp/mandel.log 1 22
+        echo 'send sleep 25; free; echo md-$((40+3))\r'; echo 'wait md-43 120'
+        echo 'shot mandel'
+        key 10 90; zf '^rc=' /tmp/mandel.log 1 24                  # q
+        echo 'send grep -v "post\|event" /tmp/mandel.log; echo md-$((40+5))\r'
+        echo 'wait md-45 30'
+    fi
+}
+m_s() {    # part m: gscreen's screen A under protection (its planes held, the D55 screen), ended by q
+    cwsetup
+    echo 'send sh /tmp/zg gs -g /tests/zine/gscreen &\r'
+    zf 'window [0-9]* shown' /tmp/gs.log 2 30
+    echo 'shot mscreen'
+    key 10 90; zf '^rc=' /tmp/gs.log 1 31
+    echo 'send grep -v "post\|event" /tmp/gs.log; echo ms-$((40+2))\r'
+    echo 'wait ms-42 30'
+}
+s_checks() {    # $1 the part
+    has 'gscreen: pub 1$'; check "$1: SA_PubName made public by PubScreenStatus, LockPubScreen(\"GSCREEN\") finds it" $?
+    has 'gscreen: data 1 640 x 256 depth 3$'; check "$1: GetScreenData and GetScreenDrawInfo of the custom screen (640 x 256, depth 3)" $?
+    has 'gscreen: mode 29000 pens 2$'; check "$1: GetVPModeID (PAL hires) and SA_Pens' SHINEPEN" $?
+    has 'zine: gscreen: screen 0 640 x 256 depth 3 (its own screen, hires)'; check "$1: screen A is displayd's own screen (D55)" $?
+    has 'gscreen: open A 1 1$'; check "$1: two windows on screen A" $?
+    has 'gscreen: active 1$' && has 'gscreen: button 1 68 80 60$' && has 'gscreen: button 1 e8 80 60$'
+    check "$1: a click in window one: activated, MOUSEBUTTONS at its own 80,60" $?
+    has 'gscreen: change 1 20 20$'; check "$1: window one's depth gadget: CHANGEWINDOW" $?
+    has 'gscreen: change 2 260 120$'; check "$1: window two dragged by its title bar to 260,120 (CHANGEWINDOW)" $?
+    has 'gscreen: menu 1 f800$'; check "$1: the menu on the screen's bar: Project, Hello (MENUPICK f800)" $?
+    has 'gscreen: palette 0 0 ff$'; check "$1: SetRGB32 colour 4, GetRGB32 gives it back" $?
+    has 'zine: gscreen: screen 1 320 x 256 depth 5 (its own screen, lores)' && has 'gscreen: open B 1$'
+    check "$1: screen B: 320 x 256 lores, 32 colours, a window on it" $?
+    has 'gscreen: key 3 a$' && has 'gscreen: front A$'; check "$1: a key to B's window, ScreenToFront(A)" $?
+    has 'gscreen: front B$' && has 'gscreen: closed B 0 1$'; check "$1: CloseScreen refused with a window open, then done" $?
+    has 'gscreen: req 1$'; check "$1: an EasyRequest on the custom screen, answered" $?
+    has 'gscreen: end$' && grep -a -A2 'gscreen: end' "$L" | grep -aq '^rc=0'; check "$1: window one's close gadget: gscreen ends (0)" $?
+    has 'zine: gscreen: screen 0 400 x 180 depth 3 (a desktop window' && has 'zine: gscreen: screen in desktop window [0-9]* at 16,16'
+    check "$1: ZINE_SCREEN=window: the screen in a desktop window" $?
+    grep -a -A20 'gq-' "$L" | grep -aq 'gscreen: button 1 68 104 54' || has 'gscreen: button 1 68 104 54$'
+    check "$1: the fallback window: a click reaches window one at its own 104,54" $?
+    if [ -z "${NOMANDEL-}" ]; then
+        has 'zine: mandel.000: screen 0 320 x 256 depth [0-9] (its own screen, lores)'
+        check "$1: Mandel (Aminet): its 320 x 256 lores screen as displayd's own" $?
+        grep -a -A3 'md-43' "$L" >/dev/null; grep -a '^rc=' "$L" | tail -1 | grep -aq '^rc=0'
+        check "$1: Mandel ended by q (status 0)" $?
+    else
+        echo "SKIP $1: Mandel (not fetched)"
+    fi
+}
+
 run() {    # $1 the part, $2 the config, $3 the script, $4 FS-UAE's settings
     local o=$OUT/$1
     mkdir -p "$o"
@@ -724,7 +838,7 @@ hello_checks() {    # $1 the part
     has '^ghello: mem and delay ok$'; check "$1: AvailMem and Delay" $?
     has '^ghello: supervisor ok$'; check "$1: Supervisor() with movec VBR and rte (K2: privileged instructions to the guest)" $?
     has '^ghello-r[c=]*0-41'; check "$1: ghello ends with status 0" $?
-    has 'zine: gmiss called intuition.library OpenScreen (offset -198), which guest mode does not have yet' && has '^gmiss-rc=3-43'
+    has 'zine: gmiss called graphics.library LoadView (offset -222), which guest mode does not have yet' && has '^gmiss-rc=3-43'
     check "$1: a missing call stops the guest with the line naming it (status 3)" $?
 }
 
@@ -1009,8 +1123,38 @@ for p in $PARTS; do
         check "b: zdesk's bar: a sub-menu open with its item highlighted, the check marks drawn" $?
         grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -6
         ;;
+    s)
+        screens_s > "$OUT/s.txt"
+        SHOT_LIMIT=1200 RUN_LIMIT=1500 run s fsuae/a1200-020-fast.fs-uae "$OUT/s.txt" "${ZGUEST_SET-}"
+        s_checks s
+        python3 tools/colour-test.py columns "$OUT/s/d-columns.png" > "$OUT/geoms"
+        pxs() { s=$1; shift; python3 tools/dpy-test.py px "$OUT/s/d-$s.png" "$OUT/geoms" "$@"; }
+        # screen A: the bar (white), window one's red box, two's green box over one, the background (grey, pen 0)
+        pxs screenA 300,5,FFF 50,45,F00 230,115,0F0 600,200,AAA
+        check "s: screen A: its own palette, the title bar, the two windows (two over one), pen 0 around them" $?
+        pxs front1 230,115,AAA 50,45,F00
+        check "s: window one in front after its depth gadget (two's box now under one)" $?
+        pxs dragged 290,150,0F0 205,115,AAA
+        check "s: window two after its drag (its box at the new place, the old place painted again)" $?
+        pxs menu 55,29,FFF 60,17,0F0
+        check "s: the menu open on the screen's bar: Quit in the bar's pen, Hello highlighted (complemented)" $?
+        pxs palette 50,45,00F
+        check "s: SetRGB32: window one's box blue at once" $?
+        pxs screenB 10,200,00F 170,200,807 310,200,F00 330,200,000 490,200,080 630,200,0F0
+        check "s: screen B: 32 colours (LoadRGB4 for 0-15, LoadRGB32 for 16-31) in stripes on its own RastPort" $?
+        pxs backA 50,45,00F && pxs againA 50,45,00F
+        check "s: ScreenToFront(A), and A again after Left Amiga+N twice" $?
+        pxs desk 400,200,344
+        check "s: Left Amiga+N: the desktop in front" $?
+        pxs closedB 50,45,00F && pxs gone 400,200,344
+        check "s: B closed: A in front again; gscreen ended: the desktop" $?
+        for sh in screenA front1 dragged menu palette screenB backA desk againA closedB request gone fallback; do
+            [ -f "$OUT/s/d-$sh.png" ] || { echo "FAIL s: no screenshot $sh"; pass=0; }
+        done
+        grep -a '^chip\|^fast\|guest\|Mem' "$L" | head -8
+        ;;
     m)
-        { hello; desk; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; m_d; }; [ -z "${NOMUI-}" ] && m_e; cat <<'EOS'
+        { hello; desk; ggad; [ -z "${NOAMINET-}" ] && { cwsetup; m_c; m_d; }; [ -z "${NOMUI-}" ] && m_e; m_s; cat <<'EOS'
 send zine -g /tests/zine/gpoke; echo gpoke-rc=$?-$((40+4))\r
 wait -44 60
 send zine -g /tests/zine/gpeek; echo gpeek-rc=$?-$((40+5))\r
@@ -1022,6 +1166,9 @@ EOS
         hello_checks m
         gwin_checks m
         ggad_checks m
+        has 'zine: gscreen: screen 0 640 x 256 depth 3 (its own screen, hires)' && has 'gscreen: open A 1 1$' &&
+            grep -a -A3 'gscreen: end' "$L" | grep -aq '^rc=0'
+        check "m: gscreen's screen and windows under memory protection, ended by q" $?
         has '^gpoke-rc=139-44' && has 'zine: gpoke ended by a fault'
         check "m: a guest that writes the custom chips ends (139) with zine's hint" $?
         has '^gpeek-rc=139-45' && has 'zine: gpeek ended by a fault'

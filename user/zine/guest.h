@@ -53,6 +53,7 @@ typedef signed char s8;
 #define WD_GZZHeight 114
 #define WD_WLayer 124
 #define WD_IFont 128
+#define WD_ScreenTitle 104
 #define WD_SIZEOF 136
 #define WD_NextWindow 0
 #define SC_FirstWindow 4
@@ -266,8 +267,18 @@ struct gw {
     u8 seen;                            /* shown once (ZINE_GDEBUG says it: the tests' mark) */
     u8 *menutext;                       /* the menus' text sent to the desktop (gmenu.c), its size */
     u32 menulen;
+    u8 *scr;                            /* its screen: 0 the public one (the desktop), else a custom screen (20.4) */
+    u8 *dri;                            /* its screen's DrawInfo, pens and depth (the public screen's: gx_dri(), */
+    u16 *pens;                          /* gx_pens, gx_depth) */
+    u8 depth;
 };
+u16 gx_wpen(const struct gw *g, int i);    /* gintui.c: a pen of a window's screen (DrawInfo order; g 0: the public one) */
+#define GWPEN(g, i) gx_wpen(g, i)
+int gx_wreq(struct gw *g, int type, u32 a1, u32 a2, u32 a3);   /* a request about g: to displayd, or to the custom
+                                         * screen's library (20.4) */
 struct gw;
+struct zs_ops;
+extern const struct zs_ops *gx_zs;      /* zscreen.library's half once loaded (20.4), else 0 */
 extern struct gw *gx_modal;            /* a requester's window: the others get no input meanwhile (greq.c) */
 extern int gx_depth;                    /* the canvases' depth */
 extern u16 gx_pens[12];                 /* the DrawInfo's pens */
@@ -287,6 +298,7 @@ void gx_flush_now(struct gw *g);
 void gx_drew(u8 *rp, int x0, int y0, int x1, int y1);  /* a RastPort drew there: its window's rectangle */
 void gx_drew_bm(u8 *bm, int x0, int y0, int x1, int y1);   /* a BitMap written there: a window's canvas changed */
 u32 gx_open_internal(int x, int y, int iw, int ih, const char *title, u32 idcmp, u32 flags, u8 *gads);
+extern u8 *gx_req_scr;                  /* the screen gx_open_internal opens on (0: the public one) */
 
 /* ggad.c */
 void gx_gad_box(struct gw *g, const u8 *gad, int *x, int *y, int *w, int *h);
@@ -308,6 +320,8 @@ void gx_border_gads(struct gw *g);      /* the gadgets in the window's borders d
 void gx_cg_layout(struct gw *g, int initial);  /* GM_LAYOUT to the GFLG_RELSPECIAL BOOPSI gadgets */
 u32 gx_dometh(u8 *obj, const u32 *msg); /* gstub.S: a BOOPSI method (DoMethod) */
 u8 *gx_dri(void);                       /* gintui.c: the public screen's DrawInfo */
+struct gw *gx_gw_rp(u8 *rp);            /* gintui.c: the window a RastPort draws into, or 0 */
+u8 *gx_dri_rp(u8 *rp);                  /* gintui.c: the DrawInfo of the screen a RastPort's window is on */
 
 /* ggt.c */
 int gt_is(const u8 *gad);
@@ -350,6 +364,8 @@ extern volatile u32 gx_brk;             /* SIGBREAKF_* set by a Unix signal, fol
 void gx_die(const char *what, const char *why) __attribute__((noreturn));      /* "zine: NAME: what: why", status 1 */
 void gx_say(const char *fmt, ...);      /* a line to the guest's error output */
 u32 gx_alloc(u32 size, u32 attrs);      /* AllocMem's (gexec.c) */
+u32 gx_chip_region(u32 size, u32 *base, u32 *rsize);  /* gexec.c: a chip RAM region of its own (20.4): its usable
+                                         * start (8-aligned), the region's base and size; zx_FreeMem gives it back */
 u32 gx_now(void);                       /* the 100 Hz ticks since the boot */
 int gx_lib_add(const char *name, u8 *base);    /* guest.c: a library known by name from now on */
 

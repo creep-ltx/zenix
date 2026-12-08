@@ -82,12 +82,12 @@ struct gtx {
 #define X(gad) ((struct gtx *)((u8 *)(gad) + GG_SIZEOF))
 int gt_is(const u8 *gad) { return gad && (P16(gad, GG_Type) & GTYP_GADTOOLS) && X(gad)->mark == ZGT; }
 
-#define SHINE (gx_pens[3])
-#define SHADOW (gx_pens[4])
-#define BGPEN (gx_pens[7])
-#define TEXTP (gx_pens[2])
-#define FILLP (gx_pens[5])
-#define HITEXT (gx_pens[8])
+#define SHINE GWPEN(g, 3)
+#define SHADOW GWPEN(g, 4)
+#define BGPEN GWPEN(g, 7)
+#define TEXTP GWPEN(g, 2)
+#define FILLP GWPEN(g, 5)
+#define HITEXT GWPEN(g, 8)
 
 static void fillr(u8 *rp, int pen, int x0, int y0, int x1, int y1)
 {
@@ -207,6 +207,7 @@ static void draw_track(struct gw *g, u8 *gad)
 /* the arrows: two small raised boxes with a triangle each, after the track */
 static void arrow(u8 *rp, int x, int y, int w, int h, int dir)  /* dir 0 up, 1 down, 2 left, 3 right */
 {
+    struct gw *g = gx_gw_rp(rp);
     fillr(rp, BGPEN, x, y, x + w - 1, y + h - 1);
     gx_bevel(rp, x, y, w, h, 0);
     int cx = x + w / 2, cy = y + h / 2;
@@ -397,7 +398,7 @@ void gt_draw(struct gw *g, u8 *gad)
                 fillr(rp, FILLP, x + 2, ry, x + lw - 3, ry + 8);
             if (s) {
                 int k = (int)strlen(s), room = (lw - 8) / 8;
-                text_at(rp, x + 4, ry, hi ? gx_pens[6] : TEXTP, s, k < room ? k : room, 0);
+                text_at(rp, x + 4, ry, hi ? GWPEN(g, 6) : TEXTP, s, k < room ? k : room, 0);
             }
         }
         t->total = (s16)n, t->visible = (s16)rows;

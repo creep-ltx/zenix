@@ -101,6 +101,17 @@ gx_boopsi:
     subq.l  #6,(%sp)                /* back to the slot */
     rts
 
+/* the custom screens' slots before zscreen.library is loaded (20.4): as gx_boopsi */
+    .globl  gx_zscreen
+gx_zscreen:
+    movem.l %d0-%d7/%a0-%a6,-(%sp)
+    move.l  60(%sp),-(%sp)          /* the slot + 6 */
+    jsr     gx_zscreen_load         /* returns only when the library is in place (else the guest stops) */
+    addq.l  #4,%sp
+    movem.l (%sp)+,%d0-%d7/%a0-%a6
+    subq.l  #6,(%sp)                /* back to the slot */
+    rts
+
 /* u32 gx_dometh(object, message): the object's class's hook (its h_Entry, offset 8) with a0 the class, a2 the object,
  * a1 the message, as amiga.lib's DoMethod; 0 for no object or no dispatcher */
     .globl  gx_dometh
@@ -528,6 +539,17 @@ gs_StackSwap:
     CF  gs_SetWriteMask, g_SetWriteMask, 2, %a0, %d0
     CF  gs_SetRGB4, g_SetRGB4, 5, %a0, %d0, %d1, %d2, %d3
     CF  gs_LoadRGB4, g_LoadRGB4, 3, %a0, %a1, %d0
+    CF  gs_LoadRGB32, g_LoadRGB32, 2, %a0, %a1
+    CF  gs_SetRGB4CM, g_SetRGB4CM, 5, %a0, %d0, %d1, %d2, %d3
+    /* step (f) (20.5): screens in front and behind, the public screens */
+    CF  gs_ScreenToFront, g_ScreenToFront, 1, %a0
+    CF  gs_ScreenToBack, g_ScreenToBack, 1, %a0
+    CF  gs_ScreenDepth, g_ScreenDepth, 3, %a0, %d0, %a1
+    CF  gs_WBenchToFront, g_WBenchToFront, 0
+    CF  gs_WBenchToBack, g_WBenchToBack, 0
+    CF  gs_GetDefaultPubScreen, g_GetDefaultPubScreen, 1, %a0
+    CF  gs_SetDefaultPubScreen, g_SetDefaultPubScreen, 1, %a0
+    CF  gs_NextPubScreen, g_NextPubScreen, 2, %a0, %a1
     CF  gs_GetRGB4, g_GetRGB4, 2, %a0, %d0
     CF  gs_ObtainBestPenA, g_ObtainBestPenA, 5, %a0, %d1, %d2, %d3, %a1
     CF  gs_FindColor, g_FindColor, 5, %a3, %d1, %d2, %d3, %d4
