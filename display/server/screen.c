@@ -110,14 +110,10 @@ static u16 con0(const struct scrn *s)
     u16 v = (u16)(0x0200 | (s->hires ? 0x8000 : 0) | (s->flags & DPYSF_HAM ? 0x0800 : 0) | (s->slace ? 4 : 0));
     return s->depth == 8 ? (u16)(v | 0x0010) : (u16)(v | (u16)(s->depth << 12));
 }
-static inline __attribute__((always_inline)) u16 rgb12(u32 c)
-{
-    return (u16)((c >> 12 & 0xF00) | (c >> 8 & 0x0F0) | (c >> 4 & 0x00F));
-}
-static inline __attribute__((always_inline)) u16 rgblo(u32 c)
-{
-    return (u16)((c >> 8 & 0xF00) | (c >> 4 & 0x0F0) | (c & 0x00F));
-}
+#define RGB12(c) ((u16)(((c) >> 12 & 0xF00) | ((c) >> 8 & 0x0F0) | ((c) >> 4 & 0x00F)))   /* (D69 17: inline where hot) */
+#define RGBLO(c) ((u16)(((c) >> 8 & 0xF00) | ((c) >> 4 & 0x0F0) | ((c) & 0x00F)))
+static u16 rgb12(u32 c) { return RGB12(c); }
+static u16 rgblo(u32 c) { return RGBLO(c); }
 /* the hardware modulo for a client's modulo m (interlaced: each field passes over the other's line) */
 static s32 hwmod(const struct scrn *s, s32 m) { return s->slace ? s->fetch + 2 * m : m; }
 static int hold_ok(s32 v) { return v >= -32768 && v <= 32767; }
@@ -447,7 +443,7 @@ static void build_all(struct scrn *s, int b)
     }
 }
 /* D69 17: the colours buffer b lacks, written (its shadow and COPA_POKE: the changed words alone) */
-#define NPOKE 512                       /* (a frame of zintro's colours, ~140 words, in one call) */
+#define NPOKE 256                       /* (a frame of zintro's colours, ~140 words, in one call) */
 static struct { u32 n; struct { u32 dst; u16 val, pad; } p[NPOKE]; } pk __attribute__((aligned(4)));
                                         /* (struct ucoppoke's form; its longs on longs) */
 static int pk_bad;                      /* a refused poke: the ranges are written instead (never: the words are
@@ -476,7 +472,7 @@ static void pk_colour(const struct scrn *s, struct pkb *q, int k)
     const struct dpycop *o = &s->list[s->cidx[k]];
     u32 c = (u32)o->b << 16 | o->c;
     const u16 *at = s->colat[s->cidx[k]];
-    u16 a0 = at[0], a1 = at[1], hi = rgb12(c), lo = rgblo(c);
+    u16 a0 = at[0], a1 = at[1], hi = RGB12(c), lo = RGBLO(c);
     for (int f = 0; f < q->nf; f++) {
         u16 *sh = q->sh[f];
         if (pk.n + 2 > NPOKE)
@@ -510,9 +506,11 @@ static void owe_queue(struct scrn *s, int b, struct pkb *q)
 static void pk_done(struct pkb *q)       /* the queue sent; a refused poke: the ranges from the shadows instead */
 {
     pk_send();
-    if (pk_bad && q->clo <= q->chi)
+    if (pk_bad && q->clo <= q->chi) {
         for (int f = 0; f < q->nf; f++)
             cdirty(q->l[f] + q->clo, (u32)(q->chi - q->clo + 1));
+        cw_flush();
+    }
 }
 static void owe_pay(struct scrn *s, int b)
 {
@@ -583,6 +581,8 @@ static void to_front(int i)
     if (i >= 0) {
         last = i;
         input_reset();
+        owe_pay(scrs[i], scrs[i]->cur);    /* (D69 17: brought to the front with the colours it owes) */
+        cw_flush();
         show_buf(scrs[i], scrs[i]->cur);
         if (!nofocus)
             tell(scrs[i], EV_FOCUS, 0, 1, 0, 0, 0, 0);
@@ -841,7 +841,7 @@ static int scr_set(struct umsg *m, struct scrn *s)
             k0++;
         u32 have = (u32)(s->ncidx - k0), set = n < have ? n : have;
         const u32 *v = (const u32 *)a[2];
-        int live[2] = { s->bgen[0] == s->gen, s->bgen[1] == s->gen };
+        int live[2] = { s->bgen[0] == s->gen, s->bgen[1] == s->gen }, owes = 0;
         if (chk_chips && !pk_bad) {     /* D69 17: the back buffer's words at once (COPA_POKE), the front's owed */
             int bk = s->cur ^ 1, fr = s->cur;
             struct pkb q;
@@ -868,6 +868,7 @@ static int scr_set(struct umsg *m, struct scrn *s)
                         s->owed_t = pass_ticks;
                     s->owed[fr][ki >> 5] |= bit;
                     s->nowed[fr]++;
+                    owes = 1;
                 }
             }
             if (live[bk])
@@ -915,6 +916,9 @@ static int scr_set(struct umsg *m, struct scrn *s)
             a[3] = set;
             return -EINVAL;
         }
+        if (owes && s->nowed[s->cur])   /* (D69 17: the shown buffer has them within two ticks and a wait's
+                                         * lateness: the count after that, a frame or two on) */
+            return (int)(((u32)when() + 2) & 0x7FFFFFFFu);
         return when();
     }
     }

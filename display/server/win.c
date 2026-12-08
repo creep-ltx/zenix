@@ -337,6 +337,8 @@ static void before(void)
         struct win *w = &wins[i];
         fresh[i].n = 0;
         ovis[i] = w->vis;
+        if (!w->id)
+            ovis[i].n = 0;              /* (a closed slot's region is stale: never a window's place) */
         oshown[i] = (u8)shown(w);
         if (w->id)
             win_inside(w, &oin[i]);
@@ -384,7 +386,11 @@ static void after(const struct rect *d)
                     rg_sub(&fresh[i], &ovis[i].r[j]);
         }
     }
-    part = 1;
+    part = 1;                           /* (D69 17; not when an old region dropped pieces: those are on the
+                                         * screen as they were, and only a full clear of d covers them) */
+    for (int i = 0; i < NWIN; i++)
+        if (ovis[i].over)
+            part = 0;
     paint(d);
     part = 0;
     drag_show();
