@@ -235,6 +235,9 @@ KMMU static int kind(u16 w0, u16 w1)
     if (w0 & 0xFE00)
         return T_BAD;
     u16 r = w0 & 0x1FE;
+    if (r >= 0x180 && r <= 0x1BE)
+        return T_OK;                    /* (the colours first: most of a list; D69 17. Inside the 0x140-0x1BE range
+                                         * below, apart from every other case) */
     if (r == 0x080)
         return w1 == (u16)(ck->stub[0] >> 16) ? T_OK : T_BAD;   /* (both stubs share their high word) */
     if (r == 0x082)
@@ -268,12 +271,10 @@ KMMU static u16 nw(const struct ucopw *w, u32 x)
 /* a pointer pair's address: the caller's own chip RAM, or a region the grab holds for a screen (CON_HOLD) */
 KMMU static int ptr_ok(u32 a)
 {
-    if (user_ok_rd(current, a, 2) && chip_ok(a, 2))
-        return 1;
-    for (int i = 0; i < NHOLD; i++)
+    for (int i = 0; i < NHOLD; i++)     /* (the holds first: a screen's planes, flipped every frame; D69 17) */
         if (ck->hold[i].base && a >= ck->hold[i].base && a + 2 <= ck->hold[i].base + ck->hold[i].size)
             return 1;
-    return 0;
+    return user_ok_rd(current, a, 2) && chip_ok(a, 2);
 }
 
 /* instruction x (an address in arena i) valid in the state nw() gives (5.3) */
@@ -438,6 +439,7 @@ KMMU static long cwrite(u32 a3)
     for (u32 i = 0; i < w.n; i++)
         if (!ck->a[arena_of(w.seg[i].dst)].lit)
             dk |= 1u << i;
+    u32 lastv = 0;                      /* (the last instruction checked: never twice in a row) */
     for (u32 i = 0; i < w.n; i++) {
         int j = arena_of(w.seg[i].dst), lq = !(dk >> i & 1);
         u32 b = ck->a[j].base, e = b + ck->a[j].size - 8, d = w.seg[i].dst, de = d + 2 * w.seg[i].words;
@@ -468,13 +470,29 @@ KMMU static long cwrite(u32 a3)
                 u32 y = kn == T_JH ? x : x - 4;
                 light(arena_of((u32)nw(&w, y + 2) << 16 | nw(&w, y + 6)));
             }
-            for (u32 y = x > b ? x - 4 : x; y <= x + 4 && y < e; y += 4)
+            /* (D69 17: an instruction whose first word and kind stay, only its data word changing, leaves its
+             * neighbours' checks as they were: they look at its kind and register only, which depend on the first
+             * word alone for every kind but the T_OK ones (COP1LC, BPLCON0, WAIT/SKIP: valid alone, never part of a
+             * neighbour's check). Only a pair's first half reads its second's data word (the address), and its check
+             * covers the pair (the second half right after it, the registers in order, a jump at a multiple of 8): so
+             * a first half's change checks it, a second half's the first half before it, and an instruction checked
+             * just before is not again) */
+            u32 y0 = x > b ? x - 4 : x, y1 = x + 4;
+            if (o0 == n0 && ko == kn) {
+                y0 = y1 = ((1u << kn) & (1u << T_PL | 1u << T_JL)) && x > b ? x - 4 : x;   /* (no switch:
+                                         * check-init.py) */
+            }
+            if (y0 == lastv)
+                y0 += 4;
+            for (u32 y = y0; y <= y1 && y < e; y += 4) {
                 if (!valid(&w, j, y)) {
                     if (!ck_said++)
                         kprintf("display: pid %d: a Copper instruction refused (%x %x at %p)\n", current->pid,
                                 (u32)nw(&w, y), (u32)nw(&w, y + 2), y);
                     return -EINVAL;
                 }
+                lastv = y;
+            }
             if (!(++nch & 63) && need_resched)
                 resched();              /* (a long list checked: a better process runs; nothing here changes meanwhile) */
         }
@@ -574,30 +592,30 @@ KMMU static long cwrite(u32 a3)
 /* COPA_POKE (D69 9): sparse data words, as a screen's colours every frame. Each the second word of an instruction valid
  * alone with it (the instruction's kind by its first word and the new value; as the arena holds only checked words,
  * its old state was valid alone too): one 16-bit write, so the Copper sees the old or the new, both checked */
-KMMU static long cpoke(u32 a3)
+KMMU __attribute__((noinline)) static long cpoke(u32 a3)
 {
     if (!user_ok_rd(current, a3, 4))
         return -EFAULT;
     u32 n = *(const u32 *)a3;
     if (n < 1 || n > UCOPP_MAX || !user_ok_rd(current, a3 + 4, 8 * n))
         return -EINVAL;
-    const u32 *p = (const u32 *)(a3 + 4);
-    u32 lo = 1, hi = 0, base = 0;       /* (the arena of the last one: [lo, hi) the places a data word may be) */
-    for (u32 i = 0; i < n; i++, p += 2) {
-        u32 x = p[0];
+    const u32 *p = (const u32 *)(a3 + 4), *pe = p + 2 * n;
+    u32 lo = 1, span = 0;               /* (the arena of the last one: [lo, lo + span) the places a data word may be,
+                                         * lo an instruction's second word) */
+    for (; p < pe; p += 2) {
+        u32 x = p[0], d = x - lo;
         u16 v = (u16)(p[1] >> 16);      /* (read once: the check and the write use these) */
-        if (x < lo || x >= hi) {
+        if (d >= span) {
             int j = arena_of(x - 2);
             if (j < 0)
                 return -EINVAL;
-            base = ck->a[j].base;
-            lo = base + 2;
-            hi = base + ck->a[j].size - 8;      /* (an arena's last 8 bytes: its end, for good) */
-            if (x < lo || x >= hi)
+            lo = ck->a[j].base + 2;
+            span = ck->a[j].size - 10;  /* (an arena's last 8 bytes: its end, for good) */
+            if ((d = x - lo) >= span)
                 return -EINVAL;
         }
-        u16 w0 = *(volatile u16 *)(x - 2);
-        if (((x - base) & 3) != 2 || ((w0 & 0xFFC1) != 0x0180 && kind(w0, v) != T_OK))
+        u16 w0 = ((volatile u16 *)x)[-1];
+        if ((d & 3) || ((w0 & 0xFFC1) != 0x0180 && kind(w0, v) != T_OK))
             return -EINVAL;             /* (a colour's MOVE by its register alone, the rest by its kind) */
         *(volatile u16 *)x = v;
     }

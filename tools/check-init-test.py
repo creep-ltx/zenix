@@ -277,8 +277,11 @@ fake_case("a write over the held register skipped by a branch, then rts (the lin
           lambda ad, r: [("6700 0000", f"beqs {ad[2]} <x>"), ("203c 0000 0000", f"movel #0,%{r}"), ("4e75", "rts")])
 fake_case("a held register at a computed jump (a jump table's targets are not followed)", "at the computed jump",
           lambda ad, r: [("4efb 0002", "jmp %pc@(2,%d0:w)"), ("0004", "orib #0,%d0"), ("4e75", "rts")])
+# (a data register: move.w writes its low half only; an address register has no half write - movea.w sign-extends
+# into all 32 bits, M68000PM's MOVEA - so there a .w read of it stands in)
 fake_case("only half of the held register written (a .w move), then rts", "is used by",
-          lambda ad, r: [("3000", f"move{'a' if r[0] == 'a' else ''}w #0,%{r}"), ("4e75", "rts"), ("4e71", "nop")])
+          lambda ad, r: [("3000", f"movew #0,%{r}" if r[0] == 'd' else f"movew %{r},%d0"), ("4e75", "rts"),
+                         ("4e71", "nop")])
 fake_case("a conditional branch out of the function while held", "a branch out of the function",
           lambda ad, r: [("6700 0000", "beqs 0 <__zinit_start>"), ("4e71", "nop"), ("4e75", "rts")])
 # 3: the pad's first byte not zero

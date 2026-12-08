@@ -374,9 +374,10 @@ def main():
                         pass
                     elif m:
                         held.add(m.group(1))
-                    elif re.match(r"(movel|moveal|moveq|mov3ql|lea|clrl|bfext[su]|bfffo)$", op) and \
+                    elif re.match(r"(movel|moveal|moveaw|moveq|mov3ql|lea|clrl|bfext[su]|bfffo)$", op) and \
                             args.endswith("," + reg) and reg not in src or re.fullmatch(rf"clrl\s+{reg}", ins):
-                        # (only a whole-register write: a .w or .b one leaves the address's other half, C6)
+                        # (only a whole-register write: a .w or .b one leaves the address's other half, C6;
+                        # movea.w is whole: it sign-extends into all 32 bits of the address register)
                         held.discard(reg)               # written over on this path: the address is gone from it
                     else:
                         errs.append(f"{fn} at {a:#x}: the address of span code in {reg} is used by '{ins}' "
