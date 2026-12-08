@@ -786,12 +786,12 @@ screens_j() {
     cwsetup
     at 630 70 "0,0,0"                   # (the pointer away from the bands and the box)
     # each run in the shell's foreground (no polling loop meanwhile: a process started on the stock A1200 costs it
-    # frames); the pictures by the host's clock while gdbuf runs
-    echo 'send sh /tmp/zg db -g /tests/zine/gdbuf; echo db-$((40+4))\r'
-    echo 'sleep 4'
-    for k in 1 2 3 4; do echo "shot dbuf$k"; echo 'sleep 1'; done
+    # frames); a picture at each "gdbuf: at N" it prints (frames 200-500; also in fast mode, where the emulated time
+    # runs ahead of the PC's)
+    echo 'send zine -g /tests/zine/gdbuf; echo db-$((40+4))\r'
+    for k in 1 2 3 4; do echo "wait gdbuf: at $((100 + 100 * k)) 120"; echo "shot dbuf$k"; done
     echo 'wait db-44 120'
-    echo 'send free; grep -v "post\|event" /tmp/db.log; echo db-$((40+5))\r'
+    echo 'send free; echo db-$((40+5))\r'
     echo 'wait db-45 30'
     for m in tof nodraw wait bench; do
         echo "send sh /tmp/zg d$m -g /tests/zine/gdbuf $m; grep --color=never 'gdbuf: [fb]' /tmp/d$m.log; echo d$m-\$((40+6))\r"

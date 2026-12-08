@@ -7,7 +7,8 @@
  * pens). Default: the autodoc's way (AllocDBufInfo's fragment: the safe message before drawing, the disp message
  * before changing); `gdbuf tof`: ChangeScreenBuffer then WaitTOF, no messages (the pace); `gdbuf nodraw`: the same
  * without drawing. Its lines: "gdbuf: start", then "gdbuf: frames N ticks T" (fiftieths of a second by timer.device's
- * E-clock) and "gdbuf: end". A key or a click ends it early. */
+ * E-clock) and "gdbuf: end"; with the messages also "gdbuf: at N" at frames 200, 300, 400 and 500 (the test takes a
+ * picture at each). A key or a click ends it early. */
 typedef unsigned int u32;
 typedef int s32;
 typedef unsigned short u16;
@@ -160,6 +161,8 @@ u32 gmain(void)
         else
             safe = change = 0;
         cur ^= 1;
+        if (!tof && !nodraw && i % 100 == 0 && i >= 200 && i <= 500)
+            pr("gdbuf: at %ld\n", (u32)i, 0, 0, 0);    /* (the test's pictures: one now) */
         u8 *m;
         while ((m = (u8 *)C(Sys, -372, _r[A0] = P32(win, 86)))) {
             C(Sys, -378, _r[A1] = (u32)m);
