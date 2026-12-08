@@ -2369,3 +2369,44 @@ Built as 17.2-17.10 and the review's answers (17.12) say, with these details rea
   part 2's SetFunction, REUSE and NEXTACTIVE ones; g 11; h 13; m with gmui under protection on the 68040; screenshots
   true-size in `~/.cache/zd57f/shots/`); zine-test, zine-emu-test, dpy-test, zdesk-test, zpkg-test (its repo part with
   the openmui package) and zup-host-test passed through `tools/check.sh`. Part g is about 25 minutes at stock speed.
+
+## 18. Step (g) (2026-12-08): part 2's known gaps closed
+
+The plan for the step after part 2, built on branch `d57-stepg` from main `8d684c5`. It takes 17.14's list and the
+older left-over lists (15.15, 16.16) in the partner's order (the task of 2026-12-08). *Proposed* until 18.x says what
+was built. Stop line: about 30 hours; the current item is finished and the rest written into the left-over list.
+
+### 18.1 What the partner sees
+
+An iconified MUI program comes back from its icon on the desktop by a double-click. A MUI window's border scrollers
+move its virtual group. MUIMine's mine field opens and can be played. ToDo's row buttons show their arrows. A program
+started from the desktop's Amiga menu that stops (a missing call, a crash, a file it cannot find) says so on the
+screen, not only in zdesk's output. A crash no longer leaves an install's unpack folder behind for ever. Then, as time
+allows: "Install" in the desktop's file view for Amiga archives and programs, the zoom gadget in an Amiga window's
+title bar, `GetDefDiskObject`, the font requester's pens and styles; last, console windows (`CON:`/`RAW:`).
+
+### 18.2 Order of work, each proven by a test
+
+1. **The four bugs found by part 2** (17.14): each traced first (ZINE_GDEBUG lines, the program's own lines), then
+   fixed in the runtime where the cause is ours, or in the test where it is the test's:
+   - the AppIcon's double-click (no `AppMessage` arrives): where the two presses go (the icon window's port, its
+     soft interrupt, `DoubleClick`'s times), and the test's pointer near the lower edge (the next item's trap too);
+   - the window's border scroller: where the test's pointer lands near the screen's lower edge against where the
+     gadget is (the gadget's box said by a ZINE_GDEBUG line, so the test places its click from it, as gmui's boxes),
+     and gmui's virtual group's `MUIA_Virtgroup_Left/Top` printed when it moves;
+   - MUIMine's "Could not open Mine Field Window": which call answers what (its images' BitMapHeader, `PDTA_DestBitMap`,
+     the class's `MUIM_AskMinMax`, the window's minimum against the screen), then the fix;
+   - ToDo's row arrows drawn as black boxes: which image class or spec draws them, then the fix.
+   Part g gains the double-click (the program back: its window shown again, `gmui: iconified 0`) and the scroller
+   (`gmui: virt` lines); part h gains MUIMine's field shown and a cell opened, ToDo's arrows by pixels.
+2. **Earlier left-overs**: a program started from the Amiga menu that ends with an error shows it (zdesk already
+   shows notices: the guest's last error line handed over, the cheapest way that fits the design is chosen after
+   reading zdesk); stale `Work/.inst-PID` folders of a dead process removed at the next `zine install`; "Install" in
+   the file view if the file view has a place for an action per file type; the zoom gadget (`WFLG_HASZOOM`, `ZipWindow`
+   already works); `GetDefDiskObject` (`ENVARC:Sys/def_*.info`, else built-in defaults); the font requester's pen and
+   style gadgets.
+3. **Console windows**, if time remains: the design written here first; built only if it fits cleanly (spawn passes
+   only descriptors 0-2, so a pty bridge of its own is needed).
+
+No kernel change, system call, message or display protocol is planned; a change found necessary is claimed first
+(docs/claims.md) and said here. Every addition stays on demand (the runtime's size said at the end).
