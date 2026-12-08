@@ -2750,3 +2750,162 @@ pauses the program's other tasks (as a terminal `Read` did); `ZINE_CONSOLE` reac
 zine-guest-test all ten parts, 260 checks, none skipped (part k: 13 checks with the console windows' pixels);
 zine-test, zine-emu-test, dpy-test, zdesk-test, mmu-test, pty-test (33 checks, `TTYC_MODE`'s two), zup-host-test and
 zpkg-test passed. True-size pictures of part k in `~/.cache/zd57h/shots/` (the partner's PC). Not yet on the A1200.
+
+## 20. Step (f) (2026-12-08): custom screens
+
+The plan for step (f) of section 9, built on branch `d57-stepi` from main `136f322`. Where it differs from 4.5 and
+4.7 it wins. *Proposed* until 20.10 says what was built. Stop line: about 25 hours.
+
+### 20.1 What the partner sees
+
+An Amiga program that opens a screen of its own (`OpenScreen`, `OpenScreenTagList`: a paint program, a fractal
+viewer, a game's options screen) gets **a real screen of its own in front of the desktop**: its mode (lores or hires,
+interlaced, its depth up to 8 planes on AGA, 6 lores or 4 hires on OCS/ECS, HAM, Extra Half-Brite), its palette (its
+`SA_Colors`/`SA_Colors32`, and every `SetRGB4`/`LoadRGB4`/`SetRGB32`/`LoadRGB32` at once, in place), the screen's
+title bar with its depth gadget, the mouse pointer, and its windows on it as AmigaOS draws them: overlapping, with
+their frames, dragged by their title bars, sized, sent to the front and back, activated by a click, menus from the
+right button in the screen's bar. **Left Amiga+N** (or the bar's depth gadget, or the program's `ScreenToBack`) puts
+the desktop in front and the program keeps running; Left Amiga+N again brings its screen back. Programs that never
+open a screen run exactly as before (20.8: the screen code is a library loaded at the first screen call).
+
+### 20.2 The choice: a D55 screen, not a desktop window (4.5 kept; 4.7 as the fallback)
+
+- **A D55 screen** (`DPY_SCREEN`, docs/d55-screens.md) is what a custom screen is: displayd shows planes in the
+  client's own chip RAM with its own mode and palette, colours change in place (`SS_PALETTE`), Left Amiga+N is
+  already there, keys and the mouse come with `win` 0. The screen's BitMap **is** those planes: a program that draws
+  into `Screen->RastPort` or straight into the planes draws on the glass, as on AmigaOS, at no copy cost.
+- **A desktop window** would cost a copy and a colour map for every change and could show only the desktop's 8 or 16
+  colours with its fixed pens (`DPY_CANVAS`'s pixels are desktop pens, depth 1-4): a 32-colour screen loses colours
+  and every `SetRGB4` repaints the whole picture. So it is only the **fallback** (20.6): when displayd refuses a
+  screen (the desktop on a graphics card, D55 section 9: -ENODEV; a mode the chips lack; four screens open) or
+  `ZINE_SCREEN=window` asks for it (4.7's per-program setting, for the tests and for a partner who wants the program
+  beside the desktop).
+- **D55's limits, taken as they are:** `w` 320 or 640 (another width: the BitMap is as wide as asked, at least 320
+  or 640, and the left 320/640 pixels are shown; super-hires (`SUPER_KEY`) goes to the fallback); `h` up to the
+  display's lines (a taller BitMap shows its top, `RasInfo->RyOffset` scrolls it: `MakeScreen`/`ScrollVPort`/
+  `RethinkDisplay` send `SS_PLANES`); one screen a client (20.4: a guest's second custom screen in front means the
+  first is closed with displayd and the second opened: each keeps its planes); no screen dragging (`MoveScreen`,
+  `ScreenPosition` do nothing).
+
+### 20.3 The one interface change: `DPYSF_POINTER` 64 (claimed first, its own commit)
+
+D55 screens show no pointer (sprite 0 points at an empty line: right for `show` and the intro, wrong for a program
+that wants clicks). **`struct dpyscr`'s flag `DPYSF_POINTER` 64**: sprite 0 is the desktop's pointer (the image
+displayd already keeps for the kernel, `spr`; the kernel already moves it every frame); its colours are 17-19 as on
+AmigaOS: a screen of 32 colours or more sets them itself (the guest writes Intuition's default pointer colours there
+first), a smaller screen leaves the fixed part's (the desktop's pointer colours). An older displayd refuses the bit
+(-EINVAL, `flags & ~63`): the guest opens again without it and says once that the screen has no pointer. Cost:
+displayd a few instructions, the kernel nothing. Frozen in docs/frozen-interfaces.md (D57 step (f)), claimed in
+docs/claims.md. No kernel, `usys.h` or `kernel.h` change; displayd's other checks are unchanged.
+
+### 20.4 The runtime: windows on a screen, composited (`user/zine/libs/zscreen.c`, private, loaded on demand)
+
+- **A screen** is the library's record: the `struct Screen` (346 bytes; its `ViewPort` with a `ColorMap` of type V39,
+  `RasInfo`, `RastPort`, `BitMap`, `Font` topaz 8, `BarHeight` 10, the `WBor*`), its `DrawInfo` (version 2, its pens),
+  its palette (256 x 24 bits), its window stack, its title bar's own small canvas, its pub-screen name and state. The
+  planes: one **chip RAM region of its own** (`gx_chip_region`: displayd's `CON_HOLD` needs a region's base), plane
+  after plane, `BytesPerRow` rounded up to 8 bytes (AGA's 64-bit fetch), cleared to pen 0. `SA_BitMap`/
+  `CUSTOMBITMAP` (the program's own planes, anywhere) goes to the fallback, whose BitMap may live anywhere.
+- **Windows on it keep their own canvases** (as on the desktop: every window is smart refresh, 12.5), at the screen's
+  depth, with the screen's pens (`struct gw` gets `depth`, `pens`, `dri`, `scr`: on the desktop they are the public
+  screen's, unchanged). The runtime's window code is the same for both; the requests it sends to displayd for a
+  desktop window (`DPY_WIN_NEW`, `DPY_WIN_SET` `WS_SIZE/FRAME/FLAGS/PLACE/STACK/TITLE`, `DPY_CANVAS`, `DPY_MENU`,
+  `DPY_WIN_CLOSE`) go **to the library instead** for a window on a custom screen (one router, `gx_wreq`), and the
+  library answers with the same events (`EV_KEY`, `EV_BUTTON`, `EV_MOTION`, `EV_FOCUS`, `EV_RESIZE`, `EV_MOVED`,
+  `EV_MENU`) through the runtime's own event code: so gadgets, GadTools, menus' picks, IDCMP and the frame work on a
+  custom screen without a second copy. The library is a small window server for its screens.
+- **Compositing**: a window's changed rectangle is copied from its canvas into the screen's planes, clipped by the
+  windows in front of it (rectangles subtracted: at most 16 windows a screen), a word-shifted copy plane by plane
+  (asm-free C, 32-bit reads; the copy of a whole 320 x 256 x 5 window is 51 KB). Opening, closing, moving, sizing and
+  restacking repaint the uncovered area: the windows under it from their canvases, and the screen's background (what
+  no layer covers) **filled with pen 0**, as AmigaOS's backfill does (the program's own drawing in `Screen->RastPort`
+  under a window is lost when the window moves away, as there). Order from the back: backdrop windows
+  (`WFLG_BACKDROP`), the title bar (behind the backdrop windows after `ShowTitle(FALSE)`), the other windows.
+- **The title bar** (not for `SA_Quiet`): `BARBLOCKPEN`, the active window's screen title (`WA_ScreenTitle`,
+  `SetWindowTitles`' second argument) or the screen's, in `BARDETAILPEN`, `BARTRIMPEN` under it, the depth gadget at
+  the right (a click: the screen to the back).
+- **Input** (the screen's events, `win` 0, the screen's pixels): the window under the pointer is hit-tested; a left
+  press activates it (`EV_FOCUS` to the old and the new: `ACTIVEWINDOW`, the frame redrawn) and goes to it in its own
+  coordinates; releases and motion go to the active window (AmigaOS's rule), keys too; `Screen->MouseX/Y` and each
+  window's follow. The frame's gadgets come back from the runtime as `WS_FRAME`: the library drags (an outline in
+  complement drawn on the screen, the window moved at the release: `EV_MOVED`, `IDCMP_CHANGEWINDOW`), sizes (the
+  same, then `EV_RESIZE`) and restacks (the depth gadget). `EV_FOCUS` 0 for the screen (Left Amiga+N, another screen
+  in front) is `INACTIVEWINDOW` for its active window, and 1 gives it back.
+- **Menus on the screen's bar** (the right button, unless the active window has `WFLG_RMBTRAP`): the runtime's own
+  menu text (13.2's `DPY_MENU` bytes: disabled, check marks, separators, shortcuts, sub-items) is drawn by the library
+  in the bar and below it, the pixels under it saved and put back; moving with the button held highlights, a release
+  on an item sends `EV_MENU` with the same numbers zdesk's bar sends (sub-items + 1 in the high byte), a release
+  elsewhere the null pick (`MENUPICK_NULL`), the verify first (`MENUPICK_VERIFY`). So `gmenu.c` is unchanged.
+- **Several screens**: up to 4 a guest; the guest's front one is the D55 screen; `ScreenToFront` of another closes
+  that one with displayd and opens the other (each keeps its planes and contents), `ScreenToFront`/`WBenchToFront` of
+  the Workbench (the desktop) is `SS_FRONT` 0.
+
+### 20.5 The calls
+
+- **intuition** (in the library, copied into intuition's slots at the first call, as BOOPSI's are, 16.4):
+  `OpenScreen`, `OpenScreenTagList` (`SA_Left/Top` ignored, `SA_Width/Height` (`STDSCREENWIDTH/HEIGHT`: the mode's),
+  `SA_Depth`, `SA_DisplayID` (PAL/NTSC/default monitor, lores/hires/lace, HAM, EHB; super-hires: the fallback),
+  `SA_Title`, `SA_Pens` (else the old look's pens, `DRIF_NEWLOOK` off, as the autodoc says; `SA_LikeWorkbench`: the
+  Workbench's mode, depth and pens), `SA_Colors`, `SA_Colors32`, `SA_FullPalette`, `SA_Type`, `SA_ShowTitle`, `SA_Quiet`,
+  `SA_Behind`, `SA_PubName` (private until `PubScreenStatus`), `SA_SysFont`/`SA_Font` (topaz 8 drawn; another font's
+  TextAttr kept in `Screen->Font` only when it is in memory), `SA_ErrorCode` (`OSERR_NOMEM`, `OSERR_NOCHIPMEM`,
+  `OSERR_UNKNOWNMODE`, `OSERR_PUBNOTUNIQUE`), `SA_DetailPen/BlockPen`, the rest ignored), `CloseScreen` (FALSE while
+  windows are open, as V36+), `ShowTitle`, `PubScreenStatus`, `MakeScreen`, `RethinkDisplay`, `RemakeDisplay`,
+  `QueryOverscan`, `MoveScreen`, `ScreenPosition`.
+- **graphics** (the same library): `GetVPModeID`, `ModeNotAvailable`, `FindDisplayInfo`, `NextDisplayInfo`,
+  `GetDisplayInfoData` (`DTAG_DISP`, `DTAG_DIMS`, `DTAG_NAME`), `BestModeIDA`, `ScrollVPort`, for the modes 20.2 shows.
+- **In the runtime, both kinds of screen**: `ScreenToFront`, `ScreenToBack`, `ScreenDepth`, `WBenchToFront`,
+  `WBenchToBack`, `LockPubScreen(name)` (a public custom screen of the guest's, by its name), `UnlockPubScreen`,
+  `LockPubScreenList` (with them), `NextPubScreen`, `GetDefaultPubScreen`, `SetDefaultPubScreen`, `GetScreenData`
+  (a custom screen's own), `GetScreenDrawInfo`/`FreeScreenDrawInfo`, `OpenWindow(TagList)` on a custom screen
+  (`NewWindow.Type` `CUSTOMSCREEN` + `Screen`, `WA_CustomScreen`, `WA_PubScreen`, `WA_PubScreenName`, `WA_Backdrop`,
+  `WA_ScreenTitle`), `SetRGB4`, `LoadRGB4`, `SetRGB32`, `LoadRGB32`, `SetRGB4CM`, `SetRGB32CM`, `GetRGB4`, `GetRGB32`,
+  `ObtainBestPenA`, `FindColor`, `ObtainPen` (on a custom screen a pen's colour may be set: the screen is the
+  program's), `ReleasePen`, `RPTAG_MaxPen`: on a custom screen's ViewPort or ColorMap they act on its palette (the D55
+  screen's colours at once; the fallback's picture mapped again), on the Workbench's as before. `EasyRequest` with a
+  window on a custom screen opens on that screen.
+
+### 20.6 The fallback: the screen in a desktop window
+
+A `WK_GUEST` desktop window of the screen's size (cut to the desktop's), titled with the screen's title. The screen's
+BitMap (any memory) is composited as above; its changed rectangle is turned into the desktop's pens through a table
+(each screen colour's nearest desktop colour, made again at each palette change) band by band into a 16 KB buffer and
+sent with `DPY_CANVAS` (no second whole picture). The window's events come back as the screen's (its pixels are the
+screen's), so everything of 20.4 works the same; Left Amiga+N is the desktop's own minimise. A drawing call on the
+screen's own RastPort marks the screen changed (`gx_drew` knows its BitMap).
+
+### 20.7 Memory protection and safety
+
+Nothing changes: the planes are the guest's chip RAM, held by the kernel while shown (D55 6: a guest that dies
+cannot free them under the display; displayd takes the screen off first). The guest never touches a chip register;
+the pointer is displayd's. Every size from the program is range-checked (width and height 1-4096 for the BitMap,
+depth 1-8, the palette's indexes, `LoadRGB32`'s counts, a pens array at most 32 long, a pub name 139 bytes).
+
+### 20.8 Memory and size (*proposed*, measured at the build)
+
+- `zscreen.library` about 10-14 KB, loaded only at a program's first screen call; the runtime grows by the router
+  and the per-window pens (about 1.5 KB, every guest).
+- A screen: its planes (320 x 256 x 5: 51 KB of chip RAM; 640 x 256 x 4: 80 KB), its record (about 2 KB), displayd's
+  lists (D55 10: about 25 KB of chip RAM for a 32-colour screen); each window's canvas at the screen's depth.
+
+### 20.9 Tests
+
+- **Our `gscreen`** (C, `tools/tests/zine/gscreen.c`): an 8-colour hires screen (`SA_Colors32`, `SA_Pens`,
+  `SA_PubName` made public, `LockPubScreen` by name, `GetScreenData`, `GetScreenDrawInfo`, `GetVPModeID`) with two
+  overlapping windows (one with a menu); then a 32-colour lores screen (`SA_DisplayID` lores, `LoadRGB4`, `SetRGB32`,
+  `LoadRGB32`), its own drawing on `Screen->RastPort`, `ScreenToFront`/`ScreenToBack` between the two screens and the
+  desktop, `CloseScreen` refused while a window is open. It prints each step; the test clicks, drags and types.
+- **`tools/zine-guest-test.sh` part `s`** (the stock A1200 with 4 MB fast, the desktop running): gscreen's lines; true
+  size pictures checked by pixels: the screen's palette, the title bar, the windows overlapping and after a drag, the
+  depth gadget, the menu open on the bar, the palette after `SetRGB32`, Left Amiga+N (the desktop back, then the
+  screen), the pointer; IDCMP from a click, a key, the menu; `CHANGEWINDOW` after the drag; the fallback with
+  `ZINE_SCREEN=window`: the screen in a desktop window, a click inside; memory with a screen open. **Mandel**
+  (`gfx/fract/mandel.lha`, Aminet, Erik Trulsson 1997: "This program is hereby placed into the public domain.",
+  fetched at test time with its SHA-256 pinned, never committed): its 320 x 256 x 5 screen, its palette (`SetRGB4`),
+  the picture drawing, `q` ends it. Part `m` (68040, protection on) runs gscreen too.
+- gmiss calls a function guest mode will never have (graphics' `LoadView`) instead of `OpenScreen`.
+- Unchanged and run at the end: zine-test, zine-emu-test, dpy-test, dpy-mmu-test (show's screens: `DPYSF_POINTER`
+  off), zdesk-test, mmu-test, zup-host-test, zpkg-test, zine-guest-test's other parts.
+
+*Plan written 2026-12-08 from the code of main `136f322` (read) and the autodocs and the NDK 3.2's names and numbers;
+nothing measured yet.*
