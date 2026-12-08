@@ -1637,7 +1637,7 @@ $(BUILD)/zprefix.zx: $(BUILD)/zprefix.uelf tools/mkzexe.py tools/check-68020-60.
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(BUILD)/zprefix.zx
 # the runtime's own Amiga libraries, loaded on demand (14.4): /lib/zine/libs/NAME.library, each one code hunk built from
 # freestanding C (only exec and dos through their bases), its start and vectors (user/zine/libs/NAME.S, zlib.i)
-GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon
+GUESTLIBS := icon locale asl diskfont boopsi commodities iffparse workbench rexxsyslib datatypes zcon zscreen
 ZLCF := -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall
 $(BUILD)/zlibs/%.library: user/zine/libs/%.c user/zine/libs/%.S user/zine/bprop.h user/zine/libs/zlib.h user/zine/libs/zlib.i user/zine/libs/zlibc.c user/zine/libs/libs.ld user/zine/zcf.i tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zlibs
@@ -1672,7 +1672,7 @@ $(BUILD)/zlibs/diskfont.library: user/zine/libs/diskfont.c user/zine/libs/dfhook
 	$(TOOLPREFIX)ld -r -T user/zine/libs/libs.ld $(BUILD)/zlibs/diskfont-s.o $(BUILD)/zlibs/diskfont-c.o $(BUILD)/zlibs/diskfont-b.o $(BUILD)/zlibs/diskfont-a.o $(BUILD)/zlibs/diskfont-lc.o -o $(BUILD)/zlibs/diskfont.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zlibs/diskfont.o $@
 $(BUILD)/zenix.hdf $(BUILD)/root-card.img $(BUILD)/pkg/list: $(GUESTLIBS:%=$(BUILD)/zlibs/%.library)
-GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx gasl gboopsi gfakemui gmui38 gcon
+GUESTTESTS := ghello gwin gpoke gpeek gfpu gmiss ggad ggfx gasl gboopsi gfakemui gmui38 gcon gscreen
 # ggad (13.8) in C: its sections joined into one (ggad.ld), then the same hunk writer
 $(BUILD)/zinetests/ggad: tools/tests/zine/ggad.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests
@@ -1704,6 +1704,14 @@ $(BUILD)/zinetests/gcon: tools/tests/zine/gcon.c tools/tests/zine/ggadc.S tools/
 	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gcon-s.o
 	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gcon-s.o $(BUILD)/zinetests/gcon-c.o -o $(BUILD)/zinetests/gcon.o
 	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gcon.o $@
+# gscreen (20.9): custom screens, in C, built as gcon is
+$(BUILD)/zinetests/gscreen: tools/tests/zine/gscreen.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
+	@mkdir -p $(BUILD)/zinetests
+	$(CC) -m68020-60 -Os -ffreestanding -fno-builtin -fno-common -fno-pic -Wall -c tools/tests/zine/gscreen.c -o $(BUILD)/zinetests/gscreen-c.o
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/zinetests/gscreen-c.o
+	$(CC) $(ASFLAGS) tools/tests/zine/ggadc.S -o $(BUILD)/zinetests/gscreen-s.o
+	$(TOOLPREFIX)ld -r -T tools/tests/zine/ggad.ld $(BUILD)/zinetests/gscreen-s.o $(BUILD)/zinetests/gscreen-c.o -o $(BUILD)/zinetests/gscreen.o
+	TOOLPREFIX=$(TOOLPREFIX) python3 tools/mkhunktest.py -r $(BUILD)/zinetests/gscreen.o $@
 # gmui38 (17.10) in C, built as gboopsi is
 $(BUILD)/zinetests/gmui38: tools/tests/zine/gmui38.c tools/tests/zine/ggadc.S tools/tests/zine/ggad.ld tools/mkhunktest.py | $(BUILD)
 	@mkdir -p $(BUILD)/zinetests

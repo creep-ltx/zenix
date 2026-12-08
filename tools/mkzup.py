@@ -312,6 +312,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                          ("f", 0o644, "build:zlibs/rexxsyslib.library", "/lib/zine/libs/rexxsyslib.library"),   # 17.6
                          ("f", 0o644, "build:zlibs/datatypes.library", "/lib/zine/libs/datatypes.library"),
                          ("f", 0o644, "build:zlibs/zcon.library", "/lib/zine/libs/zcon.library"),   # 19.4: console windows
+                         ("f", 0o644, "build:zlibs/zscreen.library", "/lib/zine/libs/zscreen.library"),   # 20.4: custom screens
                          ("f", 0o644, "build:zlibs/clipboard.device", "/lib/zine/libs/clipboard.device")],
                 "games": [("f", 0o755, "games/gridrun.lua", "/bin/gridrun"),
                           ("f", 0o644, "build:bg/fortunes", "/usr/share/games/fortune/fortunes"),
