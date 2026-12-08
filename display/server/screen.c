@@ -401,8 +401,9 @@ static void build(struct scrn *s, int b, int f, int rec)
         c = wait_to(c, DIW_V + H, 0);   /* the next line's start: BPLCON0 changed after the last line is shown
                                          * (at its $D9 the line's last pixels would show one plane) */
         MOVE(0x100, 0x1200 | (s->hires ? 0x8000 : 0) | (s->slace ? 4 : 0));    /* one plane: 5 moves before the fetch */
-        MOVE(0x0E0, z >> 16);
-        MOVE(0x0E2, z);
+        MOVE(0x0E0, (u32)scr_zero >> 16);   /* (the empty line, never the sprite: z is the pointer's with
+                                         * DPYSF_POINTER; found by D57 21's 200-line screen) */
+        MOVE(0x0E2, (u32)scr_zero);
         MOVE(0x108, -s->fetch);
         MOVE(0x10A, -s->fetch);
     }
