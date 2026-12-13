@@ -170,6 +170,47 @@ struct dpycanvas {
 };
 #define DPYCANVAS_FIRST 24
 #define DPYCANVAS_BAND  16384
+/* DESIGN D70 (docs/d70-zenith.md 4.5): Zenith's server, the display server's second build (displayd-zenith), draws a
+ * graphics card of 15-32 bits in RGB (its deep screen). The base displayd answers these with -ENOSYS (an unknown
+ * request) and skips the orders below by their length, so a client asks DPY_CAPS once and falls back to the pens */
+#define DPY_CAPS        25  /* a[0] struct dpycaps * (the client's memory) -> 0, -EFAULT; filled up to its size */
+struct dpycaps {
+    unsigned short size;     /* in: DPYCAPS_FIRST or more: the server writes at most that many bytes */
+    unsigned short flags;    /* DPYCAP_* */
+    unsigned char bits;      /* the card picture's bits a pixel (15, 16, 24, 32; 8; 0 the chipset's screen) */
+    unsigned char scale;     /* the screen's scale in halves (2: 1x), as the hello's */
+    unsigned short w, h;     /* the screen's logical size, as the hello's */
+    unsigned short fonts;    /* the font table's entries (DPY_FONT with DPYFN_LOAD), 0 none */
+    unsigned short fontsfree;   /* of them free now */
+    unsigned short pad;
+    unsigned imgmax;         /* the bytes of IMG_ARGB images a client may hold */
+    unsigned imgused;        /* this client's now */
+};
+#define DPYCAPS_FIRST   24
+#define DPYCAP_RGB      1   /* O_RFILL, O_RTEXT, O_RIMAGE drawn exactly (else skipped, as by an older server) */
+#define DPYCAP_ALPHA    2   /* IMG_ARGB images, alpha in O_RFILL and O_RIMAGE blended */
+#define DPYCAP_AAFONT   4   /* DPYFN_SMOOTH: TrueType fonts drawn smooth (4-bit coverage) */
+#define DPYCAP_SHARED   8   /* (claimed for D70 stage 4: shared images) */
+#define DPY_IMAGE_NAME  26  /* (claimed for D70 stage 4, its arguments frozen when built) */
+#define DPY_IMAGE_FIND  27  /* (claimed for D70 stage 4, its arguments frozen when built) */
+#define DPY_FONT_FREE   28  /* a[0] a font id from DPY_FONT with DPYFN_LOAD: this client is done with it -> 0, -EINVAL
+                             * (not one it holds); a font no client holds is freed and its id may name another */
+#define DPY_TEXTW       29  /* a[0] a font (0, DPYF_UI or a table id), a[1] UTF-8 text (the client's memory), a[2] its
+                             * bytes (at most DPY_TEXTMAX) -> its width in pixels, every code point counted (one the
+                             * font lacks at the 8 x 8's 8); -EINVAL, -EFAULT */
+#define DPY_TEXTMAX     4096
+#define DPY_WM_STYLE2   30  /* (claimed for D70 stage 4, window manager only, frozen when built) */
+#define DPY_POINTER2    31  /* (claimed for D70 stage 4, window manager only, frozen when built) */
+/* DPY_FONT's a[2] (D70; every older caller passed 0): DPYFN_LOAD: a[0] the name, a[1] the size in lines: a font of
+ * the server's table, shared by every client that asks for it (held until DPY_FONT_FREE or the client's end): the
+ * AmigaOS bitmap font /usr/share/fonts/amiga/NAME.font, else the TrueType /usr/share/fonts/truetype/NAME.ttf (drawn
+ * once a size into /var/cache/fonts/NAME/, D51); with DPYFN_SMOOTH as well, the TrueType font smooth (DPYCAP_AAFONT;
+ * an Amiga font of the name still wins). -> id << 16 | width << 8 | height (id 2 or more; width and height at most
+ * 255), -ENOENT, -ENOSPC (the table full), -ENOMEM, -EINVAL (a bad name or size, a file that cannot be read); a server
+ * without the table: the old answer (the 8 x 8) */
+#define DPYFN_LOAD      1
+#define DPYFN_SMOOTH    2
+
 /* the window manager's (only after DPY_WM_HELLO; one window manager at a time) */
 #define DPY_WM_HELLO    32  /* become the window manager -> 0, -EBUSY (another one), -EPERM (not the session's user) */
 #define DPY_WM_STYLE    33  /* a[0] struct dpystyle *: frames from now on (and the screen's palette) */
@@ -293,6 +334,9 @@ struct dpyimage {            /* DPY_IMAGE: planar, rows of ((w + 15) / 16) words
 };
 #define DPYIMAGE_FIRST  16
 #define IMG_MASK        1
+#define IMG_ARGB        2   /* (D70, DPYCAP_ALPHA) depth 32: rows of w longs, premultiplied 0xAARRGGBB (a gun above
+                             * its alpha is taken as the alpha), 1-2048 x 1-2048, counted against dpycaps.imgmax
+                             * (-ENOMEM past it); IMG_MASK not with it; the server keeps a copy in fast RAM */
 
 struct dpykey {              /* DPY_WM_GRAB: a raw key code with exactly these qualifiers (in mask) */
     unsigned char code, pad;
@@ -359,6 +403,19 @@ struct dpycop { unsigned short op, a, b, c; };  /* SS_COPPER's instructions, in 
 #define O_COPY          4   /* sx, sy, w, h, dx, dy: inside the window (scrolling) */
 #define O_IMAGE         5   /* id, sx, sy, w, h, dx, dy */
 #define O_XLINE         6   /* x, y, w, h [, pen]: invert the pen's planes (all without one) - a cursor, an outline */
+/* D70 (DPYCAP_RGB; skipped by a server without it): colours as two words, high then low, of 0xAARRGGBB (straight, not
+ * premultiplied; A 255 opaque, 0 nothing) */
+#define O_RFILL         7   /* x, y, w, h, argb high, argb low: a fill, blended when A is not 255 */
+#define O_RTEXT         8   /* x, y, font, fg high, fg low, bg high, bg low, attr, nbytes, then the UTF-8 bytes padded to
+                             * a word: text in RGB in font (0 the 8 x 8, DPYF_UI, or a table id; another the 8 x 8); fg's
+                             * A 255 (other values reserved, drawn as 255); bg's A 255 the text's box (x .. x + its
+                             * width, y .. y + the font's height) filled with bg first, 0 no background (the glyphs
+                             * blended over what is there), between: bg blended over the box, then the glyphs. attr:
+                             * TA_UNDER a line under the baseline, TA_INV fg and bg swapped (with their alphas), TA_BOLD
+                             * a bitmap font smeared one pixel right as O_TEXT's (a smooth font: ignored) */
+#define O_RIMAGE        9   /* id, sx, sy, w, h, dx, dy, alpha: an image (IMG_ARGB blended; a planar one's pens in the
+                             * screen's colours, its mask kept) at a global opacity 0-255 (255 as O_IMAGE) */
+#define O_NINE          10  /* (claimed for D70 stage 4, frozen when built) */
 /* O_TEXT's font word: 0 the 8 x 8 (Topaz from the ROM and the ZCF supplement: terminals' cells, 8 pixels a code
  * point), DPYF_UI the desktop's font (window titles, the bar, menus, labels: proportional, its own height; a code
  * point it lacks drawn by the 8 x 8 at its baseline); another number: 0. The text's box is x .. x + its width
@@ -383,6 +440,7 @@ struct dpyfont {
 #define DPYFONT_FIRST   304
 #define DPYFF_PROP      1        /* proportional */
 #define DPYFF_BUILTIN   2        /* the 8 x 8 (no font set, or it could not be read) */
+#define DPYFF_SMOOTH    4        /* (D70) a smooth (anti-aliased) font of the table */
 
 /* ---- events (the ring's records, 16 bytes) ---- */
 struct dpyev {
@@ -413,7 +471,9 @@ struct dpyev {
                              * the screen's depth (0 from an older server); y (D66) the scale in halves (2: 1x; 0 from
                              * an older server: as it was) */
 #define DPYS_FONT       1
+#define DPYS_THEME      2   /* (claimed for D70 stage 4, frozen when built) */
 #define EV_MOVED        11  /* (D57) only to a WK_GUEST window's client: its frame's place changed to x, y */
+#define EV_ENTER        13  /* (claimed for D70 stage 5, frozen when built; 12 is left for D70 stage 9's EV_DROP) */
 /* to the window manager */
 #define EV_WM_NEW       32  /* a window wants to appear: win, w, h its wanted inside, x, y its wanted place, arg kind */
 #define EV_WM_FRAME     33  /* a click on a frame: code the part (FP_*), qual the buttons, x, y */

@@ -713,3 +713,25 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   muimaster.library`, `/lib/zine/openmui/Libs/OpenMUI/*.mui` and its licence `/usr/share/licenses/openmui` (and
   `openmui-legal`), depending on `zine`. The guest prefix's built-in assign `CLIPS:` (T:'s folder `Clipboards`, as
   AmigaOS's `RAM:Clipboards`): clipboard.device's unit N is the file `CLIPS:N` (0-255, the clip's IFF bytes as written).
+- **D70 stages 2-3 (Zenith's display server, branch d70-stage2, 2026-12-13; docs/d70-zenith.md 4.5):** the base
+  `displayd` answers none of this (`-ENOSYS` for the requests, the orders skipped by their length), so a client asks
+  first. `DPY_CAPS` 25 (a[0] `struct dpycaps`, 24 bytes, first size `DPYCAPS_FIRST` 24: `size` (in, the server writes
+  at most that many), `flags`, `bits` (the card picture's bits, 0 the chipset), `scale` (halves), `w`, `h` (logical),
+  `fonts`, `fontsfree` (the font table), `pad`, `imgmax`, `imgused` (a client's `IMG_ARGB` bytes); -> 0, -EFAULT;
+  `DPYCAP_RGB` 1, `DPYCAP_ALPHA` 2, `DPYCAP_AAFONT` 4). `DPY_FONT`'s a[2] (0 the old meaning): `DPYFN_LOAD` 1 (a[0]
+  the name, a[1] the size: a font of the server's shared table, the Amiga font of the name first, else the TrueType;
+  -> id << 16 | width << 8 | height with id 2 or more, -ENOENT, -ENOSPC, -ENOMEM, -EINVAL), `DPYFN_SMOOTH` 2 (the
+  TrueType font smooth); a client holds a font once however often it asks, until `DPY_FONT_FREE` 28 (a[0] the id ->
+  0, -EINVAL not held) or its end; an id no client holds may be given to another font; `DPY_FONT_INFO` answers for a
+  held table id (`DPYFF_SMOOTH` 4 in its flags for a smooth one) and -EINVAL for an id not in use; O_TEXT given a
+  table id draws the 8 x 8 as before. `DPY_TEXTW` 29 (a[0] the font, a[1] the text, a[2] its bytes, at most
+  `DPY_TEXTMAX` 4096 -> the width; -EINVAL, -EFAULT). `IMG_ARGB` 2 in `struct dpyimage`'s flags (depth 32, rows of w
+  premultiplied 0xAARRGGBB longs, a gun above its alpha taken as the alpha, 1-2048 x 1-2048, not with `IMG_MASK`;
+  -ENOMEM past `imgmax`; -EINVAL on a server without `DPYCAP_ALPHA`). The orders (colours as two words, high then
+  low, of a straight 0xAARRGGBB): `O_RFILL` 7 (x, y, w, h, argb: 7 words), `O_RTEXT` 8 (x, y, font, fg, bg, attr,
+  nbytes, the bytes padded to a word: 10 words and the text; fg's alpha 255, other values reserved; bg's alpha 255 the
+  text's box filled, 0 none, between blended; `TA_UNDER`, `TA_INV`, `TA_BOLD` for bitmap fonts only), `O_RIMAGE` 9
+  (id, sx, sy, w, h, dx, dy, alpha: 9 words; an ARGB or a planar image at a global opacity); skipped (nothing drawn)
+  by a server without `DPYCAP_RGB`. Numbers only reserved (their arguments frozen when their stage builds them):
+  `DPY_IMAGE_NAME` 26, `DPY_IMAGE_FIND` 27, `DPY_WM_STYLE2` 30, `DPY_POINTER2` 31, `O_NINE` 10, `DPYS_THEME` 2,
+  `EV_ENTER` 13, `DPYCAP_SHARED` 8.
