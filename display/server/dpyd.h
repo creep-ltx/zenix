@@ -47,6 +47,41 @@ void fb_pointer_image(const u16 *a, const u16 *b);     /* its picture: 16 rows o
 void fb_ptr_show(void);         /* D61: only the pointer's old and new place onto the card, now */
 extern void (*fb_band_hook)(void);      /* D61: called between fb_show's bands of 32 lines */
 #endif
+#ifdef ZENITH                   /* D70 (docs/d70-zenith.md 4.3): Zenith's build, a card of 15-32 bits drawn in RGB */
+#define NCL_MAX 16              /* displayd.c's NCL: the font table holds a 16-bit mask of clients */
+#define TF_PERCL 8              /* fonts of the table one client may hold */
+struct dpmix;                   /* deep.h's (draw.c, font.c and displayd.c include it; win.c has a dpx of its own) */
+#define DEEP 32                 /* a bitmap's depth that means 4 bytes a pixel, 0x00RRGGBB (deep.h): the deep screen,
+                                 * its kept copies, IMG_ARGB images (premultiplied) */
+#define DEEP_BM(b) ((b)->depth == DEEP)
+#define DPM(b) (&(struct dpmap){ (unsigned *)(b)->p, (b)->stride / 4 })    /* a deep bitmap as deep.c's */
+extern unsigned pen_rgb[16];         /* the 16 pens' colours on the deep screen (the palette's) */
+extern int deep_next;           /* (displayd.c) the next screen made on a card is deep */
+void deep_pens(const u16 *pal, const u16 ptrcol[3]);   /* the pens' and the pointer's colours */
+void bm_rfill(struct bm *b, const struct rect *r, u32 argb);   /* O_RFILL: A 255 a fill, 0 nothing, else blended */
+/* an image (IMG_ARGB: blended; planar: its pens, the mask kept) at a global opacity */
+void bm_rimage(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *d, const struct rect *dr, int alpha);
+/* a run's 1-bit mask (bm_mask's layout) in RGB; bg DP_NOBG: only the set bits */
+void bm_rmask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, int x0, int x1, u32 fg, u32 bg);
+/* smooth text's coverage (deep.h dp_cov's layout) at (x, y), the part inside c */
+void bm_cov(struct bm *b, int x, int y, const u8 *cov, int cs, const struct rect *c, struct dpmix *m, u32 fg, u32 bg);
+/* font.c: the font table (DPY_FONT with DPYFN_LOAD), ids 2 .. 2 + NTF - 1, and text in RGB (O_RTEXT, DPY_TEXTW) */
+int font_tload(const char *name, int size, int smooth, int cl);   /* -> the id, or -ENOENT, -ENOSPC, -ENOMEM, -EINVAL */
+int font_tfree(int f, int cl);          /* -> 0, or -EINVAL: not one cl holds */
+void font_tdrop(int cl);                /* every font cl holds (its end) */
+int font_tfree_n(void);                 /* entries free */
+int font_rok(int f);                    /* the font O_RTEXT's word asks for: 0, 1 (when loaded) or a table id in use */
+int font_rh(int f);
+int font_rw(int f, const u8 *s, u32 n);
+int font_tinfo(int f, struct dpyfont *o);   /* a table id's metrics -> 0, -EINVAL */
+/* n bytes at (x, y), their width tw (font_rw's), fg on bg (O_RTEXT's rules), clipped to clip */
+void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u32 fg, u32 bg, int attr,
+               const struct rect *clip);
+int font_tcount(void);                  /* the table's entries */
+int font_rsmooth(int f);                /* f is a smooth font of the table */
+#else
+#define DEEP_BM(b) 0
+#endif
 struct fbcard;
 extern struct fbcard card;      /* that card (fb.h) */
 void clear_damage(void);        /* (D63) the damage list emptied */

@@ -5,6 +5,7 @@ NAME
 
 SYNOPSIS
     /sbin/displayd [-persist]
+    /sbin/displayd-zenith [-persist]
 
 DESCRIPTION
     The display server (DESIGN D38, docs/d38-desktop.md). It is the
@@ -137,11 +138,31 @@ DESCRIPTION
 
     It ends when its last client has gone, and the console is text again.
 
+ZENITH
+    /sbin/displayd-zenith (the package zenith, DESIGN D70) is the same
+    server built with Zenith's drawing; displayd itself is built without
+    it, not one byte different. The package's drop-in
+    /etc/svctab.d/zenith makes it the service display (init(8) SERVICE
+    DROP-INS). On a card of 15, 16, 24 or 32 bits its screen is deep: 4
+    bytes a pixel in fast RAM, converted into the card's format where it
+    changed. Classic programs draw there in the 16 pens' colours as
+    before (a change of the palette draws every window again); programs
+    that ask DPY_CAPS get RGB fills with alpha (O_RFILL), pictures with
+    alpha (IMG_ARGB, O_RIMAGE, 4 MB a program, 8 MB for all), a shared
+    table of 16 fonts, 8 a program (DPY_FONT with DPYFN_LOAD: Amiga
+    bitmap fonts, TrueType ones in one bit, or smooth: ttf2font(1) -a's
+    cache, run once a size) and text in RGB in any of them (O_RTEXT,
+    DPY_TEXTW). On the chipset, or a card
+    of 8 bits, it draws as displayd does and DPY_CAPS says no RGB. Its
+    kept copies may take 4 MB of fast RAM (2 MB for the pens).
+
 OPTIONS
     -persist  stay when the last client has gone (a login manager's)
 
 FILES
     /etc/svctab                       its service line
+    /etc/svctab.d/zenith              (Zenith) its build in its place
+    /var/cache/fonts/NAME/SIZE.aa     (Zenith) the smooth fonts' cache
     /etc/screen                       the screen's mode at its start
                                       (else /etc/zdesk/screen)
     /usr/share/consolefonts/zenix-8x8.zcf   the characters beyond Latin-1

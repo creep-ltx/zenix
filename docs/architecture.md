@@ -1903,6 +1903,13 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   `scale` (`DPYHELLO_SCALE` 48) gives it to a new client; `/etc/screen`'s `desktop-scale` at the start (auto: the
   largest whole scale leaving 640 x 400), a user's by zdesk at the session's start. A live size change keeps the scale
   asked for (auto again, or the next smaller that fits 320 x 200). Not on the chipset (`-ENODEV`).
+  **Zenith's build** (DESIGN D70, docs/d70-zenith.md 20): `/sbin/displayd-zenith`, the same sources with `-DZENITH` and
+  `deep.c` (the base displayd unchanged byte for byte), made the service `display` by the package zenith's drop-in
+  `/etc/svctab.d/zenith`. On a card of 15-32 bits its screen is deep (32 bits in fast RAM, malloc's; the pens drawn
+  through their colours, `dp_put` converting the damage into the card's format with the pointer); `DPY_CAPS` (25),
+  RGB fills, ARGB pictures and text (`O_RFILL` 7, `O_RIMAGE` 9, `O_RTEXT` 8, `IMG_ARGB`), a shared table of 16 fonts
+  (`DPY_FONT` with `DPYFN_LOAD`, `DPY_FONT_FREE` 28, `DPY_TEXTW` 29) holding Amiga bitmap fonts, D51's 1-bit TrueType
+  and smooth TrueType (`ttf2font -a`'s ZAF1 cache, 4-bit coverage); 8-bit pictures and the chipset as displayd.
 - **The window manager and the terminal** (DESIGN D38 steps 5-6): `zdesk` (`display/zdesk/`, docs/man/zdesk.txt)
   is an ordinary program, the display server's window manager (`DPY_WM_HELLO`): it gives the server its theme's
   frame style and palette, places and shows new windows, answers clicks on frames (drags run in the server: an

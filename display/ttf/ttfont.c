@@ -358,3 +358,122 @@ done:
     if (work) release(work);
     return why;
 }
+
+/* ---- D70: the smooth font (ZAF1, zaf.h) ---- */
+#include "zaf.h"
+static const unsigned short zaf_ranges[][2] = {
+    { 0x20, 0x7E }, { 0xA0, 0xFF }, { 0x100, 0x17F }, { 0x370, 0x3FF }, { 0x400, 0x4FF }, { 0x2010, 0x203A },
+    { 0x2044, 0x2044 }, { 0x20AC, 0x20AC }, { 0x2116, 0x2116 }, { 0x2122, 0x2122 }, { 0x2190, 0x2195 },
+    { 0x2212, 0x2212 }, { 0x2260, 0x2265 }, { 0x25A0, 0x25A1 }, { 0x25B2, 0x25BC }, { 0x25CB, 0x25CF },
+};
+const char *ttf_zaf(const struct ttf *t, int size, u32 tsize, u32 tmtime, void *(*alloc)(unsigned),
+                    void (*release)(void *), u8 **out, u32 *outn, struct ttf_size *how)
+{
+    *out = 0;
+    *outn = 0;
+    if (size < 4 || size > TTF_MAXH)
+        return "a size outside 4-64 lines";
+    int em64, base;
+    layout(t, size, &em64, &base);
+    struct ttf_grey *g = alloc(sizeof *g);
+    void *work = alloc(TTF_WORK);
+    u8 *f = alloc(ZAF_MAXFILE);
+    const char *why = 0;
+    u32 ng = 0, used, cap = ZAF_MAXFILE;
+    int adv0 = -1, prop = 0, wide = 0, xsize = 0;
+    if (!g || !work || !f) {
+        why = "no memory";
+        goto done;
+    }
+    used = ZAF_HDR + ZAF_MAXG * ZAF_REC;        /* the pictures after room for every record; closed up at the end */
+    for (u32 k = 0; k < sizeof zaf_ranges / sizeof zaf_ranges[0]; k++)
+        for (u32 c = zaf_ranges[k][0]; c <= zaf_ranges[k][1] && ng < ZAF_MAXG; c++) {
+            u32 gi = ttf_index(t, c);
+            if (!gi && c != 32)
+                continue;
+            u8 *r = f + ZAF_HDR + ng * ZAF_REC;
+            zero(r, ZAF_REC);
+            p32(r, c);
+            if (!gi) {                          /* no space in the font: a quarter em */
+                r[12] = (u8)((em64 / 4 + 32) >> 6);
+                ng++;
+                continue;
+            }
+            if ((why = ttf_grey(t, gi, em64, em64, size, base, work, g)) != 0) {
+                why = 0;                        /* too wide, or a glyph that cannot be drawn: left out, counted (the */
+                wide++;                         /* 8 x 8 stands in), the others kept */
+                continue;
+            }
+            if (g->x0 < -64 || g->x0 > 64) {
+                why = "a glyph drawn more than 64 pixels from its place";
+                goto done;
+            }
+            u32 bytes = (u32)((g->w + 1) / 2) * (u32)g->h;
+            if (used + bytes > cap) {
+                why = "its pictures take more than 1 MB at this size";
+                goto done;
+            }
+            p32(r + 4, used);
+            r[8] = (u8)g->w;
+            r[9] = (u8)g->h;
+            r[10] = (u8)(signed char)g->x0;
+            r[11] = (u8)g->top;
+            r[12] = (u8)g->adv;
+            for (u32 i = 0; i < bytes; i++)
+                f[used + i] = g->cov[i];
+            used += bytes;
+            if (c == 'n')
+                xsize = g->adv;
+            if (c < 256) {
+                if (adv0 < 0)
+                    adv0 = g->adv;
+                else if (g->adv != adv0)
+                    prop = 1;
+            }
+            ng++;
+        }
+    if (!ng) {
+        why = "it has none of the characters";
+        goto done;
+    }
+    {                                           /* the pictures moved up behind the records actually used */
+        u32 gap = (ZAF_MAXG - ng) * ZAF_REC, from = ZAF_HDR + ZAF_MAXG * ZAF_REC;
+        for (u32 i = from; i < used; i++)
+            f[i - gap] = f[i];
+        used -= gap;
+        for (u32 i = 0; i < ng; i++) {
+            u8 *r = f + ZAF_HDR + i * ZAF_REC;
+            u32 o = (u32)r[4] << 24 | (u32)r[5] << 16 | (u32)r[6] << 8 | r[7];
+            p32(r + 4, o ? o - gap : ZAF_HDR + ng * ZAF_REC);   /* (a space's offset: the pictures' start, 0 bytes) */
+        }
+    }
+    zero(f, ZAF_HDR);
+    f[0] = 'Z'; f[1] = 'A'; f[2] = 'F'; f[3] = '1';
+    p16(f + 4, ZAF_HDR);
+    p16(f + 8, (u32)size);
+    p16(f + 10, (u32)base);
+    p16(f + 12, (u32)(xsize ? xsize : size / 2));
+    p16(f + 14, ng);
+    p32(f + 16, used);
+    p32(f + 20, tsize);
+    p32(f + 24, tmtime);
+    p16(f + 28, ZAF_VER);
+    p16(f + 30, (u32)size);
+    *out = f;
+    *outn = used;
+    f = 0;
+    if (how) {
+        how->h = size;
+        how->base = base;
+        how->em64 = em64;
+        how->nglyphs = (int)ng;
+        how->prop = prop;
+        how->wide = wide;
+    }
+done:
+    if (f) release(f);
+    if (work) release(work);
+    if (g) release(g);
+    return why;
+}
+

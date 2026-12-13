@@ -6,6 +6,7 @@ icons and so on." Then: "make it fast, modern, and beautiful"; three looks shipp
 Amiga flavour, dark and gritty); the name **Zenith** (the classic desktop stays the Zenix desktop, `zdesk`).
 Revision 1, 2026-12-13, branch `d70-design`: the design, its self-review (section 17), and stage 1 as built
 (section 18). Not yet approved for building past stage 1: the partner's yes and the main session's review come first.
+Approved 2026-12-13 (docs/decisions.md); stages 2 and 3 built on branch `d70-stage2` (section 20).
 
 ## 1. In plain words
 
@@ -116,7 +117,7 @@ stays). Cost: about 300 bytes in `boot`, one `readdir` at boot. Frozen: the fold
 and the replace rule (`docs/frozen-interfaces.md`, stage 2's own commit).
 
 **As built (stage 2, after two independent reviews; section 20.2):** read by `init` (its first step), not `boot`: the
-kernel image had 88 bytes of room and the reader with the reviews' checks is 1.6 KB, so boot is unchanged byte for
+kernel image had 88 bytes of room and the reader with the reviews' checks is about 1.6 KB of code, so boot is unchanged byte for
 byte; init runs right after boot's svctab and before anything calls a service, so the effect is the same. zup
 applies svctab and the drop-ins again after a live transaction (removing the package gives `display` its base
 program at its next start, no restart). The checks the reviews asked for are in; the rules are in
@@ -644,7 +645,8 @@ Commit "Zenith's protocol numbers claimed and frozen": `DPY_CAPS` 25 (`struct dp
 `DPY_TEXTW` 29, `DPY_FONT`'s a[2] `DPYFN_LOAD`/`DPYFN_SMOOTH` (the shared font table, ids 2-17), `DPYFF_SMOOTH`,
 `IMG_ARGB`, `O_RFILL` 7, `O_RTEXT` 8, `O_RIMAGE` 9. Reserved for stages 4-5, frozen when built: 26, 27, 30, 31,
 `O_NINE` 10, `DPYS_THEME` 2, `EV_ENTER` 13, `DPYCAP_SHARED`. Not claimed: `DPY_DND` 48, `EV_DROP` 12 (stage 9).
-Correction to 4.5: a server answers an unknown request `-ENOSYS` (displayd's rule since D38), not `-EINVAL`.
+Correction to 4.5: a server answers an unknown request `-ENOSYS` (displayd's rule since D38; the window manager's
+client gets `-ENOENT`, measured), not `-EINVAL`: a client takes any error from `DPY_CAPS` as "no RGB".
 
 ### 20.2 The drop-ins: the two reviews
 
@@ -667,6 +669,122 @@ program and nice; boot reads svctab before init) and the section incomplete. The
 | messages on console 1 only (zdesk covers it) (B) | also into the kernel's log (`dmesg`) |
 | recovery when the program exists but fails (A, B) | the kernel gives `display` up after 5 ends in 60 s and init falls back to the text login; the user comments the line out (the drop-in is a config file, kept through updates) or removes the package (man/init.txt) |
 | a package may own only its own drop-in (B) | mkzup refuses any other path under `/etc/svctab.d/` |
-| the cost is more than 300 bytes (A: 300-450, B: 600-900) | measured: boot 0 bytes (unchanged); init +2,292 bytes, zup +2,836 on disk |
+| the cost is more than 300 bytes (A: 300-450, B: 600-900) | measured: boot and the kernel 0 bytes (unchanged); init +2,728 bytes, zup +3,380 on disk |
 
 Tests: `tools/svc-test.sh td` (FS-UAE): every rule above, the last line's nice seen in `ps`, the messages in `dmesg`.
+
+### 20.3 The Zenith build (stage 2)
+
+- **Two builds, one source.** `make` builds `displayd-zenith.zx` from the same files with `-DZENITH` and `deep.c`
+  (Makefile `DPYDZOBJS`); every Zenith line is inside `#ifdef ZENITH`. `displayd.zx` and `displayd-nortg.zx` are byte
+  for byte the ones built from `main` before this branch (`cmp`, 2026-12-13: 105,732 and 80,616 bytes), and
+  `tools/zenith-test.sh` checks that the base server's symbols hold none of Zenith's functions.
+- **The deep screen.** On a card record or a driver's picture of 15-32 bits (`deep_next`), `scr` is a `DEEP` (32)
+  bitmap in fast RAM; every `bm_*` drawing function has a deep branch (pens through `pen_rgb[16]`, made from the
+  palette by `deep_pens`), kept copies are deep (their budget 4 MB instead of 2), the push is deep.c's `dp_put` with
+  the pointer made ARGB from its two planes. `O_XLINE` on a deep screen xors with pen 0's colour xor the pen's (white
+  if they are equal), so a cursor shows the pen's colour over pen 0 and goes away when drawn again. A change of the
+  pens' colours on a deep screen draws every window again (`win_screen`: the kept copies held the old colours).
+  8-bit pictures (the Pi's CLUT, the Picasso II's driver) stay on the pens' path: the 8-bit dither (4.3) is not wired
+  yet (stage 7, with the Picasso II's 16 bits).
+- **The requests and orders** of 20.1 in `displayd.c` and `win.c`: `DPY_CAPS` (RGB, alpha and smooth fonts only on a
+  deep screen), `IMG_ARGB` uploads (each gun clamped to its alpha, 1-2048 x 1-2048, 4 MB a client and 8 MB for all, from malloc: a process has 16 memory regions),
+  `O_RFILL`, `O_RTEXT`, `O_RIMAGE` (skipped on a screen that is not deep, as the base server skips them), `O_IMAGE` of
+  an ARGB image blended; the font table's requests (20.4).
+- **libdisplay** grew `dpy_caps`, `dpy_fontload`, `dpy_fontfree`, `dpy_rtextw`, `dpy_rfill`, `dpy_rtext`, `dpy_rimage`,
+  `dpy_image_argb` (unused by today's clients: `--gc-sections` keeps them out of their files).
+- **The package `zenith`** (tools/mkzup.py): `/sbin/displayd-zenith`, `/etc/svctab.d/` and the drop-in
+  `/etc/svctab.d/zenith` as a config file, depending on `desktop`; never staged on an image.
+- **deep.c changed once:** `dp_cov` on a known background leaves a pixel of no coverage as it is (the text's box is
+  filled first), so a glyph's empty corner never covers its neighbour's ink (found while building the font path;
+  the PC test's model follows).
+
+### 20.4 Smooth fonts (stage 3)
+
+- **`ttf.c`'s `ttf_grey`:** the outline's lines times 4 (shifted to the ink's first column so they stay in 16 bits),
+  then the same `crossings()` as the 1-bit picture: 4 sample rows and 4 sample columns a pixel, coverage 0-16 stored
+  0-15; no dropout rule (a thin stroke is faint). `ttfont.c`'s `ttf_zaf` lays a size out as D51 does (the baseline on a
+  whole line), square pixels, and writes ZAF1 (`display/ttf/zaf.h`, frozen in its own commit). `ttf2font -a`.
+- **Checked on the PC** (`tools/ttf-host-test.sh`): 22 sizes 6-48 written and passed by the reader's check; each
+  glyph's coverage within 12 % of the 1-bit ink in all (measured 0 %); against FreeType's unhinted grey at 14 and 24
+  lines the coverage differs by 9 % and 5 % of FreeType's ink; 3,000 damaged files refused or read inside.
+- **The server's font table** (font.c): 16 fonts shared by every client; a client holds a font once; the Amiga font
+  of a name wins (bitmap, D38's reader), else the TrueType one, smooth when asked on a deep screen (`ttf2font -a`
+  run when the cache is missing or stale, as D51), else in one bit (D51's cache). `font_rrun` draws any font in RGB:
+  bitmap fonts (the 8 x 8, the desktop's font, the table's) through a 1-bit mask (`dp_mask`), smooth ones glyph by
+  glyph (`dp_cov`): on an opaque background the box is filled once and each covered pixel is a look-up in the 16
+  mixes, over a picture each covered pixel is blended. A code point the smooth font lacks is the 8 x 8's.
+- **Gamma:** one table for now (`gamma_aa`, 1/1.2); the light and dark tables of section 5 come with the themes.
+- **Measured:** the cache's files for go are 14 KB at 12 lines, 16.5 KB at 14, 27 KB at 20, 35 KB at 24, 55 KB at 32
+  (191 glyphs: the shipped go.ttf is cut to Latin-1 and a few symbols, so no Greek or Cyrillic yet); `ttf2font -a`
+  takes 4.1 s at 12 lines and 10.6 s at 32 on the emulated 68020 (an emulator's figure; once a size).
+
+### 20.5 The first visible proof, the review, the cost
+
+- **The proof** (`tools/zenith-test.sh`, FS-UAE, an A1200 with a 68EC020 and 8 MB of fast RAM): the test image
+  gets `/sbin/displayd-zenith` and the drop-in as the package gives them; `zenproof` (display/test/zenproof.c, not a
+  command of the system) makes a pretend card, becomes the window manager and draws `tools/zenscene.py`'s scene on
+  the desktop's window: a gradient wallpaper, a translucent panel, two windows with soft shadows (grey + alpha PNGs)
+  and rounded corners (pictures with 16 samples a pixel), a folder list (palette PNGs with tRNS, RGBA PNGs), smooth
+  Go Regular at 12, 14, 20, 24 and 32 lines on plain colours and over pictures, a picture at two opacities, glass.
+  The card's bytes are dumped and compared with the model in `tools/zenscene.py` (written from deep.h's formulas,
+  the pictures read by PIL, the fonts from the image's own ZAF1 files): **every one of the 480,000 pixels equal, at 32 bits (A8R8G8B8) and
+  at 16 (R5G6B5)**, the pointer's 20 x 20 left out (2026-12-13). The screenshots are the card's own pixels at true
+  size (`OUT/zenith-800x600-32.png`, `-16.png`).
+- **Memory found on the way:** a process has 16 memory regions (`NREG`); the first build took each deep bitmap from
+  `SYS_memalloc` and ran out after five pictures ("no memory" with megabytes free): deep bitmaps now come from
+  malloc, which packs them. In the 8 MB test machine the pretend card itself sits in fast RAM (1.9 MB at 800 x 600 x
+  32), so the scene is 800 x 600 at both depths; a real card's memory is its own.
+- **Classic programs on the deep screen:** `tools/rtg-test.sh` with `ZENIX_ZENITH=1` (the same 60 checks, every
+  peeked pixel of the classic client's windows, at 32 and 16 bits and on the pretend Pi) passed with displayd-zenith.
+- **The independent code review** (a reviewer given the diff only) found two bugs and some risks, all fixed: the
+  8 x 8 stand-in in a smooth run drew outside its clip's rows; libdisplay placed the second 200-byte piece of a
+  smooth text by the 8-pixel width past 255; a glyph whose ink reaches left into a clip from a pen right of it was
+  skipped; one client could take all 16 fonts (now 8 a client, -ENOSPC) and smooth sizes under 4 spawned ttf2font
+  in vain; ARGB pictures had no limit for all clients together (now 8 MB, and `imgmax` says what is left); a smooth
+  size that cannot be made now falls back to the 1-bit font, and a glyph that cannot be drawn is left out instead of
+  failing the size; a palette change on a switch to a deep screen drew everything twice; zup re-registered services
+  after every live transaction (now only when one changed svctab or a drop-in); a program path past 80 bytes was
+  checked truncated; the pointer's ARGB picture was rebuilt for every band (now cached); `DPYFN_LOAD` without a name
+  answered font 1. Found by the proof's model and fixed: where two glyphs' boxes overlap, the second's mix replaced
+  the first's ink; a covered pixel that is not the background is now blended over (`dp_cov`), so the table is only a
+  shortcut and the result is exact.
+- **Sizes (68k, measured, files on disk):** displayd-zenith.zx 127,004 bytes against displayd's 105,732 (+21,272,
+  +20 %); in memory 165,444 against 138,252 (the code, the 5 KB RGB text mask, the font table); the base displayd,
+  displayd-nortg and boot unchanged byte for byte, the kernel unchanged. ttf2font 26,648 against 23,796 (+2,852:
+  `-a`, `ttf_grey`, `ttf_zaf`); init 16,984 against 14,256 (+2,728) and zup 65,948 against 62,568 (+3,380) for the
+  drop-ins; zenproof (a test program, not shipped) 28 KB.
+- **Text speed** (FS-UAE's 68EC020 at 14 MHz, the E-clock; **an emulator's figures**, the same machine for all, a
+  line of 43 glyphs of Go 14 drawn and pushed to an 800 x 600 card, each line its own batch; "net" subtracts an
+  empty batch's round trip, 2.1 ms, and divides by 43):
+
+  | Text, Go 14 unless said | Base displayd (pens), 32 bits | Zenith, 32 bits | Zenith, 16 bits |
+  |---|---|---|---|
+  | sharp 8 x 8 (`O_TEXT`, a terminal's) | 1.17 ms a glyph | 0.96 | 1.27 |
+  | sharp, the desktop's font (`O_TEXT`, D51's 1 bit: today's desktop text) | 1.32 | 1.23 | 1.99 |
+  | sharp, the table's 1-bit font in RGB (`O_RTEXT`) | - | 1.26 | 2.00 |
+  | **smooth on a plain background** (`O_RTEXT`, the 16 mixes) | - | **0.72** | **1.13** |
+  | smooth over a picture (`O_RTEXT`, bg alpha 0: a blend a covered pixel) | - | 1.47 | 1.73 |
+
+  So smooth text on a plain background (labels, lists, menus, titles: nearly all text) costs less than today's
+  sharp desktop text (0.72 against 1.32 ms on the same 32-bit card: its box is filled once and only covered pixels
+  are written, where the 1-bit path writes every pixel of every row), and smooth text over a picture costs about as
+  much (1.47). Each figure includes the push into the card; at 16 bits the push's packing costs more. The 68EC020 at
+  14 MHz is far below Zenith's minimum (a 68030 with 16 MB, section 12): these are the emulator's relative figures,
+  for the comparison only; a real 030/060 with a card is to be measured.
+
+### 20.6 What is left (stages 4 onward, and from these two)
+
+- **The 8-bit fallback** (the dither of 4.3) is in deep.c but not wired: an 8-bit card picture stays on the pens'
+  path (stage 7, with the Picasso II's 16-bit mode).
+- **Gamma by theme** (light and dark tables) and the frames, shadows, shared images, pointer and theme events of
+  stage 4 (`DPY_IMAGE_NAME`, `DPY_IMAGE_FIND`, `DPY_WM_STYLE2`, `DPY_POINTER2`, `O_NINE`, `DPYS_THEME`: numbers
+  reserved); `EV_ENTER` (stage 5).
+- **The kept-copy budget** is a fixed 4 MB on a deep screen; the `zenith-keep` setting (4.3) is not built.
+- **Fonts:** the shipped go.ttf is cut to Latin-1 and a few symbols, so the smooth cache holds no Greek or Cyrillic
+  yet; Go Medium, Bold and Mono (5.4) are not added. Code points past 255 a smooth font lacks are the 8 x 8's.
+- **Scale:** D66's scale enlarges the deep screen too (the pens' rule); Zenith's own 1x-and-crisp scaling (4.7) is
+  a later stage.
+- **zenith-test's size:** 800 x 600 at both depths in the 8 MB test machine (the pretend card is in fast RAM);
+  1024 x 768 runs on a real card or the Pi.
+- **Real hardware:** none of this has run on a real card or on the PiStorm.

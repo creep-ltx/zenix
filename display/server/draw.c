@@ -4,6 +4,9 @@
  * GEV_RELEASE), text by the CPU a byte per plane as the console draws it. Rectangles and regions for the clipping.
  * Every rectangle is clipped to its bitmap here, so no order can write outside the screen or a kept copy. */
 #include "dpyd.h"
+#ifdef ZENITH
+#include "deep.h"
+#endif
 #include "fb.h"
 #include "../../kernel/chipsproto.h"
 
@@ -234,6 +237,21 @@ int bm_alloc(struct bm *b, int w, int h, int depth)
 {
     b->w = (u16)w;
     b->h = (u16)h;
+#ifdef ZENITH
+    if (depth == DEEP) {                /* D70: 4 bytes a pixel, the CPU's, fast RAM (chip_used: the kept copies' budget) */
+        b->bpr = 0;
+        b->depth = DEEP;
+        b->stride = (u32)w * 4;
+        b->lead = 0;
+        u32 n = b->stride * (u32)h;
+        if (!n || !(b->p = malloc(n)))  /* (malloc's: a process has 16 regions, and Zenith keeps many pictures) */
+            return b->p = 0, -ENOMEM;
+        memset(b->p, 0, n);
+        b->kept = 1;
+        chip_used += n;
+        return 0;
+    }
+#endif
     b->bpr = (u16)(depth == CHUNKY ? w : (w + 15) / 16 * 2);
     b->depth = (u16)depth;
     b->stride = depth == CHUNKY ? (u32)w : (u32)b->bpr * depth;
@@ -256,6 +274,15 @@ void bm_free(struct bm *b)
 {
     if (!b->p)
         return;
+#ifdef ZENITH
+    if (DEEP_BM(b)) {                   /* (malloc's, bm_alloc) */
+        if (b->kept)
+            chip_used -= b->stride * b->h;
+        free(b->p);
+        b->p = 0;
+        return;
+    }
+#endif
     blit_idle();
     if (b->kept)
         chip_used -= b->stride * b->h;
@@ -331,6 +358,12 @@ void bm_fill(struct bm *b, const struct rect *rr, int pen)
     if (b == &scr)
         dirty_add(&r);
     npix += (u32)(r.x1 - r.x0) * (u32)(r.y1 - r.y0);
+#ifdef ZENITH
+    if (DEEP_BM(b)) {
+        dp_fill(DPM(b), FBR(r), pen_rgb[pen & 15]);
+        return;
+    }
+#endif
     if (CHUNKY_BM(b)) {
         fb_fill(&(struct fbmap){ b->p, b->stride }, FBR(r), pen);
         return;
@@ -355,6 +388,13 @@ void bm_xor(struct bm *b, const struct rect *rr, int pen)
         return;
     if (b == &scr)
         dirty_add(&r);
+#ifdef ZENITH
+    if (DEEP_BM(b)) {                   /* D70 4.4: pen 0's colour turned into the pen's and back (white if the same) */
+        dpx v = (pen_rgb[0] ^ pen_rgb[pen & 15]) & 0xFFFFFFu;
+        dp_xor(DPM(b), FBR(r), v ? v : 0xFFFFFFu);
+        return;
+    }
+#endif
     if (CHUNKY_BM(b)) {
         fb_xor(&(struct fbmap){ b->p, b->stride }, FBR(r), pen);
         return;
@@ -638,7 +678,110 @@ static void dirty_clip(int x0, int y0, int x1, int y1)
     if (clip_bm(&scr, &r))
         dirty_add(&r);
 }
+#ifdef ZENITH
+static const u16 *ptr_ma;               /* (the deep pointer's cache, below: made again after a new picture) */
+void fb_pointer_image(const u16 *a, const u16 *b) { ptr_a = a; ptr_b = b; ptr_ma = 0; }
+#else
 void fb_pointer_image(const u16 *a, const u16 *b) { ptr_a = a; ptr_b = b; }
+#endif
+#ifdef ZENITH
+/* ---- D70 (docs/d70-zenith.md 4.3): the deep screen in RGB, its damage pushed into the card's format by deep.c ---- */
+dpx pen_rgb[16];
+static dpx ptr_col[3], ptr_rgb[FB_PTRW * FB_PTRW];      /* the pointer's colours (opaque) and its picture as ARGB */
+static const u16 *ptr_mb;               /* the planes ptr_rgb was made from (ptr_ma 0: make it again) */
+static dpx rgb12(u16 v) { return (dpx)((v >> 8 & 15) * 17) << 16 | (dpx)((v >> 4 & 15) * 17) << 8 | (dpx)((v & 15) * 17); }
+void deep_pens(const u16 *pal, const u16 pc[3])
+{
+    for (int i = 0; i < 16; i++)
+        pen_rgb[i] = rgb12(pal[i]);
+    for (int i = 0; i < 3; i++)
+        ptr_col[i] = rgb12(pc[i]) | 0xFF000000u;
+    ptr_ma = 0;
+}
+/* r of the deep screen onto the card with the pointer (its two planes made ARGB when they or its colours changed) */
+static void deep_put(const struct rect *r)
+{
+    struct dpcard c = { card.base, card.bpr, card.w, card.h, card.format, card.bpp, card.q, 0, card.pw, card.ph,
+                        (dpx *)card.row };
+    struct dpptr p = { ptr_rgb, FB_PTRW, FB_PTRW, ptr_x, ptr_y };
+    if (ptr_ma != ptr_a || ptr_mb != ptr_b) {
+        for (int y = 0; y < FB_PTRW; y++)
+            for (int x = 0; x < FB_PTRW; x++) {
+                int k = (ptr_a[y] << x & 0x8000 ? 1 : 0) | (ptr_b[y] << x & 0x8000 ? 2 : 0);
+                ptr_rgb[y * FB_PTRW + x] = k ? ptr_col[k - 1] : 0;
+            }
+        ptr_ma = ptr_a;
+        ptr_mb = ptr_b;
+    }
+    dp_put(&c, DPM(&scr), FBR(*r), &p, pen_rgb);
+}
+#define SHOW(r) (DEEP_BM(&scr) ? deep_put(&(r)) : fb_put(&card, &(struct fbmap){ scr.p, scr.stride }, FBR(r), ptr_x, \
+                 ptr_y, ptr_a, ptr_b))
+void bm_rfill(struct bm *b, const struct rect *rr, u32 argb)
+{
+    struct rect r = *rr;
+    if (!b->p || !DEEP_BM(b) || !(argb >> 24) || !clip_bm(b, &r))
+        return;
+    if (b == &scr)
+        dirty_add(&r);
+    npix += (u32)(r.x1 - r.x0) * (u32)(r.y1 - r.y0);
+    if (argb >> 24 == 255)
+        dp_fill(DPM(b), FBR(r), argb);
+    else
+        dp_blend(DPM(b), FBR(r), argb);
+}
+void bm_rimage(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *d, const struct rect *dr, int alpha)
+{
+    struct rect r = *dr;
+    if (!d->p || !img->p || !DEEP_BM(d) || alpha <= 0 || !clip_bm(d, &r))
+        return;
+    sx += r.x0 - dr->x0;
+    sy += r.y0 - dr->y0;
+    if (sx < 0 || sy < 0 || sx + (r.x1 - r.x0) > img->w || sy + (r.y1 - r.y0) > img->h)
+        return;                         /* never read outside the image */
+    if (d == &scr)
+        dirty_add(&r);
+    npix += (u32)(r.x1 - r.x0) * (u32)(r.y1 - r.y0);
+    if (DEEP_BM(img))
+        dp_image(DPM(img), sx, sy, DPM(d), FBR(r), alpha);
+    else if (alpha >= 255)
+        dp_planar(img->p, img->stride, img->bpr, img->depth, mask, sx, sy, DPM(d), FBR(r), pen_rgb);
+    else                                /* a planar image faded (rare): its pens blended a pixel at a time */
+        for (int y = r.y0; y < r.y1; y++)
+            for (int x = r.x0; x < r.x1; x++) {
+                int ix = sx + x - r.x0, iy = sy + y - r.y0, sh = 7 - (ix & 7), v = 0;
+                const u8 *l = img->p + (u32)iy * img->stride;
+                if (mask && !(mask[(u32)iy * img->bpr + (u32)(ix >> 3)] >> sh & 1))
+                    continue;
+                for (int k = 0; k < img->depth && k < 4; k++)
+                    v |= (l[(u32)k * img->bpr + (u32)(ix >> 3)] >> sh & 1) << k;
+                dp_blend(DPM(d), &(struct fbr){ (s16)x, (s16)y, (s16)(x + 1), (s16)(y + 1) },
+                         pen_rgb[v] | (u32)alpha << 24);
+            }
+}
+void bm_rmask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, int x0, int x1, u32 fg, u32 bg)
+{
+    struct rect c = { (s16)x0, (s16)y0, (s16)x1, (s16)(y0 + rows) };
+    if (!b->p || !DEEP_BM(b) || !clip_bm(b, &c) || c.x0 < bx0 * 8 || c.x1 > (bx0 + ms) * 8)
+        return;
+    if (b == &scr)
+        dirty_add(&c);
+    npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
+    dp_mask(DPM(b), bx0, y0, mask, ms, FBR(c), fg, bg);
+}
+void bm_cov(struct bm *b, int x, int y, const u8 *cov, int cs, const struct rect *cr, struct dpmix *m, u32 fg, u32 bg)
+{
+    struct rect c = *cr;
+    if (!b->p || !DEEP_BM(b) || !clip_bm(b, &c))
+        return;
+    if (b == &scr)
+        dirty_add(&c);
+    npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
+    dp_cov(DPM(b), x, y, cov, cs, FBR(c), m, fg, bg);
+}
+#else
+#define SHOW(r) fb_put(&card, &(struct fbmap){ scr.p, scr.stride }, FBR(r), ptr_x, ptr_y, ptr_a, ptr_b)
+#endif
 void fb_pointer(int x, int y)
 {
     dirty_clip(ptr_x, ptr_y, ptr_x + FB_PTRW, ptr_y + FB_PTRW);    /* where it was: the pens again */
@@ -658,7 +801,7 @@ void fb_ptr_show(void)
         r.x1 = (s16)(r.x0 + FB_PTRW);
         r.y1 = (s16)(r.y0 + FB_PTRW);
         if (clip_bm(&scr, &r))
-            fb_put(&card, &(struct fbmap){ scr.p, scr.stride }, FBR(r), ptr_x, ptr_y, ptr_a, ptr_b);
+            SHOW(r);
     }
     ptr_ox = ptr_x;
     ptr_oy = ptr_y;
@@ -683,7 +826,7 @@ void fb_show(void)
             b.y0 = (s16)y;
             if (b.y1 > y + band)
                 b.y1 = (s16)(y + band);
-            fb_put(&card, &(struct fbmap){ scr.p, scr.stride }, FBR(b), ptr_x, ptr_y, ptr_a, ptr_b);
+            SHOW(b);
             if (fb_band_hook)
                 fb_band_hook();
         }
@@ -806,6 +949,15 @@ void bm_copy(struct bm *s, int sx, int sy, struct bm *d, const struct rect *dr)
         ncopies++;
         dirty_add(&r);
     }
+#ifdef ZENITH
+    if (DEEP_BM(d) || DEEP_BM(s)) {     /* D70: deep from deep (an ARGB image is drawn by bm_rimage), or planar */
+        if (DEEP_BM(d) && DEEP_BM(s))
+            dp_copy(DPM(s), sx, sy, DPM(d), FBR(r));
+        else if (DEEP_BM(d) && !CHUNKY_BM(s))
+            dp_planar(s->p, s->stride, s->bpr, s->depth, 0, sx, sy, DPM(d), FBR(r), pen_rgb);
+        return;
+    }
+#endif
     if (CHUNKY_BM(d)) {        /* D43: from a chunky bitmap, or from a client's planar image */
         if (CHUNKY_BM(s))
             fb_copy(&(struct fbmap){ s->p, s->stride }, sx, sy, &(struct fbmap){ d->p, d->stride },
@@ -845,6 +997,12 @@ void bm_copy(struct bm *s, int sx, int sy, struct bm *d, const struct rect *dr)
  * gadgets, a few hundred pixels); without one a plain copy */
 void bm_image(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *d, const struct rect *dr)
 {
+#ifdef ZENITH
+    if (DEEP_BM(img)) {                 /* D70: an ARGB image is blended */
+        bm_rimage(img, 0, sx, sy, d, dr, 255);
+        return;
+    }
+#endif
     if (!mask) {
         bm_copy((struct bm *)img, sx, sy, d, dr);
         return;
@@ -858,6 +1016,12 @@ void bm_image(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *d
         return;
     if (d == &scr)
         dirty_add(&r);
+#ifdef ZENITH
+    if (DEEP_BM(d)) {
+        dp_planar(img->p, img->stride, img->bpr, img->depth, mask, sx, sy, DPM(d), FBR(r), pen_rgb);
+        return;
+    }
+#endif
     if (CHUNKY_BM(d)) {
         fb_planar(img->p, img->stride, img->bpr, img->depth, mask, sx, sy, &(struct fbmap){ d->p, d->stride },
                   FBR(r));
@@ -897,6 +1061,13 @@ void bm_text(struct bm *b, int x, int y, const u8 *glyph, int fg, int bg, int at
         blit_idle();
     nglyphs++;
     npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
+#ifdef ZENITH
+    if (DEEP_BM(b)) {
+        dp_glyph(DPM(b), x, y, glyph, pen_rgb[fg & 15], pen_rgb[bg & 15],
+                 (attr & TA_BOLD ? FBA_BOLD : 0) | (attr & TA_UNDER ? FBA_UNDER : 0), FBR(c));
+        return;
+    }
+#endif
     if (CHUNKY_BM(b)) {
         fb_glyph(&(struct fbmap){ b->p, b->stride }, x, y, glyph, fg, bg,
                  (attr & TA_BOLD ? FBA_BOLD : 0) | (attr & TA_UNDER ? FBA_UNDER : 0), FBR(c));
@@ -960,6 +1131,12 @@ void bm_mask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, in
     if (use_blit)
         blit_idle();
     npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
+#ifdef ZENITH
+    if (DEEP_BM(b)) {
+        dp_mask(DPM(b), bx0, y0, mask, ms, FBR(c), pen_rgb[fg & 15], pen_rgb[bg & 15]);
+        return;
+    }
+#endif
     if (CHUNKY_BM(b)) {
         fb_mask(&(struct fbmap){ b->p, b->stride }, bx0, y0, mask, ms, FBR(c), fg, bg);
         return;

@@ -4,7 +4,7 @@
 # AddressSanitizer and UndefinedBehaviorSanitizer, on the font Zenix ships (display/ttf/go.ttf): compared with
 # FreeType's unhinted black-and-white glyphs when FreeType is installed (pkg-config freetype2), every size read back
 # by the Amiga font reader, damaged files refused; the console's ZCF1 font checked by the kernel's checks
-# (tools/mkconfont.py check).
+# (tools/mkconfont.py check); D70: the smooth fonts (ZAF1) against the 1-bit ink and FreeType's unhinted grey.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-ttf.XXXXXX")
 trap 'rm -rf "$T"' EXIT

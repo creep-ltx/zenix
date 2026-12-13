@@ -43,3 +43,11 @@ static inline int ttf_stamp_ok(const unsigned char *d, unsigned n, unsigned tsiz
     return v[0] == 0x3F1 && v[1] == 4 && v[2] == 0x5A545446u && v[3] == tsize && v[4] == tmtime &&
            v[5] == ((unsigned)TTF_STAMP_VER << 16 | (unsigned)size) && v[6] == 0x3F2;
 }
+
+/* D70 (docs/d70-zenith.md 5; a glyph too wide or that cannot be drawn is left out and counted in how->wide): the
+ * smooth font file ZAF1 (display/ttf/zaf.h) for size lines (4-64), square pixels: the
+ * characters 32-126, 160-255 and the Latin Extended-A, Greek, Cyrillic and common punctuation and symbols the font
+ * has, at most ZAF_MAXG; its stamp the .ttf's byte count and time. *out from alloc (*outn bytes) -> 0, or the reason */
+const char *ttf_zaf(const struct ttf *t, int size, unsigned tsize, unsigned tmtime, void *(*alloc)(unsigned),
+                    void (*release)(void *), unsigned char **out, unsigned *outn, struct ttf_size *how);
+

@@ -14,6 +14,9 @@
  * only at a run's two ends. Without the setting, or when the file cannot be read (one line on standard error), font
  * 1 is font 0. */
 #include "dpyd.h"
+#ifdef ZENITH
+#include "deep.h"
+#endif
 #include "amifont.h"
 #include "../ttf/ttfont.h"
 
@@ -375,3 +378,341 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
         sx = ex;
     }
 }
+
+#ifdef ZENITH
+/* ---- D70 (docs/d70-zenith.md 4.8): Zenith's fonts. A table of NTF fonts shared by every client (DPY_FONT with
+ * DPYFN_LOAD; a client holds a font once, until DPY_FONT_FREE or its end): an AmigaOS bitmap font, a TrueType font as
+ * ttf2font draws it in one bit (D51), or smooth: ttf2font -a's ZAF1 file (display/ttf/zaf.h), 4-bit coverage drawn by
+ * deep.c (on a known background one look-up a pixel). O_RTEXT draws any of them, and fonts 0 and 1, in RGB ---- */
+#include "../ttf/zaf.h"
+#define NTF 16
+_Static_assert(NCL_MAX <= 16, "the font table's holders are a 16-bit mask of clients");
+static struct tfont {
+    u16 holders;                        /* the clients holding it (bit cl): 0 a free entry */
+    u8 size, asked;                     /* the size and DPYFN_SMOOTH as asked (the key with the name) */
+    char name[26];
+    struct af_font *af;                 /* a bitmap font, or */
+    u8 *z;                              /* a smooth one: the checked file */
+    u16 *lat;                           /* its records' numbers + 1 for 0-255 (0 none) */
+} tf[NTF];
+static const u8 gamma_aa[16] = { 0, 27, 48, 67, 85, 102, 119, 135, 151, 167, 182, 197, 212, 226, 241, 255 };
+static struct dpmix mix;                /* the 16 mixes of the last colours (kept while they are the same) */
+static u8 zm[AF_MAXH * MB];             /* a bitmap run's mask in RGB (font 1's mbuf is the base build's own) */
+
+static struct tfont *tget(int f) { return f >= 2 && f < 2 + NTF && tf[f - 2].holders ? &tf[f - 2] : 0; }
+int font_rok(int f) { return f == DPYF_UI ? font_id(f) : tget(f) ? f : 0; }
+int font_tcount(void) { return NTF; }
+int font_rsmooth(int f) { struct tfont *t = tget(f); return t && t->z; }
+int font_tfree_n(void) { int k = 0; for (int i = 0; i < NTF; i++) k += !tf[i].holders; return k; }
+static const u8 *trec(const struct tfont *t, u32 cp)
+{
+    if (cp < 256)
+        return t->lat[cp] ? t->z + ZAF_HDR + (u32)(t->lat[cp] - 1) * ZAF_REC : 0;
+    return zaf_find(t->z, cp);
+}
+static const struct af_font *afof(int f) { struct tfont *t = tget(f); return t ? t->af : f == DPYF_UI && uf_on ? ufp : 0; }
+int font_rh(int f)
+{
+    struct tfont *t = tget(f);
+    const struct af_font *F = afof(f);
+    return t && t->z ? (int)zaf_16(t->z + 8) : F ? F->h : 8;
+}
+int font_rw(int f, const u8 *s, u32 n)
+{
+    struct tfont *t = tget(f);
+    const struct af_font *F = afof(f);
+    int w = 0;
+    for (u32 i = 0; i < n;) {
+        u32 cp = next_cp(s, n, &i);
+        const u8 *r;
+        w += t && t->z ? ((r = trec(t, cp)) ? r[12] : 8) : F && cp < 256 && F->g[cp].have ? F->g[cp].adv : 8;
+    }
+    return w;
+}
+COLD int font_tinfo(int f, struct dpyfont *o)
+{
+    struct tfont *t = tget(f);
+    if (!t)
+        return -EINVAL;
+    memset(o, 0, sizeof *o);
+    o->id = (unsigned short)f;
+    o->other = 8;
+    snprintf(o->name, sizeof o->name, "%s %d", t->name, t->size);
+    if (t->z) {
+        o->height = (unsigned short)zaf_16(t->z + 8);
+        o->baseline = (unsigned short)zaf_16(t->z + 10);
+        o->xsize = (unsigned short)zaf_16(t->z + 12);
+        o->flags = DPYFF_SMOOTH;
+    } else {
+        o->height = t->af->h;
+        o->baseline = t->af->base;
+        o->xsize = t->af->xsize;
+        o->flags = t->af->prop ? DPYFF_PROP : 0;
+    }
+    for (int c = 0; c < 256; c++) {
+        const u8 *r;
+        o->adv[c] = (u8)(t->z ? ((r = trec(t, (u32)c)) ? r[12] : 8) : t->af->g[c].have ? t->af->g[c].adv : 8);
+        if (t->z && c >= 32 && o->adv[c] != o->adv[32] && trec(t, (u32)c))
+            o->flags |= DPYFF_PROP;
+    }
+    return 0;
+}
+
+/* the smooth file for NAME at size lines: /var/cache/fonts/NAME/SIZE.aa, made by ttf2font -a when missing or stale
+ * (as ttf_cached does for D51's) -> the checked file, or 0 and *why */
+COLD static u8 *zaf_cached(const char *name, int size, u32 *len, const char **why)
+{
+    char ttf[64], path[64], sz[4];
+    struct ustat ts;
+    snprintf(ttf, sizeof ttf, "/usr/share/fonts/truetype/%s.ttf", name);
+    snprintf(path, sizeof path, "/var/cache/fonts/%s/%d.aa", name, size);
+    if (sys_stat(ttf, &ts) < 0) {
+        *why = "not there";
+        return 0;
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        u8 *d = slurp(path, ZAF_MAXFILE, len, why);
+        if (d && !zaf_check(d, *len) && zaf_stamp_ok(d, ts.size, ts.mtime, size))
+            return d;
+        free(d);
+        if (pass)
+            break;
+        snprintf(sz, sizeof sz, "%d", size);
+        char *argv[] = { "/bin/ttf2font", "-q", "-a", ttf, sz, 0 };
+        int io[3] = { -1, 2, 2 };
+        u32 t0 = sys_ticks();
+        int pid = sys_spawn(argv[0], argv, io);
+        if (pid < 0) {
+            *why = "ttf2font cannot be started";
+            return 0;
+        }
+        sys_wait(pid);
+        dprintf(1, "displayd: %s drawn smooth at %d lines in %u.%02u s\n", ttf, size, (sys_ticks() - t0) / 100,
+                (sys_ticks() - t0) % 100);
+    }
+    *why = "ttf2font could not draw it";
+    return 0;
+}
+static void tclear(struct tfont *t)
+{
+    if (t->af) {
+        free(t->af->bits);
+        free(t->af);
+    }
+    free(t->z);
+    free(t->lat);
+    memset(t, 0, sizeof *t);
+}
+COLD int font_tload(const char *name, int size, int smooth, int cl)
+{
+    u32 n = strlen(name);
+    int ok = n && n < 26 && size > 0 && size <= AF_MAXH;
+    for (u32 i = 0; i < n; i++)
+        if ((u8)name[i] <= ' ' || (u8)name[i] > 0x7E || name[i] == '/' || name[i] == ':')
+            ok = 0;
+    if (!ok || (name[0] == '.' && (n == 1 || (n == 2 && name[1] == '.'))))
+        return -EINVAL;
+    smooth = smooth && DEEP_BM(&scr) && size >= 4;  /* DPYCAP_AAFONT: only the deep screen draws coverage (4+ lines) */
+    int k = -1, mine = 0;
+    for (int i = 0; i < NTF; i++)
+        mine += (tf[i].holders >> cl) & 1;
+    for (int i = 0; i < NTF; i++)
+        if (tf[i].holders && tf[i].size == size && tf[i].asked == smooth && !strcmp(tf[i].name, name)) {
+            if (!((tf[i].holders >> cl) & 1) && mine >= TF_PERCL)
+                return -ENOSPC;
+            tf[i].holders |= (u16)(1u << cl);
+            return i + 2;
+        } else if (!tf[i].holders && k < 0)
+            k = i;
+    if (k < 0 || mine >= TF_PERCL)
+        return -ENOSPC;                 /* (the table full, or this client holds TF_PERCL already) */
+    struct tfont *t = &tf[k];
+    static const char dir[] = "/usr/share/fonts/amiga/";
+    char path[sizeof dir + 32 + 256], file[256];
+    const char *why = 0;
+    u32 len;
+    strcpy(path, dir);
+    strcat(path, name);
+    strcat(path, ".font");
+    u8 *d = slurp(path, AF_MAXCONTENTS, &len, &why);
+    if (d) {                            /* an Amiga font of the name first (D38 "Fonts"), as the desktop's font */
+        why = af_contents(d, len, size, file, sizeof file, 0, 0);
+        free(d);
+        d = 0;
+        if (!why) {
+            strcpy(path + sizeof dir - 1, file);
+            d = slurp(path, AF_MAXFILE, &len, &why);
+        }
+    } else if (!strcmp(why, "not there") && smooth) {
+        if ((t->z = zaf_cached(name, size, &len, &why)) && !(t->lat = calloc(256, sizeof *t->lat))) {
+            free(t->z);
+            t->z = 0;
+            why = "no memory";
+        }
+        for (u32 i = 0; t->lat && i < zaf_16(t->z + 14); i++) {
+            u32 cp = zaf_32(t->z + ZAF_HDR + i * ZAF_REC);
+            if (cp < 256)
+                t->lat[cp] = (u16)(i + 1);
+        }
+        if (!t->z && strcmp(why, "not there")) {    /* no smooth file: the font in one bit (D51's) instead */
+            dprintf(2, "displayd: font %s %d smooth: %s: drawn in one bit\n", name, size, why);
+            d = ttf_cached(name, size, path, &len, &why);
+        }
+    } else if (!strcmp(why, "not there"))
+        d = ttf_cached(name, size, path, &len, &why);
+    if (d) {
+        t->af = malloc(sizeof *t->af);
+        why = t->af ? af_load(d, len, t->af, fast_alloc) : "no memory";
+        free(d);
+        if (why) {
+            free(t->af);
+            t->af = 0;
+        }
+    }
+    if (!t->af && !t->z) {
+        dprintf(2, "displayd: font %s %d: %s\n", name, size, why ? why : "cannot be read");
+        tclear(t);
+        return !why || strcmp(why, "not there") ? (why && !strncmp(why, "no memory", 9) ? -ENOMEM : -EINVAL) : -ENOENT;
+    }
+    strcpy(t->name, name);
+    t->size = (u8)size;
+    t->asked = (u8)smooth;
+    t->holders = (u16)(1u << cl);
+    dprintf(1, "displayd: font %s %d loaded as %d: %s\n", name, size, k + 2, t->z ? "smooth" : "a bitmap font");
+    return k + 2;
+}
+int font_tfree(int f, int cl)
+{
+    struct tfont *t = tget(f);
+    if (!t || !(t->holders & (1u << cl)))
+        return -EINVAL;
+    if (!(t->holders &= (u16)~(1u << cl)))
+        tclear(t);
+    return 0;
+}
+void font_tdrop(int cl)
+{
+    for (int i = 0; i < NTF; i++)
+        if (tf[i].holders & (1u << cl))
+            font_tfree(i + 2, cl);
+}
+
+/* a glyph's picture into zm (put_glyph's rule, into zm) */
+static void zput(const u8 *bits, int bpr, int gh, int gr0, int px, int rows, int nb)
+{
+    for (int j = 0; j < bpr; j++, px += 8) {
+        if (px <= -8 || px >= nb * 8)
+            continue;
+        int q = px >> 3, sh = px & 7;
+        u8 *m = zm;
+        for (int r = 0; r < rows; r++, m += MB) {
+            int gr = gr0 + r;
+            if (gr < 0 || gr >= gh)
+                continue;
+            u8 v = bits[gr * bpr + j];
+            if (!v)
+                continue;
+            if (q >= 0)
+                m[q] |= (u8)(v >> sh);
+            if (sh && q + 1 < nb)
+                m[q + 1] |= (u8)(v << (8 - sh));
+        }
+    }
+}
+/* O_RTEXT (proto.h): n bytes of UTF-8 at (x, y) in font f, RGB fg on bg (0xAARRGGBB: A 0 none, 255 the box, between
+ * blended), clipped to clip (a part of the text's box) and the bitmap */
+void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u32 fg, u32 bg, int attr,
+               const struct rect *clip)
+{
+    if (!DEEP_BM(b) || !b->p)
+        return;
+    if (attr & TA_INV) { u32 t = fg; fg = bg; bg = t; }
+    struct tfont *t = tget(f);
+    const struct af_font *F = afof(f);
+    int h = font_rh(f);
+    struct rect box = { (s16)x, (s16)y, (s16)(x + (tw < 8192 ? tw : 8192)), (s16)(y + h) }, c, ci,
+                all = { 0, 0, (s16)b->w, (s16)b->h };
+    int inbox = r_and(&c, clip, &box) && r_and(&c, &c, &all);  /* c: the box's part (its background, a bitmap font) */
+    if (!r_and(&ci, clip, &all) || !r_and(&ci, &ci, &(struct rect){ (s16)(x - 64), (s16)y, (s16)(box.x1 + 64),
+                                                                    (s16)(y + h) }))
+        return;                         /* ci: where a smooth glyph's ink may go (past the box by its overhang) */
+    if (!inbox && !(t && t->z))
+        return;
+    u32 ba = bg >> 24;
+    fg |= 0xFF000000u;
+    if (ba && ba < 255) {               /* a see-through background: blended first, the text over it */
+        if (inbox)
+            bm_rfill(b, &c, bg);
+        ba = 0;
+    }
+    u32 bgo = ba ? bg & 0xFFFFFFu : DP_NOBG;    /* (deep.h: an opaque bg has its top byte clear) */
+    int base = t && t->z ? (int)zaf_16(t->z + 10) : F ? F->base : 6;
+    if (t && t->z) {                    /* smooth: the box's background once, each glyph's coverage over it */
+        if (ba && inbox)
+            bm_rfill(b, &c, bg | 0xFF000000u);
+        if (!mix.a[15])
+            dp_mixinit(&mix, gamma_aa);
+        int px = x;
+        for (u32 i = 0; i < n && px - 64 < ci.x1;) {     /* (a glyph's ink may start up to 64 left of its pen) */
+            u32 cp = next_cp(s, n, &i);
+            const u8 *r = trec(t, cp);
+            if (!r) {                   /* the 8 x 8 stands in, its baseline (line 6) on the font's */
+                memset(zm, 0, 8 * MB);
+                zput(font_glyph(cp), 1, 8, 0, px & 7, 8, 2);
+                int gy = y + base - 6;
+                struct rect g = { (s16)px, (s16)gy, (s16)(px + 8), (s16)(gy + 8) }, gc;
+                if (r_and(&gc, &ci, &g))        /* (the clip's rows only: the mask from its first) */
+                    bm_rmask(b, px >> 3, gc.y0, gc.y1 - gc.y0, zm + (gc.y0 - gy) * MB, MB, gc.x0, gc.x1, fg, DP_NOBG);
+                px += 8;
+                nglyphs++;
+                continue;
+            }
+            int gx = px + (signed char)r[10], gy = y + r[11];
+            struct rect g = { (s16)gx, (s16)gy, (s16)(gx + r[8]), (s16)(gy + r[9]) }, gc;
+            if (r[8] && r[9] && r_and(&gc, &ci, &g))
+                bm_cov(b, gx, gy, t->z + zaf_32(r + 4), (r[8] + 1) / 2, &gc, &mix, fg & 0xFFFFFFu, bgo);
+            px += r[12];
+            nglyphs++;
+        }
+        if ((attr & TA_UNDER) && inbox) {
+            int ul = base + 1 < h ? base + 1 : h - 1;
+            struct rect u = { c.x0, (s16)(y + ul), c.x1, (s16)(y + ul + 1) }, uc;
+            if (r_and(&uc, &u, &c))
+                bm_rfill(b, &uc, fg);
+        }
+        return;
+    }
+    int fh = F ? F->h : 8, r0 = c.y0 - y, rows = c.y1 - c.y0, ul = base + 1 < fh ? base + 1 : fh - 1;
+    for (int sx = c.x0; sx < c.x1;) {           /* a bitmap font: a strip of at most MB bytes, as font_run */
+        int bx0 = sx >> 3, ex = (bx0 + MB) * 8 < c.x1 ? (bx0 + MB) * 8 : c.x1, nb = ((ex + 7) >> 3) - bx0;
+        int left = bx0 * 8, px = x;
+        memset(zm, 0, (u32)rows * MB);
+        for (u32 i = 0; i < n && px - 64 < ex;) {
+            u32 cp = next_cp(s, n, &i);
+            if (F && cp < 256 && F->g[cp].have) {
+                const struct af_glyph *g = &F->g[cp];
+                int gx = px + g->kern;
+                if (g->bpr && gx + g->w > left && gx < ex)
+                    zput(F->bits + g->off, g->bpr, fh, r0, gx - left, rows, nb);
+                px += g->adv;
+            } else {
+                if (px + 8 > left && px < ex)
+                    zput(font_glyph(cp), 1, 8, r0 - (base - 6), px - left, rows, nb);
+                px += 8;
+            }
+            nglyphs++;
+        }
+        if (attr & (TA_BOLD | TA_UNDER))
+            for (int r = 0; r < rows; r++) {
+                u8 *m = zm + r * MB;
+                if ((attr & TA_UNDER) && r0 + r == ul)
+                    memset(m, 0xFF, (u32)nb);
+                else if (attr & TA_BOLD)
+                    for (int q = nb - 1; q >= 0; q--)
+                        m[q] = (u8)(m[q] | m[q] >> 1 | (q ? m[q - 1] << 7 : 0));
+            }
+        bm_rmask(b, bx0, c.y0, rows, zm, MB, sx, ex, fg & 0xFFFFFFu, bgo);
+        sx = ex;
+    }
+}
+#endif

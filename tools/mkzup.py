@@ -115,6 +115,8 @@ def make_package(outdir, name, vnum, vstr, entries, group=None, deps=(), desc=No
     seen = set()
     for kind, mode, uid, gid, src, path in entries:
         check_path(path)
+        if path.startswith("/etc/svctab.d/") and path != "/etc/svctab.d/" + name:   # D70 4.2: one drop-in, its own name
+            die("%s: %s: a package's drop-in is /etc/svctab.d/%s" % (name, path, name))
         if path in seen:
             die("%s: %s twice" % (name, path))
         seen.add(path)
@@ -250,6 +252,7 @@ FAMILIES = [
     ("desktop", "Zenix Desktop: the display server, the window manager, the terminal", "zdesk term mouseprefs files show ttf2font pidisplay"),
     ("sound", "the sound server, play (WAV, 8SVX, AIFF), modplay (MOD, MED, S3M, XM)", "play modplay"),
     ("usb", "the USB server (USB sticks on a CM4 PiStorm, read-only) and lsusb", "lsusb"),
+    ("zenith", "Zenith: the desktop for graphics cards (its display server)", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -299,6 +302,11 @@ FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zin
 # DESIGN D58/D59: the TLS helper of irc and mail, a package of its own (two packages may not own one file); a family
 # with no program, built for its files
 FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
+                # DESIGN D70 4.1-4.2: the display server's Zenith build, and the drop-in that makes it the desktop's
+                # (a config file: a user's edit, the line commented out, survives updates); never staged on an image
+                "zenith": [("f", 0o755, "build:displayd-zenith.zx", "/sbin/displayd-zenith"),
+                           ("d", 0o755, None, "/etc/svctab.d"),
+                           ("c", 0o644, "display/server/zenith.svctab", "/etc/svctab.d/zenith")],
                 "zine": [("f", 0o755, "build:guest.zx", "/lib/zine/guest"),       # D57: guest mode
                          ("f", 0o755, "build:zprefix.zx", "/lib/zine/prefix"),     # 15.3: zine install
                          ("f", 0o644, "build:zlibs/icon.library", "/lib/zine/libs/icon.library"),   # 14.4: on demand
@@ -326,7 +334,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
 # Files that moved from one family to another (zup refuses a path another installed package owns unless the new owner
 # "takes" from it, D22 8.4.4): D62 made deskprefs and its page another name of screenprefs, in sysutils
 FAMILY_TAKES = {"sysutils": ["desktop"]}
-FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"]}
+FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
+               "zenith": ["desktop"]}
 
 
 def extra_src(build, src):

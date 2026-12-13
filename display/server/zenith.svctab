@@ -1,0 +1,3 @@
+# Zenith (DESIGN D70, docs/d70-zenith.md 4.2): its build of the display server serves the desktop. init reads this
+# drop-in after /etc/svctab (man svctab); comment the line out to use the classic /sbin/displayd again.
+display   -5    /sbin/displayd-zenith

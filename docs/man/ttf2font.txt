@@ -4,7 +4,7 @@ NAME
     ttf2font - draw a TrueType font into an AmigaOS bitmap font
 
 SYNOPSIS
-    ttf2font [-q] [-o DIR] [-n NAME] FONT.ttf SIZE...
+    ttf2font [-q] [-a] [-o DIR] [-n NAME] FONT.ttf SIZE...
     ttf2font [-q] -c FONT.ttf [OUT.zcf]
 
 DESCRIPTION
@@ -24,6 +24,14 @@ DESCRIPTION
     The glyphs are black and white, without hinting, and drawn for the
     desktop's hires pixels (taller than wide, so a glyph takes 1.875
     times as many columns as its height's scale) so they look as drawn.
+
+    -a  makes a smooth (anti-aliased) size for Zenith instead (DESIGN D70):
+        DIR/NAME/SIZE.aa (ZAF1, display/ttf/zaf.h): each pixel's coverage
+        from 16 samples, in 16 steps, square pixels; the characters 32-126,
+        160-255 and the Latin Extended-A, Greek, Cyrillic, punctuation and
+        symbols the font has (at most 1,024). No NAME.font is written.
+        Zenith's display server (displayd-zenith) runs it by itself for a
+        program that asks for a smooth font, as displayd does for D51's.
 
     -c  makes the console's Unicode font instead (8 x 8, ZCF1): the
         letters and symbols past U+00FF the font has, into OUT.zcf
@@ -45,6 +53,7 @@ FILES
     /usr/share/fonts/truetype/NAME.ttf   the desktop's TrueType fonts
     /var/cache/fonts/NAME/SIZE           a size drawn (with a stamp: the
                                          .ttf's size and time)
+    /var/cache/fonts/NAME/SIZE.aa        a smooth size (-a; the same stamp)
     /usr/share/fonts/truetype/go.ttf     Go Regular, cut to Western
                                          European letters (BSD licence:
                                          /usr/share/licenses/gofont)

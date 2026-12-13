@@ -147,23 +147,30 @@ void dp_cov(const struct dpmap *b, int x, int y, const u8 *cov, int cs, const st
         }
         return;
     }
-    dp_mixset(m, fg, bg);               /* on a known background: one look-up a pixel */
+    dp_mixset(m, fg, bg);               /* on a known background: one look-up a pixel (a pixel another glyph inked
+                                         * already, where boxes overlap: blended over it, as without a background) */
     const dpx *t = m->c;
+    const dpx bgc = m->bg, f = m->fg;
+#define COV(q, v) (*(q) = *(q) == bgc ? t[v] : over(premul(f, m->a[v]), *(q)))
     for (int yy = c->y0; yy < c->y1; yy++) {
         const u8 *row = cov + (u32)(yy - y) * (u32)cs;
         dpx *p = at(b, c->x0, yy);
-        int xx = c->x0, k = xx - x;
+        int xx = c->x0, k = xx - x;     /* a pixel of no coverage is left as it is (the caller filled the box: a
+                                         * glyph's empty corner never covers its neighbour's ink) */
         if (k & 1) {
-            *p++ = t[row[k >> 1] & 15];
-            xx++, k++;
+            u8 v = row[k >> 1] & 15;
+            if (v) COV(p, v);
+            p++, xx++, k++;
         }
-        for (; xx + 1 < c->x1; xx += 2, k += 2) {
+        for (; xx + 1 < c->x1; xx += 2, k += 2, p += 2) {
             u8 v = row[k >> 1];
-            *p++ = t[v >> 4];
-            *p++ = t[v & 15];
+            if (!v) continue;
+            if (v >> 4) COV(p, v >> 4);
+            if (v & 15) COV(p + 1, v & 15);
         }
-        if (xx < c->x1)
-            *p = t[row[k >> 1] >> 4];
+        if (xx < c->x1 && row[k >> 1] >> 4)
+            COV(p, row[k >> 1] >> 4);
+#undef COV
     }
 }
 

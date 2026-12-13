@@ -354,6 +354,10 @@ static int keep(int s)
     if (w->simple || !w->iw || !w->ih || w->kind == WK_DESKTOP)
         return 0;                       /* the desktop is redrawn by its program: a whole screen's copy costs too much */
     u32 need = CHUNKY_BM(&scr) ? (u32)w->iw * w->ih : (u32)(w->iw + 15) / 16 * 2 * scr.depth * w->ih;
+#ifdef ZENITH
+    if (DEEP_BM(&scr))
+        need = (u32)w->iw * w->ih * 4;
+#endif
     if (chip_used + need > chip_budget || bm_alloc(&w->back, w->iw, w->ih, scr.depth) < 0) {
         w->back.p = 0;
         w->simple = 1;                  /* simple refresh from now on: its program draws what is uncovered */
@@ -866,6 +870,29 @@ static void d_image(struct bm *b, const struct rect *c, int unused, int inback, 
 }
 
 static int s16ok(int v) { return v >= -2048 && v <= 4095; }
+#ifdef ZENITH
+/* D70: the RGB orders (proto.h O_RFILL, O_RTEXT, O_RIMAGE) */
+static void d_rfill(struct bm *b, const struct rect *c, int unused, int inback, const void *p)
+{
+    (void)unused; (void)inback;
+    bm_rfill(b, c, *(const u32 *)p);
+}
+struct rtextarg { int x, y, font, attr; u32 fg, bg; const u8 *s; u32 n; int tw; };
+static void d_rtext(struct bm *b, const struct rect *c, int unused, int inback, const void *p)
+{
+    (void)unused;
+    const struct rtextarg *t = p;
+    int ox = inback ? 0 : dr_in.x0, oy = inback ? 0 : dr_in.y0;
+    font_rrun(b, t->x + ox, t->y + oy, t->font, t->s, t->n, t->tw, t->fg, t->bg, t->attr, c);
+}
+static void d_rimage(struct bm *b, const struct rect *c, int alpha, int inback, const void *p)
+{
+    const struct imgarg *a = p;
+    int ox = inback ? 0 : dr_in.x0, oy = inback ? 0 : dr_in.y0;
+    bm_rimage(a->img, a->mask, a->sx + c->x0 - (a->dx + ox), a->sy + c->y0 - (a->dy + oy), b, c, alpha);
+}
+static u32 argb(const s16 *a) { return (u32)(u16)a[0] << 16 | (u16)a[1]; }
+#endif
 
 /* D57 (docs/d57-zine-guest.md 12.5): a band of an AmigaOS window's canvas, copied into img by DPY_CANVAS, drawn at
  * dx, dy of the inside as O_IMAGE draws an image (the visible parts and the kept copy); the program's clip not used */
@@ -971,6 +998,44 @@ void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
             each(&r, d_image, 0, &ia);
             break;
         }
+#ifdef ZENITH
+        case O_RFILL: {                 /* D70: skipped on a screen that is not deep (as by the base server) */
+            if (na < 6) goto bad;
+            if (!s16ok(a[0]) || !s16ok(a[1]) || a[2] < 0 || a[3] < 0 || a[2] > 4096 || a[3] > 4096) goto bad;
+            if (!DEEP_BM(&scr)) break;
+            u32 v = argb(&a[4]);
+            struct rect r = { a[0], a[1], (s16)(a[0] + a[2]), (s16)(a[1] + a[3]) };
+            each(&r, d_rfill, 0, &v);
+            break;
+        }
+        case O_RTEXT: {
+            if (na < 9) goto bad;
+            u32 nb = (u16)a[8];
+            if (nb > (na - 9) * 2 || !s16ok(a[0]) || !s16ok(a[1])) goto bad;
+            if (!DEEP_BM(&scr)) break;
+            struct rtextarg t = { a[0], a[1], font_rok((u16)a[2]), a[7] & 7, argb(&a[3]), argb(&a[5]),
+                                  (const u8 *)&a[9], nb, 0 };
+            int tw = t.tw = font_rw(t.font, t.s, nb), m = font_rsmooth(t.font) ? 64 : 0;   /* (a smooth glyph's overhang) */
+            struct rect r = { (s16)(a[0] - m), a[1], (s16)(a[0] + (tw < 8192 ? tw : 8192) + m), (s16)(a[1] + font_rh(t.font)) };
+            each(&r, d_rtext, 0, &t);
+            break;
+        }
+        case O_RIMAGE: {
+            if (na < 8) goto bad;
+            struct bm *img;
+            const u8 *m = dpy_image((u16)a[0], w->cl, &img);
+            if (!img) goto bad;
+            int sx = a[1], sy = a[2], iw = a[3], ih = a[4];
+            if (sx < 0 || sy < 0 || iw <= 0 || ih <= 0 || sx + iw > img->w || sy + ih > img->h) goto bad;
+            if (!s16ok(a[5]) || !s16ok(a[6])) goto bad;
+            if (!DEEP_BM(&scr)) break;
+            int al = a[7] < 0 ? 0 : a[7] > 255 ? 255 : a[7];
+            struct imgarg ia = { img, m, sx, sy, a[5], a[6] };
+            struct rect r = { a[5], a[6], (s16)(a[5] + iw), (s16)(a[6] + ih) };
+            each(&r, d_rimage, al, &ia);
+            break;
+        }
+#endif
         default:
             break;                      /* an order of a later version: skipped by its length */
         }

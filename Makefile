@@ -638,6 +638,15 @@ $(BUILD)/dpydn-%.no: display/server/%.c display/server/dpyd.h display/server/ami
 $(BUILD)/displayd-nortg.uelf: $(DPYDNOBJS) $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(DPYDNOBJS) $(BUILD)/screenfile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 STACK_displayd-nortg := 8192
+# Zenith's display server (DESIGN D70, docs/d70-zenith.md 4.1): the same files with -DZENITH and deep.c (the deep
+# screen in RGB on a card of 15-32 bits), installed by the package zenith as /sbin/displayd-zenith; displayd itself is
+# built without it (not one byte different). deep.c's blending and smooth text are the golden path: -O2
+DPYDZOBJS := $(patsubst %,$(BUILD)/dpydz-%.no,displayd win draw font amifont fb screen deep)
+$(BUILD)/dpydz-%.no: display/server/%.c display/server/dpyd.h display/server/deep.h display/server/amifont.h display/ttf/ttfont.h display/ttf/ttf.h display/server/fb.h display/server/hvslist.h kernel/hwinfo.h kernel/cardproto.h kernel/chipsproto.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -DZENITH -DDIW_V=$(DIWV) $(if $(filter displayd win amifont fb screen hvslist,$*),-Os) -c $< -o $@
+$(BUILD)/displayd-zenith.uelf: $(DPYDZOBJS) $(BUILD)/screenfile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(DPYDZOBJS) $(BUILD)/screenfile.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+STACK_displayd-zenith := 8192
 $(BUILD)/libdisplay.no: display/lib/libdisplay.c display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 # the desktop's screen file's reader (display/screenfile.h): displayd's (zdesk reads a user's with its conf.c)
@@ -652,6 +661,14 @@ $(BUILD)/dpytest.uo: display/test/dpytest.c display/display.h display/proto.h us
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/dpytest.uelf: $(BUILD)/dpytest.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/dpytest.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+# DESIGN D70: Zenith's proof client (display/test/zenproof.c) and the PNG decoder it links (display/img/png.c, built
+# on the PC too); tools/zenith-test.sh copies it onto its test image (not a command of the system)
+$(BUILD)/png.no: display/img/png.c display/img/png.h user/miniz/miniz_tinfl.h | $(BUILD)
+	$(CC) $(UCFLAGS) $(MINIZ_CFLAGS) -Os -c $< -o $@
+$(BUILD)/zenproof.uo: display/test/zenproof.c display/img/png.h display/display.h display/proto.h kernel/hwinfo.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/img -Os -c $< -o $@
+$(BUILD)/zenproof.uelf: $(BUILD)/zenproof.uo $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zenproof.uo $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # zdesk (DESIGN D38 step 5): the floating window manager, its bar, desktop and settings (display/zdesk/), cold: -Os
 ZDESKOBJS := $(patsubst %,$(BUILD)/zd-%.no,zdesk conf bar desk) $(BUILD)/keys.no
 $(BUILD)/zd-%.no: display/zdesk/%.c display/zdesk/zdesk.h display/display.h display/proto.h display/mousefile.h user/libz.h user/usys.h user/socket.h | $(BUILD)
@@ -1830,7 +1847,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx display/server/zenith.svctab $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \

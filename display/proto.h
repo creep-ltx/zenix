@@ -171,8 +171,9 @@ struct dpycanvas {
 #define DPYCANVAS_FIRST 24
 #define DPYCANVAS_BAND  16384
 /* DESIGN D70 (docs/d70-zenith.md 4.5): Zenith's server, the display server's second build (displayd-zenith), draws a
- * graphics card of 15-32 bits in RGB (its deep screen). The base displayd answers these with -ENOSYS (an unknown
- * request) and skips the orders below by their length, so a client asks DPY_CAPS once and falls back to the pens */
+ * graphics card of 15-32 bits in RGB (its deep screen). The base displayd refuses these requests with an error (an
+ * unknown request: -ENOSYS, or -ENOENT to the window manager's client) and skips the orders below by their length, so
+ * a client asks DPY_CAPS once (any error: no RGB) and falls back to the pens */
 #define DPY_CAPS        25  /* a[0] struct dpycaps * (the client's memory) -> 0, -EFAULT; filled up to its size */
 struct dpycaps {
     unsigned short size;     /* in: DPYCAPS_FIRST or more: the server writes at most that many bytes */
@@ -183,7 +184,8 @@ struct dpycaps {
     unsigned short fonts;    /* the font table's entries (DPY_FONT with DPYFN_LOAD), 0 none */
     unsigned short fontsfree;   /* of them free now */
     unsigned short pad;
-    unsigned imgmax;         /* the bytes of IMG_ARGB images a client may hold */
+    unsigned imgmax;         /* the bytes of IMG_ARGB images the client may hold now (its own limit or what is left of
+                              * every client's, the smaller) */
     unsigned imgused;        /* this client's now */
 };
 #define DPYCAPS_FIRST   24
@@ -206,7 +208,8 @@ struct dpycaps {
  * AmigaOS bitmap font /usr/share/fonts/amiga/NAME.font, else the TrueType /usr/share/fonts/truetype/NAME.ttf (drawn
  * once a size into /var/cache/fonts/NAME/, D51); with DPYFN_SMOOTH as well, the TrueType font smooth (DPYCAP_AAFONT;
  * an Amiga font of the name still wins). -> id << 16 | width << 8 | height (id 2 or more; width and height at most
- * 255), -ENOENT, -ENOSPC (the table full), -ENOMEM, -EINVAL (a bad name or size, a file that cannot be read); a server
+ * 255), -ENOENT, -ENOSPC (the table full, or the client holds 8), -ENOMEM, -EINVAL (a bad name or size, a file that
+ * cannot be read), -EFAULT; a server
  * without the table: the old answer (the 8 x 8) */
 #define DPYFN_LOAD      1
 #define DPYFN_SMOOTH    2
@@ -410,8 +413,10 @@ struct dpycop { unsigned short op, a, b, c; };  /* SS_COPPER's instructions, in 
                              * a word: text in RGB in font (0 the 8 x 8, DPYF_UI, or a table id; another the 8 x 8); fg's
                              * A 255 (other values reserved, drawn as 255); bg's A 255 the text's box (x .. x + its
                              * width, y .. y + the font's height) filled with bg first, 0 no background (the glyphs
-                             * blended over what is there), between: bg blended over the box, then the glyphs. attr:
-                             * TA_UNDER a line under the baseline, TA_INV fg and bg swapped (with their alphas), TA_BOLD
+                             * blended over what is there), between: bg blended over the box, then the glyphs (a
+                             * smooth font's ink may reach past the box by its glyphs' overhang, at most 64). attr:
+                             * TA_UNDER a line under the baseline, TA_INV fg and bg swapped (bg's alpha then decides the
+                             * box; the glyphs are always opaque), TA_BOLD
                              * a bitmap font smeared one pixel right as O_TEXT's (a smooth font: ignored) */
 #define O_RIMAGE        9   /* id, sx, sy, w, h, dx, dy, alpha: an image (IMG_ARGB blended; a planar one's pens in the
                              * screen's colours, its mask kept) at a global opacity 0-255 (255 as O_IMAGE) */

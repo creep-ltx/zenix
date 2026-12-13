@@ -44,3 +44,16 @@ const char *ttf_box(const struct ttf *t, unsigned gi, int *x0, int *y0, int *x1,
 extern const char ttf_wide[];
 const char *ttf_glyph(const struct ttf *t, unsigned gi, int em64, int emx64, int h, int base, void *work,
                       struct ttf_pic *p);
+
+/* D70 (docs/d70-zenith.md 5): a glyph's coverage, the outline sampled 4 x 4 times a pixel (no dropout rule: a thin
+ * stroke is a faint one): w x h pixels of 0-15 (16 samples in: 15), two a byte (the left in the high half), rows of
+ * (w + 1) / 2 bytes, cut to the ink; column 0 is x0 pixels right of the pen, row 0 is line top of the line box */
+struct ttf_grey {
+    int x0, w, top, h, adv;
+    unsigned char acc[TTF_MAXH * TTF_MAXW];         /* (the samples a pixel while drawing) */
+    unsigned char cov[TTF_MAXH * (TTF_MAXW / 2)];
+};
+/* as ttf_glyph (the same em, lines and baseline; ttf_wide for an ink wider than TTF_MAXW) -> 0 or the reason */
+const char *ttf_grey(const struct ttf *t, unsigned gi, int em64, int emx64, int h, int base, void *work,
+                     struct ttf_grey *g);
+

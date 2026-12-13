@@ -706,3 +706,97 @@ const char *ttf_glyph(const struct ttf *t, unsigned gi, int em64, int emx64, int
                 p->bits[r * p->bpr + ((col - cmin) >> 3)] |= (u8)(0x80 >> ((col - cmin) & 7));
     return 0;
 }
+
+/* ---- D70: smooth glyphs. The outline's lines in sixteenths of a pixel (shifted so the ink starts near 0: the values
+ * stay within 16 bits), then crossings() as for the 1-bit picture, its rows and columns now the samples': four rows
+ * of samples a pixel row, four columns a pixel column, each sample at the centre of its sixteenth of the pixel ---- */
+const char *ttf_grey(const struct ttf *t, unsigned gi, int em64, int emx64, int h, int base, void *work,
+                     struct ttf_grey *g)
+{
+    struct work *w = work;
+    struct ctx c = { t, w, 0, em64, emx64, t->upem, 0, 0, 0 };
+    g->x0 = g->w = g->top = g->h = g->adv = 0;
+    if (h < 1 || h > TTF_MAXH || base < 0 || base >= h || em64 < 64 || em64 > 64 * 128 || emx64 < 64 || emx64 > 64 * 240)
+        return "a size outside what is drawn";
+    int adv, lsb;
+    const char *why = ttf_hmetrics(t, gi, &adv, &lsb);
+    if (why)
+        return why;
+    g->adv = (adv * emx64 / t->upem + 32) >> 6;
+    if (g->adv > 255)
+        return ttf_wide;
+    struct xf id = { 16384, 0, 0, 16384, 0, 0 };
+    glyph(&c, gi, &id, 0);
+    if (c.why)
+        return c.why;
+    if (!c.ne)
+        return 0;                               /* a space */
+    int xmin = 30000, xmax = -30000;
+    for (int i = 0; i < c.ne; i++) {
+        const struct edge *e = &w->e[i];
+        int a = e->x0 < e->x1 ? e->x0 : e->x1, b = e->x0 < e->x1 ? e->x1 : e->x0;
+        if (a < xmin) xmin = a;
+        if (b > xmax) xmax = b;
+    }
+    int cx0 = xmin >> 6, ncol = (xmax >> 6) - cx0 + 1;
+    if (ncol > TTF_MAXW)
+        return ttf_wide;
+    for (int i = 0; i < c.ne; i++) {            /* x from the first column's left edge, both times 4 */
+        struct edge *e = &w->e[i];
+        if (iabs(e->y0) > 8000 || iabs(e->y1) > 8000)
+            return "a glyph reaching more than 125 pixels from its baseline";
+        e->x0 = (short)((e->x0 - cx0 * 64) * 4);
+        e->x1 = (short)((e->x1 - cx0 * 64) * 4);
+        e->y0 = (short)(e->y0 * 4);
+        e->y1 = (short)(e->y1 * 4);
+    }
+    for (int i = 0; i < h * ncol; i++)
+        g->acc[i] = 0;
+    /* sample row K (sixteenths: its centre at K * 64 + 32 of the scaled lines) lies in pixel row base - (K >> 2) */
+    int K0 = 4 * (base - h + 1), NK = 4 * h;
+    for (int k0 = K0; k0 < K0 + NK; k0 += 128) {
+        int nk = K0 + NK - k0 < 128 ? K0 + NK - k0 : 128;
+        if ((why = crossings(&c, 0, k0, nk)))
+            return why;
+        for (int i = 0; i < nk; i++) {
+            int s = i ? w->cnt[i - 1] : 0, n = w->cnt[i] - s, *a = w->cross + s, wind = 0, xa = 0;
+            int row = base - ((k0 + i) >> 2);
+            sort(a, n);
+            for (int j = 0; j < n; j++) {
+                int was = wind, x = a[j] >> 1;
+                wind += (a[j] & 1) ? 1 : -1;
+                if (!was && wind)
+                    xa = x;
+                else if (was && !wind) {
+                    int f = ceil64(xa - 32), l = ceil64(x - 32) - 1;     /* sample centres in [xa, x) */
+                    if (f < 0) f = 0;
+                    if (l > 4 * ncol - 1) l = 4 * ncol - 1;
+                    for (int col = f; col <= l; col++)
+                        g->acc[row * ncol + (col >> 2)]++;
+                }
+            }
+        }
+    }
+    int r0 = h, r1 = -1, c0 = ncol, c1 = -1;    /* cut to the ink */
+    for (int r = 0; r < h; r++)
+        for (int col = 0; col < ncol; col++)
+            if (g->acc[r * ncol + col]) {
+                if (r < r0) r0 = r;
+                if (r > r1) r1 = r;
+                if (col < c0) c0 = col;
+                if (col > c1) c1 = col;
+            }
+    if (r1 < 0)
+        return 0;
+    g->x0 = cx0 + c0;
+    g->w = c1 - c0 + 1;
+    g->top = r0;
+    g->h = r1 - r0 + 1;
+    int cs = (g->w + 1) / 2;
+    for (int r = 0; r < g->h; r++)
+        for (int k = 0; k < cs; k++) {
+            int a = g->acc[(r0 + r) * ncol + c0 + 2 * k], b = 2 * k + 1 < g->w ? g->acc[(r0 + r) * ncol + c0 + 2 * k + 1] : 0;
+            g->cov[r * cs + k] = (u8)((a > 15 ? 15 : a) << 4 | (b > 15 ? 15 : b));
+        }
+    return 0;
+}

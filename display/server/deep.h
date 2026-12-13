@@ -37,7 +37,9 @@ struct dpmix {
 };
 void dp_mixinit(struct dpmix *m, const unsigned char *gamma);   /* gamma 0: c * 17 */
 void dp_mixset(struct dpmix *m, dpx fg, dpx bg);                /* the mixes for these colours (kept if the same) */
-/* bg opaque (DP_NOBG clear): each pixel the table's mix (a look-up); DP_NOBG set: fg blended over the pixel */
+/* each covered pixel: fg blended over it, one of no coverage left as it is. With bg opaque (DP_NOBG clear) a pixel
+ * that is bg takes the table's mix (one look-up: the caller fills the text's box with bg first, so only where glyph
+ * boxes overlap is a pixel blended) */
 void dp_cov(const struct dpmap *b, int x, int y, const unsigned char *cov, int cs, const struct fbr *c,
             struct dpmix *m, dpx fg, dpx bg);
 

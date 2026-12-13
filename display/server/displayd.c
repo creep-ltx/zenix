@@ -11,6 +11,9 @@
  * gives is checked with SYS_peer before it is read or written, every order's lengths and places before use; events
  * reach a client only through SYS_post, which the kernel checks against the client's memory at every write. */
 #include "dpyd.h"
+#ifdef ZENITH
+#include "deep.h"
+#endif
 #include "../screenfile.h"
 #include "fb.h"
 #include "../../kernel/cardproto.h"
@@ -233,6 +236,9 @@ struct client {
     u32 ring, nrec, head;               /* the ring in the client's memory; the next record we write */
     char name[DPY_NAME];
     u32 imgbytes;                       /* its images' chip RAM (at most IMG_BUDGET) */
+#ifdef ZENITH
+    u32 argbbytes;                      /* D70: its IMG_ARGB images' fast RAM (at most IMG_ARGBMAX) */
+#endif
     struct dpyev pend[NPEND];
     int npend, lost;
 };
@@ -256,8 +262,23 @@ const u8 *dpy_image(int id, int cl, struct bm **img)
     return 0;
 }
 
+#ifdef ZENITH
+#define IMG_ARGBMAX (4u << 20)          /* D70: a client's IMG_ARGB images (dpycaps.imgmax) */
+#define IMG_ARGBALL (8u << 20)          /* ... and every client's together */
+static u32 argb_all;                    /* every client's IMG_ARGB bytes together */
+#endif
 static void img_free(int i)
 {
+#ifdef ZENITH
+    if (DEEP_BM(&imgs[i].bm)) {
+        argb_all -= imgs[i].bm.stride * imgs[i].bm.h;
+        if (imgs[i].cl < NCL)
+            cls[imgs[i].cl].argbbytes -= imgs[i].bm.stride * imgs[i].bm.h;
+        bm_free(&imgs[i].bm);
+        imgs[i].id = 0;
+        return;
+    }
+#endif
     if (imgs[i].cl < NCL)
         cls[imgs[i].cl].imgbytes -= imgs[i].bm.stride * imgs[i].bm.h;
     bm_free(&imgs[i].bm);
@@ -406,8 +427,28 @@ static u16 ptrcol[3] = { 0x000, 0xFFF, 0x888 };         /* the pointer's: sprite
 #ifndef NO_RTG
 static void drv_palette(void);
 #endif
+#ifdef ZENITH
+static int pal_quiet;                   /* set_palette's caller draws every window again itself (screen_resized) */
+#endif
 static void set_palette(void)
 {
+#ifdef ZENITH
+    if (rtg && DEEP_BM(&scr)) {         /* D70 4.4: the pens' colours are drawn into the deep screen: a change of them
+                                         * means every window drawn again (themes change rarely); the pointer's only
+                                         * a show */
+        dpx was[16];
+        memcpy(was, pen_rgb, sizeof was);
+        deep_pens(style.palette, ptrcol);
+        cw(&copl[0][cop_col + 1], style.palette[0] & 0xFFF);
+        cw_flush();
+        fb_pens(&card, style.palette, 16, ptrcol);
+        fb_strip(&card);                /* D66: the pixels no logical one covers, in pen 0's colour */
+        if (memcmp(was, pen_rgb, sizeof was) && grabbed && !pal_quiet)
+            win_screen();
+        fb_all();
+        return;
+    }
+#endif
     if (rtg) {                          /* D43: the card's pens, all shown again; the chipset's colour 0 */
         cw(&copl[0][cop_col + 1], style.palette[0] & 0xFFF);
         cw_flush();
@@ -850,9 +891,27 @@ static int scale_for(unsigned pw, unsigned ph, int want)
     return q;
 }
 /* the pens' bitmap for pw x ph at q (and the row buffer a scale needs) -> 0, -ENOMEM (nothing kept) */
+#ifdef ZENITH
+int deep_next;
+#endif
 static int pens_new(struct bm *nb, u8 **row, unsigned pw, unsigned ph, int q)
 {
     *row = 0;
+#ifdef ZENITH
+    if (deep_next) {                    /* D70: the deep screen, and a row buffer for the pointer (and the scale) */
+        unsigned lw = pw * 2 / (unsigned)q;
+        if (!(*row = malloc((pw > lw ? pw : lw) * 4)))
+            return -ENOMEM;
+        if (bm_alloc(nb, (int)lw, (int)(ph * 2 / (unsigned)q), DEEP) < 0) {
+            free(*row);
+            *row = 0;
+            return -ENOMEM;
+        }
+        nb->kept = 0;
+        chip_used -= nb->stride * nb->h;
+        return 0;
+    }
+#endif
     if (q > 2 && !(*row = malloc(pw)))
         return -ENOMEM;
     if (bm_alloc(nb, (int)(pw * 2 / (unsigned)q), (int)(ph * 2 / (unsigned)q), CHUNKY) < 0) {
@@ -916,6 +975,9 @@ static int card_take(void)
     }
     int q = scale_for(f->width, f->height, want_q);     /* D66 */
     u8 *row;
+#ifdef ZENITH
+    deep_next = f->bpp >= 2;            /* D70: a card of 15-32 bits gets the deep screen */
+#endif
     if (pens_new(&scr, &row, f->width, f->height, q) < 0) {
         dprintf(2, "displayd: no fast RAM for the RTG screen's pens (%u KB): the chipset's screen\n",
                 ((u32)f->width * f->height * 4 / (u32)(q * q)) >> 10);
@@ -933,6 +995,10 @@ static int card_take(void)
     }
     rtg = 1;
     chip_budget = 2u << 20;             /* the kept copies are fast RAM now, a byte a pixel (D43 4) */
+#ifdef ZENITH
+    if (DEEP_BM(&scr))
+        chip_budget = 4u << 20;         /* D70: the deep screen's kept copies, 4 bytes a pixel */
+#endif
     dprintf(1, "displayd: RTG screen %ux%u, format %u, %u bytes a pixel, at 0x%x, %u bytes a row%s%s\n", card.pw,
             card.ph, card.format, card.bpp, (u32)card.base, card.bpr, hvs_reg ? ", the Pi's HDMI switched" : "",
             f->flags & HWFB_TEST ? " (a test's pretend card)" : "");
@@ -976,6 +1042,9 @@ static int drv_set(unsigned w, unsigned h, unsigned bits)
     struct bm nb, old = scr;            /* (fast RAM first: nothing of the card changes when there is none) */
     int q = scale_for(w, h, want_q);    /* D66: the pens at the logical size */
     u8 *row;
+#ifdef ZENITH
+    deep_next = bits >= 15;             /* D70: a picture of 15-32 bits gets the deep screen */
+#endif
     if (pens_new(&nb, &row, w, h, q) < 0)
         return -ENOMEM;
     memset(&u, 0, sizeof u);
@@ -1012,6 +1081,10 @@ static int drv_set(unsigned w, unsigned h, unsigned bits)
     drv_on = 1;
     rtg = 1;
     chip_budget = 2u << 20;
+#ifdef ZENITH
+    if (DEEP_BM(&scr))
+        chip_budget = 4u << 20;         /* D70: the deep screen's kept copies, 4 bytes a pixel */
+#endif
     clear_damage();
     dprintf(1, "displayd: the card's desktop %ux%u, %u bits, at 0x%x, %u bytes a row\n", card.pw, card.ph, u.bits,
             u.base, u.bpr);
@@ -1078,7 +1151,13 @@ static void screen_resized(int ow, int oh)
     for (int i = 0; i < NCL; i++)
         if (cls[i].used)
             ev_to(i, &e);
+#ifdef ZENITH
+    pal_quiet = 1;                      /* (win_screen just below draws every window again) */
+#endif
     set_palette();                      /* the pens' table for the new depth (and the card's pens at 8 bits) */
+#ifdef ZENITH
+    pal_quiet = 0;
+#endif
     win_screen();
     fb_pointer(ptx - PHX, pty - PHY);
 }
@@ -1752,6 +1831,9 @@ static void drop(int cl)
     for (int i = 0; i < NIMG; i++)
         if (imgs[i].id && imgs[i].cl == cl)
             img_free(i);
+#ifdef ZENITH
+    font_tdrop(cl);                     /* D70: the table's fonts it held */
+#endif
 }
 static int hello(struct umsg *m)
 {
@@ -1815,6 +1897,48 @@ static int hello(struct umsg *m)
     }
     return DPY_VERSION;
 }
+#ifdef ZENITH
+_Static_assert(NCL == NCL_MAX, "font.c's holders: NCL clients");
+/* D70: an IMG_ARGB image (proto.h): rows of w premultiplied longs, copied into fast RAM, each gun at most its alpha */
+static int img_argb(struct umsg *m, int cl, const struct dpyimage *d)
+{
+    if (!rtg || !DEEP_BM(&scr) || (d->flags & IMG_MASK) || d->depth != 32 || !d->w || !d->h || d->w > 2048 ||
+        d->h > 2048)
+        return -EINVAL;
+    u32 bytes = (u32)d->w * d->h * 4;
+    if (cls[cl].argbbytes + bytes > IMG_ARGBMAX || argb_all + bytes > IMG_ARGBALL)
+        return -ENOMEM;
+    if (peer(m, PEER_RD, d->data, bytes) < 0)
+        return -EFAULT;
+    int k = -1;
+    for (int i = 0; i < NIMG; i++)
+        if (!imgs[i].id) { k = i; break; }
+    if (k < 0)
+        return -ENOSPC;
+    struct image *im = &imgs[k];
+    if (bm_alloc(&im->bm, d->w, d->h, DEEP) < 0)
+        return -ENOMEM;
+    im->bm.kept = 0;
+    chip_used -= bytes;
+    const u32 *src = (const u32 *)d->data;
+    u32 *dst = (u32 *)im->bm.p;
+    for (u32 i = 0; i < bytes / 4; i++) {
+        u32 v = src[i], al = v >> 24, r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255;
+        dst[i] = al << 24 | (r > al ? al : r) << 16 | (g > al ? al : g) << 8 | (b > al ? al : b);
+    }
+    cls[cl].argbbytes += bytes;
+    argb_all += bytes;
+    im->mask = 0;
+    struct bm *dummy;
+    do {                                /* a number no image has now */
+        im->id = next_img++;
+        if (!next_img) next_img = 1;
+        dpy_image(im->id, -1, &dummy);
+    } while (dummy && dummy != &im->bm);
+    im->cl = (u8)cl;
+    return im->id;
+}
+#endif
 static struct win *mine(int cl, u32 id)
 {
     struct win *w = win_get((int)id);
@@ -2016,12 +2140,43 @@ static int req(struct umsg *m)
     }
     case DPY_FONT: {                    /* a[0] 0: the desktop's font; any name: the 8 x 8 (the terminals') */
         struct dpyfont fi;
+#ifdef ZENITH
+        if (!a[0] && (a[2] & DPYFN_LOAD))
+            return -EINVAL;
+        if (a[0] && (a[2] & DPYFN_LOAD)) {  /* D70: a font of the table, by name and size */
+            char nm[32];
+            if (peer(m, PEER_RD, a[0], 1) < 0)
+                return -EFAULT;
+            u32 k = 0;
+            for (; k < sizeof nm - 1 && peer(m, PEER_RD, a[0] + k, 1) == 0 && ((const char *)a[0])[k]; k++)
+                nm[k] = ((const char *)a[0])[k];
+            nm[k] = 0;
+            if (k == sizeof nm - 1 || a[1] < 1 || a[1] > 255)
+                return -EINVAL;             /* (a name of at most 30 bytes: font_tload takes 25) */
+            int f = font_tload(nm, (int)a[1], (a[2] & DPYFN_SMOOTH) != 0, cl);
+            if (f < 0 || font_tinfo(f, &fi) < 0)
+                return f < 0 ? f : -EINVAL;
+            return (int)((u32)f << 16 | (u32)(fi.xsize > 255 ? 255 : fi.xsize) << 8 | (fi.height > 255 ? 255 : fi.height));
+        }
+#endif
         font_info(a[0] ? 0 : DPYF_UI, &fi);
         return (int)((u32)fi.id << 16 | (u32)(fi.xsize & 0xFF) << 8 | fi.height);
     }
     case DPY_FONT_INFO: {
         _Static_assert(sizeof(struct dpyfont) == DPYFONT_FIRST, "struct dpyfont is frozen at 304 bytes");
         struct dpyfont *d = (struct dpyfont *)a[1];
+#ifdef ZENITH
+        if (a[0] > DPYF_UI) {               /* D70: a table id in use */
+            struct dpyfont ti;
+            if (a[0] > 0xFFFF || font_tinfo((int)a[0], &ti) < 0)
+                return -EINVAL;
+            if (peer(m, PEER_WR, a[1], DPYFONT_FIRST) < 0 || d->size < DPYFONT_FIRST)
+                return -EFAULT;
+            ti.size = d->size;
+            memcpy(d, &ti, DPYFONT_FIRST);
+            return 0;
+        }
+#endif
         if (a[0] > DPYF_UI)
             return -EINVAL;
         if (peer(m, PEER_WR, a[1], DPYFONT_FIRST) < 0 || d->size < DPYFONT_FIRST)
@@ -2040,6 +2195,10 @@ static int req(struct umsg *m)
         memcpy(&q, (const void *)a[0], DPYIMAGE_FIRST);
         if (q.size < DPYIMAGE_FIRST)
             return -EFAULT;
+#ifdef ZENITH
+        if (d->flags & IMG_ARGB)            /* D70: premultiplied ARGB in fast RAM */
+            return img_argb(m, cl, d);
+#endif
         int planes = d->depth + (d->flags & IMG_MASK ? 1 : 0);
         u32 wpr = (u32)(d->w + 15) / 16 * 2;
         if (!d->w || !d->h || d->w > 640 || d->h > 256 || d->depth < 1 || d->depth > 4)
@@ -2090,6 +2249,42 @@ static int req(struct umsg *m)
                 return 0;
             }
         return -ENOENT;
+#ifdef ZENITH
+    case DPY_CAPS: {                    /* D70: what this server draws */
+        _Static_assert(sizeof(struct dpycaps) == DPYCAPS_FIRST, "struct dpycaps is frozen at 24 bytes");
+        struct dpycaps *d = (struct dpycaps *)a[0], c;
+        if (peer(m, PEER_WR, a[0], 2) < 0)
+            return -EFAULT;
+        u32 n = d->size < sizeof c ? d->size : sizeof c;
+        if (n < DPYCAPS_FIRST || peer(m, PEER_WR, a[0], n) < 0)
+            return -EFAULT;
+        memset(&c, 0, sizeof c);
+        c.size = (u16)n;
+        int deep = rtg && DEEP_BM(&scr);
+        c.flags = (u16)(deep ? DPYCAP_RGB | DPYCAP_ALPHA | DPYCAP_AAFONT : 0);
+        c.bits = (u8)(!rtg ? 0 : card.format == RGBFB_R5G5B5 || card.format == RGBFB_R5G5B5PC ||
+                      card.format == RGBFB_B5G5R5PC ? 15 : card.bpp * 8);
+        c.scale = (u8)scale_now();
+        c.w = scr.w;
+        c.h = scr.h;
+        c.fonts = (u16)font_tcount();
+        c.fontsfree = (u16)font_tfree_n();
+        u32 room = IMG_ARGBALL - argb_all + cls[cl].argbbytes;     /* (the smaller of its own and all's) */
+        c.imgmax = !deep ? 0 : room < IMG_ARGBMAX ? room : IMG_ARGBMAX;
+        c.imgused = cls[cl].argbbytes;
+        memcpy(d, &c, n);
+        return 0;
+    }
+    case DPY_FONT_FREE:
+        return font_tfree((int)a[0], cl);
+    case DPY_TEXTW: {
+        if (a[2] > DPY_TEXTMAX || (a[2] && peer(m, PEER_RD, a[1], a[2]) < 0))
+            return a[2] > DPY_TEXTMAX ? -EINVAL : -EFAULT;
+        if (a[0] > 0xFFFF || (a[0] > DPYF_UI && !font_rok((int)a[0])))
+            return -EINVAL;
+        return font_rw(font_rok((int)a[0]), (const u8 *)a[1], a[2]);
+    }
+#endif
     case DPY_PALETTE: {
         u32 n = a[1] > 16 ? 16 : a[1];
         if (n && peer(m, PEER_WR, a[0], n * 2) < 0)

@@ -5,6 +5,7 @@
  *
  *   ttf2font [-q] [-o DIR] [-n NAME] FONT.ttf SIZE...   DIR/NAME/SIZE and DIR/NAME.font (DIR /var/cache/fonts)
  *   ttf2font [-q] -c FONT.ttf [OUT.zcf]                  the console's 8 x 8 font past U+00FF (ZCF1)
+ *   ttf2font [-q] -a [-o DIR] [-n NAME] FONT.ttf SIZE...  DIR/NAME/SIZE.aa: smooth, for Zenith (D70, ZAF1)
  *
  * Every file is written beside its place and renamed over it, so a cut leaves the old file or the new one. */
 #include "libz.h"
@@ -75,19 +76,21 @@ static void mkdirs(char *path)
     sys_mkdir(path);
 }
 
-static const char USAGE[] = "usage: ttf2font [-q] [-o DIR] [-n NAME] FONT.ttf SIZE...\n"
+static const char USAGE[] = "usage: ttf2font [-q] [-a] [-o DIR] [-n NAME] FONT.ttf SIZE...\n"
                             "       ttf2font [-q] -c FONT.ttf [OUT.zcf]\n";
 static int usage(void) { zusage(USAGE); }
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     const char *dir = "/var/cache/fonts", *name = 0;
-    int console = 0, i = 1;
+    int console = 0, aa = 0, i = 1;
     for (; zisopt(argc, argv, &i, USAGE); i++) {
         if (!strcmp(argv[i], "-q"))
             quiet = 1;
         else if (!strcmp(argv[i], "-c"))
             console = 1;
+        else if (!strcmp(argv[i], "-a"))
+            aa = 1;
         else if (!strcmp(argv[i], "-o") && i + 1 < argc)
             dir = argv[++i];
         else if (!strcmp(argv[i], "-n") && i + 1 < argc)
@@ -95,7 +98,7 @@ int main(int argc, char **argv)
         else
             zbadopt(argv[i], USAGE);
     }
-    if (i >= argc || (!console && i + 1 >= argc) || (console && i + 2 < argc))
+    if (i >= argc || (!console && i + 1 >= argc) || (console && (i + 2 < argc || aa)))
         return usage();
     const char *src = argv[i++];
     /* the font's name: -n, else the file's name without its folder and ".ttf" */
@@ -176,6 +179,27 @@ int main(int argc, char **argv)
         unsigned char *f;
         u32 fl;
         struct ttf_size how;
+        if (aa) {                               /* D70: the smooth font, SIZE.aa (no contents file: displayd names it) */
+            if ((why = ttf_zaf(&t, (int)size, st.size, st.mtime, zalloc, zfree, &f, &fl, &how))) {
+                bad = fail(src, why);
+                free(path);
+                continue;
+            }
+            u32 ticks = sys_ticks() - t0;
+            snprintf(path, strlen(dir) + 40, "%s/%s/%lu.aa", dir, nm, size);
+            int r = put(path, f, fl);
+            free(f);
+            if (r < 0)
+                bad = fail(path, errtext(r));
+            else if (!quiet)
+                dprintf(1, "ttf2font: %s: %d glyphs, %d lines (baseline %d), %u bytes, smooth, %u.%02u s\n", path,
+                        how.nglyphs, how.h, how.base, fl, ticks / 100, ticks % 100);
+            if (how.wide)
+                dprintf(2, "ttf2font: %s %lu: %d glyphs wider than 64 pixels or 255 across left out (the 8x8 stands in)\n",
+                        nm, size, how.wide);
+            free(path);
+            continue;
+        }
         if ((why = ttf_amifont(&t, (int)size, TTF_XR, nm, st.size, st.mtime, zalloc, zfree, &f, &fl, &how))) {
             bad = fail(src, why);
             free(path);

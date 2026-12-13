@@ -158,7 +158,7 @@ static void ops(void)
                     int kx = xx - x, v = cv[(yy - y) * cs + kx / 2] >> (kx & 1 ? 0 : 4) & 15;
                     u32 s = mpremul(fg, gamma[v]);
                     if (bg == DP_NOBG) { if (v) m[yy][xx] = mover(s, m[yy][xx]); }
-                    else m[yy][xx] = mover(s, bg);
+                    else if (v) m[yy][xx] = mover(s, m[yy][xx]);   /* (the table when the pixel is bg) */
                 }
             free(cv);
             check(same(), bg == DP_NOBG ? "coverage over the picture" : "coverage on a background", i);

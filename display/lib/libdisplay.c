@@ -232,6 +232,65 @@ int dpy_image_new(int w, int h, int depth, int flags, const void *planes)
     return dpy_call(DPY_IMAGE, (u32)&d, 0, 0, 0);
 }
 int dpy_image_free(int id) { return dpy_call(DPY_IMAGE_FREE, (u32)id, 0, 0, 0); }
+
+/* ---- D70 (docs/d70-zenith.md 4.5): Zenith's server; on an older server or the base one the requests answer an error
+ * and the orders are skipped (ask dpy_caps first) ---- */
+int dpy_caps(struct dpycaps *c)
+{
+    memset(c, 0, sizeof *c);
+    c->size = sizeof *c;
+    int r = dpy_call(DPY_CAPS, (u32)c, 0, 0, 0);
+    if (r < 0)
+        memset(c, 0, sizeof *c);        /* no RGB, no fonts: the classic look */
+    return r;
+}
+int dpy_fontload(const char *name, int size, int flags, struct dpyfont *f)
+{
+    int r = dpy_call(DPY_FONT, (u32)name, (u32)size, (u32)(flags | DPYFN_LOAD), 0);
+    if (r < 0 || (r >> 16) < 2)
+        return r < 0 ? r : -ENOSYS;     /* (an older server answers the 8 x 8: no table) */
+    if (f && dpy_font(r >> 16, f) < 0)
+        return -EINVAL;
+    return r >> 16;
+}
+int dpy_fontfree(int id) { return dpy_call(DPY_FONT_FREE, (u32)id, 0, 0, 0); }
+int dpy_rtextw(int font, const char *s, int n) { return dpy_call(DPY_TEXTW, (u32)font, (u32)s, (u32)n, 0); }
+void dpy_rfill(int win, int x, int y, int w, int h, unsigned argb)
+{
+    unsigned short *o = order(win, O_RFILL, 7);
+    if (o) { o[0] = (unsigned short)x; o[1] = (unsigned short)y; o[2] = (unsigned short)w; o[3] = (unsigned short)h;
+             o[4] = (unsigned short)(argb >> 16); o[5] = (unsigned short)argb; }
+}
+void dpy_rtext(int win, const struct dpyfont *f, int x, int y, unsigned fg, unsigned bg, int attr, const char *s, int n)
+{
+    while (n > 0) {
+        int k = n > 200 ? 200 : n;      /* an order is at most 255 words */
+        if (k < n)
+            while (k > 1 && ((unsigned char)s[k] & 0xC0) == 0x80)
+                k--;
+        unsigned short *o = order(win, O_RTEXT, (unsigned)(10 + (k + 1) / 2));
+        if (!o)
+            return;
+        o[0] = (unsigned short)x; o[1] = (unsigned short)y; o[2] = (unsigned short)(f ? f->id : 0);
+        o[3] = (unsigned short)(fg >> 16); o[4] = (unsigned short)fg; o[5] = (unsigned short)(bg >> 16);
+        o[6] = (unsigned short)bg; o[7] = (unsigned short)attr; o[8] = (unsigned short)k;
+        memcpy(&o[9], s, (u32)k);
+        if (k < n)                      /* the next piece's place: a smooth font's widths past 255 are the server's */
+            x += f && (f->flags & DPYFF_SMOOTH) ? dpy_rtextw(f->id, s, k) : dpy_textw(f, s, k);
+        s += k;
+        n -= k;
+    }
+}
+void dpy_rimage(int win, int id, int sx, int sy, int w, int h, int dx, int dy, int alpha)
+{
+    unsigned short *o = order(win, O_RIMAGE, 9);
+    if (o) { o[0] = (unsigned short)id; o[1] = (unsigned short)sx; o[2] = (unsigned short)sy; o[3] = (unsigned short)w;
+             o[4] = (unsigned short)h; o[5] = (unsigned short)dx; o[6] = (unsigned short)dy; o[7] = (unsigned short)alpha; }
+}
+int dpy_image_argb(int w, int h, const unsigned *argb)
+{
+    return dpy_image_new(w, h, 32, IMG_ARGB, argb);
+}
 int dpy_palette(unsigned short *pal, int n) { return dpy_call(DPY_PALETTE, (u32)pal, (u32)n, 0, 0); }
 
 int dpy_port(void) { return myport; }

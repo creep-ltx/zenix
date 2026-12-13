@@ -714,13 +714,15 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `openmui-legal`), depending on `zine`. The guest prefix's built-in assign `CLIPS:` (T:'s folder `Clipboards`, as
   AmigaOS's `RAM:Clipboards`): clipboard.device's unit N is the file `CLIPS:N` (0-255, the clip's IFF bytes as written).
 - **D70 stages 2-3 (Zenith's display server, branch d70-stage2, 2026-12-13; docs/d70-zenith.md 4.5):** the base
-  `displayd` answers none of this (`-ENOSYS` for the requests, the orders skipped by their length), so a client asks
-  first. `DPY_CAPS` 25 (a[0] `struct dpycaps`, 24 bytes, first size `DPYCAPS_FIRST` 24: `size` (in, the server writes
+  `displayd` answers none of this (an error for the requests: `-ENOSYS`, or `-ENOENT` to the window manager's client,
+  as for every unknown request; the orders skipped by their length), so a client asks first (any error: no RGB). `DPY_CAPS` 25 (a[0] `struct dpycaps`, 24 bytes, first size `DPYCAPS_FIRST` 24: `size` (in, the server writes
   at most that many), `flags`, `bits` (the card picture's bits, 0 the chipset), `scale` (halves), `w`, `h` (logical),
-  `fonts`, `fontsfree` (the font table), `pad`, `imgmax`, `imgused` (a client's `IMG_ARGB` bytes); -> 0, -EFAULT;
+  `fonts`, `fontsfree` (the font table), `pad`, `imgmax` (the bytes the client may have now: its own limit or what
+  is left of every client's, the smaller), `imgused` (the client's `IMG_ARGB` bytes); -> 0, -EFAULT;
   `DPYCAP_RGB` 1, `DPYCAP_ALPHA` 2, `DPYCAP_AAFONT` 4). `DPY_FONT`'s a[2] (0 the old meaning): `DPYFN_LOAD` 1 (a[0]
   the name, a[1] the size: a font of the server's shared table, the Amiga font of the name first, else the TrueType;
-  -> id << 16 | width << 8 | height with id 2 or more, -ENOENT, -ENOSPC, -ENOMEM, -EINVAL), `DPYFN_SMOOTH` 2 (the
+  -> id << 16 | width << 8 | height with id 2 or more, -ENOENT, -ENOSPC (the table full, or the client holds 8
+  already), -ENOMEM, -EINVAL, -EFAULT), `DPYFN_SMOOTH` 2 (the
   TrueType font smooth); a client holds a font once however often it asks, until `DPY_FONT_FREE` 28 (a[0] the id ->
   0, -EINVAL not held) or its end; an id no client holds may be given to another font; `DPY_FONT_INFO` answers for a
   held table id (`DPYFF_SMOOTH` 4 in its flags for a smooth one) and -EINVAL for an id not in use; O_TEXT given a
@@ -730,14 +732,14 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   -ENOMEM past `imgmax`; -EINVAL on a server without `DPYCAP_ALPHA`). The orders (colours as two words, high then
   low, of a straight 0xAARRGGBB): `O_RFILL` 7 (x, y, w, h, argb: 7 words), `O_RTEXT` 8 (x, y, font, fg, bg, attr,
   nbytes, the bytes padded to a word: 10 words and the text; fg's alpha 255, other values reserved; bg's alpha 255 the
-  text's box filled, 0 none, between blended; `TA_UNDER`, `TA_INV`, `TA_BOLD` for bitmap fonts only), `O_RIMAGE` 9
+  text's box filled, 0 none, between blended; a smooth font's ink may reach past the box by its overhang, at most 64; `TA_UNDER`, `TA_INV`, `TA_BOLD` for bitmap fonts only), `O_RIMAGE` 9
   (id, sx, sy, w, h, dx, dy, alpha: 9 words; an ARGB or a planar image at a global opacity); skipped (nothing drawn)
   by a server without `DPYCAP_RGB`. Numbers only reserved (their arguments frozen when their stage builds them):
   `DPY_IMAGE_NAME` 26, `DPY_IMAGE_FIND` 27, `DPY_WM_STYLE2` 30, `DPY_POINTER2` 31, `O_NINE` 10, `DPYS_THEME` 2,
   `EV_ENTER` 13, `DPYCAP_SHARED` 8.
 - **D70 4.2 (the service drop-ins, branch d70-stage2, 2026-12-13; read by init, not boot: the kernel image has no
   room):** the folder `/etc/svctab.d/`, applied by `/bin/init` before anything else it does (after boot registered
-  `/etc/svctab`) and by zup after a live transaction; its files' lines in svctab's format (and any later growth of
+  `/etc/svctab`) and by zup after a live transaction that changed `/etc/svctab` or a drop-in; its files' lines in svctab's format (and any later growth of
   that format); the files read in unsigned byte order of their names, only names of 1-15 bytes of `A-Z a-z 0-9 - _`
   (others not read and said), at most 8 (`SVCD_MAX`; the rest said), plain files (not links) of at most 2 KB (a
   longer one not read); the folder and each file root's and not writable by group or others (else not read); a line

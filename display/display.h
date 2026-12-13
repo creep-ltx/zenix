@@ -40,6 +40,19 @@ int dpy_textw(const struct dpyfont *f, const char *s, int n);   /* n bytes of UT
 /* images and colours */
 int dpy_image_new(int w, int h, int depth, int flags, const void *planes);    /* -> its id */
 int dpy_image_free(int id);
+/* D70 (docs/d70-zenith.md 4.5): Zenith's server (displayd-zenith on a card of 15-32 bits); elsewhere dpy_caps says no
+ * flags, the requests answer an error and the orders draw nothing */
+int dpy_caps(struct dpycaps *c);        /* -> 0 and c filled; -errno and c all 0 (an older or the base server) */
+/* a font of the server's table (DPYFN_SMOOTH: smooth on a DPYCAP_AAFONT server), its metrics into f (may be 0) -> its
+ * id, -errno (-ENOSYS: a server without the table) */
+int dpy_fontload(const char *name, int size, int flags, struct dpyfont *f);
+int dpy_fontfree(int id);
+int dpy_rtextw(int font, const char *s, int n);   /* DPY_TEXTW: every code point's width -> pixels, -errno */
+void dpy_rfill(int win, int x, int y, int w, int h, unsigned argb);     /* O_RFILL, 0xAARRGGBB */
+/* O_RTEXT: fg, bg 0xAARRGGBB (bg's A 0: none, 255 the box); f 0 the 8 x 8 */
+void dpy_rtext(int win, const struct dpyfont *f, int x, int y, unsigned fg, unsigned bg, int attr, const char *s, int n);
+void dpy_rimage(int win, int id, int sx, int sy, int w, int h, int dx, int dy, int alpha);   /* O_RIMAGE */
+int dpy_image_argb(int w, int h, const unsigned *argb);   /* IMG_ARGB: premultiplied 0xAARRGGBB rows -> its id */
 int dpy_palette(unsigned short *pal, int n);    /* -> the screen's depth */
 int dpy_mode(int mode);                  /* DPYM_HIRES, DPYM_LACE (DPYM_ASK: only asked) -> the mode now, -errno;
                                          * every client gets EV_SCREEN and dpy_w, dpy_h follow (D38 "Screen modes") */

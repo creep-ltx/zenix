@@ -16,12 +16,17 @@
  *    ttf_glyph drew it, the stamp; the contents file merged.
  * 3. The console's ZCF1 font written to ZCF-OUT (tools/mkconfont.py check reads it with the kernel's checks).
  * 4. Damaged files: hand-made faults refused with their reasons (one, units per em 16, only read safely); every cut of the file's first 4 KB and 600 cuts
- *    after; 4,000 files with bytes changed at random (a fixed seed): each read or refused, nothing read outside. */
+ *    after; 4,000 files with bytes changed at random (a fixed seed): each read or refused, nothing read outside.
+ * 5. D70's smooth fonts (ZAF1, zaf.h): sizes 6-48 written and passed by the server's own check, their stamps; each
+ *    glyph's coverage against the 1-bit picture's ink at the same size (sums within a tolerance), and against
+ *    FreeType's unhinted grey glyphs when built with it; 3,000 damaged files refused or read inside.
+ *   ttf-host-test aa FONT.ttf SIZE STRING OUT.pgm   the string drawn smooth (black on white) for the eye */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "ttfont.h"
 #include "amifont.h"
+#include "zaf.h"
 #ifdef HAVE_FREETYPE
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -147,10 +152,62 @@ static int text(const char *font, int size, const char *str)
     return 0;
 }
 
+/* D70: a string drawn from the ZAF1 file as displayd-zenith lays it out (the pen's advance, x0, top) into a PGM */
+static int aatext(const char *font, int size, const char *str, const char *out)
+{
+    FILE *f = fopen(font, "rb");
+    if (!f)
+        return 2;
+    fseek(f, 0, SEEK_END);
+    unsigned n = (unsigned)ftell(f);
+    rewind(f);
+    unsigned char *d = malloc(n);
+    if (fread(d, 1, n, f) != n)
+        return 2;
+    fclose(f);
+    struct ttf t;
+    unsigned char *z;
+    unsigned zn;
+    struct ttf_size hw;
+    if (ttf_open(&t, d, n) || ttf_zaf(&t, size, n, 1, al, free, &z, &zn, &hw) || zaf_check(z, zn))
+        return 1;
+    int W = 8, H = size + 8;
+    for (const char *p = str; *p; p++) {
+        const unsigned char *r = zaf_find(z, (unsigned char)*p);
+        W += r ? r[12] : size / 2;
+    }
+    unsigned char *img = malloc((size_t)W * H);
+    memset(img, 255, (size_t)W * H);
+    int pen = 4;
+    for (const char *p = str; *p; p++) {
+        const unsigned char *r = zaf_find(z, (unsigned char)*p);
+        if (!r) { pen += size / 2; continue; }
+        int w = r[8], h = r[9], x0 = (signed char)r[10], top = r[11], cs = (w + 1) / 2;
+        const unsigned char *cv = z + zaf_32(r + 4);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int v = (cv[y * cs + x / 2] >> (x & 1 ? 0 : 4)) & 15, X = pen + x0 + x, Y = 4 + top + y;
+                if (X >= 0 && X < W && v)
+                    img[Y * W + X] = (unsigned char)(255 - v * 17);
+            }
+        pen += r[12];
+    }
+    f = fopen(out, "wb");
+    fprintf(f, "P5\n%d %d\n255\n", W, H);
+    fwrite(img, 1, (size_t)W * H, f);
+    fclose(f);
+    free(img);
+    free(z);
+    free(d);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 5 && !strcmp(argv[1], "text"))
         return text(argv[2], atoi(argv[3]), argv[4]);
+    if (argc == 6 && !strcmp(argv[1], "aa"))
+        return aatext(argv[2], atoi(argv[3]), argv[4], argv[5]);
     if (argc != 3) {
         fprintf(stderr, "usage: ttf-host-test FONT.ttf ZCF-OUT\n");
         return 2;
@@ -458,6 +515,138 @@ int main(int argc, char **argv)
         snprintf(msg, sizeof msg, "4000 fonts with bytes changed at random: each read or refused, none read outside "
                  "(%d refused)", refused);
         check(refused > 0, msg);
+    }
+    /* ---- 5. D70: the smooth fonts ---- */
+    {
+        int ok = 1, sizes = 0, glyphs = 0;
+        long cov = 0, ink = 0, worst = 0;
+        char bad[200] = "";
+        for (int size = 6; size <= 48; size += size < 20 ? 1 : 4) {
+            unsigned char *z;
+            unsigned zn;
+            struct ttf_size hw;
+            const char *w = ttf_zaf(&t, size, n, 7654321, al, free, &z, &zn, &hw);
+            const char *r = w ? w : zaf_check(z, zn);
+            if (r) {
+                if (!*bad) snprintf(bad, sizeof bad, "%d: %s", size, r);
+                ok = 0;
+                if (!w) free(z);
+                continue;
+            }
+            sizes++;
+            if (!zaf_stamp_ok(z, n, 7654321, size) || zaf_stamp_ok(z, n + 1, 7654321, size) ||
+                zaf_stamp_ok(z, n, 7654321, size + 1) || zaf_16(z + 8) != (unsigned)size ||
+                zaf_16(z + 10) != (unsigned)hw.base || !zaf_find(z, 'A') || !zaf_find(z, 0x20AC) || !zaf_find(z, 0x2026) ||
+                zaf_find(z, 0x7F)) {
+                if (!*bad) snprintf(bad, sizeof bad, "%d: its header, stamp or glyphs (A, the euro, the ellipsis)", size);
+                ok = 0;
+            }
+            for (unsigned c = 33; c < 127; c++) {   /* the coverage's sum against the 1-bit ink, square pixels */
+                const unsigned char *rr = zaf_find(z, c);
+                unsigned g = ttf_index(&t, c);
+                if (!rr || !g || ttf_glyph(&t, g, hw.em64, hw.em64, size, hw.base, work, &pic))
+                    continue;
+                long a = 0, b = 0;
+                const unsigned char *cv = z + zaf_32(rr + 4);
+                for (int i = 0; i < (rr[8] + 1) / 2 * rr[9]; i++)
+                    a += (cv[i] >> 4) + (cv[i] & 15);
+                for (int i = 0; i < pic.bpr * size; i++)
+                    for (int k = 0; k < 8; k++)
+                        b += pic.bits[i] >> k & 1;
+                long dd = a - b * 15 < 0 ? b * 15 - a : a - b * 15;
+                cov += a;
+                ink += b * 15;
+                if (b && 100 * dd / (b * 15) > worst) worst = 100 * dd / (b * 15);
+                glyphs++;
+                if (rr[12] != (unsigned)pic.adv) {
+                    if (!*bad) snprintf(bad, sizeof bad, "%d: char %u advances %u, the 1-bit glyph %d", size, c, rr[12], pic.adv);
+                    ok = 0;
+                }
+            }
+            free(z);
+        }
+        long tot = ink ? 100 * (cov > ink ? cov - ink : ink - cov) / ink : 100;
+        snprintf(msg, sizeof msg, "smooth fonts (ZAF1) at %d sizes 6-48: written, checked, stamped; %d glyphs' coverage "
+                 "within %ld%% of the 1-bit ink in all (at most 12%%), %ld%% in the worst one%s%s", sizes, glyphs, tot,
+                 worst, *bad ? ": " : "", bad);
+        check(ok && sizes == 22 && tot <= 12, msg);
+    }
+#ifdef HAVE_FREETYPE
+    {                                           /* against FreeType's unhinted grey (8 bits) at 14 and 24 lines */
+        FT_Library lib;
+        FT_Face face;
+        FT_Init_FreeType(&lib);
+        FT_New_Memory_Face(lib, d, (FT_Long)n, 0, &face);
+        static const int szs[2] = { 14, 24 };
+        for (int k = 0; k < 2; k++) {
+            unsigned char *z;
+            unsigned zn;
+            struct ttf_size hw;
+            if (ttf_zaf(&t, szs[k], n, 1, al, free, &z, &zn, &hw)) { check(0, "a smooth size for FreeType"); continue; }
+            FT_Set_Char_Size(face, hw.em64, hw.em64, 72, 72);
+            long diff = 0, tot = 0;
+            int ng = 0;
+            for (unsigned c = 33; c < 127; c++) {
+                const unsigned char *rr = zaf_find(z, c);
+                if (!rr || FT_Load_Char(face, c, FT_LOAD_NO_HINTING | FT_LOAD_RENDER))
+                    continue;
+                FT_Bitmap *bm = &face->glyph->bitmap;
+                int fx = face->glyph->bitmap_left, fy = hw.base + 1 - face->glyph->bitmap_top;   /* its top row */
+                const unsigned char *cv = z + zaf_32(rr + 4);
+                int ox = (signed char)rr[10], oy = rr[11], w = rr[8], h = rr[9], cs = (w + 1) / 2;
+                /* both on one grid of the line box, columns -64..191 */
+                for (int y = 0; y < szs[k]; y++)
+                    for (int x = -16; x < 64; x++) {
+                        int a = 0, b = 0;
+                        if (x >= ox && x < ox + w && y >= oy && y < oy + h)
+                            a = ((cv[(y - oy) * cs + (x - ox) / 2] >> ((x - ox) & 1 ? 0 : 4)) & 15) * 17;
+                        if (x >= fx && x < fx + (int)bm->width && y >= fy && y < fy + (int)bm->rows)
+                            b = bm->buffer[(y - fy) * bm->pitch + (x - fx)];
+                        diff += a > b ? a - b : b - a;
+                        tot += b;
+                    }
+                ng++;
+            }
+            snprintf(msg, sizeof msg, "%d lines smooth: %d glyphs against FreeType's unhinted grey: the coverage differs "
+                     "by %ld%% of FreeType's ink (at most 20%%)", szs[k], ng, tot ? 100 * diff / tot : 100);
+            check(ng > 90 && tot && 100 * diff <= 20 * tot, msg);
+            free(z);
+        }
+        FT_Done_Face(face);
+        FT_Done_FreeType(lib);
+    }
+#endif
+    {                                           /* damaged ZAF1 files: refused, or every record inside */
+        unsigned char *z;
+        unsigned zn;
+        struct ttf_size hw;
+        unsigned seed = 777;
+        int refused = 0, wrong = 0;
+        if (!ttf_zaf(&t, 14, n, 1, al, free, &z, &zn, &hw)) {
+            unsigned char *y = malloc(zn);
+            for (int i = 0; i < 3000; i++) {
+                memcpy(y, z, zn);
+                unsigned len = zn;
+                for (int k = 0; k < 1 + (i & 7); k++) {
+                    seed = seed * 1103515245u + 12345u;
+                    unsigned at = (seed >> 8) % (i & 1 ? 32 + 16 * 300 : zn);
+                    y[at % zn] = (unsigned char)(seed >> 20);
+                }
+                if (i % 5 == 0) len = (seed >> 4) % zn;
+                if (zaf_check(y, len)) { refused++; continue; }
+                for (unsigned g = 0; g < zaf_16(y + 14); g++) {     /* every picture read, as the server draws */
+                    const unsigned char *r = y + ZAF_HDR + g * ZAF_REC;
+                    unsigned o = zaf_32(r + 4), b = (r[8] + 1) / 2 * r[9], sum = 0;
+                    for (unsigned q = 0; q < b; q++) sum += y[o + q];
+                    wrong += o + b > len;
+                    (void)sum;
+                }
+            }
+            free(y);
+            free(z);
+        }
+        snprintf(msg, sizeof msg, "3000 damaged smooth fonts: each refused or read inside (%d refused)", refused);
+        check(refused > 0 && !wrong, msg);
     }
     free(work);
     free(m);
