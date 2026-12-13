@@ -13,7 +13,7 @@
 #  - the record cleared when its server ended: the next desktop is the chipset's
 # Two setups: 32 (800 x 600, A8R8G8B8) and 16 (1024 x 768, R5G6B5).
 # A third setup, pi (D63): the Pi's own picture on a pretend Pi (pi_run below); D66's auto cell and 2x desktop there.
-# usage: tools/rtg-test.sh [32] [16] [pi]     (ZENIX_SERIAL, ZENIX_BUILD, ZENIX_OUT as the other tests)
+# usage: tools/rtg-test.sh [32] [16] [pi]     (ZENIX_SERIAL, ZENIX_BUILD, ZENIX_OUT as the other tests; ZENIX_ZENITH=1)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-rtg-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-rtg.XXXXXX")}; mkdir -p "$OUT"
@@ -23,6 +23,13 @@ pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
+# ZENIX_ZENITH=1 (DESIGN D70): the same checks with Zenith's display server (displayd-zenith through its drop-in): the
+# classic program's pens drawn into the deep screen must give the card the same pixels
+if [ -n "$ZENIX_ZENITH" ]; then
+    make -s BUILD="$B" "$B/displayd-zenith.zx" >>"$OUT/build.log" 2>&1 && tools/zenith-install.sh "$B/zenix.hdf" "$B" ||
+        { echo "FAIL displayd-zenith onto the image"; exit 1; }
+    echo "(with displayd-zenith)"
+fi
 
 # the card's bytes for a 12-bit colour: 4 bytes A8R8G8B8, 2 bytes R5G6B5 (as dpytest peek prints them)
 hexof() {
