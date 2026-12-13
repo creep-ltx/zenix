@@ -88,10 +88,6 @@ void fb_planar(const u8 *img, unsigned stride, unsigned bpr, int depth, const u8
 }
 
 /* ---- the card ---- */
-/* Picasso96's RGBFormat numbers (its interface file, libraries/Picasso96.h: names and numbers only) */
-enum { RGBFB_CLUT = 1, RGBFB_R8G8B8 = 2, RGBFB_B8G8R8, RGBFB_R5G6B5PC, RGBFB_R5G5B5PC, RGBFB_A8R8G8B8, RGBFB_A8B8G8R8, RGBFB_R8G8B8A8,
-       RGBFB_B8G8R8A8, RGBFB_R5G6B5, RGBFB_R5G5B5, RGBFB_B5G6R5PC, RGBFB_B5G5R5PC };
-
 int fb_format_ok(int format, int bpp)
 {
     if (format == RGBFB_CLUT)

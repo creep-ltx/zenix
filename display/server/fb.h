@@ -26,6 +26,9 @@ void fb_planar(const unsigned char *img, unsigned stride, unsigned bpr, int dept
                int sy, const struct fbmap *d, const struct fbr *r);
 
 /* ---- the card ---- */
+/* Picasso96's RGBFormat numbers (its interface file, libraries/Picasso96.h: names and numbers only; fb.c and deep.c) */
+enum { RGBFB_CLUT = 1, RGBFB_R8G8B8 = 2, RGBFB_B8G8R8, RGBFB_R5G6B5PC, RGBFB_R5G5B5PC, RGBFB_A8R8G8B8, RGBFB_A8B8G8R8, RGBFB_R8G8B8A8,
+       RGBFB_B8G8R8A8, RGBFB_R5G6B5, RGBFB_R5G5B5, RGBFB_B5G6R5PC, RGBFB_B5G5R5PC };
 #define FB_PENS 16
 #define FB_PTRW 16                      /* the pointer: 16 x 16, two planes (sprite 0's picture) */
 struct fbcard {

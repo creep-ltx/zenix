@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Zenith's deep bitmap (DESIGN D70, docs/d70-zenith.md 4.3): the display server's screen on a card of 15-32 bits as
+ * 4 bytes a pixel, 0x00RRGGBB in the CPU's order, in fast RAM, drawn by the CPU, and its damage pushed into the card's
+ * own format. No system calls and no libz: displayd-zenith and the PC's test (tools/deep-host-test.c) build the same
+ * file. As fb.c: every rectangle a drawing function is given is already clipped to its bitmaps by the caller.
+ *
+ * Colours: an opaque colour is 0x00RRGGBB (the top byte ignored); a colour with alpha is 0xAARRGGBB, not
+ * premultiplied (A 255 opaque); an image's pixels are premultiplied 0xAARRGGBB (each gun at most A). Blending is
+ * d = s + d * (255 - a) / 255 for each gun, rounded to the nearest (dp_mul). */
+#pragma once
+#include "fb.h"
+
+typedef unsigned dpx;                   /* a pixel: 0x00RRGGBB, or 0xAARRGGBB where said */
+struct dpmap { dpx *p; unsigned stride; };      /* pixel (x, y) at p[y * stride + x]; stride in pixels */
+
+/* round(a * b / 255) for a, b in 0..255 */
+static inline unsigned dp_mul(unsigned a, unsigned b) { unsigned t = a * b + 128; return (t + (t >> 8)) >> 8; }
+
+void dp_fill(const struct dpmap *b, const struct fbr *r, dpx rgb);
+void dp_blend(const struct dpmap *b, const struct fbr *r, dpx argb);   /* a fill blended over (A 0 nothing, 255 fill) */
+void dp_xor(const struct dpmap *b, const struct fbr *r, dpx rgb);      /* each pixel's bits xor rgb (an outline, a cursor) */
+/* r of d from (sx, sy) of s, also within one bitmap overlapping either way */
+void dp_copy(const struct dpmap *s, int sx, int sy, const struct dpmap *d, const struct fbr *r);
+/* an 8 x 8 glyph (fb_glyph's rules, FBA_*) in RGB */
+void dp_glyph(const struct dpmap *b, int x, int y, const unsigned char *g, dpx fg, dpx bg, int attr, const struct fbr *c);
+/* a text run's 1-bit mask (fb_mask's layout) in RGB; with DP_NOBG in bg only the set bits are drawn */
+#define DP_NOBG 0xFF000000u
+void dp_mask(const struct dpmap *b, int bx0, int y0, const unsigned char *mask, int ms, const struct fbr *c, dpx fg,
+             dpx bg);
+
+/* ---- smooth text: a glyph's coverage, 4 bits a pixel (two a byte, the left one in the high half), rows of cs bytes,
+ * its top left at (x, y); the part c ---- */
+struct dpmix {
+    unsigned char a[16];                /* coverage 0-15 -> alpha 0-255 (the theme's gamma; dp_mixinit: linear) */
+    dpx fg, bg;                         /* the colours the table was made for */
+    dpx c[16];                          /* the 16 mixes of fg over bg */
+};
+void dp_mixinit(struct dpmix *m, const unsigned char *gamma);   /* gamma 0: c * 17 */
+void dp_mixset(struct dpmix *m, dpx fg, dpx bg);                /* the mixes for these colours (kept if the same) */
+/* bg opaque (DP_NOBG clear): each pixel the table's mix (a look-up); DP_NOBG set: fg blended over the pixel */
+void dp_cov(const struct dpmap *b, int x, int y, const unsigned char *cov, int cs, const struct fbr *c,
+            struct dpmix *m, dpx fg, dpx bg);
+
+/* ---- images ---- */
+/* premultiplied ARGB from straight RGBA bytes (a decoder's rows: R G B A), n pixels */
+void dp_from_rgba(const unsigned char *rgba, dpx *out, unsigned n);
+/* r of d from (sx, sy) of the image s (premultiplied ARGB), blended, with a global opacity 0-255 */
+void dp_image(const struct dpmap *s, int sx, int sy, const struct dpmap *d, const struct fbr *r, int alpha);
+/* a nine-part picture: the image s of iw x ih with the insets l, t, rr, bb stretched (nearest pixel) to the rectangle
+ * dst of d, its corners unstretched (shrunk in proportion when dst is smaller than two insets), drawn only inside c */
+void dp_nine(const struct dpmap *s, int iw, int ih, int l, int t, int rr, int bb, const struct dpmap *d,
+             const struct fbr *dst, const struct fbr *c, int alpha);
+/* a classic planar image (fb_planar's layout) with its pens turned into RGB by pens[16] */
+void dp_planar(const unsigned char *img, unsigned stride, unsigned bpr, int depth, const unsigned char *mask, int sx,
+               int sy, const struct dpmap *d, const struct fbr *r, const dpx *pens);
+
+/* ---- the card ---- */
+#define DP_PTRMAX 32                    /* the pointer's picture: at most 32 x 32, premultiplied ARGB */
+struct dpcard {
+    unsigned char *base;                /* the card's first pixel */
+    unsigned bpr;                       /* its bytes a row */
+    unsigned short w, h;                /* the deep bitmap's (logical) size */
+    unsigned char format, bpp;          /* Picasso96's RGBFormat number, bytes a pixel (fb_format_ok) */
+    unsigned char q;                    /* D66's scale in halves (0 or 2: none) */
+    unsigned char pad;
+    unsigned short pw, ph;              /* the card's own size (with a scale) */
+    dpx *row;                           /* the caller's row buffer: at least pw pixels (and w) */
+};
+struct dpptr { const dpx *img; int w, h; int x, y; };   /* the pointer: its picture's top left (logical); img 0: none */
+/* the 8-bit fallback's palette (docs/d70-zenith.md 4.3): 0-15 the classic pens, 16-231 a 6 x 6 x 6 cube, 232-255
+ * greys 8, 18 .. 238; rgb[i] 0x00RRGGBB */
+void dp_pal8(dpx rgb[256], const dpx *pens);
+/* the card's index for a colour at (x, y): a pen's exact colour its pen, else the 4 x 4 ordered dither's */
+unsigned dp_index8(dpx v, int x, int y, const dpx *pens);
+/* r (clipped here to the bitmap) of s into the card in its format, with the pointer over it; pens: the 16 classic
+ * colours (the 8-bit fallback only) */
+void dp_put(const struct dpcard *c, const struct dpmap *s, const struct fbr *r, const struct dpptr *p,
+            const dpx *pens);

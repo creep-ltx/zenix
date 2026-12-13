@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Zenith's deep bitmap (display/server/deep.c, DESIGN D70, docs/d70-zenith.md 4.3 and 15) on the PC: the rounding
+ * rule against exact arithmetic for every pair; random fills, blends, inverts, copies (overlapping every way), 8 x 8
+ * glyphs, 1-bit masks with and without a background, smooth coverage on a known background and over pictures,
+ * premultiplied images with a global opacity, nine-part pictures (also shrunk), planar images through the pens, each
+ * against a plain model pixel for pixel; the 8-bit palette and dither (pens exact, cube colours exact, the dither's
+ * mean); the push into every card format with the pointer, clipped, at every scale of D66, with nothing written
+ * outside what it must. Run by tools/deep-host-test.sh. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "../display/server/deep.h"
+
+typedef unsigned char u8;
+typedef unsigned u32;
+static int fails, checks;
+static void check(int ok, const char *what, int i)
+{
+    checks++;
+    if (!ok && fails++ < 15)
+        printf("FAIL %s (case %d)\n", what, i);
+}
+
+#define W 157                           /* not a multiple of 2, 4, 8 or 16 */
+#define H 61
+static dpx a[H][W], m[H][W];
+static const struct dpmap A = { &a[0][0], W };
+static int rnd(int n) { return rand() % n; }
+static u32 rcol(void) { return (u32)rand() << 16 ^ (u32)rand(); }
+static void rrect(struct fbr *r)
+{
+    int x0 = rnd(W), y0 = rnd(H);
+    r->x0 = (short)x0; r->y0 = (short)y0;
+    r->x1 = (short)(x0 + 1 + rnd(W - x0)); r->y1 = (short)(y0 + 1 + rnd(H - y0));
+}
+static int same(void) { return !memcmp(a, m, sizeof a); }
+
+/* the model's arithmetic: exact, written plainly */
+static u32 mmul(u32 x, u32 k) { return (2 * x * k + 255) / 510; }       /* round(x k / 255) */
+static u32 gun(u32 v, int s) { return v >> s & 255; }
+static u32 mpremul(u32 rgb, u32 al)
+{
+    return al << 24 | mmul(gun(rgb, 16), al) << 16 | mmul(gun(rgb, 8), al) << 8 | mmul(gun(rgb, 0), al);
+}
+static u32 mover(u32 s, u32 d)          /* premultiplied s over the opaque d */
+{
+    u32 k = 255 - (s >> 24), o = 0;
+    for (int sh = 0; sh <= 16; sh += 8)
+        o |= (gun(s, sh) + mmul(gun(d, sh), k)) << sh;
+    return o;
+}
+static u32 mfade(u32 s, u32 k)
+{
+    return mmul(s >> 24, k) << 24 | mmul(gun(s, 16), k) << 16 | mmul(gun(s, 8), k) << 8 | mmul(gun(s, 0), k);
+}
+static u32 rpremul(void)                /* a random valid premultiplied pixel, often fully clear or solid */
+{
+    int k = rnd(4);
+    u32 al = k == 0 ? 0 : k == 1 ? 255 : (u32)rnd(256);
+    return mpremul(rcol() & 0xFFFFFF, al);
+}
+
+static void rounding(void)
+{
+    int bad = 0;
+    for (u32 x = 0; x < 256; x++)
+        for (u32 k = 0; k < 256; k++)
+            bad += dp_mul(x, k) != mmul(x, k);
+    check(!bad, "dp_mul against round(x k / 255)", 0);
+}
+
+static void ops(void)
+{
+    struct dpmix mix;
+    u8 gamma[16];
+    for (int i = 0; i < 16; i++)
+        gamma[i] = (u8)(i ? 255 * i / 15 - (i < 15 ? rnd(9) : 0) : 0);
+    dp_mixinit(&mix, gamma);
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+            a[y][x] = m[y][x] = rcol() & 0xFFFFFF;
+    for (int i = 0; i < 6000; i++) {
+        struct fbr r;
+        rrect(&r);
+        int k = rnd(11);
+        u32 c = rcol();
+        if (k == 0) {
+            dp_fill(&A, &r, c);
+            for (int y = r.y0; y < r.y1; y++) for (int x = r.x0; x < r.x1; x++) m[y][x] = c & 0xFFFFFF;
+            check(same(), "fill", i);
+        } else if (k == 1) {
+            if (rnd(3) == 0) c = (c & 0xFFFFFF) | (rnd(2) ? 0xFF000000u : 0);
+            dp_blend(&A, &r, c);
+            u32 s = mpremul(c & 0xFFFFFF, c >> 24);
+            for (int y = r.y0; y < r.y1; y++) for (int x = r.x0; x < r.x1; x++) m[y][x] = mover(s, m[y][x]);
+            check(same(), "blended fill", i);
+        } else if (k == 2) {
+            dp_xor(&A, &r, c);
+            for (int y = r.y0; y < r.y1; y++) for (int x = r.x0; x < r.x1; x++) m[y][x] ^= c & 0xFFFFFF;
+            check(same(), "invert", i);
+        } else if (k == 3) {
+            int w = r.x1 - r.x0, h = r.y1 - r.y0, sx = rnd(W - w + 1), sy = rnd(H - h + 1);
+            static dpx t[H][W];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) t[y][x] = m[sy + y][sx + x];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) m[r.y0 + y][r.x0 + x] = t[y][x];
+            dp_copy(&A, sx, sy, &A, &r);
+            check(same(), "copy (overlapping)", i);
+        } else if (k == 4) {
+            u8 g[8];
+            for (int j = 0; j < 8; j++) g[j] = (u8)rnd(256);
+            int x = rnd(W + 8) - 8, y = rnd(H + 8) - 8, at = rnd(4);
+            u32 fg = rcol(), bg = rcol();
+            struct fbr cl = r;
+            if (cl.x0 < x) cl.x0 = (short)x;
+            if (cl.y0 < y) cl.y0 = (short)y;
+            if (cl.x1 > x + 8) cl.x1 = (short)(x + 8);
+            if (cl.y1 > y + 8) cl.y1 = (short)(y + 8);
+            if (cl.x0 >= cl.x1 || cl.y0 >= cl.y1) continue;
+            dp_glyph(&A, x, y, g, fg, bg, at, &cl);
+            for (int yy = cl.y0; yy < cl.y1; yy++) {
+                int row = yy - y, bits = g[row];
+                if (at & FBA_BOLD) bits |= bits >> 1;
+                if ((at & FBA_UNDER) && row == 7) bits = 0xFF;
+                for (int xx = cl.x0; xx < cl.x1; xx++)
+                    m[yy][xx] = (bits >> (7 - (xx - x)) & 1 ? fg : bg) & 0xFFFFFF;
+            }
+            check(same(), "glyph", i);
+        } else if (k == 5) {                    /* a 1-bit mask run: byte column bx0, ms bytes a row */
+            int bx0 = r.x0 >> 3, ms = ((r.x1 - 1) >> 3) - bx0 + 1 + rnd(3), y0 = r.y0 - rnd(r.y0 + 1);
+            int rows = r.y1 - y0;
+            u8 *mk = malloc((size_t)(ms * rows));
+            for (int j = 0; j < ms * rows; j++) mk[j] = (u8)rnd(256);
+            u32 fg = rcol(), bg = rnd(2) ? DP_NOBG : rcol() & 0xFFFFFF;
+            dp_mask(&A, bx0, y0, mk, ms, &r, fg, bg);
+            for (int y = r.y0; y < r.y1; y++)
+                for (int x = r.x0; x < r.x1; x++) {
+                    int bit = mk[(y - y0) * ms + (x >> 3) - bx0] >> (7 - (x & 7)) & 1;
+                    if (bit) m[y][x] = fg & 0xFFFFFF;
+                    else if (bg != DP_NOBG) m[y][x] = bg;
+                }
+            free(mk);
+            check(same(), "mask", i);
+        } else if (k == 6) {                    /* smooth coverage, its box anywhere (also partly off), clipped */
+            int gw = 1 + rnd(24), gh = 1 + rnd(24), cs = (gw + 1) / 2 + rnd(2);
+            int x = rnd(W + gw) - gw, y = rnd(H + gh) - gh;
+            u8 *cv = malloc((size_t)(cs * gh));
+            for (int j = 0; j < cs * gh; j++) cv[j] = (u8)(rnd(3) ? rnd(256) : rnd(2) ? 0 : 0xFF);
+            struct fbr cl = r;
+            if (cl.x0 < x) cl.x0 = (short)x;
+            if (cl.y0 < y) cl.y0 = (short)y;
+            if (cl.x1 > x + gw) cl.x1 = (short)(x + gw);
+            if (cl.y1 > y + gh) cl.y1 = (short)(y + gh);
+            if (cl.x0 >= cl.x1 || cl.y0 >= cl.y1) { free(cv); continue; }
+            u32 fg = rcol() & 0xFFFFFF, bg = rnd(2) ? DP_NOBG : rcol() & 0xFFFFFF;
+            dp_cov(&A, x, y, cv, cs, &cl, &mix, fg, bg);
+            for (int yy = cl.y0; yy < cl.y1; yy++)
+                for (int xx = cl.x0; xx < cl.x1; xx++) {
+                    int kx = xx - x, v = cv[(yy - y) * cs + kx / 2] >> (kx & 1 ? 0 : 4) & 15;
+                    u32 s = mpremul(fg, gamma[v]);
+                    if (bg == DP_NOBG) { if (v) m[yy][xx] = mover(s, m[yy][xx]); }
+                    else m[yy][xx] = mover(s, bg);
+                }
+            free(cv);
+            check(same(), bg == DP_NOBG ? "coverage over the picture" : "coverage on a background", i);
+        } else if (k == 7) {                    /* an image (premultiplied) with a global opacity */
+            int w = r.x1 - r.x0, h = r.y1 - r.y0, iw = w + rnd(5), ih = h + rnd(5), sx = rnd(iw - w + 1),
+                sy = rnd(ih - h + 1), al = rnd(3) ? 255 : rnd(256);
+            dpx *im = malloc((size_t)(iw * ih) * 4);
+            for (int j = 0; j < iw * ih; j++) im[j] = rpremul();
+            struct dpmap I = { im, (unsigned)iw };
+            dp_image(&I, sx, sy, &A, &r, al);
+            for (int y = r.y0; y < r.y1; y++)
+                for (int x = r.x0; x < r.x1; x++) {
+                    u32 s = im[(sy + y - r.y0) * iw + sx + x - r.x0];
+                    if (al) m[y][x] = mover(al == 255 ? s : mfade(s, (u32)al), m[y][x]);
+                }
+            free(im);
+            check(same(), "image", i);
+        } else if (k == 8) {                    /* a nine-part picture onto a rectangle, clipped by r */
+            int iw = 1 + rnd(20), ih = 1 + rnd(20), l = rnd(iw + 1), rr = rnd(iw - l + 1), t = rnd(ih + 1),
+                bb = rnd(ih - t + 1), al = rnd(3) ? 255 : rnd(256);
+            dpx *im = malloc((size_t)(iw * ih) * 4);
+            for (int j = 0; j < iw * ih; j++) im[j] = rpremul();
+            struct dpmap I = { im, (unsigned)iw };
+            struct fbr dst;
+            dst.x0 = (short)(rnd(W + 20) - 20); dst.y0 = (short)(rnd(H + 20) - 20);
+            dst.x1 = (short)(dst.x0 + rnd(90)); dst.y1 = (short)(dst.y0 + rnd(50));
+            dp_nine(&I, iw, ih, l, t, rr, bb, &A, &dst, &r, al);
+            int dw = dst.x1 - dst.x0, dh = dst.y1 - dst.y0, L = l, R = rr, T = t, B = bb;
+            if (l + rr > dw) { L = dw * l / (l + rr); R = dw - L; }
+            if (t + bb > dh) { T = dh * t / (t + bb); B = dh - T; }
+            int sxs[3] = { 0, l, iw - rr }, sws[3] = { l, iw - l - rr, rr }, sys[3] = { 0, t, ih - bb },
+                shs[3] = { t, ih - t - bb, bb }, dxs[3] = { dst.x0, dst.x0 + L, dst.x1 - R },
+                dws[3] = { L, dw - L - R, R }, dys[3] = { dst.y0, dst.y0 + T, dst.y1 - B }, dhs[3] = { T, dh - T - B, B };
+            for (int y = r.y0; y < r.y1; y++)
+                for (int x = r.x0; x < r.x1; x++) {
+                    if (!al || x < dst.x0 || x >= dst.x1 || y < dst.y0 || y >= dst.y1) continue;
+                    int pi = -1, pj = -1;       /* the part: the first of the three whose range holds x (y) */
+                    for (int q = 0; q < 3 && pi < 0; q++) if (dws[q] > 0 && x >= dxs[q] && x < dxs[q] + dws[q]) pi = q;
+                    for (int q = 0; q < 3 && pj < 0; q++) if (dhs[q] > 0 && y >= dys[q] && y < dys[q] + dhs[q]) pj = q;
+                    if (pi < 0 || pj < 0 || sws[pi] <= 0 || shs[pj] <= 0) continue;
+                    int ix = sxs[pi] + (x - dxs[pi]) * sws[pi] / dws[pi], iy = sys[pj] + (y - dys[pj]) * shs[pj] / dhs[pj];
+                    u32 s = im[iy * iw + ix];
+                    m[y][x] = mover(al == 255 ? s : mfade(s, (u32)al), m[y][x]);
+                }
+            free(im);
+            check(same(), "nine-part picture", i);
+        } else if (k == 9) {                    /* a planar image through the pens, with and without a mask */
+            int w = r.x1 - r.x0, h = r.y1 - r.y0, depth = 1 + rnd(4), sx = rnd(9), sy = rnd(3);
+            int bpr = (sx + w + 15) / 16 * 2, stride = bpr * depth, ih = sy + h;
+            u8 *img = malloc((size_t)(stride * ih)), *mk = rnd(2) ? malloc((size_t)(bpr * ih)) : 0;
+            for (int j = 0; j < stride * ih; j++) img[j] = (u8)rnd(256);
+            if (mk) for (int j = 0; j < bpr * ih; j++) mk[j] = (u8)rnd(256);
+            dpx pens[16];
+            for (int j = 0; j < 16; j++) pens[j] = rcol();
+            dp_planar(img, (unsigned)stride, (unsigned)bpr, depth, mk, sx, sy, &A, &r, pens);
+            for (int y = r.y0; y < r.y1; y++)
+                for (int x = r.x0; x < r.x1; x++) {
+                    int ix = sx + x - r.x0, iy = sy + y - r.y0, v = 0;
+                    if (mk && !(mk[iy * bpr + ix / 8] >> (7 - ix % 8) & 1)) continue;
+                    for (int p = 0; p < depth; p++) v |= (img[iy * stride + p * bpr + ix / 8] >> (7 - ix % 8) & 1) << p;
+                    m[y][x] = pens[v] & 0xFFFFFF;
+                }
+            free(img);
+            free(mk);
+            check(same(), "planar image", i);
+        } else {                                /* straight RGBA rows to premultiplied ARGB */
+            u8 px[4 * 37];
+            dpx out[37];
+            for (int j = 0; j < 4 * 37; j++) px[j] = (u8)rnd(256);
+            dp_from_rgba(px, out, 37);
+            int ok = 1;
+            for (int j = 0; j < 37; j++)
+                ok &= out[j] == mpremul((u32)px[4 * j] << 16 | (u32)px[4 * j + 1] << 8 | px[4 * j + 2], px[4 * j + 3]);
+            check(ok, "RGBA to premultiplied ARGB", i);
+        }
+    }
+}
+
+static void pal8(void)
+{
+    dpx pens[16], pal[256];
+    for (int j = 0; j < 16; j++) pens[j] = rcol() & 0xFFFFFF;
+    dp_pal8(pal, pens);
+    int ok = 1;
+    for (int j = 0; j < 16; j++)
+        ok &= dp_index8(pens[j], rnd(64), rnd(64), pens) == (unsigned)j;
+    check(ok, "8 bits: a pen's colour is its pen", 0);
+    ok = 1;
+    for (int j = 16; j < 256; j++) {
+        unsigned ix = dp_index8(pal[j], rnd(64), rnd(64), pens);
+        ok &= ix < 16 ? (pens[ix] == pal[j]) : (pal[ix] == pal[j]);
+    }
+    check(ok, "8 bits: the palette's colours exact at every place", 0);
+    /* the dither's average over a 4 x 4 tile is near the colour (within a level's tenth) */
+    ok = 1;
+    for (int t = 0; t < 2000; t++) {
+        dpx v = rcol() & 0xFFFFFF;
+        if (t & 1) v = (v & 255) * 0x010101u;   /* greys too */
+        int dev = 0;
+        for (int sh = 0; sh <= 16; sh += 8) {
+            long sum = 0;
+            for (int y = 0; y < 4; y++)
+                for (int x = 0; x < 4; x++) {
+                    unsigned ix = dp_index8(v, x, y, pens);
+                    sum += (long)gun(ix < 16 ? pens[ix] : pal[ix], sh);
+                }
+            long d = sum / 16 - (long)gun(v, sh);
+            if (d < 0) d = -d;
+            if (d > dev) dev = (int)d;
+        }
+        int isp = 0;
+        for (int j = 0; j < 16; j++) isp |= pens[j] == v;
+        if (!isp && dev > 9) { ok = 0; if (fails < 15) printf("  dither %06X off by %d\n", v, dev); }
+    }
+    check(ok, "8 bits: the dither's mean", 0);
+}
+
+/* ---- the push: a card of every format, the model's bytes ---- */
+static void enc(int f, u32 v, u8 *o)
+{
+    u32 r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255, w;
+    switch (f) {
+    case RGBFB_A8R8G8B8: o[0] = 0; o[1] = (u8)r; o[2] = (u8)g; o[3] = (u8)b; return;
+    case RGBFB_A8B8G8R8: o[0] = 0; o[1] = (u8)b; o[2] = (u8)g; o[3] = (u8)r; return;
+    case RGBFB_R8G8B8A8: o[0] = (u8)r; o[1] = (u8)g; o[2] = (u8)b; o[3] = 0; return;
+    case RGBFB_B8G8R8A8: o[0] = (u8)b; o[1] = (u8)g; o[2] = (u8)r; o[3] = 0; return;
+    case RGBFB_R8G8B8: o[0] = (u8)r; o[1] = (u8)g; o[2] = (u8)b; return;
+    case RGBFB_B8G8R8: o[0] = (u8)b; o[1] = (u8)g; o[2] = (u8)r; return;
+    case RGBFB_R5G6B5: w = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3; o[0] = (u8)(w >> 8); o[1] = (u8)w; return;
+    case RGBFB_R5G6B5PC: w = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3; o[1] = (u8)(w >> 8); o[0] = (u8)w; return;
+    case RGBFB_R5G5B5: w = (r >> 3) << 10 | (g >> 3) << 5 | b >> 3; o[0] = (u8)(w >> 8); o[1] = (u8)w; return;
+    case RGBFB_R5G5B5PC: w = (r >> 3) << 10 | (g >> 3) << 5 | b >> 3; o[1] = (u8)(w >> 8); o[0] = (u8)w; return;
+    case RGBFB_B5G6R5PC: w = (b >> 3) << 11 | (g >> 2) << 5 | r >> 3; o[1] = (u8)(w >> 8); o[0] = (u8)w; return;
+    case RGBFB_B5G5R5PC: w = (b >> 3) << 10 | (g >> 3) << 5 | r >> 3; o[1] = (u8)(w >> 8); o[0] = (u8)w; return;
+    }
+}
+
+static void push(void)
+{
+    static const int fmts[] = { RGBFB_A8R8G8B8, RGBFB_A8B8G8R8, RGBFB_R8G8B8A8, RGBFB_B8G8R8A8, RGBFB_R8G8B8,
+                                RGBFB_B8G8R8, RGBFB_R5G6B5, RGBFB_R5G6B5PC, RGBFB_R5G5B5, RGBFB_R5G5B5PC,
+                                RGBFB_B5G6R5PC, RGBFB_B5G5R5PC, RGBFB_CLUT };
+    static const int scales[] = { 0, 2, 3, 4, 6, 8 };
+    dpx pens[16], pal[256];
+    for (int j = 0; j < 16; j++) pens[j] = rcol() & 0xFFFFFF;
+    dp_pal8(pal, pens);
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+            a[y][x] = rnd(4) ? rcol() & 0xFFFFFF : pens[rnd(16)];
+    for (int i = 0; i < 1200; i++) {
+        int f = fmts[rnd(13)], bpp = f == RGBFB_CLUT ? 1 : f == RGBFB_R8G8B8 || f == RGBFB_B8G8R8 ? 3
+                                   : f >= RGBFB_A8R8G8B8 && f <= RGBFB_B8G8R8A8 ? 4 : 2;
+        int q = scales[rnd(6)], qq = q > 2 ? q : 2;
+        struct dpcard c;
+        memset(&c, 0, sizeof c);
+        c.format = (u8)f; c.bpp = (u8)bpp; c.q = (u8)q;
+        c.w = W; c.h = H;
+        c.pw = (unsigned short)(fb_up(W, qq) - rnd(2)); c.ph = (unsigned short)(fb_up(H, qq) - rnd(2));
+        if (qq == 2) c.pw = W, c.ph = H;
+        c.bpr = (unsigned)c.pw * bpp + (unsigned)rnd(9);
+        size_t sz = (size_t)c.bpr * c.ph;
+        u8 *card = malloc(sz + 64), *want = malloc(sz + 64);
+        for (size_t j = 0; j < sz + 64; j++) card[j] = want[j] = (u8)(j * 7 + 3);
+        c.base = card + 32;
+        dpx *row = malloc((size_t)(c.pw > W ? c.pw : W) * 4);
+        c.row = rnd(8) ? row : 0;               /* no row buffer: no pointer and no scale */
+        dpx ptr[DP_PTRMAX * DP_PTRMAX];
+        struct dpptr p = { ptr, 1 + rnd(DP_PTRMAX), 1 + rnd(DP_PTRMAX), rnd(W + 40) - 30, rnd(H + 40) - 30 };
+        for (int j = 0; j < p.w * p.h; j++) ptr[j] = rpremul();
+        int hasp = rnd(4) != 0;
+        struct fbr r;
+        r.x0 = (short)(rnd(W + 20) - 10); r.y0 = (short)(rnd(H + 20) - 10);
+        r.x1 = (short)(r.x0 + rnd(W)); r.y1 = (short)(r.y0 + rnd(H));
+        dp_put(&c, &A, &r, hasp ? &p : 0, pens);
+        /* the model */
+        int eq = c.row ? qq : 2, x0 = r.x0 < 0 ? 0 : r.x0, y0 = r.y0 < 0 ? 0 : r.y0, x1 = r.x1 > W ? W : r.x1,
+            y1 = r.y1 > H ? H : r.y1;
+        int ptrok = hasp && c.row;
+        if (x0 < x1 && y0 < y1) {
+            int X0 = fb_up(x0, eq), X1 = fb_up(x1, eq), Y0 = fb_up(y0, eq), Y1 = fb_up(y1, eq);
+            if (eq > 2) { if (X1 > c.pw) X1 = c.pw; if (Y1 > c.ph) Y1 = c.ph; }
+            int PX = fb_up(p.x, eq), PY = fb_up(p.y, eq), PW = fb_up(p.w, eq), PH = fb_up(p.h, eq);
+            for (int Y = Y0; Y < Y1; Y++)
+                for (int X = X0; X < X1; X++) {
+                    u32 v = a[2 * Y / eq][2 * X / eq];
+                    if (ptrok && X >= PX && X < PX + PW && Y >= PY && Y < PY + PH)
+                        v = mover(ptr[(2 * (Y - PY) / eq) * p.w + 2 * (X - PX) / eq], v);
+                    u8 *o = want + 32 + (size_t)Y * c.bpr + (size_t)X * bpp;
+                    if (f == RGBFB_CLUT) o[0] = (u8)dp_index8(v, X, Y, pens);
+                    else enc(f, v, o);
+                }
+        }
+        check(!memcmp(card, want, sz + 64), "push into the card", i);
+        free(card); free(want); free(row);
+    }
+}
+
+int main(void)
+{
+    srand(70);
+    rounding();
+    ops();
+    pal8();
+    push();
+    printf("%s deep-host-test: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
+    return fails != 0;
+}
