@@ -475,7 +475,8 @@ SVC_COLD static void svc_file(const char *path, int dropin)
         if (!why && dropin) {
             u32 w = 0;
             while (prog[w] && prog[w] != ' ' && w < sizeof word - 1) { word[w] = prog[w]; w++; }
-            word[w] = 0;
+            word[w] = prog[w] && prog[w] != ' ' ? '?' : 0;     /* (too long: no file has that name) */
+            word[sizeof word - 1] = 0;
             if (!strcmp(name, "disk") || !strcmp(name, "fs") || !strncmp(name, "fs.", 3) || !strcmp(name, "net"))
                 why = "a port a drop-in may not change: line skipped";
             else if (sys_port_find(name) < 0)
