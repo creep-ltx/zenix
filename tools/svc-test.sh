@@ -37,6 +37,10 @@
 #      a bad line is reported and skipped; a crash during a request: that client gets -104, a client queued behind it
 #      is served by the next server; the root server stopped while a file service must be read from it: the load
 #      starts the root server too (two loads nested) and the call works
+#   td /etc/svctab.d (DESIGN D70 4.2): init applies the drop-ins in byte order, the last line for a port wins (its
+#      nice seen in ps); missing programs, essential ports, ports svctab does not name, bad lines and nices, zup's and
+#      editors' names, files others may write, links, files over 2 KB and a 9th file are each said and skipped; the
+#      messages in dmesg too; without the folder nothing is said
 #   f  a call whose start fails (audit A1, A2): the caller is no longer in a call - killed while it waits after the
 #      failure, or in its back-off, it ends at once; a nice 19 loader boosted by a nice -20 client queued in its
 #      back-off is back at its own level (PRI 31) after the start failed
@@ -49,7 +53,7 @@
 # tools/svc-test.sh [PART...] runs only those parts (default: all).
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}       # the build directory (make check gives every test a copy of its own)
-PARTS=" ${*:-a z zs b n r d o zo u l f s h t dmg c} "
+PARTS=" ${*:-a z zs b n r d o zo u l f s h t td dmg c} "
 want_part() { case "$PARTS" in *" $1 "*) return 0;; esac; return 1; }
 make -s BUILD=$BD all $BD/zenix-zroot.hdf $BD/zenix-ram.adf $BD/zenix-zfs.adf >/dev/null 2>&1 || { echo "build failed"; exit 1; }
 OUT=${ZENIX_OUT:-/tmp/zenix-svc}; mkdir -p "$OUT"
@@ -357,6 +361,37 @@ rx   t "the root server stopped, a file service read from it: the load started t
 if [ "$(grep -acE '.*svctest call ping 1: 0 in [0-9]+ ms' "$OUT/t.log")" -ge 2 ]; then echo "PASS ... and the call worked"; else echo "FAIL ... and the call worked"; pass=0; fi
 line t "the script ran to the end" "svc-t-done"
 rm -f "$OUT/root.hdf"
+fi
+
+# ---- td: /etc/svctab.d (DESIGN D70 4.2): the drop-ins init applies ----
+if want_part td; then
+cp $BD/zenix.hdf "$OUT/root-td.hdf"
+conf td "$OUT/root-td.hdf"
+run td "$OUT/td.fs-uae" 200 tools/tests/svc-dropin-test.txt
+line td "a drop-in's line applied, said with its file" "init: /etc/svctab.d/a-ping: ping: /bin/msgpingd"
+line td "... the next file by name wins" "init: /etc/svctab.d/b-ping: ping: /bin/msgpingd"
+before td "... in byte order" "init: /etc/svctab.d/a-ping: ping: /bin/msgpingd" "init: /etc/svctab.d/b-ping: ping: /bin/msgpingd"
+rx   td "the last line's nice (9) is the service's" " +[0-9]+ +0 +[0-9]+ +9 [a-z]+ +[0-9]+ +[0-9]+ msgpingd"
+none td "... not svctab's (5) nor the first drop-in's (7)" " +[0-9]+ +0 +[0-9]+ +[57] [a-z]+ +[0-9]+ +[0-9]+ msgpingd"
+line td "a missing program: skipped" "init: /etc/svctab.d/c: q: its program is missing or not a program: line skipped"
+if [ "$(grep -acx 'init: /etc/svctab.d/c: q: its program is missing or not a program: line skipped' "$OUT/td.log")" -ge 2 ]; then echo "PASS ... a file that is not a program too"; else echo "FAIL ... a file that is not a program too"; pass=0; fi
+rx   td "... and the base line stays: q started from svctab" "svc: q: started /bin/msgpingd.*"
+line td "an essential port refused" "init: /etc/svctab.d/c: fs: a port a drop-in may not change: line skipped"
+line td "a port svctab does not name refused" "init: /etc/svctab.d/c: newport: a port /etc/svctab does not name: line skipped"
+line td "a bad line skipped" "init: /etc/svctab.d/c: bad: line skipped"
+if [ "$(grep -acx 'init: /etc/svctab.d/c: q: line skipped' "$OUT/td.log")" -ge 1 ]; then echo "PASS a nice past -20..19 skipped"; else echo "FAIL a nice past -20..19 skipped"; pass=0; fi
+for n in x.new x.save 'y~'; do
+    line td "$n (zup's or an editor's name) not read" "init: /etc/svctab.d/$n: not read (a drop-in's name is letters, digits, - and _)"
+done
+line td "a file others may write: not read" "init: /etc/svctab.d/wr: not root's, or others may write it: not read"
+line td "a link (to a device): not read, the boot goes on" "init: /etc/svctab.d/lnk: not a plain file: not read"
+line td "a file over 2 KB: not read" "init: /etc/svctab.d/big: longer than 2 KB: not read"
+line td "more than 8 drop-ins: the 9th by name said" "init: /etc/svctab.d/z3: more than 8 drop-ins: this one and the ones after it not read"
+if [ "$(grep -ac 'init: /etc/svctab.d/b-ping: ping: /bin/msgpingd' "$OUT/td.log")" -ge 2 ]; then echo "PASS the messages are in the kernel's log too"; else echo "FAIL the messages are in the kernel's log too"; pass=0; fi
+k=$(grep -anE 'klog: boot 3' "$OUT/td.log" | head -1 | cut -d: -f1)
+if [ -n "$k" ] && ! tail -n +"$k" "$OUT/td.log" | grep -aqE '^init: /etc/svctab.d'; then echo "PASS without the folder: nothing said"; else echo "FAIL without the folder: nothing said"; pass=0; fi
+line td "the script ran to the end" "svc-td-done"
+rm -f "$OUT/root-td.hdf"
 fi
 
 # ---- dmg: a damaged saved table stops the machine ----

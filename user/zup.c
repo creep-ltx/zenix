@@ -974,6 +974,7 @@ static int write_data(void)                             /* the manifests: the pa
 
 /* after the commit record: the older prev sets go, the journal goes, the volume is clean again (repeatable). A live
  * transaction's commit never touches a prev set (D22 4.2): only its own live/ is emptied */
+static void svc_out(const char *m) { dprintf(1, "%s", m); }
 static void post_commit(int wasclean)
 {
     if (live) rm_tree(prevdir);
@@ -993,6 +994,9 @@ static void post_commit(int wasclean)
     sys_unlink(JOURNAL);
     sys_sync();
     if (wasclean) fs_mark(0);
+    if (live)                   /* D70 4.2: a drop-in added or removed counts at once: the services' programs registered
+                                 * again (a running server keeps running; its next start takes the new program) */
+        svc_tables("zup", svc_out);
 }
 static void undo_cleanup(int wasclean)                  /* a transaction rolled back: its prev links and log go */
 {

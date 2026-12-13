@@ -1471,7 +1471,9 @@ RAM-disk, read-only or rescue root; while it waits for init it also waits, a min
 seeding, and then writes the file once more, flag set, so a machine switched off without `reboot` keeps a creditable
 seed), registers the services of `/etc/svctab` (one `PORT NICE PROGRAM
 [ARGUMENTS]` a line, man/boot.txt; a bad line is reported on console 1 and skipped), then spawns `/bin/init` on console 1 and waits for it; should init
-end, it says so and starts it again. (It exists because the idle process cannot block on a message.) The logins on the
+end, it says so and starts it again. init's first step applies the drop-ins of `/etc/svctab.d/` (DESIGN D70 4.2, libz's
+`svc_dropins`: a package's file may change the program and nice of a port svctab registered, never `disk`, `fs`,
+`fs.*`, `net`; man/init.txt "SERVICE DROP-INS"); zup applies both again after a live transaction (`svc_tables`). (It exists because the idle process cannot block on a message.) The logins on the
 consoles are init's work (section 11, man/init.txt).
 
 ### The service manager (`kernel/svc.c`, DESIGN D11)

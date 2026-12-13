@@ -1,0 +1,21 @@
+wait zenix:/# 90
+send printf 'ping   5   /bin/msgpingd\nq      0   /bin/msgpingd -port q\n' > /etc/svctab; mkdir /etc/svctab.d; cd /etc/svctab.d\r
+send printf '# a drop-in\nping 7 /bin/msgpingd\n' > a-ping; printf 'ping 9 /bin/msgpingd\n' > b-ping\r
+send printf 'q 0 /bin/nosuchprog\nfs 0 /bin/msgpingd\nnewport 0 /bin/msgpingd\nbad line here\nq -30 /bin/msgpingd\nq 0 /etc/svctab\n' > c\r
+send cp a-ping x.new; cp a-ping x.save; cp a-ping 'y~'; cp a-ping wr; chmod 666 wr; ln -s /dev/tty lnk\r
+send yes '# padding' | head -300 > big; echo '# nothing' > z1; cp z1 z2; cp z1 z3; cd /; ls /etc/svctab.d; sync; reboot\r
+wait klog: boot 2 60
+sleep 3
+wait zenix:/# 90
+send echo before=$(pgrep -x msgpingd | grep -c .); svctest call ping 1; ps | grep msgpingd; msgping 10\r
+sleep 4
+send svctest call q 1; sleep 1; ps | grep msgpingd\r
+sleep 3
+send dmesg | grep -a 'init: /etc/svctab.d'; echo td-mid\r
+sleep 3
+send rm -r /etc/svctab.d; printf 'ping 5 /bin/msgpingd\n' > /etc/svctab; sync; reboot\r
+wait klog: boot 3 60
+sleep 3
+wait zenix:/# 90
+send dmesg | grep -ac 'svctab.d'; rm /etc/svctab; echo svc-td-done\r
+sleep 4

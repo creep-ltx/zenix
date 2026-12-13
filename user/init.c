@@ -397,10 +397,21 @@ static void card_setup(void)
     sys3(89, CON_CARD, 0, CARD_CLOSE);
 }
 
+/* the service tables' drop-ins' messages (libz's svc_dropins): on console 1 and in the kernel's log */
+static void svc_out(const char *m)
+{
+    sys_write(1, m, strlen(m));
+    int k = sys_open("/dev/kmsg", O_WRONLY);
+    if (k >= 0) {
+        sys_write(k, m, strlen(m));
+        sys_close(k);
+    }
+}
 int main(void)
 {
     console_setup();
     card_setup();
+    svc_dropins("init", svc_out);                       /* D70 4.2: before anything calls a service */
     int fd = sys_open("/etc/motd", 0);
     if (fd >= 0) {
         char b[256]; int n;

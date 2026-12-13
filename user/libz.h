@@ -52,6 +52,16 @@ int zrealpath(const char *in, char *out, size_t cap);
  * made spaces: the kernel splits a program's words at spaces). 1: *name, *nice and *prog set; 0: blank or a # comment;
  * -EINVAL: a bad line (*name its first word, for the message). One parser for boot and init */
 int svc_line(char *l, char **name, int *nice, char **prog);
+/* the service tables' drop-ins (DESIGN D70 4.2): the files of /etc/svctab.d/ (root's, not writable by others; names of
+ * 1-15 letters, digits, - and _, read in byte order, at most SVCD_MAX; plain files of at most 2 KB, root's, not
+ * writable by others; svctab's lines), whose lines may only change the program and nice of a port registered before
+ * (/etc/svctab's; never disk, fs, fs.*, net) to an existing program given by its absolute path; the last line for a
+ * port wins. Each skipped line, file or name is said, and each line applied, through out ("WHO: ...\n"). init
+ * at its start (boot has read /etc/svctab just before); svc_tables: /etc/svctab's lines too (svc_line's rules; nice
+ * -20..19), zup after a live transaction, so a removed drop-in's port gets its base program back at once */
+#define SVCD_MAX 8
+void svc_dropins(const char *who, void (*out)(const char *));
+void svc_tables(const char *who, void (*out)(const char *));
 
 /* the one-system helpers (docs/audit-2026-11-23-one-system.md section 3; user/zhelp.c, the C library's too) */
 void zopt(int argc, char **argv, const char *usage);   /* first in main: --help (the usage to the output, status 0),

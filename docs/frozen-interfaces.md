@@ -735,3 +735,16 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   by a server without `DPYCAP_RGB`. Numbers only reserved (their arguments frozen when their stage builds them):
   `DPY_IMAGE_NAME` 26, `DPY_IMAGE_FIND` 27, `DPY_WM_STYLE2` 30, `DPY_POINTER2` 31, `O_NINE` 10, `DPYS_THEME` 2,
   `EV_ENTER` 13, `DPYCAP_SHARED` 8.
+- **D70 4.2 (the service drop-ins, branch d70-stage2, 2026-12-13; read by init, not boot: the kernel image has no
+  room):** the folder `/etc/svctab.d/`, applied by `/bin/init` before anything else it does (after boot registered
+  `/etc/svctab`) and by zup after a live transaction; its files' lines in svctab's format (and any later growth of
+  that format); the files read in unsigned byte order of their names, only names of 1-15 bytes of `A-Z a-z 0-9 - _`
+  (others not read and said), at most 8 (`SVCD_MAX`; the rest said), plain files (not links) of at most 2 KB (a
+  longer one not read); the folder and each file root's and not writable by group or others (else not read); a line
+  only changes the program and nice of a port already registered (svctab's), never `disk`, `fs`, `fs.*` or `net`;
+  its program an absolute path to an existing file with an execute bit; NICE -20..19; the last line for a port wins;
+  every line applied and every line, file or name skipped said on console 1 and in the kernel's log (the existence
+  of these lines frozen, not their wording). It may only grow by accepting what it refuses today (a new port, a
+  built-in `@` program, a word such as `-` to remove a service). An older init ignores the folder, so every drop-in
+  must be safe to ignore. A package owns only `/etc/svctab.d/<its name>`, as a config file. `/etc/svctab` itself is
+  now also read through libz's `svc_tables` by zup (a nice outside -20..19 skipped there; boot's own reader unchanged).

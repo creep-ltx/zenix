@@ -8,7 +8,8 @@ SYNOPSIS
 
 DESCRIPTION
     /bin/init is started by boot(8) on console 1. It first sets the
-    console's colours from /etc/console (below), then prints /etc/motd, runs
+    console's colours from /etc/console (below), applies the drop-ins of
+    /etc/svctab.d/ (SERVICE DROP-INS, below), then prints /etc/motd, runs
     "mount -a" if there is an /etc/fstab (so the filesystems listed there
     are mounted before anyone can log in), loads the console's Unicode
     font (the font line, below), starts "ifup -a --boot" without
@@ -37,6 +38,34 @@ DESCRIPTION
 
     Each login runs with its console as standard input, output and error,
     which makes that console its controlling tty and its shell's.
+
+SERVICE DROP-INS
+    A package cannot edit /etc/svctab (a file updates never overwrite), so
+    it puts a file of its own in /etc/svctab.d/ (DESIGN D70 4.2; the way
+    /etc/profile.d and systemd's drop-ins work). boot has registered
+    /etc/svctab's services just before; init then reads each file of
+    /etc/svctab.d/ in byte order of their names, each line in svctab's
+    form (PORT NICE PROGRAM [ARGUMENTS], # comments). A line changes the
+    program and nice of a port that is already registered; the last line
+    for a port wins. Zenith's package owns /etc/svctab.d/zenith:
+
+        display   -5    /sbin/displayd-zenith
+
+    The rules, each broken one said on console 1 and in the kernel's log
+    and the line, file or name skipped (the earlier program stays):
+    - the folder and each file are root's and others may not write them;
+    - only names of 1-15 letters, digits, - and _ are read (so zup's
+      NAME.new, NAME.save and NAME.zup-new and editors' backups are not),
+      at most 8 of them; only plain files (no links), at most 2 KB each;
+    - a line may not name disk, fs, fs.* or net, nor a port /etc/svctab
+      did not register; its program is an absolute path to a file that
+      can be run; NICE is -20..19.
+    Each line applied is said too ("init: /etc/svctab.d/zenith: display:
+    /sbin/displayd-zenith"). After a live package transaction zup(8)
+    registers /etc/svctab and the drop-ins again, so a removed drop-in's
+    port gets its own program back at its next start. To go back to the
+    classic program by hand, comment the line out (the package keeps an
+    edited file through updates) or remove the package.
 
 DAEMONS
     Servers nobody calls (network listeners such as wasabid(8)) are kept
@@ -157,7 +186,7 @@ NOTES
     next time it is shown.
 
 FILES
-    /etc/console, /etc/motd, /etc/fstab, /etc/daemons; removes
+    /etc/console, /etc/svctab.d/, /etc/motd, /etc/fstab, /etc/daemons; removes
     /var/run/console (screenprefs)
 
 SEE ALSO

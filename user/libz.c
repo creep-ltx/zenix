@@ -422,6 +422,140 @@ int svc_line(char *l, char **name, int *nice, char **prog)
     return 1;
 }
 
+/* the service tables (libz.h): /etc/svctab, then the drop-ins of /etc/svctab.d/ (DESIGN D11 4.4, D70 4.2) */
+static void (*svc_out)(const char *);
+static const char *svc_who;
+#define SVC_COLD __attribute__((cold, optimize("Os")))   /* run once a boot or an update */
+SVC_COLD static void svc_say(const char *a, const char *b, const char *c)
+{
+    static char m[200];
+    const char *part[7] = { svc_who, ": ", a, b ? ": " : "", b ? b : "", c ? ": " : "", c ? c : "" };
+    u32 k = 0;
+    for (int i = 0; i < 7; i++)
+        for (const char *t = part[i]; *t && k < sizeof m - 2; )
+            m[k++] = *t++;
+    m[k++] = '\n';
+    m[k] = 0;
+    svc_out(m);
+}
+/* one file's lines registered; a drop-in's checked first (D70 4.2) */
+SVC_COLD static void svc_file(const char *path, int dropin)
+{
+    static char buf[2048];
+    int fd = sys_open(path, O_RDONLY), n = 0, r;
+    if (fd < 0) {
+        if (dropin) svc_say(path, "cannot be read", 0);
+        return;
+    }
+    struct ustat st;
+    if (dropin && (sys_fstat(fd, &st) < 0 || (st.mode & S_IFMT) != S_IFREG || st.uid || (st.mode & 022))) {
+        sys_close(fd);
+        svc_say(path, "not root's, or others may write it: not read", 0);
+        return;
+    }
+    while (n < (int)sizeof buf - 1 && (r = sys_read(fd, buf + n, sizeof buf - 1 - (u32)n)) > 0)
+        n += r;
+    char one;
+    int over = n == (int)sizeof buf - 1 && sys_read(fd, &one, 1) > 0;
+    sys_close(fd);
+    if (over) {                         /* a limit hit is said: a drop-in is not read, svctab's cut line dropped */
+        svc_say(path, dropin ? "longer than 2 KB: not read" : "longer than 2 KB: the rest ignored", 0);
+        if (dropin) return;
+        while (n > 0 && buf[n - 1] != '\n') n--;
+    }
+    buf[n < 0 ? 0 : n] = 0;
+    for (char *l = buf, *e; *l; l = e) {
+        for (e = l; *e && *e != '\n'; e++)
+            ;
+        if (*e) *e++ = 0;
+        char *name, *prog, word[SVC_TEXT_MAX];
+        int nice, k = svc_line(l, &name, &nice, &prog);
+        if (!k) continue;
+        const char *why = k < 0 || nice < -20 || nice > 19 ? "line skipped" : 0;
+        if (!why && dropin) {
+            u32 w = 0;
+            while (prog[w] && prog[w] != ' ' && w < sizeof word - 1) { word[w] = prog[w]; w++; }
+            word[w] = 0;
+            if (!strcmp(name, "disk") || !strcmp(name, "fs") || !strncmp(name, "fs.", 3) || !strcmp(name, "net"))
+                why = "a port a drop-in may not change: line skipped";
+            else if (sys_port_find(name) < 0)
+                why = "a port /etc/svctab does not name: line skipped";
+            else if (word[0] != '/' || sys_stat(word, &st) < 0 || (st.mode & S_IFMT) != S_IFREG || !(st.mode & 0111))
+                why = "its program is missing or not a program: line skipped";
+        }
+        if (!why && sys_svc_register(name, prog, nice) < 0)
+            why = "line skipped";
+        if (why)
+            svc_say(path, dropin ? name : why, dropin ? why : name);   /* svctab's own wording kept: "...: line skipped: NAME" */
+        else if (dropin)
+            svc_say(path, name, prog);
+    }
+}
+SVC_COLD static int svc_dname(const char *n)     /* a drop-in's name: 1-15 letters, digits, - and _ (run-parts' rule) */
+{
+    int k = 0;
+    for (; n[k]; k++)
+        if (k == 15 || !((n[k] >= 'a' && n[k] <= 'z') || (n[k] >= 'A' && n[k] <= 'Z') || (n[k] >= '0' && n[k] <= '9') ||
+                         n[k] == '-' || n[k] == '_'))
+            return 0;
+    return k > 0;
+}
+SVC_COLD void svc_dropins(const char *who, void (*out)(const char *))
+{
+    static const char dir[] = "/etc/svctab.d";
+    static char last[16], best[16], path[sizeof dir + 16];
+    struct ustat st;
+    struct udirent d;
+    svc_who = who;
+    svc_out = out;
+    int fd = sys_open(dir, O_RDONLY);
+    if (fd < 0) return;
+    int ok = sys_fstat(fd, &st) == 0 && (st.mode & S_IFMT) == S_IFDIR && !st.uid && !(st.mode & 022);
+    sys_close(fd);
+    if (!ok) {
+        svc_say(dir, "not root's, or others may write it: not read", 0);
+        return;
+    }
+    last[0] = 0;
+    for (int pass = 0; ; pass++) {      /* the next name in byte order, a pass each: no list kept */
+        best[0] = 0;
+        if ((fd = sys_open(dir, O_RDONLY)) < 0) return;
+        for (int guard = 0; guard < 1024 && sys_readdir(fd, &d) > 0; guard++) {
+            d.name[sizeof d.name - 1] = 0;
+            if (!strcmp(d.name, ".") || !strcmp(d.name, "..")) continue;
+            if (!svc_dname(d.name)) {
+                if (!pass) {
+                    strcpy(path, dir); strcat(path, "/"); d.name[15] = 0; strcat(path, d.name);
+                    svc_say(path, "not read (a drop-in's name is letters, digits, - and _)", 0);
+                }
+                continue;
+            }
+            if (strcmp(d.name, last) > 0 && (!best[0] || strcmp(d.name, best) < 0))
+                strcpy(best, d.name);
+        }
+        sys_close(fd);
+        if (!best[0]) return;
+        strcpy(path, dir); strcat(path, "/"); strcat(path, best);
+        if (pass == SVCD_MAX) {
+            svc_say(path, "more than 8 drop-ins: this one and the ones after it not read", 0);
+            return;
+        }
+        strcpy(last, best);
+        if (sys_lstat(path, &st) < 0 || (st.mode & S_IFMT) != S_IFREG)
+            svc_say(path, "not a plain file: not read", 0);
+        else
+            svc_file(path, 1);
+    }
+}
+
+SVC_COLD void svc_tables(const char *who, void (*out)(const char *))
+{
+    svc_who = who;
+    svc_out = out;
+    svc_file("/etc/svctab", 0);
+    svc_dropins(who, out);
+}
+
 /* a basic regular expression (sed, expr :) in the extended syntax regex.c speaks (zhelp.c's); out of memory ends the
  * program with a message (xmalloc's) */
 char *bre_to_ere(const char *s)

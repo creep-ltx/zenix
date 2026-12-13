@@ -109,7 +109,9 @@ FILES
                   port already has, more than 12 services), is reported
                   ("boot: /etc/svctab: line skipped: PORT") and skipped.
                   The file is read once, at boot: a change takes effect at
-                  the next boot.
+                  the next boot. A package changes a service's program with
+                  a drop-in in /etc/svctab.d/, which init applies right
+                  after (init(8) SERVICE DROP-INS).
 
 NOTES
     The two servers are essential: if diskd or the root server ends before

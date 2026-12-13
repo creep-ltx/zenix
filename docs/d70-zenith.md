@@ -115,6 +115,13 @@ folder (the base server runs: safe). A drop-in naming a missing program is repor
 stays). Cost: about 300 bytes in `boot`, one `readdir` at boot. Frozen: the folder, its format (svctab's), the order
 and the replace rule (`docs/frozen-interfaces.md`, stage 2's own commit).
 
+**As built (stage 2, after two independent reviews; section 20.2):** read by `init` (its first step), not `boot`: the
+kernel image had 88 bytes of room and the reader with the reviews' checks is 1.6 KB, so boot is unchanged byte for
+byte; init runs right after boot's svctab and before anything calls a service, so the effect is the same. zup
+applies svctab and the drop-ins again after a live transaction (removing the package gives `display` its base
+program at its next start, no restart). The checks the reviews asked for are in; the rules are in
+`docs/frozen-interfaces.md` and man/init.txt "SERVICE DROP-INS".
+
 ### 4.3 The deep bitmap
 
 - On a card whose desktop picture is 15, 16, 24 or 32 bits (the card's `struct fbcard` format, D43/D65), the
@@ -628,3 +635,38 @@ interface changes, and the base `displayd.zx` is byte for byte the one built bef
 4. **MP3:** wanted only if it plays in real time on the partner's machines? Meanwhile: measured in stage 14.
 5. **The menu place:** the panel at the top with the right button (Amiga-like, proposed) or a menu bar inside each
    window? Meanwhile: the panel.
+
+## 20. Stages 2 and 3, as built (2026-12-13, branch `d70-stage2`)
+
+### 20.1 The protocol (claimed and frozen first)
+
+Commit "Zenith's protocol numbers claimed and frozen": `DPY_CAPS` 25 (`struct dpycaps`, 24 bytes), `DPY_FONT_FREE` 28,
+`DPY_TEXTW` 29, `DPY_FONT`'s a[2] `DPYFN_LOAD`/`DPYFN_SMOOTH` (the shared font table, ids 2-17), `DPYFF_SMOOTH`,
+`IMG_ARGB`, `O_RFILL` 7, `O_RTEXT` 8, `O_RIMAGE` 9. Reserved for stages 4-5, frozen when built: 26, 27, 30, 31,
+`O_NINE` 10, `DPYS_THEME` 2, `EV_ENTER` 13, `DPYCAP_SHARED`. Not claimed: `DPY_DND` 48, `EV_DROP` 12 (stage 9).
+Correction to 4.5: a server answers an unknown request `-ENOSYS` (displayd's rule since D38), not `-EINVAL`.
+
+### 20.2 The drop-ins: the two reviews
+
+Two reviewers were given section 4.2 and the code only (boot.c, svc_line, svc_sys, svctab, zf_reserved, init's
+/etc/daemons reader, the frozen rules). Both found the base mechanism sound (registering a port again replaces its
+program and nice; boot reads svctab before init) and the section incomplete. Their findings and what was done:
+
+| Finding (reviewer) | Done |
+|---|---|
+| a drop-in could replace `disk`, `fs` (the root's server restarts with the wrong program: a panic) or `net` (A, B) | refused by name: `disk`, `fs`, `fs.*`, `net` |
+| a drop-in adding ports would fill the kernel's 12 service slots (mounts then fail) (B); allow new ports (A) | the stricter choice: only a port already registered (svctab's) is changed; adding one is a later growth |
+| zup's `NAME.zup-new`, `NAME.new`, `NAME.save` and editors' backups would be read (`.save` kept Zenith on after a removal) (A, B) | only names of 1-15 letters, digits, `-`, `_` (run-parts' rule); others said and skipped |
+| readdir order is not name order (A, B) | unsigned byte order, a pass a file (no list kept), at most 8 files, the 9th said |
+| "missing program" undefined; `@` built-ins privileged (A, B) | `/` paths only; the first word must be a plain file with an execute bit |
+| anyone who can write the folder gets a root program at boot (A, B) | folder and files root's, not writable by group or others (init's /etc/daemons rule) |
+| a FIFO or a link to a tty would block pid 1 for ever (B) | lstat first: plain files only, links not followed |
+| a file over 2 KB is cut silently, a cut line can register (A, B) | a drop-in over 2 KB is not read; svctab's own cut is said and its partial line dropped (in zup's reader; boot's reader unchanged: no room) |
+| a nice of 200 wraps to -56 (B) | -20..19, else the line is skipped |
+| a live `zup -r zenith` leaves the kernel naming a removed program until a reboot (B) | zup applies svctab and the drop-ins again after a live transaction |
+| messages on console 1 only (zdesk covers it) (B) | also into the kernel's log (`dmesg`) |
+| recovery when the program exists but fails (A, B) | the kernel gives `display` up after 5 ends in 60 s and init falls back to the text login; the user comments the line out (the drop-in is a config file, kept through updates) or removes the package (man/init.txt) |
+| a package may own only its own drop-in (B) | mkzup refuses any other path under `/etc/svctab.d/` |
+| the cost is more than 300 bytes (A: 300-450, B: 600-900) | measured: boot 0 bytes (unchanged); init +2,292 bytes, zup +2,836 on disk |
+
+Tests: `tools/svc-test.sh td` (FS-UAE): every rule above, the last line's nice seen in `ps`, the messages in `dmesg`.
