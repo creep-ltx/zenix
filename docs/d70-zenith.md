@@ -1,0 +1,597 @@
+# D70: Zenith - a modern desktop for graphics cards
+
+The partner, 2026-12-13: "Create a fast, stylish, modern desktop environment for Zenix with RTG. And create modern apps
+for it. File manager, image viewer, media player, and so on. It must support themes and TrueType & BitMap fonts. PNG
+icons and so on." Then: "make it fast, modern, and beautiful"; three looks shipped ("yes to all": clean light, an
+Amiga flavour, dark and gritty); the name **Zenith** (the classic desktop stays the Zenix desktop, `zdesk`).
+Revision 1, 2026-12-13, branch `d70-design`: the design, its self-review (section 17), and stage 1 as built
+(section 18). Not yet approved for building past stage 1: the partner's yes and the main session's review come first.
+
+## 1. In plain words
+
+- **Zenith is a second desktop, for machines with a graphics card** (a Zorro card at 15, 16, 24 or 32 bits, or the
+  PiStorm's VideoCore). It looks like a desktop of today: smooth (anti-aliased) text, soft shadows, rounded or square
+  frames, real colour pictures and icons with see-through edges, three themes to switch between while it runs.
+- **The stock A1200 does not change.** It keeps today's Zenix desktop (`zdesk`), byte for byte: Zenith is a set of
+  optional packages, and nothing of it is in the base system. A machine without Zenith installed runs exactly the
+  programs it runs today.
+- **One display server, not two.** Zenith's drawing is added to `displayd` itself, but compiled into a *second build*
+  of the same source files (`displayd-zenith`), the way the demo floppy already has its own `displayd-nortg`. The
+  base `displayd` is built without it (so it does not grow by one byte); the Zenith package installs its build and a
+  one-line service file that makes it the display server. Every program that runs on the Zenix desktop today
+  (terminals, `files`, `show`, screenprefs, Amiga programs through ZINE) runs unchanged on Zenith.
+- **Fonts:** TrueType fonts drawn smooth (grey edges) by our own font renderer (D51's, grown), once a size, into a
+  cache file; Amiga bitmap fonts drawn sharp. Both work in every Zenith program and in the terminal.
+- **Pictures:** PNG (our own decoder over the inflate code Zenix already has), JPEG, GIF, IFF ILBM, BMP. Icons are
+  PNG with see-through edges at several sizes; Amiga `.info` icons are shown too.
+- **Themes are folders** (colours, sizes, fonts, PNG pieces for frames and buttons, an icon set, a wallpaper).
+  Three shipped, all drawn by us: **Daylight** (clean and light), **Heritage** (an Amiga flavour: the blue, white
+  and orange mood, bevels, square frames), **Undercity** (dark and gritty, hard edges). Working names, easy to change.
+- **The programs**, each its own small program over one shared widget kit: the desktop itself (window manager,
+  panel, launcher, notifications, wallpaper), files, pictures, terminal, settings, text editor, media player.
+- **Fast first:** the screen is drawn only where something changed; text on a plain background costs the same as
+  today's sharp text (a 16-entry colour table per line of text, no arithmetic a pixel); no effect is computed per
+  frame (shadows and highlights are pictures made once).
+- **Smallest machine:** a 68030 with 16 MB of fast RAM and a graphics card (or the PiStorm). Better: a 68040/060
+  with 32 MB. Measured figures replace the estimates here as each stage is built.
+
+## 2. Goals and non-goals
+
+**Goals**
+1. A modern, beautiful desktop on graphics cards: anti-aliased text everywhere, alpha-blended images and frame parts,
+   three themes, a consistent grid (section 9).
+2. Snappy like AmigaOS on a 68030/040/060 with a card: input to screen within a frame, damage-only drawing.
+3. One display server and one protocol (D38's, grown at its end); every existing client keeps working, including
+   D57's guest windows (Amiga programs) and D55's screens where they work today.
+4. Nothing for machines that do not install it: the base `displayd`, `zdesk` and the stock A1200 unchanged in size
+   and speed (checked by `usize-test` and the existing tests' pixel comparisons).
+5. Small: every program loaded on demand; a size budget per package (section 13).
+6. Every part tested automatically in FS-UAE (pretend cards and the emulated Picasso II+), with screenshots of each
+   theme kept for the partner (section 15).
+
+**Non-goals**
+- No compositing manager: windows are not drawn off-screen and blended every frame; no translucent windows, no
+  animated window effects, no blur. (Shadows and rounded corners are blended once, where they are damaged.)
+- Not on the chipset: AGA's 8 planes cannot carry it at a speed that feels right, and the stock machine's memory is
+  the floor of the base system. Zenith refuses to start there and says so; the Zenix desktop runs.
+- No web browser, no office suite, no video codecs of today (H.264 and the like): the media player plays what a
+  68k plays (section 11.7).
+- No shared-library format in this design: the widget kit is a static library at first (section 8.4).
+- No copying of other systems' looks, icons, cursors, sounds or names. All artwork original.
+
+## 3. What it builds on (read from the code and the notes)
+
+| What exists | Where | How Zenith uses it |
+|---|---|---|
+| displayd, protocol v1 (frozen), libdisplay | `display/server/`, `display/proto.h`, D38 | grown at the end; one server, a second build |
+| The card path: a 16-pen chunky bitmap in fast RAM, damage rectangles converted into the card's format at the end of each pass (`fb_put`) | `display/server/fb.c`, D43 | the same shape at 32 bits: a deep bitmap (XRGB) in fast RAM, damage converted the same way |
+| Card drivers in the kernel, `CARD_DESK` (8/16/32 bits), `DPY_CARD` live size | `card/`, D65 | the desktop's picture at 16 or 32 bits; the Picasso II driver gains 16 bits (stage 7) |
+| UI scale (logical size, `fb_put` enlarges) | D66 | kept for classic clients; Zenith sets 1x and scales itself, crisp (section 4.7) |
+| TrueType rasteriser (integer, no FPU), cache in `/var/cache/fonts`, made by `ttf2font` when displayd needs it | `display/ttf/`, D51 | grows a grey (coverage) output: a second cache file kind; the rasteriser stays out of displayd |
+| Amiga bitmap font reader | `display/server/amifont.c`, D38 "Fonts" | unchanged; its glyphs drawn in RGB |
+| ILBM and GIF decoders, `pic_row` as RGB | `display/show/pic.c`, D50 | moved to a shared picture library with PNG, JPEG, BMP beside it |
+| inflate | `user/miniz/miniz_tinfl.c` (MIT; gzip, zup) | PNG's zlib streams (no second inflate) |
+| Sound: sndd, `snddec.c` (WAV, 8SVX, AIFF), modplay's core | D40, D56 | the media player is a window over them |
+| The terminal: `term` (the console's own parser) | `display/term/` | grows a deep path (smooth mono font, RGB) instead of a new terminal |
+| Key files, settings files, `--help`, error wording | one-system conventions | every Zenith program follows them |
+| ZINE guest windows (planar canvas, own frames, `DPY_MENU`) | D57 | drawn through the theme's 16 classic pens; menus in Zenith's panel |
+| The service manager, `/etc/svctab` | D11 | grows drop-in files `/etc/svctab.d/` (section 4.2) |
+
+## 4. Architecture: the server
+
+### 4.1 One server, two builds
+
+`displayd`'s sources get one new file, `display/server/deep.c` (the deep bitmap's drawing and its conversion to the
+card, no system calls, built on the PC too as `fb.c` is), and `#ifdef ZENITH` branches in `draw.c`, `win.c`, `font.c`
+and `displayd.c` for the new requests. Two builds:
+
+| Build | Installed as | Package | Deep path |
+|---|---|---|---|
+| `displayd` | `/sbin/displayd` | base (desktop) | compiled out: today's binary, the same bytes but for unrelated changes |
+| `displayd-zenith` | `/sbin/displayd-zenith` | `zenith` | compiled in |
+| `displayd-nortg` | the demo floppies | (D43) | compiled out, and no card at all |
+
+The base build's object files are compiled without `-DZENITH`, so its size and speed do not change (the test: the
+size of `displayd.zx` before and after stage 2 is equal, `usize-test`; every existing desktop test runs on it).
+`displayd-zenith` on a machine without a deep card (the chipset, or an 8-bit picture by choice) behaves as the base
+build (the same code paths; its only cost there is its larger file, paid by whoever installed Zenith).
+
+### 4.2 Which build runs: `/etc/svctab.d/`
+
+The service `display` is started by the service manager from `/etc/svctab` (D11), a config file that updates never
+overwrite, and Zenix has no install scripts (D22). So a package cannot edit it. The design adds **drop-in files**,
+the Unix way (`/etc/profile.d`, systemd's drop-ins): `boot` reads `/etc/svctab`, then each file in `/etc/svctab.d/` in
+name order, each holding lines of the same format; a line for a port already named replaces that port's program and
+nice (logged: `svc: display: /sbin/displayd-zenith (from /etc/svctab.d/zenith)`). The `zenith` package owns
+`/etc/svctab.d/zenith`:
+
+```
+# Zenith (DESIGN D70): its build of the display server serves the desktop
+display   -5    /sbin/displayd-zenith
+```
+
+Removing the package removes the file; the next boot is back to `/sbin/displayd`. An older `boot` ignores the
+folder (the base server runs: safe). A drop-in naming a missing program is reported and skipped (the base line
+stays). Cost: about 300 bytes in `boot`, one `readdir` at boot. Frozen: the folder, its format (svctab's), the order
+and the replace rule (`docs/frozen-interfaces.md`, stage 2's own commit).
+
+### 4.3 The deep bitmap
+
+- On a card whose desktop picture is 15, 16, 24 or 32 bits (the card's `struct fbcard` format, D43/D65), the
+  screen `scr` is a **deep bitmap**: 4 bytes a pixel, `0x00RRGGBB` in the CPU's order (big-endian: bytes X R G B), in
+  fast RAM, at the logical size. Its depth value is `DEEP` (32), beside `CHUNKY` (8) and the planar 1-4.
+- **Why 32 bits inside for every card** (also a 16-bit one): blending and anti-aliased text need 8 bits a gun; one
+  format means one copy of each drawing routine (small); the conversion to 16 bits happens once, at the push, where
+  the 16-pen path already converts. It costs memory: 1024 x 768 is 3 MB (16 bits inside would be 1.5 MB). Section
+  17 weighs it; the decision stays 32 because the minimum machine has 16 MB and a 16-bit inside doubles the code.
+- **Kept copies** (smart refresh, D38) of partly covered windows are deep too; their budget grows from 2 MB to a
+  setting (`zenith-keep`, default an eighth of the free fast RAM at the server's start, at least 1 MB, at most 8 MB);
+  past it a window is simple refresh, as today.
+- **The push** (`dp_put`, deep.c): at the end of each pass of the main loop the damage rectangles (up to 16, merged
+  as today) are converted into the card's format:
+  - A8R8G8B8: a straight long copy (`move16` on an 040/060 when 16-aligned, else `move.l`); the other 32-bit orders a
+    byte swap per pixel; 24-bit three bytes;
+  - 16 bits (R5G6B5, R5G5B5, their PC orders): packed per pixel (shifts and masks; a 64 KB table is not worth it);
+  - **8 bits (fallback):** a fixed palette (a 6 x 6 x 6 cube, 24 greys and the 16 classic pens) with a 4 x 4 ordered
+    dither; text and frames on plain colours land on exact palette entries (the themes' colours are chosen there
+    for the 8-bit fallback, section 9.3). The partner's other choice for 8 bits: run the classic desktop.
+  - The pointer is drawn into the pushed rows as today (D61), as an ARGB picture of up to 32 x 32 from the theme
+    (blended into the row buffer; the screen's bitmap never holds it).
+  - D66's scale stays as today for classic sessions: a logical row enlarged into the row buffer. Zenith's own
+    session sets the scale to 1x and enlarges itself (4.7).
+- **Card writes are the limit on Zorro II.** A Picasso II on Zorro II takes the CPU's writes at a few MB/s
+  (to be measured on real hardware; no real card here). A window of 400 x 300 at 16 bits is 240 KB: about a tenth
+  of a second. So: damage only; a window drag is an outline on Zorro II (D38's `DRAG_OUTLINE`, chosen by the card's
+  bus), whole on Zorro III and the Pi; the card's BitBLT for moves on the card is a later, measured step (section 16).
+
+### 4.4 What classic clients get on a deep screen
+
+- Pens 0-15 are turned into RGB through the **classic palette** (the theme's 16 colours) when drawn: `O_FILL`,
+  `O_TEXT` fg/bg, planar images (`DPY_IMAGE`), D57's canvases. A palette change (`DPY_WM_STYLE`, `DPY_PALETTE`) means
+  the windows are drawn again (EV_EXPOSE), not re-pushed as with the pens' bitmap: themes change rarely.
+- `O_XLINE` (invert a pen's planes): XOR of the pixel with the pen's RGB (all pens: 0xFFFFFF). Outline drags XOR too.
+- The hello tells them depth 4 as on today's card, so nothing in a classic program changes.
+
+### 4.5 New requests and orders (protocol v1 grown at its end)
+
+All new numbers are claimed in `docs/claims.md` and frozen in `docs/frozen-interfaces.md` **in one commit of their
+own** before the code that uses them (stage 2's first commit), with a self-review against the frozen list. An older
+server answers an unknown request `-EINVAL` and skips an unknown order by its length (D38), so the kit tests
+`DPY_CAPS` once and falls back to the classic look on an older or a chipset server.
+
+| Number | Name | What |
+|---|---|---|
+| request 25 | `DPY_CAPS` | a[0] `struct dpycaps *` -> 0: `size`, `flags` (`DPYCAP_RGB` 1 RGB orders drawn exactly, `DPYCAP_ALPHA` 2 alpha images and fills, `DPYCAP_AAFONT` 4 grey fonts, `DPYCAP_SHARED` 8 shared images), `bits` (the card picture's), `w`, `h` (logical), `scale`, `fonts` (the font table's room), `imgmax` (a client's image bytes allowed). First size 24 |
+| request 26 | `DPY_IMAGE_NAME` | window manager only: a[0] one of its images, a[1] a name (at most 31 bytes): any client may draw it from now on (a theme's frame parts, common icons). Names replaced at a theme change |
+| request 27 | `DPY_IMAGE_FIND` | a[0] a name -> the shared image's id (`-ENOENT`); drawn with `O_IMAGE`/`O_RIMAGE`/`O_NINE` like an own one |
+| request 28 | `DPY_FONT_FREE` | a[0] a font id from `DPY_FONT`: this client is done with it |
+| request 29 | `DPY_TEXTW` | a[0] font, a[1] UTF-8 text, a[2] its bytes -> its width in pixels (code points past 255 included) |
+| request 30 | `DPY_WM_STYLE2` | window manager only: a[0] `struct dpystyle2 *`: frames from pictures (section 4.6) |
+| request 31 | `DPY_POINTER2` | window manager only: a[0] a shared image (ARGB, at most 32 x 32), a[1] hot x << 8 \| hot y: the desktop's pointer on a deep screen |
+| request 32.. | (32-47 are the window manager's since v1) | not used |
+| request 48 | `DPY_DND` | (stage 9) a[0] `struct dpydnd *`: start a drag of data (a MIME-like type and a list of paths) from a press; the target gets `EV_DROP` |
+| order 7 | `O_RFILL` | x, y, w, h, argb high, argb low: a fill in 0xAARRGGBB (A 255 opaque, else blended) |
+| order 8 | `O_RTEXT` | x, y, font, fg high, fg low, bg high, bg low, attr, nbytes, bytes: text in RGB; bg's alpha 0: no background (blended over what is there) |
+| order 9 | `O_RIMAGE` | id, sx, sy, w, h, dx, dy, alpha: an image (ARGB or planar) with a global opacity |
+| order 10 | `O_NINE` | id, left, top, right, bottom (the insets), dx, dy, dw, dh: a nine-part picture stretched to a rectangle (the middle row and column repeated) |
+| `DPY_IMAGE` flag | `IMG_ARGB` 2 | the image is `depth` 32: rows of w x 4 bytes, premultiplied 0xAARRGGBB; the server keeps a copy in fast RAM |
+| event | `EV_SCREEN` code `DPYS_THEME` 2 | the theme changed: find the shared images again, ask `DPY_CAPS`, draw again |
+| event 12 | `EV_DROP` | (stage 9) a drop on a window: x, y, and a handle to read its data with `DPY_DND` |
+| event 13 | `EV_ENTER` | a[ ] the pointer entered (arg 1) or left (arg 0) a window: hover states without motion events everywhere |
+
+Rules kept from D38: every pointer checked with `SYS_peer`; every order's length and places checked; an image's
+bytes counted against `imgmax` (default 4 MB a client, `-ENOMEM` past it); shared images are owned by the window
+manager and live until it replaces them (a client drawing a stale id draws nothing, never another image: ids are
+never reused within a server's life).
+
+### 4.6 Frames from pictures, shadows and rounded corners
+
+`DPY_WM_STYLE2`'s `struct dpystyle2` (first size to be fixed in stage 4): the insets (left, right, top, bottom,
+title height), the title's font and RGB colours (active, inactive), and shared image ids: the frame (active,
+inactive) as nine-part pictures, the title bar's gadgets (close, minimise, zoom: normal, hover, pressed), the
+shadow as a nine-part picture with its offsets. Pictures with alpha give rounded corners and soft shadows.
+
+**Painting with see-through parts.** displayd paints damage back to front, each pixel once, from each window's visible
+region (D38). A window's frame now has an *overlay band*: its shadow and the corners' see-through pixels. The
+painter paints the opaque regions as today, then, back to front, each window's overlay band clipped to the damage
+and to what no higher window's opaque region covers, blending its pictures over what is already there. A shadowed
+pixel is so written twice, every other pixel once. A move's damage includes the old and new shadow.
+
+### 4.7 Scale on big screens
+
+D66 enlarges the whole picture (nearest pixel): right for classic programs, blurry-free but blocky. Zenith wants
+crisp text at 2x, so the Zenith session sets the server's scale to 1x and the kit scales its metrics (the theme's
+grid unit, font sizes, `@2x` pictures) by the user's `zenith-scale` (1, 1.5, 2). Classic windows then look small on
+a big screen; a per-window enlargement (`WF_DOUBLE`, the server doubling one window's drawing) is a later item
+(section 16) if the partner finds it needed.
+
+### 4.8 Fonts in the server
+
+- **A font table** of 16 fonts, shared by every client (refcounted; `DPY_FONT` by name and size, `DPY_FONT_FREE`):
+  Amiga bitmap fonts (`/usr/share/fonts/amiga/`, as D38 reads them) and smooth TrueType ones.
+- **Smooth TrueType** comes from a second cache kind: `ttf2font -a` writes `/var/cache/fonts/NAME/SIZE.aa` (format
+  `ZAF1`, frozen in stage 3: a header, the metrics, a code point table, each glyph's box, bearing, advance and its
+  coverage at 4 bits a pixel). As D51 does today, displayd runs `ttf2font` when the file is missing or stale; the
+  rasteriser stays out of the server (D51's split, kept).
+- **Text on a known background** (every label, list, menu, title: `O_RTEXT` with an opaque bg): the 16 mixes of fg
+  and bg are made once per order; each pixel is one table look-up. As fast as sharp text.
+- **Text over pictures** (bg alpha 0: icon labels on the wallpaper): per pixel a blend with the coverage. Rare.
+- Code points past 255: the AA cache holds the Latin, Greek and Cyrillic blocks and the common symbols the .ttf
+  has (up to 1,024 glyphs a size, 7.3); a missing glyph falls back to the 8 x 8 font, as today.
+
+## 5. Fonts: the pipeline
+
+1. **Grey rasteriser** (display/ttf/ttf.c grown): the outline is drawn with the existing scan converter at 4 x 4 the
+   size (horizontally and vertically), each pixel's coverage the count of its 16 sub-samples (0-16, stored 0-15).
+   Square pixels on cards (`TTF_XR` 1 for `-a`; the chipset's 1.875 stays for 1-bit). No hinting (as D51), but the
+   **vertical metrics are snapped** (baseline and x-height on whole pixels) so the text sits on a line.
+2. **Gamma:** coverage goes through a table to alpha (a mild 1.4 curve made once), which keeps thin stems from
+   looking washed out on light themes and bloated on dark ones; one table a theme (light or dark, its file says).
+3. **Cache** `SIZE.aa` beside D51's `SIZE`: one size of Go Regular at 14 lines is about 30 KB (estimate; measured in
+   stage 3).
+4. **Shipped fonts:** Go Regular (already shipped, BSD-3), plus Go Medium, Go Bold and Go Mono from the same family
+   and licence (cut to the blocks above). UI 14, small 12, title 14 Medium, heading 20, mono 14 (section 9.2).
+5. **Amiga bitmap fonts** are first-class: any `/usr/share/fonts/amiga/` font may be the UI, title or terminal font
+   (the Heritage theme defaults to a bitmap font when the user has copied one; the shipped default is Go).
+
+## 6. Pictures: the pipeline
+
+- **One picture library**, `display/img/` (no system calls, built on the PC for tests, as `pic.c` and `fb.c`):
+  `png.c` (stage 1), `jpeg.c`, `bmp.c`, and D50's `pic.c` (ILBM, GIF) moved there in the commit that first shares it
+  (one copy, `show` links it from there). One result type: rows of 8-bit RGBA, or the decoder's own row callback for
+  big pictures.
+- **PNG** (W3C/ISO 15948, read from the specification): every colour type and bit depth (1-16), `PLTE`, `tRNS`,
+  Adam7 interlace, the five filters, CRC checked per chunk, zlib through miniz's tinfl (the copy gzip and zup use).
+  Limits: 4096 x 4096, 16 MB decoded, the IDAT stream never longer than the file; a damaged file gives a reason and
+  frees what it took.
+- **JPEG** (ITU T.81, our own): baseline and progressive Huffman, 4:4:4 / 4:2:2 / 4:2:0, restart markers, an
+  integer IDCT; **scaled decoding** (1/2, 1/4, 1/8 in the IDCT: 1/8 is the DC value alone) for thumbnails and for
+  pictures larger than the screen. Arithmetic coding, 12-bit and lossless are refused with a reason.
+- **BMP**: 1, 4, 8, 24, 32 bits, RLE4/RLE8, bottom-up and top-down.
+- **Amiga `.info` icons:** the planar images (1-2 states; the 4-colour and the MagicWB 8-colour palettes), OS 3.5's
+  `FORM ICON` (`FACE`, `IMAG`, colour icons), NewIcons in the tool types. The parser shares its core with ZINE's
+  icon.library (`user/zine/libs/icon.c`) where that core has no system calls (checked in stage 9; else one copy is
+  made shareable first).
+- **To the server:** premultiplied ARGB (`IMG_ARGB`); a picture shown larger than the screen is decoded scaled.
+
+## 7. Icons and themes
+
+### 7.1 The icon set
+
+- A folder per set: `/usr/share/zenith/icons/NAME/SIZE/ITEM.png`, sizes 16, 24, 32, 48, 64 (and 96, 128 for 2x).
+  ITEM names are ours and plain: `folder`, `folder-open`, `file`, `text`, `picture`, `sound`, `module`, `archive`,
+  `program`, `script`, `disk`, `floppy`, `cd`, `usb`, `network`, `trash`, `home`, `settings`, `terminal`, ... (the
+  list is part of the theme format, frozen as it ships).
+- The session decodes the common ones once and publishes them as shared images (`DPY_IMAGE_NAME`
+  `icon/32/folder`), so each program does not hold its own copy.
+- A type's icon: the file's kind by its first bytes (the `files` rule, D48) and only then its name; `.info` beside a
+  file wins when the user has chosen "Amiga icons" in settings.
+
+### 7.2 The theme format
+
+A theme is a folder, `/usr/share/zenith/themes/NAME/` (a user's in `~/.config/zenith/themes/NAME/`):
+
+```
+theme            settings lines (one-system: "setting value", # comments)
+parts/*.png      frame-active, frame-inactive, shadow, button-{normal,hover,pressed,disabled}, field, field-focus,
+                 check-{off,on}, radio-{off,on}, scroll-track, scroll-thumb, menu, panel, tooltip, gadget-*-{n,h,p}
+parts@2x/*.png   the same for a 2x scale (optional; else the 1x ones enlarged)
+pointer.png      32 x 32 at most, ARGB, with "pointer-hot X Y" in theme
+wallpaper.png|jpg
+```
+
+`theme` holds:
+- `name`, `dark yes|no` (the gamma table, the 8-bit palette's bias), `icons SET`;
+- **colours** by role, `#RRGGBB` or `#AARRGGBB`: `window`, `text`, `text-dim`, `accent`, `accent-text`, `select`,
+  `select-text`, `field`, `field-text`, `border`, `panel`, `panel-text`, `title-active`, `title-inactive`,
+  `title-text`, `title-text-inactive`, `danger`, `ok`, `warn`, `shadow`, `desktop`, and `classic` (the 16 pens for
+  classic and guest programs);
+- **metrics** in grid units or pixels: `unit 4` (the grid), `control 6` (a control's height in units: 24 pixels),
+  `pad 2`, `gap 2`, `radius 4` (0: square), `border 1`, `title 7`, `scrollbar 3`, `frame-insets L T R B`, the nine-part
+  insets of each part (`inset button 4 4 4 4`), `bevel none|raised|sunken` and `style flat|bevel` for parts missing;
+- **fonts**: `font-ui go 14`, `font-bold go-medium 14`, `font-title go-medium 14`, `font-mono go-mono 14`,
+  `font-small go 12`, `font-head go-medium 20` (a name is an Amiga font first, then a .ttf, as D51).
+
+**Missing parts are drawn from the colours** (flat rectangles, a 1-pixel border, `radius` with a pre-made corner mask),
+so a theme can be a single `theme` file, and a broken picture never stops the desktop (the reason goes to the log).
+**Switching live:** settings writes the user's choice; the session reads the new theme, publishes its parts under the
+same names, sends `DPY_WM_STYLE2`; the server sends `EV_SCREEN` `DPYS_THEME`; each program finds the parts again and
+draws again. Measured target: under half a second at 1024 x 768 on an 040.
+
+## 8. The widget kit (`libzt`)
+
+### 8.1 What it is
+
+`display/zt/` (working prefix `zt_`): a small C library over libdisplay, linked into each Zenith program. It reads the
+theme (one shared parser, also used by the session and settings), opens fonts, finds the shared parts, lays out and
+draws widgets, and routes events. Budget: 24 KB of 68k code at -Os, 4 KB of data a program.
+
+### 8.2 Widgets
+
+window, box (row/column with the grid's gaps), label, button (icon and/or text), toggle/check, radio, text field
+(one line, UTF-8, the system's line-editing keys), text area (the editor's view, stage 13), list (virtual: only
+visible rows exist), grid of icons (virtual), tree (folders), scroll bar, slider, progress, tabs, menu (through the
+panel, 8.3), tooltip, dialog (message, question, file chooser built on the files widgets), separator, image view
+(zoom, pan). Hover and press states for every control from the parts (`EV_ENTER`, motion only while inside).
+
+### 8.3 Menus
+
+One menu system, as Zenix's: a program's menus go through `DPY_MENU` (D38/D57) and the **panel** shows the focused
+window's menus at the top of the screen; the right button anywhere in a Zenith window opens them there as on the
+Amiga (configurable: a menu button in the window's title instead). Guest (Amiga) programs' menus work the same way,
+unchanged. Context menus (a right click on a file) are a pop-up window of the kit.
+
+### 8.4 Code sharing
+
+There is no shared-library format (D13 section 9: stage 2 decided later). So `libzt` is linked statically with
+`--gc-sections` (each program takes what it uses) and every Zenith program is built **ZEX2** (D13: one copy of its
+code for all its windows/processes). Six programs open at once carry the kit six times (about 150 KB): acceptable on
+the minimum machine; when D13's library stage is built (its note names "the text UI" as the kind of library that
+needs it), libzt is the second candidate. Not part of this design.
+
+### 8.5 Drawing model
+
+A widget draws only itself into one `DPY_DRAW` batch per change (background, then content); the server applies a
+batch before it pushes the damage, so a change is never seen half drawn and needs no client double buffer. Expose
+events redraw the widgets they touch. Text width comes from the font metrics the kit asks once (`DPY_FONT_INFO`,
+`DPY_TEXTW` for text past 255).
+
+## 9. The look
+
+Beauty is a requirement equal to speed (the partner). The rules below are what each theme and program is checked
+against (the screenshot review, section 15).
+
+### 9.1 The grid
+
+- One unit of 4 pixels at 1x. Everything is placed on it: paddings 8, gaps 4/8/16, controls 24 high (6 units), list
+  rows 24 (icons 16) or 32 (icons 24), title bars 28, the panel 32, icons in the grid view 48 with a label of two
+  lines below, a cell 96 x 88.
+- Text baselines sit on the unit too: labels are centred on the control by the font's cap height, not its box.
+- Alignment: labels left, numbers right, one column of label edges per dialog; dialogs' buttons bottom right, the
+  default one last and in the accent colour.
+
+### 9.2 Type
+
+| Role | Font | Size (lines) |
+|---|---|---|
+| body, lists, fields | Go Regular | 14 |
+| small (status, captions) | Go Regular | 12 |
+| titles, buttons, panel | Go Medium | 14 |
+| headings (settings pages) | Go Medium | 20 |
+| terminal, editor | Go Mono | 14 |
+
+### 9.3 Colours of the three themes
+
+The 8-bit fallback palette holds each theme's main colours exactly.
+
+**Daylight** (clean, light; flat with a hint of depth; radius 6, soft shadow):
+
+| Role | Colour |
+|---|---|
+| desktop | `#5B7A99` (a slate blue wallpaper colour; the shipped wallpaper a soft gradient) |
+| window / field | `#F4F5F7` / `#FFFFFF` |
+| text / text-dim | `#1E2329` / `#6B7480` |
+| accent / accent-text | `#2F6FDB` / `#FFFFFF` |
+| select / select-text | `#D6E4FB` / `#1E2329` |
+| border | `#C9CED6` |
+| title-active / inactive | `#E9ECF0` / `#F4F5F7`, text `#1E2329` / `#8A929C` |
+| panel | `#F4F5F7` at 94 % over the wallpaper's picture (pre-blended at theme load, not per frame) |
+| ok / warn / danger | `#2E9E5B` / `#D99A1E` / `#D2453C` |
+
+**Heritage** (an Amiga flavour, original: the 1990s desktop's blue, white, black and orange mood; bevelled, square
+frames, no shadow, a striped active title as a nod; nothing copied):
+
+| Role | Colour |
+|---|---|
+| desktop | `#4A6FA5` (a mid blue; wallpaper: a fine original dither pattern) |
+| window / field | `#B4B8C0` (a cool grey) / `#C8CCD2` |
+| text / text-dim | `#000000` / `#4A4E56` |
+| accent / accent-text | `#E8892A` (orange) / `#000000` |
+| select / select-text | `#4A6FA5` / `#FFFFFF` |
+| bevel light / dark | `#FFFFFF` / `#000000` (1-pixel raised and sunken edges) |
+| title-active / inactive | `#4A6FA5` with `#3B5A88` stripes / `#B4B8C0`, text `#FFFFFF` / `#000000` |
+| ok / warn / danger | `#3C8A4A` / `#E8892A` / `#B3302A` |
+
+**Undercity** (dark and gritty: near-black, hard edges, radius 0, no soft shadow but a 1-pixel hard dark edge, one
+cold accent and one hot warning; a faint grain texture in the panel and frame pictures, pre-made):
+
+| Role | Colour |
+|---|---|
+| desktop | `#0B0D10` (wallpaper: original rain-on-concrete noise, dark) |
+| window / field | `#14171C` / `#0E1014` |
+| text / text-dim | `#C9D1D9` / `#6E7681` |
+| accent / accent-text | `#1FB8A6` (a cold teal) / `#05080A` |
+| select / select-text | `#1D3B3A` / `#E6F1F0` |
+| border | `#2A2F37` |
+| title-active / inactive | `#1A1E24` with a 2-pixel accent line at its top / `#111418`, text `#E6EDF3` / `#5A626C` |
+| ok / warn / danger | `#3FB950` / `#D29922` / `#E5484D` (the hot one, used sparingly) |
+
+### 9.4 Icons
+
+Original, made for Zenith: a 32-pixel master on a 2-pixel grid, simple geometric shapes, one light source from the
+top left, a 1-pixel darker outline, two tones per object plus the accent for state; drawn as vectors in a small
+description file and rendered to PNG at each size by a build tool (`tools/mkicons.py`), with hand-checked 16-pixel
+versions. Three tints follow the themes (Undercity's outlines lighter). The vector sources are in the repository, so
+every icon is ours and re-renderable.
+
+### 9.5 Judging it
+
+Each theme's screenshot set (desktop with three windows, the files grid, a dialog, a menu open, settings) is made by
+the tests at 1024 x 768 and kept in the test's output folder; the main session shows them to the partner. A review
+checklist: grid alignment (every edge on the unit, checked by the test's pixel probes on known widgets), text
+contrast (WCAG AA 4.5:1 for body text, computed from the theme file by the test), one accent per view.
+
+## 10. The session: `zenith`
+
+One program (the window manager role, as `zdesk` has it): window placement, focus, raising, the nine workspaces and
+the keys file (zdesk's model and keys file's format, so a user's habits carry over), frames through
+`DPY_WM_STYLE2`, the theme and its shared images, the wallpaper (a `WK_DESKTOP` window drawing a picture scaled to the
+screen once, pushed by damage only), the **panel** (top: the Zenith menu (programs, places, settings, log out), the
+focused program's menus, a window list, the clock, a notification indicator), the **launcher** (a key, type a few
+letters: programs from `/usr/share/zenith/apps/*.app` files, one-system settings lines: `name`, `exec`, `icon`,
+`types`), **notifications** (`zenith-notify TEXT` and a port `zenith`, claimed in stage 6: a small card at the top
+right for 5 seconds; one at a time, queued), desktop icons of drives (optional). It refuses to start on a server
+without `DPYCAP_RGB` ("zenith: needs a graphics card at 15 bits or more; the Zenix desktop (zdesk) runs here").
+Started like zdesk: from a login (`zenith`) or by dlogin's session line (`/etc/zdesk/session` naming it).
+
+## 11. The programs (scope, in build order)
+
+Names use one prefix set in one place (the Makefile's `ZENITH := zenith`); programs are `zenith-NAME`, packages
+`zenith-NAME`, data under `/usr/share/zenith/`, settings `~/.config/zenith/`.
+
+1. **`term` grown** (stage 11): on a server with `DPYCAP_AAFONT` it draws with `O_RTEXT` in the theme's mono font and
+   RGB; the 256-colour and true-colour codes kept as RGB (on the classic server mapped to 16 as today). One terminal.
+2. **`zenith-files`** (stage 9): a window with a folder tree (left, collapsible), a grid of icons or a list (name,
+   size, date, kind), thumbnails for pictures (decoded scaled, JPEG at 1/8; cached as small PNGs in
+   `~/.cache/zenith/thumbs/`, keyed by path, size and time), drag and drop between its windows and onto other
+   programs (`DPY_DND`/`EV_DROP`: copy, Shift move, Alt link), open-with by kind (`.app` files' `types`), copy and
+   delete by the system's commands (D48's rule, one copy of that code), a progress window, Amiga `.info` icons shown,
+   mounts and USB sticks in the tree. Folders read in batches (D49). `files` (D48) stays for the classic desktop.
+3. **`zenith-view`** (stage 10): PNG, JPEG, GIF, IFF ILBM (also HAM, EHB: through `pic_row`), BMP; fit, 1:1, zoom
+   in steps with the wheel or keys, drag to pan, next/previous in the folder, a slideshow (seconds a setting),
+   rotate in 90-degree steps; a picture larger than the screen decoded scaled. `show` stays for the classic desktop
+   and its own screens.
+4. **`zenith-settings`** (stage 12): pages for theme (live preview), fonts (each role, from Amiga and TrueType
+   fonts, a sample line), wallpaper (pictures with thumbnails, fit/fill/centre/tile, a colour), screen (the card's
+   modes through screenprefs' engine: one engine, D62), scale, mouse (mouseprefs' file), keys. Test/Use/Save/Cancel
+   with AmigaOS's meanings, as the other preferences.
+5. **`zenith-edit`** (stage 13): a plain text editor: UTF-8, undo/redo, find/replace, line numbers, the colours of
+   D64's highlighting for the languages `edit` knows, tabs of several files, large files read in pieces. `edit` and
+   the terminal editors stay.
+6. **`zenith-play`** (stage 14): modules through modplay's core (D56's formats), WAV/8SVX/AIFF through `snddec.c`, a
+   playlist, the module's instruments and patterns as a view; Paula is the output (8 bits; the 14-bit trick later).
+   **MP3: measured before promised.** A fixed-point decoder (our own, or a licence-compatible one such as a
+   GPL/LGPL fixed-point decoder recorded in the licence list) must decode 1 second of 44.1 kHz stereo in under a
+   second; estimate: a 68060 at 50 MHz yes, a 68030 at 50 MHz only at 22 kHz mono (half the work: decode at
+   reduced rate). Stage 14 measures on the 060 and in an exact 030 emulation (labelled); the partner decides.
+   **Video:** CDXL and IFF ANIM (op 5, 7, 8) at their own small sizes are realistic on an 030 with a Zorro III
+   card; nothing else is promised.
+
+## 12. Memory budget and the minimum machine
+
+At 1024 x 768, Zenith session, three programs open (estimates; stage 2-9 measure and replace them):
+
+| Part | Memory |
+|---|---|
+| deep screen | 3.0 MB |
+| kept copies (budget) | up to 2.0 MB at 16 MB fast RAM |
+| displayd-zenith code and data | 0.2 MB |
+| shared theme parts and common icons | 0.3 MB |
+| font table (4 smooth sizes, 2 bitmap) | 0.2 MB |
+| session (panel, wallpaper picture at screen size: 3 MB at 32 bits, or 1.5 kept at 16) | 0.3 MB + wallpaper |
+| files with thumbnails | 0.4 MB |
+| view with a 1024 x 768 photo | 3.2 MB |
+| terminal | 0.15 MB |
+| **total** | **about 10-13 MB** |
+
+**Minimum: a 68030 (or better) with 16 MB of fast RAM and a graphics card with a Zenix driver at 15/16/24/32 bits
+(or a D43 hand-over card), at 800 x 600 or 1024 x 768.** Recommended: a 68040/060 with 32 MB. The PiStorm (its
+VideoCore, 16 or 32 bits) meets both; its speed figures are Emu68's and not those of a 68k (CLAUDE.md). The wallpaper
+is a solid colour or a pattern below 24 MB (a setting's default).
+
+## 13. Packages and sizes
+
+| Package | Holds | Budget on disk |
+|---|---|---|
+| `zenith` | displayd-zenith, `/etc/svctab.d/zenith`, the session, `zenith-notify`, settings, the three themes, the icon set, Go Medium/Bold/Mono | 900 KB |
+| `zenith-files` | the file manager | 80 KB |
+| `zenith-view` | the picture viewer | 80 KB |
+| `zenith-edit` | the text editor | 70 KB |
+| `zenith-play` | the media player (MP3 a separate `zenith-mp3` if feasible) | 70 KB |
+
+The base system grows only by the svctab drop-in reading in `boot` (about 300 bytes) and, in `ttf2font`, by the grey
+output (about 1.5 KB; `ttf2font` is loaded only to make a cache).
+
+## 14. Performance targets (measured per stage; emulator figures labelled; real-hardware figures dated)
+
+| Action | Target, 68030/50 + Zorro III card | 68040/060 |
+|---|---|---|
+| a key into a field to its glyph on the card | under 20 ms | under 10 ms |
+| a menu opening | under 60 ms | under 30 ms |
+| a new window shown (files, a folder of 100 entries) | under 300 ms | under 150 ms |
+| a list scrolled one row | within a frame | within a frame |
+| a theme switch at 1024 x 768 | under 1 s | under 0.5 s |
+| a window drag | outline on Zorro II; whole window at 25 fps or better on Zorro III | 50 fps |
+| a JPEG thumbnail (a 1600 x 1200 photo at 1/8) | under 0.5 s | under 0.2 s |
+
+Costs counted by `DPY_STAT` (grown with deep counters: pixels blended, bytes pushed to the card) so the tests check
+the *amount* of work for an action, which is the same in an emulator as on hardware.
+
+## 15. Tests
+
+| Part | Test | What is compared |
+|---|---|---|
+| deep drawing, push, dither | `tools/deep-host-test.sh` (PC; stage 1) | every primitive against a plain model, pixel for pixel; each card format's bytes; nothing written outside |
+| PNG | `tools/png-host-test.sh` (PC; stage 1) | every colour type, bit depth, interlace, `tRNS`, made by Python's PIL and zlib, decoded exactly; damaged and hostile files refused with a reason |
+| JPEG, BMP, .info | host tests (stages 9-10) | against PIL's decode within 2 levels a gun (JPEG), exactly (BMP); scaled decode against PIL's reduce |
+| grey fonts | `ttf-host-test.sh` grown | coverage sums per glyph against the 1-bit raster within a tolerance; the cache file's format; stale stamps |
+| the classic path unchanged | every existing desktop test (dpy, rtg 32/16/pi, card, zdesk, zine-guest, dlogin, show, files) run on both builds | pixels; the base build's size unchanged (`usize-test`) |
+| the deep server | `tools/zenith-test.sh` (FS-UAE: `dpytest -fb` pretend cards at 32 and 16 bits, the pretend Pi; stage 2 on) | RGB fills, blended fills, ARGB images, nine-part pictures, smooth text, shared images, a theme switch, the overlay band of a shadow, pixels read back with `dpytest peek` |
+| the Picasso II+ | `tools/card-test.sh` grown (stage 7) | the desktop at 16 bits on the emulated card, Zenith's screenshots |
+| the drop-in | `tools/svc-test` case (stage 2) | `/etc/svctab.d/zenith` names the server; a missing program skipped; the base line without it |
+| the look | `zenith-test.sh look` | each theme at 1024 x 768: screenshots kept (`OUT/zenith-THEME-*.png`), probes on widget edges (grid), contrast computed from the theme files |
+| programs | one FS-UAE script each (stages 9-14) | the window's pixels at known places after keys and clicks (`CON_INPUT`), files on the disk after a drop |
+
+## 16. Build order (stages, my own hours)
+
+| Stage | What | Hours |
+|---|---|---|
+| 1 | Foundation, host-only, no ABI: `deep.c` (deep bitmap: fill, blended fill, copy, smooth mask, ARGB image, nine-part, pens to RGB, push to every card format with the pointer, 8-bit dither) and `display/img/png.c`, with their PC tests | 8 |
+| 2 | The `ZENITH` build of displayd; `/etc/svctab.d/` in boot; the protocol additions (claims + frozen commit first); classic clients on the deep screen; `zenith-test.sh` | 14 |
+| 3 | Grey fonts: `ttf2font -a`, `ZAF1`, the font table, `O_RTEXT`, `DPY_TEXTW`; Go Medium/Bold/Mono | 9 |
+| 4 | Frames from pictures, the overlay band (shadows, round corners), `DPY_WM_STYLE2`, the theme parser, the ARGB pointer | 11 |
+| 5 | `libzt`: widgets, layout, theme drawing with the flat fallback; a widget gallery program for the tests | 16 |
+| 6 | The `zenith` session: window manager, panel, launcher, notifications, wallpaper | 16 |
+| 7 | The Picasso II's 16-bit mode in `card/cirrus.c`; the emulated card at 16 bits in the tests | 6 |
+| 8 | The three themes and the icon set: artwork (original, from vector sources), screenshots for the partner | 14 |
+| 9 | `zenith-files` (with drag and drop's protocol, thumbnails, .info icons) | 18 |
+| 10 | `zenith-view`, JPEG and BMP, the picture library shared with `show` | 12 |
+| 11 | `term`'s deep path | 4 |
+| 12 | `zenith-settings` | 9 |
+| 13 | `zenith-edit` | 12 |
+| 14 | `zenith-play`; the MP3 measurement and, if the partner says yes, the decoder | 12 (+10) |
+| 15 | Audit, sizes, the hardware session (the PiStorm) | 6 |
+| | **Total** | **about 167 (177 with MP3)** |
+
+Stages 1-6 are the usable desktop (about 74 hours); each stage is merged and tested before the next (one helper at a
+time). Later, measured first: the card's BitBLT for moves on Zorro II, `WF_DOUBLE` for classic windows at 2x, D13's
+library stage for libzt, the 14-bit sound output.
+
+## 17. Self-review
+
+| # | Finding | Fix in this revision |
+|---|---|---|
+| 1 | The first draft put the deep code into the one `displayd` (about 8-12 KB more for every desktop, also the stock A1200's) | a second build (`ZENITH`), the precedent of `displayd-nortg`; the base build's size checked equal |
+| 2 | A second build needs a way to be started: svctab is a config file (never overwritten) and packages have no scripts | `/etc/svctab.d/` drop-ins: the package owns its file; an older boot ignores the folder (safe) |
+| 3 | 32 bits inside costs twice the memory of 16 on a 16-bit card | kept: one copy of every routine, exact blending; the 16 MB minimum holds; if stage 2's measurements on the Pi at 1920 x 1080 (8 MB) hurt, a 16-bit inside is a stage-2 option with its own measured cost |
+| 4 | Smooth text per pixel would be slow on an 030 | text on a known background uses 16 premixed colours (a look-up a pixel); per-pixel blending only over pictures |
+| 5 | The rasteriser in the server would grow it and run the FPU-less maths in the server's loop | D51's split kept: `ttf2font -a` writes a cache; the server reads coverage |
+| 6 | Shadows and round corners break "each pixel once" painting | an overlay band painted after the opaque regions, clipped; shadows twice, all else once |
+| 7 | Theme parts uploaded by every program waste memory | shared images owned by the window manager, found by name |
+| 8 | Ids of shared images could point at a new image after a theme switch | ids never reused in a server's life; a stale id draws nothing |
+| 9 | Zorro II's write speed makes whole-window drags slow | outline drags on Zorro II by default, damage only; the card's BitBLT a measured later step |
+| 10 | D66's whole-picture scale blurs nothing but makes Zenith blocky at 2x | Zenith sets 1x and scales its metrics, fonts and `@2x` parts; classic windows small at 2x is an open item |
+| 11 | Menus: in-window bars would make two menu systems (guests use the panel) | one system, `DPY_MENU`, shown by the panel; right button anywhere as on the Amiga |
+| 12 | The widget kit duplicated in each program | static with `--gc-sections`, programs ZEX2; D13's library stage later, measured |
+| 13 | MP3 promised without measurement | measured in stage 14; the partner decides; video only CDXL/ANIM |
+| 14 | 8-bit cards (the Picasso II's default today) | the deep path dithers to a fixed palette that holds the themes' colours; the partner may prefer the classic desktop at 8 bits (question 3) |
+| 15 | A client could exhaust fast RAM with images | `imgmax` a client (4 MB default), `-ENOMEM` past it; the screen and kept copies budgeted |
+| 16 | D60 (full protection): the deep screen and images are the server's own fast RAM, the card's picture its granted pages (as D65 today) | no new kernel door; the tests run the `mmu` setup on the deep server too (stage 2) |
+| 17 | `files`, `show` and `term` exist: new programs beside them would be side paths | `term` grows a deep path (one terminal); `show`'s decoders move into the shared library; `files` and `show` stay as the classic desktop's (they run on Zenith too); Zenith's file manager and viewer are new windows over the same libraries and the same open rule |
+| 18 | The ttf2font change touches the base package | about 1.5 KB to a program run only to make a cache; said in section 13 |
+
+## 18. Stage 1, as built (2026-12-13, branch `d70-design`, on the PC)
+
+See the end of this section after the build (filled in with the measured sizes and the tests' results).
+
+## 19. Questions for the partner (each with what is done meanwhile)
+
+1. **The three looks:** the colours in 9.3 are a first proposal; the screenshots of stage 8 are the moment to say
+   yes or change them. Meanwhile: as written.
+2. **Names of the themes** (Daylight, Heritage, Undercity) and the programs' names (`zenith-files` ...): working names,
+   one place to change. Meanwhile: as written.
+3. **8-bit cards:** Zenith dithered at 8 bits, or the classic desktop there? Meanwhile: dithered (it costs nothing
+   extra to keep both).
+4. **MP3:** wanted only if it plays in real time on the partner's machines? Meanwhile: measured in stage 14.
+5. **The menu place:** the panel at the top with the right button (Amiga-like, proposed) or a menu bar inside each
+   window? Meanwhile: the panel.
