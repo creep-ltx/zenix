@@ -748,3 +748,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   built-in `@` program, a word such as `-` to remove a service). An older init ignores the folder, so every drop-in
   must be safe to ignore. A package owns only `/etc/svctab.d/<its name>`, as a config file. `/etc/svctab` itself is
   now also read through libz's `svc_tables` by zup (a nice outside -20..19 skipped there; boot's own reader unchanged).
+- **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
+  `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
+  ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,
+  the .ttf's size and time, the renderer's version `ZAF_VER` 1, the size asked); 16-byte records rising by code
+  point (code point, the coverage's offset, w, h, x0 signed, top, advance, 3 zero bytes); the coverage h rows of
+  (w + 1) / 2 bytes, two pixels a byte, the left in the high half, 0-15. A file whose stamp (the .ttf's size and time,
+  the version, the size) differs is made again, so the version may change the drawing, never the layout; flags are
+  0 (a writer that sets one also raises `ZAF_VER`, so an older reader makes the file again with its own ttf2font).
+  `ttf2font -a` (the option; `SIZE.aa` beside D51's `SIZE`, no contents file).
