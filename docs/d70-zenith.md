@@ -582,7 +582,40 @@ library stage for libzt, the 14-bit sound output.
 
 ## 18. Stage 1, as built (2026-12-13, branch `d70-design`, on the PC)
 
-See the end of this section after the build (filled in with the measured sizes and the tests' results).
+Built host-only, as the plan's stage 1 says: nothing is linked into a program yet, no number is claimed, no frozen
+interface changes, and the base `displayd.zx` is byte for byte the one built before (105,732 bytes, compared).
+
+- **`display/server/deep.c`, `deep.h`** (the deep bitmap): `dp_fill`, `dp_blend`, `dp_xor`, `dp_copy`, `dp_glyph`,
+  `dp_mask` (with `DP_NOBG`), `dp_mixinit`/`dp_mixset`/`dp_cov` (4-bit coverage; on a known background the 16-mix
+  table, else a blend), `dp_from_rgba`, `dp_image` (global opacity), `dp_nine`, `dp_planar` (pens to RGB), `dp_pal8`,
+  `dp_index8` and `dp_put` (every Picasso96 format the server draws, the ARGB pointer of up to 32 x 32, D66's scales,
+  the 8-bit fallback). The rounding rule `dp_mul` (round(x k / 255) without a divide) is exact for every pair; red
+  and blue are blended in one 32-bit multiply. No 64-bit multiply or divide (objdump checked: `mulsl`, `divull`
+  32-bit forms only). **Size (68k, measured):** 7,672 bytes at -O2, 4,590 at -Os. Picasso96's format numbers moved
+  from fb.c into fb.h so both files use one list (no code change).
+- **`display/img/png.c`, `png.h`** (the PNG decoder): as section 6; rows unfiltered as they are inflated (never the
+  whole compressed stream in memory); every chunk's CRC and the zlib Adler-32 checked; a file cut inside the picture
+  gives the rows it has and `PNG_CUT`; an index past the palette is opaque black. **Size (68k, -Os, measured):** 4,008
+  bytes of code and a 1 KB CRC table, plus miniz's tinfl (7,752 bytes, the code gzip and zup link). Work memory:
+  the inflater, its 32 KB window and two rows.
+- **Tests (the PC, AddressSanitizer and UBSan), in `tools/check.sh`'s host list:**
+  - `tools/deep-host-test.sh`: 6,229 checks, every operation against a plain model pixel for pixel (6,000 random
+    operations on a 157 x 61 bitmap), the rounding rule for all 65,536 pairs, the 8-bit palette (pens exact, every
+    palette colour exact, the dither's mean within 9 of the colour), 1,200 pushes into 13 formats at 6 scales with and
+    without the pointer and the row buffer, the bytes around the card's rectangle untouched: passed.
+  - `tools/png-host-test.sh`: `tools/mkpngs.py` writes 400 pictures with its own encoder (every colour type and depth,
+    random filters per row, Adam7, IDAT split at random places and empty ones, tRNS of every kind, palettes shorter
+    than the depth allows, indices past them), 6 written by PIL, 13 damaged files each refused with its own reason
+    (signature, IHDR not first, CRC, too big, memory, kind, missing palette, filter, unknown critical chunk, no IDAT,
+    split IDAT, Adler-32); then 20,000 mutations (bytes flipped, CRCs made right again half the time, cut short):
+    3,593 checks passed, no crash, no memory kept.
+- **The system's tests** (FS-UAE, fast mode, 2026-12-13): dpy-test, rtg-test, zdesk-test, zine-guest-test, zup-host-test,
+  zpkg-test and rtg-host-test passed; card-test's `mmu` part timed out at boot once with six emulators running and
+  passed on its own run (all three parts), with displayd's image byte for byte unchanged.
+- **Found while building:** the 8-bit fallback's grey ramp first missed the cube's own greys (51, 102, 153, 204), so
+  those exact colours were dithered; the ramp now holds both (30 levels). Section 17's item 15 gains a rule for stage
+  2: an `IMG_ARGB` upload is checked (each gun at most its alpha) or clamped, since `over` assumes it (a bad pixel
+  would only change colours, never write outside, but the server must not trust it).
 
 ## 19. Questions for the partner (each with what is done meanwhile)
 
