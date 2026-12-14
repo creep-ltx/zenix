@@ -548,6 +548,17 @@ int main(int argc, char **argv)
     if (!launch && nkeys < NKEY)
         keys[nkeys++] = (struct key){ 0x13, GQ_LSHIFT | GQ_RSHIFT | GQ_CTRL | GQ_LALT | GQ_RALT | GQ_LAMIGA | GQ_RAMIGA,
                                       GQ_LAMIGA, A_LAUNCH, 0, 0, 0 };
+    /* D71 4.3: screenshots on Amiga+Help (the screen, saved) and Shift+Amiga+Help (a region), unless a line runs
+     * zenith-shot (the Amiga has no Print key; Help sits where it would) */
+    int shot = 0;
+    for (int i = 0; i < nkeys; i++)
+        shot |= keys[i].action == A_RUN && keys[i].cmd && !strncmp(keys[i].cmd, "zenith-shot", 11);
+    if (!shot && nkeys + 3 <= NKEY) {
+        u16 all = GQ_LSHIFT | GQ_RSHIFT | GQ_CTRL | GQ_LALT | GQ_RALT | GQ_LAMIGA | GQ_RAMIGA;
+        keys[nkeys++] = (struct key){ 0x5F, all, GQ_LAMIGA, A_RUN, 0, 0, (char *)"zenith-shot -s" };
+        keys[nkeys++] = (struct key){ 0x5F, all, GQ_LAMIGA | GQ_LSHIFT, A_RUN, 0, 0, (char *)"zenith-shot -r" };
+        keys[nkeys++] = (struct key){ 0x5F, all, GQ_LAMIGA | GQ_RSHIFT, A_RUN, 0, 0, (char *)"zenith-shot -r" };
+    }
     settings_read();
     zt_event_hook = wm_event;
     zt_theme_hook = theme_hook;

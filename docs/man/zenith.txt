@@ -66,7 +66,9 @@ KEYS
     /etc/zdesk/keys): zdesk's keys file and format (zdesk(1) KEYS), so
     the same keys work in both; its actions and launcher (the launcher;
     Amiga+R when no line names it). about is zdesk's only; zdesk says a
-    launcher line is not used.
+    launcher line is not used. Screenshots: Amiga+Help runs zenith-shot
+    -s and Shift+Amiga+Help zenith-shot -r when no line runs zenith-shot
+    (zenith-shot(1)).
 
 FILES
     ~/.config/zenith/settings, else /etc/zenith
