@@ -29,12 +29,7 @@ extern struct theme th;
 int pen(int role);              /* a role's pen on this screen */
 
 /* ---- settings (conf.c) ---- */
-#define NKEY 48
-enum { A_TERMINAL = 1, A_RUN, A_CLOSE, A_MIN, A_NEXT, A_MENU, A_MOVE, A_RESIZE, A_WORKSPACE, A_SENDTO, A_LOGOUT,
-       A_ABOUT, A_ZOOM };
-struct key { u8 code; u16 mask, qual; u8 action; short a, b; char *cmd; };
-extern struct key keys[NKEY];
-extern int nkeys;
+#include "wmkeys.h"
 #define NITEM 16
 struct item { char *label, *cmd; char art[8]; };    /* a menu entry or a desktop icon */
 extern struct item menu_items[NITEM], icons[NITEM];
