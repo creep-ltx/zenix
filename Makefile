@@ -679,8 +679,18 @@ $(BUILD)/ztgallery.uo: display/test/ztgallery.c display/zt/zt.h display/display.
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/ztgallery.uelf: $(BUILD)/ztgallery.uo $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/ztgallery.uo $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+# DESIGN D70 stage 6: zenith, Zenith's session (display/zenith/): the window manager, the panel, the launcher, over
+# libzt; zdesk's keys reader (wmkeys.c) shared. In the package zenith only (/bin/zenith), never on an image
+ZENITHOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk)
+$(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zt/zt.h display/zdesk/wmkeys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
+$(BUILD)/zenith.uelf: $(ZENITHOBJS) $(ZTOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZENITHOBJS) $(ZTOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+# the menus' text's reader (display/menutext.h): zdesk's bar and Zenith's panel (D70 stage 6: one reader)
+$(BUILD)/menutext.no: display/lib/menutext.c display/menutext.h display/proto.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
 # zdesk (DESIGN D38 step 5): the floating window manager, its bar, desktop and settings (display/zdesk/), cold: -Os
-ZDESKOBJS := $(patsubst %,$(BUILD)/zd-%.no,zdesk conf bar desk wmkeys) $(BUILD)/keys.no
+ZDESKOBJS := $(patsubst %,$(BUILD)/zd-%.no,zdesk conf bar desk wmkeys) $(BUILD)/keys.no $(BUILD)/menutext.no
 $(BUILD)/zd-%.no: display/zdesk/%.c display/zdesk/zdesk.h display/zdesk/wmkeys.h display/display.h display/proto.h display/mousefile.h user/libz.h user/usys.h user/socket.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/zdesk.uelf: $(ZDESKOBJS) $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
@@ -1857,7 +1867,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx display/server/zenith.svctab display/ttf/go-medium.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx $(BUILD)/zenith.zx display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \
