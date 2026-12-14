@@ -1,0 +1,3 @@
+# Zenith (DESIGN D70 stage 6): its session in the login screen's list. dlogin reads this drop-in after /etc/dlogin
+# (man dlogin); comment the line out to leave Zenith out of the list.
+session Zenith = /bin/zenith

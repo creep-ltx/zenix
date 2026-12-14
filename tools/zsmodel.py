@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""A model of Zenith's session screen (DESIGN D70 stage 6, docs/d70-zenith.md 22) for tools/zsession-test.sh: the
+wallpaper the session draws (the theme's gradient, each gun from the top's to the bottom's rounded, or its tile, or
+the desktop colour), the windows it placed with their frames, gadgets, shadows and see-through corners (tools/ztmodel.py's
+model, written from deep.h's formulas and the frozen rules), and the panel's frame (its colour and the 1-pixel border
+line under it). Compared with the card's bytes pixel for pixel, except what the model does not draw: the windows'
+insides and title text (the kit's and the server's text), the panel's text and buttons, open menus and the pointer.
+
+  zsmodel.py check SERIAL DUMPNAME DUMP THEMES W H BPP [--png OUT]"""
+import os
+import re
+import sys
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ztmodel as zm  # noqa: E402
+
+
+def wallpaper(th, W, H):
+    kind, a, b, tile = None, 0, 0, None
+    for ln in open(os.path.join(th.dir, 'theme')):
+        w = ln.split()
+        if len(w) >= 3 and w[0] == 'wallpaper':
+            if w[1] == 'gradient' and len(w) >= 4:
+                kind, a, b = 'g', zm.hexc(w[2]), zm.hexc(w[3])
+            elif w[1] == 'tile':
+                kind, tile = 't', w[2]
+    if kind == 'g':
+        y = np.arange(H, dtype=np.int64)
+        c = np.zeros(H, np.int64)
+        for k in (0, 8, 16):
+            ca, cb = a >> k & 255, b >> k & 255
+            c |= ((ca * (H - 1 - y) + cb * y + (H - 1) // 2) // (H - 1)) << k
+        return np.repeat(c[:, None], W, axis=1)
+    if kind == 't':
+        p = os.path.join(th.dir, tile)
+        im = np.asarray(Image.open(p).convert('RGBA')).astype(np.int64)
+        al = im[..., 3]
+        pre = al << 24 | zm.mul(im[..., 0], al) << 16 | zm.mul(im[..., 1], al) << 8 | zm.mul(im[..., 2], al)
+        th_, tw_ = pre.shape
+        rep = np.tile(pre, ((H + th_ - 1) // th_, (W + tw_ - 1) // tw_))[:H, :W]
+        return zm.over(rep, np.zeros((H, W), np.int64))
+    return np.full((H, W), th.col['desktop'], np.int64)
+
+
+def model(th, wins, W, H):
+    """ztmodel's frames and shadows over the wallpaper (its desktop colour replaced by the picture)"""
+    base = wallpaper(th, W, H)
+    # (ztmodel's model with the wallpaper under it: the overlay band is blended over the screen's pixels at the push)
+    s = zm.Screen(W, H, 0)
+    s.px = base.copy()
+    L, T, R, Bm = th.frame
+    sh = any(th.sext) and th.pic('shadow-active') is not None
+    geo = []
+    for (fx, fy, ix, iy, iw, ihh, act) in wins:
+        f = (fx, fy, ix + iw + R, iy + ihh + Bm)
+        inside = (ix, iy, ix + iw, iy + ihh)
+        fw, fh = f[2] - f[0], f[3] - f[1]
+        m = min(fw, fh) // 2
+        rt, rb = min(th.corners[0], m), min(th.corners[1], m)
+        opq = s.rect(*f)
+        for (cx, cy, r) in ((f[0], f[1], rt), (f[2] - rt, f[1], rt), (f[0], f[3] - rb, rb), (f[2] - rb, f[3] - rb, rb)):
+            if r:
+                opq &= ~s.rect(cx, cy, cx + r, cy + r)
+        shr = (f[0] - th.sext[0], f[1] - th.sext[1], f[2] + th.sext[2], f[3] + th.sext[3]) if sh else f
+        geo.append((f, inside, opq, shr, act))
+    for (f, inside, opq, shr, act) in geo:
+        border = opq & ~s.rect(*inside)
+        fp = th.pic('frame-active' if act else 'frame-inactive')
+        if fp is not None:
+            s.nine(fp, th.inset.get('frame-active', (0, 0, 0, 0)), f, border, copy=True)
+        else:
+            s.fill(th.col['title-active' if act else 'title-inactive'], border)
+        bar = s.rect(f[0], f[1], f[2], f[1] + th.title) & opq
+        for g, x in th.gad.items():
+            gp = th.pic('gad-%s-n' % g)
+            if gp is None:
+                continue
+            gx = f[2] - (x - 128) if x >= 128 else f[0] + x
+            gy = f[1] + th.gady
+            s.nine(gp, (0, 0, 0, 0), (gx, gy, gx + gp.shape[1], gy + gp.shape[0]), bar)
+    for k, (f, inside, opq, shr, act) in enumerate(geo):
+        band = s.rect(*shr) & ~opq
+        for g in geo[k + 1:]:
+            band &= ~g[2]
+        if sh:
+            s.nine(th.pic('shadow-active' if act else 'shadow-inactive'), th.inset.get('shadow-active', (0, 0, 0, 0)),
+                   shr, band)
+        fp = th.pic('frame-active' if act else 'frame-inactive')
+        fb = band & s.rect(*f)
+        if fp is not None:
+            s.nine(fp, th.inset.get('frame-active', (0, 0, 0, 0)), f, fb)
+        else:
+            s.fill(th.col['title-active' if act else 'title-inactive'], fb)
+    return s.px, geo
+
+
+def check(argv):
+    out = None
+    if '--png' in argv:
+        k = argv.index('--png')
+        out = argv[k + 1]
+        argv = argv[:k] + argv[k + 2:]
+    serial, name, dump, themes, W, H, bpp = argv[:7]
+    W, H, bpp = int(W), int(H), int(bpp)
+    lines = open(serial, errors='replace').read().split('\n')
+    end = next((i for i, ln in enumerate(lines) if ('ztgallery: dump %s ' % name) in ln), None)
+    if end is None:
+        print('FAIL ztgallery did not dump %s' % name)
+        return 1
+    start = max((i for i, ln in enumerate(lines[:end]) if 'ztgallery: dump ' in ln), default=-1) + 1
+    wins, ptr, theme, menus = [], None, None, []
+    for ln in lines[start:end]:
+        m = re.search(r'ztgallery: win "[^"]*" frame (-?\d+) (-?\d+) inside (-?\d+) (-?\d+) (\d+) (\d+) active (\d)', ln)
+        if m:
+            wins.append(tuple(int(v) for v in m.groups()))
+        m = re.search(r'ztgallery: pointer (-?\d+) (-?\d+) theme (\w+)', ln)
+        if m:
+            ptr, theme = (int(m.group(1)), int(m.group(2))), m.group(3)
+    # the menus opened since the last dump ("zenith: menu M at X Y W H", a sub-menu's too): skipped whole
+    for ln in lines[start:end]:
+        m = re.search(r'zenith: menu (\S+) at (-?\d+) (-?\d+) (\d+) (\d+)', ln)
+        if m:
+            menus.append(tuple(int(v) for v in m.groups()[1:]))
+    if not wins or not theme:
+        print('FAIL no scene described before the dump %s' % name)
+        return 1
+    got = zm.load_dump(dump, W, H, bpp)
+    if got is None:
+        print('FAIL the dump %s has the wrong size' % dump)
+        return 1
+    if out:
+        zm.save_png(got, out)
+    th = zm.Theme(os.path.join(themes, theme))
+    want, geo = model(th, wins, W, H)
+    unit = 4
+    for ln in open(os.path.join(th.dir, 'theme')):
+        w = ln.split()
+        if len(w) >= 2 and w[0] == 'unit':
+            unit = int(w[1])
+    ph = 8 * unit
+    skip = np.zeros((H, W), bool)
+    if ptr:
+        skip[max(ptr[1] - 4, 0):ptr[1] + 36, max(ptr[0] - 4, 0):ptr[0] + 36] = True
+    for (f, inside, opq, shr, act) in geo:
+        skip[inside[1]:inside[3], inside[0]:inside[2]] = True
+        # the title's text: between the gadgets, the title bar's height
+        tb = np.zeros((H, W), bool)
+        tb[max(f[1] + 1, 0):max(f[1] + th.title - 1, 0), max(f[0] + 8, 0):max(f[2] - 80, 0)] = True
+        skip |= tb
+    for (x, y, w, h) in menus:
+        skip[max(y, 0):y + h, max(x, 0):x + w] = True
+    # the panel: its own model is its colour and the border line; its text and buttons are skipped (what is checked:
+    # the line, the left margin, the right margin)
+    want[:ph - 1, :] = th.col['panel']
+    want[ph - 1, :] = th.col['border']
+    pskip = np.zeros((H, W), bool)
+    pskip[:ph - 1, 8:W - 8] = True
+    skip |= pskip
+    if bpp == 2:
+        want = ((want >> 19 & 31) * 255 // 31) << 16 | ((want >> 10 & 63) * 255 // 63) << 8 | (want >> 3 & 31) * 255 // 31
+    bad = (got != want) & ~skip
+    n = int(bad.sum())
+    checked = int((~skip).sum())
+    if n:
+        ys, xs = np.nonzero(bad)
+        print('FAIL %s: %d of %d checked pixels differ from the model (the first at %d,%d: %06X, the model %06X)' %
+              (theme, n, checked, xs[0], ys[0], got[ys[0], xs[0]], want[ys[0], xs[0]]))
+        if out:
+            zm.save_png(np.where(bad, 0xFF00FF, got), out.replace('.png', '-diff.png'))
+        return 1
+    print('PASS %s: %d pixels (the wallpaper, %d windows\' frames and shadows, the panel\'s line) are the model\'s' %
+          (theme, checked, len(wins)))
+    return 0
+
+
+def main():
+    a = sys.argv[1:]
+    if a[:1] == ['check']:
+        sys.exit(check(a[1:]))
+    sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    main()

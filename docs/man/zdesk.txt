@@ -56,7 +56,7 @@ KEYS
     ACTION is terminal,
     run COMMAND..., close, minimise, zoom, next, menu, move DX DY,
     resize DW DH, workspace N, sendto N, about or logout (launcher is
-    Zenith's, zenith(1): zdesk does nothing with it). Amiga+F1..F10
+    Zenith's, zenith(1): zdesk says such a line is not used). Amiga+F1..F10
     stay the consoles' and cannot be bound.
 
 FILES

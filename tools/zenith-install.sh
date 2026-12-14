@@ -37,6 +37,19 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
             echo "write $f /usr/share/themes/$rel"
         done
     done
+    # D70 stage 6: the session, its line for dlogin's list, the launcher's programs (when built)
+    if [ -f "$b/zenith.zx" ]; then
+        echo "rm /bin/zenith"; echo "write $b/zenith.zx /bin/zenith"; echo "sif /bin/zenith mode 0100755"
+        echo "mkdir /etc/dlogin.d"; echo "sif /etc/dlogin.d mode 040755"
+        echo "sif /etc/dlogin.d uid 0"; echo "sif /etc/dlogin.d gid 0"
+        echo "rm /etc/dlogin.d/zenith"; echo "write display/zenith/zenith.dlogin /etc/dlogin.d/zenith"
+        echo "sif /etc/dlogin.d/zenith mode 0100644"
+        echo "sif /etc/dlogin.d/zenith uid 0"; echo "sif /etc/dlogin.d/zenith gid 0"
+        echo "mkdir /usr/share/zenith"; echo "mkdir /usr/share/zenith/apps"
+        for f in display/zenith/apps/*.app; do
+            echo "rm /usr/share/zenith/apps/$(basename "$f")"; echo "write $f /usr/share/zenith/apps/$(basename "$f")"
+        done
+    fi
     echo "rm /usr/share/fonts/truetype/go-medium.ttf"
     echo "write display/ttf/go-medium.ttf /usr/share/fonts/truetype/go-medium.ttf"
 } | debugfs -w -f - "$img" >/dev/null 2>&1

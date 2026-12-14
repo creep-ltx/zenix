@@ -1,0 +1,528 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* zenith, Zenith's session (DESIGN D70 section 10; docs/man/zenith.txt): the window manager, the theme for every
+ * program, the wallpaper, the panel, the launcher. Started from a text login (`zenith`) or by dlogin's session list
+ * (the package's /etc/dlogin.d/zenith). Refuses to start on a server without Zenith's drawing (the classic desktop,
+ * zdesk, runs there). */
+#include "zenith.h"
+
+struct zw zws[NZW];
+int cur_ws = 1, focus_id, panel_id, desk_id, panel_h, verbose;
+volatile int quit;
+static int drag_mode;                   /* DRAG_OUTLINE or 0 (whole): the setting "drag", auto by the CPU */
+
+struct zw *zw_get(int id)
+{
+    for (int i = 0; i < NZW; i++)
+        if (zws[i].id && zws[i].id == id)
+            return &zws[i];
+    return 0;
+}
+static struct zw *zw_add(int id)
+{
+    struct zw *w = zw_get(id);
+    if (w)
+        return w;
+    for (int i = 0; i < NZW; i++)
+        if (!zws[i].id) {
+            memset(&zws[i], 0, sizeof zws[i]);
+            zws[i].id = id;
+            zws[i].ws = cur_ws;
+            return &zws[i];
+        }
+    dprintf(2, "zenith: more than %d windows: window %d is shown where the server puts it\n", NZW, id);
+    dpy_call(DPY_WM_SHOW, (u32)id, 0, 0, 0);
+    return 0;
+}
+static void title_of(struct zw *w)
+{
+    struct dpyinfo in;
+    if (dpy_info(w->id, &in) == 0) {
+        memcpy(w->title, in.title, DPY_TITLE);
+        w->title[DPY_TITLE - 1] = 0;
+        w->pid = in.pid;
+    }
+}
+int own_win(int id) { return id > 0 && (id == panel_id || id == desk_id || panel_win(id) || launch_win(id)); }
+
+void focus_win(int id)
+{
+    if (id > 0) {
+        dpy_call(DPY_WM_STACK, (u32)id, 0, 0, 0);
+        dpy_call(DPY_WM_FOCUS, (u32)id, 0, 0, 0);
+    } else
+        dpy_call(DPY_WM_FOCUS, 0, 0, 0, 0);
+    if (focus_id != id) {
+        focus_id = id;
+        panel_menus_changed();          /* (the panel shows the focused program's menus) */
+    }
+}
+/* the window to focus after this one went: the last shown one on this workspace */
+void focus_other(int gone)
+{
+    int id = 0;
+    for (int i = 0; i < NZW; i++)
+        if (zws[i].id && zws[i].id != gone && zws[i].ws == cur_ws && !zws[i].min)
+            id = zws[i].id;
+    focus_win(id);
+}
+
+/* ---- programs ---- */
+void run(const char *cmd)
+{
+    if (!cmd || !*cmd)
+        return;
+    char *argv[] = { "/bin/sh", "-c", (char *)cmd, 0 };
+    int pid = sys_spawn("/bin/sh", argv, 0);
+    if (pid < 0)
+        dprintf(2, "zenith: %s: %s\n", cmd, zwhy("cannot start"));
+    else if (verbose)
+        dprintf(1, "zenith: run %s\n", cmd);
+}
+static void reap(void)
+{
+    while (sys_waitnb(-1) >= 0)
+        ;
+}
+
+/* ---- placing ---- */
+static int fl(void) { return zt_th.frame[0]; }
+static int ft(void) { return zt_th.frame[1]; }
+static int fr(void) { return zt_th.frame[2]; }
+static int fb(void) { return zt_th.frame[3]; }
+static void place_new(struct zw *w, const struct dpyev *e)
+{
+    static int casc;
+    int iw = e->w, ih = e->h, room = dpy_h - panel_h;
+    if (fl() + iw + fr() > dpy_w) iw = dpy_w - fl() - fr();
+    if (ft() + ih + fb() > room) ih = room - ft() - fb();
+    int x = e->x >= 0 ? e->x : 40 + 28 * (casc % 8);
+    int y = e->y >= panel_h ? e->y : panel_h + 16 + 24 * (casc % 8);
+    if (e->x < 0) casc++;
+    if (x + fl() + iw + fr() > dpy_w) x = dpy_w - fl() - iw - fr();
+    if (y + ft() + ih + fb() > dpy_h) y = dpy_h - ft() - ih - fb();
+    if (x < 0) x = 0;
+    if (y < panel_h) y = panel_h;
+    dpy_call(DPY_WM_PLACE, (u32)w->id, (u32)(u16)x << 16 | (u16)y, (u32)iw << 16 | (u32)ih, 0);
+}
+void place_own(int id, int w, int h)
+{
+    int x = (dpy_w - w - fl() - fr()) / 2, y = panel_h + (dpy_h - panel_h - h - ft() - fb()) / 4;
+    if (y < panel_h) y = panel_h;
+    dpy_call(DPY_WM_PLACE, (u32)id, (u32)(u16)(x < 0 ? 0 : x) << 16 | (u16)y, (u32)w << 16 | (u32)h, 0);
+    focus_win(id);
+}
+
+/* ---- workspaces, minimise, zoom, keys (zdesk's model) ---- */
+void workspace(int n)
+{
+    if (n < 1 || n > 9 || n == cur_ws)
+        return;
+    menu_close();
+    for (int i = 0; i < NZW; i++)
+        if (zws[i].id && !zws[i].min && zws[i].ws == cur_ws && !own_win(zws[i].id))
+            dpy_call(DPY_WM_HIDE, (u32)zws[i].id, HIDE_WORKSPACE, 0, 0);
+    cur_ws = n;
+    for (int i = 0; i < NZW; i++)
+        if (zws[i].id && !zws[i].min && zws[i].ws == cur_ws && !own_win(zws[i].id))
+            dpy_call(DPY_WM_SHOW, (u32)zws[i].id, 0, 0, 0);
+    if (verbose)
+        dprintf(1, "zenith: workspace %d\n", n);
+    focus_other(0);
+    panel_draw();
+}
+static void sendto(int n)
+{
+    struct zw *w = zw_get(focus_id);
+    if (!w || own_win(w->id) || n < 1 || n > 9 || n == w->ws)
+        return;
+    w->ws = n;
+    dpy_call(DPY_WM_HIDE, (u32)w->id, HIDE_WORKSPACE, 0, 0);
+    focus_other(w->id);
+    panel_draw();
+}
+void minimise(int id)
+{
+    struct zw *w = zw_get(id);
+    if (!w || w->min || own_win(id))
+        return;
+    w->min = 1;
+    dpy_call(DPY_WM_HIDE, (u32)id, HIDE_MINIMISE, 0, 0);
+    focus_other(id);
+    panel_draw();
+}
+void unminimise(int id)
+{
+    struct zw *w = zw_get(id);
+    if (!w)
+        return;
+    if (w->min) {
+        w->min = 0;
+        dpy_call(DPY_WM_SHOW, (u32)id, 0, 0, 0);
+    }
+    focus_win(id);
+    panel_draw();
+}
+static void zoom(int id)
+{
+    struct zw *w = zw_get(id);
+    struct dpyinfo in;
+    if (!w || dpy_info(id, &in) < 0)
+        return;
+    if (w->zoomed) {
+        dpy_call(DPY_WM_PLACE, (u32)id, (u32)(u16)w->ox << 16 | (u16)w->oy, (u32)w->ow << 16 | w->oh, 0);
+        w->zoomed = 0;
+    } else {
+        w->ox = in.x; w->oy = in.y; w->ow = in.w; w->oh = in.h;
+        dpy_call(DPY_WM_PLACE, (u32)id, (u32)panel_h, (u32)(dpy_w - fl() - fr()) << 16 |
+                 (u32)(dpy_h - panel_h - ft() - fb()), 0);
+        w->zoomed = 1;
+    }
+}
+static void nudge(int id, int dx, int dy, int dw, int dh)
+{
+    struct dpyinfo in;
+    if (id <= 0 || dpy_info(id, &in) < 0)
+        return;
+    int x = in.x + dx, y = in.y + dy, w = in.w + dw, h = in.h + dh;
+    if (y < panel_h) y = panel_h;
+    if (w < 16) w = 16;
+    if (h < 8) h = 8;
+    dpy_call(DPY_WM_PLACE, (u32)id, (u32)(u16)x << 16 | (u16)y, (u32)w << 16 | (u32)h, 0);
+}
+static void next_window(void)           /* Amiga+Tab: the next window of this workspace (a minimised one shown) */
+{
+    int first = 0, after = 0, seen = 0;
+    for (int i = 0; i < NZW; i++) {
+        struct zw *w = &zws[i];
+        if (!w->id || w->ws != cur_ws || own_win(w->id))
+            continue;
+        if (!first) first = w->id;
+        if (seen && !after) after = w->id;
+        if (w->id == focus_id) seen = 1;
+    }
+    if (after || first)
+        unminimise(after ? after : first);
+}
+void grabs_set(int menu)
+{
+    static struct dpykey g[NKEY + 8];
+    int n = 0;
+    for (int i = 0; i < nkeys; i++)
+        g[n++] = (struct dpykey){ keys[i].code, 0, keys[i].mask, keys[i].qual, (u16)i };
+    if (menu) {                         /* the menus' own keys while one has the keyboard */
+        static const u8 mk[] = { 0x4C, 0x4D, 0x4E, 0x4F, 0x44, 0x43, 0x45 };
+        for (u32 i = 0; i < sizeof mk; i++)
+            g[n++] = (struct dpykey){ mk[i], 0, 0, 0, (u16)(1000 + mk[i]) };
+    }
+    dpy_call(DPY_WM_GRAB, (u32)g, (u32)n, 0, 0);
+}
+static void action(int k)
+{
+    if (k >= 1000) {
+        menu_key(k - 1000);
+        return;
+    }
+    if (k < 0 || k >= nkeys)
+        return;
+    struct key *y = &keys[k];
+    switch (y->action) {
+    case A_TERMINAL: run("term"); break;
+    case A_RUN: run(y->cmd); break;
+    case A_CLOSE: if (focus_id > 0) dpy_call(DPY_WM_CLOSE, (u32)focus_id, 0, 0, 0); break;
+    case A_MIN: if (focus_id > 0) minimise(focus_id); break;
+    case A_NEXT: next_window(); break;
+    case A_MENU: menu_keyboard(); break;
+    case A_LAUNCH: menu_close(); launch_open(); break;
+    case A_MOVE: nudge(focus_id, y->a, y->b, 0, 0); break;
+    case A_RESIZE: nudge(focus_id, 0, 0, y->a, y->b); break;
+    case A_WORKSPACE: workspace(y->a); break;
+    case A_SENDTO: sendto(y->a); break;
+    case A_LOGOUT: logout(); break;
+    case A_ZOOM: if (focus_id > 0) zoom(focus_id); break;
+    }
+}
+
+/* ---- the server's events for the window manager (libzt's hook: 1 taken) ---- */
+static void frame_click(const struct dpyev *e)
+{
+    if (e->arg == 2) {                  /* the right button on a frame: the menus at the panel */
+        menu_hold(2);
+        return;
+    }
+    if (e->arg != 1)
+        return;
+    switch (e->code) {
+    case FP_CLOSE: dpy_call(DPY_WM_CLOSE, e->win, 0, 0, 0); break;
+    case FP_MIN: minimise(e->win); break;
+    case FP_ZOOM: zoom(e->win); break;
+    case FP_SIZE: focus_win(e->win); dpy_call(DPY_WM_DRAG, e->win, DRAG_RESIZE | (u32)drag_mode, 0, 0); break;
+    case FP_TITLE: focus_win(e->win); dpy_call(DPY_WM_DRAG, e->win, DRAG_MOVE | (u32)drag_mode, 0, 0); break;
+    default: focus_win(e->win); break;
+    }
+}
+static int wm_event(struct dpyev *e)
+{
+    if (verbose > 1 && e->type != EV_EXPOSE && e->type != EV_MOTION)
+        dprintf(1, "zenith: event %d win %d code %d arg %d at %d,%d\n", e->type, e->win, e->code, e->arg, e->x, e->y);
+    switch (e->type) {
+    case EV_WM_NEW: {
+        if ((e->arg & 0xFF) == WK_DESKTOP || (e->arg & 0xFF) == WK_BAR) {
+            dpy_call(DPY_WM_SHOW, e->win, 0, 0, 0);     /* (another program's bar or desktop: shown as it is) */
+            return 1;
+        }
+        struct zw *w = zw_add(e->win);
+        if (!w)
+            return 1;
+        title_of(w);
+        if (e->arg & 0x100) {           /* there before the session: on this workspace as it is */
+            focus_win(w->id);
+            panel_draw();
+            return 1;
+        }
+        place_new(w, e);
+        dpy_call(DPY_WM_SHOW, (u32)w->id, 0, 0, 0);
+        focus_win(w->id);
+        panel_draw();
+        if (verbose)
+            dprintf(1, "zenith: window %d \"%s\"\n", w->id, w->title);
+        return 1;
+    }
+    case EV_WM_GONE: {
+        struct zw *w = zw_get(e->win);
+        if (w)
+            w->id = 0;
+        if (focus_id == (int)e->win)
+            focus_other(e->win);
+        panel_draw();
+        return 1;
+    }
+    case EV_WM_TITLE: {
+        struct zw *w = zw_get(e->win);
+        if (w) {
+            title_of(w);
+            panel_draw();
+        }
+        return 1;
+    }
+    case EV_WM_MENU:
+        if ((int)e->win == focus_id)
+            panel_menus_changed();
+        return 1;
+    case EV_WM_SIZE:
+        dpy_call(DPY_WM_PLACE, e->win, (u32)(u16)e->x << 16 | (u16)e->y, (u32)e->w << 16 | e->h, 0);
+        return 1;
+    case EV_WM_FRAME:
+        menu_close();
+        frame_click(e);
+        return 1;
+    case EV_WM_CLICK:
+        if (panel_win(e->win) || (int)e->win == desk_id)
+            return 1;                   /* the session's own: their EV_BUTTON */
+        menu_close();
+        if (e->code == 2) {
+            menu_hold(2);
+            return 1;
+        }
+        if ((int)e->win != focus_id)
+            focus_win(e->win);
+        return 1;
+    case EV_WM_KEY:
+        action(e->arg);
+        return 1;
+    case EV_WM_DRAGEND:
+        return 1;
+    case EV_SCREEN:                     /* a new mode (the screen's size): the panel and the wallpaper follow; the kit
+                                         * reads the theme again on DPYS_THEME/DPYS_FONT (theme_hook below) */
+        if (!(e->code & (DPYS_THEME | DPYS_FONT)))
+            screen_changed();
+        return 0;
+    }
+    if ((int)e->win == desk_id && desk_id > 0) {
+        if (e->type == EV_EXPOSE)
+            desk_draw(e->x, e->y, e->w, e->h);
+        else if (e->type == EV_BUTTON && !(e->code & 0x80)) {
+            menu_close();
+            if ((e->code & 0x7F) == 2)
+                menu_hold(2);
+        }
+        return 1;
+    }
+    if (panel_win(e->win)) {
+        panel_event(e);
+        return 1;
+    }
+    return 0;                           /* the launcher's (a kit window) */
+}
+/* the screen's size, or the theme's font: the panel's place and the wallpaper */
+void screen_changed(void)
+{
+    menu_close();
+    panel_place();
+    desk_theme();
+    desk_draw(0, 0, dpy_w, dpy_h);
+    panel_draw();
+}
+static void theme_hook(void) { screen_changed(); }
+static void lost_hook(void)
+{
+    for (int i = 0; i < NZW; i++)
+        if (zws[i].id && !own_win(zws[i].id))
+            title_of(&zws[i]);
+    desk_draw(0, 0, dpy_w, dpy_h);
+    panel_menus_changed();
+}
+
+/* ---- the theme ---- */
+static int publish(const char *name)
+{
+    struct zt_theme t;
+    int r = zt_theme_read(&t, name, 0);
+    if (r >= 0)
+        r = zt_theme_publish(&t);
+    if (r < 0)
+        dprintf(2, "zenith: theme %s: %s\n", name ? name : "(the setting's)", zstrerror(r) ? zstrerror(r) : "refused");
+    return r;
+}
+void theme_switch(const char *name)
+{
+    u32 t0 = sys_hrtime();
+    if (zt_settings_set(name) < 0)
+        dprintf(2, "zenith: the settings: %s\n", zwhy("cannot be written"));
+    publish(name);
+    if (verbose)                        /* (the E-clock, 709,379 Hz on PAL; the programs draw after this) */
+        dprintf(1, "zenith: theme %s published in %u ms\n", name, (u32)(sys_hrtime() - t0) / 709u);
+}
+
+/* ---- the drag: whole windows on a fast CPU, an outline on a slow one (docs/d70-zenith.md 22) ---- */
+static int cpu_fast(void)               /* a 68040, 68060 or Emu68 (the kernel's ZINE_INFO, as zdesk's bar asks) */
+{
+    u32 zi[8] = { 0 };
+    if (sys3(93, 0, (u32)zi, sizeof zi) < 0)
+        return 0;
+    return (zi[2] & 0x88) || (zi[0] >= 32 && (zi[7] & 1));
+}
+static void settings_read(void)         /* "drag auto|outline|whole" in ~/.config/zenith/settings, else /etc/zenith */
+{
+    int mode = -1;
+    char path[160];
+    const char *h = getenv("HOME");
+    for (int k = 0; k < 2 && mode < 0; k++) {
+        if (k == 0 && (!h || strlen(h) > 120))
+            continue;
+        if (k == 0)
+            snprintf(path, sizeof path, "%s/.config/zenith/settings", h);
+        else
+            strcpy(path, "/etc/zenith");
+        char *f = zslurp(path, 8192, 0);
+        for (char *l = f, *e; l && *l; l = e) {
+            e = strchr(l, '\n');
+            if (e) *e++ = 0; else e = l + strlen(l);
+            char *w[3];
+            int n = conf_words(l, w, 3);
+            if (n == 2 && !strcmp(w[0], "drag"))
+                mode = !strcmp(w[1], "outline") ? 1 : !strcmp(w[1], "whole") ? 0 : 2;
+        }
+        free(f);
+    }
+    drag_mode = mode == 1 || ((mode < 0 || mode == 2) && !cpu_fast()) ? DRAG_OUTLINE : 0;
+}
+
+/* ---- leaving ---- */
+void logout(void) { quit = 1; }
+static void end_session(void)
+{
+    menu_close();
+    for (int i = 0; i < NZW; i++)       /* every program on the desktop is asked to end */
+        if (zws[i].id && !own_win(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
+            sys_killsig(zws[i].pid, SIGTERM);
+    zt_end();                           /* (the frames back to the classic ones, the connection closed) */
+    for (int t = 0; t < 20; t++) {      /* a moment for them, then the end */
+        reap();
+        sys_sleep(5);
+    }
+    for (int i = 0; i < NZW; i++)
+        if (zws[i].id && !own_win(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
+            sys_killsig(zws[i].pid, SIGKILL);
+    reap();
+}
+static void on_signal(int sig) { (void)sig; quit = 1; }
+
+static const char USAGE[] = "usage: zenith [-v] [-theme NAME]\n";
+int main(int argc, char **argv)
+{
+    zopt(argc, argv, USAGE);
+    const char *tname = 0;
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "-theme") && i + 1 < argc) tname = argv[++i];
+        else if (!strcmp(argv[i], "-v")) verbose++;
+        else if (!strcmp(argv[i], "--")) { if (i + 1 < argc) zusage(USAGE); }
+        else if (argv[i][0] == '-') zbadopt(argv[i], USAGE);
+        else zusage(USAGE);
+    u32 t0 = sys_hrtime();
+    int r = zt_open("zenith");
+    if (r < 0) {
+        dprintf(2, "zenith: the display server: %s\n", zstrerror(r) ? zstrerror(r) : "not reachable");
+        return 1;
+    }
+    if (!zt_rgb) {
+        dprintf(2, "zenith: needs a graphics card at 15 bits or more; the Zenix desktop (zdesk) runs here\n");
+        zt_end();
+        return 1;
+    }
+    if ((r = dpy_call(DPY_WM_HELLO, 0, 0, 0, 0)) < 0) {
+        dprintf(2, "zenith: another window manager runs (%s)\n", zstrerror(r) ? zstrerror(r) : "?");
+        zt_end();
+        return 1;
+    }
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
+    /* the keys: the user's ~/.config/zenith/keys, else zdesk's (the user's ~/.config/zdesk/keys, then
+     * /etc/zdesk/keys: a user's habits carry over); the launcher on Amiga+R when no line names it */
+    char path[ZPATH_MAX];
+    const char *h = getenv("HOME");
+    static const char *const kf[2] = { "%s/.config/zenith/keys", "%s/.config/zdesk/keys" };
+    int kr = -1;
+    for (int i = 0; i < 2 && kr < 0 && h && strlen(h) + 24 < sizeof path; i++) {
+        snprintf(path, sizeof path, kf[i], h);
+        kr = wmkeys_load(path, "zenith");
+    }
+    if (kr < 0)
+        wmkeys_load("/etc/zdesk/keys", "zenith");
+    int launch = 0;
+    for (int i = 0; i < nkeys; i++)
+        launch |= keys[i].action == A_LAUNCH;
+    if (!launch && nkeys < NKEY)
+        keys[nkeys++] = (struct key){ 0x13, GQ_LSHIFT | GQ_RSHIFT | GQ_CTRL | GQ_LALT | GQ_RALT | GQ_LAMIGA | GQ_RAMIGA,
+                                      GQ_LAMIGA, A_LAUNCH, 0, 0, 0 };
+    settings_read();
+    zt_event_hook = wm_event;
+    zt_theme_hook = theme_hook;
+    zt_lost_hook = lost_hook;
+    char cur[24];
+    zt_settings(cur);
+    u32 t1 = sys_hrtime();
+    if (publish(tname ? tname : cur) < 0 && (tname || strcmp(cur, "daylight")))
+        publish("daylight");
+    u32 t2 = sys_hrtime();
+    zt_reload();                        /* (the kit's own copy of the theme: its parts found, its fonts) */
+    if (verbose)
+        dprintf(1, "zenith: connected in %u ms, theme published in %u ms, the kit's theme in %u ms\n",
+                (t1 - t0) / 709u, (t2 - t1) / 709u, (sys_hrtime() - t2) / 709u);
+    apps_load();
+    desk_open();
+    panel_open();
+    grabs_set(0);
+    dprintf(1, "zenith: running, theme %s, %d keys, %d programs, drag %s, started in %u ms\n", zt_th.name, nkeys,
+            napps, drag_mode ? "outline" : "whole", (u32)(sys_hrtime() - t0) / 709u);
+    while (!quit) {
+        int s = zt_step(50);
+        if (s <= 0)
+            break;                      /* the server is gone */
+        launch_poll();
+        panel_tick();
+        reap();
+    }
+    dprintf(1, "zenith: leaving\n");
+    end_session();
+    return 0;
+}

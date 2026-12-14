@@ -117,6 +117,8 @@ def make_package(outdir, name, vnum, vstr, entries, group=None, deps=(), desc=No
         check_path(path)
         if path.startswith("/etc/svctab.d/") and path != "/etc/svctab.d/" + name:   # D70 4.2: one drop-in, its own name
             die("%s: %s: a package's drop-in is /etc/svctab.d/%s" % (name, path, name))
+        if path.startswith("/etc/dlogin.d/") and path != "/etc/dlogin.d/" + name:   # D70 stage 6: the same rule
+            die("%s: %s: a package's drop-in is /etc/dlogin.d/%s" % (name, path, name))
         if path in seen:
             die("%s: %s twice" % (name, path))
         seen.add(path)
@@ -252,7 +254,7 @@ FAMILIES = [
     ("desktop", "Zenix Desktop: the display server, the window manager, the terminal", "zdesk term mouseprefs files show ttf2font pidisplay"),
     ("sound", "the sound server, play (WAV, 8SVX, AIFF), modplay (MOD, MED, S3M, XM)", "play modplay"),
     ("usb", "the USB server (USB sticks on a CM4 PiStorm, read-only) and lsusb", "lsusb"),
-    ("zenith", "Zenith: the desktop for graphics cards (its display server)", ""),
+    ("zenith", "Zenith: the desktop for graphics cards (its display server and session)", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -311,7 +313,15 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 # (a config file: a user's edit, the line commented out, survives updates); never staged on an image
                 "zenith": [("f", 0o755, "build:displayd-zenith.zx", "/sbin/displayd-zenith"),
                            ("d", 0o755, None, "/etc/svctab.d"),
-                           ("c", 0o644, "display/server/zenith.svctab", "/etc/svctab.d/zenith")],
+                           ("c", 0o644, "display/server/zenith.svctab", "/etc/svctab.d/zenith"),
+                           # D70 stage 6: the session, its place in dlogin's list, the launcher's programs
+                           ("f", 0o755, "build:zenith.zx", "/bin/zenith"),
+                           ("d", 0o755, None, "/etc/dlogin.d"),
+                           ("c", 0o644, "display/zenith/zenith.dlogin", "/etc/dlogin.d/zenith"),
+                           ("d", 0o755, None, "/usr/share/zenith"),
+                           ("d", 0o755, None, "/usr/share/zenith/apps")] +
+                          [("f", 0o644, "display/zenith/apps/" + f, "/usr/share/zenith/apps/" + f)
+                           for f in sorted(os.listdir(os.path.join(ROOT, "display/zenith/apps")))],
                 "zine": [("f", 0o755, "build:guest.zx", "/lib/zine/guest"),       # D57: guest mode
                          ("f", 0o755, "build:zprefix.zx", "/lib/zine/prefix"),     # 15.3: zine install
                          ("f", 0o644, "build:zlibs/icon.library", "/lib/zine/libs/icon.library"),   # 14.4: on demand

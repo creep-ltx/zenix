@@ -1,0 +1,679 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* zenith's panel (DESIGN D70 section 10, 8.3): one bar at the top, drawn in the theme: left the Zenith menu and the
+ * focused program's menus (DPY_MENU, one menu system for kit programs and Amiga guests alike), in the middle a button
+ * for each window of the workspace (a click focuses it, or minimises the focused one; a minimised one dimmed), right
+ * the workspaces in use and the clock. Menus open under their title by a click, or by holding the right button
+ * anywhere (the Amiga's way: let go on an item to pick it), and from the keyboard (the keys file's "menu": the arrows,
+ * Return, Esc). The menus' text follows display/proto.h's grammar (MNU_*): disabled items, check marks, separators,
+ * shortcuts, sub-menus; the Zenith menu is written in the same grammar, so one parser draws every menu. */
+#include "zenith.h"
+#include "../menutext.h"
+
+/* ---- the hit areas the last drawing left ---- */
+enum { H_ZENITH = 1, H_MENU, H_WIN, H_WS };
+#define NHIT 64
+static struct { short x0, x1; u8 type; int arg; } hits[NHIT];
+static int nhits;
+static void hit(int x0, int x1, int type, int arg)
+{
+    if (nhits < NHIT)
+        hits[nhits++] = (typeof(hits[0])){ (short)x0, (short)x1, (u8)type, arg };
+}
+
+/* ---- the menus' text: the focused program's, and the Zenith menu's own ---- */
+static char amenu[DPY_MENUBIG + 1];
+static int amenu_win = -1;
+static char zmenu[64 + NAPP * 33 + 8 * 26 + 32];    /* room for every program and theme name and the fixed items */
+#define NTHEME 8
+static char themes[NTHEME][24];
+static int nthemes;
+static const char *mtext(int m)          /* menu m's title (m -1: the Zenith menu), its items after it */
+{
+    return m < 0 ? zmenu : mnu_title(amenu, m);
+}
+static void themes_dir(const char *dir)  /* the folders of dir holding a theme file, added (not twice) */
+{
+    int fd = sys_open(dir, O_RDONLY);
+    struct udirent d;
+    for (int g = 0; fd >= 0 && g < 256 && sys_readdir(fd, &d) > 0; g++) {
+        d.name[sizeof d.name - 1] = 0;
+        char p[200];
+        struct ustat st;
+        if (d.name[0] == '.' || strlen(d.name) >= sizeof themes[0])
+            continue;
+        snprintf(p, sizeof p, "%s/%s/theme", dir, d.name);
+        if (sys_stat(p, &st) < 0)
+            continue;
+        int seen = 0;
+        for (int i = 0; i < nthemes; i++)
+            seen |= !strcmp(themes[i], d.name);
+        if (seen)
+            continue;
+        if (nthemes == NTHEME) {
+            dprintf(2, "zenith: more than %d themes: %s and the rest are not in the Theme menu\n", NTHEME, d.name);
+            break;
+        }
+        strcpy(themes[nthemes++], d.name);
+    }
+    if (fd >= 0)
+        sys_close(fd);
+}
+static void themes_find(void)           /* the user's themes and the system's: the Theme menu */
+{
+    nthemes = 0;
+    const char *h = getenv("HOME");
+    if (h && strlen(h) < 120) {
+        char p[160];
+        snprintf(p, sizeof p, "%s/.config/zenith/themes", h);
+        themes_dir(p);
+    }
+    themes_dir("/usr/share/themes");
+    for (int i = 1; i < nthemes; i++)   /* by name (readdir's order is the disk's) */
+        for (int j = i; j > 0 && strcmp(themes[j - 1], themes[j]) > 0; j--) {
+            char t[24];
+            strcpy(t, themes[j]); strcpy(themes[j], themes[j - 1]); strcpy(themes[j - 1], t);
+        }
+}
+static void zcat(const char *s)
+{
+    if (strlen(zmenu) + strlen(s) < sizeof zmenu - 1)
+        strcat(zmenu, s);
+    else
+        dprintf(2, "zenith: the Zenith menu is full: %s left out\n", s);   /* (cannot be: its room is counted) */
+}
+static void zmenu_make(void)            /* Run..., Terminal, Programs >, Theme >, ---, Log out */
+{
+    zmenu[0] = 0;
+    zcat("Zenith\tRun...\tTerminal\t");    /* (no shortcut shown: the keys are the user's own) */
+    if (!napps)
+        zcat("\x01");
+    zcat("Programs");
+    for (int i = 0; i < napps; i++) {
+        zcat("\x06");
+        zcat(apps[i].name);
+    }
+    zcat("\tTheme");
+    for (int i = 0; i < nthemes; i++) {
+        zcat(!strcmp(themes[i], zt_th.name) ? "\x06\x03" : "\x06\x02");
+        char t[24];
+        snprintf(t, sizeof t, "%s", themes[i]);
+        t[0] = (char)toupper((unsigned char)t[0]);
+        zcat(t);
+    }
+    zcat("\t\x04-\tLog out");
+}
+static void app_menus(void)
+{
+    if (menu_open())
+        menu_close();                   /* the program's menus change under an open one of them: it closes */
+    amenu[0] = 0;
+    amenu_win = focus_id;
+    if (focus_id > 0 && !own_win(focus_id)) {
+        int n = dpy_call(DPY_WM_MENUGET, (u32)focus_id, (u32)amenu, DPY_MENUBIG, 0);
+        amenu[n > 0 ? n : 0] = 0;
+    }
+}
+void panel_menus_changed(void)
+{
+    amenu_win = -1;
+    panel_draw();
+}
+
+/* ---- the panel ---- */
+static u32 shown_min = ~0u;
+static int pad(void) { return zt_th.pad > 0 ? zt_th.pad * 2 : 8; }
+static int ty(int f) { int h = zt_font[f].height; return (panel_h - 1 - h) / 2; }
+/* n bytes of s that fit in w pixels (whole UTF-8 characters) */
+static int fit(int f, const char *s, int n, int w)
+{
+    while (n > 0 && zt_textw(f, s, n) > w) {
+        n--;
+        while (n > 0 && ((u8)s[n] & 0xC0) == 0x80)
+            n--;
+    }
+    return n;
+}
+void panel_draw(void)
+{
+    if (panel_id <= 0)
+        return;
+    if (amenu_win != focus_id)
+        app_menus();
+    nhits = 0;
+    unsigned bg = zt_th.col[ZC_PANEL], fg = zt_th.col[ZC_PANEL_TEXT], dim = zt_th.col[ZC_DIM];
+    zt_fill(panel_id, 0, 0, dpy_w, panel_h - 1, bg);
+    zt_fill(panel_id, 0, panel_h - 1, dpy_w, 1, zt_th.col[ZC_BORDER]);
+    int x = pad() + 4, gap = pad() * 2;
+    int w = zt_textw(ZF_BOLD, "Zenith", 6);
+    zt_text(panel_id, ZF_BOLD, x, ty(ZF_BOLD), zt_th.col[ZC_ACCENT], (int)bg, "Zenith", 6);
+    hit(x - pad(), x + w + pad(), H_ZENITH, 0);
+    x += w + gap;
+    for (int m = 0; mtext(m); m++) {    /* the focused program's menus */
+        const char *t = mtext(m);
+        int off = *t == MNU_OFF, n = mnu_seglen(t) - off;
+        w = zt_textw(ZF_UI, t + off, n);
+        if (x + w > dpy_w / 2)
+            break;
+        zt_text(panel_id, ZF_UI, x, ty(ZF_UI), off ? dim : fg, (int)bg, t + off, n);
+        hit(x - pad(), x + w + pad(), H_MENU, m);
+        x += w + gap;
+    }
+    /* the right: the workspaces in use (the current one in the accent), the clock */
+    u32 s = sys_time() % 86400;
+    char clock[8];
+    sprintf(clock, "%02u:%02u", s / 3600, s / 60 % 60);
+    shown_min = s / 60;
+    int cw = zt_textw(ZF_BOLD, clock, 5), rx = dpy_w - pad() - 4 - cw;
+    zt_text(panel_id, ZF_BOLD, rx, ty(ZF_BOLD), fg, (int)bg, clock, 5);
+    for (int n = 9; n >= 1; n--) {
+        int used = n == cur_ws;
+        for (int j = 0; j < NZW && !used; j++)
+            used = zws[j].id && !own_win(zws[j].id) && zws[j].ws == n;
+        if (!used)
+            continue;
+        char c = (char)('0' + n);
+        int dw = zt_textw(ZF_SMALL, &c, 1);
+        rx -= dw + pad();
+        zt_text(panel_id, ZF_SMALL, rx, ty(ZF_SMALL), n == cur_ws ? zt_th.col[ZC_ACCENT] : dim, (int)bg, &c, 1);
+        hit(rx - pad() / 2, rx + dw + pad() / 2, H_WS, n);
+    }
+    rx -= gap;
+    /* the middle: a button for each window of this workspace */
+    x += gap;
+    int bw = zt_px(36), bh = panel_h - 1 - 2 * zt_th.unit;
+    for (int j = 0; j < NZW; j++) {
+        struct zw *z = &zws[j];
+        if (!z->id || own_win(z->id) || z->ws != cur_ws)
+            continue;
+        if (x + bw > rx)
+            break;
+        int cur = z->id == focus_id;
+        const char *t = z->title[0] ? z->title : "?";
+        int n = fit(ZF_UI, t, (int)strlen(t), bw - 2 * pad());
+        if (cur)
+            zt_part(panel_id, ZP_BUTTON_P, x, zt_th.unit, bw, bh);
+        zt_text(panel_id, ZF_UI, x + pad(), ty(ZF_UI), cur ? zt_th.col[ZC_TEXT] : z->min ? dim : fg, cur ? -1 : (int)bg,
+                t, n);
+        hit(x, x + bw, H_WIN, z->id);
+        x += bw + zt_th.unit;
+    }
+    dpy_flush();
+}
+void panel_tick(void)
+{
+    if (sys_time() % 86400 / 60 != shown_min)
+        panel_draw();
+}
+static void panel_hcalc(void)
+{
+    panel_h = zt_px(8);
+    if (panel_h < zt_font[ZF_UI].height + 8)
+        panel_h = zt_font[ZF_UI].height + 8;
+    if (panel_h < zt_font[ZF_BOLD].height + 8)
+        panel_h = zt_font[ZF_BOLD].height + 8;
+}
+void panel_place(void)
+{
+    panel_hcalc();
+    if (panel_id > 0)
+        dpy_call(DPY_WM_PLACE, (u32)panel_id, 0, (u32)dpy_w << 16 | (u32)panel_h, 0);
+}
+void panel_open(void)
+{
+    themes_find();
+    zmenu_make();
+    panel_hcalc();
+    panel_id = dpy_window(WK_BAR, "", 0, 0, dpy_w, panel_h, 0);
+    if (panel_id < 0) {
+        dprintf(2, "zenith: the panel's window: %s\n", zstrerror(panel_id) ? zstrerror(panel_id) : "refused");
+        panel_id = 0;
+    }
+}
+
+/* ---- menus ---- */
+static int mopen = -2;                  /* -2 none, -1 the Zenith menu, else the focused program's menu m */
+static int mfor;                        /* the window whose menu is open (a pick goes to it, not to a newer focus) */
+static int mwin, mx, mw, mh, sel = -1, nitems, held, sticky, kbd, mcheck;
+static int swin, sx, sy, sw, sh, ssel = -1, nsub, sfor = -1, scheck;
+#define NMI 63                          /* Intuition's most items a menu */
+static int item_get(int i, struct mitem *it) { return mnu_item(mtext(mopen), i, it); }  /* the open menu's item i */
+static int sub_get(const struct mitem *it, int j, struct mitem *o) { return mnu_sub(it, j, o); }
+static int pickable(const struct mitem *it) { return !it->off && !it->bar; }
+static int ih(void) { return zt_th.row > zt_font[ZF_UI].height + 4 ? zt_th.row : zt_font[ZF_UI].height + 4; }
+static int mpad(void) { return pad() + 4; }
+static int item_n(const char *s, int n)  /* a label cut at 60 bytes on a whole UTF-8 character */
+{
+    if (n <= 60)
+        return n;
+    n = 60;
+    while (n > 0 && ((u8)s[n] & 0xC0) == 0x80)
+        n--;
+    return n;
+}
+static int item_w(const struct mitem *it, int chk)
+{
+    int w = (chk ? 18 : 0) + zt_textw(ZF_UI, it->lab, item_n(it->lab, it->llen));
+    if (it->klen) w += 24 + zt_textw(ZF_SMALL, it->key, it->klen);
+    if (it->sub) w += 20;
+    return w;
+}
+static void tick(int win, int x, int y, unsigned c)     /* a check mark from fills */
+{
+    static const u8 t[7][2] = { { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 5 }, { 4, 4 }, { 5, 3 }, { 6, 2 } };
+    for (int k = 0; k < 7; k++)
+        zt_fill(win, x + t[k][0], y + t[k][1], 2, 2, c);
+}
+static void draw_item(int win, int w, const struct mitem *it, int i, int on, int chk)
+{
+    int y = zt_th.unit + ih() * i, x = mpad() + (chk ? 18 : 0);
+    unsigned mbg = zt_th.col[ZC_FIELD];
+    zt_fill(win, zt_th.unit, y, w - 2 * zt_th.unit, ih(), mbg);
+    if (it->bar) {
+        zt_fill(win, mpad(), y + ih() / 2, w - 2 * mpad(), 1, zt_th.col[ZC_BORDER]);
+        return;
+    }
+    if (on)
+        zt_part(win, ZP_MENUSEL, zt_th.unit, y, w - 2 * zt_th.unit, ih());
+    unsigned fg = it->off ? zt_th.col[ZC_DIM] : on ? zt_th.col[ZC_SELECT_TEXT] : zt_th.col[ZC_TEXT];
+    int bg = on ? -1 : (int)mbg, tyy = y + (ih() - zt_font[ZF_UI].height) / 2;
+    if (it->ckd)
+        tick(win, mpad(), y + (ih() - 9) / 2, fg);
+    int n = item_n(it->lab, it->llen), right = w - mpad() - (it->sub ? 16 : 0);
+    n = fit(ZF_UI, it->lab, n, right - x);
+    zt_text(win, ZF_UI, x, tyy, fg, bg, it->lab, n);
+    if (it->klen) {
+        int kw = zt_textw(ZF_SMALL, it->key, it->klen);
+        zt_text(win, ZF_SMALL, right - kw, y + (ih() - zt_font[ZF_SMALL].height) / 2,
+                it->off || on ? fg : zt_th.col[ZC_DIM], bg, it->key, it->klen);
+    }
+    if (it->sub)
+        zt_text(win, ZF_UI, w - mpad() - 8, tyy, fg, bg, "\xC2\xBB", 2);   /* >> */
+}
+static void menu_item(int i)
+{
+    struct mitem it;
+    if (mwin && item_get(i, &it))
+        draw_item(mwin, mw, &it, i, i == sel, mcheck);
+}
+static void sub_item(int j)
+{
+    struct mitem it, o;
+    if (swin && item_get(sfor, &it) && sub_get(&it, j, &o))
+        draw_item(swin, sw, &o, j, j == ssel, scheck);
+}
+static void box(int win, int w, int h)  /* the menu's picture behind its items */
+{
+    zt_fill(win, 0, 0, w, h, zt_th.col[ZC_FIELD]);
+    zt_part(win, ZP_MENU, 0, 0, w, h);
+}
+static void menu_paint(void)
+{
+    if (!mwin)
+        return;
+    u32 t0 = sys_hrtime();
+    box(mwin, mw, mh);
+    for (int i = 0; i < nitems; i++)
+        menu_item(i);
+    dpy_flush();
+    if (verbose)                        /* the E-clock (709,379 Hz on PAL): the server's drawing included */
+        dprintf(1, "zenith: menu drawn in %u us\n", (u32)(sys_hrtime() - t0) * 1000u / 709u);
+}
+static void sub_paint(void)
+{
+    if (!swin)
+        return;
+    box(swin, sw, sh);
+    for (int j = 0; j < nsub; j++)
+        sub_item(j);
+    dpy_flush();
+}
+static void sub_close(void)
+{
+    if (swin)
+        dpy_destroy(swin);
+    swin = 0;
+    sfor = -1;
+    ssel = -1;
+    nsub = 0;
+}
+static void sub_open(int i)
+{
+    struct mitem it, o;
+    if (i == sfor)
+        return;
+    sub_close();
+    if (i < 0 || !item_get(i, &it) || !it.sub || it.off)
+        return;
+    int maxw = 64, most = (dpy_h - 2 * zt_th.unit) / ih();
+    scheck = 0;
+    for (nsub = 0; nsub < 31 && nsub < most && sub_get(&it, nsub, &o); nsub++)
+        scheck |= o.chk;
+    if (!nsub)
+        return;
+    for (int j = 0; j < nsub; j++) {
+        sub_get(&it, j, &o);
+        int w = item_w(&o, scheck);
+        if (w > maxw) maxw = w;
+    }
+    if (maxw > dpy_w - 64)
+        maxw = dpy_w - 64;
+    sw = maxw + 2 * mpad();
+    sh = ih() * nsub + 2 * zt_th.unit;
+    sx = (mx + mw - zt_th.unit + sw > dpy_w ? mx - sw + zt_th.unit : mx + mw - zt_th.unit) & ~7;
+    if (sx < 0) sx = 0;
+    sy = panel_h + ih() * i;
+    if (sy + sh > dpy_h) sy = dpy_h - sh;
+    if (sy < 0) sy = 0;
+    sfor = i;
+    swin = dpy_window(WK_BAR, "", sx, sy, sw, sh, WF_MOTION);
+    if (swin < 0)
+        swin = 0;                       /* drawn at its EV_EXPOSE */
+    if (verbose)
+        dprintf(1, "zenith: menu sub at %d %d %d %d\n", sx, sy, sw, sh);
+}
+static void menu_select(int s)
+{
+    if (s == sel)
+        return;
+    int old = sel;
+    sel = s;
+    if (!mwin)
+        return;
+    if (old >= 0)
+        menu_item(old);
+    if (s >= 0)
+        menu_item(s);
+    dpy_flush();
+    if (s >= 0)
+        sub_open(s);
+}
+static void sub_select(int j)
+{
+    if (j == ssel)
+        return;
+    int old = ssel;
+    ssel = j;
+    if (old >= 0) sub_item(old);
+    if (j >= 0) sub_item(j);
+    dpy_flush();
+}
+int menu_open(void) { return mopen != -2; }
+int panel_win(int id) { return id > 0 && (id == panel_id || id == mwin || id == swin); }
+static int picked, verified;  /* verified: the window told MENUPICK_VERIFY (D57 15.9), 0 none */
+void menu_close(void)
+{
+    if (verified > 0 && !picked)        /* the program's menus closed without a pick (D57 15.9: guests only) */
+        dpy_call(DPY_WM_MENUPICK, (u32)verified, 255, MENUPICK_NULL, 0);
+    verified = 0;
+    picked = 0;
+    sub_close();
+    if (mwin)
+        dpy_destroy(mwin);
+    mwin = 0;
+    mopen = -2;
+    sel = -1;
+    held = sticky = 0;
+    if (kbd) {
+        kbd = 0;
+        grabs_set(0);
+    }
+}
+static void menu_show(int which, int x)
+{
+    if (which == mopen)
+        return;
+    if (which == -1)
+        zmenu_make();                   /* (the theme's check mark, programs installed meanwhile) */
+    if (which >= 0 && verified != focus_id && focus_id > 0) {  /* a program's menus about to show (D57 15.9) */
+        if (verified > 0)
+            dpy_call(DPY_WM_MENUPICK, (u32)verified, 255, MENUPICK_NULL, 0);
+        dpy_call(DPY_WM_MENUPICK, (u32)focus_id, 255, MENUPICK_VERIFY, 0);
+        verified = focus_id;
+    } else if (which < 0 && verified > 0) {     /* to the session's own menu: the program's verify ends (NULL) */
+        dpy_call(DPY_WM_MENUPICK, (u32)verified, 255, MENUPICK_NULL, 0);
+        verified = 0;
+    }
+    sub_close();
+    if (mwin)
+        dpy_destroy(mwin);
+    mwin = 0;
+    mopen = which;
+    sel = -1;
+    nitems = 0;
+    mcheck = 0;
+    int maxw = 96, most = (dpy_h - panel_h - 2 * zt_th.unit) / ih();
+    struct mitem it;
+    mfor = focus_id;
+    while (nitems < NMI && nitems < most && item_get(nitems, &it)) {
+        mcheck |= it.chk;
+        nitems++;
+    }
+    for (int i = 0; i < nitems; i++) {
+        item_get(i, &it);
+        int w = item_w(&it, mcheck);
+        if (w > maxw) maxw = w;
+    }
+    if (maxw > dpy_w - 64)
+        maxw = dpy_w - 64;
+    mw = maxw + 2 * mpad();
+    mh = ih() * nitems + 2 * zt_th.unit;
+    mx = (x + mw > dpy_w ? dpy_w - mw : x) & ~7;   /* (the server puts a window's inside on an 8-pixel column) */
+    if (mx < 0) mx = 0;
+    mwin = dpy_window(WK_BAR, "", mx, panel_h, mw, mh, WF_MOTION);
+    if (mwin < 0)
+        mwin = 0;                       /* drawn once, at its EV_EXPOSE */
+    if (verbose)
+        dprintf(1, "zenith: menu %d at %d %d %d %d\n", which, mx, panel_h, mw, mh);
+}
+static void zenith_pick(int i, int j)   /* the Zenith menu: Run..., Terminal, Programs, Theme, ---, Log out */
+{
+    if (verbose)
+        dprintf(1, "zenith: pick zenith %d %d\n", i, j);
+    switch (i) {
+    case 0: launch_open(); break;
+    case 1: run("term"); break;
+    case 2: if (j >= 0 && j < napps) run(apps[j].exec); break;
+    case 3: if (j >= 0 && j < nthemes) theme_switch(themes[j]); break;
+    case 5: logout(); break;
+    }
+}
+static void pick(void)
+{
+    int m = mopen, i = sel, j = ssel;
+    struct mitem it, o;
+    int ok = i >= 0 && item_get(i, &it) && pickable(&it);
+    if (ok && it.sub)                   /* an item with sub-items is picked by one of them */
+        ok = j >= 0 && sub_get(&it, j, &o) && pickable(&o);
+    else
+        j = -1;
+    picked = ok;
+    int to = mfor;
+    menu_close();
+    if (!ok)
+        return;
+    if (m == -1)
+        zenith_pick(i, j);
+    else if (to > 0) {
+        if (verbose)
+            dprintf(1, "zenith: pick %d: menu %d item %d sub %d\n", to, m, i, j);
+        dpy_call(DPY_WM_MENUPICK, (u32)to, (u32)m, (u32)i | (u32)(j + 1) << 8, 0);
+    }
+}
+static int title_at(int x, int *which, int *tx)
+{
+    for (int i = 0; i < nhits; i++)
+        if (x >= hits[i].x0 && x < hits[i].x1 && (hits[i].type == H_ZENITH || hits[i].type == H_MENU)) {
+            *which = hits[i].type == H_ZENITH ? -1 : hits[i].arg;
+            *tx = hits[i].x0;
+            return 1;
+        }
+    return 0;
+}
+static void track(int x, int y)         /* the pointer at x, y (the screen's) while a menu is held or shown */
+{
+    int w, tx;
+    if (y < panel_h && title_at(x, &w, &tx))
+        menu_show(w, tx);
+    if (swin && x >= sx && x < sx + sw && y >= sy + zt_th.unit && y < sy + zt_th.unit + ih() * nsub) {
+        struct mitem it, o;
+        int j = (y - sy - zt_th.unit) / ih();
+        sub_select(item_get(sfor, &it) && sub_get(&it, j, &o) && pickable(&o) ? j : -1);
+        return;
+    }
+    if (swin)
+        sub_select(-1);
+    int s = -1;
+    if (mwin && x >= mx && x < mx + mw && y >= panel_h + zt_th.unit && y < panel_h + zt_th.unit + ih() * nitems) {
+        struct mitem it;
+        s = (y - panel_h - zt_th.unit) / ih();
+        if (!item_get(s, &it) || !pickable(&it))
+            s = -1;
+    } else if (swin)
+        return;                         /* between the menu and its sub-menu: both stay */
+    menu_select(s);
+    if (s < 0)
+        sub_close();
+}
+void menu_hold(int button)
+{
+    if (panel_id <= 0 || dpy_call(DPY_WM_PGRAB, (u32)panel_id, 0, 0, 0) < 0)
+        return;
+    held = button;
+    sticky = 0;
+}
+void menu_keyboard(void)
+{
+    if (menu_open()) {
+        menu_close();
+        return;
+    }
+    int w, tx = pad();
+    title_at(pad() + 4, &w, &tx);
+    menu_show(-1, tx);
+    sel = nitems ? 0 : -1;
+    kbd = 1;
+    grabs_set(1);
+}
+static void key_step(int d)             /* Up/Down: the next item that can be picked */
+{
+    struct mitem it, o;
+    if (swin && ssel >= 0) {
+        item_get(sfor, &it);
+        for (int k = 1; k <= nsub; k++) {
+            int j = (ssel + (d > 0 ? k : nsub - k)) % nsub;
+            if (sub_get(&it, j, &o) && pickable(&o)) { sub_select(j); return; }
+        }
+        return;
+    }
+    for (int k = 1; k <= nitems; k++) {
+        int i = ((sel < 0 ? (d > 0 ? -1 : 0) : sel) + (d > 0 ? k : nitems - k) + nitems) % (nitems ? nitems : 1);
+        if (item_get(i, &it) && pickable(&it)) { menu_select(i); return; }
+    }
+}
+void menu_key(int code)
+{
+    int w, tx;
+    struct mitem it, o;
+    if (code == 0x45) { menu_close(); return; }                 /* Esc */
+    if (code == 0x44 || code == 0x43) { pick(); return; }       /* Return, Enter */
+    if (code == 0x4C || code == 0x4D) { key_step(code == 0x4D ? 1 : -1); return; }
+    if (code == 0x4E && swin && ssel < 0 && item_get(sfor, &it)) {      /* Right: into the sub-menu */
+        for (int j = 0; j < nsub; j++)
+            if (sub_get(&it, j, &o) && pickable(&o)) { sub_select(j); return; }
+    }
+    if (code == 0x4F && swin && ssel >= 0) { sub_select(-1); return; }  /* Left: out of it */
+    if (code == 0x4E || code == 0x4F) {                         /* the next or previous menu */
+        int k = -1, cur = -1;
+        for (int i = 0; i < nhits; i++)
+            if ((hits[i].type == H_ZENITH && mopen == -1) || (hits[i].type == H_MENU && hits[i].arg == mopen))
+                cur = i;
+        for (int d = 1; d < nhits && cur >= 0; d++) {
+            int i = (cur + (code == 0x4E ? d : nhits - d)) % nhits;
+            if (hits[i].type == H_ZENITH || hits[i].type == H_MENU) { k = i; break; }
+        }
+        if (k >= 0 && title_at(hits[k].x0 + 4, &w, &tx)) {
+            menu_show(w, tx);
+            sel = -1;
+            key_step(1);
+        }
+    }
+}
+
+void panel_event(const struct dpyev *e)
+{
+    if (e->type == EV_EXPOSE) {
+        if (swin && (int)e->win == swin)
+            sub_paint();
+        else if ((int)e->win == mwin)
+            menu_paint();
+        else if ((int)e->win == panel_id)
+            panel_draw();
+        return;
+    }
+    int x = e->x, y = e->y;
+    if (mwin && (int)e->win == mwin) {  /* the menu's own window: window-relative */
+        x += mx;
+        y += panel_h;
+    } else if (swin && (int)e->win == swin) {
+        x += sx;
+        y += sy;
+    }
+    if (held || (mopen != -2 && e->type == EV_MOTION)) {
+        if (e->type == EV_MOTION)
+            track(x, y);
+        if (e->type == EV_BUTTON && (e->code & 0x80) && held && (e->code & 0x7F) == held) {
+            held = 0;
+            int w, tx;
+            if (sel >= 0)
+                pick();
+            else if (mopen != -2 && y < panel_h && title_at(x, &w, &tx))
+                sticky = 1;             /* let go on its title: the menu stays, a click picks */
+            else
+                menu_close();
+        }
+        return;
+    }
+    if (e->type != EV_BUTTON || (e->code & 0x80))
+        return;
+    int b = e->code & 0x7F;
+    if (b == 2) {
+        menu_close();
+        menu_hold(2);
+        if (held)
+            track(x, y);
+        return;
+    }
+    if (b != 1)
+        return;
+    if ((mwin && (int)e->win == mwin) || (swin && (int)e->win == swin)) {   /* a click in a menu that stayed */
+        track(x, y);
+        pick();
+        return;
+    }
+    for (int i = 0; i < nhits; i++) {
+        if (x < hits[i].x0 || x >= hits[i].x1)
+            continue;
+        if (hits[i].type == H_ZENITH || hits[i].type == H_MENU) {
+            if (sticky && ((hits[i].type == H_ZENITH && mopen == -1) ||
+                           (hits[i].type == H_MENU && hits[i].arg == mopen))) {
+                menu_close();
+                return;
+            }
+            menu_close();
+            menu_show(hits[i].type == H_ZENITH ? -1 : hits[i].arg, hits[i].x0);
+            menu_hold(1);
+            return;
+        }
+        menu_close();
+        if (hits[i].type == H_WIN) {
+            struct zw *w = zw_get(hits[i].arg);
+            if (w && w->id == focus_id && !w->min)
+                minimise(w->id);        /* the focused window's button: it goes down (a taskbar's way) */
+            else
+                unminimise(hits[i].arg);
+        } else if (hits[i].type == H_WS)
+            workspace(hits[i].arg);
+        return;
+    }
+    menu_close();
+}

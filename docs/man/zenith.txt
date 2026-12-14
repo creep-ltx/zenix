@@ -1,0 +1,84 @@
+ZENITH(1)		Zenix manual
+
+NAME
+    zenith - Zenith, the desktop for graphics cards
+
+SYNOPSIS
+    zenith [-v] [-theme NAME]
+
+DESCRIPTION
+    Zenith's session (DESIGN D70; the optional package zenith): the window
+    manager of the desktop on a graphics card of 15 bits or more, drawn by
+    displayd-zenith (displayd(8)): smooth text, frames from the theme's
+    pictures with rounded corners and soft shadows, three themes switched
+    while it runs. Choose Zenith in the login screen's list (dlogin(8):
+    the package's /etc/dlogin.d/zenith), or log in on a console and type
+    zenith, as zdesk. Without a card at 15 bits or more it says so and
+    ends: the Zenix desktop (zdesk(1)) runs there.
+
+    Windows: a new one is placed below the panel, raised and focused. A
+    click raises and focuses; the title bar drags it, the bottom right
+    corner resizes it (an outline on a 68020 or 68030, the whole window on
+    a 68040, 68060 or the PiStorm: the setting drag); the close gadget
+    asks the program to close it, the minimise gadget hides it (its button
+    in the panel stays, dimmed), the zoom gadget fills the screen below
+    the panel and back. Nine workspaces, as zdesk's.
+
+    The panel at the top: the Zenith menu (Run..., Terminal, Programs,
+    Theme, Log out), the focused program's menus, a button for each window
+    of the workspace (a click focuses it; on the focused one it minimises
+    it), the workspaces in use and the clock. Menus open with a click on
+    their title (a click picks), by holding the right mouse button anywhere
+    and letting go on an item, the Amiga's way, or from the keyboard (the
+    keys file's menu: the arrows, Return, Esc). Every program's menus are
+    shown there, Zenith programs' and Amiga programs' (zine(1)) alike.
+
+    The launcher (Run..., or Amiga+R): type a few letters of a program's
+    name, Up and Down choose, Return runs it (nothing listed: what was
+    typed runs as a command line), Esc closes it. Its programs are the
+    .app files in /usr/share/zenith/apps.
+
+    Log out (the Zenith menu, the keys file's logout, SIGINT or SIGTERM)
+    asks every program on the desktop to end; then the login screen comes
+    back, or the console is text again.
+
+OPTIONS
+    -theme NAME  this theme instead of the setting's (it is not saved)
+    -v           say on standard output what it does: each window, menu,
+                 pick and program started (-v -v: every event too)
+
+KEYS
+    ~/.config/zenith/keys, else zdesk's (~/.config/zdesk/keys, then
+    /etc/zdesk/keys): zdesk's keys file and format (zdesk(1) KEYS), so
+    the same keys work in both; its actions and launcher (the launcher;
+    Amiga+R when no line names it). about is zdesk's only; zdesk says a
+    launcher line is not used.
+
+FILES
+    ~/.config/zenith/settings, else /etc/zenith
+                "setting value" lines: theme NAME (the Theme menu writes
+                it), scale 1|1.5|2 (libzt), drag auto|outline|whole
+                (auto: outline on a 68020 or 68030, whole on a 68040,
+                68060 or Emu68)
+    /usr/share/themes/NAME/  the themes (Daylight, Heritage, Undercity;
+                a user's own in ~/.config/zenith/themes/NAME/ first; at
+                most 8 in the Theme menu)
+    ~/.cache/zenith/NAME.1x, NAME.2x
+                a theme's pictures decoded, made at its first use and
+                again when its theme file or folders change (a picture
+                changed in place in your own theme: touch its theme
+                file, or remove the cache file)
+    /usr/share/zenith/apps/NAME.app
+                a launcher's program: "name" its name, "exec" its command
+                line (through /bin/sh -c), "icon" (the icon set's name,
+                later); at most 48
+    /etc/dlogin.d/zenith  the session's line in dlogin's list
+
+NOTES
+    The clock is UTC (Zenix has no time zones yet). Notifications, the
+    desktop's icons and the icon set are later stages of D70. Zenith's
+    minimum is a 68030 with 16 MB of fast RAM and a graphics card; it
+    runs on less, slowly.
+
+SEE ALSO
+    zdesk(1), dlogin(8), displayd(8), term(1), files(1)

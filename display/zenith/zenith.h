@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* zenith, Zenith's session (DESIGN D70 section 10; docs/d70-zenith.md 22; docs/man/zenith.txt): the window manager
+ * (placing, focus, raising, the nine workspaces and the desktop's keys file, zdesk's model), the theme and its
+ * pictures for every program (libzt's publisher), the wallpaper, the panel at the top (the Zenith menu, the focused
+ * program's menus, a window list, the workspaces, the clock), the launcher, logging out. */
+#pragma once
+#include "libz.h"
+#include "zt.h"
+#include "../zdesk/wmkeys.h"
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned u32;
+
+/* ---- the windows (zenith.c) ---- */
+#define NZW 32
+struct zw {
+    int id, ws;                         /* 0 free; its workspace 1..9 */
+    u8 min, zoomed;                     /* minimised; maximised */
+    short ox, oy;                       /* the place before zoom */
+    u16 ow, oh;
+    int pid;
+    char title[DPY_TITLE];
+};
+extern struct zw zws[NZW];
+extern int cur_ws, focus_id, panel_id, desk_id, panel_h, verbose;
+extern volatile int quit;
+struct zw *zw_get(int id);
+void focus_win(int id);                 /* raised and given the keyboard (0: nobody) */
+void focus_other(int gone);             /* the last shown window of the workspace focused (not gone) */
+void minimise(int id);
+void unminimise(int id);
+void workspace(int n);
+void run(const char *cmd);              /* a command line through /bin/sh -c */
+void logout(void);
+void theme_switch(const char *name);    /* the user's theme from now on, live */
+int own_win(int id);                    /* a window of the session's own (panel, desktop, menus, launcher) */
+void place_own(int id, int w, int h);   /* one of the session's own windows centred under the panel and focused */
+
+/* ---- the panel and its menus (panel.c) ---- */
+void panel_open(void);
+void panel_place(void);                 /* the panel's height from the theme's font, its width the screen's */
+void screen_changed(void);              /* zenith.c: a new screen size or theme: the panel and the wallpaper follow */
+void panel_draw(void);
+void panel_tick(void);                  /* the clock: drawn again when its minute changed */
+void panel_event(const struct dpyev *e);
+int panel_win(int id);                  /* the panel or one of its menus' windows */
+void panel_menus_changed(void);         /* the focused program's menus changed (EV_WM_MENU) */
+void menu_hold(int button);             /* a button held anywhere: the menus at the panel (the Amiga's way) */
+void menu_keyboard(void);
+void menu_key(int code);
+void menu_close(void);
+int menu_open(void);
+void grabs_set(int menu);               /* zenith.c: the keys file's grabs (and the menus' keys while one is open) */
+
+/* ---- the launcher (launch.c): /usr/share/zenith/apps/NAME.app ---- */
+#define NAPP 48
+struct app { char name[32], exec[96], icon[24]; };
+extern struct app apps[NAPP];
+extern int napps;
+void apps_load(void);
+void launch_open(void);
+int launch_win(int id);
+void launch_poll(void);                 /* after each pass: the list follows what was typed */
+
+/* ---- the desktop (desk.c): the theme's wallpaper on a WK_DESKTOP window ---- */
+void desk_open(void);
+void desk_theme(void);                  /* the new theme's wallpaper (its picture made again) */
+void desk_draw(int x, int y, int w, int h);

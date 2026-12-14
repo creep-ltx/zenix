@@ -78,6 +78,8 @@ static int key_line(char **w, int n)
     int act = 0;
     for (u32 i = 0; i < sizeof actions / sizeof actions[0]; i++)
         if (!strcmp(w[1], actions[i].n)) act = actions[i].a;
+    if (act == A_LAUNCH && strcmp(kprog, "zenith"))
+        act = 0;                        /* (Zenith's launcher: zdesk has none, and says such a line is not used) */
     if (code < 0 || !act || (code >= 0x50 && code <= 0x59))
         return -1;                      /* Amiga+F1..F10 are the kernel's (the consoles) */
     if (code == 0x36 && qual == GQ_LAMIGA && !shift)

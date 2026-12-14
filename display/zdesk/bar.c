@@ -6,6 +6,7 @@
  * of output is shown, run every N seconds (never under 1). Menus open as a frameless window under their title and
  * also work from the keyboard (Amiga+Space, the arrows, Return, Esc). */
 #include "zdesk.h"
+#include "../menutext.h"
 #include "socket.h"
 
 /* ---- the hit areas the last drawing left ---- */
@@ -22,16 +23,7 @@ static void hit(int x0, int x1, int type, int arg)
 /* ---- the active program's menus: "Title\tItem\tItem\nTitle..." ---- */
 static char amenu[DPY_MENUBIG + 1];
 static int amenu_win;
-static const char *menu_title(int m)            /* the m-th title (its length up to \t or \n), 0 past the last */
-{
-    const char *s = amenu;
-    for (int i = 0; i < m && s; i++) {
-        s = strchr(s, '\n');
-        if (s) s++;
-    }
-    return s && *s ? s : 0;
-}
-static int seglen(const char *s) { int n = 0; while (s[n] && s[n] != '\t' && s[n] != '\n') n++; return n; }
+static const char *menu_title(int m) { return mnu_title(amenu, m); }   /* the m-th title, 0 past the last */
 void menu_close(void);
 static int mopen_q(void);
 static void app_menus(void)
@@ -117,7 +109,7 @@ void bar_draw(void)
                 for (int m = 0; menu_title(m); m++) {
                     const char *t = menu_title(m);
                     int off = *t == MNU_OFF, x0 = x;
-                    x = text(x, t + off, seglen(t) - off, off ? pen(R_BARDIM) : fg, bg, 0);
+                    x = text(x, t + off, mnu_seglen(t) - off, off ? pen(R_BARDIM) : fg, bg, 0);
                     hit(x0 - 4, x + 4, H_MENU, m);
                     x += 16;
                 }
@@ -338,32 +330,6 @@ static int mtitle_x, mcheck;            /* mcheck: the menu has check marks (the
 static int swin, sx, sy, sw, sh, ssel = -1, nsub, sfor = -1, scheck;    /* the open item's sub-menu (D57) */
 #define NMI 63                          /* Intuition's most items a menu */
 /* an item of the menus' text (D57, display/proto.h's grammar): its flags, label, shortcut and sub-items */
-struct mitem { const char *lab, *key, *sub; int llen, klen; u8 off, chk, ckd, bar; };
-static const char *parse_item(const char *s, struct mitem *it)
-{
-    memset(it, 0, sizeof *it);
-    for (;; s++) {
-        if (*s == MNU_OFF) it->off = 1;
-        else if (*s == MNU_CHECKIT) it->chk = 1;
-        else if (*s == MNU_CHECKED) it->chk = it->ckd = 1;
-        else if (*s == MNU_BAR) it->bar = 1;
-        else break;
-    }
-    it->lab = s;
-    while (*s && *s != '\t' && *s != '\n' && *s != MNU_KEY && *s != MNU_SUB)
-        s++;
-    it->llen = (int)(s - it->lab);
-    if (*s == MNU_KEY) {
-        it->key = ++s;
-        while (*s && *s != '\t' && *s != '\n' && *s != MNU_SUB)
-            s++;
-        it->klen = (int)(s - it->key);
-    }
-    if (*s == MNU_SUB && !it->sub)
-        it->sub = s;
-    return s;
-}
-static int title_off(int m) { const char *t = menu_title(m); return t && *t == MNU_OFF; }
 /* the i-th item of the open menu (0 past the last) */
 static int item_get(int i, struct mitem *it)
 {
@@ -380,34 +346,9 @@ static int item_get(int i, struct mitem *it)
             it->sub = amiga_sub;
         return 1;
     }
-    const char *s = menu_title(mopen);
-    for (int k = 0; s && k <= i; k++) {
-        s += seglen(s);
-        if (*s != '\t')
-            return 0;
-        s++;
-    }
-    if (!s)
-        return 0;
-    parse_item(s, it);
-    if (title_off(mopen))
-        it->off = 1;
-    return 1;
+    return mnu_item(menu_title(mopen), i, it);
 }
-/* the j-th sub-item of item it */
-static int sub_get(const struct mitem *it, int j, struct mitem *o)
-{
-    const char *s = it->sub;
-    for (int k = 0; s && *s == MNU_SUB; k++) {
-        s = parse_item(s + 1, o);
-        if (k == j) {
-            o->sub = 0;
-            o->off |= it->off;
-            return 1;
-        }
-    }
-    return 0;
-}
+static int sub_get(const struct mitem *it, int j, struct mitem *o) { return mnu_sub(it, j, o); }
 static int pickable(const struct mitem *it) { return !it->off && !it->bar; }
 /* a label cut at 60 bytes on a whole UTF-8 character: the menu stays on the screen */
 static int item_n(const char *s, int n)
@@ -577,11 +518,13 @@ static void sub_select(int j)
 }
 int menu_open(void) { return mopen != -2; }
 int menu_win(int id) { return id && (id == mwin || id == swin); }
-static int picked;                      /* menu_close from pick(): no MENUPICK_NULL */
+static int picked, verified;            /* picked: menu_close from pick(), no MENUPICK_NULL; verified: the window told
+                                         * MENUPICK_VERIFY (D57 15.9), 0 none */
 void menu_close(void)
 {
-    if (mopen >= 0 && !picked && mfor > 0) /* the program's menus closed without a pick (D57 15.9: guests only) */
-        dpy_call(DPY_WM_MENUPICK, (u32)mfor, 255, MENUPICK_NULL, 0);
+    if (verified > 0 && !picked)        /* the program's menus closed without a pick (D57 15.9: guests only) */
+        dpy_call(DPY_WM_MENUPICK, (u32)verified, 255, MENUPICK_NULL, 0);
+    verified = 0;
     picked = 0;
     sub_close();
     if (mwin)
@@ -602,8 +545,15 @@ static void menu_show(int which, int x)
         return;
     if (which == -1)
         amiga_load();                   /* (D57 15.2: an install shows without a restart) */
-    if (which >= 0 && mopen < 0 && focus_id > 0)  /* a program's menus about to show (D57 15.9: guests only) */
+    if (which >= 0 && verified != focus_id && focus_id > 0) {  /* a program's menus about to show (D57 15.9) */
+        if (verified > 0)
+            dpy_call(DPY_WM_MENUPICK, (u32)verified, 255, MENUPICK_NULL, 0);
         dpy_call(DPY_WM_MENUPICK, (u32)focus_id, 255, MENUPICK_VERIFY, 0);
+        verified = focus_id;
+    } else if (which < 0 && verified > 0) {     /* to the session's own menu: the program's verify ends (NULL) */
+        dpy_call(DPY_WM_MENUPICK, (u32)verified, 255, MENUPICK_NULL, 0);
+        verified = 0;
+    }
     sub_close();
     if (mwin)
         dpy_destroy(mwin);
@@ -821,7 +771,8 @@ void bar_event(const struct dpyev *e)
         if (x < hits[i].x0 || x >= hits[i].x1)
             continue;
         if ((hits[i].type == H_ZENIX || hits[i].type == H_MENU) && (th.menus & M_CLICK)) {
-            if (sticky && ((hits[i].type == H_ZENIX && mopen == -1) || hits[i].arg == mopen)) {
+            if (sticky && ((hits[i].type == H_ZENIX && mopen == -1) ||
+                           (hits[i].type == H_MENU && hits[i].arg == mopen))) {
                 menu_close();
                 return;
             }

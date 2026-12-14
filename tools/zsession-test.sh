@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Zenith's session (DESIGN D70 stage 6, docs/d70-zenith.md 22) in FS-UAE through the cage rig: an A1200 (68EC020) with
+# 8 MB of fast RAM, its image given Zenith as the package gives it (tools/zenith-install.sh: the server, the drop-ins,
+# the themes, /bin/zenith, the launcher's programs). ztgallery -s (display/test/ztgallery.c) makes a pretend card of
+# 800 x 600 at 32 bits, starts /bin/zenith -v and opens the gallery's three windows as a client; zenith places and
+# frames them. Then, by keys and the mouse as a user would:
+#  - the screen in Daylight (the gradient wallpaper), every pixel the model draws compared with tools/zsmodel.py's
+#    (the wallpaper, the windows' frames, gadgets and shadows, the panel's line): the session composes it right
+#  - Amiga+Space opens the Zenith menu (by the keyboard), its Theme sub-menu switches to Heritage (its tile), then to
+#    Undercity: each compared with the model again; back to Daylight from its cache of decoded parts
+#    (~/.cache/zenith/daylight.1x); ~/.config/zenith/settings names the theme
+#  - Amiga+Left moves the focused window, Amiga+M minimises it: compared with the model again (the shadows' old places
+#    pushed: what 21.5's first try lost)
+#  - Amiga+Tab (twice: the minimised one comes back first) focuses Controls; the keyboard menus walk to its Edit menu and pick Paste: the
+#    program gets EV_MENU 1 2 (DPY_MENU's menus through the panel)
+#  - the right button held over a window: the menus at the panel; dragged onto the Zenith menu's Terminal and let go:
+#    a terminal starts (a new window placed by the session)
+#  - Amiga+R opens the launcher; "files" typed and Return: the Files program starts from its .app file
+#  - the Zenith menu's Log out: the session ends
+# Screenshots (the card's pixels at true size): OUT/zs-THEME-800x600.png, copied to ZT_SHOTS when it is set.
+# usage: tools/zsession-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
+cd "$(dirname "$0")/.." || exit 1
+export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zs-serial}
+OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zs.XXXXXX")}; mkdir -p "$OUT"
+B=$OUT/build
+[ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
+W=800 H=600
+pass=1
+check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
+make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+    "$B/zenith.zx" >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
+tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
+e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >"$OUT/resize.log" 2>&1 ||
+    { echo "FAIL the image could not be grown"; exit 1; }
+
+# the raw keys: Space 0x40, Tab 0x42, Return 0x44, Esc 0x45, Up 0x4C, Down 0x4D, Right 0x4E, R 0x13; the left Amiga
+# key 0x66 held around a key
+cat >"$OUT/s.txt" <<'EOS'
+session
+gallery
+shown 3
+sleep 300
+moveto 760 560
+dump /root/zs/s1.raw
+key 0x4F 0x66
+sleep 200
+key 0x37 0x66
+sleep 300
+dump /root/zs/s1b.raw
+key 0x40 0x66
+sleep 200
+dump /root/zs/s2.raw
+key 0x4D
+key 0x4D
+key 0x4D
+sleep 100
+key 0x4E
+key 0x4D
+arm
+key 0x44
+await
+sleep 300
+moveto 760 560
+dump /root/zs/s3.raw
+key 0x40 0x66
+sleep 200
+key 0x4D
+key 0x4D
+key 0x4D
+sleep 100
+key 0x4E
+key 0x4D
+key 0x4D
+arm
+key 0x44
+await
+sleep 300
+moveto 760 560
+dump /root/zs/s4.raw
+key 0x40 0x66
+sleep 200
+key 0x4D
+key 0x4D
+key 0x4D
+sleep 100
+key 0x4E
+arm
+key 0x44
+await
+sleep 300
+moveto 760 560
+dump /root/zs/s5.raw
+key 0x42 0x66
+sleep 100
+key 0x42 0x66
+sleep 100
+key 0x40 0x66
+sleep 100
+key 0x4E
+sleep 100
+key 0x4E
+sleep 100
+key 0x4D
+key 0x4D
+key 0x44
+sleep 100
+moveto 400 300
+right 1
+sleep 50
+moveto 30 12
+sleep 100
+moveto 30 72
+sleep 50
+right 0
+sleep 600
+key 0x13 0x66
+sleep 300
+key 0x23
+key 0x17
+key 0x28
+key 0x12
+key 0x21
+sleep 50
+key 0x44
+sleep 600
+info
+key 0x40 0x66
+sleep 100
+key 0x4C
+key 0x44
+sleep 600
+EOS
+printf '# the user\x27s own line, kept when the theme is written\ntheme daylight\n' > "$OUT/settings.in"
+{
+    echo "mkdir /.config"; echo "mkdir /.config/zenith"
+    echo "write $OUT/settings.in /.config/zenith/settings"
+    echo "mkdir /root/zs"
+    echo "write $OUT/s.txt /root/zs/s.txt"
+    echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
+} | debugfs -w -f - "$B/zenix.hdf" >/dev/null 2>&1
+
+cat >"$OUT/zs-script.txt" <<EOS
+wait zenix:/# 150
+sleep 2
+send ztgallery -fb ${W}x${H}x4 -s /root/zs/s.txt\r
+wait zenith: leaving 2400
+sleep 8
+send sync; echo zs-end-\$((40+2))\r
+wait zs-end-42 60
+shot end
+EOS
+ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/zs.fs-uae" || exit 1
+ZOOMOUT=0 SHOT_LIMIT=2800 timeout -k 20 2900 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
+    >"$OUT/shot.log" 2>&1
+L=$OUT/zs-serial.txt; tr -d '\r' < "$OUT/zs.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
+
+grep -aq 'zenith: running, theme daylight, [0-9]* keys, 4 programs, drag outline' "$L"
+check "zenith started on the deep screen: the theme, the keys file, the launcher's 4 programs, outline drags on a 68020" $?
+grep -aq 'ztgallery: session [0-9]* themed' "$L"
+check "the session's theme reached its client (DPYS_THEME)" $?
+[ "$(grep -ac 'zenith: window [0-9]* "\(Controls\|Files\|Settings\)"' "$L")" -ge 3 ]
+check "the session placed the client's three windows (EV_WM_NEW)" $?
+for f in s1 s1b s2 s3 s4 s5; do debugfs -R "dump /root/zs/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1; done
+debugfs -R "cat /.config/zenith/settings" "$B/zenix.hdf" >"$OUT/settings.txt" 2>/dev/null     # (root's home is /)
+k=0
+for d in s1:daylight s3:heritage s4:undercity; do
+    f=${d%%:*} t=${d#*:}
+    r=$(python3 tools/zsmodel.py check "$L" "/root/zs/$f.raw" "$OUT/$f.raw" display/zt/themes $W $H 4 \
+        --png "$OUT/zs-$t-${W}x$H.png")
+    echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 the session in $t: /"
+    case "$r" in PASS*) ;; *) pass=0;; esac
+done
+r=$(python3 tools/zsmodel.py check "$L" /root/zs/s1b.raw "$OUT/s1b.raw" display/zt/themes $W $H 4 --png "$OUT/zs-moved.png")
+echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 a window moved by Amiga+Left and another minimised by Amiga+M (where their shadows were pushed again): /"
+case "$r" in PASS*) ;; *) pass=0;; esac
+r=$(python3 tools/zsmodel.py check "$L" /root/zs/s5.raw "$OUT/s5.raw" display/zt/themes $W $H 4 --png "$OUT/zs-cached.png")
+echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 Daylight again from its cache: /"
+case "$r" in PASS*) ;; *) pass=0;; esac
+r=$(python3 tools/zsmodel.py check "$L" /root/zs/s2.raw "$OUT/s2.raw" display/zt/themes $W $H 4 --png "$OUT/zs-menu.png")
+echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 the Zenith menu open (the rest of the screen unchanged): /"
+case "$r" in PASS*) ;; *) pass=0;; esac
+grep -aq 'zenith: menu -1 at ' "$L"
+check "Amiga+Space opened the Zenith menu (the keys file's menu)" $?
+grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 2' "$L" && grep -aq 'zenith: pick zenith 3 0' "$L" &&
+    grep -q '^theme daylight' "$OUT/settings.txt" && grep -q "^# the user's own line" "$OUT/settings.txt" &&
+    [ "$(grep -c '^theme' "$OUT/settings.txt")" = 1 ] && [ "$(grep -ac 'ztgallery: await themed' "$L")" = 3 ]
+check "its Theme sub-menu switched to Heritage, Undercity and back to Daylight (its decoded parts from the cache); the setting says so, the user's other line kept" $?
+debugfs -R "ls -l /.cache/zenith" "$B/zenix.hdf" 2>/dev/null | grep -q 'daylight.1x' && debugfs -R "ls -l /.cache/zenith" "$B/zenix.hdf" 2>/dev/null | grep -q 'undercity.1x'
+check "the decoded parts were kept (~/.cache/zenith/THEME.1x)" $?
+grep -aq 'ztgallery: menu Controls 1 2' "$L"
+check "the panel showed the focused program's menus (DPY_MENU) and a pick reached it (EV_MENU: Edit, Paste)" $?
+grep -aq 'zenith: pick zenith 1 -1' "$L" && grep -aq 'zenith: run term' "$L"
+check "the right button held over a window opened the menus at the panel; let go on Terminal: term started" $?
+grep -aq 'zenith: launcher open, 4 programs' "$L" && grep -aq 'zenith: run files' "$L"
+check "Amiga+R opened the launcher; \"files\" and Return started Files from its .app file" $?
+grep -aq 'zenith: pick zenith 5 -1' "$L" && grep -aq 'zenith: leaving' "$L"
+check "Log out ended the session" $?
+grep -a 'zenith: connected in\|zenith: theme .* published in\|ztgallery: await \|zenith: menu drawn in' "$L" | sed 's/^/  /'
+if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zs-*.png "$ZT_SHOTS/"; fi
+exit $((1 - pass))
