@@ -413,14 +413,23 @@ static int dirty;                       /* DR_*: drawn at the end of the pass */
 #define DR_STATUS 2
 #define DR_INFO 4
 #define DR_ALL 7
+static struct zt_dmg xd;                /* (D70 29) exposed rectangles: drawn there only */
+static void draw_exposed(int x, int y, int w, int h)
+{
+    if (x < pvx + pvw && y < pvy + pvh && x + w > pvx && y + h > pvy)
+        draw_area(pvx, pvy, pvw, pvh);
+    draw_status();
+    draw_info();
+}
 static void draw_dirty(void)
 {
-    if (win < 0 || !dirty)
+    if (win < 0 || (!dirty && !xd.n))
         return;
     if (dirty & DR_PIC) draw_area(pvx, pvy, pvw, pvh);
     if (dirty & DR_STATUS) draw_status();
     if (dirty & DR_INFO) draw_info();
     dirty = 0;
+    zt_dmg_draw(win, &xd, draw_exposed);
 }
 static void say(const char *fmt, ...)
 {
@@ -1216,7 +1225,7 @@ static int event(struct dpyev *e)
     if (e->win != (unsigned)win || win < 0)
         return 0;
     switch (e->type) {
-    case EV_EXPOSE: dirty = DR_ALL; break;
+    case EV_EXPOSE: zt_dmg_add(&xd, e->x, e->y, e->w, e->h); break;
     case EV_RESIZE: W = e->w; H = e->h; relayout(); break;
     case EV_FOCUS: active = e->arg; break;
     case EV_KEY: key(e); break;

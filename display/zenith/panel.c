@@ -663,8 +663,11 @@ void panel_event(const struct dpyev *e)
             sub_paint();
         else if ((int)e->win == mwin)
             menu_paint();
-        else if ((int)e->win == panel_id)
+        else if ((int)e->win == panel_id) {     /* (D70 29: only the exposed part touched) */
+            dpy_clip_base(panel_id, e->x, e->y, e->w, e->h);
             panel_draw();
+            dpy_clip_base(panel_id, 0, 0, 0, 0);
+        }
         return;
     }
     int x = e->x, y = e->y;

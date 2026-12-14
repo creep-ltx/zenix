@@ -12,6 +12,9 @@ static const struct { const char *n; u16 k; } knames[] = {
     { "S-Up", KM_SUP }, { "S-Down", KM_SDOWN }, { "S-Left", KM_SLEFT }, { "S-Right", KM_SRIGHT },
     { "C-Up", KM_CUP }, { "C-Down", KM_CDOWN }, { "C-Left", KM_CLEFT }, { "C-Right", KM_CRIGHT },
     { "Return", 13 }, { "Esc", 27 }, { "Tab", 9 }, { "Space", ' ' }, { "Del", 127 }, { "BS", 8 }, { "Help", KM_HELP },
+    { "M-Up", KM_MUP }, { "M-Down", KM_MUP + 1 }, { "M-Left", KM_MUP + 3 }, { "M-Right", KM_MUP + 2 },
+    { "C-S-Up", KM_CSUP }, { "C-S-Down", KM_CSUP + 1 }, { "C-S-Left", KM_CSUP + 3 }, { "C-S-Right", KM_CSUP + 2 },
+    { "S-Tab", KM_STAB },
 };
 
 /* one key from s (a character or a <Name>) -> its code, s moved past it; 0: not a key */
@@ -30,6 +33,8 @@ static int key_parse(const char **sp)
                 return s[3] & 0x1F;
             if ((n == 2 || n == 3) && s[1] == 'F' && atoi(s + 2) >= 1 && atoi(s + 2) <= 10)
                 return KM_F1 + atoi(s + 2) - 1;
+            if ((n == 4 || n == 5) && s[1] == 'S' && s[2] == '-' && s[3] == 'F' && atoi(s + 4) >= 1 && atoi(s + 4) <= 10)
+                return KM_SF1 + atoi(s + 4) - 1;
             return 0;
         }
     }
@@ -104,6 +109,7 @@ void keys_name(int k, char *o)
     for (u32 i = 0; i < sizeof knames / sizeof knames[0]; i++)
         if (knames[i].k == k) { snprintf(o, 12, "<%s>", knames[i].n); return; }
     if (k >= KM_F1 && k < KM_F1 + 10) { snprintf(o, 12, "<F%d>", k - KM_F1 + 1); return; }
+    if (k >= KM_SF1 && k < KM_SF1 + 10) { snprintf(o, 12, "<S-F%d>", k - KM_SF1 + 1); return; }
     if (k < 32) { snprintf(o, 12, "<C-%c>", k | 0x60); return; }
     if (k < 128) { o[0] = (char)k; o[1] = 0; return; }
     o[0] = (char)(0xC0 | k >> 6);       /* 128 .. 299: two bytes of UTF-8 */
@@ -249,9 +255,12 @@ int keys_code(const struct dpyev *e)
     if (c >= 0x4C && c <= 0x4F) {
         static const u16 arrows[4] = { KM_UP, KM_DOWN, KM_RIGHT, KM_LEFT };
         int a = arrows[c - 0x4C];
+        if (sh && ct) return KM_CSUP + a - KM_UP;      /* (D70 29) */
+        if (!sh && !ct && (e->qual & (GQ_LALT | GQ_RALT))) return KM_MUP + a - KM_UP;
         return a + (sh ? KM_SUP - KM_UP : ct ? KM_CUP - KM_UP : 0);
     }
-    if (c >= 0x50 && c <= 0x59) return KM_F1 + c - 0x50;
+    if (c >= 0x50 && c <= 0x59) return (sh ? KM_SF1 : KM_F1) + c - 0x50;
+    if (c == 0x42 && sh) return KM_STAB;
     switch (c) {
     case 0x5F: return KM_HELP;
     case 0x44: case 0x43: return 13;

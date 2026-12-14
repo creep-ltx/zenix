@@ -590,6 +590,9 @@ THEMES = {
         term=dict(palette=['#1E2329', '#E06C75', '#7EC07F', '#E5C07B', '#5B9BEA', '#C678DD', '#56B6C2', '#D7DCE2',
                            '#5C6370', '#FF8A94', '#A3DCA4', '#F7D79B', '#8DBDF7', '#DDA0F0', '#86D2DC', '#FFFFFF'],
                   cursor='#7FA8F0', select='#2F4A73', font='go-mono 14'),
+        syntax=dict(keyword='#8E44AD', type='#1F6FB2', comment='#7A8592', string='#2E8B57', number='#B5651D',
+                    preproc='#C0392B', special='#0F7C8C', add='#2E9E5B', delete='#D2453C', line='#EEF3FA',
+                    gutter='#9AA3AD'),
         pointer=('#1E2329', '#FFFFFF', '#0E1B2C'), hot=(2, 2),
         wallpaper='wallpaper gradient #3F6A9C #7FA0C6 #D3DEEA', art=True,
         classic=['#5B7A99', '#1E2329', '#FFFFFF', '#636C78', '#2F6FDB', '#E9ECF0', '#7E8690', '#FFFFFF',
@@ -609,6 +612,9 @@ THEMES = {
         term=dict(palette=['#00284F', '#D8483A', '#5CB85C', '#E8C84A', '#4A8AE0', '#C060C0', '#4AC0C8', '#E2E6EC',
                            '#4A6FA5', '#FF7060', '#8EE08E', '#FFE27A', '#86B4FF', '#E890E8', '#80E4EC', '#FFFFFF'],
                   cursor='#E8892A', select='#4A6FA5', font='topaz 8'),
+        syntax=dict(keyword='#1C3F80', type='#5A2A8A', comment='#4E525A', string='#1E6B2E', number='#8A3A00',
+                    preproc='#A0281E', special='#00607A', add='#1E6B2E', delete='#A0281E', line='#D6D9DE',
+                    gutter='#4A4E56'),
         pointer=('#E8892A', '#000000', None), hot=(2, 2),
         wallpaper='wallpaper gradient #1C3264 #3F62A0 #5B80BC', art=True,
         classic=['#4A6FA5', '#000000', '#FFFFFF', '#42464D', '#4A6FA5', '#B4B8C0', '#42464D', '#FFFFFF',
@@ -629,6 +635,9 @@ THEMES = {
         term=dict(palette=['#0B0D10', '#E5484D', '#3FB950', '#D29922', '#3B82C4', '#B072D1', '#1FB8A6', '#C9D1D9',
                            '#4A525C', '#FF6B70', '#5FD872', '#F2C14E', '#6AA8E8', '#D19BF0', '#4FDDCC', '#F0F4F8'],
                   cursor='#1FB8A6', select='#1D3B3A', font='go-mono 14'),
+        syntax=dict(keyword='#1FB8A6', type='#6CB6FF', comment='#5E6670', string='#8BC48A', number='#D29922',
+                    preproc='#E5484D', special='#C792EA', add='#3FB950', delete='#E5484D', line='#161A20',
+                    gutter='#4A525C'),
         pointer=('#0B0D10', '#1FB8A6', None), hot=(2, 2),
         wallpaper='wallpaper tile wallpaper.png', art=True,
         classic=['#0B0D10', '#C9D1D9', '#E6EDF3', '#05080A', '#1FB8A6', '#1A1E24', '#7E8691', '#05080A',
@@ -947,6 +956,10 @@ def write(out, key, cfg):
           '# a selection, its font ("topaz 8": the Amiga\'s own 8 x 8, crisp, its rows touching)',
           'term-palette ' + ' '.join(T['palette']), 'term-cursor ' + T['cursor'], 'term-select ' + T['select'],
           'term-font ' + T['font'], '']
+    Y = cfg['syntax']                   # D70 stage 13: the editor (zenith-edit): its syntax colours, the current line
+    L += ['# the editor (zenith-edit, docs/d70-zenith.md 30): syntax colours on the field colour, the current line,',
+          '# the line numbers'] + ['syntax-%s %s' % (k, v) for k, v in Y.items() if k not in ('line', 'gutter')]
+    L += ['editor-line ' + Y['line'], 'editor-gutter ' + Y['gutter'], '']
     L += ['pointer-hot %d %d' % cfg['hot'], cfg['wallpaper']] + (['wallpaper-art art.png'] if cfg.get('art') else [])
     L += ['', '# the 8-bit palette (docs/d70-zenith.md 24.3): ramps of the theme\'s own colours, each "pal8" line one ramp',
           '# ("pal8+" goes on with it); a colour farther than pal8-limit from every ramp is dithered in a small cube']

@@ -5,10 +5,13 @@
 
 #define RECS 64
 #define QWORDS 1024                     /* the order queue: 2 KB, sent when full */
+#define QMAX 32768                      /* (D70 29) at most as dpy_batch asked: 64 KB, DPY_DRAW's most */
 static int sport = -1, myport = -1;
 static struct { struct dpyring h; struct dpyev r[RECS]; } ring;
-static unsigned short q[QWORDS];
-static unsigned nq;
+static unsigned short q0[QWORDS], *q = q0;
+static unsigned nq, qcap = QWORDS, qmax = QWORDS;
+static int bwin = -1;                   /* (D70 29) the base clip's window (-1 none), the rectangle */
+static short bx0, by0, bx1, by1;
 static int qwin, qerr, lost;
 unsigned short dpy_w, dpy_h, dpy_depth, dpy_scale = 2;
 
@@ -127,7 +130,20 @@ static unsigned short *order(int win, int op, unsigned n)
         qerr = 1;
         return 0;
     }
-    if ((win != qwin && nq) || nq + n > QWORDS)
+    if (win != qwin && nq)
+        dpy_flush();
+    if (nq + n > qcap && qcap < qmax) { /* (D70 29: one change one batch: the queue grows, never past qmax) */
+        unsigned nc = qcap * 2 > qmax ? qmax : qcap * 2;
+        unsigned short *p = malloc(nc * 2);
+        if (p) {
+            memcpy(p, q, nq * 2);
+            if (q != q0)
+                free(q);
+            q = p;
+            qcap = nc;
+        }
+    }
+    if (nq + n > qcap)
         dpy_flush();
     qwin = win;
     unsigned short *o = &q[nq];
@@ -135,8 +151,38 @@ static unsigned short *order(int win, int op, unsigned n)
     nq += n;
     return o + 1;
 }
+/* D70 29: a change's batch may grow to bytes (2048-65536; the queue sent when full, as before, past it) */
+void dpy_batch(unsigned bytes)
+{
+    unsigned w = bytes / 2;
+    qmax = w < QWORDS ? QWORDS : w > QMAX ? QMAX : w;
+}
+/* D70 29: every clip of win's from now on within this rectangle (w <= 0: none): a part of a window drawn again with
+ * the program's own drawing, its clips kept inside it */
+void dpy_clip_base(int win, int x, int y, int w, int h)
+{
+    if (w <= 0 || h <= 0) {
+        if (bwin == win || win < 0) {
+            int b = bwin;
+            bwin = -1;
+            if (b >= 0)
+                dpy_clip(b, 0, 0, 0, 0);
+        }
+        return;
+    }
+    bwin = win;
+    bx0 = (short)x, by0 = (short)y, bx1 = (short)(x + w), by1 = (short)(y + h);
+    dpy_clip(win, 0, 0, 0, 0);
+}
 void dpy_clip(int win, int x, int y, int w, int h)
 {
+    if (win == bwin) {                  /* (within the base: none is the base, an empty one clips everything) */
+        int x0 = w <= 0 || h <= 0 || x < bx0 ? bx0 : x, y0 = w <= 0 || h <= 0 || y < by0 ? by0 : y;
+        int x1 = w <= 0 || h <= 0 || x + w > bx1 ? bx1 : x + w, y1 = w <= 0 || h <= 0 || y + h > by1 ? by1 : y + h;
+        if (x1 <= x0 || y1 <= y0)
+            x0 = y0 = -2, x1 = y1 = -1;
+        x = x0, y = y0, w = x1 - x0, h = y1 - y0;
+    }
     unsigned short *o = order(win, O_CLIP, 5);
     if (o) { o[0] = (unsigned short)x; o[1] = (unsigned short)y; o[2] = (unsigned short)w; o[3] = (unsigned short)h; }
 }

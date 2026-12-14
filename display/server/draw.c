@@ -35,6 +35,9 @@ u32 nblits, npix, nglyphs, ncopies;              /* DPY_STAT's counters: blits s
                                          * plane), glyphs drawn */
 u32 chip_used, chip_budget = 256u << 10;
 u32 nshows, tshows, twaits, nlate;
+#ifdef ZENITH
+u32 npush, npushr;                      /* (D70 29) pixels and rectangles pushed onto the card */
+#endif
 
 /* DESIGN D69 (docs/d69-checked-chips.md 6): with full memory protection the kernel's checked grab: no register page,
  * each blit a record handed to the kernel (CON_BLIT), queued and sent UBLIT_MAX at a time or at blit_idle, which every
@@ -1002,6 +1005,9 @@ void fb_pointer(int x, int y)
     dirty_clip(x, y, x + PTRSZ, y + PTRSZ);
 }
 void fb_all(void) { dirty_clip(0, 0, scr.w, scr.h); }
+#ifdef ZENITH
+void fb_ptr_damage(void) { dirty_clip(ptr_x, ptr_y, ptr_x + PTRSZ, ptr_y + PTRSZ); }    /* (D70 29) */
+#endif
 void clear_damage(void) { ndirty = 0; }   /* D63: the Pi's picture's size changed: rectangles of the old one go */
 void fb_ptr_show(void)
 {
@@ -1050,6 +1056,10 @@ void fb_show(void)
             if (b.y1 > y + band)
                 b.y1 = (s16)(y + band);
             SHOW(b);
+#ifdef ZENITH
+            npush += (u32)(b.x1 - b.x0) * (u32)(b.y1 - b.y0);  /* (D70 29: DPY_STAT's pixels onto the card) */
+            npushr += b.y0 == d[i].y0;
+#endif
 #ifdef ZT_PROFILE
             prof[5] += (u32)(b.x1 - b.x0) * (u32)(b.y1 - b.y0);
             prof[7]++;

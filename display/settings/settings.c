@@ -138,7 +138,8 @@ static int run_out(char *const *av, char *buf, int cap)
     sys_close(p[0]);
     return sys_wait(pid);               /* (its exit status itself, as sh's $?) */
 }
-static int dirty;                       /* (below: what to draw again) */
+static int dirty = 3;                   /* (below: everything drawn again: 1 the sidebar, 2 the content) */
+static struct zt_dmg dmg;               /* (D70 29) the parts to draw again: what changed, an expose's rectangles */
 static void draw(void);
 static char msg[120];                   /* the status line (the last action's outcome) */
 static u32 msg_t;
@@ -1077,7 +1078,6 @@ static void button(int id, int idx)
         if (!root()) { say("Only root sets the clock"); break; }
         char out[120], *av[] = { "/bin/sntp", 0 };
         say("Asking the time servers...");
-        dirty |= 2;
         draw();                         /* (said before the wait: sntp may take its 10 s) */
         int r = run_out(av, out, sizeof out);
         char *nl = strchr(out, '\n');
@@ -1407,11 +1407,12 @@ static void draw_row(int i)
     }
     }
 }
+static short cr[4];                     /* (D70 29) the rectangle being drawn: rows outside it are not sent */
 static void draw_content(void)
 {
     int u = U(), vh = view_h();
-    zt_fill(win, CX, 0, CW, H, C(ZC_WINDOW));
-    if (!query[0]) {                    /* the pane's heading */
+    zt_fill(win, CX, cr[1], CW, cr[3] - cr[1], C(ZC_WINDOW));
+    if (!query[0] && cr[1] < 3 * u - top + fh(ZF_HEAD) + fh(ZF_SMALL) + u) {   /* the pane's heading */
         int y = 3 * u - top;
         if (y + fh(ZF_HEAD) > 0) {
             text(ZF_HEAD, CX + 4 * u, y, C(ZC_TEXT), (int)C(ZC_WINDOW), panes[pane].name);
@@ -1419,7 +1420,8 @@ static void draw_content(void)
         }
     }
     for (int i = 0; i < nrows; i++)
-        draw_row(i);
+        if (rows[i].y - top < cr[3] && rows[i].y - top + rows[i].h > cr[1])
+            draw_row(i);
     if (ch_total > vh) {                /* the scroll bar */
         int th = vh * vh / ch_total, ty = top * (vh - th) / (ch_total - vh > 0 ? ch_total - vh : 1);
         zt_part(win, ZP_TRACK, W - SB, 0, SB, vh);
@@ -1434,14 +1436,105 @@ static void draw_content(void)
                     "Arrows move, Left and Right change, type to search, F1 the keys";
     text_fit(ZF_SMALL, CX + 4 * u, sy + u, CW - 8 * u, msg[0] ? C(ZC_TEXT) : C(ZC_DIM), (int)sbg, s);
 }
-static int dirty = 3;                   /* 1 the sidebar, 2 the content */
+/* ---- D70 29: only what changed drawn again, in one batch. The state each part is drawn from is kept as a number
+ * (a hash) after a drawing; before the next, the parts whose number differs are damaged: a key that moves the focus
+ * draws two rows, a change one, a hover two; a new pane, a scroll or a search draw the content whole ---- */
+static unsigned hstr(unsigned h, const char *t) { while (t && *t) h = h * 31 + (u8)*t++; return h; }
+static unsigned row_state(int i)
+{
+    struct row *r = &rows[i];
+    unsigned h = hstr(hstr((unsigned)r->kind * 7u + (unsigned)r->id * 131u + (unsigned)(u16)r->y * 65599u +
+                           (unsigned)r->h, r->label), r->text);
+    if (r->id)
+        h = h * 31u + (unsigned)getv(r->id) * 2654435761u + (unsigned)editable(r->id);
+    h = h * 31u + (i == focus && area == 2) + 2u * (i == hot_row) + 4u * (revert_at != 0);
+    if (r->kind == RK_FIELD) {
+        int cap;
+        char *b = field_of(r->id, &cap);
+        if (b)
+            h = hstr(h, b) * 31u + (ebuf == b ? (unsigned)ecur + 1u : 0u);
+    }
+    if (r->kind == RK_TEST) h = h * 31u + (unsigned)dc_state;
+    if (r->kind == RK_CLOCK) h = h * 31u + sys_time();
+    return h;
+}
+static unsigned side_state(int p)       /* p: a pane's row; NP: the search box */
+{
+    if (p == NP)
+        return hstr(1u + (area == 0), query);
+    return (p == pane && !query[0]) + 2u * (p == hot_pane) + 4u * (area == 1);
+}
+static unsigned rh_k[NROW], sh_k[NP + 1], st_k;
+static int k_n = -1, k_top, k_pane, k_side, k_tot;
+static unsigned k_q;
+static void side_rows(int *ry, int *rh, int *first)
+{
+    int u = U();
+    *ry = 2 * u + SBH + 2 * u;
+    *rh = zt_th.row > fh(ZF_UI) + 2 * u ? zt_th.row : fh(ZF_UI) + 2 * u;
+    int avail = (H - *ry) / *rh;
+    *first = pane >= avail ? pane - avail + 1 : 0;
+}
+static void changes(void)
+{
+    int u = U(), vh = view_h(), ry, rh, first;
+    side_rows(&ry, &rh, &first);
+    unsigned st = hstr(revert_at ? 7u : 3u, msg);
+    if (k_n != nrows || k_top != top || k_pane != pane || k_tot != ch_total || k_q != hstr(0, query))
+        dirty |= 2;                     /* (a new pane, a scroll, a search: the content whole) */
+    if (k_side != first)
+        dirty |= 1;
+    if (!(dirty & 2)) {
+        for (int i = 0; i < nrows; i++)
+            if (row_state(i) != rh_k[i]) {
+                int y = rows[i].y - top, h = rows[i].h;
+                if (y < 0) h += y, y = 0;
+                if (y + h > vh) h = vh - y;
+                zt_dmg_add(&dmg, CX, y, CW - SB, h);
+            }
+        if (st != st_k)
+            zt_dmg_add(&dmg, CX, vh, CW, H - vh);
+    }
+    if (!(dirty & 1)) {
+        if (side_state(NP) != sh_k[NP])
+            zt_dmg_add(&dmg, 0, 0, SW - 1, ry);
+        for (int p = first; p < NP && ry + rh <= H; p++, ry += rh)
+            if (side_state(p) != sh_k[p])
+                zt_dmg_add(&dmg, 0, ry, SW - 1, rh);
+    }
+    (void)u;
+}
+static void keep(void)
+{
+    int ry, rh, first;
+    side_rows(&ry, &rh, &first);
+    k_n = nrows, k_top = top, k_pane = pane, k_tot = ch_total, k_side = first, k_q = hstr(0, query);
+    for (int i = 0; i < nrows; i++)
+        rh_k[i] = row_state(i);
+    for (int p = 0; p <= NP; p++)
+        sh_k[p] = side_state(p);
+    st_k = hstr(revert_at ? 7u : 3u, msg);
+}
+static void paint(int x, int y, int w, int h)
+{
+    cr[0] = (short)x, cr[1] = (short)y, cr[2] = (short)(x + w), cr[3] = (short)(y + h);
+    if (x < SW)
+        draw_side();
+    if (x + w > CX)
+        draw_content();
+}
 static void draw(void)
 {
-    if (!dirty || win < 0)
+    if (win < 0)
         return;
-    if (dirty & 1) draw_side();
-    if (dirty & 2) draw_content();
+    changes();
+    if (dirty & 1) zt_dmg_add(&dmg, 0, 0, SW, H);
+    if (dirty & 2) zt_dmg_add(&dmg, CX, 0, CW, H);
     dirty = 0;
+    if (!dmg.n)
+        return;
+    zt_dmg_draw(win, &dmg, paint);
+    keep();
     dpy_flush();
 }
 static void show_focus(void)            /* the focused row scrolled into view */
@@ -1534,7 +1627,6 @@ static void pane_set(int p)
     rebuild();
     if (area == 2)                      /* (moving between panes from the settings: the first of the new pane's) */
         focus_step(1);
-    dirty = 3;
     if (verbose)
         dprintf(1, "zenith-settings: pane %s, %d rows\n", panes[p].name, nrows);
 }
@@ -1545,7 +1637,6 @@ static void search_changed(void)
     rebuild();
     for (int i = 0; i < nrows; i++)
         if (focusable(&rows[i])) { focus = i; break; }
-    dirty = 3;
     if (verbose)
         dprintf(1, "zenith-settings: search \"%s\": %d rows\n", query, nrows);
 }
@@ -1576,7 +1667,6 @@ static void activate(void)
         setv(r->id, getv(r->id) + 1 < nvals(r->id) ? getv(r->id) + 1 : 0);
         break;
     }
-    dirty = 3;
 }
 static void change(int d)
 {
@@ -1591,7 +1681,6 @@ static void change(int d)
             setv(r->id, v + d);
     } else if (r->kind == RK_TOGGLE)
         setv(r->id, d > 0);
-    dirty = 3;
 }
 static void act(int a)
 {
@@ -1625,7 +1714,8 @@ static void act(int a)
     case A_CANCEL:
         if (revert_at) { mode_keep(0); rebuild(); break; }
         if (query[0]) { query[0] = 0; area = 1; rebuild(); top = 0; break; }
-        if (area == 2) area = 1;
+        quit = 1;                       /* (nothing to cancel: the window closes, as the viewer's; the partner
+                                         * 2026-12-14. The key is the keys file's "cancel") */
         break;
     case A_SEARCH: area = 0; break;
     case A_PGUP: top -= view_h() * 3 / 4; if (top < 0) top = 0; break;
@@ -1636,7 +1726,6 @@ static void act(int a)
     case A_QUIT: quit = 1; break;
     case A_UNDO: undo(); break;
     }
-    dirty = 3;
 }
 static int prefix;
 static void field_key(const struct dpyev *e, int k)
@@ -1668,7 +1757,6 @@ static void field_key(const struct dpyev *e, int k)
             ecur += n;
         }
     }
-    dirty |= 2;
 }
 static void key(const struct dpyev *e)
 {
@@ -1757,7 +1845,7 @@ static void click(const struct dpyev *e)
     if (ebuf) ebuf = 0;
     int u = U();
     if (x < SW) {
-        if (y < 2 * u + SBH + u) { area = 0; dirty = 3; return; }
+        if (y < 2 * u + SBH + u) { area = 0; return; }
         int ry = 2 * u + SBH + 2 * u, rh = zt_th.row > fh(ZF_UI) + 2 * u ? zt_th.row : fh(ZF_UI) + 2 * u;
         int avail = (H - ry) / rh, first = pane >= avail ? pane - avail + 1 : 0;
         int p = y >= ry ? first + (y - ry) / rh : -1;
@@ -1790,7 +1878,6 @@ static void click(const struct dpyev *e)
             }
             break;
         }
-    dirty = 3;
 }
 static void motion(const struct dpyev *e)
 {
@@ -1804,20 +1891,20 @@ static void motion(const struct dpyev *e)
         for (int i = 0; i < nrows; i++)
             if (e->y + top >= rows[i].y && e->y + top < rows[i].y + rows[i].h && focusable(&rows[i]))
                 hr = i;
-    if (hp != hot_pane) { hot_pane = hp; dirty |= 1; }
-    if (hr != hot_row) { hot_row = hr; dirty |= 2; }
+    if (hp != hot_pane) { hot_pane = hp; }
+    if (hr != hot_row) { hot_row = hr; }
 }
 static int event(struct dpyev *e)
 {
     if ((int)e->win != win)
         return 0;                       /* (the keys window: the kit's) */
     switch (e->type) {
-    case EV_EXPOSE: dirty = 3; break;
+    case EV_EXPOSE: zt_dmg_add(&dmg, e->x, e->y, e->w, e->h); break;
     case EV_RESIZE: W = e->w; H = e->h; layout(); dirty = 3; break;
     case EV_KEY: key(e); break;
     case EV_BUTTON: click(e); break;
     case EV_MOTION: motion(e); break;
-    case EV_ENTER: if (!e->arg) { hot_pane = hot_row = -1; dirty = 3; } break;
+    case EV_ENTER: if (!e->arg) { hot_pane = hot_row = -1; } break;
     case EV_CLOSE: quit = 1; break;
     case EV_MENU: break;
     }
@@ -1921,14 +2008,11 @@ int main(int argc, char **argv)
             mode_keep(0);
             rebuild();
             dirty = 3;
-        } else if (revert_at)
-            dirty |= 2;
-        if (dc_state == 1 && sys_ticks() - dc_t > (u32)ms.dclick * 2) { dc_state = 0; dirty |= 2; }
-        if (pane == P_TIME && !query[0] && sys_time() != last_sec) {
-            last_sec = sys_time();
-            dirty |= 2;
         }
-        if (msg[0] && sys_ticks() - msg_t > 600) { msg[0] = 0; dirty |= 2; }
+        if (dc_state == 1 && sys_ticks() - dc_t > (u32)ms.dclick * 2) { dc_state = 0; }
+        if (pane == P_TIME && !query[0] && sys_time() != last_sec)
+            last_sec = sys_time();      /* (the clock's row: its state changed, drawn by itself) */
+        if (msg[0] && sys_ticks() - msg_t > 600) { msg[0] = 0; }
         while (sys_waitnb(-1) >= 0)
             ;
         draw();

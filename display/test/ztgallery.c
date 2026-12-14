@@ -521,12 +521,12 @@ static int theme_set(const char *name)
 static u32 us_of(u32 t) { return t / 709u * 1000u + t % 709u * 1000u / 709u; }
 static void stat_say(const char *what, int n, u32 t)
 {
-    u32 st[6];
+    u32 st[17];
     memset(st, 0, sizeof st);
-    dpy_call(DPY_STAT, (unsigned)st, 1, 0, 0);
+    dpy_call(DPY_STAT, (unsigned)st, 1 | 8, 0, 0);     /* (D70 29: bit 3, the pixels pushed onto the card) */
     u32 us = us_of(t);
     say("ztgallery: bench %s: %d in %u us, %u us each (an emulator's figure); pixels %u, glyphs %u, batches %u, "
-        "paints %u\n", what, n, us, us / (u32)(n ? n : 1), st[1], st[2], st[3], st[4]);
+        "paints %u, pushed %u in %u\n", what, n, us, us / (u32)(n ? n : 1), st[1], st[2], st[3], st[4], st[15], st[16]);
 #ifdef ZT_PROFILE
     zt_prof();
 #endif

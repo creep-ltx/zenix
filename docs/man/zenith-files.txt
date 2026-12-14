@@ -63,7 +63,8 @@ DESCRIPTION
     F2 rename; Ctrl-K a new folder; Ctrl-N a new window; Ctrl-F the
     filter; Ctrl-L icons or list; F9 hidden files; F5 read again; Ctrl-O
     home; Tab the places; Ctrl-R restore from the trash; F1 or Help the
-    keys; Esc cancels; Ctrl-W or Ctrl-Q closes.
+    keys; Esc cancels (an operation, the filter, the selection) and,
+    with nothing to cancel, closes; Ctrl-W or Ctrl-Q closes.
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)

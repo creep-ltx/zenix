@@ -795,7 +795,7 @@ What the owner's `wasabi` does on Zenix now, beside AmigaOS's daemon (the client
 | mouse wheel | the raw keys 0x7A/0x7B reach the focused program; Zenix's programs do not scroll by them yet |
 | key type / press | type through the keymap in effect on the desktop (the console's tty in text); press as raw keys |
 | input (batches) | keys, characters and the mouse, timed; a modifier held by its key events is the click's qualifier |
-| ui list/menus/click/set/menu/front | Zenith's kit (buttons, check boxes, radio buttons, fields, lists and grids with their rows, sliders, tabs) and Zenith's panel; every program's menus and the Zenith menu by name; front as a click |
+| ui list/menus/click/set/menu/front | Zenith's kit (buttons, check boxes, radio buttons, fields, lists and grids with their rows, sliders, tabs), Zenith's panel and every Zenith frame's gadgets (close, minimize, maximize, the title bar, the size corner: `RM_GADGETS`, docs/d70-zenith.md 29); every program's menus and the Zenith menu by name; front as a click |
 | encryption (keys init/amiga) | TLS 1.3 with the same keys (`/etc/wasabid/`), optional, plain on 127/8 or with `plain yes` |
 | clip, view (live), arexx, rexx, update | **not on Zenix** (Zenith's clipboard and a live view are later items; no ARexx; zpkg updates Zenix) |
 

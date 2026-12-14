@@ -281,6 +281,7 @@ int wsb_os_dpy_pointer(int x, int y, uint32_t bits);
 int wsb_os_dpy_front(int id);
 int wsb_os_dpy_uiask(int id);                      /* -EOPNOTSUPP: a window without WF_UI */
 int wsb_os_dpy_uiget(int id, char *buf, int cap);  /* -> bytes, -EAGAIN: no answer yet */
+int wsb_os_dpy_gadgets(int id, char *buf, int cap);    /* (D70 29) a frame's gadgets as WS_UI lines -> bytes, 0 none */
 /* n random bytes (the kernel's pool, without waiting) -> 0, or < 0 (not ready: no TLS session then) */
 int wsb_os_random(uint8_t *b, uint32_t n);
 #define WSB_TLSDIR "/etc/wasabid"                  /* the encryption's keys (D24 parity): amiga.crt, amiga.key, ca.crt */

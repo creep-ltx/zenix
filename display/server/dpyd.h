@@ -57,6 +57,7 @@ void fb_ptr_show(void);         /* D61: only the pointer's old and new place ont
 extern void (*fb_band_hook)(void);      /* D61: called between fb_show's bands of 32 lines */
 #endif
 #ifdef ZENITH                   /* D70 (docs/d70-zenith.md 4.3): Zenith's build, a card of 15-32 bits drawn in RGB */
+void fb_ptr_damage(void);       /* (D70 29) only the pointer's place to be shown again */
 #define NCL_MAX 16              /* displayd.c's NCL: the font table holds a 16-bit mask of clients */
 #define TF_PERCL 8              /* fonts of the table one client may hold */
 struct dpmix;                   /* deep.h's (draw.c, font.c and displayd.c include it; win.c has a dpx of its own) */
@@ -106,6 +107,9 @@ extern int frame_l;            /* a frame's lines: 312 PAL, 262 NTSC */
 extern u32 chip_used, chip_budget;      /* the kept copies' chip RAM (D38 6.2: 256 KB, then simple refresh) */
 extern u32 nblits, npix, nglyphs, ncopies;  /* DPY_STAT's counters (draw.c) */
 extern u32 ndraws, npaints;             /* DPY_DRAW batches (displayd.c), damage painted (win.c) */
+#ifdef ZENITH
+extern u32 npush, npushr;               /* (D70 29) DPY_STAT a[1] bit 3: pixels and rectangles pushed onto the card */
+#endif
 extern u32 nmoves, tmoves;              /* DPY_STAT's drag counters: a whole window's moves, their E-clock ticks (win.c) */
 extern u32 nshows, tshows, twaits, nlate;   /* shows onto the screen on view, their ticks, the ticks waited for the
                                          * beam, shows that missed the beam's rule (draw.c) */
@@ -213,6 +217,7 @@ void win_style2(const struct dpystyle2 *s);     /* 0: DPY_WM_STYLE's frames agai
 void win_gadget(int slot, int g, int st);       /* gadget g (0-2) of slot shown in state st (0, 1 hover, 2 pressed);
                                                  * slot -1: none */
 int win_gadget_at(int slot, int x, int y);
+int win_gadgets_ui(int slot, char *t, int cap);     /* (D70 29) RM_GADGETS' lines */
 void hover_again(void);
 #ifdef ZT_PROFILE
 extern u32 prof[9];                     /* E-clock ticks: shows, overlays blended, paints, frames, requests

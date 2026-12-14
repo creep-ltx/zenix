@@ -69,6 +69,23 @@ if sys.argv[1] == "--pi":                  # the pretend Pi: the HDMI's own size
     check("zenith-settings: size %s x %s, " % (w, h) in log and ", sharpest" in log,
           "pi %s: the Display pane marks the HDMI's own size the sharpest" % sz)
     sys.exit(1 if fails else 0)
+if sys.argv[1] == "--flicker":             # D70 29: one change pushes what changed, never the whole window
+    import re
+    log = open(sys.argv[2], errors="replace").read()
+    m = re.search(r"zenith-settings: window \d+ at -?\d+,-?\d+ inside (\d+)x(\d+)", log)
+    area = int(m.group(1)) * int(m.group(2)) if m else 0
+    got = {k: (int(p), int(n), int(b)) for k, b, p, n in
+           re.findall(r"ztgallery: bench (\w+): .*?batches (\d+), paints \d+, pushed (\d+) in (\d+)", log)}
+    check(area > 0 and "away" in got, "the settings window (%d pixels inside) and the counts were said" % area)
+    for k in ("focus", "down", "down2", "change", "back", "hover1", "hover2", "away"):
+        if k not in got:
+            check(False, "%s: no count" % k)
+            continue
+        px, rects, batches = got[k]
+        print("  %-7s pushed %7d pixels in %3d rectangles, %3d batches (%.1f%% of the window)" %
+              (k, px, rects, batches, 100.0 * px / area if area else 0))
+        check(px < area // 4, "%s: less than a quarter of the window pushed (%d of %d)" % (k, px, area))
+    sys.exit(1 if fails else 0)
 out, serial = sys.argv[1], sys.argv[2]
 log = open(serial, errors="replace").read()
 s1 = text("settings-s1.txt")

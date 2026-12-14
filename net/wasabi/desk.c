@@ -544,6 +544,15 @@ static void ui_end(struct conn *c)
         w_line(&b, w);
         if (u->ans[i])
             g_lines(&b, w, u->ans[i], u->nans[i]);
+        if (w->state & WSB_WST_SHOWN) {         /* D70 29: the frame's gadgets (close, minimize, maximize) */
+            int k = wsb_os_dpy_gadgets(w->id, mb, 4096);
+            if (k > 0) {
+                struct wsb_win fw = *w;
+                fw.ix = fw.fx, fw.iy = fw.fy;   /* (their boxes are from the frame's top left) */
+                mb[k] = 0;
+                g_lines(&b, &fw, mb, k);
+            }
+        }
         int m = wsb_os_dpy_menus(w->id, mb, 4096);
         if (m > 0) {
             mb[m] = 0;

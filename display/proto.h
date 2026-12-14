@@ -53,7 +53,9 @@
                              * E-clock ticks, shows of the drawn screen onto the one on view (a whole drag draws off
                              * the screen), their ticks, the ticks waited for the beam, shows that missed its rule;
                              * a[1] 4 (D61): u32[15], three more: a card's pointer shows, their 100 Hz ticks from the
-                             * kernel's record to the card, the most */
+                             * kernel's record to the card, the most; a[1] 8 (D70 29, displayd-zenith only; the
+                             * base build writes 15 at most): u32[17], two more: pixels pushed onto the card, the
+                             * rectangles they came in */
 #define DPY_MODE        15  /* a[0] the screen's mode (DPYM_*; DPYM_ASK: none changed) -> the mode now, or -EBUSY (a
                              * drag under way, the console not shown), -ENOMEM (no chip RAM for it: unchanged). Every
                              * client gets EV_SCREEN; windows are kept on the screen and drawn again (D38 "Screen
@@ -346,6 +348,12 @@ struct dpyclip {
                              * -EOPNOTSUPP (not WF_UI) */
 #define RM_UIGET        9   /* a[1] the id, a[2] a buffer, a[3] its size -> the bytes of the answer to the last RM_UIASK
                              * (WS_UI's text, at most the size) and the answer dropped; -EAGAIN (none yet), -ENOENT */
+#define RM_GADGETS      10  /* (D70 29, displayd-zenith only; the base build -EINVAL) a[1] a window's id, a[2] a buffer,
+                             * a[3] its size -> the bytes of its frame's gadgets as WS_UI's lines ("KIND X Y W H - ID
+                             * NAME", X and Y from the frame's top left: close 1 "close", button 2 "minimize", zoom 3
+                             * "maximize", drag 4 "title" (the title bar), size 5 "size" (the resize corner); KIND as an
+                             * AmigaOS window's system gadgets in Wasabi), 0 none (no frame of the server's, a classic
+                             * frame), -ENOENT, -EFAULT */
 struct dpyrinfo {
     unsigned short size;     /* in: DPYRINFO_FIRST or more */
     unsigned short flags;    /* RMI_* */

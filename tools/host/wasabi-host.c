@@ -686,6 +686,16 @@ int wsb_os_dpy_uiget(int id, char *buf, int cap)
     memcpy(buf, t, (size_t)n);
     return n;
 }
+int wsb_os_dpy_gadgets(int id, char *buf, int cap)    /* (D70 29) window 2's frame has a close gadget */
+{
+    static const char g2[] = "close\t40\t1\t8\t4\t-\t1\tclose\t\n";
+    if (!desk()) return -ENOENT;
+    if (id != 2) return 0;
+    int n = (int)strlen(g2);
+    if (n > cap) n = cap;
+    memcpy(buf, g2, (size_t)n);
+    return n;
+}
 #include <sys/random.h>
 int wsb_os_random(uint8_t *b, uint32_t n) { return getrandom(b, n, 0) == (ssize_t)n ? 0 : -EAGAIN; }
 int wsb_os_keymap(uint8_t map[4][64])

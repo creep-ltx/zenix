@@ -419,15 +419,22 @@ static void draw_stat(void)
             zt_part(win, ZP_PFILL, px, py, f, ph);
     }
 }
+static struct zt_dmg xd;                /* (D70 29) exposed rectangles: drawn there only */
+static void draw_parts(int d)
+{
+    if (d & DR_BAR) draw_bar();
+    if (d & DR_SIDE) draw_side();
+    if (d & DR_VIEW) draw_view();
+    if (d & (DR_STATUS | DR_VIEW)) draw_stat();
+}
+static void draw_exposed(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; draw_parts(DR_ALL); }
 static void draw_dirty(void)
 {
-    if (!dirty || win < 0)
+    if ((!dirty && !xd.n) || win < 0)
         return;
-    if (dirty & DR_BAR) draw_bar();
-    if (dirty & DR_SIDE) draw_side();
-    if (dirty & DR_VIEW) draw_view();
-    if (dirty & (DR_STATUS | DR_VIEW)) draw_stat();
+    draw_parts(dirty);
     dirty = 0;
+    zt_dmg_draw(win, &xd, draw_exposed);
     dpy_flush();
 }
 
@@ -1267,6 +1274,7 @@ static void act(int a)
         if (op_busy()) op_cancel();
         else if (filter[0] || filter_on) { filter[0] = 0; filter_on = 0; filter_changed(); }
         else if (sel_count()) { sel_clear(); dirty |= DR_VIEW; }
+        else quit = 1;                  /* (nothing to cancel: the window closes, as every Zenith program's, D70 29) */
         break;
     case A_CLOSE: quit = 1; break;
     }
@@ -1388,7 +1396,11 @@ static void click(const struct dpyev *e)
         }
         return;
     }
-    int i = L.vis[k], o = cur;
+    int i = L.vis[k], o = cur, was = -1, nsel = sel_count();
+    if (nsel == 1)                      /* (D70 29: one selected before: its cell, the cursor's and the new one) */
+        for (int q = 0; q < L.nvis && was < 0; q++)
+            if (L.e[L.vis[q]].fl & F_SEL)
+                was = q;
     if (e->qual & (GQ_LSHIFT | GQ_RSHIFT))
         L.e[i].fl ^= F_SEL;             /* Shift: one more (or one less), as Workbench */
     else if (!(L.e[i].fl & F_SEL)) {
@@ -1408,8 +1420,13 @@ static void click(const struct dpyev *e)
         dirty |= DR_VIEW;
         return;
     }
-    (void)o;
-    dirty |= DR_VIEW;
+    if (nsel <= 1 && sel_count() <= 1) {
+        draw_cell(was);
+        draw_cell(o);
+        draw_cell(k);
+        dirty |= DR_STATUS;
+    } else
+        dirty |= DR_VIEW;
 }
 static void motion(const struct dpyev *e)
 {
@@ -1471,7 +1488,7 @@ static int event(struct dpyev *e)
     if (e->win != (unsigned)win || win < 0)
         return 0;                       /* (a dialog's: the kit's) */
     switch (e->type) {
-    case EV_EXPOSE: dirty = DR_ALL; break;
+    case EV_EXPOSE: zt_dmg_add(&xd, e->x, e->y, e->w, e->h); break;
     case EV_RESIZE: W = e->w; H = e->h; layout(); show_cur(); dirty = DR_ALL; break;
     case EV_FOCUS:
         active = e->arg;

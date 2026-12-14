@@ -331,6 +331,7 @@ int wsb_os_dpy_pointer(int x, int y, uint32_t b) { (void)x; (void)y; (void)b; re
 int wsb_os_dpy_front(int id) { (void)id; return -ENOENT; }
 int wsb_os_dpy_uiask(int id) { (void)id; return -ENOENT; }
 int wsb_os_dpy_uiget(int id, char *b, int cap) { (void)id; (void)b; (void)cap; return -ENOENT; }
+int wsb_os_dpy_gadgets(int id, char *b, int cap) { (void)id; (void)b; (void)cap; return 0; }
 int wsb_os_random(uint8_t *b, uint32_t n) { memset(b, 7, n); return 0; }
 int wsb_os_keymap(uint8_t map[4][64]) { memset(map, 'a', 4 * 64); return 0; }
 

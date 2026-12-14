@@ -810,6 +810,7 @@ def t_desk(d):
             "G\t0x00000002\t4\t35\t38\t4\trow\ts\t5\t-\tsecond\t1",
             "G\t0x00000002\t0\t0\t0\t0\trow\t-\t6\t-\tthird\t2",
             "G\t0x00000002\t2\t10\t1\t1\tlabel\t-\t7\t-\tcut?\t?",
+            "G\t0x00000002\t40\t1\t8\t4\tclose\t-\t1\t-\tclose\t",
             "M\t63488\t-\tO\tProject/Open", "M\t63520\tb\t-\tProject/-", "M\t63552\tc\t-\tProject/Wrap",
             "M\t63584\t-\tQ\tProject/Quit", "M\t63489\td\t-\tEdit/Cut", "M\t33\t-\t-\tEdit/Style/Bold",
             "M\t2081\tcx\t-\tEdit/Style/Plain",
@@ -1060,6 +1061,10 @@ def t_real(d):
     ptr = logged(".ptr").split("\n")[:-1]
     check(r.returncode == 0 and ptr[:3] == ["26 24 10000", "-32768 0 4000", "-32768 0 0"],
           "the real client: ui click at the button's middle (%r %r)" % (r.stderr[-300:], ptr))
+    r = real("ui", "click", "close", "--window", "mo one")    # (D70 29: the frame's gadgets are named buttons)
+    ptr = logged(".ptr").split("\n")[:-1]
+    check(r.returncode == 0 and "54 11 10000" in ptr,
+          "the real client: ui click close --window, the frame's close gadget (%r %r)" % (r.stderr[-300:], ptr))
     r = real("key", "type", "ab")
     keys = logged(".keys").split()
     check(r.returncode == 0 and keys[-4:] == ["20", "a0", "35", "b5"], "the real client: key type (%r)" % keys)

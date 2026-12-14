@@ -2415,3 +2415,79 @@ Kept: the settings program waits for screenprefs, keymap and sntp (each short; s
 Stage 12: 2026-12-14, verified (FS-UAE: zsettings-test's files, pixels and the kernel's answers; zterm-test, zenith-test
 and the other desktop tests' pixel models; PC: deep-host-test's runs against a model); emulator timings labelled;
 nothing on real hardware.
+
+## 29. No flicker: damage only, one batch a change (2026-12-14, branch `d70-stage13`)
+
+The partner, on the PiStorm at 1600 x 1200 x 32: "zenith-settings flickers: changing one item redraws the whole window
+or many items". 8.5 had promised "a widget draws only itself into one DPY_DRAW batch per change ... never seen half
+drawn". Measured first (`ZS_PART=flicker tools/zsettings-test.sh`; the server's new count of the pixels pushed onto the
+card; the Mouse pane at 800 x 600, the window 680 x 460 = 312,800 pixels; FS-UAE's A1200 with a pretend card, but the
+*amount* of work is the same on hardware), three causes:
+
+1. **A change was several batches.** libdisplay's order queue is 2 KB and sent when full; displayd pushes what changed
+   at the end of each pass of its loop, so a big change (a background fill, then rows of text) could be pushed half
+   drawn: a frame of background between two batches is the flicker an eye sees.
+2. **zenith-settings drew everything on every key, click and hover** (`dirty = 3`: the sidebar and the content), and the
+   kit joined EV_EXPOSE's rectangles into one box.
+3. **A pointer's new picture pushed the whole screen.** displayd-zenith's `set_palette` (called by `mouse_image`, at every
+   change of the pointer's shape: a frame's edge, a busy pointer) ended in `fb_all()`: 480,000 pixels at 800 x 600, 1.9
+   million (7.7 MB) at 1600 x 1200, on a hover.
+
+**The fix (design, kept within 8.5; no new protocol for drawing):**
+- **One change, one batch:** `dpy_batch(bytes)` lets a program's queue grow (malloc, doubling) up to DPY_DRAW's 64 KB
+  before it is sent; libzt asks for 64 KB at `zt_open`, so every Zenith program's change reaches the server whole and is
+  applied before its push. Classic programs keep 2 KB (nothing changes for them, nor for the stock A1200).
+- **Damage as rectangles:** `struct zt_dmg` (libzt: up to 8 rectangles, two joined only when their box draws no more than
+  both) and `zt_dmg_draw(win, dmg, fn)`: each rectangle drawn with the window's clips kept inside it
+  (`dpy_clip_base`, libdisplay: a program's own `dpy_clip` calls are intersected with it, "none" means the base), so a
+  part drawn again touches, and pushes, nothing else. The kit's windows keep their EV_EXPOSE damage this way;
+  `zt_draw_part` draws a list's row or a grid's cell alone; a list's or a grid's choice and hover draw the two rows
+  involved (the whole list only when it scrolled); a widget's damage includes the theme's largest part outset (focus
+  rings).
+- **zenith-settings draws what changed:** the state each row, each pane of the sidebar, the search box and the status
+  line are drawn from is kept as a number (a hash: the row's place, label, text, value, focus, hover, the field's text
+  and cursor, the clock's second) after each drawing; before the next, the parts whose number changed are damaged. A
+  new pane, a scroll or a search draw the content whole (as they should).
+- zenith-files: a click that selects one entry draws three cells (the old selection, the cursor, the new), as the keys
+  already did; exposes in zenith-files and zenith-view are drawn through `zt_dmg` (clipped); the panel's expose is
+  clipped to its rectangle. zenith-term already drew by cells.
+- **displayd-zenith:** when a pointer's picture changes and the pens did not, only the pointer's place is pushed.
+
+**Measured (emulator figures; pixels pushed onto the card for one action, the Mouse pane, the window 312,800 pixels):**
+
+| action | before | after |
+|---|---|---|
+| the focus onto the first row (Right) | 312,800 (the window) | 56,080 (the pane's row, the setting's row) |
+| the focus one row down | 312,800 | 32,000 |
+| one choice changed (Buttons) | 792,800 (the window and the whole screen) | 16,144 |
+| the pointer over a row (hover) | 768,600 (the screen and more) | 21,544 |
+| the pointer over the next row | 739,952 | 40,656 |
+| batches a change | 1-2 | 1 |
+
+At 1600 x 1200 every "before" figure is about four times larger, which is what the partner saw. The test
+(`zsettings-test.sh`'s part `flicker`, in its default run) fails when one change pushes a quarter of the window or more.
+
+**Two more from the partner's PiStorm (release 2026121412):**
+- **Esc closes zenith-settings** when there is nothing to cancel (a search, a field being edited, the display's revert
+  come first), as zenith-view already did; zenith-files the same (an operation, the filter, the selection first). The
+  key is the keys files' `cancel` (configurable).
+- **`wasabi ui list/click` sees a Zenith frame's gadgets:** displayd-zenith draws the frames, so it answers a new
+  `DPY_REMOTE` op `RM_GADGETS` with `WS_UI` lines (close, minimize, maximize, the title bar, the size corner, with the
+  kinds an AmigaOS window's system gadgets have in Wasabi: `close`, `button`, `zoom`, `drag`, `size`), and wasabid adds
+  them as G lines to every shown window, so `wasabi ui click close --window Settings` works for any Zenith window,
+  also one without `WF_UI`. Tested by tools/host/wasabi-test.sh (the pretend desktop and the owner's real client).
+
+**Claimed and frozen** (docs/claims.md, docs/frozen-interfaces.md "D70 29"): `DPY_STAT`'s a[1] bit 3 (17 counters: pixels
+and rectangles pushed), `RM_GADGETS` 10, and the keys files' new names (`<S-F1>`..`<S-F10>`, `<M-Up>`.. Alt with the
+arrows, `<C-S-Up>`.., `<S-Tab>`: the editor's, any program may use them). displayd (the base build) is byte for byte
+main's (`cmp`).
+
+**Sizes (68k, bytes):** displayd-zenith 163,632 -> 165,340 (+1,708: the counters, the pointer-only push, RM_GADGETS);
+zenith-settings 92,948 -> 97,592 (+4,644: the state numbers, the damage); zenith-files +3,208, zenith-view +3,112,
+zenith-term +2,672, zenith +2,756 (libzt's damage rectangles, part drawing, libdisplay's batch and base clip, the
+keys' names). Memory: a Zenith program's order queue grows to at most 64 KB while a change is drawn (kept for the
+next).
+
+**What is left:** the kit's widgets are still drawn whole inside their damage (a long list's text is sent and clipped,
+not skipped); zenith-files' multi-selection and scrolling draw its view whole; real hardware (the partner's PiStorm) is
+the test of the eye.

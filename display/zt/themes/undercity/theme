@@ -62,6 +62,20 @@ term-cursor #1FB8A6
 term-select #1D3B3A
 term-font go-mono 14
 
+# the editor (zenith-edit, docs/d70-zenith.md 30): syntax colours on the field colour, the current line,
+# the line numbers
+syntax-keyword #1FB8A6
+syntax-type #6CB6FF
+syntax-comment #5E6670
+syntax-string #8BC48A
+syntax-number #D29922
+syntax-preproc #E5484D
+syntax-special #C792EA
+syntax-add #3FB950
+syntax-delete #E5484D
+editor-line #161A20
+editor-gutter #4A525C
+
 pointer-hot 2 2
 wallpaper tile wallpaper.png
 wallpaper-art art.png

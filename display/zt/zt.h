@@ -78,7 +78,13 @@ struct zt_theme {
     struct { char name[24]; unsigned char size; } tfont;
     unsigned acc0;                      /* D70 stage 12: the theme's own accent (col's may be the user's) */
     unsigned char noshadow;             /* the user's "shadows no" */
+    /* D70 stage 13: the editor's colours (syntax-NAME, editor-line, editor-gutter; a theme without them: made from its
+     * field, text and accent colours) */
+    unsigned syn[11];
 };
+enum { ZS_KEYWORD, ZS_TYPE, ZS_COMMENT, ZS_STRING, ZS_NUMBER, ZS_PREPROC, ZS_SPECIAL, ZS_ADD, ZS_DELETE, ZS_LINE,
+       ZS_GUTTER, ZS_N };
+extern const char *const zt_synname[ZS_N];
 /* the theme NAME (0: the user's setting, else "daylight") at the scale q, from ~/.config/zenith/themes/NAME/ or
  * /usr/share/themes/NAME/: its settings and its parts' sizes (no ids yet) -> 0, -errno (t holds the built-in
  * colours of Daylight then: the kit still runs) */
@@ -190,6 +196,21 @@ void zt_settext(struct zt_w *w, const char *text);
 void zt_setcount(struct zt_w *w, int count);   /* a list's rows */
 void zt_enable(struct zt_w *w, int on);
 void zt_draw(struct zt_w *w);           /* drawn again (in this pass's batch) */
+/* D70 29: only the part x, y, w x h (inside-relative) of w drawn again: a list's row, a grid's cell (the rest of the
+ * widget untouched on the screen) */
+void zt_draw_part(struct zt_w *w, int x, int y, int ww, int hh);
+void zt_damage(struct zt_win *z, int x, int y, int w, int h);  /* (D70 29) a part of a kit window drawn again this pass */
+
+/* ---- damage (D70 29, docs/d70-zenith.md 29): what to draw again, as a few rectangles, for the kit's windows and a
+ * program's own (the settings' rows, the viewer, the panel) ---- */
+#define ZT_NDMG 8
+struct zt_dmg {
+    unsigned char n;
+    short r[ZT_NDMG][4];                /* x0, y0, x1, y1: apart, joined only where that draws little more */
+};
+void zt_dmg_add(struct zt_dmg *d, int x, int y, int w, int h);
+/* each rectangle: win's clips kept inside it (dpy_clip_base), fn(x, y, w, h) draws what lies there; d emptied after */
+void zt_dmg_draw(int win, struct zt_dmg *d, void (*fn)(int x, int y, int w, int h));
 
 /* ---- windows ---- */
 struct zt_win {
@@ -197,8 +218,8 @@ struct zt_win {
     short w, h;                         /* the inside */
     struct zt_w *root, *focus, *hot, *press;
     const char *title;
-    unsigned char active, dirty, kind, gone;   /* gone: closed, freed after this pass's events */
-    short dx0, dy0, dx1, dy1;            /* what to draw again (EV_EXPOSE's rectangles together) */
+    unsigned char active, dirty, kind, gone;   /* gone: closed, freed after this pass's events; dirty: dmg has some */
+    struct zt_dmg dmg;                  /* (D70 29) what to draw again: EV_EXPOSE's rectangles */
     void (*close)(struct zt_win *w);    /* the close gadget (0: zt_quit) */
     void (*menu)(struct zt_win *w, int menu, int item);
     void (*key)(struct zt_win *w, int code);        /* a key no widget took */

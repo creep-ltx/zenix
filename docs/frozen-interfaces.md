@@ -883,6 +883,16 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   #RRGGBB|picture PATH [fill|fit|centre|tile]`, `font-ui NAME SIZE` and `font-mono NAME SIZE` (the theme's fonts
   replaced), `shadows yes|no`, `start COMMAND...` (programs the session starts, at most 8), and `zenith-settings`'
   keys file (`~/.config/zenith-settings/keys`).
+- **D70 29 (no flicker in Zenith's programs, branch d70-stage13, 2026-12-14; docs/d70-zenith.md 29):** answered only
+  by displayd-zenith (the base build is byte for byte as before): `DPY_STAT`'s a[1] bit 3 (a[0] 17 counters, the two
+  new ones after D61's 15: pixels pushed onto the card, the rectangles they came in; reset by bit 0 as the others);
+  `DPY_REMOTE`'s op `RM_GADGETS` 10 (root, as the other ops: a[1] a window's id, a[2] a buffer, a[3] its size -> the
+  bytes of `WS_UI`-format lines for the frame's gadgets, `KIND X Y W H - ID NAME` with X and Y from the frame's top
+  left: `close` 1 `close`, `button` 2 `minimize`, `zoom` 3 `maximize`, `drag` 4 `title`, `size` 5 `size` (the kinds an
+  AmigaOS window's system gadgets have in Wasabi); 0 none, -ENOENT, -EFAULT; an older or the base server -EINVAL).
+  The keys files (display/keys.h, every desktop program's `~/.config/NAME/keys`) grow by the names `<S-F1>`..`<S-F10>`,
+  `<M-Up>` `<M-Down>` `<M-Left>` `<M-Right>` (Alt), `<C-S-Up>` `<C-S-Down>` `<C-S-Left>` `<C-S-Right>`, `<S-Tab>`.
+  libdisplay's `dpy_batch` and `dpy_clip_base` are the program's side only (no protocol change).
 - **D24 parity (wasabid on the desktop, branch wasabid-parity, 2026-12-14; docs/d24-remote.md "Parity with the
   AmigaOS Wasabi"):** the display protocol's `DPY_REMOTE` 51, answered by every server build to a root caller without a
   hello (-EPERM to others; an older server -ENOTCONN), a[0] the op: `RM_INFO` 1 (a[1] a `struct dpyrinfo`, 32 bytes,

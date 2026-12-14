@@ -61,6 +61,20 @@ term-cursor #E8892A
 term-select #4A6FA5
 term-font topaz 8
 
+# the editor (zenith-edit, docs/d70-zenith.md 30): syntax colours on the field colour, the current line,
+# the line numbers
+syntax-keyword #1C3F80
+syntax-type #5A2A8A
+syntax-comment #4E525A
+syntax-string #1E6B2E
+syntax-number #8A3A00
+syntax-preproc #A0281E
+syntax-special #00607A
+syntax-add #1E6B2E
+syntax-delete #A0281E
+editor-line #D6D9DE
+editor-gutter #4A4E56
+
 pointer-hot 2 2
 wallpaper gradient #1C3264 #3F62A0 #5B80BC
 wallpaper-art art.png

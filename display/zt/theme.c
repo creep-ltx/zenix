@@ -15,6 +15,8 @@ static u32 tprof[6];
 #define TP(k, x) x
 #endif
 
+const char *const zt_synname[ZS_N] = { "keyword", "type", "comment", "string", "number", "preproc", "special", "add",
+                                       "delete", "line", "gutter" };
 const char *const zt_partname[ZP_N] = {
     "frame-active", "frame-inactive", "shadow-active", "shadow-inactive",
     "gad-close-n", "gad-close-h", "gad-close-p", "gad-min-n", "gad-min-h", "gad-min-p", "gad-zoom-n", "gad-zoom-h",
@@ -318,6 +320,7 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
     u16 sz[ZP_N][4];                    /* "size NAME W H [W2 H2]": the parts' sizes without opening each picture */
     int group = 0;                      /* a group colour given (else the window's) */
     int tpal = 0;                       /* a term-palette given (else the VGA's) */
+    unsigned synset = 0;                /* (stage 13) the editor's colours given */
     t->tfont.name[0] = 0;
     t->tcursor = t->tselect = 0xFFFFFFFFu;
     memset(ins, 0, sizeof ins);
@@ -355,6 +358,10 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
         else if (!strcmp(w[0], "term-palette") && c == 17) {
             for (int i = 0; i < 16; i++) hexcol(w[1 + i], &t->term[i]);
             tpal = 1;
+        } else if (!strncmp(w[0], "syntax-", 7) || !strncmp(w[0], "editor-", 7)) {
+            for (int i = 0; i < ZS_N; i++)
+                if (!strcmp(w[0] + 7, zt_synname[i]) && hexcol(w[1], &t->syn[i]) == 0)
+                    synset |= 1u << i;
         } else if (!strcmp(w[0], "term-cursor")) hexcol(w[1], &t->tcursor);
         else if (!strcmp(w[0], "term-select")) hexcol(w[1], &t->tselect);
         else if (!strcmp(w[0], "term-font") && c == 3 && strlen(w[1]) < sizeof t->tfont.name && atoi(w[2]) > 0 &&
@@ -433,6 +440,12 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
                                           0x555555, 0xFF5555, 0x55FF55, 0xFFFF55, 0x5555FF, 0xFF55FF, 0x55FFFF, 0xFFFFFF };
         memcpy(t->term, vga, sizeof vga);
     }
+    for (int i = 0; i < ZS_N; i++)      /* (stage 13: a theme without the editor's colours: from its own) */
+        if (!(synset >> i & 1)) {
+            static const unsigned char from[ZS_N] = { ZC_ACCENT, ZC_ACCENT, ZC_DIM, ZC_OK, ZC_WARN, ZC_DANGER,
+                                                       ZC_ACCENT, ZC_OK, ZC_DANGER, ZC_SELECT, ZC_DIM };
+            t->syn[i] = t->col[from[i]];
+        }
     t->acc0 = t->col[ZC_ACCENT];        /* D70 stage 12: the user's accent and fonts over the theme's */
     {
         struct zt_prefs p;

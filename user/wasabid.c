@@ -458,6 +458,7 @@ int wsb_os_dpy_pointer(int x, int y, uint32_t bits) { return rcall(RM_POINTER, (
 int wsb_os_dpy_front(int id) { return rcall(RM_FRONT, (u32)id, 0, 0); }
 int wsb_os_dpy_uiask(int id) { return rcall(RM_UIASK, (u32)id, 0, 0); }
 int wsb_os_dpy_uiget(int id, char *buf, int cap) { return rcall(RM_UIGET, (u32)id, (u32)buf, (u32)cap); }
+int wsb_os_dpy_gadgets(int id, char *buf, int cap) { return rcall(RM_GADGETS, (u32)id, (u32)buf, (u32)cap); }
 int wsb_os_random(uint8_t *b, uint32_t n)       /* the kernel's pool, never waited for (D19 9.3) */
 {
     int fd = sys_open("/dev/random", O_RDONLY | O_NONBLOCK);

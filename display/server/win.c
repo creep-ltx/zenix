@@ -994,6 +994,38 @@ int win_gadget_at(int s, int x, int y)
             return i;
     return -1;
 }
+/* D70 29: the frame's gadgets as WS_UI lines for wasabid (RM_GADGETS), the kinds an AmigaOS window's system gadgets
+ * have in Wasabi ("close", "zoom", "drag", "size"; minimise is a "button"): "KIND X Y W H - ID NAME", X and Y from the
+ * frame's top left, ID 1 close, 2 minimise, 3 maximise, 4 the title bar, 5 the size corner -> the bytes written (0: a
+ * window without them) */
+int win_gadgets_ui(int s, char *t, int cap)
+{
+    static const char *const kd[5] = { "close", "button", "zoom", "drag", "size" },
+                      *const nm[5] = { "close", "minimize", "maximize", "title", "size" };
+    struct rect f, d;
+    int n = 0;
+    if (!st2on || s < 0 || !wins[s].id || !framed(&wins[s]))
+        return 0;
+    win_frame_rect(&wins[s], &f);
+    for (int i = 0; i < 5; i++) {
+        if (i < 3 && !gad2_rect(i, &f, &d))
+            continue;
+        if (i == 3) {                   /* (the title bar: dragged by it) */
+            if (!st2.title)
+                continue;
+            d = (struct rect){ f.x0, f.y0, f.x1, (s16)(f.y0 + st2.title) };
+        } else if (i == 4)              /* (win_at's corner: a resize) */
+            d = (struct rect){ (s16)(f.x1 - 12), (s16)(f.y1 - 12), f.x1, f.y1 };
+        char l[64];
+        int k = snprintf(l, sizeof l, "%s\t%d\t%d\t%d\t%d\t-\t%d\t%s\t\n", kd[i], d.x0 - f.x0, d.y0 - f.y0,
+                         d.x1 - d.x0, d.y1 - d.y0, i + 1, nm[i]);
+        if (k <= 0 || n + k > cap)
+            break;
+        memcpy(t + n, l, (u32)k);
+        n += k;
+    }
+    return n;
+}
 static void gad_paint(int s, int g)
 {
     struct win *w = &wins[s];

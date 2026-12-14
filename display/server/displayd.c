@@ -576,9 +576,13 @@ static void set_palette(void)
         fb_pens(&card, style.palette, 16, ptrcol);
         drv_palette();                  /* stage 7: an 8-bit picture's palette (the pens, the cube, the greys) */
         fb_strip(&card);                /* D66: the pixels no logical one covers, in pen 0's colour */
-        if (memcmp(was, pen_rgb, sizeof was) && grabbed && !pal_quiet)
-            win_screen();
-        fb_all();
+        if (memcmp(was, pen_rgb, sizeof was)) {
+            if (grabbed && !pal_quiet)
+                win_screen();
+            fb_all();
+        } else                          /* D70 29: the pens as they were (a pointer's new picture): the pointer alone,
+                                         * not the whole screen pushed again (7.7 MB at 1600 x 1200) */
+            fb_ptr_damage();
         return;
     }
 #endif
@@ -2736,6 +2740,22 @@ static int remote(struct umsg *m)
         w->nui = 0;
         return (int)n;
     }
+#ifdef ZENITH
+    case RM_GADGETS: {                  /* D70 29: the frame's gadgets, as WS_UI lines from the frame's top left */
+        struct win *g = win_get((int)a[1]);
+        if (!g)
+            return -ENOENT;
+        char t[320];
+        int n = win_gadgets_ui((int)(g - wins), t, sizeof t);
+        if (n > (int)a[3])
+            n = (int)a[3];
+        if (n > 0 && peer(m, PEER_WR, a[2], (u32)n) < 0)
+            return -EFAULT;
+        if (n > 0)
+            memcpy((void *)a[2], t, (u32)n);
+        return n;
+    }
+#endif
     }
     return -EINVAL;
 }
@@ -3293,7 +3313,11 @@ static int req(struct umsg *m)
         return 0;
     }
     case DPY_STAT: {
+#ifdef ZENITH
+        int nw = a[1] & 8 ? 17 : a[1] & 4 ? 15 : a[1] & 2 ? 12 : 6;     /* (D70 29: bit 3, the pushes) */
+#else
         int nw = a[1] & 4 ? 15 : a[1] & 2 ? 12 : 6;
+#endif
         if (peer(m, PEER_WR, a[0], (u32)nw * 4) < 0)
             return -EFAULT;
         u32 *o = (u32 *)a[0];
@@ -3304,6 +3328,11 @@ static int req(struct umsg *m)
         if (nw > 12) {                  /* D61: a card's pointer: shows, their ticks from the kernel's record, the most */
             o[12] = nptr; o[13] = tptr; o[14] = mptr;
         }
+#ifdef ZENITH
+        if (nw > 15) {                  /* D70 29: pixels pushed onto the card, the rectangles they came in */
+            o[15] = npush; o[16] = npushr;
+        }
+#endif
 #ifdef ZT_PROFILE                       /* (make UDIAG=-DZT_PROFILE: where a Zenith change's time goes, E-clock ticks) */
         if (a[1] & 1) {
             extern unsigned dp_nvisit, dp_nover;
@@ -3324,6 +3353,10 @@ static int req(struct umsg *m)
         if (a[1] & 1)
             nblits = npix = nglyphs = ndraws = npaints = ncopies = nmoves = tmoves = nshows = tshows = twaits =
                 nlate = nptr = tptr = mptr = 0;
+#ifdef ZENITH
+        if (a[1] & 1)
+            npush = npushr = 0;
+#endif
         return 0;
     }
     case DPY_SCREEN:                    /* D55: a screen of its own (screen.c) */

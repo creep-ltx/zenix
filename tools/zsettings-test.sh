@@ -12,7 +12,7 @@
 #  - Display: the card's sizes (screenprefs -l); a new size asks to be kept and goes back by itself (the revert)
 #  - the search: typed letters show the matching settings of every pane
 #  - screenshots at true size (ZT_SHOTS): settings-THEME-PANE.png, settings-640x256-*.png
-# usage: tools/zsettings-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests; ZS_PART=main|card|big|pi
+# usage: tools/zsettings-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests; ZS_PART=main|card|big|pi|flicker
 #        runs only that part)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zs-serial}
@@ -224,6 +224,39 @@ EOS
     grep -a "card's desktop\|zenith-settings: window\|zenith-settings: size\|output's own" "$LP" | sed 's/^/  /' | head
     python3 tools/zsettings-check.py --pi "$sz" "$LP" || r=1
 done
+fi
+if [ -z "$ZS_PART" ] || [ "$ZS_PART" = flicker ]; then
+# no flicker (D70 29): one change redraws only what changed, in one batch. The Mouse pane at 800 x 600; the server's
+# pixels pushed onto the card counted (DPY_STAT bit 3, ztgallery's stat) for: the focus onto the first row, the focus
+# one row down, one choice changed (Buttons), changed back, the pointer over two rows (hover) and away. A change that
+# pushes a quarter of the window or more fails (before D70 29: the whole window, and the whole screen at a hover).
+{ printf 'session\nsleep 1500\nrun /bin/sh /root/zs/r-mouse.sh\nsleep 3500\nmoveto 790 590\nsleep 200\nstat start\n'
+  K 0x4E 300; printf 'stat focus\n'
+  K 0x4D 300; printf 'stat down\n'
+  K 0x4D 300; printf 'stat down2\n'
+  K 0x4E 300; printf 'stat change\n'
+  K 0x4F 300; printf 'stat back\n'
+  printf 'info\nmoveto 400 250\nsleep 300\nstat hover1\nmoveto 400 290\nsleep 300\nstat hover2\n'
+  printf 'moveto 790 590\nsleep 300\nstat away\n'
+  printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit\n'; } > "$D/s9.txt"
+debugfs -w -R "write $D/s9.txt /root/zs/s9.txt" "$B/zenix.hdf" >/dev/null 2>&1
+cat >"$OUT/zf-script.txt" <<'EOS'
+wait zenix:/# 150
+sleep 2
+send ztgallery -fb 800x600x4 -s /root/zs/s9.txt\r
+wait zenith: leaving 3000
+sleep 8
+send echo zf-end-$((40+2))\r
+wait zf-end-42 30
+shot end
+EOS
+ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae \
+    "$OUT/zf.fs-uae" || exit 1
+ZOOMOUT=0 SHOT_LIMIT=3000 timeout -k 20 3200 python3 tools/shot.py "$OUT/zf.fs-uae" "$OUT/zf-script.txt" "$OUT/zf" \
+    >"$OUT/shot-zf.log" 2>&1
+LF=$OUT/zf-serial-all.txt; tr -d '\r' < "$OUT/zf.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LF"
+grep -a "ztgallery: bench\|zenith-settings: window" "$LF" | sed 's/^/  /' | head -20
+python3 tools/zsettings-check.py --flicker "$LF" || r=1
 fi
 if [ -n "$ZT_SHOTS" ]; then
     mkdir -p "$ZT_SHOTS"

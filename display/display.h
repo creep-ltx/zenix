@@ -31,6 +31,12 @@ void dpy_textf(int win, const struct dpyfont *f, int x, int y, int fg, int bg, i
 void dpy_copy(int win, int sx, int sy, int w, int h, int dx, int dy);
 void dpy_image(int win, int id, int sx, int sy, int w, int h, int dx, int dy);
 int dpy_flush(void);                    /* 0, or -errno (-EINVAL: an order was refused) */
+/* D70 29 (docs/d70-zenith.md 29): no half-drawn change on the screen. dpy_batch: the queue may grow to BYTES (at most
+ * 65536, DPY_DRAW's most; the default 2048) so a change is one batch the server applies whole before its push.
+ * dpy_clip_base: win's clips are kept within the rectangle (w 0: none) - a damaged part drawn again with the program's
+ * own drawing touches nothing else. Both the program's side only: any server */
+void dpy_batch(unsigned bytes);
+void dpy_clip_base(int win, int x, int y, int w, int h);
 
 /* fonts (docs/d38-desktop.md "Fonts") */
 int dpy_font(int font, struct dpyfont *f);     /* 0 the 8 x 8, DPYF_UI the desktop's: its metrics and widths -> 0,

@@ -51,9 +51,10 @@ KEYS
     Up and Down move (in the list: the pane), Left and Right change the
     setting (or go into the pane), Tab goes from the search to the list
     to the settings, Return or Space press (Return in a field: done),
-    Esc goes back (clears the search, keeps the old display size),
-    Ctrl-Up and Ctrl-Down the previous and next pane, Shift-Up and
-    Shift-Down a page, Ctrl-Z Undo, F1 or Help the keys, Ctrl-Q closes.
+    Esc cancels (clears the search, keeps the old display size) and,
+    with nothing to cancel, closes the window, Ctrl-Up and Ctrl-Down
+    the previous and next pane, Shift-Up and Shift-Down a page, Ctrl-Z
+    Undo, F1 or Help the keys, Ctrl-Q closes.
     The mouse: a click on a pane, a value, a colour or a theme's
     picture chooses it. Every key can be changed in
     ~/.config/zenith-settings/keys; -K prints the defaults.

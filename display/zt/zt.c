@@ -268,6 +268,7 @@ int zt_open(const char *prog)
     int r = dpy_open(prog);
     if (r < 0)
         return r;
+    dpy_batch(65536);                   /* (D70 29: a change is one batch, never seen half drawn) */
     theme_load();
     return 0;
 }
@@ -715,42 +716,156 @@ static void draw_one(struct zt_w *w)
         break;
     }
 }
+/* D70 29: how far any part draws outside its control (a focus ring, a field's glow): a widget's damage includes it */
+static int outset(void)
+{
+    int o = 0;
+    for (int i = 0; i < ZP_N; i++)
+        if (zt_th.part[i].out > o)
+            o = zt_th.part[i].out;
+    return o;
+}
+static int shown(const struct zt_w *w)
+{
+    for (const struct zt_w *p = w; p; p = p->parent)
+        if (p->flags & ZWF_HIDE)
+            return 0;                   /* (on a tab page not shown: never placed, drawn when shown) */
+    return 1;
+}
 void zt_draw(struct zt_w *w)
 {
-    if (!w || !w->win || w->win->dirty || w->win->gone)
+    if (!w || !w->win || w->win->gone || !shown(w))
         return;
-    for (struct zt_w *p = w->parent; p; p = p->parent)
-        if (p->flags & ZWF_HIDE)
-            return;                     /* (on a tab page not shown: never placed, drawn when shown) */
+    if (w->win->dirty) {                /* (the window's damage drawn this pass: this widget's part of it too) */
+        int o = outset();
+        zt_damage(w->win, w->x - o, w->y - o, w->w + 2 * o, w->h + 2 * o);
+        return;
+    }
     draw_tree(w);
 }
-/* the widgets that meet the window's damage, the damage's background first (a widget drawn whole) */
-static void draw_part(struct zt_w *w, const struct zt_win *z)
+/* ---- damage (D70 29) ---- */
+void zt_dmg_add(struct zt_dmg *d, int x, int y, int w, int h)
 {
-    if (w->flags & ZWF_HIDE || w->x >= z->dx1 || w->y >= z->dy1 || w->x + w->w <= z->dx0 || w->y + w->h <= z->dy0)
+    if (w <= 0 || h <= 0)
+        return;
+    short r[4] = { (short)x, (short)y, (short)(x + w), (short)(y + h) };
+    for (;;) {                          /* joined with one it meets or touches when the box is not much more */
+        int best = -1;
+        long grow = 0;
+        for (int i = 0; i < d->n; i++) {
+            short *q = d->r[i];
+            int x0 = q[0] < r[0] ? q[0] : r[0], y0 = q[1] < r[1] ? q[1] : r[1];
+            int x1 = q[2] > r[2] ? q[2] : r[2], y1 = q[3] > r[3] ? q[3] : r[3];
+            long u = (long)(x1 - x0) * (y1 - y0), a = (long)(q[2] - q[0]) * (q[3] - q[1]),
+                 b = (long)(r[2] - r[0]) * (r[3] - r[1]), g = u - a - b;
+            if (g <= 0 || (d->n == ZT_NDMG && (best < 0 || g < grow)))
+                best = i, grow = g;
+            if (g <= 0)
+                break;
+        }
+        if (best < 0) {
+            if (d->n < ZT_NDMG)
+                memcpy(d->r[d->n++], r, sizeof r);
+            return;
+        }
+        short *q = d->r[best];
+        if (q[0] < r[0]) r[0] = q[0];
+        if (q[1] < r[1]) r[1] = q[1];
+        if (q[2] > r[2]) r[2] = q[2];
+        if (q[3] > r[3]) r[3] = q[3];
+        memmove(d->r[best], d->r[best + 1], sizeof d->r[0] * (unsigned)(d->n - best - 1));
+        d->n--;                         /* (the joined box added again: it may meet another now) */
+    }
+}
+void zt_dmg_draw(int win, struct zt_dmg *d, void (*fn)(int x, int y, int w, int h))
+{
+    struct zt_dmg c = *d;
+    d->n = 0;
+    for (int i = 0; i < c.n; i++) {
+        short *q = c.r[i];
+        dpy_clip_base(win, q[0], q[1], q[2] - q[0], q[3] - q[1]);
+        fn(q[0], q[1], q[2] - q[0], q[3] - q[1]);
+    }
+    if (c.n)
+        dpy_clip_base(win, 0, 0, 0, 0);
+}
+/* the widgets that meet a damaged rectangle, its background first (each widget drawn whole, clipped to it) */
+static struct zt_win *dz;
+static short dr0[4];
+static void draw_part(struct zt_w *w, int o)
+{
+    if (w->flags & ZWF_HIDE || w->x - o >= dr0[2] || w->y - o >= dr0[3] || w->x + w->w + o <= dr0[0] ||
+        w->y + w->h + o <= dr0[1])
         return;
     draw_one(w);
     if (box_kind(w) || w->kind == ZW_TABS)
         for (struct zt_w *k = w->child; k; k = k->next)
-            draw_part(k, z);
+            draw_part(k, o);
 }
-static void damage(struct zt_win *z, int x, int y, int w, int h)
+static void rect_draw(int x, int y, int w, int h)
 {
-    if (!z->dirty) {
-        z->dx0 = (short)x, z->dy0 = (short)y, z->dx1 = (short)(x + w), z->dy1 = (short)(y + h);
-        z->dirty = 1;
-        return;
-    }
-    if (x < z->dx0) z->dx0 = (short)x;
-    if (y < z->dy0) z->dy0 = (short)y;
-    if (x + w > z->dx1) z->dx1 = (short)(x + w);
-    if (y + h > z->dy1) z->dy1 = (short)(y + h);
+    dr0[0] = (short)x, dr0[1] = (short)y, dr0[2] = (short)(x + w), dr0[3] = (short)(y + h);
+    zt_fill(dz->id, x, y, w, h, zt_th.col[ZC_WINDOW]);
+    draw_part(dz->root, outset());
 }
+void zt_damage(struct zt_win *z, int x, int y, int w, int h)
+{
+    if (!z)
+        return;
+    if (x < 0) w += x, x = 0;
+    if (y < 0) h += y, y = 0;
+    if (x + w > z->w) w = z->w - x;
+    if (y + h > z->h) h = z->h - y;
+    zt_dmg_add(&z->dmg, x, y, w, h);
+    z->dirty = z->dmg.n != 0;
+}
+static void damage(struct zt_win *z, int x, int y, int w, int h) { zt_damage(z, x, y, w, h); }
 static void win_draw(struct zt_win *z)
 {
     z->dirty = 0;
-    zt_fill(z->id, z->dx0, z->dy0, z->dx1 - z->dx0, z->dy1 - z->dy0, zt_th.col[ZC_WINDOW]);
-    draw_part(z->root, z);
+    dz = z;
+    zt_dmg_draw(z->id, &z->dmg, rect_draw);
+}
+/* only a part of w drawn again (a list's row, a grid's cell), clipped to it: the rest stays on the screen untouched */
+void zt_draw_part(struct zt_w *w, int x, int y, int ww, int hh)
+{
+    if (!w || !w->win || w->win->gone || !shown(w) || ww <= 0 || hh <= 0)
+        return;
+    if (w->win->dirty) {
+        zt_damage(w->win, x, y, ww, hh);
+        return;
+    }
+    dpy_clip_base(w->win->id, x, y, ww, hh);
+    draw_tree(w);
+    dpy_clip_base(w->win->id, 0, 0, 0, 0);
+}
+/* a list's row or a grid's cell (subpart 2 + i) drawn again; 0/1 (none, the scroll bar's thumb): the widget whole */
+static void draw_sub(struct zt_w *w, int sub)
+{
+    if (sub >= 2 && w->kind == ZW_LIST) {
+        int i = sub - 2;
+        zt_draw_part(w, w->x + 1, w->y + 1 + i * zt_th.row, w->w - 2, zt_th.row);
+    } else if (sub >= 2 && w->kind == ZW_GRID) {
+        int cols = grid_cols(w), i = sub - 2, x0 = w->x + 1 + (w->w - 2 - cols * cell_w()) / 2;
+        zt_draw_part(w, x0 + i % cols * cell_w(), w->y + 1 + i / cols * cell_h(), cell_w(), cell_h());
+    } else
+        zt_draw(w);
+}
+/* a list's or a grid's choice moved from old to its value: the two rows, or the whole widget when it scrolled */
+static void draw_choice(struct zt_w *w, int old, int oldtop)
+{
+    if (w->top != oldtop) {
+        zt_draw(w);
+        return;
+    }
+    if (w->kind == ZW_GRID) {
+        int cols = grid_cols(w);
+        if (old >= 0) draw_sub(w, 2 + old - w->top * cols);
+        if (w->value >= 0) draw_sub(w, 2 + w->value - w->top * cols);
+    } else {
+        if (old >= w->top) draw_sub(w, 2 + old - w->top);
+        if (w->value >= w->top) draw_sub(w, 2 + w->value - w->top);
+    }
 }
 
 /* ---- setting values ---- */
@@ -798,8 +913,8 @@ static void tabs_set(struct zt_w *w, int v)
     }
     if (w->win) {
         place(w, w->x, w->y, w->w, w->h);
-        zt_fill(w->win->id, w->x, w->y, w->w, w->h, bg_of(w));
-        draw_tree(w);
+        int o = outset();
+        zt_damage(w->win, w->x - o, w->y - o, w->w + 2 * o, w->h + 2 * o);
     }
 }
 void zt_set(struct zt_w *w, int v)
@@ -814,9 +929,13 @@ void zt_set(struct zt_w *w, int v)
         radio_set(w);
     if (w->kind == ZW_SLIDER || w->kind == ZW_SCROLL || w->kind == ZW_PROGRESS)
         v = v < w->min ? w->min : v > w->max ? w->max : v;
+    int old = w->value, otop = w->top;
     w->value = v;
-    if (w->kind == ZW_LIST || w->kind == ZW_GRID)
+    if (w->kind == ZW_LIST || w->kind == ZW_GRID) {
         list_show(w);
+        draw_choice(w, old, otop);      /* (D70 29: the two rows, unless it scrolled) */
+        return;
+    }
     zt_draw(w);
 }
 void zt_settext(struct zt_w *w, const char *text) { if (w) { w->text = text; zt_draw(w); } }
@@ -955,16 +1074,27 @@ static void set_hot(struct zt_win *z, struct zt_w *w, int x, int y)
         return;
     struct zt_w *o = z->hot;
     z->hot = w;
+    int rows = w && (w->kind == ZW_LIST || w->kind == ZW_GRID); /* (D70 29: a row's hover is that row drawn again) */
     if (o && o != w) {
+        int od = o->down;
         o->hot = 0;
         if (!z->press) o->down = 0;
-        zt_draw(o);
+        if (o->kind == ZW_LIST || o->kind == ZW_GRID)
+            draw_sub(o, od);
+        else
+            zt_draw(o);
     }
     if (w) {
+        int od = o == w ? w->down : -1;
         w->hot = 1;
-        if (sub >= 0 && (w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_TABS))
+        if (sub >= 0 && (rows || w->kind == ZW_TABS))
             w->down = (unsigned char)sub;
-        zt_draw(w);
+        if (rows) {
+            if (od >= 0 && od != w->down)
+                draw_sub(w, od);
+            draw_sub(w, w->down);
+        } else
+            zt_draw(w);
     }
 }
 static void set_focus(struct zt_win *z, struct zt_w *w)
@@ -1104,9 +1234,10 @@ static void press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         }
         int i = w->top + (y - w->y - 1) / zt_th.row;
         if (i >= 0 && i < w->count && (i != w->value || dbl)) {
+            int old = w->value, otop = w->top;
             w->value = i;
             list_show(w);
-            zt_draw(w);
+            draw_choice(w, old, otop);
             if (w->fn) w->fn(w);
         }
         if (!z->gone)
@@ -1116,8 +1247,9 @@ static void press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
     case ZW_GRID: {
         int sp = subpart(w, x, y), i = sp >= 2 ? w->top * grid_cols(w) + sp - 2 : -1;
         if (i >= 0 && i != w->value) {
+            int old = w->value;
             w->value = i;
-            zt_draw(w);
+            draw_choice(w, old, w->top);
         }
         if (i >= 0 && dbl && w->fn)
             w->fn(w);
