@@ -253,3 +253,11 @@ zdesk stays the desktop for chipset machines. It is retired only when, and if, t
 well on chipset Amigas and covers what zdesk does. What zdesk learned on the chipset (planar drawing, the blitter,
 copper use, memory limits) is carried into that edition. If Zenith turns out to be too big a desktop for chipset
 Amigas, zdesk is kept and gets a thorough overhaul instead.
+
+## 2026-12-14: A development environment in Zenith (partner)
+
+Programs are to be made on Zenix itself. The command-line tools exist (tcc, zas, zld, make, zdb, Lua, the headers; a
+first tcc compile on the partner's PiStorm took 0.23 s). Added: (1) the editor (stage 13) gets Build & Run, an error
+list and a jump to the line; (2) a "developer" step right after the small tools: a Zenith developer kit (libzt headers
+and libraries, example apps, a guide, a "new Zenith app" template), Lua bindings for Zenith apps, and zdb in a window.
+Later: git, and the documentation in the help viewer.
