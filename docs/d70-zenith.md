@@ -8,6 +8,7 @@ Revision 1, 2026-12-13, branch `d70-design`: the design, its self-review (sectio
 (section 18). Not yet approved for building past stage 1: the partner's yes and the main session's review come first.
 Approved 2026-12-13 (docs/decisions.md); stages 2 and 3 built on branch `d70-stage2` (section 20).
 Stages 4 and 5 (frames, shadows, themes; the widget kit) built on branch `d70-stage4` (section 21).
+Stage 6 (the session `zenith`, and the speed work 21.5 asked for) built on branch `d70-stage6` (section 22).
 
 ## 1. In plain words
 
@@ -958,3 +959,176 @@ nearest pens and the desktop's font.
   format is frozen when the package first ships it.
 - **Speed**: the shadow blend and the band-only push (21.5); a window's expose redraws whole widgets that meet it.
 - **Real hardware**: none of this has run on a real card or on the PiStorm.
+
+## 22. Stage 6, as built (2026-12-14, branch `d70-stage6`)
+
+### 22.1 Speed first (21.5's follow-ups)
+
+The partner's words for Zenith were "fast, modern, and beautiful"; stages 4-5 measured a window move with soft shadows
+at 2.6 s and a theme switch at 24-28 s on FS-UAE's 14 MHz 68EC020. Profiled first (`make UDIAG=-DZT_PROFILE`:
+displayd-zenith says the E-clock ticks of its pushes, the overlay blends in them, painting, frames and requests, and
+how many blends it computed of how many pixels it visited; the publisher says its file reads, decodes, uploads and
+names), then changed where the time was:
+
+**Before and after** (FS-UAE's A1200, a 68EC020 at 14 MHz, 8 MB, an 800 x 600 x 32 pretend card; the E-clock's time
+in fast mode, ztgallery's bench of 21.5 and the session's test: **an emulator's figures**, for comparison only; 14
+MHz is far below Zenith's minimum, a 68030 at 50 MHz; nothing here is measured on hardware):
+
+| Action (ztgallery bench unless said) | Stages 4-5 | Stage 6 |
+|---|---|---|
+| move the Files window 8 px, Daylight (soft shadows, gradient wallpaper) | 2.67 s | **1.80 s** (-33 %) |
+| the same in Heritage (no shadow, a tile) | 1.07 s | **0.89 s** |
+| the same in Undercity (a hard edge, a tile) | 1.53 s | **1.45 s** |
+| raise and focus another window | 4.13 s | **2.58 s** (-37 %) |
+| draw the three windows' insides again | 1.61 s | 1.61 s (the kit's drawing: not changed) |
+| theme switch to Heritage, first time (52 parts decoded) | 24.5 s | **11.6 s** (-53 %) |
+| theme switch to Undercity, first time | 27.7 s | **17.1 s** (-38 %) |
+| theme switch, the parts from the cache (zt-test's full run) | - | **9.0 s** |
+| session (zsession-test): theme switch until the program has its new theme and has drawn | - | 9.5 s first time, 8.8 s from the cache |
+| session: start (connect, publish the theme, the kit's theme) | - | 15.6 s first time (11.1 s of it decoding the parts) |
+| session: a menu drawn (open, the server's drawing included) | - | 70-180 ms |
+| drag on a 68020/030 | the whole window | an outline (the session's default there) |
+
+The profile of a move after the changes: of the push's time about 40 % is the overlay band's blending (some
+950,000 shadow pixels visited in 16 moves, 17 % of them computed, the rest from the memo or a run), the rest the copy
+and conversion of the damage; of a theme switch, the programs' own redrawing and the server's full push. Tried and
+taken back: a table of products for the blend (three look-ups instead of two multiplies): slower in FS-UAE's A1200
+(its fast RAM is slow to read; ovl 9.0 against 8.0 million E-clock ticks in 16 moves), so not kept on an emulator's
+word; 48 damage rectangles instead of 16: no change once rectangles merge by waste.
+
+What changed, each measured before it stayed:
+- **A theme switch drew everything three times.** The publisher sends `DPY_WM_STYLE` (the classic pens) before
+  `DPY_WM_STYLE2`: the first drew every window again, its palette change drew them again (`win_screen`), and the
+  second drew them a third time, each with every program's exposes. Now, while frames come from pictures,
+  `DPY_WM_STYLE` only sets the pens and defers the redraw to the `DPY_WM_STYLE2` that follows (or half a second, if
+  none comes: `restyle_at`). No protocol change.
+- **The kit gave its fonts back before asking for the new theme's:** a font both themes use dropped out of the
+  shared table and was read from its cache file again. Now the new set is asked for first (an old font the new theme
+  does not name is given back before, so the 8 a client may hold are not exceeded).
+- **52 file opens a program per theme read:** the kit opened every part's PNG for its size. The theme file now says
+  each part's size (`size NAME W H [W2 H2]`, written by tools/mkthemes.py); a theme without the lines is read as
+  before. The kit's theme read went from 1.9 s to 1.0 s at the session's start.
+- **The publisher's decodes** (tinfl and the PNG filters, about 5 s for Daylight's 52 small parts on the 68020;
+  measured on the PC too: the work is the inflate and Paeth, not memory) are kept: `~/.cache/zenith/NAME.1x` (or
+  `.2x`) holds the parts' premultiplied pixels, one file read instead of 52 decodes, made again when the theme's file
+  or folders change (their inode, time and size: a package update replaces them). Not a format anything else reads.
+- **The overlay band is pushed alone.** A change used to push its whole damage rectangle again for the shadows'
+  sake, and a focus change pushed both windows' whole rectangles: every unchanged inside was copied, blended and
+  converted again. Now only the band's pieces are pushed, where they are now and where they were before the change
+  (`oovls`, kept by `before()`). This is the change 21.5 took back: the lost pixels then were the old shadow's places
+  (a shadow that moved or went: nothing painted there, so nothing pushed); with the old pieces pushed too the theme
+  switch, the check scene and the session's model checks all pass.
+- **Damage rectangles merge by waste:** past 16 two rectangles merge into the pair that wastes least; the measure
+  was the box's growth, so a rectangle that continues another exactly (a frame's side and its shadow's strip) never
+  merged with it until the list was full, and then whole boxes merged. Now the area beyond the two is the measure
+  (zero joins at once).
+- **Fewer blends.** A per-column memo in `stretch()` (a shadow's sides and corners, not stretched across: the same
+  picture pixel over the same background as the row above takes that row's result; a plain run already blended once
+  per colour), exact to the bit (`tools/deep-host-test.sh`).
+- **The wallpaper's gradient is one stretched picture:** a picture one pixel wide and the screen's height, drawn
+  with `O_NINE` (each row one fill in the server) instead of a fill order per line: one order an expose instead of
+  up to 600 (ztgallery's bench desktop draws it the same way now).
+- **Outline drags on a slow CPU:** the session's setting `drag auto|outline|whole`; auto is an outline on a 68020 or
+  68030 and the whole window on a 68040, 68060 or Emu68 (the kernel's ZINE_INFO, as zdesk's bar reads it).
+- **Not done, measured or weighed:** asm for the blend (most visited shadow pixels are no longer blended: the loop's
+  memory traffic is the cost, which asm would not remove on this emulated machine; worth a measurement on a real
+  030); a cache of the blended band (a screen's memory); a longer expose wait at a theme switch (the server shows
+  after 60 ms even when programs take seconds to draw on a 68020; on the minimum 68030 they answer sooner).
+
+### 22.2 The login drop-ins (`/etc/dlogin.d/`, the main session's decision)
+
+A package cannot edit `/etc/dlogin` (a config file) and `/etc/svctab.d` only replaces a service's program, so the
+session is offered at the login screen by a drop-in folder of dlogin's own: `/etc/dlogin.d/NAME` holds `session
+LABEL = PROGRAM` lines added after `/etc/dlogin`'s (at most 4 in all), walked by the same code as `/etc/svctab.d`
+(libz's `dropin_walk`: names, order, owner, size, links); a label already listed or a program that is not there is
+skipped and said. Frozen in its own commit first (docs/frozen-interfaces.md). The package zenith owns
+`/etc/dlogin.d/zenith` (`session Zenith = /bin/zenith`; mkzup refuses any other path there). Typing `zenith` at a
+text login stays the other way in. Cost: dlogin +2,492 bytes (the walker and the reader), init +104 and zup +140
+(the walker's split).
+
+### 22.3 The session (`display/zenith/`, `/bin/zenith`, man/zenith.txt)
+
+- **The window manager** is zdesk's model on libzt: placing below the panel, focus, raise, minimise, zoom, nine
+  workspaces, frames by `DPY_WM_STYLE2` through the kit's publisher; the keys file is zdesk's format read by zdesk's
+  own reader, moved out of its conf.c into `display/zdesk/wmkeys.c` (one parser): `~/.config/zenith/keys`, else
+  `/etc/zdesk/keys`, so the same keys work in both desktops; the action `launcher` is new (Amiga+R when no line names
+  it).
+- **The panel** (a `WK_BAR` window at the top, the grid's 32 lines): the Zenith menu, the focused program's menus,
+  a button for each window of the workspace (a click focuses it; on the focused one it minimises it), the workspaces
+  in use, the clock. **Menus** (8.3, question 5: the panel): one engine for the Zenith menu and every program's
+  (`DPY_MENU`'s grammar: disabled items, check marks, separators, shortcuts, sub-menus), the Zenith menu written in
+  the same grammar; by a click on a title, by holding the right button anywhere (let go on an item), or by the
+  keyboard (the keys file's `menu`). Drawn in the theme: the menu part, the menu-select part, smooth text. zdesk's
+  bar.c engine was the model (its hold, sticky and keyboard rules); the drawing is the theme's.
+- **The launcher:** a kit window (a field, a list): letters typed filter the programs of
+  `/usr/share/zenith/apps/NAME.app` (`name`, `exec`, `icon` lines: the package ships Terminal, Files, Screen settings,
+  Mouse settings), Up/Down choose, Return runs, Esc closes; nothing listed: what was typed runs as a command line. The
+  kit's text field now passes the keys it has no use for (Up, Down, Esc) to its window.
+- **The Theme sub-menu** switches the theme live (the kit's setting written with the user's other lines kept).
+- **Log out** asks every program to end, gives the frames back and leaves; dlogin's greeter comes back.
+- Notifications (`zenith-notify`, the port `zenith`) and desktop icons are not built (not asked for this stage).
+
+### 22.4 The proof
+
+`tools/zsession-test.sh` (FS-UAE: an A1200 with a 68EC020 and 8 MB of fast RAM, a pretend card of 800 x 600 at 32
+bits, the image given Zenith as its package does): ztgallery in its new client mode (`-s`) starts `zenith -v` and
+opens its three windows as an ordinary program; then by keys and the mouse: the screen in Daylight, Heritage and
+Undercity (switched by the Zenith menu's Theme sub-menu from the keyboard) and with the Zenith menu open, each
+compared with `tools/zsmodel.py` pixel for pixel where the model draws: the wallpaper (the gradient's rounding, the
+tile), every window's frame, gadgets, shadow and see-through corners over it (tools/ztmodel.py's model from the
+formulas, the wallpaper under it), the panel's line and margins; about 340,000 pixels a screen (the windows' insides,
+titles, the panel's text and an open menu are skipped). Then a program's menu picked through the panel by the
+keyboard (EV_MENU reaches it), the right button held over the desktop and let go on Terminal, the launcher, the
+theme back to Daylight from its cache, Log out. `tools/dlogin-test.sh` checks the drop-ins' rules.
+
+### 22.5 Sizes and memory (68k, measured)
+
+- **displayd-zenith** 141,688 bytes on disk against 140,476 after stage 5 (+1,212: the band's old pieces, the
+  deferred restyle, the memo, the merge rule); the base displayd and displayd-nortg byte for byte main's (`cmp`).
+- **zenith** 77,416 bytes on disk (in memory 97 KB before its heap; code: the window manager 6.6 KB, the panel and
+  menus 8.8 KB, the launcher 2.2 KB, the wallpaper 1 KB, at -Os; the rest libzt, the PNG decoder and inflate,
+  libdisplay, libz). Its biggest data: a program's menus' text (4 KB, DPY_MENUBIG), the Zenith menu (1.9 KB), 48
+  launcher entries (7 KB).
+- **The menus' text reader** `display/lib/menutext.c` (472 bytes), shared by zdesk's bar and the panel.
+- **The cache** `~/.cache/zenith/daylight.1x` about 120 KB (30,000 pixels at 4 bytes), heritage 32 KB.
+- **Base programs:** dlogin 28,732 bytes against 25,876 (+2,856: the drop-ins and the walker), zdesk 54,104 against
+  53,532 (+572: its keys reader split, the menu reader shared, the verify fix), init +168 and zup +208 (the walker).
+- **The theme files** grew by their size lines (about 2 KB each); the PNGs are unchanged byte for byte.
+
+### 22.6 The review
+
+An independent reviewer was given the branch's code (not these conclusions). Found and fixed:
+- **Bugs:** a new screen mode was not followed (the panel's width and height, the gradient's height: now
+  `screen_changed`, also after a theme change); the Zenith menu's buffer could drop items silently (sized from its
+  limits now, a limit hit is said); a click on "Zenith" while a program's first menu stayed open closed it instead of
+  switching (the same bug in zdesk's bar, fixed there too); `MENUPICK_VERIFY` and `MENUPICK_NULL` were not paired
+  when the menus moved from a guest's menu to the Zenith menu (D57 15.9; zdesk's bar too: now one "verified" window,
+  told NULL whenever its menus stop showing); in the launcher, Down in the list started the program (a kit list's
+  callback is its every change: Return runs now); the test did not check the regression 21.5 had (a moved and a
+  minimised window are now dumped and compared without a theme switch between).
+- **Risks:** the settings writer could overrun its buffer on a long theme name, rewrote an unreadable file without
+  its lines and kept a second theme line (now: names of at most 23 bytes, only a missing file is "none", later theme
+  lines dropped, written beside and renamed); the cache could stay cut or stale (now every record checked and the
+  file's end, written beside and renamed, stamped before the decodes; a picture changed in place in a user's theme
+  is said in the manual); a `size` line was trusted after its picture failed (the picture's own size wins, a part not
+  published is drawn from the colours); the launcher leaked its widgets at every opening (made once now); the
+  panel's menu reading was a copy of zdesk's (now one reader, `display/lib/menutext.c`); zenith skipped the user's
+  `~/.config/zdesk/keys` and zdesk took `launcher` lines silently (both fixed; the action is in the frozen list); the
+  session's new files' freezing was not said (docs/frozen-interfaces.md); `dropin_walk` returned silently on a long
+  folder name; a tiny tile made thousands of orders (the desktop colour past 4,096 tiles); the menu's shortcuts were
+  written as text though keys are the user's (left out); themes past 8 and the user's own were not listed (both).
+- **Kept as they are, with the reason:** dlogin links wmkeys.c only for its line splitter (measured: +8 bytes, the
+  linker drops the rest); the keyboard-menu steps in the test wait a fixed 2 s for the session's grabs (a slow run
+  fails, never passes falsely); the model takes window places from the program's own report (the placing rule is not
+  modelled: the pixels at those places are).
+
+### 22.7 What is left
+
+- **Speed:** the theme switch is still seconds on a 68020 (the screen and every window drawn again, each program's
+  widgets, the publisher's uploads); the expose wait could hold the push until the programs have drawn; the session's
+  start decodes the theme once per user (then the cache).
+- **Notifications, desktop icons, the icon set** (stage 8), context menus as kit pop-ups.
+- **Frames at 2x** (21.6), widgets not built (21.6).
+- **Real hardware:** none of this has run on a real card or on the PiStorm.
+
+Stage 6: 2026-12-14, verified (FS-UAE pixel tests against a model, PC tests; emulator timings labelled).
