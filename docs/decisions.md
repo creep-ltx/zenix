@@ -222,3 +222,9 @@ AmigaOS programs everywhere under ZINE. Order: editor (stage 13), BBS kit (phone
 small tools (updates, system monitor, calculator, screenshots, archives, NFS/SFTP places in Files, help and fonts
 viewer), media player with internet radio, mail, IRC and FTP/SFTP, then the native browser. After them come AmigaOS
 programs in Zenith windows and the demo launcher, then the chipset (AGA) edition of Zenith, then the audit.
+
+## 2026-12-14: Media player and music player (partner)
+
+The media player plays video and audio. A separate, dedicated music player with playlists comes as well. Ports of the
+partner's BBMP, BBX and Charcoal are wanted "some day", not scheduled. Proposed: the music player is built as Zenix's
+BBMP (playlists, Modland/HVSC browsing, tracker and chip formats), so one of the three ports comes with it.
