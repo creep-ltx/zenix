@@ -178,3 +178,15 @@ window (card desktops at every depth, Zenith and classic, and the chipset deskto
 windows, titles, places, the active one), mouse (move, click, drag, wheel), key, wait (window, window gone, still,
 change, file), sum, ui list/click/menu/set for libzt and classic programs (and Zenith's panel menus), debug, health,
 and encryption (TLS) as the AmigaOS one has it, optional. Built right after Zenith stage 12, before stage 13.
+
+## 2026-12-14: more Zenith programs (partner)
+
+Asked which programs the desktop needs, the partner chose: demo launcher, software & updates (a zpkg front end),
+system monitor, BBS & network kit, "Full Zine, the ability to run AmigaOS programs from Zenith", calculator,
+archives in the file manager, screenshots, help & fonts viewer, and also: "Web browser, ftp/sftp client, email
+client, IRC client, Discord client, Spotify client, and so on... The ability to mount NFS mounts in the file manager".
+Planned order (main session): Settings (stage 12), wasabid parity, editor (13), media player (14), then a batch of
+small tools (software & updates, system monitor, calculator, screenshots, archives, NFS and SFTP places in Files,
+help & fonts viewer), then the network programs (BBS book, mail, IRC, FTP/SFTP), then AmigaOS programs in Zenith
+windows (full ZINE) with the demo launcher, then Zenith on the chipset, then the browser (low priority, as decided).
+Discord and Spotify: held, see the next entry.
