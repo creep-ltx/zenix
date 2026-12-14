@@ -167,6 +167,9 @@ struct win {
     u16 nmenu;
     u8 lifted;                  /* in playfield 2 for the chips' drag: not shown on the screen's planes */
     void *ptr;                  /* D57 21.3: a WK_GUEST window's own pointer (WS_POINTER, a struct dpyptr malloc'd), 0 none */
+    char *ui;                   /* D24 parity: its program's answer to EV_UI (WS_UI's text, malloc'd), 0 none */
+    u16 nui;
+    u8 uiask;                   /* EV_UI sent, no WS_UI yet: only then is one taken */
 };
 extern struct win wins[NWIN];
 extern u16 order[NWIN];         /* slots, back to front */
@@ -217,6 +220,8 @@ extern u32 prof[9];                     /* E-clock ticks: shows, overlays blende
                                          * ticks, the bands, drawing orders' ticks */
 extern u32 oprof[16];                   /* (ZT_PROFILE) E-clock ticks by drawing order */
 #endif                 /* displayd.c: EV_ENTER and the gadgets for the pointer where it is (a change) */      /* the gadget (0-2) of slot under (x, y) on the screen, or -1 */
+void deep_read(const struct rect *r, unsigned *out);   /* draw.c (D24 parity): r of the deep screen as shown, the
+                                         * overlays blended in, into out (r's width a row) */
 void fb_damage(const struct rect *r);   /* draw.c: r shown again at the pass's end (an overlay changed) */
 void fb_pointer_argb(const unsigned *img, int w, int h);   /* draw.c: the pointer's ARGB picture (0: the planes') */
 /* displayd.c: an image a client may draw: its own or a named one; *stale: an id once named whose image went (drawn

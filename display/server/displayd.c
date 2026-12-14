@@ -24,6 +24,10 @@
 int aga;
 int wm_cl = -1;
 static int port, confd = -1, persist, grabbed, grabbed_con;
+/* D24 parity (DPY_REMOTE) */
+static int shown_on;                    /* the grabbed console is on the display (GEV_ACQUIRE .. GEV_RELEASE) */
+static u16 rq;                          /* RM_POINTER's qualifiers, added to the pointer's events until rq_until */
+static u32 rq_until;
 int gfd = -1;
 u32 ndraws;
 /* the Copper list (chip RAM): its fixed part twice, one a field of an interlaced screen (the long field's, the short
@@ -2295,6 +2299,7 @@ static void kernel_events(void)
             e->qual = swapq(e->qual);   /* D61: the buttons as the person set them */
             switch (e->type) {
             case GEV_RELEASE:           /* the blit in progress ends, the blitter is the kernel's: then the answer */
+                shown_on = 0;
                 shadow_end();           /* (a drag goes on drawing on the screen itself) */
                 blit_idle();
                 use_blit = 0;
@@ -2303,6 +2308,7 @@ static void kernel_events(void)
                 sys_congack(gfd, (u16)e->x);
                 break;
             case GEV_ACQUIRE:           /* every key counts as up; the screen was never touched */
+                shown_on = 1;
                 use_blit = !rtg;        /* (the blitter reaches no card) */
                 ptx = e->x;             /* (D61: the screen's own pixels) */
                 pty = e->y;
@@ -2318,6 +2324,8 @@ static void kernel_events(void)
                 key(e);
                 break;
             case GEV_POINTER:
+                if (rq && (s32)(sys_ticks() - rq_until) < 0)
+                    e->qual |= rq;      /* D24 parity: RM_POINTER's qualifiers (a remote Shift+click) */
                 pointer(e);
                 break;
             }
@@ -2555,6 +2563,180 @@ static void theme_event(void)
         }
 }
 #endif
+
+/* ---- D24 parity: DPY_REMOTE, wasabid's view of the desktop (docs/d24-remote.md "Parity with the AmigaOS Wasabi") ---- */
+static u32 rgb_of(u16 c) { return (u32)((c >> 8) & 15) * 0x110000u | (u32)((c >> 4) & 15) * 0x1100u | (u32)(c & 15) * 0x11u; }
+static void rm_pixels(const struct rect *r, u32 *o)
+{
+#ifdef ZENITH
+    if (DEEP_BM(&scr)) {
+        deep_read(r, o);
+        return;
+    }
+#endif
+    u32 pal[16];
+    for (int i = 0; i < 16; i++)
+        pal[i] = rgb_of(style.palette[i]);
+    if (use_blit)
+        blit_idle();                    /* (the chipset's screen: the last blit's pixels there) */
+    for (int y = r->y0; y < r->y1; y++) {
+        const u8 *l = scr.p + (u32)y * scr.stride;
+        for (int x = r->x0; x < r->x1; x++) {
+            int pen = 0;
+            if (CHUNKY_BM(&scr))
+                pen = l[x];
+            else
+                for (int k = scr.depth - 1; k >= 0; k--)
+                    pen = pen << 1 | (l[(u32)k * scr.bpr + ((u32)x >> 3)] >> (7 - (x & 7)) & 1);
+            *o++ = pal[pen & 15];
+        }
+    }
+}
+static int remote(struct umsg *m)
+{
+    u32 *a = m->a;
+    if (m->uid != 0)
+        return -EPERM;
+    struct win *w = (a[0] == RM_MENUGET || a[0] == RM_MENUPICK || a[0] == RM_FRONT || a[0] == RM_UIASK ||
+                     a[0] == RM_UIGET) ? win_get((int)a[1]) : 0;
+    int s = w ? (int)(w - wins) : -1;
+    if (!w && (a[0] == RM_MENUGET || a[0] == RM_MENUPICK || a[0] == RM_FRONT || a[0] == RM_UIASK || a[0] == RM_UIGET))
+        return -ENOENT;
+    switch (a[0]) {
+    case RM_INFO: {
+        struct dpyrinfo *d = (struct dpyrinfo *)a[1];
+        if (peer(m, PEER_WR, a[1], DPYRINFO_FIRST) < 0 || d->size < DPYRINFO_FIRST)
+            return -EFAULT;
+        memset(d, 0, DPYRINFO_FIRST);
+        d->size = DPYRINFO_FIRST;
+        d->flags = (u16)((grabbed && shown_on ? RMI_SHOWN : 0) | (scr_shown() ? RMI_SCREEN : 0) |
+                         (DEEP_BM(&scr) ? RMI_DEEP : 0));
+        d->con = (u16)(grabbed ? grabbed_con : 0);
+        d->w = scr.w;
+        d->h = scr.h;
+        d->depth = (u8)scr.depth;
+        d->scale = (u8)(rtg ? scale_now() : 2);
+        d->x = (s16)ptx;
+        d->y = (s16)pty;
+        d->buttons = btns;
+        d->focus = focus >= 0 ? wins[focus].id : 0;
+        for (int i = 0; i < NWIN; i++)
+            d->nwin += wins[i].id != 0;
+        d->changes = npix + nglyphs + ncopies + npaints + ndraws;
+        d->wm = wm_cl >= 0 ? cls[wm_cl].pid : 0;
+        return 0;
+    }
+    case RM_PIXELS: {
+        struct dpyrpix *d = (struct dpyrpix *)a[1], q;
+        if (peer(m, PEER_RD, a[1], DPYRPIX_FIRST) < 0)
+            return -EFAULT;
+        memcpy(&q, d, DPYRPIX_FIRST);
+        if (q.size < DPYRPIX_FIRST)
+            return -EFAULT;
+        if (!scr.p)
+            return -ENODEV;
+        if (!q.w || !q.h || q.x < 0 || q.y < 0 || q.x + q.w > scr.w || q.y + q.h > scr.h)
+            return -EINVAL;
+        u32 n = (u32)q.w * q.h;
+        if (n * 4 > q.len || n * 4 > DPYR_PIXMAX)
+            return -E2BIG;
+        if ((q.data & 3) || peer(m, PEER_WR, q.data, n * 4) < 0)
+            return -EFAULT;
+        struct rect r = { q.x, q.y, (s16)(q.x + q.w), (s16)(q.y + q.h) };
+        rm_pixels(&r, (u32 *)q.data);
+        return (int)n;
+    }
+    case RM_WINS: {
+        u32 room = a[2], n = 0;
+        if (room > NWIN)
+            room = NWIN;
+        if (room && peer(m, PEER_WR, a[1], room * DPYRWIN_SIZE) < 0)
+            return -EFAULT;
+        struct dpyrwin *o = (struct dpyrwin *)a[1];
+        for (int k = norder - 1; k >= 0 && n < room; k--) {
+            struct win *x = &wins[order[k]];
+            if (!x->id)
+                continue;
+            struct rect f, in;
+            win_frame_rect(x, &f);
+            win_inside(x, &in);
+            memset(o, 0, DPYRWIN_SIZE);
+            o->id = x->id; o->kind = x->kind; o->flags = x->flags;
+            o->state = (u16)(x->state | (order[k] == focus ? WST_FOCUS : 0));
+            o->fx = f.x0; o->fy = f.y0; o->fw = (u16)(f.x1 - f.x0); o->fh = (u16)(f.y1 - f.y0);
+            o->ix = in.x0; o->iy = in.y0; o->iw = x->iw; o->ih = x->ih;
+            o->pid = cls[x->cl].pid;
+            memcpy(o->name, cls[x->cl].name, DPY_NAME);
+            memcpy(o->title, x->title, DPY_TITLE);
+            o++;
+            n++;
+        }
+        return (int)n;
+    }
+    case RM_MENUGET: {
+        u32 n = w->nmenu < a[3] ? w->nmenu : a[3];
+        if (n && peer(m, PEER_WR, a[2], n) < 0)
+            return -EFAULT;
+        if (n)
+            memcpy((void *)a[2], w->menu, n);
+        return (int)n;
+    }
+    case RM_MENUPICK:
+        if ((a[2] >> 16) > 254)
+            return -EINVAL;
+        ev_win(s, EV_MENU, (int)(a[2] >> 16), (int)(a[2] & 0xFFFF), 0, 0, 0, 0);
+        return 0;
+    case RM_POINTER: {
+        if (!grabbed || !shown_on)
+            return -ENODEV;
+        if (a[3] & RMP_MOVE) {
+            int x = (s32)a[1], y = (s32)a[2];
+            x = x < 0 ? 0 : x >= scr.w ? scr.w - 1 : x;
+            y = y < 0 ? 0 : y >= scr.h ? scr.h - 1 : y;
+            mouse_apply(x, y);
+        }
+        u16 b = (u16)(a[3] & (GQ_LBUTTON | GQ_RBUTTON | GQ_MBUTTON));
+        if (ms.flags & DPYMF_SWAP)      /* (pointer() swaps what comes in: the buttons as the person set them) */
+            b = swapq(b);
+        u8 rec[3] = { 0, 0, (u8)((b & GQ_LBUTTON ? 1 : 0) | (b & GQ_RBUTTON ? 2 : 0) | (b & GQ_MBUTTON ? 4 : 0)) };
+        int e = sys_coninput(confd, CONI_MOUSE, rec, 3);
+        rq = (u16)(a[3] & 0xFF);
+        rq_until = sys_ticks() + 100;
+        return e < 0 ? e : 0;
+    }
+    case RM_FRONT:
+        if (wm_cl >= 0)
+            ev_wm(EV_WM_CLICK, w->id, 1, 0, ptx, pty, 0, 0);
+        else if (w->kind != WK_DESKTOP && w->kind != WK_BAR) {
+            win_stack(s, 0);
+            win_focus(s);
+        }
+        return 0;
+    case RM_UIASK:
+        if (!(w->flags & WF_UI))
+            return -EOPNOTSUPP;
+        free(w->ui);
+        w->ui = 0;
+        w->nui = 0;
+        w->uiask = 1;
+        ev_win(s, EV_UI, 0, 0, 0, 0, 0, 0);
+        return 0;
+    case RM_UIGET: {
+        if (!w->ui)
+            return -EAGAIN;
+        u32 n = w->nui < a[3] ? w->nui : a[3];
+        if (n && peer(m, PEER_WR, a[2], n) < 0)
+            return -EFAULT;
+        if (n)
+            memcpy((void *)a[2], w->ui, n);
+        free(w->ui);
+        w->ui = 0;
+        w->nui = 0;
+        return (int)n;
+    }
+    }
+    return -EINVAL;
+}
 static struct win *mine(int cl, u32 id)
 {
     struct win *w = win_get((int)id);
@@ -2580,6 +2762,8 @@ static int req(struct umsg *m)
 {
     if (m->type == DPY_HELLO)
         return hello(m);
+    if (m->type == DPY_REMOTE)
+        return remote(m);
     int cl = client_of(m);
     if (cl < 0)
         return -ENOTCONN;
@@ -2676,11 +2860,26 @@ static int req(struct umsg *m)
             ptr_update();
             return 0;
         }
+        if (a[1] == WS_UI) {            /* D24 parity: the window's widgets, for wasabid (an answer to EV_UI) */
+            if (a[3] > DPY_UIMAX || !w->uiask)
+                return -EINVAL;         /* (unasked: no client pins the server's memory with them) */
+            if (a[3] && peer(m, PEER_RD, a[2], a[3]) < 0)
+                return -EFAULT;
+            char *t = malloc(a[3] ? a[3] : 1);
+            if (!t)
+                return -ENOMEM;
+            memcpy(t, (const void *)a[2], a[3]);
+            free(w->ui);
+            w->ui = t;
+            w->nui = (u16)a[3];
+            w->uiask = 0;
+            return 0;
+        }
         if (a[1] == WS_FLAGS) {
 #ifdef ZENITH
-            w->flags = (u16)((w->flags & ~(WF_MOTION | WF_RMB | WF_DROP)) | (a[2] & (WF_MOTION | WF_RMB | WF_DROP)));
+            w->flags = (u16)((w->flags & ~(WF_MOTION | WF_RMB | WF_DROP | WF_UI)) | (a[2] & (WF_MOTION | WF_RMB | WF_DROP | WF_UI)));
 #else
-            w->flags = (u16)((w->flags & ~(WF_MOTION | WF_RMB)) | (a[2] & (WF_MOTION | WF_RMB)));
+            w->flags = (u16)((w->flags & ~(WF_MOTION | WF_RMB | WF_UI)) | (a[2] & (WF_MOTION | WF_RMB | WF_UI)));
 #endif
             return 0;
         }

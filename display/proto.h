@@ -407,8 +407,8 @@ struct dpyrwin {
                              * desktop's again -> 0; -EINVAL (another kind, a hot spot out of range), -EFAULT,
                              * -ENOMEM */
 #define WS_UI           8   /* (D24 parity) a[2] the text (the client's memory), a[3] its bytes (0 .. DPY_UIMAX): the
-                             * window's widgets, the answer to EV_UI (kept until wasabid reads it; an unasked one is
-                             * kept as well) -> 0, -EINVAL (too long), -EFAULT. The text: a line a widget, "KIND\tX\tY\t
+                             * window's widgets, the answer to EV_UI (kept until wasabid reads it) -> 0, -EINVAL (too
+                             * long, or not asked: no EV_UI since the last), -EFAULT. The text: a line a widget, "KIND\tX\tY\t
                              * W\tH\tFLAGS\tID\tLABEL\tVALUE\n", X, Y inside-relative, FLAGS letters (d disabled, s
                              * selected or checked, f the keyboard's) or "-", ID the program's own number for it (the same
                              * while its window's layout is), LABEL and VALUE UTF-8 without tabs or newlines; KIND a word

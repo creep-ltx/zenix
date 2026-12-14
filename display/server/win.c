@@ -778,6 +778,9 @@ void win_close(int s)
     bm_free(&w->back);
     free(w->menu);
     w->menu = 0;
+    free(w->ui);                        /* (D24 parity) */
+    w->ui = 0;
+    w->nui = 0;
     w->id = 0;
     w->state = 0;
     if (w->ptr) {                       /* (D57 21.3: off the sprite before it is freed) */

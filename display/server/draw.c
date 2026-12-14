@@ -766,6 +766,16 @@ static void ovl_draw(const struct dpmap *m, const struct rect *r)
         }
     }
 }
+/* D24 parity (RM_PIXELS): r of the deep screen as the card shows it, without the pointer: its pixels, then the overlay
+ * band (shadows, see-through corners) blended over them, into out (rows of r's width) */
+void deep_read(const struct rect *r, unsigned *out)
+{
+    u32 ow = (u32)(r->x1 - r->x0);
+    struct dpmap m = { (dpx *)((unsigned long)out - ((u32)r->y0 * ow + (u32)r->x0) * 4), ow };
+    dp_copy(DPM(&scr), r->x0, r->y0, &m, FBR(*r));
+    if (novl)
+        ovl_draw(&m, r);
+}
 /* r meets a piece of some window's overlay band (not only its rectangle: a window's inside needs no blending) */
 static int ovl_hit(const struct rect *r)
 {

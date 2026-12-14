@@ -28,6 +28,8 @@
  *   where                the check scene's button: "ztgallery: button X Y W H" (on the screen)
  *   wait TICKS           events only
  *   dump PATH            the pretend card's bytes, its rows one after another
+ *   serve DIR SECS       (D24 parity, tools/remote-test.sh z) events until DIR/done exists (at most SECS); whenever
+ *                        DIR/dump exists it is removed and the card dumped to DIR/card.raw, then DIR/dumped made
  *   bench-move N | bench-raise N | bench-redraw N | bench-theme
  *                        timed in the E-clock (an emulator's figure there), with DPY_STAT's counts
  *   mem                  this program's memory and the server's
@@ -295,6 +297,7 @@ static void theme_pick(struct zt_w *w)
             pending_theme = i;
 }
 static void quit_all(struct zt_win *w) { (void)w; zt_quit(); }
+static void pressed(struct zt_w *w) { say("ztgallery: pressed %s\n", w->text); }
 static void menu_pick(struct zt_win *w, int menu, int item)
 {
     say("ztgallery: menu %s %d %d\n", w->title, menu, item);
@@ -306,7 +309,7 @@ static void gallery(void)
     zt_add(row, zt_button("Cancel", 0));
     zt_add(row, zt_button("Disabled", 0))->flags |= ZWF_OFF;
     zt_add(row, zt_space());
-    zt_add(row, zt_button("Save", 0))->flags |= ZWF_DEFAULT;
+    zt_add(row, zt_button("Save", pressed))->flags |= ZWF_DEFAULT;
     row->flags |= ZWF_FILL;
     struct zt_w *g = zt_add(root, zt_group());
     zt_add(g, zt_label("Name"));
@@ -666,6 +669,27 @@ static void command(char *line)
         settle();
     } else if (!strcmp(w[0], "away")) { moveto(dpy_w - 40, dpy_h - 40); settle(); } else if (!strcmp(w[0], "wait") && n >= 2) zt_step(atoi(w[1]));
     else if (!strcmp(w[0], "dump") && n >= 2) { settle(); winfo(); dump(w[1]); }
+    else if (!strcmp(w[0], "serve") && n >= 3 && strlen(w[1]) < 100) {
+        char f[128];
+        struct ustat st;
+        for (u32 t0 = sys_ticks(); sys_ticks() - t0 < (u32)atoi(w[2]) * 100; zt_step(5)) {
+            snprintf(f, sizeof f, "%s/done", w[1]);
+            if (sys_stat(f, &st) == 0)
+                break;
+            snprintf(f, sizeof f, "%s/dump", w[1]);
+            if (sys_stat(f, &st) == 0) {
+                sys_unlink(f);
+                settle();
+                snprintf(f, sizeof f, "%s/card.raw", w[1]);
+                dump(f);
+                snprintf(f, sizeof f, "%s/dumped", w[1]);
+                int fd = sys_open(f, O_WRONLY | O_CREAT | O_TRUNC);
+                if (fd >= 0)
+                    sys_close(fd);
+            }
+        }
+        say("ztgallery: served\n");
+    }
     else if (!strncmp(w[0], "bench-", 6) && n >= 2) bench(w[0], atoi(w[1]));
     else if (!strcmp(w[0], "mem")) mem();
     else if (!strcmp(w[0], "stat")) stat_say(n >= 2 ? w[1] : "stat", 0, 0);   /* the server's counts since the last

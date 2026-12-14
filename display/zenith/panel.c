@@ -229,11 +229,53 @@ void panel_open(void)
     themes_find();
     zmenu_make();
     panel_hcalc();
-    panel_id = dpy_window(WK_BAR, "", 0, 0, dpy_w, panel_h, 0);
+    panel_id = dpy_window(WK_BAR, "Zenith panel", 0, 0, dpy_w, panel_h, WF_UI);
     if (panel_id < 0) {
         dprintf(2, "zenith: the panel's window: %s\n", zstrerror(panel_id) ? zstrerror(panel_id) : "refused");
         panel_id = 0;
+    } else
+        dpy_menu(panel_id, zmenu, (int)strlen(zmenu));  /* (D24 parity: the Zenith menu by name, for wasabid) */
+}
+/* D24 parity: the panel's parts for wasabid (EV_UI): the Zenith menu's title, the program's menus' titles, a button for
+ * each window and workspace, as display/proto.h's WS_UI lines; the Zenith menu's items again (DPY_MENU) */
+static void panel_ui(void)
+{
+    zmenu_make();
+    dpy_menu(panel_id, zmenu, (int)strlen(zmenu));
+    char *b = malloc(DPY_UIMAX);
+    int n = 0;
+    if (!b)
+        return;
+    for (int i = 0; i < nhits && n < DPY_UIMAX - 200; i++) {
+        char lab[48];
+        const char *t = "";
+        if (hits[i].type == H_ZENITH)
+            t = "Zenith";
+        else if (hits[i].type == H_MENU && mtext(hits[i].arg)) {
+            const char *m = mtext(hits[i].arg);
+            int off = *m == MNU_OFF, k = mnu_seglen(m) - off;
+            snprintf(lab, sizeof lab, "%.*s", k < 47 ? k : 47, m + off);
+            t = lab;
+        } else if (hits[i].type == H_WIN) {
+            struct zw *w = zw_get(hits[i].arg);
+            snprintf(lab, sizeof lab, "%s", w && w->title[0] ? w->title : "?");
+            t = lab;
+        } else if (hits[i].type == H_WS) {
+            snprintf(lab, sizeof lab, "Workspace %d", hits[i].arg);
+            t = lab;
+        }
+        char kind[8];
+        strcpy(kind, hits[i].type == H_WS ? "tab" : "button");
+        int k = snprintf(b + n, (size_t)(DPY_UIMAX - n), "%s\t%d\t0\t%d\t%d\t%s\t%d\t", kind, hits[i].x0, hits[i].x1 - hits[i].x0,
+                         panel_h - 1, hits[i].type == H_WS && hits[i].arg == cur_ws ? "s" : "-", i + 1);
+        n += k;
+        for (int j = 0; t[j] && n < DPY_UIMAX - 4; j++)
+            b[n++] = t[j] == '\t' || t[j] == '\n' ? ' ' : t[j];
+        b[n++] = '\t';
+        b[n++] = '\n';
     }
+    dpy_call(DPY_WIN_SET, (u32)panel_id, WS_UI, (u32)b, (u32)n);
+    free(b);
 }
 
 /* ---- menus ---- */
@@ -607,6 +649,15 @@ void menu_key(int code)
 
 void panel_event(const struct dpyev *e)
 {
+    if ((int)e->win == panel_id && e->type == EV_UI) {
+        panel_ui();
+        return;
+    }
+    if ((int)e->win == panel_id && e->type == EV_MENU) {   /* (D24 parity: a pick of the Zenith menu by wasabid) */
+        if (e->code == 0)
+            zenith_pick(e->arg & 0xFF, (e->arg >> 8) - 1);
+        return;
+    }
     if (e->type == EV_EXPOSE) {
         if (swin && (int)e->win == swin)
             sub_paint();

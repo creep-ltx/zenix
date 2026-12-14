@@ -852,7 +852,7 @@ struct zt_win *zt_window_at(const char *title, struct zt_w *root, int x, int y, 
     int W = root->mw + 2 * margin(), H = root->mh + 2 * margin();
     z->w = (short)(w > W ? w : W);
     z->h = (short)(h > H ? h : H);
-    z->id = dpy_window(WK_NORMAL, title, x, y, z->w, z->h, WF_MOTION);
+    z->id = dpy_window(WK_NORMAL, title, x, y, z->w, z->h, WF_MOTION | WF_UI);
     if (z->id < 0) {
         free(z);
         return 0;
@@ -1161,6 +1161,16 @@ static void release(struct zt_win *z, int x, int y)
 static int field_key(struct zt_w *w, int k, const struct dpyev *e)
 {
     int c = w->cur;
+    if (e->qual & (GQ_LAMIGA | GQ_RAMIGA)) {    /* (an Amiga key's shortcut is the menus', never text; Amiga+X empties
+                                                 * the field, as an AmigaOS string gadget: wasabi's `ui set` uses it) */
+        if (e->ch[0] != 'x' && e->ch[0] != 'X')
+            return 0;
+        w->len = w->cur = 0;
+        w->top = 0;
+        w->buf[0] = 0;
+        zt_draw(w);
+        return 1;
+    }
     if (k == ZK_LEFT || k == 2) { while (c > 0 && ((unsigned char)w->buf[--c] & 0xC0) == 0x80) ; }
     else if (k == ZK_RIGHT || k == 6) { if (c < w->len) do c++; while (c < w->len && ((unsigned char)w->buf[c] & 0xC0) == 0x80); }
     else if (k == 1 || k == ZK_SLEFT) c = 0;
@@ -1310,6 +1320,92 @@ int zt_reload(void)
         zt_theme_hook();
     return 0;
 }
+
+/* ---- D24 parity: the window's widgets for wasabid (EV_UI -> DPY_WIN_SET WS_UI, display/proto.h's line format) ---- */
+struct ui_out { char *p; int n, cap, id; };
+static void ui_s(struct ui_out *o, const char *t, int max)
+{
+    for (int i = 0; t && t[i] && i < max && o->n < o->cap; i++)
+        o->p[o->n++] = t[i] == '\t' || t[i] == '\n' || t[i] == '\r' ? ' ' : t[i];
+}
+static void ui_line(struct ui_out *o, const char *kind, int x, int y, int w, int h, const char *fl, const char *label,
+                    const char *value)
+{
+    char b[96];
+    int n = snprintf(b, sizeof b, "%s\t%d\t%d\t%d\t%d\t%s\t%d\t", kind, x, y, w, h, *fl ? fl : "-", o->id);
+    if (o->n + n + 2 >= o->cap)
+        return;                         /* (full: the rest left out; the server's limit is the text's) */
+    memcpy(o->p + o->n, b, (size_t)n);
+    o->n += n;
+    ui_s(o, label, 120);
+    if (o->n < o->cap) o->p[o->n++] = '\t';
+    ui_s(o, value, 120);
+    if (o->n < o->cap) o->p[o->n++] = '\n';
+}
+static void ui_tree(struct ui_out *o, struct zt_w *w)
+{
+    if (!w || (w->flags & ZWF_HIDE))
+        return;
+    char fl[4], v[16];
+    int k = 0;
+    if (w->flags & ZWF_OFF) fl[k++] = 'd';
+    if ((w->kind == ZW_CHECK || w->kind == ZW_RADIO) && w->value) fl[k++] = 's';
+    if (w->win && w->win->focus == w) fl[k++] = 'f';
+    fl[k] = 0;
+    o->id++;
+    snprintf(v, sizeof v, "%d", w->value);
+    switch (w->kind) {
+    case ZW_LABEL: case ZW_HEAD: ui_line(o, "label", w->x, w->y, w->w, w->h, fl, w->text, ""); break;
+    case ZW_BUTTON: ui_line(o, "button", w->x, w->y, w->w, w->h, fl, w->text, ""); break;
+    case ZW_CHECK: ui_line(o, "toggle", w->x, w->y, w->w, w->h, fl, w->text, v); break;
+    case ZW_RADIO: ui_line(o, "radio", w->x, w->y, w->w, w->h, fl, w->text, v); break;
+    case ZW_FIELD: {
+        char t[128];
+        int n = w->len < sizeof t - 1 ? w->len : (int)sizeof t - 1;
+        memcpy(t, w->buf ? w->buf : "", (size_t)(w->buf ? n : 0));
+        t[w->buf ? n : 0] = 0;
+        ui_line(o, "string", w->x, w->y, w->w, w->h, fl, w->text, t);
+        break;
+    }
+    case ZW_SLIDER: ui_line(o, "prop", w->x, w->y, w->w, w->h, fl, w->text, v); break;
+    case ZW_PROGRESS: ui_line(o, "progress", w->x, w->y, w->w, w->h, fl, w->text, v); break;
+    case ZW_LIST: case ZW_GRID: {
+        ui_line(o, "list", w->x, w->y, w->w, w->h, fl, w->text, v);
+        int list = w->kind == ZW_LIST, cols = list ? 1 : grid_cols(w), cw = list ? w->w - 2 : cell_w();
+        int ch = list ? zt_th.row : cell_h(), x0 = list ? w->x + 1 : w->x + 1 + (w->w - 2 - cols * cw) / 2;
+        int shown = list ? (w->h - 2) / ch : grid_rows(w) * cols, first = list ? w->top : w->top * cols;
+        for (int i = 0; i < w->count && i < 100 && w->item; i++) {
+            int on = i >= first && i < first + shown, r = (i - first) / cols, c = (i - first) % cols;
+            char ix[12];
+            snprintf(ix, sizeof ix, "%d", i);
+            ui_line(o, "row", on ? x0 + c * cw : 0, on ? w->y + 1 + r * ch : 0, on ? cw : 0, on ? ch : 0,
+                    i == w->value ? "s" : "", w->item(w, i), ix);
+        }
+        break;
+    }
+    case ZW_TABS: {
+        int tx = w->x, n = 0;
+        for (struct zt_w *p = w->child; p; p = p->next, n++) {
+            int tw = tab_w(p);
+            ui_line(o, "tab", tx, w->y, tw, tab_h(), n == w->value ? "s" : "", p->text, "");
+            tx += tw;
+        }
+        break;
+    }
+    }
+    if (box_kind(w) || w->kind == ZW_TABS)
+        for (struct zt_w *c = w->child; c; c = c->next)
+            ui_tree(o, c);
+}
+static void ui_answer(struct zt_win *z)
+{
+    struct ui_out o = { malloc(DPY_UIMAX), 0, DPY_UIMAX, 0 };
+    if (!o.p)
+        return;
+    ui_tree(&o, z->root);
+    dpy_call(DPY_WIN_SET, (u32)z->id, WS_UI, (u32)o.p, (u32)o.n);
+    free(o.p);
+}
 static void event(struct dpyev *e)
 {
     if (zt_event_hook && zt_event_hook(e))
@@ -1375,6 +1471,10 @@ static void event(struct dpyev *e)
     case EV_MENU:
         if (z->menu)
             z->menu(z, e->code, e->arg);
+        break;
+    case EV_UI:
+        dpy_flush();
+        ui_answer(z);
         break;
     }
 }

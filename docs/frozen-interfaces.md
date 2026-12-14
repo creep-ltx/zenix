@@ -902,7 +902,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   a click: with a manager `EV_WM_CLICK` to it); `RM_UIASK` 8 (`EV_UI` to a `WF_UI` window's program; -EOPNOTSUPP for
   another) and `RM_UIGET` 9 (its answer's bytes, then dropped; -EAGAIN none yet). The window flag `WF_UI` 8 (the program
   answers `EV_UI`); the event `EV_UI` 14 (win: the window to describe); `DPY_WIN_SET`'s what `WS_UI` 8 (a[2] the text,
-  a[3] its bytes, at most `DPY_UIMAX` 8192): a line a widget, `KIND\tX\tY\tW\tH\tFLAGS\tID\tLABEL\tVALUE\n` (X, Y
+  a[3] its bytes, at most `DPY_UIMAX` 8192; taken only after an `EV_UI` for that window, else -EINVAL): a line a widget, `KIND\tX\tY\tW\tH\tFLAGS\tID\tLABEL\tVALUE\n` (X, Y
   inside-relative; FLAGS letters `d` disabled, `s` selected or checked, `f` the keyboard's, or `-`; ID the program's own
   number; LABEL and VALUE UTF-8 without tabs or newlines; KIND one of `button`, `toggle`, `radio`, `string`, `list`,
   `row`, `prop`, `tab`, `label`, `progress`, `custom`; a list's rows follow it as `row`, VALUE the index, a box `0 0 0

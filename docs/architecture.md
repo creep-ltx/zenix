@@ -1923,6 +1923,14 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   display/img/img.h, frozen) that `display/lib/imgload.c` reads without waiting; `zenith-view` puts the rows into the
   server as `IMG_ARGB` tiles as they come and draws them at any zoom with `O_NINE`, `zenith-files` makes its
   thumbnails and `show` its JPEG, PNG and BMP pictures the same way.
+- **The remote control's view of the desktop (D24 parity, d24-remote.md "Parity with the AmigaOS Wasabi"):** every
+  server build answers `DPY_REMOTE` 51 to a root caller without a hello (wasabid): the screen and the pointer
+  (`RM_INFO`), a rectangle of the picture as 0x00RRGGBB (`RM_PIXELS`: the chipset's planes or a card's pens through the
+  palette, a deep screen with its overlays blended in, no pointer), the windows front first (`RM_WINS`), a window's
+  menus and a pick (`RM_MENUGET`, `RM_MENUPICK`), the pointer put at a place with buttons and qualifiers held
+  (`RM_POINTER`: `CON_MOUSE`'s place, `CON_INPUT`'s mouse record, the qualifiers added to its events for 1 s), a window
+  forward (`RM_FRONT`: the manager is told as by a click), and a program's own widgets (`RM_UIASK` sends a `WF_UI`
+  window's client `EV_UI` 14; libzt answers with `WS_UI`'s text, kept by the server until `RM_UIGET`).
 - **The window manager and the terminal** (DESIGN D38 steps 5-6): `zdesk` (`display/zdesk/`, docs/man/zdesk.txt)
   is an ordinary program, the display server's window manager (`DPY_WM_HELLO`): it gives the server its theme's
   frame style and palette, places and shows new windows, answers clicks on frames (drags run in the server: an
