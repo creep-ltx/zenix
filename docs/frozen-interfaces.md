@@ -915,6 +915,11 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   by dlogin at each login, read at its start): lines `NAME LABEL` (a user and a session's label), the newest first, at
   most 32; a greeter preselects the first line's session, and a user's own once the name is typed; a line it cannot
   use is skipped.
+  wasabid's optional encryption: the folder `/etc/wasabid/` with `amiga.crt` and `ca.crt` (PEM, Ed25519 certificates)
+  and `amiga.key` (PEM, PKCS#8 Ed25519, root's, mode 600), as the owner's `wasabi keys amiga NAME` installs them;
+  TLS 1.3 (TLS_CHACHA20_POLY1305_SHA256, X25519, Ed25519, a client certificate signed by `ca.crt` required) to a
+  client whose first byte is 0x16; caps `tls` while it is on; `/etc/wasabid.conf`'s word `plain yes|no` (plain
+  clients too while it is on; 127/8 always). Grows only by new words and files.
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,
