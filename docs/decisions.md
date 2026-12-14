@@ -229,3 +229,15 @@ The media player plays video and audio. A separate, dedicated music player with 
 partner's BBMP, BBX and Charcoal are wanted "some day", not scheduled. Proposed: the music player is built as Zenix's
 BBMP (playlists, Modland/HVSC browsing, tracker and chip formats), so one of the three ports comes with it. The
 partner agreed (2026-12-14).
+
+## 2026-12-14: Order of the remaining Zenith work (partner, replaces the order above)
+
+1. Text editor, with syntax highlighting as plugins loaded on demand (one small file per language).
+2. Small tools (updates, system monitor, calculator, screenshots, archives, NFS/SFTP places in Files, help and fonts
+   viewer).
+3. Network programs: mail, IRC, FTP/SFTP, and other network programs as the partner picks them.
+4. BBS kit (phone book, terminal, transfers, ANSI).
+5. Media player (video and audio), then the music player (Zenix BBMP).
+6. Native web browser.
+7. ZINE: AmigaOS programs in Zenith windows, the demo launcher.
+8. The rest: chipset (AGA) edition, audit, the "some day" ports.
