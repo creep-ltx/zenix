@@ -201,9 +201,10 @@ void dp_image(const struct dpmap *s, int sx, int sy, const struct dpmap *d, cons
     }
 }
 
-/* the part (sx, sy, sw, sh) of s stretched (nearest pixel) onto (dx, dy, dw, dh) of d, only inside c */
+/* the part (sx, sy, sw, sh) of s stretched (nearest pixel) onto (dx, dy, dw, dh) of d, only inside c; copy: each
+ * pixel written as it is (its alpha dropped: a frame known to be opaque), else blended at the opacity ga */
 static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const struct dpmap *d, int dx, int dy,
-                    int dw, int dh, const struct fbr *c, u32 ga)
+                    int dw, int dh, const struct fbr *c, u32 ga, int copy)
 {
     if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0)
         return;
@@ -216,10 +217,31 @@ static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const
     for (int y = y0; y < y1; y++) {
         const dpx *row = at(s, sx, sy + (int)((u32)(y - dy) * (u32)sh / (u32)dh));
         dpx *p = at(d, x0, y);
+        int n = x1 - x0;
+        if (sw == 1) {                  /* one source column (a nine-part's edge or middle): one value the whole run */
+            dpx v = row[0];
+            if (!copy && ga != 255)
+                v = fade(v, ga);
+            u32 a = v >> 24;
+            if (copy || a == 255)
+                for (v &= 0xFFFFFFu; n > 0; n--)
+                    *p++ = v;
+            else if (a) {               /* (a shadow over a plain run: one blend for each new colour under it) */
+                dpx last = ~*p, done = 0;
+                for (; n > 0; n--, p++) {
+                    if (*p != last) {
+                        last = *p;
+                        done = over(v, last);
+                    }
+                    *p = done;
+                }
+            }
+            continue;
+        }
         u32 ix = ix0, acc = ax0;
-        for (int x = x0; x < x1; x++, p++) {
+        for (; n > 0; n--, p++) {
             dpx v = row[ix];
-            *p = over(ga == 255 ? v : fade(v, ga), *p);
+            *p = copy ? v & 0xFFFFFFu : over(ga == 255 ? v : fade(v, ga), *p);
             for (acc += (u32)sw; acc >= (u32)dw; acc -= (u32)dw)
                 ix++;
         }
@@ -237,8 +259,8 @@ static void insets(int n, int a, int b, int *oa, int *ob)
     *ob = n - *oa;
 }
 
-void dp_nine(const struct dpmap *s, int iw, int ih, int l, int t, int rr, int bb, const struct dpmap *d,
-             const struct fbr *dst, const struct fbr *c, int alpha)
+void dp_nine2(const struct dpmap *s, int iw, int ih, int l, int t, int rr, int bb, const struct dpmap *d,
+              const struct fbr *dst, const struct fbr *c, int alpha, int mode)
 {
     u32 ga = alpha < 0 ? 0 : alpha > 255 ? 255 : (u32)alpha;
     if (!ga || l < 0 || t < 0 || rr < 0 || bb < 0 || l + rr > iw || t + bb > ih)
@@ -252,7 +274,13 @@ void dp_nine(const struct dpmap *s, int iw, int ih, int l, int t, int rr, int bb
     int dys[3] = { dst->y0, dst->y0 + T, dst->y1 - B }, dhs[3] = { T, dh - T - B, B };
     for (int j = 0; j < 3; j++)
         for (int i = 0; i < 3; i++)
-            stretch(s, sxs[i], sys[j], sws[i], shs[j], d, dxs[i], dys[j], dws[i], dhs[j], c, ga);
+            if (!(i == 1 && j == 1 && (mode & DPN_HOLLOW)))
+                stretch(s, sxs[i], sys[j], sws[i], shs[j], d, dxs[i], dys[j], dws[i], dhs[j], c, ga, mode & DPN_COPY);
+}
+void dp_nine(const struct dpmap *s, int iw, int ih, int l, int t, int rr, int bb, const struct dpmap *d,
+             const struct fbr *dst, const struct fbr *c, int alpha)
+{
+    dp_nine2(s, iw, ih, l, t, rr, bb, d, dst, c, alpha, 0);
 }
 
 void dp_planar(const u8 *img, unsigned stride, unsigned bpr, int depth, const u8 *mask, int sx, int sy,

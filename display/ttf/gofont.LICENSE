@@ -1,5 +1,6 @@
-Go Regular (display/ttf/go.ttf, installed as /usr/share/fonts/truetype/go.ttf), cut to the characters
-Zenix uses by tools/mkgofont.sh. From golang.org/x/image/font/gofont/ttfs/README:
+Go Regular (display/ttf/go.ttf, installed as /usr/share/fonts/truetype/go.ttf) and Go Medium
+(display/ttf/go-medium.ttf, the package zenith's /usr/share/fonts/truetype/go-medium.ttf), cut to the
+characters Zenix uses by tools/mkgofont.sh. From golang.org/x/image/font/gofont/ttfs/README:
 
 These fonts were created by the Bigelow & Holmes foundry specifically for the
 Go project. See https://blog.golang.org/go-fonts for details.

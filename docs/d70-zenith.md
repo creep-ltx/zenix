@@ -7,6 +7,7 @@ Amiga flavour, dark and gritty); the name **Zenith** (the classic desktop stays 
 Revision 1, 2026-12-13, branch `d70-design`: the design, its self-review (section 17), and stage 1 as built
 (section 18). Not yet approved for building past stage 1: the partner's yes and the main session's review come first.
 Approved 2026-12-13 (docs/decisions.md); stages 2 and 3 built on branch `d70-stage2` (section 20).
+Stages 4 and 5 (frames, shadows, themes; the widget kit) built on branch `d70-stage4` (section 21).
 
 ## 1. In plain words
 
@@ -788,3 +789,172 @@ Tests: `tools/svc-test.sh td` (FS-UAE): every rule above, the last line's nice s
 - **zenith-test's size:** 800 x 600 at both depths in the 8 MB test machine (the pretend card is in fast RAM);
   1024 x 768 runs on a real card or the Pi.
 - **Real hardware:** none of this has run on a real card or on the PiStorm.
+
+## 21. Stages 4 and 5, as built (2026-12-14, branch `d70-stage4`)
+
+### 21.1 The protocol (frozen first)
+
+Commit "frames, shadows, themes and the kit's protocol frozen (before the code)": `DPY_IMAGE_NAME` 26 and
+`DPY_IMAGE_FIND` 27 (shared images by name, `DPYIMG_NAME` 32), `DPY_WM_STYLE2` 30 with `struct dpystyle2` (76 bytes,
+`DS2_CENTRE`), `DPY_POINTER2` 31, `O_NINE` 10 (`NINE_HOLLOW`), `EV_SCREEN`'s `DPYS_THEME` 2 and `EV_ENTER` 13, all
+behind `DPYCAP_SHARED` 8 (docs/frozen-interfaces.md). Choices made there against 4.5-4.6's sketch:
+
+- **`O_NINE` has an opacity word** (11 words), whose bit 8 `NINE_HOLLOW` leaves the middle out (a focus ring, a
+  frame), and it draws only ARGB images (a planar one: nothing).
+- **The frame is opaque but for its four corner squares** (`rtop`, `rbot`, each at most the inset on its side, so a
+  corner never reaches the inside); the frame's picture is written as it is there (one write a pixel, no blend). The
+  corners and the shadow are the **overlay band**.
+- **A stale shared id draws nothing** and is no error; an id once named is never given to another image while the
+  server runs (a bitmap of 8 KB: 65,536 ids), so "never another image" holds even after the 16-bit counter wraps.
+- **The gamma is a theme's number** (tenths, 1.0-3.0) and the server holds the 21 tables, made once by a script
+  (`font.c`): no floating point in the server. 1.2 (the stage-3 table, unchanged) without a manager's.
+- **Every `DPY_WM_STYLE2` sends `DPYS_THEME` before the exposes**, and drops the kept copies (every program draws
+  its inside in the new theme). The manager's end puts `DPY_WM_STYLE`'s frames back and tells everyone again.
+- **`EV_ENTER` goes to every window's program** (no flag): a classic program ignores an event type it does not know
+  (checked: zine's guest, lua, zdesk, show switch on the type).
+
+### 21.2 The server (displayd-zenith only)
+
+- **Painting with an overlay band, revised from 4.6.** 4.6 had the painter blend the band after the opaque regions.
+  That breaks as soon as a program draws into a window lying under another's shadow (its drawing would replace the
+  shadow, and a blend-again would darken the pixels it did not touch) or scrolls with `O_COPY` (copying the shadow
+  along). Built instead: **the screen's bitmap never holds a shadow or a see-through corner.** The visible regions
+  are cut only by the opaque parts, every program draws as before, the kept copies stay plain; the band is blended
+  **at the push** (`deep_put`, draw.c): a band of at most 32 lines that meets an overlay is copied into a scratch
+  buffer (a screen's width x 32 lines, 100 KB at 800 pixels), each window's shadow and corners are blended there back
+  to front where no higher window's opaque part is (`ovls`, worked out in `calc_vis` with the visible regions), and
+  the scratch goes to the card. The pointer is drawn the same way already (D61). Cost: only damaged rows that meet a
+  band are blended, and each such pixel once per push; a change's damage (`paint`'s rectangle) is pushed whole, so a
+  shadow that moves is redrawn where it was and where it is.
+- **Frames from pictures** (`frame_paint2`, win.c): the frame's picture as a nine-part (`dp_nine2`, `DPN_COPY`) over
+  the frame but its inside; the title in the manager's font (a smooth font of the table, the theme's `font-title`),
+  centred or after the left gadgets, cut to whole characters (`font_rfit`), blended over the bar; the gadgets in three
+  states. Without a picture: the flat colour. `win_at` knows the title bar's height and the gadgets' pictures.
+- **Gadgets under the pointer and pressed** (`hover`, displayd.c): the frame part under the pointer is followed on
+  the deep screen and its gadget drawn in its hover or pressed picture; only its rectangle is painted again.
+- **`EV_ENTER`**: the window whose inside holds the pointer is followed at each move; the old one is told it was
+  left, the new one entered (not during a drag or a manager's pointer grab).
+- **The theme's pointer** (`DPY_POINTER2`): up to 32 x 32 ARGB, copied (4 KB), its hot spot used for the card's
+  picture and the kernel's; a guest window's own pointer still wins; the manager's end gives the classic one back.
+- **`dp_nine2`** (deep.c): the nine-part with the modes `DPN_COPY` and `DPN_HOLLOW`, and a fast path for one source
+  column (a nine-part's edges and middle are usually one pixel wide: a fill, or one blend value, a run), checked by
+  `tools/deep-host-test.sh` (both modes against the model).
+- **Images**: 256 of them in the Zenith build (48 in the base: a theme's parts and its icons besides the programs').
+
+### 21.3 The theme folder
+
+`/usr/share/themes/NAME/` (a user's own `~/.config/zenith/themes/NAME/` first; not 7.2's
+`/usr/share/zenith/themes`: a package's paths are at most 55 bytes). Shipped: `daylight`,
+`heritage`, `undercity`, drawn by `tools/mkthemes.py` (every picture from shapes and numbers, noise from a fixed seed;
+the script and its output are committed: `display/zt/themes/`). The user's choice: `~/.config/zenith/settings` (else
+`/etc/zenith`): `theme NAME`, `scale 1|1.5|2`.
+
+- `theme`: one-system settings lines. `name` (shown), `dark yes|no`, `gamma 1.0-3.0`; the colours by role
+  (`#RRGGBB`): `desktop window text text-dim accent accent-text select select-text field field-text border panel
+  panel-text title-active title-inactive title-text title-text-inactive danger ok warn shadow group`; `classic` and 16
+  colours (the pens of classic programs and guests); metrics: `unit` (pixels), `control`, `pad`, `gap`, `row`,
+  `scrollbar` (units), `radius` (pixels); the frame: `frame L T R B`, `title` (the bar's lines), `corners TOP BOTTOM`,
+  `title-centre yes|no`, `title-pad`, `shadow L T R B` (the shadow's extent; a line whose value starts with `#` is the
+  colour), `gadget close|min|zoom left|right N`, `gadget-y`; fonts: `font-ui|bold|title|mono|small|head NAME SIZE`
+  (the table's names: an Amiga font first, then the .ttf); `pointer-hot X Y`; `wallpaper gradient #TOP #BOTTOM` or
+  `wallpaper tile FILE.png`; for each part `inset NAME L T R B` (its nine-part insets at 1x) and `outset NAME N` (drawn
+  N pixels round its control: a focus ring).
+- `NAME.png` in the folder and `2x/NAME.png` (scale 2; `@` is not allowed in a package's paths): the 52 parts listed in `zt_partname` (display/zt/theme.c): the
+  frames, shadows and gadgets, buttons (normal, hover, pressed, disabled, default and its states), fields, the list,
+  the group card, menus, the focus ring, check boxes and radio buttons with their hover pictures, the scroll bar, the
+  slider, the progress bar, tabs, rows. A missing part is drawn from the colours (a fill and a 1-pixel edge).
+- `pointer.png` (and `2x/pointer.png`), `wallpaper.png` for a tile.
+
+The format is frozen when the package first ships the themes (stage 8 adds the icon set and may still grow it).
+
+### 21.4 The widget kit, libzt
+
+`display/zt/` (zt.h, zt.c, theme.c), linked into each program: the widgets of 8.2 that stages 4-5 need: boxes (rows,
+columns, a group card), labels, headings, buttons (default, disabled), check boxes, radio buttons (groups), one-line
+text fields (UTF-8, the cursor kept in view, Left/Right, Ctrl-A/E/K/U, Backspace, Del, Return), lists (virtual: a
+callback gives row i; rows, a selection, its own scroll bar with a thumb to drag and pages), a scroll bar, sliders,
+progress bars, tabs (pages as children), separators, spare room. Layout on the theme's grid: a box stacks its
+children with the gap, `ZWF_GROW` children share the spare room, `ZWF_FILL` take the box's breadth; the window's
+margin is two pads. Hover (motion while inside, `EV_ENTER` when left), pressed (only while the pointer is on it),
+keyboard focus (Tab and Shift-Tab, Space, Return for the default button, arrows in lists, sliders and tabs; a focus
+ring from the theme). Text: the theme's six fonts from the server's table, smooth; on a plain background with an
+opaque background (the server's fast path), on pictures blended. Menus: `zt_menu` gives the window's menus to the
+server (`DPY_MENU`), picks come back to `w->menu`; the panel that shows them is stage 6's. A theme change
+(`DPYS_THEME`): the theme read again, the parts found, the fonts loaded, every window laid out (a window that needs
+more room asks for it) and drawn. Scale (D66, 4.7): the theme's metrics and fonts times 1, 1.5 or 2, the `2x/`
+pictures at 2; the frames, shadows and gadgets stay at 1x on every scale for now (`struct dpystyle2`'s gadget
+places reach 127 pixels: a 2x frame needs a later, grown struct). On a server without `DPYCAP_SHARED` the kit draws flat with the
+nearest pens and the desktop's font.
+
+### 21.5 The proof, the costs, the sizes
+
+- **The proof** (`tools/zt-test.sh`, FS-UAE: an A1200 with a 68EC020 and 8 MB of fast RAM, a pretend card of 800 x 600
+  at 32 bits; `ZT_BIG=1` the same at 1024 x 768 on an A4000 with a 68020 and 32 MB of Zorro III RAM): `ztgallery`
+  (display/test/ztgallery.c, not a command of the system) is the window manager and a kit program at once. **The check
+  scene**: two windows without titles, the front one active, an empty button in each, on the plain desktop, dumped
+  with the pointer away, the front button under the pointer, pressed (focus ring), let go, again after a full
+  redraw, then after live switches to Heritage and Undercity: every pixel of the card equals `tools/ztmodel.py`'s
+  model (numpy, written from deep.h's formulas and the frozen rules, reading the theme's own files), the pointer's
+  40 x 40 left out. Also checked: `EV_ENTER` (the pointer leaves the window in one step: only `EV_ENTER` can unhover
+  the button), menus (the kit's `DPY_MENU`, read back as the panel will with `DPY_WM_MENUGET`, a pick back as
+  `EV_MENU`), every theme switch naming its parts and the kit finding them. **The gallery**: three windows with every
+  widget, a dump per theme (the screenshots).
+- **Found by the model and fixed**: a theme value `#RRGGBB` was read as a comment (every colour was Daylight's
+  built-in one); `shadow` (a colour and the shadow's extent) was taken for the colour; `outset` read the wrong word
+  (focus rings drawn inside their control); Undercity's frame picture had no middle row (its sides undrawn: a
+  frame without a middle row or column is now refused by the publisher, the flat colour instead); numpy masks added
+  together passed 1 where two edges met (white corner pixels in two themes).
+- **The independent code review** (a reviewer given the diff and the design only) found, all fixed: an 8-bit
+  `DPY_CARD` left frames from pictures on and undrawable (the server now turns them off and tells everyone; a
+  manager's `DPY_WM_STYLE2(0)` is taken on any screen); gadget places overflowed the frozen 0-127 at 2x and the title
+  font was scaled twice (frames, shadows and gadgets now stay at 1x on every scale); a kit callback closing its own
+  window was used after free (windows are freed after the pass's events); one program as kit and manager freed the
+  title font it held once (the kit never frees the manager's font); a theme the server refused left programs with
+  unnamed pictures (the publisher checks the frame's numbers first and puts the old names back on a refusal); a theme's
+  `row 0` divided by zero (the grid's numbers clamped); widgets on a hidden tab page drew over the shown one; style
+  pictures were not checked as the manager's (now checked, their ids never given again, and a freed one redraws the
+  frames flat); the manager's end during an outline drag; a name read past unmapped memory; a failed image left
+  image 1's names cleared; image numbers ran out for good after about 1,200 theme switches (the stale shared numbers
+  are now given again then, said in the log); `EV_ENTER` and the gadgets only followed the pointer, not windows
+  changing under it (now after every change too); slider and progress values unclamped; a font held when its
+  metrics failed; the pointer's old place when its picture shrank. Also `-EBUSY` (a drag) and the restored drag of
+  `DPY_WM_STYLE2(0)` added to the frozen text.
+- **Costs (FS-UAE's A1200, 68EC020 at 14 MHz, 8 MB, 800 x 600 x 32 pretend card; the E-clock's time in fast mode:
+  an emulator's figures, for comparison only; 14 MHz is far below Zenith's minimum, a 68030 at 50 MHz):** moving
+  the Files window (262 x 332 with its frame) by 8 pixels: about 2.6 s in Daylight (soft shadows), 1.1 s in
+  Heritage (no shadow), 1.5 s in Undercity (a hard 1-3 pixel edge); raising a window (and the focus change: two
+  windows' frames and shadows): about 4.1 s; drawing the three windows' insides again: 1.6 s each time (434 glyphs);
+  a theme switch with three windows open: 24-28 s (52 PNGs decoded and uploaded, everything drawn again). Where the
+  time goes (`make UDIAG=-DZT_PROFILE`: displayd-zenith says, at each `DPY_STAT` reset, the E-clock ticks of its
+  pushes, of the overlay blends within them, of painting and of frames): in a raise 53 % of the push is blending
+  the shadows (about 100,000 shadow pixels a raise, two multiplies each), the rest copying and converting the damage;
+  painting and frames are under 10 %. Changed after measuring: a shadow over a plain run blends once a colour. Tried and
+  taken back: pushing only the overlay band's pieces a change touched (not its whole damage rectangle) left part of
+  the desktop unpushed after a theme switch in the gallery (the cause not found within this stage; the whole damage
+  is pushed, as tested). To do, measured
+  first: a cheaper shadow blend (a table per alpha step, or the band drawn into the card's row buffer instead of a
+  scratch copy), and on a 68030 the outline drag (`drag` in `struct dpystyle2`) as the default.
+- **Sizes (68k, -Os, measured):** the kit `zt.c` 12,955 bytes of code (3 KB of data: the theme and six fonts'
+  widths), the theme reader `theme.c` 7,966 (the window manager's publishing 1,410 of them; a program that only
+  reads the theme does not link the PNG decoder and inflate: 12 KB); ztgallery (the kit, the PNG decoder, inflate,
+  libdisplay, keys.c, libz) 54 KB. displayd-zenith 140,584 bytes against 127,004 after stage 3 (+13.6 KB: shared
+  images, frames, overlays, gadgets, the pointer, the gamma tables; in memory 206 KB against 165 KB: 256 image slots,
+  the 8 KB of burned ids, the overlay regions); the base displayd and displayd-nortg byte for byte main's (cmp). The
+  three themes: 1.2 MB of PNGs in the repository and the package (1x and 2x; stage 8 may cut it).
+- **Memory (measured in the gallery, three windows):** ztgallery 94 KB (its code 54 KB), displayd-zenith 5.0 MB at
+  800 x 600 (the deep screen 1.9 MB, the pretend card 1.9 MB it owns in the test, kept copies, the theme's pictures);
+  at 1024 x 768 6.8 MB (both 3 MB).
+
+### 21.6 What is left
+
+- **The session (stage 6)**: the panel that shows `DPY_MENU`'s menus (the kit hands them over, checked; nothing shows
+  them yet on Zenith), the wallpaper, launcher, notifications; `ztgallery` stands in as the window manager in the
+  tests. Context menus as a kit pop-up window are not built.
+- **Frames at 2x**: `struct dpystyle2`'s gadget places reach 127 pixels, so frames stay at 1x on every scale; a 2x
+  frame needs a grown struct (a later frozen addition).
+- **Widgets of 8.2 not built in these stages**: text area, grid of icons, tree, tooltip, dialogs, image view,
+  a horizontal scroll bar (lists scroll vertically).
+- **The themes are first drafts** (stage 8: polish, the icon set, the 8-bit palette's choices); the theme folder's
+  format is frozen when the package first ships it.
+- **Speed**: the shadow blend and the band-only push (21.5); a window's expose redraws whole widgets that meet it.
+- **Real hardware**: none of this has run on a real card or on the PiStorm.

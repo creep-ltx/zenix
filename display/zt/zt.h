@@ -1,0 +1,181 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* libzt, Zenith's widget kit (DESIGN D70 8, docs/d70-zenith.md 21; docs/d70-zenith.md 21.4): a small library over
+ * libdisplay, linked into each Zenith program (static, --gc-sections: each program keeps what it uses). It reads the
+ * theme (theme.c: one parser for the kit, the session and settings), finds the theme's pictures the window manager
+ * named (DPY_IMAGE_FIND), lays widgets out on the theme's 4-pixel grid, draws them (smooth text, nine-part pictures)
+ * and routes events (hover through EV_ENTER and motion, presses, keyboard focus, menus through DPY_MENU).
+ *
+ * A program builds a tree of widgets (boxes holding controls), opens a window on it and runs the loop:
+ *
+ *     struct zt_w *box = zt_vbox();
+ *     zt_add(box, zt_label("Name"));
+ *     zt_add(box, zt_field(buf, sizeof buf, 0));
+ *     zt_add(box, zt_button("OK", ok))->flags |= ZWF_DEFAULT;
+ *     zt_window("Hello", box, 0, 0);
+ *     zt_run();
+ *
+ * Nothing is drawn by the program: the kit draws a widget when it changes and the window when the server asks
+ * (EV_EXPOSE), each change one DPY_DRAW batch. On a server without Zenith's drawing (DPYCAP_SHARED) the kit draws
+ * flat colours with the pens (the classic look). */
+#pragma once
+#include "../display.h"
+
+/* ---- the theme (theme.c; the format: docs/d70-zenith.md 21.3) ---- */
+enum {                                  /* colours by role */
+    ZC_DESKTOP, ZC_WINDOW, ZC_TEXT, ZC_DIM, ZC_ACCENT, ZC_ACCENT_TEXT, ZC_SELECT, ZC_SELECT_TEXT, ZC_FIELD,
+    ZC_FIELD_TEXT, ZC_BORDER, ZC_PANEL, ZC_PANEL_TEXT, ZC_TITLE_A, ZC_TITLE_I, ZC_TTEXT_A, ZC_TTEXT_I, ZC_DANGER,
+    ZC_OK, ZC_WARN, ZC_SHADOW, ZC_GROUP, ZC_N
+};
+enum {                                  /* the parts (NAME.png in the theme's folder, named "zt/NAME" by the window manager) */
+    ZP_FRAME_A, ZP_FRAME_I, ZP_SHADOW_A, ZP_SHADOW_I,
+    ZP_GAD,                             /* 9: close, min, zoom x normal, hover, pressed */
+    ZP_BUTTON = ZP_GAD + 9, ZP_BUTTON_H, ZP_BUTTON_P, ZP_BUTTON_D, ZP_DEF, ZP_DEF_H, ZP_DEF_P,
+    ZP_FIELD, ZP_FIELD_D, ZP_FIELD_F, ZP_LIST, ZP_GROUP, ZP_MENU, ZP_FOCUS,
+    ZP_CHECK0, ZP_CHECK0_H, ZP_CHECK1, ZP_CHECK1_H, ZP_RADIO0, ZP_RADIO0_H, ZP_RADIO1, ZP_RADIO1_H,
+    ZP_TRACK, ZP_THUMB, ZP_THUMB_H, ZP_STRACK, ZP_SFILL, ZP_KNOB, ZP_KNOB_H, ZP_PTRACK, ZP_PFILL,
+    ZP_TABBAR, ZP_TAB, ZP_TAB_H, ZP_TAB_A, ZP_ROWSEL, ZP_ROWHOV, ZP_MENUSEL, ZP_TOOLTIP, ZP_N
+};
+extern const char *const zt_partname[ZP_N];
+struct zt_part {
+    unsigned short id;                  /* the named image (0: missing, drawn from the colours) */
+    unsigned short w, h;                /* its size (the PNG's) */
+    unsigned char ins[4];               /* nine-part insets: left, top, right, bottom (scaled) */
+    unsigned char out;                  /* drawn this much outside its control */
+};
+enum { ZF_UI, ZF_BOLD, ZF_TITLE, ZF_MONO, ZF_SMALL, ZF_HEAD, ZF_N };
+struct zt_theme {
+    char name[24];                      /* the folder's name ("daylight") */
+    char title[24];                     /* its name to show ("Daylight") */
+    char dir[112];                      /* its folder */
+    unsigned col[ZC_N];                 /* 0x00RRGGBB */
+    unsigned classic[16];               /* the 16 pens of classic programs */
+    unsigned char dark, gamma;          /* gamma in tenths */
+    unsigned char q, x2;                /* the scale in halves (2: 1x); the 2x pictures in use */
+    short unit, control, pad, gap, row, radius, scrollbar;     /* pixels at the scale */
+    unsigned char frame[4], tbar, corners[2], centre, tpad, gady;      /* the window frame (DPY_WM_STYLE2) */
+    unsigned char gadx[3], shadow[4];
+    struct { char name[24]; unsigned char size; } font[ZF_N];
+    unsigned char hotx, hoty;           /* the pointer's hot spot */
+    unsigned char wallkind;             /* 0 the desktop colour, 1 a gradient, 2 a tile */
+    unsigned wall[2];
+    char walltile[32];
+    struct zt_part part[ZP_N];
+};
+/* the theme NAME (0: the user's setting, else "daylight") at the scale q, from ~/.config/zenith/themes/NAME/ or
+ * /usr/share/themes/NAME/: its settings and its parts' sizes (no ids yet) -> 0, -errno (t holds the built-in
+ * colours of Daylight then: the kit still runs) */
+int zt_theme_read(struct zt_theme *t, const char *name, int q);
+int zt_theme_find(struct zt_theme *t);  /* the parts' ids from the server (DPY_IMAGE_FIND) -> how many found */
+/* the window manager's side (the session, the gallery): the parts decoded and named, the frames (DPY_WM_STYLE2),
+ * the classic palette (DPY_WM_STYLE), the pointer (DPY_POINTER2); the previous theme's images freed after -> 0,
+ * -errno. Frees nothing of t's on failure */
+int zt_theme_publish(struct zt_theme *t);
+int zt_png_upload(const char *path, int *w, int *h);
+extern int zt_wmfont;                   /* the window manager's title font (theme.c), never freed by the kit */
+int zt_font_held(int id);               /* the kit holds this font of the table */    /* a PNG as an IMG_ARGB image -> its id, -errno */
+/* the user's settings (~/.config/zenith/settings, else /etc/zenith): "theme NAME", "scale 1|1.5|2"; the theme's name
+ * into name (24 bytes) -> the scale in halves */
+int zt_settings(char *name);
+int zt_settings_set(const char *theme);         /* the user's theme from now on (written into the settings) */
+
+/* ---- widgets ---- */
+enum {                                  /* zt_w.kind */
+    ZW_VBOX, ZW_HBOX, ZW_GROUP, ZW_LABEL, ZW_HEAD, ZW_BUTTON, ZW_CHECK, ZW_RADIO, ZW_FIELD, ZW_LIST, ZW_SCROLL,
+    ZW_SLIDER, ZW_PROGRESS, ZW_TABS, ZW_SEP, ZW_SPACE
+};
+#define ZWF_GROW    1                   /* takes a share of its box's spare room (along the box) */
+#define ZWF_FILL    2                   /* as wide (vbox) or tall (hbox) as its box */
+#define ZWF_DEFAULT 4                   /* the default button (accent; Return presses it) */
+#define ZWF_OFF     8                   /* disabled */
+#define ZWF_HIDE    16                  /* not shown, no room (a tab's page not chosen) */
+#define ZWF_DIM     32                  /* a label in the dim colour */
+#define ZWF_SMALL   64                  /* a label in the small font */
+#define ZWF_RIGHT   128                 /* a label's text at its right (numbers) */
+struct zt_win;
+struct zt_w;
+typedef void (*zt_cb)(struct zt_w *w);
+struct zt_w {
+    unsigned char kind, flags;
+    unsigned char hot, down;            /* under the pointer; pressed (its part) */
+    short x, y, w, h;                   /* placed, inside-relative */
+    short mw, mh;                       /* wanted (measured), and at least what the program set */
+    short sw, sh;                       /* the program's own least size (0: none) */
+    const char *text;                   /* a label's, a button's text (kept: the program's) */
+    int value, min, max;                /* check/radio 0/1, slider and progress, list's choice, tabs' page */
+    int top;                            /* a list's first row shown, a field's first byte shown */
+    struct zt_w *parent, *child, *next;
+    struct zt_win *win;
+    zt_cb fn;                           /* pressed, toggled, changed, chosen (Return in a list or a field) */
+    void *user;
+    char *buf;                          /* a field's text */
+    unsigned short cap, len, cur;       /* its room, bytes, the cursor */
+    unsigned char group;                /* radio buttons of one group */
+    const char *(*item)(struct zt_w *w, int i);     /* a list's row i (0: none) */
+    int count;                          /* its rows */
+};
+struct zt_w *zt_new(int kind, const char *text);
+struct zt_w *zt_add(struct zt_w *box, struct zt_w *w);     /* -> w (at the end of box) */
+struct zt_w *zt_vbox(void);
+struct zt_w *zt_hbox(void);
+struct zt_w *zt_group(void);            /* a vbox on the theme's group picture (a card of controls) */
+struct zt_w *zt_label(const char *text);
+struct zt_w *zt_head(const char *text); /* a heading (font-head) */
+struct zt_w *zt_button(const char *text, zt_cb fn);
+struct zt_w *zt_check(const char *text, int on, zt_cb fn);
+struct zt_w *zt_radio(const char *text, int group, int on, zt_cb fn);
+struct zt_w *zt_field(char *buf, int cap, zt_cb fn);
+struct zt_w *zt_list(int count, const char *(*item)(struct zt_w *, int), zt_cb fn);
+struct zt_w *zt_slider(int min, int max, int value, zt_cb fn);
+struct zt_w *zt_progress(int value, int max);
+struct zt_w *zt_tabs(zt_cb fn);         /* its children are its pages: zt_tab adds one */
+struct zt_w *zt_tab(struct zt_w *tabs, const char *name, struct zt_w *page);
+struct zt_w *zt_sep(void);
+struct zt_w *zt_space(void);            /* spare room (ZWF_GROW) */
+void zt_set(struct zt_w *w, int value); /* a check, a radio, a slider, a progress bar, a list's choice, a tab */
+void zt_settext(struct zt_w *w, const char *text);
+void zt_setcount(struct zt_w *w, int count);   /* a list's rows */
+void zt_enable(struct zt_w *w, int on);
+void zt_draw(struct zt_w *w);           /* drawn again (in this pass's batch) */
+
+/* ---- windows ---- */
+struct zt_win {
+    int id;                             /* the server's */
+    short w, h;                         /* the inside */
+    struct zt_w *root, *focus, *hot, *press;
+    const char *title;
+    unsigned char active, dirty, kind, gone;   /* gone: closed, freed after this pass's events */
+    short dx0, dy0, dx1, dy1;            /* what to draw again (EV_EXPOSE's rectangles together) */
+    void (*close)(struct zt_win *w);    /* the close gadget (0: zt_quit) */
+    void (*menu)(struct zt_win *w, int menu, int item);
+    void (*key)(struct zt_win *w, int code);        /* a key no widget took */
+    void *user;
+    struct zt_win *next;
+};
+/* a window of kind WK_NORMAL on root, at least w x h (0: the root's wanted size), its title kept -> 0 and errno */
+struct zt_win *zt_window(const char *title, struct zt_w *root, int w, int h);
+void zt_close(struct zt_win *w);
+int zt_menu(struct zt_win *w, const char *menus);  /* DPY_MENU's text: the panel shows them; picks call w->menu */
+
+/* ---- the program ---- */
+extern struct zt_theme zt_th;           /* the theme in use */
+extern struct dpycaps zt_caps;
+extern struct dpyfont zt_font[ZF_N];    /* the theme's fonts (their ids in the server's table) */
+extern int zt_rgb;                      /* the server draws Zenith's orders (DPYCAP_SHARED) */
+int zt_open(const char *prog);          /* the connection, the theme, its fonts -> 0, -errno */
+void zt_end(void);
+int zt_step(int ticks);                 /* events for at most ticks (-1: until one) handled, the changes drawn -> 1
+                                         * while running, 0 after zt_quit, -errno */
+void zt_run(void);                      /* zt_step until zt_quit */
+void zt_quit(void);
+extern int (*zt_event_hook)(struct dpyev *e);   /* sees every event first (a window manager's own): 1 taken */
+extern void (*zt_theme_hook)(void);     /* after the theme changed (DPYS_THEME) */
+extern void (*zt_lost_hook)(void);      /* events were lost (a full ring): the program's own windows drawn again */
+int zt_reload(void);
+void zt_redraw_all(void);               /* every window drawn again */                    /* the theme read again (the setting's), parts found, all laid out and drawn */
+
+/* drawing in the theme's way (for a program's own widgets, the session's panel) */
+void zt_fill(int win, int x, int y, int w, int h, unsigned rgb);
+void zt_part(int win, int part, int x, int y, int w, int h);       /* nine-part (outset included) */
+int zt_textw(int font, const char *s, int n);
+void zt_text(int win, int font, int x, int y, unsigned fg, int bg, const char *s, int n);   /* bg -1: none */
+int zt_px(int units);                   /* units of the grid in pixels at the scale */

@@ -23,3 +23,22 @@ sif /etc/svctab.d/zenith uid 0
 sif /etc/svctab.d/zenith gid 0
 EOD
 debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' || { echo "zenith-install: not written" >&2; exit 1; }
+# D70 stages 4-5: Zenith's themes (/usr/share/themes/NAME/, display/zt/themes) and Go Medium, as the package
+# zenith gives them
+{
+    echo "mkdir /usr/share/themes"
+    for d in display/zt/themes/*/; do
+        t=$(basename "$d")
+        echo "mkdir /usr/share/themes/$t"
+        echo "mkdir /usr/share/themes/$t/2x"
+        find "$d" -type f | sort | while read -r f; do
+            rel=${f#display/zt/themes/}
+            echo "rm /usr/share/themes/$rel"
+            echo "write $f /usr/share/themes/$rel"
+        done
+    done
+    echo "rm /usr/share/fonts/truetype/go-medium.ttf"
+    echo "write display/ttf/go-medium.ttf /usr/share/fonts/truetype/go-medium.ttf"
+} | debugfs -w -f - "$img" >/dev/null 2>&1
+debugfs -R 'stat /usr/share/themes/undercity/theme' "$img" 2>/dev/null | grep -q '^Inode:' ||
+    { echo "zenith-install: the themes were not written" >&2; exit 1; }

@@ -1,0 +1,95 @@
+# Daylight: one of Zenith's themes (DESIGN D70 9.3), its pictures drawn by tools/mkthemes.py: do not edit them
+# by hand, run the script again. The format: docs/d70-zenith.md 21.3
+
+name Daylight
+dark no
+gamma 1.4
+
+desktop #5B7A99
+window #F4F5F7
+text #1E2329
+text-dim #6B7480
+accent #2F6FDB
+accent-text #FFFFFF
+select-text #1E2329
+field-text #1E2329
+panel-text #1E2329
+title-active #E9ECF0
+title-inactive #F4F5F7
+title-text #1E2329
+title-text-inactive #8A929C
+select #D6E4FB
+field #FFFFFF
+border #C9CED6
+panel #F4F5F7
+danger #D2453C
+ok #2E9E5B
+warn #D99A1E
+shadow #0E1B2C
+group #FBFBFC
+classic #5B7A99 #1E2329 #FFFFFF #6B7480 #2F6FDB #E9ECF0 #8A929C #FFFFFF #F4F5F7 #D2453C #2E9E5B #D99A1E #D6E4FB #8E5BC2 #2A9DB5 #C9CED6
+
+unit 4
+control 6
+pad 2
+gap 2
+row 6
+radius 6
+border 1
+scrollbar 3
+frame 1 30 1 6
+title 29
+corners 6 6
+title-centre yes
+title-pad 10
+shadow 18 14 18 24
+gadget close right 28
+gadget zoom right 50
+gadget min right 72
+gadget-y 5
+
+font-ui go 14
+font-bold go-medium 14
+font-title go-medium 14
+font-mono go 14
+font-small go 12
+font-head go-medium 20
+
+pointer-hot 2 2
+wallpaper gradient #4F6E8E #9AAFC4
+
+# the parts: nine-part insets (left top right bottom) at 1x; an outset draws the part that much outside its control
+inset button-disabled 6 6 6 6
+inset button-hover 6 6 6 6
+inset button-normal 6 6 6 6
+inset button-pressed 6 6 6 6
+inset default 6 6 6 6
+inset default-hover 6 6 6 6
+inset default-pressed 6 6 6 6
+inset field 6 6 6 6
+inset field-disabled 6 6 6 6
+inset field-focus 9 9 9 9
+outset field-focus 3
+inset focus 9 9 9 9
+outset focus 3
+inset frame-active 8 30 8 8
+inset frame-inactive 8 30 8 8
+inset group 6 6 6 6
+inset list 6 6 6 6
+inset menu 6 6 6 6
+inset menu-select 4 4 4 4
+inset progress-fill 4 0 4 0
+inset progress-track 4 0 4 0
+inset row-hover 4 4 4 4
+inset row-select 4 4 4 4
+inset scroll-thumb 0 6 0 6
+inset scroll-thumb-hover 0 6 0 6
+inset scroll-track 0 6 0 6
+inset shadow-active 42 38 42 48
+inset shadow-inactive 42 38 42 48
+inset slider-fill 2 0 2 0
+inset slider-track 2 0 2 0
+inset tab-active 6 6 6 6
+inset tab-bar 7 7 7 7
+inset tab-hover 6 6 6 6
+inset tooltip 4 4 4 4

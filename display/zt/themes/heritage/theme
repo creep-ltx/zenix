@@ -1,0 +1,92 @@
+# Heritage: one of Zenith's themes (DESIGN D70 9.3), its pictures drawn by tools/mkthemes.py: do not edit them
+# by hand, run the script again. The format: docs/d70-zenith.md 21.3
+
+name Heritage
+dark no
+gamma 1.2
+
+desktop #4A6FA5
+window #B4B8C0
+text #000000
+text-dim #4A4E56
+accent #E8892A
+accent-text #000000
+select-text #FFFFFF
+field-text #000000
+panel-text #000000
+title-active #4A6FA5
+title-inactive #B4B8C0
+title-text #FFFFFF
+title-text-inactive #000000
+select #4A6FA5
+field #C8CCD2
+border #000000
+panel #B4B8C0
+danger #B3302A
+ok #3C8A4A
+warn #E8892A
+shadow #000000
+group #B4B8C0
+classic #4A6FA5 #000000 #FFFFFF #4A4E56 #4A6FA5 #B4B8C0 #4A4E56 #FFFFFF #B4B8C0 #B3302A #3C8A4A #E8892A #8FAAD0 #9A5BB0 #3A9AAA #000000
+
+unit 4
+control 6
+pad 2
+gap 2
+row 6
+radius 0
+border 1
+scrollbar 4
+frame 4 24 4 4
+title 22
+corners 0 0
+title-centre no
+title-pad 8
+gadget close left 6
+gadget zoom right 24
+gadget min right 44
+gadget-y 3
+
+font-ui go 14
+font-bold go-medium 14
+font-title go-medium 14
+font-mono go 14
+font-small go 12
+font-head go-medium 20
+
+pointer-hot 2 2
+wallpaper tile wallpaper.png
+
+# the parts: nine-part insets (left top right bottom) at 1x; an outset draws the part that much outside its control
+inset button-disabled 2 2 2 2
+inset button-hover 2 2 2 2
+inset button-normal 2 2 2 2
+inset button-pressed 2 2 2 2
+inset default 2 2 2 2
+inset default-hover 2 2 2 2
+inset default-pressed 2 2 2 2
+inset field 2 2 2 2
+inset field-disabled 2 2 2 2
+inset field-focus 3 3 3 3
+inset focus 2 2 2 2
+outset focus 2
+inset frame-active 4 24 4 4
+inset frame-inactive 4 24 4 4
+inset group 2 2 2 2
+inset list 2 2 2 2
+inset menu 2 2 2 2
+inset menu-select 1 1 1 1
+inset progress-fill 2 2 2 2
+inset progress-track 2 2 2 2
+inset row-hover 1 1 1 1
+inset row-select 1 1 1 1
+inset scroll-thumb 2 2 2 2
+inset scroll-thumb-hover 2 2 2 2
+inset scroll-track 2 2 2 2
+inset slider-fill 2 2 2 2
+inset slider-track 2 2 2 2
+inset tab 2 2 2 2
+inset tab-active 2 2 2 2
+inset tab-bar 2 0 2 2
+inset tab-hover 2 2 2 2
+inset tooltip 2 2 2 2

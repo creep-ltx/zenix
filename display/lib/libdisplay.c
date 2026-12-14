@@ -249,8 +249,10 @@ int dpy_fontload(const char *name, int size, int flags, struct dpyfont *f)
     int r = dpy_call(DPY_FONT, (u32)name, (u32)size, (u32)(flags | DPYFN_LOAD), 0);
     if (r < 0 || (r >> 16) < 2)
         return r < 0 ? r : -ENOSYS;     /* (an older server answers the 8 x 8: no table) */
-    if (f && dpy_font(r >> 16, f) < 0)
+    if (f && dpy_font(r >> 16, f) < 0) {
+        dpy_call(DPY_FONT_FREE, (u32)(r >> 16), 0, 0, 0);     /* (not kept held without its metrics) */
         return -EINVAL;
+    }
     return r >> 16;
 }
 int dpy_fontfree(int id) { return dpy_call(DPY_FONT_FREE, (u32)id, 0, 0, 0); }
@@ -291,6 +293,28 @@ int dpy_image_argb(int w, int h, const unsigned *argb)
 {
     return dpy_image_new(w, h, 32, IMG_ARGB, argb);
 }
+/* D70 stages 4-5 (DPYCAP_SHARED): nine-part pictures, shared images, the manager's frames and pointer */
+void dpy_nine(int win, int id, int l, int t, int r, int b, int x, int y, int w, int h, int alpha)
+{
+    unsigned short *o = order(win, O_NINE, 11);
+    if (o) { o[0] = (unsigned short)id; o[1] = (unsigned short)l; o[2] = (unsigned short)t; o[3] = (unsigned short)r;
+             o[4] = (unsigned short)b; o[5] = (unsigned short)x; o[6] = (unsigned short)y; o[7] = (unsigned short)w;
+             o[8] = (unsigned short)h; o[9] = (unsigned short)alpha; }
+}
+static int namecall(int type, int id, const char *name)
+{
+    char nm[DPYIMG_NAME];               /* (the server reads the name's room whole) */
+    memset(nm, 0, sizeof nm);
+    for (int i = 0; i < DPYIMG_NAME - 1 && name[i]; i++)
+        nm[i] = name[i];
+    if (strlen(name) >= DPYIMG_NAME)
+        return -EINVAL;
+    return dpy_call(type, type == DPY_IMAGE_NAME ? (u32)id : (u32)nm, type == DPY_IMAGE_NAME ? (u32)nm : 0, 0, 0);
+}
+int dpy_image_name(int id, const char *name) { return namecall(DPY_IMAGE_NAME, id, name); }
+int dpy_image_find(const char *name) { return namecall(DPY_IMAGE_FIND, 0, name); }
+int dpy_style2(const struct dpystyle2 *s) { return dpy_call(DPY_WM_STYLE2, (u32)s, 0, 0, 0); }
+int dpy_pointer2(int id, int hx, int hy) { return dpy_call(DPY_POINTER2, (u32)id, (u32)(hx << 8 | hy), 0, 0); }
 int dpy_palette(unsigned short *pal, int n) { return dpy_call(DPY_PALETTE, (u32)pal, (u32)n, 0, 0); }
 
 int dpy_port(void) { return myport; }

@@ -669,6 +669,16 @@ $(BUILD)/zenproof.uo: display/test/zenproof.c display/img/png.h display/display.
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/img -Os -c $< -o $@
 $(BUILD)/zenproof.uelf: $(BUILD)/zenproof.uo $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zenproof.uo $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+# DESIGN D70 stage 5: libzt, Zenith's widget kit (display/zt/, docs/man/libzt.txt), linked into each Zenith program
+# (static, --gc-sections); its theme reader (theme.c) also names a theme's pictures for the window manager. ztgallery
+# (display/test/ztgallery.c) shows every widget in every theme for tools/zt-test.sh (not a command of the system)
+ZTOBJS := $(BUILD)/zt-zt.no $(BUILD)/zt-theme.no
+$(BUILD)/zt-%.no: display/zt/%.c display/zt/zt.h display/display.h display/keys.h display/proto.h display/img/png.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/img -Os -c $< -o $@
+$(BUILD)/ztgallery.uo: display/test/ztgallery.c display/zt/zt.h display/display.h display/proto.h kernel/hwinfo.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
+$(BUILD)/ztgallery.uelf: $(BUILD)/ztgallery.uo $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/ztgallery.uo $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # zdesk (DESIGN D38 step 5): the floating window manager, its bar, desktop and settings (display/zdesk/), cold: -Os
 ZDESKOBJS := $(patsubst %,$(BUILD)/zd-%.no,zdesk conf bar desk) $(BUILD)/keys.no
 $(BUILD)/zd-%.no: display/zdesk/%.c display/zdesk/zdesk.h display/display.h display/proto.h display/mousefile.h user/libz.h user/usys.h user/socket.h | $(BUILD)
@@ -1847,7 +1857,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx display/server/zenith.svctab $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx display/server/zenith.svctab display/ttf/go-medium.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \

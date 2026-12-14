@@ -245,7 +245,11 @@ struct client {
 static struct client cls[NCL];
 
 /* ---- images ---- */
+#ifdef ZENITH
+#define NIMG 256                        /* D70: a theme's parts and icons besides the programs' own */
+#else
 #define NIMG 48
+#endif
 #define IMG_BUDGET (64u << 10)          /* a program's images in chip RAM: icons and gadgets, never a screenful */
 struct image { u16 id; u8 cl; struct bm bm; u8 *mask; };
 static struct image imgs[NIMG];
@@ -263,6 +267,63 @@ const u8 *dpy_image(int id, int cl, struct bm **img)
 }
 
 #ifdef ZENITH
+/* ---- D70 stage 4: shared images (DPY_IMAGE_NAME, DPY_IMAGE_FIND): the manager's images by name. An id once named is
+ * never given again while the server runs (shbits), so a program's stale id draws nothing, never another image ---- */
+#define NSHARED 128
+static struct { u16 id; char name[DPYIMG_NAME]; } shn[NSHARED];
+static u8 shbits[8192];
+static int shared_was(u32 id) { return id < 65536 && (shbits[id >> 3] >> (id & 7) & 1); }
+static int shared_named(int id)
+{
+    for (int i = 0; i < NSHARED; i++)
+        if (shn[i].id && shn[i].id == id)
+            return 1;
+    return 0;
+}
+const u8 *dpy_image_draw(int id, int cl, struct bm **img, int *stale)
+{
+    const u8 *m = dpy_image(id, cl, img);
+    *stale = 0;
+    if (*img || !shared_was((u32)id))
+        return m;
+    if (shared_named(id))
+        return dpy_image(id, -1, img);
+    *stale = 1;
+    return 0;
+}
+/* a number no image has now and none was ever named, im's -> 0, or -ENOSPC (every number taken) */
+static int img_newid1(struct bm *b, u16 *id);
+static int img_newid(struct bm *b, u16 *id)
+{
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass) {                     /* every number used: the ones once named and named no more are given again
+                                         * (after some 1,200 theme switches; a program still drawing such a stale id
+                                         * would draw another image: said in the log) */
+            memset(shbits, 0, sizeof shbits);
+            for (int i = 0; i < NSHARED; i++)
+                if (shn[i].id)
+                    shbits[shn[i].id >> 3] |= (u8)(1 << (shn[i].id & 7));
+            dprintf(2, "displayd: every image number used: the stale shared ones given again\n");
+        }
+        if (img_newid1(b, id) == 0)
+            return 0;
+    }
+    return -ENOSPC;
+}
+static int img_newid1(struct bm *b, u16 *id)
+{
+    for (u32 n = 0; n < 65536; n++) {
+        struct bm *other;
+        u16 v = next_img++;
+        if (!next_img) next_img = 1;
+        dpy_image(v, -1, &other);
+        if ((!other || other == b) && !shared_was(v)) {
+            *id = v;
+            return 0;
+        }
+    }
+    return -ENOSPC;
+}
 #define IMG_ARGBMAX (4u << 20)          /* D70: a client's IMG_ARGB images (dpycaps.imgmax) */
 #define IMG_ARGBALL (8u << 20)          /* ... and every client's together */
 static u32 argb_all;                    /* every client's IMG_ARGB bytes together */
@@ -270,12 +331,20 @@ static u32 argb_all;                    /* every client's IMG_ARGB bytes togethe
 static void img_free(int i)
 {
 #ifdef ZENITH
+    for (int k = 0; k < NSHARED; k++)   /* its names go with it */
+        if (imgs[i].id && shn[k].id == imgs[i].id)
+            shn[k].id = 0;
+    int restyle = 0;                    /* a picture of the frames goes: they are drawn again (flat where it was) */
+    for (int k = 0; st2on && imgs[i].id && k < 9; k++)
+        restyle |= st2.gad[k] == imgs[i].id || (k < 2 && (st2.frame[k] == imgs[i].id || st2.shadow[k] == imgs[i].id));
     if (DEEP_BM(&imgs[i].bm)) {
         argb_all -= imgs[i].bm.stride * imgs[i].bm.h;
         if (imgs[i].cl < NCL)
             cls[imgs[i].cl].argbbytes -= imgs[i].bm.stride * imgs[i].bm.h;
         bm_free(&imgs[i].bm);
         imgs[i].id = 0;
+        if (restyle && wm_cl >= 0)
+            win_redraw_all();
         return;
     }
 #endif
@@ -650,8 +719,17 @@ static const char *const arrow[16] = {
 static struct dpymouse ms;              /* in effect */
 static const struct dpyptr *ptr_cur;    /* D57 21.3: a client's pointer shown instead of ms's picture, or 0 */
 static int ptr_col;                     /* ... with its own colours (a screen's) */
+#ifdef ZENITH
+static int p2on, p2w, p2h, p2hx, p2hy;  /* D70: DPY_POINTER2's picture (copied) is the desktop's pointer */
+static u32 p2buf[32 * 32];
+static void theme_event(void);
+static u8 drag_was;                     /* DPY_WM_STYLE's drag while DPY_WM_STYLE2's is in effect */
+#define PHX (ptr_cur ? ptr_cur->hotx : p2on && DEEP_BM(&scr) ? p2hx : ms.hotx)
+#define PHY (ptr_cur ? ptr_cur->hoty : p2on && DEEP_BM(&scr) ? p2hy : ms.hoty)
+#else
 #define PHX (ptr_cur ? ptr_cur->hotx : ms.hotx)     /* the hot spot shown */
 #define PHY (ptr_cur ? ptr_cur->hoty : ms.hoty)
+#endif
 _Static_assert(sizeof(struct dpyptr) == DPYPTR_FIRST, "struct dpyptr");
 static u16 ptr_pa[16], ptr_pb[16];      /* a card's pointer: its picture's two planes */
 static u8 pend;                         /* a card: the pointer moved and is not on the glass yet */
@@ -689,6 +767,9 @@ static void mouse_image(void)
             ptr_pb[y] = img[2 * y + 1];
         }
         fb_pointer_image(ptr_pa, ptr_pb);
+#ifdef ZENITH
+        fb_pointer_argb(p2on && !ptr_cur && DEEP_BM(&scr) ? p2buf : 0, p2w, p2h);
+#endif
         if (grabbed) {                  /* (at the start the card's set-up draws it) */
             fb_pointer(ptx - PHX, pty - PHY);
             set_palette();
@@ -1135,6 +1216,14 @@ static int drv_switch(unsigned w, unsigned h, unsigned bits)
  * the glass, every client told, the windows kept on the screen and drawn again */
 static void screen_resized(int ow, int oh)
 {
+#ifdef ZENITH
+    if (st2on && !DEEP_BM(&scr)) {      /* D70: frames from pictures need the deep screen (an 8-bit picture now) */
+        theme_event();
+        font_gamma(0);
+        style.drag = drag_was;
+        win_style2(0);
+    }
+#endif
     ptx = ptx * (int)card.w / ow;
     pty = pty * (int)card.h / oh;
     if (ptx >= (int)card.w) ptx = (int)card.w - 1;
@@ -1647,6 +1736,37 @@ static void pgrab_event(u16 old, u16 now, u16 qual, int moved)
     if (!now)
         pgrab_w = -1;
 }
+#ifdef ZENITH
+/* D70 stage 4-5: EV_ENTER (the pointer into or out of a window's inside) and a frame's gadgets under the pointer or
+ * pressed, on the deep screen */
+static int ent_s = -1, ent_id;
+static void hover(u16 now)
+{
+    if (!rtg || !DEEP_BM(&scr))
+        return;
+    int part = 0, s = dragging ? -1 : win_at(ptx, pty, &part), in = s >= 0 && !part ? s : -1;
+    struct rect r;
+    if (ent_s >= 0 && wins[ent_s].id != ent_id)
+        ent_s = -1;
+    if (in != ent_s) {
+        if (ent_s >= 0) {
+            win_inside(&wins[ent_s], &r);
+            ev_win(ent_s, EV_ENTER, 0, 0, ptx - r.x0, pty - r.y0, 0, 0);
+        }
+        ent_s = in;
+        ent_id = in >= 0 ? wins[in].id : 0;
+        if (in >= 0) {
+            win_inside(&wins[in], &r);
+            ev_win(in, EV_ENTER, 0, 1, ptx - r.x0, pty - r.y0, 0, 0);
+        }
+    }
+    int g = s >= 0 && part ? win_gadget_at(s, ptx, pty) : -1;
+    win_gadget(g >= 0 ? s : -1, g, g < 0 ? 0 : now & GQ_LBUTTON ? 2 : 1);
+}
+#endif
+#ifdef ZENITH
+void hover_again(void) { hover(btns); }
+#endif
 static void pointer(const struct ugevent *e)
 {
     u16 old = btns, now = e->qual & (GQ_LBUTTON | GQ_RBUTTON | GQ_MBUTTON);
@@ -1695,6 +1815,10 @@ static void pointer(const struct ugevent *e)
             click_n = now & bit[i] ? clicks(i + 1, e->time) : 0;
             button(i + 1, (now & bit[i]) != 0, e->qual);
         }
+#ifdef ZENITH
+    if (moved || old != now)
+        hover(now);
+#endif
 }
 /* a card: the pointer's move onto the glass now: only its old and new place (what else changed waits for the pass's
  * show); FULL: the pass's whole show with it */
@@ -1808,6 +1932,17 @@ static void wm_gone(void)              /* the manager gone: the server places an
 {
     int cl = wm_cl;
     wm_cl = -1;
+#ifdef ZENITH
+    p2on = 0;                           /* D70: the theme's pointer and frames were the manager's */
+    if (rtg)
+        mouse_image();
+    if (st2on) {
+        theme_event();
+        font_gamma(0);
+        style.drag = drag_was;
+        win_style2(0);
+    }
+#endif
     for (int k = 0; k < NWIN; k++)
         if (wins[k].id && wins[k].cl != cl && !(wins[k].state & WST_SHOWN))
             win_show(k, 1, 0);
@@ -1929,14 +2064,55 @@ static int img_argb(struct umsg *m, int cl, const struct dpyimage *d)
     cls[cl].argbbytes += bytes;
     argb_all += bytes;
     im->mask = 0;
-    struct bm *dummy;
-    do {                                /* a number no image has now */
-        im->id = next_img++;
-        if (!next_img) next_img = 1;
-        dpy_image(im->id, -1, &dummy);
-    } while (dummy && dummy != &im->bm);
     im->cl = (u8)cl;
+    if (img_newid(&im->bm, &im->id) < 0) {
+        im->id = 0;
+        img_free(k);
+        return -ENOSPC;
+    }
     return im->id;
+}
+/* a name from the client's memory (DPY_IMAGE_NAME, DPY_IMAGE_FIND): 1-31 bytes of 0x21-0x7E and a 0 -> 0, -EINVAL,
+ * -EFAULT */
+static int name_in(struct umsg *m, u32 a, char *nm)
+{
+    u32 k = 0;
+    if (peer(m, PEER_RD, a, 1) < 0)
+        return -EFAULT;
+    for (; k < DPYIMG_NAME; k++) {
+        if (peer(m, PEER_RD, a + k, 1) < 0)
+            return -EFAULT;             /* (a name running into memory not the client's) */
+        char c = ((const char *)a)[k];
+        nm[k] = c;
+        if (!c)
+            break;
+        if (c < 0x21 || c > 0x7E)
+            return -EINVAL;
+    }
+    return k && k < DPYIMG_NAME && !nm[k] ? 0 : -EINVAL;
+}
+static int name_slot(const char *nm)
+{
+    for (int i = 0; i < NSHARED; i++)
+        if (shn[i].id && !strcmp(shn[i].name, nm))
+            return i;
+    return -1;
+}
+/* EV_SCREEN with DPYS_THEME to every client (before the windows' exposes) */
+static void theme_event(void)
+{
+    struct dpyev e;
+    memset(&e, 0, sizeof e);
+    e.type = EV_SCREEN;
+    e.code = DPYS_THEME;
+    e.arg = DPYM_RTG;
+    e.x = 4;
+    e.y = (short)scale_now();
+    e.w = scr.w;
+    e.h = scr.h;
+    for (int i = 0; i < NCL; i++)
+        if (cls[i].used)
+            ev_to(i, &e);
 }
 #endif
 static struct win *mine(int cl, u32 id)
@@ -1944,7 +2120,20 @@ static struct win *mine(int cl, u32 id)
     struct win *w = win_get((int)id);
     return w && (w->cl == cl || cl == wm_cl) ? w : 0;
 }
+#ifdef ZT_PROFILE
+u32 prof[5];
+static int req1(struct umsg *m);
 static int req(struct umsg *m)
+{
+    u32 t0 = sys_hrtime();
+    int r = req1(m);
+    prof[4] += sys_hrtime() - t0;
+    return r;
+}
+static int req1(struct umsg *m)
+#else
+static int req(struct umsg *m)
+#endif
 {
     if (m->type == DPY_HELLO)
         return hello(m);
@@ -2233,12 +2422,21 @@ static int req(struct umsg *m)
             }
             memcpy(im->mask, src + (u32)d->depth * d->h * wpr, wpr * d->h);
         }
+#ifdef ZENITH
+        if (img_newid(&im->bm, &im->id) < 0) {
+            im->id = 0;                 /* (img_free's accounting needs the slot's bitmap counted as now) */
+            im->cl = (u8)cl;
+            img_free(k);
+            return -ENOSPC;
+        }
+#else
         struct bm *dummy;
         do {                            /* a number no image has now */
             im->id = next_img++;
             if (!next_img) next_img = 1;
             dpy_image(im->id, -1, &dummy);
         } while (dummy && dummy != &im->bm);
+#endif
         im->cl = (u8)cl;
         return im->id;
     }
@@ -2261,7 +2459,7 @@ static int req(struct umsg *m)
         memset(&c, 0, sizeof c);
         c.size = (u16)n;
         int deep = rtg && DEEP_BM(&scr);
-        c.flags = (u16)(deep ? DPYCAP_RGB | DPYCAP_ALPHA | DPYCAP_AAFONT : 0);
+        c.flags = (u16)(deep ? DPYCAP_RGB | DPYCAP_ALPHA | DPYCAP_AAFONT | DPYCAP_SHARED : 0);
         c.bits = (u8)(!rtg ? 0 : card.format == RGBFB_R5G5B5 || card.format == RGBFB_R5G5B5PC ||
                       card.format == RGBFB_B5G5R5PC ? 15 : card.bpp * 8);
         c.scale = (u8)scale_now();
@@ -2283,6 +2481,111 @@ static int req(struct umsg *m)
         if (a[0] > 0xFFFF || (a[0] > DPYF_UI && !font_rok((int)a[0])))
             return -EINVAL;
         return font_rw(font_rok((int)a[0]), (const u8 *)a[1], a[2]);
+    }
+    case DPY_IMAGE_NAME: {              /* D70 stage 4: the manager names one of its images for every client */
+        char nm[DPYIMG_NAME];
+        if (cl != wm_cl)
+            return -EPERM;
+        int r = name_in(m, a[1], nm), k = r < 0 ? -1 : name_slot(nm);
+        if (r < 0)
+            return r;
+        if (!a[0]) {
+            if (k < 0)
+                return -ENOENT;
+            shn[k].id = 0;
+            return 0;
+        }
+        struct bm *b;
+        dpy_image((int)a[0], cl, &b);
+        if (a[0] > 0xFFFF || !b)
+            return -ENOENT;
+        for (int i = 0; i < NSHARED && k < 0; i++)
+            if (!shn[i].id)
+                k = i;
+        if (k < 0)
+            return -ENOSPC;
+        memcpy(shn[k].name, nm, sizeof nm);
+        shn[k].id = (u16)a[0];
+        shbits[a[0] >> 3] |= (u8)(1 << (a[0] & 7));
+        return 0;
+    }
+    case DPY_IMAGE_FIND: {
+        char nm[DPYIMG_NAME];
+        int r = name_in(m, a[0], nm), k = r < 0 ? -1 : name_slot(nm);
+        return r < 0 ? r : k < 0 ? -ENOENT : shn[k].id;
+    }
+    case DPY_WM_STYLE2: {               /* D70 stage 4: frames from pictures, the theme's */
+        struct dpystyle2 st;
+        _Static_assert(sizeof st == DPYSTYLE2_FIRST, "struct dpystyle2 is frozen at 76 bytes");
+        if (cl != wm_cl)
+            return -EPERM;
+        if (a[0] && (!rtg || !DEEP_BM(&scr)))
+            return -ENODEV;
+        if (dragging || shadowing)
+            return -EBUSY;
+        if (a[0]) {
+            if ((a[0] & 1) || peer(m, PEER_RD, a[0], DPYSTYLE2_FIRST) < 0)
+                return -EFAULT;
+            memcpy(&st, (const void *)a[0], sizeof st);
+            if (st.size < DPYSTYLE2_FIRST || st.left > 64 || st.right > 64 || st.top > 64 || st.bottom > 64 ||
+                st.title > st.top || st.rtop > 32 || st.rbot > 32 || st.rtop > st.top || st.rbot > st.bottom ||
+                (st.gamma && (st.gamma < 10 || st.gamma > 30)) || st.sext[0] > 64 || st.sext[1] > 64 ||
+                st.sext[2] > 64 || st.sext[3] > 64 || (st.drag & ~DRAG_OUTLINE))
+                return -EINVAL;
+            st.size = sizeof st;
+            if (st.font != DPYF_UI && !font_rok(st.font))
+                st.font = DPYF_UI;
+            /* its pictures: the manager's own or named ones; each id kept from being given to another image while
+             * the server runs (so a picture freed later draws as nothing, the flat colour, never another's) */
+            u16 ids[15] = { st.frame[0], st.frame[1], st.shadow[0], st.shadow[1] };
+            for (int i = 0; i < 9; i++)
+                ids[4 + i] = st.gad[i];
+            for (int i = 0; i < 13; i++) {
+                struct bm *b;
+                if (!ids[i])
+                    continue;
+                dpy_image(ids[i], cl, &b);
+                if (!b && !shared_named(ids[i]))
+                    return -EINVAL;
+            }
+            for (int i = 0; i < 13; i++)
+                shbits[ids[i] >> 3] |= (u8)(ids[i] ? 1 << (ids[i] & 7) : 0);
+        }
+        if (!a[0] && !st2on)
+            return 0;
+        theme_event();                  /* (before the windows' exposes) */
+        font_gamma(a[0] ? st.gamma : 0);
+        if (a[0] && !st2on)
+            drag_was = style.drag;
+        style.drag = a[0] ? st.drag : drag_was;
+        win_style2(a[0] ? &st : 0);
+        return 0;
+    }
+    case DPY_POINTER2: {                /* D70 stage 4: the theme's pointer, an ARGB picture */
+        if (cl != wm_cl)
+            return -EPERM;
+        if (!rtg || !DEEP_BM(&scr))
+            return -ENODEV;
+        if (a[0]) {
+            struct bm *b;
+            int stale;
+            dpy_image_draw((int)a[0], cl, &b, &stale);
+            if (a[0] > 0xFFFF || !b)
+                return -ENOENT;
+            int hx = (int)(a[1] >> 8 & 0xFF), hy = (int)(a[1] & 0xFF);
+            if (a[1] > 0xFFFF || !DEEP_BM(b) || b->w > 32 || b->h > 32 || hx >= b->w || hy >= b->h)
+                return -EINVAL;
+            for (int y = 0; y < b->h; y++)
+                memcpy(p2buf + y * b->w, b->p + (u32)y * b->stride, (u32)b->w * 4);
+            p2w = b->w;
+            p2h = b->h;
+            p2hx = hx;
+            p2hy = hy;
+        }
+        p2on = a[0] != 0;
+        mouse_image();
+        mouse_apply(-1, -1);            /* (the kernel's hot spot) */
+        return 0;
     }
 #endif
     case DPY_PALETTE: {
@@ -2324,6 +2627,13 @@ static int req(struct umsg *m)
         if (nw > 12) {                  /* D61: a card's pointer: shows, their ticks from the kernel's record, the most */
             o[12] = nptr; o[13] = tptr; o[14] = mptr;
         }
+#ifdef ZT_PROFILE                       /* (make UDIAG=-DZT_PROFILE: where a Zenith change's time goes, E-clock ticks) */
+        if (a[1] & 1) {
+            dprintf(1, "displayd: prof show %u ovl %u paint %u frame %u requests %u\n", prof[0], prof[1], prof[2],
+                    prof[3], prof[4]);
+            memset(prof, 0, sizeof prof);
+        }
+#endif
         if (a[1] & 1)
             nblits = npix = nglyphs = ndraws = npaints = ncopies = nmoves = tmoves = nshows = tshows = twaits =
                 nlate = nptr = tptr = mptr = 0;

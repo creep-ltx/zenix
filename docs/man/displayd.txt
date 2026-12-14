@@ -152,9 +152,17 @@ ZENITH
     table of 16 fonts, 8 a program (DPY_FONT with DPYFN_LOAD: Amiga
     bitmap fonts, TrueType ones in one bit, or smooth: ttf2font(1) -a's
     cache, run once a size) and text in RGB in any of them (O_RTEXT,
-    DPY_TEXTW). On the chipset, or a card
-    of 8 bits, it draws as displayd does and DPY_CAPS says no RGB. Its
-    kept copies may take 4 MB of fast RAM (2 MB for the pens).
+    DPY_TEXTW). The window manager may name its pictures for every
+    program (DPY_IMAGE_NAME, found by DPY_IMAGE_FIND; a theme's parts),
+    draw frames from pictures (DPY_WM_STYLE2: a nine-part frame, opaque
+    but for its rounded corners, gadgets that follow the pointer, a
+    shadow) and give the pointer an ARGB picture (DPY_POINTER2); any
+    program draws nine-part pictures (O_NINE) and hears when the pointer
+    enters or leaves a window (EV_ENTER). The shadows and corners are
+    never in the screen's bitmap: they are blended where the screen is
+    shown, in its damage only. On the chipset, or a card of 8 bits, it
+    draws as displayd does and DPY_CAPS says no RGB. Its kept copies may
+    take 4 MB of fast RAM (2 MB for the pens).
 
 OPTIONS
     -persist  stay when the last client has gone (a login manager's)

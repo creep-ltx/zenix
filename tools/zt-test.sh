@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Zenith's frames, shadows, themes and widget kit (DESIGN D70 stages 4-5, docs/d70-zenith.md 21) in FS-UAE through the
+# cage rig: an A1200 (68EC020) with 8 MB of fast RAM, its image given Zenith's display server, the drop-in, the three
+# themes and Go Medium as the package zenith gives them (tools/zenith-install.sh). ztgallery (display/test/ztgallery.c)
+# makes a pretend card of 800 x 600 at 32 bits, becomes the window manager, names each theme's pictures and shows:
+#  - the check scene: two windows without titles, an empty button in each, on the plain desktop; dumped in its states
+#    (the pointer away, over the front button, the button pressed and let go: hover, pressed, the focus ring) in all
+#    three themes (a live switch each time); every pixel compared with tools/ztmodel.py's model, which is written
+#    from deep.h's formulas and the frozen rules (the frame's opaque part, the shadow and the see-through corners
+#    blended back to front where no higher window covers them), reading the theme's own files
+#  - the gallery: every widget in three windows, a dump in each theme (the screenshots: OUT/zt-THEME.png, true size;
+#    copied to ZT_SHOTS when it is set), and the costs: a window moved with shadows, raised, redrawn, a theme switch
+#    (DPY_STAT's counts and the E-clock: an emulator's figures), the memory of the program and the server
+# usage: tools/zt-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
+cd "$(dirname "$0")/.." || exit 1
+export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zt-serial}
+OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zt.XXXXXX")}; mkdir -p "$OUT"
+B=$OUT/build
+[ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT       # (ZT_KEEP=1: the build and its image kept)
+# ZT_BIG=1: the same at 1024 x 768 on an A4000 with a 68020 and 32 MB of Zorro III RAM (the card and the deep screen
+# need more than an A1200's 8 MB): the screenshots' size of docs/d70-zenith.md 9.5
+W=800 H=600 PLACE="place Controls 24 40;place Files 516 28;place Settings 350 340" MOVETO="600 160"
+MACHINE=fsuae/a1200-020-fast.fs-uae SET="fast_memory=8192"
+if [ -n "$ZT_BIG" ]; then
+    W=1024 H=768 PLACE="place Controls 112 96;place Files 456 72;place Settings 592 376" MOVETO="600 200"
+    MACHINE=fsuae/a4000-dev.fs-uae SET="zorro_iii_memory=32768;uae_cpu_model=68020;uae_mmu_model="
+fi
+pass=1
+check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
+make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+    >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
+tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
+# room for the dumps (11 of 1.9 MB): the test's own copy of the image grown to 64 MB
+e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >"$OUT/resize.log" 2>&1 ||
+    { echo "FAIL the image could not be grown"; exit 1; }
+
+cat >"$OUT/check.txt" <<'EOS'
+flat 1
+theme daylight
+check
+away
+dump /root/zt/c1.raw
+hover
+dump /root/zt/c2.raw
+left 1
+dump /root/zt/c3.raw
+redraw
+dump /root/zt/c3b.raw
+left 0
+dump /root/zt/c4.raw
+away
+theme heritage
+dump /root/zt/c5.raw
+hover
+dump /root/zt/c6.raw
+away
+theme undercity
+dump /root/zt/c7.raw
+hover
+left 1
+dump /root/zt/c8.raw
+left 0
+quit
+EOS
+cat >"$OUT/check16.txt" <<'EOS'
+flat 1
+theme undercity
+check
+away
+dump /root/zt/d1.raw
+hover
+left 1
+dump /root/zt/d2.raw
+left 0
+quit
+EOS
+cat >"$OUT/gallery.txt" <<'EOS'
+theme daylight
+gallery
+@PLACE@
+menus Controls
+focus Settings
+focus Controls
+key 0x42
+moveto @MOVETO@
+mem
+dump /root/zt/g-daylight.raw
+bench-move 16
+bench-raise 9
+bench-redraw 4
+bench-theme 0
+dump /root/zt/g-heritage.raw
+bench-move 16
+bench-theme 1
+dump /root/zt/g-undercity.raw
+bench-move 16
+mem
+quit
+EOS
+{
+    echo "mkdir /root/zt"
+    for f in "$OUT/check.txt" "$OUT/check16.txt" "$OUT/gallery.txt"; do echo "write $f /root/zt/$(basename "$f")"; done
+    echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
+} | debugfs -w -f - "$B/zenix.hdf" >/dev/null 2>&1
+sed -i "s|^@PLACE@\$|$(echo "$PLACE" | sed 's/;/\\n/g')|; s|@MOVETO@|$MOVETO|" "$OUT/gallery.txt"
+debugfs -w -R "rm /root/zt/gallery.txt" "$B/zenix.hdf" >/dev/null 2>&1
+debugfs -w -R "write $OUT/gallery.txt /root/zt/gallery.txt" "$B/zenix.hdf" >/dev/null 2>&1
+
+cat >"$OUT/zt-script.txt" <<'EOS'
+wait zenix:/# 150
+sleep 2
+send ztgallery -fb @FB@ /root/zt/check.txt\r
+wait ztgallery: end 1200
+sleep 4
+send ztgallery -fb @FB16@ /root/zt/check16.txt\r
+wait ztgallery: end 900
+sleep 4
+GALLERY
+send sync; echo zt-end-$((40+2))\r
+wait zt-end-42 60
+shot end
+EOS
+# ZT_PARTS=check or gallery: that part alone (a quicker run while working on it)
+if [ "$ZT_PARTS" = gallery ]; then
+    sed -i '/check.txt\\r$/,/^sleep 4$/d; /check16.txt\\r$/,/^sleep 4$/d' "$OUT/zt-script.txt"
+fi
+if [ "${ZT_PARTS:-check gallery}" != check ]; then
+    sed -i 's|^GALLERY$|send ztgallery -fb @FB@ /root/zt/gallery.txt\\r\nwait ztgallery: end 1200\nsleep 4|' "$OUT/zt-script.txt"
+else
+    sed -i '/^GALLERY$/d' "$OUT/zt-script.txt"
+fi
+sed -i "s|@FB@|${W}x${H}x4|g; s|@FB16@|${W}x${H}x2|g" "$OUT/zt-script.txt"
+ZENIX_FSUAE_SET="$SET" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$MACHINE" "$OUT/zt.fs-uae" || exit 1
+ZOOMOUT=0 SHOT_LIMIT=2400 timeout -k 20 2500 python3 tools/shot.py "$OUT/zt.fs-uae" "$OUT/zt-script.txt" "$OUT/zt" \
+    >"$OUT/shot.log" 2>&1
+L=$OUT/zt-serial.txt; tr -d '\r' < "$OUT/zt.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
+
+grep -aq "ztgallery: open 0 screen ${W}x$H caps 15" "$L"
+check "the server says RGB, alpha, smooth fonts and shared images (DPYCAP_SHARED) on the 32-bit card" $?
+[ "$(grep -acE 'ztgallery: theme (daylight|heritage|undercity) 0 \((Daylight|Heritage|Undercity), [1-9][0-9]+ parts found\)' "$L")" -ge 5 ]
+check "every theme switch named the theme's parts and the kit found them (DPY_IMAGE_NAME, DPY_IMAGE_FIND, DPY_WM_STYLE2)" $?
+# c4 had the front button under the pointer; "away" leaves its window in one step of the pointer (no motion event
+# inside it on the way), so only EV_ENTER can have told the kit: the button not hot before c5's dump
+awk '/ztgallery: dump \/root\/zt\/c4.raw/{f=1} f && /ztgallery: btn /{if (++n == 2) {print; exit}}' "$L" | grep -q 'hot 0'
+check "EV_ENTER: the pointer left the window and the kit took the hover away" $?
+for f in c1 c2 c3 c3b c4 c5 c6 c7 c8 d1 d2 g-daylight g-heritage g-undercity; do
+    debugfs -R "dump /root/zt/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
+done
+n=0
+for k in 1 2 3 3b 4 5 6 7 8; do
+    r=$(python3 tools/ztmodel.py check "$L" "/root/zt/c$k.raw" "$OUT/c$k.raw" display/zt/themes $W $H 4 \
+        --png "$OUT/zt-check-$k.png")
+    echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 check scene $k: /"
+    case "$r" in PASS*) n=$((n + 1));; *) pass=0;; esac
+done
+for k in 1 2; do                        # the card at 16 bits (R5G6B5)
+    r=$(python3 tools/ztmodel.py check "$L" "/root/zt/d$k.raw" "$OUT/d$k.raw" display/zt/themes $W $H 2 \
+        --png "$OUT/zt-check16-$k.png")
+    echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 check scene at 16 bits $k: /"
+    case "$r" in PASS*) ;; *) pass=0;; esac
+done
+for t in daylight heritage undercity; do
+    python3 tools/ztmodel.py png "$OUT/g-$t.raw" $W $H 4 "$OUT/zt-$t-${W}x$H.png" ||
+        { echo "FAIL the gallery's dump in $t"; pass=0; }
+done
+[ -s "$OUT/zt-daylight-${W}x$H.png" ] && [ -s "$OUT/zt-heritage-${W}x$H.png" ] && [ -s "$OUT/zt-undercity-${W}x$H.png" ]
+check "the gallery in the three themes dumped (OUT/zt-THEME-${W}x$H.png)" $?
+grep -aq 'ztgallery: menus Controls: Project|Open|Save|Quit/Edit|Cut|Copy|Paste' "$L" && grep -aq 'ztgallery: menu Controls 1 2' "$L"
+check "menus: the kit gave the window's menus to the server (DPY_MENU), a pick came back (EV_MENU: Edit, Paste)" $?
+grep -a 'ztgallery: bench \|ztgallery: mem ' "$L" | sed 's/^.*ztgallery: /  /'
+[ "$(grep -ac 'ztgallery: bench .* (an emulator' "$L")" -ge 7 ]
+check "the costs measured (a move in each theme: Daylight's soft shadows, Heritage without, Undercity's hard edge; raise, redraw, two theme switches; an emulator's figures)" $?
+if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zt-*.png "$ZT_SHOTS/"; fi
+exit $((1 - pass))

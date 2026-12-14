@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* ztgallery: every widget of libzt in a theme (DESIGN D70 stages 4-5, docs/d70-zenith.md 21), for tools/zt-test.sh
+ * and the screenshots. It is the window manager too (stage 6's session is not built yet): it names the theme's
+ * pictures, sends the frames, places, raises and focuses windows, drags them by their titles, and draws a desktop
+ * from the theme's wallpaper setting. Not a command of the system: the test copies it onto its image.
+ *
+ *   ztgallery [-fb WxHxB] [SCRIPT]
+ *
+ * -fb: a pretend graphics card, as dpytest -fb. SCRIPT: one command a line, run in turn between the event passes
+ * ('#' comments); each answers "ztgallery: ..." on its standard output:
+ *   theme NAME           the theme from now on (written into the settings, named, every window drawn again)
+ *   gallery | check      the gallery's windows, or the check scene (one window, one empty button, no titles)
+ *   flat 0|1             the desktop plain (its colour) or the wallpaper
+ *   moveto X Y           the pointer to X, Y (CON_INPUT, acceleration off)
+ *   left 0|1             the left button down or up there
+ *   key CODE [SHIFT]     a raw key pressed and let go
+ *   place TITLE X Y      a window's frame to X, Y; raise TITLE; focus TITLE
+ *   info                 every window's place: "ztgallery: win TITLE frame X Y inside X Y W H active A"
+ *   where                the check scene's button: "ztgallery: button X Y W H" (on the screen)
+ *   wait TICKS           events only
+ *   dump PATH            the pretend card's bytes, its rows one after another
+ *   bench-move N | bench-raise N | bench-redraw N | bench-theme
+ *                        timed in the E-clock (an emulator's figure there), with DPY_STAT's counts
+ *   mem                  this program's memory and the server's
+ *   quit */
+#include "libz.h"
+#include "zt.h"
+#include "../../kernel/hwinfo.h"
+typedef unsigned char u8;
+typedef unsigned short u16;
+
+static void say(const char *fmt, ...)
+{
+    char b[240];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    sys_write(1, b, (u32)n);
+}
+
+/* the pretend card (dpytest -fb's) */
+static struct hwfb *fbrec;
+static int fb_make(const char *spec)
+{
+    char *e;
+    u32 w = (u32)strtol(spec, &e, 10), h = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0,
+        b = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0;
+    struct hwinfo *hw = (struct hwinfo *)HWINFO_ADDR;
+    if (*e || w < 320 || w > 2048 || h < 200 || h > 2048 || b < 2 || b > 4 || sys_getuid() != 0 ||
+        hw->magic != HWINFO_MAGIC) {
+        dprintf(2, "ztgallery: -fb %s: WxHxB (root's, on a machine whose boot left its hardware table)\n", spec);
+        return -1;
+    }
+    fbrec = &hw->fb;
+    fbrec->magic = 0;
+    fbrec->base = 0;
+    fbrec->width = (u16)w;
+    fbrec->height = (u16)h;
+    fbrec->bpr = w * b;
+    fbrec->bpp = (u8)b;
+    fbrec->format = b == 2 ? 10 : b == 3 ? 2 : 6;
+    fbrec->flags = HWFB_TEST;
+    fbrec->hvs = fbrec->dl_rtg = fbrec->dl_chip = 0;
+    fbrec->magic = HWFB_MAGIC;
+    return 0;
+}
+
+/* ---- the desktop: the theme's wallpaper (a gradient, a tile) or its colour ---- */
+static int desk = -1, flat_desk, tile_id, tile_w, tile_h;
+static void desk_tile(void)
+{
+    if (tile_id > 0)
+        dpy_image_free(tile_id);
+    tile_id = 0;
+    if (zt_th.wallkind != 2)
+        return;
+    char path[180];
+    snprintf(path, sizeof path, "%s/%s", zt_th.dir, zt_th.walltile);
+    tile_id = zt_png_upload(path, &tile_w, &tile_h);
+}
+static void desk_draw(int x0, int y0, int x1, int y1)  /* the part x0..x1, y0..y1 */
+{
+    if (desk < 0)
+        return;
+    int H = dpy_h;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > dpy_w) x1 = dpy_w;
+    if (y1 > H) y1 = H;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    if (flat_desk || !zt_th.wallkind || (zt_th.wallkind == 2 && tile_id <= 0))
+        zt_fill(desk, x0, y0, x1 - x0, y1 - y0, zt_th.col[ZC_DESKTOP]);
+    else if (zt_th.wallkind == 1) {     /* a line a colour, each gun from the top's to the bottom's */
+        unsigned a = zt_th.wall[0], b = zt_th.wall[1];
+        for (int y = y0; y < y1; y++) {
+            unsigned c = 0;
+            for (int k = 0; k < 24; k += 8) {
+                int ca = (int)(a >> k & 255), cb = (int)(b >> k & 255);
+                c |= (unsigned)((ca * (H - 1 - y) + cb * y + (H - 1) / 2) / (H - 1)) << k;
+            }
+            zt_fill(desk, x0, y, x1 - x0, 1, c);
+        }
+    } else {
+        dpy_clip(desk, x0, y0, x1 - x0, y1 - y0);
+        for (int y = y0 / tile_h * tile_h; y < y1; y += tile_h)
+            for (int x = x0 / tile_w * tile_w; x < x1; x += tile_w)
+                dpy_rimage(desk, tile_id, 0, 0, tile_w, tile_h, x, y, 255);
+        dpy_clip(desk, 0, 0, 0, 0);
+    }
+    dpy_flush();
+}
+static void desk_all(void) { desk_draw(0, 0, dpy_w, dpy_h); }
+
+/* ---- the window manager ---- */
+#define NW 16
+static struct { int id; char title[DPY_TITLE]; int x, y; } mw[NW];
+static int nmw, wfocus;
+static int mw_find(int id)
+{
+    for (int i = 0; i < nmw; i++)
+        if (mw[i].id == id)
+            return i;
+    return -1;
+}
+static int mw_title(const char *t)
+{
+    for (int i = 0; i < nmw; i++)
+        if (!strcmp(mw[i].title, t))
+            return i;
+    return -1;
+}
+static void focus(int id)
+{
+    dpy_call(DPY_WM_STACK, (unsigned)id, 0, 0, 0);
+    dpy_call(DPY_WM_FOCUS, (unsigned)id, 0, 0, 0);
+    wfocus = id;
+}
+static int place_x = 24, place_y = 24;
+/* a window of this program's own: the server shows it without asking the manager (EV_WM_NEW is for other
+ * programs' windows), so it is placed, listed and focused here */
+static struct zt_win *manage(struct zt_win *z)
+{
+    if (!z || nmw >= NW)
+        return z;
+    mw[nmw].id = z->id;
+    snprintf(mw[nmw].title, DPY_TITLE, "%s", z->title);
+    mw[nmw].x = place_x;
+    mw[nmw].y = place_y;
+    dpy_call(DPY_WM_PLACE, (unsigned)z->id, (unsigned)(place_x << 16 | place_y), (unsigned)(z->w << 16 | z->h), 0);
+    place_x += 32;
+    place_y += 24;
+    nmw++;
+    focus(z->id);
+    return z;
+}
+static int wm_event(struct dpyev *e)
+{
+    switch (e->type) {
+    case EV_WM_NEW: {
+        if ((e->arg & 0xFF) == WK_DESKTOP) {
+            dpy_call(DPY_WM_SHOW, e->win, 0, 0, 0);
+            return 1;
+        }
+        struct dpyinfo in;
+        if (nmw < NW && dpy_info(e->win, &in) == 0) {
+            mw[nmw].id = e->win;
+            memcpy(mw[nmw].title, in.title, DPY_TITLE);
+            mw[nmw].x = place_x;
+            mw[nmw].y = place_y;
+            dpy_call(DPY_WM_PLACE, e->win, (unsigned)(place_x << 16 | place_y), (unsigned)(in.w << 16 | in.h), 0);
+            place_x += 32;
+            place_y += 24;
+            nmw++;
+        }
+        dpy_call(DPY_WM_SHOW, e->win, 0, 0, 0);
+        focus(e->win);
+        return 1;
+    }
+    case EV_WM_CLICK:
+        if (e->win != (unsigned)desk && e->win != (unsigned)wfocus)
+            focus(e->win);
+        return 1;
+    case EV_WM_FRAME:
+        if (e->win != (unsigned)wfocus)
+            focus(e->win);
+        if (e->code == FP_TITLE && (e->qual & 1) == 0)
+            dpy_call(DPY_WM_DRAG, e->win, DRAG_MOVE, 0, 0);
+        else if (e->code == FP_SIZE)
+            dpy_call(DPY_WM_DRAG, e->win, DRAG_RESIZE, 0, 0);
+        else if (e->code == FP_CLOSE)
+            dpy_call(DPY_WM_CLOSE, e->win, 0, 0, 0);
+        else if (e->code == FP_MIN)
+            dpy_call(DPY_WM_STACK, e->win, 1, 0, 0);
+        return 1;
+    case EV_WM_GONE: {
+        int i = mw_find(e->win);
+        if (i >= 0)
+            mw[i] = mw[--nmw];
+        return 1;
+    }
+    case EV_WM_DRAGEND: case EV_WM_TITLE: case EV_WM_KEY: case EV_WM_SIZE: case EV_WM_MENU:
+        if (e->type == EV_WM_SIZE)
+            dpy_call(DPY_WM_PLACE, e->win, (unsigned)(e->x << 16 | (u16)e->y), (unsigned)(e->w << 16 | e->h), 0);
+        return 1;
+    case EV_EXPOSE: case EV_SCREEN:
+        if (e->type == EV_SCREEN)
+            return 0;                   /* (the kit reads the theme again; the desktop after it: theme_hook) */
+        if (e->win == (unsigned)desk) {
+            desk_draw(e->x, e->y, e->x + e->w, e->y + e->h);
+            return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+static struct zt_w *rd[3];
+static const char *const tnames[3] = { "daylight", "heritage", "undercity" };
+static void theme_hook(void)
+{
+    desk_tile();                        /* (drawn at the exposes that follow DPYS_THEME) */
+    for (int i = 0; i < 3; i++)         /* the Settings window's choice follows the theme in use */
+        if (rd[i] && !strcmp(zt_th.name, tnames[i]))
+            zt_set(rd[i], 1);
+}
+
+/* ---- the gallery's windows ---- */
+static const char *const files[] = {
+    "Documents", "Music", "Pictures", "Projects", "Downloads", "Amiga", "readme.txt", "zenith.png",
+    "sunset.jpg", "cracktro.mod", "notes.md", "startup.sh", "kernel.zx", "backup.tar", "fonts", "themes",
+    "letter.txt", "budget.csv", "demo.lha", "map.iff", "track01.wav", "invoice.pdf", "todo.txt", "logo.svg",
+    "archive.zip", "config", "boot.log", "game.adf", "photo.png", "song.mod",
+};
+static const char *file_item(struct zt_w *w, int i) { (void)w; return i < 30 ? files[i] : 0; }
+static char name_buf[64] = "Ada Lovelace", search_buf[64] = "";
+static struct zt_w *prog, *vol;
+static void vol_moved(struct zt_w *w) { zt_set(prog, w->value); }
+static int pending_theme = -1;
+static void theme_pick(struct zt_w *w)
+{
+    for (int i = 0; i < 3; i++)
+        if (w == rd[i])
+            pending_theme = i;
+}
+static void quit_all(struct zt_win *w) { (void)w; zt_quit(); }
+static void menu_pick(struct zt_win *w, int menu, int item)
+{
+    say("ztgallery: menu %s %d %d\n", w->title, menu, item);
+}
+static void gallery(void)
+{
+    /* Controls: buttons, check boxes, radio buttons, a text field, a slider, a progress bar */
+    struct zt_w *root = zt_vbox(), *row = zt_hbox();
+    zt_add(row, zt_button("Cancel", 0));
+    zt_add(row, zt_button("Disabled", 0))->flags |= ZWF_OFF;
+    zt_add(row, zt_space());
+    zt_add(row, zt_button("Save", 0))->flags |= ZWF_DEFAULT;
+    row->flags |= ZWF_FILL;
+    struct zt_w *g = zt_add(root, zt_group());
+    zt_add(g, zt_label("Name"));
+    zt_add(g, zt_field(name_buf, sizeof name_buf, 0));
+    zt_add(g, zt_check("Show hidden files", 1, 0));
+    zt_add(g, zt_check("Smooth scrolling", 0, 0));
+    struct zt_w *r = zt_add(g, zt_hbox());
+    zt_add(r, zt_radio("Small", 1, 0, 0));
+    zt_add(r, zt_radio("Medium", 1, 1, 0));
+    zt_add(r, zt_radio("Large", 1, 0, 0));
+    struct zt_w *v = zt_add(g, zt_hbox());
+    v->flags |= ZWF_FILL;
+    zt_add(v, zt_label("Volume"));
+    vol = zt_add(v, zt_slider(0, 100, 65, vol_moved));
+    vol->flags |= ZWF_GROW;
+    prog = zt_add(g, zt_progress(65, 100));
+    zt_add(root, row);
+    struct zt_win *w = manage(zt_window("Controls", root, 0, 0));
+    if (w) {
+        w->close = quit_all;
+        w->menu = menu_pick;
+        zt_menu(w, "Project\tOpen\tSave\tQuit\nEdit\tCut\tCopy\tPaste");
+    }
+    /* Files: a list with its scroll bar, a search field */
+    root = zt_vbox();
+    zt_add(root, zt_field(search_buf, sizeof search_buf, 0));
+    struct zt_w *l = zt_add(root, zt_list(30, file_item, 0));
+    l->value = 3;
+    l->sh = (short)(8 * zt_th.row + 2);
+    struct zt_w *st = zt_add(root, zt_label("30 items, 4.2 MB free"));
+    st->flags |= ZWF_DIM | ZWF_SMALL;
+    manage(zt_window("Files", root, 260, 0));
+    /* Settings: tabs; the Look page switches the theme live */
+    root = zt_vbox();
+    struct zt_w *tabs = zt_add(root, zt_tabs(0)), *p1 = zt_vbox(), *p2 = zt_vbox(), *p3 = zt_vbox();
+    zt_add(p1, zt_head("Theme"));
+    struct zt_w *tr = zt_add(p1, zt_hbox());
+    char cur[24];
+    zt_settings(cur);
+    static const char *const tt[3] = { "Daylight", "Heritage", "Undercity" };
+    for (int i = 0; i < 3; i++)
+        rd[i] = zt_add(tr, zt_radio(tt[i], 2, !strcmp(cur, tnames[i]), theme_pick));
+    zt_add(p1, zt_sep());
+    zt_add(p1, zt_check("Soft shadows", 1, 0));
+    zt_add(p1, zt_check("Smooth text", 1, 0));
+    zt_add(p2, zt_label("Body text, 14 lines"));
+    zt_add(p2, zt_label("Small text for captions"))->flags |= ZWF_SMALL | ZWF_DIM;
+    zt_add(p3, zt_head("Zenith"));
+    zt_add(p3, zt_label("A desktop for graphics cards"));
+    zt_tab(tabs, "Look", p1);
+    zt_tab(tabs, "Text", p2);
+    zt_tab(tabs, "About", p3);
+    manage(zt_window("Settings", root, 300, 0));
+}
+static struct zt_w *cbtn[2];
+static void check_scene(void)           /* two windows without titles, each an empty button; the second in front */
+{
+    for (int i = 0; i < 2; i++) {
+        struct zt_w *root = zt_vbox();
+        cbtn[i] = zt_add(root, zt_button("", 0));
+        cbtn[i]->sw = (short)(30 * zt_th.unit);
+        manage(zt_window("", root, 240, 96));
+    }
+}
+
+/* ---- the script ---- */
+static void mouse_raw(int dx, int dy, int b)
+{
+    u8 r[3] = { (u8)dx, (u8)dy, (u8)b };
+    sys_coninput(0, CONI_MOUSE, r, 3);
+}
+static int btn;
+static void moveto(int x, int y)
+{
+    struct dpymouse m;
+    memset(&m, 0, sizeof m);
+    m.size = sizeof m;
+    dpy_call(DPY_MOUSE, (unsigned)&m, DPYMO_GET, 0, 0);
+    m.speed = 100;
+    m.mult = 100;
+    m.thresh = 127;
+    dpy_call(DPY_MOUSE, (unsigned)&m, DPYMO_SET, 0, 0);
+    for (int k = 0; k < 64; k++) {
+        memset(&m, 0, sizeof m);
+        m.size = sizeof m;
+        dpy_call(DPY_MOUSE, (unsigned)&m, DPYMO_GET, 0, 0);
+        int dx = x - m.x, dy = y - m.y;
+        if (!dx && !dy)
+            break;
+        mouse_raw(dx > 100 ? 100 : dx < -100 ? -100 : dx, dy > 100 ? 100 : dy < -100 ? -100 : dy, btn);
+        zt_step(3);
+    }
+}
+/* every window (the focused one last: the front), the check scene's buttons, the pointer, the theme */
+static void winfo(void)
+{
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < nmw; i++) {
+            struct dpyinfo in;
+            if (dpy_info(mw[i].id, &in) == 0 && (mw[i].id == wfocus) == k)
+                say("ztgallery: win \"%s\" frame %d %d inside %d %d %d %d active %d\n", in.title, in.x, in.y, in.ix,
+                    in.iy, in.w, in.h, mw[i].id == wfocus);
+        }
+    for (int i = 0; i < 2; i++) {
+        struct zt_w *b = cbtn[i];
+        struct dpyinfo in;
+        if (b && b->win && dpy_info(b->win->id, &in) == 0)
+            say("ztgallery: btn %d %d %d %d hot %d down %d focus %d\n", in.ix + b->x, in.iy + b->y, b->w, b->h, b->hot,
+                b->down, b->win->focus == b && b->win->active);
+    }
+    struct dpymouse m;
+    memset(&m, 0, sizeof m);
+    m.size = sizeof m;
+    dpy_call(DPY_MOUSE, (unsigned)&m, DPYMO_GET, 0, 0);
+    say("ztgallery: pointer %d %d theme %s\n", m.x, m.y, zt_th.name);
+}
+static void dump(const char *path)
+{
+    if (!fbrec || !fbrec->base) {
+        say("ztgallery: dump: no pretend card\n");
+        return;
+    }
+    int fd = sys_open(path, O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd < 0) {
+        say("ztgallery: dump %s: %s\n", path, zwhy("cannot be written"));
+        return;
+    }
+    u32 row = (u32)fbrec->width * fbrec->bpp;
+    u8 *buf = malloc(row);
+    int r = buf ? 0 : -ENOMEM;
+    for (u32 y = 0; y < fbrec->height && r >= 0; y++) {
+        memcpy(buf, (const u8 *)fbrec->base + y * fbrec->bpr, row);
+        if ((r = sys_write(fd, buf, row)) >= 0 && r != (int)row)
+            r = -ENOSPC;
+    }
+    free(buf);
+    sys_close(fd);
+    sys_sync();
+    say("ztgallery: dump %s %ux%ux%u %s\n", path, fbrec->width, fbrec->height, fbrec->bpp, r >= 0 ? "ok" : "failed");
+}
+static void settle(void)
+{
+    for (int i = 0; i < 4; i++)
+        zt_step(2);
+}
+static int theme_set(const char *name)
+{
+    int r = zt_settings_set(name);
+    struct zt_theme t;
+    if (r >= 0)
+        r = zt_theme_read(&t, name, 0);
+    if (r >= 0)
+        r = zt_theme_publish(&t);
+    settle();
+    say("ztgallery: theme %s %d (%s, %d parts found)\n", name, r, zt_th.title, zt_theme_find(&zt_th));
+    return r;
+}
+static u32 us_of(u32 t) { return t / 709u * 1000u + t % 709u * 1000u / 709u; }
+static void stat_say(const char *what, int n, u32 t)
+{
+    u32 st[6];
+    memset(st, 0, sizeof st);
+    dpy_call(DPY_STAT, (unsigned)st, 1, 0, 0);
+    u32 us = us_of(t);
+    say("ztgallery: bench %s: %d in %u us, %u us each (an emulator's figure); pixels %u, glyphs %u, batches %u, "
+        "paints %u\n", what, n, us, us / (u32)(n ? n : 1), st[1], st[2], st[3], st[4]);
+}
+static void bench(const char *what, int n)
+{
+    u32 st[6];
+    dpy_call(DPY_STAT, (unsigned)st, 1, 0, 0);     /* (counted from 0) */
+    int i = mw_title("Files");
+    u32 t0 = sys_hrtime();
+    if (!strcmp(what, "bench-move") && i >= 0) {
+        for (int k = 0; k < n; k++) {
+            mw[i].x += k & 1 ? -8 : 8;
+            struct dpyinfo in;
+            dpy_info(mw[i].id, &in);
+            dpy_call(DPY_WM_PLACE, mw[i].id, (unsigned)(mw[i].x << 16 | (u16)mw[i].y), (unsigned)(in.w << 16 | in.h), 0);
+            zt_step(0);
+        }
+    } else if (!strcmp(what, "bench-raise")) {
+        for (int k = 0; k < n && nmw; k++) {
+            focus(mw[k % nmw].id);
+            zt_step(0);
+        }
+    } else if (!strcmp(what, "bench-redraw")) {
+        for (int k = 0; k < n; k++) {
+            zt_redraw_all();
+            zt_step(0);
+        }
+    } else if (!strcmp(what, "bench-theme")) {
+        theme_set(n % 3 == 0 ? "heritage" : n % 3 == 1 ? "undercity" : "daylight");
+        n = 1;
+    }
+    dpy_call(DPY_STAT, (unsigned)st, 0, 0, 0);     /* (a round trip: the server has drawn all) */
+    stat_say(what, n, sys_hrtime() - t0);
+}
+static void mem(void)
+{
+    u32 m[4];
+    struct uproc pr;
+    sys_meminfo(m);
+    for (u32 i = 0; i < 128; i++)
+        if (sys_procinfo(i, &pr) >= 0 && pr.pid && (!strncmp(pr.name, "ztgallery", 9) || !strncmp(pr.name, "displayd", 8)))
+            say("ztgallery: mem %s %u KB (code shared %u KB)\n", pr.name, pr.mem >> 10, pr.shared >> 10);
+    say("ztgallery: mem fast RAM free %u KB\n", m[1] >> 10);
+}
+static char *script;
+static u32 scriptlen;
+static void command(char *line)
+{
+    char *w[6], *p = line;
+    int n = 0;
+    while (*p && n < 6) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        w[n++] = p;
+        if (*p == '"') {                /* a quoted title */
+            w[n - 1] = ++p;
+            while (*p && *p != '"') p++;
+        } else
+            while (*p && *p != ' ') p++;
+        if (*p) *p++ = 0;
+    }
+    if (!n || w[0][0] == '#')
+        return;
+    if (!strcmp(w[0], "theme") && n >= 2) theme_set(w[1]);
+    else if (!strcmp(w[0], "gallery")) { gallery(); settle(); say("ztgallery: gallery\n"); }
+    else if (!strcmp(w[0], "check")) { check_scene(); settle(); say("ztgallery: check\n"); }
+    else if (!strcmp(w[0], "flat") && n >= 2) { flat_desk = atoi(w[1]); desk_all(); settle(); }
+    else if (!strcmp(w[0], "moveto") && n >= 3) { moveto(atoi(w[1]), atoi(w[2])); settle(); }
+    else if (!strcmp(w[0], "left") && n >= 2) { btn = atoi(w[1]) ? 1 : 0; mouse_raw(0, 0, btn); settle(); }
+    else if (!strcmp(w[0], "key") && n >= 2) {
+        u8 k[4] = { 0x60, (u8)strtol(w[1], 0, 0), (u8)(strtol(w[1], 0, 0) | 0x80), 0xE0 };
+        if (n >= 3) sys_coninput(0, CONI_RAW, k, 4);
+        else sys_coninput(0, CONI_RAW, k + 1, 2);
+        settle();
+    } else if ((!strcmp(w[0], "place") && n >= 4) || ((!strcmp(w[0], "raise") || !strcmp(w[0], "focus")) && n >= 2)) {
+        int i = mw_title(w[1]);
+        if (i < 0) { say("ztgallery: no window %s\n", w[1]); return; }
+        if (w[0][0] == 'p') {
+            struct dpyinfo in;
+            dpy_info(mw[i].id, &in);
+            mw[i].x = atoi(w[2]);
+            mw[i].y = atoi(w[3]);
+            dpy_call(DPY_WM_PLACE, mw[i].id, (unsigned)(mw[i].x << 16 | (u16)mw[i].y), (unsigned)(in.w << 16 | in.h), 0);
+        } else
+            focus(mw[i].id);
+        settle();
+    } else if (!strcmp(w[0], "info")) winfo();
+    else if (!strcmp(w[0], "hover") && cbtn[1]) {   /* the pointer onto the front window's button */
+        struct dpyinfo in;
+        dpy_info(cbtn[1]->win->id, &in);
+        moveto(in.ix + cbtn[1]->x + cbtn[1]->w / 2, in.iy + cbtn[1]->y + cbtn[1]->h / 2);
+        settle();
+    } else if (!strcmp(w[0], "away")) { moveto(dpy_w - 40, dpy_h - 40); settle(); } else if (!strcmp(w[0], "wait") && n >= 2) zt_step(atoi(w[1]));
+    else if (!strcmp(w[0], "dump") && n >= 2) { settle(); winfo(); dump(w[1]); }
+    else if (!strncmp(w[0], "bench-", 6) && n >= 2) bench(w[0], atoi(w[1]));
+    else if (!strcmp(w[0], "mem")) mem();
+    else if (!strcmp(w[0], "redraw")) { zt_redraw_all(); settle(); }
+    else if (!strcmp(w[0], "menus") && n >= 2) {  /* a window's menus as the panel would get them, and a pick */
+        int i = mw_title(w[1]);
+        char b[200];
+        int r = i < 0 ? -ENOENT : dpy_call(DPY_WM_MENUGET, mw[i].id, (unsigned)b, sizeof b - 1, 0);
+        if (r >= 0) {
+            b[r] = 0;
+            for (char *p2 = b; *p2; p2++)
+                if (*p2 == '\t') *p2 = '|'; else if (*p2 == '\n') *p2 = '/';
+            say("ztgallery: menus %s: %s\n", w[1], b);
+            dpy_call(DPY_WM_MENUPICK, mw[i].id, 1, 2, 0);
+        } else
+            say("ztgallery: menus %s: %d\n", w[1], r);
+        settle();
+    }
+    else if (!strcmp(w[0], "quit")) zt_quit();
+    else say("ztgallery: what is %s?\n", w[0]);
+}
+
+static const char USAGE[] = "usage: ztgallery [-fb WxHxB] [SCRIPT]\n";
+int main(int argc, char **argv)
+{
+    zopt(argc, argv, USAGE);
+    int a = 1;
+    if (argc > a + 1 && !strcmp(argv[a], "-fb")) {
+        if (fb_make(argv[a + 1]) < 0)
+            return 2;
+        a += 2;
+    }
+    if (a < argc - 1)
+        zusage(USAGE);
+    if (a == argc - 1 && !(script = zslurp(argv[a], 64u << 10, &scriptlen))) {
+        dprintf(2, "ztgallery: %s: %s\n", argv[a], zwhy("cannot be read"));
+        return 1;
+    }
+    int r = zt_open("ztgallery");
+    say("ztgallery: open %d screen %dx%d caps %u\n", r, dpy_w, dpy_h, zt_caps.flags);
+    if (r < 0)
+        return 1;
+    if (dpy_call(DPY_WM_HELLO, 0, 0, 0, 0) < 0) {
+        say("ztgallery: another window manager runs\n");
+        return 1;
+    }
+    zt_event_hook = wm_event;
+    zt_theme_hook = theme_hook;
+    zt_lost_hook = desk_all;
+    desk = dpy_window(WK_DESKTOP, "desktop", 0, 0, dpy_w, dpy_h, 0);
+    char cur[24];
+    zt_settings(cur);
+    if (!script)
+        theme_set(cur);
+    settle();
+    if (!script)
+        gallery();
+    for (u32 i = 0; script && i < scriptlen && zt_step(1) > 0;) {
+        char line[200];
+        u32 k = 0;
+        while (i < scriptlen && script[i] != '\n') {
+            if (k < sizeof line - 1) line[k++] = script[i];
+            i++;
+        }
+        i++;
+        line[k] = 0;
+        command(line);
+        if (pending_theme >= 0) {
+            theme_set(tnames[pending_theme]);
+            pending_theme = -1;
+        }
+    }
+    while (zt_step(script ? 1 : -1) > 0)
+        if (pending_theme >= 0) {
+            theme_set(tnames[pending_theme]);
+            pending_theme = -1;
+        }
+    say("ztgallery: end\n");
+    zt_end();
+    return 0;
+}

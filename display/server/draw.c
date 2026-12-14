@@ -698,12 +698,128 @@ void deep_pens(const u16 *pal, const u16 pc[3])
         ptr_col[i] = rgb12(pc[i]) | 0xFF000000u;
     ptr_ma = 0;
 }
-/* r of the deep screen onto the card with the pointer (its two planes made ARGB when they or its colours changed) */
+static void deep_put_band(const struct dpcard *c, const struct rect *r, const struct dpptr *p);
+static void ptr_cache(void);
+/* D70 stage 4: the manager's pointer as an ARGB picture (DPY_POINTER2), and its size for the damage */
+static const dpx *ptr2;
+static int ptr2w, ptr2h, ptr_sz = FB_PTRW;
+void fb_pointer_argb(const unsigned *img, int w, int h)
+{
+    dirty_clip(ptr_x, ptr_y, ptr_x + DP_PTRMAX, ptr_y + DP_PTRMAX);    /* the old picture's place, and where the card */
+    dirty_clip(ptr_ox, ptr_oy, ptr_ox + DP_PTRMAX, ptr_oy + DP_PTRMAX);  /* still shows it, at the largest size */
+    ptr2 = img;
+    ptr2w = w;
+    ptr2h = h;
+    ptr_sz = img && (w > FB_PTRW || h > FB_PTRW) ? DP_PTRMAX : FB_PTRW;
+    dirty_clip(ptr_x, ptr_y, ptr_x + ptr_sz, ptr_y + ptr_sz);
+}
+void fb_damage(const struct rect *r) { dirty_clip(r->x0, r->y0, r->x1, r->y1); }
+void bm_nine(struct bm *d, const struct bm *img, int l, int t, int rr, int bb, const struct rect *dst,
+             const struct rect *clip, int alpha, int mode)
+{
+    struct rect c = *clip;
+    if (!d->p || !img->p || !DEEP_BM(d) || !DEEP_BM(img) || !clip_bm(d, &c))
+        return;
+    if (d == &scr)
+        dirty_add(&c);
+    npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
+    dp_nine2(DPM(img), img->w, img->h, l, t, rr, bb, DPM(d), FBR(*dst), FBR(c), alpha, mode);
+}
+/* the overlay band (win.c's ovls, back to front) blended over the rectangle r of m (the screen's pixels of r, copied):
+ * each window's shadow, then its frame's see-through corners, where no higher window covers them */
+static void ovl_draw(const struct dpmap *m, const struct rect *r)
+{
+    for (int i = 0; i < novl; i++) {
+        const struct ovl *v = &ovls[i];
+        const struct win *w = &wins[v->slot];
+        struct rect k, kf;
+        if (!w->id || !r_and(&k, &v->sh, r))
+            continue;
+        int act = v->slot == focus;
+        struct bm *si = 0, *fi = 0;
+        if (st2.shadow[act])
+            dpy_image(st2.shadow[act], -1, &si);
+        if (st2.frame[act])
+            dpy_image(st2.frame[act], -1, &fi);
+        for (int j = 0; j < v->rg.n; j++) {
+            if (!r_and(&k, &v->rg.r[j], r))
+                continue;
+            if (si && DEEP_BM(si))
+                dp_nine2(DPM(si), si->w, si->h, st2.sins[0], st2.sins[1], st2.sins[2], st2.sins[3], m, FBR(v->sh),
+                         FBR(k), 255, 0);
+            if (!r_and(&kf, &k, &v->fr))
+                continue;
+            if (fi && DEEP_BM(fi))
+                dp_nine2(DPM(fi), fi->w, fi->h, st2.fins[0], st2.fins[1], st2.fins[2], st2.fins[3], m, FBR(v->fr),
+                         FBR(kf), 255, 0);
+            else
+                dp_fill(m, FBR(kf), st2.frame_rgb[act]);
+            npix += (u32)(k.x1 - k.x0) * (u32)(k.y1 - k.y0);
+        }
+    }
+}
+/* r meets a piece of some window's overlay band (not only its rectangle: a window's inside needs no blending) */
+static int ovl_hit(const struct rect *r)
+{
+    struct rect k;
+    for (int i = 0; i < novl; i++)
+        if (wins[ovls[i].slot].id && r_and(&k, &ovls[i].sh, r))
+            for (int j = 0; j < ovls[i].rg.n; j++)
+                if (r_and(&k, &ovls[i].rg.r[j], r))
+                    return 1;
+    return 0;
+}
+static dpx *ovbuf;                      /* a band's pixels with the overlays blended in (at most OVBAND lines) */
+static u32 ovcap;
+#define OVBAND 32
+/* r of the deep screen onto the card with the pointer (its two planes made ARGB when they or its colours changed),
+ * the overlay band blended in on the way */
 static void deep_put(const struct rect *r)
 {
     struct dpcard c = { card.base, card.bpr, card.w, card.h, card.format, card.bpp, card.q, 0, card.pw, card.ph,
                         (dpx *)card.row };
     struct dpptr p = { ptr_rgb, FB_PTRW, FB_PTRW, ptr_x, ptr_y };
+    ptr_cache();
+    if (ptr2)
+        p = (struct dpptr){ ptr2, ptr2w, ptr2h, ptr_x, ptr_y };
+    if (novl && ovl_hit(r)) {
+        for (int y = r->y0; y < r->y1; y += OVBAND) {
+            struct rect b = *r;
+            b.y0 = (s16)y;
+            if (b.y1 > y + OVBAND)
+                b.y1 = (s16)(y + OVBAND);
+            u32 bw = (u32)(b.x1 - b.x0), need = bw * (u32)(b.y1 - b.y0);
+            if (need > ovcap) {
+                free(ovbuf);
+                ovbuf = malloc((u32)scr.w * OVBAND * 4);
+                ovcap = ovbuf ? (u32)scr.w * OVBAND : 0;
+            }
+            if (!ovbuf || !ovl_hit(&b)) {   /* (no memory: the band without its overlays) */
+                deep_put_band(&c, &b, &p);
+                continue;
+            }
+            /* the band's own map: pixel (x, y) of the screen at ovbuf[(y - b.y0) * bw + x - b.x0] */
+            struct dpmap m = { (dpx *)((unsigned long)ovbuf - ((u32)b.y0 * bw + (u32)b.x0) * 4), bw };
+            dp_copy(DPM(&scr), b.x0, b.y0, &m, FBR(b));
+#ifdef ZT_PROFILE
+            u32 t0 = sys_hrtime();
+            ovl_draw(&m, &b);
+            prof[1] += sys_hrtime() - t0;
+#else
+            ovl_draw(&m, &b);
+#endif
+            dp_put(&c, &m, FBR(b), &p, pen_rgb);
+        }
+        return;
+    }
+    deep_put_band(&c, r, &p);
+}
+static void deep_put_band(const struct dpcard *c, const struct rect *r, const struct dpptr *p)
+{
+    dp_put(c, DPM(&scr), FBR(*r), p, pen_rgb);
+}
+static void ptr_cache(void)
+{
     if (ptr_ma != ptr_a || ptr_mb != ptr_b) {
         for (int y = 0; y < FB_PTRW; y++)
             for (int x = 0; x < FB_PTRW; x++) {
@@ -713,8 +829,8 @@ static void deep_put(const struct rect *r)
         ptr_ma = ptr_a;
         ptr_mb = ptr_b;
     }
-    dp_put(&c, DPM(&scr), FBR(*r), &p, pen_rgb);
 }
+#define PTRSZ ptr_sz
 #define SHOW(r) (DEEP_BM(&scr) ? deep_put(&(r)) : fb_put(&card, &(struct fbmap){ scr.p, scr.stride }, FBR(r), ptr_x, \
                  ptr_y, ptr_a, ptr_b))
 void bm_rfill(struct bm *b, const struct rect *rr, u32 argb)
@@ -780,14 +896,15 @@ void bm_cov(struct bm *b, int x, int y, const u8 *cov, int cs, const struct rect
     dp_cov(DPM(b), x, y, cov, cs, FBR(c), m, fg, bg);
 }
 #else
+#define PTRSZ FB_PTRW
 #define SHOW(r) fb_put(&card, &(struct fbmap){ scr.p, scr.stride }, FBR(r), ptr_x, ptr_y, ptr_a, ptr_b)
 #endif
 void fb_pointer(int x, int y)
 {
-    dirty_clip(ptr_x, ptr_y, ptr_x + FB_PTRW, ptr_y + FB_PTRW);    /* where it was: the pens again */
+    dirty_clip(ptr_x, ptr_y, ptr_x + PTRSZ, ptr_y + PTRSZ);    /* where it was: the pens again */
     ptr_x = x;
     ptr_y = y;
-    dirty_clip(x, y, x + FB_PTRW, y + FB_PTRW);
+    dirty_clip(x, y, x + PTRSZ, y + PTRSZ);
 }
 void fb_all(void) { dirty_clip(0, 0, scr.w, scr.h); }
 void clear_damage(void) { ndirty = 0; }   /* D63: the Pi's picture's size changed: rectangles of the old one go */
@@ -798,15 +915,26 @@ void fb_ptr_show(void)
     for (int i = 0; i < 2; i++) {       /* its old place (the pens again) and its new one; both stay damaged for the
                                          * pass's show, which puts what was drawn under them since */
         struct rect r = { (s16)(i ? ptr_x : ptr_ox), (s16)(i ? ptr_y : ptr_oy), 0, 0 };
-        r.x1 = (s16)(r.x0 + FB_PTRW);
-        r.y1 = (s16)(r.y0 + FB_PTRW);
+        r.x1 = (s16)(r.x0 + PTRSZ);
+        r.y1 = (s16)(r.y0 + PTRSZ);
         if (clip_bm(&scr, &r))
             SHOW(r);
     }
     ptr_ox = ptr_x;
     ptr_oy = ptr_y;
 }
+#ifdef ZT_PROFILE
+static void fb_show1(void);
 void fb_show(void)
+{
+    u32 t0 = sys_hrtime();
+    fb_show1();
+    prof[0] += sys_hrtime() - t0;
+}
+static void fb_show1(void)
+#else
+void fb_show(void)
+#endif
 {
     if (!rtg || !ptr_a)
         return;

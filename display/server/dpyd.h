@@ -79,6 +79,8 @@ void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u3
                const struct rect *clip);
 int font_tcount(void);                  /* the table's entries */
 int font_rsmooth(int f);                /* f is a smooth font of the table */
+void font_gamma(int tenths);            /* smooth text's gamma from now on (DPY_WM_STYLE2's; 0 the default) */
+u32 font_rfit(int f, const u8 *s, u32 n, int maxw, int *w);    /* whole characters within maxw, *w their width */
 #else
 #define DEEP_BM(b) 0
 #endif
@@ -180,6 +182,34 @@ void win_drag_event(int x, int y, int up);                  /* the pointer while
 extern int dragging;            /* a drag is under way: the slot + 1 */
 void drag_hide(void);           /* the outline off while other drawing is done */
 void drag_show(void);
+#ifdef ZENITH
+/* D70 stage 4 (docs/d70-zenith.md 4.6): frames from pictures (DPY_WM_STYLE2) and their overlay band: the shadow and the
+ * see-through corners are never drawn into scr; the push blends them, back to front, where they are not covered */
+extern struct dpystyle2 st2;            /* in effect while st2on */
+extern int st2on;
+struct ovl {                            /* a window's overlay band (win.c, calc_vis): what of it shows */
+    u16 slot;
+    struct rect fr, sh;                 /* its frame and its shadow's rectangle */
+    struct region rg;                   /* the band (sh minus the frame's opaque part) minus every higher window's */
+};
+extern struct ovl ovls[NWIN];           /* back to front */
+extern int novl;
+void win_style2(const struct dpystyle2 *s);     /* 0: DPY_WM_STYLE's frames again; all drawn again */
+void win_gadget(int slot, int g, int st);       /* gadget g (0-2) of slot shown in state st (0, 1 hover, 2 pressed);
+                                                 * slot -1: none */
+int win_gadget_at(int slot, int x, int y);
+void hover_again(void);
+#ifdef ZT_PROFILE
+extern u32 prof[5];                     /* E-clock ticks: shows, overlays blended, paints, frames (displayd.c's DPY_STAT) */
+#endif                 /* displayd.c: EV_ENTER and the gadgets for the pointer where it is (a change) */      /* the gadget (0-2) of slot under (x, y) on the screen, or -1 */
+void fb_damage(const struct rect *r);   /* draw.c: r shown again at the pass's end (an overlay changed) */
+void fb_pointer_argb(const unsigned *img, int w, int h);   /* draw.c: the pointer's ARGB picture (0: the planes') */
+/* displayd.c: an image a client may draw: its own or a named one; *stale: an id once named whose image went (drawn
+ * as nothing) */
+const u8 *dpy_image_draw(int id, int cl, struct bm **img, int *stale);
+void bm_nine(struct bm *d, const struct bm *img, int l, int t, int r, int b, const struct rect *dst,
+             const struct rect *clip, int alpha, int mode);    /* draw.c: dp_nine2 on a bitmap (deep.h's DPN_*) */
+#endif
 
 /* displayd.c */
 void ev_to(int cl, struct dpyev *e);                        /* an event for a client (queued, posted later) */

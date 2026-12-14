@@ -52,6 +52,12 @@ void dp_image(const struct dpmap *s, int sx, int sy, const struct dpmap *d, cons
  * dst of d, its corners unstretched (shrunk in proportion when dst is smaller than two insets), drawn only inside c */
 void dp_nine(const struct dpmap *s, int iw, int ih, int l, int t, int rr, int bb, const struct dpmap *d,
              const struct fbr *dst, const struct fbr *c, int alpha);
+/* the same with a mode: DPN_COPY each pixel written as it is (an opaque frame: its alpha not looked at), DPN_HOLLOW
+ * the middle part left out */
+#define DPN_COPY 1
+#define DPN_HOLLOW 2
+void dp_nine2(const struct dpmap *s, int iw, int ih, int l, int t, int rr, int bb, const struct dpmap *d,
+              const struct fbr *dst, const struct fbr *c, int alpha, int mode);
 /* a classic planar image (fb_planar's layout) with its pens turned into RGB by pens[16] */
 void dp_planar(const unsigned char *img, unsigned stride, unsigned bpr, int depth, const unsigned char *mask, int sx,
                int sy, const struct dpmap *d, const struct fbr *r, const dpx *pens);

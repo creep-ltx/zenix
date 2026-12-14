@@ -395,7 +395,32 @@ static struct tfont {
     u8 *z;                              /* a smooth one: the checked file */
     u16 *lat;                           /* its records' numbers + 1 for 0-255 (0 none) */
 } tf[NTF];
-static const u8 gamma_aa[16] = { 0, 27, 48, 67, 85, 102, 119, 135, 151, 167, 182, 197, 212, 226, 241, 255 };
+/* smooth text's coverage 0-15 to alpha: 255 * (c / 15) ^ (1 / g) for the gammas 1.0, 1.1 .. 3.0 (the theme's, through
+ * DPY_WM_STYLE2; made by a script once: no floating point in the server). 1.2 until a manager says otherwise */
+static const u8 gammas[21][16] = {
+    { 0, 17, 34, 51, 68, 85, 102, 119, 136, 153, 170, 187, 204, 221, 238, 255 },   /* 1.0 */
+    { 0, 22, 41, 59, 77, 94, 111, 128, 144, 160, 176, 192, 208, 224, 239, 255 },   /* 1.1 */
+    { 0, 27, 48, 67, 85, 102, 119, 135, 151, 167, 182, 197, 212, 226, 241, 255 },   /* 1.2 */
+    { 0, 32, 54, 74, 92, 110, 126, 142, 157, 172, 187, 201, 215, 228, 242, 255 },   /* 1.3 */
+    { 0, 37, 60, 81, 99, 116, 133, 148, 163, 177, 191, 204, 217, 230, 243, 255 },   /* 1.4 */
+    { 0, 42, 67, 87, 106, 123, 138, 153, 168, 181, 195, 207, 220, 232, 244, 255 },   /* 1.5 */
+    { 0, 47, 72, 93, 112, 128, 144, 158, 172, 185, 198, 210, 222, 233, 244, 255 },   /* 1.6 */
+    { 0, 52, 78, 99, 117, 134, 149, 163, 176, 189, 201, 212, 224, 234, 245, 255 },   /* 1.7 */
+    { 0, 57, 83, 104, 122, 139, 153, 167, 180, 192, 204, 215, 225, 236, 245, 255 },   /* 1.8 */
+    { 0, 61, 88, 109, 127, 143, 157, 171, 183, 195, 206, 217, 227, 236, 246, 255 },   /* 1.9 */
+    { 0, 66, 93, 114, 132, 147, 161, 174, 186, 198, 208, 218, 228, 237, 246, 255 },   /* 2.0 */
+    { 0, 70, 98, 118, 136, 151, 165, 177, 189, 200, 210, 220, 229, 238, 247, 255 },   /* 2.1 */
+    { 0, 74, 102, 123, 140, 155, 168, 180, 192, 202, 212, 221, 230, 239, 247, 255 },   /* 2.2 */
+    { 0, 79, 106, 127, 144, 158, 171, 183, 194, 204, 214, 223, 231, 240, 247, 255 },   /* 2.3 */
+    { 0, 83, 110, 130, 147, 161, 174, 186, 196, 206, 215, 224, 232, 240, 248, 255 },   /* 2.4 */
+    { 0, 86, 114, 134, 150, 164, 177, 188, 198, 208, 217, 225, 233, 241, 248, 255 },   /* 2.5 */
+    { 0, 90, 117, 137, 153, 167, 179, 190, 200, 210, 218, 226, 234, 241, 248, 255 },   /* 2.6 */
+    { 0, 94, 121, 140, 156, 170, 182, 192, 202, 211, 219, 227, 235, 242, 249, 255 },   /* 2.7 */
+    { 0, 97, 124, 144, 159, 172, 184, 194, 204, 212, 221, 228, 235, 242, 249, 255 },   /* 2.8 */
+    { 0, 100, 127, 146, 162, 175, 186, 196, 205, 214, 222, 229, 236, 243, 249, 255 },   /* 2.9 */
+    { 0, 103, 130, 149, 164, 177, 188, 198, 207, 215, 223, 230, 237, 243, 249, 255 },   /* 3.0 */
+};
+static const u8 *gamma_aa = gammas[2];
 static struct dpmix mix;                /* the 16 mixes of the last colours (kept while they are the same) */
 static u8 zm[AF_MAXH * MB];             /* a bitmap run's mask in RGB (font 1's mbuf is the base build's own) */
 
@@ -714,5 +739,29 @@ void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u3
         bm_rmask(b, bx0, c.y0, rows, zm, MB, sx, ex, fg & 0xFFFFFFu, bgo);
         sx = ex;
     }
+}
+/* the gamma in tenths (10-30; 0 the default 1.2): smooth text drawn from now on */
+void font_gamma(int tenths)
+{
+    gamma_aa = gammas[tenths >= 10 && tenths <= 30 ? tenths - 10 : 2];
+    memset(&mix, 0, sizeof mix);        /* (dp_mixinit runs again at the next smooth run) */
+}
+/* the bytes of whole characters of s (n bytes) within maxw pixels in f (O_RTEXT's), their width in *w */
+u32 font_rfit(int f, const u8 *s, u32 n, int maxw, int *w)
+{
+    u32 i = 0, k = 0;
+    int px = 0;
+    while (i < n) {
+        u32 j = i;
+        next_cp(s, n, &j);
+        int cw = font_rw(f, s + i, j - i);
+        if (px + cw > maxw)
+            break;
+        px += cw;
+        i = j;
+        k = i;
+    }
+    *w = px;
+    return k;
 }
 #endif

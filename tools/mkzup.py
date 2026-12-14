@@ -276,7 +276,12 @@ FAMILY_CONFIG = {"desktop": ["etc/dlogin", "etc/zdesk/keys", "etc/zdesk/menu", "
                              "etc/zdesk/pointers/workbench.pointer", "usr/share/fonts/amiga/README",
                              "usr/share/fonts/truetype/README"]}
 # a family's data files from the source tree (DESIGN D51: the TrueType font the desktop ships)
-FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.ttf")]}
+FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.ttf")],
+               # DESIGN D70 stages 4-5: Go Medium (titles, buttons) and the three themes (tools/mkthemes.py's output)
+               "zenith": [("display/ttf/go-medium.ttf", "/usr/share/fonts/truetype/go-medium.ttf")] +
+                         [(os.path.relpath(os.path.join(d, f), ROOT),
+                           "/usr/share/themes/" + os.path.relpath(os.path.join(d, f), os.path.join(ROOT, "display/zt/themes")))
+                          for d, _, fs in sorted(os.walk(os.path.join(ROOT, "display/zt/themes"))) for f in sorted(fs)]}
 # a family's tree staged in the build directory, every file under it at the same path (DESIGN D52 section 2: the
 # development package's C library, start-up code and headers, tools/mkdevel.sh)
 FAMILY_TREE = {"devel": "devel"}

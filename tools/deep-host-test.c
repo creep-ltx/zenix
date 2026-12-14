@@ -185,7 +185,9 @@ static void ops(void)
             struct fbr dst;
             dst.x0 = (short)(rnd(W + 20) - 20); dst.y0 = (short)(rnd(H + 20) - 20);
             dst.x1 = (short)(dst.x0 + rnd(90)); dst.y1 = (short)(dst.y0 + rnd(50));
-            dp_nine(&I, iw, ih, l, t, rr, bb, &A, &dst, &r, al);
+            int mode = rnd(4);          /* (dp_nine2's DPN_COPY and DPN_HOLLOW; 0 dp_nine's own) */
+            if (mode) dp_nine2(&I, iw, ih, l, t, rr, bb, &A, &dst, &r, al, mode);
+            else dp_nine(&I, iw, ih, l, t, rr, bb, &A, &dst, &r, al);
             int dw = dst.x1 - dst.x0, dh = dst.y1 - dst.y0, L = l, R = rr, T = t, B = bb;
             if (l + rr > dw) { L = dw * l / (l + rr); R = dw - L; }
             if (t + bb > dh) { T = dh * t / (t + bb); B = dh - T; }
@@ -199,9 +201,10 @@ static void ops(void)
                     for (int q = 0; q < 3 && pi < 0; q++) if (dws[q] > 0 && x >= dxs[q] && x < dxs[q] + dws[q]) pi = q;
                     for (int q = 0; q < 3 && pj < 0; q++) if (dhs[q] > 0 && y >= dys[q] && y < dys[q] + dhs[q]) pj = q;
                     if (pi < 0 || pj < 0 || sws[pi] <= 0 || shs[pj] <= 0) continue;
+                    if ((mode & DPN_HOLLOW) && pi == 1 && pj == 1) continue;
                     int ix = sxs[pi] + (x - dxs[pi]) * sws[pi] / dws[pi], iy = sys[pj] + (y - dys[pj]) * shs[pj] / dhs[pj];
                     u32 s = im[iy * iw + ix];
-                    m[y][x] = mover(al == 255 ? s : mfade(s, (u32)al), m[y][x]);
+                    m[y][x] = (mode & DPN_COPY) ? s & 0xFFFFFF : mover(al == 255 ? s : mfade(s, (u32)al), m[y][x]);
                 }
             free(im);
             check(same(), "nine-part picture", i);

@@ -25,17 +25,33 @@ static int dkeep = -1;                  /* a window moved whole: its kept copy s
 u32 nmoves, tmoves;
 static u16 next_id = 1;
 static void lift_end(void);
+#ifdef ZENITH
+struct dpystyle2 st2;                   /* D70 stage 4: frames from pictures (DPY_WM_STYLE2) while st2on */
+int st2on;
+struct ovl ovls[NWIN];
+int novl;
+static int gad_slot = -1, gad_g, gad_st;        /* the gadget shown under the pointer or pressed */
+#define DPN_COPY 1                      /* (deep.h's: win.c has a dpx of its own) */
+#endif
 
 /* ---- geometry ---- */
 /* managed: placed and kept on the screen as a normal window; framed: also drawn with the manager's frame (D57: a
  * WK_GUEST window is managed but draws its own Amiga frame) */
 static int managed(const struct win *w) { return w->kind != WK_BAR && w->kind != WK_DESKTOP; }
 static int framed(const struct win *w) { return managed(w) && w->kind != WK_GUEST; }
+#ifdef ZENITH
+static int bl(const struct win *w) { return framed(w) ? st2on ? st2.left : style.left : 0; }
+static int br(const struct win *w) { return framed(w) ? st2on ? st2.right : style.right : 0; }
+static int bt(const struct win *w) { return framed(w) ? st2on ? st2.top : style.top : 0; }
+static int bb(const struct win *w) { return framed(w) ? st2on ? st2.bottom : style.bottom : 0; }
+static int sw(const struct win *w) { return framed(w) && !st2on ? style.shadow : 0; }
+#else
 static int bl(const struct win *w) { return framed(w) ? style.left : 0; }
 static int br(const struct win *w) { return framed(w) ? style.right : 0; }
 static int bt(const struct win *w) { return framed(w) ? style.top : 0; }
 static int bb(const struct win *w) { return framed(w) ? style.bottom : 0; }
 static int sw(const struct win *w) { return framed(w) ? style.shadow : 0; }
+#endif
 void win_frame_rect(const struct win *w, struct rect *r)
 {
     r->x0 = w->fx;
@@ -50,10 +66,35 @@ void win_inside(const struct win *w, struct rect *r)
     r->x1 = (s16)(r->x0 + w->iw);
     r->y1 = (s16)(r->y0 + w->ih);
 }
-/* the rectangles a window covers: the frame and the shadow's two strips */
+#ifdef ZENITH
+/* D70: the see-through corners' sizes of w's frame (at most half its width and height) */
+static void corners(const struct win *w, int *rt, int *rb)
+{
+    struct rect f;
+    win_frame_rect(w, &f);
+    int fw = f.x1 - f.x0, fh = f.y1 - f.y0, m = (fw < fh ? fw : fh) / 2;
+    *rt = st2.rtop < m ? st2.rtop : m;
+    *rb = st2.rbot < m ? st2.rbot : m;
+}
+#endif
+/* the rectangles a window covers: the frame and the shadow's two strips (D70's frames: the frame but its corners,
+ * which are the overlay band's with the shadow) */
 static int outer(const struct win *w, struct rect *o)
 {
     win_frame_rect(w, &o[0]);
+#ifdef ZENITH
+    if (st2on && framed(w)) {
+        struct rect f = o[0];
+        int rt, rb, n = 0;
+        corners(w, &rt, &rb);
+        if (rt)
+            o[n++] = (struct rect){ (s16)(f.x0 + rt), f.y0, (s16)(f.x1 - rt), (s16)(f.y0 + rt) };
+        o[n++] = (struct rect){ f.x0, (s16)(f.y0 + rt), f.x1, (s16)(f.y1 - rb) };
+        if (rb)
+            o[n++] = (struct rect){ (s16)(f.x0 + rb), (s16)(f.y1 - rb), (s16)(f.x1 - rb), f.y1 };
+        return n;
+    }
+#endif
     int s = sw(w), n = 1;
     if (s) {
         o[1] = (struct rect){ o[0].x1, (s16)(o[0].y0 + s), (s16)(o[0].x1 + s), (s16)(o[0].y1 + s) };
@@ -65,6 +106,15 @@ static int outer(const struct win *w, struct rect *o)
 static void bounds(const struct win *w, struct rect *b)
 {
     win_frame_rect(w, b);
+#ifdef ZENITH
+    if (st2on && framed(w) && (st2.shadow[0] || st2.shadow[1])) {
+        b->x0 = (s16)(b->x0 - st2.sext[0]);
+        b->y0 = (s16)(b->y0 - st2.sext[1]);
+        b->x1 = (s16)(b->x1 + st2.sext[2]);
+        b->y1 = (s16)(b->y1 + st2.sext[3]);
+        return;
+    }
+#endif
     b->x1 = (s16)(b->x1 + sw(w));
     b->y1 = (s16)(b->y1 + sw(w));
 }
@@ -101,6 +151,33 @@ static void calc_vis(void)
         struct rect all = { 0, 0, (s16)scr.w, (s16)scr.h };
         rg_and(&w->vis, &all);
     }
+#ifdef ZENITH
+    novl = 0;                           /* D70: each window's overlay band where it shows, back to front */
+    for (int k = 0; st2on && k < norder; k++) {
+        struct win *w = &wins[order[k]];
+        if (!shown(w) || !framed(w))
+            continue;
+        struct ovl *v = &ovls[novl];
+        struct rect o[3], all = { 0, 0, (s16)scr.w, (s16)scr.h };
+        win_frame_rect(w, &v->fr);
+        bounds(w, &v->sh);
+        rg_set(&v->rg, &v->sh);
+        for (int i = 0, n = outer(w, o); i < n; i++)
+            rg_sub(&v->rg, &o[i]);
+        for (int j = k + 1; j < norder && v->rg.n; j++) {
+            struct win *a = &wins[order[j]];
+            if (!shown(a))
+                continue;
+            for (int i = 0, n = outer(a, o); i < n; i++)
+                rg_sub(&v->rg, &o[i]);
+        }
+        rg_and(&v->rg, &all);
+        if (v->rg.n) {
+            v->slot = order[k];
+            novl++;
+        }
+    }
+#endif
 }
 /* the inside wholly visible on the screen */
 static int whole(const struct win *w, const struct region *vis)
@@ -122,9 +199,100 @@ static int gad_x(int i, const struct rect *f)
     int g = style.gadx[i];
     return g >= 128 ? f->x1 - (g - 128) : f->x0 + g;
 }
+#ifdef ZENITH
+/* ---- D70 stage 4: frames from pictures (DPY_WM_STYLE2): the frame's opaque part, its title and gadgets; the
+ * shadow and the corners are the push's (draw.c ovl_draw) ---- */
+static struct bm *s2img(int id)
+{
+    struct bm *b = 0;
+    if (id)
+        dpy_image(id, -1, &b);
+    return b && b->p && DEEP_BM(b) ? b : 0;
+}
+static int gad2_x(int i, const struct rect *f)
+{
+    int g = st2.gadx[i];
+    return g >= 128 ? f->x1 - (g - 128) : f->x0 + g;
+}
+/* gadget i's picture in state st (one it lacks: the normal one), 0 none */
+static struct bm *gad2(int i, int st)
+{
+    struct bm *b = st ? s2img(st2.gad[3 * i + st]) : 0;
+    return b ? b : s2img(st2.gad[3 * i]);
+}
+static int gad2_rect(int i, const struct rect *f, struct rect *d)
+{
+    struct bm *b = st2.gadx[i] ? gad2(i, 0) : 0;
+    if (!b)
+        return 0;
+    d->x0 = (s16)gad2_x(i, f);
+    d->y0 = (s16)(f->y0 + st2.gady);
+    d->x1 = (s16)(d->x0 + b->w);
+    d->y1 = (s16)(d->y0 + b->h);
+    return 1;
+}
+#ifdef ZT_PROFILE
+static void frame_paint2b(struct win *w, const struct rect *c);
+static void frame_paint2(struct win *w, const struct rect *c)
+{
+    u32 t0 = sys_hrtime();
+    frame_paint2b(w, c);
+    prof[3] += sys_hrtime() - t0;
+}
+static void frame_paint2b(struct win *w, const struct rect *c)
+#else
+static void frame_paint2(struct win *w, const struct rect *c)
+#endif
+{
+    int s = (int)(w - wins), act = s == focus;
+    struct rect f, in, k, kb, d;
+    win_frame_rect(w, &f);
+    win_inside(w, &in);
+    struct bm *fi = s2img(st2.frame[act]);
+    struct region b;                    /* the border: the frame minus the inside, opaque */
+    rg_set(&b, &f);
+    rg_sub(&b, &in);
+    for (int i = 0; i < b.n; i++)
+        if (r_and(&k, &b.r[i], c)) {
+            if (fi)
+                bm_nine(&scr, fi, st2.fins[0], st2.fins[1], st2.fins[2], st2.fins[3], &f, &k, 255, DPN_COPY);
+            else
+                bm_rfill(&scr, &k, st2.frame_rgb[act] | 0xFF000000u);
+        }
+    struct rect bar = { f.x0, f.y0, f.x1, (s16)(f.y0 + st2.title) };
+    if (!st2.title || !r_and(&kb, &bar, c))
+        return;
+    int pad = st2.tpad, lx = f.x0 + pad, rx = f.x1 - pad;  /* the title between the gadgets */
+    for (int i = 0; i < 3; i++)
+        if (gad2_rect(i, &f, &d)) {
+            if (st2.gadx[i] < 128 && d.x1 + pad > lx) lx = d.x1 + pad;
+            if (st2.gadx[i] >= 128 && d.x0 - pad < rx) rx = d.x0 - pad;
+        }
+    int tf = font_rok(st2.font ? st2.font : DPYF_UI), fh = font_rh(tf), tw;
+    u32 tn = font_rfit(tf, (const u8 *)w->title, strlen(w->title), rx > lx ? rx - lx : 0, &tw);
+    int x = st2.flags & DS2_CENTRE ? (f.x0 + f.x1 - tw) / 2 : lx;
+    if (x + tw > rx) x = rx - tw;
+    if (x < lx) x = lx;
+    int y = st2.ty ? f.y0 + st2.ty : f.y0 + (st2.title - fh) / 2;
+    struct rect tc = { (s16)lx, bar.y0, (s16)rx, bar.y1 }, kt;
+    if (tn && r_and(&kt, &tc, &kb))
+        font_rrun(&scr, x, y, tf, (const u8 *)w->title, tn, tw, st2.title_rgb[act] | 0xFF000000u, 0, 0, &kt);
+    for (int i = 0; i < 3; i++) {
+        struct bm *g = gad2(i, s == gad_slot && i == gad_g ? gad_st : 0);
+        if (g && gad2_rect(i, &f, &d) && r_and(&k, &d, &kb))
+            bm_rimage(g, 0, k.x0 - d.x0, k.y0 - d.y0, &scr, &k, 255);
+    }
+}
+#endif
 /* the frame of w clipped to c (the shadow too) */
 static void frame_paint(struct win *w, const struct rect *c)
 {
+#ifdef ZENITH
+    if (st2on) {
+        frame_paint2(w, c);
+        return;
+    }
+#endif
     struct rect f, in, k, t;
     int act = (int)(w - wins) == focus;
     win_frame_rect(w, &f);
@@ -261,7 +429,18 @@ static void bg_fill(const struct rect *r)
                 bm_fill(&scr, &c, 0);
         }
 }
+#ifdef ZT_PROFILE
+static void paint1(const struct rect *d);
 static void paint(const struct rect *d)
+{
+    u32 t0 = sys_hrtime();
+    paint1(d);
+    prof[2] += sys_hrtime() - t0;
+}
+static void paint1(const struct rect *d)
+#else
+static void paint(const struct rect *d)
+#endif
 {
     npaints++;
     struct region bg;
@@ -325,6 +504,10 @@ static void paint(const struct rect *d)
                 }
             }
     }
+#ifdef ZENITH
+    if (st2on)
+        fb_damage(d);                   /* (the overlay band blended again where anything changed) */
+#endif
 }
 
 /* ---- the change ---- */
@@ -405,6 +588,9 @@ static void after(const struct rect *d)
         if (w->id && shown(w) && whole(w, &w->vis))
             w->simple = 0;              /* a new try at keeping a copy next time */
     }
+#ifdef ZENITH
+    hover_again();                      /* D70: the window under a still pointer may have changed (EV_ENTER) */
+#endif
 }
 static void damage_of(int s, struct rect *d, int first)
 {
@@ -549,6 +735,10 @@ void win_close(int s)
     int was = shown(w);
     if (focus == s)
         focus = -1;
+#ifdef ZENITH
+    if (gad_slot == s)
+        gad_slot = -1;
+#endif
     if (dragging == s + 1)
         dragging = 0;
     if (dkeep == s)
@@ -694,6 +884,13 @@ void win_focus(int s)
                 frame_paint(w, &c);
         }
         ev_win(t, EV_FOCUS, 0, k, 0, 0, 0, 0);
+#ifdef ZENITH
+        if (st2on) {                    /* the active shadow and corners */
+            struct rect b;
+            bounds(w, &b);
+            fb_damage(&b);
+        }
+#endif
     }
     drag_show();
     ptr_update();                       /* (D57 21.3: a guest window's own pointer while it has the focus) */
@@ -727,6 +924,72 @@ void win_style(const struct dpystyle *st)
     win_redraw_all();
 }
 
+#ifdef ZENITH
+/* D70 stage 4: frames from pictures (0: DPY_WM_STYLE's again); every copy dropped, all drawn again */
+void win_style2(const struct dpystyle2 *st)
+{
+    drag_hide();                        /* (an outline drag's XOR off while all is painted: the manager's end) */
+    if (st)
+        st2 = *st;
+    st2on = st != 0;
+    gad_slot = -1;
+    for (int i = 0; i < NWIN; i++) {
+        if (i != dkeep)                 /* (a moving window's copy is its drag's source) */
+            bm_free(&wins[i].back);
+        if (wins[i].id && managed(&wins[i]) && !wins[i].lifted && dragging != i + 1) {
+            int x = wins[i].fx, y = wins[i].fy;
+            onscreen(&wins[i], wins[i].iw, wins[i].ih, &x, &y);
+            if ((x != wins[i].fx || y != wins[i].fy) && wins[i].kind == WK_GUEST)
+                ev_win(i, EV_MOVED, 0, 0, x, y, 0, 0);
+            wins[i].fx = (s16)x;
+            wins[i].fy = (s16)y;
+        }
+    }
+    win_redraw_all();
+    drag_show();
+}
+int win_gadget_at(int s, int x, int y)
+{
+    struct rect f, d;
+    if (!st2on || s < 0 || !framed(&wins[s]))
+        return -1;
+    win_frame_rect(&wins[s], &f);
+    for (int i = 0; i < 3; i++)
+        if (gad2_rect(i, &f, &d) && x >= d.x0 && x < d.x1 && y >= d.y0 && y < d.y1)
+            return i;
+    return -1;
+}
+static void gad_paint(int s, int g)
+{
+    struct win *w = &wins[s];
+    struct rect f, d, c;
+    if (!w->id || !shown(w) || !framed(w))
+        return;
+    win_frame_rect(w, &f);
+    if (!gad2_rect(g, &f, &d))
+        return;
+    drag_hide();
+    for (int i = 0; i < w->vis.n; i++)
+        if (r_and(&c, &w->vis.r[i], &d))
+            frame_paint(w, &c);
+    drag_show();
+}
+void win_gadget(int s, int g, int st)
+{
+    if (!st2on || !st || s < 0)
+        s = -1, g = 0, st = 0;
+    if (s == gad_slot && (s < 0 || (g == gad_g && st == gad_st)))
+        return;
+    int os = gad_slot, og = gad_g;
+    gad_slot = s;
+    gad_g = g;
+    gad_st = st;
+    if (os >= 0)
+        gad_paint(os, og);
+    if (s >= 0)
+        gad_paint(s, g);
+}
+#endif
 /* a new screen (DPY_MODE, D38 "Screen modes"): the desktop's window its size; a window taller than the room below
  * the bar the room's (in its steps; told EV_RESIZE); every framed window kept on it; the kept copies given up (they
  * are of the old screen's look: the programs draw again) and all painted again */
@@ -795,6 +1058,18 @@ int win_at(int x, int y, int *part)
             return s;
         }
         *part = FP_BORDER;
+#ifdef ZENITH
+        if (st2on) {                    /* D70: the frame from pictures: its title bar's height, its gadgets */
+            int g = win_gadget_at(s, x, y);
+            if (x >= f.x1 - 12 && y >= f.y1 - 12)
+                *part = FP_SIZE;
+            else if (g >= 0)
+                *part = g == 0 ? FP_CLOSE : g == 1 ? FP_MIN : FP_ZOOM;
+            else if (st2.title && y < f.y0 + st2.title)
+                *part = FP_TITLE;
+            return s;
+        }
+#endif
         if (x >= f.x1 - 8 && y >= f.y1 - 8)
             *part = FP_SIZE;
         else if (style.title && y < f.y0 + 1 + style.title) {
@@ -892,6 +1167,15 @@ static void d_rimage(struct bm *b, const struct rect *c, int alpha, int inback, 
     bm_rimage(a->img, a->mask, a->sx + c->x0 - (a->dx + ox), a->sy + c->y0 - (a->dy + oy), b, c, alpha);
 }
 static u32 argb(const s16 *a) { return (u32)(u16)a[0] << 16 | (u16)a[1]; }
+struct ninearg { struct bm *img; int l, t, r, b, dx, dy, dw, dh; u16 al; };
+static void d_nine(struct bm *b, const struct rect *c, int unused, int inback, const void *p)
+{
+    (void)unused;
+    const struct ninearg *n = p;
+    int ox = inback ? 0 : dr_in.x0, oy = inback ? 0 : dr_in.y0;
+    struct rect dst = { (s16)(n->dx + ox), (s16)(n->dy + oy), (s16)(n->dx + ox + n->dw), (s16)(n->dy + oy + n->dh) };
+    bm_nine(b, n->img, n->l, n->t, n->r, n->b, &dst, c, n->al & 255, n->al & NINE_HOLLOW ? 2 : 0);
+}
 #endif
 
 /* D57 (docs/d57-zine-guest.md 12.5): a band of an AmigaOS window's canvas, copied into img by DPY_CANVAS, drawn at
@@ -988,7 +1272,13 @@ void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
         case O_IMAGE: {
             if (na < 7) goto bad;
             struct bm *img;
+#ifdef ZENITH
+            int stale;                  /* D70: its own images or named ones; a named one gone draws nothing */
+            const u8 *m = dpy_image_draw((u16)a[0], w->cl, &img, &stale);
+            if (!img && stale) break;
+#else
             const u8 *m = dpy_image((u16)a[0], w->cl, &img);   /* the program's own images */
+#endif
             if (!img) goto bad;
             int sx = a[1], sy = a[2], iw = a[3], ih = a[4];
             if (sx < 0 || sy < 0 || iw <= 0 || ih <= 0 || sx + iw > img->w || sy + ih > img->h) goto bad;
@@ -1023,7 +1313,9 @@ void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
         case O_RIMAGE: {
             if (na < 8) goto bad;
             struct bm *img;
-            const u8 *m = dpy_image((u16)a[0], w->cl, &img);
+            int stale;
+            const u8 *m = dpy_image_draw((u16)a[0], w->cl, &img, &stale);
+            if (!img && stale) break;
             if (!img) goto bad;
             int sx = a[1], sy = a[2], iw = a[3], ih = a[4];
             if (sx < 0 || sy < 0 || iw <= 0 || ih <= 0 || sx + iw > img->w || sy + ih > img->h) goto bad;
@@ -1033,6 +1325,21 @@ void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
             struct imgarg ia = { img, m, sx, sy, a[5], a[6] };
             struct rect r = { a[5], a[6], (s16)(a[5] + iw), (s16)(a[6] + ih) };
             each(&r, d_rimage, al, &ia);
+            break;
+        }
+        case O_NINE: {                  /* D70 stage 4: a nine-part picture */
+            if (na < 10) goto bad;
+            struct bm *img;
+            int stale;
+            dpy_image_draw((u16)a[0], w->cl, &img, &stale);
+            if (!img && stale) break;
+            if (!img) goto bad;
+            if (a[1] < 0 || a[2] < 0 || a[3] < 0 || a[4] < 0 || a[1] + a[3] > img->w || a[2] + a[4] > img->h) goto bad;
+            if (!s16ok(a[5]) || !s16ok(a[6]) || a[7] < 0 || a[8] < 0 || a[7] > 4096 || a[8] > 4096) goto bad;
+            if (!DEEP_BM(&scr) || !DEEP_BM(img)) break;
+            struct ninearg n9 = { img, a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], (u16)a[9] };
+            struct rect r = { a[5], a[6], (s16)(a[5] + a[7]), (s16)(a[6] + a[8]) };
+            each(&r, d_nine, 0, &n9);
             break;
         }
 #endif

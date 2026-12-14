@@ -30,6 +30,9 @@ n=$("$NM" "$B/displayd.uelf" | grep -cE ' (deep_put|deep_pens|bm_rfill|bm_rimage
 check "the base displayd has none of Zenith's code (displayd-zenith: $(stat -c %s "$B/displayd-zenith.zx") bytes, displayd: $(stat -c %s "$B/displayd.zx"))" "$([ "$n" = 0 ] && echo 0 || echo 1)"
 
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
+# room for the dumps (2.9 MB) beside the themes: the test's own copy of the image grown to 48 MB
+e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 48M >/dev/null 2>&1 ||
+    { echo "FAIL the image could not be grown"; exit 1; }
 P=$OUT/pics
 python3 tools/zenscene.py pics "$P" || { echo "FAIL the pictures"; exit 1; }
 python3 tools/zenscene.py scene 800 600 /root/zp "$OUT/scene32.txt" && echo "dump /root/zp/s32.raw" >>"$OUT/scene32.txt"
@@ -67,9 +70,9 @@ grep -aq '^init: /etc/svctab.d/zenith: display: /sbin/displayd-zenith$' "$L"
 check "init applied the drop-in /etc/svctab.d/zenith" $?
 [ "$(grep -ac 'svc: display: started /sbin/displayd-zenith ' "$L")" = 2 ] && [ "$(grep -ac 'svc: display: started /sbin/displayd ' "$L")" = 1 ]
 check "the service display started /sbin/displayd-zenith twice, /sbin/displayd only after svctest registered it again" $?
-grep -aq 'zenproof: caps 0 flags 7 bits 32 800x600 scale 2 fonts 16' "$L"
-check "32 bits: DPY_CAPS says RGB, alpha and smooth fonts, the card's bits and size, the font table" $?
-grep -aq 'zenproof: caps 0 flags 7 bits 16 800x600 scale 2 fonts 16' "$L"
+grep -aq 'zenproof: caps 0 flags 15 bits 32 800x600 scale 2 fonts 16' "$L"
+check "32 bits: DPY_CAPS says RGB, alpha, smooth fonts and shared images, the card's bits and size, the font table" $?
+grep -aq 'zenproof: caps 0 flags 15 bits 16 800x600 scale 2 fonts 16' "$L"
 check "16 bits (R5G6B5): the same" $?
 [ "$(grep -acE 'zenproof: font [1-5] go (12|14|20|24|32) smooth -> [0-9]+, [0-9]+ lines, baseline [0-9]+, flags (4|5)$' "$L")" -ge 10 ]
 check "the five smooth sizes loaded in both runs (DPYFF_SMOOTH)" $?

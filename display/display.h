@@ -53,6 +53,13 @@ void dpy_rfill(int win, int x, int y, int w, int h, unsigned argb);     /* O_RFI
 void dpy_rtext(int win, const struct dpyfont *f, int x, int y, unsigned fg, unsigned bg, int attr, const char *s, int n);
 void dpy_rimage(int win, int id, int sx, int sy, int w, int h, int dx, int dy, int alpha);   /* O_RIMAGE */
 int dpy_image_argb(int w, int h, const unsigned *argb);   /* IMG_ARGB: premultiplied 0xAARRGGBB rows -> its id */
+/* D70 stages 4-5 (DPYCAP_SHARED; elsewhere an error, and O_NINE draws nothing) */
+void dpy_nine(int win, int id, int l, int t, int r, int b, int x, int y, int w, int h, int alpha);  /* O_NINE (alpha
+                                         * | NINE_HOLLOW) */
+int dpy_image_name(int id, const char *name);   /* the manager's: DPY_IMAGE_NAME (id 0: the name removed) */
+int dpy_image_find(const char *name);   /* DPY_IMAGE_FIND -> the id, -errno */
+int dpy_style2(const struct dpystyle2 *s);      /* the manager's: DPY_WM_STYLE2 (0: DPY_WM_STYLE's frames) */
+int dpy_pointer2(int id, int hx, int hy);       /* the manager's: DPY_POINTER2 (id 0: the classic pointer) */
 int dpy_palette(unsigned short *pal, int n);    /* -> the screen's depth */
 int dpy_mode(int mode);                  /* DPYM_HIRES, DPYM_LACE (DPYM_ASK: only asked) -> the mode now, -errno;
                                          * every client gets EV_SCREEN and dpy_w, dpy_h follow (D38 "Screen modes") */

@@ -215,7 +215,8 @@ struct dpycaps {
                              * frames again) -> 0: frames from pictures from now on (below), every client told
                              * (EV_SCREEN with DPYS_THEME) and every window drawn again (the kept copies dropped: each
                              * program draws its inside again); -EPERM, -EINVAL (a value out of range), -EFAULT,
-                             * -ENODEV (not a deep screen). The manager's end: DPY_WM_STYLE's frames again */
+                             * -ENODEV (not a deep screen; a[0] 0 is always taken), -EBUSY (a drag under way). The
+                             * manager's end, or the screen no longer deep: DPY_WM_STYLE's frames (and drag) again */
 #define DPY_POINTER2    31  /* window manager only: a[0] an image (its own or a named one; IMG_ARGB, at most 32 x 32; 0:
                              * the pointer of DPY_MOUSE again), a[1] its hot spot x << 8 | y -> 0: the desktop's
                              * pointer from now on on a deep screen (copied: the image may be freed); a program's own
@@ -399,7 +400,7 @@ struct dpystyle2 {
     unsigned char rtop, rbot;    /* the see-through corners (0-32; rtop at most top, rbot at most bottom) */
     unsigned char gamma;         /* smooth text's gamma in tenths (10-30: 10 linear, more makes thin stems darker on
                                   * light colours); 0 the server's own (12) */
-    unsigned short font;         /* the title's font: DPYF_UI, or a font of the table the manager holds */
+    unsigned short font;         /* the title's font: DPYF_UI, or a font of the table (another number: DPYF_UI) */
     unsigned char gady;          /* the gadgets' top line from the frame's top */
     unsigned char ty;            /* the title's top line from the frame's top (0: centred in the title bar) */
     unsigned title_rgb[2];       /* the title's colour, [0] inactive, [1] active: 0x00RRGGBB */

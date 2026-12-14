@@ -749,13 +749,15 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   shrunk in proportion on a smaller rectangle; blended at the opacity; `NINE_HOLLOW`: no middle). `DPY_WM_STYLE2` 30
   (window manager only: a[0] `struct dpystyle2` (76 bytes, first size `DPYSTYLE2_FIRST` 76: `size`, `flags`
   (`DS2_CENTRE` 1), `left`, `right`, `top`, `bottom` (0-64), `title` (<= top), `rtop` (<= top), `rbot` (<= bottom,
-  both 0-32), `gamma` (tenths 10-30, 0 the server's), `font` (`DPYF_UI` or a table id the manager holds), `gady`,
+  both 0-32), `gamma` (tenths 10-30, 0 the server's), `font` (`DPYF_UI` or a table id; another: `DPYF_UI`), `gady`,
   `ty`, `title_rgb[2]`, `frame_rgb[2]`, `frame[2]`, `fins[4]`, `shadow[2]`, `sins[4]`, `sext[4]` (0-64), `gad[9]`
   (close, minimise, zoom x normal, hover, pressed), `gadx[3]` (dpystyle's rule), `drag`, `tpad`, `pad`; the meaning of
-  each field as proto.h says it) or 0 (DPY_WM_STYLE's frames again) -> 0, -EPERM, -EINVAL, -EFAULT, -ENODEV; every
+  each field as proto.h says it; a picture not the manager's nor named: -EINVAL) or 0 (DPY_WM_STYLE's frames and drag
+  again) -> 0, -EPERM, -EINVAL, -EFAULT, -ENODEV (not deep; 0 always taken), -EBUSY (a drag); every
   client gets `EV_SCREEN` with code `DPYS_THEME` 2 and then `EV_EXPOSE` for each of its windows (kept copies
   dropped); the frame is opaque but for its corner squares, the shadow and the corners are blended where the screen is
-  shown, never into a kept copy or a program's drawing; the manager's end: DPY_WM_STYLE's frames). `DPY_POINTER2` 31
+  shown, never into a kept copy or a program's drawing; the manager's end, or a screen no longer deep: DPY_WM_STYLE's
+  frames). `DPY_POINTER2` 31
   (window manager only: a[0] an `IMG_ARGB` image of at most 32 x 32 (its own or named) or 0, a[1] the hot spot x << 8
   | y inside it -> 0 (the picture copied), -EPERM, -ENOENT, -EINVAL, -ENODEV; a program's own pointer still wins).
   `EV_ENTER` 13 (to the window's client: arg 1 the pointer entered the window's inside, 0 it left; x, y the place,
