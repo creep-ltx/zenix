@@ -116,9 +116,28 @@ static const unsigned char flat[ZP_N][2] = {
     [ZP_TAB_A] = { ZC_FIELD, ZC_BORDER }, [ZP_ROWSEL] = { ZC_SELECT, ZC_SELECT }, [ZP_MENUSEL] = { ZC_SELECT, ZC_SELECT },
     [ZP_TOOLTIP] = { ZC_TEXT, ZC_TEXT },
 };
+/* a part's shared image, found when first drawn (D70 stage 10: a program uses a few of the theme's parts; finding all
+ * 52 at start was a request each, about 0.17 s of a program's start on a 14 MHz 68020) -> its id, 0 none */
+static unsigned pfound[(ZP_N + 31) / 32];
+static void parts_unknown(void) { memset(pfound, 0, sizeof pfound); }
+static unsigned partid(int part)
+{
+    struct zt_part *p = &zt_th.part[part];
+    if (!(pfound[part >> 5] >> (part & 31) & 1)) {
+        pfound[part >> 5] |= 1u << (part & 31);
+        char nm[DPYIMG_NAME];
+        snprintf(nm, sizeof nm, "zt/%s", zt_partname[part]);
+        int id = zt_rgb && p->w ? dpy_image_find(nm) : -ENOENT;
+        p->id = (unsigned short)(id > 0 ? id : 0);
+        if (id <= 0)                    /* (not published: drawn from the colours, its size line not trusted) */
+            p->w = p->h = 0;
+    }
+    return p->id;
+}
 void zt_part(int win, int part, int x, int y, int w, int h)
 {
     const struct zt_part *p = &zt_th.part[part];
+    partid(part);
     if (zt_rgb && p->id) {
         int o = p->out;
         if (part == ZP_FOCUS)
@@ -147,7 +166,7 @@ static int ph(int part, int dflt) { return zt_th.part[part].h ? zt_th.part[part]
 static void zt_img(int win, int part, int x, int y)
 {
     const struct zt_part *p = &zt_th.part[part];
-    if (zt_rgb && p->id)
+    if (zt_rgb && partid(part))
         dpy_rimage(win, p->id, 0, 0, p->w, p->h, x, y, 255);
     else
         zt_part(win, part, x, y, pw(part, 16), ph(part, 16));
@@ -214,8 +233,7 @@ static void theme_load(void)
     memset(icid, 0, sizeof icid);       /* (the new theme's icons found when first drawn) */
     if (tr < 0)
         dprintf(2, "zenith: theme %s: %s\n", zt_th.name, zwhy("cannot be read"));
-    if (zt_rgb)
-        KP(6, zt_theme_find(&zt_th));
+    KP(6, parts_unknown());             /* (each part found when first drawn) */
     for (int i = 0; i < ZF_N; i++) {    /* an old font the new theme does not name: given back now (room in the table) */
         char nm[40];
         int keep = 0;
@@ -680,7 +698,7 @@ static void draw_one(struct zt_w *w)
         zt_part(id, ZP_TABBAR, x, y, W, bh);
         for (struct zt_w *k = w->child; k; k = k->next, n++) {
             int tw = tab_w(k), act = n == w->value, hov = w->hot && w->down == 1 + n && !act;
-            if (act || hov || zt_th.part[ZP_TAB].id)
+            if (act || hov || partid(ZP_TAB))
                 zt_part(id, act ? ZP_TAB_A : hov ? ZP_TAB_H : ZP_TAB, tx, iy, tw, ih);
             int ln = (int)strlen(k->text);
             zt_text(id, ZF_BOLD, tx + (tw - zt_textw(ZF_BOLD, k->text, ln)) / 2, text_y(ZF_BOLD, iy, ih),

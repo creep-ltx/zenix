@@ -238,6 +238,8 @@ struct client {
     u32 imgbytes;                       /* its images' chip RAM (at most IMG_BUDGET) */
 #ifdef ZENITH
     u32 argbbytes;                      /* D70: its IMG_ARGB images' fast RAM (at most IMG_ARGBMAX) */
+    u32 theme_at;                       /* D70 stage 11: its ring's count just past the last DPYS_THEME record */
+    u8 theme_wait;                      /* that record not read by the client yet (its draws are the old theme's) */
 #endif
     struct dpyev pend[NPEND];
     int npend, lost;
@@ -408,6 +410,26 @@ static int held(void)
     hold_win = 0;
     return 0;
 }
+/* D70 stage 11: has client cl read its DPYS_THEME record? A program's draw before it has (an expose it was answering
+ * when the theme changed, in the old theme's colours) is not its window's redraw: counted as one, it ended the hold
+ * before the session drew its panel in the new theme (zsession-test saw the old panel, docs/d70-zenith.md 27.1) */
+static int theme_read(int cl)
+{
+    struct client *c = &cls[cl];
+    if (!c->theme_wait)
+        return 1;
+    u32 tail;
+    if (prot_full()) {
+        struct upost q = { 4, (u32)&tail, 4 };
+        if (sys_post(POST_READ, c->port, &q) < 0)
+            return 1;                   /* (its ring is gone: nothing to wait for) */
+    } else
+        tail = ((volatile const struct dpyring *)c->ring)->tail;
+    if ((int)(tail - c->theme_at) < 0)
+        return 0;
+    c->theme_wait = 0;
+    return 1;
+}
 #endif
 void ev_win(int s, int type, int code, int arg, int x, int y, int w, int h)
 {
@@ -478,8 +500,12 @@ static void flush(int cl)
         used += n;
         c->head += n;
     }
-    if (put < c->npend)
+    if (put < c->npend) {
         c->lost = 1;
+#ifdef ZENITH
+        c->theme_wait = 0;              /* (records lost: it draws everything again when it reads DPYR_LOST) */
+#endif
+    }
     c->npend = 0;
     if (rc >= 0 && c->lost) {
         u32 f = DPYR_LOST;
@@ -2440,8 +2466,13 @@ static void theme_event(void)
     e.w = scr.w;
     e.h = scr.h;
     for (int i = 0; i < NCL; i++)
-        if (cls[i].used)
+        if (cls[i].used) {
+            u32 n = cls[i].head + (u32)cls[i].npend;
             ev_to(i, &e);
+            /* (stage 11: the ring's count just past this record; not queued (a full ring): nothing to wait for) */
+            cls[i].theme_at = cls[i].head + (u32)cls[i].npend;
+            cls[i].theme_wait = cls[i].theme_at == n + 1;
+        }
 }
 #endif
 static struct win *mine(int cl, u32 id)
@@ -2616,7 +2647,8 @@ static int req(struct umsg *m)
         u32 bad = ~0u;
         expose_wait &= ~(1u << cl);
 #ifdef ZENITH
-        hold_win &= ~(1u << (w - wins));
+        if (hold_on && theme_read(cl))  /* (stage 11: a draw from before the theme's event does not count) */
+            hold_win &= ~(1u << (w - wins));
 #endif
         drag_hide();
         win_draw((int)(w - wins), (const u16 *)a[1], a[2] / 2, &bad);
