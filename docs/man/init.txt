@@ -12,7 +12,9 @@ DESCRIPTION
     /etc/svctab.d/ (SERVICE DROP-INS, below), then prints /etc/motd, runs
     "mount -a" if there is an /etc/fstab (so the filesystems listed there
     are mounted before anyone can log in), loads the console's Unicode
-    font (the font line, below), starts "ifup -a --boot" without
+    font (the font line, below), runs "keymap -b" when /etc/keymap
+    sets a keymap or the key repeat (keymap(1)), starts "ifup -a
+    --boot" without
     waiting for it if /etc/network/interfaces has an "auto" line or
     there is no such file and there is a netd (the network, ifconfig(8):
     netd also looks for network cards, and stops when it finds none; no

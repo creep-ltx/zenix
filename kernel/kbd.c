@@ -3,6 +3,7 @@
 #include "kernel.h"
 #include "hw.h"
 #include "random.h"
+#include "keymapproto.h"
 
 /* Amiga keyboard: bytes arrive in CIA-A's serial shift register (SP/CNT
  * pins), raising ICR bit 3. Data is rotated and inverted on the wire;
@@ -34,12 +35,8 @@
 static u8 shift_down, ctrl_down, amiga_down, alt_down, caps_lock;
 static u16 gmods;                       /* D38: the modifiers held, left and right apart (GQ_* bits) */
 
-struct keymap {
-    char name[4];
-    u8 normal[0x40];
-    u8 shifted[0x40];
-    u8 alt[0x40];
-    u8 shift_alt[0x40];
+struct keymap {                 /* (struct ukeymap's map and caps, in the same order: one copy each way) */
+    u8 map[4][0x40];            /* plain, Shift, Alt, Shift+Alt */
     u8 caps[8];                 /* bit (code & 7) of byte code >> 3: Caps Lock shifts this key */
 };
 
@@ -52,30 +49,8 @@ struct keymap {
  * specific, written prior permission. The copyright holder(s) makes no representations about the suitability of
  * this software for any purpose. It is provided "as is" without express or implied warranty. */
 static const struct keymap keymaps[] = {
-    { "us",
-      { /* plain */
-         '`',  '1',  '2',  '3',  '4',  '5',  '6',  '7',  '8',  '9',  '0',  '-',  '=', '\\',    0,  '0',
-         'q',  'w',  'e',  'r',  't',  'y',  'u',  'i',  'o',  'p',  '[',  ']',    0,  '1',  '2',  '3',
-         'a',  's',  'd',  'f',  'g',  'h',  'j',  'k',  'l',  ';', '\'',    0,    0,  '4',  '5',  '6',
-           0,  'z',  'x',  'c',  'v',  'b',  'n',  'm',  ',',  '.',  '/',    0,  '.',  '7',  '8',  '9', },
-      { /* Shift */
-         '~',  '!',  '@',  '#',  '$',  '%',  '^',  '&',  '*',  '(',  ')',  '_',  '+',  '|',    0,  '0',
-         'Q',  'W',  'E',  'R',  'T',  'Y',  'U',  'I',  'O',  'P',  '{',  '}',    0,  '1',  '2',  '3',
-         'A',  'S',  'D',  'F',  'G',  'H',  'J',  'K',  'L',  ':',  '"',    0,    0,  '4',  '5',  '6',
-           0,  'Z',  'X',  'C',  'V',  'B',  'N',  'M',  '<',  '>',  '?',    0,  '.',  '7',  '8',  '9', },
-      { /* Alt */
-         '`', 0xB9, 0xB2, 0xB3, 0xA2, 0xBC, 0xBD, 0xBE, 0xB7, 0xAB, 0xBB,  '-',  '=', '\\',    0,  '0',
-        0xE5, 0xB0, 0xA9, 0xAE, 0xFE, 0xA4, 0xB5, 0xA1, 0xF8, 0xB6,  '[',  ']',    0,  '1',  '2',  '3',
-        0xE6, 0xDF, 0xF0, 0xB4,  '`',  '^',  '~', 0xA8, 0xA3,  ';', '\'',    0,    0,  '4',  '5',  '6',
-        '\\', 0xB1, 0xD7, 0xE7, 0xAA, 0xBA, 0xAD, 0xB8,  ',',  '.',  '/',    0,  '.',  '7',  '8',  '9', },
-      { /* Shift+Alt */
-         '~',  '!',  '@',  '#',  '$',  '%',  '^',  '&',  '*',  '(',  ')',  '_',  '+',  '|',    0,  '0',
-        0xC5, 0xB0, 0xA9, 0xAE, 0xDE, 0xA5, 0xB5, 0xA6, 0xD8, 0xB6,  '{',  '}',    0,  '1',  '2',  '3',
-        0xC6, 0xA7, 0xD0, 0xB4,  '`',  '^',  '~', 0xA8, 0xA3,  ':',  '"',    0,    0,  '4',  '5',  '6',
-         '|', 0xAC, 0xF7, 0xC7, 0xAA, 0xBA, 0xAF, 0xBF,  '<',  '>',  '?',    0,  '.',  '7',  '8',  '9', },
-      { 0x00, 0x00, 0xFF, 0x03, 0xFF, 0x01, 0xFE, 0x00 } },
-    { "sv",       /* AmigaOS keymap "s" (Swedish and Finnish) */
-      { /* plain */
+    { /* AmigaOS keymap "s" (Swedish and Finnish) */
+     { { /* plain */
          '`',  '1',  '2',  '3',  '4',  '5',  '6',  '7',  '8',  '9',  '0',  '+', 0xB4, '\\',    0,  '0',
          'q',  'w',  'e',  'r',  't',  'y',  'u',  'i',  'o',  'p', 0xE5, 0xA8,    0,  '1',  '2',  '3',
          'a',  's',  'd',  'f',  'g',  'h',  'j',  'k',  'l', 0xF6, 0xE4, '\'',    0,  '4',  '5',  '6',
@@ -95,27 +70,55 @@ static const struct keymap keymaps[] = {
         0xC5, 0xB0, 0xA9, 0xAE, 0xDE, 0xA5, 0xB5, 0xA6, 0xD8, 0xB6,  '{',  '}',    0,  '1',  '2',  '3',
         0xC6, 0xA7, 0xD0, 0xB4,  '`',  '^',  '~', 0xA8, 0xA3,  ':',  '"', 0xDC,    0,  '4',  '5',  '6',
          '|', 0xAC, 0xF7, 0xC7, 0xAA, 0xBA, 0xAF, 0xBF,  '<',  '>',  '?',    0,  '.',  '7',  '8',  '9', },
+      },
       { 0x00, 0x00, 0xFF, 0x07, 0xFF, 0x07, 0xFE, 0x00 } },
 };
 
-static const struct keymap *kmap = &keymaps[1];   /* sv; /etc/keymap later */
-
-/* for /etc/keymap (not read yet): nothing calls these today, so the linker drops them (--gc-sections) */
-
-int kbd_set_keymap(const char *name)
+/* The keymap in effect: the built-in Swedish one at boot (the Amiga this began on), then whatever /bin/keymap loads from
+ * /etc/keymap (DESIGN D70 stage 12, docs/d70-zenith.md 28.2: CON_KEYMAP, kernel/keymapproto.h). The tables are
+ * copied in whole: a program's later change of its buffer changes nothing here. */
+static const struct keymap *kmap = &keymaps[0];
+static struct keymap kloaded;
+static char kname[8] = "sv";
+static u16 rep_delay = 50, rep_rate = 3;        /* hundredths: 500 ms, then about 33 a second */
+long kbd_keymap_op(u32 a2, u32 a3)
 {
-    for (u32 i = 0; i < sizeof keymaps / sizeof keymaps[0]; i++)
-        if (keymaps[i].name[0] == name[0] && keymaps[i].name[1] == name[1] &&
-            name[2] == 0) {
-            kmap = &keymaps[i];
-            return 0;
-        }
-    return -1;
-}
-
-const char *kbd_keymap_name(void)
-{
-    return kmap->name;
+    struct ukeymap *u = (struct ukeymap *)a2;
+    if (a3 > KMAP_SET || !user_ok_rd(current, a2, 4))
+        return a3 > KMAP_SET ? -EINVAL : -EFAULT;
+    if (u->size < UKEYMAP_FIRST)
+        return -EINVAL;
+    if (a3 == KMAP_GET) {
+        if (!user_ok_wr(current, a2, UKEYMAP_FIRST))
+            return -EFAULT;
+        u->flags = KMF_MAP | KMF_REPEAT;
+        memcpy(u->name, kname, sizeof u->name);
+        u->delay = rep_delay;
+        u->rate = rep_rate;
+        memcpy(u->map, kmap, sizeof *kmap);
+        return 0;
+    }
+    if (current->uid != 0)
+        return -EPERM;
+    if (!user_ok_rd(current, a2, UKEYMAP_FIRST))
+        return -EFAULT;
+    u32 f = u->flags;
+    if (!f || (f & ~(u32)(KMF_MAP | KMF_REPEAT)))
+        return -EINVAL;
+    if ((f & KMF_REPEAT) && (u->delay < 5 || u->delay > 250 || u->rate < 1 || u->rate > 50))
+        return -EINVAL;
+    if ((f & KMF_MAP) && u->name[sizeof u->name - 1])
+        return -EINVAL;                 /* (the name's 0 at the latest in its last byte) */
+    if (f & KMF_REPEAT) {
+        rep_delay = u->delay;
+        rep_rate = u->rate;
+    }
+    if (f & KMF_MAP) {                  /* (the key code's reader takes the new table at its next key) */
+        memcpy(&kloaded, u->map, sizeof kloaded);
+        memcpy(kname, u->name, sizeof kname);
+        kmap = &kloaded;
+    }
+    return 0;
 }
 
 /* layout-neutral keycodes 40-67 */
@@ -216,8 +219,7 @@ static u8 key_char(u8 code)
         int shift = shift_down;
         if (caps_lock && (kmap->caps[code >> 3] >> (code & 7) & 1))
             shift = !shift;                         /* Caps Lock: Shift on the letters only */
-        c = alt_down ? (shift ? kmap->shift_alt[code] : kmap->alt[code])
-                     : (shift ? kmap->shifted[code] : kmap->normal[code]);
+        c = kmap->map[(alt_down ? 2 : 0) + (shift ? 1 : 0)][code];
     } else if (code < 0x68)
         c = (u8)keyspecial[code - 0x40];
     if (ctrl_down && (c & 0x40) && c < 0x80)
@@ -243,11 +245,9 @@ static void key_down(u8 code)
 }
 
 /* Software key repeat (an Amiga keyboard sends one code per press; AmigaOS repeats in software too): the last key
- * held repeats after KBD_REPEAT_DELAY ticks, then every KBD_REPEAT_RATE ticks, until it is released or another key
+ * held repeats after rep_delay ticks, then every rep_rate ticks (CON_KEYMAP sets them), until it is released or another key
  * goes down. Modifier and Amiga-combination keys do not repeat. The tick only asks for the work (kbd_tick); the
  * repeat itself happens in kbd_work, in process context. */
-#define KBD_REPEAT_DELAY 50             /* 500 ms */
-#define KBD_REPEAT_RATE  3              /* about 33 per second */
 static volatile u8 rep_code;            /* 0: nothing held; written by key_code's callers (kbd_work, CON_INPUT), read by the tick */
 static u32 rep_at;                      /* tick of the next repeat */
 void kbd_forget(void) { rep_code = 0; }   /* D38: a switch between text and graphics mode: no key repeats on */
@@ -477,7 +477,7 @@ key:
                 rep_code = 0;
         } else {
             rep_code = code;
-            rep_at = ticks + KBD_REPEAT_DELAY;
+            rep_at = ticks + rep_delay;
         }
         gkey((u8)(code | up), 0);
         return;
@@ -498,7 +498,7 @@ key:
         return;
     }
     rep_code = code;
-    rep_at = ticks + KBD_REPEAT_DELAY;
+    rep_at = ticks + rep_delay;
     key_down(code);
 }
 
@@ -546,7 +546,7 @@ void kbd_work(void)
         key_code(code);
     }
     if (rep_code && (s32)(ticks - rep_at) >= 0) {
-        rep_at = ticks + KBD_REPEAT_RATE;
+        rep_at = ticks + rep_rate;
         if (gcon_active())
             gkey(rep_code, GQ_REPEAT);  /* D38: a repeat is a key going down again, marked */
         else

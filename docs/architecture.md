@@ -2298,11 +2298,16 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   synced in 10 ms" in the next boot's previous-boot lines); whether the A1200's keyboard sends it is not known. Raw codes 0x00-0x3F go through a keymap with four layers like AmigaOS's (plain, Shift,
   Alt, Shift+Alt; the Alt layer is AmigaOS's, the same on every national keyboard, and is where `[ ] { } \ | @`
   live on a Swedish Amiga); `sv` is the AmigaOS keymap "s" (generated from xkeyboard-config by the Fuzix Amiga
-  port, checked against Workbench 3.1's `DEVS:Keymaps/s`), `us` the US one. Caps Lock (raw 0x62, a toggle the
+  port, checked against Workbench 3.1's `DEVS:Keymaps/s`), built into the kernel; **any keymap of the same layout
+  can be loaded** (D70 stage 12: `SYS_console` op 17 `CON_KEYMAP`, kernel/keymapproto.h; `KMAP_GET` for anyone,
+  `KMAP_SET` root's: the four layers, Caps Lock's keys and a name copied whole into the kernel's one table (264 bytes),
+  and the repeat's delay and rate), by `/bin/keymap` from `/usr/share/keymaps/NAME.keymap` (sv, us, gb, de, made by
+  tools/mkkeymaps.py; the Swedish one checked against the kernel's table), at every start from `/etc/keymap` (init runs
+  `keymap -b` after `mount -a` when the file sets something). Caps Lock (raw 0x62, a toggle the
   keyboard reports as down/up) shifts the letters only. Accents that AmigaOS treats as dead keys are typed as
   the spacing character (no composition). **The keymaps' Latin-1 letters are sent as UTF-8** (DESIGN D28 10: å is
   `C3 A5`; a keymap byte 0x80-0x9F would be a C1 control and is dropped), except while the shown console is in 8-bit
-  mode (`CON_FONT`, `CONR_8BIT`), where the byte goes as it is. Software key repeat: 500 ms, then 33 per second (timed by the tick, done by `kbd_work`), until
+  mode (`CON_FONT`, `CONR_8BIT`), where the byte goes as it is. Software key repeat: 500 ms, then 33 per second unless `CON_KEYMAP` set others (timed by the tick, done by `kbd_work`), until
   the key is released or another goes down; modifiers and Amiga combinations do not repeat. Codes 0x40-0x67 are
   layout-neutral; arrows, F-keys, Shift+Tab (`ESC [ Z`, as xterm and Linux), Help and Del become escape sequences in
   raw mode (in cooked mode Shift+Tab is a Tab). Verified in FS-UAE

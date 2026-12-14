@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """Text as Amiga raw key codes for `gcontest keys` (the desktop's tests, DESIGN D38): each character's key down and
-up, with Shift around it when the keymap needs it, read from kernel/kbd.c's keymap.
+up, with Shift around it when the keymap needs it, read from the keymap's file (rootfs/usr/share/keymaps/NAME.keymap; sv is the kernel's built-in one).
 
-usage: keycodes.py [-m sv|us] [-c N] TEXT  ->  lines of hex codes, each at most N codes (-c), split only between
+usage: keycodes.py [-m sv|us|gb|de] [-c N] TEXT  ->  lines of hex codes, each at most N codes (-c), split only between
                                                characters ("\\n" in TEXT is Return)"""
 import os
 import re
@@ -13,22 +13,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def keymap(name):
-    src = open(os.path.join(ROOT, "kernel", "kbd.c"), encoding="latin-1").read()
-    i = src.index('{ "%s",' % name)
-    body = src[i:]
-    layers = []
-    for m in re.finditer(r"\{ /\*[^*]*\*/(.*?)\}", body, re.S):
-        vals = []
-        for t in re.findall(r"'(?:\\\\|\\'|[^'])'|0x[0-9A-Fa-f]+|\b0\b", m.group(1)):
-            if t.startswith("'"):
-                c = t[1:-1]
-                vals.append(ord(c[1]) if c.startswith("\\") else ord(c))
-            else:
-                vals.append(int(t, 16) if t.startswith("0x") else 0)
-        layers.append(vals[:0x40])
-        if len(layers) == 2:
-            break
-    return layers
+    """the plain and Shift layers of /usr/share/keymaps/NAME.keymap as the image has it (rootfs/; tools/mkkeymaps.py
+    checks that sv is the kernel's built-in table)"""
+    layers = {}
+    for line in open(os.path.join(ROOT, "rootfs", "usr", "share", "keymaps", name + ".keymap")):
+        w = line.split()
+        if w and w[0].rstrip("+") in ("plain", "shift"):
+            layers.setdefault(w[0].rstrip("+"), []).extend(int(x, 16) for x in w[1:])
+    return [layers["plain"], layers["shift"]]
 
 
 def codes(text, name="sv", chunk=0):

@@ -1,0 +1,71 @@
+KEYMAP(1)		Zenix manual
+
+NAME
+    keymap - the keyboard's keymap and key repeat
+
+SYNOPSIS
+    keymap [-l]
+    keymap [-s] NAME
+    keymap [-s] repeat DELAY RATE
+    keymap -b
+
+DESCRIPTION
+    The keyboard has one keymap for every console and the desktop: the
+    characters the Amiga's keys type, in four layers as AmigaOS's
+    keymaps (plain, Shift, Alt, Shift and Alt), and which keys Caps
+    Lock shifts. The kernel starts with the Swedish keymap (AmigaOS's
+    "s"); keymap loads another from /usr/share/keymaps.
+
+    Without arguments keymap says what is in effect:
+
+        keymap sv (Swedish and Finnish), repeat after 500 ms, 33 a second
+
+    -l lists the keymaps there, the one in effect marked *. NAME loads
+    that keymap now. repeat sets how long a key is held before it
+    repeats (DELAY, 50-2500 milliseconds) and how often it repeats then
+    (RATE, 2-100 a second). With -s the choice is also written into
+    /etc/keymap (its other lines kept), so it is in effect at every
+    start. Only root changes the keyboard.
+
+    -b is init's: at every start, after mount -a, it applies the
+    keymap and the repeat /etc/keymap names (init runs it only when the
+    file sets something). Zenith's settings (zenith-settings, Keyboard)
+    run keymap for their changes.
+
+    Accents that AmigaOS's keymaps type as dead keys are typed as the
+    spacing character: there is no composition.
+
+OPTIONS
+    -l          the keymaps, one a line: its name and title
+    -s          write the change into /etc/keymap too
+    -b          /etc/keymap's settings applied (at boot)
+
+EXIT STATUS
+    0 done; 1 a keymap file that cannot be read or is broken, a kernel
+    without a loadable keymap, not root; 2 wrong arguments.
+
+FILES
+    /etc/keymap     "keymap NAME", "repeat-delay MS", "repeat-rate N"
+                    (repeats a second); # comments. No line: the
+                    kernel's own (Swedish), 500 ms, 33 a second
+    /usr/share/keymaps/NAME.keymap
+                    a keymap: "name NAME", "title TEXT", the layers
+                    "plain", "shift", "alt", "shift-alt" (64 bytes in
+                    hexadecimal each, the raw keys 0x00-0x3F; a line
+                    "plain+" goes on with the layer) and "caps" (8
+                    bytes, a bit a key). Shipped: sv (Swedish and
+                    Finnish), us, gb (UK), de (German)
+
+NOTES
+    The keymap and the repeat are the kernel's (SYS_console CON_KEYMAP);
+    keys 0x40 and up (the arrows, the function keys, Return, Tab ...)
+    are the same on every keyboard and not in the keymap. The UK and
+    German keymaps follow those keyboards' PC layouts on the Amiga's
+    keys (not checked against AmigaOS's own gb and d keymaps).
+
+EXAMPLES
+    keymap -s de
+    keymap repeat 300 25
+
+SEE ALSO
+    zenith-settings(1), input(1), init(8)

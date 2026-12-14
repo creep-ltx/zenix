@@ -443,7 +443,9 @@ pointers.
   bytes of typed input that no program has read yet. Anything dropped is counted on the kernel log.
 - Serial send ring: 4 KB, drained at about 11.5 KB/s (115200 baud). Until the port has received a byte since boot,
   console output that does not fit is dropped (counted on the kernel log); after that the console waits for it.
-- Keyboard: 500 ms repeat delay, 33 repeats per second; keymaps `sv` and `us` only; the accent keys that AmigaOS
+- Keyboard: 500 ms repeat delay, 33 repeats per second until `/etc/keymap` says otherwise (50-2500 ms, 2-100 a
+  second, D70 stage 12); keymaps `sv` (built into the kernel), `us`, `gb`, `de` in `/usr/share/keymaps`, any other in
+  the same text format (the raw keys 0x00-0x3F only); the accent keys that AmigaOS
   treats as dead keys (acute, grave, circumflex, tilde, diaeresis) type the spacing character, there is no
   composition with the next letter.
 - Disks: IDE only on an A600/A1200 Gayle (Gayle ID 0xD) and the A4000's port; LBA drives only (a CHS-only drive, as in

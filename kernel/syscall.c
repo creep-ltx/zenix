@@ -6,6 +6,8 @@
 #define ZENIX_KERNEL_CARD
 #include "card.h"
 #include "cardproto.h"
+#include "keymapproto.h"
+long kbd_keymap_op(u32 a2, u32 a3);      /* kbd.c: CON_KEYMAP (D70 stage 12) */
 #include "version.h"
 
 /* The version record (DESIGN D15): "ZVER", the number, the string. tools/mkzup.py finds it in the kernel image and
@@ -728,6 +730,8 @@ void syscall_c(u32 *rb)
             r = a2 != CONM_ASK && a2 != CONM_INFO && current->uid != 0 ? -EPERM : gfx_set_mode((int)a2);
         else if (a1 == CON_VBLANK)      /* D55 6: the vertical blank's count, any process (no descriptor) */
             r = (s32)gfx_vwait(a2);
+        else if (a1 == CON_KEYMAP)      /* D70 stage 12: the keymap and the key repeat (kbd.c; keymapproto.h) */
+            r = (s32)kbd_keymap_op(a2, a3);
         else if ((a1 & ((1u << CON_FD_SHIFT) - 1)) == CON_CARD)  /* D65: a graphics card's driver (card.c) */
             r = (s32)card_op(a1 >> CON_FD_SHIFT, a2, a3);
         else if (a1 == CON_UFONT)       /* D28: the Unicode font, every console's: no descriptor (with one: */

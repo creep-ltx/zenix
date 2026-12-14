@@ -1,0 +1,22 @@
+# A keymap of Zenix (man keymap; DESIGN D70 stage 12, docs/d70-zenith.md 28.2), made by tools/mkkeymaps.py.
+# The Amiga's raw keys 0x00-0x3F in four layers (plain, Shift, Alt, Shift+Alt): each byte a Latin-1 character in
+# hexadecimal, 00 none; caps: the keys Caps Lock shifts (bit k of byte n: key 8n + k).
+name sv
+title Swedish and Finnish
+plain 60 31 32 33 34 35 36 37 38 39 30 2B B4 5C 00 30
+plain+ 71 77 65 72 74 79 75 69 6F 70 E5 A8 00 31 32 33
+plain+ 61 73 64 66 67 68 6A 6B 6C F6 E4 27 00 34 35 36
+plain+ 3C 7A 78 63 76 62 6E 6D 2C 2E 2D 00 2E 37 38 39
+shift 7E 21 22 A3 24 25 26 2F 28 29 3D 3F 60 7C 00 30
+shift+ 51 57 45 52 54 59 55 49 4F 50 C5 5E 00 31 32 33
+shift+ 41 53 44 46 47 48 4A 4B 4C D6 C4 2A 00 34 35 36
+shift+ 3E 5A 58 43 56 42 4E 4D 3B 3A 5F 00 2E 37 38 39
+alt 60 B9 B2 B3 A2 BC BD BE B7 AB BB 2D 3D 5C 00 30
+alt+ E5 B0 A9 AE FE A4 B5 A1 F8 B6 5B 5D 00 31 32 33
+alt+ E6 DF F0 B4 60 5E 7E A8 A3 3B B4 FC 00 34 35 36
+alt+ 5C B1 D7 E7 AA BA AD B8 2C 2E 2F 00 2E 37 38 39
+shift-alt 7E 21 40 23 24 25 5E 26 2A 28 29 5F 2B 7C 00 30
+shift-alt+ C5 B0 A9 AE DE A5 B5 A6 D8 B6 7B 7D 00 31 32 33
+shift-alt+ C6 A7 D0 B4 60 5E 7E A8 A3 3A 22 DC 00 34 35 36
+shift-alt+ 7C AC F7 C7 AA BA AF BF 3C 3E 3F 00 2E 37 38 39
+caps 00 00 FF 07 FF 07 FE 00

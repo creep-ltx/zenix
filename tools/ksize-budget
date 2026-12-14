@@ -196,6 +196,9 @@ start     4850   8200
 # RAM disk 645 -> 640 KB.
 # 2026-12-08 (DESIGN D57 19.2, SYS_ttyctl's TTYC_MODE: a pty's slave set raw by its descriptor): tty 5,900 -> 6,000
 # (the op: +42 bytes of text, tty 5,929).
+# 2026-12-14 (DESIGN D70 stage 12, CON_KEYMAP: the keymap and the key repeat loaded by /bin/keymap): kbd bss 180 -> 450
+# (the loaded keymap's 264 bytes, its name), its code + data within 4,300 (the US table left the kernel for
+# /usr/share/keymaps/us.keymap); kernel.bin 245,312 -> 245,476, TOTAL 245,400 -> 245,500.
 main      6200   1700
 serial    6300   6500
 mem       4900    248
@@ -214,7 +217,7 @@ tty       6000    100
 gfx       9900   2450
 term     15450    460
 confont   3100     32
-kbd       4300    180
+kbd       4300    450
 ipc       5000   2200
 svc       5600   1420
 seg       1300    272
@@ -233,5 +236,5 @@ dbg       1200     24
 dbgmod    3700     20
 mmu      24700    300
 embed    51600      0
-TOTAL   245400
+TOTAL   245500
 ROOM       800

@@ -52,7 +52,7 @@ UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash ba
           sed diff chmod ln readlink date less edit man gzip tar input beep dmesg dd login su passwd chown sha256sum printf \
           tac rev nl fold paste comm expand mktemp realpath base64 md5sum cal time timeout kill pgrep watch tree mount umount eject mkfs_zenixfs fsck_zenixfs \
           nice renice priotest reboot cu awk svctest useradd userdel gpasswd sudo zup sigtest ptytest gcontest dpytest zdesk term netstat nettest ifconfig route ping host telnet irc mail \
-          rz cryptotest ssh ssh-keygen wget sntp zpkg sumi maki markdown ahiru ctop zine unlha zinstall conmirror screenprefs mouseprefs pidisplay files show ttf2font \
+          rz cryptotest ssh ssh-keygen wget sntp zpkg sumi maki markdown ahiru ctop zine unlha zinstall conmirror keymap screenprefs mouseprefs pidisplay files show ttf2font \
           play modplay lsusb lua make zld zas tcc zdb \
           frotz adventure arithmetic banner fortune hangman number rain robots tetris worm worms wump zintro
 UCFLAGS := -m68020-60 -msoft-float -ffreestanding -fno-builtin -nostdlib \
@@ -759,6 +759,11 @@ $(BUILD)/screenprefs.uo: display/prefs/screenprefs.c display/server/hvslist.h ke
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/screenprefs.uelf: $(BUILD)/screenprefs.uo $(BUILD)/libdisplay.no $(BUILD)/prefswin.no $(BUILD)/keys.no $(BUILD)/screenfile.no $(BUILD)/dpyd-amifont.no $(BUILD)/dpyd-hvslist.no $(BUILD)/cfgfile.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/screenprefs.uo $(BUILD)/libdisplay.no $(BUILD)/prefswin.no $(BUILD)/keys.no $(BUILD)/screenfile.no $(BUILD)/dpyd-amifont.no $(BUILD)/dpyd-hvslist.no $(BUILD)/cfgfile.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
+# keymap (DESIGN D70 stage 12, docs/d70-zenith.md 28.2): the keyboard's keymap and key repeat (CON_KEYMAP), /etc/keymap
+$(BUILD)/keymap.uo: user/keymap.c kernel/keymapproto.h user/cfgfile.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/keymap.uelf: $(BUILD)/keymap.uo $(BUILD)/cfgfile.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/keymap.uo $(BUILD)/cfgfile.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
 # the preference programs' window (display/prefswin.h): screenprefs' and mouseprefs'
 $(BUILD)/prefswin.no: display/lib/prefswin.c display/prefswin.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@

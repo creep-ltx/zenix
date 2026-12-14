@@ -1,0 +1,8 @@
+# The keyboard (man keymap): its keymap and key repeat, applied at every start (init runs keymap -b) and written by
+# keymap -s and Zenith's settings (Keyboard). Only root changes them; they are every console's and the desktop's.
+# keymap NAME: /usr/share/keymaps/NAME.keymap (keymap -l lists them: sv Swedish and Finnish, us, gb, de ...);
+#   no line: the kernel's own (Swedish).
+#keymap sv
+# repeat-delay MS: how long a key is held before it repeats (50-2500); repeat-rate N: repeats a second (2-100)
+#repeat-delay 500
+#repeat-rate 33

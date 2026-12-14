@@ -19,12 +19,13 @@ cp -r "$(dirname "$0")/../rootfs/." "$T/"
 [ -z "$ZENIX_RELEASE" ] || python3 "$(dirname "$0")/mkzup.py" release-passwd > "$T/etc/passwd"
 [ -n "$NOTESTS" ] || mkdir -p "$T/root"
 [ -n "$NOTESTS" ] && rm -rf "$T/tests"      # NOTESTS=1: leave the test scripts out (the small RAM-disk image)
-if [ -n "$NOTESTS" ]; then                  # and the font folders (the desktop package brings them), with
-    rm -rf "$T/usr/share/fonts"; rmdir "$T/usr/share" "$T/usr" 2>/dev/null || true   # the folders left empty
+if [ -n "$NOTESTS" ]; then                  # and the font folders (the desktop package brings them) and the
+    rm -rf "$T/usr/share/fonts" "$T/usr/share/keymaps"     # keymaps (sysutils' with keymap, D70 stage 12), with
+    rmdir "$T/usr/share" "$T/usr" 2>/dev/null || true       # the folders left empty
 fi
 # LEAN=1 (the mount tests' RAM disk, whose free blocks are the room those tests write into): no desktop settings
 # (/etc/zdesk: there is no desktop on it, 13 blocks), and /lost+found in one block instead of mke2fs's twelve (below)
-[ -z "$LEAN" ] || rm -rf "$T/etc/zdesk"
+[ -z "$LEAN" ] || rm -rf "$T/etc/zdesk" "$T/etc/keymap"   # (and the keymap's file: keymap is not on it)
 # the eleven corrupt programs mem.sh feeds to the loader (tools/mkbadzexe.py), with the scripts, so mem.sh also runs on
 # a real machine's card (2026-10-24: on the A1200 they were missing and the check passed for the wrong reason)
 if [ -z "$NOTESTS" ] && [ -f "$B/hello.zx" ]; then

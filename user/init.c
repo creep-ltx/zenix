@@ -397,6 +397,23 @@ static void card_setup(void)
     sys3(89, CON_CARD, 0, CARD_CLOSE);
 }
 
+/* DESIGN D70 stage 12 (docs/d70-zenith.md 28.2): /etc/keymap's keymap and repeat, by /bin/keymap -b (a separately
+ * mounted /usr holds the keymaps: after mount -a), only when the file sets one (a line that is not a comment) */
+static void keymap_setup(void)
+{
+    char b[512];
+    int fd = sys_open("/etc/keymap", O_RDONLY), n = fd < 0 ? 0 : sys_read(fd, b + 1, sizeof b - 2), set = 0;
+    if (fd >= 0) sys_close(fd);
+    b[0] = '\n';
+    b[n > 0 ? n + 1 : 1] = 0;
+    for (char *p = b; (p = strchr(p, '\n')) && !set; p++)
+        set = p[1] == 'k' || p[1] == 'r';
+    if (set) {
+        char *ka[] = { "/bin/keymap", "-b", 0 };
+        int kp = sys_spawn("/bin/keymap", ka, 0);
+        if (kp >= 0) sys_wait(kp);
+    }
+}
 /* the service tables' drop-ins' messages (libz's svc_dropins): on console 1 and in the kernel's log */
 static void svc_out(const char *m)
 {
@@ -426,6 +443,7 @@ int main(void)
         if (mp >= 0) sys_wait(mp);
     }
     font_setup(1);                                      /* D28: after mount -a, before the first login */
+    keymap_setup();                                     /* D70 stage 12: the keymap and repeat of /etc/keymap */
     if (auto_iface()) {                                 /* the network (DESIGN D19 6.3): started, never waited for */
         char *ia[] = { "/bin/ifup", "-a", "--boot", 0 };
         sys_spawn("/bin/ifup", ia, 0);

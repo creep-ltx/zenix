@@ -223,7 +223,8 @@ FAMILIES = [
                    "sleep date cal clear time timeout watch"),
     ("sysinfo", "who and what: uname, id, hostname, uptime", "uname whoami id hostname uptime"),
     ("procps", "processes and memory: ps, kill, nice", "ps free kill pgrep nice renice"),
-    ("sysutils", "the console, the kernel log, the disks' sync, restart", "dmesg input beep sync reboot conmirror screenprefs"),
+    ("sysutils", "the console, the kernel log, the disks' sync, restart, the keymap",
+                 "dmesg input beep sync reboot conmirror screenprefs keymap"),
     ("pager", "less and man, the pager and the manual reader", "less man"),
     ("edit", "the text editor", "edit"),
     ("sumi", "Sumi, a text editor: tabs, colours for code, undo, find and replace", "sumi"),
@@ -310,6 +311,11 @@ FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zin
 # DESIGN D58/D59: the TLS helper of irc and mail, a package of its own (two packages may not own one file); a family
 # with no program, built for its files
 FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
+                # DESIGN D70 stage 12: the keymaps (tools/mkkeymaps.py) and /etc/keymap, which init has keymap apply
+                "sysutils": [("d", 0o755, None, "/usr/share/keymaps")] +
+                            [("f", 0o644, "rootfs/usr/share/keymaps/" + f, "/usr/share/keymaps/" + f)
+                             for f in sorted(os.listdir(os.path.join(ROOT, "rootfs/usr/share/keymaps")))] +
+                            [("c", 0o644, "rootfs/etc/keymap", "/etc/keymap")],
                 # DESIGN D70 stage 10: the picture decoders (display/img/imgdec.c), one program a format, started for
                 # one picture by show, zenith-view and zenith-files' thumbnails (display/lib/imgload.c)
                 "desktop": [("d", 0o755, None, "/lib/img")] +
