@@ -2126,10 +2126,14 @@ zenith-term starts term. The session's Terminal (menu, keys, the launcher's `.ap
 
 ### 27.5 Speed (FS-UAE's A1200, a 68EC020 at 14 MHz, cycle exact, 8 MB; **an emulator's figures**)
 
-- 2,000 lines of 84 characters through `cat` (each wraps to two rows: 4,000 rows scrolled): zenith-term in Go Mono
-  14 72 s, in Topaz 8 75 s; the classic term on the same deep server 207 s (where its time goes was not measured).
-  A burst is shown at most every 4 ticks as one copy and the rows it
-  left.
+- 2,000 lines of 84 characters through `cat` (each wraps to two rows: 4,000 rows scrolled), the final build, each run
+  alone: zenith-term in Go Mono 14 106 s, in Topaz 8 108 s (twice each, within 1 s); the classic term on the same deep
+  server 195-209 s. A build before the review measured 72-85 s in the full test; not reproduced alone (the figures
+  depend on when the presents fall). Counted in a debug build (of the variant below that redraws every row): about 150
+  presents for the 4,000 rows, ~20 rows each, ~1.1 text orders a row, about 46 ms a row of 80 Topaz glyphs in the server:
+  drawing the burst's rows is the time, the parser (m_write) a tenth of it. Redrawing every row at a burst instead of
+  the copy was slower (135-143 s), so the copy stays for any number of lines. A burst is shown at most every 4-40
+  ticks (a quarter of the time drawing, term's rule).
 - The scrollback: a page back is one `O_COPY` of what stays plus the rows that came into view; 49 lines back (more
   than a screen) is the whole view drawn once.
 - A window's start: 2.8 s to the first picture with Go Mono 14 already drawn by ttf2font (7.5 s the first time on a
