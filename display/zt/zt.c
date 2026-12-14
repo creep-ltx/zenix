@@ -1342,10 +1342,13 @@ static void ui_line(struct ui_out *o, const char *kind, int x, int y, int w, int
     ui_s(o, value, 120);
     if (o->n < o->cap) o->p[o->n++] = '\n';
 }
+static const char *ui_lab;              /* the label just before a widget in its box: a field's or a slider's name */
 static void ui_tree(struct ui_out *o, struct zt_w *w)
 {
     if (!w || (w->flags & ZWF_HIDE))
         return;
+    const char *named = w->text && *w->text ? w->text : ui_lab;
+    ui_lab = w->kind == ZW_LABEL ? w->text : 0;
     char fl[4], v[16];
     int k = 0;
     if (w->flags & ZWF_OFF) fl[k++] = 'd';
@@ -1364,13 +1367,13 @@ static void ui_tree(struct ui_out *o, struct zt_w *w)
         int n = w->len < sizeof t - 1 ? w->len : (int)sizeof t - 1;
         memcpy(t, w->buf ? w->buf : "", (size_t)(w->buf ? n : 0));
         t[w->buf ? n : 0] = 0;
-        ui_line(o, "string", w->x, w->y, w->w, w->h, fl, w->text, t);
+        ui_line(o, "string", w->x, w->y, w->w, w->h, fl, named, t);
         break;
     }
-    case ZW_SLIDER: ui_line(o, "prop", w->x, w->y, w->w, w->h, fl, w->text, v); break;
+    case ZW_SLIDER: ui_line(o, "prop", w->x, w->y, w->w, w->h, fl, named, v); break;
     case ZW_PROGRESS: ui_line(o, "progress", w->x, w->y, w->w, w->h, fl, w->text, v); break;
     case ZW_LIST: case ZW_GRID: {
-        ui_line(o, "list", w->x, w->y, w->w, w->h, fl, w->text, v);
+        ui_line(o, "list", w->x, w->y, w->w, w->h, fl, named, v);
         int list = w->kind == ZW_LIST, cols = list ? 1 : grid_cols(w), cw = list ? w->w - 2 : cell_w();
         int ch = list ? zt_th.row : cell_h(), x0 = list ? w->x + 1 : w->x + 1 + (w->w - 2 - cols * cw) / 2;
         int shown = list ? (w->h - 2) / ch : grid_rows(w) * cols, first = list ? w->top : w->top * cols;
@@ -1393,9 +1396,12 @@ static void ui_tree(struct ui_out *o, struct zt_w *w)
         break;
     }
     }
-    if (box_kind(w) || w->kind == ZW_TABS)
+    if (box_kind(w) || w->kind == ZW_TABS) {
+        ui_lab = 0;
         for (struct zt_w *c = w->child; c; c = c->next)
             ui_tree(o, c);
+        ui_lab = 0;
+    }
 }
 static void ui_answer(struct zt_win *z)
 {

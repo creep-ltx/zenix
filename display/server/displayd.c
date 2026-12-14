@@ -2570,7 +2570,9 @@ static void rm_pixels(const struct rect *r, u32 *o)
 {
 #ifdef ZENITH
     if (DEEP_BM(&scr)) {
+        u32 was = npix;                 /* (a read is no drawing: RM_INFO's change counter stays) */
         deep_read(r, o);
+        npix = was;
         return;
     }
 #endif
