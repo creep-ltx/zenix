@@ -1,0 +1,68 @@
+ZENITH-MDVIEW(1)		Zenix manual
+
+NAME
+    zenith-mdview - Zenith's Markdown viewer
+
+SYNOPSIS
+    zenith-mdview [-v] [-at X Y] [-size W H] FILE
+    zenith-mdview -K
+
+DESCRIPTION
+    A window showing a Markdown file the way it reads, for Zenith
+    (zenith(1); the package zenith): headings, paragraphs with emphasis
+    (bold; italic drawn in the dim colour), code in the mono font, lists
+    with bullets or numbers and task boxes, quotes with a bar, code blocks
+    on their own background, tables (aligned columns, cells wrapped when the
+    table is wider than the page), rules, links and pictures. The text is
+    laid out in a column of a comfortable width in the theme's fonts and
+    follows the window's size.
+
+    Links: a click on a link to a local .md file opens it in the window
+    (Back, Backspace or Shift+Left returns), #name scrolls to that heading,
+    a picture opens in zenith-view, an address (http, https, mailto) is
+    shown in the bar with Copy address (there is no web browser yet). The
+    pointer over a link shows its target in the status line. Pictures alone
+    in their paragraph are drawn at the page's width or smaller, through the
+    picture decoders (/lib/img), while the text is already shown. A file
+    dropped on the window is opened. zenith-files opens .md files with it.
+
+    Find: Ctrl+F (or /) opens a field in the header; the matches are marked,
+    Return goes to the next, Shift+Return to the one before.
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
+    a line), ~/.config/zenith-mdview/keys, written with the built-in keys
+    when missing; zenith-mdview -K prints them. The built-in keys: Up, Down
+    (or k, j) scroll, Shift+Up and Shift+Down (or b and Space) a page,
+    Ctrl+Up and Ctrl+Down (or g, G) the top and the end, Backspace or
+    Shift+Left back, Ctrl+F or / find, F3 or n the next match, N the one
+    before, Ctrl+R read the file again, Ctrl+C copy the address in the bar
+    (else the file's path), ? or F1 the keys, q, Ctrl+Q or Ctrl+W end, Esc
+    closes the bar or the find, else ends.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+
+EXIT STATUS
+    0 closed; 1 no display server or no window; 2 a usage error.
+
+FILES
+    ~/.config/zenith-mdview/keys    the keys
+    ~/.config/zenith-mdview/settings
+                                    window W H
+
+NOTES
+    The renderer is Zenith's own (display/ztools/mdr.c), shared with
+    zenith-help(1); the partner's Markdown (markdown(1)) lays text out in a
+    terminal's cells, which does not fit proportional fonts. Not drawn: HTML
+    in the file (shown as text), footnotes, a link's title, nested quotes
+    past 8 levels, tables past 16 columns. A file over 4 MB is refused.
+    Remote pictures are named, not fetched. Text cannot be selected with the
+    mouse.
+
+SEE ALSO
+    markdown(1), zenith-help(1), zenith-view(1), zenith-files(1)

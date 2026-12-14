@@ -1,0 +1,79 @@
+ZENITH-SHOT(1)		Zenix manual
+
+NAME
+    zenith-shot - Zenith's screenshots
+
+SYNOPSIS
+    zenith-shot [-v] [-s | -w | -r] [-d SECONDS] [-o FILE] [-at X Y]
+    zenith-shot -K
+
+DESCRIPTION
+    Pictures of the screen for Zenith (zenith(1); the package zenith).
+    Without an option a small window chooses what (the screen, the window
+    with the keyboard, or a region) and a delay (none, 2, 5 or 10 seconds),
+    and Take screenshot takes it: the window goes away first. A region: the
+    screen is shown dimmed and a rectangle is dragged over it (its size
+    shown); Esc cancels.
+
+    After the shot the window shows the picture with its name (Screenshot
+    YYYY-MM-DD HH.MM.SS.png, the time of the shot, editable) and Save (into
+    ~/Pictures, made when missing), Copy (the desktop's clipboard: the PNG
+    itself when it is 64 KB or less, else the saved file's path as text),
+    Open (zenith-view) and New. What happened is said in the bar at the top.
+
+    From the desktop's keys (the session's keys file): Amiga+Help runs
+    zenith-shot -s (the whole screen saved at once, a note for 4 seconds
+    with Open and Copy), Shift+Amiga+Help zenith-shot -r (a region). The
+    session adds these two when its keys file has no line running
+    zenith-shot; a line such as <A-Help> run zenith-shot -s in
+    ~/.config/zenith/keys changes them (the Amiga has no Print key).
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
+    a line), ~/.config/zenith-shot/keys, written with the built-in keys when
+    missing; zenith-shot -K prints them. The built-in keys: Return take
+    (after a shot: save), Ctrl+S save, Ctrl+C copy, Ctrl+O open, Ctrl+N new,
+    F2 screen, F3 window, F4 region, Ctrl+Q or Ctrl+W end, Esc cancel.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -s      the whole screen at once, saved
+    -w      the window with the keyboard at once
+    -r      a region at once
+    -d SECONDS
+            wait first (0-3600)
+    -o FILE
+            with -s, -w or -r: saved as FILE, no window
+    -at X Y
+            the window's frame wanted at X, Y
+    -K      print the built-in keys (the keys file's format) and end
+
+EXIT STATUS
+    0 done; 1 no display server, no window, no picture (the reason on the
+    error stream); 2 a usage error.
+
+FILES
+    ~/Pictures                      where pictures are saved
+    ~/.config/zenith-shot/keys      the keys
+    ~/.config/zenith-shot/settings  mode screen|window|region, delay SECONDS
+                                    (the last ones used)
+    /lib/zenith/grab                the helper that reads the screen
+                                    (set-user-id root;
+                                    docs/d71-zenith-tools.md 6)
+
+NOTES
+    The pixels come from the display server's remote path (DPY_REMOTE, as
+    wasabid reads them), which answers root only. /lib/zenith/grab,
+    set-user-id root, first asks the server's own question as the real user
+    (a hello to the display server: only the desktop session's user, or
+    root, is let in) and only then reads the pixels; it reads nothing else
+    and writes no file. A user who is not the desktop's gets "not your
+    desktop".
+
+    A shot of the whole screen with -s goes straight into its file (no copy
+    in memory); the window keeps the picture (4 bytes a pixel: 1.9 MB at 800
+    x 600) and, with too little memory, saves it straight into its file
+    instead. The region's window cannot cover the panel: a region starts
+    below it. The pointer is never in the picture.
+
+SEE ALSO
+    zenith-view(1), zenith(1), wasabid(8)

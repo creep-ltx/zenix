@@ -1,0 +1,71 @@
+ZENITH-HELP(1)		Zenix manual
+
+NAME
+    zenith-help - Zenith's help and fonts
+
+SYNOPSIS
+    zenith-help [-v] [-at X Y] [-size W H] [PAGE | FILE | -f]
+    zenith-help -K
+
+DESCRIPTION
+    A window for reading the system's documentation and looking at its
+    fonts, for Zenith (zenith(1); the package zenith). The sidebar chooses
+    Manuals (the manual pages, /usr/man), Documents (Markdown and text files
+    under /usr/share/doc) or Fonts, and holds a search: typed letters search
+    the names, then the pages' one-line summaries (read when the search is
+    first used).
+
+    A manual page is shown laid out, not as its plain text: its sections are
+    headings, option lists are two columns, examples are in the mono font,
+    and a reference such as sudo(8) is a link to that page (Back returns).
+    Ctrl+F finds text in the page.
+
+    Fonts: every TrueType font (/usr/share/fonts/truetype) and Amiga bitmap
+    font (/usr/share/fonts/amiga), the chosen one in a sample line at 12,
+    14, 18, 24 and 32 lines (a bitmap font at the sizes it has), the sample
+    editable, and its letters. Install a font file: its path typed (or the
+    file dropped on the window, or opened from zenith-files) and Install: a
+    .ttf is copied into /usr/share/fonts/truetype, an Amiga .font and its
+    folder into /usr/share/fonts/amiga. Root copies itself; another user
+    through sudo(8), its password asked in the bar.
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
+    a line), ~/.config/zenith-help/keys, written with the built-in keys when
+    missing; zenith-help -K prints them. The built-in keys: Return opens the
+    chosen page, Shift+Up and Shift+Down (or Space) a page, Ctrl+Up and
+    Ctrl+Down the top and the end, Backspace or Shift+Left back, Ctrl+L the
+    search, Ctrl+F find, F3 the next match, F2 manuals, F4 documents, F5
+    fonts, F1 or Help the keys, Ctrl+Q or Ctrl+W end, Esc clears the search,
+    else ends.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -f      start in the Fonts view
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+    PAGE    a manual page to open
+    FILE    a .md file to open; a .ttf or .font: the Fonts view, ready to
+            install it
+
+EXIT STATUS
+    0 closed; 1 no display server or no window; 2 a usage error.
+
+FILES
+    /usr/man/NAME.txt               the manual pages
+    /usr/share/doc                  documents (.md, .txt)
+    /usr/share/fonts/truetype, amiga
+                                    the fonts
+    ~/.config/zenith-help/keys      the keys
+
+NOTES
+    A manual page's layout is read from its plain text: lines in capitals at
+    the left are headings, a term followed by two spaces or more is a
+    definition, lines indented 8 or more after a blank line are an example.
+    A TrueType font's sizes are made by ttf2font the first time they are
+    shown (a moment on a slow machine).
+
+SEE ALSO
+    man(1), zenith-mdview(1), ttf2font(1), zenith-settings(1)

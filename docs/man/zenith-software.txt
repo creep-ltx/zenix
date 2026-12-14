@@ -1,0 +1,63 @@
+ZENITH-SOFTWARE(1)		Zenix manual
+
+NAME
+    zenith-software - Zenith's software and updates
+
+SYNOPSIS
+    zenith-software [-v] [-at X Y] [-size W H] [installed|available|updates]
+    zenith-software -K
+
+DESCRIPTION
+    A window over zpkg(8) for Zenith (zenith(1); the package zenith). The
+    header chooses the view (Installed, Available, Updates with their
+    count), holds a search (names and descriptions; typed letters search
+    too), Check for updates (zpkg -Sy) and Update all (zpkg -Syu). The
+    chosen package's details (zpkg -Si or -Qi) are at the right with its
+    action: Install, Remove (asked in the bar first) or Update.
+
+    While zpkg works its output is shown at the right as it comes, its last
+    line in the bar with a progress bar; at the end the bar says what was
+    done, "Everything is up to date", or zpkg's error. When zpkg says the
+    update needs a restart, the bar offers Restart now.
+
+    Changes are root's, as zpkg's are: root runs zpkg itself, any other user
+    runs it through sudo(8). When sudo asks for the password, the bar shows
+    a password field; sudo's own rule decides (the members of the group
+    wheel, with their own password, remembered 5 minutes). zenith-software
+    keeps no password.
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
+    a line), ~/.config/zenith-software/keys, written with the built-in keys
+    when missing; zenith-software -K prints them. The built-in keys: F2-F4
+    the views, Ctrl+F or / search, Return install or remove the chosen
+    package, Ctrl+U check for updates, Ctrl+R read the lists again, Ctrl+L
+    zpkg's output, F1 or Help the keys, Ctrl+Q or Ctrl+W end, Esc cancel.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+    VIEW    the view to start in (else the last one)
+
+EXIT STATUS
+    0 closed; 1 no display server or no window; 2 a usage error.
+
+FILES
+    ~/.config/zenith-software/keys  the keys
+    ~/.config/zenith-software/settings
+                                    view, window
+    /etc/zpkg.conf                  zpkg's servers and channel
+
+NOTES
+    The lists are zpkg's own output (zpkg -Q, zpkg -Ss with no word, zpkg
+    -Qu), read when the window opens and after every change: zpkg stays the
+    one program that knows packages. Without a stored package list the
+    Available view says so; Check for updates fetches it. Progress is
+    counted in zpkg's lines that say a package was fetched, installed or
+    removed.
+
+SEE ALSO
+    zpkg(8), zup(8), sudo(8), zenith(1)

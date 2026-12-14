@@ -1,0 +1,71 @@
+ZENITH-MONITOR(1)		Zenix manual
+
+NAME
+    zenith-monitor - Zenith's system monitor
+
+SYNOPSIS
+    zenith-monitor [-v] [-at X Y] [-size W H] [overview|processes|disks]
+    zenith-monitor -K
+
+DESCRIPTION
+    A window showing the machine, for Zenith (zenith(1); the package
+    zenith). Three views, chosen in the header (or F2, F3, F4, Tab the
+    next):
+
+    Overview
+            the processor's use as a graph of the last minute and its figure
+            now; chip and fast memory as bars of the used part with the
+            totals the kernel had at boot, the shared code and what sharing
+            saves; the network's bytes a second in and out as a graph (when
+            the network server runs: none is started for a look); the
+            uptime, the processor, the processes
+    Processes
+            a table: name, PID, state, memory, shared code, nice. A click on
+            a column's name sorts by it (again: the other way); typed
+            letters search the names (Ctrl+F); the arrows choose one. End
+            process (Del, or the header's button) asks in the window, then
+            sends SIGTERM; when it is still there after 2 seconds, Force end
+            sends SIGKILL. Who may end what is the kernel's rule (a user
+            their own processes, root all)
+    Disks   each mount: its folder, device and kind, a bar of the used part,
+            used of total
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
+    a line), ~/.config/zenith-monitor/keys, written with the built-in keys
+    when missing; zenith-monitor -K prints them. The built-in keys: F2-F4
+    the views, Tab the next view, Del or Ctrl+K end the chosen process,
+    Ctrl+F or / search, Ctrl+S the next sort column, F1 or Help the keys,
+    Ctrl+Q or Ctrl+W end, Esc cancels a question or clears the search.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+    VIEW    the view to start in (else the last one)
+
+EXIT STATUS
+    0 closed; 1 no display server or no window; 2 a usage error.
+
+FILES
+    ~/.config/zenith-monitor/keys   the keys
+    ~/.config/zenith-monitor/settings
+                                    view, sort, window (kept by the program)
+
+NOTES
+    How busy the processor is, is an estimate: Zenix's kernel counts no
+    processor time. Ten times a second the monitor reads the processes'
+    states and counts a sample busy when a process other than itself is
+    ready to run; the figure is the busy share of a second. A process's
+    memory is its total: the kernel does not say how much of it is chip or
+    fast. The memory totals come from the kernel log's mem: line (when the
+    log has lost it, the free figures are shown alone).
+
+    The states are read 10 times a second (32 slots, a cheap call), the rest
+    once a second; a graph moves by a copy of what is drawn and draws its
+    new column.
+
+SEE ALSO
+    ps(1), free(1), df(1), ifconfig(8), kill(1), zenith(1)

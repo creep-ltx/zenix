@@ -265,8 +265,8 @@ server's own rule for clients: a program may talk to the desktop when it runs as
 | zenith-mdview | 72 KB | a 20 KB file shown under 1 s |
 | zenith-help | 80 KB | under 1 s |
 
-The kit and libdisplay are about 45 KB of each (zenith-view is 76 KB): the tools' own code is the rest. Each is
-built ZEX2 (D13: one copy of the code for every window of it).
+The kit and libdisplay are about 45 KB of each (zenith-view is 76 KB): the tools' own code is the rest. Each is a
+plain ZEXE program like the other Zenith programs (D70 8.4: ZEX2 for the kit is a later, measured step).
 
 ## 8. Interfaces (claimed in docs/claims.md and docs/frozen-interfaces.md first)
 

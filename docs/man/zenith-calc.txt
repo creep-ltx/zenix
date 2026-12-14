@@ -1,0 +1,72 @@
+ZENITH-CALC(1)		Zenix manual
+
+NAME
+    zenith-calc - Zenith's calculator
+
+SYNOPSIS
+    zenith-calc [-v] [-p] [-at X Y] [-size W H] [EXPRESSION]
+    zenith-calc -K
+
+DESCRIPTION
+    A calculator window for Zenith (zenith(1); the package zenith). An
+    expression is typed (or clicked on the keypad) and its result is shown
+    under it as it is typed; Return or = sets it and puts the expression and
+    its result on the tape at the right (Ctrl+T shows or hides it), and the
+    result becomes the next expression's start: an operator typed goes on
+    from it, a digit starts anew. A click on a line of the tape puts its
+    result into the expression.
+
+    Standard: + - * / (also the keypad's signs), ^ (a whole power, right to
+    left: 2^3^2 is 2^9), brackets, a postfix % (a hundredth), sqrt, pi, mod,
+    a unary minus; numbers as 1.5, 1,5 (a decimal comma) or 2.5e-3. Numbers
+    are decimal, not binary: 18 digits and a power of ten, so 0.1+0.2 is
+    0.3; a result is shown with up to 16 significant digits, else in E
+    notation. Division by zero, a power that is not whole and a result past
+    10^9999 say so instead of a number.
+
+    Programmer (Ctrl+P, or the header): a whole number cut to a word of 8,
+    16, 32 or 64 bits, signed or unsigned (a click on Signed). The four
+    bases are shown together; the one typed in is chosen by a click on its
+    row or F5 (hexadecimal), F6, F7, F8 (binary); 0x, 0o and 0b prefixes
+    override it. A click on a bit of the binary row flips it. Operators: + -
+    * / mod (or %), & | ^ ~ (and, or, xor, not as words too), << >> (shl,
+    shr: arithmetic when signed), rol, ror; C's order of precedence.
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION
+    a line), ~/.config/zenith-calc/keys, written with the built-in keys when
+    missing; zenith-calc -K prints them. The built-in keys: Return or =
+    evaluate, Esc clear, Ctrl+C copy the result (the desktop's clipboard),
+    Ctrl+V paste, Ctrl+P the mode, F5-F8 the base, Ctrl+T the tape, Ctrl+L
+    clear the tape, F1 or Help the keys, Ctrl+Q or Ctrl+W end. Other keys
+    edit the expression (the line editor's: Left, Right, Ctrl+A, Ctrl+E,
+    Ctrl+U, Backspace, Del).
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -p      start in the programmer's mode
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+    EXPRESSION
+            the expression to start with
+
+EXIT STATUS
+    0 closed; 1 no display server or no window; 2 a usage error.
+
+FILES
+    ~/.config/zenith-calc/keys      the keys
+    ~/.config/zenith-calc/settings  mode standard|programmer, word
+                                    8|16|32|64, signed yes|no, base
+                                    2|8|10|16, tape yes|no, window W H (kept
+                                    by the program)
+
+NOTES
+    The tape is not kept after the window closes. There is no floating
+    point: sin, cos, logarithms and powers that are not whole are not
+    offered. Shown on Zenith's server only through libzt's drawing (on the
+    classic desktop in the theme's pens).
+
+SEE ALSO
+    zenith(1), zenith-settings(1)
