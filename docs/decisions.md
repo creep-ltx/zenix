@@ -227,4 +227,5 @@ programs in Zenith windows and the demo launcher, then the chipset (AGA) edition
 
 The media player plays video and audio. A separate, dedicated music player with playlists comes as well. Ports of the
 partner's BBMP, BBX and Charcoal are wanted "some day", not scheduled. Proposed: the music player is built as Zenix's
-BBMP (playlists, Modland/HVSC browsing, tracker and chip formats), so one of the three ports comes with it.
+BBMP (playlists, Modland/HVSC browsing, tracker and chip formats), so one of the three ports comes with it. The
+partner agreed (2026-12-14).
