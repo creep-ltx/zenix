@@ -1474,6 +1474,23 @@ Kept, with the reason: the decoded art is kept by the session for a screen chang
 cost the first publish's seconds again); the 2,048-entry colour cache is allocated on the first 8-bit push even
 without ramps (64 KB, only on 8-bit cards); an icon folder's 2x pictures follow the theme's own 2x folder.
 
+### 24.8b Towards Zenith on the chipset (approved later, docs/decisions.md 2026-12-14)
+
+Nothing in this stage closes that door; what a chipset build would need from the artwork:
+- **Palette-indexed variants (16 and 256 colours):** the theme already lists its own colours as ramps (`pal8`), and
+  mkthemes.py/mkicons.py draw every picture from shapes, so a 256- or 16-colour variant is a re-render with each
+  layer's colour snapped to the theme's ramps (or, for 16, to its `classic` pens) instead of a quantization of the PNGs.
+  Heritage's icons are already flat fills with a hard edge (no smoothing): its style is the model for a 16-colour set.
+- **What is harder:** the Daylight and Undercity icons and all three wallpaper pictures rely on alpha (soft edges, a
+  drop shadow, a glow, the art's haze); on the chipset they need a 1-bit mask, so those styles would get a flat
+  variant (mkicons.py's Heritage path: binary masks) rather than a conversion. The art pictures are wide (384-512
+  pixels) and tall: a chipset wallpaper would be the gradient (a copper list) and a smaller or no picture.
+- **640 x 256 (non-square pixels):** the icon grid is 32 units and renders any square size, but a lores-interlace or
+  hires 640 x 256 screen has pixels twice as tall as wide: icons there want half the height (16 x 8, 32 x 16). The
+  drawing code takes one scale today; a separate y scale is a small change in mkicons.py's `Icon` (k for x and y), and
+  the theme's folders would need a name for a non-square size (`icons/32x16/`), which the kit's names (`icon/16/NAME`)
+  can grow to without changing today's.
+
 ### 24.9 What is left
 
 - **The partner's verdict** on the three looks (19.1) and the names (19.2), from the screenshots.
