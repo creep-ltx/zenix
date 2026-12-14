@@ -335,6 +335,8 @@ static void draw_status(void)
         else
             snprintf(t, sizeof t, "%s  -  %s", P.name, P.why[0] ? P.why : P.loading ? "opening" : "");
     }
+    if (!msg[0] && P.ok && !P.loading && zt_textw(f, t, (int)strlen(t)) > room)
+        snprintf(t, sizeof t, "%s  -  %s", P.name, z);  /* (a narrow window: the name and the zoom) */
     unsigned fg = msg[0] || (!P.ok && P.why[0]) ? C(ZC_DANGER) : C(ZC_TEXT);
     int n = (int)strlen(t);
     while (n > 0 && zt_textw(f, t, n) > room) n--;

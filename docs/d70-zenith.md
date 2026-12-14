@@ -1769,13 +1769,17 @@ the E-clock: **an emulator's figures**):
   session holds all six): asking for them costs 0.12 s. Stage 9's test started the program while the session was
   still starting, and the two shared the CPU; a `sys_yield` took up to 0.6 s then.
 - **On a quiet system** the kit's theme read was 0.51 s: the theme file 0.18 s, the fonts 0.12 s, and finding all
-  52 parts (`DPY_IMAGE_FIND`, a request each) 0.17 s. A program draws a few of them: **each part is now found when it
-  is first drawn** (`partid` in display/zt/zt.c): the read is **0.33 s** (-35 %).
+  52 parts (`DPY_IMAGE_FIND`, a request each) 0.17 s. **Tried and taken back:** finding each part when first drawn
+  cut the read to 0.33 s, but zsession-test then saw the panel keep the old theme's colours after a switch, in two
+  of three runs (finding again at the switch the parts drawn before did not cure it; finding all at once did). The
+  likely cause is a redraw coming late for the server's hold of the screen at a theme switch (stage 7), which would be
+  a server bug that slower programs show too: **to look at next**, with a test that delays a client's redraw.
 - The rest of a window's start is the system's work for a new window: the session placing and focusing it, the
   server drawing its frame and shadow and the panel's button (stage 6 measured a raise and focus at 2.6 s on this
   machine). Not the program's, and not changed here.
 - Not done, weighed: a pre-built font cache in the package (the fonts are held by the session anyway); a cache of
-  the parsed theme (0.18 s; a file of its own to keep fresh for 0.1 s).
+  the parsed theme (0.18 s; a file of its own to keep fresh for 0.1 s); one request finding all the parts (a
+  protocol change for 0.17 s, after the hold above is understood).
 
 ### 26.3 The picture library (display/img/)
 
