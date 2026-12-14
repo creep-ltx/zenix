@@ -318,6 +318,76 @@ struct dpyclip {
     unsigned serial;         /* CLIP_GET: out, the clipboard's serial (0: never set) */
 };
 #define DPYCLIP_FIRST   32
+/* DESIGN D24 (docs/d24-remote.md "Parity with the AmigaOS Wasabi"): the remote control's view of the desktop, for
+ * wasabid. Root's callers only (-EPERM), no DPY_HELLO needed (the caller is not a client: it has no ring and no
+ * windows); every server build answers it (an older server: -ENOTCONN, as any request before a hello). a[0] the op */
+#define DPY_REMOTE      51
+#define RM_INFO         1   /* a[1] struct dpyrinfo * -> 0, -EFAULT */
+#define RM_PIXELS       2   /* a[1] struct dpyrpix *: the rectangle of the picture on the desktop (the screen's logical
+                             * pixels, the overlays of a deep screen blended in, no pointer) as longs 0x00RRGGBB, row by
+                             * row, into data -> the pixels written; -EINVAL (not inside the screen, empty), -E2BIG (more
+                             * than len bytes or DPYR_PIXMAX), -ENODEV (no screen yet), -EFAULT */
+#define DPYR_PIXMAX     65536
+#define RM_WINS         3   /* a[1] struct dpyrwin[], a[2] their room (entries) -> the windows written, front first
+                             * (minimised and other workspaces' too, as their state says), -EFAULT */
+#define RM_MENUGET      4   /* a[1] a window's id, a[2] a buffer, a[3] its size -> its menus' bytes copied (DPY_MENU's
+                             * text, as DPY_WM_MENUGET), -ENOENT, -EFAULT */
+#define RM_MENUPICK     5   /* a[1] a window's id, a[2] the menu << 16 | the item (EV_MENU's arg: the item, the sub-item
+                             * + 1 << 8) -> 0: EV_MENU to its program (as DPY_WM_MENUPICK); -ENOENT, -EINVAL */
+#define RM_POINTER      6   /* a[1] x, a[2] y (the screen's logical pixels, signed), a[3] the buttons (GQ_*BUTTON) | the
+                             * qualifiers (GQ_LSHIFT .. GQ_RAMIGA) | RMP_MOVE -> 0: with RMP_MOVE the pointer is put at x,
+                             * y (clipped to the screen); the buttons are held from the next vertical blank until the next
+                             * RM_POINTER (as CON_INPUT's mouse records); the qualifiers are added to the pointer's events
+                             * until the next RM_POINTER, at most 1 s. -ENODEV: the desktop is not shown */
+#define RMP_MOVE        0x10000
+#define RM_FRONT        7   /* a[1] a window's id -> 0: to the front with the keyboard, as a click on it (with a window
+                             * manager: EV_WM_CLICK to it, it decides), -ENOENT */
+#define RM_UIASK        8   /* a[1] a WF_UI window's id -> 0: EV_UI to its program (its last answer dropped); -ENOENT,
+                             * -EOPNOTSUPP (not WF_UI) */
+#define RM_UIGET        9   /* a[1] the id, a[2] a buffer, a[3] its size -> the bytes of the answer to the last RM_UIASK
+                             * (WS_UI's text, at most the size) and the answer dropped; -EAGAIN (none yet), -ENOENT */
+struct dpyrinfo {
+    unsigned short size;     /* in: DPYRINFO_FIRST or more */
+    unsigned short flags;    /* RMI_* */
+    unsigned short con;      /* the console the server draws on (1-10; 0 none yet) */
+    unsigned short w, h;     /* the screen's logical size (RM_PIXELS', RM_POINTER's, the windows' pixels) */
+    unsigned char depth;     /* 32 the deep screen (RGB), 8 a card's pens, 1-4 planes (the chipset's) */
+    unsigned char scale;     /* the screen's scale in halves (2: 1x), as the hello's */
+    short x, y;              /* the pointer, logical */
+    unsigned short buttons;  /* GQ_*BUTTON held */
+    unsigned short focus;    /* the window with the keyboard (its id), 0 none */
+    unsigned short nwin;     /* windows */
+    unsigned short pad;
+    unsigned changes;        /* moves on with the server's drawing (only != says something changed) */
+    int wm;                  /* the window manager's pid, 0 none */
+};
+#define DPYRINFO_FIRST  32
+#define RMI_SHOWN       1    /* the server's console is on the display (else a text console is) */
+#define RMI_SCREEN      2    /* a program's own screen (DPY_SCREEN) is in front: RM_PIXELS reads the desktop behind it */
+#define RMI_DEEP        4    /* Zenith's deep screen */
+struct dpyrpix {
+    unsigned short size;     /* DPYRPIX_FIRST or more */
+    unsigned short pad;
+    short x, y;              /* the rectangle */
+    unsigned short w, h;
+    unsigned data;           /* the caller's memory, long-aligned */
+    unsigned len;            /* its bytes */
+};
+#define DPYRPIX_FIRST   20
+struct dpyrwin {
+    unsigned short id, kind; /* the window's id, WK_* */
+    unsigned short state;    /* WST_* (WST_FOCUS for the keyboard's) */
+    unsigned short flags;    /* its WF_* */
+    short fx, fy;            /* the frame's top left */
+    unsigned short fw, fh;   /* the frame's size (the inside, the border, the title bar; no shadow) */
+    short ix, iy;            /* the inside's top left */
+    unsigned short iw, ih;   /* the inside's size */
+    int pid;                 /* its program's */
+    char name[16];           /* its program's name (DPY_HELLO's, DPY_NAME) */
+    char title[40];          /* (DPY_TITLE) */
+};
+#define DPYRWIN_SIZE    84   /* (fixed: RM_WINS writes entries of exactly this size; a later field needs a new op) */
+#define DPY_UIMAX       8192 /* WS_UI's text */
 
 /* DPY_WIN_SET's what */
 #define WS_TITLE        1   /* a[2] the title (the client's memory, at most DPY_TITLE - 1 bytes) */
@@ -336,6 +406,14 @@ struct dpyclip {
                              * has the focus and no screen of its own is in front (the desktop's colours); 0 the
                              * desktop's again -> 0; -EINVAL (another kind, a hot spot out of range), -EFAULT,
                              * -ENOMEM */
+#define WS_UI           8   /* (D24 parity) a[2] the text (the client's memory), a[3] its bytes (0 .. DPY_UIMAX): the
+                             * window's widgets, the answer to EV_UI (kept until wasabid reads it; an unasked one is
+                             * kept as well) -> 0, -EINVAL (too long), -EFAULT. The text: a line a widget, "KIND\tX\tY\t
+                             * W\tH\tFLAGS\tID\tLABEL\tVALUE\n", X, Y inside-relative, FLAGS letters (d disabled, s
+                             * selected or checked, f the keyboard's) or "-", ID the program's own number for it (the same
+                             * while its window's layout is), LABEL and VALUE UTF-8 without tabs or newlines; KIND a word
+                             * (button, toggle, radio, string, list, row, prop, tab, label, progress, custom); a list's
+                             * rows follow it as KIND row, VALUE the row's index, a box 0 0 0 0 when out of view */
 
 /* DPY_WM_HIDE's why */
 #define HIDE_MINIMISE   1
@@ -395,6 +473,7 @@ struct dpywin {
 #define WF_MOTION       1    /* motion events also without a button held */
 #define WF_RMB          2    /* (D57) the program takes the right button: no EV_WM_CLICK for a right press on it */
 #define WF_DROP         4    /* (D70 stage 9) the window takes drops (EV_DROP); a drag let go elsewhere is cancelled */
+#define WF_UI           8    /* (D24 parity) the window's program answers EV_UI with WS_UI (its widgets, for wasabid) */
 
 struct dpyinfo {             /* DPY_WIN_INFO */
     unsigned size;
@@ -614,6 +693,7 @@ struct dpyev {
 #define DROP_LEAVE      2
 #define DROP_DROP       3
 #define DROP_END        4
+#define EV_UI           14  /* (D24 parity, to a WF_UI window's client) describe the window win's widgets now (WS_UI) */
 #define EV_ENTER        13  /* (D70, a DPYCAP_SHARED server) the pointer entered (arg 1) or left (arg 0) the window's
                              * inside: x, y its place, window-relative (hover states without motion events everywhere;
                              * 12 is left for D70 stage 9's EV_DROP). Not sent during a drag or a manager's menu grab */

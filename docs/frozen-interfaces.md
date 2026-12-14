@@ -883,6 +883,38 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   #RRGGBB|picture PATH [fill|fit|centre|tile]`, `font-ui NAME SIZE` and `font-mono NAME SIZE` (the theme's fonts
   replaced), `shadows yes|no`, `start COMMAND...` (programs the session starts, at most 8), and `zenith-settings`'
   keys file (`~/.config/zenith-settings/keys`).
+- **D24 parity (wasabid on the desktop, branch wasabid-parity, 2026-12-14; docs/d24-remote.md "Parity with the
+  AmigaOS Wasabi"):** the display protocol's `DPY_REMOTE` 51, answered by every server build to a root caller without a
+  hello (-EPERM to others; an older server -ENOTCONN), a[0] the op: `RM_INFO` 1 (a[1] a `struct dpyrinfo`, 32 bytes,
+  first size `DPYRINFO_FIRST` 32: `size`, `flags` (`RMI_SHOWN` 1 the server's console on the display, `RMI_SCREEN` 2 a
+  program's own screen in front, `RMI_DEEP` 4 a deep screen), `con`, `w`, `h` (logical), `depth` (32, 8 or 1-4),
+  `scale` (halves), `x`, `y` (the pointer), `buttons` (`GQ_*BUTTON`), `focus` (a window's id), `nwin`, `pad`, `changes`
+  (only its inequality means anything), `wm` (the manager's pid)); `RM_PIXELS` 2 (a[1] a `struct dpyrpix`, first size
+  `DPYRPIX_FIRST` 20: `size`, `pad`, `x`, `y`, `w`, `h`, `data`, `len`: the rectangle of the desktop's picture as
+  0x00RRGGBB longs row by row, at most `DPYR_PIXMAX` 65536 bytes -> the pixels; -EINVAL, -E2BIG, -ENODEV, -EFAULT);
+  `RM_WINS` 3 (a[1] entries of exactly `DPYRWIN_SIZE` 84 bytes, a[2] their room -> the count, front first: `id`,
+  `kind`, `state` (`WST_*`, `WST_FOCUS`), `flags` (`WF_*`), the frame `fx`, `fy`, `fw`, `fh`, the inside `ix`, `iy`, `iw`,
+  `ih`, `pid`, `name[16]`, `title[40]`; a later field takes a new op); `RM_MENUGET` 4 and `RM_MENUPICK` 5 (as the
+  manager's `DPY_WM_MENUGET`, `DPY_WM_MENUPICK`, by a window's id); `RM_POINTER` 6 (a[1] x, a[2] y signed logical, a[3]
+  the buttons `GQ_*BUTTON`, the qualifiers `GQ_LSHIFT`-`GQ_RAMIGA` and `RMP_MOVE` 0x10000: the pointer put there, the
+  buttons held from the next vertical blank until the next call, the qualifiers added to pointer events until the
+  next call or 1 s; -ENODEV when the desktop is not shown); `RM_FRONT` 7 (a window to the front with the keyboard, as
+  a click: with a manager `EV_WM_CLICK` to it); `RM_UIASK` 8 (`EV_UI` to a `WF_UI` window's program; -EOPNOTSUPP for
+  another) and `RM_UIGET` 9 (its answer's bytes, then dropped; -EAGAIN none yet). The window flag `WF_UI` 8 (the program
+  answers `EV_UI`); the event `EV_UI` 14 (win: the window to describe); `DPY_WIN_SET`'s what `WS_UI` 8 (a[2] the text,
+  a[3] its bytes, at most `DPY_UIMAX` 8192): a line a widget, `KIND\tX\tY\tW\tH\tFLAGS\tID\tLABEL\tVALUE\n` (X, Y
+  inside-relative; FLAGS letters `d` disabled, `s` selected or checked, `f` the keyboard's, or `-`; ID the program's own
+  number; LABEL and VALUE UTF-8 without tabs or newlines; KIND one of `button`, `toggle`, `radio`, `string`, `list`,
+  `row`, `prop`, `tab`, `label`, `progress`, `custom`; a list's rows follow it as `row`, VALUE the index, a box `0 0 0
+  0` out of view). New kinds, flags letters and fields only at a line's end (a reader takes the first nine fields and
+  shows a kind it does not know as it is). wasabid's additions to the Wasabi protocol (the Wasabi project's PROTOCOL.md
+  "Zenix", caps `zenix`): `GRAB`'s flags word bits `WG_REGION` 2 (four i16 x, y, w, h after the word: only that part of
+  the picture is sent, its header naming its size) and `WG_QOI` 4 (the client reads QOI: the picture may come as one QOI
+  image, "qoif" first, over its DATA frames; offered as caps `grabqoi`); caps `mouse`, `ui`, `pointer`, `grabqoi`, which
+  name commands as the Wasabi project defines them. dlogin's record `/var/lib/dlogin.last` (root's, mode 600; written
+  by dlogin at each login, read at its start): lines `NAME LABEL` (a user and a session's label), the newest first, at
+  most 32; a greeter preselects the first line's session, and a user's own once the name is typed; a line it cannot
+  use is skipped.
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,

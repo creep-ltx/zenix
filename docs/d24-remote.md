@@ -739,3 +739,39 @@ and no ramdisk"; the second boot of the very same kernel file, with an accepted 
 with 1,470 bytes of padding in its kernel fails the same way** (both measured in FS-UAE, 2026-10-29), so a
 `kernel-zfs` of 199,680 bytes (main's is 198,208) meets a layout or timing fault in the refused-bundle path
 (zenixboot, the hand-over or the IDE probe after it), not anything of step 3. Every other test of `make check` passes.
+
+## Parity with the AmigaOS Wasabi (branch wasabid-parity, 2026-12-14; docs/decisions.md 2026-12-14)
+
+The partner's Zenith on the PiStorm (1600 x 1200 x 32) could not be seen or driven remotely: `grab` read the text
+console's pens (`CON_LINE`), which a card's desktop does not have ("no such device"), and `windows` knew only consoles.
+The desktop's picture, windows, menus and widgets live in the display server, so wasabid asks it.
+
+### The protocol (claimed and frozen first)
+
+- **`DPY_REMOTE` 51** in `display/proto.h`: root's callers only, without a hello (wasabid has no ring and no windows);
+  ops `RM_INFO` (the screen, its console, the pointer, the focus, a change counter), `RM_PIXELS` (a rectangle of the
+  desktop's picture as 0x00RRGGBB longs, at most 64 KB a call, a deep screen's overlays blended in, no pointer),
+  `RM_WINS` (the windows front first, fixed 84-byte entries), `RM_MENUGET` / `RM_MENUPICK` (the manager's menu calls by
+  a window's id), `RM_POINTER` (the pointer put at a place, buttons held, qualifiers added to the pointer's events),
+  `RM_FRONT` (to the front as a click would), `RM_UIASK` / `RM_UIGET` (a widget kit's own description).
+- **The widgets:** the kit's windows say `WF_UI` 8; `RM_UIASK` sends their program `EV_UI` 14, the kit answers
+  `DPY_WIN_SET WS_UI` 8 with a line a widget (`KIND X Y W H FLAGS ID LABEL VALUE`, tab-separated, UTF-8, at most 8 KB),
+  kept by the server until wasabid reads it. Nothing is kept or sent while nobody asks.
+- **Qualifiers across a click** (stage 9 found raw keys let go of their modifiers at each `CON_INPUT` call): the
+  modifiers come with the pointer's call (`RM_POINTER`'s qualifiers) and the server adds them to the pointer's events
+  for that call; no kernel change.
+- **The Wasabi side** (the Wasabi project's client, branch `zenix-grab-qoi`, behind caps): `GRAB`'s flags word gets
+  `WG_REGION` 2 (a box follows: only that part is read and sent) and `WG_QOI` 4 (the client decodes QOI; caps
+  `grabqoi`). A 1600 x 1200 desktop is 5.8 MB of RGB; a window and QOI are a small part of that. The commands `MOUSE`
+  0x4A, `UI` 0x53 and `UIACT` 0x54 are Wasabi's own, unchanged (caps `mouse`, `ui`, `pointer`).
+- **dlogin's last session:** `/var/lib/dlogin.last`, `NAME LABEL` lines, the newest first, at most 32.
+
+**Self-review (before any code used them):**
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Can they grow? | The structs say their size (`dpyrinfo`, `dpyrpix`); `dpyrwin` is fixed and a later field takes a new op (said in the header); new ops after 9; the UI text grows at a line's end and by new kinds; the GRAB bits are new bits of a word older daemons ignore. |
+| 2 | Hostile callers? | `DPY_REMOTE` is root's only (wasabid is root; a root process can already read memory without an MMU). Every buffer is checked with `SYS_peer`; `RM_PIXELS` is bounded (64 KB, inside the screen); `WS_UI` is the window's own program's, bounded at 8 KB, copied. wasabid treats every byte it reads back (titles, the UI text, the menus) as untrusted: lengths checked, tabs and newlines replaced. |
+| 3 | Memory without an MMU? | The server allocates only a window's UI answer (at most 8 KB) between an ask and its read, freed then, at the next ask and with the window. No buffer in the server for pixels: they are written straight into the caller's. |
+| 4 | Older and newer parts meeting? | An older server answers -ENOTCONN (no hello): wasabid falls back to the consoles. An older kit never says `WF_UI`: its windows list without widgets. An older client never sets the GRAB bits and gets RGB as before. An older dlogin ignores the file. |
+| 5 | One system? | The menus are the server's (`DPY_MENU`), the same text the panels read; the pointer goes through the kernel's own `CON_MOUSE` and mouse records as the real mouse; the keys through the loaded keymap (`CON_KEYMAP`). |
