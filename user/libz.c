@@ -521,7 +521,10 @@ SVC_COLD void dropin_walk(const char *dir, const char *who, void (*out)(const ch
     struct udirent d;
     svc_who = who;
     svc_out = out;
-    if (strlen(dir) + 17 > sizeof path) return;
+    if (strlen(dir) + 17 > sizeof path) {
+        svc_say(dir, "its name is too long: not read", 0);
+        return;
+    }
     int fd = sys_open(dir, O_RDONLY);
     if (fd < 0) return;
     int ok = sys_fstat(fd, &st) == 0 && (st.mode & S_IFMT) == S_IFDIR && !st.uid && !(st.mode & 022);
