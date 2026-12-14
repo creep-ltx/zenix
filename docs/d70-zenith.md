@@ -9,6 +9,8 @@ Revision 1, 2026-12-13, branch `d70-design`: the design, its self-review (sectio
 Approved 2026-12-13 (docs/decisions.md); stages 2 and 3 built on branch `d70-stage2` (section 20).
 Stages 4 and 5 (frames, shadows, themes; the widget kit) built on branch `d70-stage4` (section 21).
 Stage 6 (the session `zenith`, and the speed work 21.5 asked for) built on branch `d70-stage6` (section 22).
+Stage 7 (16- and 8-bit cards) on branch `d70-stage7` (section 23); stage 8 (the themes, the icons, the 8-bit
+palette from the theme's colours) on branch `d70-stage8` (section 24).
 
 ## 1. In plain words
 
@@ -1305,4 +1307,182 @@ cache equal to `dp_index8`, the asm's constraints. Found and fixed:
   publisher's uploads, the push itself. The hold makes it one push.
 
 Stage 7: 2026-12-14, verified (FS-UAE pixel tests against a model, PC tests; emulator timings labelled; nothing on a
+real card).
+
+## 24. Stage 8, as built (2026-12-14, branch `d70-stage8`)
+
+The partner's words for Zenith were "fast, modern, and beautiful", and the three looks are judged from this stage's
+screenshots. Built: the themes polished, an icon set for each theme, a wallpaper picture for each, an 8-bit palette made
+of each theme's own colours, and more speed work. One protocol item is new, frozen in its own commit first
+(`DPY_WM_PAL8`, 24.3).
+
+### 24.1 The themes (tools/mkthemes.py; every picture drawn from shapes, numbers and fixed seeds)
+
+- **Wallpapers.** A theme's gradient may now have 2-4 colours (`wallpaper gradient #A #B [#C [#D]]`, evenly from the top
+  row to the bottom one), and a new line `wallpaper-art FILE.png` names a picture laid along the bottom of the screen,
+  repeated across. The session composites the art once a theme (and screen size) over the gradient or tile under it
+  and uploads it opaque, so an expose costs the server a copy, never a blend. Daylight: a deep blue to a pale horizon
+  and hills behind hills in haze (512 x 168). Heritage: a navy to Workbench-blue sky, a floor of squares running to a
+  glowing orange horizon, a demo's oldest stage drawn our own way (512 x 128). Undercity: the concrete tile, darker,
+  with slow stains and slanted rain, under the city's edge at night: two layers of towers, a few lit windows, antennas
+  with red lights, one hot pink sign, teal and magenta haze, rain over all (384 x 208; a multiple of the tile's 128,
+  so the composite is as wide as the art).
+- **Frames and colours.** Daylight's shadow is a little tighter (extent 14 10 14 18 against 18 14 18 24, a blur of 6
+  against 7.5: a quarter fewer pixels to blend, the alpha past the old edges under 1.2/255). Undercity's active title
+  bar is brushed and scratched metal (grain stretched along the bar, fine scratches, darker at its foot) with the cold
+  accent line ending in a short hot one at its right (the frame's right inset grows to 25, so the hot line is never
+  stretched). The dim text of all three and the inactive titles were made lighter or darker until they read: every
+  text colour now has a WCAG contrast of 4.5 or more on its background, inactive titles 3 or more (checked by
+  `tools/themes-host-test.sh`). The panel writes "Zenith" in its text colour after the theme's mark (the accent as
+  text was 1.3:1 on Heritage's grey).
+- **The theme format grows** (not frozen yet, frozen when the package first ships): `wallpaper gradient` with 2-4
+  colours, `wallpaper-art`, `icons NAME` (another theme's icons), `pal8`, `pal8+`, `pal8-limit` (24.3), the folder
+  `icons/16`, `icons/32`, `icons/64`.
+
+### 24.2 The icons (tools/mkicons.py)
+
+- 32 icons, the list frozen with the theme format (`zt_iconname`): places and drives (home, folder, folder-open, disk,
+  floppy, cd, ram, network, trash), kinds of files (file, text, picture, sound, module, archive, program, script,
+  font, package, config, document) and programs (terminal, files, settings, screen, mouse, editor, viewer, player,
+  search, zenith, info). Each is one description on a 32-unit grid (rounded rectangles, polygons, circles, lines),
+  rendered in each theme's own style: Daylight flat and light with a soft vertical shading, an edge of the object's
+  own colour and a faint drop shadow; Heritage four-colour-like flat fills with a hard black edge and no smoothing
+  (the 64-pixel ones are the 32 doubled, pixels kept); Undercity dark glass with neon edges in the cold teal, hot
+  colours sparingly, a faint glow. Sizes 16 and 32 at 1x, 32 and 64 at 2x.
+- **Shared by name:** the window manager's publisher decodes them with the parts (the same cache file) and names them
+  `icon/16/NAME` and `icon/32/NAME`; any program finds one with the kit's `zt_icon(name, size)` (found once a theme,
+  drawn with `zt_icon_draw`). The launcher shows each program's icon (the `.app` file's `icon` line), the panel the
+  theme's `zenith` mark, and the kit has a grid of icons with their names (`zt_grid`, ZW_GRID: arrows, Return, a
+  double click; stage 9's file manager will build on it) and icons in lists (`w->icon`). `zt_window_at` asks for a
+  window's place (the screenshots' layout).
+
+### 24.3 The 8-bit palette from the theme's own colours (`DPY_WM_PAL8`)
+
+At 8 bits stage 7's palette (16 pens, a 6 x 6 x 6 cube, greys) dithered Daylight's soft gradient into purple and
+teal noise. Now each theme lists **ramps**: runs of its own colours in order (`pal8` lines; tools/mkthemes.py builds
+them from the theme's colours with every flat colour a stop, steps of 5-40 levels between), at most 112 entries;
+the publisher sends them with `DPY_WM_PAL8` after the frames. The card's palette is then 0-15 the pens, 16.. the
+entries, 128-252 a 5 x 5 x 5 cube. The rule (deep.c's `index8t`, the model `tools/pal8.py` written from these words):
+a pen's exact colour is that pen; else the nearest entry e (squared distance, the lowest on a tie); its nearer
+neighbour on its ramp is B; the colour's projection on e-B gives dc of L (|B - e|^2); if the colour lies within the
+limit (`pal8-limit`, 16-22 in the themes) of that segment, the 4 x 4 threshold t takes B when 32 dc > (2t + 1) L,
+else e; a colour far from every ramp is dithered in the cube per gun as before. So flat surfaces are exact, gradients
+and smooth text's edges dither only between two near colours of one hue, and no hue noise is left.
+
+- **Fast enough:** the nearest entry is searched among a cell's candidates (the colour cube cut into 32 x 32 x 32
+  cells of 8 levels; a cell's list is made when first met and holds the entries that can be nearest to a colour in
+  it, 1-4 mostly: exact, the lowest index still wins a tie), and a colour's 16 indices are made at once and kept in
+  the colour cache, grown from 256 to 2,048 entries (256 thrashed: Daylight's screen has some 5,200 colours). On the
+  PC with the session's Daylight screen: 59,280 slow look-ups in three full pushes with 26 candidates each before,
+  21,398 with 3.5 after. At 8 bits only: 64 KB of cells, 16 KB of lists, 64 KB of cache.
+- Checked: `tools/deep-host-test.sh` compares the push (cells, cache, pens changed, ramps changed and taken away) with
+  `index8t` for every pixel, and writes 3,600 colours with their 16 indices for `tools/pal8.py` to check (the C rule
+  against the model: none differ); the FS-UAE tests compare every palette index of the session's screen at 8 bits in
+  all three themes with the model.
+
+### 24.4 Speed (FS-UAE's A1200, a 68EC020 at 14 MHz, 8 MB of fast RAM, an 800 x 600 pretend card; **an emulator's figures**)
+
+| Action (ztgallery bench) | Stage 7 | Stage 8 |
+|---|---|---|
+| move the Files window 8 px, Daylight (soft shadows, gradient) | 1.53 s | **1.43 s** |
+| raise and focus another window | 2.24 s | **2.02 s** |
+| draw the three windows' insides again | 1.05 s | 1.07 s |
+
+The profile of the 16 moves: the push's time 13.7 million E-clock ticks (14.6 with stage 7's whole-band scratch
+copy, `UDIAG=-DOVL_WHOLE` keeps that way to compare), of it the shadows' blending 5.05 million (37 %): 780,000 shadow
+pixels visited (950,000 in stage 7: the tighter shadow), 190,000 of them computed. What changed:
+- **the tighter Daylight shadow** (24.1): 18 % fewer pixels visited;
+- **only the columns that meet an overlay** go through the scratch copy and the blend (deep_put: a band's runs of
+  columns that meet some window's overlay pieces, joined when less than 16 apart; the columns between, a window's
+  inside beside its shadow's sides, pushed straight): -6 % of the push;
+- tried and taken back: blending plainly (no memo) the rows whose background changed from the row above (a gradient):
+  1 %, not worth the code.
+Shadow blending is now about a third of a move's push; what is left is the visit itself (each shadow pixel read,
+compared and written, on an emulated machine whose fast RAM is slow to touch): a real 68030 is the measurement to
+make before more work there.
+
+**The first decode of a theme** grew with the icons and the art: Daylight's first publish 45 s on this emulated
+14 MHz 68020 (decoding 24 s of it), Heritage 44 s, Undercity 63 s; from the cache file afterwards 5-7 s, as before.
+Everything is decoded before `DPY_WM_STYLE2` (the server holds the screen until the programs, the session's desktop
+too, have drawn), so the switch still shows once. Smaller pictures or a faster PNG row path are the levers if the
+partner's 68030 finds the first start slow.
+
+### 24.5 Found while building
+
+- **A region of 24 pieces was too few for Zenith's desktop.** With rounded corners each window's outline is three
+  rectangles; behind four windows and the panel the desktop's visible region needed more than 24 pieces, the rest was
+  dropped (displayd says so once), and the dropped pieces were never drawn: strips of unpainted wallpaper under
+  shadows. `RMAX` is 64 in the Zenith build (24 in displayd and displayd-nortg, byte for byte main's); a region is
+  516 bytes, about 50 KB more in displayd-zenith's tables (the painter's three regions static, not on its 8 KB stack).
+- **The publisher decoded the wallpaper after `DPY_WM_STYLE2`:** the server held the screen for its 8 s limit while
+  the session, still decoding, could not draw its desktop; the dumps caught the old theme. All decodes now come first.
+- **ztgallery's wait for the session's theme** (20 s) was shorter than a first decode now: 120 s.
+
+### 24.6 Tests
+
+- `tools/themes-host-test.sh` (new, in the host list): mkthemes.py draws all three themes again and every picture's
+  pixels and every theme file must equal the committed ones; contrast (WCAG) of every text colour on its background;
+  at most 112 palette entries and every flat colour of the theme exactly in its palette; every icon at 16, 32 and 64
+  pixels; every package path within 55 bytes.
+- `tools/deep-host-test.sh`: the theme palette (24.3).
+- `tools/zsession-test.sh`: the gallery's fourth window, Places, shows every icon of the theme in the kit's grid; the
+  screen compared with `tools/zsmodel.py` (now with the 2-4 colour gradient and the art) in all three themes, at 16
+  bits, and at 8 bits in all three themes (Heritage added) through the theme palette; the launcher with its icons
+  dumped (`zs-launcher-800x600.png`).
+- `tools/zt-test.sh` and `tools/card-test.sh`: their 8-bit checks now go through the theme palette (tools/ztmodel.py's
+  pens carry the theme's ramps).
+- `tools/card-test.sh` zenith: the dump after a theme switch at 8 bits waits 30 s, not 3: the session draws its panel
+  and desktop again some 10 s after a switch on the emulated card (24.9).
+- The battery before handing over (fast mode, 2026-12-14): zt-test, zsession-test, zenith-test, dpy-test,
+  dpy-mmu-test, rtg-test, card-test, zdesk-test, ttf-test, dlogin-test, zine-guest-test (310 checks), zup-host-test,
+  zpkg-test and every host test passed (card-test's `mmu` part timed out once under a load of 16 and passed on its own;
+  card-test's and zsession-test's first failures are 24.5's and the test fixes above).
+
+### 24.7 Sizes (68k, measured)
+
+- **displayd-zenith** 149,652 bytes on disk against 145,008 after stage 7 (+4,644: the theme palette's rule and its fast
+  path, the column runs, the larger regions' code); its tables in memory grow by the regions (about 50 KB) and, at 8
+  bits only, 144 KB of palette cells and colour cache. displayd and displayd-nortg byte for byte main's (`cmp`).
+- **zenith** 83,548 bytes against 77,712 (+5,836: the icons, the art composite, the palette's lines, the grid widget,
+  zt_window_at); at run time the decoded art kept for a screen change (Daylight 344 KB, Undercity 320 KB) and the
+  icons in the server (32 x (256 + 1,024) pixels, 164 KB).
+- **The themes:** 464 KB of PNG (Daylight 184 KB, Heritage 49 KB, Undercity 231 KB; 288 KB of it the icons, 46 KB
+  the art) against 128 KB; the package zenith 602 KB (tgz) against the 900 KB budget. The cache file grows with the
+  icons and the art (Daylight about 630 KB).
+
+### 24.8 The review
+
+An independent reviewer was given the branch's code (not these conclusions). It confirmed displayd and
+displayd-nortg unchanged, the `DPY_WM_PAL8` handler's checks, the cell search giving exactly the reference's nearest
+entry (ties included), every integer range, the C rule equal to tools/pal8.py, the column runs covering each band's
+column once, and the gradient and art composite equal to the model's. Found and fixed:
+- **the palette's cell tables under memory pressure:** a failed allocation of one of the two could leak the other at
+  every row (each is now tried on its own);
+- **a refused theme kept the new theme's wallpaper pictures** for the session's next screen change: they are decoded
+  into the publisher's own variables and handed over only when the frames are taken;
+- **a picture over 2,048 pixels a side made the cache invalid at every publish** (the reader refuses such a record):
+  such a picture is not kept in the cache; the cache's buffer grows by half, not double;
+- **the stack:** with regions of 64 pieces the painter's three regions (1.5 KB) are static in the Zenith build (it is
+  never re-entered);
+- **a gradient on a screen lower than its stops** gave a black row: the stop's colour now (desk.c, ztgallery, the
+  model);
+- **the grid's hover** keeps at most 250 cells shown (its hover is a byte);
+- **the palette's change counters** are 32 bits (8 could wrap unseen);
+- **a test claimed more than it checked:** ztgallery now says how many of the 32 icons it found at both sizes and
+  zsession-test requires all 32 in every run.
+Kept, with the reason: the decoded art is kept by the session for a screen change (344 KB at most; a re-decode would
+cost the first publish's seconds again); the 2,048-entry colour cache is allocated on the first 8-bit push even
+without ramps (64 KB, only on 8-bit cards); an icon folder's 2x pictures follow the theme's own 2x folder.
+
+### 24.9 What is left
+
+- **The partner's verdict** on the three looks (19.1) and the names (19.2), from the screenshots.
+- **Speed on real hardware:** every figure here is FS-UAE's; a 68030 with a card is the measurement that matters (the
+  first decode of a theme, the shadow's visits, the 8-bit push).
+- **The session after a theme switch at 8 bits** draws its panel and desktop again only some 10 s later on the
+  emulated 14 MHz card (its kit's theme read, the art composite, the 8-bit pushes): to profile on a 68030.
+- **Icons at 48** (9.1's grid size) and hand-tuned 16-pixel versions: the 16s are the same drawings rendered small.
+- Notifications, icons on the desktop, frames at 2x (21.6) remain.
+
+Stage 8: 2026-12-14, verified (FS-UAE pixel tests against a model, PC tests; emulator timings labelled; nothing on a
 real card).

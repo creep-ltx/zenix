@@ -341,7 +341,8 @@ key 0x4D
 arm
 key 0x44
 await
-sleep 300
+# (at 8 bits on this 14 MHz 68020 the session draws its panel and desktop again some 10 s after a switch)
+sleep 3000
 moveto 760 560
 dump /root/zc/DEPTH-2.raw
 sleep 800
