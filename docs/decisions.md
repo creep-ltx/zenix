@@ -167,3 +167,14 @@ The partner: "A web browser based on gecko, WebKit, or similar would be fantasti
 The main session answered that Gecko and WebKit need hundreds of MB and a fast modern CPU (no JIT on 68k; even Emu68 would crawl), and proposed NetSurf: a small engine already running on 68k AmigaOS, modern HTML/CSS, https, limited JavaScript (Duktape); Wikipedia, news, forums and BBS sites work, Gmail/YouTube/Facebook do not. A Zenith window with tabs and bookmarks in the three themes; about 70 hours. The partner chose "Yes, NetSurf, after the apps".
 Order from here: the Zenith apps (stages 10-15), then the browser, then Zenith on the chipset. NetSurf is GPLv2 and ships as its own optional package; check the existing 68k AmigaOS port and its frontends before starting.
 Later the same day the partner noted that PiStorm/modern accelerators have hundreds of MB, so a big engine (WebKit-class) is not ruled out by memory; the main session offered a short study of WPE WebKit for PiStorm machines. The partner: "But browser is a low priority, do the other things first." So both the NetSurf port and any big-engine study wait until the other Zenith work (the apps, then the chipset Zenith) is done.
+
+## 2026-12-14: Zenix's wasabid gets the AmigaOS Wasabi's features (partner)
+
+Zenix's wasabid was set up on the partner's PiStorm (Zenith at 1600x1200). Its `grab` cannot read the card's
+desktop ("cannot read the display: no such device"), so the main session could not see Zenith remotely.
+The partner: "It needs the same features as the Amiga version."
+Scope: parity with the AmigaOS wasabid as far as Zenix has the matching parts: grab of the whole desktop and of one
+window (card desktops at every depth, Zenith and classic, and the chipset desktop), windows (the display server's
+windows, titles, places, the active one), mouse (move, click, drag, wheel), key, wait (window, window gone, still,
+change, file), sum, ui list/click/menu/set for libzt and classic programs (and Zenith's panel menus), debug, health,
+and encryption (TLS) as the AmigaOS one has it, optional. Built right after Zenith stage 12, before stage 13.
