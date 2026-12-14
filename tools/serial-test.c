@@ -253,12 +253,15 @@ int main(void)
      * 8 KB held exactly once, in order; the old reading (from 0, adding what came) repeats the oldest chunk */
     static char area[KLOG_HDR + KLOG_SIZE], want[KLOG_SIZE], buf[512];
     struct klog_hdr *save = kl;
+    u32 save_size = kl_size, save_total = kl_total;     /* D60 6.3: the kernel reads its own copies, never the header's */
     kl = (struct klog_hdr *)area;
     kl->size = KLOG_SIZE;
+    kl_size = KLOG_SIZE;
     for (u32 i = 0; i < 20000; i++) {           /* 20,000 characters logged: the oldest held is 11,808 */
         char c = (char)('A' + (i * 7 + i / 97) % 26);
         KTEXT(kl)[kl->total % KLOG_SIZE] = c;
         kl->total++;
+        kl_total = kl->total;
         if (i >= 20000 - KLOG_SIZE) want[i - (20000 - KLOG_SIZE)] = c;
     }
     EXPECT_TRUE(klog_read(KLOG_OLDEST, buf, 1) == 20000 - KLOG_SIZE, "KLOG_OLDEST: the offset of the oldest character held");
@@ -271,6 +274,8 @@ int main(void)
     while ((k = (int)klog_read(off, buf, sizeof buf)) > 0) { take(buf, (unsigned)k); off += (u32)k; }
     EXPECT_TRUE(kgot_n > KLOG_SIZE, "the old reading repeated the oldest chunk (the bug this fixes)");
     kl = save;
+    kl_size = save_size;
+    kl_total = save_total;
     printf(bad ? "FAILED\n" : "all ok\n");
     return bad != 0;
 }

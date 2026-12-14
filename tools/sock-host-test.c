@@ -63,6 +63,8 @@ void proc_kill(struct proc *p) { p->killed = 3; }           /* the watchdog (aud
 void kprintf(const char *fmt, ...) { (void)fmt; }
 int user_ok_wr(const struct proc *p, u32 ptr, u32 len) { (void)p; return ptr >= 0x1000 || !len; }
 int user_ok_rd(const struct proc *p, u32 ptr, u32 len) { return user_ok_wr(p, ptr, len); }
+int user_ok_call_wr(struct proc *p, u32 ptr, u32 len) { return user_ok_wr(p, ptr, len); }     /* D60 5.7 */
+int user_ok_call_rd(struct proc *p, u32 ptr, u32 len) { return user_ok_wr(p, ptr, len); }
 static int sigs[NSIG];
 u16 port_poll(int port, u16 ev) { (void)port; (void)ev; return POLLNVAL; }
 u16 vfs_poll(struct file *f) { return sock_poll(f); }
@@ -90,6 +92,12 @@ static struct umsg *inflight;
 static struct proc *inflight_client;
 int port_find(const char *n) { (void)n; return registered ? 5 : -1; }
 struct proc *ipc_client(struct umsg *m) { return m && m == inflight && current == &procs[NETD] ? inflight_client : 0; }
+struct umsg *ipc_rec(struct umsg *m)           /* D60 stage 2: no protection in the model: the message is its own record */
+{
+    if (!ipc_client(m)) return 0;
+    m->client = inflight_client;
+    return m;
+}
 long ipc_reply(struct umsg *m, s32 r) { m->result = r; inflight = 0; return 0; }
 int svc_is(const char *n) { (void)n; return current == &procs[NETD]; }
 
@@ -151,9 +159,9 @@ static void serve(void *arg)
     default: reply(m, 0, POLLOUT);
     }
 }
-long ipc_kcall(int port, struct umsg *m, int ns, u16 kfl)
+long ipc_kcall(int port, struct umsg *m, int ns, u16 kfl, u8 kp)
 {
-    (void)port; (void)kfl;
+    (void)port; (void)kfl; (void)kp;
     calls++;
     if (m->type < 32) ncalls[m->type]++;
     last_ns = ns;

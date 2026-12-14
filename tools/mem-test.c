@@ -24,7 +24,7 @@ static void t_v(void) {}
 static void t_p(struct proc *p) { (void)p; }
 static int t_b(u32 d, u32 l, u32 o) { (void)d; (void)l; (void)o; return 0; }
 static void t_freed(u32 d, u32 l, u32 o) { (void)d; (void)l; (void)o; freed_hooks++; }
-static void t_i(int b) { (void)b; }
+static int t_i(int b) { (void)b; return 0; }
 static int t_f(const u8 *f, u32 pc) { (void)f; (void)pc; return 0; }
 static const struct mmu_ops t_ops = { .sw = t_p, .forget = t_p, .redo = t_p, .block = t_b, .upd_gone = t_v,
                                       .freed = t_freed, .hand = t_i, .before_reset = t_v, .fault = t_f };
@@ -38,6 +38,9 @@ void mmu_disarm(void)                           /* the order: before the span is
 }
 int ide_cd_present(void) { return cd_there; }
 void cache_flush_code(void) { flushes++; }
+u8 cbl_on;                                      /* D69 4 (chips.c): no display server's blit in the model */
+void cblit_freed(u32 lo, u32 hi) { (void)lo; (void)hi; }
+int card_board(void) { return 0; }              /* D65 (card.c): the card span is empty here (start == end), never reserved */
 
 static int bad;
 #define EXPECT_TRUE(c, msg) do { if (!(c)) { printf("FAIL: %s\n", msg); bad++; } else printf("ok:   %s\n", msg); } while (0)

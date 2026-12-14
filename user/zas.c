@@ -3619,8 +3619,12 @@ static void call_macro(struct macro *m, char *args)
                     val[j] = q + 1;
                     goto next;
                 }
-        if (*e)
+        if (*e) {
+            size_t el = strlen(e);
+            if (el >= 2 && e[0] == '"' && e[el - 1] == '"')     /* gas takes the quotes off a quoted argument */
+                e[el - 1] = 0, e++;
             val[i] = e;
+        }
 next:;
     }
     t = expand(m->body, m->np, m->pn, val, &len);
@@ -3977,6 +3981,7 @@ static void align(u32 a, int fill, int fsize, int max)
 static struct lcomm {
     struct sym *y;
     u32 size;
+    u32 al;                     /* the alignment a .comm gave (a power of 2); 0: .lcomm's, by the size */
 } *lcomms;
 static u32 nlcomm, clcomm;
 static void cpu_name(char *a)
@@ -4307,10 +4312,37 @@ static void directive(char *d, int dn, char *a)
         /* gas puts it in .bss's subsection 1: after all of .bss, at the end of the pass (run) */
         lcomms = xgrow(lcomms, &clcomm, nlcomm + 1, sizeof *lcomms);
         lcomms[nlcomm].y = y;
+        lcomms[nlcomm].al = 0;
         lcomms[nlcomm++].size = (u32)v;
         (void)keep;
-    } else if (IS("comm"))
-        err("common symbols are not supported (use .bss or .lcomm)");
+    } else if (IS("comm")) {
+        /* only a local one (gcc: `.local x` then `.comm x,size,align`): gas puts it in .bss's subsection 1 as .lcomm
+         * does, aligned as given. A global common symbol would be an ELF common one: not supported. */
+        char *v2[3];
+        struct sym *y;
+        int c = split(a, v2, 3);
+        if (c < 2 || !(y = symarg(&v2[0])))
+            return;
+        v = absexpr(&v2[1], &ok);
+        i32 al = 0;
+        if (ok && c > 2) {
+            al = (i32)absexpr(&v2[2], &ok);
+            if (al < 1 || al > 0x1000 || (al & (al - 1)))
+                ok = 0;
+        }
+        if (!ok || v < 0 || v > 0x10000000) {
+            err("bad .comm size or alignment");
+            return;
+        }
+        if (!(y->flags & F_LOCAL)) {
+            err("common symbols are not supported unless local (use .bss or .lcomm)");
+            return;
+        }
+        lcomms = xgrow(lcomms, &clcomm, nlcomm + 1, sizeof *lcomms);
+        lcomms[nlcomm].y = y;
+        lcomms[nlcomm].al = (u32)al;
+        lcomms[nlcomm++].size = (u32)v;
+    }
     else if (IS("file")) {
         char *p = skipws(a);
         if (*p == '"' && !filesym) {
@@ -5274,7 +5306,7 @@ static void run(void)
         cur = sects[2];
         for (k = 0; k < nlcomm; k++) {
             u32 v = lcomms[k].size;
-            align(v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 1, 0, 1, 0);
+            align(lcomms[k].al ? lcomms[k].al : v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 1, 0, 1, 0);
             define(lcomms[k].y, 2, cur->loc, 0, 0);
             lcomms[k].y->type = 1;
             lcomms[k].y->size = v;

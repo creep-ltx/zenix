@@ -171,7 +171,7 @@ EOF
 [ $? = 0 ] || fail=1
 
 # ---- the cases in tools/tests/zas ----
-for c in "relax.s -m68040" "relax.s -m68030" "relax.s -m68060" "dirs.s -m68040" "dirs.s -m68020" "prog.s -m68020 -Itools/tests/zas" "review.s -m68040"; do
+for c in "relax.s -m68040" "relax.s -m68030" "relax.s -m68060" "dirs.s -m68040" "dirs.s -m68020" "prog.s -m68020 -Itools/tests/zas" "review.s -m68040" "comm.s -m68040"; do
     set -- $c
     "$AS" "${@:2}" -o "$T/case.g.o" "tools/tests/zas/$1" 2>"$T/case.log" &&
         "$T/zas-asan" "${@:2}" -o "$T/case.z.o" "tools/tests/zas/$1" 2>>"$T/case.log" && cmp -s "$T/case.g.o" "$T/case.z.o"

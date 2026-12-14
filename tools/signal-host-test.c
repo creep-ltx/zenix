@@ -70,8 +70,11 @@ void kprintf(const char *fmt, ...) { (void)fmt; }
 int may_signal(const struct proc *p) { return p->uid == 7 ? -EACCES : 0; }
 /* D54's hooks (kernel/dbg.c): no process in the model is traced (dbgf 0), so signal.c never calls these */
 static int dbg_calls;
-int dbg_held(const struct proc *p) { (void)p; dbg_calls++; return 0; }
-int dbg_sigint(struct proc *p) { (void)p; dbg_calls++; return 0; }
+static int t_dbg_held(const struct proc *p) { (void)p; dbg_calls++; return 0; }
+static int t_dbg_sigint(struct proc *p) { (void)p; dbg_calls++; return 0; }
+/* D68: the hooks are macros through dbgm now, so the model supplies the table (only these two are ever behind a bit) */
+static const struct dbgops t_dbgops = { .held = t_dbg_held, .sigint = t_dbg_sigint };
+const struct dbgops *dbgm = &t_dbgops;
 void *kmalloc(u32 n) { static u32 pool[64]; return n <= sizeof pool ? pool : 0; }
 struct proc *proc_by_pid(int pid) { for (int i = 0; i < NPROC; i++) if (procs[i].state && procs[i].pid == pid) return &procs[i]; return 0; }
 static int data_ready;                  /* the object of the interleaving test: a tty with a line or not */

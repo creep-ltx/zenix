@@ -34,7 +34,7 @@ find_lrzsz() {
     elif command -v lrzsz-sz >/dev/null && command -v lrzsz-rz >/dev/null; then LSZ=$(command -v lrzsz-sz); LRZ=$(command -v lrzsz-rz)
     fi
     [ -x "$LSZ" ] && [ -x "$LRZ" ] && return 0
-    bad "lrzsz not found: install it (lsz/lrz on PATH) or set LRZSZ_DIR to the directory with lsz and lrz"
+    echo "SKIP telnet-test: this part needs lrzsz, which is not installed (lsz/lrz on PATH, or LRZSZ_DIR set to the directory with lsz and lrz)"
     return 1
 }
 
