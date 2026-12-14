@@ -634,7 +634,7 @@ interface changes, and the base `displayd.zx` is byte for byte the one built bef
 2. **Names of the themes** (Daylight, Heritage, Undercity) and the programs' names (`zenith-files` ...): working names,
    one place to change. Meanwhile: as written.
 3. **8-bit cards:** Zenith dithered at 8 bits, or the classic desktop there? Meanwhile: dithered (it costs nothing
-   extra to keep both).
+   extra to keep both). Answered (the main session, for the partner): dithered; built in stage 7 (23.2).
 4. **MP3:** wanted only if it plays in real time on the partner's machines? Meanwhile: measured in stage 14.
 5. **The menu place:** the panel at the top with the right button (Amiga-like, proposed) or a menu bar inside each
    window? Meanwhile: the panel.
@@ -1132,3 +1132,177 @@ An independent reviewer was given the branch's code (not these conclusions). Fou
 - **Real hardware:** none of this has run on a real card or on the PiStorm.
 
 Stage 6: 2026-12-14, verified (FS-UAE pixel tests against a model, PC tests; emulator timings labelled).
+
+## 23. Stage 7, as built (2026-12-14, branch `d70-stage7`)
+
+No protocol, number or frozen interface is new in this stage: the Picasso II's 16-bit picture uses what D65 froze
+(`CARD_MODES`' bits mask, `CARD_DESK`'s bits and its format 4, `CARD_PAL` up to 256 pens, `/etc/screen`'s
+`desktop-card WxHx16`), so no protocol commit came first. The base `displayd` and `displayd-nortg` are byte for byte
+main's (`cmp`); the base system changes only in the Picasso II's driver file.
+
+### 23.1 The Picasso II at 16 bits (`card/cirrus.c`, `/lib/card/picasso2.card`)
+
+- **The mode** as cirrusfb sets it for this board: SR07 0x27 (16 bits, linear memory) in place of 0x21, the pitch
+  twice the width (CR13, CR1B bit 4), the CRTC timing and the clock (VCLK3) the same as at 8 bits. The hidden DAC
+  register 0xC1 (5-6-5; written only when it changes: 0 again for an 8-bit picture, the consoles' included). Linux's
+  cirrusfb writes 0xA0 for a Zorro board (marked "FIXME" there) and calls the result 5-6-5; QEMU's model inside
+  FS-UAE reads 0xA0 as 5-5-5 and 0xC1 as 5-6-5, which is also the value the other Cirrus drivers use for 5-6-5:
+  0xC1 is taken. **Not checked on a real Picasso II** (none here).
+- **The pixel order** is the chip's: R5G6B5PC (Picasso96's format 4), the low byte first; FS-UAE shows it right.
+- **Where it fits:** the desktop's picture stays in the second half of the card's memory, so 16 bits is offered
+  where twice the pixels fit there: with 2 MB 640 x 480 and 800 x 600 (`CARD_MODES` gives those sizes the bits mask
+  8 | 16; 1024 x 768 stays 8 bits); with 1 MB none (8 bits, and Zenith's dither, 23.2). The consoles stay 8 bits.
+- **The palette:** the desktop's palette now holds 256 colours (the consoles' keep their 19); at 16 bits it is not
+  written (the DAC is bypassed). A switch between the pictures compares their depths too (a different depth is a
+  mode set, never only the start address).
+- **Who uses it:** the classic desktop when `/etc/screen` says `desktop-card 800x600x16` (or screenprefs' Card
+  desktop); displayd-zenith by itself: with a driver and no `desktop-card` size it takes the deepest picture the
+  driver offers at its default size (16 bits on a 2 MB Picasso II; on the Pi, 32 if its driver lists it).
+- **Size:** picasso2.card 9,784 bytes against 9,320 (+464: the bits, the 256-colour palette, the hidden DAC).
+
+### 23.2 Zenith at 8 bits: the deep screen dithered (the partner's answer to 19.3)
+
+- displayd-zenith now takes the deep screen on every card picture, 8 bits included. At 8 bits the push dithers each
+  pixel into the fixed palette stage 1 built (`dp_pal8`: the 16 pens, a 6 x 6 x 6 cube, 24 greys and the cube's own
+  six): a pen's exact colour is that pen, any other colour a 4 x 4 ordered (Bayer) dither between the two nearest
+  levels of each gun (of the grey ramp for a grey). The palette is written through `CARD_PAL` (256 pens) whenever
+  the pens change. A screen zenixboot handed over at 8 bits (Picasso96's palette, not ours) stays refused, as before;
+  a test's pretend card at 8 bits is accepted (its palette is the server's own).
+- **Cheap on a 68030:** the rule (index8, kept as the reference) needs three divides and a grey-ramp search a
+  pixel. The push uses tables instead (1.3 KB, made once: a gun's lower level and how many of the 16 thresholds
+  take the upper one), finds a pen's colour by a 64-slot hash, and keeps the colours met lately (256 of them) with
+  their 16 indices (4 rows x 4 columns) as they are needed: a shadow's or a glyph's edge changes colour every pixel,
+  but the same colours come again row after row. A run of one colour is worked out once and written four pixels a
+  long word. `tools/deep-host-test.sh` compares every pixel with the plain rule: all 256 greys and gun values
+  against every threshold, runs up to 55, pens that repeat a colour, pens changed between pushes (a stale cached
+  index caught by its own check).
+- **What it looks like:** the shadows and the smooth text's edges show the dither's pattern; flat surfaces in the
+  themes' colours (none is a cube colour) are dithered too, the pens exact. Screenshots: 23.4.
+
+### 23.3 Speed, continued: where a theme switch's time still went
+
+Profiled as in 22.1 (`make UDIAG=-DZT_PROFILE`), with more counters: the card's pixels pushed and the push's bands,
+the band hook's ticks, each drawing order's ticks (`displayd: prof orders ...`), and the kit's own (`zt: kit prof`:
+the theme's load, split into the server's caps, the theme file, the shared images found and the fonts; the layout;
+the drawing; the flushes). What the profile said, on FS-UAE's 14 MHz 68EC020 (**an emulator's figures**):
+
+- **A theme switch pushed 3.4 screens** (1.6 million pixels at 800 x 600): the frames and the wallpaper as soon as the
+  server had painted them, then each window again as its program drew it. Now the server holds the push after a
+  `DPY_WM_STYLE2` until every window it exposed has had its program's next `DPY_DRAW` (a window closed meanwhile does
+  not count), at most 8 s (`HOLD_MAX`; a program that does not draw is not waited for longer), and pushes the screen
+  once. The pointer still moves meanwhile (its own small pushes). No protocol change.
+- **A 16 x 16 wallpaper tile was 1,875 drawing orders a screen** (Heritage): each a parse, an image look-up and a clip
+  against the desktop's visible pieces; 1.25 of the switch's 1.7 million ticks of drawing were the tile. The kit's
+  new `zt_tile_upload` (the session's wallpaper and ztgallery's) repeats a small tile to at least 128 x 128 once at
+  upload: 30 orders. The pixels are the same (whole tiles, from the same origin).
+- **The push of a 32-bit card was libz's memcpy**, which compares its end with memory every long: a row is now copied
+  by an eight-long `move.l (a0)+,(a1)+` loop (inline asm, in deep.c only: libz is the main session's), -23 % on the
+  push. Fills (a window's background, a frame's middle, a nine-part's single-colour run) are an eight-long loop too:
+  a redraw of the gallery's three windows went from 1.62 s to 1.09 s.
+- **An opaque picture pixel is written without reading what is under it** (`dp_image`): a wallpaper tile is all
+  opaque.
+- **52 shared-image names were checked a byte at a time** (`name_in`: a `SYS_peer` call per byte, about 20 a name, for
+  each `DPY_IMAGE_NAME` and `DPY_IMAGE_FIND`): one call for the 32 bytes a name may take, a byte at a time only near
+  the end of the client's memory. The kit's finds went from 0.37 to 0.11 million ticks a switch.
+- **Not changed, measured:** the kit reading the theme file (0.13-0.22 million ticks a program: about 150 lines); the
+  publisher's uploads (0.2-0.4); the first decode of a theme's parts (1.4-1.8 million: then the cache); the overlay
+  band's blending in a move (6.1 of 14.5 million ticks for 16 moves: 22.1's analysis stands).
+
+**Before and after** (ztgallery's bench in zt-test, the same scene as 22.1's table; FS-UAE's A1200, a 68EC020 at 14
+MHz, 8 MB of fast RAM, an 800 x 600 pretend card; **an emulator's figures**, for comparison only):
+
+| Action (ztgallery bench unless said) | Stage 6 | Stage 7 |
+|---|---|---|
+| move the Files window 8 px, Daylight (soft shadows, gradient wallpaper) | 1.80 s | **1.53 s** |
+| the same in Heritage (no shadow, a 16 x 16 tile) | 0.89 s | **0.59 s** |
+| the same in Undercity (a hard edge, a tile) | 1.45 s | **1.07 s** |
+| raise and focus another window | 2.58 s | **2.24 s** |
+| draw the three windows' insides again | 1.61 s | **1.05 s** |
+| theme switch to Heritage, the parts from the cache (zt-test's full run) | 9.0 s | **4.9 s** (-46 %) |
+| theme switch to Undercity, the parts from the cache | - | 9.4 s |
+| session (zsession-test): theme switch until the program has drawn, Heritage first time / Daylight from the cache | 9.5 s / 8.8 s | 8.8 s / **6.7 s** |
+| move, 16 bits (R5G6B5PC) / 8 bits dithered, Daylight | - | 2.48 s / 4.15 s |
+| redraw the three windows, 16 bits / 8 bits | - | 1.53 s / 2.04 s |
+| session at 16 / 8 bits: a theme switch from the cache | - | 12.5 s / 12.2 s |
+
+**The push at 16 and 8 bits** (the same 16 moves of the Files window, 4.6 million pixels pushed; the push alone,
+without the shadows' blending; an emulator's figures): 32 bits 2.5 us a pixel (3.3 before the copy loop), 16 bits
+(R5G6B5PC) 5.9 us, 8 bits dithered 11.6 us. At 16 bits a run of one colour is packed once and written two pixels a
+long; at 8 bits the dither is by tables (23.2). Three ways of writing the 8-bit dither (a pixel at a time, by runs
+with the colour cache, the tables in one record a value through a register) measured the same on this emulated
+machine, while an empty dither (zeros written) took a third of the time: the dither's cost there is real but its
+cause on FS-UAE's A1200 is not understood (its fast RAM is slow to touch, 22.1); to be measured on a real 68030.
+
+### 23.4 Tests
+
+- `tools/zt-test.sh`: the check scene again on a card of 16 bits in the Picasso II's order (R5G6B5PC: Daylight, the
+  button hovered and pressed) and on an 8-bit one (Daylight, then Undercity): every pixel, at 8 bits every palette
+  index, against `tools/ztmodel.py`'s model (its `dither8` written from 4.3's rule, checked against deep.c's
+  `dp_index8` on 20,000 colours); a move and a redraw at 16 and 8 bits measured (`benchd.txt`); `ZT_PARTS=push`
+  runs only those.
+- `tools/zsession-test.sh`: the session twice more after the 32-bit run, on a pretend card of 16 bits (R5G6B5PC) and
+  one of 8 bits, Daylight and Undercity in each by the Theme menu, compared with `tools/zsmodel.py`'s model (each
+  run's own log: a scene described by an earlier run's lines was this test's own first failure).
+- `tools/card-test.sh`: `card` sets the classic desktop to 800 x 600 x 16 live on the emulated Picasso II+ (displayd's
+  line, `DPY_CARD`, the colour on FS-UAE's screen, `--list` offering 16 bits at 800 x 600 and not at 1024 x 768; the
+  consoles back at 8 bits after the server is killed); the new part `zenith` (an A1200 with a 68020, 4 MB of fast RAM
+  and 16 MB on Zorro III, no MMU: the test reads the card's memory) runs the session on the emulated card: at 800 x
+  600 x 16 by displayd-zenith's own choice, then at 8 bits as `/etc/screen` says, Daylight and Undercity in each; the
+  card's memory dumped and compared with the model, FS-UAE's screenshots kept. `tools/check.sh` splits it as its own
+  part.
+- `tools/card-host-test.sh`: the CRTC words at 16 bits (only the pitch changes). `tools/deep-host-test.sh`: the 8-bit
+  push against `dp_index8` (every grey, every gun value at every threshold, runs up to 55, repeated pens, the cache
+  after the pens change), runs in every format's push, the opaque image path.
+
+**Screenshots** (true size, the card's pixels): `zs-daylight-800x600-16.png`, `zs-undercity-800x600-16.png`,
+`zs-daylight-800x600-8.png`, `zs-undercity-800x600-8.png` (zsession-test, copied to `ZT_SHOTS`); card-test's
+`zenith-d16-*.png`, `zenith-d8-*.png` (the emulated card's memory) and FS-UAE's own screenshots of it. At 8 bits the
+Daylight gradient shows the cube's coarse steps as a faint purple and teal pattern: correct for the palette, not
+pretty (23.7).
+
+### 23.5 Sizes and memory (68k, measured)
+
+- **picasso2.card** 9,784 bytes on disk against 9,320 (+464); in the kernel 10,060 bytes against 9,320 (+740: the
+  desktop's palette of 256).
+- **displayd-zenith** 145,008 bytes on disk against 141,688 (+3,320); its memory before its heap 219,208 against 214,932
+  (+4,276, mostly code); at 8 bits 10 KB more from its heap (the dither's tables and colour cache, made at the first 8-bit
+  push).
+- **zenith** 77,712 bytes against 77,416 (+296) (`zt_tile_upload`); ztgallery (a test program) grew by its card dump.
+- **displayd and displayd-nortg byte for byte main's** (`cmp`), and vc4.card.
+
+### 23.6 The review
+
+An independent reviewer was given the branch's code (not these conclusions). It found nothing that writes outside
+a buffer or the card, and confirmed the plain displayd and displayd-nortg objects identical, the dither tables and
+cache equal to `dp_index8`, the asm's constraints. Found and fixed:
+- **The driver's "same mode" shortcut** compared a picture with the other picture, not with what was last set on the
+  chip: a desktop changed from 16 to 8 bits while hidden could be shown with only its start address written (the
+  chip still at 16 bits). The pitch and depth last written are kept beside the timing now.
+- **No memory for the deep screen at 8 bits** (4 bytes a pixel against 1): displayd-zenith then takes the pens'
+  bitmap as the base server does, instead of falling back to the chipset.
+- **The pointer froze during a held push:** a held pass now shows the pointer alone; a hold is started only on a
+  card (it could have stayed set, polling, without one).
+- `fill32` returns on a count of 0 or less (the asm loop would have run 2^29 times); the 256-colour palette is no
+  longer on displayd's 8 KB stack; `zt_tile_upload` falls back to the plain tile when the bigger picture is refused.
+- **A test claimed more than it checked:** card-test's zenith part compared the card's memory, not what the chip
+  shows. It now also compares FS-UAE's screenshot with the memory read through the same format (16 bits widened, 8
+  bits through the palette): the mode, the hidden DAC and the 256 colours (more than 99 % of the pixels within 8 a gun;
+  the DAC has 6 bits).
+- **Kept as they are, with the reason:** the hidden DAC's 0xC1 against cirrusfb's 0xA0 (23.1: to be tried first on a
+  real card); at a theme switch on an 8-bit card the new pens reach the DAC before the held push (the old picture's
+  pen pixels change colour for the hold's time; a cosmetic moment), and every pen change sends all 256 colours (1 KB of
+  register writes, rare); repeated theme switches renew the hold (each is a full redraw).
+
+### 23.7 What is left
+
+- **Real hardware:** the Picasso II's 16-bit mode (the hidden DAC's value above all) and both depths' speed have run
+  only in FS-UAE.
+- **The 8-bit look:** the stage-1 palette dithers the themes' soft colours into visible hue noise (Daylight's
+  gradient); a palette with the theme's own ramps (the classic pens are already the theme's) would look better, at
+  the cost of a palette per theme. The partner's call after the screenshots.
+- **The 8-bit push's cost** on the emulated machine (23.3) is not understood; measure on a real 68030 first.
+- **The theme switch** is still seconds on the 14 MHz 68020: the kit's theme read and draw per program, the
+  publisher's uploads, the push itself. The hold makes it one push.
+
+Stage 7: 2026-12-14, verified (FS-UAE pixel tests against a model, PC tests; emulator timings labelled; nothing on a
+real card).
