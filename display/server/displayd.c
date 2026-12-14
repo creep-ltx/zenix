@@ -1684,15 +1684,16 @@ static struct dpykey grabs[DPY_MAXGRAB];
 static int ngrabs;
 #ifdef ZENITH
 static int dnd_key(const struct ugevent *e);
+static void dnd_end(int drop);
 #endif
 static void key(const struct ugevent *e)
 {
-    if (scr_key(canon(e)))              /* D55: Left Amiga+N, and every key while a screen is in front */
-        return;
 #ifdef ZENITH
-    if (dnd_key(e))                     /* D70 stage 9: Esc cancels a drag */
+    if (dnd_key(e))                     /* D70 stage 9: every key is a drag's while it runs; Esc cancels it */
         return;
 #endif
+    if (scr_key(canon(e)))              /* D55: Left Amiga+N, and every key while a screen is in front */
+        return;
     int up = e->code & 0x80, code = e->code & 0x7F;
     if (wm_cl >= 0)
         for (int i = 0; i < ngrabs; i++)
@@ -1860,12 +1861,13 @@ static struct {
 } dnd = { .over_s = -1, .dropcl = -1 };
 static u32 *dndpic;                     /* the pointer with the drag's picture under it (DP_PTRMAX squared; only
                                          * while a drag is under way) */
+static u32 mul255(u32 x, u32 k) { u32 t = x * k + 128; return (t + (t >> 8)) >> 8; }    /* x k / 255, rounded */
 static u32 dnd_over(u32 s, u32 d, u32 k)    /* premultiplied s at opacity k over d */
 {
-    u32 o = 0, sa = ((s >> 24) * k + 127) / 255;
+    u32 o = 0, sa = mul255(s >> 24, k);
     for (int sh = 0; sh < 32; sh += 8) {
-        u32 sc = ((s >> sh & 255) * k + 127) / 255, dc = d >> sh & 255;
-        u32 v = sc + (dc * (255 - sa) + 127) / 255;
+        u32 sc = mul255(s >> sh & 255, k), dc = d >> sh & 255;
+        u32 v = sc + mul255(dc, 255 - sa);
         o |= (v > 255 ? 255 : v) << sh;
     }
     return o;
@@ -1976,18 +1978,22 @@ static void dnd_pointer(u16 old, u16 now, int moved)
 static int dnd_key(const struct ugevent *e)
 {
     dnd.qual = e->qual;
-    if (!dnd.on || (e->code & 0x7F) != 0x45)
+    if (!dnd.on)
         return 0;
-    if (!(e->code & 0x80))              /* (Esc's release too goes nowhere) */
+    if ((e->code & 0x7F) == 0x45 && !(e->code & 0x80))
         dnd_end(0);
-    return 1;
+    return 1;                           /* (no screen switch, no other key during a drag) */
 }
 static void dnd_drop_client(int cl)     /* a client left */
 {
     if (dnd.on && dnd.cl == cl)
         dnd_end(0);
-    if (dnd.cl == cl)
+    if (dnd.cl == cl) {
         dnd.valid = 0;
+        free(dnd.data);                 /* (no one may read it now) */
+        dnd.data = 0;
+        dnd.len = 0;
+    }
     if (dnd.dropcl == cl)
         dnd.dropcl = -1;
 }
@@ -2032,8 +2038,8 @@ static int dnd_req(struct umsg *m, int cl, u32 *a)
         free(dnd.data);
         dnd.data = nd;
         dnd.len = d.len;
+        memset(dnd.type, 0, sizeof dnd.type);
         memcpy(dnd.type, d.type, (u32)tl);
-        dnd.type[tl] = 0;
         dnd.flags = d.flags;
         dnd.count = d.count;
         dnd.cl = (u8)cl;
@@ -2225,6 +2231,9 @@ int dpy_peer(struct umsg *m, int op, u32 addr, u32 len) { return peer(m, op, add
 /* D55: a screen came in front: no held button's window, menu grab or frame press survives it */
 void input_reset(void)
 {
+#ifdef ZENITH
+    dnd_end(0);                         /* D70 stage 9: a drag never survives a screen in front */
+#endif
     grab_w = -1;
     pgrab_w = -1;
     fpress.win = 0;
@@ -3194,6 +3203,10 @@ static int req(struct umsg *m)
         win_show(s, 0, (int)a[1]);
         return 0;
     case DPY_WM_DRAG:
+#ifdef ZENITH
+        if (dnd.on)
+            return -EBUSY;
+#endif
         if (dragging || fpress.win != wins[s].id)
             return -EINVAL;             /* a drag runs, or no press on this window's frame to follow */
         win_drag(s, (int)a[1], fpress.x, fpress.y);
@@ -3222,6 +3235,10 @@ static int req(struct umsg *m)
         ev_win(s, EV_MENU, (int)a[1], (int)a[2], 0, 0, 0, 0);
         return 0;
     case DPY_WM_PGRAB:
+#ifdef ZENITH
+        if (dnd.on)
+            return -EBUSY;              /* (D70 stage 9: a drag has the pointer) */
+#endif
         if (!btns || wins[s].cl != cl)
             return -EINVAL;
         if (grab_w >= 0 && grab_w != s) {       /* the window the button went to sees it let go */

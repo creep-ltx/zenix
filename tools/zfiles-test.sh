@@ -10,7 +10,7 @@
 #  - keys: the filter typed, F2 rename, Ctrl-K a new folder, Del to the trash (and its .trashinfo), Ctrl-C/Ctrl-V
 #  - a folder of BIG entries read in steps: the window answers, its count and time said
 #  - screenshots of the card at true size in the three themes (800 x 600) and at 640 x 256 (ZT_SHOTS)
-#  - the layout's own checks (zenith-files -v): every cell inside the view, the path bar's parts inside the bar
+#  - the layout's own checks (zenith-files -v): every cell inside the view, above the status line
 # usage: tools/zfiles-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests; ZF_BIG entries, default 3000)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zf-serial}
@@ -31,7 +31,7 @@ python3 tools/mkzftest.py "$OUT/data" "$BIG" || { echo "FAIL mkzftest.py"; exit 
 # the raw keys: Ctrl 0x63, Shift 0x60, the left Amiga key 0x66; Return 0x44, Esc 0x45, Del 0x46, F2 0x51; arrows
 # 0x4C-0x4F. Daylight's frame (1, 30): window a's inside at 11,70, b's at 408,70 (both 380 x 300; zenith-files -v
 # says them and the test checks); a's cells (88 x 64, 4 a row) at 19 + 88 c, 106 + 64 r: Docs, notes.txt, song.mod,
-# sunset.png, then Tool (its Amiga icon; Tool.info not shown)
+# sunset.png, then Tool (its Amiga icon; Tool.info not shown); after song.mod's move Tool is the fourth
 if [ -n "$ZF_SCRIPT" ]; then cp "$ZF_SCRIPT" "$OUT/s1.txt"; else
 cat >"$OUT/s1.txt" <<'EOS'
 session
@@ -80,7 +80,7 @@ key 0x4E 0x60
 sleep 100
 key 0x46
 sleep 400
-click 63 194
+click 327 130
 sleep 100
 key 0x33 0x63
 sleep 100
@@ -231,7 +231,7 @@ ls_of() { debugfs -R "ls -l $1" "$B/zenix.hdf" 2>/dev/null; }
 grep -a 'zenith-files: \(folder\|window\|drop\|op\|drag\)' "$LA" | sed 's/^/  /' | head -40
 if [ -n "$ZT_SHOTS" ]; then
     mkdir -p "$ZT_SHOTS"
-    for f in d1:daylight-icons d2:daylight-list d3:heritage d4:undercity d5:big-folder e1:640x256 e2:640x256-list; do
+    for f in d1:daylight-icons d2:daylight-list d3:heritage d4:undercity d5:big-folder e1:640x256-list e2:640x256-icons; do
         [ -s "$OUT/${f%%:*}.png" ] && cp "$OUT/${f%%:*}.png" "$ZT_SHOTS/zf-${f#*:}.png"
     done
     for f in chip:list chiplist:icons; do [ -s "$OUT/zf-${f%%:*}.png" ] && cp "$OUT/zf-${f%%:*}.png" "$ZT_SHOTS/zf-chipset-${f#*:}.png"; done

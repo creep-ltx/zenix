@@ -169,7 +169,7 @@ static int thumb_load(int i, const char *path)
     u8 *f = (u8 *)zslurp(path, 64u << 10, &n);
     if (!f)
         return -1;
-    int w = f[4] << 8 | f[5], h = f[6] << 8 | f[7], id = -1;
+    int w = n >= 8 ? f[4] << 8 | f[5] : 0, h = n >= 8 ? f[6] << 8 | f[7] : 0, id = -1;
     if (n >= 8 && !memcmp(f, "ZTH1", 4) && w > 0 && h > 0 && w <= 64 && h <= 64 && n == 8 + (u32)w * (u32)h * 4)
         id = dpy_image_argb(w, h, (const unsigned *)(f + 8));
     free(f);

@@ -41,6 +41,11 @@ static void dropped(int handle)
         if (!(nl = strchr(l, '\n')))
             break;
         *nl = 0;
+        int ctl = 0;                    /* (a name with control bytes is never typed: Ctrl-U, Return...) */
+        for (const char *c = l; *c; c++)
+            ctl |= (unsigned char)*c < 0x20 || *c == 0x7F;
+        if (ctl)
+            continue;
         to_pty("'", 1);
         for (char *c = l; *c; c++)
             if (*c == '\'')

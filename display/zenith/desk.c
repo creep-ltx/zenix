@@ -180,7 +180,12 @@ void desk_drop(int handle)
             av[k++] = l;
     }
     av[k] = 0;
-    if (k > 2) {
+    if (k != 3) {                       /* (one file opens; several let go on the desktop are a cancel, not 15 programs) */
+        if (verbose)
+            dprintf(1, "zenith: dropped %d on the desktop: not opened (one at a time)\n", k - 2);
+        return;
+    }
+    {
         int pid = sys_spawn(av[0], av, 0);
         if (verbose)
             dprintf(1, "zenith: dropped %d on the desktop: opened (%d)\n", k - 2, pid);

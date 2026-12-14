@@ -94,7 +94,9 @@ static void finish(void)
     int what = op_what, stopped = op_stop;
     for (int i = 0; op_dsts && i < op_n; i++) {     /* a trash move that did not happen: its .trashinfo goes */
         struct ustat st;
-        char *f = strstr(op_dsts[i], "/files/"), ip[ZPATH_MAX + 32];
+        char *f = 0, ip[ZPATH_MAX + 32];
+        for (char *q = strstr(op_dsts[i], "/files/"); q; q = strstr(q + 1, "/files/"))
+            f = q;                      /* (the last: a home folder may hold "/files/" itself) */
         if (f && sys_lstat(op_dsts[i], &st) < 0) {
             snprintf(ip, sizeof ip, "%.*s/info/%s.trashinfo", (int)(f - op_dsts[i]), op_dsts[i], f + 7);
             sys_unlink(ip);
@@ -139,15 +141,19 @@ int op_start(int what, char **src, int n, const char *dest)
                     /* a free name in the trash: NAME, NAME.2, NAME.3 ... */
                     char tp[ZPATH_MAX], ip[ZPATH_MAX + 16];
                     struct ustat st;
-                    int k = 1;
+                    int k = 1, cut = 0;
                     do {
-                        snprintf(tp, sizeof tp, k == 1 ? "%s/%s" : "%s/%s.%d", td, b, k);
+                        cut = snprintf(tp, sizeof tp, k == 1 ? "%s/%s" : "%s/%s.%d", td, b, k) >= (int)sizeof tp;
                         k++;
-                    } while (sys_lstat(tp, &st) == 0 && k < 1000);
-                    const char *tb = strrchr(tp, '/') + 1;
-                    int dl = (int)strlen(td) - 6;       /* (td ends in "/files") */
-                    snprintf(ip, sizeof ip, "%.*s/info/%s.trashinfo", dl, td, tb);
-                    r = sys_rename(src[i], tp);
+                    } while (!cut && sys_lstat(tp, &st) == 0 && k < 1000);
+                    if (cut || sys_lstat(tp, &st) == 0)
+                        r = cut ? -ENAMETOOLONG : -EEXIST;     /* (never over an earlier trashed item) */
+                    else {
+                        const char *tb = strrchr(tp, '/') + 1;
+                        int dl = (int)strlen(td) - 6;   /* (td ends in "/files") */
+                        snprintf(ip, sizeof ip, "%.*s/info/%s.trashinfo", dl, td, tb);
+                        r = sys_rename(src[i], tp);
+                    }
                     if (r == -EXDEV && qd && (qs[nq] = strdup(src[i])) && (qd[nq] = strdup(tp))) {
                         nq++;
                         r = 0;          /* (its .trashinfo now; mv moves it below) */
@@ -316,7 +322,7 @@ static void top_of(const char *p, char *top, int cap)
 }
 int trash_dir(const char *path, char *out, int cap)
 {
-    char real[ZPATH_MAX], pt[64], ht[64], home[ZPATH_MAX];
+    char real[ZPATH_MAX], pt[ZPATH_MAX], ht[ZPATH_MAX], home[ZPATH_MAX];
     const char *h = getenv("HOME");
     if (!h || zrealpath(h, home, sizeof home) < 0)
         snprintf(home, sizeof home, "%s", h ? h : "/");
@@ -383,6 +389,14 @@ int trash_restore(int *nok)
         } else {
             sys_unlink(ip);
             ++*nok;
+            if (L.e[i].fl & F_INFO) {   /* (its Amiga icon went to the trash with it: back with it too) */
+                char si[ZPATH_MAX + 8], di[ZPATH_MAX + 8], ii[ZPATH_MAX + 48];
+                snprintf(si, sizeof si, "%s/%s.info", L.dir, NM(&L, i));
+                snprintf(di, sizeof di, "%s.info", dst);
+                snprintf(ii, sizeof ii, "%.*s/info/%s.info.trashinfo", (int)strlen(L.dir) - 6, L.dir, NM(&L, i));
+                if (sys_rename(si, di) >= 0)
+                    sys_unlink(ii);
+            }
         }
     }
     return bad;

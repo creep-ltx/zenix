@@ -589,7 +589,8 @@ struct dpyev {
                              * DROP_OVER while the drag moves over its inside (one a pass of the server), DROP_LEAVE when
                              * it left or ended, DROP_DROP let go there (read the data with DND_GET; the qualifiers say
                              * how: the target's rule, Shift a move, Alt a link for files). To the source's client, on
-                             * the window the drag began in: DROP_END, w the window it was dropped on (0: cancelled) */
+                             * the window the drag began in: DROP_END, w the window it was dropped on (0: cancelled), h 1 dropped. No
+                             * key goes to a window while a drag runs; a screen coming to the front cancels it */
 #define DROP_OVER       1
 #define DROP_LEAVE      2
 #define DROP_DROP       3

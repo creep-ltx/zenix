@@ -818,12 +818,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `DND_CANCEL`, or the source's end), `DND_GET` 2 (a[1] a handle, a[2] a `struct dpydnd`: `type`, `flags`, `count`
   and `len` written, at most the struct's own `len` bytes of the data into its `data` -> the data's bytes; -ENOENT
   (not the last drag, or its source left), -EPERM (only the source's client and the client of the window it was
-  dropped on), -EFAULT), `DND_CANCEL` 3 (a[1] the handle: the source ends it -> 0, -ENOENT). The window flag `WF_DROP`
+  dropped on), -EFAULT), `DND_CANCEL` 3 (a[1] the handle: the source ends it -> 0, -ENOENT); every one -ENODEV when the screen is not deep. The window flag `WF_DROP`
   4 (the window takes drops). `EV_DROP` 12 (code, arg the handle, qual, x, y window-relative): `DROP_OVER` 1 to a
   `WF_DROP` window's client while the drag is over its inside (at most one a pass of the server), `DROP_LEAVE` 2 when
   it leaves that window or the drag ends elsewhere, `DROP_DROP` 3 when it is let go there; `DROP_END` 4 to the
   source's client on the window the drag began in when the drag ends, `w` the id of the window it was dropped on (0:
-  cancelled). The type `DND_PATHS` "paths": absolute paths, each ended by a newline. How a target uses the
+  cancelled), `h` 1 when dropped, else 0. The type `DND_PATHS` "paths": absolute paths, each ended by a newline. How a target uses the
   qualifiers is its own (Zenith's file manager: Shift moves, Alt links, else copies). The picture's look while
   dragging is the server's, not frozen.
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,

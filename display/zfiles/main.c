@@ -250,7 +250,8 @@ static void places_read(void)           /* home, the system, every mount the ker
     place[nplace++].icon = "disk";
     struct umountinfo mi;
     for (u32 i = 0; nplace < NPLACE - 1 && sys_mountinfo(i, &mi) == 0; i++) {
-        if (!strcmp(mi.path, "/") || !strncmp(mi.path, "/proc", 5) || !strncmp(mi.path, "/dev", 4))
+        if (!strcmp(mi.path, "/") || !strncmp(mi.path, "/proc", 5) || !strncmp(mi.path, "/dev", 4) ||
+            strlen(mi.path) >= 48)        /* (a mount path too long for the place's room: left out, never cut) */
             continue;
         const char *b = strrchr(mi.path, '/');
         snprintf(place[nplace].path, 48, "%s", mi.path);
@@ -449,8 +450,10 @@ static void show_cur(void)
     if (top > mx) top = mx;
     if (top < 0) top = 0;
 }
+static u32 read_t0;                     /* (when the folder's reading began: -v says how long it took) */
 static int go_to(const char *dir, const char *sel, int push)
 {
+    read_t0 = sys_hrtime();
     char real[ZPATH_MAX];
     if (zrealpath(dir, real, sizeof real) < 0)
         snprintf(real, sizeof real, "%s", dir);
@@ -544,6 +547,12 @@ static int sel_paths(char ***out)
         if (any ? L.e[L.vis[k]].fl & F_SEL : k == cur) {
             if (!(v[k2] = ent_path(L.vis[k])))
                 continue;
+            if (strchr(v[k2], '\n')) {    /* (a name with a newline cannot travel as a line: left out, said) */
+                say("%s: a name with a line break is left out", NM(&L, L.vis[k]));
+                free(v[k2]);
+                v[k2] = 0;
+                continue;
+            }
             k2++;
             if (L.e[L.vis[k]].fl & F_INFO) {
                 char *q = malloc(strlen(v[k2 - 1]) + 6);
@@ -675,12 +684,18 @@ void open_paths(char **p, int n)
         char ex[160], lw[24];
         snprintf(lw, sizeof lw, "%s", kind_word(k));
         for (char *c = lw; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32; else if (*c == ' ') *c = '-';
-        if (sn == 2) {                  /* a program: run in its folder */
+        if (sn == 2 && win < 0) {       /* (-o, a drop on the desktop: a program is never started that way) */
+            say("%s: a program: open it in Files to start it", nm);
+        } else if (sn == 2) {           /* a program: run in its folder */
             char *av[] = { p[i], 0 };
             run(av, dir);
         } else if (app_for(lw, ext ? ext + 1 : 0, ex, sizeof ex)) {
-            char *av[] = { "/bin/sh", "-c", 0, 0 }, line[ZPATH_MAX + 200];
-            snprintf(line, sizeof line, "%s '%s'", ex, p[i]);   /* (a ' in a name: the shell sees two words) */
+            char *av[] = { "/bin/sh", "-c", 0, 0 }, line[4 * ZPATH_MAX + 200];
+            int o = snprintf(line, sizeof line, "%s '", ex);
+            for (const char *c = p[i]; *c && o < (int)sizeof line - 8; c++)    /* (quoted for the shell: a ' as '\'') */
+                if (*c == '\'') { memcpy(line + o, "'\\''", 4); o += 4; } else line[o++] = *c;
+            line[o++] = '\'';
+            line[o] = 0;
             av[2] = line;
             run(av, dir);
         } else if (sn == 4 && sys_stat("/bin/show", &st) == 0) {
@@ -705,7 +720,7 @@ static void open_cur(void)
 
 /* ---- dialogs (the kit's windows) ---- */
 static struct zt_win *dlg;
-static char dlg_buf[256];
+static char dlg_buf[256], dlg_from[ZPATH_MAX];   /* the field; the file a rename is for */
 static int dlg_what;                    /* 'r' rename, 'n' a new folder, 'd' delete, 'p' paste over, 'e' empty trash */
 static char **dlg_src;
 static int dlg_n, dlg_op;
@@ -740,9 +755,8 @@ static void dlg_ok(struct zt_w *w)
         struct ustat st;
         int r = !t ? -ENAMETOOLONG : sys_lstat(t, &st) == 0 ? -EEXIST : 0;
         if (!r && what == 'r') {
-            char *s = cur < L.nvis ? ent_path(L.vis[cur]) : 0;
-            r = s ? sys_rename(s, t) : -ENOENT;
-            free(s);
+            r = dlg_from[0] ? sys_rename(dlg_from, t) : -ENOENT;    /* (the file the question named, wherever the
+                                                                     * cursor went meanwhile) */
         } else if (!r)
             r = sys_mkdir(t);
         free(t);
@@ -762,8 +776,15 @@ static void dlg_ok(struct zt_w *w)
         return;
     }
     int r = 0;
-    if (what == 'd')
+    if (what == 'd') {
+        for (int i = 0; in_trash() && i < dlg_n; i++) {     /* (in the trash: their .trashinfo go too) */
+            const char *b = strrchr(dlg_src[i], '/');
+            char ip[ZPATH_MAX + 32];
+            snprintf(ip, sizeof ip, "%.*s/info/%s.trashinfo", (int)strlen(L.dir) - 6, L.dir, b ? b + 1 : dlg_src[i]);
+            sys_unlink(ip);
+        }
         r = op_start(OP_DELETE, dlg_src, dlg_n, 0);
+    }
     else if (what == 'p')
         r = op_start(dlg_op, dlg_src, dlg_n, dlg_dest);
     else if (what == 'e')
@@ -776,8 +797,10 @@ static void dlg_ok(struct zt_w *w)
 static void dlg_cancel(struct zt_w *w) { (void)w; dlg_close(0); }
 static void dialog(const char *title, const char *text, int field, const char *okname)
 {
-    if (dlg)
-        dlg_close(0);
+    if (dlg) {                          /* (the old one goes, its paths kept: the caller set the new ones) */
+        zt_close(dlg);
+        dlg = 0;
+    }
     struct zt_w *box = zt_vbox(), *row;
     zt_add(box, zt_label(text));
     struct zt_w *f = 0;
@@ -797,18 +820,29 @@ static void dialog(const char *title, const char *text, int field, const char *o
     }
 }
 static char dlg_text[160];
+static void dlg_new(int what, char **src, int n)   /* a question's paths (the last question's given back) */
+{
+    if (dlg_src && dlg_src != src)
+        paths_free(dlg_src, dlg_n);
+    dlg_what = what;
+    dlg_src = src;
+    dlg_n = n;
+}
 static void ask_rename(void)
 {
     if (cur >= L.nvis)
         return;
-    dlg_what = 'r';
+    dlg_new('r', 0, 0);
+    char *from = ent_path(L.vis[cur]);
+    snprintf(dlg_from, sizeof dlg_from, "%s", from ? from : "");
+    free(from);
     snprintf(dlg_buf, sizeof dlg_buf, "%s", NM(&L, L.vis[cur]));
     snprintf(dlg_text, sizeof dlg_text, "A new name for %.60s:", dlg_buf);
     dialog("Rename", dlg_text, 1, "Rename");
 }
 static void ask_mkdir(void)
 {
-    dlg_what = 'n';
+    dlg_new('n', 0, 0);
     snprintf(dlg_buf, sizeof dlg_buf, "New folder");
     dialog("New folder", "The new folder's name:", 1, "Create");
 }
@@ -843,9 +877,7 @@ static void put_into(int op, char **src, int n, const char *dest)
         free(t);
     }
     if (exist && op != OP_LINK) {
-        dlg_what = 'p';
-        dlg_src = src;
-        dlg_n = n;
+        dlg_new('p', src, n);
         dlg_op = op;
         snprintf(dlg_dest, sizeof dlg_dest, "%s", dest);
         snprintf(dlg_text, sizeof dlg_text, "%d of the names %s in %.40s already. Replace %s?", exist,
@@ -873,6 +905,14 @@ static void clip_put(int cut)
     int n = sel_paths(&v);
     if (!n)
         return;
+    u32 bytes = 8;
+    for (int i = 0; i < n; i++)
+        bytes += (u32)strlen(v[i]) + 1;
+    if (n > 1024 || bytes > (64u << 10)) {
+        say("at most 1024 items and 64 KB of paths at once (%d selected)", n);
+        paths_free(v, n);
+        return;
+    }
     clip_path(p, sizeof p);
     char d[ZPATH_MAX];
     snprintf(d, sizeof d, "%s", p);
@@ -900,14 +940,21 @@ static void clip_paste(void)
     }
     int cut = !strncmp(f, "cut\n", 4), n = 0;
     char **v = calloc(1024, sizeof *v);
-    for (char *l = strchr(f, '\n'), *e; v && l && *++l && n < 1024; l = e) {
+    int lost = 0;
+    for (char *l = strchr(f, '\n'), *e; v && l && *++l; l = e) {
         e = strchr(l, '\n');
         if (!e) break;
         *e = 0;
-        if (l[0] == '/')
-            v[n++] = strdup(l);
-        l = e;
-        e = l;
+        if (l[0] == '/' && (n == 1024 || !(v[n] = strdup(l))))
+            lost++;
+        else if (l[0] == '/')
+            n++;
+    }
+    if (lost) {                         /* (a limit is said, never a silent part of the paste) */
+        say("%d paths over the limit of 1024 or no memory: nothing pasted", lost);
+        paths_free(v, n);
+        free(f);
+        return;
     }
     free(f);
     if (cut)
@@ -943,16 +990,20 @@ static void drag_start(void)
     q.size = sizeof q;
     q.flags = n > 1 ? DNDF_MANY : 0;
     struct ent *e = &L.e[L.vis[cur]];
-    q.image = (u16)(e->img ? e->img : zt_icon(kind_icon(e->kind), 32));
+    int big = zt_iconpx(32) > 32;           /* (the server takes a picture of 32 x 32 at most: at 2x the 16's) */
+    q.image = (u16)(e->img && e->iw <= 32 && e->ih <= 32 ? e->img : zt_icon(kind_icon(e->kind), big ? 16 : 32));
     q.dx = (signed char)(-zt_iconpx(32) / 2);
     q.dy = 4;
     q.count = (u16)n;
     strcpy(q.type, DND_PATHS);
     q.data = (unsigned)d;
     q.len = len;
-    drag_h = dpy_call(DPY_DND, DND_START, (unsigned)&q, 0, 0);
+    int r = dpy_call(DPY_DND, DND_START, (unsigned)&q, 0, 0);
+    drag_h = r > 0 ? r : 0;
     if (verbose)
-        dprintf(1, "zenith-files: drag %d items: %d\n", n, drag_h);
+        dprintf(1, "zenith-files: drag %d items: %d\n", n, r);
+    if (r < 0 && r != -EBUSY)           /* (-EBUSY: the button was let go before the server saw the drag) */
+        say("drag: %s", zstrerror(r) ? zstrerror(r) : "refused");
     free(d);
     paths_free(v, n);
 }
@@ -1020,15 +1071,29 @@ static void drop_event(const struct dpyev *e)
     } else
         snprintf(dest, sizeof dest, "%s", L.dir);
     char **v = calloc(1024, sizeof *v);
-    int n = 0;
-    for (char *l = buf, *nl; v && *l && n < 1024; l = nl + 1) {
+    int n = 0, lost = 0;
+    for (char *l = buf, *nl; v && *l; l = nl + 1) {
         if (!(nl = strchr(l, '\n'))) break;
         *nl = 0;
-        if (l[0] == '/' && strcmp(l, dest))
-            v[n++] = strdup(l);
+        if (l[0] != '/' || !strcmp(l, dest))
+            continue;
+        if (n == 1024 || !(v[n] = strdup(l)))
+            lost++;
+        else
+            n++;
     }
     free(buf);
+    if (lost || !v) {
+        say("the drop: %d paths over the limit of 1024 or no memory: nothing done", lost);
+        if (v) paths_free(v, n);
+        return;
+    }
     int op = e->qual & (GQ_LSHIFT | GQ_RSHIFT) ? OP_MOVE : e->qual & (GQ_LALT | GQ_RALT) ? OP_LINK : OP_COPY;
+    if (hl <= -3 && !strcmp(place[-3 - hl].icon, "trash")) {   /* (onto the trash: moved there, restorable) */
+        if (n) op_start(OP_TRASH, v, n, 0);
+        paths_free(v, n);
+        return;
+    }
     if (verbose)
         dprintf(1, "zenith-files: drop of %d items into %s (%s; qualifiers 0x%x)\n", n, dest,
                 op == OP_MOVE ? "move" : op == OP_LINK ? "link" : "copy", e->qual);
@@ -1159,7 +1224,7 @@ static void act(int a)
     case A_TRASH:
         if ((n = sel_paths(&v))) {
             if (in_trash()) {           /* (in the trash: for good, after asking) */
-                dlg_what = 'd'; dlg_src = v; dlg_n = n;
+                dlg_new('d', v, n);
                 snprintf(dlg_text, sizeof dlg_text, "Delete %d %s for good?", n, n == 1 ? "item" : "items");
                 dialog("Delete", dlg_text, 0, "Delete");
             } else {
@@ -1170,7 +1235,7 @@ static void act(int a)
         break;
     case A_DELETE:
         if ((n = sel_paths(&v))) {
-            dlg_what = 'd'; dlg_src = v; dlg_n = n;
+            dlg_new('d', v, n);
             if (n == 1)
                 snprintf(dlg_text, sizeof dlg_text, "Delete %.60s for good (not to the trash)?", strrchr(v[0], '/') + 1);
             else
@@ -1393,7 +1458,7 @@ static void menu_pick(int m, int item)
         return;
     }
     if (m == 4 && item == 1) {
-        dlg_what = 'e';
+        dlg_new('e', 0, 0);
         dialog("Empty the trash", "Delete everything in the trash for good?", 0, "Empty");
         return;
     }
@@ -1458,11 +1523,13 @@ int main(int argc, char **argv)
     if (argc - a > 1)
         zusage(USAGE);
     const char *start = a < argc ? argv[a] : getenv("HOME") ? getenv("HOME") : "/";
+    u32 t0 = sys_hrtime();
     int r = zt_open("zenith-files");
     if (r < 0) {
         dprintf(2, "zenith-files: the display server: %s\n", zstrerror(r) ? zstrerror(r) : "not reachable");
         return 1;
     }
+    u32 t1 = sys_hrtime();
     if (keys_load(&K, defaults, sizeof defaults - 1, "zenith-files") && verbose)
         dprintf(1, "zenith-files: wrote ~/.config/zenith-files/keys\n");
     if (K.bad[0])
@@ -1487,9 +1554,11 @@ int main(int argc, char **argv)
     menus();
     if (go_to(start, 0, 1) < 0 && !L.dir)
         go_to("/", 0, 1);
+    draw_dirty();
     if (verbose && dpy_info(win, &in) == 0)
-        dprintf(1, "zenith-files: window %d at %d,%d inside %dx%d, view at %d,%d, %s %dx%d cells of %dx%d\n", win,
-                in.ix, in.iy, W, H, vx, vy, is_list() ? "list" : "grid", cols, rows, cw, ch);
+        dprintf(1, "zenith-files: window %d at %d,%d inside %dx%d, view at %d,%d, %s %dx%d cells of %dx%d, status %d, "
+                "drawn in %u ms (the kit's theme %u ms)\n", win, in.ix, in.iy, W, H, vx, vy, is_list() ? "list" : "grid",
+                cols, rows, cw, ch, stath, (sys_hrtime() - t0) / 709u, (t1 - t0) / 709u);
     u32 shown = sys_ticks();
     while (!quit) {
         int busy = L.z || op_busy();
@@ -1503,7 +1572,8 @@ int main(int argc, char **argv)
                 dirty |= DR_VIEW;
                 shown = sys_ticks();
                 if (!L.z && verbose)
-                    dprintf(1, "zenith-files: folder %s read, %d entries\n", L.dir, L.n);
+                    dprintf(1, "zenith-files: folder %s read, %d entries, in %u ms\n", L.dir, L.n,
+                            (sys_hrtime() - read_t0) / 709u);
             }
         }
         op_poll();

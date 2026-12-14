@@ -1018,9 +1018,12 @@ def write_pack(out, key):
     fnv = 2166136261
     for c in open(os.path.join(d, 'theme'), 'rb').read():
         fnv = ((fnv ^ c) * 16777619) & 0xFFFFFFFF
+    assert len(names) <= 256, 'pack.1x: more than 256 pictures (the reader\'s limit)'
     recs = []
     for n in names:
+        assert 1 <= len(n.encode()) <= 31 and all(0x21 <= c <= 0x7E for c in n.encode()), 'pack.1x: a bad name ' + n
         w, h, px = premul(os.path.join(d, n + '.png'))
+        assert 1 <= w <= 2048 and 1 <= h <= 2048, 'pack.1x: %s is too big' % n
         recs.append((n, w, h, zpk_encode(px)))
     head = struct.pack('>4sIHH', b'ZTP1', fnv, len(recs), 0)
     ents = b''

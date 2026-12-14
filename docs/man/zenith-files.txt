@@ -31,8 +31,10 @@ DESCRIPTION
     one away; a double click opens it. Drag entries onto another window
     of zenith-files (or onto a folder's icon, or a place at the left) to
     copy them there; hold Shift when letting go to move them, Alt to make
-    links. Dropped on a terminal their paths are typed there; dropped on
-    the desktop they are opened.
+    links. Dropped on a terminal their paths are typed there (a name
+    with control characters is not); one file dropped on the desktop is
+    opened (not a program; several dropped there are a cancel). Dropped
+    on the trash they go to the trash.
 
     Opening: a folder is shown; a program runs (in its folder); another
     file opens with the program of /usr/share/zenith/apps whose types
@@ -68,7 +70,7 @@ OPTIONS
     -at X Y  the window's frame wanted at X, Y
     -size W H  the window's inside, W x H pixels
     -o PATH...  open each path with its program and end (the session's
-            desktop drops come here)
+            desktop drops come here); a program is not started this way
     -K      print the built-in keys (the keys file's format) and end
 
 EXIT STATUS
@@ -90,7 +92,9 @@ NOTES
     by a helper (zenith-files -T) so the window never waits for one; other
     pictures show their kind's icon. A folder shows at most 20,000 entries
     (the status line says when there were more). At most 16 KB of paths
-    are dragged at once (copy and paste more). Amiga icons are shown with
+    are dragged at once, 1,024 paths and 64 KB copied or cut (more is
+    refused and said). A name with a line break cannot be dragged, copied
+    or cut (said). Amiga icons are shown with
     Workbench's first eight colours. A folder changed by another program
     is read again within two seconds. On a server without Zenith's
     drawing (the chipset's desktop) it draws with the 16 pens. Emptying
