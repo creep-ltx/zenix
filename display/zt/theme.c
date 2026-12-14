@@ -68,14 +68,37 @@ static int tenths(const char *s)
 }
 static int sc(const struct zt_theme *t, int px) { return (px * t->q + 1) / 2; }
 
-int zt_settings(char *name)
+/* the user's settings, else the system's (docs/man/zenith.txt): every line this kit and the session read */
+static int wordsplit(char *l, char **w, int max)   /* a line's words up to a comment (#RRGGBB is a value) */
+{
+    int c = 0;
+    for (char *p = l; *p && c < max;) {
+        while (*p == ' ' || *p == '\t' || *p == '\r') p++;
+        if (!*p || (*p == '#' && (!c || p[1] == ' ' || p[1] == '\t' || !p[1]))) break;
+        w[c++] = p;
+        if (c == max) {                 /* (the last word takes the rest of the line: a command line) */
+            char *e = p + strlen(p);
+            while (e > p && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r')) e--;
+            *e = 0;
+            break;
+        }
+        while (*p && *p != ' ' && *p != '\t' && *p != '\r') p++;
+        if (*p) *p++ = 0;
+    }
+    return c;
+}
+int zt_prefs_read(struct zt_prefs *p)
 {
     char path[160];
     const char *h = getenv("HOME");
-    int q = 2;
-    strcpy(name, "daylight");
+    memset(p, 0, sizeof *p);
+    strcpy(p->theme, "daylight");
+    p->q = 0;                           /* (automatic: zt_settings chooses by the screen's width) */
+    p->accent = ZT_THEMES;
+    p->shadows = 1;
+    p->drag = 2;
     for (int k = 0; k < 2; k++) {
-        if (k == 0 && !h)
+        if (k == 0 && (!h || strlen(h) > 120))
             continue;
         if (k == 0)
             snprintf(path, sizeof path, "%s/.config/zenith/settings", h);
@@ -86,65 +109,101 @@ int zt_settings(char *name)
         if (!f)
             continue;
         for (char *l = f; l && *l;) {
-            char *nl = strchr(l, '\n'), *w[2] = { 0, 0 };
+            char *nl = strchr(l, '\n'), *w[4] = { 0, 0, 0, 0 };
             if (nl)
                 *nl = 0;
-            int c = 0;
-            for (char *p = l; *p && c < 2;) {
-                while (*p == ' ' || *p == '\t') p++;
-                if (!*p || (*p == '#' && (!c || p[1] == ' ' || p[1] == '\t' || !p[1]))) break;   /* (#RRGGBB is a value) */
-                w[c++] = p;
-                while (*p && *p != ' ' && *p != '\t') p++;
-                if (*p) *p++ = 0;
-            }
-            if (c == 2 && !strcmp(w[0], "theme") && strlen(w[1]) < 24)
-                strcpy(name, w[1]);
-            else if (c == 2 && !strcmp(w[0], "scale"))
-                q = !strcmp(w[1], "2") ? 4 : !strcmp(w[1], "1.5") ? 3 : 2;
+            while (*l == ' ' || *l == '\t')
+                l++;
+            int c = wordsplit(l, w, !strncmp(l, "start", 5) ? 2 : 4);
             l = nl ? nl + 1 : 0;
+            if (c < 2)
+                continue;
+            unsigned v;
+            if (!strcmp(w[0], "theme") && strlen(w[1]) < sizeof p->theme && !strchr(w[1], '/'))
+                strcpy(p->theme, w[1]);
+            else if (!strcmp(w[0], "scale"))
+                p->q = !strcmp(w[1], "2") ? 4 : !strcmp(w[1], "1.5") ? 3 : !strcmp(w[1], "1") ? 2 : 0;
+            else if (!strcmp(w[0], "drag"))
+                p->drag = !strcmp(w[1], "outline") ? 1 : !strcmp(w[1], "whole") ? 0 : 2;
+            else if (!strcmp(w[0], "accent"))
+                p->accent = !hexcol(w[1], &v) ? v & 0xFFFFFFu : ZT_THEMES;
+            else if (!strcmp(w[0], "shadows"))
+                p->shadows = strcmp(w[1], "no") != 0;
+            else if (!strcmp(w[0], "wallpaper")) {
+                p->wallkind = 0;
+                if (!strcmp(w[1], "colour") && c >= 3 && !hexcol(w[2], &v)) {
+                    p->wallkind = 1;
+                    p->wallcol = v & 0xFFFFFFu;
+                } else if (!strcmp(w[1], "picture") && c >= 3 && w[2][0] == '/' && strlen(w[2]) < sizeof p->wallpath) {
+                    p->wallkind = 2;
+                    strcpy(p->wallpath, w[2]);
+                    p->wallfit = c < 4 || !strcmp(w[3], "fill") ? 0 : !strcmp(w[3], "fit") ? 1 :
+                                 !strcmp(w[3], "centre") ? 2 : !strcmp(w[3], "tile") ? 3 : 0;
+                }
+            } else if ((!strcmp(w[0], "font-ui") || !strcmp(w[0], "font-mono")) && c >= 3 && strlen(w[1]) < 24 &&
+                       atoi(w[2]) > 0 && atoi(w[2]) <= 32) {   /* (at 2x still within the server's 64 lines) */
+                int i = w[0][5] == 'm';
+                strcpy(p->font[i].name, w[1]);
+                p->font[i].size = (unsigned char)atoi(w[2]);
+            } else if (!strcmp(w[0], "start") && p->nstart < ZT_NSTART && strlen(w[1]) < sizeof p->start[0])
+                strcpy(p->start[p->nstart++], w[1]);
         }
         free(f);
-        return q;
+        return k;
     }
-    return q;
+    return -ENOENT;
 }
-int zt_settings_set(const char *theme)
+/* D70 stage 12: the scale when the settings leave it to the screen: 1x up to 1440 pixels across, 1.5x up to 2048
+ * (1920 x 1080 looks as 1280 x 720 does), 2x above */
+int zt_autoscale(int w) { return w <= 1440 ? 2 : w <= 2048 ? 3 : 4; }
+int zt_settings(char *name)
 {
-    char path[160], name[24];
+    struct zt_prefs p;
+    zt_prefs_read(&p);
+    strcpy(name, p.theme);
+    return p.q ? p.q : zt_autoscale(dpy_w);
+}
+/* the user's settings file with every line whose first word is one of key[0..nk) replaced by lines[0..nl) (in their
+ * place: where the first such line was, else at the end); the other lines (comments, other settings) kept */
+int zt_settings_lines(const char *const *key, int nk, const char *const *lines, int nl)
+{
+    char path[160];
     const char *h = getenv("HOME");
     if (!h || strlen(h) > 120)
         return -ENOENT;
-    if (!*theme || strlen(theme) >= sizeof name || strchr(theme, '/') || strchr(theme, '\n'))
-        return -EINVAL;                 /* (the reader's own limit: a name of 1-23 bytes) */
-    int q = zt_settings(name);
     snprintf(path, sizeof path, "%s/.config", h);
     sys_mkdir(path);
     snprintf(path, sizeof path, "%s/.config/zenith", h);
     sys_mkdir(path);
     snprintf(path, sizeof path, "%s/.config/zenith/settings", h);
-    /* the user's file with its theme line changed; its other lines (drag, comments) kept */
-    u32 n0 = 0;
+    u32 n0 = 0, add = 64;
+    for (int i = 0; i < nl; i++)
+        add += (u32)strlen(lines[i]) + 1;
     char *old = zslurp(path, 8192, &n0), *b;
     if (!old && zerrno != ENOENT)
         return -zerrno;                 /* (unreadable or too long: left as it is, never rewritten without its lines) */
-    if (!(b = malloc(n0 + 200))) {
+    if (!(b = malloc(n0 + add + 64))) {
         free(old);
         return -ENOMEM;
     }
     u32 n = 0;
     int done = 0;
     if (!old)
-        n = (u32)snprintf(b, 200, "# Zenith's settings (docs/man/zenith.txt)\nscale %s\n",
-                          q == 4 ? "2" : q == 3 ? "1.5" : "1");
+        n = (u32)snprintf(b, 64, "# Zenith's settings (docs/man/zenith.txt)\n");
     for (char *l = old, *e; l && *l; l = e) {
         e = strchr(l, '\n');
         u32 len = e ? (u32)(e - l) : (u32)strlen(l);
         e = e ? e + 1 : l + len;
         const char *w = l;
         while (*w == ' ' || *w == '\t') w++;
-        if (!strncmp(w, "theme", 5) && (w[5] == ' ' || w[5] == '\t')) {
-            if (!done)                  /* (the first theme line changed, later ones dropped: the reader takes the last) */
-                n += (u32)snprintf(b + n, 64, "theme %s\n", theme);
+        int mine = 0;
+        for (int i = 0; i < nk && !mine; i++) {
+            u32 kl = (u32)strlen(key[i]);
+            mine = !strncmp(w, key[i], kl) && (w[kl] == ' ' || w[kl] == '\t');
+        }
+        if (mine) {
+            for (int i = 0; i < nl && !done; i++)
+                n += (u32)sprintf(b + n, "%s\n", lines[i]);
             done = 1;
         } else {
             memcpy(b + n, l, len);
@@ -152,8 +211,8 @@ int zt_settings_set(const char *theme)
             b[n++] = '\n';
         }
     }
-    if (!done)
-        n += (u32)snprintf(b + n, 64, "theme %s\n", theme);
+    for (int i = 0; i < nl && !done; i++)
+        n += (u32)sprintf(b + n, "%s\n", lines[i]);
     free(old);
     char tmp[170];                      /* written beside it and renamed over it: never half a settings file */
     snprintf(tmp, sizeof tmp, "%s.new", path);
@@ -169,6 +228,15 @@ int zt_settings_set(const char *theme)
     if (r < 0)
         sys_unlink(tmp);
     return r < 0 ? r : 0;
+}
+int zt_settings_set(const char *theme)
+{
+    char line[40];
+    if (!*theme || strlen(theme) >= 24 || strchr(theme, '/') || strchr(theme, '\n') || strchr(theme, ' '))
+        return -EINVAL;                 /* (the reader's own limit: a name of 1-23 bytes) */
+    const char *k = "theme", *l = line;
+    snprintf(line, sizeof line, "theme %s", theme);
+    return zt_settings_lines(&k, 1, &l, 1);
 }
 
 /* a PNG's size from its header (no decoding) -> 0, -1 */
@@ -364,6 +432,27 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
         static const unsigned vga[16] = { 0x000000, 0xAA0000, 0x00AA00, 0xAA5500, 0x0000AA, 0xAA00AA, 0x00AAAA, 0xAAAAAA,
                                           0x555555, 0xFF5555, 0x55FF55, 0xFFFF55, 0x5555FF, 0xFF55FF, 0x55FFFF, 0xFFFFFF };
         memcpy(t->term, vga, sizeof vga);
+    }
+    t->acc0 = t->col[ZC_ACCENT];        /* D70 stage 12: the user's accent and fonts over the theme's */
+    {
+        struct zt_prefs p;
+        zt_prefs_read(&p);
+        if (p.accent != ZT_THEMES && p.accent != t->acc0) {
+            unsigned a = p.accent, lum = ((a >> 16 & 255) * 299 + (a >> 8 & 255) * 587 + (a & 255) * 114) / 1000;
+            t->col[ZC_ACCENT] = a;
+            t->col[ZC_ACCENT_TEXT] = lum > 150 ? 0x101418 : 0xFFFFFF;
+        }
+        if (p.font[0].name[0]) {
+            strcpy(t->font[ZF_UI].name, p.font[0].name);
+            t->font[ZF_UI].size = (u8)sc(t, p.font[0].size);
+        }
+        if (p.font[1].name[0]) {
+            strcpy(t->font[ZF_MONO].name, p.font[1].name);
+            t->font[ZF_MONO].size = (u8)sc(t, p.font[1].size);
+            strcpy(t->tfont.name, p.font[1].name);
+            t->tfont.size = (u8)sc(t, p.font[1].size);
+        }
+        t->noshadow = !p.shadows;
     }
     if (t->tcursor == 0xFFFFFFFFu) t->tcursor = t->col[ZC_ACCENT];
     if (t->tselect == 0xFFFFFFFFu) t->tselect = t->col[ZC_SELECT];
@@ -699,6 +788,48 @@ static unsigned *pk_px(const char *name, int *w, int *h)
     }
     return 0;
 }
+/* D70 stage 12: the user's accent in the theme's pictures. A pixel whose colour (its alpha taken out) is within 64 a
+ * gun of the theme's accent keeps its offset from it, moved to the user's accent: the accent's shades (hover, the
+ * pressed one, a highlight) follow, every other colour stays. Only the parts (never the icons or the wallpaper) */
+static unsigned rc_from, rc_to;         /* (rc_from == rc_to: none) */
+static void recolour(unsigned *px, int n)
+{
+    for (int i = 0; i < n; i++) {
+        unsigned v = px[i], a = v >> 24, c[3], o = 0;
+        if (!a)
+            continue;
+        int ok = 1;
+        for (int g = 0; g < 3 && ok; g++) {
+            unsigned q = v >> (16 - 8 * g) & 255;
+            c[g] = (q * 255 + a / 2) / a;   /* (premultiplied: a gun is at most its alpha) */
+            int d = (int)c[g] - (int)(rc_from >> (16 - 8 * g) & 255);
+            ok = d >= -64 && d <= 64;
+            int nv = (int)(rc_to >> (16 - 8 * g) & 255) + d;
+            c[g] = (unsigned)(nv < 0 ? 0 : nv > 255 ? 255 : nv);
+        }
+        if (!ok)
+            continue;
+        for (int g = 0; g < 3; g++)
+            o |= mul8(c[g], a) << (16 - 8 * g);
+        px[i] = a << 24 | o;
+    }
+}
+static int upload_px(int k, int w, int h, const unsigned *px)
+{
+    int r;
+    if (k < ZP_N && rc_from != rc_to) {
+        unsigned *cp = malloc((u32)w * (u32)h * 4);
+        if (cp) {
+            memcpy(cp, px, (u32)w * (u32)h * 4);
+            recolour(cp, w * h);
+            TP(2, r = dpy_image_argb(w, h, cp));
+            free(cp);
+            return r;
+        }
+    }
+    TP(2, r = dpy_image_argb(w, h, px));
+    return r;
+}
 /* part k of the theme (its file at path, NAME in its pack) uploaded: from the pack, the cache, or decoded (and added
  * to the cache being made) */
 static int part_upload(int k, const char *path, const char *name, int *w, int *h)
@@ -706,18 +837,16 @@ static int part_upload(int k, const char *path, const char *name, int *w, int *h
     int r;
     unsigned *px = name && pk_buf ? pk_px(name, w, h) : 0;
     if (px) {
-        TP(2, r = dpy_image_argb(*w, *h, px));
+        r = upload_px(k, *w, *h, px);
         free(px);
         return r;
     }
     const unsigned *c = ztc_find(k, w, h);
-    if (c) {
-        TP(2, r = dpy_image_argb(*w, *h, c));
-        return r;
-    }
+    if (c)
+        return upload_px(k, *w, *h, c);
     if ((r = zt_png_argb(path, &px, w, h)) < 0)
         return r;
-    TP(2, r = dpy_image_argb(*w, *h, px));
+    r = upload_px(k, *w, *h, px);
     ztc_add(k, px, *w, *h);
     free(px);
     return r;
@@ -786,6 +915,8 @@ int zt_theme_publish(struct zt_theme *t)
         dprintf(2, "zenith: theme %s: its frame's numbers are out of range\n", t->name);
         return -EINVAL;
     }
+    rc_from = t->acc0;                  /* (D70 stage 12: the user's accent in the parts) */
+    rc_to = t->col[ZC_ACCENT];
     pk_open(t);
     if (!pk_buf)
         ztc_open(t);
@@ -904,8 +1035,8 @@ int zt_theme_publish(struct zt_theme *t)
     s2.frame[0] = fok ? t->part[ZP_FRAME_I].id : 0;
     s2.frame[1] = fok ? t->part[ZP_FRAME_A].id : 0;
     memcpy(s2.fins, t->part[ZP_FRAME_A].ins, 4);
-    s2.shadow[0] = t->part[ZP_SHADOW_I].id;
-    s2.shadow[1] = t->part[ZP_SHADOW_A].id;
+    s2.shadow[0] = t->noshadow ? 0 : t->part[ZP_SHADOW_I].id;  /* (D70 stage 12: the user's "shadows no") */
+    s2.shadow[1] = t->noshadow ? 0 : t->part[ZP_SHADOW_A].id;
     memcpy(s2.sins, t->part[ZP_SHADOW_A].ins, 4);
     for (int i = 0; i < 4; i++)
         s2.sext[i] = (u8)(t->shadow[i] * m);

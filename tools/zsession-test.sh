@@ -246,8 +246,8 @@ LA=$OUT/zs-serial-all.txt; tr -d '\r' < "$OUT/zs.serial.log" | sed 's/\x1b\[[0-9
 L=$OUT/zs-serial.txt; sed '/zs-a-42/q' "$LA" > "$L"   # (the 32-bit run's part; the 16- and 8-bit runs after it)
 sed -n '/zs-a-42/,/zs-b-42/p' "$LA" > "$OUT/zs-serial-16.txt"; sed -n '/zs-b-42/,$p' "$LA" > "$OUT/zs-serial-8.txt"
 
-grep -aq 'zenith: running, theme daylight, [0-9]* keys, 5 programs, drag outline' "$L"
-check "zenith started on the deep screen: the theme, the keys file, the launcher's 5 programs, outline drags on a 68020" $?
+grep -aq 'zenith: running, theme daylight, [0-9]* keys, 4 programs, drag outline' "$L"
+check "zenith started on the deep screen: the theme, the keys file, the launcher's 4 programs, outline drags on a 68020" $?
 grep -aq 'ztgallery: session [0-9]* themed' "$L"
 check "the session's theme reached its client (DPYS_THEME)" $?
 [ "$(grep -ac 'zenith: window [0-9]* "\(Controls\|Files\|Settings\|Places\)"' "$L")" -ge 4 ]
@@ -297,7 +297,7 @@ grep -aq 'ztgallery: menu Controls 1 2' "$L"
 check "the panel showed the focused program's menus (DPY_MENU) and a pick reached it (EV_MENU: Edit, Paste)" $?
 grep -aq 'zenith: pick zenith 1 -1' "$L" && grep -aq 'zenith: run zenith-term' "$L"
 check "the right button held over a window opened the menus at the panel; let go on Terminal: zenith-term started" $?
-grep -aq 'zenith: launcher open, 5 programs' "$L" && grep -aq 'zenith: run zenith-files' "$L"
+grep -aq 'zenith: launcher open, 4 programs' "$L" && grep -aq 'zenith: run zenith-files' "$L"
 check "Amiga+R opened the launcher; \"files\" and Return started Files from its .app file" $?
 grep -aq 'zenith: pick zenith 5 -1' "$L" && grep -aq 'zenith: leaving' "$L"
 check "Log out ended the session" $?

@@ -58,9 +58,11 @@ static const int ccols[5] = { 0, 2, 4, 8, 16 };
 #define NCF 16
 static char cfonts[NCF][24] = { "auto", "none" };
 static int ncfonts = 2;
-#define NF 128
-static struct { char name[DPY_FONTNAME]; int size; } fonts[NF];  /* 0: the 8 x 8 */
-static int nfonts = 1, fdropped;
+/* the fonts' sizes to choose from (0: the 8 x 8): grown as they are found, every size of every font (D70 stage 12:
+ * a list of 128 dropped the rest with a warning on a machine with many fonts) */
+struct fontent { char name[DPY_FONTNAME]; int size; };
+static struct fontent font0[1], *fonts = font0;
+static int nfonts = 1, fcap = 1;
 #define NT 16
 static char themes[NT][16];
 static int nthemes;
@@ -191,12 +193,20 @@ static int font_find(const char *name, int size)
 }
 static void font_add(const char *name, int size)
 {
-    if (nfonts >= NF)
-        fdropped++;
-    else if (strlen(name) < DPY_FONTNAME && size > 0 && size <= AF_MAXH && font_find(name, size) < 0) {
-        strcpy(fonts[nfonts].name, name);
-        fonts[nfonts++].size = size;
+    if (strlen(name) >= DPY_FONTNAME || size <= 0 || size > AF_MAXH || font_find(name, size) >= 0)
+        return;
+    if (nfonts >= fcap) {               /* (grown by 64 at a time; out of memory: that size is not offered) */
+        struct fontent *n = malloc((u32)(fcap + 64) * sizeof *n);
+        if (!n)
+            return;
+        memcpy(n, fonts, (u32)nfonts * sizeof *n);
+        if (fonts != font0)
+            free(fonts);
+        fonts = n;
+        fcap += 64;
     }
+    strcpy(fonts[nfonts].name, name);
+    fonts[nfonts++].size = size;
 }
 static void fonts_scan(void)
 {
@@ -246,12 +256,10 @@ static void fonts_scan(void)
     }
     if (n > 0)
         dir_free(names, n);
-    if (fdropped)
-        dprintf(2, "screenprefs: %d font sizes past the list's %d are not shown\n", fdropped, NF - 1);
     for (int i = 2; i < nfonts; i++)    /* by name and size (a directory's order is the disk's) */
         for (int j = i; j > 1 && (strcmp(fonts[j - 1].name, fonts[j].name) > 0 ||
                                   (!strcmp(fonts[j - 1].name, fonts[j].name) && fonts[j - 1].size > fonts[j].size)); j--) {
-            typeof(fonts[0]) t = fonts[j];
+            struct fontent t = fonts[j];
             fonts[j] = fonts[j - 1];
             fonts[j - 1] = t;
         }
@@ -1331,7 +1339,8 @@ static int displayd_runs(void)
 {
     struct uproc p;
     for (u32 k = 0; k < 256; k++)
-        if (sys_procinfo(k, &p) == 0 && p.state && p.state != 5 && !strcmp(p.name, "displayd"))
+        if (sys_procinfo(k, &p) == 0 && p.state && p.state != 5 &&
+            (!strcmp(p.name, "displayd") || !strcmp(p.name, "displayd-zenith")))  /* (D70 stage 12: Zenith's too) */
             return 1;
     return 0;
 }
@@ -1719,6 +1728,7 @@ static int words(int which, int argc, char **argv)
 static int command(int savef, int yes, int argc, char **argv)
 {
     const char *c = argv[0];
+
     int which = !strcmp(c, "video") ? R_VIDEO : !strcmp(c, "console") ? R_CMODE : !strcmp(c, "desktop") ? R_DMODE
               : !strcmp(c, "rtg") ? R_RTG : !strcmp(c, "pi") || !strcmp(c, "desktop-card") ? R_PI
               : !strcmp(c, "console-card") ? R_CCARD : !strcmp(c, "console-cell") ? R_CCELL
@@ -1846,6 +1856,10 @@ int main(int argc, char **argv)
     if (!strcmp(me, "deskprefs") && !force)
         force = 2;
     int want_win = force == 2 || (!force && !on_con && displayd_runs());
+    if (i < argc && yes)                /* D70 stage 12: a one-shot change never waits for ever on a display server
+                                         * that is going away (a session logged out under it): after 60 s SIGALRM's
+                                         * own action ends the command (a call still queued is taken back, ipc.c) */
+        sys_alarm(6000);
     if ((want_win || (i < argc && (!strcmp(argv[i], "desktop") || !strcmp(argv[i], "pi") ||
                                    !strcmp(argv[i], "desktop-card") || !strcmp(argv[i], "desktop-scale"))) ||
          listf || quietf) &&
@@ -1856,7 +1870,9 @@ int main(int argc, char **argv)
         return 1;
     }
     text_face = !(want_win && dpy_ok);
-    fonts_scan();
+    if (i >= argc && !listf && !quietf)
+        fonts_scan();                   /* (only the form and the window choose among them; a command, -l and -q
+                                         * name or show the one in effect, which is added by itself) */
     cfonts_scan();
     themes_scan();
     pi_scan();                          /* D65: a card's driver (CON_CARD) */

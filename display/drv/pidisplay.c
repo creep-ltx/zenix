@@ -120,7 +120,8 @@ static int desktop_runs(void)
 {
     struct uproc p;
     for (u32 k = 0; k < 256; k++)
-        if (sys_procinfo(k, &p) == 0 && p.state && p.state != 5 && !strcmp(p.name, "displayd"))
+        if (sys_procinfo(k, &p) == 0 && p.state && p.state != 5 &&
+            (!strcmp(p.name, "displayd") || !strcmp(p.name, "displayd-zenith")))  /* (D70 stage 12: Zenith's too) */
             return 1;
     return 0;
 }

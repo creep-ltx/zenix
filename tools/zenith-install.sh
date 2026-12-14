@@ -57,6 +57,10 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
             echo "rm /bin/zenith-term"; echo "write $b/zenith-term.zx /bin/zenith-term"
             echo "sif /bin/zenith-term mode 0100755"
         fi
+        if [ -f "$b/zenith-settings.zx" ]; then   # D70 stage 12: the settings
+            echo "rm /bin/zenith-settings"; echo "write $b/zenith-settings.zx /bin/zenith-settings"
+            echo "sif /bin/zenith-settings mode 0100755"
+        fi
         echo "mkdir /etc/dlogin.d"; echo "sif /etc/dlogin.d mode 040755"
         echo "sif /etc/dlogin.d uid 0"; echo "sif /etc/dlogin.d gid 0"
         echo "rm /etc/dlogin.d/zenith"; echo "write display/zenith/zenith.dlogin /etc/dlogin.d/zenith"

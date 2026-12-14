@@ -1,0 +1,84 @@
+ZENITH-SETTINGS(1)	Zenix manual
+
+NAME
+    zenith-settings - Zenith's settings
+
+SYNOPSIS
+    zenith-settings [-v] [PANE]
+    zenith-settings -K
+
+DESCRIPTION
+    One window for Zenith's settings: the panes in a list at the left
+    with a search box above them, the chosen pane's settings at the
+    right. A change takes effect at once and is kept; a pane's "Undo
+    this pane's changes" puts back what it had when the window opened.
+    Each setting is written where the system's own tools keep it:
+
+    Appearance   the theme (by its picture), the accent colour, the
+                 wallpaper (the theme's, a colour, or a picture: fill,
+                 fit, centre or tile), the fonts and sizes of the
+                 interface and the terminal, the interface's scale (1x,
+                 1.5x, 2x), soft shadows, how windows move (outline,
+                 whole, or automatic by the processor). Written into
+                 ~/.config/zenith/settings; the session reads it again
+                 and every program draws itself again
+    Display      the graphics card's sizes (screenprefs -l), a new one
+                 set with screenprefs: it asks to be kept, and without
+                 an answer the size before comes back in 15 seconds;
+                 a kept size is saved in /etc/screen by root
+    Keyboard     the keymap and the key repeat (keymap(1); the
+                 machine's: root's), a field to try them
+    Mouse        the speed, the acceleration, the buttons for the left
+                 hand, the double-click time with a place to try it:
+                 mouseprefs' file (~/.config/zdesk/mouse, root's
+                 /etc/zdesk/mouse), in effect at once
+    Date & time  the clock; root sets it, or sets it from a time
+                 server (/etc/sntp, sntp(8))
+    Sound        what the system has, a test sound
+    Network      the machine's name (root: /etc/hostname), the
+                 interfaces up, the name servers
+    Users        the accounts; your password in a terminal (passwd)
+    Startup      the programs the session starts when you log in (the
+                 settings' "start" lines), the system's services
+    About        the processor, its maths, the memory protection, the
+                 memory, the graphics, the theme, Zenix's version
+
+    Typed letters search: the settings of every pane whose names match
+    are shown together, each under its pane's name. PANE (its name, or
+    the start of it: mouse, display) opens the window on that pane.
+
+KEYS
+    Up and Down move (in the list: the pane), Left and Right change the
+    setting (or go into the pane), Tab goes from the search to the list
+    to the settings, Return or Space press (Return in a field: done),
+    Esc goes back (clears the search, keeps the old display size),
+    Ctrl-Up and Ctrl-Down the previous and next pane, Shift-Up and
+    Shift-Down a page, Ctrl-Z Undo, F1 or Help the keys, Ctrl-Q closes.
+    The mouse: a click on a pane, a value, a colour or a theme's
+    picture chooses it. Every key can be changed in
+    ~/.config/zenith-settings/keys; -K prints the defaults.
+
+OPTIONS
+    -v          say on standard output what it does (each setting)
+    -K          the built-in keys
+
+EXIT STATUS
+    0 closed; 1 no display server or no window; 2 wrong arguments or
+    no such pane.
+
+FILES
+    ~/.config/zenith/settings   theme, accent, wallpaper, font-ui,
+                                font-mono, scale, shadows, drag, start
+                                (zenith(1))
+    ~/.config/zenith-settings/keys
+    /etc/keymap, /etc/screen, /etc/zdesk/mouse, /etc/sntp,
+    /etc/hostname               the system's, root's
+
+NOTES
+    Zenix keeps the clock in UTC: there are no time zones yet, and no
+    sound settings. The keyboard, the clock and the machine's name are
+    root's. The display's sizes are those a card's Zenix driver lists;
+    a pretend card or a card without a driver lists none.
+
+SEE ALSO
+    zenith(1), keymap(1), screenprefs(1), mouseprefs(1), sntp(8)

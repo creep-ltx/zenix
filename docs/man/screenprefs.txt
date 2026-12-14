@@ -171,6 +171,14 @@ NOTES
     /etc/zdesk/screen and ~/.config/zdesk/screen) still count while the
     new file has no such line; screenprefs says it read them, and its
     first Save moves them over.
+    The desktop's settings work with either display server (displayd,
+    or Zenith's displayd-zenith).
+    A command with -y gives up after 60 seconds when the display server
+    does not answer (a session that logged out under it): SIGALRM ends
+    it.
+    The form and the window offer every size of every Amiga and TrueType
+    font installed; a command, -l and -q do not read the fonts at all
+    (they name the one they set or show).
     The chipset's console is 80 columns in every mode; a card's has the
     columns its size and cell give (at most 128 x 100). Super-hires is
     AGA's only here; the 31 kHz modes (DblPAL, Multiscan) are not offered

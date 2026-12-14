@@ -4,6 +4,7 @@
  * (the package's /etc/dlogin.d/zenith). Refuses to start on a server without Zenith's drawing (the classic desktop,
  * zdesk, runs there). */
 #include "zenith.h"
+#include "../mousefile.h"
 
 struct zw zws[NZW];
 int cur_ws = 1, focus_id, panel_id, desk_id, panel_h, verbose;
@@ -421,6 +422,49 @@ static void settings_read(void)         /* "drag auto|outline|whole" in ~/.confi
     drag_mode = mode == 1 || ((mode < 0 || mode == 2) && !zt_cpu_fast()) ? DRAG_OUTLINE : 0;
 }
 
+/* ---- D70 stage 12 (docs/d70-zenith.md 28.3): the settings read again on SIGHUP (zenith-settings sends it, as
+ * screenprefs sends zdesk its), the mouse file applied at the start, the user's own programs started ---- */
+static volatile int hup;
+static void on_hup(int sig) { (void)sig; hup = 1; }
+static void settings_again(void)
+{
+    hup = 0;
+    settings_read();                    /* the drag */
+    char cur[24];
+    zt_settings(cur);
+    u32 t0 = sys_hrtime();
+    publish(cur);                       /* the theme, the scale, the accent, the fonts, the shadows: every program
+                                         * reads them again at DPYS_THEME (and the session's wallpaper with it) */
+    if (verbose)
+        dprintf(1, "zenith: settings read again, theme %s published in %u ms\n", cur, (u32)(sys_hrtime() - t0) / 709u);
+}
+static struct dpymouse mouse0;
+static int mouse0_ok, scale0 = -1;     /* (the desktop's scale as the session found it, DPY_SCALE's answer) */
+static void mouse_start(void)           /* (zdesk's rule: the user's file, else the system's; given back at the end) */
+{
+    char path[ZPATH_MAX], ptr[MF_NAME];
+    struct dpymouse m;
+    mouse0_ok = dpy_call(DPY_MOUSE, (u32)&mouse0, DPYMO_GET, 0, 0) == 0;
+    if (!mouse0_ok)
+        return;
+    m = mouse0;
+    if (!(sys_getuid() && dpy_mousepath("mouse", path, 1) && dpy_mousefile(path, &m, ptr, "zenith") == 0))
+        dpy_mousefile(dpy_mousepath("mouse", path, 0), &m, ptr, "zenith");
+    int r = dpy_call(DPY_MOUSE, (u32)&m, DPYMO_SET, 0, 0);
+    if (r < 0)
+        dprintf(2, "zenith: %s: %s\n", path, zstrerror(r) ? zstrerror(r) : "refused");
+}
+static void start_programs(void)
+{
+    struct zt_prefs p;
+    zt_prefs_read(&p);
+    for (int i = 0; i < p.nstart; i++) {
+        if (verbose)
+            dprintf(1, "zenith: start %s\n", p.start[i]);
+        run(p.start[i]);
+    }
+}
+
 /* ---- leaving ---- */
 void logout(void) { quit = 1; }
 static void end_session(void)
@@ -429,6 +473,10 @@ static void end_session(void)
     for (int i = 0; i < NZW; i++)       /* every program on the desktop is asked to end */
         if (zws[i].id && !own_win(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
             sys_killsig(zws[i].pid, SIGTERM);
+    if (mouse0_ok)                      /* (the mouse as the session found it) */
+        dpy_call(DPY_MOUSE, (u32)&mouse0, DPYMO_SET, 0, 0);
+    if (scale0 > 0 && (scale0 & 0xFF) != 2)     /* (and the desktop's scale) */
+        dpy_scaleset((scale0 & DPYSCF_AUTO) ? DPYSC_AUTO : scale0 & 0xFF);
     zt_end();                           /* (the frames back to the classic ones, the connection closed) */
     for (int t = 0; t < 20; t++) {      /* a moment for them, then the end */
         reap();
@@ -470,6 +518,18 @@ int main(int argc, char **argv)
     }
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
+    signal(SIGHUP, on_hup);
+    /* D70 stage 12 (docs/d70-zenith.md 28.0): Zenith draws at the card's own size and scales itself (libzt's scale,
+     * automatic from the size: crisp text at 1.5x); the classic desktop's whole-picture scale (D66: desktop-scale,
+     * auto doubles 1600 x 1200 into 800 x 600) would double every pixel of it, so the session asks for 1x and puts
+     * the scale back at its end, as zdesk puts back its mode */
+    scale0 = dpy_scaleset(0);
+    if (scale0 > 0 && (scale0 & 0xFF) != 2 && dpy_scaleset(2) >= 0 && dpy_caps(&zt_caps) == 0 && zt_caps.w) {
+        dpy_w = (unsigned short)zt_caps.w;
+        dpy_h = (unsigned short)zt_caps.h;
+        if (verbose)
+            dprintf(1, "zenith: the desktop's scale %d/2 set to 1x: %dx%d\n", scale0 & 0xFF, dpy_w, dpy_h);
+    }
     /* the keys: the user's ~/.config/zenith/keys, else zdesk's (the user's ~/.config/zdesk/keys, then
      * /etc/zdesk/keys: a user's habits carry over); the launcher on Amiga+R when no line names it */
     char path[ZPATH_MAX];
@@ -503,15 +563,20 @@ int main(int argc, char **argv)
         dprintf(1, "zenith: connected in %u ms, theme published in %u ms, the kit's theme in %u ms\n",
                 (t1 - t0) / 709u, (t2 - t1) / 709u, (sys_hrtime() - t2) / 709u);
     apps_load();
+    mouse_start();
     desk_open();
     panel_open();
     grabs_set(0);
+    start_programs();
     dprintf(1, "zenith: running, theme %s, %d keys, %d programs, drag %s, started in %u ms\n", zt_th.name, nkeys,
             napps, drag_mode ? "outline" : "whole", (u32)(sys_hrtime() - t0) / 709u);
     while (!quit) {
-        int s = zt_step(50);
+        int s = zt_step(desk_busy() ? 2 : 50);
         if (s <= 0)
             break;                      /* the server is gone */
+        if (hup)
+            settings_again();
+        desk_step();
         launch_poll();
         panel_tick();
         reap();

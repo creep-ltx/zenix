@@ -4,7 +4,7 @@ NAME
     dpytest - test the display server
 
 SYNOPSIS
-    dpytest [-fb WxHxB] [-f FILE]
+    dpytest [-fb WxHxB | -pi WxH[xMB]] [-f FILE]
 
 DESCRIPTION
     A test client of displayd and libdisplay (DESIGN D38 steps 3-4), run
@@ -97,6 +97,11 @@ DESCRIPTION
     the record when it ends (a server running already ignores it). With
     memory protection on (zenixboot MMU=ON) dpytest may not write the
     table and is ended.
+
+    -pi WxH[xMB] (root's; DESIGN D63, run by tools/rtg-test.sh pi and
+    tools/zsettings-test.sh): a pretend Raspberry Pi whose HDMI is W x H,
+    with MB of picture memory (4 when not given; D70 stage 12: a big
+    HDMI's own size); "-pi off" clears it.
 
 NOTES
     The times are those of the machine it runs on; in an emulator they are

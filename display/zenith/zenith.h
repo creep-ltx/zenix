@@ -67,3 +67,5 @@ void desk_open(void);
 void desk_drop(int handle);             /* D70 stage 9: files dropped on the desktop: opened (zenith-files -o) */
 void desk_theme(void);                  /* the new theme's wallpaper (its picture made again) */
 void desk_draw(int x, int y, int w, int h);
+int desk_busy(void);                    /* D70 stage 12: the user's wallpaper picture is being decoded */
+void desk_step(void);                   /* its next rows (each pass of the session's loop) */

@@ -76,6 +76,8 @@ struct zt_theme {
      * font when the theme names none */
     unsigned term[16], tcursor, tselect;
     struct { char name[24]; unsigned char size; } tfont;
+    unsigned acc0;                      /* D70 stage 12: the theme's own accent (col's may be the user's) */
+    unsigned char noshadow;             /* the user's "shadows no" */
 };
 /* the theme NAME (0: the user's setting, else "daylight") at the scale q, from ~/.config/zenith/themes/NAME/ or
  * /usr/share/themes/NAME/: its settings and its parts' sizes (no ids yet) -> 0, -errno (t holds the built-in
@@ -103,6 +105,27 @@ int zt_font_held(int id);               /* the kit holds this font of the table 
  * into name (24 bytes) -> the scale in halves */
 int zt_settings(char *name);
 int zt_settings_set(const char *theme);         /* the user's theme from now on (written into the settings) */
+/* D70 stage 12 (docs/d70-zenith.md 28.3): every setting of the file, as the kit and the session read it */
+#define ZT_THEMES 0xFFFFFFFFu           /* accent: the theme's own */
+#define ZT_NSTART 8
+struct zt_prefs {
+    char theme[24];
+    int q;                              /* the scale in halves (2 1x, 3 1.5x, 4 2x); 0 automatic (zt_autoscale) */
+    int drag;                           /* 2 auto, 1 outline, 0 whole */
+    unsigned accent;                    /* 0x00RRGGBB, or ZT_THEMES */
+    int shadows;                        /* 1 the theme's soft shadows, 0 none */
+    int wallkind;                       /* 0 the theme's wallpaper, 1 a colour, 2 a picture */
+    unsigned wallcol;
+    char wallpath[128];
+    int wallfit;                        /* 0 fill, 1 fit, 2 centre, 3 tile */
+    struct { char name[24]; unsigned char size; } font[2];     /* ui, mono ("": the theme's); size in lines at 1x */
+    int nstart;
+    char start[ZT_NSTART][96];          /* programs the session starts (command lines, through /bin/sh -c) */
+};
+int zt_prefs_read(struct zt_prefs *p);  /* -> 0 the user's file, 1 the system's, -ENOENT none (the defaults) */
+int zt_autoscale(int w);                /* the automatic scale in halves for a screen w pixels across */
+/* the user's file: every line whose first word is one of key[0..nk) replaced by lines[0..nl), the others kept */
+int zt_settings_lines(const char *const *key, int nk, const char *const *lines, int nl);
 
 /* ---- widgets ---- */
 enum {                                  /* zt_w.kind */

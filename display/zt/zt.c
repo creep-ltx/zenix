@@ -1402,6 +1402,8 @@ int zt_step(int ticks)
     KP(3, f = dpy_flush());
     if (f < 0)
         dprintf(2, "zt: the server refused a drawing order: %s\n", zstrerror(f) ? zstrerror(f) : "?");
+    if (r == -EINTR)                    /* (a signal woke the wait: the program's own business, the server is there) */
+        r = 0;
     return r < 0 ? r : running > 1 ? 0 : 1;
 }
 void zt_quit(void) { running = 2; }

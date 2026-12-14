@@ -39,8 +39,8 @@
  * B bytes (2: R5G6B5, 3: R8G8B8, 4: A8R8G8B8) in fast RAM, its record written into the boot's hardware table as
  * zenixboot RTG writes one, so the display server it starts draws there (it allocates the card itself, so the card
  * lives as long as it draws, and clears the record when it ends).
- * -pi WxH (root, before the connection; DESIGN D63, docs/d63-pistorm-gfx.md 11): a pretend Raspberry Pi whose HDMI is
- * W x H: its record (HWFB_TEST | HWFB_PI) written so that the display server it starts, when /etc/screen has a pi line,
+ * -pi WxH[xMB] (root, before the connection; DESIGN D63, docs/d63-pistorm-gfx.md 11): a pretend Raspberry Pi whose
+ * HDMI is W x H (and MB of picture memory, 4 when not given; D70 stage 12): its record (HWFB_TEST | HWFB_PI) written so that the display server it starts, when /etc/screen has a pi line,
  * makes the HVS's window and the picture memory in fast RAM and draws there; the record stays for the next desktop
  * (-pi off clears it, with no display server running). With it:
  *   reg                the pretend HVS's list register (SCALER_DISPLIST1): "dpytest: reg 0xN"
@@ -133,15 +133,21 @@ static int fb_make(const char *spec)
 static int pi_make(const char *spec)
 {
     char *e;
-    u32 w = (u32)strtol(spec, &e, 10), h = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0;
+    u32 w = (u32)strtol(spec, &e, 10), h = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0, mb = 4;
+    if (*e == 'x') {                    /* (D70 stage 12: WxHxMB, its picture memory: a big HDMI's own size at 32 bits) */
+        mb = (u32)strtol(e + 1, &e, 10);
+        if (mb < 4 || mb > 64)
+            mb = 0;
+    }
     struct hwinfo *hw = (struct hwinfo *)HWINFO_ADDR;
     if (!strcmp(spec, "off") && sys_getuid() == 0 && hw->magic == HWINFO_MAGIC) {
         if (hw->fb.flags & HWFB_PI)
             hw->fb.magic = 0;           /* the pretend Pi gone (no display server may be running) */
         sys_exit(0);
     }
-    if (*e || w < 320 || w > 2048 || h < 256 || h > 2048) {
-        dprintf(2, "dpytest: -pi %s: WxH, 320-2048 x 256-2048 (the pretend HDMI)\n", spec);
+    if (*e || !mb || w < 320 || w > 2048 || h < 256 || h > 2048) {
+        dprintf(2, "dpytest: -pi %s: WxH[xMB], 320-2048 x 256-2048 (the pretend HDMI), 4-64 MB of picture memory\n",
+                spec);
         return -1;
     }
     if (sys_getuid() != 0 || hw->magic != HWINFO_MAGIC) {
@@ -163,7 +169,7 @@ static int pi_make(const char *spec)
     fbrec->height = (u16)h;
     fbrec->bpp = 0;
     fbrec->format = 0;
-    fbrec->dl_rtg = (4u << 20) + 4096;  /* the pretend vc4-mem: 4 MB and the 4 KB left free (D65: the consoles' plane
+    fbrec->dl_rtg = (mb << 20) + 4096;  /* the pretend vc4-mem: 4 MB and the 4 KB left free (D65: the consoles' plane
                                          * and the desktop's picture both; the kernel's driver makes it, gfxcard) */
     fbrec->dl_chip = 0;
     fbrec->flags = HWFB_TEST | HWFB_PI;
@@ -669,7 +675,7 @@ static void command(char *line)
     say("dpytest: %s %s %d\n", w[0], w[1], r);
 }
 
-static const char USAGE[] = "usage: dpytest [-fb WxHxB | -pi WxH] [-f FILE]\n";
+static const char USAGE[] = "usage: dpytest [-fb WxHxB | -pi WxH[xMB]] [-f FILE]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);

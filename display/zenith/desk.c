@@ -5,8 +5,139 @@
  * the theme's picture repeated; else the desktop colour. The theme's art (wallpaper-art) is put over the bottom of
  * that once here, at the theme's change, and uploaded opaque: the server only copies it, repeated across. */
 #include "zenith.h"
+#include "../imgload.h"
 
 static int grad_id, tile_id, tile_w, tile_h, gh, art_id, art_w, art_h;
+/* D70 stage 12 (docs/d70-zenith.md 28.3): the user's wallpaper (zenith-settings): a colour, or a picture decoded by
+ * the picture decoders (/lib/img, as zenith-view) while the session runs on, shown as tiles of at most 64 rows; the
+ * theme's wallpaper (or the colour) until it has come. Fill: as large as covers the screen, the middle of it; fit:
+ * all of it on the desktop's colour; centre: its own size in the middle; tile: repeated */
+static struct zt_prefs wp;              /* the settings the wallpaper was made for */
+static struct imgload wl;               /* the picture's decoder (pid -1: none running) */
+static int wl_run, wl_hdr, wl_head, pic_x, pic_y, pic_w, pic_h, pic_rows;
+static unsigned *prow;
+static int pic_setup(void);
+static void pic_head(struct imgload *l)    /* (the rows' size: the tile's buffer before the first row comes) */
+{
+    wl_head = 1;
+    if (!wl_hdr && !pic_w && l->w > 0 && l->h > 0)
+        pic_setup();
+}
+#define PTILES 40                       /* tiles of 64 rows: 2,560 rows at most */
+static int ptile[PTILES];
+                                        /* prow: the tile being filled (pic_w x 64) */
+static void pic_free(void)
+{
+    if (wl_run)
+        imgl_stop(&wl);
+    wl_run = wl_hdr = 0;
+    for (int i = 0; i < PTILES; i++)
+        if (ptile[i] > 0)
+            dpy_image_free(ptile[i]);
+    memset(ptile, 0, sizeof ptile);
+    free(prow);
+    prow = 0;
+    pic_w = pic_h = pic_rows = 0;
+}
+static void pic_row(struct imgload *l, int y, const unsigned char *argb)
+{
+    (void)l;
+    if (!prow || y < 0 || y >= pic_h || y / 64 >= PTILES)
+        return;
+    unsigned *o = prow + (u32)(y % 64) * (u32)pic_w;
+    for (int x = 0; x < pic_w; x++, argb += 4)      /* (A R G B bytes, premultiplied: as the server's longs) */
+        o[x] = (u32)argb[0] << 24 | (u32)argb[1] << 16 | (u32)argb[2] << 8 | argb[3];
+    pic_rows = y + 1;
+    if (y % 64 == 63 || y == pic_h - 1) {           /* a tile complete: to the server, and onto the desktop */
+        int th = y % 64 + 1, id = dpy_image_argb(pic_w, th, prow);
+        ptile[y / 64] = id > 0 ? id : 0;
+        if (wp.wallfit == 3) {
+            if (y == pic_h - 1)         /* (tiled: shown once, whole: each tile is many orders) */
+                desk_draw(0, 0, dpy_w, dpy_h);
+        } else
+            desk_draw(pic_x, pic_y + y / 64 * 64, pic_w, th);
+    }
+}
+/* the picture asked of the decoder: fill and fit need its size first (its header: a first, short start) */
+static void pic_start(void)
+{
+    pic_free();
+    if (wp.wallkind != 2 || dpy_w <= 0 || dpy_h <= 0)
+        return;
+    int r;
+    wl.row = pic_row;
+    wl.head = pic_head;
+    wl_head = 0;
+    if (wp.wallfit == 0 || wp.wallfit == 1) {
+        r = imgl_start(&wl, wp.wallpath, IMGL_FIT, 4096, 4096, 0, 0, 0, 0);    /* (only its header is read) */
+        wl_hdr = 1;
+    } else
+        r = imgl_start(&wl, wp.wallpath, IMGL_FIT, wp.wallfit == 2 ? dpy_w : 1024,
+                       wp.wallfit == 2 ? dpy_h : 1024, 0, 0, 0, 0);
+    if (r < 0) {
+        dprintf(2, "zenith: the wallpaper %s: %s\n", wp.wallpath, wl.why[0] ? wl.why : zstrerror(r) ? zstrerror(r) : "?");
+        return;
+    }
+    wl_run = 1;
+}
+static int pic_setup(void)
+{
+    pic_w = wl.w;
+    pic_h = wl.h > PTILES * 64 ? PTILES * 64 : wl.h;
+    pic_x = wp.wallfit == 3 ? 0 : (dpy_w - pic_w) / 2;
+    pic_y = wp.wallfit == 3 ? 0 : (dpy_h - pic_h) / 2;
+    if (!(prow = calloc((u32)pic_w * 64, 4))) {
+        dprintf(2, "zenith: the wallpaper %s: %s\n", wp.wallpath, zwhy("out of memory"));
+        pic_w = pic_h = 0;
+        return -ENOMEM;
+    }
+    return 0;
+}
+int desk_busy(void) { return wl_run; }
+void desk_step(void)
+{
+    if (!wl_run)
+        return;
+    if (wl_hdr) {                       /* the header's sizes: then the decode at the size it is shown */
+        if (imgl_step(&wl) == 0 && !wl_head)
+            return;
+        int aw = wl.aw, ah = wl.ah;
+        imgl_stop(&wl);
+        wl_run = wl_hdr = 0;
+        if (aw <= 0 || ah <= 0) {
+            dprintf(2, "zenith: the wallpaper %s: %s\n", wp.wallpath, wl.why[0] ? wl.why : "not a picture");
+            return;
+        }
+        int r;
+        if (wp.wallfit == 0) {          /* fill: scaled to cover, the middle part */
+            u32 sw = (u32)dpy_w, sh = (u32)ah * (u32)dpy_w / (u32)aw;
+            if (sh < (u32)dpy_h) {
+                sh = (u32)dpy_h;
+                sw = (u32)aw * (u32)dpy_h / (u32)ah;
+            }
+            if (sw > 4096) sw = 4096;
+            if (sh > 4096) sh = 4096;
+            r = imgl_start(&wl, wp.wallpath, IMGL_EXACT, (int)sw, (int)sh, ((int)sw - dpy_w) / 2,
+                           ((int)sh - dpy_h) / 2, dpy_w, dpy_h);
+        } else
+            r = imgl_start(&wl, wp.wallpath, IMGL_FIT, dpy_w, dpy_h, 0, 0, 0, 0);
+        if (r < 0)
+            return;
+        wl_run = 1;
+        return;
+    }
+    int r = imgl_step(&wl);
+    if (r != 0) {
+        if (r < 0)
+            dprintf(2, "zenith: the wallpaper %s: %s\n", wp.wallpath, wl.why);
+        imgl_stop(&wl);
+        wl_run = 0;
+        free(prow);
+        prow = 0;
+        if (verbose)
+            dprintf(1, "zenith: wallpaper %s: %d x %d shown\n", wp.wallpath, pic_w, pic_rows);
+    }
+}
 static unsigned *gcol;                  /* the gradient's rows (the art's background) */
 
 static void wall_free(void)
@@ -92,6 +223,15 @@ static void art_make(void)
 }
 void desk_theme(void)
 {
+    struct zt_prefs np;
+    zt_prefs_read(&np);
+    if (np.wallkind != 2 || wp.wallkind != 2 || strcmp(np.wallpath, wp.wallpath) || np.wallfit != wp.wallfit ||
+        !pic_w || pic_rows < pic_h)     /* (the same picture already shown: kept) */
+        pic_free();
+    int again = np.wallkind == 2 && !pic_w && !wl_run;
+    wp = np;
+    if (again)
+        pic_start();
     wall_free();
     if (zt_th.wallkind == 1) {
         int H = dpy_h > 1 ? dpy_h : 2;
@@ -122,6 +262,31 @@ void desk_draw(int x, int y, int w, int h)     /* the part x, y, w, h (an expose
     int ay = art_id ? dpy_h - art_h : dpy_h, by1 = y1 < ay ? y1 : ay;     /* (the art's rows: only the art) */
     if (x0 >= x1 || y0 >= y1)
         return;
+    if (wp.wallkind == 1 || (wp.wallkind == 2 && pic_w && (wp.wallfit != 3 || pic_rows >= pic_h))) {
+                                        /* D70 stage 12: the user's colour, and the picture's tiles over it (the
+                                         * theme's wallpaper until a picture's first rows have come) */
+        dpy_clip(desk_id, x0, y0, x1 - x0, y1 - y0);
+        unsigned bgc = wp.wallkind == 1 ? wp.wallcol : zt_th.col[ZC_DESKTOP];
+        int cover = wp.wallkind == 2 && pic_w && pic_rows >= pic_h && pic_x <= x0 && pic_y <= y0 &&
+                    pic_x + pic_w >= x1 && pic_y + pic_h >= y1 && wp.wallfit != 3;
+        if (!cover)
+            zt_fill(desk_id, x0, y0, x1 - x0, y1 - y0, bgc);
+        for (int t = 0; wp.wallkind == 2 && t < PTILES; t++) {
+            if (ptile[t] <= 0)
+                continue;
+            int th = t * 64 + 64 > pic_h ? pic_h - t * 64 : 64;
+            if (wp.wallfit == 3) {      /* tile: the picture repeated across the screen */
+                for (int ty = t * 64; ty < y1; ty += pic_h)
+                    for (int tx = 0; tx < x1; tx += pic_w)
+                        if (ty + th > y0 && tx + pic_w > x0)
+                            dpy_rimage(desk_id, ptile[t], 0, 0, pic_w, th, tx, ty, 255);
+            } else
+                dpy_rimage(desk_id, ptile[t], 0, 0, pic_w, th, pic_x, pic_y + t * 64, 255);
+        }
+        dpy_clip(desk_id, 0, 0, 0, 0);
+        dpy_flush();
+        return;
+    }
     if (y0 < by1) {
         dpy_clip(desk_id, x0, y0, x1 - x0, by1 - y0);
         if (grad_id)

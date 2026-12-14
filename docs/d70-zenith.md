@@ -16,6 +16,8 @@ Stage 10 (the viewer `zenith-view`, the picture library's decoders as programs, 
 `d70-stage10` (section 26).
 Stage 11 (the terminal `zenith-term`, the clipboard, a theme switch's hold, the JPEG decoder's assembler) on branch
 `d70-stage11` (section 27).
+Stage 12 (text drawn from ready runs, the settings `zenith-settings`, a loadable keymap, sharp on the PiStorm's HDMI)
+on branch `d70-stage12` (section 28).
 
 ## 1. In plain words
 
@@ -2202,6 +2204,29 @@ The partner's words: "fast, modern, and beautiful". Stage 12 is `zenith-settings
 Zenith program (27.5 left it the terminal's main cost). The main session added the keyboard (2026-12-14): the keymap
 was the kernel's Swedish one, fixed; a hard-coded keymap is a real gap for everyone else, so it is loadable now.
 
+### 28.0 Sharp on the PiStorm's HDMI (the partner's hardware findings, first)
+
+The partner ran Zenith on the PiStorm A1200 (vc4.card, an HDMI monitor of 1600 x 1200). Two faults, one cause each:
+
+- **Smudged text and icons:** the desktop ran at a size other than the HDMI's own, and the HVS stretched it by a
+  factor that was not whole (its kernel is nearest-neighbour, hvslist.c: at 1.8 or 2.4 some pixels come out wide,
+  some narrow). displayd-zenith now takes the **output's own size** (the driver's `UCMF_NATIVE` mode, its deepest
+  bits) when no `desktop-card` line is saved, if the deep screen leaves fast RAM to spare (4 bytes a pixel and 3 MB;
+  1600 x 1200 x 32: 7.7 MB in fast RAM, the picture in the Pi's own memory); else, or refused, the driver's default as
+  before. The Display pane marks the HDMI's own size "sharpest", whole halves and thirds of it "sharp" (offered on the
+  Pi, where any size is the driver's: 800 x 600 at 2x is crisp), any other "stretched".
+- **Pixel-doubled text and pointer at 1600 x 1200:** the classic desktop's whole-picture scale (D66, `desktop-scale
+  auto`: the largest whole scale leaving 640 x 400) made the screen 800 x 600 and the server doubled every pixel.
+  Zenith scales itself (4.7): the session now sets the server's scale to 1x at its start (`DPY_SCALE`) and puts it back
+  at its end, as zdesk puts back its mode; libzt's scale is **automatic** from the screen's width when the settings say
+  `scale auto` or nothing: 1x up to 1440 pixels across, 1.5x up to 2048 (1600 x 1200 and 1920 x 1080), 2x above; the
+  user's `scale 1|1.5|2` wins. Classic programs on the Zenith desktop are then drawn 1:1 (small on a big screen:
+  `WF_DOUBLE`, a per-window doubling, stays a later item, 4.7).
+
+The plain displayd is unchanged (both fixes are the Zenith build's and the session's). Verified on pretend hardware
+only (28.5): a pretend card of 1600 x 1200 with `desktop-scale` auto, and the VideoCore driver on a pretend Pi at
+1600 x 1200, 1920 x 1080 and 1280 x 720; the partner's machine is the real test.
+
 ### 28.2 The protocol (claimed and frozen first)
 
 In docs/claims.md and docs/frozen-interfaces.md (D70 stage 12) before any code used them:
@@ -2226,5 +2251,167 @@ In docs/claims.md and docs/frozen-interfaces.md (D70 stage 12) before any code u
 | 1 | Can they grow? | `struct ukeymap` has a size (first 284) and flags: a later field (dead keys, more raw keys) goes at its end with a new flag; an older kernel refuses an unknown flag (-EINVAL), so a newer `keymap` sees it. The files are `setting value` lines: new words at the end. |
 | 2 | Hostile callers? | `KMAP_SET` is root's only; the struct is checked for size, flags and ranges and copied whole into the kernel (no pointer kept); a byte of a layer is any Latin-1 byte, as the built-in tables' (0x80-0x9F is dropped at the key, D28 10). A broken keymap file is refused by `/bin/keymap` with the line, and the keymap stays. |
 | 3 | Memory without an MMU? | One kernel copy (264 bytes of bss), the same table the built-in one is: no allocation. |
-| 4 | Older and newer parts meeting? | An older kernel answers op 17 -EINVAL: `keymap` says "this kernel has no loadable keymap", the built-in one stays. An older init ignores `/etc/keymap` (the built-in keymap, as before). An older session ignores SIGHUP's meaning... (its default action ends it): `zenith-settings` sends SIGHUP only to a session that says it reads settings on it (the process named `zenith` of this branch on; the package ships both together). |
+| 4 | Older and newer parts meeting? | An older kernel answers op 17 -EINVAL: `keymap` says "this kernel has no loadable keymap", the built-in one stays. An older init ignores `/etc/keymap` (the built-in keymap, as before). An older session would end on SIGHUP (its default action): `zenith-settings` and the session ship in the one package zenith, so they are always of one version. |
 | 5 | One system? | The keymap's tables are the kernel's own layout and meaning (kernel/kbd.c); the settings file is the one the session already reads; SIGHUP is zdesk's existing way to say "your settings changed". |
+
+### 28.1 Speed first: text for every Zenith program (displayd-zenith only)
+
+**Measured first** (`ZT_PART=speed tools/zterm-test.sh`, with `UDIAG=-DZT_PROFILE` the server's profile; FS-UAE's
+A1200, a 68EC020 at 14 MHz, cycle exact, 8 MB; **an emulator's figures**): 2,000 lines of 84 characters through `cat`
+took 105.7 s in Go Mono 14 and 105.6 s in Topaz 8. Of the server's time, `O_RTEXT` was 36.5 M E-clock ticks (Go Mono) and
+44.8 M (Topaz), the scroll's `O_COPY` 7.4 M and 4.9 M, the push 18.2 M and 11.1 M. A micro-benchmark on the same
+machine (scratch, not kept) gave the costs that decide everything there: an unrolled long fill 4 cycles a pixel, a long
+copy 11, a byte through a 16-entry table 24, a long read 15 a loop: **reading memory is what costs**.
+
+- **A glyph's ready runs** (font.c `sp_get`, deep.c `dp_spans`, `dp_spanrun`): each Latin-1 glyph of a table font (and
+  the 8 x 8 Topaz) is turned once into its rows' stretches of ink: "row, x + 64, length" and a byte a pixel (the
+  coverage times 4: the offset of its colour among the run's 16 mixes). A run of text fills its box once (as before)
+  and writes only the ink: no nibble unpacked, no empty pixel visited, a bitmap font's runs plain fills (68k asm: 14
+  instructions a run, 2 a pixel); a smooth glyph's ink through the table (3 instructions a pixel). The rule that keeps
+  it **the old way's to the pixel**: a pixel is written straight where no glyph drawn before it can have ink (right of
+  the previous glyph's ink, left of its own advance); elsewhere it looks first, as the old `dp_cov` did everywhere (the
+  background: the mix; else blended over the ink there). A glyph whose ink reaches past a whole neighbour, a code point
+  past 255, a missing glyph, bold bitmap text: the old way for that run. Text without a background (labels over
+  pictures) goes the same way, every pixel blended. The first try, a whole cell a glyph through the table (no fill),
+  was *slower* (Go Mono 123 s): every pixel read a byte and a table long.
+- **The glyphs looked up once a run** (their runs, ink columns and advance in the font's tables, no call a glyph):
+  the lookups had become the largest part (10.8 M of Topaz's 21 M).
+- `dp_mask` (the old way's bitmap fallback): four pixels of a mask nibble from a table of the two colours.
+- **The scroll's copy** in the deep bitmap with the unrolled long copy (libz's memmove compares its end every long):
+  7.4 M -> 5.1 M ticks.
+- **zenith-term's showings count the server's time:** the cost of a showing was the terminal's own (a few ticks), so a
+  slow server was asked to draw every 4 ticks and drew most of the time; while much output comes (over 512 bytes a
+  pass) a round trip before a showing now waits for the last one, and the gap (a quarter of the time drawing, at most
+  60 ticks) follows what the server really spent. A typed key's echo keeps the short gap.
+
+| 2,000 lines through `cat` (emulator) | before | after |
+|---|---|---|
+| zenith-term, Go Mono 14 | 105.7 s | 74.1 s |
+| zenith-term, Topaz 8 | 105.6 s | 68.5 s |
+| a glyph's `O_RTEXT` time, Go Mono 14 | 262 ticks | about 135 |
+| a glyph's `O_RTEXT` time, Topaz 8 | 322 ticks | about 78 |
+
+What is left of the 74 s is the push (the card's copy of every changed pixel, ~19 M ticks) and the parser, pty and
+cat (~20 s); a scroll moves the whole window on the card, and without a blitter of the card's in the server that is a
+copy of every pixel. **displayd and displayd-nortg are byte for byte main's** (`cmp`): every change is in deep.c or under
+`#ifdef ZENITH`, so the classic desktop is exactly as fast as before.
+
+### 28.3 The session and the kit
+
+- **Settings live:** zenith reads `~/.config/zenith/settings` again on `SIGHUP` and publishes the theme again; every
+  program reads it at `DPYS_THEME`. libzt's `zt_prefs_read` is the one reader of the file (theme, scale, drag, accent,
+  wallpaper, font-ui, font-mono, shadows, start), `zt_settings_lines` the one writer (the named lines replaced, the
+  rest kept, written beside and renamed).
+- **The accent:** the colour roles take it (accent-text black or white by its lightness), and the publisher recolours
+  the theme's *parts* (never icons or wallpaper): a pixel within 64 a gun of the theme's own accent keeps its offset
+  from it, moved to the new one, so hover and pressed shades follow.
+- **Shadows off:** the frames' style without the shadow pictures. **Fonts:** font-ui and font-mono replace the theme's
+  (sizes at 1x, 1-32 lines).
+- **The wallpaper:** a colour, or a picture through the decoder programs (imgload) while the session runs on: fill
+  (a first start reads the picture's size, then the decoder makes it exactly the size that covers the screen and gives
+  its middle), fit, centre or tile; tiles of 64 rows uploaded as they come; the theme's wallpaper until the first rows.
+- **The mouse file** (zdesk's rule: the user's, else the system's) applied at the start, given back at the end;
+  **start lines** run after the desktop is up.
+- **Found on the way:** a signal woke `zt_step`'s wait with -EINTR and the kit took it for the server's end: the
+  session left on its first SIGHUP. `zt_step` now takes -EINTR as no event (every Zenith program had it).
+
+### 28.4 zenith-settings (display/settings/settings.c, /bin/zenith-settings, docs/man/zenith-settings.txt)
+
+One window: a sidebar (a search box, then the panes with their icons), the pane's heading, its rows at the right, a
+status line. The rows are the program's own drawing in the theme's parts (segmented choices, spin values, sliders,
+swatches, check boxes, fields, buttons; the theme cards drawn from each theme's colours), scrolled when the pane is
+taller than the window (640 x 256: 616 x 172). Every change takes effect at once and is kept; "Undo this pane's
+changes" puts back the Appearance and Mouse panes as they were when the window opened (D70 11.4 had planned AmigaOS's
+Test/Use/Save/Cancel; the partner asked for modern: live changes, an undo, and the display's revert). One engine each:
+screenprefs for the card's sizes (`-l`, `-y desktop-card`, root's `-s`), `/bin/keymap` for the keyboard, mouseprefs'
+file through mousefile.c and cfgfile, the session's settings file through libzt. Typed letters search the panes'
+names, words and rows: the matching rows of every pane together, each under its pane's name, usable there. Keys from
+`~/.config/zenith-settings/keys` (`-K`). The launcher's Mouse and Screen entries became one "Settings".
+
+screenprefs (found on the partner's PiStorm): a one-shot command (`-y desktop-scale 1`, `desktop-card`) read every font's
+contents file and warned "80 font sizes past the list's 127 are not shown" on a machine with many fonts; only the form
+and the window read the fonts now, and their list grows (every size of every font). Two `screenprefs -y` run through
+sudo from terminal windows stayed blocked for ever after the session logged out (a call to a display server going
+away is not taken back while it is being served): a command with -y now ends by SIGALRM's own action after 60 s. And screenprefs (and pidisplay) looked for a process called `displayd` to know the desktop runs: under Zenith's
+`displayd-zenith` every desktop setting said "the desktop is not on the card"; both names count now (found by the
+settings' Display test on the emulated Picasso II).
+
+### 28.5 Tests
+
+`tools/zsettings-test.sh` (FS-UAE, in check.sh's list; `tools/zsettings-check.py`):
+- the A1200 with a pretend card of 800 x 600 x 32: the theme by its cards (Heritage, Undercity), the accent (blue: 400
+  pixels of it before, its swatch; 3,281 after: buttons, rings, the frames), the wallpaper's colour (the desktop's
+  pixels), each in the settings file and each read again by the session (SIGHUP) and the program's own theme; the
+  keymap German through `/bin/keymap -s` (`/etc/keymap`, `CON_KEYMAP`'s answer) and the key where a Swedish keyboard
+  has y typed z into the pane's field; the mouse's speed in `/etc/zdesk/mouse`; the search; a wallpaper picture
+  filling the screen (the session's decoders); screenshots in three themes and at 640 x 256;
+- the emulated Picasso II+: the Display pane's next size left unanswered (the size before back by itself after 15 s),
+  then kept (root: `/etc/screen`'s desktop-card line);
+- a pretend card of 1600 x 1200 with `desktop-scale` auto: the session's 1x and the kit's automatic 1.5x;
+- the VideoCore driver on a pretend Pi (CARDTEST kernel; `dpytest -pi WxHxMB` grown by the picture memory's size) at
+  1600 x 1200, 1920 x 1080 and 1280 x 720: the HDMI's own size taken by default, marked the sharpest.
+tools/keycodes.py (the desktop tests' typed text) read kernel/kbd.c's tables and lost its Swedish one when they became
+files: it reads `/usr/share/keymaps/NAME.keymap` now (the same codes, compared). Before merging: zsettings-test,
+zterm-test, zview-test, zfiles-test, zt-test, zsession-test, zenith-test, show-test, screenprefs-test, dpy-test,
+dpy-mmu-test, rtg-test, card-test, zdesk-test, ttf-test, dlogin-test, zine-guest-test, kbd-test and the host tests
+(zup-host-test, zpkg-test, img-host-test, term-test, themes-host-test, deep-host-test ...) pass; zfiles-test's place of
+a second window (411 as asked, or 408 when the server placed it before the session was up: timing) takes either.
+`tools/deep-host-test.sh` grew `dp_spans` and `dp_spanrun` against a model (straight and looked-at pixels, clipping,
+solid runs); the pixel models of zenith-test and zterm-test check the text end to end.
+
+### 28.6 Sizes and memory (68k, measured)
+
+- **displayd-zenith** 153,872 -> 161,060 bytes (+7.2 KB: the runs' making and drawing, the 8 x 8 as a table font, the
+  nibble table, the output's own size). Memory: a font's runs as its glyphs are drawn (Go Mono 14's Latin-1: about 8
+  KB; at most 48 KB a font), 2 KB for the 8 x 8's bitmap; 4 KB + 4 KB of scratch for making runs. **displayd and
+  displayd-nortg byte for byte main's.**
+- **zenith-settings** 90,668 bytes (new; its code at -Os, libzt, libdisplay, cfgfile, mousefile, imgload for a
+  picture's kind). **keymap** 16,372 (new, base package `sysutils`). **zenith** 87,828 -> 99,176 (+11.3 KB: the
+  wallpaper picture through imgload, the mouse file, SIGHUP, start lines, the scale); zenith-term +1.9 KB, zenith-files
+  and zenith-view +1.5 KB (libzt's settings reader and writer, the accent). **init** +152, **screenprefs** +156,
+  **dpytest** +88. **The kernel** 245,312 -> 245,476 bytes (the US table left for a file; the loaded table 264 bytes of
+  bss), 284 bytes left on the RAM floppy.
+- A wallpaper picture costs the session its tiles in the server (4 bytes a pixel of the screen: 1.9 MB at 800 x 600)
+  while it is shown.
+
+### 28.7 The review
+
+An independent reviewer read the changes (the kernel's op, keymap, the server's runs against the old path, the asm, the
+terminal's timing, libzt, the session, the settings program) and checked: the classic displayd's sections byte-identical
+to main's, the asm's registers and counts, the keymap op's checks, the search's row moves. Its findings, all fixed:
+- **a use-after-free:** a run looked up glyphs and kept pointers into the font's pool of runs; a new glyph later in the
+  same run could move the pool, and zmalloc's free writes its links into the old block: garbage runs drawn unclipped.
+  Offsets are kept during the lookup, pointers made after it;
+- text without a background drew a glyph whose every pixel is full coverage ("solid") in the last opaque run's colour
+  (the mix table copied, its entry 15 not set);
+- a glyph's ink more than 127 pixels right of its pen wrapped in a signed byte (a crafted font): such a glyph is drawn
+  the old way;
+- the wallpaper's first rows were lost (the rows that came with the header in the same read, before the tile's buffer
+  was made): the buffer is made in the header's callback;
+- the Display pane never updated which size is in effect: after keeping one, the first could not be chosen again and
+  a revert went to the wrong size;
+- smaller: a picture path with spaces or over 100 bytes (refused now), indented `start` lines, font sizes the server
+  cannot load at 2x (1-32 now), the theme's wallpaper not shown while a picture loads, a tiled picture drawn again for
+  every tile, a key's echo waiting for the output's gap (the round trip only while over 512 bytes a pass come),
+  "Asking the time servers" never drawn before sntp's wait, a static assert for the keymap table's layout.
+Kept: the settings program waits for screenprefs, keymap and sntp (each short; sntp up to its 10 s); the session's
+`reap` may collect a wallpaper decoder imgload then signals (its pid reused only after 32,000 starts).
+
+### 28.8 What is left
+
+- **Real hardware:** the PiStorm fixes (28.0) are for the partner's machine to confirm (pretend Pi and pretend card
+  only here); nothing of this stage ran on a real 68030 or a real Zorro card. The text figures are an emulator's.
+- **Speed:** a scroll still pushes the whole window (a card's own blitter, or a copy within the card's memory where
+  reading it is cheap as on the Pi, would save that); the parser's share (~20 s of 74) is untouched.
+- **At 1.5x and 2x** the window frames and their gadgets stay 1x (21.3: the frame's numbers are the theme's pixels)
+  and the 16-pixel icons are 1x up to 1.5x: crisp but small on a 1600 x 1200 screen.
+- **Not built:** time zones (Zenix keeps UTC), sound settings (none exist), editing the network's interfaces (shown,
+  edited in /etc/network/interfaces), adding users (useradd), a picture chooser for the wallpaper (a path is typed),
+  `WF_DOUBLE` for classic programs on a big screen (they are drawn 1:1 under Zenith now), the keymaps' dead keys,
+  AmigaOS's gb and d keymaps checked against ours.
+- **The partner's verdict** on the look (the screenshots) and on live changes with an undo instead of Test/Use/Save/
+  Cancel.
+
+Stage 12: 2026-12-14, verified (FS-UAE: zsettings-test's files, pixels and the kernel's answers; zterm-test, zenith-test
+and the other desktop tests' pixel models; PC: deep-host-test's runs against a model); emulator timings labelled;
+nothing on real hardware.

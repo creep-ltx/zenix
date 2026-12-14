@@ -77,6 +77,7 @@ static const struct keymap keymaps[] = {
 /* The keymap in effect: the built-in Swedish one at boot (the Amiga this began on), then whatever /bin/keymap loads from
  * /etc/keymap (DESIGN D70 stage 12, docs/d70-zenith.md 28.2: CON_KEYMAP, kernel/keymapproto.h). The tables are
  * copied in whole: a program's later change of its buffer changes nothing here. */
+_Static_assert(sizeof(struct keymap) == 264 && UKEYMAP_FIRST == 20 + 264, "struct keymap is ukeymap's map and caps");
 static const struct keymap *kmap = &keymaps[0];
 static struct keymap kloaded;
 static char kname[8] = "sv";

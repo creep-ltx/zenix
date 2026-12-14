@@ -1179,13 +1179,37 @@ static int drv_set(unsigned w, unsigned h, unsigned bits)
         u.data = (u32)m;
         u.len = sizeof m;
         int n = card_call(CARD_MODES, &u, 0);
-        for (int i = 0; i < n; i++)
+#ifdef ZENITH
+        unsigned nw = 0, nh = 0, nbits = 0;
+#endif
+        for (int i = 0; i < n; i++) {
             if (m[i].flags & UCMF_DESK) {
                 w = m[i].w, h = m[i].h, bits = 8;
 #ifdef ZENITH
                 bits = m[i].bits & UCMB_32 ? 32 : m[i].bits & UCMB_16 ? 16 : 8;   /* D70 stage 7: the deepest */
 #endif
             }
+#ifdef ZENITH
+            if (m[i].flags & UCMF_NATIVE) {
+                nw = m[i].w, nh = m[i].h;
+                nbits = m[i].bits & UCMB_32 ? 32 : m[i].bits & UCMB_16 ? 16 : 8;
+            }
+#endif
+        }
+#ifdef ZENITH
+        /* D70 stage 12 (docs/d70-zenith.md 28.0): the output's own size first (the PiStorm's HDMI): any other is
+         * stretched by the HVS at a factor that is seldom whole, and smooth text and icons look smudged. Only when the
+         * deep screen leaves fast RAM to spare (4 bytes a pixel and 3 MB); else, or refused, the driver's default */
+        u32 mi[4];
+        if (nw && nbits >= 15 && (nw != w || nh != h || nbits != bits) && sys_meminfo(mi) == 0 &&
+            mi[1] / 4 > nw * nh + (768u << 10)) {
+            int r = drv_set(nw, nh, nbits);
+            if (r >= 0)
+                return r;
+            dprintf(1, "displayd: the output's own size %ux%u: %s; the driver's default\n", nw, nh,
+                    zstrerror(r) ? zstrerror(r) : "refused");
+        }
+#endif
         if (!w)
             return -ENODEV;
     }

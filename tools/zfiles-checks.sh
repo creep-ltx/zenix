@@ -3,8 +3,8 @@
 # run's, $L3 the chipset's, ls_of PATH lists a folder of the image, check NAME STATUS)
 has() { grep -aq "$2" "$1"; }
 has "$L1" 'zenith-files: window [0-9]* at 11,70 inside 380x300, view at 0,32, grid 4x3 cells of 88x64, status' &&
-    has "$L1" 'zenith-files: window [0-9]* at 408,70 inside 380x300, view at 0,32, grid 4x3 cells of 88x64, status'
-check "two windows side by side, laid out as the script's clicks expect (no places at 380 pixels: a 4 x 3 grid)" $?
+    has "$L1" 'zenith-files: window [0-9]* at 4\(08\|11\),70 inside 380x300, view at 0,32, grid 4x3 cells of 88x64, status'
+check "two windows side by side, laid out as the script's clicks expect (no places at 380 pixels: a 4 x 3 grid; b at 411 as asked, or 408 placed before the session was up)" $?
 has "$L1" 'zenith-files: folder /root/zf/a, 6 entries' && has "$L1" 'zenith-files: thumbnail sunset.png'
 check "folder a read (Tool.info paired with Tool), the PNG's thumbnail made by the helper" $?
 A=$(ls_of /root/zf/a) Bl=$(ls_of /root/zf/b) D=$(ls_of /root/zf/a/Docs)

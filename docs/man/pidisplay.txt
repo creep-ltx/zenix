@@ -64,6 +64,8 @@ FILES
                    picture on the Pi (screenprefs(1) sets it)
 
 NOTES
+    The desktop counts as running with either display server (displayd,
+    or Zenith's displayd-zenith).
     Without the kernel's card driver (the left mouse button held at
     boot) the text consoles stay on the Amiga's chipset. The desktop keeps
     its 16 pens at every depth: 8 bits is the lightest, 16 and 32 look

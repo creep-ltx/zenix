@@ -45,6 +45,13 @@ DESCRIPTION
     programs), which every Zenith program finds by name. On an 8-bit card
     the screen is shown in a palette made of the theme's own colours.
 
+    Settings: zenith-settings(1) changes the theme, the accent, the
+    wallpaper, the fonts, the scale and more while the session runs: it
+    writes the settings file and sends the session SIGHUP, which reads
+    it again and every program draws itself again. A wallpaper picture
+    is decoded while the session goes on (the theme's wallpaper shows
+    until it has come).
+
     Log out (the Zenith menu, the keys file's logout, SIGINT or SIGTERM)
     asks every program on the desktop to end; then the login screen comes
     back, or the console is text again.
@@ -63,10 +70,20 @@ KEYS
 
 FILES
     ~/.config/zenith/settings, else /etc/zenith
-                "setting value" lines: theme NAME (the Theme menu writes
-                it), scale 1|1.5|2 (libzt), drag auto|outline|whole
-                (auto: outline on a 68020 or 68030, whole on a 68040,
-                68060 or Emu68)
+                "setting value" lines (zenith-settings(1) writes them):
+                theme NAME (the Theme menu writes it too), scale
+                1|1.5|2 (libzt), drag auto|outline|whole (auto: outline
+                on a 68020 or 68030, whole on a 68040, 68060 or Emu68),
+                accent #RRGGBB (the theme's accent replaced, its
+                pictures recoloured), wallpaper theme | colour #RRGGBB
+                | picture PATH fill|fit|centre|tile, font-ui NAME SIZE
+                and font-mono NAME SIZE (the theme's fonts replaced),
+                shadows yes|no, start COMMAND (a program started at
+                the session's start, through /bin/sh -c; at most 8).
+                SIGHUP: the file read again and applied at once
+    ~/.config/zdesk/mouse, else /etc/zdesk/mouse
+                the mouse (mouseprefs' file), applied at the start and
+                given back at the end, as zdesk does
     /usr/share/themes/NAME/  the themes (Daylight, Heritage, Undercity;
                 a user's own in ~/.config/zenith/themes/NAME/ first; at
                 most 8 in the Theme menu); their icons in icons/16,
@@ -95,4 +112,5 @@ NOTES
     runs on less, slowly.
 
 SEE ALSO
-    zdesk(1), dlogin(8), displayd(8), zenith-term(1), term(1), files(1)
+    zenith-settings(1), zdesk(1), dlogin(8), displayd(8), zenith-term(1),
+    term(1), files(1)
