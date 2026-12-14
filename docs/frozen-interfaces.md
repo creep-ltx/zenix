@@ -795,6 +795,16 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `/usr/share/zenith/apps/NAME.app` (`name`, `exec`, `icon` lines), the theme file's `size NAME W H [W2 H2]` lines,
   the settings' `drag auto|outline|whole`; `~/.cache/zenith/NAME.1x|2x` is a cache, never frozen (any other version
   makes it again).
+- **D70 stage 8 (a theme's 8-bit palette, branch d70-stage8, 2026-12-14; docs/d70-zenith.md 24):** `DPY_WM_PAL8` 49,
+  answered only by a server whose `DPY_CAPS` says `DPYCAP_SHARED` (elsewhere an error, as every unknown request):
+  window manager only, a[0] a table of a[1] longs in the manager's memory, a[1] 0-`DPY_PAL8MAX` 112 (0: the server's
+  own 8-bit palette again), a[2] the limit 0-255 -> 0, -EPERM (not the manager), -EINVAL (a count past 112, a limit
+  past 255, a long with bits other than 0x00FFFFFF and `PAL8_START` 0x01000000), -EFAULT. Each long a colour
+  0x00RRGGBB, `PAL8_START` where a ramp (colours in order) begins, the first always; the table is copied, kept on every
+  depth, and used whenever the deep screen is shown on an 8-bit card: the 16 pens exactly, then a colour within the
+  limit of a ramp dithered between two neighbouring colours of that ramp, any other in a cube of the server's own;
+  the manager's end gives the server's own palette back. The card's palette layout and the dither's exact rule are
+  the server's (docs/d70-zenith.md 24.3), not frozen: only that the pens and the table's colours are shown exactly.
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,

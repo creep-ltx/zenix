@@ -256,6 +256,19 @@ struct dpycaps {
 #define DPY_WM_BYE      46  /* the window manager leaves the role (dlogin before the user's session starts its own) */
 #define DPY_WM_MOUSE    47  /* a[0] the mouse's acceleration: THRESHOLD | MULTIPLIER << 8 (the kernel's CON_MOUSE: in a
                              * frame, the counts beyond THRESHOLD count MULTIPLIER times; 0x100 none) */
+                            /* (48: DPY_DND, kept for D70 stage 9) */
+#define DPY_WM_PAL8     49  /* (D70 stage 8) window manager only, a server with DPYCAP_SHARED: a[0] a[1] longs (the
+                             * manager's memory), a[1] their count (0-DPY_PAL8MAX; 0: the server's own 8-bit palette
+                             * again), a[2] the limit (0-255, in steps of a gun) -> 0: on an 8-bit card the deep screen
+                             * is shown in the 16 pens, these colours and a small cube of the server's own from now on.
+                             * Each long 0x00RRGGBB, with PAL8_START where a ramp (a run of colours in order) begins
+                             * (the first always does); a colour within the limit of a ramp is dithered between two
+                             * neighbouring colours of that ramp, any other colour in the cube. Kept on every depth
+                             * for a later 8-bit picture. -EPERM (not the manager), -EINVAL (a count past
+                             * DPY_PAL8MAX, a limit past 255, other bits set), -EFAULT. The manager's end: the server's
+                             * own palette again */
+#define DPY_PAL8MAX     112
+#define PAL8_START      0x01000000
 
 /* DPY_WIN_SET's what */
 #define WS_TITLE        1   /* a[2] the title (the client's memory, at most DPY_TITLE - 1 bytes) */
