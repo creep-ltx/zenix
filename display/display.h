@@ -60,6 +60,10 @@ int dpy_image_name(int id, const char *name);   /* the manager's: DPY_IMAGE_NAME
 int dpy_image_find(const char *name);   /* DPY_IMAGE_FIND -> the id, -errno */
 int dpy_style2(const struct dpystyle2 *s);      /* the manager's: DPY_WM_STYLE2 (0: DPY_WM_STYLE's frames) */
 int dpy_pointer2(int id, int hx, int hy);       /* the manager's: DPY_POINTER2 (id 0: the classic pointer) */
+/* D70 stage 11 (DPY_CLIP; elsewhere an error): the session's clipboard. set: n bytes of type ("text": CLIP_TEXT) ->
+ * its serial, -errno; get: at most room bytes into buf, the whole length in *len -> the bytes written, -errno */
+int dpy_clip_set(const char *type, const void *data, unsigned n);
+int dpy_clip_get(char *type16, void *buf, unsigned room, unsigned *len);
 int dpy_palette(unsigned short *pal, int n);    /* -> the screen's depth */
 int dpy_mode(int mode);                  /* DPYM_HIRES, DPYM_LACE (DPYM_ASK: only asked) -> the mode now, -errno;
                                          * every client gets EV_SCREEN and dpy_w, dpy_h follow (D38 "Screen modes") */

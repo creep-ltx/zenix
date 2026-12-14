@@ -2106,6 +2106,57 @@ static int dnd_req(struct umsg *m, int cl, u32 *a)
     }
     return -EINVAL;
 }
+/* D70 stage 11: the clipboard (DPY_CLIP), one for every client: a type and at most DPY_CLIPMAX bytes in fast RAM */
+static struct { u8 *data; u32 len, serial; char type[16]; } clip;
+static int clip_req(struct umsg *m, u32 *a)
+{
+    struct dpyclip *u = (struct dpyclip *)a[1];
+    if ((a[1] & 1) || peer(m, a[0] == CLIP_GET ? PEER_WR : PEER_RD, a[1], DPYCLIP_FIRST) < 0)
+        return -EFAULT;
+    if (a[0] == CLIP_SET) {
+        struct dpyclip d;
+        memcpy(&d, u, DPYCLIP_FIRST);
+        int tl = 0;
+        while (tl < 16 && d.type[tl])
+            tl++;
+        if (d.size < DPYCLIP_FIRST || !tl || tl == 16)
+            return -EINVAL;
+        for (int i = 0; i < tl; i++)
+            if (d.type[i] < 0x21 || d.type[i] > 0x7E)
+                return -EINVAL;
+        if (d.len > DPY_CLIPMAX)
+            return -E2BIG;
+        if (d.len && peer(m, PEER_RD, d.data, d.len) < 0)
+            return -EFAULT;
+        u8 *nd = malloc(d.len ? d.len : 1);
+        if (!nd)
+            return -ENOMEM;             /* (the old one kept) */
+        if (d.len)
+            memcpy(nd, (const void *)d.data, d.len);
+        free(clip.data);
+        clip.data = nd;
+        clip.len = d.len;
+        memset(clip.type, 0, sizeof clip.type);
+        memcpy(clip.type, d.type, (u32)tl);
+        if (!++clip.serial)
+            clip.serial = 1;
+        return (int)clip.serial;
+    }
+    if (a[0] == CLIP_GET) {
+        if (!clip.serial)
+            return -ENOENT;
+        u32 room = u->len < clip.len ? u->len : clip.len, to = u->data;
+        if (room && peer(m, PEER_WR, to, room) < 0)
+            return -EFAULT;
+        memcpy(u->type, clip.type, sizeof clip.type);
+        u->len = clip.len;
+        u->serial = clip.serial;
+        if (room)
+            memcpy((void *)to, clip.data, room);
+        return (int)room;
+    }
+    return -EINVAL;
+}
 #endif
 static void pointer(const struct ugevent *e)
 {
@@ -2938,6 +2989,8 @@ static int req(struct umsg *m)
     }
     case DPY_DND:                       /* D70 stage 9: drag and drop */
         return dnd_req(m, cl, a);
+    case DPY_CLIP:                      /* D70 stage 11: the clipboard */
+        return clip_req(m, a);
     case DPY_WM_PAL8: {                 /* D70 stage 8: a theme's 8-bit palette (its ramps) */
         static dpx tab[DPY_PAL8MAX];
         if (cl != wm_cl)

@@ -313,6 +313,32 @@ static int namecall(int type, int id, const char *name)
 }
 int dpy_image_name(int id, const char *name) { return namecall(DPY_IMAGE_NAME, id, name); }
 int dpy_image_find(const char *name) { return namecall(DPY_IMAGE_FIND, 0, name); }
+int dpy_clip_set(const char *type, const void *data, unsigned n)
+{
+    struct dpyclip c;
+    memset(&c, 0, sizeof c);
+    c.size = sizeof c;
+    strncpy(c.type, type, sizeof c.type - 1);
+    c.data = (unsigned)data;
+    c.len = n;
+    return dpy_call(DPY_CLIP, CLIP_SET, (unsigned)&c, 0, 0);
+}
+int dpy_clip_get(char *type16, void *buf, unsigned room, unsigned *len)
+{
+    struct dpyclip c;
+    memset(&c, 0, sizeof c);
+    c.size = sizeof c;
+    c.data = (unsigned)buf;
+    c.len = room;
+    int r = dpy_call(DPY_CLIP, CLIP_GET, (unsigned)&c, 0, 0);
+    if (r >= 0) {
+        if (type16)
+            memcpy(type16, c.type, 16);
+        if (len)
+            *len = c.len;
+    }
+    return r;
+}
 int dpy_style2(const struct dpystyle2 *s) { return dpy_call(DPY_WM_STYLE2, (u32)s, 0, 0, 0); }
 int dpy_pointer2(int id, int hx, int hy) { return dpy_call(DPY_POINTER2, (u32)id, (u32)(hx << 8 | hy), 0, 0); }
 int dpy_palette(unsigned short *pal, int n) { return dpy_call(DPY_PALETTE, (u32)pal, (u32)n, 0, 0); }
