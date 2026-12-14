@@ -1682,10 +1682,17 @@ static int font_switch(const char *name, int size)
 /* ---- input from the kernel's ring ---- */
 static struct dpykey grabs[DPY_MAXGRAB];
 static int ngrabs;
+#ifdef ZENITH
+static int dnd_key(const struct ugevent *e);
+#endif
 static void key(const struct ugevent *e)
 {
     if (scr_key(canon(e)))              /* D55: Left Amiga+N, and every key while a screen is in front */
         return;
+#ifdef ZENITH
+    if (dnd_key(e))                     /* D70 stage 9: Esc cancels a drag */
+        return;
+#endif
     int up = e->code & 0x80, code = e->code & 0x7F;
     if (wm_cl >= 0)
         for (int i = 0; i < ngrabs; i++)
@@ -1836,6 +1843,237 @@ static void hover(u16 now)
 #endif
 #ifdef ZENITH
 void hover_again(void) { hover(btns); }
+/* ---- D70 stage 9 (docs/d70-zenith.md 25.2): drag and drop. A client starts a drag from its window's left press
+ * (DND_START); its data is copied here, its picture drawn with the pointer; the window under the pointer with WF_DROP
+ * hears DROP_OVER (once a pass) and DROP_LEAVE; at the release over one it gets DROP_DROP and may read the data
+ * (DND_GET); the source hears DROP_END. Esc, the right button, DND_CANCEL or the source's end cancel it ---- */
+static struct {
+    u8 on, moved, cl;                   /* a drag under way; moved since the last pass; the source's client */
+    signed char dropcl;                 /* the client of the window the last drag was dropped on (-1 none) */
+    u16 handle, src_id, flags, count;   /* the last drag's handle, the window it began in */
+    int over_s, over_id;                /* the WF_DROP window it is over now (-1 none) */
+    u16 qual;                           /* the qualifiers of the last pointer record */
+    char type[DND_TYPE];
+    u8 *data;                           /* the last drag's data (kept for DND_GET until the next drag) */
+    u32 len;
+    u8 valid;                           /* its source is still there */
+} dnd = { .over_s = -1, .dropcl = -1 };
+static u32 *dndpic;                     /* the pointer with the drag's picture under it (DP_PTRMAX squared; only
+                                         * while a drag is under way) */
+static u32 dnd_over(u32 s, u32 d, u32 k)    /* premultiplied s at opacity k over d */
+{
+    u32 o = 0, sa = ((s >> 24) * k + 127) / 255;
+    for (int sh = 0; sh < 32; sh += 8) {
+        u32 sc = ((s >> sh & 255) * k + 127) / 255, dc = d >> sh & 255;
+        u32 v = sc + (dc * (255 - sa) + 127) / 255;
+        o |= (v > 255 ? 255 : v) << sh;
+    }
+    return o;
+}
+static void dnd_blit(const struct bm *b, int x0, int y0, u32 k)
+{
+    for (int y = 0; y < b->h; y++)
+        for (int x = 0; x < b->w; x++) {
+            int X = x0 + x, Y = y0 + y;
+            if (X >= 0 && Y >= 0 && X < DP_PTRMAX && Y < DP_PTRMAX)
+                dndpic[Y * DP_PTRMAX + X] = dnd_over(((const u32 *)(b->p + (u32)y * b->stride))[x],
+                                                     dndpic[Y * DP_PTRMAX + X], k);
+        }
+}
+/* the drag's picture under the theme's pointer (only with DPY_POINTER2's picture: its hot spot stays) */
+static void dnd_picture(const struct bm *b, int dx, int dy, int many)
+{
+    if (!p2on || !b || (!dndpic && !(dndpic = malloc(DP_PTRMAX * DP_PTRMAX * 4)))) {
+        mouse_image();
+        return;
+    }
+    memset(dndpic, 0, DP_PTRMAX * DP_PTRMAX * 4);
+    int x = p2hx + dx, y = p2hy + dy;
+    if (many)
+        dnd_blit(b, x + 4, y + 4, 150);
+    dnd_blit(b, x, y, 215);
+    struct bm pb;
+    memset(&pb, 0, sizeof pb);
+    pb.p = (u8 *)p2buf;
+    pb.w = (u16)p2w;
+    pb.h = (u16)p2h;
+    pb.stride = (u32)p2w * 4;
+    dnd_blit(&pb, 0, 0, 255);
+    fb_pointer_argb(dndpic, DP_PTRMAX, DP_PTRMAX);
+    fb_pointer(ptx - PHX, pty - PHY);
+}
+static void dnd_ev(int cl, int id, int code, int x, int y, int w, int h)
+{
+    struct dpyev v;
+    memset(&v, 0, sizeof v);
+    v.type = EV_DROP;
+    v.code = (u8)code;
+    v.qual = dnd.qual;
+    v.win = (u16)id;
+    v.arg = dnd.handle;
+    v.x = (s16)x;
+    v.y = (s16)y;
+    v.w = (u16)w;
+    v.h = (u16)h;
+    ev_to(cl, &v);
+}
+/* the WF_DROP window under the pointer (its inside), -1 none */
+static int dnd_target(void)
+{
+    int part, s = win_at(ptx, pty, &part);
+    return s >= 0 && !part && (wins[s].flags & WF_DROP) && (wins[s].state & WST_SHOWN) ? s : -1;
+}
+static void dnd_follow(void)            /* (once a pass, and at the end) */
+{
+    if (dnd.over_s >= 0 && wins[dnd.over_s].id != dnd.over_id)
+        dnd.over_s = -1;                /* (closed meanwhile) */
+    int s = dnd_target();
+    if (dnd.over_s >= 0 && dnd.over_s != s)
+        dnd_ev(wins[dnd.over_s].cl, wins[dnd.over_s].id, DROP_LEAVE, 0, 0, 0, 0);
+    dnd.over_s = s;
+    dnd.over_id = s >= 0 ? wins[s].id : 0;
+    if (s >= 0) {
+        struct rect in;
+        win_inside(&wins[s], &in);
+        dnd_ev(wins[s].cl, wins[s].id, DROP_OVER, ptx - in.x0, pty - in.y0, 0, 0);
+    }
+}
+/* the drag ends: dropped on the window under the pointer when drop, else cancelled */
+static void dnd_end(int drop)
+{
+    if (!dnd.on)
+        return;
+    dnd.moved = 0;
+    int s = drop ? dnd_target() : -1;
+    if (dnd.over_s >= 0 && wins[dnd.over_s].id == dnd.over_id && dnd.over_s != s)
+        dnd_ev(wins[dnd.over_s].cl, wins[dnd.over_s].id, DROP_LEAVE, 0, 0, 0, 0);
+    dnd.over_s = -1;
+    dnd.on = 0;
+    dnd.dropcl = -1;
+    if (s >= 0) {
+        struct rect in;
+        win_inside(&wins[s], &in);
+        dnd.dropcl = (signed char)wins[s].cl;
+        dnd_ev(wins[s].cl, wins[s].id, DROP_DROP, ptx - in.x0, pty - in.y0, 0, 0);
+    }
+    if (cls[dnd.cl].used)
+        dnd_ev(dnd.cl, dnd.src_id, DROP_END, 0, 0, s >= 0 ? wins[s].id : 0, s >= 0);
+    mouse_image();                      /* (the theme's pointer again) */
+    free(dndpic);
+    dndpic = 0;
+    hover(btns);
+}
+/* a pointer record while a drag is under way */
+static void dnd_pointer(u16 old, u16 now, int moved)
+{
+    if (moved)
+        dnd.moved = 1;
+    if ((now & GQ_RBUTTON) && !(old & GQ_RBUTTON))
+        dnd_end(0);
+    else if (!(now & GQ_LBUTTON))
+        dnd_end(1);
+}
+static int dnd_key(const struct ugevent *e)
+{
+    dnd.qual = e->qual;
+    if (!dnd.on || (e->code & 0x7F) != 0x45)
+        return 0;
+    if (!(e->code & 0x80))              /* (Esc's release too goes nowhere) */
+        dnd_end(0);
+    return 1;
+}
+static void dnd_drop_client(int cl)     /* a client left */
+{
+    if (dnd.on && dnd.cl == cl)
+        dnd_end(0);
+    if (dnd.cl == cl)
+        dnd.valid = 0;
+    if (dnd.dropcl == cl)
+        dnd.dropcl = -1;
+}
+static int peer(struct umsg *m, int op, u32 addr, u32 len);
+static int dnd_req(struct umsg *m, int cl, u32 *a)
+{
+    if (!rtg || !DEEP_BM(&scr))
+        return -ENODEV;
+    if (a[0] == DND_START) {
+        struct dpydnd d;
+        if ((a[1] & 1) || peer(m, PEER_RD, a[1], DPYDND_FIRST) < 0)
+            return -EFAULT;
+        memcpy(&d, (const void *)a[1], DPYDND_FIRST);
+        grab_check();
+        if (dnd.on || dragging || pgrab_w >= 0 || grab_w < 0 || wins[grab_w].cl != cl || !(btns & GQ_LBUTTON))
+            return -EBUSY;
+        int tl = 0;
+        while (tl < DND_TYPE && d.type[tl])
+            tl++;
+        if (d.size < DPYDND_FIRST || (d.flags & ~DNDF_MANY) || d.dx < -32 || d.dx > 32 || d.dy < -32 || d.dy > 32 ||
+            !tl || tl == DND_TYPE)
+            return -EINVAL;
+        for (int i = 0; i < tl; i++)
+            if (d.type[i] < 0x21 || d.type[i] > 0x7E)
+                return -EINVAL;
+        if (d.len > DPY_DNDMAX)
+            return -E2BIG;
+        if (d.len && peer(m, PEER_RD, d.data, d.len) < 0)
+            return -EFAULT;
+        struct bm *b = 0;
+        if (d.image) {
+            int stale;
+            dpy_image_draw(d.image, cl, &b, &stale);
+            if (!b || !DEEP_BM(b) || b->w > 32 || b->h > 32)
+                return -ENOENT;
+        }
+        u8 *nd = d.len ? malloc(d.len) : 0;
+        if (d.len && !nd)
+            return -ENOMEM;
+        if (d.len)
+            memcpy(nd, (const void *)d.data, d.len);
+        free(dnd.data);
+        dnd.data = nd;
+        dnd.len = d.len;
+        memcpy(dnd.type, d.type, (u32)tl);
+        dnd.type[tl] = 0;
+        dnd.flags = d.flags;
+        dnd.count = d.count;
+        dnd.cl = (u8)cl;
+        dnd.src_id = wins[grab_w].id;
+        dnd.handle = (u16)(dnd.handle == 0xFFFF ? 1 : dnd.handle + 1);
+        dnd.on = dnd.valid = 1;
+        dnd.dropcl = -1;
+        dnd.over_s = -1;
+        grab_w = -1;                    /* (the press is the drag's now: no release goes to the window) */
+        dnd_picture(b, d.dx, d.dy, d.flags & DNDF_MANY);
+        dnd.moved = 1;
+        return dnd.handle;
+    }
+    if (a[0] == DND_GET) {
+        struct dpydnd *u = (struct dpydnd *)a[2];
+        if ((a[2] & 1) || peer(m, PEER_WR, a[2], DPYDND_FIRST) < 0)
+            return -EFAULT;
+        if (!dnd.valid || a[1] != dnd.handle || !dnd.handle)
+            return -ENOENT;
+        if (cl != dnd.cl && cl != dnd.dropcl)
+            return -EPERM;
+        u32 room = u->len < dnd.len ? u->len : dnd.len, to = u->data;
+        if (room && peer(m, PEER_WR, to, room) < 0)
+            return -EFAULT;
+        memcpy(u->type, dnd.type, DND_TYPE);
+        u->flags = dnd.flags;
+        u->count = dnd.count;
+        u->len = dnd.len;
+        if (room)
+            memcpy((void *)to, dnd.data, room);
+        return (int)dnd.len;
+    }
+    if (a[0] == DND_CANCEL) {
+        if (!dnd.on || a[1] != dnd.handle || cl != dnd.cl)
+            return -ENOENT;
+        dnd_end(0);
+        return 0;
+    }
+    return -EINVAL;
+}
 #endif
 static void pointer(const struct ugevent *e)
 {
@@ -1860,6 +2098,13 @@ static void pointer(const struct ugevent *e)
         pgrab_event(old, now, e->qual, moved);
         return;
     }
+#ifdef ZENITH
+    dnd.qual = e->qual;
+    if (dnd.on) {                       /* D70 stage 9: a drag has the pointer until it ends */
+        dnd_pointer(old, now, moved);
+        return;
+    }
+#endif
     if (moved) {
         grab_check();
         if (dragging)
@@ -2040,6 +2285,7 @@ static void drop(int cl)
             img_free(i);
 #ifdef ZENITH
     font_tdrop(cl);                     /* D70: the table's fonts it held */
+    dnd_drop_client(cl);                /* D70 stage 9: its drag, its data */
 #endif
 }
 static int hello(struct umsg *m)
@@ -2311,7 +2557,11 @@ static int req(struct umsg *m)
             return 0;
         }
         if (a[1] == WS_FLAGS) {
+#ifdef ZENITH
+            w->flags = (u16)((w->flags & ~(WF_MOTION | WF_RMB | WF_DROP)) | (a[2] & (WF_MOTION | WF_RMB | WF_DROP)));
+#else
             w->flags = (u16)((w->flags & ~(WF_MOTION | WF_RMB)) | (a[2] & (WF_MOTION | WF_RMB)));
+#endif
             return 0;
         }
         if (a[1] == WS_PLACE || a[1] == WS_STACK) {     /* D57 (c): a guest's MoveWindow, ChangeWindowBox, depth */
@@ -2645,6 +2895,8 @@ static int req(struct umsg *m)
         win_style2(a[0] ? &st : 0);
         return 0;
     }
+    case DPY_DND:                       /* D70 stage 9: drag and drop */
+        return dnd_req(m, cl, a);
     case DPY_WM_PAL8: {                 /* D70 stage 8: a theme's 8-bit palette (its ramps) */
         static dpx tab[DPY_PAL8MAX];
         if (cl != wm_cl)
@@ -3050,6 +3302,12 @@ int main(int argc, char **argv)
 #endif
         /* a whole drag (D38 6.3): one move a pass, to where the mouse is by then; what changed shown at once, timed
          * to the beam - unless a program still has to draw a part the move uncovered (then the next pass) */
+#ifdef ZENITH
+        if (dnd.on && dnd.moved) {      /* D70 stage 9: the drop target told where the drag is, once a pass */
+            dnd.moved = 0;
+            dnd_follow();
+        }
+#endif
         if (expose_wait && (!shadowing || (u32)(sys_hrtime() - expose_t) >= 42000u))
             expose_wait = 0;
         if (!expose_wait) {

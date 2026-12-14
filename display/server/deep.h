@@ -63,7 +63,8 @@ void dp_planar(const unsigned char *img, unsigned stride, unsigned bpr, int dept
                int sy, const struct dpmap *d, const struct fbr *r, const dpx *pens);
 
 /* ---- the card ---- */
-#define DP_PTRMAX 32                    /* the pointer's picture: at most 32 x 32, premultiplied ARGB */
+#define DP_PTRMAX 48                    /* the pointer's picture: at most 48 x 48, premultiplied ARGB (32 x 32 a theme's,
+                                         * 48 x 48 with a drag's picture under it, D70 stage 9) */
 struct dpcard {
     unsigned char *base;                /* the card's first pixel */
     unsigned bpr;                       /* its bytes a row */

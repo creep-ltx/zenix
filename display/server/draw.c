@@ -717,7 +717,8 @@ void fb_pointer_argb(const unsigned *img, int w, int h)
     ptr2 = img;
     ptr2w = w;
     ptr2h = h;
-    ptr_sz = img && (w > FB_PTRW || h > FB_PTRW) ? DP_PTRMAX : FB_PTRW;
+    ptr_sz = !img ? FB_PTRW : w > h ? (w > FB_PTRW ? w : FB_PTRW) : (h > FB_PTRW ? h : FB_PTRW);   /* (its own size:
+                                         * a drag's 48 x 48 picture pushes more than a 32 x 32 pointer) */
     dirty_clip(ptr_x, ptr_y, ptr_x + ptr_sz, ptr_y + ptr_sz);
 }
 void fb_damage(const struct rect *r) { dirty_clip(r->x0, r->y0, r->x1, r->y1); }
