@@ -861,6 +861,28 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   by new bits (a terminal ignores bits it does not know). **Not frozen yet, frozen when the package zenith first
   ships:** the theme file's `term-palette` (16 colours), `term-cursor`, `term-select` and `term-font NAME SIZE` lines,
   `zenith-term`'s settings (`~/.config/zenith-term/settings`, `/etc/zenith-term`) and keys file.
+- **D70 stage 12 (the keyboard and Zenith's settings, branch d70-stage12, 2026-12-14; docs/d70-zenith.md 28.2):**
+  `SYS_console` op 17 `CON_KEYMAP` (kernel/keymapproto.h; no descriptor: the keyboard's, every console's and the
+  desktop's): a2 a `struct ukeymap` (284 bytes, first size `UKEYMAP_FIRST` 284: `size` (in), `flags`, `name[8]`
+  (0-terminated), `delay` and `rate` (hundredths of a second: before a held key repeats, 5-250; between repeats,
+  1-50), `map[4][64]` (raw keys 0x00-0x3F in the layers plain, Shift, Alt, Shift+Alt; each a Latin-1 byte, 0 the key
+  types nothing), `caps[8]` (bit `code & 7` of byte `code >> 3`: Caps Lock acts as Shift on the key)), a3 the request:
+  `KMAP_GET` 0 (any process: all of it written, `flags` `KMF_MAP` 1 \| `KMF_REPEAT` 2 -> 0), `KMAP_SET` 1 (root: what
+  `flags` names taken, the map copied whole -> 0); -EINVAL (a size below 284, `flags` empty or with other bits, a
+  delay or rate out of range, a name without its 0 in its 8 bytes), -EPERM, -EFAULT. Keys 0x40 and up, the modifiers,
+  the console keys and the repeat's rules (which keys repeat) stay the kernel's; the boot keymap is the built-in
+  Swedish one until a keymap is set. The file `/etc/keymap` (root's; `setting value` lines, `#` comments): `keymap
+  NAME`, `repeat-delay MS` (50-2500), `repeat-rate N` (repeats a second, 2-100), applied at every start by `/bin/keymap
+  -b` (init runs it after `mount -a` when a line sets something) and written by `keymap -s` and Zenith's settings. A
+  keymap file `/usr/share/keymaps/NAME.keymap` (NAME 1-7 of `a-z 0-9 - _`): `name NAME`, `title TEXT`, then `plain`,
+  `shift`, `alt`, `shift-alt` (each 64 two-digit hexadecimal bytes, on one line or continued on lines named with a
+  `+`: `plain+`) and `caps` (8 bytes); `#` comments. These grow only by new settings and words. The session `zenith`
+  reads its settings (`~/.config/zenith/settings`, `/etc/zenith`) again on `SIGHUP` and applies them (theme, scale,
+  drag and the lines below), as zdesk its theme. **Not frozen yet, frozen when the package zenith first ships** (with
+  the settings' other lines, D70 stage 6): the settings' `accent #RRGGBB|theme`, `wallpaper theme|colour
+  #RRGGBB|picture PATH [fill|fit|centre|tile]`, `font-ui NAME SIZE` and `font-mono NAME SIZE` (the theme's fonts
+  replaced), `shadows yes|no`, `start COMMAND...` (programs the session starts, at most 8), and `zenith-settings`'
+  keys file (`~/.config/zenith-settings/keys`).
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,

@@ -2195,3 +2195,36 @@ RAM" answer (Zenith needs fast RAM).
 
 Stage 11: 2026-12-14, verified (FS-UAE: zterm-test's cells and pixels, jpeg68k-test's streams, zsession-test three
 times; PC: img-host-test, term-test, themes-host-test); emulator timings labelled; nothing on real hardware.
+
+## 28. Stage 12, as built (2026-12-14, branch `d70-stage12`)
+
+The partner's words: "fast, modern, and beautiful". Stage 12 is `zenith-settings`, and first the speed of text for every
+Zenith program (27.5 left it the terminal's main cost). The main session added the keyboard (2026-12-14): the keymap
+was the kernel's Swedish one, fixed; a hard-coded keymap is a real gap for everyone else, so it is loadable now.
+
+### 28.2 The protocol (claimed and frozen first)
+
+In docs/claims.md and docs/frozen-interfaces.md (D70 stage 12) before any code used them:
+
+- **`CON_KEYMAP`, `SYS_console` op 17** (kernel/keymapproto.h): `KMAP_GET` (any process) answers the keymap and the
+  key repeat in effect, `KMAP_SET` (root) takes a whole keymap (four layers of the 64 positional raw keys, Caps Lock's
+  keys, a name) and/or the repeat (delay and rate in hundredths). One keymap for the machine, as AmigaOS's input
+  preferences: the consoles and the desktop read the same keyboard.
+- **`/etc/keymap`** (`keymap NAME`, `repeat-delay MS`, `repeat-rate N`; the comment in the kernel had said "/etc/keymap
+  later") applied at every start by the new `/bin/keymap -b`, which init runs after `mount -a` when the file sets
+  something; **`/usr/share/keymaps/NAME.keymap`**, a text format of the same tables (tools/mkkeymaps.py makes sv, us,
+  gb, de; the Swedish one is checked against the kernel's built-in table at every run).
+- **Zenith's settings grown** (`~/.config/zenith/settings`; not frozen until the package ships, as its other lines):
+  `accent`, `wallpaper`, `font-ui`, `font-mono`, `shadows`, `start`; and **the session reads them again on `SIGHUP`**
+  (zdesk's way: `screenprefs` sends zdesk `SIGHUP` for its theme), so `zenith-settings` changes the desktop live
+  without a new message.
+
+**Self-review (before any code used them):**
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Can they grow? | `struct ukeymap` has a size (first 284) and flags: a later field (dead keys, more raw keys) goes at its end with a new flag; an older kernel refuses an unknown flag (-EINVAL), so a newer `keymap` sees it. The files are `setting value` lines: new words at the end. |
+| 2 | Hostile callers? | `KMAP_SET` is root's only; the struct is checked for size, flags and ranges and copied whole into the kernel (no pointer kept); a byte of a layer is any Latin-1 byte, as the built-in tables' (0x80-0x9F is dropped at the key, D28 10). A broken keymap file is refused by `/bin/keymap` with the line, and the keymap stays. |
+| 3 | Memory without an MMU? | One kernel copy (264 bytes of bss), the same table the built-in one is: no allocation. |
+| 4 | Older and newer parts meeting? | An older kernel answers op 17 -EINVAL: `keymap` says "this kernel has no loadable keymap", the built-in one stays. An older init ignores `/etc/keymap` (the built-in keymap, as before). An older session ignores SIGHUP's meaning... (its default action ends it): `zenith-settings` sends SIGHUP only to a session that says it reads settings on it (the process named `zenith` of this branch on; the package ships both together). |
+| 5 | One system? | The keymap's tables are the kernel's own layout and meaning (kernel/kbd.c); the settings file is the one the session already reads; SIGHUP is zdesk's existing way to say "your settings changed". |
