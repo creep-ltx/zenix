@@ -822,6 +822,26 @@ What the owner's `wasabi` does on Zenix now, beside AmigaOS's daemon (the client
   AmigaOS's is; the files are the ones `wasabi keys amiga NAME` makes (the client puts them in `/etc/wasabid/` for a
   Zenix daemon). Checked against Python's ssl (OpenSSL 3) on the PC and on the emulated stock A1200.
 - **dlogin** remembers each user's last session (`/var/lib/dlogin.last`).
+- **Sizes** (68k, measured): wasabid 62,752 -> 120,524 bytes (the desktop's commands 11.3 KB, the TLS server and
+  its primitives 46 KB; `ps` 151 KB during a command, was 88); displayd 105,732 -> 108,200, displayd-zenith 161,060
+  -> 163,632; each Zenith program about +2 KB (zenith 99,176 -> 102,044); dlogin 28,732 -> 30,360. The kernel is
+  unchanged. A TLS session is about 35 KB of heap.
+- **Tests:** wasabi-test (the core on the PC with ASan: a pretend desktop and the owner's client: windows, grab of a
+  window as QOI, ui list/click/menu, mouse, key; TLS 1.3 with the client's own keys, a plain client refused, another
+  CA refused; a fuzz run), remote-test z (Zenith on a pretend card of 800 x 600 x 32: grab of the whole desktop and of
+  a region equal to the card's own bytes, a window's grab, sum --since, ui list, click by name (a button, a check box,
+  a tab), set (a field emptied and typed through the keymap), a program's menu and the panel's Zenith/Terminal, the
+  right button holding Zenith's menus, wait window/gone/still/change/file), y (the chipset's desktop at 640 x 256:
+  the doubled rows halved, a check box clicked, a menu picked, the planes' colours), t (TLS 1.3 on the stock A1200:
+  keys installed by the client, 45 s a command with the handshake, an emulator's figure), dlogin-test (the last
+  session). The desktop tests (zt, zenith, zsession, zsettings, zterm, zview, zfiles, dpy, dpy-mmu, rtg, card,
+  zdesk, ttf, zine-guest) and the host suite pass. remote-test c's PUT of 100 KB times out in FS-UAE on this PC
+  today, with main's tree (d10179b) too: not this branch's (said to the main session).
+- **Not built:** snoop (no system-call trace), clip and the live view (Zenith's clipboard and a pixel stream are
+  later items), health's temperatures and Emu68 counters (no mailbox call for programs; supervisor MOVECs), widgets
+  of programs outside Zenith's kit (classic programs' menus are listed; zenith-settings draws its own rows), the
+  mouse wheel (nothing in Zenix reads 0x7A/0x7B), a program's own screen (grab shows the desktop behind it, and
+  says so).
 - **A held service port starts its server when called (D11):** `display`'s port exists while no server runs, so the
   OS layer first looks for a `displayd*` process (as screenprefs does) and never calls a port that would start the
   desktop over a text console (remote-test c and s found it: a TEXT or SUM put the desktop up).
