@@ -851,7 +851,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `pad`, `type[16]` (1-15 bytes of 0x21-0x7E and a 0), `data`, `len`, `serial`). `CLIP_SET` 1: the type and `len`
   bytes (0-`DPY_CLIPMAX` 65536) of `data` copied, the clipboard from now on -> its serial (1 and up, new at each set),
   -E2BIG, -EINVAL, -ENOMEM (the old one kept), -EFAULT. `CLIP_GET` 2: `type`, `len` (the whole length) and `serial`
-  written, at most the struct's own `len` bytes into `data` -> the bytes written, -ENOENT (never set), -EFAULT. The type
+  written, at most the struct's own `len` bytes into `data` -> the bytes written, -ENOENT (never set), -EINVAL (a `size`
+  below 32), -EFAULT; both -ENODEV when the screen is not deep (as `DPY_DND`). The type
   `CLIP_TEXT` "text": UTF-8 text, lines ended by a newline. The clipboard lives as long as the server. A terminal
   window's control string **OSC 7730** (`ESC ] 7730 ; SET ; MASK` then BEL or `ESC \`, SET and MASK decimal): the
   console rules (`CONR_*`, the CON_RULES bits) of the text that follows in that window: the bits in MASK become SET's;

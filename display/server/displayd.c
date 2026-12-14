@@ -503,7 +503,8 @@ static void flush(int cl)
     if (put < c->npend) {
         c->lost = 1;
 #ifdef ZENITH
-        c->theme_wait = 0;              /* (records lost: it draws everything again when it reads DPYR_LOST) */
+        if ((int)(c->theme_at - c->head) > 0)
+            c->theme_wait = 0;          /* (the theme's record lost: it draws everything again at DPYR_LOST) */
 #endif
     }
     c->npend = 0;
@@ -2111,6 +2112,8 @@ static struct { u8 *data; u32 len, serial; char type[16]; } clip;
 static int clip_req(struct umsg *m, u32 *a)
 {
     struct dpyclip *u = (struct dpyclip *)a[1];
+    if (!rtg || !DEEP_BM(&scr))
+        return -ENODEV;                 /* (as every DPYCAP_SHARED request) */
     if ((a[1] & 1) || peer(m, a[0] == CLIP_GET ? PEER_WR : PEER_RD, a[1], DPYCLIP_FIRST) < 0)
         return -EFAULT;
     if (a[0] == CLIP_SET) {
@@ -2143,6 +2146,8 @@ static int clip_req(struct umsg *m, u32 *a)
         return (int)clip.serial;
     }
     if (a[0] == CLIP_GET) {
+        if (u->size < DPYCLIP_FIRST)
+            return -EINVAL;
         if (!clip.serial)
             return -ENOENT;
         u32 room = u->len < clip.len ? u->len : clip.len, to = u->data;

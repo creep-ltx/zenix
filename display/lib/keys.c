@@ -70,6 +70,35 @@ int keys_mods(const char **sp, char *base)
     *sp = e + 1;
     return mods;
 }
+/* the raw key (the Amiga keyboard's code, the US layout's place) of a base name as keys_mods gives it ("t", "up",
+ * "f1", "return"; any case; "bs" is "backspace") -> the code, -1 none. One table for the desktop's global keys
+ * (zdesk/wmkeys.c) and Zenith's terminal (D70 stage 11) */
+static const struct { const char *n; u8 c; } rawnames[] = {
+    { "return", 0x44 }, { "enter", 0x43 }, { "tab", 0x42 }, { "space", 0x40 }, { "esc", 0x45 }, { "del", 0x46 },
+    { "backspace", 0x41 }, { "help", 0x5F }, { "up", 0x4C }, { "down", 0x4D }, { "right", 0x4E }, { "left", 0x4F },
+    { "1", 0x01 }, { "2", 0x02 }, { "3", 0x03 }, { "4", 0x04 }, { "5", 0x05 }, { "6", 0x06 }, { "7", 0x07 },
+    { "8", 0x08 }, { "9", 0x09 }, { "0", 0x0A }, { "q", 0x10 }, { "w", 0x11 }, { "e", 0x12 }, { "r", 0x13 },
+    { "t", 0x14 }, { "y", 0x15 }, { "u", 0x16 }, { "i", 0x17 }, { "o", 0x18 }, { "p", 0x19 }, { "a", 0x20 },
+    { "s", 0x21 }, { "d", 0x22 }, { "f", 0x23 }, { "g", 0x24 }, { "h", 0x25 }, { "j", 0x26 }, { "k", 0x27 },
+    { "l", 0x28 }, { "z", 0x31 }, { "x", 0x32 }, { "c", 0x33 }, { "v", 0x34 }, { "b", 0x35 }, { "n", 0x36 },
+    { "m", 0x37 }, { "f1", 0x50 }, { "f2", 0x51 }, { "f3", 0x52 }, { "f4", 0x53 }, { "f5", 0x54 }, { "f6", 0x55 },
+    { "f7", 0x56 }, { "f8", 0x57 }, { "f9", 0x58 }, { "f10", 0x59 }, { "-", 0x0B }, { "=", 0x0C }, { ",", 0x38 },
+    { ".", 0x39 },
+};
+int keys_raw(const char *base)
+{
+    char b[16];
+    int i = 0;
+    for (; base[i] && i < 15; i++)
+        b[i] = (char)tolower((unsigned char)base[i]);
+    b[i] = 0;
+    if (!strcmp(b, "bs"))
+        strcpy(b, "backspace");
+    for (u32 k = 0; k < sizeof rawnames / sizeof rawnames[0]; k++)
+        if (!strcmp(b, rawnames[k].n))
+            return rawnames[k].c;
+    return -1;
+}
 void keys_name(int k, char *o)
 {
     for (u32 i = 0; i < sizeof knames / sizeof knames[0]; i++)

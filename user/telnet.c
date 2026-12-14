@@ -132,6 +132,15 @@ static void font_set(int want)
                 zstrerror(r));
 }
 
+/* D70 stage 11: in a terminal window (a pseudo-terminal) the rules go to the terminal as OSC 7730 (zenith-term draws
+ * by them; other terminals swallow it) */
+static int rules_osc;
+static void osc_rules(u32 set, u32 mask)
+{
+    char b[32];
+    int n = snprintf(b, sizeof b, "\033]7730;%u;%u\a", set, mask);
+    sys_write(1, b, (u32)n);
+}
 /* the console as the mode wants it: rules and font; the bits before are kept for the end */
 static void mode_apply(void)
 {
@@ -139,7 +148,11 @@ static void mode_apply(void)
     if (r >= 0 && !rules_ok)
         rules_old = r;
     rules_ok = r >= 0;
-    if (!rules_ok && !echo_note++)
+    if (!rules_ok && sys_isatty(1)) {   /* a window's pseudo-terminal: told to the terminal */
+        osc_rules(mode_rules(tn.mode), RULES_MINE);
+        rules_osc = 1;
+    }
+    if (!rules_ok && !rules_osc && !echo_note++)
         dprintf(2, "telnet: the console's rules are not available here (%s): the screen is drawn without them\r\n",
                 zstrerror(r));
     font_set(tn.mode == TN_PC);
@@ -164,7 +177,9 @@ static void term_off(void)
     font_set(0);
     if (rules_ok)
         sys_conrules(1, (u32)rules_old & RULES_MINE, RULES_MINE);
-    rules_ok = 0;
+    if (rules_osc)
+        osc_rules(0, RULES_MINE);
+    rules_ok = rules_osc = 0;
     if (raw_on)
         sys_ttymode(0);
     raw_on = 0;
@@ -195,6 +210,8 @@ static void tf_event(void *u, int ev, int arg)
         ice_on = arg || ice_opt;
         if (rules_ok)
             sys_conrules(1, ice_on ? CONR_ICE : 0, CONR_ICE);
+        else if (rules_osc)
+            osc_rules(ice_on ? CONR_ICE : 0, CONR_ICE);
     } else if (ev == TF_EV_MODE)
         mode_to(arg, 1);
 }

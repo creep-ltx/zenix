@@ -61,4 +61,5 @@ NOTES
     yet.
 
 SEE ALSO
-    zdesk(1), displayd(8)
+    zdesk(1), displayd(8), zenith-term(1) (Zenith's terminal: smooth fonts,
+    tabs, copy and paste)

@@ -111,7 +111,10 @@ NOTES
     console's rules and the PC font are not set (each said once) and the
     call goes on; in the PC mode CP437 is then written as UTF-8 (box
     lines stay box lines), and keys that come as UTF-8 are turned into
-    CP437. When the keys
+    CP437. In a terminal window (a pseudo-terminal) the rules are sent
+    to the terminal instead, as the control string OSC 7730, which
+    zenith-term(1) draws by (other terminals ignore it); the PC font is
+    not loaded there: CP437 comes as UTF-8. When the keys
     come from a pipe or a file, telnet keeps the call until the other
     side closes it. A computer that disappears without closing the
     connection leaves telnet waiting: Ctrl-] q.

@@ -49,4 +49,5 @@ void keys_name(int k, char *o);                                 /* a key code ->
 #define KMOD_RAMIGA 8
 #define KMOD_ALT    16
 int keys_mods(const char **sp, char *base);
+int keys_raw(const char *base);  /* a base name's raw key code ("t", "up", "f1") -> the code, -1 none */
 int keys_tty(int fd);           /* a key read from a terminal (irc, mail): a code, 0x10000 + a byte >= 0x80, -1 the end */

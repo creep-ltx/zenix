@@ -32,7 +32,7 @@ W=800 H=600
 pass=1
 check() { if [ "$2" = 0 ]; then echo "PASS $1"; else echo "FAIL $1"; pass=0; fi; }
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
-    "$B/zenith.zx" >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
+    "$B/zenith.zx" "$B/zenith-term.zx" >"$OUT/build.log" 2>&1 || { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >"$OUT/resize.log" 2>&1 ||
     { echo "FAIL the image could not be grown"; exit 1; }
@@ -117,7 +117,7 @@ sleep 100
 moveto 30 72
 sleep 50
 right 0
-sleep 600
+sleep 1500
 key 0x13 0x66
 sleep 300
 moveto 760 560
@@ -295,8 +295,8 @@ check "its Theme sub-menu switched to Heritage, Undercity and back to Daylight; 
 check "every theme came from its pack.1x (D70 stage 9: no PNG decoded, so no ~/.cache/zenith/THEME.1x made)" $?
 grep -aq 'ztgallery: menu Controls 1 2' "$L"
 check "the panel showed the focused program's menus (DPY_MENU) and a pick reached it (EV_MENU: Edit, Paste)" $?
-grep -aq 'zenith: pick zenith 1 -1' "$L" && grep -aq 'zenith: run term' "$L"
-check "the right button held over a window opened the menus at the panel; let go on Terminal: term started" $?
+grep -aq 'zenith: pick zenith 1 -1' "$L" && grep -aq 'zenith: run zenith-term' "$L"
+check "the right button held over a window opened the menus at the panel; let go on Terminal: zenith-term started" $?
 grep -aq 'zenith: launcher open, 5 programs' "$L" && grep -aq 'zenith: run zenith-files' "$L"
 check "Amiga+R opened the launcher; \"files\" and Return started Files from its .app file" $?
 grep -aq 'zenith: pick zenith 5 -1' "$L" && grep -aq 'zenith: leaving' "$L"

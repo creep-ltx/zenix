@@ -306,7 +306,7 @@ struct dpydnd {
                              * -ENOMEM (the old one kept), -EFAULT */
 #define CLIP_GET        2   /* the clipboard's type, its whole length (len) and serial written into the struct, and at
                              * most the struct's own len bytes of it into data -> the bytes written; -ENOENT (empty),
-                             * -EFAULT */
+                             * -EINVAL (a size below DPYCLIP_FIRST), -EFAULT; both -ENODEV on a screen not deep */
 #define DPY_CLIPMAX     65536
 #define CLIP_TEXT       "text"  /* UTF-8 text, lines ended by a newline (the last may have none) */
 struct dpyclip {

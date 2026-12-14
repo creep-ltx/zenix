@@ -72,6 +72,10 @@ struct zt_theme {
     char wallart[32];                   /* a picture over the bottom of the wallpaper, repeated across ("": none) */
     char idir[112];                     /* the icons' folder ("": none) */
     struct zt_part part[ZP_N];
+    /* D70 stage 11: the terminal's (term-palette, term-cursor, term-select, term-font); the VGA's colours and the mono
+     * font when the theme names none */
+    unsigned term[16], tcursor, tselect;
+    struct { char name[24]; unsigned char size; } tfont;
 };
 /* the theme NAME (0: the user's setting, else "daylight") at the scale q, from ~/.config/zenith/themes/NAME/ or
  * /usr/share/themes/NAME/: its settings and its parts' sizes (no ids yet) -> 0, -errno (t holds the built-in

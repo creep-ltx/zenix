@@ -830,8 +830,19 @@ $(BUILD)/term-model.no: display/term/model.c display/term/model.h kernel/term.c 
 	$(CC) $(UCFLAGS) -I$(BUILD) -c $< -o $@
 $(BUILD)/term-main.no: display/term/term.c display/term/model.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
-$(BUILD)/term.uelf: $(BUILD)/term-main.no $(BUILD)/term-model.no $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/term-main.no $(BUILD)/term-model.no $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/term-tio.no: display/term/tio.c display/term/tio.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
+$(BUILD)/term.uelf: $(BUILD)/term-main.no $(BUILD)/term-model.no $(BUILD)/term-tio.no $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/term-main.no $(BUILD)/term-model.no $(BUILD)/term-tio.no $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+# DESIGN D70 stage 11: zenith-term, Zenith's terminal (display/term/zterm.c over libzt): the same cell model built with
+# a longer scrollback (1,000 lines a tab) and the grids 128 columns wide; tabs are the model's consoles. In the
+# package zenith only (/bin/zenith-term). Its drawing is the hot path: -O2
+$(BUILD)/zterm-model.no: display/term/model.c display/term/model.h kernel/term.c kernel/confont.c $(wildcard kernel/*.h) $(BUILD)/conwidth.h | $(BUILD)
+	$(CC) $(UCFLAGS) -I$(BUILD) -DHLINES=1000 -DHSLOT=u16 -c $< -o $@
+$(BUILD)/zterm.no: display/term/zterm.c display/term/model.h display/term/tio.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -c $< -o $@
+$(BUILD)/zenith-term.uelf: $(BUILD)/zterm.no $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zterm.no $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # unlha, unlzx (DESIGN D33, docs/d33-archives.md): one program, two names (/bin/unlzx is a link). The readers are shared with Ahiru.
 # The program's own part is cold (-Os); the two decoders are where the time goes (UCFLAGS' -O2). core/arc.c gives the CRCs and dates.
 ARC_FLAGS := -Iports/ahiru/upstream/core
@@ -1918,7 +1929,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \

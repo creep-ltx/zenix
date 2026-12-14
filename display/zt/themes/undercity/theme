@@ -55,6 +55,13 @@ font-mono go 14
 font-small go 12
 font-head go-medium 20
 
+# the terminal (zenith-term, docs/d70-zenith.md 27): its 16 colours (0 its background, 7 its text), the cursor,
+# a selection, its font ("topaz 8": the Amiga's own 8 x 8, crisp, its rows touching)
+term-palette #0B0D10 #E5484D #3FB950 #D29922 #3B82C4 #B072D1 #1FB8A6 #C9D1D9 #4A525C #FF6B70 #5FD872 #F2C14E #6AA8E8 #D19BF0 #4FDDCC #F0F4F8
+term-cursor #1FB8A6
+term-select #1D3B3A
+term-font go-mono 14
+
 pointer-hot 2 2
 wallpaper tile wallpaper.png
 wallpaper-art art.png

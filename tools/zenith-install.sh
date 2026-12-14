@@ -53,6 +53,10 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
                 echo "rm /lib/img/$f"; echo "write $b/img-$f.zx /lib/img/$f"; echo "sif /lib/img/$f mode 0100755"
             done
         fi
+        if [ -f "$b/zenith-term.zx" ]; then       # D70 stage 11: the terminal
+            echo "rm /bin/zenith-term"; echo "write $b/zenith-term.zx /bin/zenith-term"
+            echo "sif /bin/zenith-term mode 0100755"
+        fi
         echo "mkdir /etc/dlogin.d"; echo "sif /etc/dlogin.d mode 040755"
         echo "sif /etc/dlogin.d uid 0"; echo "sif /etc/dlogin.d gid 0"
         echo "rm /etc/dlogin.d/zenith"; echo "write display/zenith/zenith.dlogin /etc/dlogin.d/zenith"
@@ -65,6 +69,8 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
     fi
     echo "rm /usr/share/fonts/truetype/go-medium.ttf"
     echo "write display/ttf/go-medium.ttf /usr/share/fonts/truetype/go-medium.ttf"
+    echo "rm /usr/share/fonts/truetype/go-mono.ttf"
+    echo "write display/ttf/go-mono.ttf /usr/share/fonts/truetype/go-mono.ttf"
 } | debugfs -w -f - "$img" >/dev/null 2>&1
 debugfs -R 'stat /usr/share/themes/undercity/theme' "$img" 2>/dev/null | grep -q '^Inode:' ||
     { echo "zenith-install: the themes were not written" >&2; exit 1; }

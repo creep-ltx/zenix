@@ -13,16 +13,6 @@ int nkeys;
 static const char *kprog = "zdesk";
 
 /* ---- keys: "lamiga+shift+left resize -8 0" ---- */
-static const struct { const char *n; u8 c; } keynames[] = {
-    { "return", 0x44 }, { "enter", 0x43 }, { "tab", 0x42 }, { "space", 0x40 }, { "esc", 0x45 }, { "del", 0x46 },
-    { "backspace", 0x41 }, { "help", 0x5F }, { "up", 0x4C }, { "down", 0x4D }, { "right", 0x4E }, { "left", 0x4F },
-    { "1", 0x01 }, { "2", 0x02 }, { "3", 0x03 }, { "4", 0x04 }, { "5", 0x05 }, { "6", 0x06 }, { "7", 0x07 },
-    { "8", 0x08 }, { "9", 0x09 }, { "0", 0x0A }, { "q", 0x10 }, { "w", 0x11 }, { "e", 0x12 }, { "r", 0x13 },
-    { "t", 0x14 }, { "y", 0x15 }, { "u", 0x16 }, { "i", 0x17 }, { "o", 0x18 }, { "p", 0x19 }, { "a", 0x20 },
-    { "s", 0x21 }, { "d", 0x22 }, { "f", 0x23 }, { "g", 0x24 }, { "h", 0x25 }, { "j", 0x26 }, { "k", 0x27 },
-    { "l", 0x28 }, { "z", 0x31 }, { "x", 0x32 }, { "c", 0x33 }, { "v", 0x34 }, { "b", 0x35 }, { "n", 0x36 },
-    { "m", 0x37 },
-};
 static const struct { const char *n; u8 a; } actions[] = {
     { "terminal", A_TERMINAL }, { "run", A_RUN }, { "close", A_CLOSE }, { "minimise", A_MIN }, { "next", A_NEXT },
     { "menu", A_MENU }, { "move", A_MOVE }, { "resize", A_RESIZE }, { "workspace", A_WORKSPACE },
@@ -55,9 +45,7 @@ static int key_line(char **w, int n)
         for (char *c = base; *c; c++)
             *c = (char)tolower((unsigned char)*c);
         if (!strcmp(base, "bs")) strcpy(base, "backspace");
-        for (u32 i = 0; i < sizeof keynames / sizeof keynames[0]; i++)
-            if (!strcmp(base, keynames[i].n)) code = keynames[i].c;
-        if (code < 0) return -1;
+        if ((code = keys_raw(base)) < 0 || (code >= 0x50 && code <= 0x59)) return -1;
     }
     for (char *s = w[0]; *s && w[0][0] != '<';) {
         char *e = strchr(s, '+');
@@ -68,9 +56,7 @@ static int key_line(char **w, int n)
         else if (!strcmp(s, "alt")) qual |= GQ_LALT;
         else if (!strcmp(s, "shift")) shift = 1;
         else {
-            for (u32 i = 0; i < sizeof keynames / sizeof keynames[0]; i++)
-                if (!strcmp(s, keynames[i].n)) code = keynames[i].c;
-            if (code < 0) return -1;
+            if ((code = keys_raw(s)) < 0 || (code >= 0x50 && code <= 0x59)) return -1;
         }
         if (!e) break;
         s = e + 1;

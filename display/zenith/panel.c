@@ -477,7 +477,7 @@ static void zenith_pick(int i, int j)   /* the Zenith menu: Run..., Terminal, Pr
         dprintf(1, "zenith: pick zenith %d %d\n", i, j);
     switch (i) {
     case 0: launch_open(); break;
-    case 1: run("term"); break;
+    case 1: run("zenith-term"); break;
     case 2: if (j >= 0 && j < napps) run(apps[j].exec); break;
     case 3: if (j >= 0 && j < nthemes) theme_switch(themes[j]); break;
     case 5: logout(); break;

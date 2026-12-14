@@ -226,7 +226,7 @@ static void action(int k)
         return;
     struct key *y = &keys[k];
     switch (y->action) {
-    case A_TERMINAL: run("term"); break;
+    case A_TERMINAL: run("zenith-term"); break;
     case A_RUN: run(y->cmd); break;
     case A_CLOSE: if (focus_id > 0) dpy_call(DPY_WM_CLOSE, (u32)focus_id, 0, 0, 0); break;
     case A_MIN: if (focus_id > 0) minimise(focus_id); break;

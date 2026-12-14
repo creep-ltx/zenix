@@ -31,7 +31,10 @@
  * half (tail) of a wide character. Widths are the kernel's (confont.c, the C library's own tables). In 8-bit mode (a
  * CON_FONT, or the rule CONR_8BIT) nothing is decoded and a cell above U+00FF draws as '?'. */
 
+#ifndef HLINES                          /* (D70 stage 11: Zenith's terminal builds this file with more) */
 #define HLINES 200                      /* scrollback lines per console with fast RAM; without, half (hlines) */
+#define HSLOT u8                        /* a scrollback line's high row: 1..HLINES (u16 past 255) */
+#endif
 static int hlines = HLINES;             /* audit OS-4: 100 lines (16 KB a console) on a machine with chip RAM only */
 
 /* the escape parser's states (ECMA-48): after ESC; inside CSI; inside a control string (OSC, DCS, APC, PM, SOS:
@@ -94,7 +97,7 @@ struct term {
 #define HCHUNK 16
 #define HNCH ((HLINES + HCHUNK - 1) / HCHUNK)
 struct hpool {
-    u8 slot[HLINES];
+    HSLOT slot[HLINES];
     u8 used[(HLINES + 7) / 8];          /* bit r - 1: row r is taken */
     u8 nch;
     u8 *ch[HNCH];
@@ -403,7 +406,7 @@ static __attribute__((noinline)) void hist_high(struct term *t, int y, u8 *l, in
     if (!r)
         r = hrow_take(t);
     if (r) {
-        t->hp->slot[t->hhead] = (u8)r;
+        t->hp->slot[t->hhead] = (HSLOT)r;
         u8 *h = hrow(t->hp, t->hhead);
         for (int x = 0; x < COLS; x++)
             h[x] = (ROW(t, at, y)[x] & A_HI) ? t->hi[RX(t, y) + (u32)x] : 0;

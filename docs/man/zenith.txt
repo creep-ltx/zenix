@@ -95,4 +95,4 @@ NOTES
     runs on less, slowly.
 
 SEE ALSO
-    zdesk(1), dlogin(8), displayd(8), term(1), files(1)
+    zdesk(1), dlogin(8), displayd(8), zenith-term(1), term(1), files(1)

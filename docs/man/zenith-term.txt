@@ -1,0 +1,112 @@
+ZENITH-TERM(1)		Zenix manual
+
+NAME
+    zenith-term - Zenith's terminal
+
+SYNOPSIS
+    zenith-term [-v] [-r ROWS] [-c COLUMNS] [-p X,Y] [-t TITLE]
+                [-f FONT SIZE] [-m | -e COMMAND [ARGUMENTS]]
+    zenith-term -K
+
+DESCRIPTION
+    A terminal window for Zenith (zenith(1); the package zenith), running
+    the user's shell, or COMMAND, on a pseudo-terminal. It reads what the
+    program writes with the console's own parser (the same escape codes,
+    colours and characters as the text console and term(1)) and draws it
+    in the theme's way:
+
+    - Fonts: a TrueType font drawn smooth (Go Mono 14 in Daylight and
+      Undercity), the Amiga's own 8 x 8 Topaz (Heritage's), or any Amiga
+      bitmap font copied to /usr/share/fonts/amiga. Rows are as tall as
+      the font, nothing added between them, so text art's rows touch.
+    - Box lines and blocks (U+2500-259F) are drawn as shapes that fill
+      their cell exactly in any font: a board's art joins up. The shades
+      are their two colours mixed. In the 8 x 8 they are its own glyphs.
+    - Colours: the theme's 16 (its term-palette line), or the VGA's when
+      a board asks for them (below) or the setting says so. Bold text is
+      the bright colour, as boards draw it.
+    - Tabs: up to nine, each its own program and scrollback; the bar
+      appears with the second.
+    - Scrollback: 1,000 lines a tab. Moving the view copies what stays and
+      draws only the lines that come into it. The window's title says how
+      far back the view is; a key that goes to the program brings it back.
+    - Copy and paste: a selection made with the left mouse button (a
+      double click: a word) is copied to the session's clipboard at once,
+      shared by every Zenith program; the middle button or Right
+      Amiga+V pastes it (as typed: a line's end is Return).
+    - Paths dropped on the window (from zenith-files) are typed, each
+      quoted for the shell.
+    - Boards: telnet(1)'s Amiga and PC modes tell the terminal their
+      console rules (wrap at the last column at once, ESC[2J homes, bold
+      is bright, iCE colours, the VGA's colours, LF alone, 8-bit text)
+      with the control string OSC 7730, as they set them on a console.
+    - The window's title follows the program's (OSC 0 and 2).
+
+    The window is resized in whole cells; the program gets SIGWINCH. On
+    the classic desktop (zdesk) zenith-term starts term(1) instead.
+
+OPTIONS
+    -c COLUMNS    columns (20-128; default the setting's, else 80)
+    -r ROWS       rows (4-100; default the setting's, else 25); both at
+                  most what the screen holds
+    -p X,Y        the window's place
+    -t TITLE      the first tab's title
+    -f FONT SIZE  the font: "topaz 8" the 8 x 8, a TrueType font's name in
+                  /usr/share/fonts/truetype (go-mono) or an Amiga bitmap
+                  font's in /usr/share/fonts/amiga, and its size in lines
+    -m            descriptor 0 is a pseudo-terminal's master already open
+                  (an Amiga program's console window, ZINE)
+    -e COMMAND    run COMMAND instead of the shell (the first tab; new tabs
+                  run the shell)
+    -v            say the window's cells and what is copied (the tests)
+    -K            print the built-in keys and end
+
+KEYS
+    Every key goes to the program but these (RA is the right Amiga key;
+    the left one belongs to the desktop):
+    RA+T, RA+W          a new tab, close the tab
+    RA+. RA+, RA+1..9   the next, the previous, that tab
+    RA+C, RA+V          copy the selection, paste
+    Shift+Up/Down       the view a line back, forward
+    RA+Up/Down          a page; Shift+RA+Up/Down: the top, the end
+    RA+= RA+-           the font a size larger, smaller
+    RA+F                the 8 x 8 or the theme's font
+    RA+G, RA+H          80 x 25, 80 x 32 (Amiga+F1..F10 are the consoles')
+    RA+N                a new window
+    RA+K                these keys in a window
+    ~/.config/zenith-term/keys changes them (written with the built-in
+    ones when missing): KEYS ACTION [ARGUMENT] a line, the keys format's
+    names (<RA-t>, <S-Up>); the actions new-tab, close-tab, next-tab,
+    prev-tab, tab N, copy, paste, line-up, line-down, page-up,
+    page-down, top, bottom, font-larger, font-smaller, font, size CxR,
+    new-window, keys; ACTION none takes a key away. The panel's menus
+    (the right button) have the same.
+
+EXIT STATUS
+    0 when the last tab's program ended or the window was closed, 1 when
+    the window or a pseudo-terminal could not be had, 2 for a usage
+    error.
+
+FILES
+    ~/.config/zenith-term/settings, else /etc/zenith-term
+                  "font NAME SIZE" (or "font theme"), "size CxR",
+                  "palette theme|vga", "bold-bright yes|no",
+                  "cursor block|underline|bar"
+    ~/.config/zenith-term/keys
+    /usr/share/themes/NAME/theme
+                  term-palette, term-cursor, term-select, term-font
+
+NOTES
+    The grids are at most 128 columns wide (the console's parser's limit),
+    rows at most 100. Code points past U+FFFF are drawn as a box. No mouse
+    reporting to programs, no 256 or true colours (shown as the nearest
+    of the 16, as on the console), no bell's sound. The terminal type is
+    xterm-16color, as term's. A TrueType size not drawn before is made by
+    ttf2font(1) the first time (a few seconds on a 68020).
+
+EXAMPLES
+    zenith-term -f topaz 8 -e telnet bbs.example.org
+                  a board in the Amiga's own font, 80 x 25
+
+SEE ALSO
+    term(1), telnet(1), zenith(1), zenith-files(1), ttf2font(1)

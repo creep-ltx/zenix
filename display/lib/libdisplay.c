@@ -316,9 +316,11 @@ int dpy_image_find(const char *name) { return namecall(DPY_IMAGE_FIND, 0, name);
 int dpy_clip_set(const char *type, const void *data, unsigned n)
 {
     struct dpyclip c;
+    if (strlen(type) >= sizeof c.type)
+        return -EINVAL;
     memset(&c, 0, sizeof c);
     c.size = sizeof c;
-    strncpy(c.type, type, sizeof c.type - 1);
+    strcpy(c.type, type);
     c.data = (unsigned)data;
     c.len = n;
     return dpy_call(DPY_CLIP, CLIP_SET, (unsigned)&c, 0, 0);

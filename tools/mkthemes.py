@@ -587,6 +587,9 @@ THEMES = {
                  'gadget-y 5'],
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go 14',
                'font-small go 12', 'font-head go-medium 20'],
+        term=dict(palette=['#1E2329', '#E06C75', '#7EC07F', '#E5C07B', '#5B9BEA', '#C678DD', '#56B6C2', '#D7DCE2',
+                           '#5C6370', '#FF8A94', '#A3DCA4', '#F7D79B', '#8DBDF7', '#DDA0F0', '#86D2DC', '#FFFFFF'],
+                  cursor='#7FA8F0', select='#2F4A73', font='go-mono 14'),
         pointer=('#1E2329', '#FFFFFF', '#0E1B2C'), hot=(2, 2),
         wallpaper='wallpaper gradient #3F6A9C #7FA0C6 #D3DEEA', art=True,
         classic=['#5B7A99', '#1E2329', '#FFFFFF', '#636C78', '#2F6FDB', '#E9ECF0', '#7E8690', '#FFFFFF',
@@ -603,6 +606,9 @@ THEMES = {
                  'gadget close left 6', 'gadget zoom right 24', 'gadget min right 44', 'gadget-y 3'],
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go 14',
                'font-small go 12', 'font-head go-medium 20'],
+        term=dict(palette=['#00284F', '#D8483A', '#5CB85C', '#E8C84A', '#4A8AE0', '#C060C0', '#4AC0C8', '#E2E6EC',
+                           '#4A6FA5', '#FF7060', '#8EE08E', '#FFE27A', '#86B4FF', '#E890E8', '#80E4EC', '#FFFFFF'],
+                  cursor='#E8892A', select='#4A6FA5', font='topaz 8'),
         pointer=('#E8892A', '#000000', None), hot=(2, 2),
         wallpaper='wallpaper gradient #1C3264 #3F62A0 #5B80BC', art=True,
         classic=['#4A6FA5', '#000000', '#FFFFFF', '#42464D', '#4A6FA5', '#B4B8C0', '#42464D', '#FFFFFF',
@@ -620,6 +626,9 @@ THEMES = {
                  'gadget-y 5'],
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go 14',
                'font-small go 12', 'font-head go-medium 20'],
+        term=dict(palette=['#0B0D10', '#E5484D', '#3FB950', '#D29922', '#3B82C4', '#B072D1', '#1FB8A6', '#C9D1D9',
+                           '#4A525C', '#FF6B70', '#5FD872', '#F2C14E', '#6AA8E8', '#D19BF0', '#4FDDCC', '#F0F4F8'],
+                  cursor='#1FB8A6', select='#1D3B3A', font='go-mono 14'),
         pointer=('#0B0D10', '#1FB8A6', None), hot=(2, 2),
         wallpaper='wallpaper tile wallpaper.png', art=True,
         classic=['#0B0D10', '#C9D1D9', '#E6EDF3', '#05080A', '#1FB8A6', '#1A1E24', '#7E8691', '#05080A',
@@ -933,6 +942,11 @@ def write(out, key, cfg):
     L += ['%s %s' % (k, v) for k, v in cfg['colours'].items()]
     L += ['classic ' + ' '.join(cfg['classic']), '']
     L += cfg['metrics'] + [''] + cfg['fonts'] + ['']
+    T = cfg['term']                     # D70 stage 11: the terminal (zenith-term)
+    L += ['# the terminal (zenith-term, docs/d70-zenith.md 27): its 16 colours (0 its background, 7 its text), the cursor,',
+          '# a selection, its font ("topaz 8": the Amiga\'s own 8 x 8, crisp, its rows touching)',
+          'term-palette ' + ' '.join(T['palette']), 'term-cursor ' + T['cursor'], 'term-select ' + T['select'],
+          'term-font ' + T['font'], '']
     L += ['pointer-hot %d %d' % cfg['hot'], cfg['wallpaper']] + (['wallpaper-art art.png'] if cfg.get('art') else [])
     L += ['', '# the 8-bit palette (docs/d70-zenith.md 24.3): ramps of the theme\'s own colours, each "pal8" line one ramp',
           '# ("pal8+" goes on with it); a colour farther than pal8-limit from every ramp is dithered in a small cube']

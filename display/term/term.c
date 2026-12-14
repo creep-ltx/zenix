@@ -8,6 +8,7 @@
 #include "libz.h"
 #include "../display.h"
 #include "model.h"
+#include "tio.h"
 
 static int win, m = -1, rows = 24, cols = 80, pen_of[16], bell_due;
 /* the keys for the program: the master does not wait (a program that does not read its input never stops this
@@ -23,38 +24,7 @@ static void to_pty(const char *s, int n)
     memcpy(pend + npend, s, (u32)n);
     npend += n;
 }
-/* D70 stage 9: paths dropped on the window (Zenith's file manager): typed for the program, each quoted for the shell
- * and a blank after it, as a user would type them */
-static void dropped(int handle)
-{
-    static char buf[DPY_DNDMAX + 1];
-    struct dpydnd q;
-    memset(&q, 0, sizeof q);
-    q.size = sizeof q;
-    q.data = (unsigned)buf;
-    q.len = DPY_DNDMAX;
-    int n = dpy_call(DPY_DND, DND_GET, (unsigned)handle, (unsigned)&q, 0);
-    if (n < 0 || strcmp(q.type, DND_PATHS))
-        return;
-    buf[n < DPY_DNDMAX ? n : DPY_DNDMAX] = 0;
-    for (char *l = buf, *nl; *l; l = nl + 1) {
-        if (!(nl = strchr(l, '\n')))
-            break;
-        *nl = 0;
-        int ctl = 0;                    /* (a name with control bytes is never typed: Ctrl-U, Return...) */
-        for (const char *c = l; *c; c++)
-            ctl |= (unsigned char)*c < 0x20 || *c == 0x7F;
-        if (ctl)
-            continue;
-        to_pty("'", 1);
-        for (char *c = l; *c; c++)
-            if (*c == '\'')
-                to_pty("'\\''", 4);
-            else
-                to_pty(c, 1);
-        to_pty("' ", 2);
-    }
-}
+static void to_pty_c(const char *s, int n) { to_pty(s, n); }
 static void pend_flush(void)
 {
     if (!npend || m < 0)
@@ -72,7 +42,8 @@ void *m_alloc(unsigned n) { return malloc(n); }
 void m_free(void *p) { free(p); }
 void m_bell(void) { bell_due = 1; }
 static void to_pty(const char *s, int n);
-void m_answer(const char *s) { to_pty(s, (int)strlen(s)); }
+void m_answer(int tab, const char *s) { (void)tab; to_pty(s, (int)strlen(s)); }
+void m_panic(const char *why) { dprintf(2, "term: %s\n", why); sys_exit(1); }
 
 static struct { int row, col, n, attr, colour, len; char b[256]; } run = { -1, 0, 0, 0, 0, 0, "" };
 static void run_flush(void)
@@ -235,37 +206,17 @@ static void colours(void)
     }
 }
 
-/* ---- keys, as kernel/kbd.c sends them to a raw-mode program ---- */
+/* ---- keys, as kernel/kbd.c sends them to a raw-mode program (tio.c) ---- */
 static void key(const struct dpyev *e)
 {
-    if (e->code & 0x80)
+    int c = e->code;
+    if (!(c & 0x80) && (c == 0x4C || c == 0x4D) && (e->qual & (GQ_LSHIFT | GQ_RSHIFT))) {
+        m_scrollback(c == 0x4C ? 1 : -1);   /* Shift+Up/Down: the scrollback, a line (the console's Amiga+Up) */
+        dpy_flush();
         return;
-    int c = e->code, shift = e->qual & (GQ_LSHIFT | GQ_RSHIFT), ctrl = e->qual & GQ_CTRL,
-        alt = e->qual & (GQ_LALT | GQ_RALT), mods = (shift ? 1 : 0) | (alt ? 2 : 0) | (ctrl ? 4 : 0);
+    }
     char s[16];
-    int n = 0;
-    if (c >= 0x4C && c <= 0x4F) {
-        if (shift && (c == 0x4C || c == 0x4D)) {    /* Shift+Up/Down: the scrollback, a line (the console's Amiga+Up) */
-            m_scrollback(c == 0x4C ? 1 : -1);
-            dpy_flush();
-            return;
-        }
-        s[n++] = 27;
-        s[n++] = !mods && m_ckm() ? 'O' : '[';
-        if (mods) { s[n++] = '1'; s[n++] = ';'; s[n++] = (char)('1' + mods); }
-        s[n++] = "ABCD"[c - 0x4C];
-    } else if (c >= 0x50 && c <= 0x59) {
-        static const char *const fk[10] = { "\033OP", "\033OQ", "\033OR", "\033OS", "\033[15~", "\033[17~", "\033[18~",
-                                            "\033[19~", "\033[20~", "\033[21~" };
-        strcpy(s, fk[c - 0x50]);
-        n = (int)strlen(s);
-    } else if (c == 0x46) { strcpy(s, "\033[3~"); n = 4; }          /* Del */
-    else if (c == 0x5F) { strcpy(s, "\033[2~"); n = 4; }            /* Help = Insert */
-    else if (c == 0x42 && shift) { strcpy(s, "\033[Z"); n = 3; }    /* Shift+Tab */
-    else if (c == 0x41) s[n++] = 127;                               /* Backspace: DEL, as the console in raw mode */
-    else
-        for (int i = 0; i < 4 && e->ch[i]; i++)
-            s[n++] = (char)e->ch[i];
+    int n = tio_key(e, m_ckm(), s);
     if (n)
         to_pty(s, n);
 }
@@ -276,9 +227,10 @@ static void resize(int w, int h)
     if (r < 4 || c < 20 || (r == rows && c == cols))
         return;
     present();
+    if (m_rows(r) < 0)
+        return;                         /* (no memory for the new grids: the old size stays) */
     rows = r;
     cols = c > 80 ? 80 : c;
-    m_rows(rows);
     m_setcols(cols);
     struct winsize ws = { (unsigned short)rows, (unsigned short)cols, 0, 0 };
     ioctl(m, TIOCSWINSZ, &ws);          /* the program on the pty gets SIGWINCH */
@@ -457,7 +409,7 @@ int main(int argc, char **argv)
             } else if (e.type == EV_RESIZE) resize(e.w, e.h);
             else if (e.type == EV_CLOSE) gone = 1;
             else if (e.type == EV_MENU) menu(&e);
-            else if (e.type == EV_DROP && e.code == DROP_DROP) dropped(e.arg);
+            else if (e.type == EV_DROP && e.code == DROP_DROP) tio_drop(e.arg, to_pty_c);
         }
         if (quit_menu_new == 1) {
             quit_menu_new = 0;

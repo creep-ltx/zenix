@@ -280,7 +280,8 @@ FAMILY_CONFIG = {"desktop": ["etc/dlogin", "etc/zdesk/keys", "etc/zdesk/menu", "
 # a family's data files from the source tree (DESIGN D51: the TrueType font the desktop ships)
 FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.ttf")],
                # DESIGN D70 stages 4-5: Go Medium (titles, buttons) and the three themes (tools/mkthemes.py's output)
-               "zenith": [("display/ttf/go-medium.ttf", "/usr/share/fonts/truetype/go-medium.ttf")] +
+               "zenith": [("display/ttf/go-medium.ttf", "/usr/share/fonts/truetype/go-medium.ttf"),
+                          ("display/ttf/go-mono.ttf", "/usr/share/fonts/truetype/go-mono.ttf")] +
                          [(os.path.relpath(os.path.join(d, f), ROOT),
                            "/usr/share/themes/" + os.path.relpath(os.path.join(d, f), os.path.join(ROOT, "display/zt/themes")))
                           for d, _, fs in sorted(os.walk(os.path.join(ROOT, "display/zt/themes"))) for f in sorted(fs)]}
@@ -323,6 +324,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                            ("f", 0o755, "build:zenith-files.zx", "/bin/zenith-files"),
                            # D70 stage 10: the picture viewer (its decoders are the package desktop's)
                            ("f", 0o755, "build:zenith-view.zx", "/bin/zenith-view"),
+                           # D70 stage 11: the terminal
+                           ("f", 0o755, "build:zenith-term.zx", "/bin/zenith-term"),
                            ("d", 0o755, None, "/etc/dlogin.d"),
                            ("c", 0o644, "display/zenith/zenith.dlogin", "/etc/dlogin.d/zenith"),
                            ("d", 0o755, None, "/usr/share/zenith"),

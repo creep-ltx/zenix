@@ -2011,3 +2011,183 @@ Two additions, in docs/claims.md and docs/frozen-interfaces.md (D70 stage 11) be
 | 3 | Memory without an MMU? | One buffer, malloc'd at set, the old one freed only after the new one is in (a failed set keeps the old). |
 | 4 | Older and newer parts meeting? | An older server: -ENOSYS (the terminal's own clipboard). An older terminal: the OSC swallowed (the screen as before this stage). A newer telnet on the console: the call works and nothing is sent. |
 | 5 | One system? | One clipboard in the one server; the rules are the console's own bits and meanings (D20 4.3), not a second set. |
+
+### 27.2 Speed and correctness first (26.2's and 26.11's left-overs)
+
+**A theme switch's hold of the screen (displayd-zenith).** Stage 10 took back libzt's lazy part lookup because
+zsession-test then saw the panel keep the old theme's colours. Traced with a debug build (each `EV_EXPOSE` the hold
+waits for, each `DPY_DRAW` that ends a window's wait): the server held the screen until every exposed window's next
+`DPY_DRAW`, but the session answered exposes that were queued *before* the switch (in the old theme's colours) after
+the switch's `DPY_WM_STYLE2` and before it read the `DPYS_THEME` event. Those draws ended the hold, the screen was
+pushed with the old panel, and the real redraw came 2-3 s later, after the test's dump. A faster program (the lazy
+lookup) only made it likelier. The fix: the server notes each client's ring count just past its `DPYS_THEME` record
+and counts a window's draw for the hold only once that client's tail has passed it (read from its ring, through
+`POST_READ` under full protection); a full ring (records lost) waits for nothing; `HOLD_MAX` still caps the wait. With
+it libzt finds each part when first drawn again: the kit's theme read 0.51 -> 0.33 s (stage 10's emulator figure).
+zsession-test passed three runs out of three (it failed in the first run with the lazy lookup alone). displayd and
+displayd-nortg are byte for byte main's: the hold is the Zenith build's only.
+
+**JPEG in 68020 assembler** (`display/img/jpeg68k.S`): a sequential block's DC and AC coefficients (the 9- and 11-bit
+tables, the bits in registers for the block, jpeg.c's `fill` and slow ways called for the rest) and the IDCT at 8 and
+4 points, the same arithmetic as the C (the 16 x 16 `muls.w`, the rounding, the wrapping; the clamp table's +128
+folded into the rounding constant gives the same index after the mask, also when a damaged block's sum wraps). The C
+stays the reference: the PC's build and img-host-test use it (still 0 levels off libjpeg-turbo), `-DJPEG_C` builds it
+on the 68k. In both: a block is not cleared at 1/8 (only its DC is read, always written) and a block's place in the
+rows is stepped (three 32-bit multiplies a block before). `tools/jpeg68k-test.sh` decodes 9 pictures with both on
+FS-UAE's 68020 and compares the streams byte for byte (equal), and times them (**an emulator's figures**):
+
+| Picture | C (stage 10) | Assembler |
+|---|---|---|
+| 1600 x 1200 photo at 1/8 (a thumbnail) | 10.75 s | 9.02 s |
+| the same fitted to 624 x 468 (1/2, averaged) | 47.2 s | 44.4 s |
+| the same at 800 x 600 (`-q`) | 30.6 s | 28.2 s |
+| 640 x 480, 4:4:4, q 95, full size | 26.8 s | 24.9 s |
+| 640 x 480, 4:2:2, q 100 (large coefficients) | 28.8 s | 25.8 s |
+| 640 x 480 grey | 9.02 s | 8.53 s |
+
+Less than hoped: on this emulated A1200 the time is the decoder's memory traffic, not its instructions. A thumbnail's
+45,000 blocks cost about 2,800 cycles each, and the assembler's inner loop (about 20 instructions a coefficient, in
+the 68020's 256-byte instruction cache) did not move that much; stage 7 measured this machine's "fast RAM" at about
+36 cycles a pixel for a long copy. A real 68030 (Zenith's minimum) with its data cache and burst fills is the figure
+that counts; nothing here has run on one.
+
+### 27.3 `zenith-term` (display/term/zterm.c, /bin/zenith-term, docs/man/zenith-term.txt)
+
+**One terminal, two faces.** 11.1 planned term's deep path inside term. Built instead as a program of its own in the
+package zenith over the same cell model (display/term/model.c: the kernel's term.c, unchanged), because everything
+Zenith adds (tabs, fonts, the theme, the clipboard, keys, selection) would cost every classic and demo-floppy user
+(goal 4: the base unchanged in size). What both share is written once: the parser (model.c), the keys sent to the
+program and the drops typed (display/term/tio.c, new: term's own copies moved there). On the classic desktop
+zenith-term starts term. The session's Terminal (menu, keys, the launcher's `.app`) runs zenith-term.
+
+- **The model, grown for tabs** (display/term/model.c; kernel/term.c only got `#ifndef` guards, the kernel image is
+  byte for byte the same): a tab is one of the model's consoles (1-9; `m_tab` the one shown, `con_cur`, so only it
+  draws; `m_write_to` feeds the others' grids); zenith-term builds it with 1,000 lines of scrollback a tab (`HLINES`,
+  its high-row slots 16 bits wide) and grids 128 columns wide (`tcols`), term with 200 and 80 as before. New readers:
+  a display row of the scrollback view (`m_view_row`), a line's text (`m_text`, UTF-8), the cursor, the rules
+  (`m_rules`, the console's `rules_set`). **Fixed on the way:** `m_rows` changed the model's row count without new
+  grids, so a term window made taller than it began wrote past its grids (no MMU: another program's memory). It now
+  makes every tab's grids again (`term_regrid`, the console's own two steps; the cursor's row kept on the screen, the
+  rows above it into the scrollback); refused for want of memory, the old size stays.
+- **Drawing.** A cell run (one colour, one font, consecutive cells) is one `O_RTEXT` with an opaque background: the
+  server fills the box and writes only covered pixels (stage 3's fast path), so a row is a handful of orders. A
+  font whose Latin-1 glyphs are not all one cell wide (a proportional Amiga font) is drawn a cell at a time. Rows are
+  as tall as the font: Go Mono 14 gives 7 x 14 cells, the 8 x 8 Topaz 8 x 8; nothing is added between rows.
+- **Box lines and blocks as shapes** (U+2500-257F, 2580-259F) in every font but the 8 x 8 (whose own glyphs, the
+  console's, already tile): blocks, halves, eighths and quadrants as fills of exact cell fractions; the shades as the
+  mix of their two colours (25, 50, 75 %); box lines as light, heavy or double strokes from the cell's middle to its
+  edges (arcs as corners, dashes as lines). A TrueType font's own box glyphs do not reach its line height; these do,
+  so a board's art joins up in any font.
+- **Colours.** Each theme's `term-palette` (16 colours, 0 the background, 7 the text), `term-cursor`, `term-select`
+  and `term-font` (tools/mkthemes.py; the packs' stamps follow the theme files): Daylight an ink-dark slate with soft
+  colours, Heritage a deep Amiga blue with the Amiga's own 8 x 8 Topaz and an orange cursor, Undercity near-black with
+  the cold teal and the hot red. A theme file without them gets the VGA's colours. Bold is the bright colour (boards
+  draw it so; `bold-bright no` gives the server's bold). The board's VGA colours while its rules say `CONR_CGAPAL`.
+- **Boards in a window (OSC 7730, 27.1).** telnet's Amiga and PC modes set the console's rules; over a pty the call
+  fails, so telnet now sends them as OSC 7730 when its output is a terminal, and zenith-term applies them to that
+  tab's model (`rules_set`: wrap at once, ESC[2J homes, bold bright, iCE, the VGA's colours, LF alone, 8-bit Latin-1
+  text). The PC font is not loaded in a window: CP437 comes as UTF-8 (telnet's fallback) and its box lines and blocks
+  are drawn as shapes. The 8 x 8's Latin-1 glyphs are the ROM's Topaz: Amiga boards' art looks as on the Amiga.
+- **Tabs** (up to nine, a pty and a program each): the bar (the theme's tab parts) appears with the second tab; a
+  program's end closes its tab; output to a tab not shown goes into its grids only.
+- **Scrollback, fast.** The view moves by copying what stays (`O_COPY`) and drawing only the lines that came into
+  view; output while the view is back keeps the view on its lines; the title says how far back it is. A screen's
+  scrolling during output is term's: a burst is one copy and the rows it left, at most every 4 ticks (jump scroll).
+- **Selection, copy and paste.** The left button selects (a drag; a double click a word), the selection is copied to
+  the session's clipboard when the button is let go (`DPY_CLIP`, 27.1; and by RA+C); the middle button or RA+V
+  pastes it as typed (a newline is Return), into the pty as it takes it (a paste of 64 KB never blocks the window).
+- **Keys** from `~/.config/zenith-term/keys` (written when missing; `-K` prints them): the keys format's names with
+  the right Amiga key (`<RA-t>`; the left is the session's), parsed by `keys_mods` and the one raw-key table, now in
+  display/lib/keys.c (`keys_raw`, moved out of zdesk/wmkeys.c, which uses it too). Every other key goes to the
+  program. Menus in the panel: Terminal, Edit, View (fonts, 80 x 25, 80 x 32, the keys window).
+- **Sizes.** 80 x 25 by default (a board's screen; `size CxR` in the settings), at most what the screen holds: at
+  640 x 256 in the 8 x 8 that is 77 x 22. No resize steps: the server keeps a window's steps from the size it has, and
+  the tab bar or a font change alters what is not cells, so the rows shrank by one at each theme switch with steps; a
+  size the cells do not fill is the margin's colour.
+
+### 27.4 Tests
+
+- `tools/zterm-test.sh` (FS-UAE, in check.sh's list): the A1200 (68EC020, 8 MB) with Zenith installed, a pretend card
+  of 800 x 600 at 32 bits (and 640 x 256); text made by `tools/mkansi.py` (ours: a ZENIX logo in full blocks with
+  shaded edges, half blocks, a double-line frame, light and heavy box lines, the 16 colours, text; a shell's coloured
+  listing; an Amiga board's Latin-1 bytes; 2,000 numbered lines). ztgallery drives the session and the terminal by
+  keys and the mouse; `tools/zterm-check.py` compares the dumped card with the cells mkansi wrote: every cell of the
+  80 x 25 board screen (blocks and halves exact, shades the mix, box lines through the middle to the edges, letters in
+  their colour) in Go Mono 14 (Daylight), Topaz 8 (Heritage's), Undercity, under the tab bar, and at 640 x 256 (76 x 21
+  of it in the 8 x 8); the logo's stem one unbroken line over seven rows (rows touch) in both fonts; the Amiga board's
+  bytes one cell each in 8-bit mode (a UTF-8-looking pair stays two cells); a second tab by its key; the font a size
+  larger and back, 80 x 32 and 80 x 25 by their keys; a line selected by the mouse, copied to the clipboard, pasted
+  into `cat`, written to a file: the same text; the scrollback a line back (the rows one row lower, pixel for pixel:
+  the copy), two pages back (the title), and forward to the end: every pixel as before; 2,000 lines through cat
+  timed in zenith-term (both fonts) and term. Screenshots (`ZT_SHOTS`) in the three themes.
+- `tools/jpeg68k-test.sh` (FS-UAE, in check.sh's list): 27.2.
+- zsession-test now checks that the Terminal item starts zenith-term; zup-host-test packs it; term-test (the parser
+  on the PC) unchanged and passing.
+
+### 27.5 Speed (FS-UAE's A1200, a 68EC020 at 14 MHz, cycle exact, 8 MB; **an emulator's figures**)
+
+- 2,000 lines of 84 characters through `cat` (each wraps to two rows: 4,000 rows scrolled): zenith-term in Go Mono
+  14 72 s, in Topaz 8 75 s; the classic term on the same deep server 207 s (where its time goes was not measured).
+  A burst is shown at most every 4 ticks as one copy and the rows it
+  left.
+- The scrollback: a page back is one `O_COPY` of what stays plus the rows that came into view; 49 lines back (more
+  than a screen) is the whole view drawn once.
+- A window's start: 2.8 s to the first picture with Go Mono 14 already drawn by ttf2font (7.5 s the first time on a
+  system: ttf2font draws the size once and caches it), 2.1 s in Topaz 8.
+
+### 27.6 Sizes and memory (68k, measured)
+
+- **zenith-term** 98,152 bytes on disk (its own code 26 KB at -O2 and the cell model with the console's parser
+  26 KB as compiled, before the link drops what is unused; libzt, libdisplay, keys, libz); in the package zenith with Go Mono (`display/ttf/go-mono.ttf`, 43,504
+  bytes, cut as Go Regular is, the same BSD-3 licence: display/ttf/gofont.LICENSE). Memory a tab: its grids (128
+  columns x rows x 3 + the row table: 9.7 KB at 25 rows) and, once it scrolls, its scrollback of 1,000 lines of 128
+  columns (256 KB, allocated whole on the first scroll; a line with characters past U+00FF takes a 128-byte row more
+  from a pool). Nine tabs that all scrolled: 2.3 MB. A scrollback that cannot be had is said once and the tab goes on
+  without it; a tab's grids that cannot be had end the program with a line (the parser's panic), never a hang.
+- **term** 39,764 -> 43,172 bytes (+3,408: the grids made again on a resize, the fix in 27.3, and tio.c);
+  **telnet** +296 (OSC 7730); **zdesk** +380 and **zenith** +1,032 (the raw keys' table now in keys.c with F1-F10,
+  `-`, `=`, `,`, `.`; the session's Terminal runs zenith-term); **dlogin** unchanged.
+- **displayd-zenith** 152,756 -> 153,820 (+1,064: the clipboard, the hold's ring check). **displayd and
+  displayd-nortg byte for byte main's** (`cmp`); the kernel image byte for byte main's (kernel/term.c's guards only).
+- **/lib/img/jpeg** 33,872 -> 34,128 (+256: the assembler in, the C's block loop and two IDCTs out on the 68k).
+
+### 27.7 The review
+
+An independent reviewer read the changes (the server's hold and clipboard, the assembler against the C, the model,
+zterm.c, telnet, keys, the theme parser) and found no divergence between the assembler and the C (offsets, the ABI,
+the slow ways' arguments, the clamp index's wrap checked by hand). Its findings, all fixed:
+- a background tab's answer to ESC[6n (a board's ANSI detection) was typed into the shown tab's program: answers go
+  to their own tab now (`m_answer(tab, ...)`);
+- an OSC 7730 took effect for the text before it in the same read: the output is now written up to each control
+  string's end, then the string acts (the rules for the text that follows, as frozen);
+- a paste while scrolled back left the view stale and the title "lines back": it returns to the end first;
+- only a one-line scroll was seen as a scroll: the parser joins a write's scrolls into one (`m_move(0, k, rows - k)`),
+  so the view drifted while scrolled back and lost the one-copy scroll: any k now, and the view kept by the
+  scrollback's growth;
+- the parser's out-of-memory panic was an endless loop: it now says so and ends; a failed scrollback is said once;
+- the last character of a full 128-column line of 3-byte characters was cut from a copy; a selection past the
+  clipboard's 64 KB is said;
+- a selection's line numbers move once the scrollback is full and output scrolls: it is dropped then;
+- `DPY_CLIP` answered on a screen that was not deep (the frozen text says a `DPYCAP_SHARED` server): -ENODEV now, as
+  `DPY_DND`; `CLIP_GET` checks the struct's size; `dpy_clip_set` refuses a type longer than 15 bytes;
+- a ring that lost records after the theme's record dropped the hold's wait for that client: only when the theme's
+  record itself was lost;
+- on the classic desktop the hand-over to term passed `--` and stripped `-v`/`-f` from the command's own words;
+- a long drop could be cut in the middle of a quoted name by the 512-byte key buffer (term had it too): a drop is
+  typed in one piece (zenith-term: as a paste, any length);
+- pasted text could type ESC and control characters into the program: only Tab and text (a newline as Return).
+Kept: the scrollback's 1,000 lines a tab (256 KB when used; Zenith's minimum machine has 16 MB) and its stub's "fast
+RAM" answer (Zenith needs fast RAM).
+
+### 27.8 What is left
+
+- **Real hardware:** nothing of this stage has run on a real card, a real 68030 or the PiStorm; the JPEG
+  assembler's speed is to be measured on a real 68030 (the emulated A1200's memory hides it).
+- **Not built:** mouse reporting to programs, 256 and true colours as RGB (shown as the nearest of 16, as on the
+  console), bracketed paste, a bell, a search in the scrollback, a scroll bar (the title says how far back), bold
+  and italic font faces (bold is the bright colour, or the server's bold), the PC font (CP437 comes as UTF-8 in a
+  window; in the 8 x 8 its glyphs are the console's Unicode supplement's), more than 128 columns.
+- **The partner's verdict** on the terminal's look, from the screenshots.
+
+Stage 11: 2026-12-14, verified (FS-UAE: zterm-test's cells and pixels, jpeg68k-test's streams, zsession-test three
+times; PC: img-host-test, term-test, themes-host-test); emulator timings labelled; nothing on real hardware.

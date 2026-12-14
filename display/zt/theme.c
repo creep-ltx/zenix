@@ -249,6 +249,9 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
     u8 ins[ZP_N][4], out[ZP_N];
     u16 sz[ZP_N][4];                    /* "size NAME W H [W2 H2]": the parts' sizes without opening each picture */
     int group = 0;                      /* a group colour given (else the window's) */
+    int tpal = 0;                       /* a term-palette given (else the VGA's) */
+    t->tfont.name[0] = 0;
+    t->tcursor = t->tselect = 0xFFFFFFFFu;
     memset(ins, 0, sizeof ins);
     memset(out, 0, sizeof out);
     memset(sz, 0, sizeof sz);
@@ -281,6 +284,16 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
         else if (!strcmp(w[0], "gamma")) { int g = tenths(w[1]); t->gamma = (u8)(g >= 10 && g <= 30 ? g : 12); }
         else if (!strcmp(w[0], "classic") && c == 17)
             for (int i = 0; i < 16; i++) hexcol(w[1 + i], &t->classic[i]);
+        else if (!strcmp(w[0], "term-palette") && c == 17) {
+            for (int i = 0; i < 16; i++) hexcol(w[1 + i], &t->term[i]);
+            tpal = 1;
+        } else if (!strcmp(w[0], "term-cursor")) hexcol(w[1], &t->tcursor);
+        else if (!strcmp(w[0], "term-select")) hexcol(w[1], &t->tselect);
+        else if (!strcmp(w[0], "term-font") && c == 3 && strlen(w[1]) < sizeof t->tfont.name && atoi(w[2]) > 0 &&
+                 atoi(w[2]) < 100) {
+            strcpy(t->tfont.name, w[1]);
+            t->tfont.size = (u8)sc(t, atoi(w[2]));
+        }
         else if (!strcmp(w[0], "unit")) t->unit = (short)sc(t, v);
         else if (!strcmp(w[0], "control")) t->control = (short)sc(t, v * 4);
         else if (!strcmp(w[0], "pad")) t->pad = (short)sc(t, v * 4);
@@ -347,6 +360,17 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
     if (t->radius < 0 || t->radius > 64) t->radius = 0;
     if (!group)
         t->col[ZC_GROUP] = t->col[ZC_WINDOW];
+    if (!tpal) {                        /* (the VGA's 16 colours: an older theme file names none) */
+        static const unsigned vga[16] = { 0x000000, 0xAA0000, 0x00AA00, 0xAA5500, 0x0000AA, 0xAA00AA, 0x00AAAA, 0xAAAAAA,
+                                          0x555555, 0xFF5555, 0x55FF55, 0xFFFF55, 0x5555FF, 0xFF55FF, 0x55FFFF, 0xFFFFFF };
+        memcpy(t->term, vga, sizeof vga);
+    }
+    if (t->tcursor == 0xFFFFFFFFu) t->tcursor = t->col[ZC_ACCENT];
+    if (t->tselect == 0xFFFFFFFFu) t->tselect = t->col[ZC_SELECT];
+    if (!t->tfont.name[0]) {
+        strcpy(t->tfont.name, t->font[ZF_MONO].name);
+        t->tfont.size = t->font[ZF_MONO].size;
+    }
     /* the icons: the folder icons/ of the theme named by "icons" (the user's first), else the theme's own */
     if (icons[0]) {
         snprintf(t->idir, sizeof t->idir, "%s/.config/zenith/themes/%s/icons", h ? h : "/", icons);

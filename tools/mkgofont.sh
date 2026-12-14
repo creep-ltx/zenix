@@ -4,9 +4,11 @@
 # (the Go project's fonts, BSD-3-Clause: display/ttf/gofont.LICENSE), cut with fontTools' pyftsubset to Latin-1,
 # Latin Extended-A, the dashes, quotes, bullet, ellipsis, euro, trade mark, arrows, box lines and blocks; its hinting
 # left out (Zenix draws without it). Run once by hand; the result is committed as display/ttf/go.ttf. Zenith (DESIGN
-# D70 9.2) adds Go Medium (titles and buttons) the same way: display/ttf/go-medium.ttf.
+# D70 9.2) adds Go Medium (titles and buttons) the same way: display/ttf/go-medium.ttf, and (stage 11) Go Mono for
+# the terminal: display/ttf/go-mono.ttf.
 #   tools/mkgofont.sh Go-Regular.ttf [go.ttf]      (from golang.org/x/image/font/gofont/ttfs; pyftsubset on PATH)
 #   tools/mkgofont.sh Go-Medium.ttf go-medium.ttf
+#   tools/mkgofont.sh Go-Mono.ttf go-mono.ttf
 set -e
 [ -f "$1" ] || { echo "usage: tools/mkgofont.sh Go-Regular.ttf [OUT.ttf]" >&2; exit 2; }
 src=$(realpath "$1") out=${2:-go.ttf}
