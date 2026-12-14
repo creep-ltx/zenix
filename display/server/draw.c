@@ -776,6 +776,49 @@ static int ovl_hit(const struct rect *r)
                     return 1;
     return 0;
 }
+/* the columns of the band b that meet some window's overlay pieces: at most OVSEG runs x0, x1 in cx, rising, apart
+ * (runs closer than OVGAP joined: a short straight push costs more than it saves) -> how many */
+#define OVSEG 8
+#define OVGAP 16
+static int ovl_cols(const struct rect *b, s16 *cx)
+{
+    s16 xs[2 * 48];
+    int n = 0;
+    struct rect k;
+    for (int i = 0; i < novl; i++) {
+        if (!wins[ovls[i].slot].id || !r_and(&k, &ovls[i].sh, b))
+            continue;
+        for (int j = 0; j < ovls[i].rg.n; j++) {
+            if (!r_and(&k, &ovls[i].rg.r[j], b))
+                continue;
+            if (n == 48) {              /* (too many pieces: the band's whole width, as before stage 8) */
+                cx[0] = b->x0;
+                cx[1] = b->x1;
+                return 1;
+            }
+            int t = n++;                /* kept in order of x0 */
+            while (t > 0 && xs[2 * t - 2] > k.x0) {
+                xs[2 * t] = xs[2 * t - 2];
+                xs[2 * t + 1] = xs[2 * t - 1];
+                t--;
+            }
+            xs[2 * t] = k.x0;
+            xs[2 * t + 1] = k.x1;
+        }
+    }
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        if (m && (xs[2 * i] <= cx[2 * m - 1] + OVGAP || m == OVSEG)) {
+            if (xs[2 * i + 1] > cx[2 * m - 1])
+                cx[2 * m - 1] = xs[2 * i + 1];
+            continue;
+        }
+        cx[2 * m] = xs[2 * i];
+        cx[2 * m + 1] = xs[2 * i + 1];
+        m++;
+    }
+    return m;
+}
 static dpx *ovbuf;                      /* a band's pixels with the overlays blended in (at most OVBAND lines) */
 static u32 ovcap;
 #define OVBAND 32
@@ -795,27 +838,52 @@ static void deep_put(const struct rect *r)
             b.y0 = (s16)y;
             if (b.y1 > y + OVBAND)
                 b.y1 = (s16)(y + OVBAND);
-            u32 bw = (u32)(b.x1 - b.x0), need = bw * (u32)(b.y1 - b.y0);
-            if (need > ovcap) {
+            if ((u32)(b.x1 - b.x0) * (u32)(b.y1 - b.y0) > ovcap) {     /* (a wider screen than the last) */
                 free(ovbuf);
                 ovbuf = malloc((u32)scr.w * OVBAND * 4);
                 ovcap = ovbuf ? (u32)scr.w * OVBAND : 0;
             }
-            if (!ovbuf || !ovl_hit(&b)) {   /* (no memory: the band without its overlays) */
+            if (!ovbuf) {               /* (no memory: the band without its overlays) */
                 deep_put_band(&c, &b, &p);
                 continue;
             }
-            /* the band's own map: pixel (x, y) of the screen at ovbuf[(y - b.y0) * bw + x - b.x0] */
-            struct dpmap m = { (dpx *)((unsigned long)ovbuf - ((u32)b.y0 * bw + (u32)b.x0) * 4), bw };
-            dp_copy(DPM(&scr), b.x0, b.y0, &m, FBR(b));
-#ifdef ZT_PROFILE
-            u32 t0 = sys_hrtime();
-            ovl_draw(&m, &b);
-            prof[1] += sys_hrtime() - t0;
+            /* D70 stage 8: only the band's columns that meet an overlay piece go through the scratch copy and the
+             * blend; the columns between them (a window's inside beside its shadow's sides) are pushed straight */
+            s16 cx[2 * OVSEG];
+#ifdef OVL_WHOLE                        /* (make UDIAG=-DOVL_WHOLE: stage 7's way, the band's whole width, to compare) */
+            int ns = 1, x = b.x0;
+            cx[0] = b.x0;
+            cx[1] = b.x1;
 #else
-            ovl_draw(&m, &b);
+            int ns = ovl_cols(&b, cx), x = b.x0;
 #endif
-            dp_put(&c, &m, FBR(b), &p, pen_rgb);
+            for (int k = 0; k < ns; k++) {
+                struct rect g = b, o = b;
+                g.x0 = (s16)x;
+                g.x1 = cx[2 * k];
+                if (g.x0 < g.x1)
+                    deep_put_band(&c, &g, &p);
+                o.x0 = cx[2 * k];
+                o.x1 = cx[2 * k + 1];
+                x = o.x1;
+                /* the piece's own map: pixel (x, y) of the screen at ovbuf[(y - o.y0) * ow + x - o.x0] */
+                u32 ow = (u32)(o.x1 - o.x0);
+                struct dpmap m = { (dpx *)((unsigned long)ovbuf - ((u32)o.y0 * ow + (u32)o.x0) * 4), ow };
+                dp_copy(DPM(&scr), o.x0, o.y0, &m, FBR(o));
+#ifdef ZT_PROFILE
+                u32 t0 = sys_hrtime();
+                ovl_draw(&m, &o);
+                prof[1] += sys_hrtime() - t0;
+#else
+                ovl_draw(&m, &o);
+#endif
+                dp_put(&c, &m, FBR(o), &p, pen_rgb);
+            }
+            if (x < b.x1) {
+                struct rect g = b;
+                g.x0 = (s16)x;
+                deep_put_band(&c, &g, &p);
+            }
         }
         return;
     }

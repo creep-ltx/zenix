@@ -76,8 +76,16 @@ struct dpcard {
 };
 struct dpptr { const dpx *img; int w, h; int x, y; };   /* the pointer: its picture's top left (logical); img 0: none */
 /* the 8-bit fallback's palette (docs/d70-zenith.md 4.3): 0-15 the classic pens, 16-231 a 6 x 6 x 6 cube, 232-255
- * greys 8, 18 .. 238; rgb[i] 0x00RRGGBB */
+ * greys 8, 18 .. 238; with a theme's ramps (dp_pal8set, docs/d70-zenith.md 24.3) 16.. the ramps' entries,
+ * DP_P8CUBE.. a 5 x 5 x 5 cube (levels 0, 64, 128, 191, 255), the rest black; rgb[i] 0x00RRGGBB */
 void dp_pal8(dpx rgb[256], const dpx *pens);
+#define DP_P8MAX 112                    /* DPY_PAL8MAX */
+#define DP_P8START 0x01000000u          /* PAL8_START: the entry begins a ramp */
+#define DP_P8CUBE 128
+/* a theme's ramps (n entries 0x00RRGGBB | DP_P8START, copied; 0: stage 1's palette again) and the limit (gun steps):
+ * a colour within the limit of a ramp is dithered between two neighbours on it, any other in the cube */
+void dp_pal8set(const dpx *ent, int n, int limit);
+int dp_pal8n(void);                     /* the ramps' entries in use (0: stage 1's palette) */
 /* the card's index for a colour at (x, y): a pen's exact colour its pen, else the 4 x 4 ordered dither's */
 unsigned dp_index8(dpx v, int x, int y, const dpx *pens);
 /* r (clipped here to the bitmap) of s into the card in its format, with the pointer over it; pens: the 16 classic

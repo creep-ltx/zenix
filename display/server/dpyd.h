@@ -24,8 +24,14 @@ struct bm {
     u8 lead;                    /* D69: bytes allocated before p (a checked grab: the drag's playfield 1 names p - 8) */
 };
 struct rect { s16 x0, y0, x1, y1; };    /* x1, y1 exclusive */
+#ifdef ZENITH
+#define RMAX 64                 /* (D70 stage 8: rounded corners cut each window's outline into three rectangles, so
+                                 * the desktop behind four windows and the panel needed more than 24 pieces: what was
+                                 * dropped was never drawn, seen as unpainted strips of the wallpaper) */
+#else
 #define RMAX 24                 /* rectangles a region holds; more: the rest is not drawn (too little, never over
                                  * another window: the painter draws what it holds back to front) */
+#endif
 struct region { u16 n; u8 over; struct rect r[RMAX]; };    /* over: pieces were dropped */
 
 extern struct bm scr;           /* the screen (on a card, D43: the pens' bitmap in fast RAM, shown by fb_show) */

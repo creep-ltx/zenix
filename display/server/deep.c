@@ -276,12 +276,12 @@ static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const
              * below: one blend a column) */
             const dpx *q = row + ix0;
             dpx *ms = memo_s, *md = memo_d, *mr = memo_r;
-            if (y == y0)
+            if (y == y0) {
                 for (int k = 0; k < n; k++) {
                     dpx v = q[k], b = p[k];
                     ms[k] = v, md[k] = b, p[k] = mr[k] = over(v, b);
                 }
-            else
+            } else
                 for (int k = 0; k < n; k++) {
                     dpx v = q[k], b = p[k];
                     if (v != ms[k] || b != md[k]) {
@@ -359,10 +359,41 @@ void dp_planar(const u8 *img, unsigned stride, unsigned bpr, int depth, const u8
 }
 
 /* ---- the card ---- */
-void dp_pal8(dpx rgb[256], const dpx *pens)
+/* D70 stage 8: a theme's ramps (DPY_WM_PAL8, docs/d70-zenith.md 24.3); p8n 0: stage 1's palette and rule */
+static dpx p8e[DP_P8MAX];               /* the entries, 0x00RRGGBB */
+static u8 p8s[DP_P8MAX];                /* 1: the entry begins a ramp */
+static int p8n;
+static u32 p8lim;                       /* the limit, squared */
+static u32 p8gen;                        /* changed with the palette: the push's caches made again */
+#define COLD __attribute__((cold))      /* (the palette's set-up and a colour's first look-up: small, not fast) */
+static const u8 lv5[5] = { 0, 64, 128, 191, 255 };
+COLD void dp_pal8set(const dpx *ent, int n, int limit)
+{
+    if (n < 0 || n > DP_P8MAX)
+        n = 0;
+    for (int i = 0; i < n; i++) {
+        p8e[i] = ent[i] & 0xFFFFFFu;
+        p8s[i] = (u8)(!i || (ent[i] & DP_P8START));
+    }
+    p8n = n;
+    p8lim = (u32)(limit & 255) * (u32)(limit & 255);
+    p8gen++;
+}
+int dp_pal8n(void) { return p8n; }
+
+COLD void dp_pal8(dpx rgb[256], const dpx *pens)
 {
     for (int i = 0; i < 16; i++)
         rgb[i] = pens[i] & 0xFFFFFFu;
+    if (p8n) {                          /* 16.. the ramps, DP_P8CUBE.. the 5 x 5 x 5 cube, the rest black */
+        for (int i = 16; i < 256; i++)
+            rgb[i] = 0;
+        for (int i = 0; i < p8n; i++)
+            rgb[16 + i] = p8e[i];
+        for (int i = 0; i < 125; i++)
+            rgb[DP_P8CUBE + i] = (u32)lv5[i / 25] << 16 | (u32)lv5[i / 5 % 5] << 8 | lv5[i % 5];
+        return;
+    }
     for (int i = 0; i < 216; i++)
         rgb[16 + i] = (u32)(i / 36 * 51) << 16 | (u32)(i / 6 % 6 * 51) << 8 | (u32)(i % 6 * 51);
     for (int i = 0; i < 24; i++)
@@ -397,12 +428,88 @@ static u32 index8(dpx v, int x, int y)
     return 16 + cube1(r, t) * 36 + cube1(g, t) * 6 + cube1(b, t);
 }
 
+/* the 5 x 5 x 5 cube's gun (a theme's palette): the lower or the upper level's number at the threshold t */
+static inline u32 cube5(u32 v, u32 t)
+{
+    u32 k = v >= 191 ? 3 : v >= 128 ? 2 : v >= 64 ? 1 : 0, lo = lv5[k], hi = lv5[k + 1];
+    return k + ((v - lo) * 32 > (2 * t + 1) * (hi - lo));
+}
+static inline u32 dist2(dpx a, dpx b)
+{
+    int r = (int)(a >> 16 & 255) - (int)(b >> 16 & 255), g = (int)(a >> 8 & 255) - (int)(b >> 8 & 255),
+        bb = (int)(a & 255) - (int)(b & 255);
+    return (u32)(r * r + g * g + bb * bb);
+}
+/* the ramp rule for v whose nearest entry is e (at the squared distance de): the two indices to dither between
+ * (*a, *b; *b == *a: no dither), the segment's dc and L (the upper one when 32 dc > (2t + 1) L) -> 0; -1: the cube */
+COLD static int ramp2(dpx v, int e, u32 de, u32 *a, u32 *b, u32 *dc, u32 *L)
+{
+    *a = *b = 16 + (u32)e;
+    *dc = 0;
+    *L = 1;
+    if (!de)
+        return 0;
+    int p = e > 0 && !p8s[e] ? e - 1 : -1, q = e + 1 < p8n && !p8s[e + 1] ? e + 1 : -1, nb;
+    if (p < 0 && q < 0)
+        nb = -1;
+    else if (p < 0)
+        nb = q;
+    else if (q < 0)
+        nb = p;
+    else
+        nb = dist2(v, p8e[p]) <= dist2(v, p8e[q]) ? p : q;
+    if (nb < 0)
+        return de <= p8lim ? 0 : -1;
+    dpx A = p8e[e], B = p8e[nb];
+    int D[3], C[3];
+    for (int k = 0; k < 3; k++) {
+        int sh = 16 - 8 * k;
+        D[k] = (int)(B >> sh & 255) - (int)(A >> sh & 255);
+        C[k] = (int)(v >> sh & 255) - (int)(A >> sh & 255);
+    }
+    int l = D[0] * D[0] + D[1] * D[1] + D[2] * D[2], dot = C[0] * D[0] + C[1] * D[1] + C[2] * D[2];
+    if (dot <= 0 || !l)
+        return de <= p8lim ? 0 : -1;
+    if (dot > l)
+        dot = l;
+    int f = (16 * dot + l / 2) / l;
+    u32 r2 = 0;
+    for (int k = 0; k < 3; k++) {
+        int dq = D[k] * f + 8, qk = dq >= 0 ? dq / 16 : -((-dq + 15) / 16);     /* (a floor) */
+        int dd = C[k] - qk;
+        r2 += (u32)(dd * dd);
+    }
+    if (r2 > p8lim)
+        return -1;
+    *b = 16 + (u32)nb;
+    *dc = (u32)dot;
+    *L = (u32)l;
+    return 0;
+}
+/* the theme palette's index for v (not a pen's colour) at the threshold t: the plain rule, every entry searched */
+COLD static u32 index8t(dpx v, u32 t)
+{
+    int e = 0;
+    u32 de = ~0u;
+    for (int i = 0; i < p8n; i++) {
+        u32 d = dist2(v, p8e[i]);
+        if (d < de)
+            de = d, e = i;
+    }
+    u32 a, b, dc, L;
+    if (ramp2(v, e, de, &a, &b, &dc, &L) == 0)
+        return 32 * dc > (2 * t + 1) * L ? b : a;
+    return DP_P8CUBE + cube5(v >> 16 & 255, t) * 25 + cube5(v >> 8 & 255, t) * 5 + cube5(v & 255, t);
+}
+
 unsigned dp_index8(dpx v, int x, int y, const dpx *pens)
 {
     v &= 0xFFFFFFu;
     for (int i = 0; i < 16; i++)
         if ((pens[i] & 0xFFFFFFu) == v)
             return (unsigned)i;
+    if (p8n)
+        return index8t(v, bayer[(y & 3) * 4 + (x & 3)]);
     return index8(v, x, y);
 }
 
@@ -434,7 +541,7 @@ struct d8v { u8 cr, cg, cb, cm, glo, ghi, gm, pad; };  /* a gun value's: the cub
                                          * upper one; the grey ramp's two indices and its count */
 static struct d8v *d8t;                /* (malloc's on the first 8-bit push: a deep card of 15-32 bits pays nothing) */
 static u8 d8_made;
-static void d8_init(void)
+COLD static void d8_init(void)
 {
     for (u32 v = 0; v < 256; v++) {
         u32 m = 0;
@@ -479,12 +586,116 @@ static int pen_of(dpx v, const dpx *pens)
 }
 /* the colours met lately, each with its 16 indices (4 rows x 4 columns of the matrix) as they are needed: a shadow's
  * or a glyph's edge changes colour every pixel, but the same colours come again row after row */
-#define DC 256
+#define DC 2048                         /* (D70 stage 8: 256 thrashed on a theme's screen of some 5,000 colours) */
 static struct dce { dpx tag; u16 ok; signed char pen; u8 pad; u8 q[16]; u8 pad2[8]; } *dc;   /* (32 bytes each) */
 #define DCH(v) (((v) ^ (v) >> 7 ^ (v) >> 16) & (DC - 1))
+
+/* D70 stage 8: with a theme's ramps the nearest entry is searched among a cell's candidates: the colour cube cut into
+ * 32 x 32 x 32 cells of 8 levels a side, each cell's list the entries that can be nearest to some colour in it (the
+ * nearest one's farthest corner bounds them: one to three entries, mostly), in their order (the lowest wins a tie, as
+ * in index8t); made when a cell is first met (a theme's screen meets a few hundred), in a pool of 16 KB (full: that
+ * cell searches every entry) */
+#define P8CELLS 32768
+#define P8SIDE 8
+#define P8POOL 16384
+static u16 *p8off;                      /* a cell's count and list at p8pool + off - 1 (0: not made, 0xFFFF: every entry) */
+static u8 *p8pool;
+static u32 p8used;
+static u32 p8made_gen;
+COLD static const u8 *p8cell(u32 c, int *n)
+{
+    if (p8off[c] == 0xFFFF) {
+        *n = -1;
+        return 0;
+    }
+    if (!p8off[c]) {
+        u32 lo[3] = { (c >> 10) * P8SIDE, (c >> 5 & 31) * P8SIDE, (c & 31) * P8SIDE }, M = ~0u;
+        for (int i = 0; i < p8n; i++) {     /* the least, over the entries, of the farthest corner */
+            u32 mx = 0;
+            for (int k = 0; k < 3; k++) {
+                int v = (int)(p8e[i] >> (16 - 8 * k) & 255), a = v - (int)lo[k], b = (int)lo[k] + P8SIDE - 1 - v;
+                int m = a > b ? a : b;
+                mx += (u32)(m * m);
+            }
+            if (mx < M)
+                M = mx;
+        }
+        u32 n0 = p8used;
+        if (p8used >= P8POOL) {
+            p8off[c] = 0xFFFF;
+            *n = -1;
+            return 0;
+        }
+        p8used++;                       /* (its count first) */
+        for (int i = 0; i < p8n; i++) {
+            u32 mn = 0;
+            for (int k = 0; k < 3; k++) {
+                int v = (int)(p8e[i] >> (16 - 8 * k) & 255), d = v < (int)lo[k] ? (int)lo[k] - v :
+                        v > (int)lo[k] + P8SIDE - 1 ? v - (int)lo[k] - (P8SIDE - 1) : 0;
+                mn += (u32)(d * d);
+            }
+            if (mn <= M) {
+                if (p8used >= P8POOL || p8used - n0 > 255) {
+                    p8used = n0;
+                    p8off[c] = 0xFFFF;
+                    *n = -1;
+                    return 0;
+                }
+                p8pool[p8used++] = (u8)i;
+            }
+        }
+        p8pool[n0] = (u8)(p8used - n0 - 1);
+        p8off[c] = (u16)(n0 + 1);
+    }
+    *n = p8pool[p8off[c] - 1];
+    return p8pool + p8off[c];
+}
+/* a colour's 16 indices with a theme's ramps (q[k] for the matrix's k-th threshold, bayer[k]); index8t's results */
+COLD static void p8fill(dpx v, u8 *q)
+{
+    int n, e = 0;
+    u32 de = ~0u;
+    const u8 *l = p8cell((v >> 19 & 31) << 10 | (v >> 11 & 31) << 5 | (v >> 3 & 31), &n);
+    if (n < 0)
+        for (int i = 0; i < p8n; i++) {
+            u32 d = dist2(v, p8e[i]);
+            if (d < de)
+                de = d, e = i;
+        }
+    else
+        for (int j = 0; j < n; j++) {
+            u32 d = dist2(v, p8e[l[j]]);
+            if (d < de)
+                de = d, e = l[j];
+        }
+    u32 a, b, dcv, L;
+    if (ramp2(v, e, de, &a, &b, &dcv, &L) == 0) {
+        for (int k = 0; k < 16; k++)
+            q[k] = (u8)(32 * dcv > (2u * bayer[k] + 1) * L ? b : a);
+        return;
+    }
+    for (int k = 0; k < 16; k++) {
+        u32 t = bayer[k];
+        q[k] = (u8)(DP_P8CUBE + cube5(v >> 16 & 255, t) * 25 + cube5(v >> 8 & 255, t) * 5 + cube5(v & 255, t));
+    }
+}
 static void pack8(u8 *d, const dpx *src, int n, int X, int Y, const dpx *pens)
 {
-    if (!d8_made) {
+    if (p8n && (!p8off || p8made_gen != p8gen || !d8_made)) {   /* (a theme's ramps: their cells made again) */
+        if (!p8off)
+            p8off = malloc(P8CELLS * sizeof *p8off);
+        if (!p8pool)
+            p8pool = malloc(P8POOL);
+        if (!p8off || !p8pool) {
+            for (int i = 0; i < n; i++)
+                d[i] = (u8)dp_index8(src[i], X + i, Y, pens);
+            return;
+        }
+        for (int i = 0; i < P8CELLS; i++)
+            p8off[i] = 0;
+        p8used = 0;
+    }
+    if (!d8_made || p8made_gen != p8gen) {
         if (!d8t)
             d8t = malloc(256 * sizeof *d8t);
         if (!dc)
@@ -494,9 +705,11 @@ static void pack8(u8 *d, const dpx *src, int n, int X, int Y, const dpx *pens)
                 d[i] = (u8)dp_index8(src[i], X + i, Y, pens);
             return;
         }
-        d8_init();
+        if (!d8_made)
+            d8_init();
         for (int i = 0; i < DC; i++)
             dc[i].tag = ~0u;            /* (no colour: theirs have the top byte 0) */
+        p8made_gen = p8gen;
     }
     int same = ph_made;
     for (int i = 0; i < 16 && same; i++)
@@ -535,6 +748,10 @@ static void pack8(u8 *d, const dpx *src, int n, int X, int Y, const dpx *pens)
             e->tag = v;
             e->ok = 0;
             e->pen = (signed char)pen_of(v, pens);
+            if (e->pen < 0 && p8n) {    /* (a theme's ramps: the search once a colour, its 16 indices at once) */
+                p8fill(v, e->q);
+                e->ok = 0xFFFF;
+            }
         }
         u8 *q = e->q + yb;              /* this row's four: q[column & 3] */
         for (int j = 0; j < 4 && j < k; j++) {

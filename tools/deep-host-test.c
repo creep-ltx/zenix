@@ -367,6 +367,103 @@ static void push8(void)
     (void)nck;
 }
 
+/* D70 stage 8: a theme's ramps (dp_pal8set): random ramps near random colours; pens exact, entries exact, the push's
+ * cells, colour cache and pens against dp_index8 (the plain rule, every entry searched) for every pixel, the ramps
+ * changed between pushes and taken away again; and a file of colours and their 16 indices for tools/pal8.py (the
+ * model written from the rule's words) to check (deep-host-test.sh) */
+static int mkramps(dpx *ent)
+{
+    int n = 0, nr = 1 + rnd(9);
+    for (int r = 0; r < nr && n < DP_P8MAX; r++) {
+        dpx a = rcol() & 0xFFFFFF, b = rcol() & 0xFFFFFF;
+        int k = 2 + rnd(14);
+        for (int i = 0; i < k && n < DP_P8MAX; i++) {
+            dpx v = 0;
+            for (int sh = 0; sh <= 16; sh += 8) {
+                int ga = (int)(a >> sh & 255), gb = (int)(b >> sh & 255);
+                v |= (dpx)((ga * (k - 1 - i) + gb * i) / (k - 1)) << sh;
+            }
+            if (rnd(9) == 0) v ^= 0x030103;                         /* (not quite on the line) */
+            ent[n++] = v | (i == 0 ? DP_P8START : 0);
+        }
+    }
+    return n;
+}
+static void push8t(void)
+{
+    enum { PW = 256, PH = 96 };
+    static dpx px[PH][PW];
+    static u8 card[PH * PW];
+    struct dpmap m = { &px[0][0], PW };
+    dpx pens[16], ent[DP_P8MAX], pal[256];
+    int ok = 1, okx = 1, okp = 1;
+    FILE *f = fopen(getenv("PAL8OUT") ? getenv("PAL8OUT") : "/dev/null", "w");
+    for (int round = 0; round < 10; round++) {
+        for (int j = 0; j < 16; j++)
+            pens[j] = round & 1 ? (rcol() & 0xFFFFFF) : (dpx)(j * 0x111111u);
+        int n = round == 9 ? 0 : mkramps(ent);
+        if (round == 3 && n > 2)
+            ent[1] = (ent[1] & DP_P8START) | pens[4];               /* (an entry that is also a pen: the pen) */
+        int lim = round == 5 ? 0 : round == 6 ? 255 : 6 + rnd(40);
+        dp_pal8set(ent, n, lim);
+        dp_pal8(pal, pens);
+        for (int j = 0; j < 16; j++)
+            okp &= dp_index8(pens[j], rnd(64), rnd(64), pens) < 16 && pens[dp_index8(pens[j], 0, 0, pens)] == pens[j];
+        for (int j = 0; j < n; j++) {
+            unsigned ix = dp_index8(ent[j] & 0xFFFFFF, rnd(64), rnd(64), pens);
+            okx &= ix < 16 ? pens[ix] == (ent[j] & 0xFFFFFF) : pal[ix] == (ent[j] & 0xFFFFFF);
+        }
+        for (int y = 0; y < PH; y++)
+            for (int x = 0; x < PW; x++) {
+                dpx v;
+                int run = 1 + (y % 7) * (y % 3 ? 1 : 9);
+                int xx = x / run * run;
+                switch (y / 16) {
+                case 0: v = (dpx)xx * 0x010101u; break;
+                case 1: v = n ? (ent[(xx + y) % n] & 0xFFFFFF) ^ (dpx)rnd(4) : rcol(); break;   /* near the ramps */
+                case 2: { dpx a = n ? ent[(xx / 8) % n] : 0, b = n ? ent[(xx / 8 + 1) % n] : 0;   /* between two */
+                          v = 0;
+                          for (int sh = 0; sh <= 16; sh += 8)
+                              v |= (dpx)(((int)(a >> sh & 255) * (8 - xx % 8) + (int)(b >> sh & 255) * (xx % 8)) / 8) << sh;
+                          break; }
+                case 3: v = pens[(xx + y) & 15]; break;
+                case 4: v = rnd(3) ? (dpx)(rnd(256) * 0x010101u) : pens[rnd(16)]; break;
+                default: v = rcol() & 0xFFFFFF; break;
+                }
+                px[y][x] = v | (dpx)rnd(256) << 24;
+            }
+        struct dpcard c;
+        memset(&c, 0, sizeof c);
+        c.base = card; c.bpr = PW; c.w = PW; c.h = PH; c.pw = PW; c.ph = PH; c.format = RGBFB_CLUT; c.bpp = 1;
+        int ox = rnd(4);
+        struct fbr r = { (short)ox, 0, PW, PH };
+        memset(card, 0xEE, sizeof card);
+        dp_put(&c, &m, &r, 0, pens);
+        for (int y = 0; y < PH; y++)
+            for (int x = 0; x < PW; x++) {
+                unsigned want = x < ox ? 0xEE : dp_index8(px[y][x], x, y, pens);
+                ok &= card[y * PW + x] == want;
+            }
+        if (f && n) {                   /* the model's check: the palette, then colours and their 16 indices */
+            fprintf(f, "pal %d %d", n, lim);
+            for (int j = 0; j < 16; j++) fprintf(f, " %06X", pens[j]);
+            for (int j = 0; j < n; j++) fprintf(f, " %07X", ent[j]);
+            fprintf(f, "\n");
+            for (int k = 0; k < 400; k++) {
+                dpx v = px[rnd(PH)][rnd(PW)] & 0xFFFFFF;
+                fprintf(f, "c %06X", v);
+                for (int t = 0; t < 16; t++) fprintf(f, " %u", dp_index8(v, t & 3, t >> 2, pens));
+                fprintf(f, "\n");
+            }
+        }
+    }
+    if (f) fclose(f);
+    dp_pal8set(0, 0, 0);
+    check(okp, "8 bits, a theme's ramps: a pen's colour is its pen", 0);
+    check(okx, "8 bits, a theme's ramps: every entry's colour exact", 0);
+    check(ok, "8 bits, a theme's ramps: the push's cells and cache give dp_index8's index for every pixel", 0);
+}
+
 static void push(void)
 {
     static const int fmts[] = { RGBFB_A8R8G8B8, RGBFB_A8B8G8R8, RGBFB_R8G8B8A8, RGBFB_B8G8R8A8, RGBFB_R8G8B8,
@@ -437,6 +534,7 @@ int main(void)
     ops();
     pal8();
     push8();
+    push8t();
     push();
     printf("%s deep-host-test: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails != 0;

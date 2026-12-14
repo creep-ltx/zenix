@@ -1331,6 +1331,17 @@ static int scale_switch(u32 a)
     }
     return scale_now() | (want_q ? 0 : DPYSCF_AUTO);
 }
+#ifdef ZENITH
+/* D70 stage 8: a theme's ramps for the 8-bit push (dp_pal8set); shown at once on an 8-bit picture */
+static void pal8_set(const dpx *tab, int n, int limit)
+{
+    dp_pal8set(tab, n, limit);
+    if (rtg && DEEP_BM(&scr) && card.bpp == 1) {
+        drv_palette();
+        fb_all();
+    }
+}
+#endif
 /* an 8-bit picture's 16 pens and the pointer's three colours are the card's palette (the kernel's driver writes it) */
 static void drv_palette(void)
 {
@@ -1992,6 +2003,8 @@ static void wm_gone(void)              /* the manager gone: the server places an
     int cl = wm_cl;
     wm_cl = -1;
 #ifdef ZENITH
+    if (dp_pal8n())
+        pal8_set(0, 0, 0);              /* D70 stage 8: the theme's 8-bit palette was the manager's */
     p2on = 0;                           /* D70: the theme's pointer and frames were the manager's */
     if (rtg)
         mouse_image();
@@ -2630,6 +2643,23 @@ static int req(struct umsg *m)
         hold_win = 0;
         hold_t0 = sys_hrtime();
         win_style2(a[0] ? &st : 0);
+        return 0;
+    }
+    case DPY_WM_PAL8: {                 /* D70 stage 8: a theme's 8-bit palette (its ramps) */
+        static dpx tab[DPY_PAL8MAX];
+        if (cl != wm_cl)
+            return -EPERM;
+        if (a[1] > DPY_PAL8MAX || a[2] > 255)
+            return -EINVAL;
+        if (a[1]) {
+            if ((a[0] & 1) || peer(m, PEER_RD, a[0], a[1] * 4) < 0)
+                return -EFAULT;
+            memcpy(tab, (const void *)a[0], a[1] * 4);
+            for (u32 i = 0; i < a[1]; i++)
+                if (tab[i] & ~(0xFFFFFFu | PAL8_START))
+                    return -EINVAL;
+        }
+        pal8_set(tab, (int)a[1], (int)a[2]);
         return 0;
     }
     case DPY_POINTER2: {                /* D70 stage 4: the theme's pointer, an ARGB picture */

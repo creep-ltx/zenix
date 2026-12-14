@@ -454,7 +454,11 @@ static void paint(const struct rect *d)
 #endif
 {
     npaints++;
+#ifdef ZENITH
+    static struct region bg, f, v;      /* (D70 stage 8: 516 bytes each with RMAX 64; paint is never re-entered) */
+#else
     struct region bg;
+#endif
     rg_set(&bg, d);
     for (int k = 0; k < norder; k++) {
         struct win *w = &wins[order[k]];
@@ -503,9 +507,15 @@ static void paint(const struct rect *d)
         }
         if (w->back.p)
             continue;
+#ifdef ZENITH
+        f = full || fresh[s].over ? w->vis : fresh[s];
+        rg_and(&f, d);
+        v = w->vis;                     /* fresh and visible: cleared, then the program draws it */
+#else
         struct region f = full || fresh[s].over ? w->vis : fresh[s];
         rg_and(&f, d);
         struct region v = w->vis;       /* fresh and visible: cleared, then the program draws it */
+#endif
         for (int i = 0; i < f.n; i++)
             for (int j = 0; j < v.n; j++) {
                 struct rect c;
