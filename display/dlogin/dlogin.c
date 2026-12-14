@@ -44,6 +44,53 @@ static void read_hostname(void)         /* as login (DESIGN D35): /etc/hostname'
     if (k && (k == n || b[k] == '\n')) { memcpy(host, b, (u32)k); host[k] = 0; }
 }
 
+static void log_out(const char *m) { dprintf(logfd, "%s", m); }
+/* a drop-in of /etc/dlogin.d (docs/frozen-interfaces.md, D70 stage 6): session lines added at the end of the list */
+static void dropin(const char *path, char *t)
+{
+    for (char *l = t, *e; *l; l = e) {
+        for (e = l; *e && *e != '\n'; e++)
+            ;
+        if (*e) *e++ = 0;
+        while (*l == ' ' || *l == '\t') l++;
+        for (char *z = l + strlen(l); z > l && (z[-1] == ' ' || z[-1] == '\t' || z[-1] == '\r'); )
+            *--z = 0;
+        if (!*l || *l == '#') continue;
+        char *eq = strstr(l, " = "), *lab = l, *prog = eq ? eq + 3 : 0;
+        const char *why = 0;
+        if (strncmp(l, "session ", 8) || !eq)
+            why = "not a session line: skipped";
+        else {
+            *eq = 0;
+            for (lab = l + 8; *lab == ' '; lab++)
+                ;
+            char word[64];
+            u32 w = 0;
+            while (prog[w] && prog[w] != ' ' && w < sizeof word - 1) { word[w] = prog[w]; w++; }
+            word[w] = 0;
+            struct ustat st;
+            if (!*lab || strlen(lab) >= sizeof sessions[0].label || strlen(prog) >= sizeof sessions[0].prog ||
+                (prog[0] != '/' && strcmp(prog, "text")))
+                why = "line skipped";
+            else if (strcmp(prog, "text") && (sys_stat(word, &st) < 0 || (st.mode & S_IFMT) != S_IFREG ||
+                                              !(st.mode & 0111)))
+                why = "its program is missing or not a program: line skipped";
+            else if (nsess == NSESS)
+                why = "more than 4 sessions: line skipped";
+            for (int i = 0; i < nsess && !why; i++)
+                if (!strcmp(sessions[i].label, lab))
+                    why = "a session of that name is listed: line skipped";
+        }
+        if (why) {
+            dropin_say(path, lab, why);
+            continue;
+        }
+        strcpy(sessions[nsess].label, lab);
+        strcpy(sessions[nsess].prog, prog);
+        nsess++;
+        dropin_say(path, lab, "added");
+    }
+}
 /* /etc/dlogin: "session LABEL = PROGRAM" (an absolute path, or text), "theme NAME"; without one the desktop and
  * the text console */
 static void read_conf(void)
@@ -102,6 +149,7 @@ static void read_conf(void)
         strcpy(sessions[1].label, "Text console"); strcpy(sessions[1].prog, "text");
         nsess = 2;
     }
+    dropin_walk("/etc/dlogin.d", "dlogin", log_out, dropin);   /* D70 stage 6: a package's sessions (Zenith's) */
 }
 
 /* ---- drawing ---- */

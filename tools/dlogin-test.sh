@@ -34,6 +34,8 @@ send secret\r
 sleep 3
 send echo acceleration none > /etc/zdesk/mouse; echo speed 200 >> /etc/zdesk/mouse; echo login graphical >> /etc/console\r
 sleep 1
+send mkdir /etc/dlogin.d; echo 'session More desk = /bin/zdesk' > /etc/dlogin.d/a-more; echo 'session Gone = /bin/nothere' > /etc/dlogin.d/b-bad; echo 'nonsense' >> /etc/dlogin.d/b-bad; echo 'session Desktop = /bin/zdesk' > /etc/dlogin.d/c-dup; echo 'session X = /bin/zdesk' > /etc/dlogin.d/bad.name\r
+sleep 1
 send echo 'dlt 0 /bin/sh /tests/dlogin.sh' >> /etc/daemons; sync; reboot\r
 EOS
 for s in greeter typed wrong desk back rootref textsession back2; do printf 'wait dlt-%s 240\nshot %s\n' "$s" "$s"; done
@@ -66,4 +68,10 @@ px textsession 400,200,000; check "the Text console session: the console is text
 grep -q "dlogin: guest (uid 1001) logged in: Text console$" "$L" && grep -q "^dlt-ids uid=1001(guest).* / uid=1001(guest)" "$L"
 check "... guest's shell there (id: uid 1001)" $?
 px back2 155,75,EEE 20,100,344; check "... its exit: the greeter again" $?
+# D70 stage 6: /etc/dlogin.d's drop-ins (docs/frozen-interfaces.md): a good one added, the others said and skipped
+grep -q "dlogin: /etc/dlogin.d/bad.name: not read" "$L" && grep -q "dlogin: /etc/dlogin.d/b-bad: Gone: its program is missing" "$L" &&
+    grep -q "dlogin: /etc/dlogin.d/b-bad: nonsense: not a session line" "$L" &&
+    grep -q "dlogin: /etc/dlogin.d/c-dup: Desktop: a session of that name is listed" "$L" &&
+    grep -q "dlogin: /etc/dlogin.d/a-more: More desk: added" "$L"
+check "/etc/dlogin.d: a drop-in's session added; a bad name, a missing program, a line that is no session and a name listed already said and skipped" $?
 exit $((1 - pass))

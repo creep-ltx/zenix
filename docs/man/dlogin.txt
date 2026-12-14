@@ -54,6 +54,17 @@ FILES
                     starts that session for NAME without the login screen,
                     once (never root; an unknown name or session is said
                     in the log); Log out then shows the login screen
+    /etc/dlogin.d/  drop-ins (DESIGN D70 stage 6: a package's sessions,
+                    as Zenith's /etc/dlogin.d/zenith): each file's
+                    "session LABEL = PROGRAM" lines added after
+                    /etc/dlogin's, at most 4 sessions in all; a
+                    LABEL already listed or a PROGRAM that is not
+                    there is skipped. The files as init's
+                    /etc/svctab.d (init(8)): names of letters,
+                    digits, - and _, read in name order, at most 8,
+                    root's plain files of at most 2 KB not writable
+                    by others; each added or skipped line is said in
+                    the log
     /tmp/.dlogin-autologin  made at that autologin: while it exists there
                     is no other (on a RAM root, the demo floppy's, that
                     is once a boot; a disk root keeps /tmp, so there it is
