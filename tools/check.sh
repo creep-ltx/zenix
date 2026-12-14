@@ -134,7 +134,7 @@ declare -A SPLIT
 SPLIT[svc-test]="a z zs b n r d|o zo u l|f|s h t dmg c|td"   # f alone: it stays at stock speed (STOCK)
 SPLIT[demo-test]="d|h|c x y t|n"                    # D25: DD, HD, the refusals (2 MB chip, damaged, tracks), term size; the network by itself
 SPLIT[rtg-test]="32|16|pi"                          # D43: a 32-bit and a 16-bit pretend card; D65: the pretend Pi
-SPLIT[card-test]="card|panic|mmu"                   # D65: an emulated Picasso II+; its panic screen; a 68030 with protection
+SPLIT[card-test]="card|panic|mmu|scale|zenith"      # D65: an emulated Picasso II+; its panic screen; a 68030 with protection; D66: the scale (left out before stage 7); D70 stage 7: Zenith at 16 and 8 bits
 SPLIT[mmu-test]="020 030 lc040|040 060 lc060|030+d41 040+strict 060+d41 060+strict"   # D41 section 19: every FS-UAE CPU model, protection on or the reason off (D60 stage 3: every server confined; stage 5: MMU=STRICT, MMU=D41)
 SPLIT[mmubench-test]="030|040|060"                  # D60 9.4: the cost of protection, one job per CPU
 SPLIT[zine-guest-test]="a|b|c|d|e|g|h|m|f|k|s|j"   # D57: the stock A1200 (step (a), step (b), step (c): the Aminet programs, step (d): zine install, the Amiga menu, ASL, step (e): BOOPSI and MUI programs with OpenMUI, g: the openmui package, bigger MUI programs, iconify, h: OpenMUI's programs, ToDo, MUIMine, what MUI 3.8 opens), the 68040 with protection, the 68060 with its FPU, s: custom screens (step (f)), j: their double buffering, pointer, requesters, fonts, widths (21)

@@ -8,6 +8,7 @@ typedef unsigned short u16;
 typedef unsigned u32;
 
 void *memmove(void *, const void *, unsigned long);
+void *malloc(unsigned long);
 void *memcpy(void *, const void *, unsigned long);
 
 static dpx *at(const struct dpmap *b, int x, int y) { return b->p + (u32)y * b->stride + (u32)x; }
@@ -34,14 +35,29 @@ static inline dpx premul(dpx rgb, u32 a) { return scale3(rgb, a) | a << 24; }
 /* the premultiplied s (all four bytes) times k / 255 */
 static inline dpx fade(dpx s, u32 k) { return scale3(s, k) | dp_mul(s >> 24, k) << 24; }
 
+/* n longs of v from p: eight a loop (D70 stage 7: a window's background, a frame's middle, the push's runs) */
+static inline void fill32(dpx *p, dpx v, int n)
+{
+    if (n <= 0)
+        return;
+#if defined(__m68k__)
+    u32 k = (u32)n >> 3;
+    if (k)
+        __asm__ volatile("1:\tmove.l %2,(%0)+\n\tmove.l %2,(%0)+\n\tmove.l %2,(%0)+\n\tmove.l %2,(%0)+\n"
+                         "\tmove.l %2,(%0)+\n\tmove.l %2,(%0)+\n\tmove.l %2,(%0)+\n\tmove.l %2,(%0)+\n"
+                         "\tsubq.l #1,%1\n\tbne.s 1b"
+                         : "+a"(p), "+d"(k) : "d"(v) : "memory", "cc");
+    n &= 7;
+#endif
+    for (; n > 0; n--)
+        *p++ = v;
+}
+
 void dp_fill(const struct dpmap *b, const struct fbr *r, dpx rgb)
 {
     rgb &= 0xFFFFFFu;
-    for (int y = r->y0; y < r->y1; y++) {
-        dpx *p = at(b, r->x0, y);
-        for (int n = r->x1 - r->x0; n > 0; n--)
-            *p++ = rgb;
-    }
+    for (int y = r->y0; y < r->y1; y++)
+        fill32(at(b, r->x0, y), rgb, r->x1 - r->x0);
 }
 
 void dp_blend(const struct dpmap *b, const struct fbr *r, dpx argb)
@@ -193,8 +209,14 @@ void dp_image(const struct dpmap *s, int sx, int sy, const struct dpmap *d, cons
         const dpx *q = at(s, sx, sy + y - r->y0);
         dpx *p = at(d, r->x0, y);
         if (ga == 255)
-            for (int n = r->x1 - r->x0; n > 0; n--, p++)
-                *p = over(*q++, *p);
+            for (int n = r->x1 - r->x0; n > 0; n--, p++) {
+                dpx v = *q++;           /* (D70 stage 7: an opaque pixel written without reading what is there: a
+                                         * wallpaper's tile is all opaque; a see-through one left alone) */
+                if (v >= 0xFF000000u)
+                    *p = v & 0xFFFFFFu;
+                else if (v >> 24)
+                    *p = ((v & 0xFFFFFFu) + scale3(*p, 255 - (v >> 24))) & 0xFFFFFFu;
+            }
         else
             for (int n = r->x1 - r->x0; n > 0; n--, p++)
                 *p = over(fade(*q++, ga), *p);
@@ -232,8 +254,7 @@ static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const
                 v = fade(v, ga);
             u32 a = v >> 24;
             if (copy || a == 255)
-                for (v &= 0xFFFFFFu; n > 0; n--)
-                    *p++ = v;
+                fill32(p, v & 0xFFFFFFu, n);
             else if (a) {               /* (a shadow over a plain run: one blend for each new colour under it) */
                 dpx last = ~*p, done = 0;
                 CNT((unsigned)n, 0);
@@ -385,13 +406,180 @@ unsigned dp_index8(dpx v, int x, int y, const dpx *pens)
     return index8(v, x, y);
 }
 
+/* D70 stage 7: a row of longs copied eight a loop (libz's memcpy compares its end with memory every long; the push
+ * of a 32-bit card is this copy) */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+static void cpy32(u32 *d, const u32 *s, int n)
+{
+#if defined(__m68k__)
+    u32 k = (u32)n >> 3;
+    if (k)
+        __asm__ volatile("1:\tmove.l (%0)+,(%1)+\n\tmove.l (%0)+,(%1)+\n\tmove.l (%0)+,(%1)+\n\tmove.l (%0)+,(%1)+\n"
+                         "\tmove.l (%0)+,(%1)+\n\tmove.l (%0)+,(%1)+\n\tmove.l (%0)+,(%1)+\n\tmove.l (%0)+,(%1)+\n"
+                         "\tsubq.l #1,%2\n\tbne.s 1b"
+                         : "+a"(s), "+a"(d), "+d"(k) : : "memory", "cc");
+    for (n &= 7; n > 0; n--)
+        *d++ = *s++;
+#else
+    memcpy(d, s, (unsigned long)n * 4);
+#endif
+}
+#endif
+
+/* D70 stage 7: the dither for the push, by tables (index8's results, exactly: tools/deep-host-test.c compares them).
+ * For a gun value v the threshold t (0..15) takes the upper level when t < m[v] (the rule is monotonic in t), so a
+ * level is lo[v] + (t < m[v]): 256 values' lo and m for the cube's guns and for the grey ramp (1.3 KB, made once). */
+struct d8v { u8 cr, cg, cb, cm, glo, ghi, gm, pad; };  /* a gun value's: the cube index's red (16 + 36 lo), green
+                                         * (6 lo) and blue (lo) parts at the lower level, how many thresholds take the
+                                         * upper one; the grey ramp's two indices and its count */
+static struct d8v *d8t;                /* (malloc's on the first 8-bit push: a deep card of 15-32 bits pays nothing) */
+static u8 d8_made;
+static void d8_init(void)
+{
+    for (u32 v = 0; v < 256; v++) {
+        u32 m = 0;
+        struct d8v *e = &d8t[v];
+        e->cb = (u8)(v / 51);
+        while (m < 16 && cube1(v, m) > v / 51)
+            m++;
+        e->cm = (u8)m;
+        e->cr = (u8)(16 + 36 * (v / 51));
+        e->cg = (u8)(6 * (v / 51));
+        int k = 0;                      /* (index8's grey ramp) */
+        while (k + 2 < GREYS && grey_lv[k + 1] <= v)
+            k++;
+        u32 lo = grey_lv[k], hi = grey_lv[k + 1];
+        e->glo = grey_ix[k];
+        e->ghi = grey_ix[k + 1];
+        m = 0;
+        if (v >= hi)
+            e->glo = e->ghi;
+        else
+            while (m < 16 && (v - lo) * 32 > (2 * m + 1) * (hi - lo))
+                m++;
+        e->gm = (u8)m;
+    }
+    d8_made = 1;
+}
+/* the pens' exact colours by a small hash (the lowest pen of a colour; 255 in a slot: two colours, search them all) */
+static dpx ph_pens[16];
+static u8 ph_slot[64], ph_made;
+#define PHASH(v) (((v) ^ (v) >> 9 ^ (v) >> 17) & 63)
+static int pen_of(dpx v, const dpx *pens)
+{
+    u32 k = ph_slot[PHASH(v)];
+    if (!k)
+        return -1;
+    if (k != 255)
+        return (pens[k - 1] & 0xFFFFFFu) == v ? (int)k - 1 : -1;
+    for (int i = 0; i < 16; i++)
+        if ((pens[i] & 0xFFFFFFu) == v)
+            return i;
+    return -1;
+}
+/* the colours met lately, each with its 16 indices (4 rows x 4 columns of the matrix) as they are needed: a shadow's
+ * or a glyph's edge changes colour every pixel, but the same colours come again row after row */
+#define DC 256
+static struct dce { dpx tag; u16 ok; signed char pen; u8 pad; u8 q[16]; u8 pad2[8]; } *dc;   /* (32 bytes each) */
+#define DCH(v) (((v) ^ (v) >> 7 ^ (v) >> 16) & (DC - 1))
+static void pack8(u8 *d, const dpx *src, int n, int X, int Y, const dpx *pens)
+{
+    if (!d8_made) {
+        if (!d8t)
+            d8t = malloc(256 * sizeof *d8t);
+        if (!dc)
+            dc = malloc(DC * sizeof *dc);
+        if (!d8t || !dc) {              /* (no memory: the plain rule, a pixel at a time) */
+            for (int i = 0; i < n; i++)
+                d[i] = (u8)dp_index8(src[i], X + i, Y, pens);
+            return;
+        }
+        d8_init();
+        for (int i = 0; i < DC; i++)
+            dc[i].tag = ~0u;            /* (no colour: theirs have the top byte 0) */
+    }
+    int same = ph_made;
+    for (int i = 0; i < 16 && same; i++)
+        same = ph_pens[i] == (pens[i] & 0xFFFFFFu);
+    if (!same) {                        /* (new pens: the hash made again, from pen 15 down so the lowest wins) */
+        for (int i = 0; i < 64; i++)
+            ph_slot[i] = 0;
+        for (int i = 15; i >= 0; i--) {
+            dpx v = ph_pens[i] = pens[i] & 0xFFFFFFu;
+            u8 *sl = &ph_slot[PHASH(v)];
+            u32 k = *sl;
+            if (!k || (k != 255 && ph_pens[k - 1] == v))
+                *sl = (u8)(i + 1);      /* (free, or the same colour at a higher pen) */
+            else if (k != 255)
+                *sl = 255;              /* (two colours here) */
+        }
+        for (int i = 0; i < DC; i++)
+            dc[i].tag = ~0u;            /* (the pens' indices are kept with the colours) */
+        ph_made = 1;
+    }
+    const u8 *bt = bayer + (Y & 3) * 4;
+    u32 yb = (u32)(Y & 3) << 2;
+    const struct d8v *T = d8t;
+    struct dce *C = dc;
+#if defined(__m68k__)
+    __asm__("" : "+a"(T), "+a"(C));     /* (the tables through a register: no absolute address and index a look-up) */
+#endif
+    for (int i = 0; i < n;) {
+        dpx v = src[i];
+        int k = 1;                      /* a run of one colour: its indices made once */
+        while (i + k < n && src[i + k] == v)
+            k++;
+        v &= 0xFFFFFFu;
+        struct dce *e = &C[DCH(v)];
+        if (e->tag != v) {
+            e->tag = v;
+            e->ok = 0;
+            e->pen = (signed char)pen_of(v, pens);
+        }
+        u8 *q = e->q + yb;              /* this row's four: q[column & 3] */
+        for (int j = 0; j < 4 && j < k; j++) {
+            u32 ph = (u32)(X + i + j) & 3;
+            if (e->ok >> (yb + ph) & 1)
+                continue;
+            u32 t = bt[ph], r = v >> 16, g = v >> 8 & 255, b = v & 255;
+            const struct d8v *R = &T[r], *G = &T[g], *B = &T[b];
+            if (e->pen >= 0)
+                q[ph] = (u8)e->pen;
+            else if (r == g && g == b)
+                q[ph] = t < R->gm ? R->ghi : R->glo;
+            else
+                q[ph] = (u8)(R->cr + (t < R->cm ? 36 : 0) + G->cg + (t < G->cm ? 6 : 0) + B->cb + (t < B->cm));
+            e->ok |= (u16)(1u << (yb + ph));
+        }
+        u8 *o = d + i;
+        int j = 0;
+        if (k >= 8) {                   /* (a long run: four pixels a write, from an aligned byte) */
+            for (; ((unsigned long)(o + j) & 3) != 0; j++)
+                o[j] = q[(u32)(X + i + j) & 3];
+            u8 pat[4];
+            for (int m = 0; m < 4; m++)
+                pat[m] = q[(u32)(X + i + j + m) & 3];
+            u32 pw;
+            __builtin_memcpy(&pw, pat, 4);
+            for (; j + 4 <= k; j += 4)
+                *(u32 *)(void *)(o + j) = pw;
+        }
+        for (; j < k; j++)
+            o[j] = q[(u32)(X + i + j) & 3];
+        i += k;
+    }
+}
+
 /* n pixels of src into the card's bytes at d, the first at card column X of card row Y */
 static void pack(const struct dpcard *c, u8 *d, const dpx *src, int n, int X, int Y, const dpx *pens)
 {
     switch (c->format) {
     case RGBFB_A8R8G8B8:
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-        memcpy(d, src, (unsigned long)n * 4);   /* the deep bitmap's own bytes: X R G B */
+        if (((unsigned long)d & 3) == 0)
+            cpy32((u32 *)(void *)d, src, n);    /* the deep bitmap's own bytes: X R G B */
+        else
+            memcpy(d, src, (unsigned long)n * 4);
         return;
 #endif
         /* fall through */
@@ -411,10 +599,47 @@ static void pack(const struct dpcard *c, u8 *d, const dpx *src, int n, int X, in
         }
         return;
     }
-    case RGBFB_R5G6B5: case RGBFB_R5G6B5PC: case RGBFB_R5G5B5: case RGBFB_R5G5B5PC: case RGBFB_B5G6R5PC:
-    case RGBFB_B5G5R5PC: {
-        int f = c->format, pc = f != RGBFB_R5G6B5 && f != RGBFB_R5G5B5;
-        int six = f == RGBFB_R5G6B5 || f == RGBFB_R5G6B5PC || f == RGBFB_B5G6R5PC;
+    case RGBFB_R5G6B5PC: case RGBFB_R5G6B5: {   /* D70 stage 7: the Picasso II's (PC) and the big-endian 5-6-5 */
+        int pc = c->format == RGBFB_R5G6B5PC;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        int swap = pc;                  /* (a word stored as the card's two bytes: swapped for PC on a big-endian) */
+#else
+        int swap = !pc;
+#endif
+        u32 last = ~0u, w = 0, hw = 0;
+        while (n > 0) {
+            u32 v = *src++;
+            if (v != last) {            /* (a run of one colour: packed once) */
+                last = v;
+                w = (v >> 8 & 0xF800u) | (v >> 5 & 0x07E0u) | (v >> 3 & 0x001Fu);
+                hw = swap ? (w << 8 | w >> 8) & 0xFFFFu : w;
+            }
+            int k = 1;                  /* the run's length */
+            while (k < n && *src == v)
+                k++, src++;
+            n -= k;
+            if (((unsigned long)d & 1) == 0) {
+                u16 *o = (u16 *)(void *)d;
+                if (k >= 4) {           /* (a long run: two pixels a write) */
+                    if ((unsigned long)o & 2)
+                        *o++ = (u16)hw, k--;
+                    for (u32 hw2 = hw << 16 | hw; k >= 2; k -= 2, o += 2)
+                        *(u32 *)(void *)o = hw2;
+                }
+                while (k-- > 0)
+                    *o++ = (u16)hw;
+                d = (u8 *)o;
+            } else
+                for (; k > 0; k--, d += 2) {
+                    d[pc] = (u8)(w >> 8);   /* PC: the low byte first */
+                    d[!pc] = (u8)w;
+                }
+        }
+        return;
+    }
+    case RGBFB_R5G5B5: case RGBFB_R5G5B5PC: case RGBFB_B5G6R5PC: case RGBFB_B5G5R5PC: {
+        int f = c->format, pc = f != RGBFB_R5G5B5;
+        int six = f == RGBFB_B5G6R5PC;
         int swap = f == RGBFB_B5G6R5PC || f == RGBFB_B5G5R5PC;
         while (n--) {
             u32 v = *src++, r = v >> 19 & 31, g = v >> 8 & 255, b = v >> 3 & 31, w;
@@ -427,24 +652,9 @@ static void pack(const struct dpcard *c, u8 *d, const dpx *src, int n, int X, in
         }
         return;
     }
-    case RGBFB_CLUT: {                  /* the 8-bit fallback: a pen's colour exactly, else dithered */
-        dpx last = 0xFF000000u;
-        int pen = -1;
-        for (int i = 0; i < n; i++) {
-            dpx v = src[i] & 0xFFFFFFu;
-            if (v != last) {
-                last = v;
-                pen = -1;
-                for (int k = 0; k < 16; k++)
-                    if ((pens[k] & 0xFFFFFFu) == v) {
-                        pen = k;
-                        break;
-                    }
-            }
-            d[i] = (u8)(pen >= 0 ? (u32)pen : index8(v, X + i, Y));
-        }
+    case RGBFB_CLUT:                    /* the 8-bit fallback: a pen's colour exactly, else dithered */
+        pack8(d, src, n, X, Y, pens);
         return;
-    }
     }
 }
 

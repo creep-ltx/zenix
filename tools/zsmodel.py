@@ -7,7 +7,7 @@ model, written from deep.h's formulas and the frozen rules), and the panel's fra
 line under it). Compared with the card's bytes pixel for pixel, except what the model does not draw: the windows'
 insides and title text (the kit's and the server's text), the panel's text and buttons, open menus and the pointer.
 
-  zsmodel.py check SERIAL DUMPNAME DUMP THEMES W H BPP [--png OUT]"""
+  zsmodel.py check SERIAL DUMPNAME DUMP THEMES W H BPP [--png OUT]     (BPP as tools/ztmodel.py's: 4, 2, 2p, 1)"""
 import os
 import re
 import sys
@@ -105,7 +105,7 @@ def check(argv):
         out = argv[k + 1]
         argv = argv[:k] + argv[k + 2:]
     serial, name, dump, themes, W, H, bpp = argv[:7]
-    W, H, bpp = int(W), int(H), int(bpp)
+    W, H = int(W), int(H)
     lines = open(serial, errors='replace').read().split('\n')
     end = next((i for i, ln in enumerate(lines) if ('ztgallery: dump %s ' % name) in ln), None)
     if end is None:
@@ -132,9 +132,10 @@ def check(argv):
     if got is None:
         print('FAIL the dump %s has the wrong size' % dump)
         return 1
-    if out:
-        zm.save_png(got, out)
     th = zm.Theme(os.path.join(themes, theme))
+    shown = zm.pal8(th.pens())[got] if bpp == '1' else got
+    if out:
+        zm.save_png(shown, out)
     want, geo = model(th, wins, W, H)
     unit = 4
     for ln in open(os.path.join(th.dir, 'theme')):
@@ -160,8 +161,7 @@ def check(argv):
     pskip = np.zeros((H, W), bool)
     pskip[:ph - 1, 8:W - 8] = True
     skip |= pskip
-    if bpp == 2:
-        want = ((want >> 19 & 31) * 255 // 31) << 16 | ((want >> 10 & 63) * 255 // 63) << 8 | (want >> 3 & 31) * 255 // 31
+    want = zm.to_card(want, bpp, th.pens())
     bad = (got != want) & ~skip
     n = int(bad.sum())
     checked = int((~skip).sum())
@@ -170,7 +170,7 @@ def check(argv):
         print('FAIL %s: %d of %d checked pixels differ from the model (the first at %d,%d: %06X, the model %06X)' %
               (theme, n, checked, xs[0], ys[0], got[ys[0], xs[0]], want[ys[0], xs[0]]))
         if out:
-            zm.save_png(np.where(bad, 0xFF00FF, got), out.replace('.png', '-diff.png'))
+            zm.save_png(np.where(bad, 0xFF00FF, shown), out.replace('.png', '-diff.png'))
         return 1
     print('PASS %s: %d pixels (the wallpaper, %d windows\' frames and shadows, the panel\'s line) are the model\'s' %
           (theme, checked, len(wins)))

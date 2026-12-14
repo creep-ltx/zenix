@@ -382,6 +382,33 @@ void ev_to(int cl, struct dpyev *e)
 /* a whole drag's exposes not answered yet (a bit a client) and since when: what is drawn off the screen is shown when
  * they have drawn (their next DPY_DRAW), or after 60 ms, so a frame never shows the part cleared and not yet drawn */
 static u32 expose_wait, expose_t;
+#ifdef ZENITH
+/* D70 stage 7: a theme switch's show held until every window it exposed has been drawn again (its program's next
+ * DPY_DRAW for it), at most HOLD_MAX: the screen pushed to the card once, not once for the frames and again for each
+ * window as its program draws (a theme switch pushed 3.4 screens on FS-UAE's 68020, docs/d70-zenith.md 23) */
+static u32 hold_win, hold_t0;           /* the windows (slots) still to draw; since when */
+static u8 hold_on;
+#define HOLD_MAX 5600000u               /* E-clock ticks: about 8 s (a program that does not draw is not waited
+                                         * longer; the session on FS-UAE's 14 MHz 68020 takes 4-6 s to draw its own
+                                         * windows again after a theme it decoded first) */
+_Static_assert(NWIN <= 32, "hold_win: a bit a window");
+static int held(void)
+{
+    if (!hold_on)
+        return 0;
+    for (int i = 0; i < NWIN; i++)
+        if (!wins[i].id)
+            hold_win &= ~(1u << i);     /* (closed meanwhile) */
+    if (hold_win && (u32)(sys_hrtime() - hold_t0) < HOLD_MAX)
+        return 1;
+#ifdef ZT_PROFILE
+    dprintf(1, "displayd: prof hold %u windows left 0x%x\n", (u32)(sys_hrtime() - hold_t0), hold_win);
+#endif
+    hold_on = 0;
+    hold_win = 0;
+    return 0;
+}
+#endif
 void ev_win(int s, int type, int code, int arg, int x, int y, int w, int h)
 {
     struct win *wi = &wins[s];
@@ -396,6 +423,10 @@ void ev_win(int s, int type, int code, int arg, int x, int y, int w, int h)
             expose_t = sys_hrtime();
         expose_wait |= 1u << wi->cl;
     }
+#ifdef ZENITH
+    if (type == EV_EXPOSE && hold_on)
+        hold_win |= 1u << s;
+#endif
 }
 void ev_wm(int type, int win, int code, int arg, int x, int y, int w, int h)
 {
@@ -512,6 +543,7 @@ static void set_palette(void)
         cw(&copl[0][cop_col + 1], style.palette[0] & 0xFFF);
         cw_flush();
         fb_pens(&card, style.palette, 16, ptrcol);
+        drv_palette();                  /* stage 7: an 8-bit picture's palette (the pens, the cube, the greys) */
         fb_strip(&card);                /* D66: the pixels no logical one covers, in pen 0's colour */
         if (memcmp(was, pen_rgb, sizeof was) && grabbed && !pal_quiet)
             win_screen();
@@ -1034,7 +1066,12 @@ static int card_take(void)
     struct hwfb *f = (struct hwfb *)&h->fb;
     if (f->flags & HWFB_PI)
         return 0;                       /* D63: a pretend Pi is no card of its own (the kernel's driver takes it, D65) */
-    if (f->format == 1) {               /* (CLUT: fb.c takes it for the Pi's own picture only, whose palette we write) */
+    if (f->format == 1
+#ifdef ZENITH
+        && !(f->flags & HWFB_TEST)      /* D70 stage 7: a test's pretend 8-bit card: the deep screen dithered (the
+                                         * palette is the server's own, dp_pal8: a pretend card shows none) */
+#endif
+        ) {                             /* (CLUT: fb.c takes it for the Pi's picture only, whose palette we write) */
         dprintf(2, "displayd: the boot's RTG screen is a palette screen: the chipset's screen\n");
         return 0;
     }
@@ -1058,7 +1095,7 @@ static int card_take(void)
     int q = scale_for(f->width, f->height, want_q);     /* D66 */
     u8 *row;
 #ifdef ZENITH
-    deep_next = f->bpp >= 2;            /* D70: a card of 15-32 bits gets the deep screen */
+    deep_next = 1;                      /* D70: a card of 15-32 bits gets the deep screen (stage 7: 8 bits too) */
 #endif
     if (pens_new(&scr, &row, f->width, f->height, q) < 0) {
         dprintf(2, "displayd: no fast RAM for the RTG screen's pens (%u KB): the chipset's screen\n",
@@ -1116,8 +1153,12 @@ static int drv_set(unsigned w, unsigned h, unsigned bits)
         u.len = sizeof m;
         int n = card_call(CARD_MODES, &u, 0);
         for (int i = 0; i < n; i++)
-            if (m[i].flags & UCMF_DESK)
+            if (m[i].flags & UCMF_DESK) {
                 w = m[i].w, h = m[i].h, bits = 8;
+#ifdef ZENITH
+                bits = m[i].bits & UCMB_32 ? 32 : m[i].bits & UCMB_16 ? 16 : 8;   /* D70 stage 7: the deepest */
+#endif
+            }
         if (!w)
             return -ENODEV;
     }
@@ -1125,10 +1166,15 @@ static int drv_set(unsigned w, unsigned h, unsigned bits)
     int q = scale_for(w, h, want_q);    /* D66: the pens at the logical size */
     u8 *row;
 #ifdef ZENITH
-    deep_next = bits >= 15;             /* D70: a picture of 15-32 bits gets the deep screen */
+    deep_next = 1;                      /* D70: the deep screen, also at 8 bits (stage 7: dithered, d70-zenith.md 23) */
 #endif
-    if (pens_new(&nb, &row, w, h, q) < 0)
-        return -ENOMEM;
+    if (pens_new(&nb, &row, w, h, q) < 0) {
+#ifdef ZENITH
+        deep_next = bits >= 15;         /* stage 7 (review): no fast RAM for the deep screen at 8 bits: the pens' */
+        if (deep_next || pens_new(&nb, &row, w, h, q) < 0)
+#endif
+            return -ENOMEM;
+    }
     memset(&u, 0, sizeof u);
     u.w = (u16)w;
     u.h = (u16)h;
@@ -1290,6 +1336,18 @@ static void drv_palette(void)
 {
     if (!drv_on || card.bpp != 1)
         return;
+#ifdef ZENITH
+    if (DEEP_BM(&scr)) {                /* D70 stage 7: the deep screen dithered: the pens and the fixed palette */
+        static u32 pal[256];            /* (not on the 8 KB stack) */
+        dp_pal8(pal, pen_rgb);
+        struct ucard u;
+        memset(&u, 0, sizeof u);
+        u.data = (u32)pal;
+        u.len = 256;
+        card_call(CARD_PAL, &u, 1);
+        return;
+    }
+#endif
     u32 rgb[FB_PENS + 3];
     for (u32 i = 0; i < FB_PENS + 3; i++) {
         u32 c = i < FB_PENS ? style.palette[i] : ptrcol[i - FB_PENS];
@@ -2080,8 +2138,10 @@ static int name_in(struct umsg *m, u32 a, char *nm)
     u32 k = 0;
     if (peer(m, PEER_RD, a, 1) < 0)
         return -EFAULT;
+    int whole = peer(m, PEER_RD, a, DPYIMG_NAME) == 0;  /* (stage 7: one check for the room a name may take, not one
+                                         * a byte: 52 names at a theme switch; near the end of its memory, a byte) */
     for (; k < DPYIMG_NAME; k++) {
-        if (peer(m, PEER_RD, a + k, 1) < 0)
+        if (!whole && peer(m, PEER_RD, a + k, 1) < 0)
             return -EFAULT;             /* (a name running into memory not the client's) */
         char c = ((const char *)a)[k];
         nm[k] = c;
@@ -2122,13 +2182,16 @@ static struct win *mine(int cl, u32 id)
     return w && (w->cl == cl || cl == wm_cl) ? w : 0;
 }
 #ifdef ZT_PROFILE
-u32 prof[5];
+u32 prof[9], oprof[16];
 static int req1(struct umsg *m);
 static int req(struct umsg *m)
 {
     u32 t0 = sys_hrtime();
     int r = req1(m);
-    prof[4] += sys_hrtime() - t0;
+    t0 = sys_hrtime() - t0;
+    prof[4] += t0;
+    if (m->type == DPY_DRAW)
+        prof[8] += t0;
     return r;
 }
 static int req1(struct umsg *m)
@@ -2280,6 +2343,9 @@ static int req(struct umsg *m)
             return -EFAULT;
         u32 bad = ~0u;
         expose_wait &= ~(1u << cl);
+#ifdef ZENITH
+        hold_win &= ~(1u << (w - wins));
+#endif
         drag_hide();
         win_draw((int)(w - wins), (const u16 *)a[1], a[2] / 2, &bad);
         drag_show();
@@ -2560,6 +2626,9 @@ static int req(struct umsg *m)
         if (a[0] && !st2on)
             drag_was = style.drag;
         style.drag = a[0] ? st.drag : drag_was;
+        hold_on = rtg;                  /* (stage 7: shown when the windows are drawn again) */
+        hold_win = 0;
+        hold_t0 = sys_hrtime();
         win_style2(a[0] ? &st : 0);
         return 0;
     }
@@ -2632,8 +2701,13 @@ static int req(struct umsg *m)
 #ifdef ZT_PROFILE                       /* (make UDIAG=-DZT_PROFILE: where a Zenith change's time goes, E-clock ticks) */
         if (a[1] & 1) {
             extern unsigned dp_nvisit, dp_nover;
-            dprintf(1, "displayd: prof show %u ovl %u paint %u frame %u requests %u blends %u of %u\n", prof[0],
-                    prof[1], prof[2], prof[3], prof[4], dp_nover, dp_nvisit);
+            dprintf(1, "displayd: prof show %u ovl %u paint %u frame %u requests %u blends %u of %u pushed %u hook %u "
+                    "bands %u draw %u\n", prof[0], prof[1], prof[2], prof[3], prof[4], dp_nover, dp_nvisit, prof[5],
+                    prof[6], prof[7], prof[8]);
+            dprintf(1, "displayd: prof orders fill %u text %u copy %u image %u rfill %u rtext %u rimage %u nine %u\n",
+                    oprof[O_FILL], oprof[O_TEXT], oprof[O_COPY], oprof[O_IMAGE], oprof[O_RFILL], oprof[O_RTEXT],
+                    oprof[O_RIMAGE], oprof[O_NINE]);
+            memset(oprof, 0, sizeof oprof);
             dp_nvisit = dp_nover = 0;
             memset(prof, 0, sizeof prof);
         }
@@ -2910,7 +2984,11 @@ int main(int argc, char **argv)
         struct pollfd p[2] = { { port, POLLPORT | POLLIN, 0 }, { gfd, POLLIN, 0 } };
         blit_flush();                   /* (D69: nothing of the last pass left unsent while we sleep) */
 #ifndef NO_SCREEN
+#ifdef ZENITH
+        sys_evwait(p, gfd >= 0 ? 2 : 1, scr_owing() || hold_on ? 2 : 50);  /* (stage 7: a held show's end) */
+#else
         sys_evwait(p, gfd >= 0 ? 2 : 1, scr_owing() ? 2 : 50);    /* (D69 17: a front buffer's colours by then) */
+#endif
 #else
         sys_evwait(p, gfd >= 0 ? 2 : 1, 50);
 #endif
@@ -2975,7 +3053,14 @@ int main(int argc, char **argv)
             if (cls[i].used && cls[i].dead)
                 drop(i);
         }
+#ifdef ZENITH
+        if (rtg && held()) {
+            if (pend)
+                ptr_show(0);            /* (a held show: the pointer still moves, alone) */
+        } else if (rtg && !(shadowing && expose_wait)) {
+#else
         if (rtg && !(shadowing && expose_wait)) {
+#endif
             if (pend)
                 ptr_show(1);            /* (the same show, counted for the pointer) */
             else

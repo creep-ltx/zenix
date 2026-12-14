@@ -18,7 +18,10 @@
 #    a terminal starts (a new window placed by the session)
 #  - Amiga+R opens the launcher; "files" typed and Return: the Files program starts from its .app file
 #  - the Zenith menu's Log out: the session ends
-# Screenshots (the card's pixels at true size): OUT/zs-THEME-800x600.png, copied to ZT_SHOTS when it is set.
+#  - D70 stage 7: the session twice more, on a card of 16 bits in the Picasso II's order (R5G6B5PC) and on one of 8
+#    bits (the deep screen dithered into the fixed palette), Daylight and Undercity in each, compared with the model
+#    (at 8 bits every pixel's palette index)
+# Screenshots (the card's pixels at true size): OUT/zs-THEME-800x600.png (and -16, -8), copied to ZT_SHOTS when set.
 # usage: tools/zsession-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zs-serial}
@@ -131,12 +134,69 @@ key 0x4C
 key 0x44
 sleep 600
 EOS
+# D70 stage 7: the session again on a card of 16 bits in the Picasso II's order (R5G6B5PC: Daylight, then Undercity
+# by the menu) and of 8 bits (the deep screen dithered: Undercity, the setting the 16-bit run left, then Daylight)
+cat >"$OUT/s16.txt" <<'EOS'
+session
+gallery
+shown 3
+sleep 300
+moveto 760 560
+dump /root/zs/p1.raw
+key 0x40 0x66
+sleep 200
+key 0x4D
+key 0x4D
+key 0x4D
+sleep 100
+key 0x4E
+key 0x4D
+key 0x4D
+arm
+key 0x44
+await
+sleep 300
+moveto 760 560
+dump /root/zs/p2.raw
+key 0x40 0x66
+sleep 100
+key 0x4C
+key 0x44
+sleep 600
+EOS
+cat >"$OUT/s8.txt" <<'EOS'
+session
+gallery
+shown 3
+sleep 300
+moveto 760 560
+dump /root/zs/q1.raw
+key 0x40 0x66
+sleep 200
+key 0x4D
+key 0x4D
+key 0x4D
+sleep 100
+key 0x4E
+arm
+key 0x44
+await
+sleep 300
+moveto 760 560
+dump /root/zs/q2.raw
+key 0x40 0x66
+sleep 100
+key 0x4C
+key 0x44
+sleep 600
+EOS
 printf '# the user\x27s own line, kept when the theme is written\ntheme daylight\n' > "$OUT/settings.in"
 {
     echo "mkdir /.config"; echo "mkdir /.config/zenith"
     echo "write $OUT/settings.in /.config/zenith/settings"
     echo "mkdir /root/zs"
     echo "write $OUT/s.txt /root/zs/s.txt"
+    echo "write $OUT/s16.txt /root/zs/s16.txt"; echo "write $OUT/s8.txt /root/zs/s8.txt"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } | debugfs -w -f - "$B/zenix.hdf" >/dev/null 2>&1
 
@@ -146,14 +206,26 @@ sleep 2
 send ztgallery -fb ${W}x${H}x4 -s /root/zs/s.txt\r
 wait zenith: leaving 2400
 sleep 8
+send sync; echo zs-a-\$((40+2))\r
+wait zs-a-42 60
+send ztgallery -fb ${W}x${H}x2p -s /root/zs/s16.txt\r
+wait zenith: leaving 1200
+sleep 8
+send sync; echo zs-b-\$((40+2))\r
+wait zs-b-42 60
+send ztgallery -fb ${W}x${H}x1 -s /root/zs/s8.txt\r
+wait zenith: leaving 1200
+sleep 8
 send sync; echo zs-end-\$((40+2))\r
 wait zs-end-42 60
 shot end
 EOS
 ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/zs.fs-uae" || exit 1
-ZOOMOUT=0 SHOT_LIMIT=2800 timeout -k 20 2900 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
+ZOOMOUT=0 SHOT_LIMIT=4800 timeout -k 20 4900 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
     >"$OUT/shot.log" 2>&1
-L=$OUT/zs-serial.txt; tr -d '\r' < "$OUT/zs.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
+LA=$OUT/zs-serial-all.txt; tr -d '\r' < "$OUT/zs.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
+L=$OUT/zs-serial.txt; sed '/zs-a-42/q' "$LA" > "$L"   # (the 32-bit run's part; the 16- and 8-bit runs after it)
+sed -n '/zs-a-42/,/zs-b-42/p' "$LA" > "$OUT/zs-serial-16.txt"; sed -n '/zs-b-42/,$p' "$LA" > "$OUT/zs-serial-8.txt"
 
 grep -aq 'zenith: running, theme daylight, [0-9]* keys, 4 programs, drag outline' "$L"
 check "zenith started on the deep screen: the theme, the keys file, the launcher's 4 programs, outline drags on a 68020" $?
@@ -161,7 +233,7 @@ grep -aq 'ztgallery: session [0-9]* themed' "$L"
 check "the session's theme reached its client (DPYS_THEME)" $?
 [ "$(grep -ac 'zenith: window [0-9]* "\(Controls\|Files\|Settings\)"' "$L")" -ge 3 ]
 check "the session placed the client's three windows (EV_WM_NEW)" $?
-for f in s1 s1b s2 s3 s4 s5; do debugfs -R "dump /root/zs/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1; done
+for f in s1 s1b s2 s3 s4 s5 p1 p2 q1 q2; do debugfs -R "dump /root/zs/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1; done
 debugfs -R "cat /.config/zenith/settings" "$B/zenix.hdf" >"$OUT/settings.txt" 2>/dev/null     # (root's home is /)
 k=0
 for d in s1:daylight s3:heritage s4:undercity; do
@@ -180,6 +252,13 @@ case "$r" in PASS*) ;; *) pass=0;; esac
 r=$(python3 tools/zsmodel.py check "$L" /root/zs/s2.raw "$OUT/s2.raw" display/zt/themes $W $H 4 --png "$OUT/zs-menu.png")
 echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 the Zenith menu open (the rest of the screen unchanged): /"
 case "$r" in PASS*) ;; *) pass=0;; esac
+for d in p1:daylight:2p:16 p2:undercity:2p:16 q1:undercity:1:8 q2:daylight:1:8; do
+    IFS=: read -r f t b n <<<"$d"
+    r=$(python3 tools/zsmodel.py check "$OUT/zs-serial-$n.txt" "/root/zs/$f.raw" "$OUT/$f.raw" display/zt/themes $W $H "$b" \
+        --png "$OUT/zs-$t-${W}x$H-$n.png")
+    echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 the session at $n bits$([ "$n" = 8 ] && echo ', dithered') in $t: /"
+    case "$r" in PASS*) ;; *) pass=0;; esac
+done
 grep -aq 'zenith: menu -1 at ' "$L"
 check "Amiga+Space opened the Zenith menu (the keys file's menu)" $?
 grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 2' "$L" && grep -aq 'zenith: pick zenith 3 0' "$L" &&
@@ -196,6 +275,6 @@ grep -aq 'zenith: launcher open, 4 programs' "$L" && grep -aq 'zenith: run files
 check "Amiga+R opened the launcher; \"files\" and Return started Files from its .app file" $?
 grep -aq 'zenith: pick zenith 5 -1' "$L" && grep -aq 'zenith: leaving' "$L"
 check "Log out ended the session" $?
-grep -a 'zenith: connected in\|zenith: theme .* published in\|ztgallery: await \|zenith: menu drawn in' "$L" | sed 's/^/  /'
+grep -a 'zenith: connected in\|zenith: theme .* published in\|ztgallery: await \|zenith: menu drawn in\|ztgallery: open 0' "$LA" | sed 's/^/  /'
 if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zs-*.png "$ZT_SHOTS/"; fi
 exit $((1 - pass))

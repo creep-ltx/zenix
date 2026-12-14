@@ -9,6 +9,8 @@
 #    three themes (a live switch each time); every pixel compared with tools/ztmodel.py's model, which is written
 #    from deep.h's formulas and the frozen rules (the frame's opaque part, the shadow and the see-through corners
 #    blended back to front where no higher window covers them), reading the theme's own files
+#  - the check scene again on cards of 16 bits (R5G6B5, and R5G6B5PC: the Picasso II's order) and of 8 bits (D70
+#    stage 7: the deep screen dithered into the fixed palette; the model gives every pixel's index)
 #  - the gallery: every widget in three windows, a dump in each theme (the screenshots: OUT/zt-THEME.png, true size;
 #    copied to ZT_SHOTS when it is set), and the costs: a window moved with shadows, raised, redrawn, a theme switch
 #    (DPY_STAT's counts and the E-clock: an emulator's figures), the memory of the program and the server
@@ -75,6 +77,34 @@ dump /root/zt/d2.raw
 left 0
 quit
 EOS
+# D70 stage 7: the Picasso II's 16-bit order (R5G6B5PC) and the 8-bit fallback (the deep screen dithered)
+cat >"$OUT/check16p.txt" <<'EOS'
+flat 1
+theme daylight
+check
+away
+dump /root/zt/e1.raw
+hover
+left 1
+dump /root/zt/e2.raw
+left 0
+quit
+EOS
+cat >"$OUT/check8.txt" <<'EOS'
+flat 1
+theme daylight
+check
+away
+dump /root/zt/f1.raw
+hover
+left 1
+dump /root/zt/f2.raw
+left 0
+away
+theme undercity
+dump /root/zt/f3.raw
+quit
+EOS
 cat >"$OUT/gallery.txt" <<'EOS'
 theme daylight
 gallery
@@ -98,14 +128,29 @@ bench-move 16
 mem
 quit
 EOS
+# the push's cost at 16 bits (the Picasso II's order) and 8 bits (dithered): the same moves and redraws
+cat >"$OUT/benchd.txt" <<'EOS'
+theme daylight
+gallery
+@PLACE@
+focus Settings
+focus Controls
+moveto @MOVETO@
+bench-move 16
+bench-redraw 4
+quit
+EOS
 {
     echo "mkdir /root/zt"
-    for f in "$OUT/check.txt" "$OUT/check16.txt" "$OUT/gallery.txt"; do echo "write $f /root/zt/$(basename "$f")"; done
+    for f in "$OUT/check.txt" "$OUT/check16.txt" "$OUT/check16p.txt" "$OUT/check8.txt"; do
+        echo "write $f /root/zt/$(basename "$f")"
+    done
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } | debugfs -w -f - "$B/zenix.hdf" >/dev/null 2>&1
-sed -i "s|^@PLACE@\$|$(echo "$PLACE" | sed 's/;/\\n/g')|; s|@MOVETO@|$MOVETO|" "$OUT/gallery.txt"
-debugfs -w -R "rm /root/zt/gallery.txt" "$B/zenix.hdf" >/dev/null 2>&1
-debugfs -w -R "write $OUT/gallery.txt /root/zt/gallery.txt" "$B/zenix.hdf" >/dev/null 2>&1
+for f in gallery benchd; do
+    sed -i "s|^@PLACE@\$|$(echo "$PLACE" | sed 's/;/\\n/g')|; s|@MOVETO@|$MOVETO|" "$OUT/$f.txt"
+    debugfs -w -R "write $OUT/$f.txt /root/zt/$f.txt" "$B/zenix.hdf" >/dev/null 2>&1
+done
 
 cat >"$OUT/zt-script.txt" <<'EOS'
 wait zenix:/# 150
@@ -116,21 +161,31 @@ sleep 4
 send ztgallery -fb @FB16@ /root/zt/check16.txt\r
 wait ztgallery: end 900
 sleep 4
+send ztgallery -fb @FB16@p /root/zt/check16p.txt\r
+wait ztgallery: end 900
+sleep 4
+send ztgallery -fb @FB8@ /root/zt/check8.txt\r
+wait ztgallery: end 900
+sleep 4
 GALLERY
 send sync; echo zt-end-$((40+2))\r
 wait zt-end-42 60
 shot end
 EOS
-# ZT_PARTS=check or gallery: that part alone (a quicker run while working on it)
-if [ "$ZT_PARTS" = gallery ]; then
-    sed -i '/check.txt\\r$/,/^sleep 4$/d; /check16.txt\\r$/,/^sleep 4$/d' "$OUT/zt-script.txt"
+# ZT_PARTS=check or gallery: that part alone (a quicker run while working on it); push: only the push's costs (a move
+# and a redraw at 32, 16 and 8 bits: benchd.txt)
+G=gallery
+[ "$ZT_PARTS" = push ] && G=benchd
+if [ "$ZT_PARTS" = gallery ] || [ "$ZT_PARTS" = push ]; then
+    sed -i '/check.txt\\r$/,/^sleep 4$/d; /check16.txt\\r$/,/^sleep 4$/d; /check16p.txt\\r$/,/^sleep 4$/d; /check8.txt\\r$/,/^sleep 4$/d' \
+        "$OUT/zt-script.txt"
 fi
 if [ "${ZT_PARTS:-check gallery}" != check ]; then
-    sed -i 's|^GALLERY$|send ztgallery -fb @FB@ /root/zt/gallery.txt\\r\nwait ztgallery: end 1200\nsleep 4|' "$OUT/zt-script.txt"
+    sed -i 's|^GALLERY$|send ztgallery -fb @FB@ /root/zt/'$G'.txt\\r\nwait ztgallery: end 1200\nsleep 4\nsend ztgallery -fb @FB16@p /root/zt/benchd.txt\\r\nwait ztgallery: end 900\nsleep 4\nsend ztgallery -fb @FB8@ /root/zt/benchd.txt\\r\nwait ztgallery: end 900\nsleep 4|' "$OUT/zt-script.txt"
 else
     sed -i '/^GALLERY$/d' "$OUT/zt-script.txt"
 fi
-sed -i "s|@FB@|${W}x${H}x4|g; s|@FB16@|${W}x${H}x2|g" "$OUT/zt-script.txt"
+sed -i "s|@FB@|${W}x${H}x4|g; s|@FB16@|${W}x${H}x2|g; s|@FB8@|${W}x${H}x1|g" "$OUT/zt-script.txt"
 ZENIX_FSUAE_SET="$SET" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$MACHINE" "$OUT/zt.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=2400 timeout -k 20 2500 python3 tools/shot.py "$OUT/zt.fs-uae" "$OUT/zt-script.txt" "$OUT/zt" \
     >"$OUT/shot.log" 2>&1
@@ -144,7 +199,7 @@ check "every theme switch named the theme's parts and the kit found them (DPY_IM
 # inside it on the way), so only EV_ENTER can have told the kit: the button not hot before c5's dump
 awk '/ztgallery: dump \/root\/zt\/c4.raw/{f=1} f && /ztgallery: btn /{if (++n == 2) {print; exit}}' "$L" | grep -q 'hot 0'
 check "EV_ENTER: the pointer left the window and the kit took the hover away" $?
-for f in c1 c2 c3 c3b c4 c5 c6 c7 c8 d1 d2 g-daylight g-heritage g-undercity; do
+for f in c1 c2 c3 c3b c4 c5 c6 c7 c8 d1 d2 e1 e2 f1 f2 f3 g-daylight g-heritage g-undercity; do
     debugfs -R "dump /root/zt/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
 done
 n=0
@@ -160,6 +215,18 @@ for k in 1 2; do                        # the card at 16 bits (R5G6B5)
     echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 check scene at 16 bits $k: /"
     case "$r" in PASS*) ;; *) pass=0;; esac
 done
+for k in 1 2; do                        # the Picasso II's 16 bits (R5G6B5PC, the low byte first)
+    r=$(python3 tools/ztmodel.py check "$L" "/root/zt/e$k.raw" "$OUT/e$k.raw" display/zt/themes $W $H 2p \
+        --png "$OUT/zt-check16pc-$k.png")
+    echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 check scene at 16 bits, the PC order, $k: /"
+    case "$r" in PASS*) ;; *) pass=0;; esac
+done
+for k in 1 2 3; do                      # the 8-bit fallback: every pixel's palette index (a pen, or the dither's)
+    r=$(python3 tools/ztmodel.py check "$L" "/root/zt/f$k.raw" "$OUT/f$k.raw" display/zt/themes $W $H 1 \
+        --png "$OUT/zt-check8-$k.png")
+    echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 check scene at 8 bits, dithered, $k: /"
+    case "$r" in PASS*) ;; *) pass=0;; esac
+done
 for t in daylight heritage undercity; do
     python3 tools/ztmodel.py png "$OUT/g-$t.raw" $W $H 4 "$OUT/zt-$t-${W}x$H.png" ||
         { echo "FAIL the gallery's dump in $t"; pass=0; }
@@ -168,8 +235,8 @@ done
 check "the gallery in the three themes dumped (OUT/zt-THEME-${W}x$H.png)" $?
 grep -aq 'ztgallery: menus Controls: Project|Open|Save|Quit/Edit|Cut|Copy|Paste' "$L" && grep -aq 'ztgallery: menu Controls 1 2' "$L"
 check "menus: the kit gave the window's menus to the server (DPY_MENU), a pick came back (EV_MENU: Edit, Paste)" $?
-grep -a 'ztgallery: bench \|ztgallery: mem ' "$L" | sed 's/^.*ztgallery: /  /'
-[ "$(grep -ac 'ztgallery: bench .* (an emulator' "$L")" -ge 7 ]
-check "the costs measured (a move in each theme: Daylight's soft shadows, Heritage without, Undercity's hard edge; raise, redraw, two theme switches; an emulator's figures)" $?
+grep -a 'ztgallery: open 0 \|ztgallery: bench \|ztgallery: mem \|displayd: prof \|zt: publish prof' "$L" | sed 's/^.*\(ztgallery\|displayd\|zt\): /  \1: /'
+[ "$(grep -ac 'ztgallery: bench .* (an emulator' "$L")" -ge 11 ]
+check "the costs measured (a move in each theme: Daylight's soft shadows, Heritage without, Undercity's hard edge; raise, redraw, two theme switches; a move and a redraw at 16 and 8 bits; an emulator's figures)" $?
 if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zt-*.png "$ZT_SHOTS/"; fi
 exit $((1 - pass))

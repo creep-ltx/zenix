@@ -203,7 +203,10 @@ void win_gadget(int slot, int g, int st);       /* gadget g (0-2) of slot shown 
 int win_gadget_at(int slot, int x, int y);
 void hover_again(void);
 #ifdef ZT_PROFILE
-extern u32 prof[5];                     /* E-clock ticks: shows, overlays blended, paints, frames (displayd.c's DPY_STAT) */
+extern u32 prof[9];                     /* E-clock ticks: shows, overlays blended, paints, frames, requests
+                                         * (displayd.c's DPY_STAT); then the card's pixels pushed, the band hook's
+                                         * ticks, the bands, drawing orders' ticks */
+extern u32 oprof[16];                   /* (ZT_PROFILE) E-clock ticks by drawing order */
 #endif                 /* displayd.c: EV_ENTER and the gadgets for the pointer where it is (a change) */      /* the gadget (0-2) of slot under (x, y) on the screen, or -1 */
 void fb_damage(const struct rect *r);   /* draw.c: r shown again at the pass's end (an overlay changed) */
 void fb_pointer_argb(const unsigned *img, int w, int h);   /* draw.c: the pointer's ARGB picture (0: the planes') */

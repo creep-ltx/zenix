@@ -396,6 +396,33 @@ static int png_argb(const char *path, unsigned **out, int *w, int *h)
     *h = pg.h;
     return 0;
 }
+int zt_tile_upload(const char *path, int *w, int *h)
+{
+    unsigned *px;
+    int r = png_argb(path, &px, w, h);
+    if (r < 0)
+        return r;
+    int tw = *w, th = *h, W = tw, H = th;
+    while (W < 128 && W * 2 <= 256)
+        W *= 2;
+    while (H < 128 && H * 2 <= 256)
+        H *= 2;
+    unsigned *big = W == tw && H == th ? 0 : malloc((u32)W * (u32)H * 4);
+    if (big) {                          /* (no memory: the tile as it is) */
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                big[y * W + x] = px[(y % th) * tw + x % tw];
+        free(px);
+        px = big;
+        *w = W;
+        *h = H;
+    }
+    TP(2, r = dpy_image_argb(*w, *h, px));
+    free(px);
+    if (r < 0 && (*w != tw || *h != th))    /* (refused, e.g. over the client's image budget: the tile as it is) */
+        return zt_png_upload(path, w, h);
+    return r;
+}
 /* a PNG decoded and uploaded as IMG_ARGB (premultiplied) -> its id, -errno; its size in *w, *h */
 int zt_png_upload(const char *path, int *w, int *h)
 {

@@ -71,6 +71,9 @@ int zt_theme_find(struct zt_theme *t);  /* the parts' ids from the server (DPY_I
  * -errno. Frees nothing of t's on failure */
 int zt_theme_publish(struct zt_theme *t);
 int zt_png_upload(const char *path, int *w, int *h);
+/* a wallpaper's tile: the PNG repeated to at least 128 x 128 (whole tiles, at most 256 a side) before its upload, so
+ * a small tile is a few drawing orders a screen, not thousands (D70 stage 7) -> its id, -errno; its size in w, h */
+int zt_tile_upload(const char *path, int *w, int *h);
 extern int zt_wmfont;                   /* the window manager's title font (theme.c), never freed by the kit */
 int zt_font_held(int id);               /* the kit holds this font of the table */    /* a PNG as an IMG_ARGB image -> its id, -errno */
 /* the user's settings (~/.config/zenith/settings, else /etc/zenith): "theme NAME", "scale 1|1.5|2"; the theme's name
@@ -171,6 +174,9 @@ extern int (*zt_event_hook)(struct dpyev *e);   /* sees every event first (a win
 extern void (*zt_theme_hook)(void);     /* after the theme changed (DPYS_THEME) */
 extern void (*zt_lost_hook)(void);      /* events were lost (a full ring): the program's own windows drawn again */
 int zt_reload(void);
+#ifdef ZT_PROFILE
+void zt_prof(void);                     /* (UDIAG=-DZT_PROFILE: the kit's reload and drawing, E-clock ticks, said) */
+#endif
 void zt_redraw_all(void);               /* every window drawn again */                    /* the theme read again (the setting's), parts found, all laid out and drawn */
 
 /* drawing in the theme's way (for a program's own widgets, the session's panel) */

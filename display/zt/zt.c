@@ -153,6 +153,19 @@ static void fonts_free(void)
     memset(zt_font, 0, sizeof zt_font);
     fonts_free_old(old);
 }
+#ifdef ZT_PROFILE
+static u32 kprof[8];                    /* the theme's load, the layouts, the windows drawn, the flushes; the load's
+                                         * caps, theme file, shared images found, fonts */
+void zt_prof(void)
+{
+    dprintf(1, "zt: kit prof load %u layout %u draw %u flush %u (caps %u read %u find %u fonts %u)\n", kprof[0],
+            kprof[1], kprof[2], kprof[3], kprof[4], kprof[5], kprof[6], kprof[7]);
+    memset(kprof, 0, sizeof kprof);
+}
+#define KP(k, x) do { u32 t0_ = sys_hrtime(); x; kprof[k] += sys_hrtime() - t0_; } while (0)
+#else
+#define KP(k, x) x
+#endif
 static void theme_load(void)
 {
     /* the new theme's fonts are asked for before the old ones are given back: a font both use stays in the server's
@@ -160,12 +173,14 @@ static void theme_load(void)
     static struct dpyfont old[ZF_N];
     memcpy(old, zt_font, sizeof old);
     memset(zt_font, 0, sizeof zt_font);
-    dpy_caps(&zt_caps);
+    KP(4, dpy_caps(&zt_caps));
     zt_rgb = (zt_caps.flags & (DPYCAP_RGB | DPYCAP_SHARED)) == (DPYCAP_RGB | DPYCAP_SHARED);
-    if (zt_theme_read(&zt_th, 0, 0) < 0)
+    int tr;
+    KP(5, tr = zt_theme_read(&zt_th, 0, 0));
+    if (tr < 0)
         dprintf(2, "zenith: theme %s: %s\n", zt_th.name, zwhy("cannot be read"));
     if (zt_rgb)
-        zt_theme_find(&zt_th);
+        KP(6, zt_theme_find(&zt_th));
     for (int i = 0; i < ZF_N; i++) {    /* an old font the new theme does not name: given back now (room in the table) */
         char nm[40];
         int keep = 0;
@@ -184,10 +199,16 @@ static void theme_load(void)
             old[i].id = 0;
         }
     }
+#ifdef ZT_PROFILE
+    u32 tf = sys_hrtime();
+#endif
     for (int i = 0; i < ZF_N; i++)
         if (!zt_rgb || dpy_fontload(zt_th.font[i].name, zt_th.font[i].size, DPYFN_SMOOTH, &zt_font[i]) < 0)
             dpy_font(DPYF_UI, &zt_font[i]);
     fonts_free_old(old);
+#ifdef ZT_PROFILE
+    kprof[7] += sys_hrtime() - tf;
+#endif
 }
 int zt_open(const char *prog)
 {
@@ -1109,7 +1130,10 @@ void zt_redraw_all(void)
 }
 int zt_reload(void)
 {
-    theme_load();
+    KP(0, theme_load());
+#ifdef ZT_PROFILE
+    u32 t0 = sys_hrtime();
+#endif
     for (struct zt_win *z = wins; z; z = z->next) {
         if (z->gone)
             continue;
@@ -1119,6 +1143,9 @@ int zt_reload(void)
             dpy_resize(z->id, W > z->w ? W : z->w, H > z->h ? H : z->h);
         relayout(z);
     }
+#ifdef ZT_PROFILE
+    kprof[1] += sys_hrtime() - t0;
+#endif
     if (zt_theme_hook)
         zt_theme_hook();
     return 0;
@@ -1210,8 +1237,9 @@ int zt_step(int ticks)
     reap();
     for (struct zt_win *z = wins; z; z = z->next)
         if (z->dirty)
-            win_draw(z);
-    int f = dpy_flush();
+            KP(2, win_draw(z));
+    int f;
+    KP(3, f = dpy_flush());
     if (f < 0)
         dprintf(2, "zt: the server refused a drawing order: %s\n", zstrerror(f) ? zstrerror(f) : "?");
     return r < 0 ? r : running > 1 ? 0 : 1;

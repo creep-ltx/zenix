@@ -15,8 +15,10 @@ the frozen rules (docs/frozen-interfaces.md, D70 stages 4-5), not from the serve
 
   ztmodel.py check SERIAL DUMPNAME DUMP THEMES W H BPP [--png OUT]
         the scene ztgallery described before it dumped DUMPNAME (its "win", "btn", "pointer ... theme" lines in the
-        serial log SERIAL) against the card's bytes in DUMP (BPP 4: A8R8G8B8), the pointer's picture left out
-  ztmodel.py png DUMP W H BPP OUT.png           the dump as a true-size picture"""
+        serial log SERIAL) against the card's bytes in DUMP, the pointer's picture left out. BPP: 4 A8R8G8B8, 2
+        R5G6B5, 2p R5G6B5PC (the Picasso II's order), 1 the 8-bit fallback (a palette index: the 16 pens exactly,
+        else the 4 x 4 ordered dither into the 6 x 6 x 6 cube and the grey ramp, docs/d70-zenith.md 4.3 and 23)
+  ztmodel.py png DUMP W H BPP OUT.png [THEMEDIR]  the dump as a true-size picture (BPP 1: the theme's pens)"""
 import os
 import re
 import sys
@@ -53,7 +55,9 @@ class Theme:
             w = ln.split() if not ln.lstrip().startswith('#') else []
             if not w or len(w) < 2:
                 continue
-            if w[1].startswith('#') and w[0] not in ('classic',):
+            if w[0] == 'classic':
+                self.classic = [hexc(v) for v in w[1:17]]
+            elif w[1].startswith('#'):
                 self.col[w[0]] = hexc(w[1])
             elif w[0] == 'frame':
                 self.frame = tuple(int(v) for v in w[1:5])
@@ -73,6 +77,12 @@ class Theme:
             elif w[0] == 'outset':
                 self.outset[w[1]] = int(w[2])
         self.pics = {}
+
+    def pens(self):
+        """the 16 pens as the server holds them: the theme's classic colours cut to 4 bits a gun (DPY_WM_STYLE's
+        12-bit palette), each nibble times 17"""
+        c = getattr(self, 'classic', [0] * 16)
+        return [((v >> 20 & 15) * 17) << 16 | ((v >> 12 & 15) * 17) << 8 | (v >> 4 & 15) * 17 for v in c]
 
     def pic(self, name):
         if name not in self.pics:
@@ -211,15 +221,69 @@ def model(th, wins, btns, W, H):
 
 
 def load_dump(path, W, H, bpp):
+    """the card's pixels: RGB for 4, 2 and 2p (16 bits widened by v * 255 // max), the palette index for 1"""
+    bpp = str(bpp)
+    nb = 2 if bpp in ('2', '2p') else int(bpp)
     raw = np.frombuffer(open(path, 'rb').read(), np.uint8)
-    if raw.size != W * H * bpp:
+    if raw.size != W * H * nb:
         return None
-    if bpp == 4:
+    if bpp == '4':
         a = raw.reshape(H, W, 4).astype(np.int64)
         return a[..., 1] << 16 | a[..., 2] << 8 | a[..., 3]
+    if bpp == '1':
+        return raw.reshape(H, W).astype(np.int64)
     a = raw.reshape(H, W, 2).astype(np.int64)
-    v = a[..., 0] << 8 | a[..., 1]
+    v = a[..., 0] << 8 | a[..., 1] if bpp == '2' else a[..., 1] << 8 | a[..., 0]
     return ((v >> 11) * 255 // 31) << 16 | ((v >> 5 & 63) * 255 // 63) << 8 | (v & 31) * 255 // 31
+
+
+# the 8-bit fallback, from docs/d70-zenith.md 4.3 and the knowledge note's rule: 0-15 the pens, 16-231 the cube
+# (each gun 0, 51 .. 255), 232-255 greys 8, 18 .. 238; a grey uses the ramp of those greys and the cube's own six
+BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.int64)
+GREY_LV = sorted(set([8 + 10 * i for i in range(24)] + [0, 51, 102, 153, 204, 255]))
+
+
+def grey_ix(v):
+    return 16 + v // 51 * 43 if v % 51 == 0 else 232 + (v - 8) // 10
+
+
+def pal8(pens):
+    p = list(pens[:16])
+    p += [(i // 36 * 51) << 16 | (i // 6 % 6 * 51) << 8 | (i % 6 * 51) for i in range(216)]
+    p += [(8 + 10 * i) * 0x010101 for i in range(24)]
+    return np.array(p, np.int64)
+
+
+def dither8(rgb, pens):
+    """each pixel's index: the lowest pen of exactly its colour, else the 4 x 4 ordered dither (threshold t: the
+    upper level when (v - lo) * 32 > (2t + 1) * (hi - lo))"""
+    H, W = rgb.shape
+    t = BAYER[np.arange(H)[:, None] & 3, np.arange(W)[None, :] & 3]
+    r, g, b = rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255
+
+    def step(v, lo, hi):
+        return (v - lo) * 32 > (2 * t + 1) * (hi - lo)
+    lv = [((v // 51) + step(v, v // 51 * 51, v // 51 * 51 + 51)) for v in (r, g, b)]
+    out = 16 + lv[0] * 36 + lv[1] * 6 + lv[2]
+    gl = np.array(GREY_LV, np.int64)
+    k = np.clip(np.searchsorted(gl, r, side='right') - 1, 0, len(gl) - 2)
+    lo, hi = gl[k], gl[k + 1]
+    gix = np.array([grey_ix(v) for v in GREY_LV], np.int64)
+    gi = np.where(r >= hi, gix[k + 1], np.where(step(r, lo, hi), gix[k + 1], gix[k]))
+    out = np.where((r == g) & (g == b), gi, out)
+    for i in range(15, -1, -1):
+        out = np.where(rgb == pens[i], i, out)
+    return out
+
+
+def to_card(want, bpp, pens=None):
+    """the model's RGB as load_dump gives the card's pixels back"""
+    bpp = str(bpp)
+    if bpp in ('2', '2p'):
+        return ((want >> 19 & 31) * 255 // 31) << 16 | ((want >> 10 & 63) * 255 // 63) << 8 | (want >> 3 & 31) * 255 // 31
+    if bpp == '1':
+        return dither8(want, pens)
+    return want
 
 
 def save_png(px, out):
@@ -234,7 +298,7 @@ def check(argv):
         out = argv[k + 1]
         argv = argv[:k] + argv[k + 2:]
     serial, name, dump, themes, W, H, bpp = argv[:7]
-    W, H, bpp = int(W), int(H), int(bpp)
+    W, H = int(W), int(H)
     lines = open(serial, errors='replace').read().split('\n')
     end = next((i for i, ln in enumerate(lines) if ('ztgallery: dump %s ' % name) in ln), None)
     if end is None:
@@ -259,12 +323,11 @@ def check(argv):
     if got is None:
         print('FAIL the dump %s has the wrong size' % dump)
         return 1
-    if out:
-        save_png(got, out)
     th = Theme(os.path.join(themes, theme))
-    want = model(th, wins, btns, W, H)
-    if bpp == 2:
-        want = ((want >> 19 & 31) * 255 // 31) << 16 | ((want >> 10 & 63) * 255 // 63) << 8 | (want >> 3 & 31) * 255 // 31
+    shown = pal8(th.pens())[got] if bpp == '1' else got
+    if out:
+        save_png(shown, out)
+    want = to_card(model(th, wins, btns, W, H), bpp, th.pens())
     skip = np.zeros((H, W), bool)
     if ptr:
         skip[max(ptr[1] - 4, 0):ptr[1] + 36, max(ptr[0] - 4, 0):ptr[0] + 36] = True
@@ -275,7 +338,7 @@ def check(argv):
         print('FAIL %s: %d of %d pixels differ from the model (the first at %d,%d: %06X, the model %06X)' %
               (theme, n, W * H, xs[0], ys[0], got[ys[0], xs[0]], want[ys[0], xs[0]]))
         if out:
-            save_png(np.where(bad, 0xFF00FF, got), out.replace('.png', '-diff.png'))
+            save_png(np.where(bad, 0xFF00FF, shown), out.replace('.png', '-diff.png'))
         return 1
     print('PASS %s: every pixel of the %dx%d card is the model\'s (%d windows, %s; the pointer\'s 40 x 40 left out)' %
           (theme, W, H, len(wins), ', '.join('button %s' % ('pressed' if b[5] and b[4] else 'hover' if b[4] else
@@ -287,10 +350,12 @@ def main():
     a = sys.argv[1:]
     if a[:1] == ['check']:
         sys.exit(check(a[1:]))
-    if a[:1] == ['png'] and len(a) == 6:
-        px = load_dump(a[1], int(a[2]), int(a[3]), int(a[4]))
+    if a[:1] == ['png'] and len(a) in (6, 7):
+        px = load_dump(a[1], int(a[2]), int(a[3]), a[4])
         if px is None:
             sys.exit(1)
+        if a[4] == '1':
+            px = pal8(Theme(a[6]).pens() if len(a) == 7 else [0] * 16)[px]
         save_png(px, a[5])
         sys.exit(0)
     sys.exit(__doc__)

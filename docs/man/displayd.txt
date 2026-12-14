@@ -143,9 +143,13 @@ ZENITH
     server built with Zenith's drawing; displayd itself is built without
     it, not one byte different. The package's drop-in
     /etc/svctab.d/zenith makes it the service display (init(8) SERVICE
-    DROP-INS). On a card of 15, 16, 24 or 32 bits its screen is deep: 4
-    bytes a pixel in fast RAM, converted into the card's format where it
-    changed. Classic programs draw there in the 16 pens' colours as
+    DROP-INS). On a graphics card its screen is deep: 4 bytes a pixel in
+    fast RAM, converted into the card's format where it changed; on a
+    card of 8 bits dithered (a 4 x 4 ordered dither into a fixed palette:
+    the 16 pens, a 6 x 6 x 6 cube and 24 greys; the pens' colours exact).
+    With a driver and no desktop-card size it takes the deepest picture
+    the driver offers at its default size (16 bits on a Picasso II with
+    2 MB). Classic programs draw there in the 16 pens' colours as
     before (a change of the palette draws every window again); programs
     that ask DPY_CAPS get RGB fills with alpha (O_RFILL), pictures with
     alpha (IMG_ARGB, O_RIMAGE, 4 MB a program, 8 MB for all), a shared
@@ -160,8 +164,9 @@ ZENITH
     program draws nine-part pictures (O_NINE) and hears when the pointer
     enters or leaves a window (EV_ENTER). The shadows and corners are
     never in the screen's bitmap: they are blended where the screen is
-    shown, in its damage only. On the chipset, or a card of 8 bits, it
-    draws as displayd does and DPY_CAPS says no RGB. Its kept copies may
+    shown, in its damage only. On the chipset, or a screen handed over
+    by zenixboot RTG at 8 bits, it draws as displayd does and DPY_CAPS
+    says no RGB. Its kept copies may
     take 4 MB of fast RAM (2 MB for the pens).
 
 OPTIONS

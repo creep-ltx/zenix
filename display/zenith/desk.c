@@ -38,7 +38,7 @@ void desk_theme(void)
     } else if (zt_th.wallkind == 2) {
         char path[180];
         snprintf(path, sizeof path, "%s/%s", zt_th.dir, zt_th.walltile);
-        tile_id = zt_png_upload(path, &tile_w, &tile_h);
+        tile_id = zt_tile_upload(path, &tile_w, &tile_h);
         if (tile_id <= 0 || tile_w <= 0 || tile_h <= 0)
             tile_id = 0;
     }

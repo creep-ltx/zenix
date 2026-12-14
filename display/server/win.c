@@ -1228,6 +1228,9 @@ void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
         }
         const s16 *a = (const s16 *)&o[i + 1];
         u32 na = len - 1;
+#ifdef ZT_PROFILE
+        u32 tq = sys_hrtime();
+#endif
         switch (op) {
         case O_CLIP:
             if (na < 4) goto bad;
@@ -1368,6 +1371,9 @@ void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
         default:
             break;                      /* an order of a later version: skipped by its length */
         }
+#ifdef ZT_PROFILE
+        oprof[op & 15] += sys_hrtime() - tq;
+#endif
         i += len;
         continue;
 bad:

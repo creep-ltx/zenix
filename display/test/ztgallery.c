@@ -8,7 +8,8 @@
  *
  * -s: a client of Zenith's session (D70 stage 6, tools/zsession-test.sh) instead of the window manager: the script's
  * "session" starts /bin/zenith -v, which then manages the gallery's windows.
- * -fb: a pretend graphics card, as dpytest -fb. SCRIPT: one command a line, run in turn between the event passes
+ * -fb: a pretend graphics card, as dpytest -fb (B 4, 3, 2 R5G6B5, 2p R5G6B5PC, 1 the 8-bit fallback). SCRIPT:
+ * one command a line, run in turn between the event passes
  * ('#' comments); each answers "ztgallery: ..." on its standard output:
  *   theme NAME           the theme from now on (written into the settings, named, every window drawn again)
  *   gallery | check      the gallery's windows, or the check scene (one window, one empty button, no titles)
@@ -34,6 +35,7 @@
 #include "libz.h"
 #include "zt.h"
 #include "../../kernel/hwinfo.h"
+#include "../../kernel/cardproto.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 
@@ -54,10 +56,14 @@ static int fb_make(const char *spec)
     char *e;
     u32 w = (u32)strtol(spec, &e, 10), h = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0,
         b = *e == 'x' ? (u32)strtol(e + 1, &e, 10) : 0;
+    int pc = b == 2 && *e == 'p';       /* D70 stage 7: 2p R5G6B5PC (the Picasso II's order); 1 the 8-bit fallback */
+    if (pc)
+        e++;
     struct hwinfo *hw = (struct hwinfo *)HWINFO_ADDR;
-    if (*e || w < 320 || w > 2048 || h < 200 || h > 2048 || b < 2 || b > 4 || sys_getuid() != 0 ||
+    if (*e || w < 320 || w > 2048 || h < 200 || h > 2048 || b < 1 || b > 4 || sys_getuid() != 0 ||
         hw->magic != HWINFO_MAGIC) {
-        dprintf(2, "ztgallery: -fb %s: WxHxB (root's, on a machine whose boot left its hardware table)\n", spec);
+        dprintf(2, "ztgallery: -fb %s: WxHxB, B 1-4 or 2p (root's, on a machine whose boot left its hardware table)\n",
+                spec);
         return -1;
     }
     fbrec = &hw->fb;
@@ -67,7 +73,7 @@ static int fb_make(const char *spec)
     fbrec->height = (u16)h;
     fbrec->bpr = w * b;
     fbrec->bpp = (u8)b;
-    fbrec->format = b == 2 ? 10 : b == 3 ? 2 : 6;
+    fbrec->format = b == 1 ? 1 : b == 2 ? (pc ? 4 : 10) : b == 3 ? 2 : 6;
     fbrec->flags = HWFB_TEST;
     fbrec->hvs = fbrec->dl_rtg = fbrec->dl_chip = 0;
     fbrec->magic = HWFB_MAGIC;
@@ -103,7 +109,7 @@ static void desk_tile(void)
         return;
     char path[180];
     snprintf(path, sizeof path, "%s/%s", zt_th.dir, zt_th.walltile);
-    tile_id = zt_png_upload(path, &tile_w, &tile_h);
+    tile_id = zt_tile_upload(path, &tile_w, &tile_h);
 }
 static void desk_draw(int x0, int y0, int x1, int y1)  /* the part x0..x1, y0..y1 */
 {
@@ -409,9 +415,38 @@ static void winfo(void)
     dpy_call(DPY_MOUSE, (unsigned)&m, DPYMO_GET, 0, 0);
     say("ztgallery: pointer %d %d theme %s\n", m.x, m.y, zt_th.name);
 }
+/* D70 stage 7 (tools/card-test.sh zenith): no pretend card: the emulated Picasso II's desktop picture, read from its
+ * memory board (Village Tronic 2167/11) at half the card's memory (card/cirrus.c's layout), its size and bits from
+ * DPY_CARD; a test's way only (it knows the driver's layout), without full memory protection */
+static struct hwfb realfb;
+static struct hwfb *card_pic(void)
+{
+    const struct hwinfo *hw = (const struct hwinfo *)HWINFO_ADDR;
+    struct ucard u;
+    struct dpycard dc;
+    memset(&u, 0, sizeof u);
+    u.size = sizeof u;
+    memset(&dc, 0, sizeof dc);
+    dc.size = sizeof dc;
+    if (hw->magic != HWINFO_MAGIC || sys3(89, CON_CARD, (u32)&u, CARD_INFO) < 0 ||
+        dpy_call(DPY_CARD, (unsigned)&dc, DPYC_GET, 0, 0) < 0 || (dc.bits != 8 && dc.bits != 16))
+        return 0;
+    for (u32 i = 0; i < hw->nboards && i < HW_MAXBOARDS; i++)
+        if (hw->board[i].manufacturer == 2167 && hw->board[i].product == 11 && hw->board[i].addr) {
+            realfb.base = hw->board[i].addr + u.vram / 2;
+            realfb.width = dc.w;
+            realfb.height = dc.h;
+            realfb.bpp = (u8)(dc.bits / 8);
+            realfb.bpr = (u32)dc.w * realfb.bpp;
+            return &realfb;
+        }
+    return 0;
+}
 static void dump(const char *path)
 {
-    if (!fbrec || !fbrec->base) {
+    struct hwfb *was = fbrec;
+    if ((!fbrec || !fbrec->base) && !(fbrec = card_pic())) {
+        fbrec = was;
         say("ztgallery: dump: no pretend card\n");
         return;
     }
@@ -432,6 +467,7 @@ static void dump(const char *path)
     sys_close(fd);
     sys_sync();
     say("ztgallery: dump %s %ux%ux%u %s\n", path, fbrec->width, fbrec->height, fbrec->bpp, r >= 0 ? "ok" : "failed");
+    fbrec = was;
 }
 static void settle(void)
 {
@@ -459,6 +495,9 @@ static void stat_say(const char *what, int n, u32 t)
     u32 us = us_of(t);
     say("ztgallery: bench %s: %d in %u us, %u us each (an emulator's figure); pixels %u, glyphs %u, batches %u, "
         "paints %u\n", what, n, us, us / (u32)(n ? n : 1), st[1], st[2], st[3], st[4]);
+#ifdef ZT_PROFILE
+    zt_prof();
+#endif
 }
 static void bench(const char *what, int n)
 {

@@ -962,8 +962,17 @@ void fb_show(void)
             if (b.y1 > y + band)
                 b.y1 = (s16)(y + band);
             SHOW(b);
+#ifdef ZT_PROFILE
+            prof[5] += (u32)(b.x1 - b.x0) * (u32)(b.y1 - b.y0);
+            prof[7]++;
+            u32 th = sys_hrtime();
             if (fb_band_hook)
                 fb_band_hook();
+            prof[6] += sys_hrtime() - th;
+#else
+            if (fb_band_hook)
+                fb_band_hook();
+#endif
         }
 }
 #endif

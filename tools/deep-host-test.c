@@ -299,6 +299,74 @@ static void enc(int f, u32 v, u8 *o)
     }
 }
 
+/* D70 stage 7: the 8-bit push's tables and pen hash against dp_index8 (the plain rule): every grey, every gun value
+ * against every threshold, runs of one colour (the memo), pens that repeat a colour or share a hash slot, pens
+ * changed between pushes */
+static void push8(void)
+{
+    enum { PW = 256, PH = 96 };
+    static dpx px[PH][PW];
+    static u8 card[PH * PW];
+    struct dpmap m = { &px[0][0], PW };
+    dpx pens[16];
+    int ok = 1, nck = 0;
+    for (int round = 0; round < 6; round++) {
+        for (int j = 0; j < 16; j++)
+            pens[j] = round & 1 ? (rcol() & 0xFFFFFF) : (dpx)(j * 0x111111u);
+        if (round >= 2) pens[5] = pens[3];      /* a colour twice: the lower pen */
+        if (round >= 4) pens[9] = pens[1] ^ 0x020000u ^ 0x000100u;   /* (likely a slot of its own or a shared one) */
+        for (int y = 0; y < PH; y++)
+            for (int x = 0; x < PW; x++) {
+                dpx v;
+                int run = 1 + (y % 7) * (y % 3 ? 1 : 9);   /* (runs up to 55: the word writes) */
+                int xx = x / run * run;
+                switch (y / 16) {
+                case 0: v = (dpx)xx * 0x010101u; break;                         /* the greys */
+                case 1: v = (dpx)xx << 16 | (dpx)(255 - xx) << 8 | (dpx)(xx / 3); break;
+                case 2: v = (dpx)(xx / 2) << 16 | (dpx)xx << 8 | (dpx)(xx ^ 0x55); break;
+                case 3: v = pens[(xx + y) & 15]; break;                          /* the pens */
+                case 4: v = rnd(3) ? (dpx)(rnd(256) * 0x010101u) : pens[rnd(16)]; break;
+                default: v = rcol() & 0xFFFFFF; break;
+                }
+                px[y][x] = v | (dpx)rnd(256) << 24;     /* (the top byte is ignored) */
+            }
+        struct dpcard c;
+        memset(&c, 0, sizeof c);
+        c.base = card; c.bpr = PW; c.w = PW; c.h = PH; c.pw = PW; c.ph = PH; c.format = RGBFB_CLUT; c.bpp = 1;
+        int ox = rnd(4);
+        struct fbr r = { (short)ox, 0, PW, PH };
+        memset(card, 0xEE, sizeof card);
+        dp_put(&c, &m, &r, 0, pens);
+        for (int y = 0; y < PH; y++)
+            for (int x = 0; x < PW; x++, nck++) {
+                unsigned want = x < ox ? 0xEE : dp_index8(px[y][x], x, y, pens);
+                ok &= card[y * PW + x] == want;
+            }
+    }
+    /* a row of the pens' colours, pushed with these pens and then with others: nothing of the first kept */
+    for (int round = 0; round < 2; round++) {
+        dpx old[16];
+        for (int j = 0; j < 16; j++)
+            old[j] = pens[j];
+        for (int x = 0; x < PW; x++)
+            px[0][x] = old[x % 16];
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass)
+                for (int j = 0; j < 16; j++)
+                    pens[j] = rcol() & 0xFFFFFF;
+            struct dpcard c;
+            memset(&c, 0, sizeof c);
+            c.base = card; c.bpr = PW; c.w = PW; c.h = 1; c.pw = PW; c.ph = 1; c.format = RGBFB_CLUT; c.bpp = 1;
+            struct fbr r = { 0, 0, PW, 1 };
+            dp_put(&c, &m, &r, 0, pens);
+            for (int x = 0; x < PW; x++)
+                ok &= card[x] == dp_index8(px[0][x], x, 0, pens);
+        }
+    }
+    check(ok, "8 bits: the push's tables and pen hash give dp_index8's index for every pixel", 0);
+    (void)nck;
+}
+
 static void push(void)
 {
     static const int fmts[] = { RGBFB_A8R8G8B8, RGBFB_A8B8G8R8, RGBFB_R8G8B8A8, RGBFB_B8G8R8A8, RGBFB_R8G8B8,
@@ -311,6 +379,9 @@ static void push(void)
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++)
             a[y][x] = rnd(4) ? rcol() & 0xFFFFFF : pens[rnd(16)];
+    for (int y = 0; y < H; y += 3)              /* D70 stage 7: runs of one colour (the pushes write them by words) */
+        for (int x = 0; x < W; x++)
+            a[y][x] = a[y][x / (1 + y % 17) * (1 + y % 17)];
     for (int i = 0; i < 1200; i++) {
         int f = fmts[rnd(13)], bpp = f == RGBFB_CLUT ? 1 : f == RGBFB_R8G8B8 || f == RGBFB_B8G8R8 ? 3
                                    : f >= RGBFB_A8R8G8B8 && f <= RGBFB_B8G8R8A8 ? 4 : 2;
@@ -365,6 +436,7 @@ int main(void)
     rounding();
     ops();
     pal8();
+    push8();
     push();
     printf("%s deep-host-test: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails != 0;

@@ -15,7 +15,12 @@
 #         8 x 8 live; one unanswered going back; CARD_GEOM through screenprefs --list), the desktop's scale (1x, 2x:
 #         512 x 384 with every card pixel of a window's inside its pen, 1.5x, auto, a scale too big refused, screenprefs'
 #         command and its keep test), saved and applied at the next boot (gfxcard's cell, displayd's scale); screenshots
-# usage: tools/card-test.sh [card] [panic] [mmu] [scale]     (ZENIX_SERIAL, ZENIX_OUT as the other tests)
+#  zenith: DESIGN D70 stage 7 (docs/d70-zenith.md 23): an A1200 with a 68020 (no MMU: the test reads the card's memory),
+#         4 MB of fast RAM and 16 MB on Zorro III (FS-UAE's), Zenith installed as its package does: the session (ztgallery -s) on the card at 800 x 600 x 16
+#         (displayd-zenith's own choice: the deepest the card has), Daylight and Undercity, then at 8 bits (the deep
+#         screen dithered into the fixed palette) as /etc/screen says; the card's memory dumped and compared with
+#         tools/zsmodel.py's model (16 bits: R5G6B5PC; 8 bits: every pixel's index); FS-UAE's screenshots kept
+# usage: tools/card-test.sh [card] [panic] [mmu] [scale] [zenith]     (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-card-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-card.XXXXXX")}; mkdir -p "$OUT"
@@ -93,6 +98,10 @@ shot desk1024
 send screenprefs desktop-card 640x480x8; echo rc=$?; printf 'card\n' >> /tmp/c1; echo g-end\r
 wait g-end 40
 sleep 3
+send screenprefs -y desktop-card 800x600x16; echo rc=$?; printf 'card\n' >> /tmp/c1; echo g2-end\r
+wait g2-end 30
+sleep 3
+shot desk16
 send kill -9 $(pgrep displayd); sleep 3; echo h-end\r
 wait h-end 30
 sleep 2
@@ -114,7 +123,7 @@ EOS
     grep -a -q '^console-card 800x600 100x37 [*]$' "$L" && grep -a -q '^console-card 1024x768 128x48$' "$L" &&
         grep -a -q '^desktop-card 800x600x8 (next start) [*]$' "$L" && grep -a -q '^desktop-card 1024x768x8 (next start)$' "$L"
     check "card: screenprefs --list: the consoles' sizes (800 x 600 in effect), the desktop's (800 x 600, its default)" $?
-    for s in cons con2 cons640 desk deskcon desk2 desk1024 killed chip; do
+    for s in cons con2 cons640 desk deskcon desk2 desk1024 desk16 killed chip; do
         [ -f "$OUT/$n-$s.png" ] || { echo "FAIL card: no screenshot $s"; pass=0; }
     done
     a=$(lit "$OUT/$n-cons.png"); b=$(lit "$OUT/$n-con2.png")
@@ -135,6 +144,11 @@ EOS
     grep -a -q '^dpytest: card 0 1024x768x8 flags 5 out 0x0 screen 1024x768' "$L" &&
         sed -n '/desktop-card 640x480x8; echo/,/^g-end/p' "$L" | grep -a -q 'not kept: back to the mode before'
     check "card: the desktop at 1024 x 768 live; 640 x 480 left unanswered goes back to 1024 x 768" $?
+    c16=$(pix "$OUT/$n-desk16.png" 0.75 0.75)
+    grep -a -q '^desktop-card 800x600x16 (next start)$' "$L" && ! grep -a -q '^desktop-card 1024x768x16' "$L" &&
+        grep -a -q "displayd: the card's desktop 800x600, 16 bits, at 0x700000, 1600 bytes a row" "$L" &&
+        grep -a -q '^dpytest: card 0 800x600x16 flags 5 out 0x0 screen 800x600' "$L" && near "$c16" 344
+    check "card: D70 stage 7: 16 bits where they fit (800 x 600 listed, 1024 x 768 not); the desktop at 800 x 600 x 16 live, its colour ($c16)" $?
     k=$(pix "$OUT/$n-killed.png" 0.75 0.75)
     grep -a -q 'display: console 1 given back by pid' "$L" && ! near "$k" 344
     check "card: the display server killed while shown: the consoles' picture back at once ($k)" $?
@@ -297,12 +311,145 @@ EOS
     done
 }
 
-for s in ${*:-card panic mmu scale}; do
+zenith_run() {
+    local n=zenith L B=$OUT/build-zenith
+    build "$B" "DIWV=0x38"
+    make -s -j8 BUILD="$B" DIWV=0x38 "$B/displayd-zenith.zx" "$B/ztgallery.zx" "$B/zenith.zx" >>"$B.log" 2>&1 ||
+        { echo "FAIL build zenith:"; tail -15 "$B.log"; pass=0; return; }
+    tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; pass=0; return; }
+    e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >/dev/null 2>&1 ||
+        { echo "FAIL zenith: the image could not be grown"; pass=0; return; }
+    # the session's script (tools/zsession-test.sh's keys): Daylight dumped, the Zenith menu's Theme sub-menu to
+    # Undercity, dumped, Log out
+    cat >"$OUT/$n-s.txt" <<'EOS'
+session
+gallery
+shown 3
+sleep 300
+moveto 760 560
+dump /root/zc/DEPTH-1.raw
+sleep 800
+key 0x40 0x66
+sleep 200
+key 0x4D
+key 0x4D
+key 0x4D
+sleep 100
+key 0x4E
+key 0x4D
+key 0x4D
+arm
+key 0x44
+await
+sleep 300
+moveto 760 560
+dump /root/zc/DEPTH-2.raw
+sleep 800
+key 0x40 0x66
+sleep 100
+key 0x4C
+key 0x44
+sleep 600
+EOS
+    sed 's/DEPTH/d16/' "$OUT/$n-s.txt" > "$OUT/$n-s16.txt"
+    sed 's/DEPTH/d8/; s/^key 0x4D$/KEEP/' "$OUT/$n-s.txt" | awk '/^KEEP$/{k++; if (k <= 3) print "key 0x4D"; next} 1' \
+        > "$OUT/$n-s8.txt"                      # (the 8-bit run starts in Undercity and goes back to Daylight)
+    printf 'theme daylight\n' > "$OUT/$n-settings"
+    {
+        echo "mkdir /.config"; echo "mkdir /.config/zenith"; echo "write $OUT/$n-settings /.config/zenith/settings"
+        echo "mkdir /root/zc"
+        echo "write $OUT/$n-s16.txt /root/zc/s16.txt"; echo "write $OUT/$n-s8.txt /root/zc/s8.txt"
+        echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
+    } | debugfs -w -f - "$B/zenix.hdf" >/dev/null 2>&1
+    cat >"$OUT/$n-script.txt" <<'EOS'
+wait zenix:/# 180
+sleep 2
+send ztgallery -s /root/zc/s16.txt\r
+wait ztgallery: dump /root/zc/d16-1.raw 900
+sleep 3
+shot daylight-16
+wait ztgallery: dump /root/zc/d16-2.raw 600
+sleep 3
+shot undercity-16
+wait zenith: leaving 300
+sleep 8
+send screenprefs -s desktop-card 800x600x8; echo z-a-$((40+2))\r
+wait z-a-42 30
+send ztgallery -s /root/zc/s8.txt\r
+wait ztgallery: dump /root/zc/d8-1.raw 900
+sleep 3
+shot undercity-8
+wait ztgallery: dump /root/zc/d8-2.raw 600
+sleep 3
+shot daylight-8
+wait zenith: leaving 300
+sleep 8
+send sync; dmesg | grep -E 'displayd: the card'; echo zenith-end-$((40+2))\r
+wait zenith-end-42 30
+EOS
+    ZENIX_FSUAE_SET="$CARD;cpu=68020;fast_memory=4096;zorro_iii_memory=16384" ZENIX_BUILD="$B" \
+        python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae "$OUT/$n.fs-uae" || exit 1
+    ZOOMOUT=0 SHOT_LIMIT=2400 timeout -k 20 2600 python3 tools/shot.py "$OUT/$n.fs-uae" "$OUT/$n-script.txt" "$OUT/$n" \
+        >/dev/null 2>&1
+    L=$OUT/$n-serial.txt
+    tr -d '\r' < "$OUT/$n.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
+    grep -a -q "displayd: the card's desktop 800x600, 16 bits, at 0x700000, 1600 bytes a row" "$L" &&
+        grep -a -q "displayd: the card's desktop 800x600, 8 bits, at 0x700000, 800 bytes a row" "$L"
+    check "zenith: displayd-zenith took the Picasso II's deepest picture (800 x 600 x 16) by itself, then 8 bits as saved" $?
+    sed '/z-a-42/q' "$L" > "$OUT/$n-serial-16.txt"; sed -n '/z-a-42/,$p' "$L" > "$OUT/$n-serial-8.txt"   # (each run's own)
+    for d in d16-1:2p d16-2:2p d8-1:1 d8-2:1; do
+        local f=${d%%:*} b=${d#*:} r
+        debugfs -R "dump /root/zc/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
+        r=$(python3 tools/zsmodel.py check "$OUT/$n-serial-${f:1:${#f}-3}.txt" "/root/zc/$f.raw" "$OUT/$f.raw" display/zt/themes 800 600 "$b" \
+            --png "$OUT/$n-$f.png")
+        echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 zenith: the session on the emulated card's memory ($f): /"
+        case "$r" in PASS*) ;; *) pass=0;; esac
+    done
+    for s in daylight-16 undercity-16 undercity-8 daylight-8; do
+        [ -f "$OUT/$n-$s.png" ] || { echo "FAIL zenith: no screenshot $s"; pass=0; }
+    done
+    # what the chip shows (its mode, the hidden DAC, the 256 colours): FS-UAE's screenshot against the card's memory
+    # read through the same format (16 bits widened, 8 bits through the palette, the DAC's 6 bits a gun)
+    for d in d16-1:2p:daylight-16 d16-2:2p:undercity-16 d8-1:1:undercity-8 d8-2:1:daylight-8; do
+        IFS=: read -r f b s <<<"$d"
+        python3 - "$OUT/$f.raw" "$b" "$OUT/$n-$s.png" "display/zt/themes/${s%-*}" <<'EOP'
+import sys
+import numpy as np
+from PIL import Image
+sys.path.insert(0, 'tools')
+import ztmodel as zm
+raw, bpp, shot, th = sys.argv[1:5]
+got = zm.load_dump(raw, 800, 600, bpp)
+if bpp == '1':
+    got = zm.pal8(zm.Theme(th).pens())[got]
+im = np.asarray(Image.open(shot).convert('RGB')).astype(np.int64)
+lit = (im.max(axis=2) > 8).nonzero()
+y0, x0 = lit[0].min(), lit[1].min()
+scr = im[y0:y0 + 600, x0:x0 + 800]
+if scr.shape[:2] != (600, 800):
+    print('FAIL zenith: the screenshot %s is not the picture at true size' % shot)
+    sys.exit(1)
+want = np.stack([got >> 16 & 255, got >> 8 & 255, got & 255], axis=2)
+near = (np.abs(scr - want) <= 8).all(axis=2)
+near[540:, 720:] = True                         # (the pointer)
+near[:32, 700:] = True                          # (the clock)
+k = near.mean()
+print('%s zenith: FS-UAE shows the card\'s memory in %s (%.2f %% of the pixels within 8 a gun)' %
+      ('PASS' if k > 0.99 else 'FAIL', shot.rsplit('-', 2)[-2] + '-' + shot.rsplit('-', 1)[-1][:-4], 100 * k))
+sys.exit(0 if k > 0.99 else 1)
+EOP
+        [ $? = 0 ] || pass=0
+    done
+    if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/$n-*.png "$ZT_SHOTS/"; fi
+}
+
+for s in ${*:-card panic mmu scale zenith}; do
     case $s in
     card) card_run ;;
     panic) panic_run ;;
     mmu) mmu_run ;;
     scale) scale_run ;;
+    zenith) zenith_run ;;
     *) echo "card-test: unknown part $s"; exit 2 ;;
     esac
 done
