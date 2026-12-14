@@ -788,6 +788,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   accepting what it refuses today. An older dlogin ignores the folder, so every drop-in must be safe to ignore. A
   package owns only `/etc/dlogin.d/<its name>`, as a config file (mkzup checks). Typing the program's name at a text
   login stays the other way in.
+- **D70 stage 6 (the session `zenith`, branch d70-stage6, 2026-12-14):** the desktop keys format (`/etc/zdesk/keys`,
+  above) grows by the action name `launcher` (Zenith's launcher; zdesk refuses such a line as before: "not used");
+  Zenith reads that format from `~/.config/zenith/keys`, else `~/.config/zdesk/keys`, else `/etc/zdesk/keys`. **Not
+  frozen yet, frozen when the package zenith first ships** (with the theme folder, 21.3): the launcher's
+  `/usr/share/zenith/apps/NAME.app` (`name`, `exec`, `icon` lines), the theme file's `size NAME W H [W2 H2]` lines,
+  the settings' `drag auto|outline|whole`; `~/.cache/zenith/NAME.1x|2x` is a cache, never frozen (any other version
+  makes it again).
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,
