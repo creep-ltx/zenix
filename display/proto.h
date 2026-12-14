@@ -299,6 +299,25 @@ struct dpydnd {
                              * own palette again */
 #define DPY_PAL8MAX     112
 #define PAL8_START      0x01000000
+#define DPY_CLIP        50  /* (D70 stage 11, a server with DPYCAP_SHARED; elsewhere an error) the session's clipboard,
+                             * one for every client: a[0] what, a[1] struct dpyclip * (the client's memory) */
+#define CLIP_SET        1   /* the struct's type and its len bytes of data copied: the clipboard from now on -> its
+                             * serial (1.., new at each set), -E2BIG (past DPY_CLIPMAX), -EINVAL (a bad type),
+                             * -ENOMEM (the old one kept), -EFAULT */
+#define CLIP_GET        2   /* the clipboard's type, its whole length (len) and serial written into the struct, and at
+                             * most the struct's own len bytes of it into data -> the bytes written; -ENOENT (empty),
+                             * -EFAULT */
+#define DPY_CLIPMAX     65536
+#define CLIP_TEXT       "text"  /* UTF-8 text, lines ended by a newline (the last may have none) */
+struct dpyclip {
+    unsigned short size;     /* DPYCLIP_FIRST or more */
+    unsigned short pad;
+    char type[16];           /* 1-15 bytes of 0x21-0x7E, then a 0: CLIP_TEXT, or a client's own */
+    unsigned data;           /* the data (the client's memory) */
+    unsigned len;            /* CLIP_SET: its bytes (0 .. DPY_CLIPMAX); CLIP_GET: in, the room; out, the whole length */
+    unsigned serial;         /* CLIP_GET: out, the clipboard's serial (0: never set) */
+};
+#define DPYCLIP_FIRST   32
 
 /* DPY_WIN_SET's what */
 #define WS_TITLE        1   /* a[2] the title (the client's memory, at most DPY_TITLE - 1 bytes) */

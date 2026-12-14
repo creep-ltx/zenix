@@ -14,6 +14,8 @@ palette from the theme's colours) on branch `d70-stage8` (section 24); stage 9 (
 and drop, a theme's pictures decoded ahead) on branch `d70-stage9` (section 25).
 Stage 10 (the viewer `zenith-view`, the picture library's decoders as programs, JPEG and BMP) on branch
 `d70-stage10` (section 26).
+Stage 11 (the terminal `zenith-term`, the clipboard, a theme switch's hold, the JPEG decoder's assembler) on branch
+`d70-stage11` (section 27).
 
 ## 1. In plain words
 
@@ -1980,3 +1982,32 @@ and no picture); a restart marker's number is not checked (the decoder resynchro
 
 Stage 10: 2026-12-14, verified (FS-UAE: zview-test, the card's pixels against the same decoders on the PC; PC:
 img-host-test; emulator timings labelled; nothing on a real card or a real 68k).
+
+## 27. Stage 11, as built (2026-12-14, branch `d70-stage11`)
+
+The partner's words: "fast, modern, and beautiful"; the terminal is where the partner spends the Amiga's time online
+(telnet to Amiga boards), so Amiga text art must look right: fonts with touching rows, no row spacing added.
+
+### 27.1 The protocol (claimed and frozen first)
+
+Two additions, in docs/claims.md and docs/frozen-interfaces.md (D70 stage 11) before any code used them:
+
+- **`DPY_CLIP` 50, the session's clipboard** (copy and paste between programs: there was none). The server holds one
+  clipboard for all its clients (fast RAM, at most 64 KB), a type and the bytes; `CLIP_SET` replaces it, `CLIP_GET`
+  reads it (the whole length always said, so a client can ask again with room). Only on Zenith's server: the base
+  displayd stays byte for byte main's; a classic server answers -ENOSYS and the terminal keeps a clipboard of its own.
+- **OSC 7730, a program's console rules in a terminal window.** telnet's BBS modes set the console's rules
+  (`CON_RULES`: wrap at once, ESC[2J homes, bold is bright, iCE colours, the CGA palette, LF without CR, 8-bit text).
+  In a window its standard output is a pseudo-terminal and the call fails, so ANSI art wrapped and coloured wrong.
+  telnet now sends the rules as a control string the terminal reads; the console and the classic term swallow it as
+  any OSC.
+
+**Self-review (before any code used them):**
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Can they grow? | `struct dpyclip` has a size (first 32) and room in `type` for other kinds; new `CLIP_*` operations at the end. OSC 7730 grows by bits; a terminal ignores bits it does not know. |
+| 2 | Hostile clients? | The server copies at most 64 KB through `peer` checks; a bad type or size is refused; any client of the desktop may read it, as on every desktop (the session's user's programs). A rule bit only changes how that window draws the program's own text. |
+| 3 | Memory without an MMU? | One buffer, malloc'd at set, the old one freed only after the new one is in (a failed set keeps the old). |
+| 4 | Older and newer parts meeting? | An older server: -ENOSYS (the terminal's own clipboard). An older terminal: the OSC swallowed (the screen as before this stage). A newer telnet on the console: the call works and nothing is sent. |
+| 5 | One system? | One clipboard in the one server; the rules are the console's own bits and meanings (D20 4.3), not a second set. |

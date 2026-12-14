@@ -845,6 +845,21 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   the refusal. The decoders' sizes, their choice of shrink and the reducer's rounding are not frozen (only that the
   rows are the picture made to the size asked). The package desktop ships the decoders: show reads JPEG, PNG
   and BMP through them, and Zenith's programs (the package zenith needs desktop) everything.
+- **D70 stage 11 (the terminal, branch d70-stage11, 2026-12-14; docs/d70-zenith.md 27.1):** `DPY_CLIP` 50, answered
+  only by a server whose `DPY_CAPS` says `DPYCAP_SHARED` (elsewhere an error, as every unknown request): one clipboard
+  for every client of the server, a[0] what, a[1] a `struct dpyclip` (32 bytes, first size `DPYCLIP_FIRST` 32: `size`,
+  `pad`, `type[16]` (1-15 bytes of 0x21-0x7E and a 0), `data`, `len`, `serial`). `CLIP_SET` 1: the type and `len`
+  bytes (0-`DPY_CLIPMAX` 65536) of `data` copied, the clipboard from now on -> its serial (1 and up, new at each set),
+  -E2BIG, -EINVAL, -ENOMEM (the old one kept), -EFAULT. `CLIP_GET` 2: `type`, `len` (the whole length) and `serial`
+  written, at most the struct's own `len` bytes into `data` -> the bytes written, -ENOENT (never set), -EFAULT. The type
+  `CLIP_TEXT` "text": UTF-8 text, lines ended by a newline. The clipboard lives as long as the server. A terminal
+  window's control string **OSC 7730** (`ESC ] 7730 ; SET ; MASK` then BEL or `ESC \`, SET and MASK decimal): the
+  console rules (`CONR_*`, the CON_RULES bits) of the text that follows in that window: the bits in MASK become SET's;
+  sent by a program whose `CON_RULES` was refused because its terminal is a pseudo-terminal (telnet's BBS modes), read
+  by Zenith's terminal (`zenith-term`), swallowed as any other OSC by the console and the classic `term`. It grows only
+  by new bits (a terminal ignores bits it does not know). **Not frozen yet, frozen when the package zenith first
+  ships:** the theme file's `term-palette` (16 colours), `term-cursor`, `term-select` and `term-font NAME SIZE` lines,
+  `zenith-term`'s settings (`~/.config/zenith-term/settings`, `/etc/zenith-term`) and keys file.
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,
