@@ -24,7 +24,10 @@ OUT=$(cd "$OUT" && pwd)
 HOSTCC=${HOSTCC:-cc}
 SAN="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 HCFLAGS="-std=gnu99 -g -O1 -Wall -Wextra -Werror"
-WSB_SRC="net/wasabi/core.c net/wasabi/files.c net/wasabi/info.c net/wasabi/pure.c net/wasabi/run.c net/wasabi/screen.c"
+WSB_SRC="net/wasabi/core.c net/wasabi/files.c net/wasabi/info.c net/wasabi/pure.c net/wasabi/run.c net/wasabi/screen.c net/wasabi/desk.c net/wasabi/tlsio.c display/lib/menutext.c"
+# the encryption's primitives (third-party code and crypto/zc: built apart, without -Werror)
+CR_SRC="crypto/zc/zc_tls13s.c crypto/monocypher/monocypher.c crypto/monocypher/monocypher-ed25519.c crypto/bearssl/src/hash/sha2small.c crypto/bearssl/src/codec/dec32be.c crypto/bearssl/src/codec/enc32be.c"
+CR_INC="-Icrypto/bearssl/inc -Icrypto/bearssl/src"
 fails=0
 say() { echo "wasabi-test: $*"; }
 bad() { echo "FAIL wasabi-test: $*"; fails=$((fails + 1)); }
@@ -47,8 +50,13 @@ part_core() {
 
 part_check() {
     shim
+    local cro=""
+    for f in $CR_SRC; do
+        $HOSTCC -std=gnu99 -g -O1 $SAN $CR_INC -c "$f" -o "$OUT/shim/$(basename "$f" .c).o" || { bad "$f does not build"; return; }
+        cro="$cro $OUT/shim/$(basename "$f" .c).o"
+    done
     $HOSTCC -std=gnu99 -g -O1 $SAN -c "$OUT/shim/regex.c" -o "$OUT/shim/regex.o" &&
-        $HOSTCC $HCFLAGS $SAN -o "$OUT/wasabi-host" tools/host/wasabi-host.c $WSB_SRC "$OUT/shim/regex.o" ||
+        $HOSTCC $HCFLAGS $SAN -o "$OUT/wasabi-host" tools/host/wasabi-host.c $WSB_SRC "$OUT/shim/regex.o" $cro ||
         { bad "wasabi-host does not build"; return; }
     local off=$((20000 + $$ % 30000)) r
     rm -rf "$OUT/check"
@@ -92,10 +100,10 @@ part_fuzz() {
     command -v "$FCC" >/dev/null || { bad "fuzz needs clang (libFuzzer)"; return; }
     shim
     mkdir -p "$d/corpus" "$d/seeds" "$d/artifacts"
-    $FCC -std=gnu99 -g -O1 -DSEEDS -Wno-macro-redefined -o "$d/wasabi-fuzz-seeds" tools/host/wasabi-fuzz.c $WSB_SRC \
+    $FCC -std=gnu99 -g -O1 -DSEEDS -Wno-macro-redefined -o "$d/wasabi-fuzz-seeds" tools/host/wasabi-fuzz.c $WSB_SRC $CR_INC $CR_SRC \
         "$OUT/shim/regex.c" && "$d/wasabi-fuzz-seeds" "$d/seeds" || { bad "the fuzzer's seeds"; return; }
     $FCC -std=gnu99 -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -Wno-macro-redefined \
-        -o "$d/wasabi-fuzz" tools/host/wasabi-fuzz.c $WSB_SRC "$OUT/shim/regex.c" || { bad "wasabi-fuzz does not build"; return; }
+        -o "$d/wasabi-fuzz" tools/host/wasabi-fuzz.c $WSB_SRC $CR_INC $CR_SRC "$OUT/shim/regex.c" || { bad "wasabi-fuzz does not build"; return; }
     say "fuzz: $secs s, one process, 2 GB memory limit (log $d/fuzz.log)"
     if nice "$d/wasabi-fuzz" -max_total_time="$secs" -rss_limit_mb=2048 -malloc_limit_mb=512 -max_len=8192 -timeout=10 \
             -artifact_prefix="$d/artifacts/" -print_final_stats=1 "$d/corpus" "$d/seeds" >"$d/fuzz.log" 2>&1; then

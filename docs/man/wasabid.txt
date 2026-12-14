@@ -18,6 +18,7 @@ DESCRIPTION
         wasabi ... put FILE /tmp/FILE      wasabi ... get /etc/motd -
         wasabi ... ls /tmp   ps   info   health   slots   free 1
         wasabi ... debug                   (the kernel log, live)
+        wasabi ... grab --window Files     wasabi ... ui click Save
         wasabi ... reboot --to amigaos --yes
 
     It is off until root sets it up: write /etc/wasabid.conf (below),
@@ -28,7 +29,8 @@ DESCRIPTION
     What it offers (its caps): ping, info, ls, put, get, run, del,
     mkdir, debug, reboot (and reboot to a system), restart, ps, kill,
     speed, speedfile, quit, grab, screen, windows, hb, key, health,
-    detach, slots, sum, inputs, zenix, text. The console commands go
+    detach, slots, sum, inputs, zenix, text, mouse, ui, pointer,
+    grabqoi. The console commands go
     through the kernel's console operations (SYS_console CON_READ,
     CON_LINE, CON_INPUT); on a kernel without them they are left out
     of caps and answer "not in this Zenix yet".
@@ -83,18 +85,45 @@ DESCRIPTION
            regular expression), when a row matches: read every 100 ms
            while the console changes, at most 3600 s, else the screen
            and ERR "timeout". A console never used: ERR.
-    grab   the shown console as RGB pixels, a display line at a time
-           (slow over SLIP: 480 KB a picture). Only the shown console.
-    sum    a checksum of the shown console's pens (a region or all).
-    screen the ten consoles as screens ttyN, front first; a title
-           brings that console to the front (Amiga+F<N>).
-    windows  one S line for the shown console (no windows).
+    The desktop: while the display server's desktop is on the display
+    (Zenith, or the classic desktop on a card or the chipset), grab,
+    sum, windows, key's text, inputs, mouse, ui and uiact are the
+    desktop's, read from the display server (its DPY_REMOTE, root's
+    callers only); else the shown console's, as below.
+    grab   the shown console, or the desktop, as RGB pixels (the
+           desktop: as shown, a deep screen's shadows included, no
+           pointer); with a client's region (caps zenix) only that
+           part; with QOI welcome (caps grabqoi) as one QOI picture,
+           which the client makes a PNG of. A picture that changed while
+           it was read says so in a note.
+    sum    a checksum of the console's pens, or of the desktop's RGB
+           (a region or all).
+    screen the consoles as screens ttyN, front first, the desktop's by
+           the name Zenith or Desktop; a title brings that console to
+           the front (Amiga+F<N>).
+    windows  the desktop's windows front first (place, size, borders,
+           the active one, the program's name, the title; m minimised,
+           h on another workspace), Zenith's panel among them; else one
+           S line for the shown console.
     key    mode 0 raw Amiga key codes (the qualifiers ignored: the codes
            carry the modifiers), as typed at the keyboard; mode 1 text
-           into the shown console's input. What a call leaves held is
-           released at its end.
-    inputs kinds 0 (raw keys) and 1 (characters), timed by the daemon;
-           no mouse (kind 2 is refused).
+           into the shown console's input, or on the desktop through the
+           keymap in effect (a character it cannot type: nothing typed,
+           ERR). What a call leaves held is released at its end.
+    inputs kinds 0 (raw keys), 1 (characters) and on the desktop 2 (the
+           mouse), timed by the daemon; a modifier held by its key
+           events is the qualifier of its mouse events.
+    mouse  (the desktop) move, click, double click, down, up, the left,
+           right or middle button, at the client's place (its picture's
+           rows: a 640 x 256 desktop's halved); a button held stays held
+           across commands, as Wasabi's.
+    ui     (the desktop) every window with its widgets (the programs of
+           Zenith's kit describe theirs: buttons, check boxes, radio
+           buttons, fields with their text, lists with their rows,
+           sliders, tabs) and every window's menus, Zenith's panel's
+           own Zenith menu among them. A program has 1 s to answer.
+    uiact  (the desktop) op 1 a menu item picked (refused when it is
+           disabled), op 2 a window brought forward as a click would.
 
 OPTIONS
     --init     started by init (/etc/daemons): restart is allowed
@@ -114,6 +143,8 @@ CONFIGURATION
                  "allow any" lets every address in (warned at each start)
     name NAME    the name discovery answers (1-31 of A-Z a-z 0-9 . _ -;
                  default zenix)
+    plain yes|no while encryption is on, whether plain clients are let
+                 in too (no: only from 127/8)
 
     Only the home network's addresses (10/8, 172.16/12, 192.168/16,
     127/8, 169.254/16) and the allow lines may connect; others are
@@ -124,11 +155,31 @@ CONFIGURATION
     a file others may read) ends wasabid with status 0 and a line naming
     the line and why: a stop, not started again by init.
 
-    The key crosses the network in the clear at every command: anyone
-    who can watch the home network can read it, and whoever has it can
-    do anything on the machine as root (no MMU: every program can also
-    read it from memory). Keep it off other networks; encryption is a
-    later step (D24 9).
+    Without encryption the key crosses the network in the clear at
+    every command: anyone who can watch the home network can read it,
+    and whoever has it can do anything on the machine as root (no MMU:
+    every program can also read it from memory). Keep it off other
+    networks.
+
+ENCRYPTION
+    Optional, as the AmigaOS Wasabi's: when /etc/wasabid/ holds
+    amiga.crt, amiga.key (root's, mode 600) and ca.crt, the set the
+    owner's "wasabi keys amiga NAME" makes and installs there, wasabid
+    (at its start) speaks TLS 1.3 to a client that begins with a TLS
+    handshake: ChaCha20-Poly1305, X25519, Ed25519 certificates on both
+    sides, the client's signed by that CA (its dates and name are not
+    checked: the CA's signature is the name). Caps then say tls. A plain
+    client is refused with ERR unless it comes from 127/8 or the file
+    says "plain yes". Without the files every connection is plain and a
+    TLS one is closed at once, the client's sign to go plain. A
+    session's keys come from the kernel's random pool, never before it
+    is seeded (a key typed, the network's traffic, the seed file at
+    boot; the Pi's RNG at once): until then a TLS client is closed and
+    the log says why. A
+    handshake is two Ed25519 checks, a signature and an X25519, and the
+    client makes a connection per command: 45 s a command on FS-UAE's
+    stock A1200 (an emulator's figure; give the client --silence 120
+    there), a moment under Emu68. A session costs about 35 KB of memory.
 
 THE NETWORK
     A network that is down (no network server: "network is down") is
@@ -146,9 +197,22 @@ FILES
     /etc/wasabid.conf         its configuration (never shipped)
     /var/lib/wasabid.refused  the count of refused callers
     /etc/daemons              init's line that keeps it running
+    /etc/wasabid/             the encryption's keys (amiga.crt,
+                              amiga.key, ca.crt), when it is wanted
 
 NOTES
-    Not encrypted (the client warns once per address and port). No
+    The desktop's commands need a display server with DPY_REMOTE (an
+    older one: the consoles only). A program that is not of Zenith's
+    kit lists no widgets (its menus are listed). Zenith's settings
+    program draws its rows itself: ui list shows its window only.
+    health has no temperatures (Zenix has no mailbox call for programs)
+    and no Emu68 counters (they are read in supervisor mode). snoop has
+    no Zenix counterpart (no system-call trace); clip, live, arexx and
+    ports are not offered.
+    Two ui commands at once may take each other's widget answers (one
+    then lists windows without widgets). A program's own screen in
+    front (a game, a demo): grab, sum and windows show the desktop
+    behind it (grab says so in a note). No
     install command: Zenix updates itself with zpkg, so "wasabi update"
     does not work; try a new daemon as a trial instance (--trial --port
     1237) first. Files on an NFS mount are refused until the helper of

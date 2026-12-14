@@ -97,6 +97,8 @@ void conn_jobdone(struct conn *c)
 
 static void conn_close(struct conn *c)
 {
+    tio_bye(c);
+    tio_free(c);
     wsb_os_close(c->fd);
     fd_give(1);
     c->fd = -1;
@@ -112,6 +114,7 @@ void conn_drop(int i)
         return;
     xfer_abort(c);
     screen_free(c);
+    desk_free(c);
     if (c->job == J_RUN || c->job == J_FREE)
         run_conn_gone(i);
     if (g.logconn == i)
@@ -402,6 +405,10 @@ int wsb_init(int argc, char **argv)
     g.self = wsb_os_self();
     g.conops = wsb_os_con_ops();
     make_caps();
+    if (tio_init() > 0) {                       /* (D24 parity) the optional encryption: /etc/wasabid's keys */
+        memcpy(g.caps + strlen(g.caps), ",tls", 5);
+        say("encryption on: TLS 1.3 with the keys in " WSB_TLSDIR, g.conf.plain ? "(plain clients too: plain yes)" : 0);
+    }
     if (wsb_os_uname(g.uname, sizeof g.uname) < 0)
         memcpy(g.uname, "Zenix", 6);
     {
@@ -538,7 +545,7 @@ static int known(uint8_t t)
     case WT_PING: case WT_INFO: case WT_LS: case WT_PUT: case WT_GET: case WT_DEL: case WT_MKDIR: case WT_RUN:
     case WT_DEBUG: case WT_REBOOT: case WT_RESTART: case WT_PS: case WT_KILL: case WT_SPEED: case WT_QUIT:
     case WT_GRAB: case WT_SCREEN: case WT_KEY: case WT_WINDOWS: case WT_HEALTH: case WT_SLOTS: case WT_FREE:
-    case WT_SUM: case WT_INPUTS: case WT_TEXT:
+    case WT_SUM: case WT_INPUTS: case WT_TEXT: case WT_MOUSE: case WT_UI: case WT_UIACT:
         return 1;
     }
     return 0;
@@ -611,6 +618,9 @@ static void dispatch(int i, uint8_t tag, const uint8_t *p, uint32_t len)
     case WT_WINDOWS: cmd_windows(c); return;
     case WT_KEY: cmd_key(c, p, len); return;
     case WT_INPUTS: cmd_inputs(c, p, len); return;
+    case WT_MOUSE: cmd_mouse(c, p, len); return;
+    case WT_UI: cmd_ui(c, p, len); return;
+    case WT_UIACT: cmd_uiact(c, p, len); return;
     }
 }
 
@@ -744,7 +754,7 @@ static void produce(struct conn *c)
     case J_OUT: produce_out(c); break;
     case J_GET: case J_SPEEDOUT: case J_LS: produce_files(c); break;
     case J_LOG: produce_log(c); break;
-    case J_GRAB: produce_screen(c); break;
+    case J_GRAB: produce_grab(c); break;
     }
 }
 
@@ -853,8 +863,10 @@ int wsb_step(void)
             continue;
         if (!c->held && (!c->closing || c->closing == 2))
             ev |= WSB_POLLIN;
-        if (c->outn > c->outoff)
+        if (c->outn > c->outoff || tio_pending(c))
             ev |= WSB_POLLOUT;
+        if (tio_readable(c))
+            tmo = 0;                            /* (a TLS record's plaintext not yet read) */
         if (!ev)
             continue;
         f[n].fd = c->fd;
@@ -866,6 +878,12 @@ int wsb_step(void)
         f[k].revents = 0;
     r = wsb_os_poll(f, n, (int)tmo);
     g.now = wsb_os_now();
+    for (int k = 0; k < n; k++)                 /* (plaintext waiting in a TLS session is input too) */
+        if (who[k] >= 0 && who[k] < WSB_CONNS && g.c[who[k]].fd == f[k].fd && tio_readable(&g.c[who[k]]) &&
+            !(f[k].revents & WSB_POLLIN)) {
+            f[k].revents |= WSB_POLLIN;
+            r = r > 0 ? r + 1 : 1;
+        }
     if (r <= 0)
         return WSB_GOON;
     for (int k = 0; k < n; k++) {
@@ -893,7 +911,8 @@ int wsb_step(void)
             if (c->fd != f[k].fd)
                 continue;
             if (rev & WSB_POLLOUT) {
-                long s = wsb_os_send(c->fd, c->out + c->outoff, (long)(c->outn - c->outoff));
+                long s = c->outn > c->outoff ? tio_send(c, c->out + c->outoff, (long)(c->outn - c->outoff)) :
+                         tio_send(c, c->out, 0);
                 if (s > 0) {
                     c->outoff += (uint32_t)s;
                     c->last = g.now;
@@ -906,7 +925,13 @@ int wsb_step(void)
             }
             /* up to 8 KB a turn: a body moves at the network's pace, and the others still get their turns */
             for (int rd = 0; rd < 8 && c->fd >= 0 && !c->held && (rev & (WSB_POLLIN | WSB_POLLHUP | WSB_POLLERR)); rd++) {
-                long got = wsb_os_recv(c->fd, rb, sizeof rb);
+                long got = tio_recv(c, rb, sizeof rb);
+                if (got == WSB_TIO_PLAINREF) {
+                    qerr(c, 0, 0, "this Amiga accepts only encrypted connections - the client needs its keys "
+                         "(wasabi keys), or \"plain yes\" in /etc/wasabid.conf");
+                    c->closing = 1;
+                    break;
+                }
                 if (got > 0) {
                     c->last = g.now;
                     if (c->closing != 2)

@@ -321,6 +321,19 @@ int wsb_os_con_line(int con, int line, uint8_t *pens, uint32_t cap, struct wsb_c
 }
 int wsb_os_con_input(int con, int kind, const uint8_t *b, int n) { (void)con; (void)kind; (void)b; return n > 3 ? n - 1 : n; }
 
+/* the desktop (D24 parity): none, but for the pointer and the keymap's answers */
+int wsb_os_dpy_info(struct wsb_dpy *d) { (void)d; return -ENOENT; }
+int wsb_os_dpy_pixels(int x, int y, int w, int h, uint32_t *o, uint32_t cap) { (void)x; (void)y; (void)w; (void)h; (void)o; (void)cap; return -ENOENT; }
+int wsb_os_dpy_wins(struct wsb_win *t, int max) { (void)t; (void)max; return -ENOENT; }
+int wsb_os_dpy_menus(int id, char *b, int cap) { (void)id; (void)b; (void)cap; return -ENOENT; }
+int wsb_os_dpy_pick(int id, int m, int a) { (void)id; (void)m; (void)a; return -ENOENT; }
+int wsb_os_dpy_pointer(int x, int y, uint32_t b) { (void)x; (void)y; (void)b; return -ENODEV; }
+int wsb_os_dpy_front(int id) { (void)id; return -ENOENT; }
+int wsb_os_dpy_uiask(int id) { (void)id; return -ENOENT; }
+int wsb_os_dpy_uiget(int id, char *b, int cap) { (void)id; (void)b; (void)cap; return -ENOENT; }
+int wsb_os_random(uint8_t *b, uint32_t n) { memset(b, 7, n); return 0; }
+int wsb_os_keymap(uint8_t map[4][64]) { memset(map, 'a', 4 * 64); return 0; }
+
 int LLVMFuzzerTestOneInput(const uint8_t *d, size_t n)
 {
     static uint8_t buf[70000];

@@ -12,6 +12,10 @@ RUN  s   the screen (part s, D24 step 3): TEXT, its wait and timeout, KEY text a
          Wasabi; skipped otherwise)
      l   the 1 MB machine (part l): a file copy both ways and the memory with a session
      b   init's daemon (part b): started at boot, /dev/kmsg, RESTART started again at once
+     z   the desktop (D24 parity): Zenith's session on a pretend card with ztgallery's windows, through the owner's
+         client: windows, grab (whole, region, window; QOI) against the card's own bytes, sum, mouse, ui, menus, wait
+     y   the chipset's desktop (D24 parity): ztgallery on the classic server, 640 x 256
+     t   the encryption (D24 parity): keys installed by the owner's client, TLS 1.3 timed, a plain client refused
 Each run ends by writing /tmp/pc-done on Zenix (its script then goes on and ends the run). PASS/FAIL lines, the
 memory lines ("mem:") for the report; exit status 0 only when every check passed. Standard library only."""
 import hashlib, importlib.util, os, shutil, socket, struct, subprocess, sys, time
@@ -582,6 +586,291 @@ def part_b(c):
     return c
 
 
+# ---- runs z and y: the desktop (D24 parity), through the owner's client ----
+def client(port):
+    home = os.path.join(WORK, "real-home")
+    shutil.rmtree(home, ignore_errors=True)
+    os.makedirs(home)
+    env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home, WASABI_KEY="",
+               TMPDIR=os.path.join(WORK))
+    base = [sys.executable, os.path.join(REAL, "wasabi"), "--host", "127.0.0.1", "--port", str(port), "--key", wc.KEY]
+
+    def real(*args, timeout=240):
+        r = subprocess.run(base + list(args), capture_output=True, text=True, env=env, timeout=timeout)
+        return r
+    return real
+
+
+def png_rgb(path):
+    return wc.png_rgb(path)
+
+
+def wins_json(real):
+    import json
+    r = real("windows", "--json")
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return []
+
+
+def win_of(screens, title):
+    for sc in screens:
+        for w in sc["windows"]:
+            if title in w["title"]:
+                return w
+    return None
+
+
+def shf(cmd):
+    """sh on a new connection (the daemon drops one idle for 10 s, and the owner's client takes its time)"""
+    c = conn_free()
+    try:
+        return sh(c, cmd)
+    finally:
+        c.close()
+
+
+def getf(path):
+    c = conn_free()
+    try:
+        return getfile(c, path, 120)
+    finally:
+        c.close()
+
+
+def card_band(y, n, W):
+    """rows y .. y + n of the pretend card as ztgallery dumps it (bytes X R G B) -> RGB bytes, or None"""
+    shf("rm -f /tmp/zg/dumped /tmp/zg/band.raw; touch /tmp/zg/dump")
+    if not until(400, lambda: "dumped" in shf("ls /tmp/zg")[0]):     # (1.9 MB written by a 14 MHz 68020)
+        print("wasabi-remote: no dump: %r" % (shf("ls -l /tmp/zg; tail -3 /tmp/zg.log")[0],), flush=True)
+        return None
+    o, e, rc = shf("dd if=/tmp/zg/card.raw of=/tmp/zg/band.raw bs=%d skip=%d count=%d" % (W * 4, y, n))
+    got, e2 = getf("/tmp/zg/band.raw")
+    if e2 or len(got) != W * 4 * n:
+        print("wasabi-remote: the card's band: %r %r %d bytes" % (e, e2, len(got)), flush=True)
+        return None
+    open(os.path.join(WORK, "card-band.raw"), "wb").write(got)     # (kept for a look when the check fails)
+    return b"".join(got[i + 1:i + 4] for i in range(0, len(got), 4))
+
+
+def part_z(c):
+    c.close()
+    if not REAL:
+        print("wasabi-remote: z needs the owner's client (WASABI): skipped", flush=True)
+        return
+    real = client(PORT)
+    screens = until(400, lambda: (lambda s: s if s and win_of(s, "Controls") and win_of(s, "Zenith panel") and
+                                  win_of(s, "Settings") else None)(wins_json(real)))
+    ok(bool(screens), "windows: Zenith's panel and the gallery's windows listed (%r)" % (screens,))
+    if not screens:
+        return
+    sc = screens[0]
+    ok((sc["title"], sc["width"], sc["height"], sc["depth"]) == ("Zenith", 800, 600, 32),
+       "windows: the desktop as the front screen, 800 x 600 at 32 bits (%r)" % ({k: sc[k] for k in ("title", "width",
+                                                                                                    "height", "depth")},))
+    ctl = win_of(screens, "Controls")
+    ok(ctl["task"] == "ztgallery" and ctl["width"] > 100 and ctl["height"] > 100, "windows: a window's place, size, program (%r)" % ctl)
+    # grab against the card's own bytes: the pointer out of the way first
+    r = real("mouse", "move", "799", "599")
+    ok(r.returncode == 0, "mouse move (%r)" % r.stderr[-200:])
+    ctl = win_of(wins_json(real), "Controls") or ctl
+    y0, n = ctl["top"], 48
+    band = card_band(y0, n, 800)
+    whole = os.path.join(WORK, "z-whole.png")
+    t0 = time.time()
+    r = real("grab", whole)
+    dt = time.time() - t0
+    okw = r.returncode == 0 and band is not None
+    if okw:
+        w, h, rgb = png_rgb(whole)
+        okw = (w, h) == (800, 600) and rgb[y0 * 2400:(y0 + n) * 2400] == band
+    ok(okw, "grab of the whole desktop (QOI): its rows equal the card's bytes (%.1f s over SLIP) %r" % (dt, r.stderr[-300:]))
+    part = os.path.join(WORK, "z-region.png")
+    r = real("grab", part, "--region", "0,%d,800,%d" % (y0, n))
+    okr = r.returncode == 0 and band is not None and png_rgb(part) == (800, n, band)
+    ok(okr, "grab --region: only that part, equal to the card's bytes %r" % r.stderr[-300:])
+    wpng = os.path.join(WORK, "z-window.png")
+    ctl = win_of(wins_json(real), "Controls") or ctl     # (where the session put it by now: it may have moved it)
+    r = real("grab", wpng, "--window", "Controls")
+    okc = r.returncode == 0
+    if okc:
+        w, h, rgb = png_rgb(wpng)
+        W, H, full = png_rgb(whole)
+        crop = b"".join(full[(ctl["top"] + j) * W * 3 + ctl["left"] * 3:(ctl["top"] + j) * W * 3 + (ctl["left"] + ctl["width"]) * 3]
+                        for j in range(ctl["height"]))
+        okc = (w, h) == (ctl["width"], ctl["height"]) and rgb == crop
+    ok(okc, "grab --window Controls: the window's part, as the whole picture has it %r" % r.stderr[-300:])
+    r1 = real("sum", "--window", "Controls")
+    r2 = real("sum", "--window", "Controls", "--since", r1.stdout.split()[0] if r1.stdout else "0")
+    ok(r1.returncode == 0 and r2.returncode == 1, "sum --since: unchanged said (%r %r)" % (r1.stdout, r2.stderr[-200:]))
+    # widgets by name
+    import json
+    r = real("ui", "list", "--window", "Controls", "--json")
+    try:
+        gads = json.loads(r.stdout)[0]["gadgets"]
+    except (ValueError, IndexError, KeyError):
+        gads = []
+    names = {g["label"]: g for g in gads if g["kind"] != "label"}
+    ok({"Save", "Cancel", "Disabled", "Show hidden files", "Name"} <= set(names) and names["Disabled"]["disabled"] and
+       names["Show hidden files"]["selected"] and names["Name"]["value"] == "Ada Lovelace",
+       "ui list: the kit's buttons, check boxes and field, with their states (%r)" % r.stdout[-600:])
+    ok(any(m["path"] == "Edit/Copy" for m in (json.loads(r.stdout)[0]["menus"] if gads else [])),
+       "ui list: the window's menus")
+    r = real("ui", "click", "Save", "--window", "Controls")
+    ok(r.returncode == 0 and until(30, lambda: "pressed Save" in getf("/tmp/zg.log")[0].decode("latin-1")),
+       "ui click Save: the mouse pressed the kit's button (%r)" % r.stderr[-300:])
+    r = real("wait", "file", "/tmp/zg.log", "--contains", "pressed Save", "--timeout", "30")
+    ok(r.returncode == 0, "wait file --contains (%r)" % r.stderr[-200:])
+    r = real("ui", "click", "Smooth scrolling", "--window", "Controls")
+    r2 = real("ui", "list", "--window", "Controls", "--json")
+    try:
+        sel = [g["selected"] for g in json.loads(r2.stdout)[0]["gadgets"] if g["label"] == "Smooth scrolling"]
+    except (ValueError, IndexError, KeyError):
+        sel = []
+    ok(r.returncode == 0 and sel == [True], "ui click: a check box toggled (%r)" % sel)
+    r = real("ui", "set", "Name", "Grace Hopper", "--window", "Controls")
+    r2 = real("ui", "list", "--window", "Controls", "--json")
+    try:
+        val = [g["value"] for g in json.loads(r2.stdout)[0]["gadgets"] if g["label"] == "Name" and g["kind"] == "string"]
+    except (ValueError, IndexError, KeyError):
+        val = []
+    ok(r.returncode == 0 and val == ["Grace Hopper"], "ui set: the field emptied and typed through the keymap (%r)" % val)
+    r = real("ui", "menu", "Edit/Copy", "--window", "Controls")
+    ok(r.returncode == 0 and until(30, lambda: "menu Controls 1 1" in getf("/tmp/zg.log")[0].decode("latin-1")),
+       "ui menu: a program's menu item picked (%r)" % r.stderr[-300:])
+    r = real("ui", "click", "Text", "--window", "Settings", "--kind", "tab")
+    r2 = real("ui", "list", "--window", "Settings", "--json")
+    try:
+        tab = [g["selected"] for g in json.loads(r2.stdout)[0]["gadgets"] if g["kind"] == "tab" and g["label"] == "Text"]
+    except (ValueError, IndexError, KeyError):
+        tab = []
+    ok(r.returncode == 0 and tab == [True], "ui click: a tab chosen (%r %r)" % (tab, r.stderr[-200:]))
+    # the right button holds the panel's menus (the Amiga's way): held on the desk, moved onto the Zenith menu's
+    # title: its menu window shows; let go off the menu: gone, nothing picked
+    n0 = len(wins_json(real)[0]["windows"])
+    r1 = real("mouse", "down", "400", "400", "--right")
+    real("mouse", "move", "50", "14")
+    held = until(20, lambda: len(wins_json(real)[0]["windows"]) > n0)
+    real("mouse", "move", "790", "590")
+    r2 = real("mouse", "up", "--right")
+    gone = until(20, lambda: len(wins_json(real)[0]["windows"]) == n0)
+    ok(r1.returncode == 0 and r2.returncode == 0 and held and gone,
+       "mouse down --right: Zenith's menus shown while held, gone when let go elsewhere (%r %r)" % (held, gone))
+    # the panel's own menu: Zenith/Terminal starts zenith-term; wait change, the window, then gone
+    r = real("ui", "menu", "Zenith/Terminal", "--window", "Zenith panel")
+    term = until(120, lambda: [w for sc2 in wins_json(real) for w in sc2["windows"] if w["task"] == "zenith-term"])
+    ok(r.returncode == 0 and bool(term), "ui menu Zenith/Terminal: the panel's menu started a terminal (%r)" % r.stderr[-300:])
+    if term:
+        t = term[0]["title"]
+        r = real("wait", "window", t, "--timeout", "30")
+        ok(r.returncode == 0, "wait window (%r)" % r.stderr[-200:])
+        r = real("wait", "still", "--timeout", "60")
+        ok(r.returncode == 0, "wait still (%r)" % r.stderr[-200:])
+        shf("pkill -x zenith-term")
+        r = real("wait", "window", t, "--gone", "--timeout", "60")
+        ok(r.returncode == 0, "wait window --gone (%r)" % r.stderr[-200:])
+    r = real("run", "--detach", "sleep 4; touch /tmp/zg/x; zenith-term")
+    r2 = real("wait", "change", "--timeout", "90")
+    ok(r2.returncode == 0, "wait change: a new window changed the screen (%r)" % r2.stderr[-200:])
+    shf("sleep 3; pkill -x zenith-term")
+    r = real("key", "type", "x")
+    ok(r.returncode == 0, "key type on the desktop (%r)" % r.stderr[-200:])
+    c = conn_free()
+    mem(c, "z: Zenith with wasabid")
+    c.close()
+
+
+def part_y(c):
+    c.close()
+    if not REAL:
+        print("wasabi-remote: y needs the owner's client (WASABI): skipped", flush=True)
+        return
+    real = client(PORT)
+    import json
+    screens = until(300, lambda: (lambda s: s if s and win_of(s, "Controls") else None)(wins_json(real)))
+    ok(bool(screens), "windows on the chipset's desktop (%r)" % (screens,))
+    if not screens:
+        return
+    sc = screens[0]
+    ok((sc["title"], sc["width"], sc["height"], sc["row_scale"]) == ("Desktop", 640, 256, 2),
+       "windows: the chipset's desktop, 640 x 256, rows doubled in the client's picture (%r)" % (sc,))
+    whole = os.path.join(WORK, "y-whole.png")
+    r = real("grab", "--raw", whole)
+    okw = r.returncode == 0 and png_rgb(whole)[:2] == (640, 256)
+    ok(okw, "grab --raw: 640 x 256 (%r)" % r.stderr[-300:])
+    if okw:
+        W, H, full = png_rgb(whole)
+        cols = {full[i:i + 3] for i in range(0, len(full), 3)}
+        corner = full[(H - 1) * W * 3 + (W - 1) * 3:]
+        ok(2 <= len(cols) <= 16 and full[:3] == corner, "grab: the planes' pens in at most 16 colours, the desktop flat (%d colours)" % len(cols))
+        ctl = win_of(screens, "Controls")
+        wpng = os.path.join(WORK, "y-window.png")
+        r = real("grab", "--raw", wpng, "--window", "Controls")
+        okc = r.returncode == 0
+        if okc:
+            w, h, rgb = png_rgb(wpng)
+            top = ctl["top"] // 2
+            hh = min(ctl["height"] // 2, H - top)    # (taller than 640 x 256: clipped to the screen)
+            crop = b"".join(full[(top + j) * W * 3 + ctl["left"] * 3:(top + j) * W * 3 + (ctl["left"] + ctl["width"]) * 3]
+                            for j in range(hh))
+            okc = (w, h) == (ctl["width"], hh) and rgb == crop
+        ok(okc, "grab --window: the window's part as the whole picture has it (%r)" % r.stderr[-300:])
+    r = real("ui", "click", "Smooth scrolling", "--window", "Controls")
+    r2 = real("ui", "list", "--window", "Controls", "--json")
+    try:
+        sel = [g["selected"] for g in json.loads(r2.stdout)[0]["gadgets"] if g["label"] == "Smooth scrolling"]
+    except (ValueError, IndexError, KeyError):
+        sel = []
+    ok(r.returncode == 0 and sel == [True],
+       "ui click on the chipset: the doubled rows halved, a check box toggled (%r %r)" % (sel, r.stderr[-300:]))
+    r = real("ui", "menu", "Edit/Paste", "--window", "Controls")
+    ok(r.returncode == 0 and until(30, lambda: "menu Controls 1 2" in getf("/tmp/zg.log")[0].decode("latin-1")),
+       "ui menu on the chipset (%r)" % r.stderr[-300:])
+    c = conn_free()
+    mem(c, "y: the chipset's desktop with wasabid")
+    c.close()
+
+
+def part_t(c):
+    if not REAL:
+        print("wasabi-remote: t needs the owner's client (WASABI): skipped", flush=True)
+        return
+    c.close()
+    real = client(PORT)
+    home = os.path.join(WORK, "real-home")
+    env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home, WASABI_KEY="")
+    r = subprocess.run([sys.executable, os.path.join(REAL, "wasabi"), "keys", "init"], capture_output=True, text=True,
+                       env=env, timeout=60)
+    ok(r.returncode == 0, "keys init on the PC (%r)" % r.stderr[-200:])
+    # a test machine's pool, first boot, nobody typing: seeded from the PC (root's write to /dev/random credits it)
+    seed = os.path.join(WORK, "seed.bin")
+    open(seed, "wb").write(os.urandom(64))
+    real("put", seed, "/tmp/seed.bin")
+    shf("cat /tmp/seed.bin > /dev/random; rm /tmp/seed.bin")
+    r = real("keys", "amiga", "zenix")
+    o, e, rc = shf("ls -l /etc/wasabid")
+    ok(r.returncode == 0 and "amiga.key" in o and "-rw-------" in [l.split()[0] for l in o.splitlines() if "amiga.key" in l][0],
+       "keys amiga: the keys in /etc/wasabid, the key root's only (%r %r)" % (r.stderr[-300:], o))
+    real("quit", "--yes")
+    # the daemon started again with the keys: a plain client is refused from then on
+    on = until(180, lambda: "only encrypted" in real("--plain", "run", "true").stderr)
+    ok(on, "the daemon started again takes the keys (a plain client refused)")
+    real("keys", "forget", "127.0.0.1")
+    t0 = time.time()
+    rr = subprocess.run([sys.executable, os.path.join(REAL, "wasabi"), "--host", "127.0.0.1", "--port", str(PORT),
+                         "--key", wc.KEY, "--silence", "120", "run", "echo over-tls"], capture_output=True, text=True,
+                        env=dict(env, WASABI_TLS="always"), timeout=300)
+    dt = time.time() - t0
+    ok(rr.returncode == 0 and "over-tls" in rr.stdout,
+       "TLS 1.3 to Zenix, both certificates: a command in %.1f s, the handshake included (an emulator's figure: the stock "
+       "A1200, FS-UAE) (%r)" % (dt, rr.stderr[-300:]))
+    # the end of the run: /tmp/pc-done, over TLS (a plain client is refused now)
+    subprocess.run([sys.executable, os.path.join(REAL, "wasabi"), "--host", "127.0.0.1", "--port", str(PORT),
+                    "--key", wc.KEY, "--silence", "120", "run", "touch /tmp/pc-done"], capture_output=True, text=True,
+                   env=dict(env, WASABI_TLS="always"), timeout=300)
+
+
 def main():
     os.makedirs(WORK, exist_ok=True)
     c = None
@@ -602,6 +891,15 @@ def main():
         elif RUN == "l":
             c = wait_up(500, "the 1 MB machine's boot")
             part_l(c)
+        elif RUN == "t":
+            c = wait_up(500, "the boot")
+            part_t(c)
+            print("wasabi-remote: %d checks, %d failed" % (wc.passes + wc.fails, wc.fails), flush=True)
+            return 1 if wc.fails else 0
+        elif RUN in ("z", "y"):
+            c = wait_up(500, "the boot")
+            (part_z if RUN == "z" else part_y)(c)
+            c = None
         elif RUN == "b":
             c = wait_up(500, "the boot")
             c = part_b(c)

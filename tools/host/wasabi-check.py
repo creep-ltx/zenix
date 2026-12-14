@@ -16,7 +16,7 @@ else:                                           # imported by wasabi-remote.py, 
     HOSTBIN, WORK, OFF, REAL = "", "", 0, ""
 KEY = "k3y-for-the-host-test-0123"
 CAPS = ("ping,info,ls,put,get,run,del,mkdir,debug,reboot,rebootto,restart,ps,kill,speed,speedfile,quit,grab,"
-        "screen,windows,hb,key,health,detach,slots,sum,inputs,zenix,text")
+        "screen,windows,hb,key,health,detach,slots,sum,inputs,zenix,text,mouse,ui,pointer,grabqoi")
 SCREEN = {"grab", "screen", "windows", "key", "sum", "inputs", "text"}
 HELLO, WELCOME, ERR, OK, PING, PONG = 1, 2, 3, 4, 5, 6
 PUT, GET, DATA, END, LS, DEL, MKDIR = 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16
@@ -698,6 +698,141 @@ def t_screen(d):
     c.close()
 
 
+def qoi_decode(b):
+    """A QOI image (RGB) -> (w, h, RGB bytes)."""
+    assert b[:4] == b"qoif"
+    w, h = struct.unpack(">II", b[4:12])
+    px, idx, out, i, n = (0, 0, 0, 255), [(0, 0, 0, 0)] * 64, bytearray(), 14, w * h
+    run = 0
+    while n:
+        if run:
+            run -= 1
+        else:
+            op = b[i]
+            i += 1
+            if op == 0xFE:
+                px = (b[i], b[i + 1], b[i + 2], px[3]); i += 3
+            elif op == 0xFF:
+                px = (b[i], b[i + 1], b[i + 2], b[i + 3]); i += 4
+            elif op >> 6 == 0:
+                px = idx[op]
+            elif op >> 6 == 1:
+                px = ((px[0] + (op >> 4 & 3) - 2) & 255, (px[1] + (op >> 2 & 3) - 2) & 255,
+                      (px[2] + (op & 3) - 2) & 255, px[3])
+            elif op >> 6 == 2:
+                dg = (op & 63) - 32
+                x = b[i]; i += 1
+                px = ((px[0] + dg + (x >> 4) - 8) & 255, (px[1] + dg) & 255, (px[2] + dg + (x & 15) - 8) & 255, px[3])
+            else:
+                run = op & 63
+        idx[(px[0] * 3 + px[1] * 5 + px[2] * 7 + px[3] * 11) % 64] = px
+        out += bytes(px[:3])
+        n -= 1
+    assert b[i:i + 8] == b"\0\0\0\0\0\0\0\1", "QOI end marker"
+    return w, h, bytes(out)
+
+
+def t_desk(d):
+    """D24 parity: the desktop through the pretend display server (wasabi-host.c's, ROOT/.desk)."""
+    MOUSE, UI, UIACT = 0x4A, 0x53, 0x54
+    open(rootfile(".desk"), "w").close()
+    for f in (".ptr", ".pick", ".front", ".keys", ".deskgen"):
+        if os.path.exists(rootfile(f)):
+            os.unlink(rootfile(f))
+    c = Conn()
+
+    def px(x, y, gen=0):
+        return bytes(((x * 3) & 255, (y * 5) & 255, 200 if (x // 8 + y // 8 + gen) & 1 else 20))
+
+    def logged(name):
+        try:
+            with open(rootfile(name)) as f:
+                return f.read().split("\n")[:-1]
+        except OSError:
+            return []
+    got, e = c.data(WINDOWS)
+    lines = got.decode("latin-1").split("\n")
+    check(e is None and lines[0] == "S\t0x00000007\t0\t0\t80\t48\t32\tZenith\t5\t6", "WINDOWS: the desktop's S line %r" % lines[:1])
+    check(len(lines) > 2 and lines[1] == "W\t0x00000002\t10\t8\t50\t30\t2\t10\t2\t2\ta\tzt-demo\tD\xe9mo one" and
+          lines[2] == "W\t0x00000001\t0\t0\t80\t6\t0\t0\t0\t0\t-\tzenith\tbar",
+          "WINDOWS: the windows front first, borders, the active one, Latin-1 titles %r" % lines[1:3])
+    got, e = c.data(GRAB, S("") + struct.pack(">I", 0))
+    want = b"".join(px(x, y) for y in range(48) for x in range(80))
+    check(e is None and got[:12] == struct.pack(">III", 80, 48, 3) and got[12:] == want, "GRAB of the desktop: every pixel")
+    got, e = c.data(GRAB, S("") + struct.pack(">Ihhhh", 6, 70, 40, 30, 20))
+    ok = e is None
+    if ok:
+        try:
+            w, h, rgb = qoi_decode(got)
+        except Exception as x:
+            ok, w, h, rgb = False, 0, 0, repr(x)
+    want = b"".join(px(x, y) for y in range(40, 48) for x in range(70, 80))
+    check(ok and (w, h) == (10, 8) and rgb == want, "GRAB of a region as QOI, clipped to the screen")
+    got, e = c.data(GRAB, S("") + struct.pack(">Ihhhh", 6, 100, 100, 4, 4))
+    check(e is not None and "off the screen" in e[1], "GRAB of a region off the screen refused")
+    got, e = c.data(GRAB, S("") + struct.pack(">Ihhhh", 4, 0, 0, 80, 48))
+    w, h, rgb = qoi_decode(got) if e is None else (0, 0, b"")
+    check(rgb == b"".join(px(x, y) for y in range(48) for x in range(80)), "GRAB of the whole desktop as QOI")
+    got, e = c.data(SUM, struct.pack(">hhhh", 2, 3, 5, 4))
+    s = 2166136261
+    for y in range(3, 7):
+        for x in range(2, 7):
+            for v in px(x, y):
+                s = ((s ^ v) * 16777619) & 0xFFFFFFFF
+    check(e is None and got == struct.pack(">II", s, 20), "SUM of a region of the desktop")
+    check(c.simple(MOUSE, struct.pack(">HHHhh", 1, 0, 1, 20, 30))[0] == OK, "MOUSE click")
+    check(logged(".ptr") == ["20 30 10000", "-32768 0 4000", "-32768 0 0", "0 0 0"],
+          "MOUSE click: moved, pressed, let go, the qualifiers' hold ended %r" % logged(".ptr"))
+    os.unlink(rootfile(".ptr"))
+    check(c.simple(MOUSE, struct.pack(">HHHhh", 2, 1, 0, -32768, -32768))[0] == OK and
+          c.simple(MOUSE, struct.pack(">HHHhh", 3, 1, 0, 9, 9))[0] == OK, "MOUSE down and up (right)")
+    check(logged(".ptr") == ["-32768 0 2000", "0 0 2000", "9 9 12000", "-32768 0 0", "0 0 0"],
+          "MOUSE: a held button kept across commands %r" % logged(".ptr"))
+    os.unlink(rootfile(".ptr"))
+    rec = struct.pack(">BBHHHhh", 0, 0, 0, 0x60, 0, 0, 0) + struct.pack(">BBHHHhh", 2, 0, 0, 1, 1, 3, 4) + \
+        struct.pack(">BBHHHhh", 0, 0, 0, 0xE0, 0, 0, 0)
+    check(c.simple(INPUTS, rec)[0] == OK, "INPUTS: Shift held across a click")
+    check(logged(".ptr") == ["3 4 10001", "-32768 0 4001", "-32768 0 1", "0 0 0"],
+          "INPUTS: the click carries Shift %r" % logged(".ptr"))
+    if os.path.exists(rootfile(".keys")):
+        os.unlink(rootfile(".keys"))
+    check(c.simple(KEYT, struct.pack(">H", 1) + b"aB!")[0] == OK, "KEY text on the desktop")
+    check(logged(".keys") == ["20", "a0", "60", "35", "b5", "e0", "60", "01", "81", "e0"],
+          "KEY text through the keymap %r" % logged(".keys"))
+    t, p = c.simple(KEYT, struct.pack(">H", 1) + b"a{")
+    check(t == ERR and "keymap" in errtext(p)[1] and logged(".keys")[-1] == "e0", "KEY text the keymap cannot type: nothing typed")
+    got, e = c.data(UI, struct.pack(">I", 0))
+    lines = got.decode("latin-1").split("\n")
+    want = ["G\t0x00000002\t6\t12\t20\t8\tbutton\t-\t1\t-\tO\xe4K\t",
+            "G\t0x00000002\t6\t21\t30\t8\tstring\tf\t2\t-\tName\tJo",
+            "G\t0x00000002\t3\t30\t40\t10\tlist\t-\t3\t-\t\t1",
+            "G\t0x00000002\t4\t31\t38\t4\trow\t-\t4\t-\tfirst\t0",
+            "G\t0x00000002\t4\t35\t38\t4\trow\ts\t5\t-\tsecond\t1",
+            "G\t0x00000002\t0\t0\t0\t0\trow\t-\t6\t-\tthird\t2",
+            "G\t0x00000002\t2\t10\t1\t1\tlabel\t-\t7\t-\tcut?\t?",
+            "M\t63488\t-\tO\tProject/Open", "M\t63520\tb\t-\tProject/-", "M\t63552\tc\t-\tProject/Wrap",
+            "M\t63584\t-\tQ\tProject/Quit", "M\t63489\td\t-\tEdit/Cut", "M\t33\t-\t-\tEdit/Style/Bold",
+            "M\t2081\tcx\t-\tEdit/Style/Plain",
+            "W\t0x00000001\t0\t0\t80\t6\t0\t0\t0\t0\t-\tzenith\tbar",
+            "G\t0x00000001\t0\t0\t20\t6\tbutton\t-\t1\t-\tZenith\t"]
+    check(e is None and lines[2:2 + len(want)] == want, "UI: the widgets and menus %r" % lines)
+    check(c.simple(UIACT, struct.pack(">III", 1, 2, 2081))[0] == OK and logged(".pick") == ["2 1 513"],
+          "UIACT: a sub-item picked %r" % logged(".pick"))
+    t, p = c.simple(UIACT, struct.pack(">III", 1, 2, 63489))
+    check(t == ERR and "disabled" in errtext(p)[1], "UIACT: a disabled item refused")
+    check(c.simple(UIACT, struct.pack(">III", 2, 2, 0))[0] == OK and logged(".front") == ["2  "], "UIACT: to the front")
+    with open(rootfile(".deskgen"), "w") as f:
+        f.write("x")
+    got, e = c.data(SCREENT, struct.pack(">I", 0) + S(""))
+    check(e is None and "tty7 80 48 32 Zenith" in got.decode().split("\n"), "SCREEN: the desktop's console by its name")
+    os.unlink(rootfile(".desk"))
+    t, p = c.simple(MOUSE, struct.pack(">HHHhh", 0, 0, 0, 1, 1))
+    check(t == ERR and "desktop" in errtext(p)[1], "MOUSE without a desktop refused")
+    got, e = c.data(WINDOWS)
+    check(e is None and got.startswith(b"S\ttty"), "WINDOWS without a desktop: the console as before")
+    c.close()
+
+
 def t_limits(d):
     # the connection cap: four, the fifth 'busy'
     cs = [Conn() for _ in range(4)]
@@ -886,7 +1021,148 @@ def t_real(d):
         r = subprocess.run(base + args, capture_output=True, text=True, env=env, timeout=30)
         check(r.returncode == 0 and want in r.stdout, "the real client: %s (%d %r %r)" %
               (" ".join(args), r.returncode, r.stdout[-200:], r.stderr[-300:]))
+    # D24 parity: the desktop through the real client (a client with caps grabqoi asks for a part, as QOI)
+    open(rootfile(".desk"), "w").close()
+    for f in (".ptr", ".pick", ".keys"):
+        if os.path.exists(rootfile(f)):
+            os.unlink(rootfile(f))
+    png = os.path.join(WORK, "real-grab.png")
+
+    def real(*args):
+        return subprocess.run(base + list(args), capture_output=True, text=True, env=env, timeout=30)
+    r = real("windows")
+    check(r.returncode == 0 and 'window "D\xe9mo one"  at 10,8  50x30  task zt-demo  [active]' in r.stdout,
+          "the real client: windows on the desktop (%r %r)" % (r.stdout[-300:], r.stderr[-300:]))
+    r = real("grab", png, "--window", "mo one")
+    ok = r.returncode == 0
+    if ok:
+        w, h, rgb = png_rgb(png)
+        want = b"".join(bytes(((x * 3) & 255, (y * 5) & 255, 200 if (x // 8 + y // 8) & 1 else 20))
+                        for y in range(8, 38) for x in range(10, 60))
+        ok = (w, h) == (50, 30) and rgb == want
+    check(ok, "the real client: grab --window, only that part as QOI, every pixel (%r)" % r.stderr[-300:])
+    r = real("grab", png)
+    ok = r.returncode == 0 and png_rgb(png)[:2] == (80, 48)
+    check(ok, "the real client: grab of the whole desktop (%r)" % r.stderr[-300:])
+    r = real("ui", "list")
+    check(r.returncode == 0 and '"O\xe4K"' in r.stdout and "Edit/Style/Plain" in r.stdout,
+          "the real client: ui list (%r %r)" % (r.stdout[-400:], r.stderr[-300:]))
+    def logged(name):
+        try:
+            with open(rootfile(name)) as f:
+                return f.read()
+        except OSError:
+            return ""
+    r = real("ui", "menu", "Edit/Style/Plain")
+    picks = logged(".pick")
+    check(r.returncode == 0 and picks == "2 1 513\n", "the real client: ui menu (%r %r)" % (r.stderr[-300:], picks))
+    r = real("ui", "click", "O\xe4K")
+    ptr = logged(".ptr").split("\n")[:-1]
+    check(r.returncode == 0 and ptr[:3] == ["26 24 10000", "-32768 0 4000", "-32768 0 0"],
+          "the real client: ui click at the button's middle (%r %r)" % (r.stderr[-300:], ptr))
+    r = real("key", "type", "ab")
+    keys = logged(".keys").split()
+    check(r.returncode == 0 and keys[-4:] == ["20", "a0", "35", "b5"], "the real client: key type (%r)" % keys)
+    os.unlink(rootfile(".desk"))
     stop(p)
+
+
+def t_tls(d):
+    """the optional encryption (D24 parity): keys from the owner's client (keys init, keys drive) in ROOT/etc/wasabid;
+    its TLS 1.3 against the daemon, a plain client refused, plain yes, a wrong CA refused"""
+    if not REAL:
+        print("wasabi-check: tls skipped (ZENIX_WASABI not set)")
+        return
+    import shutil
+    stop_all()
+    home = os.path.join(WORK, "tls-home")
+    shutil.rmtree(home, ignore_errors=True)
+    drive = os.path.join(home, "drive")
+    os.makedirs(os.path.join(drive, "Prefs"))
+    env = dict(os.environ, XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home, HOME=home, WASABI_KEY="")
+    port = 1236 + 500 + OFF
+    base = [sys.executable, os.path.join(REAL, "wasabi"), "--host", "127.0.0.1", "--port", str(port), "--key", KEY]
+
+    def real(*args, tls=True):
+        e = dict(env, WASABI_TLS="always") if tls else env
+        return subprocess.run(base + list(args), capture_output=True, text=True, env=e, timeout=60)
+    r1 = subprocess.run([sys.executable, os.path.join(REAL, "wasabi"), "keys", "init"], capture_output=True, text=True,
+                        env=env, timeout=60)
+    r2 = subprocess.run([sys.executable, os.path.join(REAL, "wasabi"), "keys", "drive", drive, "testbox"],
+                        capture_output=True, text=True, env=env, timeout=60)
+    if r1.returncode or r2.returncode:
+        check(False, "tls: the client's keys (%r %r)" % (r1.stderr[-300:], r2.stderr[-300:]))
+        return
+    setup()
+    os.makedirs(rootfile("etc/wasabid"))
+    src = os.path.join(drive, "Prefs", "Env-Archive", "wasabi")
+    for n in ("amiga.crt", "amiga.key", "ca.crt"):
+        shutil.copy(os.path.join(src, n), rootfile("etc/wasabid/" + n))
+    os.chmod(rootfile("etc/wasabid/amiga.key"), 0o600)
+    p = start("--peer", "10.0.2.2", offset_extra=500)
+    r = real("run", "echo over-tls")
+    check(r.returncode == 0 and "over-tls" in r.stdout, "tls: the owner's client over TLS 1.3 (%r %r)" %
+          (r.stdout[-200:], r.stderr[-300:]))
+    big = os.urandom(60000)
+    loc, back = os.path.join(WORK, "tls-put.bin"), os.path.join(WORK, "tls-get.bin")
+    open(loc, "wb").write(big)
+    r1, r2 = real("put", loc, "/tmp/tls.bin"), real("get", "/tmp/tls.bin", back)
+    check(r1.returncode == 0 and r2.returncode == 0 and open(back, "rb").read() == big,
+          "tls: 60 KB both ways (%r %r)" % (r1.stderr[-200:], r2.stderr[-200:]))
+    r = real("info")
+    check(r.returncode == 0 and "tls" in r.stdout, "tls: caps say tls (%r)" % r.stdout[-300:])
+    r = real("--plain", "run", "echo plain", tls=False)
+    check(r.returncode != 0 and "only encrypted" in r.stderr, "tls: a plain client refused (%r)" % r.stderr[-300:])
+    with open(os.path.join(WORK, "daemon-%d.log" % (len(procs) - 1))) as f:
+        log = f.read()
+    check("encryption on" in log and "a TLS connection" in log, "tls: the daemon says so in its log")
+    stop(p)
+    # plain yes: a plain client too
+    setup("key %s\nname testbox\nplain yes\n" % KEY)
+    os.makedirs(rootfile("etc/wasabid"))
+    for n in ("amiga.crt", "amiga.key", "ca.crt"):
+        shutil.copy(os.path.join(src, n), rootfile("etc/wasabid/" + n))
+    os.chmod(rootfile("etc/wasabid/amiga.key"), 0o600)
+    p = start("--peer", "10.0.2.2", offset_extra=500)
+    r = real("--plain", "run", "echo plain-ok", tls=False)
+    check(r.returncode == 0 and "plain-ok" in r.stdout, "tls: plain yes lets a plain client in (%r)" % r.stderr[-300:])
+    # a client of another CA: refused in the handshake
+    home2 = os.path.join(WORK, "tls-home2")
+    shutil.rmtree(home2, ignore_errors=True)
+    env2 = dict(env, XDG_CONFIG_HOME=home2, XDG_CACHE_HOME=home2, HOME=home2, WASABI_TLS="always")
+    subprocess.run([sys.executable, os.path.join(REAL, "wasabi"), "keys", "init"], capture_output=True, env=env2,
+                   timeout=60)
+    r = subprocess.run(base + ["run", "echo nope"], capture_output=True, text=True, env=env2, timeout=60)
+    check(r.returncode != 0 and "nope" not in r.stdout, "tls: a client of another CA refused (%r)" % r.stderr[-300:])
+    stop(p)
+
+
+def png_rgb(path):
+    """An 8-bit RGB PNG (the client's) -> (w, h, RGB bytes)."""
+    import zlib
+    with open(path, "rb") as f:
+        b = f.read()
+    i, idat, w = 8, b"", 0
+    while i < len(b):
+        n, t = struct.unpack(">I4s", b[i:i + 8])
+        if t == b"IHDR":
+            w, h = struct.unpack(">II", b[i + 8:i + 16])
+        elif t == b"IDAT":
+            idat += b[i + 8:i + 8 + n]
+        i += 12 + n
+    raw, out, prev = zlib.decompress(idat), bytearray(), bytes(w * 3)
+    for y in range(h):
+        f, line = raw[y * (w * 3 + 1)], bytearray(raw[y * (w * 3 + 1) + 1:(y + 1) * (w * 3 + 1)])
+        for x in range(w * 3):
+            a = line[x - 3] if x >= 3 else 0
+            c = prev[x - 3] if x >= 3 else 0
+            p = a + prev[x] - c
+            pa, pb, pc = abs(p - a), abs(p - prev[x]), abs(p - c)
+            pred = (0, a, prev[x], (a + prev[x]) // 2, a if pa <= pb and pa <= pc else prev[x] if pb <= pc else c)[f]
+            line[x] = (line[x] + pred) & 255
+        out += line
+        prev = bytes(line)
+    return w, h, bytes(out)
 
 
 def stop_all():
@@ -898,8 +1174,8 @@ def main():
     os.makedirs(WORK, exist_ok=True)
     setup()
     start()
-    parts = [t_hello, t_files, t_speed, t_run, t_procs, t_info, t_debug, t_screen, t_limits, t_filter, t_lifecycle,
-             t_real]
+    parts = [t_hello, t_files, t_speed, t_run, t_procs, t_info, t_debug, t_screen, t_desk, t_limits, t_filter, t_lifecycle,
+             t_real, t_tls]
     for t in parts:
         before = fails
         try:

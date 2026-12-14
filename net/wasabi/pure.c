@@ -239,8 +239,11 @@ int wsb_conf_parse(struct wsb_conf *c, const char *text, uint32_t n, int *line, 
             c->allow_mask[c->nallow] = bits ? 0xFFFFFFFFu << (32 - bits) : 0;
             c->allow_net[c->nallow] = a & c->allow_mask[c->nallow];
             c->nallow++;
+        } else if (wl == 5 && !memcmp(w, "plain", 5)) {
+            if (strcmp(s, "yes") && strcmp(s, "no")) { *why = "plain yes or plain no"; return -EINVAL; }
+            c->plain = s[0] == 'y';
         } else {
-            *why = "a word this file does not have (key, port, allow, name)";
+            *why = "a word this file does not have (key, port, allow, name, plain)";
             return -EINVAL;
         }
     }

@@ -29,6 +29,7 @@
 #define WSB_REFUSED_MS 60000            /* the refused count is written at most this often (and at the end) */
 #define WSB_LSMAX  32768u               /* a directory's names held for LS; a bigger directory: ERR after what fits */
 #define WSB_GRID   (128u * 100u * 3u)   /* the largest console grid TEXT reads */
+#define WSB_RAWPIECE 248                /* raw key codes a CON_INPUT call (screen.c's KEY, desk.c's text) */
 
 /* the frame receiver's states (struct wsb_rx's st) */
 #define RX_HDR   0
@@ -38,7 +39,7 @@
 
 /* what a connection is doing */
 enum { J_NONE, J_PUT, J_SPEEDIN, J_GET, J_SPEEDOUT, J_LS, J_OUT, J_RUN, J_LOG, J_FREE, J_TEXT, J_GRAB, J_INPUTS,
-       J_REBOOT, J_EXIT };
+       J_REBOOT, J_EXIT, J_UI };
 
 struct conn {
     int fd;                             /* -1: free */
@@ -73,6 +74,7 @@ struct conn {
     uint32_t changes, gen;              /* J_TEXT: the change counter last read; J_GRAB: at the start */
     int line, lines;                    /* J_GRAB: the next display line, how many */
     uint8_t mods;                       /* KEY, J_INPUTS: bit m, raw modifier 0x60 + m held (raw_keys) */
+    void *tls;                          /* (D24 parity) tlsio.c's: the connection's mode and its TLS session */
 };
 
 /* a run slot (5.1) and the children the daemon only reaps */
@@ -116,7 +118,7 @@ struct wsb {
     uint32_t nreplay;
     char cpu[40];                       /* the kernel log's "cpu: " line */
     int emu68;                          /* -1 unknown, 0 no, 1 yes (the "pi:" line) */
-    char uname[96], banner[96], caps[sizeof WSB_CAPS];
+    char uname[96], banner[96], caps[sizeof WSB_CAPS + 8];
     int conops;
     uint32_t bgseq, tmpseq;
     int quit;                           /* -1 running; else the exit status once everything is closed */
@@ -127,6 +129,7 @@ struct wsb {
     char rtext[200];                    /* what /bin/reboot said if it came back */
     uint32_t rtn;
     uint32_t now;
+    uint16_t dbtn;                      /* the desktop's buttons MOUSE and INPUTS hold (GQ_*BUTTON), kept across commands */
 };
 extern struct wsb g;
 
@@ -204,9 +207,37 @@ void cmd_screen(struct conn *c, const uint8_t *p, uint32_t len);
 void cmd_windows(struct conn *c);
 void cmd_key(struct conn *c, const uint8_t *p, uint32_t len);
 void cmd_inputs(struct conn *c, const uint8_t *p, uint32_t len);
-void produce_screen(struct conn *c);
 void screen_tick(struct conn *c, uint32_t *tmo);
 void screen_free(struct conn *c);
+int raw_keys(struct conn *c, int con, const uint8_t *k, int n);
+
+/* tlsio.c (D24 parity): the optional encryption */
+#define WSB_TIO_PLAINREF (-1000)
+int tio_init(void);
+int tio_on(void);
+long tio_recv(struct conn *c, uint8_t *b, long n);
+long tio_send(struct conn *c, const uint8_t *b, long n);
+int tio_pending(struct conn *c);
+int tio_readable(struct conn *c);
+void tio_bye(struct conn *c);
+void tio_free(struct conn *c);
+
+/* desk.c (D24 parity) */
+int desk_on(struct wsb_dpy *d);
+int row_scale(int w, int h);
+int shown_con(struct wsb_con_head *h);
+int name_con(const char *s);
+int desk_name(const char *s);
+void produce_grab(struct conn *c);
+int desk_sum(struct conn *c, struct wsb_dpy *dp, int x, int y, int w, int h);
+void desk_windows(struct conn *c, struct wsb_dpy *d);
+int desk_type(struct conn *c, int con, const uint8_t *t, uint32_t n);
+void cmd_mouse(struct conn *c, const uint8_t *p, uint32_t len);
+void cmd_ui(struct conn *c, const uint8_t *p, uint32_t len);
+void cmd_uiact(struct conn *c, const uint8_t *p, uint32_t len);
+int play_tick(struct conn *c, uint32_t *tmo);
+void desk_tick(struct conn *c, uint32_t *tmo);
+void desk_free(struct conn *c);
 
 #define TMO(t, ms) do { if ((uint32_t)(ms) < *(t)) *(t) = (uint32_t)(ms); } while (0)
 #define LEFT(when) ((int32_t)((when) - g.now) > 0 ? (uint32_t)((when) - g.now) : 0u)

@@ -8,14 +8,6 @@
 #define FNV_BASIS 2166136261u
 #define FNV_PRIME 16777619u
 
-static int shown(struct wsb_con_head *h)
-{
-    for (int n = 1; n <= WSB_NCONS; n++)
-        if (!wsb_os_con_read(n, h, 0, 0) && h->shown)
-            return n;
-    return -1;
-}
-
 void screen_free(struct conn *c)
 {
     if (c->re) {
@@ -105,7 +97,7 @@ void cmd_text(struct conn *c, const uint8_t *p, uint32_t len)
     }
     if (con > WSB_NCONS) { qerr(c, 0, 0, "no such console (1-10, 0 the shown one)"); return; }
     if (tmo > WSB_TEXTMAX) { qerr(c, 0, 0, "a wait of at most 3600 s"); return; }
-    if (!con && (int)(con = (uint32_t)shown(&h)) < 0) { qerr(c, 0, 0, "no console is shown"); return; }
+    if (!con && (int)(con = (uint32_t)shown_con(&h)) < 0) { qerr(c, 0, 0, "no console is shown"); return; }
     c->con = (int)con;
     c->xflags = flags & WX_CELLS ? 2 : 0;
     if (pat[0] && !(c->re = re_comp(pat, 0))) {
@@ -129,8 +121,7 @@ void cmd_text(struct conn *c, const uint8_t *p, uint32_t len)
 /* Raw key codes, the modifiers this command holds pressed again first: the kernel releases at the end of each call
  * what the call left held (6.3: a client that went away leaves no key down), so a modifier held across calls (INPUTS'
  * events, KEY's pieces) is sent again with each. n <= WSB_RAWPIECE -> the codes of k taken, or the kernel's error */
-#define WSB_RAWPIECE 248
-static int raw_keys(struct conn *c, int con, const uint8_t *k, int n)
+int raw_keys(struct conn *c, int con, const uint8_t *k, int n)
 {
     uint8_t b[WSB_RAWPIECE + 8];
     int m = 0, r;
@@ -147,34 +138,6 @@ static int raw_keys(struct conn *c, int con, const uint8_t *k, int n)
             c->mods = (uint8_t)(k[i] & 0x80 ? c->mods & ~(1u << (q - 0x60)) : c->mods | 1u << (q - 0x60));
     }
     return r;
-}
-
-/* ---- INPUTS ---- */
-void cmd_inputs(struct conn *c, const uint8_t *p, uint32_t len)
-{
-    uint32_t n = len / 12, ticks = 0;
-    struct wsb_con_head h;
-    if (!len || len % 12 || n > WSB_INPUTS) {
-        qerr(c, 0, 0, "INPUTS takes 1 to 340 records of 12 bytes");
-        return;
-    }
-    for (uint32_t i = 0; i < n; i++) {
-        const uint8_t *r = p + 12 * i;
-        uint32_t a = (uint32_t)r[4] << 8 | r[5];
-        ticks += (uint32_t)r[2] << 8 | r[3];
-        if (r[0] == 2) { qerr(c, 0, 0, "the mouse is not on Zenix (kind 2)"); return; }
-        if (r[0] > 1) { qerr(c, 0, 0, "unknown kind of event (0 a raw key, 1 a character)"); return; }
-        if (a > 0xFF || (r[0] == 1 && !a)) { qerr(c, 0, 0, "an event's key or character is out of range"); return; }
-    }
-    if (ticks > WSB_INPUTS_TICKS) { qerr(c, 0, 0, "the waits add up to more than 250 ticks (5 s)"); return; }
-    if ((c->con = shown(&h)) < 0) { qerr(c, 0, 0, "no console is shown"); return; }
-    if (!(c->buf = wsb_os_alloc(len))) { qerr(c, -ENOMEM, 0, "out of memory"); return; }
-    memcpy(c->buf, p, len);
-    c->blen = n;
-    c->bpos = 0;
-    c->mods = 0;
-    c->until = g.now;
-    c->job = J_INPUTS;
 }
 
 void screen_tick(struct conn *c, uint32_t *tmo)
@@ -200,126 +163,10 @@ void screen_tick(struct conn *c, uint32_t *tmo)
             c->until = g.now + WSB_LOG_MS;
         }
         TMO(tmo, LEFT(c->until));
-    } else if (c->job == J_INPUTS) {
-        while (DUE(c->until)) {
-            if (c->bpos >= c->blen) {
-                qok(c);
-                conn_jobdone(c);
-                return;
-            }
-            const uint8_t *r = (const uint8_t *)c->buf + 12 * c->bpos;
-            uint8_t b = r[5];
-            if ((r[0] ? wsb_os_con_input(c->con, WSB_IN_TEXT, &b, 1) : raw_keys(c, c->con, &b, 1)) != 1) {
-                char m[48];
-                struct wsb_buf w = { m, 0, sizeof m };
-                bs(&w, "input event write failed at event ");
-                bu(&w, c->bpos + 1);
-                qerr(c, 0, 0, m);
-                conn_jobdone(c);
-                return;
-            }
-            c->bpos++;
-            c->until = g.now + (((uint32_t)r[2] << 8 | r[3]) * 20u);
-        }
-        TMO(tmo, LEFT(c->until));
-    }
-}
-
-/* ---- GRAB ---- */
-static int name_con(const char *s)
-{
-    int n = 0;
-    if (strncmp(s, "tty", 3) || !s[3])
-        return -1;
-    for (s += 3; *s; s++) {
-        if (*s < '0' || *s > '9' || n > 10)
-            return -1;
-        n = n * 10 + (*s - '0');
-    }
-    return n >= 1 && n <= WSB_NCONS ? n : -1;
-}
-
-void cmd_grab(struct conn *c, const uint8_t *p, uint32_t len)
-{
-    uint32_t off = 0;
-    char name[64];
-    struct wsb_con_head h;
-    struct wsb_con_disp d;
-    int con, e;
-    uint32_t fl = 0;
-    if (!len || wsb_getstr(p, len, &off, name, sizeof name))
-        name[0] = 0;
-    else if (off < len && wsb_get32(p, len, &off, &fl))
-        fl = 0;                                 /* the flags word (Wasabi 0.11b3, caps zenix): bit 0 notes welcome */
-    if ((con = shown(&h)) < 0) { qerr(c, 0, 0, "no console is shown"); return; }
-    if (name[0] && name_con(name) != con) {
-        qerr(c, 0, 0, name_con(name) < 0 ? "no screen with that name (tty1-tty10)" :
-                                           "only the console on the display can be grabbed");
-        return;
-    }
-    if (!(c->buf = wsb_os_alloc(WSB_SMALL / 3 + 1))) { qerr(c, -ENOMEM, 0, "out of memory"); return; }
-    if ((e = wsb_os_con_line(con, 0, (uint8_t *)c->buf, WSB_SMALL / 3, &d)) || !d.width || !d.height ||
-        d.width * 3u > WSB_SMALL) {
-        conn_jobdone(c);
-        qerr(c, e, 0, e ? "cannot read the display" : "the display is too wide to send a line at a time");
-        return;
-    }
-    uint8_t hd[12];
-    put32(hd, d.width);
-    put32(hd + 4, d.height);
-    put32(hd + 8, 3);
-    q(c, WT_DATA, hd, 12);
-    c->con = con;
-    c->line = 0;
-    c->lines = d.height;
-    c->gen = d.generation;
-    c->changes = h.changes;
-    c->blen = d.width;
-    c->xflags = fl;
-    c->job = J_GRAB;
-}
-
-void produce_screen(struct conn *c)
-{
-    struct wsb_con_disp d;
-    uint32_t w = c->blen;
-    while (c->line < c->lines) {
-        uint32_t room = qroom(c), k = room / (w * 3), n = 0;
-        if (!k)
-            return;
-        uint8_t *o = qres(c, room);
-        while (k-- && c->line < c->lines) {
-            int e = wsb_os_con_line(c->con, c->line, (uint8_t *)c->buf, w, &d);
-            if (e || d.width != w) {
-                if (n)
-                    qcommit(c, WT_DATA, n);
-                conn_jobdone(c);
-                qerr(c, 0, 0, "the console was switched or changed its mode during the grab");
-                return;
-            }
-            for (uint32_t x = 0; x < w; x++) {
-                const uint8_t *rgb = d.rgb[(uint8_t)c->buf[x] & 15];
-                o[n++] = rgb[0];
-                o[n++] = rgb[1];
-                o[n++] = rgb[2];
-            }
-            c->line++;
-        }
-        qcommit(c, WT_DATA, n);
-    }
-    static const char note[] = "the console changed while it was read (each line is right; the picture may mix "
-                               "moments)";
-    if (qroom(c) < sizeof note)
-        return;
-    struct wsb_con_head h;
-    if (wsb_os_con_read(c->con, &h, 0, 0) || h.changes != c->changes ||
-        (!wsb_os_con_line(c->con, 0, (uint8_t *)c->buf, w, &d) && d.generation != c->gen)) {
-        say("GRAB:", note);
-        if (c->xflags & WG_NOTES)               /* only to a client that asked (the main session, step 1) */
-            q(c, WT_STDERR, note, sizeof note - 1);
-    }
-    qend(c);
-    conn_jobdone(c);
+    } else if (c->job == J_INPUTS)
+        play_tick(c, tmo);
+    else
+        desk_tick(c, tmo);
 }
 
 /* ---- SUM, SCREEN, WINDOWS ---- */
@@ -331,7 +178,12 @@ void cmd_sum(struct conn *c, const uint8_t *p, uint32_t len)
     if (len < 8) { qerr(c, 0, 0, "bad SUM header"); return; }
     x = (int16_t)(p[0] << 8 | p[1]); y = (int16_t)(p[2] << 8 | p[3]);
     w = (int16_t)(p[4] << 8 | p[5]); hh = (int16_t)(p[6] << 8 | p[7]);
-    if ((con = shown(&h)) < 0) { qerr(c, 0, 0, "no console is shown"); return; }
+    struct wsb_dpy dp;
+    if (desk_on(&dp)) {                         /* D24 parity: the desktop's RGB */
+        desk_sum(c, &dp, x, y, w, hh);
+        return;
+    }
+    if ((con = shown_con(&h)) < 0) { qerr(c, 0, 0, "no console is shown"); return; }
     uint8_t *pens = wsb_os_alloc(WSB_SMALL);
     if (!pens) { qerr(c, -ENOMEM, 0, "out of memory"); return; }
     if ((e = wsb_os_con_line(con, 0, pens, WSB_SMALL, &d))) {
@@ -380,24 +232,41 @@ void cmd_screen(struct conn *c, const uint8_t *p, uint32_t len)
     char title[64];
     struct wsb_con_head h;
     struct wsb_con_disp d;
-    int front, want = -1;
+    struct wsb_dpy dp;
+    int front, want = -1, dcon = 0;
     title[0] = 0;
     if (!wsb_get32(p, len, &off, &flags) && wsb_getstr(p, len, &off, title, sizeof title))
         title[0] = 0;
-    if ((front = shown(&h)) < 0 || display(&d, front)) { qerr(c, 0, 0, "no console is shown"); return; }
+    if (!wsb_os_dpy_info(&dp) && dp.con && dp.w)
+        dcon = dp.con;                          /* D24 parity: the desktop's console, by its name too */
+    if ((front = shown_con(&h)) < 0 || (front != dcon && display(&d, front))) {
+        qerr(c, 0, 0, "no console is shown");
+        return;
+    }
     char *t = wsb_os_alloc(512);
     struct wsb_buf b = { t, 0, 512 };
     if (!t) { qerr(c, -ENOMEM, 0, "out of memory"); return; }
     for (int pass = 0; pass < 2; pass++)
         for (int n = 1; n <= WSB_NCONS; n++) {
-            if ((n == front) != !pass || wsb_os_con_read(n, &h, 0, 0))
+            if ((n == front) != !pass || (n != dcon && wsb_os_con_read(n, &h, 0, 0)))
                 continue;
             bs(&b, "tty"); bu(&b, (uint32_t)n); bc(&b, ' ');
+            if (n == dcon) {
+                bu(&b, dp.w); bc(&b, ' '); bu(&b, dp.h); bc(&b, ' '); bu(&b, dp.depth);
+                bs(&b, dp.flags & WSB_DPY_DEEP ? " Zenith\n" : " Desktop\n");
+                continue;
+            }
+            if (front == dcon && display(&d, n))
+                continue;
             bu(&b, d.width); bc(&b, ' ');
             bu(&b, d.height); bc(&b, ' ');      /* (D66: the picture's lines, whatever the cell) */
             bu(&b, d.depth); bs(&b, " tty"); bu(&b, (uint32_t)n); bc(&b, '\n');
         }
-    if (title[0] && (want = name_con(title)) > 0 && want != front) {
+    if (title[0] && dcon && desk_name(title))
+        want = dcon;
+    else if (title[0])
+        want = name_con(title);
+    if (title[0] && want > 0 && want != front) {
         uint8_t k[4] = { 0x66, (uint8_t)(0x50 + want - 1), (uint8_t)(0xD0 + want - 1), 0xE6 };   /* Amiga+F<n> */
         wsb_os_con_input(front, WSB_IN_RAW, k, 4);
     }
@@ -408,8 +277,13 @@ void cmd_windows(struct conn *c)
 {
     struct wsb_con_head h;
     struct wsb_con_disp d;
+    struct wsb_dpy dp;
     int con;
-    if ((con = shown(&h)) < 0 || display(&d, con)) { qerr(c, 0, 0, "no console is shown"); return; }
+    if (desk_on(&dp)) {                         /* D24 parity: the desktop's windows */
+        desk_windows(c, &dp);
+        return;
+    }
+    if ((con = shown_con(&h)) < 0 || display(&d, con)) { qerr(c, 0, 0, "no console is shown"); return; }
     char *t = wsb_os_alloc(128);
     struct wsb_buf b = { t, 0, 128 };
     if (!t) { qerr(c, -ENOMEM, 0, "out of memory"); return; }
@@ -437,8 +311,14 @@ void cmd_key(struct conn *c, const uint8_t *p, uint32_t len)
     if (mode == 0)
         for (uint32_t i = 0; i < total; i++)
             if (p[4 * i]) { qerr(c, 0, 0, "not a raw key code (0-255)"); return; }
-    if ((con = shown(&h)) < 0) { qerr(c, 0, 0, "no console is shown"); return; }
+    struct wsb_dpy dp;
     c->mods = 0;
+    if (mode == 1 && desk_on(&dp)) {            /* D24 parity: text on the desktop goes through the keymap */
+        if (!desk_type(c, dp.con, p, len))
+            qok(c);
+        return;
+    }
+    if ((con = shown_con(&h)) < 0) { qerr(c, 0, 0, "no console is shown"); return; }
     while (done < total) {
         uint32_t n = total - done < WSB_RAWPIECE ? total - done : WSB_RAWPIECE;
         for (uint32_t i = 0; i < n; i++)

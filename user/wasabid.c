@@ -10,6 +10,8 @@
  * without them wsb_os_con_ops() is 0 and caps leave the screen commands out. */
 #include "socket.h"
 #include "../net/wasabi/wasabi.h"
+#include "../display/proto.h"
+#include "../kernel/keymapproto.h"
 
 static int lfd = -1;                    /* the listener: SOCK_IFLIST is asked through it (no descriptor of its own) */
 
@@ -369,6 +371,101 @@ int wsb_os_con_input(int con, int kind, const uint8_t *b, int n)
     r = sys_coninput(fd, kind == WSB_IN_TEXT ? CONI_TEXT : CONI_RAW, b, (u32)n);
     sys_close(fd);
     return r;
+}
+
+
+/* ---- the desktop (D24 parity): the display server's DPY_REMOTE (display/proto.h), found by its port's name each time
+ * the last one failed (a server started again has a new port) ---- */
+static int dport = -1;
+static int rcall(u32 op, u32 a1, u32 a2, u32 a3)
+{
+    for (int k = 0; k < 2; k++) {
+        if (dport < 0 && (dport = sys_port_find(DPY_PORTNAME)) < 0) {
+            dport = -1;
+            return -ENOENT;             /* no display server */
+        }
+        struct umsg m;
+        memset(&m, 0, sizeof m);
+        m.type = DPY_REMOTE;
+        m.a[0] = op; m.a[1] = a1; m.a[2] = a2; m.a[3] = a3;
+        int r = sys_call(dport, &m);
+        if (r == -ENOTCONN)
+            return -ENOENT;             /* an older server (no DPY_REMOTE before a hello) */
+        if (r != -EBADF && r != -ENOENT && r != -EPIPE && r != -ESRCH)
+            return r;
+        if (op != RM_INFO && r == -ENOENT)
+            return r;                   /* (a window that is not there) */
+        dport = -1;                     /* (the port went: look for it again once) */
+    }
+    return -ENOENT;
+}
+int wsb_os_dpy_info(struct wsb_dpy *d)
+{
+    struct dpyrinfo i;
+    memset(&i, 0, sizeof i);
+    i.size = sizeof i;
+    int r = rcall(RM_INFO, (u32)&i, 0, 0);
+    if (r < 0)
+        return r;
+    d->flags = (uint16_t)((i.flags & RMI_SHOWN ? WSB_DPY_SHOWN : 0) | (i.flags & RMI_SCREEN ? WSB_DPY_SCREEN : 0) |
+                          (i.flags & RMI_DEEP ? WSB_DPY_DEEP : 0));
+    d->con = i.con; d->w = i.w; d->h = i.h; d->depth = i.depth; d->scale = i.scale;
+    d->x = i.x; d->y = i.y; d->buttons = i.buttons; d->focus = i.focus; d->nwin = i.nwin;
+    d->changes = i.changes; d->wm = i.wm;
+    return 0;
+}
+int wsb_os_dpy_pixels(int x, int y, int w, int h, uint32_t *out, uint32_t cap)
+{
+    struct dpyrpix p = { sizeof p, 0, (short)x, (short)y, (unsigned short)w, (unsigned short)h, (u32)out, cap };
+    return rcall(RM_PIXELS, (u32)&p, 0, 0);
+}
+int wsb_os_dpy_wins(struct wsb_win *t, int max)
+{
+    static struct dpyrwin r[WSB_NWIN];  /* (2.7 KB once, not on the 8 KB stack) */
+    if (max > WSB_NWIN)
+        max = WSB_NWIN;
+    int n = rcall(RM_WINS, (u32)r, (u32)max, 0);
+    for (int i = 0; i < n; i++) {
+        struct wsb_win *o = &t[i];
+        o->id = r[i].id; o->kind = r[i].kind; o->state = r[i].state; o->flags = r[i].flags;
+        o->fx = r[i].fx; o->fy = r[i].fy; o->fw = r[i].fw; o->fh = r[i].fh;
+        o->ix = r[i].ix; o->iy = r[i].iy; o->iw = r[i].iw; o->ih = r[i].ih;
+        o->pid = r[i].pid;
+        memcpy(o->name, r[i].name, 16);
+        o->name[16] = 0;
+        memcpy(o->title, r[i].title, 40);
+        o->title[40] = 0;
+    }
+    return n;
+}
+int wsb_os_dpy_menus(int id, char *buf, int cap) { return rcall(RM_MENUGET, (u32)id, (u32)buf, (u32)cap); }
+int wsb_os_dpy_pick(int id, int menu, int arg) { return rcall(RM_MENUPICK, (u32)id, (u32)menu << 16 | (u32)arg, 0); }
+int wsb_os_dpy_pointer(int x, int y, uint32_t bits) { return rcall(RM_POINTER, (u32)x, (u32)y, bits); }
+int wsb_os_dpy_front(int id) { return rcall(RM_FRONT, (u32)id, 0, 0); }
+int wsb_os_dpy_uiask(int id) { return rcall(RM_UIASK, (u32)id, 0, 0); }
+int wsb_os_dpy_uiget(int id, char *buf, int cap) { return rcall(RM_UIGET, (u32)id, (u32)buf, (u32)cap); }
+int wsb_os_random(uint8_t *b, uint32_t n)       /* the kernel's pool, never waited for (D19 9.3) */
+{
+    int fd = sys_open("/dev/random", O_RDONLY | O_NONBLOCK);
+    if (fd < 0)
+        return fd;
+    uint32_t got = 0;
+    int r = 1;
+    while (got < n && (r = sys_read(fd, b + got, n - got)) > 0)
+        got += (uint32_t)r;
+    sys_close(fd);
+    return got == n ? 0 : -EAGAIN;
+}
+int wsb_os_keymap(uint8_t map[4][64])
+{
+    static struct ukeymap k;
+    memset(&k, 0, sizeof k);
+    k.size = sizeof k;
+    int r = sys3(89, CON_KEYMAP, (u32)&k, KMAP_GET);
+    if (r < 0)
+        return r;
+    memcpy(map, k.map, sizeof k.map);
+    return 0;
 }
 
 int main(int argc, char **argv)

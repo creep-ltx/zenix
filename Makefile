@@ -572,16 +572,17 @@ $(BUILD)/telnet.uelf: $(BUILD)/telnet.uo $(TNOBJS) $(BUILD)/xf-detect.no $(BUILD
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/telnet.uo $(TNOBJS) $(BUILD)/xf-detect.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # wasabid (DESIGN D24, docs/man/wasabid.txt): the remote control daemon, /sbin/wasabid, its OS layer (user/wasabid.c)
 # over its core in net/wasabi/ (no system calls, shared with the PC tests, tools/host/wasabi-test.sh) and regex.c
-# (TEXT's patterns). All of it cold code: -Os (the main session, D24 step 0)
-WSBOBJS := $(patsubst %,$(BUILD)/ws-%.no,core files info pure run screen regex)
-$(BUILD)/ws-%.no: net/wasabi/%.c net/wasabi/wasabi.h net/wasabi/wasabi_int.h user/regex.h | $(BUILD)
+# (TEXT's patterns), and the menus' text's reader (display/menutext.h: UI's menu lines, D24 parity). All of it cold code:
+# -Os (the main session, D24 step 0)
+WSBOBJS := $(patsubst %,$(BUILD)/ws-%.no,core files info pure run screen desk tlsio regex) $(BUILD)/menutext.no
+$(BUILD)/ws-%.no: net/wasabi/%.c net/wasabi/wasabi.h net/wasabi/wasabi_int.h user/regex.h display/menutext.h crypto/zc/zc_tls13s.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/ws-regex.no: user/regex.c user/regex.h user/libz.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
-$(BUILD)/wasabid.uo: user/wasabid.c net/wasabi/wasabi.h user/socket.h kernel/netproto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/wasabid.uo: user/wasabid.c net/wasabi/wasabi.h user/socket.h kernel/netproto.h display/proto.h kernel/keymapproto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
-$(BUILD)/wasabid.uelf: $(BUILD)/wasabid.uo $(WSBOBJS) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/wasabid.uo $(WSBOBJS) $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/wasabid.uelf: $(BUILD)/wasabid.uo $(WSBOBJS) $(BUILD)/libcrypto.a $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/wasabid.uo $(WSBOBJS) $(BUILD)/libcrypto.a $(BUILD)/libz.uo $(LIBGCC) -o $@
 STACK_wasabid := 8192
 # nfscd (DESIGN D23, docs/d23-nfs.md): the server of an NFS mount, /sbin/nfscd, its OS layer (user/nfscd.c) over the
 # NFS client core in net/nfs/ (no system calls, shared with the PC tests, tools/host/nfs-test.sh). Cold code: -Os

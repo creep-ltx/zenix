@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -588,6 +589,116 @@ int wsb_os_con_input(int n, int kind, const uint8_t *b, int cnt)
     for (int i = 0; i < cnt; i++)
         con_putc(n, b[i]);
     return cnt;
+}
+
+
+/* ---- a pretend desktop (D24 parity), shown while the file ROOT/.desk exists: 80 x 48 RGB pixels of a pattern
+ * (ROOT/.deskgen moves it on), two windows, their menus and widgets; the pointer's calls, picks and fronts are logged
+ * to ROOT/.ptr, ROOT/.pick, ROOT/.front ---- */
+static int desk(void) { struct stat s; return !stat(hp("/.desk"), &s); }
+static uint32_t deskgen(void) { struct stat s; return stat(hp("/.deskgen"), &s) ? 0 : (uint32_t)s.st_size; }
+static void logf2(const char *f, const char *fmt, int a, int b, int c)
+{
+    FILE *o = fopen(hp(f), "a");
+    if (o) { fprintf(o, fmt, a, b, c); fclose(o); }
+}
+int wsb_os_dpy_info(struct wsb_dpy *d)
+{
+    if (!desk())
+        return -ENOENT;
+    memset(d, 0, sizeof *d);
+    d->flags = WSB_DPY_SHOWN | WSB_DPY_DEEP;
+    d->con = 7; d->w = 80; d->h = 48; d->depth = 32; d->scale = 2;
+    d->x = 5; d->y = 6; d->focus = 2; d->nwin = 2; d->changes = deskgen(); d->wm = 42;
+    return 0;
+}
+static uint32_t desk_px(int x, int y) { return (uint32_t)((x * 3) & 255) << 16 | (uint32_t)((y * 5) & 255) << 8 | ((x / 8 + y / 8 + deskgen()) & 1 ? 200 : 20); }
+int wsb_os_dpy_pixels(int x, int y, int w, int h, uint32_t *out, uint32_t cap)
+{
+    if (!desk())
+        return -ENOENT;
+    if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 80 || y + h > 48)
+        return -EINVAL;
+    if ((uint32_t)(w * h * 4) > cap || w * h * 4 > WSB_DPY_PIXMAX)
+        return -E2BIG;
+    for (int j = 0; j < h; j++)
+        for (int i = 0; i < w; i++)
+            *out++ = desk_px(x + i, y + j);
+    return w * h;
+}
+int wsb_os_dpy_wins(struct wsb_win *t, int max)
+{
+    if (!desk())
+        return -ENOENT;
+    int n = 0;
+    if (n < max) {
+        memset(&t[n], 0, sizeof t[n]);
+        t[n] = (struct wsb_win){ 2, 0, WSB_WST_SHOWN | WSB_WST_FOCUS, WSB_WF_UI | 1, 10, 8, 50, 30, 12, 18, 46, 18, 77,
+                                 "zt-demo", "D\xc3\xa9mo\tone" };
+        n++;
+    }
+    if (n < max) {
+        memset(&t[n], 0, sizeof t[n]);
+        t[n] = (struct wsb_win){ 1, WSB_WK_BAR, WSB_WST_SHOWN, WSB_WF_UI, 0, 0, 80, 6, 0, 0, 80, 6, 42, "zenith", "" };
+        n++;
+    }
+    return n;
+}
+static const char menus2[] = "Project\tOpen\x05O\t\x04-\t\x02Wrap\tQuit\x05Q\nEdit\t\x01" "Cut\tStyle\x06" "Bold\x06\x03Plain";
+int wsb_os_dpy_menus(int id, char *buf, int cap)
+{
+    if (!desk()) return -ENOENT;
+    if (id == 1) return 0;
+    if (id != 2) return -ENOENT;
+    int n = (int)sizeof menus2 - 1;
+    if (n > cap) n = cap;
+    memcpy(buf, menus2, (size_t)n);
+    return n;
+}
+int wsb_os_dpy_pick(int id, int menu, int arg) { logf2("/.pick", "%d %d %d\n", id, menu, arg); return desk() ? 0 : -ENOENT; }
+int wsb_os_dpy_pointer(int x, int y, uint32_t bits)
+{
+    if (!desk()) return -ENODEV;
+    logf2("/.ptr", "%d %d %x\n", x, y, (int)bits);
+    return 0;
+}
+int wsb_os_dpy_front(int id) { logf2("/.front", "%d%c%c\n", id, ' ', ' '); return desk() ? 0 : -ENOENT; }
+static int asked[3];
+int wsb_os_dpy_uiask(int id)
+{
+    if (!desk()) return -ENOENT;
+    if (id < 1 || id > 2) return -ENOENT;
+    asked[id] = 2;                              /* answered at the second look (as a program does a moment later) */
+    return 0;
+}
+int wsb_os_dpy_uiget(int id, char *buf, int cap)
+{
+    static const char ui2[] = "button\t4\t2\t20\t8\t-\t1\tO\xc3\xa4K\t\nstring\t4\t11\t30\t8\tf\t2\tName\tJo\tx\n"
+                              "list\t1\t20\t40\t10\t-\t3\t\t1\nrow\t2\t21\t38\t4\t-\t4\tfirst\t0\nrow\t2\t25\t38\t4\ts\t5\tsecond\t1\n"
+                              "row\t0\t0\t0\t0\t-\t6\tthird\t2\nlabel\t0\t0\t1\t1\t-\t7\tcut\xf0\t\xe2\x82\nbad line\n";
+    static const char ui1[] = "button\t0\t0\t20\t6\t-\t1\tZenith\t\n";
+    if (id < 1 || id > 2) return -ENOENT;
+    if (!asked[id]) return -EAGAIN;
+    if (--asked[id]) return -EAGAIN;
+    const char *t = id == 2 ? ui2 : ui1;
+    int n = (int)strlen(t);
+    if (n > cap) n = cap;
+    memcpy(buf, t, (size_t)n);
+    return n;
+}
+#include <sys/random.h>
+int wsb_os_random(uint8_t *b, uint32_t n) { return getrandom(b, n, 0) == (ssize_t)n ? 0 : -EAGAIN; }
+int wsb_os_keymap(uint8_t map[4][64])
+{
+    static const char row1[] = "`1234567890-=\\", row2[] = "qwertyuiop[]", row3[] = "asdfghjkl;'", row4[] = "zxcvbnm,./";
+    memset(map, 0, 4 * 64);
+    for (int i = 0; row1[i]; i++) map[0][i] = (uint8_t)row1[i];
+    for (int i = 0; row2[i]; i++) { map[0][0x10 + i] = (uint8_t)row2[i]; map[1][0x10 + i] = (uint8_t)toupper(row2[i]); }
+    for (int i = 0; row3[i]; i++) { map[0][0x20 + i] = (uint8_t)row3[i]; map[1][0x20 + i] = (uint8_t)toupper(row3[i]); }
+    for (int i = 0; row4[i]; i++) { map[0][0x31 + i] = (uint8_t)row4[i]; map[1][0x31 + i] = (uint8_t)toupper(row4[i]); }
+    map[1][1] = '!';
+    map[2][0x20] = 0xE5;                        /* Alt+A: a-ring, as a Latin-1 keymap might */
+    return 0;
 }
 
 int main(int argc, char **argv)

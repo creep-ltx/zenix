@@ -775,3 +775,50 @@ The desktop's picture, windows, menus and widgets live in the display server, so
 | 3 | Memory without an MMU? | The server allocates only a window's UI answer (at most 8 KB) between an ask and its read, freed then, at the next ask and with the window. No buffer in the server for pixels: they are written straight into the caller's. |
 | 4 | Older and newer parts meeting? | An older server answers -ENOTCONN (no hello): wasabid falls back to the consoles. An older kit never says `WF_UI`: its windows list without widgets. An older client never sets the GRAB bits and gets RGB as before. An older dlogin ignores the file. |
 | 5 | One system? | The menus are the server's (`DPY_MENU`), the same text the panels read; the pointer goes through the kernel's own `CON_MOUSE` and mouse records as the real mouse; the keys through the loaded keymap (`CON_KEYMAP`). |
+
+### As built (branch wasabid-parity, 2026-12-14)
+
+What the owner's `wasabi` does on Zenix now, beside AmigaOS's daemon (the client's own words for each command):
+
+| AmigaOS wasabi | Zenix now |
+|---|---|
+| ping, info, ls, put, get, del, mkdir, run (slots, detach, free), ps, kill, speedtest, reboot (--wait), restart, quit, slots | as before (steps 1-3) |
+| debug (live KPrintF) | the kernel log, live (as before) |
+| debug --with-snoop, snoop | **not on Zenix**: there is no system-call trace to read |
+| health | memory, Emu68 yes/no, Zenix's own keys; **no temperatures** (no mailbox call for programs) and **no Emu68 counters** (supervisor MOVECs) |
+| grab [--window, --region, --diff] | the desktop (Zenith on a card at any depth, the classic desktop on a card or the chipset) or the shown console; only the part asked for, as QOI to a client with `grabqoi` |
+| screen [--cycle, --to-front] | the consoles, the desktop's as Zenith or Desktop; --to-front switches console (Amiga+F*n*) |
+| windows | the desktop's windows front first (place, size, borders, the active one, the program's name), the panel and the desk among them |
+| wait window/task/file/change/still/up | all (the client's polling of windows, ps, get, sum) |
+| sum [--since] | the desktop's RGB or the console's pens |
+| mouse move/click/doubleclick/down/up, the right and middle buttons | the desktop's pointer; buttons held across commands; the right button holds Zenith's menus |
+| mouse wheel | the raw keys 0x7A/0x7B reach the focused program; Zenix's programs do not scroll by them yet |
+| key type / press | type through the keymap in effect on the desktop (the console's tty in text); press as raw keys |
+| input (batches) | keys, characters and the mouse, timed; a modifier held by its key events is the click's qualifier |
+| ui list/menus/click/set/menu/front | Zenith's kit (buttons, check boxes, radio buttons, fields, lists and grids with their rows, sliders, tabs) and Zenith's panel; every program's menus and the Zenith menu by name; front as a click |
+| encryption (keys init/amiga) | TLS 1.3 with the same keys (`/etc/wasabid/`), optional, plain on 127/8 or with `plain yes` |
+| clip, view (live), arexx, rexx, update | **not on Zenix** (Zenith's clipboard and a live view are later items; no ARexx; zpkg updates Zenix) |
+
+- **The display server** (commit "the display server's DPY_REMOTE"): one handler in `displayd.c` for every build,
+  root's callers only. `RM_PIXELS` turns the chipset's planes and a card's pens into RGB through the palette and copies
+  the deep screen with its overlay band blended (`draw.c deep_read`, the push's own `ovl_draw`), so a grab has Zenith's
+  shadows and round corners as the glass has them, never the pointer. `RM_POINTER` puts the pointer with `CON_MOUSE`
+  (as `DPY_MOUSE` does), holds the buttons with `CON_INPUT`'s mouse record from the next vertical blank, and adds the
+  qualifiers to the pointer's events for 1 s or until the next call: no kernel change, and Shift held across a click
+  (the stage 9 note) works. A widget answer is taken only after `EV_UI` was sent for that window (the review: no
+  client pins the server's memory with unasked ones).
+- **The kit** describes its tree (`zt.c ui_tree`); a field takes Amiga+X as "empty" (an AmigaOS string gadget's way,
+  which the client's `ui set` sends) and never types an Amiga-key shortcut. **Zenith's panel** is a window called
+  "Zenith panel" with its parts as buttons and the Zenith menu as its `DPY_MENU`, so `ui menu Zenith/Terminal --window
+  panel` picks it.
+- **wasabid** (`net/wasabi/desk.c`, `tlsio.c`; `crypto/zc/zc_tls13s.c`): GRAB is one pixel source (a console's
+  lines, the desktop's bands of up to 64 KB) with RGB or QOI out (a streaming encoder, its state per connection);
+  MOUSE and INPUTS become timed steps (a button change stands 40 ms: the kernel samples the buttons once a frame); UI
+  asks the `WF_UI` windows and waits at most 1 s for them; KEY's text on the desktop goes through `CON_KEYMAP`'s tables
+  (Shift and Alt layers), refused whole when a character is not there. The client's coordinates on a 640 x 256
+  desktop are its picture's (rows doubled) and are halved, as AmigaOS's daemon does.
+- **The encryption** is a small TLS 1.3 server of its own (ChaCha20-Poly1305, X25519, Ed25519 certificates, the
+  client's required and checked against `ca.crt`; monocypher's and BearSSL's primitives), in the daemon's loop as
+  AmigaOS's is; the files are the ones `wasabi keys amiga NAME` makes (the client puts them in `/etc/wasabid/` for a
+  Zenix daemon). Checked against Python's ssl (OpenSSL 3) on the PC and on the emulated stock A1200.
+- **dlogin** remembers each user's last session (`/var/lib/dlogin.last`).

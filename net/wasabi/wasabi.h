@@ -37,7 +37,8 @@
 #define WSB_MAXPAYLOAD  65536           /* a longer length closes the connection */
 #define WSB_SMALL       4096            /* every frame but a PUT's or SPEED's streamed DATA, both ways (9) */
 #define WSB_CAPS "ping,info,ls,put,get,run,del,mkdir,debug,reboot,rebootto,restart,ps,kill,speed,speedfile,quit,grab," \
-                 "screen,windows,hb,key,health,detach,slots,sum,inputs,zenix,text"          /* exact, D24 4 */
+                 "screen,windows,hb,key,health,detach,slots,sum,inputs,zenix,text,mouse,ui,pointer,grabqoi"    /* exact, D24 4; the
+                 * last four D24 parity's, and "tls" added when the encryption's keys are there */
 
 /* tags: Wasabi's, and TEXT (D24 11, 0x59) */
 #define WT_HELLO   0x01
@@ -77,6 +78,9 @@
 #define WT_SUM     0x57
 #define WT_INPUTS  0x58
 #define WT_TEXT    0x59
+#define WT_MOUSE   0x4A                 /* (D24 parity: the desktop's) */
+#define WT_UI      0x53
+#define WT_UIACT   0x54
 /* every other tag (SNOOP, INSTALL, MOUSE, LIVE, CLIP, UI, UIACT, AREXX, PORTS, unknown ones): ERR "not on Zenix" */
 
 /* flag bits on the wire */
@@ -93,6 +97,8 @@
 #define WX_CELLS   1                    /* TEXT: with each cell's style and colour */
 #define WG_NOTES   1                    /* GRAB's flags word after the name (caps zenix): STDERR notes welcome; without
                                          * it the note is only logged (an older client fails on any frame but DATA) */
+#define WG_REGION  2                    /* GRAB (D24 parity): i16 x, y, w, h follow the flags word: only that part */
+#define WG_QOI     4                    /* GRAB: the client reads QOI (caps grabqoi): the picture may come as a QOI image */
 
 /* ---- the daemon's limits and times (D24 5) ---- */
 #define WSB_NFD       16                /* descriptors a process has (NFD) */
@@ -233,6 +239,54 @@ int wsb_os_con_line(int con, int line, uint8_t *pens, uint32_t cap, struct wsb_c
 #define WSB_IN_TEXT 1                              /* text into that console's tty (Latin-1) */
 int wsb_os_con_input(int con, int kind, const uint8_t *b, int n);   /* n <= 256: how many were taken */
 
+/* -- the desktop (D24 parity, docs/d24-remote.md "Parity with the AmigaOS Wasabi"): the display server's DPY_REMOTE
+ * (display/proto.h), in the core's terms; -ENOENT when no display server runs (or an older one) -- */
+struct wsb_dpy {
+    uint16_t flags;                                /* WSB_DPY_*: RMI_*'s bits */
+    uint16_t con, w, h;                            /* its console; the screen's logical size */
+    uint8_t depth, scale;
+    int16_t x, y;                                  /* the pointer */
+    uint16_t buttons, focus, nwin;
+    uint32_t changes;
+    int wm;
+};
+#define WSB_DPY_SHOWN  1                           /* the desktop is on the display */
+#define WSB_DPY_SCREEN 2                           /* a program's own screen is in front of it */
+#define WSB_DPY_DEEP   4
+int wsb_os_dpy_info(struct wsb_dpy *d);
+/* a rectangle of the picture as 0x00RRGGBB, row by row, at most WSB_DPY_PIXMAX bytes -> the pixels */
+#define WSB_DPY_PIXMAX 65536
+int wsb_os_dpy_pixels(int x, int y, int w, int h, uint32_t *out, uint32_t cap);
+struct wsb_win {
+    uint16_t id, kind, state, flags;               /* WK_*, WST_* (WST_FOCUS 2: the keyboard's), WF_* */
+    int16_t fx, fy;
+    uint16_t fw, fh;
+    int16_t ix, iy;
+    uint16_t iw, ih;
+    int pid;
+    char name[17], title[41];                      /* 0-terminated (UTF-8 as the programs gave them) */
+};
+#define WSB_WK_BAR 2                               /* display/proto.h's kinds and bits the core reads */
+#define WSB_WK_DESKTOP 3
+#define WSB_WST_SHOWN 1
+#define WSB_WST_FOCUS 2
+#define WSB_WST_MIN 4
+#define WSB_WF_UI 8
+#define WSB_NWIN 32
+int wsb_os_dpy_wins(struct wsb_win *t, int max);   /* front first -> how many */
+int wsb_os_dpy_menus(int id, char *buf, int cap);  /* DPY_MENU's text -> its bytes */
+int wsb_os_dpy_pick(int id, int menu, int arg);    /* EV_MENU to it: arg the item | (sub-item + 1) << 8 */
+#define WSB_PTR_MOVE 0x10000                       /* RM_POINTER's a[3]: GQ_* buttons and qualifiers, move to x, y */
+int wsb_os_dpy_pointer(int x, int y, uint32_t bits);
+int wsb_os_dpy_front(int id);
+int wsb_os_dpy_uiask(int id);                      /* -EOPNOTSUPP: a window without WF_UI */
+int wsb_os_dpy_uiget(int id, char *buf, int cap);  /* -> bytes, -EAGAIN: no answer yet */
+/* n random bytes (the kernel's pool, without waiting) -> 0, or < 0 (not ready: no TLS session then) */
+int wsb_os_random(uint8_t *b, uint32_t n);
+#define WSB_TLSDIR "/etc/wasabid"                  /* the encryption's keys (D24 parity): amiga.crt, amiga.key, ca.crt */
+/* the keymap in effect (CON_KEYMAP KMAP_GET): map[layer][raw key 0-63], layers plain, Shift, Alt, Shift+Alt -> 0 */
+int wsb_os_keymap(uint8_t map[4][64]);
+
 /* ==== the core's entry points ==== */
 
 /* Arguments as wasabid's (D24 5.3, 7, 4 INSTALL): --init (started by init: RESTART allowed), --trial (a trial
@@ -257,6 +311,7 @@ struct wsb_conf {
     int nallow, allow_any;
     uint32_t allow_net[WSB_ALLOWMAX], allow_mask[WSB_ALLOWMAX];
     char name[WSB_NAMEMAX + 1];                    /* the discovery name, default "zenix" */
+    int plain;                                     /* (D24 parity) "plain yes": plain clients too while TLS is on */
 };
 /* the file's bytes -> 0, or -EINVAL with *line the first bad line and *why its reason */
 int wsb_conf_parse(struct wsb_conf *c, const char *text, uint32_t n, int *line, const char **why);

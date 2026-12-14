@@ -23,6 +23,18 @@
 #   l  the 1 MB machine (part l): 100 KB both ways, the memory with the daemon idle and with a session; best effort: if
 #      the daemon does not start for want of memory, a NOTE says so with the free memory (2026-11-18: 160 KB free with
 #      SLIP up, "out of memory")
+#   z  the desktop (D24 parity, docs/d24-remote.md "Parity with the AmigaOS Wasabi"): Zenith's session on a pretend card
+#      of 800 x 600 at 32 bits (8 MB of fast RAM) with ztgallery's windows: WINDOWS (the panel, the gallery's windows),
+#      GRAB of the whole desktop, of a region and of a window (QOI, through the owner's client) against the card's own
+#      bytes (ztgallery's dump), SUM, MOUSE (a button clicked, a check box), UI list, click by name, set, a program's
+#      menu picked and the Zenith panel's menu, the right button holding the panel's menus, wait (window, gone, change,
+#      still, file --contains); the owner's client is needed (ZENIX_WASABI): without it the part is skipped
+#   y  the chipset's desktop (D24 parity): ztgallery as the window manager on the classic display server, 640 x 256:
+#      WINDOWS, GRAB (its size, a window's part equal to the whole picture's, the desktop flat), a button clicked by
+#      name (the client's doubled rows halved), a menu picked
+#   t  the encryption (D24 parity) on the stock A1200: the owner's client makes its keys (keys init), installs the
+#      Amiga's (keys amiga) over plain, the daemon started again takes them: TLS 1.3 both ways (timed: an emulator's
+#      figure), a plain client from the network refused
 #   b  init's daemons (part b, D24 7): /etc/daemons starts wasabid at boot (its lines in the kernel log, /dev/kmsg
 #      root's and write only), RESTART starts it again at once (status 75), five more RESTARTs each after 5 s of
 #      running are not given up but five quick ends with status 75 are (B2-5), a missing configuration is a stop, a
@@ -210,8 +222,74 @@ EOS
     e2fsck -fn $BD/zenix.hdf > $OUT/e2fsck-b.log 2>&1 && echo "PASS the host's e2fsck finds the root clean (b)" || { echo "FAIL e2fsck (b)"; pass=0; }
 }
 
-[ $# = 0 ] && set -- c s l b
+zimage() {  # the test image with Zenith (as its package installs it) and ztgallery, grown to 64 MB
+    image
+    make -s -j8 BUILD=$BD $BD/displayd-zenith.zx $BD/ztgallery.zx $BD/zenith.zx $BD/zenith-term.zx >/dev/null 2>&1 ||
+        { echo "FAIL build (Zenith)"; pass=0; return 1; }
+    tools/zenith-install.sh $BD/zenix.hdf $BD || { echo "FAIL zenith-install"; pass=0; return 1; }
+    e2fsck -fy $BD/zenix.hdf >/dev/null 2>&1; resize2fs $BD/zenix.hdf 64M >/dev/null 2>&1
+    put $BD/ztgallery.zx /bin/ztgallery 755
+}
+
+part_z() {
+    [ -n "$ZENIX_WASABI" ] || { echo "NOTE remote-test z skipped: it drives the desktop with the owner's client (ZENIX_WASABI)"; return; }
+    cat > $OUT/remote.sh <<'EOS'
+/sbin/wasabid 2> /tmp/wd.log &
+mkdir /tmp/zg
+ztgallery -fb 800x600x4 -s /tests/zg.txt > /tmp/zg.log 2>&1 &
+i=0; while [ ! -e /tmp/pc-done ] && [ $i -lt 1500 ]; do sleep 1; i=$((i+1)); done
+touch /tmp/zg/done
+i=0; while ! grep -q 'zenith: leaving' /tmp/zg.log && [ $i -lt 60 ]; do sleep 1; i=$((i+1)); done
+ifdown sl0
+sync
+EOS
+    printf 'session\ngallery\nshown 4\nsleep 200\nserve /tmp/zg 1500\nkey 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit\n' > $OUT/zg.txt
+    zimage || return
+    put $OUT/zg.txt /tests/zg.txt 644
+    ZENIX_FSUAE_SET="fast_memory=8192" run fsuae/a1200-020-fast.fs-uae 1500 z
+    get /tmp/zg.log > $OUT/z-zg.log
+    get /tmp/wd.log > $OUT/z-wd.log
+    e2fsck -fn $BD/zenix.hdf > $OUT/e2fsck-z.log 2>&1 && echo "PASS the host's e2fsck finds the root clean (z)" || { echo "FAIL e2fsck (z)"; pass=0; }
+}
+
+part_y() {
+    [ -n "$ZENIX_WASABI" ] || { echo "NOTE remote-test y skipped: it drives the desktop with the owner's client (ZENIX_WASABI)"; return; }
+    cat > $OUT/remote.sh <<'EOS'
+/sbin/wasabid 2> /tmp/wd.log &
+mkdir /tmp/zg
+ztgallery /tests/zy.txt > /tmp/zg.log 2>&1 &
+i=0; while [ ! -e /tmp/pc-done ] && [ $i -lt 1200 ]; do sleep 1; i=$((i+1)); done
+touch /tmp/zg/done
+sleep 5
+ifdown sl0
+sync
+EOS
+    printf 'flat 1\ngallery\nsleep 300\nserve /tmp/zg 1200\nquit\n' > $OUT/zy.txt
+    zimage || return
+    debugfs -w -R "rm /etc/svctab.d/zenith" $BD/zenix.hdf >/dev/null 2>&1     # the classic server
+    put $OUT/zy.txt /tests/zy.txt 644
+    ZENIX_FSUAE_SET="fast_memory=8192" run fsuae/a1200-020-fast.fs-uae 1200 y
+    get /tmp/zg.log > $OUT/y-zg.log
+    e2fsck -fn $BD/zenix.hdf > $OUT/e2fsck-y.log 2>&1 && echo "PASS the host's e2fsck finds the root clean (y)" || { echo "FAIL e2fsck (y)"; pass=0; }
+}
+
+part_t() {
+    [ -n "$ZENIX_WASABI" ] || { echo "NOTE remote-test t skipped: it needs the owner's client (ZENIX_WASABI)"; return; }
+    cat > $OUT/remote.sh <<'EOS'
+i=0; while [ ! -e /tmp/pc-done ] && [ $i -lt 30 ]; do /sbin/wasabid 2>> /tmp/wd.log; sleep 2; i=$((i+1)); done &
+i=0; while [ ! -e /tmp/pc-done ] && [ $i -lt 1200 ]; do sleep 1; i=$((i+1)); done
+sleep 3
+ifdown sl0
+sync
+EOS
+    image
+    run fsuae/a1200-020.fs-uae 1200 t
+    get /tmp/wd.log > $OUT/t-wd.log
+    e2fsck -fn $BD/zenix.hdf > $OUT/e2fsck-t.log 2>&1 && echo "PASS the host's e2fsck finds the root clean (t)" || { echo "FAIL e2fsck (t)"; pass=0; }
+}
+
+[ $# = 0 ] && set -- c s l b z y t
 for p in "$@"; do
-    case $p in c|s|l|b) "part_$p" ;; *) echo "remote-test: unknown part $p"; exit 2 ;; esac
+    case $p in c|s|l|b|z|y|t) "part_$p" ;; *) echo "remote-test: unknown part $p"; exit 2 ;; esac
 done
 exit $((1 - pass))
