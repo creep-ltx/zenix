@@ -211,6 +211,7 @@ void zt_part(int win, int part, int x, int y, int w, int h);       /* nine-part 
 int zt_textw(int font, const char *s, int n);
 void zt_text(int win, int font, int x, int y, unsigned fg, int bg, const char *s, int n);   /* bg -1: none */
 int zt_px(int units);                   /* units of the grid in pixels at the scale */
+int zt_cpu_fast(void);                  /* a 68040, 68060 or Emu68 (the kernel's ZINE_INFO): whole-window drags, smoothing */
 /* the theme's icon NAME (zt_iconname's) at 16 or 32 (logical) -> the shared image's id, 0 none; zt_iconpx(size) its
  * pixels a side at the scale (the 2x pictures at 2x) */
 int zt_icon(const char *name, int size);

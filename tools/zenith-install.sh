@@ -45,6 +45,14 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
             echo "rm /bin/zenith-files"; echo "write $b/zenith-files.zx /bin/zenith-files"
             echo "sif /bin/zenith-files mode 0100755"
         fi
+        if [ -f "$b/zenith-view.zx" ]; then       # D70 stage 10: the viewer and the picture decoders
+            echo "rm /bin/zenith-view"; echo "write $b/zenith-view.zx /bin/zenith-view"
+            echo "sif /bin/zenith-view mode 0100755"
+            echo "mkdir /lib/img"; echo "sif /lib/img mode 040755"
+            for f in jpeg png bmp ilbm gif; do
+                echo "rm /lib/img/$f"; echo "write $b/img-$f.zx /lib/img/$f"; echo "sif /lib/img/$f mode 0100755"
+            done
+        fi
         echo "mkdir /etc/dlogin.d"; echo "sif /etc/dlogin.d mode 040755"
         echo "sif /etc/dlogin.d uid 0"; echo "sif /etc/dlogin.d gid 0"
         echo "rm /etc/dlogin.d/zenith"; echo "write display/zenith/zenith.dlogin /etc/dlogin.d/zenith"

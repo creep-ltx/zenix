@@ -395,13 +395,6 @@ void theme_switch(const char *name)
 }
 
 /* ---- the drag: whole windows on a fast CPU, an outline on a slow one (docs/d70-zenith.md 22) ---- */
-static int cpu_fast(void)               /* a 68040, 68060 or Emu68 (the kernel's ZINE_INFO, as zdesk's bar asks) */
-{
-    u32 zi[8] = { 0 };
-    if (sys3(93, 0, (u32)zi, sizeof zi) < 0)
-        return 0;
-    return (zi[2] & 0x88) || (zi[0] >= 32 && (zi[7] & 1));
-}
 static void settings_read(void)         /* "drag auto|outline|whole" in ~/.config/zenith/settings, else /etc/zenith */
 {
     int mode = -1;
@@ -425,7 +418,7 @@ static void settings_read(void)         /* "drag auto|outline|whole" in ~/.confi
         }
         free(f);
     }
-    drag_mode = mode == 1 || ((mode < 0 || mode == 2) && !cpu_fast()) ? DRAG_OUTLINE : 0;
+    drag_mode = mode == 1 || ((mode < 0 || mode == 2) && !zt_cpu_fast()) ? DRAG_OUTLINE : 0;
 }
 
 /* ---- leaving ---- */

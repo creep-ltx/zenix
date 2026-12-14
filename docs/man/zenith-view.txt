@@ -1,0 +1,89 @@
+ZENITH-VIEW(1)		Zenix manual
+
+NAME
+    zenith-view - Zenith's picture viewer
+
+SYNOPSIS
+    zenith-view [-v] [-s] [-at X Y] [-size W H] [PICTURE | FOLDER]
+    zenith-view -K
+
+DESCRIPTION
+    A window showing a picture (PICTURE, or the first picture in FOLDER,
+    else in the current folder), for Zenith (zenith(1); the package
+    zenith). JPEG (baseline and progressive), PNG, BMP, IFF ILBM (also
+    HAM6, HAM8 and Extra Half-Brite) and GIF. The pictures of the folder
+    are its files whose names end in .jpg, .jpeg, .jpe, .jfif, .png,
+    .bmp, .dib, .gif, .iff, .ilbm, .lbm, .ham or .pic, in name order; a
+    file is read by its first bytes, not its name.
+
+    The picture is fitted into the window (made smaller, never larger),
+    or shown at any zoom from 3 % to 800 %. Larger than the window, it
+    is moved by dragging it with the mouse or by the arrow keys. Amiga
+    pictures are shown in square pixels (a hires picture's tall pixels,
+    an interlaced picture's wide ones corrected). A picture with
+    see-through pixels is shown over the window's backdrop.
+
+    At the bottom the status line: the picture's name, size, zoom and
+    place in the folder (or what went wrong), with buttons for the
+    previous and next picture, zoom out and in, fit, turning a quarter
+    right, and the info panel. The info panel (i) at the right says the
+    format, the mode (4:2:0, progressive, HAM6, hires ...), the size,
+    the file's size and date, the size it was decoded at and how long it
+    took. A double click on the picture shows it at 100 % there, a
+    second one fits it again. A file dropped on the window is opened.
+
+    The window's menus are in the panel: Picture, View, Turn and
+    Slideshow. A slideshow (s) shows the next picture every few seconds
+    (the setting slideshow) until s or Esc.
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS
+    ACTION a line), ~/.config/zenith-view/keys, written with the
+    built-in keys when missing. The built-in keys: Space or n the next
+    picture, Backspace or p the previous, Shift-Left and Shift-Right the
+    first and last; + (or =) and - zoom, 1 100 %, w or 0 fit; the arrows
+    (or h, j, k, l) move a picture larger than the window, and when it
+    fits Left and Right go to the previous and next; r turns a quarter
+    right, R a quarter left; i the info panel; f or Return full screen;
+    s the slideshow; ? or F1 or Help the keys; q, Ctrl-C or Ctrl-W ends;
+    Esc leaves full screen, stops a slideshow, else ends.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -s      start a slideshow
+    -at X Y  the window's frame wanted at X, Y
+    -size W H  the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+
+EXIT STATUS
+    0 closed; 1 no display server or no window; 2 a usage error.
+
+FILES
+    ~/.config/zenith-view/keys  the keys
+    ~/.config/zenith-view/settings  setting lines: slideshow SECONDS
+            (1-3600, default 5)
+    /lib/img/jpeg, png, bmp, ilbm, gif  the decoders, one program a
+            format: a picture's decoder is started for it and ends when
+            the picture is made (docs/d70-zenith.md 26)
+
+NOTES
+    The program keeps no copy of the picture: the decoder makes it the
+    size it is shown at (a JPEG decoded at 1/2, 1/4 or 1/8 when that is
+    enough, the rest by averaging) and it goes to the display server in
+    tiles as it decodes, so it appears while it comes. The server's room
+    for one program's pictures (4 MB) and the free memory set how large
+    a picture is kept: a larger one is kept smaller, and at 100 % and
+    more only the part on view is decoded at full size (moved, the next
+    part follows when the program is idle). A zoom or a new window size
+    shows the picture stretched at once and a sharper one follows. A
+    turn decodes the picture again. Pictures larger than 8192 x 8192,
+    12-bit, arithmetic-coded, lossless and hierarchical JPEGs, BMPs with
+    a JPEG or PNG inside are refused with a reason; a damaged file shows
+    what could be read and says so. A progressive JPEG keeps its
+    coefficients while it decodes: a large one is decoded smaller (at
+    most 6 MB for them). The mouse wheel is not read (Zenix has none
+    yet). On the classic desktop (a server without Zenith's pictures)
+    show(1) opens the picture instead. Not on a real card yet: every
+    time measured is an emulator's.
+
+SEE ALSO
+    zenith(1), zenith-files(1), show(1)

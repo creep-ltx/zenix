@@ -1758,3 +1758,221 @@ docs/claims.md. The viewer, the thumbnails and `show` read the stream through on
 | 7 | Deadlock? | The decoder only writes (no input), its errors on its standard error (the caller's); the reader reads until the end (a full pipe only waits). |
 | 8 | Which decoder? | The file's first bytes (`img_kind`), never its name: a renamed file opens. |
 | 9 | Shared across packages? | The decoders ship in the package desktop (with `show`, which reads JPEG, PNG and BMP through them); Zenith's programs are in the package zenith, which needs desktop: two packages, updated apart, so the format is frozen. |
+
+### 26.2 Speed first: a program's start
+
+Stage 9 measured 3.4 s of `zenith-files`' 5.8 s start in the kit's theme read and put it on loading the theme's six
+fonts. Measured again first (`make UDIAG=-DZT_PROFILE`, the kit's own counters; FS-UAE's A1200, a 68EC020 at 14 MHz,
+the E-clock: **an emulator's figures**):
+
+- **The fonts were not it.** With the session running, the theme's fonts are already in the server's table (the
+  session holds all six): asking for them costs 0.12 s. Stage 9's test started the program while the session was
+  still starting, and the two shared the CPU; a `sys_yield` took up to 0.6 s then.
+- **On a quiet system** the kit's theme read was 0.51 s: the theme file 0.18 s, the fonts 0.12 s, and finding all
+  52 parts (`DPY_IMAGE_FIND`, a request each) 0.17 s. A program draws a few of them: **each part is now found when it
+  is first drawn** (`partid` in display/zt/zt.c): the read is **0.33 s** (-35 %).
+- The rest of a window's start is the system's work for a new window: the session placing and focusing it, the
+  server drawing its frame and shadow and the panel's button (stage 6 measured a raise and focus at 2.6 s on this
+  machine). Not the program's, and not changed here.
+- Not done, weighed: a pre-built font cache in the package (the fonts are held by the session anyway); a cache of
+  the parsed theme (0.18 s; a file of its own to keep fresh for 0.1 s).
+
+### 26.3 The picture library (display/img/)
+
+- **One decoder set, shared with `show`:** `pic.c` (IFF ILBM with HAM6, HAM8, EHB and 24 planes; GIF) moved from
+  display/show/ to display/img/ (one copy: `show` links it from there and still uses its planes for a screen of its
+  own); beside it `png.c` (stage 1), the new `jpeg.c` and `bmp.c`, `imgrows.c` (PNG, ILBM and GIF given as rows, an
+  Amiga picture's size in square pixels: a lores pixel about as wide as a non-interlaced line is tall, hires half,
+  super-hires a quarter, interlaced lines half as tall), `imgscale.c` (the reducer) and `imgkind.c` (the format by the
+  first bytes). No system calls in any of them: the PC's test builds the same files.
+- **Each format a program** (26.1): `/lib/img/jpeg` 30 KB, `png` 26 KB, `bmp` 18 KB, `ilbm` and `gif` 20 KB on disk
+  (sizes in 26.9), in the package desktop. `show` reads JPEG, PNG and BMP through them (at most 1024 x 1024, as a
+  24-bit picture in its window; `PIC_ARGB`), `zenith-view` and `zenith-files` everything.
+- **JPEG** (`jpeg.c`, written from ITU-T T.81): baseline and extended sequential Huffman and progressive, 8-bit
+  samples, 1, 3 or 4 components (grey, YCbCr or RGB by JFIF and Adobe's marker and the components' names, Adobe CMYK
+  and YCCK), any sampling factors 1-4, restart markers, several sequential scans (a component a scan). The IDCT is the
+  even/odd split with Loeffler, Ligtenberg and Moschytz's 12 multiplies, its constants derived again here
+  (sqrt(2) cos(k pi / 16) sums, 13-bit fixed point; two passes, 16 x 16 multiplies: a 68020's fast ones); a column or
+  row with only its DC is one value. **Scaled decoding:** at 1/2, 1/4 and 1/8 the same transform at 4, 2 and 1 points
+  on the coefficients it needs (the samples halfway between the 8 the full one would give); chroma that is
+  subsampled is made at the luma's size by its own larger transform (a 4:2:0 picture at 1/2: luma 4 x 4, chroma 8 x 8)
+  so it needs no upsampling; else the chroma is repeated (box). **Progressive** keeps its coefficients until the end:
+  at 1/1 all 64 a block, at 1/2, 1/4, 1/8 only the 16, 4 or 1 the smaller transform uses, plus a bit a coefficient
+  (what the refining scans must know): 136, 40, 16 or 10 bytes a block, so a 1600 x 1200 4:2:0 photo (45,000
+  blocks) needs 6.1 MB at 1/1 and 0.45 MB at 1/8; the decoder says the smallest scale its 6 MB allow (`minshrink`). Entropy decoding: a 9-bit table for the codes, and an 11-bit
+  table of whole coefficients (code, run and value) and of EOB and ZRL, so most of a photo's coefficients cost one
+  look-up, the bits held in registers for a block. Built with `-fwrapv`: a damaged stream's huge coefficients wrap in
+  the sums (wrong pixels, defined behaviour). Refused with a reason: arithmetic coding, 12-bit, lossless,
+  hierarchical, DNL, larger than 8192 x 8192.
+- **BMP** (`bmp.c`, from Microsoft's documentation): 1, 4, 8, 16, 24, 32 bits, the OS/2 header, V4 and V5 headers
+  (an alpha mask), bit fields, RLE8 and RLE4, bottom-up and top-down; a 32-bit picture without an alpha mask is opaque.
+  Uncompressed rows are read straight from the file.
+- **The reducer** (`imgscale.c`): smaller by half or more, each pixel the average of the area it covers (8-bit
+  weights that add up to exactly 256 for every pixel made, so white stays white; the sums fit 16 bits: 16 x 16
+  multiplies); smaller by less than half both ways, the two nearest pixels each way weighed (nearly the area's average
+  there, a third of the work); larger, pixels repeated; premultiplied on the way; only the part asked for is computed
+  (a tile). The same size: premultiplied and reordered only.
+- **`-q`** (a reader on a slow CPU): a JPEG given at its scaled decode's own size when that is less than half as
+  large again as the size asked, the server stretching it (no averaging: a third of a fitted photo's time on the
+  68020); `zenith-view` uses it on a 68020 or 68030 unless its setting `smooth yes` says otherwise.
+
+### 26.4 `zenith-view` (display/zview/zview.c, /bin/zenith-view, docs/man/zenith-view.txt)
+
+- **One window drawn by the program in the theme's way** (as zenith-files): the picture's area on a dark backdrop
+  (the theme's text colour in a light theme, its field colour in a dark one, black in full screen), the status line
+  (the name, the size, the zoom, the place in the folder, a progress bar while decoding) with seven buttons drawn from
+  fills (previous, next, zoom out, zoom in, fit, turn, info: no glyph a font may lack), and the info panel at the right
+  (format, mode, size, square-pixel size, the file's size and date, the size decoded at, the time it took). The
+  picture's area is laid out from the window's size: at 640 x 256 the panel is left out below 110 units.
+- **No copy of the picture in the program.** The decoder makes the picture the size it is shown at; its rows go into
+  tiles of at most 512 x 64 pixels (`IMG_ARGB`, 128 KB) given to the server as each 64 rows come (a strip buffer of
+  64 rows), each drawn at once: the picture appears while it decodes. A tile is drawn with `O_RIMAGE` at 1:1 and with
+  `O_NINE` (no insets: a stretch, nearest pixel) at any other zoom: zooming shows the picture at once, the server's
+  work. When the program is idle for 0.4 s, a base that is clearly (5 %) not the best for the size shown is decoded
+  again at that size ("sharper"), once for a size.
+- **The room:** the server's room for one client's pictures (`dpycaps.imgmax`, 4 MB) and half the free fast RAM
+  less 1 MB, asked at each picture; the first decode is asked to fit the area and that room (`-m`). Shown larger
+  than the room can hold whole (a 1600 x 1200 photo at 100 % is 7.7 MB), the base takes what the view leaves and the part on
+  view is decoded at the shown size into the rest (**the detail**: `-z W H -c X Y W H`; the decoder leaves the
+  columns and rows outside the part undone and stops after its last row); moved past it, the next detail follows when
+  idle. A detail is asked for only when it covers the whole view; one the server refuses a tile of is given up and
+  the room found remembered. A tile the server refuses (no memory) decodes the picture again at half the size (at most 3 times).
+- **Zoom** in steps (3 % to 800 %; keys, the buttons, a double click for 100 % at the point and back), the point under
+  the view's centre kept; **pan** by dragging or the keys: the server moves what is on view (`O_COPY` inside the
+  picture's area) and only the strip that came into view is drawn; **turning** in 90-degree steps decodes again and
+  turns the rows as the tiles are made (no copy); **fit** follows the window (a resize, full screen, the info panel).
+- **Next and previous** in the folder (the names that end like a picture, in name order; the file's first bytes
+  decide); a drop of a file opens it; **full screen** asks the window manager for the whole screen and hides the
+  status line; a **slideshow** steps every `slideshow` seconds (the settings file) once a picture is decoded; Esc
+  leaves full screen, then the slideshow, then the program.
+- **Keys** from `~/.config/zenith-view/keys` (display/keys.h's format and parser, written when missing, `-K`), 20
+  actions; F1 shows them in a kit window. **Menus** in the panel: Picture, View, Turn, Slideshow.
+- **On the classic desktop** (no `DPYCAP_ALPHA`) it starts `show` with the picture and ends.
+- **Decoding never stops the window:** the loop waits on the display's port and the decoder's pipe together
+  (`sys_evwait`), reads what has come and goes on; the status line's progress is drawn twice a second at most.
+
+### 26.5 Thumbnails of every format in `zenith-files`
+
+The thumbnail helper of stage 9 (`zenith-files -T`, PNG only, its own copy of the PNG decoder and inflate) is gone:
+`zenith-files` starts the picture's decoder itself (`imgl_start`, fit to the thumbnail's size: a JPEG decoded at
+1/8, a large PNG averaged) and reads its stream a piece a pass of its loop (the window never waits; the loop wakes
+every 10 ms while a decoder runs), then writes the cache file as before (`ZTH1`, `~/.cache/zenith/thumbs/`). JPEG,
+PNG, BMP, IFF ILBM and GIF up to 24 MB get thumbnails; `zenith-files` is 8.6 KB smaller (its own PNG path left
+it). Pictures open in `zenith-view` (its `.app` file's `types`).
+
+### 26.6 640 x 256 and a palette
+
+The viewer lays out from its window: at 640 x 256 the picture's area is what the window leaves below the status line
+(the test's 630 x 186 window: 630 x 154), the info panel only from 110 units across; the buttons keep their size. On
+a server without Zenith's pictures (the chipset's, 16 pens) the viewer hands the picture to `show`, which dithers it
+into the pens (and now reads JPEG, PNG and BMP through the same decoders). The chipset build of Zenith (24.8b) will
+need the tiles dithered to the screen's palette by the server; nothing in the viewer assumes a deep screen beyond
+`DPYCAP_ALPHA`.
+
+### 26.7 Tests
+
+- `tools/img-host-test.sh` (PC, in check.sh's host list; needs PIL, numpy and libjpeg-turbo's `djpeg`/`cjpeg`): test
+  pictures made from numbers (tools/mkzvtest.py's scene: a sky, a sun, hills, a checker floor, fine lines, grain);
+  JPEG in 4:4:4, 4:2:2, 4:2:0, 4:4:0, 3:1, grey, progressive, optimised, quality 100, 1 x 1 and odd sizes, restart
+  markers (also progressive), one scan a component, RGB by Adobe's marker and by the components' names: **at full size
+  every one equals libjpeg-turbo's accurate integer decode with box upsampling (`djpeg -dct int -nosmooth`): 0 levels
+  off**; at 1/2, 1/4, 1/8 against the full decode's k x k averages (mean within 3 levels, 99 % within 32; the 3:1
+  file 5 and 48); a JPEG's parts (the decoder skipping what a tile does not need) exactly the whole's pixels; BMP in
+  every depth, RLE8, RLE4, 16-bit 5-5-5 and 5-6-5, 32-bit with an alpha mask, top-down, the OS/2 header, exactly (and
+  read the same by PIL); PNG exactly against PIL; mkpics.py's 102 ILBM and GIF cases exactly; the reducer against a
+  model of its arithmetic (box, linear, repeat), whole and in tiles, a 6000-wide picture, white staying white; damaged
+  files refused with their reasons; then damaged copies of each format decoded under AddressSanitizer and UBSan (3,000
+  a JPEG, BMP and PNG file, 300 a ILBM/GIF case).
+- `tools/zview-test.sh` (FS-UAE, in check.sh's list): the A1200 (68EC020, 8 MB; a pretend card of 640 x 480, then
+  640 x 256), pictures from tools/mkzvtest.py (a
+  rendered dusk over mountains and a lake, the test scene, mkpics.py's HAM6 and GIF, a BMP, a PNG with see-through
+  edges); ztgallery -s drives the session and the viewer by keys; tools/zview-check.py compares the pretend card with
+  the same decoders built on the PC: a PNG shown at 100 % (and again after the window was drawn again), the 1600 x 1200
+  photo fitted, 100 % (in the 640 x 256 run, the detail of the part on view decoded at full size: the 640 x 480 run
+  leaves an 8 MB machine too little room, and the viewer says the detail was given up), turned a quarter right (after the
+  sharper decode), a progressive JPEG and an IFF HAM6 fitted: every pixel the decoder's; next and previous through
+  the folder; every format by its own decoder; the tiles within the server's room; 640 x 256 (the photo fitted, the
+  info panel). Screenshots (`ZT_SHOTS`) in Daylight, Heritage and Undercity.
+
+### 26.8 Speed (FS-UAE's A1200, a 68EC020 at 14 MHz, cycle exact, 8 MB; **an emulator's figures**, far below Zenith's 68030 minimum; nothing measured on hardware)
+
+The decoders alone (`time /lib/img/NAME ... > /dev/null`, `UDIAG=-DZT_PROFILE` for the parts):
+
+| Picture | First built | After the work below |
+|---|---|---|
+| 1600 x 1200 JPEG (4:2:0, q 88) to 100 x 75 (1/8: a thumbnail) | 12.1 s | 11.6 s (of it Huffman of the whole file 9.6 s) |
+| the same fitted to 624 x 468 (1/2, then averaged) | 57.0 s | 47.0 s (blocks 19.4 s, colours 6.7 s, averaging 16 s) |
+| the same at 800 x 600 (1/2, no averaging: `-q`'s case) | 30.9 s | 30.8 s |
+| 240 x 160 PNG | 5.4 s | 5.4 s |
+| 160 x 120 GIF, 320 x 64 HAM6 IFF | 0.7 s, 1.9 s | |
+
+What changed, each measured: the averaging of a reduction under half by two taps each way and 16 x 16 multiplies
+(the box's 8 multiplies a source pixel and byte-wise clearing were 27 s of the first 57); the coefficient table
+(one look-up for 99.5 % of a photo's coefficients, counted on the PC), the bits in registers, 16 x 16 dequantising,
+pairs sharing chroma in the colour conversion, a JPEG part's columns and rows outside a tile left undone. What did
+not move the 68020's figure: the entropy loop is already short (about 25 instructions a coefficient); this
+emulated machine's fast RAM is slow to touch. The 68020 is not Zenith's minimum: a 68030 at 50 MHz is several times
+faster; real-hardware figures are the next step (26.11).
+
+In the viewer (zview-test, 420 x 300 window): the window open and the first picture shown 2.7 s; a 240 x 160 PNG
+7.7 s; the photo fitted at 357 x 268 (1/2, averaged) 30 s; a progressive 640 x 480 JPEG 33 s; the HAM6 IFF 1.8 s,
+the BMP 3.8 s, the GIF 1.9 s.
+
+### 26.9 Sizes and memory (68k, measured)
+
+- **zenith-view** 71,612 bytes on disk (the viewer 19 KB of code at -Os, imgload 3 KB; the rest libzt, keys.c, libdisplay,
+  libz); within 13's budget of 80 KB. Its memory besides the code: a strip of 64 rows of the base (a 437-wide base:
+  112 KB), a tile buffer (128 KB at most), the detail's strip while one decodes; the picture itself is in the
+  server (tiles, counted against the client's 4 MB).
+- **The decoders** (package desktop): jpeg 33,872, png 27,600, bmp 20,180, ilbm 21,612, gif 21,608 bytes (each with
+  the reducer, the stream writer and its part of libz; 16 KB of output buffer in BSS). A JPEG's work memory: its rows
+  of a row of blocks, or a progressive file's kept coefficients (26.3).
+- **zenith-files** 96,056 against 104,428 (-8,372: the PNG helper and its decoder gone, the stream reader in);
+  **show** 44,576 against 40,108 (+4,468: the stream reader and the 24-bit path); **zenith** 86,908 against 86,756
+  (+152: the CPU test moved into libzt).
+- **displayd and displayd-nortg byte for byte main's** (`cmp`); displayd-zenith unchanged (152,756).
+
+### 26.10 The review
+
+An independent reviewer read the library and the decoders (built crafted files and ran them under the sanitizers),
+then the clients. Found and fixed:
+- **in jpeg.c:** sampling factor 3 at a scaled size (no 3- or 6-point transform: read uninitialised values; now the
+  box); components named R, G, B without Adobe's marker decoded as YCbCr; Adobe YCCK not inverted before K; the
+  progressive memory estimate ignoring that chroma made at the luma's size enlarges every component's kept
+  coefficients (11 MB for an estimated 4.5); no limit on scans (each a full pass: a hang on a 68k: now 1,000); the
+  components of an interleaved scan taken in the frame's order, not the scan's;
+- **in bmp.c:** an RLE move could carry x past the row and, in a large file, wrap to a negative index (a wild write);
+  a height of INT_MIN negated;
+- **in imgscale.c:** the linear positions overflowed 32 bits past about 33 million (a 6000-wide picture);
+- **in imgdec.c and imgload.c:** `-q` could exceed 4096; the stream's header was checked for range but not against
+  what was asked, so a client allocating by its request could be overrun (now refused); a refused stream's decoder
+  was waited for without being stopped;
+- **in zenith-view:** a failed tile buffer allocation could overrun the strip (now the half-size retry); a failed
+  detail was asked for again on every pass (remembered now; a detail past 4096 not asked); the loop stayed on its
+  fast wake after the first zoom; a cut-short picture's missing rows showed the previous picture; base tiles
+  stretched past `O_NINE`'s 4096 were not drawn (the zoom is held below that now); a 64-bit divide;
+- **in zenith-files:** the loop woke every tick while a thumbnail decoded (it waits on the pipe now); a thumbnail's
+  buffer kept after the folder changed;
+- **in the tests:** every file built with `-fwrapv` (only jpeg.c is): the sanitizers could not see signed overflow
+  elsewhere; the crafted cases are in img-host-test now.
+Kept: a rotate or a sharper decode gives the old tiles back before the new decode (a failed decode shows its reason
+and no picture); a restart marker's number is not checked (the decoder resynchronises anyway).
+
+### 26.11 What is left
+
+- **Speed on the 68020:** a 1600 x 1200 photo still takes tens of seconds on FS-UAE's 14 MHz 68020 (26.8): the
+  Huffman decoding of the whole file (also at 1/8: thumbnails) and the IDCT dominate. Next: the entropy loop and the
+  IDCT's column pass in assembly (measured first on a real 68030, the minimum); chroma at 1/2 by the 4-point transform
+  and repeating instead of the 8-point one on a slow CPU; progressive JPEGs' coefficients decoded straight to the
+  scale. Nothing here has run on a real 68k: the figures are an emulator's.
+- **Real hardware:** none of this stage has run on a real card or the PiStorm.
+- **Not built:** the mouse wheel (Zenix has none), a checkerboard under see-through pictures, colour profiles and
+  EXIF orientation (a JPEG is shown as stored), animated GIFs (the first image), IFF PBM/ACBM/DEEP, show's own screen
+  for a decoder program's picture (24-bit: the window), full screen without the window's frame (the window manager
+  gives the whole screen to the window's inside only as far as its frame allows).
+- **The chipset build** (24.8b): the tiles dithered to a palette by the server; until then the classic desktop
+  hands pictures to `show`.
+- **The partner's verdict** on the viewer's look, from the screenshots.
+
+Stage 10: 2026-12-14, verified (FS-UAE: zview-test, the card's pixels against the same decoders on the PC; PC:
+img-host-test; emulator timings labelled; nothing on a real card or a real 68k).

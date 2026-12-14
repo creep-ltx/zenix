@@ -321,6 +321,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                            # D70 stage 6: the session, its place in dlogin's list, the launcher's programs
                            ("f", 0o755, "build:zenith.zx", "/bin/zenith"),
                            ("f", 0o755, "build:zenith-files.zx", "/bin/zenith-files"),
+                           # D70 stage 10: the picture viewer (its decoders are the package desktop's)
+                           ("f", 0o755, "build:zenith-view.zx", "/bin/zenith-view"),
                            ("d", 0o755, None, "/etc/dlogin.d"),
                            ("c", 0o644, "display/zenith/zenith.dlogin", "/etc/dlogin.d/zenith"),
                            ("d", 0o755, None, "/usr/share/zenith"),
