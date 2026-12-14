@@ -246,3 +246,10 @@ partner agreed (2026-12-14).
 
 The small tools (step 2) also get a Markdown viewer and a PDF viewer; both are required. A Markdown editor and a PDF
 editor come later. An office suite in the spirit of LibreOffice is a future wish, not scheduled.
+
+## 2026-12-14: The classic desktop (zdesk) retires after the chipset edition of Zenith (partner)
+
+zdesk stays for chipset machines until the chipset edition of Zenith works on an 030 with AGA. Until then it gets only
+fixes. What it learned on the chipset (planar drawing, the blitter, copper use, memory limits) is carried into the
+chipset edition of Zenith. When that edition covers what zdesk does, zdesk is removed. Whether OCS/ECS keep zdesk
+longer is decided then, from measurements.
