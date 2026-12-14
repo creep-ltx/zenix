@@ -241,3 +241,8 @@ partner agreed (2026-12-14).
 6. Native web browser.
 7. ZINE: AmigaOS programs in Zenith windows, the demo launcher.
 8. The rest: chipset (AGA) edition, audit, the "some day" ports.
+
+## 2026-12-14: Documents (partner)
+
+The small tools (step 2) also get a Markdown viewer and a PDF viewer; both are required. A Markdown editor and a PDF
+editor come later. An office suite in the spirit of LibreOffice is a future wish, not scheduled.
