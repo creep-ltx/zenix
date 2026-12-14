@@ -9,6 +9,8 @@
 #  - root refused (a text console is root's)
 #  - guest's password: the desktop (zdesk) as guest - a terminal's `id` says uid 1001; Log out: the greeter again
 #  - the Text console session: guest's shell on the console (`id` typed there), its exit: the greeter again
+#  - each user's last session (/var/lib/dlogin.last): the greeter after a login preselects that session; a name typed
+#    preselects that user's own
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-dlogin-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d /tmp/zenix-dlogin.XXXXXX)}; mkdir -p "$OUT"
@@ -68,6 +70,10 @@ px textsession 400,200,000; check "the Text console session: the console is text
 grep -q "dlogin: guest (uid 1001) logged in: Text console$" "$L" && grep -q "^dlt-ids uid=1001(guest).* / uid=1001(guest)" "$L"
 check "... guest's shell there (id: uid 1001)" $?
 px back2 155,75,EEE 20,100,344; check "... its exit: the greeter again" $?
+grep -q "^dlt-last guest Text console|$" "$L" && grep -q "^-rw------- .*dlogin.last" "$L"
+check "each user's last session: /var/lib/dlogin.last, root's, mode 600, the newest login first, one line a user" $?
+grep -q "dlogin: zed's last session preselected: More desk$" "$L"
+check "... a name typed preselects that user's last session" $?
 # D70 stage 6: /etc/dlogin.d's drop-ins (docs/frozen-interfaces.md): a good one added, the others said and skipped
 grep -q "dlogin: /etc/dlogin.d/bad.name: not read" "$L" && grep -q "dlogin: /etc/dlogin.d/b-bad: Gone: its program is missing" "$L" &&
     grep -q "dlogin: /etc/dlogin.d/b-bad: nonsense: not a session line" "$L" &&

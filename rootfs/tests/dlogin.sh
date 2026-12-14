@@ -41,7 +41,17 @@ sleep 3
 k 12 92 32 b2 17 97 14 94 44 c4
 sleep 15
 say back2
+# each user's last session (/var/lib/dlogin.last, D24 parity's item): another user's line, then the name typed
+echo "dlt-last $(tr '\n' '|' < /var/lib/dlogin.last)" > /dev/ttyS0
+printf 'zed More desk\nguest Text console\n' > /var/lib/dlogin.last
+k 45 c5
+sleep 1
+k 31 b1 12 92 22 a2 42 c2
+sleep 3
+k 45 c5
+sleep 1
 echo "dlt-ids $(cat /tmp/id1) / $(cat /tmp/id2)" > /dev/ttyS0
 dmesg | grep 'dlogin:' > /dev/ttyS0
+ls -l /var/lib/dlogin.last > /dev/ttyS0
 echo dlt-end > /dev/ttyS0
 exit 0

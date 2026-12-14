@@ -187,6 +187,90 @@ static void draw_field(int f)
     int e = x + (n + cur) * 8;
     dpy_fill(win, e, y, x + 26 * 8 + 2 - e, 8, bg);
 }
+
+/* ---- each user's last session (D24 parity's item, docs/frozen-interfaces.md): /var/lib/dlogin.last, root's, mode 600,
+ * "NAME LABEL" lines, the newest first, at most LAST_MAX. The greeter preselects the newest line's session, and a
+ * user's own once the name is typed; a line it cannot use is skipped ---- */
+#define LAST_FILE "/var/lib/dlogin.last"
+#define LAST_MAX 32
+static char *last_read(u32 *n)          /* the file (malloc'd, 0-terminated) or 0 */
+{
+    struct ustat st;
+    int fd = sys_open(LAST_FILE, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    char *b = 0;
+    if (sys_fstat(fd, &st) == 0 && (st.mode & 0170000) == 0100000 && st.uid == 0 && st.size < 4096 && (b = malloc(st.size + 1))) {
+        int r = sys_read(fd, b, st.size);
+        *n = r > 0 ? (u32)r : 0;
+        b[*n] = 0;
+    }
+    sys_close(fd);
+    return b;
+}
+/* the session of user (0: the newest line's) -> its index, or -1 */
+static int last_sess(const char *user)
+{
+    u32 n;
+    char *b = last_read(&n), *l = b;
+    int r = -1;
+    for (int k = 0; b && *l && k < LAST_MAX && r < 0; k++) {
+        char *e = strchr(l, '\n'), *sp;
+        if (e) *e = 0;
+        if ((sp = strchr(l, ' ')) && (!user || ((u32)(sp - l) == strlen(user) && !strncmp(l, user, (u32)(sp - l)))))
+            for (int i = 0; i < nsess; i++)
+                if (!strcmp(sessions[i].label, sp + 1))
+                    r = i;
+        if (!e) break;
+        l = e + 1;
+    }
+    free(b);
+    return r;
+}
+static void last_write(const char *user)    /* user's line first, the others after it (said in the log if it fails) */
+{
+    u32 n = 0, o = 0;
+    char *b = last_read(&n), *w = malloc(4200), *l = b;
+    if (!w) { free(b); return; }
+    o = (u32)snprintf(w, 64, "%s %s\n", user, sessions[sess].label);
+    for (int k = 1; b && *l && k < LAST_MAX; ) {
+        char *e = strchr(l, '\n');
+        u32 len = e ? (u32)(e - l) : (u32)strlen(l);
+        u32 ul = (u32)strlen(user);
+        if (len && !(len > ul && l[ul] == ' ' && !strncmp(l, user, ul)) && o + len + 1 < 4096) {
+            memcpy(w + o, l, len);
+            o += len;
+            w[o++] = '\n';
+            k++;
+        }
+        if (!e) break;
+        l = e + 1;
+    }
+    free(b);
+    sys_unlink(LAST_FILE ".new");
+    int fd = sys_open(LAST_FILE ".new", O_WRONLY | O_CREAT | O_EXCL);
+    if (fd >= 0) {
+        sys_chmod(LAST_FILE ".new", 0600);
+        int ok = sys_write(fd, w, o) == (int)o;
+        sys_close(fd);
+        if (!ok || sys_rename(LAST_FILE ".new", LAST_FILE) < 0) {
+            sys_unlink(LAST_FILE ".new");
+            fd = -1;
+        }
+    }
+    if (fd < 0)
+        dprintf(logfd, "dlogin: %s: %s\n", LAST_FILE, zwhy("cannot be written"));
+    free(w);
+}
+static void name_done(void)             /* the name typed: that user's last session preselected */
+{
+    int i = name[0] ? last_sess(name) : -1;
+    if (i >= 0 && i != sess) {
+        sess = i;
+        draw_field(F_SESS);
+        dprintf(logfd, "dlogin: %s's last session preselected: %s\n", name, sessions[sess].label);
+    }
+}
 static void draw_msg(void);
 static void draw_box(void)
 {
@@ -256,6 +340,11 @@ static int greeter_up(void)
         return win;
     dpy_call(DPY_WM_FOCUS, (u32)win, 0, 0, 0);
     field = name[0] ? F_PASS : F_NAME;
+    int ls = last_sess(0);              /* the newest login's session (D24 parity's item: the partner's Zenith) */
+    if (ls >= 0 && ls != sess) {
+        sess = ls;
+        dprintf(logfd, "dlogin: the last session preselected: %s\n", sessions[sess].label);
+    }
     draw_all();
     dpy_flush();
     if (!confirmed) {                   /* console 1's login screen is up: this boot works (as login, DESIGN D15) */
@@ -335,6 +424,7 @@ static void run_session(const struct pw *p)
 {
     msg[0] = 0;                         /* (session() may set it: shown on the greeter that comes back) */
     dprintf(logfd, "dlogin: %s (uid %u) logged in: %s\n", name, (unsigned)p->uid, sessions[sess].label);
+    last_write(name);
     session(p);
     dprintf(logfd, "dlogin: %s's session ended\n", name);
     name[0] = 0;
@@ -409,6 +499,8 @@ static void key(const struct dpyev *e)
         return;
     } else if (field == F_NAME) edit(name, sizeof name, e);
     else if (field == F_PASS) edit(pass, sizeof pass, e);
+    if (old == F_NAME && field != F_NAME)
+        name_done();
     if (old != field) draw_field(old);
     draw_field(field);
     dpy_flush();
@@ -421,6 +513,8 @@ static void click(const struct dpyev *e)
     if (e->y < by() + 34 || f > 2 || e->x < bx() + 94 || e->x > bx() + 96 + 26 * 8) return;
     int old = field;
     field = f;
+    if (old == F_NAME && f != F_NAME)
+        name_done();
     if (f == F_SESS) sess = (sess + (e->x < bx() + 96 + 13 * 8 ? nsess - 1 : 1)) % nsess;
     draw_field(old);
     draw_field(field);

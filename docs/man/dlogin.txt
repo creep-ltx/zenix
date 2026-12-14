@@ -65,6 +65,11 @@ FILES
                     root's plain files of at most 2 KB not writable
                     by others; each added or skipped line is said in
                     the log
+    /var/lib/dlogin.last  each user's last session ("NAME LABEL" lines,
+                    the newest login first, at most 32; root's, mode
+                    600): the login screen preselects the newest
+                    line's session, and a user's own once the name is
+                    typed (Tab, Return or a click leaves the field)
     /tmp/.dlogin-autologin  made at that autologin: while it exists there
                     is no other (on a RAM root, the demo floppy's, that
                     is once a boot; a disk root keeps /tmp, so there it is
