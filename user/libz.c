@@ -438,32 +438,38 @@ SVC_COLD static void svc_say(const char *a, const char *b, const char *c)
     m[k] = 0;
     svc_out(m);
 }
-/* one file's lines registered; a drop-in's checked first (D70 4.2) */
-SVC_COLD static void svc_file(const char *path, int dropin)
+/* a file read whole into buf (2 KB); a drop-in's checked first (D70 4.2): root's plain file, not writable by others,
+ * not longer -> its bytes, or -1 (said) */
+SVC_COLD static int svc_read(const char *path, int dropin, char *buf)
 {
-    static char buf[2048];
     int fd = sys_open(path, O_RDONLY), n = 0, r;
     if (fd < 0) {
         if (dropin) svc_say(path, "cannot be read", 0);
-        return;
+        return -1;
     }
     struct ustat st;
     if (dropin && (sys_fstat(fd, &st) < 0 || (st.mode & S_IFMT) != S_IFREG || st.uid || (st.mode & 022))) {
         sys_close(fd);
         svc_say(path, "not root's, or others may write it: not read", 0);
-        return;
+        return -1;
     }
-    while (n < (int)sizeof buf - 1 && (r = sys_read(fd, buf + n, sizeof buf - 1 - (u32)n)) > 0)
+    while (n < DROPIN_MAX - 1 && (r = sys_read(fd, buf + n, DROPIN_MAX - 1 - (u32)n)) > 0)
         n += r;
     char one;
-    int over = n == (int)sizeof buf - 1 && sys_read(fd, &one, 1) > 0;
+    int over = n == DROPIN_MAX - 1 && sys_read(fd, &one, 1) > 0;
     sys_close(fd);
     if (over) {                         /* a limit hit is said: a drop-in is not read, svctab's cut line dropped */
         svc_say(path, dropin ? "longer than 2 KB: not read" : "longer than 2 KB: the rest ignored", 0);
-        if (dropin) return;
+        if (dropin) return -1;
         while (n > 0 && buf[n - 1] != '\n') n--;
     }
     buf[n < 0 ? 0 : n] = 0;
+    return n;
+}
+/* one file's lines registered */
+SVC_COLD static void svc_lines(const char *path, char *buf, int dropin)
+{
+    struct ustat st;
     for (char *l = buf, *e; *l; l = e) {
         for (e = l; *e && *e != '\n'; e++)
             ;
@@ -492,6 +498,12 @@ SVC_COLD static void svc_file(const char *path, int dropin)
             svc_say(path, name, prog);
     }
 }
+static char svc_buf[DROPIN_MAX];        /* one file's text (svctab's, then each drop-in's in turn) */
+SVC_COLD static void svc_file(const char *path, int dropin)
+{
+    if (svc_read(path, dropin, svc_buf) >= 0)
+        svc_lines(path, svc_buf, dropin);
+}
 SVC_COLD static int svc_dname(const char *n)     /* a drop-in's name: 1-15 letters, digits, - and _ (run-parts' rule) */
 {
     int k = 0;
@@ -501,14 +513,15 @@ SVC_COLD static int svc_dname(const char *n)     /* a drop-in's name: 1-15 lette
             return 0;
     return k > 0;
 }
-SVC_COLD void svc_dropins(const char *who, void (*out)(const char *))
+SVC_COLD void dropin_walk(const char *dir, const char *who, void (*out)(const char *),
+                          void (*each)(const char *path, char *text))
 {
-    static const char dir[] = "/etc/svctab.d";
-    static char last[16], best[16], path[sizeof dir + 16];
+    static char last[16], best[16], path[48];
     struct ustat st;
     struct udirent d;
     svc_who = who;
     svc_out = out;
+    if (strlen(dir) + 17 > sizeof path) return;
     int fd = sys_open(dir, O_RDONLY);
     if (fd < 0) return;
     int ok = sys_fstat(fd, &st) == 0 && (st.mode & S_IFMT) == S_IFDIR && !st.uid && !(st.mode & 022);
@@ -544,10 +557,17 @@ SVC_COLD void svc_dropins(const char *who, void (*out)(const char *))
         strcpy(last, best);
         if (sys_lstat(path, &st) < 0 || (st.mode & S_IFMT) != S_IFREG)
             svc_say(path, "not a plain file: not read", 0);
-        else
-            svc_file(path, 1);
+        else if (svc_read(path, 1, svc_buf) >= 0)
+            each(path, svc_buf);
     }
 }
+SVC_COLD static void svc_each(const char *path, char *text) { svc_lines(path, text, 1); }
+SVC_COLD void svc_dropins(const char *who, void (*out)(const char *))
+{
+    dropin_walk("/etc/svctab.d", who, out, svc_each);
+}
+/* "WHO: A: B: C" through the walker's out (a drop-in reader's own messages in the same form) */
+SVC_COLD void dropin_say(const char *a, const char *b, const char *c) { svc_say(a, b, c); }
 
 SVC_COLD void svc_tables(const char *who, void (*out)(const char *))
 {

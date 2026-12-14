@@ -62,6 +62,13 @@ int svc_line(char *l, char **name, int *nice, char **prog);
 #define SVCD_MAX 8
 void svc_dropins(const char *who, void (*out)(const char *));
 void svc_tables(const char *who, void (*out)(const char *));
+/* a drop-in folder walked by svc_dropins' rules (dlogin's /etc/dlogin.d too, D70 stage 6): the folder root's and not
+ * writable by others; names of 1-15 letters, digits, - and _ in byte order, at most SVCD_MAX; each a root's plain file
+ * of at most 2 KB not writable by others, given whole (0-ended) to each; every skip said through out ("WHO: ...\n");
+ * dropin_say(A, B, C): "WHO: A: B: C" the same way (B, C may be 0), for each's own messages */
+#define DROPIN_MAX 2048
+void dropin_walk(const char *dir, const char *who, void (*out)(const char *), void (*each)(const char *path, char *text));
+void dropin_say(const char *a, const char *b, const char *c);
 
 /* the one-system helpers (docs/audit-2026-11-23-one-system.md section 3; user/zhelp.c, the C library's too) */
 void zopt(int argc, char **argv, const char *usage);   /* first in main: --help (the usage to the output, status 0),
