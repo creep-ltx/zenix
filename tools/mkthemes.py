@@ -665,6 +665,12 @@ def write(out, key, cfg):
             L.append('inset %s %d %d %d %d' % ((name,) + tuple(ins)))
         if outset:
             L.append('outset %s %d' % (name, outset))
+    # each part's size (1x, then 2x): the kit reads these instead of opening every picture (docs/d70-zenith.md 22)
+    L += ['', '# the parts\' sizes in pixels (1x, 2x): read instead of each picture\'s header']
+    for name, (pic, _, _) in sorted(t1.parts.items()):
+        p2 = t2.parts.get(name)
+        L.append('size %s %d %d' % (name, pic.w, pic.h) +
+                 (' %d %d' % (p2[0].w, p2[0].h) if p2 else ''))
     with open(os.path.join(d, 'theme'), 'w') as fh:
         fh.write('\n'.join(L) + '\n')
     return len(t1.parts)

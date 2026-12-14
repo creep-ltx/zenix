@@ -7,6 +7,13 @@
 typedef unsigned char u8;
 typedef unsigned short u16;
 
+#ifdef ZT_PROFILE                       /* (make UDIAG=-DZT_PROFILE: where a theme's publishing goes, E-clock ticks) */
+static u32 tprof[6];
+#define TP(k, x) do { u32 t0_ = sys_hrtime(); x; tprof[k] += sys_hrtime() - t0_; } while (0)
+#else
+#define TP(k, x) x
+#endif
+
 const char *const zt_partname[ZP_N] = {
     "frame-active", "frame-inactive", "shadow-active", "shadow-inactive",
     "gad-close-n", "gad-close-h", "gad-close-p", "gad-min-n", "gad-min-h", "gad-min-p", "gad-zoom-n", "gad-zoom-h",
@@ -98,22 +105,62 @@ int zt_settings_set(const char *theme)
 {
     char path[160], name[24];
     const char *h = getenv("HOME");
-    if (!h)
+    if (!h || strlen(h) > 120)
         return -ENOENT;
+    if (!*theme || strlen(theme) >= sizeof name || strchr(theme, '/') || strchr(theme, '\n'))
+        return -EINVAL;                 /* (the reader's own limit: a name of 1-23 bytes) */
     int q = zt_settings(name);
     snprintf(path, sizeof path, "%s/.config", h);
     sys_mkdir(path);
     snprintf(path, sizeof path, "%s/.config/zenith", h);
     sys_mkdir(path);
     snprintf(path, sizeof path, "%s/.config/zenith/settings", h);
-    char b[200];
-    int n = snprintf(b, sizeof b, "# Zenith's settings (docs/d70-zenith.md 21.3)\ntheme %s\nscale %s\n", theme,
-                     q == 4 ? "2" : q == 3 ? "1.5" : "1");
-    int fd = sys_open(path, O_WRONLY | O_CREAT | O_TRUNC);
-    if (fd < 0)
-        return fd;
-    int r = sys_write(fd, b, (u32)n);
-    sys_close(fd);
+    /* the user's file with its theme line changed; its other lines (drag, comments) kept */
+    u32 n0 = 0;
+    char *old = zslurp(path, 8192, &n0), *b;
+    if (!old && zerrno != ENOENT)
+        return -zerrno;                 /* (unreadable or too long: left as it is, never rewritten without its lines) */
+    if (!(b = malloc(n0 + 200))) {
+        free(old);
+        return -ENOMEM;
+    }
+    u32 n = 0;
+    int done = 0;
+    if (!old)
+        n = (u32)snprintf(b, 200, "# Zenith's settings (docs/man/zenith.txt)\nscale %s\n",
+                          q == 4 ? "2" : q == 3 ? "1.5" : "1");
+    for (char *l = old, *e; l && *l; l = e) {
+        e = strchr(l, '\n');
+        u32 len = e ? (u32)(e - l) : (u32)strlen(l);
+        e = e ? e + 1 : l + len;
+        const char *w = l;
+        while (*w == ' ' || *w == '\t') w++;
+        if (!strncmp(w, "theme", 5) && (w[5] == ' ' || w[5] == '\t')) {
+            if (!done)                  /* (the first theme line changed, later ones dropped: the reader takes the last) */
+                n += (u32)snprintf(b + n, 64, "theme %s\n", theme);
+            done = 1;
+        } else {
+            memcpy(b + n, l, len);
+            n += len;
+            b[n++] = '\n';
+        }
+    }
+    if (!done)
+        n += (u32)snprintf(b + n, 64, "theme %s\n", theme);
+    free(old);
+    char tmp[170];                      /* written beside it and renamed over it: never half a settings file */
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    int fd = sys_open(tmp, O_WRONLY | O_CREAT | O_TRUNC);
+    int r = fd < 0 ? fd : sys_write(fd, b, n);
+    if (fd >= 0)
+        sys_close(fd);
+    free(b);
+    if (r >= 0 && r != (int)n)
+        r = -ENOSPC;
+    if (r >= 0)
+        r = sys_rename(tmp, path);
+    if (r < 0)
+        sys_unlink(tmp);
     return r < 0 ? r : 0;
 }
 
@@ -192,9 +239,11 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
         t->x2 = (u8)isdir(path);
     }
     u8 ins[ZP_N][4], out[ZP_N];
+    u16 sz[ZP_N][4];                    /* "size NAME W H [W2 H2]": the parts' sizes without opening each picture */
     int group = 0;                      /* a group colour given (else the window's) */
     memset(ins, 0, sizeof ins);
     memset(out, 0, sizeof out);
+    memset(sz, 0, sizeof sz);
     for (char *l = f; l && *l;) {
         char *nl = strchr(l, '\n'), *w[18];
         if (nl)
@@ -263,6 +312,11 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
             for (int i = 0; i < 4; i++) ins[k][i] = (u8)atoi(w[2 + i]);
         else if (!strcmp(w[0], "outset") && c == 3 && (k = part_of(w[1])) >= 0)
             out[k] = (u8)atoi(w[2]);
+        else if (!strcmp(w[0], "size") && (c == 4 || c == 6) && (k = part_of(w[1])) >= 0)
+            for (int i = 0; i < c - 2; i++) {
+                int v = atoi(w[2 + i]);
+                sz[k][i] = (u16)(v >= 1 && v <= 2048 ? v : 0);
+            }
     }
     free(f);
     /* a hostile theme's numbers kept sane: the kit divides by some of them */
@@ -280,7 +334,13 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
         int x2 = t->x2 && i >= ZP_BUTTON;   /* (the frames, shadows and gadgets: 1x at every scale, as the frame's
                                          * numbers are: dpystyle2's gadget places reach 127 pixels) */
         snprintf(path, sizeof path, "%s/%s%s.png", t->dir, x2 ? "2x/" : "", zt_partname[i]);
-        if (png_size(path, &p->w, &p->h) < 0)
+        int ps = 0;
+        if (sz[i][x2 ? 2 : 0] && sz[i][x2 ? 3 : 1]) {     /* (the server checks every drawing against the picture) */
+            p->w = sz[i][x2 ? 2 : 0];
+            p->h = sz[i][x2 ? 3 : 1];
+        } else
+            TP(4, ps = png_size(path, &p->w, &p->h));
+        if (ps < 0)
             continue;
         int m = x2 ? 2 : 1;
         for (int k = 0; k < 4; k++)
@@ -298,23 +358,28 @@ int zt_theme_find(struct zt_theme *t)
         snprintf(nm, sizeof nm, "zt/%s", zt_partname[i]);
         int id = t->part[i].w ? dpy_image_find(nm) : -ENOENT;
         t->part[i].id = (unsigned short)(id > 0 ? id : 0);
+        if (id <= 0)                    /* (not published: drawn from the colours, its size line not trusted) */
+            t->part[i].w = t->part[i].h = 0;
         n += id > 0;
     }
     return n;
 }
 
 /* ---- the window manager's side ---- */
-static void *al(unsigned n) { return malloc(n); }
+static void *al(unsigned n) { void *r; TP(5, r = malloc(n)); return r; }
+static void rel(void *p) { TP(5, free(p)); }
 static unsigned mul8(unsigned a, unsigned b) { unsigned v = a * b + 128; return (v + (v >> 8)) >> 8; }
-/* a PNG decoded and uploaded as IMG_ARGB (premultiplied) -> its id, -errno; its size in *w, *h */
-int zt_png_upload(const char *path, int *w, int *h)
+/* a PNG decoded into premultiplied ARGB (malloc's: the caller frees it) -> 0, -errno; its size in *w, *h */
+static int png_argb(const char *path, unsigned **out, int *w, int *h)
 {
     u32 n;
-    u8 *f = (u8 *)zslurp(path, 1u << 20, &n);
+    u8 *f;
+    TP(0, f = (u8 *)zslurp(path, 1u << 20, &n));
     if (!f)
         return -zerrno;
     struct png pg;
-    const char *why = png_decode(f, n, &pg, al, free);
+    const char *why;
+    TP(1, why = png_decode(f, n, &pg, al, rel));
     free(f);
     if (why) {
         dprintf(2, "zenith: %s: %s\n", path, why);
@@ -326,11 +391,171 @@ int zt_png_upload(const char *path, int *w, int *h)
         unsigned a = s[3];
         px[k] = a << 24 | mul8(s[0], a) << 16 | mul8(s[1], a) << 8 | mul8(s[2], a);
     }
-    int id = dpy_image_argb(pg.w, pg.h, px);
+    *out = px;
     *w = pg.w;
     *h = pg.h;
-    free(pg.rgba);
-    return id;
+    return 0;
+}
+/* a PNG decoded and uploaded as IMG_ARGB (premultiplied) -> its id, -errno; its size in *w, *h */
+int zt_png_upload(const char *path, int *w, int *h)
+{
+    unsigned *px;
+    int r = png_argb(path, &px, w, h);
+    if (r < 0)
+        return r;
+    TP(2, r = dpy_image_argb(*w, *h, px));
+    free(px);
+    return r;
+}
+
+/* ---- the decoded parts kept between sessions (docs/d70-zenith.md 22): ~/.cache/zenith/NAME.1x (or .2x), the
+ * parts' premultiplied pixels as the publisher uploads them, so a theme's 52 pictures are one file read instead of
+ * 52 decodes (most of a theme switch on a 68020). Made again when the theme's file or folders changed (their inode,
+ * time, size: a package's update replaces them); a damaged or foreign file is made again. Not a format anything
+ * else reads ---- */
+#define ZTC_MAGIC 0x5A544331u           /* "ZTC1" */
+#define ZTC_PTR 255                     /* the pointer's record */
+struct ztc_head { u32 magic, stamp[7], n; };
+struct ztc_rec { u8 part, pad; u16 w, h, pad2; };      /* then w * h pixels */
+static char *ztc_buf;                   /* the cache file read (0: none valid) */
+static u32 ztc_len;
+static char *ztc_new;                   /* the one being made */
+static u32 ztc_newlen, ztc_newcap, ztc_newn;
+static int ztc_path(const struct zt_theme *t, char *path)
+{
+    const char *h = getenv("HOME");
+    if (!h || strlen(h) > 100)
+        return -1;
+    snprintf(path, 180, "%s/.cache/zenith/%s.%s", h, t->name, t->x2 ? "2x" : "1x");
+    return 0;
+}
+/* the theme's stamp: its theme file's and folders' inode, time and size (a package's update replaces them). A picture
+ * changed in place in a user's own theme is not seen: touch its theme file (docs/man/zenith.txt) */
+static void ztc_stamp(const struct zt_theme *t, u32 *st)
+{
+    char p[180];
+    struct ustat u;
+    memset(st, 0, 7 * 4);
+    snprintf(p, sizeof p, "%s/theme", t->dir);
+    if (sys_stat(p, &u) == 0) st[0] = u.ino, st[1] = u.mtime, st[2] = u.size;
+    if (sys_stat(t->dir, &u) == 0) st[3] = u.ino, st[4] = u.mtime;
+    snprintf(p, sizeof p, "%s/2x", t->dir);
+    if (t->x2 && sys_stat(p, &u) == 0) st[5] = u.ino, st[6] = u.mtime;
+}
+static u32 ztc_st[7];                   /* the theme's stamp when this publish began (a cache made now carries it) */
+static void ztc_open(const struct zt_theme *t)
+{
+    char path[180];
+    free(ztc_buf);
+    ztc_buf = 0;
+    ztc_stamp(t, ztc_st);
+    if (ztc_path(t, path) < 0 || !(ztc_buf = zslurp(path, 4u << 20, &ztc_len)))
+        return;
+    const struct ztc_head *hd = (const struct ztc_head *)ztc_buf;
+    int ok = ztc_len >= sizeof *hd && hd->magic == ZTC_MAGIC && !memcmp(hd->stamp, ztc_st, sizeof ztc_st) &&
+             hd->n <= ZP_N + 1;
+    u32 o = sizeof *hd;                 /* every record whole, and nothing after the last: a cut file is made again */
+    for (u32 i = 0; ok && i < hd->n; i++) {
+        const struct ztc_rec *r = (const struct ztc_rec *)(ztc_buf + o);
+        ok = ztc_len - o >= sizeof *r && r->w && r->h && r->w <= 2048 && r->h <= 2048 &&
+             (u32)r->w * r->h * 4 <= ztc_len - o - sizeof *r;
+        if (ok)
+            o += sizeof *r + (u32)r->w * r->h * 4;
+    }
+    if (!ok || o != ztc_len) {
+        free(ztc_buf);                  /* stale, cut, or not ours: made again at this publish */
+        ztc_buf = 0;
+    }
+}
+/* part k's pixels in the cache -> them, its size in *w, *h; 0 none */
+static const unsigned *ztc_find(int k, int *w, int *h)
+{
+    if (!ztc_buf)
+        return 0;
+    const struct ztc_head *hd = (const struct ztc_head *)ztc_buf;
+    u32 o = sizeof *hd;
+    for (u32 i = 0; i < hd->n; i++) {
+        if (ztc_len - o < sizeof(struct ztc_rec))
+            return 0;
+        const struct ztc_rec *r = (const struct ztc_rec *)(ztc_buf + o);
+        u32 bytes = (u32)r->w * r->h * 4;
+        if (!r->w || !r->h || r->w > 2048 || r->h > 2048 || bytes > ztc_len - o - sizeof *r)
+            return 0;                   /* (damaged: the pictures decoded instead) */
+        if (r->part == k) {
+            *w = r->w;
+            *h = r->h;
+            return (const unsigned *)(ztc_buf + o + sizeof *r);
+        }
+        o += sizeof *r + bytes;
+    }
+    return 0;
+}
+static void ztc_add(int k, const unsigned *px, int w, int h)
+{
+    u32 need = sizeof(struct ztc_rec) + (u32)w * (u32)h * 4;
+    if (!ztc_new)
+        return;
+    if (ztc_newlen + need > ztc_newcap) {
+        u32 cap = (ztc_newlen + need) * 2;
+        char *b = realloc(ztc_new, cap);
+        if (!b) {
+            free(ztc_new);
+            ztc_new = 0;
+            return;
+        }
+        ztc_new = b;
+        ztc_newcap = cap;
+    }
+    struct ztc_rec r = { (u8)k, 0, (u16)w, (u16)h, 0 };
+    memcpy(ztc_new + ztc_newlen, &r, sizeof r);
+    memcpy(ztc_new + ztc_newlen + sizeof r, px, (u32)w * (u32)h * 4);
+    ztc_newlen += need;
+    ztc_newn++;
+}
+static void ztc_write(const struct zt_theme *t)
+{
+    char path[180];
+    if (!ztc_new || ztc_path(t, path) < 0) {
+        free(ztc_new);
+        ztc_new = 0;
+        return;
+    }
+    struct ztc_head *hd = (struct ztc_head *)ztc_new;
+    hd->magic = ZTC_MAGIC;
+    memcpy(hd->stamp, ztc_st, sizeof ztc_st);  /* (the stamp from before the decodes: a change during them is seen) */
+    hd->n = ztc_newn;
+    char d[180];
+    snprintf(d, sizeof d, "%s/.cache", getenv("HOME"));
+    sys_mkdir(d);
+    snprintf(d, sizeof d, "%s/.cache/zenith", getenv("HOME"));
+    sys_mkdir(d);
+    char tmp[190];                      /* written beside it and renamed over it: never half a cache */
+    snprintf(tmp, sizeof tmp, "%s.new", path);
+    int fd = sys_open(tmp, O_WRONLY | O_CREAT | O_TRUNC);
+    int r = fd < 0 ? fd : sys_write(fd, ztc_new, ztc_newlen);
+    if (fd >= 0)
+        sys_close(fd);
+    if (r != (int)ztc_newlen || sys_rename(tmp, path) < 0)
+        sys_unlink(tmp);                /* (a full disk: no cache; the next start decodes again) */
+    free(ztc_new);
+    ztc_new = 0;
+}
+/* part k of the theme (its file at path) uploaded: from the cache, or decoded (and added to the cache being made) */
+static int part_upload(int k, const char *path, int *w, int *h)
+{
+    const unsigned *c = ztc_find(k, w, h);
+    int r;
+    if (c) {
+        TP(2, r = dpy_image_argb(*w, *h, c));
+        return r;
+    }
+    unsigned *px;
+    if ((r = png_argb(path, &px, w, h)) < 0)
+        return r;
+    TP(2, r = dpy_image_argb(*w, *h, px));
+    ztc_add(k, px, *w, *h);
+    free(px);
+    return r;
 }
 static u16 pub[ZP_N + 1];
 int zt_wmfont;                          /* the title font this program holds as the window manager */               /* the images this program named last (freed after the next theme's) */
@@ -348,16 +573,26 @@ int zt_theme_publish(struct zt_theme *t)
         dprintf(2, "zenith: theme %s: its frame's numbers are out of range\n", t->name);
         return -EINVAL;
     }
+    ztc_open(t);
+    ztc_new = ztc_buf ? 0 : malloc(ztc_newcap = 64u << 10);  /* (no valid cache: one is made from the decodes) */
+    ztc_newlen = sizeof(struct ztc_head);
+    ztc_newn = 0;
     for (int i = 0; i < ZP_N; i++) {
         int w, h;
         snprintf(path, sizeof path, "%s/%s%s.png", t->dir, t->x2 && i >= ZP_BUTTON ? "2x/" : "", zt_partname[i]);
         if (!t->part[i].w)
             continue;
-        int id = zt_png_upload(path, &w, &h);
-        if (id <= 0)
+        int id = part_upload(i, path, &w, &h);
+        if (id <= 0) {
+            t->part[i].w = t->part[i].h = 0;    /* (missing or broken: the colours; a size line not trusted) */
             continue;
+        }
+        t->part[i].w = (unsigned short)w;       /* (the picture's own size wins over the theme file's line) */
+        t->part[i].h = (unsigned short)h;
         snprintf(nm, sizeof nm, "zt/%s", zt_partname[i]);
-        if (dpy_image_name(id, nm) < 0) {
+        int nr;
+        TP(3, nr = dpy_image_name(id, nm));
+        if (nr < 0) {
             dpy_image_free(id);
             continue;
         }
@@ -435,6 +670,9 @@ int zt_theme_publish(struct zt_theme *t)
         }
         if (f > 0 && f != tfont && !zt_font_held(f))
             dpy_fontfree(f);
+        free(ztc_new);
+        free(ztc_buf);
+        ztc_new = ztc_buf = 0;
         return r;
     }
     if (tfont > 0 && tfont != f && !zt_font_held(tfont))
@@ -444,7 +682,11 @@ int zt_theme_publish(struct zt_theme *t)
     /* the pointer */
     int w, h;
     snprintf(path, sizeof path, "%s/%spointer.png", t->dir, t->x2 ? "2x/" : "");
-    int pid = zt_png_upload(path, &w, &h);
+    int pid = part_upload(ZTC_PTR, path, &w, &h);
+    if (ztc_new)
+        ztc_write(t);
+    free(ztc_buf);
+    ztc_buf = 0;
     if (pid > 0) {
         int hx = t->hotx * m, hy = t->hoty * m;
         dpy_pointer2(pid, hx < w ? hx : 0, hy < h ? hy : 0);
@@ -454,5 +696,9 @@ int zt_theme_publish(struct zt_theme *t)
         if (pub[i] && pub[i] != now[i])
             dpy_image_free(pub[i]);
     memcpy(pub, now, sizeof pub);
+#ifdef ZT_PROFILE
+    dprintf(1, "zt: publish prof read %u decode %u (memory %u) upload %u name %u sizes %u\n", tprof[0], tprof[1], tprof[5], tprof[2], tprof[3], tprof[4]);
+    memset(tprof, 0, sizeof tprof);
+#endif
     return r;
 }

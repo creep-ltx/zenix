@@ -498,6 +498,7 @@ static void drv_palette(void);
 #endif
 #ifdef ZENITH
 static int pal_quiet;                   /* set_palette's caller draws every window again itself (screen_resized) */
+static u32 restyle_at;                  /* D70 stage 6: a DPY_WM_STYLE's redraw, due at this tick (0 none) */
 #endif
 static void set_palette(void)
 {
@@ -2554,6 +2555,7 @@ static int req(struct umsg *m)
         if (!a[0] && !st2on)
             return 0;
         theme_event();                  /* (before the windows' exposes) */
+        restyle_at = 0;                 /* (all is drawn again below) */
         font_gamma(a[0] ? st.gamma : 0);
         if (a[0] && !st2on)
             drag_was = style.drag;
@@ -2629,8 +2631,10 @@ static int req(struct umsg *m)
         }
 #ifdef ZT_PROFILE                       /* (make UDIAG=-DZT_PROFILE: where a Zenith change's time goes, E-clock ticks) */
         if (a[1] & 1) {
-            dprintf(1, "displayd: prof show %u ovl %u paint %u frame %u requests %u\n", prof[0], prof[1], prof[2],
-                    prof[3], prof[4]);
+            extern unsigned dp_nvisit, dp_nover;
+            dprintf(1, "displayd: prof show %u ovl %u paint %u frame %u requests %u blends %u of %u\n", prof[0],
+                    prof[1], prof[2], prof[3], prof[4], dp_nover, dp_nvisit);
+            dp_nvisit = dp_nover = 0;
             memset(prof, 0, sizeof prof);
         }
 #endif
@@ -2786,6 +2790,21 @@ static int req(struct umsg *m)
         st.size = sizeof st;
         if (st.title > st.top || st.left > 64 || st.right > 64 || st.top > 64 || st.bottom > 64 || st.shadow > 8)
             return -EINVAL;
+#ifdef ZENITH
+        if (st2on && rtg && DEEP_BM(&scr)) {
+            /* D70 stage 6: the frames are DPY_WM_STYLE2's, so this changes the classic pens' colours only; drawing
+             * every window again waits for the DPY_WM_STYLE2 a theme's publisher sends next (which draws them all),
+             * half a second to a second later (docs/d70-zenith.md 22: a theme switch drew everything three times) */
+            style = st;
+            deep_pens(style.palette, ptrcol);   /* (set_palette's deep part, without its push of the whole screen) */
+            cw(&copl[0][cop_col + 1], style.palette[0] & 0xFFF);
+            cw_flush();
+            fb_pens(&card, style.palette, 16, ptrcol);
+            fb_strip(&card);
+            restyle_at = (sys_ticks() + 50) | 1;
+            return 0;
+        }
+#endif
         win_style(&st);
         set_palette();
         return 0;
@@ -2913,6 +2932,13 @@ int main(int argc, char **argv)
         }
 #ifndef NO_SCREEN
         scr_owe_due();
+#endif
+#ifdef ZENITH
+        if (restyle_at && (int)(sys_ticks() - restyle_at) >= 0 && !dragging) {
+            restyle_at = 0;             /* no DPY_WM_STYLE2 came: the classic pens' new colours drawn everywhere */
+            if (grabbed)
+                win_screen();
+        }
 #endif
         /* a whole drag (D38 6.3): one move a pass, to where the mouse is by then; what changed shown at once, timed
          * to the beam - unless a program still has to draw a part the move uncovered (then the next pass) */

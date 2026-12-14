@@ -4,8 +4,10 @@
  * pictures, sends the frames, places, raises and focuses windows, drags them by their titles, and draws a desktop
  * from the theme's wallpaper setting. Not a command of the system: the test copies it onto its image.
  *
- *   ztgallery [-fb WxHxB] [SCRIPT]
+ *   ztgallery [-fb WxHxB] [-s] [SCRIPT]
  *
+ * -s: a client of Zenith's session (D70 stage 6, tools/zsession-test.sh) instead of the window manager: the script's
+ * "session" starts /bin/zenith -v, which then manages the gallery's windows.
  * -fb: a pretend graphics card, as dpytest -fb. SCRIPT: one command a line, run in turn between the event passes
  * ('#' comments); each answers "ztgallery: ..." on its standard output:
  *   theme NAME           the theme from now on (written into the settings, named, every window drawn again)
@@ -13,7 +15,13 @@
  *   flat 0|1             the desktop plain (its colour) or the wallpaper
  *   moveto X Y           the pointer to X, Y (CON_INPUT, acceleration off)
  *   left 0|1             the left button down or up there
- *   key CODE [SHIFT]     a raw key pressed and let go
+ *   key CODE [QUAL]      a raw key pressed and let go (QUAL: a qualifier's raw code held around it, 0x60 Shift,
+ *                        0x66 the left Amiga key; any other word: Shift)
+ *   right 0|1            the right button down or up
+ *   sleep TICKS          events for TICKS hundredths of a second
+ *   shown N              until N of its windows are shown (a session placed them; at most 60 s)
+ *   arm | await          a theme switch is coming | until it has come (DPYS_THEME; at most 120 s)
+ *   session              (-s) /bin/zenith -v started; the commands go on when its theme has come (DPYS_THEME)
  *   place TITLE X Y      a window's frame to X, Y; raise TITLE; focus TITLE
  *   info                 every window's place: "ztgallery: win TITLE frame X Y inside X Y W H active A"
  *   where                the check scene's button: "ztgallery: button X Y W H" (on the screen)
@@ -67,12 +75,30 @@ static int fb_make(const char *spec)
 }
 
 /* ---- the desktop: the theme's wallpaper (a gradient, a tile) or its colour ---- */
-static int desk = -1, flat_desk, tile_id, tile_w, tile_h;
+static int desk = -1, flat_desk, tile_id, tile_w, tile_h, grad_id;
 static void desk_tile(void)
 {
     if (tile_id > 0)
         dpy_image_free(tile_id);
-    tile_id = 0;
+    if (grad_id > 0)
+        dpy_image_free(grad_id);
+    tile_id = grad_id = 0;
+    if (zt_th.wallkind == 1) {          /* the gradient as zenith draws it (desk.c): a picture one pixel wide, stretched */
+        int H = dpy_h;
+        unsigned *g = malloc((unsigned)H * 4), a = zt_th.wall[0], b = zt_th.wall[1];
+        for (int y = 0; g && y < H; y++) {
+            unsigned c = 0xFF000000u;
+            for (int k = 0; k < 24; k += 8) {
+                int ca = (int)(a >> k & 255), cb = (int)(b >> k & 255);
+                c |= (unsigned)((ca * (H - 1 - y) + cb * y + (H - 1) / 2) / (H - 1)) << k;
+            }
+            g[y] = c;
+        }
+        grad_id = g ? dpy_image_argb(1, H, g) : 0;
+        free(g);
+        if (grad_id < 0)
+            grad_id = 0;
+    }
     if (zt_th.wallkind != 2)
         return;
     char path[180];
@@ -92,7 +118,11 @@ static void desk_draw(int x0, int y0, int x1, int y1)  /* the part x0..x1, y0..y
         return;
     if (flat_desk || !zt_th.wallkind || (zt_th.wallkind == 2 && tile_id <= 0))
         zt_fill(desk, x0, y0, x1 - x0, y1 - y0, zt_th.col[ZC_DESKTOP]);
-    else if (zt_th.wallkind == 1) {     /* a line a colour, each gun from the top's to the bottom's */
+    else if (zt_th.wallkind == 1 && grad_id) {
+        dpy_clip(desk, x0, y0, x1 - x0, y1 - y0);
+        dpy_nine(desk, grad_id, 0, 0, 0, 0, 0, 0, dpy_w, H, 255);
+        dpy_clip(desk, 0, 0, 0, 0);
+    } else if (zt_th.wallkind == 1) {   /* a line a colour, each gun from the top's to the bottom's */
         unsigned a = zt_th.wall[0], b = zt_th.wall[1];
         for (int y = y0; y < y1; y++) {
             unsigned c = 0;
@@ -137,7 +167,8 @@ static void focus(int id)
     dpy_call(DPY_WM_FOCUS, (unsigned)id, 0, 0, 0);
     wfocus = id;
 }
-static int place_x = 24, place_y = 24;
+static int place_x = 24, place_y = 24, smode, themed;
+static unsigned arm_t;
 /* a window of this program's own: the server shows it without asking the manager (EV_WM_NEW is for other
  * programs' windows), so it is placed, listed and focused here */
 static struct zt_win *manage(struct zt_win *z)
@@ -146,6 +177,10 @@ static struct zt_win *manage(struct zt_win *z)
         return z;
     mw[nmw].id = z->id;
     snprintf(mw[nmw].title, DPY_TITLE, "%s", z->title);
+    if (smode) {                        /* (the session places it) */
+        nmw++;
+        return z;
+    }
     mw[nmw].x = place_x;
     mw[nmw].y = place_y;
     dpy_call(DPY_WM_PLACE, (unsigned)z->id, (unsigned)(place_x << 16 | place_y), (unsigned)(z->w << 16 | z->h), 0);
@@ -219,6 +254,7 @@ static struct zt_w *rd[3];
 static const char *const tnames[3] = { "daylight", "heritage", "undercity" };
 static void theme_hook(void)
 {
+    themed = 1;
     desk_tile();                        /* (drawn at the exposes that follow DPYS_THEME) */
     for (int i = 0; i < 3; i++)         /* the Settings window's choice follows the theme in use */
         if (rd[i] && !strcmp(zt_th.name, tnames[i]))
@@ -355,9 +391,10 @@ static void winfo(void)
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < nmw; i++) {
             struct dpyinfo in;
-            if (dpy_info(mw[i].id, &in) == 0 && (mw[i].id == wfocus) == k)
+            if (dpy_info(mw[i].id, &in) == 0 && (smode ? (in.state & WST_FOCUS) != 0 : mw[i].id == wfocus) == k &&
+                (in.state & WST_SHOWN))
                 say("ztgallery: win \"%s\" frame %d %d inside %d %d %d %d active %d\n", in.title, in.x, in.y, in.ix,
-                    in.iy, in.w, in.h, mw[i].id == wfocus);
+                    in.iy, in.w, in.h, k);
         }
     for (int i = 0; i < 2; i++) {
         struct zt_w *b = cbtn[i];
@@ -489,8 +526,46 @@ static void command(char *line)
     else if (!strcmp(w[0], "flat") && n >= 2) { flat_desk = atoi(w[1]); desk_all(); settle(); }
     else if (!strcmp(w[0], "moveto") && n >= 3) { moveto(atoi(w[1]), atoi(w[2])); settle(); }
     else if (!strcmp(w[0], "left") && n >= 2) { btn = atoi(w[1]) ? 1 : 0; mouse_raw(0, 0, btn); settle(); }
-    else if (!strcmp(w[0], "key") && n >= 2) {
-        u8 k[4] = { 0x60, (u8)strtol(w[1], 0, 0), (u8)(strtol(w[1], 0, 0) | 0x80), 0xE0 };
+    else if (!strcmp(w[0], "sleep") && n >= 2) {    /* TICKS of events (a slow emulated machine's session) */
+        u32 t0 = sys_ticks();
+        while (sys_ticks() - t0 < (u32)atoi(w[1]))
+            zt_step(5);
+    } else if (!strcmp(w[0], "shown") && n >= 2) {  /* until N of this program's windows are shown (at most 60 s) */
+        int k = 0;
+        for (u32 t0 = sys_ticks(); sys_ticks() - t0 < 6000; zt_step(5)) {
+            k = 0;
+            for (int i = 0; i < nmw; i++) {
+                struct dpyinfo in;
+                k += dpy_info(mw[i].id, &in) == 0 && (in.state & WST_SHOWN);
+            }
+            if (k >= atoi(w[1]))
+                break;
+        }
+        settle();
+        say("ztgallery: shown %d\n", k);
+    } else if (!strcmp(w[0], "arm")) {   /* a theme switch is coming: "await" waits for it */
+        themed = 0;
+        arm_t = sys_hrtime();
+    } else if (!strcmp(w[0], "await")) {
+        for (u32 t0 = sys_ticks(); !themed && sys_ticks() - t0 < 12000; )
+            zt_step(5);
+        settle();
+        u32 st[6];
+        dpy_call(DPY_STAT, (unsigned)st, 0, 0, 0);     /* (a round trip: the server has drawn all) */
+        say("ztgallery: await %s %s in %u ms (an emulator's figure)\n", themed ? "themed" : "no theme came", zt_th.name,
+            us_of(sys_hrtime() - arm_t) / 1000u);
+    } else if (!strcmp(w[0], "right") && n >= 2) { btn = atoi(w[1]) ? 2 : 0; mouse_raw(0, 0, btn); settle(); }
+    else if (!strcmp(w[0], "session") && smode) {
+        char *av[] = { "/bin/zenith", "-v", 0 };
+        int pid = sys_spawn("/bin/zenith", av, 0);
+        themed = 0;
+        for (int t = 0; pid > 0 && !themed && t < 400; t++)
+            zt_step(5);
+        settle();
+        say("ztgallery: session %d %s\n", pid, themed ? "themed" : "no theme came");
+    } else if (!strcmp(w[0], "key") && n >= 2) {
+        u8 q = n >= 3 && strtol(w[2], 0, 0) ? (u8)strtol(w[2], 0, 0) : 0x60;
+        u8 k[4] = { q, (u8)strtol(w[1], 0, 0), (u8)(strtol(w[1], 0, 0) | 0x80), (u8)(q | 0x80) };
         if (n >= 3) sys_coninput(0, CONI_RAW, k, 4);
         else sys_coninput(0, CONI_RAW, k + 1, 2);
         settle();
@@ -535,7 +610,7 @@ static void command(char *line)
     else say("ztgallery: what is %s?\n", w[0]);
 }
 
-static const char USAGE[] = "usage: ztgallery [-fb WxHxB] [SCRIPT]\n";
+static const char USAGE[] = "usage: ztgallery [-fb WxHxB] [-s] [SCRIPT]\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -544,6 +619,10 @@ int main(int argc, char **argv)
         if (fb_make(argv[a + 1]) < 0)
             return 2;
         a += 2;
+    }
+    if (a < argc && !strcmp(argv[a], "-s")) {
+        smode = 1;
+        a++;
     }
     if (a < argc - 1)
         zusage(USAGE);
@@ -555,17 +634,19 @@ int main(int argc, char **argv)
     say("ztgallery: open %d screen %dx%d caps %u\n", r, dpy_w, dpy_h, zt_caps.flags);
     if (r < 0)
         return 1;
-    if (dpy_call(DPY_WM_HELLO, 0, 0, 0, 0) < 0) {
-        say("ztgallery: another window manager runs\n");
-        return 1;
-    }
-    zt_event_hook = wm_event;
     zt_theme_hook = theme_hook;
-    zt_lost_hook = desk_all;
-    desk = dpy_window(WK_DESKTOP, "desktop", 0, 0, dpy_w, dpy_h, 0);
+    if (!smode) {
+        if (dpy_call(DPY_WM_HELLO, 0, 0, 0, 0) < 0) {
+            say("ztgallery: another window manager runs\n");
+            return 1;
+        }
+        zt_event_hook = wm_event;
+        zt_lost_hook = desk_all;
+        desk = dpy_window(WK_DESKTOP, "desktop", 0, 0, dpy_w, dpy_h, 0);
+    }
     char cur[24];
     zt_settings(cur);
-    if (!script)
+    if (!script && !smode)
         theme_set(cur);
     settle();
     if (!script)

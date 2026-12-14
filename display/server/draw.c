@@ -563,7 +563,14 @@ static void dirty_add(const struct rect *r)
     for (int i = 0; i < ndirty; i++) {
         struct rect u = dirty[i], k;
         unite(&u, r);
+#ifdef ZENITH
+        /* D70 stage 6: the box's area beyond the two (a rectangle that continues another exactly joins it: nothing
+         * pushed that did not change; a deep screen's push and its blends cost by the pixel) */
         u32 g = area(&u) - area(&dirty[i]);
+        g = g > area(r) ? g - area(r) : 0;
+#else
+        u32 g = area(&u) - area(&dirty[i]);
+#endif
         if (r_and(&k, &dirty[i], r))
             g = 0;
         if (g < grow) { grow = g; best = i; }

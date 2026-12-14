@@ -201,6 +201,14 @@ void dp_image(const struct dpmap *s, int sx, int sy, const struct dpmap *d, cons
     }
 }
 
+#define MEMO 64
+static dpx memo_s[MEMO], memo_d[MEMO], memo_r[MEMO];  /* stretch's columns: the last picture, background, result */
+#ifdef ZT_PROFILE
+unsigned dp_nvisit, dp_nover;           /* (the profile: blended pixels visited, blends computed) */
+#define CNT(v, o) (dp_nvisit += (v), dp_nover += (o))
+#else
+#define CNT(v, o) ((void)0)
+#endif
 /* the part (sx, sy, sw, sh) of s stretched (nearest pixel) onto (dx, dy, dw, dh) of d, only inside c; copy: each
  * pixel written as it is (its alpha dropped: a frame known to be opaque), else blended at the opacity ga */
 static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const struct dpmap *d, int dx, int dy,
@@ -228,10 +236,12 @@ static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const
                     *p++ = v;
             else if (a) {               /* (a shadow over a plain run: one blend for each new colour under it) */
                 dpx last = ~*p, done = 0;
+                CNT((unsigned)n, 0);
                 for (; n > 0; n--, p++) {
                     if (*p != last) {
                         last = *p;
                         done = over(v, last);
+                        CNT(0, 1);
                     }
                     *p = done;
                 }
@@ -239,6 +249,30 @@ static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const
             continue;
         }
         u32 ix = ix0, acc = ax0;
+        if (!copy && ga == 255 && n <= MEMO && sw == dw) {
+            /* a shadow's corner or side (at most 64 columns, not stretched across): a pixel whose picture and
+             * background are those of the row above in its column takes that row's result (a plain background
+             * below: one blend a column) */
+            const dpx *q = row + ix0;
+            dpx *ms = memo_s, *md = memo_d, *mr = memo_r;
+            if (y == y0)
+                for (int k = 0; k < n; k++) {
+                    dpx v = q[k], b = p[k];
+                    ms[k] = v, md[k] = b, p[k] = mr[k] = over(v, b);
+                }
+            else
+                for (int k = 0; k < n; k++) {
+                    dpx v = q[k], b = p[k];
+                    if (v != ms[k] || b != md[k]) {
+                        ms[k] = v, md[k] = b, mr[k] = over(v, b);
+                        CNT(0, 1);
+                    }
+                    p[k] = mr[k];
+                }
+            CNT((unsigned)n, y == y0 ? (unsigned)n : 0u);
+            continue;
+        }
+        CNT(copy ? 0u : (unsigned)n, copy ? 0u : (unsigned)n);
         for (; n > 0; n--, p++) {
             dpx v = row[ix];
             *p = copy ? v & 0xFFFFFFu : over(ga == 255 ? v : fade(v, ga), *p);

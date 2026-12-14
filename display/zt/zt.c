@@ -133,29 +133,61 @@ int zt_font_held(int id)
             return 1;
     return 0;
 }
-static void fonts_free(void)
+/* the fonts of old not in the kit's set now given back (a font held once however often it was asked for) */
+static void fonts_free_old(const struct dpyfont *old)
 {
     for (int i = 0; i < ZF_N; i++) {
-        int id = zt_font[i].id, seen = 0;
+        int id = old[i].id, seen = 0;
         for (int k = 0; k < i; k++)
+            seen |= old[k].id == id;
+        for (int k = 0; k < ZF_N; k++)
             seen |= zt_font[k].id == id;
         if (id >= 2 && !seen && id != zt_wmfont)
-            dpy_fontfree(id);           /* (a font held once however often it was asked for) */
+            dpy_fontfree(id);
     }
+}
+static void fonts_free(void)
+{
+    struct dpyfont old[ZF_N];
+    memcpy(old, zt_font, sizeof old);
     memset(zt_font, 0, sizeof zt_font);
+    fonts_free_old(old);
 }
 static void theme_load(void)
 {
-    fonts_free();
+    /* the new theme's fonts are asked for before the old ones are given back: a font both use stays in the server's
+     * table (given back first, it would be read from its cache file again: most of a theme switch's time) */
+    static struct dpyfont old[ZF_N];
+    memcpy(old, zt_font, sizeof old);
+    memset(zt_font, 0, sizeof zt_font);
     dpy_caps(&zt_caps);
     zt_rgb = (zt_caps.flags & (DPYCAP_RGB | DPYCAP_SHARED)) == (DPYCAP_RGB | DPYCAP_SHARED);
     if (zt_theme_read(&zt_th, 0, 0) < 0)
         dprintf(2, "zenith: theme %s: %s\n", zt_th.name, zwhy("cannot be read"));
     if (zt_rgb)
         zt_theme_find(&zt_th);
+    for (int i = 0; i < ZF_N; i++) {    /* an old font the new theme does not name: given back now (room in the table) */
+        char nm[40];
+        int keep = 0;
+        for (int k = 0; k < ZF_N && !keep; k++) {
+            snprintf(nm, sizeof nm, "%s %d", zt_th.font[k].name, zt_th.font[k].size);
+            keep = !strcmp(nm, old[i].name);
+        }
+        if (!keep) {
+            struct dpyfont none[ZF_N];
+            memset(none, 0, sizeof none);
+            none[0] = old[i];
+            for (int k = 0; k < ZF_N; k++)
+                if (k != i && old[k].id == old[i].id)
+                    old[k].id = 0;
+            fonts_free_old(none);
+            old[i].id = 0;
+        }
+    }
     for (int i = 0; i < ZF_N; i++)
         if (!zt_rgb || dpy_fontload(zt_th.font[i].name, zt_th.font[i].size, DPYFN_SMOOTH, &zt_font[i]) < 0)
             dpy_font(DPYF_UI, &zt_font[i]);
+    fonts_free_old(old);
 }
 int zt_open(const char *prog)
 {
@@ -960,7 +992,8 @@ static void release(struct zt_win *z, int x, int y)
     if (!z->gone)                       /* (the callback may have closed the window) */
         set_hot(z, under, x, y);
 }
-static void field_key(struct zt_w *w, int k, const struct dpyev *e)
+/* a key in a text field -> 1 taken, 0 not (Up, Down, Esc and other keys a field has no use for: the window's) */
+static int field_key(struct zt_w *w, int k, const struct dpyev *e)
 {
     int c = w->cur;
     if (k == ZK_LEFT || k == 2) { while (c > 0 && ((unsigned char)w->buf[--c] & 0xC0) == 0x80) ; }
@@ -971,19 +1004,21 @@ static void field_key(struct zt_w *w, int k, const struct dpyev *e)
     else if (k == 21) { memmove(w->buf, w->buf + c, (unsigned)(w->len - c)); w->len = (unsigned short)(w->len - c); c = 0; }
     else if (k == 8 || k == 127) {
         int a = c, b = c;
-        if (k == 8) { if (!c) return; while (a > 0 && ((unsigned char)w->buf[--a] & 0xC0) == 0x80) ; }
-        else { if (c >= w->len) return; do b++; while (b < w->len && ((unsigned char)w->buf[b] & 0xC0) == 0x80); }
+        if (k == 8) { if (!c) return 1; while (a > 0 && ((unsigned char)w->buf[--a] & 0xC0) == 0x80) ; }
+        else { if (c >= w->len) return 1; do b++; while (b < w->len && ((unsigned char)w->buf[b] & 0xC0) == 0x80); }
         memmove(w->buf + a, w->buf + b, (unsigned)(w->len - b));
         w->len = (unsigned short)(w->len - (b - a));
         c = a;
     } else if (k == 13) {
         if (w->fn) w->fn(w);
-        return;
+        return 1;
     } else {
         int n = 0;
         while (n < 4 && e->ch[n]) n++;
-        if (!n || (unsigned char)e->ch[0] < 0x20 || e->ch[0] == 0x7F || w->len + n >= w->cap)
-            return;
+        if (!n || (unsigned char)e->ch[0] < 0x20 || e->ch[0] == 0x7F)
+            return 0;
+        if (w->len + n >= w->cap)
+            return 1;
         memmove(w->buf + c + n, w->buf + c, (unsigned)(w->len - c));
         memcpy(w->buf + c, e->ch, (unsigned)n);
         w->len = (unsigned short)(w->len + n);
@@ -992,6 +1027,7 @@ static void field_key(struct zt_w *w, int k, const struct dpyev *e)
     w->buf[w->len] = 0;
     w->cur = (unsigned short)(c > w->len ? w->len : c);
     zt_draw(w);
+    return 1;
 }
 static void key(struct zt_win *z, const struct dpyev *e)
 {
@@ -1006,8 +1042,9 @@ static void key(struct zt_win *z, const struct dpyev *e)
     if (f && !(f->flags & ZWF_OFF)) {
         switch (f->kind) {
         case ZW_FIELD:
-            field_key(f, k, e);
-            return;
+            if (field_key(f, k, e))
+                return;
+            break;
         case ZW_LIST:
             if (k == ZK_UP || k == ZK_DOWN || k == ZK_SUP || k == ZK_SDOWN) {
                 int rows = (f->h - 2) / zt_th.row, d = k == ZK_UP ? -1 : k == ZK_DOWN ? 1 : k == ZK_SUP ? -rows : rows;

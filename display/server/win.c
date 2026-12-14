@@ -410,6 +410,17 @@ static void expose(struct win *w, const struct rect *r)        /* r: on the scre
  * the copy, or cleared and exposed) - a part not fresh is on the screen already */
 static struct region fresh[NWIN];
 u32 npaints;
+#ifdef ZENITH
+static struct ovl oovls[NWIN];          /* the overlay band before the change (before()): where a shadow was */
+static int onovl;
+static void ovl_damage(const struct ovl *v, const struct rect *clip)   /* v's pieces within clip shown again */
+{
+    struct rect c;
+    for (int j = 0; j < v->rg.n; j++)
+        if (r_and(&c, &v->rg.r[j], clip))
+            fb_damage(&c);
+}
+#endif
 static struct region ovis[NWIN];
 static u8 omoved[NWIN];
 static int part;                        /* D69 17: only what changed is painted (after(): before() took the old state) */
@@ -505,8 +516,13 @@ static void paint(const struct rect *d)
             }
     }
 #ifdef ZENITH
-    if (st2on)
-        fb_damage(d);                   /* (the overlay band blended again where anything changed) */
+    /* the overlay band blended again where it is and where it was within d (what was painted is pushed anyway): not
+     * the whole of d, whose unchanged insides cost a 68020 as much again (docs/d70-zenith.md 22) */
+    for (int i = 0; i < onovl; i++)
+        ovl_damage(&oovls[i], d);
+    for (int i = 0; i < novl; i++)
+        ovl_damage(&ovls[i], d);
+    onovl = 0;
 #endif
 }
 
@@ -516,6 +532,10 @@ static u8 owhole[NWIN], oshown[NWIN];
 static void before(void)
 {
     drag_hide();                        /* no outline in what is copied or painted over */
+#ifdef ZENITH
+    onovl = novl;
+    memcpy(oovls, ovls, (u32)novl * sizeof ovls[0]);
+#endif
     for (int i = 0; i < NWIN; i++) {
         struct win *w = &wins[i];
         fresh[i].n = 0;
@@ -885,10 +905,12 @@ void win_focus(int s)
         }
         ev_win(t, EV_FOCUS, 0, k, 0, 0, 0, 0);
 #ifdef ZENITH
-        if (st2on) {                    /* the active shadow and corners */
+        if (st2on) {                    /* the active shadow and corners: the band's pieces (the frame is painted) */
             struct rect b;
             bounds(w, &b);
-            fb_damage(&b);
+            for (int i = 0; i < novl; i++)
+                if (ovls[i].slot == t)
+                    ovl_damage(&ovls[i], &b);
         }
 #endif
     }

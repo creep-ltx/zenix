@@ -3,6 +3,9 @@
  * fonts (font.c), windows, their regions, kept copies and frames (win.c), clients, the protocol and the input
  * (displayd.c). */
 #pragma once
+#ifndef ZENITH
+#undef ZT_PROFILE                       /* (the profile is displayd-zenith's alone) */
+#endif
 #include "libz.h"
 #include "../proto.h"
 typedef unsigned char u8;
