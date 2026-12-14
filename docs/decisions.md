@@ -190,3 +190,15 @@ small tools (software & updates, system monitor, calculator, screenshots, archiv
 help & fonts viewer), then the network programs (BBS book, mail, IRC, FTP/SFTP), then AmigaOS programs in Zenith
 windows (full ZINE) with the demo launcher, then Zenith on the chipset, then the browser (low priority, as decided).
 Discord and Spotify: held, see the next entry.
+
+## 2026-12-14: the browser route: Amelinium through ZINE (partner + main session)
+
+The partner: "Obviously a web browser also. Preferably a good one. Maybe a port of Amelinium, or something like that.
+Something actually useable." Amelinium (Juen, Aminet comm/www/Amelinium, 2.0.0: browser with JavaScript plus the
+Emalinium mail client, m68k builds for 68000 and 68020+, needs bsdsocket.library v4+, HTTPS through AmiSSL or its
+own 68020+ "crypto" plugin with Mbed TLS) is a third-party AmigaOS program, not ours to port or ship. The route
+(main session): make it run unchanged under ZINE in a Zenith window, as part of "AmigaOS programs in Zenith windows".
+It becomes that stage's main target (bsdsocket over Zenix's network, RTG/CyberGraphX-style drawing into a Zenith
+window, clipboard, fonts). The user installs Amelinium from Aminet themselves; it is never committed or put in a package,
+and tests use it only where the user has it (as with MUI 3.8). NetSurf stays the fallback if Amelinium cannot run.
+Note for users: without AmiSSL's "Verify certificates" Amelinium does not check server certificates.
