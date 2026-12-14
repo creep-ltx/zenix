@@ -309,6 +309,10 @@ FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zin
 # DESIGN D58/D59: the TLS helper of irc and mail, a package of its own (two packages may not own one file); a family
 # with no program, built for its files
 FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
+                # DESIGN D70 stage 10: the picture decoders (display/img/imgdec.c), one program a format, started for
+                # one picture by show, zenith-view and zenith-files' thumbnails (display/lib/imgload.c)
+                "desktop": [("d", 0o755, None, "/lib/img")] +
+                           [("f", 0o755, "build:img-%s.zx" % f, "/lib/img/" + f) for f in ("jpeg", "png", "bmp", "ilbm", "gif")],
                 # DESIGN D70 4.1-4.2: the display server's Zenith build, and the drop-in that makes it the desktop's
                 # (a config file: a user's edit, the line commented out, survives updates); never staged on an image
                 "zenith": [("f", 0o755, "build:displayd-zenith.zx", "/sbin/displayd-zenith"),

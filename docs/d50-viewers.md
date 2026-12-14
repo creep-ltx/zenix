@@ -35,7 +35,7 @@ new message, port or system call.
 editor), so the viewer is `show`, as in "show me the picture"; a later text or sound viewer can be another word.
 
 **The parts:**
-- `display/show/pic.c` (and `pic.h`): the decoders and the renderer, with no system calls and no libz, so the host
+- `display/img/pic.c` (and `pic.h`): the decoders and the renderer, with no system calls and no libz, so the host
   test builds the same file (as `display/server/amifont.c`). Everything read is checked; a damaged or hostile file
   gives a reason and allocates nothing.
 - `display/show/show.c`: the window, the keys, the folder, the drawing.

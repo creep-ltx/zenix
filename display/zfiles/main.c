@@ -1496,8 +1496,6 @@ int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     int a = 1, ax = -1, ay = -1, ww = 0, wh = 0;
-    if (argc == 5 && !strcmp(argv[1], "-T"))  /* the thumbnail helper (pics.c): -T SRC OUT SIZE */
-        return thumb_main(argv[2], argv[3], atoi(argv[4]));
     if (argc == 2 && !strcmp(argv[1], "-K")) {
         dprintf(1, "%s", defaults);
         return 0;
@@ -1530,6 +1528,9 @@ int main(int argc, char **argv)
         return 1;
     }
     u32 t1 = sys_hrtime();
+#ifdef ZT_PROFILE
+    zt_prof();
+#endif
     if (keys_load(&K, defaults, sizeof defaults - 1, "zenith-files") && verbose)
         dprintf(1, "zenith-files: wrote ~/.config/zenith-files/keys\n");
     if (K.bad[0])
@@ -1562,7 +1563,12 @@ int main(int argc, char **argv)
     u32 shown = sys_ticks();
     while (!quit) {
         int busy = L.z || op_busy();
-        if (zt_step(busy ? 1 : 25) <= 0)
+        if (!busy && pics_fd() >= 0) {  /* a thumbnail's decoder: woken by its pipe or the display, not each tick */
+            struct pollfd pf[2] = { { dpy_port(), POLLPORT | POLLRDBAND, 0 }, { pics_fd(), POLLIN, 0 } };
+            sys_evwait(pf, 2, 25);
+            if (zt_step(0) < 0)
+                break;
+        } else if (zt_step(busy ? 1 : 25) <= 0)
             break;
         if (L.z) {                      /* a big folder: the next records, drawn a few times a second */
             list_step(256);

@@ -12,8 +12,10 @@ DESCRIPTION
     in a window on Zenix Desktop. The picture is an IFF ILBM (the
     Amiga's own format: 1 to 8 planes, Extra Half-Brite, HAM6, HAM8,
     24 planes; lores, hires, super-hires, interlaced; compressed or not)
-    or a GIF (its first image). The file view, files(1), starts it for a
-    picture.
+    or a GIF (its first image); a JPEG, PNG or BMP comes from the picture
+    decoders (/lib/img/NAME, the package desktop's: made at most 1024 x
+    1024) and is shown as a 24-bit picture, in the window only. The file
+    view, files(1), starts it for a picture.
 
     The picture has the shape it has on the glass: a lores picture is
     twice as wide in the desktop's hires pixels, an interlaced one or a
@@ -84,10 +86,12 @@ EXIT STATUS
 
 FILES
     ~/.config/show/keys    the keys
+    /lib/img/jpeg, png, bmp  the decoders of JPEG, PNG and BMP
 
 NOTES
-    Not shown: PNG, JPEG, IFF's PBM, ACBM and DEEP, animations (an
-    animated GIF shows its first frame), colour cycling, transparency.
+    Not shown: IFF's PBM, ACBM and DEEP, animations (an animated GIF
+    shows its first frame), colour cycling, transparency (a PNG's clear
+    pixels are black).
     A picture is at most 4096 x 4096 and 4 MB decoded, a file 8 MB.
     In a window the picture has the desktop's colours; its own palette
     and mode need its own screen (the default). Not on a screen of its own:

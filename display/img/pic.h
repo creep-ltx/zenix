@@ -20,6 +20,8 @@
 #define PIC_CHUNKY 0x100        /* data is one byte a pixel (GIF), else planar rows (ILBM) */
 #define PIC_CUT    0x200        /* the file ended inside the picture: the rest is colour 0 */
 #define PIC_NOCAMG 0x400        /* the mode was guessed (no or an unusable CAMG) */
+#define PIC_ARGB   0x800        /* (D70 stage 10) data is 4 bytes a pixel, A R G B premultiplied: a picture a decoder
+                                 * program gave (JPEG, PNG, BMP through display/lib/imgload.c), drawn over black */
 
 struct pic {
     int w, h;                   /* pixels */

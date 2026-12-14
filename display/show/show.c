@@ -1,15 +1,19 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* show: Zenix Desktop's picture viewer (DESIGN D50, docs/d50-viewers.md, docs/man/show.txt). A client of the display
- * protocol (D38 4) like files and term: one window showing an IFF ILBM or a GIF (display/show/pic.c decodes it) in
+ * protocol (D38 4) like files and term: one window showing an IFF ILBM or a GIF (display/img/pic.c decodes it) in
  * the screen's pens (an ordered pattern as strong as a colour is far from its pen, Floyd-Steinberg, or the nearest
  * pen; pic.c's renderer), shrunk to fit the window or at its real size on the
  * glass (panned); next and previous picture in the folder; keys configurable in ~/.config/show/keys (display/keys.h,
  * files' format and parser). The picture is drawn as planar images in strips (DPY_IMAGE: a client's images are at
- * most 64 KB of chip RAM, so a strip is made, drawn and freed), from a canvas kept in fast RAM for exposes. */
+ * most 64 KB of chip RAM, so a strip is made, drawn and freed), from a canvas kept in fast RAM for exposes. JPEG, PNG
+ * and BMP come from the picture decoders (DESIGN D70 stage 10: /lib/img/NAME through display/lib/imgload.c, the
+ * package desktop's), made at most 1024 x 1024 and shown as 24-bit pictures. */
 #include "libz.h"
 #include "../display.h"
 #include "../keys.h"
-#include "pic.h"
+#include "../imgload.h"
+#include "../img/img.h"
+#include "../img/pic.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -83,6 +87,7 @@ static int folder(const char *base)
 static struct pic P;
 static int have;                        /* P decoded */
 static char why[64], name[64], title[DPY_TITLE];
+static char dmode[48];                  /* a decoder program's picture: its format and mode in words */
 static struct canvas CV;
 static int cw, ch, ox, oy;              /* the canvas, and where its top left is in the window (negative: panned) */
 static int shrunk;                      /* the real size was over MAXCANVAS: shown smaller (said in the title) */
@@ -278,6 +283,8 @@ static void set_title(const char *pre)
 {
     char m[48] = "";
     if (have) pic_mode(&P, m, sizeof m);
+    if (have && (P.flags & PIC_ARGB))
+        snprintf(m, sizeof m, "%s", dmode);
     if (have && shrunk)
         snprintf(title, sizeof title, "%s(smaller) %s %dx%d %s", pre, name, P.w, P.h, m);
     else if (have)
@@ -288,6 +295,46 @@ static void set_title(const char *pre)
 }
 
 /* ================================================================ loading */
+/* a picture of a decoder program (JPEG, PNG, BMP): its rows (A R G B) into P, at most 1024 x 1024 -> 0, the reason */
+static struct imgload IL;
+static void dl_head(struct imgload *l)
+{
+    P.w = l->w;
+    P.h = l->h;
+    P.depth = 32;
+    P.rowbytes = P.stride = (unsigned)l->w * 4;
+    P.flags = PIC_ARGB | PIC_SQUARE;
+    P.data = malloc(P.stride * (u32)l->h);
+    if (P.data)
+        memset(P.data, 0, P.stride * (u32)l->h);
+    snprintf(dmode, sizeof dmode, "%s %s", l->fmt, l->mode);
+}
+static void dl_row(struct imgload *l, int y, const u8 *argb)
+{
+    if (P.data && y < P.h)
+        memcpy(P.data + (u32)y * P.stride, argb, (u32)l->w * 4);
+}
+static const char *decoded(const char *path)
+{
+    memset(&P, 0, sizeof P);
+    IL.head = dl_head;
+    IL.row = dl_row;
+    IL.maxpx = 1u << 20;
+    if (imgl_start(&IL, path, IMGL_FIT, 1024, 1024, 0, 0, 0, 0) < 0)
+        return IL.why;
+    int r = imgl_wait(&IL);
+    imgl_stop(&IL);
+    if (!P.data)
+        return IL.why[0] ? IL.why : "out of memory";
+    if (r < 0 && !IL.y) {
+        free(P.data);
+        P.data = 0;
+        return IL.why;
+    }
+    if (r < 0)
+        P.flags |= PIC_CUT;
+    return 0;
+}
 /* the file at path: 1 shown (or its failure shown), 0 not a picture (skipped by next/previous) */
 static int load(const char *path, const char *nm, int skip)
 {
@@ -298,10 +345,11 @@ static int load(const char *path, const char *nm, int skip)
         return 0;                       /* a folder, a device, a FIFO: never opened (it could wait for ever) */
     int fd = plain ? sys_open(path, O_RDONLY) : -1;
     int n = fd < 0 ? -1 : sys_read(fd, head, sizeof head);
-    if (skip && (n < 0 || !pic_kind(head, (unsigned)n))) {
+    if (skip && (n < 0 || (!pic_kind(head, (unsigned)n) && !img_kind(head, (unsigned)n)))) {
         if (fd >= 0) sys_close(fd);
         return 0;
     }
+    int other = n > 0 && !pic_kind(head, (unsigned)n) && img_kind(head, (unsigned)n);  /* (a decoder program's) */
     if (have) { free(P.data); have = 0; }
     free(CV.p);
     CV.p = 0;
@@ -314,7 +362,13 @@ static int load(const char *path, const char *nm, int skip)
         snprintf(why, sizeof why, "%s", zwhy("cannot open"));
     else if (sys_fstat(fd, &st) < 0 || (st.mode & S_IFMT) != S_IFREG)
         snprintf(why, sizeof why, "not a plain file");
-    else if (st.size > MAXFILE)
+    else if (other) {
+        const char *w = decoded(path);
+        if (w)
+            snprintf(why, sizeof why, "%s", w);
+        else
+            have = 1;
+    } else if (st.size > MAXFILE)
         snprintf(why, sizeof why, "too big (8 MB at most)");
     else if (!(f = malloc(st.size ? st.size : 1)))
         snprintf(why, sizeof why, "out of memory for the file");
@@ -392,7 +446,10 @@ static void scr_on(void)
 {
     scr_off();
     if (!have) return;
-    if (P.flags & (PIC_RGB | PIC_SHRES)) { scr_say(P.flags & PIC_RGB ? "24-bit" : "super-hires"); return; }
+    if (P.flags & (PIC_RGB | PIC_ARGB | PIC_SHRES)) {
+        scr_say(P.flags & (PIC_RGB | PIC_ARGB) ? "24-bit" : "super-hires");
+        return;
+    }
     int chunky = (P.flags & PIC_CHUNKY) != 0, hires = (P.flags & PIC_HIRES) != 0, lace = (P.flags & PIC_LACE) != 0;
     int d = P.depth;
     if (chunky)

@@ -78,8 +78,8 @@ int in_trash(void);
 void pics_step(void);                   /* one picture of the entries on view looked for */
 void pics_forget(void);                 /* the folder changed: its pictures freed */
 int info_image(const char *path, int *w, int *h);   /* an Amiga NAME.info's picture uploaded -> its id, -errno */
-int thumb_main(const char *src, const char *out, int size);   /* the helper: zenith-files -T SRC OUT SIZE */
-int pics_busy(void);                    /* a helper still at work (its end is pics_step's to wait for) */
+int pics_busy(void);                    /* a thumbnail's decoder still at work (pics_step reads it) */
+int pics_fd(void);                      /* its pipe (-1: none), for the loop's wait */
 
 /* ---- the program (main.c) ---- */
 extern int verbose, win, W, H;

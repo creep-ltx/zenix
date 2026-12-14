@@ -689,13 +689,38 @@ $(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zt/zt.h dis
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zenith.uelf: $(ZENITHOBJS) $(ZTOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZENITHOBJS) $(ZTOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
-# DESIGN D70 stage 9: zenith-files, Zenith's file manager (display/zfiles/), over libzt; its PNG thumbnails decoded
-# by itself as a helper process (-T). In the package zenith only (/bin/zenith-files)
+# DESIGN D70 stage 9: zenith-files, Zenith's file manager (display/zfiles/), over libzt; its thumbnails made by the
+# picture decoders (stage 10, imgload). In the package zenith only (/bin/zenith-files)
 ZFILESOBJS := $(patsubst %,$(BUILD)/zf-%.no,main list ops pics)
-$(BUILD)/zf-%.no: display/zfiles/%.c display/zfiles/zfiles.h display/zt/zt.h display/keys.h display/display.h display/proto.h display/img/png.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zf-%.no: display/zfiles/%.c display/zfiles/zfiles.h display/zt/zt.h display/keys.h display/display.h display/proto.h display/imgload.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Idisplay/img -Os -c $< -o $@
-$(BUILD)/zenith-files.uelf: $(ZFILESOBJS) $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZFILESOBJS) $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zenith-files.uelf: $(ZFILESOBJS) $(ZTOBJS) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZFILESOBJS) $(ZTOBJS) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+# DESIGN D70 stage 10: the picture library's decoders, each a program of its own (display/img/imgdec.c built once a
+# format with its decoder and the box reducer), /lib/img/NAME in the package desktop: zenith-view, zenith-files'
+# thumbnails and show start them through display/lib/imgload.c, so a program pays only for the formats it opens.
+# The decoders' inner loops are the golden path: -O2 (jpeg.c also -fwrapv: a damaged stream's sums wrap, defined)
+IMGFMTS := jpeg png bmp ilbm gif
+IMGDECS := $(IMGFMTS:%=$(BUILD)/img-%.zx)
+$(BUILD)/img-jpeg.no: display/img/jpeg.c display/img/img.h | $(BUILD)
+	$(CC) $(UCFLAGS) -O2 -fwrapv -mtune=68020 -c $< -o $@
+$(BUILD)/img-bmp.no $(BUILD)/img-imgscale.no: $(BUILD)/img-%.no: display/img/%.c display/img/img.h | $(BUILD)
+	$(CC) $(UCFLAGS) -O2 -mtune=68020 -c $< -o $@
+$(BUILD)/img-imgrows.no $(BUILD)/img-imgkind.no: $(BUILD)/img-%.no: display/img/%.c display/img/img.h display/img/png.h display/img/pic.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/imgdec-%.uo: display/img/imgdec.c display/img/img.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Os -DFMT_$(shell echo $* | tr a-z A-Z) -c $< -o $@
+IMGDEC_COMMON := $(BUILD)/img-imgscale.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+IMGDEC_OBJ_jpeg := $(BUILD)/img-jpeg.no
+IMGDEC_OBJ_bmp := $(BUILD)/img-bmp.no
+IMGDEC_OBJ_png := $(BUILD)/img-imgrows.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo
+IMGDEC_OBJ_ilbm := $(BUILD)/img-imgrows.no $(BUILD)/show-pic.uo
+IMGDEC_OBJ_gif := $(BUILD)/img-imgrows.no $(BUILD)/show-pic.uo
+$(IMGFMTS:%=$(BUILD)/img-%.uelf): $(BUILD)/img-%.uelf: $(BUILD)/imgdec-%.uo $(BUILD)/img-jpeg.no $(BUILD)/img-bmp.no $(BUILD)/img-imgrows.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/show-pic.uo $(IMGDEC_COMMON)
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/imgdec-$*.uo $(IMGDEC_OBJ_$*) $(BUILD)/img-imgscale.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+# the client side (display/imgload.h): the format by the first bytes, the decoder started, its stream read
+$(BUILD)/imgload.no: display/lib/imgload.c display/imgload.h display/img/img.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 # the menus' text's reader (display/menutext.h): zdesk's bar and Zenith's panel (D70 stage 6: one reader)
 $(BUILD)/menutext.no: display/lib/menutext.c display/menutext.h display/proto.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
@@ -763,12 +788,12 @@ $(BUILD)/files.uelf: $(BUILD)/files.uo $(BUILD)/keys.no $(BUILD)/libdisplay.no $
 # the picture viewer (DESIGN D50, docs/d50-viewers.md): cold (-Os), the per-pixel loops in pic.c marked -O2 there and
 # tuned for the 68020 (the floor: without it gcc turns the shifts and adds back into muls.l, 28+ cycles on a 68020,
 # 2 on a 060); pic.c has no system calls (tools/show-host-test.sh builds the same file)
-$(BUILD)/show.uo: display/show/show.c display/show/pic.h display/display.h display/keys.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/show.uo: display/show/show.c display/img/pic.h display/img/img.h display/imgload.h display/display.h display/keys.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
-$(BUILD)/show-pic.uo: display/show/pic.c display/show/pic.h | $(BUILD)
+$(BUILD)/show-pic.uo: display/img/pic.c display/img/pic.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -mtune=68020 -c $< -o $@
-$(BUILD)/show.uelf: $(BUILD)/show.uo $(BUILD)/show-pic.uo $(BUILD)/keys.no $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/show.uo $(BUILD)/show-pic.uo $(BUILD)/keys.no $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/show.uelf: $(BUILD)/show.uo $(BUILD)/show-pic.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/keys.no $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/show.uo $(BUILD)/show-pic.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/keys.no $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # the Zenix intro (DESIGN D55 13, docs/d55-screens.md): a screen of its own; its logo, font, text and module made by
 # tools/mkintro.py into a header (nothing third-party); the music through sndd with modplay's replayer
 $(BUILD)/zintro-data.h: tools/mkintro.py tools/mkmod.py | $(BUILD)
@@ -1877,7 +1902,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \
@@ -1904,7 +1929,7 @@ $(BUILD)/zenix-update.zup: $(BUILD)/kernel.bin $(BUILD)/pkg/list tools/mkzup.py 
 # 1,024 left 2.7 MB free on 2026-11-05, and a test filling it failed without a word on 2026-11-04; 512 inodes ran out
 # with the network's files in D19 step 8: cmds2-test makes 150 files). The test images and zenix-boot.hdf's root only:
 # the floppies, the demo floppies, the installer and the SD card's root-card.img are built apart and do not change
-$(BUILD)/zenix.hdf: $(CARDFILES) $(BUILD)/dbg.kmod $(BUILD)/devel/usr/lib/libc.a $(BUILD)/tlspipe.zx $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list $(if $(BOX),$(BUILD)/box.zx)
+$(BUILD)/zenix.hdf: $(CARDFILES) $(IMGDECS) $(BUILD)/dbg.kmod $(BUILD)/devel/usr/lib/libc.a $(BUILD)/tlspipe.zx $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list $(if $(BOX),$(BUILD)/box.zx)
 	PKGDB=1 $(if $(BOX),BOX="$(BOXAPPS)") tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" 20M 2048
 
 # the same disk wrapped in an RDB, as a real hard disk or CF card has it
@@ -1929,7 +1954,7 @@ $(BUILD)/zenix-boot.hdf: $(BUILD)/zenix-bootfs.img $(BUILD)/zenix.hdf tools/mkca
 	python3 tools/mkcard.py ide $@ $(BUILD)/zenix-bootfs.img $(BUILD)/zenix.hdf
 # the SD card of an Emu68 Amiga: MBR, p1 FAT for Emu68 (empty here), p2 0x76 RDB with the boot volume, p3 a 512 MB
 # ext2 root with every program (written to a card by tools/write-card.sh)
-$(BUILD)/root-card.img: $(CARDFILES) $(BUILD)/dbg.kmod $(BUILD)/devel/usr/lib/libc.a $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list
+$(BUILD)/root-card.img: $(CARDFILES) $(IMGDECS) $(BUILD)/dbg.kmod $(BUILD)/devel/usr/lib/libc.a $(BUILD)/cp437-8x8.psf $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(GAMESDATA) $(USERZX) $(SBINZX) $(NETDRVZX) $(TESTPZX) $(TESTLIBC) $(shell find rootfs -type f) tools/mkroot.sh tools/mkman.py $(BUILD)/pkg/list
 	PKGDB=1 tools/mkroot.sh $@ $(BUILD) "$(UAPPS) $(SBINAPPS) $(NETDRVS:%=drv-%)" 512M 8192
 $(BUILD)/zenix-card.img: $(BUILD)/zenix-bootfs.img $(BUILD)/root-card.img tools/mkcard.py tools/mkrdb-multi.py
 	python3 tools/mkcard.py sd $@ $(BUILD)/zenix-bootfs.img $(BUILD)/root-card.img

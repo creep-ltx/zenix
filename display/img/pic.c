@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* show's picture decoders and renderer (DESIGN D50, docs/d50-viewers.md; display/show/pic.h). Written from the
+/* show's picture decoders and renderer (DESIGN D50, docs/d50-viewers.md; display/img/pic.h). Written from the
  * public specifications: "EA IFF 85" and "ILBM IFF Interleaved Bitmap" (Electronic Arts, 1985; the AmigaOS 3.1
  * includes' CAMG mode bits), the Amiga Hardware Reference Manual's hold-and-modify and extra-half-brite, the AGA
  * notes' HAM8, and CompuServe's "GIF89a" (1990). The knowledge base's amiga/iff-ilbm-viewer.md names the real files'
@@ -447,6 +447,13 @@ HOT static const u8 *index_row(const struct pic *p, int y, u8 *buf)
 HOT void pic_row(const struct pic *p, int y, unsigned char *rgb)
 {
     u32 w = (u32)p->w;
+    if (p->flags & PIC_ARGB) {
+        const u8 *s = p->data + (u32)y * p->stride + 1;
+        for (u32 x = 0; x < w; x++, s += 4) {
+            *rgb++ = s[0]; *rgb++ = s[1]; *rgb++ = s[2];
+        }
+        return;
+    }
     u32 *idx = (u32 *)(((unsigned long)(rgb + 3 * w) + 3) & ~3ul);
     const u8 *row = p->data + (u32)y * p->stride, *ix;
     if (p->flags & PIC_CHUNKY)
@@ -510,7 +517,7 @@ void pic_mode(const struct pic *p, char *o, unsigned osz)
     if (p->flags & PIC_HAM6) at = put(o, osz, at, "HAM6");
     else if (p->flags & PIC_HAM8) at = put(o, osz, at, "HAM8");
     else if (p->flags & PIC_EHB) at = put(o, osz, at, "EHB");
-    else if (p->flags & PIC_RGB) at = put(o, osz, at, "24-bit");
+    else if (p->flags & (PIC_RGB | PIC_ARGB)) at = put(o, osz, at, "24-bit");
     else {
         char n[8];
         int c = p->flags & PIC_CHUNKY ? p->ncol : 1 << p->depth, k = 0;
@@ -584,7 +591,7 @@ HOT void pic_render(const struct pic *p, struct canvas *cv, const struct pens *p
     /* a picture of colour numbers, not Floyd-Steinberg: each number's pen for each of the 16 places of the pattern,
      * worked out once, so a pixel is one look-up. The pattern's strength is the colour's distance from its nearest
      * pen (at most 32, the pattern's full strength): a colour that is a pen stays that pen, one between two is mixed */
-    int tab = dither != PIC_FS && !(p->flags & (PIC_HAM6 | PIC_HAM8 | PIC_RGB));
+    int tab = dither != PIC_FS && !(p->flags & (PIC_HAM6 | PIC_HAM8 | PIC_RGB | PIC_ARGB));
     if (tab) {
         int n = p->flags & PIC_CHUNKY ? 256 : 1 << p->depth;
         for (int i = 0; i < n; i++) {

@@ -830,7 +830,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   the programs `/lib/img/NAME` (`jpeg`, `png`, `bmp`, `ilbm`, `gif`: the name is what `img_kind` says of the file's
   first bytes), started as `NAME [-s W H | -z W H] [-m N] [-c X Y W H] [--] FILE` (W, H 1-4096: -s the picture at
   its size in square pixels made smaller to fit W x H, never larger; -z made exactly W x H; -m with -s or alone: also
-  at most N pixels (16 or more; the memory a reader has room for), the shape kept; -c of that only the part X, Y, W x
+  at most N pixels (16 or more; the memory a reader has room for), the shape kept; -q with -s (grown 2026-12-14, the
+  same branch): a JPEG may come at its scaled decode's own size, at most half as large again as the fit, the reader
+  stretching it; -c of that only the part X, Y, W x
   H; none: its own size, at most 4096 x 4096), nothing on standard input, the stream on standard output, exit status 0
   (the picture given), 1 (a reason given), 2 (usage). The stream ZIM1, big-endian: "ZIM1", u32 the header's bytes
   (`ZIM_HDR` 92 or more: a reader skips what it does not know), u16 w, h (the rows that follow), u16 fw, fh (the

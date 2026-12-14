@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* show's decoders and renderer on the host (display/show/pic.c, DESIGN D50), under AddressSanitizer:
+/* show's decoders and renderer on the host (display/img/pic.c, DESIGN D50), under AddressSanitizer:
  *  - every picture tools/mkpics.py made (NAME.iff / NAME.gif with NAME.exp): its size, its mode in words and every
  *    pixel against the RGB the generator worked out;
  *  - every damaged file (bad-NAME with bad-NAME.why): refused with that reason, or "cut": shown with what is there;
@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
-#include "../display/show/pic.h"
+#include "../display/img/pic.h"
 
 static int fails, checks, live;
 static void *al(unsigned n) { void *p = malloc(n ? n : 1); if (p) live++; return p; }

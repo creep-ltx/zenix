@@ -1,17 +1,21 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-files: the pictures of the entries on view, looked for one a pass of the loop (the window answers meanwhile):
- * an Amiga NAME.info's picture (read here: small), a PNG's thumbnail (made by a helper process, `zenith-files -T SRC
- * OUT`, so a big picture never stops the window; kept in ~/.cache/zenith/thumbs/, named by the file's path, size and
- * time). At most PICMAX pictures held: the server's image table is shared by every program. Amiga icons are read
- * from the RKRM's DiskObject layout with the NDK's numbers (as ZINE's icon.library, user/zine/libs/icon.c). */
+ * an Amiga NAME.info's picture (read here: small), a picture's thumbnail (JPEG, PNG, BMP, IFF ILBM, GIF: made by the
+ * picture's decoder program, /lib/img/NAME through display/lib/imgload.c, already reduced to the thumbnail's size (a
+ * JPEG decoded at 1/8), its stream read a piece a pass so a big picture never stops the window; kept in
+ * ~/.cache/zenith/thumbs/, named by the file's path, size and time). At most PICMAX pictures held: the server's image
+ * table is shared by every program. Amiga icons are read from the RKRM's DiskObject layout with the NDK's numbers (as
+ * ZINE's icon.library, user/zine/libs/icon.c). */
 #include "zfiles.h"
-#include "png.h"
+#include "../imgload.h"
 
 #define PICMAX 32
 extern int vis_first, vis_count;        /* the entries on view (main.c), indexes into L.vis */
 static int held;                        /* pictures held now */
-static int th_pid = -1, th_ent = -1;    /* the helper at work, and for which entry */
+static int th_on, th_ent = -1;          /* a decoder at work, and for which entry */
 static char th_out[ZPATH_MAX];
+static struct imgload TL;
+static u8 *th_px;                       /* its thumbnail: "ZTH1", w, h, then the pixels (64 x 64 at most) */
 
 static u32 be16(const u8 *p) { return (u32)p[0] << 8 | p[1]; }
 static u32 be32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
@@ -77,70 +81,34 @@ out:
     return r;
 }
 
-/* ---- PNG thumbnails ---- */
-static void *al(unsigned n) { return malloc(n); }
-/* the helper: SRC's PNG decoded and reduced (a box average) to fit SIZE x SIZE, premultiplied, written to OUT as
- * "ZTH1", w, h (u16 each) and the pixels -> 0 */
-int thumb_main(const char *src, const char *out, int size)
+/* ---- thumbnails ---- */
+static void th_head(struct imgload *l)
 {
-    u32 n;
-    u8 *f = (u8 *)zslurp(src, 2u << 20, &n);
-    if (!f)
-        return 1;
-    if (n >= 24 && (be32(f + 16) > 2048 || be32(f + 20) > 2048)) {
-        free(f);
-        return 1;                       /* (a picture too big for a thumbnail on a 68k: the kind's icon) */
+    free(th_px);
+    th_px = l->w <= 64 && l->h <= 64 ? malloc(8 + (u32)l->w * (u32)l->h * 4) : 0;
+    if (th_px) {
+        memcpy(th_px, "ZTH1", 4);
+        th_px[4] = (u8)(l->w >> 8), th_px[5] = (u8)l->w, th_px[6] = (u8)(l->h >> 8), th_px[7] = (u8)l->h;
     }
-    struct png pg;
-    const char *why = png_decode(f, n, &pg, al, free);
-    free(f);
-    if (why)
-        return 1;
-    int S = size >= 16 && size <= 64 ? size : 32;
-    int tw = pg.w, th = pg.h;
-    if (tw > S) { th = th * S / tw; tw = S; }
-    if (th > S) { tw = tw * S / th; th = S; }
-    if (tw < 1) tw = 1;
-    if (th < 1) th = 1;
-    u8 *o = malloc(8 + (u32)tw * (u32)th * 4);
-    if (!o) {
-        free(pg.rgba);
-        return 1;
-    }
-    memcpy(o, "ZTH1", 4);
-    o[4] = (u8)(tw >> 8), o[5] = (u8)tw, o[6] = (u8)(th >> 8), o[7] = (u8)th;
-    u32 *px = (u32 *)(o + 8);
-    for (int y = 0; y < th; y++)
-        for (int x = 0; x < tw; x++) {
-            int x0 = x * pg.w / tw, x1 = (x + 1) * pg.w / tw, y0 = y * pg.h / th, y1 = (y + 1) * pg.h / th;
-            if (x1 <= x0) x1 = x0 + 1;
-            if (y1 <= y0) y1 = y0 + 1;
-            u32 s[4] = { 0, 0, 0, 0 }, c = 0;
-            for (int yy = y0; yy < y1; yy++)
-                for (int xx = x0; xx < x1; xx++) {
-                    const u8 *p = pg.rgba + ((u32)yy * (u32)pg.w + (u32)xx) * 4;
-                    s[0] += (u32)p[0] * p[3];   /* (premultiplied while summed: no colour bleeds from clear pixels) */
-                    s[1] += (u32)p[1] * p[3];
-                    s[2] += (u32)p[2] * p[3];
-                    s[3] += p[3];
-                    c++;
-                }
-            u32 a = (s[3] + c / 2) / c;
-            u32 r = (s[0] / 255 + c / 2) / c, g = (s[1] / 255 + c / 2) / c, b = (s[2] / 255 + c / 2) / c;
-            px[y * tw + x] = a << 24 | (r > a ? a : r) << 16 | (g > a ? a : g) << 8 | (b > a ? a : b);
-        }
-    free(pg.rgba);
+}
+static void th_row(struct imgload *l, int y, const u8 *argb)
+{
+    if (th_px && y < l->h)
+        memcpy(th_px + 8 + (u32)y * (u32)l->w * 4, argb, (u32)l->w * 4);
+}
+/* the thumbnail made: written to the cache (beside, then renamed) -> 0 */
+static int th_write(const char *out)
+{
+    u32 len = 8 + (u32)TL.w * (u32)TL.h * 4;
     char tmp[ZPATH_MAX + 8];
     snprintf(tmp, sizeof tmp, "%s.new", out);
     int fd = sys_open(tmp, O_WRONLY | O_CREAT | O_TRUNC);
-    u32 len = 8 + (u32)tw * (u32)th * 4;
-    int w = fd < 0 ? -1 : sys_write(fd, o, len);
+    int w = fd < 0 ? -1 : sys_write(fd, th_px, len);
     if (fd >= 0)
         sys_close(fd);
-    free(o);
     if (w != (int)len || sys_rename(tmp, out) < 0) {
         sys_unlink(tmp);
-        return 1;
+        return -1;
     }
     return 0;
 }
@@ -197,31 +165,40 @@ static void drop_far(void)              /* over the limit: the pictures of entri
         }
     }
 }
-int pics_busy(void) { return th_pid > 0; }
+int pics_busy(void) { return th_on; }
+int pics_fd(void) { return th_on ? TL.fd : -1; }
 void pics_forget(void)
 {
     for (int i = 0; i < L.n; i++)
         if (L.e[i].img)
             dpy_image_free(L.e[i].img);
     held = 0;
-    if (th_pid > 0)
-        sys_killsig(th_pid, SIGTERM);
+    if (th_on)
+        imgl_stop(&TL);
+    th_on = 0;
     th_ent = -1;
+    free(th_px);
+    th_px = 0;
 }
 void pics_step(void)
 {
     if (!zt_rgb || L.z)
         return;
-    if (th_pid > 0) {                   /* the helper's end */
-        int st = sys_waitnb(th_pid);
-        if (st == -2)
+    if (th_on) {                        /* the decoder's stream, as much as has come */
+        int st = imgl_step(&TL);
+        if (!st)
             return;
-        th_pid = -1;
-        if (th_ent >= 0 && th_ent < L.n && st == 0) {
+        th_on = 0;
+        imgl_stop(&TL);
+        if (th_ent >= 0 && th_ent < L.n && st > 0 && th_px && th_write(th_out) == 0) {
             drop_far();
             if (thumb_load(th_ent, th_out) > 0)
                 redraw();
-        }
+        } else if (verbose)
+            dprintf(1, "zenith-files: no thumbnail of %s: %s\n", th_ent >= 0 && th_ent < L.n ? NM(&L, th_ent) : "?",
+                    TL.why[0] ? TL.why : "cannot be made");
+        free(th_px);
+        th_px = 0;
         th_ent = -1;
     }
     if (held >= PICMAX)
@@ -251,7 +228,7 @@ void pics_step(void)
             }
             return;
         }
-        if (e->kind == K_PNG && e->size && e->size <= (2u << 20)) {
+        if ((e->kind == K_PNG || e->kind == K_PICTURE) && e->size && e->size <= (24u << 20)) {
             char tp[ZPATH_MAX];
             if (thumb_path(i, tp, sizeof tp) < 0)
                 continue;
@@ -267,12 +244,12 @@ void pics_step(void)
             strcat(d, "/thumbs");
             sys_mkdir(d);
             char *src = ent_path(i);
-            char sz[8];
-            snprintf(sz, sizeof sz, "%d", zt_iconpx(32));
-            char *av[] = { "/bin/zenith-files", "-T", src, tp, sz, 0 };
-            th_pid = src ? sys_spawn(av[0], av, 0) : -1;
+            int S = zt_iconpx(32);
+            TL.head = th_head;
+            TL.row = th_row;
+            th_on = src && imgl_start(&TL, src, IMGL_FIT, S, S, 0, 0, 0, 0) == 0;
             free(src);
-            if (th_pid > 0) {
+            if (th_on) {
                 th_ent = i;
                 snprintf(th_out, sizeof th_out, "%s", tp);
                 if (verbose)

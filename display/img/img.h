@@ -34,6 +34,9 @@ struct imgout {
     void *ctx;
     int (*begin)(struct imgout *o, const struct imginfo *in, int *shrink);
     void (*row)(struct imgout *o, int y, const unsigned char *rgba, int w);
+    /* set by begin (0, 0, 0: all): only the columns nx0..nx1 - 1 and the rows before ny1 of the rows given are read
+     * (a tile of a large picture): a decoder may leave the rest undone and stop after row ny1 - 1 */
+    int nx0, nx1, ny1;
 };
 
 typedef void *(*img_alloc)(unsigned);
@@ -51,7 +54,9 @@ const char *img_kind(const unsigned char *f, unsigned n);
 
 /* ---- the box reducer (imgscale.c): rows of sw pixels (RGBA straight) in, rows of dw x dh premultiplied
  * 0xAARRGGBB out (bytes A R G B), each the average of the area it covers (dw <= sw, dh <= sh: smaller; larger: each
- * pixel repeated, nearest), only the part x0..x0+cw, y0..y0+ch of the result given ---- */
+ * pixel repeated, nearest; smaller by less than half both ways: the two nearest pixels each way weighed, which is
+ * nearly the area's average there and a third of the work), only the part x0..x0+cw, y0..y0+ch of the result
+ * given ---- */
 struct imgscale {
     int sw, sh, dw, dh, x0, y0, cw, ch;
     int sy;                      /* the next source row */
@@ -62,6 +67,9 @@ struct imgscale {
     unsigned char *hrow;         /* a row reduced across (cw * 4 * 2 bytes, 8.8 fixed) */
     unsigned char *out;          /* an output row, cw * 4 */
     int upx;                     /* across: repeat (1) or average (0) */
+    int lin;                     /* made smaller by less than half both ways: linear (two rows of the made row) */
+    unsigned short *li;          /* (linear) the first source column, then its weight 0-255, for each column made */
+    unsigned char *lrow[2];      /* (linear) source rows made across, A R G B (rows y & 1) */
     void (*emit)(void *ctx, int y, const unsigned char *argb, int w);
     void *ctx;
 };

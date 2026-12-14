@@ -92,6 +92,9 @@ case " $PROGS " in *" frotz "*|*" robots "*) python3 "$(dirname "$0")/mkzup.py" 
 # the development package's C library, start-up code and headers (DESIGN D52 section 2) with tcc, zld, zas and zdb on
 # the full images (PKGDB): the whole package, so zpkg owns and updates its files (the full audit, FA-7)
 if [ -n "$PKGDB" ]; then case " $PROGS " in *" tcc "*) python3 "$(dirname "$0")/mkzup.py" stage devel "$T" "$B" || exit 1;; esac; fi
+# the picture decoders (DESIGN D70 stage 10: the package desktop's /lib/img, show's JPEG, PNG and BMP) with show on the
+# full images (PKGDB): as the package holds them
+if [ -n "$PKGDB" ]; then case " $PROGS " in *" show "*) python3 "$(dirname "$0")/mkzup.py" stage desktop "$T" "$B" || exit 1;; esac; fi
 # the C library's notice (picolibc, BSD-style licences file by file, DESIGN D27 3.2) on the full images, as the base
 # package; and its test program in /tests
 # (the demo floppies: only the stanzas of the files that are vendored, tools/picolibc-notice.py; 12 KB packed less)

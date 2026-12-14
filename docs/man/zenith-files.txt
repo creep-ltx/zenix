@@ -21,7 +21,7 @@ DESCRIPTION
     progress bar.
 
     The folder is shown as icons (the theme's icon for each kind of file,
-    a small picture of each PNG, the Amiga icon of a file with a
+    a small picture of each picture, the Amiga icon of a file with a
     NAME.info beside it; the .info itself is not listed) or as a list
     (name, size, date, kind). A big folder is read in steps: the first
     entries show at once and the window answers while the rest come in;
@@ -81,17 +81,20 @@ FILES
     ~/.config/zenith-files/keys  the keys
     ~/.cache/zenith/clipboard  what Ctrl-C or Ctrl-X took (every window
             shares it; a cut is pasted once)
-    ~/.cache/zenith/thumbs/  the PNG pictures' thumbnails (named by the
+    ~/.cache/zenith/thumbs/  the pictures' thumbnails (named by the
             file's path, size and time)
+    /lib/img/NAME  the picture decoders the thumbnails are made by
     ~/.local/share/Trash/files, info  the trash (NAME.trashinfo: Path=,
             DeletionDate=)
     /usr/share/zenith/apps/NAME.app  programs: exec and types lines
 
 NOTES
-    Thumbnails are made for PNG pictures of at most 2 MB and 2048 x 2048,
-    by a helper (zenith-files -T) so the window never waits for one; other
-    pictures show their kind's icon. A folder shows at most 20,000 entries
-    (the status line says when there were more). At most 16 KB of paths
+    Thumbnails are made for pictures (JPEG, PNG, BMP, IFF ILBM, GIF) of
+    at most 24 MB, by the picture's decoder program (/lib/img/NAME, read
+    a piece at a time so the window never waits for one; a JPEG decoded
+    at 1/8); a picture that cannot be read shows its kind's icon. A
+    folder shows at most 20,000 entries (the status line says when there
+    were more). At most 16 KB of paths
     are dragged at once, 1,024 paths and 64 KB copied or cut (more is
     refused and said). A name with a line break cannot be dragged, copied
     or cut (said). Amiga icons are shown with
