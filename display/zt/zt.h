@@ -36,6 +36,15 @@ enum {                                  /* the parts (NAME.png in the theme's fo
     ZP_TABBAR, ZP_TAB, ZP_TAB_H, ZP_TAB_A, ZP_ROWSEL, ZP_ROWHOV, ZP_MENUSEL, ZP_TOOLTIP, ZP_N
 };
 extern const char *const zt_partname[ZP_N];
+enum {                                  /* the icons (icons/16/NAME.png, icons/32/NAME.png, icons/64/NAME.png in the theme's
+                                         * icon folder; named "icon/16/NAME" and "icon/32/NAME" by the window manager) */
+    ZI_HOME, ZI_FOLDER, ZI_FOLDER_OPEN, ZI_DISK, ZI_FLOPPY, ZI_CD, ZI_RAM, ZI_NETWORK, ZI_TRASH,
+    ZI_FILE, ZI_TEXT, ZI_PICTURE, ZI_SOUND, ZI_MODULE, ZI_ARCHIVE, ZI_PROGRAM, ZI_SCRIPT, ZI_FONT, ZI_PACKAGE,
+    ZI_CONFIG, ZI_DOCUMENT,
+    ZI_TERMINAL, ZI_FILES, ZI_SETTINGS, ZI_SCREEN, ZI_MOUSE, ZI_EDITOR, ZI_VIEWER, ZI_PLAYER, ZI_SEARCH, ZI_ZENITH,
+    ZI_INFO, ZI_N
+};
+extern const char *const zt_iconname[ZI_N];
 struct zt_part {
     unsigned short id;                  /* the named image (0: missing, drawn from the colours) */
     unsigned short w, h;                /* its size (the PNG's) */
@@ -57,8 +66,11 @@ struct zt_theme {
     struct { char name[24]; unsigned char size; } font[ZF_N];
     unsigned char hotx, hoty;           /* the pointer's hot spot */
     unsigned char wallkind;             /* 0 the desktop colour, 1 a gradient, 2 a tile */
-    unsigned wall[2];
+    unsigned char nwall;                /* the gradient's colours (2-4, evenly from the top to the bottom) */
+    unsigned wall[4];
     char walltile[32];
+    char wallart[32];                   /* a picture over the bottom of the wallpaper, repeated across ("": none) */
+    char idir[112];                     /* the icons' folder ("": none) */
     struct zt_part part[ZP_N];
 };
 /* the theme NAME (0: the user's setting, else "daylight") at the scale q, from ~/.config/zenith/themes/NAME/ or
@@ -74,6 +86,13 @@ int zt_png_upload(const char *path, int *w, int *h);
 /* a wallpaper's tile: the PNG repeated to at least 128 x 128 (whole tiles, at most 256 a side) before its upload, so
  * a small tile is a few drawing orders a screen, not thousands (D70 stage 7) -> its id, -errno; its size in w, h */
 int zt_tile_upload(const char *path, int *w, int *h);
+/* a PNG decoded into premultiplied ARGB (malloc's: the caller frees it) -> 0, -errno; its size in *w, *h */
+int zt_png_argb(const char *path, unsigned **px, int *w, int *h);
+int zt_tile_px(const unsigned *px, int tw, int th, int *w, int *h);    /* zt_tile_upload's of pixels (kept) */
+/* the wallpaper's tile [0] and art [1] as the last zt_theme_publish read them (premultiplied, 0: none; the
+ * publisher's, kept until its next run) */
+extern unsigned *zt_wall_px[2];
+extern int zt_wall_w[2], zt_wall_h[2];
 extern int zt_wmfont;                   /* the window manager's title font (theme.c), never freed by the kit */
 int zt_font_held(int id);               /* the kit holds this font of the table */    /* a PNG as an IMG_ARGB image -> its id, -errno */
 /* the user's settings (~/.config/zenith/settings, else /etc/zenith): "theme NAME", "scale 1|1.5|2"; the theme's name
@@ -84,7 +103,7 @@ int zt_settings_set(const char *theme);         /* the user's theme from now on 
 /* ---- widgets ---- */
 enum {                                  /* zt_w.kind */
     ZW_VBOX, ZW_HBOX, ZW_GROUP, ZW_LABEL, ZW_HEAD, ZW_BUTTON, ZW_CHECK, ZW_RADIO, ZW_FIELD, ZW_LIST, ZW_SCROLL,
-    ZW_SLIDER, ZW_PROGRESS, ZW_TABS, ZW_SEP, ZW_SPACE
+    ZW_SLIDER, ZW_PROGRESS, ZW_TABS, ZW_SEP, ZW_SPACE, ZW_GRID
 };
 #define ZWF_GROW    1                   /* takes a share of its box's spare room (along the box) */
 #define ZWF_FILL    2                   /* as wide (vbox) or tall (hbox) as its box */
@@ -115,6 +134,7 @@ struct zt_w {
     unsigned char group;                /* radio buttons of one group */
     const char *(*item)(struct zt_w *w, int i);     /* a list's row i (0: none) */
     int count;                          /* its rows */
+    const char *(*icon)(struct zt_w *w, int i);     /* a list's or a grid's icon of row i (an icon's name; 0: none) */
 };
 struct zt_w *zt_new(int kind, const char *text);
 struct zt_w *zt_add(struct zt_w *box, struct zt_w *w);     /* -> w (at the end of box) */
@@ -128,6 +148,10 @@ struct zt_w *zt_check(const char *text, int on, zt_cb fn);
 struct zt_w *zt_radio(const char *text, int group, int on, zt_cb fn);
 struct zt_w *zt_field(char *buf, int cap, zt_cb fn);
 struct zt_w *zt_list(int count, const char *(*item)(struct zt_w *, int), zt_cb fn);
+/* a grid of icons with their names below (D70 stage 8): count cells, item(i) the name, icon(i) the icon's name; the
+ * choice in value; fn on Return or a double click */
+struct zt_w *zt_grid(int count, const char *(*item)(struct zt_w *, int), const char *(*icon)(struct zt_w *, int),
+                     zt_cb fn);
 struct zt_w *zt_slider(int min, int max, int value, zt_cb fn);
 struct zt_w *zt_progress(int value, int max);
 struct zt_w *zt_tabs(zt_cb fn);         /* its children are its pages: zt_tab adds one */
@@ -156,6 +180,8 @@ struct zt_win {
 };
 /* a window of kind WK_NORMAL on root, at least w x h (0: the root's wanted size), its title kept -> 0 and errno */
 struct zt_win *zt_window(const char *title, struct zt_w *root, int w, int h);
+/* the same, the frame wanted at x, y (-1, -1: where the window manager puts it; it may place it elsewhere) */
+struct zt_win *zt_window_at(const char *title, struct zt_w *root, int x, int y, int w, int h);
 void zt_close(struct zt_win *w);
 int zt_menu(struct zt_win *w, const char *menus);  /* DPY_MENU's text: the panel shows them; picks call w->menu */
 
@@ -185,3 +211,8 @@ void zt_part(int win, int part, int x, int y, int w, int h);       /* nine-part 
 int zt_textw(int font, const char *s, int n);
 void zt_text(int win, int font, int x, int y, unsigned fg, int bg, const char *s, int n);   /* bg -1: none */
 int zt_px(int units);                   /* units of the grid in pixels at the scale */
+/* the theme's icon NAME (zt_iconname's) at 16 or 32 (logical) -> the shared image's id, 0 none; zt_iconpx(size) its
+ * pixels a side at the scale (the 2x pictures at 2x) */
+int zt_icon(const char *name, int size);
+int zt_iconpx(int size);
+void zt_icon_draw(int win, int id, int size, int x, int y);

@@ -8,7 +8,7 @@ gamma 1.1
 desktop #0B0D10
 window #14171C
 text #C9D1D9
-text-dim #6E7681
+text-dim #7E8691
 accent #1FB8A6
 accent-text #05080A
 select-text #E6F1F0
@@ -17,7 +17,7 @@ panel-text #C9D1D9
 title-active #1A1E24
 title-inactive #111418
 title-text #E6EDF3
-title-text-inactive #5A626C
+title-text-inactive #6B737E
 select #1D3B3A
 field #0E1014
 border #2A2F37
@@ -27,7 +27,7 @@ ok #3FB950
 warn #D29922
 shadow #000000
 group #111419
-classic #0B0D10 #C9D1D9 #E6EDF3 #05080A #1FB8A6 #1A1E24 #6E7681 #05080A #14171C #E5484D #3FB950 #D29922 #1D3B3A #B072D1 #39C5CF #2A2F37
+classic #0B0D10 #C9D1D9 #E6EDF3 #05080A #1FB8A6 #1A1E24 #7E8691 #05080A #14171C #E5484D #3FB950 #D29922 #1D3B3A #B072D1 #39C5CF #2A2F37
 
 unit 4
 control 6
@@ -57,6 +57,23 @@ font-head go-medium 20
 
 pointer-hot 2 2
 wallpaper tile wallpaper.png
+wallpaper-art art.png
+
+# the 8-bit palette (docs/d70-zenith.md 24.3): ramps of the theme's own colours, each "pal8" line one ramp
+# ("pal8+" goes on with it); a colour farther than pal8-limit from every ramp is dithered in a small cube
+pal8-limit 16
+pal8 #000000 #020303 #030507 #05080A #070A0C #090B0E #0C0E11 #0E1014 #101216 #111418 #111419 #12161A
+pal8+ #14171C #16191F #181C21 #1A1E24 #1C2027 #1F2329 #21252C #23282F #252A32 #282D34 #2A2F37
+pal8 #2A2F37 #373D45 #444A53 #515862 #5E6570 #6B737E #747C88 #7E8691 #8A929D #979FA9 #A4ACB5 #B0B8C1
+pal8+ #BCC4CD #C9D1D9 #D8DFE6 #E6EDF3 #E6F1F0
+pal8 #0E1014 #131E21 #182D2D #1D3B3A #1C4946 #1B5752 #1A655E #197369 #188175 #178F81 #1A9D8D #1CAA9A
+pal8+ #1FB8A6 #2BC1AF #37CAB9 #43D4C2 #4FDDCC #5BE6D5
+pal8 #090B0E #0C1416 #0E1E1E #112727 #14302F #153A38 #164442 #184E4B #195855 #1A625E #1B6C68 #1D7671
+pal8+ #1E807B #1F8A84
+pal8 #090B0E #2E1518 #521F23 #772A2E #9C3438 #C03E42 #E5484D
+pal8 #090B0E #281622 #462036 #652B4A #84355E #A34072 #C14A86 #E0559A #F070B0 #FF8CC6
+pal8 #090B0E #261F11 #423414 #5F4817 #7C5C19 #99701C #B5851F #D29922
+pal8 #14171C #1F4029 #2A6836 #349043 #3FB950
 
 # the parts: nine-part insets (left top right bottom) at 1x; an outset draws the part that much outside its control
 inset button-disabled 1 1 1 1
@@ -71,8 +88,8 @@ inset field-disabled 1 1 1 1
 inset field-focus 2 2 2 2
 inset focus 1 1 1 1
 outset focus 2
-inset frame-active 1 27 1 1
-inset frame-inactive 1 27 1 1
+inset frame-active 1 27 25 1
+inset frame-inactive 1 27 25 1
 inset group 1 1 1 1
 inset list 1 1 1 1
 inset menu 1 1 1 1

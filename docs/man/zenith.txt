@@ -36,7 +36,14 @@ DESCRIPTION
     The launcher (Run..., or Amiga+R): type a few letters of a program's
     name, Up and Down choose, Return runs it (nothing listed: what was
     typed runs as a command line), Esc closes it. Its programs are the
-    .app files in /usr/share/zenith/apps.
+    .app files in /usr/share/zenith/apps, each shown with its icon.
+
+    The desktop shows the theme's wallpaper: a gradient or a tile, and a
+    picture along the bottom of the screen (hills in Daylight, a floor to
+    the horizon in Heritage, the city's edge in the rain in Undercity).
+    Each theme has its own icons (folders, drives, kinds of files,
+    programs), which every Zenith program finds by name. On an 8-bit card
+    the screen is shown in a palette made of the theme's own colours.
 
     Log out (the Zenith menu, the keys file's logout, SIGINT or SIGTERM)
     asks every program on the desktop to end; then the login screen comes
@@ -62,7 +69,8 @@ FILES
                 68060 or Emu68)
     /usr/share/themes/NAME/  the themes (Daylight, Heritage, Undercity;
                 a user's own in ~/.config/zenith/themes/NAME/ first; at
-                most 8 in the Theme menu)
+                most 8 in the Theme menu); their icons in icons/16,
+                icons/32 and icons/64 there
     ~/.cache/zenith/NAME.1x, NAME.2x
                 a theme's pictures decoded, made at its first use and
                 again when its theme file or folders change (a picture
@@ -70,13 +78,14 @@ FILES
                 file, or remove the cache file)
     /usr/share/zenith/apps/NAME.app
                 a launcher's program: "name" its name, "exec" its command
-                line (through /bin/sh -c), "icon" (the icon set's name,
-                later); at most 48
+                line (through /bin/sh -c), "icon" the name of one of the
+                theme's icons (folder, files, terminal, settings, screen,
+                mouse, editor, viewer, player, ...); at most 48
     /etc/dlogin.d/zenith  the session's line in dlogin's list
 
 NOTES
-    The clock is UTC (Zenix has no time zones yet). Notifications, the
-    desktop's icons and the icon set are later stages of D70. Zenith's
+    The clock is UTC (Zenix has no time zones yet). Notifications and
+    icons on the desktop are later stages of D70. Zenith's
     minimum is a 68030 with 16 MB of fast RAM and a graphics card; it
     runs on less, slowly.
 

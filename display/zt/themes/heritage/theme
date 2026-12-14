@@ -8,7 +8,7 @@ gamma 1.2
 desktop #4A6FA5
 window #B4B8C0
 text #000000
-text-dim #4A4E56
+text-dim #42464D
 accent #E8892A
 accent-text #000000
 select-text #FFFFFF
@@ -27,7 +27,7 @@ ok #3C8A4A
 warn #E8892A
 shadow #000000
 group #B4B8C0
-classic #4A6FA5 #000000 #FFFFFF #4A4E56 #4A6FA5 #B4B8C0 #4A4E56 #FFFFFF #B4B8C0 #B3302A #3C8A4A #E8892A #8FAAD0 #9A5BB0 #3A9AAA #000000
+classic #4A6FA5 #000000 #FFFFFF #42464D #4A6FA5 #B4B8C0 #42464D #FFFFFF #B4B8C0 #B3302A #3C8A4A #E8892A #8FAAD0 #9A5BB0 #3A9AAA #000000
 
 unit 4
 control 6
@@ -55,7 +55,23 @@ font-small go 12
 font-head go-medium 20
 
 pointer-hot 2 2
-wallpaper tile wallpaper.png
+wallpaper gradient #1C3264 #3F62A0 #5B80BC
+wallpaper-art art.png
+
+# the 8-bit palette (docs/d70-zenith.md 24.3): ramps of the theme's own colours, each "pal8" line one ramp
+# ("pal8+" goes on with it); a colour farther than pal8-limit from every ramp is dithered in a small cube
+pal8-limit 22
+pal8 #000000 #0D0E0F #1A1C1F #282A2E #35383E #42464D #4F535A #5C6068 #696D75 #757A82 #82878F #8F949D
+pal8+ #9CA1AA #A8ACB5 #B4B8C0 #BEC2C9 #C8CCD2 #D6D9DD #E4E6E8 #F1F2F4 #FFFFFF
+pal8 #1C3264 #223B6E #284478 #2E4D82 #34548C #395B96 #3F62A0 #4468A2 #4A6FA5 #5075AD #557AB4 #5B80BC
+pal8+ #6588C0 #7091C4 #7A99C8 #85A2CC #8FAAD0 #9AB2D5 #A5BBD9 #B1C4DE #BCCCE3 #C7D4E8 #D2DDEC #DDE6F1
+pal8+ #E9EEF6 #F4F6FA #FFFFFF
+pal8 #000000 #0A0F17 #141E2D #1E2D44 #273C5B #314B71 #3B5A88
+pal8 #000000 #190E04 #321D07 #4B2B0A #643A0E #7E4812 #975615 #B06518 #C9731C #D87E23 #E8892A #ED973D
+pal8+ #F1A550 #F6B464 #FAC277 #FFD08A #FFD9A1 #FFE3B9 #FFECD0 #FFF6E8 #FFFFFF
+pal8 #B4B8C0 #BDB0A7 #C5A88E #CEA075 #D7995C #DF9143 #E8892A
+pal8 #000000 #0F2212 #1E4525 #2D6838 #3C8A4A
+pal8 #000000 #2D0C0A #5A1815 #862420 #B3302A
 
 # the parts: nine-part insets (left top right bottom) at 1x; an outset draws the part that much outside its control
 inset button-disabled 2 2 2 2

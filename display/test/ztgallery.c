@@ -90,13 +90,21 @@ static void desk_tile(void)
         dpy_image_free(grad_id);
     tile_id = grad_id = 0;
     if (zt_th.wallkind == 1) {          /* the gradient as zenith draws it (desk.c): a picture one pixel wide, stretched */
-        int H = dpy_h;
-        unsigned *g = malloc((unsigned)H * 4), a = zt_th.wall[0], b = zt_th.wall[1];
+        int H = dpy_h, n = zt_th.nwall >= 2 && zt_th.nwall <= 4 ? zt_th.nwall : 2;
+        unsigned *g = malloc((unsigned)H * 4);
         for (int y = 0; g && y < H; y++) {
-            unsigned c = 0xFF000000u;
+            int sg = 0;
+            while (sg + 1 < n - 1 && y > (sg + 1) * (H - 1) / (n - 1))
+                sg++;
+            int p0 = sg * (H - 1) / (n - 1), p1 = (sg + 1) * (H - 1) / (n - 1), d = p1 - p0 > 0 ? p1 - p0 : 1;
+            unsigned a = zt_th.wall[sg], b = zt_th.wall[sg + 1], c = 0xFF000000u;
+            if (p1 == p0) {
+                g[y] = a | 0xFF000000u;
+                continue;
+            }
             for (int k = 0; k < 24; k += 8) {
                 int ca = (int)(a >> k & 255), cb = (int)(b >> k & 255);
-                c |= (unsigned)((ca * (H - 1 - y) + cb * y + (H - 1) / 2) / (H - 1)) << k;
+                c |= (unsigned)((ca * (p1 - y) + cb * (y - p0) + d / 2) / d) << k;
             }
             g[y] = c;
         }
@@ -315,7 +323,7 @@ static void gallery(void)
     vol->flags |= ZWF_GROW;
     prog = zt_add(g, zt_progress(65, 100));
     zt_add(root, row);
-    struct zt_win *w = manage(zt_window("Controls", root, 0, 0));
+    struct zt_win *w = manage(smode ? zt_window_at("Controls", root, 36, 236, 0, 0) : zt_window("Controls", root, 0, 0));
     if (w) {
         w->close = quit_all;
         w->menu = menu_pick;
@@ -329,7 +337,7 @@ static void gallery(void)
     l->sh = (short)(8 * zt_th.row + 2);
     struct zt_w *st = zt_add(root, zt_label("30 items, 4.2 MB free"));
     st->flags |= ZWF_DIM | ZWF_SMALL;
-    manage(zt_window("Files", root, 260, 0));
+    manage(smode ? zt_window_at("Files", root, 24, 48, 260, 0) : zt_window("Files", root, 260, 0));
     /* Settings: tabs; the Look page switches the theme live */
     root = zt_vbox();
     struct zt_w *tabs = zt_add(root, zt_tabs(0)), *p1 = zt_vbox(), *p2 = zt_vbox(), *p3 = zt_vbox();
@@ -350,7 +358,27 @@ static void gallery(void)
     zt_tab(tabs, "Look", p1);
     zt_tab(tabs, "Text", p2);
     zt_tab(tabs, "About", p3);
-    manage(zt_window("Settings", root, 300, 0));
+    manage(smode ? zt_window_at("Settings", root, 452, 316, 300, 0) : zt_window("Settings", root, 300, 0));
+}
+/* Places: every icon of the theme in a grid (D70 stage 8) */
+static const char *const icon_label[ZI_N] = {
+    "Home", "Folder", "Open folder", "Work", "Floppy", "CD", "RAM disk", "Network", "Trash",
+    "File", "Notes.txt", "Photo.png", "Sample.wav", "Song.mod", "Backup.lha", "Program", "Startup.sh", "Font",
+    "Package", "Config", "Letter.doc",
+    "Terminal", "Files", "Settings", "Screen", "Mouse", "Editor", "Viewer", "Player", "Search", "Zenith", "About",
+};
+static const char *icon_item(struct zt_w *w, int i) { (void)w; return i >= 0 && i < ZI_N ? icon_label[i] : 0; }
+static const char *icon_name(struct zt_w *w, int i) { (void)w; return i >= 0 && i < ZI_N ? zt_iconname[i] : 0; }
+static void icons_win(void)
+{
+    struct zt_w *root = zt_vbox();
+    struct zt_w *g = zt_add(root, zt_grid(ZI_N, icon_item, icon_name, 0));
+    g->value = 1;
+    g->sw = (short)(4 * zt_px(22) + 2);
+    g->sh = (short)(3 * (zt_th.unit * 5 + zt_iconpx(32) + zt_font[ZF_SMALL].height) + 2);
+    struct zt_w *st = zt_add(root, zt_label("32 icons, drawn for this theme"));
+    st->flags |= ZWF_DIM | ZWF_SMALL;
+    manage(smode ? zt_window_at("Places", root, 404, 52, 0, 0) : zt_window("Places", root, 0, 0));
 }
 static struct zt_w *cbtn[2];
 static void check_scene(void)           /* two windows without titles, each an empty button; the second in front */
@@ -561,6 +589,14 @@ static void command(char *line)
         return;
     if (!strcmp(w[0], "theme") && n >= 2) theme_set(w[1]);
     else if (!strcmp(w[0], "gallery")) { gallery(); settle(); say("ztgallery: gallery\n"); }
+    else if (!strcmp(w[0], "icons")) {
+        icons_win();
+        settle();
+        int k = 0;
+        for (int i = 0; i < ZI_N; i++)
+            k += zt_icon(zt_iconname[i], 16) > 0 && zt_icon(zt_iconname[i], 32) > 0;
+        say("ztgallery: icons %d of %d found\n", k, ZI_N);
+    }
     else if (!strcmp(w[0], "check")) { check_scene(); settle(); say("ztgallery: check\n"); }
     else if (!strcmp(w[0], "flat") && n >= 2) { flat_desk = atoi(w[1]); desk_all(); settle(); }
     else if (!strcmp(w[0], "moveto") && n >= 3) { moveto(atoi(w[1]), atoi(w[2])); settle(); }
@@ -598,7 +634,8 @@ static void command(char *line)
         char *av[] = { "/bin/zenith", "-v", 0 };
         int pid = sys_spawn("/bin/zenith", av, 0);
         themed = 0;
-        for (int t = 0; pid > 0 && !themed && t < 400; t++)
+        /* (at most 120 s: a theme's first decode takes a while on a 14 MHz 68020) */
+        for (u32 t0 = sys_ticks(); pid > 0 && !themed && sys_ticks() - t0 < 12000; )
             zt_step(5);
         settle();
         say("ztgallery: session %d %s\n", pid, themed ? "themed" : "no theme came");

@@ -8,7 +8,7 @@ gamma 1.4
 desktop #5B7A99
 window #F4F5F7
 text #1E2329
-text-dim #6B7480
+text-dim #636C78
 accent #2F6FDB
 accent-text #FFFFFF
 select-text #1E2329
@@ -17,7 +17,7 @@ panel-text #1E2329
 title-active #E9ECF0
 title-inactive #F4F5F7
 title-text #1E2329
-title-text-inactive #8A929C
+title-text-inactive #7E8690
 select #D6E4FB
 field #FFFFFF
 border #C9CED6
@@ -27,7 +27,7 @@ ok #2E9E5B
 warn #D99A1E
 shadow #0E1B2C
 group #FBFBFC
-classic #5B7A99 #1E2329 #FFFFFF #6B7480 #2F6FDB #E9ECF0 #8A929C #FFFFFF #F4F5F7 #D2453C #2E9E5B #D99A1E #D6E4FB #8E5BC2 #2A9DB5 #C9CED6
+classic #5B7A99 #1E2329 #FFFFFF #636C78 #2F6FDB #E9ECF0 #7E8690 #FFFFFF #F4F5F7 #D2453C #2E9E5B #D99A1E #D6E4FB #8E5BC2 #2A9DB5 #C9CED6
 
 unit 4
 control 6
@@ -42,7 +42,7 @@ title 29
 corners 6 6
 title-centre yes
 title-pad 10
-shadow 18 14 18 24
+shadow 14 10 14 18
 gadget close right 28
 gadget zoom right 50
 gadget min right 72
@@ -56,7 +56,26 @@ font-small go 12
 font-head go-medium 20
 
 pointer-hot 2 2
-wallpaper gradient #4F6E8E #9AAFC4
+wallpaper gradient #3F6A9C #7FA0C6 #D3DEEA
+wallpaper-art art.png
+
+# the 8-bit palette (docs/d70-zenith.md 24.3): ramps of the theme's own colours, each "pal8" line one ramp
+# ("pal8+" goes on with it); a colour farther than pal8-limit from every ramp is dithered in a small cube
+pal8-limit 20
+pal8 #1E2329 #2A2F36 #353B43 #404850 #4C545E #58606B #636C78 #707984 #7E8690 #8A929C #979EA7 #A4AAB3
+pal8+ #B0B6BF #BCC2CA #C9CED6 #D4D8DF #DEE2E7 #E9ECF0 #F4F5F7 #FBFBFC #FFFFFF
+pal8 #3F6A9C #4872A2 #5179A8 #5A81AE #6489B4 #6D91BA #7698C0 #7FA0C6 #8AA8CA #94B0CF #9EB7D4 #A9BFD8
+pal8+ #B4C7DC #BECEE1 #C8D6E6 #D3DEEA
+pal8 #2F5179 #3E5E83 #4D6A8C #5C7796 #6B829C #7A8CA2 #8897A9 #97A2AF
+pal8 #FFFFFF #F1F6FE #E4EDFC #D6E4FB #C3D7F7 #B1CAF4 #9EBDF0 #8CB0ED #79A3E9 #6796E6 #5489E2 #427CDF
+pal8+ #2F6FDB #2A65CA #245AB9 #1F50A8
+pal8 #1E2329 #2D333A #3D434C #4C535E #5B636F #6B7380 #7A8492 #8994A4 #99A4B5 #A8B4C6 #B7C4D8 #C7D4EA
+pal8+ #D6E4FB
+pal8 #F4F5F7 #E8EAEC #DCDEE2 #D0D3D7 #C4C7CC #B9BCC2 #ADB0B7 #A1A5AC #9599A2 #898E97
+pal8 #3F7FD4 #4E8DDF #5D9BEA #6DA7ED #7CB3F0 #8CBFF2 #9CCBF5
+pal8 #FFFFFF #F9E4E3 #F2CAC7 #ECAFAB #E59590 #DF7A74 #D86058 #D2453C #B3372F
+pal8 #FFFFFF #D5ECDE #ABD8BD #82C59D #58B17C #2E9E5B
+pal8 #FFFFFF #FAE9CA #F4D396 #EEBD61 #E9A72C
 
 # the parts: nine-part insets (left top right bottom) at 1x; an outset draws the part that much outside its control
 inset button-disabled 6 6 6 6
@@ -85,8 +104,8 @@ inset row-select 4 4 4 4
 inset scroll-thumb 0 6 0 6
 inset scroll-thumb-hover 0 6 0 6
 inset scroll-track 0 6 0 6
-inset shadow-active 42 38 42 48
-inset shadow-inactive 42 38 42 48
+inset shadow-active 38 34 38 42
+inset shadow-inactive 38 34 38 42
 inset slider-fill 2 0 2 0
 inset slider-track 2 0 2 0
 inset tab-active 6 6 6 6
@@ -136,8 +155,8 @@ size row-select 9 9 18 18
 size scroll-thumb 12 13 24 26
 size scroll-thumb-hover 12 13 24 26
 size scroll-track 12 13 24 26
-size shadow-active 85 87 170 174
-size shadow-inactive 85 87 170 174
+size shadow-active 77 77 154 154
+size shadow-inactive 77 77 154 154
 size slider-fill 5 4 10 8
 size slider-knob 20 20 40 40
 size slider-knob-hover 20 20 40 40

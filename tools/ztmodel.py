@@ -26,6 +26,9 @@ import sys
 import numpy as np
 from PIL import Image
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pal8 as pal8m  # noqa: E402
+
 
 def mul(a, k):
     t = a * k + 128
@@ -80,9 +83,24 @@ class Theme:
 
     def pens(self):
         """the 16 pens as the server holds them: the theme's classic colours cut to 4 bits a gun (DPY_WM_STYLE's
-        12-bit palette), each nibble times 17"""
+        12-bit palette), each nibble times 17; with the theme's 8-bit ramps (DPY_WM_PAL8, its pal8 lines, read as
+        the kit reads them) in .ent and .lim (D70 stage 8)"""
         c = getattr(self, 'classic', [0] * 16)
-        return [((v >> 20 & 15) * 17) << 16 | ((v >> 12 & 15) * 17) << 8 | (v >> 4 & 15) * 17 for v in c]
+        p = Pens(((v >> 20 & 15) * 17) << 16 | ((v >> 12 & 15) * 17) << 8 | (v >> 4 & 15) * 17 for v in c)
+        p.ent, p.lim = [], 24
+        for ln in open(os.path.join(self.dir, 'theme')):
+            w = ln.split()
+            if len(w) >= 2 and w[0] == 'pal8-limit':
+                p.lim = max(0, min(255, int(w[1])))
+            elif w and w[0] in ('pal8', 'pal8+'):
+                first = w[0] == 'pal8'
+                for v in w[1:]:
+                    if v.startswith('#') and len(v) == 1:
+                        break
+                    if v.startswith('#') and len(v) in (7, 9) and len(p.ent) < pal8m.PAL8MAX:
+                        p.ent.append((int(v[1:], 16) & 0xFFFFFF) | (pal8m.START if first else 0))
+                        first = False
+        return p
 
     def pic(self, name):
         if name not in self.pics:
@@ -247,7 +265,14 @@ def grey_ix(v):
     return 16 + v // 51 * 43 if v % 51 == 0 else 232 + (v - 8) // 10
 
 
+class Pens(list):
+    """the 16 pens, and the theme's ramps for the 8-bit palette (tools/pal8.py)"""
+    ent, lim = [], 24
+
+
 def pal8(pens):
+    if getattr(pens, 'ent', None):
+        return np.array(pal8m.palette(pens, pens.ent), np.int64)
     p = list(pens[:16])
     p += [(i // 36 * 51) << 16 | (i // 6 % 6 * 51) << 8 | (i % 6 * 51) for i in range(216)]
     p += [(8 + 10 * i) * 0x010101 for i in range(24)]
@@ -256,7 +281,9 @@ def pal8(pens):
 
 def dither8(rgb, pens):
     """each pixel's index: the lowest pen of exactly its colour, else the 4 x 4 ordered dither (threshold t: the
-    upper level when (v - lo) * 32 > (2t + 1) * (hi - lo))"""
+    upper level when (v - lo) * 32 > (2t + 1) * (hi - lo)); with a theme's ramps, tools/pal8.py's rule"""
+    if getattr(pens, 'ent', None):
+        return pal8m.dither(rgb, pens, pens.ent, pens.lim)
     H, W = rgb.shape
     t = BAYER[np.arange(H)[:, None] & 3, np.arange(W)[None, :] & 3]
     r, g, b = rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255

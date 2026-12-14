@@ -20,30 +20,60 @@ import ztmodel as zm  # noqa: E402
 
 
 def wallpaper(th, W, H):
-    kind, a, b, tile = None, 0, 0, None
+    """the session's wallpaper (display/zenith/desk.c's rule, D70 stages 6 and 8): a gradient of 2-4 colours evenly
+    from the top row to the bottom one (row y between stops p0 and p1: each gun (a (p1 - y) + b (y - p0) + d // 2) // d,
+    d = p1 - p0, the stops at s (H - 1) // (n - 1)), or the tile repeated over black, or the desktop colour; then the
+    theme's art (wallpaper-art, premultiplied) over its bottom rows, repeated across from x 0"""
+    kind, stops, tile, art = None, [], None, None
     for ln in open(os.path.join(th.dir, 'theme')):
         w = ln.split()
         if len(w) >= 3 and w[0] == 'wallpaper':
-            if w[1] == 'gradient' and len(w) >= 4:
-                kind, a, b = 'g', zm.hexc(w[2]), zm.hexc(w[3])
+            if w[1] == 'gradient' and 4 <= len(w) <= 6:
+                kind, stops = 'g', [zm.hexc(v) for v in w[2:]]
             elif w[1] == 'tile':
                 kind, tile = 't', w[2]
+        elif len(w) >= 2 and w[0] == 'wallpaper-art':
+            art = w[1]
     if kind == 'g':
-        y = np.arange(H, dtype=np.int64)
+        n = len(stops)
         c = np.zeros(H, np.int64)
-        for k in (0, 8, 16):
-            ca, cb = a >> k & 255, b >> k & 255
-            c |= ((ca * (H - 1 - y) + cb * y + (H - 1) // 2) // (H - 1)) << k
-        return np.repeat(c[:, None], W, axis=1)
-    if kind == 't':
-        p = os.path.join(th.dir, tile)
-        im = np.asarray(Image.open(p).convert('RGBA')).astype(np.int64)
-        al = im[..., 3]
-        pre = al << 24 | zm.mul(im[..., 0], al) << 16 | zm.mul(im[..., 1], al) << 8 | zm.mul(im[..., 2], al)
+        for y in range(H):
+            sg = 0
+            while sg + 1 < n - 1 and y > (sg + 1) * (H - 1) // (n - 1):
+                sg += 1
+            p0, p1 = sg * (H - 1) // (n - 1), (sg + 1) * (H - 1) // (n - 1)
+            d = max(p1 - p0, 1)
+            if p1 == p0:
+                c[y] = stops[sg]
+                continue
+            v = 0
+            for k in (0, 8, 16):
+                ca, cb = stops[sg] >> k & 255, stops[sg + 1] >> k & 255
+                v |= ((ca * (p1 - y) + cb * (y - p0) + d // 2) // d) << k
+            c[y] = v
+        base = np.repeat(c[:, None], W, axis=1)
+    elif kind == 't':
+        pre = premul(os.path.join(th.dir, tile))
         th_, tw_ = pre.shape
         rep = np.tile(pre, ((H + th_ - 1) // th_, (W + tw_ - 1) // tw_))[:H, :W]
-        return zm.over(rep, np.zeros((H, W), np.int64))
-    return np.full((H, W), th.col['desktop'], np.int64)
+        base = zm.over(rep, np.zeros((H, W), np.int64))
+    else:
+        base = np.full((H, W), th.col['desktop'], np.int64)
+    if art and os.path.exists(os.path.join(th.dir, art)):
+        ap = premul(os.path.join(th.dir, art))
+        ah, aw = ap.shape
+        y0, cy = H - ah, 0
+        if y0 < 0:
+            cy, y0 = -y0, 0
+        rep = np.tile(ap[cy:], (1, (W + aw - 1) // aw))[:, :W]
+        base[y0:] = zm.over(rep, base[y0:])
+    return base
+
+
+def premul(path):
+    im = np.asarray(Image.open(path).convert('RGBA')).astype(np.int64)
+    al = im[..., 3]
+    return al << 24 | zm.mul(im[..., 0], al) << 16 | zm.mul(im[..., 1], al) << 8 | zm.mul(im[..., 2], al)
 
 
 def model(th, wins, W, H):

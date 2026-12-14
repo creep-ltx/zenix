@@ -97,6 +97,7 @@ static void refilter(void)
     }
 }
 static const char *item(struct zt_w *w, int i) { (void)w; return i >= 0 && i < nmatch ? apps[match[i]].name : 0; }
+static const char *icon(struct zt_w *w, int i) { (void)w; return i >= 0 && i < nmatch ? apps[match[i]].icon : 0; }
 static void close_it(struct zt_win *w)
 {
     (void)w;
@@ -154,6 +155,7 @@ void launch_open(void)
         }
         field->flags |= ZWF_FILL;
         list->flags |= ZWF_FILL | ZWF_GROW;
+        list->icon = icon;              /* (D70 stage 8: each program's icon) */
         hint->flags |= ZWF_DIM | ZWF_SMALL;
     }
     field->len = field->cur = 0;

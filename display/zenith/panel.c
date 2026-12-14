@@ -143,10 +143,16 @@ void panel_draw(void)
     unsigned bg = zt_th.col[ZC_PANEL], fg = zt_th.col[ZC_PANEL_TEXT], dim = zt_th.col[ZC_DIM];
     zt_fill(panel_id, 0, 0, dpy_w, panel_h - 1, bg);
     zt_fill(panel_id, 0, panel_h - 1, dpy_w, 1, zt_th.col[ZC_BORDER]);
-    int x = pad() + 4, gap = pad() * 2;
+    int x = pad() + 4, gap = pad() * 2, x0 = x;
+    int logo = zt_icon("zenith", 16), lp = zt_iconpx(16);   /* (D70 stage 8: the theme's mark before the name) */
+    if (logo) {
+        zt_icon_draw(panel_id, logo, 16, x, (panel_h - 1 - lp) / 2);
+        x += lp + zt_th.unit + zt_th.unit / 2;
+    }
     int w = zt_textw(ZF_BOLD, "Zenith", 6);
-    zt_text(panel_id, ZF_BOLD, x, ty(ZF_BOLD), zt_th.col[ZC_ACCENT], (int)bg, "Zenith", 6);
-    hit(x - pad(), x + w + pad(), H_ZENITH, 0);
+    zt_text(panel_id, ZF_BOLD, x, ty(ZF_BOLD), logo ? fg : zt_th.col[ZC_ACCENT], (int)bg, "Zenith", 6);  /* (the mark is
+                                         * the accent; the accent as text is too faint on some themes' panels) */
+    hit(x0 - pad(), x + w + pad(), H_ZENITH, 0);
     x += w + gap;
     for (int m = 0; mtext(m); m++) {    /* the focused program's menus */
         const char *t = mtext(m);
@@ -174,7 +180,7 @@ void panel_draw(void)
         char c = (char)('0' + n);
         int dw = zt_textw(ZF_SMALL, &c, 1);
         rx -= dw + pad();
-        zt_text(panel_id, ZF_SMALL, rx, ty(ZF_SMALL), n == cur_ws ? zt_th.col[ZC_ACCENT] : dim, (int)bg, &c, 1);
+        zt_text(panel_id, ZF_SMALL, rx, ty(ZF_SMALL), n == cur_ws ? fg : dim, (int)bg, &c, 1);
         hit(rx - pad() / 2, rx + dw + pad() / 2, H_WS, n);
     }
     rx -= gap;

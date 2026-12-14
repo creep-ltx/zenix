@@ -135,9 +135,9 @@ class Theme:
 
 
 # ---------------------------------------------------------------------------------------------------------- Daylight
-D = dict(desktop='#5B7A99', window='#F4F5F7', field='#FFFFFF', text='#1E2329', dim='#6B7480', accent='#2F6FDB',
+D = dict(desktop='#5B7A99', window='#F4F5F7', field='#FFFFFF', text='#1E2329', dim='#636C78', accent='#2F6FDB',
          accent_text='#FFFFFF', select='#D6E4FB', border='#C9CED6', title_a='#E9ECF0', title_i='#F4F5F7',
-         ttext_a='#1E2329', ttext_i='#8A929C', ok='#2E9E5B', warn='#D99A1E', danger='#D2453C')
+         ttext_a='#1E2329', ttext_i='#7E8690', ok='#2E9E5B', warn='#D99A1E', danger='#D2453C')
 
 
 def daylight(s):
@@ -155,12 +155,12 @@ def daylight(s):
         p.paint(rr(w, h, s, s, w - s, h, S(5)) * rect(w, h, S(3), s, w - S(3), S(2)), '#FFFFFF', 0.8)
         t.part('frame-active' if act else 'frame-inactive', p, (S(8), S(30), S(8), S(8)))
     # the shadow: the frame's shape blurred, a little down (sext 18 14 18 24)
-    for act in (1, 0):
-        F, el, et, er, eb = S(49), S(18), S(14), S(18), S(24)
+    for act in (1, 0):                  # (D70 stage 8: a little tighter: a quarter fewer pixels to blend, alpha past
+        F, el, et, er, eb = S(49), S(14), S(10), S(14), S(18)   # the edges under 1.2/255)
         w, h = el + F + er, et + F + eb
         p = Pic(w, h)
         m = rr(w, h, el, et + S(4 if act else 2), el + F, et + F + S(4 if act else 2), S(6))
-        p.paint(blur(m, S(7.5) if act else S(5)), '#0B1626', 0.46 if act else 0.24)
+        p.paint(blur(m, S(6) if act else S(4.5)), '#0B1626', 0.48 if act else 0.24)
         t.part('shadow-active' if act else 'shadow-inactive', p, (el + S(24), et + S(24), er + S(24), eb + S(24)))
     # the gadgets: a glyph on nothing, a round patch under the pointer, darker pressed; close turns red
     glyphs = {'close': [[(6.5, 6.5), (13.5, 13.5)], [(13.5, 6.5), (6.5, 13.5)]],
@@ -286,7 +286,7 @@ def daylight(s):
 
 
 # ---------------------------------------------------------------------------------------------------------- Heritage
-H = dict(desktop='#4A6FA5', window='#B4B8C0', field='#C8CCD2', text='#000000', dim='#4A4E56', accent='#E8892A',
+H = dict(desktop='#4A6FA5', window='#B4B8C0', field='#C8CCD2', text='#000000', dim='#42464D', accent='#E8892A',
          accent_text='#000000', select='#4A6FA5', select_text='#FFFFFF', light='#FFFFFF', dark='#000000',
          title_a='#4A6FA5', stripe='#3B5A88', title_i='#B4B8C0')
 
@@ -413,9 +413,9 @@ def heritage(s):
 
 
 # --------------------------------------------------------------------------------------------------------- Undercity
-U = dict(desktop='#0B0D10', window='#14171C', field='#0E1014', text='#C9D1D9', dim='#6E7681', accent='#1FB8A6',
+U = dict(desktop='#0B0D10', window='#14171C', field='#0E1014', text='#C9D1D9', dim='#7E8691', accent='#1FB8A6',
          accent_text='#05080A', select='#1D3B3A', select_text='#E6F1F0', border='#2A2F37', title_a='#1A1E24',
-         title_i='#111418', ttext_a='#E6EDF3', ttext_i='#5A626C', danger='#E5484D')
+         title_i='#111418', ttext_a='#E6EDF3', ttext_i='#6B737E', danger='#E5484D')
 
 
 def undercity(s):
@@ -427,14 +427,24 @@ def undercity(s):
         p = Pic(w, h)
         p.paint(rect(w, h, 0, 0, w, h), U['window'])
         p.paint(rect(w, h, 0, 0, w, S(26)), U['title_a'] if act else U['title_i'])
-        g = noise(w, S(24), 7 + act, 0.020 if act else 0.012)
+        # brushed, scratched metal: grain stretched along the bar, a few fine scratches, darker towards its foot
+        g = noise(w, S(24), 7 + act, 0.030 if act else 0.016)
+        g += np.linspace(0.012, -0.012, S(24))[:, None]
+        rng = np.random.default_rng(31 + act)
+        for _ in range(6):
+            y0, x0, ln = rng.integers(S(3), S(24)), rng.integers(0, w), rng.integers(S(6), S(20))
+            for k in range(ln):
+                yy, xx = y0 + k // 4, (x0 + k) % w
+                if yy < S(24):
+                    g[yy, xx] += 0.035 if act else 0.018
         p.a[S(2):S(26), :, :3] = np.clip(p.a[S(2):S(26), :, :3] + g[..., None], 0, 1)
-        if act:
+        if act:                             # the cold line over the bar, ending in a short hot one at its right
             p.paint(rect(w, h, 0, 0, w, S(2)), U['accent'])
+            p.paint(rect(w, h, w - S(22), 0, w - S(4), S(2)), U['danger'])
         p.paint(rect(w, h, 0, S(26), w, S(27)), '#07090B')
         p.paint(rect(w, h, 0, 0, s, h) + rect(w, h, w - s, 0, w, h) + rect(w, h, s, h - s, w - s, h) +
                 (0 if act else rect(w, h, s, 0, w - s, s)), '#2F353E' if act else '#22262C')
-        t.part('frame-active' if act else 'frame-inactive', p, (s, S(27), s, s))
+        t.part('frame-active' if act else 'frame-inactive', p, (s, S(27), S(25), s))
     # no soft shadow: a hard dark edge, and a darker offset under it (sext 1 1 3 3)
     for act in (1, 0):
         w = h = S(13)
@@ -447,7 +457,7 @@ def undercity(s):
             w = h = S(18)
             p = Pic(w, h)
             bg = {'n': None, 'h': '#232830', 'p': '#0B0D10'}[st]
-            fg = {'n': '#6E7681', 'h': '#E6EDF3', 'p': U['accent']}[st]
+            fg = {'n': '#7E8691', 'h': '#E6EDF3', 'p': U['accent']}[st]
             if g == 'close' and st == 'h':
                 bg, fg = U['danger'], '#0B0D10'
             if bg:
@@ -501,7 +511,7 @@ def undercity(s):
         p = Pic(w, h)
         p.paint(rect(w, h, 0, 0, w, h), '#2F353E')
         p.paint(rect(w, h, 0, 0, w, h) - rect(w, h, s, s, w - s, h - s), edge)
-        p.paint(rect(w, h, S(4), S(6), S(6), S(14)), U['accent'] if name.endswith('hover') else '#6E7681')
+        p.paint(rect(w, h, S(4), S(6), S(6), S(14)), U['accent'] if name.endswith('hover') else '#7E8691')
         t.part(name, p)
     w = h = S(3)
     p = Pic(w, h)
@@ -573,13 +583,13 @@ THEMES = {
         ok=D['ok'], warn=D['warn'], shadow='#0E1B2C', group='#FBFBFC'),
         metrics=['unit 4', 'control 6', 'pad 2', 'gap 2', 'row 6', 'radius 6', 'border 1', 'scrollbar 3',
                  'frame 1 30 1 6', 'title 29', 'corners 6 6', 'title-centre yes', 'title-pad 10',
-                 'shadow 18 14 18 24', 'gadget close right 28', 'gadget zoom right 50', 'gadget min right 72',
+                 'shadow 14 10 14 18', 'gadget close right 28', 'gadget zoom right 50', 'gadget min right 72',
                  'gadget-y 5'],
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go 14',
                'font-small go 12', 'font-head go-medium 20'],
         pointer=('#1E2329', '#FFFFFF', '#0E1B2C'), hot=(2, 2),
-        wallpaper='wallpaper gradient #4F6E8E #9AAFC4',
-        classic=['#5B7A99', '#1E2329', '#FFFFFF', '#6B7480', '#2F6FDB', '#E9ECF0', '#8A929C', '#FFFFFF',
+        wallpaper='wallpaper gradient #3F6A9C #7FA0C6 #D3DEEA', art=True,
+        classic=['#5B7A99', '#1E2329', '#FFFFFF', '#636C78', '#2F6FDB', '#E9ECF0', '#7E8690', '#FFFFFF',
                  '#F4F5F7', '#D2453C', '#2E9E5B', '#D99A1E', '#D6E4FB', '#8E5BC2', '#2A9DB5', '#C9CED6']),
     'heritage': dict(fn=heritage, title='Heritage', dark='no', gamma=12, colours=dict(
         desktop=H['desktop'], window=H['window'], text=H['text'], **{'text-dim': H['dim']}, accent=H['accent'],
@@ -594,8 +604,8 @@ THEMES = {
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go 14',
                'font-small go 12', 'font-head go-medium 20'],
         pointer=('#E8892A', '#000000', None), hot=(2, 2),
-        wallpaper='wallpaper tile wallpaper.png',
-        classic=['#4A6FA5', '#000000', '#FFFFFF', '#4A4E56', '#4A6FA5', '#B4B8C0', '#4A4E56', '#FFFFFF',
+        wallpaper='wallpaper gradient #1C3264 #3F62A0 #5B80BC', art=True,
+        classic=['#4A6FA5', '#000000', '#FFFFFF', '#42464D', '#4A6FA5', '#B4B8C0', '#42464D', '#FFFFFF',
                  '#B4B8C0', '#B3302A', '#3C8A4A', '#E8892A', '#8FAAD0', '#9A5BB0', '#3A9AAA', '#000000']),
     'undercity': dict(fn=undercity, title='Undercity', dark='yes', gamma=11, colours=dict(
         desktop=U['desktop'], window=U['window'], text=U['text'], **{'text-dim': U['dim']}, accent=U['accent'],
@@ -611,10 +621,192 @@ THEMES = {
         fonts=['font-ui go 14', 'font-bold go-medium 14', 'font-title go-medium 14', 'font-mono go 14',
                'font-small go 12', 'font-head go-medium 20'],
         pointer=('#0B0D10', '#1FB8A6', None), hot=(2, 2),
-        wallpaper='wallpaper tile wallpaper.png',
-        classic=['#0B0D10', '#C9D1D9', '#E6EDF3', '#05080A', '#1FB8A6', '#1A1E24', '#6E7681', '#05080A',
+        wallpaper='wallpaper tile wallpaper.png', art=True,
+        classic=['#0B0D10', '#C9D1D9', '#E6EDF3', '#05080A', '#1FB8A6', '#1A1E24', '#7E8691', '#05080A',
                  '#14171C', '#E5484D', '#3FB950', '#D29922', '#1D3B3A', '#B072D1', '#39C5CF', '#2A2F37']),
 }
+
+
+def save_rgb(a, path):
+    Image.fromarray(np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8), 'RGB').save(path, optimize=True)
+
+
+def save_rgba(a, path):
+    """a straight (not premultiplied) RGBA float picture"""
+    Image.fromarray(np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8), 'RGBA').save(path, optimize=True)
+
+
+def pnoise(w, seed, octaves, amp=1.0):
+    """smooth noise of period w along x: sums of sines of whole periods, fixed phases"""
+    rng = np.random.default_rng(seed)
+    x = np.arange(w) / w * 2 * np.pi
+    v = np.zeros(w)
+    for k, a in octaves:
+        v += a * np.sin(k * x + rng.random() * 2 * np.pi)
+    return v * amp
+
+
+def blur2(m, sigma):
+    """a periodic (wrapping) gaussian blur of a 2-d array, both ways"""
+    rad = int(sigma * 3 + 1)
+    x = np.arange(-rad, rad + 1)
+    g = np.exp(-x * x / (2 * sigma * sigma))
+    g /= g.sum()
+    out = np.zeros_like(m)
+    for i, k in enumerate(x):
+        out += g[i] * np.roll(m, k, axis=0)
+    m, out = out, np.zeros_like(m)
+    for i, k in enumerate(x):
+        out += g[i] * np.roll(m, k, axis=1)
+    return out
+
+
+def over_s(dst, rgb_, a):
+    """straight RGBA dst (h x w x 4) with colour rgb_ (h x w x 3 or 3) at alpha a (h x w) over it"""
+    a = np.clip(a, 0, 1)[..., None]
+    da = dst[..., 3:4]
+    oa = a + da * (1 - a)
+    oc = (np.asarray(rgb_) * a + dst[..., :3] * da * (1 - a)) / np.maximum(oa, 1e-6)
+    dst[..., :3] = np.where(oa > 0, oc, 0)
+    dst[..., 3:4] = oa
+
+
+def ridge_cov(h, ridge):
+    """coverage (h x w) of the land below a ridge line (w heights in rows from the top), smooth at the edge"""
+    y = np.arange(h)[:, None] + 0.5
+    return np.clip(y - ridge[None, :] + 0.5, 0, 1)
+
+
+def art_daylight(path):
+    """hills at first light, layer behind layer in haze (512 x 168, repeated across the screen's bottom)"""
+    W, Hh = 512, 168
+    a = np.zeros((Hh, W, 4))
+    layers = [(56, 10, 11, '#A9BED6', 0.80), (84, 14, 12, '#8AA6C6', 0.92), (112, 13, 13, '#6A89AF', 1.0),
+              (138, 9, 14, '#4E6D93', 1.0)]
+    y = np.arange(Hh)[:, None]
+    for i, (base, amp, seed, col, al) in enumerate(layers):
+        ridge = base + pnoise(W, seed, [(1, 1.0), (2, 0.55), (3, 0.3), (5, 0.18), (9, 0.08)], amp)
+        cov = ridge_cov(Hh, ridge)
+        c = np.array(rgb(col))
+        shade = np.clip((y - ridge[None, :]) / 60, 0, 1)[..., None]          # a little darker downwards
+        colour = c[None, None, :] * (1 - 0.10 * shade)
+        over_s(a, colour, cov * al)
+        if i < 3:                                                             # mist in the valley in front of it
+            mist = np.exp(-((y - (ridge[None, :] + 16)) / 9.0) ** 2) * cov * 0.0
+            mist = np.exp(-((y - (base + amp + 18)) / 8.0) ** 2) * np.ones((1, W))
+            over_s(a, np.array(rgb('#E8EEF5')), mist * 0.22)
+    save_rgba(a, path)
+
+
+def art_heritage(path):
+    """a floor of squares to a glowing horizon, a demo's oldest stage, drawn our own way (512 x 128)"""
+    W, Hh, H0 = 512, 128, 22
+    a = np.zeros((Hh, W, 4))
+    S = SS
+    yy = (np.arange(Hh * S) + 0.5) / S
+    xx = (np.arange(W * S) + 0.5) / S
+    # rows of squares: depth grows towards the bottom (a fake perspective: the rows only), columns 32 wide
+    z = np.where(yy > H0, 1400.0 / (yy - H0 + 7.0), 1e9)
+    row = np.floor(z / 8.0).astype(np.int64)
+    col = np.floor(xx / 64.0).astype(np.int64)
+    chk = (row[:, None] + col[None, :]) & 1
+    floor = (yy > H0)[:, None].astype(np.float64)
+    c0, c1 = np.array(rgb('#2E4D82')), np.array(rgb('#5C80B8'))
+    im = np.where(chk[..., None] == 1, c1, c0)
+    # darker far away (towards the horizon), lighter near
+    fade = np.clip((yy - H0) / (Hh - H0), 0, 1)[:, None, None]
+    near0 = np.exp(-((yy - H0) / 18.0) ** 2)[:, None, None]
+    im = im * (0.6 + 0.4 * fade)
+    im = im * (1 - near0 * 0.85) + np.array(rgb('#6E86B8')) * near0 * 0.85     # the far rows melt into haze
+    hi = Image.fromarray(np.clip(im * 255, 0, 255).astype(np.uint8), 'RGB').resize((W, Hh), Image.BOX)
+    fl = np.asarray(hi, np.float64) / 255
+    cov = np.asarray(Image.fromarray((np.repeat(floor, W * S, axis=1) * 255).astype(np.uint8)).resize((W, Hh),
+                     Image.BOX), np.float64) / 255
+    over_s(a, fl, cov)
+    y = np.arange(Hh)[:, None] + 0.5
+    glow = np.exp(-((y - H0) / 5.0) ** 2) * np.ones((1, W))
+    over_s(a, np.array(rgb('#F2A24A')), glow * 0.55)
+    line = np.clip(1.0 - np.abs(y - H0 - 0.5), 0, 1) * np.ones((1, W))
+    over_s(a, np.array(rgb('#FFD08A')), line)
+    save_rgba(a, path)
+
+
+def art_undercity(path):
+    """the city's edge at night in the rain: towers in two layers, a few lit windows, a sign, the haze of light
+    above them, rain over all (384 x 208, over the concrete tile; repeated across the screen's bottom)"""
+    W, Hh = 384, 208
+    rng = np.random.default_rng(2077)
+    a = np.zeros((Hh, W, 4))
+    y = np.arange(Hh)[:, None] + 0.5
+    # the haze: light from the street, cold teal with a sick magenta in it
+    haze = np.exp(-((y - 120) / 46.0) ** 2) * (0.75 + 0.25 * np.sin(np.arange(W) / W * 2 * np.pi * 2 + 1.3))[None, :]
+    over_s(a, np.array(rgb('#1F8A84')), haze * 0.34)
+    mag = np.exp(-((y - 108) / 34.0) ** 2) * np.clip(np.sin(np.arange(W) / W * 2 * np.pi + 2.2), 0, 1)[None, :]
+    over_s(a, np.array(rgb('#9A2E86')), mag * 0.30)
+
+    def towers(n, hmin, hmax, wmin, wmax, col, al, lit, seed):
+        r = np.random.default_rng(seed)
+        out = []
+        x = 0
+        while x < W:
+            w = int(r.integers(wmin, wmax))
+            h = int(r.integers(hmin, hmax))
+            out.append((x, w, h))
+            x += w + int(r.integers(0, 6))
+        for (x0, w, h) in out:
+            top = Hh - h
+            cov = np.zeros((Hh, W))
+            xs = np.arange(x0, x0 + w) % W
+            cov[top:, xs] = 1
+            if r.random() < 0.35:                                     # a stepped crown
+                cw = max(3, w // 3)
+                cx = (x0 + w // 2 - cw // 2 + np.arange(cw)) % W
+                cov[top - int(r.integers(4, 12)):top, cx] = 1
+            over_s(a, np.array(rgb(col)), cov * al)
+            # windows: a grid, most dark, a few lit
+            for wy in range(top + 4, Hh - 6, 5):
+                for wx in range(x0 + 2, x0 + w - 2, 4):
+                    if r.random() < lit:
+                        c = r.choice(['#D29922', '#D29922', '#C7B07A', '#1FB8A6', '#39C5CF', '#C04CC8'])
+                        b = 0.35 + 0.65 * r.random()
+                        m = np.zeros((Hh, W))
+                        m[wy:wy + 2, wx % W] = 1
+                        over_s(a, np.array(rgb(c)), m * b)
+            if h > hmax * 0.8 and r.random() < 0.6:                    # an antenna and its red light
+                ax = (x0 + int(r.integers(2, max(3, w - 2)))) % W
+                ah = int(r.integers(8, 22))
+                m = np.zeros((Hh, W))
+                m[top - ah:top, ax] = 1
+                over_s(a, np.array(rgb('#2A3038')), m)
+                m = np.zeros((Hh, W))
+                m[top - ah - 1:top - ah + 1, ax] = 1
+                over_s(a, np.array(rgb('#E5484D')), m)
+                g = blur2(m, 2.0)
+                over_s(a, np.array(rgb('#E5484D')), np.clip(g * 6, 0, 1) * 0.35)
+        return out
+    towers(0, 90, 172, 14, 34, '#101B20', 0.96, 0.09, 11)
+    near = towers(0, 40, 120, 18, 46, '#030405', 1.0, 0.06, 12)
+    # one sign: a vertical neon bar on a near tower, hot, glowing
+    x0, w, h = near[len(near) // 2]
+    sx, sy0, sy1 = (x0 + w - 4) % W, Hh - h + 8, Hh - h + 40
+    m = np.zeros((Hh, W))
+    m[sy0:sy1, sx:sx + 2] = 1
+    over_s(a, np.array(rgb('#E0559A')), np.clip(blur2(m, 4.0) * 7, 0, 1) * 0.55)
+    over_s(a, np.array(rgb('#FF8CC6')), m)
+    # the street: a little light on wet ground at the very bottom
+    st = np.exp(-((y - Hh) / 6.0) ** 2) * (0.6 + 0.4 * np.sin(np.arange(W) / W * 2 * np.pi * 3)[None, :])
+    over_s(a, np.array(rgb('#1A3A3A')), st * 0.5)
+    # rain: thin slanted streaks over everything
+    rain = np.zeros((Hh, W))
+    for _ in range(140):
+        x, yy0, ln = rng.integers(0, W), rng.integers(-20, Hh), rng.integers(6, 22)
+        b = 0.05 + 0.10 * rng.random()
+        for k in range(ln):
+            yy = yy0 + k
+            if 0 <= yy < Hh:
+                rain[yy, (x + k // 6) % W] = max(rain[yy, (x + k // 6) % W], b * (1 - k / ln * 0.5))
+    over_s(a, np.array(rgb('#9FB4C0')), rain)
+    save_rgba(a, path)
 
 
 def wallpaper(key, path):
@@ -625,18 +817,96 @@ def wallpaper(key, path):
         for y in range(h):
             for x in range(w):
                 a[y, x] = c1 if ((x + 2 * y) % 8 == 0 or (x * 3 + y) % 16 == 5) else c0
-    else:                                       # rain on concrete, dark: noise, faint streaks, a few drops
+    else:                                       # wet concrete, dark: grain, slow stains, streaks of rain
         w = h = 128
         rng = np.random.default_rng(1966)
-        base = np.array(rgb('#0B0D10'))
-        n = (rng.random((h, w)) - 0.5) * 0.022
+        base = np.array(rgb('#090B0E'))
+        n = (rng.random((h, w)) - 0.5) * 0.020
+        stain = blur2(rng.random((h, w)) - 0.5, 9.0)
+        stain = stain / max(np.abs(stain).max(), 1e-6) * 0.012
         streak = np.zeros((h, w))
-        for _ in range(26):
-            x, y0, ln = rng.integers(0, w), rng.integers(0, h), rng.integers(8, 40)
+        for _ in range(34):
+            x, y0, ln = rng.integers(0, w), rng.integers(0, h), rng.integers(8, 44)
             for k in range(ln):
-                streak[(y0 + k) % h, x] += 0.010 * (1 - k / ln)
-        a = np.clip(base[None, None, :] + (n + streak)[..., None] * np.array([0.9, 1.0, 1.05]), 0, 1)
-    Image.fromarray((a * 255 + 0.5).astype(np.uint8), 'RGB').save(path, optimize=True)
+                streak[(y0 + k) % h, (x + k // 8) % w] += 0.011 * (1 - k / ln)
+        a = np.clip(base[None, None, :] + (n + stain + streak)[..., None] * np.array([0.9, 1.0, 1.06]), 0, 1)
+    save_rgb(a, path)
+
+
+# ------------------------------------------------------------------------------------------------ the 8-bit palette
+def hexs(v):
+    return '#%06X' % v
+
+
+def H6(h):
+    return int(h.lstrip('#'), 16)
+
+
+def mix6(a, b, k):
+    a, b = H6(a), H6(b)
+    o = 0
+    for sh in (16, 8, 0):
+        o |= int(round((a >> sh & 255) * (1 - k) + (b >> sh & 255) * k)) << sh
+    return hexs(o)
+
+
+def ramp_stops(stops, step):
+    """every stop exactly, and between two stops as few evenly spaced colours as keep neighbours within step"""
+    out = []
+    for i, c in enumerate(stops):
+        if i:
+            a, b = np.array(rgb(stops[i - 1])) * 255, np.array(rgb(c)) * 255
+            n = int(np.ceil(np.sqrt(((b - a) ** 2).sum()) / step))
+            for k in range(1, n):
+                v = a + (b - a) * k / n
+                out.append('#%02X%02X%02X' % tuple(int(round(x)) for x in v))
+        if not out or out[-1] != c.upper():
+            out.append(c.upper())
+    return out
+
+
+SH_D = '#0B1626'
+PAL8 = {
+    'daylight': (20, [(['#1E2329', '#636C78', '#7E8690', '#C9CED6', '#E9ECF0', '#F4F5F7', '#FBFBFC', '#FFFFFF'], 24),
+                      (['#3F6A9C', '#7FA0C6', '#D3DEEA'], 15),
+                      ([mix6('#3F6A9C', SH_D, 0.3), mix6('#7FA0C6', SH_D, 0.3), mix6('#D3DEEA', SH_D, 0.3)], 22),
+                      (['#FFFFFF', '#D6E4FB', '#2F6FDB', '#1F50A8'], 24),
+                      (['#1E2329', '#D6E4FB'], 30),
+                      (['#F4F5F7', mix6('#F4F5F7', SH_D, 0.46)], 20),
+                      (['#3F7FD4', '#5D9BEA', '#9CCBF5'], 24),
+                      (['#FFFFFF', '#D2453C', '#B3372F'], 40), (['#FFFFFF', '#2E9E5B'], 60),
+                      (['#FFFFFF', '#E9A72C'], 60)]),
+    'heritage': (22, [(['#000000', '#42464D', '#9CA1AA', '#B4B8C0', '#C8CCD2', '#FFFFFF'], 26),
+                      (['#1C3264', '#2E4D82', '#3F62A0', '#4A6FA5', '#5B80BC', '#8FAAD0', '#FFFFFF'], 16),
+                      (['#000000', '#3B5A88'], 30),
+                      (['#000000', '#C9731C', '#E8892A', '#FFD08A', '#FFFFFF'], 30),
+                      (['#B4B8C0', '#E8892A'], 30), (['#000000', '#3C8A4A'], 50), (['#000000', '#B3302A'], 50)]),
+    'undercity': (16, [(['#000000', '#05080A', '#090B0E', '#0E1014', '#111418', '#111419', '#14171C', '#1A1E24', '#2A2F37'], 5),
+                       (['#2A2F37', '#6B737E', '#7E8691', '#C9D1D9', '#E6EDF3', '#E6F1F0'], 24),
+                       (['#0E1014', '#1D3B3A', '#178F81', '#1FB8A6', '#5BE6D5'], 22),
+                       (['#090B0E', '#14302F', '#1F8A84'], 14),
+                       (['#090B0E', '#E5484D'], 40), (['#090B0E', '#E0559A', '#FF8CC6'], 40),
+                       (['#090B0E', '#D29922'], 40), (['#14171C', '#3FB950'], 50)]),
+}
+
+
+def pal8_entries(key):
+    lim, ramps = PAL8[key]
+    out = []
+    for stops, step in ramps:
+        out.append(ramp_stops(stops, step))
+    return lim, out
+
+
+def pal8_lines(key):
+    lim, ramps = pal8_entries(key)
+    n = sum(len(r) for r in ramps)
+    assert n <= 112, '%s: %d palette entries (at most 112)' % (key, n)
+    L = ['pal8-limit %d' % lim]
+    for r in ramps:
+        for i in range(0, len(r), 12):
+            L.append(('pal8 ' if i == 0 else 'pal8+ ') + ' '.join(r[i:i + 12]))
+    return L
 
 
 def write(out, key, cfg):
@@ -650,16 +920,25 @@ def write(out, key, cfg):
     f, e, g = cfg['pointer']
     pointer(1, f, e, g).save(os.path.join(d, 'pointer.png'))
     pointer(2, f, e, g).save(os.path.join(d, '2x', 'pointer.png'))
+    for f in ('wallpaper.png', 'art.png'):
+        if os.path.exists(os.path.join(d, f)):
+            os.remove(os.path.join(d, f))
     if 'tile' in cfg['wallpaper']:
         wallpaper(key, os.path.join(d, 'wallpaper.png'))
+    if cfg.get('art'):
+        globals()['art_' + key](os.path.join(d, 'art.png'))
     L = ['# %s: one of Zenith\'s themes (DESIGN D70 9.3), its pictures drawn by tools/mkthemes.py: do not edit them'
          % cfg['title'], '# by hand, run the script again. The format: docs/d70-zenith.md 21.3', '',
          'name %s' % cfg['title'], 'dark %s' % cfg['dark'], 'gamma %d.%d' % divmod(cfg['gamma'], 10), '']
     L += ['%s %s' % (k, v) for k, v in cfg['colours'].items()]
     L += ['classic ' + ' '.join(cfg['classic']), '']
     L += cfg['metrics'] + [''] + cfg['fonts'] + ['']
-    L += ['pointer-hot %d %d' % cfg['hot'], cfg['wallpaper'], '', '# the parts: nine-part insets (left top right '
-          'bottom) at 1x; an outset draws the part that much outside its control']
+    L += ['pointer-hot %d %d' % cfg['hot'], cfg['wallpaper']] + (['wallpaper-art art.png'] if cfg.get('art') else [])
+    L += ['', '# the 8-bit palette (docs/d70-zenith.md 24.3): ramps of the theme\'s own colours, each "pal8" line one ramp',
+          '# ("pal8+" goes on with it); a colour farther than pal8-limit from every ramp is dithered in a small cube']
+    L += pal8_lines(key)
+    L += ['', '# the parts: nine-part insets (left top right bottom) at 1x; an outset draws the part that much outside '
+          'its control']
     for name, (_, ins, outset) in sorted(t1.parts.items()):
         if any(ins):
             L.append('inset %s %d %d %d %d' % ((name,) + tuple(ins)))
@@ -679,9 +958,13 @@ def write(out, key, cfg):
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
         __file__))), 'display', 'zt', 'themes')
+    import mkicons
     for key, cfg in THEMES.items():
         n = write(out, key, cfg)
-        print('mkthemes: %s: %d parts' % (key, n))
+        ib = mkicons.write_icons(out, key)
+        lim, ramps = pal8_entries(key)
+        print('mkthemes: %s: %d parts, %d icons (%d bytes), %d colours of the 8-bit palette in %d ramps' %
+              (key, n, len(mkicons.NAMES) * 3, ib, sum(len(r) for r in ramps), len(ramps)))
 
 
 if __name__ == '__main__':

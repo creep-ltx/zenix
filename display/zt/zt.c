@@ -22,6 +22,33 @@ static void reap(void);
 
 int zt_px(int units) { return units * zt_th.unit; }
 
+/* ---- icons (D70 stage 8): the theme's shared images "icon/16/NAME" and "icon/32/NAME", found once a theme ---- */
+static int icid[ZI_N][2];               /* 0 not asked yet, -1 none, else the id */
+int zt_iconpx(int size) { return zt_th.x2 ? 2 * size : size; }
+int zt_icon(const char *name, int size)
+{
+    int k = size >= 32;
+    if (!zt_rgb || !name)
+        return 0;
+    for (int i = 0; i < ZI_N; i++)
+        if (!strcmp(zt_iconname[i], name)) {
+            if (!icid[i][k]) {
+                char nm[DPYIMG_NAME];
+                snprintf(nm, sizeof nm, "icon/%d/%s", k ? 32 : 16, name);
+                int id = dpy_image_find(nm);
+                icid[i][k] = id > 0 ? id : -1;
+            }
+            return icid[i][k] > 0 ? icid[i][k] : 0;
+        }
+    return 0;
+}
+void zt_icon_draw(int win, int id, int size, int x, int y)
+{
+    int p = zt_iconpx(size);
+    if (id > 0)
+        dpy_rimage(win, id, 0, 0, p, p, x, y, 255);
+}
+
 /* ---- the pens, for a server without Zenith's drawing ---- */
 static int pen_of(unsigned c)
 {
@@ -177,6 +204,7 @@ static void theme_load(void)
     zt_rgb = (zt_caps.flags & (DPYCAP_RGB | DPYCAP_SHARED)) == (DPYCAP_RGB | DPYCAP_SHARED);
     int tr;
     KP(5, tr = zt_theme_read(&zt_th, 0, 0));
+    memset(icid, 0, sizeof icid);       /* (the new theme's icons found when first drawn) */
     if (tr < 0)
         dprintf(2, "zenith: theme %s: %s\n", zt_th.name, zwhy("cannot be read"));
     if (zt_rgb)
@@ -284,6 +312,20 @@ struct zt_w *zt_list(int count, const char *(*item)(struct zt_w *, int), zt_cb f
     if (w) { w->count = count; w->item = item; w->fn = fn; w->flags = ZWF_FILL | ZWF_GROW; w->value = -1; }
     return w;
 }
+struct zt_w *zt_grid(int count, const char *(*item)(struct zt_w *, int), const char *(*icon)(struct zt_w *, int),
+                     zt_cb fn)
+{
+    struct zt_w *w = zt_new(ZW_GRID, 0);
+    if (w) {
+        w->count = count;
+        w->item = item;
+        w->icon = icon;
+        w->fn = fn;
+        w->value = -1;
+        w->flags = ZWF_FILL | ZWF_GROW;
+    }
+    return w;
+}
 struct zt_w *zt_slider(int min, int max, int v, zt_cb fn)
 {
     struct zt_w *w = zt_new(ZW_SLIDER, 0);
@@ -324,10 +366,20 @@ static int box_kind(const struct zt_w *w) { return w->kind == ZW_VBOX || w->kind
 static int focusable(const struct zt_w *w)
 {
     return !(w->flags & (ZWF_OFF | ZWF_HIDE)) && (w->kind == ZW_BUTTON || w->kind == ZW_CHECK ||
-           w->kind == ZW_RADIO || w->kind == ZW_FIELD || w->kind == ZW_LIST || w->kind == ZW_SLIDER ||
+           w->kind == ZW_RADIO || w->kind == ZW_FIELD || w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_SLIDER ||
            w->kind == ZW_TABS);
 }
 static int tab_h(void) { return zt_th.control + zt_th.unit; }
+/* a grid's cell: an icon of 32, a line of the small font under it */
+static int cell_w(void) { return zt_px(22); }
+static int cell_h(void) { return 2 * zt_th.unit + zt_iconpx(32) + zt_th.unit + zt_font[ZF_SMALL].height + 2 * zt_th.unit; }
+static int grid_cols(const struct zt_w *w) { int c = (w->w - 2) / cell_w(); return c < 1 ? 1 : c; }
+static int grid_rows(const struct zt_w *w)      /* (at most 250 cells shown: a cell's hover is 2 + i in a byte) */
+{
+    int r = (w->h - 2) / cell_h(), c = grid_cols(w);
+    if (r * c > 250) r = 250 / c;
+    return r < 1 ? 1 : r;
+}
 static int tab_w(const struct zt_w *page) { return zt_textw(ZF_BOLD, page->text, (int)strlen(page->text)) + 4 * zt_th.unit; }
 
 /* ---- measure and lay out ---- */
@@ -366,6 +418,7 @@ static void measure(struct zt_w *w)
         break;
     case ZW_FIELD: mw = 40 * t->unit; break;
     case ZW_LIST: mw = 50 * t->unit; mh = 6 * t->row + 2; break;
+    case ZW_GRID: mw = 4 * cell_w() + 2; mh = 2 * cell_h() + 2; break;
     case ZW_SCROLL: mw = t->scrollbar; mh = 3 * c; break;
     case ZW_SLIDER: case ZW_PROGRESS: mw = 40 * t->unit; break;
     case ZW_TABS: {
@@ -545,8 +598,14 @@ static void draw_one(struct zt_w *w)
             const char *s = w->item ? w->item(w, k) : 0;
             if (sel || hov)
                 zt_part(id, sel ? ZP_ROWSEL : ZP_ROWHOV, ix, ry, right - ix - t->unit / 2, t->row);
+            int tx = ix + 2 * t->unit;
+            if (w->icon) {              /* (D70 stage 8: an icon of 16 before the text) */
+                int ip = zt_iconpx(16);
+                zt_icon_draw(id, zt_icon(w->icon(w, k), 16), 16, tx, ry + (t->row - ip) / 2);
+                tx += ip + 2 * t->unit;
+            }
             if (s)
-                zt_text(id, ZF_UI, ix + 2 * t->unit, text_y(ZF_UI, ry, t->row),
+                zt_text(id, ZF_UI, tx, text_y(ZF_UI, ry, t->row),
                         sel ? t->col[ZC_SELECT_TEXT] : t->col[ZC_FIELD_TEXT], -1, s, (int)strlen(s));
         }
         dpy_clip(id, 0, 0, 0, 0);
@@ -554,6 +613,34 @@ static void draw_one(struct zt_w *w)
             zt_part(id, ZP_TRACK, bx, y + 1, t->scrollbar, H - 2);
             zt_part(id, w->hot && w->down == 1 ? ZP_THUMB_H : ZP_THUMB, bx, ty, t->scrollbar, th);
         }
+        if (foc)
+            zt_part(id, ZP_FOCUS, x, y, W, H);
+        break;
+    }
+    case ZW_GRID: {                     /* D70 stage 8: icons with their names below */
+        zt_part(id, ZP_LIST, x, y, W, H);
+        int cols = grid_cols(w), rows = grid_rows(w), cw = cell_w(), ch = cell_h(), ip = zt_iconpx(32);
+        int x0 = x + 1 + (W - 2 - cols * cw) / 2;
+        dpy_clip(id, x + 1, y + 1, W - 2, H - 2);
+        for (int i = 0; i < rows * cols && w->top * cols + i < w->count; i++) {
+            int k = w->top * cols + i, cx = x0 + i % cols * cw, cy = y + 1 + i / cols * ch;
+            int sel = k == w->value, hov = w->hot && w->down == 2 + i;
+            if (sel || hov)
+                zt_part(id, sel ? ZP_ROWSEL : ZP_ROWHOV, cx + t->unit, cy + t->unit, cw - 2 * t->unit, ch - 2 * t->unit);
+            zt_icon_draw(id, zt_icon(w->icon ? w->icon(w, k) : 0, 32), 32, cx + (cw - ip) / 2, cy + 2 * t->unit);
+            const char *s = w->item ? w->item(w, k) : 0;
+            if (s) {
+                int n = (int)strlen(s), room = cw - 2 * t->unit;
+                while (n > 0 && zt_textw(ZF_SMALL, s, n) > room) {
+                    n--;
+                    while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80)
+                        n--;
+                }
+                zt_text(id, ZF_SMALL, cx + (cw - zt_textw(ZF_SMALL, s, n)) / 2, cy + 3 * t->unit + ip, sel ?
+                        t->col[ZC_SELECT_TEXT] : t->col[ZC_FIELD_TEXT], -1, s, n);
+            }
+        }
+        dpy_clip(id, 0, 0, 0, 0);
         if (foc)
             zt_part(id, ZP_FOCUS, x, y, W, H);
         break;
@@ -651,8 +738,19 @@ static void radio_set(struct zt_w *w)
         }
     w->value = 1;
 }
+static void grid_show(struct zt_w *w)
+{
+    int cols = grid_cols(w), rows = grid_rows(w), r = w->value / cols;
+    if (w->value >= 0 && r < w->top) w->top = r;
+    if (w->value >= 0 && r >= w->top + rows) w->top = r - rows + 1;
+    if (w->top < 0) w->top = 0;
+}
 static void list_show(struct zt_w *w)
 {
+    if (w->kind == ZW_GRID) {
+        grid_show(w);
+        return;
+    }
     int rows = (w->h - 2) / zt_th.row;
     if (rows < 1) rows = 1;
     if (w->value >= 0 && w->value < w->top) w->top = w->value;
@@ -692,7 +790,7 @@ void zt_set(struct zt_w *w, int v)
     if (w->kind == ZW_SLIDER || w->kind == ZW_SCROLL || w->kind == ZW_PROGRESS)
         v = v < w->min ? w->min : v > w->max ? w->max : v;
     w->value = v;
-    if (w->kind == ZW_LIST)
+    if (w->kind == ZW_LIST || w->kind == ZW_GRID)
         list_show(w);
     zt_draw(w);
 }
@@ -715,6 +813,10 @@ static void attach(struct zt_w *w, struct zt_win *z)
 }
 struct zt_win *zt_window(const char *title, struct zt_w *root, int w, int h)
 {
+    return zt_window_at(title, root, -1, -1, w, h);
+}
+struct zt_win *zt_window_at(const char *title, struct zt_w *root, int x, int y, int w, int h)
+{
     struct zt_win *z = calloc(1, sizeof *z);
     if (!z || !root)
         return free(z), (struct zt_win *)0;
@@ -725,7 +827,7 @@ struct zt_win *zt_window(const char *title, struct zt_w *root, int w, int h)
     int W = root->mw + 2 * margin(), H = root->mh + 2 * margin();
     z->w = (short)(w > W ? w : W);
     z->h = (short)(h > H ? h : H);
-    z->id = dpy_window(WK_NORMAL, title, -1, -1, z->w, z->h, WF_MOTION);
+    z->id = dpy_window(WK_NORMAL, title, x, y, z->w, z->h, WF_MOTION);
     if (z->id < 0) {
         free(z);
         return 0;
@@ -805,6 +907,11 @@ static int subpart(struct zt_w *w, int x, int y)
         int i = (y - w->y - 1) / zt_th.row;
         return w->top + i < w->count ? 2 + i : 0;
     }
+    if (w->kind == ZW_GRID) {
+        int cols = grid_cols(w), x0 = w->x + 1 + (w->w - 2 - cols * cell_w()) / 2, c = (x - x0) / cell_w();
+        int i = (y - w->y - 1) / cell_h() * cols + c;
+        return x >= x0 && c < cols && i < grid_rows(w) * cols && w->top * cols + i < w->count ? 2 + i : 0;
+    }
     if (w->kind == ZW_TABS && y < w->y + tab_h()) {
         int tx = w->x, n = 0;
         for (struct zt_w *k = w->child; k; k = k->next, n++) {
@@ -830,7 +937,7 @@ static void set_hot(struct zt_win *z, struct zt_w *w, int x, int y)
     }
     if (w) {
         w->hot = 1;
-        if (sub >= 0 && (w->kind == ZW_LIST || w->kind == ZW_TABS))
+        if (sub >= 0 && (w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_TABS))
             w->down = (unsigned char)sub;
         zt_draw(w);
     }
@@ -981,6 +1088,18 @@ static void press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
             z->press = 0;
         break;
     }
+    case ZW_GRID: {
+        int sp = subpart(w, x, y), i = sp >= 2 ? w->top * grid_cols(w) + sp - 2 : -1;
+        if (i >= 0 && i != w->value) {
+            w->value = i;
+            zt_draw(w);
+        }
+        if (i >= 0 && dbl && w->fn)
+            w->fn(w);
+        if (!z->gone)
+            z->press = 0;
+        break;
+    }
     case ZW_FIELD:
         w->cur = (unsigned short)field_at(w, x);
         zt_draw(w);
@@ -1077,6 +1196,22 @@ static void key(struct zt_win *z, const struct dpyev *e)
                     zt_draw(f);
                     if (f->fn) f->fn(f);
                 }
+                return;
+            }
+            break;
+        case ZW_GRID:
+            if (k == ZK_UP || k == ZK_DOWN || k == ZK_LEFT || k == ZK_RIGHT) {
+                int c = grid_cols(f), d = k == ZK_UP ? -c : k == ZK_DOWN ? c : k == ZK_LEFT ? -1 : 1;
+                int v = f->value < 0 ? 0 : f->value + d;
+                if (v >= 0 && v < f->count && v != f->value) {
+                    f->value = v;
+                    grid_show(f);
+                    zt_draw(f);
+                }
+                return;
+            }
+            if (k == 13 && f->value >= 0) {
+                if (f->fn) f->fn(f);
                 return;
             }
             break;

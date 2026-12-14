@@ -25,6 +25,12 @@ const char *const zt_partname[ZP_N] = {
     "slider-knob", "slider-knob-hover", "progress-track", "progress-fill", "tab-bar", "tab", "tab-hover",
     "tab-active", "row-select", "row-hover", "menu-select", "tooltip",
 };
+const char *const zt_iconname[ZI_N] = {
+    "home", "folder", "folder-open", "disk", "floppy", "cd", "ram", "network", "trash",
+    "file", "text", "picture", "sound", "module", "archive", "program", "script", "font", "package", "config",
+    "document",
+    "terminal", "files", "settings", "screen", "mouse", "editor", "viewer", "player", "search", "zenith", "info",
+};
 static const char *const colname[ZC_N] = {
     "desktop", "window", "text", "text-dim", "accent", "accent-text", "select", "select-text", "field", "field-text",
     "border", "panel", "panel-text", "title-active", "title-inactive", "title-text", "title-text-inactive",
@@ -32,8 +38,8 @@ static const char *const colname[ZC_N] = {
 };
 /* Daylight's colours: a theme that cannot be read still leaves a readable kit */
 static const unsigned defcol[ZC_N] = {
-    0x5B7A99, 0xF4F5F7, 0x1E2329, 0x6B7480, 0x2F6FDB, 0xFFFFFF, 0xD6E4FB, 0x1E2329, 0xFFFFFF, 0x1E2329,
-    0xC9CED6, 0xF4F5F7, 0x1E2329, 0xE9ECF0, 0xF4F5F7, 0x1E2329, 0x8A929C, 0xD2453C, 0x2E9E5B, 0xD99A1E,
+    0x5B7A99, 0xF4F5F7, 0x1E2329, 0x636C78, 0x2F6FDB, 0xFFFFFF, 0xD6E4FB, 0x1E2329, 0xFFFFFF, 0x1E2329,
+    0xC9CED6, 0xF4F5F7, 0x1E2329, 0xE9ECF0, 0xF4F5F7, 0x1E2329, 0x7E8690, 0xD2453C, 0x2E9E5B, 0xD99A1E,
     0x0E1B2C, 0xFBFBFC,
 };
 
@@ -238,6 +244,7 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
         snprintf(path, sizeof path, "%s/2x", t->dir);
         t->x2 = (u8)isdir(path);
     }
+    char icons[24] = "";                /* "icons NAME": another theme's icons */
     u8 ins[ZP_N][4], out[ZP_N];
     u16 sz[ZP_N][4];                    /* "size NAME W H [W2 H2]": the parts' sizes without opening each picture */
     int group = 0;                      /* a group colour given (else the window's) */
@@ -302,13 +309,23 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
                 }
         } else if (!strcmp(w[0], "pointer-hot") && c == 3) { t->hotx = (u8)v; t->hoty = (u8)atoi(w[2]); }
         else if (!strcmp(w[0], "wallpaper") && c >= 3) {
-            if (!strcmp(w[1], "gradient") && c == 4 && !hexcol(w[2], &t->wall[0]) && !hexcol(w[3], &t->wall[1]))
-                t->wallkind = 1;
-            else if (!strcmp(w[1], "tile") && strlen(w[2]) < sizeof t->walltile && !strchr(w[2], '/')) {
+            if (!strcmp(w[1], "gradient") && c >= 4 && c <= 6) {      /* 2-4 colours, evenly from top to bottom */
+                int ok = 1;
+                for (int i = 0; i < c - 2 && ok; i++)
+                    ok = !hexcol(w[2 + i], &t->wall[i]);
+                if (ok) {
+                    t->wallkind = 1;
+                    t->nwall = (u8)(c - 2);
+                }
+            } else if (!strcmp(w[1], "tile") && strlen(w[2]) < sizeof t->walltile && !strchr(w[2], '/')) {
                 strcpy(t->walltile, w[2]);
                 t->wallkind = 2;
             }
-        } else if (!strcmp(w[0], "inset") && c == 6 && (k = part_of(w[1])) >= 0)
+        } else if (!strcmp(w[0], "wallpaper-art") && strlen(w[1]) < sizeof t->wallart && !strchr(w[1], '/'))
+            strcpy(t->wallart, w[1]);
+        else if (!strcmp(w[0], "icons") && strlen(w[1]) < sizeof icons && !strchr(w[1], '/'))
+            strcpy(icons, w[1]);
+        else if (!strcmp(w[0], "inset") && c == 6 && (k = part_of(w[1])) >= 0)
             for (int i = 0; i < 4; i++) ins[k][i] = (u8)atoi(w[2 + i]);
         else if (!strcmp(w[0], "outset") && c == 3 && (k = part_of(w[1])) >= 0)
             out[k] = (u8)atoi(w[2]);
@@ -329,6 +346,15 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
     if (t->radius < 0 || t->radius > 64) t->radius = 0;
     if (!group)
         t->col[ZC_GROUP] = t->col[ZC_WINDOW];
+    /* the icons: the folder icons/ of the theme named by "icons" (the user's first), else the theme's own */
+    if (icons[0]) {
+        snprintf(t->idir, sizeof t->idir, "%s/.config/zenith/themes/%s/icons", h ? h : "/", icons);
+        if (!h || !isdir(t->idir))
+            snprintf(t->idir, sizeof t->idir, "/usr/share/themes/%s/icons", icons);
+    } else
+        snprintf(t->idir, sizeof t->idir, "%s/icons", t->dir);
+    if (!isdir(t->idir))
+        t->idir[0] = 0;
     for (int i = 0; i < ZP_N; i++) {    /* the parts' sizes from their files; insets doubled with the 2x ones */
         struct zt_part *p = &t->part[i];
         int x2 = t->x2 && i >= ZP_BUTTON;   /* (the frames, shadows and gadgets: 1x at every scale, as the frame's
@@ -370,7 +396,7 @@ static void *al(unsigned n) { void *r; TP(5, r = malloc(n)); return r; }
 static void rel(void *p) { TP(5, free(p)); }
 static unsigned mul8(unsigned a, unsigned b) { unsigned v = a * b + 128; return (v + (v >> 8)) >> 8; }
 /* a PNG decoded into premultiplied ARGB (malloc's: the caller frees it) -> 0, -errno; its size in *w, *h */
-static int png_argb(const char *path, unsigned **out, int *w, int *h)
+int zt_png_argb(const char *path, unsigned **out, int *w, int *h)
 {
     u32 n;
     u8 *f;
@@ -396,13 +422,13 @@ static int png_argb(const char *path, unsigned **out, int *w, int *h)
     *h = pg.h;
     return 0;
 }
-int zt_tile_upload(const char *path, int *w, int *h)
+/* a tile's pixels (premultiplied) repeated to at least 128 x 128 and uploaded -> its id, -errno; its size in *w, *h.
+ * The caller keeps px */
+int zt_tile_px(const unsigned *px, int tw, int th, int *w, int *h)
 {
-    unsigned *px;
-    int r = png_argb(path, &px, w, h);
-    if (r < 0)
-        return r;
-    int tw = *w, th = *h, W = tw, H = th;
+    int W = tw, H = th, r;
+    *w = tw;
+    *h = th;
     while (W < 128 && W * 2 <= 256)
         W *= 2;
     while (H < 128 && H * 2 <= 256)
@@ -412,22 +438,32 @@ int zt_tile_upload(const char *path, int *w, int *h)
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++)
                 big[y * W + x] = px[(y % th) * tw + x % tw];
-        free(px);
-        px = big;
-        *w = W;
-        *h = H;
+        TP(2, r = dpy_image_argb(W, H, big));
+        free(big);
+        if (r > 0) {
+            *w = W;
+            *h = H;
+            return r;
+        }                               /* (refused, e.g. over the client's image budget: the tile as it is) */
     }
-    TP(2, r = dpy_image_argb(*w, *h, px));
+    TP(2, r = dpy_image_argb(tw, th, px));
+    return r;
+}
+int zt_tile_upload(const char *path, int *w, int *h)
+{
+    unsigned *px;
+    int r = zt_png_argb(path, &px, w, h);
+    if (r < 0)
+        return r;
+    r = zt_tile_px(px, *w, *h, w, h);
     free(px);
-    if (r < 0 && (*w != tw || *h != th))    /* (refused, e.g. over the client's image budget: the tile as it is) */
-        return zt_png_upload(path, w, h);
     return r;
 }
 /* a PNG decoded and uploaded as IMG_ARGB (premultiplied) -> its id, -errno; its size in *w, *h */
 int zt_png_upload(const char *path, int *w, int *h)
 {
     unsigned *px;
-    int r = png_argb(path, &px, w, h);
+    int r = zt_png_argb(path, &px, w, h);
     if (r < 0)
         return r;
     TP(2, r = dpy_image_argb(*w, *h, px));
@@ -440,9 +476,12 @@ int zt_png_upload(const char *path, int *w, int *h)
  * 52 decodes (most of a theme switch on a 68020). Made again when the theme's file or folders changed (their inode,
  * time, size: a package's update replaces them); a damaged or foreign file is made again. Not a format anything
  * else reads ---- */
-#define ZTC_MAGIC 0x5A544331u           /* "ZTC1" */
+#define ZTC_MAGIC 0x5A544332u           /* "ZTC2" (stage 8: the icons and the wallpaper's pictures too) */
 #define ZTC_PTR 255                     /* the pointer's record */
-struct ztc_head { u32 magic, stamp[7], n; };
+#define ZTC_WALL 252                    /* the wallpaper's tile (252) and art (253) */
+#define ZTC_ICON 64                     /* icon i at 16: 64 + 2 i, at 32: 65 + 2 i */
+#define ZTC_ST 11
+struct ztc_head { u32 magic, stamp[ZTC_ST], n; };
 struct ztc_rec { u8 part, pad; u16 w, h, pad2; };      /* then w * h pixels */
 static char *ztc_buf;                   /* the cache file read (0: none valid) */
 static u32 ztc_len;
@@ -462,14 +501,18 @@ static void ztc_stamp(const struct zt_theme *t, u32 *st)
 {
     char p[180];
     struct ustat u;
-    memset(st, 0, 7 * 4);
+    memset(st, 0, ZTC_ST * 4);
     snprintf(p, sizeof p, "%s/theme", t->dir);
     if (sys_stat(p, &u) == 0) st[0] = u.ino, st[1] = u.mtime, st[2] = u.size;
     if (sys_stat(t->dir, &u) == 0) st[3] = u.ino, st[4] = u.mtime;
     snprintf(p, sizeof p, "%s/2x", t->dir);
     if (t->x2 && sys_stat(p, &u) == 0) st[5] = u.ino, st[6] = u.mtime;
+    for (int k = 0; k < 2 && t->idir[0]; k++) {     /* the icons' two folders (16 and 32, or 32 and 64 at 2x) */
+        snprintf(p, sizeof p, "%s/%d", t->idir, (16 << k) * (t->x2 ? 2 : 1));
+        if (sys_stat(p, &u) == 0) st[7 + 2 * k] = u.ino, st[8 + 2 * k] = u.mtime;
+    }
 }
-static u32 ztc_st[7];                   /* the theme's stamp when this publish began (a cache made now carries it) */
+static u32 ztc_st[ZTC_ST];                   /* the theme's stamp when this publish began (a cache made now carries it) */
 static void ztc_open(const struct zt_theme *t)
 {
     char path[180];
@@ -480,7 +523,7 @@ static void ztc_open(const struct zt_theme *t)
         return;
     const struct ztc_head *hd = (const struct ztc_head *)ztc_buf;
     int ok = ztc_len >= sizeof *hd && hd->magic == ZTC_MAGIC && !memcmp(hd->stamp, ztc_st, sizeof ztc_st) &&
-             hd->n <= ZP_N + 1;
+             hd->n <= ZP_N + 3 + 2 * ZI_N;
     u32 o = sizeof *hd;                 /* every record whole, and nothing after the last: a cut file is made again */
     for (u32 i = 0; ok && i < hd->n; i++) {
         const struct ztc_rec *r = (const struct ztc_rec *)(ztc_buf + o);
@@ -520,10 +563,10 @@ static const unsigned *ztc_find(int k, int *w, int *h)
 static void ztc_add(int k, const unsigned *px, int w, int h)
 {
     u32 need = sizeof(struct ztc_rec) + (u32)w * (u32)h * 4;
-    if (!ztc_new)
-        return;
+    if (!ztc_new || w > 2048 || h > 2048)
+        return;                         /* (a record the reader would refuse: not kept) */
     if (ztc_newlen + need > ztc_newcap) {
-        u32 cap = (ztc_newlen + need) * 2;
+        u32 cap = ztc_newlen + need + (ztc_newlen + need) / 2;
         char *b = realloc(ztc_new, cap);
         if (!b) {
             free(ztc_new);
@@ -577,21 +620,69 @@ static int part_upload(int k, const char *path, int *w, int *h)
         return r;
     }
     unsigned *px;
-    if ((r = png_argb(path, &px, w, h)) < 0)
+    if ((r = zt_png_argb(path, &px, w, h)) < 0)
         return r;
     TP(2, r = dpy_image_argb(*w, *h, px));
     ztc_add(k, px, *w, *h);
     free(px);
     return r;
 }
-static u16 pub[ZP_N + 1];
+#define NPUB (ZP_N + 2 * ZI_N)         /* the parts, then each icon at 16 and 32 */
+static u16 pub[NPUB];
+unsigned *zt_wall_px[2];                /* the wallpaper's tile and art the publisher read (premultiplied; 0: none),
+                                         * kept until its next run */
+int zt_wall_w[2], zt_wall_h[2];
+/* the theme's 8-bit palette (its "pal8" lines: a ramp each, "pal8+" goes on with the last one; "pal8-limit N") for
+ * DPY_WM_PAL8 -> the entries in tab (at most DPY_PAL8MAX), the limit in *lim */
+static int pal8_read(const struct zt_theme *t, unsigned *tab, int *lim)
+{
+    char path[180];
+    u32 len;
+    snprintf(path, sizeof path, "%s/theme", t->dir);
+    char *f = zslurp(path, 32768, &len);
+    int n = 0;
+    *lim = 24;
+    for (char *l = f, *nl; l && *l; l = nl) {
+        nl = strchr(l, '\n');
+        if (nl)
+            *nl++ = 0;
+        while (*l == ' ' || *l == '\t') l++;
+        int cont = !strncmp(l, "pal8+", 5) && (l[5] == ' ' || l[5] == '\t');
+        if (!strncmp(l, "pal8-limit", 10) && (l[10] == ' ' || l[10] == '\t')) {
+            int v = atoi(l + 11);
+            *lim = v < 0 ? 0 : v > 255 ? 255 : v;
+            continue;
+        }
+        if (!cont && !(!strncmp(l, "pal8", 4) && (l[4] == ' ' || l[4] == '\t')))
+            continue;
+        int first = !cont;
+        for (char *p = l + (cont ? 5 : 4); *p;) {
+            while (*p == ' ' || *p == '\t') p++;
+            if (!*p || (*p == '#' && (p[1] == ' ' || p[1] == '\t' || !p[1])))
+                break;
+            char *e = p;
+            while (*e && *e != ' ' && *e != '\t') e++;
+            char c = *e;
+            *e = 0;
+            unsigned v;
+            if (n < DPY_PAL8MAX && !hexcol(p, &v)) {
+                tab[n++] = v | (first ? PAL8_START : 0);
+                first = 0;
+            }
+            *e = c;
+            p = e;
+        }
+    }
+    free(f);
+    return n;
+}
 int zt_wmfont;                          /* the title font this program holds as the window manager */               /* the images this program named last (freed after the next theme's) */
 static unsigned short rgb12(unsigned v) { return (unsigned short)((v >> 12 & 0xF00) | (v >> 8 & 0xF0) | (v >> 4 & 0xF)); }
 
 int zt_theme_publish(struct zt_theme *t)
 {
     char path[180], nm[DPYIMG_NAME];
-    u16 now[ZP_N + 1];
+    u16 now[NPUB];
     memset(now, 0, sizeof now);
     /* the frame's numbers within DPY_WM_STYLE2's ranges first: a theme the server would refuse changes nothing */
     if (t->frame[0] > 64 || t->frame[1] > 64 || t->frame[2] > 64 || t->frame[3] > 64 || t->tbar > t->frame[1] ||
@@ -626,12 +717,51 @@ int zt_theme_publish(struct zt_theme *t)
         now[i] = (u16)id;
         t->part[i].id = (unsigned short)id;
     }
-    for (int i = 0; i < ZP_N; i++)      /* a part the new theme lacks: its old name goes */
-        if (!now[i] && pub[i]) {
-            snprintf(nm, sizeof nm, "zt/%s", zt_partname[i]);
-            dpy_image_name(0, nm);
-            t->part[i].id = 0;
+    for (int i = 0; i < 2 * ZI_N && t->idir[0]; i++) {    /* the icons, 16 and 32 (32 and 64 pixels at 2x) */
+        int w, h, sz = i & 1 ? 32 : 16, id;
+        snprintf(path, sizeof path, "%s/%d/%s.png", t->idir, sz * (t->x2 ? 2 : 1), zt_iconname[i / 2]);
+        if ((id = part_upload(ZTC_ICON + i, path, &w, &h)) <= 0)
+            continue;                   /* (missing or broken: no icon of this name) */
+        snprintf(nm, sizeof nm, "icon/%d/%s", sz, zt_iconname[i / 2]);
+        if (dpy_image_name(id, nm) < 0) {
+            dpy_image_free(id);
+            continue;
         }
+        now[ZP_N + i] = (u16)id;
+    }
+    for (int i = 0; i < NPUB; i++)      /* a part or an icon the new theme lacks: its old name goes */
+        if (!now[i] && pub[i]) {
+            if (i < ZP_N) {
+                snprintf(nm, sizeof nm, "zt/%s", zt_partname[i]);
+                t->part[i].id = 0;
+            } else
+                snprintf(nm, sizeof nm, "icon/%d/%s", (i - ZP_N) & 1 ? 32 : 16, zt_iconname[(i - ZP_N) / 2]);
+            dpy_image_name(0, nm);
+        }
+    /* every picture decoded before the frames change (D70 stage 8): after DPY_WM_STYLE2 the server holds the screen
+     * until the programs have drawn, the session's own desktop included, which it draws when this returns */
+    int w, h, pw = 0, ph = 0, ww[2] = { 0, 0 }, wh[2] = { 0, 0 };
+    unsigned *wpx[2];                   /* (the session's only when the frames are taken) */
+    snprintf(path, sizeof path, "%s/%spointer.png", t->dir, t->x2 ? "2x/" : "");
+    int pid = part_upload(ZTC_PTR, path, &pw, &ph);
+    for (int k = 0; k < 2; k++) {       /* the wallpaper's tile and art, for the session (desk.c) */
+        wpx[k] = 0;
+        const char *f = k ? t->wallart : t->wallkind == 2 ? t->walltile : "";
+        if (!*f)
+            continue;
+        snprintf(path, sizeof path, "%s/%s", t->dir, f);
+        const unsigned *c = ztc_find(ZTC_WALL + k, &w, &h);
+        unsigned *px = 0;
+        if (c && (px = malloc((u32)w * (u32)h * 4)))
+            memcpy(px, c, (u32)w * (u32)h * 4);
+        else if (!c && zt_png_argb(path, &px, &w, &h) == 0)
+            ztc_add(ZTC_WALL + k, px, w, h);
+        wpx[k] = px;
+        ww[k] = w;
+        wh[k] = h;
+    }
+    static unsigned p8tab[DPY_PAL8MAX];
+    int p8lim, p8cnt = pal8_read(t, p8tab, &p8lim);
     /* the classic palette (classic programs, ZINE's guests) and the drag, then the frames */
     struct dpystyle st;
     memset(&st, 0, sizeof st);
@@ -688,8 +818,11 @@ int zt_theme_publish(struct zt_theme *t)
     s2.drag = 0;                        /* (the whole window: a card and the deep screen) */
     int r = dpy_style2(&s2);
     if (r < 0) {                        /* refused: the new pictures go, the last theme's keep their names */
-        for (int i = 0; i < ZP_N; i++) {
-            snprintf(nm, sizeof nm, "zt/%s", zt_partname[i]);
+        for (int i = 0; i < NPUB; i++) {
+            if (i < ZP_N)
+                snprintf(nm, sizeof nm, "zt/%s", zt_partname[i]);
+            else
+                snprintf(nm, sizeof nm, "icon/%d/%s", (i - ZP_N) & 1 ? 32 : 16, zt_iconname[(i - ZP_N) / 2]);
             if (now[i])
                 dpy_image_free(now[i]);
             if (pub[i])
@@ -697,29 +830,39 @@ int zt_theme_publish(struct zt_theme *t)
         }
         if (f > 0 && f != tfont && !zt_font_held(f))
             dpy_fontfree(f);
+        if (pid > 0)
+            dpy_image_free(pid);
+        free(wpx[0]);
+        free(wpx[1]);
         free(ztc_new);
         free(ztc_buf);
         ztc_new = ztc_buf = 0;
         return r;
     }
+    for (int k = 0; k < 2; k++) {
+        free(zt_wall_px[k]);
+        zt_wall_px[k] = wpx[k];
+        zt_wall_w[k] = ww[k];
+        zt_wall_h[k] = wh[k];
+    }
     if (tfont > 0 && tfont != f && !zt_font_held(tfont))
         dpy_fontfree(tfont);            /* (a client holds a font once: not one the kit uses too) */
     tfont = f > 0 ? f : 0;
     zt_wmfont = tfont;
-    /* the pointer */
-    int w, h;
-    snprintf(path, sizeof path, "%s/%spointer.png", t->dir, t->x2 ? "2x/" : "");
-    int pid = part_upload(ZTC_PTR, path, &w, &h);
+    /* the 8-bit palette (after the frames: its push joins their redraw on an 8-bit card) */
+    {
+        dpy_call(DPY_WM_PAL8, (unsigned)p8tab, (unsigned)p8cnt, (unsigned)p8lim, 0);
+    }
     if (ztc_new)
         ztc_write(t);
     free(ztc_buf);
     ztc_buf = 0;
     if (pid > 0) {
         int hx = t->hotx * m, hy = t->hoty * m;
-        dpy_pointer2(pid, hx < w ? hx : 0, hy < h ? hy : 0);
+        dpy_pointer2(pid, hx < pw ? hx : 0, hy < ph ? hy : 0);
         dpy_image_free(pid);            /* (copied by the server) */
     }
-    for (int i = 0; i < ZP_N; i++)      /* the last theme's images: no longer named, freed */
+    for (int i = 0; i < NPUB; i++)      /* the last theme's images: no longer named, freed */
         if (pub[i] && pub[i] != now[i])
             dpy_image_free(pub[i]);
     memcpy(pub, now, sizeof pub);

@@ -29,8 +29,9 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
     echo "mkdir /usr/share/themes"
     for d in display/zt/themes/*/; do
         t=$(basename "$d")
-        echo "mkdir /usr/share/themes/$t"
-        echo "mkdir /usr/share/themes/$t/2x"
+        find "$d" -type d | sort | while read -r f; do      # (the theme, 2x, icons/16, icons/32, icons/64)
+            f=${f%/}; echo "mkdir /usr/share/themes/${f#display/zt/themes/}"
+        done
         find "$d" -type f | sort | while read -r f; do
             rel=${f#display/zt/themes/}
             echo "rm /usr/share/themes/$rel"
