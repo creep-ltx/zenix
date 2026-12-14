@@ -12,6 +12,8 @@ Stage 6 (the session `zenith`, and the speed work 21.5 asked for) built on branc
 Stage 7 (16- and 8-bit cards) on branch `d70-stage7` (section 23); stage 8 (the themes, the icons, the 8-bit
 palette from the theme's colours) on branch `d70-stage8` (section 24); stage 9 (the file manager `zenith-files`, drag
 and drop, a theme's pictures decoded ahead) on branch `d70-stage9` (section 25).
+Stage 10 (the viewer `zenith-view`, the picture library's decoders as programs, JPEG and BMP) on branch
+`d70-stage10` (section 26).
 
 ## 1. In plain words
 
@@ -1725,3 +1727,34 @@ the home trash only (another filesystem's `.Trash-UID` stays: said in the manual
 
 Stage 9: 2026-12-14, verified (FS-UAE: zfiles-test, zsession-test and the battery; PC: themes-host-test with the
 packs; emulator timings labelled; nothing on a real card).
+
+## 26. Stage 10, as built (2026-12-14, branch `d70-stage10`)
+
+The partner's words: "fast, modern, and beautiful". Built: the decoders as programs of their own and their stream
+(frozen in its own commit first, with its self-review), the picture library shared with `show`, JPEG and BMP, the
+viewer `zenith-view`, and thumbnails of every format in `zenith-files`; first, the program start stage 9 left.
+
+### 26.1 The decoders' stream (`ZIM1`, display/img/img.h; frozen first)
+
+Zenix has no shared libraries (D13's library stage is not built), and the partner's rule is "load on demand,
+plugins". So each format's decoder is a small program, `/lib/img/NAME` (`jpeg`, `png`, `bmp`, `ilbm`, `gif`), built
+from `display/img/imgdec.c`, its decoder and the box reducer: a program opening a JPEG starts `/lib/img/jpeg` and
+pays nothing for the other formats; the decoder's work memory is given back when it ends; a damaged or hostile file
+can end only the decoder (on a machine with an MMU, D41/D60: it cannot touch the viewer at all). The cost is a
+process start a picture and a pipe (4 KB a pass of the kernel's ring) between the two, small against a decode.
+The command line and the stream are in docs/frozen-interfaces.md (D70 stage 10); the tags and the program names in
+docs/claims.md. The viewer, the thumbnails and `show` read the stream through one reader, `display/lib/imgload.c`.
+
+**Self-review of the stream (before any code used it):**
+
+| # | Question | Answer in the format |
+|---|---|---|
+| 1 | Can it grow? | The header says its own length (a reader skips what it does not know); options and flags only at the end; an older decoder refuses an unknown option with status 2, so a newer program sees the refusal and does not misread. |
+| 2 | Is the decoder trusted? | No: it is a program reading a hostile file. The reader checks every number (sizes 1-4096, the part inside the whole, the header and a reason at most 4 KB, the text printable) and never trusts the row count past the header's. |
+| 3 | A damage found after the rows began? | "ZIME" after the rows: the rows given stay (a cut file shows what it has), the reason is said. |
+| 4 | Big pictures and memory? | The decoder makes the picture the size asked (`-s` fit, `-z` exact) and, with `-c`, only a part: a viewer asks for the part on view of a picture too large for memory; nothing larger than 4096 x 4096 ever crosses the pipe. |
+| 5 | Pixel format? | A R G B premultiplied, the display server's IMG_ARGB as it stands in memory on the 68k: rows go to the server without a conversion. |
+| 6 | Byte order? | Big-endian throughout, said in the format. |
+| 7 | Deadlock? | The decoder only writes (no input), its errors on its standard error (the caller's); the reader reads until the end (a full pipe only waits). |
+| 8 | Which decoder? | The file's first bytes (`img_kind`), never its name: a renamed file opens. |
+| 9 | Shared across packages? | The decoders ship in the package desktop (with `show`, which reads JPEG, PNG and BMP through them); Zenith's programs are in the package zenith, which needs desktop: two packages, updated apart, so the format is frozen. |

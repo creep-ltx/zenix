@@ -826,6 +826,23 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   cancelled), `h` 1 when dropped, else 0. The type `DND_PATHS` "paths": absolute paths, each ended by a newline. How a target uses the
   qualifiers is its own (Zenith's file manager: Shift moves, Alt links, else copies). The picture's look while
   dragging is the server's, not frozen.
+- **D70 stage 10 (the picture decoders, branch d70-stage10, 2026-12-14; display/img/img.h, docs/d70-zenith.md 26.1):**
+  the programs `/lib/img/NAME` (`jpeg`, `png`, `bmp`, `ilbm`, `gif`: the name is what `img_kind` says of the file's
+  first bytes), started as `NAME [-s W H | -z W H] [-m N] [-c X Y W H] [--] FILE` (W, H 1-4096: -s the picture at
+  its size in square pixels made smaller to fit W x H, never larger; -z made exactly W x H; -m with -s or alone: also
+  at most N pixels (16 or more; the memory a reader has room for), the shape kept; -c of that only the part X, Y, W x
+  H; none: its own size, at most 4096 x 4096), nothing on standard input, the stream on standard output, exit status 0
+  (the picture given), 1 (a reason given), 2 (usage). The stream ZIM1, big-endian: "ZIM1", u32 the header's bytes
+  (`ZIM_HDR` 92 or more: a reader skips what it does not know), u16 w, h (the rows that follow), u16 fw, fh (the
+  file's size), aw, ah (its size in square pixels), x0, y0 (where the rows lie in a picture of) dw, dh, u16 flags
+  (`IMGF_ALPHA` 1, `IMGF_CUT` 2, `IMGF_LACE` 4, `IMGF_GREY` 8), u16 the decoder's own shrink (0-3: 1/1 .. 1/8), char
+  fmt[8] and mode[48] (0-padded text); then h rows of w pixels of 4 bytes, A R G B premultiplied (a gun never above
+  its alpha); then "ZIMD" and a u32 0, or "ZIME", u32 n, n bytes of a reason (the rows given stay; the rest clear).
+  Instead of a header: "ZIME", u32 n, n bytes of the reason nothing came. New options and flags only at the end; a
+  decoder refuses an option it does not know (status 2), so a newer program asking an older decoder for more sees
+  the refusal. The decoders' sizes, their choice of shrink and the reducer's rounding are not frozen (only that the
+  rows are the picture made to the size asked). The package desktop ships the decoders: show reads JPEG, PNG
+  and BMP through them, and Zenith's programs (the package zenith needs desktop) everything.
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,
