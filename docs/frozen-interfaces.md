@@ -761,7 +761,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   (window manager only: a[0] an `IMG_ARGB` image of at most 32 x 32 (its own or named) or 0, a[1] the hot spot x << 8
   | y inside it -> 0 (the picture copied), -EPERM, -ENOENT, -EINVAL, -ENODEV; a program's own pointer still wins).
   `EV_ENTER` 13 (to the window's client: arg 1 the pointer entered the window's inside, 0 it left; x, y the place,
-  window-relative; not during a drag or a manager's pointer grab). Not claimed: `DPY_DND` 48, `EV_DROP` 12 (stage 9).
+  window-relative; not during a drag or a manager's pointer grab).
 - **D70 4.2 (the service drop-ins, branch d70-stage2, 2026-12-13; read by init, not boot: the kernel image has no
   room):** the folder `/etc/svctab.d/`, applied by `/bin/init` before anything else it does (after boot registered
   `/etc/svctab`) and by zup after a live transaction that changed `/etc/svctab` or a drop-in; its files' lines in svctab's format (and any later growth of
@@ -805,6 +805,26 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   limit of a ramp dithered between two neighbouring colours of that ramp, any other in a cube of the server's own;
   the manager's end gives the server's own palette back. The card's palette layout and the dither's exact rule are
   the server's (docs/d70-zenith.md 24.3), not frozen: only that the pens and the table's colours are shown exactly.
+- **D70 stage 9 (drag and drop, branch d70-stage9, 2026-12-14; docs/d70-zenith.md 25.2):** answered only by a server
+  whose `DPY_CAPS` says `DPYCAP_SHARED` (elsewhere an error, as every unknown request). `DPY_DND` 48, a[0] what:
+  `DND_START` 1 (a[1] `struct dpydnd` (44 bytes, first size `DPYDND_FIRST` 44: `size`, `flags` (`DNDF_MANY` 1: the
+  picture as a small stack), `image` (an `IMG_ARGB` image of the client's or a named one, at most 32 x 32, or 0),
+  `dx`, `dy` (its top left from the pointer's hot spot, -32..32), `count`, `pad`, `type[24]` (1-23 bytes of
+  0x21-0x7E and a 0), `data`, `len` (0-`DPY_DNDMAX` 16384)) -> the drag's handle 1-65535, -EBUSY (the client holds no
+  left button's press in one of its windows, or a drag is under way), -EINVAL, -E2BIG, -ENOENT, -ENOMEM, -EFAULT; the
+  data and type copied; no `EV_BUTTON` or `EV_MOTION` goes to any window until the drag ends; it ends at the left
+  button's release (over a shown window with `WF_DROP`: dropped there, else cancelled), at Esc or the right button,
+  `DND_CANCEL`, or the source's end), `DND_GET` 2 (a[1] a handle, a[2] a `struct dpydnd`: `type`, `flags`, `count`
+  and `len` written, at most the struct's own `len` bytes of the data into its `data` -> the data's bytes; -ENOENT
+  (not the last drag, or its source left), -EPERM (only the source's client and the client of the window it was
+  dropped on), -EFAULT), `DND_CANCEL` 3 (a[1] the handle: the source ends it -> 0, -ENOENT). The window flag `WF_DROP`
+  4 (the window takes drops). `EV_DROP` 12 (code, arg the handle, qual, x, y window-relative): `DROP_OVER` 1 to a
+  `WF_DROP` window's client while the drag is over its inside (at most one a pass of the server), `DROP_LEAVE` 2 when
+  it leaves that window or the drag ends elsewhere, `DROP_DROP` 3 when it is let go there; `DROP_END` 4 to the
+  source's client on the window the drag began in when the drag ends, `w` the id of the window it was dropped on (0:
+  cancelled). The type `DND_PATHS` "paths": absolute paths, each ended by a newline. How a target uses the
+  qualifiers is its own (Zenith's file manager: Shift moves, Alt links, else copies). The picture's look while
+  dragging is the server's, not frozen.
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,

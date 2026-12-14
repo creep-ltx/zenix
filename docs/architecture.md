@@ -1914,7 +1914,10 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   nine-part pictures (`O_NINE` 10), frames from pictures (`DPY_WM_STYLE2` 30: opaque but for their corner squares;
   shadows and corners never in the screen's bitmap, blended at the push, back to front, in the damage only), gadgets in
   hover and pressed states, the ARGB pointer (`DPY_POINTER2` 31), `EV_ENTER` 13 and `DPYS_THEME`; the widget kit
-  libzt (`display/zt/`) and the themes (`/usr/share/themes/NAME/`) on top.
+  libzt (`display/zt/`) and the themes (`/usr/share/themes/NAME/`) on top. Stage 9 (d70-zenith.md 25): drag and
+  drop between windows (`DPY_DND` 48: a client starts a drag from its left button's press with typed data, the server
+  draws its picture with the pointer and gives the drop to a `WF_DROP` window as `EV_DROP` 12, whose client reads the
+  data with `DND_GET`), used by Zenith's file manager `zenith-files`.
 - **The window manager and the terminal** (DESIGN D38 steps 5-6): `zdesk` (`display/zdesk/`, docs/man/zdesk.txt)
   is an ordinary program, the display server's window manager (`DPY_WM_HELLO`): it gives the server its theme's
   frame style and palette, places and shows new windows, answers clicks on frames (drags run in the server: an

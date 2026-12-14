@@ -256,7 +256,37 @@ struct dpycaps {
 #define DPY_WM_BYE      46  /* the window manager leaves the role (dlogin before the user's session starts its own) */
 #define DPY_WM_MOUSE    47  /* a[0] the mouse's acceleration: THRESHOLD | MULTIPLIER << 8 (the kernel's CON_MOUSE: in a
                              * frame, the counts beyond THRESHOLD count MULTIPLIER times; 0x100 none) */
-                            /* (48: DPY_DND, kept for D70 stage 9) */
+#define DPY_DND         48  /* (D70 stage 9, a server with DPYCAP_SHARED; elsewhere an error) drag and drop between
+                             * windows: a[0] what (DND_*) */
+#define DND_START       1   /* a[1] struct dpydnd * (the client's memory): a drag of its data from the left button's
+                             * press the client's window holds now; the data and type copied, the picture drawn with
+                             * the pointer until the button is let go over a window with WF_DROP (EV_DROP DROP_DROP to
+                             * its client), Esc or the right button (cancelled) -> the drag's handle (1-65535), -EBUSY
+                             * (no left button held in one of the client's windows, another drag under way), -EINVAL
+                             * (a size, flag or type out of range), -E2BIG (data past DPY_DNDMAX), -ENOENT (the
+                             * picture not the client's nor named), -ENOMEM, -EFAULT */
+#define DND_GET         2   /* a[1] a handle, a[2] struct dpydnd *: its type, flags, count and len (the data's bytes)
+                             * written; at most len bytes (the struct's own len on the way in) into its data -> the
+                             * data's bytes; -ENOENT (not the last drag, or its source left), -EPERM (not the client of
+                             * its source or of the window it was dropped on), -EFAULT */
+#define DND_CANCEL      3   /* a[1] a handle: the source ends its drag under way (DROP_END, nothing dropped) -> 0, -ENOENT */
+#define DND_TYPE        24
+#define DPYDND_FIRST    44
+#define DPY_DNDMAX      16384
+#define DNDF_MANY       1   /* several items: the picture shown as a small stack */
+#define DND_PATHS       "paths"     /* absolute paths, each ended by a newline (a path with a newline is not dragged) */
+struct dpydnd {
+    unsigned short size;     /* DPYDND_FIRST or more */
+    unsigned short flags;    /* DNDF_* */
+    unsigned short image;    /* the picture shown with the pointer (an IMG_ARGB image of the client's or a named one,
+                              * at most 32 x 32; 0 none) */
+    signed char dx, dy;      /* its top left from the pointer's hot spot (-32..32) */
+    unsigned short count;    /* the items (told to the target) */
+    unsigned short pad;
+    char type[DND_TYPE];     /* what the data is, 1-23 bytes of 0x21-0x7E, then a 0: DND_PATHS, or a client's own */
+    unsigned data;           /* the data (the client's memory) */
+    unsigned len;            /* its bytes (0 .. DPY_DNDMAX) */
+};
 #define DPY_WM_PAL8     49  /* (D70 stage 8) window manager only, a server with DPYCAP_SHARED: a[0] a[1] longs (the
                              * manager's memory), a[1] their count (0-DPY_PAL8MAX; 0: the server's own 8-bit palette
                              * again), a[2] the limit (0-255, in steps of a gun) -> 0: on an 8-bit card the deep screen
@@ -345,6 +375,7 @@ struct dpywin {
                               * WK_NORMAL otherwise */
 #define WF_MOTION       1    /* motion events also without a button held */
 #define WF_RMB          2    /* (D57) the program takes the right button: no EV_WM_CLICK for a right press on it */
+#define WF_DROP         4    /* (D70 stage 9) the window takes drops (EV_DROP); a drag let go elsewhere is cancelled */
 
 struct dpyinfo {             /* DPY_WIN_INFO */
     unsigned size;
@@ -553,6 +584,16 @@ struct dpyev {
 #define DPYS_THEME      2   /* (D70) the window manager's theme changed (DPY_WM_STYLE2): find the named images again
                              * (DPY_IMAGE_FIND), read the theme, draw again (EV_EXPOSE follows for every window) */
 #define EV_MOVED        11  /* (D57) only to a WK_GUEST window's client: its frame's place changed to x, y */
+#define EV_DROP         12  /* (D70 stage 9, a DPYCAP_SHARED server) drag and drop (DPY_DND): code DROP_*, arg the drag's
+                             * handle, qual the qualifiers, x, y window-relative. To a WF_DROP window's client:
+                             * DROP_OVER while the drag moves over its inside (one a pass of the server), DROP_LEAVE when
+                             * it left or ended, DROP_DROP let go there (read the data with DND_GET; the qualifiers say
+                             * how: the target's rule, Shift a move, Alt a link for files). To the source's client, on
+                             * the window the drag began in: DROP_END, w the window it was dropped on (0: cancelled) */
+#define DROP_OVER       1
+#define DROP_LEAVE      2
+#define DROP_DROP       3
+#define DROP_END        4
 #define EV_ENTER        13  /* (D70, a DPYCAP_SHARED server) the pointer entered (arg 1) or left (arg 0) the window's
                              * inside: x, y its place, window-relative (hover states without motion events everywhere;
                              * 12 is left for D70 stage 9's EV_DROP). Not sent during a drag or a manager's menu grab */
