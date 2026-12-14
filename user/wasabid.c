@@ -377,8 +377,22 @@ int wsb_os_con_input(int con, int kind, const uint8_t *b, int n)
 /* ---- the desktop (D24 parity): the display server's DPY_REMOTE (display/proto.h), found by its port's name each time
  * the last one failed (a server started again has a new port) ---- */
 static int dport = -1;
+/* a display server runs: its port is a service's, held while none runs, and a call to it would start one (D11), so
+ * a remote read of a text console would put the desktop up. Looked for in the process table first, as screenprefs
+ * does */
+static int dpy_running(void)
+{
+    struct uproc pr;
+    for (u32 k = 0; k < 64; k++)
+        if (sys_procinfo(k, &pr) == 0 && pr.state && pr.state != 5 &&
+            !strncmp(pr.name, "displayd", 8))  /* (displayd, displayd-zenith, displayd-nortg) */
+            return 1;
+    return 0;
+}
 static int rcall(u32 op, u32 a1, u32 a2, u32 a3)
 {
+    if (!dpy_running())
+        return -ENOENT;
     for (int k = 0; k < 2; k++) {
         if (dport < 0 && (dport = sys_port_find(DPY_PORTNAME)) < 0) {
             dport = -1;

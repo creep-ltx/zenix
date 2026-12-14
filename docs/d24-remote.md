@@ -822,3 +822,6 @@ What the owner's `wasabi` does on Zenix now, beside AmigaOS's daemon (the client
   AmigaOS's is; the files are the ones `wasabi keys amiga NAME` makes (the client puts them in `/etc/wasabid/` for a
   Zenix daemon). Checked against Python's ssl (OpenSSL 3) on the PC and on the emulated stock A1200.
 - **dlogin** remembers each user's last session (`/var/lib/dlogin.last`).
+- **A held service port starts its server when called (D11):** `display`'s port exists while no server runs, so the
+  OS layer first looks for a `displayd*` process (as screenprefs does) and never calls a port that would start the
+  desktop over a text console (remote-test c and s found it: a TEXT or SUM put the desktop up).
