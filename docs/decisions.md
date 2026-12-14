@@ -160,3 +160,9 @@ The partner: "It would be awesome if it could run on OCS/ECS/AGA, Obviously less
 Asked when, the partner chose "Yes, after the apps" (after stage 15).
 
 Scope (the main session's proposal, accepted): AGA up to 256 colours, ECS 16, OCS 4-16; smaller screens with UI scaling; the blitter for window moves and fills, copper gradients for the wallpaper, a hardware sprite pointer, redraw only what changed; simpler shadows and text on the chipset. Estimate about 50 hours. Until then, every Zenith app (stages 9-15) is laid out to work at 640x256 and with a palette-indexed theme, so nothing has to be redone.
+
+## 2026-12-14: a web browser for Zenith (NetSurf), approved by the partner, after the apps
+
+The partner: "A web browser based on gecko, WebKit, or similar would be fantastic."
+The main session answered that Gecko and WebKit need hundreds of MB and a fast modern CPU (no JIT on 68k; even Emu68 would crawl), and proposed NetSurf: a small engine already running on 68k AmigaOS, modern HTML/CSS, https, limited JavaScript (Duktape); Wikipedia, news, forums and BBS sites work, Gmail/YouTube/Facebook do not. A Zenith window with tabs and bookmarks in the three themes; about 70 hours. The partner chose "Yes, NetSurf, after the apps".
+Order from here: the Zenith apps (stages 10-15), then the browser, then Zenith on the chipset. NetSurf is GPLv2 and ships as its own optional package; check the existing 68k AmigaOS port and its frontends before starting.
