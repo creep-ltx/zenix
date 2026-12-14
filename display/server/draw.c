@@ -971,6 +971,15 @@ void bm_cov(struct bm *b, int x, int y, const u8 *cov, int cs, const struct rect
     npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
     dp_cov(DPM(b), x, y, cov, cs, FBR(c), m, fg, bg);
 }
+void bm_spans(struct bm *b, int y, int h, const struct dpglyph *g, int n, const struct rect *cr, struct dpmix *m)
+{
+    struct rect c = *cr;
+    if (!b->p || !DEEP_BM(b) || !clip_bm(b, &c))
+        return;
+    if (b == &scr)
+        dirty_add(&c);
+    dp_spanrun(DPM(b), y, h, g, n, FBR(c), m);
+}
 #else
 #define PTRSZ FB_PTRW
 #define SHOW(r) fb_put(&card, &(struct fbmap){ scr.p, scr.stride }, FBR(r), ptr_x, ptr_y, ptr_a, ptr_b)

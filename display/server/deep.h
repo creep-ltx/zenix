@@ -43,6 +43,18 @@ void dp_mixset(struct dpmix *m, dpx fg, dpx bg);                /* the mixes for
 void dp_cov(const struct dpmap *b, int x, int y, const unsigned char *cov, int cs, const struct fbr *c,
             struct dpmix *m, dpx fg, dpx bg);
 
+/* D70 stage 12: a glyph's ready runs at (x, y): each "row, x + 64, length" and length bytes, the offsets (0, 4 .. 60)
+ * of the pixels' colours in m->c, until a row of 0xFF; the part c of them written. In the columns [sx0, sx1) straight;
+ * elsewhere as dp_cov on a background: m->c where the pixel is m->bg, else fg at the coverage's alpha over it. solid:
+ * every pixel m->c[15] (a bitmap font's ink: fills, nothing looked at) */
+void dp_spans(const struct dpmap *b, int x, int y, const unsigned char *s, const struct fbr *c, const struct dpmix *m,
+              int solid, int sx0, int sx1);
+/* a row of text's glyphs (font.c's order): each glyph's runs s at (x, y), its ink's columns from x [lo, hi), solid,
+ * and its straight columns [s0, s1) as dp_spans'; a glyph inside c (h rows from y) without any clipping */
+struct dpglyph { const unsigned char *s; short x, s0, s1; signed char lo, hi; unsigned char solid, pad; };
+void dp_spanrun(const struct dpmap *b, int y, int h, const struct dpglyph *g, int n, const struct fbr *c,
+                const struct dpmix *m);
+
 /* ---- images ---- */
 /* premultiplied ARGB from straight RGBA bytes (a decoder's rows: R G B A), n pixels */
 void dp_from_rgba(const unsigned char *rgba, dpx *out, unsigned n);

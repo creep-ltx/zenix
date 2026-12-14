@@ -2537,7 +2537,7 @@ static struct win *mine(int cl, u32 id)
     return w && (w->cl == cl || cl == wm_cl) ? w : 0;
 }
 #ifdef ZT_PROFILE
-u32 prof[9], oprof[16];
+u32 prof[9], oprof[16], tprofx[6];
 static int req1(struct umsg *m);
 static int req(struct umsg *m)
 {
@@ -3089,6 +3089,9 @@ static int req(struct umsg *m)
                     oprof[O_FILL], oprof[O_TEXT], oprof[O_COPY], oprof[O_IMAGE], oprof[O_RFILL], oprof[O_RTEXT],
                     oprof[O_RIMAGE], oprof[O_NINE]);
             memset(oprof, 0, sizeof oprof);
+            dprintf(1, "displayd: prof text runs %u: glyphs looked up %u, boxes filled %u, ink %u; O_RTEXT %u in %u "
+                    "calls\n", tprofx[3], tprofx[0], tprofx[1], tprofx[2], tprofx[4], tprofx[5]);
+            memset(tprofx, 0, sizeof tprofx);
             dp_nvisit = dp_nover = 0;
             memset(prof, 0, sizeof prof);
         }

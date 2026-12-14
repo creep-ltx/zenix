@@ -18,6 +18,8 @@
 #    board's Latin-1 bytes with the 8-bit rule (telnet's Amiga mode), each byte a cell in the ROM's Topaz
 # Screenshots at true size (ZT_SHOTS): zt-THEME-art.png, zt-THEME-shell.png, zt-tabs.png, zt-640x256.png.
 # usage: tools/zterm-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
+#        ZT_PART=speed tools/zterm-test.sh   only the 2,000 lines' times and the server's counts (no checks; with
+#        UDIAG=-DZT_PROFILE in the environment, the server's profile)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zt-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zterm.XXXXXX")}; mkdir -p "$OUT"
@@ -91,6 +93,13 @@ logout() { printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit
     printf 'run /bin/sh /root/zt/r-term.sh\nsleep 30000\n'
     logout
 } > "$D/s3.txt"
+{   # ZT_PART=speed: only the 2,000 lines in each font, with the server's counts (and, built with UDIAG=-DZT_PROFILE,
+    # its profile on serial) around each
+    printf 'session\nsleep 1500\nstat start\n'
+    printf 'run /bin/sh /root/zt/r-smooth.sh\nsleep 30000\nstat smooth\n'
+    printf 'run /bin/sh /root/zt/r-topaz.sh\nsleep 30000\nstat topaz\n'
+    logout
+} > "$D/s6.txt"
 {   # a shell in each theme's own font (Go Mono 14, Heritage's Topaz 8): the screenshots
     printf 'session\nsleep 1500\nrun /bin/sh /root/zt/r-shell2.sh\nsleep 4000\nmoveto 790 590\ndump /root/zt/t-day.raw\n'
     # the font a size larger and back (RA+=, RA+-), the 80 x 32 and 80 x 25 presets (RA+H, RA+G)
@@ -112,7 +121,17 @@ logout() { printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
-cat >"$OUT/zt-script.txt" <<'EOS'
+if [ "$ZT_PART" = speed ]; then cat >"$OUT/zt-script.txt" <<'EOS'
+wait zenix:/# 150
+sleep 2
+send ztgallery -fb 800x600x4 -s /root/zt/s6.txt\r
+wait zenith: leaving 4500
+sleep 8
+send sync; cat /root/zt/time-*.txt; echo zt-d-$((40+2))\r
+wait zt-d-42 60
+shot end
+EOS
+else cat >"$OUT/zt-script.txt" <<'EOS'
 wait zenix:/# 150
 sleep 2
 send ztgallery -fb 800x600x4 -s /root/zt/s1.txt\r
@@ -142,6 +161,7 @@ send sync; cat /root/zt/time-*.txt; cat /root/zt/pasted.txt; echo; echo zt-d-$((
 wait zt-d-42 60
 shot end
 EOS
+fi
 ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae \
     "$OUT/zt.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zt.fs-uae" "$OUT/zt-script.txt" "$OUT/zt" \
@@ -155,6 +175,10 @@ done
 debugfs -R "dump /root/zt/pasted.txt $OUT/pasted.txt" "$B/zenix.hdf" >/dev/null 2>&1
 for t in smooth topaz term; do debugfs -R "dump /root/zt/time-$t.txt $OUT/time-$t.txt" "$B/zenix.hdf" >/dev/null 2>&1; done
 grep -a 'zenith-term: \|ztgallery: dump' "$LA" | sed 's/^/  /' | head -80
+if [ "$ZT_PART" = speed ]; then
+    grep -a 'real\|displayd: prof\|ztgallery: bench' "$LA" | sed 's/^/  /'
+    exit 0
+fi
 python3 tools/zterm-check.py "$OUT" "$LA" display/zt/themes
 r=$?
 if [ -n "$ZT_SHOTS" ]; then

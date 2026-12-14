@@ -31,6 +31,7 @@
  *   bench-move N | bench-raise N | bench-redraw N | bench-theme
  *                        timed in the E-clock (an emulator's figure there), with DPY_STAT's counts
  *   mem                  this program's memory and the server's
+ *   stat [WHAT]          DPY_STAT's counts since the last (the server's profile too in a ZT_PROFILE build)
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -667,6 +668,8 @@ static void command(char *line)
     else if (!strcmp(w[0], "dump") && n >= 2) { settle(); winfo(); dump(w[1]); }
     else if (!strncmp(w[0], "bench-", 6) && n >= 2) bench(w[0], atoi(w[1]));
     else if (!strcmp(w[0], "mem")) mem();
+    else if (!strcmp(w[0], "stat")) stat_say(n >= 2 ? w[1] : "stat", 0, 0);   /* the server's counts since the last
+                                                                             * (with ZT_PROFILE: its profile, on serial) */
     else if (!strcmp(w[0], "redraw")) { zt_redraw_all(); settle(); }
     else if (!strcmp(w[0], "menus") && n >= 2) {  /* a window's menus as the panel would get them, and a pick */
         int i = mw_title(w[1]);

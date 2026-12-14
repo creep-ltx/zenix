@@ -82,7 +82,7 @@ static void ops(void)
     for (int i = 0; i < 6000; i++) {
         struct fbr r;
         rrect(&r);
-        int k = rnd(11);
+        int k = rnd(13);
         u32 c = rcol();
         if (k == 0) {
             dp_fill(&A, &r, c);
@@ -227,6 +227,87 @@ static void ops(void)
             free(img);
             free(mk);
             check(same(), "planar image", i);
+        } else if (k == 11) {                   /* D70 stage 12: a glyph's ready runs, clipped by r */
+            int w = 1 + rnd(30), h = 1 + rnd(20), x = rnd(W + w) - w, y = rnd(H + h) - h, solid = rnd(3) == 0, q = 0;
+            int sx0 = x + rnd(w + 1) - 3, sx1 = sx0 + rnd(w + 4), all = rnd(4) == 0;
+            u8 px[30 * 20], sp[4 * 30 * 20 + 1];
+            u32 fg = rcol() & 0xFFFFFF, bg = rnd(2) ? m[rnd(H)][rnd(W)] : rcol() & 0xFFFFFF;
+            dp_mixset(&mix, fg, bg);
+            for (int j = 0; j < w * h; j++) px[j] = (u8)(rnd(3) ? 0 : solid ? 60 : (1 + rnd(15)) * 4);
+            for (int yy = 0; yy < h; yy++)      /* (the runs as font.c makes them: row, x + 64, length, the bytes) */
+                for (int xx = 0; xx < w;) {
+                    if (!px[yy * w + xx]) { xx++; continue; }
+                    int e = xx;
+                    while (e < w && px[yy * w + e]) e++;
+                    sp[q++] = (u8)yy; sp[q++] = (u8)(xx + 64); sp[q++] = (u8)(e - xx);
+                    for (int j = xx; j < e; j++) sp[q++] = px[yy * w + j];
+                    xx = e;
+                }
+            sp[q] = 0xFF;
+            if (all) { sx0 = -32768; sx1 = 32767; }
+            if (!solid)                         /* (straight where the caller knows the pixel is the background) */
+                for (int yy = 0; yy < h; yy++)
+                    for (int xx = 0; xx < w; xx++)
+                        if (px[yy * w + xx] && x + xx >= sx0 && x + xx < sx1 && y + yy >= r.y0 && y + yy < r.y1 &&
+                            x + xx >= r.x0 && x + xx < r.x1)
+                            a[y + yy][x + xx] = m[y + yy][x + xx] = bg;
+            dp_spans(&A, x, y, sp, &r, &mix, solid, sx0, sx1);
+            for (int yy = 0; yy < h; yy++)
+                for (int xx = 0; xx < w; xx++) {
+                    int v = px[yy * w + xx] / 4, X = x + xx, Y = y + yy;
+                    if (!v || X < r.x0 || X >= r.x1 || Y < r.y0 || Y >= r.y1) continue;
+                    if (solid) m[Y][X] = fg;
+                    else if (m[Y][X] == bg) m[Y][X] = mover(mpremul(fg, gamma[v]), bg);
+                    else m[Y][X] = mover(mpremul(fg, gamma[v]), m[Y][X]);
+                }
+            check(same(), "a glyph's ready runs", i);
+        } else if (k == 12) {                   /* a row of glyphs from their ready runs (dp_spanrun) */
+            int ng = 1 + rnd(6), h = 1 + rnd(20), y = rnd(H + h) - h, x = rnd(W) - 20, solid = rnd(3) == 0;
+            static u8 sp[6][4 * 30 * 20 + 1], gp[6][30 * 20];
+            struct dpglyph g[6];
+            u32 fg = rcol() & 0xFFFFFF, bg = rcol() & 0xFFFFFF;
+            dp_mixset(&mix, fg, bg);
+            for (int j = 0; j < ng; j++) {
+                int w = 1 + rnd(20), ox = rnd(9) - 4, q = 0, lo = 64, hi = -64;
+                for (int t = 0; t < w * h; t++) gp[j][t] = (u8)(rnd(3) ? 0 : solid ? 60 : (1 + rnd(15)) * 4);
+                for (int yy = 0; yy < h; yy++)
+                    for (int xx = 0; xx < w;) {
+                        if (!gp[j][yy * w + xx]) { xx++; continue; }
+                        int e = xx;
+                        while (e < w && gp[j][yy * w + e]) e++;
+                        sp[j][q++] = (u8)yy; sp[j][q++] = (u8)(ox + xx + 64); sp[j][q++] = (u8)(e - xx);
+                        for (int t = xx; t < e; t++) sp[j][q++] = gp[j][yy * w + t];
+                        if (ox + xx < lo) lo = ox + xx;
+                        if (ox + e > hi) hi = ox + e;
+                        xx = e;
+                    }
+                sp[j][q] = 0xFF;
+                if (hi < lo) lo = hi = 0;
+                int s0 = x + rnd(10) - 5;
+                g[j] = (struct dpglyph){ sp[j], (short)x, (short)s0, (short)(s0 + rnd(w + 3)), (signed char)lo,
+                                         (signed char)hi, (unsigned char)solid, 0 };
+                /* (the model, glyph by glyph in order; straight columns given only where the pixel is bg) */
+                for (int yy = 0; yy < h; yy++)
+                    for (int xx = 0; xx < w; xx++) {
+                        int v = gp[j][yy * w + xx] / 4, X = x + ox + xx, Y = y + yy;
+                        if (!v || X < r.x0 || X >= r.x1 || Y < r.y0 || Y >= r.y1) continue;
+                        int straight = X >= g[j].s0 && X < g[j].s1;
+                        if (straight && !solid) a[Y][X] = m[Y][X] = bg;
+                    }
+                x += w / 2 + rnd(6);
+            }
+            for (int j = 0; j < ng; j++)        /* (the model's own pass, after the straight pixels were made bg) */
+                for (const u8 *t = g[j].s; *t != 0xFF; t += 3 + t[2])
+                    for (int u = 0; u < t[2]; u++) {
+                        int X = g[j].x + t[1] - 64 + u, Y = y + t[0], v = t[3 + u] / 4;
+                        if (X < r.x0 || X >= r.x1 || Y < r.y0 || Y >= r.y1) continue;
+                        if (solid) m[Y][X] = fg;
+                        else if (X >= g[j].s0 && X < g[j].s1) m[Y][X] = mover(mpremul(fg, gamma[v]), bg);
+                        else m[Y][X] = m[Y][X] == bg ? mover(mpremul(fg, gamma[v]), bg)
+                                                       : mover(mpremul(fg, gamma[v]), m[Y][X]);
+                    }
+            dp_spanrun(&A, y, h, g, ng, &r, &mix);
+            check(same(), "a row of glyphs' ready runs", i);
         } else {                                /* straight RGBA rows to premultiplied ARGB */
             u8 px[4 * 37];
             dpx out[37];

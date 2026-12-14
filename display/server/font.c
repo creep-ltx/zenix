@@ -386,6 +386,14 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
  * deep.c (on a known background one look-up a pixel). O_RTEXT draws any of them, and fonts 0 and 1, in RGB ---- */
 #include "../ttf/zaf.h"
 #define NTF 16
+struct gspans {                         /* D70 stage 12: a font's ready runs (sp_get) */
+    u16 off[256];                       /* the glyph's runs at pool + off */
+    u8 st[256];                         /* 0 not made, 1 made, 2 not usable or missing (the old way), 3 made, all ink */
+    u8 lo[256], hi[256];                /* its ink's columns from the pen, + 64: [lo, hi) */
+    u8 adv[256];                        /* its advance (a made glyph's, so a run looks up nothing else) */
+    u8 *pool;
+    u32 n, cap;
+};
 _Static_assert(NCL_MAX <= 16, "the font table's holders are a 16-bit mask of clients");
 static struct tfont {
     u16 holders;                        /* the clients holding it (bit cl): 0 a free entry */
@@ -394,6 +402,8 @@ static struct tfont {
     struct af_font *af;                 /* a bitmap font, or */
     u8 *z;                              /* a smooth one: the checked file */
     u16 *lat;                           /* its records' numbers + 1 for 0-255 (0 none) */
+    struct gspans *gs;                  /* D70 stage 12: its Latin-1 glyphs' runs (sp_get), made at the first need */
+    u8 cfail;                           /* no memory for them: always the old way */
 } tf[NTF];
 /* smooth text's coverage 0-15 to alpha: 255 * (c / 15) ^ (1 / g) for the gammas 1.0, 1.1 .. 3.0 (the theme's, through
  * DPY_WM_STYLE2; made by a script once: no floating point in the server). 1.2 until a manager says otherwise */
@@ -526,6 +536,9 @@ static void tclear(struct tfont *t)
     }
     free(t->z);
     free(t->lat);
+    if (t->gs)
+        free(t->gs->pool);
+    free(t->gs);
     memset(t, 0, sizeof *t);
 }
 COLD int font_tload(const char *name, int size, int smooth, int cl)
@@ -644,6 +657,268 @@ static void zput(const u8 *bits, int bpr, int gh, int gr0, int px, int rows, int
         }
     }
 }
+/* ---- D70 stage 12 (docs/d70-zenith.md 28.1): text on an opaque background from ready runs. A Latin-1 glyph's runs
+ * are its rows' stretches of ink, each "row, x + 64, length" and a byte a pixel: the offset (coverage x 4; a bitmap
+ * font's ink 60) of its colour among the run's 16 mixes. The text's box is filled once (as before), then each glyph's
+ * ink is written from its runs: no unpacking of nibbles or bits, nothing done for an empty pixel; a bitmap font's
+ * runs are plain fills of the ink's colour (ink over ink is ink: the old way's mask, the same). A smooth glyph's pixel
+ * is written straight where no other glyph's ink can be (its own advance, less what its neighbours' ink reaches
+ * into); only there it looks at the pixel first, as the old way did everywhere (the background: the table's mix,
+ * else blended over the ink there). So the result is the old way's to the pixel, in the same order. A glyph whose
+ * ink reaches past its neighbour (more than its advance) makes the run the old way's. Made when a glyph is first
+ * drawn so, at most SPMAX bytes of runs a font ---- */
+#define SPMAX 49152
+#define SP_END 0xFF                     /* (a run's row byte: the glyph's runs end) */
+static int sp_adv(const struct tfont *t, u32 cp)       /* the glyph's advance; -1 none (the 8 x 8 stands in) */
+{
+    const u8 *r;
+    if (t->z)
+        return (r = trec(t, cp)) ? r[12] : -1;
+    return t->af->g[cp].have ? t->af->g[cp].adv : -1;
+}
+static u8 spt[4096 + 1];                /* a glyph's runs being made */
+static u8 spix[4096];                   /* its pixels: rows of its picture's width, from its picture's left */
+/* the glyph's runs, its ink's columns from the pen [*lo, *hi) and *solid (1: every pixel of them the ink), or 0:
+ * the old way for its runs */
+static const u8 *sp_get(struct tfont *t, u32 cp, int h, int *solid, int *lo, int *hi)
+{
+    if (cp > 255 || t->cfail)
+        return 0;
+    struct gspans *g = t->gs;
+    if (!g && !(g = t->gs = calloc(1, sizeof *g))) {
+        t->cfail = 1;
+        return 0;
+    }
+    if (g->st[cp]) {
+        *solid = g->st[cp] == 3;
+        *lo = g->lo[cp] - 64;
+        *hi = g->hi[cp] - 64;
+        return g->st[cp] == 2 ? 0 : g->pool + g->off[cp];
+    }
+    g->st[cp] = 2;
+    int adv = sp_adv(t, cp), w, gh, ox, oy;
+    if (adv < 0 || adv > 255)
+        return 0;
+    if (t->z) {                         /* the coverage, 4 bits a pixel */
+        const u8 *r = trec(t, cp), *cov = t->z + zaf_32(r + 4);
+        w = r[8], gh = r[9], ox = (signed char)r[10], oy = r[11];
+        int cs = (w + 1) / 2;
+        if (w * gh > (int)sizeof spix)
+            return 0;
+        for (int j = 0; j < gh; j++)
+            for (int i = 0; i < w; i++)
+                spix[j * w + i] = (u8)(((cov[j * cs + (i >> 1)] >> (i & 1 ? 0 : 4)) & 15) * 4);
+    } else {                            /* every bit of its bytes, as the old way draws them */
+        const struct af_glyph *a = &t->af->g[cp];
+        const u8 *bits = t->af->bits + a->off;
+        w = a->bpr * 8, gh = h, ox = a->kern, oy = 0;
+        if (w * gh > (int)sizeof spix)
+            return 0;
+        for (int r = 0; r < h; r++)
+            for (int i = 0; i < w; i++)
+                spix[r * w + i] = bits[r * a->bpr + (i >> 3)] << (i & 7) & 0x80 ? 60 : 0;
+    }
+    u32 k = 0;                          /* the runs: row, x + 64, length, the pixels' offsets */
+    int all = 1, l0 = 64, h0 = -64;
+    for (int r = 0; r < gh; r++)
+        for (int i = 0; i < w;) {
+            if (!spix[r * w + i]) {
+                i++;
+                continue;
+            }
+            int e = i;
+            while (e < w && e - i < 255 && spix[r * w + e])
+                all &= spix[r * w + e++] == 60;
+            int x0 = ox + i, y0 = oy + r;
+            if (x0 < -64 || ox + e > adv + 64 || y0 >= h || k + 3 + (u32)(e - i) >= sizeof spt)
+                return 0;               /* (beyond the overhang the old way allows, or below the line: rare) */
+            spt[k++] = (u8)y0;
+            spt[k++] = (u8)(x0 + 64);
+            spt[k++] = (u8)(e - i);
+            memcpy(spt + k, spix + r * w + i, (u32)(e - i));
+            k += (u32)(e - i);
+            if (x0 < l0) l0 = x0;
+            if (ox + e > h0) h0 = ox + e;
+            i = e;
+        }
+    spt[k++] = SP_END;
+    if (h0 < l0)
+        l0 = h0 = 0;                    /* (no ink) */
+    if (h0 > 127)
+        return 0;                       /* (ink further right of the pen than a run's numbers hold: the old way) */
+    if (g->n + k > g->cap) {            /* the pool grows (offsets, not pointers, name the runs) */
+        u32 cap = g->cap ? g->cap * 2 : 2048;
+        while (cap < g->n + k)
+            cap *= 2;
+        if (cap > SPMAX)
+            cap = SPMAX;
+        u8 *np = g->n + k <= cap ? malloc(cap) : 0;
+        if (!np)
+            return 0;                   /* (full or no memory: this glyph the old way) */
+        if (g->pool)
+            memcpy(np, g->pool, g->n);
+        free(g->pool);
+        g->pool = np;
+        g->cap = cap;
+    }
+    memcpy(g->pool + g->n, spt, k);
+    g->off[cp] = (u16)g->n;
+    g->n += k;
+    g->lo[cp] = (u8)(l0 + 64);
+    g->hi[cp] = (u8)(h0 + 64);
+    g->adv[cp] = (u8)adv;
+    g->st[cp] = all ? 3 : 1;
+    *solid = all;
+    *lo = l0;
+    *hi = h0;
+    return g->pool + g->off[cp];
+}
+/* the 8 x 8 (the ROM's Topaz and the console's glyphs: fonts 0 and the terminals' "topaz 8") as a bitmap font of the
+ * table's kind, for its runs only (made at its first use: 2 KB) */
+static struct tfont *t8(void)
+{
+    static struct tfont t;
+    static struct af_font f;
+    static u8 bits[256 * 8];
+    if (!t.af && !t.cfail) {
+        for (u32 c = 0; c < 256; c++) {
+            memcpy(bits + c * 8, font_glyph(c), 8);
+            f.g[c] = (struct af_glyph){ (unsigned short)(c * 8), 8, 1, 0, 8,
+                                        (u8)(c >= 32 && !(c >= 0x7F && c < 0xA0)), 0 };   /* (Topaz's own glyphs; the
+                                         * others come from the Unicode font, read later: the old way) */
+        }
+        f.h = 8;
+        f.base = 6;
+        f.xsize = 8;
+        f.bits = bits;
+        t.af = &f;
+    }
+    return &t;
+}
+#define SPN 160                         /* glyphs a batch (a longer run: in batches) */
+/* the run from its glyphs' runs, if every glyph in the clip's columns has them -> 1 (drawn), 0 (the old way). The
+ * glyphs are looked up once (a run of up to SPN glyphs, a terminal's line); a longer one twice */
+static int spans_run(struct bm *b, int x, int y, struct tfont *t, int h, int base, const u8 *s, u32 n, u32 fg, u32 bg,
+                     int attr, const struct rect *c, const struct rect *ci, int opaque)
+{
+    static struct dpglyph g[SPN];
+    static u16 goff[SPN];
+    static struct dpmix bmix, nmix;     /* (a bitmap font's: only c[15], the ink; no background: every pixel blended) */
+    const struct rect *cl = t->z ? ci : c;      /* (a smooth glyph's ink past the box too, as the old way: within ci) */
+    int px = x, solid, lo, hi, pa = 64, phi = 0, k = 0, more = 0;
+#ifdef ZT_PROFILE
+    extern u32 tprofx[6];
+    u32 tq0 = sys_hrtime(), tq1, tq2;
+#endif
+    for (u32 i = 0; i < n && px - 64 < cl->x1;) {   /* (a glyph's ink may start up to 64 left of its pen) */
+        u32 cp = s[i];
+        const u8 *sp;
+        int a;
+        struct gspans *gg = t->gs;
+        if (cp < 0x80)
+            i++;
+        else
+            cp = next_cp(s, n, &i);
+        if (gg && cp < 256 && (gg->st[cp] & 1)) {      /* (made: from its tables, no call) */
+            sp = gg->pool + gg->off[cp];
+            solid = gg->st[cp] == 3;
+            lo = gg->lo[cp] - 64;
+            hi = gg->hi[cp] - 64;
+            a = gg->adv[cp];
+        } else {
+            if (!(sp = sp_get(t, cp, h, &solid, &lo, &hi)))
+                return 0;
+            a = sp_adv(t, cp);
+        }
+        if (t->z && (hi - a > a || -lo > pa || phi - pa > a))
+            return 0;                   /* (ink that reaches past a neighbour: the old way's order of blends) */
+        if (k < SPN) {                  /* straight where no glyph drawn before can have ink: right of the previous
+                                         * glyph's ink, left of this one's advance; the rest looked at first (no
+                                         * background: everywhere) */
+            int prev = phi - pa;
+            struct dpglyph *q = &g[k];
+            goff[k++] = (u16)(sp - t->gs->pool);    /* (an offset: a later new glyph may move the pool) */
+            q->x = (short)px;
+            q->s0 = (short)(opaque ? px + (prev > 0 ? prev : 0) : -32768);
+            q->s1 = (short)(opaque ? px + a : -32768);
+            q->lo = (signed char)lo;
+            q->hi = (signed char)hi;
+            q->solid = (u8)solid;
+        } else
+            more = 1;
+        pa = a;
+        phi = hi;
+        px += a;
+    }
+    for (int q = 0; q < k; q++)         /* (the pool settled: every glyph of the run is made) */
+        g[q].s = t->gs->pool + goff[q];
+    struct dpmix *m = &bmix;
+    if (t->z) {
+        if (!mix.a[15])
+            dp_mixinit(&mix, gamma_aa);
+        if (opaque) {
+            dp_mixset(&mix, fg & 0xFFFFFFu, bg & 0xFFFFFFu);
+            m = &mix;
+        } else {                        /* (over a picture: a background no pixel has, so each is blended) */
+            nmix = mix;
+            nmix.fg = fg & 0xFFFFFFu;
+            nmix.bg = DP_NOBG;
+            nmix.c[15] = fg & 0xFFFFFFu;    /* (a glyph all of whose ink is full coverage is drawn "solid": the ink,
+                                         * as over(fg at 255) gives) */
+            m = &nmix;
+        }
+    } else
+        bmix.c[15] = fg & 0xFFFFFFu;
+#ifdef ZT_PROFILE
+    tq1 = sys_hrtime();
+#endif
+    if (opaque)
+        bm_rfill(b, c, bg | 0xFF000000u);   /* the box once (the old way's fill) */
+#ifdef ZT_PROFILE
+    tq2 = sys_hrtime();
+#endif
+    bm_spans(b, y, h, g, k, cl, m);
+    nglyphs += (u32)k;
+#ifdef ZT_PROFILE
+    tprofx[0] += tq1 - tq0;
+    tprofx[1] += tq2 - tq1;
+    tprofx[2] += sys_hrtime() - tq2;
+    tprofx[3]++;
+#endif
+    if (more) {                         /* (past SPN glyphs: the rest looked up again, in batches) */
+        px = x, pa = 64, phi = 0, k = 0;
+        u32 done = 0;
+        for (u32 i = 0; i < n && px - 64 < cl->x1;) {
+            u32 cp = next_cp(s, n, &i);
+            const u8 *sp = sp_get(t, cp, h, &solid, &lo, &hi);
+            int a = sp_adv(t, cp), prev = phi - pa;
+            if (++done > SPN) {
+                g[k++] = (struct dpglyph){ sp, (short)px, (short)(opaque ? px + (prev > 0 ? prev : 0) : -32768),
+                                           (short)(opaque ? px + a : -32768), (signed char)lo, (signed char)hi,
+                                           (u8)solid, 0 };
+                if (k == SPN) {
+                    bm_spans(b, y, h, g, k, cl, m);
+                    nglyphs += (u32)k;
+                    k = 0;
+                }
+            }
+            pa = a;
+            phi = hi;
+            px += a;
+        }
+        if (k)
+            bm_spans(b, y, h, g, k, cl, m);
+        nglyphs += (u32)k;
+    }
+    if (attr & TA_UNDER) {              /* (the old way's line: the row under the baseline across the box) */
+        int ul = base + 1 < h ? base + 1 : h - 1;
+        struct rect u = { c->x0, (s16)(y + ul), c->x1, (s16)(y + ul + 1) }, uc;
+        if (r_and(&uc, &u, c))
+            bm_rfill(b, &uc, fg | 0xFF000000u);
+    }
+    return 1;
+}
+
 /* O_RTEXT (proto.h): n bytes of UTF-8 at (x, y) in font f, RGB fg on bg (0xAARRGGBB: A 0 none, 255 the box, between
  * blended), clipped to clip (a part of the text's box) and the bitmap */
 void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u32 fg, u32 bg, int attr,
@@ -672,6 +947,12 @@ void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u3
     }
     u32 bgo = ba ? bg & 0xFFFFFFu : DP_NOBG;    /* (deep.h: an opaque bg has its top byte clear) */
     int base = t && t->z ? (int)zaf_16(t->z + 10) : F ? F->base : 6;
+    struct tfont *ts = t ? t : !F && h == 8 ? t8() : 0;    /* (the 8 x 8: its own runs too) */
+    if (!inbox)
+        c = (struct rect){ 0, 0, 0, 0 };    /* (no part of the box: no fill, no underline) */
+    if (ts && (ts->z || (!(attr & TA_BOLD) && inbox)) && (!ba || inbox) &&
+        spans_run(b, x, y, ts, h, base, s, n, fg, bg, attr, &c, &ci, ba != 0))
+        return;                         /* D70 stage 12: ready runs (an opaque background, every glyph clean) */
     if (t && t->z) {                    /* smooth: the box's background once, each glyph's coverage over it */
         if (ba && inbox)
             bm_rfill(b, &c, bg | 0xFF000000u);

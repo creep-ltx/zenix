@@ -1190,7 +1190,15 @@ static void d_rtext(struct bm *b, const struct rect *c, int unused, int inback, 
     (void)unused;
     const struct rtextarg *t = p;
     int ox = inback ? 0 : dr_in.x0, oy = inback ? 0 : dr_in.y0;
+#ifdef ZT_PROFILE
+    extern u32 tprofx[6];
+    u32 t0 = sys_hrtime();
     font_rrun(b, t->x + ox, t->y + oy, t->font, t->s, t->n, t->tw, t->fg, t->bg, t->attr, c);
+    tprofx[4] += sys_hrtime() - t0;
+    tprofx[5]++;
+#else
+    font_rrun(b, t->x + ox, t->y + oy, t->font, t->s, t->n, t->tw, t->fg, t->bg, t->attr, c);
+#endif
 }
 static void d_rimage(struct bm *b, const struct rect *c, int alpha, int inback, const void *p)
 {

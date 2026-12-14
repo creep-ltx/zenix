@@ -74,6 +74,9 @@ void bm_rimage(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *
 void bm_rmask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, int x0, int x1, u32 fg, u32 bg);
 /* smooth text's coverage (deep.h dp_cov's layout) at (x, y), the part inside c */
 void bm_cov(struct bm *b, int x, int y, const u8 *cov, int cs, const struct rect *c, struct dpmix *m, u32 fg, u32 bg);
+/* D70 stage 12: a row of text's n glyphs from their ready runs (deep.h dp_spanrun), h rows from y, inside c */
+struct dpglyph;
+void bm_spans(struct bm *b, int y, int h, const struct dpglyph *g, int n, const struct rect *c, struct dpmix *m);
 /* font.c: the font table (DPY_FONT with DPYFN_LOAD), ids 2 .. 2 + NTF - 1, and text in RGB (O_RTEXT, DPY_TEXTW) */
 int font_tload(const char *name, int size, int smooth, int cl);   /* -> the id, or -ENOENT, -ENOSPC, -ENOMEM, -EINVAL */
 int font_tfree(int f, int cl);          /* -> 0, or -EINVAL: not one cl holds */

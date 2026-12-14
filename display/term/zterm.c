@@ -17,6 +17,7 @@ typedef unsigned short u16;
 #define COLMAX 128                      /* the grids' columns (the model's tcols) */
 #define NTAB 9                          /* tabs: the model's consoles 1..9 */
 #define PRESENT 4                       /* ticks between showings while output streams (term's jump scroll) */
+#define GAPMAX 60                       /* at most this many ticks between showings (a quarter of the time drawing) */
 
 static int verbose, win = -1, quit;
 static int rows = 25, cols = 80, given_r, given_c;
@@ -161,7 +162,7 @@ static int in_sel(int k, int c)
 
 /* ---- drawing: runs of cells in one colour as one text order ---- */
 static unsigned char d0[128], d1[128];  /* each row's cells to draw [d0, d1); d1 0: none */
-static int pscroll, live, cost, from_model, scrolled;
+static int pscroll, live, cost, from_model, scrolled, busy_out;
 static unsigned last_shown;
 static void dirty(int r, int x0, int x1)
 {
@@ -427,6 +428,16 @@ static void present(void)
     last_shown = t0;
     if (!any_dirty() || win < 0)
         return;
+    int srv = 0;
+    if (busy_out) {                     /* D70 stage 12: while output streams, the server's time for the last showing
+                                         * counted too (a round trip waits until it has drawn and shown it); before,
+                                         * the cost was this program's alone, and a slow server was asked to draw
+                                         * every 4 ticks: it drew most of the time, the output waited */
+        struct dpyinfo in;
+        dpy_info(win, &in);
+        srv = (int)(sys_ticks() - t0);
+        t0 = sys_ticks();
+    }
     if (vback && from_model)            /* the view is back: the model's marks are the live screen's rows */
         dirty_all();
     from_model = 0;
@@ -443,9 +454,9 @@ static void present(void)
         }
     live = 0;
     dpy_flush();
-    cost = (int)(sys_ticks() - t0);
+    cost = (int)(sys_ticks() - t0) + srv;
 }
-static int gap(void) { return PRESENT > 3 * cost ? PRESENT : 3 * cost > 40 ? 40 : 3 * cost; }
+static int gap(void) { return PRESENT > 3 * cost ? PRESENT : 3 * cost > GAPMAX ? GAPMAX : 3 * cost; }
 
 /* the scrollback view moved by d lines (up > 0): what stays copied, only the lines that came into view drawn */
 static void view_by(int d)
@@ -1305,7 +1316,8 @@ int main(int argc, char **argv)
         }
         if (sys_evwait(p, np, wait) < 0)
             continue;
-        int streaming = 0;
+        int streaming = 0, got = 0;
+        busy_out = 1;                   /* (present's round trip only while much output comes: an echo stays quick) */
         for (int j = 1; j < np; j++) {
             int i = idx[j];
             struct tab *b = &tabs[i];
@@ -1318,6 +1330,8 @@ int main(int argc, char **argv)
             }
             if (n <= 0)
                 continue;
+            got += n;
+            busy_out = got > 512;
             int h0 = i == cur ? m_hist() : 0;
             scrolled = 0;
             for (int at = 0; at < n;) {     /* up to each control string's end, then its effect (OSC 7730, 0, 2) */
@@ -1347,8 +1361,10 @@ int main(int argc, char **argv)
                 sel_on = selecting = 0;
             }
         }
+        busy_out = streaming && got > 512;
         if (!streaming || (int)(sys_ticks() - last_shown) >= gap())
             present();
+        busy_out = 0;
         for (int i = 1; i <= NTAB; i++)
             if (tabs[i].used)
                 pend_flush(&tabs[i]);

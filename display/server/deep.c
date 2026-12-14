@@ -12,6 +12,9 @@ void *malloc(unsigned long);
 void *memcpy(void *, const void *, unsigned long);
 
 static dpx *at(const struct dpmap *b, int x, int y) { return b->p + (u32)y * b->stride + (u32)x; }
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+static void cpy32(u32 *d, const u32 *s, int n);
+#endif
 
 /* each gun of the opaque colour v times k / 255, rounded (dp_mul's rule; red and blue in one multiply) */
 static inline dpx scale3(dpx v, u32 k)
@@ -86,10 +89,18 @@ void dp_copy(const struct dpmap *s, int sx, int sy, const struct dpmap *d, const
 {
     int h = r->y1 - r->y0, up = s->p == d->p && r->y0 > sy;    /* the same bitmap downwards: the last row first */
     u32 w = (u32)(r->x1 - r->x0) * 4;
+    int same_row = s->p == d->p && r->y0 == sy;  /* (rows overlap only a row onto itself: a sideways move) */
     for (int j = 0; j < h; j++) {
         int k = up ? h - 1 - j : j;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        if (!same_row) {                /* D70 stage 12: a scroll's rows, eight longs a loop (libz's memmove is slower) */
+            cpy32(at(d, r->x0, r->y0 + k), at(s, sx, sy + k), r->x1 - r->x0);
+            continue;
+        }
+#endif
         memmove(at(d, r->x0, r->y0 + k), at(s, sx, sy + k), w);
     }
+    (void)same_row;
 }
 
 void dp_glyph(const struct dpmap *b, int x, int y, const u8 *g, dpx fg, dpx bg, int attr, const struct fbr *c)
@@ -109,11 +120,39 @@ void dp_glyph(const struct dpmap *b, int x, int y, const u8 *g, dpx fg, dpx bg, 
     }
 }
 
+/* D70 stage 12: the opaque mask's four pixels of each nibble, for the last colours (a mask byte is two copies of four
+ * longs instead of eight tests) */
+static dpx nib[16][4], nib_fg = 0xFF000000u, nib_bg;
 void dp_mask(const struct dpmap *b, int bx0, int y0, const u8 *mask, int ms, const struct fbr *c, dpx fg, dpx bg)
 {
     int nobg = (bg & DP_NOBG) == DP_NOBG;
     fg &= 0xFFFFFFu;
     bg &= 0xFFFFFFu;
+    if (!nobg) {
+        if (fg != nib_fg || bg != nib_bg) {
+            for (int v = 0; v < 16; v++)
+                for (int k = 0; k < 4; k++)
+                    nib[v][k] = (v << k) & 8 ? fg : bg;
+            nib_fg = fg;
+            nib_bg = bg;
+        }
+        for (int y = c->y0; y < c->y1; y++) {
+            const u8 *m = mask + (u32)(y - y0) * (u32)ms - bx0;
+            dpx *p = at(b, c->x0, y);
+            int x = c->x0, x1 = c->x1;
+            for (; x < x1 && (x & 7); x++)                  /* up to a whole byte of the mask */
+                *p++ = (m[x >> 3] << (x & 7)) & 0x80 ? fg : bg;
+            for (; x + 8 <= x1; x += 8, p += 8) {
+                u32 v = m[x >> 3];
+                const dpx *h = nib[v >> 4], *l = nib[v & 15];
+                p[0] = h[0]; p[1] = h[1]; p[2] = h[2]; p[3] = h[3];
+                p[4] = l[0]; p[5] = l[1]; p[6] = l[2]; p[7] = l[3];
+            }
+            for (; x < x1; x++)
+                *p++ = (m[x >> 3] << (x & 7)) & 0x80 ? fg : bg;
+        }
+        return;
+    }
     for (int y = c->y0; y < c->y1; y++) {
         const u8 *m = mask + (u32)(y - y0) * (u32)ms - bx0;     /* m[x >> 3]: the byte of the pixel column x */
         dpx *p = at(b, c->x0, y);
@@ -187,6 +226,107 @@ void dp_cov(const struct dpmap *b, int x, int y, const u8 *cov, int cs, const st
         if (xx < c->x1 && row[k >> 1] >> 4)
             COV(p, row[k >> 1] >> 4);
 #undef COV
+    }
+}
+
+/* D70 stage 12: a glyph's ready runs (deep.h; docs/d70-zenith.md 28.1), rows rising */
+static void spans_row(dpx *p, const u8 *v, int n, const dpx *t)
+{
+#if defined(__m68k__)
+    u32 i = 0, k = (u32)n - 1;
+    __asm__ volatile("1:\tmove.b (%0)+,%3\n\tmove.l (%4,%3.w),(%1)+\n\tdbra %2,1b"
+                     : "+a"(v), "+a"(p), "+d"(k), "+d"(i) : "a"(t) : "memory", "cc");
+#else
+    for (int j = 0; j < n; j++)
+        p[j] = *(const dpx *)(const void *)((const u8 *)t + v[j]);
+#endif
+}
+/* a pixel the caller could not say is the background: as dp_cov on a background */
+static inline dpx spans_px(dpx d, u32 q, const struct dpmix *m)
+{
+    return d == m->bg ? m->c[q] : over(premul(m->fg, m->a[q]), d);
+}
+void dp_spans(const struct dpmap *b, int x, int y, const u8 *s, const struct fbr *c, const struct dpmix *m, int solid,
+              int sx0, int sx1)
+{
+    const dpx *t = m->c;
+    for (; *s != 0xFF; s += 3 + s[2]) {
+        int yy = y + s[0];
+        if (yy < c->y0)
+            continue;
+        if (yy >= c->y1)
+            return;
+        int x0 = x + s[1] - 64, k0 = x0 < c->x0 ? c->x0 - x0 : 0, n = x0 + s[2] > c->x1 ? c->x1 - x0 : s[2];
+        if ((n -= k0) <= 0)
+            continue;
+        x0 += k0;
+        dpx *p = at(b, x0, yy);
+        const u8 *v = s + 3 + k0;
+        if (solid) {
+            dpx f = t[15];
+            do
+                *p++ = f;
+            while (--n);
+            continue;
+        }
+        if (x0 >= sx0 && x0 + n <= sx1) {       /* (the usual: the whole run where no other ink can be) */
+            spans_row(p, v, n, t);
+            continue;
+        }
+        for (int j = 0; j < n; j++, p++)
+            *p = x0 + j >= sx0 && x0 + j < sx1 ? t[v[j] >> 2] : spans_px(*p, v[j] >> 2, m);
+    }
+}
+void dp_spanrun(const struct dpmap *b, int y, int h, const struct dpglyph *g, int n, const struct fbr *c,
+                const struct dpmix *m)
+{
+    static u32 roff[256];               /* row r's offset (r * stride): no multiply a run */
+    if (h > 256)
+        h = 256;
+    for (int r = 0; r < h; r++)
+        roff[r] = (u32)r * b->stride;
+    const dpx *t = m->c;
+    int rows_in = y >= c->y0 && y + h <= c->y1;
+    dpx *row0 = rows_in ? at(b, 0, y) : b->p;  /* (at() once a row of text, not once a glyph) */
+    for (int i = 0; i < n; i++, g++) {
+        if (!rows_in || g->x + g->lo < c->x0 || g->x + g->hi > c->x1) {     /* at the clip's edge: the slow way */
+            dp_spans(b, g->x, y, g->s, c, m, g->solid, g->s0, g->s1);
+            continue;
+        }
+        dpx *base = row0 + g->x - 64;   /* (the runs' columns are + 64) */
+        const u8 *s = g->s;
+        if (g->solid) {                 /* a bitmap font's ink: plain fills */
+#if defined(__m68k__)
+            u32 d0 = 0, d1 = 0;
+            dpx *a3;
+            __asm__ volatile("1:\tmoveq #0,%1\n\tmove.b (%0)+,%1\n\tcmp.b #-1,%1\n\tbeq.s 3f\n"
+                             "\tmove.l (%4,%1.w*4),%1\n\tmoveq #0,%2\n\tmove.b (%0)+,%2\n\tadd.l %2,%1\n"
+                             "\tlea (%5,%1.l*4),%3\n\tmove.b (%0)+,%2\n\tadd.l %2,%0\n\tsubq.w #1,%2\n"
+                             "2:\tmove.l %6,(%3)+\n\tdbra %2,2b\n\tbra.s 1b\n3:"
+                             : "+a"(s), "=&d"(d0), "=&d"(d1), "=&a"(a3)
+                             : "a"(roff), "a"(base), "d"(t[15]) : "memory", "cc");
+#else
+            dpx f = t[15];
+            for (u32 r; (r = s[0]) != 0xFF; s += 3 + s[2]) {
+                dpx *p = base + roff[r] + s[1];
+                u32 k = s[2];
+                do
+                    *p++ = f;
+                while (--k);
+            }
+#endif
+            continue;
+        }
+        int a0 = g->s0 - g->x + 64, a1 = g->s1 - g->x + 64;    /* (the safe columns, in the runs' own numbers) */
+        for (u32 r; (r = s[0]) != 0xFF; s += 3 + s[2]) {
+            int x0 = s[1], k = s[2];
+            dpx *p = base + roff[r] + x0;
+            if (x0 >= a0 && x0 + k <= a1)
+                spans_row(p, s + 3, k, t);
+            else
+                for (int j = 0; j < k; j++, p++)
+                    *p = x0 + j >= a0 && x0 + j < a1 ? t[s[3 + j] >> 2] : spans_px(*p, s[3 + j] >> 2, m);
+        }
     }
 }
 
