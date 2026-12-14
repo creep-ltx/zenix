@@ -64,14 +64,25 @@ static void art_make(void)
     unsigned *o = malloc((u32)W * (u32)rows * 4);
     if (!o)
         return;
-    for (int y = 0; y < rows; y++)
-        for (int x = 0; x < W; x++) {
-            unsigned bg = (tp ? tp[(u32)((y0 + y) % th) * (u32)tw + (u32)(x % tw)] : gcol ? gcol[y0 + y] :
-                           zt_th.col[ZC_DESKTOP]) & 0xFFFFFF;  /* (a tile's premultiplied pixel: over black) */
-            unsigned s = ap[(u32)(cy + y) * (u32)aw + (u32)(x % aw)], a = s >> 24;
-            o[(u32)y * (u32)W + (u32)x] = 0xFF000000u | (a == 255 ? s : a ? ((s & 0xFFFFFF) + scale3(bg, 255 - a)) &
-                                                          0xFFFFFF : bg);
+    /* (no divide a pixel: the art's and the tile's columns and the tile's row are counted along; an opaque art pixel
+     * is copied, a clear one is the background, only the edges blend) */
+    int ty = tp ? (y0 % th) : 0;
+    for (int y = 0; y < rows; y++) {
+        const unsigned *arow = ap + (u32)(cy + y) * (u32)aw, *trow = tp ? tp + (u32)ty * (u32)tw : 0;
+        unsigned bgc = gcol ? gcol[y0 + y] & 0xFFFFFF : zt_th.col[ZC_DESKTOP] & 0xFFFFFF;
+        unsigned *orow = o + (u32)y * (u32)W;
+        for (int x = 0, ax = 0, tx = 0; x < W; x++) {
+            unsigned bg = trow ? trow[tx] & 0xFFFFFF : bgc;     /* (a tile's premultiplied pixel: over black) */
+            unsigned s = arow[ax], a = s >> 24;
+            orow[x] = 0xFF000000u | (a == 255 ? s : a ? ((s & 0xFFFFFF) + scale3(bg, 255 - a)) & 0xFFFFFF : bg);
+            if (++ax == aw)
+                ax = 0;
+            if (trow && ++tx == tw)
+                tx = 0;
         }
+        if (tp && ++ty == th)
+            ty = 0;
+    }
     art_id = dpy_image_argb(W, rows, o);
     free(o);
     if (art_id <= 0)

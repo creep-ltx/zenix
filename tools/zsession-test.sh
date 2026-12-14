@@ -8,8 +8,8 @@
 #  - the screen in Daylight (the gradient wallpaper), every pixel the model draws compared with tools/zsmodel.py's
 #    (the wallpaper, the windows' frames, gadgets and shadows, the panel's line): the session composes it right
 #  - Amiga+Space opens the Zenith menu (by the keyboard), its Theme sub-menu switches to Heritage (its tile), then to
-#    Undercity: each compared with the model again; back to Daylight from its cache of decoded parts
-#    (~/.cache/zenith/daylight.1x); ~/.config/zenith/settings names the theme
+#    Undercity: each compared with the model again; back to Daylight; every theme's pictures come from its pack.1x
+#    (D70 stage 9: no PNG decoded, no ~/.cache/zenith/THEME.1x made); ~/.config/zenith/settings names the theme
 #  - Amiga+Left moves the focused window, Amiga+M minimises it: compared with the model again (the shadows' old places
 #    pushed: what 21.5's first try lost)
 #  - Amiga+Tab (twice: the minimised one comes back first) focuses Controls; the keyboard menus walk to its Edit menu and pick Paste: the
@@ -266,7 +266,7 @@ r=$(python3 tools/zsmodel.py check "$L" /root/zs/s1b.raw "$OUT/s1b.raw" display/
 echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 a window moved by Amiga+Left and another minimised by Amiga+M (where their shadows were pushed again): /"
 case "$r" in PASS*) ;; *) pass=0;; esac
 r=$(python3 tools/zsmodel.py check "$L" /root/zs/s5.raw "$OUT/s5.raw" display/zt/themes $W $H 4 --png "$OUT/zs-cached.png")
-echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 Daylight again from its cache: /"
+echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 Daylight again: /"
 case "$r" in PASS*) ;; *) pass=0;; esac
 r=$(python3 tools/zsmodel.py check "$L" /root/zs/s2.raw "$OUT/s2.raw" display/zt/themes $W $H 4 --png "$OUT/zs-menu.png")
 echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 the Zenith menu open (the rest of the screen unchanged): /"
@@ -288,9 +288,11 @@ check "Amiga+Space opened the Zenith menu (the keys file's menu)" $?
 grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 2' "$L" && grep -aq 'zenith: pick zenith 3 0' "$L" &&
     grep -q '^theme heritage' "$OUT/settings.txt" && grep -q "^# the user's own line" "$OUT/settings.txt" &&
     [ "$(grep -c '^theme' "$OUT/settings.txt")" = 1 ] && [ "$(grep -ac 'ztgallery: await themed' "$L")" = 3 ]
-check "its Theme sub-menu switched to Heritage, Undercity and back to Daylight (its decoded parts from the cache); the setting says so (Heritage, the 8-bit run's last), the user's other line kept" $?
-debugfs -R "ls -l /.cache/zenith" "$B/zenix.hdf" 2>/dev/null | grep -q 'daylight.1x' && debugfs -R "ls -l /.cache/zenith" "$B/zenix.hdf" 2>/dev/null | grep -q 'undercity.1x'
-check "the decoded parts were kept (~/.cache/zenith/THEME.1x)" $?
+check "its Theme sub-menu switched to Heritage, Undercity and back to Daylight; the setting says so (Heritage, the 8-bit run's last), the user's other line kept" $?
+! debugfs -R "ls -l /.cache/zenith" "$B/zenix.hdf" 2>/dev/null | grep -q '\.1x' &&
+    ! grep -aq 'pack.1x is for another theme file\|the theme.s pack: .* is damaged' "$LA" &&
+    [ "$(grep -ac 'zenith: theme .*published in' "$LA")" -ge 7 ]
+check "every theme came from its pack.1x (D70 stage 9: no PNG decoded, so no ~/.cache/zenith/THEME.1x made)" $?
 grep -aq 'ztgallery: menu Controls 1 2' "$L"
 check "the panel showed the focused program's menus (DPY_MENU) and a pick reached it (EV_MENU: Edit, Paste)" $?
 grep -aq 'zenith: pick zenith 1 -1' "$L" && grep -aq 'zenith: run term' "$L"

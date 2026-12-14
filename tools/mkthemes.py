@@ -955,6 +955,86 @@ def write(out, key, cfg):
     return len(t1.parts)
 
 
+def zpk_encode(px):
+    """a picture's premultiplied pixels (0xAARRGGBB ints, rows) in the pack's coder (display/img/zpk.h)"""
+    idx = [0] * 64
+    prev, run, o = 0, 0, bytearray()
+    for p in px:
+        if p == prev:
+            run += 1
+            if run == 62:
+                o.append(0xC0 | 61)
+                run = 0
+            continue
+        if run:
+            o.append(0xC0 | (run - 1))
+            run = 0
+        a, r, g, b = p >> 24, p >> 16 & 255, p >> 8 & 255, p & 255
+        h = (r * 3 + g * 5 + b * 7 + a * 11) & 63
+        if idx[h] == p:
+            o.append(h)
+        else:
+            idx[h] = p
+            pa, pr, pg, pb = prev >> 24, prev >> 16 & 255, prev >> 8 & 255, prev & 255
+            if a == pa:
+                dr, dg, db = ((r - pr + 128) & 255) - 128, ((g - pg + 128) & 255) - 128, ((b - pb + 128) & 255) - 128
+                if -2 <= dr <= 1 and -2 <= dg <= 1 and -2 <= db <= 1:
+                    o.append(0x40 | (dr + 2) << 4 | (dg + 2) << 2 | (db + 2))
+                elif -32 <= dg <= 31 and -8 <= dr - dg <= 7 and -8 <= db - dg <= 7:
+                    o += bytes((0x80 | (dg + 32), (dr - dg + 8) << 4 | (db - dg + 8)))
+                else:
+                    o += bytes((0xFE, r, g, b))
+            else:
+                o += bytes((0xFF, a, r, g, b))
+        prev = p
+    if run:
+        o.append(0xC0 | (run - 1))
+    return bytes(o)
+
+
+def premul(path):
+    """a PNG's pixels premultiplied as the kit does (theme.c's mul8: exact rounding of c * a / 255)"""
+    a = np.asarray(Image.open(path).convert('RGBA')).astype(np.uint32)
+    al = a[..., 3]
+
+    def m(c):
+        t = c * al + 128
+        return (t + (t >> 8)) >> 8
+    v = al << 24 | m(a[..., 0]) << 16 | m(a[..., 1]) << 8 | m(a[..., 2])
+    return v.shape[1], v.shape[0], [int(x) for x in v.flatten()]
+
+
+def write_pack(out, key):
+    """pack.1x (display/img/zpk.h): the theme's 1x pictures decoded ahead, so its first start decodes no PNG"""
+    import struct
+    d = os.path.join(out, key)
+    names = []
+    for f in sorted(os.listdir(d)):
+        if f.endswith('.png'):
+            names.append(f[:-4])
+    for s in ('16', '32'):
+        names += ['icons/%s/%s' % (s, f[:-4]) for f in sorted(os.listdir(os.path.join(d, 'icons', s)))]
+    names.sort(key=lambda n: n.encode())
+    fnv = 2166136261
+    for c in open(os.path.join(d, 'theme'), 'rb').read():
+        fnv = ((fnv ^ c) * 16777619) & 0xFFFFFFFF
+    recs = []
+    for n in names:
+        w, h, px = premul(os.path.join(d, n + '.png'))
+        recs.append((n, w, h, zpk_encode(px)))
+    head = struct.pack('>4sIHH', b'ZTP1', fnv, len(recs), 0)
+    ents = b''
+    elen = sum(1 + len(n) + 1 + (len(n) & 1) + 12 for n, _, _, _ in recs)
+    off = len(head) + elen
+    for n, w, h, data in recs:
+        nb = n.encode()
+        ents += bytes((len(nb),)) + nb + b'\0' * (1 + (len(nb) & 1)) + struct.pack('>HHII', w, h, off, len(data))
+        off += len(data)
+    with open(os.path.join(d, 'pack.1x'), 'wb') as fh:
+        fh.write(head + ents + b''.join(r[3] for r in recs))
+    return off
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
         __file__))), 'display', 'zt', 'themes')
@@ -962,7 +1042,9 @@ def main():
     for key, cfg in THEMES.items():
         n = write(out, key, cfg)
         ib = mkicons.write_icons(out, key)
+        pk = write_pack(out, key)
         lim, ramps = pal8_entries(key)
+        print('mkthemes: %s: pack.1x %d bytes' % (key, pk))
         print('mkthemes: %s: %d parts, %d icons (%d bytes), %d colours of the 8-bit palette in %d ramps' %
               (key, n, len(mkicons.NAMES) * 3, ib, sum(len(r) for r in ramps), len(ramps)))
 

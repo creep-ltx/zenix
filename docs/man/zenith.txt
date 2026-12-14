@@ -71,11 +71,16 @@ FILES
                 a user's own in ~/.config/zenith/themes/NAME/ first; at
                 most 8 in the Theme menu); their icons in icons/16,
                 icons/32 and icons/64 there
+    /usr/share/themes/NAME/pack.1x
+                the theme's 1x pictures decoded ahead (tools/mkthemes.py
+                makes it): used while its theme file is the one it was
+                made for; then no picture is decoded at all. In a copy of
+                a theme you change, remove it
     ~/.cache/zenith/NAME.1x, NAME.2x
-                a theme's pictures decoded, made at its first use and
-                again when its theme file or folders change (a picture
-                changed in place in your own theme: touch its theme
-                file, or remove the cache file)
+                a theme's pictures decoded when it has no pack (or at
+                2x), made at its first use and again when its theme file
+                or folders change (a picture changed in place in your own
+                theme: touch its theme file, or remove the cache file)
     /usr/share/zenith/apps/NAME.app
                 a launcher's program: "name" its name, "exec" its command
                 line (through /bin/sh -c), "icon" the name of one of the

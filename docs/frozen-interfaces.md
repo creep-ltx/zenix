@@ -793,7 +793,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   Zenith reads that format from `~/.config/zenith/keys`, else `~/.config/zdesk/keys`, else `/etc/zdesk/keys`. **Not
   frozen yet, frozen when the package zenith first ships** (with the theme folder, 21.3): the launcher's
   `/usr/share/zenith/apps/NAME.app` (`name`, `exec`, `icon` lines), the theme file's `size NAME W H [W2 H2]` lines,
-  the settings' `drag auto|outline|whole`; `~/.cache/zenith/NAME.1x|2x` is a cache, never frozen (any other version
+  the settings' `drag auto|outline|whole`, a theme's `pack.1x` (its pictures decoded ahead, display/img/zpk.h, D70
+  stage 9); `~/.cache/zenith/NAME.1x|2x` is a cache, never frozen (any other version
   makes it again).
 - **D70 stage 8 (a theme's 8-bit palette, branch d70-stage8, 2026-12-14; docs/d70-zenith.md 24):** `DPY_WM_PAL8` 49,
   answered only by a server whose `DPY_CAPS` says `DPYCAP_SHARED` (elsewhere an error, as every unknown request):

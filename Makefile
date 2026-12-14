@@ -672,9 +672,12 @@ $(BUILD)/zenproof.uelf: $(BUILD)/zenproof.uo $(BUILD)/png.no $(BUILD)/miniz_tinf
 # DESIGN D70 stage 5: libzt, Zenith's widget kit (display/zt/, docs/man/libzt.txt), linked into each Zenith program
 # (static, --gc-sections); its theme reader (theme.c) also names a theme's pictures for the window manager. ztgallery
 # (display/test/ztgallery.c) shows every widget in every theme for tools/zt-test.sh (not a command of the system)
-ZTOBJS := $(BUILD)/zt-zt.no $(BUILD)/zt-theme.no
-$(BUILD)/zt-%.no: display/zt/%.c display/zt/zt.h display/display.h display/keys.h display/proto.h display/img/png.h user/libz.h user/usys.h | $(BUILD)
+ZTOBJS := $(BUILD)/zt-zt.no $(BUILD)/zt-theme.no $(BUILD)/zpk.no
+$(BUILD)/zt-%.no: display/zt/%.c display/zt/zt.h display/display.h display/keys.h display/proto.h display/img/png.h display/img/zpk.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/img -Os -c $< -o $@
+# a theme's pack of decoded pictures (display/img/zpk.h, D70 stage 9): its decoder is hot, -O2
+$(BUILD)/zpk.no: display/img/zpk.c display/img/zpk.h | $(BUILD)
+	$(CC) $(UCFLAGS) -O2 -c $< -o $@
 $(BUILD)/ztgallery.uo: display/test/ztgallery.c display/zt/zt.h display/display.h display/proto.h kernel/hwinfo.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/ztgallery.uelf: $(BUILD)/ztgallery.uo $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld

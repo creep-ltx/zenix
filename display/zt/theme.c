@@ -4,6 +4,7 @@
 #include "libz.h"
 #include "zt.h"
 #include "png.h"
+#include "zpk.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 
@@ -610,16 +611,86 @@ static void ztc_write(const struct zt_theme *t)
     free(ztc_new);
     ztc_new = 0;
 }
-/* part k of the theme (its file at path) uploaded: from the cache, or decoded (and added to the cache being made) */
-static int part_upload(int k, const char *path, int *w, int *h)
+/* ---- the theme's pack (display/img/zpk.h, docs/d70-zenith.md 25.1): its 1x pictures decoded ahead by
+ * tools/mkthemes.py, used when its hash is the theme file's; then no PNG is decoded and no cache file is made ---- */
+#define PKMAX 256
+static u8 *pk_buf;                      /* the pack read (0: none valid) */
+static struct zpk_ent *pk_ent;
+static int pk_n;
+static void pk_close(void)
 {
-    const unsigned *c = ztc_find(k, w, h);
+    free(pk_buf);
+    free(pk_ent);
+    pk_buf = 0;
+    pk_ent = 0;
+    pk_n = 0;
+}
+static void pk_open(const struct zt_theme *t)
+{
+    char path[180];
+    u32 n, tn;
+    pk_close();
+    if (t->x2)
+        return;                         /* (1x only: a 2x scale decodes its PNGs, then keeps the cache) */
+    snprintf(path, sizeof path, "%s/pack.1x", t->dir);
+    if (!(pk_buf = (u8 *)zslurp(path, 1u << 20, &n)))
+        return;
+    snprintf(path, sizeof path, "%s/theme", t->dir);
+    u8 *tf = (u8 *)zslurp(path, 32768, &tn);
+    unsigned hash = 0;
+    pk_ent = malloc(PKMAX * sizeof *pk_ent);
+    pk_n = tf && pk_ent ? zpk_index(pk_buf, n, pk_ent, PKMAX, &hash) : -1;
+    if (pk_n < 0 || hash != zpk_hash(tf, tn)) {
+        if (pk_n >= 0)
+            dprintf(2, "zenith: theme %s: its pack.1x is for another theme file: the pictures are decoded\n", t->name);
+        pk_close();
+    }
+    free(tf);
+}
+/* the pack's picture NAME decoded (malloc's) -> its pixels, 0 none (not in the pack, damaged, no memory) */
+static unsigned *pk_px(const char *name, int *w, int *h)
+{
+    int lo = 0, hi = pk_n - 1;
+    while (lo <= hi) {                  /* (the entries are sorted by name) */
+        int m = (lo + hi) / 2, c = strcmp(pk_ent[m].name, name);
+        if (c < 0)
+            lo = m + 1;
+        else if (c > 0)
+            hi = m - 1;
+        else {
+            unsigned *px = malloc(pk_ent[m].w * pk_ent[m].h * 4);
+            int r;
+            if (!px)
+                return 0;
+            TP(1, r = zpk_decode(pk_buf, &pk_ent[m], px));
+            if (r < 0) {
+                dprintf(2, "zenith: the theme's pack: %s is damaged\n", name);
+                free(px);
+                return 0;
+            }
+            *w = (int)pk_ent[m].w;
+            *h = (int)pk_ent[m].h;
+            return px;
+        }
+    }
+    return 0;
+}
+/* part k of the theme (its file at path, NAME in its pack) uploaded: from the pack, the cache, or decoded (and added
+ * to the cache being made) */
+static int part_upload(int k, const char *path, const char *name, int *w, int *h)
+{
     int r;
+    unsigned *px = name && pk_buf ? pk_px(name, w, h) : 0;
+    if (px) {
+        TP(2, r = dpy_image_argb(*w, *h, px));
+        free(px);
+        return r;
+    }
+    const unsigned *c = ztc_find(k, w, h);
     if (c) {
         TP(2, r = dpy_image_argb(*w, *h, c));
         return r;
     }
-    unsigned *px;
     if ((r = zt_png_argb(path, &px, w, h)) < 0)
         return r;
     TP(2, r = dpy_image_argb(*w, *h, px));
@@ -691,8 +762,10 @@ int zt_theme_publish(struct zt_theme *t)
         dprintf(2, "zenith: theme %s: its frame's numbers are out of range\n", t->name);
         return -EINVAL;
     }
-    ztc_open(t);
-    ztc_new = ztc_buf ? 0 : malloc(ztc_newcap = 64u << 10);  /* (no valid cache: one is made from the decodes) */
+    pk_open(t);
+    if (!pk_buf)
+        ztc_open(t);
+    ztc_new = ztc_buf || pk_buf ? 0 : malloc(ztc_newcap = 64u << 10);  /* (no valid cache: one is made from the decodes) */
     ztc_newlen = sizeof(struct ztc_head);
     ztc_newn = 0;
     for (int i = 0; i < ZP_N; i++) {
@@ -700,7 +773,7 @@ int zt_theme_publish(struct zt_theme *t)
         snprintf(path, sizeof path, "%s/%s%s.png", t->dir, t->x2 && i >= ZP_BUTTON ? "2x/" : "", zt_partname[i]);
         if (!t->part[i].w)
             continue;
-        int id = part_upload(i, path, &w, &h);
+        int id = part_upload(i, path, zt_partname[i], &w, &h);
         if (id <= 0) {
             t->part[i].w = t->part[i].h = 0;    /* (missing or broken: the colours; a size line not trusted) */
             continue;
@@ -717,10 +790,13 @@ int zt_theme_publish(struct zt_theme *t)
         now[i] = (u16)id;
         t->part[i].id = (unsigned short)id;
     }
+    snprintf(path, sizeof path, "%s/icons", t->dir);
+    int ownic = !strcmp(path, t->idir); /* (the pack holds the theme's own icons, not another theme's) */
     for (int i = 0; i < 2 * ZI_N && t->idir[0]; i++) {    /* the icons, 16 and 32 (32 and 64 pixels at 2x) */
         int w, h, sz = i & 1 ? 32 : 16, id;
+        snprintf(nm, sizeof nm, "icons/%d/%s", sz, zt_iconname[i / 2]);
         snprintf(path, sizeof path, "%s/%d/%s.png", t->idir, sz * (t->x2 ? 2 : 1), zt_iconname[i / 2]);
-        if ((id = part_upload(ZTC_ICON + i, path, &w, &h)) <= 0)
+        if ((id = part_upload(ZTC_ICON + i, path, ownic ? nm : 0, &w, &h)) <= 0)
             continue;                   /* (missing or broken: no icon of this name) */
         snprintf(nm, sizeof nm, "icon/%d/%s", sz, zt_iconname[i / 2]);
         if (dpy_image_name(id, nm) < 0) {
@@ -743,18 +819,21 @@ int zt_theme_publish(struct zt_theme *t)
     int w, h, pw = 0, ph = 0, ww[2] = { 0, 0 }, wh[2] = { 0, 0 };
     unsigned *wpx[2];                   /* (the session's only when the frames are taken) */
     snprintf(path, sizeof path, "%s/%spointer.png", t->dir, t->x2 ? "2x/" : "");
-    int pid = part_upload(ZTC_PTR, path, &pw, &ph);
+    int pid = part_upload(ZTC_PTR, path, "pointer", &pw, &ph);
     for (int k = 0; k < 2; k++) {       /* the wallpaper's tile and art, for the session (desk.c) */
         wpx[k] = 0;
         const char *f = k ? t->wallart : t->wallkind == 2 ? t->walltile : "";
         if (!*f)
             continue;
         snprintf(path, sizeof path, "%s/%s", t->dir, f);
-        const unsigned *c = ztc_find(ZTC_WALL + k, &w, &h);
-        unsigned *px = 0;
+        char pn[32];                    /* (its name in the pack: the file's without ".png") */
+        int fl = (int)strlen(f);
+        snprintf(pn, sizeof pn, "%.*s", fl > 4 && !strcmp(f + fl - 4, ".png") ? fl - 4 : fl, f);
+        unsigned *px = pk_buf ? pk_px(pn, &w, &h) : 0;
+        const unsigned *c = px ? 0 : ztc_find(ZTC_WALL + k, &w, &h);
         if (c && (px = malloc((u32)w * (u32)h * 4)))
             memcpy(px, c, (u32)w * (u32)h * 4);
-        else if (!c && zt_png_argb(path, &px, &w, &h) == 0)
+        else if (!px && !c && zt_png_argb(path, &px, &w, &h) == 0)
             ztc_add(ZTC_WALL + k, px, w, h);
         wpx[k] = px;
         ww[k] = w;
@@ -837,6 +916,7 @@ int zt_theme_publish(struct zt_theme *t)
         free(ztc_new);
         free(ztc_buf);
         ztc_new = ztc_buf = 0;
+        pk_close();
         return r;
     }
     for (int k = 0; k < 2; k++) {
@@ -857,6 +937,7 @@ int zt_theme_publish(struct zt_theme *t)
         ztc_write(t);
     free(ztc_buf);
     ztc_buf = 0;
+    pk_close();
     if (pid > 0) {
         int hx = t->hotx * m, hy = t->hoty * m;
         dpy_pointer2(pid, hx < pw ? hx : 0, hy < ph ? hy : 0);
