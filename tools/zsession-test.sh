@@ -291,7 +291,7 @@ grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 2' "$
 check "its Theme sub-menu switched to Heritage, Undercity and back to Daylight; the setting says so (Heritage, the 8-bit run's last), the user's other line kept" $?
 ! debugfs -R "ls -l /.cache/zenith" "$B/zenix.hdf" 2>/dev/null | grep -q '\.1x' &&
     ! grep -aq 'pack.1x is for another theme file\|the theme.s pack: .* is damaged' "$LA" &&
-    [ "$(grep -ac 'zenith: theme .*published in' "$LA")" -ge 7 ]
+    [ "$(grep -ac 'published in' "$LA")" -ge 9 ]
 check "every theme came from its pack.1x (D70 stage 9: no PNG decoded, so no ~/.cache/zenith/THEME.1x made)" $?
 grep -aq 'ztgallery: menu Controls 1 2' "$L"
 check "the panel showed the focused program's menus (DPY_MENU) and a pick reached it (EV_MENU: Edit, Paste)" $?

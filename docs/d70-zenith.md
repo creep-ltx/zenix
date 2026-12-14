@@ -10,7 +10,8 @@ Approved 2026-12-13 (docs/decisions.md); stages 2 and 3 built on branch `d70-sta
 Stages 4 and 5 (frames, shadows, themes; the widget kit) built on branch `d70-stage4` (section 21).
 Stage 6 (the session `zenith`, and the speed work 21.5 asked for) built on branch `d70-stage6` (section 22).
 Stage 7 (16- and 8-bit cards) on branch `d70-stage7` (section 23); stage 8 (the themes, the icons, the 8-bit
-palette from the theme's colours) on branch `d70-stage8` (section 24).
+palette from the theme's colours) on branch `d70-stage8` (section 24); stage 9 (the file manager `zenith-files`, drag
+and drop, a theme's pictures decoded ahead) on branch `d70-stage9` (section 25).
 
 ## 1. In plain words
 
@@ -1503,3 +1504,224 @@ Nothing in this stage closes that door; what a chipset build would need from the
 
 Stage 8: 2026-12-14, verified (FS-UAE pixel tests against a model, PC tests; emulator timings labelled; nothing on a
 real card).
+
+## 25. Stage 9, as built (2026-12-14, branch `d70-stage9`)
+
+The partner's words: "fast, modern, and beautiful". Built: first the speed regression stage 8 left (a theme's first
+start), then drag and drop's protocol (frozen in its own commit first, with its self-review), then `zenith-files`.
+
+### 25.1 Speed first: a theme's pictures decoded ahead (`pack.1x`)
+
+Stage 8 measured a theme's first publish at 45 s (Daylight), 45 s (Heritage) and 63 s (Undercity) on FS-UAE's 14 MHz
+68EC020, 24 s of it decoding PNGs, the rest premultiplying and writing the 630 KB cache file; 5-7 s from the cache
+afterwards. Profiled again before changing anything (`make UDIAG=-DZT_PROFILE`, zsession-test): the decode was
+16.8 million E-clock ticks of Daylight's 45 s, the cache's making and writing most of the rest.
+
+- **The cure is not decoding at all.** Each shipped theme carries `pack.1x` (display/img/zpk.h): its 1x pictures (the
+  52 parts, the pointer, the 64 icons at 16 and 32, the wallpaper's tile and art) premultiplied and packed by a small
+  QOI-like byte coder (a run, an index of 64 recent pixels, two difference codes, literals; no inflate: a few
+  operations a pixel), stamped with the FNV-1a hash of the theme file it was made with. tools/mkthemes.py writes it
+  from the committed PNGs (premultiplied exactly as theme.c's loader does), so the PNGs stay the source and a theme
+  without a pack (a user's own, or any theme at 2x) takes stage 6's path (decode, then `~/.cache/zenith/`). A pack
+  whose hash is not its theme file's is not used and the log says so.
+- **Its cost:** 264 KB for the three themes (Daylight 91 KB, Heritage 26 KB, Undercity 148 KB): about the PNGs' own
+  size. Nothing is written to the user's disk any more for a shipped theme (the 630 KB cache is gone).
+- **Measured** (zsession-test with the profile; FS-UAE's A1200, 68EC020 at 14 MHz, 8 MB, 800 x 600 x 32: **an
+  emulator's figures**):
+
+| | Stage 8 | Stage 9 |
+|---|---|---|
+| Daylight's first publish | 45.1 s | **4.9 s** |
+| Heritage's first publish | 44.8 s | **4.3 s** |
+| Undercity's first publish | 62.8 s | **4.5 s** |
+| of it decoding (Daylight) | 23.6 s | 0.7 s |
+| a switch back to a theme used before | 5.8 s (the cache) | 5.5 s (the pack) |
+| the session's start (connect to running) | 53.3 s | **12.8 s** |
+
+  What is left of a publish is the uploads to the server (1.2 s), the theme file and palette read, the title font and
+  the server's redraw of every frame. The session's start besides it: the kit's own theme read (3.6 s: every program
+  pays it; to look at next) and the desktop's art composite, which no longer divides three times a pixel.
+- **"Decode icons only when first drawn" was weighed and not built:** icons are the manager's shared images, named
+  for every program; a program cannot name an image (DPY_IMAGE_NAME is the manager's), so a lazy icon would be a
+  private copy in each program, or a new message to the session. With the pack the icons decode in a fraction of the
+  0.7 s; nothing is gained.
+- **Tests:** themes-host-test decodes every pack on the PC under ASan/UBSan and compares every pixel of every
+  picture with png.c's decode premultiplied (3 x about 117 pictures) and runs 3,000 mutations a theme (refused or
+  kept inside their pictures); zsession-test checks that every theme came from its pack (no cache file made).
+
+### 25.2 Drag and drop (`DPY_DND`, `EV_DROP`, `WF_DROP`)
+
+Claimed and frozen first (docs/frozen-interfaces.md, D70 stage 9), answered only by displayd-zenith:
+
+- **A drag starts from a press the client holds:** `DND_START` (a `struct dpydnd`: a type of 1-23 printable bytes,
+  up to 16 KB of data, a picture of 32 x 32 at most, its place from the hot spot, a count, `DNDF_MANY`) is refused
+  unless the left button is down in one of the client's windows (the server's own record of the press, `grab_w`), so
+  no program can start a drag behind the user's back. The data is copied into the server; the press becomes the drag's
+  (no release goes to the window). Esc, the right button, `DND_CANCEL` or the source's end cancel it.
+- **The picture:** the drag's picture at 85 % (a second copy offset behind it for `DNDF_MANY`) under the theme's
+  pointer, composed once into a 48 x 48 ARGB picture (the pointer's largest size grew from 32 to 48, `DP_PTRMAX`; a
+  pointer pushes only its own size, so a 32 x 32 theme pointer costs nothing more), allocated only while a drag is
+  under way. Its look is the server's, not frozen.
+- **Targets say they are:** a window with `WF_DROP` hears `DROP_OVER` (once a pass of the server's loop, never per
+  pointer record) and `DROP_LEAVE`, and `DROP_DROP` where it is let go; any other window is no target (the drag is
+  cancelled there, so a classic program never sees an event it does not know). The source hears `DROP_END` with the
+  target's window id (0: cancelled).
+- **Reading the data:** `DND_GET` with the handle, only by the source's client or the target's, and only for the last
+  drag (one copy kept, freed when the next starts or its source leaves). The type `paths` is absolute paths, each
+  ended by a newline. What a drop does is the target's: zenith-files copies (Shift moves, Alt links); Zenith's desktop
+  (the session's `WK_DESKTOP` window) opens the files through `zenith-files -o` (one copy of the rule that picks a
+  program); `term` types the paths into its program, each quoted for the shell.
+- **Not built:** spring-loaded folders (a hover that opens one), a drag onto the panel's window buttons, types other
+  than paths.
+
+### 25.3 `zenith-files` (display/zfiles/, /bin/zenith-files, docs/man/zenith-files.txt)
+
+- **One window drawn by the program itself** in the theme's way (the kit's parts, icons and smooth text; `zt_fill`,
+  `zt_part`, `zt_text`, `zt_icon_draw`), its dialogs (rename, a new folder, questions, the keys' help) the kit's own
+  windows. Not the kit's widgets for the main window: a file view needs its own cells, hit tests and partial
+  redraws (a cursor move draws two cells, not the view). Layout from the window's size on the theme's grid: the path
+  bar (a control's height and a unit round it), the status line (the small font and two units), places at the left
+  only from 120 units across (480 pixels at 1x), the view: icons in cells of 22 x 16 units (88 x 64), or a list of
+  the theme's rows (name, then size from 80 units across, date and kind from 130).
+- **The path bar:** back, forward and up as the theme's buttons with arrows drawn from fills (no glyph a font may
+  lack), the folder's parts (the home folder shown as Home), the first ones left out with ".." when they do not
+  fit, a click on a part goes there; the filter field; the view's button.
+- **Big folders:** `list_open` reads the first 512 records at once, the rest 256 a pass of the loop (the window
+  answers meanwhile and shows them a few times a second), then sorts once: folders first, then the name without
+  case, a 32-bit key of the name's first four bytes deciding most compares, a merge sort with a heap buffer (no
+  recursion on the 16 KB stack). The filter is a list of indexes (entries never move after the sort). NAME.info
+  files are paired with NAME through a hash of the names (not n x n). 20,000 entries and 512 KB of names at most
+  (the status line says when there were more).
+- **Only what is on view is drawn;** a cursor move draws the two cells; a scroll or a change draws the view (the
+  server's own clip). Thumbnails and Amiga icons are looked for one a pass, only for the entries on view, at most 32
+  held (the server's image table is shared by every program; the ones far from the view are given back).
+- **Thumbnails:** a PNG of at most 2 MB and 2048 x 2048 is decoded by a helper process (`zenith-files -T SRC OUT
+  SIZE`: the window never waits for a big picture's inflate), reduced by a box average (premultiplied while summed:
+  no colour bleeds from clear pixels) to fit 32 x 32 (64 at 2x), written to `~/.cache/zenith/thumbs/` under a name of
+  the file's path, size and time, then read by the window. **Not the design's small PNGs:** Zenix has no PNG
+  encoder in the programs; the cache is 8 bytes of header and the raw premultiplied pixels (4 KB a thumbnail).
+- **Amiga icons:** NAME.info's first image (the DiskObject, an optional DrawerData, the Image and its planes, as
+  ZINE's icon.library reads them: the RKRM's layout with the NDK's numbers), pen 0 clear, Workbench 2's four colours
+  and MagicWB's next four, each row twice (a hires screen's tall pixels on a square-pixel card), fitted into 48 x 32.
+  Every length is checked against the file (at most 64 KB, 256 x 128, 8 planes). NewIcons and OS 3.5 colour icons
+  are not read.
+- **Opening:** a folder is shown; a program (ZEXE, a hunk file, `#!`) runs in its folder; else the first
+  `/usr/share/zenith/apps/*.app` whose new `types` line names the file's kind or extension; else files' rules (text
+  in less in a terminal, IFF and GIF in show). `-o PATH...` does the same and ends (the desktop's drops).
+- **File operations:** copy, move and delete run `cp -rv`, `mv -v`, `rm -rv` (files' rule: the system's commands,
+  one copy of that code), at most 200 paths and 7 KB of words a command, their standard output and error on one
+  pipe read between events; each line of a file done counts (`'a' -> 'b'`, `removed 'x'`), against the files found
+  by a walk first (100,000 at most, 24 levels); the first error line is said. Esc stops it (SIGTERM). A name already
+  in the target is not replaced without the kit's question; a folder never goes into itself (compared as the kernel
+  resolves paths, links included). Links, rename and a new folder are system calls.
+- **The trash** is freedesktop.org's: `~/.local/share/Trash/files` and `info/NAME.trashinfo` (`Path=` with `%XX` for
+  bytes outside 0x21-0x7E, `DeletionDate=`), `TOP/.Trash-UID` on another filesystem, so a rename does it at once.
+  **Found:** Zenix's ext2 refuses to rename a folder into another folder (`EXDEV`, as mv.c says); such an item is
+  moved by `mv -v` one by one, with the progress, and its `.trashinfo` taken back when the move fails. In the trash,
+  Delete asks and removes for good; Restore reads `Path=` back.
+- **The clipboard** is a file, `~/.cache/zenith/clipboard` ("copy" or "cut", then the paths), so every window shares
+  it; a cut is pasted once.
+- **Keys:** display/keys.h's one format and parser (`~/.config/zenith-files/keys`, written with the built-in keys
+  when missing; `-K` prints them; F1 or Help shows them in a kit window), 32 actions; a letter without a key of its
+  own goes into the filter (search as you type).
+- **Menus** through the panel (`DPY_MENU`): File, Edit, View, Go, Trash.
+- **A folder changed by another program** (or by a drop into this window from another) is read again: its time is
+  looked at every two seconds while idle, and at once when the window gets the focus.
+
+### 25.4 640 x 256 and a palette (the chipset later, docs/decisions.md 2026-12-14)
+
+- **Layout:** nothing in the program assumes a size: the places go below 480 pixels, a window under 300 lines opens
+  as a list (5 rows of 24 at 640 x 256 below the panel), the path bar drops its first parts. Checked at 640 x 256 on
+  a pretend card (the session, a 630 x 186 window: places, the list, then icons) and **on the chipset itself**: the
+  same program under zdesk on the A1200's 640 x 256 PAL screen with tall pixels and 16 pens (FS-UAE's screenshots).
+- **16 pens:** without Zenith's drawing the kit draws with the nearest pens; zenith-files gives every text the colour
+  under it (a text with no background is drawn on pen 0 by the classic server: grey boxes behind every name, found
+  by the chipset run), and draws small fallback pictures of a file and a folder from fills when no icon is there.
+  On a deep screen a text on a plain colour takes the server's fast path the same way.
+- **What the chipset build will still need:** icons at a palette's colours (24.8b), a y scale for tall pixels
+  (`icon/32x16/NAME`), the trash and thumbnails as they are.
+
+### 25.5 Tests
+
+- `tools/zfiles-test.sh` (FS-UAE, the A1200 with a 68EC020 and 8 MB, in check.sh's list): test folders made by
+  tools/mkzftest.py (files, a PNG, an Amiga tool with its .info, a folder of 3,000 entries); ztgallery -s drives the
+  session (its new `run`, `click`, `drag` commands); the proof of each action is the files on the disk afterwards
+  (debugfs) and the program's -v lines: a drag from one window onto another copies; a drop on a folder's icon copies
+  into it; Ctrl-X and Ctrl-V move; F2 renames through the kit's dialog; Ctrl-K makes a folder; the filter as letters
+  come; Del moves to the trash with a right `.trashinfo`; Ctrl-C and Ctrl-V copy with the Amiga icon (the progress
+  2 of 2); a drop on a terminal types the path quoted; a drop on the desktop opens; the big folder read in steps,
+  Shift-Right to its last entry, its filter; every layout said fits its window; screenshots in Daylight (icons, the
+  list), Heritage, Undercity (live switches), the big folder, 640 x 256 (list and icons) and the chipset (16 pens).
+  **Not tested:** Shift or Alt held at a drop (move, link): the kernel's key injection (`CONI_RAW`) lets every
+  modifier go at the end of each call, so a test cannot hold one across the mouse's release.
+- `tools/themes-host-test.sh` (the packs), `tools/zsession-test.sh` (no cache made; the launcher's Files is
+  zenith-files), `tools/zup-host-test.sh` (the package zenith with zenith-files still reproducible).
+- **The battery before handing over** (fast mode, 2026-12-14, after the review's fixes): zt-test, zsession-test,
+  zfiles-test (17 checks), zenith-test, dpy-test, dpy-mmu-test, rtg-test, card-test, zdesk-test, ttf-test,
+  dlogin-test, zine-guest-test (310 checks), zup-host-test, zpkg-test and every host test passed (zsession-test's and
+  zup-host-test's first failures were this stage's own test changes: a count of the publish lines, and the new
+  program missing from the reproducibility check's copy).
+
+**Screenshots** (true size; `ZT_SHOTS`): `zf-daylight-icons.png`, `zf-daylight-list.png`, `zf-heritage.png`,
+`zf-undercity.png`, `zf-big-folder.png`, `zf-640x256-list.png`, `zf-640x256-icons.png`, `zf-chipset-list.png`,
+`zf-chipset-icons.png` (FS-UAE's own, of the chipset).
+
+### 25.6 Sizes and memory (68k, measured)
+
+- **zenith-files** 104,428 bytes on disk (its code: main.c 25.6 KB, ops.c 5.7 KB, list.c 3.7 KB, pics.c 3.5 KB at -Os;
+  the rest libzt, the PNG decoder and inflate for its thumbnail helper, libdisplay, keys.c, libz): over 13's budget of
+  80 KB for the package (the thumbnail helper's PNG decoder and inflate are 12 KB of it). Its data: 512 KB of names
+  and 20,000 entries of 26 bytes at most, grown as a folder needs; 32 pictures held in the server at most (4 KB
+  each at 32 x 32).
+- **displayd-zenith** 152,756 bytes on disk against 149,652 after stage 8 (+3,104: drag and drop); its memory before
+  its heap +2.4 KB; the drag picture (9 KB) only while a drag runs. displayd and displayd-nortg byte for byte the
+  branch point's (`cmp`).
+- **zenith** 86,756 against 83,548 (+3,208: the pack's decoder 1.2 KB at -O2, the publisher's pack path, the
+  desktop's drop). **term** 39,764 against 39,332 (+432: drops).
+- **The themes' packs** 264 KB in the package (above); no cache file for a shipped theme in the user's home (Daylight's
+  was 630 KB).
+
+### 25.7 The review
+
+An independent reviewer was given the branch's code (not these conclusions). It ran the pack decoder on 20,000
+damaged copies under ASan/UBSan (nothing outside), found nothing that lets a client crash the server or make it write
+outside, and confirmed the encoder and decoder agree, the peer checks, the closing and leaving cases, and the child
+handling. Found and fixed (commit "the independent review's findings fixed"):
+- **in zenith-files:** a name with `'` could run a command when opened through an `.app`'s exec line; a name with a
+  line break broke `DND_PATHS`' rule (two lines: another path copied or moved); one refused `DND_START` ended dragging
+  in the window for good; a wide Amiga icon or any icon at 2x was over the server's 32 x 32 drag picture (every drag
+  at 2x refused); a question opened over another lost its paths; rename acted on the cursor when OK was pressed, not
+  on the file it asked about; paste and drop limits were silent; a drop on the Trash place copied without a
+  `.trashinfo`; long mount paths were cut; the trash's free-name loop could replace an earlier trashed item (a cut
+  name or 1,000 tries); restore left the Amiga icon behind, delete-for-good in the trash left the `.trashinfo` files;
+- **in term:** a dropped name with control bytes (Ctrl-U, Return) could run a command in the shell;
+- **in the session:** files let go "on nothing" (the desktop) opened every one, programs included: now one file is
+  opened, never a program;
+- **in the server:** a screen coming to the front during a drag (Amiga+N, a program's own screen) let the drop land
+  wherever the pointer was afterwards: a screen in front cancels it, every key is the drag's while it runs, and the
+  manager's pointer grab and window drag answer -EBUSY; a stale tail in a shorter type; the data kept after its source
+  left; four divisions a pixel in the drag picture's blend;
+- **in the tests:** the desktop check passed on a failed start; the layout check did not see the status line and
+  passed with no input.
+Kept, with the reason: the pack is stamped by its theme file only (a user's copy with changed pictures: the manual
+says to remove its pack); the count before a copy runs before the window answers again; emptying the trash empties
+the home trash only (another filesystem's `.Trash-UID` stays: said in the manual).
+
+### 25.8 What is left
+
+- **Real hardware:** nothing of this stage has run on a real card or the PiStorm; every time here is FS-UAE's.
+- **Shift and Alt at a drop** (move, link) are not tested: the kernel's key injection lets modifiers go after each
+  call (25.5). A test hook that holds a modifier, or a real keyboard run on hardware.
+- **Thumbnails** of JPEG, IFF and GIF wait for stage 10's picture library; **zenith-files** is over its 80 KB budget.
+- **A program's start:** zenith-files opens its window and draws a small folder in 5.8 s on FS-UAE's 14 MHz 68020, of
+  it 3.4 s the kit's theme read, mostly loading the theme's six fonts when no other program holds them yet (0.5 s
+  when they are in the server's table); on the chipset's server 0.8 s; a folder of 3,000 entries is read and sorted in
+  13 s, the first 1,000 shown after 4.9 s (**an emulator's figures**, far below Zenith's 68030 minimum). The fonts'
+  load is the next speed item, measured first.
+- **Not built:** a rubber band to select, spring-loaded folders, undo, the trash of other filesystems emptied, the
+  classic `files` (D48) sharing this listing (its own is smaller and fixed: 4,096 entries).
+- **The chipset build** (24.8b, 25.4): icons at a palette's colours and a y scale for tall pixels.
+- **The partner's verdict** on the file manager's look, from the screenshots.
+
+Stage 9: 2026-12-14, verified (FS-UAE: zfiles-test, zsession-test and the battery; PC: themes-host-test with the
+packs; emulator timings labelled; nothing on a real card).
