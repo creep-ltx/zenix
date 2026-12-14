@@ -120,7 +120,9 @@ DESCRIPTION
     ui     (the desktop) every window with its widgets (the programs of
            Zenith's kit describe theirs: buttons, check boxes, radio
            buttons, fields with their text, lists with their rows,
-           sliders, tabs) and every window's menus, Zenith's panel's
+           sliders, tabs), every Zenith frame's gadgets (close,
+           minimize, maximize, title, size: displayd-zenith's
+           RM_GADGETS) and every window's menus, Zenith's panel's
            own Zenith menu among them. A program has 1 s to answer.
     uiact  (the desktop) op 1 a menu item picked (refused when it is
            disabled), op 2 a window brought forward as a click would.
@@ -204,7 +206,8 @@ NOTES
     The desktop's commands need a display server with DPY_REMOTE (an
     older one: the consoles only). A program that is not of Zenith's
     kit lists no widgets (its menus are listed). Zenith's settings
-    program draws its rows itself: ui list shows its window only.
+    program draws its rows itself: ui list shows its window and its
+    frame's gadgets only.
     health has no temperatures (Zenix has no mailbox call for programs)
     and no Emu68 counters (they are read in supervisor mode). snoop has
     no Zenix counterpart (no system-call trace); clip, live, arexx and
