@@ -734,9 +734,32 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   nbytes, the bytes padded to a word: 10 words and the text; fg's alpha 255, other values reserved; bg's alpha 255 the
   text's box filled, 0 none, between blended; a smooth font's ink may reach past the box by its overhang, at most 64; `TA_UNDER`, `TA_INV`, `TA_BOLD` for bitmap fonts only), `O_RIMAGE` 9
   (id, sx, sy, w, h, dx, dy, alpha: 9 words; an ARGB or a planar image at a global opacity); skipped (nothing drawn)
-  by a server without `DPYCAP_RGB`. Numbers only reserved (their arguments frozen when their stage builds them):
-  `DPY_IMAGE_NAME` 26, `DPY_IMAGE_FIND` 27, `DPY_WM_STYLE2` 30, `DPY_POINTER2` 31, `O_NINE` 10, `DPYS_THEME` 2,
-  `EV_ENTER` 13, `DPYCAP_SHARED` 8.
+  by a server without `DPYCAP_RGB`. The numbers reserved then for stages 4-5 are frozen in the next item.
+- **D70 stages 4-5 (frames, shadows, themes and the widget kit; branch d70-stage4, 2026-12-14; docs/d70-zenith.md
+  4.5-4.6, 21):** all answered only by a server whose `DPY_CAPS` says `DPYCAP_SHARED` 8 (displayd-zenith on a deep
+  screen); elsewhere the requests answer an error and `O_NINE` is skipped by its length. `DPY_IMAGE_NAME` 26 (window
+  manager only: a[0] one of its images or 0, a[1] a name of 1-31 bytes 0x21-0x7E and a 0 (`DPYIMG_NAME` 32) -> 0; a
+  name given again names the new image; a[0] 0 removes the name; -EPERM, -ENOENT, -EINVAL, -ENOSPC, -EFAULT); any
+  client draws a named image by its id with `O_IMAGE`, `O_RIMAGE` and `O_NINE`; a named image freed (by the manager,
+  or at its end) loses its name; an id once named is never given to another image while the server runs, and drawn
+  after its image went it draws nothing and is no error. `DPY_IMAGE_FIND` 27 (a[0] a name -> the id, -ENOENT, -EINVAL,
+  -EFAULT). `O_NINE` 10 (id, left, top, right, bottom, dx, dy, dw, dh, alpha | `NINE_HOLLOW` 0x100: 11 words; an
+  `IMG_ARGB` image, a planar one draws nothing; insets 0 .. the image's size with left + right <= w and top + bottom
+  <= h, else -EINVAL; dw, dh 0-4096; corners as they are, edges and middle stretched by the nearest pixel, insets
+  shrunk in proportion on a smaller rectangle; blended at the opacity; `NINE_HOLLOW`: no middle). `DPY_WM_STYLE2` 30
+  (window manager only: a[0] `struct dpystyle2` (76 bytes, first size `DPYSTYLE2_FIRST` 76: `size`, `flags`
+  (`DS2_CENTRE` 1), `left`, `right`, `top`, `bottom` (0-64), `title` (<= top), `rtop` (<= top), `rbot` (<= bottom,
+  both 0-32), `gamma` (tenths 10-30, 0 the server's), `font` (`DPYF_UI` or a table id the manager holds), `gady`,
+  `ty`, `title_rgb[2]`, `frame_rgb[2]`, `frame[2]`, `fins[4]`, `shadow[2]`, `sins[4]`, `sext[4]` (0-64), `gad[9]`
+  (close, minimise, zoom x normal, hover, pressed), `gadx[3]` (dpystyle's rule), `drag`, `tpad`, `pad`; the meaning of
+  each field as proto.h says it) or 0 (DPY_WM_STYLE's frames again) -> 0, -EPERM, -EINVAL, -EFAULT, -ENODEV; every
+  client gets `EV_SCREEN` with code `DPYS_THEME` 2 and then `EV_EXPOSE` for each of its windows (kept copies
+  dropped); the frame is opaque but for its corner squares, the shadow and the corners are blended where the screen is
+  shown, never into a kept copy or a program's drawing; the manager's end: DPY_WM_STYLE's frames). `DPY_POINTER2` 31
+  (window manager only: a[0] an `IMG_ARGB` image of at most 32 x 32 (its own or named) or 0, a[1] the hot spot x << 8
+  | y inside it -> 0 (the picture copied), -EPERM, -ENOENT, -EINVAL, -ENODEV; a program's own pointer still wins).
+  `EV_ENTER` 13 (to the window's client: arg 1 the pointer entered the window's inside, 0 it left; x, y the place,
+  window-relative; not during a drag or a manager's pointer grab). Not claimed: `DPY_DND` 48, `EV_DROP` 12 (stage 9).
 - **D70 4.2 (the service drop-ins, branch d70-stage2, 2026-12-13; read by init, not boot: the kernel image has no
   room):** the folder `/etc/svctab.d/`, applied by `/bin/init` before anything else it does (after boot registered
   `/etc/svctab`) and by zup after a live transaction that changed `/etc/svctab` or a drop-in; its files' lines in svctab's format (and any later growth of

@@ -192,17 +192,35 @@ struct dpycaps {
 #define DPYCAP_RGB      1   /* O_RFILL, O_RTEXT, O_RIMAGE drawn exactly (else skipped, as by an older server) */
 #define DPYCAP_ALPHA    2   /* IMG_ARGB images, alpha in O_RFILL and O_RIMAGE blended */
 #define DPYCAP_AAFONT   4   /* DPYFN_SMOOTH: TrueType fonts drawn smooth (4-bit coverage) */
-#define DPYCAP_SHARED   8   /* (claimed for D70 stage 4: shared images) */
-#define DPY_IMAGE_NAME  26  /* (claimed for D70 stage 4, its arguments frozen when built) */
-#define DPY_IMAGE_FIND  27  /* (claimed for D70 stage 4, its arguments frozen when built) */
+#define DPYCAP_SHARED   8   /* (D70 stage 4) shared images (DPY_IMAGE_NAME, DPY_IMAGE_FIND), O_NINE, DPY_WM_STYLE2,
+                             * DPY_POINTER2 and EV_ENTER */
+#define DPY_IMAGE_NAME  26  /* window manager only: a[0] one of its images (0: the name removed), a[1] a name (the
+                             * client's memory: 1-31 bytes of 0x21-0x7E, then a 0) -> 0: any client may draw the image
+                             * by its id from now on (O_IMAGE, O_RIMAGE, O_NINE); a name given before names this image
+                             * from now on (the old one stays the manager's, unnamed). -EPERM (not the manager),
+                             * -ENOENT (not its image; a[0] 0: no such name), -EINVAL (a bad name), -ENOSPC (the names'
+                             * table full), -EFAULT. A named image freed (DPY_IMAGE_FREE, the manager's end) loses its
+                             * name; an id once named is never given to another image in the server's life, and drawn
+                             * after its image went it draws nothing (no error) */
+#define DPY_IMAGE_FIND  27  /* a[0] a name (the client's memory, as DPY_IMAGE_NAME's) -> the named image's id (1-65535),
+                             * -ENOENT, -EINVAL, -EFAULT. Ask again after EV_SCREEN with DPYS_THEME */
+#define DPYIMG_NAME     32  /* a name's room, its 0 included */
 #define DPY_FONT_FREE   28  /* a[0] a font id from DPY_FONT with DPYFN_LOAD: this client is done with it -> 0, -EINVAL
                              * (not one it holds); a font no client holds is freed and its id may name another */
 #define DPY_TEXTW       29  /* a[0] a font (0, DPYF_UI or a table id), a[1] UTF-8 text (the client's memory), a[2] its
                              * bytes (at most DPY_TEXTMAX) -> its width in pixels, every code point counted (one the
                              * font lacks at the 8 x 8's 8); -EINVAL, -EFAULT */
 #define DPY_TEXTMAX     4096
-#define DPY_WM_STYLE2   30  /* (claimed for D70 stage 4, window manager only, frozen when built) */
-#define DPY_POINTER2    31  /* (claimed for D70 stage 4, window manager only, frozen when built) */
+#define DPY_WM_STYLE2   30  /* window manager only: a[0] struct dpystyle2 * (the manager's memory; 0: DPY_WM_STYLE's
+                             * frames again) -> 0: frames from pictures from now on (below), every client told
+                             * (EV_SCREEN with DPYS_THEME) and every window drawn again (the kept copies dropped: each
+                             * program draws its inside again); -EPERM, -EINVAL (a value out of range), -EFAULT,
+                             * -ENODEV (not a deep screen). The manager's end: DPY_WM_STYLE's frames again */
+#define DPY_POINTER2    31  /* window manager only: a[0] an image (its own or a named one; IMG_ARGB, at most 32 x 32; 0:
+                             * the pointer of DPY_MOUSE again), a[1] its hot spot x << 8 | y -> 0: the desktop's
+                             * pointer from now on on a deep screen (copied: the image may be freed); a program's own
+                             * pointer (WS_POINTER, SS_POINTER) still wins while it is shown. -EPERM, -ENOENT, -EINVAL
+                             * (not ARGB, too big, the hot spot outside), -ENODEV (not a deep screen) */
 /* DPY_FONT's a[2] (D70; every older caller passed 0): DPYFN_LOAD: a[0] the name, a[1] the size in lines: a font of
  * the server's table, shared by every client that asks for it (held until DPY_FONT_FREE or the client's end): the
  * AmigaOS bitmap font /usr/share/fonts/amiga/NAME.font, else the TrueType /usr/share/fonts/truetype/NAME.ttf (drawn
@@ -365,6 +383,42 @@ struct dpystyle {
     unsigned char drag;          /* the default drag: DRAG_OUTLINE or 0 (the whole window) */
 };
 #define DPYSTYLE_FIRST  64
+/* frames from pictures (DPY_WM_STYLE2, D70 docs/d70-zenith.md 4.6). Pictures are image ids (the manager's own or named
+ * ones; IMG_ARGB), 0 none. A window's frame is its picture frame[] stretched as a nine-part picture (O_NINE's rule,
+ * insets fins) to the frame's rectangle, its middle under the inside never drawn; drawn opaque except its four
+ * corners' squares (rtop x rtop at the top, rbot x rbot at the bottom), which are blended over what is under them
+ * (rounded corners). Its shadow is the picture shadow[] stretched to the frame's rectangle grown by sext (left, top,
+ * right, bottom), blended under the frame and over what is under it. The shadow and the corners are never drawn into
+ * the screen's bitmap: they are blended where the screen is shown, only in its damage. Without a frame picture the
+ * frame is frame_rgb, square */
+struct dpystyle2 {
+    unsigned short size;         /* DPYSTYLE2_FIRST or more */
+    unsigned short flags;        /* DS2_* */
+    unsigned char left, right, top, bottom;     /* the frame around the inside (0-64; top includes the title bar) */
+    unsigned char title;         /* the title bar's lines from the frame's top (at most top; 0: none) */
+    unsigned char rtop, rbot;    /* the see-through corners (0-32; rtop at most top, rbot at most bottom) */
+    unsigned char gamma;         /* smooth text's gamma in tenths (10-30: 10 linear, more makes thin stems darker on
+                                  * light colours); 0 the server's own (12) */
+    unsigned short font;         /* the title's font: DPYF_UI, or a font of the table the manager holds */
+    unsigned char gady;          /* the gadgets' top line from the frame's top */
+    unsigned char ty;            /* the title's top line from the frame's top (0: centred in the title bar) */
+    unsigned title_rgb[2];       /* the title's colour, [0] inactive, [1] active: 0x00RRGGBB */
+    unsigned frame_rgb[2];       /* the frame's colour where it has no picture */
+    unsigned short frame[2];     /* the frame's pictures, [0] inactive, [1] active */
+    unsigned char fins[4];       /* their insets: left, top, right, bottom */
+    unsigned short shadow[2];    /* the shadow's pictures, inactive and active (0: no shadow) */
+    unsigned char sins[4];       /* their insets */
+    unsigned char sext[4];       /* the shadow's rectangle: the frame's grown by these (0-64) left, top, right, bottom */
+    unsigned short gad[9];       /* the gadgets: close, minimise, zoom, each normal, under the pointer, pressed (a state
+                                  * without a picture: the normal one; no normal one: no such gadget) */
+    unsigned char gadx[3];       /* their places as dpystyle's gadx: a pixel from the frame's left, 128 + a pixel from
+                                  * its right, 0 none */
+    unsigned char drag;          /* the default drag: DRAG_OUTLINE or 0 (the whole window), as dpystyle's */
+    unsigned char tpad;          /* the title's least gap to a gadget and to the frame's edges */
+    unsigned char pad;
+};
+#define DPYSTYLE2_FIRST 76
+#define DS2_CENTRE      1        /* the title centred in its bar (else after the left gadgets) */
 
 /* a screen of its own (DPY_SCREEN, DESIGN D55 section 3) */
 struct dpyscr {
@@ -420,7 +474,13 @@ struct dpycop { unsigned short op, a, b, c; };  /* SS_COPPER's instructions, in 
                              * a bitmap font smeared one pixel right as O_TEXT's (a smooth font: ignored) */
 #define O_RIMAGE        9   /* id, sx, sy, w, h, dx, dy, alpha: an image (IMG_ARGB blended; a planar one's pens in the
                              * screen's colours, its mask kept) at a global opacity 0-255 (255 as O_IMAGE) */
-#define O_NINE          10  /* (claimed for D70 stage 4, frozen when built) */
+#define O_NINE          10  /* id, left, top, right, bottom, dx, dy, dw, dh, alpha | NINE_*: a nine-part picture (an
+                             * IMG_ARGB image; a planar one draws nothing) on the rectangle dx, dy, dw x dh (0-4096):
+                             * its corners (the insets: 0 .. its size, left + right at most its width, top + bottom
+                             * its height) as they are, its edges and middle stretched (nearest pixel) between them;
+                             * on a rectangle smaller than two insets the insets shrink in proportion. Blended at the
+                             * global opacity alpha (0-255) */
+#define NINE_HOLLOW     0x100   /* O_NINE: the middle part not drawn (a frame, a focus ring) */
 /* O_TEXT's font word: 0 the 8 x 8 (Topaz from the ROM and the ZCF supplement: terminals' cells, 8 pixels a code
  * point), DPYF_UI the desktop's font (window titles, the bar, menus, labels: proportional, its own height; a code
  * point it lacks drawn by the 8 x 8 at its baseline); another number: 0. The text's box is x .. x + its width
@@ -476,9 +536,12 @@ struct dpyev {
                              * the screen's depth (0 from an older server); y (D66) the scale in halves (2: 1x; 0 from
                              * an older server: as it was) */
 #define DPYS_FONT       1
-#define DPYS_THEME      2   /* (claimed for D70 stage 4, frozen when built) */
+#define DPYS_THEME      2   /* (D70) the window manager's theme changed (DPY_WM_STYLE2): find the named images again
+                             * (DPY_IMAGE_FIND), read the theme, draw again (EV_EXPOSE follows for every window) */
 #define EV_MOVED        11  /* (D57) only to a WK_GUEST window's client: its frame's place changed to x, y */
-#define EV_ENTER        13  /* (claimed for D70 stage 5, frozen when built; 12 is left for D70 stage 9's EV_DROP) */
+#define EV_ENTER        13  /* (D70, a DPYCAP_SHARED server) the pointer entered (arg 1) or left (arg 0) the window's
+                             * inside: x, y its place, window-relative (hover states without motion events everywhere;
+                             * 12 is left for D70 stage 9's EV_DROP). Not sent during a drag or a manager's menu grab */
 /* to the window manager */
 #define EV_WM_NEW       32  /* a window wants to appear: win, w, h its wanted inside, x, y its wanted place, arg kind */
 #define EV_WM_FRAME     33  /* a click on a frame: code the part (FP_*), qual the buttons, x, y */
