@@ -775,6 +775,19 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   built-in `@` program, a word such as `-` to remove a service). An older init ignores the folder, so every drop-in
   must be safe to ignore. A package owns only `/etc/svctab.d/<its name>`, as a config file. `/etc/svctab` itself is
   now also read through libz's `svc_tables` by zup (a nice outside -20..19 skipped there; boot's own reader unchanged).
+- **D70 stage 6 (the session's login drop-ins, branch d70-stage6, 2026-12-14; the main session's decision):** the
+  folder `/etc/dlogin.d/`, read by `/sbin/dlogin` after `/etc/dlogin` (or after its built-in Desktop and Text console
+  when that file names no session): each file's lines are `/etc/dlogin`'s `session LABEL = PROGRAM` (the same rules:
+  PROGRAM an absolute path with its arguments or `text`, LABEL at most 21 bytes), its other lines (`#` comments, blank
+  lines aside) skipped and said; the files walked by `/etc/svctab.d/`'s rules (libz's one walker): unsigned byte order
+  of their names, only names of 1-15 bytes of `A-Z a-z 0-9 - _`, at most 8, plain files (not links) of at most 2 KB,
+  the folder and each file root's and not writable by group or others (else not read); a session is added at the end
+  of the list, at most 4 in all (`NSESS`; the rest said), never a LABEL already listed, and only when PROGRAM's first
+  word (not `text`) is a plain file with an execute bit (a package removed leaves no dead choice); every file, line
+  or name skipped said in dlogin's log (the existence of these lines frozen, not their wording). It may only grow by
+  accepting what it refuses today. An older dlogin ignores the folder, so every drop-in must be safe to ignore. A
+  package owns only `/etc/dlogin.d/<its name>`, as a config file (mkzup checks). Typing the program's name at a text
+  login stays the other way in.
 - **D70 stage 3 (smooth fonts, branch d70-stage2, 2026-12-13; display/ttf/zaf.h):** the file format ZAF1,
   `/var/cache/fonts/NAME/SIZE.aa` (written by `ttf2font -a`, read by displayd-zenith): big-endian; a 32-byte header
   ("ZAF1", its size 32, flags 0, lines 1-64, the baseline's line, the nominal width, glyphs 1-1,024, the file's size,
