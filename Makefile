@@ -704,6 +704,14 @@ IMGFMTS := jpeg png bmp ilbm gif
 IMGDECS := $(IMGFMTS:%=$(BUILD)/img-%.zx)
 $(BUILD)/img-jpeg.no: display/img/jpeg.c display/img/img.h | $(BUILD)
 	$(CC) $(UCFLAGS) -O2 -fwrapv -mtune=68020 -c $< -o $@
+# D70 stage 11: the entropy loop and the 8 x 8 IDCT in assembler (docs/d70-zenith.md 27.2); jpegc: the decoder with
+# jpeg.c's C there instead, built only for tools/jpeg68k-test.sh's comparison (never shipped)
+$(BUILD)/img-jpeg68k.no: display/img/jpeg68k.S | $(BUILD)
+	$(CC) $(ASFLAGS) $< -o $@
+$(BUILD)/img-jpegc.no: display/img/jpeg.c display/img/img.h | $(BUILD)
+	$(CC) $(UCFLAGS) -O2 -fwrapv -mtune=68020 -DJPEG_C -c $< -o $@
+$(BUILD)/imgdec-jpegc.uo: display/img/imgdec.c display/img/img.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Os -DFMT_JPEG -c $< -o $@
 $(BUILD)/img-bmp.no $(BUILD)/img-imgscale.no: $(BUILD)/img-%.no: display/img/%.c display/img/img.h | $(BUILD)
 	$(CC) $(UCFLAGS) -O2 -mtune=68020 -c $< -o $@
 $(BUILD)/img-imgrows.no $(BUILD)/img-imgkind.no: $(BUILD)/img-%.no: display/img/%.c display/img/img.h display/img/png.h display/img/pic.h | $(BUILD)
@@ -711,13 +719,15 @@ $(BUILD)/img-imgrows.no $(BUILD)/img-imgkind.no: $(BUILD)/img-%.no: display/img/
 $(BUILD)/imgdec-%.uo: display/img/imgdec.c display/img/img.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -DFMT_$(shell echo $* | tr a-z A-Z) -c $< -o $@
 IMGDEC_COMMON := $(BUILD)/img-imgscale.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-IMGDEC_OBJ_jpeg := $(BUILD)/img-jpeg.no
+IMGDEC_OBJ_jpeg := $(BUILD)/img-jpeg.no $(BUILD)/img-jpeg68k.no
 IMGDEC_OBJ_bmp := $(BUILD)/img-bmp.no
 IMGDEC_OBJ_png := $(BUILD)/img-imgrows.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo
 IMGDEC_OBJ_ilbm := $(BUILD)/img-imgrows.no $(BUILD)/show-pic.uo
 IMGDEC_OBJ_gif := $(BUILD)/img-imgrows.no $(BUILD)/show-pic.uo
-$(IMGFMTS:%=$(BUILD)/img-%.uelf): $(BUILD)/img-%.uelf: $(BUILD)/imgdec-%.uo $(BUILD)/img-jpeg.no $(BUILD)/img-bmp.no $(BUILD)/img-imgrows.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/show-pic.uo $(IMGDEC_COMMON)
+$(IMGFMTS:%=$(BUILD)/img-%.uelf): $(BUILD)/img-%.uelf: $(BUILD)/imgdec-%.uo $(BUILD)/img-jpeg.no $(BUILD)/img-jpeg68k.no $(BUILD)/img-bmp.no $(BUILD)/img-imgrows.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/show-pic.uo $(IMGDEC_COMMON)
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/imgdec-$*.uo $(IMGDEC_OBJ_$*) $(BUILD)/img-imgscale.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/img-jpegc.uelf: $(BUILD)/imgdec-jpegc.uo $(BUILD)/img-jpegc.no $(IMGDEC_COMMON)
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/imgdec-jpegc.uo $(BUILD)/img-jpegc.no $(BUILD)/img-imgscale.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # the client side (display/imgload.h): the format by the first bytes, the decoder started, its stream read
 $(BUILD)/imgload.no: display/lib/imgload.c display/imgload.h display/img/img.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@

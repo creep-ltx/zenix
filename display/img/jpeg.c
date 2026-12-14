@@ -148,6 +148,31 @@ HOT static inline __attribute__((always_inline)) int hdec(struct jd *j, const st
     return 0;
 }
 
+/* D70 stage 11 (docs/d70-zenith.md 27.2): on the 68k the AC loop of block_seq and idct8 are jpeg68k.S's, the same
+ * arithmetic in assembler (-DJPEG_C: this file's C there too, for the tests' comparison); elsewhere the C below */
+#if defined(__m68k__) && !defined(JPEG_C)
+#define JASM 1
+_Static_assert(__builtin_offsetof(struct jd, acc) == 12 && __builtin_offsetof(struct jd, nb) == 16,
+               "jpeg68k.S reads the bits at j + 12 and j + 16");
+struct jblk {                   /* jpeg68k.S's view of a scan's component: the offsets are its */
+    const u16 *dcfast;
+    const s32 *fac;
+    const u16 *q;
+    s16 *b;
+    int *pred;
+    int lim;
+    const struct huff *ac, *dc;
+};
+_Static_assert(sizeof(struct jblk) == 32, "jpeg68k.S's offsets of struct jblk");
+int jpeg_block68k(struct jd *j, const struct jblk *x);
+int jpeg_dcslow(struct jd *j, const struct jblk *x);
+void jpeg_idct8_68k(const s16 *b, u8 *o, u32 os, const u8 *clampt);
+void jpeg_idct4_68k(const s16 *b, u8 *o, u32 os, const u8 *clampt);
+void jpeg_fill(struct jd *j);
+int jpeg_acslow(struct jd *j, const struct huff *ac, s16 *b, const u16 *q, int k, int lim, int *last);
+void jpeg_fill(struct jd *j) { fill(j); }
+#endif
+
 /* ================================================================ the IDCT */
 /* constants: sqrt(2) * cos(k pi / 16) sums, in 13-bit fixed point */
 #define CB 13
@@ -180,6 +205,7 @@ static void clamp_init(void)
 }
 #define CL(v) clampt[((v) + 128) & 1023]
 
+#ifndef JASM
 /* the 8 x 8 block of dequantised coefficients b (natural order) -> 8 x 8 samples at o (stride os) */
 HOT static void idct8(const s16 *b, u8 *o, u32 os)
 {
@@ -232,7 +258,9 @@ HOT static void idct8(const s16 *b, u8 *o, u32 os)
         o[3] = CL((e3 + o0 + r) >> sh); o[4] = CL((e3 - o0 + r) >> sh);
     }
 }
+#endif
 /* the 4-point transform (the picture at 1/2): the samples halfway between each pair of the 8 */
+#ifndef JASM
 HOT static void idct4(const s16 *b, u8 *o, u32 os)
 {
     s32 ws[16];
@@ -255,6 +283,7 @@ HOT static void idct4(const s16 *b, u8 *o, u32 os)
         o[1] = CL((e1 + o1 + r) >> sh); o[2] = CL((e1 - o1 + r) >> sh);
     }
 }
+#endif
 static void idct2(const s16 *b, u8 *o, u32 os)
 {
     s32 a = b[0] + b[8], c = b[0] - b[8], d = b[1] + b[9], e = b[1] - b[9];
@@ -434,6 +463,7 @@ static const char *sof(struct jd *j, const u8 *s, u32 n)
 
 /* ================================================================ decoding a block */
 /* the sequential path: the block's coefficients dequantised into b (natural order); -> the last zigzag index set */
+#ifndef JASM
 HOT static int block_seq(struct jd *j, struct comp *c, s16 *b)
 {
     const u16 *q = j->q[c->tq];
@@ -447,6 +477,7 @@ HOT static int block_seq(struct jd *j, struct comp *c, s16 *b)
     int last = 0, lim = c->lim, k = 1;
     const struct huff *ac = &j->ac[c->ta];
     const s32 *fac = ac->fac;
+
     /* the bits in registers while the block's coefficients come (j's copy is written back for the slow ways) */
     u32 acc = j->acc;
     int nb = j->nb;
@@ -506,6 +537,38 @@ HOT static int block_seq(struct jd *j, struct comp *c, s16 *b)
     j->acc = acc, j->nb = nb;
     return last;
 }
+#endif
+#ifdef JASM
+/* jpeg68k.S's slow way for the DC: block_seq's own (its code longer than the table's 9 bits) */
+int jpeg_dcslow(struct jd *j, const struct jblk *x)
+{
+    int t = hdec(j, x->dc);
+    if (t > 15)
+        t = 15;
+    *x->pred += t ? ext(bits(j, t), t) : 0;
+    s32 v = M(*x->pred, x->q[0]);
+    x->b[0] = (s16)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+    return 0;
+}
+/* jpeg68k.S's slow way for one coefficient: block_seq's own (a code longer than the table's bits, or a code and value
+ * that do not fit them) -> the next k (64: the block ends) */
+int jpeg_acslow(struct jd *j, const struct huff *ac, s16 *b, const u16 *q, int k, int lim, int *last)
+{
+    int rs = hdec(j, ac), r = rs >> 4, s = rs & 15;
+    if (!s)
+        return r != 15 ? 64 : k + 16;
+    k += r;
+    if (k > 63)
+        return 64;
+    u32 bv = bits(j, s);
+    if (k < lim) {
+        s32 v = M(ext(bv, s), q[k]);
+        b[zz[k]] = (s16)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        *last = k;
+    }
+    return k + 1;
+}
+#endif
 /* the kept coefficients of block (bx, by) of component c */
 static s16 *kept(struct jd *j, struct comp *c, int bx, int by, u32 **nz)
 {
@@ -752,9 +815,17 @@ static void put_block(const struct comp *c, const s16 *b, int last, u8 *o, u32 o
             for (int y = 0; y < 8; y++, o += os)
                 for (int x = 0; x < 8; x++) o[x] = v;
         } else
+#ifdef JASM
+            jpeg_idct8_68k(b, o, os, clampt);
+#else
             idct8(b, o, os);
+#endif
     } else if (c->bsx == 4)
+#ifdef JASM
+        jpeg_idct4_68k(b, o, os, clampt);
+#else
         idct4(b, o, os);
+#endif
     else if (c->bsx == 2)
         idct2(b, o, os);
     else
@@ -786,6 +857,14 @@ static int restart(struct jd *j)
 static const char *scan_seq(struct jd *j, struct imgout *io, struct outbuf *ob, s16 *b)
 {
     int todo = j->ri;
+#ifdef JASM
+    struct jblk xb[4];
+    for (int k = 0; k < j->ns; k++) {
+        struct comp *c = &j->c[j->cs[k]];
+        xb[k] = (struct jblk){ j->dc[c->td].fast, j->ac[c->ta].fac, j->q[c->tq], b, &c->pred, c->lim, &j->ac[c->ta],
+                               &j->dc[c->td] };
+    }
+#endif
     for (int my = 0; my < j->mcuy; my++) {
 #ifdef ZT_PROFILE
         unsigned tb = jclock ? jclock() : 0;
@@ -798,15 +877,21 @@ static const char *scan_seq(struct jd *j, struct imgout *io, struct outbuf *ob, 
             int px = mx * j->hmax * j->bs, skip = j->nx1 && (px + j->hmax * j->bs <= j->nx0 || px >= j->nx1);
             for (int k = 0; k < j->ns; k++) {   /* (in the order the scan names them, T.81 B.2.3) */
                 struct comp *c = &j->c[j->cs[k]];
-                for (int v = 0; v < c->v; v++)
-                    for (int h = 0; h < c->h; h++) {
-                        zblk(b);
+                u8 *ov = c->rows + (u32)(mx * c->h) * (u32)c->bsx;
+                for (int v = 0; v < c->v; v++, ov += (u32)c->bsy * c->rstride) {
+                    u8 *o = ov;
+                    for (int h = 0; h < c->h; h++, o += c->bsx) {
+                        if (c->lim > 1)
+                            zblk(b);    /* (given 1/8: only b[0] is read, and always written) */
+#ifdef JASM
+                        int last = jpeg_block68k(j, &xb[k]);
+#else
                         int last = block_seq(j, c, b);
-                        if (skip)
-                            continue;   /* (a column the sink does not read: its transform left undone) */
-                        u8 *o = c->rows + (u32)v * (u32)c->bsy * c->rstride + (u32)(mx * c->h + h) * (u32)c->bsx;
-                        put_block(c, b, last, o, c->rstride);
+#endif
+                        if (!skip)      /* (a column the sink does not read: its transform left undone) */
+                            put_block(c, b, last, o, c->rstride);
                     }
+                }
             }
             todo--;
         }
