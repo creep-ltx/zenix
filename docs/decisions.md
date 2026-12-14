@@ -202,3 +202,15 @@ It becomes that stage's main target (bsdsocket over Zenix's network, RTG/CyberGr
 window, clipboard, fonts). The user installs Amelinium from Aminet themselves; it is never committed or put in a package,
 and tests use it only where the user has it (as with MUI 3.8). NetSurf stays the fallback if Amelinium cannot run.
 Note for users: without AmiSSL's "Verify certificates" Amelinium does not check server certificates.
+
+## 2026-12-14: a native browser, local rendering; host rendering as an option (partner)
+
+The partner: "I don't want to run Amelinium through Zine as my main browser. Obviously it should work in Zine, but
+Zenix/Zenith needs a native browser. Preferably a browser that does the rendering locally. The host side
+functionality can be an option."
+So: the main browser is NetSurf (the entry above: approved, small, local rendering, modern HTML/CSS, https, Duktape
+JavaScript) with its own native Zenith front end (libzt: tabs, bookmarks, history, downloads into zenith-files, the
+three themes, smooth fonts through the display server). Amelinium remains a compatibility target for ZINE (it should
+run there), not the main browser. Remote rendering (a headless browser on the user's NAS, shown on the Amiga) becomes an
+optional mode later, built as a VNC-style viewer. Order unchanged: the browser comes after the other Zenith work
+(the partner called it low priority) unless the partner moves it.
