@@ -30,7 +30,9 @@ DESCRIPTION
     /etc/screen's desktop-card line).
 
     The drivers: picasso2.card, the Village Tronic Picasso II and II+
-    (Cirrus Logic GD5426 and GD5428, Zorro II); vc4.card, the PiStorm's
+    (Cirrus Logic GD5426 and GD5428, Zorro II; the consoles at 8 bits,
+    the desktop at 8 or, where it fits half the card's memory, 16 bits:
+    640 x 480 and 800 x 600 with 2 MB); vc4.card, the PiStorm's
     Raspberry Pi 4 or CM4 under Emu68 (its video scaler, as pidisplay(1)
     shows it).
 

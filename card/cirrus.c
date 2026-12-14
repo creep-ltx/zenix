@@ -3,8 +3,9 @@
  * Zorro II), /lib/card/picasso2.card. Written from Linux's cirrusfb (the board's registers, its monitor switch, the
  * GD542x's set-up, the CRTC arithmetic, the clock search, the BitBLT) and the Cirrus Logic and VESA documentation;
  * nothing of AmigaOS's. Two pictures in the card's memory, each in its half: the consoles' (8 bits) at 0, the
- * desktop's at half the memory; showing one sets its mode and start address. The CPU writes the pictures (linear
- * memory once SR07 bit 0 is set); rectangles are the BitBLT's. -O2: the console's glyphs are drawn through here. */
+ * desktop's (8 or 16 bits: DESIGN D70 stage 7) at half the memory; showing one sets its mode and start address. The
+ * CPU writes the pictures (linear memory once SR07 bit 0 is set); rectangles are the BitBLT's. -O2: the console's
+ * glyphs are drawn through here. */
 #include "con.h"
 
 #define VT_MANUF        2167            /* Village Tronic */
@@ -133,13 +134,15 @@ void cl_crtc(const struct timing *t, u32 pitch, u8 *out)
     *o++ = (u8)(pitch / 8);
 }
 
-/* the pictures: the consoles' (0) and the desktop's (1), each a mode in its half of the memory */
-struct pic { const struct timing *t; u32 off, bpr; };
+/* the pictures: the consoles' (0) and the desktop's (1), each a mode in its half of the memory; bits 8 or 16 */
+struct pic { const struct timing *t; u32 off, bpr; u8 bits; };
 static struct pic pics[2];
 static void start_at(const struct pic *p);
+static int hdr_now;                     /* the hidden DAC register as last written (0 at the set-up) */
 
 static void set_mode(const struct pic *p)
 {
+    int b16 = p->bits == 16;
     const struct timing *t = p->t;
     for (int pass = 0; pass < 2; pass++) {      /* (cirrusfb: some boards take the registers only the second time) */
         seq(0x00, 0x01);                        /* synchronous reset while the clock changes */
@@ -157,10 +160,14 @@ static void set_mode(const struct pic *p)
         outb(0x3C2, (u8)(0x03 | 0x0C | t->pol));        /* colour I/O, memory, VCLK3, the timing's sync polarities */
         crt(0x0A, 0x20);                        /* no text cursor */
         crt(0x0B, 0x00);
-        seq(0x07, 0x21);                        /* 8 bits a pixel, linear memory (the board's SR07) */
+        seq(0x07, b16 ? 0x27 : 0x21);           /* 8 or 16 bits a pixel, linear memory (the board's SR07, cirrusfb's) */
         seq(0x0F, 0xB0);
         grf(0x05, 0x40);                        /* 256-colour shift */
         grf(0x06, 0x05);
+        if (hdr_now != (b16 ? 0xC1 : 0)) {    /* D70: the DAC's 5-6-5 colour (0xC1) or the palette (0) */
+            hdr_now = b16 ? 0xC1 : 0;
+            hdr_w((u8)hdr_now);
+        }
         start_at(p);
         seq(0x00, 0x03);
         seq(0x01, 0x01);                        /* the video on, the full bandwidth bit off */
@@ -184,6 +191,8 @@ static void start_at(const struct pic *p)
 }
 
 static const struct timing *on_glass;           /* the mode the card shows now (0: none set yet) */
+static u32 glass_bpr;                           /* (D70: its pitch and depth as set_mode last wrote them) */
+static u8 glass_bits;
 static void view(int what)
 {
     if (what == shown)
@@ -192,11 +201,13 @@ static void view(int what)
         monitor(0);
     else if (pics[what - 1].t) {
         drv_sync();
-        if (pics[what - 1].t == on_glass && pics[what - 1].bpr == pics[2 - what].bpr)
+        if (pics[what - 1].t == on_glass && pics[what - 1].bpr == glass_bpr && pics[what - 1].bits == glass_bits)
             start_at(&pics[what - 1]);          /* the same mode: no monitor resync */
         else
             set_mode(&pics[what - 1]);
         on_glass = pics[what - 1].t;
+        glass_bpr = pics[what - 1].bpr;
+        glass_bits = pics[what - 1].bits;
         monitor(1);
     } else
         return;
@@ -211,13 +222,19 @@ static void dac(int i, u32 r, u32 g, u32 b)     /* 8-bit guns -> the DAC's 6 */
     outb(PEL_D, (u8)(b >> 2));
 }
 
-/* both pictures share the one DAC: the consoles' 16 pens and the desktop's are the same 16 places, so the palette in
- * effect follows the picture shown (pals[] kept for each, written at a switch) */
-static u32 pals[2][19];
+/* both pictures share the one DAC: the consoles' 16 pens and the desktop's are the same places, so the palette in
+ * effect follows the picture shown (kept for each, written at a switch): the consoles' 19, the desktop's up to 256
+ * (D70: Zenith's 8-bit picture dithers into a palette of 256; npal1 the highest set + 1); none at 16 bits */
+static u32 pal0[19], pal1[256];
+static int npal1 = 19;
 static void dac_load(int which)
 {
-    for (int i = 0; i < 19; i++)
-        dac(i, pals[which][i] >> 16 & 255, pals[which][i] >> 8 & 255, pals[which][i] & 255);
+    const u32 *p = which ? pal1 : pal0;
+    int n = which ? npal1 : 19;
+    if (which && pics[1].bits == 16)
+        return;
+    for (int i = 0; i < n; i++)
+        dac(i, p[i] >> 16 & 255, p[i] >> 8 & 255, p[i] & 255);
 }
 
 /* ---- the blitter ---- */
@@ -304,6 +321,7 @@ int drv_conpic(int w, int h, struct conpic *out)
     pics[0].t = t;
     pics[0].off = 0;
     pics[0].bpr = t->w;
+    pics[0].bits = 8;
     out->base = V;
     out->bpr = t->w;
     out->w = t->w;
@@ -320,11 +338,14 @@ void drv_conpal(const u16 *p)
 {
     for (int i = 0; i < 16; i++) {
         u32 r = (p[i] >> 8 & 15) * 17, g = (p[i] >> 4 & 15) * 17, b = (p[i] & 15) * 17;
-        pals[0][i] = r << 16 | g << 8 | b;
+        pal0[i] = r << 16 | g << 8 | b;
     }
     if (shown == CARDV_CON)
         dac_load(0);
 }
+
+/* D70: 16 bits when twice the pixels fit in the desktop's half (2 MB: 640 x 480 and 800 x 600) */
+static int fits16(const struct timing *t) { return (u32)t->w * t->h * 2 <= vsize / 2; }
 
 static int modes(struct ucardmode *m, int max)
 {
@@ -333,7 +354,7 @@ static int modes(struct ucardmode *m, int max)
         if (fits(&modes_t[i])) {
             m[n].w = modes_t[i].w;
             m[n].h = modes_t[i].h;
-            m[n].bits = UCMB_8;
+            m[n].bits = (u8)(UCMB_8 | (fits16(&modes_t[i]) ? UCMB_16 : 0));
             m[n].flags = UCMF_CON | (i == 1 ? UCMF_DESK | UCMF_CDEF : 0);
             m[n].pad = 0;
             n++;
@@ -344,30 +365,36 @@ static int modes(struct ucardmode *m, int max)
 static int desk_set(int w, int h, int bits, struct ucard *u)
 {
     const struct timing *t = w ? find(w, h) : &modes_t[1];
-    if (!t || !fits(t) || (bits && bits != 8))
+    if (!bits)
+        bits = 8;
+    if (!t || !fits(t) || (bits != 8 && bits != 16) || (bits == 16 && !fits16(t)))
         return -EINVAL;
     int was = shown == CARDV_DESK;
     pics[1].t = t;
     pics[1].off = vsize / 2;
-    pics[1].bpr = t->w;
+    pics[1].bpr = t->w * (u32)(bits / 8);
+    pics[1].bits = (u8)bits;
     u->base = (u32)V + vsize / 2;
-    u->bpr = t->w;
-    u->bits = 8;
-    u->format = 1;
+    u->bpr = pics[1].bpr;
+    u->bits = (u8)bits;
+    u->format = bits == 16 ? 4 : 1;     /* R5G6B5PC: the chip's order, the low byte first (QEMU's model the same) */
     u->dw = t->w;
     u->dh = t->h;
     if (was) {
         shown = -1;
         on_glass = 0;
         view(CARDV_DESK);
+        dac_load(1);                    /* (D70: from 16 bits back to 8, the desktop's palette again) */
     }
     return 0;
 }
 
 static void desk_pal(int first, int n, const u32 *rgb)
 {
-    for (int i = 0; i < n && first + i < 19; i++)
-        pals[1][first + i] = rgb[i] & 0xFFFFFF;
+    for (int i = 0; i < n && first + i < 256; i++)
+        pal1[first + i] = rgb[i] & 0xFFFFFF;
+    if (first + n > npal1)
+        npal1 = first + n > 256 ? 256 : first + n;
     if (shown == CARDV_DESK)
         dac_load(1);
 }
@@ -472,9 +499,8 @@ const struct cardops *card_entry(const struct cardenv *env)
     ops.name = name;
     ops.vram = vsize;
     ops.flags = 0;
-    for (int w = 0; w < 2; w++)
-        for (int i = 0; i < 19; i++)
-            pals[w][i] = i == 7 ? 0xBBBBBB : 0;
+    for (int i = 0; i < 19; i++)
+        pal0[i] = pal1[i] = i == 7 ? 0xBBBBBB : 0;
     env->log("card: %s, %u KB at 0x%x, registers at 0x%x\n", name, vsize >> 10, mem, reg);
     return &ops;
 }

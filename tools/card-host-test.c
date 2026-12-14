@@ -257,6 +257,9 @@ int main(void)
     u8 w[17];
     cl_crtc(&t640, 640, w);
     CHECK(!memcmp(w, want640, 17), "640 x 480's CRTC words (htotal 0x%02x, overflow 0x%02x, CR1A 0x%02x)", w[0], w[7], w[15]);
+    /* D70: at 16 bits only the pitch (CR13, bytes a row / 8) changes: the timing stays in pixels (cirrusfb's) */
+    cl_crtc(&t640, 1280, w);
+    CHECK(!memcmp(w, want640, 16) && w[16] == 0xA0, "640 x 480 x 16's CRTC words (CR13 0x%02x)", w[16]);
     static const long fr[3] = { 25175, 40000, 65000 };
     for (int i = 0; i < 3; i++) {
         int n, d, s;

@@ -277,7 +277,10 @@ each console's foreground; the shown console drawn again.
 - **Modes:** 640 x 480, 800 x 600 and 1024 x 768 at 60 Hz (VESA DMT), 8 bits, each picture in its half of the memory
   (1 MB each with 2 MB: all three; 512 KB each with 1 MB: 640 x 480 and 800 x 600).
   16 bits is not offered (the desktop's 16 pens look the same at 8; the GD542x's 16-bit clock doubling is a later
-  step).
+  step). **D70 stage 7 (docs/d70-zenith.md 23):** the desktop's picture also at 16 bits (R5G6B5PC: SR07 0x27 as
+  cirrusfb's Picasso, the hidden DAC 0xC1, the pitch doubled, the timing and clock as at 8 bits) where it fits its
+  half (2 MB: 640 x 480 and 800 x 600); the consoles stay 8 bits; the desktop's palette holds 256 colours (Zenith's
+  8-bit dither) and is not written at 16 bits.
 - **A mode** is the CRTC words from the timing (cirrusfb's arithmetic), the clock from `bestclock`, MISC with VCLK3
   and the timing's sync polarities, the pitch, the start address of its picture (the consoles' at 0, the desktop's at
   half the memory), written twice (cirrusfb's note: some boards take it only then). Switching pictures of the same mode
