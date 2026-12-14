@@ -572,9 +572,9 @@ static char *script;
 static u32 scriptlen;
 static void command(char *line)
 {
-    char *w[6], *p = line;
+    char *w[10], *p = line;
     int n = 0;
-    while (*p && n < 6) {
+    while (*p && n < 10) {
         while (*p == ' ') p++;
         if (!*p) break;
         w[n++] = p;
@@ -680,6 +680,41 @@ static void command(char *line)
             dpy_call(DPY_WM_MENUPICK, mw[i].id, 1, 2, 0);
         } else
             say("ztgallery: menus %s: %d\n", w[1], r);
+        settle();
+    }
+    else if (!strcmp(w[0], "run") && n >= 2) {     /* D70 stage 9: a program started (at most 8 arguments) */
+        char *av[10];
+        for (int k = 1; k <= 9; k++)
+            av[k - 1] = k < n ? w[k] : 0;
+        av[9] = 0;
+        int pid = sys_spawn(w[1], av, 0);
+        say("ztgallery: run %s: %d\n", w[1], pid);
+        settle();
+    } else if (!strcmp(w[0], "click") && n >= 3) {  /* a left click at x, y (n: twice, a double click) */
+        moveto(atoi(w[1]), atoi(w[2]));
+        settle();
+        for (int k = 0; k < (n >= 4 ? atoi(w[3]) : 1); k++) {
+            mouse_raw(0, 0, btn = 1);
+            settle();
+            mouse_raw(0, 0, btn = 0);
+            settle();
+        }
+        settle();
+    } else if (!strcmp(w[0], "drag") && n >= 5) {   /* the left button pressed at x1, y1, moved in steps to x2, y2 */
+        int x1 = atoi(w[1]), y1 = atoi(w[2]), x2 = atoi(w[3]), y2 = atoi(w[4]);
+        moveto(x1, y1);
+        settle();
+        mouse_raw(0, 0, btn = 1);       /* (moveto keeps the button held: btn) */
+        settle();
+        for (int k = 1; k <= 8; k++) {
+            moveto(x1 + (x2 - x1) * k / 8, y1 + (y2 - y1) * k / 8);
+            for (int t = 0; t < 10; t++)
+                zt_step(2);
+        }
+        settle();
+        for (int t = 0; t < 20; t++)
+            zt_step(2);
+        mouse_raw(0, 0, btn = 0);
         settle();
     }
     else if (!strcmp(w[0], "quit")) zt_quit();

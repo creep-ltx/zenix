@@ -297,7 +297,7 @@ grep -aq 'ztgallery: menu Controls 1 2' "$L"
 check "the panel showed the focused program's menus (DPY_MENU) and a pick reached it (EV_MENU: Edit, Paste)" $?
 grep -aq 'zenith: pick zenith 1 -1' "$L" && grep -aq 'zenith: run term' "$L"
 check "the right button held over a window opened the menus at the panel; let go on Terminal: term started" $?
-grep -aq 'zenith: launcher open, 4 programs' "$L" && grep -aq 'zenith: run files' "$L"
+grep -aq 'zenith: launcher open, 4 programs' "$L" && grep -aq 'zenith: run zenith-files' "$L"
 check "Amiga+R opened the launcher; \"files\" and Return started Files from its .app file" $?
 grep -aq 'zenith: pick zenith 5 -1' "$L" && grep -aq 'zenith: leaving' "$L"
 check "Log out ended the session" $?

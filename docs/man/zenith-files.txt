@@ -1,0 +1,104 @@
+ZENITH-FILES(1)		Zenix manual
+
+NAME
+    zenith-files - Zenith's file manager
+
+SYNOPSIS
+    zenith-files [-v] [-at X Y] [-size W H] [FOLDER]
+    zenith-files -o PATH...
+    zenith-files -K
+
+DESCRIPTION
+    A window on a folder (FOLDER, else your home), for Zenith (zenith(1);
+    the package zenith). At the top the path bar: back, forward and up,
+    the folder's parts (a click goes there; Home stands for your home
+    folder), the filter and a button that switches between icons and a
+    list. At the left, when the window is wide enough, the places: Home,
+    System (/), every mounted filesystem the kernel lists (asked when
+    the window opens: floppies, CDs, network and other disks by their
+    kind) and the trash. At the bottom the status line: how many items,
+    what is selected and its size, or what is being done, with a
+    progress bar.
+
+    The folder is shown as icons (the theme's icon for each kind of file,
+    a small picture of each PNG, the Amiga icon of a file with a
+    NAME.info beside it; the .info itself is not listed) or as a list
+    (name, size, date, kind). A big folder is read in steps: the first
+    entries show at once and the window answers while the rest come in;
+    only what is on view is drawn.
+
+    The mouse: a click selects an entry, with Shift held it adds or takes
+    one away; a double click opens it. Drag entries onto another window
+    of zenith-files (or onto a folder's icon, or a place at the left) to
+    copy them there; hold Shift when letting go to move them, Alt to make
+    links. Dropped on a terminal their paths are typed there; dropped on
+    the desktop they are opened.
+
+    Opening: a folder is shown; a program runs (in its folder); another
+    file opens with the program of /usr/share/zenith/apps whose types
+    line names its kind (text, picture, png-picture, sound, module,
+    archive, document, ...) or its extension; else a text file in
+    less(1) in a terminal, an IFF or GIF picture in show(1).
+
+    Typing letters filters the folder as you type (Esc clears it).
+    Delete moves to the trash (~/.local/share/Trash, as other desktops
+    keep it; a file on another filesystem to TOP/.Trash-UID there); in
+    the trash, Delete and Ctrl-D remove for good after asking, Ctrl-R
+    restores the selected items where they were. Copying, moving and
+    deleting run the system's commands (cp -r, mv, rm -r) and show their
+    progress; Esc stops them. Names already in the target are not
+    replaced without asking.
+
+    The window's menus are in the panel: File, Edit, View, Go and Trash.
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS ACTION a
+    line), ~/.config/zenith-files/keys, written with the built-in keys
+    when missing. The built-in keys: the arrows move, Shift-Up and
+    Shift-Down a page, Shift-Left and Shift-Right the first and last;
+    Return opens; Backspace or Ctrl-Up the folder above; Ctrl-Left and
+    Ctrl-Right back and forward; Space selects; Ctrl-A all; Ctrl-C copy,
+    Ctrl-X cut, Ctrl-V paste; Delete to the trash; Ctrl-D delete for good;
+    F2 rename; Ctrl-K a new folder; Ctrl-N a new window; Ctrl-F the
+    filter; Ctrl-L icons or list; F9 hidden files; F5 read again; Ctrl-O
+    home; Tab the places; Ctrl-R restore from the trash; F1 or Help the
+    keys; Esc cancels; Ctrl-W or Ctrl-Q closes.
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -at X Y  the window's frame wanted at X, Y
+    -size W H  the window's inside, W x H pixels
+    -o PATH...  open each path with its program and end (the session's
+            desktop drops come here)
+    -K      print the built-in keys (the keys file's format) and end
+
+EXIT STATUS
+    0 closed; 1 no display server, no window, or (-o) a path that could
+    not be opened; 2 a usage error.
+
+FILES
+    ~/.config/zenith-files/keys  the keys
+    ~/.cache/zenith/clipboard  what Ctrl-C or Ctrl-X took (every window
+            shares it; a cut is pasted once)
+    ~/.cache/zenith/thumbs/  the PNG pictures' thumbnails (named by the
+            file's path, size and time)
+    ~/.local/share/Trash/files, info  the trash (NAME.trashinfo: Path=,
+            DeletionDate=)
+    /usr/share/zenith/apps/NAME.app  programs: exec and types lines
+
+NOTES
+    Thumbnails are made for PNG pictures of at most 2 MB and 2048 x 2048,
+    by a helper (zenith-files -T) so the window never waits for one; other
+    pictures show their kind's icon. A folder shows at most 20,000 entries
+    (the status line says when there were more). At most 16 KB of paths
+    are dragged at once (copy and paste more). Amiga icons are shown with
+    Workbench's first eight colours. A folder changed by another program
+    is read again within two seconds. On a server without Zenith's
+    drawing (the chipset's desktop) it draws with the 16 pens. Emptying
+    the trash empties your home's; another filesystem's .Trash-UID stays.
+
+EXAMPLES
+    zenith-files /usr/share
+    zenith-files -o notes.txt picture.iff
+
+SEE ALSO
+    zenith(1), files(1), show(1), cp(1), mv(1), rm(1), displayd(8)

@@ -23,6 +23,33 @@ static void to_pty(const char *s, int n)
     memcpy(pend + npend, s, (u32)n);
     npend += n;
 }
+/* D70 stage 9: paths dropped on the window (Zenith's file manager): typed for the program, each quoted for the shell
+ * and a blank after it, as a user would type them */
+static void dropped(int handle)
+{
+    static char buf[DPY_DNDMAX + 1];
+    struct dpydnd q;
+    memset(&q, 0, sizeof q);
+    q.size = sizeof q;
+    q.data = (unsigned)buf;
+    q.len = DPY_DNDMAX;
+    int n = dpy_call(DPY_DND, DND_GET, (unsigned)handle, (unsigned)&q, 0);
+    if (n < 0 || strcmp(q.type, DND_PATHS))
+        return;
+    buf[n < DPY_DNDMAX ? n : DPY_DNDMAX] = 0;
+    for (char *l = buf, *nl; *l; l = nl + 1) {
+        if (!(nl = strchr(l, '\n')))
+            break;
+        *nl = 0;
+        to_pty("'", 1);
+        for (char *c = l; *c; c++)
+            if (*c == '\'')
+                to_pty("'\\''", 4);
+            else
+                to_pty(c, 1);
+        to_pty("' ", 2);
+    }
+}
 static void pend_flush(void)
 {
     if (!npend || m < 0)
@@ -331,6 +358,7 @@ int main(int argc, char **argv)
     struct dpywin d;
     memset(&d, 0, sizeof d);
     d.kind = WK_NORMAL;
+    d.flags = WF_DROP;                  /* (D70 stage 9: paths dropped on it are typed; a classic server ignores it) */
     d.x = (short)px;                    /* -1: the window manager's choice */
     d.y = (short)py;
     d.w = (unsigned short)(cols * 8);
@@ -424,6 +452,7 @@ int main(int argc, char **argv)
             } else if (e.type == EV_RESIZE) resize(e.w, e.h);
             else if (e.type == EV_CLOSE) gone = 1;
             else if (e.type == EV_MENU) menu(&e);
+            else if (e.type == EV_DROP && e.code == DROP_DROP) dropped(e.arg);
         }
         if (quit_menu_new == 1) {
             quit_menu_new = 0;

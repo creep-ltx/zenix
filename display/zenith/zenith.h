@@ -64,5 +64,6 @@ void launch_poll(void);                 /* after each pass: the list follows wha
 
 /* ---- the desktop (desk.c): the theme's wallpaper on a WK_DESKTOP window ---- */
 void desk_open(void);
+void desk_drop(int handle);             /* D70 stage 9: files dropped on the desktop: opened (zenith-files -o) */
 void desk_theme(void);                  /* the new theme's wallpaper (its picture made again) */
 void desk_draw(int x, int y, int w, int h);

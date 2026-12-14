@@ -344,7 +344,8 @@ static int wm_event(struct dpyev *e)
             menu_close();
             if ((e->code & 0x7F) == 2)
                 menu_hold(2);
-        }
+        } else if (e->type == EV_DROP && e->code == DROP_DROP)
+            desk_drop(e->arg);
         return 1;
     }
     if (panel_win(e->win)) {

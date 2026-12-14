@@ -147,9 +147,42 @@ void desk_draw(int x, int y, int w, int h)     /* the part x, y, w, h (an expose
 void desk_open(void)
 {
     desk_theme();
-    desk_id = dpy_window(WK_DESKTOP, "desktop", 0, 0, dpy_w, dpy_h, 0);
+    desk_id = dpy_window(WK_DESKTOP, "desktop", 0, 0, dpy_w, dpy_h, WF_DROP);
     if (desk_id < 0) {
         dprintf(2, "zenith: the desktop's window: %s\n", zstrerror(desk_id) ? zstrerror(desk_id) : "refused");
         desk_id = 0;
+    }
+}
+/* D70 stage 9: files dragged onto the desktop are opened, each with its program (zenith-files -o: one copy of the
+ * rule that says which program; there are no icons on the desktop to drop among yet) */
+void desk_drop(int handle)
+{
+    static char buf[DPY_DNDMAX + 1];
+    struct dpydnd q;
+    memset(&q, 0, sizeof q);
+    q.size = sizeof q;
+    q.data = (unsigned)buf;
+    q.len = DPY_DNDMAX;
+    int n = dpy_call(DPY_DND, DND_GET, (unsigned)handle, (unsigned)&q, 0);
+    if (n < 0 || strcmp(q.type, DND_PATHS))
+        return;
+    buf[n] = 0;
+    char *av[18];
+    int k = 0;
+    av[k++] = "/bin/zenith-files";
+    av[k++] = "-o";
+    for (char *l = buf, *nl; *l && k < 17; l = nl + 1) {
+        if (!(nl = strchr(l, '\n')))
+            break;
+        *nl = 0;
+        int il = (int)strlen(l);
+        if (l[0] == '/' && !(il > 5 && !strcmp(l + il - 5, ".info")))     /* (an Amiga icon goes with its file) */
+            av[k++] = l;
+    }
+    av[k] = 0;
+    if (k > 2) {
+        int pid = sys_spawn(av[0], av, 0);
+        if (verbose)
+            dprintf(1, "zenith: dropped %d on the desktop: opened (%d)\n", k - 2, pid);
     }
 }

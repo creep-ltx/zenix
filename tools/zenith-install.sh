@@ -41,6 +41,10 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
     # D70 stage 6: the session, its line for dlogin's list, the launcher's programs (when built)
     if [ -f "$b/zenith.zx" ]; then
         echo "rm /bin/zenith"; echo "write $b/zenith.zx /bin/zenith"; echo "sif /bin/zenith mode 0100755"
+        if [ -f "$b/zenith-files.zx" ]; then      # D70 stage 9: the file manager
+            echo "rm /bin/zenith-files"; echo "write $b/zenith-files.zx /bin/zenith-files"
+            echo "sif /bin/zenith-files mode 0100755"
+        fi
         echo "mkdir /etc/dlogin.d"; echo "sif /etc/dlogin.d mode 040755"
         echo "sif /etc/dlogin.d uid 0"; echo "sif /etc/dlogin.d gid 0"
         echo "rm /etc/dlogin.d/zenith"; echo "write display/zenith/zenith.dlogin /etc/dlogin.d/zenith"
