@@ -214,3 +214,11 @@ three themes, smooth fonts through the display server). Amelinium remains a comp
 run there), not the main browser. Remote rendering (a headless browser on the user's NAS, shown on the Amiga) becomes an
 optional mode later, built as a VNC-style viewer. Order unchanged: the browser comes after the other Zenith work
 (the partner called it low priority) unless the partner moves it.
+
+## 2026-12-14: Native Zenith apps first; ZINE and demos after (partner)
+
+The partner wants Zenix/Zenith as their daily driver, and wants the native apps before the work on demos and running
+AmigaOS programs everywhere under ZINE. Order: editor (stage 13), BBS kit (phone book, terminal, transfers, ANSI), the
+small tools (updates, system monitor, calculator, screenshots, archives, NFS/SFTP places in Files, help and fonts
+viewer), media player with internet radio, mail, IRC and FTP/SFTP, then the native browser. After them come AmigaOS
+programs in Zenith windows and the demo launcher, then the chipset (AGA) edition of Zenith, then the audit.
