@@ -1623,7 +1623,8 @@ static unsigned side_state(int p)       /* p: a pane's row; NP: the search box *
 {
     if (p == NP)
         return hstr(1u + (area == 0), query);
-    return (p == pane && !query[0]) + 2u * (p == hot_pane) + 4u * (area == 1);
+    return (p == pane && !query[0]) + 2u * (p == hot_pane) + 4u * (area == 1 && p == pane);   /* (only the chosen
+                                         * pane's row shows whether the list has the keys: D75's zsettings-test) */
 }
 static unsigned rh_k[NROW], sh_k[NP + 1], st_k;
 static int k_n = -1, k_top, k_pane, k_side, k_tot;
