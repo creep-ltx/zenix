@@ -680,3 +680,49 @@ goes (12+), the FS-UAE parts and screenshots (4).
    ~55 KB each is the kit, libdisplay and libz.
 5. **User mounts or a mount helper** for SFTP places (12.4), and an SFTP client (D21's approved `sftp`).
 6. **An italic and a serif font in the themes** (batch 1's 11.4 5): zenith-pdf's stand-in for Times is sans.
+
+### 13.6 Tests, sizes and speed
+
+- **The PC** (`tools/ztools-host-test.sh`, ASan and UBSan): zdefl at each level on empty, 1 byte, 1 MB of zeros,
+  random, text and mixed data inflated by Python's zlib; PNGs with rows repeated read back by PIL and their zlib check
+  verified; archives made by Python's tarfile/zipfile/gzip, 7z and LHa for UNIX (`ZT_LHA`) listed and extracted
+  byte for byte, links refused, the writers' zip/tar/tar.gz/gz read by Python, unzip and tar, copies across kinds,
+  hostile names (`..`, `/abs`, `dev:`) never written outside; PDFs made by pycairo, Ghostscript and by hand (xref
+  table, broken offsets, an incremental update, Flate, an inline image, /Encrypt refused) drawn and their text found,
+  pycairo's within 1.2 of 255 of pdftoppm's; **fuzzing**: 150 mutated copies of every test archive and every test PDF
+  (300 while developing) under the sanitizers: it found an undefined shift of a signed operator byte and inline-image
+  dicts with keys that are not names, both fixed.
+- **FS-UAE** (`tools/ztools-test.sh` parts `archive`, `connect`, `pdf`; the A1200 with 8 MB, a pretend 800 x 600
+  card): a zip listed, a folder entered, everything extracted (the child's progress read), a file added and the zip
+  read again (and by Python afterwards: old members as they were), a tar.gz listed; two places added, a mount run
+  and its failure shown (no NAS in the test), a place forgotten and the places file checked; the written PDF opened,
+  find going to page 2, zoom, pycairo's embedded TrueType page read (1,237 glyphs). `tools/png68k-test.sh`: zdefl's
+  PNGs on the 68020 read back by PIL pixel for pixel.
+
+| Program | File (68k) | Its own code | Start, window shown (FS-UAE, an emulator's figure) |
+|---|---|---|---|
+| zenith-shot | 89,248 | + zdefl 11 KB (tdefl's 9 KB gone) | as batch 1 |
+| zenith-archive | 141 KB | archive 23 KB, arcz 12 KB, zdefl 11 KB, readers 27 KB, chooser | 2.5-2.8 s (a zip listed in 30 ms, a tar.gz in 176 ms) |
+| zenith-connect | 71 KB | 9 KB + places 2 KB | 2.2 s |
+| zenith-pdf | 130 KB | pdf 12, pdfobj 13, pdfdraw 23, pdfrast 3.5, ttf 10 KB, chooser | 8.9 s with the first page drawn (page read 0.4 s, drawn 5.8 s); a page of 1,237 TrueType glyphs: read 4.1 s, drawn 8.0 s |
+
+**The screenshot's PNG, 800 x 600, zenith-shot -s (FS-UAE's A1200 68EC020 14 MHz, 8 MB: an emulator's figures):**
+Undercity 22.5 s in all, 20.1 s of it the PNG (batch 1: 232 s and 224 s), 133 KB; Daylight 14.4 s, 10.8 s the PNG
+before the row filter was fused into the compressor (batch 1: 41 s and 31 s). Not yet "a few seconds" for a noisy
+screen: the 68020's per-byte work (filter, check sum, the match loop) is now the cost; the next step is assembler
+for the fused filter and the literal path (13.7). On the 4 MB emulated machine `png68k-test` is slower (its 1.44 MB
+screen partly in chip RAM).
+
+**A page of PDF is slow to draw on a 68020** (5-8 s for a page of text at 110 %): every 32 rows are made from the
+display list, blended and sent; tiles kept in the server, or a coarser first pass, would make scrolling quicker
+(13.7). The display list itself is quick (0.3-4 s).
+
+### 13.7 What is left
+
+- The PNG on a 68020: assembler for the fused filter + Adler and for the literal path; a "repeat" for rows equal to
+  one further up (a tiled wallpaper repeats every tile).
+- zenith-pdf: the 13.4 list; faster scrolling (tiles); text selection and copy; a dark page for Undercity (the page
+  is white in every theme, as a document is).
+- zenith-archive: LhA writing, multiple-file selection in the chooser, Files' actions list (13.5).
+- SFTP places (12.4), user mounts.
+- **Not run on a real Amiga.**
