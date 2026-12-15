@@ -164,7 +164,7 @@ static void start(int kind, int i)
 static void job_end(void)
 {
     int i = job_place, k = job_kind;
-    if (kr_pending[0] && !kr_refused) {    /* sudo took the password: remembered as asked */
+    if (kr_pending[0] && !kr_refused && job.status == 0) {    /* sudo took it and did the work: remembered as asked */
         int r = zkr_put("sudo", kr_user(), kr_host(), kr_pending);
         zx_say_verbose("keyring: sudo's password %s", r < 0 ? zkr_why(r) : "saved");
     }

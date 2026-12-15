@@ -102,7 +102,7 @@ int main(int argc, char **argv)
         if (zkr_state(-1) != KRS_STALE) { dprintf(2, ME ": reset: only a keyring made with an older password needs it\n"); return 1; }
         int r = zkr_repair(KRR_NEW, "");
         if (r < 0) return fail("reset", r);
-        dprintf(1, "keyring: a new, empty keyring (the old one is kept as ~/.local/share/keyring/store.old)\n");
+        dprintf(1, "keyring: a new, empty keyring (the old one is kept beside it as store.old.N)\n");
         return 0;
     }
     zusage(USAGE);

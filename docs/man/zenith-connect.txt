@@ -21,7 +21,8 @@ DESCRIPTION
     the user's open keyring for the entry sudo / USER / the machine's
     name ($HOSTNAME) and answers with it, so no question shows. Without
     one, the bar asks; its tick box "Remember the password" (a click, or
-    Ctrl+K) saves the password there once sudo has taken it. A saved
+    Ctrl+K) saves the password there once sudo has taken it and the
+    mount (or umount) succeeded. A saved
     password sudo refuses is not tried again: the question says "The
     saved password was refused". Otherwise no password is kept.
     Open (Ctrl+O) shows it in zenith-files. Remove (Del) forgets a place

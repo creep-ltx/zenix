@@ -5,7 +5,8 @@
 #  - root sets user's password; user logs in (login: the keyring unlocked, a new one); `keyring` says open
 #  - as user, sudo starts ztgallery (a pretend card, 800 x 600): Zenith's session with user's programs allowed;
 #    zenith-connect adds a place and connects: sudo's question comes with the tick box, ticked (Ctrl+K), the password
-#    typed: saved in the keyring; a second zenith-connect -c is answered from the keyring with no question;
+#    typed: saved in the keyring once the mount succeeded (/bin/mount is a stand-in that succeeds: no NAS); a second
+#    zenith-connect -c is answered from the keyring with no question;
 #    zenith-settings' Passwords page lists the entry (service, user, host; no password) and removes it
 #  - guest cannot read user's keyring (its own is locked; user's store is 0600 and not guest's)
 #  - passwd changes user's password: the keyring follows; logout locks it (keyringd's state from root); a new login
@@ -28,10 +29,13 @@ e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 96M >"$OUT/r
 D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
 python3 tools/keyring-check.py script > "$D/s.txt" || exit 1
+# a stand-in mount that succeeds (there is no NAS): zenith-connect saves only after sudo's command succeeded
+printf '#!/bin/sh\necho "mount (the test'"'"'s stand-in): $*"\nexit 0\n' > "$D/mount"
 {
     echo "mkdir /root/zk"
     echo "write $D/s.txt /root/zk/s.txt"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
+    echo "rm /bin/mount"; echo "write $D/mount /bin/mount"; echo "sif /bin/mount mode 0100755"
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 python3 tools/keyring-check.py serial > "$OUT/kr-script.txt" || exit 1

@@ -59,9 +59,8 @@ def script():
     s += dump("tick")
     s += typ(P1 + "\n") + ["sleep 14000"]
     s += ctrl("q") + ["sleep 1000"]
-    # the second: answered from the keyring (the window stays: the mount fails without a NAS)
-    s += ["run /bin/sudo -u user /bin/zenith-connect -v -c music", "sleep 16000"]
-    s += ctrl("q") + ["sleep 1000"]
+    # the second: answered from the keyring (/bin/mount is the test's stand-in that succeeds: there is no NAS)
+    s += ["run /bin/sudo -u user /bin/zenith-connect -v -c music", "sleep 16000"]     # (it ends when connected)
     # Settings, Passwords: the entry listed, then removed (Return: into the rows, Return: Remove)
     s += ["run /bin/sudo -u user /bin/zenith-settings -v passwords", "sleep 5000"]
     s += dump("list")
@@ -142,12 +141,14 @@ def checks(out, serial_path):
     check("zenith-connect: keyring: no saved password" in log, "connect: the keyring asked first, nothing saved")
     asks = log.count("needs your password (sudo)")
     check("zenith-connect: remember on" in log, "connect: the question's tick box ticked (Ctrl+K)")
-    check("zenith-connect: keyring: sudo's password saved" in log, "connect: the password sudo took saved")
+    check("zenith-connect: keyring: sudo's password saved" in log and "Connected: music" in log,
+          "connect: the password saved once sudo's mount succeeded")
     check("zenith-connect: sudo's password answered from the keyring" in log and asks == 1,
           "connect: the second connect answered from the keyring, no question (%d questions)" % asks)
-    check("zenith-settings: keyring open, 1 saved: sudo/user/zenix" in log,
-          "Settings, Passwords: the entry listed as service, user, host")
-    check("zenith-settings: Removed: sudo user@zenix" in log, "Settings: the entry removed")
+    check("zenith-settings: keyring open, 1 saved" in log, "Settings, Passwords: the entry listed (the screenshot shows it)")
+    check("zenith-settings: Removed the saved password" in log and "zenith-settings: keyring open, 0 saved" in log,
+          "Settings: the entry removed")
+    check("sudo/user" not in log and "user@zenix" not in log, "Settings' and connect's output name no service or user")
     check("kl-0-x" in after(log, 2), "keyring list: nothing left after the removal")
     check("keyring: list: the keyring is locked" in after(log, 3), "guest: its own keyring is locked")
     a4 = after(log, 4)

@@ -164,8 +164,18 @@ int main(int argc, char **argv)
     {
         uint8_t h2[KR_HDR];
         memcpy(h2, hdr, KR_HDR);
-        h2[8] = 0x10;                   /* 1 MiB * 4096: past KR_KIB_MAX */
+        h2[8] = 0x10;                   /* 256 GiB: past KR_KIB_MAX */
         check(kr_kdf(kek, h2, "x", 1, work, sizeof work) == -22, "a header asking for too much memory refused");
+        memcpy(h2, hdr, KR_HDR);
+        h2[8] = 0; h2[9] = 0; h2[10] = (uint8_t)((4 * KR_KIB + 1) >> 8); h2[11] = (uint8_t)(4 * KR_KIB + 1);
+        check(!kr_hdr_ok(h2, KR_HDR), "a header asking 4x today's memory + 1 KiB refused");
+        h2[10] = (uint8_t)((4 * KR_KIB) >> 8); h2[11] = (uint8_t)(4 * KR_KIB);
+        check(kr_hdr_ok(h2, KR_HDR), "4x today's memory accepted");
+        memcpy(h2, hdr, KR_HDR);
+        h2[15] = 4 * KR_PASSES + 1;
+        check(!kr_hdr_ok(h2, KR_HDR), "more than 4x today's passes refused");
+        h2[15] = 4 * KR_PASSES;
+        check(kr_hdr_ok(h2, KR_HDR), "4x today's passes accepted");
         memcpy(h2, hdr, KR_HDR);
         h2[15] = 0;
         check(!kr_hdr_ok(h2, KR_HDR), "zero passes refused");

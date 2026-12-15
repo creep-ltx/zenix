@@ -15,7 +15,7 @@ follows in section 9. The partner's approval: docs/decisions.md 2026-12-15 "A ke
   each. The text console has the same in `keyring(1)`.
 - Changing the password with `passwd` re-locks the keyring with the new one. If it was changed some other way (root,
   another machine's copy of the home), the keyring says so at the next login and offers to open it with the old
-  password or to start a new one; it never throws the old one away silently (a reset keeps it as `store.old`).
+  password or to start a new one; it never throws the old one away silently (a reset keeps it as `store.old.N`, never over an older one).
 
 ## 2. The parts (and why each is where it is)
 
@@ -63,7 +63,14 @@ follows in section 9. The partner's approval: docs/decisions.md 2026-12-15 "A ke
 - **Two keys:** the password's key (Argon2i) only unwraps the store key, so a password change rewraps 48 bytes and
   the body is not touched; the store key never leaves keyringd.
 - **Argon2i's parameters:** chosen by measuring (9): 24 KiB, 3 passes, about 2 s on FS-UAE's 68020. The memory is
-  keyringd's, taken for the unlock and freed (wiped) after.
+  keyringd's, taken for the unlock and freed (wiped) after. A file may name at most four times today's memory and
+  passes (`KR_KIB_MAX`, `KR_PASSES_MAX`): a hostile header cannot make keyringd take more.
+- **Reading and writing (the client):** only "no such file" from lstat means "no store yet"; any other failure, a
+  short read, a store that is not the user's own regular file (lstat; the opened file must have lstat's device and
+  inode, so a link swapped in between is refused) is an error and nothing is changed. A change holds the lock
+  `store.lock` (made with O_EXCL; one older than 60 s is a dead writer's and is taken over) from its read to its
+  rename, and writes through `store.new.PID`, its own; two programs saving at once take turns instead of one
+  undoing the other.
 - **Random bytes:** zc_rng (D21 5) seeded from `/dev/random` without waiting. A fresh machine's pool fills only with
   typing (random(4)), and a login must never wait for it: until it is seeded a new keyring keeps the password's key
   and its salt (from `/dev/urandom`: a salt need only be new) and makes the store key at the first save; a save, a
@@ -88,8 +95,12 @@ bytes of the store. keyringd checks each buffer is the caller's (`SYS_peer`
 | 8 `KR_CHANGE` | in: u8 length, old password, u8 length, new password, the file; out: the new file | its length, -EACCES |
 | 9 `KR_REPAIR` | in: u8 mode (0 open with the old password, 1 a new keyring), u8 length, old password, the file; out: the new file | its length, -EACCES |
 
-- Requests 4-7 need the caller's keyring open (-EACCES otherwise) and a file whose first 104 bytes are the ones it was
-  opened with (-ESTALE: another copy was written meanwhile).
+- Requests 4-8 need the caller's keyring open (-EACCES otherwise) and a file whose first 104 bytes are the ones it was
+  opened with (-ESTALE: another copy was written meanwhile). No file is taken only while the keyring is new (no store
+  written yet); a store that went away is -ESTALE, never silently a new empty one. `KR_CHANGE` with no file rewraps
+  the new keyring's own header.
+- **Root's unlock never touches an open keyring** of another user (-EBUSY): only the user's own unlock may replace
+  theirs or make it stale.
 - **Sessions:** an unlock names the session's process: the text login's shell, or dlogin itself for a graphical
   session. Each open keyring keeps up to 4 such pids; keyringd looks every 2 s whether they still run (`SYS_procinfo`;
   pids are never reused, proc.c) and wipes the key when none does. dlogin and a login run by hand also lock at once
@@ -97,7 +108,7 @@ bytes of the store. keyringd checks each buffer is the caller's (`SYS_peer`
 - **Stale:** when the login password does not open the store, keyringd keeps the password's new key (Argon2i over a
   fresh salt), never the password, and says *stale*. `KR_REPAIR` 0 then opens the store with the old password and
   wraps its key with that new key (the next login opens it); `KR_REPAIR` 1 makes a new empty store under it (the
-  client renames the old file to `store.old` first). So neither step asks for the login password again.
+  client renames the old file to the first free `store.old.N` first, and puts it back if the request fails). So neither step asks for the login password again.
 - **passwd** (set-user-id root) gives up root before it touches the keyring, then `KR_CHANGE` with the old and new
   password; root changing someone else's password leaves that keyring stale (said by passwd).
 - No password at login (an empty one, `-f`, autologin): nothing is unlocked; the keyring stays locked and the
@@ -113,7 +124,7 @@ bytes of the store. keyringd checks each buffer is the caller's (`SYS_peer`
 - **zenith-connect:** when sudo asks, it first asks the keyring for `sudo` / the user / the machine's name; a saved
   password is answered without a question (a refused one is not tried again: the question comes with "The saved
   password was refused"). The question's bar gets a tick box **Remember the password** (off by default); ticked, a
-  password sudo accepted is saved. (NFS places have no password of their own: the one asked is the user's own for
+  password is saved once sudo took it and the mount succeeded (sudo exited 0). (NFS places have no password of their own: the one asked is the user's own for
   sudo's mount. SFTP places will save theirs as `sftp` / user / host.)
 - **zenith-settings, Passwords:** the state in a line (open, locked, stale with its two buttons), the entries as rows
   "service - user@host" with Remove; nothing shown can be a password.
@@ -164,13 +175,18 @@ As sections 1-8, with these findings:
   weaker than a PC keyring's (Argon2's guidance is 64 MiB and up); said plainly: it is the same order as the login
   password's own hash in the world-readable /etc/passwd (1,000 SHA-256 rounds, passwd(1)), so the keyring does not
   make guessing the password easier than it already is. The unlock runs while the shell (or the desktop) starts.
-- **Sizes** (this branch's build, bytes): `/sbin/keyringd` 37,728 on disk (36,104 code and data, 2,072 bss, an 8 KB
+- **Sizes** (this branch's build, bytes): `/sbin/keyringd` 38,596 on disk (about 37 KB code and data, 2 KB bss, an 8 KB
   stack), resident only while a keyring is open, plus during a request at most 24 KiB of Argon2i and three buffers
   of up to 17 KB (the store, its body, the answer), freed and wiped after. Monocypher is linked into keyringd with
   `BLAKE2_NO_UNROLLING` (BLAKE2b's 43 KB of unrolled -O2 code become 3 KB; Argon2i uses it only at its start and end).
-  `/bin/keyring` 15,864. The client grows its programs: login 15,372 -> 17,280, passwd 14,328 -> 19,100, dlogin
-  30,552 -> 32,744, zenith-connect 26,924 -> 31,872 (the tick box included), zenith-settings 60,484 -> 66,812 (the
-  page included). The RAM floppy keeps 51 of 637 blocks free with this build.
+  `/bin/keyring` 16,660. The client grows its programs: login 15,372 -> 17,568, passwd 14,328 -> 19,916, dlogin
+  30,552 -> 33,076, zenith-connect 26,924 -> 32,900 (the tick box included), zenith-settings 60,484 -> 67,940 (the
+  page included). The RAM floppy keeps 49 of 637 blocks free with this build.
 - **Not done:** dlogin's unlock is in no emulator test yet (its code is login's call, with its own pid and an
   explicit lock when the session ends). Mail, calendar sync, SFTP and IRC do not use the
   keyring yet. The Settings page's old-password field is masked with `*`, one a byte.
+- **The first review's fixes (2026-12-15):** the read rules and the change lock above; reset's `store.old.N` (never
+  over one; a rename that fails stops the reset); the parameter caps; `KR_CHANGE` only from an open keyring, and for
+  a new keyring with no store; root's unlock leaves another user's open keyring alone; zenith-connect saves only once
+  sudo's command succeeded; a login run by hand locks its keyring when its shell ends; Settings wipes the old-password
+  field when the page is left and its `-v` output names no service, user or host.

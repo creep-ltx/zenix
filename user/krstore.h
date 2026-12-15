@@ -25,8 +25,8 @@
 
 /* the parameters a header names; refused outside these (a damaged or hostile file must not take all memory) */
 #define KR_KIB_MIN 8
-#define KR_KIB_MAX 1024
-#define KR_PASSES_MAX 16
+#define KR_KIB_MAX (4 * KR_KIB)         /* a file may ask four times today's cost, no more (a hostile header) */
+#define KR_PASSES_MAX (4 * KR_PASSES)
 
 /* Argon2i of the password with the header's salt and parameters into kek; work: kib KiB (the caller's). 0, or -22
    for parameters out of range (nothing computed) */

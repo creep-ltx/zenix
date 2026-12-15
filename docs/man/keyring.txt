@@ -30,7 +30,7 @@ DESCRIPTION
                      keyring with it and locks it with your login
                      password from now on
     reset            the same case: a new, empty keyring instead; the
-                     old file is kept as store.old
+                     old file is kept as store.old.N (the first free N)
 
 OPTIONS
     -u USER   the state of USER's keyring (root; nothing else)
@@ -41,7 +41,8 @@ EXIT STATUS
 
 FILES
     ~/.local/share/keyring/store       the store (mode 600)
-    ~/.local/share/keyring/store.old   kept by reset
+    ~/.local/share/keyring/store.old.N kept by reset (never replaced)
+    ~/.local/share/keyring/store.lock  held while a program changes the store
 
 NOTES
     The keyring opens only at a login that asks your password: an

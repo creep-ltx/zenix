@@ -235,7 +235,7 @@ static char fdate[16], ftime[8], fsntp[64], fhost[32], fadd[96];
 #define NKR 64
 static struct { char svc[32], user[64], host[64]; } kr[NKR];
 static int nkr;
-static char fkrold[128];
+static char fkrold[256];               /* (a password up to 255 bytes, as login's limit allows) */
 static void kr_wipe_field(void) { volatile char *v = fkrold; for (u32 i = 0; i < sizeof fkrold; i++) v[i] = 0; }
 static void kr_read(void)
 {
@@ -772,11 +772,8 @@ static void build_pane(int p)
         }
         if (!nkr)
             add(RK_TEXT, 0, "", "Nothing saved yet: tick \"Remember the password\" when asked.");
-        if (verbose) {
-            dprintf(1, "zenith-settings: keyring %s, %d saved:", st == KRS_OPEN ? "open" : "?", nkr);
-            for (int i = 0; i < nkr; i++) dprintf(1, " %s/%s/%s", kr[i].svc, kr[i].user, kr[i].host);
-            dprintf(1, "\n");
-        }
+        if (verbose)                    /* (the count only: no service, user or host on the output) */
+            dprintf(1, "zenith-settings: keyring open, %d saved\n", nkr);
         break;
     }
     case P_STARTUP:
@@ -1237,14 +1234,13 @@ static void button(int id, int idx)
     case I_KRDEL:                       /* D75: an entry removed from the keyring */
         if (idx < nkr) {
             int r = zkr_del(kr[idx].svc, kr[idx].user, kr[idx].host);
-            if (r < 0) say("%s: %s", kr[idx].svc, zkr_why(r));
-            else say("Removed: %s %s%s%s", kr[idx].svc, kr[idx].user, kr[idx].user[0] ? "@" : "", kr[idx].host);
+            say(r < 0 ? "The keyring: %s" : "Removed the saved password", zkr_why(r));   /* (no names on -v's output) */
             rebuild();
         }
         break;
     case I_KRNEW: {
         int r = zkr_repair(KRR_NEW, "");
-        say(r == 0 ? "A new, empty keyring (the old one is kept as store.old)" : "The keyring: %s", zkr_why(r));
+        say(r == 0 ? "A new, empty keyring (the old one is kept as store.old.N)" : "The keyring: %s", zkr_why(r));
         rebuild();
         break;
     }
@@ -1781,6 +1777,7 @@ static void pane_set(int p)
     if (p < 0 || p >= NP)
         return;
     if (ebuf) ebuf = 0;
+    if (p != P_PASSWORDS) kr_wipe_field();   /* (D75: the old password never outlives its page) */
     pane = p;
     query[0] = 0;
     top = 0;
@@ -2181,6 +2178,7 @@ int main(int argc, char **argv)
     }
     if (revert_at)
         mode_keep(0);
+    kr_wipe_field();
     zt_end();
     return 0;
 }

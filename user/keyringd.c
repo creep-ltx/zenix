@@ -9,6 +9,7 @@
 #include "krproto.h"
 #include "krstore.h"
 #include "../crypto/zc/zc.h"
+#include "../crypto/monocypher/monocypher.h"
 typedef unsigned char u8;
 
 #define NRING 8                         /* users with an open (or stale) keyring at once */
@@ -188,7 +189,7 @@ static u8 *body;                        /* KR_BODYMAX, taken for a request and w
 /* the store's body for an open keyring: f (len) must be its file (or none) -> the body's length, or -errno */
 static int open_body(struct ring *r, const u8 *f, u32 len)
 {
-    if (!len) return 0;                 /* no file (yet, or removed): an empty list under the keyring's header */
+    if (!len) return r->fresh ? 0 : -ESTALE;     /* no file yet: an empty list; a store that went: not guessed */
     if (len < KR_HDR || memcmp(f, r->hdr, KR_HDR)) return -ESTALE;
     int n = kr_open(body, r->key, f, len);
     return n < 0 ? -EIO : n;
@@ -216,11 +217,18 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
             say("keyringd: uid %d: session %d added\n", uid, pid);
             return 0;
         }
+        if (r && r->state == KRS_OPEN && uid != me) {
+            say("keyringd: uid %d: open with another store: root's unlock leaves it\n", uid);
+            return -EBUSY;              /* only the user may replace (or make stale) their own open keyring */
+        }
         if (!r) {
             for (int i = 0; i < NRING && !r; i++) if (!R[i].used) r = &R[i];
             if (!r) { say("keyringd: %d keyrings open: uid %d refused\n", NRING, uid); return -ENFILE; }
         }
+        int keep[NSESS];                /* (the sessions it had stay its sessions) */
+        memcpy(keep, r->used ? r->pid : (int[NSESS]){ 0 }, sizeof keep);
         zc_wipe(r, sizeof *r);
+        memcpy(r->pid, keep, sizeof keep);
         r->used = 1;
         r->uid = uid;
         u32 t0 = sys_hrtime();
@@ -326,24 +334,53 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
         if (n < 0) return n == -7 ? -E2BIG : n == -2 ? -ENOENT : -EINVAL;
         if ((n = seal(out, room, r->hdr, r->key, body, (u32)n)) > 0) r->fresh = 0;
         return n;
-    case KR_CHANGE: {               /* the old password opens the file; its key wrapped for the new one */
+    case KR_CHANGE: {               /* the old password opens the store; its key wrapped for the new one */
+        if (!(r = ring_of(me)) || r->state != KRS_OPEN) return -EACCES;     /* only from an open keyring */
         if (!take_pw(q, &pw, &pl) || !take_pw(q, &pw2, &pl2) || !pl2 || !take_file(q, &f, &fl)) return -EINVAL;
+        u8 salt[16], h[KR_HDR];
+        if (!fl) {                  /* no store yet: the open keyring's own header (or kept key) rewrapped */
+            if (!r->fresh) return -ESTALE;
+            if (r->nokey) {
+                memcpy(h, KR_MAGIC, 4);             /* the header kdf_new made for its salt */
+                h[4] = 1; h[5] = 1; h[6] = h[7] = 0;
+                h[8] = 0; h[9] = 0; h[10] = KR_KIB >> 8; h[11] = KR_KIB & 255;
+                h[12] = 0; h[13] = 0; h[14] = 0; h[15] = KR_PASSES;
+                memcpy(h + 16, r->salt, 16);
+                if ((res = kdf(kek, h, pw, pl)) < 0) return res;
+                res = crypto_verify32(kek, r->kek);
+                zc_wipe(kek, 32);
+                if (res) return -EACCES;
+                if ((res = kdf_new(kek, salt, h, pw2, pl2)) < 0) return res;
+                memcpy(r->kek, kek, 32);
+                memcpy(r->salt, salt, 16);
+            } else {
+                if (!ready()) return -EAGAIN;
+                if ((res = kdf(kek, r->hdr, pw, pl)) < 0) return res;
+                res = kr_unwrap(key, r->hdr, kek);
+                zc_wipe(kek, 32);
+                if (res < 0 || crypto_verify32(key, r->key)) { zc_wipe(key, 32); return -EACCES; }
+                zc_wipe(key, 32);
+                if ((res = kdf_new(kek, salt, h, pw2, pl2)) < 0) return res;
+                hdr_make(r->hdr, kek, r->key, salt);
+            }
+            zc_wipe(kek, 32);
+            zc_wipe(salt, 16);
+            say("keyringd: uid %d: password changed (no store yet)\n", me);
+            return 0;
+        }
         if (fl < KR_MINFILE) return -EINVAL;
+        if (memcmp(f, r->hdr, KR_HDR)) return -ESTALE;
         if (!ready()) return -EAGAIN;
         if ((res = kdf(kek, f, pw, pl)) < 0) return res;
         res = kr_unwrap(key, f, kek);
         zc_wipe(kek, 32);
         if (res < 0) return -EACCES;
         if ((n = kr_open(body, key, f, fl)) < 0) { zc_wipe(key, 32); return -EIO; }
-        u8 salt[16], h[KR_HDR];
         if ((res = kdf_new(kek, salt, h, pw2, pl2)) < 0) { zc_wipe(key, 32); return res; }
         hdr_make(h, kek, key, salt);
         zc_wipe(kek, 32);
         res = seal(out, room, h, key, body, (u32)n);
-        if (res > 0 && (r = ring_of(me))) {     /* an open (or stale) keyring of this file follows it */
-            if (r->state == KRS_OPEN && !memcmp(r->hdr, f, KR_HDR)) memcpy(r->hdr, h, KR_HDR);
-            else if (r->state == KRS_STALE) { memcpy(r->hdr, h, KR_HDR); memcpy(r->key, key, 32); r->state = KRS_OPEN; zc_wipe(r->kek, 32); }
-        }
+        if (res > 0) memcpy(r->hdr, h, KR_HDR);  /* the open keyring follows its store */
         zc_wipe(key, 32);
         say("keyringd: uid %d: password changed\n", me);
         return res;

@@ -39,6 +39,7 @@ static void read_hostname(void)
 /* the keyring (DESIGN D75, docs/d75-keyring.md 5): unlocked with the password just typed, as the user, for the
  * session of the shell; the password wiped after */
 static char pass[100];
+static int kr_open;                     /* the keyring was unlocked (or found stale) for this session */
 static void wipe_pass(void)
 {
     volatile char *v = pass;
@@ -49,6 +50,7 @@ static void keyring_unlock(const struct pw *p, int pid)
     if (!pass[0]) return;
     int r = zkr_unlock(p->home, (int)p->uid, pass, pid);
     wipe_pass();
+    kr_open = r == 0 || r == 1 || r == -EACCES;
     if (r == -EACCES)
         pw_fputs("login: your keyring is locked with an older password (changed elsewhere): keyring unlock opens it\n", 1);
 }
@@ -88,6 +90,8 @@ static int session(const struct pw *p)
     if (handover)                       /* init's login: the shell becomes init's child, login ends (DESIGN D18) */
         sys_exit_handing(ST_HANDED | pid, pid);
     sys_wait(pid);                      /* the shell makes its own group the terminal's foreground (DESIGN D16) */
+    if (kr_open)
+        zkr_lock((int)p->uid, pid);     /* run by hand: its session's keyring locked at once (D75) */
     return 0;
 }
 
