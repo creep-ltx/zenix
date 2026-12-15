@@ -129,10 +129,10 @@ def serial():
 def after(log, n):
     """the output of mark n: from the marker line before it to its own (the shell redraws the typed line as it goes,
     so the command's echo is not a reliable start)"""
-    m = re.search(r"^k%d-42-x$" % n, log, re.M)
+    m = re.search(r"^k%d-42-x" % n, log, re.M)     # (the next command's first letter may follow on the line)
     if not m:
         return ""
-    prev = [p.end() for p in re.finditer(r"^k\d+-42-x$", log[:m.start()], re.M)]
+    prev = [p.end() for p in re.finditer(r"^k\d+-42-x", log[:m.start()], re.M)]
     return log[prev[-1] if prev else 0:m.start()]
 
 
