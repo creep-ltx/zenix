@@ -269,3 +269,8 @@ numbers, the day's events). A calendar program with events and reminders follows
 CalDAV (iCloud, Nextcloud, Fastmail and others), Google Calendar, Microsoft 365/Outlook, and read-only .ics
 subscriptions. Order: the date setting and the pop-up with the next small tools; the calendar program and its sync with
 the network programs (they need HTTPS and sign-in through the provider's page).
+
+## 2026-12-15: Three open questions answered (partner)
+
+Discord and Spotify clients: maybe later, not scheduled. Settings apply live, with Undo (no Test/Use/Save/Cancel).
+Window frames and gadgets staying small at scale 1.5: accepted as they are.
