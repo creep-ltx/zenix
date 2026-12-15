@@ -78,6 +78,10 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
                 echo "rm /bin/zenith-$t"; echo "write $b/zenith-$t.zx /bin/zenith-$t"; echo "sif /bin/zenith-$t mode 0100755"
             fi
         done
+        if [ -f "$b/calday.zx" ]; then          # D73: the calendar pop-up's .ics reader
+            echo "mkdir /lib/zenith"; echo "sif /lib/zenith mode 040755"
+            echo "rm /lib/zenith/calday"; echo "write $b/calday.zx /lib/zenith/calday"; echo "sif /lib/zenith/calday mode 0100755"
+        fi
         echo "mkdir /etc/dlogin.d"; echo "sif /etc/dlogin.d mode 040755"
         echo "sif /etc/dlogin.d uid 0"; echo "sif /etc/dlogin.d gid 0"
         echo "rm /etc/dlogin.d/zenith"; echo "write display/zenith/zenith.dlogin /etc/dlogin.d/zenith"

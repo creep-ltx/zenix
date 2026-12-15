@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* The clock's calendar pop-up (DESIGN D73, docs/d73-zenith-clock.md 6): a WK_OVERLAY window of the session under the
  * clock: the month's grid with week numbers, today, the chosen day and its events from ~/.local/share/calendar's .ics
- * files (ics.c), read when it opens and freed when it closes. Drawn by the session with the theme's parts as the
+ * files, read by /lib/zenith/calday (calday.c, ics.c) started when it opens and ended when it closes (10.3: the
+ * reader is never in the always-resident session). Drawn by the session with the theme's parts as the
  * panel's menus are; a change draws only the cells, buttons and lines it touched. Keys: ~/.config/zenith-clock/keys. */
 #include "zenith.h"
-#include "ics.h"
 #include "../keys.h"
 
 /* ---- the keys (the one keys format; `zenith -K` prints them) ---- */
@@ -29,8 +29,8 @@ const char cal_keys_def[] =
     "?          keys\n"
     "<Help>     keys\n"
     "<F1>       keys\n";
-static struct kbind kb[48];
-static struct keyset K = { knames, K_N, kb, 0, 48, "" };
+static struct kbind kb[24];
+static struct keyset K = { knames, K_N, kb, 0, 24, "" };
 static int kloaded, kprefix;
 
 /* ---- the state while it is open ---- */
@@ -40,9 +40,15 @@ static int back_focus;                  /* the window focused before it */
 static long today, sel, grid0;          /* local days: today, the chosen one, the grid's first */
 static int vy, vm;                      /* the month shown */
 static unsigned char marks[42];
-static struct ics_store st;
-static int st_state;                    /* 0 not read, 1 to read after the first drawing, 2 read */
-static int st_files, st_bad, st_big;
+static int st_state;                    /* 0 none, 1 the helper to be heard after the first drawing, 2 heard, 3 failed */
+static int st_files, st_events, st_bad, st_full;
+/* the helper (calday): its pid, the pipe to it and from it, the line being read */
+static int hpid = -1, hin = -1, hout = -1, hn;
+static char hbuf[160], lastline[160];
+/* the chosen day's events, as the helper gave them */
+#define NOCC 8
+static struct { long start, end; unsigned char allday; char sum[44]; } occ[NOCC];
+static int nocc, nall;
 static int hot = -1, down = -1, showkeys, have_prog;
 /* the layout (pixels, inside the window) */
 static int P, CW, RH, HH, WH, DH, LH, NEV, gy, ly, ey, bw, obw;
@@ -237,9 +243,13 @@ static void draw_events(void)
         line_text(ZF_UI, P, y, w, C(ZC_DIM), "Reading the calendars...");
         return;
     }
-    struct ics_occ o[8];
-    int n = ics_day(&st, &clock_cfg.tz, sel, o, 8), tw = 0, kept = n < 8 ? n : 8;
-    char tm[24], lab[8][24], sum[ICS_SUM + 24];
+    if (st_state == 3) {
+        line_text(ZF_UI, P, y, w, C(ZC_WARN), "The calendars could not be read (/lib/zenith/calday)");
+        return;
+    }
+    #define o occ
+    int n = nall, tw = 0, kept = nocc;
+    char tm[24], lab[NOCC][24], sum[64];
     for (int i = 0; i < kept; i++) {    /* the time column: all day, "until" (began the day before), the start */
         if (o[i].allday || (o[i].start < 0 && o[i].end >= 86400))
             snprintf(lab[i], sizeof lab[i], "All day");
@@ -269,16 +279,17 @@ static void draw_events(void)
         line++;
     }
     if (!n) {
-        line_text(ZF_UI, P, y, w, C(ZC_DIM), st_files || st_bad || st_big ? "No events" :
+        line_text(ZF_UI, P, y, w, C(ZC_DIM), st_files || st_bad ? "No events" :
                   "No events (no calendars in ~/.local/share/calendar)");
         line = 1;
     }
-    if ((st_bad || st_big || st.full) && line < NEV) {
+    if ((st_bad || st_full) && line < NEV) {
         char t[64];
-        snprintf(t, sizeof t, st.full ? "%d events left out (too many)" : "%d calendar files not read",
-                 st.full ? st.full : st_bad + st_big);
+        snprintf(t, sizeof t, st_full ? "%d events left out (too many)" : "%d calendar files not read",
+                 st_full ? st_full : st_bad);
         line_text(ZF_SMALL, P, y + line * LH, w, C(ZC_WARN), t);
     }
+    #undef o
 }
 static void draw_grid(void)
 {
@@ -303,15 +314,15 @@ static void draw_all(void)
 }
 
 /* ---- the month and the choice ---- */
+static int ask_marks(void);
+static void ask_day(void);
 static void month_set(int y, int m)
 {
     vy = y;
     vm = m;
     long first = zc_days(y, m, 1);
     grid0 = first - (zc_wday(first) - clock_cfg.wstart + 7) % 7;
-    if (st_state == 2)
-        ics_marks(&st, &clock_cfg.tz, grid0, 42, marks);
-    else
+    if (!ask_marks())
         memset(marks, 0, sizeof marks);
 }
 static void say_sel(void)
@@ -319,9 +330,8 @@ static void say_sel(void)
     if (verbose) {
         int y, m, d;
         zc_civil(sel, &y, &m, &d);
-        struct ics_occ o[1];
         dprintf(1, "zenith: calendar %04d-%02d shown, day %04d-%02d-%02d chosen, %d events\n", vy, vm, y, m, d,
-                st_state == 2 ? ics_day(&st, &clock_cfg.tz, sel, o, 1) : 0);
+                st_state == 2 ? nall : 0);
     }
 }
 static void choose(long day)            /* a day chosen: the same month draws two cells, another the grid */
@@ -339,6 +349,7 @@ static void choose(long day)            /* a day chosen: the same month draws tw
             draw_cell((int)(old - grid0));
         draw_cell((int)(day - grid0));
     }
+    ask_day();
     draw_day();
     draw_btn(B_TODAY);
     draw_events();
@@ -358,63 +369,125 @@ static void move_months(int dm)         /* a month or year away: the same day of
     choose(zc_days(y, m, d));
 }
 
-/* ---- the store: ~/.local/share/calendar (6.5) ---- */
-static void read_file(const char *path)
+/* ---- the helper: /lib/zenith/calday reads ~/.local/share/calendar (6.5, 10.3) ---- */
+static void helper_end(void)
 {
-    u32 len;
-    char *t = zslurp(path, 512u << 10, &len);
-    if (!t) {
-        if (zerrno == EFBIG) st_big++;
-        else st_bad++;
+    if (hin >= 0) sys_close(hin);
+    if (hout >= 0) sys_close(hout);
+    if (hpid > 0) {
+        sys_killsig(hpid, SIGTERM);
+        sys_wait(hpid);
+    }
+    hin = hout = hpid = -1;
+    hn = 0;
+}
+static void helper_start(void)
+{
+    int a[2], b[2];
+    if (sys_pipe(a) < 0)
+        return;
+    if (sys_pipe(b) < 0) {
+        sys_close(a[0]);
+        sys_close(a[1]);
         return;
     }
-    st_files++;
-    if (ics_parse(&st, t, len) < 0)
-        st_bad++;
-    free(t);
+    char *av[] = { "/lib/zenith/calday", clock_cfg.tzname, 0 };
+    int io[3] = { a[0], b[1], 2 };
+    hpid = sys_spawn(av[0], av, io);
+    sys_close(a[0]);
+    sys_close(b[1]);
+    hin = a[1];
+    hout = b[0];
+    if (hpid < 0) {
+        dprintf(2, "zenith: /lib/zenith/calday: %s\n", zstrerror(hpid) ? zstrerror(hpid) : "cannot be started");
+        helper_end();
+    }
 }
-static int is_ics(const char *n)
+/* the helper's next line into hbuf (0-ended, no newline) -> 1, 0 nothing within ticks or it ended (then: no helper) */
+static int helper_line(int ticks)
 {
-    int l = (int)strlen(n);
-    return l > 4 && !strcmp(n + l - 4, ".ics");
+    u32 t0 = sys_ticks();
+    for (;;) {
+        for (int i = 0; i < hn; i++)
+            if (hbuf[i] == '\n') {
+                memcpy(lastline, hbuf, (u32)i);
+                lastline[i] = 0;
+                hn -= i + 1;
+                memmove(hbuf, hbuf + i + 1, (u32)hn);
+                return 1;
+            }
+        if (hout < 0 || hn == (int)sizeof hbuf)
+            break;
+        int left = ticks - (int)(sys_ticks() - t0);
+        struct pollfd p = { hout, POLLIN, 0 };
+        if (left <= 0 || sys_evwait(&p, 1, left) <= 0)
+            break;
+        int r = sys_read(hout, hbuf + hn, (u32)(sizeof hbuf - (u32)hn));
+        if (r <= 0)
+            break;
+        hn += r;
+    }
+    helper_end();
+    st_state = 3;
+    return 0;
 }
-static void read_dir(const char *dir, int depth)
+static int ask(const char *req)          /* a request written -> 1, 0 (no helper) */
 {
-    struct zdir *d = zdir_open(dir);
-    const struct udirx *x;
-    char p[ZPATH_MAX];
-    int nf = 0;
-    if (!d)
+    int n = (int)strlen(req);
+    if (hin < 0 || sys_write(hin, req, (u32)n) != n) {
+        helper_end();
+        st_state = 3;
+        return 0;
+    }
+    return 1;
+}
+/* the helper's first line "s FILES EVENTS NOTREAD LEFTOUT MS": the counts kept, lastline left holding the MS -> 0, -1 */
+static int sscanf_s(char *l)
+{
+    if (l[0] != 's')
+        return -1;
+    char *e;
+    st_files = (int)strtol(l + 1, &e, 10);
+    st_events = (int)strtol(e, &e, 10);
+    st_bad = (int)strtol(e, &e, 10);
+    st_full = (int)strtol(e, &e, 10);
+    while (*e == ' ') e++;
+    memmove(l, e, strlen(e) + 1);
+    return 0;
+}
+static int ask_marks(void)               /* the grid's marks from the helper -> 1, 0 none */
+{
+    char r[32];
+    if (st_state != 2)
+        return 0;
+    snprintf(r, sizeof r, "m %ld 42\n", grid0);
+    if (!ask(r) || !helper_line(500) || lastline[0] != 'm' || strlen(lastline) != 44)
+        return 0;
+    for (int i = 0; i < 42; i++)
+        marks[i] = lastline[2 + i] == '1';
+    return 1;
+}
+static void ask_day(void)                /* the chosen day's events from the helper */
+{
+    char r[32];
+    nocc = nall = 0;
+    if (st_state != 2)
         return;
-    while ((x = zdir_next(d)) && nf < 256) {
-        if (x->name[0] == '.' || strlen(dir) + strlen(x->name) + 2 > sizeof p)
-            continue;
-        snprintf(p, sizeof p, "%s/%s", dir, x->name);
-        if (x->type == 2 && depth == 0)
-            read_dir(p, 1);             /* (a calendar's folder: one level) */
-        else if (x->type != 2 && is_ics(x->name)) {
-            read_file(p);
-            nf++;
-        }
+    snprintf(r, sizeof r, "d %ld %d\n", sel, NOCC);
+    if (!ask(r) || !helper_line(500) || lastline[0] != 'd')
+        return;
+    nall = atoi(lastline + 2);
+    for (int i = 0; i < nall && i < NOCC; i++) {
+        if (!helper_line(500) || lastline[0] != 'e')
+            return;
+        char *p = lastline + 2, *e;
+        occ[i].allday = (unsigned char)strtol(p, &e, 10);
+        occ[i].start = strtol(e, &e, 10);
+        occ[i].end = strtol(e, &e, 10);
+        if (*e == ' ') e++;
+        snprintf(occ[i].sum, sizeof occ[i].sum, "%s", e);
+        nocc = i + 1;
     }
-    zdir_close(d);
-}
-static void store_read(void)
-{
-    u32 t0 = sys_hrtime();
-    const char *h = getenv("HOME");
-    char dir[ZPATH_MAX];
-    ics_init(&st);
-    st_files = st_bad = st_big = 0;
-    if (h && strlen(h) < 200) {
-        snprintf(dir, sizeof dir, "%s/.local/share/calendar", h);
-        read_dir(dir, 0);
-    }
-    ics_done(&st);
-    st_state = 2;
-    if (verbose)
-        dprintf(1, "zenith: calendar read %d files, %d events, %d not read, in %u ms\n", st_files, st.n,
-                st_bad + st_big, (u32)(sys_hrtime() - t0) / 709u);
 }
 
 /* ---- opening and closing ---- */
@@ -424,8 +497,9 @@ void cal_close(void)
         return;
     dpy_destroy(cwin);
     cwin = 0;
-    ics_free(&st);
+    helper_end();
     st_state = 0;
+    nocc = nall = 0;
     hot = down = -1;
     if (verbose)
         dprintf(1, "zenith: calendar closed\n");
@@ -452,7 +526,9 @@ void cal_open(int right)                /* under the panel, its right edge at `r
     int y, m, d;
     zc_civil(today, &y, &m, &d);
     st_state = 1;
+    nocc = nall = 0;
     month_set(y, m);
+    helper_start();                     /* (it reads the calendars while the grid is drawn) */
     px = (right - pw) & ~7;
     if (px + pw > dpy_w) px = (dpy_w - pw) & ~7;
     if (px < 0) px = 0;
@@ -469,11 +545,22 @@ void cal_open(int right)                /* under the panel, its right edge at `r
                 zc_week(today, clock_cfg.wstart));
 }
 void cal_toggle(int right) { if (cwin) cal_close(); else cal_open(right); }
-void cal_poll(void)                     /* after each pass: the store read once the grid is on the screen */
+void cal_poll(void)                     /* after each pass: the helper heard once the grid is on the screen */
 {
     if (!cwin || st_state != 1)
         return;
-    store_read();
+    if (hpid < 0 || !helper_line(3000)) {  /* (30 s: a large store on a 68020) */
+        st_state = 3;
+        dprintf(2, "zenith: the calendars: /lib/zenith/calday %s\n", hpid < 0 ? "did not start" : "did not answer");
+    } else if (sscanf_s(lastline) < 0) {
+        st_state = 3;
+    } else {
+        st_state = 2;
+        if (verbose)
+            dprintf(1, "zenith: calendar read %d files, %d events, %d not read, in %s ms (calday)\n", st_files,
+                    st_events, st_bad, lastline);
+    }
+    ask_day();
     month_set(vy, vm);                  /* (the marks) */
     draw_grid();
     draw_events();

@@ -2,5 +2,5 @@
 # zenith-files opens with it
 name Archives
 exec zenith-archive
-icon archive
+icon archiver
 types tar tgz gz zip lha lzh lzx

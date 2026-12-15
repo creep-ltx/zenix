@@ -2,5 +2,5 @@
 # with it
 name PDF Viewer
 exec zenith-pdf
-icon document
+icon pdf
 types pdf

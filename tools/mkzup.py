@@ -352,6 +352,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                            ("f", 0o755, "build:zenith-connect.zx", "/bin/zenith-connect"),
                            ("f", 0o755, "build:zenith-pdf.zx", "/bin/zenith-pdf"),
                            ("d", 0o755, None, "/lib/zenith"),
+                           ("f", 0o755, "build:calday.zx", "/lib/zenith/calday"),   # D73: the calendar's reader
                            # D70 stage 13: the editor and its syntax files (each read only when a file of it opens)
                            ("f", 0o755, "build:zenith-edit.zx", "/bin/zenith-edit"),
                            ("d", 0o755, None, "/usr/share/zenith-edit"),

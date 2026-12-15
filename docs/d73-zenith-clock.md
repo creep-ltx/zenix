@@ -305,11 +305,15 @@ zclock-test's `OUT/zc-daylight-800x600.png`, `zc-heritage-800x600.png`, `zc-unde
 
 ### 10.3 What is left
 
-- **The session's size:** the .ics reader (9.5 KB) and most of the zone list are used only while the pop-up is open.
-  The cure in the golden path's spirit: a small helper program (`/lib/zenith/calday`, as the picture decoders are)
-  started when the pop-up opens, reading the store and answering the grid's marks and a day's events; the session
-  would keep cal.c and the clock's texts (about 10 KB less resident, a start of the helper a month change). Not built
-  here: it is a design change for the main session to decide.
+- **The session's size: done (the main session's yes, 2026-12-15).** The .ics reader is `/lib/zenith/calday`
+  (display/zenith/calday.c with ics.c and zclock.c; a classic program over libz, 25 KB file, 28.5 KB in memory),
+  started by the session when the pop-up opens and ended when it closes. It reads the store once, says `s FILES EVENTS
+  NOTREAD LEFTOUT MS`, then answers one request a line on its standard input: `m DAY0 N` (the grid's marks as N
+  characters 0/1) and `d DAY MAX` (`d COUNT`, then `e ALLDAY START END SUMMARY` lines), DAY a day count in the clock's
+  zone, given as its argument. The session waits at most 30 s for the first line and 5 s for an answer; a helper that
+  is missing or silent shows "The calendars could not be read". The session keeps cal.c (drawing) and zclock.c (the
+  clock's texts and its zone, which it needs at every minute). Against main (2026121504): zenith's image 31,416 ->
+  51,708 bytes, its memory 71,416 -> 94,688 (+23.3 KB resident, was +32.6 KB with the reader inside).
 - **A system-wide time zone** (libz, libc's `localtime`, `date`): the main session's (shared files); the clock reads
   the same names and would follow it.
 - **The calendar program** (`zenith-calendar`, decisions 2026-12-15) and its sync; the pop-up's "Open Calendar"
