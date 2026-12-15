@@ -4,8 +4,8 @@ NAME
     zld - link objects and archives into a Zenix program
 
 SYNOPSIS
-    zld [-v] [-s stack] [--defsym=sym=value] [--wrap=sym] [-L dir]
-        -o program file... [-lname...]
+    zld [-v] [-s stack] [-M map] [--debug=file] [--defsym=sym=value]
+        [--wrap=sym] [-L dir] -o program file... [-lname...]
 
 DESCRIPTION
     Reads ELF relocatable objects (.o, as the 68k gcc, and later Zenix's
@@ -27,12 +27,29 @@ DESCRIPTION
     program (ZEXE: code, data, then the table of addresses the loader
     relocates); crt0-pure.o makes a program with shared code (ZEX2, its
     objects compiled for it: one copy of the code for every process
-    running it). The layout is the build's (link/user.ld, link/pure.ld):
+    running it); crt0-zl.o makes a program bound to the Zenith kit's
+    shared library /lib/libzt.1 (ZEXL, DESIGN D72 and D74: its own code
+    with the plain layout, then the imports the loader binds to the
+    library). The layout is the build's (link/user.ld, link/pure.ld):
     code, constants, the address table (ZEX2), data with the constructor
     tables, bss. Sections go by name: .text.start first, then .text*,
     .rodata*, the constructor tables (.init_array*, .fini_array*), .data*,
     .bss*; .comment*, .note* (and .eh_frame* in ZEX2) are left out; any
     other section that is kept is refused.
+
+    A file that is neither an object nor an archive may be an import
+    list: lines NAME = NUMBER; (comments /* */ and after #), each an
+    absolute symbol defined where the file stands among the inputs, as
+    ld reads such a linker script. /usr/lib/zenith/libzt.imp.ld is the
+    kit's (every export of /lib/libzt.1 at 0xE0000000 + slot << 16). In a
+    ZEXL program a 32-bit address of such a symbol becomes an import
+    (its addend within 16 bits), a bra.l or bsr.l to one (a compiler's
+    tail call) is rewritten to jmp or jsr abs.l, the same six bytes, and
+    any other reference to one is refused; the program may have no
+    constructors, its library's path must lie under /lib/, and its code
+    may not use the register a5 (the library's): zld reads every
+    instruction of the program's objects (libgcc's excepted) and names
+    the first function that does.
 
 OPTIONS
     -o program        the file to write (mode 755); written only when the
@@ -53,12 +70,21 @@ OPTIONS
                       start, sorted; T t code, R r constants, D d data, B b
                       bss, upper case a global one), for zdb (zdb.txt);
                       tcc passes it on as -Wl,-M,map
+    --debug=file      also write the program's source lines, functions,
+                      arguments and locals, from tcc -g's stabs, in the
+                      text format ZDBG 1 (docs/d74-zenith-dev.md 6.1), for
+                      zenith-debug; tcc -g writes PROG.dbg beside PROG
+    --a5-list obj...  (for the tests) each function of the objects and
+                      whether its code names a5: OBJ NAME 0|1
 
 EXAMPLES
     A C library program, from the development package (zpkg -S devel):
         zld -o hello -s 16384 --defsym=vfprintf=__l_vfprintf \
             --defsym=vfscanf=__l_vfscanf /usr/lib/crt0.o hello.o -lc -lgcc
     A program with shared code: crt0-pure.o first and -lc-pure.
+    A Zenith program (zpkg -S zenith-dev; tcc -zenith does this):
+        zld -o hello /usr/lib/zenith/crt0-zl.o hello.o \
+            /usr/lib/zenith/libzt.imp.ld -lgcc
 
 FILES
     The development package devel puts beside /bin/zld:
@@ -66,6 +92,8 @@ FILES
     /usr/lib/libc.a, libc-pure.a    the C library for each kind
     /usr/lib/libgcc.a               gcc's helpers (soft float, 64-bit)
     /usr/lib/zenix/user.ld, pure.ld the two layouts (zld has them built in)
+    /usr/lib/zenith/crt0-zl.o       the start of a Zenith program and the
+    /usr/lib/zenith/libzt.imp.ld    kit's import list (package zenith-dev)
     /usr/include                    the C library's headers: the port's
                                     first, the rest under /usr/include/pico
                                     (gen, m68k, stdio, locale, pico itself,
@@ -77,19 +105,19 @@ EXIT STATUS
     relocation that does not fit or is not supported, a damaged file).
 
 NOTES
-    Not a general ELF linker: no linker scripts (the two layouts are built
-    in), no -r, no shared libraries, no section groups (COMDAT), no common
-    symbols (compile with -fno-common), RELA relocations only. The
-    relocations are those gcc's 68k code uses: R_68K_32, PC32, PC16, PC8
-    in both kinds, and in ZEX2 the address table's GOT32O, GOT16O, GOT8O
-    and the calls PLT32, PLT16, PLT8; a ZEX2 program's code may hold no
-    absolute address, no writable section and no PC-relative reference
-    between its two parts (tools/mkzexe.py's checks, with its messages). At
-    most 32 address table entries reached with 8-bit offsets and 8192 with
-    16-bit ones. A reference to a symbol whose section is left out
-    (.comment, .note) is refused. An absolute symbol (a number given by
-    --defsym, .set) is written as it is, without a relocation entry,
-    as tools/mkzexe.py does.
+    Not a general ELF linker: no linker scripts beyond import lists (the
+    layouts are built in), no -r, no ELF shared libraries, no section
+    groups (COMDAT), no common symbols (compile with -fno-common), RELA
+    relocations only. The relocations are those gcc's 68k code uses:
+    R_68K_32, PC32, PC16, PC8 in both kinds, and in ZEX2 the address
+    table's GOT32O, GOT16O, GOT8O and the calls PLT32, PLT16, PLT8; a ZEX2
+    program's code may hold no absolute address, no writable section and
+    no PC-relative reference between its two parts (tools/mkzexe.py's
+    checks, with its messages). At most 32 address table entries reached
+    with 8-bit offsets and 8192 with 16-bit ones. A reference to a symbol
+    whose section is left out (.comment, .note) is refused. An absolute
+    symbol (a number given by --defsym, .set) is written as it is, without
+    a relocation entry, as tools/mkzexe.py does.
 
     Memory: zld keeps the symbol tables and relocations of the objects it
     uses and the program's image in memory, and reads archives through
@@ -102,4 +130,5 @@ NOTES
     damaged files under the PC's sanitizers, a longer run thousands).
 
 SEE ALSO
-    make(1), sh(1), zpkg(1); docs/d52-self-hosting.md section 5
+    make(1), sh(1), tcc(1), zpkg(1), zenith-debug(1);
+    docs/d52-self-hosting.md section 5, docs/d74-zenith-dev.md 3.2

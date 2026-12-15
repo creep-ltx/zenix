@@ -53,7 +53,7 @@ typedef int32_t i32;
 static char obuf[256];
 static int olen;
 static int nerr;
-static const char *outname, *mapname;
+static const char *outname, *mapname, *dbgname;
 
 static void oflush(int fd)
 {
@@ -1527,6 +1527,7 @@ static u32 out_begin(int o, int lo, int hi, u32 dot)
     ostart[o] = dot;
     return dot;
 }
+static u32 init_lo, init_hi, fini_lo, fini_hi;   /* the constructor tables' spans (D74: a ZEXL program has none) */
 static void layout(void)
 {
     struct obj **chain = xalloc(nobjs * sizeof *chain), *o;
@@ -1596,8 +1597,10 @@ static void layout(void)
         p1->value = dot;
     if (p2)
         p2->value = dot;
+    init_lo = dot;
     dot = place_stmt(S_INITS, dot);
     dot = place_stmt(S_INIT, dot);
+    init_hi = fini_lo = dot;
     if (p3)
         p3->value = dot;
     if (p4)
@@ -1606,6 +1609,7 @@ static void layout(void)
         p5->value = dot;
     for (st = S_FINIS; st <= S_FINIR; st++)
         dot = place_stmt(st, dot);
+    fini_hi = dot;
     if (p6)
         p6->value = dot;
     dot = place_stmt(S_DATA, dot);
@@ -1625,6 +1629,248 @@ static void layout(void)
         g->value = text_end;
     if ((g = lookup("_GLOBAL_OFFSET_TABLE_", 0)) != 0 && g->script == SC_SCRIPT)
         g->value = gotplt_addr;
+}
+
+
+/* ---- a5 in a ZEXL program's code (DESIGN D74 3.2): the 68k decoder ----
+ * A library program's code never touches a5 (the library's data pointer, D72 2.2). On the PC tools/mkzexe.py reads
+ * objdump's disassembly for it; on Zenix there is no objdump, so this walks the code as objdump does (from each symbol
+ * of the section, one instruction after the other, data in code read as instructions too) and says whether an
+ * instruction names a5: an effective address on a5 (its own register field or an index register; a suppressed base
+ * register is not named), an address-register operand, a movem mask with a5, a register in an extension word (chk2,
+ * cas2, moves, movec, mul/div.l's are data registers only). The 68000-68060 integer instructions and the 68881's
+ * general forms; anything else is two bytes, as objdump's .short. tools/zld-host-test.sh compares the verdict with
+ * objdump's function by function over the build's objects. */
+static u16 dw(const u8 *c, u32 n, u32 at) { return at + 2 <= n ? be16(c + at) : 0; }
+/* an effective address's extension words from c[at]: their bytes (-1: past the end); *a5 set when it names a5. sz:
+ * the immediate's bytes (1 and 2 take a word) */
+static int dea(const u8 *c, u32 n, u32 at, int mode, int reg, int sz, int *a5)
+{
+    u16 w;
+    switch (mode) {
+    case 0: return 0;
+    case 1: case 2: case 3: case 4: if (reg == 5) *a5 = 1; return 0;
+    case 5: if (reg == 5) *a5 = 1; return 2;
+    case 6: case 7:
+        if (mode == 7) {
+            if (reg == 0 || reg == 2) return 2;
+            if (reg == 1) return 4;
+            if (reg == 4) return sz <= 2 ? 2 : sz;
+            if (reg != 3) return -1;
+        }
+        if (at + 2 > n) return -1;
+        w = be16(c + at);
+        if (!(w & 0x100)) {               /* the brief format */
+            if ((w >> 12) == 0xD) *a5 = 1;
+            if (mode == 6 && reg == 5) *a5 = 1;
+            return 2;
+        }
+        {                                 /* the full format */
+            int l = 2, bd = (w >> 4) & 3, iis = w & 7;
+            if (bd == 0) return -1;
+            l += bd == 2 ? 2 : bd == 3 ? 4 : 0;
+            if (iis & 3) {
+                if ((iis & 3) == 2) l += 2;
+                else if ((iis & 3) == 3) l += 4;
+            }
+            if (!(w & 0x40) && (w >> 12) == 0xD) *a5 = 1;     /* the index, unless suppressed */
+            if (mode == 6 && reg == 5 && !(w & 0x80)) *a5 = 1; /* the base, unless suppressed */
+            return l;
+        }
+    }
+    return -1;
+}
+/* one instruction at c[at]: its bytes (2 at least); *a5 set when it names a5 */
+static u32 dinsn(const u8 *c, u32 n, u32 at, int *a5)
+{
+    u16 op = dw(c, n, at), w2 = dw(c, n, at + 2);
+    int mode = (op >> 3) & 7, reg = op & 7, sz = (op >> 6) & 3, e, x = 0, l = 2;
+    int bsz = sz == 0 ? 1 : sz == 1 ? 2 : 4;
+#define EA(m, r, s, off) do { int k_ = dea(c, n, at + (off), (m), (r), (s), &x); if (k_ < 0) return 2; l = (off) + k_; } while (0)
+#define AN(r) do { if ((r) == 5) x = 1; } while (0)
+    if (at + 2 > n) return 2;
+    switch (op >> 12) {
+    case 0x0:
+        if ((op & 0x0138) == 0x0108) { AN(reg); l = 4; break; }                         /* movep */
+        if (op & 0x0100) { EA(mode, reg, 1, 2); break; }                                /* btst Dn,<ea> ... */
+        if ((op & 0x0F00) == 0x0800) { EA(mode, reg, 1, 4); break; }  /* btst #n,<ea> ... */
+        if ((op & 0xFFF0) == 0x06C0) { if (op & 8) AN(reg); break; }                     /* rtm */
+        if ((op & 0xFFC0) == 0x06C0) { EA(mode, reg, 0, 4); break; }                     /* callm */
+        if ((op & 0xF9C0) == 0x00C0) {                                                  /* chk2, cmp2 */
+            if (w2 & 0x07FF) return 2;
+            if ((w2 >> 12) == 0xD) x = 1;
+            EA(mode, reg, 0, 4);
+            break;
+        }
+        if ((op & 0xF9FF) == 0x08FC) { if ((w2 >> 12) == 0xD || (dw(c, n, at + 4) >> 12) == 0xD) x = 1; l = 6; break; } /* cas2 */
+        if ((op & 0xF9C0) == 0x08C0) { if (w2 & 0xFE38) return 2; EA(mode, reg, 0, 4); break; }   /* cas */
+        if ((op & 0xFF00) == 0x0E00) { if (sz == 3 || (w2 & 0x07FF)) return 2; if ((w2 >> 12) == 0xD) x = 1; EA(mode, reg, 0, 4); break; } /* moves */
+        if (sz == 3) return 2;
+        e = bsz == 4 ? 4 : 2;
+        if (mode == 7 && reg == 4) { l = 2 + e; break; }                                /* to ccr, sr */
+        EA(mode, reg, 0, 2 + e);                                                        /* ori ... cmpi #,<ea> */
+        break;
+    case 0x1: case 0x2: case 0x3: {
+        int s = (op >> 12) == 1 ? 1 : (op >> 12) == 3 ? 2 : 4, dm = (op >> 6) & 7, dr = (op >> 9) & 7, k;
+        EA(mode, reg, s, 2);
+        k = l;
+        EA(dm, dr, 0, k);
+        break;
+    }
+    case 0x4:
+        if (op == 0x4AFC || (op >= 0x4E70 && op <= 0x4E77 && op != 0x4E72 && op != 0x4E74)) break;
+        if (op == 0x4E72 || op == 0x4E74) { l = 4; break; }
+        if ((op & 0xFFF0) == 0x4E40) break;                                             /* trap */
+        if ((op & 0xFFF8) == 0x4E50) { AN(reg); l = 4; break; }                          /* link.w */
+        if ((op & 0xFFF8) == 0x4808) { AN(reg); l = 6; break; }                          /* link.l */
+        if ((op & 0xFFF8) == 0x4E58 || (op & 0xFFF0) == 0x4E60) { AN(reg); break; }      /* unlk, move usp */
+        if ((op & 0xFFFE) == 0x4E7A) { if ((w2 >> 12) == 0xD) x = 1; l = 4; break; }     /* movec */
+        if ((op & 0xFF80) == 0x4E80) { EA(mode, reg, 0, 2); break; }                     /* jsr, jmp */
+        if ((op & 0xF1C0) == 0x41C0) { AN((op >> 9) & 7); EA(mode, reg, 0, 2); break; }  /* lea */
+        if ((op & 0xF140) == 0x4100) { EA(mode, reg, (op & 0x80) ? 2 : 4, 2); break; }   /* chk.w, chk.l */
+        if ((op & 0xFFF8) == 0x49C0 || (op & 0xFFB8) == 0x4880) break;                   /* ext, extb */
+        if ((op & 0xFB80) == 0x4880) {                                                   /* movem */
+            if (mode == 4 ? (w2 & 0x0004) : (w2 & 0x2000)) x = 1;
+            EA(mode, reg, 0, 4);
+            break;
+        }
+        if ((op & 0xFFF8) == 0x4840 || (op & 0xFFF8) == 0x4848) break;                   /* swap, bkpt */
+        if ((op & 0xFFC0) == 0x4840) { EA(mode, reg, 0, 2); break; }                     /* pea */
+        if ((op & 0xFF80) == 0x4C00) { if (w2 & 0x83F8) return 2; EA(mode, reg, 4, 4); break; }   /* mul.l, div.l */
+        if ((op & 0xFFC0) == 0x44C0 || (op & 0xFFC0) == 0x46C0) { EA(mode, reg, 2, 2); break; } /* to ccr, sr */
+        if ((op & 0xF9C0) == 0x40C0) { EA(mode, reg, 2, 2); break; }                     /* from sr, ccr */
+        if ((op & 0xFFC0) == 0x4800 || (op & 0xFFC0) == 0x4AC0) { EA(mode, reg, 1, 2); break; } /* nbcd, tas */
+        if ((op & 0xF900) == 0x4000 || (op & 0xFF00) == 0x4A00) {                        /* negx clr neg not tst */
+            if (sz == 3) return 2;
+            EA(mode, reg, bsz, 2);
+            break;
+        }
+        return 2;
+    case 0x5:
+        if (sz != 3) { EA(mode, reg, 0, 2); break; }                                     /* addq, subq */
+        if (mode == 1) { l = 4; break; }                                                 /* dbcc */
+        if (mode == 7 && reg >= 2 && reg <= 4) { l = reg == 2 ? 4 : reg == 3 ? 6 : 2; break; }   /* trapcc */
+        EA(mode, reg, 1, 2);                                                            /* scc */
+        break;
+    case 0x6: l = (op & 0xFF) == 0 ? 4 : (op & 0xFF) == 0xFF ? 6 : 2; break;
+    case 0x7: if (op & 0x100) EA(mode, reg, (op & 0x40) ? 2 : 1, 2); break;   /* moveq (bit 8 set: ColdFire's mvs, mvz, as objdump reads them) */
+    case 0x8: case 0x9: case 0xB: case 0xC: case 0xD: {
+        int r9 = (op >> 9) & 7, line = op >> 12;
+        if ((line == 0x8 || line == 0xC) && sz == 3) { EA(mode, reg, 2, 2); break; }    /* divu.w ..., mulu.w ... */
+        if ((line == 0x9 || line == 0xD || line == 0xB) && sz == 3) {                   /* suba, adda, cmpa */
+            AN(r9);
+            EA(mode, reg, (op & 0x100) ? 4 : 2, 2);
+            break;
+        }
+        if ((line == 0x8 || line == 0xC) && (op & 0x1F0) == 0x100) { if (op & 8) { AN(r9); AN(reg); } break; } /* sbcd abcd */
+        if (line == 0x8 && ((op & 0x1F0) == 0x140 || (op & 0x1F0) == 0x180)) { if (op & 8) { AN(r9); AN(reg); } l = 4; break; } /* pack unpk */
+        if (line == 0xC && (op & 0x1F8) == 0x148) { AN(r9); AN(reg); break; }           /* exg An,An */
+        if (line == 0xC && (op & 0x1F8) == 0x188) { AN(reg); break; }                   /* exg Dn,An */
+        if (line == 0xC && (op & 0x1F8) == 0x140) break;                                /* exg Dn,Dn */
+        if ((line == 0x9 || line == 0xD) && (op & 0x130) == 0x100) { if (op & 8) { AN(r9); AN(reg); } break; } /* subx addx */
+        if (line == 0xB && (op & 0x138) == 0x108) { AN(r9); AN(reg); break; }           /* cmpm */
+        EA(mode, reg, (op & 0x100) ? 0 : bsz, 2);                                       /* or, sub, cmp, eor, and, add */
+        break;
+    }
+    case 0xA: break;
+    case 0xE:
+        if ((op & 0xF8C0) == 0xE8C0) { EA(mode, reg, 0, 4); break; }                     /* bit fields */
+        if (sz == 3) { EA(mode, reg, 0, 2); break; }                                     /* a shift in memory */
+        break;                                                                          /* a shift in a register */
+    case 0xF: {
+        int cp = (op >> 9) & 7, t = (op >> 6) & 7;
+        if (cp == 1 && t == 0) {                                                        /* the FPU's general forms */
+            int top = w2 >> 13;
+            if (top == 0 || top == 2 || top == 3) {
+                static const u8 fsz[8] = { 4, 4, 12, 12, 2, 8, 1, 12 };
+                if (top == 0 || (top == 2 && (w2 & 0x1C00) == 0x1C00)) { l = 4; break; }     /* reg to reg, fmovecr */
+                EA(mode, reg, fsz[(w2 >> 10) & 7], 4);
+                break;
+            }
+            if (top == 4 || top == 5) {                                                 /* fmove(m) control registers */
+                int k = ((w2 >> 10) & 7) == 1 || ((w2 >> 10) & 7) == 2 || ((w2 >> 10) & 7) == 4;
+                EA(mode, reg, k ? 4 : 12, 4);
+                break;
+            }
+            EA(mode, reg, 0, 4);                                                        /* fmovem */
+            break;
+        }
+        if (cp == 1 && t == 1) {                                                        /* fscc, fdbcc, ftrapcc */
+            if (mode == 1) { l = 6; break; }
+            if (mode == 7 && reg >= 2 && reg <= 4) { l = reg == 2 ? 6 : reg == 3 ? 8 : 4; break; }
+            EA(mode, reg, 1, 4);
+            break;
+        }
+        if (cp == 1 && (t == 2 || t == 3)) { l = t == 2 ? 4 : 6; break; }               /* fbcc */
+        if (cp == 1 && (t == 4 || t == 5)) { EA(mode, reg, 0, 2); break; }              /* fsave, frestore */
+        if ((op & 0xFC00) == 0xFC00 && (t & 4)) { if ((w2 >> 12) == 0xD) x = 1; EA(mode, reg, 4, 4); break; }   /* (ColdFire's cpNld/st, as objdump reads data) */
+        return 2;
+    }
+    }
+#undef EA
+#undef AN
+    if (at + (u32)l > n) return 2;
+    *a5 |= x;
+    return (u32)l;
+}
+
+static int zexl;              /* (D74) the ZEXL layout: ZEXE's, its imports after the relocations */
+#define IMP_BASE 0xE0000000u  /* tools/mklib.py's import symbols: IMP_BASE + slot << 16 */
+static int is_import(const struct target *t)
+{
+    return zexl && t->kind == T_ABS && t->s - IMP_BASE < 0x10000000u && !(t->s & 0xFFFF);
+}
+static int a5bad;             /* functions found using a5 */
+/* the code of section k of o (its bytes in c): from each symbol of the section, instructions to the next one; a
+ * region whose code names a5 is said (once) -> or listed (list: "OBJ NAME 0|1", tools/zld-host-test.sh) */
+static void a5scan(struct obj *o, int k, const u8 *c, u32 n, int list, u32 skip)
+{
+    u32 *at = xalloc((o->nsym + 2) * sizeof *at), na = 0, i, j;
+    const char **nm = xalloc((o->nsym + 2) * sizeof *nm), **pend = xalloc((o->nsym + 2) * sizeof *pend);
+    int y, npend = 0;
+    for (y = 1; y < o->nsym; y++) {
+        struct esym *e = &o->sym[y];
+        int ty = e->info & 15;
+        if (e->shndx != k || ty == STT_SECTION || ty == 4 || !e->name || e->value >= n)
+            continue;
+        at[na] = e->value;
+        nm[na++] = o->str + e->name;
+    }
+    for (i = 1; i < na; i++)              /* by address (a stable insertion sort: few symbols a section) */
+        for (j = i; j > 0 && at[j - 1] > at[j]; j--) {
+            u32 t = at[j]; const char *q = nm[j];
+            at[j] = at[j - 1]; nm[j] = nm[j - 1]; at[j - 1] = t; nm[j - 1] = q;
+        }
+    for (i = 0; i <= na; i++) {
+        u32 lo = i ? at[i - 1] : 0, hi = i < na ? at[i] : n, p = lo < skip ? skip : lo;
+        const char *name = i ? nm[i - 1] : o->sec[k].name;
+        int x = 0, first = -1;
+        if (hi <= lo) {               /* (two names for one place: listed under each, said once) */
+            if (list && i && i < na)
+                pend[npend++] = name;
+            continue;
+        }
+        while (p < hi) {
+            int b = 0;
+            u32 l = dinsn(c, hi, p, &b);
+            if (b && first < 0) first = (int)p;
+            x |= b;
+            p += l;
+        }
+        if (list) {
+            while (npend)
+                say("%s %s %u\n", o->name, pend[--npend], (u32)x);
+            say("%s %s %u\n", o->name, name, (u32)x);
+        }
+        else if (x) {
+            err("%s: %s uses a5 (at %s+%x): build its object with -ffixed-a5 (a library program's a5 is the library's)",
+                o->name, name, o->sec[k].name, (u32)first);
+            a5bad++;
+        }
+    }
+    free(at);
+    free(nm);
+    free(pend);
 }
 
 /* ---- the image, the relocations, the program file ---- */
@@ -1655,6 +1901,12 @@ static const char *rname(u32 t)
     return b;
 }
 static int part_of(int out) { return out <= O_RODATA ? 0 : 1; }
+/* (D74) a ZEXL import: (place, slot << 16 | addend), kept in rl[1] two words an import */
+static void addimp(u32 place, u32 v)
+{
+    addrel(1, place);
+    addrel(1, v);
+}
 static void perror2(struct obj *o, struct sec *s, struct rela *r, const char *what, const char *name)
 {
     err("%s: %s at %s+%x: %s %s", o->name, rname(r->info & 255), s->name, r->off, what, name ? name : "");
@@ -1741,6 +1993,27 @@ static void relocate(struct obj *o, struct sec *s)
             q[1] = v;
         } else
             q[0] = v;
+        /* (D74) a ZEXL program's references to the library: imports (tools/mkzexe.py's rules) */
+        if (is_import(&tg)) {
+            u32 slot = (tg.s - IMP_BASE) >> 16;
+            i32 a = r->add;
+            if (t == 4 && r->off >= 2 && (s->flags & 4) && !(p & 1) && a == 0 && (q[-2] == 0x60 || q[-2] == 0x61) &&
+                q[-1] == 0xFF) {
+                int call = q[-2] == 0x61;   /* gcc's tail call (bra.l) or bsr.l: jmp/jsr abs.l, the same six bytes */
+                q[-2] = 0x4E;
+                q[-1] = call ? 0xB9 : 0xF9;
+                addimp(p, slot << 16);
+            } else if (t != 1)
+                err("%s: %s at %s+%x to %s: only a 32-bit address may name a library's symbol", o->name, rname(t),
+                    s->name, r->off, tg.name);
+            else if (p & 1)
+                err("%s: %s at %s+%x to %s: not an even word of the image", o->name, rname(t), s->name, r->off, tg.name);
+            else if (a < -0x8000 || a >= 0x8000)
+                err("%s: %s at %s+%x to %s: addend %d outside 16 bits", o->name, rname(t), s->name, r->off, tg.name, a);
+            else
+                addimp(p, slot << 16 | ((u32)a & 0xFFFF));
+            continue;
+        }
         /* the program's relocation table (tools/mkzexe.py's rules) */
         if (!pure) {
             if (t == 1) {
@@ -1832,7 +2105,7 @@ static int u32cmp(const void *a, const void *b)
 #ifndef ZENIX_VSTR
 #define ZENIX_VSTR "0.2"
 #endif
-static const char USAGE[] = "usage: zld [-v] [-s STACK] [-M MAP] [--defsym=SYM=VALUE] [--wrap=SYM] [-L DIR] -o OUT "
+static const char USAGE[] = "usage: zld [-v] [-s STACK] [-M MAP] [--debug=FILE] [--defsym=SYM=VALUE] [--wrap=SYM] [-L DIR] -o OUT "
                             "FILE.o|LIB.a|-lNAME ...\n";
 static void usage(void)
 {
@@ -1897,6 +2170,200 @@ static void writemap(const char *name)
         die("%s: cannot write", name);
     free(e);
 }
+/* --debug=FILE (DESIGN D74 6.1, docs/d74-zenith-dev.md): the program's source lines and its functions' arguments and
+ * locals from the objects' stabs (tcc -g writes them), for zenith-debug. A text file:
+ *     ZDBG 1                        the format
+ *     F PATH                        a source file (the compile's folder joined to its name)
+ *     f NAME START END              a function, its offsets in the program (hex)
+ *     L OFFSET LINE                 code at OFFSET (hex) begins LINE of the last F
+ *     a NAME FRAMEOFF SIZE KIND     an argument of the last f (frame offset from a6, decimal); v: a local
+ * KIND: i signed, u unsigned, c char, p pointer, f float, d double, s anything else (a struct, an array: bytes).
+ * Functions in sections the link left out are left out; objects without stabs give nothing. */
+struct dtype { int size; char kind; };
+static struct dtype *dty;
+static u32 ndty;
+static const char *dtype_parse(const char *p, struct dtype *out, const char *name);
+static void dtype_set(u32 n, struct dtype t)
+{
+    if (n > 100000)
+        return;
+    if (n >= ndty) {
+        u32 m = n + 64;
+        dty = xgrow(dty, m * sizeof *dty);
+        memset(dty + ndty, 0, (m - ndty) * sizeof *dty);
+        ndty = m;
+    }
+    dty[n] = t;
+}
+static long dnum(const char **p)
+{
+    long v = 0;
+    int neg = 0;
+    if (**p == '-') { neg = 1; (*p)++; }
+    while (**p >= '0' && **p <= '9') v = v * 10 + (*(*p)++ - '0');
+    return neg ? -v : v;
+}
+static const char *dtype_parse(const char *p, struct dtype *out, const char *name)
+{
+    out->size = 4;
+    out->kind = 'i';
+    if (*p >= '0' && *p <= '9') {
+        u32 n = (u32)dnum(&p);
+        if (*p == '=') {
+            p = dtype_parse(p + 1, out, name);
+            dtype_set(n, *out);
+        } else if (n < ndty && dty[n].size)
+            *out = dty[n];
+        return p;
+    }
+    switch (*p) {
+    case '*': case 'f': {
+        struct dtype t;
+        p = dtype_parse(p + 1, &t, 0);
+        out->size = 4;
+        out->kind = 'p';
+        return p;
+    }
+    case 'k': case 'B':
+        return dtype_parse(p + 1, out, name);
+    case 'e':
+        return p + strlen(p);
+    case 's': case 'u':
+        p++;
+        out->size = (int)dnum(&p);
+        out->kind = 's';
+        return p + strlen(p);
+    case 'x':
+        out->size = 0;
+        out->kind = 's';
+        return p + strlen(p);
+    case 'a': {
+        long lo, hi;
+        struct dtype ix, el;
+        if (p[1] != 'r') return p + strlen(p);
+        p = dtype_parse(p + 2, &ix, 0);
+        if (*p == ';') p++;
+        lo = dnum(&p); if (*p == ';') p++;
+        hi = dnum(&p); if (*p == ';') p++;
+        p = dtype_parse(p, &el, 0);
+        out->size = hi >= lo && hi - lo < 0x1000000 ? (int)((hi - lo + 1) * el.size) : 0;
+        out->kind = 's';
+        return p;
+    }
+    case 'r': {
+        static const struct { const char *n; int size; char kind; } names[] = {
+            { "char", 1, 'c' }, { "signed char", 1, 'i' }, { "unsigned char", 1, 'u' }, { "bool", 1, 'u' },
+            { "_Bool", 1, 'u' }, { "short int", 2, 'i' }, { "short unsigned int", 2, 'u' }, { "int", 4, 'i' },
+            { "long int", 4, 'i' }, { "unsigned int", 4, 'u' }, { "long unsigned int", 4, 'u' },
+            { "long long int", 8, 'i' }, { "long long unsigned int", 8, 'u' }, { "float", 4, 'f' },
+            { "double", 8, 'd' }, { "long double", 8, 'd' } };
+        u32 k;
+        for (k = 0; name && k < sizeof names / sizeof names[0]; k++)
+            if (!strcmp(name, names[k].n)) {
+                out->size = names[k].size;
+                out->kind = names[k].kind;
+            }
+        return p + strlen(p);
+    }
+    }
+    return p + strlen(p);
+}
+static void writedbg(const char *name)
+{
+    FILE *f = fopen(name, "w");
+    struct obj *o;
+    if (!f)
+        die("%s: cannot write", name);
+    fputs("ZDBG 1\n", f);
+    for (o = objs; o; o = o->next) {
+        int k, st = -1, ss = -1;
+        u8 *tab;
+        char *str, dir[512], nm[256];
+        u32 n, i, base = 0, next = 0, fstart = 0, fok = 0, strsz;
+        for (k = 1; k < o->nsec; k++) {
+            if (!strcmp(o->sec[k].name, ".stab")) st = k;
+            if (!strcmp(o->sec[k].name, ".stabstr")) ss = k;
+        }
+        if (st < 0 || ss < 0 || o->sec[st].size < 12 || o->sec[st].size > (8u << 20) || o->sec[ss].size > (8u << 20))
+            continue;
+        n = o->sec[st].size / 12;
+        strsz = o->sec[ss].size;
+        tab = xalloc(n * 12);
+        str = xalloc(strsz + 1);
+        rd(o->file, o->base + o->sec[st].off, tab, n * 12, o->name);
+        rd(o->file, o->base + o->sec[ss].off, str, strsz, o->name);
+        str[strsz] = 0;
+        dir[0] = 0;
+        ndty = 0;
+        free(dty);
+        dty = 0;
+        for (i = 0; i < n; i++) {
+            const u8 *e = tab + i * 12;
+            u32 sx = be32(e), v = be32(e + 8), ty = e[4], desc = be16(e + 6);
+            const char *t = base + sx < strsz ? str + base + sx : "";
+            const char *c;
+            if (ty == 0) {            /* a unit's header: its strings follow the previous unit's */
+                base = next;
+                next = base + v;
+                continue;
+            }
+            switch (ty) {
+            case 0x64: case 0x84:     /* N_SO, N_SOL: a source file (a folder first when it ends in /) */
+                if (!*t)
+                    break;
+                if (t[strlen(t) - 1] == '/' && ty == 0x64) {
+                    snprintf(dir, sizeof dir, "%s", t);
+                    break;
+                }
+                fprintf(f, "F %s%s\n", t[0] == '/' ? "" : dir, t);
+                break;
+            case 0x24:                /* N_FUN: "name:F1" */
+                c = strchr(t, ':');
+                fok = 0;
+                if (!c || c == t || (u32)(c - t) >= sizeof nm)
+                    break;
+                memcpy(nm, t, (u32)(c - t));
+                nm[c - t] = 0;
+                for (k = 1; k < o->nsym && !fok; k++) {
+                    struct esym *y = &o->sym[k];
+                    struct sec *se;
+                    if (!y->name || strcmp(o->str + y->name, nm) || !y->shndx || y->shndx >= o->nsec)
+                        continue;
+                    se = &o->sec[y->shndx];
+                    if (!se->keep || se->gone || stmt_out[se->stmt] != O_TEXT)
+                        break;
+                    fstart = sec_value(o, y->shndx, y->value);
+                    fprintf(f, "f %s %x %x\n", nm, fstart, fstart + y->size);
+                    fok = 1;
+                }
+                break;
+            case 0x44:                /* N_SLINE: a line, its offset in the function */
+                if (fok && !((fstart + v) & 1))   /* (tcc's last line of a function may name its odd end) */
+                    fprintf(f, "L %x %u\n", fstart + v, desc);
+                break;
+            case 0xa0: case 0x80:     /* N_PSYM, N_LSYM: an argument, a local (or, outside a function, a type) */
+                c = strchr(t, ':');
+                if (!c || c == t || (u32)(c - t) >= sizeof nm)
+                    break;
+                memcpy(nm, t, (u32)(c - t));
+                nm[c - t] = 0;
+                if (c[1] == 't' || c[1] == 'T') {
+                    struct dtype d;
+                    dtype_parse(c + 2, &d, nm);
+                } else if (fok) {
+                    struct dtype d;
+                    dtype_parse(c[1] == 'p' ? c + 2 : c + 1, &d, 0);
+                    fprintf(f, "%c %s %d %d %c\n", ty == 0xa0 ? 'a' : 'v', nm, (int)v, d.size, d.kind);
+                }
+                break;
+            }
+        }
+        free(tab);
+        free(str);
+    }
+    if (fclose(f))
+        die("%s: cannot write", name);
+}
 static u32 num(const char *s, const char *what)
 {
     char *e;
@@ -1913,11 +2380,107 @@ static u32 num(const char *s, const char *what)
 struct defsym {
     char *name, *val;
 };
+/* (D74) an import list (tools/mklib.py's NAME.imp.ld: "NAME = NUMBER;" lines, comments in slash-star or after #),
+ * read as ld reads such a linker script: each an absolute symbol, defined where the file stands among the inputs ->
+ * 0, -1 when the file is not such a list (nothing defined then) */
+static int assigns(int f, const char *path)
+{
+    u32 n = files[f].size, i = 0, k;
+    char *t;
+    if (n > (4u << 20))
+        return -1;
+    t = xalloc(n + 1);
+    rd(f, 0, t, n, path);
+    t[n] = 0;
+    for (k = 0; k < 2; k++) {         /* pass 0 checks the whole file, pass 1 defines */
+        i = 0;
+        for (;;) {
+            char *nm, *e;
+            unsigned long v;
+            while (t[i] == ' ' || t[i] == '\t' || t[i] == '\n' || t[i] == '\r' || t[i] == '#' || (t[i] == '/' && t[i + 1] == '*')) {
+                if (t[i] == '#')
+                    while (t[i] && t[i] != '\n') i++;
+                else if (t[i] == '/') {
+                    char *c = strstr(t + i + 2, "*/");
+                    if (!c) { free(t); return -1; }
+                    i = (u32)(c - t) + 2;
+                } else
+                    i++;
+            }
+            if (!t[i])
+                break;
+            if (!(t[i] == '_' || (t[i] >= 'a' && t[i] <= 'z') || (t[i] >= 'A' && t[i] <= 'Z'))) { free(t); return -1; }
+            nm = t + i;
+            while (t[i] == '_' || t[i] == '.' || (t[i] >= '0' && t[i] <= '9') || (t[i] >= 'a' && t[i] <= 'z') ||
+                   (t[i] >= 'A' && t[i] <= 'Z'))
+                i++;
+            e = t + i;
+            while (t[i] == ' ' || t[i] == '\t') i++;
+            if (t[i] != '=') { free(t); return -1; }
+            i++;
+            while (t[i] == ' ' || t[i] == '\t') i++;
+            if (t[i] < '0' || t[i] > '9') { free(t); return -1; }
+            errno = 0;
+            {
+                char *q;
+                v = strtoul(t + i, &q, 0);
+                if (errno || v > 0xffffffffUL || q == t + i) { free(t); return -1; }
+                i = (u32)(q - t);
+            }
+            while (t[i] == ' ' || t[i] == '\t') i++;
+            if (t[i] != ';') { free(t); return -1; }
+            i++;
+            if (k) {
+                struct gsym *g;
+                char c = *e;
+                *e = 0;
+                g = lookup(nm, 1);
+                *e = c;
+                if (g->st == G_DEF && !g->script)
+                    die("%s: %s is defined by an object already", path, g->name);
+                g->script = SC_DEFSYM;
+                g->st = G_DEF;
+                g->value = (u32)v;
+                g->alias = 0;
+            }
+        }
+    }
+    free(t);
+    return 0;
+}
 
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "--help")) { fputs(USAGE, stdout); return 0; }
     if (argc == 2 && !strcmp(argv[1], "--version")) { puts("zld " ZENIX_VSTR); return 0; }
+    if (argc > 2 && !strcmp(argv[1], "--a5-list")) {     /* (D74, for tools/zld-host-test.sh) each function's a5 */
+        int k;
+        files = xalloc(argc * sizeof *files);
+        for (k = 2; k < argc; k++) {
+            int fd2 = open(argv[k], O_RDONLY), f = nfiles++, j;
+            off_t sz;
+            struct obj *ob;
+            if (fd2 < 0)
+                die("%s: cannot open", argv[k]);
+            sz = lseek(fd2, 0, SEEK_END);
+            close(fd2);
+            files[f].path = argv[k];
+            files[f].size = (u32)sz;
+            files[f].argi = k;
+            ob = load_obj(f, 0, (u32)sz, xstrdup(argv[k]), 0);
+            for (j = 1; j < ob->nsec; j++) {
+                struct sec *se = &ob->sec[j];
+                u8 *c;
+                if (!(se->flags & 4) || !(se->flags & SHF_ALLOC) || se->type == SHT_NOBITS || !se->size)
+                    continue;
+                c = xalloc(se->size + 2);
+                rd(f, se->off, c, se->size, argv[k]);
+                a5scan(ob, j, c, se->size, 1, 0);
+                free(c);
+            }
+        }
+        return 0;
+    }
     int i, verbose = 0, nin = 0, ndirs = 0;
     u32 stack = 0;
     struct defsym *ds;
@@ -1945,6 +2508,8 @@ int main(int argc, char **argv)
             verbose = 1;
         else if (!strcmp(a, "-M") && i + 1 < argc)
             mapname = argv[++i];
+        else if (!strncmp(a, "--debug=", 8) && a[8])
+            dbgname = a + 8;
         else if (!strncmp(a, "--defsym=", 9)) {
             char *eq = strchr(a + 9, '=');
             if (!eq || eq == a + 9 || !eq[1])
@@ -2041,8 +2606,8 @@ int main(int argc, char **argv)
             o = load_obj(f, 0, sz, xstrdup(a), 0);
             o->id = nextid;
             nextid += 2;
-        } else
-            die("%s: not an ELF object or an archive", a);
+        } else if (assigns(f, a) < 0)
+            die("%s: not an ELF object, an archive or a list of NAME = NUMBER; lines", a);
     }
     if (curfd >= 0)
         close(curfd);
@@ -2092,11 +2657,13 @@ int main(int argc, char **argv)
         rd(so->file, so->base + start->off, m, 8, so->name);
         if (!memcmp(m + 4, "ZEX2", 4))
             pure = 1;
+        else if (!memcmp(m + 4, "ZEXL", 4))
+            zexl = 1;         /* (D74) a program bound to a shared library: ZEXE's layout, imports */
         else if (memcmp(m + 4, "ZEXE", 4))
             die("no ZEXE header at offset 4 (crt0's .text.start first)");
-        if (start->size < (pure ? 40u : 32u))
+        if (start->size < (pure ? 40u : zexl ? 56u : 32u))
             die("%s: crt0's .text.start (%u bytes) is shorter than the %s header", so->name, start->size,
-                pure ? "ZEX2" : "ZEXE");
+                pure ? "ZEX2" : zexl ? "ZEXL" : "ZEXE");
         if (!pure) {
             g = lookup("__text_end", 0);
             g->script = SC_NONE;
@@ -2163,6 +2730,8 @@ int main(int argc, char **argv)
     }
     if (mapname)
         writemap(mapname);
+    if (dbgname)
+        writedbg(dbgname);
 
     /* the image: every loaded output section from address 0 (objcopy -O binary) */
     imgsz = 0;
@@ -2205,7 +2774,27 @@ int main(int argc, char **argv)
         }
     if (pure)
         got_fill();
+    if (zexl) {                       /* (D74) no a5 in the program's code; libgcc's helpers save and restore it */
+        for (o = objs; o; o = o->next) {
+            const char *lp = strstr(o->name, "libgcc.a(");
+            if (lp && (lp == o->name || lp[-1] == '/'))
+                continue;
+            for (i = 1; i < o->nsec; i++) {
+                struct sec *s = &o->sec[i];
+                if (!s->keep || s->gone || !(s->flags & 4) || s->type == SHT_NOBITS || !s->size ||
+                    stmt_out[s->stmt] != O_TEXT || s->addr + s->size > imgsz)
+                    continue;
+                a5scan(o, i, img + s->addr, s->size, 0, s->stmt == S_START ? 56 : 0);   /* (crt0-zl's header is data) */
+            }
+        }
+        if (init_hi != init_lo)
+            err("%s: .init_array: a library program's start (_zlstart) runs no constructors", outname);
+        if (fini_hi != fini_lo)
+            err("%s: .fini_array: a library program's start (_zlstart) runs no destructors", outname);
+    }
     if (nerr) {
+        if (zexl)
+            err("%s: cannot be a ZEXL program", outname);
         if (perr)
             err("%s: cannot be a ZEX2 program (%u problems)", outname, perr);
         exit(1);
@@ -2214,10 +2803,10 @@ int main(int argc, char **argv)
     /* the program file (tools/mkzexe.py) */
     for (i = 0; i < 2; i++)
         if (rn[i])
-            qsort(rl[i], rn[i], 4, u32cmp);
+            qsort(rl[i], zexl && i ? rn[i] / 2 : rn[i], zexl && i ? 8 : 4, u32cmp);   /* (imports: by place) */
     if (!pure) {
         u32 isz = (imgsz + 3) & ~3u, mem;
-        if (memcmp(img + 4, "ZEXE", 4))
+        if (memcmp(img + 4, zexl ? "ZEXL" : "ZEXE", 4))
             die("no ZEXE header at offset 4");
         outsz = isz + rn[0] * 4;
         mem = bss_end > outsz ? bss_end : outsz;
@@ -2229,15 +2818,25 @@ int main(int argc, char **argv)
         put32(out + 16, rn[0]);
         put32(out + 20, isz);
         put32(out + 24, stack);
-        g = lookup("stage0_blob", 0);
-        put32(out + 28, 0);
+        g = zexl ? 0 : lookup("stage0_blob", 0);
+        put32(out + 28, zexl ? rn[1] / 2 : 0);
+        if (zexl) {                   /* crt0-zl's library path: under /lib/, no .., no //, at most 23 bytes */
+            char lib[25];
+            memcpy(lib, out + 32, 24);
+            lib[24] = 0;
+            if (strncmp(lib, "/lib/", 5) || strstr(lib, "..") || strstr(lib, "//") || strlen(lib) > 23)
+                die("%s: the library's path is not one under /lib/ (crt0-zl.S)", outname);
+            if (verbose)
+                say("%s: ZEXL image %uB, %u relocs, %u imports from %s, mem %uB\n", outname, isz, rn[0], rn[1] / 2, lib,
+                    mem);
+        }
         if (g && !g->script && (g->st == G_DEF || g->st == G_DEFW)) {
             struct target tg;
             gtarget(g, &tg, 0);
             if (tg.kind == T_SEC)
                 put32(out + 28, tg.s);
         }
-        if (verbose)
+        if (verbose && !zexl)
             say("%s: image %uB, %u relocs, mem %uB\n", outname, isz, rn[0], mem);
     } else {
         u32 dlen = imgsz - text_end, mem;

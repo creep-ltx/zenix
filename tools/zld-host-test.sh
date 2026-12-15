@@ -121,7 +121,7 @@ must_fail "common symbol" "$T/comm.o: shared_c is a common symbol" $L "$T/comm.o
 must_fail "PC-relative overflow" "$T/far1.o: R_68K_PC16 at .text.main+0x2: far is out of reach" $L "$T/far1.o" "$T/far2.o" $Z
 must_fail "a relocation a program cannot carry" "$T/abs16.o: unsupported relocation R_68K_16" $L "$T/abs16.o" $Z
 must_fail "no crt0" "no _start" "$T/ok.o" $Z
-must_fail "not an object" "not an ELF object or an archive" $L "$T/undef.c" $Z
+must_fail "not an object" "not an ELF object, an archive or a list" $L "$T/undef.c" $Z
 must_fail "a missing library" "cannot find libnothere.a" $L "$T/ok.o" -lnothere
 must_fail "--defsym with an expression" "only a symbol or a number" --defsym=a=b+4 $L "$T/ok.o" $Z
 must_fail "--defsym to an undefined symbol" "--defsym a: undefined symbol \`nowhere'" --defsym=a=nowhere $L "$T/ok.o" $Z
@@ -169,6 +169,53 @@ must_fail "ZEX2: 8-bit table offsets past 32 entries" "reached with 8-bit offset
 must_fail "a crt0 shorter than the ZEXE header" "shorter than the ZEXE header" "$T/tiny.o" "$T/ok.o" $Z
 must_fail "a crt0 shorter than the ZEX2 header" "shorter than the ZEX2 header" "$T/tiny2.o" "$T/ok.o" $ZP
 must_fail "a program past 4 GB" "the program is larger than 4 GB" $L "$T/big.o" $Z
+
+# ---- ZEXL, a program bound to the kit's library (DESIGN D74 3.2; the build's own ZEXL programs are compared above) ----
+ZC=$B/crt0-zl.o
+ZI=$B/zl/libzt.imp.ld
+ZCF="-ffixed-a5 -O2"
+mk ztail.c 'int zt_open(const char *p); extern int zt_th; int main(void) { return zt_th + zt_open("x"); }' "$ZCF"
+mk za5.S '	.section .text.main,"ax"
+	.globl main
+main:	move.l %a5,%d0
+	rts'
+mk zmovem.S '	.section .text.main,"ax"
+	.globl main
+main:	movem.l %d2/%a4-%a6,-(%sp)
+	movem.l (%sp)+,%d2/%a4-%a6
+	rts'
+mk zctor.c 'static int v; static void f(void) { v = 1; } void (*const g)(void) __attribute__((section(".init_array"), used)) = f; int main(void) { return v; }' "$ZCF"
+mk zpc.S '	.section .text.main,"ax"
+	.globl main
+main:	lea zt_open(%pc),%a0
+	rts'
+mk zadd.S '	.section .text.main,"ax"
+	.globl main
+main:	move.l #zt_th+0x12345,%d0
+	rts'
+"${P}gcc" -m68020-60 -c user/crt0-zl.S -DZL_PATH='"/usr/libzt.1"' -include "$B/zl/libzt-abi.h" -o "$T/crt0-bad.o" 2>>"$T/gcc.log"
+check $? "the ZEXL test objects compile" "$(tail -3 "$T/gcc.log")"
+"${P}gcc" -m68020-60 -msoft-float -nostdlib -nostartfiles -T link/user.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
+    -Wl,-u,__init_array_start,-u,__init_array_end,-u,__fini_array_start,-u,__fini_array_end \
+    -o "$T/ztail.elf" "$ZC" "$T/ztail.o" "$ZI" $LG >"$T/ld.txt" 2>&1 &&
+    TOOLPREFIX=$P python3 tools/mkzexe.py "$T/ztail.elf" "$T/ztail.ref" >>"$T/ld.txt" 2>&1 &&
+    "$T/zld-asan" -o "$T/ztail.zx" "$ZC" "$T/ztail.o" "$ZI" $LG >"$T/out.txt" 2>&1 && cmp -s "$T/ztail.ref" "$T/ztail.zx"
+check $? "ZEXL: a tail call and a data import, zld's program is ld + mkzexe.py's byte for byte" "$(tail -2 "$T/ld.txt") $(head -2 "$T/out.txt")"
+[ "$(od -An -tx1 -j4 -N4 "$T/ztail.zx" | tr -d ' ')" = 5a45584c ] && [ "$(od -An -tu4 --endian=big -j28 -N4 "$T/ztail.zx" | tr -d ' ')" -ge 3 ]
+check $? "ZEXL: the magic and at least three imports (the call, the data, the ABI mark)"
+must_fail "ZEXL: a5 in the program's code" "main uses a5 (at .text.main+0x0): build its object with -ffixed-a5" "$ZC" "$T/za5.o" "$ZI" $LG
+must_fail "ZEXL: a5 in a movem list" "main uses a5" "$ZC" "$T/zmovem.o" "$ZI" $LG
+must_fail "ZEXL: a constructor" ".init_array: a library program's start (_zlstart) runs no constructors" "$ZC" "$T/zctor.o" "$ZI" $LG
+must_fail "ZEXL: a PC-relative reference to the library" "to zt_open: only a 32-bit address may name a library's symbol" "$ZC" "$T/zpc.o" "$ZI" $LG
+must_fail "ZEXL: an addend past 16 bits" "addend 74565 outside 16 bits" "$ZC" "$T/zadd.o" "$ZI" $LG
+must_fail "ZEXL: a library outside /lib" "the library's path is not one under /lib/" "$T/crt0-bad.o" "$T/ztail.o" "$ZI" $LG
+printf 'zt_open = 0xE0000000;\nbroken\n' >"$T/bad.imp.ld"
+must_fail "ZEXL: an import list that is not one" "not an ELF object, an archive or a list" "$ZC" "$T/ztail.o" "$T/bad.imp.ld" $LG
+# the decoder that finds a5 (zld has no objdump on Zenix) against objdump, function by function: the ZEXL programs'
+# objects (none may use a5), the library's and the C library's (which do, about 2,000 functions)
+python3 tools/a5-compare.py "$T/zld" "${P}objdump" "$B"/*.no "$B"/*.uo "$B"/zl/*.po $(find "$B/lc" "$B/lcz" -name '*.o') \
+    >"$T/a5.txt" 2>&1
+check $? "zld's 68k decoder finds a5 where objdump does ($(tail -1 "$T/a5.txt"))" "$(head -3 "$T/a5.txt")"
 
 # ---- damaged objects and archives, under the sanitizers ----
 "${P}ar" rcs "$T/small.a" "$T/twice2.o" "$T/ok.o" 2>/dev/null

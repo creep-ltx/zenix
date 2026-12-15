@@ -943,7 +943,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
 - **D71 (Zenith's small tools, branch d70-tools, 2026-12-14; docs/d71-zenith-tools.md 8):** the clipboard type
   `png` (`DPY_CLIP`): the clipboard's bytes are one whole PNG file (at most `DPY_CLIPMAX`), set by `zenith-shot`; a
   reader that does not know a type ignores it. **Not frozen** (internal to the package zenith, which ships both ends):
-  `/lib/zenith/grab`'s command line (`info`, `X Y W H`, `-check`) and output. **Not frozen yet, frozen when the
+  `/lib/zenith/grab`'s command line (`info`, `X Y W H`, `-check`) and output (the helper was removed in D74: zenith-shot reads the server itself). **Not frozen yet, frozen when the
   package zenith first ships** (with the other Zenith programs' files, D70 stages 6-12): the launcher entries
   `calculator.app`, `monitor.app`, `screenshot.app`, `software.app`, `markdown.app`, `help.app` and their `types`, the
   keys and settings files `~/.config/zenith-calc|zenith-monitor|zenith-shot|zenith-software|zenith-mdview|zenith-help/`
