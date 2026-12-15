@@ -508,7 +508,12 @@ static void key(const struct dpyev *e, int code)
         if (code == 13) { find_next(1); return; }
         if (code == 27 || code == KM_DOWN) { find_focus = 0; zx_dirty |= D_HEAD; return; }
         int r = zx_field_key(&findf, code);
-        if (r == ZLED_MORE) { find_here(); if (nmatch) show_match(); zx_dirty |= D_HEAD | D_PAGE | D_STATUS; }
+        if (r == ZLED_MORE) {           /* (the page drawn again only when its marks change: a page takes seconds) */
+            int was = nmatch;
+            find_here();
+            if (nmatch) show_match();
+            zx_dirty |= D_HEAD | D_STATUS | (nmatch || was ? D_PAGE : 0);
+        }
         if (r != ZLED_OTHER) return;
     }
     int a = zx_action(&K, code);

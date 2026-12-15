@@ -614,3 +614,69 @@ goes (12+), the FS-UAE parts and screenshots (4).
   130 KB, batch 1's tdefl by runs 349 KB). A lazy level was tried and dropped (larger files).
 - **Memory:** 64 KB of window, 32 KB of hash, 32 KB of symbols (level 2): ~140 KB while saving (tdefl: ~300 KB).
 - **zenith-shot's size:** 89,248 bytes (batch 1: 89,020; zdefl 11 KB of code against tdefl's 9).
+
+### 13.2 zenith-archive
+
+- **Built as 12.2 says.** `display/ztools/arcz.c` (12 KB of code) gives one interface over the kinds: D33's LhA and
+  LZX readers, Ahiru's zip reader (the same objects unlha and Ahiru build), tar (ustar, GNU long names, pax `path`)
+  and gz read here, a tar.gz read through an inflating source (a read behind starts the stream again; a listing
+  inflates it once). Writers: zip (deflate by zdefl; stored for small or already packed files; flag 11 for UTF-8
+  names), tar (GNU long names past 100 bytes), tar.gz, gz. Adding or removing writes a new file beside the old one
+  (zip members copied packed, without inflating) and renames it over.
+- **The window** (`archive.c`, 23 KB) lists folder by folder, searches, sorts, marks (Space, Ctrl+click), opens a
+  member with its program (taken out into `~/.cache/zenith-archive/open`), drags marked members out (taken out into
+  `~/.cache/zenith-archive/drag` while the button is held: a big member makes the drag start late; "drag again" is
+  said when the button was let go first), takes dropped files in. Extract, add, remove and new run as its own command
+  line in a child (`-x`, `-a`, `-d`, `-c` with `-P` progress lines), read with `zrun`: the window keeps answering and
+  Esc stops the child.
+- **From Files:** the `.app` types open archives in the window. Files has no context menu or "actions" list, so
+  "extract here" from Files is the window's Extract (or `zenith-archive -x`); 13.5 asks for an actions list.
+- **Left out:** LhA and LZX writing (no compressor in Zenix), encrypted zips, ZIP64, renaming members, ownership in
+  tar, a second member of a multi-member .gz.
+
+### 13.3 zenith-connect and Files' network places
+
+- **Built as 12.3 says:** `display/lib/places.c` (2 KB) reads and writes `~/.config/zenith-files/places` (comments
+  kept, a bad line skipped); zenith-connect (9 KB of its own) adds (the name from the export's last part, made
+  unique), connects (`mount -t nfs` through `zrun_root`: root itself, others through sudo with the password in the
+  bar), disconnects, forgets, opens in Files; `-c NAME` connects at once. A mount made elsewhere shows within 2 s.
+- **The Files hook:** 40 lines in `display/zfiles/main.c`: the places file read after the mounts (a connected place
+  takes its mount's row and name; one not connected is a dim row; "Connect to server..." last), a click on those runs
+  zenith-connect, the places read again when Files gets the focus back, no drop onto a place that is not connected.
+- **SFTP:** not built (12.4: a filesystem server over the ssh library, ~15-20 KB, and a privilege question for the
+  main session); zenith-connect says so when given an sftp address.
+
+### 13.4 zenith-pdf
+
+- **Licences:** 12.5 (MuPDF AGPL-3.0-or-later: ruled out; Poppler: mixed GPL parts and too big). Zenix's own
+  renderer: `pdfobj.c` (13 KB: lexer, xref tables and streams, hybrid files, /Prev chains, object streams, the
+  rebuild by scanning for `N G obj`, the filters Flate+predictors, LZW, ASCIIHex, ASCII85, RunLength, the page tree
+  with inherited boxes, resources and /Rotate), `pdfdraw.c` (23 KB at -Os: the content interpreter, fonts, colours,
+  images, Form XObjects, text collection), `pdfrast.c` (3.5 KB: paths at 4 x 16 samples a pixel, a glyph cache,
+  images), the window `pdf.c` (12 KB). Numbers are 16.16 fixed point (no floating point library).
+- **Text:** simple and Type0 (Identity-H/V, CIDToGIDMap, W arrays) fonts; embedded TrueType (FontFile2) drawn smooth
+  by display/ttf's rasteriser (`ttf_grey`), a subset without a usable cmap read by glyph number (or its (3,0) table);
+  Type1, CFF and the standard 14 drawn in Go (or Go Mono for fixed-pitch fonts) placed by the PDF's widths. The text
+  for find from ToUnicode, else the encoding (WinAnsi, MacRoman, Differences with glyph names).
+- **Found on the way:** display/ttf/ttf.c lost glyphs reached through idRangeOffset (fixed, its own commit).
+- **The window:** a page at a time, fit width / page / zoom, a sidebar of page pictures made in idle time (64 kept),
+  a page field, find across pages with the matches marked, the next page's display list read ahead. A page is a
+  display list once; the rows in view are drawn in strips of 32 rows and sent to the server.
+- **On the PC** the cairo test page is within 1.2 of 255 of poppler's (blurred mean difference); hand-made PDFs
+  within 0.2.
+- **Left out (said in the status line when a page has them):** Type3 fonts, shadings, patterns (grey), soft masks and
+  groups, blend modes, JPX/JBIG2/CCITT, dashes, caps and joins (square), path clips (their box), turned text (drawn
+  level), annotations, 16-bit images, non-Identity CMaps, encryption, text selection.
+
+### 13.5 Kit, server and system changes wanted (not made here)
+
+1. **An "actions" list in zenith-files** (a right-click menu or an Open-with list from the `.app` files): "Extract
+   here" and "Make an archive" would run `zenith-archive -x` / `-c`; today the window does it.
+2. **A larger drag payload or drag by reference:** dragging archive members out needs them taken out first; a
+   `DND_PATHS` type with a "make it when dropped" callback would avoid the wait.
+3. **libz's memcpy/memmove by longwords when the ends are not aligned** (the 68020+ allows it; a PNG row is 3w+1
+   bytes): zdefl copies by itself meanwhile.
+4. **The kit as a shared library** (batch 1's 11.4): zenith-archive and zenith-pdf are 148 KB and 134 KB, of which
+   ~55 KB each is the kit, libdisplay and libz.
+5. **User mounts or a mount helper** for SFTP places (12.4), and an SFTP client (D21's approved `sftp`).
+6. **An italic and a serif font in the themes** (batch 1's 11.4 5): zenith-pdf's stand-in for Times is sans.
