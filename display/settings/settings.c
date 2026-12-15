@@ -8,7 +8,8 @@
  *   Display     the card's sizes through screenprefs (-l, desktop-card; root's -s saves /etc/screen), with a revert
  *   Keyboard    the keymap and the key repeat through /bin/keymap (CON_KEYMAP; root's /etc/keymap)
  *   Mouse       ~/.config/zdesk/mouse (root: /etc/zdesk/mouse), mouseprefs' file, applied at once (DPY_MOUSE)
- *   Date & time the clock (root: SYS_settime), the time servers of /etc/sntp, sntp
+ *   Date & time the panel's clock (D73: the date, 12/24 hours, seconds, week numbers, the week's first day, the time
+ *               zone: ~/.config/zenith/settings), the system clock (root: SYS_settime), /etc/sntp's servers, sntp
  *   Sound, Network, Users: what the system has (read; root may name the machine)
  *   Startup     the session's "start" lines
  *   About       the machine: processor, memory, graphics, Zenix's version
@@ -20,6 +21,7 @@
 #include "../../user/cfgfile.h"
 #include "../../kernel/keymapproto.h"
 #include "../imgload.h"
+#include "../zenith/zclock.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -162,7 +164,7 @@ static const struct { const char *name, *icon, *words, *sub; } panes[NP] = {
     { "Display", "screen", "screen mode size resolution depth bits card monitor", "The graphics card's picture" },
     { "Keyboard", "terminal", "keymap layout language repeat delay rate keys", "The keymap and the key repeat" },
     { "Mouse", "mouse", "pointer speed acceleration buttons left hand double click", "Speed, buttons, double-click" },
-    { "Date & time", "info", "clock date time zone sntp network time server", "The clock and the time servers" },
+    { "Date & time", "info", "clock date time zone sntp network time server week calendar hours seconds panel", "The clock and the time servers" },
     { "Sound", "sound", "audio volume beep speaker", "Paula's sound" },
     { "Network", "network", "ethernet ip address name host dns interface wifi", "The machine's name and its network" },
     { "Users", "home", "account password user group login", "Who uses this Amiga" },
@@ -174,7 +176,8 @@ enum { RK_HEAD, RK_TEXT, RK_INFO, RK_CHOICE, RK_SPIN, RK_TOGGLE, RK_SLIDER, RK_S
 enum { I_NONE, I_THEME, I_ACCENT, I_WALLKIND, I_WALLCOL, I_WALLPATH, I_WALLFIT, I_UIFONT, I_UISIZE, I_MONOFONT,
        I_MONOSIZE, I_SAMPLE, I_SCALE, I_SHADOWS, I_DRAG, I_MODE, I_MODEAPPLY, I_KEYMAP, I_RDELAY, I_RRATE, I_KTRY,
        I_MSPEED, I_MACC, I_MBUTTONS, I_MDCLICK, I_MTEST, I_DATE, I_TIME, I_SETCLOCK, I_SNTP, I_SNTPNOW, I_BEEP,
-       I_HOSTNAME, I_PASSWD, I_STARTADD, I_STARTDEL, I_UNDO, I_CLOCK };
+       I_HOSTNAME, I_PASSWD, I_STARTADD, I_STARTDEL, I_UNDO, I_CLOCK,
+       I_TZ, I_CDATE, I_CORDER, I_CHOURS, I_CSECS, I_CWEEK, I_WSTART };     /* (D73: the clock's) */
 struct row {
     u8 kind, id, pane, idx;             /* idx: I_STARTDEL's entry */
     short y, h;                         /* placed in the pane's scrolled content */
@@ -221,6 +224,7 @@ static int dc_state;                    /* the double-click test: 0 waiting, 1 c
 static u32 dc_t;
 /* date and time */
 static char fdate[16], ftime[8], fsntp[64], fhost[32], fadd[96];
+static struct zc_cfg CC;                /* D73: the clock's settings (zclock.h), read with the pane */
 /* the field being edited (its buffer and room), and its cursor */
 static char *ebuf;
 static int ecap, ecur;
@@ -384,10 +388,13 @@ static void keymaps_read(void)
 }
 static void time_fields(void)
 {
-    struct zdt d;
-    zdate(sys_time(), &d);
-    snprintf(fdate, sizeof fdate, "%04d-%02d-%02d", d.year, d.mon, d.day);
-    snprintf(ftime, sizeof ftime, "%02d:%02d", d.hour, d.min);
+    zc_cfg_read(&CC);                   /* (D73: the fields are the clock's zone's local time) */
+    zc_t l = zc_tolocal(&CC.tz, sys_time());
+    long day = zc_day(l), sec = (long)(l - (zc_t)day * 86400);
+    int y, mo, d;
+    zc_civil(day, &y, &mo, &d);
+    snprintf(fdate, sizeof fdate, "%04d-%02d-%02d", y, mo, d);
+    snprintf(ftime, sizeof ftime, "%02d:%02d", (int)(sec / 3600), (int)(sec / 60 % 60));
     fsntp[0] = 0;
     char *f = zslurp("/etc/sntp", 4096, 0);
     for (char *l = f, *e; l && *l && !fsntp[0]; l = e) {
@@ -452,6 +459,20 @@ static void prefs_save(const char *key)
     if (r < 0)
         say("~/.config/zenith/settings: %s", zstrerror(r) ? zstrerror(r) : "cannot be written");
     else if (strcmp(key, "start"))
+        session_hup();
+}
+static void clock_save(int bit)          /* D73: the clock's line of this bit written, the session told */
+{
+    char l[80];
+    const char *key = zc_keys[0], *lines[1] = { l };
+    for (int i = 0; i < 7; i++)
+        if (bit == 1 << i)
+            key = zc_keys[i];
+    zc_cfg_out(&CC, bit, l, sizeof l);
+    int r = zt_settings_lines(&key, 1, lines, 1);
+    if (r < 0)
+        say("~/.config/zenith/settings: %s", zstrerror(r) ? zstrerror(r) : "cannot be written");
+    else
         session_hup();
 }
 static void mouse_save(void)
@@ -616,7 +637,15 @@ static void build_pane(int p)
         break;
     case P_TIME:
         add(RK_CLOCK, I_CLOCK, "", 0);
-        add(RK_INFO, 0, "Time zone", "UTC (Zenix keeps the clock in UTC)");
+        add(RK_SPIN, I_TZ, "Time zone", 0);
+        add(RK_HEAD, 0, "The panel's clock", 0);
+        add(RK_CHOICE, I_CDATE, "Show the date", 0);
+        add(RK_CHOICE, I_CORDER, "Day and month", 0);
+        add(RK_CHOICE, I_CHOURS, "Clock", 0);
+        add(RK_TOGGLE, I_CSECS, "Seconds", 0);
+        add(RK_TOGGLE, I_CWEEK, "Week number", 0);
+        add(RK_CHOICE, I_WSTART, "Week starts on", 0);
+        add(RK_TEXT, 0, "", "The zone is the clock's and the calendar's; the system keeps its clock in UTC.");
         add(RK_HEAD, 0, "Set the clock", 0);
         add(RK_FIELD, I_DATE, "Date", 0);
         add(RK_FIELD, I_TIME, "Time", 0);
@@ -778,6 +807,7 @@ static void rebuild(void)
 }
 
 /* ---------------------------------------------------------------- values of the controls */
+static int getv(int id);
 static int nvals(int id)
 {
     switch (id) {
@@ -801,6 +831,10 @@ static int nvals(int id)
     case I_MBUTTONS: return 2;
     case I_MDCLICK: return 20;          /* 0.15 .. 1.1 s */
     case I_SHADOWS: return 2;
+    case I_TZ: return zc_nzones + (getv(I_TZ) == zc_nzones);  /* (a zone of the user's own, not in the list: kept) */
+    case I_CDATE: return 3;
+    case I_CORDER: case I_CHOURS: case I_CSECS: case I_CWEEK: return 2;
+    case I_WSTART: return 3;
     }
     return 0;
 }
@@ -847,6 +881,15 @@ static int getv(int id)
         return 1;
     case I_MBUTTONS: return ms.flags & DPYMF_SWAP ? 1 : 0;
     case I_MDCLICK: { int v = (ms.dclick - 15 + 2) / 5; return v < 0 ? 0 : v > 19 ? 19 : v; }
+    case I_TZ:
+        for (int i = 0; i < zc_nzones; i++) if (!strcmp(zc_zone_name(i), CC.tzname)) return i;
+        return zc_nzones;
+    case I_CDATE: return CC.date;
+    case I_CORDER: return CC.md;
+    case I_CHOURS: return CC.h12;
+    case I_CSECS: return CC.secs;
+    case I_CWEEK: return CC.week;
+    case I_WSTART: return CC.wstart == 1 ? 0 : CC.wstart == 0 ? 1 : 2;
     }
     return 0;
 }
@@ -884,6 +927,11 @@ static const char *vname(int id, int i, char *b)
     case I_RRATE: snprintf(b, 16, "%d.%d/s", (10 + 5 * i) / 2, (10 + 5 * i) % 2 * 5); return b;
     case I_MSPEED: snprintf(b, 16, "%u %%", speeds[i]); return b;
     case I_MDCLICK: snprintf(b, 16, "%d.%02d s", (15 + 5 * i) / 100, (15 + 5 * i) % 100); return b;
+    case I_TZ: return i < zc_nzones ? zc_zone_name(i) : CC.tzname;
+    case I_CDATE: { static const char *const cd[3] = { "Off", "Short", "Long" }; return cd[i]; }
+    case I_CORDER: return i ? "Dec 15" : "15 Dec";
+    case I_CHOURS: return i ? "12-hour" : "24-hour";
+    case I_WSTART: { static const char *const ws[3] = { "Monday", "Sunday", "Saturday" }; return ws[i]; }
     }
     return "";
 }
@@ -960,6 +1008,19 @@ static void setv(int id, int v)
     case I_MACC: ms.thresh = mf_acc_thresh[v]; ms.mult = mf_acc_mult[v]; mouse_save(); break;
     case I_MBUTTONS: ms.flags = (u8)(v ? ms.flags | DPYMF_SWAP : ms.flags & ~DPYMF_SWAP); mouse_save(); break;
     case I_MDCLICK: ms.dclick = (u16)(15 + 5 * v); mouse_save(); break;
+    case I_TZ:
+        if (v < zc_nzones) {
+            zc_cfg_line(&CC, "time-zone", zc_zone_name(v));
+            clock_save(ZCK_TZ);
+            time_fields();
+        }
+        break;
+    case I_CDATE: CC.date = (u8)v; clock_save(ZCK_DATE); break;
+    case I_CORDER: CC.md = (u8)v; clock_save(ZCK_ORDER); break;
+    case I_CHOURS: CC.h12 = (u8)v; clock_save(ZCK_HOURS); break;
+    case I_CSECS: CC.secs = (u8)v; clock_save(ZCK_SECS); break;
+    case I_CWEEK: CC.week = (u8)v; clock_save(ZCK_WEEK); break;
+    case I_WSTART: CC.wstart = (u8)(v == 0 ? 1 : v == 1 ? 0 : 6); clock_save(ZCK_WSTART); break;
     }
 }
 static void undo(void)
@@ -1066,7 +1127,7 @@ static void button(int id, int idx)
             say("Date YYYY-MM-DD and time HH:MM");
             break;
         }
-        u32 t = (u32)zdays(y, mo, d) * 86400u + (u32)(h * 3600 + mi * 60);
+        u32 t = (u32)zc_toutc(&CC.tz, (zc_t)zc_days(y, mo, d) * 86400 + h * 3600 + mi * 60);  /* (D73: the zone's) */
         int r = sys_settime(t);
         if (r < 0)
             say("The clock: %s", zstrerror(r) ? zstrerror(r) : "refused");
@@ -1335,16 +1396,18 @@ static void draw_row(int i)
         text(ZF_HEAD, x, y + u, fg, (int)bg, r->label);
         text_fit(ZF_SMALL, x, y + u + fh(ZF_HEAD) + u, CW - 8 * u, C(ZC_DIM), (int)bg, r->text);
         return;
-    case RK_CLOCK: {
-        struct zdt d;
-        zdate(sys_time(), &d);
-        static const char *const wd[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" },
-                          *const mn[12] = { "January", "February", "March", "April", "May", "June", "July", "August",
-                                            "September", "October", "November", "December" };
-        char b[64];
-        snprintf(b, sizeof b, "%02d:%02d:%02d", d.hour, d.min, d.sec);
+    case RK_CLOCK: {                    /* (D73: the clock's zone and hours) */
+        zc_t now = sys_time(), l = zc_tolocal(&CC.tz, now);
+        long day = zc_day(l);
+        char b[96];
+        int n = zc_time(&CC, (long)(l - (zc_t)day * 86400), 1, b, sizeof b);
+        const char *ab = zc_isdst(&CC.tz, now) ? CC.tz.dname : CC.tz.sname;
+        if (ab[0] && n < (int)sizeof b - 12)
+            snprintf(b + n, sizeof b - (unsigned)n, " %s", ab);
         text(ZF_HEAD, x, y + u, fg, (int)bg, b);
-        snprintf(b, sizeof b, "%s %d %s %d", wd[d.wday], d.day, mn[d.mon - 1], d.year);
+        zc_datestr(&CC, day, 1, b, sizeof b);
+        n = (int)strlen(b);
+        snprintf(b + n, sizeof b - (unsigned)n, ", week %d", zc_week(day, CC.wstart));
         text(ZF_UI, x, y + u + fh(ZF_HEAD) + u, C(ZC_DIM), (int)bg, b);
         return;
     }

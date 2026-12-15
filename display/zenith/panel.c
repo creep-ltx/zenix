@@ -10,7 +10,7 @@
 #include "../menutext.h"
 
 /* ---- the hit areas the last drawing left ---- */
-enum { H_ZENITH = 1, H_MENU, H_WIN, H_WS };
+enum { H_ZENITH = 1, H_MENU, H_WIN, H_WS, H_CLOCK };
 #define NHIT 64
 static struct { short x0, x1; u8 type; int arg; } hits[NHIT];
 static int nhits;
@@ -120,7 +120,11 @@ void panel_menus_changed(void)
 }
 
 /* ---- the panel ---- */
-static u32 shown_min = ~0u;
+struct zc_cfg clock_cfg;
+static u32 shown_at = ~0u;              /* the minute (or second) the clock shows */
+static u32 tick_seen;                   /* sys_ticks when the shown second came (the next one's due 100 after) */
+static int clk_x, clk_w;                /* the clock's area: its left, its width (the widest since a whole drawing) */
+static u32 clock_key(u32 t) { return clock_cfg.secs ? t : t / 60; }
 static int pad(void) { return zt_th.pad > 0 ? zt_th.pad * 2 : 8; }
 static int ty(int f) { int h = zt_font[f].height; return (panel_h - 1 - h) / 2; }
 /* n bytes of s that fit in w pixels (whole UTF-8 characters) */
@@ -164,13 +168,22 @@ void panel_draw(void)
         hit(x - pad(), x + w + pad(), H_MENU, m);
         x += w + gap;
     }
-    /* the right: the workspaces in use (the current one in the accent), the clock */
-    u32 s = sys_time() % 86400;
-    char clock[8];
-    sprintf(clock, "%02u:%02u", s / 3600, s / 60 % 60);
-    shown_min = s / 60;
-    int cw = zt_textw(ZF_BOLD, clock, 5), rx = dpy_w - pad() - 4 - cw;
-    zt_text(panel_id, ZF_BOLD, rx, ty(ZF_BOLD), fg, (int)bg, clock, 5);
+    /* the right: the workspaces in use (the current one in the accent), the clock (D73: the date, the zone) */
+    u32 now = sys_time();
+    char clock[96];
+    int cn = zc_text(&clock_cfg, now, clock, sizeof clock);
+    shown_at = clock_key(now);
+    int cw = zt_textw(ZF_BOLD, clock, cn), rx = dpy_w - pad() - 4 - cw;
+    clk_x = rx;
+    clk_w = cw;
+    zt_text(panel_id, ZF_BOLD, rx, ty(ZF_BOLD), fg, (int)bg, clock, cn);
+    hit(rx - pad() / 2, rx + cw + pad(), H_CLOCK, 0);
+    static int said_x = -1, said_w;
+    if (verbose && (said_x != rx || said_w != cw)) {   /* (the tests: where the clock's own area is) */
+        dprintf(1, "zenith: clock \"%s\" at %d %d, zone %s\n", clock, rx, cw, clock_cfg.tzname);
+        said_x = rx;
+        said_w = cw;
+    }
     for (int n = 9; n >= 1; n--) {
         int used = n == cur_ws;
         for (int j = 0; j < NZW && !used; j++)
@@ -205,11 +218,50 @@ void panel_draw(void)
     }
     dpy_flush();
 }
+/* D73 5: only the clock's area is drawn again (its background, the text at its right), in one batch; a text wider
+ * than the area draws the whole panel once (the window buttons give way) */
 void panel_tick(void)
 {
-    if (sys_time() % 86400 / 60 != shown_min)
+    u32 now = sys_time();
+    if (clock_key(now) == shown_at || panel_id <= 0)
+        return;
+    int day_changed = clock_key(now) / (clock_cfg.secs ? 86400u : 1440u) != shown_at / (clock_cfg.secs ? 86400u : 1440u);
+    tick_seen = sys_ticks();
+    char clock[96];
+    int cn = zc_text(&clock_cfg, now, clock, sizeof clock), cw = zt_textw(ZF_BOLD, clock, cn);
+    if (cw > clk_w) {
         panel_draw();
+    } else {
+        shown_at = clock_key(now);
+        unsigned bg = zt_th.col[ZC_PANEL];
+        zt_fill(panel_id, clk_x - 2, 0, clk_w + 4, panel_h - 1, bg);  /* (a glyph's ink may pass its advance) */
+        zt_text(panel_id, ZF_BOLD, clk_x + clk_w - cw, ty(ZF_BOLD), zt_th.col[ZC_PANEL_TEXT], (int)bg, clock, cn);
+        dpy_flush();
+    }
+    if (verbose > 1 || (verbose && !clock_cfg.secs))
+        dprintf(1, "zenith: clock %s\n", clock);
+    if (day_changed)
+        cal_tick();
 }
+int panel_wait(void)
+{
+    if (!clock_cfg.secs)
+        return 50;
+    int d = (int)(tick_seen + 97 - sys_ticks());   /* (just before the next second; then a tick at a time: the
+                                         * wait settles on the second's edge) */
+    return d < 1 ? 1 : d > 50 ? 50 : d;
+}
+void clock_changed(void)
+{
+    shown_at = ~0u;
+    panel_draw();
+    if (verbose) {
+        char clock[96];
+        zc_text(&clock_cfg, sys_time(), clock, sizeof clock);
+        dprintf(1, "zenith: clock %s (zone %s)\n", clock, clock_cfg.tzname);
+    }
+}
+void cal_keyboard(void) { cal_toggle(clk_x + clk_w + pad()); }
 static void panel_hcalc(void)
 {
     panel_h = zt_px(8);
@@ -263,7 +315,8 @@ static void panel_ui(void)
         } else if (hits[i].type == H_WS) {
             snprintf(lab, sizeof lab, "Workspace %d", hits[i].arg);
             t = lab;
-        }
+        } else if (hits[i].type == H_CLOCK)
+            t = "Clock";
         char kind[8];
         strcpy(kind, hits[i].type == H_WS ? "tab" : "button");
         int k = snprintf(b + n, (size_t)(DPY_UIMAX - n), "%s\t%d\t0\t%d\t%d\t%s\t%d\t", kind, hits[i].x0, hits[i].x1 - hits[i].x0,
@@ -470,6 +523,7 @@ static void menu_show(int which, int x)
 {
     if (which == mopen)
         return;
+    cal_close();                        /* (D73: a menu and the calendar are never open together) */
     if (which == -1)
         zmenu_make();                   /* (the theme's check mark, programs installed meanwhile) */
     if (which >= 0 && verified != focus_id && focus_id > 0) {  /* a program's menus about to show (D57 15.9) */
@@ -584,6 +638,7 @@ static void track(int x, int y)         /* the pointer at x, y (the screen's) wh
 }
 void menu_hold(int button)
 {
+    cal_close();
     if (panel_id <= 0 || dpy_call(DPY_WM_PGRAB, (u32)panel_id, 0, 0, 0) < 0)
         return;
     held = button;
@@ -725,6 +780,11 @@ void panel_event(const struct dpyev *e)
             return;
         }
         menu_close();
+        if (hits[i].type == H_CLOCK) {
+            cal_toggle(hits[i].x1);
+            return;
+        }
+        cal_close();
         if (hits[i].type == H_WIN) {
             struct zw *w = zw_get(hits[i].arg);
             if (w && w->id == focus_id && !w->min)
@@ -736,4 +796,5 @@ void panel_event(const struct dpyev *e)
         return;
     }
     menu_close();
+    cal_close();
 }

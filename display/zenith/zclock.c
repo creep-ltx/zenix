@@ -10,14 +10,8 @@
 #include "zclock.h"
 
 /* ---------------------------------------------------------------- days */
-long zc_floordiv(zc_t a, long b)
-{
-    zc_t q = a / b;
-    if (a % b && a < 0)
-        q--;
-    return (long)q;
-}
 static long fdiv(long a, long b) { return a / b - (a % b && a < 0); }
+long zc_day(zc_t t) { return fdiv((long)(t >> 7), 675); }   /* (86400 = 128 x 675: two floors are one) */
 long zc_days(int y, int m, int d)
 {
     long yy = y + fdiv(m - 1, 12);      /* (a month out of 1-12 carries into the year) */
@@ -296,7 +290,7 @@ int zc_isdst(const struct zc_rule *z, zc_t utc)
     if (!z->has_dst)
         return 0;
     int y, m, d;
-    zc_civil(zc_floordiv(utc + z->std, 86400), &y, &m, &d);
+    zc_civil(zc_day(utc + z->std), &y, &m, &d);
     long a = when_day(&z->on, y), b = when_day(&z->off, y);
     if (a == ZC_NODAY || b == ZC_NODAY)
         return 0;
@@ -457,7 +451,7 @@ int zc_datestr(const struct zc_cfg *c, long day, int lng, char *out, int cap)
 int zc_text(const struct zc_cfg *c, zc_t t, char *out, int cap)
 {
     zc_t l = zc_tolocal(&c->tz, t);
-    long day = zc_floordiv(l, 86400), sec = (long)(l - (zc_t)day * 86400);
+    long day = zc_day(l), sec = (long)(l - (zc_t)day * 86400);
     int n = 0;
     out[0] = 0;
     if (c->date != ZCD_OFF)

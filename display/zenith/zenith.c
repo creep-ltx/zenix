@@ -43,7 +43,7 @@ static void title_of(struct zw *w)
         w->pid = in.pid;
     }
 }
-int own_win(int id) { return id > 0 && (id == panel_id || id == desk_id || panel_win(id) || launch_win(id)); }
+int own_win(int id) { return id > 0 && (id == panel_id || id == desk_id || panel_win(id) || launch_win(id) || cal_win(id)); }
 
 void focus_win(int id)
 {
@@ -119,6 +119,7 @@ void workspace(int n)
     if (n < 1 || n > 9 || n == cur_ws)
         return;
     menu_close();
+    cal_close();
     for (int i = 0; i < NZW; i++)
         if (zws[i].id && !zws[i].min && zws[i].ws == cur_ws && !own_win(zws[i].id))
             dpy_call(DPY_WM_HIDE, (u32)zws[i].id, HIDE_WORKSPACE, 0, 0);
@@ -233,7 +234,8 @@ static void action(int k)
     case A_MIN: if (focus_id > 0) minimise(focus_id); break;
     case A_NEXT: next_window(); break;
     case A_MENU: menu_keyboard(); break;
-    case A_LAUNCH: menu_close(); launch_open(); break;
+    case A_LAUNCH: menu_close(); cal_close(); launch_open(); break;
+    case A_CALENDAR: menu_close(); cal_keyboard(); break;
     case A_MOVE: nudge(focus_id, y->a, y->b, 0, 0); break;
     case A_RESIZE: nudge(focus_id, 0, 0, y->a, y->b); break;
     case A_WORKSPACE: workspace(y->a); break;
@@ -314,12 +316,14 @@ static int wm_event(struct dpyev *e)
         return 1;
     case EV_WM_FRAME:
         menu_close();
+        cal_close();
         frame_click(e);
         return 1;
     case EV_WM_CLICK:
-        if (panel_win(e->win) || (int)e->win == desk_id)
+        if (panel_win(e->win) || (int)e->win == desk_id || cal_win(e->win))
             return 1;                   /* the session's own: their EV_BUTTON */
         menu_close();
+        cal_close();                    /* (D73: a click elsewhere closes the calendar) */
         if (e->code == 2) {
             menu_hold(2);
             return 1;
@@ -343,10 +347,15 @@ static int wm_event(struct dpyev *e)
             desk_draw(e->x, e->y, e->w, e->h);
         else if (e->type == EV_BUTTON && !(e->code & 0x80)) {
             menu_close();
+            cal_close();
             if ((e->code & 0x7F) == 2)
                 menu_hold(2);
         } else if (e->type == EV_DROP && e->code == DROP_DROP)
             desk_drop(e->arg);
+        return 1;
+    }
+    if (cal_win(e->win)) {
+        cal_event(e);
         return 1;
     }
     if (panel_win(e->win)) {
@@ -359,6 +368,7 @@ static int wm_event(struct dpyev *e)
 void screen_changed(void)
 {
     menu_close();
+    cal_close();
     panel_place();
     desk_theme();
     desk_draw(0, 0, dpy_w, dpy_h);
@@ -375,6 +385,12 @@ static void lost_hook(void)
 }
 
 /* ---- the theme ---- */
+static struct zt_prefs prefs_seen;      /* (D73: the settings the theme was last published with) */
+static void prefs_now(struct zt_prefs *p)
+{
+    memset(p, 0, sizeof *p);
+    zt_prefs_read(p);
+}
 static int publish(const char *name)
 {
     struct zt_theme t;
@@ -391,6 +407,7 @@ void theme_switch(const char *name)
     if (zt_settings_set(name) < 0)
         dprintf(2, "zenith: the settings: %s\n", zwhy("cannot be written"));
     publish(name);
+    prefs_now(&prefs_seen);
     if (verbose)                        /* (the E-clock, 709,379 Hz on PAL; the programs draw after this) */
         dprintf(1, "zenith: theme %s published in %u ms\n", name, (u32)(sys_hrtime() - t0) / 709u);
 }
@@ -420,6 +437,7 @@ static void settings_read(void)         /* "drag auto|outline|whole" in ~/.confi
         free(f);
     }
     drag_mode = mode == 1 || ((mode < 0 || mode == 2) && !zt_cpu_fast()) ? DRAG_OUTLINE : 0;
+    zc_cfg_read(&clock_cfg);            /* (D73: the clock's lines, docs/d73-zenith-clock.md 3) */
 }
 
 /* ---- D70 stage 12 (docs/d70-zenith.md 28.3): the settings read again on SIGHUP (zenith-settings sends it, as
@@ -429,14 +447,27 @@ static void on_hup(int sig) { (void)sig; hup = 1; }
 static void settings_again(void)
 {
     hup = 0;
-    settings_read();                    /* the drag */
+    settings_read();                    /* the drag, the clock */
     char cur[24];
     zt_settings(cur);
     u32 t0 = sys_hrtime();
+    struct zt_prefs p;
+    prefs_now(&p);
+    if (!memcmp(&p, &prefs_seen, sizeof p)) {  /* (D73: only the clock's or the drag's lines changed: no program draws
+                                         * again, the panel's clock alone) */
+        if (verbose)
+            dprintf(1, "zenith: settings read again, the theme's unchanged\n");
+        cal_close();
+        clock_changed();
+        return;
+    }
+    prefs_seen = p;
     publish(cur);                       /* the theme, the scale, the accent, the fonts, the shadows: every program
                                          * reads them again at DPYS_THEME (and the session's wallpaper with it) */
     if (verbose)
         dprintf(1, "zenith: settings read again, theme %s published in %u ms\n", cur, (u32)(sys_hrtime() - t0) / 709u);
+    cal_close();
+    clock_changed();
 }
 static struct dpymouse mouse0;
 static int mouse0_ok, scale0 = -1;     /* (the desktop's scale as the session found it, DPY_SCALE's answer) */
@@ -470,6 +501,7 @@ void logout(void) { quit = 1; }
 static void end_session(void)
 {
     menu_close();
+    cal_close();
     for (int i = 0; i < NZW; i++)       /* every program on the desktop is asked to end */
         if (zws[i].id && !own_win(zws[i].id) && zws[i].pid > 0 && zws[i].pid != sys_getpid())
             sys_killsig(zws[i].pid, SIGTERM);
@@ -489,7 +521,7 @@ static void end_session(void)
 }
 static void on_signal(int sig) { (void)sig; quit = 1; }
 
-static const char USAGE[] = "usage: zenith [-v] [-theme NAME]\n";
+static const char USAGE[] = "usage: zenith [-v] [-theme NAME]\n       zenith -K\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -497,6 +529,10 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "-theme") && i + 1 < argc) tname = argv[++i];
         else if (!strcmp(argv[i], "-v")) verbose++;
+        else if (!strcmp(argv[i], "-K")) {     /* (D73: the calendar's built-in keys; the desktop's are zdesk's file) */
+            sys_write(1, cal_keys_def, (u32)strlen(cal_keys_def));
+            return 0;
+        }
         else if (!strcmp(argv[i], "--")) { if (i + 1 < argc) zusage(USAGE); }
         else if (argv[i][0] == '-') zbadopt(argv[i], USAGE);
         else zusage(USAGE);
@@ -548,6 +584,12 @@ int main(int argc, char **argv)
     if (!launch && nkeys < NKEY)
         keys[nkeys++] = (struct key){ 0x13, GQ_LSHIFT | GQ_RSHIFT | GQ_CTRL | GQ_LALT | GQ_RALT | GQ_LAMIGA | GQ_RAMIGA,
                                       GQ_LAMIGA, A_LAUNCH, 0, 0, 0 };
+    int calk = 0;                       /* D73: the clock's calendar on Amiga+C when no line names it */
+    for (int i = 0; i < nkeys; i++)
+        calk |= keys[i].action == A_CALENDAR;
+    if (!calk && nkeys < NKEY)
+        keys[nkeys++] = (struct key){ 0x33, GQ_LSHIFT | GQ_RSHIFT | GQ_CTRL | GQ_LALT | GQ_RALT | GQ_LAMIGA | GQ_RAMIGA,
+                                      GQ_LAMIGA, A_CALENDAR, 0, 0, 0 };
     /* D71 4.3: screenshots on Amiga+Help (the screen, saved) and Shift+Amiga+Help (a region), unless a line runs
      * zenith-shot (the Amiga has no Print key; Help sits where it would) */
     int shot = 0;
@@ -570,6 +612,7 @@ int main(int argc, char **argv)
         publish("daylight");
     u32 t2 = sys_hrtime();
     zt_reload();                        /* (the kit's own copy of the theme: its parts found, its fonts) */
+    prefs_now(&prefs_seen);
     if (verbose)
         dprintf(1, "zenith: connected in %u ms, theme published in %u ms, the kit's theme in %u ms\n",
                 (t1 - t0) / 709u, (t2 - t1) / 709u, (sys_hrtime() - t2) / 709u);
@@ -582,7 +625,7 @@ int main(int argc, char **argv)
     dprintf(1, "zenith: running, theme %s, %d keys, %d programs, drag %s, started in %u ms\n", zt_th.name, nkeys,
             napps, drag_mode ? "outline" : "whole", (u32)(sys_hrtime() - t0) / 709u);
     while (!quit) {
-        int s = zt_step(desk_busy() ? 2 : 50);
+        int s = zt_step(desk_busy() ? 2 : panel_wait());
         if (s <= 0)
             break;                      /* the server is gone */
         if (hup)
@@ -590,6 +633,7 @@ int main(int argc, char **argv)
         desk_step();
         launch_poll();
         panel_tick();
+        cal_poll();
         reap();
     }
     dprintf(1, "zenith: leaving\n");

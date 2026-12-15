@@ -7,6 +7,7 @@
 #include "libz.h"
 #include "zt.h"
 #include "../zdesk/wmkeys.h"
+#include "zclock.h"
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned u32;
@@ -41,7 +42,10 @@ void panel_open(void);
 void panel_place(void);                 /* the panel's height from the theme's font, its width the screen's */
 void screen_changed(void);              /* zenith.c: a new screen size or theme: the panel and the wallpaper follow */
 void panel_draw(void);
-void panel_tick(void);                  /* the clock: drawn again when its minute changed */
+void panel_tick(void);                  /* the clock: only its own area drawn again when its text changed */
+int panel_wait(void);                   /* ticks the loop may wait before the clock's next change is due (<= 50) */
+extern struct zc_cfg clock_cfg;         /* the clock's settings (zclock.h; settings_read) */
+void clock_changed(void);               /* the settings were read again: the panel drawn whole */
 void panel_event(const struct dpyev *e);
 int panel_win(int id);                  /* the panel or one of its menus' windows */
 void panel_menus_changed(void);         /* the focused program's menus changed (EV_WM_MENU) */
@@ -61,6 +65,18 @@ void apps_load(void);
 void launch_open(void);
 int launch_win(int id);
 void launch_poll(void);                 /* after each pass: the list follows what was typed */
+
+/* ---- the clock's calendar pop-up (cal.c, docs/d73-zenith-clock.md 6) ---- */
+extern const char cal_keys_def[];       /* its built-in keys (zenith -K) */
+void cal_open(int right);               /* under the panel, its right edge at x = right */
+void cal_toggle(int right);
+void cal_close(void);
+int cal_win(int id);
+int cal_open_p(void);
+void cal_event(const struct dpyev *e);
+void cal_poll(void);                    /* after each pass: the calendars read once it is drawn */
+void cal_tick(void);                    /* the day changed: today's mark moves */
+void cal_keyboard(void);                /* panel.c: the desktop key "calendar": opened under the clock */
 
 /* ---- the desktop (desk.c): the theme's wallpaper on a WK_DESKTOP window ---- */
 void desk_open(void);

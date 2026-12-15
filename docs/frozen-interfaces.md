@@ -985,3 +985,14 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   zenith-files and written by zenith-connect; the command lines Files and the window run (`zenith-archive -l|-x|-c|-a|-d`
   with `-P`'s progress lines `P DONE TOTAL`, `D FOLDER`, `E FILES FAILED`; `zenith-connect -c NAME`); the cache
   `~/.cache/zenith-archive/`.
+- **D73 (docs/d73-zenith-clock.md, 2026-12-15): the clock's settings and the calendar store.** The settings file's
+  lines (`~/.config/zenith/settings`, else `/etc/zenith`, key by key): `clock-date off|short|long`, `clock-order
+  dm|md`, `clock-hours 24|12`, `clock-seconds yes|no`, `clock-week yes|no`, `week-start monday|sunday|saturday`,
+  `time-zone NAME|POSIX-TZ` (a name of display/zenith/zclock.c's list, IANA or Windows, any case; a POSIX TZ rule;
+  a value that is not one of these is ignored and the line before it kept). The calendar store
+  `~/.local/share/calendar/`: `.ics` files (RFC 5545) in it and in one level of folders (a folder a calendar, vdir's
+  `displayname` and `color` files beside); readers take what they understand and skip the rest. The desktop keys
+  file's action `calendar` (zenith; zdesk says it is not used); the calendar's keys `~/.config/zenith-clock/keys`
+  (actions `day`, `week`, `month`, `year` with a count, `today`, `close`, `keys`, `open`). The theme format's icon
+  names grow by `calculator`, `monitor`, `camera`, `software`, `help`, `markdown`, `archiver`, `pdf`, `calendar` (an
+  older theme lacks them: no icon); libzt's `__zl_abi_2` marks `zt_iconname`'s growth.

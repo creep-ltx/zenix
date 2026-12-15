@@ -223,7 +223,7 @@ static zc_t wall_utc(const struct ics_store *s, int tz, long day, long sec)
 static long utc_day(const struct ics_store *s, int tz, zc_t u, long *sec)   /* a UTC time in the event's zone */
 {
     zc_t w = tz >= 0 && tz < s->nzone ? zc_tolocal(&s->zone[tz], u) : u;
-    long d = zc_floordiv(w, 86400);
+    long d = zc_day(w);
     if (sec)
         *sec = (long)(w - (zc_t)d * 86400);
     return d;
@@ -736,8 +736,8 @@ static void on_mark(void *u, const struct ics_ev *e, long day)
     if (e->ssec < 0)
         da = (long)a, db = (long)b - 1;
     else {
-        da = zc_floordiv(a, 86400);
-        db = b > a ? zc_floordiv(b - 1, 86400) : da;
+        da = zc_day(a);
+        db = b > a ? zc_day(b - 1) : da;
     }
     for (long d = da < v->day0 ? v->day0 : da; d <= db && d < v->day0 + v->n; d++)
         v->mark[d - v->day0] = 1;

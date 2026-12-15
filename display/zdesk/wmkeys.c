@@ -17,7 +17,7 @@ static const struct { const char *n; u8 a; } actions[] = {
     { "terminal", A_TERMINAL }, { "run", A_RUN }, { "close", A_CLOSE }, { "minimise", A_MIN }, { "next", A_NEXT },
     { "menu", A_MENU }, { "move", A_MOVE }, { "resize", A_RESIZE }, { "workspace", A_WORKSPACE },
     { "sendto", A_SENDTO }, { "logout", A_LOGOUT }, { "about", A_ABOUT }, { "zoom", A_ZOOM },
-    { "launcher", A_LAUNCH },
+    { "launcher", A_LAUNCH }, { "calendar", A_CALENDAR },
 };
 static void add_key(u8 code, u16 mask, u16 qual, u8 action, short a, short b, char *cmd)
 {
@@ -64,8 +64,9 @@ static int key_line(char **w, int n)
     int act = 0;
     for (u32 i = 0; i < sizeof actions / sizeof actions[0]; i++)
         if (!strcmp(w[1], actions[i].n)) act = actions[i].a;
-    if (act == A_LAUNCH && strcmp(kprog, "zenith"))
-        act = 0;                        /* (Zenith's launcher: zdesk has none, and says such a line is not used) */
+    if ((act == A_LAUNCH || act == A_CALENDAR) && strcmp(kprog, "zenith"))
+        act = 0;                        /* (Zenith's launcher and calendar: zdesk has neither, and says such a line is
+                                         * not used) */
     if (code < 0 || !act || (code >= 0x50 && code <= 0x59))
         return -1;                      /* Amiga+F1..F10 are the kernel's (the consoles) */
     if (code == 0x36 && qual == GQ_LAMIGA && !shift)

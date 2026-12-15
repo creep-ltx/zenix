@@ -5,6 +5,7 @@ NAME
 
 SYNOPSIS
     zenith [-v] [-theme NAME]
+    zenith -K
 
 DESCRIPTION
     Zenith's session (DESIGN D70; the optional package zenith): the window
@@ -33,6 +34,19 @@ DESCRIPTION
     keys file's menu: the arrows, Return, Esc). Every program's menus are
     shown there, Zenith programs' and Amiga programs' (zine(1)) alike.
 
+    The clock shows the time of the setting's time zone, with the date
+    (short "Tue 15 Dec" or long "Tuesday 15 December 2026", or none), the
+    week number, 24 or 12 hours and seconds as set (zenith-settings(1),
+    Date & time). Only the clock's own area is drawn again, once a minute
+    (a second with seconds shown). A click on it, or Amiga+C (the keys
+    file's calendar), opens the calendar under it: the month with its
+    week numbers, today ringed, a dot under days with events, the chosen
+    day's events below. The arrows move by day and week, Shift with the
+    arrows by month and year, t comes back to today; the buttons do the
+    same with the mouse. Esc, q, the clock again or a click anywhere else
+    closes it. Its events are read from ~/.local/share/calendar when it
+    opens (FILES) and freed when it closes.
+
     The launcher (Run..., or Amiga+R): type a few letters of a program's
     name, Up and Down choose, Return runs it (nothing listed: what was
     typed runs as a command line), Esc closes it. Its programs are the
@@ -58,6 +72,7 @@ DESCRIPTION
 
 OPTIONS
     -theme NAME  this theme instead of the setting's (it is not saved)
+    -K           print the calendar's built-in keys and end
     -v           say on standard output what it does: each window, menu,
                  pick and program started (-v -v: every event too)
 
@@ -68,7 +83,12 @@ KEYS
     Amiga+R when no line names it). about is zdesk's only; zdesk says a
     launcher line is not used. Screenshots: Amiga+Help runs zenith-shot
     -s and Shift+Amiga+Help zenith-shot -r when no line runs zenith-shot
-    (zenith-shot(1)).
+    (zenith-shot(1)). The clock's calendar on Amiga+C when no line names
+    calendar. The calendar's own keys: ~/.config/zenith-clock/keys (the
+    one keys format; written with the built-in keys when missing; -K
+    prints them): day N, week N, month N, year N, today, close, keys (the
+    key list in the events area), open (the calendar program, when
+    installed).
 
 FILES
     ~/.config/zenith/settings, else /etc/zenith
@@ -84,7 +104,25 @@ FILES
                 lines up),
                 shadows yes|no, start COMMAND (a program started at
                 the session's start, through /bin/sh -c; at most 8).
+                The clock (DESIGN D73): clock-date short|long|off,
+                clock-order dm|md, clock-hours 24|12, clock-seconds
+                yes|no, clock-week yes|no, week-start monday|sunday|
+                saturday (Monday counts ISO 8601 weeks, the others the
+                week holding 1 January), time-zone NAME (Europe/
+                Stockholm, America/New_York, ...: zenith-settings lists
+                them) or a POSIX TZ rule (CET-1CEST,M3.5.0,M10.5.0/3);
+                defaults short, dm, 24, no, no, monday, UTC. Each line
+                the user's, else the system's.
                 SIGHUP: the file read again and applied at once
+    ~/.local/share/calendar/
+                the calendar's events: iCalendar (.ics) files in it and
+                in its folders (one a calendar, vdir's layout: the files
+                CalDAV tools write), at most 512 KB a file and 1,000
+                events in all. Read: VEVENT's SUMMARY, DTSTART, DTEND
+                or DURATION (all-day, UTC, TZID by the file's VTIMEZONE
+                or a known name, floating), RRULE (daily, weekly,
+                monthly, yearly; INTERVAL, COUNT, UNTIL, BYDAY,
+                BYMONTHDAY, BYMONTH), EXDATE, RECURRENCE-ID, STATUS
     ~/.config/zdesk/mouse, else /etc/zdesk/mouse
                 the mouse (mouseprefs' file), applied at the start and
                 given back at the end, as zdesk does
@@ -117,7 +155,10 @@ FILES
     /etc/dlogin.d/zenith  the session's line in dlogin's list
 
 NOTES
-    The clock is UTC (Zenix has no time zones yet). Notifications and
+    The time zone is the clock's and the calendar's: the system's clock
+    and date(1) stay UTC. A zone's current rule is used for every year
+    (no history of old rules). RRULE's BYSETPOS, BYWEEKNO and hourly
+    rules are read as their plain FREQ. Notifications and
     icons on the desktop are later stages of D70. Zenith's
     minimum is a 68030 with 16 MB of fast RAM and a graphics card; it
     runs on less, slowly.

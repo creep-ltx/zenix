@@ -111,12 +111,18 @@ check("Typed: z" in log, "the key of y on a Swedish keyboard typed z into the fi
 ms = [l.split() for l in text("mouse.txt").splitlines() if l.strip() and not l.startswith("#")]
 check(["speed", "125"] in ms, "/etc/zdesk/mouse says speed 125 (mouseprefs' file, root's)")
 check("zenith-settings: search \"ac\"" in log, "typed letters searched the panes")
+check(["time-zone", "Europe/Stockholm"] in lines and ["clock-date", "long"] in lines and ["clock-hours", "12"] in lines
+      and ["clock-week", "yes"] in lines, "D73: the clock's zone, date, hours and week are in the settings")
+import re
+check(re.search(r'zenith: clock "\w+ \d+ \w+ \d+  Week \d+  \d+:\d\d [AP]M" \(zone Europe/Stockholm\)', log) is not None
+      and "zenith: settings read again, the theme's unchanged" in log,
+      "D73: the panel's clock followed (long date, week, 12 hours, Stockholm) without the theme published again")
 pic, before = card("pic-day", 800, 600), card("about-day", 800, 600)
 diff = sum(1 for y in range(550, 600, 2) for x in range(0, 760, 3) if pic and before and
            pic[y * 800 + x] != before[y * 800 + x])
 check("zenith: wallpaper /usr/share/themes/daylight/art.png: 800 x 600 shown" in log and diff > 2000,
       "a picture as the wallpaper, filling the screen (%d of 6,350 pixels of the desktop's bottom rows changed)" % diff)
-for name, w, h in (("a-day", 800, 600), ("a-und", 800, 600), ("k-und", 800, 600), ("a-640", 640, 256),
+for name, w, h in (("a-day", 800, 600), ("a-und", 800, 600), ("k-und", 800, 600), ("t-und", 800, 600), ("a-640", 640, 256),
                    ("m-640", 640, 256)):
     px = card(name, w, h)
     check(px is not None and len(set(px[::97])) > 8, "%s: a screen with the settings window on it" % name)

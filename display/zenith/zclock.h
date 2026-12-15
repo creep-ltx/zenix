@@ -12,7 +12,7 @@ long zc_days(int y, int m, int d);      /* the days from 1970-01-01 to y-m-d (m 
 void zc_civil(long day, int *y, int *m, int *d);
 int zc_wday(long day);                  /* 0 Sunday .. 6 Saturday */
 int zc_mdays(int y, int m);             /* the days of month m */
-long zc_floordiv(zc_t a, long b);       /* a / b rounded down (b > 0) */
+long zc_day(zc_t t);                    /* the day of second t (rounded down; no 64-bit division: |t| < 2^38) */
 /* the week number of day: start 1 (Monday) ISO 8601 (week 1 holds the year's first Thursday), else the week holding
  * 1 January is week 1 (weeks starting on `start`, 0 Sunday, 6 Saturday) */
 int zc_week(long day, int start);
