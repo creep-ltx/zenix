@@ -464,8 +464,13 @@ own design step); said in 10.8.
   leans 4 pixels, the advance kept).
 - **Passed:** every host test (`tools/check.sh`'s HOST list: zup-host-test and zld-host-test after their fixes for
   the library: the package's file list, zld's ZEXL links left out); mmu-test, svc-test, pure-test, signal-test,
-  zdb-test, usize-test; zt-test, zsession-test, zfiles-test, zview-test, zterm-test, zedit-test, zenith-test,
-  dpy-test, rtg-test, card-test.
+  zdb-test, usize-test; zt-test, zsession-test, zfiles-test, zview-test, zterm-test, zedit-test, ztools-test (the
+  six tools on the library, three themes and 640 x 256: 31 checks), zenith-test,
+  dpy-test, rtg-test, card-test; dpy-mmu-test on its second run (the first: a key's echo landed in front of a
+  `dpytest: info` line on the 68040, the value itself right).
+- **zsettings-test:** 40 of 41 checks pass; its `flicker` part's hover check (a quarter of the window at most) fails in
+  the full run (89,304 and 114,904 pixels in two runs) and passes alone (40,656, as main's). Main's own build fails the
+  same check in its full run (hover1, 84,144 pixels, measured the same day): the full run's timing, not this branch.
 - The screenshots of the kit's window: zt-test's `OUT/zt-kit-daylight.png`, `-undercity.png`, `-heritage.png`.
 
 ### 10.8 What is left
