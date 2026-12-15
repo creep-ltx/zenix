@@ -1,0 +1,149 @@
+# D75: the keyring - passwords kept encrypted, unlocked at login
+
+Revision 1, 2026-12-15, branch `d75-keyring`: the design (sections 1-8) before the code; what was built and measured
+follows in section 9. The partner's approval: docs/decisions.md 2026-12-15 "A keyring for passwords". Facts marked
+*read* come from this branch's code, *measured* from its build; FS-UAE figures are an emulator's and labelled.
+
+## 1. In plain words
+
+- A user's saved passwords (network places now; later mail, calendar sync, SFTP, IRC) live in one encrypted file,
+  `~/.local/share/keyring/store`. Without the user's login password it is noise.
+- Logging in (the text login or the graphical one) unlocks it with the password just typed: connecting asks nothing.
+  Logging out locks it again; another user never gets at it.
+- Where a password is asked, a "Remember" tick box keeps it in the keyring (zenith-connect's question first).
+- Settings has a page **Passwords**: what is saved (service, user, host; never a password) and a Remove button for
+  each. The text console has the same in `keyring(1)`.
+- Changing the password with `passwd` re-locks the keyring with the new one. If it was changed some other way (root,
+  another machine's copy of the home), the keyring says so at the next login and offers to open it with the old
+  password or to start a new one; it never throws the old one away silently (a reset keeps it as `store.old`).
+
+## 2. The parts (and why each is where it is)
+
+| Part | What | Where |
+|---|---|---|
+| `/sbin/keyringd` | the only process that ever holds a key: per user the 32-byte store key, unlocked at login, wiped at logout | a D11 service, port `keyring` in `/etc/svctab`, root's |
+| `user/krstore.c` | the store format: Argon2i, the wrapped key, the sealed list (no system calls: the PC test builds it) | keyringd and tools/host/keyring-test.sh |
+| `user/zkr.c` | the client: reads and writes the user's store file and asks keyringd (about 2 KB) | linked into login, dlogin, passwd, keyring, zenith-connect, zenith-settings |
+| `keyring(1)` | the text console's page: status, list, remove, add, unlock with the old password, reset | `/bin/keyring` |
+
+- **A service started on demand, not one agent a user:** a D11 service name is taken only by the process the kernel
+  started for it (ipc.c `port_create`), so no user can put up a fake `keyring` port before another logs in; a port
+  named per user (`keyring.1000`) could be taken by anyone first. One process serves every user; it ends 30 s after
+  the last keyring is locked and the next call starts it again (sndd's way). Nothing runs while nobody is logged in.
+- **keyringd never opens a user's file:** the client (running as the user) reads the store and hands its bytes over in
+  the request; keyringd answers with the bytes to write. So a root process never writes into a home (no symbolic-link
+  games), and keyringd needs no file access at all.
+- **Who asks is the kernel's word:** every request's `uid` is set by the kernel (`struct umsg`, ipc.c); keyringd acts
+  for that uid only. Root (uid 0) may in addition unlock, lock and ask the state for another uid (login and dlogin
+  run as root around the login), never read another user's entries.
+- **The client is a small separate object, not libzt:** the programs that need it are mostly not Zenith programs
+  (login, dlogin, passwd, `keyring`, later mail, IRC, SFTP), and D73's rule holds: a program that saves no password
+  pays nothing, libzt's slots stay as they are. Built twice, as zclock.c is: `zkr.uo` and, with `-ffixed-a5`, `zkr.no`.
+
+## 3. The store file (frozen once shipped)
+
+`~/.local/share/keyring/store`, mode 0600 in a folder of mode 0700; numbers big-endian.
+
+```
++0    "ZKR1"
++4    u8 version 1, u8 lanes 1, u16 0
++8    u32 Argon2i memory in KiB (blocks)          the parameters travel with the file: a later version may raise
++12   u32 Argon2i passes                          them for new stores, old stores keep theirs
++16   salt[16]
++32   wrap nonce[24]
++56   the store key, sealed[32], +88 its tag[16]  XChaCha20-Poly1305 under Argon2i(password, salt); AD = bytes 0-31
++104  body nonce[24]                              new random bytes at every write
++128  u32 n, the body's length (at most 16,384)
++132  body, sealed[n], then its tag[16]           XChaCha20-Poly1305 under the store key; AD = bytes 0-131
+```
+
+- **The body:** entries one after another, each four NUL-terminated strings: service, user, host, password. Service
+  1-31 bytes, user and host 0-63, password 1-127; no control characters in the first three. At most 64 entries.
+  A service names its kind (`sudo`, `nfs`, `sftp`, `imap`, `irc`...), the host where it applies.
+- **Two keys:** the password's key (Argon2i) only unwraps the store key, so a password change rewraps 48 bytes and
+  the body is not touched; the store key never leaves keyringd.
+- **Argon2i's parameters:** chosen by measuring (9): memory small enough for a 2 MB machine at login, time well
+  under two seconds on a stock A1200. The memory is keyringd's, taken for the unlock and freed (wiped) after.
+- **Random bytes:** zc_rng (D21 5) seeded from `/dev/random`, once per keyringd start.
+
+## 4. The protocol (port `keyring`, `user/krproto.h`; claimed in docs/claims.md)
+
+Every request is one `sys_callv` with its buffers declared (D60 5.5): `a[0]`, `a[1]` the input bytes, `a[2]`,
+`a[3]` an output buffer (or, where said, numbers). "The file" in an input is a 32-bit length (0: none) and that many
+bytes of the store. keyringd checks each buffer is the caller's (`SYS_peer`
+`PEER_RD`/`PEER_WR`) before touching it, and every length and string before using it.
+
+| Type | Request | Answer |
+|---|---|---|
+| 1 `KR_UNLOCK` | in: u8 length, password, the file (or its first 104 bytes; none: no store yet); a[2] uid, a[3] the session's pid | 0 open, 1 open and new (no file yet), -EACCES the password does not open it (the keyring is then *stale*) |
+| 2 `KR_LOCK` | a[0] uid, a[1] pid (0: every session) | 0 |
+| 3 `KR_STATE` | a[0] uid | 0 locked or none, 1 open, 2 stale (open needs the old password) |
+| 4 `KR_GET` | in: the file, then service, user, host (NUL-ended); out: the password | its length, -ENOENT |
+| 5 `KR_LIST` | in: the file; out: lines "service TAB user TAB host" | bytes |
+| 6 `KR_PUT` | in: the file (or none), then service, user, host, password; out: the new file | its length |
+| 7 `KR_DEL` | in: the file, then service, user, host; out: the new file | its length, -ENOENT |
+| 8 `KR_CHANGE` | in: u8 length, old password, u8 length, new password, the file; out: the new file | its length, -EACCES |
+| 9 `KR_REPAIR` | in: u8 mode (0 open with the old password, 1 a new keyring), u8 length, old password, the file; out: the new file | its length, -EACCES |
+
+- Requests 4-7 need the caller's keyring open (-EACCES otherwise) and a file whose first 104 bytes are the ones it was
+  opened with (-ESTALE: another copy was written meanwhile).
+- **Sessions:** an unlock names the session's process: the text login's shell, or dlogin itself for a graphical
+  session. Each open keyring keeps up to 4 such pids; keyringd looks every 2 s whether they still run (`SYS_procinfo`;
+  pids are never reused, proc.c) and wipes the key when none does. dlogin and a login run by hand also lock at once
+  when the session ends. A second login of the same user adds a pid; the key goes with the last.
+- **Stale:** when the login password does not open the store, keyringd keeps the password's new key (Argon2i over a
+  fresh salt), never the password, and says *stale*. `KR_REPAIR` 0 then opens the store with the old password and
+  wraps its key with that new key (the next login opens it); `KR_REPAIR` 1 makes a new empty store under it (the
+  client renames the old file to `store.old` first). So neither step asks for the login password again.
+- **passwd** (set-user-id root) gives up root before it touches the keyring, then `KR_CHANGE` with the old and new
+  password; root changing someone else's password leaves that keyring stale (said by passwd).
+- No password at login (an empty one, `-f`, autologin): nothing is unlocked; the keyring stays locked and the
+  programs ask as before.
+
+## 5. The programs
+
+- **login** (text): after the shell is started, as the user, `zkr_unlock` with the shell's pid; a stale keyring is said
+  in one line ("your keyring is locked with an older password: keyring unlock"). The password is wiped after.
+- **dlogin:** keeps the password (it wiped it at once before) until `login` is started, unlocks for the user with its
+  own pid, wipes it, and locks when the session ends. The file is read as root: it must be a regular file owned by the
+  user (fstat), else it is not used.
+- **zenith-connect:** when sudo asks, it first asks the keyring for `sudo` / the user / the machine's name; a saved
+  password is answered without a question (a refused one is not tried again: the question comes with "The saved
+  password was refused"). The question's bar gets a tick box **Remember the password** (off by default); ticked, a
+  password sudo accepted is saved. (NFS places have no password of their own: the one asked is the user's own for
+  sudo's mount. SFTP places will save theirs as `sftp` / user / host.)
+- **zenith-settings, Passwords:** the state in a line (open, locked, stale with its two buttons), the entries as rows
+  "service - user@host" with Remove; nothing shown can be a password.
+- **keyring(1):** `keyring` (the state), `list`, `add SERVICE USER HOST` (asks), `remove SERVICE USER HOST`,
+  `unlock` (stale: asks the old password), `reset`.
+- **The tick box** lives in the tools' shared frame (display/ztools/zx.c: `struct zx_bar` grows `check`, `checked`);
+  no libzt change, no ABI mark.
+
+## 6. Secrets in memory
+
+- Passwords and keys live in static or heap buffers wiped (`zc_wipe`) after use: the client's request buffers, login's
+  and dlogin's password, keyringd's Argon2i area, its request copies, a locked keyring's key.
+- Nothing secret is logged: keyringd's lines name uids, pids, states and times, never a password, key, service or
+  host. Zenix writes no core files and has no swap (read: kernel/), so there is nowhere else for them to go.
+- **Said openly:** without memory protection (no MMU, or D60 off) every process can read every other's memory, so an
+  open keyring's key can be read by any program while it is open. The keyring protects the file (a stolen disk, a
+  backup, another user's shell); with D60's full protection it also protects the open key from other users'
+  programs. The user's own programs can always ask it for the user's passwords: that is what it is for.
+
+## 7. Sizes (measured in 9)
+
+Resident only while someone's keyring is open: keyringd's code and data; the Argon2i area only during an unlock or a
+change. Each client program grows by the client (about 2 KB); login by that too (it does no cryptography).
+
+## 8. Tests
+
+- **PC** (`tools/host/keyring-test.sh`): the format built natively: Argon2i's RFC 9106 vector; a store made, opened,
+  entries put, got, listed, removed; a wrong password, a changed byte anywhere (header, nonce, body, tag), a cut file,
+  over-long strings, 65 entries, a body over the limit: each refused; a password change keeps the entries; the file
+  decrypted by an independent reader in Python (HChaCha20 + RFC 8439's AEAD from the `cryptography` package).
+- **FS-UAE** (`tools/keyring-test.sh`): a user's password set; that user logs in on the text login (unlock, new
+  keyring); `zenith-connect` asks sudo's question, Remember ticked: the entry saved; a second connect is answered
+  from the keyring with no question; zenith-settings' Passwords page lists it (and nothing that is a password);
+  Remove there; another user cannot read it; `passwd` changes the password and the next login opens the keyring
+  with the new one; a change by root makes it stale, `keyring unlock` with the old one repairs it; logout locks it
+  (keyringd's state from root) and keyringd ends after the last. Screenshots: the page and the question.

@@ -237,7 +237,7 @@ FAMILIES = [
     ("devel", "tcc, zld, zas, zdb: compiler, linker, assembler, debugger, C library", "zld zas tcc zdb"),
     ("games", "games: Frotz, the BSD games, Lua games (gridrun), the Zenix intro",
               "frotz adventure arithmetic banner fortune hangman number rain robots tetris worm worms wump zintro"),
-    ("shadow", "users and passwords: su, sudo, passwd, useradd", "su sudo passwd useradd userdel gpasswd"),
+    ("shadow", "users and passwords: su, sudo, passwd, useradd, the keyring", "su sudo passwd useradd userdel gpasswd keyring"),
     ("disktools", "disks and filesystems: fdisk, mkfs, fsck, dd, umount, eject", "dd fdisk mkfs_ext2 fsck_ext2 mkfs_zenixfs "
                   "fsck_zenixfs umount eject"),
     ("cu", "a terminal on another computer through the serial port", "cu"),
@@ -270,7 +270,7 @@ LICENSES = [("net/lwip/COPYING", "lwIP"), ("user/miniz/LICENSE", "miniz"), ("too
 # (the text-UI library's notice once a package: sumi's is "tui" since it shipped first, the others' "PROG-tui"; two
 # packages may not own one file, zpkg 4.3)
 # files beside a family's programs, from the build directory (DESIGN D29: ZINE's blob, the small AmigaOS zine loads)
-FAMILY_SBIN = {"disktools": ["fatd", "ffsd", "pfs3d", "iso9660d", "exfatd"], "desktop": ["displayd", "dlogin"], "sound": ["sndd"], "usb": ["usbd"]}     # DESIGN D30, D31, D32, D44: mount's servers for a FAT volume, an OFS or FFS volume, a PFS3 volume, an ISO 9660 volume, D47: an exFAT volume
+FAMILY_SBIN = {"disktools": ["fatd", "ffsd", "pfs3d", "iso9660d", "exfatd"], "desktop": ["displayd", "dlogin"], "sound": ["sndd"], "usb": ["usbd"], "shadow": ["keyringd"]}     # DESIGN D30, D31, D32, D44: mount's servers for a FAT volume, an OFS or FFS volume, a PFS3 volume, an ISO 9660 volume, D47: an exFAT volume; D75: the keyring's service
 # (DESIGN D35: the two AmigaOS programs of a boot partition, what zinstall puts there)
 # a family's own configuration files, from rootfs/ (kind "c": zup keeps a copy the owner changed, as for base's)
 FAMILY_CONFIG = {"desktop": ["etc/dlogin", "etc/zdesk/keys", "etc/zdesk/menu", "etc/zdesk/icons", "etc/zdesk/mouse",

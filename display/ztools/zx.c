@@ -493,6 +493,7 @@ void zx_bar_set(struct zx_bar *b, int kind, const char *fmt, ...)
     b->nbtn = 0;
     b->btn[0] = b->btn[1] = b->btn[2] = 0;
     b->field = 0;
+    b->check = 0;
     b->hot = b->down = -1;
     b->until = kind == ZXI_INFO || kind == ZXI_OK ? sys_ticks() + 600 : 0;
     if (fmt) {
@@ -540,6 +541,16 @@ void zx_bar_draw(struct zx_bar *b)
         zx_field_draw(b->field, bg);
         x = b->field->x - 2 * U;
     }
+    if (b->check) {                     /* (D75) the tick box and its label, left of the field */
+        int part = b->checked ? ZP_CHECK1 : ZP_CHECK0;
+        int pw = zt_th.part[part].w ? zt_th.part[part].w : 16, ph = zt_th.part[part].h ? zt_th.part[part].h : 16;
+        int tw = zx_tw(ZF_UI, b->check);
+        b->cw = (short)(pw + U + tw);
+        b->cx = (short)(x - b->cw);
+        zt_part(zx_win, part, b->cx, b->y + (b->h - ph) / 2, pw, ph);
+        zx_text(ZF_UI, b->cx + pw + U, zx_ty(ZF_UI, b->y, b->h), tw + 1, C(ZC_TEXT), (int)bg, b->check);
+        x = b->cx - 3 * U;
+    }
     zx_text(ZF_UI, b->x + 4 * U, zx_ty(ZF_UI, b->y, b->h), x - b->x - 5 * U, C(ZC_TEXT), (int)bg, b->msg);
 }
 int zx_bar_at(struct zx_bar *b, int x, int y)
@@ -549,6 +560,8 @@ int zx_bar_at(struct zx_bar *b, int x, int y)
     for (int i = 0; i < b->nbtn; i++)
         if (x >= b->bx[i] && x < b->bx[i] + b->bw[i])
             return i;
+    if (b->check && x >= b->cx && x < b->cx + b->cw)
+        return ZX_BAR_CHECK;
     return -1;
 }
 

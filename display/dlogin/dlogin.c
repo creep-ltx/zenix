@@ -12,6 +12,7 @@
  * session closes the display (displayd ends, the console is text again) until it ends. Without a display (too
  * little chip RAM, no displayd), init's text login takes the console instead. */
 #include "pw.h"
+#include "../../user/zkr.h"
 #include "../zdesk/zdesk.h"
 
 int depth, verbose;                     /* conf.c's (zdesk's globals) */
@@ -376,9 +377,19 @@ static void session(const struct pw *p)
     char *av[] = { "/bin/login", "-f", "-s", sessions[sess].prog, name, 0 };
     char *tv[] = { "/bin/login", "-f", name, 0 };
     int pid = sys_spawn("/bin/login", text_s ? tv : av, 0), st = -1;
+    /* the keyring (DESIGN D75, docs/d75-keyring.md 5): unlocked with the password the greeter took, for this
+     * process's session (dlogin waits for it), while the session starts; locked again when it ends */
+    int kr = pid > 0 && pass[0] ? zkr_unlock(p->home, (int)p->uid, pass, sys_getpid()) : -1;
+    wipe();
+    if (kr == -EACCES)
+        dprintf(logfd, "dlogin: %s's keyring is stale (made with an older password): Settings, Passwords\n", name);
+    else if (kr < -1)
+        dprintf(logfd, "dlogin: %s's keyring: %s\n", name, zkr_why(kr));
     if (pid > 0)
         st = sys_wait(pid);
-    else
+    if (kr == 0 || kr == 1 || kr == -EACCES)
+        zkr_lock((int)p->uid, sys_getpid());
+    if (pid <= 0)
         dprintf(logfd, "dlogin: cannot start /bin/login: %s\n", zwhy("failed"));
     if (st != 0) {                      /* login (or the session's program) did not start: said, not hidden */
         dprintf(logfd, "dlogin: %s's session could not start (%s: status %d)\n", name, sessions[sess].prog, st);
@@ -392,11 +403,11 @@ static void submit(void)
     struct pw p;
     say("Checking...");
     int ok = name[0] && pw_auth(name, pass, &p);
-    wipe();
     struct pw r;
     if (name[0] && pw_byname(name, &r) == 0 && r.uid == 0)
         ok = -1;                        /* root: refused whatever the password (no answer about it) */
     if (ok <= 0) {                      /* said on its output too (the kernel log, under init) */
+        wipe();
         dprintf(logfd, "dlogin: %s\n", ok < 0 ? "root refused (a text console is root's)" : "login incorrect");
         say(ok < 0 ? "root logs in on a text console" : "Login incorrect");
         sys_sleep(PW_FAIL_DELAY);

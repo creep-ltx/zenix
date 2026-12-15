@@ -4,10 +4,13 @@
  * disconnect, open in Files. Connecting makes ~/Network/NAME (the user's own folder) and mounts the export there with
  * the system's mount, as root through sudo when the user is not root (the password asked in the window, never kept);
  * disconnecting is umount the same way. -c NAME connects one place at once and ends when it is connected. SFTP places
- * wait for an SFTP client (docs/d71-zenith-tools.md 12.4). */
+ * wait for an SFTP client (docs/d71-zenith-tools.md 12.4). The keyring (DESIGN D75, docs/d75-keyring.md 5): sudo's
+ * question is answered from the user's keyring when it holds the password (`sudo`, the user, the machine's name); the
+ * question's bar has a tick box "Remember the password", and a password sudo accepted is then saved there. */
 #include "zx.h"
 #include "zrun.h"
 #include "../places.h"
+#include "../../user/zkr.h"
 
 static const char USAGE[] = "usage: zenith-connect [-v] [-at X Y] [-size W H] [-c NAME]\n"
                             "       zenith-connect -K\n";
@@ -23,6 +26,12 @@ static int ask;                         /* 1 the address of a new place, 2 remov
 static struct zrun job;
 static char job_what[80], job_last[160];
 static int job_kind, job_place = -1, connect_only = -1;
+/* the keyring: tried once a job; the password to save once sudo took it (wiped after); sudo said it was wrong */
+static int kr_tried, kr_used, kr_refused;
+static char kr_pending[ZKR_PWMAX + 1];
+static void kr_wipe(void) { volatile char *v = kr_pending; for (u32 i = 0; i < sizeof kr_pending; i++) v[i] = 0; }
+static const char *kr_user(void) { const char *u = getenv("USER"); return u && *u ? u : "user"; }
+static const char *kr_host(void) { const char *h = getenv("HOSTNAME"); return h && *h ? h : "localhost"; }
 enum { D_HEAD = 1, D_BAR = 2, D_TABLE = 4, D_FOOT = 8 };
 
 static void read_places(void)
@@ -116,6 +125,7 @@ static void draw(unsigned d)
 static void on_line(struct zrun *r, const char *l)
 {
     (void)r;
+    if (!strcmp(l, "sudo: wrong password")) kr_refused = 1;
     snprintf(job_last, sizeof job_last, "%s", l);
     zx_say_verbose("job: %s", l);
 }
@@ -137,6 +147,8 @@ static void start(int kind, int i)
     char *mnt[] = { "/bin/mount", "-t", "nfs", addr, dir, 0 }, *um[] = { "/bin/umount", dir, 0 };
     job.on_line = on_line;
     job_last[0] = 0;
+    kr_tried = kr_used = kr_refused = 0;
+    kr_wipe();
     job_kind = kind;
     job_place = i;
     snprintf(job_what, sizeof job_what, "%s %s", kind == 1 ? "Connecting to" : "Disconnecting", P[i].name);
@@ -152,6 +164,11 @@ static void start(int kind, int i)
 static void job_end(void)
 {
     int i = job_place, k = job_kind;
+    if (kr_pending[0] && !kr_refused) {    /* sudo took the password: remembered as asked */
+        int r = zkr_put("sudo", kr_user(), kr_host(), kr_pending);
+        zx_say_verbose("keyring: sudo's password %s", r < 0 ? zkr_why(r) : "saved");
+    }
+    kr_wipe();
     read_places();
     zx_say_verbose("job %s ended: status %d", job_what, job.status);
     if (job.status == 0 && i >= 0 && i < np) {
@@ -223,12 +240,23 @@ static void remove_place(void)
 }
 static void bar_answer(int b)
 {
+    if (b == ZX_BAR_CHECK) {            /* the tick box: changed, the question stays */
+        bar.checked = !bar.checked;
+        zx_say_verbose("remember %s", bar.checked ? "on" : "off");
+        zx_dirty |= D_BAR;
+        return;
+    }
     if (job.asked && bar.field == &pass) {
-        if (b == bar.nbtn - 1) zrun_answer(&job, pass.e.b);
-        else zrun_stop(&job);
+        kr_wipe();
+        if (b == bar.nbtn - 1) {
+            if (bar.checked && pass.e.b[0] && strlen(pass.e.b) <= ZKR_PWMAX) snprintf(kr_pending, sizeof kr_pending, "%s", pass.e.b);
+            kr_refused = 0;
+            zrun_answer(&job, pass.e.b);
+        } else zrun_stop(&job);
         memset(pass.buf, 0, sizeof pass.buf);
         zx_field_set(&pass, "");
         bar.field = 0;
+        bar.check = 0;
         bar.kind = ZXI_INFO;
         snprintf(bar.msg, sizeof bar.msg, "%s...", job_what);
         bar.nbtn = 0;
@@ -245,12 +273,13 @@ static void bar_answer(int b)
 }
 
 /* ---- keys and the mouse ---- */
-enum { A_NONE, A_ADD, A_REMOVE, A_OPEN, A_CONNECT, A_RELOAD, A_HELP, A_QUIT, A_CANCEL, A_N };
-static const char *const actname[A_N] = { "none", "add", "remove", "open", "connect", "reload", "help", "quit", "cancel" };
+enum { A_NONE, A_ADD, A_REMOVE, A_OPEN, A_CONNECT, A_RELOAD, A_HELP, A_QUIT, A_CANCEL, A_REMEMBER, A_N };
+static const char *const actname[A_N] = { "none", "add", "remove", "open", "connect", "reload", "help", "quit", "cancel",
+                                          "remember" };
 static const char defaults[] =
     "# zenith-connect's keys (docs/man/zenith-connect.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "[main]\n<C-n> add\n<Del> remove\n<C-o> open\n<Return> connect\n<C-r> reload\n<F1> help\n<Help> help\n"
-    "<C-q> quit\n<C-w> quit\n<Esc> cancel\n";
+    "<C-q> quit\n<C-w> quit\n<Esc> cancel\n<C-k> remember\n";
 static struct kbind binds[24];
 static struct keyset K = { actname, A_N, binds, 0, 24, "" };
 static void act(int a)
@@ -299,6 +328,7 @@ static void key(const struct dpyev *e, int code)
 {
     (void)e;
     if (bar.field) {
+        if (bar.check && zx_action(&K, code) == A_REMEMBER) { bar_answer(ZX_BAR_CHECK); return; }
         if (code == 13) { bar_answer(bar.nbtn - 1); return; }
         if (code == 27) { bar_answer(0); return; }
         zx_field_key(bar.field, code);
@@ -364,8 +394,27 @@ static void idle(void)
 {
     if (job.pid && !job.done) {
         if (zrun_poll(&job)) zx_dirty |= D_BAR;
+        if (job.asked && bar.field != &pass && !kr_tried) {
+            kr_tried = 1;                       /* the keyring first, once a job */
+            char pw[ZKR_PWMAX + 1];
+            int r = zkr_get("sudo", kr_user(), kr_host(), pw, sizeof pw);
+            if (r > 0) {
+                kr_used = 1;
+                kr_refused = 0;
+                zrun_answer(&job, pw);
+                zx_say_verbose("sudo's password answered from the keyring");
+            } else
+                zx_say_verbose("keyring: %s", r == -ENOENT ? "no saved password" : zkr_why(r));
+            volatile char *v = pw;
+            for (u32 k = 0; k < sizeof pw; k++) v[k] = 0;
+        }
         if (job.asked && bar.field != &pass) {
-            zx_bar_set(&bar, ZXI_ASK, "%s needs your password (sudo)", job_what);
+            int refused = kr_used && kr_refused;
+            zx_bar_set(&bar, ZXI_ASK, refused ? "The saved password was refused: %s needs your password (sudo)" :
+                       "%s needs your password (sudo)", job_what);
+            bar.check = "Remember the password";
+            bar.checked = 0;
+            kr_used = 0;
             bar.until = 0;
             bar.field = &pass; pass.secret = 1; pass.focus = 1;
             bar.btn[0] = "Cancel"; bar.btn[1] = "OK"; bar.nbtn = 2;

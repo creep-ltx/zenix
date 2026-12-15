@@ -110,11 +110,15 @@ struct zx_bar {
     int x, y, w, h;
     short bx[3], bw[3];
     unsigned until;                     /* a message goes away at this tick (0: stays) */
+    const char *check;                  /* (D75) a tick box beside the field ("Remember the password"), or 0 */
+    int checked;
+    short cx, cw;                       /* its place, after drawing */
 };
+#define ZX_BAR_CHECK 8                  /* zx_bar_at: the tick box (or its label) */
 int zx_bar_h(void);
 void zx_bar_set(struct zx_bar *b, int kind, const char *fmt, ...);
 void zx_bar_draw(struct zx_bar *b);
-int zx_bar_at(struct zx_bar *b, int x, int y);   /* -> a button, -1 */
+int zx_bar_at(struct zx_bar *b, int x, int y);   /* -> a button, ZX_BAR_CHECK, -1 */
 int zx_bar_tick(struct zx_bar *b);      /* a timed message ended -> 1 */
 
 /* ---- a progress bar, a scroll bar ---- */

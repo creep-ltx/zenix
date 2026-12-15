@@ -49,7 +49,7 @@ UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash ba
           mkdir rmdir rm cp mv touch msgpingd msgping socktestd socktest bench fdisk mkfs_ext2 fsck_ext2 df sync termtest \
           head tail sort uniq cut tr tee seq basename dirname yes sleep true false env printenv which clear \
           whoami hostname id uptime cmp hexdump stat expr find xargs du \
-          sed diff chmod ln readlink date less edit man gzip tar input beep dmesg dd login su passwd chown sha256sum printf \
+          sed diff chmod ln readlink date less edit man gzip tar input beep dmesg dd login su passwd keyring chown sha256sum printf \
           tac rev nl fold paste comm expand mktemp realpath base64 md5sum cal time timeout kill pgrep watch tree mount umount eject mkfs_zenixfs fsck_zenixfs \
           nice renice priotest reboot cu awk svctest useradd userdel gpasswd sudo zup sigtest ptytest gcontest dpytest zdesk term netstat nettest ifconfig route ping host telnet irc mail \
           rz cryptotest ssh ssh-keygen wget sntp zpkg sumi maki markdown ahiru ctop zine unlha zinstall conmirror keymap screenprefs mouseprefs pidisplay files show ttf2font \
@@ -77,6 +77,7 @@ STACK_lua := 131072
 # 100 bytes a level in the probe build's measurement) and once per level of nested macros (expand_macros), bounded only by
 # the Makefile's size: measured with the stack probe build (tools/make-test.sh, docs/limits.md)
 STACK_make := 32768
+STACK_keyringd := 8192
 # tcc (ports/tcc, DESIGN D52 section 7): its parser recurses once per level of nested brackets, statements,
 # initializers, declarators and macro calls (about 350 bytes a level of brackets); the recursive functions stop the
 # compile with "nested too deeply for tcc's stack" when the stack's use passes TCC_STACK_LIMIT, 16 KB below the end
@@ -107,7 +108,7 @@ USERZX := $(UAPPS:%=$(BUILD)/%.zx)
 # the base package: the ZenixFS server, which mount registers as a file service (D11 6.4), and the network server.
 # Not commands: no page; wasabid (D24), the remote control daemon root starts, has docs/man/wasabid.txt; nfscd (D23),
 # the server of an NFS mount, is described in docs/man/mount.txt, as are fatd (D30), the server of a FAT mount, ffsd (D31), of an OFS or FFS mount, and pfs3d (D32), of a PFS3 mount, and iso9660d (D44), of an ISO 9660 mount (a CD), and exfatd (D47), of an exFAT mount.
-SBINAPPS := zfsd netd wasabid nfscd fatd ffsd pfs3d iso9660d exfatd displayd dlogin sndd usbd gfxcard
+SBINAPPS := zfsd netd wasabid nfscd fatd ffsd pfs3d iso9660d exfatd displayd dlogin sndd usbd gfxcard keyringd
 SBINZX := $(SBINAPPS:%=$(BUILD)/%.zx)
 # the network's drivers (DESIGN D19 steps 7-8): user processes netd starts as /sbin/net/NAME IFACE [ARGS], from
 # net/drv/NAME.c, built as drv-NAME. NETDRVS are shipped (/sbin/net on every full root image and in the base package);
@@ -469,9 +470,29 @@ AUTHAPPS := login su sudo passwd sha256sum
 $(PWAPPS:%=$(BUILD)/%.uelf): $(BUILD)/%.uelf: $(BUILD)/%.uo $(BUILD)/pw.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) \
 	    $(BUILD)/crt0.o $< $(BUILD)/pw.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
-$(AUTHAPPS:%=$(BUILD)/%.uelf): $(BUILD)/%.uelf: $(BUILD)/%.uo $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+$(AUTHAPPS:%=$(BUILD)/%.uelf): $(BUILD)/%.uelf: $(BUILD)/%.uo $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) \
-	    $(BUILD)/crt0.o $< $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
+	    $(BUILD)/crt0.o $< $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
+# DESIGN D75 (docs/d75-keyring.md): the keyring. zkr is its client (login, passwd, dlogin, keyring; zkr.no for Zenith's
+# programs), keyringd the service that holds the keys (/sbin/keyringd, port keyring), krstore the store's format with
+# Monocypher's Argon2i and XChaCha20-Poly1305 (the PC's test builds the same file: tools/host/keyring-test.sh)
+$(BUILD)/zkr.uo: user/zkr.c user/zkr.h user/krproto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/zkr.no: user/zkr.c user/zkr.h user/krproto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/login.uo $(BUILD)/passwd.uo $(BUILD)/keyring.uo: user/zkr.h user/krproto.h
+$(BUILD)/keyring.uelf: $(BUILD)/keyring.uo $(BUILD)/zkr.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/keyring.uo $(BUILD)/zkr.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/krstore.uo: user/krstore.c user/krstore.h crypto/monocypher/monocypher.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/keyringd.uo: user/keyringd.c user/krstore.h user/krproto.h crypto/zc/zc.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+# keyringd's own Monocypher: BLAKE2b not unrolled (its 43 KB at -O2 become 3 KB; Argon2i hashes with it only at its
+# start and end), Argon2i's rounds at -O2 (the unlock's time); zc's generator from the library
+$(BUILD)/kr-monocypher.uo: crypto/monocypher/monocypher.c crypto/monocypher/monocypher.h | $(BUILD)
+	$(CC) -m68020-60 -msoft-float -ffunction-sections -fdata-sections -fno-common -g -O2 -DBLAKE2_NO_UNROLLING -c $< -o $@
+$(BUILD)/keyringd.uelf: $(BUILD)/keyringd.uo $(BUILD)/krstore.uo $(BUILD)/kr-monocypher.uo $(BUILD)/libcrypto.a $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/keyringd.uo $(BUILD)/krstore.uo $(BUILD)/kr-monocypher.uo $(BUILD)/libcrypto.a $(BUILD)/libz.uo $(LIBGCC) -o $@
 $(BUILD)/pw.uo $(BUILD)/sha.uo: $(BUILD)/%.uo: user/%.c user/pw.h user/sha256.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -c $< -o $@
 
@@ -716,7 +737,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) 
     $(patsubst %,$(BUILD)/ze-%.no,buf edit syn) $(BUILD)/zv-zview.no $(BUILD)/zs-settings.no $(BUILD)/zterm.no \
     $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no \
     $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
-    $(BUILD)/zltest.uo \
+    $(BUILD)/zltest.uo $(BUILD)/zkr.no \
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no
@@ -814,7 +835,8 @@ $(BUILD)/zenith-dev.staged: $(ZDEVFILES) $(BUILD)/crt0-zl.o $(ZLIMP) tools/mkzen
 # tools write (cfgfile, the mouse file), screenprefs and keymap run for theirs. In the package zenith only
 $(BUILD)/zs-settings.no: display/settings/settings.c display/zenith/zclock.h display/zt/zt.h display/keys.h display/mousefile.h display/imgload.h kernel/keymapproto.h user/cfgfile.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/zn-zclock.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
+$(BUILD)/zs-settings.no: user/zkr.h user/krproto.h
+$(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/zkr.no $(BUILD)/zn-zclock.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D71 (docs/d71-zenith-tools.md): Zenith's small tools (display/ztools/), over libzt and the tools' shared
 # frame (zx.c). In the package zenith only (/bin/zenith-NAME)
@@ -841,7 +863,8 @@ $(BUILD)/zenith-archive.uelf: $(BUILD)/zx-archive.no $(BUILD)/zx-arcz.no $(BUILD
 	$(ZLLINK)
 # D71 12.3: zenith-connect, the network places (their file shared with zenith-files: display/lib/places.c)
 $(BUILD)/zx-connect.no: display/places.h
-$(BUILD)/zenith-connect.uelf: $(BUILD)/zx-connect.no $(BUILD)/zx-zrun.no $(BUILD)/places.no $(ZXCOMMON)
+$(BUILD)/zx-connect.no: user/zkr.h user/krproto.h
+$(BUILD)/zenith-connect.uelf: $(BUILD)/zx-connect.no $(BUILD)/zx-zrun.no $(BUILD)/places.no $(BUILD)/zkr.no $(ZXCOMMON)
 	$(ZLLINK)
 # D71 12.5: zenith-pdf, its own renderer (the objects and the interpreter at -Os; the rasteriser at -O2), the
 # TrueType rasteriser ttf2font's (display/ttf/ttf.c), the pictures through the decoders (imgload)
@@ -965,10 +988,10 @@ $(BUILD)/zintro.uelf: $(BUILD)/zintro.uo $(BUILD)/modrep.uo $(BUILD)/sndlib.uo $
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zintro.uo $(BUILD)/modrep.uo $(BUILD)/sndlib.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # dlogin (DESIGN D38 revision 3): the graphical login; zdesk's theme reader (conf.c) and login's password test
 # (pw_auth in sha.c) linked in, not copied
-$(BUILD)/dlogin.uo: display/dlogin/dlogin.c display/zdesk/zdesk.h display/display.h display/proto.h user/pw.h user/zpw.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/dlogin.uo: display/dlogin/dlogin.c display/zdesk/zdesk.h display/display.h display/proto.h user/pw.h user/zpw.h user/zkr.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
-$(BUILD)/dlogin.uelf: $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/dlogin.uelf: $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/dlogin.uo $(BUILD)/zd-conf.no $(BUILD)/zd-wmkeys.no $(BUILD)/libdisplay.no $(BUILD)/pw.uo $(BUILD)/sha.uo $(BUILD)/sha256.uo $(BUILD)/zkr.uo $(BUILD)/libz.uo $(LIBGCC) -o $@
 # term (DESIGN D38 step 6): the terminal window; its cell model is the console's kernel/term.c and confont.c built
 # into it unchanged (display/term/model.c: D38 5, one parser for two users), -O2 as the console's
 $(BUILD)/term-model.no: display/term/model.c display/term/model.h kernel/term.c kernel/confont.c $(wildcard kernel/*.h) $(BUILD)/conwidth.h | $(BUILD)
@@ -2048,9 +2071,10 @@ $(BUILD)/%.pzx: $(BUILD)/%.puelf tools/mkzexe.py tools/check-68020-60.sh Makefil
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py $< $@ $(or $(STACK_$*),$(STACK_DEFAULT))
 # login also links the user and password parts (pure builds of them: pw.po, sha.po)
-$(BUILD)/login.puelf: $(BUILD)/login.po $(BUILD)/pw.po $(BUILD)/sha.po $(BUILD)/sha256.po $(BUILD)/crt0-pure.o $(BUILD)/libz.po link/pure.ld
-	$(CC) $(UCFLAGS) $(PULDFLAGS) $(BUILD)/crt0-pure.o $(BUILD)/login.po $(BUILD)/pw.po $(BUILD)/sha.po $(BUILD)/sha256.po $(BUILD)/libz.po $(LIBGCC) -o $@
+$(BUILD)/login.puelf: $(BUILD)/login.po $(BUILD)/pw.po $(BUILD)/sha.po $(BUILD)/sha256.po $(BUILD)/zkr.po $(BUILD)/crt0-pure.o $(BUILD)/libz.po link/pure.ld
+	$(CC) $(UCFLAGS) $(PULDFLAGS) $(BUILD)/crt0-pure.o $(BUILD)/login.po $(BUILD)/pw.po $(BUILD)/sha.po $(BUILD)/sha256.po $(BUILD)/zkr.po $(BUILD)/libz.po $(LIBGCC) -o $@
 $(BUILD)/login.po $(BUILD)/pw.po $(BUILD)/sha.po: user/pw.h
+$(BUILD)/login.po $(BUILD)/zkr.po: user/zkr.h user/krproto.h
 # DESIGN D13 stage 1: these commands are installed as programs with shared code (one copy of sh's and login's code
 # for every console's session; ssh: one copy for every ssh session, D21 3.5). Nothing they do sends raw messages
 # (limits.md); sh.c, login.c and ssh.c were checked with -Wwrite-strings: no write into a literal.

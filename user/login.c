@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "pw.h"
+#include "zkr.h"
 /* login [--init] [-f] [-s PROGRAM] [user]: start a session on this console. Asks for the name and password, then runs
  * the user's shell (-s, root's: PROGRAM instead, dlogin's sessions) as that user. Run by hand, it returns when the shell ends. Run by init (--init), it steps aside once the shell
  * runs (the 2 MB diet, DESIGN D18): it ends and hands the shell to init, which then waits for the session itself and
@@ -35,6 +36,23 @@ static void read_hostname(void)
     if (k && (b[k] == 0 || b[k] == '\n')) { memcpy(host, b, (u32)k); host[k] = 0; }
 }
 
+/* the keyring (DESIGN D75, docs/d75-keyring.md 5): unlocked with the password just typed, as the user, for the
+ * session of the shell; the password wiped after */
+static char pass[100];
+static void wipe_pass(void)
+{
+    volatile char *v = pass;
+    for (u32 i = 0; i < sizeof pass; i++) v[i] = 0;
+}
+static void keyring_unlock(const struct pw *p, int pid)
+{
+    if (!pass[0]) return;
+    int r = zkr_unlock(p->home, (int)p->uid, pass, pid);
+    wipe_pass();
+    if (r == -EACCES)
+        pw_fputs("login: your keyring is locked with an older password (changed elsewhere): keyring unlock opens it\n", 1);
+}
+
 static int session(const struct pw *p)
 {
     update_result();
@@ -65,7 +83,8 @@ static int session(const struct pw *p)
         prog = argv[0];
     }
     int pid = sys_spawn(prog, argv, 0);
-    if (pid < 0) { dprintf(2, "login: cannot start %s: %s\n", prog, zwhy("failed")); return 1; }
+    if (pid < 0) { wipe_pass(); dprintf(2, "login: cannot start %s: %s\n", prog, zwhy("failed")); return 1; }
+    keyring_unlock(p, pid);
     if (handover)                       /* init's login: the shell becomes init's child, login ends (DESIGN D18) */
         sys_exit_handing(ST_HANDED | pid, pid);
     sys_wait(pid);                      /* the shell makes its own group the terminal's foreground (DESIGN D16) */
@@ -77,7 +96,7 @@ int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     int force = 0, autologin = 0, i = 1;
-    char name[32] = "", pass[100];
+    char name[32] = "";
     struct pw p;
     read_hostname();
     setpgid(0, 0);                      /* a group of its own (DESIGN D16 rule 7): `kill 0` in a session never reaches init */
@@ -111,6 +130,7 @@ int main(int argc, char **argv)
             name[n] = 0;
             if (!name[0]) continue;
         }
+        wipe_pass();
         if (pw_byname(name, &p) == 0) {
             if (autologin) {                                    /* the shipped images: say plainly what that means */
                 struct pw r;

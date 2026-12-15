@@ -11,6 +11,8 @@
  *   Date & time the panel's clock (D73: the date, 12/24 hours, seconds, week numbers, the week's first day, the time
  *               zone: ~/.config/zenith/settings), the system clock (root: SYS_settime), /etc/sntp's servers, sntp
  *   Sound, Network, Users: what the system has (read; root may name the machine)
+ *   Passwords   (D75) the keyring's saved passwords: service, user, host (never a password), Remove; a keyring made
+ *               with an older password opened with it, or a new one started (user/zkr.c, /sbin/keyringd)
  *   Startup     the session's "start" lines
  *   About       the machine: processor, memory, graphics, Zenix's version
  * Keys from ~/.config/zenith-settings/keys (-K prints them); typed letters search. Cold code: -Os. */
@@ -22,6 +24,7 @@
 #include "../../kernel/keymapproto.h"
 #include "../imgload.h"
 #include "../zenith/zclock.h"
+#include "../../user/zkr.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -157,7 +160,8 @@ static void say(const char *fmt, ...)
 }
 
 /* ================================================================ the panes and their rows */
-enum { P_APPEAR, P_DISPLAY, P_KEYBOARD, P_MOUSE, P_TIME, P_SOUND, P_NETWORK, P_USERS, P_STARTUP, P_ABOUT, NP };
+enum { P_APPEAR, P_DISPLAY, P_KEYBOARD, P_MOUSE, P_TIME, P_SOUND, P_NETWORK, P_USERS, P_PASSWORDS, P_STARTUP, P_ABOUT,
+       NP };
 static const struct { const char *name, *icon, *words, *sub; } panes[NP] = {
     { "Appearance", "picture", "theme accent colour color wallpaper background picture font size text scale shadow "
       "drag outline look dark light", "The desktop's look: theme, colours, wallpaper, fonts" },
@@ -168,6 +172,8 @@ static const struct { const char *name, *icon, *words, *sub; } panes[NP] = {
     { "Sound", "sound", "audio volume beep speaker", "Paula's sound" },
     { "Network", "network", "ethernet ip address name host dns interface wifi", "The machine's name and its network" },
     { "Users", "home", "account password user group login", "Who uses this Amiga" },
+    { "Passwords", "config", "keyring saved remembered password secret network share sudo sftp mail irc",
+      "Passwords you chose to remember" },
     { "Startup", "program", "autostart login programs start session daemons services", "Programs started for you" },
     { "About", "zenith", "version processor cpu fpu mmu memory ram card graphics system", "This Amiga and Zenix" },
 };
@@ -177,7 +183,8 @@ enum { I_NONE, I_THEME, I_ACCENT, I_WALLKIND, I_WALLCOL, I_WALLPATH, I_WALLFIT, 
        I_MONOSIZE, I_SAMPLE, I_SCALE, I_SHADOWS, I_DRAG, I_MODE, I_MODEAPPLY, I_KEYMAP, I_RDELAY, I_RRATE, I_KTRY,
        I_MSPEED, I_MACC, I_MBUTTONS, I_MDCLICK, I_MTEST, I_DATE, I_TIME, I_SETCLOCK, I_SNTP, I_SNTPNOW, I_BEEP,
        I_HOSTNAME, I_PASSWD, I_STARTADD, I_STARTDEL, I_UNDO, I_CLOCK,
-       I_TZ, I_CDATE, I_CORDER, I_CHOURS, I_CSECS, I_CWEEK, I_WSTART };     /* (D73: the clock's) */
+       I_TZ, I_CDATE, I_CORDER, I_CHOURS, I_CSECS, I_CWEEK, I_WSTART,     /* (D73: the clock's) */
+       I_KRDEL, I_KROLD, I_KRNEW };                                       /* (D75: the keyring's) */
 struct row {
     u8 kind, id, pane, idx;             /* idx: I_STARTDEL's entry */
     short y, h;                         /* placed in the pane's scrolled content */
@@ -224,6 +231,31 @@ static int dc_state;                    /* the double-click test: 0 waiting, 1 c
 static u32 dc_t;
 /* date and time */
 static char fdate[16], ftime[8], fsntp[64], fhost[32], fadd[96];
+/* D75: the keyring's entries as listed (service, user, host; never a password), the old password's field */
+#define NKR 64
+static struct { char svc[32], user[64], host[64]; } kr[NKR];
+static int nkr;
+static char fkrold[128];
+static void kr_wipe_field(void) { volatile char *v = fkrold; for (u32 i = 0; i < sizeof fkrold; i++) v[i] = 0; }
+static void kr_read(void)
+{
+    char *b = malloc(8192);
+    nkr = 0;
+    if (!b) return;
+    if (zkr_list(b, 8192) > 0)
+        for (char *l = b, *e; *l && nkr < NKR; l = e) {
+            if ((e = strchr(l, '\n'))) *e++ = 0;
+            else e = l + strlen(l);
+            char *t1 = strchr(l, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : 0;
+            if (!t2) continue;
+            *t1 = *t2 = 0;
+            snprintf(kr[nkr].svc, sizeof kr[0].svc, "%s", l);
+            snprintf(kr[nkr].user, sizeof kr[0].user, "%s", t1 + 1);
+            snprintf(kr[nkr].host, sizeof kr[0].host, "%s", t2 + 1);
+            nkr++;
+        }
+    free(b);
+}
 static struct zc_cfg CC;                /* D73: the clock's settings (zclock.h), read with the pane */
 /* the field being edited (its buffer and room), and its cursor */
 static char *ebuf;
@@ -714,6 +746,39 @@ static void build_pane(int p)
         add(RK_BUTTON, I_PASSWD, "", "Change your password");
         break;
     }
+    case P_PASSWORDS: {                 /* D75 (docs/d75-keyring.md 5) */
+        int st = zkr_state(-1);
+        add(RK_TEXT, 0, "", "Passwords you chose to remember, kept encrypted and opened with your login password when "
+            "you log in. A password itself is never shown.");
+        add(RK_INFO, 0, "Keyring", st == KRS_OPEN ? "open" : st == KRS_STALE ? "locked: made with an older password" :
+            st == KRS_LOCKED ? (zkr_exists() ? "locked (log in with your password to open it)" : "empty") :
+            "no keyring service");
+        if (st == KRS_STALE) {
+            add(RK_TEXT, 0, "", "Your login password was changed some other way, so the keyring still needs the old one. "
+                "Type it to open the keyring and keep the saved passwords, or start a new keyring (the old file is kept "
+                "as store.old).");
+            add(RK_FIELD, I_KROLD, "Old password", 0);
+            add(RK_BUTTON, I_KRNEW, "", "Start a new keyring");
+            break;
+        }
+        if (st != KRS_OPEN)
+            break;
+        kr_read();
+        add(RK_HEAD, 0, "Saved", 0);
+        for (int i = 0; i < nkr; i++) {
+            snprintf(b, sizeof b, "%s: %s%s%s", kr[i].svc, kr[i].user, kr[i].user[0] ? "@" : "", kr[i].host);
+            struct row *r = add(RK_BUTTON, I_KRDEL, b, "Remove");
+            r->idx = (u8)i;
+        }
+        if (!nkr)
+            add(RK_TEXT, 0, "", "Nothing saved yet. Tick \"Remember the password\" where a password is asked.");
+        if (verbose) {
+            dprintf(1, "zenith-settings: keyring %s, %d saved:", st == KRS_OPEN ? "open" : "?", nkr);
+            for (int i = 0; i < nkr; i++) dprintf(1, " %s/%s/%s", kr[i].svc, kr[i].user, kr[i].host);
+            dprintf(1, "\n");
+        }
+        break;
+    }
     case P_STARTUP:
         add(RK_TEXT, 0, "", "Programs Zenith starts when you log in, in this order:");
         for (int i = 0; i < P.nstart; i++) {
@@ -1051,6 +1116,7 @@ static char *field_of(int id, int *cap)
     case I_SNTP: *cap = sizeof fsntp; return fsntp;
     case I_HOSTNAME: *cap = sizeof fhost; return fhost;
     case I_STARTADD: *cap = sizeof fadd; return fadd;
+    case I_KROLD: *cap = sizeof fkrold; return fkrold;
     }
     *cap = 0;
     return 0;
@@ -1097,6 +1163,17 @@ static void field_done(int id)          /* Return in a field */
             say("/etc/sntp: cannot be written");
         else
             say("Time server %s", fsntp);
+        break;
+    }
+    case I_KROLD: {                     /* D75: the keyring opened with the old password, kept from now on */
+        if (!fkrold[0]) return;
+        say("Opening the keyring...");
+        draw();
+        int r = zkr_repair(KRR_OLD, fkrold);
+        kr_wipe_field();
+        say(r == 0 ? "The keyring is open, locked with your login password from now on" :
+            r == -EACCES ? "That is not the keyring's old password" : "The keyring: %s", zkr_why(r));
+        rebuild();
         break;
     }
     case I_KTRY:                        /* (the test field: said, for the tests and the curious) */
@@ -1155,6 +1232,20 @@ static void button(int id, int idx)
     case I_PASSWD: {
         char *av[] = { "/bin/zenith-term", "-e", "/bin/passwd", 0 };
         say(sys_spawn(av[0], av, 0) < 0 ? "zenith-term could not be started" : "passwd runs in a terminal");
+        break;
+    }
+    case I_KRDEL:                       /* D75: an entry removed from the keyring */
+        if (idx < nkr) {
+            int r = zkr_del(kr[idx].svc, kr[idx].user, kr[idx].host);
+            if (r < 0) say("%s: %s", kr[idx].svc, zkr_why(r));
+            else say("Removed: %s %s%s%s", kr[idx].svc, kr[idx].user, kr[idx].user[0] ? "@" : "", kr[idx].host);
+            rebuild();
+        }
+        break;
+    case I_KRNEW: {
+        int r = zkr_repair(KRR_NEW, "");
+        say(r == 0 ? "A new, empty keyring (the old one is kept as store.old)" : "The keyring: %s", zkr_why(r));
+        rebuild();
         break;
     }
     case I_STARTDEL:
@@ -1449,6 +1540,13 @@ static void draw_row(int i)
         int ed = ebuf == b && b;
         zt_part(win, off ? ZP_FIELD_D : ed ? ZP_FIELD_F : ZP_FIELD, cx, cy, CTW, chh);
         const char *s = b ? b : "";
+        char mask[sizeof fkrold];
+        if (r->id == I_KROLD) {         /* (D75) a password: one dot a byte, never the text */
+            int ml = (int)strlen(s);
+            memset(mask, '*', (u32)ml);
+            mask[ml] = 0;
+            s = mask;
+        }
         int sl = (int)strlen(s), first = 0;
         while (zt_textw(ZF_UI, s + first, (ed ? ecur : sl) - first) > CTW - 4 * u && first < sl) first++;
         text_fit(ZF_UI, cx + 2 * u, text_y(ZF_UI, cy, chh), CTW - 4 * u, off ? C(ZC_DIM) : C(ZC_FIELD_TEXT), -1, s + first);
@@ -2007,7 +2105,7 @@ int main(int argc, char **argv)
                 p = i;
         if (p < 0) {
             dprintf(2, "zenith-settings: %s: no such pane (appearance, display, keyboard, mouse, date, sound, "
-                    "network, users, startup, about)\n", argv[a]);
+                    "network, users, passwords, startup, about)\n", argv[a]);
             return 2;
         }
         pane = p;

@@ -63,7 +63,7 @@ K() { printf 'key %s %s\nsleep %s\n' "$1" "${3:-}" "${2:-150}"; }
     K 0x4E 300; K 0x4E 300; K 0x4E 300; K 0x4E 300; K 0x4E 600   # the long date, 12 hours, the week number
     K 0x4D 100; K 0x4E 600; K 0x4D 100; K 0x4D 100; K 0x4E 600; K 0x4D 100; K 0x4D 100; K 0x4E 800
     printf 'moveto 790 590\ndump /root/zs/t-und.raw\n'
-    K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63   # About
+    K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63   # About (D75: Passwords before it)
     printf 'sleep 600\nmoveto 790 590\ndump /root/zs/about-und.raw\n'
     K 0x20 100; K 0x33 300                      # "ac": the search
     printf 'moveto 790 590\ndump /root/zs/search-und.raw\n'
@@ -73,7 +73,7 @@ K() { printf 'key %s %s\nsleep %s\n' "$1" "${3:-}" "${2:-150}"; }
 {   # Daylight's panes for the screenshots, the mouse pane by its name; the display's revert
     printf 'session\nsleep 1500\nrun /bin/sh /root/zs/r-mouse.sh\nsleep 3500\n'
     printf 'moveto 790 590\ndump /root/zs/m-day.raw\n'
-    K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63
+    K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63   # About (D75: Passwords before it)
     printf 'sleep 600\nmoveto 790 590\ndump /root/zs/about-day.raw\n'
     printf 'arm\nrun /bin/sh /root/zs/r-pic.sh\nawait\nsleep 6000\nmoveto 790 590\ndump /root/zs/pic-day.raw\n'
     printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit\n'

@@ -13,3 +13,6 @@ audio     -10   /sbin/sndd
 # the USB server (DESIGN D46): the xHCI on a Pi 4 / CM4 under Emu68 (otg_mode=1), hubs, USB keyboards and mice; on
 # every other machine it says "no USB controller" once and stops until the next boot. lsusb(1) calls it.
 usb       -5    /sbin/usbd
+# the keyring (DESIGN D75, keyringd(8)): the keys of the users' saved passwords while they are logged in; started by
+# the first login with a password, it ends 30 s after the last keyring was locked
+keyring   0     /sbin/keyringd
