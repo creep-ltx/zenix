@@ -1,0 +1,89 @@
+ZENITH-LUA(1)		Zenix manual
+
+NAME
+    zenith-lua - Lua with the Zenith kit (the module zt)
+
+SYNOPSIS
+    zenith-lua [options] [script [argument...]]
+    zenith-lua [options] -
+
+DESCRIPTION
+    Lua 5.4 (as lua(1): the same options, libraries and C library) built as
+    a Zenith program, bound to the kit's shared library /lib/libzt.1, with
+    the module zt for windows (DESIGN D74 5; the package zenith-dev). A
+    small desktop program is one .lua file:
+
+        local zt = require "zt"
+        local label = zt.label("Hello")
+        zt.window("Hello", zt.vbox(label,
+            zt.button("Press", function() label:text("Pressed") end)))
+        zt.run()
+
+    The display is opened at the first widget, so zenith-lua also runs a
+    plain script. The program's name on the desktop is the script's.
+
+THE MODULE zt
+    Boxes and widgets (each returns a widget):
+      zt.vbox(w...), zt.hbox(w...), zt.group(w...)
+      zt.label(text), zt.head(text), zt.sep(), zt.space()
+      zt.button(text, fn), zt.check(text, on, fn),
+      zt.radio(text, group, on, fn), zt.field(text, fn)
+      zt.list(items, fn), zt.table(columns, rows, fn)
+      zt.slider(min, max, value, fn), zt.progress(value, max)
+      zt.segment(labels, chosen, fn), zt.tabs{ {name, page}, ... }
+      zt.canvas(w, h, paint, input)
+    fn(widget) runs when a button is pressed, a check or slider changes,
+    Return is typed in a field, a row is chosen by Return or a double
+    click. A table's columns are names or {name, width=, right=true}; a
+    header click sorts the rows (numbers as numbers).
+
+    A widget's methods: :text(s), :value() (a field's text, a check's
+    boolean, a list's row from 1, a slider's number), :set(v), :items(t),
+    :enable(on), :grow(), :fill(), :default(), :dim(), :size(w, h),
+    :secret(), :redraw([x, y, w, h]), :add(widget) (a box).
+
+    A canvas: paint(c, x, y, w, h) draws the part asked for, in the
+    canvas's own coordinates, with c:rect(x, y, w, h, colour) and
+    c:print(x, y, text, colour, font); c:textwidth(text, font),
+    c:dimensions(). input(c, event) gets presses, releases, motion and keys
+    (event.kind, x, y, button, double, code, char) and returns true when it
+    took one. Ask for a part to be drawn again with c:redraw(x, y, w, h):
+    only that part is drawn.
+
+    Windows: zt.window(title, root [, w, h]) with :close(), :menu(text, fn)
+    (fn(menu, item)), .onclose = fn (the close gadget; without one the
+    window closes and the program ends with its last window), .onkey = fn.
+
+    zt.run(), zt.quit(); zt.timer(ms, fn [, repeat]) -> a timer with
+    :stop(); zt.copy(text), zt.paste(); zt.choose{title=, dir=, name=,
+    save=, done=fn} (the kit's file chooser: done(path or nil));
+    zt.message(title, text, buttons, fn) (fn(button number or nil));
+    zt.colour(role) (0xRRGGBB); zt.px(units) (the grid at the scale);
+    zt.theme() (name, dark, scale, unit).
+
+    Colours are 0xRRGGBB numbers or the theme's roles: desktop, window,
+    text, dim, accent, accent-text, select, select-text, field, field-text,
+    border, panel, panel-text, danger, ok, warn, group. Fonts: ui, bold,
+    title, mono, small, head, italic.
+
+    An error in a callback is said on the error stream and in a small
+    window; the program goes on.
+
+OPTIONS
+    As lua(1); --help, --version.
+
+EXIT STATUS
+    As lua(1): 0, or 1 after an error the script did not catch.
+
+FILES
+    /usr/share/zenith-dev/examples/lua   hello, list, canvas, form
+
+NOTES
+    /bin/lua is unchanged and has no zt: zenith-lua is a second build of
+    Lua (about 260 KB) that only a Lua Zenith program starts. The kit's
+    widgets live as long as the program. zenith-edit's F5 runs a .lua file
+    through zenith-lua when it is installed.
+
+SEE ALSO
+    lua(1), zenith-new(1), zenith-debug(1); docs/d74-zenith-dev.md,
+    /usr/share/doc/zenith-dev/guide.md

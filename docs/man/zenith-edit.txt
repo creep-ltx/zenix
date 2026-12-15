@@ -48,29 +48,34 @@ DESCRIPTION
     lines with the message after the line's end, F8 and Shift-F8 go to
     the next and the previous, a click on one goes there. F5 runs the
     program in the pane (C: built first when the program is older than
-    the file; make run with a Makefile; lua FILE; sh FILE); Esc or F5
+    the file; make run with a Makefile; a Lua file through zenith-lua
+    when the package zenith-dev is there, else lua; sh FILE); Esc or F5
     again stops it. Shift-F5 runs it in a zenith-term window instead,
-    for programs that read the keyboard.
+    for programs that read the keyboard. Shift-F7 debugs: make debug with
+    a Makefile, else the C file built with tcc -g and opened in
+    zenith-debug(1). Build -> New Zenith app... asks for a folder and a
+    name in the file chooser, runs zenith-new(1) there and opens the new
+    program's main.c (the package zenith-dev; DESIGN D74).
 
     The window's menus are in the panel: File (with the recent files),
     Edit, View (word wrap, line numbers, the current line, the tab
     width, spaces for tabs) and Build.
 
     Keys: every key is the keys file's (display/keys.h's format: KEYS
-    ACTION a line), ~/.config/zenith-edit/keys, written with the
-    built-in keys when missing; -K prints them. The built-in keys:
-    the arrows move, Shift with them selects; Ctrl-Left and Ctrl-Right
-    a word (Ctrl-Shift to select); Alt-Left and Alt-Right the line's
-    start (the first non-space, then the start) and end; Alt-Up and
-    Alt-Down a page; Ctrl-Up and Ctrl-Down the file's start and end;
-    Ctrl-N new, Ctrl-O open, Ctrl-S or F2 save, Ctrl-W close the tab,
-    Ctrl-Q quit; Ctrl-Z undo, Ctrl-Y redo; Ctrl-X, Ctrl-C, Ctrl-V;
-    Ctrl-A all; Ctrl-D deletes to the word's end; Ctrl-F, Ctrl-H,
-    Ctrl-R, Ctrl-G as above; Ctrl-Tab or F6 the next tab, Shift-F6 the
-    previous; F9 word wrap; F10 line numbers; F7, F5, Shift-F5, F8,
-    Shift-F8 Build and Run; F1 or Help the keys; Esc closes the bar,
-    stops a build or a run, drops the selection, closes the output and
-    then the window (unsaved changes are asked about first).
+    ACTION a line), ~/.config/zenith-edit/keys, written with the built-in
+    keys when missing; -K prints them. The built-in keys: the arrows move,
+    Shift with them selects; Ctrl-Left and Ctrl-Right a word (Ctrl-Shift
+    to select); Alt-Left and Alt-Right the line's start (the first non-
+    space, then the start) and end; Alt-Up and Alt-Down a page; Ctrl-Up
+    and Ctrl-Down the file's start and end; Ctrl-N new, Ctrl-O open,
+    Ctrl-S or F2 save, Ctrl-W close the tab, Ctrl-Q quit; Ctrl-Z undo,
+    Ctrl-Y redo; Ctrl-X, Ctrl-C, Ctrl-V; Ctrl-A all; Ctrl-D deletes to the
+    word's end; Ctrl-F, Ctrl-H, Ctrl-R, Ctrl-G as above; Ctrl-Tab or F6
+    the next tab, Shift-F6 the previous; F9 word wrap; F10 line numbers;
+    F7, F5, Shift-F5, F8, Shift-F8 Build and Run; Shift-F7 debug; F1 or
+    Help the keys; Esc closes the bar, stops a build or a run, drops the
+    selection, closes the output and then the window (unsaved changes are
+    asked about first).
 
 OPTIONS
     -v      say what it does on standard output (the tests read it)

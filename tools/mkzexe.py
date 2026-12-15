@@ -85,7 +85,8 @@ def main():
         i = argv.index("--exports")
         exports = [n.strip() for n in open(argv[i + 1]) if n.strip()]
         del argv[i:i + 2]
-    args = [a for a in argv if a != "--delta"]
+    ctors = "--ctors" in argv               # (D74) a ZEXL program whose main runs its own constructors (zenith-lua)
+    args = [a for a in argv if a not in ("--delta", "--ctors")]
     delta = "--delta" in argv
     elf, out = args[0:2]
     stack = int(args[2]) if len(args) > 2 else STACK_DEFAULT
@@ -154,7 +155,7 @@ def main():
     relocs.sort()
     imports.sort()
     if zexl:                                # a5 is the library's (D72 2.7): no code of the program's may name it
-        for a in ("init", "fini"):          # (link/user.ld gathers them into .data between these symbols)
+        for a in (() if ctors else ("init", "fini")):          # (link/user.ld gathers them into .data between these symbols)
             if syms.get(f"__{a}_array_start", 0) != syms.get(f"__{a}_array_end", 0):
                 errs.append(f".{a}_array: a library program's start (_zlstart) runs no constructors or destructors")
         # libgcc's own functions are exempt (they save and restore a5 and call nothing of the kit): exactly the

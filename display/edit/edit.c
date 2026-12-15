@@ -1742,8 +1742,9 @@ static void build(int then_run)
         }
         char *av[] = { "/bin/tcc", "-o", name, file, 0 };
         start_job(av, dir, 0);
-    } else if (lang_is("lua")) {
-        char *av[] = { "/bin/lua", file, 0 };
+    } else if (lang_is("lua")) {           /* (D74 5: zenith-lua when installed: plain Lua and Zenith's zt both run) */
+        struct ustat zl;
+        char *av[] = { sys_stat("/bin/zenith-lua", &zl) == 0 ? "/bin/zenith-lua" : "/bin/lua", file, 0 };
         if (then_run) start_job(av, dir, 1); else say("Lua is run, not built: F5 runs it");
     } else if (lang_is("sh")) {
         char *av[] = { "/bin/sh", then_run ? file : "-n", then_run ? 0 : file, 0 };
@@ -1778,6 +1779,69 @@ static void run_in_term(void)
     int pid = sys_spawn(av[0], av, 0);
     if (back) sys_chdir(cwd);
     say(pid < 0 ? "The terminal could not start" : "Running in a terminal window");
+}
+/* (D74 6.3) Debug: `make debug` where a Makefile is, else the lone C file built with -g and zenith-debug on it */
+static void debug_it(void)
+{
+    if (!D->path[0]) { say("Save the file first (it has no name)"); return; }
+    if (eb_dirty(&D->b) && doc_save(D, D->path) < 0) return;
+    char dir[ZPATH_MAX], md[ZPATH_MAX], cmd[3 * ZPATH_MAX];
+    snprintf(dir, sizeof dir, "%s", D->path);
+    char *s = strrchr(dir, '/');
+    if (s && s != dir) *s = 0; else strcpy(dir, "/");
+    const char *f = base_of(D->path);
+    if (make_dir(D->path, md)) {
+        char *av[] = { "/bin/make", "debug", 0 };
+        start_job(av, md, 1);
+        say("make debug: the program opens in zenith-debug");
+        return;
+    }
+    if (!lang_is("c")) { say("Debug needs a Makefile with a debug target, or a C file"); return; }
+    char n[ZPATH_MAX];
+    snprintf(n, sizeof n, "%s", f);
+    char *d = strrchr(n, '.');
+    if (d) *d = 0;
+    snprintf(cmd, sizeof cmd, "tcc -g -o '%s' '%s' && exec zenith-debug './%s'", n, f, n);
+    char *av[] = { "/bin/sh", "-c", cmd, 0 };
+    start_job(av, dir, 1);
+    say("Building with -g, then zenith-debug");
+}
+/* (D74 4) Build -> New Zenith app: a folder and the app's name in the chooser, zenith-new there, its main.c opened */
+static void after_new_app(const char *p)
+{
+    if (!p) return;
+    char dir[ZPATH_MAX], name[64], cwd[ZPATH_MAX];
+    snprintf(dir, sizeof dir, "%s", p);
+    char *s = strrchr(dir, '/');
+    if (!s) return;
+    snprintf(name, sizeof name, "%s", s + 1);
+    if (s == dir) strcpy(dir, "/"); else *s = 0;
+    char *av[] = { "/bin/zenith-new", name, 0 };
+    int back = sys_getcwd(cwd, sizeof cwd) >= 0;
+    sys_chdir(dir);
+    int pid = sys_spawn(av[0], av, 0), st = pid < 0 ? -1 : sys_wait(pid);
+    if (back) sys_chdir(cwd);
+    if (st != 0) {
+        if (pid < 0) say("zenith-new is missing (the package zenith-dev)");
+        else say("zenith-new refused the name %s (letters, digits, - and _; not an existing folder)", name);
+        return;
+    }
+    char m[ZPATH_MAX + 80];
+    snprintf(m, sizeof m, "%s/%s/main.c", strcmp(dir, "/") ? dir : "", name);
+    open_path(m, 0);
+    say("A new Zenith app: F7 builds it, F5 runs it, Shift-F7 debugs it");
+}
+static void new_app(void)
+{
+    char dir[ZPATH_MAX];
+    const char *h = getenv("HOME");
+    if (D->path[0]) {
+        snprintf(dir, sizeof dir, "%s", D->path);
+        char *s = strrchr(dir, '/');
+        if (s && s != dir) *s = 0; else strcpy(dir, "/");
+    } else
+        snprintf(dir, sizeof dir, "%s", h && *h ? h : "/");
+    zt_choose("New Zenith app (a folder of this name)", dir, "myapp", 1, after_new_app);
 }
 /* an output line's place: FILE:LINE: -> 1 (the path made whole against the build's folder) */
 static int out_place(int i, char *path, int *line)
@@ -1823,14 +1887,14 @@ enum { A_NONE, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SUP, A_SDOWN, A_SLEFT, A_SRIGHT,
        A_SWRIGHT, A_HOME, A_END, A_PGUP, A_PGDN, A_TOP, A_BOTTOM, A_RETURN, A_BS, A_DEL, A_TAB, A_UNTAB, A_ALL, A_COPY,
        A_CUT, A_PASTE, A_UNDO, A_REDO, A_SAVE, A_SAVEAS, A_OPEN, A_NEW, A_CLOSE, A_QUIT, A_FIND, A_REPLACE, A_NEXT,
        A_PREV, A_GOTO, A_WRAP, A_NUMBERS, A_NEXTTAB, A_PREVTAB, A_BUILD, A_RUN, A_RUNTERM, A_NEXTERR, A_PREVERR,
-       A_HELP, A_CANCEL, A_DELWORD, A_N };
+       A_HELP, A_CANCEL, A_DELWORD, A_DEBUG, A_NEWAPP, A_N };
 static const char *const actname[A_N] = {
     "none", "up", "down", "left", "right", "select-up", "select-down", "select-left", "select-right", "word-left",
     "word-right", "select-word-left", "select-word-right", "line-start", "line-end", "page-up", "page-down",
     "file-start", "file-end", "newline", "backspace", "delete", "indent", "unindent", "select-all", "copy", "cut",
     "paste", "undo", "redo", "save", "save-as", "open", "new", "close", "quit", "find", "replace", "find-next",
     "find-previous", "go-to-line", "wrap", "line-numbers", "next-tab", "previous-tab", "build", "run",
-    "run-in-terminal", "next-error", "previous-error", "help", "cancel", "delete-word" };
+    "run-in-terminal", "next-error", "previous-error", "help", "cancel", "delete-word", "debug", "new-zenith-app" };
 static const char defaults[] =
     "# zenith-edit's keys (docs/man/zenith-edit.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
     "# Letters typed without a key of their own are inserted.\n[main]\n"
@@ -1842,7 +1906,7 @@ static const char defaults[] =
     "<F2> save\n<C-o> open\n<C-n> new\n<C-w> close\n<C-q> quit\n<C-f> find\n<C-r> replace\n<F3> find-next\n"
     "<S-F3> find-previous\n<C-h> replace\n<C-Tab> next-tab\n<C-g> go-to-line\n<F9> wrap\n<F10> line-numbers\n<F6> next-tab\n<S-F6> previous-tab\n"
     "<F7> build\n<F5> run\n<S-F5> run-in-terminal\n<F8> next-error\n<S-F8> previous-error\n<F1> help\n<Help> help\n"
-    "<Esc> cancel\n<C-d> delete-word\n";
+    "<Esc> cancel\n<C-d> delete-word\n<S-F7> debug\n";
 static const struct tool tools[NTOOL] = {
     { "file", "New (Ctrl-N)", A_NEW }, { "folder-open", "Open (Ctrl-O)", A_OPEN }, { "disk", "Save (Ctrl-S)", A_SAVE },
     { "search", "Find (Ctrl-F)", A_FIND }, { "editor", "Replace (Ctrl-H)", A_REPLACE },
@@ -1929,6 +1993,8 @@ static void act(int a)
     case A_BUILD: build(0); return;
     case A_RUN: if (bpid >= 0 && brun) stop_job(); else build(1); return;
     case A_RUNTERM: run_in_term(); return;
+    case A_DEBUG: debug_it(); return;
+    case A_NEWAPP: new_app(); return;
     case A_NEXTERR: err_step(1); return;
     case A_PREVERR: err_step(-1); return;
     case A_HELP: help(); return;
@@ -2018,7 +2084,8 @@ static void menus(void)
                   "Ctrl-V\tSelect all\x05" "Ctrl-A\t\x04-\tFind...\x05" "Ctrl-F\tReplace...\x05" "Ctrl-R\tFind next\x05"
                   "F3\tGo to line...\x05" "Ctrl-G\nView\t%cWord wrap\x05" "F9\t%cLine numbers\x05" "F10\t%cCurrent line\t"
                   "Tab width\x06%c2\x06%c4\x06%c8\t%cSpaces for tabs\nBuild\tBuild\x05" "F7\tRun\x05" "F5\tRun in a terminal"
-                  "\x05" "Shift-F5\t\x04-\tNext error\x05" "F8\tPrevious error\x05" "Shift-F8\tShow the output\n",
+                  "\x05" "Shift-F5\t\x04-\tNext error\x05" "F8\tPrevious error\x05" "Shift-F8\tShow the output\t\x04-\t"
+                  "Debug\x05" "Shift-F7\tNew Zenith app...\n",
                   wrap ? 3 : 2, numbers ? 3 : 2, curline ? 3 : 2, tabw == 2 ? 3 : 2, tabw == 4 ? 3 : 2,
                   tabw == 8 ? 3 : 2, spaces ? 3 : 2);
     dpy_menu(win, m, n);
@@ -2043,6 +2110,8 @@ static void menu_pick(int m, int item, int sub)
     } else if (m == 3) {
         if (item < (int)sizeof bld && bld[item]) act(bld[item]);
         else if (item == 6) { outon = !outon; dirty = 1; }
+        else if (item == 8) act(A_DEBUG);
+        else if (item == 9) act(A_NEWAPP);
     }
 }
 static const char *help_item(struct zt_w *w, int i)
