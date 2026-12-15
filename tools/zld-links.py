@@ -51,7 +51,8 @@ for line in txt.splitlines():
                 continue          # compiler flags (gcc passes none of them to ld here)
             args.append(x)
         links[out] = args
-    elif len(a) >= 3 and a[0] == "tools/mkzexe.py" and "--delta" not in a and "--exports" not in a:
+    elif len(a) >= 3 and a[0] == "tools/mkzexe.py" and "--delta" not in a and "--exports" not in a \
+            and "--ctors" not in a:     # (D74: zenith-lua runs its own constructors; zld refuses a ZEXL program's)
         progs.append((a[1], a[2], a[3] if len(a) > 3 else "0"))
 for elf, out, stack in progs:
     if elf not in links:
