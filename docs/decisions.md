@@ -274,3 +274,10 @@ the network programs (they need HTTPS and sign-in through the provider's page).
 
 Discord and Spotify clients: maybe later, not scheduled. Settings apply live, with Undo (no Test/Use/Save/Cancel).
 Window frames and gadgets staying small at scale 1.5: accepted as they are.
+
+## 2026-12-15: A keyring for passwords (partner)
+
+Passwords for network shares (and later mail, calendar sync, SFTP, IRC) can be stored in a keyring: encrypted on disk,
+unlocked at login with the login password, so connecting needs no question. A "remember the password" choice where a
+password is asked; a Settings page to see and remove saved entries; the store stays locked for other users and after
+logout. Comes next, before the network programs, which use it.
