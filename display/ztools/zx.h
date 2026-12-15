@@ -77,6 +77,7 @@ void zx_ftext(int win, const struct dpyfont *f, int x, int y, unsigned fg, int b
 #define ZXB_OFF 8
 #define ZXB_ON 16                       /* a toggle on: the select colour */
 #define ZXB_FLAT 32                     /* no part until hovered (a header's button) */
+#define ZXB_SMALL 64                    /* the label in the small font (a low window's keypad) */
 void zx_button(int x, int y, int w, int h, const char *label, int st, unsigned bg);
 int zx_buttonw(const char *label);      /* a button's width for its label */
 struct zx_seg { int x, y, h, n, sel, hot; const char *const *label; short xs[9]; };

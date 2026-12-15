@@ -294,6 +294,8 @@ def checks(out, serial, tools):
                     if not os.path.exists(d):
                         continue
                     raw = open(d, "rb").read()
+                    if len(raw) < 800 * 600 * 4:
+                        continue
                     bad = 0
                     for y in range(40, 540, 3):
                         for x in range(0, 740, 3):

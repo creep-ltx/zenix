@@ -136,10 +136,13 @@ static u32 *thumb;
 static int thw, thh, thy;
 static struct pngw sw;
 static int sw_err;
+static u32 sw_ticks;                    /* (the time in the PNG writer: -v says it) */
 static void row_save(void *ctx, int y, const u32 *r)
 {
     (void)ctx;
+    u32 t0 = sys_hrtime();
     if (!sw_err) sw_err = pngw_row(&sw, r);
+    sw_ticks += sys_hrtime() - t0;
     if (thumb) {
         while (thy < thh && thy * scr_h / thh <= y) {   /* (the rows this one stands for: nearest) */
             for (int x = 0; x < thw; x++) thumb[(u32)thy * (u32)thw + (u32)x] = 0xFF000000u | r[(u32)x * (u32)scr_w / (u32)thw];
@@ -731,7 +734,8 @@ int main(int argc, char **argv)
             struct ustat st;
             sys_stat(p, &st);
             zx_say_verbose("took the screen %dx%d", scr_w, scr_h);
-            zx_say_verbose("saved %s (%u bytes, %dx%d) in %u ms", p, st.size, scr_w, scr_h, (sys_hrtime() - t1) / 709u);
+            zx_say_verbose("saved %s (%u bytes, %dx%d) in %u ms, %u ms of it making the PNG", p, st.size, scr_w, scr_h,
+                           (sys_hrtime() - t1) / 709u, sw_ticks / 709u);
             if (outp) { zt_end(); return 0; }
             snprintf(saved, sizeof saved, "%s", p);
             state = S_TOAST;

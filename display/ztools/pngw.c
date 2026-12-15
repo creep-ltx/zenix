@@ -75,7 +75,9 @@ int pngw_open(struct pngw *w, int width, int height, int (*out)(void *, const vo
         pngw_free(w);
         return -EIO;
     }
-    tdefl_init(w->d, put, w, 4 | TDEFL_GREEDY_PARSING_FLAG);     /* (gzip -1: a screen's flat colours pack well anyway) */
+    /* runs only: on the PC as small as 4 probes for a screen and 1.7 times as fast on a noisy one (4 probes took 387 s
+     * for Undercity's 800 x 600 on an emulated 68020) */
+    tdefl_init(w->d, put, w, TDEFL_RLE_MATCHES | 1);
     w->adler = 1;
     static const unsigned char zh[2] = { 0x78, 0x01 };     /* zlib: deflate, a 32 KB window, no dictionary */
     put(zh, 2, w);

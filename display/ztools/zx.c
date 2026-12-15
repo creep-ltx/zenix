@@ -376,10 +376,10 @@ void zx_button(int x, int y, int w, int h, const char *label, int st, unsigned b
     if (st & ZXB_OFF)
         fg = C(ZC_DIM);
     if (label && *label) {
-        int tw = zx_tw(ZF_BOLD, label);
+        int f = st & ZXB_SMALL ? ZF_SMALL : ZF_BOLD, tw = zx_tw(f, label);
         int tx = x + (w - tw) / 2;
         if (tx < x + U) tx = x + U;
-        zx_text(ZF_BOLD, tx, zx_ty(ZF_BOLD, y, h), w - 2 * U, fg, zt_rgb ? -1 : (int)under, label);
+        zx_text(f, tx, zx_ty(f, y, h), w - 2 * U, fg, zt_rgb ? -1 : (int)under, label);
     }
 }
 int zx_segw(const char *const *label, int n)

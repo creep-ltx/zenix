@@ -25,11 +25,13 @@ static struct zx_bar bar;
 
 /* ================================================================ the layout */
 enum { D_HEAD = 1, D_DISP = 2, D_KEYS = 4, D_TAPE = 8, D_BAR = 16 };
-static int hh, dx0, dy0, dw, dh, ky0, kh, kw, kx0, tx0, tw, ncols, nrows;
+static int hh, dx0, dy0, dw, dh, ky0, kh, kw, kx0, tx0, tw, ncols, nrows, kgap, ksmall;
 static struct zx_seg modeseg, wordseg;
 static const char *const modes[] = { "Standard", "Programmer" };
 static const char *const words[] = { "8", "16", "32", "64" };
-static int tape_bx, tape_bw, sign_bx, sign_bw, clr_bx, clr_bw, bases_y, base_h, wrow_y;
+static int tape_bx, tape_bw, sign_bx, sign_bw, clr_bx, clr_bw, bases_y, base_h, wrow_y, sign_y;
+static int bx0, bw, binper, binl;      /* the bases' area, the binary row's bits a line and its lines */
+static int compact, side;               /* a low window (640 x 256): one display line; the bases in the side panel */
 
 struct key { const char *label, *ins; char act; };
 /* act: 0 insert, 'C' clear, 'D' delete, '=' evaluate, 'N' negate, 'I' 1/x, 'S' square */
@@ -69,19 +71,39 @@ static void layout(void)
     dx0 = 3 * U;
     dy0 = hh + (bar.kind ? zx_bar_h() : 0) + 2 * U;
     dw = cw - 6 * U;
-    int disp = zx_fh(ZF_UI) + zx_fh(ZF_HEAD) + 4 * U;
     base_h = zx_fh(ZF_SMALL) + U;
-    if (M.prog) disp += 4 * base_h + (M.bits == 64 ? base_h : 0) + 2 * U + ch + 2 * U;
+    int cwm = zx_tw(ZF_MONO, "0");
+    int full = zx_fh(ZF_UI) + zx_fh(ZF_HEAD) + 4 * U, need = klines * (zx_fh(ZF_BOLD) + U) + (klines - 1) * U;
+    compact = H - (dy0 + full + 2 * U) - 3 * U < need + (M.prog ? 4 * base_h + ch + 4 * U : 0);
+    side = compact && M.prog && W >= 100 * U;
+    if (side) {                         /* the bases in the side panel, the tape not shown */
+        tw = 52 * U;
+        tx0 = W - tw;
+        cw = W - tw;
+        dw = cw - 6 * U;
+    }
+    bx0 = side ? tx0 + 3 * U : dx0;
+    bw = side ? tw - 6 * U : dw;
+    int lab = zx_tw(ZF_SMALL, "HEX") + 2 * U;
+    binper = 39 * cwm <= bw - lab ? 32 : 19 * cwm <= bw - lab ? 16 : 8;
+    if (binper > M.bits) binper = M.bits;
+    binl = M.bits / binper;
+    int disp = compact ? ch : full;
+    int bases = 3 * base_h + binl * base_h + 2 * U + ch + 2 * U;
+    if (M.prog && !side) disp += bases;
     dh = disp;
-    bases_y = dy0 + zx_fh(ZF_UI) + zx_fh(ZF_HEAD) + 4 * U;
-    wrow_y = bases_y + 4 * base_h + (M.bits == 64 ? base_h : 0) + 2 * U;
+    bases_y = side ? hh + (bar.kind ? zx_bar_h() : 0) + 2 * U : dy0 + (compact ? ch : full);
+    wrow_y = bases_y + (3 + binl) * base_h + 2 * U;
+    sign_y = side ? wrow_y + ch + U : wrow_y;
     ky0 = dy0 + dh + 2 * U;
     int room = H - ky0 - 3 * U;
-    kh = (room - (klines - 1) * U) / klines;
+    kgap = compact ? 2 : U;
+    kh = (room - (klines - 1) * kgap) / klines;
     if (kh > ch * 2) kh = ch * 2;
-    if (kh < zx_fh(ZF_BOLD) + U) kh = zx_fh(ZF_BOLD) + U;
+    ksmall = kh < zx_fh(ZF_BOLD) + 2;   /* (too low for the bold labels: the small font) */
+    if (kh < zx_fh(ZF_SMALL) + 2) kh = zx_fh(ZF_SMALL) + 2;
     kx0 = 3 * U;
-    kw = (cw - 6 * U - (ncols - 1) * U) / ncols;
+    kw = (cw - 6 * U - (ncols - 1) * kgap) / ncols;
 }
 
 /* ================================================================ the expression and its value */
@@ -242,29 +264,51 @@ static void draw_bits(int y, unsigned bg)       /* the binary row: groups of fou
     char b[72];
     int bits = M.bits, cw = zx_tw(ZF_MONO, "0");
     cu64 u = bits >= 64 ? val.i : val.i & ((1ULL << bits) - 1);
-    int perline = bits > 32 ? 32 : bits;
-    for (int line = 0; line < (bits > 32 ? 2 : 1); line++) {
-        int k = 0, hi = bits - 1 - line * 32;
-        for (int i = 0; i < perline; i++) {
+    for (int line = 0; line < binl; line++) {
+        int k = 0, hi = bits - 1 - line * binper;
+        for (int i = 0; i < binper; i++) {
             int bit = hi - i;
             b[k++] = have && (u >> bit & 1) ? '1' : '0';
-            if (bit % 4 == 0 && i < perline - 1) b[k++] = ' ';
+            if (bit % 4 == 0 && i < binper - 1) b[k++] = ' ';
         }
-        int w = k * cw, x = dx0 + dw - w;
+        int w = k * cw, x = bx0 + bw - w;
         zt_text(zx_win, ZF_MONO, x, y + line * base_h, M.base == 2 ? C(ZC_TEXT) : C(ZC_DIM), (int)bg, b, k);
     }
 }
 static int bit_at(int x, int y)         /* a click on the binary row -> the bit, -1 */
 {
     int bits = M.bits, cw = zx_tw(ZF_MONO, "0"), by = bases_y + 3 * base_h;
-    int perline = bits > 32 ? 32 : bits, lines = bits > 32 ? 2 : 1;
-    if (y < by || y >= by + lines * base_h) return -1;
-    int line = (y - by) / base_h, chars = perline + (perline / 4 - 1), x0 = dx0 + dw - chars * cw;
+    if (!M.prog || y < by || y >= by + binl * base_h) return -1;
+    int line = (y - by) / base_h, chars = binper + (binper / 4 - 1), x0 = bx0 + bw - chars * cw;
     if (x < x0) return -1;
     int c = (x - x0) / cw;
     if ((c + 1) % 5 == 0) return -1;
-    int i = c - c / 5, hi = bits - 1 - line * 32;
-    return i < perline ? hi - i : -1;
+    int i = c - c / 5, hi = bits - 1 - line * binper;
+    return i < binper ? hi - i : -1;
+}
+static void draw_bases(unsigned bg)    /* the four bases, the word and the sign */
+{
+    static const struct { const char *n; int b; } bs[4] = { { "HEX", 16 }, { "DEC", 10 }, { "OCT", 8 }, { "BIN", 2 } };
+    for (int i = 0; i < 4; i++) {
+        int y = bases_y + i * base_h, on = M.base == bs[i].b;
+        if (on || base_hot == i)
+            zt_part(zx_win, on ? ZP_ROWSEL : ZP_ROWHOV, bx0 - U, y, bw + 2 * U, i == 3 ? binl * base_h : base_h);
+        unsigned b2 = on ? C(ZC_SELECT) : base_hot == i ? zx_mix(bg, C(ZC_SELECT), 96) : bg;
+        zt_text(zx_win, ZF_SMALL, bx0, y, on ? C(ZC_SELECT_TEXT) : C(ZC_DIM), (int)b2, bs[i].n, 3);
+        if (bs[i].b == 2) { draw_bits(y, b2); continue; }
+        char t[72] = "";
+        if (have) int_format(val.i, &M, bs[i].b, t);
+        zx_textr(ZF_MONO, bx0 + bw, y, on ? C(ZC_SELECT_TEXT) : C(ZC_TEXT), (int)b2, t);
+    }
+    int ch = zt_th.control;
+    wordseg = (struct zx_seg){ bx0, wrow_y, ch, 4, M.bits == 8 ? 0 : M.bits == 16 ? 1 : M.bits == 32 ? 2 : 3,
+                               wordseg.hot, words, { 0 } };
+    zx_seg_draw(&wordseg, bg);
+    int sx = bx0 + zx_segw(words, 4) + 2 * U;
+    if (!side) zt_text(zx_win, ZF_SMALL, sx, zx_ty(ZF_SMALL, wrow_y, ch), C(ZC_DIM), (int)bg, "bits", 4);
+    sign_bw = zx_buttonw("Unsigned");
+    sign_bx = side ? bx0 : bx0 + bw - sign_bw;
+    zx_button(sign_bx, sign_y, sign_bw, ch, M.sign ? "Signed" : "Unsigned", ZXB_FLAT | (hdr_hot == 2 ? ZXB_HOT : 0), bg);
 }
 static void draw_disp(void)
 {
@@ -289,38 +333,19 @@ static void draw_disp(void)
         int cx = x + zt_textw(ZF_UI, s + from, ex.e.pos - from > 0 ? ex.e.pos - from : 0);
         zt_fill(zx_win, cx, fy, 1, fh, C(ZC_ACCENT));
     }
-    /* the result, large */
+    /* the result, large (a low window: in bold at the line's left) */
     int ry = fy + fh + 2 * U;
     unsigned rc = res_err ? C(ZC_DANGER) : fresh ? C(ZC_TEXT) : C(ZC_DIM);
     char r[96];
     snprintf(r, sizeof r, "%s%s", res[0] && !res_err && !fresh ? "= " : "", res);
-    int rw = zx_tw(ZF_HEAD, r);
-    zx_text(ZF_HEAD, rw < dw ? dx0 + dw - rw : dx0, ry, dw, rc, (int)bg, r);
-    if (!M.prog)
-        return;
-    /* the four bases */
-    static const struct { const char *n; int b; } bs[4] = { { "HEX", 16 }, { "DEC", 10 }, { "OCT", 8 }, { "BIN", 2 } };
-    for (int i = 0; i < 4; i++) {
-        int y = bases_y + i * base_h, on = M.base == bs[i].b;
-        if (on || base_hot == i)
-            zt_part(zx_win, on ? ZP_ROWSEL : ZP_ROWHOV, dx0 - U, y, dw + 2 * U, i == 3 && M.bits == 64 ? 2 * base_h : base_h);
-        unsigned b2 = on ? C(ZC_SELECT) : base_hot == i ? zx_mix(bg, C(ZC_SELECT), 96) : bg;
-        zt_text(zx_win, ZF_SMALL, dx0, y, on ? C(ZC_SELECT_TEXT) : C(ZC_DIM), (int)b2, bs[i].n, 3);
-        if (bs[i].b == 2) { draw_bits(y, b2); continue; }
-        char t[72] = "";
-        if (have) int_format(val.i, &M, bs[i].b, t);
-        zx_textr(ZF_MONO, dx0 + dw, y, on ? C(ZC_SELECT_TEXT) : C(ZC_TEXT), (int)b2, t);
+    if (compact) {
+        if (!fresh || res_err) zx_text(ZF_BOLD, dx0, fy, dw / 2, rc, (int)bg, r);
+    } else {
+        int rw = zx_tw(ZF_HEAD, r);
+        zx_text(ZF_HEAD, rw < dw ? dx0 + dw - rw : dx0, ry, dw, rc, (int)bg, r);
     }
-    /* the word and the sign */
-    int ch = zt_th.control;
-    wordseg = (struct zx_seg){ dx0, wrow_y, ch, 4, M.bits == 8 ? 0 : M.bits == 16 ? 1 : M.bits == 32 ? 2 : 3,
-                               wordseg.hot, words, { 0 } };
-    zx_seg_draw(&wordseg, bg);
-    int sx = dx0 + zx_segw(words, 4) + 2 * U;
-    zt_text(zx_win, ZF_SMALL, sx, zx_ty(ZF_SMALL, wrow_y, ch), C(ZC_DIM), (int)bg, "bits", 4);
-    sign_bw = zx_buttonw("Unsigned");
-    sign_bx = dx0 + dw - sign_bw;
-    zx_button(sign_bx, wrow_y, sign_bw, ch, M.sign ? "Signed" : "Unsigned", ZXB_FLAT | (hdr_hot == 2 ? ZXB_HOT : 0), bg);
+    if (M.prog && !side)
+        draw_bases(bg);
 }
 static int key_ok(const struct key *k)  /* a digit the input base has */
 {
@@ -331,10 +356,10 @@ static int key_ok(const struct key *k)  /* a digit the input base has */
 static void key_rect(int i, int *x, int *y, int *w)
 {
     int r = i / ncols, c = i % ncols;
-    *x = kx0 + c * (kw + U);
-    *y = ky0 + r * (kh + U);
+    *x = kx0 + c * (kw + kgap);
+    *y = ky0 + r * (kh + kgap);
     *w = kw;
-    if (M.prog && i == 34) *w = 2 * kw + U;    /* "=" two wide */
+    if (M.prog && i == 34) *w = 2 * kw + kgap;  /* "=" two wide */
 }
 static void draw_key(int i)
 {
@@ -346,7 +371,7 @@ static void draw_key(int i)
     unsigned bg = C(ZC_WINDOW);
     zt_fill(zx_win, x - 2, y - 2, w + 4, kh + 4, bg);
     int st = (key_hot == i ? ZXB_HOT : 0) | (key_down == i ? ZXB_DOWN : 0) | (k[i].act == '=' ? ZXB_DEF : 0) |
-             (key_ok(&k[i]) ? 0 : ZXB_OFF);
+             (key_ok(&k[i]) ? 0 : ZXB_OFF) | (ksmall ? ZXB_SMALL : 0);
     zx_button(x, y, w, kh, k[i].label, st, bg);
 }
 static void draw_keys(void)
@@ -364,6 +389,7 @@ static void draw_tape(void)
     int y0 = hh, h = zx_H - hh;
     zt_fill(zx_win, tx0, y0, tw, h, bg);
     zt_fill(zx_win, tx0, y0, 1, h, C(ZC_BORDER));
+    if (side) { draw_bases(bg); return; }
     int ch = zt_th.control, x = tx0 + 3 * U, room = tw - 6 * U;
     zt_text(zx_win, ZF_BOLD, x, zx_ty(ZF_BOLD, y0 + U, ch), C(ZC_TEXT), (int)bg, "Tape", 4);
     clr_bw = zx_buttonw("Clear");
@@ -385,7 +411,7 @@ static void draw_tape(void)
 }
 static int tape_at(int x, int y)
 {
-    if (!tw || x < tx0) return -1;
+    if (!tw || side || x < tx0) return -1;
     int eh = zx_fh(ZF_SMALL) + zx_fh(ZF_UI) + 2 * U, top = hh + zt_th.control + 3 * U, y0 = zx_H - 2 * U - eh;
     if (y < top) return -1;
     for (int i = ntape - 1; i >= 0 && y0 >= top; i--, y0 -= eh)
@@ -401,7 +427,7 @@ static void draw(unsigned d)
     }
     if (d & D_DISP) draw_disp();
     if (d & D_KEYS) draw_keys();
-    if (d & D_TAPE) draw_tape();
+    if ((d & D_TAPE) || (side && (d & D_DISP))) draw_tape();
 }
 
 /* ================================================================ keys and the mouse */
@@ -485,15 +511,15 @@ static int hdr_at(int x, int y)
         if (zx_seg_at(&modeseg, x, y) >= 0) return 0;
         if (x >= tape_bx && x < tape_bx + tape_bw) return 1;
     }
-    if (M.prog && y >= wrow_y && y < wrow_y + ch && x >= sign_bx && x < sign_bx + sign_bw) return 2;
-    if (tw && ntape && x >= clr_bx && x < clr_bx + clr_bw && y >= hh + U && y < hh + U + ch) return 3;
+    if (M.prog && y >= sign_y && y < sign_y + ch && x >= sign_bx && x < sign_bx + sign_bw) return 2;
+    if (tw && !side && ntape && x >= clr_bx && x < clr_bx + clr_bw && y >= hh + U && y < hh + U + ch) return 3;
     return -1;
 }
 static int base_at(int x, int y)
 {
-    if (!M.prog || x < dx0 - U || x >= dx0 + dw + U || y < bases_y) return -1;
+    if (!M.prog || x < bx0 - U || x >= bx0 + bw + U || y < bases_y) return -1;
     int i = (y - bases_y) / base_h;
-    if (i > 3) i = M.bits == 64 && i == 4 ? 3 : -1;
+    if (i > 3) i = i < 3 + binl ? 3 : -1;
     return i;
 }
 static void button(const struct dpyev *e)
