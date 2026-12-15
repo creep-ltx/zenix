@@ -15,3 +15,5 @@ void _zlstart(int (*m)(int, char **), int argc, char **argv)
  * __zl_abi_N is defined here and appended to libzt.exports; crt0-zl.S names the newest one, so a program built
  * against that kit is refused on an older library ("library too old") even when it calls only older functions. */
 const unsigned char __zl_abi_1 = 1;
+/* D73 (docs/d73-zenith-clock.md 7): zt_iconname grew by nine icons (ZI_N 32 -> 41) */
+const unsigned char __zl_abi_2 = 2;

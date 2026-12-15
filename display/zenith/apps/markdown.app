@@ -2,5 +2,5 @@
 # zenith-files opens with it
 name Markdown
 exec zenith-mdview
-icon document
+icon markdown
 types md markdown

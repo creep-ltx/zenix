@@ -22,7 +22,9 @@ SS = 4
 NAMES = ["home", "folder", "folder-open", "disk", "floppy", "cd", "ram", "network", "trash",
          "file", "text", "picture", "sound", "module", "archive", "program", "script", "font", "package", "config",
          "document",
-         "terminal", "files", "settings", "screen", "mouse", "editor", "viewer", "player", "search", "zenith", "info"]
+         "terminal", "files", "settings", "screen", "mouse", "editor", "viewer", "player", "search", "zenith", "info",
+         # D73 (docs/d73-zenith-clock.md 7): the small tools' own and the calendar's
+         "calculator", "monitor", "camera", "software", "help", "markdown", "archiver", "pdf", "calendar"]
 
 
 def rgb(h):
@@ -453,6 +455,108 @@ def d_info(ic):
     ic.body(ic.circ(16, 16, 14), 'accent')
     ic.mark(ic.circ(16, 9.5, 2.2), 'white' if ic.style != 'undercity' else 'accent')
     ic.mark(ic.rect(14, 13.5, 18, 24, 1), 'white' if ic.style != 'undercity' else 'accent')
+
+
+# ---- D73: the small tools' icons and the calendar's
+def d_calculator(ic):
+    ic.body(ic.rect(6, 2, 26, 30, 3), 'dark' if ic.style != 'undercity' else 'accent')
+    ic.mark(ic.rect(9, 5, 23, 11, 1), 'sky' if ic.style == 'daylight' else 'green' if ic.style == 'heritage' else
+            '#0B0E12')
+    if ic.style == 'undercity':
+        ic.mark(ic.rect(15, 7, 21.5, 9), 'accent')
+    rows = (14, 19, 24) if ic.small else (14, 18.5, 23)
+    for j, y in enumerate(rows):
+        for i, x in enumerate((9, 14, 19)):
+            last = i == 2 and j == len(rows) - 1
+            ic.mark(ic.rect(x, y, x + 4, y + (3.6 if ic.small else 3.2), 0.6),
+                    'amber' if last else 'light' if ic.style != 'undercity' else 'grey')
+
+
+def d_monitor(ic):
+    ic.body(ic.rect(2, 4, 30, 28, 3), 'dark')
+    base = 24.5
+    for k, (x, h) in enumerate(((6, 5), (10.5, 9), (15, 6.5), (19.5, 12), (24, 8))):
+        ic.mark(ic.rect(x, base - h, x + 3, base), 'green' if ic.style != 'heritage' else 'accent', 0.55)
+    ic.mark(ic.line([(5, 18), (9, 15), (13, 17), (17, 9), (21, 13), (27, 8)], 1.6),
+            'accent' if ic.style != 'heritage' else 'white')
+
+
+def d_camera(ic):
+    c = 'dark' if ic.style != 'undercity' else 'accent'
+    ic.body(ic.poly([(11, 6), (20, 6), (22.5, 10), (9, 10)]), c)
+    ic.body(ic.rect(3, 9, 29, 27, 3), 'grey' if ic.style == 'daylight' else c)
+    ic.body(ic.circ(16, 18, 7.2), 'light' if ic.style != 'undercity' else 'grey')
+    ic.mark(ic.circ(16, 18, 4.6), 'dark' if ic.style != 'undercity' else '#0B0E12')
+    ic.mark(ic.circ(17.5, 16.5, 1.5), 'sky' if ic.style != 'undercity' else 'accent')
+    ic.mark(ic.rect(23, 11.5, 26.5, 14, 0.6), 'amber')
+
+
+def d_software(ic):
+    ic.body(ic.poly([(5, 10), (27, 10), (25.5, 29), (6.5, 29)]), 'accent' if ic.style != 'heritage' else 'folder')
+    hd = ic._im()
+    ImageDraw.Draw(hd).arc([10.5 * ic.k, 3.5 * ic.k, 21.5 * ic.k, 15 * ic.k], 180, 360, fill=255,
+                           width=int(max(ic.px, 1.8 * ic.k)))
+    ic.mark(hd, 'dark' if ic.style != 'undercity' else 'accent')
+    ic.mark(ic.line([(16, 14.5), (16, 24)], 2.0), 'white' if ic.style != 'undercity' else 'accent')
+    ic.mark(ic.line([(11.5, 20), (16, 24.5), (20.5, 20)], 2.0), 'white' if ic.style != 'undercity' else 'accent')
+
+
+def d_help(ic):
+    ic.body(ic.circ(16, 16, 14), 'green' if ic.style != 'undercity' else 'teal')
+    w = 2.6 if not ic.small else 3.2
+    q = ic._im()
+    ImageDraw.Draw(q).arc([11 * ic.k, 7 * ic.k, 21 * ic.k, 17 * ic.k], 200, 400, fill=255, width=int(max(ic.px, w * ic.k)))
+    ic.mark(q, 'white' if ic.style != 'undercity' else 'teal')
+    ic.mark(ic.line([(18.3, 15.6), (16, 17.6), (16, 20)], w), 'white' if ic.style != 'undercity' else 'teal')
+    ic.mark(ic.circ(16, 24.2, w * 0.7), 'white' if ic.style != 'undercity' else 'teal')
+
+
+def d_markdown(ic):
+    page(ic)
+    ic.body(ic.rect(8.5, 13, 23.5, 25, 1.5), 'dark' if ic.style != 'undercity' else 'accent')
+    m = 'white' if ic.style != 'undercity' else 'accent'
+    ic.mark(ic.line([(11, 22.5), (11, 15.5), (13.5, 19), (16, 15.5), (16, 22.5)], 1.3, False), m)
+    ic.mark(ic.line([(19.8, 15.5), (19.8, 22)], 1.3, False), m)
+    ic.mark(ic.poly([(17.6, 19.6), (22, 19.6), (19.8, 22.8)]), m)
+
+
+def d_archiver(ic):
+    ic.body(ic.poly([(3, 10), (16, 5), (29, 10), (16, 15)]), 'amber' if ic.style != 'daylight' else '#F2C14E')
+    ic.body(ic.poly([(3, 10), (16, 15), (16, 30), (3, 25)]), 'amber')
+    ic.body(ic.poly([(16, 15), (29, 10), (29, 25), (16, 30)]), 'brown')
+    for y in range(16, 29, 3):                           # a zip down the front edge
+        ic.mark(ic.rect(14.6, y, 16, y + 1.5), 'dark')
+        ic.mark(ic.rect(16, y + 1.5, 17.4, y + 3), 'dark')
+    ic.body(ic.rect(13.6, 13.5, 18.4, 17.5, 1), 'metal')
+
+
+def d_pdf(ic):
+    page(ic)
+    lines(ic, 10, 22, [8, 11.5] if not ic.small else [8], w=1.2)
+    ic.body(ic.rect(4, 16, 28, 26, 1.5), 'red')
+    t = 'white'
+    if ic.small:
+        ic.mark(ic.rect(7, 19, 25, 23), t, 0.9)
+        ic.mark(ic.rect(12.5, 19, 13.5, 23), 'red')
+        ic.mark(ic.rect(18.5, 19, 19.5, 23), 'red')
+    else:                                                # three letters drawn as strokes: P D F
+        ic.mark(ic.line([(8, 24), (8, 18), (11, 18), (11.8, 19.5), (11, 21), (8, 21)], 1.2, False), t)
+        ic.mark(ic.line([(14.5, 18), (14.5, 24), (16.5, 24), (18, 22.5), (18, 19.5), (16.5, 18), (14.5, 18)], 1.2, False), t)
+        ic.mark(ic.line([(25, 18), (21, 18), (21, 24)], 1.2, False), t)
+        ic.mark(ic.line([(21, 21), (24, 21)], 1.2, False), t)
+
+
+def d_calendar(ic):
+    ic.body(ic.rect(4, 6, 28, 29, 2), 'paper')
+    ic.body(ic.rect(4, 6, 28, 12.5, 2), 'red')
+    for x in (10, 22):
+        ic.mark(ic.rect(x - 1, 3, x + 1, 9, 1), 'dark' if ic.style != 'undercity' else 'grey')
+    cells = [(7.5 + c * 4.5, 15 + r * 4) for r in range(3) for c in range(4)] if not ic.small else \
+        [(8 + c * 6, 15.5 + r * 5.5) for r in range(2) for c in range(3)]
+    for i, (x, y) in enumerate(cells):
+        hi = i == (6 if not ic.small else 4)
+        ic.mark(ic.rect(x, y, x + (3 if not ic.small else 4), y + (2.6 if not ic.small else 3.5)),
+                'accent' if hi else 'grey', 1.0 if hi else 0.8)
 
 
 DRAW = {n: globals()['d_' + n.replace('-', '_')] for n in NAMES}

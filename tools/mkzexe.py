@@ -168,7 +168,7 @@ def main():
             if line.endswith(">:"):
                 fn = line.split("<", 1)[1][:-2]
                 continue
-            if not fn or fn in libgcc:
+            if not fn or fn in libgcc or fn == "_zl_abi_ref":   # (crt0-zl.S's version mark: data, not code)
                 continue
             ranges = re.findall(r"%([ad][0-7]|fp|sp)-%([ad][0-7]|fp|sp)", line)   # movem lists: %d2/%a2-%fp
             if "%a5" in line or any(regno(a) <= 13 <= regno(b) for a, b in ranges):

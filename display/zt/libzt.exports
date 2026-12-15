@@ -223,3 +223,5 @@ zt_secret
 __zl_abi_1
 # D74 (docs/d74-zenith-dev.md 2): the PNG reader's inflate, for programs that unpack (zenith-archive, zenith-pdf)
 tinfl_decompress
+# D73 (docs/d73-zenith-clock.md 7): zt_iconname grew (the small tools' icons and the calendar's)
+__zl_abi_2

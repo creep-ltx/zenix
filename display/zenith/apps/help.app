@@ -2,5 +2,5 @@
 # zenith-files opens with it (a font file: its samples and Install)
 name Help
 exec zenith-help
-icon info
+icon help
 types ttf font

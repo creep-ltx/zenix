@@ -378,6 +378,7 @@ static const char *const icon_label[ZI_N] = {
     "File", "Notes.txt", "Photo.png", "Sample.wav", "Song.mod", "Backup.lha", "Program", "Startup.sh", "Font",
     "Package", "Config", "Letter.doc",
     "Terminal", "Files", "Settings", "Screen", "Mouse", "Editor", "Viewer", "Player", "Search", "Zenith", "About",
+    "Calculator", "Monitor", "Screenshots", "Software", "Help", "Markdown", "Archives", "PDF", "Calendar",  /* D73 */
 };
 static const char *icon_item(struct zt_w *w, int i) { (void)w; return i >= 0 && i < ZI_N ? icon_label[i] : 0; }
 static const char *icon_name(struct zt_w *w, int i) { (void)w; return i >= 0 && i < ZI_N ? zt_iconname[i] : 0; }

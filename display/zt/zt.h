@@ -42,7 +42,9 @@ enum {                                  /* the icons (icons/16/NAME.png, icons/3
     ZI_FILE, ZI_TEXT, ZI_PICTURE, ZI_SOUND, ZI_MODULE, ZI_ARCHIVE, ZI_PROGRAM, ZI_SCRIPT, ZI_FONT, ZI_PACKAGE,
     ZI_CONFIG, ZI_DOCUMENT,
     ZI_TERMINAL, ZI_FILES, ZI_SETTINGS, ZI_SCREEN, ZI_MOUSE, ZI_EDITOR, ZI_VIEWER, ZI_PLAYER, ZI_SEARCH, ZI_ZENITH,
-    ZI_INFO, ZI_N
+    ZI_INFO,
+    ZI_CALCULATOR, ZI_MONITOR, ZI_CAMERA, ZI_SOFTWARE, ZI_HELP, ZI_MARKDOWN, ZI_ARCHIVER, ZI_PDF, ZI_CALENDAR,   /* D73 */
+    ZI_N
 };
 extern const char *const zt_iconname[ZI_N];
 struct zt_part {

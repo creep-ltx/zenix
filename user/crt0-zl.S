@@ -17,4 +17,6 @@ _entry:
     move.l  #main,-(%sp)
     jsr     _zlstart                    /* never returns */
 2:  bra.s   2b
+_zl_abi_ref:                            /* (a label of its own: mkzexe's a5 check does not read this word as code; D73:
+                                         * __zl_abi_2's slot disassembles as "asrw %a5@") */
     .long   ZL_ABI                      /* (never read: its import is the check) */
