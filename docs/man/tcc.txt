@@ -38,7 +38,19 @@ OPTIONS
     -Wl,opt,...       pass options to zld, e.g. -Wl,-s,32768 for a
                       32 KB stack (the loader's default is 16 KB)
     -w, -Wall, -Werror, -Wno-...   warnings
-    -g                debugging information (stabs; -gdwarf: DWARF)
+    -g                debugging information (stabs; -gdwarf: DWARF);
+                      a program built with -g also gets its map and its
+                      lines beside it (prog.map, prog.dbg: zdb(1),
+                      zenith-debug(1))
+    -zenith           a Zenith program (DESIGN D74; the package
+                      zenith-dev): the kit's and libz's headers from
+                      /usr/include/zenith instead of the C library's,
+                      __ZENITH__ defined, a5 kept out (-ffixed-a5), linked
+                      by zld with /usr/lib/zenith/crt0-zl.o, the import
+                      list /usr/lib/zenith/libzt.imp.ld and libgcc (no C
+                      library): a ZEXL program bound to /lib/libzt.1
+    -ffixed-a5        refuse a5 in inline assembly (tcc's own code never
+                      uses it): for objects of a Zenith program
     -std=c99|c11      the C standard (c99 is the default)
     -v                show what is run (zas, zld) and tcc's version
     -m68020 ... -m68060, -msoft-float   gcc's 68k options, accepted and
@@ -53,6 +65,11 @@ FILES
     /usr/lib/crt0.o, libc.a, libgcc.a     what a program is linked with
     /bin/zld, /bin/zas          the linker and the assembler
     TMPDIR (default /tmp)       the temporary objects of a build
+    From the package zenith-dev (tcc -zenith):
+    /usr/include/zenith         libz.h, zt.h, display.h, keys.h and
+                                what they include (user, display,
+                                display/zt are searched)
+    /usr/lib/zenith/crt0-zl.o, libzt.imp.ld   the start and the imports
 
 ENVIRONMENT
     TMPDIR    where the temporary objects go

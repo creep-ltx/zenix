@@ -66,13 +66,20 @@ ST_FUNC void gen_expr32(ExprValue *pe)
     o32(pe->sym ? 0 : pe->v);
 }
 
+/* -ffixed-a5 (and -zenith, zenix-driver.c): a5 belongs to a shared library's data (Zenix's ZEXL programs, DESIGN
+   D72): tccgen never allocates it, so only inline assembly could name it, and that is refused */
+int zx_fixed_a5;
+
 /* a register's name (with or without %): its asm number, or -1 */
 static int asm_reg_by_name(const char *s)
 {
     if (*s == '%')
         s++;
-    if ((s[0] == 'd' || s[0] == 'a') && s[1] >= '0' && s[1] <= '7' && !s[2])
+    if ((s[0] == 'd' || s[0] == 'a') && s[1] >= '0' && s[1] <= '7' && !s[2]) {
+        if (zx_fixed_a5 && s[0] == 'a' && s[1] == '5')
+            tcc_error("a5 is the library's in a Zenith program (-zenith, -ffixed-a5): not in inline assembly");
         return (s[0] == 'a' ? 8 : 0) + s[1] - '0';
+    }
     if (!strcmp(s, "sp"))
         return AREG(7);
     if (!strcmp(s, "fp"))
@@ -187,6 +194,8 @@ static void parse_aop(TCCState *s1, AOp *op)
                     int i;
                     for (i = last; i <= t; i++)
                         mask |= 1 << i;
+                    if (zx_fixed_a5 && last < AREG(5) && t > AREG(5))
+                        tcc_error("a5 is the library's in a Zenith program (-zenith, -ffixed-a5): not in inline assembly");
                 } else {
                     mask |= 1 << t;
                 }
@@ -837,6 +846,8 @@ ST_FUNC void asm_compute_constraints(ASMOperand *operands, int nb_operands, int 
     for (i = 0; i < NB_ASM_REGS; i++)
         regs_allocated[i] = clobber_regs[i] ? REG_IN_MASK | REG_OUT_MASK : 0;
     regs_allocated[AREG(6)] = regs_allocated[AREG(7)] = REG_IN_MASK | REG_OUT_MASK;    /* the frame, the stack */
+    if (zx_fixed_a5)
+        regs_allocated[AREG(5)] = REG_IN_MASK | REG_OUT_MASK;                         /* (-ffixed-a5) */
 
     for (i = 0; i < nb_operands; i++) {
         j = sorted_op[i];

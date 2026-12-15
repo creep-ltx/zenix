@@ -1,0 +1,48 @@
+ZENITH-NEW(1)		Zenix manual
+
+NAME
+    zenith-new - a new Zenith program's folder from the template
+
+SYNOPSIS
+    zenith-new [-l] NAME
+
+DESCRIPTION
+    Makes the folder NAME in the current folder with a Zenith program that
+    builds and runs at once (DESIGN D74; the package zenith-dev):
+
+        NAME/main.c     a window with a heading, a label and a button,
+                        written against the kit (zt.h) and libz
+        NAME/Makefile   make (tcc -zenith -g), make run, make debug
+                        (zenith-debug), make install, make clean
+        NAME/NAME.app   the launcher's entry (name, exec, icon)
+
+    With -l the program is a Lua file instead (NAME/main.lua, run by
+    zenith-lua; its Makefile has run and install).
+
+    zenith-edit makes the same from its Build menu (New Zenith app...) and
+    opens main.c: F7 builds, F5 runs, Shift-F7 debugs.
+
+OPTIONS
+    -l          a Lua program (zenith-lua) instead of a C one
+
+EXIT STATUS
+    0 the folder was made; 1 it exists already or could not be made; 2 a
+    usage error or a name that is not letters, digits, - and _.
+
+FILES
+    /usr/share/zenith-dev/template    the template's files (@NAME@ is the
+                                      name)
+    /usr/share/doc/zenith-dev/guide.md   the guide to writing Zenith
+                                      programs (zenith-mdview reads it)
+
+NOTES
+    make install copies the program to ~/bin and the .app file to
+    ~/.config/zenith/apps; the session's launcher lists only
+    /usr/share/zenith/apps (as root: cp NAME.app /usr/share/zenith/apps).
+
+EXAMPLES
+        zenith-new clock && cd clock && make run
+
+SEE ALSO
+    tcc(1), zenith-lua(1), zenith-debug(1), zenith-edit(1), make(1);
+    docs/d74-zenith-dev.md

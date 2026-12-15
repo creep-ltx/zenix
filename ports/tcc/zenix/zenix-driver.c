@@ -24,12 +24,28 @@
  *  printf and scanf of the C library are the floating-point ones
  *  (__d_vfprintf, __d_vfscanf) unless a -Wl,--defsym=vfprintf=... (or
  *  vfscanf) names another; -Wl,-s,BYTES sets the stack.
+ *
+ *  -zenith (DESIGN D74, docs/d74-zenith-dev.md 3.3) builds a Zenith
+ *  program, bound to the kit's shared library /lib/libzt.1: the include
+ *  path is tcc's own headers, then the kit's and libz's
+ *  ({B}/../../include/zenith/user, display, display/zt), __ZENITH__ is
+ *  defined, a5 is kept out (-ffixed-a5, which also stands alone), and the
+ *  link is
+ *
+ *    zld -o prog LIB/zenith/crt0-zl.o OBJECTS... LIB/zenith/libzt.imp.ld
+ *        [-lname]... -lgcc
+ *
+ *  (no C library: a Zenith program takes libz from the library). With -g
+ *  a program's map and debug lines are written beside it (prog.map,
+ *  prog.dbg) for zdb and zenith-debug, Zenith program or not.
  */
 
 #include <spawn.h>
 #include <sys/wait.h>
 
 extern char **environ;
+extern int zx_fixed_a5;                 /* m68k-asm.c */
+static int zx_zenith;                   /* -zenith: a ZEXL program */
 
 #ifndef CONFIG_ZENIX_ZLD
 # define CONFIG_ZENIX_ZLD "/bin/zld"
@@ -192,6 +208,13 @@ static int zx_main(TCCState *s, ZxArgs *targs, ZxArgs *wl)
     zx_add(&za, zx_tool("TCC_ZLD", CONFIG_ZENIX_ZLD));
     zx_add(&za, "-o");
     zx_add(&za, s->outfile ? s->outfile : "a.out");
+    if (s->do_debug) {          /* -g: the map and the debug lines beside the program */
+        snprintf(buf, sizeof buf, "%s.map", s->outfile ? s->outfile : "a.out");
+        zx_add(&za, "-M");
+        zx_add(&za, buf);
+        snprintf(buf, sizeof buf, "--debug=%s.dbg", s->outfile ? s->outfile : "a.out");
+        zx_add(&za, buf);
+    }
     for (i = 0; i < s->nb_library_paths; i++) {
         zx_add(&za, "-L");
         zx_add(&za, s->library_paths[i]);
@@ -203,14 +226,14 @@ static int zx_main(TCCState *s, ZxArgs *targs, ZxArgs *wl)
             scanf_set = 1;
         zx_add(&za, wl->v[i]);
     }
-    if (!printf_set)
+    if (!printf_set && !zx_zenith)
         zx_add(&za, "--defsym=vfprintf=__d_vfprintf");
-    if (!scanf_set)
+    if (!scanf_set && !zx_zenith)
         zx_add(&za, "--defsym=vfscanf=__d_vfscanf");
     snprintf(buf, sizeof buf, "-L%s/..", lib);
     zx_add(&za, buf);
     if (!s->nostdlib) {         /* -nostdlib: no crt0, no -lc -lgcc */
-        snprintf(buf, sizeof buf, "%s/../crt0.o", lib);
+        snprintf(buf, sizeof buf, zx_zenith ? "%s/../zenith/crt0-zl.o" : "%s/../crt0.o", lib);
         zx_add(&za, buf);
     }
 
@@ -268,7 +291,11 @@ static int zx_main(TCCState *s, ZxArgs *targs, ZxArgs *wl)
         }
     }
     if (!ret) {
-        if (!s->nostdlib) {
+        if (zx_zenith && !s->nostdlib) {
+            snprintf(buf, sizeof buf, "%s/../zenith/libzt.imp.ld", lib);
+            zx_add(&za, buf);
+            zx_add(&za, "-lgcc");
+        } else if (!s->nostdlib) {
             zx_add(&za, "-lc");
             zx_add(&za, "-lgcc");
         }
@@ -284,11 +311,50 @@ static int zx_main(TCCState *s, ZxArgs *targs, ZxArgs *wl)
 
 /* tcc.c's main calls this first: a command line that builds a program
    is done here (the exit status in *ret, and 1 returned) */
+int main(int argc, char **argv);
 static int zenix_driver(int argc, char **argv, int *ret)
 {
     ZxArgs targs = { 0 }, wl = { 0 };
     TCCState *s = NULL;
-    int done = 0;
+    int done = 0, i, zen = 0, fa5 = 0;
+    const char *B = CONFIG_TCCDIR;
+
+    /* -zenith and -ffixed-a5 (tcc's own parser knows neither): taken out, and for -zenith the kit's include path put
+       in, then tcc's main runs again on the new command line (compiling only, or building through this driver) */
+    for (i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-zenith"))
+            zen = 1;
+        else if (!strcmp(argv[i], "-ffixed-a5"))
+            fa5 = 1;
+        else if (!strncmp(argv[i], "-B", 2))
+            B = argv[i][2] ? argv[i] + 2 : i + 1 < argc ? argv[i + 1] : B;
+    }
+    if (zen || fa5) {
+        ZxArgs na = { 0 };
+        char buf[1024];
+        zx_fixed_a5 = 1;
+        zx_zenith = zen;
+        zx_add(&na, argv[0]);
+        if (zen) {
+            static const char *const sub[] = { "user", "display", "display/zt" };
+            int k;
+            zx_add(&na, "-nostdinc");
+            zx_add(&na, "-isystem");
+            snprintf(buf, sizeof buf, "%s/include", B);
+            zx_add(&na, buf);
+            for (k = 0; k < 3; k++) {
+                snprintf(buf, sizeof buf, "-I%s/../../include/zenith/%s", B, sub[k]);
+                zx_add(&na, buf);
+            }
+            zx_add(&na, "-D__ZENITH__=1");
+        }
+        for (i = 1; i < argc; i++)
+            if (strcmp(argv[i], "-zenith") && strcmp(argv[i], "-ffixed-a5"))
+                zx_add(&na, argv[i]);
+        *ret = main(na.n, na.v);
+        zx_free(&na);
+        return 1;
+    }
 
     if (zx_wants_link(argc, argv, &targs, &wl, &s)) {
         *ret = zx_main(s, &targs, &wl);

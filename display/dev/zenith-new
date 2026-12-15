@@ -1,0 +1,35 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# zenith-new: a new Zenith program's folder from the template (DESIGN D74 4, docs/man/zenith-new.txt)
+T=${ZENITH_TEMPLATE:-/usr/share/zenith-dev/template}
+usage() { echo "usage: zenith-new [-l] NAME" >&2; exit 2; }
+lua=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --help) echo "usage: zenith-new [-l] NAME"; exit 0 ;;
+    --version) echo "zenith-new $(uname -r)"; exit 0 ;;
+    -l) lua=1; shift ;;
+    --) shift; break ;;
+    -*) echo "zenith-new: unknown option $1" >&2; usage ;;
+    *) break ;;
+    esac
+done
+[ $# -eq 1 ] || usage
+name=$1
+case "$name" in
+"" | -* | *[!A-Za-z0-9_-]*) echo "zenith-new: $name: a name is letters, digits, - and _" >&2; exit 2 ;;
+esac
+if [ -e "$name" ]; then echo "zenith-new: $name: already exists" >&2; exit 1; fi
+if [ ! -d "$T" ]; then echo "zenith-new: $T: no such directory (the package zenith-dev)" >&2; exit 1; fi
+mkdir "$name" || exit 1
+if [ $lua = 1 ]; then
+    sed "s/@NAME@/$name/g" "$T/main.lua" > "$name/main.lua" &&
+    sed "s/@NAME@/$name/g" "$T/Makefile.lua" > "$name/Makefile" || exit 1
+    printf 'name %s\nexec %s\nicon script\n' "$name" "$name" > "$name/$name.app"
+    echo "$name/: main.lua, Makefile, $name.app (make run, or F5 in the editor)"
+else
+    sed "s/@NAME@/$name/g" "$T/main.c" > "$name/main.c" &&
+    sed "s/@NAME@/$name/g" "$T/Makefile" > "$name/Makefile" &&
+    sed "s/@NAME@/$name/g" "$T/app" > "$name/$name.app" || exit 1
+    echo "$name/: main.c, Makefile, $name.app (make, make run; F7 and F5 in the editor)"
+fi
