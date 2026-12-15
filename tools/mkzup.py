@@ -336,7 +336,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                            ("f", 0o755, "build:zenith-term.zx", "/bin/zenith-term"),
                            # D70 stage 12: the settings
                            ("f", 0o755, "build:zenith-settings.zx", "/bin/zenith-settings"),
-                           # D71: the small tools, and the screenshots' grab helper (set-user-id root, D71 6)
+                           # D71: the small tools (the screenshots read the server directly since D74: no grab helper)
                            ("f", 0o755, "build:zenith-calc.zx", "/bin/zenith-calc"),
                            ("f", 0o755, "build:zenith-monitor.zx", "/bin/zenith-monitor"),
                            ("f", 0o755, "build:zenith-shot.zx", "/bin/zenith-shot"),
@@ -348,7 +348,6 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                            ("f", 0o755, "build:zenith-connect.zx", "/bin/zenith-connect"),
                            ("f", 0o755, "build:zenith-pdf.zx", "/bin/zenith-pdf"),
                            ("d", 0o755, None, "/lib/zenith"),
-                           ("f", 0o4755, "build:zgrab.zx", "/lib/zenith/grab"),
                            # D70 stage 13: the editor and its syntax files (each read only when a file of it opens)
                            ("f", 0o755, "build:zenith-edit.zx", "/bin/zenith-edit"),
                            ("d", 0o755, None, "/usr/share/zenith-edit"),

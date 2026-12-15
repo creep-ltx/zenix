@@ -27,40 +27,37 @@ char *strstr(const char *h, const char *n)
     for (; *h; h++) if (!strncmp(h, n, l)) return (char *)h;
     return 0;
 }
+/* long words wherever there are 8 bytes or more (DESIGN D74 2): bytes until the destination is 4-aligned, then long
+ * words whatever the source's alignment (the 68020 and later move a long word at any address; gcc would split a
+ * packed read into four bytes, so the loop is written out), then the tail. Before, a copy was byte by byte unless
+ * both ends were aligned (a PNG row of 3w+1 bytes, a text line). */
 void *memcpy(void *d, const void *s, size_t n)
 {
     char *p = d; const char *q = s;
-    if (n >= 8 && !(((unsigned long)p | (unsigned long)q) & 3)) {      /* aligned: longwords */
-        u32 *pl = (u32 *)p; const u32 *ql = (const u32 *)q;
-        for (unsigned long k = n >> 2; k; k--) *pl++ = *ql++;
-        p = (char *)pl; q = (const char *)ql; n &= 3;
+    if (n >= 8) {
+        while ((unsigned long)p & 3) { *p++ = *q++; n--; }
+        unsigned long k = n >> 2;
+        __asm__ volatile("1: move.l (%0)+,(%1)+\n\tsubq.l #1,%2\n\tbne.s 1b" : "+a"(q), "+a"(p), "+d"(k) : : "memory", "cc");
+        n &= 3;
     }
     while (n--) *p++ = *q++;
     return d;
 }
-/* both ends 4-aligned: long words (a quarter of the bus accesses; term's cell model moves its grid on every scroll,
- * as the kernel's console does with its own memmove) */
+/* the same in either direction (term's cell model moves its grid on every scroll); backwards the destination's end
+ * is aligned first */
 void *memmove(void *d, const void *s, size_t n)
 {
     char *p = d; const char *q = s;
-    int lw = n >= 8 && !(((unsigned long)p | (unsigned long)q) & 3);
-    if (p < q) {
-        if (lw) {
-            u32 *pl = (u32 *)p; const u32 *ql = (const u32 *)q;
-            for (unsigned long k = n >> 2; k; k--) *pl++ = *ql++;
-            p = (char *)pl; q = (const char *)ql; n &= 3;
-        }
-        while (n--) *p++ = *q++;
-    } else if (p != q) {
-        p += n; q += n;
-        if (lw) {
-            for (unsigned long k = n & 3; k; k--) *--p = *--q;   /* the tail first: the same offset in a long */
-            u32 *pl = (u32 *)p; const u32 *ql = (const u32 *)q;
-            for (unsigned long k = n >> 2; k; k--) *--pl = *--ql;
-            p = (char *)pl; q = (const char *)ql;
-        } else
-            while (n--) *--p = *--q;
+    if (p <= q || p >= q + n)
+        return p == q ? d : memcpy(d, s, n);
+    p += n; q += n;
+    if (n >= 8) {
+        while ((unsigned long)p & 3) { *--p = *--q; n--; }
+        unsigned long k = n >> 2;
+        __asm__ volatile("1: move.l -(%0),-(%1)\n\tsubq.l #1,%2\n\tbne.s 1b" : "+a"(q), "+a"(p), "+d"(k) : : "memory", "cc");
+        n &= 3;
     }
+    while (n--) *--p = *--q;
     return d;
 }
 void *memset(void *d, int c, size_t n)

@@ -64,8 +64,7 @@ int zx_fh(int font);                    /* a font's height */
 void zx_frame(int x, int y, int w, int h, unsigned c);   /* a 1-pixel outline */
 void zx_size(char *o, unsigned bytes);  /* "12 KB", "3.4 MB" */
 
-/* the theme's mono font, fixed width: the theme's ZF_MONO when it is, else Go Mono at its size (a theme may name a
- * proportional font there: Daylight's font-mono is go); kept until the theme changes */
+/* the theme's mono font, fixed width (the kit's ZF_MONO: DESIGN D72 3 makes it fixed in every theme) */
 const struct dpyfont *zx_mono(void);
 int zx_ftextw(const struct dpyfont *f, const char *s, int n);
 void zx_ftext(int win, const struct dpyfont *f, int x, int y, unsigned fg, int bg, const char *s, int n);

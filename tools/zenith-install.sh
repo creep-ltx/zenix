@@ -78,11 +78,6 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
                 echo "rm /bin/zenith-$t"; echo "write $b/zenith-$t.zx /bin/zenith-$t"; echo "sif /bin/zenith-$t mode 0100755"
             fi
         done
-        if [ -f "$b/zgrab.zx" ]; then           # D71 6: the screenshot's grab helper, set-user-id root
-            echo "mkdir /lib/zenith"; echo "sif /lib/zenith mode 040755"
-            echo "rm /lib/zenith/grab"; echo "write $b/zgrab.zx /lib/zenith/grab"
-            echo "sif /lib/zenith/grab uid 0"; echo "sif /lib/zenith/grab gid 0"; echo "sif /lib/zenith/grab mode 0104755"
-        fi
         echo "mkdir /etc/dlogin.d"; echo "sif /etc/dlogin.d mode 040755"
         echo "sif /etc/dlogin.d uid 0"; echo "sif /etc/dlogin.d gid 0"
         echo "rm /etc/dlogin.d/zenith"; echo "write display/zenith/zenith.dlogin /etc/dlogin.d/zenith"

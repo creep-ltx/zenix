@@ -719,7 +719,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk) $(patsubst 
     $(BUILD)/zltest.uo \
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench) $(BUILD)/places.no \
-    $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip miniz_tinfl) $(BUILD)/ttf-ttf.no
+    $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
@@ -806,7 +806,7 @@ $(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/mousefile.no $(B
 	$(ZLLINK)
 # DESIGN D71 (docs/d71-zenith-tools.md): Zenith's small tools (display/ztools/), over libzt and the tools' shared
 # frame (zx.c). In the package zenith only (/bin/zenith-NAME)
-ZTOOLSZX := $(patsubst %,$(BUILD)/zenith-%.zx,calc monitor shot software mdview help archive connect pdf) $(BUILD)/zgrab.zx
+ZTOOLSZX := $(patsubst %,$(BUILD)/zenith-%.zx,calc monitor shot software mdview help archive connect pdf)
 ZXCOMMON := $(BUILD)/zx-zx.no $(ZLDEPS)
 ZXLINK = $(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(filter %.no %.uo,$^) $(LIBGCC) -o $@
 $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
@@ -817,16 +817,15 @@ $(BUILD)/zx-monitor.no: user/socket.h kernel/netproto.h
 # D71 12: the PNG's row filter and the 68k's deflate (zdefl) are the screenshot's time: -O2 (UCFLAGS)
 $(BUILD)/zx-pngw.no $(BUILD)/zx-zdefl.no: $(BUILD)/zx-%.no: display/ztools/%.c display/ztools/pngw.h display/ztools/zdefl.h user/libz.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -c $< -o $@
-$(BUILD)/zenith-shot.uelf: $(BUILD)/zx-shot.no $(BUILD)/zx-zrun.no $(BUILD)/zx-pngw.no $(BUILD)/zx-zdefl.no $(ZXCOMMON)
+$(BUILD)/zenith-shot.uelf: $(BUILD)/zx-shot.no $(BUILD)/zx-pngw.no $(BUILD)/zx-zdefl.no $(ZXCOMMON)
 	$(ZLLINK)
 # D71 12.2: zenith-archive over arcz.c: D33's LhA and LZX readers and Ahiru's zip reader (the same objects unlha and
-# Ahiru build from), gzip's tinfl (a copy of its own: libzt.1 holds tinfl but does not export it); the window and arcz
-# cold (-Os)
+# Ahiru build from), the library's tinfl (libzt.1 exports it since D74); the window and arcz cold (-Os)
 $(BUILD)/zx-archive.no $(BUILD)/zx-arcz.no: $(BUILD)/zx-%.no: display/ztools/%.c display/ztools/arcz.h display/ztools/zx.h display/ztools/zrun.h display/ztools/zdefl.h $(ARC_HDRS) display/zt/zt.h user/libz.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt $(ARC_FLAGS) $(MINIZ_CFLAGS) -Os -c $< -o $@
 $(BUILD)/arc-zip.uo: ports/ahiru/upstream/core/zip.c $(ARC_HDRS) | $(BUILD)
 	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Wno-sign-compare -Os -c $< -o $@
-$(BUILD)/zenith-archive.uelf: $(BUILD)/zx-archive.no $(BUILD)/zx-arcz.no $(BUILD)/zx-zdefl.no $(BUILD)/zx-zrun.no $(BUILD)/arcread.uo $(BUILD)/arclha.uo $(BUILD)/arclzx.uo $(BUILD)/arc-core.uo $(BUILD)/arc-zip.uo $(BUILD)/miniz_tinfl.uo $(ZXCOMMON)
+$(BUILD)/zenith-archive.uelf: $(BUILD)/zx-archive.no $(BUILD)/zx-arcz.no $(BUILD)/zx-zdefl.no $(BUILD)/zx-zrun.no $(BUILD)/arcread.uo $(BUILD)/arclha.uo $(BUILD)/arclzx.uo $(BUILD)/arc-core.uo $(BUILD)/arc-zip.uo $(ZXCOMMON)
 	$(ZLLINK)
 # D71 12.3: zenith-connect, the network places (their file shared with zenith-files: display/lib/places.c)
 $(BUILD)/zx-connect.no: display/places.h
@@ -842,7 +841,7 @@ $(BUILD)/zx-pdfdraw.no: display/ztools/pdfdraw.c $(PDFH) user/libz.h | $(BUILD)
 $(BUILD)/zx-pdfrast.no: display/ztools/pdfrast.c $(PDFH) user/libz.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -c $< -o $@
 $(BUILD)/zx-pdf.no: $(PDFH) display/imgload.h
-$(BUILD)/zenith-pdf.uelf: $(BUILD)/zx-pdf.no $(BUILD)/zx-pdfobj.no $(BUILD)/zx-pdfdraw.no $(BUILD)/zx-pdfrast.no $(BUILD)/ttf-ttf.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/miniz_tinfl.uo $(ZXCOMMON)
+$(BUILD)/zenith-pdf.uelf: $(BUILD)/zx-pdf.no $(BUILD)/zx-pdfobj.no $(BUILD)/zx-pdfdraw.no $(BUILD)/zx-pdfrast.no $(BUILD)/ttf-ttf.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON)
 	$(ZLLINK)
 # a test program only (tools/png68k-test.sh): the PNG's time on the 68020, zdefl's levels against batch 1's tdefl
 $(BUILD)/zx-pngbench.no: display/ztools/pngbench.c display/ztools/pngw.h display/ztools/zdefl.h user/libz.h | $(BUILD)
@@ -855,9 +854,6 @@ $(BUILD)/zenith-mdview.uelf: $(BUILD)/zx-mdview.no $(BUILD)/zx-mdr.no $(BUILD)/i
 	$(ZLLINK)
 $(BUILD)/zenith-help.uelf: $(BUILD)/zx-help.no $(BUILD)/zx-mdr.no $(BUILD)/zx-zrun.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON)
 	$(ZLLINK)
-# D71 6: /lib/zenith/grab, zenith-shot's helper (set-user-id root in the package): the display server's DPY_REMOTE
-$(BUILD)/zgrab.uelf: $(BUILD)/zx-grab.no $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(ZXLINK)
 $(BUILD)/zenith-monitor.uelf: $(BUILD)/zx-monitor.no $(ZXCOMMON)
 	$(ZLLINK)
 # the menus' text's reader (display/menutext.h): zdesk's bar and Zenith's panel (D70 stage 6: one reader)

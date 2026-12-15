@@ -58,18 +58,13 @@ FILES
                                     (the last ones used); png-level 0|1|2
                                     (by hand: 0 stores, 1 fast, 2 smaller,
                                     the default)
-    /lib/zenith/grab                the helper that reads the screen
-                                    (set-user-id root;
-                                    docs/d71-zenith-tools.md 6)
 
 NOTES
     The pixels come from the display server's remote path (DPY_REMOTE, as
-    wasabid reads them), which answers root only. /lib/zenith/grab,
-    set-user-id root, first asks the server's own question as the real user
-    (a hello to the display server: only the desktop session's user, or
-    root, is let in) and only then reads the pixels; it reads nothing else
-    and writes no file. A user who is not the desktop's gets "not your
-    desktop".
+    wasabid reads them), which Zenith's server answers for the desktop
+    session's own user and for root (DESIGN D72 5); no helper and no
+    set-user-id program is involved (the helper /lib/zenith/grab was
+    removed in D74). Another user is refused by the server.
 
     A shot of the whole screen with -s goes straight into its file (no copy
     in memory); the window keeps the picture (4 bytes a pixel: 1.9 MB at 800

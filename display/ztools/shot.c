@@ -3,10 +3,9 @@
  * window chooses what (the screen, a window, a region dragged out) and a delay; after the shot it shows the picture
  * with its name, and saves it as PNG in ~/Pictures, copies it, opens it in zenith-view. From the desktop's keys:
  * -s the screen at once (saved, a small window says where for a few seconds), -w the focused window, -r a region.
- * The pixels come from the display server's remote path through /lib/zenith/grab (section 6: it lets the desktop's
- * own user take them); the PNG is pngw.c's. */
+ * The pixels come from the display server's remote path, which answers the desktop's own user (DESIGN D72 5, D74 2);
+ * the PNG is pngw.c's. */
 #include "zx.h"
-#include "zrun.h"
 #include "pngw.h"
 
 static const char USAGE[] = "usage: zenith-shot [-v] [-s | -w | -r] [-d SECONDS] [-o FILE] [-at X Y]\n"
@@ -20,77 +19,75 @@ static char saved[ZPATH_MAX];           /* where it was saved ("" not yet) */
 static char why[160];
 static u32 toast_until;                 /* the note after a shot goes at this tick */
 
-/* the helper's answer: the screen and its windows */
+/* the screen and its windows, and the pixels: the display server's DPY_REMOTE, which displayd-zenith answers for the
+ * desktop session's own user (DESIGN D72 5; before D74 a set-user-id helper asked it as root) */
 struct win { int id, kind, state, x, y, w, h, pid; char title[40]; };
 static struct win wins[32];
 static int nwins, focus_id;
+static int dport = -1;
+static int rcall(u32 op, u32 a1, u32 a2)
+{
+    if (dport < 0 && (dport = sys_port_find(DPY_PORTNAME)) < 0)
+        return -ENOENT;
+    struct umsg m;
+    memset(&m, 0, sizeof m);
+    m.type = DPY_REMOTE;
+    m.a[0] = op; m.a[1] = a1; m.a[2] = a2;
+    return sys_call(dport, &m);
+}
 static int helper_info(void)
 {
-    char *av[] = { "/lib/zenith/grab", "info", 0 };
-    u32 len;
-    int st;
-    char *b = zrun_read(av, 16384, &len, &st);
+    struct dpyrinfo in;
+    memset(&in, 0, sizeof in);
+    in.size = sizeof in;
     nwins = 0;
-    if (!b || st != 0) {
-        snprintf(why, sizeof why, "%s", b && len ? b : st < 0 ? "the helper /lib/zenith/grab is missing" : "refused");
-        char *nl = strchr(why, '\n');
-        if (nl) *nl = 0;
-        if (!strncmp(why, "grab: ", 6)) memmove(why, why + 6, strlen(why + 6) + 1);
-        free(b);
+    int r = rcall(RM_INFO, (u32)&in, 0);
+    if (r < 0) {
+        snprintf(why, sizeof why, "%s", r == -EPERM || r == -EACCES ? "not your desktop: only its user (or root) takes "
+                 "pictures of it" : r == -ENOTCONN || r == -ENOSYS || r == -EINVAL ? "the display server is too old (no "
+                 "screen reads for the desktop's user)" : "the display server did not answer");
         return -1;
     }
-    for (char *l = b, *e; *l; l = e) {
-        e = strchr(l, '\n');
-        if (e) *e++ = 0; else e = l + strlen(l);
-        if (!strncmp(l, "screen ", 7)) {
-            char *p = l + 7;
-            scr_w = atoi(p); p = strchr(p, ' '); if (!p) break;
-            scr_h = atoi(++p); p = strchr(p, ' '); if (!p) break;
-            p = strchr(p + 1, ' '); if (!p) break;
-            p = strchr(p + 1, ' '); if (!p) break;
-            focus_id = atoi(p + 1);
-        } else if (!strncmp(l, "win ", 4) && nwins < 32) {
-            struct win *w = &wins[nwins];
-            char *p = l + 4;
-            int v[8];
-            for (int i = 0; i < 8 && p; i++) { v[i] = atoi(p); p = strchr(p, ' '); if (p) p++; }
-            if (!p) continue;
-            w->id = v[0]; w->kind = v[1]; w->state = v[2]; w->x = v[3]; w->y = v[4]; w->w = v[5]; w->h = v[6]; w->pid = v[7];
-            char *t = strchr(p, '\t');
-            snprintf(w->title, sizeof w->title, "%s", t ? t + 1 : "");
-            nwins++;
-        }
+    if (!(in.flags & RMI_SHOWN) || !in.wm) { snprintf(why, sizeof why, "the desktop is not shown"); return -1; }
+    if (in.flags & RMI_SCREEN) { snprintf(why, sizeof why, "a program's own screen is in front"); return -1; }
+    scr_w = in.w;
+    scr_h = in.h;
+    focus_id = (int)in.focus;
+    static struct dpyrwin w[32];
+    int n = rcall(RM_WINS, (u32)w, 32);
+    for (int i = 0; i < n && i < 32; i++) {
+        struct win *o = &wins[nwins++];
+        o->id = (int)w[i].id; o->kind = w[i].kind; o->state = w[i].state; o->x = w[i].fx; o->y = w[i].fy;
+        o->w = (int)w[i].fw; o->h = (int)w[i].fh; o->pid = w[i].pid;
+        w[i].title[39] = 0;
+        snprintf(o->title, sizeof o->title, "%s", w[i].title);
     }
-    free(b);
     return scr_w > 0 ? 0 : -1;
 }
-/* the rectangle's rows from the helper, each handed to row() as it comes (one row of memory) -> 0, -1 (why) */
+/* the rectangle's rows from the server, each handed to row() as it comes (DPYR_PIXMAX bytes a request) -> 0, -1 (why) */
 static int grab_rows(int x, int y, int w, int h, void (*row)(void *ctx, int y, const u32 *px), void *ctx)
 {
-    char a[4][12];
-    snprintf(a[0], 12, "%d", x); snprintf(a[1], 12, "%d", y); snprintf(a[2], 12, "%d", w); snprintf(a[3], 12, "%d", h);
-    char *av[] = { "/lib/zenith/grab", a[0], a[1], a[2], a[3], 0 };
-    u32 *r = malloc((u32)w * 4);
-    if (!r) { snprintf(why, sizeof why, "out of memory"); return -1; }
-    int fd, pid = zrun_open(av, &fd), got = 0;
-    if (pid < 0) { free(r); snprintf(why, sizeof why, "the helper /lib/zenith/grab did not start"); return -1; }
-    for (; got < h && zrun_full(fd, r, (u32)w * 4) == 0; got++)
-        row(ctx, got, r);
-    int st = zrun_close(pid, fd);
-    if (got < h || st != 0) {
-        if (got == 0 && st != 0) {      /* (its reason came instead of the rows: it is in r) */
-            int n = 0;
-            const char *t = (const char *)r;
-            while (n < w * 4 && n < 150 && t[n] && t[n] != '\n') n++;
-            snprintf(why, sizeof why, "%.*s", n, !strncmp(t, "grab: ", 6) ? t + 6 : t);
-            if (!why[0] || strncmp(t, "grab: ", 6)) snprintf(why, sizeof why, "refused (the helper's status %d)", st);
-            else snprintf(why, sizeof why, "%.*s", n - 6, t + 6);
-        } else
-            snprintf(why, sizeof why, "the pixels did not come (%d of %d rows)", got, h);
-        free(r);
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > scr_w || y + h > scr_h) {
+        snprintf(why, sizeof why, "the rectangle is not inside the screen");
         return -1;
     }
-    free(r);
+    int rows = DPYR_PIXMAX / 4 / w;
+    if (rows < 1) { snprintf(why, sizeof why, "the rectangle is too wide"); return -1; }
+    u32 *buf = malloc((u32)rows * (u32)w * 4);
+    if (!buf) { snprintf(why, sizeof why, "out of memory"); return -1; }
+    for (int yy = 0; yy < h; yy += rows) {
+        int n = h - yy < rows ? h - yy : rows;
+        struct dpyrpix p = { sizeof p, 0, (short)x, (short)(y + yy), (unsigned short)w, (unsigned short)n, (u32)buf,
+                             (u32)rows * (u32)w * 4 };
+        if (rcall(RM_PIXELS, (u32)&p, 0) < 0) {
+            free(buf);
+            snprintf(why, sizeof why, "the display server refused the pixels");
+            return -1;
+        }
+        for (int k = 0; k < n; k++)
+            row(ctx, yy + k, buf + (u32)k * (u32)w);
+    }
+    free(buf);
     return 0;
 }
 static void row_keep(void *ctx, int y, const u32 *r) { memcpy((u32 *)ctx + (u32)y * (u32)pw, r, (u32)pw * 4); }

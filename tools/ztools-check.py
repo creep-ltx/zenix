@@ -414,11 +414,11 @@ def checks(out, serial, tools):
         import re
         m = re.findall(r"zenith-shot: saved (/Pictures/Screenshot [-0-9 .]+\.png) \((\d+) bytes, (\d+)x(\d+)\)", log)
         check(len(m) >= 2, "shot: saved as PNG in ~/Pictures (%d)" % len(m))
-        check("zenith-shot: took the screen 800x600" in log, "shot: the whole screen through /lib/zenith/grab")
+        check("zenith-shot: took the screen 800x600" in log, "shot: the whole screen through the server's reads for the desktop's user")
         check(re.search(r"zenith-shot: region \d+x\d+ at", log) is not None, "shot: a region dragged out")
         check("zenith-shot: copied the path" in log or "zenith-shot: copied png" in log, "shot: copied (the picture or its path)")
         g = open(os.path.join(out, "grab-user.txt"), errors="replace").read() if os.path.exists(os.path.join(out, "grab-user.txt")) else ""
-        check("not your desktop" in g and "status 1" in g, "shot: grab as another user than the desktop's refused (%s)" % g.strip().replace("\n", " | "))
+        check("status 1" in g and "zenith-shot" in g and "/tmp/u.png" not in g.split("\n"), "shot: a shot as another user than the desktop's refused, no file (%s)" % g.strip().replace("\n", " | "))
         try:
             from PIL import Image
             pngs = sorted(f for f in os.listdir(out) if f.startswith("Screenshot") and f.endswith(".png"))

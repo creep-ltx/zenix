@@ -96,27 +96,9 @@ void zx_say_verbose(const char *fmt, ...)
     va_end(ap);
     dprintf(1, "%s: %s\n", zx_app->prog, b);
 }
-static struct dpyfont monof;
-static int monoid;
-const struct dpyfont *zx_mono(void)
-{
-    if (!zt_rgb || !(zt_font[ZF_MONO].flags & DPYFF_PROP))
-        return &zt_font[ZF_MONO];
-    if (!monoid) {
-        memset(&monof, 0, sizeof monof);
-        monof.size = sizeof monof;
-        int sz = zt_th.font[ZF_MONO].size ? zt_th.font[ZF_MONO].size : zt_font[ZF_MONO].height;
-        int id = dpy_fontload("go-mono", sz, DPYFN_SMOOTH, &monof);
-        monoid = id > 0 ? id : -1;
-        if (id > 0) monof.id = (u16)id;
-    }
-    return monoid > 0 ? &monof : &zt_font[ZF_MONO];
-}
-static void mono_reset(void)
-{
-    if (monoid > 0) dpy_fontfree(monoid);
-    monoid = 0;
-}
+/* the theme's mono font: fixed width always since DESIGN D72 3 (the kit puts Go Mono in place of a proportional one),
+ * so no private copy is loaded any more (D74 2) */
+const struct dpyfont *zx_mono(void) { return &zt_font[ZF_MONO]; }
 int zx_ftextw(const struct dpyfont *f, const char *s, int n)
 {
     int w = 0;
@@ -135,7 +117,6 @@ void zx_ftext(int win, const struct dpyfont *f, int x, int y, unsigned fg, int b
 }
 static void relayout(void)
 {
-    mono_reset();
     U = zt_th.unit > 0 ? zt_th.unit : 4;
     if (zx_app->layout)
         zx_app->layout();
@@ -281,7 +262,6 @@ int zx_show(int w, int h)
 }
 void zx_end(void)
 {
-    mono_reset();
     if (zx_win >= 0) {
         char v[24];
         snprintf(v, sizeof v, "%d %d", zx_W, zx_H);

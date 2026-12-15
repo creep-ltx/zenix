@@ -17,7 +17,6 @@ TOOLS=${ZX_PART:-calc monitor shot software mdview help archive connect pdf}
 THEMES=${ZX_THEMES:-daylight heritage undercity}
 progs=""
 for t in $TOOLS; do progs="$progs $B/zenith-$t.zx"; done
-case " $TOOLS " in *" shot "*) progs="$progs $B/zgrab.zx";; esac
 case " $TOOLS " in *" mdview "*|*" help "*) progs="$progs $B/img-png.zx";; esac
 case " $TOOLS " in *" pdf "*) progs="$progs $B/img-jpeg.zx";; esac
 # shellcheck disable=SC2086
@@ -32,8 +31,8 @@ rm -rf "$D"; mkdir -p "$D"
 # zenith-mdview's and zenith-help's documents: every kind of block, a table, a picture, links (tools/ztools-check.py)
 python3 tools/ztools-check.py data "$D" || { echo "FAIL the test documents"; exit 1; }
 cp display/ttf/go.ttf "$D/testfont.ttf"
-# grab as a user other than the desktop's (root's session here): refused (DESIGN D71 6)
-printf '#!/bin/sh\n/bin/sudo -u user /lib/zenith/grab info > /root/zx/grab-user.txt 2>&1\necho status $? >> /root/zx/grab-user.txt\n' > "$D/r-grab-user.sh"
+# a screenshot as a user other than the desktop's (root's session here): refused by the server (DESIGN D72 5, D74 2)
+printf '#!/bin/sh\n/bin/sudo -u user /bin/zenith-shot -s -o /tmp/u.png > /root/zx/grab-user.txt 2>&1\necho status $? >> /root/zx/grab-user.txt\nls /tmp/u.png >> /root/zx/grab-user.txt 2>&1\n' > "$D/r-grab-user.sh"
 runs=""
 for th in $THEMES; do
     # shellcheck disable=SC2086
