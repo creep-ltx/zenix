@@ -4,7 +4,7 @@ NAME
     zdb - the debugger
 
 SYNOPSIS
-    zdb [-m map] program [argument...]
+    zdb [-O] [-m map] program [argument...]
     zdb [-m map] -p pid program
     zdb [-m map] -c log program
 
@@ -38,6 +38,10 @@ DESCRIPTION
     detach        let it go on without the debugger
     q             quit: kills a program zdb started, detaches from one
                   it stopped
+
+    -O (for a front end, zenith-debug(1)): the program's standard input is
+    /dev/null and its output goes to zdb's standard error; a line (zdb)
+    follows every reply and the start, so a reply's end is known.
 
     ^C while the program runs stops it (the kernel turns SIGINT to a
     debugged program into a stop for the debugger).

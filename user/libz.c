@@ -74,7 +74,8 @@ void *memset(void *d, int c, size_t n)
 int atoi(const char *s)
 {
     int v = 0, neg = 0;
-    if (*s == '-') { neg = 1; s++; }
+    while (*s == ' ' || (*s >= '\t' && *s <= '\r')) s++;   /* (C's atoi skips white space: found by D74) */
+    if (*s == '-') { neg = 1; s++; } else if (*s == '+') s++;
     while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0');
     return neg ? -v : v;
 }

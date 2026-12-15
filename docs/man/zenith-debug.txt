@@ -1,0 +1,60 @@
+ZENITH-DEBUG(1)		Zenix manual
+
+NAME
+    zenith-debug - the debugger in a window
+
+SYNOPSIS
+    zenith-debug [-v] PROGRAM [ARGUMENT...]
+    zenith-debug -c PROGRAM
+    zenith-debug -K
+
+DESCRIPTION
+    Runs PROGRAM under zdb(1) and shows it in a Zenith window (DESIGN D74
+    6; the package zenith-dev): the source with line numbers, the current
+    line marked, a breakpoint's dot in the margin (a click there sets or
+    takes it out); the calls (a click shows that call's line); the
+    variables of the current function and the registers; the program's
+    output; a status line. The program stops at main's first statement.
+
+    Continue runs to the next breakpoint or the end; Pause stops a running
+    program; Next runs to the next line of the same function (calls run
+    whole); Step goes into a call of the program's own (a call into the
+    kit's library or libgcc is run whole); Finish runs to the return to the
+    caller; Restart starts the program again; Stop ends it.
+
+    The lines and variables come from PROGRAM.dbg, which tcc -g writes
+    beside the program (zld --debug), the names from PROGRAM.map. A
+    program built without -g is debugged by its functions' names only.
+
+    -c opens the program's last crash from the kernel's log (dmesg) at its
+    line, with its registers and calls.
+
+KEYS
+    F5 continue, F6 next, F7 step, F8 finish, F9 a breakpoint on the chosen
+    line (else the current one), Shift-F9 pause, Shift-F5 stop, Ctrl-R
+    restart, Ctrl-Q quit, Up and Down scroll, F1 or Help the keys. All in
+    ~/.config/zenith-debug/keys (zenith-debug -K prints the defaults).
+
+OPTIONS
+    -v          say each step, stop, variable and the program's output on
+                standard output (the tests read it)
+    -c          a crash from the kernel's log
+    -K          the built-in keys
+
+EXIT STATUS
+    0, 1 when the program or the desktop could not be found, 2 a usage
+    error.
+
+FILES
+    PROGRAM.dbg, PROGRAM.map      written by tcc -g (zld --debug, -M)
+    ~/.config/zenith-debug/keys   the keys
+
+NOTES
+    The program's standard input is /dev/null and its output is shown in
+    the window. Variables are read in the current function only, as 32-bit
+    words by their kinds (a struct or an array as its first bytes); a
+    float or double is shown as bytes. At most 16 breakpoints (zdb's).
+    zdb -O is the protocol: commands in, replies ending in a line (zdb).
+
+SEE ALSO
+    zdb(1), tcc(1), zld(1), zenith-edit(1); docs/d74-zenith-dev.md 6

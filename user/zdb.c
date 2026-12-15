@@ -318,8 +318,9 @@ static void backtrace(void)
     u32 fp = R.a[6];
     int n = 1, ok;
     u16 w = peekw(R.pc);
-    if (w == 0x4E56 || w == 0x2F0E) {   /* at a function's first instruction (link / move.l a6,-(sp)): its caller's
-                                         * return address is still on top of the stack, a6 is the caller's frame */
+    if (w == 0x4E56 || w == 0x480E || w == 0x2F0E) {   /* at a function's first instruction (link.w, tcc's link.l,
+                                         * move.l a6,-(sp)): its caller's return address is still on top of the
+                                         * stack, a6 is the caller's frame */
         where("#1", peekl(R.a[7], &ok));
         n = 2;
     }
@@ -520,13 +521,19 @@ static int first(u32 op, int p)
     return sys_debug(op, p, 0);
 }
 
-static const char USAGE[] = "usage: zdb [-m MAP] PROG [ARG...] | zdb [-m MAP] -p PID PROG | zdb [-m MAP] -c LOG PROG\n";
+static const char USAGE[] = "usage: zdb [-O] [-m MAP] PROG [ARG...] | zdb [-m MAP] -p PID PROG | zdb [-m MAP] -c LOG PROG\n";
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     const char *map = 0, *log = 0;
-    int i = 1, apid = -1;
+    int i = 1, apid = -1, fe = 0;
     while (i + 1 < argc && argv[i][0] == '-') {
+        if (!strcmp(argv[i], "-O")) {   /* (D74 6.2) a front end's: the program's output on our error stream, a line
+                                         * "(zdb)" after each reply */
+            fe = 1;
+            i++;
+            continue;
+        }
         if (!strcmp(argv[i], "-m")) map = argv[i + 1];
         else if (!strcmp(argv[i], "-p")) apid = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "-c")) log = argv[i + 1];
@@ -560,7 +567,9 @@ int main(int argc, char **argv)
     } else {
         int e = first(DBG_NEXT, 0);
         if (e) { zerrno = -e; dprintf(2, "zdb: %s\n", zwhy("cannot debug")); return 1; }
-        pid = sys_spawn(path, argv + i, 0);
+        int nul = fe ? sys_open("/dev/null", O_RDONLY) : -1, io[3] = { nul, 2, 2 };
+        pid = sys_spawn(path, argv + i, fe ? io : 0);
+        if (nul >= 0) sys_close(nul);
         if (pid < 0) { dprintf(2, "zdb: %s: %s\n", argv[i], zwhy("cannot run")); return 1; }
         started = 1;
     }
@@ -572,7 +581,8 @@ int main(int argc, char **argv)
     rd_init(&in, 0);
     int tty = sys_isatty(0) > 0;        /* the prompt only for a person */
     for (;;) {
-        if (tty) oprintf("(zdb) ");
+        if (fe) oprintf("(zdb)\n");
+        else if (tty) oprintf("(zdb) ");
         oflush();
         if (rd_getline(&in, &l, &lc) < 0) break;
         command(l);
