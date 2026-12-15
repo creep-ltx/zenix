@@ -291,6 +291,7 @@ struct work {
     u8 pic[TTF_MAXH * (TMPW / 8)];
 };
 struct xf { int a, b, c, d, dx, dy; };          /* x' = (a x + c y) / 2^14 + dx, y' = (b x + d y) / 2^14 + dy */
+int ttf_slant;                                  /* (ttf.h) the glyphs' slant: x moved by ttf_slant / 2^14 of y */
 
 struct ctx {
     const struct ttf *t;
@@ -613,7 +614,7 @@ const char *ttf_glyph(const struct ttf *t, unsigned gi, int em64, int emx64, int
     p->adv = (adv * emx64 / t->upem + 32) >> 6;
     if (p->adv > 255)
         return ttf_wide;
-    struct xf id = { 16384, 0, 0, 16384, 0, 0 };
+    struct xf id = { 16384, 0, ttf_slant, 16384, 0, 0 };
     glyph(&c, gi, &id, 0);
     if (c.why)
         return c.why;
@@ -725,7 +726,7 @@ const char *ttf_grey(const struct ttf *t, unsigned gi, int em64, int emx64, int 
     g->adv = (adv * emx64 / t->upem + 32) >> 6;
     if (g->adv > 255)
         return ttf_wide;
-    struct xf id = { 16384, 0, 0, 16384, 0, 0 };
+    struct xf id = { 16384, 0, ttf_slant, 16384, 0, 0 };
     glyph(&c, gi, &id, 0);
     if (c.why)
         return c.why;

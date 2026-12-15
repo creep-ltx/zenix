@@ -382,6 +382,65 @@ static void draw_view(void)
     if (verbose > 1)
         dprintf(1, "zenith-files: view top %d cols %d rows %d cw %d ch %d at %d,%d\n", top, cols, rows, cw, ch, vx, vy);
 }
+/* D72 6 (docs/d72-zenith-kit.md 6): the view moved by fewer rows than it shows: the rows that stay copied by the
+ * server (one order), the rows that came in, the scroll bar and the cursor's cell drawn; else (or with the view
+ * to draw whole anyway) the view whole */
+static void view_scrolled(int ot)
+{
+    int d = top - ot, n = d < 0 ? -d : d;
+    if (!d || win < 0)
+        return;
+    if ((dirty & DR_VIEW) || n >= rows || rows < 2 || drop_hl == -1) {
+        dirty |= DR_VIEW;
+        return;
+    }
+    int y0 = vy + U, keep = (rows - n) * ch, w = vw - sb;
+    if (d > 0) dpy_copy(win, vx, y0 + n * ch, w, keep, vx, y0);
+    else dpy_copy(win, vx, y0, w, keep, vx, y0 + n * ch);
+    vis_first = top * cols;
+    vis_count = rows * cols;
+    dpy_clip(win, vx, vy, vw - sb, vh);
+    for (int r = d > 0 ? rows - n : 0; r < (d > 0 ? rows : n); r++)
+        for (int c = 0; c < cols; c++) {
+            int k = (top + r) * cols + c;
+            if (k < L.nvis) draw_cell(k);
+            else {                      /* (past the last entry: the view's background) */
+                int x, y;
+                cell_rect(k, &x, &y);
+                zt_fill(win, x, y, cw, ch, C(ZC_FIELD));
+            }
+        }
+    draw_cell(cur);
+    dpy_clip(win, 0, 0, 0, 0);
+    int t0, t1;
+    if (bar_geom(&t0, &t1)) {
+        zt_part(win, ZP_TRACK, vx + vw - sb, vy, sb, vh);
+        zt_part(win, ZP_THUMB, vx + vw - sb, t0, sb, t1);
+    }
+}
+/* D72 6: the selection's change drawn as the cells whose state changed (a snapshot of the view's before it) */
+static unsigned char snap[512];
+static int snapn, snapf;
+static void sel_snap(void)
+{
+    snapf = top * cols;
+    snapn = rows * cols <= (int)sizeof snap ? rows * cols : -1;
+    for (int k = 0; k < snapn; k++)
+        snap[k] = snapf + k < L.nvis ? L.e[L.vis[snapf + k]].fl & F_SEL : 0;
+}
+static void sel_changed(void)
+{
+    if (snapn < 0 || top * cols != snapf) {
+        dirty |= DR_VIEW;
+        return;
+    }
+    dpy_clip(win, vx, vy, vw - sb, vh);
+    for (int k = 0; k < snapn && snapf + k < L.nvis; k++)
+        if ((L.e[L.vis[snapf + k]].fl & F_SEL) != snap[k])
+            draw_cell(snapf + k);
+    dpy_clip(win, 0, 0, 0, 0);
+    dirty |= DR_STATUS;
+}
 void draw_status(void) { dirty |= DR_STATUS; }
 static void draw_stat(void)
 {
@@ -1172,18 +1231,20 @@ static void move_cur(int d, int extend)
     if (cur < 0) cur = 0;
     if (cur >= L.nvis) cur = L.nvis - 1;
     if (cur < 0) cur = 0;
+    if (extend)
+        sel_snap();
     if (extend && L.nvis)
         for (int k = o < cur ? o : cur; k <= (o < cur ? cur : o); k++)
             L.e[L.vis[k]].fl |= F_SEL;
+    if (extend)
+        sel_changed();                  /* (D72 6: the cells newly selected, before any scroll) */
     int ot = top;
     show_cur();
-    if (top != ot || extend)
-        dirty |= DR_VIEW;
-    else {
-        draw_cell(o);
-        draw_cell(cur);
-        dirty |= DR_STATUS;
-    }
+    if (top != ot)
+        view_scrolled(ot);              /* (D72 6: the rows that stay copied) */
+    draw_cell(o);
+    draw_cell(cur);
+    dirty |= DR_STATUS;
 }
 static void filter_changed(void)
 {
@@ -1216,13 +1277,14 @@ static void act(int a)
     case A_BACK: if (hpos > 0) { hpos--; go_to(hist[hpos], 0, 0); } break;
     case A_FORWARD: if (hpos < nhist - 1) { hpos++; go_to(hist[hpos], 0, 0); } break;
     case A_SELECT:
-        if (cur < L.nvis) { L.e[L.vis[cur]].fl ^= F_SEL; move_cur(1, 0); dirty |= DR_VIEW; }
+        if (cur < L.nvis) { L.e[L.vis[cur]].fl ^= F_SEL; draw_cell(cur); move_cur(1, 0); }    /* (D72 6) */
         break;
     case A_ALL: {
         int all = sel_count() == L.nvis;
+        sel_snap();
         for (int k = 0; k < L.nvis; k++)
             L.e[L.vis[k]].fl = (u8)(all ? L.e[L.vis[k]].fl & ~F_SEL : L.e[L.vis[k]].fl | F_SEL);
-        dirty |= DR_VIEW;
+        sel_changed();
         break;
     }
     case A_COPY: clip_put(0); break;
@@ -1273,7 +1335,7 @@ static void act(int a)
     case A_CANCEL:
         if (op_busy()) op_cancel();
         else if (filter[0] || filter_on) { filter[0] = 0; filter_on = 0; filter_changed(); }
-        else if (sel_count()) { sel_clear(); dirty |= DR_VIEW; }
+        else if (sel_count()) { sel_snap(); sel_clear(); sel_changed(); }
         else quit = 1;                  /* (nothing to cancel: the window closes, as every Zenith program's, D70 29) */
         break;
     case A_CLOSE: quit = 1; break;
@@ -1377,7 +1439,7 @@ static void click(const struct dpyev *e)
             if (y >= t0 && y < t0 + t1) {
                 thumb_drag = 1;
                 thumb_dy = y - t0;
-            } else {
+            } else {                    /* (a page: the view whole) */
                 top += y < t0 ? -rows : rows;
                 int mx = nrows_all() - rows;
                 if (top > mx) top = mx;
@@ -1391,16 +1453,14 @@ static void click(const struct dpyev *e)
     int k = entry_at(x, y);
     if (k < 0) {
         if (!(e->qual & (GQ_LSHIFT | GQ_RSHIFT)) && sel_count()) {
+            sel_snap();
             sel_clear();
-            dirty |= DR_VIEW;
+            sel_changed();
         }
         return;
     }
-    int i = L.vis[k], o = cur, was = -1, nsel = sel_count();
-    if (nsel == 1)                      /* (D70 29: one selected before: its cell, the cursor's and the new one) */
-        for (int q = 0; q < L.nvis && was < 0; q++)
-            if (L.e[L.vis[q]].fl & F_SEL)
-                was = q;
+    int i = L.vis[k], o = cur;
+    sel_snap();                         /* (D72 6: the cells whose selection changes, the cursor's old and new) */
     if (e->qual & (GQ_LSHIFT | GQ_RSHIFT))
         L.e[i].fl ^= F_SEL;             /* Shift: one more (or one less), as Workbench */
     else if (!(L.e[i].fl & F_SEL)) {
@@ -1420,13 +1480,9 @@ static void click(const struct dpyev *e)
         dirty |= DR_VIEW;
         return;
     }
-    if (nsel <= 1 && sel_count() <= 1) {
-        draw_cell(was);
-        draw_cell(o);
-        draw_cell(k);
-        dirty |= DR_STATUS;
-    } else
-        dirty |= DR_VIEW;
+    sel_changed();
+    draw_cell(o);
+    draw_cell(k);
 }
 static void motion(const struct dpyev *e)
 {
@@ -1438,8 +1494,9 @@ static void motion(const struct dpyev *e)
         if (nt < 0) nt = 0;
         if (nt > all - rows) nt = all - rows;
         if (nt != top) {
+            int ot = top;
             top = nt;
-            dirty |= DR_VIEW;
+            view_scrolled(ot);          /* (D72 6) */
         }
         return;
     }

@@ -292,8 +292,8 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
     t->row = (short)sc(t, 24);
     t->scrollbar = (short)sc(t, 12);
     t->gamma = 12;
-    static const char *const fdef[ZF_N] = { "go", "go-medium", "go-medium", "go", "go", "go-medium" };
-    static const u8 fsz[ZF_N] = { 14, 14, 14, 14, 12, 20 };
+    static const char *const fdef[ZF_N] = { "go", "go-medium", "go-medium", "go-mono", "go", "go-medium", "go-italic" };
+    static const u8 fsz[ZF_N] = { 14, 14, 14, 14, 12, 20, 14 };
     for (int i = 0; i < ZF_N; i++) {
         strcpy(t->font[i].name, fdef[i]);
         t->font[i].size = (u8)sc(t, fsz[i]);
@@ -390,7 +390,7 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
             if (g >= 0 && x > 0 && x < 128)
                 t->gadx[g] = (u8)(!strcmp(w[2], "right") ? 128 + x : x);
         } else if (!strncmp(w[0], "font-", 5) && c == 3) {
-            static const char *const fr[ZF_N] = { "ui", "bold", "title", "mono", "small", "head" };
+            static const char *const fr[ZF_N] = { "ui", "bold", "title", "mono", "small", "head", "italic" };
             for (int i = 0; i < ZF_N; i++)
                 if (!strcmp(w[0] + 5, fr[i]) && strlen(w[1]) < 24 && atoi(w[2]) > 0 && atoi(w[2]) < 100) {
                     strcpy(t->font[i].name, w[1]);

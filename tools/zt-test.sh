@@ -14,6 +14,10 @@
 #  - the gallery: every widget in three windows, a dump in each theme (the screenshots: OUT/zt-THEME.png, true size;
 #    copied to ZT_SHOTS when it is set), and the costs: a window moved with shadows, raised, redrawn, a theme switch
 #    (DPY_STAT's counts and the E-clock: an emulator's figures), the memory of the program and the server
+#  - the kit's newer widgets (D72, docs/d72-zenith-kit.md 4; part "kit"): a table sorted by its headers both ways, a
+#    row chosen by a double click, a column widened by dragging its header's line, segments, an inline bar's button and
+#    its time running out, a canvas's press in its own coordinates, a secret field; dumped in the three themes
+#    (OUT/zt-kit-THEME.png). ztgallery runs as a ZEXL program on /lib/libzt.1 (D72 2)
 # usage: tools/zt-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zt-serial}
@@ -140,8 +144,43 @@ bench-move 16
 bench-redraw 4
 quit
 EOS
+# D72 (docs/d72-zenith-kit.md 4): the kit's table, segments, inline bar, canvas and secret field in a window of their own
+cat >"$OUT/kit.txt" <<'EOS'
+theme daylight
+kit
+place Kit 40 40
+focus Kit
+kitinfo start
+dump /root/zt/k-daylight.raw
+kitclick head0
+kitclick head1
+kitclick row2 dbl
+kitclick edge0 30
+kitinfo dragged
+kitclick seg0
+kitclick btn0
+kitclick canvas
+kitbar 30
+kitinfo shown
+sleep 150
+kitinfo gone
+overlay
+sessionuid 1000
+run /bin/sudo -u user /bin/ztgallery -remote
+sleep 400
+sessionuid 1001
+run /bin/sudo -u user /bin/ztgallery -remote
+sleep 400
+sessionuid 0
+theme undercity
+dump /root/zt/k-undercity.raw
+theme heritage
+dump /root/zt/k-heritage.raw
+quit
+EOS
 {
     echo "mkdir /root/zt"
+    echo "write $OUT/kit.txt /root/zt/kit.txt"
     for f in "$OUT/check.txt" "$OUT/check16.txt" "$OUT/check16p.txt" "$OUT/check8.txt"; do
         echo "write $f /root/zt/$(basename "$f")"
     done
@@ -168,22 +207,28 @@ send ztgallery -fb @FB8@ /root/zt/check8.txt\r
 wait ztgallery: end 900
 sleep 4
 GALLERY
+KIT
 send sync; echo zt-end-$((40+2))\r
 wait zt-end-42 60
 shot end
 EOS
-# ZT_PARTS=check or gallery: that part alone (a quicker run while working on it); push: only the push's costs (a move
+# ZT_PARTS=check, gallery or kit: that part alone (a quicker run while working on it); push: only the push's costs (a move
 # and a redraw at 32, 16 and 8 bits: benchd.txt)
 G=gallery
 [ "$ZT_PARTS" = push ] && G=benchd
-if [ "$ZT_PARTS" = gallery ] || [ "$ZT_PARTS" = push ]; then
+if [ "$ZT_PARTS" = gallery ] || [ "$ZT_PARTS" = push ] || [ "$ZT_PARTS" = kit ]; then
     sed -i '/check.txt\\r$/,/^sleep 4$/d; /check16.txt\\r$/,/^sleep 4$/d; /check16p.txt\\r$/,/^sleep 4$/d; /check8.txt\\r$/,/^sleep 4$/d' \
         "$OUT/zt-script.txt"
 fi
-if [ "${ZT_PARTS:-check gallery}" != check ]; then
+if [ "${ZT_PARTS:-check gallery}" != check ] && [ "$ZT_PARTS" != kit ]; then
     sed -i 's|^GALLERY$|send ztgallery -fb @FB@ /root/zt/'$G'.txt\\r\nwait ztgallery: end 1200\nsleep 4\nsend ztgallery -fb @FB16@p /root/zt/benchd.txt\\r\nwait ztgallery: end 900\nsleep 4\nsend ztgallery -fb @FB8@ /root/zt/benchd.txt\\r\nwait ztgallery: end 900\nsleep 4|' "$OUT/zt-script.txt"
 else
     sed -i '/^GALLERY$/d' "$OUT/zt-script.txt"
+fi
+if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then
+    sed -i 's|^KIT$|send ztgallery -fb @FB@ /root/zt/kit.txt\\r\nwait ztgallery: end 1200\nsleep 4|' "$OUT/zt-script.txt"
+else
+    sed -i '/^KIT$/d' "$OUT/zt-script.txt"
 fi
 sed -i "s|@FB@|${W}x${H}x4|g; s|@FB16@|${W}x${H}x2|g; s|@FB8@|${W}x${H}x1|g" "$OUT/zt-script.txt"
 ZENIX_FSUAE_SET="$SET" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$MACHINE" "$OUT/zt.fs-uae" || exit 1
@@ -191,6 +236,7 @@ ZOOMOUT=0 SHOT_LIMIT=2400 timeout -k 20 2500 python3 tools/shot.py "$OUT/zt.fs-u
     >"$OUT/shot.log" 2>&1
 L=$OUT/zt-serial.txt; tr -d '\r' < "$OUT/zt.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
 
+if [ "$ZT_PARTS" != kit ]; then        # (ZT_PARTS=kit: only the kit part ran)
 grep -aq "ztgallery: open 0 screen ${W}x$H caps 15" "$L"
 check "the server says RGB, alpha, smooth fonts and shared images (DPYCAP_SHARED) on the 32-bit card" $?
 [ "$(grep -acE 'ztgallery: theme (daylight|heritage|undercity) 0 \((Daylight|Heritage|Undercity), [1-9][0-9]+ parts found\)' "$L")" -ge 5 ]
@@ -238,5 +284,36 @@ check "menus: the kit gave the window's menus to the server (DPY_MENU), a pick c
 grep -a 'ztgallery: open 0 \|ztgallery: bench \|ztgallery: mem \|displayd: prof \|zt: publish prof' "$L" | sed 's/^.*\(ztgallery\|displayd\|zt\): /  \1: /'
 [ "$(grep -ac 'ztgallery: bench .* (an emulator' "$L")" -ge 11 ]
 check "the costs measured (a move in each theme: Daylight's soft shadows, Heritage without, Undercity's hard edge; raise, redraw, two theme switches; a move and a redraw at 16 and 8 bits; an emulator's figures)" $?
+fi
+if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the kit's new widgets
+    kl() { grep -aE -- "$1" "$L" >/dev/null; }
+    kl 'ztgallery: kit table [0-9]+ [0-9]+ [0-9]+ [0-9]+ value -1 sort 0 0 widths [0-9]+ [0-9]+ [0-9]+ seg .* bar [0-9]+ [0-9]+ [0-9]+ [1-9][0-9]* start'
+    check "kit: a table, segments and an inline bar shown (the bar has room while it holds a message)" $?
+    kl 'ztgallery: sorted by 0 reversed: Zenix.pdf first'; check "kit: a click on the sorted column's header reverses it" $?
+    kl 'ztgallery: sorted by 1: Startup.sh first'; check "kit: a click on another header sorts by it" $?
+    kl 'ztgallery: table row 2 \(Photo.png\)'; check "kit: a double click on a row chooses it (fn, the row in the sorted order)" $?
+    w0=$(grep -aoE 'kit table .* widths [0-9]+' "$L" | head -1 | awk '{print $NF}')
+    w1=$(grep -aE 'kit table .* dragged' "$L" | head -1 | sed -E 's/.* widths ([0-9]+) .*/\1/')
+    [ -n "$w0" ] && [ -n "$w1" ] && [ "$w1" -ge $((w0 + 20)) ]
+    check "kit: dragging the line after a header widens its column ($w0 -> $w1 pixels)" $?
+    kl 'ztgallery: segment 0'; check "kit: a click on a segment chooses it" $?
+    kl 'ztgallery: bar button 0'; check "kit: the inline bar's button calls back with its number" $?
+    kl 'ztgallery: canvas pressed at 5 7'; check "kit: the canvas gets its press in its own coordinates" $?
+    kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ [1-9][0-9]* shown' && kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ 0 gone' &&
+        kl 'ztgallery: bar button -1'
+    check "kit: an inline bar with a time goes by itself (and calls back with -1)" $?
+    kl "ztgallery: overlay 1 front kind 5 focus 1 frame (96|100) 120 200 80 second -16"   # (x on the 8-pixel step)
+    check "an overlay window is in front of everything, frameless where asked, given the keys; a second one -EBUSY" $?
+    kl 'ztgallery: remote uid 1000 info 0 pixels 16 wins [1-9][0-9]* pointer -1$'
+    check "the desktop's own user reads its picture and windows (RM_INFO, RM_PIXELS, RM_WINS), not its pointer (root's)" $?
+    kl 'ztgallery: remote uid 1000 info -1 pixels -1 wins -1 pointer -1$'
+    check "... another user reads nothing (-EPERM)" $?
+    for t in daylight undercity heritage; do
+        debugfs -R "dump /root/zt/k-$t.raw $OUT/k-$t.raw" "$B/zenix.hdf" >/dev/null 2>&1
+        python3 tools/ztmodel.py png "$OUT/k-$t.raw" $W $H 4 "$OUT/zt-kit-$t.png" >/dev/null 2>&1
+    done
+    [ -s "$OUT/zt-kit-daylight.png" ] && [ -s "$OUT/zt-kit-undercity.png" ] && [ -s "$OUT/zt-kit-heritage.png" ]
+    check "kit: the window dumped in the three themes (OUT/zt-kit-THEME.png)" $?
+fi
 if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zt-*.png "$ZT_SHOTS/"; fi
 exit $((1 - pass))

@@ -678,6 +678,7 @@ void syscall_c(u32 *rb)
             memcpy(u->name, p->name, 16);
             u->nice = p->nice;
             u->pri = p->prio;
+            u->cpu = p->cpu;
             memcpy((void *)a2, u, (u32)n);
             r = 0;
         }

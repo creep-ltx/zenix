@@ -199,7 +199,14 @@ start     4850   8200
 # 2026-12-14 (DESIGN D70 stage 12, CON_KEYMAP: the keymap and the key repeat loaded by /bin/keymap): kbd bss 180 -> 450
 # (the loaded keymap's 264 bytes, its name), its code + data within 4,300 (the US table left the kernel for
 # /usr/share/keymaps/us.keymap); kernel.bin 245,312 -> 245,476, TOTAL 245,400 -> 245,500.
-main      6200   1700
+# 2026-12-15 (DESIGN D72, docs/d72-zenith-kit.md 2.4 and 5: ZEXL programs bound to a ZLB1 library at load - the
+# library's open and header checks, its data part through fill_v2 (now called twice, so no longer inlined), the
+# imports checked and applied, "library too old", a set-user-id program refused one - and the per-process CPU count):
+# proc 11,575 -> 12,994 (budget 11,650 -> 13,050), bss + 128 (4 bytes in each of the 32 slots; budget 13,650 ->
+# 13,750); main 6,213 (the crash line's image+ offset; budget 6,200 -> 6,250); seg bss 272 -> 408 (NSEG 8 -> 12: the
+# library takes a slot); kernel.bin 245,476 -> 246,996, TOTAL 245,500 -> 247,100; the RAM disks 639 -> 637 and 638 ->
+# 637 KB (Makefile).
+main      6250   1700
 serial    6300   6500
 mem       4900    248
 ide       4800    560
@@ -210,7 +217,7 @@ audio      620     32
 a3000     2400    100
 blk        460     16
 rtc       1550      4
-proc     11650  13650
+proc     13050  13750
 syscall   7650      0
 vfs      12000   1600
 tty       6000    100
@@ -220,7 +227,7 @@ confont   3100     32
 kbd       4300    450
 ipc       5000   2200
 svc       5600   1420
-seg       1300    272
+seg       1300    420
 event      700      0
 signal    2500      0
 random    3800    280
@@ -236,5 +243,5 @@ dbg       1200     24
 dbgmod    3700     20
 mmu      24700    300
 embed    51600      0
-TOTAL   245500
+TOTAL   247100
 ROOM       800

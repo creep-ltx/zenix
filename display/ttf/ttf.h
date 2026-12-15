@@ -29,6 +29,11 @@ struct ttf_pic {
     unsigned char bits[TTF_MAXH * (TTF_MAXW / 8)];
 };
 
+/* D72 (docs/d72-zenith-kit.md 4): every glyph slanted, x moved right by ttf_slant / 16384 of its height above the
+ * baseline (TTF_ITALIC: 12 degrees, an oblique "italic" made from an upright font); 0: upright */
+extern int ttf_slant;
+#define TTF_ITALIC 3483
+
 /* d (n bytes) -> 0 and t filled; or the reason */
 const char *ttf_open(struct ttf *t, const unsigned char *d, unsigned n);
 /* a code point's glyph (0: the font has none) */

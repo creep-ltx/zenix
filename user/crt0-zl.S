@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* Entry of a program that takes its library from a shared one (ZEXL, DESIGN D72, docs/d72-zenith-kit.md 2.3): the
+ * ZEXL header (filled in by tools/mkzexe.py) with the library's path, then the start: the kernel has bound the
+ * program's imports and set a5 to the library's data part; the stack holds argc and argv. The library's _zlstart(main,
+ * argc, argv) sets _zargv, calls main and _zexit. Built with -DZL_PATH="..." (the library's file, under /lib/). */
+    .section .text.start
+    .globl  _start
+_start:
+    bra.w   _entry
+    .ascii  "ZEXL"
+    .long   0, 0, 0, 0, 0, 0            /* image_size, mem_size, nreloc, reloc_off, stack_size, nimp */
+1:  .ascii  ZL_PATH
+    .space  24 - (. - 1b)               /* the path, 0-padded to 24 bytes (at most 23 characters) */
+_entry:
+    move.l  #main,-(%sp)
+    jsr     _zlstart                    /* never returns */
+2:  bra.s   2b

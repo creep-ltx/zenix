@@ -6,7 +6,7 @@
  * itself (parts as nine-part pictures, smooth text); text on a plain background takes the server's fast path (an
  * opaque background), text on a picture is blended. */
 #include "libz.h"
-#include "zt.h"
+#include "ztint.h"
 #include "../keys.h"
 
 struct zt_theme zt_th;
@@ -177,6 +177,10 @@ static int text_y(int f, int y, int h)
     int cap = (zt_font[f].baseline * 3 + 2) / 4;
     return y + (h + cap) / 2 - zt_font[f].baseline;
 }
+int zt__text_y(int f, int y, int h) { return text_y(f, y, h); }
+int zt__pw(int part, int dflt) { return pw(part, dflt); }
+int zt__ph(int part, int dflt) { return ph(part, dflt); }
+short zt__clip[4];
 
 /* ---- fonts and the theme ---- */
 int zt_font_held(int id)
@@ -223,8 +227,12 @@ static void theme_load(void)
 {
     /* the new theme's fonts are asked for before the old ones are given back: a font both use stays in the server's
      * table (given back first, it would be read from its cache file again: most of a theme switch's time) */
-    static struct dpyfont old[ZF_N];
-    memcpy(old, zt_font, sizeof old);
+    struct dpyfont *old = malloc(sizeof zt_font);   /* (D72: not static: 2 KB less of every Zenith program's data) */
+    if (!old) {
+        dprintf(2, "zenith: theme: %s\n", zwhy("no memory"));
+        return;
+    }
+    memcpy(old, zt_font, sizeof zt_font);
     memset(zt_font, 0, sizeof zt_font);
     KP(4, dpy_caps(&zt_caps));
     zt_rgb = (zt_caps.flags & (DPYCAP_RGB | DPYCAP_SHARED)) == (DPYCAP_RGB | DPYCAP_SHARED);
@@ -257,8 +265,20 @@ static void theme_load(void)
 #endif
     for (int i = 0; i < ZF_N; i++)
         if (!zt_rgb || dpy_fontload(zt_th.font[i].name, zt_th.font[i].size, DPYFN_SMOOTH, &zt_font[i]) < 0)
-            dpy_font(DPYF_UI, &zt_font[i]);
+            zt_font[i] = i == ZF_ITALIC ? zt_font[ZF_UI] : (dpy_font(DPYF_UI, &zt_font[i]), zt_font[i]);
+    /* D72 3: code lines up in every theme - a proportional mono font (a theme's or the user's) gives way to Go Mono */
+    if (zt_rgb && (zt_font[ZF_MONO].flags & DPYFF_PROP)) {
+        struct dpyfont m;
+        if (dpy_fontload("go-mono", zt_th.font[ZF_MONO].size, DPYFN_SMOOTH, &m) >= 0) {
+            struct dpyfont none[ZF_N];
+            memset(none, 0, sizeof none);
+            none[0] = zt_font[ZF_MONO];
+            zt_font[ZF_MONO] = m;
+            fonts_free_old(none);
+        }
+    }
     fonts_free_old(old);
+    free(old);
 #ifdef ZT_PROFILE
     kprof[7] += sys_hrtime() - tf;
 #endif
@@ -393,7 +413,7 @@ static int focusable(const struct zt_w *w)
 {
     return !(w->flags & (ZWF_OFF | ZWF_HIDE)) && (w->kind == ZW_BUTTON || w->kind == ZW_CHECK ||
            w->kind == ZW_RADIO || w->kind == ZW_FIELD || w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_SLIDER ||
-           w->kind == ZW_TABS);
+           w->kind == ZW_TABS || w->kind == ZW_TABLE || w->kind == ZW_SEGMENT || (w->kind == ZW_CANVAS && w->input));
 }
 static int tab_h(void) { return zt_th.control + zt_th.unit; }
 /* a grid's cell: an icon of 32, a line of the small font under it */
@@ -464,6 +484,7 @@ static void measure(struct zt_w *w)
     }
     case ZW_SEP: mw = 0; mh = 2 * t->unit + 1; break;
     case ZW_SPACE: mw = mh = 0; break;
+    default: ztw_measure(w, &mw, &mh); break;     /* D72: the table, segments, inline bar, canvas (ztw.c) */
     }
     w->mw = (short)(mw > w->sw ? mw : w->sw);
     w->mh = (short)(mh > w->sh ? mh : w->sh);
@@ -520,6 +541,7 @@ static unsigned bg_of(const struct zt_w *w)
             return zt_th.col[ZC_GROUP];
     return zt_th.col[ZC_WINDOW];
 }
+unsigned zt__bg(const struct zt_w *w) { return bg_of(w); }
 static void draw_one(struct zt_w *w);
 static void draw_tree(struct zt_w *w)
 {
@@ -548,6 +570,17 @@ static int slider_x(const struct zt_w *w)
 {
     int kw = pw(ZP_KNOB, 16), span = w->w - kw;
     return w->x + (int)((long)span * (w->value - w->min) / (w->max - w->min));
+}
+/* a field's text as shown: a secret one's as stars, one a byte (D72) */
+static const char *shown_text(const struct zt_w *w)
+{
+    static char stars[256];
+    if (!(w->xflags & ZWX_SECRET))
+        return w->buf;
+    int n = w->len < 255 ? w->len : 255;
+    memset(stars, '*', (unsigned)n);
+    stars[n] = 0;
+    return stars;
 }
 static void draw_one(struct zt_w *w)
 {
@@ -601,13 +634,14 @@ static void draw_one(struct zt_w *w)
     case ZW_FIELD: {
         zt_part(id, off ? ZP_FIELD_D : foc ? ZP_FIELD_F : ZP_FIELD, x, y, W, H);
         int pad = 2 * t->unit, room = W - 2 * pad, cx;
+        const char *b = shown_text(w);
         if (w->top > w->cur) w->top = w->cur;
-        while ((cx = zt_textw(ZF_UI, w->buf + w->top, w->cur - w->top)) > room && w->top < w->cur) {
-            do w->top++; while (w->top < w->cur && ((unsigned char)w->buf[w->top] & 0xC0) == 0x80);
+        while ((cx = zt_textw(ZF_UI, b + w->top, w->cur - w->top)) > room && w->top < w->cur) {
+            do w->top++; while (w->top < w->cur && ((unsigned char)b[w->top] & 0xC0) == 0x80);
         }
         dpy_clip(id, x + pad, y, room + 1, H);
         zt_text(id, ZF_UI, x + pad, text_y(ZF_UI, y, H), off ? t->col[ZC_DIM] : t->col[ZC_FIELD_TEXT], -1,
-                w->buf + w->top, w->len - w->top);
+                b + w->top, w->len - w->top);
         if (foc)
             zt_fill(id, x + pad + cx, y + (H - zt_font[ZF_UI].height) / 2, (t->q + 1) / 2, zt_font[ZF_UI].height,
                     t->col[ZC_ACCENT]);
@@ -621,6 +655,8 @@ static void draw_one(struct zt_w *w)
         dpy_clip(id, x + 1, y + 1, W - 2, H - 2);
         for (int i = 0; i <= rows && w->top + i < w->count; i++) {
             int k = w->top + i, ry = y + 1 + i * t->row, sel = k == w->value, hov = w->hot && w->down == 2 + i;
+            if (!zt__seen(ry, t->row))
+                continue;               /* (D72 6: outside the part being drawn: not sent at all) */
             const char *s = w->item ? w->item(w, k) : 0;
             if (sel || hov)
                 zt_part(id, sel ? ZP_ROWSEL : ZP_ROWHOV, ix, ry, right - ix - t->unit / 2, t->row);
@@ -651,6 +687,8 @@ static void draw_one(struct zt_w *w)
         for (int i = 0; i < rows * cols && w->top * cols + i < w->count; i++) {
             int k = w->top * cols + i, cx = x0 + i % cols * cw, cy = y + 1 + i / cols * ch;
             int sel = k == w->value, hov = w->hot && w->down == 2 + i;
+            if (!zt__seen(cy, ch))
+                continue;
             if (sel || hov)
                 zt_part(id, sel ? ZP_ROWSEL : ZP_ROWHOV, cx + t->unit, cy + t->unit, cw - 2 * t->unit, ch - 2 * t->unit);
             zt_icon_draw(id, zt_icon(w->icon ? w->icon(w, k) : 0, 32), 32, cx + (cw - ip) / 2, cy + 2 * t->unit);
@@ -714,10 +752,15 @@ static void draw_one(struct zt_w *w)
     case ZW_SEP:
         zt_fill(id, x, y + H / 2, W, 1, t->col[ZC_BORDER]);
         break;
+    default:
+        ztw_draw(w, foc, bg);
+        break;
     }
 }
 /* D70 29: how far any part draws outside its control (a focus ring, a field's glow): a widget's damage includes it */
-static int outset(void)
+int zt__outset(void);
+static int outset(void) { return zt__outset(); }
+int zt__outset(void)
 {
     int o = 0;
     for (int i = 0; i < ZP_N; i++)
@@ -805,8 +848,10 @@ static void draw_part(struct zt_w *w, int o)
 static void rect_draw(int x, int y, int w, int h)
 {
     dr0[0] = (short)x, dr0[1] = (short)y, dr0[2] = (short)(x + w), dr0[3] = (short)(y + h);
+    memcpy(zt__clip, dr0, sizeof dr0);  /* (D72 6: rows outside it are skipped) */
     zt_fill(dz->id, x, y, w, h, zt_th.col[ZC_WINDOW]);
     draw_part(dz->root, outset());
+    zt__clip[2] = 0;
 }
 void zt_damage(struct zt_win *z, int x, int y, int w, int h)
 {
@@ -836,8 +881,33 @@ void zt_draw_part(struct zt_w *w, int x, int y, int ww, int hh)
         return;
     }
     dpy_clip_base(w->win->id, x, y, ww, hh);
+    zt__clip[0] = (short)x, zt__clip[1] = (short)y, zt__clip[2] = (short)(x + ww), zt__clip[3] = (short)(y + hh);
     draw_tree(w);
+    zt__clip[2] = 0;
     dpy_clip_base(w->win->id, 0, 0, 0, 0);
+}
+/* D72 6 (ztint.h): a view of rows moved by fewer rows than it shows: the rows that stay copied on the screen (the
+ * server's copy, one order), the rows that came in drawn, and the hovered row drawn again where it is now */
+int zt__scroll(struct zt_w *w, int x, int ww, int y0, int rh, int rows, int oldtop)
+{
+    int d = w->top - oldtop, n = d < 0 ? -d : d;
+    if (!w->win || w->win->gone || w->win->dirty || !shown(w) || !n || n >= rows || ww <= 0 || rows < 2)
+        return 0;
+    int id = w->win->id, keep = (rows - n) * rh;
+    if (d > 0) {
+        dpy_copy(id, x, y0 + n * rh, ww, keep, x, y0);
+        zt_draw_part(w, x, y0 + keep, ww, w->y + w->h - 1 - (y0 + keep));
+    } else {
+        dpy_copy(id, x, y0, ww, keep, x, y0 + n * rh);
+        zt_draw_part(w, x, y0, ww, n * rh);
+    }
+    if (w->hot && w->down >= 2) {       /* the hover went with the copy: its old place and its row now */
+        int hr = w->down - 2 - d;
+        if (hr >= 0 && hr < rows)
+            zt_draw_part(w, x, y0 + hr * rh, ww, rh);
+        zt_draw_part(w, x, y0 + (w->down - 2) * rh, ww, rh);
+    }
+    return 1;
 }
 /* a list's row or a grid's cell (subpart 2 + i) drawn again; 0/1 (none, the scroll bar's thumb): the widget whole */
 static void draw_sub(struct zt_w *w, int sub)
@@ -848,15 +918,23 @@ static void draw_sub(struct zt_w *w, int sub)
     } else if (sub >= 2 && w->kind == ZW_GRID) {
         int cols = grid_cols(w), i = sub - 2, x0 = w->x + 1 + (w->w - 2 - cols * cell_w()) / 2;
         zt_draw_part(w, x0 + i % cols * cell_w(), w->y + 1 + i / cols * cell_h(), cell_w(), cell_h());
-    } else
+    } else if (w->kind >= ZW_TABLE)
+        ztw_drawsub(w, sub);
+    else
         zt_draw(w);
 }
 /* a list's or a grid's choice moved from old to its value: the two rows, or the whole widget when it scrolled */
 static void draw_choice(struct zt_w *w, int old, int oldtop)
 {
-    if (w->top != oldtop) {
-        zt_draw(w);
-        return;
+    if (w->top != oldtop) {             /* D72 6: a list's rows that stay are copied, the rest drawn */
+        int bx, ty, th, bar = w->kind == ZW_LIST && list_bar(w, &bx, &ty, &th);
+        if (w->kind != ZW_LIST || !zt__scroll(w, w->x + 1, (bar ? bx : w->x + w->w - 1) - w->x - 1, w->y + 1,
+                                              zt_th.row, (w->h - 2) / zt_th.row, oldtop)) {
+            zt_draw(w);
+            return;
+        }
+        if (bar)
+            zt_draw_part(w, bx, w->y + 1, zt_th.scrollbar, w->h - 2);
     }
     if (w->kind == ZW_GRID) {
         int cols = grid_cols(w);
@@ -1032,7 +1110,8 @@ static struct zt_w *hit(struct zt_w *w, int x, int y)
         }
         return 0;
     }
-    return w->kind == ZW_LABEL || w->kind == ZW_HEAD || w->kind == ZW_SEP || w->kind == ZW_SPACE ? 0 : w;
+    return w->kind == ZW_LABEL || w->kind == ZW_HEAD || w->kind == ZW_SEP || w->kind == ZW_SPACE ||
+           (w->kind == ZW_CANVAS && !w->input) ? 0 : w;
 }
 static struct zt_win *win_of(int id)
 {
@@ -1056,6 +1135,8 @@ static int subpart(struct zt_w *w, int x, int y)
         int i = (y - w->y - 1) / cell_h() * cols + c;
         return x >= x0 && c < cols && i < grid_rows(w) * cols && w->top * cols + i < w->count ? 2 + i : 0;
     }
+    if (w->kind >= ZW_TABLE)
+        return ztw_sub(w, x, y);
     if (w->kind == ZW_TABS && y < w->y + tab_h()) {
         int tx = w->x, n = 0;
         for (struct zt_w *k = w->child; k; k = k->next, n++) {
@@ -1074,12 +1155,13 @@ static void set_hot(struct zt_win *z, struct zt_w *w, int x, int y)
         return;
     struct zt_w *o = z->hot;
     z->hot = w;
-    int rows = w && (w->kind == ZW_LIST || w->kind == ZW_GRID); /* (D70 29: a row's hover is that row drawn again) */
+    int rows = w && (w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_TABLE || w->kind == ZW_SEGMENT ||
+                     w->kind == ZW_INFOBAR);     /* (D70 29: a row's hover is that row drawn again) */
     if (o && o != w) {
         int od = o->down;
         o->hot = 0;
         if (!z->press) o->down = 0;
-        if (o->kind == ZW_LIST || o->kind == ZW_GRID)
+        if (o->kind == ZW_LIST || o->kind == ZW_GRID || o->kind >= ZW_TABLE)
             draw_sub(o, od);
         else
             zt_draw(o);
@@ -1189,10 +1271,11 @@ static void list_thumb_to(struct zt_w *w, int y)
 static int field_at(struct zt_w *w, int x)
 {
     int px = w->x + 2 * zt_th.unit, i = w->top;
+    const char *b = shown_text(w);
     while (i < w->len) {
         int j = i + 1;
-        while (j < w->len && ((unsigned char)w->buf[j] & 0xC0) == 0x80) j++;
-        int cw = zt_textw(ZF_UI, w->buf + i, j - i);
+        while (j < w->len && ((unsigned char)b[j] & 0xC0) == 0x80) j++;
+        int cw = zt_textw(ZF_UI, b + i, j - i);
         if (px + cw / 2 > x) break;
         px += cw;
         i = j;
@@ -1271,6 +1354,9 @@ static void press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         z->press = 0;
         break;
     }
+    default:
+        ztw_press(z, w, x, y, dbl);
+        break;
     }
 }
 static void release(struct zt_win *z, int x, int y)
@@ -1279,6 +1365,19 @@ static void release(struct zt_win *z, int x, int y)
     z->press = 0;
     if (!w)
         return;
+    if (w->kind >= ZW_TABLE) {          /* D72 (ztw.c) */
+        struct dpyev e;
+        memset(&e, 0, sizeof e);
+        e.type = EV_BUTTON;
+        e.code = 0x81;
+        e.win = z->id;
+        e.x = (short)x;
+        e.y = (short)y;
+        ztw_release(z, w, &e);
+        if (!z->gone)
+            set_hot(z, hit(z->root, x, y), x, y);
+        return;
+    }
     int was = w->down;
     w->down = 0;
     struct zt_w *under = hit(z->root, x, y);
@@ -1346,6 +1445,8 @@ static void key(struct zt_win *z, const struct dpyev *e)
         focus_next(z, sh);
         return;
     }
+    if (f && !(f->flags & ZWF_OFF) && f->kind >= ZW_TABLE && ztw_key(z, f, k, e))
+        return;
     if (f && !(f->flags & ZWF_OFF)) {
         switch (f->kind) {
         case ZW_FIELD:
@@ -1425,6 +1526,7 @@ static void relayout(struct zt_win *z)
     layout(z);
     damage(z, 0, 0, z->w, z->h);
 }
+void zt__relayout(struct zt_win *z) { relayout(z); }
 void zt_redraw_all(void)
 {
     for (struct zt_win *z = wins; z; z = z->next)
@@ -1575,7 +1677,9 @@ static void event(struct dpyev *e)
             set_hot(z, 0, 0, 0);
         break;
     case EV_MOTION:
-        if (z->press && z->press->down) {
+        if (z->press && z->press->kind >= ZW_TABLE)
+            ztw_motion(z, z->press, e);
+        else if (z->press && z->press->down) {
             struct zt_w *p = z->press;
             if (p->kind == ZW_SLIDER)
                 slider_to(p, e->x);
@@ -1594,8 +1698,12 @@ static void event(struct dpyev *e)
     case EV_BUTTON:
         if ((e->code & 0x7F) != 1)
             break;
-        if (!(e->code & 0x80))
-            press(z, hit(z->root, e->x, e->y), e->x, e->y, e->arg == 2);
+        if (!(e->code & 0x80)) {
+            struct zt_w *h = hit(z->root, e->x, e->y);
+            press(z, h, e->x, e->y, e->arg == 2);
+            if (h && h->kind == ZW_CANVAS && h->input && z->press == h && !(h->flags & ZWF_OFF))
+                h->input(h, e);         /* (D72: a canvas gets its press; motion and the release follow) */
+        }
         else
             release(z, e->x, e->y);
         break;
@@ -1633,6 +1741,9 @@ int zt_step(int ticks)
             zt_lost_hook();
     }
     reap();
+    for (struct zt_win *z = wins; z; z = z->next)
+        if (!z->gone)
+            ztw_tick(z->root);          /* (D72: inline bars whose time is up) */
     for (struct zt_win *z = wins; z; z = z->next)
         if (z->dirty)
             KP(2, win_draw(z));

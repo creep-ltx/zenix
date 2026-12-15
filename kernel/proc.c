@@ -444,9 +444,80 @@ static const char *zex2_bad(const struct zex2 *h, u32 fsize)
         return "too many relocations";
     if (h->mem_size < h->data_size || h->mem_size > ZEXE_MEM_MAX)
         return "memory size impossible";
-    if (h->stack_size && (h->stack_size < ZEXE_STACK_MIN || h->stack_size > ZEXE_STACK_MAX))
-        return "stack size impossible";
+    if (h->magic == ZEX2_MAGIC && h->stack_size && (h->stack_size < ZEXE_STACK_MIN || h->stack_size > ZEXE_STACK_MAX))
+        return "stack size impossible";     /* (a library's +32 is its export table: D72) */
     return 0;
+}
+
+/* ---- ZEXL and ZLB1: a program taking its library from a shared one (D72, docs/d72-zenith-kit.md 2.4) ---- */
+struct libld { struct exec_src x; struct zlb1 h; char path[24]; };     /* (kmalloc'd: not on proc_load's stack) */
+static const char *zexl_bad(const struct zexl *h, u32 fsize)
+{
+    struct zexe z = *(const struct zexe *)h;
+    z.magic = ZEXE_MAGIC;
+    const char *bad = zexe_bad(&z, fsize);
+    if (bad)
+        return bad;
+    u32 at = h->reloc_off + h->nreloc * 4;              /* inside the file (zexe_bad): no wrap */
+    if (h->nimp > (fsize - at) / 8 || h->nimp > h->image_size / 4)   /* (each a distinct long word: the kernel heap's
+                                                                   * table is never more than the image) */
+        return "imports outside the file";
+    if (h->lib[0] != '/' || h->lib[23])
+        return "no library path";     /* (any path: the library runs in the program's own process, as its code) */
+    return 0;
+}
+/* the library opened as a program is (the caller's execute permission), its header read and checked */
+static __attribute__((noinline)) int lib_open(const struct zexl *ph, const struct proc *parent, struct libld *L,
+                                              const char *path)
+{
+    memcpy(L->path, ph->lib, sizeof L->path);
+    long r = fs_exec_open(L->path, parent, &L->x);
+    const char *bad = "cannot be opened";
+    if (r >= 0) {
+        bad = "not a library (no ZLB1 header)";
+        r = -ENOEXEC;
+        if (L->x.st.size >= sizeof L->h && !fs_exec_read(&L->x, 0, &L->h, sizeof L->h) && L->h.magic == ZLB1_MAGIC)
+            bad = zex2_bad((const struct zex2 *)&L->h, L->x.st.size);
+        if (!bad && ((L->h.exp_off & 3) || L->h.exp_off < sizeof L->h || L->h.exp_off > L->h.text_size ||
+                     L->h.nexp > (L->h.text_size - L->h.exp_off) / 4))
+            bad = "export table outside its code";
+        if (!bad)
+            return 0;
+        fs_exec_close(&L->x);
+    }
+    kprintf("exec: %s refused: library %s: %s\n", path, L->path, bad);
+    return (int)r;
+}
+/* the program's imports bound: each one checked (a whole even word of the image; a slot the library has) before it
+ * is applied; where it points is the program's own business (written only into its own image) */
+static int lib_bind(const struct exec_src *x, u8 *base, const struct zexl *h, const struct zlb1 *lh, u32 code,
+                    u32 ldata, const char *path)
+{
+    u32 n = h->nimp, *t = kmalloc(n ? n * 8 : 4), ts = lh->text_size;
+    const u32 *ex = (const u32 *)(code + lh->exp_off);
+    int r = -ENOMEM;
+    if (!t)
+        return r;
+    r = -EIO;
+    if (n && fs_exec_read(x, h->reloc_off + h->nreloc * 4, t, n * 8))
+        goto out;
+    r = -ENOEXEC;
+    for (u32 i = 0; i < n; i++) {       /* (a refused one fails the spawn: the block, written only inside, is freed) */
+        u32 at = t[2 * i], s = t[2 * i + 1] >> 16;
+        if (s >= lh->nexp) {
+            kprintf("exec: %s refused: library %s too old (it has %u exports, the program needs %u)\n", path,
+                    h->lib, lh->nexp, s + 1);
+            goto out;
+        }
+        u32 e = ex[s];                  /* (where it points is the program's own business: written only into its image) */
+        if (at > h->image_size - 4 || (at & 1))
+            goto out;
+        *(u32 *)(base + at) = (e < ts ? code + e : ldata + e - ts) + (u32)(s32)(short)t[2 * i + 1];
+    }
+    r = 0;
+out:
+    kfree(t);
+    return r;
 }
 
 /* Every relocation (link addresses: the first nrel_code point into the shared part, the rest into the data part) must
@@ -518,13 +589,16 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
 {
     const struct zexe *h = &hu->v1;
     int v2 = h->magic == ZEX2_MAGIC && fill == fill_fs;    /* the programs built into the kernel stay ZEXE */
-    const char *bad = v2 ? zex2_bad(&hu->v2, fsize) : zexe_bad(h, fsize);
+    int zl = h->magic == ZEXL_MAGIC && fill == fill_fs;    /* D72: its library from a shared one */
+    const char *bad = v2 ? zex2_bad(&hu->v2, fsize) : zl ? zexl_bad(&hu->l, fsize) : zexe_bad(h, fsize);
     if (bad) {
         kprintf("exec: %s refused: %s\n", path, bad);
         return -ENOEXEC;
     }
     u32 img = v2 ? hu->v2.data_size : h->image_size, memsz = v2 ? hu->v2.mem_size : h->mem_size;
-    struct exec_src *x = v2 ? (struct exec_src *)fillctx : 0;
+    struct exec_src *x = v2 || zl ? (struct exec_src *)fillctx : 0;
+    struct libld *L = 0;
+    u32 lmem = 0;                       /* D72: the library's data part, after the program's image and bss */
     struct dbg *dd = 0;
     if (parent && (parent->dbgf & DBGF_NEXT)) {     /* D54 section 11: started under its debugger - the parent's bit,
                                                      * never current's (a service's server); any attempt takes it */
@@ -535,8 +609,19 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
             return -EAGAIN;
         suid = -1;                      /* set-user-id not honoured */
     }
-    /* a segment of this file already in memory: the reference is taken now, before anything below can block */
-    struct seg *seg = v2 && !dd ? seg_find(x, hu->v2.text_size, path) : 0;
+    if (zl) {
+        int r = suid >= 0 ? -EPERM : (L = kmalloc(sizeof *L)) ? lib_open(&hu->l, parent, L, path) : -ENOMEM;
+        if (r) {
+            if (suid >= 0)
+                kprintf("exec: %s refused: a set-user-id program may not take a library\n", path);
+            kfree(L);
+            return r;
+        }
+        lmem = (L->h.mem_size + 15) & ~15u;
+    }
+    /* a segment of this file (D72: of the library) already in memory: the reference is taken now, before anything
+     * below can block */
+    struct seg *seg = dd ? 0 : v2 ? seg_find(x, hu->v2.text_size, path) : zl ? seg_find(&L->x, L->h.text_size, L->path) : 0;
     u32 code = 0;
 
     u32 strsz = 0;
@@ -550,19 +635,29 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     int pid = next_pid++;
     u32 stk = v2 ? hu->v2.stack_size : h->stack_size;
     u32 stack = stk ? stk : USTACK_DEFAULT;
-    u32 span = ((memsz + 15) & ~15u) + ((stack + 15) & ~15u) + argsz;
+    u32 pmem = (memsz + 15) & ~15u;
+    u32 span = pmem + lmem + ((stack + 15) & ~15u) + argsz;
     u8 *base = mem_alloc(span, MEM_USER, (u32)pid);    /* D41: whole pages while protection is on (D60: services too) */
     u32 *ks = mem_alloc(KSTACK, 0, (u32)pid);
     u32 envlen = parent ? parent->envlen : 0;
     char *env = envlen ? mem_alloc(envlen, 0, (u32)pid) : 0;      /* the parent cannot change it while it spawns */
-    if (!base || !ks || (envlen && !env)) {
-        mem_free_owner((u32)pid);
-        seg_put(seg);
-        return -ENOMEM;
+    int fr = -ENOMEM;
+    if (base && ks && (!envlen || env)) {
+        /* Reading the image can block (messages to the filesystem server), and another process may spawn meanwhile:
+         * so the process slot is chosen only afterwards, and nothing below blocks. */
+        fr = v2 ? fill_v2(x, base, &hu->v2, (u32)pid, path, &seg, &code, dd != 0) : fill(fillctx, base, h);
+        if (!fr)
+            memset(base + img, 0, span - img);
+        if (!fr && zl && !(fr = fill_v2(&L->x, base + pmem, (const struct zex2 *)&L->h, (u32)pid, L->path, &seg, &code,
+                                        dd != 0)))
+            fr = lib_bind(x, base, &hu->l, &L->h, code, (u32)base + pmem, path);
     }
-    /* Reading the image can block (messages to the filesystem server), and another process may spawn meanwhile: so the
-     * process slot is chosen only afterwards, and nothing below blocks. */
-    int fr = v2 ? fill_v2(x, base, &hu->v2, (u32)pid, path, &seg, &code, dd != 0) : fill(fillctx, base, h);
+    u32 lts = 0;
+    if (zl) {
+        lts = L->h.text_size;
+        fs_exec_close(&L->x);
+        kfree(L);
+    }
     if (fr) {
         if (fr == -ENOEXEC)
             kprintf("exec: %s refused: a relocation points outside the program\n", path);
@@ -570,8 +665,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         seg_put(seg);
         return fr;
     }
-    memset(base + img, 0, span - img);
-    u32 ustk = (u32)base + ((memsz + 15) & ~15u);               /* the user stack starts above image and bss */
+    u32 ustk = (u32)base + pmem + lmem;                         /* the user stack starts above image and bss */
     guard_set(ustk);
     guard_set((u32)ks);
     if (dd)
@@ -613,8 +707,8 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     *--kt = (u32)user_first_entry;
     for (int i = 0; i < 11; i++)
         *--kt = 0;
-    if (v2)
-        kt[9] = (u32)base;
+    u32 a5 = v2 ? (u32)base : zl ? (u32)base + pmem : 0;      /* D72: the library's data part */
+    kt[9] = a5;
 
     u8 slot = p->slot;
     memset(p, 0, sizeof *p);
@@ -625,8 +719,8 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     p->entry = v2 ? code : (u32)base;
     p->seg = seg;
     p->code = code;
-    p->csize = v2 ? hu->v2.text_size : 0;
-    p->a5 = v2 ? (u32)base : 0;
+    p->csize = v2 ? hu->v2.text_size : lts;
+    p->a5 = a5;
     p->pid = pid;
     p->ppid = parent ? parent->pid : 0;
     p->base = (u32)base;

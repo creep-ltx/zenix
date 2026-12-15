@@ -182,14 +182,16 @@ static long own_code(struct proc *p)
     return 0;
 }
 
-/* section 9: a breakpoint's place - even, inside the image (a ZEXE block below its stack, a ZEX2 program's code) */
+/* section 9: a breakpoint's place - even, inside the image (a ZEXE block below its stack, a ZEX2 program's code; D72:
+ * a ZEXL program's block or its library's code) */
 static int in_image(const struct proc *p, u32 a)
 {
     if (a & 1)
         return 0;
-    if (p->csize)
-        return a >= p->code && a + 2 <= p->code + p->csize;
-    return a >= p->base && a + 2 <= p->ustk;
+    if (p->csize && a >= p->code && a + 2 <= p->code + p->csize)
+        return 1;
+    /* a ZEXE block (a5 0) or a ZEXL program's own image (D72: a5 its library's data, above the image) */
+    return p->a5 != p->base && a >= p->base && a + 2 <= p->ustk;
 }
 
 static long resume(struct proc *p, struct dbg *d, int step, u32 sig)
@@ -566,7 +568,7 @@ static long mod_sys(u32 op, u32 pid, u32 arg)
                 return -EINVAL;
             if (d->nbp == NBP)
                 return -ENOSPC;
-            if ((n = own_code(p)))
+            if (p->csize && arg - p->code < p->csize && (n = own_code(p)))   /* (D72: a ZEXL's own image is its own) */
                 return n;
             d->bpat[i] = arg;
             d->bpw[i] = *(u16 *)arg;

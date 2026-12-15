@@ -362,7 +362,23 @@ struct zex2 {
     u32 text_size, data_size, mem_size, nrel_code, nrel_data, reloc_off, stack_size, reserved;
 };
 #define ZEX2_MAGIC 0x5a455832u
-union zhdr { struct zexe v1; struct zex2 v2; };
+/* DESIGN D72 (docs/d72-zenith-kit.md 2.3): a shared library (ZLB1: ZEX2's layout, never run; exp_off/nexp: the export
+ * table in its shared part, link addresses in slot order) and a program importing from one (ZEXL: ZEXE's image and
+ * relocations, then nimp pairs (place, slot << 16 | addend), the library's path under /lib/). a5 = the library's data */
+struct zlb1 {
+    u16 illegal, zero;
+    u32 magic;                  /* 'ZLB1' */
+    u32 text_size, data_size, mem_size, nrel_code, nrel_data, reloc_off, exp_off, nexp;   /* ZEX2's 40 bytes */
+};
+#define ZLB1_MAGIC 0x5a4c4231u
+struct zexl {
+    u16 bra, bra_disp;
+    u32 magic;                  /* 'ZEXL' */
+    u32 image_size, mem_size, nreloc, reloc_off, stack_size, nimp;
+    char lib[24];
+};
+#define ZEXL_MAGIC 0x5a45584cu
+union zhdr { struct zexe v1; struct zex2 v2; struct zexl l; };
 #define ZEXE_MEM_MAX   (16u << 20)     /* the loader refuses a program asking for more (image + bss) */
 #define ZEXE_FILE_MAX  (16u << 20)     /* ... or a program file larger than this (-EFBIG; was 256 KB until 2026-11-13) */
 #define ZEXE_STACK_MIN 4096u            /* a stack size in the header, if not 0, lies in this range */
@@ -407,6 +423,7 @@ struct uproc {                  /* returned by SYS_procinfo */
     u32 pri;                    /* the effective level now, 0 (highest) .. 31; PRI_IDLE for pid 0 */
     u32 shared;                 /* D13: bytes of shared code it runs (one copy for all its users; not in mem) */
     u32 pgid;                   /* D16: its process group (rule 8: at the end) */
+    u32 cpu;                    /* D72: 100 Hz ticks it was running at (sampled; slot 0, idle: the idle count) */
 };
 #define UPROC_FIRST 32          /* its first size (pid .. name): what a caller passing size 0 gets (D15 step 0) */
 /* the first sizes of the other structs written into a program's memory (frozen, audit3 B3: never sizeof, which
@@ -581,7 +598,9 @@ struct proc {                   /* start.S relies on the first three: */
     struct seg *seg;            /* D13: the shared code segment it runs (0: none, or a private copy) */
     u32 code, csize;            /* D13, a ZEX2 program: where its code is (the segment's or its own private copy); user
                                  * pointers into it may be read by system calls, never written (user_ok_rd) */
-    u32 a5;                     /* D13: the a5 its code needs (the start of its data part; 0 for a ZEXE program) */
+    u32 a5;                     /* D13: the a5 its code needs (the start of its data part; 0 for a ZEXE program; D72: a
+                                 * ZEXL program's, its library's data part) */
+    u32 cpu;                    /* D72: ticks it was the running process at (the 100 Hz tick's sample) */
     /* D16 (event.c, signal.c) */
     u32 ev_pending, ev_wait;    /* event bits (EV_*) that arrived / it waits for (0 when not in an event wait) */
     u32 sig_pend, sig_block;    /* signals (bit n: signal n) pending, blocked */
@@ -799,7 +818,7 @@ long vfs_opens(const char *pname, int port, u32 *out, u32 max);
 u32 vfs_mount_gen(int m);                       /* D13: changes on every mount and server restart (0: not mounted) */
 void vfs_server_started(const char *pname);     /* D13: a filesystem server (re)started on that port (svc.c) */
 /* seg.c: shared code segments (DESIGN D13, docs/d13-shared-code.md sections 6-7) */
-#define NSEG 8
+#define NSEG 12                 /* (D72: the kit's library takes one too) */
 struct seg {
     u32 code, size;             /* the shared part in memory; code 0: the slot is free */
     u32 sum;                    /* its add-and-rotate checksum, taken after loading */

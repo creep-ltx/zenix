@@ -949,3 +949,27 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   keys and settings files `~/.config/zenith-calc|zenith-monitor|zenith-shot|zenith-software|zenith-mdview|zenith-help/`
   (`keys`, `settings`), and the session's default screenshot keys (`<A-Help> run zenith-shot -s`, `<S-A-Help> run
   zenith-shot -r`, ordinary lines of the desktop keys format, added only when no line runs zenith-shot).
+- **D72 (the kit as a shared library, branch d72-kit, 2026-12-15; docs/d72-zenith-kit.md 2.3-2.5):** the program
+  file `ZEXL` (magic 0x5A45584C: ZEXE's first seven words - its image and relocations - then `+28 nimp` and `+32
+  lib[24]`, an absolute path 0-terminated within the field; after the relocations `nimp` pairs of big-endian u32
+  (place, slot << 16 | addend & 0xFFFF), the place a whole even word of the image, the addend signed 16-bit, at most
+  one a long word of the image) and the library file `ZLB1` (+0 0x4AFC, 0; magic 0x5A4C4231; ZEX2's layout, rules and
+  header words +8..+28; `+32 exp_off`, `+36 nexp`: the export table in the shared part, `nexp` big-endian u32 link
+  addresses - below `text_size` code or constants, from it the data part - slot i for ever). The start contract of a
+  ZEXL program: its image's start is the entry (crt0-zl.S), the stack as for ZEXE, `a5` = the library's data part (its
+  table), the program's own code never changes `a5`; a set-user-id ZEXL program is refused (-EPERM); a slot past the
+  library's `nexp` refuses the spawn ("library too old"). `struct uproc` grows by `cpu` at its end (36 bytes: the
+  100 Hz ticks the process was the running one at; slot 0, idle, the idle count). **Not frozen yet, frozen when the
+  developer kit ships** (decisions.md 2026-12-14; until then every user of the library is in the package zenith and
+  is built with it): `/lib/libzt.1`'s export list (display/zt/libzt.exports: slots append-only even now, as a build
+  aid), the exported data's layouts and the structs a program reaches into (`zt_w`, `zt_win`, `zt_theme`, `zt_prefs`,
+  `zt_dmg`, the display's `dpyfont`, `dpycaps`, `dpyev`); a break then takes `/lib/libzt.2`.
+  The display protocol grows (displayd-zenith; docs/d72-zenith-kit.md 5): the window kind `WK_OVERLAY` 5 (no frame or
+  shadow, in front of the bars, not the manager's: no `EV_WM_NEW` or `EV_WM_CLICK`, shown where asked with x on the
+  8-pixel step, focused when it opens, one a client: -EBUSY; an older server -EINVAL); `DPY_CLIP`'s `CLIP_SET` up to
+  `DPY_CLIPBIG` (1 MB; an older server -E2BIG past `DPY_CLIPMAX`, which keeps its meaning) and the type `CLIP_FILE`
+  "file" (an absolute path, UTF-8, one line); `DPY_REMOTE`'s `RM_INFO`, `RM_PIXELS` and `RM_WINS` answered to the
+  session's user (`DPY_SESSION`'s uid, never 0's greeter) as to root, every other op root's (-EPERM). TrueType:
+  `ttf2font -s` (slanted 12 degrees, advances kept) and the server's rule that `NAME-italic` without its own .ttf is
+  NAME's slanted (`/var/cache/fonts/NAME-italic/SIZE.aa`); the theme file's `font-italic NAME SIZE` (an older kit
+  ignores the line).

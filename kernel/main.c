@@ -168,6 +168,8 @@ void exc_c(u32 *rb)
         kprintf("\n[kernel] pid %d (%s) killed: vector %u pc=%p addr=%p", current->pid, current->name, vec, pc, faddr);
         if (current->csize && pc - current->code < current->csize)
             kprintf(" (code+%x)", pc - current->code);     /* D13: where in the program, wherever its code is */
+        else if (current->a5 && current->a5 != current->base && pc - current->base < current->span)
+            kprintf(" (image+%x)", pc - current->base);    /* D72: a ZEXL program's own code (code+: its library) */
         kprintf("\n");
         if (bad != STK_KERNEL)
             dbg_crash(current, rb);     /* D54 section 17: the registers and the frame chain */
@@ -284,6 +286,7 @@ void irq2_c(u32 *rb)
         par_acks++;                     /* the parallel port's ACK (D39): only counted; the plipbox driver reads it */
     if (icr & 1) {
         ticks++;
+        current->cpu++;                 /* D72: whoever runs at the tick (pid 0: the idle count) */
         wclock_tick(&wclock);
         kbd_tick();
         audio_tick();

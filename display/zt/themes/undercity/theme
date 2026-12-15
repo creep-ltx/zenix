@@ -51,9 +51,10 @@ gadget-y 5
 font-ui go 14
 font-bold go-medium 14
 font-title go-medium 14
-font-mono go 14
+font-mono go-mono 14
 font-small go 12
 font-head go-medium 20
+font-italic go-italic 14
 
 # the terminal (zenith-term, docs/d70-zenith.md 27): its 16 colours (0 its background, 7 its text), the cursor,
 # a selection, its font ("topaz 8": the Amiga's own 8 x 8, crisp, its rows touching)

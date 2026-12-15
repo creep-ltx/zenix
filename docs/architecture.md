@@ -595,6 +595,19 @@ writable section in the shared part. `tools/mkzexe-test.sh` (host) checks this. 
 does not know ZEX2 refuses such a file as "not a Zenix program" instead of starting it wrongly. The programs built
 into the kernel (diskd, fsd, boot; zfsd in the kernel for a ZenixFS root, kernel-zfs) and `/sbin/zfsd` stay ZEXE; a ZEX2 file is loaded only from a filesystem.
 
+**ZEXL and ZLB1: a program and its shared library** (DESIGN D72, docs/d72-zenith-kit.md 2). A library (`ZLB1`, made
+by `tools/mkzexe.py --exports LIST`) is a ZEX2 file that is never run: its shared part carries an export table (+32
+`exp_off`, +36 `nexp`: link addresses in slot order, slot numbers from `tools/mklib.py`'s list). A program bound to it
+(`ZEXL`) is a ZEXE whose objects are built with `-ffixed-a5`, with `+28 nimp` imports (place, slot << 16 | addend)
+after its relocations and the library's path at +32. `proc_load` opens the library as a program file (the caller's
+rights; a set-user-id ZEXL is refused), finds or loads its segment and fills its data part through `fill_v2` into the
+same block above the program's image and bss, binds each import (`lib_bind`: the place a whole even word of the
+image, the slot below `nexp`, else "library too old"), and starts the program at its image with `a5` = the library's
+data part; the process's segment, `code` and `csize` are the library's (so `ps`'s SHR, `free`'s sharing, the
+checksum, `ETXTBSY`, the MMU's read-only pages and the debugger's private copy apply to it unchanged). A crash in the
+program's own code says `(image+N)`, in the library's `(code+N)`. The Zenith programs are ZEXL against
+`/lib/libzt.1` (the kit, libdisplay and the libz functions they use).
+
 **Loading a ZEX2 program** (`proc_load`, `fill_v2` in `kernel/proc.c`; the segments in `kernel/seg.c`). The header is
 checked as a ZEXE one is (`zex2_bad`: the shared part 16-aligned, holding the header and inside the file; the data
 image and the two lists inside the file and in that order, without overlap and with no count that can wrap; memory at
@@ -831,7 +844,8 @@ pattern (section 6).
   the caller's group, -g: group g, sig 0 only asks): 0 if at least one process got the signal, -EPERM if none was
   allowed, -ESRCH for nobody, -EINVAL for pid -1; the old form `SYS_kill(pid, 0, 0)` ends a process with status 130
   as before. `SYS_jobctl` (stop, continue) sends SIGSTOP and SIGCONT. `uproc` ends with the `pgid` (libz's
-  `getpgid`).
+  `getpgid`), then (D72) `cpu`: the 100 Hz ticks at which the process was the running one (the tick adds one to
+  `current`; slot 0, idle, counts the idle ticks), a sampled count as Unix's, for the system monitor's percentages.
 - **Interrupts only queue** (audit B4). The keyboard and serial interrupts put raw codes and bytes into rings and
   set `kwork_pending`; everything else input causes (keymap, line discipline, echo, Ctrl-C/Ctrl-Z, console
   switches, scrollback) is done by `kwork()` in process context - see section 11. The same rule closes the

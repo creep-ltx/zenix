@@ -501,6 +501,12 @@ COLD static u8 *zaf_cached(const char *name, int size, u32 *len, const char **wh
     struct ustat ts;
     snprintf(ttf, sizeof ttf, "/usr/share/fonts/truetype/%s.ttf", name);
     snprintf(path, sizeof path, "/var/cache/fonts/%s/%d.aa", name, size);
+    int slant = 0, nl = (int)strlen(name);
+    if (sys_stat(ttf, &ts) < 0 && nl > 7 && !strcmp(name + nl - 7, "-italic")) {
+        /* D72 (docs/d72-zenith-kit.md 4): NAME-italic without a file of its own is NAME slanted (ttf2font -s) */
+        snprintf(ttf, sizeof ttf, "/usr/share/fonts/truetype/%.*s.ttf", nl - 7, name);
+        slant = 1;
+    }
     if (sys_stat(ttf, &ts) < 0) {
         *why = "not there";
         return 0;
@@ -513,7 +519,10 @@ COLD static u8 *zaf_cached(const char *name, int size, u32 *len, const char **wh
         if (pass)
             break;
         snprintf(sz, sizeof sz, "%d", size);
-        char *argv[] = { "/bin/ttf2font", "-q", "-a", ttf, sz, 0 };
+        char *argv[] = { "/bin/ttf2font", "-q", "-a", ttf, sz, 0, 0, 0, 0 };
+        if (slant) {                    /* ttf2font -q -a -s -n NAME TTF SIZE */
+            argv[3] = "-s"; argv[4] = "-n"; argv[5] = (char *)name; argv[6] = ttf; argv[7] = sz;
+        }
         int io[3] = { -1, 2, 2 };
         u32 t0 = sys_ticks();
         int pid = sys_spawn(argv[0], argv, io);

@@ -76,7 +76,7 @@ static void mkdirs(char *path)
     sys_mkdir(path);
 }
 
-static const char USAGE[] = "usage: ttf2font [-q] [-a] [-o DIR] [-n NAME] FONT.ttf SIZE...\n"
+static const char USAGE[] = "usage: ttf2font [-q] [-a] [-s] [-o DIR] [-n NAME] FONT.ttf SIZE...\n"
                             "       ttf2font [-q] -c FONT.ttf [OUT.zcf]\n";
 static int usage(void) { zusage(USAGE); }
 int main(int argc, char **argv)
@@ -91,6 +91,8 @@ int main(int argc, char **argv)
             console = 1;
         else if (!strcmp(argv[i], "-a"))
             aa = 1;
+        else if (!strcmp(argv[i], "-s"))
+            ttf_slant = TTF_ITALIC;     /* D72: slanted 12 degrees (an oblique "italic"; name it with -n) */
         else if (!strcmp(argv[i], "-o") && i + 1 < argc)
             dir = argv[++i];
         else if (!strcmp(argv[i], "-n") && i + 1 < argc)

@@ -231,6 +231,38 @@ int main(int argc, char **argv)
     void *work = malloc(TTF_WORK);
     struct ttf_pic pic;
 
+    /* ---- D72: the slant (ttf2font -s, an oblique "italic"): an 'I' drawn slanted leans right - its ink's top rows
+     * start further right than its bottom rows, by about 12 degrees - and keeps its advance ---- */
+    {
+        static struct ttf_grey g0, g1;
+        unsigned gi = ttf_index(&t, 'I');
+        int em = 32 * 64, h = 40, base = 32;
+        ttf_slant = 0;
+        const char *e0 = ttf_grey(&t, gi, em, em, h, base, work, &g0);
+        ttf_slant = TTF_ITALIC;
+        const char *e1 = ttf_grey(&t, gi, em, em, h, base, work, &g1);
+        ttf_slant = 0;
+        int lean = -1000, upright = 1000;
+        if (!e0 && !e1 && g0.h > 8 && g1.h > 8) {
+            int top[2] = { -1, -1 }, bot[2] = { -1, -1 };
+            const struct ttf_grey *gg[2] = { &g0, &g1 };
+            for (int k = 0; k < 2; k++) {
+                const struct ttf_grey *q = gg[k];
+                int bpr = (q->w + 1) / 2;
+                for (int c = 0; c < q->w && top[k] < 0; c++)
+                    if ((q->cov[1 * bpr + c / 2] >> (c & 1 ? 0 : 4)) & 15) top[k] = q->x0 + c;
+                for (int c = 0; c < q->w && bot[k] < 0; c++)
+                    if ((q->cov[(q->h - 2) * bpr + c / 2] >> (c & 1 ? 0 : 4)) & 15) bot[k] = q->x0 + c;
+            }
+            upright = top[0] - bot[0];
+            lean = top[1] - bot[1];
+        }
+        snprintf(msg, sizeof msg, "slanted (ttf_slant 12 degrees): an I of %d lines leans %d pixels (upright %d), the same "
+                 "advance (%d, %d)", g1.h, lean, upright, g0.adv, g1.adv);
+        check(!e0 && !e1 && lean >= g1.h / 6 && lean <= g1.h / 3 && upright >= -1 && upright <= 1 && g0.adv == g1.adv,
+              msg);
+    }
+
     /* ---- 1. against FreeType ---- */
 #ifdef HAVE_FREETYPE
     {

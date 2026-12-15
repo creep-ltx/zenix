@@ -1827,7 +1827,7 @@ static void button(int which, int down, u16 qual)
         grab_id = w->id;
         if (which == 1 && w->kind == WK_GUEST)  /* D57: was it in front before the manager raises it (FP_DEPTH)? */
             gfront = win_front(s);
-        if (wm_cl >= 0) {
+        if (wm_cl >= 0 && w->kind != WK_OVERLAY) {     /* (D72: an overlay is no manager's business) */
             if (which != 2 || !(w->flags & WF_RMB))     /* D57: the program's own right button */
                 ev_wm(EV_WM_CLICK, w->id, which, 0, ptx, pty, 0, 0);
         }
@@ -2139,7 +2139,8 @@ static int dnd_req(struct umsg *m, int cl, u32 *a)
     }
     return -EINVAL;
 }
-/* D70 stage 11: the clipboard (DPY_CLIP), one for every client: a type and at most DPY_CLIPMAX bytes in fast RAM */
+/* D70 stage 11: the clipboard (DPY_CLIP), one for every client: a type and at most DPY_CLIPBIG bytes (D72; was
+ * DPY_CLIPMAX) in fast RAM */
 static struct { u8 *data; u32 len, serial; char type[16]; } clip;
 static int clip_req(struct umsg *m, u32 *a)
 {
@@ -2159,8 +2160,8 @@ static int clip_req(struct umsg *m, u32 *a)
         for (int i = 0; i < tl; i++)
             if (d.type[i] < 0x21 || d.type[i] > 0x7E)
                 return -EINVAL;
-        if (d.len > DPY_CLIPMAX)
-            return -E2BIG;
+        if (d.len > DPY_CLIPBIG)
+            return -E2BIG;              /* (D72: 1 MB, was DPY_CLIPMAX's 64 KB; the old one kept when it does not fit) */
         if (d.len && peer(m, PEER_RD, d.data, d.len) < 0)
             return -EFAULT;
         u8 *nd = malloc(d.len ? d.len : 1);
@@ -2601,7 +2602,16 @@ static void rm_pixels(const struct rect *r, u32 *o)
 static int remote(struct umsg *m)
 {
     u32 *a = m->a;
-    if (m->uid != 0)
+#ifdef ZENITH
+    /* D72 (docs/d72-zenith-kit.md 5): the desktop's own user may read it - its picture, its windows, the server's
+     * state - as root may (a screenshot without a set-user-id helper); every other op stays root's. Only that user's
+     * and root's programs are clients here (hello's rule), and before a session (dlogin's greeter: root's) nobody else */
+    int own = session_uid > 0 && m->uid == (unsigned)session_uid && (a[0] == RM_INFO || a[0] == RM_PIXELS ||
+                                                                      a[0] == RM_WINS);
+#else
+    int own = 0;
+#endif
+    if (m->uid != 0 && !own)
         return -EPERM;
     struct win *w = (a[0] == RM_MENUGET || a[0] == RM_MENUPICK || a[0] == RM_FRONT || a[0] == RM_UIASK ||
                      a[0] == RM_UIGET) ? win_get((int)a[1]) : 0;
@@ -2806,10 +2816,12 @@ static int req(struct umsg *m)
         if (s < 0)
             return s;
         w = &wins[s];
-        if (wm_cl >= 0 && cl != wm_cl)
+        if (wm_cl >= 0 && cl != wm_cl && w->kind != WK_OVERLAY)
             ev_wm(EV_WM_NEW, w->id, 0, w->kind, q.x, q.y, w->iw, w->ih);
         else
             win_show(s, 1, 0);
+        if (w->kind == WK_OVERLAY)      /* D72: the region picker has the keys (Esc) while it is there */
+            win_focus(s);
         d->x = w->fx; d->y = w->fy; d->w = w->iw; d->h = w->ih;
         return w->id;
     }

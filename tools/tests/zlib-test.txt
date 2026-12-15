@@ -1,0 +1,28 @@
+wait zenix:/# 90
+sleep 1
+send echo ==base; free\r
+wait (?m)^==base 20
+send /tests/zltest run; echo run=$?\r
+wait (?m)^run= 20
+send /tests/zltest sleep 12 & sleep 2; echo ==one; free; /tests/zltest sleep 6 & sleep 2; echo ==two; free; ps\r
+wait (?m)^==two 30
+wait zltest: slept 30
+sleep 3
+send echo ==after; free\r
+wait (?m)^==after 20
+send /tests/zltest crash; echo crash=$?\r
+wait (?m)^crash= 20
+send /tests/zltest signal; echo signal=$?\r
+wait (?m)^signal= 20
+send /tests/zltest sleep 8 & sleep 2; cp /tests/zltest /lib/libzt.1; echo cp=$?; echo x >> /lib/libzt.1; echo app=$?; cp -p /lib/libzt.1 /tmp/l.new; mv /tmp/l.new /lib/libzt.1; /tests/zltest run; echo ==renamed; free\r
+wait (?m)^==renamed 30
+wait zltest: slept 20
+sleep 2
+send for f in old badpath nolib notlib manyimp badplace suid; do /tests/zltest-$f run; echo $f=$?; done; echo ==bad\r
+wait (?m)^==bad 40
+send dmesg | grep -a 'exec: /tests/zltest' ; echo ==log\r
+wait (?m)^==log 20
+send /tests/zltest cpu; echo cpu=$?\r
+wait (?m)^cpu= 20
+send /tests/zltest run; echo still=$?; echo ==end\r
+wait (?m)^==end 20

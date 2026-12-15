@@ -5,6 +5,7 @@
  * from the theme's wallpaper setting. Not a command of the system: the test copies it onto its image.
  *
  *   ztgallery [-fb WxHxB] [-s] [SCRIPT]
+ *   ztgallery -remote    (D72 5) DPY_REMOTE's reads and a root-only op asked as the caller, each answer said
  *
  * -s: a client of Zenith's session (D70 stage 6, tools/zsession-test.sh) instead of the window manager: the script's
  * "session" starts /bin/zenith -v, which then manages the gallery's windows.
@@ -34,6 +35,13 @@
  *                        timed in the E-clock (an emulator's figure there), with DPY_STAT's counts
  *   mem                  this program's memory and the server's
  *   stat [WHAT]          DPY_STAT's counts since the last (the server's profile too in a ZT_PROFILE build)
+ *   kit                  (D72) the kit's table, segments, inline bar, canvas and a secret field in a window "Kit"
+ *   kitinfo TAG          their places and values: "ztgallery: kit table X Y W H value V sort C D widths ... TAG"
+ *   kitbar TICKS         the inline bar showing "Saved" for TICKS (0: hidden)
+ *   overlay              (D72) a WK_OVERLAY window: in front, focused, frameless; a second one refused
+ *   sessionuid UID       (D72) DPY_SESSION: UID's programs may use the desktop (its remote reads too)
+ *   kitclick PART [DX|dbl] a click on a kit widget's part (head0, head1, edge0 dragged DX pixels, rowN, seg0, btn0,
+ *                        canvas; dbl a double click)
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -384,6 +392,68 @@ static void icons_win(void)
     st->flags |= ZWF_DIM | ZWF_SMALL;
     manage(smode ? zt_window_at("Places", root, 404, 52, 0, 0) : zt_window("Places", root, 0, 0));
 }
+/* D72 (docs/d72-zenith-kit.md 4): the kit's table, segments, inline bar, canvas and a secret field, the command
+ * "kit" (only tools/zt-test.sh's part kit: the gallery's own windows stay as they are) */
+static const struct zt_col kcols[3] = { { "Name", 0, 0 }, { "Size", 16, ZTC_RIGHT }, { "Kind", 20, ZTC_NOSORT } };
+static const char *const kname[6] = { "Notes.txt", "Photo.png", "Song.mod", "Backup.lha", "Startup.sh", "Zenix.pdf" };
+static const char *const ksize[6] = { "2 KB", "48 KB", "312 KB", "1.2 MB", "1 KB", "88 KB" };
+static const char *const kkind[6] = { "text", "picture", "module", "archive", "script", "document" };
+static int korder[6] = { 0, 1, 2, 3, 4, 5 }, ksort[6] = { 2, 48, 312, 1200, 1, 88 };
+static struct zt_w *ktab, *kbar, *kseg;
+static const char *kcell(struct zt_w *w, int r, int c)
+{
+    (void)w;
+    int i = korder[r];
+    return c == 0 ? kname[i] : c == 1 ? ksize[i] : kkind[i];
+}
+static void ksort_fn(struct zt_w *w, int col, int desc)
+{
+    (void)w;
+    for (int a = 0; a < 6; a++)
+        for (int b = a + 1; b < 6; b++) {
+            int x = korder[a], y = korder[b];
+            int cmp = col == 1 ? ksort[x] - ksort[y] : strcmp(kname[x], kname[y]);
+            if (desc ? cmp < 0 : cmp > 0) { korder[a] = y; korder[b] = x; }
+        }
+    say("ztgallery: sorted by %d%s: %s first\n", col, desc ? " reversed" : "", kname[korder[0]]);
+}
+static void kpaint(struct zt_w *w, int x, int y, int ww, int hh)
+{
+    (void)x; (void)y; (void)ww; (void)hh;
+    int id = w->win->id;
+    for (int i = 0; i < 8; i++)          /* eight bars from the accent to the text colour */
+        zt_fill(id, w->x + i * w->w / 8, w->y + w->h - (i + 1) * w->h / 9, w->w / 8 - 2, (i + 1) * w->h / 9,
+                (zt_th.col[ZC_ACCENT] & 0xFEFEFE) / 2 + (i * 0x101010));
+}
+static int kinput(struct zt_w *w, const struct dpyev *e)
+{
+    (void)w;
+    if (e->type == EV_BUTTON && !(e->code & 0x80))
+        say("ztgallery: canvas pressed at %d %d\n", e->x - w->x, e->y - w->y);
+    return e->type == EV_BUTTON;
+}
+static const char *const kbtn[2] = { "Undo", "Open" };
+static void kbar_fn(struct zt_w *w) { say("ztgallery: bar button %d\n", w->value); }
+static void kseg_fn(struct zt_w *w) { say("ztgallery: segment %d\n", w->value); }
+static void ktable_fn(struct zt_w *w) { say("ztgallery: table row %d (%s)\n", w->value, kname[korder[w->value]]); }
+static char kpw[32] = "secret";
+static void kit_win(void)
+{
+    static const char *const views[3] = { "Day", "Week", "Month" };
+    struct zt_w *root = zt_vbox();
+    kseg = zt_add(root, zt_segment(views, 3, 1, kseg_fn));
+    kbar = zt_add(root, zt_infobar());
+    ktab = zt_add(root, zt_table(kcols, 3, 6, kcell, ktable_fn));
+    ktab->sh = (short)(zt_th.row * 5 + 2);
+    ktab->sort = ksort_fn;
+    struct zt_w *row = zt_add(root, zt_hbox());
+    zt_add(row, zt_canvas(zt_px(24), zt_px(10), kpaint, kinput));
+    struct zt_w *f = zt_add(row, zt_field(kpw, sizeof kpw, 0));
+    zt_secret(f, 1);
+    zt_add(root, zt_label("Italic for the dim notes"))->flags |= ZWF_DIM;
+    manage(smode ? zt_window_at("Kit", root, 40, 40, 360, 0) : zt_window("Kit", root, 360, 0));
+    zt_info(kbar, ZTI_WARN, "3 files moved to the trash", kbtn, 2, kbar_fn);
+}
 static struct zt_w *cbtn[2];
 static void check_scene(void)           /* two windows without titles, each an empty button; the second in front */
 {
@@ -593,6 +663,72 @@ static void command(char *line)
         return;
     if (!strcmp(w[0], "theme") && n >= 2) theme_set(w[1]);
     else if (!strcmp(w[0], "gallery")) { gallery(); settle(); say("ztgallery: gallery\n"); }
+    else if (!strcmp(w[0], "kit")) { kit_win(); settle(); say("ztgallery: kit\n"); }
+    else if (!strcmp(w[0], "kitinfo") && n >= 2) {     /* the kit's widgets' places and values */
+        short cw[3];
+        zt_table_widths(ktab, cw);
+        say("ztgallery: kit table %d %d %d %d value %d sort %d %d widths %d %d %d seg %d %d %d %d bar %d %d %d %d %s\n",
+            ktab->x, ktab->y, ktab->w, ktab->h, ktab->value, ktab->sortcol, ktab->desc, cw[0], cw[1], cw[2], kseg->x,
+            kseg->y, kseg->w, kseg->h, kbar->x, kbar->y, kbar->w, (kbar->flags & ZWF_HIDE) ? 0 : kbar->h, w[1]);
+    }
+    else if (!strcmp(w[0], "kitclick") && n >= 2 && ktab && ktab->win) {
+        /* a click on a kit widget's part: head0 head1 (a header), edge0 (column 0's right line, dragged by the
+         * second word's pixels), row2 (a row), seg0 (a piece), btn0 (the bar's button), canvas; dbl: a double click */
+        struct dpyinfo in;
+        dpy_info(ktab->win->id, &in);
+        short cw[3];
+        zt_table_widths(ktab, cw);
+        int x = in.ix, y = in.iy, ok = 1, dx = n >= 3 ? atoi(w[2]) : 0, hy = ktab->y + 1 + zt_th.row / 2;
+        if (!strcmp(w[1], "head0")) x += ktab->x + 1 + cw[0] / 2, y += hy;
+        else if (!strcmp(w[1], "head1")) x += ktab->x + 1 + cw[0] + cw[1] / 2, y += hy;
+        else if (!strcmp(w[1], "edge0")) x += ktab->x + 1 + cw[0] - 1, y += hy;
+        else if (!strncmp(w[1], "row", 3)) x += ktab->x + cw[0] / 2, y += ktab->y + 1 + zt_th.row + atoi(w[1] + 3) * zt_th.row + zt_th.row / 2;
+        else if (!strcmp(w[1], "seg0")) x += kseg->x + zt_th.unit * 3, y += kseg->y + kseg->h / 2;
+        else if (!strcmp(w[1], "btn0")) x += kbar->x + kbar->w - zt_th.unit * 4 - zt_px(16) - zt_th.gap - zt_px(8), y += kbar->y + kbar->h / 2;
+        else if (!strcmp(w[1], "canvas")) {
+            struct zt_w *c = ktab->next->child;
+            x += c->x + 5, y += c->y + 7;
+        } else ok = 0;
+        if (ok) {
+            moveto(x, y);
+            settle();
+            mouse_raw(0, 0, 1); settle();
+            if (dx) { moveto(x + dx, y); settle(); }
+            mouse_raw(0, 0, 0); settle();
+            if (n >= 3 && !strcmp(w[2], "dbl")) { mouse_raw(0, 0, 1); settle(); mouse_raw(0, 0, 0); settle(); }
+        }
+        say("ztgallery: kitclick %s %s\n", w[1], ok ? "done" : "unknown");
+    }
+    else if (!strcmp(w[0], "overlay")) {      /* D72 5: a frameless window over everything, given the keys */
+        int id = dpy_window(WK_OVERLAY, "pick", 100, 120, 200, 80, 0), id2 = dpy_window(WK_OVERLAY, "two", 0, 0, 10, 10, 0);
+        dpy_fill(id, 0, 0, 200, 80, 1);
+        dpy_flush();
+        settle();
+        static struct dpyrwin rw[2];
+        int port = sys_port_find(DPY_PORTNAME), k = -1;
+        struct umsg m;
+        memset(&m, 0, sizeof m);
+        m.type = DPY_REMOTE;
+        m.a[0] = RM_WINS; m.a[1] = (u32)rw; m.a[2] = 2;
+        if (port >= 0 && sys_call(port, &m) > 0)
+            k = rw[0].id == (unsigned)id ? rw[0].kind : -2;
+        say("ztgallery: overlay %d front kind %d focus %d frame %d %d %d %d second %d\n", id > 0, k,
+            k >= 0 && (rw[0].state & WST_FOCUS) != 0, rw[0].fx, rw[0].fy, rw[0].fw, rw[0].fh, id2);
+        dpy_destroy(id);
+        if (id2 > 0) dpy_destroy(id2);
+        settle();
+    }
+    else if (!strcmp(w[0], "sessionuid") && n >= 2) {  /* D72 5: DPY_SESSION (as dlogin does at a login) */
+        say("ztgallery: sessionuid %s: %d\n", w[1], dpy_call(DPY_SESSION, (u32)atoi(w[1]), 0, 0, 0));
+        settle();
+    }
+    else if (!strcmp(w[0], "kitbar") && n >= 2) {      /* the bar shown again for TICKS, or hidden (0) */
+        int t = atoi(w[1]);
+        zt_info(kbar, ZTI_INFO, t ? "Saved" : 0, 0, 0, kbar_fn);
+        if (t) zt_info_timeout(kbar, t);
+        settle();
+        say("ztgallery: kitbar %d\n", t);
+    }
     else if (!strcmp(w[0], "icons")) {
         icons_win();
         settle();
@@ -756,9 +892,35 @@ static void command(char *line)
 }
 
 static const char USAGE[] = "usage: ztgallery [-fb WxHxB] [-s] [SCRIPT]\n";
+/* D72 5 (-remote): DPY_REMOTE asked as whoever runs it: RM_INFO, RM_PIXELS (8 x 2), RM_WINS, and RM_POINTER (a
+ * root-only op), each one's answer said */
+static int remote_check(void)
+{
+    int port = sys_port_find(DPY_PORTNAME);
+    struct umsg m;
+    static u32 px[16];
+    static struct dpyrwin rw[4];
+    struct dpyrinfo in;
+    memset(&in, 0, sizeof in);
+    in.size = sizeof in;
+    struct dpyrpix p = { sizeof p, 0, 0, 0, 8, 2, (u32)px, sizeof px };
+    u32 ops[4][4] = { { RM_INFO, (u32)&in, 0, 0 }, { RM_PIXELS, (u32)&p, 0, 0 }, { RM_WINS, (u32)rw, 4, 0 },
+                      { RM_POINTER, 10, 10, 0 } };
+    int r[4];
+    for (int i = 0; i < 4; i++) {
+        memset(&m, 0, sizeof m);
+        m.type = DPY_REMOTE;
+        memcpy(m.a, ops[i], sizeof m.a);
+        r[i] = port < 0 ? port : sys_call(port, &m);
+    }
+    say("ztgallery: remote uid %d info %d pixels %d wins %d pointer %d\n", sys_getuid(), r[0], r[1], r[2], r[3]);
+    return 0;
+}
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
+    if (argc == 2 && !strcmp(argv[1], "-remote"))
+        return remote_check();
     int a = 1;
     if (argc > a + 1 && !strcmp(argv[a], "-fb")) {
         if (fb_make(argv[a + 1]) < 0)

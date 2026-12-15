@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* libzt's inside (DESIGN D72): what zt.c and ztw.c (the table, segments, inline bar and canvas) share. Never in the
+ * library's export list: a program sees zt.h only. */
+#pragma once
+#include "zt.h"
+
+/* zt.c's */
+int zt__text_y(int f, int y, int h);            /* the top of text in font f centred on a box at y of height h */
+int zt__pw(int part, int dflt);                 /* a part's width, height (dflt when the theme has none) */
+int zt__ph(int part, int dflt);
+unsigned zt__bg(const struct zt_w *w);          /* the colour behind w (a group's or the window's) */
+int zt__outset(void);                           /* how far a part draws outside its control */
+void zt__relayout(struct zt_win *z);            /* laid out again, drawn whole */
+/* the rectangle being drawn now (window coords x0, y0, x1, y1; x1 0: all of it): rows outside it are skipped (D72 6) */
+extern short zt__clip[4];
+static inline int zt__seen(int y, int h)        /* a row from y of height h meets the rectangle being drawn */
+{
+    return !zt__clip[2] || (y < zt__clip[3] && y + h > zt__clip[1]);
+}
+/* rows rh high from y0 inside x..x+ww of w moved by the view's change from oldtop to w->top (fewer than rows): the
+ * rows that stay copied by the server (dpy_copy), the rest drawn; 0 when it cannot (the window is being drawn whole
+ * this pass, or the jump is a page or more): the caller draws w whole */
+int zt__scroll(struct zt_w *w, int x, int ww, int y0, int rh, int rows, int oldtop);
+
+/* ztw.c's, for the kinds ZW_TABLE and on */
+void ztw_measure(struct zt_w *w, int *mw, int *mh);
+void ztw_draw(struct zt_w *w, int foc, unsigned bg);
+int ztw_sub(struct zt_w *w, int x, int y);      /* the hover part under x, y (0 none) */
+void ztw_drawsub(struct zt_w *w, int sub);      /* that part drawn again */
+void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl);
+void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e);     /* while w is pressed */
+void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e);
+int ztw_key(struct zt_win *z, struct zt_w *w, int k, const struct dpyev *e);  /* -> 1 taken */
+void ztw_tick(struct zt_w *root);               /* inline bars whose time is up hidden */

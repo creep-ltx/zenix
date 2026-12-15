@@ -278,7 +278,9 @@ $(BUILD)/kernel.elf $(BUILD)/dbg.kmod &: $(KOBJS) $(BUILD)/dbgmod.o $(BUILD)/dbg
 # The mount tests' floppy (zenix-mount.adf) has a RAM disk of its own size (RAMDISK_MOUNT_K: it carries /sbin/zfsd,
 # DESIGN D19 step 1), so its kernel limit is lower; the build says that one too. Its RAM disk carries no test
 # scripts (NOTESTS=1: the mount tests run none of /tests); that made room for D20 step 1's 8 KB (3 blocks were free).
-RAMDISK_K := 639
+RAMDISK_K := 637
+# 637 since DESIGN D72 (2026-12-15, the kit as a shared library: ZEXL programs bound to a ZLB1 library at load, and
+# the per-process CPU count: 1.5 KB of kernel.bin; the RAM floppy had 284 bytes left).
 # 639 since DESIGN D57 (2026-12-07, ZINE's guest mode: K1-K3 and SYS_guest, 1.2 KB of kernel.bin).
 # 712 since DESIGN D28 step 2 (2026-10-29): the console's UTF-8 took about 9 KB of kernel; 33 blocks stay free there.
 # Not less: at 708 (12 blocks free) mounttest's links part runs out of space in /tmp (2026-10-31). tar, tree and realpath left it
@@ -316,8 +318,8 @@ RAMDISK_K := 639
 # kernel part loaded on first use, /lib/zdb/dbg.kmod) made kernel.bin 2.9 KB smaller; the RAM disk was left as it is.
 # 640 since DESIGN D69 (2026-12-07, D60 stage 7, the checked blitter and Copper: 8.1 KB more kernel.bin, 6.3 KB of
 # it the protection span given back at boot without an MMU; the floppy keeps 1,072 bytes). 638 since DESIGN D57
-# (2026-12-07, ZINE's guest mode: 1.2 KB of kernel.bin for K1-K3 and SYS_guest).
-RAMDISK_MOUNT_K := 638
+# (2026-12-07, ZINE's guest mode: 1.2 KB of kernel.bin for K1-K3 and SYS_guest). 637 since DESIGN D72 (2026-12-15).
+RAMDISK_MOUNT_K := 637
 KERNEL_MAX := $(shell echo $$((901120 - 1024 - $(RAMDISK_K) * 1024)))
 KERNEL_MAX_MOUNT := $(shell echo $$((901120 - 1024 - $(RAMDISK_MOUNT_K) * 1024)))
 $(BUILD)/kernel.bin: $(BUILD)/kernel.elf tools/mkzexe.py tools/check-68020-60.sh tools/check-init.py tools/ksize-check.sh tools/ksize-budget tools/uok-check.py
@@ -673,30 +675,79 @@ $(BUILD)/zenproof.uelf: $(BUILD)/zenproof.uo $(BUILD)/png.no $(BUILD)/miniz_tinf
 # DESIGN D70 stage 5: libzt, Zenith's widget kit (display/zt/, docs/man/libzt.txt), linked into each Zenith program
 # (static, --gc-sections); its theme reader (theme.c) also names a theme's pictures for the window manager. ztgallery
 # (display/test/ztgallery.c) shows every widget in every theme for tools/zt-test.sh (not a command of the system)
-ZTOBJS := $(BUILD)/zt-zt.no $(BUILD)/zt-theme.no $(BUILD)/zt-choose.no $(BUILD)/zpk.no
-$(BUILD)/zt-%.no: display/zt/%.c display/zt/zt.h display/display.h display/keys.h display/proto.h display/img/png.h display/img/zpk.h user/libz.h user/usys.h | $(BUILD)
+# DESIGN D72 (docs/d72-zenith-kit.md 2): the kit as one shared library, /lib/libzt.1 (ZLB1: pure code, its data
+# through a5, one copy in memory for every Zenith program): libzt, libdisplay, the keys files, the PNG reader with
+# tinfl, zpk and the libz functions its export list names (display/zt/libzt.exports: slots, append only). The Zenith
+# programs are ZEXL: their own code private (built with -ffixed-a5), bound to the library's exports by the kernel at
+# load (crt0-zl.S, build/zl/libzt.imp.ld); no libz of their own; the constructor arrays' bounds asked for so mkzexe
+# can refuse a program that has one (_zlstart runs none)
+ZLPO := $(patsubst %,$(BUILD)/zl/zt-%.po,zt ztw theme choose zlstart) $(patsubst %,$(BUILD)/zl/%.po,zpk keys png tinfl libdisplay)
+ZLIMP := $(BUILD)/zl/libzt.imp.ld
+ZLDEPS := $(BUILD)/crt0-zl.o $(ZLIMP) $(BUILD)/libzt.1 link/user.ld
+ZLARRAYS := -Wl,-u,__init_array_start,-u,__init_array_end,-u,__fini_array_start,-u,__fini_array_end
+ZLLINK = $(CC) $(UCFLAGS) $(ULDFLAGS) $(ZLARRAYS) $(BUILD)/crt0-zl.o $(filter %.no %.uo,$^) $(ZLIMP) $(LIBGCC) -o $@
+$(BUILD)/zl:
+	mkdir -p $@
+$(BUILD)/zl/zt-%.po: display/zt/%.c display/zt/zt.h display/zt/ztint.h display/display.h display/keys.h display/proto.h display/img/png.h display/img/zpk.h user/libz.h user/usys.h tools/purecc.sh | $(BUILD)/zl
+	tools/purecc.sh $(CC) $(UCFLAGS) -Iuser -Idisplay/img -Os -c $< -o $@
+$(BUILD)/zl/zpk.po: display/img/zpk.c display/img/zpk.h tools/purecc.sh | $(BUILD)/zl
+	tools/purecc.sh $(CC) $(UCFLAGS) -O2 -c $< -o $@
+$(BUILD)/zl/keys.po: display/lib/keys.c display/keys.h display/proto.h user/libz.h user/usys.h tools/purecc.sh | $(BUILD)/zl
+	tools/purecc.sh $(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
+$(BUILD)/zl/png.po: display/img/png.c display/img/png.h user/miniz/miniz_tinfl.h tools/purecc.sh | $(BUILD)/zl
+	tools/purecc.sh $(CC) $(UCFLAGS) $(MINIZ_CFLAGS) -Os -c $< -o $@
+$(BUILD)/zl/tinfl.po: user/miniz/miniz_tinfl.c tools/purecc.sh | $(BUILD)/zl
+	tools/purecc.sh $(CC) $(UCFLAGS) $(MINIZ_CFLAGS) -c $< -o $@
+$(BUILD)/zl/libdisplay.po: display/lib/libdisplay.c display/display.h display/proto.h user/libz.h user/usys.h tools/purecc.sh | $(BUILD)/zl
+	tools/purecc.sh $(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
+$(BUILD)/zl/libzt-hdr.S $(BUILD)/zl/libzt.ext.ld $(ZLIMP) $(BUILD)/zl/libzt.list: display/zt/libzt.exports tools/mklib.py | $(BUILD)/zl
+	python3 tools/mklib.py $< $(BUILD)/zl libzt 1
+$(BUILD)/zl/libzt-hdr.o: $(BUILD)/zl/libzt-hdr.S
+	$(CC) $(ASFLAGS) $< -o $@
+$(BUILD)/libzt.puelf: $(BUILD)/zl/libzt-hdr.o $(BUILD)/zl/libzt.ext.ld $(ZLPO) $(BUILD)/libz.po link/pure.ld
+	$(CC) $(UCFLAGS) $(PULDFLAGS) $(BUILD)/zl/libzt-hdr.o $(BUILD)/zl/libzt.ext.ld $(ZLPO) $(BUILD)/libz.po $(LIBGCC) -o $@
+$(BUILD)/libzt.1: $(BUILD)/libzt.puelf $(BUILD)/zl/libzt.list tools/mkzexe.py tools/check-68020-60.sh
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
+	tools/mkzexe.py --exports $(BUILD)/zl/libzt.list $< $@
+$(BUILD)/crt0-zl.o: user/crt0-zl.S | $(BUILD)
+	$(CC) $(ASFLAGS) -DZL_PATH='"/lib/libzt.1"' $< -o $@
+# every object of a library program leaves a5 to the library (mkzexe refuses a program whose code names it)
+ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
+    $(patsubst %,$(BUILD)/ze-%.no,buf edit syn) $(BUILD)/zv-zview.no $(BUILD)/zs-settings.no $(BUILD)/zterm.no \
+    $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no \
+    $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
+    $(BUILD)/zltest.uo \
+    $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help)
+$(ZLAPPOBJS): UCFLAGS += -ffixed-a5
+# tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
+$(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
+$(BUILD)/zltest.uelf: $(BUILD)/zltest.uo $(ZLDEPS)
+	$(ZLLINK)
+ZTOBJS := $(BUILD)/zt-zt.no $(BUILD)/zt-ztw.no $(BUILD)/zt-theme.no $(BUILD)/zt-choose.no $(BUILD)/zpk.no
+$(BUILD)/zt-%.no: display/zt/%.c display/zt/zt.h display/zt/ztint.h display/display.h display/keys.h display/proto.h display/img/png.h display/img/zpk.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/img -Os -c $< -o $@
 # a theme's pack of decoded pictures (display/img/zpk.h, D70 stage 9): its decoder is hot, -O2
 $(BUILD)/zpk.no: display/img/zpk.c display/img/zpk.h | $(BUILD)
 	$(CC) $(UCFLAGS) -O2 -c $< -o $@
 $(BUILD)/ztgallery.uo: display/test/ztgallery.c display/zt/zt.h display/display.h display/proto.h kernel/hwinfo.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/ztgallery.uelf: $(BUILD)/ztgallery.uo $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/ztgallery.uo $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/ztgallery.uelf: $(BUILD)/ztgallery.uo $(ZLDEPS)
+	$(ZLLINK)
 # DESIGN D70 stage 6: zenith, Zenith's session (display/zenith/): the window manager, the panel, the launcher, over
 # libzt; zdesk's keys reader (wmkeys.c) shared. In the package zenith only (/bin/zenith), never on an image
 ZENITHOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk)
 $(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zt/zt.h display/zdesk/wmkeys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zenith.uelf: $(ZENITHOBJS) $(ZTOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZENITHOBJS) $(ZTOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/mousefile.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zenith.uelf: $(ZENITHOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
+	$(ZLLINK)
 # DESIGN D70 stage 9: zenith-files, Zenith's file manager (display/zfiles/), over libzt; its thumbnails made by the
 # picture decoders (stage 10, imgload). In the package zenith only (/bin/zenith-files)
 ZFILESOBJS := $(patsubst %,$(BUILD)/zf-%.no,main list ops pics)
 $(BUILD)/zf-%.no: display/zfiles/%.c display/zfiles/zfiles.h display/zt/zt.h display/keys.h display/display.h display/proto.h display/imgload.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Idisplay/img -Os -c $< -o $@
-$(BUILD)/zenith-files.uelf: $(ZFILESOBJS) $(ZTOBJS) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZFILESOBJS) $(ZTOBJS) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zenith-files.uelf: $(ZFILESOBJS) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
+	$(ZLLINK)
 # DESIGN D70 stage 10: the picture library's decoders, each a program of its own (display/img/imgdec.c built once a
 # format with its decoder and the box reducer), /lib/img/NAME in the package desktop: zenith-view, zenith-files'
 # thumbnails and show start them through display/lib/imgload.c, so a program pays only for the formats it opens.
@@ -736,46 +787,46 @@ $(BUILD)/imgload.no: display/lib/imgload.c display/imgload.h display/img/img.h u
 # decoder programs (imgload). In the package zenith only (/bin/zenith-view)
 $(BUILD)/zv-zview.no: display/zview/zview.c display/zt/zt.h display/keys.h display/imgload.h display/img/img.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zenith-view.uelf: $(BUILD)/zv-zview.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zv-zview.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zenith-view.uelf: $(BUILD)/zv-zview.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
+	$(ZLLINK)
 # DESIGN D70 stage 13: zenith-edit, Zenith's text editor (display/edit/: the text, the syntax rules, the window), over
 # libzt; its syntax files (display/edit/syntax/) read when a file of their language opens. In the package zenith only
 ZEDITOBJS := $(patsubst %,$(BUILD)/ze-%.no,edit buf syn)
 $(BUILD)/ze-%.no: display/edit/%.c display/edit/edit.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zenith-edit.uelf: $(ZEDITOBJS) $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZEDITOBJS) $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zenith-edit.uelf: $(ZEDITOBJS) $(ZLDEPS)
+	$(ZLLINK)
 # DESIGN D70 stage 12: zenith-settings, Zenith's settings (display/settings/), over libzt; the files the system's own
 # tools write (cfgfile, the mouse file), screenprefs and keymap run for theirs. In the package zenith only
 $(BUILD)/zs-settings.no: display/settings/settings.c display/zt/zt.h display/keys.h display/mousefile.h display/imgload.h kernel/keymapproto.h user/cfgfile.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zs-settings.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
+	$(ZLLINK)
 # DESIGN D71 (docs/d71-zenith-tools.md): Zenith's small tools (display/ztools/), over libzt and the tools' shared
 # frame (zx.c). In the package zenith only (/bin/zenith-NAME)
 ZTOOLSZX := $(patsubst %,$(BUILD)/zenith-%.zx,calc monitor shot software mdview help) $(BUILD)/zgrab.zx
-ZXCOMMON := $(BUILD)/zx-zx.no $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo
+ZXCOMMON := $(BUILD)/zx-zx.no $(ZLDEPS)
 ZXLINK = $(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(filter %.no %.uo,$^) $(LIBGCC) -o $@
 $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(ZXCOMMON) link/user.ld
-	$(ZXLINK)
+$(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(ZXCOMMON)
+	$(ZLLINK)
 $(BUILD)/zx-monitor.no: user/socket.h kernel/netproto.h
 $(BUILD)/zx-pngw.no: display/ztools/pngw.c display/ztools/pngw.h user/libz.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser $(MINIZ_CFLAGS) -Os -c $< -o $@
-$(BUILD)/zenith-shot.uelf: $(BUILD)/zx-shot.no $(BUILD)/zx-zrun.no $(BUILD)/zx-pngw.no $(BUILD)/miniz_tdef.uo $(ZXCOMMON) link/user.ld
-	$(ZXLINK)
-$(BUILD)/zenith-software.uelf: $(BUILD)/zx-software.no $(BUILD)/zx-zrun.no $(ZXCOMMON) link/user.ld
-	$(ZXLINK)
-$(BUILD)/zenith-mdview.uelf: $(BUILD)/zx-mdview.no $(BUILD)/zx-mdr.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON) link/user.ld
-	$(ZXLINK)
-$(BUILD)/zenith-help.uelf: $(BUILD)/zx-help.no $(BUILD)/zx-mdr.no $(BUILD)/zx-zrun.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON) link/user.ld
-	$(ZXLINK)
+$(BUILD)/zenith-shot.uelf: $(BUILD)/zx-shot.no $(BUILD)/zx-zrun.no $(BUILD)/zx-pngw.no $(BUILD)/miniz_tdef.uo $(ZXCOMMON)
+	$(ZLLINK)
+$(BUILD)/zenith-software.uelf: $(BUILD)/zx-software.no $(BUILD)/zx-zrun.no $(ZXCOMMON)
+	$(ZLLINK)
+$(BUILD)/zenith-mdview.uelf: $(BUILD)/zx-mdview.no $(BUILD)/zx-mdr.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON)
+	$(ZLLINK)
+$(BUILD)/zenith-help.uelf: $(BUILD)/zx-help.no $(BUILD)/zx-mdr.no $(BUILD)/zx-zrun.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON)
+	$(ZLLINK)
 # D71 6: /lib/zenith/grab, zenith-shot's helper (set-user-id root in the package): the display server's DPY_REMOTE
 $(BUILD)/zgrab.uelf: $(BUILD)/zx-grab.no $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(ZXLINK)
-$(BUILD)/zenith-monitor.uelf: $(BUILD)/zx-monitor.no $(ZXCOMMON) link/user.ld
-	$(ZXLINK)
+$(BUILD)/zenith-monitor.uelf: $(BUILD)/zx-monitor.no $(ZXCOMMON)
+	$(ZLLINK)
 # the menus' text's reader (display/menutext.h): zdesk's bar and Zenith's panel (D70 stage 6: one reader)
 $(BUILD)/menutext.no: display/lib/menutext.c display/menutext.h display/proto.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
@@ -885,8 +936,8 @@ $(BUILD)/zterm-model.no: display/term/model.c display/term/model.h kernel/term.c
 	$(CC) $(UCFLAGS) -I$(BUILD) -DHLINES=1000 -DHSLOT=u16 -c $< -o $@
 $(BUILD)/zterm.no: display/term/zterm.c display/term/model.h display/term/tio.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -c $< -o $@
-$(BUILD)/zenith-term.uelf: $(BUILD)/zterm.no $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/zterm.no $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(ZTOBJS) $(BUILD)/keys.no $(BUILD)/png.no $(BUILD)/miniz_tinfl.uo $(BUILD)/libdisplay.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/zenith-term.uelf: $(BUILD)/zterm.no $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(ZLDEPS)
+	$(ZLLINK)
 # unlha, unlzx (DESIGN D33, docs/d33-archives.md): one program, two names (/bin/unlzx is a link). The readers are shared with Ahiru.
 # The program's own part is cold (-Os); the two decoders are where the time goes (UCFLAGS' -O2). core/arc.c gives the CRCs and dates.
 ARC_FLAGS := -Iports/ahiru/upstream/core
@@ -1973,7 +2024,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \

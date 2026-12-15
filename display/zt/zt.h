@@ -51,7 +51,9 @@ struct zt_part {
     unsigned char ins[4];               /* nine-part insets: left, top, right, bottom (scaled) */
     unsigned char out;                  /* drawn this much outside its control */
 };
-enum { ZF_UI, ZF_BOLD, ZF_TITLE, ZF_MONO, ZF_SMALL, ZF_HEAD, ZF_N };
+enum { ZF_UI, ZF_BOLD, ZF_TITLE, ZF_MONO, ZF_SMALL, ZF_HEAD,
+       ZF_ITALIC,                       /* D72: the theme's font-italic (an older server: the UI font) */
+       ZF_N };                          /* ZF_MONO is fixed width always (D72 3: a proportional one is replaced by Go Mono) */
 struct zt_theme {
     char name[24];                      /* the folder's name ("daylight") */
     char title[24];                     /* its name to show ("Daylight") */
@@ -136,7 +138,8 @@ int zt_settings_lines(const char *const *key, int nk, const char *const *lines, 
 /* ---- widgets ---- */
 enum {                                  /* zt_w.kind */
     ZW_VBOX, ZW_HBOX, ZW_GROUP, ZW_LABEL, ZW_HEAD, ZW_BUTTON, ZW_CHECK, ZW_RADIO, ZW_FIELD, ZW_LIST, ZW_SCROLL,
-    ZW_SLIDER, ZW_PROGRESS, ZW_TABS, ZW_SEP, ZW_SPACE, ZW_GRID
+    ZW_SLIDER, ZW_PROGRESS, ZW_TABS, ZW_SEP, ZW_SPACE, ZW_GRID,
+    ZW_TABLE, ZW_SEGMENT, ZW_INFOBAR, ZW_CANVAS         /* D72 (ztw.c, docs/d72-zenith-kit.md 4) */
 };
 #define ZWF_GROW    1                   /* takes a share of its box's spare room (along the box) */
 #define ZWF_FILL    2                   /* as wide (vbox) or tall (hbox) as its box */
@@ -168,7 +171,30 @@ struct zt_w {
     const char *(*item)(struct zt_w *w, int i);     /* a list's row i (0: none) */
     int count;                          /* its rows */
     const char *(*icon)(struct zt_w *w, int i);     /* a list's or a grid's icon of row i (an icon's name; 0: none) */
+    /* D72 (ztw.c): the table, the segments, the inline bar, the canvas; a field's secret flag */
+    const struct zt_col *cols;          /* a table's columns (the program's array of ncol) */
+    short *cw;                          /* their widths in pixels (the kit's: set at the first layout, then dragged) */
+    unsigned char ncol, sortcol, desc;  /* a table's columns; the sort column and order (desc 1: reversed) */
+    unsigned char xflags;               /* ZWX_* */
+    const char *(*cell)(struct zt_w *w, int row, int col);     /* a table's cell (0: empty) */
+    void (*sort)(struct zt_w *w, int col, int desc);           /* a header clicked: the program reorders its rows */
+    unsigned (*colour)(struct zt_w *w, int row, int col);      /* a cell's text colour 0x00RRGGBB (0: the theme's) */
+    const char *const *labels;          /* a segment's pieces, an inline bar's buttons (count of them) */
+    void (*paint)(struct zt_w *w, int x, int y, int ww, int hh);   /* a canvas: draw the part x, y, ww x hh */
+    int (*input)(struct zt_w *w, const struct dpyev *e);          /* a canvas's pointer and keys (window coords) -> 1 taken */
+    unsigned until;                     /* an inline bar's end (sys_ticks; 0: stays) */
+    int nlab;                           /* labels' count */
 };
+#define ZWX_SECRET  1                   /* a field shows its text as stars (a password) */
+#define ZWX_DRAG    2                   /* (a table's column edge being dragged) */
+struct zt_col {                         /* a table's column */
+    const char *name;
+    short w;                            /* its width in units of the grid (0: a share of what is left) */
+    unsigned char flags;                /* ZTC_* */
+};
+#define ZTC_RIGHT   1                   /* its text at its right (numbers) */
+#define ZTC_NOSORT  2                   /* its header does not sort */
+enum { ZTI_INFO, ZTI_OK, ZTI_WARN, ZTI_ERROR };     /* an inline bar's kinds */
 struct zt_w *zt_new(int kind, const char *text);
 struct zt_w *zt_add(struct zt_w *box, struct zt_w *w);     /* -> w (at the end of box) */
 struct zt_w *zt_vbox(void);
@@ -191,6 +217,26 @@ struct zt_w *zt_tabs(zt_cb fn);         /* its children are its pages: zt_tab ad
 struct zt_w *zt_tab(struct zt_w *tabs, const char *name, struct zt_w *page);
 struct zt_w *zt_sep(void);
 struct zt_w *zt_space(void);            /* spare room (ZWF_GROW) */
+/* D72 (ztw.c, docs/d72-zenith-kit.md 4): a table: count rows of ncol columns (cols kept: the program's), cell(row, col)
+ * their text, value the row chosen (-1), fn on Return or a double click; a header click sorts (sort(w, col, desc):
+ * the program reorders, the kit draws again), the line between two headers drags a column's width; icon (zt_w's)
+ * draws an icon in the first column */
+struct zt_w *zt_table(const struct zt_col *cols, int ncol, int count,
+                      const char *(*cell)(struct zt_w *w, int row, int col), zt_cb fn);
+void zt_table_widths(const struct zt_w *w, short *out);     /* the columns' widths now, pixels (ncol of them) */
+void zt_table_setwidths(struct zt_w *w, const short *px);   /* (a program's remembered widths) */
+/* segments: n pieces side by side, one chosen (value), fn on a change */
+struct zt_w *zt_segment(const char *const *labels, int n, int sel, zt_cb fn);
+/* an inline bar (no room while empty): zt_info shows kind's message (copied) with up to 3 buttons (labels kept: the
+ * program's; fn(w) with w->value the button pressed, -1 when it went by itself), text 0 hides it */
+struct zt_w *zt_infobar(void);
+void zt_info(struct zt_w *w, int kind, const char *text, const char *const *buttons, int nbtn, zt_cb fn);
+void zt_info_timeout(struct zt_w *w, int ticks);    /* it goes by itself after ticks (100 Hz) */
+/* a canvas of at least w x h: paint(w, x, y, ww, hh) draws the part asked for (clipped to it; window coords), input
+ * gets the pointer and keys (focusable when it has one); zt_draw_part damages a part of it */
+struct zt_w *zt_canvas(int w, int h, void (*paint)(struct zt_w *, int, int, int, int),
+                       int (*input)(struct zt_w *, const struct dpyev *));
+void zt_secret(struct zt_w *field, int on);         /* a field shown as stars */
 void zt_set(struct zt_w *w, int value); /* a check, a radio, a slider, a progress bar, a list's choice, a tab */
 void zt_settext(struct zt_w *w, const char *text);
 void zt_setcount(struct zt_w *w, int count);   /* a list's rows */

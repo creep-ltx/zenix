@@ -37,7 +37,7 @@ static int gad_slot = -1, gad_g, gad_st;        /* the gadget shown under the po
 /* ---- geometry ---- */
 /* managed: placed and kept on the screen as a normal window; framed: also drawn with the manager's frame (D57: a
  * WK_GUEST window is managed but draws its own Amiga frame) */
-static int managed(const struct win *w) { return w->kind != WK_BAR && w->kind != WK_DESKTOP; }
+static int managed(const struct win *w) { return w->kind != WK_BAR && w->kind != WK_DESKTOP && w->kind != WK_OVERLAY; }
 static int framed(const struct win *w) { return managed(w) && w->kind != WK_GUEST; }
 #ifdef ZENITH
 static int bl(const struct win *w) { return framed(w) ? st2on ? st2.left : style.left : 0; }
@@ -642,8 +642,11 @@ static void order_rm(int s)
             order[k++] = order[i];
     norder = k;
 }
-/* the stacking rule: desktops at the back, bars in front, the rest between */
-static int layer(const struct win *w) { return w->kind == WK_DESKTOP ? 0 : w->kind == WK_BAR ? 2 : 1; }
+/* the stacking rule: desktops at the back, bars in front, the rest between; D72: overlays in front of all */
+static int layer(const struct win *w)
+{
+    return w->kind == WK_DESKTOP ? 0 : w->kind == WK_BAR ? 2 : w->kind == WK_OVERLAY ? 3 : 1;
+}
 static void order_put(int s, int back)
 {
     order_rm(s);
@@ -730,8 +733,12 @@ int win_new(int cl, const struct dpywin *d)
         if (!wins[i].id) { s = i; break; }
     if (s < 0)
         return -ENOSPC;
-    if (d->kind > WK_GUEST)
+    if (d->kind > WK_OVERLAY)
         return -EINVAL;
+    if (d->kind == WK_OVERLAY)          /* (D72: one a client) */
+        for (int i = 0; i < NWIN; i++)
+            if (wins[i].id && wins[i].cl == cl && wins[i].kind == WK_OVERLAY)
+                return -EBUSY;
     struct win *w = &wins[s];
     memset(w, 0, sizeof *w);
     do {                                /* a number no window has now (the 16 bits wrap) */

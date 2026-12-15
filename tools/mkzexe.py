@@ -78,15 +78,26 @@ def delta_table(relocs):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--delta"]
-    delta = "--delta" in sys.argv[1:]
+    argv = sys.argv[1:]
+    exports = None
+    if "--exports" in argv:                     # a library (ZLB1): its export list in slot order (tools/mklib.py)
+        i = argv.index("--exports")
+        exports = [n.strip() for n in open(argv[i + 1]) if n.strip()]
+        del argv[i:i + 2]
+    args = [a for a in argv if a != "--delta"]
+    delta = "--delta" in argv
     elf, out = args[0:2]
     stack = int(args[2]) if len(args) > 2 else STACK_DEFAULT
     subprocess.run([PFX + "objcopy", "-O", "binary", elf, out + ".img"], check=True)
     img = bytearray(open(out + ".img", "rb").read())
     if img[4:8] == b"ZEX2":
         return main_v2(elf, out, stack, img)
-    if img[4:8] != b"ZEXE":
+    if img[4:8] == b"ZLB1":
+        if exports is None:
+            sys.exit(f"{elf}: a library (ZLB1) needs --exports LIST")
+        return main_v2(elf, out, stack, img, exports)
+    zexl = img[4:8] == b"ZEXL"
+    if img[4:8] != b"ZEXE" and not zexl:
         sys.exit("no ZEXE header at offset 4 (start.S header missing)")
 
     syms = {}
@@ -98,7 +109,34 @@ def main():
 
     # the relocations of the loaded sections (those of .debug, .comment... are no addresses), by their symbols
     relocs = []
+    imports = []                            # ZEXL (D72): (place, slot << 16 | addend), sorted by place
+
+    def import_slot(sym):
+        """a library program's import: an absolute symbol of the import range (tools/mklib.py's .imp.ld)"""
+        v = sym["value"]
+        if zexl and sym["shndx"] == SHN_ABS and sym["name"] and IMP_BASE <= v < IMP_BASE + 0x10000000 and not v & 0xFFFF:
+            return (v - IMP_BASE) >> 16
+        return None
+
+    errs = []
     for sec, off, typ, sym, add in Elf(elf).relas():
+        slot = import_slot(sym)
+        if slot is not None:
+            what = f"R_68K_{R_NAMES.get(typ, typ)} at {off:#x} in {sec['name']} to {sym['name']}"
+            op = bytes(img[off - 2:off]) if typ == 4 and off >= 2 else b""
+            if op in (b"\x60\xff", b"\x61\xff") and not off & 1 and add == 0:
+                # gcc's tail call (jra: bra.l) or bsr.l to an import: the same 6 bytes as jmp/jsr abs.l, made so
+                img[off - 2:off] = b"\x4e\xf9" if op == b"\x60\xff" else b"\x4e\xb9"
+                imports.append((off, slot << 16))
+            elif typ != 1:
+                errs.append(f"{what}: only a 32-bit address may name a library's symbol")
+            elif off + 4 > len(img) or off & 1:
+                errs.append(f"{what}: not an even word of the image")
+            elif not -0x8000 <= add < 0x8000:
+                errs.append(f"{what}: addend {add} outside 16 bits")
+            else:
+                imports.append((off, slot << 16 | (add & 0xFFFF)))
+            continue
         if typ == 1:
             if sym["shndx"] == SHN_UNDEF and sym["name"]:
                 # an undefined weak symbol is address 0; relocated, it would be the program's own start (as ZEX2:
@@ -112,6 +150,23 @@ def main():
         elif typ not in (4, 5, 6):          # R_68K_PC32, PC16, PC8: valid wherever the program is
             sys.exit(f"unsupported relocation R_68K_{R_NAMES.get(typ, typ)} at {off:#x} in .rela{sec['name']}")
     relocs.sort()
+    imports.sort()
+    if zexl:                                # a5 is the library's (D72 2.7): no code of the program's may name it
+        for a in ("init", "fini"):          # (link/user.ld gathers them into .data between these symbols)
+            if syms.get(f"__{a}_array_start", 0) != syms.get(f"__{a}_array_end", 0):
+                errs.append(f".{a}_array: a library program's start (_zlstart) runs no constructors or destructors")
+        fn = None
+        for line in run(PFX + "objdump", "-d", "--no-show-raw-insn", elf).splitlines():
+            if line.endswith(">:"):
+                fn = line.split("<", 1)[1][:-2]
+            elif "%a5" in line and fn and not fn.startswith("__"):     # (libgcc's helpers save and restore it)
+                errs.append(f"{fn} uses a5 ({line.strip()}): build its object with -ffixed-a5")
+                fn = None                       # (once a function)
+    if errs:
+        for e in errs[:20]:
+            print(f"{elf}: {e}", file=sys.stderr)
+        os.unlink(out + ".img")
+        sys.exit(f"{elf}: cannot be a ZEXL program ({len(errs)} problems)")
 
     while len(img) % 4:
         img.append(0)
@@ -128,8 +183,19 @@ def main():
     img[24:28] = struct.pack(">I", stack)
     if delta and "stage0_blob" not in syms:   # the kernel: its loaders call stage0 through +28 (0 = none, silently)
         sys.exit(f"{elf}: no stage0_blob (dropped by the link? DESIGN D45: section .zinit.stage0)")
-    img[28:32] = struct.pack(">I", syms.get("stage0_blob", 0))
+    if zexl:
+        img[28:32] = struct.pack(">I", len(imports))
+        path = bytes(img[32:56]).split(b"\0")[0]
+        if not path.startswith(b"/lib/") or b".." in path or b"//" in path or len(path) > 23:
+            sys.exit(f"{elf}: the library's path {path!r} is not one under /lib/ (crt0-zl.S)")
+        table += b"".join(struct.pack(">II", p, v) for p, v in imports)
+    else:
+        img[28:32] = struct.pack(">I", syms.get("stage0_blob", 0))
     open(out, "wb").write(bytes(img) + table)
+    if zexl:
+        print(f"{out}: ZEXL image {image_size}B, {len(relocs)} relocs, {len(imports)} imports from "
+              f"{path.decode()}, mem {mem_size}B")
+        return
     print(f"{out}: image {image_size}B, {len(relocs)} relocs{f' ({len(table)} bytes, by distance)' if delta else ''}, mem {mem_size}B")
 
 
@@ -139,6 +205,7 @@ R_NAMES = {0: "NONE", 1: "32", 2: "16", 3: "8", 4: "PC32", 5: "PC16", 6: "PC8", 
 SHF_WRITE, SHF_ALLOC = 1, 2
 SHT_SYMTAB, SHT_RELA, SHT_NOBITS = 2, 4, 8
 SHN_UNDEF, SHN_ABS = 0, 0xFFF1
+IMP_BASE = 0xE0000000                       # tools/mklib.py's import symbols: IMP_BASE + slot << 16
 
 
 class Elf:
@@ -183,7 +250,9 @@ class Elf:
                 yield self.secs[s["info"]], off, info & 0xFF, self.syms[info >> 8], addend
 
 
-def main_v2(elf, out, stack, img):
+def main_v2(elf, out, stack, img, exports=None):
+    """ZEX2, or with exports a library (ZLB1, DESIGN D72): the same layout and rules, its own header (+32 exp_off,
+    +36 nexp instead of the stack and the spare word) and the export table (link addresses, slot order) written into the shared part"""
     E = Elf(elf)
     syms = {s["name"]: s["value"] for s in E.syms if s["name"]}
     text_size, bss_end = syms.get("__text_end"), syms.get("__bss_end")
@@ -328,13 +397,32 @@ def main_v2(elf, out, stack, img):
     mem_size = max(mem_size, len(data))
     rc, rd = sorted(rel["code"]), sorted(rel["data"])
     reloc_off = text_size + len(data)
-    hdr = struct.pack(">8I", text_size, len(data), mem_size, len(rc), len(rd), reloc_off, stack, 0)
     body = bytearray(img[:text_size])
-    body[8:40] = hdr
+    if exports is not None:
+        exp_off = syms.get("__zl_exports")
+        nexp = struct.unpack(">I", body[36:40])[0]
+        if exp_off is None or exp_off & 3 or nexp != len(exports) or exp_off + 4 * nexp > text_size:
+            os.unlink(out + ".img")
+            sys.exit(f"{elf}: no export table of {len(exports)} slots (tools/mklib.py's header)")
+        bad = []
+        for i, n in enumerate(exports):
+            v = syms.get(n)
+            s = next((t for t in E.syms if t["name"] == n and t["bind"] in (1, 2)), None)
+            if v is None or s is None or s["shndx"] in (SHN_UNDEF, SHN_ABS) or s["shndx"] >= len(E.secs) \
+                    or not (v < text_size or text_size < v < bss_end) or v == text_size:
+                bad.append(n)
+                continue
+            body[exp_off + 4 * i:exp_off + 4 * i + 4] = struct.pack(">I", v)
+        if bad:
+            os.unlink(out + ".img")
+            sys.exit(f"{elf}: exports not defined in the library: {' '.join(bad[:20])}")
+        body[8:40] = struct.pack(">8I", text_size, len(data), mem_size, len(rc), len(rd), reloc_off, exp_off, nexp)
+    else:
+        body[8:40] = struct.pack(">8I", text_size, len(data), mem_size, len(rc), len(rd), reloc_off, stack, 0)
     table = b"".join(struct.pack(">I", r) for r in rc + rd)
     open(out, "wb").write(bytes(body) + bytes(data) + table)
     os.unlink(out + ".img")
-    print(f"{out}: ZEX2 shared {text_size}B, data {len(data)}B, mem {mem_size}B, "
+    print(f"{out}: {'ZLB1' if exports is not None else 'ZEX2'} shared {text_size}B, data {len(data)}B, mem {mem_size}B, "
           f"{len(rc)} relocs to code, {len(rd)} to data, {len(slots)} table slots")
 
 

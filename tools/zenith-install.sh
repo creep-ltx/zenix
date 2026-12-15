@@ -39,6 +39,9 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
         done
     done
     # D70 stage 6: the session, its line for dlogin's list, the launcher's programs (when built)
+    if [ -f "$b/libzt.1" ]; then         # D72: the kit's shared library (every Zenith program binds to it at load)
+        echo "rm /lib/libzt.1"; echo "write $b/libzt.1 /lib/libzt.1"; echo "sif /lib/libzt.1 mode 0100755"
+    fi
     if [ -f "$b/zenith.zx" ]; then
         echo "rm /bin/zenith"; echo "write $b/zenith.zx /bin/zenith"; echo "sif /bin/zenith mode 0100755"
         if [ -f "$b/zenith-files.zx" ]; then      # D70 stage 9: the file manager

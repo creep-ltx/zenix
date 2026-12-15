@@ -79,13 +79,22 @@ FILES
                 accent #RRGGBB (the theme's accent replaced, its
                 pictures recoloured), wallpaper theme | colour #RRGGBB
                 | picture PATH fill|fit|centre|tile, font-ui NAME SIZE
-                and font-mono NAME SIZE (the theme's fonts replaced),
+                and font-mono NAME SIZE (the theme's fonts replaced;
+                a proportional mono font gives way to Go Mono, so code
+                lines up),
                 shadows yes|no, start COMMAND (a program started at
                 the session's start, through /bin/sh -c; at most 8).
                 SIGHUP: the file read again and applied at once
     ~/.config/zdesk/mouse, else /etc/zdesk/mouse
                 the mouse (mouseprefs' file), applied at the start and
                 given back at the end, as zdesk does
+    /lib/libzt.1
+                the widget kit, the display library and the libz
+                functions every Zenith program uses, one copy in memory
+                for all of them (DESIGN D72): loaded with the session,
+                shared by every Zenith program started after it. A
+                program built for a newer kit than the one installed is
+                refused ("library too old" in dmesg)
     /usr/share/themes/NAME/  the themes (Daylight, Heritage, Undercity;
                 a user's own in ~/.config/zenith/themes/NAME/ first; at
                 most 8 in the Theme menu); their icons in icons/16,

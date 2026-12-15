@@ -4,7 +4,7 @@ NAME
     ttf2font - draw a TrueType font into an AmigaOS bitmap font
 
 SYNOPSIS
-    ttf2font [-q] [-a] [-o DIR] [-n NAME] FONT.ttf SIZE...
+    ttf2font [-q] [-a] [-s] [-o DIR] [-n NAME] FONT.ttf SIZE...
     ttf2font [-q] -c FONT.ttf [OUT.zcf]
 
 DESCRIPTION
@@ -32,6 +32,12 @@ DESCRIPTION
         symbols the font has (at most 1,024). No NAME.font is written.
         Zenith's display server (displayd-zenith) runs it by itself for a
         program that asks for a smooth font, as displayd does for D51's.
+
+    -s  slants every glyph 12 degrees to the right (an oblique "italic"
+        made from an upright font; the advances unchanged). Name the
+        result with -n: Zenith's display server asks for NAME-italic
+        this way when no NAME-italic.ttf exists (DESIGN D72, the
+        theme's font-italic).
 
     -c  makes the console's Unicode font instead (8 x 8, ZCF1): the
         letters and symbols past U+00FF the font has, into OUT.zcf

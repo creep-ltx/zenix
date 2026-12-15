@@ -325,6 +325,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 "zenith": [("f", 0o755, "build:displayd-zenith.zx", "/sbin/displayd-zenith"),
                            ("d", 0o755, None, "/etc/svctab.d"),
                            ("c", 0o644, "display/server/zenith.svctab", "/etc/svctab.d/zenith"),
+                           # D72: the kit as one shared library (every Zenith program below binds to it at load)
+                           ("f", 0o755, "build:libzt.1", "/lib/libzt.1"),
                            # D70 stage 6: the session, its place in dlogin's list, the launcher's programs
                            ("f", 0o755, "build:zenith.zx", "/bin/zenith"),
                            ("f", 0o755, "build:zenith-files.zx", "/bin/zenith-files"),

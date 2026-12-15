@@ -310,13 +310,16 @@ struct dpydnd {
                              * most the struct's own len bytes of it into data -> the bytes written; -ENOENT (empty),
                              * -EINVAL (a size below DPYCLIP_FIRST), -EFAULT; both -ENODEV on a screen not deep */
 #define DPY_CLIPMAX     65536
+#define DPY_CLIPBIG     (1u << 20)  /* (D72) displayd-zenith takes up to 1 MB; an older server -E2BIG past DPY_CLIPMAX */
 #define CLIP_TEXT       "text"  /* UTF-8 text, lines ended by a newline (the last may have none) */
+#define CLIP_FILE       "file"  /* (D72) a file's absolute path (UTF-8, one line): "copy the file", for data too big
+                                 * to hold (a screenshot past the server's room) */
 struct dpyclip {
     unsigned short size;     /* DPYCLIP_FIRST or more */
     unsigned short pad;
     char type[16];           /* 1-15 bytes of 0x21-0x7E, then a 0: CLIP_TEXT, or a client's own */
     unsigned data;           /* the data (the client's memory) */
-    unsigned len;            /* CLIP_SET: its bytes (0 .. DPY_CLIPMAX); CLIP_GET: in, the room; out, the whole length */
+    unsigned len;            /* CLIP_SET: its bytes (0 .. DPY_CLIPMAX; D72 DPY_CLIPBIG); CLIP_GET: in, the room; out, the whole length */
     unsigned serial;         /* CLIP_GET: out, the clipboard's serial (0: never set) */
 };
 #define DPYCLIP_FIRST   32
@@ -478,6 +481,8 @@ struct dpywin {
 #define WK_DESKTOP      3    /* the manager's desktop: no frame, always at the back, the whole screen */
 #define WK_GUEST        4    /* D57: no frame or shadow of the server's (an AmigaOS window draws its own); managed as
                               * WK_NORMAL otherwise */
+#define WK_OVERLAY      5    /* D72: no frame or shadow, in front of the bars and every window, not the manager's (no
+                              * EV_WM_NEW: shown where asked, given the keys); one a client (-EBUSY); a region picker */
 #define WF_MOTION       1    /* motion events also without a button held */
 #define WF_RMB          2    /* (D57) the program takes the right button: no EV_WM_CLICK for a right press on it */
 #define WF_DROP         4    /* (D70 stage 9) the window takes drops (EV_DROP); a drag let go elsewhere is cancelled */
