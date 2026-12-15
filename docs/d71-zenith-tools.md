@@ -699,7 +699,8 @@ goes (12+), the FS-UAE parts and screenshots (4).
   find going to page 2, zoom, pycairo's embedded TrueType page read (1,237 glyphs). `tools/png68k-test.sh`: zdefl's
   PNGs on the 68020 read back by PIL pixel for pixel. Runs (2026-12-15): Daylight with all nine tools, 47 checks;
   Heritage and 640 x 256 with shot, archive, connect and pdf, 24; Undercity the same, 25; after D72 (the tools as
-  ZEXL programs) Daylight again, 24; zfiles-test, zsession-test and zenith-test pass on the rebased branch.
+  ZEXL programs) Daylight again, 24; zfiles-test, zsession-test, zenith-test and zt-test (35) pass on the rebased
+  branch.
 
 | Program | File (68k) | Its own code | Start, window shown (FS-UAE, an emulator's figure) |
 |---|---|---|---|
