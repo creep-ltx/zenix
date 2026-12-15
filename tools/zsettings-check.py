@@ -114,7 +114,7 @@ check("zenith-settings: search \"ac\"" in log, "typed letters searched the panes
 check(["time-zone", "Europe/Stockholm"] in lines and ["clock-date", "long"] in lines and ["clock-hours", "12"] in lines
       and ["clock-week", "yes"] in lines, "D73: the clock's zone, date, hours and week are in the settings")
 import re
-check(re.search(r'zenith: clock "\w+ \d+ \w+ \d+  Week \d+  \d+:\d\d [AP]M" \(zone Europe/Stockholm\)', log) is not None
+check(re.search(r'zenith: clock \w+ \d+ \w+ \d+  Week \d+  \d+:\d\d [AP]M \(zone Europe/Stockholm\)', log) is not None
       and "zenith: settings read again, the theme's unchanged" in log,
       "D73: the panel's clock followed (long date, week, 12 hours, Stockholm) without the theme published again")
 pic, before = card("pic-day", 800, 600), card("about-day", 800, 600)

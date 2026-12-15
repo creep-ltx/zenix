@@ -252,7 +252,8 @@ static struct client cls[NCL];
 
 /* ---- images ---- */
 #ifdef ZENITH
-#define NIMG 256                        /* D70: a theme's parts and icons besides the programs' own */
+#define NIMG 320                        /* D70: a theme's parts and icons besides the programs' own (D73: 41 icons at
+                                         * two sizes and 59 parts, twice while a theme replaces another: 288) */
 #else
 #define NIMG 48
 #endif
@@ -275,7 +276,12 @@ const u8 *dpy_image(int id, int cl, struct bm **img)
 #ifdef ZENITH
 /* ---- D70 stage 4: shared images (DPY_IMAGE_NAME, DPY_IMAGE_FIND): the manager's images by name. An id once named is
  * never given again while the server runs (shbits), so a program's stale id draws nothing, never another image ---- */
+#ifdef ZENITH
+#define NSHARED 192                     /* (D73: the theme's 59 parts, 41 icons at two sizes, the pointer and the
+                                         * wallpaper's: 145 names, room for a theme's growth) */
+#else
 #define NSHARED 128
+#endif
 static struct { u16 id; char name[DPYIMG_NAME]; } shn[NSHARED];
 static u8 shbits[8192];
 static int shared_was(u32 id) { return id < 65536 && (shbits[id >> 3] >> (id & 7) & 1); }

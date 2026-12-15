@@ -7,7 +7,12 @@
 #include "zenith.h"
 #include "../imgload.h"
 
-static int grad_id, tile_id, tile_w, tile_h, gh, art_id, art_w, art_h;
+static int grad_id, tile_id, tile_w, tile_h, gh, art_w, art_h;
+/* the art in strips of ART_ROWS (D73: no single block of a few hundred KB in the session or the server, which a
+ * long-running desktop with fragmented memory cannot always give: zsession-test's third theme switch on 8 MB) */
+#define ART_ROWS 32
+#define ART_N 40
+static int art_ids[ART_N];
 /* D70 stage 12 (docs/d70-zenith.md 28.3): the user's wallpaper (zenith-settings): a colour, or a picture decoded by
  * the picture decoders (/lib/img, as zenith-view) while the session runs on, shown as tiles of at most 64 rows; the
  * theme's wallpaper (or the colour) until it has come. Fill: as large as covers the screen, the middle of it; fit:
@@ -146,9 +151,11 @@ static void wall_free(void)
         dpy_image_free(grad_id);
     if (tile_id > 0)
         dpy_image_free(tile_id);
-    if (art_id > 0)
-        dpy_image_free(art_id);
-    grad_id = tile_id = art_id = 0;
+    for (int i = 0; i < ART_N; i++)
+        if (art_ids[i] > 0)
+            dpy_image_free(art_ids[i]);
+    memset(art_ids, 0, sizeof art_ids);
+    grad_id = tile_id = art_w = art_h = 0;
     free(gcol);
     gcol = 0;
 }
@@ -192,16 +199,20 @@ static void art_make(void)
     const unsigned *tp = zt_th.wallkind == 2 ? zt_wall_px[0] : 0;
     int tw = zt_wall_w[0], th = zt_wall_h[0];
     int W = !tp || (tw > 0 && aw % tw == 0) ? aw : dpy_w, rows = ah - cy;
-    unsigned *o = malloc((u32)W * (u32)rows * 4);
-    if (!o)
+    if (rows > ART_N * ART_ROWS)
+        rows = ART_N * ART_ROWS;
+    unsigned *o = malloc((u32)W * ART_ROWS * 4);
+    if (!o) {
+        dprintf(2, "zenith: the wallpaper's art (%d x %d): %s\n", W, rows, zwhy("no memory"));
         return;
+    }
     /* (no divide a pixel: the art's and the tile's columns and the tile's row are counted along; an opaque art pixel
      * is copied, a clear one is the background, only the edges blend) */
     int ty = tp ? (y0 % th) : 0;
     for (int y = 0; y < rows; y++) {
         const unsigned *arow = ap + (u32)(cy + y) * (u32)aw, *trow = tp ? tp + (u32)ty * (u32)tw : 0;
         unsigned bgc = gcol ? gcol[y0 + y] & 0xFFFFFF : zt_th.col[ZC_DESKTOP] & 0xFFFFFF;
-        unsigned *orow = o + (u32)y * (u32)W;
+        unsigned *orow = o + (u32)(y % ART_ROWS) * (u32)W;
         for (int x = 0, ax = 0, tx = 0; x < W; x++) {
             unsigned bg = trow ? trow[tx] & 0xFFFFFF : bgc;     /* (a tile's premultiplied pixel: over black) */
             unsigned s = arow[ax], a = s >> 24;
@@ -213,11 +224,17 @@ static void art_make(void)
         }
         if (tp && ++ty == th)
             ty = 0;
+        if (y % ART_ROWS == ART_ROWS - 1 || y == rows - 1) {    /* a strip done: to the server */
+            int id = dpy_image_argb(W, y % ART_ROWS + 1, o);
+            if (id <= 0) {              /* (said: a desktop without its art is otherwise silent) */
+                dprintf(2, "zenith: the wallpaper's art (%d x %d, rows %d-%d): %s\n", W, rows, y / ART_ROWS * ART_ROWS,
+                        y, zstrerror(id) ? zstrerror(id) : "refused");
+                id = 0;
+            }
+            art_ids[y / ART_ROWS] = id;
+        }
     }
-    art_id = dpy_image_argb(W, rows, o);
     free(o);
-    if (art_id <= 0)
-        art_id = 0;
     art_w = W;
     art_h = rows;
 }
@@ -259,7 +276,7 @@ void desk_draw(int x, int y, int w, int h)     /* the part x, y, w, h (an expose
     if (desk_id <= 0)
         return;
     int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = x + w > dpy_w ? dpy_w : x + w, y1 = y + h > dpy_h ? dpy_h : y + h;
-    int ay = art_id ? dpy_h - art_h : dpy_h, by1 = y1 < ay ? y1 : ay;     /* (the art's rows: only the art) */
+    int ay = art_h ? dpy_h - art_h : dpy_h, by1 = y1 < ay ? y1 : ay;     /* (the art's rows: only the art) */
     if (x0 >= x1 || y0 >= y1)
         return;
     if (wp.wallkind == 1 || (wp.wallkind == 2 && pic_w && (wp.wallfit != 3 || pic_rows >= pic_h))) {
@@ -300,11 +317,15 @@ void desk_draw(int x, int y, int w, int h)     /* the part x, y, w, h (an expose
         else
             zt_fill(desk_id, x0, y0, x1 - x0, by1 - y0, zt_th.col[ZC_DESKTOP]);
     }
-    if (art_id && y1 > ay) {            /* the art: the server copies it (opaque), repeated across */
+    if (art_h && y1 > ay) {             /* the art: the server copies it (opaque), repeated across, strip by strip */
         int ty = y0 > ay ? y0 : ay;
         dpy_clip(desk_id, x0, ty, x1 - x0, y1 - ty);
-        for (int ax = x0 / art_w * art_w; ax < x1; ax += art_w)
-            dpy_rimage(desk_id, art_id, 0, 0, art_w, art_h, ax, ay, 255);
+        for (int k = (ty - ay) / ART_ROWS; k < ART_N && ay + k * ART_ROWS < y1; k++) {
+            int sh = art_h - k * ART_ROWS < ART_ROWS ? art_h - k * ART_ROWS : ART_ROWS;
+            if (art_ids[k] > 0 && sh > 0)
+                for (int ax = x0 / art_w * art_w; ax < x1; ax += art_w)
+                    dpy_rimage(desk_id, art_ids[k], 0, 0, art_w, sh, ax, ay + k * ART_ROWS, 255);
+        }
     }
     dpy_clip(desk_id, 0, 0, 0, 0);
     dpy_flush();
