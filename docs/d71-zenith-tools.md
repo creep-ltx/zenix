@@ -676,8 +676,8 @@ goes (12+), the FS-UAE parts and screenshots (4).
    `DND_PATHS` type with a "make it when dropped" callback would avoid the wait.
 3. **libz's memcpy/memmove by longwords when the ends are not aligned** (the 68020+ allows it; a PNG row is 3w+1
    bytes): zdefl copies by itself meanwhile.
-4. **The kit as a shared library** (batch 1's 11.4): zenith-archive and zenith-pdf are 148 KB and 134 KB, of which
-   ~55 KB each is the kit, libdisplay and libz.
+4. **libzt.1 to export `tinfl_decompress`** (the library holds tinfl for the PNG reader): zenith-archive and
+   zenith-pdf link a copy of their own (8 KB each). (The kit as a shared library, D72, made both 40 KB smaller.)
 5. **User mounts or a mount helper** for SFTP places (12.4), and an SFTP client (D21's approved `sftp`).
 6. **An italic and a serif font in the themes** (batch 1's 11.4 5): zenith-pdf's stand-in for Times is sans.
 
@@ -701,14 +701,18 @@ goes (12+), the FS-UAE parts and screenshots (4).
 
 | Program | File (68k) | Its own code | Start, window shown (FS-UAE, an emulator's figure) |
 |---|---|---|---|
-| zenith-shot | 89,248 | + zdefl 11 KB (tdefl's 9 KB gone) | as batch 1 |
-| zenith-archive | 141 KB | archive 23 KB, arcz 12 KB, zdefl 11 KB, readers 27 KB, chooser | 2.5-2.8 s (a zip listed in 30 ms, a tar.gz in 176 ms) |
-| zenith-connect | 71 KB | 9 KB + places 2 KB | 2.2 s |
-| zenith-pdf | 130 KB | pdf 12, pdfobj 13, pdfdraw 23, pdfrast 3.5, ttf 10 KB, chooser | 8.9 s with the first page drawn (page read 0.4 s, drawn 5.8 s); a page of 1,237 TrueType glyphs: read 4.1 s, drawn 8.0 s |
+| zenith-shot | 44,876 (ZEXL) | + zdefl 11 KB (tdefl's 9 KB gone) | as batch 1 |
+| zenith-archive | 103,456 (ZEXL) | archive 23 KB, arcz 12 KB, zdefl 11 KB, readers 27 KB, its own tinfl 8 KB | 2.5-2.8 s (a zip listed in 30 ms, a tar.gz in 176 ms) |
+| zenith-connect | 26,984 (ZEXL) | 9 KB + places 2 KB | 2.2 s |
+| zenith-pdf | 91,080 (ZEXL) | pdf 12, pdfobj 13, pdfdraw 23, pdfrast 3.5, ttf 10 KB, its own tinfl 8 KB | 8.9 s with the first page drawn (page read 0.4 s, drawn 5.8 s); a page of 1,237 TrueType glyphs: read 4.1 s, drawn 8.0 s |
+
+(Since D72 the tools are ZEXL programs bound to /lib/libzt.1: the kit, libdisplay and libz are shared; the start
+times were measured before, with the kit linked in.)
 
 **The screenshot's PNG, 800 x 600, zenith-shot -s (FS-UAE's A1200 68EC020 14 MHz, 8 MB: an emulator's figures):**
-Undercity 22.5 s in all, 20.1 s of it the PNG (batch 1: 232 s and 224 s), 133 KB; Daylight 14.4 s, 10.8 s the PNG
-before the row filter was fused into the compressor (batch 1: 41 s and 31 s). Not yet "a few seconds" for a noisy
+Undercity 22.5 s in all, 20.1 s of it the PNG (batch 1: 232 s and 224 s), 133 KB; Daylight 13.9 s, 9.2 s the PNG, 31
+KB (batch 1: 41 s and 31 s; 10.8 s before the row filter was fused into the compressor); Heritage 10.6 s, 7.5 s the
+PNG, 13 KB (batch 1: 38 s and 24 s). Not yet "a few seconds" for a noisy
 screen: the 68020's per-byte work (filter, check sum, the match loop) is now the cost; the next step is assembler
 for the fused filter and the literal path (13.7). On the 4 MB emulated machine `png68k-test` is slower (its 1.44 MB
 screen partly in chip RAM).
