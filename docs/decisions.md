@@ -281,3 +281,8 @@ Passwords for network shares (and later mail, calendar sync, SFTP, IRC) can be s
 unlocked at login with the login password, so connecting needs no question. A "remember the password" choice where a
 password is asked; a Settings page to see and remove saved entries; the store stays locked for other users and after
 logout. Comes next, before the network programs, which use it.
+
+## 2026-12-16: Players and the browser before the BBS kit (partner)
+
+New order after the network programs: the video/audio player, the music player (Zenix BBMP), the web browser, then
+the BBS kit, then ZINE and the rest.
