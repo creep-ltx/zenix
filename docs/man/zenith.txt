@@ -114,6 +114,9 @@ FILES
                 defaults short, dm, 24, no, no, monday, UTC. Each line
                 the user's, else the system's.
                 SIGHUP: the file read again and applied at once
+    /lib/zenith/calday
+                the calendar's reader of the events below, started
+                while the calendar is open (the session keeps no copy)
     ~/.local/share/calendar/
                 the calendar's events: iCalendar (.ics) files in it and
                 in its folders (one a calendar, vdir's layout: the files
