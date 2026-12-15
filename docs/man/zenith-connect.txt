@@ -1,0 +1,61 @@
+ZENITH-CONNECT(1)		Zenix manual
+
+NAME
+    zenith-connect - Zenith's network places: NFS exports in Files
+
+SYNOPSIS
+    zenith-connect [-v] [-at X Y] [-size W H] [-c NAME]
+    zenith-connect -K
+
+DESCRIPTION
+    A window of remembered network places, for Zenith (zenith(1); the
+    package zenith): NFS exports (a NAS's shared folders) in a table with
+    their state. Add (Ctrl+N) asks for the export as HOST:/EXPORT (for
+    example nas:/volume1/music); the place is named after the export's last
+    part. Connect (Return, or a double click) makes the folder
+    ~/Network/NAME and mounts the export there (mount -t nfs, mount(8)):
+    root does it itself, another user through sudo(8), whose password is
+    asked in the window's bar and never kept. Disconnect unmounts it.
+    Open (Ctrl+O) shows it in zenith-files. Remove (Del) forgets a place
+    that is not connected.
+
+    Connected places are mounts, so zenith-files shows them in its
+    sidebar; remembered places that are not connected show there dimmed,
+    and a click on one runs zenith-connect -c NAME, as does its "Connect to
+    server..." row this window. Errors are mount's own words, in the bar.
+
+OPTIONS
+    -c NAME connect the remembered place NAME at once (the window shows only
+            for sudo's question or an error) and end when it is connected
+    -v      say what it does on standard output (the tests read it)
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+
+    Keys: ~/.config/zenith-connect/keys, written with the built-in keys
+    when missing: Ctrl+N add, Del remove, Return connect or disconnect,
+    Ctrl+O open in Files, Ctrl+R read the places again, F1 the keys, Ctrl+Q
+    or Ctrl+W end, Esc cancel.
+
+EXIT STATUS
+    0 closed (with -c: connected); 1 no display, or -c's place not
+    connected; 2 a usage error.
+
+FILES
+    ~/.config/zenith-files/places   the remembered places, a line each:
+                                    nfs NAME HOST:/EXPORT [OPTIONS]
+                                    (# comments kept); shared with
+                                    zenith-files; no password is in it
+    ~/Network/NAME                  where a place is mounted
+
+NOTES
+    NFS is not encrypted: use it at home, not over the Internet. A place's
+    name is at most 23 letters, digits, '.', '_' or '-', and its folder's
+    path at most 47 bytes (the kernel's mount table). SFTP places need an
+    SFTP client, which Zenix does not have yet (docs/d71-zenith-tools.md
+    12.4 has its design). At most 16 places.
+
+SEE ALSO
+    mount(8), umount(8), sudo(8), zenith-files(1)

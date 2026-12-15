@@ -4,6 +4,8 @@
 # 8 MB of fast RAM, Zenith installed as its package gives it (tools/zenith-install.sh), a pretend card of 800 x 600 at
 # 32 bits in Daylight, Heritage and Undercity, then 640 x 256. ztgallery -s starts the session and drives each tool
 # by keys and clicks; the tools' verbose lines (-v) and the card's dumps are checked by tools/ztools-check.py.
+# Batch 2 (D71 12): archive (a zip: a folder, extract, add; a tar.gz), connect (places added, a failing mount, one
+# removed), pdf (a written PDF: find on page 2, zoom; pycairo's with embedded TrueType when there is pycairo).
 # usage: tools/ztools-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; ZX_PART="calc monitor ..." only those;
 #        ZX_THEMES="daylight ..." only those themes; ZT_SHOTS=DIR keeps the screenshots as ztools-TOOL-THEME-*.png)
 cd "$(dirname "$0")/.." || exit 1
@@ -11,12 +13,13 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zx-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-ztools.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
-TOOLS=${ZX_PART:-calc monitor shot software mdview help}
+TOOLS=${ZX_PART:-calc monitor shot software mdview help archive connect pdf}
 THEMES=${ZX_THEMES:-daylight heritage undercity}
 progs=""
 for t in $TOOLS; do progs="$progs $B/zenith-$t.zx"; done
 case " $TOOLS " in *" shot "*) progs="$progs $B/zgrab.zx";; esac
 case " $TOOLS " in *" mdview "*|*" help "*) progs="$progs $B/img-png.zx";; esac
+case " $TOOLS " in *" pdf "*) progs="$progs $B/img-jpeg.zx";; esac
 # shellcheck disable=SC2086
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
     "$B/zenith.zx" "$B/zenith-view.zx" $progs >"$OUT/build.log" 2>&1 ||
@@ -79,11 +82,15 @@ debugfs -R "ls -l /root/zx" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | gre
     python3 tools/ztmodel.py png "$OUT/$f" $w $h 4 "$OUT/${f%.raw}.png" >/dev/null 2>&1
 done
 debugfs -R "dump /root/zx/grab-user.txt $OUT/grab-user.txt" "$B/zenix.hdf" >/dev/null 2>&1
+# batch 2 (D71 12): the zip as the window left it, a file it extracted, the places file
+debugfs -R "dump /root/zx/test.zip $OUT/test.zip" "$B/zenix.hdf" >/dev/null 2>&1
+debugfs -R "dump /root/zx/test/docs/notes/todo.txt $OUT/extracted-todo.txt" "$B/zenix.hdf" >/dev/null 2>&1
+debugfs -R "dump /.config/zenith-files/places $OUT/places" "$B/zenix.hdf" >/dev/null 2>&1
 debugfs -R "ls /Pictures" "$B/zenix.hdf" 2>/dev/null | tr -s ' ' '\n' | grep -o 'Screenshot.*' > "$OUT/pictures.txt" || true
 debugfs -R "ls -p /Pictures" "$B/zenix.hdf" 2>/dev/null | awk -F/ '$6 ~ /^Screenshot/ {print $6}' | while IFS= read -r f; do
     debugfs -R "dump \"/Pictures/$f\" \"$OUT/$f\"" "$B/zenix.hdf" >/dev/null 2>&1
 done
-grep -a 'zenith-\(calc\|monitor\|shot\|software\|mdview\|help\): \|grab: ' "$LA" | sed 's/^/  /' | head -150
+grep -a 'zenith-\(calc\|monitor\|shot\|software\|mdview\|help\|archive\|connect\|pdf\): \|grab: ' "$LA" | sed 's/^/  /' | head -250
 # shellcheck disable=SC2086
 python3 tools/ztools-check.py check "$OUT" "$LA" $TOOLS
 r=$?

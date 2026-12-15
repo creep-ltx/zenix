@@ -1,0 +1,101 @@
+ZENITH-ARCHIVE(1)		Zenix manual
+
+NAME
+    zenith-archive - Zenith's archives: open, extract, make and change
+
+SYNOPSIS
+    zenith-archive [-v] [-at X Y] [-size W H] [ARCHIVE]
+    zenith-archive -l ARCHIVE
+    zenith-archive -x ARCHIVE [-C DIR] [-f] [-P] [NAME...]
+    zenith-archive -c ARCHIVE [-P] FILE...
+    zenith-archive -a ARCHIVE [-P] FILE...
+    zenith-archive -d ARCHIVE [-P] NAME...
+    zenith-archive -K
+
+DESCRIPTION
+    A window for archives, for Zenith (zenith(1); the package zenith). It
+    opens tar, tar.gz (.tgz), a lone .gz, zip, LhA (.lha, .lzh) and LZX
+    archives and shows their members folder by folder: a path bar of the
+    folders inside (a click goes back up), a table of names, sizes, packed
+    sizes and dates (a click on a column's header sorts by it), a search
+    field. Return or a double click opens a folder, or a file with its
+    program (it is taken out into ~/.cache/zenith-archive/open first).
+
+    Extract (Ctrl+E) asks in the bar where: by default the archive's own
+    folder when everything in it is inside one folder, else a new folder
+    named after the archive beside it. Marked members (Space, or Ctrl+click)
+    are extracted, else everything. The progress shows in the status line;
+    Esc stops. A name that would lead out of the folder (.., a path from /,
+    an Amiga device's colon), a link, or a kind of member that is not a
+    file or folder is refused and named; a file that is already there is
+    kept and named, never written over.
+
+    Members dragged out of the window (to zenith-files or the desktop) are
+    taken out into ~/.cache/zenith-archive/drag first; the drag is their
+    paths, so the target copies them as from any folder. Files dropped on
+    the window are added (zip, tar, tar.gz); dropped on an empty window
+    they make a new archive, its name asked in the bar (a .zip by default;
+    .tar, .tar.gz, .tgz and .gz name the others). Del removes the marked or
+    chosen members from a zip or tar archive. LhA, LZX and .gz archives are
+    read only: adding to one offers a .zip of the same name.
+
+    The window's long work is this program's command line in a child
+    process, so the window keeps answering:
+
+OPTIONS
+    -l ARCHIVE
+            list the members: size, packed size, date, name ("(refused)"
+            after a name that would not be extracted)
+    -x ARCHIVE
+            extract everything, or the NAMEs given (a folder's name takes
+            what is in it), into the default folder (above) or -C DIR
+    -f      with -x: replace files that are there
+    -c ARCHIVE
+            make a new archive of the FILEs and folders (each under its own
+            last name); its kind by its ending: .zip (deflate, stored for
+            files already packed), .tar, .tar.gz or .tgz, .gz (one file)
+    -a ARCHIVE
+            add the FILEs to a zip or tar archive (a member of the same
+            name is replaced); the archive is written anew beside the old
+            one and renamed over it
+    -d ARCHIVE
+            remove the NAMEd members the same way
+    -P      progress lines on standard output (P DONE TOTAL in bytes,
+            D FOLDER, E FILES FAILED): what the window reads
+    -v      say what it does on standard output (the tests read it)
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+
+    Keys: every key is the keys file's, ~/.config/zenith-archive/keys,
+    written with the built-in keys when missing. The built-in keys: Ctrl+O
+    open, Ctrl+N new, Ctrl+E extract, Ctrl+D add, Del remove, Ctrl+F or /
+    find, Return enter, Backspace or Alt+Up up a folder, Space mark,
+    Ctrl+A mark all, F1 the keys, Ctrl+Q or Ctrl+W end, Esc cancel (or stop
+    the work under way).
+
+EXIT STATUS
+    0 done; 1 a member failed or was refused (the others are done); 2 a
+    usage error, or the archive could not be read or written.
+
+FILES
+    ~/.config/zenith-archive/keys       the keys
+    ~/.config/zenith-archive/settings   window W H, sort, sort-desc
+    ~/.cache/zenith-archive/            members taken out for a drag or to
+                                        open (emptied at the next start)
+
+NOTES
+    The readers are the system's own: LhA and LZX are unlha's (D33), zip
+    is Ahiru's, gzip's inflate is miniz's; tar and gz are read by
+    zenith-archive itself and written with Zenith's deflate (zdefl). LhA
+    and LZX archives cannot be made (Zenix has no LhA or LZX compressor).
+    Zip: no encryption, no ZIP64 (members over 4 GB), no other methods
+    than stored and deflate. Tar: files, folders and long names (GNU, pax
+    path); links are listed and refused; ownership is not restored. A .gz
+    holding several members is read to the end of its first. 20000 members
+    are listed at most (said). Members cannot be renamed inside an archive.
+
+SEE ALSO
+    unlha(1), tar(1), gzip(1), zenith-files(1)

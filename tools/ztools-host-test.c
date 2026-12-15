@@ -2,10 +2,107 @@
 /* tools/ztools-host-test.sh's program (DESIGN D71 9): Zenith's small tools' pure parts on the PC.
  *   ztools-host-test calc          expressions on stdin ("mode PROG BITS SIGN BASE" lines switch the mode) -> results
  *   ztools-host-test png W H OUT   a test pattern written by pngw.c
- *   ztools-host-test md FILE       the document's blocks laid out at 400 pixels (a font of 7 pixels a character) */
+ *   ztools-host-test md FILE       the document's blocks laid out at 400 pixels (a font of 7 pixels a character)
+ *   ztools-host-test zdefl LEVEL IN OUT      IN as raw deflate by zdefl.c (D71 12.1)
+ *   ztools-host-test arc l ARCHIVE           the members (size, the name, "!" refused) (D71 12.2)
+ *   ztools-host-test arc x ARCHIVE DIR       every member that may be written, into DIR (none over a file)
+ *   ztools-host-test arc c OUT FILE...       a new archive (its kind by its name) of the files and folders
+ *   ztools-host-test arc r IN OUT            every member of IN copied into a new OUT (its kind by its name)
+ *   ztools-host-test pdf FILE PAGE DPI OUT   the page drawn as a PPM at DPI, its text and notes on the output (D71 12.5) */
 #include "../display/ztools/calcnum.h"
 #include "../display/ztools/pngw.h"
 #include "../display/ztools/mdr.h"
+#include "../display/ztools/zdefl.h"
+#include "../display/ztools/arcz.h"
+#include "arcread.h"
+#include "../display/ztools/pdfint.h"
+
+void *arc_alloc(unsigned long n) { return calloc(1, n ? n : 1); }
+void arc_free(void *p) { free(p); }
+static int fout(void *ctx, const void *p, unsigned n) { return fwrite(p, 1, n, ctx) == n ? 0 : -EIO; }
+static int l_one(void *ctx, const struct arcent *e)
+{
+    (void)ctx;
+    printf("%lu %s%s%s\n", e->size, e->name, e->isdir ? "/" : "", !az_safe(e->name) || (e->method == AM_REFUSED && !strstr(e->name, ".zip")) ? " !" : "");
+    return 1;
+}
+struct xc { struct azarc *a; const char *dir; int fail; };
+static int x_write(void *ctx, const void *p, long n) { return fwrite(p, 1, (size_t)n, ctx) == (size_t)n; }
+static int x_one(void *ctx, const struct arcent *e)
+{
+    struct xc *x = ctx;
+    if (e->isdir || !az_safe(e->name) || (x->a->kind != AZ_ZIP && e->method >= AM_DIR)) return 1;
+    char p[1024];
+    snprintf(p, sizeof p, "%s/%s", x->dir, e->name);
+    for (char *q = p + strlen(x->dir) + 1; (q = strchr(q, '/')); q++) { *q = 0; mkdir(p, 0755); *q = '/'; }
+    FILE *f = fopen(p, "wx");
+    if (!f) { x->fail++; return 1; }
+    struct arcsink s = { x_write, f };
+    int r = az_extract(x->a, e, &s);
+    fclose(f);
+    if (r) { printf("fail %s %d\n", e->name, r); x->fail++; }
+    return 1;
+}
+struct rc { struct azw *w; struct azarc *a; int fail; };
+static int r_one(void *ctx, const struct arcent *e)
+{
+    struct rc *c = ctx;
+    if (!az_safe(e->name) || (c->a->kind != AZ_ZIP && (e->method == AM_REFUSED || e->method == AM_OTHER))) return 1;
+    int r = azw_copy(c->w, c->a, e);
+    if (r) { printf("copy %s %d\n", e->name, r); c->fail++; }
+    return 1;
+}
+static int arc_main(int argc, char **argv)
+{
+    struct azarc a;
+    if (argc >= 4 && !strcmp(argv[2], "l")) {
+        int r = az_open(&a, argv[3]);
+        if (r) { printf("open %d\n", r); return 1; }
+        printf("kind %s\n", az_kind_word(a.kind));
+        r = az_list(&a, l_one, 0);
+        az_close(&a);
+        arc_freetables();
+        printf("list %d\n", r);
+        return 0;
+    }
+    if (argc == 5 && !strcmp(argv[2], "x")) {
+        int r = az_open(&a, argv[3]);
+        if (r) { printf("open %d\n", r); return 1; }
+        struct xc x = { &a, argv[4], 0 };
+        r = az_list(&a, x_one, &x);
+        az_close(&a);
+        arc_freetables();
+        printf("extract %d fail %d\n", r, x.fail);
+        return 0;
+    }
+    if (argc >= 5 && !strcmp(argv[2], "c")) {
+        struct azw *w = azw_open(argv[3], az_kind_by_name(argv[3]), -1);
+        if (!w) { printf("open failed\n"); return 1; }
+        int r = 0;
+        for (int i = 4; i < argc && !r; i++) {
+            const char *b = strrchr(argv[i], '/');
+            r = azw_file(w, b ? b + 1 : argv[i], argv[i]);
+        }
+        if (r) { azw_abort(w); printf("add %d\n", r); return 1; }
+        r = azw_close(w);
+        printf("close %d\n", r);
+        return r ? 1 : 0;
+    }
+    if (argc == 5 && !strcmp(argv[2], "r")) {
+        int r = az_open(&a, argv[3]);
+        if (r) { printf("open %d\n", r); return 1; }
+        struct azw *w = azw_open(argv[4], az_kind_by_name(argv[4]), -1);
+        if (!w) { az_close(&a); printf("open failed\n"); return 1; }
+        struct rc c = { w, &a, 0 };
+        r = az_list(&a, r_one, &c);
+        az_close(&a);
+        arc_freetables();
+        int k = azw_close(w);
+        printf("copy %d fail %d close %d\n", r, c.fail, k);
+        return 0;
+    }
+    return 2;
+}
 
 /* the display and the kit, as mdr.c calls them: a font of 7 x 16 pixels, nothing drawn */
 struct zt_theme zt_th;
@@ -48,15 +145,19 @@ int main(int argc, char **argv)
         }
         return 0;
     }
-    if (argc == 5 && !strcmp(argv[1], "png")) {
+    if ((argc == 5 || argc == 6) && !strcmp(argv[1], "png")) {
+        extern int pngw_level;
+        int flat = argc == 6;           /* (rows in runs of 8 alike: zdefl_repeat; the level the 6th word) */
+        if (flat) pngw_level = atoi(argv[5]);
         int w = atoi(argv[2]), h = atoi(argv[3]);
         FILE *f = fopen(argv[4], "wb");
         struct pngw p;
         unsigned *row = malloc((size_t)w * 4);
         if (!f || !row || pngw_open(&p, w, h, out, f)) return 1;
         for (int y = 0; y < h; y++) {
+            int yy = flat ? y / 8 : y;
             for (int x = 0; x < w; x++)
-                row[x] = (unsigned)((x * 7 + y) & 255) << 16 | (unsigned)((y * 3) & 255) << 8 | (unsigned)(((x ^ y) * 5) & 255);
+                row[x] = (unsigned)((x * 7 + yy) & 255) << 16 | (unsigned)((yy * 3) & 255) << 8 | (unsigned)(((x ^ yy) * 5) & 255);
             if (pngw_row(&p, row)) return 1;
         }
         int r = pngw_close(&p);
@@ -82,6 +183,69 @@ int main(int argc, char **argv)
         md_free(d);
         return 0;
     }
-    fprintf(stderr, "usage: ztools-host-test calc | png W H OUT | md FILE\n");
+    if (argc == 5 && !strcmp(argv[1], "zdefl")) {
+        FILE *f = fopen(argv[3], "rb"), *o = fopen(argv[4], "wb");
+        if (!f || !o) return 1;
+        struct zdefl *z = zdefl_new(atoi(argv[2]), fout, o);
+        static unsigned char b[7777];       /* (an odd size: the writes cross the buffer's edges) */
+        size_t n;
+        int r = 0;
+        while (!r && (n = fread(b, 1, sizeof b, f)) > 0) r = zdefl_write(z, b, (unsigned)n);
+        if (!r) r = zdefl_finish(z);
+        zdefl_free(z);
+        fclose(f);
+        fclose(o);
+        return r ? 1 : 0;
+    }
+    if (argc >= 3 && !strcmp(argv[1], "arc")) return arc_main(argc, argv);
+    if (argc == 6 && !strcmp(argv[1], "pdf")) {
+        pdf_font_sans = "display/ttf/go.ttf";
+        pdf_font_mono = "display/ttf/go-mono.ttf";
+        struct pdf p;
+        int r = pdf_open(&p, argv[2]);
+        if (r) { printf("open %d %s\n", r, p.why); return 0; }
+        int pg = atoi(argv[3]);
+        printf("pages %u\n", p.npages);
+        struct ptext t;
+        int w, h;
+        struct pdl *d = pdf_page(&p, (unsigned)pg, atoi(argv[4]) * 65536 / 72, &w, &h, &t);
+        if (!d) { printf("page failed %s\n", p.why); pdf_close(&p); return 0; }
+        unsigned *px = malloc((size_t)w * 32 * 4);
+        FILE *o = fopen(argv[5], "wb");
+        fprintf(o, "P6\n%d %d\n255\n", w, h);
+        for (int y = 0; y < h; y += 32) {
+            int n = h - y < 32 ? h - y : 32;
+            pdl_draw(d, px, w, y, n);
+            for (int i = 0; i < w * n; i++) { unsigned v = px[i]; fputc((int)(v >> 16 & 255), o); fputc((int)(v >> 8 & 255), o); fputc((int)(v & 255), o); }
+        }
+        fclose(o);
+        int nk[3] = { 0, 0, 0 };
+        for (unsigned i = 0; i < d->nit; i++) nk[d->it[i].kind]++;
+        printf("size %d %d\nitems %d fills %d glyphs %d images\nnotes %s\ntext ", w, h, nk[0], nk[1], nk[2], pdl_notes(d));
+        if (getenv("PDF_DUMP"))
+            for (struct pfont *f = d->fonts; f; f = f->next)
+                printf("font have %d embedded %d cid %d symbolic %d glyphs %u cmapfmt %u widths %d\n", f->have, f->embedded, f->cid, f->symbolic, f->t.nglyphs, f->t.cmapfmt, f->nw);
+        if (getenv("PDF_DUMP")) {
+            for (unsigned i = 0; i < d->nit; i++) {
+                if (d->it[i].kind == IT_FILL) {
+                    printf("fill %08x rows %d-%d clip %d,%d-%d,%d pts", d->it[i].colour, d->it[i].y0, d->it[i].y1, d->it[i].cx0, d->it[i].cy0, d->it[i].cx1, d->it[i].cy1);
+                    for (unsigned k = 0; k < d->it[i].f.n && k < 12; k++) printf(" %d,%d", d->pt[d->it[i].f.first + 2 * k] / 16, d->pt[d->it[i].f.first + 2 * k + 1] / 16);
+                    printf("\n");
+                } else if (d->it[i].kind == IT_GLYPH && i < 40) printf("glyph %u em64 %d at %d,%d rows %d-%d\n", d->it[i].g.gid, d->it[i].g.em64, d->it[i].g.x / 16, d->it[i].g.y / 16, d->it[i].y0, d->it[i].y1);
+            }
+        }
+        for (unsigned i = 0; i < t.n; i++) {
+            unsigned c = t.ch[i];
+            if (c < 0x80) putchar((int)c); else if (c < 0x800) { putchar(0xC0 | (c >> 6)); putchar(0x80 | (c & 63)); }
+            else { putchar(0xE0 | (c >> 12)); putchar(0x80 | ((c >> 6) & 63)); putchar(0x80 | (c & 63)); }
+        }
+        printf("\n");
+        ptext_free(&t);
+        pdl_free(d);
+        free(px);
+        pdf_close(&p);
+        return 0;
+    }
+    fprintf(stderr, "usage: ztools-host-test calc | png W H OUT | md FILE | zdefl L IN OUT | arc ...\n");
     return 2;
 }

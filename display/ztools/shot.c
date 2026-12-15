@@ -685,6 +685,7 @@ static void idle(void)
 }
 static void setting(const char *k, const char *v)
 {
+    if (!strcmp(k, "png-level")) { int l = atoi(v); pngw_level = l < 0 ? 0 : l > 2 ? 2 : l; }   /* D71 12.1 */
     if (!strcmp(k, "mode")) mode = !strcmp(v, "window") ? 1 : !strcmp(v, "region") ? 2 : 0;
     else if (!strcmp(k, "delay")) { int d = atoi(v); delay_i = d >= 10 ? 3 : d >= 5 ? 2 : d >= 2 ? 1 : 0; }
 }

@@ -25,3 +25,47 @@ enum { ZLED_MORE, ZLED_DONE, ZLED_CANCEL, ZLED_EOF, ZLED_OTHER, ZLED_FULL };
 #define ZK_CDOWN 321
 #define ZK_CLEFT 322
 #define ZK_CRIGHT 323
+/* D71 12 (arcz.c, the archives): the system calls as the PC's POSIX calls */
+#include <fcntl.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+struct ustat { u32 ino, mode, size, mtime, uid, gid, links; };
+static int zerrno;
+static inline int zneg(int r) { if (r < 0) zerrno = errno; return r < 0 ? -errno : r; }
+static inline int zstatc(int r, const struct stat *s, struct ustat *u)
+{ if (r == 0) { memset(u, 0, sizeof *u); u->mode = s->st_mode; u->size = (u32)s->st_size; u->mtime = (u32)s->st_mtime; } return zneg(r); }
+static inline int sys_open(const char *p, int f) { return zneg(open(p, f, 0644)); }
+static inline int sys_close(int fd) { return zneg(close(fd)); }
+static inline int sys_read(int fd, void *b, u32 n) { return zneg((int)read(fd, b, n)); }
+static inline int sys_write(int fd, const void *b, u32 n) { return zneg((int)write(fd, b, n)); }
+static inline int sys_lseek(int fd, int o, int w) { return zneg((int)lseek(fd, o, w)); }
+static inline int sys_unlink(const char *p) { return zneg(unlink(p)); }
+static inline int sys_rename(const char *a, const char *b) { return zneg(rename(a, b)); }
+static inline int sys_mkdir(const char *p) { return zneg(mkdir(p, 0755)); }
+static inline int sys_rmdir(const char *p) { return zneg(rmdir(p)); }
+static inline int sys_chmod(const char *p, u32 m) { return zneg(chmod(p, m)); }
+static inline int sys_utimes(const char *p, u32 t) { struct timeval v[2] = { { t, 0 }, { t, 0 } }; return zneg(utimes(p, v)); }
+static inline int sys_fstat(int fd, struct ustat *u) { struct stat s; int r = fstat(fd, &s); return zstatc(r, &s, u); }
+static inline int sys_stat(const char *p, struct ustat *u) { struct stat s; int r = stat(p, &s); return zstatc(r, &s, u); }
+static inline int sys_lstat(const char *p, struct ustat *u) { struct stat s; int r = lstat(p, &s); return zstatc(r, &s, u); }
+static inline int sys_getcwd(char *b, u32 n) { return getcwd(b, n) ? 0 : -errno; }
+static inline const char *zwhy(const char *d) { (void)d; return strerror(zerrno); }
+static inline char *path_join(const char *d, const char *n) { char *s = malloc(strlen(d) + strlen(n) + 2); if (s) sprintf(s, "%s/%s", d, n); return s; }
+static inline void dir_free(char **v, int n) { for (int i = 0; i < n; i++) free(v[i]); free(v); }
+static inline int dir_list(const char *p, char ***out)
+{
+    DIR *d = opendir(p);
+    if (!d) { zerrno = errno; return -1; }
+    char **v = 0; int n = 0; struct dirent *e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        v = realloc(v, (size_t)(n + 2) * sizeof *v);
+        v[n++] = strdup(e->d_name);
+    }
+    closedir(d);
+    if (!v) v = calloc(1, sizeof *v);
+    *out = v;
+    return n;
+}

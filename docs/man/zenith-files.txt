@@ -15,8 +15,11 @@ DESCRIPTION
     folder), the filter and a button that switches between icons and a
     list. At the left, when the window is wide enough, the places: Home,
     System (/), every mounted filesystem the kernel lists (asked when
-    the window opens: floppies, CDs, network and other disks by their
-    kind) and the trash. At the bottom the status line: how many items,
+    the window opens and when it gets the focus again: floppies, CDs,
+    network and other disks by their kind), the network places
+    zenith-connect(1) remembers (one not connected is dim: a click
+    connects it), "Connect to server..." (zenith-connect's window) and the
+    trash. At the bottom the status line: how many items,
     what is selected and its size, or what is being done, with a
     progress bar.
 
@@ -109,4 +112,5 @@ EXAMPLES
     zenith-files -o notes.txt picture.iff
 
 SEE ALSO
-    zenith(1), files(1), show(1), cp(1), mv(1), rm(1), displayd(8)
+    zenith(1), zenith-connect(1), zenith-archive(1), files(1), show(1), cp(1),
+    mv(1), rm(1), displayd(8)

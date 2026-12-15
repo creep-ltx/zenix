@@ -717,7 +717,9 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk) $(patsubst 
     $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no \
     $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
     $(BUILD)/zltest.uo \
-    $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help)
+    $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
+    $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench) $(BUILD)/places.no \
+    $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
@@ -746,7 +748,7 @@ $(BUILD)/zenith.uelf: $(ZENITHOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $
 ZFILESOBJS := $(patsubst %,$(BUILD)/zf-%.no,main list ops pics)
 $(BUILD)/zf-%.no: display/zfiles/%.c display/zfiles/zfiles.h display/zt/zt.h display/keys.h display/display.h display/proto.h display/imgload.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Idisplay/img -Os -c $< -o $@
-$(BUILD)/zenith-files.uelf: $(ZFILESOBJS) $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
+$(BUILD)/zenith-files.uelf: $(ZFILESOBJS) $(BUILD)/places.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D70 stage 10: the picture library's decoders, each a program of its own (display/img/imgdec.c built once a
 # format with its decoder and the box reducer), /lib/img/NAME in the package desktop: zenith-view, zenith-files'
@@ -804,7 +806,7 @@ $(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/mousefile.no $(B
 	$(ZLLINK)
 # DESIGN D71 (docs/d71-zenith-tools.md): Zenith's small tools (display/ztools/), over libzt and the tools' shared
 # frame (zx.c). In the package zenith only (/bin/zenith-NAME)
-ZTOOLSZX := $(patsubst %,$(BUILD)/zenith-%.zx,calc monitor shot software mdview help) $(BUILD)/zgrab.zx
+ZTOOLSZX := $(patsubst %,$(BUILD)/zenith-%.zx,calc monitor shot software mdview help archive connect pdf) $(BUILD)/zgrab.zx
 ZXCOMMON := $(BUILD)/zx-zx.no $(ZLDEPS)
 ZXLINK = $(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(filter %.no %.uo,$^) $(LIBGCC) -o $@
 $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
@@ -812,10 +814,40 @@ $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/z
 $(BUILD)/zenith-calc.uelf: $(BUILD)/zx-calc.no $(BUILD)/zx-calcnum.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zx-monitor.no: user/socket.h kernel/netproto.h
-$(BUILD)/zx-pngw.no: display/ztools/pngw.c display/ztools/pngw.h user/libz.h | $(BUILD)
-	$(CC) $(UCFLAGS) -Iuser $(MINIZ_CFLAGS) -Os -c $< -o $@
-$(BUILD)/zenith-shot.uelf: $(BUILD)/zx-shot.no $(BUILD)/zx-zrun.no $(BUILD)/zx-pngw.no $(BUILD)/miniz_tdef.uo $(ZXCOMMON)
+# D71 12: the PNG's row filter and the 68k's deflate (zdefl) are the screenshot's time: -O2 (UCFLAGS)
+$(BUILD)/zx-pngw.no $(BUILD)/zx-zdefl.no: $(BUILD)/zx-%.no: display/ztools/%.c display/ztools/pngw.h display/ztools/zdefl.h user/libz.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -c $< -o $@
+$(BUILD)/zenith-shot.uelf: $(BUILD)/zx-shot.no $(BUILD)/zx-zrun.no $(BUILD)/zx-pngw.no $(BUILD)/zx-zdefl.no $(ZXCOMMON)
 	$(ZLLINK)
+# D71 12.2: zenith-archive over arcz.c: D33's LhA and LZX readers and Ahiru's zip reader (the same objects unlha and
+# Ahiru build from), gzip's tinfl; the window and arcz cold (-Os)
+$(BUILD)/zx-archive.no $(BUILD)/zx-arcz.no: $(BUILD)/zx-%.no: display/ztools/%.c display/ztools/arcz.h display/ztools/zx.h display/ztools/zrun.h display/ztools/zdefl.h $(ARC_HDRS) display/zt/zt.h user/libz.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt $(ARC_FLAGS) $(MINIZ_CFLAGS) -Os -c $< -o $@
+$(BUILD)/arc-zip.uo: ports/ahiru/upstream/core/zip.c $(ARC_HDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) $(ARC_FLAGS) -Wno-sign-compare -Os -c $< -o $@
+$(BUILD)/zenith-archive.uelf: $(BUILD)/zx-archive.no $(BUILD)/zx-arcz.no $(BUILD)/zx-zdefl.no $(BUILD)/zx-zrun.no $(BUILD)/arcread.uo $(BUILD)/arclha.uo $(BUILD)/arclzx.uo $(BUILD)/arc-core.uo $(BUILD)/arc-zip.uo $(ZXCOMMON)
+	$(ZLLINK)
+# D71 12.3: zenith-connect, the network places (their file shared with zenith-files: display/lib/places.c)
+$(BUILD)/zx-connect.no: display/places.h
+$(BUILD)/zenith-connect.uelf: $(BUILD)/zx-connect.no $(BUILD)/zx-zrun.no $(BUILD)/places.no $(ZXCOMMON)
+	$(ZLLINK)
+# D71 12.5: zenith-pdf, its own renderer (the objects and the interpreter at -Os; the rasteriser at -O2), the
+# TrueType rasteriser ttf2font's (display/ttf/ttf.c), the pictures through the decoders (imgload)
+PDFH := display/ztools/pdf.h display/ztools/pdfint.h display/ttf/ttf.h
+$(BUILD)/zx-pdfobj.no: display/ztools/pdfobj.c $(PDFH) user/libz.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser $(MINIZ_CFLAGS) -Os -c $< -o $@
+$(BUILD)/zx-pdfdraw.no: display/ztools/pdfdraw.c $(PDFH) user/libz.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
+$(BUILD)/zx-pdfrast.no: display/ztools/pdfrast.c $(PDFH) user/libz.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -c $< -o $@
+$(BUILD)/zx-pdf.no: $(PDFH) display/imgload.h
+$(BUILD)/zenith-pdf.uelf: $(BUILD)/zx-pdf.no $(BUILD)/zx-pdfobj.no $(BUILD)/zx-pdfdraw.no $(BUILD)/zx-pdfrast.no $(BUILD)/ttf-ttf.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON)
+	$(ZLLINK)
+# a test program only (tools/png68k-test.sh): the PNG's time on the 68020, zdefl's levels against batch 1's tdefl
+$(BUILD)/zx-pngbench.no: display/ztools/pngbench.c display/ztools/pngw.h display/ztools/zdefl.h user/libz.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser $(MINIZ_CFLAGS) -Os -c $< -o $@
+$(BUILD)/pngbench.uelf: $(BUILD)/zx-pngbench.no $(BUILD)/zx-pngw.no $(BUILD)/zx-zdefl.no $(BUILD)/miniz_tdef.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(ZXLINK)
 $(BUILD)/zenith-software.uelf: $(BUILD)/zx-software.no $(BUILD)/zx-zrun.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/zenith-mdview.uelf: $(BUILD)/zx-mdview.no $(BUILD)/zx-mdr.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZXCOMMON)
@@ -889,6 +921,9 @@ $(BUILD)/mail.uo: user/mail.c net/mail/mail.h display/keys.h user/socket.h kerne
 $(BUILD)/mail.uelf: $(BUILD)/mail.uo $(MAILCORE) $(BUILD)/keys.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/mail.uo $(MAILCORE) $(BUILD)/keys.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # the desktop programs' configurable keys (display/keys.h: files' parser, shared with show, DESIGN D50), cold: -Os
+# D71 12.3: the remembered network places, zenith-files' and zenith-connect's (display/places.h)
+$(BUILD)/places.no: display/lib/places.c display/places.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 $(BUILD)/keys.no: display/lib/keys.c display/keys.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
 # the file view (DESIGN D48, docs/d48-fileview.md): a client of the display, cold: -Os

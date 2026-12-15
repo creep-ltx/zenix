@@ -166,6 +166,103 @@ def data(d):
     im.save(os.path.join(d, "pic.png"))
 
 
+def batch2_data(d):
+    """batch 2's (D71 12): a zip and a tar.gz made here, files to add, a PDF of two pages (written here: Helvetica, a
+    path, an inline picture; the word needle on page 2), and with pycairo one with embedded TrueType text"""
+    import io, tarfile, zipfile, zlib
+    files = {"docs/readme.txt": b"the archive's readme\n" * 20, "docs/notes/todo.txt": b"one\ntwo\n",
+             "pic.bin": bytes(range(256)) * 40, "empty.txt": b""}
+    with zipfile.ZipFile(os.path.join(d, "test.zip"), "w", zipfile.ZIP_DEFLATED) as z:
+        for n, b in files.items():
+            z.writestr(n, b)
+    with tarfile.open(os.path.join(d, "test.tar.gz"), "w:gz") as t:
+        for n, b in files.items():
+            ti = tarfile.TarInfo(n); ti.size = len(b); ti.mtime = 1765000000
+            t.addfile(ti, io.BytesIO(b))
+    open(os.path.join(d, "addme.txt"), "w").write("added from the window\n")
+    pages = [b"BT /F1 28 Tf 72 700 Td (Zenith PDF page one) Tj ET BT /F1 12 Tf 72 660 Td (" +
+             b"The quick brown fox jumps over the lazy dog, line after line.) Tj ET 0.2 0.4 0.8 rg 72 400 m 300 400 l "
+             b"186 560 l h f 1 0 0 RG 4 w 72 360 m 520 380 l S",
+             b"BT /F1 20 Tf 72 700 Td (Page two has the needle in it) Tj ET q 200 0 0 100 72 400 cm BI /W 2 /H 2 "
+             b"/CS /RGB /BPC 8 ID \xff\x00\x00\x00\xff\x00\x00\x00\xff\xff\xff\x00 EI Q"]
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"]
+    for i in range(2):
+        objs.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+                    b"/Resources << /Font << /F1 7 0 R >> >> >>" % (5 + i))
+    for c in pages:
+        z = zlib.compress(c)
+        objs.append(b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(z) + z + b"\nendstream")
+    objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    out, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % (i + 1) + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+    open(os.path.join(d, "test.pdf"), "wb").write(out)
+    try:
+        import cairo
+        sf = cairo.PDFSurface(os.path.join(d, "tt.pdf"), 595, 842)
+        c = cairo.Context(sf)
+        c.select_font_face("sans"); c.set_font_size(26); c.move_to(60, 90); c.show_text("Embedded TrueType text")
+        c.set_font_size(12)
+        for i in range(24):
+            c.move_to(60, 130 + i * 18); c.show_text("Line %d: smooth glyphs from the document's own font" % i)
+        c.set_source_rgb(0.1, 0.6, 0.2); c.arc(300, 650, 70, 0, 6.2832); c.fill()
+        c.show_page(); sf.finish()
+    except ImportError:
+        pass
+
+
+def archive(theme, w, h):
+    # (two dumps a tool: a dump writes 1.9 MB to the emulated disk, about two minutes each)
+    s = ["run /bin/zenith-archive -v -at 30 45 -size %d %d /root/zx/test.zip" % (min(680, w - 60), min(460, h - 80)),
+         "sleep 6000"]
+    s += dump("archive-%s-top" % theme, w, h)
+    s += key(0x44, None, 1500)                  # Return: into the folder docs (folders first: the first row, chosen)
+    s += key(0x41, None, 1000)                  # Backspace: up again
+    s += ctrl("e") + key(0x44, None, 9000)      # Ctrl+E, Return: extract everything where it says
+    s += ctrl("d") + typ("/root/zx/addme.txt\n") + ["sleep 9000"]   # add a file (the window's child writes it)
+    s += dump("archive-%s-added" % theme, w, h)
+    s += ctrl("q") + ["sleep 800"]
+    s += ["run /bin/zenith-archive -v -at 30 45 -size %d %d /root/zx/test.tar.gz" % (min(680, w - 60), min(460, h - 80)),
+          "sleep 7000"]
+    s += ctrl("q") + ["sleep 800"]
+    return s
+
+
+def connect(theme, w, h):
+    s = ["run /bin/zenith-connect -v -at 40 50 -size %d %d" % (min(600, w - 80), min(320, h - 90)), "sleep 4000"]
+    s += ctrl("n") + typ("nas.local:/volume1/music\n") + ["sleep 1500"]
+    s += ctrl("n") + typ("nas.local:/volume1/photos\n") + ["sleep 1500"]
+    s += dump("connect-%s-added" % theme, w, h)
+    s += key(0x4C, None, 400)                   # Up: music
+    s += key(0x44, None, 14000)                 # Return: connect (no NAS in the test: mount's error in the bar)
+    s += dump("connect-%s-failed" % theme, w, h)
+    s += key(0x45, None, 400)
+    s += key(0x46, None, 600) + key(0x44, None, 1500)   # Del, Return: the place forgotten
+    s += ctrl("q") + ["sleep 800"]
+    return s
+
+
+def pdf(theme, w, h):
+    s = ["run /bin/zenith-pdf -v -at 20 40 -size %d %d /root/zx/test.pdf" % (min(720, w - 40), min(520, h - 70)),
+         "sleep 9000"]
+    s += dump("pdf-%s-page1" % theme, w, h)
+    s += ctrl("f") + typ("needle\n") + ["sleep 6000"]
+    s += dump("pdf-%s-find" % theme, w, h)
+    s += key(0x45, None, 300) + key(0x45, None, 300)
+    s += typ("+") + ["sleep 4000"]              # zoom in
+    s += key(0x4F, None, 4000)                  # Left: page one
+    s += ctrl("q") + ["sleep 800"]
+    s += ["run /bin/zenith-pdf -v -at 20 40 -size %d %d /root/zx/tt.pdf" % (min(720, w - 40), min(520, h - 70)),
+          "sleep 12000"]
+    s += dump("pdf-%s-truetype" % theme, w, h)
+    s += ctrl("q") + ["sleep 800"]
+    return s
+
+
 def mdview(theme, w, h):
     s = ["run /bin/zenith-mdview -v -at 30 45 -size %d %d /root/zx/readme.md" % (min(700, w - 60), min(500, h - 80)),
          "sleep 7000"]
@@ -200,7 +297,8 @@ def help_(theme, w, h):
     return s
 
 
-TOOLS = {"calc": calc, "monitor": monitor, "shot": shot, "software": software, "mdview": mdview, "help": help_}
+TOOLS = {"calc": calc, "monitor": monitor, "shot": shot, "software": software, "mdview": mdview, "help": help_,
+         "archive": archive, "connect": connect, "pdf": pdf}
 
 
 def script(theme, w, h, tools):
@@ -268,6 +366,50 @@ def checks(out, serial, tools):
         check(re.search(r"zenith-help: font go(-medium|-mono)? \(TrueType\)", log) is not None and
               re.search(r"zenith-help: font \S+: [1-9] sizes loaded", log) is not None, "help: the fonts view's samples")
         check("zenith-help: install ended: status 0" in log, "help: a .ttf installed (root: cp itself)")
+    if "archive" in tools:
+        import re
+        check(re.search(r"zenith-archive: opened /root/zx/test.zip \(zip\): 4 members", log) is not None,
+              "archive: the zip listed (4 members)")
+        check(re.search(r'zenith-archive: folder "docs": 2 items', log) is not None, "archive: into the folder docs (2 items)")
+        check(re.search(r"zenith-archive: job Extracting everything ended: status 0, 0 failed", log) is not None,
+              "archive: everything extracted (the window's child, its progress read)")
+        check(re.search(r"zenith-archive: job Adding 1 item ended: status 0", log) is not None and
+              re.search(r"zenith-archive: opened /root/zx/test.zip \(zip\): 5 members", log) is not None,
+              "archive: a file added (the zip read again: 5 members)")
+        check(re.search(r"zenith-archive: opened /root/zx/test.tar.gz \(tar.gz\): \d+ members", log) is not None,
+              "archive: the tar.gz listed")
+        p = os.path.join(out, "test.zip")
+        if os.path.exists(p):
+            import zipfile
+            with zipfile.ZipFile(p) as z:
+                ok = z.testzip() is None and z.read("addme.txt") == b"added from the window\n" and \
+                     z.read("docs/notes/todo.txt") == b"one\ntwo\n"
+            check(ok, "archive: the changed zip read by Python: its old members as they were, the new one in it")
+        p = os.path.join(out, "extracted-todo.txt")
+        check(os.path.exists(p) and open(p, "rb").read() == b"one\ntwo\n", "archive: an extracted file the same as packed")
+    if "connect" in tools:
+        import re
+        check("zenith-connect: added music nas.local:/volume1/music" in log and
+              "zenith-connect: added photos nas.local:/volume1/photos" in log, "connect: two places added")
+        check(re.search(r"zenith-connect: job Connecting to music: mount -t nfs nas.local:/volume1/music /Network/music", log)
+              is not None, "connect: Connect ran mount -t nfs into ~/Network/NAME (root: itself)")
+        check(re.search(r"zenith-connect: job Connecting to music ended: status [1-9]", log) is not None,
+              "connect: no NAS in the test: mount's failure shown in the window")
+        check(re.search(r"zenith-connect: removed music: 0", log) is not None, "connect: a place forgotten")
+        p = os.path.join(out, "places")
+        pl = open(p).read() if os.path.exists(p) else ""
+        check("nfs photos nas.local:/volume1/photos" in pl and "nfs music" not in pl,
+              "connect: the places file keeps photos, not music (%s)" % pl.strip().replace("\n", " | ")[:120])
+    if "pdf" in tools:
+        import re
+        check(re.search(r"zenith-pdf: opened /root/zx/test.pdf: 2 pages", log) is not None, "pdf: the test PDF opened (2 pages)")
+        check(re.search(r"zenith-pdf: page 1 read in \d+ ms: \d+ items, \d+ characters", log) is not None, "pdf: page 1 read")
+        check(re.search(r"zenith-pdf: drawn rows \d+-\d+ of page 1 in \d+ ms", log) is not None, "pdf: page 1 drawn")
+        check(re.search(r'zenith-pdf: find "needle": page 2, 1 matches', log) is not None, "pdf: find went to page 2's match")
+        check(re.search(r"zenith-pdf: zoom \d+ % \(set\)", log) is not None, "pdf: zoomed in")
+        if os.path.exists(os.path.join(out, "..", "tt.pdf")) or "tt.pdf" in log:
+            check(re.search(r"zenith-pdf: page 1 read in \d+ ms: \d+ items, [1-9]\d+ characters", log) is not None,
+                  "pdf: the embedded TrueType document read")
     if "shot" in tools:
         import re
         m = re.findall(r"zenith-shot: saved (/Pictures/Screenshot [-0-9 .]+\.png) \((\d+) bytes, (\d+)x(\d+)\)", log)
@@ -312,6 +454,7 @@ def checks(out, serial, tools):
 if __name__ == "__main__":
     if sys.argv[1] == "data":
         data(sys.argv[2])
+        batch2_data(sys.argv[2])
         sys.exit(0)
     if sys.argv[1] == "script":
         script(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5:])

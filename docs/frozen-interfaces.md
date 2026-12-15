@@ -975,3 +975,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `ttf2font -s` (slanted 12 degrees, advances kept) and the server's rule that `NAME-italic` without its own .ttf is
   NAME's slanted (`/var/cache/fonts/NAME-italic/SIZE.aa`); the theme file's `font-italic NAME SIZE` (an older kit
   ignores the line).
+- **D71 batch 2 (archives, network places, the PDF viewer, branch d71-tools2, 2026-12-15; docs/d71-zenith-tools.md
+  12.6):** no system call, message, port or number. **Not frozen yet, frozen when the package zenith first ships**
+  (as batch 1's): the launcher entries `archive.app` (`types tar tgz gz zip lha lzh lzx`), `connect.app`, `pdf.app`
+  (`types pdf`); the keys and settings files `~/.config/zenith-archive|zenith-connect|zenith-pdf/`; zenith-shot's
+  setting `png-level 0|1|2`; **the places file `~/.config/zenith-files/places`** (lines `nfs NAME HOST:/EXPORT
+  [OPTIONS]`, `#` comments, NAME of `[A-Za-z0-9._-]`, at most 23 bytes; mounted on `~/Network/NAME`), read by
+  zenith-files and written by zenith-connect; the command lines Files and the window run (`zenith-archive -l|-x|-c|-a|-d`
+  with `-P`'s progress lines `P DONE TOTAL`, `D FOLDER`, `E FILES FAILED`; `zenith-connect -c NAME`); the cache
+  `~/.cache/zenith-archive/`.

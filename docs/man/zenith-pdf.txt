@@ -1,0 +1,74 @@
+ZENITH-PDF(1)			Zenix manual
+
+NAME
+    zenith-pdf - Zenith's PDF viewer
+
+SYNOPSIS
+    zenith-pdf [-v] [-at X Y] [-size W H] [-p PAGE] [FILE]
+    zenith-pdf -K
+
+DESCRIPTION
+    A window showing a PDF document a page at a time, for Zenith
+    (zenith(1); the package zenith). The page is fitted to the window's
+    width (Width), shown whole (Page) or zoomed (- and +, 25-800 %; at
+    100 % a point is a pixel). A sidebar (Pages) shows the pages small; a
+    click on one goes there. The page field in the header shows where you
+    are; Ctrl+G or a click on it takes a page number. Find (Ctrl+F) marks
+    the matches on the page and goes from page to page with Return or F3.
+    Scrolling past a page's end goes on to the next one. A file dropped on
+    the window is opened; zenith-files opens .pdf files with it.
+
+    The renderer is Zenix's own: the file's cross-reference (tables and
+    streams, a damaged one rebuilt), object streams, incremental updates,
+    the filters Flate (with predictors), LZW, ASCIIHex, ASCII85 and
+    RunLength; text in embedded TrueType fonts drawn smooth through Zenith's
+    TrueType rasteriser, other fonts (the standard ones, Type1, CFF) in a
+    stand-in TrueType font placed by the document's own widths; paths
+    filled and stroked with smooth edges; pictures (8, 4, 2 and 1 bit,
+    grey, RGB, CMYK, indexed, image masks; JPEG through the picture
+    decoders, /lib/img/jpeg); Form XObjects; colours in grey, RGB and CMYK.
+    What a page uses that is left out is said in the status line.
+
+OPTIONS
+    -p PAGE start at page PAGE
+    -v      say what it does on standard output (the tests read it)
+    -at X Y
+            the window's frame wanted at X, Y
+    -size W H
+            the window's inside, W x H pixels
+    -K      print the built-in keys (the keys file's format) and end
+
+    Keys: ~/.config/zenith-pdf/keys, written with the built-in keys when
+    missing: Right and Left the next and the previous page, Down and Up
+    scroll, Space or Shift+Down and Backspace or Shift+Up a screen,
+    Ctrl+Up and Ctrl+Down the first and the last page, + or = and - zoom,
+    w fit the width, p fit the page, F9 the sidebar, Ctrl+F or / find, F3
+    or n and N the next and the previous match, Ctrl+G go to a page, F1
+    the keys, q, Ctrl+Q or Ctrl+W end, Esc closes the bar or the find.
+
+EXIT STATUS
+    0 closed; 1 no display server or no window; 2 a usage error.
+
+FILES
+    ~/.config/zenith-pdf/keys       the keys
+    ~/.config/zenith-pdf/settings   window W H, fit, zoom, sidebar
+    /usr/share/fonts/truetype/go.ttf, go-mono.ttf
+                                    the stand-in fonts
+
+NOTES
+    Not drawn yet (said in the status line when a page has them): Type3
+    fonts, shadings (left out), patterns (grey), soft masks and
+    transparency groups, blend modes, JPEG 2000, JBIG2 and fax pictures,
+    dashed lines, line caps and joins (drawn square), clipping paths other
+    than rectangles (their box), text turned at an angle (drawn level),
+    annotations and forms, 16-bit pictures, CMaps other than Identity.
+    Encrypted PDFs are refused. A stream over 4 MB is refused. Text cannot
+    be selected or copied yet. Glyphs larger than 46 pixels are drawn at a
+    smaller size and enlarged.
+
+    Zenix is GPL-2.0-only: MuPDF (AGPL-3.0-or-later) cannot be used, and
+    Poppler (GPL parts of version 2 or 3, others 3 or later; C++ of
+    several MB) is too big; docs/d71-zenith-tools.md 12.5.
+
+SEE ALSO
+    zenith-mdview(1), zenith-view(1), zenith-files(1)

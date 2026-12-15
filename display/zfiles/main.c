@@ -5,6 +5,7 @@
  * window's size: the places at the left only when there is room (a 640 x 256 screen keeps the path bar, the view and
  * the status line), the icon grid or the list. */
 #include "zfiles.h"
+#include "../places.h"
 #include <stdarg.h>
 
 int verbose, win = -1, W, H;
@@ -234,8 +235,35 @@ static void draw_bar(void)
 
 /* ---- the places ---- */
 #define NPLACE 16
-static struct { char path[48]; char label[24]; const char *icon; } place[NPLACE];
+static struct { char path[48]; char label[24]; const char *icon; u8 net; } place[NPLACE];  /* net: D71 12.3 */
 static int nplace;
+/* DESIGN D71 12.3: the network places zenith-connect remembers (display/places.h): a connected one is its mount's row,
+ * named; one not connected a dim row that connects it; then "Connect to server..." (zenith-connect's window) */
+static void places_net(void)
+{
+    struct place np[PLACES_MAX];
+    int n = places_load(np, PLACES_MAX);
+    for (int i = 0; i < n && nplace < NPLACE - 2; i++) {
+        char d[48];
+        if (places_dir(&np[i], d, sizeof d)) continue;
+        int k = 0;
+        while (k < nplace && strcmp(place[k].path, d)) k++;
+        if (k == nplace) { snprintf(place[k].path, 48, "%s", np[i].name); place[k].icon = "network"; place[k].net = 1; nplace++; }
+        snprintf(place[k].label, 24, "%s", np[i].name);
+    }
+    if (nplace < NPLACE - 1) {
+        place[nplace].path[0] = 0;
+        snprintf(place[nplace].label, 24, "Connect to server...");
+        place[nplace].icon = "network";
+        place[nplace++].net = 2;
+    }
+}
+static void places_click(int k)         /* a place not connected, or the last row: zenith-connect */
+{
+    char *a1[] = { "/bin/zenith-connect", "-c", place[k].path, 0 }, *a2[] = { "/bin/zenith-connect", 0 };
+    int pid = sys_spawn(a1[0], place[k].net == 1 ? a1 : a2, 0);
+    if (verbose) dprintf(1, "zenith-files: connect %s: %d\n", place[k].net == 1 ? place[k].path : "(the window)", pid);
+}
 static void places_read(void)           /* home, the system, every mount the kernel lists, the trash */
 {
     const char *h = getenv("HOME");
@@ -261,6 +289,8 @@ static void places_read(void)           /* home, the system, every mount the ker
                                !strncmp(t, "ram", 3) || !strcmp(t, "tmpfs") ? "ram" :
                                !strncmp(mi.dev, "df", 2) || !strncmp(mi.dev, "fd", 2) ? "floppy" : "disk";
     }
+    for (int k = 0; k < nplace; k++) place[k].net = 0;
+    places_net();                       /* D71 12.3: the remembered network places */
     char td[ZPATH_MAX];
     snprintf(td, sizeof td, "%s/.local/share/Trash/files", h && strcmp(h, "/") ? h : "");
     if (strlen(td) < 48) {
@@ -286,7 +316,7 @@ static void draw_side(void)
         if (id)
             zt_icon_draw(win, id, 16, 3 * U, y + (rowh - ip) / 2);
         text_fit(ZF_UI, 3 * U + ip + 2 * U, ty(ZF_UI, y, rowh), sidew - 6 * U - ip,
-                 here ? C(ZC_SELECT_TEXT) : C(ZC_TEXT), here ? over(ZC_SELECT) : hl || (focus_side && k == side_cur && active) ? over(ZC_GROUP) : (int)C(ZC_GROUP), place[k].label);
+                 here ? C(ZC_SELECT_TEXT) : place[k].net ? C(ZC_DIM) : C(ZC_TEXT), here ? over(ZC_SELECT) : hl || (focus_side && k == side_cur && active) ? over(ZC_GROUP) : (int)C(ZC_GROUP), place[k].label);
     }
     zt_fill(win, sidew - 1, barh, 1, H - barh - stath, C(ZC_BORDER));
 }
@@ -1103,7 +1133,7 @@ static void drop_event(const struct dpyev *e)
     int hl = -2;
     if (e->code == DROP_OVER || e->code == DROP_DROP) {
         int k = entry_at(e->x, e->y), p = place_at(e->x, e->y);
-        hl = p >= 0 ? -3 - p : k >= 0 && L.e[L.vis[k]].type == 2 ? L.vis[k] : e->y >= vy ? -1 : -2;
+        hl = p >= 0 && place[p].net ? -2 : p >= 0 ? -3 - p : k >= 0 && L.e[L.vis[k]].type == 2 ? L.vis[k] : e->y >= vy ? -1 : -2;
     }
     if (e->code != DROP_DROP) {
         if (hl != drop_hl) {
@@ -1269,7 +1299,7 @@ static void act(int a)
     case A_FIRST: move_cur(-cur, 0); break;
     case A_LAST: move_cur(L.nvis - 1 - cur, 0); break;
     case A_OPEN:
-        if (focus_side) { focus_side = 0; go_to(place[side_cur].path, 0, 1); }
+        if (focus_side) { focus_side = 0; if (place[side_cur].net) places_click(side_cur); else go_to(place[side_cur].path, 0, 1); }
         else if (sel_count() > 1 && (n = sel_paths(&v))) { open_paths(v, n); paths_free(v, n); }
         else open_cur();
         break;
@@ -1430,7 +1460,7 @@ static void click(const struct dpyev *e)
     int p = place_at(x, y);
     if (p >= 0) {
         focus_side = 0;
-        go_to(place[p].path, 0, 1);
+        if (place[p].net) places_click(p); else go_to(place[p].path, 0, 1);
         return;
     }
     if (x >= vx + vw - sb && x < vx + vw && y >= vy && y < vy + vh) {   /* the scroll bar */
@@ -1551,7 +1581,11 @@ static int event(struct dpyev *e)
         active = e->arg;
         if (active)                     /* (another window may have changed the folder) */
             last_check = 0;
-        dirty |= DR_VIEW | DR_BAR;
+        if (active) {                   /* (zenith-connect may have connected a place: D71 12.3) */
+            places_read();
+            if (side_cur >= nplace) side_cur = nplace ? nplace - 1 : 0;
+        }
+        dirty |= DR_VIEW | DR_BAR | DR_SIDE;
         break;
     case EV_KEY: key(e); break;
     case EV_BUTTON: click(e); break;

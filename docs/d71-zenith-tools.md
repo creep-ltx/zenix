@@ -1,10 +1,11 @@
-# D71: Zenith's small tools, batch 1
+# D71: Zenith's small tools, batches 1 and 2
 
 The partner's order (docs/decisions.md 2026-12-14, "Order of the remaining Zenith work", step 2, and "Documents"):
 the small tools after the editor. Batch 1 is six programs: a calculator, a system monitor, screenshots, software and
 updates, a Markdown viewer, help and fonts. Later batches (not here): archives in Files, NFS and SFTP places in Files,
 the PDF viewer. Revision 1, 2026-12-14, branch `d70-tools`: the design (sections 1-10), then the programs as built
-(section 11 on). Batch 1 built on the same branch (section 11).
+(section 11 on). Batch 1 built on the same branch (section 11). Revision 2, 2026-12-15, branch `d71-tools2`: batch 2 (the
+screenshot's speed, archives, network places in Files, the PDF viewer), its design in section 12, as built in 13.
 
 The partner's two reminders for this batch, binding on every tool:
 - **Modern in look and behaviour:** layouts of a desktop app of today (a header with the main actions, a sidebar
@@ -411,3 +412,205 @@ All checks pass (FS-UAE, 2026-12-15: 31 checks in the three themes and at 640 x 
   split a process.
 - **Kit and server changes:** 11.4. **Later batches:** archives, NFS and SFTP places in Files, the PDF viewer.
 - **Real hardware:** nothing of this ran on a real card.
+
+## 12. Batch 2: the design (revision 2, 2026-12-15, branch `d71-tools2`)
+
+The partner's order for batch 2: (1) the screenshot's save speed, (2) archives, (3) network places in Files, (4) the
+PDF viewer. The two reminders at the top bind here too. As in batch 1, `display/zt`, the display server, the themes and
+the other programs' drawing belong to another helper now: the new programs use libzt's API and the frame `zx.c`;
+zenith-files gets one small, self-contained hook (12.3), made last on a fresh main.
+
+### 12.1 The screenshot's PNG: a deflate for the 68k (`display/ztools/zdefl.c`)
+
+Batch 1 measured (11.5) miniz's tdefl at 6-20 KB of pixels a second on the emulated 14 MHz 68020: an 800 x 600 screen
+took 31 s (Daylight) to 388 s (Undercity's noisy wallpaper) for the PNG alone. tdefl is a general compressor (hash
+chains, lazy matching, a dynamic code each block, 300 KB of state); a screen is mostly runs, repeated rows and a tiled
+wallpaper. So a compressor of its own, written from RFC 1951, for that data and that processor:
+
+- **Matching:** a hash of the next four bytes into 8,192 slots that keep only the last position (no chains to walk:
+  one probe); before the hash, the last match's distance is tried again (a row like the one above: the distance is the
+  row; a tiled wallpaper: the tile's width; a flat area after the Sub filter: 1 or 3). A match is compared four bytes at
+  a time (the 68020 reads a longword at any address), up to 258; positions inside a match are not hashed (only its
+  last, so the next row's match can start there). No lazy matching (tried on the PC: larger files for screens).
+- **Noise:** after 256 positions in a row without a match the step grows (1 byte in 2, ... up to 1 in 32 looked up),
+  the bytes stepped over go out as literals: a photo or a noisy wallpaper costs little more than storing it.
+- **Codes:** level 1 writes the fixed Huffman codes straight out (one pass, nothing kept); level 2 keeps 8K symbols,
+  counts them and writes a block with its own codes (lengths by the minimum-redundancy method of Moffat and
+  Katajainen, then cut to 15 bits); level 0 stores. The default is 2; zenith-shot's setting `png-level 0|1|2`.
+- **Around it:** the Sub filter on the 68k computes the three bytes' differences of a pixel at once (no carry between
+  the bytes) and stores them as one longword; the Adler-32 is unrolled; one CRC-32 table for PNG, gzip and zip.
+- **Memory:** 64 KB of input (32 KB of history), 32 KB of hash, 32 KB of symbols (level 2), 8 KB of output: about
+  140 KB while it works (tdefl: 300 KB), nothing after.
+- **Where else:** zenith-archive's gzip and zip writing (12.2). gzip's own command keeps tdefl (its `-9` wants the
+  better ratio; the system's gzip is the main session's file).
+- **Measured, not guessed:** `tools/png68k-test.sh` (FS-UAE, the A1200 with a 68EC020): two 800 x 600 screens made
+  from the themes' pictures, written by zdefl at each level and by batch 1's tdefl; every zdefl PNG read back by PIL
+  must be the screen pixel for pixel. Asm only if a measured loop needs it (13.1 says).
+
+### 12.2 zenith-archive
+
+- **What it opens:** tar (ustar and GNU long names; the old v7 header), tar.gz / .tgz, a lone .gz, zip (stored and
+  deflate; encrypted members listed and refused), LhA (-lh0-, -lh1-, -lh4- .. -lh7-) and LZX. **No second reader:**
+  LhA and LZX are Zenix's own readers of D33 (`user/arcread.h`: `lha_list`/`lha_extract`, `lzx_list`/`lzx_extract`,
+  shared by unlha and Ahiru), zip is Ahiru's core reader (`ports/ahiru/upstream/core/zip.c`, MIT, already built into
+  Ahiru), all through the same `struct arcsrc`/`arcsink` interface (`core/arc.h`); gzip's inflate is miniz's tinfl (as
+  `gzip -d`). Only tar and gz are new readers, written to the same interface (`display/ztools/arcz.c`).
+- **What it writes:** zip (deflate by zdefl, stored when that is not smaller), tar, tar.gz and .gz (one file) — new or
+  added to. **LhA and LZX are read only**: Zenix has no LhA or LZX compressor (an LhA writer would be -lh5-'s encoder,
+  a few KB; left for a later batch and said in the window: "LhA and LZX archives are read only: add makes a .zip").
+- **The window:** a header (the archive's name, Extract, Add, a search field), a path bar inside the archive (its
+  folders as places: a click goes in, Backspace up), a table (name with the kind's icon, size, packed, date; sorted by
+  a click on a column), the selection with Shift and Ctrl as in Files. An empty window (no archive) says "Open an
+  archive, or drop files here to make one" with New and Open buttons.
+- **Extract:** the selection or everything, into a folder asked in the inline bar (a field with the archive's folder,
+  "Extract" / "Cancel"; the default a folder named after the archive beside it, made when missing). A name leading out
+  (`..`, an absolute path, a device name), a link, or a member over the space said by the readers' rules is refused
+  and listed, never written; an existing file is never overwritten without the bar's question (Replace / Skip / Cancel).
+  The progress is inline (a bar under the header: the member's name, done of total bytes), Esc cancels between blocks.
+- **Drag out:** the selection dragged to Files (or the desktop) is extracted first into
+  `~/.cache/zenith-archive/drag/N/` (with the bar's progress; while the button is held) and the drag is the paths of
+  those files (`DND_PATHS`): Files copies them as from any folder. The cache is emptied at the next start.
+- **Drop in:** files dropped on the window are added: zip and tar(.gz) are written again as a new file beside the old
+  (the old members copied as they are, without unpacking for zip; through the stream for tar.gz), then renamed over it
+  (never half a file); a .gz holds one file (adding says so); LhA/LZX: a .zip of the same name is offered.
+- **From Files:** `display/zenith/apps/archive.app` with `types tar tgz gz zip lha lzh lzx` (Files opens by the
+  `.app` types). **Extract here / to folder from Files:** Files has no context menu or action list yet (its menus are
+  the window's; a right-click is the desktop's menu): the command line does it — `zenith-archive -x ARCHIVE [DIR]`
+  (a small window with the progress, no questions: existing files are kept and said) and `zenith-archive -c NEW.zip
+  FILE...`; section 13 asks for an "Open with / actions" list in Files, which would run them.
+- **Keys:** Ctrl+O open, Ctrl+N new, Ctrl+E extract, Ctrl+A select all, Ctrl+F search, Return/double click open a
+  folder (or a file: extracted to the cache and opened with its program), Backspace up, Del remove from the archive
+  (zip, tar), F1 keys, Ctrl+W/Q close. All in `~/.config/zenith-archive/keys`.
+- **Limits:** 20,000 members a listing (the table's `MAXENT`, said past it); a member's name 255 bytes; tar.gz is read
+  as a stream (a listing reads it once, an extract once more: a 1 MB tar.gz on a 68020 is a few seconds each, said).
+
+### 12.3 Network places in Files (NFS) and `zenith-connect`
+
+- **What exists (read):** Zenix's NFS client is D23's `nfscd` (`mount -t nfs HOST:/EXPORT DIR`, a mount the kernel
+  lists); Files already shows every mount as a place with the network icon. `mount` is root's (the kernel's rule).
+  There is an ssh client (D21, `net/ssh`: transport, keys, known hosts, channels) and no SFTP (12.4).
+- **The remembered places:** `~/.config/zenith-files/places`, lines `nfs NAME HOST:/EXPORT [OPTIONS]` (and later
+  `sftp NAME USER@HOST[:PORT]/PATH`), `#` comments. No password is in it: NFS (AUTH_SYS) has none, and sudo's question
+  is answered in the window each time (sudo keeps it 5 minutes, its own rule).
+- **`zenith-connect`, a small program of its own** (the dialog Files would otherwise grow): the remembered places in a
+  table (name, address, state: connected or not), Add (fields: kind, name, address, options), Remove, Connect,
+  Disconnect, Open (in Files). Connect makes `~/Network/NAME` (the user's own folder: no privilege needed) and runs
+  `mount -t nfs HOST:/EXPORT ~/Network/NAME` as root through `zrun_root` (root: itself; another user: `sudo`, the
+  password asked in the inline bar, as zenith-software). Disconnect is `umount` the same way. Errors from mount's own
+  words go to the bar. `zenith-connect -c NAME` connects one at once and ends (the window only for a question).
+- **The hook in zenith-files (small, self-contained, done last):** the places list reads the places file after the
+  mounts: a remembered place that is mounted is the mount's row (named by the place's name); one that is not is a dim
+  row with the network icon; a click on it runs `zenith-connect -c NAME` and reads the places again when it ends; a
+  last row "Connect to server..." runs `zenith-connect`. About 40 lines in `places_read` and the click, nothing else.
+- **NFS over the Internet** is not offered (NFS has no encryption): the window says so under the address field.
+
+### 12.4 SFTP: the design and the plan (not built in this batch)
+
+No SFTP client exists (D21 put `scp`/`sftp` after ssh is in daily use; the partner approved both). A place in Files
+needs SFTP as a filesystem, as nfscd is NFS's:
+- **`/sbin/sftpfsd`** (a filesystem server like nfscd, `fs.sftpN`): ssh's transport and a session channel with the
+  subsystem `sftp` (draft-ietf-secsh-filexfer-02, version 3, what OpenSSH serves), the FS messages mapped to SFTP's
+  OPEN/READ/WRITE/CLOSE, OPENDIR/READDIR, STAT/LSTAT/FSTAT, SETSTAT, MKDIR/RMDIR/REMOVE/RENAME, READLINK/SYMLINK, with
+  nfscd's caches (attributes, names) and request slots. Mounted by `mount -t sftp USER@HOST:/PATH DIR`.
+- **Authentication without a stored password:** the user's ssh key (D21: `~/.ssh/id_ed25519`, no passphrase by
+  default) is the normal way; a password is asked in zenith-connect's bar and handed to sftpfsd once through its
+  start message, never written. The host key is checked against `~/.ssh/known_hosts`; an unknown key is asked in the
+  bar with its fingerprint.
+- **Who:** the server runs as the user who mounts (the key is theirs): the mount needs root today, so sudo starts it
+  with the user's id (a mount option `uid=`), or the kernel learns user mounts (a later, separate design).
+- **Size and plan:** about 15-20 KB of 68k code over the ssh library (shared code, D13), 6-8 hours with the tests
+  (an OpenSSH server in a network namespace, as `tools/ssh-test.sh`, and the core fuzzed on the PC). A first step that
+  is small and safe: an `sftp` command (get/put/ls) over the same core, then the server. Not built here: it is a new
+  filesystem server and a privilege question (the key's owner), which the main session should place.
+
+### 12.5 zenith-pdf: the approach
+
+**Licences, read from the projects' own files (2026-12-15):**
+- **MuPDF:** its `COPYING` is the GNU Affero GPL version 3, and its README: "either version 3 of the License, or (at
+  your option) any later version", commercial licences from Artifex. AGPL-3.0-or-later code cannot be combined with
+  Zenix's GPL-2.0-only: **ruled out**.
+- **Poppler:** its `README.contributors` asks for "GPLv2 and later" contributions; the code it grew from, Xpdf, says
+  (`README-XPDF`) "GPL, version 2 or 3 ... NOT licensed under any later version", so a GPL-2-only program could take
+  those parts; but the PC's package names GPL-3.0-or-later parts besides, and Poppler is C++ (several MB, FreeType,
+  a C++ runtime): far over a tool's size even where the licence fits. **Ruled out by size** (and the mixed parts).
+- So **a small renderer of our own**, written from the PDF 1.7 specification (ISO 32000-1), GPL-2.0-only.
+
+**The renderer (`display/ztools/pdf*.c`), in the order built:**
+1. **The file:** the `startxref`, classic xref tables and xref streams (PDF 1.5), object streams, incremental updates
+   (the newest wins), a broken xref rebuilt by scanning for `N G obj` (common in the wild). Objects parsed lazily into
+   a pool; indirect references resolved with a depth limit; every length and offset checked (untrusted input).
+2. **Streams:** FlateDecode (miniz's tinfl, already in every Zenith program through the PNG decoder) with the PNG
+   predictors, ASCIIHex, ASCII85, RunLength; DCTDecode handed to `/lib/img/jpeg` (the picture decoders' programs,
+   as zenith-view); LZW. Others (JBIG2, JPX, CCITT): the picture's place drawn grey and said in the status line.
+3. **Pages:** the page tree (inherited Resources, MediaBox, CropBox, Rotate), the content streams (an array joined).
+4. **Graphics:** the content operators' interpreter: the state stack (q/Q), the CTM (16.16 fixed point: no floating
+   point library in Zenix's programs), paths (m l c v y h re), fills (nonzero and even-odd) by a scanline filler with
+   4 x vertical anti-aliasing into the page's ARGB buffer, strokes as polygons (width, joins mitred or bevelled, no
+   dashes at first), DeviceGray/RGB/CMYK colours (ICCBased by its alternate N), clipping by rectangles (a path clip as
+   its bounding box at first: said), Form XObjects, Image XObjects (8-bit, 1-bit and indexed; scaled nearest).
+5. **Text:** BT/ET, Tf, Td/TD/Tm/T*, Tj/TJ/'/", Tc/Tw/Tz/TL/Ts, the font's widths. Embedded TrueType
+   (FontFile2) drawn through the TrueType renderer Zenith already has (display/ttf, the server's glyph rasteriser)
+   where its API takes a font from memory; else (Type1/CFF embedded, or the standard 14 not embedded) the theme's
+   sans and mono fonts at the size, placed by the PDF's widths, so the layout stays right even when the shapes are not.
+   ToUnicode and the standard encodings give the text for find and copy.
+6. **The window:** the page fitted to the width (default) or whole, zoom (50-400 %), a thumbnails sidebar (the
+   pages drawn small, on demand, kept), page up/down, Home/End, a page field ("3 / 12"), find (Ctrl+F: the text
+   layer's matches marked, Return next), a cache of the last 3 pages drawn at the zoom. Inline bar for errors and
+   encrypted files ("encrypted PDFs are not supported" at first; RC4/AES with an empty user password later).
+7. **Speed:** a page is drawn in strips of 64 rows (the window shows the first strip at once), the next page drawn while
+   the user reads (in the program's idle, never a background process).
+
+**What is left out at first, said in the window and in 13:** shading patterns (drawn as their average colour),
+transparency groups and soft masks, blend modes, Type3 fonts, annotations and forms (drawn as their appearance
+streams later), encryption, JBIG2/JPX, dashes and path clips.
+
+### 12.6 Interfaces (claimed first in docs/claims.md and docs/frozen-interfaces.md)
+
+- No new system call, message or port. The new files and lines, **not frozen yet, frozen when the package zenith
+  first ships** (as batch 1's): the launcher entries `archive.app` (`types tar tgz gz zip lha lzh lzx`), `connect.app`,
+  `pdf.app` (`types pdf`); `~/.config/zenith-archive|zenith-connect|zenith-pdf/` (`keys`, `settings`); zenith-shot's
+  setting `png-level`; **the places file `~/.config/zenith-files/places`** (its line format, 12.3), shared by Files and
+  zenith-connect; `zenith-archive -x|-c` and `zenith-connect -c` (the command lines Files runs); the drag cache
+  `~/.cache/zenith-archive/`.
+
+### 12.7 Tests
+
+- `tools/png68k-test.sh` (12.1). `tools/ztools-host-test.sh` grows: zdefl at each level against Python's zlib (random
+  data, runs, text, 0 and 1 bytes, 1 MB), PNGs read by PIL; the archive readers and writers against the PC's tar,
+  gzip, zip/unzip and lha where present (made from files the test writes: never a downloaded archive); the PDF parser
+  and renderer on PDFs the test writes itself (a small writer in the test: text, a path, an image, xref streams,
+  object streams); a **fuzz step** for every parser: tar, gz, zip, the PDF objects and content streams (random
+  mutations of the test's own files, under ASan and UBSan, a fixed number of rounds).
+- `tools/ztools-test.sh` grows parts `archive`, `connect`, `pdf` (FS-UAE as batch 1, the three themes and 640 x 256,
+  a screenshot each): archive: a zip and a tar.gz made on the PC opened, a member extracted and compared, files added
+  and the archive listed again by `unzip -l` on the PC; connect: a place added and removed, the places file checked;
+  pdf: a page of the test's PDF drawn, its text found, page 2 shown. NFS mounting itself is D23's test
+  (`tools/nfs-emu-test.sh` needs the network namespace): connect is checked up to the mount command it runs.
+
+### 12.8 Budgets (68k, the file) and the order of work (my hours)
+
+| Program | Budget | Start |
+|---|---|---|
+| zenith-shot (zdefl instead of tdefl) | no bigger than batch 1's 89 KB | as batch 1 |
+| zenith-archive | 96 KB (the kit's ~55, the readers ~25) | the window under 1 s after the kit; the listing as read |
+| zenith-connect | 72 KB | as batch 1's tools |
+| zenith-pdf | 128 KB | a text page within a few seconds on a 68020 |
+
+Order: zdefl and its tests (4), zenith-archive (8), zenith-connect and the Files hook (4), zenith-pdf as far as it
+goes (12+), the FS-UAE parts and screenshots (4).
+
+## 13. Batch 2 as built (2026-12-15, branch `d71-tools2`)
+
+### 13.1 The screenshot's PNG (zdefl)
+
+- **Built as 12.1 says**, plus what the 68020 measurements asked for: a row like the one above (compared as
+  longwords) is not filtered again: `zdefl_repeat` copies its bytes in the window and writes them as matches of the
+  row's distance without a search, and the Adler-32 moves on from the row's two sums in O(1); a new row is filtered
+  straight into the compressor's window (`zdefl_room`/`zdefl_commit`: no row buffer, no copy) with its check sums made
+  in the same pass; the window slides by multiples of 4 (libz's `memmove` copies bytes when the ends are not
+  aligned); the level-1 and level-2 loops are made separately by the compiler (no level test inside).
+- **Levels and sizes (the PC, the same screens):** level 1 is ~12% larger than level 2 and a little faster; level 2
+  is smaller than zlib -1 and within ~20% of zlib -6 (Undercity's screen: zdefl-2 158 KB, zlib-1 199 KB, zlib-6
+  130 KB, batch 1's tdefl by runs 349 KB). A lazy level was tried and dropped (larger files).
+- **Memory:** 64 KB of window, 32 KB of hash, 32 KB of symbols (level 2): ~140 KB while saving (tdefl: ~300 KB).
+- **zenith-shot's size:** 89,248 bytes (batch 1: 89,020; zdefl 11 KB of code against tdefl's 9).

@@ -1,21 +1,14 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* A PNG written row by row (DESIGN D71 3, docs/d71-zenith-tools.md): 8-bit RGB, each row with the Sub filter, its
- * zlib stream made by miniz's tdefl (gzip's compressor: no second deflate) and cut into IDAT chunks of at most 32 KB.
- * The compressor's state (about 300 KB) is allocated for the picture and freed at the end. The zlib stream's header and
- * Adler-32 are written here: Zenix's miniz build has no adler32 (user/miniz/miniz.h), so tdefl makes raw deflate. */
+/* A PNG written row by row (DESIGN D71 3 and 12, docs/d71-zenith-tools.md): 8-bit RGB, each row with the Sub filter,
+ * its zlib stream made by zdefl (the 68k's deflate: miniz's tdefl took 30-400 s for an 800 x 600 screen on a 14 MHz
+ * 68020) and cut into IDAT chunks of at most 32 KB. The zlib header and Adler-32 are written here. */
 #include "libz.h"
-#include "miniz.h"
+#include "zdefl.h"
 #include "pngw.h"
 
-static u32 crct[256];
-static u32 crc(u32 c, const unsigned char *p, u32 n)
-{
-    if (!crct[1])
-        for (u32 k = 0; k < 256; k++) { u32 v = k; for (int j = 0; j < 8; j++) v = v & 1 ? 0xEDB88320u ^ (v >> 1) : v >> 1; crct[k] = v; }
-    c = ~c;
-    while (n--) c = crct[(c ^ *p++) & 0xFF] ^ (c >> 8);
-    return ~c;
-}
+int pngw_level = ZDEFL_DEFAULT;
+#define crc zdefl_crc
+
 static void be32(unsigned char *p, u32 v) { p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16); p[2] = (unsigned char)(v >> 8); p[3] = (unsigned char)v; }
 static int chunk(struct pngw *w, const char *type, const unsigned char *d, u32 n)
 {
@@ -37,21 +30,21 @@ static int flush_idat(struct pngw *w)
     w->n = 0;
     return r;
 }
-static mz_bool put(const void *p, int len, void *user)
+static int put(void *user, const void *p, unsigned len)
 {
     struct pngw *w = user;
     const unsigned char *s = p;
-    while (len > 0) {
+    while (len) {
         u32 c = PNGW_IDAT - w->n;
-        if (c > (u32)len) c = (u32)len;
+        if (c > len) c = len;
         memcpy(w->buf + w->n, s, c);
         w->n += c;
         s += c;
-        len -= (int)c;
+        len -= c;
         if (w->n == PNGW_IDAT && flush_idat(w) < 0)
-            return 0;
+            return w->err;
     }
-    return 1;
+    return 0;
 }
 int pngw_open(struct pngw *w, int width, int height, int (*out)(void *, const void *, u32), void *ctx)
 {
@@ -60,9 +53,9 @@ int pngw_open(struct pngw *w, int width, int height, int (*out)(void *, const vo
     w->ctx = ctx;
     w->w = width;
     w->buf = malloc(PNGW_IDAT);
-    w->row = malloc((u32)width * 3 + 1);
-    w->d = malloc(sizeof(tdefl_compressor));
-    if (!w->buf || !w->row || !w->d) {
+    w->d = zdefl_new(pngw_level, put, w);
+    w->prev = malloc((u32)width * 4 + 4);   /* (none: every row filtered, as before) */
+    if (!w->buf || !w->d) {
         pngw_free(w);
         return -ENOMEM;
     }
@@ -75,50 +68,80 @@ int pngw_open(struct pngw *w, int width, int height, int (*out)(void *, const vo
         pngw_free(w);
         return -EIO;
     }
-    /* runs only: on the PC as small as 4 probes for a screen and 1.7 times as fast on a noisy one (4 probes took 387 s
-     * for Undercity's 800 x 600 on an emulated 68020) */
-    tdefl_init(w->d, put, w, TDEFL_RLE_MATCHES | 1);
     w->adler = 1;
     static const unsigned char zh[2] = { 0x78, 0x01 };     /* zlib: deflate, a 32 KB window, no dictionary */
-    put(zh, 2, w);
+    put(w, zh, 2);
     return 0;
 }
 int pngw_row(struct pngw *w, const unsigned *px)
 {
     if (w->err)
         return w->err;
-    unsigned char *r = w->row;
+    u32 n = (u32)w->w * 3 + 1;
+    /* a row like the one before: its filtered bytes are the same, the compressor repeats them without a search and
+     * the check is moved on from the row's sums (a = a + S, b = b + n * a + W), not byte by byte */
+    if (w->have_prev) {
+        const unsigned *q = w->prev, *e = px + w->w, *s = px;
+        while (s < e && *s == *q) { s++; q++; }
+        if (s == e) {
+            u32 a = w->adler & 0xFFFF, b = w->adler >> 16;
+            b = (b + (u32)(((unsigned long long)n * a) % 65521u) + w->rb) % 65521u;
+            a = (a + w->ra) % 65521u;
+            w->adler = b << 16 | a;
+            int e2 = zdefl_repeat(w->d, n);
+            if (e2) w->err = w->err ? w->err : e2;
+            return w->err;
+        }
+    }
+    /* the row filtered straight into the compressor's window, its check sums made on the way (one pass) */
+    unsigned char *r = zdefl_room(w->d, n + 4);
+    if (!r) return w->err = w->err ? w->err : -ENOMEM;
     r[0] = 1;                           /* Sub: each byte less the one a pixel left of it */
-    unsigned pr = 0;
-    for (int x = 0; x < w->w; x++) {
-        unsigned v = px[x];
-        r[1 + 3 * x] = (unsigned char)((v >> 16) - (pr >> 16));
-        r[2 + 3 * x] = (unsigned char)((v >> 8) - (pr >> 8));
-        r[3 + 3 * x] = (unsigned char)(v - pr);
-        pr = v;
+    u32 pr = 0, A = 1, B = 1;           /* the row's sums from zero, the filter byte in them */
+    const unsigned *s = px, *e = px + w->w;
+    unsigned char *o = r + 1;
+    while (s < e) {
+        const unsigned *ce = e - s > 1200 ? s + 1200 : e;   /* (pieces whose sums stay below 2^32) */
+        u32 ra = 0, rb = 0, m = (u32)(ce - s) * 3;
+        while (s < ce) {
+            u32 v = *s++;
+#if defined(__mc68020__) || defined(__mc68030__) || defined(__mc68040__) || defined(__mc68060__)
+            u32 d = ((v | 0x80808080u) - (pr & 0x7F7F7F7Fu)) ^ ((v ^ ~pr) & 0x80808080u);
+            *(u32 *)(void *)o = d << 8;     /* (a longword at any address; its 4th byte the next pixel's first) */
+            u32 x = (d >> 16) & 255, y = (d >> 8) & 255, z = d & 255;
+#else
+            u32 x = ((v >> 16) - (pr >> 16)) & 255, y = ((v >> 8) - (pr >> 8)) & 255, z = (v - pr) & 255;
+            o[0] = (unsigned char)x; o[1] = (unsigned char)y; o[2] = (unsigned char)z;
+#endif
+            o += 3;
+            pr = v;
+            ra += x; rb += ra;
+            ra += y; rb += ra;
+            ra += z; rb += ra;
+        }
+        B = (B + (u32)(((unsigned long long)m * A) % 65521u) + rb % 65521u) % 65521u;   /* (the piece after A) */
+        A = (A + ra) % 65521u;
     }
-    u32 a = w->adler & 0xFFFF, b = w->adler >> 16, n = (u32)w->w * 3 + 1;
-    for (u32 i = 0; i < n;) {           /* Adler-32, in runs short enough for 32-bit sums */
-        u32 k = n - i > 3800 ? 3800 : n - i;
-        for (u32 j = 0; j < k; j++) { a += r[i + j]; b += a; }
-        a %= 65521;
-        b %= 65521;
-        i += k;
-    }
+    w->ra = A;
+    w->rb = B;
+    u32 a = w->adler & 0xFFFF, b = w->adler >> 16;
+    b = (b + (u32)(((unsigned long long)n * a) % 65521u) + w->rb) % 65521u;
+    a = (a + w->ra) % 65521u;
     w->adler = b << 16 | a;
-    if (tdefl_compress_buffer(w->d, r, (size_t)w->w * 3 + 1, TDEFL_NO_FLUSH) == TDEFL_STATUS_PUT_BUF_FAILED)
-        return w->err ? w->err : (w->err = -EIO);
-    return 0;
+    if (w->prev) { memcpy(w->prev, px, (u32)w->w * 4); w->have_prev = 1; }
+    int e2 = zdefl_commit(w->d, n);
+    if (e2) w->err = w->err ? w->err : e2;
+    return w->err;
 }
 int pngw_close(struct pngw *w)
 {
     int r = w->err;
-    if (!r && tdefl_compress_buffer(w->d, 0, 0, TDEFL_FINISH) == TDEFL_STATUS_PUT_BUF_FAILED)
+    if (!r && zdefl_finish(w->d) < 0)
         r = w->err ? w->err : -EIO;
     if (!r) {
         unsigned char t[4];
         be32(t, w->adler);
-        if (!put(t, 4, w)) r = w->err ? w->err : -EIO;
+        if (put(w, t, 4)) r = w->err ? w->err : -EIO;
     }
     if (!r) r = flush_idat(w);
     if (!r) r = chunk(w, "IEND", 0, 0);
@@ -128,9 +151,9 @@ int pngw_close(struct pngw *w)
 void pngw_free(struct pngw *w)
 {
     free(w->buf);
-    free(w->row);
-    free(w->d);
+    zdefl_free(w->d);
+    free(w->prev);
+    w->prev = 0;
     w->buf = 0;
-    w->row = 0;
     w->d = 0;
 }
