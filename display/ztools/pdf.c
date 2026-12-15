@@ -112,9 +112,9 @@ static void compute_scale(void)
     int room = vw - 4 * U - sb.w, roomh = vh - 4 * U;
     if (room < 16) room = 16;
     if (roomh < 16) roomh = 16;
-    if (fit == FIT_WIDTH) scale = (s32)(((s64)room << 32) / bwp >> 16);
+    if (fit == FIT_WIDTH) scale = (s32)(((s64)room << 32) / bwp);
     else if (fit == FIT_PAGE) {
-        s32 a = (s32)(((s64)room << 32) / bwp >> 16), c = (s32)(((s64)roomh << 32) / bhp >> 16);
+        s32 a = (s32)(((s64)room << 32) / bwp), c = (s32)(((s64)roomh << 32) / bhp);
         scale = a < c ? a : c;
     } else scale = (s32)((s64)zoom * 65536 / 100);    /* 100 %: a point a pixel */
     if (scale < 0x1000) scale = 0x1000;
@@ -270,7 +270,7 @@ static int make_thumb(void)             /* one missing thumbnail of a page in vi
         s32 bwp = b[2] - b[0];
         if (bwp < 0) bwp = -bwp;
         if (P.rot[pg] == 90 || P.rot[pg] == 270) { bwp = b[3] - b[1]; if (bwp < 0) bwp = -bwp; }
-        s32 sc = (s32)(((s64)(sidew - 6 * U) << 32) / (bwp > FX(16) ? bwp : FX(16)) >> 16);
+        s32 sc = (s32)(((s64)(sidew - 6 * U) << 32) / (bwp > FX(16) ? bwp : FX(16)));
         int w, h;
         struct pdl *d = pdf_page(&P, pg, sc, &w, &h, 0);
         int slot = -1;
@@ -615,6 +615,7 @@ int main(int argc, char **argv)
     app.h = 130 * 4;
     app.minw = 80 * 4;
     app.minh = 50 * 4;
+    if (zx_open(&app, ax, ay, ww, wh) < 0) return 1;
     if (a < argc) {
         char p[ZPATH_MAX];
         if (argv[a][0] != '/' && sys_getcwd(p, sizeof p) >= 0) { u32 l = strlen(p); snprintf(p + l, sizeof p - l, "/%s", argv[a]); }
@@ -622,7 +623,6 @@ int main(int argc, char **argv)
         open_doc(p);
         if (have && startpage > 1) page = (u32)(startpage - 1 < (int)P.npages ? startpage - 1 : (int)P.npages - 1);
     }
-    if (zx_open(&app, ax, ay, ww, wh) < 0) return 1;
     zx_keys(&K, defaults, sizeof defaults - 1);
     static const char m[] = "Document\tGo to page\tFind\tFind next\tQuit\n"
                             "View\tZoom in\tZoom out\tFit width\tFit page\tPages sidebar\n"

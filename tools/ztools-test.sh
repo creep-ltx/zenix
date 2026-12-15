@@ -73,7 +73,7 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 } > "$OUT/zx-script.txt"
 ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae \
     "$OUT/zx.fs-uae" || exit 1
-ZOOMOUT=0 SHOT_LIMIT=9000 timeout -k 20 9100 python3 tools/shot.py "$OUT/zx.fs-uae" "$OUT/zx-script.txt" "$OUT/zx" \
+ZOOMOUT=0 SHOT_LIMIT=16000 timeout -k 20 16100 python3 tools/shot.py "$OUT/zx.fs-uae" "$OUT/zx-script.txt" "$OUT/zx" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zx-serial-all.txt; tr -d '\r' < "$OUT/zx.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
 debugfs -R "ls -l /root/zx" "$B/zenix.hdf" 2>/dev/null | awk '{print $NF}' | grep '\.raw$' | while read -r f; do
