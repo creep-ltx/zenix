@@ -13,6 +13,9 @@
 #  - next and previous through the folder: a progressive JPEG, an IFF HAM6, a BMP, a GIF, a PNG with alpha
 #  - the program's start, each picture's decode time and its memory in the server (said; an emulator's figures)
 #  - screenshots at true size in Daylight, Heritage and Undercity, the info panel, and at 640 x 256 (ZT_SHOTS)
+#  - D73 (a third run at 640 x 256: the room for a detail on 8 MB): small text and thin lines fitted: decoded at the
+#    shown size, within 40 dB of the exact area average; a PNG of the screen's own size (a screenshot) opened at 100 %
+#    from its top left, every pixel on view its own (the detail)
 # usage: tools/zview-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zv-serial}
@@ -158,10 +161,32 @@ key 0x44
 sleep 600
 quit
 EOS
+cat >"$OUT/s3.txt" <<'EOS'
+session
+sleep 1500
+run /bin/zenith-view -v -at 0 34 -size 630 186 /root/zv/t/8-text.png
+sleep 4000
+moveto 630 250
+dump /root/zv/f1.raw
+key 0x40
+sleep 25000
+moveto 630 250
+dump /root/zv/f2.raw
+key 0x10
+sleep 300
+key 0x40 0x66
+sleep 300
+key 0x4C
+sleep 100
+key 0x44
+sleep 600
+quit
+EOS
 fi
 {
-    echo "mkdir /root/zv"
-    for f in "$OUT"/data/*; do echo "write $f /root/zv/$(basename "$f")"; done
+    echo "mkdir /root/zv"; echo "mkdir /root/zv/t"
+    for f in "$OUT"/data/*; do [ -f "$f" ] && echo "write $f /root/zv/$(basename "$f")"; done
+    for f in "$OUT"/data/t/*; do echo "write $f /root/zv/t/$(basename "$f")"; done
     for f in "$OUT"/s*.txt; do echo "write $f /root/zv/$(basename "$f")"; done
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
     # root's settings (its home is /): photos averaged to the size shown on this 68020 too (the default there is a
@@ -184,6 +209,11 @@ wait zenith: leaving 1200
 sleep 8
 send sync; echo zv-b-\$((40+2))\r
 wait zv-b-42 60
+send ztgallery -fb 640x256x4 -s /root/zv/s3.txt\r
+wait zenith: leaving 1800
+sleep 8
+send sync; echo zv-d-\$((40+2))\r
+wait zv-d-42 60
 send cd /root/zv\r
 send time /lib/img/jpeg -s 624 468 2-photo.jpg > /dev/null; echo zv-t0-\$((40+2))\r
 wait zv-t0-42 900
@@ -213,22 +243,24 @@ ZENIX_FSUAE_SET="fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py 
 ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zv.fs-uae" "$OUT/zv-script.txt" "$OUT/zv" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/zv-serial-all.txt; tr -d '\r' < "$OUT/zv.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
-for f in d1 d1b d2 d3 d4 d5 d6 d7 d8 d9 d10 e1 e2 e3; do
+for f in d1 d1b d2 d3 d4 d5 d6 d7 d8 d9 d10 e1 e2 e3 f1 f2; do
     debugfs -R "dump /root/zv/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
-    case $f in e*) w=640 h=256;; *) w=$W h=$H;; esac
+    case $f in e*|f*) w=640 h=256;; *) w=$W h=$H;; esac
     python3 tools/ztmodel.py png "$OUT/$f.raw" $w $h 4 "$OUT/$f.png" >/dev/null 2>&1
 done
 L1=$OUT/zv-serial-1.txt; sed '/zv-a-42/q' "$LA" > "$L1"
 L2=$OUT/zv-serial-2.txt; sed -n '/zv-a-42/,/zv-b-42/p' "$LA" > "$L2"
+L3=$OUT/zv-serial-3.txt; sed -n '/zv-b-42/,/zv-d-42/p' "$LA" > "$L3"
 grep -a 'zenith-view: \(window\|shown\|detail\|.* decoded\|.* stopped\|say\|.*JPEG\|.*PNG\|.*ILBM\|.*GIF\|.*BMP\)' "$LA" |
     sed 's/^/  /' | head -60
-python3 tools/zview-check.py "$OUT" "$L1" "$L2" "$OUT/imghost"
+python3 tools/zview-check.py "$OUT" "$L1" "$L2" "$OUT/imghost" "$L3"
 r=$?
 [ $r = 0 ] || pass=0
 if [ -n "$ZT_SHOTS" ]; then
     mkdir -p "$ZT_SHOTS"
     for f in d1:daylight-small d2:daylight-fit d3:daylight-100 d4:daylight-turned d5:daylight-info d6:daylight-progressive \
-             d7:daylight-ham d8:daylight-alpha d9:heritage d10:undercity e1:640x256 e2:640x256-info e3:640x256-100; do
+             d7:daylight-ham d8:daylight-alpha d9:heritage d10:undercity e1:640x256 e2:640x256-info e3:640x256-100 \
+             f1:text-fitted f2:screenshot-100; do
         [ -s "$OUT/${f%%:*}.png" ] && cp "$OUT/${f%%:*}.png" "$ZT_SHOTS/zv-${f#*:}.png"
     done
 fi

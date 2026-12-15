@@ -2487,13 +2487,24 @@ static int hello(struct umsg *m)
 #ifdef ZENITH
 _Static_assert(NCL == NCL_MAX, "font.c's holders: NCL clients");
 /* D70: an IMG_ARGB image (proto.h): rows of w premultiplied longs, copied into fast RAM, each gun at most its alpha */
+/* D73: a client's IMG_ARGB room grows with the screen: a picture of the screen's whole size and a quarter more (a
+ * viewer's window-sized picture on 1600 x 1200 x 32 is 7.3 MB; IMG_ARGBMAX's 4 MB made zenith-view decode it smaller
+ * and stretch it, nearest pixel); all clients together twice that. The fast RAM a client may take is still its own
+ * business (zenith-view asks for no more than half what is free) */
+static u32 argb_max(void)
+{
+    u32 s = (u32)scr.w * (u32)scr.h * 4u;
+    s += s / 4;
+    return s > IMG_ARGBMAX ? s : IMG_ARGBMAX;
+}
+static u32 argb_allmax(void) { return 2u * argb_max() > IMG_ARGBALL ? 2u * argb_max() : IMG_ARGBALL; }
 static int img_argb(struct umsg *m, int cl, const struct dpyimage *d)
 {
     if (!rtg || !DEEP_BM(&scr) || (d->flags & IMG_MASK) || d->depth != 32 || !d->w || !d->h || d->w > 2048 ||
         d->h > 2048)
         return -EINVAL;
     u32 bytes = (u32)d->w * d->h * 4;
-    if (cls[cl].argbbytes + bytes > IMG_ARGBMAX || argb_all + bytes > IMG_ARGBALL)
+    if (cls[cl].argbbytes + bytes > argb_max() || argb_all + bytes > argb_allmax())
         return -ENOMEM;
     if (peer(m, PEER_RD, d->data, bytes) < 0)
         return -EFAULT;
@@ -3157,8 +3168,10 @@ static int req(struct umsg *m)
         c.h = scr.h;
         c.fonts = (u16)font_tcount();
         c.fontsfree = (u16)font_tfree_n();
-        u32 room = IMG_ARGBALL - argb_all + cls[cl].argbbytes;     /* (the smaller of its own and all's) */
-        c.imgmax = !deep ? 0 : room < IMG_ARGBMAX ? room : IMG_ARGBMAX;
+        u32 am = argb_allmax(), others = argb_all - cls[cl].argbbytes;  /* (the smaller of its own and all's; a
+                                         * smaller screen since: none) */
+        u32 room = am > others ? am - others : 0;
+        c.imgmax = !deep ? 0 : room < argb_max() ? room : argb_max();
         c.imgused = cls[cl].argbbytes;
         memcpy(d, &c, n);
         return 0;

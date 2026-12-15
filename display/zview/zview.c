@@ -179,6 +179,9 @@ static void budget_new(void)
     }
     if (room_all < (256u << 10))
         room_all = 256u << 10;
+    if (verbose)
+        dprintf(1, "zenith-view: room %u KB (the server's %u KB, fast RAM free %u KB)\n", room_all >> 10,
+                c.imgmax >> 10, m[1] >> 10);
 }
 static u32 budget(void)
 {
@@ -592,6 +595,7 @@ static int strip_tiles(const u8 *strip, int sy0, int n, int bw, int bh, unsigned
     return 0;
 }
 
+static int fresh;                       /* (D73: the picture's first header to come) */
 static void load_head(struct imgload *l)
 {
     P.ok = 1;
@@ -611,7 +615,20 @@ static void load_head(struct imgload *l)
         P.oom = -ENOMEM;
     }
     P.sy0 = P.sn = 0;
-    if (zfit)
+    int first = fresh;
+    fresh = 0;
+    if (zfit && first && !strcmp(P.fmt, "PNG") && P.aw == dpy_w && P.ah == dpy_h && !rot &&
+        (P.aw > pvw || P.ah > pvh)) {   /* D73: a screenshot of this screen (a PNG of its very size): at 100 % from
+                                         * its top left, text as it was, not fitted; Fit (w) as for any picture */
+        zfit = 0;
+        shw = P.aw;
+        shh = P.ah;
+        ox = pvx;
+        oy = pvy;
+        idle_since = sys_ticks();
+        if (verbose)
+            dprintf(1, "zenith-view: a screenshot of this screen: at 100 %%\n");
+    } else if (zfit)
         fit_now();
     place();
     dirty |= DR_ALL;
@@ -693,7 +710,21 @@ static void base_start(int bw, int bh)
     }
     dirty |= DR_STATUS;
 }
-/* the size the base is best at for the zoom now: the shown size, at most the picture's own and the room's */
+/* D73: the largest decode worth having for a shown size sw x sh (not rotated): the picture's own, or the shown size
+ * itself when it is made larger by a step that is not whole (the decoder's linear: smooth, where the server's
+ * nearest stretch would make uneven pixels); a whole step stays the server's (crisp pixels) */
+static void most_useful(int sw, int sh, int *mw, int *mh)
+{
+    *mw = P.aw;
+    *mh = P.ah;
+    if (smooth && P.aw > 0 && P.ah > 0 && sw > P.aw && sh > P.ah && (sw % P.aw || sh % P.ah) &&
+        sw <= IMG_MAXOUT && sh <= IMG_MAXOUT) {
+        *mw = sw;
+        *mh = sh;
+    }
+}
+/* the size the base is best at for the zoom now: the shown size, at most the most useful (the picture's own, D73:
+ * more when made larger smoothly) and the room's */
 static void base_wanted(int *bw, int *bh)
 {
     int sw = rot & 1 ? DHs() : DWs(), sh = rot & 1 ? DWs() : DHs();
@@ -703,8 +734,12 @@ static void base_wanted(int *bw, int *bh)
         return;
     }
     if (P.ok && (sw > P.aw || sh > P.ah)) {
-        sw = P.aw;
-        sh = P.ah;
+        int mw, mh;
+        most_useful(sw, sh, &mw, &mh);
+        if (sw > mw || sh > mh) {
+            sw = mw;
+            sh = mh;
+        }
     }
     u32 room = budget(), view = (u32)(pvw + 4) * (u32)(pvh + 4) * 4;
     if ((u32)sw * (u32)sh * 4 > room && view + (64u << 10) <= room)
@@ -747,6 +782,7 @@ static void open_pic(int i)
     }
     rot = 0;
     zfit = 1;
+    fresh = 1;
     P.tries = 0;
     sharp_w = 0;
     budget_new();
@@ -792,8 +828,13 @@ static void poll_loads(void)
                             zstrerror(P.oom) ? zstrerror(P.oom) : "?");
                 detail_drop();
                 base_free();
-                int tries = P.tries + 1, bw = P.bw / 2, bh = P.bh / 2;
+                int tries = P.tries + 1, bw = P.bw / 2, bh = P.bh / 2, bw2, bh2;
                 room_all = (u32)P.bw * (u32)P.bh * 3;      /* (three quarters of what was refused: the room found) */
+                base_wanted(&bw2, &bh2);        /* (D73: at 100 % and more the view's room kept for the detail) */
+                if (bw2 < bw && bh2 < bh) {
+                    bw = bw2;
+                    bh = bh2;
+                }
                 base_start(bw, bh);
                 P.tries = tries;
                 return;
@@ -876,11 +917,16 @@ static void idle_work(void)
     int better = bw * 20 > P.bw * 21 || (smooth ? bw * 20 < P.bw * 19 : bw * 2 < P.bw);   /* (quick: up to twice) */
     {
         u32 zw0 = (u32)(rot & 1 ? DHs() : DWs()), zh0 = (u32)(rot & 1 ? DWs() : DHs());
-        if (zw0 > (u32)P.aw) zw0 = (u32)P.aw, zh0 = (u32)P.ah;
+        int mw, mh;
+        most_useful((int)zw0, (int)zh0, &mw, &mh);
+        if (zw0 > (u32)mw) zw0 = (u32)mw, zh0 = (u32)mh;
         u32 view = (u32)(pvw + 4) * (u32)(pvh + 4) * 4;
         if (zw0 * zh0 * 4 > budget() && (budget() <= view || P.bytes + view <= budget()))
             better = 0;                 /* (larger than the room: the detail shows the view; the base stays while it
                                          * leaves the detail its room) */
+        if (bw < P.bw && zw0 > (u32)bw)
+            better = 0;                 /* (D73: the room, not the zoom, makes the wanted base smaller: a smaller one
+                                         * would only look worse; the detail shows the view sharp) */
     }
     if (better && (sharp_w != shw || sharp_h != shh || sharp_r != rot)) {
         sharp_w = shw;
@@ -896,13 +942,14 @@ static void idle_work(void)
     }
     /* 2. shown larger than the base can be (the room's limit) and the picture has more: the part on view
      * decoded at the shown size (at most the picture's own), a margin of a pixel round it */
-    int DWr = DWs(), DHr = DHs(), zw = rot & 1 ? DHr : DWr, zh = rot & 1 ? DWr : DHr;
-    if (zw <= P.bw * 21 / 20 || P.bw >= P.aw) {
+    int DWr = DWs(), DHr = DHs(), zw = rot & 1 ? DHr : DWr, zh = rot & 1 ? DWr : DHr, uw, uh;
+    most_useful(zw, zh, &uw, &uh);
+    if (zw <= P.bw * 21 / 20 || P.bw >= uw) {
         idle_since = 0;                 /* (nothing to do: the loop's slow wake again) */
         return;
     }
     int sw = zw, sh = zh;
-    if (sw > P.aw) { sw = P.aw; sh = P.ah; }
+    if (sw > uw) { sw = uw; sh = uh; }
     if (sw > IMG_MAXOUT || sh > IMG_MAXOUT) {
         idle_since = 0;
         return;                         /* (a decoder gives at most 4096 a side: the base stretched) */

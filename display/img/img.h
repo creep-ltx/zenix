@@ -67,7 +67,7 @@ struct imgscale {
     unsigned char *hrow;         /* a row reduced across (cw * 4 * 2 bytes, 8.8 fixed) */
     unsigned char *out;          /* an output row, cw * 4 */
     int upx;                     /* across: repeat (1) or average (0) */
-    int lin;                     /* made smaller by less than half both ways: linear (two rows of the made row) */
+    int lin;                     /* made larger by a step that is not whole: linear (two rows of the made row) */
     unsigned short *li;          /* (linear) the first source column, then its weight 0-255, for each column made */
     unsigned char *lrow[2];      /* (linear) source rows made across, A R G B (rows y & 1) */
     void (*emit)(void *ctx, int y, const unsigned char *argb, int w);

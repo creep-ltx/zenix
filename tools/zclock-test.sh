@@ -42,12 +42,12 @@ opencal() { printf 'moveto %s 12\nleft 1\nleft 0\nsleep 300\nmoveto %s\nsleep 50
     theme 1; opencal 780 "300 590"; echo "dump /root/zc/c3.raw"; printf 'key 0x45\nsleep 100\n'
     theme 2; opencal 780 "300 590"; echo "dump /root/zc/c4.raw"; printf 'key 0x45\nsleep 100\n'
     theme 0
-    printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit\n'
+    printf 'key 0x40 0x66\nsleep 300\nkey 0x4C\nsleep 100\nkey 0x44\nsleep 600\nquit\n'
 } >"$OUT/s.txt"
 {
     echo session; echo "sleep 1000"
     opencal 620 "300 250"; echo "dump /root/zc/c5.raw"; printf 'key 0x45\nsleep 100\n'
-    printf 'key 0x40 0x66\nsleep 100\nkey 0x4C\nkey 0x44\nsleep 600\nquit\n'
+    printf 'key 0x40 0x66\nsleep 300\nkey 0x4C\nsleep 100\nkey 0x44\nsleep 600\nquit\n'
 } >"$OUT/s2.txt"
 printf 'theme daylight\ntime-zone Europe/Stockholm\nclock-date long\nclock-week yes\nclock-seconds yes\n' >"$OUT/settings.in"
 cat >"$OUT/release.ics" <<'EOF'

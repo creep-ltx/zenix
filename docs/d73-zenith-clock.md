@@ -241,3 +241,126 @@ this branch name them; `archive.app` and `pdf.app` are the tools helper's (branc
 1. This note (0.5 h). 2. zclock.c and ics.c with the host test and the fuzz step (3 h). 3. The panel's clock and the
 settings' lines (1.5 h). 4. The pop-up (3 h). 5. Settings' rows (1 h). 6. The icons (1.5 h). 7. The FS-UAE test,
 the suite, the sizes, section 10, the man pages, the Knowledge note (2 h).
+
+## 10. As built (2026-12-15, branch `d73-clock`)
+
+Built as sections 3-7 say; what differs or was found on the way:
+
+- **Sizes** (*measured*, 68k bytes, against main a8ec9b1 built the same way):
+
+  | Program | image before | image after | memory before | memory after | file before | file after |
+  |---|---|---|---|---|---|---|
+  | zenith (the session) | 31,416 | 59,780 | 71,416 | 104,000 | 39,144 | 72,648 |
+  | zenith-settings | 39,092 | 49,180 | 64,156 | 74,344 | 48,852 | 60,484 |
+
+  The session's growth is 27 KB of code: cal.c 8.7 KB, ics.c 9.5 KB, zclock.c 9.1 KB (3 KB of it the zone list's
+  names and rules), and 3 KB of bss (the keys, the store's header). zenith-settings takes zclock.c for its Date & time
+  pane (+10 KB). No 64-bit division is linked (`zc_day` divides by 128 and 675: two floors are one). **This is more
+  than a clock should cost the always-resident session**; 10.3 names the cure that is left.
+- **displayd-zenith:** a theme now names 145 shared images (59 parts, 41 icons at two sizes, the pointer, the
+  wallpaper's); the server's name table held 128 and its image table 256 (a theme switch holds two themes' images
+  until the old one is freed: 288). Found by zsession-test (38 of 41 icons found, Daylight's parts missing after
+  three switches). `NSHARED` 128 -> 192 (displayd-zenith only) and `NIMG` 256 -> 320: +3.8 KB of the server's memory.
+- **The desktop's art in strips:** after that, zsession-test's third theme switch (8 MB of fast RAM, 800 x 600 x 32)
+  still lost Daylight's art: the server could not get one 344 KB block for it (-ENOMEM with 4 MB of the session's
+  image allowance free: the memory was there, not in one piece). The session's desk.c now blends and uploads the art
+  in strips of 32 rows (64 KB pieces at most, a strip buffer instead of the whole art in the session too) and says a
+  refused strip. main's build passed the same test with 90 KB less in the switch: it was at the edge before.
+- **The packs and icons:** Daylight's pack.1x 90,926 -> 105,805 bytes, Heritage's 25,622 -> 30,224, Undercity's
+  147,732 -> 171,586; the nine icons' PNGs 32.6 KB, 7.3 KB, 47.4 KB (three sizes, a theme). The server's image memory
+  at a theme's start grows by 45 KB at 1x, as 7 said.
+- **The settings' SIGHUP no longer publishes the theme when only the clock's (or the drag's) lines changed:** the
+  session keeps the `zt_prefs` it last published with and compares; a clock setting redraws the panel's clock only.
+  Before, every Settings change made every Zenith program read the theme again (3.6-8 s in FS-UAE).
+- **crt0-zl.S's version word** (`.long ZL_ABI`) after the entry code: `__zl_abi_2`'s slot disassembles as `asrw
+  %a5@`, so mkzexe's a5 check refused every ZEXL program. The word has its own label `_zl_abi_ref`, which the check
+  skips (it is data). Any later `__zl_abi_N` would have met this by chance.
+- **Glyphs pass their advance:** the clock's area is filled 2 pixels wider on each side than its text before the new
+  text is drawn (a seconds digit left a sliver of the one before at its right edge in Undercity).
+- **The pop-up's inside** is filled with the field colour over the theme's menu picture (Heritage's and Undercity's
+  menu pictures are a shade off the field colour: the events area showed as a box).
+- **The header's buttons** are `«` `‹` `›` `»` (the year, the month) in the theme's bold font.
+- **ztgallery -s without windows** is not ended by the session's logout (nothing of it to close): zclock-test's
+  scripts end with `quit`.
+
+### 10.1 Tests (2026-12-15, FS-UAE fast mode)
+
+- `tools/zclock-host-test.sh` (in check.sh's HOST list): 152 checks and the fuzz step (20,000 mutated files and 5,000
+  rule strings; 400,000 once by hand), ASan and UBSan clean.
+- `tools/zclock-test.sh` (new, 15 checks): the clock "Tuesday 15 December 2026  Week 51  14:06:09" in Stockholm for
+  13:06 UTC; a second later only pixels inside the clock's area changed; the pop-up opened by a click; the store read
+  (2 files, 4 events, about 90 ms in the emulator); the 15th's three events, the 17th's one, the 24th's two; Shift+Right
+  to January 2027, t back; Esc, a click on the desktop and the theme menu close it; screenshots in the three themes and
+  at 640 x 256 (where it fits under the panel).
+- zsettings-test: the Date & time pane's zone (five steps to Europe/Stockholm), long date, 12 hours and week written
+  into the settings; the session's clock followed with "the theme's unchanged".
+- The whole host list (check.sh host: all passed), zt-test, zsession-test (after the strips), zenith-test: passed;
+  zsettings-test: all but its `flicker` part's hover check (89,304 of 312,800 pixels in the full run, the same as D72
+  10.7 measured on main: the full run's timing).
+
+### 10.2 Screenshots
+
+zclock-test's `OUT/zc-daylight-800x600.png`, `zc-heritage-800x600.png`, `zc-undercity-800x600.png`,
+`zc-daylight-640x256.png`.
+
+### 10.3 What is left
+
+- **The session's size:** the .ics reader (9.5 KB) and most of the zone list are used only while the pop-up is open.
+  The cure in the golden path's spirit: a small helper program (`/lib/zenith/calday`, as the picture decoders are)
+  started when the pop-up opens, reading the store and answering the grid's marks and a day's events; the session
+  would keep cal.c and the clock's texts (about 10 KB less resident, a start of the helper a month change). Not built
+  here: it is a design change for the main session to decide.
+- **A system-wide time zone** (libz, libc's `localtime`, `date`): the main session's (shared files); the clock reads
+  the same names and would follow it.
+- **The calendar program** (`zenith-calendar`, decisions 2026-12-15) and its sync; the pop-up's "Open Calendar"
+  appears when `/bin/zenith-calendar` exists and runs it with `-d YYYY-MM-DD`.
+- **The tools helper's apps:** `archive.app` and `pdf.app` (branch d71-tools2) should name `icon archiver` and `icon
+  pdf` at the merge.
+- Real hardware: nothing here ran on a real 68020; the times above are an emulator's.
+
+## 11. zenith-view: a reduced screenshot blurry and blocky (the partner, PiStorm 68040/Emu68, 1600 x 1200 x 32)
+
+**Found:** a 1600 x 1200 PNG fitted into a 1202 x 936 window (75 %) looked like a smaller decode stretched up: stepped
+text edges, much worse than a Linux viewer. Three causes, read from the code and reproduced on the PC:
+1. **The server's room for one client's pictures was 4 MB** (`IMG_ARGBMAX`): the fitted picture at its shown size,
+   1202 x 901 x 4 = 4.3 MB, did not fit, so `base_wanted` shrank the decode by 7/8 steps (to about 1051 wide) and the
+   server stretched it to 1202 nearest-pixel (O_NINE: every seventh column doubled). The idle refinement could never
+   come: `idle_work` gives up on a sharper base that is larger than the room, and the detail (the view decoded at the
+   shown size) needs the view's 4.5 MB.
+2. **The reducer averaged only reductions by half or more;** between 1/2 and 1 it took the two nearest pixels each
+   way (linear), which drops and doubles thin strokes unevenly. Measured on a text picture made 3/4: linear 32.1 dB
+   against the exact area average, a half-size decode stretched nearest (what the partner saw) 18.1 dB.
+3. A non-whole zoom above 100 % was the server's nearest stretch of the picture's own size (uneven pixels).
+
+**Fixed:**
+- displayd-zenith: a client's room is the larger of 4 MB and the screen's bytes and a quarter (1600 x 1200 x 32:
+  9.6 MB), all clients together twice that; zenith-view still asks for no more than half the free fast RAM (an 8 MB
+  machine keeps its 4 MB).
+- imgscale.c: every reduction is the area average (exact against the PC's area average: 99 dB, img-host-test's new
+  text check); made larger by a step that is not whole, linear between the pixels' centres (the old linear code,
+  now only there); by a whole step, pixels repeated (crisp). Gamma-aware averaging was not done: Linux viewers
+  (gdk-pixbuf, Qt) average sRGB values too, and a table per gun in the hot loop costs the 68020.
+- zenith-view: with `smooth` (the default on a 68040, 68060 and Emu68) a zoom above 100 % that is not whole decodes
+  at the shown size (the base, or the detail of the part on view; at most 4096 a side), so the decoder's linear, not
+  the server's nearest, makes it larger; whole zooms keep the server's crisp pixels.
+- **A screenshot opens at 100 %:** a PNG of exactly the screen's size (what zenith-shot makes) opens at 100 % from its
+  top left when it is larger than the window; `w` fits it as any picture. Only the first header of a picture applies
+  the rule (a later sharper decode does not undo the user's fit).
+- **Cost:** reductions between 1/2 and 1 now do the area's work (the box path) instead of two taps: slower on a 68020
+  (docs/d70-zenith.md's reducer note: the linear path was "a third of the work"); correct drawing first (the
+  partner's rule).
+
+**Tests:** img-host-test: the reducer's model (area for every reduction, linear for non-whole enlargements, two new
+sizes), 2700 -> 4000 across exact, the text picture at 3/4 against the PC's exact area average (at least 40 dB).
+zview-test's third run (640 x 256: the room for a detail on an 8 MB machine): `t/8-text.png` (560 x 400 of small text
+and thin lines) fitted: decoded at the shown size and within 40 dB of the exact area average; `t/9-screen.png` (a
+640 x 256 PNG, that screen's size) opened at 100 % at the area's top left, every pixel on view its own.
+- **Measured cost** (FS-UAE's A1200, an emulator's figure): the 1600 x 1200 JPEG fitted to 624 x 468 (1/2, then
+  800 -> 624 averaged) takes 54.0 s against 44.4 s in D70 stage 11's table (linear then): +22 % for the area's
+  average on a 68020. Faster machines (the 060, Emu68) are where `smooth` is on by default.
+- When the room only lets a smaller base than the zoom wants (an 8 MB machine at 100 %), the idle work no longer
+  decodes a smaller base "sharper" (it looked worse); the detail of the part on view comes instead.
+- A base the server refuses (-ENOMEM: an 8 MB machine's fast RAM in pieces) was decoded again at half its size,
+  which at 100 % left too little room for the detail (the screenshot stayed a half-size stretch, seen once in three
+  zview-test runs); now the new size is base_wanted's with the room found, which keeps the view's room for the
+  detail. zenith-view -v says the room it counts with for each picture (the server's and half the free fast RAM).

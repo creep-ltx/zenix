@@ -379,7 +379,8 @@ def lin_pos(o, s, d):
 
 
 def model_lin(rgba, dw, dh):
-    """made smaller by less than half both ways: the two nearest source pixels each way, premultiplied, weighed"""
+    """(D73) made larger both ways by a step that is not whole: the two nearest source pixels each way, premultiplied,
+    weighed"""
     h, w = rgba.shape[:2]
     a = rgba[..., 3].astype(np.int64)
     pm = np.zeros((h, w, 4), np.int64)
@@ -402,7 +403,7 @@ def model_lin(rgba, dw, dh):
 
 def model(rgba, dw, dh):
     h, w = rgba.shape[:2]
-    if dw < w and dh < h and dw * 2 > w and dh * 2 > h:
+    if dw > w and dh > h and (dw % w or dh % h):
         return model_lin(rgba, dw, dh)
     a = rgba[..., 3].astype(np.int64)
     pm = np.zeros((h, w, 4), np.int64)
@@ -459,7 +460,7 @@ def check_scale():
     Image.fromarray(np.dstack([sc, al])).save(p)
     src = np.asarray(Image.open(p).convert("RGBA"))
     for dw, dh in ((97, 61), (40, 25), (13, 61), (97, 9), (1, 1), (60, 60), (194, 122), (50, 122), (80, 50),
-                   (49, 31)):
+                   (49, 31), (145, 91), (130, 122)):      # (D73: the last two made larger by steps not whole)
         exp = model(src, dw, dh)
         got = scaled(p, dw, dh, 0, 0, dw, dh)
         if got is None or (got != exp).any():
@@ -478,16 +479,38 @@ def check_scale():
             fail("reducer %dx%d in tiles" % (dw, dh))
         else:
             print("PASS reducer 97x61 -> %dx%d exact, whole and in tiles" % (dw, dh))
-    # wide: the linear reducer's positions past 32 bits' reach before (the review's case)
+    # wide: the positions past 32 bits' reach before (the review's case); D73: linear made larger, 2700 -> 4000
     p = os.path.join(D, "wide.bmp")       # (a BMP: PNG stops at 4096 across)
-    g = np.tile((np.arange(6000) * 255 // 5999).astype(np.uint8), (40, 1))
+    g = np.tile((np.arange(2700) * 255 // 2699).astype(np.uint8), (20, 1))
     Image.fromarray(np.dstack([g, g, g])).save(p)
     got = scaled(p, 4000, 30, 0, 0, 4000, 30)
     exp = model(np.asarray(Image.open(p).convert("RGBA")), 4000, 30)
     if got is None or (got != exp).any():
-        fail("reducer 6000 x 40 -> 4000 x 30")
+        fail("reducer 2700 x 20 -> 4000 x 30")
     else:
-        print("PASS reducer 6000 x 40 -> 4000 x 30 exact (positions in 32 bits)")
+        print("PASS reducer 2700 x 20 -> 4000 x 30 exact (positions in 32 bits)")
+    # D73: text made smaller by 3/4 as a good viewer does (an area average)
+    p = os.path.join(D, "text.png")
+    im = Image.new("RGB", (400, 120), (244, 245, 247))
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(im)
+    for k in range(6):
+        d.text((8, 4 + k * 19), "Package sntp sound ssh sumi sysinfo 0.2 installed %d" % k, fill=(30, 35, 41))
+    for x in range(0, 400, 7):
+        d.line([(x, 0), (x, 119)], fill=(90, 100, 110))
+    im.save(p)
+    got = scaled(p, 300, 90, 0, 0, 300, 90)
+    # (the exact area average: each pixel three times, then every 4 x 4 averaged; PIL's BOX samples pixel centres)
+    ref = np.asarray(im.resize((1200, 360), Image.NEAREST).reduce(4)).astype(np.float64)
+    if got is None:
+        fail("text 400 x 120 -> 300 x 90: refused")
+    else:
+        mse = ((got[..., 1:4].astype(np.float64) - ref) ** 2).mean()
+        psnr = 99.0 if mse == 0 else 10 * np.log10(255.0 ** 2 / mse)
+        if psnr < 40:
+            fail("text 400 x 120 -> 300 x 90: PSNR %.1f dB against the area average (at least 40)" % psnr)
+        else:
+            print("PASS text 400 x 120 -> 300 x 90 as the area average (PIL, exact): PSNR %.1f dB" % psnr)
     p = os.path.join(D, "white.png")
     Image.fromarray(np.full((53, 71, 3), 255, np.uint8)).save(p)
     got = scaled(p, 23, 17, 0, 0, 23, 17)

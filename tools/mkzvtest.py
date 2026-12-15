@@ -6,7 +6,9 @@ pictures. scene() is also tools/img-host-test.py's test picture.
   mkzvtest.py DIR     1-small.png (240 x 160, opaque: shown pixel for pixel), 2-photo.jpg (a rendered landscape,
                       1600 x 1200, larger than the server's room for one picture at 100 %: the detail), 3-prog.jpg
                       (progressive, 640 x 480), 4-ham.iff (HAM6, lores) and 6-dots.gif from tools/mkpics.py, 5-pal.bmp
-                      (8-bit palette), 7-alpha.png (see-through edges)"""
+                      (8-bit palette), 7-alpha.png (see-through edges); D73: t/8-text.png (560 x 400 of small text
+                      and thin lines: fitted at 3/4, the area average) and t/9-screen.png (640 x 256: a screenshot of
+                      the test's third screen, opened at 100 %)"""
 import os
 import shutil
 import subprocess
@@ -103,6 +105,24 @@ def main(d):
     yy, xx = np.mgrid[0:200, 0:200]
     al = np.clip(255 - np.hypot(xx - 100, yy - 100) * 2.6, 0, 255).astype(np.uint8)
     Image.fromarray(np.dstack([a, al])).save(os.path.join(d, "7-alpha.png"))
+    os.makedirs(os.path.join(d, "t"), exist_ok=True)
+    for name, (w, h) in (("8-text.png", (560, 400)), ("9-screen.png", (640, 256))):
+        Image.fromarray(text_picture(w, h)).save(os.path.join(d, "t", name))
+
+
+def text_picture(w, h):
+    """(D73) a screenshot-like picture: rows of small text and thin lines on a light ground, RGB uint8"""
+    from PIL import ImageDraw
+    im = Image.new("RGB", (w, h), (244, 245, 247))
+    dr = ImageDraw.Draw(im)
+    dr.rectangle([0, 0, w - 1, 22], fill=(233, 236, 240))
+    for k in range((h - 30) // 19):
+        y = 28 + k * 19
+        dr.text((10, y), "package%02d   0.2   installed   %d KB" % (k, 13 * k + 7), fill=(30, 35, 41))
+        dr.line([(0, y + 16), (w - 1, y + 16)], fill=(201, 206, 214))
+    for x in range(w // 2, w, 9):
+        dr.line([(x, 30), (x, h - 1)], fill=(90, 100, 110))
+    return np.asarray(im)
 
 
 if __name__ == "__main__":

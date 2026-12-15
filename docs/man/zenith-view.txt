@@ -60,7 +60,10 @@ EXIT STATUS
 FILES
     ~/.config/zenith-view/keys  the keys
     ~/.config/zenith-view/settings  setting lines: slideshow SECONDS
-            (1-3600, default 5)
+            (1-3600, default 5), smooth yes|no (a JPEG averaged to the
+            size shown rather than its scaled decode stretched, and
+            zooms that are not whole made smooth; default yes on a
+            68040, 68060 or the PiStorm)
     /lib/img/jpeg, png, bmp, ilbm, gif  the decoders, one program a
             format: a picture's decoder is started for it and ends when
             the picture is made (docs/d70-zenith.md 26)
@@ -68,9 +71,15 @@ FILES
 NOTES
     The program keeps no copy of the picture: the decoder makes it the
     size it is shown at (a JPEG decoded at 1/2, 1/4 or 1/8 when that is
-    enough, the rest by averaging) and it goes to the display server in
-    tiles as it decodes, so it appears while it comes. The server's room
-    for one program's pictures (4 MB) and the free memory set how large
+    enough, the rest by averaging the area each pixel covers) and it
+    goes to the display server in tiles as it decodes, so it appears
+    while it comes. Made larger by a whole step (200 %, 300 %) pixels
+    stay square and crisp; by a step that is not whole the decoder makes
+    it smooth (with the setting smooth, the default on a 68040, 68060 or
+    the PiStorm). A PNG of the screen's own size (a screenshot) opens at
+    100 % from its top left; w fits it. The server's room for one
+    program's pictures (4 MB, or a screenful and a quarter on a larger
+    screen) and the free memory set how large
     a picture is kept: a larger one is kept smaller, and at 100 % and
     more only the part on view is decoded at full size (moved, the next
     part follows when the program is idle). A zoom or a new window size

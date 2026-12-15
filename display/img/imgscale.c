@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Zenith's picture library: the box reducer (display/img/img.h). A picture made smaller is the average of the area
- * each new pixel covers (no pixel dropped, so fine lines and a photo's grain survive), made larger by repeating
- * pixels (an Amiga picture's tall hires pixels made square); premultiplied on the way (no colour bleeds out of
- * clear pixels). Weights are 8-bit fractions that add up to exactly 256 for every pixel made (a white picture stays
- * white), so the sums fit 16 bits across and the work is 16 x 16 multiplies (a 68020's fast ones). Only the part
- * asked for is computed (a tile of a large picture). No system calls. */
+ * each new pixel covers (no pixel dropped, so fine lines and a photo's grain survive), made larger by a whole step by
+ * repeating pixels (an Amiga picture's tall hires pixels made square), by a step that is not whole linearly between
+ * the pixels' centres (D73); premultiplied on the way (no colour bleeds out of clear pixels). Weights are 8-bit
+ * fractions that add up to exactly 256 for every pixel made (a white picture stays white), so the sums fit 16 bits
+ * across and the work is 16 x 16 multiplies (a 68020's fast ones). Only the part asked for is computed
+ * (a tile of a large picture). No system calls. */
 #include "img.h"
 
 typedef unsigned char u8;
@@ -44,8 +45,10 @@ int img_scale_init(struct imgscale *s, int sw, int sh, int dw, int dh, int x0, i
     s->sw = sw; s->sh = sh; s->dw = dw; s->dh = dh;
     s->x0 = x0; s->y0 = y0; s->cw = cw; s->ch = ch;
     s->upx = dw >= sw;
-    if (dw < sw && dh < sh && dw * 2 > sw && dh * 2 > sh) {
-        /* linear: for each column made, the source column left of its centre and the weight of the next */
+    if (dw > sw && dh > sh && (dw % sw || dh % sh)) {
+        /* made larger by a step that is not whole: linear (smooth; D73: a whole step repeats pixels, crisp). Made
+         * smaller is always the area's average below, at any step (D73: linear by less than half dropped thin
+         * lines of text unevenly) */
         u32 sz = (u32)cw * 4 + (u32)cw * 4 * 2 + (u32)cw * 4 + 16;
         u8 *m = al(sz);
         if (!m)

@@ -3,7 +3,7 @@
 """zenith-view's checks (tools/zview-test.sh, DESIGN D70 stage 10): the pretend card's dumps against what the same
 decoders give on the PC (img-host-test's scale mode: the decoder's own reduction, its own shrink), at the places the
 viewer said (-v).
-usage: zview-check.py OUT LOG1 LOG2 IMGHOST"""
+usage: zview-check.py OUT LOG1 LOG2 IMGHOST [LOG3]"""
 import os
 import re
 import subprocess
@@ -12,6 +12,7 @@ import sys
 import numpy as np
 
 OUT, L1, L2, HOST = sys.argv[1:5]
+L3 = sys.argv[5] if len(sys.argv) > 5 else None
 fails = 0
 
 
@@ -157,5 +158,55 @@ if ok:
     ok = x >= ax and y >= ay and x + w <= ax + aw and y + h <= ay + ah and ay + ah <= 256 and ax + aw <= 640
 check("640 x 256: the photo fitted inside the picture area, the area inside the screen; the info panel (screenshots)",
       ok and dump("e2", 640, 256) is not None)
+
+
+def area(img, dw, dh):
+    """(D73) the exact area average of an RGB picture made dw x dh: each new pixel the mean of what it covers"""
+    def weights(s, d):
+        m = np.zeros((d, s))
+        for o in range(d):
+            a, b = o * s / d, (o + 1) * s / d
+            for x in range(int(a), min(s, int(np.ceil(b)))):
+                m[o, x] = max(0.0, min(b, x + 1) - max(a, x))
+            m[o] /= m[o].sum()
+        return m
+    wy, wx = weights(img.shape[0], dh), weights(img.shape[1], dw)
+    return np.stack([wy @ img[..., c].astype(np.float64) @ wx.T for c in range(3)], axis=2)
+
+
+if L3:
+    from PIL import Image
+    S3 = states(L3)
+    l3 = open(L3, errors="replace").read()
+    # f1: text fitted: the decoder's pixels exactly, and close to the exact area average (a good viewer's reduction)
+    if "f1" in S3 and S3["f1"][1]:
+        x, y, w, h, bw, bh, r, ax, ay, aw, ah = S3["f1"][1]
+        d = dump("f1", 640, 256)
+        src = np.asarray(Image.open(os.path.join(data, "t", "8-text.png")).convert("RGB"))
+        ok = d is not None and (w, h) == (bw, bh) and w < src.shape[1]
+        psnr = 0.0
+        if ok:
+            ref = area(src, w, h)
+            mse = ((d[y:y + h, x:x + w].astype(np.float64) - ref) ** 2).mean()
+            psnr = 99.0 if mse == 0 else 10 * np.log10(255.0 ** 2 / mse)
+        check("f1: 560 x 400 text fitted to %dx%d (decoded at the shown size, not stretched): PSNR %.1f dB against the "
+              "exact area average (at least 40)" % (w, h, psnr), ok and psnr >= 40)
+    else:
+        check("f1: the text picture fitted (no state before the dump)", False)
+    # f2: a PNG of the screen's size: at 100 % from its top left, every pixel on view its own
+    check("f2: a screenshot of this screen (640 x 256 PNG) opened at 100 %", "a screenshot of this screen: at 100 %" in l3)
+    if "f2" in S3 and S3["f2"][1]:
+        x, y, w, h, bw, bh, r, ax, ay, aw, ah = S3["f2"][1]
+        d = dump("f2", 640, 256)
+        src = np.asarray(Image.open(os.path.join(data, "t", "9-screen.png")).convert("RGB"))
+        ok = d is not None and (x, y) == (ax, ay) and (w, h) == (640, 256)
+        bad = -1
+        if ok:
+            got, exp = d[ay:ay + ah, ax:ax + aw], src[:ah, :aw]
+            bad = int((got != exp).any(axis=2).sum())
+        check("f2: at its top left (%d,%d), %dx%d shown; the %dx%d on view pixel for pixel (%d differ)" %
+              (x, y, w, h, aw, ah, bad), ok and bad == 0)
+    else:
+        check("f2: the screenshot shown (no state before the dump)", False)
 print("zview-check: %s" % ("ok" if not fails else "%d failed" % fails))
 sys.exit(1 if fails else 0)
