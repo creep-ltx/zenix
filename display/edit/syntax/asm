@@ -1,0 +1,20 @@
+# 68k assembler (zas, vasm and Devpac forms); a word in the first column is a label
+title 68k assembler
+ignore-case yes
+word-chars .
+keywords move movea moveq movem movep lea pea clr add adda addi addq addx sub suba subi subq subx neg negx
+keywords mulu muls divu divs ext extb and andi or ori eor eori not lsl lsr asl asr rol ror roxl roxr swap exg
+keywords cmp cmpa cmpi cmpm cmp2 tst btst bset bclr bchg bfextu bfexts bfins bfset bfclr bftst
+keywords bra bsr beq bne bgt bge blt ble bhi bhs blo bls bcc bcs bpl bmi bvc bvs
+keywords dbra dbf dbeq dbne dbgt dbge dblt dble dbcc dbcs dbpl dbmi
+keywords jmp jsr rts rte rtr trap trapv link unlk nop stop reset illegal chk scc seq sne st sf
+keywords movec moves cas cas2 pack unpk move16 cpusha cinva cpushl
+types section xdef xref xdeclare include incbin dc ds dcb even cnop align org equ set macro endm rept endr
+types if ifd ifnd ifeq ifne else endc endif end text data bss global globl extern public opt machine mc68020
+specials d0 d1 d2 d3 d4 d5 d6 d7 a0 a1 a2 a3 a4 a5 a6 a7 sp pc sr ccr usp vbr cacr
+line-comment ;
+line-start comment *
+span string " "
+span string ' '
+numbers asm
+label special

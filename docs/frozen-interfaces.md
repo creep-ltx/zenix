@@ -891,7 +891,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   left: `close` 1 `close`, `button` 2 `minimize`, `zoom` 3 `maximize`, `drag` 4 `title`, `size` 5 `size` (the kinds an
   AmigaOS window's system gadgets have in Wasabi); 0 none, -ENOENT, -EFAULT; an older or the base server -EINVAL).
   The keys files (display/keys.h, every desktop program's `~/.config/NAME/keys`) grow by the names `<S-F1>`..`<S-F10>`,
-  `<M-Up>` `<M-Down>` `<M-Left>` `<M-Right>` (Alt), `<C-S-Up>` `<C-S-Down>` `<C-S-Left>` `<C-S-Right>`, `<S-Tab>`.
+  `<M-Up>` `<M-Down>` `<M-Left>` `<M-Right>` (Alt), `<C-S-Up>` `<C-S-Down>` `<C-S-Left>` `<C-S-Right>`, `<S-Tab>`,
+  `<C-Tab>` and `<C-h>` (stage 13: Ctrl-H is its own key, not Backspace's code 8).
   libdisplay's `dpy_batch` and `dpy_clip_base` are the program's side only (no protocol change).
 - **D24 parity (wasabid on the desktop, branch wasabid-parity, 2026-12-14; docs/d24-remote.md "Parity with the
   AmigaOS Wasabi"):** the display protocol's `DPY_REMOTE` 51, answered by every server build to a root caller without a

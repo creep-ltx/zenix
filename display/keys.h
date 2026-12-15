@@ -23,11 +23,13 @@
 #define KM_CDOWN ZK_CDOWN
 #define KM_CLEFT ZK_CLEFT
 #define KM_CRIGHT ZK_CRIGHT
-/* D70 29 (the editor): more combinations, the keys files' names <S-F1>..<S-F10>, <M-Up>.. (Alt), <C-S-Up>.., <S-Tab> */
+/* D70 29 (the editor): more combinations, the keys files' names <S-F1>..<S-F10>, <M-Up>.. (Alt), <C-S-Up>.., <S-Tab>, <C-Tab>, <C-h> */
 #define KM_SF1 330                      /* ..339 */
 #define KM_MUP 340                      /* M-Up, M-Down, M-Right, M-Left order as KM_UP's */
 #define KM_CSUP 344                     /* C-S-Up .. */
 #define KM_STAB 348
+#define KM_CTAB 349                      /* <C-Tab> */
+#define KM_CH 350                        /* <C-h> (not Backspace's 8) */
 
 struct kbind { unsigned short k1, k2; unsigned char act; char arg[27]; };
 struct keyset {

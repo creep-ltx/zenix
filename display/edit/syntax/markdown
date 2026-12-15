@@ -1,0 +1,10 @@
+# Markdown
+title Markdown
+line-start special #
+line-start comment >
+line-start keyword - 
+line-start keyword * 
+region string ``` ```
+span string ` `
+span keyword ** **
+span type [ ]

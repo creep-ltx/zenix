@@ -1,0 +1,12 @@
+# Python
+title Python
+keywords and as assert async await break class continue def del elif else except finally for from global if import
+keywords in is lambda nonlocal not or pass raise return try while with yield match case
+types int float str bytes bool list dict set tuple object type range
+specials None True False self cls print len open __name__ __init__
+line-comment #
+region string """ """
+region string ''' '''
+span string " " \
+span string ' ' \
+numbers yes

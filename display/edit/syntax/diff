@@ -1,0 +1,11 @@
+# diff and patch files
+title Diff
+line-start type +++
+line-start type ---
+line-start special @@
+line-start add +
+line-start delete -
+line-start add >
+line-start delete <
+line-start keyword diff
+line-start keyword Index:

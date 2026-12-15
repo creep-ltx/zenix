@@ -1,0 +1,17 @@
+# C and C++ (zenith-edit's syntax, docs/d70-zenith.md 30.3)
+title C
+keywords auto break case const continue default do else enum extern for goto if inline register restrict return
+keywords sizeof static struct switch typedef union volatile while _Static_assert _Alignas _Alignof _Noreturn
+keywords asm __asm__ __attribute__ __volatile__ typeof __typeof__
+keywords class namespace template typename public private protected virtual override new delete this throw try catch
+keywords using operator friend explicit mutable constexpr nullptr static_cast dynamic_cast reinterpret_cast const_cast
+types void char short int long float double signed unsigned _Bool bool size_t ssize_t u8 u16 u32 u64 s8 s16 s32 s64
+types uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t uintptr_t intptr_t ptrdiff_t off_t FILE
+types va_list wchar_t
+specials NULL true false EOF stdin stdout stderr errno __FILE__ __LINE__ __func__
+line-comment //
+region comment /* */
+span string " " \
+span string ' ' \
+preproc #
+numbers yes

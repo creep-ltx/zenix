@@ -1,0 +1,12 @@
+# zenith-edit's languages (docs/d70-zenith.md 30.3): NAME, then what picks it: .EXT an ending, a whole file name,
+# /PATH a path's start, ~/PART a part of a home's path, #!WORD the first line's interpreter. The first line that
+# matches wins; only the language's own file (NAME) is read.
+c .c .h .cc .cpp .cxx .hpp .hh .hxx
+sh .sh .bash .profile .zshrc .bashrc .shrc #!sh #!bash #!zsh #!ash
+asm .s .S .asm .i .a68 .68k
+markdown .md .markdown .mdown
+make Makefile makefile GNUmakefile .mk .mak
+python .py .pyw #!python #!python3
+lua .lua #!lua
+diff .diff .patch .rej
+zenix /etc/screen /etc/zenith /etc/dlogin.d/ /etc/svctab /etc/keymap /etc/zdesk/ /etc/zenith-term ~/.config/zenith ~/.config/ .conf .cfg keys settings .app .keymap .theme theme

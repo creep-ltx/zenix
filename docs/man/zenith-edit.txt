@@ -1,0 +1,118 @@
+ZENITH-EDIT(1)		Zenix manual
+
+NAME
+    zenith-edit - Zenith's text editor
+
+SYNOPSIS
+    zenith-edit [-v] [-n] [+LINE] [FILE...]
+    zenith-edit -K
+
+DESCRIPTION
+    A text editor for Zenith (zenith(1); the package zenith). Each FILE
+    opens in a tab (a name that does not exist is a new file, made when
+    saved); without FILE the tabs of the last time come back. At the
+    top the tabs and a toolbar (New, Open, Save, Find, Replace, Build,
+    Run; the pointer resting on a button says what it does); at the
+    bottom the status line: line and column, the language, UTF-8 or
+    Latin-1, tabs or spaces and their width, word wrap.
+
+    The text is drawn in the theme's mono font (zenith-settings' font
+    for the terminal and the editor), coloured by the language's rules,
+    with the line numbers and the current line marked. Only the rows on
+    the screen are laid out, so a file of several MB opens at once and
+    scrolls as fast as a small one; only rows that changed are drawn.
+
+    Editing: typing replaces the selection; undo and redo without a
+    limit but memory; cut, copy and paste through the desktop's
+    clipboard (other programs, zenith-term); Tab indents the selected
+    lines, Shift-Tab takes the indent away; Return keeps the line's
+    indent. The mouse: a click places the cursor, Shift-click extends
+    the selection, a double click selects a word, a triple click the
+    line, dragging selects (by words or lines after a double or triple
+    click); the right button opens a menu (Undo, Cut, Copy, Paste,
+    Select all, Find). A file dropped from zenith-files opens in a new
+    tab; a double click on a text file in zenith-files opens it here.
+
+    Find (Ctrl-F) and Replace (Ctrl-H or Ctrl-R) open a bar under the
+    text, not a window: what is typed is found as it is typed, every
+    match on the screen is marked; Return or F3 the next, Shift-F3 the
+    previous; in the replace field Return replaces the found one and
+    finds the next, All replaces every one (one undo step each); Aa
+    makes case matter. Go to line: Ctrl-G. Esc closes the bar.
+
+    Build and Run: F7 builds in the file's folder - make where a
+    Makefile is there or in a parent folder up to your home, else tcc
+    for a C file (tcc -o NAME FILE), sh -n for a shell script (a syntax
+    check), zas for an assembler file. The output fills a pane at the
+    bottom; its FILE:LINE: lines are errors: they are marked on their
+    lines with the message after the line's end, F8 and Shift-F8 go to
+    the next and the previous, a click on one goes there. F5 runs the
+    program in the pane (C: built first when the program is older than
+    the file; make run with a Makefile; lua FILE; sh FILE); Esc or F5
+    again stops it. Shift-F5 runs it in a zenith-term window instead,
+    for programs that read the keyboard.
+
+    The window's menus are in the panel: File (with the recent files),
+    Edit, View (word wrap, line numbers, the current line, the tab
+    width, spaces for tabs) and Build.
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS
+    ACTION a line), ~/.config/zenith-edit/keys, written with the
+    built-in keys when missing; -K prints them. The built-in keys:
+    the arrows move, Shift with them selects; Ctrl-Left and Ctrl-Right
+    a word (Ctrl-Shift to select); Alt-Left and Alt-Right the line's
+    start (the first non-space, then the start) and end; Alt-Up and
+    Alt-Down a page; Ctrl-Up and Ctrl-Down the file's start and end;
+    Ctrl-N new, Ctrl-O open, Ctrl-S or F2 save, Ctrl-W close the tab,
+    Ctrl-Q quit; Ctrl-Z undo, Ctrl-Y redo; Ctrl-X, Ctrl-C, Ctrl-V;
+    Ctrl-A all; Ctrl-D deletes to the word's end; Ctrl-F, Ctrl-H,
+    Ctrl-R, Ctrl-G as above; Ctrl-Tab or F6 the next tab, Shift-F6 the
+    previous; F9 word wrap; F10 line numbers; F7, F5, Shift-F5, F8,
+    Shift-F8 Build and Run; F1 or Help the keys; Esc closes the bar,
+    stops a build or a run, drops the selection, closes the output and
+    then the window (unsaved changes are asked about first).
+
+OPTIONS
+    -v      say what it does on standard output (the tests read it)
+    -n      do not open the last time's files when no FILE is given
+    +LINE   the cursor on line LINE of the files given
+    -K      print the built-in keys (the keys file's format) and end
+
+EXIT STATUS
+    0 closed; 1 no display server or no window; 2 a usage error.
+
+FILES
+    ~/.config/zenith-edit/keys      the keys
+    ~/.config/zenith-edit/settings  setting lines: tab-width 1-16 (4),
+            spaces yes|no (no), wrap yes|no (no), line-numbers yes|no
+            (yes), current-line yes|no (yes)
+    ~/.config/zenith-edit/session   the window's size and the open files
+    ~/.config/zenith-edit/recent    the last 12 files opened or saved
+    /usr/share/zenith-edit/syntax/  the languages: index (a language a
+            line: NAME, then .EXT endings, whole file names, /PATH
+            prefixes, ~/PART parts of a home's path, #!WORD the first
+            line's interpreter) and a rule file for each, read only
+            when a file of it is opened (docs/d70-zenith.md 30.3 has
+            the rules: title, keywords, types, specials, line-comment, span,
+            region, line-start, preproc, numbers, first-word, label,
+            word-chars, ignore-case). Shipped: c, sh, asm, markdown,
+            make, python, lua, diff, zenix (the system's setting files).
+    ~/.config/zenith-edit/syntax/   a user's own languages, its index
+            read first
+
+NOTES
+    A file that is not valid UTF-8 is read as Latin-1 and saved as
+    Latin-1 (a character it cannot hold refuses the save, saying the
+    line); a file whose lines all end in CR LF is saved so; a file with
+    a NUL byte is not text and is not opened; at most 64 MB. Saving
+    writes NAME.new~ and renames it over NAME (the old file stays whole
+    if the disk is full), keeping the mode. A line longer than 64 KB
+    shows its first 64 KB. Syntax colours come from the theme
+    (syntax-keyword ... syntax-delete, editor-line, editor-gutter). At
+    most 16 files are open. Not built: a side panel of the folder's
+    files (the Open window and the tabs do that), the mouse wheel (Zenix
+    has none yet). Not on a real card yet: every time measured is an
+    emulator's.
+
+SEE ALSO
+    zenith(1), zenith-files(1), zenith-term(1), tcc(1), make(1), edit(1)

@@ -14,7 +14,7 @@ static const struct { const char *n; u16 k; } knames[] = {
     { "Return", 13 }, { "Esc", 27 }, { "Tab", 9 }, { "Space", ' ' }, { "Del", 127 }, { "BS", 8 }, { "Help", KM_HELP },
     { "M-Up", KM_MUP }, { "M-Down", KM_MUP + 1 }, { "M-Left", KM_MUP + 3 }, { "M-Right", KM_MUP + 2 },
     { "C-S-Up", KM_CSUP }, { "C-S-Down", KM_CSUP + 1 }, { "C-S-Left", KM_CSUP + 3 }, { "C-S-Right", KM_CSUP + 2 },
-    { "S-Tab", KM_STAB },
+    { "S-Tab", KM_STAB }, { "C-Tab", KM_CTAB }, { "C-h", KM_CH },
 };
 
 /* one key from s (a character or a <Name>) -> its code, s moved past it; 0: not a key */
@@ -261,6 +261,7 @@ int keys_code(const struct dpyev *e)
     }
     if (c >= 0x50 && c <= 0x59) return (sh ? KM_SF1 : KM_F1) + c - 0x50;
     if (c == 0x42 && sh) return KM_STAB;
+    if (c == 0x42 && ct) return KM_CTAB;
     switch (c) {
     case 0x5F: return KM_HELP;
     case 0x44: case 0x43: return 13;
@@ -272,6 +273,7 @@ int keys_code(const struct dpyev *e)
     }
     u8 b = (u8)e->ch[0];
     if (!b) return 0;
+    if (ct && (b == 'h' || b == 'H')) return KM_CH;    /* (D70 29: Ctrl-H is not Backspace) */
     if (ct && isalpha(b)) return b & 0x1F;
     if (b < 0x80) return b;
     if (b >= 0xC2 && b < 0xE0 && ((u8)e->ch[1] & 0xC0) == 0x80) {

@@ -57,6 +57,15 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
             echo "rm /bin/zenith-term"; echo "write $b/zenith-term.zx /bin/zenith-term"
             echo "sif /bin/zenith-term mode 0100755"
         fi
+        if [ -f "$b/zenith-edit.zx" ]; then       # D70 stage 13: the editor and its syntax files
+            echo "rm /bin/zenith-edit"; echo "write $b/zenith-edit.zx /bin/zenith-edit"
+            echo "sif /bin/zenith-edit mode 0100755"
+            echo "mkdir /usr/share/zenith-edit"; echo "mkdir /usr/share/zenith-edit/syntax"
+            for f in display/edit/syntax/*; do
+                echo "rm /usr/share/zenith-edit/syntax/${f##*/}"
+                echo "write $f /usr/share/zenith-edit/syntax/${f##*/}"
+            done
+        fi
         if [ -f "$b/zenith-settings.zx" ]; then   # D70 stage 12: the settings
             echo "rm /bin/zenith-settings"; echo "write $b/zenith-settings.zx /bin/zenith-settings"
             echo "sif /bin/zenith-settings mode 0100755"

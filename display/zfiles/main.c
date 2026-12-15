@@ -696,7 +696,7 @@ void open_paths(char **p, int n)
         } else if (sn == 2) {           /* a program: run in its folder */
             char *av[] = { p[i], 0 };
             run(av, dir);
-        } else if (app_for(lw, ext ? ext + 1 : 0, ex, sizeof ex)) {
+        } else if (app_for(lw, ext ? ext + 1 : 0, ex, sizeof ex) || (sn == 1 && app_for("text", 0, ex, sizeof ex))) {
             char *av[] = { "/bin/sh", "-c", 0, 0 }, line[4 * ZPATH_MAX + 200];
             int o = snprintf(line, sizeof line, "%s '", ex);
             for (const char *c = p[i]; *c && o < (int)sizeof line - 8; c++)    /* (quoted for the shell: a ' as '\'') */

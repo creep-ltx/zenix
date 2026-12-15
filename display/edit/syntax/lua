@@ -1,0 +1,11 @@
+# Lua
+title Lua
+keywords and break do else elseif end for function goto if in local not or repeat return then until while
+specials nil true false self _G _ENV require print pairs ipairs
+types string table math io os coroutine utf8
+line-comment --
+region comment --[[ ]]
+region string [[ ]]
+span string " " \
+span string ' ' \
+numbers yes

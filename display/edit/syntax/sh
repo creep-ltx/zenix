@@ -1,0 +1,11 @@
+# the shell (sh, bash, zsh)
+title Shell
+keywords if then else elif fi for while until do done case esac in function return break continue local export
+keywords readonly shift set unset trap exit exec eval source alias select time
+specials echo printf read cd test true false pwd kill wait
+line-comment #
+span string " " \
+span string ' '
+span special ${ }
+span special $( )
+numbers yes

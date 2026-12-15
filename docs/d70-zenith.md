@@ -18,6 +18,8 @@ Stage 11 (the terminal `zenith-term`, the clipboard, a theme switch's hold, the 
 `d70-stage11` (section 27).
 Stage 12 (text drawn from ready runs, the settings `zenith-settings`, a loadable keymap, sharp on the PiStorm's HDMI)
 on branch `d70-stage12` (section 28).
+No flicker in Zenith's programs (section 29) and stage 13 (the text editor `zenith-edit`, section 30) on branch
+`d70-stage13`.
 
 ## 1. In plain words
 
@@ -2491,3 +2493,137 @@ next).
 **What is left:** the kit's widgets are still drawn whole inside their damage (a long list's text is sent and clipped,
 not skipped); zenith-files' multi-selection and scrolling draw its view whole; real hardware (the partner's PiStorm) is
 the test of the eye.
+
+## 30. Stage 13: the text editor `zenith-edit` (design first; 2026-12-14, branch `d70-stage13`)
+
+11.5 planned "a plain text editor: UTF-8, undo/redo, find/replace, line numbers, the colours of D64's highlighting
+... large files read in pieces". The partner's order of work (docs/decisions.md, 2026-12-14) puts it first, "with
+syntax highlighting as plugins loaded on demand (one small file per language)", and asked for: fast and modern, the
+three themes, scale 1/1.5/2, the user's fonts, open/save/save as, new, tabs of several files, unlimited undo/redo,
+the desktop clipboard, incremental find and replace, go to line, line numbers, the current line marked, word wrap, tab
+width and spaces, UTF-8 with Latin-1, several MB opened quickly with only the visible lines laid out, mouse selection
+with double and triple clicks, Shift with the arrows, configurable keys, recent files, drops from Files, opening from
+Files by a double click, the window's size and files remembered; then (the partner, 2026-12-14) **Build and Run**:
+`make` (a Makefile in the file's folder or a parent up to $HOME), else `tcc` for a lone .c, `lua`, `sh`; the output in
+a pane; `FILE:LINE:` lines a list of errors to jump to; Run in the pane or in a terminal window. Where this bends
+11.5: D64's highlighting is the terminal `edit`'s compiled-in tables; the partner asked for loadable rule files, so
+zenith-edit has its own small rule format (30.3) and `edit` is unchanged.
+
+### 30.1 Parts (display/edit/, one program `/bin/zenith-edit`, the package zenith)
+
+| file | what |
+|---|---|
+| `buf.c` | the text: a **gap buffer** (the file read whole into one block, the gap where the typing is) with a **line table that is a gap array too** (line starts before its gap absolute, after it counted from the text's end, so typing moves nothing and the table's gap moves with the cursor's line); undo and redo as a log of inserts and deletes (unlimited, in memory; typed letters joined into one step) |
+| `syn.c` | the syntax rules: one file a language read when a file of it opens; a line coloured from the state at its start (inside a comment or a string of several lines), states kept every 32 lines |
+| `edit.c` | the window: tabs, the view (only the rows on screen laid out; wrapped rows only for the lines shown), the bars (find and replace, go to line), the output pane, keys, mouse, menus, the clipboard, drops, the session file, Build and Run |
+| `display/zt/choose.c` | **the kit's file chooser** (8.2's "dialog ... file chooser"; none existed): a kit window with the folder's list, a name field, Cancel and Open/Save; any Zenith program may use it (`zt_choose`) |
+
+### 30.2 Drawing (29's rules)
+
+Each row on screen has a number made from what it shows (the text's bytes, the selection's part, the cursor, the
+current line, the matches, the colours' state); after a change only rows whose number changed are drawn, all in one
+batch. Scrolling by a few rows copies what stays (`O_COPY`) and draws the new rows. The cursor blinks by drawing its
+own row (a 1-2 pixel bar, at most every half second, not while typing). Text is drawn in runs of one colour (`O_RTEXT`
+on the row's background: the server's fast path).
+
+### 30.3 Syntax files (`/usr/share/zenith-edit/syntax/`)
+
+`index` holds one line a language: its name, then what picks it: `.EXT` endings, `NAME` whole file names (`Makefile`),
+`/PATH` prefixes of the full path (`/etc/screen`, `/etc/dlogin.d/`), `#!WORD` the first line's interpreter. Only
+the language's own file `NAME` is read, when a file of it is opened (one read, a few hundred bytes). The rules, one
+`setting value` line each (`#` comments):
+
+```
+title WORDS              # its name in the status line ("68k assembler")
+keywords WORD...         # (several lines add up) styles: keyword, type, special for the three lists
+types WORD...
+specials WORD...
+line-comment TOKEN       # to the end of the line
+span STYLE OPEN CLOSE [ESCAPE]     # within a line (strings: span string " " \)
+region STYLE OPEN CLOSE [ESCAPE]   # over lines (block comments, here-strings, fenced code); at most 4
+line-start STYLE PREFIX  # a line beginning with PREFIX in column 1 (diff's + and -, Markdown's #)
+preproc TOKEN            # a line whose first non-space is TOKEN (C's #)
+numbers yes|asm          # asm: $hex, %binary, #immediates too
+first-word STYLE         # the line's first word (configuration files: the setting's name)
+label STYLE              # a word in column 1 (assembler labels, Makefile targets: before a ':')
+word-chars CHARS         # more characters of a word than letters, digits and _
+ignore-case yes
+```
+
+Styles are the theme's `syntax-keyword`, `-type`, `-comment`, `-string`, `-number`, `-preproc`, `-special`, `-add`,
+`-delete` (tools/mkthemes.py, each theme its own, the field colour behind them), `editor-line` (the current line) and
+`editor-gutter` (the numbers). Shipped: c (C and C++, headers), sh, asm (68k: zas and vasm/Devpac forms), markdown,
+make, python, lua, diff, zenix (the system's `setting value` files: /etc/screen, Zenith's settings, dlogin.d, svctab,
+keys files). A language file a user adds goes into `~/.config/zenith-edit/syntax/` with its own
+`index` line (read first).
+
+### 30.4 Files and formats (not frozen until the package ships, as Zenith's other settings)
+
+- `~/.config/zenith-edit/settings`: `tab-width 1-16`, `spaces yes|no`, `wrap yes|no`, `line-numbers yes|no`,
+  `current-line yes|no`. The font is the theme's mono font (zenith-settings' `font-mono`: one setting for the terminal
+  and the editor).
+- `~/.config/zenith-edit/session`: `window W H`, `file PATH LINE` (the tabs open when it last closed), `current N`.
+- `~/.config/zenith-edit/recent`: the last 12 files, newest first.
+- `~/.config/zenith-edit/keys`: the keys file (display/keys.h), `zenith-edit -K` the defaults.
+- Text: UTF-8; a file that is not valid UTF-8 is read as Latin-1 and written back as Latin-1 (a character it cannot
+  hold refuses the save with a reason); CR LF kept as it was; a missing last newline kept missing; a NUL byte refuses
+  the file (not text). Saving writes NAME beside it and renames (the old file stays whole if the disk fills), the
+  mode kept.
+
+### 30.5 Build and Run
+
+F7 Build: in the file's folder, `make` when a Makefile is there or in a parent up to $HOME (run in that folder),
+else by the file's language: C `tcc -o NAME FILE`, shell `sh -n FILE` (a syntax check), 68k assembler `zas FILE`; Lua
+is run, not built. The output (both streams, through a pipe, read
+while the window answers) fills the pane at the bottom; lines `FILE:LINE:` (and `FILE:LINE:COL:`) become errors, F8
+and Shift-F8 the next and previous, a click on one opens its file at the line. F5 Run: the program (C: build first if
+the file is newer than the program; `make run` for a Makefile; `lua FILE`; `sh FILE`) in the pane, stdin empty, Esc
+or F5 again stops it; Shift-F5 runs it in a zenith-term window (`zenith-term -e`), for programs that read keys. A
+build or a run is one process group, ended (SIGTERM, then SIGKILL after 2 s) when stopped or when the editor closes.
+
+### 30.6 Sizes and tests
+
+Budget (13: 70 KB) for the program alone, the kit and libz as in every Zenith program on top; measured at the end.
+`tools/zedit-test.sh` (FS-UAE, the same rig as zsettings-test): open, type, undo and redo, find and replace, save
+(the file on the disk compared), a syntax-coloured screenshot per theme (C, with known pixels of the keyword, comment
+and string colours checked), a 2 MB file's open time and a scroll's pushed pixels, Build with an error, F8 to its
+line, the fix typed, Build again, Run's output in the pane, the frame's close gadget through RM_GADGETS.
+
+### 30.7 As built (2026-12-15, branch `d70-stage13`)
+
+Built as 30.1-30.6 say, with what the partner asked for while it was built (modern in look and behaviour, small and
+instant; Build and Run):
+- **The window:** tabs at the top with a toolbar at their right (New, Open, Save, Find, Replace, Build, Run as the
+  theme's icons; a tooltip under the one the pointer rests on, drawn inside the window and taken away by damage);
+  the find, replace and go-to-line bars under the text (not windows), the found text marked everywhere on the screen,
+  the selection as what to find (selected in the field: typing replaces it); the output pane; the status line (line,
+  column, the language's title, UTF-8/Latin-1, CR LF, tabs or spaces and their width, wrap). A right click in the text
+  opens a small menu (Undo, Cut, Copy, Paste, Select all, Find) drawn in the window (`WF_RMB`). The menus are in the
+  panel (File with Recent, Edit, View with check marks, Build).
+- **Keys** (all in `~/.config/zenith-edit/keys`): the usual Ctrl-S/O/N/W/Q/Z/Y/X/C/V/A/F/H/R/G and Ctrl-Tab; an
+  Amiga keyboard has no Home, End or Page keys, so Alt with the arrows does those. Two key names were missing for that
+  and are added to every keys file's names (29: `<C-Tab>`, `<C-h>` as its own key; `<M-...>`, `<C-S-...>`, `<S-F1>`..).
+- **Inline errors:** a build's `FILE:LINE:` lines are marked in the gutter of their lines with the message after the
+  line's end; F8/Shift-F8 and a click in the pane go to them.
+- **Drawing (29):** every row's state is a number; a key, a blink or a hover draws only its rows. A cursor move:
+  30,816 pixels pushed (two rows and the status line; the window 252,000). The blink is kept out of every other row's
+  number (in it, every row was drawn at every blink: found by the test's count).
+- **Load speed** (FS-UAE's 68020 at 14 MHz, an emulator's figures): a 2 MB text of 28,341 lines took 21.0 s first,
+  then 9.3 s (one pass finding the lines and what needs decoding, instead of a decoding pass and two counting passes),
+  then 6.3 s (four bytes at a time in C: the scan 5.5 s -> 2.5 s), then 5.4 s (that loop in 68k: 1.7 s); the rest
+  is the disk's read (3.6 s). A small file opens in about 0.5-0.7 s, almost all of it the first read from the disk.
+- **Start:** 3.4 s from start to the window drawn (an emulator's 14 MHz 68020), of which the kit's theme and fonts
+  are about 2.5 s, as for every Zenith program.
+
+| Measured (emulator) | |
+|---|---|
+| zenith-edit file | 111,892 bytes (the editor's own code 48 KB: window 41.0 KB, buffer 2.7 KB, syntax 4.6 KB; the kit's file chooser 2.4 KB; the rest libzt, libdisplay, libz) |
+| syntax files | 9 languages and the index, about 5 KB together; one read when a file of it opens |
+| memory | the file's size + 4 KB, its line table (4 bytes a line), the undo log; 18 KB of bss |
+| 2 MB file, 28,341 lines | 6.3 s with the C scan (read 3.7 s, lines 2.5 s); 5.4 s with the 68k loop (read 3.6 s, lines 1.7 s: eight instructions for four bytes) |
+
+Not built (said, with the reason): a side panel of the folder's files (the Open window and the tabs cover it; a
+second list costs a few KB in every start), the mouse wheel (Zenix has none), a font setting of its own (the theme's
+mono font, zenith-settings' `font-mono`), Shift with the Alt keys (no such key names), smooth (animated) scrolling
+(no animations for their own sake: rows are copied by the server instead). Tested: tools/zedit-test.sh (15 checks),
+tools/edit-host-test.sh (the text against a model, every language's lines).

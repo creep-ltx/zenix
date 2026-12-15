@@ -649,6 +649,13 @@ static void command(char *line)
         if (n >= 3) sys_coninput(0, CONI_RAW, k, 4);
         else sys_coninput(0, CONI_RAW, k + 1, 2);
         settle();
+    } else if (!strcmp(w[0], "raw") && n >= 2) {   /* (D70 stage 13) raw key codes as tools/keycodes.py gives them */
+        u8 k[9];
+        int m = 0;
+        for (int i = 1; i < n && m < 9; i++)
+            k[m++] = (u8)strtol(w[i], 0, 16);
+        sys_coninput(0, CONI_RAW, k, (u32)m);
+        settle();
     } else if ((!strcmp(w[0], "place") && n >= 4) || ((!strcmp(w[0], "raise") || !strcmp(w[0], "focus")) && n >= 2)) {
         int i = mw_title(w[1]);
         if (i < 0) { say("ztgallery: no window %s\n", w[1]); return; }

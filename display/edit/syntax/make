@@ -1,0 +1,11 @@
+# Makefiles (make, GNU make); a target before its ':' in the first column
+title Makefile
+keywords ifeq ifneq ifdef ifndef else endif include -include sinclude define endef export unexport override vpath
+
+line-comment #
+span special $( )
+span special ${ }
+span string " " \
+span string ' '
+word-chars .-/
+label special

@@ -232,6 +232,9 @@ struct zt_win *zt_window(const char *title, struct zt_w *root, int w, int h);
 struct zt_win *zt_window_at(const char *title, struct zt_w *root, int x, int y, int w, int h);
 void zt_close(struct zt_win *w);
 int zt_menu(struct zt_win *w, const char *menus);  /* DPY_MENU's text: the panel shows them; picks call w->menu */
+/* D70 stage 13 (choose.c): the kit's file chooser, a window of its own: the folder dir, a name (for saving), save: its
+ * button says Save; done(path) once with the path chosen (0: cancelled) -> the window, 0 */
+struct zt_win *zt_choose(const char *title, const char *dir, const char *name, int save, void (*done)(const char *path));
 
 /* ---- the program ---- */
 extern struct zt_theme zt_th;           /* the theme in use */

@@ -1,0 +1,9 @@
+# the system's "setting value" files (/etc/screen, Zenith's settings, dlogin.d, svctab, keys files, themes)
+title Settings
+first-word keyword
+line-comment #
+span type < >
+span string " "
+span special [ ]
+numbers yes
+specials yes no on off auto none

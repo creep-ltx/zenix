@@ -343,6 +343,12 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                            ("f", 0o755, "build:zenith-help.zx", "/bin/zenith-help"),
                            ("d", 0o755, None, "/lib/zenith"),
                            ("f", 0o4755, "build:zgrab.zx", "/lib/zenith/grab"),
+                           # D70 stage 13: the editor and its syntax files (each read only when a file of it opens)
+                           ("f", 0o755, "build:zenith-edit.zx", "/bin/zenith-edit"),
+                           ("d", 0o755, None, "/usr/share/zenith-edit"),
+                           ("d", 0o755, None, "/usr/share/zenith-edit/syntax")] +
+                          [("f", 0o644, "display/edit/syntax/" + f, "/usr/share/zenith-edit/syntax/" + f)
+                           for f in sorted(os.listdir(os.path.join(ROOT, "display/edit/syntax")))] + [
                            ("d", 0o755, None, "/etc/dlogin.d"),
                            ("c", 0o644, "display/zenith/zenith.dlogin", "/etc/dlogin.d/zenith"),
                            ("d", 0o755, None, "/usr/share/zenith"),
