@@ -712,7 +712,7 @@ $(BUILD)/libzt.1: $(BUILD)/libzt.puelf $(BUILD)/zl/libzt.list tools/mkzexe.py to
 $(BUILD)/crt0-zl.o: user/crt0-zl.S $(BUILD)/zl/libzt-abi.h | $(BUILD)
 	$(CC) $(ASFLAGS) -DZL_PATH='"/lib/libzt.1"' -include $(BUILD)/zl/libzt-abi.h $< -o $@
 # every object of a library program leaves a5 to the library (mkzexe refuses a program whose code names it)
-ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
+ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock ics) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
     $(patsubst %,$(BUILD)/ze-%.no,buf edit syn) $(BUILD)/zv-zview.no $(BUILD)/zs-settings.no $(BUILD)/zterm.no \
     $(BUILD)/zterm-model.no $(BUILD)/term-tio.no $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no \
     $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
@@ -738,8 +738,9 @@ $(BUILD)/ztgallery.uelf: $(BUILD)/ztgallery.uo $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D70 stage 6: zenith, Zenith's session (display/zenith/): the window manager, the panel, the launcher, over
 # libzt; zdesk's keys reader (wmkeys.c) shared. In the package zenith only (/bin/zenith), never on an image
-ZENITHOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk)
-$(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zt/zt.h display/zdesk/wmkeys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+ZENITHOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock ics)
+# D73: cal (the clock's calendar pop-up), zclock (dates, zones, the clock's texts: zenith-settings links it too), ics (.ics events)
+$(BUILD)/zn-%.no: display/zenith/%.c display/zenith/zenith.h display/zenith/zclock.h display/zenith/ics.h display/zt/zt.h display/zdesk/wmkeys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zenith.uelf: $(ZENITHOBJS) $(BUILD)/zd-wmkeys.no $(BUILD)/menutext.no $(BUILD)/mousefile.no $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
@@ -810,9 +811,9 @@ $(BUILD)/zenith-dev.staged: $(ZDEVFILES) $(BUILD)/crt0-zl.o $(ZLIMP) tools/mkzen
 	TOOLPREFIX=$(TOOLPREFIX) tools/mkzenithdev.sh $(BUILD)
 # DESIGN D70 stage 12: zenith-settings, Zenith's settings (display/settings/), over libzt; the files the system's own
 # tools write (cfgfile, the mouse file), screenprefs and keymap run for theirs. In the package zenith only
-$(BUILD)/zs-settings.no: display/settings/settings.c display/zt/zt.h display/keys.h display/mousefile.h display/imgload.h kernel/keymapproto.h user/cfgfile.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+$(BUILD)/zs-settings.no: display/settings/settings.c display/zenith/zclock.h display/zt/zt.h display/keys.h display/mousefile.h display/imgload.h kernel/keymapproto.h user/cfgfile.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
-$(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
+$(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/zn-zclock.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
 # DESIGN D71 (docs/d71-zenith-tools.md): Zenith's small tools (display/ztools/), over libzt and the tools' shared
 # frame (zx.c). In the package zenith only (/bin/zenith-NAME)
