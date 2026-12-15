@@ -261,3 +261,11 @@ first tcc compile on the partner's PiStorm took 0.23 s). Added: (1) the editor (
 list and a jump to the line; (2) a "developer" step right after the small tools: a Zenith developer kit (libzt headers
 and libraries, example apps, a guide, a "new Zenith app" template), Lua bindings for Zenith apps, and zdb in a window.
 Later: git, and the documentation in the help viewer.
+
+## 2026-12-15: Clock, date and calendar (partner)
+
+The panel's clock can also show the date (a setting). Clicking it opens a calendar pop-up (month view, today, week
+numbers, the day's events). A calendar program with events and reminders follows, synced with online calendars:
+CalDAV (iCloud, Nextcloud, Fastmail and others), Google Calendar, Microsoft 365/Outlook, and read-only .ics
+subscriptions. Order: the date setting and the pop-up with the next small tools; the calendar program and its sync with
+the network programs (they need HTTPS and sign-in through the provider's page).
