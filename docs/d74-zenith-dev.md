@@ -131,8 +131,8 @@ D72 test that compares the list with main's (a changed or removed line fails) is
   Makefile's targets: `all` (`tcc -zenith -g`), `run`, `debug` (`zenith-debug ./NAME`), `install` (the program to
   `~/bin`, the `.app` to `~/.config/zenith/apps`), `clean`. A name is letters, digits, `-` and `_`; an existing
   folder is refused.
-- **The editor:** File -> "New Zenith app..." asks for a name in its bar (no requester), runs `zenith-new` in the
-  folder of the current file (else `$HOME`) and opens `NAME/main.c`; F7 builds (make, as before), F5 runs (`make run`).
+- **The editor:** Build -> "New Zenith app..." asks for a folder and a name in the kit's file chooser (its Save
+  form), runs `zenith-new` there and opens `NAME/main.c`; F7 builds (make, as before), F5 runs (`make run`).
 - **Examples** (`/usr/share/zenith-dev/examples/`, each a folder with a Makefile): `hello` (a window, a label, a
   button), `list` (a list with Add and Remove buttons and a field), `canvas` (a canvas drawn in the theme's colours,
   redrawn only where damaged, clicks draw dots), `form` (a settings-like form: a group with checks, radios, a slider,
@@ -180,9 +180,9 @@ zt.run()
   `zt.segment(labels, chosen, fn)`, `zt.tabs{ {name, page}, ... }`, `zt.sep()`, `zt.space()`,
   `zt.canvas(w, h, paint, input)`.
 - A widget's methods: `:text(s)`, `:value()` / `:set(v)`, `:items(t)` (a list's or table's rows), `:enable(on)`,
-  `:grow()`, `:fill()`, `:default()`, `:redraw([x, y, w, h])`; a canvas's drawing inside `paint` (window
-  coordinates, clipped to the part asked for): `:fill(x, y, w, h, colour)`, `:print(x, y, text, colour [, font])`,
-  `:textwidth(text [, font])`; colours by the theme's roles (`zt.colour "accent"`) or `0xRRGGBB`.
+  `:grow()`, `:fill()`, `:default()`, `:dim()`, `:redraw([x, y, w, h])`; a canvas's drawing inside `paint` (the
+  canvas's own coordinates, clipped to the part asked for): `:rect(x, y, w, h, colour)`, `:print(x, y, text, colour
+  [, font])`, `:textwidth(text [, font])`; colours by the theme's roles (`zt.colour "accent"`) or `0xRRGGBB`.
 - Windows: `zt.window(title, root [, w, h])` -> a window with `:close()`, `:menu(text, fn)`, `.onclose`, `.onkey`.
 - Events and time: `zt.run()`, `zt.quit()`, `zt.timer(ms, fn [, repeat])` -> a timer with `:stop()` (the loop waits
   `zt_step` until the next timer, never polls).
@@ -280,3 +280,87 @@ is frozen.
 - Order: this note and the claims (0.5 h); step 0 (3 h); zld ZEXL and the decoder (5 h); tcc -zenith, headers, the
   package (3 h); template and examples (2 h); zenith-lua (5 h); the `.dbg` and zenith-debug (6 h); the guide (2 h);
   the tests and the suite (3 h).
+
+## 10. As built (2026-12-15, branch `d74-dev`)
+
+### 10.1 Step 0
+
+- **tinfl:** slot 213 of `libzt.exports` is `tinfl_decompress`; zenith-archive 103,456 -> 95,360 bytes, zenith-pdf
+  91,080 -> 82,984 (their own 8 KB copy gone); `miniz_tinfl.uo` left the `-ffixed-a5` list (gzip and zup get a5 back).
+- **zenith-shot** reads `RM_INFO`, `RM_WINS` and `RM_PIXELS` itself (its rows straight into the PNG writer, as the
+  helper's pipe gave them); `/lib/zenith/grab`, its source and its set-user-id entry are gone from the build, the
+  package and zenith-install.sh (44,876 -> 43,552 bytes). ztools-test's "another user is refused" check now runs
+  zenith-shot itself as that user: the server refuses the connection, no file is written.
+- **The tools on the kit's widgets:** only `zx_mono` moved (it is `&zt_font[ZF_MONO]`, fixed width since D72 3: its
+  private Go Mono load is gone). No tool draws italic text of its own, so nothing moved to `ZF_ITALIC`. The table, the
+  segments and the inline bar stay `zx.c`'s: each tool draws one window of its own and the kit's widgets live in kit
+  windows, so moving one is rebuilding that tool's window (2.3); not done here.
+- **memcpy/memmove** (user/libz.c): bytes until the destination is aligned, then an asm loop of `move.l (a0)+,(a1)+`
+  whatever the source's alignment, then the tail. A packed C type was tried first: gcc splits it into four byte loads
+  on this target, so the loop is asm. *Measured* (FS-UAE's 68020, fast mode, an emulator's figures; membench in
+  zdev-test): 800 KB copied with an unaligned source 1,878 ms before, 252 ms after; aligned 469 -> 222 ms. Checked at
+  every alignment pair and length 0-79, memmove both ways. kernel.bin 246,996 -> 246,872 bytes (its own programs' copy
+  is smaller).
+- Found and fixed on the way: **libz's atoi did not skip leading white space** (C's does; zenith-debug's `.dbg`
+  reader read every line as 0); **zdb's back trace at a function's entry** knew `link.w` but not tcc's `link.l`
+  (0x480E), so its "#1" was the caller's caller.
+
+### 10.2 The toolchain (section 3)
+
+- **zld** writes ZEXL: import lists as inputs, imports, tail calls rewritten, constructors refused, the library path
+  checked, and its own 68k decoder for a5 (`a5scan`, about 220 lines; the header of crt0-zl, which is data, skipped).
+  The decoder agrees with objdump on every function of the build's objects (15,189 functions, 2,047 using a5, in the
+  development run; the host test checks the 8,135 of the ZEXL programs' objects, the library's and the C library's).
+  Matching objdump needed its own reading of data in code: the restart at every symbol, static bit operations' bits
+  7-6, the extension words objdump validates (chk2, cas, moves, mul.l), the full format's reserved bits it ignores,
+  ColdFire's mvs/mvz and cpNld/st. **All 15 ZEXL programs of the build, linked by zld, are gcc + mkzexe.py's byte for
+  byte** (tools/zld-host-test.sh, which now has 241 links). `--debug=FILE` writes `PROG.dbg` from the stabs (6.1); a
+  line at an odd offset (tcc's last line of a function names its end) is left out. zld 36,132 -> 46,500 bytes.
+- **tcc:** `-zenith` and `-ffixed-a5` are taken out by the driver, which puts the kit's include path in and runs tcc's
+  main again; the link is zld with crt0-zl.o, the import list and libgcc. With the flag, inline assembly naming a5 (an
+  operand, a register variable, a clobber, a movem range over it) is refused and the "a" constraint never picks a5.
+  `-g` adds `-M PROG.map --debug=PROG.dbg`. tcc 257,756 -> 259,048 bytes.
+- **The package `zenith-dev`** (tools/mkzenithdev.sh, mkzup's family): 208 KB packed; the headers are the 9 files
+  `gcc -MM` finds for libz.h, zt.h and keys.h.
+- *Measured on Zenix* (FS-UAE's 68020, fast mode, an emulator's figures): `make` of the template or an example (tcc
+  -zenith -g, zld) 6.0-7.1 s; the programs 872-4,056 bytes.
+
+### 10.3 The template and the examples (section 4)
+
+As designed. The editor's entry is in the Build menu (beside Debug), not File: it asks through the file chooser.
+The launcher reads only `/usr/share/zenith/apps`, so `make install`'s `~/.config/zenith/apps` copy is for a later
+launcher (display/zenith is the clock helper's this round): said in zenith-new's page.
+
+### 10.4 zenith-lua (section 5)
+
+Built as designed, 260,176 bytes (`/bin/lua` 267,104). Found: picolibc's setjmp/longjmp save a5 (harmless, a5 never
+changes, but the check refuses it): ports/lua/zenix/zlsetjmp.S, the same jmp_buf without a5's slot, linked first. The
+binding (ports/lua/zenix/lzt.c, about 900 lines) gives canvases their own coordinates (0, 0 the canvas's corner),
+not the window's. Its widgets live as long as the program.
+
+### 10.5 zenith-debug (section 6)
+
+Built as designed, 20 KB; zdb -O. Variables are those of the current function; a float is shown as bytes (libz has
+no float formatting). Step goes into the program's own calls; a call into the library or libgcc is run to its return.
+
+### 10.6 Tests
+
+- **New:** `tools/zdev-host-test.sh` (the PC: the examples and the template built by the cross compiler with
+  -zenith -g, PROG.dbg against the stabs, a5 refused in inline assembly four ways, zenith-new's refusals, the
+  package's files); `tools/zdev-test.sh` (FS-UAE, 16 checks, 5 min 19 s in fast mode: on Zenix the template and the
+  four examples built by make and tcc, their objects and programs the PC's byte for byte, tcc -g's lines, memcpy
+  checked and timed; in a session the nine windows (C and Lua) opened and managed, hello's default button, zenith-lua's
+  timer, callback, quit and floats, zenith-debug stopping at main's line 5, next to 6 and 7, a breakpoint, step into
+  sq, finish, the breakpoint hit with i = 2, the program's output and status 5). zld-host-test grew the ZEXL links,
+  refusals and the decoder's comparison.
+- zenith-debug's window is a little taller than 600 lines at scale 1 with Daylight's fonts: its status line falls
+  below an 800 x 600 screen (the window can be made smaller; its least size is to shrink).
+
+### 10.7 What is left
+
+- The tools' tables, segments and inline bars on the kit's widgets (each tool's window rebuilt; 10.1).
+- The launcher reading the user's own `.app` files (`~/.config/zenith/apps`).
+- zenith-debug: variables of other frames (zdb's bt gives no frame pointers), floats as numbers, a watch list.
+- zenith-lua: freeing a closed window's widgets; `zt.table`'s widths remembered.
+- Real hardware: nothing here ran on a real Amiga; the first run should time `make` of the template on the stock
+  A1200 and the 1260.

@@ -256,6 +256,7 @@ FAMILIES = [
     ("sound", "the sound server, play (WAV, 8SVX, AIFF), modplay (MOD, MED, S3M, XM)", "play modplay"),
     ("usb", "the USB server (USB sticks on a CM4 PiStorm, read-only) and lsusb", "lsusb"),
     ("zenith", "Zenith: the desktop for graphics cards (its display server and session)", ""),
+    ("zenith-dev", "making Zenith programs: headers, zenith-new, zenith-lua, zenith-debug", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -288,7 +289,10 @@ FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.
                           for d, _, fs in sorted(os.walk(os.path.join(ROOT, "display/zt/themes"))) for f in sorted(fs)]}
 # a family's tree staged in the build directory, every file under it at the same path (DESIGN D52 section 2: the
 # development package's C library, start-up code and headers, tools/mkdevel.sh)
-FAMILY_TREE = {"devel": "devel"}
+FAMILY_TREE = {"devel": "devel",
+               # DESIGN D74 3.4: the Zenith developer kit's headers, start, import list, template, examples, guide
+               # (tools/mkzenithdev.sh)
+               "zenith-dev": "zenith-dev"}
 FAMILY_FILES = {"zine": [("zine.blob", "/lib/zine/zine.blob"), ("sp060", "/lib/zine/sp060"), ("sp040", "/lib/zine/sp040")],
                 "zinstall": [("bootmenu", "/lib/zinstall/bootmenu"), ("zenixboot", "/lib/zinstall/zenixboot")]}
 FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zine/msp/040/README", "m68040fpsp")],
@@ -375,6 +379,10 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                          ("f", 0o644, "build:zlibs/zcon.library", "/lib/zine/libs/zcon.library"),   # 19.4: console windows
                          ("f", 0o644, "build:zlibs/zscreen.library", "/lib/zine/libs/zscreen.library"),   # 20.4: custom screens
                          ("f", 0o644, "build:zlibs/clipboard.device", "/lib/zine/libs/clipboard.device")],
+                # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
+                "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
+                               ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),
+                               ("f", 0o755, "build:zenith-debug.zx", "/bin/zenith-debug")],
                 "games": [("f", 0o755, "games/gridrun.lua", "/bin/gridrun"),
                           ("f", 0o644, "build:bg/fortunes", "/usr/share/games/fortune/fortunes"),
                           ("f", 0o644, "build:bg/fortunes.dat", "/usr/share/games/fortune/fortunes.dat"),
@@ -388,7 +396,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
 # "takes" from it, D22 8.4.4): D62 made deskprefs and its page another name of screenprefs, in sysutils
 FAMILY_TAKES = {"sysutils": ["desktop"]}
 FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
-               "zenith": ["desktop"]}
+               "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"]}
 
 
 def extra_src(build, src):

@@ -719,7 +719,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk) $(patsubst 
     $(BUILD)/zltest.uo \
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
     $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench) $(BUILD)/places.no \
-    $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no
+    $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
 $(BUILD)/zltest.uo: display/test/zltest.c user/libz.h user/usys.h | $(BUILD)
@@ -798,6 +798,16 @@ $(BUILD)/ze-%.no: display/edit/%.c display/edit/edit.h display/zt/zt.h display/k
 	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
 $(BUILD)/zenith-edit.uelf: $(ZEDITOBJS) $(ZLDEPS)
 	$(ZLLINK)
+# DESIGN D74 (docs/d74-zenith-dev.md): the Zenith developer environment, the package zenith-dev: zenith-debug (zdb in a
+# window, display/dev/zdebug.c), zenith-new (display/dev/zenith-new, a script), the template and the examples
+# (display/dev/), the headers, crt0-zl.o and the import list for tcc -zenith, the guide; staged by tools/mkzenithdev.sh
+$(BUILD)/zdev-zdebug.no: display/dev/zdebug.c display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
+$(BUILD)/zenith-debug.uelf: $(BUILD)/zdev-zdebug.no $(ZLDEPS)
+	$(ZLLINK)
+ZDEVFILES := $(shell find display/dev -type f) docs/zenith-dev-guide.md user/libz.h user/usys.h display/zt/zt.h display/display.h display/proto.h display/keys.h
+$(BUILD)/zenith-dev.staged: $(ZDEVFILES) $(BUILD)/crt0-zl.o $(ZLIMP) tools/mkzenithdev.sh
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkzenithdev.sh $(BUILD)
 # DESIGN D70 stage 12: zenith-settings, Zenith's settings (display/settings/), over libzt; the files the system's own
 # tools write (cfgfile, the mouse file), screenprefs and keymap run for theirs. In the package zenith only
 $(BUILD)/zs-settings.no: display/settings/settings.c display/zt/zt.h display/keys.h display/mousefile.h display/imgload.h kernel/keymapproto.h user/cfgfile.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
@@ -1417,6 +1427,48 @@ $(BUILD)/lua-probe.celf: $(LUA_SRCS:%=$(BUILD)/luap/%.o) $(BUILD)/luap/stackprob
 $(BUILD)/lua-probe.zx: $(BUILD)/lua-probe.celf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py $< $@ 262144
+
+# ---- zenith-lua (DESIGN D74 5, docs/d74-zenith-dev.md; docs/man/zenith-lua.txt): Lua built again as a program bound
+# to the kit's shared library (ZEXL), with the module zt (ports/lua/zenix/lzt.c). A ZEXL program's code never touches
+# a5, so Lua's objects and the C library are compiled once more with -ffixed-a5 (libc-zl.a, in the build only). The
+# kit's allocator is the program's (one heap: the C library's is the same source, user/zmalloc.c); every other name
+# both the C library and the kit's library define is the program's own (libzt-lua.imp.ld leaves them out). lua.c's
+# main is lua_main: lzt.c's main sets the C library's state first (its constructors: mkzexe --ctors). In the package
+# zenith-dev only. ----
+LIBCZL_OBJS = $(patsubst %,$(BUILD)/lcl/%.o,$(basename $(LIBC_SRCS))) $(patsubst %.c,$(BUILD)/lczl/%.o,$(LIBC_PORT))
+$(BUILD)/lcl/%.o: libc/picolibc/%.c $(LIBC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_CFLAGS) -ffixed-a5 $(LIBC_DEF_$*.c) $(call LIBC_NOBUILTIN,$*.c) $(call LIBC_OPT,$*.c) -c $< -o $@
+$(BUILD)/lcl/%.o: libc/picolibc/%.S
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_CFLAGS) -fno-builtin -O2 -c $< -o $@
+$(BUILD)/lczl/%.o: %.c $(LIBC_HDRS) user/zshare.h user/usys.h
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_CFLAGS) -ffixed-a5 -Wall -Wextra -DZENIX_LIBC -Iuser -Ilibc/picolibc/newlib/libc/tinystdio $(call LIBC_OPT,$*.c) $(UDIAG) -c $< -o $@
+$(BUILD)/libc-zl.a: $(LIBCZL_OBJS)
+	rm -f $@
+	$(TOOLPREFIX)ar rcs $@ $(LIBCZL_OBJS)
+$(BUILD)/lual/%.o: ports/lua/upstream/src/%.c $(LIBC_HDRS) $(wildcard ports/lua/upstream/src/*.h) ports/lua/zenix/luauser.h
+	@mkdir -p $(dir $@)
+	$(CC) $(LUA_CFLAGS) -ffixed-a5 $(if $(filter lua,$*),-Dmain=lua_main) -c $< -o $@
+$(BUILD)/lual/lzt.o: ports/lua/zenix/lzt.c $(LUAZ_HDRS) display/zt/zt.h kernel/version.h
+	@mkdir -p $(dir $@)
+	$(CC) $(LUAZ_CFLAGS) -ffixed-a5 -Idisplay/zt -include kernel/version.h -c $< -o $@
+$(BUILD)/zl/libzt-lua.imp.ld: $(ZLIMP) $(BUILD)/libc-zl.a
+	$(TOOLPREFIX)nm --defined-only $(BUILD)/libc-zl.a | awk 'NF == 3 { print $$3 }' | grep -vxE 'malloc|free|calloc|realloc' | sort -u >$@.libc
+	{ awk 'NR == FNR { x[$$1] = 1; next } !($$1 in x)' $@.libc $(ZLIMP); grep '^zwhy ' $(ZLIMP) | sed 's/^zwhy/zl_zwhy/'; } >$@.new
+	rm -f $@.libc
+	mv $@.new $@
+$(BUILD)/lual/zlsetjmp.o: ports/lua/zenix/zlsetjmp.S
+	@mkdir -p $(dir $@)
+	$(CC) $(ASFLAGS) $< -o $@
+ZLUA_OBJS := $(LUA_SRCS:%=$(BUILD)/lual/%.o) $(BUILD)/lual/lzt.o $(BUILD)/lual/zlsetjmp.o
+$(BUILD)/zenith-lua.uelf: $(ZLUA_OBJS) $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a link/user.ld
+	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) -Wl,--wrap=luaL_openlibs $(BUILD)/crt0-zl.o $(ZLUA_OBJS) \
+	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
+$(BUILD)/zenith-lua.zx: $(BUILD)/zenith-lua.uelf tools/mkzexe.py tools/check-68020-60.sh
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
+	tools/mkzexe.py --ctors $< $@ $(STACK_lua)
 
 # ---- make (roadmap block 7, DESIGN D52 section 4; ports/pdpmake/README): pdpmake 2.0.4's source (Ron Yorston's POSIX
 # make, the Unlicense) pinned unchanged in ports/pdpmake/upstream, compiled as it is: no patch, no extra flags. What it
@@ -2058,7 +2110,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \
