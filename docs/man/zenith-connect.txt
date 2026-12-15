@@ -15,7 +15,15 @@ DESCRIPTION
     part. Connect (Return, or a double click) makes the folder
     ~/Network/NAME and mounts the export there (mount -t nfs, mount(8)):
     root does it itself, another user through sudo(8), whose password is
-    asked in the window's bar and never kept. Disconnect unmounts it.
+    asked in the window's bar. Disconnect unmounts it.
+
+    The keyring (keyring(1)): when sudo asks, zenith-connect first asks
+    the user's open keyring for the entry sudo / USER / the machine's
+    name ($HOSTNAME) and answers with it, so no question shows. Without
+    one, the bar asks; its tick box "Remember the password" (a click, or
+    Ctrl+K) saves the password there once sudo has taken it. A saved
+    password sudo refuses is not tried again: the question says "The
+    saved password was refused". Otherwise no password is kept.
     Open (Ctrl+O) shows it in zenith-files. Remove (Del) forgets a place
     that is not connected.
 
@@ -37,7 +45,8 @@ OPTIONS
     Keys: ~/.config/zenith-connect/keys, written with the built-in keys
     when missing: Ctrl+N add, Del remove, Return connect or disconnect,
     Ctrl+O open in Files, Ctrl+R read the places again, F1 the keys, Ctrl+Q
-    or Ctrl+W end, Esc cancel.
+    or Ctrl+W end, Esc cancel, Ctrl+K the question's "Remember the
+    password" (action remember).
 
 EXIT STATUS
     0 closed (with -c: connected); 1 no display, or -c's place not
@@ -58,4 +67,4 @@ NOTES
     12.4 has its design). At most 16 places.
 
 SEE ALSO
-    mount(8), umount(8), sudo(8), zenith-files(1)
+    mount(8), umount(8), sudo(8), zenith-files(1), keyring(1)

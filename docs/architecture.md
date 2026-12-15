@@ -1490,6 +1490,19 @@ end, it says so and starts it again. init's first step applies the drop-ins of `
 `fs.*`, `net`; man/init.txt "SERVICE DROP-INS"); zup applies both again after a live transaction (`svc_tables`). (It exists because the idle process cannot block on a message.) The logins on the
 consoles are init's work (section 11, man/init.txt).
 
+### keyringd - the keyring's keys (`user/keyringd.c`, port `keyring`, DESIGN D75)
+
+A D11 service (`/etc/svctab`: `keyring 0 /sbin/keyringd`), so only the process the kernel started takes the port.
+It holds, per user with an open keyring, the 32-byte key of `~/.local/share/keyring/store`, nothing else, and opens
+no file: the client (`user/zkr.c`, linked into login, dlogin, passwd, keyring and Zenith's programs that save
+passwords) reads and writes the store as the user and passes its bytes in each request (`sys_callv` with its buffers
+declared; keyringd checks each with `SYS_peer` and copies it). The protocol is `user/krproto.h` (`KR_UNLOCK` 1 ..
+`KR_REPAIR` 9), the store's format `user/krstore.c` (docs/d75-keyring.md 3). It acts for the message's `uid` (the
+kernel's); root may unlock, lock and ask the state of another user's keyring. An unlock names the session's process;
+every 2 s keyringd looks whether its sessions still run (`SYS_procinfo`; pids are never reused) and wipes a key whose
+sessions all ended. It ends 30 s after the last keyring was locked. Its output names uids, pids, states and times,
+never a secret.
+
 ### The service manager (`kernel/svc.c`, DESIGN D11)
 The full design is docs/d11-service-manager.md; what is built (steps 0-8 of its build order: the core, the mounts,
 `/etc/svctab` and the servers' output in the kernel log):

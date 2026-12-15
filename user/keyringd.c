@@ -19,9 +19,12 @@ typedef unsigned char u8;
 struct ring {
     int used, uid, state;               /* KRS_OPEN or KRS_STALE */
     int fresh;                          /* open with no file written yet (hdr made at the unlock) */
+    int nokey;                          /* fresh, made before the random pool was ready: kek and salt kept, the store
+                                         * key and its header made at the first save */
     int pid[NSESS];
     u8 key[32], hdr[KR_HDR];            /* open: the store key and the header it is wrapped in; stale: the file's */
-    u8 kek[32], salt[16];               /* stale: the login password's key (over a new salt), never the password */
+    u8 kek[32], salt[16];               /* stale (or nokey): the login password's key (over a new salt), never the
+                                         * password */
 };
 static struct ring R[NRING];
 static struct zc_rng rng;
@@ -36,16 +39,36 @@ static void say(const char *fmt, ...)
     va_end(ap);
     sys_write(1, b, (u32)n);
 }
+/* the generator is seeded from /dev/random without waiting: on a fresh machine (no seed file yet) the pool fills only
+ * with typing, and a login must never hang on it. Until then nothing that needs a key or a nonce is made (-EAGAIN) */
 static int seed(void *u, unsigned char *b, size_t n)
 {
     (void)u;
-    int fd = sys_open("/dev/random", O_RDONLY);         /* (waits until the pool was seeded once: boot's seed) */
+    int fd = sys_open("/dev/random", O_RDONLY | O_NONBLOCK);
     if (fd < 0) return fd;
     int r = sys_read(fd, b, (u32)n);
     sys_close(fd);
     return r == (int)n ? 0 : r < 0 ? r : -EIO;
 }
+static int ready(void)
+{
+    if (rng.ready) return 1;
+    static int said;
+    int e = zc_rng_seed(&rng, seed, 0);
+    if (e && !said++) say("keyringd: the random pool is not seeded yet (%d): new keys wait for it\n", e);
+    return e == 0;
+}
 static void rnd(void *p, u32 n) { zc_rng_bytes(&rng, p, n); }
+static void salt_bytes(u8 s[16])        /* a salt need only be new: /dev/urandom when the generator is not ready */
+{
+    if (ready()) { rnd(s, 16); return; }
+    int fd = sys_open("/dev/urandom", O_RDONLY);
+    if (fd < 0 || sys_read(fd, s, 16) != 16) {          /* (never: urandom does not wait) the clock at least */
+        u32 t[4] = { sys_hrtime(), sys_ticks(), sys_uptime(), (u32)sys_getpid() };
+        memcpy(s, t, 16);
+    }
+    if (fd >= 0) sys_close(fd);
+}
 
 static struct ring *ring_of(int uid)
 {
@@ -136,7 +159,7 @@ static int kdf(u8 kek[32], const u8 *hdr, const char *pw, u32 len)
 /* the login password's key over a new salt, in a header made for it (parameters of today) */
 static int kdf_new(u8 kek[32], u8 salt[16], u8 *hdr, const char *pw, u32 len)
 {
-    rnd(salt, 16);
+    salt_bytes(salt);
     memcpy(hdr, KR_MAGIC, 4);
     hdr[4] = 1; hdr[5] = 1; hdr[6] = hdr[7] = 0;
     hdr[8] = 0; hdr[9] = 0; hdr[10] = KR_KIB >> 8; hdr[11] = KR_KIB & 255;
@@ -204,9 +227,16 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
         if (!fl) {                      /* no store yet: a new store key under this password */
             u8 salt[16];
             if ((res = kdf_new(kek, salt, r->hdr, pw, pl)) < 0) { zc_wipe(r, sizeof *r); return res; }
-            rnd(r->key, 32);
-            hdr_make(r->hdr, kek, r->key, salt);
+            if (ready()) {
+                rnd(r->key, 32);
+                hdr_make(r->hdr, kek, r->key, salt);
+            } else {                    /* the store key at the first save */
+                memcpy(r->kek, kek, 32);
+                memcpy(r->salt, salt, 16);
+                r->nokey = 1;
+            }
             zc_wipe(kek, 32);
+            zc_wipe(salt, 16);
             r->state = KRS_OPEN;
             r->fresh = 1;
             sess_add(r, pid);
@@ -280,15 +310,26 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
         }
         if (m->type == KR_PUT) {
             if (!take_str(q, &pw) || !kr_pw_ok(pw)) return -EINVAL;
+            if (!ready()) return -EAGAIN;
+            if (r->nokey) {             /* the first save of a keyring made before the pool was ready */
+                rnd(r->key, 32);
+                hdr_make(r->hdr, r->kek, r->key, r->salt);
+                zc_wipe(r->kek, 32);
+                zc_wipe(r->salt, 16);
+                r->nokey = 0;
+            }
             n = kr_put(body, (u32)n, svc, user, host, pw);
-        } else
+        } else {
             n = kr_del(body, (u32)n, svc, user, host);
+            if (n >= 0 && !ready()) return -EAGAIN;
+        }
         if (n < 0) return n == -7 ? -E2BIG : n == -2 ? -ENOENT : -EINVAL;
         if ((n = seal(out, room, r->hdr, r->key, body, (u32)n)) > 0) r->fresh = 0;
         return n;
     case KR_CHANGE: {               /* the old password opens the file; its key wrapped for the new one */
         if (!take_pw(q, &pw, &pl) || !take_pw(q, &pw2, &pl2) || !pl2 || !take_file(q, &f, &fl)) return -EINVAL;
         if (fl < KR_MINFILE) return -EINVAL;
+        if (!ready()) return -EAGAIN;
         if ((res = kdf(kek, f, pw, pl)) < 0) return res;
         res = kr_unwrap(key, f, kek);
         zc_wipe(kek, 32);
@@ -311,6 +352,7 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
         const u8 *mode;
         if (!(r = ring_of(me)) || r->state != KRS_STALE) return -EACCES;
         if (!take(q, 1, &mode) || *mode > KRR_NEW || !take_pw(q, &pw, &pl) || !take_file(q, &f, &fl)) return -EINVAL;
+        if (!ready()) return -EAGAIN;
         if (*mode == KRR_OLD) {
             if (fl < KR_MINFILE || memcmp(f, r->hdr, KR_HDR)) return -ESTALE;
             if ((res = kdf(kek, f, pw, pl)) < 0) return res;
@@ -374,8 +416,7 @@ int main(int argc, char **argv)
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     int port = sys_port_create(KR_PORT);       /* first: the kernel knows the service's process by its port */
     if (port < 0) { say("keyringd: port keyring busy (%d)\n", port); return 1; }
-    int e = zc_rng_seed(&rng, seed, 0);
-    if (e) { say("keyringd: no random bytes (%d)\n", e); return 1; }
+    ready();                            /* (now if it can; else at the first request that needs it) */
     u32 idle = sys_uptime();
     for (;;) {
         struct pollfd pf = { port, POLLPORT | POLLIN, 0 };

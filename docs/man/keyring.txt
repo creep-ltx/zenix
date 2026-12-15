@@ -1,0 +1,59 @@
+KEYRING(1)				Zenix manual
+
+NAME
+    keyring - the passwords you chose to remember
+
+SYNOPSIS
+    keyring [-u USER]
+    keyring list
+    keyring add SERVICE USER HOST
+    keyring remove SERVICE USER HOST
+    keyring unlock | reset
+
+DESCRIPTION
+    Your keyring keeps passwords you chose to remember (zenith-connect's
+    "Remember the password"; later mail, calendar sync, SFTP, IRC)
+    encrypted in ~/.local/share/keyring/store. Logging in with your
+    password opens it, logging out locks it (keyringd(8)). An entry is
+    named by its service (sudo, nfs, sftp, imap, irc...), a user and a
+    host. keyring never prints a password; zenith-settings' Passwords
+    page shows the same.
+    keyring          the state: open, locked, or locked with an older
+                     password
+    list             the entries, one a line: SERVICE TAB USER TAB HOST
+    add              asks a password (twice) and saves it; an entry of
+                     the same service, user and host is replaced
+    remove           forgets an entry
+    unlock           when your password was changed some other way
+                     (by root, or the home came from another
+                     machine): asks the old password, opens the
+                     keyring with it and locks it with your login
+                     password from now on
+    reset            the same case: a new, empty keyring instead; the
+                     old file is kept as store.old
+
+OPTIONS
+    -u USER   the state of USER's keyring (root; nothing else)
+
+EXIT STATUS
+    0 done, 1 refused or failed (the reason said), 2 a wrong command
+    line.
+
+FILES
+    ~/.local/share/keyring/store       the store (mode 600)
+    ~/.local/share/keyring/store.old   kept by reset
+
+NOTES
+    The keyring opens only at a login that asks your password: an
+    autologin, login -f or an empty password leave it locked, and
+    programs ask as before. passwd(1) locks it with your new password;
+    a password changed by root leaves it locked with the old one
+    (keyring unlock). At most 64 entries; a service up to 31 bytes,
+    a user and a host up to 63, a password up to 127.
+
+EXAMPLES
+    keyring add imap alice mail.example
+    keyring remove sudo alice zenix
+
+SEE ALSO
+    keyringd(8), passwd(1), zenith-connect(1), zenith-settings(1)

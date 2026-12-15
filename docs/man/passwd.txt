@@ -12,6 +12,12 @@ DESCRIPTION
     first; root changes anyone's. An empty new password removes the password.
     passwd is installed set-user-id root.
 
+    Your keyring (keyring(1)) follows: after your own change passwd gives
+    up root and locks the keyring with the new password ("your keyring
+    is locked with the new password"). A change by root, or to an empty
+    password, leaves the keyring locked with the old one; its owner
+    opens it with keyring unlock.
+
     The hash is "1000$salt$hex": SHA-256 over salt and password, repeated
     1000 times (the number before the first $; see sha256sum(1) for the
     plain function). Hashes in the older form "salt$hex" (100 rounds) are
@@ -27,4 +33,4 @@ NOTES
     An access the user is not allowed is reported as "permission denied".
 
 SEE ALSO
-    login(1), su(1)
+    login(1), su(1), keyring(1)

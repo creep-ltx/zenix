@@ -20,7 +20,7 @@
 #define KR_USERMAX 63
 #define KR_HOSTMAX 63
 #define KR_PWMAX 127
-#define KR_KIB 128                      /* Argon2i for new stores (docs/d75-keyring.md 9: measured) */
+#define KR_KIB 24                       /* Argon2i for new stores: 24 KiB x 3 passes (docs/d75-keyring.md 9: measured) */
 #define KR_PASSES 3
 
 /* the parameters a header names; refused outside these (a damaged or hostile file must not take all memory) */

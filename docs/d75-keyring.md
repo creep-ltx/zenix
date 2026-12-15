@@ -62,9 +62,12 @@ follows in section 9. The partner's approval: docs/decisions.md 2026-12-15 "A ke
   A service names its kind (`sudo`, `nfs`, `sftp`, `imap`, `irc`...), the host where it applies.
 - **Two keys:** the password's key (Argon2i) only unwraps the store key, so a password change rewraps 48 bytes and
   the body is not touched; the store key never leaves keyringd.
-- **Argon2i's parameters:** chosen by measuring (9): memory small enough for a 2 MB machine at login, time well
-  under two seconds on a stock A1200. The memory is keyringd's, taken for the unlock and freed (wiped) after.
-- **Random bytes:** zc_rng (D21 5) seeded from `/dev/random`, once per keyringd start.
+- **Argon2i's parameters:** chosen by measuring (9): 24 KiB, 3 passes, about 2 s on FS-UAE's 68020. The memory is
+  keyringd's, taken for the unlock and freed (wiped) after.
+- **Random bytes:** zc_rng (D21 5) seeded from `/dev/random` without waiting. A fresh machine's pool fills only with
+  typing (random(4)), and a login must never wait for it: until it is seeded a new keyring keeps the password's key
+  and its salt (from `/dev/urandom`: a salt need only be new) and makes the store key at the first save; a save, a
+  change or a repair before then answers -EAGAIN ("the system's random numbers are not ready yet").
 
 ## 4. The protocol (port `keyring`, `user/krproto.h`; claimed in docs/claims.md)
 
@@ -133,7 +136,7 @@ bytes of the store. keyringd checks each buffer is the caller's (`SYS_peer`
 ## 7. Sizes (measured in 9)
 
 Resident only while someone's keyring is open: keyringd's code and data; the Argon2i area only during an unlock or a
-change. Each client program grows by the client (about 2 KB); login by that too (it does no cryptography).
+change. Each client program grows by the client (2-5 KB); login does no cryptography.
 
 ## 8. Tests
 
@@ -147,3 +150,27 @@ change. Each client program grows by the client (about 2 KB); login by that too 
   Remove there; another user cannot read it; `passwd` changes the password and the next login opens the keyring
   with the new one; a change by root makes it stale, `keyring unlock` with the old one repairs it; logout locks it
   (keyringd's state from root) and keyringd ends after the last. Screenshots: the page and the question.
+
+## 9. What was built (2026-12-15, branch d75-keyring)
+
+As sections 1-8, with these findings:
+
+- **The random pool on a fresh machine:** the first emulator run hung the login's unlock: keyringd read `/dev/random`,
+  which waits until about 128 keys were typed on a machine without a seed file. keyringd now reads it without
+  waiting and makes a new keyring's store key at its first save (3, "Random bytes"); a login never waits for the pool.
+- **Argon2i's cost, measured** (keyringd's own line, `sys_hrtime`, FS-UAE's A1200 68020 with fast RAM: an
+  emulator's figure, not hardware): 128 KiB x 3 passes 8,596 ms; **24 KiB x 3 passes 2,144 ms**, the choice for new
+  stores (the header carries them: a faster Argon2i, say its rounds in assembler, may raise them later). This is
+  weaker than a PC keyring's (Argon2's guidance is 64 MiB and up); said plainly: it is the same order as the login
+  password's own hash in the world-readable /etc/passwd (1,000 SHA-256 rounds, passwd(1)), so the keyring does not
+  make guessing the password easier than it already is. The unlock runs while the shell (or the desktop) starts.
+- **Sizes** (this branch's build, bytes): `/sbin/keyringd` 37,728 on disk (36,104 code and data, 2,072 bss, an 8 KB
+  stack), resident only while a keyring is open, plus during a request at most 24 KiB of Argon2i and three buffers
+  of up to 17 KB (the store, its body, the answer), freed and wiped after. Monocypher is linked into keyringd with
+  `BLAKE2_NO_UNROLLING` (BLAKE2b's 43 KB of unrolled -O2 code become 3 KB; Argon2i uses it only at its start and end).
+  `/bin/keyring` 15,864. The client grows its programs: login 15,372 -> 17,280, passwd 14,328 -> 19,100, dlogin
+  30,552 -> 32,744, zenith-connect 26,924 -> 31,872 (the tick box included), zenith-settings 60,484 -> 66,812 (the
+  page included). The RAM floppy keeps 51 of 637 blocks free with this build.
+- **Not done:** dlogin's unlock is in no emulator test yet (its code is login's call, with its own pid and an
+  explicit lock when the session ends). Mail, calendar sync, SFTP and IRC do not use the
+  keyring yet. The Settings page's old-password field is masked with `*`, one a byte.

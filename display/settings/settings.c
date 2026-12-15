@@ -748,15 +748,15 @@ static void build_pane(int p)
     }
     case P_PASSWORDS: {                 /* D75 (docs/d75-keyring.md 5) */
         int st = zkr_state(-1);
-        add(RK_TEXT, 0, "", "Passwords you chose to remember, kept encrypted and opened with your login password when "
-            "you log in. A password itself is never shown.");
+        add(RK_TEXT, 0, "", "Kept encrypted, opened with your login password when you log in.");
+        add(RK_TEXT, 0, "", "A saved password itself is never shown.");
         add(RK_INFO, 0, "Keyring", st == KRS_OPEN ? "open" : st == KRS_STALE ? "locked: made with an older password" :
             st == KRS_LOCKED ? (zkr_exists() ? "locked (log in with your password to open it)" : "empty") :
             "no keyring service");
         if (st == KRS_STALE) {
-            add(RK_TEXT, 0, "", "Your login password was changed some other way, so the keyring still needs the old one. "
-                "Type it to open the keyring and keep the saved passwords, or start a new keyring (the old file is kept "
-                "as store.old).");
+            add(RK_TEXT, 0, "", "Your login password was changed some other way:");
+            add(RK_TEXT, 0, "", "the keyring still needs the old one. Type it to keep");
+            add(RK_TEXT, 0, "", "the saved passwords, or start a new, empty keyring.");
             add(RK_FIELD, I_KROLD, "Old password", 0);
             add(RK_BUTTON, I_KRNEW, "", "Start a new keyring");
             break;
@@ -771,7 +771,7 @@ static void build_pane(int p)
             r->idx = (u8)i;
         }
         if (!nkr)
-            add(RK_TEXT, 0, "", "Nothing saved yet. Tick \"Remember the password\" where a password is asked.");
+            add(RK_TEXT, 0, "", "Nothing saved yet: tick \"Remember the password\" when asked.");
         if (verbose) {
             dprintf(1, "zenith-settings: keyring %s, %d saved:", st == KRS_OPEN ? "open" : "?", nkr);
             for (int i = 0; i < nkr; i++) dprintf(1, " %s/%s/%s", kr[i].svc, kr[i].user, kr[i].host);

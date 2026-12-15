@@ -33,6 +33,13 @@ DESCRIPTION
     gives the console back as text and runs the user's shell there; its exit
     brings the login screen back.
 
+    The password also opens the user's keyring for the session
+    (keyring(1), keyringd(8)): dlogin keeps it only until the session
+    has started, then wipes it; the keyring locks again when the session
+    ends. The store is used only when it is a regular file owned by the
+    user. A keyring made with an older password stays locked (said in the
+    log; Settings, Passwords opens it). An autologin opens nothing.
+
     Without a display (no displayd, too little chip RAM, or a desktop
     already running on another console) dlogin started by init (--init)
     hands console 1 to the text login; and if dlogin cannot be started, or
@@ -91,4 +98,4 @@ NOTES
     the demo floppy's "/bin/sh /usr/lib/demo/session".
 
 SEE ALSO
-    init(8), login(1), zdesk(1), displayd(8), passwd(1)
+    init(8), login(1), zdesk(1), displayd(8), passwd(1), keyring(1)

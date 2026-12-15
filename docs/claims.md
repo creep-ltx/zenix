@@ -97,6 +97,10 @@ registered as services (D11):
 `usb` (D46, branch usb 2026-11-12: the USB server `/sbin/usbd`, a service, so only its process takes the port; its
 protocol `usb/usbproto.h`: requests `USB_LIST` 1, `USB_DESC` 2, `USB_HOLD` 3, `USB_STAT` 4; `struct usbdevinfo` first
 size 68, `struct usbstat` 32);
+`keyring` (D75, branch d75-keyring 2026-12-15: the keyring's service `/sbin/keyringd`, a service, so only its process
+takes the port; its protocol `user/krproto.h`: requests `KR_UNLOCK` 1, `KR_LOCK` 2, `KR_STATE` 3, `KR_GET` 4, `KR_LIST`
+5, `KR_PUT` 6, `KR_DEL` 7, `KR_CHANGE` 8, `KR_REPAIR` 9; `KRR_OLD` 0, `KRR_NEW` 1; states `KRS_LOCKED` 0, `KRS_OPEN` 1,
+`KRS_STALE` 2; the store file's magic `ZKR1`, docs/d75-keyring.md 3);
 `disk`, `fs`, `fs.*`; `ping` (the test service, served by `msgpingd` since D19 step 0); `net` (D19, the network server:
 reserved for root like `fs` and `disk`; `socktestd` serves it in the tests until netd).
 

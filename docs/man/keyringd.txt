@@ -1,0 +1,56 @@
+KEYRINGD(8)				Zenix manual
+
+NAME
+    keyringd - the keyring's service: the keys of saved passwords
+
+SYNOPSIS
+    /sbin/keyringd   (not a command: started by the first call to port
+                     "keyring", from /etc/svctab)
+
+DESCRIPTION
+    Holds, for every user whose keyring is open, the 32-byte key of
+    their store file ~/.local/share/keyring/store, and nothing else.
+    A login with a password (login(1), dlogin(8)) opens it; the end of
+    that session locks it again: keyringd looks every 2 s whether the
+    session's process still runs and wipes the key when none does
+    (up to 4 sessions a user; dlogin locks at once when its session
+    ends). Programs ask it through the client in user/zkr.c: a saved
+    password, the list, a new entry, a removal (keyring(1),
+    zenith-connect(1), zenith-settings(1)).
+    Who asks is the kernel's word (the request's user id): keyringd
+    answers each user about their own keyring only. Root may also
+    unlock, lock and ask the state of another user's, never read it.
+    keyringd opens no file: the client reads and writes the store as
+    the user and hands its bytes over in the request.
+    The store's key is wrapped with Argon2i of the login password
+    (24 KiB, 3 passes) and the entries are sealed with
+    XChaCha20-Poly1305 (Monocypher). The Argon2i memory is taken for
+    an unlock and wiped and freed after it.
+    When the login password does not open the store (it was changed
+    some other way), the keyring is "stale": keyringd keeps the key of
+    the new password (never the password) until the store is opened
+    with the old one (keyring unlock) or a new one is started
+    (keyring reset), each from the same session.
+    Keys and nonces come from /dev/random, read without waiting: on a
+    fresh machine whose pool is not seeded yet a login still opens a new
+    keyring, whose key is made at the first save; a save before the pool
+    is ready says so (type a few lines, then again).
+    keyringd ends by itself 30 s after the last keyring was locked;
+    the next call starts it again.
+
+FILES
+    /etc/svctab                     its line: keyring 0 /sbin/keyringd
+    ~/.local/share/keyring/store    each user's store (docs/d75-keyring.md 3)
+
+NOTES
+    Its output (the kernel log, dmesg) names user ids, session
+    processes, states and the time an unlock took; never a password,
+    a key, a service or a host.
+    Without memory protection (no MMU) every program can read every
+    other's memory: an open keyring's key too, while it is open. The
+    keyring keeps the file safe (a stolen disk, a backup, another
+    user's shell); with full protection (D60) also the open key.
+    At most 8 users' keyrings open at once.
+
+SEE ALSO
+    keyring(1), login(1), passwd(1), zenith-settings(1), docs/d75-keyring.md

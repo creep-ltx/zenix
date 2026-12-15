@@ -39,6 +39,13 @@ DESCRIPTION
     warning. Set passwords with passwd(1) and remove /etc/autologin before
     trusting the system.
 
+    A password typed here also opens the user's keyring (keyring(1),
+    keyringd(8)) for this session: saved passwords are used without a
+    question until the session ends, when it locks again. A keyring
+    made with an older password (changed by root) stays locked and
+    login says so: keyring unlock opens it. With -f, autologin or no
+    password nothing is unlocked.
+
     Every console has its own login, so several users (or one user several
     times) can be logged in at once, one on each console. Each session
     costs about 78 KB (the shell and its work area; the shell's code is
@@ -90,4 +97,4 @@ NOTES
     code).
 
 SEE ALSO
-    init(8), dlogin(8), su(1), passwd(1), id(1)
+    init(8), dlogin(8), su(1), passwd(1), id(1), keyring(1)

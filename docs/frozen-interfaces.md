@@ -1005,3 +1005,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   or equal to it with that base installed, or when a newer system replaces one not installed yet. zpkg -Syu's last
   lines: "N package(s) installed", "N package(s) wait for the new system: restart to finish", "restart to finish the
   system update (Zenix S, V)" (or "(Zenix V)"), "everything is up to date" (Software reads them).
+- **D75 (docs/d75-keyring.md, branch d75-keyring, 2026-12-15): the keyring.** Frozen now: the port `keyring` (the D11
+  service `/sbin/keyringd`, `/etc/svctab`'s line `keyring 0 /sbin/keyringd`) and its protocol `user/krproto.h`
+  (requests `KR_UNLOCK` 1 .. `KR_REPAIR` 9, their buffers and answers as the header says, `KRR_*`, `KRS_*`): requests
+  and answers only grow. **Frozen when the first store is written on a real machine (from this merge):** the store
+  file `~/.local/share/keyring/store` (docs/d75-keyring.md 3: `ZKR1`, version 1, one lane, Argon2i's memory and passes
+  in the header, the wrapped key and the sealed body with their ADs, the body's four NUL-ended strings an entry, the
+  limits); a new layout takes version 2 and readers keep version 1; `store.old` beside it (reset). The `keyring`
+  command's subcommands and output lines (`list`: SERVICE TAB USER TAB HOST). The entry for sudo's password is
+  `sudo` / the user / `$HOSTNAME`. Not frozen yet (package-internal, the package `zenith`): zenith-connect's keys
+  action `remember` and the tools' bar tick box (display/ztools/zx.c).

@@ -269,6 +269,7 @@ const char *zkr_why(int e)
     case -ECONNRESET: return "the keyring service is not running";
     case -E2BIG: return "the keyring is full";
     case -EINVAL: return "too long for the keyring";
+    case -EAGAIN: return "the system's random numbers are not ready yet (type a few lines, then again)";
     }
     return zstrerror(e) ? zstrerror(e) : "failed";
 }

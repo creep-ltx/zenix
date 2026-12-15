@@ -42,6 +42,11 @@ DESCRIPTION
     Network      the machine's name (root: /etc/hostname), the
                  interfaces up, the name servers
     Users        the accounts; your password in a terminal (passwd)
+    Passwords    the passwords you chose to remember (keyring(1)): the
+                 keyring's state and each entry as service: user@host,
+                 with Remove; never a password. A keyring made with an
+                 older password is opened with it (a field; nothing of
+                 it is shown) or started anew (the old file kept)
     Startup      the programs the session starts when you log in (the
                  settings' "start" lines), the system's services
     About        the processor, its maths, the memory protection, the
@@ -86,4 +91,4 @@ NOTES
     a pretend card or a card without a driver lists none.
 
 SEE ALSO
-    zenith(1), keymap(1), screenprefs(1), mouseprefs(1), sntp(8)
+    zenith(1), keymap(1), screenprefs(1), mouseprefs(1), sntp(8), keyring(1)
