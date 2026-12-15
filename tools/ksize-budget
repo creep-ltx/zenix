@@ -205,7 +205,8 @@ start     4850   8200
 # proc 11,575 -> 12,994 (budget 11,650 -> 13,050), bss + 128 (4 bytes in each of the 32 slots; budget 13,650 ->
 # 13,750); main 6,213 (the crash line's image+ offset; budget 6,200 -> 6,250); seg bss 272 -> 408 (NSEG 8 -> 12: the
 # library takes a slot); kernel.bin 245,476 -> 246,996, TOTAL 245,500 -> 247,100; the RAM disks 639 -> 637 and 638 ->
-# 637 KB (Makefile).
+# 637 KB (Makefile). After the second review: seg 1,300 -> 1,400 (the line once when the table is full), the loader's
+# reasons shorter to pay for it and for "too old"'s own return code (kernel.bin 246,996 -> 247,000).
 main      6250   1700
 serial    6300   6500
 mem       4900    248
@@ -227,7 +228,7 @@ confont   3100     32
 kbd       4300    450
 ipc       5000   2200
 svc       5600   1420
-seg       1300    420
+seg       1400    420
 event      700      0
 signal    2500      0
 random    3800    280

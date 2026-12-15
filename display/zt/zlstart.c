@@ -10,3 +10,8 @@ void _zlstart(int (*m)(int, char **), int argc, char **argv)
     _zargv = argv;
     _zexit(m(argc, argv));
 }
+
+/* D72 2.5: the kit's interface's version marks. Every time an exported struct or data layout grows, a new
+ * __zl_abi_N is defined here and appended to libzt.exports; crt0-zl.S names the newest one, so a program built
+ * against that kit is refused on an older library ("library too old") even when it calls only older functions. */
+const unsigned char __zl_abi_1 = 1;

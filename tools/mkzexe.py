@@ -44,6 +44,7 @@ PC-relative reference between the parts (shared-to-data), a value equal to text_
 or an absolute symbol, a table slot no relocation names.
 """
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -123,7 +124,8 @@ def main():
         slot = import_slot(sym)
         if slot is not None:
             what = f"R_68K_{R_NAMES.get(typ, typ)} at {off:#x} in {sec['name']} to {sym['name']}"
-            op = bytes(img[off - 2:off]) if typ == 4 and off >= 2 else b""
+            ex = sec["flags"] & 4               # (SHF_EXECINSTR: only code holds branches to rewrite)
+            op = bytes(img[off - 2:off]) if typ == 4 and off >= 2 and ex else b""
             if op in (b"\x60\xff", b"\x61\xff") and not off & 1 and add == 0:
                 # gcc's tail call (jra: bra.l) or bsr.l to an import: the same 6 bytes as jmp/jsr abs.l, made so
                 img[off - 2:off] = b"\x4e\xf9" if op == b"\x60\xff" else b"\x4e\xb9"
@@ -155,11 +157,20 @@ def main():
         for a in ("init", "fini"):          # (link/user.ld gathers them into .data between these symbols)
             if syms.get(f"__{a}_array_start", 0) != syms.get(f"__{a}_array_end", 0):
                 errs.append(f".{a}_array: a library program's start (_zlstart) runs no constructors or destructors")
+        # libgcc's own functions are exempt (they save and restore a5 and call nothing of the kit): exactly the
+        # names libgcc.a defines, never every "__" name
+        lg = os.environ.get("LIBGCC") or run(PFX + "gcc", "-m68020-60", "-msoft-float", "-print-libgcc-file-name").strip()
+        libgcc = {l.split()[-1] for l in run(PFX + "nm", "--defined-only", lg).splitlines() if len(l.split()) == 3}
+        regno = lambda r: 14 if r == "fp" else 15 if r == "sp" else (8 if r[0] == "a" else 0) + int(r[1])
         fn = None
         for line in run(PFX + "objdump", "-d", "--no-show-raw-insn", elf).splitlines():
             if line.endswith(">:"):
                 fn = line.split("<", 1)[1][:-2]
-            elif "%a5" in line and fn and not fn.startswith("__"):     # (libgcc's helpers save and restore it)
+                continue
+            if not fn or fn in libgcc:
+                continue
+            ranges = re.findall(r"%([ad][0-7]|fp|sp)-%([ad][0-7]|fp|sp)", line)   # movem lists: %d2/%a2-%fp
+            if "%a5" in line or any(regno(a) <= 13 <= regno(b) for a, b in ranges):
                 errs.append(f"{fn} uses a5 ({line.strip()}): build its object with -ffixed-a5")
                 fn = None                       # (once a function)
     if errs:

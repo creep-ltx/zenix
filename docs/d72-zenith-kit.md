@@ -132,8 +132,8 @@ the same code plus a protocol. So the loader learns `ZEXL`, reusing what is ther
 3. One block for the process: the program's image and bss, the library's data part (16-aligned), the stack, the
    arguments. The program's image is read and relocated (`fill_fs`); the block's rest cleared; the library's data
    part filled by `fill_v2` (the segment found, or loaded and listed by it: the same code path as a ZEX2 program).
-4. The imports read (at most one per long word of the image: the kernel heap's table is never larger than the image,
-   review 2) and each checked before it is applied (its place a whole even word of the image; its slot below `nexp`);
+4. The imports read (at most one per long word of the image, review 2: the kernel heap's table, 8 bytes an import, is
+   at most twice the image) and each checked before it is applied (its place a whole even word of the image; its slot below `nexp`);
    a refused one fails the spawn and the block, written only inside, is freed (review 13). Where an import points is
    the program's own business: it is written only into its own image (review 7a). Applied as
    `word = (e < text_size ? code + e : libdata + e - text_size) + addend`, `e = export[slot]`.
@@ -141,13 +141,22 @@ the same code plus a protocol. So the loader learns `ZEXL`, reusing what is ther
    The entry is the program's image start.
 
 A slot past the library's `nexp` refuses the spawn with "library too old" in the kernel log (the program was built
-against a newer library). The library's loader state is kmalloc'd, not on `proc_load`'s
+against a newer library), and only that line (its own return code inside the loader, second review). A full segment
+table (`NSEG`) is said once a boot ("NSEG full: a private copy") instead of every program silently loading its own. The library's loader state is kmalloc'd, not on `proc_load`'s
 stack (review 3: D26's deepest chain of nested loads). *Measured*: 1,520 bytes of kernel.bin with the CPU count and
 the crash line's `image+` offset (review 8); the RAM floppy had 284 bytes left, so the RAM disks give 2 KB and 1 KB
 (`RAMDISK_K` 639 -> 637, the mount tests' 638 -> 637), the way every kernel growth was paid. `NSEG` 8 -> 12 (review
 9: the library takes a slot beside sh, login, ssh and an old copy after an update). The debugger's part (`dbg.kmod`)
-takes a breakpoint in a `ZEXL` program's own image as well as in the library, and copies the library privately only
-for a breakpoint in it (review 1).
+takes a breakpoint in a `ZEXL` program's own image, also in a process it attached to. A breakpoint in the library's
+code works only in a program started under the debugger (it gets a private copy of the library, D54 10); attached to a
+running Zenith program, whose library the session shares, it is refused with `ETXTBSY` (review 1, second review).
+zdb names addresses in the library from `LIBRARY.map` beside it (`/lib/libzt.1.map`, nm -n's format, as a program's
+`PROG.map`), so a breakpoint by a library function's name, a stop in it and a crash's `code+N` get names.
+- **Protection, said openly (second review):** a library's file mode `0711` (execute only) does not keep its code from
+  its users: every user of it runs it in their own process and may read it there. And a program that runs foreign code
+  inside itself (zine's AmigaOS programs, a guest) must never be ZEXL: the foreign code's `a5` would reach the kit's
+  data. zine and the guest are ZEXE (the Makefile says so where they link); the a5 check of mkzexe covers what is linked,
+  not what a program loads at run time.
 
 ### 2.5 Versioning: old programs keep working
 
@@ -167,6 +176,12 @@ for a breakpoint in it (review 1).
   in their own memory, are frozen at their size. This round adds the fields the new widgets need first.
 - **A change that cannot keep that rule** makes `/lib/libzt.2`: both files may be installed, each program names its
   own. ZEXE and ZEX2 stay as they are; nothing else changes for any other program.
+- **Layouts have a version mark too (second review):** the slots version functions and data by name; a struct that
+  grew is not a new slot. So whenever an exported layout grows, a symbol `__zl_abi_N` is defined in the library
+  (display/zt/zlstart.c) and appended to the list; `tools/mklib.py` writes the newest one into `libzt-abi.h` and
+  crt0-zl.S refers to it (a word after the entry code: an import like any other). A program built against the new
+  layout then needs that slot and is refused by an older library ("library too old") even if it calls only old
+  functions. `__zl_abi_1` marks this round's layouts.
 - **The build checks it:** `tools/zlib-host-test.sh` compares the list with main's (a changed or removed line fails),
   and every program's link fails on a missing export.
 - **Updates (review 12):** the package `zenith` installs `/lib/libzt.1` before its programs (the list's order); a

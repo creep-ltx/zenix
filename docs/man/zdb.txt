@@ -45,7 +45,13 @@ DESCRIPTION
     Symbols come from a map in nm -n's format (OFFSET T NAME, offsets
     from the program's start): program.map beside the program, or -m.
     zld -M map writes one (tcc: -Wl,-M,map); on the PC, m68k-elf-nm -n
-    of the linked ELF file gives the same.
+    of the linked ELF file gives the same. A program bound to a shared
+    library (a Zenith program, ZEXL) also gets the library's symbols from
+    LIBRARY.map beside it (/lib/libzt.1.map): its addresses, breakpoints
+    and crash lines are named from there. A breakpoint in the library
+    works in a program started under zdb (a private copy of it); attached
+    to a running one whose library others share it is refused (text file
+    busy).
 
 EXAMPLES
         tcc -fno-omit-frame-pointer -o prog prog.c -Wl,-M,prog.map
@@ -63,6 +69,7 @@ EXIT STATUS
 FILES
     /lib/zdb/dbg.kmod   the debugger's kernel part (in the base system)
     PROG.map            the symbols, beside the program (or -m MAP)
+    LIB.map             a ZEXL program's library's symbols, beside it
 
 NOTES
     You may debug only your own processes (root: any), never pid 1, the

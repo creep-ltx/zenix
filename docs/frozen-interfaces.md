@@ -963,7 +963,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   developer kit ships** (decisions.md 2026-12-14; until then every user of the library is in the package zenith and
   is built with it): `/lib/libzt.1`'s export list (display/zt/libzt.exports: slots append-only even now, as a build
   aid), the exported data's layouts and the structs a program reaches into (`zt_w`, `zt_win`, `zt_theme`, `zt_prefs`,
-  `zt_dmg`, the display's `dpyfont`, `dpycaps`, `dpyev`); a break then takes `/lib/libzt.2`.
+  `zt_dmg`, the display's `dpyfont`, `dpycaps`, `dpyev`); a break then takes `/lib/libzt.2`. The layouts' version
+  marks `__zl_abi_N` (slots of the same list, one appended whenever an exported layout grows; crt0-zl.S refers to
+  the newest) and zdb's `LIBRARY.map` (nm -n's format, beside the library) follow the same rule.
   The display protocol grows (displayd-zenith; docs/d72-zenith-kit.md 5): the window kind `WK_OVERLAY` 5 (no frame or
   shadow, in front of the bars, not the manager's: no `EV_WM_NEW` or `EV_WM_CLICK`, shown where asked with x on the
   8-pixel step, focused when it opens, one a client: -EBUSY; an older server -EINVAL); `DPY_CLIP`'s `CLIP_SET` up to

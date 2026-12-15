@@ -81,6 +81,9 @@ struct seg *seg_enter(const struct exec_src *x, u32 code, u32 size, u32 sum, con
         *made = 1;
         return s;
     }
+    static u8 said;                     /* D72: once a boot - every program of this file runs a private copy now */
+    if (!said++)
+        kprintf("exec: %s: NSEG full: a private copy\n", path);
     return 0;
 }
 

@@ -7,10 +7,11 @@
 #include "libz.h"
 typedef unsigned short u16;
 
-static int pid = -1, started, zex2;
-static u32 tsize, base, code, csize;
-static struct sym { u32 off; char *name; } *syms;
-static int nsyms;
+static int pid = -1, started, zex2, zexl;
+static u32 tsize, base, code, csize, ltsize;
+static struct sym { u32 off; char *name; } *syms, *lsyms;  /* the program's; (D72) a ZEXL program's library's */
+static int nsyms, nlsyms;
+static char libpath[25];
 static volatile int intr;
 static int quiet;                       /* report: a step's line left out (the step over a breakpoint in c) */
 static u32 lastwhy;
@@ -25,13 +26,23 @@ static void die(const char *m) { oflush(); dprintf(2, "zdb: %s\n", m); _zexit(1)
 /* ---- the program file and its symbols ---- */
 static void header(const char *path)
 {
-    u32 h[10];
+    u32 h[14];
     int fd = sys_open(path, O_RDONLY);
     if (fd < 0 || sys_read(fd, h, sizeof h) < 12)
         die("cannot read the program's header");
     sys_close(fd);
     if (h[1] == 0x5a455832) { zex2 = 1; tsize = h[2]; }
-    else if (h[1] != 0x5a455845) die("not a Zenix program");
+    else if (h[1] == 0x5a45584c) {      /* D72: ZEXL, its library's path at +32, the library's shared part's size */
+        zexl = 1;
+        memcpy(libpath, (const char *)h + 32, 24);
+        libpath[24] = 0;
+        u32 l[4];
+        if ((fd = sys_open(libpath, O_RDONLY)) >= 0) {
+            if (sys_read(fd, l, sizeof l) == sizeof l && l[1] == 0x5a4c4231)
+                ltsize = l[2];
+            sys_close(fd);
+        }
+    } else if (h[1] != 0x5a455845) die("not a Zenix program");
 }
 
 static int symcmp(const void *a, const void *b)
@@ -40,8 +51,10 @@ static int symcmp(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
-static void loadmap(const char *map)
+static void loadmap(const char *map, struct sym **tab, int *ntab)
 {
+    struct sym *syms = *tab;
+    int nsyms = *ntab;
     int fd = sys_open(map, O_RDONLY), cap = 0;
     if (fd < 0)
         return;
@@ -68,32 +81,37 @@ static void loadmap(const char *map)
     free(r);
     sys_close(fd);
     qsort(syms, (u32)nsyms, sizeof *syms, symcmp);
+    *tab = syms;
+    *ntab = nsyms;
 }
 
 static u32 place(u32 off) { return !zex2 ? base + off : off < tsize ? code + off : base + off - tsize; }
 
-static u32 unplace(u32 a, int *ok)      /* an address back to an offset in the program's file layout */
+static int zexl_lib(u32 a) { return zexl && csize && a - code < csize; }   /* in a ZEXL program's library */
+static u32 unplace(u32 a, int *ok)      /* an address back to an offset in the program's (or its library's) layout */
 {
     *ok = 1;
-    if (zex2 && a - code < csize) return a - code;
+    if ((zex2 || zexl) && a - code < csize) return a - code;
     if (a - base < 0x1000000) return zex2 ? a - base + tsize : a - base;
     *ok = 0;
     return 0;
 }
 
-/* "name+0xOFF", or "" */
+/* "name+0xOFF", or "" (D72: an address in a ZEXL program's library named from the library's map) */
 static const char *symof(u32 a)
 {
     static char b[80];
     int ok, best = -1;
     u32 off = unplace(a, &ok);
+    const struct sym *tab = zexl_lib(a) ? lsyms : syms;
+    int ntab = zexl_lib(a) ? nlsyms : nsyms;
     b[0] = 0;
     if (!ok)
         return b;
-    for (int i = 0; i < nsyms && syms[i].off <= off; i++)
+    for (int i = 0; i < ntab && tab[i].off <= off; i++)
         best = i;
-    if (best >= 0 && off - syms[best].off < 0x10000)
-        snprintf(b, sizeof b, off == syms[best].off ? "%s" : "%s+0x%x", syms[best].name, off - syms[best].off);
+    if (best >= 0 && off - tab[best].off < 0x10000)
+        snprintf(b, sizeof b, off == tab[best].off ? "%s" : "%s+0x%x", tab[best].name, off - tab[best].off);
     return b;
 }
 
@@ -169,6 +187,11 @@ static int loc(const char *s, u32 *a)
     for (int i = 0; i < nsyms; i++)
         if (strlen(syms[i].name) == n && !strncmp(syms[i].name, s, n)) {
             *a = place(syms[i].off) + add;
+            return 1;
+        }
+    for (int i = 0; i < nlsyms && code; i++)  /* (D72: a ZEXL program's library: its shared code where it is now) */
+        if (strlen(lsyms[i].name) == n && !strncmp(lsyms[i].name, s, n)) {
+            *a = code + lsyms[i].off + add;
             return 1;
         }
     return 0;
@@ -316,7 +339,7 @@ static void backtrace(void)
             if (!ok) break;
             int in;
             unplace(v, &in);
-            if (!in || (v & 1) || (zex2 ? v - code >= csize : v - base >= tsize + 0x1000000)) continue;
+            if (!in || (v & 1) || (zex2 ? v - code >= csize : v - base >= tsize + 0x1000000 && !zexl_lib(v))) continue;
             u16 w2 = peekw(v - 2), w4 = peekw(v - 4), w6 = peekw(v - 6);
             if (callen(w2) == 2 || callen(w4) == 4 || callen(w6) == 6) {
                 const char *s = symof(v);
@@ -461,7 +484,7 @@ static int crash(const char *log, const char *prog)
         }
     }
     if (!have) { oprintf("zdb: no crash of %s in the log\n", nm); oflush(); return 1; }
-    csize = zex2 ? tsize : 0;
+    csize = zex2 ? tsize : zexl ? ltsize : 0;
     oprintf("crash: pid %d, vector %u (%s), address 0x%x\n", cpid, vec, vecname(vec), fa);
     where("at", pc);
     if (have < 2) { oprintf("(no register lines: an older kernel, or a process the log may not show)\n"); oflush(); return 0; }
@@ -515,13 +538,18 @@ int main(int argc, char **argv)
     char path[ZPATH_MAX];
     if (!path_find(argv[i], path, sizeof path)) { dprintf(2, "zdb: %s: not found\n", argv[i]); return 1; }
     header(path);
-    if (map) loadmap(map);
+    if (map) loadmap(map, &syms, &nsyms);
     else {
         char *m = xmalloc(strlen(path) + 5);
         strcpy(m, path);
         strcat(m, ".map");
-        loadmap(m);
+        loadmap(m, &syms, &nsyms);
         free(m);
+    }
+    if (zexl) {                         /* D72: the library's symbols from LIBRARY.map beside it */
+        char m[32];
+        snprintf(m, sizeof m, "%s.map", libpath);
+        loadmap(m, &lsyms, &nlsyms);
     }
     if (log) return crash(log, path);
     signal(SIGINT, onint);

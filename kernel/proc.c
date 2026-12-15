@@ -450,6 +450,7 @@ static const char *zex2_bad(const struct zex2 *h, u32 fsize)
 }
 
 /* ---- ZEXL and ZLB1: a program taking its library from a shared one (D72, docs/d72-zenith-kit.md 2.4) ---- */
+#define ZL_OLD (-4098)                  /* not an errno: lib_bind said "too old" (-ENOEXEC to the caller) */
 struct libld { struct exec_src x; struct zlb1 h; char path[24]; };     /* (kmalloc'd: not on proc_load's stack) */
 static const char *zexl_bad(const struct zexl *h, u32 fsize)
 {
@@ -461,7 +462,7 @@ static const char *zexl_bad(const struct zexl *h, u32 fsize)
     u32 at = h->reloc_off + h->nreloc * 4;              /* inside the file (zexe_bad): no wrap */
     if (h->nimp > (fsize - at) / 8 || h->nimp > h->image_size / 4)   /* (each a distinct long word: the kernel heap's
                                                                    * table is never more than the image) */
-        return "imports outside the file";
+        return "bad imports";
     if (h->lib[0] != '/' || h->lib[23])
         return "no library path";     /* (any path: the library runs in the program's own process, as its code) */
     return 0;
@@ -474,13 +475,13 @@ static __attribute__((noinline)) int lib_open(const struct zexl *ph, const struc
     long r = fs_exec_open(L->path, parent, &L->x);
     const char *bad = "cannot be opened";
     if (r >= 0) {
-        bad = "not a library (no ZLB1 header)";
+        bad = "not a library";
         r = -ENOEXEC;
         if (L->x.st.size >= sizeof L->h && !fs_exec_read(&L->x, 0, &L->h, sizeof L->h) && L->h.magic == ZLB1_MAGIC)
             bad = zex2_bad((const struct zex2 *)&L->h, L->x.st.size);
         if (!bad && ((L->h.exp_off & 3) || L->h.exp_off < sizeof L->h || L->h.exp_off > L->h.text_size ||
                      L->h.nexp > (L->h.text_size - L->h.exp_off) / 4))
-            bad = "export table outside its code";
+            bad = "bad export table";
         if (!bad)
             return 0;
         fs_exec_close(&L->x);
@@ -505,8 +506,9 @@ static int lib_bind(const struct exec_src *x, u8 *base, const struct zexl *h, co
     for (u32 i = 0; i < n; i++) {       /* (a refused one fails the spawn: the block, written only inside, is freed) */
         u32 at = t[2 * i], s = t[2 * i + 1] >> 16;
         if (s >= lh->nexp) {
-            kprintf("exec: %s refused: library %s too old (it has %u exports, the program needs %u)\n", path,
+            kprintf("exec: %s refused: library %s too old (%u exports, needs %u)\n", path,
                     h->lib, lh->nexp, s + 1);
+            r = ZL_OLD;                 /* (said: not the loader's general line too) */
             goto out;
         }
         u32 e = ex[s];                  /* (where it points is the program's own business: written only into its image) */
@@ -613,7 +615,7 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
         int r = suid >= 0 ? -EPERM : (L = kmalloc(sizeof *L)) ? lib_open(&hu->l, parent, L, path) : -ENOMEM;
         if (r) {
             if (suid >= 0)
-                kprintf("exec: %s refused: a set-user-id program may not take a library\n", path);
+                kprintf("exec: %s refused: set-user-id with a library\n", path);
             kfree(L);
             return r;
         }
@@ -661,6 +663,8 @@ static int proc_load(const union zhdr *hu, u32 fsize, fillfn fill, const void *f
     if (fr) {
         if (fr == -ENOEXEC)
             kprintf("exec: %s refused: a relocation points outside the program\n", path);
+        if (fr == ZL_OLD)
+            fr = -ENOEXEC;
         mem_free_owner((u32)pid);
         seg_put(seg);
         return fr;

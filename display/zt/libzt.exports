@@ -219,3 +219,5 @@ zt_info
 zt_info_timeout
 zt_canvas
 zt_secret
+# the interface's version marks (D72 2.5: one appended whenever an exported layout grows; crt0-zl.S names the newest)
+__zl_abi_1

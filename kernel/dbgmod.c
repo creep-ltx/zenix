@@ -190,7 +190,8 @@ static int in_image(const struct proc *p, u32 a)
         return 0;
     if (p->csize && a >= p->code && a + 2 <= p->code + p->csize)
         return 1;
-    /* a ZEXE block (a5 0) or a ZEXL program's own image (D72: a5 its library's data, above the image) */
+    /* a ZEXE block (a5 0) or a ZEXL program's own image (D72: a5 its library's data, above the image; a struct proc
+     * flag would cost every slot 2 bytes: there is no gap) - not a ZEX2 program's data (a5 = base) */
     return p->a5 != p->base && a >= p->base && a + 2 <= p->ustk;
 }
 

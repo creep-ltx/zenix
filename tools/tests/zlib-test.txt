@@ -24,5 +24,7 @@ send dmesg | grep -a 'exec: /tests/zltest' ; echo ==log\r
 wait (?m)^==log 20
 send /tests/zltest cpu; echo cpu=$?\r
 wait (?m)^cpu= 20
+send printf 'b main\nc\nb snprintf\nc\nbt\nk\n' | zdb /tests/zltest run > /tmp/z.out 2>&1; echo ==z""out; cat /tmp/z.out; echo ==z""end\r
+wait (?m)^==zend 120
 send /tests/zltest run; echo still=$?; echo ==end\r
 wait (?m)^==end 20

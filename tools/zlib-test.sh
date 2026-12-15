@@ -11,7 +11,8 @@
 #   - refused, each with its reason in the kernel's log and nothing run: a program needing more exports than the
 #     library has ("too old"), a library path that is not absolute, a missing library, a library that is a ZEX2
 #     program, more imports than the file holds, an import at an odd place, a set-user-id program;
-#   - the kernel's CPU count (struct uproc's cpu): a busy second counts to the program, a second asleep to idle.
+#   - the kernel's CPU count (struct uproc's cpu): a busy second counts to the program, a second asleep to idle;
+#   - zdb: a breakpoint in the program's own code and one in the library's, each named from its map.
 # Run on the A1200 (68020, no MMU) and, with ZLIB_MMU=1 (default too), on a 68030 with memory protection on.
 #   tools/zlib-test.sh
 cd "$(dirname "$0")/.." || exit 1
@@ -30,6 +31,10 @@ S() { set -- $(fv "$1" "$2"); echo "${1:--1}"; }
 V() { set -- $(fv "$1" "$2"); echo "${2:--1}"; }
 cmp_() { if [ "$2" -ge 0 ] && [ "$4" -ge 0 ] && [ "$2" "$3" "$4" ]; then ok "$1 ($2 $3 $4)"; else bad "$1 ($2 $3 $4)"; fi; }
 
+# zdb's symbols (D72): the program's and the library's maps, as nm -n gives them
+P=${TOOLPREFIX:-$(command -v m68k-elf-gcc >/dev/null && echo m68k-elf- || echo "$HOME/opt/m68k-elf/bin/m68k-elf-")}
+"${P}nm" -n "$BD/zltest.uelf" > "$OUT/zltest.map" && "${P}nm" -n "$BD/libzt.puelf" > "$OUT/libzt.1.map" ||
+    { echo "FAIL the maps"; exit 1; }
 # the corrupt variants, made from the good one (tools/mkzexe.py's ZEXL layout: docs/d72-zenith-kit.md 2.3)
 python3 - "$BD/zltest.zx" "$OUT" <<'PY'
 import struct, sys
@@ -51,6 +56,7 @@ PY
     echo "mkdir /tests"
     echo "rm /lib/libzt.1"; echo "write $BD/libzt.1 /lib/libzt.1"; echo "sif /lib/libzt.1 mode 0100755"
     echo "rm /tests/zltest"; echo "write $BD/zltest.zx /tests/zltest"; echo "sif /tests/zltest mode 0100755"
+    echo "write $OUT/zltest.map /tests/zltest.map"; echo "write $OUT/libzt.1.map /lib/libzt.1.map"
     for f in old badpath nolib notlib manyimp badplace suid; do
         echo "rm /tests/zltest-$f"; echo "write $OUT/zltest-$f /tests/zltest-$f"
         if [ $f = suid ]; then echo "sif /tests/zltest-$f mode 0104755"; else echo "sif /tests/zltest-$f mode 0100755"; fi
@@ -76,16 +82,19 @@ check() {   # check LOG CPU
     rx $L "$2: the library in use cannot be overwritten (cp)" "^cp=1"
     rx $L "$2: ... nor appended to" "^app=1"
     rx $L "$2: a library renamed over it is used by the next start" "^==renamed"
-    for f in old:"library /lib/libzt.1 too old \(it has [0-9]+ exports, the program needs 4096\)" \
+    for f in old:"library /lib/libzt.1 too old \([0-9]+ exports, needs 4096\)" \
              badpath:"no library path" nolib:"library /lib/nolib.1: cannot be opened" \
-             notlib:"library /bin/sh: not a library \(no ZLB1 header\)" manyimp:"imports outside the file" \
+             notlib:"library /bin/sh: not a library" manyimp:"bad imports" \
              badplace:"a relocation points outside the program" \
-             suid:"a set-user-id program may not take a library"; do
+             suid:"set-user-id with a library"; do
         n=${f%%:*} why=${f#*:}
         rx $L "$2: refused: zltest-$n ($why)" "exec: /tests/zltest-$n refused: $why"
         rx $L "$2: ... and nothing ran" "^$n=12[67]"
     done
     rx $L "$2: the good one still runs after them" "^still=0"
+    rx $L "$2: zdb: a breakpoint in the program's own code (main, from zltest.map)" "^breakpoint at 0x[0-9a-f]+ \(main\)$"
+    rx $L "$2: ... and one in the library's code, named from /lib/libzt.1.map (started under zdb: a private copy)" \
+        "^breakpoint at 0x[0-9a-f]+ \(snprintf\)$"
     c=$(grep -aoE 'zltest: cpu [0-9]+ idle while busy [0-9]+' "$OUT/$1.log" | head -1)
     me=$(echo "$c" | awk '{print $3}') ib=$(echo "$c" | awk '{print $NF}')
     ia=$(grep -aoE 'zltest: idle while asleep [0-9]+' "$OUT/$1.log" | head -1 | awk '{print $NF}')
@@ -100,6 +109,7 @@ if [ "${ZLIB_MMU:-1}" = 1 ]; then
     rm -f $BD/zenix.hdf; make -s BUILD=$BD $BD/zenix.hdf >/dev/null 2>&1   # (the first run changed the library)
     { echo "rm /lib/libzt.1"; echo "write $BD/libzt.1 /lib/libzt.1"; echo "sif /lib/libzt.1 mode 0100755"
       echo "mkdir /tests"; echo "rm /tests/zltest"; echo "write $BD/zltest.zx /tests/zltest"; echo "sif /tests/zltest mode 0100755"
+      echo "write $OUT/zltest.map /tests/zltest.map"; echo "write $OUT/libzt.1.map /lib/libzt.1.map"
       for f in old badpath nolib notlib manyimp badplace suid; do
           echo "rm /tests/zltest-$f"; echo "write $OUT/zltest-$f /tests/zltest-$f"
           if [ $f = suid ]; then echo "sif /tests/zltest-$f mode 0104755"; else echo "sif /tests/zltest-$f mode 0100755"; fi

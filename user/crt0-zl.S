@@ -2,7 +2,9 @@
 /* Entry of a program that takes its library from a shared one (ZEXL, DESIGN D72, docs/d72-zenith-kit.md 2.3): the
  * ZEXL header (filled in by tools/mkzexe.py) with the library's path, then the start: the kernel has bound the
  * program's imports and set a5 to the library's data part; the stack holds argc and argv. The library's _zlstart(main,
- * argc, argv) sets _zargv, calls main and _zexit. Built with -DZL_PATH="..." (the library's file, under /lib/). */
+ * argc, argv) sets _zargv, calls main and _zexit. Built with -DZL_PATH="..." (the library's file, under /lib/) and
+ * -include of tools/mklib.py's NAME-abi.h: the word after the code names the library's newest interface version mark
+ * (an import like any other: an older library without it refuses the program, "library too old"; D72 2.5). */
     .section .text.start
     .globl  _start
 _start:
@@ -15,3 +17,4 @@ _entry:
     move.l  #main,-(%sp)
     jsr     _zlstart                    /* never returns */
 2:  bra.s   2b
+    .long   ZL_ABI                      /* (never read: its import is the check) */

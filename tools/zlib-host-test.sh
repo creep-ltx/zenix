@@ -7,7 +7,9 @@
 #     of the symbol the list names);
 #   - every Zenith program: its imports, each bound word equal to the symbol's address in the library + the addend,
 #     gcc's tail calls rewritten to jmp/jsr abs.l, no relocation left that names an import;
-#   - refused, each with its reason: a PC-relative data reference to an import, a program whose code names a5, a
+#   - refused, each with its reason: a PC-relative data reference to an import (in code, and a PC-relative word in
+#     data that is no branch), a program whose code names a5 (also inside a movem's range, under a "__" name that is
+#     not libgcc's), a
 #     program with constructors, a symbol the list lacks (a link error);
 #   - the export list only grew since main (no line changed, removed or moved).
 #   tools/zlib-host-test.sh            (BUILD=dir: the build to read; default build)
@@ -60,6 +62,24 @@ main: lea zt_th(%pc),%a0
     move.l %a0,%d0
     rts
 EOF
+cat >"$OUT/range.S" <<'EOF'
+    .text
+    .globl main, __mine
+main: jsr __mine
+    rts
+__mine: movem.l %d2/%a2-%a6,-(%sp)
+    movem.l (%sp)+,%d2/%a2-%a6
+    rts
+EOF
+cat >"$OUT/pcdata.S" <<'EOF'
+    .text
+    .globl main
+main: lea pcd,%a0
+    move.l %a0,%d0
+    rts
+    .data
+pcd: .long zt_th - .
+EOF
 cat >"$OUT/usea5.c" <<'EOF'
 int main(void) { register int x asm("a5"); asm volatile("move.l %%d0,%0" : "=r"(x)); return x; }
 EOF
@@ -76,6 +96,11 @@ int main(void) { return zt_no_such_function(); }
 EOF
 "$CC" -m68020-60 -c "$OUT/pcrel.S" -o "$OUT/pcrel.o" && link pcrel "$OUT/pcrel.o" &&
     refused pcrel "a PC-relative reference to an import" "only a 32-bit address may name"
+"$CC" -m68020-60 -c "$OUT/range.S" -o "$OUT/range.o" && link range "$OUT/range.o" &&
+    refused range "a5 inside a movem's register range, in a function whose name starts with __ (not libgcc's)" \
+        "__mine uses a5"
+"$CC" -m68020-60 -c "$OUT/pcdata.S" -o "$OUT/pcdata.o" && link pcdata "$OUT/pcdata.o" &&
+    refused pcdata "a PC-relative word naming an import outside code (not a branch to rewrite)" "only a 32-bit address may name"
 "$CC" "${F[@]}" -c "$OUT/usea5.c" -o "$OUT/usea5.o" && link usea5 "$OUT/usea5.o" &&
     refused usea5 "a program whose code names a5" "uses a5"
 "$CC" "${F[@]}" -ffixed-a5 -c "$OUT/ctor.c" -o "$OUT/ctor.o" && link ctor "$OUT/ctor.o" &&

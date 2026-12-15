@@ -700,7 +700,7 @@ $(BUILD)/zl/tinfl.po: user/miniz/miniz_tinfl.c tools/purecc.sh | $(BUILD)/zl
 	tools/purecc.sh $(CC) $(UCFLAGS) $(MINIZ_CFLAGS) -c $< -o $@
 $(BUILD)/zl/libdisplay.po: display/lib/libdisplay.c display/display.h display/proto.h user/libz.h user/usys.h tools/purecc.sh | $(BUILD)/zl
 	tools/purecc.sh $(CC) $(UCFLAGS) -Iuser -Os -c $< -o $@
-$(BUILD)/zl/libzt-hdr.S $(BUILD)/zl/libzt.ext.ld $(ZLIMP) $(BUILD)/zl/libzt.list: display/zt/libzt.exports tools/mklib.py | $(BUILD)/zl
+$(BUILD)/zl/libzt-hdr.S $(BUILD)/zl/libzt.ext.ld $(ZLIMP) $(BUILD)/zl/libzt.list $(BUILD)/zl/libzt-abi.h: display/zt/libzt.exports tools/mklib.py | $(BUILD)/zl
 	python3 tools/mklib.py $< $(BUILD)/zl libzt 1
 $(BUILD)/zl/libzt-hdr.o: $(BUILD)/zl/libzt-hdr.S
 	$(CC) $(ASFLAGS) $< -o $@
@@ -709,8 +709,8 @@ $(BUILD)/libzt.puelf: $(BUILD)/zl/libzt-hdr.o $(BUILD)/zl/libzt.ext.ld $(ZLPO) $
 $(BUILD)/libzt.1: $(BUILD)/libzt.puelf $(BUILD)/zl/libzt.list tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --exports $(BUILD)/zl/libzt.list $< $@
-$(BUILD)/crt0-zl.o: user/crt0-zl.S | $(BUILD)
-	$(CC) $(ASFLAGS) -DZL_PATH='"/lib/libzt.1"' $< -o $@
+$(BUILD)/crt0-zl.o: user/crt0-zl.S $(BUILD)/zl/libzt-abi.h | $(BUILD)
+	$(CC) $(ASFLAGS) -DZL_PATH='"/lib/libzt.1"' -include $(BUILD)/zl/libzt-abi.h $< -o $@
 # every object of a library program leaves a5 to the library (mkzexe refuses a program whose code names it)
 ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
     $(patsubst %,$(BUILD)/ze-%.no,buf edit syn) $(BUILD)/zv-zview.no $(BUILD)/zs-settings.no $(BUILD)/zterm.no \
@@ -1696,6 +1696,8 @@ $(BUILD)/zc-%.uo: user/zine/%.c $(ZINEH) | $(BUILD)
 $(BUILD)/zine.uo: user/zine.c $(ZINEH) user/pw.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 ZINECMD := $(BUILD)/zine.uo $(BUILD)/pw.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-lvo.uo $(BUILD)/zc-lvo40.uo
+# (D72 2.4: zine runs foreign code in its own process, so it stays ZEXE: never linked against libzt.1 as ZEXL, whose
+# a5 an AmigaOS program would reach; the guest below likewise)
 $(BUILD)/zine.uelf: $(ZINECMD) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(ZINECMD) $(BUILD)/libz.uo $(LIBGCC) -o $@
 ZBLOBOBJS := $(BUILD)/zb-blobs.o $(BUILD)/zb-blob.o $(BUILD)/zb-binput.o $(BUILD)/zb-bgad.o $(BUILD)/zb-blibs.o $(BUILD)/zb-blibload.o $(BUILD)/zb-bres.o $(BUILD)/zb-bkeys.o $(BUILD)/zb-bmore.o $(BUILD)/zb-bmath.o $(BUILD)/zb-bnext.o $(BUILD)/zb-bfont.o $(BUILD)/zb-amifont.o $(BUILD)/zb-bfpu.o $(BUILD)/zb-btask.o $(BUILD)/zb-bcore.o $(BUILD)/zb-bmem.o $(BUILD)/zb-bdraw.o $(BUILD)/zb-butil.o $(BUILD)/zb-bargs.o $(BUILD)/zc-zpath.uo $(BUILD)/zc-hunk.uo $(BUILD)/zc-zvol.uo $(BUILD)/zc-zplan.uo
