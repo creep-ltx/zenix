@@ -198,6 +198,11 @@ static struct zrun job;
 static char job_what[64];
 static int job_kind;                    /* 1 check, 2 update all, 3 install, 4 remove, 5 restart */
 static int job_steps, job_total, need_reboot;
+/* zpkg's last lines read into plain words (DESIGN D76, docs/d76-updates.md 2.4): what was installed, what waits, the
+ * system update that wants a restart; zpkg's own lines only on request (Ctrl+L) */
+static int n_inst, uptodate;
+static char sysname[40];                /* "Zenix 0.2, 2026121504": the system update waiting for a restart */
+static const char *phase;               /* what zpkg does now, in a word or three */
 #define NLOG 64
 static char logl[NLOG][96];
 static int nlog;
@@ -210,13 +215,24 @@ static void on_line(struct zrun *r, const char *l)
     if (nlog == NLOG) { memmove(logl[0], logl[1], sizeof logl[0] * (NLOG - 1)); nlog--; }
     snprintf(logl[nlog++], sizeof logl[0], "%s", l);
     zx_say_verbose("zpkg: %s", l);
-    if (strstr(l, "to finish: reboot")) need_reboot = 1;
-    if (strstr(l, "installed") || strstr(l, "removed") || strstr(l, "fetched")) job_steps++;
-    if (bar.kind == ZXI_INFO || bar.kind == ZXI_NONE) {
-        bar.kind = ZXI_INFO;
-        bar.until = 0;
-        snprintf(bar.msg, sizeof bar.msg, "%s: %s", job_what, !strncmp(l, "zpkg: ", 6) ? l + 6 : l);
+    const char *z = !strncmp(l, "zpkg: ", 6) ? l + 6 : l, *s;
+    int n;
+    if ((s = strstr(z, "restart to finish the system update (")) != 0) {
+        s += 37;
+        snprintf(sysname, sizeof sysname, "%.*s", (int)(strchr(s, ')') ? strchr(s, ')') - s : (long)strlen(s)), s);
+        need_reboot = 1;
+    } else if (strstr(z, "to finish: reboot")) {         /* (an older zpkg's words) */
+        snprintf(sysname, sizeof sysname, "Zenix");
+        need_reboot = 1;
     }
+    char *e;
+    n = *z >= '0' && *z <= '9' ? (int)strtoul(z, &e, 10) : -1;
+    if (n >= 0 && !strncmp(e, " package", 8) && strstr(z, " installed") && !strstr(z, " of ")) n_inst = n;
+    if (strstr(z, "everything is up to date")) uptodate = 1;
+    if (strstr(z, "installed") || strstr(z, "removed") || strstr(z, "fetched")) job_steps++;
+    if (!strncmp(z, "writing Zenix", 13)) phase = "Putting the system update in place";
+    else if (strstr(l, "zup: ") == l || strstr(z, "installing")) phase = "Installing";
+    else if (strstr(z, "fetch") || strstr(z, "download")) phase = "Fetching";
     zx_dirty |= D_BAR | D_DET;
 }
 static void layout(void);
@@ -228,6 +244,9 @@ static void start(int kind, char *const *argv, const char *what)
     job_steps = 0;
     job_total = kind == 2 ? nupd : 1;
     need_reboot = 0;
+    n_inst = uptodate = 0;
+    sysname[0] = 0;
+    phase = "Starting";
     nlog = 0;
     job.on_line = on_line;
     int r = zrun_start(&job, zrun_root(argv));
@@ -235,7 +254,7 @@ static void start(int kind, char *const *argv, const char *what)
     bar.until = 0;
     if (r < 0) zx_bar_set(&bar, ZXI_ERR, "%s: zpkg did not start: %s", what, zstrerror(r) ? zstrerror(r) : "?");
     zx_say_verbose("job %s%s", what, sys_getuid() ? " (through sudo)" : "");
-    show_log = 1;
+    show_log = 0;                       /* (zpkg's lines on request: Ctrl+L) */
     layout();
     zx_dirty = ZX_ALL;
 }
@@ -243,8 +262,6 @@ static void job_done(void)
 {
     int st = job.status;
     zx_say_verbose("job %s ended: status %d", job_what, st);
-    const char *last = nlog ? logl[nlog - 1] : "";
-    if (!strncmp(last, "zpkg: ", 6)) last += 6;
     if (st == 0) {
         if (job_kind == 5) return;
         read_lists();
@@ -252,13 +269,22 @@ static void job_done(void)
         free(det_text); det_text = 0; det_name[0] = 0;
         details();
         if (need_reboot) {
-            zx_bar_set(&bar, ZXI_ASK, "Restart to finish the update");
+            if (n_inst) zx_bar_set(&bar, ZXI_ASK, "Installed %d update%s. Restart to finish the system update (%s)", n_inst,
+                                   n_inst == 1 ? "" : "s", sysname);
+            else zx_bar_set(&bar, ZXI_ASK, "Restart to finish the system update (%s)", sysname);
             bar.btn[0] = "Later"; bar.btn[1] = "Restart now"; bar.nbtn = 2;
-        } else
-            zx_bar_set(&bar, ZXI_OK, job_kind == 2 && strstr(last, "up to date") ? "Everything is up to date" :
-                       "%s: done%s%s", job_what, *last ? ": " : "", last);
-    } else
-        zx_bar_set(&bar, ZXI_ERR, "%s: %s", job_what, *last ? last : "zpkg failed");
+        } else if (n_inst)
+            zx_bar_set(&bar, ZXI_OK, "Installed %d update%s", n_inst, n_inst == 1 ? "" : "s");
+        else if (job_kind == 2 && uptodate)
+            zx_bar_set(&bar, ZXI_OK, "Up to date");
+        else if (job_kind == 1)
+            zx_bar_set(&bar, ZXI_OK, nupd ? "%d update%s available" : "Up to date", nupd, nupd == 1 ? "" : "s");
+        else
+            zx_bar_set(&bar, ZXI_OK, "%s: done", job_what);
+    } else if (n_inst)
+        zx_bar_set(&bar, ZXI_ERR, "Installed %d update%s; the rest did not finish (Ctrl+L shows why)", n_inst, n_inst == 1 ? "" : "s");
+    else
+        zx_bar_set(&bar, ZXI_ERR, "%s did not finish (Ctrl+L shows why)", job_kind == 2 ? "The update" : job_what);
     layout();
     zx_dirty = ZX_ALL;
 }
@@ -373,12 +399,18 @@ static void draw_det(void)
     zt_fill(zx_win, detx, cy0, zx_W - detx, zx_H - cy0, bg);
     zt_fill(zx_win, detx, cy0, 1, zx_H - cy0, C(ZC_BORDER));
     act_bw = 0;
-    if (show_log && nlog) {             /* zpkg's output, the last lines */
+    int running = job.pid && !job.done;
+    if ((show_log && nlog) || running) {    /* a job: its progress in plain words; zpkg's own lines on request */
         zt_text(zx_win, ZF_BOLD, x, y, C(ZC_TEXT), (int)bg, job_what, (int)strlen(job_what));
         y += zx_fh(ZF_BOLD) + 2 * U;
-        if (job.pid && !job.done) {
+        if (running) {
             zx_progress(x, y, w, job_steps, job_total > job_steps ? job_total : job_steps + 1);
             y += 4 * U;
+            if (!show_log) {
+                wrap(ZF_UI, x, &y, w, ymax, C(ZC_DIM), bg, phase ? phase : "");
+                wrap(ZF_SMALL, x, &y, w, ymax, C(ZC_DIM), bg, "Ctrl+L shows zpkg's own lines.");
+                return;
+            }
         }
         int lh = zx_fh(ZF_SMALL) + 1, rows = (ymax - y) / lh, from = nlog > rows ? nlog - rows : 0;
         for (int i = from; i < nlog && y + lh <= ymax; i++)     /* (wrapped: a long reason is read whole) */

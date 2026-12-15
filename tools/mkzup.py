@@ -652,6 +652,18 @@ def kernel_version(img):
     return None, None
 
 
+def kernel_abi(img):
+    """the system interface level in a kernel's version record ("ZABI" after "ZSRV", DESIGN D76), 0 if it has none"""
+    i = img.find(b"ZVER")
+    while i >= 0:
+        if i + 40 <= len(img) and img[i + 24:i + 28] == b"ZSRV" and img[i + 32:i + 36] == b"ZABI":
+            return struct.unpack(">I", img[i + 36:i + 40])[0]
+        if i + 24 <= len(img):
+            return 0
+        i = img.find(b"ZVER", i + 1)
+    return 0
+
+
 def make_bundle(out, kernel, pkgdir, names, vnum=None, vstr=None, date=None, channel="test", minv=None, nocheck=False,
                 base_only=False):
     """kernel None: a package bundle (D22 3.1), exactly one package"""

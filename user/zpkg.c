@@ -44,10 +44,12 @@ static int netwait;                     /* --staged waiting for the network: a s
  * name */
 static char c_err[ZC_MAX], c_warn[ZC_MAX], c_ok[ZC_MAX], c_nm[ZC_MAX];
 static const char *nm_off = "";
+static int mute;                        /* D76: the boot partition looked at in passing: its failures unsaid */
 static void say(const char *fmt, ...)
 {
     va_list ap;
     char b[240];
+    if (mute) return;
     const char *c = *fmt == '!' ? c_err : *fmt == '~' ? c_warn : *fmt == '+' ? c_ok : "";
     if (*fmt == '!' || *fmt == '~' || *fmt == '+') fmt++;
     va_start(ap, fmt);
@@ -212,12 +214,13 @@ static struct zf_pkg *inst_find(const char *name)
     return 0;
 }
 static u32 effbase, kvnum, updflags;
+static char kvstr[17];                  /* the running kernel's version string */
 static void set_effbase(void)
 {
     struct uupdate u;
     struct zf_pkg *b = inst_find("base");
     memset(&u, 0, sizeof u);
-    if (sys_update(UPD_INFO, (u32)&u, sizeof u) == 0) { kvnum = u.kvnum; updflags = u.flags; }
+    if (sys_update(UPD_INFO, (u32)&u, sizeof u) == 0) { kvnum = u.kvnum; updflags = u.flags; memcpy(kvstr, u.kver, 16); }
     effbase = b ? b->vnum : 0;
     if (kvnum && kvnum < effbase) effbase = kvnum;  /* 8.4.2: the smaller of the base and the running kernel */
 }
@@ -792,7 +795,7 @@ static int stage_write(struct zp_plan *pl, char **names, int n, int uu)
     for (int i = 0; i < n && len < cap; i++) len += (u32)snprintf(t + len, cap - len, "want %s\n", names[i]);
     for (int i = 0; i < pl->n && len < cap; i++) {
         struct zp_step *s = &pl->step[i];
-        if (s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE || s->kind == ZP_STEP_WAIT)
+        if (s->kind == ZP_STEP_WAIT)                    /* (D76: the others were installed live just now) */
             len += (u32)snprintf(t + len, cap - len, "file %s %s\n", s->pkg->name, s->pkg->file);
     }
     if (len >= cap) { free(t); return -E2BIG; }         /* (names are at most 24 and files 40 bytes: never) */
@@ -987,8 +990,135 @@ static int boot_sha(const struct zp_bootvol *v, const struct zp_bootfile *bf, u8
     sha256_final(&c, out);
     return 0;
 }
-/* the system bundle FILE (in the cache, with FILE.sig) onto the boot partition: 0, or 1 (said). verified: its .sig
- * was checked just now (-U) */
+/* ---- D76 (docs/d76-updates.md 2.3): what zenixboot left on the boot partition, judged by what runs now. Its state
+ * file (frozen format: "zenixboot-state 1", "version V", "phase P", ..., "end"; zenixboot reads "state", else
+ * "state.new") and the bundle. The running kernel's version with its base installed came up: its trial is confirmed
+ * on the disk (the durable form of login's note in chip RAM, which a power-off loses) and its bundle, like any older
+ * one, taken out; nothing else of zenixboot's is touched ---- */
+#define BPH_INSTALLING 1
+#define BPH_TRIAL 2
+struct bstate { const char *name; char t[520]; u32 len, version; int phase; };
+static int state_get(struct zp_bootvol *v, struct bstate *s)
+{
+    static const char *const nm[2] = { "state", "state.new" };
+    struct zp_bootfile bf;
+    const char *why;
+    for (int i = 0; i < 2; i++) {
+        if (zp_boot_find(v, nm[i], &bf, &why)) continue;
+        u32 n = bf.size;
+        int ok = n >= 18 && n < sizeof s->t && zp_boot_read(v, &bf, 0, (u8 *)s->t, n) == 0;
+        zp_boot_file_free(&bf);
+        if (!ok) continue;
+        s->t[n] = 0;
+        if (memcmp(s->t, "zenixboot-state 1\n", 18) || strlen(s->t) != n || !strstr(s->t, "\nend\n")) continue;
+        char *p = strstr(s->t, "\nversion ");
+        s->name = nm[i]; s->len = n; s->version = p ? (u32)strtoul(p + 9, 0, 10) : 0; s->phase = 0;
+        if ((p = strstr(s->t, "\nphase ")) != 0) {
+            p += 7;
+            s->phase = !strncmp(p, "installing\n", 11) ? BPH_INSTALLING : !strncmp(p, "trial\n", 6) ? BPH_TRIAL : 0;
+        }
+        return 0;
+    }
+    return -ENOENT;
+}
+static int mem_src(void *u, zp_u32 off, unsigned char *buf, zp_u32 n) { memcpy(buf, (const char *)u + off, n); return 0; }
+static void boot_date(zp_u32 date[3])
+{
+    u32 t = sys_clockbits() > 0 && (sys_clockbits() & (CLOCK_RTC | CLOCK_NET)) ? sys_time() : ZENIX_BUILD_DATE;
+    u32 secs = t > 252460800u ? t - 252460800u : 0;
+    date[0] = secs / 86400; date[1] = secs % 86400 / 60; date[2] = secs % 60 * 50;
+}
+struct tidy { u32 waiting; int installed; };    /* a bundle that stays (its version), and zenixboot installed it */
+/* 0 nothing done, 1 done (said), 2 (dry) a write is needed, <0 (said) */
+static int boot_tidy(struct zp_bootvol *v, const char *pname, int dry, struct tidy *td)
+{
+    static struct bstate s;
+    struct zp_bootfile bf;
+    const char *why = "";
+    u8 hv[4];
+    u32 bv = 0;
+    int have = 0, did = 0;
+    struct zf_pkg *b = inst_find("base");
+    td->waiting = 0; td->installed = 0;
+    if (!kvnum) return 0;
+    if (zp_boot_find(v, B_ZUP, &bf, &why) == 0) {
+        have = 1;
+        if (bf.size >= 16 && zp_boot_read(v, &bf, 12, hv, 4) == 0) bv = (u32)hv[0] << 24 | (u32)hv[1] << 16 | (u32)hv[2] << 8 | hv[3];
+        zp_boot_file_free(&bf);
+    }
+    int st = state_get(v, &s) == 0, up = b && b->vnum >= kvnum;
+    int confirm = st && up && s.version == kvnum && (s.phase == BPH_TRIAL || s.phase == BPH_INSTALLING);
+    int retire = have && (bv < kvnum || (bv == kvnum && up));       /* (an unreadable one too: zenixboot refuses it) */
+    if (have && !retire) { td->waiting = bv; td->installed = st && s.version == bv && (s.phase == BPH_TRIAL || s.phase == BPH_INSTALLING); }
+    if (dry) return confirm || retire ? 2 : 0;
+    zp_u32 date[3];
+    boot_date(date);
+    if (confirm) {
+        static char nt[sizeof s.t + 8];
+        char *p = strstr(s.t, "\nphase ") + 7, *e = strchr(p, '\n');
+        u32 a = (u32)(p - s.t), rest = s.len - (u32)(e - s.t);
+        memcpy(nt, s.t, a);
+        memcpy(nt + a, "confirmed", 9);
+        memcpy(nt + a + 9, e, rest);
+        if (zp_boot_replace(v, s.name, a + 9 + rest, mem_src, nt, date, &why)) {
+            say("!%s: Zenix/%s: %s: the system update stays unconfirmed", pname, s.name, why);
+            return -EIO;
+        }
+        say("the system update to Zenix %s (%u) is confirmed: it runs", kvstr, kvnum);
+        did = 1;
+    }
+    if (retire) {
+        int r = zp_boot_delete(v, B_ZUP, &why);
+        if (r == 0 && (r = zp_boot_delete(v, B_SIG, &why)) == ZP_ENOENT) r = 0;
+        if (r) { say("!%s: Zenix/%s: %s", pname, B_ZUP, why); return -EIO; }
+        if (bv < kvnum) say("an older system update (Zenix %u) was still on the boot partition: taken out", bv);
+        else say("the system update to Zenix %u is finished: its bundle is taken off the boot partition", bv);
+        did = 1;
+    }
+    return did;
+}
+/* the boot partition opened for writing (bp from boot_find): 0, or 1 (said) */
+static int boot_open_rw(struct bootpart *bp, struct zp_bootvol *v)
+{
+    const char *why = "";
+    int h = dmsg(DISK_OPEN, (u32)bp->name, DISK_RAW, 0, 0);
+    if (h < 0) { say("!%s: cannot open it for writing (%s)", bp->name, h == -EBUSY ? "something has it mounted" : zstrerror(h)); return 1; }
+    bp->d.h = h;
+    bp->f.write = dk_write;
+    bp->f.u = &bp->d;
+    if (zp_boot_open(&bp->f, "Zenix", v, &why)) {
+        say("!%s, the boot partition: %s: nothing written", bp->name, why);
+        boot_refused = 1;
+        zpkg_new_hint();
+        return 1;
+    }
+    return 0;
+}
+/* without a new system (zpkg -Syu, zpkg --staged): the boot partition tidied when it needs it, quietly when there is
+ * none. The version of a system that waits there for the restart, or 0 */
+static u32 boot_look(void)
+{
+    struct bootpart bp;
+    struct zp_bootvol v;
+    struct tidy td;
+    const char *why = "";
+    if (!kvnum) return 0;
+    mute = 1;
+    int r = boot_find(&bp);
+    mute = 0;
+    if (r) return 0;
+    if (zp_boot_open(&bp.f, "Zenix", &v, &why)) return 0;
+    r = boot_tidy(&v, bp.name, 1, &td);
+    zp_boot_close(&v);
+    if (r == 2 && boot_open_rw(&bp, &v) == 0) {
+        boot_tidy(&v, bp.name, 0, &td);
+        zp_boot_close(&v);
+    }
+    return td.waiting > kvnum ? td.waiting : 0;
+}
+/* the system bundle FILE (in the cache, with FILE.sig) onto the boot partition: 0 (there now, or already), or 1 (said).
+ * verified: its .sig was checked just now (-U). What zenixboot left is tidied first (boot_tidy); a newer system than
+ * one waiting there, not installed yet, replaces it */
 static int verify_file(const char *file, struct zf_bundle *b, char pname[25], int *sys);
 static int system_put(const char *file, int verified)
 {
@@ -1000,6 +1130,7 @@ static int system_put(const char *file, int verified)
     struct bootpart bp;
     struct zp_bootvol v;
     struct zp_bootfile bf;
+    struct tidy td;
     const char *why = "";
     if (verified ? read_head(file, &b, pn, &sys) : verify_file(file, &b, pn, &sys)) return 1;  /* the .sig: as zenixboot will */
     if (sys != 1) { say("!%s: not a system bundle", file); return 1; }
@@ -1013,32 +1144,39 @@ static int system_put(const char *file, int verified)
     if (fd >= 0) sys_close(fd);
     if (sn != ZC_SIG_SIZE || file_sha(file, &size, sha)) { say("!%s: cannot read it and its .sig", file); return 1; }
     if (boot_find(&bp)) { zpkg_new_hint(); return 1; }
-    int h = dmsg(DISK_OPEN, (u32)bp.name, DISK_RAW, 0, 0);
-    if (h < 0) { say("!%s: cannot open it for writing (%s)", bp.name, h == -EBUSY ? "something has it mounted" : zstrerror(h)); return 1; }
-    bp.d.h = h;
-    bp.f.write = dk_write;
-    if (zp_boot_open(&bp.f, "Zenix", &v, &why)) {
-        say("!%s, the boot partition: %s: nothing written", bp.name, why);
-        boot_refused = 1;
-        zpkg_new_hint();
-        return 1;
-    }
-    if (zp_boot_find(&v, B_ZUP, &bf, &why) == 0) {         /* one there already: the same, or restart first */
-        u8 hv[4] = { 0, 0, 0, 0 }, s2[ZC_SIG_SIZE];
-        int same = bf.size == size && boot_sha(&v, &bf, got) == 0 && !memcmp(got, sha, 32);
-        zp_boot_read(&v, &bf, 12, hv, 4);                   /* (its header's version, for the message) */
+    if (boot_open_rw(&bp, &v)) return 1;
+    if (boot_tidy(&v, bp.name, 0, &td) < 0) goto out;
+    if (td.waiting) {                                       /* one stays: the same, a newer one for it, or restart first */
+        int same = zp_boot_find(&v, B_ZUP, &bf, &why) == 0 && bf.size == size && boot_sha(&v, &bf, got) == 0 && !memcmp(got, sha, 32);
         zp_boot_file_free(&bf);
+        u8 s2[ZC_SIG_SIZE];
         same = same && zp_boot_find(&v, B_SIG, &bf, &why) == 0 && bf.size == ZC_SIG_SIZE &&
                zp_boot_read(&v, &bf, 0, s2, ZC_SIG_SIZE) == 0 && !memcmp(s2, sig, ZC_SIG_SIZE);
         zp_boot_file_free(&bf);
-        zp_boot_close(&v);
-        if (same) { say("Zenix %s (%u) is on the boot partition already: it is installed at the next restart (reboot)", b.vstr, b.vnum); return 0; }
-        say("%s: Zenix/%s holds Zenix %u, which zenixboot has not finished with (it retires it once it knows that "
-            "system came up, at most three starts later): restart, then zpkg -Syu again", bp.name, B_ZUP,
-            (u32)hv[0] << 24 | (u32)hv[1] << 16 | (u32)hv[2] << 8 | hv[3]);
-        return 1;
+        if (same) { say("Zenix %s (%u) is on the boot partition already: it is installed at the next restart (reboot)", b.vstr, b.vnum); rc = 0; goto out; }
+        if (td.waiting == kvnum) {
+            say("!Zenix %u runs, but its base was not installed (dmesg -p says why): restart to finish that system update, "
+                "then zpkg -Syu again", kvnum);
+            goto out;
+        }
+        if (td.installed) {
+            say("!%s: zenixboot installed Zenix %u there, but Zenix %u runs: restart into it (or choose Zenix (previous) "
+                "in the boot menu to keep this one), then zpkg -Syu again", bp.name, td.waiting, kvnum);
+            goto out;
+        }
+        if (td.waiting > b.vnum) {
+            say("%s: Zenix %u, newer than the list's system, waits on the boot partition: it is installed at the next restart",
+                bp.name, td.waiting);
+            rc = 0;
+            goto out;
+        }
+        int r = zp_boot_delete(&v, B_ZUP, &why);            /* not installed yet: the newer one takes its place */
+        if (r == 0 && (r = zp_boot_delete(&v, B_SIG, &why)) == ZP_ENOENT) r = 0;
+        if (r) { say("!%s: Zenix/%s: %s: nothing more written", bp.name, B_ZUP, why); goto out; }
+        say("Zenix %u was waiting on the boot partition, not installed yet: Zenix %s (%u) takes its place", td.waiting, b.vstr, b.vnum);
     }
     int havesig = zp_boot_find(&v, B_SIG, &bf, &why) == 0;
+    if (havesig) zp_boot_file_free(&bf);
     /* room for both files, and for zenixboot's own steps after them (zenix.new, the state file) */
     u32 need = zp_boot_blocks(size) + (havesig ? 0 : zp_boot_blocks(ZC_SIG_SIZE)) + zp_boot_blocks(ksize) + 16;
     if (v.nfree < need) {
@@ -1046,12 +1184,12 @@ static int system_put(const char *file, int verified)
         goto out;
     }
     if (v.nleak) say("%s: %u blocks of the boot partition were in use with no file (a cut write): given back now", bp.name, v.nleak);
-    u32 t = sys_clockbits() > 0 && (sys_clockbits() & (CLOCK_RTC | CLOCK_NET)) ? sys_time() : ZENIX_BUILD_DATE;
-    u32 secs = t > 252460800u ? t - 252460800u : 0;
-    zp_u32 date[3] = { secs / 86400, secs % 86400 / 60, secs % 60 * 50 };
+    zp_u32 date[3];
+    boot_date(date);
     say("writing Zenix %s (%u) to the boot partition (%s, Zenix/%s, %u KB)", b.vstr, b.vnum, bp.name, B_ZUP, (size + 1023) / 1024);
     if (havesig) {                                          /* left by a cut between the two files: its one block again */
-        int r = bf.size == ZC_SIG_SIZE ? zp_boot_pwrite(&v, &bf, 0, sig, ZC_SIG_SIZE) : -EINVAL;
+        int r = zp_boot_find(&v, B_SIG, &bf, &why);
+        r = r ? r : bf.size == ZC_SIG_SIZE ? zp_boot_pwrite(&v, &bf, 0, sig, ZC_SIG_SIZE) : -EINVAL;
         zp_boot_file_free(&bf);
         if (r) { say("!%s: Zenix/%s is there and cannot be written (%s): nothing more written", bp.name, B_SIG, r == -EINVAL ? "not 80 bytes" : "a write error"); goto out; }
     } else {
@@ -1140,12 +1278,17 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
         else if (s->kind == ZP_STEP_INSTALL || s->kind == ZP_STEP_UPGRADE || s->kind == ZP_STEP_DOWNGRADE) todo++;
         else if (s->kind == ZP_STEP_WAIT) waits++;
     }
-    if (!todo && !waits && !pl.system) { say(u ? "+everything is up to date" : "nothing to do"); zp_plan_free(&pl); return 0; }
-    if ((todo || waits || pl.system) && !changes_allowed(ram)) { zp_plan_free(&pl); return 1; }
-    if (pl.system && root_zenixfs() && !ix.sysz.file) {
-        say("!the list has no system for a ZenixFS root (a kernel with the ZenixFS server): nothing installed");
+    if (!todo && !waits && !pl.system) {
+        u32 pend = u && !down_only && sys_getuid() == 0 ? boot_look() : 0;     /* (D76: a trial confirmed on the disk) */
+        say(u ? "+everything is up to date" : "nothing to do");
+        if (pend) say("+restart to finish the system update (Zenix %u)", pend);
         zp_plan_free(&pl);
-        return 1;
+        return 0;
+    }
+    if ((todo || waits || pl.system) && !changes_allowed(ram)) { zp_plan_free(&pl); return 1; }
+    if (pl.system && root_zenixfs() && !ix.sysz.file) {     /* (D76: what runs on this system is installed all the same) */
+        say("~the list has no system for a ZenixFS root (a kernel with the ZenixFS server): the system is not updated");
+        pl.system = 0;
     }
     if (sys_chdir(CACHE) < 0) { sys_mkdir("/var/cache/zpkg"); sys_mkdir(CACHE); if (sys_chdir(CACHE) < 0) { say("!cannot use %s", CACHE); return 1; } }
     /* everything downloaded and verified first, the connection closed, then the manifests checked (4.3) */
@@ -1158,15 +1301,15 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
     if (pl.system && download(0)) bad++;
     conn_close();
     if (bad) { say("!%d file%s could not be fetched: nothing installed", bad, bad > 1 ? "s" : ""); zp_plan_free(&pl); return 1; }
-    /* D22 amendment 3: with a newer system nothing is installed live; everything is staged and installed by the
-     * restart (zpkg --staged), the system's packages and the others as one update */
-    int stage = pl.system && u && !down_only;
-#define INSTALLS(s) ((s)->kind == ZP_STEP_INSTALL || (s)->kind == ZP_STEP_UPGRADE || (s)->kind == ZP_STEP_DOWNGRADE || \
-                     (stage && (s)->kind == ZP_STEP_WAIT))
+    /* D76 (docs/d76-updates.md 2.1): what runs on this system is installed live now, also with a newer system; only
+     * what waits for that system is staged and installed by the restart (zpkg --staged, D22 amendment 3) */
+    int sysnew = pl.system && u && !down_only;
+#define INSTALLS(s) ((s)->kind == ZP_STEP_INSTALL || (s)->kind == ZP_STEP_UPGRADE || (s)->kind == ZP_STEP_DOWNGRADE)
+#define CHECKED(s) (INSTALLS(s) || (sysnew && (s)->kind == ZP_STEP_WAIT))
     int heldnow = 0;
     for (int i = 0; i < pl.n; i++) {                    /* the manifests' dependencies are the list's */
         struct zp_step *s = &pl.step[i];
-        if (!INSTALLS(s)) continue;
+        if (!CHECKED(s)) continue;
         struct zf_bundle b;
         char pn[25];
         int sys;
@@ -1202,9 +1345,18 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
                     int taken = 0;
                     if (!x || x->kind == 'd' || !strcmp(inst[q]->name, m.name)) continue;
                     for (int t2 = 0; t2 < m.ntakes; t2++) taken |= !strcmp(m.takes[t2], inst[q]->name);
+                    int later = 0;                  /* (D76: its owner's new version, or the system, comes at the restart) */
                     for (int o2 = 0; !taken && o2 < pl.n; o2++)     /* its owner's new version is in this update */
-                        if (pl.step[o2].pkg && !strcmp(pl.step[o2].pkg->name, inst[q]->name) && INSTALLS(&pl.step[o2])) taken = 2;
-                    if (!taken && stage && inst[q]->group && !strcmp(inst[q]->group, "base")) taken = 3;   /* (the system's, staged with it) */
+                        if (pl.step[o2].pkg && !strcmp(pl.step[o2].pkg->name, inst[q]->name)) {
+                            if (INSTALLS(&pl.step[o2])) taken = 2;
+                            else if (CHECKED(&pl.step[o2])) taken = later = 2;
+                        }
+                    if (!taken && sysnew && inst[q]->group && !strcmp(inst[q]->group, "base")) taken = later = 3;   /* (the system's) */
+                    if (later && INSTALLS(s)) {     /* live now, its path's owner changes only at the restart: it waits too */
+                        say("%s: waits for the new system (it takes %s from %s)", m.name, m.ent[e].path, inst[q]->name);
+                        s->kind = ZP_STEP_WAIT; s->why = "takes a file the new system moves";
+                        heldnow = 1;
+                    }
                     if (taken) continue;
                     int oheld = 0;
                     for (int hh = 0; hh < cf.nhold; hh++) oheld |= !strcmp(cf.hold[hh], inst[q]->name);
@@ -1223,41 +1375,37 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
             zf_pkg_free(&m);
         }
     }
-    for (int more = heldnow; more; ) {                  /* what needs a newer version of a package held now is held too */
+    for (int more = heldnow; more; ) {                  /* what needs a newer version of a package held (or waiting) now */
         more = 0;
         for (int i = 0; i < pl.n; i++) {
             struct zp_step *s = &pl.step[i];
-            if (!INSTALLS(s)) continue;
+            if (!CHECKED(s)) continue;
             for (int d = 0; d < s->pkg->ndep && s->kind != ZP_STEP_HELD; d++) {
                 const struct zp_dep *ld = zp_pkg_dep(&ix, s->pkg, d);
-                for (int j = 0; j < pl.n; j++)
-                    if (pl.step[j].kind == ZP_STEP_HELD && pl.step[j].pkg && !strcmp(pl.step[j].pkg->name, ld->name) &&
-                        (!pl.step[j].from || pl.step[j].from->vnum < ld->vnum)) {
+                for (int j = 0; j < pl.n; j++) {
+                    int k = pl.step[j].kind;
+                    if (!(k == ZP_STEP_HELD || (k == ZP_STEP_WAIT && INSTALLS(s))) || !pl.step[j].pkg ||
+                        strcmp(pl.step[j].pkg->name, ld->name) || (pl.step[j].from && pl.step[j].from->vnum >= ld->vnum)) continue;
+                    if (k == ZP_STEP_HELD) {
                         say("%s: held (it needs %s %s, which is held)", s->pkg->name, ld->name, pl.step[j].pkg->vstr);
                         s->kind = ZP_STEP_HELD; s->why = "needs a newer version of a held package";
-                        more = 1;
-                        break;
+                    } else {
+                        say("%s: waits for the new system (it needs %s %s, which does)", s->pkg->name, ld->name, pl.step[j].pkg->vstr);
+                        s->kind = ZP_STEP_WAIT; s->why = "needs a package that waits for the new system";
                     }
+                    more = 1;
+                    break;
+                }
             }
         }
     }
     if (bad) { say("!nothing installed"); zp_plan_free(&pl); return 1; }
     if (down_only) { say("+downloaded and checked: %d file%s in %s", todo + waits + pl.system, todo + waits + pl.system == 1 ? "" : "s", CACHE); zp_plan_free(&pl); return 0; }
-    int staged = 0;
-    for (int i = 0; i < pl.n; i++) staged += INSTALLS(&pl.step[i]);
-    if (stage) {                                        /* the system onto the boot partition, then the stage file */
-        if (system_put(ix.sys.file, 0)) { say("!nothing installed"); zp_plan_free(&pl); return 1; }
-        if (stage_write(&pl, names, n, u >= 2) < 0)
-            say("~%s: cannot write it (the restart installs what was fetched all the same)", STAGE);
-        if (staged) say("+to finish: reboot (the restart installs Zenix %s and %d package%s)", ix.sys.vstr, staged, staged == 1 ? "" : "s");
-        else say("+to finish: reboot (the restart installs Zenix %s)", ix.sys.vstr);
-        zp_plan_free(&pl);
-        return 0;
-    }
-    int done = 0, failed = 0;
-    todo = 0;
-    for (int i = 0; i < pl.n; i++) todo += INSTALLS(&pl.step[i]);
-    failed = run_zup_set(&pl, &done) != 0;
+    int done = 0, failed = 0, placed = 0;
+    u32 pend = 0;
+    todo = waits = 0;
+    for (int i = 0; i < pl.n; i++) { todo += INSTALLS(&pl.step[i]); waits += pl.step[i].kind == ZP_STEP_WAIT; }
+    failed = run_zup_set(&pl, &done) != 0;              /* what runs on this system: now, live */
     for (int i = 0; i < pl.n; i++) {
         struct zp_step *s = &pl.step[i];
         if (!INSTALLS(s) || db_version(s->pkg->name) != s->pkg->vnum) continue;
@@ -1272,15 +1420,27 @@ static int cmd_sync(char **names, int n, int y, int u, int down_only, int ram)
         for (int j = 0; j < ninst; j++) if (!strcmp(winst[j].name, names[k])) in = &winst[j];
         if (in && in->asdep) deps_set(names[k], 0);
     }
-    if (waits) {
-        say("%d package%s wait%s for the system update (downloaded):", waits, waits > 1 ? "s" : "", waits > 1 ? "" : "s");
-        for (int i = 0; i < pl.n; i++) if (pl.step[i].kind == ZP_STEP_WAIT) say("  %s %s", pl.step[i].pkg->name, pl.step[i].pkg->vstr);
-        say("zpkg -Syu brings them with the new system (one restart)");
-    }
+    if (sysnew) {                                       /* then the system onto the boot partition, and the stage file */
+        placed = system_put(ix.sys.file, 0) == 0;
+        if (placed && stage_write(&pl, names, n, u >= 2) < 0)
+            say("~%s: cannot write it (the restart installs what was fetched all the same)", STAGE);
+    } else if (u && !down_only)
+        pend = boot_look();                             /* (D76: a trial confirmed on the disk) */
+    /* the last lines, in plain words (Software shows them: docs/d76-updates.md 2.4) */
     if (failed) say("!stopped: %d of %d installed (zup said why); zpkg -Syu again goes on", done, todo);
     else if (todo) say("+%d package%s installed", done, done == 1 ? "" : "s");
+    if (waits) {
+        for (int i = 0; i < pl.n; i++) if (pl.step[i].kind == ZP_STEP_WAIT) say("  %s %s waits for the new system", pl.step[i].pkg->name, pl.step[i].pkg->vstr);
+        if (placed) say("%d package%s wait%s for the new system: restart to finish", waits, waits > 1 ? "s" : "", waits > 1 ? "" : "s");
+        else say("%d package%s wait%s for the new system (downloaded): zpkg -Syu brings %s with it (one restart)", waits,
+                 waits > 1 ? "s" : "", waits > 1 ? "" : "s", waits > 1 ? "them" : "it");
+    }
+    if (placed) say("+restart to finish the system update (Zenix %s, %u)", ix.sys.vstr, ix.sys.vnum);
+    else if (pend) say("+restart to finish the system update (Zenix %u)", pend);
+    else if (sysnew) { say("!the system update to Zenix %s (%u) is not on the boot partition (said above)", ix.sys.vstr, ix.sys.vnum); failed = 1; }
     zp_plan_free(&pl);
     return failed;
+#undef CHECKED
 #undef INSTALLS
 }
 
@@ -1306,6 +1466,7 @@ static int cmd_staged(void)
     }
     struct zf_pkg *b = inst_find("base");
     if (!sysv || !b || effbase < sysv) { free(t); return 0; }   /* that system does not run (yet): later, quietly */
+    boot_look();                                        /* D76: it came up: its trial confirmed on the disk */
     if (b->vnum > sysv) { free(t); sys_unlink(STAGE); return 0; }   /* an older update's: done with */
     struct zp_plan pl;
     struct zp_world w;

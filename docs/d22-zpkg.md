@@ -1270,3 +1270,9 @@ judgement, and it keeps a wrong repository from overwriting another package's fi
   restart, then that old zpkg's one `-Syu` with this build and one reboot: everything at the list's version,
   `/bin/deskprefs` sysutils' alone, `zpkg -Syu` up to date; then a live move with a new system from the new zpkg, one
   reboot. All passed on 2026-11-28. Not verified on the A1200.
+
+## Amendment 4 (DESIGN D76, 2026-12-15)
+
+Packages no longer wait for a new system unless its interface level rose, `-Syu` installs everything else live, and
+zpkg confirms a running trial on the boot partition and takes finished bundles off it: docs/d76-updates.md. What
+amendment 3 says about staging every package with the system holds now only for the packages that wait.

@@ -22,8 +22,9 @@ long kbd_keymap_op(u32 a2, u32 a3);      /* kbd.c: CON_KEYMAP (D70 stage 12) */
 #else
 #define ZVER_ROOTS ZVER_ROOT_EXT2
 #endif
-static const struct { char magic[4]; u32 vnum; char vstr[16]; char smagic[4]; u32 roots; } zver
-    __attribute__((used, aligned(4))) = { { 'Z', 'V', 'E', 'R' }, ZENIX_VNUM, ZENIX_VSTR, { 'Z', 'S', 'R', 'V' }, ZVER_ROOTS };
+static const struct { char magic[4]; u32 vnum; char vstr[16]; char smagic[4]; u32 roots; char amagic[4]; u32 abi; } zver
+    __attribute__((used, aligned(4))) = { { 'Z', 'V', 'E', 'R' }, ZENIX_VNUM, ZENIX_VSTR, { 'Z', 'S', 'R', 'V' }, ZVER_ROOTS,
+                                          { 'Z', 'A', 'B', 'I' }, ZENIX_ABI };   /* D76: the interface level (version.h) */
 
 /* copy a NUL-terminated string from user memory, bounds-checked: 0, -EFAULT (outside what the caller may read: its
  * own memory or its shared code, D13) or -ENAMETOOLONG (longer than max - 1: a path given to a system call is at most

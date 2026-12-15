@@ -30,8 +30,9 @@ with other bytes is refused, never replaced.
 Versions (3.4): a package is changed when its manifest differs in anything but its own version line and the versions
 of its "depends" lines (the repository gives those); the base group is changed when the kernel differs with its ZVER record masked or any
 base-group package changed, and then the system and every base-group package get the build's version. A changed
-package gets the build's version; its "depends base" line and its bundle header's minimum become the channel's
-current base version (a bootstrap package of tools/mkzup.py BOOTSTRAP keeps the older base it names: D22 4.5 as
+package gets the build's version; its "depends base" line and its bundle header's minimum become the oldest system
+in the pool whose interface level (the kernel's "ZABI", DESIGN D76) is at least the build's, never newer than the
+channel's current base version (a kernel without "ZABI": the channel's current base version) (a bootstrap package of tools/mkzup.py BOOTSTRAP keeps the older base it names: D22 4.5 as
 built), and its other dependencies the versions the new list gives them; the change rule ignores every dependency's
 version. An unchanged package keeps its pool file. A dependency the new list does not have is refused.
 """
@@ -269,6 +270,31 @@ def pool_bundle(repo, fname):
     return hdr, dict(parts)
 
 
+def pool_levels(repo):
+    """{system version: interface level} of every system bundle in the pool (zenix-V.zup, zenixz-V.zup; DESIGN D76),
+    a kernel without a "ZABI" record level 0"""
+    out = {}
+    pool = os.path.join(repo, "pool")
+    for f in sorted(os.listdir(pool)) if os.path.isdir(pool) else []:
+        m = re.match(r'^(%s|%s)-([0-9]+)\.zup$' % (SYSNAME, SYSZNAME), f)
+        if not m:
+            continue
+        k = pool_bundle(repo, f)[1].get("boot/zenix")
+        if k is not None:
+            v = int(m.group(2))
+            out[v] = max(out.get(v, 0), mkzup.kernel_abi(k))
+    return out
+
+
+def base_floor(levels, level, sysv):
+    """the oldest system a changed package of interface level LEVEL runs on: the oldest in the pool of at least that
+    level, never newer than the channel's system SYSV; level 0 (a kernel without "ZABI") is the channel's system"""
+    if not level:
+        return sysv
+    ok = [v for v, lv in levels.items() if lv >= level and v <= sysv]
+    return min(ok) if ok else sysv
+
+
 def write_new(path, data):
     """an immutable file: written once; the same bytes again is fine, other bytes are refused"""
     if os.path.exists(path):
@@ -402,6 +428,12 @@ def add(repo, channel, build, opts):
     bv, bvstr = mkzup.kernel_version(kimg)
     if bv is None:
         die("the kernel has no ZVER record")
+    blevel = mkzup.kernel_abi(kimg)
+    if blevel:                                               # DESIGN D76: the tree's level must be honest
+        import abi
+        why = abi.check()
+        if why:
+            die(why)
     man, tgz, m = {}, {}, {}
     for n in names:
         man[n] = open(os.path.join(pkgdir, n + ".manifest"), "rb").read()
@@ -457,7 +489,12 @@ def add(repo, channel, build, opts):
     new_m = ("zup" in tgz and RULE_M in tar_member(tgz["zup"], "sbin/zup")) if base_changed else zup_has_rule_m(old_sys)
     check_moves(repo, chdir_of(repo, channel), {n: m[n] for n in names}, will, new_m)
     pkgs = {}
+    levels = pool_levels(repo)
     if base_changed:
+        below = [lv for v, lv in levels.items() if v < bv]
+        if below and blevel < max(below):
+            die("the system interface level went down (%d, the pool has a system of level %d): never lowered" %
+                (blevel, max(below)))
         if old is not None and bv <= old["system"]["vnum"]:
             die("the base group changed, but the build's version %d is not above the channel's system %d" %
                 (bv, old["system"]["vnum"]))
@@ -471,6 +508,7 @@ def add(repo, channel, build, opts):
             sign(os.path.join(repo, "pool", fname), opts["key"], "bundle")
         system = {"vnum": bv, "vstr": bvstr, "file": fname, "fsize": len(blob),
                   "sha": hashlib.sha256(blob).hexdigest(), "min": 0}
+        levels[bv] = max(levels.get(bv, 0), blevel)
         for n in base_names:
             pkgs[n] = block_of(m[n])
         systemz = None
@@ -507,14 +545,15 @@ def add(repo, channel, build, opts):
                 die("%s changed, but the build's version %d is not above the channel's %d" % (n, bv, ob["vnum"]))
         changed.append(n)
     vers = {n: (bv if n in changed else pkgs[n]["vnum"]) for n in names if n not in base_names}
+    floor = base_floor(levels, blevel, sysv)                 # D76: the oldest system these packages run on
     for n in changed:
         pin = mkzup.BOOTSTRAP.get(n)
         if pin is not None and dict(m[n]["deps"]).get("base") != pin:
             die("%s: a bootstrap package must say depends base %d (tools/mkzup.py BOOTSTRAP)" % (n, pin))
-        text = rewrite_deps(man[n], sysv, vers, keep_base=pin is not None)
+        text = rewrite_deps(man[n], floor, vers, keep_base=pin is not None)
         mm = mkzup.parse_manifest(text)
         parts = [(("pkg/%s.manifest" % n).encode(), text), (("pkg/%s.tgz" % n).encode(), tgz[n])]
-        blob = mkzup.bundle_bytes(parts, bv, bvstr, bv // 100, sysv if pin is None else pin, channel)
+        blob = mkzup.bundle_bytes(parts, bv, bvstr, bv // 100, floor if pin is None else pin, channel)
         fname = "%s-%d.zup" % (n, bv)
         if write_new(os.path.join(repo, "pool", fname), blob) or not os.path.exists(os.path.join(repo, "pool", fname + ".sig")):
             sign(os.path.join(repo, "pool", fname), opts["key"], "bundle")

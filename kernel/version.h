@@ -16,3 +16,9 @@
 #else
 #define ZENIX_VSTR "0.2"
 #endif
+/* The system interface level (DESIGN D76, docs/d76-updates.md): what a package outside the base group may use of the
+ * system (the system calls and their structures, the servers' protocols, the C library's view of them). Raised by one
+ * whenever those headers change (tools/abi.py: kernel/abi.sum holds the level and their checksum; its check fails until
+ * the level is raised). The kernel carries it in its version record ("ZABI"); tools/mkrepo.py makes a changed
+ * package depend on the oldest system of at least this level, so it installs live on such a system. Never lowered. */
+#define ZENIX_ABI 1u

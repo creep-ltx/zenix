@@ -996,3 +996,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   (actions `day`, `week`, `month`, `year` with a count, `today`, `close`, `keys`, `open`). The theme format's icon
   names grow by `calculator`, `monitor`, `camera`, `software`, `help`, `markdown`, `archiver`, `pdf`, `calendar` (an
   older theme lacks them: no icon); libzt's `__zl_abi_2` marks `zt_iconname`'s growth.
+- **D76 (updates without waiting, branch d76-update, 2026-12-15; docs/d76-updates.md):** the kernel's version record
+  grows at its end by `ZABI` and a big-endian word, the system interface level (`ZENIX_ABI`, kernel/version.h; never
+  lowered, a newer system never has a lower one: tools/mkrepo.py refuses it). `kernel/abi.sum` is one line
+  `zenixabi 1 LEVEL SHA256` (tools/abi.py). zpkg writes zenixboot's state file (`Zenix/state`, or `state.new` when that
+  is the one zenixboot would read) in zenixboot's own frozen format, every line kept but `phase`, which becomes
+  `confirmed`; and deletes `Zenix/zenix-update.zup` and its `.sig` when their version is below the running kernel's,
+  or equal to it with that base installed, or when a newer system replaces one not installed yet. zpkg -Syu's last
+  lines: "N package(s) installed", "N package(s) wait for the new system: restart to finish", "restart to finish the
+  system update (Zenix S, V)" (or "(Zenix V)"), "everything is up to date" (Software reads them).

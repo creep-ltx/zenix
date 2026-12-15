@@ -36,16 +36,20 @@ DESCRIPTION
              expiry date is refused. A server whose list is older than
              the one here is "behind": the next server is tried.
     -Syu     -Sy, then every installed package with a newer version in
-             the list, installed at once. With a newer system (the
-             kernel, zup, zpkg, base) nothing is installed now: the
-             system and every package are downloaded and checked, the
-             system is written to the AmigaDOS boot partition as
+             the list, installed at once, live, also when the list has
+             a newer system (the kernel, zup, zpkg, base). That system
+             is then written to the AmigaDOS boot partition as
              Zenix/zenix-update.zup and its .sig (SYSTEM UPDATES
-             below), the packages are staged, and the last line says
-             "to finish: reboot (the restart installs Zenix V and N
-             packages)". The restart installs the system, with "Zenix
-             (previous)" in the boot menu as the way back, and then the
-             staged packages (--staged): one zpkg -Syu, one restart.
+             below). Only a package that needs the new system (it
+             depends on a newer base: its release raised the system's
+             interface level, DESIGN D76) waits: it is staged, and zpkg
+             says "N packages wait for the new system: restart to
+             finish". The last lines say what happened, in plain words:
+             "everything is up to date", "N packages installed",
+             "restart to finish the system update (Zenix S, V)". The
+             restart installs the system, with "Zenix (previous)" in
+             the boot menu as the way back, and then the staged
+             packages (--staged): one zpkg -Syu, one restart.
     -Syuu    as -Syu, and also down to the list's version where the
              installed one is newer (after a channel change)
     -S NAME  install packages and the dependencies they are missing,
@@ -137,16 +141,25 @@ SYSTEM UPDATES
                         kernel (Zenix/zenix.old is the previous one),
                         zup installs zup, base and zpkg, and init runs
                         zpkg --staged for the packages that waited
-    While the last update is still on the partition (zenixboot retires
-    it at the start after its confirmed one, or after its third start)
-    a newer one is refused: restart, then zpkg -Syu again.
+    zpkg also tidies what zenixboot left (at every -Syu and at the new
+    system's first start, --staged; DESIGN D76): when the running kernel
+    is the version zenixboot has on trial and its base is installed, the
+    system came up, so zpkg writes zenixboot's state file anew with the
+    phase "confirmed" (login's confirmation lives in chip RAM, which a
+    power-off loses), and takes the bundle of a finished or older update
+    off the partition. A newer system that waits there, not installed
+    yet, is replaced by the list's newer one. A system zenixboot
+    installed that does not run, or a running one whose base is missing
+    (the second half did not finish), is left as it is: restart.
 
     From a system whose zpkg cannot write the boot partition (Zenix
     2026103000): zpkg -Syu brings the package zpkg-new (this zpkg as
     /bin/zpkg-new), then zpkg-new -Syu writes the system, then reboot
     (zpkg-new(8)). When zpkg finds no boot partition it can use, or one
     it cannot read, and an installed /bin/zpkg-new is newer than itself,
-    its last line says so: "run zpkg-new -Syu".
+    its last line says so: "run zpkg-new -Syu". An older zpkg that
+    refuses because a finished update is still on the partition: zpkg
+    -Sy zpkg-new, then zpkg-new -Syu (docs/d76-updates.md section 3).
 
 OPTIONS
     --snapshot NAME   read the dated snapshot NAME instead of the
@@ -169,7 +182,8 @@ OPTIONS
                       failed or was refused in the error colour, one
                       saying "go on, but look" in the warning colour, one
                       saying the work is done ("3 packages installed",
-                      "everything is up to date", "to finish: reboot")
+                      "everything is up to date", "restart to finish the
+                      system update")
                       in the ok colour; package names in the lists (-Q,
                       -Qi, -Qu, -Sl, -Ss, -Si) in the name colour. when is
                       auto (the default, also --color alone: only when
@@ -205,7 +219,8 @@ NOTES
     test key (the channel test), a release build only the release keys
     (testing, stable). Only root changes packages; -Ss, -Si and -Q are
     for everyone. On a ZenixFS root the system is the list's bundle with
-    the ZenixFS kernel; a list without one: said, nothing installed.
+    the ZenixFS kernel; a list without one: said, the system is not
+    updated (the other packages are).
     Its bundles in the cache are cleaned like the others (zpkg -Sc).
     zpkg changes nothing without a package database, or while a new
     system is on trial when zenixboot says so (UPD_F_TRIAL; no zenixboot

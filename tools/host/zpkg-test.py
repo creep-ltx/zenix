@@ -48,14 +48,15 @@ def py(tool, *a, env=None):
 
 
 # ---- synthetic builds ----
-def mkbuild(d, vnum, kernel=b"kernel one", files=None, extra=()):
+def mkbuild(d, vnum, kernel=b"kernel one", files=None, extra=(), abi=None):
     """a build directory as the Makefile leaves it: kernel.bin (with its ZVER record) and pkg/ from tools/mkzup.py.
     files: package -> content of its one program; extra: (name, mkzup pkg arguments) added after man"""
     files = dict({"zup": b"zup 1", "base": b"init 1", "awk": b"awk 1", "man": b"page 1"}, **(files or {}))
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(os.path.join(d, "src"))
     open(os.path.join(d, "kernel.bin"), "wb").write(
-        b"\x60\x00" + kernel + b"\0" * 6 + b"ZVER" + struct.pack(">I", vnum) + b"0.3".ljust(16, b"\0") + b"tail" * 40)
+        b"\x60\x00" + kernel + b"\0" * 6 + b"ZVER" + struct.pack(">I", vnum) + b"0.3".ljust(16, b"\0") +
+        (b"ZSRV" + struct.pack(">I", 1) + b"ZABI" + struct.pack(">I", abi) if abi is not None else b"") + b"tail" * 40)
     for n, c in files.items():
         open(os.path.join(d, "src", n), "wb").write(c)
     p = os.path.join(d, "pkg")
@@ -192,6 +193,40 @@ def part_repo(out, core):
        ix["pkgs"]["awk"]["vnum"] == B5, msg)
     rc, msg = check(repo, "--today", "20261030")
     ok("check after six builds", rc == 0, msg)
+
+    # D76: the interface level ("ZABI"): a changed package depends on the oldest system of at least the build's level
+    ra = os.path.join(out, "repo-abi")
+    shutil.rmtree(ra, ignore_errors=True)
+    lvl = int(subprocess.run([sys.executable, "-I", os.path.join(TOOLS, "abi.py"), "level"], stdout=subprocess.PIPE).stdout)
+    A1, A2, A3, A4, A5 = 2026120100, 2026120200, 2026120300, 2026120400, 2026120500
+
+    def awk_base(r):
+        x = index(r, "test")
+        return x["pkgs"]["awk"]["deps"], x["system"]["vnum"], x["pkgs"]["awk"]["vnum"]
+    mkbuild(b + "/a1", A1, kernel=b"kernel one")
+    rc1, m1 = mr("add", ra, "test", b + "/a1", "--date", "20261201")
+    mkbuild(b + "/a2", A2, kernel=b"kernel abi", files={"awk": b"awk 2"}, abi=lvl)
+    rc2, m2 = mr("add", ra, "test", b + "/a2", "--date", "20261202")
+    ok("D76: the first system with a level after one without: its changed packages depend on it (wait once)",
+       rc1 == 0 and rc2 == 0 and awk_base(ra) == ([("base", A2)], A2, A2), m1 + m2)
+    mkbuild(b + "/a3", A3, kernel=b"kernel abi 2", files={"awk": b"awk 3"}, abi=lvl)
+    rc, msg = mr("add", ra, "test", b + "/a3", "--date", "20261203")
+    hdr, parts = mkzup.read_bundle(open(os.path.join(ra, "pool", "awk-%d.zup" % A3), "rb").read())
+    ok("D76: a new kernel of the same level: the changed package depends on the older system (installs live), "
+       "its bundle's minimum too", rc == 0 and awk_base(ra) == ([("base", A2)], A3, A3) and hdr["min"] == A2, msg)
+    mkbuild(b + "/a4", A4, kernel=b"kernel abi 3", files={"awk": b"awk 4"}, abi=lvl + 1)
+    rc, msg = mr("add", ra, "test", b + "/a4", "--date", "20261204")
+    ok("D76: a raised level: the changed package waits for the new system",
+       rc == 0 and awk_base(ra) == ([("base", A4)], A4, A4), msg)
+    mkbuild(b + "/a5", A5, kernel=b"kernel abi 4", files={"awk": b"awk 5"}, abi=lvl)
+    before = tree(ra)
+    rc, msg = mr("add", ra, "test", b + "/a5", "--date", "20261205")
+    ok("D76: a system of a lower level than an older one is refused, nothing written",
+       rc != 0 and "went down" in msg and tree(ra) == before, msg)
+    rc, msg = check(ra, "--today", "20261205")
+    ok("D76: check of the repository with levels", rc == 0, msg)
+    rc, msg = py("abi.py", "check")
+    ok("D76: the tree's interface headers are as kernel/abi.sum records for ZENIX_ABI (tools/abi.py check)", rc == 0, msg)
 
     # the C parser reads every list mkrepo wrote, with the same answers
     good = True

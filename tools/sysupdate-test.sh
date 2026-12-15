@@ -12,11 +12,13 @@
 #       381e9b1: Zenix 2026103000, whose zpkg has no boot partition writer and whose zenixboot is the one on the owner's
 #       card): an IDE disk with an RDB (ZB0 the FFS boot partition with that zenixboot and kernel, ZR0 the ext2 root);
 #       "zpkg -Syu" (the old zpkg) brings zpkg-new and only downloads the system; "zpkg-new -Syu" writes it to ZB0 and
-#       stages the rest; "reboot": zenixboot installs it, init the staged packages; "zpkg -Syu": up to date; then a second
-#       update V2 with the new /bin/zpkg alone: refused while the last one is still on the partition ("restart"),
-#       written after the restart, installed at the next. After each step the boot partition is checked on the PC
-#       (tools/ffsread.py check: every block, chain and checksum, the bitmap) and by amitools' xdfscan; the root by
-#       e2fsck -fn
+#       stages the rest (V1 is the first system with an interface level: DESIGN D76); "reboot": zenixboot installs it,
+#       init's zpkg --staged confirms the trial on the boot partition, takes the bundle off and installs the staged
+#       packages; then the power is cut (login's note in chip RAM lost). The partner's state is then made on the PC
+#       (the state file back to "trial", the bundle back) and a cold start follows: "zpkg -Syu" confirms and retires it
+#       with no restart; a second update V2 (base and cu changed, the same level): cu installed live at once while V2 is
+#       written; one reboot installs V2. After each run the boot partition is checked on the PC (tools/ffsread.py
+#       check: every block, chain and checksum, the bitmap) and by amitools' xdfscan; the root by e2fsck -fn
 #   m   the owner's card layout (tools/mkcard.py sd: an MBR, the RDB inside its partition of type 0x76, the root a PC
 #       partition), Zenix started from the floppy: zpkg -Syu finds the boot partition inside the MBR's RDB and writes
 #       the update there; then a disk without a boot partition: zpkg says what it cannot do, writes nothing, and with
@@ -76,6 +78,9 @@ SOURCE_DATE_EPOCH=$SDE make -s BUILD=$OUT/b1 ZVNUM=$V1 $OUT/b1/kernel.bin $OUT/b
 SOURCE_DATE_EPOCH=$SDE make -s BUILD=$OUT/b2 ZVNUM=$V2 $OUT/b2/kernel.bin $OUT/b2/pkg/list >>"$OUT/make.log" 2>&1 || { echo "FAIL build V2"; exit 1; }
 echo ' Zenix updated twice (sysupdate-test)' >$OUT/motd2
 python3 tools/mkzup.py repack $OUT/b2/pkg base /etc/motd=$OUT/motd2 >/dev/null || { echo "FAIL repack"; exit 1; }
+# ... and cu (a live package: D76, the same interface level as V1, so it installs live while V2 waits for the restart)
+{ tar -xzOf $OUT/b2/pkg/cu.tgz usr/man/cu.txt; echo ' (changed by sysupdate-test)'; } >$OUT/cu2.txt
+python3 tools/mkzup.py repack $OUT/b2/pkg cu /usr/man/cu.txt=$OUT/cu2.txt >/dev/null || { echo "FAIL repack cu"; exit 1; }
 
 # ---- the repository: r = the old system, then V1; r2 = r, then V2 ----
 W=$OUT/www; rm -rf $W; mkdir -p $W
@@ -85,10 +90,12 @@ W=$OUT/www; rm -rf $W; mkdir -p $W
   python3 tools/mkrepo.py check $W/r2 --test-pub $ZSIGN_TEST_DIR/zenix-test.pub; } >$OUT/repo.log 2>&1 ||
     { cat $OUT/repo.log; echo "FAIL the repository"; exit 1; }
 SYS1=$W/r/pool/zenix-$V1.zup; SYS2=$W/r2/pool/zenix-$V2.zup
-# V2 differs from V1 only in base (its motd): any other package mkrepo calls changed would wait for V2 and make the
-# last "nothing to do" fail for a reason that is not the update path's
-grep -q "^test: system $V2 (new); changed: none$" $OUT/repo.log ||
-    { grep "changed:" $OUT/repo.log | tail -1; echo "FAIL the repository: V2 changes more than the base group (the builds differ)"; exit 1; }
+# V2 differs from V1 only in base (its motd) and cu (a page): any other package mkrepo calls changed makes the checks
+# below fail for a reason that is not the update path's
+grep -q "^test: system $V2 (new); changed: cu$" $OUT/repo.log ||
+    { grep "changed:" $OUT/repo.log | tail -1; echo "FAIL the repository: V2 changes more than base and cu (the builds differ)"; exit 1; }
+grep -A8 "^pkg cu" $(ls $W/r2/test/index-* | grep -v sig | sort | tail -1) | grep -q "^depends base $V1$" ||
+    { echo "FAIL the repository: cu $V2 does not depend on base $V1 (D76: the oldest system of its interface level)"; exit 1; }
 grep -q "^pkg zpkg-new" $W/r/test/index-* && grep -A8 "^pkg sysutils" $(ls $W/r/test/index-* | grep -v sig | sort | tail -1) | grep -q "^depends zpkg-new" ||
     { echo "FAIL the repository has no zpkg-new, or sysutils does not depend on it"; exit 1; }
 echo "sysupdate-test: the repository: system $V0 -> $V1 -> $V2; $(grep -c '^pkg ' $(ls $W/r/test/index-* | grep -v sig | sort | tail -1)) packages"
@@ -124,8 +131,7 @@ step() {        # step N CMD...: one command, its output and status into /tests/
 { cat $OUT/net.sh; echo 'cp /tests/conf.r /etc/zpkg.conf; zpkg -Qi zpkg > /tests/o0 2>&1'
   step 1 'zpkg -Syu'; step 2 'zpkg-new -Syu'; step 3 'zpkg -Qi zpkg-new sysutils'; echo 'echo s1-d""one'; } >$OUT/s1.sh
 { cat $OUT/net.sh; step 4 'uname'; step 5 'zpkg -Syu'; step 6 'zpkg -Qi zpkg sysutils base'
-  echo 'cp /tests/conf.r2 /etc/zpkg.conf'; step 7 'zpkg -Syu'; echo 'echo s2-d""one'; } >$OUT/s2.sh
-{ cat $OUT/net.sh; step 8 'zpkg -Syu'; echo 'echo s3-d""one'; } >$OUT/s3.sh
+  echo 'cp /tests/conf.r2 /etc/zpkg.conf'; step 7 'zpkg -Syu'; step 8 'zpkg -Qi cu'; echo 'echo s2-d""one'; } >$OUT/s2.sh
 { cat $OUT/net.sh; step 9 'uname'; step 10 'cat /etc/motd'; step 11 'zpkg -Qi base zpkg'; step 12 'zpkg -Syu'
   echo 'dmesg > /tests/dmesg; sync; echo s4-d""one'; } >$OUT/s4.sh
 { cat $OUT/net.sh; echo 'cp /tests/conf.r /etc/zpkg.conf'; step 21 'zpkg -Syu'; echo 'echo m-d""one'; } >$OUT/sm.sh
@@ -177,6 +183,7 @@ conf_files() {
 }
 
 part_b() {
+    # D76: the trial's confirmation on the disk (zpkg), so a power-off loses nothing; packages live while a system waits
     local n=b d=$OUT/b; rm -rf $d; mkdir -p $d/boot/S $d/boot/Zenix
     conf_files 8098
     root_img $d/root.img $O/build/zenix.hdf || { R "FAIL b: the root image"; return; }
@@ -186,6 +193,8 @@ part_b() {
         $d/boot/zenixboot=zenixboot $d/boot/Zenix/zenix=Zenix/zenix >/dev/null &&
         python3 tools/mkcard.py ide $d/disk.hdf $d/ffs.img $d/root.img >/dev/null || { R "FAIL b: the disk"; return; }
     FAST=8192 fsconf $d/b.fs-uae $d/disk.hdf      # (on 2 MB of chip RAM alone the confirmation is lost: see the notes)
+    # run 1: the old zpkg, zpkg-new writes V1; reboot: the trial's first start (zenixboot installs, zup, zpkg --staged);
+    # then the power is cut at the prompt (FS-UAE killed: chip RAM, and login's note in it, gone)
     cat >$d/keys.txt <<EOF
 wait zenix:/# 900
 sleep 2
@@ -195,28 +204,15 @@ send reboot\r
 wait (?m)^klog: boot [0-9]+, 300
 wait zenix:/# 1500
 sleep 2
-send sh /tests/s2.sh\r
-wait (?m)^s2-done 3000
-send reboot\r
-wait (?m)^klog: boot [0-9]+, 300
-wait zenix:/# 900
-sleep 2
-send sh /tests/s3.sh\r
-wait (?m)^s3-done 3000
-send reboot\r
-wait (?m)^klog: boot [0-9]+, 300
-wait zenix:/# 1500
-sleep 2
-send sh /tests/s4.sh\r
-wait (?m)^s4-done 3000
+send sync\r
+sleep 3
 stop
 EOF
-    inner b $d/b.fs-uae 9000 $d/keys.txt 8098
+    inner b $d/b.fs-uae 6000 $d/keys.txt 8098
     unshare --map-root-user --map-auto -nm $OUT/inner-b.sh >$d/run.log 2>&1 || R "FAIL b: the run ($(grep -a 'FAIL\|timed out' $d/run.log | head -2 | tr '\n' ' '))"
     tr -d '\r' <$d/run.log | sed 's/\x1b\[[0-9;:]*[mK]//g' >$d/log.txt
-    python3 tools/ffsread.py $d/disk.hdf --part ZR0 dump $d/root-after.img
-    for i in 0 1 2 3 4 5 6 7 8 9 10 11 12; do get $d/root-after.img /tests/o$i >$d/o$i; done
-    get $d/root-after.img /tests/dmesg >$d/dmesg
+    python3 tools/ffsread.py $d/disk.hdf --part ZR0 dump $d/root-1.img
+    for i in 0 1 2 3; do get $d/root-1.img /tests/o$i >$d/o$i; done
     local L=$d/log.txt
     check "b: the old system (zpkg $V0, the image of $OLD) runs" "$(has $d/o0 "^Version .*\($V0\)")"
     check "b: 1. zpkg -Syu with the old zpkg: zpkg-new installed live, the rest waits for Zenix $V1, the system only downloaded" \
@@ -226,38 +222,71 @@ EOF
     check "b: 2. zpkg-new -Syu writes Zenix $V1 to the boot partition (read back and checked)" \
         "$([ "$(inorder $d/o2 "writing Zenix .*\($V1\) to the boot partition \(ide0p1, Zenix/zenix-update.zup" "Zenix .*\($V1\) is ready on the boot partition")" = ok ] &&
             [ "$(has $d/o2 '^r2=0')" = ok ] && echo ok || echo bad)"
-    local nw; nw=$(grep -a '^zpkg: to finish: reboot' $d/o2 | tail -1 | sed -n 's/.* and \([0-9]*\) packages\{0,1\})$/\1/p')
-    check "b: ... nothing installed live; its last line: reboot, the restart installs the system and the $nw staged packages" \
-        "$([ -n "$nw" ] && [ "$nw" -gt 0 ] && [ "$(grep -a '^zpkg: ' $d/o2 | tail -1)" = "zpkg: to finish: reboot (the restart installs Zenix 0.2 and $nw packages)" ] &&
+    local nw; nw=$(grep -a '^zpkg: [0-9]* packages\{0,1\} waits\{0,1\} for the new system: restart to finish$' $d/o2 | tail -1 | sed 's/^zpkg: \([0-9]*\) .*/\1/')
+    check "b: ... V1 is the first system with an interface level: its $nw changed packages wait (said plainly), the last line asks for a restart" \
+        "$([ -n "$nw" ] && [ "$nw" -gt 0 ] && [ "$(grep -a '^zpkg: ' $d/o2 | tail -1)" = "zpkg: restart to finish the system update (Zenix 0.2, $V1)" ] &&
             [ "$(has $d/o2 '^zup: installing')" = bad ] && echo ok || echo bad)"
     check "b: 3. reboot: the owner's zenixboot checks the signature, installs the kernel, zup the root half" \
         "$(inorder $L 'sh /tests/s1.sh' 'update: signed by test key' "update: installing version $V1" 'renamed zenix.new to zenix' "^zup: installed Zenix .*\($V1\)")"
-    check "b: ... the new system runs (uname $V1)" "$(has $d/o4 "\($V1\) m68k")"
-    check "b: ... the same start installs the $nw staged packages (init runs zpkg --staged before the first login)" \
-        "$(inorder $L "^zup: installed Zenix .*\($V1\)" "^zpkg: installing what waited for Zenix" "^zpkg: $nw packages installed with Zenix" 'zenix:/# ')"
-    check "b: 4. zpkg -Syu after the restart: everything is up to date (sysutils, zpkg and base are $V1)" \
-        "$([ "$(has $d/o5 '^r5=0')" = ok ] && [ "$(has $d/o5 "^zpkg: everything is up to date")" = ok ] && [ "$(grep -ac "^Version .*($V1)" $d/o6)" = 3 ] && echo ok || echo bad)"
-    check "b: 5. a second update while the first is still on the partition: refused (restart first), nothing written" \
-        "$([ "$(has $d/o7 "holds Zenix $V1, which zenixboot has not finished with")" = ok ] && [ "$(has $d/o7 '^r7=1')" = ok ] && echo ok || echo bad)"
-    check "b: ... the next start retires the first one (came up, renamed .done)" \
-        "$(inorder $L 'sh /tests/s2.sh' "version $V1 came up" 'renamed zenix-update.zup to zenix-update.done')"
-    check "b: 6. zpkg -Syu (the new /bin/zpkg) writes Zenix $V2 onto the volume AmigaOS has written to since (nothing waits for it; reboot)" \
-        "$([ "$(has $d/o8 "Zenix .*\($V2\) is ready on the boot partition")" = ok ] && [ "$(has $d/o8 '^r8=0')" = ok ] && [ "$(has $d/o8 'wait')" = bad ] && [ "$(grep -a '^zpkg: ' $d/o8 | tail -1)" = "zpkg: to finish: reboot (the restart installs Zenix 0.2)" ] && echo ok || echo bad)"
-    check "b: 7. reboot: Zenix $V2 installed and running, base $V2 with the new motd" \
-        "$([ "$(inorder $L 'sh /tests/s3.sh' "update: installing version $V2" "^zup: installed Zenix .*\($V2\)")" = ok ] &&
-            [ "$(has $d/o9 "\($V2\) m68k")" = ok ] && [ "$(has $d/o10 'Zenix updated twice')" = ok ] && [ "$(grep -ac "^Version .*($V2)" $d/o11)" = 2 ] && echo ok || echo bad)"
-    check "b: ... zpkg -Syu then says everything is up to date" "$([ "$(has $d/o12 'everything is up to date')" = ok ] && [ "$(has $d/o12 '^r12=0')" = ok ] && echo ok || echo bad)"
-    ffs_get_b() { rm -rf $d/bootx; mkdir -p $d/bootx; python3 tools/ffsread.py $d/disk.hdf --part ZB0 extract $d/bootx; }
-    ffs_get_b
+    check "b: ... the same start: zpkg --staged confirms the trial on the boot partition, takes the bundle off, installs the $nw staged packages" \
+        "$(inorder $L "^zup: installed Zenix .*\($V1\)" "^zpkg: the system update to Zenix .*\($V1\) is confirmed: it runs" "^zpkg: the system update to Zenix $V1 is finished" "^zpkg: $nw packages installed with Zenix" 'zenix:/# ')"
+    rm -rf $d/bootx; mkdir -p $d/bootx; python3 tools/ffsread.py $d/disk.hdf --part ZB0 extract $d/bootx
     local z=$d/bootx/Zenix
-    check "b: the boot partition at the end: zenix is V2's kernel, zenix.old V1's, V1's bundle .done, V2's still there (its trial)" \
-        "$(cmp -s $z/zenix-update.zup $SYS2 && cmp -s $z/zenix-update.done $SYS1 && cmp -s $z/zenix-update.zup.sig $SYS2.sig &&
+    check "b: ... after the power cut the disk says it: state confirmed for $V1, no bundle left" \
+        "$(grep -q '^phase confirmed$' $z/state && grep -q "^version $V1$" $z/state && [ ! -e $z/zenix-update.zup ] && [ ! -e $z/zenix-update.zup.sig ] && echo ok || echo bad)"
+    boot_check b $d/disk.hdf $d/zb0-1.img "after the trial's first start" $d/ffs.img
+    # the partner's state (an older zpkg placed the trial, nothing confirmed it, the note lost): the state file back to
+    # "trial" and V1's bundle back on the partition, the root as run 1 left it
+    sed -i 's/^phase confirmed$/phase trial/' $z/state
+    cp $SYS1 $z/zenix-update.zup; cp $SYS1.sig $z/zenix-update.zup.sig
+    python3 tools/mkffs.py $d/ffs2.img 16632K ZenixBoot $d/bootx/S/Startup-Sequence=S/Startup-Sequence $d/bootx/zenixboot=zenixboot \
+        $(for f in $z/*; do printf '%s=Zenix/%s ' $f $(basename $f); done) >/dev/null &&
+        python3 tools/mkcard.py ide $d/disk2.hdf $d/ffs2.img $d/root-1.img >/dev/null || { R "FAIL b: the second disk"; return; }
+    FAST=8192 fsconf $d/b2.fs-uae $d/disk2.hdf
+    # run 2: a cold start (no note): zpkg -Syu confirms and retires with no restart; the V2 list: cu live, V2 written at
+    # once; one reboot installs V2
+    cat >$d/keys2.txt <<EOF
+wait zenix:/# 1500
+sleep 2
+send sh /tests/s2.sh\r
+wait (?m)^s2-done 3000
+send reboot\r
+wait (?m)^klog: boot [0-9]+, 300
+wait zenix:/# 1500
+sleep 2
+send sh /tests/s4.sh\r
+wait (?m)^s4-done 3000
+stop
+EOF
+    inner b2 $d/b2.fs-uae 6000 $d/keys2.txt 8098
+    unshare --map-root-user --map-auto -nm $OUT/inner-b2.sh >$d/run2.log 2>&1 || R "FAIL b: the second run ($(grep -a 'FAIL\|timed out' $d/run2.log | head -2 | tr '\n' ' '))"
+    tr -d '\r' <$d/run2.log | sed 's/\x1b\[[0-9;:]*[mK]//g' >$d/log2.txt
+    python3 tools/ffsread.py $d/disk2.hdf --part ZR0 dump $d/root-after.img
+    for i in 4 5 6 7 8 9 10 11 12; do get $d/root-after.img /tests/o$i >$d/o$i; done
+    get $d/root-after.img /tests/dmesg >$d/dmesg
+    L=$d/log2.txt
+    check "b: 4. a cold start with the trial unconfirmed: zenixboot hands Zenix $V1 over again (no evidence, no question)" \
+        "$([ "$(has $L "Zenix $V1 was installed and not yet confirmed")" = ok ] && [ "$(has $L 'start the previous version')" = bad ] && [ "$(has $d/o4 "\($V1\) m68k")" = ok ] && echo ok || echo bad)"
+    check "b: 5. zpkg -Syu (up to date) confirms the trial on the disk and takes the bundle off: no extra restart" \
+        "$([ "$(inorder $d/o5 "is confirmed: it runs" "the system update to Zenix $V1 is finished" '^zpkg: everything is up to date')" = ok ] &&
+            [ "$(has $d/o5 '^r5=0')" = ok ] && [ "$(has $d/o5 'restart')" = bad ] && [ "$(grep -ac "^Version .*($V1)" $d/o6)" = 3 ] && echo ok || echo bad)"
+    check "b: 6. the V2 list at once (no restart between): cu installed live while V2 is written to the boot partition" \
+        "$([ "$(inorder $d/o7 '^zup: installing' '^zpkg: 1 package installed' "Zenix .*\($V2\) is ready on the boot partition" "^zpkg: restart to finish the system update \(Zenix 0.2, $V2\)$")" = ok ] &&
+            [ "$(grep -a '^zpkg: ' $d/o7 | tail -1)" = "zpkg: restart to finish the system update (Zenix 0.2, $V2)" ] &&
+            [ "$(has $d/o7 '^r7=0')" = ok ] && [ "$(has $d/o7 'wait')" = bad ] && [ "$(has $d/o8 "^Version .*\($V2\)")" = ok ] && echo ok || echo bad)"
+    check "b: 7. one reboot: Zenix $V2 installed and running (confirmed on the disk at once), base $V2 with the new motd" \
+        "$([ "$(inorder $L 'sh /tests/s2.sh' "update: installing version $V2" "^zup: installed Zenix .*\($V2\)" "is confirmed: it runs")" = ok ] &&
+            [ "$(has $d/o9 "\($V2\) m68k")" = ok ] && [ "$(has $d/o10 'Zenix updated twice')" = ok ] && [ "$(grep -ac "^Version .*($V2)" $d/o11)" = 2 ] && echo ok || echo bad)"
+    check "b: ... zpkg -Syu then says everything is up to date, nothing more" \
+        "$([ "$(grep -a '^zpkg: ' $d/o12 | tail -1)" = "zpkg: everything is up to date" ] && [ "$(has $d/o12 '^r12=0')" = ok ] && echo ok || echo bad)"
+    rm -rf $d/bootx; mkdir -p $d/bootx; python3 tools/ffsread.py $d/disk2.hdf --part ZB0 extract $d/bootx
+    check "b: the boot partition at the end: zenix is V2's kernel, zenix.old V1's, the state confirmed for V2, no bundle" \
+        "$([ ! -e $z/zenix-update.zup ] && [ ! -e $z/zenix-update.zup.sig ] && grep -q '^phase confirmed$' $z/state && grep -q "^version $V2$" $z/state &&
            python3 -I -c '
 import sys; sys.path.insert(0, "tools"); import mkzup
 k, o = open(sys.argv[1], "rb").read(), open(sys.argv[2], "rb").read()
-sys.exit(0 if mkzup.kernel_version(k)[0] == int(sys.argv[3]) and mkzup.kernel_version(o)[0] == int(sys.argv[4]) else 1)' $z/zenix $z/zenix.old $V2 $V1 &&
-           grep -q '^phase trial$' $z/state && echo ok || echo bad)"
-    boot_check b $d/disk.hdf $d/zb0.img "after both updates" $d/ffs.img
+sys.exit(0 if mkzup.kernel_version(k)[0] == int(sys.argv[3]) and mkzup.kernel_version(o)[0] == int(sys.argv[4]) else 1)' $z/zenix $z/zenix.old $V2 $V1 && echo ok || echo bad)"
+    boot_check b $d/disk2.hdf $d/zb0.img "after both updates" $d/ffs2.img
     e2fsck -fn $d/root-after.img >$d/e2fsck.log 2>&1 && R "PASS b: the root: e2fsck -fn clean" || R "FAIL b: the root: e2fsck (log $d/e2fsck.log)"
     check "b: no process faulted" "$(grep -aq '\[kernel\]' $d/dmesg && echo bad || echo ok)"
 }
@@ -433,11 +462,11 @@ part_o() {
     check "o: ... everything current: /bin/deskprefs and its page are sysutils' alone, zpkg -Qu names nothing, zpkg -Syu: up to date" \
         "$([ "$(has $d/o45 "\($VC\) m68k")" = ok ] && [ "$(grep -ac 'is owned by' $d/o46)" = 2 ] && [ "$(grep -ac 'is owned by sysutils' $d/o46)" = 2 ] &&
             [ "$(grep -avc '^r47=' $d/o47)" = 0 ] && [ "$(has $d/o48 '^zpkg: everything is up to date')" = ok ] && echo ok || echo bad)"
-    check "o: 5. the new zpkg: a live move (/bin/rev to coreutils) with a new system: nothing live, the system written, reboot asked" \
-        "$([ "$(has $d/o50 "Zenix .*\($VD\) is ready on the boot partition")" = ok ] && [ "$(has $d/o50 '^zup: installing')" = bad ] &&
-            [ "$(grep -a '^zpkg: ' $d/o50 | tail -1 | grep -c '^zpkg: to finish: reboot (the restart installs Zenix 0.2 and [0-9]* packages\{0,1\})$')" = 1 ] && echo ok || echo bad)"
+    check "o: 5. the new zpkg: a live move (/bin/rev to coreutils) with a new system of the same interface level: the move installed live (D76), the system written, a restart asked" \
+        "$([ "$(has $d/o50 "Zenix .*\($VD\) is ready on the boot partition")" = ok ] && [ "$(has $d/o50 '^zup: installing')" = ok ] &&
+            [ "$(grep -a '^zpkg: ' $d/o50 | tail -1)" = "zpkg: restart to finish the system update (Zenix 0.2, $VD)" ] && echo ok || echo bad)"
     check "o: 6. one reboot: Zenix $VD and the staged packages; /bin/rev is coreutils' alone and works; -Qu nothing; -Syu up to date" \
-        "$([ "$(inorder $L 'sh /tests/so6.sh' "^zup: installed Zenix .*\($VD\)" "^zpkg: [0-9]+ packages? installed with Zenix" 'zenix:/# ')" = ok ] &&
+        "$([ "$(inorder $L 'sh /tests/so6.sh' "^zup: installed Zenix .*\($VD\)" 'zenix:/# ')" = ok ] &&
             [ "$(has $d/o51 "\($VD\) m68k")" = ok ] && [ "$(grep -ac 'is owned by' $d/o52)" = 1 ] && [ "$(has $d/o52 '/bin/rev is owned by coreutils')" = ok ] &&
             [ "$(grep -avc '^r53=' $d/o53)" = 0 ] && [ "$(has $d/o54 '^zpkg: everything is up to date')" = ok ] && [ "$(has $d/o55 'one restart')" = ok ] && echo ok || echo bad)"
     python3 -I - $d/root-after.img $W/ro3 <<'PYEOF' >$d/vers.log 2>&1

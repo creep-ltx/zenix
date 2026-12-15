@@ -2461,7 +2461,9 @@ outputs (`tools/cmds-test.sh`).
   number, the 16-byte string, then `ZSRV` and a word of the roots the kernel has a server built in for (1 ext2, 2
   ZenixFS: the shipped kernel 1, kernel-zfs 3). zenixboot refuses a bundle whose kernel says it has no ZenixFS server
   when the installed kernel says it has one (`roots_check`, docs/man/zenixboot.txt); a record without `ZSRV` (every
-  kernel before D19) is no evidence and refuses nothing.
+  kernel before D19) is no evidence and refuses nothing. D76 grew it by `ZABI` and a word: the system interface
+  level (`ZENIX_ABI`, kernel/version.h; kept honest by `tools/abi.py` and `kernel/abi.sum`), from which
+  `tools/mkrepo.py` sets a changed package's `depends base` to the oldest system that can run it (docs/d76-updates.md).
 - **Optimisation: hot paths `-O2`, cold code `-Os`** (the golden path). Whole files at `-Os` (`KOPT_*` in the
   Makefile): the cold drivers `floppy`, `emmc`, `a3000`, `rtc`, `kbd` (every wait in them timed by the E-clock or a
   timer; DESIGN D13 step 0), `gfx` and `term` (set-up code; the glyph drawing and the per-character path `-O2` by a
