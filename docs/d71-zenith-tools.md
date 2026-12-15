@@ -4,7 +4,7 @@ The partner's order (docs/decisions.md 2026-12-14, "Order of the remaining Zenit
 the small tools after the editor. Batch 1 is six programs: a calculator, a system monitor, screenshots, software and
 updates, a Markdown viewer, help and fonts. Later batches (not here): archives in Files, NFS and SFTP places in Files,
 the PDF viewer. Revision 1, 2026-12-14, branch `d70-tools`: the design (sections 1-10), then the programs as built
-(section 11 on).
+(section 11 on). Batch 1 built on the same branch (section 11).
 
 The partner's two reminders for this batch, binding on every tool:
 - **Modern in look and behaviour:** layouts of a desktop app of today (a header with the main actions, a sidebar
@@ -306,3 +306,108 @@ plain ZEXE program like the other Zenith programs (D70 8.4: ZEX2 for the kit is 
 1. Design, claims, the shared module, pngw and the host tests (6)
 2. zenith-calc (4)  3. zenith-monitor (6)  4. zenith-shot and grab (6)  5. zenith-software (6)
 6. mdr.c and zenith-mdview (8)  7. zenith-help (5)  8. the FS-UAE test, screenshots, sizes, the review (6)
+
+## 11. Batch 1 as built (2026-12-15, branch `d70-tools`)
+
+### 11.1 What was built (against sections 1-6)
+
+- **The six programs and the helper** as designed, each `/bin/zenith-NAME` in the package `zenith`, a launcher entry
+  (`display/zenith/apps/`: Calculator, System Monitor, Screenshot, Software, Markdown with `types md markdown`, Help
+  with `types ttf font`), a manual page, its keys file (`-K`) and settings (the window's size kept).
+- **The shared frame** `display/ztools/zx.c` (about 10 KB of 68k code): the window and loop, the settings file,
+  header segments, buttons, a table (columns, sort header, hover, scroll bar, virtual rows), fields over libz's line
+  editor, the inline bar (messages that time out, questions with buttons, a password field), progress, the theme's
+  mono font fixed width (`zx_mono`, see 11.4). `zrun.c` (a command's output whole, streamed, or as a job with sudo's
+  question answered), `pngw.c`, `mdr.c`, `calcnum.c`.
+- **Departures from the design, each with its reason:**
+  - zenith-shot keeps no whole picture where it need not: `-s` streams the helper's rows straight into the PNG file
+    and a thumbnail (an 800 x 600 grab is 1.9 MB; the 8 MB test A1200 had 1.1 MB of fast RAM free, and the first
+    version's growing buffer failed there); the region's dimmed screen is uploaded as strips while it streams, and
+    after the drag only the region is read again (the screen behind the region's window is drawn again first, so a
+    change in those 0.6 s, the clock, is taken). The window's "Screen" keeps the picture (for its preview, Save and
+    Copy) and, when that memory is not there, saves it straight into its file instead and says so.
+  - The region's window (`WK_GUEST`) was placed at 0,0 by the session in the test (the panel stays in front of it):
+    the drawing maps window to screen coordinates by the window's inside origin either way.
+  - zenith-mdview and zenith-help follow links by keyboard too (Tab chooses the next link, Return follows it, as a
+    browser does); the tests use that.
+  - The monitor never starts the network server for a look (a socket call would start `netd`, D11): it looks for
+    `netd` in the process list first. Ended processes not yet waited for (zombies, state 5) are left out of the list.
+  - The PNG's zlib header and Adler-32 are written by pngw.c: Zenix's miniz build defines `mz_adler32` as nothing
+    (user/miniz/miniz.h), so tdefl's zlib mode wrote a wrong check (found by reading the PNG back with PIL).
+
+### 11.2 Tests
+
+- `tools/ztools-host-test.sh` (the PC, ASan and UBSan): 400 random sums, differences, products and quotients of
+  decimals equal Python's `decimal` at 16 digits; 16 fixed cases (0.1+0.2, powers, percent, mod, errors); 12 cases
+  of the programmer's words (8/16/32/64 bits, signed, rotations, shifts); PNGs of 1 x 1, 17 x 5 and 800 x 600 read
+  back by PIL equal; the Markdown test document's text, links, table, tasks, code, anchor and find; 60 random
+  documents of Markdown's signs laid out (this found an overflow in `md_text_of`, fixed).
+- `tools/ztools-test.sh` (FS-UAE, the A1200 with 8 MB, a pretend card of 800 x 600 x 32 in Daylight, Heritage and
+  Undercity, then 640 x 256; in `tools/check.sh`'s list): each tool driven by keys and its verbose lines and dumps
+  checked (11.5 lists the results).
+
+### 11.3 Sizes (68k, the files; the tools' own code is text of their objects at -Os)
+
+| Program | File | Its own code | Budget (7) |
+|---|---|---|---|
+| zenith-calc | 83,636 | 21.4 KB (calc 12.4, calcnum 9.1) | 60 KB |
+| zenith-monitor | 76,208 | 13.2 KB | 64 KB |
+| zenith-shot | 89,020 | 17.9 KB (shot 14.7, zrun 1.8, pngw 1.4; miniz's tdefl about 9) | 72 KB |
+| zenith-software | 75,808 | 14.6 KB (software 12.8, zrun 1.8) | 64 KB |
+| zenith-mdview | 84,784 | 21.3 KB (mdview 7.9, mdr 13.4) | 72 KB |
+| zenith-help | 101,536 | 32.0 KB (help 16.7, mdr 13.4, zrun 1.8) | 80 KB |
+| /lib/zenith/grab | 8,848 | 1.9 KB | 12 KB |
+
+Plus the shared frame (zx.c, up to 10.6 KB, less after `--gc-sections`). **Every program is over its budget by
+12-22 KB:** the budget took libzt, libdisplay and libz as 45 KB; they are about 50-55 KB of each file (the theme
+reader alone is 16 KB), with 64-bit division from libgcc in the calculator. The tools' own code is 13-32 KB. The
+fix is the kit as a shared library (D70 8.4, D13's library stage): six tools open at once then carry it once.
+
+### 11.4 Kit and server changes wanted (not made here: libzt and the server belong to another helper now)
+
+1. **`RM_PIXELS` and `RM_WINS` for the desktop session's user** (displayd `remote()`: `m->uid != 0` refused): then
+   `/lib/zenith/grab` and its set-user-id are removed and zenith-shot asks the server itself.
+2. **A table widget, a header bar with segments, an inline bar and a canvas in libzt** (the frame zx.c builds them
+   from the kit's drawing; zenith-files and zenith-settings have their own copies of the same pieces).
+3. **The themes' `font-mono` is a proportional font** in Daylight (`font-mono go 14`; `term-font go-mono 14`): code
+   in a document is not aligned. zx_mono loads Go Mono itself while the theme's mono font is proportional (one more
+   font in the server's table); the theme files (tools/mkthemes.py) should name `go-mono`.
+4. **Icons:** `calculator`, `monitor`, `camera`, `software`, `help` in the icon set (`zt_iconname`); the tools use
+   `program`, `screen`, `picture`, `package`, `info` meanwhile.
+5. **An italic font role** (`ZF_ITALIC`): italic is drawn in the dim colour.
+6. **A larger clipboard or one by file** (`DPY_CLIPMAX` 64 KB): a screenshot larger than that is copied as its path.
+7. **The kernel's CPU accounting** (a time a process in `struct uproc`, an idle count): the monitor's figure is an
+   estimate from the run queue (section 4.2), and in the tests it reads the monitor's own drawing too.
+8. **A frameless window kind above the panel** (`WK_OVERLAY`) for the region picker.
+
+### 11.5 Results and speed (FS-UAE's A1200, a 68EC020 at 14 MHz, 8 MB; **an emulator's figures**, Zenith's minimum is a 68030 with 16 MB)
+
+| | Daylight / Heritage / Undercity (800 x 600) | 640 x 256 |
+|---|---|---|
+| start, the window shown (the first start of all: 3.5 s, the keys file written; the Markdown viewer's first: 10.9 s, Go Mono's cache made by ttf2font) | calc 2.0-2.8 s, monitor 2.6-3.4 s, shot 1.1-1.5 s, software 1.9-2.6 s, mdview 2.7-3.5 s, help 3.5-4.3 s | 1.5-2.8 s |
+| zenith-software's lists (zpkg -Q, -Ss, -Qu: 47 manifests read) | 14.4 s after the window | the same |
+| the test document laid out (621 bytes, 540 pixels high) | 0.15-0.33 s | |
+| zenith-shot -s, the screen saved (the helper's pipe and the PNG; the PNG's part) | Daylight 41 s (31 s), Heritage 38 s (24 s) with 4 probes; Undercity 426 s (388 s) with 4 probes, 232 s (224 s, 493 KB instead of 128 KB) by runs | 12.8 s (9.5 s) by runs |
+| a region of 300 x 180 saved | 2.8-3.1 s | |
+
+**The PNG's deflate is the slow part** (miniz's tdefl in C on a 68020: about 6-20 KB of pixels a second). Kept: runs
+only (TDEFL_RLE_MATCHES), the fastest of the compressing modes measured, at the cost of a larger file for a noisy
+wallpaper. Faster would be a deflate written for the 68k, or a stored (uncompressed) PNG as a setting for slow
+machines: neither built (11.6). The other figures are the kit's (a libzt program's start is mostly the theme read and
+the fonts asked for) and zpkg's.
+
+All checks pass (FS-UAE, 2026-12-15: 31 checks in the three themes and at 640 x 256; the PC: ztools-host-test).
+
+### 11.6 What is left
+
+- **Not tested in FS-UAE:** installing and removing through zenith-software against a package repository (the zpkg
+  tests' repository needs the network namespace and the A2065: the window was checked against `zpkg -Q`, `-Qi`, an
+  empty stored list and `-Sy`'s error); sudo's password question answered from the window (the desktop in the tests
+  is root's, so zpkg runs without sudo; `zrun.c`'s question test is read from sudo's source, `user/zpw.c`); grab let in
+  for a desktop session's user other than root (refused for another user: tested).
+- **Speed:** the screenshot's PNG (11.5); the kit's start (11.4: a shared libzt would also shorten it).
+- **Left out, as the partner allowed for size:** tooltips, context menus, a text selection in the Markdown viewer, a
+  wheel (Zenix has no wheel events), animations; the tape of the calculator is not kept; the monitor shows no chip/fast
+  split a process.
+- **Kit and server changes:** 11.4. **Later batches:** archives, NFS and SFTP places in Files, the PDF viewer.
+- **Real hardware:** nothing of this ran on a real card.
