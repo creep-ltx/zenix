@@ -71,7 +71,8 @@ OPTIONS
 
     Keys: every key is the keys file's, ~/.config/zenith-archive/keys,
     written with the built-in keys when missing. The built-in keys: Ctrl+O
-    open, Ctrl+N new, Ctrl+E extract, Ctrl+D add, Del remove, Ctrl+F or /
+    open (the desktop's file chooser), Ctrl+N new, Ctrl+E extract, Ctrl+D
+    add a file (the chooser; several: drop them), Del remove, Ctrl+F or /
     find, Return enter, Backspace or Alt+Up up a folder, Space mark,
     Ctrl+A mark all, F1 the keys, Ctrl+Q or Ctrl+W end, Esc cancel (or stop
     the work under way).

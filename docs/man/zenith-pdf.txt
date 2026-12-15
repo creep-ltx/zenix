@@ -39,7 +39,8 @@ OPTIONS
     -K      print the built-in keys (the keys file's format) and end
 
     Keys: ~/.config/zenith-pdf/keys, written with the built-in keys when
-    missing: Right and Left the next and the previous page, Down and Up
+    missing: Ctrl+O open a file (the desktop's file chooser), Right and
+    Left the next and the previous page, Down and Up
     scroll, Space or Shift+Down and Backspace or Shift+Up a screen,
     Ctrl+Up and Ctrl+Down the first and the last page, + or = and - zoom,
     w fit the width, p fit the page, F9 the sidebar, Ctrl+F or / find, F3

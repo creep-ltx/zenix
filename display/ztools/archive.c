@@ -968,22 +968,50 @@ static const char defaults[] =
     "<BS> up\n<A-Up> up\n<Space> mark\n<C-a> mark-all\n<F1> help\n<Help> help\n<C-q> quit\n<C-w> quit\n<Esc> cancel\n";
 static struct kbind binds[40];
 static struct keyset K = { actname, A_N, binds, 0, 40, "" };
+static void here_dir(char *d, int room)  /* the archive's folder, else home */
+{
+    const char *h = getenv("HOME");
+    snprintf(d, (u32)room, "%s", arcpath[0] ? arcpath : h && *h ? h : "/");
+    char *s = arcpath[0] ? strrchr(d, '/') : 0;
+    if (s && s != d) *s = 0;
+}
+static void chose_open(const char *p)
+{
+    if (!p) return;
+    cwd[0] = 0;
+    if (load(p)) zx_bar_set(&bar, ZXI_ERR, "%s: %s", base(p), listerr);
+    refresh();
+}
+static void chose_add(const char *p)
+{
+    if (!p) return;
+    char *v[1] = { (char *)p };
+    add_paths(v, 1);
+    layout();
+    zx_dirty = ZX_ALL;
+}
 static void act(int a)
 {
     int busy = job.pid && !job.done;
     switch (a) {
-    case A_OPEN: case A_NEW:
-        zx_field_set(&namef, a == A_OPEN && have_arc ? arcpath : "");
-        zx_bar_set(&bar, ZXI_ASK, a == A_OPEN ? "Open the archive" : "Drop files here, or name the new archive and add its files with Add:");
-        if (a == A_OPEN) { bar.field = &namef; namef.focus = 1; bar.btn[0] = "Cancel"; bar.btn[1] = "Open"; bar.nbtn = 2; ask = 5; }
-        else { bar.until = sys_ticks() + 600; close_arc(); arcpath[0] = 0; cwd[0] = 0; refresh(); }
+    case A_OPEN: {                      /* the kit's file chooser (D70 stage 13) */
+        char d[ZPATH_MAX];
+        here_dir(d, sizeof d);
+        zt_choose("Open an archive", d, 0, 0, chose_open);
+        break;
+    }
+    case A_NEW:
+        zx_bar_set(&bar, ZXI_INFO, "Drop files here to make a new archive");
+        bar.until = sys_ticks() + 600; close_arc(); arcpath[0] = 0; cwd[0] = 0; refresh();
         break;
     case A_EXTRACT: if (!busy) ask_extract(); break;
-    case A_ADD:
-        zx_field_set(&namef, "");
-        zx_bar_set(&bar, ZXI_ASK, "Add (a path; or drop files on the window)");
-        bar.field = &namef; namef.focus = 1; bar.btn[0] = "Cancel"; bar.btn[1] = "Add"; bar.nbtn = 2; ask = 6;
+    case A_ADD: {                       /* a file chosen (several: drop them on the window) */
+        if (busy) break;
+        char d[ZPATH_MAX];
+        here_dir(d, sizeof d);
+        zt_choose("Add to the archive", d, 0, 0, chose_add);
         break;
+    }
     case A_REMOVE: if (!busy) remove_chosen(); break;
     case A_FIND: search_focus = 1; zx_dirty |= D_HEAD; break;
     case A_ENTER: open_member(); break;

@@ -182,7 +182,7 @@ static void draw_page(void)
     int right = vx + vw - sb.w;
     zt_fill(zx_win, vx, vy, vw - sb.w, vh, bg);
     if (!have) {
-        zx_text(ZF_UI, vx + 4 * U, vy + 6 * U, vw - 8 * U, C(ZC_DIM), (int)bg, why[0] ? why : "Open a PDF: drop it here, or start zenith-pdf with its name.");
+        zx_text(ZF_UI, vx + 4 * U, vy + 6 * U, vw - 8 * U, C(ZC_DIM), (int)bg, why[0] ? why : "Open a PDF: Ctrl+O, or drop it here.");
         zx_scroll_draw(&sb, bg);
         return;
     }
@@ -443,22 +443,38 @@ static int open_doc(const char *p)
 }
 
 /* ---- keys and the mouse ---- */
-enum { A_NONE, A_NEXT, A_PREV, A_DOWN, A_UP, A_PGDN, A_PGUP, A_FIRST, A_LAST, A_ZIN, A_ZOUT, A_WIDTH, A_FULL, A_SIDE,
+enum { A_NONE, A_OPEN, A_NEXT, A_PREV, A_DOWN, A_UP, A_PGDN, A_PGUP, A_FIRST, A_LAST, A_ZIN, A_ZOUT, A_WIDTH, A_FULL, A_SIDE,
        A_FIND, A_FNEXT, A_FPREV, A_GOTO, A_HELP, A_QUIT, A_CANCEL, A_N };
-static const char *const actname[A_N] = { "none", "next-page", "previous-page", "down", "up", "page-down", "page-up",
+static const char *const actname[A_N] = { "none", "open", "next-page", "previous-page", "down", "up", "page-down", "page-up",
                                           "first", "last", "zoom-in", "zoom-out", "fit-width", "fit-page", "sidebar",
                                           "find", "find-next", "find-previous", "go-to", "help", "quit", "cancel" };
 static const char defaults[] =
     "# zenith-pdf's keys (docs/man/zenith-pdf.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n"
-    "[main]\n<Right> next-page\n<Left> previous-page\n<Down> down\n<Up> up\n<S-Down> page-down\n<Space> page-down\n"
+    "[main]\n<C-o> open\n<Right> next-page\n<Left> previous-page\n<Down> down\n<Up> up\n<S-Down> page-down\n<Space> page-down\n"
     "<S-Up> page-up\n<BS> page-up\n<C-Up> first\n<C-Down> last\n+ zoom-in\n= zoom-in\n- zoom-out\nw fit-width\n"
     "p fit-page\n<F9> sidebar\n<C-f> find\n/ find\n<F3> find-next\nn find-next\nN find-previous\n<C-g> go-to\n<F1> help\n"
     "<Help> help\nq quit\n<C-q> quit\n<C-w> quit\n<Esc> cancel\n";
 static struct kbind binds[48];
 static struct keyset K = { actname, A_N, binds, 0, 48, "" };
+static void chose(const char *p)
+{
+    if (!p) return;
+    open_doc(p);
+    layout();
+    zx_dirty = ZX_ALL;
+}
 static void act(int a)
 {
     switch (a) {
+    case A_OPEN: {                      /* the kit's file chooser (D70 stage 13) */
+        char d[ZPATH_MAX];
+        const char *h = getenv("HOME");
+        snprintf(d, sizeof d, "%s", have ? path : h && *h ? h : "/");
+        char *s = have ? strrchr(d, '/') : 0;
+        if (s && s != d) *s = 0;
+        zt_choose("Open a PDF", d, 0, 0, chose);
+        break;
+    }
     case A_NEXT: go_page((long)page + 1, 0); break;
     case A_PREV: go_page((long)page - 1, 0); break;
     case A_DOWN: scroll_by(10 * U); break;
@@ -573,7 +589,7 @@ static void drop(const char *paths)
 }
 static void menu(int m, int item)
 {
-    static const u8 map[3][6] = { { A_GOTO, A_FIND, A_FNEXT, A_QUIT }, { A_ZIN, A_ZOUT, A_WIDTH, A_FULL, A_SIDE },
+    static const u8 map[3][6] = { { A_OPEN, A_GOTO, A_FIND, A_FNEXT, A_QUIT }, { A_ZIN, A_ZOUT, A_WIDTH, A_FULL, A_SIDE },
                                   { A_FIRST, A_PREV, A_NEXT, A_LAST } };
     if (m >= 0 && m < 3 && item >= 0 && item < 6 && map[m][item]) act(map[m][item]);
 }
@@ -629,7 +645,7 @@ int main(int argc, char **argv)
         if (have && startpage > 1) page = (u32)(startpage - 1 < (int)P.npages ? startpage - 1 : (int)P.npages - 1);
     }
     zx_keys(&K, defaults, sizeof defaults - 1);
-    static const char m[] = "Document\tGo to page\tFind\tFind next\tQuit\n"
+    static const char m[] = "Document\tOpen...\tGo to page\tFind\tFind next\tQuit\n"
                             "View\tZoom in\tZoom out\tFit width\tFit page\tPages sidebar\n"
                             "Go\tFirst page\tPrevious page\tNext page\tLast page\n";
     dpy_menu(zx_win, m, (int)sizeof m - 1);
