@@ -164,8 +164,8 @@ const char *ttf_open(struct ttf *t, const u8 *d, u32 n)
     }
     if (!bestrank)
         return "no Unicode or Macintosh character map it can read";
+    t->cmapn = sub_ok(t, best, l, &t->cmapfmt);    /* (its length first: sub_ok reads from the table's start) */
     t->cmap = o + best;
-    t->cmapn = sub_ok(t, best, l, &t->cmapfmt);
     return 0;
 }
 
