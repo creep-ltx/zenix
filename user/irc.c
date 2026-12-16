@@ -6,16 +6,12 @@
  * /lib/tls/tlspipe, shared with mail, which carries the crypto library so that irc does not) and the reconnect. One
  * process, one loop: poll on the keys and the server, a tick a second for the clock, the keepalive and the reconnect. */
 #include "socket.h"
-#include "../net/irc/irc.h"
+#include "../net/irc/ircnet.h"
 #include "../display/keys.h"
 
-#define TLSPIPE "/lib/tls/tlspipe"
 #define CONFMAX 8192
 #define EDMAX 1000
 #define HISTN 32
-#define PING_IDLE 120                   /* seconds of silence before our PING */
-#define DEAD_IDLE 300                   /* ... and before the connection is taken for lost */
-#define TLS_SECS 150                    /* the TLS handshake after the connection (up to a minute on a 68020) */
 
 static struct irc S;
 static int tty, quit;
@@ -24,233 +20,9 @@ static int tty, quit;
 #define cols zscr_cols
 #define at(r) zscr_at(r, 1)
 
-/* ---- the connection ---- */
-enum { N_OFF, N_WAIT, N_CONNECTING, N_TLS, N_ON };
-static int nstate, sockfd = -1, rfd = -1, wfd = -1, tlspid = -1, retries, use_tls, port;
-static char host[IRC_NAMEMAX], why[120];
-static u32 retry_at, since, last_rx;
-static char tlsl[160];
-static int tlsn;
-/* the lines to the server, paced (a burst of 5, then one every 2 s: the servers' flood rule) */
-static char q[8192];
-static int qn, qsent, tokens = 5;
-static u32 token_at;
-
-static char *memchr_(char *p, int c, int n)
-{
-    for (; n > 0; n--, p++)
-        if (*p == c)
-            return p;
-    return 0;
-}
-
-static void qsend(void *u, const char *l, int n)
-{
-    (void)u;
-    if (qn + n > (int)sizeof q) {
-        irc_print(&S, 0, IRC_K_ERR, "-!- the send queue is full: a line was not sent");
-        return;
-    }
-    /* PONG and QUIT go ahead of the paced lines (a server's PING is not answered after a pasted text), at the
-     * first line not yet begun */
-    if ((!strncmp(l, "PONG ", 5) || !strncmp(l, "QUIT ", 5)) && qn > qsent) {
-        char *e = qsent && q[qsent - 1] != '\n' ? memchr_(q + qsent, '\n', qn - qsent) : 0;
-        int at = e ? (int)(e - q) + 1 : qsent;
-        memmove(q + at + n, q + at, (u32)(qn - at));
-        memcpy(q + at, l, (u32)n);
-        qn += n;
-        if (tokens < 1) tokens = 1;
-        return;
-    }
-    memcpy(q + qn, l, (u32)n);
-    qn += n;
-}
-
-static void net_close(const char *reason)
-{
-    if (sockfd >= 0) sys_close(sockfd);
-    if (rfd >= 0 && rfd != sockfd) sys_close(rfd);
-    if (wfd >= 0 && wfd != sockfd) sys_close(wfd);
-    sockfd = rfd = wfd = -1;
-    if (tlspid > 0) {                   /* its input closed: it sends close_notify and ends; in a handshake it is
-                                         * ended after 2 s */
-        int st = -2;
-        for (u32 t0 = sys_ticks(); (st = sys_waitnb(tlspid)) == -2 && sys_ticks() - t0 < 200;)
-            sys_sleep(5);
-        if (st == -2) {
-            sys_kill(tlspid);
-            st = sys_wait(tlspid);
-        }
-        if (reason && !why[0] && st == 3)
-            snprintf(why, sizeof why, "TLS error");
-    }
-    tlspid = -1;
-    qn = qsent = 0;
-    if (nstate != N_OFF && nstate != N_WAIT && reason) {
-        irc_lost(&S, why[0] ? why : reason);
-        why[0] = 0;
-    }
-    nstate = N_OFF;
-}
-
-static void schedule_retry(void)
-{
-    static const unsigned char delay[] = { 5, 10, 30, 60 };
-    if (!S.c.reconnect || quit || !host[0]) {
-        nstate = N_OFF;
-        return;
-    }
-    int d = delay[retries < 3 ? retries : 3];
-    retries++;
-    retry_at = sys_uptime() + (u32)d;
-    nstate = N_WAIT;
-    irc_print(&S, 0, IRC_K_INFO, "-!- connecting again in %d s (/connect now, /quit to stop)", d);
-}
-
-static void net_open(void)
-{
-    const char *w;
-    why[0] = 0;
-    irc_print(&S, 0, IRC_K_INFO, "-!- connecting to %s port %d%s", host, port, use_tls ? " (TLS)" : "");
-    S.now = sys_time();
-    if ((sockfd = zconnect_begin(host, port, 0, &w)) < 0) {     /* the one connection helper (socket.h) */
-        irc_print(&S, 0, IRC_K_ERR, "-!- %s port %d: %s", host, port, w);
-        sockfd = -1;
-        schedule_retry();
-        return;
-    }
-    nstate = N_CONNECTING;
-    since = sys_uptime();
-}
-
-/* the TCP connection is made: plain, the login; TLS, the helper with the socket as its descriptor 2 */
-static void net_up(void)
-{
-    if (!use_tls) {
-        rfd = wfd = sockfd;
-        nstate = N_ON;
-        last_rx = sys_uptime();
-        irc_login(&S);
-        return;
-    }
-    int in[2] = { -1, -1 }, out[2];
-    /* the pipe to the helper never blocks irc: a stalled server fills it, the keys go on */
-    if (sys_pipe2(in, O_NONBLOCK) < 0 || sys_pipe(out) < 0) {
-        snprintf(why, sizeof why, "no pipes for TLS: %s", zwhy("failed"));
-        if (in[0] >= 0) { sys_close(in[0]); sys_close(in[1]); }
-        net_close("");
-        schedule_retry();
-        return;
-    }
-    char ps[8], *argv[4];
-    snprintf(ps, sizeof ps, "%d", port);
-    argv[0] = "tlspipe"; argv[1] = host; argv[2] = ps; argv[3] = 0;
-    int io[3] = { in[0], out[1], sockfd };
-    tlspid = sys_spawn(TLSPIPE, argv, io);
-    sys_close(in[0]);
-    sys_close(out[1]);
-    sys_close(sockfd);                  /* the helper has it now */
-    sockfd = -1;
-    wfd = in[1];
-    rfd = out[0];
-    if (tlspid < 0) {
-        irc_print(&S, 0, IRC_K_ERR, "-!- cannot start %s: %s (the package tls)", TLSPIPE,
-                  zstrerror(tlspid) ? zstrerror(tlspid) : "failed");
-        tlspid = -1;
-        net_close(0);
-        return;
-    }
-    tlsn = 0;
-    nstate = N_TLS;
-    irc_print(&S, 0, IRC_K_INFO, "-!- TLS handshake (on a 68020 this takes up to a minute)");
-}
-
-/* the helper's first line */
-static void tls_line(void)
-{
-    if (!strncmp(tlsl, "info ", 5)) {     /* a word on the way (the random pool), the handshake goes on */
-        irc_print(&S, 0, IRC_K_INFO, "-!- %s", tlsl + 5);
-        tlsn = 0;
-        return;
-    }
-    if (!strncmp(tlsl, "ok", 2)) {
-        if (!strncmp(tlsl, "ok clock ", 9))
-            irc_print(&S, 0, IRC_K_INFO, "-!- the clock is not set: certificate dates checked only against %s",
-                      tlsl + 9);
-        irc_print(&S, 0, IRC_K_INFO, "-!- TLS: the certificate of %s is good", host);
-        nstate = N_ON;
-        last_rx = sys_uptime();
-        irc_login(&S);
-        return;
-    }
-    snprintf(why, sizeof why, "%s", !strncmp(tlsl, "error ", 6) ? tlsl + 6 : "the TLS helper failed");
-    net_close("");
-    /* a certificate that is not trusted stays so: no retry for that, a lost network gets one */
-    if (strstr(tlsl, "TLS:") && !strstr(tlsl, "stopped answering"))
-        nstate = N_OFF;
-    else
-        schedule_retry();
-}
-
-static void net_read(void)
-{
-    static char b[1024];
-    int n = sys_read(rfd, b, sizeof b);
-    if (n <= 0 && rfd == sockfd && n < 0 && zerrno == EAGAIN)
-        return;
-    if (n <= 0) {
-        net_close(n < 0 ? zwhy("read error") : "the server closed the connection");
-        schedule_retry();
-        return;
-    }
-    last_rx = sys_uptime();
-    S.now = sys_time();
-    if (nstate == N_TLS) {              /* the helper's line, then the stream */
-        int i = 0;
-        while (i < n && nstate == N_TLS) {
-            char c = b[i++];
-            if (c == '\n') {
-                tlsl[tlsn] = 0;
-                tls_line();
-            } else if (tlsn < (int)sizeof tlsl - 1)
-                tlsl[tlsn++] = c;
-        }
-        if (nstate == N_ON && i < n)
-            irc_input(&S, b + i, n - i);
-        return;
-    }
-    S.now = sys_time();
-    irc_input(&S, b, n);
-    if (retries && S.registered)
-        retries = 0;
-}
-
-static void net_write(void)
-{
-    u32 t = sys_ticks();
-    if (t - token_at >= 200) {          /* a line's allowance back every 2 s */
-        int k = (int)((t - token_at) / 200);
-        tokens = tokens + k > 5 ? 5 : tokens + k;
-        token_at = t;
-    }
-    while (qsent < qn && tokens > 0) {
-        char *e = memchr_(q + qsent, '\n', qn - qsent);
-        int len = e ? (int)(e - (q + qsent)) + 1 : qn - qsent;
-        int k = rfd == sockfd ? send(wfd, q + qsent, (u32)len, MSG_NOSIGNAL) : sys_write(wfd, q + qsent, (u32)len);
-        if (k == -EAGAIN || (k < 0 && rfd == sockfd && zerrno == EAGAIN))
-            return;
-        if (k <= 0) {
-            net_close(zwhy("write error"));
-            schedule_retry();
-            return;
-        }
-        qsent += k;
-        if (k == len)
-            tokens--;
-    }
-    if (qsent == qn)
-        qn = qsent = 0;
-}
+/* the connection: the shared code (net/irc/ircnet.c: the socket, the TLS helper, the paced queue, the timers and the
+ * reconnect), zenith-irc's too (DESIGN D77 3) */
+static struct ircnet N;
 
 /* ---- the screen: row 1 the title, rows 2..rows-2 the window's lines, rows-1 the status, rows the input ---- */
 #define TOP 2
@@ -265,8 +37,8 @@ static struct zled E = { ed, 0, 0, EDMAX + 1 };    /* the input row: libz's line
 
 static const char *kind_sgr(int k)
 {
-    static const char *const s[] = { "\033[36m", "", "", "\033[1;33m", "\033[35m", "\033[31m", "\033[32m" };
-    return k >= 0 && k <= IRC_K_NOTICE ? s[k] : "";
+    static const char *const s[] = { "\033[36m", "", "", "\033[1;33m", "\033[35m", "\033[31m", "\033[32m", "\033[36m" };
+    return k >= 0 && k <= IRC_K_EVENT ? s[k] : "";
 }
 
 static int width(void) { return cols - 1 - IND > 10 ? cols - 1 - IND : 10; }
@@ -371,11 +143,11 @@ static void draw_status(void)
         o += snprintf(b + o, sizeof b - (u32)o, " %d nicks", w->nn);
     if (w->scroll)
         o += snprintf(b + o, sizeof b - (u32)o, "  -more-");
-    if (nstate == N_WAIT)
-        o += snprintf(b + o, sizeof b - (u32)o, "  (again in %d s)", (int)(retry_at - sys_uptime()));
-    else if (nstate == N_CONNECTING || nstate == N_TLS)
+    if (N.state == IRCN_WAIT)
+        o += snprintf(b + o, sizeof b - (u32)o, "  (again in %d s)", (int)(N.retry_at - sys_uptime()));
+    else if (N.state == IRCN_CONNECTING || N.state == IRCN_TLS)
         o += snprintf(b + o, sizeof b - (u32)o, "  (connecting)");
-    else if (nstate == N_OFF)
+    else if (N.state == IRCN_OFF)
         o += snprintf(b + o, sizeof b - (u32)o, "  (not connected)");
     else if (S.lag > 1)
         o += snprintf(b + o, sizeof b - (u32)o, "  lag %d s", S.lag);
@@ -698,7 +470,7 @@ int main(int argc, char **argv)
         const char *u = getenv("USER");
         if (u && *u) S.c.nick = (char *)u;
     }
-    S.send = qsend;
+    ircnet_init(&N, &S);
     S.shown = shown;
     S.now = sys_time();
     irc_init(&S);
@@ -712,10 +484,10 @@ int main(int argc, char **argv)
     redraw();
     if (ks.bad[0]) irc_print(&S, 0, IRC_K_ERR, "-!- %s", ks.bad);
     irc_print(&S, 0, IRC_K_INFO, "-!- irc " IRC_VERSION ": /help for the commands; F1-F10 or Ctrl-N/Ctrl-P for the windows");
-    snprintf(host, sizeof host, "%s", S.c.server);
-    port = S.c.port;
-    use_tls = S.c.tls;
-    net_open();
+    snprintf(N.host, sizeof N.host, "%s", S.c.server);
+    N.port = S.c.port;
+    N.tls = S.c.tls;
+    ircnet_open(&N);
     u32 last_sec = 0;
     while (!quit) {
         u32 up = sys_uptime();
@@ -723,74 +495,33 @@ int main(int argc, char **argv)
         if (S.want == IRC_WANT_QUIT) {  /* the QUIT out first (the server ends the connection) */
             S.want = 0;
             quit = 2;
-            u32 t0 = sys_ticks();
-            while (qn && nstate == N_ON && sys_ticks() - t0 < 300) { tokens = 5; net_write(); }
+            N.stop = 1;
+            ircnet_flush(&N, 300);
             break;
         }
         if (S.want == IRC_WANT_CONNECT) {
             S.want = 0;
-            if (nstate != N_OFF && nstate != N_WAIT) {
-                irc_command(&S, "/quote QUIT :changing servers");
-                tokens = 5;
-                net_write();
-                net_close("changing servers");
-            }
-            snprintf(host, sizeof host, "%s", S.want_host);
-            port = S.want_port;
-            use_tls = S.want_tls;
-            retries = 0;
-            net_open();
+            ircnet_to(&N, S.want_host, S.want_port, S.want_tls);
         }
         S.want = 0;
-        if (nstate == N_WAIT && (int)(up - retry_at) >= 0)
-            net_open();
-        if ((nstate == N_CONNECTING || nstate == N_TLS) && (int)(up - since) > ZCONNECT_MS / 1000 + (nstate == N_TLS ? TLS_SECS : 0)) {
-            snprintf(why, sizeof why, "no answer in time");
-            net_close("no answer in time");
-            schedule_retry();
-        }
-        if (nstate == N_ON && (int)(up - last_rx) > DEAD_IDLE) {
-            net_close("the server stopped answering");
-            schedule_retry();
-        } else if (nstate == N_ON && (int)(up - last_rx) > PING_IDLE && !S.ping_sent)
-            irc_keepalive(&S);
+        ircnet_tick(&N);
         if (zscr_resized()) { oputs("\033[2J"); dirty_all = 1; }
-        if (up != last_sec) { last_sec = up; if (S.now % 60 == 0 || nstate == N_WAIT) dirty_status = 1; }
+        if (up != last_sec) { last_sec = up; if (S.now % 60 == 0 || N.state == IRCN_WAIT) dirty_status = 1; }
         if (dirty_all) redraw();
         if (dirty_status) { draw_title(); draw_status(); dirty_status = 0; dirty_input = 1; }
         if (dirty_input) { draw_input(); dirty_input = 0; }
         oflush();
         struct pollfd p[4];
-        int n = 0, ik = -1, ir = -1, iw = -1, iw2 = -1;
-        ik = n; p[n].fd = 0; p[n].events = POLLIN; p[n++].revents = 0;
-        if (nstate == N_CONNECTING) { iw = n; p[n].fd = sockfd; p[n].events = POLLOUT; p[n++].revents = 0; }
-        if ((nstate == N_ON || nstate == N_TLS) && rfd >= 0) { ir = n; p[n].fd = rfd; p[n].events = POLLIN; p[n++].revents = 0; }
-        if (nstate == N_ON && qn > qsent && tokens > 0) {     /* room to write: the socket, or the helper's pipe */
-            if (wfd == rfd) p[ir].events |= POLLOUT;
-            else { iw2 = n; p[n].fd = wfd; p[n].events = POLLOUT; p[n++].revents = 0; }
-        }
-        int wait = nstate == N_ON && qn > qsent && tokens <= 0 ? 200 : 1000;
-        if (poll(p, (u32)n, wait) < 0) continue;
-        if (iw >= 0 && p[iw].revents) {
-            const char *w;
-            int e = zconnect_end(sockfd, 0, &w);
-            if (e < 0) {
-                sockfd = -1;                /* closed by zconnect_end */
-                snprintf(why, sizeof why, "%s port %d: %s", host, port, w);
-                irc_print(&S, 0, IRC_K_ERR, "-!- %s", why);
-                why[0] = 0;
-                nstate = N_OFF;
-                net_close(0);
-                schedule_retry();
-            } else if (e > 0)
-                net_up();
-        }
-        if (ir >= 0 && (p[ir].revents & (POLLIN | POLLHUP | POLLERR)) && rfd >= 0) net_read();
-        if (nstate == N_ON && qn > qsent && (iw2 < 0 || p[iw2].revents || tokens <= 0)) net_write();
-        if (p[ik].revents) keys_in();
+        int n = 0;
+        p[n].fd = 0; p[n].events = POLLIN; p[n++].revents = 0;
+        int wait = ircnet_poll(&N, p, &n);
+        if (poll(p, (u32)n, wait * 10) < 0) continue;
+        ircnet_ready(&N, p);
+        if (p[0].revents) keys_in();
     }
     S.now = sys_time();
-    if (nstate != N_OFF) net_close(0);
+    N.stop = 1;
+    if (N.state != IRCN_OFF) ircnet_close(&N, 0);
     oputs("\033[r\033[2J\033[H");
     oflush();
     sys_ttymode(0);

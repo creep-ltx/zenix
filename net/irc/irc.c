@@ -65,9 +65,16 @@ static int u8enc(u32 c, char *o)
     return 4;
 }
 
+/* the mIRC format codes a graphical client draws (D77): bold, colour, reset, reverse, italic, underline, strike, mono */
+static int fmtcode(u32 c)
+{
+    return c == 2 || c == 3 || c == 0x0F || c == 0x16 || c == 0x1D || c == 0x1F || c == 0x1E || c == 0x11;
+}
+
 /* clean UTF-8: every valid sequence kept, every other byte read as ISO-8859-1; C0 controls (but \1 when keep1, tab
- * as a space), DEL and C1 dropped, mIRC's format codes (^B ^O ^V ^] ^_ ^^ ^Q, ^C with its colours) dropped */
-static int clean(const char *in, int n, char *out, int cap, int keep1)
+ * as a space), DEL and C1 dropped, mIRC's format codes (^B ^O ^V ^] ^_ ^^ ^Q, ^C with its colours) dropped, or kept
+ * when keepfmt (D77: the colour's digits are ordinary text then) */
+static int clean(const char *in, int n, char *out, int cap, int keep1, int keepfmt)
 {
     const unsigned char *p = (const unsigned char *)in, *e = p + n;
     int o = 0;
@@ -76,6 +83,12 @@ static int clean(const char *in, int n, char *out, int cap, int keep1)
         int k = u8dec(p, (int)(e - p), &c);
         if (!k) { c = *p; k = 1; }
         p += k;
+        if (keepfmt && fmtcode(c)) {
+            if (o + 4 >= cap)
+                break;
+            out[o++] = (char)c;
+            continue;
+        }
         if (c == 3) {                   /* ^C, then up to two digits, then ,dd */
             int d = 0;
             while (p < e && d < 2 && *p >= '0' && *p <= '9') p++, d++;
@@ -98,7 +111,12 @@ static int clean(const char *in, int n, char *out, int cap, int keep1)
 
 int irc_utf8(const char *in, int n, char *out, int cap)
 {
-    return clean(in, n, out, cap, 0);
+    return clean(in, n, out, cap, 0, 0);
+}
+
+int irc_utf8f(const char *in, int n, char *out, int cap, int keepfmt)
+{
+    return clean(in, n, out, cap, 0, keepfmt);
 }
 
 int irc_b64(const unsigned char *in, int n, char *out)
@@ -216,6 +234,7 @@ void irc_select(struct irc *s, int i)
         return;
     s->cur = i;
     s->w[i]->act = IRC_ACT_NONE;
+    s->w[i]->unread = s->w[i]->hilite = 0;
     if (s->shown)
         s->shown(s->u, -1, 0);          /* everything to draw again */
 }
@@ -263,11 +282,18 @@ static void add_line(struct irc *s, int wi, int kind, const char *text)
     w->head = (w->head + 1) % w->cap;
     if (w->scroll)                      /* reading back: the same lines stay on the screen */
         w->scroll = w->scroll + 1 < w->n ? w->scroll + 1 : w->n - 1;
-    act = kind == IRC_K_HI ? IRC_ACT_HI : kind == IRC_K_INFO || kind == IRC_K_ERR ? IRC_ACT_INFO : IRC_ACT_MSG;
+    act = kind == IRC_K_HI ? IRC_ACT_HI : kind == IRC_K_INFO || kind == IRC_K_ERR || kind == IRC_K_EVENT ? IRC_ACT_INFO :
+          IRC_ACT_MSG;
     if (w->kind == IRC_W_QUERY && kind == IRC_K_MSG)
         act = IRC_ACT_HI;
-    if (wi != s->cur && act > w->act)
-        w->act = act;
+    if (wi != s->cur || s->away) {
+        if (act > w->act)
+            w->act = act;
+        if (kind == IRC_K_MSG || kind == IRC_K_HI || kind == IRC_K_ACT || kind == IRC_K_NOTICE)
+            w->unread++;
+        if (act == IRC_ACT_HI)
+            w->hilite++;
+    }
     if (s->shown)
         s->shown(s->u, wi, l);
 }
@@ -284,7 +310,7 @@ void irc_print(struct irc *s, int w, int kind, const char *fmt, ...)
         return;
     if (n >= (int)sizeof b)
         n = sizeof b - 1;
-    clean(b, n, c, sizeof c, 0);
+    clean(b, n, c, sizeof c, 0, s->keepfmt);
     if (w < 0 || w >= s->nw)
         w = 0;
     add_line(s, w, kind, c);
@@ -483,6 +509,7 @@ void irc_login(struct irc *s)
     s->ping_sent = 0;
     s->lag = -1;
     s->sasl = 0;
+    s->sasl_ok = 0;
     if (s->c.sasl_user) {
         s->sasl = 1;
         sendf(s, "CAP REQ :sasl");
@@ -795,6 +822,7 @@ static void numeric(struct irc *s, const struct msg *m, int n)
         }
         break;
     case 903:                           /* SASL done */
+        s->sasl_ok = 1;
         sendf(s, "CAP END");
         break;
     case 902: case 904: case 905: case 906: case 907:
@@ -846,7 +874,7 @@ static void message(struct irc *s, char *l)
         } else if ((w = irc_win_find(s, ch)) > 0)
             nick_add(s->w[w], m.nick, ' ');
         if (w > 0)
-            irc_print(s, w, IRC_K_INFO, "-!- %s [%s] has joined %s", m.nick, m.uh ? m.uh : "", ch);
+            irc_print(s, w, IRC_K_EVENT, "-!- %s [%s] has joined %s", m.nick, m.uh ? m.uh : "", ch);
     } else if (!strcmp(c, "PART")) {
         if ((w = irc_win_find(s, P(&m, 0))) <= 0)
             return;
@@ -854,12 +882,12 @@ static void message(struct irc *s, char *l)
             irc_win_close(s, w);
         else {
             nick_del(s->w[w], m.nick);
-            irc_print(s, w, IRC_K_INFO, "-!- %s has left %s (%s)", m.nick, P(&m, 0), P(&m, 1));
+            irc_print(s, w, IRC_K_EVENT, "-!- %s has left %s (%s)", m.nick, P(&m, 0), P(&m, 1));
         }
     } else if (!strcmp(c, "KICK")) {
         if ((w = irc_win_find(s, P(&m, 0))) <= 0)
             return;
-        irc_print(s, w, is_me(s, P(&m, 1)) ? IRC_K_HI : IRC_K_INFO, "-!- %s was kicked from %s by %s (%s)", P(&m, 1),
+        irc_print(s, w, is_me(s, P(&m, 1)) ? IRC_K_HI : IRC_K_EVENT, "-!- %s was kicked from %s by %s (%s)", P(&m, 1),
                   P(&m, 0), m.nick, P(&m, 2));
         if (is_me(s, P(&m, 1))) {
             s->w[w]->joined = 0;
@@ -869,7 +897,7 @@ static void message(struct irc *s, char *l)
     } else if (!strcmp(c, "QUIT")) {
         for (i = 1; i < s->nw; i++)
             if (nick_del(s->w[i], m.nick) || (s->w[i]->kind == IRC_W_QUERY && !irc_casecmp(s->w[i]->name, m.nick, -1)))
-                irc_print(s, i, IRC_K_INFO, "-!- %s has quit (%s)", m.nick, P(&m, 0));
+                irc_print(s, i, IRC_K_EVENT, "-!- %s has quit (%s)", m.nick, P(&m, 0));
     } else if (!strcmp(c, "NICK")) {
         const char *nn = P(&m, 0);
         int me = is_me(s, m.nick);
@@ -887,7 +915,7 @@ static void message(struct irc *s, char *l)
                 continue;
             if (s->w[i]->kind == IRC_W_QUERY && !irc_casecmp(s->w[i]->name, m.nick, -1))
                 snprintf(s->w[i]->name, sizeof s->w[i]->name, "%s", nn);
-            irc_print(s, i, IRC_K_INFO, "-!- %s is now known as %s", m.nick, nn);
+            irc_print(s, i, IRC_K_EVENT, "-!- %s is now known as %s", m.nick, nn);
         }
         if (me)
             irc_print(s, 0, IRC_K_INFO, "-!- you are now known as %s", nn);
@@ -954,7 +982,7 @@ void irc_input(struct irc *s, const char *b, int n)
         if (ch == '\n' || ch == '\r') {
             if (s->inn) {
                 char l[IRC_LINEMAX * 2];
-                clean(s->in, s->inn, l, sizeof l, 1);
+                clean(s->in, s->inn, l, sizeof l, 1, s->keepfmt);
                 s->inn = 0;
                 message(s, l);
             }

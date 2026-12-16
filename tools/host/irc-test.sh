@@ -24,7 +24,7 @@ bad() { echo "FAIL irc-test: $*"; fails=$((fails + 1)); }
 
 part_units() {
     # shellcheck disable=SC2086
-    $HOSTCC $HCFLAGS $SAN -o "$OUT/irc-core-test" tools/host/irc-core-test.c net/irc/irc.c 2>"$OUT/core.build.log" ||
+    $HOSTCC $HCFLAGS $SAN -o "$OUT/irc-core-test" tools/host/irc-core-test.c net/irc/irc.c net/irc/ircnet.c 2>"$OUT/core.build.log" ||
         { tail -20 "$OUT/core.build.log"; bad "irc-core-test does not build"; return; }
     "$OUT/irc-core-test" || bad "units"
 }

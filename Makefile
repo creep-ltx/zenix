@@ -944,10 +944,13 @@ $(BUILD)/ttf2font.uelf: $(patsubst %,$(BUILD)/ttf-%.no,ttf2font ttf ttfont) $(BU
 # the package tls, shared with mail) carries the crypto library, so that irc does not: loaded only for a TLS server
 $(BUILD)/irc-core.no: net/irc/irc.c net/irc/irc.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
-$(BUILD)/irc.uo: user/irc.c net/irc/irc.h display/keys.h user/socket.h kernel/netproto.h user/libz.h user/usys.h | $(BUILD)
+# D77: the connection (socket, TLS helper, paced queue, reconnect) shared with zenith-irc (net/irc/ircnet.c)
+$(BUILD)/irc-net.no: net/irc/ircnet.c net/irc/ircnet.h net/irc/irc.h user/socket.h kernel/netproto.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
-$(BUILD)/irc.uelf: $(BUILD)/irc.uo $(BUILD)/irc-core.no $(BUILD)/keys.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
-	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/irc.uo $(BUILD)/irc-core.no $(BUILD)/keys.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/irc.uo: user/irc.c net/irc/irc.h net/irc/ircnet.h display/keys.h user/socket.h kernel/netproto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/irc.uelf: $(BUILD)/irc.uo $(BUILD)/irc-core.no $(BUILD)/irc-net.no $(BUILD)/keys.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/irc.uo $(BUILD)/irc-core.no $(BUILD)/irc-net.no $(BUILD)/keys.no $(BUILD)/libz.uo $(LIBGCC) -o $@
 # mail (DESIGN D59, docs/man/mail.txt) over its core in net/mail/ (the protocols, MIME, the messages written; no system
 # calls, shared with the PC tests, tools/host/mail-test.sh), the shared key parser and the TLS helper /lib/tls/tlspipe;
 # cold code (-Os)

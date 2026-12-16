@@ -30,7 +30,8 @@ typedef unsigned int u32;
 
 enum { IRC_W_STATUS, IRC_W_CHAN, IRC_W_QUERY };
 /* a line's kind: the screen's colour (user/irc.c) */
-enum { IRC_K_INFO, IRC_K_MSG, IRC_K_OWN, IRC_K_HI, IRC_K_ACT, IRC_K_ERR, IRC_K_NOTICE };
+enum { IRC_K_INFO, IRC_K_MSG, IRC_K_OWN, IRC_K_HI, IRC_K_ACT, IRC_K_ERR, IRC_K_NOTICE,
+       IRC_K_EVENT };             /* (D77) joins, parts, quits, kicks of others, nick changes: INFO's colour in irc */
 /* a window's activity since it was last shown */
 enum { IRC_ACT_NONE, IRC_ACT_INFO, IRC_ACT_MSG, IRC_ACT_HI };
 /* what the core asks of the program (irc->want, the program clears it) */
@@ -52,6 +53,7 @@ struct irc_win {
     char *topic;
     char **nicks;               /* members: [0] the mode prefix ('@', '+', ... or ' '), then the nick */
     int nn, ncap;
+    int unread, hilite;         /* (D77) messages and highlights since the window was last shown (irc_select) */
 };
 
 struct irc_cfg {
@@ -83,6 +85,10 @@ struct irc {
     char want_host[IRC_NAMEMAX];
     int want_port, want_tls;
     char quit[IRC_TEXTMAX];
+    /* D77 (docs/d77-zenith-irc.md 3): set by the program; the terminal irc leaves them 0 */
+    int keepfmt;                /* mIRC's format codes (^B ^C ^O ^V ^] ^_ ^^ ^Q) kept in the windows' text */
+    int away;                   /* this connection is not the one on the screen: its current window counts too */
+    int sasl_ok;                /* SASL's login was taken (903) on this connection */
 };
 
 /* the configuration (a file's text, taken: freed by irc_free): 0, or -1 with a message (line number) in err */
@@ -103,6 +109,7 @@ void irc_select(struct irc *s, int w);          /* the current window (its activ
 const char *irc_nick_match(const struct irc *s, int w, const char *p, int n, int nth);
 int irc_casecmp(const char *a, const char *b, int n);   /* RFC 1459's case: [ ] \ ~ are { } | ^; n < 0: whole */
 int irc_utf8(const char *in, int n, char *out, int cap);   /* to clean UTF-8 (ISO-8859-1 if not UTF-8): its length */
+int irc_utf8f(const char *in, int n, char *out, int cap, int keepfmt);  /* (D77) the same, mIRC's codes kept or not */
 int irc_b64(const unsigned char *in, int n, char *out);    /* base64 into out (4 * ((n + 2) / 3) + 1 bytes) */
 
 #endif

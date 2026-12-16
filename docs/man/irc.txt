@@ -161,7 +161,10 @@ NOTES
     files, IRCv3's extras beyond SASL (message tags, server-time), a list
     of nicks beside the text, mIRC colours shown (they are dropped), SASL
     EXTERNAL, proxies. Times are UTC (Zenix has no time zones yet). Never
-    run on the real A1200 yet. DESIGN D58 (docs/d58-irc.md).
+    run on the real A1200 yet. DESIGN D58 (docs/d58-irc.md). The protocol
+    and the connection (TLS, pacing, reconnect) are shared with
+    zenith-irc(1), the desktop's client, which has several servers, a
+    nick list and mIRC colours (DESIGN D77).
 
 SEE ALSO
-    telnet(1), ssh(1), wget(1), sntp(1), files(1), mail(1)
+    telnet(1), ssh(1), wget(1), sntp(1), files(1), mail(1), zenith-irc(1)

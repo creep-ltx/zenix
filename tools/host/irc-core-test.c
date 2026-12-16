@@ -2,8 +2,10 @@
 /* irc's core, its parts that need no server (DESIGN D58 section 8, tools/host/irc-test.sh "units"): the text made
  * clean (UTF-8 kept, ISO-8859-1 read, controls and mIRC codes dropped, never an escape), RFC 1459's case, base64,
  * the configuration's errors, the commands' answers without a connection, a typed line of 1,000 bytes cut into
- * pieces on whole characters, the scrollback's ring. */
-#include "../../net/irc/irc.h"
+ * pieces on whole characters, the scrollback's ring. D77 (docs/d77-zenith-irc.md 8): mIRC's codes kept for a graphical
+ * client (escapes still dropped), joins as IRC_K_EVENT, the unread and highlight counts, `away`, SASL's ok, and the
+ * shared connection's paced queue (net/irc/ircnet.c, its part without system calls). */
+#include "../../net/irc/ircnet.h"
 
 static int bad;
 static void ck(int ok, const char *what)
@@ -35,6 +37,8 @@ int main(void)
     ck(!strcmp(o, "red bxyz"), "mIRC's colours and format codes dropped");
     irc_utf8("\xed\xa0\x80\xc0\xaf", 5, o, sizeof o);
     ck(!strcmp(o, "\xc3\xad\xc2\xa0\xc3\x80\xc2\xaf"), "a surrogate and an overlong form are not UTF-8: read as ISO-8859-1");
+    irc_utf8f("\x02" "b\x02\x03" "4,1red\x0f\x1d" "i\x1f" "u\x16\x1b[2J\x07", 22, o, sizeof o, 1);
+    ck(!strcmp(o, "\x02" "b\x02\x03" "4,1red\x0f\x1d" "i\x1f" "u\x16[2J"), "D77: keepfmt keeps mIRC's codes, still drops ESC and BEL");
     ck(irc_utf8("\t", 1, o, sizeof o) == 1 && !strcmp(o, " "), "a tab is a space");
     {
         char big[600];
@@ -129,6 +133,58 @@ int main(void)
         ck(s.nw == IRC_QUERYMAX && strstr(last, "<n29:me> hi"), "strangers open at most 16 windows, the rest in the status window");
         irc_input(&s, ":srv 001 me2 :again\r\n", 20);
         ck(!strcmp(s.me, "me2"), "001: the nick the server gives is ours");
+    }
+    {                                   /* D77: a graphical client's opt-ins */
+        struct irc g;
+        char e2[80];
+        memset(&g, 0, sizeof g);
+        irc_config(&g, strdup("nick me\nsasl acc pw\n"), e2, sizeof e2);
+        g.send = out;
+        g.shown = shown;
+        g.keepfmt = 1;
+        irc_init(&g);
+        irc_login(&g);
+        ck(!g.sasl_ok, "D77: sasl_ok starts 0 at a login");
+        irc_input(&g, ":srv 903 me :ok\r\n:srv 001 me :hi\r\n:me!u@h JOIN #z\r\n", (int)strlen(":srv 903 me :ok\r\n:srv 001 me :hi\r\n:me!u@h JOIN #z\r\n"));
+        ck(g.sasl_ok, "D77: 903 sets sasl_ok");
+        irc_input(&g, ":al!u@h JOIN #z\r\n", (int)strlen(":al!u@h JOIN #z\r\n"));
+        ck(g.w[1]->ring[(g.w[1]->head + g.w[1]->cap - 1) % g.w[1]->cap]->kind == IRC_K_EVENT, "D77: a join is IRC_K_EVENT");
+        irc_input(&g, ":al!u@h PRIVMSG #z :\x02hi\x02 there\r\n", (int)strlen(":al!u@h PRIVMSG #z :\x02hi\x02 there\r\n"));
+        ck(!strcmp(last, "<al> \x02hi\x02 there") && g.w[1]->unread == 0, "D77: bold kept; the window shown: no unread");
+        irc_select(&g, 0);
+        irc_input(&g, ":al!u@h PRIVMSG #z :one\r\n:al!u@h PRIVMSG #z :me: two\r\n:bo!u@h JOIN #z\r\n", (int)strlen(":al!u@h PRIVMSG #z :one\r\n:al!u@h PRIVMSG #z :me: two\r\n:bo!u@h JOIN #z\r\n"));
+        ck(g.w[1]->unread == 2 && g.w[1]->hilite == 1, "D77: two unread, one highlight; a join does not count");
+        irc_select(&g, 1);
+        ck(g.w[1]->unread == 0 && g.w[1]->hilite == 0, "D77: irc_select clears the counts");
+        g.away = 1;
+        irc_input(&g, ":al!u@h PRIVMSG #z :three\r\n", (int)strlen(":al!u@h PRIVMSG #z :three\r\n"));
+        ck(g.w[1]->unread == 1, "D77: away: the current window counts too");
+        irc_free(&g);
+    }
+    {                                   /* D77: the shared queue (ircnet.c's part without system calls) */
+        struct irc q;
+        struct ircnet n;
+        memset(&q, 0, sizeof q);
+        ircnet_init(&n, &q);
+        q.connected = 1;
+        for (int i = 0; i < 8; i++) {
+            char l[32];
+            snprintf(l, sizeof l, "PRIVMSG #z :%d\r\n", i);
+            ircnet_send(&n, l, (int)strlen(l));
+        }
+        int sent0 = 0, len;
+        unsigned t = 1000;
+        n.token_at = t;
+        while ((len = ircnet_take(&n, t)) > 0) { ircnet_sent(&n, len, len); sent0++; }
+        ck(sent0 == 5, "D77 queue: a burst of five lines, then the pacing");
+        ircnet_send(&n, "PONG :x\r\n", 9);
+        ck(!strncmp(n.q + n.qsent, "PONG :x", 7), "D77 queue: a PONG goes ahead of the paced lines");
+        ck(ircnet_take(&n, t) > 0, "D77 queue: a PONG is sent even with the allowance used up");
+        ircnet_sent(&n, 9, 9);
+        ck(ircnet_take(&n, t + 150) == 0 && ircnet_take(&n, t + 200) > 0, "D77 queue: the next line after 2 s");
+        len = ircnet_take(&n, t + 200);
+        ircnet_sent(&n, 3, len);
+        ck(ircnet_take(&n, t + 200) == len - 3, "D77 queue: a line written in part goes on from where it stopped");
     }
     irc_free(&s);
     printf("%s\n", bad ? "irc-core-test: FAILED" : "irc-core-test: all passed");

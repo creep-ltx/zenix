@@ -44,7 +44,8 @@ irc [-c FILE] [-n NICK] [-p PORT] [-t] [SERVER [#CHANNEL...]]      irc -K
 - `SERVER` replaces the settings' server (plain, port 6667, unless `-t` or `-p`); channels after it replace the
   autojoin list; `-n` the nick; `-c` another settings file; `-K` prints the default keys.
 - **Two parts, as telnet's:** the core `net/irc/` (the protocol, the windows and their scrollback, the commands; no
-  system calls, built on the PC too) and `user/irc.c` (the screen, the keys, the socket, the helper, the reconnect).
+  system calls, built on the PC too) and `user/irc.c` (the screen, the keys, the socket, the helper, the reconnect;
+  since D77 the connection's part is shared with zenith-irc in `net/irc/ircnet.c`, docs/d77-zenith-irc.md 3).
   One process, one loop: `poll` on the keys and the server, a second's tick for the clock, the keepalive and the
   reconnect.
 - **The screen** draws a new line by scrolling the region between the title and the status rows (`ESC[r`, one
