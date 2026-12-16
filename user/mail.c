@@ -9,10 +9,9 @@
 #include "socket.h"
 #include "../net/mail/mail.h"
 #include "../display/keys.h"
+#include "mailconn.h"
+#include "zkr.h"
 
-#define TLSPIPE "/lib/tls/tlspipe"
-#define TLS_SECS 240                    /* the helper's first line (a handshake on a 68020 takes up to a minute) */
-#define READ_SECS 120                   /* a server's answer */
 
 static struct mail_cfg cf;
 static int batch;
@@ -43,171 +42,31 @@ static void say(const char *fmt, ...)
     oflush();
 }
 
-/* ---- a connection: a socket, or the TLS helper's two pipes ---- */
-struct conn { int sock, rfd, wfd, pid; const char *host; int port; };
-static struct conn IN = { -1, -1, -1, -1, 0, 0 }, OUT = { -1, -1, -1, -1, 0, 0 };
-
-static int c_rd(void *u, char *b, int n)
-{
-    struct conn *c = u;
-    struct pollfd p = { c->rfd, POLLIN, 0 };
-    int r = poll(&p, 1, READ_SECS * 1000);
-    if (r <= 0) return -ETIMEDOUT;
-    int k = c->pid > 0 ? sys_read(c->rfd, b, (u32)n) : recv(c->rfd, b, (u32)n, 0);
-    if (k < 0 && c->pid <= 0 && zerrno == EAGAIN) return c_rd(u, b, n);
-    return k < 0 ? -1 : k;
-}
-
-static int c_wr(void *u, const char *b, int n)
-{
-    struct conn *c = u;
-    while (n > 0) {
-        int k = c->pid > 0 ? sys_write(c->wfd, b, (u32)n) : send(c->wfd, b, (u32)n, MSG_NOSIGNAL);
-        if (k < 0 && c->pid <= 0 && zerrno == EAGAIN) {
-            struct pollfd p = { c->wfd, POLLOUT, 0 };
-            if (poll(&p, 1, READ_SECS * 1000) <= 0) return -ETIMEDOUT;
-            continue;
-        }
-        if (k <= 0) return -1;
-        b += k;
-        n -= k;
-    }
-    return 0;
-}
-
-static void c_close(struct conn *c)
-{
-    if (c->sock >= 0) sys_close(c->sock);
-    if (c->rfd >= 0 && c->rfd != c->sock) sys_close(c->rfd);
-    if (c->wfd >= 0 && c->wfd != c->sock && c->wfd != c->rfd) sys_close(c->wfd);
-    c->sock = c->rfd = c->wfd = -1;
-    if (c->pid > 0) {                   /* its input closed: close_notify, the end; else ended after 2 s */
-        int st = -2;
-        for (u32 t0 = sys_ticks(); (st = sys_waitnb(c->pid)) == -2 && sys_ticks() - t0 < 200;)
-            sys_sleep(5);
-        if (st == -2) {
-            sys_kill(c->pid);
-            sys_wait(c->pid);
-        }
-    }
-    c->pid = -1;
-}
-
-/* the TLS helper over the connected socket; its first line: "ok", "ok clock DATE", "info TEXT"..., "error TEXT" */
-static int c_tls(void *u, char *err, int errn)
-{
-    struct conn *c = u;
-    int in[2] = { -1, -1 }, out[2] = { -1, -1 };
-    if (sys_pipe(in) < 0 || sys_pipe(out) < 0) {
-        snprintf(err, (u32)errn, "no pipes for TLS: %s", zwhy("failed"));
-        if (in[0] >= 0) { sys_close(in[0]); sys_close(in[1]); }
-        return -1;
-    }
-    char ps[8], *argv[4];
-    snprintf(ps, sizeof ps, "%d", c->port);
-    argv[0] = "tlspipe"; argv[1] = (char *)c->host; argv[2] = ps; argv[3] = 0;
-    int io[3] = { in[0], out[1], c->sock };
-    int pid = sys_spawn(TLSPIPE, argv, io);
-    sys_close(in[0]);
-    sys_close(out[1]);
-    sys_close(c->sock);                 /* the helper has it now */
-    c->sock = -1;
-    c->wfd = in[1];
-    c->rfd = out[0];
-    if (pid < 0) {
-        snprintf(err, (u32)errn, "cannot start %s: %s (the package tls)", TLSPIPE, zstrerror(pid) ? zstrerror(pid) : "failed");
-        return -1;
-    }
-    c->pid = pid;
-    say("TLS with %s (on a 68020 this takes up to a minute)", c->host);
-    char l[160];
-    for (;;) {
-        int n = 0;
-        for (;;) {
-            unsigned char ch;
-            struct pollfd p = { c->rfd, POLLIN, 0 };
-            if (poll(&p, 1, TLS_SECS * 1000) <= 0 || sys_read(c->rfd, &ch, 1) != 1) {
-                snprintf(err, (u32)errn, "TLS: no answer from %s", c->host);
-                return -1;
-            }
-            if (ch == '\n') break;
-            if (n < (int)sizeof l - 1) l[n++] = (char)ch;
-        }
-        l[n] = 0;
-        if (!strncmp(l, "info ", 5)) { say("%s", l + 5); continue; }
-        if (!strncmp(l, "ok", 2)) {
-            if (!strncmp(l, "ok clock ", 9))
-                say("the clock is not set: certificate dates checked only against %s", l + 9);
-            return 0;
-        }
-        snprintf(err, (u32)errn, "%s", !strncmp(l, "error ", 6) ? l + 6 : "the TLS helper failed");
-        return -1;
-    }
-}
-
-static int c_open(struct conn *c, struct mconn *m, const char *host, int port, int tls, char *err, int errn)
-{
-    const char *w;
-    memset(m, 0, sizeof *m);
-    m->u = c;
-    m->rd = c_rd;
-    m->wr = c_wr;
-    m->starttls = c_tls;
-    c->host = host;
-    c->port = port;
-    say("connecting to %s port %d", host, port);
-    if ((c->sock = zconnect(host, port, ZC_NONBLOCK, &w)) < 0) {   /* the one connection helper (socket.h) */
-        snprintf(err, (u32)errn, "%s port %d: %s", host, port, w);
-        c->sock = -1;
-        c_close(c);
-        return -1;
-    }
-    c->rfd = c->wfd = c->sock;
-    c->pid = -1;
-    if (tls == TLS_ON && c_tls(c, err, errn) < 0) {
-        c_close(c);
-        return -1;
-    }
-    return 0;
-}
+/* ---- the connections (user/mailconn.c, shared with zenith-mail) ---- */
+static void say_line(const char *m) { say("%s", m); }
+static struct mlink IN = MLINK_INIT, OUT = MLINK_INIT;
+#define c_open ml_open
+#define c_close ml_close
 
 /* ---- passwords: the settings, a command's first line, or asked ---- */
 static int prompt(const char *q, char *out, int cap, int echo, const char *init, int complete);
 
-static int run_cmd(const char *cmd, char *out, int cap)
-{
-    int p[2];
-    if (sys_pipe(p) < 0) return -1;
-    char *argv[4] = { "sh", "-c", (char *)cmd, 0 };
-    int io[3] = { 0, p[1], 2 };
-    int pid = sys_spawn("/bin/sh", argv, io);
-    sys_close(p[1]);
-    if (pid < 0) { sys_close(p[0]); return -1; }
-    int n = 0, k;
-    while (n < cap - 1 && (k = sys_read(p[0], out + n, (u32)(cap - 1 - n))) > 0) n += k;
-    char sink[64];
-    while (sys_read(p[0], sink, sizeof sink) > 0) {}
-    sys_close(p[0]);
-    int st = sys_wait(pid);
-    out[n] = 0;
-    char *e = strchr(out, '\n');
-    if (e) *e = 0;
-    return st == 0 && out[0] ? 0 : -1;
-}
-
 static char pw_in[256], pw_out[256];
-static int get_pass(char *pw, const char *pass, const char *cmd, const char *who, int ask)
+/* the keyring's entry (DESIGN D77 4: service mail, the user, the server; zenith-mail saves it) is tried before asking */
+static int get_pass(char *pw, const char *pass, const char *cmd, const char *who, int ask, const char *host)
 {
     if (pw[0]) return 0;
     if (pass) { snprintf(pw, 256, "%s", pass); return 0; }
     if (cmd) {
-        if (run_cmd(cmd, pw, 256) < 0) {
+        if (ml_passcmd(cmd, pw, 256) < 0) {
             say("the password command failed: %s", cmd);
             pw[0] = 0;
             return -1;
         }
         return 0;
     }
+    if (who && host && zkr_get("mail", who, host, pw, 256) > 0) return 0;
+    pw[0] = 0;
     if (!ask) return -1;
     char q[200];
     snprintf(q, sizeof q, "Password for %s: ", who);
@@ -237,7 +96,7 @@ static int session(void)                /* connected and logged in: 0, else -1 (
         return -1;
     }
     c_close(&IN);
-    if (get_pass(pw_in, cf.pass, cf.passcmd, cf.user ? cf.user : "the server", 1) < 0) {
+    if (get_pass(pw_in, cf.pass, cf.passcmd, cf.user ? cf.user : "the server", 1, cf.user ? host : 0) < 0) {
         say("no password: not logged in");
         return -1;
     }
@@ -789,7 +648,9 @@ static int send_now(const char *m, u32 n, char *const *rcpt, int nr, const char 
     const char *pass = cf.smtp_pass ? cf.smtp_pass : cf.smtp_user ? 0 : cf.pass;
     const char *pcmd = cf.smtp_passcmd ? cf.smtp_passcmd : cf.smtp_user ? 0 : cf.passcmd;
     if (user && !pass && !pcmd && !cf.smtp_user && pw_in[0]) pass = pw_in;      /* the one asked for reading */
-    if (user && get_pass(pw_out, pass, pcmd, user, ask) < 0) {
+    /* the keyring: the account's entry (the reading server's) unless sending has its own user */
+    const char *khost = cf.smtp_user ? cf.smtp : cf.imap ? cf.imap : cf.pop;
+    if (user && get_pass(pw_out, pass, pcmd, user, ask, khost) < 0) {
         say("no password for sending");
         return -1;
     }
@@ -1142,6 +1003,7 @@ int main(int argc, char **argv)
     if (!cfile) { dprintf(2, "mail: no HOME: mail -c FILE\n"); return 2; }
     if (load_config(cfile, cfile != path) < 0) return 2;
     signal(SIGPIPE, SIG_IGN);
+    IN.say = OUT.say = say_line;
     if (subj) return send_batch(subj, argv + i, argc - i);
     if (!sys_isatty(0) || !sys_isatty(1)) { dprintf(2, "mail: the keys and the screen must be a terminal (mail -s sends)\n"); return 2; }
     if (!cf.imap && !cf.pop) {

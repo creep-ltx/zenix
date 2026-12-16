@@ -298,11 +298,50 @@ static void put_list(struct sb *b, const char *h, const struct maddr *a, int n)
 char *mail_build(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int *nrcpt, char *rbuf, int rbufn,
                  char *from, int fromn, char *err, int errn)
 {
+    return mail_build2(edited, now, rnd, n, rcpt, nrcpt, rbuf, rbufn, from, fromn, err, errn, 0, 0);
+}
+
+/* (D77) a file's type from its name's ending (application/octet-stream when not known) */
+const char *mail_mimetype(const char *name)
+{
+    static const char *const t[] = { "txt", "text/plain", "md", "text/markdown", "html", "text/html", "htm", "text/html",
+        "pdf", "application/pdf", "png", "image/png", "jpg", "image/jpeg", "jpeg", "image/jpeg", "gif", "image/gif",
+        "iff", "image/x-ilbm", "ilbm", "image/x-ilbm", "zip", "application/zip", "gz", "application/gzip",
+        "tar", "application/x-tar", "lha", "application/x-lzh-compressed", "lzh", "application/x-lzh-compressed",
+        "mod", "audio/x-mod", "wav", "audio/wav", "mp3", "audio/mpeg", "c", "text/plain", "h", "text/plain",
+        "ics", "text/calendar", "csv", "text/csv", 0 };
+    const char *e = strrchr(name, '.');
+    if (e && e != name && !strchr(e, '/'))
+        for (int i = 0; t[i]; i += 2)
+            if (strlen(t[i]) == strlen(e + 1) && !ncase(e + 1, t[i], (u32)strlen(t[i]))) return t[i + 1];
+    return "application/octet-stream";
+}
+
+/* an attachment's name as a parameter: quoted ASCII, else RFC 2231's UTF-8 percent form (key* =) */
+static void put_param(struct sb *b, const char *key, const char *v)
+{
+    int plain = 1;
+    for (const u8 *q = (const u8 *)v; *q; q++)
+        if (*q < 32 || *q >= 127 || *q == '"' || *q == '\\') plain = 0;
+    if (plain) { sb_printf(b, "; %s=\"%s\"", key, v); return; }
+    sb_printf(b, ";\r\n %s*=UTF-8''", key);
+    for (const u8 *q = (const u8 *)v; *q; q++)
+        if ((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9') || strchr("!#$&+-.^_`|~", *q))
+            sb_putc(b, *q);
+        else
+            sb_printf(b, "%%%02X", *q);
+}
+
+char *mail_build2(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int *nrcpt, char *rbuf, int rbufn,
+                  char *from, int fromn, char *err, int errn, const struct matt *att, int natt)
+{
     static const char *const known[] = { "From", "To", "Cc", "Bcc", "Subject", "Reply-To", "In-Reply-To", "References" };
     char *val[8] = { 0 };
     struct sb other, out;
     sb_init(&other, 4096);
-    sb_init(&out, MAIL_TEXTMAX + 65536);
+    u32 big = MAIL_TEXTMAX + 65536;
+    for (int i = 0; i < natt; i++) big += att[i].len / 3 * 4 + att[i].len / 54 * 2 + 1024;
+    sb_init(&out, big);
     char *ret = 0, *ab = 0;
     const char *p = edited;
     *nrcpt = 0;
@@ -424,7 +463,13 @@ char *mail_build(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int 
     }
     int asc = 1;
     for (u32 i = 0; i < body.n; i++) if ((u8)body.p[i] >= 0x80) asc = 0;
-    sb_printf(&out, "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=%s\r\nContent-Transfer-Encoding: %s\r\n\r\n",
+    char bnd[32];
+    snprintf(bnd, sizeof bnd, "=_zenix_%08x%08x", now, rnd);    /* "=_" is never in quoted-printable nor base64 */
+    sb_puts(&out, "MIME-Version: 1.0\r\n");
+    if (natt)
+        sb_printf(&out, "Content-Type: multipart/mixed; boundary=\"%s\"\r\n\r\nThis is a message in MIME format.\r\n\r\n"
+                  "--%s\r\n", bnd, bnd);
+    sb_printf(&out, "Content-Type: text/plain; charset=%s\r\nContent-Transfer-Encoding: %s\r\n\r\n",
               asc ? "us-ascii" : "utf-8", qp ? "quoted-printable" : "7bit");
     int col = 0;
     for (u32 i = 0; i < body.n; i++) {
@@ -448,6 +493,22 @@ char *mail_build(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int 
         col += tn;
     }
     sb_puts(&out, "\r\n");
+    for (int i = 0; i < natt; i++) {    /* (D77) the attachments: base64 in lines of 76 */
+        const char *nm = att[i].name;
+        sb_printf(&out, "--%s\r\nContent-Type: %s", bnd, att[i].type ? att[i].type : mail_mimetype(nm));
+        put_param(&out, "name", nm);
+        sb_puts(&out, "\r\nContent-Disposition: attachment");
+        put_param(&out, "filename", nm);
+        sb_puts(&out, "\r\nContent-Transfer-Encoding: base64\r\n\r\n");
+        char line[80];
+        for (u32 o = 0; o < att[i].len; o += 57) {
+            u32 k = att[i].len - o < 57 ? att[i].len - o : 57;
+            int l = b64_encode((const unsigned char *)att[i].data + o, (int)k, line);
+            sb_put(&out, line, (u32)l);
+            sb_puts(&out, "\r\n");
+        }
+    }
+    if (natt) sb_printf(&out, "--%s--\r\n", bnd);
     int nomem = body.nomem;
     sb_free(&body);
     if (out.nomem || nomem) { snprintf(err, (u32)errn, "out of memory"); goto out; }
@@ -563,5 +624,77 @@ char *mail_draft(int kind, const struct mmsg *m, const char *from, const char *t
         sb_putc(&b, '\n');
     }
     free(ab);
+    return sb_take(&b);
+}
+
+/* ---- (D77) the servers guessed from an address, and settings set in a settings text ---- */
+void mail_guess(const char *addr, char *imap, int in, char *smtp, int sn)
+{
+    static const char *const known[] = {        /* the domain, its IMAP server, its SMTP server */
+        "gmail.com", "imap.gmail.com", "smtp.gmail.com", "googlemail.com", "imap.gmail.com", "smtp.gmail.com",
+        "outlook.com", "outlook.office365.com", "smtp-mail.outlook.com",
+        "hotmail.com", "outlook.office365.com", "smtp-mail.outlook.com",
+        "live.com", "outlook.office365.com", "smtp-mail.outlook.com",
+        "yahoo.com", "imap.mail.yahoo.com", "smtp.mail.yahoo.com",
+        "icloud.com", "imap.mail.me.com", "smtp.mail.me.com", "me.com", "imap.mail.me.com", "smtp.mail.me.com",
+        "fastmail.com", "imap.fastmail.com", "smtp.fastmail.com", "gmx.net", "imap.gmx.net", "mail.gmx.net",
+        "gmx.com", "imap.gmx.com", "mail.gmx.com", "aol.com", "imap.aol.com", "smtp.aol.com",
+        "zoho.com", "imap.zoho.com", "smtp.zoho.com", "proton.me", "127.0.0.1", "127.0.0.1", 0 };
+    imap[0] = smtp[0] = 0;
+    const char *at = strrchr(addr, '@');
+    if (!at || !at[1]) return;
+    char d[128];
+    int n = 0;
+    for (const char *p = at + 1; *p && n < (int)sizeof d - 1; p++) {
+        u8 c = (u8)lc((u8)*p);
+        if (c == '>' || ws(c)) break;
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.')) return;
+        d[n++] = (char)c;
+    }
+    d[n] = 0;
+    if (!n || !strchr(d, '.')) return;
+    for (int i = 0; known[i]; i += 3)
+        if (!strcmp(d, known[i])) {
+            snprintf(imap, (u32)in, "%s", known[i + 1]);
+            snprintf(smtp, (u32)sn, "%s", known[i + 2]);
+            return;
+        }
+    snprintf(imap, (u32)in, "imap.%s", d);
+    snprintf(smtp, (u32)sn, "smtp.%s", d);
+}
+
+char *mail_cfg_set(const char *text, const char *const *key, const char *const *val, int n)
+{
+    for (int i = 0; i < n; i++)
+        for (const u8 *q = (const u8 *)(val[i] ? val[i] : ""); *q; q++)
+            if (*q < 32 || *q == 127) return 0;
+    struct sb b;
+    sb_init(&b, MAIL_CONFMAX);
+    unsigned done = 0;                  /* (at most 32 settings a call) */
+    if (n > 32) return 0;
+    const char *p = text ? text : "";
+    while (*p) {
+        const char *e = strchr(p, '\n');
+        u32 ln = e ? (u32)(e - p) : (u32)strlen(p);
+        const char *k = p;
+        while (k < p + ln && (*k == ' ' || *k == '\t')) k++;
+        int hit = -1;
+        if (k < p + ln && *k != '#')
+            for (int i = 0; i < n; i++) {
+                u32 kl = (u32)strlen(key[i]);
+                if (kl <= (u32)(p + ln - k) && !memcmp(k, key[i], kl) && (k + kl == p + ln || ws((u8)k[kl]))) hit = i;
+            }
+        if (hit < 0) {
+            sb_put(&b, p, ln);
+            sb_putc(&b, '\n');
+        } else if (!(done & 1u << hit)) {
+            done |= 1u << hit;
+            if (val[hit]) sb_printf(&b, "%s %s\n", key[hit], val[hit]);
+        }
+        p = e ? e + 1 : p + ln;
+    }
+    for (int i = 0; i < n; i++)
+        if (!(done & 1u << i) && val[i]) sb_printf(&b, "%s %s\n", key[i], val[i]);
+    if (b.full || b.nomem) { sb_free(&b); return 0; }
     return sb_take(&b);
 }

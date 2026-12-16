@@ -207,6 +207,61 @@ int main(void)
     CHECK(msg && strstr(msg, "charset=us-ascii\r\nContent-Transfer-Encoding: 7bit\r\n\r\nascii\r\n") && !strstr(msg, "forged")
           && !strstr(msg, "X-"), "ASCII: 7bit; a Date of the user's and a header name outside ASCII dropped");
     free(msg);
+    /* (D77) a message with attachments, read back by the core's own reader byte for byte */
+    {
+        static char bin[700];
+        for (int i = 0; i < 700; i++) bin[i] = (char)(i * 7 + 3);
+        struct matt at[2] = { { "notes.txt", 0, "plain\nnotes\n", 12 }, { "r\xc3\xa4kning \"1\".pdf", 0, bin, 700 } };
+        msg = mail_build2("From: me@example.org\nTo: x@example.org\nSubject: files\n\nsee attached\n", 1, 2, &mn, rc, &nr, rb,
+                          sizeof rb, from, sizeof from, err, sizeof err, at, 2);
+        CHECK(msg && strstr(msg, "Content-Type: multipart/mixed; boundary=\"=_zenix_0000000100000002\"\r\n") &&
+              strstr(msg, "Content-Type: text/plain; name=\"notes.txt\"\r\n") &&
+              strstr(msg, "filename*=UTF-8''r%C3%A4kning%20%221%22.pdf") && strstr(msg, "--=_zenix_0000000100000002--\r\n"),
+              "attachments: multipart/mixed, a type from the name, a non-ASCII name as RFC 2231");
+        int longline = 0;
+        for (const char *q = msg; q && *q; ) { const char *e = strstr(q, "\r\n"); if (!e) break; if (e - q > 78) longline = 1; q = e + 2; }
+        CHECK(!longline, "attachments: no line over 78");
+        struct mmsg am;
+        if (msg) parse(&am, msg); else memset(&am, 0, sizeof am);
+        CHECK(am.natt == 2 && !strcmp(am.att[0].name, "notes.txt") && !strcmp(am.att[1].name, "r\xc3\xa4kning \"1\".pdf") &&
+              !strcmp(am.att[1].type, "application/pdf") && strstr(am.text, "see attached"), "attachments read back: names, type, text");
+        unsigned dn = 0;
+        char *d = am.natt == 2 ? mime_decode_part(&am.att[1], &dn) : 0;
+        CHECK(d && dn == 700 && !memcmp(d, bin, 700), "attachments read back: the bytes");
+        free(d);
+        d = am.natt == 2 ? mime_decode_part(&am.att[0], &dn) : 0;
+        CHECK(d && dn == 12 && !memcmp(d, "plain\nnotes\n", 12), "attachments read back: the text file's bytes");
+        free(d);
+        if (msg) mime_free(&am);
+        free(msg);
+        CHECK(!strcmp(mail_mimetype("A.JPG"), "image/jpeg") && !strcmp(mail_mimetype("x"), "application/octet-stream") &&
+              !strcmp(mail_mimetype(".png"), "application/octet-stream"), "a file's type from its ending");
+    }
+    /* (D77) the servers guessed from an address; settings set in a settings text */
+    {
+        char im[80], sm[80];
+        mail_guess("Ann <ann@Example.ORG>", im, sizeof im, sm, sizeof sm);
+        CHECK(!strcmp(im, "imap.example.org") && !strcmp(sm, "smtp.example.org"), "guess: imap.DOMAIN, smtp.DOMAIN");
+        mail_guess("someone@gmail.com", im, sizeof im, sm, sizeof sm);
+        CHECK(!strcmp(im, "imap.gmail.com") && !strcmp(sm, "smtp.gmail.com"), "guess: a provider by name");
+        mail_guess("nobody", im, sizeof im, sm, sizeof sm);
+        CHECK(!im[0] && !sm[0], "guess: no domain, no guess");
+        mail_guess("a@b;rm.example", im, sizeof im, sm, sizeof sm);
+        CHECK(!im[0], "guess: a domain with odd characters refused");
+        static const char *const k[] = { "imap", "user", "from", "password" };
+        static const char *const v[] = { "imap.example.org", "ann@example.org", "Ann <ann@example.org>", 0 };
+        char *t = mail_cfg_set("# my mail\nimap old.example.org\n  # imap commented\nsent Sent\nimap twice.example.org\n"
+                               "password secret\nlimit 100", k, v, 4);
+        CHECK(t && !strcmp(t, "# my mail\nimap imap.example.org\n  # imap commented\nsent Sent\nlimit 100\n"
+                          "user ann@example.org\nfrom Ann <ann@example.org>\n"), "settings set: replaced, removed, added, the rest kept");
+        struct mail_cfg cc;
+        char e2[80];
+        CHECK(t && mail_config(&cc, t, e2, sizeof e2) == 0 && !strcmp(cc.imap, "imap.example.org") && cc.limit == 100,
+              "settings set: the result reads back");
+        if (t) mail_cfg_free(&cc);
+        static const char *const bv[] = { "x\ny", 0, 0, 0 };
+        CHECK(!mail_cfg_set("", k, bv, 1), "settings set: a value with a line break refused");
+    }
     /* drafts */
     parse(&m, "From: Bob <bob@example.org>\r\nTo: me@example.org, carol@example.org\r\nCc: Bob <bob@example.org>, dave@example.org\r\n"
               "Subject: Re: plans\r\nDate: Tue, 17 Nov 2026 20:06:14 +0000\r\nMessage-ID: <m2@example.org>\r\n"

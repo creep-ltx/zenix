@@ -56,8 +56,8 @@ DESCRIPTION
 
     mail -s sends TEXT from standard input to the ADDRESSes with the
     SUBJECT, through the settings' SMTP server, with no screen (the
-    password must be in the settings or come from "passcmd"; no copy is
-    kept). A control character in SUBJECT or an ADDRESS is refused.
+    password must be in the settings, come from "passcmd" or be in the
+    keyring; no copy is kept). A control character in SUBJECT or an ADDRESS is refused.
     Exit 0 when the server took it.
 
     TLS: "tls on" (port 993, POP3 995) or "smtp_tls on" (465) encrypt from
@@ -72,9 +72,13 @@ DESCRIPTION
     setting "plain_auth on" asks for it (a test server at home).
 
     The password: "password" in the settings, or the first line that
-    "passcmd" prints (run with sh -c), else mail asks for it (not shown
-    as you type). Sending uses the same unless smtp_user, smtp_password
-    or smtp_passcmd say otherwise. A refused password is asked again.
+    "passcmd" prints (run with sh -c), else the keyring's entry (service
+    mail, the user, the IMAP or POP3 server; zenith-mail(1) saves it when
+    "Remember the password" is ticked; keyring(1)), else mail asks for
+    it (not shown as you type). Sending uses the same unless smtp_user,
+    smtp_password or smtp_passcmd say otherwise (with smtp_user, the
+    keyring's entry for that user and the SMTP server). A refused
+    password is asked again.
 
     A lost connection (the server's idle limit) is made again at the
     next key.
@@ -174,4 +178,4 @@ NOTES
     DESIGN D59 (docs/d59-mail.md).
 
 SEE ALSO
-    irc(1), wget(1), sntp(1), edit(1), files(1)
+    irc(1), wget(1), sntp(1), edit(1), files(1), zenith-mail(1), keyring(1)

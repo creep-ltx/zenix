@@ -160,6 +160,16 @@ int addr_parse_some(const char *s, struct maddr *a, int max, char *buf, int bufn
  * Message-ID, MIME headers, Bcc dropped; *rcpt the envelope's recipients (pointing into rbuf). 0, or -1 with err */
 char *mail_build(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int *nrcpt, char *rbuf, int rbufn,
                  char *from, int fromn, char *err, int errn);
+/* (D77) the same with attachments (natt > 0: multipart/mixed, each file base64; type 0: from its name) */
+struct matt { const char *name, *type, *data; u32 len; };
+char *mail_build2(const char *edited, u32 now, u32 rnd, u32 *n, char **rcpt, int *nrcpt, char *rbuf, int rbufn,
+                  char *from, int fromn, char *err, int errn, const struct matt *att, int natt);
+const char *mail_mimetype(const char *name);
+/* (D77) the IMAP and SMTP servers guessed from an address ("" when it has no domain) */
+void mail_guess(const char *addr, char *imap, int in, char *smtp, int sn);
+/* (D77) a settings text with key[i] set to val[i] (0: the line taken out): the first line of each replaced, later ones
+ * dropped, missing ones added at the end, every other line kept -> malloc'd, 0 (out of memory, a control character) */
+char *mail_cfg_set(const char *text, const char *const *key, const char *const *val, int n);
 /* the text the editor starts with: new (m 0), a reply (all: to everyone), a forward */
 enum { DRAFT_NEW, DRAFT_REPLY, DRAFT_ALL, DRAFT_FWD };
 char *mail_draft(int kind, const struct mmsg *m, const char *from, const char *to);
