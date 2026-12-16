@@ -286,6 +286,7 @@ logout. Comes next, before the network programs, which use it.
 
 New order after the network programs: the video/audio player, the music player (Zenix BBMP), the web browser, then
 the BBS kit, then ZINE and the rest.
+
 ## 2026-12-15: Updates without waiting (partner; DESIGN D76)
 
 "Reboot three times to do an update, come on. On Linux I can update without a single reboot." Every package the
