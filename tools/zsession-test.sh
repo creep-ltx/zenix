@@ -282,8 +282,8 @@ done
 python3 tools/ztmodel.py png "$OUT/s6.raw" $W $H 4 "$OUT/zs-launcher-${W}x$H.png" >/dev/null 2>&1
 [ -s "$OUT/zs-launcher-${W}x$H.png" ]
 check "the launcher open (Amiga+R) with its programs' icons: a screenshot (zs-launcher-${W}x$H.png)" $?
-[ "$(grep -ac 'ztgallery: icons 41 of 41 found' "$LA")" = 3 ]
-check "the Places window (the kit's grid) found every one of the theme's 41 icons at 16 and 32 in each run" $?
+[ "$(grep -ac 'ztgallery: icons 42 of 42 found' "$LA")" = 3 ]
+check "the Places window (the kit's grid) found every one of the theme's 42 icons at 16 and 32 in each run" $?
 grep -aq 'zenith: menu -1 at ' "$L"
 check "Amiga+Space opened the Zenith menu (the keys file's menu)" $?
 grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 2' "$L" && grep -aq 'zenith: pick zenith 3 0' "$L" &&

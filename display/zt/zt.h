@@ -44,6 +44,7 @@ enum {                                  /* the icons (icons/16/NAME.png, icons/3
     ZI_TERMINAL, ZI_FILES, ZI_SETTINGS, ZI_SCREEN, ZI_MOUSE, ZI_EDITOR, ZI_VIEWER, ZI_PLAYER, ZI_SEARCH, ZI_ZENITH,
     ZI_INFO,
     ZI_CALCULATOR, ZI_MONITOR, ZI_CAMERA, ZI_SOFTWARE, ZI_HELP, ZI_MARKDOWN, ZI_ARCHIVER, ZI_PDF, ZI_CALENDAR,   /* D73 */
+    ZI_MAIL,                            /* D77 */
     ZI_N
 };
 extern const char *const zt_iconname[ZI_N];
@@ -186,6 +187,8 @@ struct zt_w {
     int (*input)(struct zt_w *w, const struct dpyev *e);          /* a canvas's pointer and keys (window coords) -> 1 taken */
     unsigned until;                     /* an inline bar's end (sys_ticks; 0: stays) */
     int nlab;                           /* labels' count */
+    /* D77 (__zl_abi_3): a table's cell font (ZF_*; 0: none, the UI font): unread mail in bold */
+    int (*font)(struct zt_w *w, int row, int col);
 };
 #define ZWX_SECRET  1                   /* a field shows its text as stars (a password) */
 #define ZWX_DRAG    2                   /* (a table's column edge being dragged) */
@@ -279,6 +282,7 @@ struct zt_win *zt_window(const char *title, struct zt_w *root, int w, int h);
 /* the same, the frame wanted at x, y (-1, -1: where the window manager puts it; it may place it elsewhere) */
 struct zt_win *zt_window_at(const char *title, struct zt_w *root, int x, int y, int w, int h);
 void zt_close(struct zt_win *w);
+void zt_relayout(struct zt_win *w);     /* (D77) laid out again and drawn whole: after widgets were hidden or shown */
 int zt_menu(struct zt_win *w, const char *menus);  /* DPY_MENU's text: the panel shows them; picks call w->menu */
 /* D70 stage 13 (choose.c): the kit's file chooser, a window of its own: the folder dir, a name (for saving), save: its
  * button says Save; done(path) once with the path chosen (0: cancelled) -> the window, 0 */

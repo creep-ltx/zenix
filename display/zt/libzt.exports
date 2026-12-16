@@ -225,3 +225,7 @@ __zl_abi_1
 tinfl_decompress
 # D73 (docs/d73-zenith-clock.md 7): zt_iconname grew (the small tools' icons and the calendar's)
 __zl_abi_2
+# D77 (docs/d77-zenith-mail.md 3): laid out again after hiding or showing widgets; zt_w grew (a table's cell font) and
+# zt_iconname (mail)
+zt_relayout
+__zl_abi_3

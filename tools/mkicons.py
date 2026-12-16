@@ -24,7 +24,9 @@ NAMES = ["home", "folder", "folder-open", "disk", "floppy", "cd", "ram", "networ
          "document",
          "terminal", "files", "settings", "screen", "mouse", "editor", "viewer", "player", "search", "zenith", "info",
          # D73 (docs/d73-zenith-clock.md 7): the small tools' own and the calendar's
-         "calculator", "monitor", "camera", "software", "help", "markdown", "archiver", "pdf", "calendar"]
+         "calculator", "monitor", "camera", "software", "help", "markdown", "archiver", "pdf", "calendar",
+         # D77 (docs/d77-zenith-mail.md 3): Zenith Mail
+         "mail"]
 
 
 def rgb(h):
@@ -557,6 +559,15 @@ def d_calendar(ic):
         hi = i == (6 if not ic.small else 4)
         ic.mark(ic.rect(x, y, x + (3 if not ic.small else 4), y + (2.6 if not ic.small else 3.5)),
                 'accent' if hi else 'grey', 1.0 if hi else 0.8)
+
+
+def d_mail(ic):
+    """an envelope: the flap's V in the paper, a red stamp's corner when there is room"""
+    ic.body(ic.rect(3, 8, 29, 26, 2), 'paper')
+    ic.mark(ic.line([(4.5, 9.5), (16, 18.5), (27.5, 9.5)], 1.6 if not ic.small else 2.0, False), 'accent')
+    if not ic.small:
+        ic.mark(ic.line([(4.5, 24.5), (12.5, 17.5)], 1.0, False), 'grey', 0.8)
+        ic.mark(ic.line([(27.5, 24.5), (19.5, 17.5)], 1.0, False), 'grey', 0.8)
 
 
 DRAW = {n: globals()['d_' + n.replace('-', '_')] for n in NAMES}

@@ -1527,6 +1527,7 @@ static void relayout(struct zt_win *z)
     damage(z, 0, 0, z->w, z->h);
 }
 void zt__relayout(struct zt_win *z) { relayout(z); }
+void zt_relayout(struct zt_win *z) { if (z && !z->gone) relayout(z); }
 void zt_redraw_all(void)
 {
     for (struct zt_win *z = wins; z; z = z->next)

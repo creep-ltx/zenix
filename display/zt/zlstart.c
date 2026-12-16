@@ -17,3 +17,5 @@ void _zlstart(int (*m)(int, char **), int argc, char **argv)
 const unsigned char __zl_abi_1 = 1;
 /* D73 (docs/d73-zenith-clock.md 7): zt_iconname grew by nine icons (ZI_N 32 -> 41) */
 const unsigned char __zl_abi_2 = 2;
+/* D77 (docs/d77-zenith-mail.md 3): zt_w grew (a table's cell font) and zt_iconname (mail) */
+const unsigned char __zl_abi_3 = 3;

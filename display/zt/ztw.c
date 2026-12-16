@@ -95,13 +95,15 @@ static void table_row(struct zt_w *w, int i, int id, int right)
         const char *s = w->cell ? w->cell(w, k, c) : 0;
         if (!s || !*s)
             continue;
-        int n = (int)strlen(s), tw = zt_textw(ZF_UI, s, n), room = cx + cwid - T.unit - tx;
+        int f = w->font ? w->font(w, k, c) : ZF_UI;
+        if (f < 0 || f >= ZF_N) f = ZF_UI;
+        int n = (int)strlen(s), tw = zt_textw(f, s, n), room = cx + cwid - T.unit - tx;
         if (w->cols[c].flags & ZTC_RIGHT && tw <= room)
             tx = cx + cwid - 2 * T.unit - tw;
         unsigned fg = sel ? T.col[ZC_SELECT_TEXT] : w->colour && w->colour(w, k, c) ? w->colour(w, k, c) :
                       T.col[ZC_FIELD_TEXT];
         dpy_clip(id, cx, ry, cwid - T.unit, T.row);
-        zt_text(id, ZF_UI, tx, zt__text_y(ZF_UI, ry, T.row), fg, -1, s, n);
+        zt_text(id, f, tx, zt__text_y(f, ry, T.row), fg, -1, s, n);
         dpy_clip(id, 0, 0, 0, 0);
     }
 }
