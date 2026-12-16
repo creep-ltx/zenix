@@ -42,7 +42,8 @@ int zmv_header(struct zmv_hdr *h, const unsigned char *p, unsigned n, const char
         else if (h->nidx > ZMV_IDXMAX || (h->nidx && h->idxoff < ZMV_HDR) ||
                  (h->nidx && h->idxoff + h->nidx * 8u > h->dataoff))
             w = "the index does not fit";
-        else if (h->dataoff < ZMV_HDR || (h->fsize && h->dataoff > h->fsize))
+        else if (h->dataoff < ZMV_HDR || h->dataoff > ZMV_HDR + ZMV_IDXMAX * 8u + 65536u ||
+                 (h->fsize && h->dataoff > h->fsize))
             w = "the first packet is out of place";
         else if (h->pktmax < 8 || h->pktmax > ZMV_PKTMAX)
             w = "the largest packet is out of range";

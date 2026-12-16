@@ -86,7 +86,7 @@ version adds packets, never changes these).
 | 28 | 4 | the keyframe interval the converter used (frames; for information) |
 | 32 | 4 | index entries (0-65536) |
 | 36 | 4 | the index's offset (64 when there is one) |
-| 40 | 4 | the first packet's offset |
+| 40 | 4 | the first packet's offset (at most 64 + 8 x 65,536 + 65,536) |
 | 44 | 4 | the file's size (0: unknown) |
 | 48 | 4 | the largest packet's data in bytes (a reader's buffer; at most 1 MB) |
 | 52 | 4 | average bytes a second (for information: the player's buffer) |

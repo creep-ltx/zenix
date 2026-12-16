@@ -128,7 +128,7 @@ static void hostile(void)
         { 12, 2, 0, "a rate of 0" }, { 14, 2, 0, "a denominator of 0" }, { 12, 2, 121, "121/2 fps" },
         { 16, 4, ZMV_FRMAX + 1, "too many frames" }, { 48, 4, ZMV_PKTMAX + 1, "the largest packet" },
         { 48, 4, 4, "a largest packet of 4" }, { 40, 4, 12, "the first packet inside the header" },
-        { 32, 4, ZMV_IDXMAX + 1, "too many index entries" },
+        { 32, 4, ZMV_IDXMAX + 1, "too many index entries" }, { 40, 4, 0xFFFFFFF0u, "the first packet at 4 GB" },
     };
     for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         hdr(h, 320, 180, 10);
