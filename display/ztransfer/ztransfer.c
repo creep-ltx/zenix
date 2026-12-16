@@ -51,11 +51,17 @@ static void vsay(const char *fmt, ...)
     va_end(ap);
     dprintf(1, "%s: %s\n", ME, b);
 }
+/* news goes to the status line (one label drawn again); errors and questions to the inline bar. The bar shown or
+ * hidden lays the whole window out again and draws all of it: seconds on a 68020, so not for every step */
+static char news[160];
+static void set_status(void);
 static void bsay(int kind, int secs, const char *fmt, va_list ap)
 {
     char b[240];
     vsnprintf(b, sizeof b, fmt, ap);
-    if (bar) { zt_info(bar, kind, b, 0, 0, 0); if (secs) zt_info_timeout(bar, secs * 100); }
+    (void)secs;
+    if (kind == ZTI_ERROR) { if (bar) zt_info(bar, kind, b, 0, 0, 0); }
+    else { snprintf(news, sizeof news, "%s", b); if (status) set_status(); }
     vsay("bar %s", b);
 }
 static void say(const char *fmt, ...) { va_list ap; va_start(ap, fmt); bsay(ZTI_INFO, 0, fmt, ap); va_end(ap); }
@@ -282,9 +288,11 @@ static void set_buttons(void)
 }
 static void set_status(void)
 {
-    if (C.up) snprintf(stext, sizeof stext, "%s %s%s%s  -  %d here, %d there", C.proto == FXP_SFTP ? "SFTP" : C.proto == FXP_FTPS ? "FTPS" : "FTP",
+    int n = 0;
+    if (news[0]) n = snprintf(stext, sizeof stext, "%.100s  -  ", news);
+    if (C.up) snprintf(stext + n, sizeof stext - (u32)n, "%s %s%s%s, %d here, %d there", C.proto == FXP_SFTP ? "SFTP" : C.proto == FXP_FTPS ? "FTPS" : "FTP",
                        C.user[0] ? C.user : "", C.user[0] ? "@" : "", C.host, LL.n, RL.n);
-    else snprintf(stext, sizeof stext, "%d here  -  not connected", LL.n);
+    else snprintf(stext + n, sizeof stext - (u32)n, "%d here, not connected", LL.n);
     relabel(status, stext);
 }
 
@@ -341,6 +349,8 @@ static int busy_begin(void)
     if (busy) return 0;
     busy = 1;
     cancel_req = 0;
+    news[0] = 0;
+    if (bar && !(bar->flags & ZWF_HIDE)) zt_info(bar, ZTI_INFO, 0, 0, 0, 0);    /* (an old error goes) */
     set_buttons();
     return 1;
 }
