@@ -7,8 +7,8 @@
 #  - zenith-player -B: every frame of a small and a medium film decoded by the assembler decoder and by the C one;
 #    each frame's CRC-32 and the sound's must be zmconv's own (the PC's reconstruction); the time a frame said (an
 #    emulated 68020's figure, not a hardware claim); a damaged film refused frame by frame without a fault
-#  - in Zenith's session (-v): a small film played (every frame decoded, sndd's state read while it plays: a PCM
-#    stream on channels 0/1), screenshots at 1x and 2x; the same film from an HTTP server on the PC
+#  - in Zenith's session (-v): a small film played undisturbed (every frame decoded, sndd's state read while it plays:
+#    a PCM stream on channels 0/1; at most 5 gaps in its sound), screenshots of its last picture at 1x and 2x; the same film from an HTTP server on the PC
 #    (tools/host/http-test-server.py through slirp) played and seeked back (a new connection asking a Range), and
 #    through /norange/ (the server ignores ranges: read again up to the place); a WAV; a damaged and a cut film played
 #    on; at the end the film in full screen (-f), left with Esc (the keys back to the window: q quits)
@@ -74,12 +74,12 @@ cat > "$D/s.txt" <<EOS
 session
 sleep 1500
 run /bin/zenith-player -v -at 10 40 /root/zp/s.zmv
-sleep 200
+sleep 300
 run /bin/sh /root/zp/st.sh
-sleep 50
+sleep 1000
 dump /root/zp/d-play.raw
 key 0x32
-sleep 60
+sleep 100
 dump /root/zp/d-2x.raw
 key 0x10
 sleep 300
@@ -125,7 +125,7 @@ sleep 50
 quit
 EOS
 [ -n "$ZP_SCRIPT" ] && sed "s/@PORT@/$PORT/g" "$ZP_SCRIPT" > "$D/s.txt"     # (by hand: another session script)
-printf 'play -S > /root/zp/snd.txt\nfree >> /root/zp/snd.txt\n' > "$D/st.sh"
+printf 'play -S > /root/zp/snd.txt\n' > "$D/st.sh"     # (light: the film's sound is measured meanwhile)
 printf 'free >> /root/zp/free.txt\n' > "$D/fr.sh"
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > "$D/interfaces"
 cat > "$D/setup.sh" <<'EOF2'
@@ -194,8 +194,8 @@ r=1; [ "$(n "$s1" shown)" -ge 5 ] 2>/dev/null && [ $(($(n "$s1" shown) + $(n "$s
     [ "$(n "$s1" refused)" = 0 ] && r=0
 check "the local film played: all 125 frames, $(n "$s1" shown) shown, $(n "$s1" dropped) dropped (an emulated 68020), none refused" $r
 r=1; echo "$zp" | grep -q 'sound stream at 0 ms: 11025 Hz x1, sndd plays 11' && r=0; check "its sound stream opened at 11025 Hz" $r
-u=$(n "$s1" underruns); r=1; [ "${u:-99}" -le 30 ] && r=0     # (the emulated 14 MHz 68020: gaps while a doubled picture is shown, docs/d78-media.md 12.3)
-check "the sound kept up while pictures were shown at 1x and 2x ($u underruns of sndd's halves in 10 s)" $r
+u=$(n "$s1" underruns); r=1; [ "${u:-99}" -le 5 ] && r=0
+check "the sound kept up while the film played at 1x ($u gaps (sndd's underruns) in 10 s, at most 5)" $r
 sed -n 's/^/  /p' "$OUT/snd.txt" 2>/dev/null | grep -v 'ch[23]:'
 r=1; grep -q '1 stream(s)' "$OUT/snd.txt" 2>/dev/null && grep -q '^ch0: on' "$OUT/snd.txt" && r=0
 check "sndd played it on channels 0/1 while the film ran ($(head -1 "$OUT/snd.txt" 2>/dev/null | cut -c1-60))" $r

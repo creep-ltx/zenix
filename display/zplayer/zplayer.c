@@ -16,10 +16,6 @@
 #define ME "zenith-player"
 #define HALF_MS (S.net ? 200 : 120)     /* sndd's halves (two of them in its ring; a stream's network work in the
                                          * kernel can hold sndd up longer: D40 6) */
-#define AHEAD_MS (HALF_MS + 40)         /* the sound written ahead of the clock: a little over a half. sndd seals
-                                         * the next half 15 ms before the playing one ends (all of it must be there),
-                                         * and takes bytes only into the half not playing: further ahead, snd_write
-                                         * waits for the playing half to end (up to a half: the window stalls) */
 #define START_MS 600                    /* sound queued before playing starts (a stream: 2.5 times as much) */
 #define VQMAX 64                        /* compressed frames queued */
 #define VQBYTES (192u << 10)            /* the pictures' queue at most: the film's 3 s, at least 32 KB */
@@ -141,47 +137,89 @@ static void snd_stop(void)
         snd_close(snd);
     snd = -1;
 }
-/* the sound written while the stream is less than AHEAD_MS ahead of the clock */
-static void snd_feed(void)
+/* The sound in whole halves on sndd's own beat (docs/d78-media.md 12.1). sndd takes bytes only into the half that is
+ * not playing and seals it 15 ms before the playing one ends. A write into a full ring waits until a half ends and
+ * returns at that moment: such a write gives the beat (and the clock: the half written before it starts playing
+ * then). After it, a half is written every half's time, a few ms after each boundary: never waiting, always long
+ * before the seal. Late by more than half a half, the beat is taken again. */
+static int synced;                      /* the beat is known */
+static unsigned due;                    /* (sys_hrtime) the next half's write */
+static unsigned hfr(void) { return orate * (unsigned)HALF_MS / 1000u; }    /* frames a half */
+static unsigned htk(void) { return (si.eclock ? si.eclock : 709379) / 1000u * (unsigned)HALF_MS; }
+/* one half (or the end of the sound) from the queue -> 1 written, 0 not enough queued, -1 the stream failed */
+static int write_half(void)
 {
-    if (snd < 0 || !ck_run)
-        return;
-    unsigned long w0 = written_ms();
-    if (now_ms() > w0 + (unsigned)HALF_MS) {      /* the sound ran dry (a slow moment): the clock goes back to it */
-        ck_base = w0;
-        ck_t0 = sys_hrtime();
-        if (snd_info(&si, 0) >= 0)
-            last_under = si.underruns;
+    unsigned want = hfr(), frames = aq_have() / chans;
+    if (frames < want) {
+        if (!media_end || !frames)
+            return 0;
+        want = frames;                  /* (the end: what is left) */
     }
-    for (int round = 0; round < 8; round++) {   /* (at most what the ring holds: snd_write never waits long) */
-        unsigned long now = now_ms(), w = written_ms();
-        if (w > now + (unsigned)AHEAD_MS)
-            break;
-        unsigned frames = aq_have() / chans, want = (unsigned)((now + (unsigned)AHEAD_MS + 20 - w) * orate / 1000u);
-        unsigned half = orate * 30u / 1000u;  /* (pieces of 30 ms: a wait in snd_write stays short) */
-        if (want > half) want = half;
-        if (want > frames) want = frames;
-        unsigned at = aq_r % aq_cap, n = want * chans;
+    unsigned left = want * chans;
+    while (left) {
+        unsigned at = aq_r % aq_cap, n = left;
         if (at + n > aq_cap)
-            n = (aq_cap - at) / chans * chans;
-        if (!n)
-            break;
+            n = aq_cap - at;
         int k = snd_write(snd, aq + at, n);
         if (k < 0) {
             say(ZTI_WARN, "sound: %s", snd_why(k));
             snd = -1;
             ck_snd = 0;
-            break;
+            return -1;
         }
         aq_r += n;
-        sw_frames += n / chans;
+        left -= n;
     }
-    if (sys_ticks() - info_at >= 50) {  /* sndd's underruns, counted for -v (the clock is not moved by them: a count
-                                         * a channel or a late sndd would move it wrong; a long gap is caught above) */
+    sw_frames += want;
+    return 1;
+}
+static void snd_feed(void)
+{
+    if (snd < 0 || !ck_run)
+        return;
+    unsigned ec = si.eclock ? si.eclock : 709379;
+    if (!synced) {                      /* halves until one waits for the ring: then the beat */
+        for (int k = 0; k < 3 && snd >= 0; k++) {
+            unsigned long before = sw_frames;
+            unsigned t0 = sys_hrtime();
+            int r = write_half();
+            unsigned t1 = sys_hrtime();
+            if (r <= 0)
+                return;
+            if (t1 - t0 > ec / 200 && before >= hfr()) {    /* it waited (more than 5 ms): a half began now */
+                ck_base = sw_base + (unsigned long)((unsigned long long)(before - hfr()) * 1000u / orate);
+                ck_t0 = t1;
+                due = t1 + htk() + ec / 200;
+                synced = 1;
+                return;
+            }
+        }
+        return;
+    }
+    unsigned now = sys_hrtime();
+    if ((int)(now - due) < 0)
+        return;
+    if ((int)(now - due) > (int)(htk() / 2)) {   /* late: a gap may have been; the beat again (a waiting write) */
+        synced = 0;
+        snd_feed();
+        return;
+    }
+    if (write_half() > 0)
+        due += htk();
+    if (sys_ticks() - info_at >= 50) {  /* sndd's underruns, counted for -v */
         info_at = sys_ticks();
         if (snd_info(&si, 0) >= 0)
             last_under = si.underruns;
     }
+}
+/* ticks (100 Hz) until the next half is due (25 when none) */
+static int snd_wait(void)
+{
+    if (snd < 0 || !synced)
+        return snd >= 0 ? 1 : 25;
+    int d = (int)(due - sys_hrtime());
+    unsigned ec = si.eclock ? si.eclock : 709379;
+    return d <= 0 ? 0 : (int)((unsigned)d / (ec / 100));
 }
 /* playing from resume_ms: the stream opened (or none: the clock alone) */
 static void go(void)
@@ -210,8 +248,12 @@ static void go(void)
     ck_t0 = sys_hrtime();
     ck_run = 1;
     ck_snd = snd >= 0;
+    synced = 0;
     st = P_PLAY;
-    snd_feed();
+    for (int k = 0; k < 2 && snd >= 0; k++)     /* the ring's two halves at once (it is empty: no wait) */
+        if (write_half() <= 0)
+            break;
+    ck_t0 = sys_hrtime();               /* (until the beat: the clock from here) */
 }
 /* stopped where the sound would go on (pause, buffering) */
 static void halt(int to)
@@ -863,7 +905,7 @@ static void step(void)
             halt(P_END);
             ck_base = dur_ms;
             play_label();
-        } else if (!media_end && vq_n < VQMAX - 1 && ((orate && snd >= 0 && !aq_have() && now_ms() + 20 >= written_ms()) ||
+        } else if (!media_end && vq_n < VQMAX - 1 && ((orate && snd >= 0 && aq_have() / chans < hfr() && now_ms() + 20 >= written_ms()) ||
                                   (!orate && !vq_frames()))) {
             if (verbose) {
                 unsigned tag = 0, len = 0;
@@ -1306,7 +1348,9 @@ int main(int argc, char **argv)
         /* the wait: the display, the stream, and the next thing due */
         int ticks = 25;
         if (st == P_PLAY) {
-            ticks = 2;
+            ticks = snd_wait();
+            if (ticks > 2 && !ck_snd)
+                ticks = 2;
             if (vq_n) {
                 long d = (long)frame_ms(vq_at(0)->fno) - (long)now_ms();
                 if (d / 10 < ticks) ticks = d <= 0 ? 0 : (int)(d / 10);

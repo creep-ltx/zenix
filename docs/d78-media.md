@@ -206,8 +206,8 @@ zenith-player [-v] [-f] [-x] [-at X Y] [-size W H] [FILE | URL]      zenith-play
   half for each underrun sndd counts; as built not: the count cannot tell a gap of silence from a late sndd, and
   moving the clock by it starved the stream further. A clock more than a half past the written sound is set back to
   it instead: 12.1.)
-- **Writes never block for long:** the player keeps the sound a half and 40 ms ahead of the computed position and
-  writes it in pieces of 30 ms, so `snd_write` finds room and the window stays live (12.1).
+- **Writes on sndd's beat:** whole halves, each written a few ms after a half ends, so `snd_write` finds room at once
+  and the window stays live (12.1).
 - **Pictures follow the sound:** frame N is due at N / fps. A frame due now or earlier is decoded; it is shown only if
   it is not more than one frame late; a later one is decoded and not shown (dropped; its blocks are needed by the
   next frame). More than a second behind with a keyframe among the queued frames: the frames before it are skipped
@@ -299,11 +299,14 @@ nginx in front for ranges), `yt-dlp`, `ffmpeg` and `zmconv` (copied from this re
 - **The sound catches the clock up, never the other way:** after a slow moment the clock may be past the sound
   written; writing "to catch up" made `snd_write` wait for sndd's ring for seconds. A clock more than a half past the
   written sound is set back to it.
-- **How far ahead to write (read from sndd.c, then measured):** sndd takes bytes only into the half that is not
+- **Writing on sndd's beat (read from sndd.c, then measured):** sndd takes bytes only into the half that is not
   playing and seals it 15 ms before the playing half ends: a half sealed short is an underrun (a gap). Writing nearly
   two halves ahead (the first design) made `snd_write` wait for the playing half to end, up to a half, many times a
-  second: the window and the pictures stalled. Now the sound is kept a half and 40 ms ahead, written in pieces of
-  30 ms each turn of the loop (every 20 ms while playing).
+  second: the window and the pictures stalled; writing a little ahead in small pieces left halves short whenever the
+  loop was held up. Now the player writes whole halves: the two first at once (the ring is empty), then halves until
+  one waits: it returns the moment a half ends, which gives the beat and the clock (the half written before it starts
+  playing then); from there a half is written every half's time a few ms after each boundary (the loop wakes for
+  it), never waiting and always long before the seal. Late by more than half a half, the beat is taken again.
 - **A full picture queue starts playing** (it would wait for sound that cannot be read until pictures go: a
   deadlock found in the first runs).
 - **The ADPCM loop went to assembler too:** in C it took 40 % of the emulated 68020 at 22 kHz (12.3).
