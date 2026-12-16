@@ -78,6 +78,10 @@ void dp_planar(const unsigned char *img, unsigned stride, unsigned bpr, int dept
  * picture's pixel (0, 0) at (ox, oy) of d (r lies inside the scaled picture), its rows bpr bytes apart */
 void dp_chunky8(const unsigned char *src, unsigned bpr, int ox, int oy, int scale, const dpx *pal,
                 const struct dpmap *d, const struct fbr *r);
+/* the same, each pixel also written into a 32-bit card's memory in the deep bitmap's own byte order (the push's plain
+ * case without its read): the card's pixel (x, y) at cb + y * cbpr + x * 4 (cb 0: no card) */
+void dp_chunky8c(const unsigned char *src, unsigned bpr, int ox, int oy, int scale, const dpx *pal,
+                 const struct dpmap *d, const struct fbr *r, unsigned char *cb, unsigned cbpr);
 
 /* ---- the card ---- */
 #define DP_PTRMAX 48                    /* the pointer's picture: at most 48 x 48, premultiplied ARGB (32 x 32 a theme's,

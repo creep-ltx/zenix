@@ -557,10 +557,17 @@ static void unite(struct rect *a, const struct rect *b)
     if (b->y1 > a->y1) a->y1 = b->y1;
 }
 /* r (clipped to the screen) joins the rectangle that grows least by it; an overlap always joins */
+#ifdef ZENITH
+static int ptr_only;                    /* (the pointer's damage: the screen's pixels did not change) */
+#endif
 static void dirty_add(const struct rect *r)
 {
     if (!shadowing && !rtg)
         return;
+#ifdef ZENITH
+    if (!ptr_only)
+        pix_damage(r);                  /* (D78 12.5: the kept picture is no longer what the screen shows there) */
+#endif
     int best = -1;
     u32 grow = ~0u;
     for (int i = 0; i < ndirty; i++) {
@@ -715,6 +722,7 @@ static const dpx *ptr2;
 static int ptr2w, ptr2h, ptr_sz = FB_PTRW;
 void fb_pointer_argb(const unsigned *img, int w, int h)
 {
+    ptr_only = 1;
     dirty_clip(ptr_x, ptr_y, ptr_x + DP_PTRMAX, ptr_y + DP_PTRMAX);    /* the old picture's place, and where the card */
     dirty_clip(ptr_ox, ptr_oy, ptr_ox + DP_PTRMAX, ptr_oy + DP_PTRMAX);  /* still shows it, at the largest size */
     ptr2 = img;
@@ -723,6 +731,7 @@ void fb_pointer_argb(const unsigned *img, int w, int h)
     ptr_sz = !img ? FB_PTRW : w > h ? (w > FB_PTRW ? w : FB_PTRW) : (h > FB_PTRW ? h : FB_PTRW);   /* (its own size:
                                          * a drag's 48 x 48 picture pushes more than a 32 x 32 pointer) */
     dirty_clip(ptr_x, ptr_y, ptr_x + ptr_sz, ptr_y + ptr_sz);
+    ptr_only = 0;
 }
 void fb_damage(const struct rect *r) { dirty_clip(r->x0, r->y0, r->x1, r->y1); }
 void bm_nine(struct bm *d, const struct bm *img, int l, int t, int rr, int bb, const struct rect *dst,
@@ -964,16 +973,44 @@ void bm_rimage(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *
                          pen_rgb[v] | (u32)alpha << 24);
             }
 }
+/* D78 12.5: r of the screen may be written onto the card at once, in the same pass as the screen (pix_direct: displayd
+ * says a show now would not be held back): a 32-bit card in the deep bitmap's own order, unscaled, no overlay piece and
+ * no pointer over r (those are blended on the way by the push) */
+int pix_direct;
+static int deep_direct(const struct rect *r)
+{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    if (!pix_direct || !rtg || card.format != RGBFB_A8R8G8B8 || card.bpp != 4 || card.q > 2 || !card.base ||
+        ((u32)card.base & 3) || (card.bpr & 3) || r->x1 > card.w || r->y1 > card.h)
+        return 0;
+    if (novl && ovl_hit(r))
+        return 0;
+    struct rect k, p1 = { (s16)ptr_x, (s16)ptr_y, (s16)(ptr_x + DP_PTRMAX), (s16)(ptr_y + DP_PTRMAX) },
+                p2 = { (s16)ptr_ox, (s16)ptr_oy, (s16)(ptr_ox + DP_PTRMAX), (s16)(ptr_oy + DP_PTRMAX) };
+    return !r_and(&k, &p1, r) && !r_and(&k, &p2, r);
+#else
+    (void)r;
+    return 0;
+#endif
+}
 /* D78 (docs/d78-media.md 5): a client's 8-bit picture through its palette, the pixel (0, 0) at (ox, oy) of d, each
- * scale x scale, into the part dr of d (dr inside the scaled picture) */
+ * scale x scale, into the part dr of d (dr inside the scaled picture); on the screen straight onto the card too when
+ * it may be (then not damaged: nothing left for the push) */
 void bm_chunky8(struct bm *d, const struct rect *dr, const u8 *src, u32 bpr, int ox, int oy, int scale, const u32 *pal)
 {
     struct rect r = *dr;
     if (!d->p || !DEEP_BM(d) || !clip_bm(d, &r))
         return;
+    u32 n = (u32)(r.x1 - r.x0) * (u32)(r.y1 - r.y0);
+    npix += n;
+    if (d == &scr && deep_direct(&r)) {
+        npush += n;
+        npushr++;
+        dp_chunky8c(src, bpr, ox, oy, scale, pal, DPM(d), FBR(r), card.base, card.bpr);
+        return;
+    }
     if (d == &scr)
         dirty_add(&r);
-    npix += (u32)(r.x1 - r.x0) * (u32)(r.y1 - r.y0);
     dp_chunky8(src, bpr, ox, oy, scale, pal, DPM(d), FBR(r));
 }
 void bm_rmask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, int x0, int x1, u32 fg, u32 bg)
@@ -1011,14 +1048,20 @@ void bm_spans(struct bm *b, int y, int h, const struct dpglyph *g, int n, const 
 #endif
 void fb_pointer(int x, int y)
 {
+#ifdef ZENITH
+    ptr_only = 1;
+#endif
     dirty_clip(ptr_x, ptr_y, ptr_x + PTRSZ, ptr_y + PTRSZ);    /* where it was: the pens again */
     ptr_x = x;
     ptr_y = y;
     dirty_clip(x, y, x + PTRSZ, y + PTRSZ);
+#ifdef ZENITH
+    ptr_only = 0;
+#endif
 }
 void fb_all(void) { dirty_clip(0, 0, scr.w, scr.h); }
 #ifdef ZENITH
-void fb_ptr_damage(void) { dirty_clip(ptr_x, ptr_y, ptr_x + PTRSZ, ptr_y + PTRSZ); }    /* (D70 29) */
+void fb_ptr_damage(void) { ptr_only = 1; dirty_clip(ptr_x, ptr_y, ptr_x + PTRSZ, ptr_y + PTRSZ); ptr_only = 0; }    /* (D70 29) */
 #endif
 void clear_damage(void) { ndirty = 0; }   /* D63: the Pi's picture's size changed: rectangles of the old one go */
 void fb_ptr_show(void)

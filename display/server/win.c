@@ -128,8 +128,15 @@ struct win *win_get(int id)
 }
 
 /* ---- the visible regions ---- */
+#ifdef ZENITH
+static void pix_forget(int s);          /* D78 12.5: the kept picture (below) */
+static int pix_slot(void);
+#endif
 static void calc_vis(void)
 {
+#ifdef ZENITH
+    pix_forget(-1);                     /* (a window's change: its place, what covers it, its kept copy) */
+#endif
     for (int k = 0; k < norder; k++) {
         struct win *w = &wins[order[k]];
         w->vis.n = 0;
@@ -783,6 +790,9 @@ void win_close(int s)
     if (w->lifted)
         lift_end();                     /* its place was painted when it was lifted: nothing to paint */
     bm_free(&w->back);
+#ifdef ZENITH
+    pix_forget(s);
+#endif
     free(w->menu);
     w->menu = 0;
     free(w->ui);                        /* (D24 parity) */
@@ -1182,6 +1192,10 @@ static void each(const struct rect *wr, void (*f)(struct bm *, const struct rect
         if (!r_and(&r, &r, &cl))
             return;
     }
+#ifdef ZENITH
+    if (dr_slot == pix_slot())
+        pix_damage(&r);                 /* (D78 12.5: drawn over the kept picture, the kept copy too) */
+#endif
     if (shown(w))
         for (int i = 0; i < w->vis.n; i++)
             if (r_and(&c, &r, &w->vis.r[i]))
@@ -1279,12 +1293,109 @@ void win_canvas(int s, struct bm *img, int sx, int dx, int dy, int w, int h)
 /* D78 (docs/d78-media.md 5): DPY_PIXELS' picture, drawn as win_canvas draws (the visible parts and the kept copy, the
  * program's clip not used) */
 struct pixarg { const u8 *src; u32 bpr; int dx, dy, scale; const u32 *pal; };
+/* D78 12.5: the picture drawn last, its source bytes kept, so the next one of the same window, place, size and palette
+ * draws only what changed: each band of 4 source rows (a video's 4 x 4 blocks) from its first to its last changed
+ * long (a test film: 40-45 % of the picture drawn; runs within a band told apart drew 30 % but cost more in parts
+ * than they saved on the emulated 68020). Anything else drawn over the picture's place on
+ * the screen (dirty_add: everything that changes the screen goes through it, the push depends on that), into the
+ * window there (each(), O_COPY) or any window change (calc_vis) forgets it: the next picture is drawn whole */
+#define PK_MAX (128u << 10)             /* the source's bytes kept at most (320 x 180 is 57.6 KB) */
+static struct {
+    u8 *b;                              /* the source's bytes as drawn, rows of w */
+    u32 cap, id, pal[256];
+    void *scrp;
+    int slot, w, h, dx, dy, scale, ix, iy;
+    struct rect sr;                     /* the picture's place on the screen */
+    u8 ok, self;
+} pk = { .slot = -1 };
+static int pix_slot(void) { return pk.ok ? pk.slot : -1; }
+void pix_damage(const struct rect *r)
+{
+    struct rect k;
+    if (pk.ok && !pk.self && r_and(&k, r, &pk.sr))
+        pk.ok = 0;
+}
+static void pix_forget(int s)            /* s -1: any window's change; a slot: that window closes (its bytes freed) */
+{
+    pk.ok = 0;
+    if (s >= 0 && s == pk.slot) {
+        free(pk.b);
+        pk.b = 0;
+        pk.cap = 0;
+        pk.slot = -1;
+    }
+}
+/* n bytes of a against b: the first and the last differing long's bytes [lo, hi) -> 0 when the same */
+static int pix_diff(const u8 *a, const u8 *b, u32 n, u32 *lo, u32 *hi)
+{
+    u32 nl = n >> 2, i = 0, j;
+#if defined(__m68k__)
+    if (nl) {                           /* (cmpm.l and dbne: two instructions a long) */
+        const u8 *pa = a, *pb = b;
+        u32 k = nl - 1;
+        int same;
+        __asm__ volatile("1:\tcmpm.l (%0)+,(%1)+\n\tdbne %2,1b\n\tseq %3\n\textb.l %3"
+                         : "+a"(pa), "+a"(pb), "+d"(k), "=d"(same) : : "cc", "memory");
+        i = same ? nl : (u32)(pa - a) / 4 - 1;
+    }
+#else
+    for (; i < nl; i++) {
+        u32 x, y;
+        memcpy(&x, a + i * 4, 4);
+        memcpy(&y, b + i * 4, 4);
+        if (x != y)
+            break;
+    }
+#endif
+    u32 t = nl * 4;
+    if (i == nl) {                      /* (the longs the same: the bytes after them) */
+        while (t < n && a[t] == b[t])
+            t++;
+        if (t == n)
+            return 0;
+        *lo = t & ~3u;
+        *hi = n;
+        return 1;
+    }
+    *lo = i * 4;
+    if (t < n && memcmp(a + t, b + t, n - t)) {
+        *hi = n;
+        return 1;
+    }
+    j = nl;                             /* the last differing long: from the end (one differs, at i or after) */
+#if defined(__m68k__)
+    {
+        const u8 *pa = a + nl * 4, *pb = b + nl * 4;
+        u32 k = nl - i - 1;
+        __asm__ volatile("1:\tmove.l -(%0),%%d0\n\tcmp.l -(%1),%%d0\n\tdbne %2,1b"
+                         : "+a"(pa), "+a"(pb), "+d"(k) : : "d0", "cc", "memory");
+        j = (u32)(pa - a) / 4 + 1;
+    }
+#else
+    while (j > i + 1) {
+        u32 x, y;
+        memcpy(&x, a + (j - 1) * 4, 4);
+        memcpy(&y, b + (j - 1) * 4, 4);
+        if (x != y)
+            break;
+        j--;
+    }
+#endif
+    *hi = j * 4;
+    return 1;
+}
 static void d_pixels(struct bm *b, const struct rect *c, int unused, int inback, const void *p)
 {
     (void)unused;
     const struct pixarg *a = p;
     int ox = inback ? 0 : dr_in.x0, oy = inback ? 0 : dr_in.y0;
     bm_chunky8(b, c, a->src, a->bpr, a->dx + ox, a->dy + oy, a->scale, a->pal);
+}
+static void pix_part(const u8 *src, u32 bpr, int x, int y, int w, int h, int dx, int dy, int scale, const u32 *pal)
+{
+    struct pixarg pa = { src + (u32)y * bpr + (u32)x, bpr, dx + x * scale, dy + y * scale, scale, pal };
+    struct rect r = { (s16)pa.dx, (s16)pa.dy, (s16)(pa.dx + w * scale), (s16)(pa.dy + h * scale) };
+    each(&r, d_pixels, 0, &pa);
 }
 void win_pixels(int s, const u8 *src, u32 bpr, int w, int h, int dx, int dy, int scale, const u32 *pal)
 {
@@ -1293,9 +1404,55 @@ void win_pixels(int s, const u8 *src, u32 bpr, int w, int h, int dx, int dy, int
     win_inside(wn, &dr_in);
     struct rect keep = wn->clip;
     wn->clip.x1 = 0;
-    struct pixarg pa = { src, bpr, dx, dy, scale, pal };
-    struct rect r = { (s16)dx, (s16)dy, (s16)(dx + w * scale), (s16)(dy + h * scale) };
-    each(&r, d_pixels, 0, &pa);
+    pk.self = 1;
+    u32 n = (u32)w * (u32)h;
+    int same = pk.ok && pk.slot == s && pk.id == wn->id && pk.w == w && pk.h == h && pk.dx == dx && pk.dy == dy &&
+               pk.scale == scale && pk.ix == dr_in.x0 && pk.iy == dr_in.y0 && pk.scrp == scr.p;
+    for (int i = 0; same && i < 256; i++)  /* (a long at a time: libz's memcmp goes by the byte) */
+        same = pk.pal[i] == pal[i];
+    if (same) {
+        for (int y = 0; y < h; y += 4) {    /* only what changed, a band of 4 rows at a time */
+            int k = h - y < 4 ? h - y : 4;
+            u32 lo = (u32)w, hi = 0, a, b;
+            for (int i = 0; i < k; i++)
+                if (pix_diff(src + (u32)(y + i) * bpr, pk.b + (u32)(y + i) * (u32)w, (u32)w, &a, &b)) {
+                    if (a < lo) lo = a;
+                    if (b > hi) hi = b;
+                }
+            if (lo >= hi)
+                continue;
+            pix_part(src, bpr, (int)lo, y, (int)(hi - lo), k, dx, dy, scale, pal);
+            for (int i = 0; i < k; i++)
+                memcpy(pk.b + (u32)(y + i) * (u32)w + lo, src + (u32)(y + i) * bpr + lo, hi - lo);
+        }
+    } else {
+        pk.ok = 0;
+        pix_part(src, bpr, 0, 0, w, h, dx, dy, scale, pal);
+        if (n <= PK_MAX && n > pk.cap) {
+            free(pk.b);
+            pk.b = malloc(n);
+            pk.cap = pk.b ? n : 0;
+        }
+        if (n <= pk.cap) {              /* (no room: every picture drawn whole) */
+            for (int y = 0; y < h; y++)
+                memcpy(pk.b + (u32)y * (u32)w, src + (u32)y * bpr, (u32)w);
+            memcpy(pk.pal, pal, sizeof pk.pal);
+            pk.slot = s;
+            pk.id = wn->id;
+            pk.w = w;
+            pk.h = h;
+            pk.dx = dx;
+            pk.dy = dy;
+            pk.scale = scale;
+            pk.ix = dr_in.x0;
+            pk.iy = dr_in.y0;
+            pk.scrp = scr.p;
+            pk.sr = (struct rect){ (s16)(dr_in.x0 + dx), (s16)(dr_in.y0 + dy), (s16)(dr_in.x0 + dx + w * scale),
+                                   (s16)(dr_in.y0 + dy + h * scale) };
+            pk.ok = 1;
+        }
+    }
+    pk.self = 0;
     wn->clip = keep;
 }
 #endif
@@ -1361,6 +1518,13 @@ void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
             if (dy + ch > w->ih) ch = w->ih - dy;
             if (cw <= 0 || ch <= 0) break;
             struct rect dst = { (s16)dx, (s16)dy, (s16)(dx + cw), (s16)(dy + ch) };
+#ifdef ZENITH
+            if (s == pix_slot()) {      /* (D78 12.5: the kept copy changes too) */
+                struct rect ds = { (s16)(dx + dr_in.x0), (s16)(dy + dr_in.y0), (s16)(dx + cw + dr_in.x0),
+                                   (s16)(dy + ch + dr_in.y0) };
+                pix_damage(&ds);
+            }
+#endif
             if (w->back.p) {            /* the copy holds it all: copied there, then shown where visible */
                 bm_copy(&w->back, sx, sy, &w->back, &dst);
                 struct rect sd = { (s16)(dst.x0 + dr_in.x0), (s16)(dst.y0 + dr_in.y0), (s16)(dst.x1 + dr_in.x0),

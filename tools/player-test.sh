@@ -7,8 +7,10 @@
 #  - zenith-player -B: every frame of a small and a medium film decoded by the assembler decoder and by the C one;
 #    each frame's CRC-32 and the sound's must be zmconv's own (the PC's reconstruction); the time a frame said (an
 #    emulated 68020's figure, not a hardware claim); a damaged film refused frame by frame without a fault
-#  - in Zenith's session (-v): a small film played undisturbed (every frame decoded, fewer gaps in its sound than
-#    halves on this emulated 68020), screenshots of its last picture at 1x and 2x; the same film from an HTTP server on the PC
+#  - in Zenith's session: DPY_PIXELS' kept picture and its straight path onto the card checked pixel by pixel on the
+#    pretend card (ztgallery pixcheck: changed blocks, a window over it, the program's own drawing over it, another
+#    palette, the pointer over it, doubled); a small film played undisturbed (-v: every frame decoded, most shown, no
+#    gap in its sound on this emulated 68020), screenshots of its last picture at 1x and 2x; the same film from an HTTP server on the PC
 #    (tools/host/http-test-server.py through slirp) played and seeked back (a new connection asking a Range), and
 #    through /norange/ (the server ignores ranges: read again up to the place); a WAV (sndd's state read while it
 #    plays: a PCM stream on channels 0/1); a damaged and a cut film played
@@ -74,6 +76,7 @@ PORT=$(cat "$OUT/port" 2>/dev/null)
 cat > "$D/s.txt" <<EOS
 session
 sleep 1500
+pixcheck
 run /bin/zenith-player -v -at 10 40 /root/zp/s.zmv
 sleep 1300
 dump /root/zp/d-play.raw
@@ -196,12 +199,15 @@ stats=$(echo "$zp" | grep 'shown [0-9]')
 s1=$(echo "$stats" | sed -n 1p); s2=$(echo "$stats" | sed -n 2p); s3=$(echo "$stats" | sed -n 3p)
 s4=$(echo "$stats" | sed -n 4p); s5=$(echo "$stats" | sed -n 5p); s6=$(echo "$stats" | sed -n 6p)
 n() { echo "$1" | sed -n "s/.*$2 \([0-9]*\).*/\1/p"; }
-r=1; [ "$(n "$s1" shown)" -ge 5 ] 2>/dev/null && [ $(($(n "$s1" shown) + $(n "$s1" dropped) + $(n "$s1" skipped))) = 125 ] &&
-    [ "$(n "$s1" refused)" = 0 ] && r=0
-check "the local film played: all 125 frames, $(n "$s1" shown) shown, $(n "$s1" dropped) dropped (an emulated 68020), none refused" $r
+pc=$(grep -a 'ztgallery: pixcheck [0-9]' "$LA" | tail -1)
+r=1; echo "$pc" | grep -q 'pixcheck 9 steps, [1-9][0-9]* pixels, 0 wrong' && r=0
+check "DPY_PIXELS drew only what changed, right on the card every time (${pc#ztgallery: })" $r
+r=1; [ "$(n "$s1" shown)" -ge 50 ] 2>/dev/null && [ $(($(n "$s1" shown) + $(n "$s1" dropped) + $(n "$s1" skipped))) = 125 ] &&
+    [ "$(n "$s1" refused)" = 0 ] && r=0     # (2026-12-17: 80-90 shown; 25 before D78 12.5)
+check "the local film played: all 125 frames, $(n "$s1" shown) shown (at least 50), $(n "$s1" dropped) dropped (an emulated 68020), none refused" $r
 r=1; echo "$zp" | grep -q 'sound stream at 0 ms: 11025 Hz x1, sndd plays 11' && r=0; check "its sound stream opened at 11025 Hz" $r
-u=$(n "$s1" underruns); r=1; [ "${u:-99}" -le 40 ] && r=0     # (fewer gaps than halves (42 in 10 s): on this emulated 14 MHz 68020 some remain, docs/d78-media.md 12.4)
-check "the sound kept up while the film played at 1x ($u gaps (sndd's underruns) in 10 s, at most 40)" $r
+u=$(n "$s1" underruns); r=1; [ "${u:-99}" = 0 ] && r=0     # (D78 12.5: none since the player writes sndd's own half; 10-25 before)
+check "the sound kept up while the film played at 1x ($u gaps (sndd's underruns) in 10 s, none allowed)" $r
 sed -n 's/^/  /p' "$OUT/snd.txt" 2>/dev/null | grep -v 'ch[23]:'
 r=1; grep -q '1 stream(s)' "$OUT/snd.txt" 2>/dev/null && grep -q '^ch0: on' "$OUT/snd.txt" && r=0
 check "sndd played the WAV on channels 0/1 while it ran ($(head -1 "$OUT/snd.txt" 2>/dev/null | cut -c1-60))" $r

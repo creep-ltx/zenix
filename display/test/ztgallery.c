@@ -39,6 +39,10 @@
  *   kitinfo TAG          their places and values: "ztgallery: kit table X Y W H value V sort C D widths ... TAG"
  *   kitbar TICKS         the inline bar showing "Saved" for TICKS (0: hidden)
  *   overlay              (D72) a WK_OVERLAY window: in front, focused, frameless; a second one refused
+ *   pixcheck             (D78 12.5) DPY_PIXELS' kept picture and its straight path onto the card: a 96 x 64 picture
+ *                        drawn whole, changed in some blocks, under a window that goes, under an O_RFILL, with another
+ *                        palette, with the pointer over it, doubled: every card pixel of it checked after each
+ *                        ("ztgallery: pixcheck N steps, P pixels, W wrong")
  *   sessionuid UID       (D72) DPY_SESSION: UID's programs may use the desktop (its remote reads too)
  *   kitclick PART [DX|dbl] a click on a kit widget's part (head0, head1, edge0 dragged DX pixels, rowN, seg0, btn0,
  *                        canvas; dbl a double click)
@@ -546,6 +550,97 @@ static struct hwfb *card_pic(void)
         }
     return 0;
 }
+static void settle(void);
+/* D78 12.5: the server done with all asked so far (its pass's show after the last request too: a second round) */
+static void drawn(void)
+{
+    struct { u32 v[17]; } st;
+    dpy_flush();
+    dpy_call(DPY_STAT, (unsigned)&st, 0, 0, 0);
+    dpy_call(DPY_STAT, (unsigned)&st, 0, 0, 0);
+}
+static u32 pc_seed = 78;
+static u32 pc_rnd(void) { pc_seed = pc_seed * 1103515245u + 12345u; return pc_seed >> 8; }
+static void pixcheck(void)
+{
+    enum { PW = 96, PH = 64 };
+    static u8 src[PW * PH];
+    static unsigned pal[256], pal2[256];
+    if (!fbrec || !fbrec->base || fbrec->bpp != 4) {
+        say("ztgallery: pixcheck: no 32-bit pretend card\n");
+        return;
+    }
+    int id = dpy_window(WK_NORMAL, "pixcheck", 240, 120, 260, 180, 0);
+    if (id <= 0) {
+        say("ztgallery: pixcheck: no window (%d)\n", id);
+        return;
+    }
+    dpy_fill(id, 0, 0, 260, 180, 0);
+    for (int i = 0; i < 256; i++) {
+        pal[i] = pc_rnd() & 0xFFFFFF;
+        pal2[i] = pc_rnd() & 0xFFFFFF;
+    }
+    for (int i = 0; i < PW * PH; i++)
+        src[i] = (u8)pc_rnd();
+    settle();
+    u32 steps = 0, px = 0, bad = 0;
+    for (int step = 0; step < 9; step++) {
+        const unsigned *p = step >= 5 ? pal2 : pal;
+        int sc = step >= 7 ? 2 : 1, x0 = 10, y0 = 10, cover = 0;
+        if (step == 1 || step == 3 || step == 6 || step == 8)  /* some 4 x 4 blocks and lone bytes changed */
+            for (int k = 0; k < 12; k++) {
+                int bx = (int)(pc_rnd() % (PW / 4)) * 4, by = (int)(pc_rnd() % (PH / 4)) * 4;
+                for (int y = 0; y < 4; y++)
+                    for (int x = 0; x < 4; x++)
+                        src[(by + y) * PW + bx + x] = (u8)pc_rnd();
+                src[pc_rnd() % (PW * PH)] ^= 0x55;
+            }
+        struct dpyinfo in;
+        dpy_info(id, &in);
+        if (step == 2) {                /* a window over half of it while it changes; then gone */
+            cover = dpy_window(WK_OVERLAY, "cover", in.ix + x0 + 30, in.iy + y0 + 20, 120, 80, 0);
+            dpy_fill(cover, 0, 0, 120, 80, 3);
+            drawn();
+            src[5 * PW + 40] ^= 0xFF;
+            src[40 * PW + 60] ^= 0xFF;
+        }
+        if (step == 4) {                /* drawn over by the program itself: the next picture puts it right */
+            dpy_rfill(id, x0 + 20, y0 + 8, 30, 30, 0xFF00FF00u);
+            dpy_flush();
+        }
+        if (step == 5)
+            moveto(in.ix + x0 + 40, in.iy + y0 + 30);     /* (the pointer over it: no straight path there) */
+        dpy_pixels(id, src, PW, PW, PH, p, x0, y0, sc);
+        drawn();
+        if (cover > 0) {
+            dpy_destroy(cover);
+            settle();
+            dpy_pixels(id, src, PW, PW, PH, p, x0, y0, sc);     /* (as a player answers the expose) */
+            drawn();
+        }
+        if (step == 5) {
+            moveto(dpy_w - 40, dpy_h - 40);
+            settle();
+            drawn();
+        }
+        dpy_info(id, &in);
+        for (int y = 0; y < PH * sc; y++)
+            for (int x = 0; x < PW * sc; x++) {
+                int X = in.ix + x0 + x, Y = in.iy + y0 + y;
+                if (X < 0 || Y < 0 || X >= (int)fbrec->width || Y >= (int)fbrec->height)
+                    continue;
+                u32 v = *(const u32 *)(const void *)((const u8 *)fbrec->base + (u32)Y * fbrec->bpr + (u32)X * 4);
+                px++;
+                if ((v & 0xFFFFFF) != (p[src[(y / sc) * PW + x / sc]] & 0xFFFFFF) && !bad++)
+                    say("ztgallery: pixcheck step %d: the first wrong pixel at %d,%d: %06x for %06x\n", step, x, y,
+                        v & 0xFFFFFF, p[src[(y / sc) * PW + x / sc]] & 0xFFFFFF);
+            }
+        steps++;
+    }
+    dpy_destroy(id);
+    settle();
+    say("ztgallery: pixcheck %u steps, %u pixels, %u wrong\n", steps, px, bad);
+}
 static void dump(const char *path)
 {
     struct hwfb *was = fbrec;
@@ -702,6 +797,7 @@ static void command(char *line)
         }
         say("ztgallery: kitclick %s %s\n", w[1], ok ? "done" : "unknown");
     }
+    else if (!strcmp(w[0], "pixcheck")) pixcheck();
     else if (!strcmp(w[0], "overlay")) {      /* D72 5: a frameless window over everything, given the keys */
         int id = dpy_window(WK_OVERLAY, "pick", 100, 120, 200, 80, 0), id2 = dpy_window(WK_OVERLAY, "two", 0, 0, 10, 10, 0);
         dpy_fill(id, 0, 0, 200, 80, 1);

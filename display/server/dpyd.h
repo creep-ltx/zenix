@@ -71,6 +71,8 @@ void deep_pens(const u16 *pal, const u16 ptrcol[3]);   /* the pens' and the poin
 void bm_rfill(struct bm *b, const struct rect *r, u32 argb);   /* O_RFILL: A 255 a fill, 0 nothing, else blended */
 /* an image (IMG_ARGB: blended; planar: its pens, the mask kept) at a global opacity */
 void bm_rimage(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *d, const struct rect *dr, int alpha);
+void pix_damage(const struct rect *r);  /* D78 12.5: the screen changed there (win.c: the kept picture forgotten) */
+extern int pix_direct;           /* D78 12.5: DPY_PIXELS may write the card in the same pass (draw.c's deep_direct) */
 void bm_chunky8(struct bm *d, const struct rect *dr, const u8 *src, u32 bpr, int ox, int oy, int scale, const u32 *pal);
 /* a run's 1-bit mask (bm_mask's layout) in RGB; bg DP_NOBG: only the set bits */
 void bm_rmask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, int x0, int x1, u32 fg, u32 bg);

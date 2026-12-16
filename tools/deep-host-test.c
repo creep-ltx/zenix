@@ -629,11 +629,23 @@ static void chunky8(void)
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++)
                 a[y][x] = m[y][x] = rcol();
-        dp_chunky8(src, (unsigned)bpr, ox, oy, sc, pal, &A, &r);
+        static dpx card[H][W + 3], cwant[H][W + 3];     /* (D78 12.5: the card's memory written in the same pass) */
+        int withcard = i & 1;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W + 3; x++)
+                card[y][x] = cwant[y][x] = rcol();
+        if (withcard)
+            dp_chunky8c(src, (unsigned)bpr, ox, oy, sc, pal, &A, &r, (unsigned char *)card, (W + 3) * 4);
+        else
+            dp_chunky8(src, (unsigned)bpr, ox, oy, sc, pal, &A, &r);
         for (int y = r.y0; y < r.y1; y++)
-            for (int x = r.x0; x < r.x1; x++)
+            for (int x = r.x0; x < r.x1; x++) {
                 m[y][x] = pal[src[(y - oy) / sc * bpr + (x - ox) / sc]];
+                if (withcard)
+                    cwant[y][x] = m[y][x];
+            }
         check(same(), "an 8-bit picture through its palette", i);
+        check(!memcmp(card, cwant, sizeof card), "an 8-bit picture into the card's memory too", i);
     }
 }
 

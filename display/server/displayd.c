@@ -3053,11 +3053,13 @@ static int req(struct umsg *m)
             return -EFAULT;
         if (!DEEP_BM(&scr))
             return -EINVAL;
-        const u8 *pb = (const u8 *)q.pal;
-        for (int i = 0; i < 256; i++, pb += 4)
-            pp[i] = (u32)pb[1] << 16 | (u32)pb[2] << 8 | pb[3];
+        const u32 *pl = (const u32 *)q.pal;    /* (a long a colour; a 68020 reads one at any address) */
+        for (int i = 0; i < 256; i++)
+            pp[i] = pl[i] & 0xFFFFFFu;
         drag_hide();
+        pix_direct = rtg && !hold_on && !expose_wait;  /* (12.5: the card written in the same pass, as a show would) */
         win_pixels((int)(w - wins), (const u8 *)q.data, q.bpr, q.w, q.h, q.dx, q.dy, q.scale, pp);
+        pix_direct = 0;
         drag_show();
         return 0;
     }

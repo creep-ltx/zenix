@@ -321,10 +321,9 @@ nginx in front for ranges), `yt-dlp`, `ffmpeg` and `zmconv` (copied from this re
   90-240 KB were free while a film played); now the buffers follow the film's header (section 11) and are halved when
   no such block is there, and the test's card is 800 x 600.
 - **A picture never makes the sound late:** `DPY_PIXELS` is a synchronous call that takes 60-450 ms on the emulated
-  68020 (a large part of it the request's own cost in the server, 12.4), and the player writes no sound meanwhile. So
-  the halves are 320 ms (240 still gave gaps in a file's film; a stream's 320 gave one), and a picture whose showing
-  (as long as the last one took) would end after the next half is due is not shown (dropped). Splitting a picture into
-  bands was tried and made it worse: each request's own cost grew the picture's time fourfold.
+  68020, and the player writes no sound meanwhile. So the halves are 320 ms, and a picture whose showing (as long as
+  the last one took) would end after the next half is due is not shown (dropped). (The "request's own cost" and the
+  bands that made a picture take 10 s were the sound's wrong half size of 12.5, not the server.)
 - **`-v -v`** traces each frame (decoded, late, refused) and the queue twice a second, for tests and debugging.
 - The program is 36.7 KB (ZEXL, the kit shared), memory 70 KB plus the buffers (section 11).
 
@@ -357,27 +356,86 @@ figures, ranking costs; not a claim about real hardware)
 So on the emulated 68020 the decoding is cheap and the showing is the limit: a small film plays with its sound and
 about 3-4 pictures a second at 1x and 2 doubled (every picture decoded, the rest dropped; the pictures yield to the
 sound), a medium one about 1-2. A request has a large cost of its own in the server besides its pixels (4-row bands
-made one picture take 10 s; to be profiled, 12.4). Sound gaps (sndd's underruns) in a 10 s small film in the session:
-10-25 from a file, 1 from a stream; a WAV alone: none (12.4). A 68030 at 50 MHz is about four to five times as fast at
-such loops (the knowledge base's cycle notes), so medium at 1x is about 8-12 pictures a second there and small all of
+made one picture take 10 s: found in 12.5 to be the sound's half size, not the server). Sound gaps (sndd's underruns)
+in a 10 s small film in the session: 10-25 from a file, 1 from a stream; a WAV alone: none (now none: 12.5). A 68030
+at 50 MHz is about four to five times as fast at such loops (the knowledge base's cycle notes), so medium at 1x is about 8-12 pictures a second there and small all of
 them; doubled needs a 68040/060 or the PiStorm. Minimum per preset (estimates from these figures, to be measured on
 the partner's 060 and PiStorm): small: Zenith's own minimum (a 68030 with 16 MB and a card); medium: a 68030/50 at 1x
 with dropped pictures, a 68040/060 for all of them; large (25 fps): a 68060 or the PiStorm.
 
 ### 12.4 Open points
 
-- **`DPY_PIXELS`' own cost in the server** (beyond its pixels) is large on the emulated 68020; profile it (`DPY_STAT`,
-  `ZT_PROFILE`): the pass after each request (the overlay band, the push) is the suspect.
-- **Sound gaps on the 68020 while a film plays from a file:** 10-25 in 10 s (halves of 320 ms, the file read 4 KB at
-  a time; 14-36 with 240 ms halves and 32 KB reads), while the same film from an HTTP stream had 1 and a WAV none.
-  sndd's own counts (`play -S` during a WAV in the session: 18 empty, 0 late) say the player's half came too late,
-  not that sndd was late: the player's loop is held up longer than a half's slack (a picture's request, a disk read,
-  other programs starting). Next: a trace of each half's write time against its due time. Real 68030/060 machines
-  have 4-10 times the room.
-- **The kept copy:** every picture is also drawn into the window's kept copy (the server's rule for every drawing);
-  skipping it for a playing film would halve the server's work, but a paused film must stay right when uncovered.
+- **Showing is still dearer than decoding on the 020** (12.5): what is left is the 32-bit look-up and write itself.
+  Ideas not done: a 16-bit card's palette table (such cards push as before: no straight path yet); a player-side hint
+  of the changed blocks would need a new request (`DPY_PIXELS` is frozen).
+- **Sound gaps:** fixed for files (12.5: the half's size; 0 in every run). The HTTP stream in `tools/player-test.sh`'s
+  full run still gaps (31 in its run, with decoding 3 times slower than usual: something else takes the processor
+  then, netd or slirp in warp); the same stream alone played with 0 (2 around a seek). To trace with `-v -v -v`.
+  The halves could be shorter again (240 ms) now that nothing blocks.
+- **The kept copy** exists only while the window is partly covered; a covered player draws the picture twice (the
+  visible parts and the copy), as every drawing does.
 - **Measured on real machines:** none yet. The 060 and the PiStorm (its HVS) should be timed with `-B` and `-v`.
 - **https streams** (the TLS helper) and **a "YouTube" view** (search, a list, the NAS service of section 9): step 2.
 - **Sound files:** MP3 and modules are not played here (D70 11.6's MP3 measurement and the music player, BBMP).
 - **zmconv's speed:** the ADPCM encoder is pure Python (about 0.3 M samples a second); a long video's sound takes a
   minute. A C helper or numba would help the NAS.
+
+### 12.5 Showing and the sound's gaps, profiled and fixed (2026-12-17, branch `d81-yt`)
+
+Measured in FS-UAE's A1200 (68EC020 14 MHz cycle exact, 8 MB fast RAM, the 800 x 600 32-bit pretend card of
+`tools/player-test.sh`), the test film `testsrc2`: an emulator's figures, ranking costs; not real-hardware speeds.
+Profiled with timers around each part of `DPY_PIXELS` in the server and, in the player, each half's write against its
+due time, a timeline of the loop (`-v -v -v`) and the processor's time by program (the kernel's counts, `-v`).
+
+**Where the time went:**
+- **The sound's gaps were the player's, not the server's:** the player wrote halves of the file's rate x 320 ms
+  (3,528 frames at 11,025 Hz) while sndd's half is its real rate x 320 ms, even (3,524 at 11,015 Hz). The 4 frames
+  left over made every write wait for the next half to end: each `snd_write` blocked ~310 ms, the loop spent most of
+  its time there (the processor 65 % idle while pictures were dropped), and a half came late whenever anything else
+  took a while. That was also "the request's own cost" of 12.1/12.4: 4-row bands fed the sound between them, so each
+  band waited a half. Now the player writes exactly sndd's half (its rule: the stream's rate x ms / 1000, even) and
+  steps its beat by the half's own E-clock time (frames x period / 5): **0 gaps** in every run (small 1x and 2x, medium),
+  every half written within 25 ms of its time.
+- **Reading held the sound up too:** the loop read and decoded all buffered packets before writing a due half (up to
+  300 ms on the 020; a 4 KB read is 20-30 ms there, a packet's ADPCM a few ms), and copied each sound byte into the
+  queue with a modulo (a `divu.l`, 44 cycles, per byte). Now a due half is written between every packet, read, decode
+  and picture (`feed()`), and the queue is filled by two copies. An HTTP stream's pump drained all the socket had (up
+  to the 128 KB buffer) in one call, up to 1.7 s on the 020 with 31 gaps in the test's stream run; now one read with
+  data a call (8 KB): 0 gaps playing, 2 around a seek (the stream reopened).
+- **In the server, the conversion and the push:** a small picture at 1x took 32 ms in the request (the palette's
+  look-up into the deep screen 30 ms: ~2.1 us a pixel in C; the palette's bytes 1.2 ms) and then 19 ms of push in the
+  pass after it (~1.3 us a pixel), during which the player (nice 0, below displayd's -5) waits; doubled 47 + 60 ms. The
+  kept copy cost nothing here: a window wholly on the screen has none (win.c frees it), so "every frame is drawn
+  twice" did not hold for an uncovered player.
+
+**What changed (internal; `DPY_PIXELS`' interface is as frozen):**
+- `deep.c`: the rows in assembler (`move.b (a0)+,d0` / `move.l (a1,d0.w*4),(a2)+`, a doubled pixel written into both
+  of its rows in one loop): 1.64 us a pixel at 1x. `dp_chunky8c` writes each pixel into a 32-bit card's memory in the
+  same loop (the push's work without its read).
+- `draw.c`: `DPY_PIXELS` writes the card at once (no damage, nothing to push) when a show now would not be held (no
+  theme hold, no expose wait), the card is 32-bit in the deep screen's order and unscaled, and no overlay piece
+  (shadow) or pointer meets the part; otherwise the push as before. Other cards (16-bit, 8-bit) push as before.
+- `win.c`: **the last picture is kept** (its source bytes, up to 128 KB, with the palette and place): the next one of
+  the same window, size, place and palette draws only what changed, each band of 4 source rows from its first to its
+  last changed long (`cmpm.l`/`dbne` scans from both ends). On the test film 40-45 % of the picture is drawn (21 % of
+  its blocks change, but spread). It is forgotten whenever the screen changes over the picture (`dirty_add`, which
+  everything that changes the screen goes through; the pointer's own damage excepted), anything is drawn into that
+  window over it (`each()`, `O_COPY`, so the kept copy too) or any window changes (`calc_vis`); freed with the window.
+  Splitting a band into several runs drew 30 % but cost more in parts than it saved.
+- `displayd.c`: the palette taken a long at a time (0.85 ms).
+- `ztgallery pixcheck` (in `tools/player-test.sh`): a picture drawn whole, changed in blocks, under a window that goes,
+  under the program's own fill, with another palette, with the pointer over it, doubled: every pixel read back from the
+  pretend card, 0 wrong.
+
+| Showing a picture, the player's round trip (and pictures shown of 125) | before | sound fix | now |
+|---|---|---|---|
+| small 160 x 90 at 1x | 55 ms (25), 10 gaps | 48 ms (80), 0 | 35 ms (98), 0 gaps |
+| small doubled | 132 ms (15), 10 gaps | 103 ms (40), 0 | 65 ms (55), 0 gaps |
+| medium 320 x 180 at 1x | 153 ms (7), 11 gaps | 153 ms (26), 0 | 111 ms (31), 0 gaps |
+
+("Now" at 1x from `tools/player-test.sh`; doubled and medium from the build with the server's timers, a little
+slower.) In the server a small picture at 1x now takes ~33 ms in the request and ~2.5 ms of push (was 32 + 19); doubled
+~52-65 (was 47 + 60). **Still more than decoding** (4.4 ms small, 12 ms medium): on this emulated 68020 a 32-bit pixel
+costs ~1.6-2.2 us to look up and write twice (deep screen and card), and comparing the kept bytes is a few ms a
+picture; the goal "showing no dearer than decoding" is not reached on the 020 at 1x for a film that changes everywhere.
+A 68030/50 should be 4-5 times as fast at these loops (to be measured), and a film with still parts draws less.

@@ -673,54 +673,146 @@ static void cpy32(u32 *d, const u32 *s, int n)
 }
 #endif
 
-/* D78: a video's frame. Scale 1 and 2 have their own loops (a pixel a look-up, written once or twice); a doubled row
- * is a copy of the row above when both are drawn */
-void dp_chunky8(const u8 *src, unsigned bpr, int ox, int oy, int scale, const dpx *pal, const struct dpmap *d,
-                const struct fbr *r)
+/* D78: a video's frame. Scale 1 and 2 have their own loops (a pixel a look-up, written once, or four times: the
+ * doubled pixel into both of its rows at once); any other row that repeats the one above is a copy of it. With a card
+ * (cq) each pixel is written into the card's memory too, in the same loop (a 32-bit card in the deep bitmap's own
+ * order: what the push would copy, without reading it back). On the 68k the rows are assembler (docs/d78-media.md
+ * 12.5: the C loop's zero-extend and shift a pixel were half of the conversion's time on the 68020) */
+#if defined(__m68k__)
+/* n pixels into p (and q when not 0) */
+static void c8row1(dpx *p, dpx *q, const u8 *s, const dpx *pal, int n)
+{
+    u32 k = (u32)n >> 2, t = 0, v;
+    if (k && q) {
+        k--;
+        __asm__ volatile("1:\tmove.b (%0)+,%4\n\tmove.l (%3,%4.w*4),%5\n\tmove.l %5,(%1)+\n\tmove.l %5,(%2)+\n"
+                         "\tmove.b (%0)+,%4\n\tmove.l (%3,%4.w*4),%5\n\tmove.l %5,(%1)+\n\tmove.l %5,(%2)+\n"
+                         "\tmove.b (%0)+,%4\n\tmove.l (%3,%4.w*4),%5\n\tmove.l %5,(%1)+\n\tmove.l %5,(%2)+\n"
+                         "\tmove.b (%0)+,%4\n\tmove.l (%3,%4.w*4),%5\n\tmove.l %5,(%1)+\n\tmove.l %5,(%2)+\n"
+                         "\tdbra %6,1b"
+                         : "+a"(s), "+a"(p), "+a"(q), "+a"(pal), "+d"(t), "=&d"(v), "+d"(k) : : "memory", "cc");
+    } else if (k) {
+        k--;
+        __asm__ volatile("1:\tmove.b (%0)+,%3\n\tmove.l (%2,%3.w*4),(%1)+\n"
+                         "\tmove.b (%0)+,%3\n\tmove.l (%2,%3.w*4),(%1)+\n"
+                         "\tmove.b (%0)+,%3\n\tmove.l (%2,%3.w*4),(%1)+\n"
+                         "\tmove.b (%0)+,%3\n\tmove.l (%2,%3.w*4),(%1)+\n"
+                         "\tdbra %4,1b"
+                         : "+a"(s), "+a"(p), "+a"(pal), "+d"(t), "+d"(k) : : "memory", "cc");
+    }
+    for (n &= 3; n > 0; n--) {
+        dpx c = pal[*s++];
+        *p++ = c;
+        if (q)
+            *q++ = c;
+    }
+}
+/* n source pixels doubled into p0 and (when not 0) p1, the row below */
+static void c8row2(dpx *p0, dpx *p1, const u8 *s, const dpx *pal, int n)
+{
+    u32 k = (u32)n, t = 0, v;
+    if (!k)
+        return;
+    k--;
+    if (p1)
+        __asm__ volatile("1:\tmove.b (%0)+,%4\n\tmove.l (%3,%4.w*4),%5\n"
+                         "\tmove.l %5,(%1)+\n\tmove.l %5,(%1)+\n\tmove.l %5,(%2)+\n\tmove.l %5,(%2)+\n"
+                         "\tdbra %6,1b"
+                         : "+a"(s), "+a"(p0), "+a"(p1), "+a"(pal), "+d"(t), "=&d"(v), "+d"(k) : : "memory", "cc");
+    else
+        __asm__ volatile("1:\tmove.b (%0)+,%3\n\tmove.l (%2,%3.w*4),%4\n"
+                         "\tmove.l %4,(%1)+\n\tmove.l %4,(%1)+\n"
+                         "\tdbra %5,1b"
+                         : "+a"(s), "+a"(p0), "+a"(pal), "+d"(t), "=&d"(v), "+d"(k) : : "memory", "cc");
+}
+#else
+static void c8row1(dpx *p, dpx *q, const u8 *s, const dpx *pal, int n)
+{
+    for (; n > 0; n--) {
+        dpx c = pal[*s++];
+        *p++ = c;
+        if (q)
+            *q++ = c;
+    }
+}
+static void c8row2(dpx *p0, dpx *p1, const u8 *s, const dpx *pal, int n)
+{
+    for (; n > 0; n--, p0 += 2) {
+        dpx v = pal[*s++];
+        p0[0] = p0[1] = v;
+        if (p1) {
+            p1[0] = p1[1] = v;
+            p1 += 2;
+        }
+    }
+}
+#endif
+static void cpyrow(dpx *d, const dpx *s, int n)
+{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    cpy32(d, s, n);
+#else
+    memcpy(d, s, (u32)n * 4);
+#endif
+}
+/* a doubled row (scale 2) from source row s: into p0, p1 (0: none) and the card's q0, q1 (0: none) */
+static void c8dbl(dpx *p0, dpx *p1, dpx *q0, dpx *q1, const u8 *s, int sx0, const dpx *pal, int n)
+{
+    s += sx0 >> 1;
+    if (sx0 & 1) {                      /* (a picture cut at an odd column: its first pixel's right half) */
+        dpx c = pal[*s++];
+        *p0++ = c;
+        if (p1) *p1++ = c;
+        if (q0) *q0++ = c;
+        if (q1) *q1++ = c;
+        n--;
+    }
+    c8row2(p0, p1, s, pal, n >> 1);
+    if (q0)
+        c8row2(q0, q1, s, pal, n >> 1);
+    if (n & 1) {
+        dpx c = pal[s[n >> 1]];
+        p0[n - 1] = c;
+        if (p1) p1[n - 1] = c;
+        if (q0) q0[n - 1] = c;
+        if (q1) q1[n - 1] = c;
+    }
+}
+void dp_chunky8c(const u8 *src, unsigned bpr, int ox, int oy, int scale, const dpx *pal, const struct dpmap *d,
+                 const struct fbr *r, unsigned char *cb, unsigned cbpr)
 {
     int w = r->x1 - r->x0;
     if (w <= 0 || r->y1 <= r->y0 || scale < 1)
         return;
     for (int y = r->y0; y < r->y1; y++) {
-        dpx *p = at(d, r->x0, y);
+        dpx *p = at(d, r->x0, y), *q = cb ? (dpx *)(void *)(cb + (u32)y * cbpr + (u32)r->x0 * 4) : 0;
         int sy = (y - oy) / scale, sx0 = r->x0 - ox;
         if (y > r->y0 && (y - 1 - oy) / scale == sy) {     /* the same source row as the line above */
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
-            cpy32(p, at(d, r->x0, y - 1), w);
-#else
-            memcpy(p, at(d, r->x0, y - 1), (u32)w * 4);
-#endif
+            cpyrow(p, at(d, r->x0, y - 1), w);
+            if (q)
+                cpyrow(q, p, w);
             continue;
         }
         const u8 *s = src + (u32)sy * bpr;
-        if (scale == 1) {
-            s += sx0;
-            int n = w;
-            for (; n >= 4; n -= 4, s += 4, p += 4) {
-                p[0] = pal[s[0]];
-                p[1] = pal[s[1]];
-                p[2] = pal[s[2]];
-                p[3] = pal[s[3]];
-            }
-            while (n--)
-                *p++ = pal[*s++];
-        } else if (scale == 2) {
-            int n = w;
-            s += sx0 >> 1;
-            if (sx0 & 1) {
-                *p++ = pal[*s++];
-                n--;
-            }
-            for (; n >= 2; n -= 2, p += 2) {
-                dpx v = pal[*s++];
-                p[0] = p[1] = v;
-            }
-            if (n)
-                *p = pal[*s];
-        } else
+        if (scale == 1)
+            c8row1(p, q, s + sx0, pal, w);
+        else if (scale == 2) {
+            int two = y + 1 < r->y1 && (y + 1 - oy) / 2 == sy;
+            c8dbl(p, two ? at(d, r->x0, y + 1) : 0, q, q && two ? (dpx *)(void *)((u8 *)q + cbpr) : 0, s, sx0, pal, w);
+            if (two)
+                y++;                    /* (the row below is drawn) */
+        } else {
             for (int x = 0; x < w; x++)
                 p[x] = pal[s[(sx0 + x) / scale]];
+            if (q)
+                cpyrow(q, p, w);
+        }
     }
+}
+void dp_chunky8(const u8 *src, unsigned bpr, int ox, int oy, int scale, const dpx *pal, const struct dpmap *d,
+                const struct fbr *r)
+{
+    dp_chunky8c(src, bpr, ox, oy, scale, pal, d, r, 0, 0);
 }
 
 /* D70 stage 7: the dither for the push, by tables (index8's results, exactly: tools/deep-host-test.c compares them).
