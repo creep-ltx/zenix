@@ -38,8 +38,12 @@ OPTIONS
     -f          start in full screen
     -x          the picture at its own size in the window (x switches)
     -v          what it does, on standard output, and at the end the
-                pictures shown, dropped, skipped and refused, and the
-                time a picture took to decode and to show
+                pictures shown, dropped, skipped and refused, the time a
+                picture took to decode and to show, how late each half of
+                the sound was written (and the ones 20 ms late or more,
+                after what), and the processor's time by program while it
+                played (-v -v: each frame too; -v -v -v: instead a
+                timeline of the loop's work at the end)
     -at X Y, -size W H   the window's place and size
     -K          the default keys
     -B FILE     no window and no sound: every picture of FILE decoded,

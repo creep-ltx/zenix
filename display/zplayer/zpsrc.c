@@ -297,8 +297,9 @@ int src_pump(struct zsrc *s)
             } else if (ev == HTTP_NEED)
                 break;
         }
-        if (s->state != SRC_BODY)
-            break;
+        if (s->state != SRC_BODY || added)
+            break;                      /* (one read with data a call: the player writes a due half of sound between
+                                         * calls; draining 128 KB at once held its loop up to 1.7 s on a 68020) */
     }
     return added;
 }

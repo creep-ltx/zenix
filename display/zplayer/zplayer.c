@@ -147,8 +147,79 @@ static void snd_stop(void)
  * before the seal. Late by more than half a half, the beat is taken again. */
 static int synced;                      /* the beat is known */
 static unsigned due;                    /* (sys_hrtime) the next half's write */
-static unsigned hfr(void) { return orate * (unsigned)HALF_MS / 1000u; }    /* frames a half */
-static unsigned htk(void) { return (si.eclock ? si.eclock : 709379) / 1000u * (unsigned)HALF_MS; }
+/* -v: each half's write against its due time, and the longest thing the loop did since the last one (the sound's
+ * gaps are halves written late: docs/d78-media.md 12) */
+#define HTRACE 48
+static unsigned hl_n, hl_late[4], hl_resync, hl_worst, hl_worst_blk;
+static const char *hl_worst_what = "";
+static unsigned blk_t;                  /* the longest step since the last half (E-clock ticks) */
+static const char *blk_what = "";
+static struct { unsigned short late, blk; const char *what; } hl_tr[HTRACE];
+static unsigned hl_trn;
+static void blk(const char *what, unsigned t)
+{
+    if (t > blk_t) {
+        blk_t = t;
+        blk_what = what;
+    }
+}
+/* -v: the processor's time while playing, by process (100 Hz ticks, from the kernel's counts) */
+#define CPUN 40
+static struct { unsigned pid, cpu; char name[16]; } cpu0[CPUN];
+static void cpu_take(int end)
+{
+    struct uproc pr;
+    for (unsigned k = 0; k < CPUN; k++) {
+        if (sys_procinfo(k, &pr) < 0 || (!pr.state && k))
+            continue;
+        if (!end) {
+            cpu0[k].pid = pr.pid;
+            cpu0[k].cpu = pr.cpu;
+            memcpy(cpu0[k].name, pr.name, 16);
+        } else if (cpu0[k].pid == pr.pid && pr.cpu - cpu0[k].cpu >= 10)
+            dprintf(1, "%s: the processor while playing: %.15s %u ticks\n", ME, k ? pr.name : "idle", pr.cpu - cpu0[k].cpu);
+    }
+}
+/* -v -v -v: a timeline of the loop's work (E-clock ms since the start, what, two numbers), printed at the end */
+#define TLN 700
+static struct tle { unsigned t; char what; unsigned short a, b; } *tl;   /* (allocated with -v -v -v only) */
+static unsigned tln, tl_t0;
+static void tlog(char what, unsigned a, unsigned b)
+{
+    if (verbose < 3 || tln >= TLN || (!tl && !(tl = malloc(TLN * sizeof *tl))))
+        return;
+    unsigned ec = si.eclock ? si.eclock : 709379;
+    tl[tln].t = (unsigned)((unsigned long long)(sys_hrtime() - tl_t0) * 1000u / ec);
+    tl[tln].what = what;
+    tl[tln].a = (unsigned short)(a > 65535 ? 65535 : a);
+    tl[tln++].b = (unsigned short)(b > 65535 ? 65535 : b);
+}
+static unsigned tk_ms(unsigned t) { return (unsigned)((unsigned long long)t * 1000u / (si.eclock ? si.eclock : 709379)); }
+static void half_said(unsigned late)
+{
+    unsigned ms = tk_ms(late), b = tk_ms(blk_t);
+    hl_n++;
+    hl_late[ms < 20 ? 0 : ms < 100 ? 1 : ms < 160 ? 2 : 3]++;
+    if (ms > hl_worst) {
+        hl_worst = ms;
+        hl_worst_blk = b;
+        hl_worst_what = blk_what;
+    }
+    if (ms >= 20 && hl_trn < HTRACE) {
+        hl_tr[hl_trn].late = (unsigned short)(ms > 65535 ? 65535 : ms);
+        hl_tr[hl_trn].blk = (unsigned short)(b > 65535 ? 65535 : b);
+        hl_tr[hl_trn++].what = blk_what;
+    }
+    blk_t = 0;
+    blk_what = "";
+}
+/* sndd's half, in frames and E-clock ticks: its own rule (sndd.c, SND_OPEN: the stream's real rate times the ms, even;
+ * a half lasts its frames times the period over 5, the E-clock being Paula's clock / 5). A write must be exactly one
+ * such half: the file's rate gave 3,528 frames against sndd's 3,524 at 11,025 Hz, the 4 left over made every write
+ * wait for the next half to end (a whole half, ~310 ms, the loop stalled: docs/d78-media.md 12.5) */
+static unsigned half_fr, half_tk;
+static unsigned hfr(void) { return half_fr ? half_fr : orate * (unsigned)HALF_MS / 1000u; }    /* frames a half */
+static unsigned htk(void) { return half_tk ? half_tk : (si.eclock ? si.eclock : 709379) / 1000u * (unsigned)HALF_MS; }
 /* one half (or the end of the sound) from the queue -> 1 written, 0 not enough queued, -1 the stream failed */
 static int write_half(void)
 {
@@ -187,6 +258,7 @@ static void snd_feed(void)
             unsigned t0 = sys_hrtime();
             int r = write_half();
             unsigned t1 = sys_hrtime();
+            tlog('U', (unsigned)r, tk_ms(t1 - t0));
             if (r <= 0)
                 return;
             if (t1 - t0 > ec / 200 && before >= hfr()) {    /* it waited (more than 5 ms): a half began now */
@@ -203,17 +275,31 @@ static void snd_feed(void)
     if ((int)(now - due) < 0)
         return;
     if ((int)(now - due) > (int)(htk() / 2)) {   /* late: a gap may have been; the beat again (a waiting write) */
+        tlog('Y', tk_ms(now - due), 0);
+        half_said(now - due);
+        hl_resync++;
         synced = 0;
         snd_feed();
         return;
     }
-    if (write_half() > 0)
+    unsigned tw0 = sys_hrtime();
+    if (write_half() > 0) {
+        tlog('H', tk_ms(now - due), tk_ms(sys_hrtime() - tw0));
+        half_said(now - due);
         due += htk();
+    }
     if (sys_ticks() - info_at >= 50) {  /* sndd's underruns, counted for -v */
         info_at = sys_ticks();
         if (snd_info(&si, 0) >= 0)
             last_under = si.underruns;
     }
+}
+/* between two pieces of the loop's work (a packet, a read, a decode, a picture): a half that has come due is written
+ * now, so the sound waits at most for the longest piece, not for a whole pass of the loop (docs/d78-media.md 12.5) */
+static void feed(void)
+{
+    if (st == P_PLAY && snd >= 0 && synced)
+        snd_feed();
 }
 /* ticks (100 Hz) until the next half is due (25 when none) */
 static int snd_wait(void)
@@ -237,6 +323,12 @@ static void go(void)
             struct sndinfo hi = {0};
             snd_info(&hi, snd);
             real_rate = hi.rate ? hi.rate : orate;
+            half_fr = half_tk = 0;
+            if (hi.rate && hi.period) {
+                unsigned h = (hi.rate * (unsigned)HALF_MS / 1000u + 1) & ~1u;
+                half_fr = h < 256 ? 256 : h > 32768 ? 32768 : h;
+                half_tk = half_fr * hi.period / 5u;
+            }
             if (verbose)
                 dprintf(1, "%s: sound stream at %lu ms: %u Hz x%u, sndd plays %u Hz\n", ME, resume_ms, orate, chans,
                         real_rate);
@@ -270,6 +362,26 @@ static void halt(int to)
 }
 
 /* ================================================================ the queues */
+/* n bytes (interleaved) into the sound queue, one in step frames of k channels kept (step 1: a copy in two parts; no
+ * division a byte: a 68020's divu.l is 44 cycles, as much as a second of 22 kHz sound's ADPCM per second) */
+static void aq_put(const signed char *src, unsigned frames, unsigned step)
+{
+    unsigned at = aq_w % aq_cap;
+    if (step == 1) {
+        unsigned n = frames * chans, a = aq_cap - at < n ? aq_cap - at : n;
+        memcpy(aq + at, src, a);
+        memcpy(aq, src + a, n - a);
+        aq_w += n;
+        return;
+    }
+    for (unsigned i = 0; i < frames; i += step)
+        for (unsigned c = 0; c < chans; c++) {
+            aq[at++] = src[i * chans + c];
+            if (at == aq_cap)
+                at = 0;
+            aq_w++;
+        }
+}
 static void queues_clear(void)
 {
     vq_n = vq_h = 0;
@@ -469,10 +581,12 @@ static int zmv_take(void)
                     resume_ms = (unsigned long)((unsigned long long)first * 1000u / rate);
                     t0_due = 0;
                 }
-                for (int i = 0; i < r; i += (int)adiv)
-                    for (unsigned c = 0; c < chans; c++)
-                        aq[aq_w++ % aq_cap] = aud_tmp[(unsigned)i * chans + c];
+                aq_put(aud_tmp, (unsigned)r, adiv);
             }
+            src_take(&S, (unsigned)k);
+            any = 1;
+            feed();                     /* (a packet's sound decoded: a half due meanwhile written now) */
+            continue;
         } else if (tag == ZMV_END)
             media_end = 1;
         src_take(&S, (unsigned)k);
@@ -580,8 +694,7 @@ static int sd_take(void)
             media_end = 1;
             break;
         }
-        for (int i = 0; i < k * (int)chans; i++)
-            aq[aq_w++ % aq_cap] = tmp[i];
+        aq_put(tmp, (unsigned)k, 1);
         any = 1;
     }
     return any;
@@ -651,6 +764,8 @@ static void present(void)
         }
     }
     t = sys_hrtime() - t;
+    tlog('S', tk_ms(t), (unsigned)g.s);
+    blk("a picture", t);
     t_pres += t;
     pres_cost = (unsigned)((unsigned long long)t * 1000u / (si.eclock ? si.eclock : 709379));
 }
@@ -807,7 +922,7 @@ static void video_step(void)
     }
     int decoded = 0;
     static unsigned said;
-    if (verbose > 1 && sys_ticks() - said >= 50 && vq_n) {
+    if (verbose == 2 && sys_ticks() - said >= 50 && vq_n) {
         said = sys_ticks();
         dprintf(1, "%s: video at %lu ms: state %d, %d queued, the first %u%s%s, broken %d\n", ME, now, st, vq_n,
                 vq_at(0)->fno, vq_at(0)->ispal ? " (palette)" : "", vq_at(0)->key ? " (key)" : "", broken);
@@ -838,10 +953,14 @@ static void video_step(void)
             vq_pop();
             continue;
         }
+        feed();
         unsigned t = sys_hrtime();
         int r = zmv_frame(fb, H.bw, H.bh, vbuf + e->off, e->len, e->key);
-        t_dec += sys_hrtime() - t;
-        if (verbose > 1)
+        t = sys_hrtime() - t;
+        tlog('D', e->fno, tk_ms(t));
+        blk("a decode", t);
+        t_dec += t;
+        if (verbose == 2)
             dprintf(1, "%s: frame %u at %lu ms: %s%s\n", ME, e->fno, now, r < 0 ? "refused" : "decoded",
                     late ? ", late" : "");
         vq_pop();
@@ -860,9 +979,11 @@ static void video_step(void)
             tight = d > 0 && d < need;
         }
         if (late || tight || (st == P_PLAY && !show_one && now < next_pres)) {
+            tlog('X', late ? 1 : tight ? 2 : 3, 0);
             dropped++;                  /* (decoded: the next frame is drawn over it) */
             continue;
         }
+        feed();
         present();
         shown++;
         next_pres = now_ms() + pres_cost / 2;   /* a slow machine shows fewer pictures and stays usable */
@@ -887,11 +1008,30 @@ static void step(void)
 {
     if (!kind)
         return;
+    feed();
+    unsigned tr = sys_hrtime();
     if (kind == 1 && (S.state != SRC_IDLE))
         src_pump(&S);
-    for (int i = 0; i < 4; i++)
-        if (!(kind == 1 ? zmv_take() : sd_take()) || (kind == 1 && src_pump(&S) <= 0))
+    blk("a read", sys_hrtime() - tr);
+    tlog('R', tk_ms(sys_hrtime() - tr), 0);
+    for (int i = 0; i < 4; i++) {
+        feed();
+        tr = sys_hrtime();
+        int k = kind == 1 ? zmv_take() : sd_take();
+        blk("the packets", sys_hrtime() - tr);
+        tlog('P', tk_ms(sys_hrtime() - tr), (unsigned)k);
+        if (!k)
             break;
+        if (kind != 1)
+            continue;
+        feed();
+        tr = sys_hrtime();
+        k = src_pump(&S);
+        blk("a read", sys_hrtime() - tr);
+        tlog('r', tk_ms(sys_hrtime() - tr), k > 0 ? (unsigned)k : 0);
+        if (k <= 0)
+            break;
+    }
     if (st == P_BUFFER && ready())
         go();
     if (st == P_PLAY) {
@@ -1341,6 +1481,9 @@ int main(int argc, char **argv)
         full();
     unsigned last_ui = 0;
     underruns0 = si.underruns;
+    if (verbose)
+        cpu_take(0);
+    tl_t0 = sys_hrtime();
     while (!quit) {
         /* the wait: the display, the stream, and the next thing due */
         int ticks = 25;
@@ -1356,9 +1499,19 @@ int main(int argc, char **argv)
             ticks = 1;
         struct pollfd pf[2] = { { dpy_port(), POLLPORT | POLLRDBAND, 0 }, { S.fd, (short)src_events(&S), 0 } };
         int np = kind == 1 && pf[1].events && S.fd >= 0 ? 2 : 1;
+        unsigned tw = sys_hrtime();
         if (ticks)
             sys_evwait(pf, (u32)np, ticks);
-        if (zt_step(0) <= 0 || quit)
+        tw = sys_hrtime() - tw;
+        tlog('W', (unsigned)ticks, tk_ms(tw));
+        if (tw > (unsigned)ticks * ((si.eclock ? si.eclock : 709379) / 100u))
+            blk("the wait", tw - (unsigned)ticks * ((si.eclock ? si.eclock : 709379) / 100u));
+        tw = sys_hrtime();
+        int zs = zt_step(0);
+        blk("the window", sys_hrtime() - tw);
+        if (sys_hrtime() - tw > (si.eclock ? si.eclock : 709379) / 200)
+            tlog('Z', tk_ms(sys_hrtime() - tw), 0);
+        if (zs <= 0 || quit)
             break;
         if (zw && zw->gone)
             break;
@@ -1385,6 +1538,15 @@ int main(int argc, char **argv)
                 "sound underruns %u\n", ME, shown, dropped, skipped, refused,
                 shown + dropped ? (unsigned long)((unsigned long long)t_dec * 1000000u / ec / (shown + dropped)) : 0,
                 shown ? (unsigned long)((unsigned long long)t_pres * 1000000u / ec / shown) : 0, e.underruns - underruns0);
+        cpu_take(1);
+        if (hl_n)
+            dprintf(1, "%s: halves written %u: late under 20 ms %u, 20-100 %u, 100-160 %u, more %u; the beat taken "
+                    "again %u; the latest %u ms (after %s, %u ms)\n", ME, hl_n, hl_late[0], hl_late[1], hl_late[2],
+                    hl_late[3], hl_resync, hl_worst, hl_worst_what, hl_worst_blk);
+        for (unsigned k = 0; k < tln; k++)
+            dprintf(1, "%s: tl %u %c %u %u\n", ME, tl[k].t, tl[k].what, tl[k].a, tl[k].b);
+        for (unsigned k = 0; k < hl_trn; k++)
+                dprintf(1, "%s: a half %u ms late, after %s (%u ms)\n", ME, hl_tr[k].late, hl_tr[k].what, hl_tr[k].blk);
     }
     full_leave();
     media_close();
