@@ -735,7 +735,7 @@ static void key(struct zt_win *z, int code)
 {
     (void)z;
     const struct kbind *b = keys_find(&keys, code, 0);
-    vsay("key %d: %s%s", code, b && b->act ? actname[b->act] : "none", busy ? " (busy)" : "");
+    if (b && b->act) vsay("key %s%s", actname[b->act], busy ? " (busy)" : "");
     if (b && b->act) act(b->act);
 }
 static void menu(struct zt_win *z, int m, int item)

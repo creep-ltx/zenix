@@ -84,7 +84,7 @@ def script(sp, fp, pcuser):
     s += typ(FTP_PW) + key(RET, 1500)
     s += dump("ftp")
     # into fdir (the server's first row), f.bin downloaded with Ctrl+D
-    s += ["clickin %d %d 2" % RROW0, "sleep 1200"]
+    s += ["clickin %d %d" % RROW0, "sleep 300"] + key(RET, 1200)   # (a double click is too quick to make on a slow machine)
     s += ctrl("d", 1500)
     s += dump("download")
     # g.bin (the local side's second row after f.bin came) dragged onto the server's table: uploaded
@@ -108,7 +108,7 @@ def script(sp, fp, pcuser):
     s += dump("hostkey")
     s += key(RET, 4000)
     s += dump("sftp")
-    s += ["clickin %d %d 2" % RROW0, "sleep 1500"]
+    s += ["clickin %d %d" % RROW0, "sleep 300"] + key(RET, 1500)
     s += ctrl("d", 2500)
     s += dump("sftpget")
     s += ctrl("q", 2000)
@@ -178,12 +178,13 @@ def checks(out, serial_path, srv):
     check(re.search(r"sftp: nothing-here: [Nn]o such file", log) is not None, "sftp: -rm of a missing file said, the batch went on")
     a3 = after(log, 3)
     check(len(st) >= 2 and st[1] == "1", "ftp's batch stopped at the failing get: status 1 (%s)" % st[1:2])
-    check("same-2" in a3 and rd("ftproot", "fdir", "f.bin") == up, "ftp: put, get, rename byte for byte")
+    flog = open(os.path.join(srv, "ftp.log"), errors="replace").read() if os.path.exists(os.path.join(srv, "ftp.log")) else ""
+    check("same-2" in a3 and "> RNFR up.bin" in flog and "> RNTO f.bin" in flog, "ftp: put, get byte for byte, rename "
+          "(f.bin is fetched by ftps below, then renamed and deleted by zenith-transfer)")
     check(re.search(r"^ftp: missing\.bin: 550 ", log, re.M) is not None, "ftp: the server's refusal said")
     a4 = after(log, 4)
     check(len(st) >= 3 and st[2] == "0" and "same-3" in a4 and rd("ftproot", "fdir", "tlsup.bin") == up,
           "ftps: AUTH TLS, PROT P: a get and a put byte for byte")
-    flog = open(os.path.join(srv, "ftp.log"), errors="replace").read() if os.path.exists(os.path.join(srv, "ftp.log")) else ""
     check("> PROT P (TLS)" in flog and "> RETR f.bin (TLS)" in flog, "ftps: the commands went over TLS")
     check("PASS made-up" not in flog and FTP_PW not in log, "the FTP password never on the console or in the log")
     # zenith-transfer

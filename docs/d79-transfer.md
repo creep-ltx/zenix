@@ -176,3 +176,52 @@ sftp://ADDRESS` for one, instead of storing a place (an SFTP place in Files' sid
   program's window started with `-at X Y` (only the window manager may ask where another client's window is).
 - **No libzt export** was needed: the cores use what libz already exports (mailconn's since D77); the local listing is
   `dir_list_some` + `sys_stat` (`dir_list_stat` is not exported).
+
+### 9.2 Sizes (68k, `make`; *measured*)
+
+| | before | after | notes |
+|---|---|---|---|
+| `ssh` (pure, `ssh.pzx`) | 108,288 bytes (shared code 105,536, a process's memory 26,352) | 109,640 bytes (shared 106,720, memory 27,984) | `-s`, `-Z`; the key buffer 1 KB -> 2.5 KB for a pipe's blocks |
+| `sftp` | | 46,068 bytes (image 41,428; memory 52,192 + 82 KB malloc'd while connected: a 64 KB receive packet and the 17 KB send packet) | fxcli 7.1 KB, the SFTP core 6.9 KB, fxconn (SFTP only) about 4 KB, the list 1.8 KB, the keyring's client 4.9 KB, the rest libz |
+| `ftp` | | 51,768 bytes (image 46,732; memory 57,500) | the FTP core 7.4 KB, mailconn 2.6 KB instead of the SFTP core |
+| `zenith-transfer` | | 58,488 bytes (ZEXL image 48,984; memory 57,916) | its own code 18.2 KB, both cores 16.1 KB, fxconn 8.5 KB, mailconn 2.6 KB, the keyring's client 4.9 KB; libzt shared |
+| `zenith-connect` | 32,900 bytes | 33,304 bytes | an SFTP address opens zenith-transfer |
+| `/lib/libzt.1` | 94,688 bytes | unchanged | no export added |
+
+The budget's 15-20 KB for `sftp` and `ftp` was too low: libz's printf, the UTF-8 width tables and the keyring's
+client are most of the rest; each is still half of `mail` (91,844).
+
+### 9.3 Tests
+
+- **PC** (`tools/host/fx-test.sh`, in check.sh as `fx-host-test`; 2026-12-16, passed): 40 unit checks (the listing and
+  the names, LIST and MLSD lines, SFTP against an in-process fake server: 4 requests in flight, short reads asked
+  again, replies out of order, a NAME count past the packet, a 16 MB packet, a reply to a request not made, DATA longer
+  than asked, a string past the end; FTP's multi-line replies, PWD's doubled quotes, a line break in a name refused,
+  SIZE of 4 GB, a reply that is not FTP), 16 against OpenSSH's sftp-server through pipes (1 MB put and get byte for
+  byte, 251 entries over several READDIRs, rename, refusals, an empty file) and 15 against `ftp-fake.py` (MLSD and
+  LIST, EPSV and PASV, STOR/RETR 300 KB byte for byte, a wrong password, RNFR/RNTO, DELE/RMD), under ASan and UBSan.
+- **FS-UAE** (`tools/transfer-test.sh`, in check.sh with STOCK speed; 2026-12-16, an emulator's run, stock A1200
+  68EC020 with 8 MB fast): 36 checks passed (one check's expectation was wrong in that run - it looked for a file the
+  test's own Zenith Transfer part renames and deletes later - and was corrected and passed on the same run's output):
+  the terminal sftp (the host key asked on the terminal, put/get/rename/ls -l byte for byte, a failing `-rm` that goes
+  on), ftp (the password asked, the batch's status 1 at a failing get), FTPS (AUTH TLS, PROT P, a get and a put byte
+  for byte over the TLS helper), Zenith Transfer by FTP (the password asked and kept, Return enters a folder, Ctrl+D,
+  a row dragged onto the server's table uploaded byte for byte, F2 rename, Del delete with Return, a local folder),
+  started again (the last server filled in, the password from the keyring), by SFTP (Esc cancels the first connect,
+  the new host key asked in the bar and trusted with Return, the key logs in, a download byte for byte), then the
+  terminal ftp with the password Zenith Transfer saved; the keyring's entry, the settings (no password), e2fsck clean.
+  Screenshots: the FTP window, after a download, after the drag, the second start, the host key question, the SFTP
+  listing, after the SFTP download.
+- `tools/zup-host-test.sh` passes with the new packages (126 checks).
+
+### 9.4 What is left
+
+- Never run on a real Amiga; speeds above are an emulator's (sftp about 12-18 KB/s, FTP 20-100 KB/s, FTPS a TLS
+  handshake per data connection).
+- No wildcards, `-r` or resume in the terminal programs; one copy at a time in the window; no chmod; no SFTP
+  places in Files (D71 12.4's sftpfsd).
+- SFTP password logins are not tested in FS-UAE (a private sshd without root has no PAM): the password and keyring
+  path is tested through FTP, ssh's `-Z` password lines by reading the code.
+- The test's clicks are places inside the window computed from `-at` and the theme's frame: a theme or layout
+  change moves them (the window manager also keeps a window below the panel).
+- The FTP size probe inside a folder upload asks "Replace?" for every file on a server without SIZE.
