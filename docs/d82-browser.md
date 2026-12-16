@@ -1,0 +1,191 @@
+# D82: the web browser (`zenith-web`): NetSurf with a native Zenith front end
+
+Revision 1, 2026-12-17, branch `d82-browser`: the design (sections 1-10) before the code; what was built and
+measured in step 1 follows in section 11. The partner's decisions: docs/decisions.md 2026-12-14 "a web browser for
+Zenith (NetSurf)", 2026-12-14 "a native browser, local rendering; host rendering as an option" and 2026-12-17 "The
+browser before the rest of the media work". Facts marked *read* come from NetSurf 3.11's source and this branch's
+code, *measured* from this branch's build; FS-UAE figures are an emulator's, never a real machine's speed.
+
+## 1. In plain words
+
+- **`zenith-web` is a web browser in a Zenith window.** The page is laid out and drawn on the Amiga itself by
+  NetSurf's engine (HTML 4/5 parsing, CSS 2.1 with parts of CSS 3: floats, tables, flexbox, `position`, web fonts
+  no), the picture drawn by Zenith's display server with its smooth fonts, in the three themes.
+- **Step 1 (this branch):** one window: back, forward, reload, stop, the address field, the page scrolling, links
+  that work, `file://`, `http://` and `https://` pages with their CSS and pictures (PNG, JPEG, GIF, BMP).
+- **Step 2:** tabs, bookmarks, history, downloads into zenith-files, the keyring for site logins, keys file, the
+  menus, forms that post. **Step 3:** JavaScript (Duktape), loaded only when the user turns it on (section 8).
+- **Later and optional:** rendering on the NAS (a headless browser there, its picture shown here, VNC-like). Not
+  built now (decisions 2026-12-14).
+- **What it will not do:** Gmail, YouTube, Facebook and other sites built as JavaScript programs. Wikipedia, news
+  sites, forums, documentation, the Amiga sites and BBS pages work (NetSurf's own reach, *read* from its site and
+  bug list).
+
+## 2. Existing work first
+
+- **NetSurf 3.11** (2023-12, the newest release; `netsurf-all-3.11.tar.gz`, 9,080,781 bytes, sha256
+  `4dea880f...44b7b`, in ports/netsurf/README): C99, its own libraries, GPL-2.0 core (some files MIT), MIT
+  libraries. Front ends: GTK, framebuffer (libnsfb), AmigaOS 4 and 3 (`frontends/amiga`, one source for both), RISC
+  OS, Atari, BeOS, Windows, monkey (a headless test front end).
+- **The AmigaOS 3 build** (*read*: `frontends/amiga`, `os3support.c`, `memory.c`): clib2's slab allocator, Intuition
+  windows, diskfont/bullet fonts, datatypes for pictures, AmiSSL and libcurl for the network, a low-memory hook that
+  empties NetSurf's caches. Its users ask for a 68060 and 64 MB or more; 68020/030 machines are called "very slow"
+  (the Aminet readme and the NetSurf forum threads say so; not measured here). None of its code is usable on Zenix
+  (Intuition, exec, AmiSSL), but it shows which knobs matter: the memory cache's size, the image cache, the slab
+  allocator for many small blocks, JavaScript off by default.
+- **The framebuffer front end** (libnsfb, its own widget toolkit `fbtk`, FreeType or a built-in bitmap font) draws
+  pixels itself. Zenix has a display server with smooth text, themes and a widget kit: the front end is Zenix's own,
+  as the partner asked ("its own native Zenith front end"), and libnsfb is not used.
+- **The monkey front end** shows the least a front end must give (its `main.c`, `plot.c`, `layout.c`: about 1,000
+  lines); Zenix's host test (section 9) is built on the same idea.
+
+## 3. What is built from NetSurf, and how
+
+| Part | Taken | Why |
+|---|---|---|
+| NetSurf core: content, fetchers (about:, data:, file:, resource:), handlers (HTML, CSS, text, images), desktop, utils | yes, unchanged | the engine |
+| libwapcaplet, libparserutils, libhubbub, libdom (its hubbub binding only), libcss, libnsutils | yes, unchanged | strings, charsets, the HTML5 parser, the DOM, CSS |
+| libnsgif, libnsbmp | yes | GIF (animated) and BMP/ICO (favicons) in the process; upstream fuzzes them |
+| PNG, JPEG | **no libpng/libjpeg**: Zenith's own decoders, `/lib/img/png` and `/lib/img/jpeg` (D70 stage 10) | one decoder a format in the system; a hostile picture from the web can only end its decoder process, never the browser |
+| libcurl, OpenSSL | **no** (section 6) | too big; Zenix has its HTTP core and one TLS path |
+| Duktape, nsgenbind | not in step 1 (section 8) | JavaScript is step 3 and loaded on demand |
+| libnslog | no | upstream's `NSLOG` without it is a no-op unless asked |
+| libnspsl (public suffixes for cookies) | not in step 1 | 636 KB of source; step 2 decides with the cookie work |
+| libutf8proc (international domain names) | no | ASCII host names until a user needs more (idna.c's own fallback) |
+| libsvgtiny, librosprite, libnsfb, librufl, libpencil | no | SVG later; the others are other platforms' |
+
+- **Pinned copy:** `tools/netsurf-vendor.sh TARBALL` copies the parts above, unchanged, into
+  `ports/netsurf/upstream/<library>/` (headers, sources, `COPYING`; no tests, no build systems) and makes
+  `ports/netsurf/gen/` with upstream's own generators: libparserutils' charset aliases and hubbub's entities (their
+  perl scripts), libcss's 119 property parsers (its C generator, built on the PC), hubbub's element table (upstream
+  runs gperf; the script writes the same table sorted and searched by name without regard to case), the English
+  messages (upstream's `split-messages.pl`). The build needs no perl, python or gperf: the generated files are in the
+  repository, made once a release. 8.9 MB of upstream source, 1 MB generated (*measured*).
+- **No patch.** What Zenix needs is set from outside: `ports/netsurf/zenix/override/` is ahead of upstream in the
+  include path, so its `utils/config.h` includes upstream's and turns off what Zenix's C library lacks (`mmap`,
+  `fstatat`/`dirfd`/`unlinkat`, `uname`'s header, IPv6), and its `content/fetchers/curl.h` turns upstream's call
+  `fetch_curl_register()` into Zenix's own HTTP fetcher's (section 6). `ports/netsurf/zenix/shim/` gives the headers
+  libdom installs on other systems and a small `zlib.h` (the messages file is read plain).
+- **What the C library lacks** (found by compiling everything, 2026-12-17): `iconv` (NetSurf's `utils/utf8.c`
+  converts form data and saved text): a small one in the port, UTF-8 with ISO-8859-1/15, Windows-1252 and ASCII
+  (pages themselves are decoded by libparserutils' own codecs); `uname` (the user agent: "Zenix"); zlib's gz calls.
+  Nothing else: picolibc's string, time, regex (CUtils'), `strptime`... were enough.
+- **The build** (`ports/netsurf/netsurf.mk`, included by the Makefile): every library's `.c` compiled with the C
+  library's headers, `-Os -ffixed-a5`, upstream's warnings off (`-w`); the core with upstream's lists and switches
+  (`WITH_BMP WITH_GIF`, no curl, no JavaScript, no PDF export). The program is a ZEXL bound to `/lib/libzt.1` as
+  zenith-lua is (libc-zl.a, `crt0-zl.o`, the kit's imports), so the kit's code is shared with every Zenith program.
+  Everything -Os first; the layout and the plotters are profiled before any file goes -O2.
+
+## 4. The front end on libzt and the display server
+
+- **The window** (zt): a toolbar (back, forward, reload/stop, the address field), the page as one `zt_canvas`, a
+  vertical scroll bar drawn in the theme's parts (`ZP_TRACK`, `ZP_THUMB`), the status line (a label: the link under
+  the pointer, "Loading...", errors). The toolbar's buttons are the kit's, so the three themes apply. Step 2 adds
+  the tab bar (`zt_tabs`) above, the menus (`zt_menu`), the keys file.
+- **The loop:** the program's own, as zenith-irc's: `poll` on the display port, the fetchers' descriptors and the
+  scheduler's next deadline; then `zt_step(0)`. NetSurf's scheduler (`misc.schedule`) is a sorted list in
+  `zweb.c` run from the loop.
+- **Drawing (NetSurf's plotter table to display orders):** `browser_window_redraw` runs inside the canvas's paint
+  callback, clipped to the damaged rectangle, the page offset by the scroll position.
+
+| NetSurf plotter | Zenith |
+|---|---|
+| `clip` | `dpy_clip` (inside the canvas's damaged part) |
+| `rectangle` filled | `dpy_rfill` (0xAARRGGBB) |
+| `rectangle` / `line` outlined, dotted, dashed | 1-pixel `dpy_rfill`s (horizontal and vertical); a slanted line as runs of fills |
+| `polygon` (border corners, form arrows) | scan-converted on the client into horizontal `dpy_rfill` spans |
+| `disc`, `arc` (list bullets, radio buttons) | spans and points, as the polygon |
+| `path` (SVG only) | not used in step 1 (no SVG) |
+| `bitmap` | the picture uploaded once a size as an ARGB image (`dpy_image_argb`, scaled on the client by the picture library's box reducer) and drawn with `dpy_rimage`; tiled backgrounds repeat the order |
+| `text` | `dpy_rtext` with the page font (section 5), background "none" |
+
+  The server has no line or polygon orders; web pages are mostly rectangles and text, so spans cost little. If a page
+  shows it does (rounded corners in big numbers), a span order is a server change for step 2.
+- **Pictures:** a NetSurf bitmap is 32-bit RGBA in the program (upstream's convention, `bitmap_set_format` asks for
+  premultiplied A8R8G8B8, the server's `IMG_ARGB`); it is uploaded when first drawn, the server's copy freed when
+  NetSurf frees the bitmap or the image cache purges it. The server allows 8 MB of ARGB pictures for all clients
+  (D70 review): the browser keeps its share small by uploading only what is drawn.
+- **Classic screen (no deep card):** Zenith's front end needs `DPYCAP_SHARED` (zt's own rule); on the chipset the
+  program says it needs the Zenith server. Chipset Zenith (the next roadmap step) brings it there.
+
+## 5. Fonts
+
+- The display server's font table (D70 4.8): TrueType fonts drawn smooth, 16 in the table, at most 8 a client. The
+  kit already holds the theme's (Go 12, Go 14, Go Medium 14 and 20, Go Mono 14).
+- **Page fonts map onto the Go family:** sans-serif, serif, cursive, fantasy: Go; bold (weight 600 or more): Go
+  Medium; monospace: Go Mono; italic: Go Italic when the system has it, else Go. **Sizes snap to a ladder** (10, 12,
+  14, 16, 20, 26, 32 lines at 1x, times the user's scale): each new size is one `ttf2font -a` run (4-11 s on a 68020,
+  then cached on disk for every program), so a page with twenty sizes would be slow once and hold the table full.
+  The browser holds at most 6 fonts of its own; the least recently used is freed (`dpy_fontfree`) when a seventh is
+  needed.
+- **Measuring stays in the program:** `struct dpyfont`'s `adv[256]` gives every Latin-1 width (Swedish's å, ä, ö
+  included) without a message to the server; code points past 255 are measured with `DPY_TEXTW` (one round trip a
+  run). NetSurf's `layout.width`, `position` and `split` walk UTF-8 over those tables.
+
+## 6. The network
+
+- **NetSurf's curl fetcher is not built.** Zenix's own fetcher (`ports/netsurf/zenix/fetch_http.c`) registers for
+  `http` and `https` through the same call: the socket through the one connect helper (`zconnect_begin`/
+  `zconnect_end`, the one time limit), TLS through the one TLS path (`/lib/tls/tlspipe`, TLS 1.2 with the system's
+  anchors: the conventions' "TLS only through the shared tlspipe"), the response through the HTTP core's parser
+  (`net/http/http.c`: status, `Content-Length`, chunked bodies; every header line handed to NetSurf). Requests are
+  written by the fetcher (GET, POST with NetSurf's encoded form, NetSurf's extra headers such as `If-None-Match`,
+  `Referer`, the cookies from `urldb_get_cookie`); `Set-Cookie`, `Location`, 304 and 401 are reported as curl's
+  fetcher reports them.
+- **Why not libcurl:** about 400 KB on 68k for what NetSurf uses, plus an SSL library; it would be a second HTTP
+  client and a second TLS stack in one system. The cost of the choice: HTTP/1.1 only, no gzip yet (the kit's
+  exported `tinfl_decompress` makes `Content-Encoding: gzip` cheap in step 2), no proxies.
+- **TLS on a 68020 is slow:** a handshake takes up to a minute (wget's measurement). So the fetcher keeps a
+  finished `https` connection open for the next request to the same host (keep-alive, at most 4 idle, closed after
+  60 s); the first page of a site pays one handshake, its pictures and CSS none. Step 1 builds the pool for both
+  schemes; at most 4 fetches at once (NetSurf's `max_fetchers`).
+
+## 7. Memory and size
+
+- **The minimum Zenix is made for** is a stock A1200 with 4 MB of fast RAM. A web browser cannot live in what is
+  left there: NetSurf's DOM, box tree and caches for one ordinary page take megabytes (section 11 measures). **The
+  browser asks for 8 MB of fast RAM or more** and says so on start when the machine has less (it still starts:
+  `file://` pages and small sites fit). The partner's machines: the 060 with 64 MB and the PiStorm are where it is
+  meant to be used; the stock A1200 + 8 MB is the floor that is tested.
+- **NetSurf's knobs set for Zenix** (its options, `nsoption`): the memory cache 1 MB (upstream 12 MB), the image
+  cache 1 MB, no disc cache (`no_backing_store`), at most 4 fetches, 2 per host. The front end frees decoded
+  pictures that are not on screen (the image cache does), and NetSurf's low-memory path runs when `malloc` fails.
+- **Size:** measured in section 11; the parts that grow it (JavaScript, SVG, PSL) are separate decisions.
+- **Load on demand:** the program is started only when the user opens it; picture decoders are processes started
+  per picture; TLS is the helper started per connection; JavaScript is a second build (section 8).
+
+## 8. JavaScript (step 3)
+
+- NetSurf's JavaScript is Duktape (about 90,000 lines in one file) plus bindings generated by nsgenbind from WebIDL;
+  upstream links it into the browser. Zenix has no shared libraries beyond the kit's, so **load on demand means a
+  second program**: `zenith-web` without JavaScript (the default, smaller, faster) and `zenith-web-js` with it, in
+  its own package `zenith-web-js`. The setting "JavaScript on" (step 3's settings page) makes the launcher start the
+  second one; a page can also be reloaded "with JavaScript" in it. With JavaScript off NetSurf shows `<noscript>`.
+- nsgenbind is a host tool (bison, flex): run once a release by the vendor script, as the other generators.
+
+## 9. Tests
+
+- **On the PC** (`tools/browser-host-test.sh`): the same core and libraries built for the PC with a small headless
+  front end (`ports/netsurf/zenix/host.c`: plotters that record what is drawn, Go's widths from the TrueType file
+  through the system's own TrueType reader), the test pages loaded from files, the recorded drawing compared with what
+  the pages say (texts at their places, floats beside, table cells in rows, the flex items in one line, the Swedish
+  letters as UTF-8). Built with AddressSanitizer and UBSan: the upstream code meets a new C library and a new front
+  end.
+- **In FS-UAE** (`tools/browser-test.sh`): an A1200 with a 68020, 8 MB of fast RAM, the A2065 network (slirp) and a
+  pretend card of 1024 x 640; the PC serves the test pages over HTTP and one over HTTPS with a test CA made at the run
+  (as `tools/zmail-test.sh`); zenith-web opens a `file://` page, the HTTP pages (CSS layout: floats, flexbox,
+  tables, pictures, Swedish text), follows a link, goes back and forward, scrolls, and loads the HTTPS page;
+  screenshots `zweb-*.png` and the program's `-v` lines checked (each page's title, its links, "done" for every
+  fetch, the memory it took).
+
+## 10. The order of work
+
+1. Step 1 (this branch): sections 3-7 and 9 for one window; the host test; the FS-UAE test.
+2. Step 2: tabs, bookmarks, history (NetSurf's own hotlist and global history, shown in Zenith's lists), downloads
+   into zenith-files (NetSurf's download table), the keyring for HTTP logins (`misc.login`), the keys file, menus,
+   forms posted, `gzip`, the settings (home page, fonts' sizes, images on/off), the span order if pages need it.
+3. Step 3: JavaScript as the second program (section 8); SVG if pages need it.
+
+## 11. As built (step 1)
+
+(Filled in as step 1 is built and measured.)
