@@ -229,13 +229,33 @@ static const struct fxent *chosen_e(struct zt_w *t)
     return t->value >= 0 && t->value < l->n ? &l->e[t->value] : 0;
 }
 
+/* a path in at most room pixels: its end kept, its start given up for "…" (both panes' labels as wide, so the two
+ * halves of the window stay equal and a long path never widens the window past its edge) */
+static int pathroom;
+static void fit_path(char *out, u32 cap, const char *p)
+{
+    u32 n = (u32)strlen(p), s = 0;
+    if (zt_textw(ZF_UI, p, (int)n) <= pathroom) { snprintf(out, cap, "%s", p); return; }
+    int ell = zt_textw(ZF_UI, "\xe2\x80\xa6", 3);
+    while (s < n && zt_textw(ZF_UI, p + s, (int)(n - s)) + ell > pathroom) {
+        s++;
+        while (s < n && ((unsigned char)p[s] & 0xC0) == 0x80) s++;    /* (whole characters) */
+    }
+    snprintf(out, cap, "\xe2\x80\xa6%s", p + s);
+}
 static void set_paths(void)
 {
-    snprintf(lptext, sizeof lptext, "%s", lcwd);
+    if (!win) return;                   /* (the window's width is the measure) */
+    int w = win->w;
+    pathroom = w / 2 - zt_px(32);       /* (half the window less the Up button, the gaps and the margins) */
+    if (pathroom < zt_px(20)) pathroom = zt_px(20);
+    int changed = lpath->sw != pathroom;
+    lpath->sw = rpath->sw = (short)pathroom;
+    fit_path(lptext, sizeof lptext, lcwd);
     zt_settext(lpath, lptext);
-    if (C.up) snprintf(rptext, sizeof rptext, "%s", C.cwd);
-    else snprintf(rptext, sizeof rptext, "Not connected");
+    fit_path(rptext, sizeof rptext, C.up ? C.cwd : "Not connected");
     zt_settext(rpath, rptext);
+    if (changed && win) zt_relayout(win);
 }
 static void set_buttons(void)
 {
@@ -871,13 +891,13 @@ int main(int argc, char **argv)
     seg = zt_add(cb, zt_segment(protos, 3, 0, 0));
     fserver = zt_add(cb, zt_field(sserver, sizeof sserver, pw_ret));
     fserver->flags |= ZWF_GROW;
-    fserver->sw = (short)zt_px(36);
+    fserver->sw = (short)zt_px(24);    /* (the bar fits an 800-pixel window) */
     zt_add(cb, zt_label("User"));
     fuser = zt_add(cb, zt_field(suser, sizeof suser, pw_ret));
-    fuser->sw = (short)zt_px(22);
+    fuser->sw = (short)zt_px(16);
     zt_add(cb, zt_label("Password"));
     fpw = zt_add(cb, zt_field(spw, sizeof spw, pw_ret));
-    fpw->sw = (short)zt_px(22);
+    fpw->sw = (short)zt_px(16);
     zt_secret(fpw, 1);
     frem = zt_add(cb, zt_check("Remember", 1, 0));
     bconnect = zt_add(cb, zt_button("Connect", b_connect));
@@ -910,24 +930,24 @@ int main(int argc, char **argv)
     rh->flags |= ZWF_FILL;
     zt_add(lh, zt_button("Up", b_lup));
     lpath = zt_add(lh, zt_label(""));
-    lpath->flags |= ZWF_GROW;
+    lpath->sw = (short)zt_px(20);
     zt_add(rh, zt_button("Up", b_rup));
     rpath = zt_add(rh, zt_label(""));
-    rpath->flags |= ZWF_GROW;
+    rpath->sw = (short)zt_px(20);
     ltbl = zt_add(lv, zt_table(cols, 3, 0, cell, opened));
     rtbl = zt_add(rv, zt_table(cols, 3, 0, cell, opened));
     ltbl->flags |= ZWF_GROW | ZWF_FILL;
     rtbl->flags |= ZWF_GROW | ZWF_FILL;
     ltbl->icon = rtbl->icon = icon;
     ltbl->sort = rtbl->sort = sorted;
-    ltbl->sw = rtbl->sw = (short)zt_px(60);
+    ltbl->sw = rtbl->sw = (short)zt_px(40);
     ltbl->sh = rtbl->sh = (short)zt_px(30);
     struct zt_w *pr = zt_add(root, zt_hbox());
     pr->flags |= ZWF_FILL;
     prog = zt_add(pr, zt_progress(0, 1000));
     prog->flags |= ZWF_GROW;
     plabel = zt_add(pr, zt_label(""));
-    plabel->sw = (short)zt_px(70);
+    plabel->sw = (short)zt_px(60);
     bstop = zt_add(pr, zt_button("Stop", b_stop));
     bstop->flags |= ZWF_HIDE;
     status = zt_add(root, zt_label(""));
@@ -959,9 +979,14 @@ int main(int argc, char **argv)
         say("Your last server is filled in: Connect (Ctrl+K) to go on");
     } else
         win->focus = fserver;
-    vsay("window shown (%d x %d); tables at %d %d %d %d and %d %d %d %d", win->w, win->h, ltbl->x, ltbl->y, ltbl->w,
+    vsay("window shown (%d x %d, its parts %d wide); tables at %d %d %d %d and %d %d %d %d", win->w, win->h, win->root->mw, ltbl->x, ltbl->y, ltbl->w,
          ltbl->h, rtbl->x, rtbl->y, rtbl->w, rtbl->h);
-    while (zt_step(25) > 0) {}
+    for (int lastw = win->w; zt_step(25) > 0;)
+        if (win->w != lastw && !busy) {   /* resized: the paths fitted again, the halves kept equal */
+            lastw = win->w;
+            set_paths();
+            zt_relayout(win);
+        }
     settings_write();
     fxc_close(&C, 0);
     fx_free(&LL);

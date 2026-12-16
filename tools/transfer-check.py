@@ -73,6 +73,8 @@ def batches(d):
                               "get missing.bin\nls\n")
     open("f2.txt", "w").write("cd fdir\nls -l\nget f.bin tls.bin\nput up.bin tlsup.bin\n")
     open("f3.txt", "w").write("cd fdir\nls\n")
+    # (ztgallery's run takes at most 9 words: the second start at 800 pixels wide through a script)
+    open("zt800.sh", "w").write("exec /bin/zenith-transfer -v -at %d %d -size 800 520\n" % AT)
 
 
 def script(sp, fp, pcuser):
@@ -98,7 +100,7 @@ def script(sp, fp, pcuser):
     s += ["clickin %d %d" % LROW0, "sleep 300"] + ctrl("n", 300) + typ("newdir\n") + ["sleep 500"]
     s += ctrl("q", 1500)
     # again: the last server filled in, the password from the keyring (nothing asked)
-    s += ["run /bin/sudo -u user %s -v %s" % (zt, at), "sleep 1500"] + key(RET, 2500)   # (Return in the password field)
+    s += ["run /bin/sudo -u user /bin/sh /home/user/tt/zt800.sh", "sleep 1500"] + key(RET, 2500)   # (Return in the password field)
     s += dump("again")
     s += ctrl("q", 1500)
     # SFTP by its key: rsa.test is a new name for the host, so its key is asked; Esc cancels the first try
@@ -197,6 +199,10 @@ def checks(out, serial_path, srv):
     check("zenith-transfer: remote rename f.bin renamed.bin" in zt and "zenith-transfer: remote delete renamed.bin" in zt and
           rd("ftproot", "fdir", "renamed.bin") is None, "zenith-transfer: rename (F2) and delete (Del, Return) on the server")
     check("zenith-transfer: local mkdir newdir" in zt, "zenith-transfer: a local folder made")
+    shown = re.findall(r"window shown \((\d+) x \d+, its parts (\d+) wide\); tables at (\d+) \d+ (\d+) \d+ and (\d+) \d+ (\d+)", zt)
+    check(any(w == "800" for w, *_ in shown) and shown and all(int(p) <= int(w) and int(rx) + int(rw) <= int(w) and
+          abs(int(lw) - int(rw)) <= 2 for w, p, lx, lw, rx, rw in shown),
+          "zenith-transfer: the parts fit the window, the panes equal, at 960 and at 800 pixels (%s)" % shown)
     second = zt[zt.find("window shown", zt.find("closed")):] if "closed" in zt else ""
     check("connected to 10.0.2.2" in second.split("closed")[0] and "asked" not in second.split("closed")[0],
           "zenith-transfer started again: the last server filled in, the password from the keyring")

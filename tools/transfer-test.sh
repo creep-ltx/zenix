@@ -70,6 +70,7 @@ U=/home/user
     done
     echo "sif $U/.ssh mode 040700"
     for f in s1 f1 f2 f3; do echo "write $D/$f.txt $U/tt/$f.txt"; echo "sif $U/tt/$f.txt uid 1000"; done
+    echo "write $D/zt800.sh $U/tt/zt800.sh"; echo "sif $U/tt/zt800.sh uid 1000"
     echo "write $OUT/up.bin $U/up.bin"; echo "sif $U/up.bin uid 1000"
     echo "write $OUT/g.bin $U/gui/g.bin"; echo "sif $U/gui/g.bin uid 1000"
     echo "write $T/ssh/amiga_key $U/.ssh/id_ed25519"; echo "sif $U/.ssh/id_ed25519 uid 1000"; echo "sif $U/.ssh/id_ed25519 mode 0100600"
