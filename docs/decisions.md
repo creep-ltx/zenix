@@ -297,3 +297,7 @@ never blocks; Software says plainly what happened. As built: docs/d76-updates.md
 ## 2026-12-16: Calendar sync without Google and Microsoft 365 for now (partner)
 
 Zenith Calendar (D80) syncs with CalDAV servers (Nextcloud, iCloud), .ics subscriptions and .ics files. Google and Microsoft 365 need an app registered with each company (OAuth2), which only the partner can do; the partner said to wait with them. The way they would fit is in docs/d80-calendar.md section 11.
+
+## 2026-12-17: The browser before the rest of the media work (partner)
+
+The partner: "I'm more excited for the web browser than the video player." New order: Zenith Player's speed fixes (in progress) finish, then the web browser (NetSurf with a native Zenith front end, per 2026-12-14), then the PiStorm video plane (the HVS shows and scales the picture), YouTube through the NAS, and the music player. Video is for fast machines (68060, PiStorm); slower ones play the small preset.
