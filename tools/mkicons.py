@@ -26,7 +26,9 @@ NAMES = ["home", "folder", "folder-open", "disk", "floppy", "cd", "ram", "networ
          # D73 (docs/d73-zenith-clock.md 7): the small tools' own and the calendar's
          "calculator", "monitor", "camera", "software", "help", "markdown", "archiver", "pdf", "calendar",
          # D77 (docs/d77-zenith-mail.md 3): Zenith Mail
-         "mail"]
+         "mail",
+         # D77 (docs/d77-zenith-irc.md): Zenith IRC
+         "chat"]
 
 
 def rgb(h):
@@ -568,6 +570,18 @@ def d_mail(ic):
     if not ic.small:
         ic.mark(ic.line([(4.5, 24.5), (12.5, 17.5)], 1.0, False), 'grey', 0.8)
         ic.mark(ic.line([(27.5, 24.5), (19.5, 17.5)], 1.0, False), 'grey', 0.8)
+
+
+# ---- D77: Zenith IRC's icon: two speech bubbles
+def d_chat(ic):
+    ic.body(ic.rect(10, 4, 30, 18, 4), 'accent' if ic.style != 'heritage' else 'folder')
+    ic.body(ic.poly([(23, 17), (28, 17), (27.5, 22)]), 'accent' if ic.style != 'heritage' else 'folder')
+    front = 'paper' if ic.style != 'undercity' else 'dark'
+    ic.body(ic.rect(2, 10, 22, 25, 4), front)
+    ic.body(ic.poly([(6, 24), (11, 24), (5, 30)]), front)
+    dot = 'dark' if ic.style != 'undercity' else 'accent'
+    for x in ((7, 12, 17) if not ic.small else (8, 16)):
+        ic.mark(ic.circ(x, 17.5, 1.6 if not ic.small else 2.2), dot)
 
 
 DRAW = {n: globals()['d_' + n.replace('-', '_')] for n in NAMES}

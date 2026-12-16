@@ -19,3 +19,5 @@ const unsigned char __zl_abi_1 = 1;
 const unsigned char __zl_abi_2 = 2;
 /* D77 (docs/d77-zenith-mail.md 3): zt_w grew (a table's cell font) and zt_iconname (mail) */
 const unsigned char __zl_abi_3 = 3;
+/* D77 (docs/d77-zenith-irc.md): zt_iconname grew by the icon chat (zenith-irc) */
+const unsigned char __zl_abi_4 = 4;

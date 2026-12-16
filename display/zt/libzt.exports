@@ -240,3 +240,5 @@ zconnect_begin
 zconnect_end
 # D77 (docs/d77-zenith-irc.md): zenith-irc (its other libz needs mail exported above)
 zu8next
+# D77 (docs/d77-zenith-irc.md): zt_iconname grew (the icon chat)
+__zl_abi_4

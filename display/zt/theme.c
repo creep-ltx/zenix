@@ -35,6 +35,7 @@ const char *const zt_iconname[ZI_N] = {
     "terminal", "files", "settings", "screen", "mouse", "editor", "viewer", "player", "search", "zenith", "info",
     "calculator", "monitor", "camera", "software", "help", "markdown", "archiver", "pdf", "calendar",      /* D73 */
     "mail",                                                                                               /* D77 */
+    "chat",                                                                                     /* D77 (zenith-irc) */
 };
 static const char *const colname[ZC_N] = {
     "desktop", "window", "text", "text-dim", "accent", "accent-text", "select", "select-text", "field", "field-text",

@@ -45,6 +45,7 @@ enum {                                  /* the icons (icons/16/NAME.png, icons/3
     ZI_INFO,
     ZI_CALCULATOR, ZI_MONITOR, ZI_CAMERA, ZI_SOFTWARE, ZI_HELP, ZI_MARKDOWN, ZI_ARCHIVER, ZI_PDF, ZI_CALENDAR,   /* D73 */
     ZI_MAIL,                            /* D77 */
+    ZI_CHAT,                            /* D77 (zenith-irc) */
     ZI_N
 };
 extern const char *const zt_iconname[ZI_N];
