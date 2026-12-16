@@ -121,6 +121,8 @@ The program's own code about 30-40 KB at -Os (the core 30 KB of it already exist
   Sent Mail (the form writes no `sent`). The trash is a folder named Trash, Deleted Items or Deleted Messages.
 - **Keys:** send is Ctrl+S (the kit reads Ctrl+Return as Return: keys_code has no code for it); `save` (Ctrl+D) saves
   the first attachment; no `split` setting (the list and the message share the right side equally).
+- **A window asked for under 800 pixels** starts with one pane's parts hidden (its least width is theirs); one opened
+  wide and made narrow switches when it is resized.
 - **The connect itself waits through the hook** (`zconnect_begin` / `zconnect_end`, the window drawing meanwhile);
   only the name lookup (getaddrinfo) still holds the window, up to its own time limit.
 - **libzt exports** for mail's core and its connection, appended to `libzt.exports`: `zslurpfd`, `isalpha`,
@@ -150,6 +152,10 @@ brief asked, plus the core that mail also carries.
   attachment saved byte for byte, mail's settings (mode 600, no password), `keyring list`, the second start with the
   password from the keyring and nothing asked, the one-pane view at 700 pixels, and mail(1) sending with the keyring's
   password. Screenshots: the form, the main window, a message read, the compose window, after a delete, one pane.
+
+- **mail's own tests** after the connection moved out: `tools/host/mail-test.sh` and `tools/mail-test.sh` (FS-UAE,
+  2026-12-16) pass unchanged (mail with an index and a message read over TLS: 143 KB, tlspipe 182 KB, as before);
+  `tools/zup-host-test.sh` passes with the package `zenith-mail` (optional on an image, as `zenith`).
 
 ### 8.4 What is left
 
