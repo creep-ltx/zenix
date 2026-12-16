@@ -30,6 +30,14 @@ struct ctx {
     int changes;                        /* since the state was last written */
 };
 
+/* the scratch of fetch, put_one and sync_cal (never active twice at once: each is done with them before it calls the
+ * next), off the 16 KB stack and shared to keep calsync's memory down */
+static struct http_url u;
+static char hn[HTTP_PATHMAX + 1];
+static struct cal_http x;
+static struct dav_ms m;
+static struct state s;                  /* the calendar's or subscription's state (one at a time) */
+
 static void say(struct ctx *c, int level, const char *fmt, ...)
 {
     char b[300];
@@ -53,7 +61,7 @@ static int req(struct ctx *c, const struct http_url *u, const char *method, cons
     x->body = body;
     x->blen = blen;
     x->limit = limit;
-    char t[HTTP_HOSTMAX + HTTP_PATHMAX + 16];
+    static char t[HTTP_HOSTMAX + HTTP_PATHMAX + 16];
     dav_urltext(t, sizeof t, u);
     say(c, 2, "%s %s", method, t);
     int e = c->io->http(c->io->u, u, c->auth, x);
@@ -140,7 +148,8 @@ static void st_load(struct ctx *c, const char *folder, struct state *s)
         else if (!strcmp(l, "etag")) snprintf(s->etag, sizeof s->etag, "%s", v);
         else if (!strcmp(l, "modified")) snprintf(s->modified, sizeof s->modified, "%s", v);
         else if (!strcmp(l, "i")) {
-            char href[HTTP_PATHMAX + 1], etag[96], file[64], mt[16], sz[16];
+            static char href[HTTP_PATHMAX + 1];
+            char etag[96], file[64], mt[16], sz[16];
             char *q = v;
             word(&q, href, sizeof href); word(&q, etag, sizeof etag); word(&q, file, sizeof file);
             word(&q, mt, sizeof mt); word(&q, sz, sizeof sz);
@@ -288,7 +297,6 @@ static int fetch(struct ctx *c, const char *folder, struct state *s, const struc
     int mg = 1;
     for (int i = 0; i < n && !stopped(c); i += BATCH) {
         int k = n - i < BATCH ? n - i : BATCH;
-        struct cal_http x;
         if (mg) {
             struct cbuf b;
             cb_init(&b);
@@ -296,12 +304,9 @@ static int fetch(struct ctx *c, const char *folder, struct state *s, const struc
             int st = b.nomem ? -12 : req(c, cal, "REPORT", "Depth: 1\r\n", "application/xml; charset=utf-8", b.p, b.n, CAL_MSMAX, &x);
             cb_free(&b);
             if (st < 0 || st == 401) { http_free(&x); return -1; }
-            struct dav_ms m;
             if (st == 207 && dav_multistatus(&m, x.rbody, x.rlen) == 0) {
                 for (int j = 0; j < m.n; j++) {
                     struct dav_item *d = &m.it[j];
-                    struct http_url u;
-                    char hn[HTTP_PATHMAX + 1];
                     if (d->status != 200 || dav_resolve(&u, cal, d->href, DR_UNDER) < 0) continue;
                     if (d->flags & DI_BIG) { say(c, 0, "%s: an event over %u KB left out", folder, CAL_EVMAX >> 10); continue; }
                     dav_hnorm(hn, sizeof hn, u.path);
@@ -316,11 +321,9 @@ static int fetch(struct ctx *c, const char *folder, struct state *s, const struc
             say(c, 1, "%s: the server does not take calendar-multiget: one at a time", folder);
         }
         for (int j = i; j < i + k && !stopped(c); j++) {
-            struct http_url u;
             if (dav_resolve(&u, cal, hrefs[j], DR_UNDER) < 0) continue;
             int st = req(c, &u, "GET", 0, 0, 0, 0, CAL_EVMAX, &x);
             if (st < 0 || st == 401) { http_free(&x); return -1; }
-            char hn[HTTP_PATHMAX + 1];
             dav_hnorm(hn, sizeof hn, u.path);
             if (st == 200 && !x.cut) store_event(c, folder, s, lf, nlf, hn, x.etag, x.rbody, x.rlen);
             http_free(&x);
@@ -348,11 +351,10 @@ static void list_free(char **v, int n) { for (int i = 0; i < n; i++) free(v[i]);
 static int put_one(struct ctx *c, const char *folder, struct state *s, const struct http_url *cal, struct lfile *f,
                    struct sitem *it)
 {
-    char p[256], extra[160], hn[HTTP_PATHMAX + 1];
+    char p[256], extra[160];
     u32 len, mt = f->mtime, sz = f->size;
     char *t = c->io->load(c->io->u, path(p, sizeof p, c->store, folder, f->name), CAL_EVMAX, &len);
     if (!t) { say(c, 0, "%s/%s: cannot be read", folder, f->name); c->r->failed++; return 0; }
-    struct http_url u;
     if (it) {
         if (dav_resolve(&u, cal, it->href, DR_UNDER) < 0) { free(t); return 0; }
         if (strcmp(it->etag, "-")) snprintf(extra, sizeof extra, "If-Match: %s\r\n", it->etag);
@@ -361,7 +363,6 @@ static int put_one(struct ctx *c, const char *folder, struct state *s, const str
         if (dav_resolve(&u, cal, f->name, DR_UNDER) < 0) { free(t); return 0; }
         snprintf(extra, sizeof extra, "If-None-Match: *\r\n");
     }
-    struct cal_http x;
     int st = req(c, &u, "PUT", extra, "text/calendar; charset=utf-8", t, len, 65536, &x);
     free(t);
     if (st < 0 || st == 401) { http_free(&x); return -1; }
@@ -398,7 +399,6 @@ static int put_one(struct ctx *c, const char *folder, struct state *s, const str
 /* one calendar: folder in the store, cal its URL, the home's view of it (token, ctag; 0: not known) */
 static int sync_cal(struct ctx *c, const char *folder, const struct http_url *cal, const struct dav_item *home, int rw)
 {
-    struct state s;
     struct scan sc = { c, folder, 0, 0, 0 };
     char p[256];
     int rc = 0;
@@ -429,8 +429,6 @@ static int sync_cal(struct ctx *c, const char *folder, const struct http_url *ca
     if (remote) {
         char **ch = 0, **all = 0;
         int nch = 0, cch = 0, nall = 0, call = 0, full = 1;
-        struct cal_http x;
-        struct dav_ms m;
         if (s.token[0]) {               /* what changed since the token */
             struct cbuf b;
             cb_init(&b);
@@ -441,8 +439,6 @@ static int sync_cal(struct ctx *c, const char *folder, const struct http_url *ca
             if (st == 207 && dav_multistatus(&m, x.rbody, x.rlen) == 0) {
                 full = 0;
                 for (int j = 0; j < m.n; j++) {
-                    struct http_url u;
-                    char hn[HTTP_PATHMAX + 1];
                     if (dav_resolve(&u, cal, m.it[j].href, DR_UNDER) < 0) continue;
                     dav_hnorm(hn, sizeof hn, u.path);
                     struct sitem *it = st_find(&s, hn);
@@ -477,8 +473,6 @@ static int sync_cal(struct ctx *c, const char *folder, const struct http_url *ca
             if (st == 207 && dav_multistatus(&m, x.rbody, x.rlen) == 0) {
                 qok = 1;
                 for (int j = 0; j < m.n; j++) {
-                    struct http_url u;
-                    char hn[HTTP_PATHMAX + 1];
                     if (m.it[j].status != 200 || (m.it[j].flags & DI_COLL) || dav_resolve(&u, cal, m.it[j].href, DR_UNDER) < 0) continue;
                     dav_hnorm(hn, sizeof hn, u.path);
                     struct sitem *it = st_find(&s, hn);
@@ -494,8 +488,6 @@ static int sync_cal(struct ctx *c, const char *folder, const struct http_url *ca
             if (st < 0 || st == 401) { http_free(&x); list_free(win, nwin); list_free(ch, nch); rc = -1; goto done; }
             if (st == 207 && dav_multistatus(&m, x.rbody, x.rlen) == 0) {
                 for (int j = 0; j < m.n; j++) {
-                    struct http_url u;
-                    char hn[HTTP_PATHMAX + 1];
                     if (m.it[j].status != 200 || (m.it[j].flags & DI_COLL) || dav_resolve(&u, cal, m.it[j].href, DR_UNDER) < 0) continue;
                     dav_hnorm(hn, sizeof hn, u.path);
                     listed_add(&all, &nall, &call, hn);
@@ -543,12 +535,10 @@ static int sync_cal(struct ctx *c, const char *folder, const struct http_url *ca
         if (it->gone || it->seen) continue;
         u32 mt, sz;
         if (stamp(c, folder, it->file, &mt, &sz) == 0) continue;    /* (written by a fetch meanwhile) */
-        struct http_url u;
         if (dav_resolve(&u, cal, it->href, DR_UNDER) < 0) { it->gone = 1; continue; }
         char extra[160];
         if (strcmp(it->etag, "-")) snprintf(extra, sizeof extra, "If-Match: %s\r\n", it->etag);
         else extra[0] = 0;
-        struct cal_http x;
         int st = s.readonly ? 403 : req(c, &u, "DELETE", extra, 0, 0, 0, 65536, &x);
         if (!s.readonly) http_free(&x);
         if (st < 0 || st == 401) { rc = -1; goto done; }
@@ -576,7 +566,7 @@ done:
 /* ---------------------------------------------------------------- one account */
 static int parse_url(struct http_url *u, const char *s)
 {
-    char t[HTTP_HOSTMAX + HTTP_PATHMAX + 16];
+    static char t[HTTP_HOSTMAX + HTTP_PATHMAX + 16];
     if (!strncmp(s, "webcal://", 9) || !strncmp(s, "webcals://", 10)) {
         snprintf(t, sizeof t, "https://%s", s + (s[6] == 's' ? 10 : 9));
         s = t;
@@ -588,11 +578,11 @@ static int propfind(struct ctx *c, struct http_url *u, int depth, const char *bo
 {
     memset(m, 0, sizeof *m);
     for (int hop = 0; hop < 4; hop++) {
-        struct cal_http x;
+        static struct cal_http x;
         int st = req(c, u, "PROPFIND", depth ? "Depth: 1\r\n" : "Depth: 0\r\n", "application/xml; charset=utf-8", body,
                      (u32)strlen(body), LISTMAX, &x);
         if (st >= 300 && st < 400 && x.location[0] && hop < 3) {
-            struct http_url n;
+            static struct http_url n;
             if (dav_resolve(&n, u, x.location, DR_ANY) < 0) { http_free(&x); return st; }
             say(c, 2, "  to %s", x.location);
             *u = n;
@@ -607,10 +597,11 @@ static int propfind(struct ctx *c, struct http_url *u, int depth, const char *bo
 }
 static int discover(struct ctx *c, struct http_url *home)
 {
-    struct http_url u;
-    struct dav_ms m;
+    static struct http_url u;
+    static struct dav_ms m;
     if (parse_url(&u, c->a->url) < 0) { snprintf(c->r->err, sizeof c->r->err, "%s: not an http(s) address", c->a->url); return -1; }
-    struct http_url start = u;
+    static struct http_url start;
+    start = u;
     int st;
     if (!u.path[0] || !strcmp(u.path, "/")) {
         snprintf(u.path, sizeof u.path, "/.well-known/caldav");
@@ -629,7 +620,7 @@ static int discover(struct ctx *c, struct http_url *home)
         if (!hh && m.it[i].home) hh = m.it[i].home;
     }
     if (hh && dav_resolve(home, &u, hh, DR_ANY) == 0) { dav_ms_free(&m); return 0; }
-    struct http_url pu;
+    static struct http_url pu;
     if (!ph || dav_resolve(&pu, &u, ph, DR_ANY) < 0) {
         snprintf(c->r->err, sizeof c->r->err, "%s: the server named no principal", start.host);
         dav_ms_free(&m);
@@ -674,7 +665,6 @@ static void gone_one(void *a, const char *name, int isdir)    /* a calendar of t
     int l = (int)strlen(c->a->name);
     if (!isdir || strncmp(name, c->a->name, (u32)l) || name[l] != '-') return;
     for (int i = 0; i < g->n; i++) if (!strcmp(g->seen[i], name)) return;
-    struct state s;
     st_load(c, name, &s);
     if (!s.sub && !strcmp(s.account, c->a->name))
         say(c, 0, "%s: no longer on the server: its folder is kept (remove it by hand)", name);
@@ -682,8 +672,9 @@ static void gone_one(void *a, const char *name, int isdir)    /* a calendar of t
 }
 static int account(struct ctx *c, const char *only)
 {
-    struct http_url home;
-    char p[256], acf[64], t[HTTP_HOSTMAX + HTTP_PATHMAX + 32];
+    static struct http_url home;
+    char p[256], acf[64];
+    static char t[HTTP_HOSTMAX + HTTP_PATHMAX + 32];
     u32 len;
     snprintf(acf, sizeof acf, ".acct-%s", c->a->name);
     char *cached = c->io->load(c->io->u, path(p, sizeof p, c->store, acf, 0), 4096, &len);
@@ -703,8 +694,9 @@ static int account(struct ctx *c, const char *only)
             strcat(t, "\n");
             c->io->save(c->io->u, path(p, sizeof p, c->store, acf, 0), t, (u32)strlen(t));
         }
-        struct dav_ms m;
-        struct http_url hu = home;
+        static struct dav_ms m;
+        static struct http_url hu;
+        hu = home;
         int st = propfind(c, &hu, 1, dav_body_calendars, &m);
         if (st == 401 || st < 0) { dav_ms_free(&m); return -1; }
         if (st != 207) {
@@ -714,10 +706,10 @@ static int account(struct ctx *c, const char *only)
             return -1;
         }
         int rc = 0, ncal = 0;
-        char seen[64][80];
+        static char seen[64][80];
         for (int i = 0; i < m.n && !stopped(c); i++) {
             struct dav_item *d = &m.it[i];
-            struct http_url cu;
+            static struct http_url cu;
             if (!(d->flags & DI_CALENDAR) || ((d->flags & DI_COMPSET) && !(d->flags & DI_VEVENT))) continue;
             if (dav_resolve(&cu, &hu, d->href, DR_HOST) < 0) continue;
             if (cu.path[0] && cu.path[strlen(cu.path) - 1] != '/' && strlen(cu.path) < sizeof cu.path - 1) strcat(cu.path, "/");
@@ -751,8 +743,7 @@ static int account(struct ctx *c, const char *only)
 /* ---------------------------------------------------------------- one subscription */
 static int subscription(struct ctx *c)
 {
-    struct state s;
-    struct http_url u;
+    static struct http_url u;
     char p[256];
     const char *folder = c->a->name;
     if (parse_url(&u, c->a->url) < 0) { snprintf(c->r->err, sizeof c->r->err, "%s: not an http(s) or webcal address", c->a->url); return -1; }
@@ -764,14 +755,15 @@ static int subscription(struct ctx *c)
     write_small(c, folder, "displayname", c->a->title && *c->a->title ? c->a->title : c->a->name);
     int rc = -1;
     for (int hop = 0; hop < 4; hop++) {
-        char extra[200] = "";
+        static char extra[200];
+        extra[0] = 0;
         int n = 0;
         if (s.etag[0]) n += snprintf(extra + n, sizeof extra - (u32)n, "If-None-Match: %s\r\n", s.etag);
         if (s.modified[0]) snprintf(extra + n, sizeof extra - (u32)n, "If-Modified-Since: %s\r\n", s.modified);
-        struct cal_http x;
+        static struct cal_http x;
         int st = req(c, &u, "GET", extra, 0, 0, 0, CAL_EVMAX, &x);
         if (st >= 300 && st < 400 && st != 304 && x.location[0] && hop < 3) {
-            struct http_url n2;
+            static struct http_url n2;
             int bad = dav_resolve(&n2, &u, x.location, DR_ANY);
             http_free(&x);
             if (bad < 0) break;

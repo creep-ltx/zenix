@@ -656,7 +656,7 @@ static char hb[600];
 static char pend_folder[80], pend_acct[CAL_NAMEMAX + 1];
 static int pend = 0;
 static char give_acct[CAL_NAMEMAX + 1], give_pw[256];  /* a password the form gave, for that account's question */
-static int give_rem, in_, out_, gone_, conf_, errs;
+static int give_rem, in_, out_, gone_, conf_, errs, got_end;
 static u32 last_sync;
 static int sync_min = 15;
 static struct zt_w *pwrow, *pwlabel, *pwfield, *pwcheck;
@@ -726,7 +726,7 @@ void zk_sync(const char *folder, const char *account, const char *pw, int rememb
     hin = in[1];
     hout = out[0];
     hn = 0;
-    in_ = out_ = gone_ = conf_ = errs = 0;
+    in_ = out_ = gone_ = conf_ = errs = got_end = 0;
     zk_vsay("sync started (%s)", folder ? folder : account ? account : "everything");
     set_status();
 }
@@ -804,17 +804,20 @@ static void helper_line(char *l)
         errs++;
         const char *t = strchr(l + 6, ' ');
         zk_say(ZTI_ERROR, "%s", t ? t + 1 : l + 6);
-    } else if (!strncmp(l, "end ", 4)) {
-        /* (the helper ends now: helper_poll sees its end) */
-    }
+    } else if (!strncmp(l, "end ", 4))
+        got_end = 1;                    /* (the helper ends now: helper_poll sees its end) */
 }
 static void helper_end(void)
 {
     if (hin >= 0) sys_close(hin);
     if (hout >= 0) sys_close(hout);
     hin = hout = -1;
-    if (hpid > 0) sys_wait(hpid);
+    int st = hpid > 0 ? sys_wait(hpid) : 0;
     hpid = -1;
+    if (!got_end) {                     /* (it died: said, never taken for a sync that went well) */
+        errs++;
+        zk_say(ZTI_ERROR, "The sync stopped without finishing (calsync ended with %d)", st);
+    }
     refused = 0;
     wipe(give_pw, sizeof give_pw);
     pw_show(0);
