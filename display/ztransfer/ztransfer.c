@@ -62,6 +62,13 @@ static void say(const char *fmt, ...) { va_list ap; va_start(ap, fmt); bsay(ZTI_
 static void say_ok(const char *fmt, ...) { va_list ap; va_start(ap, fmt); bsay(ZTI_OK, 5, fmt, ap); va_end(ap); }
 static void say_err(const char *fmt, ...) { va_list ap; va_start(ap, fmt); bsay(ZTI_ERROR, 0, fmt, ap); va_end(ap); }
 static void link_say(const char *m) { say("%s%s", m, busy ? " (Esc cancels)" : ""); }
+/* a label's new text: its box cleared and drawn in the next pass (a label drawn at once over its old text would leave
+ * the old glyphs, and the old text's tail, where the new one is shorter) */
+static void relabel(struct zt_w *w, const char *t)
+{
+    w->text = t;
+    if (w->win && !(w->flags & ZWF_HIDE)) zt_damage(w->win, w->x, w->y, w->w, w->h);
+}
 static void wipe(void *p, u32 n) { volatile char *v = p; while (n--) *v++ = 0; }
 
 /* ---- waiting with the window alive ---- */
@@ -107,7 +114,7 @@ static void name_row(int on, const char *label, const char *init)
 {
     if (on) {
         snprintf(nametext, sizeof nametext, "%s", label);
-        zt_settext(namelabel, nametext);
+        relabel(namelabel, nametext);
         snprintf(sname, sizeof sname, "%s", init);
         namefield->len = namefield->cur = (unsigned short)strlen(sname);
         namefield->top = 0;
@@ -252,9 +259,9 @@ static void set_paths(void)
     int changed = lpath->sw != pathroom;
     lpath->sw = rpath->sw = (short)pathroom;
     fit_path(lptext, sizeof lptext, lcwd);
-    zt_settext(lpath, lptext);
+    relabel(lpath, lptext);
     fit_path(rptext, sizeof rptext, C.up ? C.cwd : "Not connected");
-    zt_settext(rpath, rptext);
+    relabel(rpath, rptext);
     if (changed && win) zt_relayout(win);
 }
 static void set_buttons(void)
@@ -278,7 +285,7 @@ static void set_status(void)
     if (C.up) snprintf(stext, sizeof stext, "%s %s%s%s  -  %d here, %d there", C.proto == FXP_SFTP ? "SFTP" : C.proto == FXP_FTPS ? "FTPS" : "FTP",
                        C.user[0] ? C.user : "", C.user[0] ? "@" : "", C.host, LL.n, RL.n);
     else snprintf(stext, sizeof stext, "%d here  -  not connected", LL.n);
-    zt_settext(status, stext);
+    relabel(status, stext);
 }
 
 /* ---- the local side ---- */
@@ -344,8 +351,7 @@ static void busy_end(void)
     set_buttons();
     set_status();
     zt_set(prog, 0);
-    plabel->text = "";
-    zt_draw(plabel);
+    relabel(plabel, "");
     if (quit_req) zt_quit();
 }
 static int remote_read(const char *keep)
@@ -446,8 +452,7 @@ static void progress(u32 done, u32 total)
     zt_set(prog, t ? (int)(t >= 1000 ? d / (t / 1000) : d * 1000 / t) : 0);
     u32 dt = now - p_t0, rate = dt ? d / dt * 100 + d % dt * 100 / dt : 0;
     snprintf(ptext, sizeof ptext, "%s  %u KB of %u KB  %u KB/s", p_name, d >> 10, t >> 10, rate >> 10);
-    plabel->text = ptext;
-    zt_draw(plabel);
+    relabel(plabel, ptext);
 }
 static void copy_begin(const char *name, u32 all)
 {
