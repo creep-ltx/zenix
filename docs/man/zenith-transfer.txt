@@ -13,11 +13,12 @@ DESCRIPTION
     /lib/tls/tlspipe, the package tls), as sftp(1) and ftp(1) do.
 
     The window: a connect bar (SFTP, FTP or FTPS; the server as HOST or
-    HOST:PORT, the user, the password, "Remember"), the bar for news and
-    questions, the toolbar, your folder on the left and the server's on
+    HOST:PORT, the user, the password, "Remember the password"), a bar for
+    errors and questions, the toolbar, your folder on the left and the server's on
     the right (name, size, date; folders first; a click on a column's
-    header sorts), the progress of a copy (the bar, the bytes, the speed)
-    and a status line.
+    header sorts; long paths shortened from the left), the progress of a
+    copy (the bar, the bytes, the speed) and a status line with what was
+    done last.
 
     Connect logs in. An SFTP server's unknown key is asked about in the
     bar with its fingerprint (Return or "Trust it" keeps it in

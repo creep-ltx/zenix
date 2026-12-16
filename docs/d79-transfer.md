@@ -159,9 +159,14 @@ sftp://ADDRESS` for one, instead of storing a place (an SFTP place in Files' sid
 
 ### 9.1 What differs from the design
 
-- **The connect form is a bar at the window's top** (protocol segments, server, user, password, "Remember",
-  Connect/Disconnect: a quick-connect row), not a second window: one window, and the last server is filled in from the
+- **The connect form is a bar at the window's top** in two rows (protocol, server, user; password, "Remember the
+  password", Connect/Disconnect: a kit field is at least 40 units wide, and one row would not fit 800 pixels), not a
+  second window: one window, and the last server is filled in from the
   settings (`last sftp://USER@HOST:PORT/DIR`) with the password field focused, so Return connects again.
+- **News goes to the status line**, the inline bar holds only errors and questions: showing or hiding the bar lays
+  the whole window out and draws all of it again (seconds on a 68020). Paths are shortened from the left with "…" to
+  half the window, so both panes stay equal and the window's parts fit its width (checked at 960 and 800 pixels by
+  zenith-transfer -v's layout line); a label or table whose content changes is cleared and drawn in the next pass.
 - **Questions:** the host key and "Replace?" are asked in the inline bar with buttons, Return pressing the default
   (Trust it, Replace, Delete); a password, a passphrase, a new folder's name and a new name in a row under the bar
   (Return answers, Esc cancels). After a failed connect the password field has the focus (Return tries again).
@@ -201,8 +206,7 @@ client are most of the rest; each is still half of `mail` (91,844).
   byte, 251 entries over several READDIRs, rename, refusals, an empty file) and 15 against `ftp-fake.py` (MLSD and
   LIST, EPSV and PASV, STOR/RETR 300 KB byte for byte, a wrong password, RNFR/RNTO, DELE/RMD), under ASan and UBSan.
 - **FS-UAE** (`tools/transfer-test.sh`, in check.sh with STOCK speed; 2026-12-16, an emulator's run, stock A1200
-  68EC020 with 8 MB fast): 36 checks passed (one check's expectation was wrong in that run - it looked for a file the
-  test's own Zenith Transfer part renames and deletes later - and was corrected and passed on the same run's output):
+  68EC020 with 8 MB fast): all 37 checks passed, among them the layout at 960 and at 800 pixels:
   the terminal sftp (the host key asked on the terminal, put/get/rename/ls -l byte for byte, a failing `-rm` that goes
   on), ftp (the password asked, the batch's status 1 at a failing get), FTPS (AUTH TLS, PROT P, a get and a put byte
   for byte over the TLS helper), Zenith Transfer by FTP (the password asked and kept, Return enters a folder, Ctrl+D,
