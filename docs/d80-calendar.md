@@ -370,3 +370,27 @@ Both refuse a password: a program signs in with OAuth 2.0 and sends `Authorizati
 fuzz (3 h). 4. sync.c and calsync with the host client and the fake server (5 h). 5. The window: views (4 h), the
 editor (2 h), the forms and the helper (2 h). 6. The FS-UAE test, the sizes, the man pages, section 14, the Knowledge
 note (3 h).
+
+## 14. As built (2026-12-16, branch `d80-cal`)
+
+Built as sections 3-8 say; what differs or was found on the way:
+
+- **Sizes** (*measured*, 68k, `make`):
+
+  | Program | file | image | memory | notes |
+  |---|---|---|---|---|
+  | `zenith-calendar` | 76,764 bytes (ZEXL) | 64,420 | 90,504 | its own code 37 KB (zcal.c 22.4, zcedit.c 7.5, zcform.c 7.2), ics.c 10 KB, zclock.c 9.1 KB, ical.c and the accounts file's code from dav.c about 9 KB; libzt shared, no new export |
+  | `calsync` | 71,580 bytes | 64,512 | 87,312 | in memory only while a sync runs: the sync 15 KB, dav.c 11 KB, ical.c's split and join, net/http 4.5 KB, the connection 2.6 KB, the keyring's client 4.9 KB, libz's sockets and printf; 22 KB of bss (the XML reader's state, the response parser's 4 KB line, a 4 KB read buffer) |
+  | `/lib/zenith/calday` | 25,240 bytes | | 28,428 | unchanged in use (ics.c grew by `ics_span`, not linked there) |
+
+  calsync is above section 10's 40 KB estimate: the XML reader and the multistatus builder came to 5.6 KB, the sync
+  with its state file 15 KB. It is never resident.
+- **No libzt export was needed** (no `__zl_abi_5`): every libz function the window uses was exported already.
+- **The program's names start `zk_`:** zclock.h already owns `zc_` (`zc_keys` clashed).
+- **The editor keeps names, not indexes:** a sync that ends while the event window is open reads the store again.
+- **`cal_mkdirs`** (dav.c): a fresh home has no `~/.local/share`; the first FS-UAE run found no calendar and calsync's
+  lock failed until the folders were made whole.
+- **The Calendars window** (key `c`) carries the account and subscription forms and import/export (they act on the
+  calendar chosen there); its keys `n i e a s r q`. Del in the event window asks; Del again says yes.
+- **net/http's header hook** (`http_resp.hdr`) is the only change to a shared core (zpkg-test core passed).
+- **D73's ics.c**: a summary cut inside a UTF-8 character read a byte not yet written; now the whole character goes.
