@@ -14,9 +14,10 @@ DESCRIPTION
 
     The window: a connect bar (SFTP, FTP or FTPS; the server as HOST or
     HOST:PORT, the user, the password, "Remember the password"), a bar for
-    errors and questions, the toolbar, your folder on the left and the server's on
-    the right (name, size, date; folders first; a click on a column's
-    header sorts; long paths shortened from the left), the progress of a
+    errors and questions, the toolbar, your folder on the left and the
+    server's on the right (name, size, date; folders first; a click on a
+    column's header sorts; long paths shortened from the left), the
+    progress of a
     copy (the bar, the bytes, the speed) and a status line with what was
     done last.
 
