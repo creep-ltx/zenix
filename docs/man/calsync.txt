@@ -1,0 +1,85 @@
+CALSYNC(1)		Zenix manual
+
+NAME
+    calsync - sync the calendars with CalDAV servers and subscriptions
+
+SYNOPSIS
+    calsync [-v] [-q] [-Z] [-o FOLDER] [NAME...]
+    calsync import FILE FOLDER
+    calsync export FOLDER FILE
+
+DESCRIPTION
+    Syncs every account and subscription of ~/.config/calendar/accounts
+    (or the ones NAMEd) with ~/.local/share/calendar, the store
+    zenith-calendar(1) and the panel clock's pop-up read. The package
+    zenith-calendar; TLS through /lib/tls/tlspipe (the package tls).
+
+    An account is a CalDAV server (iCloud, Nextcloud, Fastmail, Radicale,
+    Baikal and others). Its calendars are found by themselves: the
+    address's /.well-known/caldav, the principal, the calendar home (kept,
+    asked again when it moves). Each calendar that holds events is a
+    folder ACCOUNT-ID of the store. A sync asks what changed on the server
+    (its sync-token, else a full listing from "past" days back), fetches
+    the changed events, sends the ones changed here (PUT with If-Match,
+    a new one with If-None-Match: *) and deletes on the server what was
+    deleted here (DELETE with If-Match). An account where nothing changed
+    costs one request. When an event changed both here and on the server,
+    the server's wins and yours is kept in the calendar's .conflicts
+    folder; nothing is lost.
+
+    A subscription is a read-only calendar at an address (webcal:// or
+    https://), fetched again when it changed (ETag, Last-Modified).
+
+    import splits an .ics file's events into FOLDER (one file an event,
+    a series with its changed days together; an event of the same UID is
+    replaced); a synced calendar sends them at its next sync. export
+    writes FOLDER's events into one .ics file (- the standard output).
+
+    The password of an account: its passcmd, else the keyring's entry
+    (keyring(1); service caldav, the user, the server's name), else asked
+    on the terminal (without echo), with the offer to keep it in the
+    keyring. With none, the account is skipped and said. A password is
+    sent only over https (Basic authorisation), unless the account says
+    insecure yes (a test server at home).
+
+OPTIONS
+    -v         say every request
+    -q         say only what failed (for cron)
+    -o FOLDER  only that calendar (its account found from its state)
+    -Z         zenith-calendar's helper: lines on the standard output
+               (info TEXT, password NAME USER HOST, refused NAME, done NAME
+               IN OUT GONE CONFLICTS, error NAME TEXT, end FAILED) and on
+               its input (password 0|1 TEXT, skip, stop)
+
+EXIT STATUS
+    0 everything synced; 1 something failed (said); 2 a usage error.
+
+FILES
+    ~/.config/calendar/accounts    the accounts and subscriptions (mode
+                                   600; no passwords):
+                                       past 365
+                                       account cloud
+                                           url https://cloud.example.org/
+                                           user alice
+                                       subscription holidays
+                                           url webcal://example.org/h.ics
+                                           name Holidays
+                                   and per account passcmd COMMAND,
+                                   insecure yes
+    ~/.local/share/calendar/       the store; a synced calendar's state
+                                   in its .caldav, an account's calendar
+                                   home in .acct-NAME, the lock .lock
+
+NOTES
+    Google Calendar and Microsoft 365 need OAuth2 and are not there yet.
+    No Digest authorisation. An event file over 512 KB, a subscription
+    over 512 KB and a listing over 1 MB are left out and said. Ctrl-C ends
+    a sync at its next request, its state written.
+
+EXAMPLES
+    calsync                        sync everything
+    calsync -q                     for cron: quiet unless something fails
+    calsync export personal -      a calendar to the standard output
+
+SEE ALSO
+    zenith-calendar(1), keyring(1), wget(1)

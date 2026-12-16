@@ -1,0 +1,92 @@
+ZENITH-CALENDAR(1)		Zenix manual
+
+NAME
+    zenith-calendar - Zenith Calendar: events in a window, synced
+
+SYNOPSIS
+    zenith-calendar [-v] [-d YYYY-MM-DD] [-at X Y] [-size W H]
+    zenith-calendar -K
+
+DESCRIPTION
+    A calendar for Zenith (zenith(1); the package zenith-calendar). It
+    shows the events of ~/.local/share/calendar, the store the panel
+    clock's pop-up reads too, in the clock's time zone, with its 12 or 24
+    hours, its first day of the week and its week numbers (Settings, Date
+    & time).
+
+    The window: a month (each day with the events that fit, "+N more"
+    below), a week or a day (the hours as rows, all-day events on top,
+    events at the same time side by side; Up and Down scroll the hours).
+    Month, Week and Day choose; < and > go back and forward; Today comes
+    back. A click on a day chooses it, a double click on a day of the
+    month shows that day, a double click on an hour makes an event
+    there; a click on an event opens it.
+
+    The event window: a title, "All day", the start and the end (a date
+    YYYY-MM-DD and a time 10:00, or 2:05 PM), a repeat (none, daily,
+    weekly, monthly, yearly), a place, notes (one line: \n is a line
+    break) and the calendar (a click goes to the next one that can be
+    written). Save writes the event's file: only what was changed is
+    written again, every other line of it kept (alarms, attendees, a
+    repeat rule of its own). Delete asks first; a repeating event can go
+    whole or lose only that day. A repeating event's window changes the
+    whole series. Events of a read-only calendar (a subscription, a server
+    calendar without write rights) can be looked at, not changed.
+
+    Calendars (c, or the menu): the calendars with their kind; which one
+    new events go to (n); import an .ics file into one (i) and export one
+    to a file (e); add a CalDAV account (a): its name, the server
+    (iCloud: caldav.icloud.com with an app-specific password; Nextcloud
+    and others: the server's address), the user name and the password with
+    "Remember the password"; add a subscription (s): a name and an address
+    (webcal:// or https://); remove an account or a subscription (r; its
+    folders and events stay until you delete them).
+
+    The sync is calsync(1), started while it runs: when the window opens,
+    with Sync (F5), after a change to a synced calendar, and every 15
+    minutes (the setting sync) while the window is open; nothing runs
+    when it is closed. While it runs the window keeps drawing and the
+    inline bar says what happens; Esc cancels. A password calsync cannot
+    find is asked in the window, with "Remember the password".
+
+OPTIONS
+    -d DATE    show that day first (the clock's pop-up's "Open Calendar")
+    -v         say what it does on standard output (the tests read it)
+    -at X Y    the window's frame wanted at X, Y
+    -size W H  the window's inside, W x H pixels
+    -K         print the built-in keys (the keys file's format) and end
+
+    Keys: ~/.config/zenith-calendar/keys, written with the built-in keys
+    when missing: the arrows move the chosen day (in a week or a day Up
+    and Down scroll the hours), Shift+Left and Shift+Right a month, a week
+    or a day, t today, m w d the views, n or Ctrl+N a new event, Return
+    opens the chosen day's first event, Del deletes it (Del again: yes),
+    F5 sync, c the calendars, F1 or Help the keys, Ctrl+Q or Ctrl+W end;
+    in the event window Ctrl+S save and Esc cancel.
+
+EXIT STATUS
+    0 closed; 1 no display; 2 a usage error.
+
+FILES
+    ~/.local/share/calendar/       the store (a folder a calendar, one
+                                   .ics file an event; made with a
+                                   calendar "personal" when empty)
+    ~/.config/calendar/accounts    the accounts and subscriptions
+                                   (calsync(1)'s; no passwords)
+    ~/.config/zenith-calendar/keys the keys
+    ~/.config/zenith-calendar/settings
+                                   sync MINUTES (0: never; 15), view
+                                   month|week|day, calendar FOLDER (new
+                                   events), hour H (the first hour shown),
+                                   window W H
+
+NOTES
+    Google Calendar and Microsoft 365 need a sign-in through the
+    provider's page (OAuth2) and are not there yet (docs/d80-calendar.md
+    11). No reminders, invitations, tasks or search; a repeating event's
+    one day cannot be changed alone (only deleted); notes are one line in
+    the window. A conflict (an event changed here and on the server) keeps
+    the server's and puts yours in the calendar's .conflicts folder.
+
+SEE ALSO
+    calsync(1), keyring(1), zenith(1), date(1)

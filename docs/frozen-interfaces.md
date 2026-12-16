@@ -1038,3 +1038,14 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   zenith-transfer and written by zenith-transfer; sftp's and ftp's options and batch rules (OpenSSH's). No libzt
   export was added. Not frozen yet (package-internal, the package `zenith-transfer`): zenith-transfer's keys actions and
   `~/.config/zenith-transfer/settings`.
+- **D80 (docs/d80-calendar.md, branch d80-cal, 2026-12-16): Zenith Calendar and calsync.** Frozen now: the keyring's
+  entry for a CalDAV account's password, `caldav` / the account's `user` / the host of its `url`, read by calsync and
+  written by it at zenith-calendar's "Remember the password"; the accounts file `~/.config/calendar/accounts`
+  (docs/d80-calendar.md 4.3: `past DAYS`, blocks `account NAME` and `subscription NAME` (NAME of `[A-Za-z0-9_-]`, at most 23
+  bytes) with `url`, `user`, `passcmd`, `insecure yes`, `name`; `#` comments; readers skip lines they do not know); the
+  store's layout grows by a synced calendar's folder `ACCOUNT-ID` with its state `.caldav` (4.2: `caldav 1`, `kind`,
+  `account`, `url`, `readonly`, `ctag`, `token`, `etag`, `modified`, `i HREF ETAG FILE MTIME SIZE` lines; readers skip
+  what they do not know) and `.conflicts/`, a subscription's `feed.ics`, an account's `.acct-NAME` (`home URL`), the
+  lock `.lock` (a pid): every one a dot name or in D73's layout, so D73's readers are unchanged; calsync's command line
+  and `-Z`'s lines (8). Not frozen yet (package-internal, the package `zenith-calendar`): zenith-calendar's keys
+  actions and `~/.config/zenith-calendar/settings`.

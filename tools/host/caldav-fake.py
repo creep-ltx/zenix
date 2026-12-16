@@ -8,11 +8,15 @@ It answers what calsync asks: /.well-known/caldav (a 301 to /dav/), the principa
 path), PROPFIND Depth 0/1, REPORT calendar-query (a time-range start), sync-collection (tokens per calendar; an "epoch"
 that makes every old token invalid), calendar-multiget, GET/PUT/DELETE with ETags, If-Match and If-None-Match, Basic
 authorisation; a subscription file with ETag and 304. Calendars: personal (sync-token), work (ctag only, no ETag on
-PUT), chores (VTODO only: not a calendar of events). The events live in DIR/cal/NAME/*.ics (the checks read them).
+PUT), chores (VTODO only: not a calendar of events). The events are placed around today (the PC's date, UTC): the
+dentist yesterday, a review the day after tomorrow, a trip in twelve days. They live in DIR/cal/NAME/*.ics (the checks
+read them). With auto (tools/calendar-servers.py), the first event PUT into personal makes /_ctl/change and /_ctl/add
+happen on their own (the FS-UAE test then syncs again and finds them).
 Control paths without a password (the tests' own): /_ctl/change, /_ctl/delete, /_ctl/add, /_ctl/epoch, /_ctl/feed.
 Every request is logged to DIR/caldav.log as "METHOD PATH STATUS [If-Match ...]".
 """
 import base64
+import datetime
 import hashlib
 import os
 import re
@@ -27,6 +31,15 @@ PRINCIPAL = "/dav/principals/alice/"
 EV = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Fake//CalDAV//EN\r\nBEGIN:VEVENT\r\nUID:%(uid)s\r\n"
       "DTSTAMP:20261201T120000Z\r\nDTSTART:%(start)s\r\nDTEND:%(end)s\r\nSUMMARY:%(sum)s\r\n%(more)s"
       "END:VEVENT\r\nEND:VCALENDAR\r\n")
+
+
+TODAY = datetime.datetime.now(datetime.timezone.utc).date()
+
+
+def day(n, hh=None, mm=0):
+    """today + n days as an iCalendar date (hh None) or a UTC time"""
+    d = TODAY + datetime.timedelta(days=n)
+    return d.strftime("%Y%m%d") if hh is None else d.strftime("%Y%m%d") + "T%02d%02d00Z" % (hh, mm)
 
 
 def event(uid, start, end, summ, more=""):
@@ -76,17 +89,18 @@ class State:
         w = Cal(root, "work", "Work & play", "#D53A3AFF", tokens=False, put_etag=False)
         t = Cal(root, "chores", "Chores", "#20A020FF", comps="VTODO")
         self.cals = {c.name: c for c in (p, w, t)}
-        p.set("dentist.ics", event("dentist@fake", "20261215T090000Z", "20261215T100000Z", "Dentist"))
-        p.set("standup.ics", event("standup@fake", "20261207T080000Z", "20261207T081500Z", "Stand-up",
+        self.auto, self.auto_done = False, False
+        p.set("dentist.ics", event("dentist@fake", day(-1, 6), day(-1, 7), "Dentist"))
+        p.set("standup.ics", event("standup@fake", day(-9, 8), day(-9, 8, 15), "Stand-up",
                                    "RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR\r\n"))
-        p.set("old.ics", event("old@fake", "20190101T090000Z", "20190101T100000Z", "Long ago"))
-        w.set("review.ics", event("review@fake", "20261217T130000Z", "20261217T140000Z", "Review, Q4"))
-        w.set("trip.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:trip@fake\r\nDTSTART;VALUE=DATE:20261228\r\n"
-              "DTEND;VALUE=DATE:20261231\r\nSUMMARY:Trip\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        p.set("old.ics", event("old@fake", day(-2600, 9), day(-2600, 10), "Long ago"))
+        w.set("review.ics", event("review@fake", day(2, 13), day(2, 14), "Review, Q4"))
+        w.set("trip.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:trip@fake\r\nDTSTART;VALUE=DATE:%s\r\n"
+              "DTEND;VALUE=DATE:%s\r\nSUMMARY:Trip\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" % (day(12), day(15)))
         t.set("todo.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:todo@fake\r\nSUMMARY:Laundry\r\n"
               "END:VTODO\r\nEND:VCALENDAR\r\n")
-        self.feed = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:xmas@fake\r\nDTSTART;VALUE=DATE:20261225\r\n"
-                     "SUMMARY:Christmas Day\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        self.feed = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:xmas@fake\r\nDTSTART;VALUE=DATE:%s\r\n"
+                     "SUMMARY:Christmas Day\r\nRRULE:FREQ=YEARLY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n" % day(3))
         self.feed_ver = 1
 
 
@@ -274,7 +288,12 @@ class Handler(socketserver.StreamRequestHandler):
                 return 412, {}, ""
             new = name not in c.items
             c.set(name, body)
-            return (201 if new else 204), ({"ETag": c.etag(name)} if c.put_etag else {}), ""
+            h = {"ETag": c.etag(name)} if c.put_etag else {}
+            if S.auto and not S.auto_done and c.name == "personal" and new:
+                S.auto_done = True
+                self.control("change")
+                self.control("add")
+            return (201 if new else 204), h, ""
         if method == "DELETE":
             if name not in c.items:
                 return 404, {}, ""
@@ -288,17 +307,17 @@ class Handler(socketserver.StreamRequestHandler):
         S = self.server.st
         p, w = S.cals["personal"], S.cals["work"]
         if what == "change":            # the dentist moves an hour, the review gets a new title
-            p.set("dentist.ics", event("dentist@fake", "20261215T100000Z", "20261215T110000Z", "Dentist (moved)"))
-            w.set("review.ics", event("review@fake", "20261217T130000Z", "20261217T140000Z", "Review, Q4 (room 2)"))
+            p.set("dentist.ics", event("dentist@fake", day(-1, 7), day(-1, 8), "Dentist (moved)"))
+            w.set("review.ics", event("review@fake", day(2, 13), day(2, 14), "Review, Q4 (room 2)"))
         elif what == "delete":
             p.delete("standup.ics")
         elif what == "add":
-            p.set("party.ics", event("party@fake", "20261218T170000Z", "20261218T220000Z", "Party"))
+            p.set("party.ics", event("party@fake", day(2, 17), day(2, 22), "Party"))
         elif what == "epoch":           # every old token refused
             p.epoch += 1
         elif what == "feed":
-            S.feed = S.feed.replace("END:VCALENDAR", "BEGIN:VEVENT\r\nUID:ny@fake\r\nDTSTART;VALUE=DATE:20270101\r\n"
-                                    "SUMMARY:New Year's Day\r\nEND:VEVENT\r\nEND:VCALENDAR")
+            S.feed = S.feed.replace("END:VCALENDAR", "BEGIN:VEVENT\r\nUID:ny@fake\r\nDTSTART;VALUE=DATE:%s\r\n"
+                                    "SUMMARY:New Year's Day\r\nEND:VEVENT\r\nEND:VCALENDAR" % day(4))
             S.feed_ver += 1
         elif what.startswith("touch-"):  # a server-side edit of one of personal's events (a conflict)
             n = what[6:]
