@@ -16,7 +16,10 @@
 #define ME "zenith-player"
 #define HALF_MS (S.net ? 200 : 120)     /* sndd's halves (two of them in its ring; a stream's network work in the
                                          * kernel can hold sndd up longer: D40 6) */
-#define AHEAD_MS (HALF_MS * 2 - 20)     /* the sound written ahead of the clock at most (under two halves) */
+#define AHEAD_MS (HALF_MS + 40)         /* the sound written ahead of the clock: a little over a half. sndd seals
+                                         * the next half 15 ms before the playing one ends (all of it must be there),
+                                         * and takes bytes only into the half not playing: further ahead, snd_write
+                                         * waits for the playing half to end (up to a half: the window stalls) */
 #define START_MS 600                    /* sound queued before playing starts (a stream: 2.5 times as much) */
 #define VQMAX 64                        /* compressed frames queued */
 #define VQBYTES (192u << 10)            /* the pictures' queue at most: the film's 3 s, at least 32 KB */
@@ -150,12 +153,12 @@ static void snd_feed(void)
         if (snd_info(&si, 0) >= 0)
             last_under = si.underruns;
     }
-    for (int round = 0; round < 3; round++) {   /* (at most what the ring holds: snd_write never waits long) */
+    for (int round = 0; round < 8; round++) {   /* (at most what the ring holds: snd_write never waits long) */
         unsigned long now = now_ms(), w = written_ms();
         if (w > now + (unsigned)AHEAD_MS)
             break;
         unsigned frames = aq_have() / chans, want = (unsigned)((now + (unsigned)AHEAD_MS + 20 - w) * orate / 1000u);
-        unsigned half = orate * (unsigned)HALF_MS / 1000u;
+        unsigned half = orate * 30u / 1000u;  /* (pieces of 30 ms: a wait in snd_write stays short) */
         if (want > half) want = half;
         if (want > frames) want = frames;
         unsigned at = aq_r % aq_cap, n = want * chans;
@@ -173,13 +176,11 @@ static void snd_feed(void)
         aq_r += n;
         sw_frames += n / chans;
     }
-    if (sys_ticks() - info_at >= 50) {  /* sndd's underruns: a half of silence each, the clock held back by it */
+    if (sys_ticks() - info_at >= 50) {  /* sndd's underruns, counted for -v (the clock is not moved by them: a count
+                                         * a channel or a late sndd would move it wrong; a long gap is caught above) */
         info_at = sys_ticks();
-        if (snd_info(&si, 0) >= 0 && si.underruns != last_under) {
-            unsigned long back = (unsigned long)(si.underruns - last_under) * (unsigned)HALF_MS;
+        if (snd_info(&si, 0) >= 0)
             last_under = si.underruns;
-            ck_base = ck_base > back ? ck_base - back : 0;
-        }
     }
 }
 /* playing from resume_ms: the stream opened (or none: the clock alone) */
@@ -583,13 +584,14 @@ static void present(void)
         return;
     unsigned t = sys_hrtime();
     unsigned stride = H.bw * 4;
-    if (px_ok) {                        /* in bands of about 25 ms each, the sound topped up between them: a slow
-                                         * machine's showing never outlasts sndd's ring */
-        static int band = 16;
-        unsigned ec = si.eclock ? si.eclock : 709379;
-        for (int y = 0; y < g.vh;) {
+    if (px_ok) {                        /* a picture that took long to show goes in up to 4 bands, the sound topped up
+                                         * between them, so that showing never outlasts sndd's ring (each request has
+                                         * a cost of its own in the server: few bands) */
+        int nb = (int)(pres_cost / 60) + 1, band;
+        nb = nb > 4 ? 4 : nb;
+        band = (g.vh + nb - 1) / nb;
+        for (int y = 0; y < g.vh; y += band) {
             int n = g.vh - y < band ? g.vh - y : band;
-            unsigned tb = sys_hrtime();
             int r = dpy_pixels(g.win, fb + (unsigned)(g.sy + y) * stride + (unsigned)g.sx, (int)stride, g.vw, n, pal,
                                g.x, g.y + y * g.s, g.s);
             if (r < 0) {
@@ -597,12 +599,8 @@ static void present(void)
                     say(ZTI_WARN, "the frame was refused: %s", zstrerror(r) ? zstrerror(r) : "?");
                 break;
             }
-            unsigned us = (unsigned)((unsigned long long)(sys_hrtime() - tb) * 1000000u / ec);
-            y += n;
-            if (n == band && us)
-                band = (int)((unsigned long long)band * 25000u / us);
-            band = band < 4 ? 4 : band > 512 ? 512 : band;
-            snd_feed();
+            if (nb > 1)
+                snd_feed();
         }
     } else {                            /* an older server: the frame as an image, drawn and freed */
         if (!argb)

@@ -202,10 +202,12 @@ zenith-player [-v] [-f] [-x] [-at X Y] [-size W H] [FILE | URL]      zenith-play
 - The sound plays through one sndd PCM stream (`snd_open` at the file's rate, `SNDF_STEREO` for two channels, halves
   of 120 ms; a stream 200 ms: the network's work in the kernel holds sndd up longer). Paula's clock and the E-clock
   come from one crystal, so the sound's position is the E-clock time since the stream's first sample was written
-  (`sys_hrtime`), less a half for each underrun sndd counted since (it played a half of silence there: `snd_info`,
-  asked twice a second), plus the position the stream started at.
-- **Writes never block for long:** the player keeps at most 1.5 halves ahead of the computed position and writes a
-  half at a time, so `snd_write` finds room and the window stays live.
+  (`sys_hrtime`) times sndd's real rate over the file's, plus the position the stream started at. (Designed: less a
+  half for each underrun sndd counts; as built not: the count cannot tell a gap of silence from a late sndd, and
+  moving the clock by it starved the stream further. A clock more than a half past the written sound is set back to
+  it instead: 12.1.)
+- **Writes never block for long:** the player keeps the sound a half and 40 ms ahead of the computed position and
+  writes it in pieces of 30 ms, so `snd_write` finds room and the window stays live (12.1).
 - **Pictures follow the sound:** frame N is due at N / fps. A frame due now or earlier is decoded; it is shown only if
   it is not more than one frame late; a later one is decoded and not shown (dropped; its blocks are needed by the
   next frame). More than a second behind with a keyframe among the queued frames: the frames before it are skipped
@@ -295,8 +297,13 @@ nginx in front for ranges), `yt-dlp`, `ffmpeg` and `zmconv` (copied from this re
   pictures, keeps the sound whole and stays usable (keys, the window); found when the emulated 68020 with a medium
   film at 2x starved every other program.
 - **The sound catches the clock up, never the other way:** after a slow moment the clock may be past the sound
-  written; writing "to catch up" made `snd_write` wait for sndd's ring for seconds. Now at most about one and a half
-  halves are written a turn, and a clock more than a half past the written sound is set back to it.
+  written; writing "to catch up" made `snd_write` wait for sndd's ring for seconds. A clock more than a half past the
+  written sound is set back to it.
+- **How far ahead to write (read from sndd.c, then measured):** sndd takes bytes only into the half that is not
+  playing and seals it 15 ms before the playing half ends: a half sealed short is an underrun (a gap). Writing nearly
+  two halves ahead (the first design) made `snd_write` wait for the playing half to end, up to a half, many times a
+  second: the window and the pictures stalled. Now the sound is kept a half and 40 ms ahead, written in pieces of
+  30 ms each turn of the loop (every 20 ms while playing).
 - **A full picture queue starts playing** (it would wait for sound that cannot be read until pictures go: a
   deadlock found in the first runs).
 - **The ADPCM loop went to assembler too:** in C it took 40 % of the emulated 68020 at 22 kHz (12.3).
