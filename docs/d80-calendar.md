@@ -394,3 +394,31 @@ Built as sections 3-8 say; what differs or was found on the way:
   calendar chosen there); its keys `n i e a s r q`. Del in the event window asks; Del again says yes.
 - **net/http's header hook** (`http_resp.hdr`) is the only change to a shared core (zpkg-test core passed).
 - **D73's ics.c**: a summary cut inside a UTF-8 character read a byte not yet written; now the whole character goes.
+- **Found by calendar-test:** calsync overflowed its 16 KB stack (net/http's `struct http_url` is 1.3 KB and a sync
+  held several, the state 1.8 KB): the big locals are static now, the scratch of three functions shared (deepest
+  frame 1.8 KB; calsync's memory while syncing 87 -> 119 KB); a second Del in the event window went into the title's
+  field (the question now focuses the Delete button); at 780 pixels the week's title ran into the view's segments
+  (shorter titles below 900 pixels); the week's last column left a strip at the right edge.
+
+### 14.1 Tests (2026-12-16)
+
+- `tools/cal-host-test.sh` (in check.sh's HOST list): units 68 checks and 20,000 fuzzed files (ASan, UBSan);
+  sessions against tools/host/caldav-fake.py (discovery, the first sync, one request when nothing changed, changes
+  both ways with If-Match / If-None-Match, a conflict, a refused token, a subscription's 304 and change, a wrong
+  password, one calendar only, a stale calendar home); the sizes. Passed.
+- `tools/calendar-test.sh` (FS-UAE A1200 020, 8 MB fast, stock speed, 59 minutes): 32 checks passed: the account
+  form, discovery and the first sync over TLS, the password from the form kept in the keyring, an event made and sent
+  (TZID Europe/Stockholm with its VTIMEZONE, weekly, the place), the server's changes fetched at Sync, a delete sent
+  with If-Match, the week and day views, a subscription, the second start at 780 pixels with the keyring's password,
+  calsync in the terminal, calsync export, the clock pop-up's reader (calday) seeing the new event, the screenshots,
+  the image clean (e2fsck). Also passed after the rebase on main: zup-host-test (126), zpkg-test core, docs-check.
+- Screenshots: OUT/zcal-{empty,form,month,editor,month2,week,day,cals,subform,month800,week800,day800}.png.
+
+### 14.2 What is left
+
+- Google Calendar and Microsoft 365 (section 11; the partner's registrations first).
+- Reminders (VALARM shown or fired), invitations, tasks; one day of a repeating event changed alone (only deleted);
+  notes on more than one line in the event window; a search.
+- Removing an account leaves its folders and its keyring entry (Settings' Passwords page removes the entry).
+- Digest authorisation; a calendar's colour chosen here; the server's calendars created or renamed from here.
+- Never run on a real Amiga; the times above are an emulator's.
