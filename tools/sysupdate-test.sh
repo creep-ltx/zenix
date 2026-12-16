@@ -112,7 +112,7 @@ mkd() { debugfs -w -R "mkdir $2" $1 >/dev/null 2>&1; debugfs -w -R "sif $2 uid 0
 root_img() {    # IMG FROM: a root of 24 MB (room for the downloads and the kept versions; 16 MB was too small after block 7: the full audit FA-44), the network, the scripts
     local img=$1
     cp $2 $img
-    e2fsck -fy $img >/dev/null 2>&1; resize2fs $img 24M >/dev/null 2>&1 || return 1
+    e2fsck -fy $img >/dev/null 2>&1; resize2fs $img ${ROOTSIZE:-24M} >/dev/null 2>&1 || return 1
     mkd $img /etc/network; mkd $img /tests
     printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' >$OUT/interfaces
     put $img $OUT/interfaces /etc/network/interfaces 644
@@ -271,7 +271,7 @@ EOF
         "$([ "$(inorder $d/o5 "is confirmed: it runs" "the system update to Zenix $V1 is finished" '^zpkg: everything is up to date')" = ok ] &&
             [ "$(has $d/o5 '^r5=0')" = ok ] && [ "$(has $d/o5 'restart')" = bad ] && [ "$(grep -ac "^Version .*($V1)" $d/o6)" = 3 ] && echo ok || echo bad)"
     check "b: 6. the V2 list at once (no restart between): cu installed live while V2 is written to the boot partition" \
-        "$([ "$(inorder $d/o7 '^zup: installing' '^zpkg: 1 package installed' "Zenix .*\($V2\) is ready on the boot partition" "^zpkg: restart to finish the system update \(Zenix 0.2, $V2\)$")" = ok ] &&
+        "$([ "$(inorder $d/o7 '^zup: installing' "Zenix .*\($V2\) is ready on the boot partition" '^zpkg: 1 package installed' "^zpkg: restart to finish the system update \(Zenix 0.2, $V2\)$")" = ok ] &&
             [ "$(grep -a '^zpkg: ' $d/o7 | tail -1)" = "zpkg: restart to finish the system update (Zenix 0.2, $V2)" ] &&
             [ "$(has $d/o7 '^r7=0')" = ok ] && [ "$(has $d/o7 'wait')" = bad ] && [ "$(has $d/o8 "^Version .*\($V2\)")" = ok ] && echo ok || echo bad)"
     check "b: 7. one reboot: Zenix $V2 installed and running (confirmed on the disk at once), base $V2 with the new motd" \
@@ -376,8 +376,12 @@ EOF
     rm -rf $d/bootx; mkdir -p $d/bootx; python3 tools/ffsread.py $d/disk.hdf --part ZB0 extract $d/bootx
     check "z: reboot: zenixboot takes it, the kernel has the ZenixFS server, zup installs the root half" \
         "$(inorder $d/log.txt 'sh /tests/sz1.sh' 'update: signed by test key' "update: installing version $V1" "^zup: installed Zenix .*\($V1\)")"
-    check "z: ... the kernel on the boot partition is the repository's systemz" \
-        "$(cmp -s $d/bootx/Zenix/zenix-update.zup $W/r/pool/zenixz-$V1.zup && echo ok || echo bad)"
+    check "z: ... the kernel on the boot partition is the repository's systemz's; its trial confirmed on the disk and the bundle taken off (D76)" \
+        "$(python3 -I -c '
+import sys; sys.path.insert(0, "tools"); import mkzup
+_, parts = mkzup.read_bundle(open(sys.argv[2], "rb").read())
+sys.exit(0 if dict(parts)["boot/zenix"] == open(sys.argv[1], "rb").read() else 1)' $d/bootx/Zenix/zenix $W/r/pool/zenixz-$V1.zup &&
+           grep -q '^phase confirmed$' $d/bootx/Zenix/state && [ ! -e $d/bootx/Zenix/zenix-update.zup ] && echo ok || echo bad)"
     check "z: the new system runs on ZenixFS" "$([ "$(has $d/o32 "\($V1\) m68k")" = ok ] && [ "$(has $d/log.txt '^ide0p[0-9]+ +/ +zenixfs ')" = ok ] && echo ok || echo bad)"
     check "z: zpkg -Syu after the restart: what waited is installed live on ZenixFS" "$([ "$(has $d/o33 '^r33=0')" = ok ] && [ "$(grep -ac "^Version .*($V1)" $d/o34)" = 2 ] && echo ok || echo bad)"
     $Z fsck $d/root-after.img >$d/fsck.log 2>&1 && R "PASS z: the root: the PC's fsck clean" || R "FAIL z: the root: fsck (log $d/fsck.log)"
@@ -434,7 +438,9 @@ part_o() {
     { cat $OUT/net.sh; echo 'cp /tests/conf.ro3 /etc/zpkg.conf'; step 50 'zpkg -Syu'; echo 'echo o6-d""one'; } >$OUT/so6.sh   # (the restart before: as above)
     { cat $OUT/net.sh; step 51 'uname'; step 52 'zpkg -Qo /bin/rev'; step 53 'zpkg -Qu'; step 54 'zpkg -Syu'
       step 55 'cat /etc/motd'; echo 'dmesg > /tests/dmesg; sync; echo o4-d""one'; } >$OUT/so4.sh
-    root_img $d/root.img $OA/build/zenix.hdf || { R "FAIL o: the root image"; return; }
+    # (40 MB: three releases of every package pass through it, two in the cache at once; 24 MB ran out at the first
+    # restart's staged packages once the Zenith packages came, 2026-12-15, on main as well)
+    ROOTSIZE=40M root_img $d/root.img $OA/build/zenix.hdf || { R "FAIL o: the root image"; return; }
     for f in $OUT/so*.sh $OUT/conf.ro*; do put $d/root.img $f /tests/$(basename $f) 644; done
     printf 'SYS:zenixboot\n' >$d/boot/S/Startup-Sequence
     python3 tools/mkffs.py $d/ffs.img 16632K ZenixBoot $d/boot/S/Startup-Sequence=S/Startup-Sequence \
