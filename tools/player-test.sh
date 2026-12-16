@@ -13,7 +13,8 @@
 #    through /norange/ (the server ignores ranges: read again up to the place); a WAV; a damaged and a cut film played
 #    on; at the end the film in full screen (-f), left with Esc (the keys back to the window: q quits)
 #  - fast RAM free between the runs (free), said
-# ZP_QUICK=1: the -B part skipped; ZP_SCRIPT=FILE: another session script (@PORT@ the HTTP server's port).
+# ZP_QUICK=1: the -B part skipped; ZP_SCRIPT=FILE: another session script (@PORT@ the HTTP server's port);
+# ZP_FB=WxH: the pretend card's size (800x600).
 # Screenshots: OUT/zp-*.png, copied to ZT_SHOTS as zplay-*.png when set.
 # usage: tools/player-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
@@ -21,6 +22,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zp-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zplay.XXXXXX")}; mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 B=$OUT/build
+FB=${ZP_FB:-800x600}; FBW=${FB%x*}; FBH=${FB#*x}    # (ZP_FB=1024x640: the session on a larger pretend card)
 SRV=
 cleanup() { [ -n "$SRV" ] && kill "$SRV" 2>/dev/null; [ -n "$ZT_KEEP" ] || rm -rf "$B"; }
 trap cleanup EXIT
@@ -154,7 +156,7 @@ mark() { echo "send $2; echo k$1-\$((40+2))-x\\r"; echo "wait k$1-42-x ${3:-300}
     mark 3 "zenith-player -B /root/zp/s.zmv > /root/zp/b-s.txt; tail -1 /root/zp/b-s.txt" 900
     mark 4 "zenith-player -B /root/zp/bad.zmv > /root/zp/b-bad.txt; echo bad-\$?-x; grep -c refused /root/zp/b-bad.txt"
     mark 5 "zenith-player -K | head -3; zenith-player -Q; echo usage-\$?-x"; }
-    echo 'send /bin/ztgallery -fb 800x600x4 -s /root/zp/s.txt; echo gal-$((40+2))-x\r'
+    echo "send /bin/ztgallery -fb ${FBW}x${FBH}x4 -s /root/zp/s.txt; echo gal-\$((40+2))-x\\r"
     echo "wait gal-42-x ${ZP_WAIT:-2400}"
     echo "sleep 2"; echo "shot end"
 } > "$OUT/zp-script.txt"
@@ -168,7 +170,7 @@ LA=$OUT/zp-serial-all.txt; tr -d '\r' < "$OUT/zp.serial.log" | sed 's/\x1b\[[0-9
 for f in b-m c-m b-s b-bad snd free; do debugfs -R "dump /root/zp/$f.txt $OUT/$f.txt" "$B/zenix.hdf" >/dev/null 2>&1; done
 for f in play 2x full http wav; do
     debugfs -R "dump /root/zp/d-$f.raw $OUT/d-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
-    [ -s "$OUT/d-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/d-$f.raw" 800 600 4 "$OUT/zp-$f.png" >/dev/null 2>&1
+    [ -s "$OUT/d-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/d-$f.raw" $FBW $FBH 4 "$OUT/zp-$f.png" >/dev/null 2>&1
 done
 grep -a 'fast RAM free' "$OUT/free.txt" 2>/dev/null | sed 's/^/  between the runs: /'
 grep -a 'zenith-player: \|ztgallery: run\|bad-[0-9]*-x\|usage-[0-9]*-x' "$LA" | grep -v '^send\|echo ' | sed 's/^/  /' | head -60
@@ -192,6 +194,8 @@ r=1; [ "$(n "$s1" shown)" -ge 5 ] 2>/dev/null && [ $(($(n "$s1" shown) + $(n "$s
     [ "$(n "$s1" refused)" = 0 ] && r=0
 check "the local film played: all 125 frames, $(n "$s1" shown) shown, $(n "$s1" dropped) dropped (an emulated 68020), none refused" $r
 r=1; echo "$zp" | grep -q 'sound stream at 0 ms: 11025 Hz x1, sndd plays 11' && r=0; check "its sound stream opened at 11025 Hz" $r
+u=$(n "$s1" underruns); r=1; [ "${u:-99}" -le 10 ] && r=0
+check "the sound kept up while pictures were shown at 1x and 2x ($u underruns of sndd's halves in 10 s)" $r
 sed -n 's/^/  /p' "$OUT/snd.txt" 2>/dev/null | grep -v 'ch[23]:'
 r=1; grep -q '1 stream(s)' "$OUT/snd.txt" 2>/dev/null && grep -q '^ch0: on' "$OUT/snd.txt" && r=0
 check "sndd played it on channels 0/1 while the film ran ($(head -1 "$OUT/snd.txt" 2>/dev/null | cut -c1-60))" $r
@@ -205,10 +209,10 @@ check "a WAV file played" $r
 r=1; [ "$(n "$s5" refused)" -ge 1 ] 2>/dev/null && [ "$(n "$s5" shown)" -ge 5 ] && r=0
 check "the damaged film: $(n "$s5" refused) frames refused, $(n "$s5" shown) shown, the player went on" $r
 r=1; [ -n "$s6" ] && r=0; check "the cut film: played to its end, the player went on" $r
-r=1; python3 - "$OUT/d-play.raw" "$OUT/d-2x.raw" "$OUT/d-full.raw" "$OUT/d-http.raw" <<'PY' && r=0
+r=1; FBW=$FBW FBH=$FBH python3 - "$OUT/d-play.raw" "$OUT/d-2x.raw" "$OUT/d-full.raw" "$OUT/d-http.raw" <<'PY' && r=0
 import os, sys
 def most(path):        # the most colours in a 64 x 64 tile: the theme's parts and text have few, the film many
-    W, H = 800, 600
+    W, H = int(os.environ["FBW"]), int(os.environ["FBH"])
     if not os.path.exists(path) or os.path.getsize(path) < W * H * 4:
         return 0
     d = open(path, "rb").read()

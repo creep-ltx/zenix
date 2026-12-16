@@ -14,7 +14,7 @@
 #include "zplayer.h"
 
 #define ME "zenith-player"
-#define HALF_MS (S.net ? 160 : 80)      /* sndd's halves (two of them in its ring; a stream's network work in the
+#define HALF_MS (S.net ? 200 : 120)     /* sndd's halves (two of them in its ring; a stream's network work in the
                                          * kernel can hold sndd up longer: D40 6) */
 #define AHEAD_MS (HALF_MS * 2 - 20)     /* the sound written ahead of the clock at most (under two halves) */
 #define START_MS 600                    /* sound queued before playing starts (a stream: 2.5 times as much) */
@@ -583,11 +583,27 @@ static void present(void)
         return;
     unsigned t = sys_hrtime();
     unsigned stride = H.bw * 4;
-    if (px_ok) {
-        int r = dpy_pixels(g.win, fb + (unsigned)g.sy * stride + (unsigned)g.sx, (int)stride, g.vw, g.vh, pal, g.x,
-                           g.y, g.s);
-        if (r < 0 && verbose)
-            say(ZTI_WARN, "the frame was refused: %s", zstrerror(r) ? zstrerror(r) : "?");
+    if (px_ok) {                        /* in bands of about 25 ms each, the sound topped up between them: a slow
+                                         * machine's showing never outlasts sndd's ring */
+        static int band = 16;
+        unsigned ec = si.eclock ? si.eclock : 709379;
+        for (int y = 0; y < g.vh;) {
+            int n = g.vh - y < band ? g.vh - y : band;
+            unsigned tb = sys_hrtime();
+            int r = dpy_pixels(g.win, fb + (unsigned)(g.sy + y) * stride + (unsigned)g.sx, (int)stride, g.vw, n, pal,
+                               g.x, g.y + y * g.s, g.s);
+            if (r < 0) {
+                if (verbose)
+                    say(ZTI_WARN, "the frame was refused: %s", zstrerror(r) ? zstrerror(r) : "?");
+                break;
+            }
+            unsigned us = (unsigned)((unsigned long long)(sys_hrtime() - tb) * 1000000u / ec);
+            y += n;
+            if (n == band && us)
+                band = (int)((unsigned long long)band * 25000u / us);
+            band = band < 4 ? 4 : band > 512 ? 512 : band;
+            snd_feed();
+        }
     } else {                            /* an older server: the frame as an image, drawn and freed */
         if (!argb)
             argb = malloc(H.w * H.h * 4);

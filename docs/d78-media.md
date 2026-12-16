@@ -200,7 +200,7 @@ zenith-player [-v] [-f] [-x] [-at X Y] [-size W H] [FILE | URL]      zenith-play
 ## 7. Time: the sound is the clock
 
 - The sound plays through one sndd PCM stream (`snd_open` at the file's rate, `SNDF_STEREO` for two channels, halves
-  of 80 ms; a stream 160 ms: the network's work in the kernel holds sndd up longer). Paula's clock and the E-clock
+  of 120 ms; a stream 200 ms: the network's work in the kernel holds sndd up longer). Paula's clock and the E-clock
   come from one crystal, so the sound's position is the E-clock time since the stream's first sample was written
   (`sys_hrtime`), less a half for each underrun sndd counted since (it played a half of silence there: `snd_info`,
   asked twice a second), plus the position the stream started at.
@@ -310,8 +310,11 @@ nginx in front for ranges), `yt-dlp`, `ffmpeg` and `zmconv` (copied from this re
   the test's 8 MB A1200 with Zenith's session (the deep screen and the pretend card take 2.6 MB each at 1024 x 640;
   90-240 KB were free while a film played); now the buffers follow the film's header (section 11) and are halved when
   no such block is there, and the test's card is 800 x 600.
-- **A stream's sound halves are 160 ms** (a file's 80): the network's work in the kernel held sndd up (underruns in
-  the first stream runs).
+- **Showing in bands, the sound fed between them:** `DPY_PIXELS` is a synchronous call; on the emulated 68020 a
+  doubled picture took 400-600 ms in the server, longer than sndd's ring (two 80 ms halves): the player could not
+  write sound meanwhile and sndd played silence (133 underruns in a 10 s film). A picture now goes in bands of rows
+  sized to about 25 ms a call (adapted from the last call's time) with the sound topped up after each, and the halves
+  are 120 ms (a stream 200 ms: the network's work in the kernel holds sndd up too).
 - **`-v -v`** traces each frame (decoded, late, refused) and the queue twice a second, for tests and debugging.
 - The program is 36.7 KB (ZEXL, the kit shared), memory 70 KB plus the buffers (section 11).
 
