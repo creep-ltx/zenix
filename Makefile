@@ -880,6 +880,7 @@ $(BUILD)/zirc-net.no: net/irc/ircnet.c net/irc/ircnet.h net/irc/irc.h user/socke
 $(BUILD)/zenith-irc.uelf: $(ZIRCOBJS) $(BUILD)/zkr.no $(ZXCOMMON)
 	$(ZLLINK)
 $(BUILD)/pkg/list: $(BUILD)/zenith-irc.zx display/zirc/irc.app      # (the package zenith-irc, tools/mkzup.py)
+$(BUILD)/pkg/list: $(BUILD)/zenith-calendar.zx $(BUILD)/calsync.zx display/zcal/calendar.app   # (the package zenith-calendar)
 # D71 12.5: zenith-pdf, its own renderer (the objects and the interpreter at -Os; the rasteriser at -O2), the
 # TrueType rasteriser ttf2font's (display/ttf/ttf.c), the pictures through the decoders (imgload)
 PDFH := display/ztools/pdf.h display/ztools/pdfint.h display/ttf/ttf.h
@@ -1019,6 +1020,29 @@ $(BUILD)/zfx-%.no: net/fx/%.c net/fx/fx.h user/libz.h user/usys.h | $(BUILD)
 $(BUILD)/fxconn.no: user/fxconn.c $(FXHDRS) | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
 $(BUILD)/zenith-transfer.uelf: $(ZTRANSOBJS) $(BUILD)/zkr.no $(ZLDEPS)
+	$(ZLLINK)
+# DESIGN D80 (docs/d80-calendar.md): calsync, the calendar's sync (net/cal/: XML, CalDAV, the sync, the events
+# written) over net/http, mail's connection and the keyring's client; zenith-calendar's helper and the terminal's tool.
+# The package zenith-calendar (tools/mkzup.py); cold code (-Os)
+CALCORE := $(BUILD)/cal-ical.no $(BUILD)/cal-dav.no $(BUILD)/cal-sync.no
+$(BUILD)/cal-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/calsync.uo: user/calsync.c net/cal/cal.h user/mailconn.h user/zkr.h user/zpw.h net/mail/mail.h net/http/http.h user/socket.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+CALSYNCOBJS := $(BUILD)/calsync.uo $(CALCORE) $(BUILD)/cr/net/http/http.o $(BUILD)/mailconn.uo $(BUILD)/zkr.uo $(BUILD)/pw.uo $(BUILD)/mail-mime.no $(BUILD)/cd-zclock.uo
+$(BUILD)/calsync.uelf: $(CALSYNCOBJS) $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(CALSYNCOBJS) $(BUILD)/libz.uo $(LIBGCC) -o $@
+# D80: zenith-calendar, Zenith Calendar (display/zcal/), over libzt, D73's .ics reader and the clock's zones, and
+# net/cal's events written and accounts file (built again with -ffixed-a5: zcc-*.no); the sync is calsync's (above),
+# started while it runs. The package zenith-calendar with its launcher entry display/zcal/calendar.app
+ZCALOBJS := $(patsubst %,$(BUILD)/zc-%.no,zcal zcedit zcform) $(BUILD)/zcc-ical.no $(BUILD)/zcc-dav.no $(BUILD)/zcc-ics.no
+$(BUILD)/zc-%.no: display/zcal/%.c display/zcal/zcal.h net/cal/cal.h display/zenith/zclock.h display/zenith/ics.h net/http/http.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt -Os -c $< -o $@
+$(BUILD)/zcc-ical.no $(BUILD)/zcc-dav.no: $(BUILD)/zcc-%.no: net/cal/%.c net/cal/cal.h display/zenith/zclock.h display/zenith/ics.h net/http/http.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
+$(BUILD)/zcc-ics.no: display/zenith/ics.c display/zenith/ics.h display/zenith/zclock.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Os -c $< -o $@
+$(BUILD)/zenith-calendar.uelf: $(ZCALOBJS) $(BUILD)/zn-zclock.no $(ZLDEPS)
 	$(ZLLINK)
 # the desktop programs' configurable keys (display/keys.h: files' parser, shared with show, DESIGN D50), cold: -Os
 # D71 12.3: the remembered network places, zenith-files' and zenith-connect's (display/places.h)
