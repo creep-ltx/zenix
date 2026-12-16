@@ -66,6 +66,10 @@ struct http_resp {
     unsigned hbytes, llen;
     unsigned long cbytes;           /* chunk-size lines and the CRLFs after chunks: at most 8 a body byte + 4 KB (B2-9) */
     char line[HTTP_HDRMAX];
+    /* D80 (docs/d80-calendar.md 3): every header line's name and value as read, for a program that needs more than the
+     * fields above (calsync: ETag, Content-Type, Last-Modified); 0: none. Set after http_resp_init; kept across 1xx */
+    void (*hdr)(void *u, const char *name, const char *value);
+    void *hu;
 };
 /* limit: the most body bytes taken (the list's size of the file); head: the request was HEAD (no body) */
 void http_resp_init(struct http_resp *r, unsigned long limit, int head);

@@ -337,6 +337,8 @@ static int header_line(struct http_resp *r, char *l)
         return HTTP_EPROTO;
     *c = 0;
     v = trim(c + 1, &e);
+    if (r->hdr)
+        r->hdr(r->hu, l, v);
     if (ieq(l, "content-length")) {
         unsigned long n;
         if (dec(v, e, &n))
@@ -392,8 +394,12 @@ static int headers_done(struct http_resp *r)
             unsigned long limit = r->limit;
             int head = r->head;
             unsigned hb = r->hbytes;
+            void (*hdr)(void *, const char *, const char *) = r->hdr;
+            void *hu = r->hu;
             http_resp_init(r, limit, head);
             r->hbytes = hb;             /* every interim header counts against the 4 KB */
+            r->hdr = hdr;
+            r->hu = hu;
         }
         return HTTP_NEED;
     }
