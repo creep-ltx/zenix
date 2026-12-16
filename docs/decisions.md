@@ -293,3 +293,7 @@ the BBS kit, then ZINE and the rest.
 running system can run installs live at once; only a package that needs the new system waits; a new system needs
 exactly one restart, whenever the user likes; the confirmation of a new system survives power-off; a stale bundle
 never blocks; Software says plainly what happened. As built: docs/d76-updates.md (the main session's brief).
+
+## 2026-12-16: Calendar sync without Google and Microsoft 365 for now (partner)
+
+Zenith Calendar (D80) syncs with CalDAV servers (Nextcloud, iCloud), .ics subscriptions and .ics files. Google and Microsoft 365 need an app registered with each company (OAuth2), which only the partner can do; the partner said to wait with them. The way they would fit is in docs/d80-calendar.md section 11.
