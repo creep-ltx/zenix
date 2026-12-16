@@ -109,7 +109,7 @@ def serial(day):
     s += ["wait changed 30", "sleep 1"]
     s += send("login user") + ["wait Password: 60", "sleep 1"] + send(LOGIN_PW) + ["sleep 4"]
     s += mark(1, "keyring; mkdir .config; mkdir .config/zenith; mkdir .config/zenith-calendar; "
-                 "printf 'time-zone Europe/Stockholm\\\\n' > .config/zenith/settings; "
+                 "printf 'time-zone Europe/Stockholm\\\\nclock-week yes\\\\n' > .config/zenith/settings; "
                  "printf 'calendar cloud-personal\\\\nsync 0\\\\n' > .config/zenith-calendar/settings", 300)
     s += send("sudo /bin/ztgallery -fb %dx%dx4 -s /root/zc/s.txt" % (W, H)) + ["wait password for user 60", "sleep 1"]
     s += send(LOGIN_PW) + ["wait zenith: leaving 9000", "sleep 8"]

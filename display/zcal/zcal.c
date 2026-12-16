@@ -343,9 +343,21 @@ static int fitn(int f, const char *s, int n, int w)     /* the bytes of s (whole
     }
     return k;
 }
-static void text_in(int id, int f, int x, int y, int w, int h, unsigned fg, const char *s)
+static void text_in(int id, int f, int x, int y, int w, int h, unsigned fg, const char *s)   /* cut with "…" */
 {
     int n = (int)strlen(s), k = fitn(f, s, n, w);
+    if (k < n) {
+        int ell = zt_textw(f, "\xe2\x80\xa6", 3);
+        k = fitn(f, s, n, w - ell);
+        while (k > 0 && s[k - 1] == ' ') k--;
+        if (k <= 0) return;
+        char b[128];
+        if (k > (int)sizeof b - 4) k = sizeof b - 4;
+        memcpy(b, s, (u32)k);
+        memcpy(b + k, "\xe2\x80\xa6", 3);
+        zt_text(id, f, x, ty(f, y, h), fg, -1, b, k + 3);
+        return;
+    }
     if (k > 0) zt_text(id, f, x, ty(f, y, h), fg, -1, s, k);
 }
 struct hit { short x, y, w, h; int occ; };
@@ -356,13 +368,13 @@ static void hit_add(int x, int y, int w, int h, int o)
     if (nhit < (int)(sizeof hits / sizeof *hits)) hits[nhit++] = (struct hit){ (short)x, (short)y, (short)w, (short)h, o };
 }
 /* the month's geometry */
-static int g_wk, g_cw, g_ch, g_hr;
+static int g_wk, g_wkn, g_cw, g_ch, g_hr;
 static void month_geom(struct zt_w *w)
 {
-    g_wk = zk_clock.week ? zt_textw(ZF_SMALL, "53", 2) + zt_px(4) : 0;
+    g_wkn = zk_clock.week ? zt_textw(ZF_SMALL, "53", 2) + zt_px(4) : 0;   /* the week numbers' own gutter */
     g_hr = zt_font[ZF_SMALL].height + zt_px(2);
-    g_cw = (w->w - g_wk) / 7;
-    g_wk = w->w - 7 * g_cw;
+    g_cw = (w->w - g_wkn) / 7;
+    g_wk = w->w - 7 * g_cw;             /* (the gutter takes the remainder: the last day reaches the edge) */
     g_ch = (w->h - g_hr) / 6;
 }
 static void cell_rect(struct zt_w *w, int i, int *x, int *y)
@@ -401,9 +413,9 @@ static void paint_month(struct zt_w *w, int id)
             zt_text(id, ZF_BOLD, x + zt_px(1) + zt_px(1), ty(ZF_BOLD, y + zt_px(1), nh), zt_th.col[ZC_ACCENT_TEXT], -1, b, n);
         } else
             zt_text(id, ZF_UI, x + zt_px(2), ty(ZF_UI, y + zt_px(1), nh), fg, -1, b, n);
-        if (i % 7 == 0 && g_wk) {
+        if (i % 7 == 0 && g_wkn) {     /* the week number in its gutter, right-aligned against the day */
             n = snprintf(b, sizeof b, "%d", zc_week(day, zk_clock.wstart));
-            zt_text(id, ZF_SMALL, w->x + zt_px(1), ty(ZF_SMALL, y + zt_px(1), nh), dim, -1, b, n);
+            zt_text(id, ZF_SMALL, x - zt_px(2) - zt_textw(ZF_SMALL, b, n), ty(ZF_SMALL, y + zt_px(1), nh), dim, -1, b, n);
         }
         /* the day's events: as many lines as fit, "+N more" */
         int room = (g_ch - nh - zt_px(2)) / lh, cnt = 0, shown = 0;
