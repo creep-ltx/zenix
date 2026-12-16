@@ -358,20 +358,21 @@ So on the emulated 68020 the decoding is cheap and the showing is the limit: a s
 about 3-4 pictures a second at 1x and 2 doubled (every picture decoded, the rest dropped; the pictures yield to the
 sound), a medium one about 1-2. A request has a large cost of its own in the server besides its pixels (4-row bands
 made one picture take 10 s; to be profiled, 12.4). Sound gaps (sndd's underruns) in a 10 s small film in the session:
-14-36 at 1x, 4 doubled (runs differ); a WAV alone: none. A 68030 at 50 MHz is about four to five times as fast at such
-loops (the knowledge base's cycle notes), so medium at 1x is about 8-12 pictures a second there and small all of
+10-25 from a file, 1 from a stream; a WAV alone: none (12.4). A 68030 at 50 MHz is about four to five times as fast at
+such loops (the knowledge base's cycle notes), so medium at 1x is about 8-12 pictures a second there and small all of
 them; doubled needs a 68040/060 or the PiStorm. Minimum per preset (estimates from these figures, to be measured on
-the partner's 060 and PiStorm): small: Zenith's own minimum (a 68030 with 16 MB and a card); medium: a 68030/50 at
-1x with dropped pictures, a 68040/060 for all of them; large (25 fps): a 68060 or the PiStorm.
+the partner's 060 and PiStorm): small: Zenith's own minimum (a 68030 with 16 MB and a card); medium: a 68030/50 at 1x
+with dropped pictures, a 68040/060 for all of them; large (25 fps): a 68060 or the PiStorm.
 
 ### 12.4 Open points
 
 - **`DPY_PIXELS`' own cost in the server** (beyond its pixels) is large on the emulated 68020; profile it (`DPY_STAT`,
   `ZT_PROFILE`): the pass after each request (the overlay band, the push) is the suspect.
-- **Sound gaps on the 68020 while pictures play** (4-36 in 10 s with halves of 240 ms, 12.3; halves of 320 ms since). A WAV
-  alone has none, so the server's picture requests are the cause; sndd runs at nice -10 and displayd at -5, so either
-  a long kernel section in the request's path or a late seal in sndd (its look every tick) is suspected: next, a
-  trace of each half's write against `play -S`'s late/empty counts. Real 68030/060 machines have 4-10 times the room.
+- **Sound gaps on the 68020 while a film plays from a file:** 10-25 in 10 s (halves of 320 ms, the file read 4 KB at
+  a time; 14-36 with 240 ms halves and 32 KB reads), while the same film from an HTTP stream had 1 and a WAV none.
+  sndd runs at nice -10 and displayd at -5; suspected: kernel sections in the picture's and the file's paths (a
+  disk read, the server's request) that sndd waits behind, or its tick-based seal. Next: a trace of each half's write
+  against `play -S`'s late/empty counts. Real 68030/060 machines have 4-10 times the room.
 - **The kept copy:** every picture is also drawn into the window's kept copy (the server's rule for every drawing);
   skipping it for a playing film would halve the server's work, but a paused film must stay right when uncovered.
 - **Measured on real machines:** none yet. The 060 and the PiStorm (its HVS) should be timed with `-B` and `-v`.
