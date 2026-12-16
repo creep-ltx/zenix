@@ -321,9 +321,12 @@ static void text_copy(char *out, const char *v)  /* a TEXT value unescaped, cut 
             c = ' ';
         out[n++] = c;
     }
-    if (*v)                             /* cut: not inside a UTF-8 character */
-        while (n > 0 && ((unsigned char)out[n] & 0xC0) == 0x80)
+    if (*v && ((unsigned char)*v & 0xC0) == 0x80) {    /* cut inside a UTF-8 character: the whole of it dropped */
+        while (n > 0 && ((unsigned char)out[n - 1] & 0xC0) == 0x80)
             n--;
+        if (n > 0)
+            n--;
+    }
     out[n] = 0;
 }
 
@@ -403,6 +406,7 @@ static void ev_end(struct ics_store *s, struct evtmp *t)
         s->ev = ne;
         s->cap = nc;
     }
+    e->src = s->src;
     s->ev[s->n++] = *e;
 }
 static void cpy(char *d, const char *v, unsigned cap)
@@ -714,6 +718,8 @@ struct view {
     unsigned char *mark;                /* ics_marks */
     struct ics_occ *out;                /* ics_day */
     int max, cnt;
+    void (*span)(void *u, const struct ics_span *o);   /* ics_span */
+    void *su;
 };
 /* an occurrence's start and end in the clock's local seconds (all day: days) */
 static void place(const struct view *v, const struct ics_ev *e, long day, zc_t *a, zc_t *b)
@@ -779,15 +785,43 @@ static void each(struct view *v, long lo, long hi, occ_fn fn)
         expand(e, lo - back, hi + 2, fn, v);
     }
 }
+static void on_span(void *u, const struct ics_ev *e, long day)
+{
+    struct view *v = u;
+    struct ics_span o;
+    place(v, e, day, &o.a, &o.b);
+    o.allday = e->ssec < 0;
+    o.ev = (int)(e - v->s->ev);
+    o.eday = day;
+    zc_t lo = v->day0, hi = v->day0 + v->n;   /* (days; timed: seconds) */
+    if (o.allday ? (o.b <= lo || o.a >= hi) : (o.b <= lo * 86400 && !(o.a == o.b && o.a >= lo * 86400)) || o.a >= hi * 86400)
+        return;
+    v->span(v->su, &o);
+}
+void ics_span(const struct ics_store *s, const struct zc_rule *tz, long day0, int n,
+              void (*fn)(void *u, const struct ics_span *o), void *u)
+{
+    struct view v = { s, tz, day0, n, 0, 0, 0, 0, fn, u };
+    each(&v, day0, day0 + n - 1, on_span);
+}
+void ics_first(const struct ics_store *s, const struct zc_rule *tz, int ev, struct ics_span *o)
+{
+    struct view v = { s, tz, 0, 0, 0, 0, 0, 0, 0, 0 };
+    const struct ics_ev *e = &s->ev[ev];
+    place(&v, e, e->sday, &o->a, &o->b);
+    o->allday = e->ssec < 0;
+    o->ev = ev;
+    o->eday = e->sday;
+}
 int ics_day(const struct ics_store *s, const struct zc_rule *tz, long day, struct ics_occ *out, int max)
 {
-    struct view v = { s, tz, day, 1, 0, out, max, 0 };
+    struct view v = { s, tz, day, 1, 0, out, max, 0, 0, 0 };
     each(&v, day, day, on_day);
     return v.cnt;
 }
 void ics_marks(const struct ics_store *s, const struct zc_rule *tz, long day0, int n, unsigned char *mark)
 {
-    struct view v = { s, tz, day0, n, mark, 0, 0, 0 };
+    struct view v = { s, tz, day0, n, mark, 0, 0, 0, 0, 0 };
     memset(mark, 0, (unsigned)n);
     each(&v, day0, day0 + n - 1, on_mark);
 }

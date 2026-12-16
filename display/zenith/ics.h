@@ -24,6 +24,7 @@ struct ics_ev {
     unsigned char freq, wdmask, nex, wkst;     /* ICS_*; BYDAY's days (bit 0 Sunday); WKST */
     signed char ord, mday, tz;          /* BYDAY's ordinal (0 none); BYMONTHDAY (0 none); ICS_FLOAT, ICS_UTC, a zone */
     char sum[ICS_SUM];
+    unsigned short src;                 /* (D80) the store's src while its file was parsed: the caller's file number */
 };
 struct ics_store {
     struct ics_ev *ev;                  /* (realloc'd as it grows, at most ICS_MAXEV) */
@@ -32,6 +33,7 @@ struct ics_store {
     char zname[ICS_NZONE][40];
     int nzone;
     int full;                           /* events left out: ICS_MAXEV reached */
+    unsigned short src;                 /* (D80) given to each event parsed (the caller sets it before ics_parse) */
 };
 void ics_init(struct ics_store *s);
 void ics_free(struct ics_store *s);
@@ -50,3 +52,16 @@ struct ics_occ {
 int ics_day(const struct ics_store *s, const struct zc_rule *tz, long day, struct ics_occ *out, int max);
 /* mark[i] = 1 for each of the n days from day0 with an event */
 void ics_marks(const struct ics_store *s, const struct zc_rule *tz, long day0, int n, unsigned char *mark);
+
+/* D80 (docs/d80-calendar.md 3): every occurrence touching the n local days from day0, for the calendar program's views */
+struct ics_span {
+    int ev;                             /* its event: s->ev[ev] */
+    long eday;                          /* the occurrence's day in the event's own zone (an EXDATE's) */
+    zc_t a, b;                          /* timed: local seconds (the clock's zone), b its end; all day: local days, b the
+                                         * day after the last */
+    unsigned char allday;
+};
+void ics_span(const struct ics_store *s, const struct zc_rule *tz, long day0, int n,
+              void (*fn)(void *u, const struct ics_span *o), void *u);
+/* the event's first occurrence (its DTSTART) placed as ics_span places one -> into *o */
+void ics_first(const struct ics_store *s, const struct zc_rule *tz, int ev, struct ics_span *o);
