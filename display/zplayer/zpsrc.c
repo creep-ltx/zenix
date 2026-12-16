@@ -196,8 +196,9 @@ int src_pump(struct zsrc *s)
         return 0;
     if (!s->net) {
         unsigned n = room(s);
-        if (n > 32768)
-            n = 32768;                  /* (a slow disk: the window answers between reads) */
+        if (n > 4096)
+            n = 4096;                   /* (a disk's read is a kernel section nothing interrupts, sndd neither: on a
+                                         * 68020 with PIO 32 KB at once made gaps in the sound; 4 KB a time) */
         if (!n)
             return 0;
         int k = sys_read(s->fd, s->buf + s->wr, n);
