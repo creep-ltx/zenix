@@ -1,0 +1,111 @@
+# D77: Zenith Mail (`zenith-mail`), e-mail in a window
+
+Revision 1, 2026-12-16, branch `d77-mail`: the design (sections 1-7) before the code; what was built and measured
+follows in section 8. The partner's order: docs/decisions.md 2026-12-14 "Order of the remaining Zenith work", step 3
+(network programs: mail first). The brief (the main session's): a modern graphical mail program, small (tens of KB
+plus the shared TLS helper), open at once, nothing in the background; the terminal `mail`'s protocol and MIME code
+reused; a folder list, a message list and a reading pane (one pane with Back below 800 pixels); compose, reply, reply
+to all, forward with attachments; a first-run account form; the password in the keyring (service `mail`); keys
+configurable; the three themes; only what changed drawn again (D29); new mail looked for only while it is open.
+
+## 1. In plain words
+
+- **One window, three parts:** the folders on the left, the messages (unread in bold, the date, who, the subject, a
+  mark for attachments) and below them the message read. On a screen or a window narrower than 800 pixels the
+  window shows one part at a time with a Back button.
+- **Writing:** Write, Reply, Reply all and Forward open a compose window: To, Cc, Subject, the text, the attachments
+  (added through the kit's file dialog, removed with a click). Send sends it; a copy goes to the Sent folder.
+- **First start:** a form asks for your name, your address and the password; the servers are guessed from the
+  address (the big providers by name, else `imap.DOMAIN` and `smtp.DOMAIN`, ports 993 and 587) and can be changed. A
+  tick box "Remember the password" keeps it in the keyring (D75), so the next start asks nothing.
+- **The same account as the terminal's `mail`:** both read `~/.config/mail/config`. The form writes that file; `mail`
+  then works too, and it also takes the password from the keyring.
+- **Nothing in the background:** new mail is looked for every few minutes (a setting) only while the window is open;
+  no notifications, no service.
+
+## 2. What is reused (read from the code)
+
+- **net/mail's core** (D59: `proto.c` IMAP/POP3/SMTP over a connection the program gives, `mime.c` the reader,
+  `compose.c` the settings and the messages written) is already free of system calls and is linked as it is.
+- **The connection** (a socket, the TLS helper `/lib/tls/tlspipe` started over it, also after STARTTLS; a password
+  from a command) lives today inside `user/mail.c`. It moves to `user/mailconn.c` (`mailconn.h`), built twice as zkr.c
+  is (`mailconn.uo` for `mail`, `mailconn.no` with `-ffixed-a5` for the Zenith program): one copy of the code (D13).
+  Two hooks: `say` (the helper's `info` lines, "connecting to...") and `wait` (how to wait for the socket: `mail`
+  polls; the window waits on the socket and the display's port together, so it keeps drawing while a 68020 does a
+  minute of TLS). `mail` keeps its behaviour and its tests.
+- **New in the core, tested on the PC:** a message with attachments (`mail_build2`: `multipart/mixed`, the text part
+  as today, each file base64 in lines of 76, its name as RFC 2231 `filename*=UTF-8''...` when not ASCII, its type
+  from its extension); the servers guessed from an address (`mail_guess`); a settings text with some settings set and
+  the user's other lines and comments kept (`mail_cfg_set`).
+
+## 3. The program
+
+```
+zenith-mail [-v] [-at X Y] [-size W H] [-c CONFIG]      zenith-mail -K
+```
+
+- **Files:** `display/zmail/zmail.c` (the window, the folders, the list, the reading pane, the account form, the
+  session), `display/zmail/zmcomp.c` (the compose window and its text area). Linked against libzt (D72), net/mail's
+  core, `mailconn.no` and `zkr.no`. The package `zenith-mail` (depends on `zenith` and `tls`): `/bin/zenith-mail` and
+  its launcher entry `/usr/share/zenith/apps/mail.app` (the launcher lists what is installed).
+- **Kit widgets:** the folders a `zt_list`, the messages a `zt_table` (a first narrow column for the attachment mark,
+  From, Subject, Date; a click on a header sorts), the reading pane and the compose text `zt_canvas`es (the program's
+  own drawing, only the damaged part), the toolbar buttons, an inline bar (`zt_infobar`) for progress, errors and
+  questions (never a requester), the account form's fields with `zt_secret` for the password and a `zt_check`.
+- **Two small kit additions** (libzt.exports appended, `__zl_abi_3`): a table's cell font (`font(w, row, col)`, so
+  unread rows are bold), and `zt_relayout(win)` (the single pane switching parts). And an icon `mail` in the three
+  themes (tools/mkicons.py, `ZI_MAIL`), as D73 added the tools' icons.
+- **The network without freezing the window:** every protocol step runs from the window's loop; while it waits for
+  the server, the display's events are handled (drawing, resizing), clicks and keys other than Esc are held back
+  (Esc cancels: the connection is dropped and made again at the next action), and the bar says what is going on. A
+  draw that happens while the index is being read shows empty rows, never half-made ones.
+- **Reading:** choosing a message (a click, the arrow keys: fetched after the choice rests a quarter of a second)
+  fetches it whole up to 512 KB (D59's limits), marks it read, and shows its headers, its text (HTML made text by the
+  core) wrapped to the pane, and its attachments as buttons: a click saves one through the file dialog (to
+  `~/Downloads` by default).
+- **Actions:** Check, Write, Reply, Reply all, Forward, Delete (moved to the trash folder when there is one, else
+  `\Deleted` and expunged when the window closes), Unread, Back (single pane). A lost connection is made again at
+  the next action, as `mail` does.
+- **Keys** (`~/.config/zenith-mail/keys`, the one keys format, `zenith-mail -K` prints them): `check write reply
+  reply_all forward delete toggle_read back next prev page_up page_down send attach quit help`; defaults Ctrl+R, N,
+  ... as section 5 of the manual page.
+- **Settings** (`~/.config/zenith-mail/settings`, `setting value` lines): `check MINUTES` (0: never; default 5),
+  `window W H` (kept at the end), `split N` (the list's share of the right side in percent).
+
+## 4. The account and the password
+
+- The form shows when `~/.config/mail/config` has no `imap`/`pop` server or no `from`. Fields: name, address,
+  password, the tick box, and under "Servers" (filled in from the address as it is typed, until the user edits them)
+  the IMAP server, the SMTP server and the user name. Saved as `imap`, `tls on`, `user`, `smtp`, `smtp_tls
+  starttls`, `from "Name <address>"`: other lines of an existing file are kept; mode 600 in a folder of mode 700, as
+  `mail` writes it. No password is written into the file.
+- **The password:** the settings' `password` or `passcmd` when set (as `mail`), else the keyring: `zkr_get("mail",
+  USER, IMAP-HOST)`; else asked in the inline bar (a secret field and the tick box). With the tick ticked, a password
+  the server accepted is saved (`zkr_put`); one the server refused is never saved, and a saved one it refuses is
+  asked again. Sending uses the same password unless `smtp_user` differs (then service `mail`, that user, the SMTP
+  host). Kept in memory only while the program runs, wiped at the end.
+- The terminal's `mail` looks in the keyring the same way before it asks (about 1 KB: `zkr.uo` linked into it).
+
+## 5. Safety
+
+Everything from a server is untrusted: the core's limits and cleaning (D59 5) hold; the text drawn is the core's clean
+UTF-8; a folder's raw name is never shown. A saved attachment's name is the core's cleaned one, written only where
+the user chose in the dialog. Nothing of a message is run or opened by itself. The compose window refuses a To or Cc
+with a control character (no header smuggled in), and the core checks every address.
+
+## 6. Size and speed budgets
+
+The program's own code about 30-40 KB at -Os (the core 30 KB of it already exists in `mail`), libzt shared; memory as
+`mail` plus the window. The window opens before any network work starts (the first check runs from the loop).
+
+## 7. Tests
+
+- **PC** (`tools/host/mail-test.sh`, grown): `mail_build2` (a text with two attachments, one with a non-ASCII name;
+  the parts read back by the core's own MIME reader byte for byte), `mail_guess`, `mail_cfg_set` (lines replaced,
+  comments and unknown order kept, settings added).
+- **FS-UAE** (`tools/zmail-test.sh`, new; the fake IMAP/SMTP servers of `tools/mail-test.sh` in a namespace): a user
+  logs in (the keyring opens), Zenith's session starts on a pretend card; zenith-mail shows the account form, the
+  servers typed, the password with "Remember" ticked; the list (unread bold), a message read with its attachment
+  saved, a reply and a new message with an attachment sent (the fake SMTP server's copy checked); zenith-mail started
+  again asks no password (the keyring answered it); the terminal `mail` too; screenshots of the main window and the
+  compose window.
