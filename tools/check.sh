@@ -109,6 +109,7 @@ STOCK[mail-test]="the fake IMAP and SMTP servers on the PC: mail's connect, TLS 
 STOCK[zmail-test]="the fake IMAP and SMTP servers on the PC: zenith-mail's connect, TLS and answer time limits and ztgallery's waits run in emulated seconds"
 STOCK[transfer-test]="sshd and the fake FTP server on the PC: ssh's, fxconn's and ztgallery's waits (a key exchange, the TLS helper) run in emulated seconds"
 STOCK[calendar-test]="the fake CalDAV server on the PC: calsync's connect, TLS and answer time limits and ztgallery's waits run in emulated seconds"
+STOCK[player-test]="an HTTP server on the PC through slirp: the stream's rate and the session script's waits (a seek during the stream) run in emulated seconds; sndd's halves against the network's work in the kernel"
 STOCK[nfs-emu-test]="the NFS server on the PC: RPC time-outs and retries in emulated seconds (soft, hard, the server killed)"
 STOCK[remote-test]="Wasabi clients on the PC talk to wasabid (PUT/GET, restarts after seconds of the PC's clock)"
 STOCK[matrix:a1200-020]="the stock A1200, chip RAM only: how many logins fit, the display depth by memory"
