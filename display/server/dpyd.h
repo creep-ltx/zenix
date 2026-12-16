@@ -71,6 +71,7 @@ void deep_pens(const u16 *pal, const u16 ptrcol[3]);   /* the pens' and the poin
 void bm_rfill(struct bm *b, const struct rect *r, u32 argb);   /* O_RFILL: A 255 a fill, 0 nothing, else blended */
 /* an image (IMG_ARGB: blended; planar: its pens, the mask kept) at a global opacity */
 void bm_rimage(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *d, const struct rect *dr, int alpha);
+void bm_chunky8(struct bm *d, const struct rect *dr, const u8 *src, u32 bpr, int ox, int oy, int scale, const u32 *pal);
 /* a run's 1-bit mask (bm_mask's layout) in RGB; bg DP_NOBG: only the set bits */
 void bm_rmask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, int x0, int x1, u32 fg, u32 bg);
 /* smooth text's coverage (deep.h dp_cov's layout) at (x, y), the part inside c */
@@ -192,6 +193,8 @@ void win_focus(int slot);
 void win_title(int slot);
 void win_style(const struct dpystyle *s);
 void win_canvas(int s, struct bm *img, int sx, int dx, int dy, int w, int h);  /* D57: an image band at dx, dy */
+/* D78: a client's 8-bit picture (w x h, rows bpr apart) at dx, dy of the inside, each pixel scale x scale */
+void win_pixels(int s, const u8 *src, u32 bpr, int w, int h, int dx, int dy, int scale, const u32 *pal);
 void win_draw(int slot, const u16 *o, u32 nwords, u32 *bad);    /* a DRAW batch */
 int win_at(int x, int y, int *part);   /* the window under a point (front first) and the part (0 inside, FP_*) */
 void win_redraw_all(void);

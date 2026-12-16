@@ -398,6 +398,25 @@ struct dpyrwin {
     char title[40];          /* (DPY_TITLE) */
 };
 #define DPYRWIN_SIZE    84   /* (fixed: RM_WINS writes entries of exactly this size; a later field needs a new op) */
+/* DESIGN D78 (docs/d78-media.md 5): a picture of 8-bit pixels and a palette in the client's memory, drawn into a window
+ * by displayd-zenith (a video's frames: one pass from the client's bytes into the deep screen). The window's clip is
+ * not used (as DPY_CANVAS); the base displayd answers -ENOSYS (an unknown request): ask DPY_CAPS for DPYCAP_PIXELS */
+#define DPY_PIXELS      52  /* a[0] the window, a[1] struct dpypixels * -> 0, -ENOENT, -EINVAL, -EFAULT, -E2BIG */
+struct dpypixels {
+    unsigned short size;     /* DPYPIXELS_FIRST or more */
+    unsigned char format;    /* PIXF_PAL8 */
+    unsigned char scale;     /* 1-4: each pixel drawn scale x scale */
+    unsigned data;           /* the rectangle's first pixel (the client's memory) */
+    unsigned pal;            /* PIXF_PAL8: 256 longs 0x00RRGGBB (the client's memory; the top byte ignored) */
+    unsigned short bpr;      /* bytes from a row to the next (at least w) */
+    unsigned short w, h;     /* the rectangle in source pixels: w * h at most DPYPIX_MAX */
+    short dx, dy;            /* its top left in the window's inside; drawn w * scale x h * scale */
+    unsigned short pad[3];
+};
+#define DPYPIXELS_FIRST 28
+#define PIXF_PAL8       1
+#define DPYPIX_MAX      1048576
+#define DPYCAP_PIXELS   16  /* (struct dpycaps' flags) the server takes DPY_PIXELS */
 #define DPY_UIMAX       8192 /* WS_UI's text */
 
 /* DPY_WIN_SET's what */

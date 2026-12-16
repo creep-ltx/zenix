@@ -3028,6 +3028,34 @@ static int req(struct umsg *m)
         drag_show();
         return 0;
     }
+#ifdef ZENITH
+    case DPY_PIXELS: {                  /* D78 (docs/d78-media.md 5): a client's 8-bit picture, read where it is */
+        _Static_assert(sizeof(struct dpypixels) == DPYPIXELS_FIRST, "struct dpypixels is frozen at 28 bytes");
+        static u32 pp[256];             /* (the palette copied: the top bytes cleared, read once) */
+        struct dpypixels q;
+        if (!(w = win_get((int)a[0])) || w->cl != cl)
+            return -ENOENT;
+        if (peer(m, PEER_RD, a[1], DPYPIXELS_FIRST) < 0)
+            return -EFAULT;
+        memcpy(&q, (const void *)a[1], DPYPIXELS_FIRST);
+        if (q.size < DPYPIXELS_FIRST || q.format != PIXF_PAL8 || q.scale < 1 || q.scale > 4 || !q.w || !q.h ||
+            q.bpr < q.w || q.dx < -2048 || q.dx > 4095 || q.dy < -2048 || q.dy > 4095)
+            return -EINVAL;
+        if ((u32)q.w * q.h > DPYPIX_MAX)
+            return -E2BIG;
+        if (peer(m, PEER_RD, q.data, (u32)(q.h - 1) * q.bpr + q.w) < 0 || peer(m, PEER_RD, q.pal, 1024) < 0)
+            return -EFAULT;
+        if (!DEEP_BM(&scr))
+            return -EINVAL;
+        const u8 *pb = (const u8 *)q.pal;
+        for (int i = 0; i < 256; i++, pb += 4)
+            pp[i] = (u32)pb[1] << 16 | (u32)pb[2] << 8 | pb[3];
+        drag_hide();
+        win_pixels((int)(w - wins), (const u8 *)q.data, q.bpr, q.w, q.h, q.dx, q.dy, q.scale, pp);
+        drag_show();
+        return 0;
+    }
+#endif
     case DPY_FONT: {                    /* a[0] 0: the desktop's font; any name: the 8 x 8 (the terminals') */
         struct dpyfont fi;
 #ifdef ZENITH
@@ -3160,7 +3188,7 @@ static int req(struct umsg *m)
         memset(&c, 0, sizeof c);
         c.size = (u16)n;
         int deep = rtg && DEEP_BM(&scr);
-        c.flags = (u16)(deep ? DPYCAP_RGB | DPYCAP_ALPHA | DPYCAP_AAFONT | DPYCAP_SHARED : 0);
+        c.flags = (u16)(deep ? DPYCAP_RGB | DPYCAP_ALPHA | DPYCAP_AAFONT | DPYCAP_SHARED | DPYCAP_PIXELS : 0);
         c.bits = (u8)(!rtg ? 0 : card.format == RGBFB_R5G5B5 || card.format == RGBFB_R5G5B5PC ||
                       card.format == RGBFB_B5G5R5PC ? 15 : card.bpp * 8);
         c.scale = (u8)scale_now();

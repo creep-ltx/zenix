@@ -673,6 +673,56 @@ static void cpy32(u32 *d, const u32 *s, int n)
 }
 #endif
 
+/* D78: a video's frame. Scale 1 and 2 have their own loops (a pixel a look-up, written once or twice); a doubled row
+ * is a copy of the row above when both are drawn */
+void dp_chunky8(const u8 *src, unsigned bpr, int ox, int oy, int scale, const dpx *pal, const struct dpmap *d,
+                const struct fbr *r)
+{
+    int w = r->x1 - r->x0;
+    if (w <= 0 || r->y1 <= r->y0 || scale < 1)
+        return;
+    for (int y = r->y0; y < r->y1; y++) {
+        dpx *p = at(d, r->x0, y);
+        int sy = (y - oy) / scale, sx0 = r->x0 - ox;
+        if (y > r->y0 && (y - 1 - oy) / scale == sy) {     /* the same source row as the line above */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+            cpy32(p, at(d, r->x0, y - 1), w);
+#else
+            memcpy(p, at(d, r->x0, y - 1), (u32)w * 4);
+#endif
+            continue;
+        }
+        const u8 *s = src + (u32)sy * bpr;
+        if (scale == 1) {
+            s += sx0;
+            int n = w;
+            for (; n >= 4; n -= 4, s += 4, p += 4) {
+                p[0] = pal[s[0]];
+                p[1] = pal[s[1]];
+                p[2] = pal[s[2]];
+                p[3] = pal[s[3]];
+            }
+            while (n--)
+                *p++ = pal[*s++];
+        } else if (scale == 2) {
+            int n = w;
+            s += sx0 >> 1;
+            if (sx0 & 1) {
+                *p++ = pal[*s++];
+                n--;
+            }
+            for (; n >= 2; n -= 2, p += 2) {
+                dpx v = pal[*s++];
+                p[0] = p[1] = v;
+            }
+            if (n)
+                *p = pal[*s];
+        } else
+            for (int x = 0; x < w; x++)
+                p[x] = pal[s[(sx0 + x) / scale]];
+    }
+}
+
 /* D70 stage 7: the dither for the push, by tables (index8's results, exactly: tools/deep-host-test.c compares them).
  * For a gun value v the threshold t (0..15) takes the upper level when t < m[v] (the rule is monotonic in t), so a
  * level is lo[v] + (t < m[v]): 256 values' lo and m for the cube's guns and for the grey ramp (1.3 KB, made once). */

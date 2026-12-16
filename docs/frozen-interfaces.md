@@ -1049,3 +1049,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   lock `.lock` (a pid): every one a dot name or in D73's layout, so D73's readers are unchanged; calsync's command line
   and `-Z`'s lines (8). Not frozen yet (package-internal, the package `zenith-calendar`): zenith-calendar's keys
   actions and `~/.config/zenith-calendar/settings`.
+- **D78 (docs/d78-media.md, branch d78-video, 2026-12-16): Zenith Player and ZMV.** Frozen now: the file format ZMV
+  version 1 (docs/d78-media.md 4: the 64-byte header, the keyframe index, the packets `PAL `, `AUD `, `VID `, `END `
+  with their layouts and order, the sound codecs PCM8 and IMA ADPCM with the state per packet, the block codes and how
+  they draw, a reader skips unknown packets): files made today play for ever; a change takes a new magic or version
+  and readers keep version 1. The display request `DPY_PIXELS` 52 and `struct dpypixels` (28 bytes first, grows at
+  the end), `PIXF_PAL8`, `DPYPIX_MAX`, `DPYCAP_PIXELS` (displayd-zenith; the base displayd answers it as unknown).
+  libzt (D72 2.5): the export `dpy_pixels` with `__zl_abi_5`. Not frozen yet (package-internal, the package
+  `zenith-player`): zenith-player's keys actions and options, `tools/zmconv`'s options and presets (the files it makes
+  are ZMV version 1).

@@ -5,7 +5,7 @@
  * premultiplied images with a global opacity, nine-part pictures (also shrunk), planar images through the pens, each
  * against a plain model pixel for pixel; the 8-bit palette and dither (pens exact, cube colours exact, the dither's
  * mean); the push into every card format with the pointer, clipped, at every scale of D66, with nothing written
- * outside what it must. Run by tools/deep-host-test.sh. */
+ * outside what it must; D78's 8-bit pictures through a palette at every scale. Run by tools/deep-host-test.sh. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -608,6 +608,35 @@ static void push(void)
     }
 }
 
+/* D78 (docs/d78-media.md 5): an 8-bit picture through a palette at scales 1-4, clipped anywhere inside it, against
+ * the plain rule; nothing written outside the part asked for */
+static void chunky8(void)
+{
+    static u8 src[40 * 30];
+    dpx pal[256];
+    for (int i = 0; i < 256; i++)
+        pal[i] = rcol() & 0xFFFFFFu;
+    for (int i = 0; i < 2000; i++) {
+        int sw = 1 + rnd(38), sh = 1 + rnd(14), sc = 1 + rnd(4), bpr = sw + rnd(3);
+        if (sw * sc > W) sw = W / sc;
+        if (sh * sc > H) sh = H / sc;
+        for (int k = 0; k < (int)sizeof src; k++)
+            src[k] = (u8)rnd(256);
+        int ox = rnd(W - sw * sc + 1), oy = rnd(H - sh * sc + 1);
+        struct fbr r;
+        r.x0 = (short)(ox + rnd(sw * sc)); r.y0 = (short)(oy + rnd(sh * sc));
+        r.x1 = (short)(r.x0 + 1 + rnd(ox + sw * sc - r.x0)); r.y1 = (short)(r.y0 + 1 + rnd(oy + sh * sc - r.y0));
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                a[y][x] = m[y][x] = rcol();
+        dp_chunky8(src, (unsigned)bpr, ox, oy, sc, pal, &A, &r);
+        for (int y = r.y0; y < r.y1; y++)
+            for (int x = r.x0; x < r.x1; x++)
+                m[y][x] = pal[src[(y - oy) / sc * bpr + (x - ox) / sc]];
+        check(same(), "an 8-bit picture through its palette", i);
+    }
+}
+
 int main(void)
 {
     srand(70);
@@ -617,6 +646,7 @@ int main(void)
     push8();
     push8t();
     push();
+    chunky8();
     printf("%s deep-host-test: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails != 0;
 }

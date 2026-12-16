@@ -74,6 +74,11 @@ void dp_nine2(const struct dpmap *s, int iw, int ih, int l, int t, int rr, int b
 void dp_planar(const unsigned char *img, unsigned stride, unsigned bpr, int depth, const unsigned char *mask, int sx,
                int sy, const struct dpmap *d, const struct fbr *r, const dpx *pens);
 
+/* D78 (docs/d78-media.md 5): an 8-bit picture through a palette, each pixel scale x scale (1-4): the part r of d, the
+ * picture's pixel (0, 0) at (ox, oy) of d (r lies inside the scaled picture), its rows bpr bytes apart */
+void dp_chunky8(const unsigned char *src, unsigned bpr, int ox, int oy, int scale, const dpx *pal,
+                const struct dpmap *d, const struct fbr *r);
+
 /* ---- the card ---- */
 #define DP_PTRMAX 48                    /* the pointer's picture: at most 48 x 48, premultiplied ARGB (32 x 32 a theme's,
                                          * 48 x 48 with a drag's picture under it, D70 stage 9) */

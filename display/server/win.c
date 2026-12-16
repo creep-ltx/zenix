@@ -1275,6 +1275,31 @@ void win_canvas(int s, struct bm *img, int sx, int dx, int dy, int w, int h)
     wn->clip = keep;
 }
 
+#ifdef ZENITH
+/* D78 (docs/d78-media.md 5): DPY_PIXELS' picture, drawn as win_canvas draws (the visible parts and the kept copy, the
+ * program's clip not used) */
+struct pixarg { const u8 *src; u32 bpr; int dx, dy, scale; const u32 *pal; };
+static void d_pixels(struct bm *b, const struct rect *c, int unused, int inback, const void *p)
+{
+    (void)unused;
+    const struct pixarg *a = p;
+    int ox = inback ? 0 : dr_in.x0, oy = inback ? 0 : dr_in.y0;
+    bm_chunky8(b, c, a->src, a->bpr, a->dx + ox, a->dy + oy, a->scale, a->pal);
+}
+void win_pixels(int s, const u8 *src, u32 bpr, int w, int h, int dx, int dy, int scale, const u32 *pal)
+{
+    struct win *wn = &wins[s];
+    dr_slot = s;
+    win_inside(wn, &dr_in);
+    struct rect keep = wn->clip;
+    wn->clip.x1 = 0;
+    struct pixarg pa = { src, bpr, dx, dy, scale, pal };
+    struct rect r = { (s16)dx, (s16)dy, (s16)(dx + w * scale), (s16)(dy + h * scale) };
+    each(&r, d_pixels, 0, &pa);
+    wn->clip = keep;
+}
+#endif
+
 void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
 {
     struct win *w = &wins[s];

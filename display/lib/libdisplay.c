@@ -388,6 +388,23 @@ int dpy_clip_get(char *type16, void *buf, unsigned room, unsigned *len)
     return r;
 }
 int dpy_style2(const struct dpystyle2 *s) { return dpy_call(DPY_WM_STYLE2, (u32)s, 0, 0, 0); }
+int dpy_pixels(int win, const unsigned char *px, int bpr, int w, int h, const unsigned *pal, int x, int y, int scale)
+{
+    struct dpypixels q;
+    memset(&q, 0, sizeof q);
+    q.size = sizeof q;
+    q.format = PIXF_PAL8;
+    q.scale = (unsigned char)scale;
+    q.data = (u32)px;
+    q.pal = (u32)pal;
+    q.bpr = (unsigned short)bpr;
+    q.w = (unsigned short)w;
+    q.h = (unsigned short)h;
+    q.dx = (short)x;
+    q.dy = (short)y;
+    dpy_flush();                        /* (the orders before it drawn first: a frame's bars, the window's parts) */
+    return dpy_call(DPY_PIXELS, (u32)win, (u32)&q, 0, 0);
+}
 int dpy_pointer2(int id, int hx, int hy) { return dpy_call(DPY_POINTER2, (u32)id, (u32)(hx << 8 | hy), 0, 0); }
 int dpy_palette(unsigned short *pal, int n) { return dpy_call(DPY_PALETTE, (u32)pal, (u32)n, 0, 0); }
 

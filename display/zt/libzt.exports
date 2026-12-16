@@ -242,3 +242,6 @@ zconnect_end
 zu8next
 # D77 (docs/d77-zenith-irc.md): zt_iconname grew (the icon chat)
 __zl_abi_4
+# D78 (docs/d78-media.md 5): a client's 8-bit picture drawn by displayd-zenith (zenith-player's frames)
+dpy_pixels
+__zl_abi_5

@@ -964,6 +964,18 @@ void bm_rimage(const struct bm *img, const u8 *mask, int sx, int sy, struct bm *
                          pen_rgb[v] | (u32)alpha << 24);
             }
 }
+/* D78 (docs/d78-media.md 5): a client's 8-bit picture through its palette, the pixel (0, 0) at (ox, oy) of d, each
+ * scale x scale, into the part dr of d (dr inside the scaled picture) */
+void bm_chunky8(struct bm *d, const struct rect *dr, const u8 *src, u32 bpr, int ox, int oy, int scale, const u32 *pal)
+{
+    struct rect r = *dr;
+    if (!d->p || !DEEP_BM(d) || !clip_bm(d, &r))
+        return;
+    if (d == &scr)
+        dirty_add(&r);
+    npix += (u32)(r.x1 - r.x0) * (u32)(r.y1 - r.y0);
+    dp_chunky8(src, bpr, ox, oy, scale, pal, DPM(d), FBR(r));
+}
 void bm_rmask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, int x0, int x1, u32 fg, u32 bg)
 {
     struct rect c = { (s16)x0, (s16)y0, (s16)x1, (s16)(y0 + rows) };

@@ -66,6 +66,9 @@ int dpy_image_name(int id, const char *name);   /* the manager's: DPY_IMAGE_NAME
 int dpy_image_find(const char *name);   /* DPY_IMAGE_FIND -> the id, -errno */
 int dpy_style2(const struct dpystyle2 *s);      /* the manager's: DPY_WM_STYLE2 (0: DPY_WM_STYLE's frames) */
 int dpy_pointer2(int id, int hx, int hy);       /* the manager's: DPY_POINTER2 (id 0: the classic pointer) */
+/* D78 (DPY_PIXELS, DPYCAP_PIXELS; elsewhere an error): w x h bytes of px (rows bpr apart) through pal (256 longs
+ * 0x00RRGGBB) at x, y of win, each pixel scale x scale (1-4); the queued orders are sent first -> 0, -errno */
+int dpy_pixels(int win, const unsigned char *px, int bpr, int w, int h, const unsigned *pal, int x, int y, int scale);
 /* D70 stage 11 (DPY_CLIP; elsewhere an error): the session's clipboard. set: n bytes of type ("text": CLIP_TEXT) ->
  * its serial, -errno; get: at most room bytes into buf, the whole length in *len -> the bytes written, -errno */
 int dpy_clip_set(const char *type, const void *data, unsigned n);
