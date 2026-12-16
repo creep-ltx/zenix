@@ -904,18 +904,20 @@ int main(int argc, char **argv)
     cb->flags |= ZWF_FILL;
     static const char *const protos[3] = { "SFTP", "FTP", "FTPS" };
     seg = zt_add(cb, zt_segment(protos, 3, 0, 0));
+    zt_add(cb, zt_label("Server"));
     fserver = zt_add(cb, zt_field(sserver, sizeof sserver, pw_ret));
     fserver->flags |= ZWF_GROW;
-    fserver->sw = (short)zt_px(24);    /* (the bar fits an 800-pixel window) */
     zt_add(cb, zt_label("User"));
     fuser = zt_add(cb, zt_field(suser, sizeof suser, pw_ret));
-    fuser->sw = (short)zt_px(16);
-    zt_add(cb, zt_label("Password"));
-    fpw = zt_add(cb, zt_field(spw, sizeof spw, pw_ret));
-    fpw->sw = (short)zt_px(16);
+    /* (two rows: a kit field is at least 40 units wide, and the bar fits an 800-pixel window so) */
+    struct zt_w *cb2 = zt_add(root, zt_hbox());
+    cb2->flags |= ZWF_FILL;
+    zt_add(cb2, zt_label("Password"));
+    fpw = zt_add(cb2, zt_field(spw, sizeof spw, pw_ret));
     zt_secret(fpw, 1);
-    frem = zt_add(cb, zt_check("Remember", 1, 0));
-    bconnect = zt_add(cb, zt_button("Connect", b_connect));
+    frem = zt_add(cb2, zt_check("Remember the password", 1, 0));
+    zt_add(cb2, zt_space());
+    bconnect = zt_add(cb2, zt_button("Connect", b_connect));
     bconnect->flags |= ZWF_DEFAULT;
     bar = zt_add(root, zt_infobar());
     bar->flags |= ZWF_FILL;

@@ -18,8 +18,8 @@ CTRL, SHIFT = 0x63, 0x60
 LOGIN_PW, FTP_PW = "test-pass-1", "made-up-pw-7"
 W, H = 1024, 640
 # the tables' rows, inside the window (zenith-transfer -v says where its tables are: "tables at X Y W H and ...")
-LROW0 = (150, 149)
-RROW0 = (600, 149)
+LROW0 = (150, 181)
+RROW0 = (600, 181)
 ROWH = 24
 AT = (20, 40)                           # the window's frame asked for (-at), given to ztgallery (frameat)
 fails = 0
