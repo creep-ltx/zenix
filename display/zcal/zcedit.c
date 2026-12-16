@@ -252,6 +252,8 @@ void zk_edit_delete(void)
     zt_info(ebar, ZTI_WARN, repeat ? "Delete every one of this repeating event (Del again), or only this day?" :
             "Delete this event? (Del again: yes)", repeat ? three : two, repeat ? 3 : 2, e_delete_answer);
     asking = 1;
+    ew->focus = b_del;                  /* (so that Del again reaches the window's keys, not the title's field) */
+    zt_draw(b_del);
     zk_vsay("event window: delete asked");
 }
 static void e_del(struct zt_w *w) { (void)w; zk_edit_delete(); }
