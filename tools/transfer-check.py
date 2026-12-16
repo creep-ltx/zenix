@@ -74,7 +74,7 @@ def batches(d):
     open("f2.txt", "w").write("cd fdir\nls -l\nget f.bin tls.bin\nput up.bin tlsup.bin\n")
     open("f3.txt", "w").write("cd fdir\nls\n")
     # (ztgallery's run takes at most 9 words: the second start at 800 pixels wide through a script)
-    open("zt800.sh", "w").write("exec /bin/zenith-transfer -v -at %d %d -size 800 520\n" % AT)
+    open("zt800.sh", "w").write("/bin/zenith-transfer -v -at %d %d -size 800 520\n" % AT)
 
 
 def script(sp, fp, pcuser):
