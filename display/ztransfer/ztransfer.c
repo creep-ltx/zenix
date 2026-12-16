@@ -27,7 +27,9 @@ static const char defkeys[] =
 static struct kbind binds[40];
 static struct keyset keys = { actname, A_N, binds, 0, 40, "" };
 
-static int verbose, busy, cancel_req, quit_req, asking;
+static int verbose, busy, cancel_req, quit_req, asking, qbtns;    /* qbtns: a question in the bar with this many
+                                         * buttons (Return presses the last: the default answer) */
+static int answer;                      /* -1 waiting, then the button (or 1 Return) */
 static struct fxc C;
 static struct fxlist LL, RL;            /* the local and the remote folder's entries (swapped in whole: draws never
                                          * see one half made) */
@@ -67,7 +69,9 @@ static int hold(struct dpyev *e)        /* (zt_event_hook) */
 {
     if (!busy) return 0;
     if (e->type == EV_KEY) {
-        if (!(e->code & 0x80) && keys_code(e) == 27) { cancel_req = 1; return 1; }
+        int k = e->code & 0x80 ? 0 : keys_code(e);
+        if (k == 27) { cancel_req = 1; return 1; }
+        if (k == 13 && asking && qbtns) { answer = qbtns - 1; return 1; }
         return !asking;                 /* (a question: its field and buttons take keys) */
     }
     if (e->type == EV_CLOSE) { cancel_req = quit_req = 1; return 1; }
@@ -89,7 +93,6 @@ static int gwait(int fd, int out, int ms)
 }
 
 /* ---- questions in the bar (asked from inside a network step: a loop of their own until answered) ---- */
-static int answer;                      /* -1 waiting, then the button (or 1 Return) */
 static void q_btn(struct zt_w *w) { answer = w->value < 0 ? 0 : w->value; }
 static void q_ret(struct zt_w *w) { (void)w; answer = 1; }
 static int wait_answer(void)
@@ -97,7 +100,7 @@ static int wait_answer(void)
     answer = -1;
     asking = 1;
     while (answer < 0 && !cancel_req && zt_step(25) > 0) {}
-    asking = 0;
+    asking = qbtns = 0;
     return cancel_req ? -1 : answer;
 }
 static void name_row(int on, const char *label, const char *init)
@@ -124,6 +127,7 @@ static int ask(int kind, const char *text, const char *note, char *buf, int cap)
                  !strncmp(text, "other", 5) ? " (it is known with a key of another type)" : "", fp ? fp + 1 : text);
         vsay("hostkey asked: %s", text);
         zt_info(bar, ZTI_WARN, m, yn, 2, q_btn);
+        qbtns = 2;
         int a = wait_answer();
         zt_info(bar, ZTI_INFO, 0, 0, 0, 0);
         snprintf(buf, (u32)cap, "%s", a == 1 ? "yes" : "no");
@@ -142,6 +146,7 @@ static int ask(int kind, const char *text, const char *note, char *buf, int cap)
              kind == FXQ_PASSPHRASE ? "The key's passphrase:" : kind == FXQ_TEXT ? text : "Password:");
     vsay("asked: %s", l);
     zt_secret(namefield, kind != FXQ_TEXT);
+    struct zt_w *was = win->focus;
     name_row(1, l, "");
     namefield->fn = q_ret;
     zt_info(bar, ZTI_INFO, kind == FXQ_TEXT ? text : "Type it and press Return (Esc cancels)", 0, 0, 0);
@@ -152,6 +157,7 @@ static int ask(int kind, const char *text, const char *note, char *buf, int cap)
     namefield->len = namefield->cur = 0;
     zt_secret(namefield, 0);
     name_row(0, "", "");
+    win->focus = was && was != namefield ? was : rtbl;
     if (kind == FXQ_PASSWORD) C.remember = frem->value;
     return a < 0 || !buf[0] ? -1 : 0;
 }
@@ -394,6 +400,8 @@ static void op_connect(void)
     if (r < 0) {
         vsay("connect failed: %s", cancel_req ? "cancelled" : C.err);
         say_err("%s", cancel_req ? "Cancelled" : C.err);
+        win->focus = fpw;               /* (Return there tries again) */
+        zt_draw(fpw);
         busy_end();
         return;
     }
@@ -437,6 +445,7 @@ static int replace_ok(const char *name, int *all)
     char m[200];
     snprintf(m, sizeof m, "%s is there already. Replace it?", name);
     zt_info(bar, ZTI_WARN, m, b, 3, q_btn);
+    qbtns = 2;                          /* (Return: Replace) */
     int a = wait_answer();
     zt_info(bar, ZTI_INFO, 0, 0, 0, 0);
     if (a == 2) *all = 1;
@@ -503,6 +512,11 @@ static int put_one(const char *name, const char *ldir, int depth, int *all)
     if (depth == 0) {
         for (int i = 0; i < RL.n; i++)
             if (!strcmp(fx_name(&RL, i), name) && replace_ok(name, all) < 0) return -1;
+    } else {                            /* (inside a folder: asked the server) */
+        u32 sz;
+        int dir = 0;
+        if (fxc_size(&C, name, &sz, &dir) == 0 && !dir && replace_ok(name, all) < 0) return -1;
+        C.err[0] = 0;
     }
     copy_begin(name, st.size);
     say("Uploading %s (Esc cancels)", name);
@@ -596,11 +610,13 @@ static int ask_name(const char *label, const char *init)
 {
     busy = 1;
     cancel_req = 0;
+    struct zt_w *was = win->focus;
     name_row(1, label, init);
     namefield->fn = q_ret;
     int a = wait_answer();
     namefield->fn = 0;
     name_row(0, "", "");
+    win->focus = was && was != namefield ? was : lastpane;
     busy = 0;
     if (a < 0 || !sname[0]) return -1;
     if (fx_badname(sname)) { say_err("%s: a name without / (and not . or ..)", sname); return -1; }
@@ -662,6 +678,7 @@ static void op_delete(void)
     busy = 1;
     cancel_req = 0;
     zt_info(bar, ZTI_WARN, m, b, 2, q_btn);
+    qbtns = 2;
     int a = wait_answer();
     busy = 0;
     zt_info(bar, ZTI_INFO, 0, 0, 0, 0);
@@ -718,6 +735,7 @@ static void key(struct zt_win *z, int code)
 {
     (void)z;
     const struct kbind *b = keys_find(&keys, code, 0);
+    vsay("key %d: %s%s", code, b && b->act ? actname[b->act] : "none", busy ? " (busy)" : "");
     if (b && b->act) act(b->act);
 }
 static void menu(struct zt_win *z, int m, int item)
@@ -933,6 +951,7 @@ int main(int argc, char **argv)
     zt_step(0);
     if (keys.bad[0]) say_err("keys: %s", keys.bad);
     if (addr) {
+        win->focus = ltbl;
         if (fill_bar(addr) < 0) say_err("Not an address: %s", addr);
         else op_connect();
     } else if (last[0] && fill_bar(last) == 0) {
@@ -940,7 +959,8 @@ int main(int argc, char **argv)
         say("Your last server is filled in: Connect (Ctrl+K) to go on");
     } else
         win->focus = fserver;
-    vsay("window shown (%d x %d)", win->w, win->h);
+    vsay("window shown (%d x %d); tables at %d %d %d %d and %d %d %d %d", win->w, win->h, ltbl->x, ltbl->y, ltbl->w,
+         ltbl->h, rtbl->x, rtbl->y, rtbl->w, rtbl->h);
     while (zt_step(25) > 0) {}
     settings_write();
     fxc_close(&C, 0);

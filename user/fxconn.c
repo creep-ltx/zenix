@@ -108,7 +108,7 @@ static int password(struct fxc *c, int n, const char *prompt)
 {
     if (n == 0) {
         int r = zkr_get(fxc_svc(c), kuser(c), c->host, c->pw, sizeof c->pw);
-        if (r > 0) { c->pw_src = 1; return 0; }
+        if (r > 0) { c->pw_src = 1; sayf(c, "the password from the keyring"); return 0; }
     }
     const char *note = n == 0 ? 0 : c->pw_src == 1 ? "The saved password was refused." : "The password was refused.";
     wipe(c->pw, sizeof c->pw);
@@ -410,10 +410,13 @@ int fxc_size(struct fxc *c, const char *name, u32 *size, int *isdir)
     }
     int r = ftp_size(&c->f, name, size);
     if (r == FX_ENOENT || r == FX_ESRV) {      /* a folder has no SIZE: CWD tells */
+        char keep[FX_ERRMAX];
+        memcpy(keep, c->f.err, sizeof keep);
         if (ftp_cwd(&c->f, name) == 0) { *isdir = 1; ftp_cwd(&c->f, c->cwd); return 0; }
+        memcpy(c->f.err, keep, sizeof keep);
         r = r == FX_ENOENT ? r : 0;     /* (a server without SIZE: the size unknown) */
     }
-    return done(c, r, name);
+    return done(c, r, 0);
 }
 
 /* ---- the local file ---- */

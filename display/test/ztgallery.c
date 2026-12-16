@@ -646,6 +646,7 @@ static void mem(void)
 }
 static char *script;
 static u32 scriptlen;
+static int frame_x, frame_y;            /* (D79) where a program's window was asked to be (its -at X Y) */
 static void command(char *line)
 {
     char *w[10], *p = line;
@@ -862,6 +863,25 @@ static void command(char *line)
         int pid = sys_spawn(w[1], av, 0);
         say("ztgallery: run %s: %d\n", w[1], pid);
         settle();
+    } else if (!strcmp(w[0], "frameat") && n >= 3) { frame_x = atoi(w[1]); frame_y = atoi(w[2]); }
+    else if ((!strcmp(w[0], "clickin") && n >= 3) || (!strcmp(w[0], "dragin") && n >= 5)) {
+        /* D79: click or drag at places inside the focused window (its inside's corner added): a program's widgets */
+        int ox = frame_x + zt_th.frame[0], oy = frame_y + zt_th.frame[1];    /* (another client's window: only the
+                                         * window manager may ask where it is, so the frame's place is given: "frameat") */
+        for (int i = 0; i < nmw; i++) {
+            struct dpyinfo in;
+            if (dpy_info(mw[i].id, &in) == 0 && (in.state & WST_FOCUS) && (in.state & WST_SHOWN)) { ox = in.ix; oy = in.iy; }
+        }
+        char b[4][12], *nw[6];
+        nw[0] = w[0][0] == 'c' ? "click" : "drag";
+        for (int k = 1; k < n && k < 5; k++) {
+            snprintf(b[k - 1], sizeof b[k - 1], "%d", atoi(w[k]) + (k == 3 && nw[0][0] == 'c' ? 0 : (k & 1) ? ox : oy));
+            nw[k] = b[k - 1];
+        }
+        say("ztgallery: %s inside %d %d\n", nw[0], ox, oy);
+        char line2[80];
+        snprintf(line2, sizeof line2, "%s %s %s %s %s", nw[0], nw[1], nw[2], n > 3 ? nw[3] : "", n > 4 ? nw[4] : "");
+        command(line2);
     } else if (!strcmp(w[0], "click") && n >= 3) {  /* a left click at x, y (n: twice, a double click) */
         moveto(atoi(w[1]), atoi(w[2]));
         settle();

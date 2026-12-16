@@ -1029,3 +1029,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `zt_relayout` (with `__zl_abi_3`), the icon name `mail`, and the libz functions newly exported for mail's core and
   connection (`zslurpfd`, `isalpha`, `isdigit`, `recv`, `send`, `zconnect`, `zconnect_begin`, `zconnect_end`). Not
   frozen yet (package-internal, the package `zenith-mail`): zenith-mail's keys actions and `~/.config/zenith-mail/settings`.
+- **D79 (docs/d79-transfer.md, branch d79-ftp, 2026-12-16): file transfer.** Frozen now: ssh's options `-s` (the
+  command is a subsystem) and `-Z` with its line protocol before the session (`info TEXT`, `hostkey new|other
+  FINGERPRINT` answered `yes`, `password PROMPT`, `passphrase FILE`, `kbd 0|1 PROMPT`, an empty answer gives the method
+  up; then `ok` and the stream, or `error TEXT` and status 255), which sftp and zenith-transfer speak; `struct ssh`'s
+  new caller field `subsystem` (at the end of the caller's part; the struct is linked into each program, not shared);
+  the keyring's entries `sftp` / the user / the host and `ftp` / the user / the host, read by sftp, ftp and
+  zenith-transfer and written by zenith-transfer; sftp's and ftp's options and batch rules (OpenSSH's). No libzt
+  export was added. Not frozen yet (package-internal, the package `zenith-transfer`): zenith-transfer's keys actions and
+  `~/.config/zenith-transfer/settings`.

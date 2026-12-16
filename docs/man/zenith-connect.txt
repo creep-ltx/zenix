@@ -63,9 +63,10 @@ FILES
 NOTES
     NFS is not encrypted: use it at home, not over the Internet. A place's
     name is at most 23 letters, digits, '.', '_' or '-', and its folder's
-    path at most 47 bytes (the kernel's mount table). SFTP places need an
-    SFTP client, which Zenix does not have yet (docs/d71-zenith-tools.md
-    12.4 has its design). At most 16 places.
+    path at most 47 bytes (the kernel's mount table). An SFTP address
+    (sftp://USER@HOST, or USER@HOST) given to Add is not kept as a place:
+    it opens zenith-transfer(1) there (SFTP places in Files:
+    docs/d71-zenith-tools.md 12.4). At most 16 places.
 
 SEE ALSO
     mount(8), umount(8), sudo(8), zenith-files(1), keyring(1)

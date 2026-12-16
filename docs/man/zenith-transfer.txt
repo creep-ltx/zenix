@@ -1,0 +1,63 @@
+ZENITH-TRANSFER(1)	Zenix manual
+
+NAME
+    zenith-transfer - Zenith Transfer: files to and from a server
+
+SYNOPSIS
+    zenith-transfer [-v] [-at X Y] [-size W H] [ADDRESS]
+    zenith-transfer -K
+
+DESCRIPTION
+    A file-transfer program for Zenith (zenith(1); the package
+    zenith-transfer): SFTP through ssh(1), FTP and FTPS (through
+    /lib/tls/tlspipe, the package tls), as sftp(1) and ftp(1) do.
+
+    The window: a connect bar (SFTP, FTP or FTPS; the server as HOST or
+    HOST:PORT, the user, the password, "Remember"), the bar for news and
+    questions, the toolbar, your folder on the left and the server's on
+    the right (name, size, date; folders first; a click on a column's
+    header sorts), the progress of a copy (the bar, the bytes, the speed)
+    and a status line.
+
+    Connect logs in. An SFTP server's unknown key is asked about in the
+    bar with its fingerprint (Return or "Trust it" keeps it in
+    ~/.ssh/known_hosts). The password: the one typed in the connect bar,
+    else your keyring's (service sftp or ftp, the user, the host), else
+    it is asked in the window. With "Remember" ticked a password the
+    server accepted is saved in the keyring; one it refused never is.
+
+    Copying: Upload (your chosen file or folder to the server's folder),
+    Download (the other way), Return or a double click on a file, or drag
+    a row onto the other table. Folders are copied whole (16 levels at
+    most). A name that is there already asks "Replace?" (Return
+    replaces). Return or a double click on a folder enters it; Up and
+    Backspace go up. New folder, Rename and Delete act on the side last
+    used (a folder is deleted only when empty).
+
+    While the network works the window keeps drawing; other clicks and
+    keys wait, and Esc (or Stop) cancels: a copy cut off removes its
+    half-made file, and the connection is made again at the next action.
+
+OPTIONS
+    ADDRESS     connect at once: sftp://, ftp:// or ftps://, then
+                [USER@]HOST[:PORT][/DIR] (no scheme: SFTP)
+    -v          what it does, on standard output
+    -at X Y, -size W H   the window's place and size
+    -K          the default keys
+
+FILES
+    ~/.config/zenith-transfer/keys      the keys (connect upload download
+                mkdir rename delete refresh up quit help; defaults Ctrl+K,
+                Ctrl+U, Ctrl+D, Ctrl+N, F2, Del, F5 or Ctrl+R, Backspace,
+                Ctrl+Q or Ctrl+W, F1 or Help)
+    ~/.config/zenith-transfer/settings  last (the last server, never a
+                password), local (your folder), window (its size)
+
+NOTES
+    One connection, one copy at a time. Files under 4 GB. Links on the
+    server: a link to a folder is entered, any other is copied as a file.
+    zenith-connect(1) opens an SFTP address here.
+
+SEE ALSO
+    sftp(1), ftp(1), ssh(1), keyring(1), zenith-connect(1),
+    docs/d79-transfer.md

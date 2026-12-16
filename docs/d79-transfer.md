@@ -18,7 +18,7 @@ Mounting SFTP in Files (D71 12.4's `sftpfsd`) is a later job.
 - **`ftp [-s] host`** has the same commands over FTP (passive mode only), `-s` for explicit FTPS (`AUTH TLS`).
 - **Zenith Transfer** is one window: your files on the left, the server's on the right, a toolbar (Connect, Upload,
   Download, New folder, Rename, Delete, Refresh), a progress bar under them. A first form asks for the protocol, the
-  server, the user and the password with "Remember the password". Drag a file from one side to the other, or choose
+  server, the user and the password with "Remember the password" (a connect bar at the window's top). Drag a file from one side to the other, or choose
   it and press Upload or Download. While it works the window keeps drawing; Esc cancels.
 - **Nothing new in the background:** no service; the ssh program and the TLS helper run only while connected.
 
@@ -154,3 +154,25 @@ sftp://ADDRESS` for one, instead of storing a place (an SFTP place in Files' sid
   `ftp -b` and `ftp -s -b`; Zenith Transfer connects by SFTP (the host key asked, yes), lists, downloads and uploads by
   keys; by FTP with the password typed and "Remember" ticked; started again it takes the password from the keyring.
   Screenshots of the form, both panes and a copy under way.
+
+## 9. As built (2026-12-16, branch `d79-ftp`)
+
+### 9.1 What differs from the design
+
+- **The connect form is a bar at the window's top** (protocol segments, server, user, password, "Remember",
+  Connect/Disconnect: a quick-connect row), not a second window: one window, and the last server is filled in from the
+  settings (`last sftp://USER@HOST:PORT/DIR`) with the password field focused, so Return connects again.
+- **Questions:** the host key and "Replace?" are asked in the inline bar with buttons, Return pressing the default
+  (Trust it, Replace, Delete); a password, a passphrase, a new folder's name and a new name in a row under the bar
+  (Return answers, Esc cancels). After a failed connect the password field has the focus (Return tries again).
+- **The launcher's icon** is the themes' `network` (no new icon: a new one grows `zt_iconname`, a libzt layout change).
+- **Folders** are copied whole both ways; inside a folder being uploaded the server is asked whether each name is
+  there (a SIZE or STAT a file) before "Replace?".
+- **Connect:** an SFTP address given to Add opens zenith-transfer there (`sftp://` added when missing); nothing is
+  stored as a place.
+- **ssh in a pipe** reads its input straight into its key buffer (2.5 KB, was 1 KB) up to 2 KB a read, and writes the
+  session's output whole (256 bytes a write stays for a screen).
+- **ztgallery** (the tests' driver) learnt `frameat X Y`, `clickin X Y [N]` and `dragin X1 Y1 X2 Y2`: places inside a
+  program's window started with `-at X Y` (only the window manager may ask where another client's window is).
+- **No libzt export** was needed: the cores use what libz already exports (mailconn's since D77); the local listing is
+  `dir_list_some` + `sys_stat` (`dir_list_stat` is not exported).

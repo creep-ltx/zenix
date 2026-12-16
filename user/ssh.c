@@ -317,7 +317,7 @@ static int load_key(const char *path, int must)
 }
 
 /* ---- the keys: translated as telnet's Unix mode; the escape after Return ---- */
-static unsigned char kbuf[4096];        /* (a pipe's blocks: 2 KB a read, D79) */
+static unsigned char kbuf[2560];        /* (a pipe's bytes are read straight in, up to 2 KB a read: D79) */
 static long kn, koff;
 static int at_start = 1, esc_wait;
 
@@ -556,7 +556,7 @@ int main(int argc, char **argv)
         struct pollfd p[2];
         int np = 1;
         p[0].fd = sock; p[0].events = POLLIN; p[0].revents = 0;
-        if (s.state == SSH_ST_SESSION && stdin_open > 0 && kn - koff < 512 && (raw_on || kn + 2048 <= (long)sizeof kbuf || koff)) {
+        if (s.state == SSH_ST_SESSION && stdin_open > 0 && kn - koff < 512 && (raw_on || kn + 512 <= (long)sizeof kbuf || koff)) {
             p[1].fd = 0; p[1].events = POLLIN; p[1].revents = 0;
             np = 2;
         }
@@ -574,17 +574,18 @@ int main(int argc, char **argv)
             netoff = 0;
         }
         if (np == 2 && p[1].revents) {
-            static unsigned char k[2048];
-            int r2 = sys_read(0, k, raw_on ? 256 : sizeof k);
+            unsigned char k[256];
+            int r2;
+            if (raw_on) {
+                r2 = sys_read(0, k, sizeof k);
+                if (r2 > 0) keys_in(k, r2);
+            } else {                                /* not a terminal: the bytes as they are, read into kbuf */
+                if (koff) { memmove(kbuf, kbuf + koff, (u32)(kn - koff)); kn -= koff; koff = 0; }
+                r2 = sys_read(0, kbuf + kn, (u32)(sizeof kbuf - kn));
+                if (r2 > 0) kn += r2;
+            }
             if (r2 <= 0)
                 stdin_open = 0;
-            else if (raw_on)
-                keys_in(k, r2);
-            else {                                  /* not a terminal: the bytes as they are */
-                if (kn + r2 > (long)sizeof kbuf) { memmove(kbuf, kbuf + koff, (u32)(kn - koff)); kn -= koff; koff = 0; }
-                memcpy(kbuf + kn, k, (u32)r2);
-                kn += r2;
-            }
         }
     }
     tf_flush(&tf);

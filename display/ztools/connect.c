@@ -3,8 +3,8 @@
  * remembered NFS exports (display/places.h, the file zenith-files' sidebar reads) in a table: add, remove, connect,
  * disconnect, open in Files. Connecting makes ~/Network/NAME (the user's own folder) and mounts the export there with
  * the system's mount, as root through sudo when the user is not root (the password asked in the window, never kept);
- * disconnecting is umount the same way. -c NAME connects one place at once and ends when it is connected. SFTP places
- * wait for an SFTP client (docs/d71-zenith-tools.md 12.4). The keyring (DESIGN D75, docs/d75-keyring.md 5): sudo's
+ * disconnecting is umount the same way. -c NAME connects one place at once and ends when it is connected. An SFTP
+ * address opens Zenith Transfer there (D79 6; SFTP places in Files: docs/d71-zenith-tools.md 12.4). The keyring (DESIGN D75, docs/d75-keyring.md 5): sudo's
  * question is answered from the user's keyring when it holds the password (`sudo`, the user, the machine's name); the
  * question's bar has a tick box "Remember the password", and a password sudo accepted is then saved there. */
 #include "zx.h"
@@ -111,7 +111,7 @@ static void draw_foot(void)
         snprintf(s, sizeof s, "Places appear in Files' sidebar.");
     zx_text(ZF_SMALL, 3 * U, y + 2 * U, zx_W - 6 * U, C(ZC_TEXT), (int)bg, s);
     zx_text(ZF_SMALL, 3 * U, y + 2 * U + zx_fh(ZF_SMALL), zx_W - 6 * U, C(ZC_DIM), (int)bg,
-            "NFS is not encrypted: use it at home, not over the Internet. SFTP places come with an SFTP client.");
+            "NFS is not encrypted: use it at home, not over the Internet. An SFTP address opens Zenith Transfer.");
 }
 static void draw(unsigned d)
 {
@@ -191,7 +191,14 @@ static void add_place(const char *a)
     snprintf(addr, sizeof addr, "%s", a);
     while (*addr && addr[strlen(addr) - 1] == ' ') addr[strlen(addr) - 1] = 0;
     if (!strncmp(addr, "sftp:", 5) || (strchr(addr, '@') && !strchr(addr, ':'))) {
-        zx_bar_set(&bar, ZXI_ERR, "SFTP places need an SFTP client, which Zenix does not have yet");
+        /* D79 6: an SFTP address opens Zenith Transfer there (an SFTP place in Files is sftpfsd's, D71 12.4) */
+        char url[110];
+        snprintf(url, sizeof url, "%s%s", strncmp(addr, "sftp:", 5) ? "sftp://" : "", addr);
+        char *av[] = { "/bin/zenith-transfer", url, 0 };
+        int pid = sys_spawn(av[0], av, 0);
+        zx_say_verbose("open %s in zenith-transfer: %d", url, pid);
+        if (pid < 0) zx_bar_set(&bar, ZXI_ERR, "Zenith Transfer could not start: %s (the package zenith-transfer)", zstrerror(pid) ? zstrerror(pid) : "?");
+        else { zx_bar_set(&bar, ZXI_OK, "Opened %s in Zenith Transfer", addr); bar.until = sys_ticks() + 600; }
         return;
     }
     const char *e = strrchr(addr, '/');           /* the name: the export's last part, made unique */

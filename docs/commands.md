@@ -1,6 +1,6 @@
 # Command reference
 
-Zenix has 181 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
+Zenix has 183 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
 page in `docs/man/NAME.txt`; a few more pages are for names that start the same program (`gunzip`, `zcat`, `chgrp`,
 `more`, `pkill`, `ifup`, `ifdown`, `unlzx`). The pages use the exact format that Zenix's own `man` reads (plain text of at most 78 columns, a
 `NAME(section)` header, `NAME`, `SYNOPSIS`, `DESCRIPTION`, `OPTIONS`, `EXAMPLES`, `EXIT STATUS`, `SEE ALSO`); the
@@ -75,6 +75,7 @@ spot-checked against the code that day.
 | [zenith-connect](man/zenith-connect.txt) | Zenith's network places (DESIGN D71 12.3; the package `zenith`): remembered NFS exports, connected on ~/Network/NAME through mount (sudo's password asked in the window), shown in Files' sidebar |
 | [zenith-mail](man/zenith-mail.txt) | Zenith Mail (DESIGN D77; the package `zenith-mail`): folders, messages and a reading pane (one pane below 800 pixels), compose with attachments, the first-run account form, the password in the keyring; mail's account and core |
 | [zenith-irc](man/zenith-irc.txt) | Zenith's IRC client (DESIGN D77; the package `zenith-irc`): several networks, a tree with unread and highlight counts, mIRC colours, the members, a first-run form, passwords in the keyring |
+| [zenith-transfer](man/zenith-transfer.txt) | Zenith Transfer (DESIGN D79; the package `zenith-transfer`): your folder and a server's side by side, SFTP (through ssh), FTP and FTPS, copy by buttons, Return or dragging, folders whole, rename, delete, new folders; the password from the keyring with "Remember"; Esc cancels |
 | [zenith-pdf](man/zenith-pdf.txt) | Zenith's PDF viewer (DESIGN D71 12.5; the package `zenith`): Zenix's own renderer (embedded TrueType text, a stand-in for other fonts, smooth paths, pictures, JPEG), fit width or page, zoom, a pages sidebar, find, a page field |
 | [files](man/files.txt) | Zenix Desktop's file view (DESIGN D48): a folder in a window, Ahiru's keys (configurable) and the mouse; opens files in a terminal window (pictures in `show`), copies, moves, renames and deletes after asking |
 | [show](man/show.txt) | Zenix Desktop's picture viewer (DESIGN D50): IFF ILBM (EHB, HAM6, HAM8, 24-bit, every resolution) and GIF, and JPEG, PNG and BMP through the picture decoders (D70 stage 10), in a window, dithered into the desktop's colours, shrunk to fit or at the real size, or (`-s`, `s`) on a screen of its own in its own mode and colours (D55); next and previous in the folder; keys configurable |
@@ -131,6 +132,8 @@ spot-checked against the code that day.
 | [telnet](man/telnet.txt) | a terminal to another computer over the network: Amiga and PC boards, Unix hosts, Zmodem, a phone book (DESIGN D20) |
 | [irc](man/irc.txt) | an IRC client for the terminal: channels and private messages in windows, TLS, SASL, a reconnect, configurable keys (DESIGN D58) |
 | [mail](man/mail.txt) | an e-mail client for the terminal: IMAP or POP3 and SMTP over TLS, MIME and HTML read, attachments saved, replies in your editor, configurable keys, the password from the keyring; `mail -s` for scripts (DESIGN D59) |
+| [sftp](man/sftp.txt) | copy files over SSH (OpenSSH's commands: ls, cd, get, put, mkdir, rm, rename, lcd, lls...; a progress line; batches with -b); through ssh -s, the keyring's password (DESIGN D79) |
+| [ftp](man/ftp.txt) | copy files over FTP, passive mode, explicit FTPS with -s; the same commands as sftp (DESIGN D79) |
 | [rz, sz](man/rz.txt) | receive and send files with Zmodem over standard input and output (DESIGN D20) |
 | [ssh](man/ssh.txt) | a secure shell on another computer (OpenSSH's sshd): keys, known hosts, ~. (DESIGN D21) |
 | [ssh-keygen](man/ssh-keygen.txt) | make the Amiga's ssh key; fingerprints, public key lines, known_hosts entries removed (DESIGN D21) |
@@ -173,7 +176,7 @@ In the games package (`zpkg -S games`; roadmap block 7 item 7, "fun"; DESIGN D52
 
 ## Run on AmigaOS, not on Zenix
 [zenixboot](man/zenixboot.txt) starts Zenix from files on a hard disk, CF or SD card partition, so that no floppy is
-needed (not one of the 181 programs: it is an AmigaOS program on the AmigaDOS boot partition).
+needed (not one of the 183 programs: it is an AmigaOS program on the AmigaDOS boot partition).
 [bootmenu](man/bootmenu.txt) is the boot menu of a disk with AmigaOS and Zenix on it (the SD card of
 `tools/mkdualcard.sh`): it boots a chosen AmigaOS partition or runs zenixboot.
 

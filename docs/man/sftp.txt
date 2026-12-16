@@ -1,0 +1,63 @@
+SFTP(1)			Zenix manual
+
+NAME
+    sftp - copy files to and from another computer over SSH
+
+SYNOPSIS
+    sftp [-P PORT] [-i KEY] [-v] [-b FILE] [user@]host[:DIR]
+
+DESCRIPTION
+    sftp connects to host's SFTP server (OpenSSH's sshd has one) and
+    reads commands: from the terminal with the prompt "sftp> ", else from
+    FILE (-b, "-" standard input) or from standard input when it is not a
+    terminal. ssh(1) carries the session (OpenSSH's way: sftp starts
+    ssh -Z -s host sftp), so logins, keys and known hosts are ssh's: the
+    key ~/.ssh/id_ed25519 when the server takes it, else the password.
+    An unknown host's key is shown with its fingerprint and asked about
+    (yes/no); it is then kept in ~/.ssh/known_hosts. A password is looked
+    for in your keyring first (keyring(1): service sftp, the user, the
+    host; Zenith Transfer saves it there), else asked on the terminal.
+
+    Commands (a name with spaces in double quotes):
+      ls [-l] [DIR]        the server's folder (-l: mode, size, date)
+      cd DIR, pwd          the server's folder
+      get REMOTE [LOCAL]   fetch a file (into a local folder: its name)
+      put LOCAL [REMOTE]   send a file (into a remote folder: its name)
+      mkdir DIR, rmdir DIR, rm FILE, rename OLD NEW
+      lls [-l] [DIR], lcd [DIR], lpwd   the same here
+      help, ?              the commands
+      quit, bye, exit      the end (so does Ctrl-D)
+    On a terminal a copy shows a line with the name, the percentage, the
+    bytes so far and the speed.
+
+    In batch mode (-b, or not a terminal) each command is printed before
+    it runs and the first that fails ends sftp with status 1; a command
+    written -cmd may fail and the batch goes on.
+
+OPTIONS
+    -P PORT     the port (22)
+    -i KEY      the private key file (ssh -i)
+    -v          ssh's steps on the error stream
+    -b FILE     the commands from FILE ("-": standard input)
+
+EXIT STATUS
+    0; 1 the connection failed or a batch command failed; 2 a wrong
+    command line.
+
+FILES
+    ~/.ssh/id_ed25519, ~/.ssh/known_hosts   ssh's
+
+NOTES
+    SFTP version 3 (what OpenSSH serves). Files under 4 GB; one file a
+    command (no wildcards, no -r yet); a get overwrites a local file of the
+    same name, as OpenSSH's. A copy cut off removes its half-made file.
+    Names a server sends with control characters or a slash are not
+    listed (ls says how many). The speed is ssh's cipher's on a 68020:
+    expect tens of KB a second on a stock A1200.
+
+EXAMPLES
+    sftp me@pc
+    sftp -b cmds.txt me@pc:/srv/music
+
+SEE ALSO
+    ssh(1), ftp(1), zenith-transfer(1), keyring(1), docs/d79-transfer.md

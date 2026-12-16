@@ -157,7 +157,7 @@ static int c_ls(int argc, char **argv)
     char keep[FX_PATHMAX];
     if (a < argc) {
         snprintf(keep, sizeof keep, "%s", C->cwd);
-        if (fxc_cd(C, argv[a]) < 0) return fail(argv[a]);
+        if (fxc_cd(C, argv[a]) < 0) return fail(0);
     }
     struct fxlist l;
     memset(&l, 0, sizeof l);
@@ -204,7 +204,7 @@ static int c_get(int argc, char **argv)
     const char *rn = argv[1], *base = fx_base(rn);
     u32 size;
     int dir;
-    if (fxc_size(C, rn, &size, &dir) < 0) return fail(rn);
+    if (fxc_size(C, rn, &size, &dir) < 0) return fail(0);
     if (dir) { dprintf(2, "%s: %s: a folder (get copies files)\n", P, rn); return 1; }
     char local[ZPATH_MAX];
     if (argc == 3) {
@@ -220,7 +220,7 @@ static int c_get(int argc, char **argv)
     prog_start(base);
     ptotal = size;
     long r = fxc_get(C, rn, local, size);
-    if (r < 0) { if (tty_out) dprintf(1, "\n"); return fail(rn); }
+    if (r < 0) { if (tty_out) dprintf(1, "\n"); return fail(0); }
     pdone = (u32)r;
     if (tty_out) show(1);
     return 0;
@@ -247,7 +247,7 @@ static int c_put(int argc, char **argv)
     if (!batch || tty_out) dprintf(1, "Uploading %s to %s\n", argv[1], rn);
     prog_start(base);
     long r = fxc_put(C, argv[1], rn);
-    if (r < 0) { if (tty_out) dprintf(1, "\n"); return fail(argv[1]); }
+    if (r < 0) { if (tty_out) dprintf(1, "\n"); return fail(0); }
     pdone = (u32)r;
     if (tty_out) show(1);
     return 0;
@@ -333,7 +333,7 @@ int fxcli_run(struct fxc *c, const char *name, const char *dir, const char *bfil
     dprintf(batch && !tty_out ? 2 : 1, "Connecting to %s...\n", c->host);
     if (fxc_open(c) < 0) { fail(c->host); return 1; }
     if (!batch || tty_out) dprintf(1, "Connected to %s.\n", c->host);
-    if (dir && dir[0] && fxc_cd(c, dir[0] == '~' && dir[1] == '/' ? dir + 2 : dir) < 0) { fail(dir); fxc_close(c, 0); return 1; }
+    if (dir && dir[0] && fxc_cd(c, dir[0] == '~' && dir[1] == '/' ? dir + 2 : dir) < 0) { fail(0); fxc_close(c, 0); return 1; }
     struct rd r;
     rd_init(&r, in);
     char *line = 0;

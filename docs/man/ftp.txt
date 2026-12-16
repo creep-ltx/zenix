@@ -1,0 +1,53 @@
+FTP(1)			Zenix manual
+
+NAME
+    ftp - copy files to and from an FTP server
+
+SYNOPSIS
+    ftp [-s] [-P PORT] [-u USER] [-v] [-b FILE] [user@]host[:PORT][/DIR]
+
+DESCRIPTION
+    ftp logs in to host's FTP server and reads the same commands as
+    sftp(1): ls [-l], cd, pwd, get, put, mkdir, rmdir, rm, rename, lls,
+    lcd, lpwd, help, quit; from the terminal, from FILE (-b) or from
+    standard input when it is not a terminal (the first failing command
+    ends a batch with status 1; -cmd may fail). Passive mode only (EPSV,
+    else PASV); the data connection always goes to host, never to an
+    address the server names. Listings come from MLSD when the server has
+    it, else LIST (Unix ls -l lines).
+
+    -s is explicit FTPS (AUTH TLS, then PROT P): the control connection
+    and every data connection go through the TLS helper /lib/tls/tlspipe
+    (the package tls), the certificate checked as wget's (the name host,
+    /etc/ssl/anchors and /etc/ssl/local/).
+
+    The user anonymous or ftp (or none) logs in with the password
+    guest@. Another user's password is looked for in your keyring first
+    (keyring(1): service ftp, the user, the host; Zenith Transfer saves it
+    there), else asked on the terminal.
+
+OPTIONS
+    -s          explicit FTPS
+    -P PORT     the port (21)
+    -u USER     the user (or user@host)
+    -v          every control line both ways (the password hidden)
+    -b FILE     the commands from FILE ("-": standard input)
+
+EXIT STATUS
+    0; 1 the connection failed or a batch command failed; 2 a wrong
+    command line.
+
+NOTES
+    Binary transfers only (TYPE I). No active mode (PORT), no implicit
+    FTPS (port 990). Each data connection in FTPS is a new TLS handshake
+    (up to a minute on a 68020), and no TLS session is resumed: a server
+    that demands it (vsftpd's require_ssl_reuse) refuses the data
+    connection. Files under 4 GB. Plain FTP sends the password in the
+    clear: use -s or sftp(1) outside your own network.
+
+EXAMPLES
+    ftp -u me nas
+    ftp -s -b cmds.txt me@ftp.example.org
+
+SEE ALSO
+    sftp(1), zenith-transfer(1), wget(1), keyring(1), docs/d79-transfer.md

@@ -247,7 +247,8 @@ FAMILIES = [
     ("irc", "an IRC client: channels, private messages, TLS", "irc"),
     ("mail", "an e-mail client: IMAP, POP3 and SMTP, MIME, TLS", "mail"),
     ("tls", "TLS for irc, mail and wget: the helper /lib/tls/tlspipe", ""),
-    ("ssh", "the secure shell and its keys", "ssh ssh-keygen"),
+    ("ssh", "the secure shell, its keys and sftp", "ssh ssh-keygen sftp"),
+    ("ftp", "an FTP client (FTPS with the package tls)", "ftp"),
     ("wget", "fetch files over HTTP and HTTPS", "wget"),
     ("sntp", "set the clock from the network", "sntp"),
     ("zine", "ZINE: AmigaOS programs on Zenix (zine PROGRAM)", "zine"),
@@ -259,6 +260,7 @@ FAMILIES = [
     ("zenith-dev", "making Zenith programs: headers, zenith-new, zenith-lua, zenith-debug", ""),
     ("zenith-mail", "Zenith Mail: e-mail in a window (IMAP, POP3, SMTP, attachments)", ""),
     ("zenith-irc", "Zenith IRC: IRC in a window (several networks, TLS, SASL)", ""),
+    ("zenith-transfer", "Zenith Transfer: files to and from a server (SFTP, FTP, FTPS)", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -388,6 +390,9 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 # DESIGN D77: Zenith IRC and its launcher entry (its TLS through /lib/tls/tlspipe, the package tls)
                 "zenith-irc": [("f", 0o755, "build:zenith-irc.zx", "/bin/zenith-irc"),
                                ("f", 0o644, "display/zirc/irc.app", "/usr/share/zenith/apps/irc.app")],
+                # DESIGN D79: Zenith Transfer and its launcher entry
+                "zenith-transfer": [("f", 0o755, "build:zenith-transfer.zx", "/bin/zenith-transfer"),
+                                    ("f", 0o644, "display/ztransfer/transfer.app", "/usr/share/zenith/apps/transfer.app")],
                 # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
                 "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
                                ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),
@@ -406,7 +411,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
 FAMILY_TAKES = {"sysutils": ["desktop"]}
 FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
                "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"],
-               "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"]}
+               "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
+               "zenith-transfer": ["zenith", "ssh"]}
 
 
 def extra_src(build, src):
