@@ -73,6 +73,7 @@ spot-checked against the code that day.
 | [zenith-help](man/zenith-help.txt) | Zenith's help and fonts (DESIGN D71; the package `zenith`): the manual pages and documents laid out with links and a search, every TrueType and Amiga font in samples, installing a font file |
 | [zenith-archive](man/zenith-archive.txt) | Zenith's archives (DESIGN D71 12.2; the package `zenith`): tar, tar.gz, gz, zip, LhA and LZX opened folder by folder with a search; extract all or the marked (asked where, inline), drag members out to Files, drop files in to add, remove; new zip, tar, tar.gz and gz archives; the same work on its command line (-l, -x, -c, -a, -d) |
 | [zenith-connect](man/zenith-connect.txt) | Zenith's network places (DESIGN D71 12.3; the package `zenith`): remembered NFS exports, connected on ~/Network/NAME through mount (sudo's password asked in the window), shown in Files' sidebar |
+| [zenith-mail](man/zenith-mail.txt) | Zenith Mail (DESIGN D77; the package `zenith-mail`): folders, messages and a reading pane (one pane below 800 pixels), compose with attachments, the first-run account form, the password in the keyring; mail's account and core |
 | [zenith-pdf](man/zenith-pdf.txt) | Zenith's PDF viewer (DESIGN D71 12.5; the package `zenith`): Zenix's own renderer (embedded TrueType text, a stand-in for other fonts, smooth paths, pictures, JPEG), fit width or page, zoom, a pages sidebar, find, a page field |
 | [files](man/files.txt) | Zenix Desktop's file view (DESIGN D48): a folder in a window, Ahiru's keys (configurable) and the mouse; opens files in a terminal window (pictures in `show`), copies, moves, renames and deletes after asking |
 | [show](man/show.txt) | Zenix Desktop's picture viewer (DESIGN D50): IFF ILBM (EHB, HAM6, HAM8, 24-bit, every resolution) and GIF, and JPEG, PNG and BMP through the picture decoders (D70 stage 10), in a window, dithered into the desktop's colours, shrunk to fit or at the real size, or (`-s`, `s`) on a screen of its own in its own mode and colours (D55); next and previous in the folder; keys configurable |
@@ -128,7 +129,7 @@ spot-checked against the code that day.
 | [host](man/host.txt) | look a name up (`/etc/hosts`, then DNS) |
 | [telnet](man/telnet.txt) | a terminal to another computer over the network: Amiga and PC boards, Unix hosts, Zmodem, a phone book (DESIGN D20) |
 | [irc](man/irc.txt) | an IRC client for the terminal: channels and private messages in windows, TLS, SASL, a reconnect, configurable keys (DESIGN D58) |
-| [mail](man/mail.txt) | an e-mail client for the terminal: IMAP or POP3 and SMTP over TLS, MIME and HTML read, attachments saved, replies in your editor, configurable keys; `mail -s` for scripts (DESIGN D59) |
+| [mail](man/mail.txt) | an e-mail client for the terminal: IMAP or POP3 and SMTP over TLS, MIME and HTML read, attachments saved, replies in your editor, configurable keys, the password from the keyring; `mail -s` for scripts (DESIGN D59) |
 | [rz, sz](man/rz.txt) | receive and send files with Zmodem over standard input and output (DESIGN D20) |
 | [ssh](man/ssh.txt) | a secure shell on another computer (OpenSSH's sshd): keys, known hosts, ~. (DESIGN D21) |
 | [ssh-keygen](man/ssh-keygen.txt) | make the Amiga's ssh key; fingerprints, public key lines, known_hosts entries removed (DESIGN D21) |

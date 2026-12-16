@@ -257,6 +257,7 @@ FAMILIES = [
     ("usb", "the USB server (USB sticks on a CM4 PiStorm, read-only) and lsusb", "lsusb"),
     ("zenith", "Zenith: the desktop for graphics cards (its display server and session)", ""),
     ("zenith-dev", "making Zenith programs: headers, zenith-new, zenith-lua, zenith-debug", ""),
+    ("zenith-mail", "Zenith Mail: e-mail in a window (IMAP, POP3, SMTP, attachments)", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -380,6 +381,9 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                          ("f", 0o644, "build:zlibs/zcon.library", "/lib/zine/libs/zcon.library"),   # 19.4: console windows
                          ("f", 0o644, "build:zlibs/zscreen.library", "/lib/zine/libs/zscreen.library"),   # 20.4: custom screens
                          ("f", 0o644, "build:zlibs/clipboard.device", "/lib/zine/libs/clipboard.device")],
+                # DESIGN D77: Zenith Mail and its launcher entry (the launcher lists what is installed)
+                "zenith-mail": [("f", 0o755, "build:zenith-mail.zx", "/bin/zenith-mail"),
+                                ("f", 0o644, "display/zmail/mail.app", "/usr/share/zenith/apps/mail.app")],
                 # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
                 "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
                                ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),
@@ -397,7 +401,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
 # "takes" from it, D22 8.4.4): D62 made deskprefs and its page another name of screenprefs, in sysutils
 FAMILY_TAKES = {"sysutils": ["desktop"]}
 FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
-               "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"]}
+               "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"],
+               "zenith-mail": ["zenith", "tls"]}
 
 
 def extra_src(build, src):

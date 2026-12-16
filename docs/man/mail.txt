@@ -57,8 +57,8 @@ DESCRIPTION
     mail -s sends TEXT from standard input to the ADDRESSes with the
     SUBJECT, through the settings' SMTP server, with no screen (the
     password must be in the settings, come from "passcmd" or be in the
-    keyring; no copy is kept). A control character in SUBJECT or an ADDRESS is refused.
-    Exit 0 when the server took it.
+    keyring; no copy is kept). A control character in SUBJECT or an
+    ADDRESS is refused. Exit 0 when the server took it.
 
     TLS: "tls on" (port 993, POP3 995) or "smtp_tls on" (465) encrypt from
     the start; "starttls" (IMAP 143, POP3 110, SMTP 587) after the

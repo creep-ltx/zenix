@@ -1,0 +1,96 @@
+ZENITH-MAIL(1)		Zenix manual
+
+NAME
+    zenith-mail - Zenith Mail: e-mail in a window
+
+SYNOPSIS
+    zenith-mail [-v] [-at X Y] [-size W H] [-c CONFIG]
+    zenith-mail -K
+
+DESCRIPTION
+    An e-mail program for Zenith (zenith(1); the package zenith-mail):
+    IMAP (or POP3) to read, SMTP to send, TLS through /lib/tls/tlspipe.
+    It shares its protocols, its MIME reader and the messages it writes
+    with mail(1), and the account too: both read ~/.config/mail/config.
+
+    The window: the folders on the left, the messages (newest first;
+    unread ones in bold, a file icon for attachments; a click on a
+    column's header sorts by it) and under them the message chosen, its
+    text wrapped to the pane (HTML made text, never shown as a page).
+    Choosing a message reads it and marks it read. Its attachments are
+    buttons above the text: a click (or Ctrl+D for the first one) saves
+    one where you say (~/Downloads offered). A window narrower than 800
+    pixels shows one part at a time: the list, the message (Back), the
+    folders (Folders).
+
+    Write, Reply, Reply all and Forward open a window with To, Cc,
+    Subject and the text (Return, Backspace, Del, the arrows, Ctrl+A and
+    Ctrl+E the row's ends, Ctrl+V pastes); Attach adds a file through the
+    file dialog (at most 16 files, 4 MB together); a forward carries the
+    original's attachments. Send (Ctrl+S) sends it, keeps a copy in the
+    sent folder (the setting sent, else the server's folder named Sent,
+    Sent Items, Sent Messages or Sent Mail) and marks the answered message.
+    Discard (Esc) asks first when something was written.
+
+    Delete moves a message to the trash (a folder named Trash, Deleted
+    Items or Deleted Messages); without one it is marked and removed from
+    the server when the window closes. Unread marks it unread again.
+
+    The first start (no IMAP or POP3 server, or no "from" in the
+    settings) shows a form: your name, your address, the password with
+    "Remember the password", and the servers, guessed from the address
+    (the big providers by name, else imap.DOMAIN and smtp.DOMAIN); a
+    server may carry its port (HOST:PORT). Save writes imap, tls on, user,
+    smtp, smtp_tls starttls and from into mail's settings (mode 600, the
+    other lines kept; never the password). The menu Mail, Account shows
+    the form again.
+
+    The password: "password" or "passcmd" in the settings, else the
+    keyring's entry (keyring(1); service mail, the user, the IMAP server),
+    else asked in the window with "Remember the password". A password the
+    server took is saved in the keyring when the box is ticked; one it
+    refused is asked again, never saved. Sending uses the same password
+    unless the settings name smtp_user (then smtp_password, smtp_passcmd
+    or the keyring's entry for that user and the SMTP server).
+
+    New mail is looked for every few minutes (the setting check) while the
+    window is open, and with Check (F5). Nothing runs when it is closed;
+    there are no notifications. While a server is answering the window
+    keeps drawing and says what it waits for; Esc cancels (the connection
+    is made again at the next action).
+
+OPTIONS
+    -c CONFIG  the account's settings (mail's format; default
+               ~/.config/mail/config)
+    -v         say what it does on standard output (the tests read it)
+    -at X Y    the window's frame wanted at X, Y
+    -size W H  the window's inside, W x H pixels
+    -K         print the built-in keys (the keys file's format) and end
+
+    Keys: ~/.config/zenith-mail/keys, written with the built-in keys when
+    missing: F5 or Ctrl+T check, Ctrl+N write, Ctrl+R reply, Ctrl+E reply
+    to all, Ctrl+L forward, Del delete, Ctrl+U unread, Ctrl+D save the
+    first attachment, Esc back (one pane), Ctrl+Down and Ctrl+Up the next
+    and the previous message, F1 or Help the keys, Ctrl+Q or Ctrl+W end;
+    in the compose window Ctrl+S send and Ctrl+O attach.
+
+EXIT STATUS
+    0 closed; 1 no display; 2 a usage error.
+
+FILES
+    ~/.config/mail/config          the account (mail(1)'s settings)
+    ~/.config/zenith-mail/keys     the keys
+    ~/.config/zenith-mail/settings check MINUTES (0: never; 5), window
+                                   W H (kept at the end)
+
+NOTES
+    Online only, as mail(1): the messages stay on the server. One account;
+    one compose window at a time; no search, threads, drafts kept on the
+    server, HTML written, S/MIME, PGP or OAuth2 (servers that need it
+    refuse the password). The server's name is looked up before the window
+    can answer again (the connection itself and TLS do not hold it). A
+    message is read up to 512 KB and its text shown up to 1 MB (mail(1)'s
+    limits). Text in the compose window cannot be selected or copied yet.
+
+SEE ALSO
+    mail(1), keyring(1), zenith(1), zenith-files(1)

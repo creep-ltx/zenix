@@ -962,6 +962,18 @@ $(BUILD)/mailconn.uo: user/mailconn.c user/mailconn.h net/mail/mail.h user/socke
 	$(CC) $(UCFLAGS) -Os -c $< -o $@
 $(BUILD)/mail.uelf: $(BUILD)/mail.uo $(BUILD)/mailconn.uo $(BUILD)/zkr.uo $(MAILCORE) $(BUILD)/keys.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/mail.uo $(BUILD)/mailconn.uo $(BUILD)/zkr.uo $(MAILCORE) $(BUILD)/keys.no $(BUILD)/libz.uo $(LIBGCC) -o $@
+# DESIGN D77 (docs/d77-zenith-mail.md): zenith-mail, Zenith Mail (display/zmail/), over libzt, mail's core and its
+# connection (built again with -ffixed-a5: zmc-*.no, mailconn.no), the keyring's client and the clock's time zones;
+# cold code (-Os). The package zenith-mail (tools/mkzup.py) with its launcher entry display/zmail/mail.app
+ZMAILOBJS := $(patsubst %,$(BUILD)/zm-%.no,zmail zmform zmcomp) $(patsubst %,$(BUILD)/zmc-%.no,proto mime compose) $(BUILD)/mailconn.no
+$(BUILD)/zm-%.no: display/zmail/%.c display/zmail/zmail.h net/mail/mail.h user/mailconn.h user/zkr.h display/zenith/zclock.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt -Os -c $< -o $@
+$(BUILD)/zmc-%.no: net/mail/%.c net/mail/mail.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
+$(BUILD)/mailconn.no: user/mailconn.c user/mailconn.h net/mail/mail.h user/socket.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
+$(BUILD)/zenith-mail.uelf: $(ZMAILOBJS) $(BUILD)/zkr.no $(BUILD)/zn-zclock.no $(ZLDEPS)
+	$(ZLLINK)
 # the desktop programs' configurable keys (display/keys.h: files' parser, shared with show, DESIGN D50), cold: -Os
 # D71 12.3: the remembered network places, zenith-files' and zenith-connect's (display/places.h)
 $(BUILD)/places.no: display/lib/places.c display/places.h user/libz.h user/usys.h | $(BUILD)
@@ -2146,7 +2158,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \

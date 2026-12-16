@@ -229,3 +229,12 @@ __zl_abi_2
 # zt_iconname (mail)
 zt_relayout
 __zl_abi_3
+# D77: zenith-mail (mail's core and its connection: the first network program bound to the library)
+zslurpfd
+isalpha
+isdigit
+recv
+send
+zconnect
+zconnect_begin
+zconnect_end

@@ -67,10 +67,9 @@ zenith-mail [-v] [-at X Y] [-size W H] [-c CONFIG]      zenith-mail -K
   `\Deleted` and expunged when the window closes), Unread, Back (single pane). A lost connection is made again at
   the next action, as `mail` does.
 - **Keys** (`~/.config/zenith-mail/keys`, the one keys format, `zenith-mail -K` prints them): `check write reply
-  reply_all forward delete toggle_read back next prev page_up page_down send attach quit help`; defaults Ctrl+R, N,
-  ... as section 5 of the manual page.
+  reply_all forward delete unread back next prev quit help send attach save`; the defaults are in the manual page.
 - **Settings** (`~/.config/zenith-mail/settings`, `setting value` lines): `check MINUTES` (0: never; default 5),
-  `window W H` (kept at the end), `split N` (the list's share of the right side in percent).
+  `window W H` (kept at the end).
 
 ## 4. The account and the password
 
@@ -109,3 +108,56 @@ The program's own code about 30-40 KB at -Os (the core 30 KB of it already exist
   saved, a reply and a new message with an attachment sent (the fake SMTP server's copy checked); zenith-mail started
   again asks no password (the keyring answered it); the terminal `mail` too; screenshots of the main window and the
   compose window.
+
+## 8. As built (2026-12-16, branch `d77-mail`)
+
+### 8.1 What differs from the design
+
+- **The attachments in the compose window** are a row of buttons (a canvas: the file's name, its size and an x; a
+  click takes it away), not a kit list: a list is at least six rows tall.
+- **A server may carry its port** in the form (`HOST:PORT`, written as `port` / `smtp_port`): the test's fake servers
+  listen on free ports of the PC; it is also how a provider with an unusual port is set up.
+- **The sent folder** is the settings' `sent`, else the server's folder named Sent, Sent Items, Sent Messages or
+  Sent Mail (the form writes no `sent`). The trash is a folder named Trash, Deleted Items or Deleted Messages.
+- **Keys:** send is Ctrl+S (the kit reads Ctrl+Return as Return: keys_code has no code for it); `save` (Ctrl+D) saves
+  the first attachment; no `split` setting (the list and the message share the right side equally).
+- **The connect itself waits through the hook** (`zconnect_begin` / `zconnect_end`, the window drawing meanwhile);
+  only the name lookup (getaddrinfo) still holds the window, up to its own time limit.
+- **libzt exports** for mail's core and its connection, appended to `libzt.exports`: `zslurpfd`, `isalpha`,
+  `isdigit`, `recv`, `send`, `zconnect`, `zconnect_begin`, `zconnect_end` (the library's shared code 86,000 ->
+  89,488 bytes: libz's socket helpers, which the IRC client will need too).
+
+### 8.2 Sizes (68k, `make`; *measured*)
+
+| | before | after | notes |
+|---|---|---|---|
+| `zenith-mail` | | 103,308 bytes (ZEXL, image 85 KB) | its own code 34.4 KB (zmail.c 21.4, zmcomp.c 8.8, zmform.c 4.2), mail's core 37.8 KB, the clock's time zones 9.1 KB (zclock.no: dates as the panel shows them), the keyring's client 4.9 KB, the connection 2.6 KB |
+| `mail` | 86,908 | 91,844 bytes | the keyring's client and the connection's waiting hook (tools/host/mail-test.sh's limit is 92,160) |
+| `/lib/libzt.1` | 90,912 | 94,688 bytes | the exports above, shared by every Zenith program |
+
+mail's core is linked into both programs (it is not a shared library); a program of tens of KB of its own, as the
+brief asked, plus the core that mail also carries.
+
+### 8.3 Tests
+
+- **PC** (`tools/host/mail-test.sh`, 2026-12-16, passed): the units grew by `mail_build2` (two files, one with a
+  non-ASCII name and a quote, read back by the core's MIME reader byte for byte; no line over 78), `mail_mimetype`,
+  `mail_guess` (a domain, a provider, no domain, odd characters), `mail_cfg_set` (replaced, removed, added, the rest
+  kept, read back by `mail_config`; a line break refused); the sessions and mail's size unchanged in what they check.
+- **FS-UAE** (`tools/zmail-test.sh`, new, 2026-12-16; an emulator's run): see section 7; it checks the program's -v
+  lines, the fake servers' log (`\Seen`, `\Answered`, two APPENDs to Sent, `\Deleted` and EXPUNGE), the messages
+  received (the reply's B-word subject, In-Reply-To, the text, note.txt in base64; the new message's lines), the
+  attachment saved byte for byte, mail's settings (mode 600, no password), `keyring list`, the second start with the
+  password from the keyring and nothing asked, the one-pane view at 700 pixels, and mail(1) sending with the keyring's
+  password. Screenshots: the form, the main window, a message read, the compose window, after a delete, one pane.
+
+### 8.4 What is left
+
+- One account; no search, threads, server-side drafts, HTML written, S/MIME, PGP, OAuth2 (Gmail and Microsoft 365
+  need OAuth2 or an app password).
+- The compose text cannot be selected, copied or cut yet (no selection in the canvas editor); the reading pane's text
+  cannot be selected either.
+- The name lookup holds the window (above). A message list over a few hundred rows is sorted on the 68k at each read
+  of the index (Shell's sort).
+- Mouse wheel scrolling of the reading pane: the kit passes only the left button to a canvas.
+- Never run on a real Amiga.

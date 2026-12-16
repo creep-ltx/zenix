@@ -142,7 +142,18 @@ int ml_open(struct mlink *c, struct mconn *m, const char *host, int port, int tl
     c->host = host;
     c->port = port;
     sayf(c, "connecting to %s port %d", host, port);
-    if ((c->sock = zconnect(host, port, ZC_NONBLOCK, &w)) < 0) {   /* the one connection helper (socket.h) */
+    if (c->wait) {                      /* the caller's loop meanwhile (the name is still looked up at once) */
+        int fd = zconnect_begin(host, port, ZC_NONBLOCK, &w), r = 0;
+        for (u32 t0 = sys_ticks(); fd >= 0 && (r = zconnect_end(fd, 0, &w)) == 0;) {
+            int left = ZCONNECT_MS - (int)(sys_ticks() - t0) * 10;
+            int k = left > 0 ? c->wait(fd, 1, left) : 0;
+            if (k < 0) { sys_close(fd); fd = -EINTR; w = "cancelled"; break; }
+            if (k == 0) { r = zconnect_end(fd, 0, &w); if (r == 0) { sys_close(fd); fd = -ETIMEDOUT; w = "connection timed out"; } break; }
+        }
+        c->sock = fd < 0 ? fd : r < 0 ? r : fd;
+    } else
+        c->sock = zconnect(host, port, ZC_NONBLOCK, &w);
+    if (c->sock < 0) {                  /* the one connection helper (socket.h) */
         snprintf(err, (u32)errn, "%s port %d: %s", host, port, w);
         c->sock = -1;
         ml_close(c);

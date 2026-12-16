@@ -1015,3 +1015,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   command's subcommands and output lines (`list`: SERVICE TAB USER TAB HOST). The entry for sudo's password is
   `sudo` / the user / `$HOSTNAME`. Not frozen yet (package-internal, the package `zenith`): zenith-connect's keys
   action `remember` and the tools' bar tick box (display/ztools/zx.c).
+- **D77 (docs/d77-zenith-mail.md, branch d77-mail, 2026-12-16): Zenith Mail.** Frozen now: the keyring's entry for an
+  e-mail account's password, `mail` / the settings' `user` / the IMAP (or POP3) server's name (with `smtp_user`: that
+  user and the SMTP server's name), read by mail(1) and zenith-mail and written by zenith-mail. mail's settings file
+  (D59) is unchanged; zenith-mail's form writes its existing settings only. libzt (D72 2.5): `zt_w.font` and
+  `zt_relayout` (with `__zl_abi_3`), the icon name `mail`, and the libz functions newly exported for mail's core and
+  connection (`zslurpfd`, `isalpha`, `isdigit`, `recv`, `send`, `zconnect`, `zconnect_begin`, `zconnect_end`). Not
+  frozen yet (package-internal, the package `zenith-mail`): zenith-mail's keys actions and `~/.config/zenith-mail/settings`.
