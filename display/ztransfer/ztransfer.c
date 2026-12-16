@@ -229,7 +229,8 @@ static void shown(struct zt_w *t, struct fxlist *nl, const char *keep)
     for (int i = 0; keep && i < l->n; i++) if (!strcmp(fx_name(l, i), keep)) sel = i;
     zt_set(t, sel);
     t->top = sel > 5 ? sel - 5 : 0;
-    zt_draw(t);
+    /* (new rows: the whole table cleared and drawn in the next pass, so no row keeps an old highlight) */
+    if (t->win && !(t->flags & ZWF_HIDE)) zt_damage(t->win, t->x, t->y, t->w, t->h);
 }
 static const char *chosen(struct zt_w *t)
 {
