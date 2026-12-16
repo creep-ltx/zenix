@@ -200,7 +200,7 @@ zenith-player [-v] [-f] [-x] [-at X Y] [-size W H] [FILE | URL]      zenith-play
 ## 7. Time: the sound is the clock
 
 - The sound plays through one sndd PCM stream (`snd_open` at the file's rate, `SNDF_STEREO` for two channels, halves
-  of 120 ms; a stream 200 ms: the network's work in the kernel holds sndd up longer). Paula's clock and the E-clock
+  of 240 ms; a stream 320 ms: the time a picture takes to show must fit between two halves, 12.1). Paula's clock and the E-clock
   come from one crystal, so the sound's position is the E-clock time since the stream's first sample was written
   (`sys_hrtime`) times sndd's real rate over the file's, plus the position the stream started at. (Designed: less a
   half for each underrun sndd counts; as built not: the count cannot tell a gap of silence from a late sndd, and
@@ -320,11 +320,11 @@ nginx in front for ranges), `yt-dlp`, `ffmpeg` and `zmconv` (copied from this re
   the test's 8 MB A1200 with Zenith's session (the deep screen and the pretend card take 2.6 MB each at 1024 x 640;
   90-240 KB were free while a film played); now the buffers follow the film's header (section 11) and are halved when
   no such block is there, and the test's card is 800 x 600.
-- **Showing in bands, the sound fed between them:** `DPY_PIXELS` is a synchronous call; on the emulated 68020 a
-  doubled picture took 400-600 ms in the server, longer than sndd's ring (two 80 ms halves): the player could not
-  write sound meanwhile and sndd played silence (133 underruns in a 10 s film). A picture now goes in bands of rows
-  sized to about 25 ms a call (adapted from the last call's time) with the sound topped up after each, and the halves
-  are 120 ms (a stream 200 ms: the network's work in the kernel holds sndd up too).
+- **A picture never makes the sound late:** `DPY_PIXELS` is a synchronous call that takes 60-450 ms on the emulated
+  68020 (a large part of it the request's own cost in the server, 12.4), and the player writes no sound meanwhile.
+  So the halves are 240 ms (a stream 320 ms), and a picture whose showing (as long as the last one took) would end
+  after the next half is due is not shown (dropped). Splitting a picture into bands was tried and made it worse:
+  each request's own cost grew the picture's time fourfold.
 - **`-v -v`** traces each frame (decoded, late, refused) and the queue twice a second, for tests and debugging.
 - The program is 36.7 KB (ZEXL, the kit shared), memory 70 KB plus the buffers (section 11).
 
@@ -351,11 +351,30 @@ figures, ranking costs; not a claim about real hardware)
 | the same, 11,025 Hz mono | 200 ms |
 | IMA ADPCM in assembler (two tables, inlined), a second of 22,050 Hz mono | 131 ms (13 %) |
 | the same, 11,025 Hz mono | 66 ms |
-| showing a small frame at 1x (the server's look-up into the deep screen and the kept copy, the push to a 32-bit pretend card) | about 117 ms |
+| showing a small frame at 1x (the server's look-up into the deep screen and the kept copy, the push to a 32-bit pretend card), the request's whole time | 55 ms |
+| the same doubled (320 x 180 on the card) | 140 ms |
 
 So on the emulated 68020 the decoding is cheap and the showing is the limit: a small film plays with its sound and
-about 8 pictures a second at 1x, a medium one about 2. A 68030 at 50 MHz is about four to five times as fast at such
+about 3-4 pictures a second at 1x and 2 doubled (every picture decoded, the rest dropped; the pictures yield to the
+sound), a medium one about 1-2. A request has a large cost of its own in the server besides its pixels (4-row
+bands made one picture take 10 s; to be profiled, 12.4). Sound gaps (sndd's underruns) in a 10 s small film in the
+session: 14 at 1x, 4 doubled (one run each); a WAV alone: none. A 68030 at 50 MHz is about four to five times as fast at such
 loops (the knowledge base's cycle notes), so medium at 1x is about 8-12 pictures a second there and small all of
 them; doubled needs a 68040/060 or the PiStorm. Minimum per preset (estimates from these figures, to be measured on
 the partner's 060 and PiStorm): small: Zenith's own minimum (a 68030 with 16 MB and a card); medium: a 68030/50 at
 1x with dropped pictures, a 68040/060 for all of them; large (25 fps): a 68060 or the PiStorm.
+
+### 12.4 Open points
+
+- **`DPY_PIXELS`' own cost in the server** (beyond its pixels) is large on the emulated 68020; profile it (`DPY_STAT`,
+  `ZT_PROFILE`): the pass after each request (the overlay band, the push) is the suspect.
+- **Sound gaps on the 68020 while pictures play** (4-14 in 10 s, 12.3), with halves of 240 ms on sndd's beat: what
+  holds the loop past a half is not found yet (`-v -v` traces each frame; a trace of each half's write is next). A
+  WAV alone has none. Real 68030/060 machines have 4-10 times the room.
+- **The kept copy:** every picture is also drawn into the window's kept copy (the server's rule for every drawing);
+  skipping it for a playing film would halve the server's work, but a paused film must stay right when uncovered.
+- **Measured on real machines:** none yet. The 060 and the PiStorm (its HVS) should be timed with `-B` and `-v`.
+- **https streams** (the TLS helper) and **a "YouTube" view** (search, a list, the NAS service of section 9): step 2.
+- **Sound files:** MP3 and modules are not played here (D70 11.6's MP3 measurement and the music player, BBMP).
+- **zmconv's speed:** the ADPCM encoder is pure Python (about 0.3 M samples a second); a long video's sound takes a
+  minute. A C helper or numba would help the NAS.

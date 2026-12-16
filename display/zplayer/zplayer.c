@@ -14,8 +14,11 @@
 #include "zplayer.h"
 
 #define ME "zenith-player"
-#define HALF_MS (S.net ? 200 : 120)     /* sndd's halves (two of them in its ring; a stream's network work in the
-                                         * kernel can hold sndd up longer: D40 6) */
+#define HALF_MS (S.net ? 320 : 240)     /* sndd's halves (two of them in its ring). A half is written a few ms after
+                                         * the one before it starts playing and must be there 15 ms before that one
+                                         * ends: a picture shown meanwhile (the server's request: 60-450 ms on a
+                                         * 68020) must fit in that slack; a stream's network work in the kernel
+                                         * holds sndd up too (D40 6) */
 #define START_MS 600                    /* sound queued before playing starts (a stream: 2.5 times as much) */
 #define VQMAX 64                        /* compressed frames queued */
 #define VQBYTES (192u << 10)            /* the pictures' queue at most: the film's 3 s, at least 32 KB */
@@ -626,24 +629,12 @@ static void present(void)
         return;
     unsigned t = sys_hrtime();
     unsigned stride = H.bw * 4;
-    if (px_ok) {                        /* a picture that took long to show goes in up to 4 bands, the sound topped up
-                                         * between them, so that showing never outlasts sndd's ring (each request has
-                                         * a cost of its own in the server: few bands) */
-        int nb = (int)(pres_cost / 60) + 1, band;
-        nb = nb > 4 ? 4 : nb;
-        band = (g.vh + nb - 1) / nb;
-        for (int y = 0; y < g.vh; y += band) {
-            int n = g.vh - y < band ? g.vh - y : band;
-            int r = dpy_pixels(g.win, fb + (unsigned)(g.sy + y) * stride + (unsigned)g.sx, (int)stride, g.vw, n, pal,
-                               g.x, g.y + y * g.s, g.s);
-            if (r < 0) {
-                if (verbose)
-                    say(ZTI_WARN, "the frame was refused: %s", zstrerror(r) ? zstrerror(r) : "?");
-                break;
-            }
-            if (nb > 1)
-                snd_feed();
-        }
+    if (px_ok) {                        /* (one request: each has a large cost of its own in the server, so bands made
+                                         * a picture slower; the sound's halves are long enough instead) */
+        int r = dpy_pixels(g.win, fb + (unsigned)g.sy * stride + (unsigned)g.sx, (int)stride, g.vw, g.vh, pal, g.x,
+                           g.y, g.s);
+        if (r < 0 && verbose)
+            say(ZTI_WARN, "the frame was refused: %s", zstrerror(r) ? zstrerror(r) : "?");
     } else {                            /* an older server: the frame as an image, drawn and freed */
         if (!argb)
             argb = malloc(H.w * H.h * 4);
@@ -862,7 +853,13 @@ static void video_step(void)
         broken = 0;
         have_frame = 1;
         decoded++;
-        if (late || (st == P_PLAY && !show_one && now < next_pres)) {
+        int tight = 0;                  /* (the next half due before this picture could be shown: it waits) */
+        if (st == P_PLAY && !show_one && ck_snd && synced && pres_cost + 40 < (unsigned)HALF_MS) {
+            unsigned ec = si.eclock ? si.eclock : 709379;
+            int d = (int)(due - sys_hrtime()), need = (int)((pres_cost + 20) * (ec / 1000));
+            tight = d > 0 && d < need;
+        }
+        if (late || tight || (st == P_PLAY && !show_one && now < next_pres)) {
             dropped++;                  /* (decoded: the next frame is drawn over it) */
             continue;
         }
