@@ -858,7 +858,7 @@ static void set_buttons(void)
     zt_enable(tb_write, !zm_busy);
 }
 static void hide(struct zt_w *w, int h) { if (h) w->flags |= ZWF_HIDE; else w->flags &= ~ZWF_HIDE; }
-static void apply_view(void)
+static void view_flags(void)            /* the parts shown for the view (narrow: one at a time) */
 {
     int n = narrow > 0;
     hide(tb_back, !n || view == V_LIST);
@@ -872,6 +872,11 @@ static void apply_view(void)
     hide(tb_fwd, n && view != V_READ);
     hide(tb_unread, n);
     if (n) fl->flags |= ZWF_GROW; else fl->flags &= ~ZWF_GROW;
+}
+static void apply_view(void)
+{
+    int n = narrow > 0;
+    view_flags();
     zt_relayout(win);
     static const char *const vn[3] = { "the list", "the message", "the folders" };
     zm_vsay("view: %s (%d pixels wide)", n ? vn[view] : "three panes", win->w);
@@ -1140,6 +1145,8 @@ int main(int argc, char **argv)
         sw = dpy_w >= 1024 ? 960 : dpy_w > 80 ? dpy_w - 40 : 600;
         sh = dpy_h >= 700 ? 600 : dpy_h > 100 ? dpy_h - 60 : 400;
     }
+    narrow = sw < 800;                  /* (the parts of one pane hidden first: the window's least width is theirs) */
+    view_flags();
     win = zt_window_at("Mail", root, ax, ay, sw, sh);
     if (!win) { dprintf(2, "%s: %s\n", ME, zwhy("no window")); zt_end(); return 1; }
     win->key = key;
@@ -1149,7 +1156,7 @@ int main(int argc, char **argv)
     zt_menu(win, "Mail\tCheck for mail\tWrite\tAccount\tQuit\nMessage\tReply\tReply to all\tForward\tDelete\tMark unread");
     set_buttons();
     set_status();
-    narrow = -1;
+    narrow = -1;                        /* (the first step lays it out for the size it got) */
     zm_step(0);
     if (zm_keys.bad[0]) say_err("keys: %s", zm_keys.bad);
     if (loaded >= 0 && (!khost() || !cf.from)) {    /* the first start: the account form */
