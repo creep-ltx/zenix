@@ -69,8 +69,11 @@ static void times_shown(void)
 static void e_all(struct zt_w *w) { (void)w; times_shown(); }
 static void cal_text(void)
 {
-    int c = cidx(e_fold);
-    snprintf(calbtn, sizeof calbtn, "%s", c >= 0 ? zk_cal[c].name : "(none)");
+    int c = cidx(e_fold), a = 0;
+    while (c >= 0 && zk_cal[c].synced && !zk_cal[c].sub && e_fold[a] && e_fold[a] != '-') a++;
+    if (c >= 0 && a && e_fold[a] == '-')       /* a server's calendar: its account named too ("Personal (cloud)") */
+        snprintf(calbtn, sizeof calbtn, "%s (%.*s)", zk_cal[c].name, a, e_fold);
+    else snprintf(calbtn, sizeof calbtn, "%s", c >= 0 ? zk_cal[c].name : "(none)");
     zt_settext(f_cal, calbtn);
 }
 static void e_nextcal(struct zt_w *w)    /* the next writable calendar */

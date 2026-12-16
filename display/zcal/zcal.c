@@ -362,6 +362,7 @@ static void month_geom(struct zt_w *w)
     g_wk = zk_clock.week ? zt_textw(ZF_SMALL, "53", 2) + zt_px(4) : 0;
     g_hr = zt_font[ZF_SMALL].height + zt_px(2);
     g_cw = (w->w - g_wk) / 7;
+    g_wk = w->w - 7 * g_cw;
     g_ch = (w->h - g_hr) / 6;
 }
 static void cell_rect(struct zt_w *w, int i, int *x, int *y)
@@ -464,6 +465,7 @@ static void week_geom(struct zt_w *w)
     if (top_hour > 24 - k_vis) top_hour = 24 - k_vis;
     if (top_hour < 0) top_hour = 0;
     k_colw = (w->w - k_gw) / n;
+    k_gw = w->w - n * k_colw;           /* (the remainder to the hours' gutter: the last day reaches the edge) */
 }
 static void paint_week(struct zt_w *w, int id)
 {
@@ -582,14 +584,15 @@ static void set_title(void)
     long d0 = first_day();
     int y, m, d, y2, m2, d2;
     zc_civil(sel, &y, &m, &d);
+    int nar = win && win->w < 900;     /* (shorter: the title must leave the toolbar its room) */
     if (view == V_MONTH) snprintf(titletext, sizeof titletext, "%s %d", zc_mname[m - 1], y);
-    else if (view == V_DAY) zc_datestr(&zk_clock, sel, 1, titletext, sizeof titletext);
+    else if (view == V_DAY) zc_datestr(&zk_clock, sel, !nar, titletext, sizeof titletext);
     else {
         zc_civil(d0, &y, &m, &d);
         zc_civil(d0 + 6, &y2, &m2, &d2);
         char wk[16] = "";
         if (zk_clock.week) snprintf(wk, sizeof wk, "  W%d", zc_week(d0, zk_clock.wstart));
-        if (m == m2) snprintf(titletext, sizeof titletext, "%d - %d %s %d%s", d, d2, zc_mname[m - 1], y, wk);
+        if (m == m2) snprintf(titletext, sizeof titletext, nar ? "%d - %d %.3s %d%s" : "%d - %d %s %d%s", d, d2, zc_mname[m - 1], y, wk);
         else if (y == y2) snprintf(titletext, sizeof titletext, "%d %.3s - %d %.3s %d%s", d, zc_mname[m - 1], d2, zc_mname[m2 - 1], y, wk);
         else snprintf(titletext, sizeof titletext, "%d %.3s %d - %d %.3s %d%s", d, zc_mname[m - 1], y, d2, zc_mname[m2 - 1], y2, wk);
     }
@@ -1109,6 +1112,8 @@ int main(int argc, char **argv)
         helper_poll();
         long t = zc_day(zc_tolocal(&zk_clock.tz, (zc_t)sys_time()));
         if (t != today) { today = t; zt_draw(cv); }
+        static int lastw;
+        if (win->w != lastw) { lastw = win->w; set_title(); }   /* (resized: the title's length follows) */
         if (sync_min && hpid <= 0 && sys_ticks() - last_sync >= (u32)sync_min * 6000) {
             last_sync = sys_ticks();
             if (accounts_count()) zk_sync(0, 0, 0, 0);
