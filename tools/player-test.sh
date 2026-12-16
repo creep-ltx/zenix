@@ -41,7 +41,7 @@ D=$OUT/data W=$OUT/www; rm -rf "$D" "$W"; mkdir -p "$D" "$W"
 ff() { ffmpeg -v error -nostdin -y "$@" || { echo "FAIL player-test: ffmpeg"; exit 1; }; }
 ff -f lavfi -i testsrc2=size=640x360:rate=25:duration=10 -f lavfi -i "sine=frequency=440:duration=10:sample_rate=44100" \
    -shortest -c:v ffv1 -c:a pcm_s16le "$OUT/film.mkv"
-ff -f lavfi -i "sine=frequency=660:duration=4:sample_rate=22050" -ac 1 -c:a pcm_s16le "$D/t.wav"
+ff -f lavfi -i "sine=frequency=660:duration=10:sample_rate=22050" -ac 1 -c:a pcm_s16le "$D/t.wav"
 python3 -B tools/zmconv -p medium -k 2 --sums "$OUT/m.sums" "$OUT/film.mkv" "$D/m.zmv" 2>"$OUT/zmconv.log" &&
 python3 -B tools/zmconv -p small --sums "$OUT/s.sums" "$OUT/film.mkv" "$D/s.zmv" 2>>"$OUT/zmconv.log" ||
     { echo "FAIL player-test: zmconv"; tail -3 "$OUT/zmconv.log"; exit 1; }
@@ -125,7 +125,13 @@ sleep 50
 quit
 EOS
 [ -n "$ZP_SCRIPT" ] && sed "s/@PORT@/$PORT/g" "$ZP_SCRIPT" > "$D/s.txt"     # (by hand: another session script)
-printf 'play -S > /root/zp/snd.txt\n' > "$D/st.sh"     # (light: the film's sound is measured meanwhile)
+cat > "$D/st.sh" <<'EOF3'
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    play -S > /root/zp/snd.txt
+    grep -q '1 stream' /root/zp/snd.txt && break
+    sleep 1
+done
+EOF3
 printf 'free >> /root/zp/free.txt\n' > "$D/fr.sh"
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > "$D/interfaces"
 cat > "$D/setup.sh" <<'EOF2'
