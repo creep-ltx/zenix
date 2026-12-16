@@ -217,7 +217,8 @@ static int z_stat(void *u, const char *p, u32 *mt, u32 *sz, int *dir)
     *dir = (s.mode & S_IFMT) == S_IFDIR;
     return 0;
 }
-static int z_mkdir(void *u, const char *p) { (void)u; int r = sys_mkdir(p); if (r == 0) sys_chmod(p, 0700); return r; }
+static int mk700(const char *p) { int r = sys_mkdir(p); if (r == 0) sys_chmod(p, 0700); return r; }
+static int z_mkdir(void *u, const char *p) { (void)u; return mk700(p); }
 static int z_list(void *u, const char *d, void (*fn)(void *, const char *, int), void *a)
 {
     (void)u;
@@ -391,7 +392,7 @@ static int do_import(const char *file, const char *folder)
     u32 len;
     char *t = zslurp(file, 4u << 20, &len);
     if (!t) { dprintf(2, "calsync: %s: %s\n", file, zwhy("cannot read")); return 1; }
-    sys_mkdir(store);
+    cal_mkdirs(store, mk700);
     struct ustat st;
     if (sys_stat(dir, &st) < 0) {
         z_mkdir(0, dir);
@@ -509,7 +510,7 @@ int main(int argc, char **argv)
             return 0;
         }
     }
-    sys_mkdir(store);
+    cal_mkdirs(store, mk700);
     if (lock() < 0) {
         if (zmode) { out("error - another sync is running"); out("end 1"); }
         else dprintf(2, "calsync: another sync is running (%s)\n", lockp);

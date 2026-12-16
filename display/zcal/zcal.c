@@ -169,6 +169,7 @@ static void make_personal(void)
     zk_vsay("made the calendar personal");
 }
 static char defname[80];               /* the setting "calendar FOLDER" */
+static int mk(const char *p) { return sys_mkdir(p); }
 static void read_store(void)
 {
     u32 t0 = sys_hrtime();
@@ -200,7 +201,7 @@ static void read_store(void)
             }
             break;
         }
-        sys_mkdir(zk_store);
+        cal_mkdirs(zk_store, mk);
         make_personal();
     }
     /* their names, colours and kinds, sorted by name */
@@ -999,7 +1000,7 @@ static void settings_write(void)
 {
     char p[ZPATH_MAX], b[400];
     settings_path(p, sizeof p, 0);
-    sys_mkdir(p);
+    cal_mkdirs(p, mk);
     settings_path(p, sizeof p, "settings");
     int n = snprintf(b, sizeof b, "# zenith-calendar's settings (docs/man/zenith-calendar.txt)\n# synced every N minutes while open (0: never)\n"
                      "sync %d\nview %s\ncalendar %s\nhour %d\nwindow %d %d\n", sync_min,

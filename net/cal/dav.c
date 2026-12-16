@@ -524,6 +524,21 @@ int cal_name_ok(const char *s)
         if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '_' || *s == '-')) return 0;
     return n >= 1 && n <= CAL_NAMEMAX;
 }
+int cal_mkdirs(const char *path, int (*mk)(const char *p))
+{
+    char t[256];
+    int n = (int)strlen(path);
+    if (n >= (int)sizeof t) return -1;
+    memcpy(t, path, (u32)n + 1);
+    for (int i = 1; i <= n; i++)
+        if (t[i] == '/' || t[i] == 0) {
+            char c = t[i];
+            t[i] = 0;
+            mk(t);
+            t[i] = c;
+        }
+    return 0;
+}
 void cal_cfg_free(struct cal_cfg *c)
 {
     free(c->a);

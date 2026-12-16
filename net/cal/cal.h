@@ -168,6 +168,8 @@ struct cal_cfg {
 int cal_cfg_parse(struct cal_cfg *c, char *text, char *err, int errn);
 void cal_cfg_free(struct cal_cfg *c);
 int cal_name_ok(const char *s);
+/* every folder of path made that is missing ("mkdir -p"), through mk (0 or < 0: an existing one is fine) -> 0, -1 */
+int cal_mkdirs(const char *path, int (*mk)(const char *p));
 /* the file's text with the block of `name` replaced by the lines given (0: removed), other lines kept -> malloc'd */
 char *cal_cfg_set(const char *old, const char *name, int sub, const char *const *lines, int n);
 
