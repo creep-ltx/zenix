@@ -1,0 +1,559 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""zmconv: any video (or a video with sound) into ZMV, the format Zenith Player plays (DESIGN D78,
+docs/d78-media.md 4). ffmpeg decodes and scales; this program chooses each few seconds' 256 colours (median cut,
+then k-means), dithers with a fixed 4 x 4 Bayer pattern (a still region stays still), codes 4 x 4 blocks (SKIP,
+FILL, TWO, QUAD, RAW, SOLO) by their error against the dithered picture, and writes the sound as IMA ADPCM or 8-bit
+bytes. Needs Python 3, numpy and ffmpeg/ffprobe on PATH. The NAS service (docs/d78-media.md 9) runs it as it is.
+
+usage: zmconv [-p small|medium|large] [-q 1-9] [-b KB/s] [-s WxH] [-r FPS] [-k SECONDS] [-a adpcm|pcm8|none]
+              [--rate HZ] [--mono|--stereo] [-d DITHER] [-t SECONDS] [--start SECONDS] [--sums FILE] [-v]
+              INPUT OUTPUT.zmv
+       zmconv --info FILE.zmv
+"""
+import argparse
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+
+import numpy as np
+
+PRESETS = {                     # box, fps (num, den), sound rate, channels, the picture's KB a second at most
+    "small": ((160, 90), (25, 2), 11025, 1, 40),
+    "medium": ((320, 180), (25, 2), 22050, 1, 100),
+    "large": ((320, 180), (25, 1), 22050, 2, 180),
+}
+QTHR = [2600, 1800, 1250, 900, 650, 460, 300, 170, 60]     # a block's allowed error a pixel, by quality 1-9
+WGT = np.array([3.0, 4.0, 2.0], dtype=np.float32)          # the guns' weights in every colour distance
+BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], dtype=np.float32) / 16.0 - 0.46875
+TWO, QUAD, RAW, SOLO, FILL, SKIP = 0, 1, 2, 3, 4, 5
+EBAD = 2
+
+
+def die(msg):
+    print(f"zmconv: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+# ---------------------------------------------------------------- the sound
+STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88,
+        97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724,
+        796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026,
+        4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500,
+        20350, 22385, 24623, 27086, 29794, 32767]
+ISTEP = [-1, -1, -1, -1, 2, 4, 6, 8]
+
+
+class Adpcm:
+    """IMA ADPCM, a channel's state carried from packet to packet (each packet says it at its start)."""
+
+    def __init__(self):
+        self.pred, self.idx = 0, 0
+
+    def encode(self, s):
+        """s: int16 samples -> (codes as a list of nibbles, the decoded 8-bit samples)"""
+        pred, idx = self.pred, self.idx
+        codes = [0] * len(s)
+        out = [0] * len(s)
+        step, istep = STEP, ISTEP
+        for i, v in enumerate(s.tolist()):
+            st = step[idx]
+            d = v - pred
+            n = 0
+            if d < 0:
+                n = 8
+                d = -d
+            if d >= st:
+                n |= 4
+                d -= st
+            if d >= st >> 1:
+                n |= 2
+                d -= st >> 1
+            if d >= st >> 2:
+                n |= 1
+            diff = st >> 3
+            if n & 4:
+                diff += st
+            if n & 2:
+                diff += st >> 1
+            if n & 1:
+                diff += st >> 2
+            pred = pred - diff if n & 8 else pred + diff
+            pred = -32768 if pred < -32768 else 32767 if pred > 32767 else pred
+            idx += istep[n & 7]
+            idx = 0 if idx < 0 else 88 if idx > 88 else idx
+            codes[i] = n
+            out[i] = pred >> 8
+        self.pred, self.idx = pred, idx
+        return codes, out
+
+
+def audio_packet(codec, first, pcm, states):
+    """pcm: int16 [frames, chans] -> (the AUD packet's data, the decoded 8-bit samples interleaved)"""
+    frames, chans = pcm.shape
+    head = struct.pack(">II", first, frames)
+    if codec == 1:
+        b = (pcm.astype(np.int32) >> 8).astype(np.int8)
+        return head + b.tobytes(), b.reshape(-1)
+    st = b"".join(struct.pack(">hBB", s.pred, s.idx, 0) for s in states)
+    nib = np.zeros((frames, chans), dtype=np.uint8)
+    dec = np.zeros((frames, chans), dtype=np.int8)
+    for c in range(chans):
+        codes, out = states[c].encode(pcm[:, c])
+        nib[:, c] = codes
+        dec[:, c] = out
+    n = nib.reshape(-1)
+    if len(n) & 1:
+        n = np.append(n, 0)
+    packed = ((n[0::2] << 4) | n[1::2]).astype(np.uint8)
+    return head + st + packed.tobytes(), dec.reshape(-1)
+
+
+# ---------------------------------------------------------------- the colours
+def palette(frames):
+    """the 256 colours of a group of frames (uint8 [n, h, w, 3]): median cut over a 15-bit histogram, then k-means"""
+    px = frames.reshape(-1, 3)
+    if len(px) > 400000:
+        px = px[:: len(px) // 400000 + 1]
+    key = (px[:, 0].astype(np.int32) >> 3) << 10 | (px[:, 1].astype(np.int32) >> 3) << 5 | (px[:, 2].astype(np.int32) >> 3)
+    cnt = np.bincount(key, minlength=32768).astype(np.float64)
+    used = np.nonzero(cnt)[0]
+    w = cnt[used]
+    col = np.stack([np.bincount(key, weights=px[:, k].astype(np.float64), minlength=32768)[used] / w
+                    for k in range(3)], axis=1)
+    if len(used) <= 256:
+        pal = col
+    else:
+        boxes = [np.arange(len(used))]
+        while len(boxes) < 256:
+            best, bi, ax = -1, -1, 0
+            for i, b in enumerate(boxes):
+                if len(b) < 2:
+                    continue
+                c = col[b]
+                rng = (c.max(0) - c.min(0)) * np.sqrt(WGT)
+                a = int(rng.argmax())
+                score = rng[a] * np.sqrt(w[b].sum())
+                if score > best:
+                    best, bi, ax = score, i, a
+            if bi < 0:
+                break
+            b = boxes.pop(bi)
+            o = b[np.argsort(col[b, ax], kind="stable")]
+            cw = np.cumsum(w[o])
+            m = int(np.searchsorted(cw, cw[-1] / 2))
+            m = min(max(m, 1), len(o) - 1)
+            boxes += [o[:m], o[m:]]
+        pal = np.array([np.average(col[b], axis=0, weights=w[b]) for b in boxes])
+        for _ in range(4):                      # k-means over the histogram's colours
+            d = nearest(col, pal)
+            for k in range(len(pal)):
+                sel = d == k
+                if sel.any():
+                    pal[k] = np.average(col[sel], axis=0, weights=w[sel])
+    pal = np.clip(np.rint(pal), 0, 255).astype(np.uint8)
+    out = np.zeros((256, 3), dtype=np.uint8)
+    out[: len(pal)] = pal
+    return out, len(pal)
+
+
+def nearest(colours, pal):
+    """the nearest palette entry (weighted RGB) of each colour (float [n, 3])"""
+    p = pal.astype(np.float32)
+    res = np.empty(len(colours), dtype=np.int32)
+    for s in range(0, len(colours), 8192):
+        c = colours[s:s + 8192].astype(np.float32)
+        d = (((c[:, None, :] - p[None, :, :]) ** 2) * WGT).sum(2)
+        res[s:s + 8192] = d.argmin(1)
+    return res
+
+
+def lut565(pal, n):
+    g = np.arange(65536)
+    c = np.stack([((g >> 11) & 31) * 255 / 31, ((g >> 5) & 63) * 255 / 63, (g & 31) * 255 / 31], axis=1)
+    return nearest(c, pal[:n]).astype(np.uint8)
+
+
+def quantise(rgb, lut, dither):
+    """uint8 [h, w, 3] -> palette indices [h, w], with the fixed Bayer pattern"""
+    h, w, _ = rgb.shape
+    x = rgb.astype(np.float32)
+    if dither:
+        t = np.tile(BAYER, (h // 4 + 1, w // 4 + 1))[:h, :w] * dither
+        x = x + t[:, :, None] * np.array([1.0, 0.5, 1.0], dtype=np.float32)
+    x = np.clip(np.rint(x), 0, 255).astype(np.int32)
+    return lut[(x[:, :, 0] >> 3) << 11 | (x[:, :, 1] >> 2) << 5 | (x[:, :, 2] >> 3)]
+
+
+# ---------------------------------------------------------------- the blocks
+def blocks(img, bw, bh):
+    """[bh*4, bw*4] -> [bw*bh, 16] in raster order of blocks, each row-major"""
+    return img.reshape(bh, 4, bw, 4).transpose(0, 2, 1, 3).reshape(bw * bh, 16)
+
+
+def unblocks(b, bw, bh):
+    return b.reshape(bh, bw, 4, 4).transpose(0, 2, 1, 3).reshape(bh * 4, bw * 4)
+
+
+def err(a, b):
+    return (((a - b) ** 2) * WGT).sum(-1).sum(-1)
+
+
+def two_colours(tc, ti, lut, palf):
+    """the best two colours of each group of pixels (tc float [nb, k, 3]): split at the mean luma -> c0, c1, mask"""
+    luma = tc @ np.array([0.3, 0.59, 0.11], dtype=np.float32)
+    hi = luma > luma.mean(1, keepdims=True)
+    nh = hi.sum(1, keepdims=True)
+    nl = hi.shape[1] - nh
+    s_hi = (tc * hi[:, :, None]).sum(1)
+    s_lo = (tc * ~hi[:, :, None]).sum(1)
+    m_hi = np.where(nh > 0, s_hi / np.maximum(nh, 1), s_lo / np.maximum(nl, 1))
+    m_lo = np.where(nl > 0, s_lo / np.maximum(nl, 1), m_hi)
+
+    def idx(m):
+        q = np.clip(np.rint(m), 0, 255).astype(np.int32)
+        return lut[(q[:, 0] >> 3) << 11 | (q[:, 1] >> 2) << 5 | (q[:, 2] >> 3)]
+    c0, c1 = idx(m_lo), idx(m_hi)
+    d0 = (((tc - palf[c0][:, None, :]) ** 2) * WGT).sum(2)
+    d1 = (((tc - palf[c1][:, None, :]) ** 2) * WGT).sum(2)
+    mask = d1 < d0
+    return c0, c1, mask
+
+
+def encode_frame(t, prev, key, thr, lut, palf, bw, bh):
+    """t, prev: [bh*4, bw*4] indices -> (the codes, the reconstruction)"""
+    tb = blocks(t, bw, bh)
+    pb = blocks(prev, bw, bh)
+    nb = len(tb)
+    tc = palf[tb]
+    limit = thr * 16.0
+    mode = np.full(nb, RAW, dtype=np.int8)
+    rec = tb.copy()
+    done = np.zeros(nb, dtype=bool)
+    if not key:
+        e = err(palf[pb], tc)
+        s = e <= limit * 0.5
+        mode[s] = SKIP
+        rec[s] = pb[s]
+        done |= s
+    # one colour
+    q = np.clip(np.rint(tc.mean(1)), 0, 255).astype(np.int32)
+    fc = lut[(q[:, 0] >> 3) << 11 | (q[:, 1] >> 2) << 5 | (q[:, 2] >> 3)]
+    e = err(np.broadcast_to(palf[fc][:, None, :], tc.shape), tc)
+    s = ~done & (e <= limit)
+    mode[s] = FILL
+    rec[s] = fc[s][:, None]
+    done |= s
+    # two colours
+    c0, c1, m = two_colours(tc, tb, lut, palf)
+    r2 = np.where(m, c1[:, None], c0[:, None])
+    e = err(palf[r2], tc)
+    s = ~done & (e <= limit)
+    mode[s] = TWO
+    rec[s] = r2[s]
+    done |= s
+    two = (c0, c1, m)
+    # four quarters of two colours
+    qi = np.array([[0, 1, 4, 5], [2, 3, 6, 7], [8, 9, 12, 13], [10, 11, 14, 15]])
+    qc = []
+    r4 = np.empty_like(tb)
+    for k in range(4):
+        a0, a1, am = two_colours(tc[:, qi[k]], tb[:, qi[k]], lut, palf)
+        qc.append((a0, a1))
+        r4[:, qi[k]] = np.where(am, a1[:, None], a0[:, None])
+    e = err(palf[r4], tc)
+    s = ~done & (e <= limit)
+    mode[s] = QUAD
+    rec[s] = r4[s]
+    return serialise(mode, tb, fc, two, qc, r4, nb), unblocks(rec, bw, bh)
+
+
+def mask16(bits):
+    """bool [nb, 16] -> the masks as two bytes each (bit 15 = pixel 0)"""
+    w = (bits.astype(np.uint32) << np.arange(15, -1, -1, dtype=np.uint32)).sum(1).astype(np.uint16)
+    return w.astype(">u2").view(np.uint8).reshape(-1, 2)
+
+
+def serialise(mode, tb, fc, two, qc, r4, nb):
+    c0, c1, m = two
+    pay = {}
+    pay[TWO] = np.concatenate([mask16(m), c0[:, None].astype(np.uint8), c1[:, None].astype(np.uint8)], axis=1)
+    qcol = np.stack([np.stack([a0, a1], 1) for a0, a1 in qc], 1).reshape(nb, 8).astype(np.uint8)
+    qm = np.zeros((nb, 16), dtype=bool)
+    qi = np.array([[0, 1, 4, 5], [2, 3, 6, 7], [8, 9, 12, 13], [10, 11, 14, 15]])
+    for k in range(4):
+        qm[:, qi[k]] = r4[:, qi[k]] == qc[k][1][:, None]
+    pay[QUAD] = np.concatenate([mask16(qm), qcol], axis=1)
+    pay[RAW] = tb.astype(np.uint8)
+    # runs: the same mode (and for FILL the same colour) side by side
+    key = mode.astype(np.int32) * 256 + np.where(mode == FILL, fc, 0)
+    starts = np.flatnonzero(np.concatenate([[True], key[1:] != key[:-1]]))
+    ends = np.append(starts[1:], nb)
+    out = []
+    solo = []                                   # FILL blocks of length 1 gathered into SOLO runs
+
+    def flush_solo():
+        while solo:
+            k = solo[:32]
+            del solo[:32]
+            out.append(bytes([0xE0 + len(k) - 1]) + bytes(k))
+    for s, e in zip(starts.tolist(), ends.tolist()):
+        md = int(mode[s])
+        if md == FILL and e - s == 1:
+            solo.append(int(fc[s]))
+            continue
+        flush_solo()
+        n = e - s
+        if md == SKIP or md == FILL:
+            for p in range(s, e, 64):
+                k = min(64, e - p)
+                if md == SKIP:
+                    out.append(bytes([k - 1]))
+                else:
+                    out.append(bytes([0x40 + k - 1, int(fc[s])]))
+        else:
+            base = {TWO: 0x80, QUAD: 0xA0, RAW: 0xC0}[md]
+            for p in range(s, e, 32):
+                k = min(32, e - p)
+                out.append(bytes([base + k - 1]) + pay[md][p:p + k].tobytes())
+        del n
+    flush_solo()
+    return b"".join(out)
+
+
+# ---------------------------------------------------------------- the input
+def probe(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", path],
+                       capture_output=True, text=True)
+    if r.returncode:
+        die(f"{path}: ffprobe: {r.stderr.strip().splitlines()[-1] if r.stderr.strip() else 'cannot read it'}")
+    j = json.loads(r.stdout)
+    v = next((s for s in j.get("streams", []) if s.get("codec_type") == "video"), None)
+    a = next((s for s in j.get("streams", []) if s.get("codec_type") == "audio"), None)
+    dur = float(j.get("format", {}).get("duration", 0) or 0)
+    return v, a, dur
+
+
+def fit(sw, sh, box, sar=1.0):
+    bw, bh = box
+    aspect = sw * sar / sh if sh else 16 / 9
+    if aspect >= bw / bh:
+        w, h = bw, int(round(bw / aspect))
+    else:
+        w, h = int(round(bh * aspect)), bh
+    w = max(4, w // 4 * 4)
+    h = max(4, h // 2 * 2)
+    return w, h
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="zmconv", description="any video into ZMV (Zenith Player's format)")
+    ap.add_argument("input", nargs="?")
+    ap.add_argument("output", nargs="?")
+    ap.add_argument("-p", "--preset", choices=PRESETS, default="medium")
+    ap.add_argument("-q", "--quality", type=int, default=5, choices=range(1, 10), metavar="1-9")
+    ap.add_argument("-s", "--size", help="WxH (default: the preset's box, the aspect kept)")
+    ap.add_argument("-r", "--fps", help="frames a second (12.5, 25, 10, or N/D)")
+    ap.add_argument("-b", "--bitrate", type=float, help="the picture's KB a second at most (0: no limit; the "
+                    "preset's: small 40, medium 100, large 180): a frame over it is coded again coarser")
+    ap.add_argument("-k", "--key", type=float, default=4.0, help="seconds between keyframes (default 4)")
+    ap.add_argument("-a", "--audio", choices=["adpcm", "pcm8", "none"], default="adpcm")
+    ap.add_argument("--rate", type=int, help="the sound's rate in Hz (4000-28000)")
+    ch = ap.add_mutually_exclusive_group()
+    ch.add_argument("--mono", action="store_true")
+    ch.add_argument("--stereo", action="store_true")
+    ap.add_argument("-d", "--dither", type=float, default=10.0, help="ordered dither's strength (0 none; 10)")
+    ap.add_argument("-t", "--duration", type=float, help="at most this many seconds")
+    ap.add_argument("--start", type=float, default=0.0, help="start this many seconds in")
+    ap.add_argument("--sums", help="write each frame's CRC-32 and the sound's (the tests' reference)")
+    ap.add_argument("--info", metavar="FILE", help="print a ZMV file's header")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    o = ap.parse_args()
+    if o.info:
+        return info(o.info)
+    if not o.input or not o.output:
+        ap.print_usage(sys.stderr)
+        sys.exit(2)
+    box, fps, rate, chans, kbps = PRESETS[o.preset]
+    if o.bitrate is not None:
+        kbps = o.bitrate
+    if o.fps:
+        if "/" in o.fps:
+            a, b = o.fps.split("/")
+            fps = (int(a), int(b))
+        else:
+            f = float(o.fps)
+            fps = (int(round(f * 2)), 2) if f != int(f) else (int(f), 1)
+        if not (1 <= fps[0] / fps[1] <= 60):
+            die("-r: 1 to 60 frames a second")
+    if o.rate:
+        if not 4000 <= o.rate <= 28000:
+            die("--rate: 4000 to 28000 Hz (Paula plays at most about 28 kHz)")
+        rate = o.rate
+    if o.mono:
+        chans = 1
+    if o.stereo:
+        chans = 2
+    v, a, dur = probe(o.input)
+    if not v:
+        die(f"{o.input}: no picture (Zenith Player plays sound files as they are)")
+    if o.size:
+        try:
+            w, h = (int(x) for x in o.size.lower().split("x"))
+        except ValueError:
+            die("-s: WxH")
+        if not (4 <= w <= 1024 and 4 <= h <= 768):
+            die("-s: 4x4 to 1024x768")
+    else:
+        sar = 1.0
+        if v.get("sample_aspect_ratio", "1:1") not in ("0:1", "1:1", "N/A"):
+            n, d = v["sample_aspect_ratio"].split(":")
+            sar = int(n) / int(d) if int(d) else 1.0
+        w, h = fit(int(v["width"]), int(v["height"]), box, sar)
+    codec = {"none": 0, "pcm8": 1, "adpcm": 2}[o.audio] if a else 0
+    cut = []
+    if o.start:
+        cut += ["-ss", str(o.start)]
+    cut += ["-i", o.input]
+    if o.duration:
+        cut += ["-t", str(o.duration)]
+    t0 = time.time()
+    pcm = np.zeros((0, max(chans, 1)), dtype=np.int16)
+    if codec:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-nostdin"] + cut + ["-vn", "-ac", str(chans), "-ar", str(rate),
+                                                                           "-f", "s16le", "-"], capture_output=True)
+        if r.returncode:
+            die(f"{o.input}: the sound: {r.stderr.decode(errors='replace').strip()[-200:]}")
+        pcm = np.frombuffer(r.stdout, dtype="<i2").reshape(-1, chans)
+    vf = f"fps={fps[0]}/{fps[1]},scale={w}:{h}:flags=area,setsar=1"
+    proc = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin"] + cut + ["-an", "-vf", vf, "-f", "rawvideo",
+                                                                            "-pix_fmt", "rgb24", "-"],
+                            stdout=subprocess.PIPE)
+    bw, bh = (w + 3) // 4, (h + 3) // 4
+    keyint = max(1, int(round(o.key * fps[0] / fps[1])))
+    thr = QTHR[o.quality - 1]
+    fsz = w * h * 3
+    tmp = tempfile.TemporaryFile()
+    index = []
+    sums = []
+    acrc = 0
+    states = [Adpcm() for _ in range(max(chans, 1))]
+    nframes = 0
+    pktmax = 8
+    sample = 0
+    stats = [0] * 6
+    prev = np.zeros((bh * 4, bw * 4), dtype=np.uint8)
+
+    def put(tag, data):
+        nonlocal pktmax
+        tmp.write(tag + struct.pack(">I", len(data)) + data + (b"\0" if len(data) & 1 else b""))
+        pktmax = max(pktmax, len(data))
+
+    done = False
+    while not done:
+        group = []
+        while len(group) < keyint:
+            b = proc.stdout.read(fsz)
+            if len(b) < fsz:
+                done = True
+                break
+            group.append(np.frombuffer(b, dtype=np.uint8).reshape(h, w, 3))
+        if not group:
+            break
+        g = np.stack(group)
+        pal, npal = palette(g)
+        lut = lut565(pal, npal)
+        palf = pal.astype(np.float32)
+        index.append((nframes, tmp.tell()))
+        put(b"PAL ", struct.pack(">HH", 0, npal) + pal[:npal].tobytes())
+        for i, fr in enumerate(group):
+            n = nframes + i
+            if codec:
+                end = min(len(pcm), (n + 1) * rate * fps[1] // fps[0])
+                if end > sample:
+                    data, dec = audio_packet(codec, sample, pcm[sample:end], states)
+                    put(b"AUD ", data)
+                    acrc = zlib.crc32(dec.astype(np.int8).tobytes(), acrc)
+                    sample = end
+            t = quantise(fr, lut, o.dither)
+            if bw * 4 != w or bh * 4 != h:
+                t = np.pad(t, ((0, bh * 4 - h), (0, bw * 4 - w)), mode="edge")
+            codes, rec = encode_frame(t, prev, i == 0, thr, lut, palf, bw, bh)
+            budget = kbps * 1024 * fps[1] / fps[0] * (3 if i == 0 else 1)
+            tq = thr
+            for _ in range(4):                  # over the limit: coarser, at most four times
+                if not kbps or len(codes) <= budget:
+                    break
+                tq *= 1.8
+                codes, rec = encode_frame(t, prev, i == 0, tq, lut, palf, bw, bh)
+            stats[1] += tq != thr
+            prev = rec.astype(np.uint8)
+            put(b"VID ", struct.pack(">IHH", n, 1 if i == 0 else 0, 0) + codes)
+            if o.sums or o.verbose:
+                sums.append(zlib.crc32(prev.tobytes()))
+            if o.verbose:
+                stats[0] += len(codes)
+        nframes += len(group)
+        if o.verbose:
+            print(f"zmconv: {nframes} frames, {tmp.tell()} bytes, {time.time() - t0:.1f} s", file=sys.stderr)
+    proc.wait()
+    if nframes == 0:
+        die(f"{o.input}: no frames")
+    if codec and sample < len(pcm):                # the sound after the last frame (a short tail)
+        end = min(len(pcm), sample + rate)
+        data, dec = audio_packet(codec, sample, pcm[sample:end], states)
+        put(b"AUD ", data)
+        acrc = zlib.crc32(dec.astype(np.int8).tobytes(), acrc)
+    put(b"END ", b"")
+    nidx = len(index)
+    dataoff = 64 + 8 * nidx
+    size = dataoff + tmp.tell()
+    secs = nframes * fps[1] / fps[0]
+    hdr = struct.pack(">IHHHHHHIIBBHIIIIIII8x", 0x5A4D5631, 64, 1, w, h, fps[0], fps[1], nframes,
+                      rate if codec else 0, chans if codec else 0, codec, 0, keyint, nidx, 64 if nidx else 0,
+                      dataoff, size, pktmax, int(size / secs) if secs else 0)
+    assert len(hdr) == 64
+    with open(o.output + ".part", "wb") as f:
+        f.write(hdr)
+        for fr, off in index:
+            f.write(struct.pack(">II", fr, off + dataoff))
+        tmp.seek(0)
+        while True:
+            b = tmp.read(1 << 20)
+            if not b:
+                break
+            f.write(b)
+    os.replace(o.output + ".part", o.output)
+    if o.sums:
+        with open(o.sums, "w") as f:
+            for i, c in enumerate(sums):
+                f.write(f"{i} {c:08x}\n")
+            f.write(f"audio {acrc:08x}\n")
+    if o.verbose:
+        print(f"zmconv: {o.output}: {w}x{h}, {nframes} frames at {fps[0]}/{fps[1]} fps, {secs:.1f} s, "
+              f"{size} bytes ({size / secs / 1024:.1f} KB/s), sound {['none', 'pcm8', 'adpcm'][codec]} "
+              f"{rate if codec else 0} Hz x{chans if codec else 0}, {stats[1]} frames coded coarser for the "
+              f"{kbps:g} KB/s limit, {time.time() - t0:.1f} s", file=sys.stderr)
+    return 0
+
+
+def info(path):
+    with open(path, "rb") as f:
+        h = f.read(64)
+    if len(h) < 64 or h[:4] != b"ZMV1":
+        die(f"{path}: not a ZMV file")
+    (_, hs, ver, w, ht, fn, fd, frames, rate, chans, codec, flags, keyint, nidx, idxoff, dataoff, size, pktmax,
+     bps) = struct.unpack(">IHHHHHHIIBBHIIIIIII8x", h)
+    print(f"{path}: ZMV {ver}, {w}x{ht}, {frames} frames at {fn}/{fd} fps ({frames * fd / fn:.1f} s), "
+          f"sound {['none', 'pcm8', 'adpcm'][codec] if codec < 3 else codec} {rate} Hz x{chans}, "
+          f"key every {keyint}, {nidx} index entries, {size} bytes, {bps} bytes/s, largest packet {pktmax}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
