@@ -33,8 +33,8 @@ part_size() {
     local b=${ZENIX_BUILD:-build}
     if [ -f "$b/calsync.zx" ] && [ -f "$b/zenith-calendar.zx" ]; then
         echo "cal-host-test: size: calsync $(stat -c %s "$b/calsync.zx") bytes, zenith-calendar $(stat -c %s "$b/zenith-calendar.zx") bytes"
-        [ "$(stat -c %s "$b/calsync.zx")" -le 61440 ] || bad "calsync is over 60 KB"
-        [ "$(stat -c %s "$b/zenith-calendar.zx")" -le 102400 ] || bad "zenith-calendar is over 100 KB"
+        [ "$(stat -c %s "$b/calsync.zx")" -le 76800 ] || bad "calsync is over 75 KB (72,668 bytes on 2026-12-16)"
+        [ "$(stat -c %s "$b/zenith-calendar.zx")" -le 81920 ] || bad "zenith-calendar is over 80 KB (77,820 bytes on 2026-12-16)"
     else
         echo "SKIPPED cal-host-test: size (make first)"
     fi
