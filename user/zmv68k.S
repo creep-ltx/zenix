@@ -246,6 +246,31 @@ zmv_rep:
  * the next step), ns samples from codes (two a byte, the first in the high nibble; stereo: left high, right low), each
  * written as pred >> 8; st: pred[0], idx[0], pred[1], idx[1] (ints), read and written back. The caller has checked
  * the lengths. d6/d7 the left (or mono) pred and idx * 8, a2/a4 the right's; d5 = 32767 */
+/* a code d0 (0-15) through a channel's state: pred (a long), idx * 8 (a word); the sample written to (a1)+ */
+        .macro  NIB pred, idx
+        move.w  %d0,%d1
+        and.w   #7,%d1
+        or.w    \idx,%d1
+        move.w  (%a6,%d1.w*2),\idx
+        move.l  (%a3,%d1.w*4),%d1
+        btst    #3,%d0
+        beq.s   .Lnp\@
+        neg.l   %d1
+.Lnp\@:
+        add.l   %d1,\pred
+        cmp.l   %d5,\pred
+        ble.s   .Lnh\@
+        move.l  %d5,\pred
+.Lnh\@:
+        cmp.l   #-32768,\pred
+        bge.s   .Lnl\@
+        move.l  #-32768,\pred
+.Lnl\@:
+        move.w  \pred,%d1
+        lsr.w   #8,%d1
+        move.b  %d1,(%a1)+
+        .endm
+
         .text
         .globl  zmv_adpcm68k
         .globl  zmv_adpcm_tabs
@@ -275,28 +300,24 @@ zmv_adpcm68k:
         moveq   #0,%d0
         move.b  (%a0),%d0
         lsr.b   #4,%d0
-        bsr.s   nib_l
+        NIB     %d6, %d7
         subq.l  #1,%d4
         bcs     30f
         moveq   #15,%d0
         and.b   (%a0)+,%d0
-        bsr.s   nib_l
-        bra.s   10b
+        NIB     %d6, %d7
+        bra     10b
 /* stereo: the high nibble the left's, the low the right's */
 20:     subq.l  #2,%d4
         bcs     30f
         moveq   #0,%d0
         move.b  (%a0),%d0
         lsr.b   #4,%d0
-        bsr.s   nib_l
+        NIB     %d6, %d7
         moveq   #15,%d0
         and.b   (%a0)+,%d0
-        exg     %d2,%d6
-        exg     %d3,%d7
-        bsr.s   nib_l
-        exg     %d2,%d6
-        exg     %d3,%d7
-        bra.s   20b
+        NIB     %d2, %d3
+        bra     20b
 30:     lsr.w   #3,%d7
         lsr.w   #3,%d3
         move.l  %d6,(%a4)
@@ -305,28 +326,6 @@ zmv_adpcm68k:
         move.l  %d3,12(%a4)
         movem.l (%sp)+,%d2-%d7/%a2-%a4/%a6
         rts
-/* a code d0 (0-15) through the state d6 (pred), d7 (idx * 8): the sample written */
-nib_l:  move.w  %d0,%d1
-        and.w   #7,%d1
-        or.w    %d7,%d1
-        move.w  (%a6,%d1.w*2),%d7
-        move.l  (%a3,%d1.w*4),%d1
-        btst    #3,%d0
-        beq.s   1f
-        neg.l   %d1
-1:      add.l   %d1,%d6
-        cmp.l   %d5,%d6
-        bgt.s   2f
-        cmp.l   #-32768,%d6
-        blt.s   3f
-4:      move.w  %d6,%d1
-        lsr.w   #8,%d1
-        move.b  %d1,(%a1)+
-        rts
-2:      move.l  %d5,%d6
-        bra.s   4b
-3:      move.l  #-32768,%d6
-        bra.s   4b
 /* the tables from IMA's step table (zmv_step, zmv.c's): diff[i][c] for c's three bits, next[i][c] = the next idx * 8 */
 zmv_adpcm_tabs:
         movem.l %d2-%d4/%a0-%a2,-(%sp)

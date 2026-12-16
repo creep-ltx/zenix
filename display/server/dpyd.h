@@ -175,6 +175,7 @@ struct win {
     char *ui;                   /* D24 parity: its program's answer to EV_UI (WS_UI's text, malloc'd), 0 none */
     u16 nui;
     u8 uiask;                   /* EV_UI sent, no WS_UI yet: only then is one taken */
+    u16 ofocus;                 /* (D78) a WK_OVERLAY: the id of the window that had the keys before it (0 none) */
 };
 extern struct win wins[NWIN];
 extern u16 order[NWIN];         /* slots, back to front */

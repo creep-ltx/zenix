@@ -518,7 +518,7 @@ is a solid colour or a pattern below 24 MB (a setting's default).
 | `zenith-files` | the file manager | 80 KB |
 | `zenith-view` | the picture viewer | 80 KB |
 | `zenith-edit` | the text editor | 70 KB |
-| `zenith-play` | the media player (MP3 a separate `zenith-mp3` if feasible) | 70 KB |
+| `zenith-player` | the media player (D78, docs/d78-media.md; named `zenith-play` here first; MP3 a separate `zenith-mp3` if feasible) | 70 KB |
 
 The base system grows only by the svctab drop-in reading in `boot` (about 300 bytes) and, in `ttf2font`, by the grey
 output (about 1.5 KB; `ttf2font` is loaded only to make a cache).

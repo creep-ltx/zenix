@@ -1,0 +1,80 @@
+ZENITH-PLAYER(1)	Zenix manual
+
+NAME
+    zenith-player - Zenith Player: videos and sound in a window
+
+SYNOPSIS
+    zenith-player [-v] [-f] [-x] [-at X Y] [-size W H] [FILE | URL]
+    zenith-player -K
+    zenith-player -B [-c] FILE
+
+DESCRIPTION
+    A media player for Zenith (zenith(1); the package zenith-player).
+    It plays ZMV videos, Zenix's own video format (docs/d78-media.md 4),
+    from a file or from an http:// address while it downloads, and the
+    sound files play(1) reads: WAV, 8SVX and AIFF.
+
+    A ZMV video is made on a PC (or a NAS) from any video with
+    tools/zmconv (Python and ffmpeg): small pictures (160 x 90 or
+    320 x 180), 256 colours, compressed in 4 x 4 blocks that a 68020
+    decodes with a few instructions each, and 4-bit ADPCM or 8-bit sound.
+
+    The window: the picture (doubled when it fits), then a bar for
+    messages, then Play/Pause, the time, the seek slider, the volume,
+    Open and Full. Full shows the picture over the whole screen at the
+    largest whole size that fits; a click or Esc goes back.
+
+    The sound is the clock: the pictures follow it, and a picture that
+    is late is skipped (decoded, not shown) rather than the sound. A
+    stream starts when about 1.5 s are there and waits ("buffering") when
+    the network cannot keep up. Seeking goes to the key picture at or
+    before the place (every 2-4 s); in a stream it asks the server for
+    that part of the file (an HTTP Range); a server that sends only whole
+    files is read again up to the place.
+
+OPTIONS
+    FILE        a .zmv, .wav, .8svx or .aiff file
+    URL         http://HOST[:PORT]/PATH of a .zmv file
+    -f          start in full screen
+    -x          the picture at its own size in the window (x switches)
+    -v          what it does, on standard output, and at the end the
+                pictures shown, dropped, skipped and refused, and the
+                time a picture took to decode and to show
+    -at X Y, -size W H   the window's place and size
+    -K          the default keys
+    -B FILE     no window and no sound: every picture of FILE decoded,
+                each one's CRC-32 and the sound's printed, then the time a
+                picture took (-c: with the decoder written in C instead of
+                the assembler one)
+
+KEYS
+    Space or p play and pause, Left and Right 5 s back and on (with
+    Shift 30 s), Up/+ and Down/- the volume, m sound off and on, f or
+    Return full screen, x the picture's size, o open a file, ? or Help
+    or F1 the keys, q or Ctrl+C quit, Esc leaves full screen.
+
+EXIT STATUS
+    0 ended normally; 1 no display, no window, or -B could not read the
+    file; 2 a wrong option.
+
+FILES
+    ~/.config/zenith-player/keys    the keys (play-pause seek-back
+                seek-forward seek-back-more seek-forward-more volume-up
+                volume-down mute full double open help quit cancel)
+    /usr/share/zenith/apps/player.app   zenith-files opens sound files
+                and .zmv files with it
+
+NOTES
+    Needs Zenith's desktop on a graphics card; the sound needs the sound
+    server (sndd), else the pictures play alone. Only http:// streams
+    (not https:// yet). Sound files: no MP3, no modules (modplay(1)).
+    The size of a ZMV picture is at most 1024 x 768; what a machine
+    keeps up with is in docs/d78-media.md 12.
+
+EXAMPLES
+    zmconv -p small film.mp4 film.zmv           (on the PC)
+    zenith-player film.zmv
+    zenith-player http://nas:8080/film.zmv
+
+SEE ALSO
+    play(1), modplay(1), zenith(1), docs/d78-media.md

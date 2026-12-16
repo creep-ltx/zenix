@@ -2837,8 +2837,10 @@ static int req(struct umsg *m)
             ev_wm(EV_WM_NEW, w->id, 0, w->kind, q.x, q.y, w->iw, w->ih);
         else
             win_show(s, 1, 0);
-        if (w->kind == WK_OVERLAY)      /* D72: the region picker has the keys (Esc) while it is there */
+        if (w->kind == WK_OVERLAY) {    /* D72: the region picker has the keys (Esc) while it is there */
+            w->ofocus = focus >= 0 ? wins[focus].id : 0;
             win_focus(s);
+        }
         d->x = w->fx; d->y = w->fy; d->w = w->iw; d->h = w->ih;
         return w->id;
     }
@@ -2963,9 +2965,13 @@ static int req(struct umsg *m)
     case DPY_WIN_CLOSE: {
         if (!(w = mine(cl, a[0])))
             return -ENOENT;
-        int id = w->id;
+        int id = w->id, back = w->kind == WK_OVERLAY && focus == (int)(w - wins) ? w->ofocus : 0;
         win_close((int)(w - wins));
         ev_wm(EV_WM_GONE, id, 0, 0, 0, 0, 0, 0);
+        struct win *bw = back ? win_get(back) : 0;  /* (D78: an overlay gives the keys back to the window that had
+                                         * them, if it is still there and shown: a full-screen picture left by Esc) */
+        if (bw && (bw->state & WST_SHOWN))
+            win_focus((int)(bw - wins));
         return 0;
     }
     case DPY_DRAW: {
