@@ -14,12 +14,12 @@
 #include "zplayer.h"
 
 #define ME "zenith-player"
-#define HALF_MS (S.net ? 320 : 240)     /* sndd's halves (two of them in its ring). A half is written a few ms after
+#define HALF_MS 320                     /* sndd's halves (two of them in its ring). A half is written a few ms after
                                          * the one before it starts playing and must be there 15 ms before that one
                                          * ends: a picture shown meanwhile (the server's request: 60-450 ms on a
                                          * 68020) must fit in that slack; a stream's network work in the kernel
                                          * holds sndd up too (D40 6) */
-#define START_MS 600                    /* sound queued before playing starts (a stream: 2.5 times as much) */
+#define START_MS 1000                   /* sound queued before playing starts: three halves (a stream: 2.5 s) */
 #define VQMAX 64                        /* compressed frames queued */
 #define VQBYTES (192u << 10)            /* the pictures' queue at most: the film's 3 s, at least 32 KB */
 #define FILEBUF (64u << 10)             /* the source's buffer at first (grown to the header's needs; a stream to 4 s) */
