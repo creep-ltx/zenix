@@ -866,6 +866,20 @@ $(BUILD)/zx-connect.no: display/places.h
 $(BUILD)/zx-connect.no: user/zkr.h user/krproto.h
 $(BUILD)/zenith-connect.uelf: $(BUILD)/zx-connect.no $(BUILD)/zx-zrun.no $(BUILD)/places.no $(BUILD)/zkr.no $(ZXCOMMON)
 	$(ZLLINK)
+# DESIGN D77 (docs/d77-zenith-irc.md): zenith-irc, IRC in a Zenith window (display/zirc/), over irc's core and its
+# connection (net/irc/, built again here with a5 left to the library) and the keyring's client; the package zenith-irc
+# (tools/mkzup.py) with its launcher entry display/zirc/irc.app, its TLS through /lib/tls/tlspipe (the package tls)
+ZIRCOBJS := $(BUILD)/zirc-zirc.no $(BUILD)/zirc-zfmt.no $(BUILD)/zirc-core.no $(BUILD)/zirc-net.no
+$(ZIRCOBJS): UCFLAGS += -ffixed-a5
+$(BUILD)/zirc-zirc.no $(BUILD)/zirc-zfmt.no: $(BUILD)/zirc-%.no: display/zirc/%.c display/zirc/zfmt.h display/ztools/zx.h net/irc/irc.h net/irc/ircnet.h user/zkr.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Os -c $< -o $@
+$(BUILD)/zirc-core.no: net/irc/irc.c net/irc/irc.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/zirc-net.no: net/irc/ircnet.c net/irc/ircnet.h net/irc/irc.h user/socket.h kernel/netproto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/zenith-irc.uelf: $(ZIRCOBJS) $(BUILD)/zkr.no $(ZXCOMMON)
+	$(ZLLINK)
+$(BUILD)/pkg/list: $(BUILD)/zenith-irc.zx display/zirc/irc.app      # (the package zenith-irc, tools/mkzup.py)
 # D71 12.5: zenith-pdf, its own renderer (the objects and the interpreter at -Os; the rasteriser at -O2), the
 # TrueType rasteriser ttf2font's (display/ttf/ttf.c), the pictures through the decoders (imgload)
 PDFH := display/ztools/pdf.h display/ztools/pdfint.h display/ttf/ttf.h

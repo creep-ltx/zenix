@@ -4,7 +4,8 @@
 #   tools/host/irc-test.sh [PART...]     parts: units sessions size (default: all of them)
 # units     tools/host/irc-core-test.c with the sanitizers: the text made clean (ISO-8859-1, UTF-8, controls, mIRC
 #           codes, never an escape), RFC 1459's case, base64, the configuration's errors, the login and SASL's
-#           lines, the autojoin, a long typed line in pieces, the scrollback's ring, highlights, queries
+#           lines, the autojoin, a long typed line in pieces, the scrollback's ring, highlights, queries; D77: the
+#           graphical client's opt-ins, the shared send queue, zenith-irc's text runs (tools/host/zirc-fmt-test.c)
 # sessions  tools/host/irc-client.c (the core over sockets, with the crypto library's TLS) against
 #           tools/host/irc-fake.py: tools/host/irc-test.py's plain, SASL and TLS sessions (a test CA made at this run,
 #           its keys in the work folder only)
@@ -27,6 +28,11 @@ part_units() {
     $HOSTCC $HCFLAGS $SAN -o "$OUT/irc-core-test" tools/host/irc-core-test.c net/irc/irc.c net/irc/ircnet.c 2>"$OUT/core.build.log" ||
         { tail -20 "$OUT/core.build.log"; bad "irc-core-test does not build"; return; }
     "$OUT/irc-core-test" || bad "units"
+    # D77: zenith-irc's text runs (display/zirc/zfmt.c)
+    # shellcheck disable=SC2086
+    $HOSTCC $HCFLAGS $SAN -o "$OUT/zirc-fmt-test" tools/host/zirc-fmt-test.c display/zirc/zfmt.c 2>"$OUT/zfmt.build.log" ||
+        { tail -20 "$OUT/zfmt.build.log"; bad "zirc-fmt-test does not build"; return; }
+    "$OUT/zirc-fmt-test" || bad "zenith-irc's text runs"
 }
 
 part_sessions() {

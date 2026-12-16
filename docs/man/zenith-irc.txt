@@ -1,0 +1,109 @@
+ZENITH-IRC(1)			Zenix manual
+
+NAME
+    zenith-irc - IRC in a Zenith window
+
+SYNOPSIS
+    zenith-irc [-v] [-at X Y] [-size W H]
+    zenith-irc -K
+
+DESCRIPTION
+    An IRC client for Zenith (zenith(1); the package zenith-irc). On the left
+    a tree: each network (a dot for its state: green connected, amber
+    connecting, grey off) and under it its channels and private talks,
+    each with its count of unread messages; a count in the accent colour
+    is of highlights (your nick, your highlight words, a private message).
+    In the middle the window's topic and its conversation: the time, nicks
+    in colours of their own (yours in the accent colour), mIRC's colours,
+    bold, italic, underline and reverse, links underlined (not opened).
+    Lines with your nick have a tinted background. Joins, parts, quits
+    and nick changes are written small and grey and never count as
+    unread. On the right the channel's members (operators first); the
+    list is hidden when the window is narrower than 800 pixels. At the
+    bottom your nick and the input line.
+
+    Several networks can be connected at once. The first start shows the
+    network form: Libera.Chat ready-made, or another server (its name,
+    port, TLS), your nick, the login (none, SASL, or a NickServ
+    password, with the account when it is not the nick), the password,
+    "Remember the password", and the channels to join (separated by
+    spaces). Ctrl+O adds a network, Ctrl+E changes the current one.
+
+    TLS (port 6697) checks the certificate as wget(1) does, through
+    /lib/tls/tlspipe (the package tls), started only while a TLS network
+    is connected. A lost connection is taken up again after 5, 10, 30,
+    then every 60 seconds, and the channels joined again.
+
+    Passwords: with "Remember the password" ticked (or Ctrl+K in the
+    form), the password is saved in your keyring (keyring(1); the entry
+    irc / ACCOUNT / SERVER) once the server took the login (SASL's
+    success, or the welcome for NickServ), and read from there at the
+    next start, so no question shows. Without it the password is kept in
+    memory for this run only, and the form asks again next time. It is
+    never written into the networks file nor shown in a window: the
+    NickServ IDENTIFY line is sent, not echoed. A SASL login the server
+    refused is said in the window's bar.
+
+    The commands are irc(1)'s: /join /part /msg /query /me /notice /nick
+    /names /topic /whois /close /window N /connect /quote /clear /help
+    /quit; other /COMMANDs go to the server as they are; //text sends
+    text that starts with a slash. /quit leaves that network (the window
+    stays; Ctrl+R connects it again). A click on a tree row shows it; a
+    double click on a member opens a private talk.
+
+OPTIONS
+    -v          say what happens on the output (the tests read it)
+    -at X Y     the window's place
+    -size W H   the window's inside size (else the remembered one)
+    -K          print the default keys and end
+
+KEYS
+    Read from ~/.config/zenith-irc/keys (written with the defaults when
+    missing; the format of files(1)): KEYS ACTION [N].
+    Return send      Tab complete (again: the next nick)
+    Up / Down        history_up / history_down
+    Shift+Up/Down    page_up / page_down (read back, and forward)
+    Ctrl+N, Ctrl+P   next_window, prev_window (also Alt+Down, Alt+Up)
+    Ctrl+X           active_window (the next one with something new)
+    Ctrl+W           close_window (leave the channel, close the talk)
+    Ctrl+O, Ctrl+E   add_network, edit_network
+    Ctrl+R           connect (or disconnect)
+    F1, Help         help (the keys in the window's bar)
+    Ctrl+Q           quit
+    Ctrl+K           remember (in the form: the tick box)
+    window N         (no key by default) the tree's row N
+    Alt+1 .. Alt+9 and Alt+0 show the tree's rows 1-10. The keys file
+    has no names for Alt with a digit; the setting alt-numbers off gives
+    them back to the keymap. The panel's menus: IRC (Add network, Edit
+    network, Connect or disconnect, Quit), Window (Next, Previous, Next
+    with activity, Leave or close).
+
+FILES
+    ~/.config/zenith-irc/networks
+        The networks, written by the program, mode 600: blocks of
+        `setting value' lines, each starting with `network NAME':
+        server, port, tls on|off, nick, user, realname, login
+        none|sasl|nickserv, account, autojoin (up to 8 channels),
+        highlight (up to 8 words), charset utf-8|latin1, connect on|off
+        (at the start). Never a password.
+    ~/.config/zenith-irc/settings
+        scrollback N (20-5000 lines a window, default 500), quiet on|off
+        (joins and parts small, default on), alt-numbers on|off,
+        members on|off, window W H (kept at the end).
+    ~/.config/zenith-irc/keys
+        The keys.
+
+EXIT STATUS
+    0 at the end; 1 without the desktop; 2 for a wrong command line.
+
+NOTES
+    At most 8 networks and 20 windows a network (irc(1)'s limit). The
+    member list shows as many as fit, then "and N more". Not done: DCC,
+    logs to files, IRCv3's extras beyond SASL, SASL EXTERNAL, links
+    opened in a browser, a scroll bar (Shift+Up/Down read back), the
+    mouse in the member list beyond a double click. Times are UTC. Run in
+    FS-UAE only so far, never on a real card. DESIGN D77
+    (docs/d77-zenith-irc.md).
+
+SEE ALSO
+    irc(1), zenith(1), keyring(1), wget(1)

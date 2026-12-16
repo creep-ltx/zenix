@@ -568,6 +568,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   (`-c -n -p -t -K`); `/lib/tls/tlspipe HOST PORT`'s contract (the socket its descriptor 2, the plain text on 0 and
   1, its first line `ok`, `ok clock DATE` or `error TEXT`, `info TEXT` lines before it, exit 0/1/3), shared with the
   e-mail client (D59; it was `/lib/irc/tlspipe` until D59 moved it into the package `tls`, before any release).
+- **D77 (Zenith IRC, branch d77-irc, 2026-12-16):** `zenith-irc`'s networks file `~/.config/zenith-irc/networks`
+  (blocks of `SETTING VALUE` lines, `#` comments, each block from `network NAME`; the settings `server port tls nick user
+  realname login account autojoin highlight charset connect`; never a password), its settings `scrollback quiet
+  alt-numbers members window`, its keys file's action names (docs/man/zenith-irc.txt), the options `-v -at -size -K`,
+  and its keyring entries (service `irc`, the user the account, the host the server). irc's core (net/irc/irc.h)
+  grew at the ends of its structs only: `keepfmt`, `away`, `sasl_ok`, a window's `unread` and `hilite`, the line kind
+  `IRC_K_EVENT` 7.
 - **D59 (the e-mail client, branch mail, 2026-11-17):** `mail`'s settings file `~/.config/mail/config` (`SETTING VALUE`
   a line, `#` comments; the settings `imap pop tls port user password passcmd smtp smtp_tls smtp_port smtp_user
   smtp_password smtp_passcmd from sent folder editor limit plain_auth`; `tls`/`smtp_tls` take `on`, `starttls`, `off`;

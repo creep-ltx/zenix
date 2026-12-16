@@ -238,3 +238,5 @@ send
 zconnect
 zconnect_begin
 zconnect_end
+# D77 (docs/d77-zenith-irc.md): zenith-irc (its other libz needs mail exported above)
+zu8next

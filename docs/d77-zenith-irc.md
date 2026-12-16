@@ -19,6 +19,8 @@ code. Facts marked *read* come from this branch's code, *measured* from its buil
   `irc`), and the channels to join. Later networks are added and changed with the same form.
 - **Your nick highlights** the line and counts in the tree; joins, parts and quits are written small and grey (the
   quiet mark) and never count as unread.
+- **Its own package** `zenith-irc` (depending on `zenith` and `tls`), as Zenith Mail's (D77, docs/d77-zenith-mail.md,
+  built beside it; both notes carry the number D77). The launcher's entry `display/zirc/irc.app` comes with it.
 - **Small and quick:** the program is its own code over the shared kit library (`/lib/libzt.1`); TLS is the shared
   helper `/lib/tls/tlspipe`, started only while a TLS network is connected. Nothing runs when the window is closed.
 
@@ -127,3 +129,22 @@ is connected; memory: the scrollback (500 lines a window at about 80 bytes) plus
   ends and starts again: the password comes from the keyring (the server's log shows SASL with it, no form). The
   irc terminal client's `tools/irc-test.sh` runs again on the shared connection code.
 
+## 9. As built (2026-12-16, branch `d77-irc`)
+
+- **Shared code:** the core's opt-ins as section 3 (`keepfmt`, `IRC_K_EVENT`, `unread`/`hilite`, `away`, `sasl_ok`);
+  `net/irc/ircnet.c` holds the connection for both clients. `irc` behaves as before (its host units and sessions
+  pass); *measured* `irc` 56,836 -> 57,236 bytes (the connection reached through a struct).
+- **zenith-irc** (`display/zirc/zirc.c`, the text runs `display/zirc/zfmt.c`, the tools' frame `zx.c` for the settings
+  file and its text helpers, the keyring's client `zkr.no`): *measured* 60,064 bytes on the disk (ZEXL over
+  `/lib/libzt.1`), within section 7's budget at its top. libzt grew by one export, `zu8next` (Zenith Mail had brought the socket helpers into the library); its only kit
+  change is the icon `chat` (`ZI_CHAT`, `__zl_abi_4`); no widget was added.
+- **Window:** as section 4. The members pane needs a window 800 pixels wide; the emulator test's 800 x 600 card
+  shows the window without it (an earlier run at 1024 x 768 showed it; that size left the 8 MB A1200 with about
+  120 KB free and ztgallery's screen dump then hung in the file system, so the test stays at 800 x 600).
+- **Start:** 3.3-3.7 s from the command to the first frame in FS-UAE's A1200 (68EC020 14 MHz, 8 MB): an
+  emulator's figure, not a speed claim.
+- **Tests:** `tools/host/irc-test.sh` (units: the opt-ins, the queue, `tools/host/zirc-fmt-test.c`; sessions as
+  before) and `tools/zirc-test.sh` (FS-UAE, section 8): 21 checks pass, the root clean after. `tools/irc-ns.py`
+  takes `IRC_FAKE_SASL` for SASL on both fake servers. Screenshots: OUT/zi-*.png.
+- **Left for later:** a scroll bar and the mouse wheel's place (Shift+Up/Down read back); the member list beyond what
+  fits ("and N more"); links opened (no browser yet); DCC, logs, IRCv3 extras; never on a real card.

@@ -258,6 +258,7 @@ FAMILIES = [
     ("zenith", "Zenith: the desktop for graphics cards (its display server and session)", ""),
     ("zenith-dev", "making Zenith programs: headers, zenith-new, zenith-lua, zenith-debug", ""),
     ("zenith-mail", "Zenith Mail: e-mail in a window (IMAP, POP3, SMTP, attachments)", ""),
+    ("zenith-irc", "Zenith IRC: IRC in a window (several networks, TLS, SASL)", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -384,6 +385,9 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 # DESIGN D77: Zenith Mail and its launcher entry (the launcher lists what is installed)
                 "zenith-mail": [("f", 0o755, "build:zenith-mail.zx", "/bin/zenith-mail"),
                                 ("f", 0o644, "display/zmail/mail.app", "/usr/share/zenith/apps/mail.app")],
+                # DESIGN D77: Zenith IRC and its launcher entry (its TLS through /lib/tls/tlspipe, the package tls)
+                "zenith-irc": [("f", 0o755, "build:zenith-irc.zx", "/bin/zenith-irc"),
+                               ("f", 0o644, "display/zirc/irc.app", "/usr/share/zenith/apps/irc.app")],
                 # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
                 "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
                                ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),
@@ -402,7 +406,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
 FAMILY_TAKES = {"sysutils": ["desktop"]}
 FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
                "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"],
-               "zenith-mail": ["zenith", "tls"]}
+               "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"]}
 
 
 def extra_src(build, src):

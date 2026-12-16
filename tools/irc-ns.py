@@ -9,7 +9,7 @@ run, which reaches them as 10.0.2.2), then all stopped.
   irc-ns.py DIR -- COMMAND...
 
 DIR gets tls/ (the CA, the certificates, test.anchors) and irc.log (every line both ways). Exits with the command's
-status."""
+status. IRC_FAKE_SASL="NAME PASSWORD" (made-up ones: tools/zirc-test.sh, DESIGN D77) makes both servers ask for SASL."""
 import importlib.util
 import os
 import ssl
@@ -44,6 +44,7 @@ ctx.minimum_version = ssl.TLSVersion.TLSv1_2
 ctx.maximum_version = ssl.TLSVersion.TLSv1_2
 ctx.load_cert_chain(*sites["rsa.test"][0])
 log = os.path.join(D, "irc.log")
-fake.serve("127.0.0.1", 6667, log)
-fake.serve("127.0.0.1", 6697, log, ctx)
+sasl = tuple(os.environ["IRC_FAKE_SASL"].split(" ", 1)) if os.environ.get("IRC_FAKE_SASL") else None
+fake.serve("127.0.0.1", 6667, log, None, sasl)
+fake.serve("127.0.0.1", 6697, log, ctx, sasl)
 sys.exit(subprocess.call(cmd))
