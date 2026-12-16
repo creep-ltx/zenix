@@ -51,7 +51,7 @@ UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash ba
           whoami hostname id uptime cmp hexdump stat expr find xargs du \
           sed diff chmod ln readlink date less edit man gzip tar input beep dmesg dd login su passwd keyring chown sha256sum printf \
           tac rev nl fold paste comm expand mktemp realpath base64 md5sum cal time timeout kill pgrep watch tree mount umount eject mkfs_zenixfs fsck_zenixfs \
-          nice renice priotest reboot cu awk svctest useradd userdel gpasswd sudo zup sigtest ptytest gcontest dpytest zdesk term netstat nettest ifconfig route ping host telnet irc mail \
+          nice renice priotest reboot cu awk svctest useradd userdel gpasswd sudo zup sigtest ptytest gcontest dpytest zdesk term netstat nettest ifconfig route ping host telnet irc mail sftp ftp \
           rz cryptotest ssh ssh-keygen wget sntp zpkg sumi maki markdown ahiru ctop zine unlha zinstall conmirror keymap screenprefs mouseprefs pidisplay files show ttf2font \
           play modplay lsusb lua make zld zas tcc zdb \
           frotz adventure arithmetic banner fortune hangman number rain robots tetris worm worms wump zintro
@@ -990,6 +990,35 @@ $(BUILD)/zmc-%.no: net/mail/%.c net/mail/mail.h user/libz.h user/usys.h | $(BUIL
 $(BUILD)/mailconn.no: user/mailconn.c user/mailconn.h net/mail/mail.h user/socket.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
 $(BUILD)/zenith-mail.uelf: $(ZMAILOBJS) $(BUILD)/zkr.no $(BUILD)/zn-zclock.no $(ZLDEPS)
+	$(ZLLINK)
+# DESIGN D79 (docs/d79-transfer.md): file transfer. net/fx/ (SFTP and FTP, no system calls, shared with the PC tests,
+# tools/host/fx-test.sh), the connection user/fxconn.c (SFTP through /bin/ssh -Z -s, FTP through mailconn and the TLS
+# helper) and the terminal loop user/fxcli.c; sftp and ftp carry one protocol each (fxconn-s.uo, fxconn-f.uo); cold
+# code (-Os)
+$(BUILD)/fx-%.no: net/fx/%.c net/fx/fx.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+FXHDRS := user/fxconn.h user/fxcli.h user/mailconn.h net/fx/fx.h net/mail/mail.h user/zkr.h user/socket.h user/libz.h user/usys.h
+$(BUILD)/fxconn-s.uo: user/fxconn.c $(FXHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -DFXC_FTP=0 -c $< -o $@
+$(BUILD)/fxconn-f.uo: user/fxconn.c $(FXHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -DFXC_SFTP=0 -c $< -o $@
+$(BUILD)/fxcli.uo $(BUILD)/sftp.uo $(BUILD)/ftp.uo: $(BUILD)/%.uo: user/%.c $(FXHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -Os -c $< -o $@
+$(BUILD)/sftp.uelf: $(BUILD)/sftp.uo $(BUILD)/fxcli.uo $(BUILD)/fxconn-s.uo $(BUILD)/zkr.uo $(BUILD)/fx-list.no $(BUILD)/fx-sftp.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(filter %.uo %.no,$(filter-out $(BUILD)/libz.uo,$^)) $(BUILD)/libz.uo $(LIBGCC) -o $@
+$(BUILD)/ftp.uelf: $(BUILD)/ftp.uo $(BUILD)/fxcli.uo $(BUILD)/fxconn-f.uo $(BUILD)/mailconn.uo $(BUILD)/zkr.uo $(BUILD)/fx-list.no $(BUILD)/fx-ftp.no $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(filter %.uo %.no,$(filter-out $(BUILD)/libz.uo,$^)) $(BUILD)/libz.uo $(LIBGCC) -o $@
+# Zenith Transfer (display/ztransfer/) over libzt, the cores built again with -ffixed-a5 (zfx-*.no), the connection
+# (fxconn.no: both protocols), mailconn.no and the keyring's client; cold code (-Os). The package zenith-transfer
+# (tools/mkzup.py) with its launcher entry display/ztransfer/transfer.app
+ZTRANSOBJS := $(BUILD)/ztr-ztransfer.no $(patsubst %,$(BUILD)/zfx-%.no,list sftp ftp) $(BUILD)/fxconn.no $(BUILD)/mailconn.no
+$(BUILD)/ztr-%.no: display/ztransfer/%.c $(FXHDRS) display/zt/zt.h display/keys.h display/display.h display/proto.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt -Os -c $< -o $@
+$(BUILD)/zfx-%.no: net/fx/%.c net/fx/fx.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
+$(BUILD)/fxconn.no: user/fxconn.c $(FXHDRS) | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
+$(BUILD)/zenith-transfer.uelf: $(ZTRANSOBJS) $(BUILD)/zkr.no $(ZLDEPS)
 	$(ZLLINK)
 # the desktop programs' configurable keys (display/keys.h: files' parser, shared with show, DESIGN D50), cold: -Os
 # D71 12.3: the remembered network places, zenith-files' and zenith-connect's (display/places.h)
