@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* ssh [-p PORT] [-l USER] [-i KEY] [-e CHAR|none] [-t|-T] [-v] [user@]host [command...]: a secure shell client
+/* ssh [-p PORT] [-l USER] [-i KEY] [-e CHAR|none] [-t|-T] [-s] [-Z] [-v] [user@]host [command...]: a secure shell client
  * (DESIGN D21 4, docs/man/ssh.txt). The protocol is net/ssh/ (system-call free, shared with the PC tests), the
  * arithmetic the crypto library (crypto/); this file gives them the socket, the keys, the files and the console.
  * The terminal side is telnet's Unix mode (D20, D21 4.3): the session's output through net/telnet/'s Unix filter
  * (UTF-8 shown as Latin-1) with the console's CONR_LFONLY rule, the keys through its key translation, 256 bytes a
  * screen write, nice 1. Host keys: OpenSSH's known_hosts, trust on first use, a changed key refused. The escape is
- * OpenSSH's: ~. ~^Z ~? ~~ after Return. The exit status is the remote command's, 255 for ssh's own errors. */
+ * OpenSSH's: ~. ~^Z ~? ~~ after Return. The exit status is the remote command's, 255 for ssh's own errors. -s asks for
+ * a subsystem (sftp, D79); -Z is the program-pipe mode (D79 2: the questions as lines on the output, the answers on
+ * the input, then "ok" and the stream; sftp and zenith-transfer start ssh so). */
 #include "socket.h"
 #include "pw.h"
 #include "../net/telnet/telnet.h"
@@ -13,6 +15,7 @@
 #include "../crypto/monocypher/monocypher-ed25519.h"
 
 static int sock = -1, verbose, gone, quit, raw_on, rules_ok, rules_old, esc_char = '~', filter_on;
+static int zmode, session_seen;         /* -Z; the session is open (from then on the output is the stream) */
 static const char *host;
 static int port = 22;
 static struct ssh s;
@@ -42,7 +45,10 @@ static void die(const char *fmt, ...)
     vsnprintf(m, sizeof m, fmt, ap);
     va_end(ap);
     term_off();
-    dprintf(2, "\r\nssh: %s\n", m);
+    if (zmode && !session_seen)
+        dprintf(1, "error %s\n", m);
+    else
+        dprintf(2, "\r\nssh: %s\n", m);
     ssh_wipe(&s);
     zc_wipe(sk, sizeof sk);
     sys_exit(255);
@@ -62,8 +68,8 @@ static void out_send(void *u, const unsigned char *b, long n)
 
 static void writeall(int fd, const unsigned char *b, long n)
 {
-    while (n > 0) {
-        int w = sys_write(fd, b, (u32)(n > 256 ? 256 : n));     /* 256 bytes a screen write (D20 6, D21 4.3) */
+    while (n > 0) {             /* 256 bytes a screen write (D20 6, D21 4.3); into a pipe or a file whole (D79) */
+        int w = sys_write(fd, b, (u32)(n > 256 && filter_on ? 256 : n));
         if (w <= 0)
             return;
         b += w;
@@ -88,6 +94,8 @@ static void out_text(void *u, int kind, const char *t, long n)
 {
     (void)u;
     int k = kind & 0xff;
+    if (zmode && k == SSH_TEXT_PROGRESS && !session_seen)
+        dprintf(1, "info %.*s\n", (int)n, t);  /* (our own words: no line break inside) */
     if ((k == SSH_TEXT_PROGRESS || k == SSH_TEXT_DEBUG) && !verbose && !(kind & SSH_TEXT_ALWAYS))
         return;
     if (k == SSH_TEXT_PROGRESS)
@@ -134,9 +142,31 @@ static char *readfile(const char *path, long *n, u32 max)
     return b;
 }
 
-/* a line typed on the terminal (/dev/tty: standard input may be a pipe), echoed or not */
+/* -Z: the question "KIND TEXT" on the output, the answer a line on the input (read a byte at a time: nothing of the
+ * stream after it is taken) -> 0, -1 (the input ended, or an empty answer) */
+static int zask(const char *kind, const char *text, char *buf, int max)
+{
+    int n = 0;
+    dprintf(1, "%s %s\n", kind, text);
+    for (;;) {
+        char c;
+        if (sys_read(0, &c, 1) != 1) { buf[n] = 0; return -1; }
+        if (c == '\n') break;
+        if (c != '\r' && n < max - 1) buf[n++] = c;
+    }
+    buf[n] = 0;
+    return n ? 0 : -1;
+}
+
+/* a line typed on the terminal (/dev/tty: standard input may be a pipe), echoed or not; -Z: asked as "password" or
+ * "kbd 0|1" lines */
 static int ask(const char *prompt, char *buf, int max, int echo)
 {
+    if (zmode) {
+        char q[300];
+        snprintf(q, sizeof q, "%d %s", echo, prompt);
+        return zask("kbd", q, buf, max);
+    }
     int t = sys_open("/dev/tty", O_RDWR), n = 0, rc = 0;
     if (t < 0)
         return -1;
@@ -195,6 +225,8 @@ static void hostkey(void)
                    "The key known: %s line %ld. If the change is right, remove that line\n"
                    "(ssh-keygen -R %s) and connect again.\n", host, fp, kh, line, host);
         ssh_hostkey(&s, 0);
+        if (zmode)
+            die("the host key of %s has changed: refused (%s line %ld; ssh-keygen -R %s if the change is right)", host, kh, line, host);
         die("host key verification failed");
     }
     if (r == SSH_KH_REVOKED) {          /* never "remove that line": that would undo the revocation (S15) */
@@ -206,9 +238,17 @@ static void hostkey(void)
         die("host key verification failed");
     }
     char a[96];
+    if (zmode) {
+        char q[96];
+        snprintf(q, sizeof q, "%s %s", r == SSH_KH_OTHERTYPE ? "other" : "new", fp);
+        if (zask("hostkey", q, a, sizeof a) < 0 || strcmp(a, "yes")) {
+            ssh_hostkey(&s, 0);
+            die("host key verification failed");
+        }
+    } else
     dprintf(2, "The authenticity of host '%s' can't be established.\n%sED25519 key fingerprint is %s.\n", host,
             r == SSH_KH_OTHERTYPE ? "(It is known with a key of another type.)\n" : "", fp);
-    for (;;) {
+    for (; !zmode;) {
         if (ask("Are you sure you want to continue connecting (yes/no/[fingerprint])? ", a, sizeof a, 1) < 0 ||
             !strcmp(a, "no") || !strcmp(a, "n")) {
             ssh_hostkey(&s, 0);
@@ -230,7 +270,7 @@ static void hostkey(void)
         sys_write(fd, "\n", 1);         /* else the new line glued onto the last one spoilt both (S16) */
     if (fd < 0 || sys_write(fd, l, (u32)ln) != (int)ln)
         dprintf(2, "ssh: could not add the key to %s\n", kh);
-    else
+    else if (!zmode)
         dprintf(2, "Warning: added '%s' (ED25519) to the list of known hosts.\n", host);
     if (fd >= 0) sys_close(fd);
     ssh_hostkey(&s, 1);
@@ -259,8 +299,8 @@ static int load_key(const char *path, int must)
     int r = ssh_key_read(t, n, 0, sk, 0, 0, work, sizeof work);
     if (r == SSH_KEY_ENEEDPASS) {
         char pass[128];
-        if (ask("Enter the passphrase for the key: ", pass, sizeof pass, 0) == 0) {
-            dprintf(2, "ssh: unlocking the key (bcrypt: this takes a while)...\n");
+        if ((zmode ? zask("passphrase", path, pass, sizeof pass) : ask("Enter the passphrase for the key: ", pass, sizeof pass, 0)) == 0) {
+            if (!zmode) dprintf(2, "ssh: unlocking the key (bcrypt: this takes a while)...\n");
             r = ssh_key_read(t, n, pass, sk, 0, 0, work, sizeof work);
         }
         zc_wipe(pass, sizeof pass);
@@ -277,7 +317,7 @@ static int load_key(const char *path, int must)
 }
 
 /* ---- the keys: translated as telnet's Unix mode; the escape after Return ---- */
-static unsigned char kbuf[1024];
+static unsigned char kbuf[4096];        /* (a pipe's blocks: 2 KB a read, D79) */
 static long kn, koff;
 static int at_start = 1, esc_wait;
 
@@ -330,7 +370,7 @@ static void keys_in(const unsigned char *k, long n)
     }
 }
 
-static const char USAGE[] = "usage: ssh [-p PORT] [-l USER] [-i KEY] [-e CHAR|none] [-t|-T] [-v] [user@]host [command...]\n";
+static const char USAGE[] = "usage: ssh [-p PORT] [-l USER] [-i KEY] [-e CHAR|none] [-t|-T] [-s] [-Z] [-v] [user@]host [command...]\n";
 static int usage(void)
 {
     zusage(USAGE);
@@ -340,7 +380,7 @@ int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     const char *user = getenv("USER"), *keyfile = 0;
-    int tflag = 0, i = 1;
+    int tflag = 0, i = 1, subsys = 0;
     static char cmd[1024], userbuf[64];
     for (; zisopt(argc, argv, &i, USAGE); i++) {
         const char *o = argv[i];
@@ -356,9 +396,11 @@ int main(int argc, char **argv)
         } else if (!strcmp(o, "-t")) tflag = 1;
         else if (!strcmp(o, "-T")) tflag = -1;
         else if (!strcmp(o, "-v")) verbose = 1;
+        else if (!strcmp(o, "-s")) subsys = 1;
+        else if (!strcmp(o, "-Z")) zmode = 1;
         else zbadopt(o, USAGE);
     }
-    if (i >= argc || port <= 0 || port > 65535)
+    if (i >= argc || port <= 0 || port > 65535 || (subsys && i + 2 != argc))
         return usage();
     host = argv[i++];
     const char *at = strchr(host, '@');
@@ -399,6 +441,8 @@ int main(int argc, char **argv)
         die("no random numbers: %s", zstrerror(e) ? zstrerror(e) : "failed");
 
     const char *why;
+    if (zmode)
+        dprintf(1, "info connecting to %s port %d\n", host, port);
     if ((sock = zconnect(host, port, 0, &why)) < 0)
         die("%s port %d: %s", host, port, why);
     int pr = getpriority(PRIO_PROCESS, 0);      /* one level lower: netd keeps up, other consoles stay snappy */
@@ -407,8 +451,8 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
 
     static unsigned char sbuf[SSH_SBUF_MIN], net[2048];
-    int interactive = sys_isatty(0);
-    int pty = tflag > 0 || (tflag == 0 && !*cmd && interactive);
+    int interactive = sys_isatty(0) && !zmode;
+    int pty = !subsys && (tflag > 0 || (tflag == 0 && !*cmd && interactive));
     int sz = sys_ttyinfo();
     rbuf_heap = malloc(SSH_RBUF_MIN);
     if (!rbuf_heap)
@@ -430,25 +474,28 @@ int main(int argc, char **argv)
     s.term = "xterm-16color";
     s.cols = sz & 0xFFFF ? sz & 0xFFFF : 80;
     s.rows = sz >> 16 ? sz >> 16 : 25;
-    s.command = *cmd ? cmd : 0;
+    s.command = *cmd && !subsys ? cmd : 0;
+    s.subsystem = subsys ? cmd : 0;
     tf.put = screen;
     tf.cols = s.cols;
     tf.rows = s.rows;
     tf_init(&tf, TN_UNIX);
     if (interactive)
         dprintf(2, "ssh: key exchange with %s (on a 68020 this takes a while)...\n", host);
+    else if (zmode)
+        dprintf(1, "info key exchange with %s\n", host);
     ssh_start(&s);
     ssh_tick(&s, sys_uptime());
 
     long netn = 0, netoff = 0;
-    int stdin_open = 1, session_seen = 0;
+    int stdin_open = 1;
     while (!quit && s.state != SSH_ST_FAILED && s.state != SSH_ST_CLOSED) {
         if (s.need == SSH_NEED_HOSTKEY)
             hostkey();
         else if (s.need == SSH_NEED_PASSWORD) {
             char pw[128], q[160];
             snprintf(q, sizeof q, "%s@%s's password: ", user, host);
-            if (ask(q, pw, sizeof pw, 0) < 0)
+            if ((zmode ? zask("password", q, pw, sizeof pw) : ask(q, pw, sizeof pw, 0)) < 0)
                 ssh_password(&s, 0);
             else
                 ssh_password(&s, pw);
@@ -457,8 +504,8 @@ int main(int argc, char **argv)
             static char ans[SSH_KBD_PROMPTS][128];
             const char *a[SSH_KBD_PROMPTS];
             int ok = 1;
-            if (s.kbd_name[0]) dprintf(2, "%s\n", s.kbd_name);
-            if (s.kbd_instruction[0]) dprintf(2, "%s\n", s.kbd_instruction);
+            if (s.kbd_name[0] && !zmode) dprintf(2, "%s\n", s.kbd_name);
+            if (s.kbd_instruction[0] && !zmode) dprintf(2, "%s\n", s.kbd_instruction);
             for (int k = 0; k < s.kbd_n && ok; k++) {
                 ok = ask(s.kbd_prompt[k], ans[k], sizeof ans[k], s.kbd_echo[k]) == 0;
                 a[k] = ans[k];
@@ -470,6 +517,8 @@ int main(int argc, char **argv)
             break;
         if (s.state == SSH_ST_SESSION && !session_seen) {
             session_seen = 1;
+            if (zmode)
+                sys_write(1, "ok\n", 3);
             if (keyfile) zc_wipe(sk, sizeof sk);        /* the key is not needed again (9.1) */
             if (pty && interactive) {
                 sys_ttymode(TTY_RAW | TTY_NOSIG);       /* Ctrl-C and Ctrl-Z go to the other side */
@@ -507,7 +556,7 @@ int main(int argc, char **argv)
         struct pollfd p[2];
         int np = 1;
         p[0].fd = sock; p[0].events = POLLIN; p[0].revents = 0;
-        if (s.state == SSH_ST_SESSION && stdin_open > 0 && kn - koff < 512) {
+        if (s.state == SSH_ST_SESSION && stdin_open > 0 && kn - koff < 512 && (raw_on || kn + 2048 <= (long)sizeof kbuf || koff)) {
             p[1].fd = 0; p[1].events = POLLIN; p[1].revents = 0;
             np = 2;
         }
@@ -525,8 +574,8 @@ int main(int argc, char **argv)
             netoff = 0;
         }
         if (np == 2 && p[1].revents) {
-            unsigned char k[256];
-            int r2 = sys_read(0, k, sizeof k);
+            static unsigned char k[2048];
+            int r2 = sys_read(0, k, raw_on ? 256 : sizeof k);
             if (r2 <= 0)
                 stdin_open = 0;
             else if (raw_on)
@@ -543,7 +592,10 @@ int main(int argc, char **argv)
     if (quit)
         ssh_close(&s);
     if (s.state == SSH_ST_FAILED) {
-        dprintf(2, "ssh: %s\n", s.err);
+        if (zmode && !session_seen)
+            dprintf(1, "error %s\n", s.err);
+        else
+            dprintf(2, "ssh: %s\n", s.err);
         ssh_wipe(&s);
         zc_wipe(sk, sizeof sk);
         return 255;

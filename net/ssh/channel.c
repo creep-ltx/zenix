@@ -2,7 +2,7 @@
 /*
  * ssh's connection layer (RFC 4254; DESIGN D21 4.2): one "session" channel, pty-req (the terminal's name and size,
  * the modes VINTR 3, VERASE 127, IUTF8 on), shell or exec, a 64 KB window adjusted as the data is handed on, a
- * 16 KB maximum packet, EOF and close, exit-status (exit-signal gives 255, as OpenSSH's client), and every
+ * 16 KB maximum packet, a subsystem instead (D79: sftp), EOF and close, exit-status (exit-signal gives 255, as OpenSSH's client), and every
  * request with want-reply that ssh does not handle answered with a failure (keepalive@openssh.com).
  */
 #include <string.h>
@@ -20,7 +20,11 @@ static void start_shell(struct ssh *s)
     if (!w)
         return;
     wr_u32(w, s->ch_remote);
-    if (s->command) {
+    if (s->subsystem) {                 /* D79 (RFC 4254 6.5): sftp's channel */
+        wr_cstr(w, "subsystem");
+        wr_u8(w, 1);
+        wr_cstr(w, s->subsystem);
+    } else if (s->command) {
         wr_cstr(w, "exec");
         wr_u8(w, 1);
         wr_cstr(w, s->command);
@@ -177,7 +181,8 @@ int chan_packet(struct ssh *s, unsigned type, struct rd *r)
             start_shell(s);
         } else if (s->ch_step == C_SHELL) {
             if (type == M_CHANNEL_FAILURE) {
-                ssh_fail(s, s->command ? "the server refused to run the command" : "the server refused a shell");
+                ssh_fail(s, s->subsystem ? "the server refused the subsystem" : s->command ?
+                         "the server refused to run the command" : "the server refused a shell");
                 return 1;
             }
             s->ch_step = C_RUN;

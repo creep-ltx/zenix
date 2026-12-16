@@ -96,6 +96,7 @@ struct ssh {
     const char *command;                /* exec this; 0: a shell */
     unsigned long rekey_bytes;          /* 0: SSH_REKEY_BYTES */
     unsigned long rekey_secs;           /* 0: SSH_REKEY_SECS */
+    const char *subsystem;              /* D79: a subsystem ("sftp") instead of a shell or command (no pty) */
 
     /* ---- results ---- */
     int state;                          /* SSH_ST_* */
