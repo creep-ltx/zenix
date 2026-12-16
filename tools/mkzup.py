@@ -262,6 +262,7 @@ FAMILIES = [
     ("zenith-irc", "Zenith IRC: IRC in a window (several networks, TLS, SASL)", ""),
     ("zenith-transfer", "Zenith Transfer: files to and from a server (SFTP, FTP, FTPS)", ""),
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
+    ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -398,6 +399,9 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 "zenith-calendar": [("f", 0o755, "build:zenith-calendar.zx", "/bin/zenith-calendar"),
                                     ("f", 0o755, "build:calsync.zx", "/bin/calsync"),
                                     ("f", 0o644, "display/zcal/calendar.app", "/usr/share/zenith/apps/calendar.app")],
+                # DESIGN D78: Zenith Player and its launcher entry (zenith-files opens sound and .zmv files with it)
+                "zenith-player": [("f", 0o755, "build:zenith-player.zx", "/bin/zenith-player"),
+                                  ("f", 0o644, "display/zplayer/player.app", "/usr/share/zenith/apps/player.app")],
                 # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
                 "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
                                ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),
@@ -417,7 +421,8 @@ FAMILY_TAKES = {"sysutils": ["desktop"]}
 FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
                "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"],
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
-               "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"]}
+               "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
+               "zenith-player": ["zenith", "sound"]}
 
 
 def extra_src(build, src):

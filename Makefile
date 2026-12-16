@@ -1044,6 +1044,23 @@ $(BUILD)/zcc-ics.no: display/zenith/ics.c display/zenith/ics.h display/zenith/zc
 	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Os -c $< -o $@
 $(BUILD)/zenith-calendar.uelf: $(ZCALOBJS) $(BUILD)/zn-zclock.no $(ZLDEPS)
 	$(ZLLINK)
+# DESIGN D78 (docs/d78-media.md 6): zenith-player, Zenith Player (display/zplayer/), over libzt: ZMV's reader
+# (user/zmv.c, -O2) with its block decoder in assembler (user/zmv68k.S), play's sound reader and sndd's client, the
+# HTTP core, built again with -ffixed-a5 (zp-*.no); the window's code cold (-Os). The package zenith-player
+# (tools/mkzup.py) with its launcher entry display/zplayer/player.app
+ZPLAYOBJS := $(patsubst %,$(BUILD)/zp-%.no,zplayer zpsrc zmv snddec sndlib http) $(BUILD)/zmv68k.no
+$(BUILD)/zp-zplayer.no $(BUILD)/zp-zpsrc.no: $(BUILD)/zp-%.no: display/zplayer/%.c display/zplayer/zplayer.h user/zmv.h user/sndlib.h user/sndproto.h user/snddec.h net/http/http.h user/socket.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Iuser -Idisplay/zt -Os -c $< -o $@
+$(BUILD)/zp-zmv.no: user/zmv.c user/zmv.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -O2 -DZMV_ASM -c $< -o $@
+$(BUILD)/zp-snddec.no $(BUILD)/zp-sndlib.no: $(BUILD)/zp-%.no: user/%.c user/snddec.h user/sndlib.h user/sndproto.h user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
+$(BUILD)/zp-http.no: net/http/http.c net/http/http.h | $(BUILD)
+	$(CC) $(UCFLAGS) -ffixed-a5 -Os -c $< -o $@
+$(BUILD)/zmv68k.no: user/zmv68k.S | $(BUILD)
+	$(CC) $(ASFLAGS) $< -o $@
+$(BUILD)/zenith-player.uelf: $(ZPLAYOBJS) $(ZLDEPS)
+	$(ZLLINK)
 # the desktop programs' configurable keys (display/keys.h: files' parser, shared with show, DESIGN D50), cold: -Os
 # D71 12.3: the remembered network places, zenith-files' and zenith-connect's (display/places.h)
 $(BUILD)/places.no: display/lib/places.c display/places.h user/libz.h user/usys.h | $(BUILD)
@@ -2228,7 +2245,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \
