@@ -370,9 +370,10 @@ with dropped pictures, a 68040/060 for all of them; large (25 fps): a 68060 or t
   `ZT_PROFILE`): the pass after each request (the overlay band, the push) is the suspect.
 - **Sound gaps on the 68020 while a film plays from a file:** 10-25 in 10 s (halves of 320 ms, the file read 4 KB at
   a time; 14-36 with 240 ms halves and 32 KB reads), while the same film from an HTTP stream had 1 and a WAV none.
-  sndd runs at nice -10 and displayd at -5; suspected: kernel sections in the picture's and the file's paths (a
-  disk read, the server's request) that sndd waits behind, or its tick-based seal. Next: a trace of each half's write
-  against `play -S`'s late/empty counts. Real 68030/060 machines have 4-10 times the room.
+  sndd's own counts (`play -S` during a WAV in the session: 18 empty, 0 late) say the player's half came too late,
+  not that sndd was late: the player's loop is held up longer than a half's slack (a picture's request, a disk read,
+  other programs starting). Next: a trace of each half's write time against its due time. Real 68030/060 machines
+  have 4-10 times the room.
 - **The kept copy:** every picture is also drawn into the window's kept copy (the server's rule for every drawing);
   skipping it for a playing film would halve the server's work, but a paused film must stay right when uncovered.
 - **Measured on real machines:** none yet. The 060 and the PiStorm (its HVS) should be timed with `-B` and `-v`.
