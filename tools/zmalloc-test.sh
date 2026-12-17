@@ -62,7 +62,7 @@ done
 [ $pass = 1 ] && echo "PASS three million random calls: every block's bytes kept, freed chunks given back"
 for sz in 100 20000; do
     o=$($Z room -r 16 $sz); k=$(echo "$o" | sed -n 's/^room: \([0-9]*\) KB.*/\1/p')
-    least=$([ $sz = 100 ] && echo 16384 || echo 8192)      # (16 and 8 MB: zenith-web on aminet.net, 2026-12-17)
+    least=$([ $sz = 100 ] && echo 16384 || echo 4096)      # (16 and 4 MB: zenith-web on aminet.net, 2026-12-17)
     [ -n "$k" ] && [ "$k" -ge $least ] && echo "PASS $o" || fail "the regions hold too little: $o (at least $least KB)"
 done
 # a modest program on a small machine holds at most about twice what it asked (the heap grows by its own size)
@@ -70,7 +70,7 @@ o=$($Z growth -r 16 400000); a=$(echo "$o" | sed -n 's/^growth: \([0-9]*\) KB as
 [ -n "$h" ] && [ "$h" -le $((a * 2 + 64)) ] && echo "PASS $o (at most twice)" || fail "a 400 KB program holds too much: $o"
 # realloc shrinking a block to a fraction gives the rest back (NetSurf's fetch buffers: 19 MB kept on aminet.net)
 o=$($Z shrink -r 16); r=$?
-b=$(echo "$o" | sed -n 's/.* \([0-9]*\) KB held before, \([0-9]*\) KB after (128 of 128 fit).*/\1 \2/p')
+b=$(echo "$o" | sed -n 's/.* \([0-9]*\) KB held before, \([0-9]*\) KB after (96 of 96 fit).*/\1 \2/p')
 [ $r = 0 ] && [ -n "$b" ] && [ ${b#* } -le $(( ${b% *} + 1024 )) ] && echo "PASS $o" ||
     fail "shrinking blocks did not give their room back ($r): $o"
 # trace: the most KB held at the peak (measured 2026-10-30, about 5% room), and what the old allocator held

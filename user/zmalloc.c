@@ -20,7 +20,7 @@
  *    free block of 64 KB or more (memory a program gave back: quick blocks would keep its chunks from going back).
  *  - A new chunk is at least the request with its headers; else 4 KB times 1.41 for every region the allocator
  *    holds (4, 6, 8, 12, 16 ... KB, plus 64 bytes so that two 4 KB blocks fit 8 KB's), and from 10 regions on at
- *    least the heap so far (so the last regions reach megabytes: a heap of about 20 MB in 16 regions, never much
+ *    least the heap's chunks so far (so the last regions reach megabytes: about 16 MB in 16 regions, never much
  *    more than twice what it uses), at most 64 MB; smaller when memory is short. (Until 2026-12-17 at most 4 MB: the
  *    16 regions held a heap of about 13 MB, and zenith-web failed on aminet.net's front page with plenty free.)
  *  - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 (6 stay for the
@@ -119,7 +119,7 @@ static struct zmstate {
     struct fblk *bin[NBIN];
     u32 binmap;                         /* bit i: bin i is not empty */
     struct chunk *chunks, *first;       /* the chunks held (newest first); the first one, never given back */
-    u32 nchunks, nown, heapsz;          /* chunks held, own regions held, the bytes of both */
+    u32 nchunks, nown, heapsz;          /* chunks held, own regions held, the chunks' bytes */
     struct fblk *fresh;                 /* the newest chunk's untouched rest (free, never used): not memory given
                                          * back (audit B3-11) */
 } zms;
@@ -310,7 +310,6 @@ COLD static struct mhdr *heap_get(u32 cap)
         h->cap = ((cap + 8 + 15) & ~15u) - 8;       /* a region of its own */
         h->tag = M_BIG;
         nown++;
-        heapsz += h->cap;               /* (own regions count in the heap's size: the chunks after them grow by it) */
         return h;
     }
     struct fblk *b = fit(cap);
@@ -411,7 +410,6 @@ COLD static void own_free(struct mhdr *h)
     ZM;
     h->tag = 0;
     nown--;
-    heapsz -= h->cap;
     sys_memfree(h);
 }
 COLD static void free_blk(struct mhdr *h)

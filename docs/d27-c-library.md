@@ -972,12 +972,14 @@ slots); the kernel's region loops (a pointer check in a region, `SYS_memalloc`, 
   gave back: quick blocks would pin its chunks; not the newest chunk's untouched rest, which a heap that has just
   grown always has: flushing for it at every free kept the lists empty, audit B3-11).
 - A new chunk: the request with its headers, else 4 KB times 1.41 for each region the allocator holds (4, 6, 8, 12, 16
-  ... KB, plus 64 bytes so two 4 KB blocks fit 8 KB's), from 10 regions on at least the heap so far (the chunks and
-  the regions of their own: a heap of about 16-20 MB in 16 regions, never much more than twice what a program uses, so
-  a small program on a 4 MB machine stays small), at most 64 MB; halved while memory is short. (Until 2026-12-17 a
-  chunk was at most 4 MB: the 16 regions held a heap of about 13 MB, and zenith-web failed on aminet.net's front page,
-  ~1,000 table rows, on a PiStorm with hundreds of MB free: "Memory ran low" and NetSurf's error page.) A chunk wholly
-  free again (after its quick blocks went back) goes back to the kernel, except the first one.
+  ... KB, plus 64 bytes so two 4 KB blocks fit 8 KB's), from 10 regions on at least the heap so far (its chunks;
+  regions of their own do not count, or a program holding big blocks, as the desktop does, takes a chunk as big:
+  zenith-web no longer started on the browser test's small machine): a heap of about 16 MB in 16 regions in small
+  blocks, never much more than twice what a program uses, so a small program on a 4 MB machine stays small), at most
+  64 MB; halved while memory is short. (Until 2026-12-17 a chunk was at most 4 MB: the 16 regions held a heap of about
+  13 MB, and zenith-web failed on aminet.net's front page, ~1,000 table rows, on a PiStorm with hundreds of MB free:
+  "Memory ran low" and NetSurf's error page.) A chunk wholly free again (after its quick blocks went back) goes back
+  to the kernel, except the first one.
 - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 regions (6 stay for the
   heap and the program's own `SYS_memalloc`); `free` gives it back at once. Past that, big blocks go into the chunks,
   so a program runs out of memory before it runs out of regions.

@@ -13,7 +13,7 @@
  *                                               and each trace's calls replayed 200 times, in ns
  *   zmalloc-host room [SIZE]                    how much the regions hold in blocks of SIZE (100) bytes
  *   zmalloc-host growth [SIZE]                  small blocks up to SIZE (400000) bytes asked: the bytes held
- *   zmalloc-host shrink                         100 blocks of 64 KB shrunk to 2000 bytes by realloc: what is held
+ *   zmalloc-host shrink                         64 blocks of 64 KB shrunk to 2000 bytes by realloc: what is held
  *   zmalloc-host grow                           a block grown in place takes only what it needs (DESIGN D52 9)
  *   zmalloc-host bad                            the checks: a pointer not given out and a double free are reported
  *                                               and ignored; a corrupt header next to a freed block stops
@@ -392,15 +392,15 @@ int main(int argc, char **argv)
         printf("growth: %u KB asked, %u KB held in %u regions\n", t / 1024, held / 1024, nreg);
         return 0;
     }
-    if (!strcmp(argv[1], "shrink")) {               /* 100 blocks of 64 KB shrunk to 2 KB (a fetch's buffer at its end) */
-        void *b[100];
-        for (int i = 0; i < 100; i++) if (!(b[i] = zm_malloc(65536))) return 1;
-        for (int i = 0; i < 100; i++) { memset(b[i], i, 2000); if (!(b[i] = zm_realloc(b[i], 2000))) return 1; }
-        for (int i = 0; i < 100; i++) for (int k = 0; k < 2000; k++) if (((unsigned char *)b[i])[k] != (unsigned char)i) return 2;
+    if (!strcmp(argv[1], "shrink")) {               /* 64 blocks of 64 KB shrunk to 2 KB (a fetch's buffer at its end) */
+        void *b[64];
+        for (int i = 0; i < 64; i++) if (!(b[i] = zm_malloc(65536))) return 1;
+        for (int i = 0; i < 64; i++) { memset(b[i], i, 2000); if (!(b[i] = zm_realloc(b[i], 2000))) return 1; }
+        for (int i = 0; i < 64; i++) for (int k = 0; k < 2000; k++) if (((unsigned char *)b[i])[k] != (unsigned char)i) return 2;
         uint32_t was = held;
-        int fit = 0;                                /* (the shrunk blocks' room is free again: 4 MB of new blocks fit in it) */
-        for (int i = 0; i < 128; i++) fit += zm_malloc(32768) != 0;
-        printf("shrink: 100 blocks of 64 KB shrunk to 2000 bytes; then 4 MB more: %u KB held before, %u KB after (%d of 128 fit)\n",
+        int fit = 0;                                /* (the shrunk blocks' room is free again: 3 MB of new blocks fit in it) */
+        for (int i = 0; i < 96; i++) fit += zm_malloc(32768) != 0;
+        printf("shrink: 64 blocks of 64 KB shrunk to 2000 bytes; then 3 MB more: %u KB held before, %u KB after (%d of 96 fit)\n",
                was / 1024, held / 1024, fit);
         return 0;
     }
