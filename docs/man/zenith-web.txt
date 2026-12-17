@@ -16,7 +16,8 @@ DESCRIPTION
     NetSurf's welcome page.
 
     The window: Back, Forward, Reload and Stop, the address field (Return
-    goes there), the tab bar (shown with two tabs or more), a bar for
+    goes there), the tab bar (shown with two tabs or more; a click on a
+    tab's x or the middle button closes it), a bar for
     messages, the page with its scroll bar, and the status line (the
     link under the pointer, what is loading). A click on a link follows
     it; a middle click or Ctrl+click opens it in a new tab; Shift+click

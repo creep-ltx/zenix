@@ -18,7 +18,8 @@ struct dpyev;
 /* the window's bar (zt_info's kinds, ZTI_*): text, up to 3 buttons, fn(bar) with bar->value the button pressed */
 void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct zt_w *), const char *fmt, ...)
     __attribute__((format(printf, 5, 6)));
-struct zt_w *zweb_page_widget(void);   /* the page's canvas (the keys go back to it) */
+struct zt_w *zweb_page_widget(void);
+void zweb_redraw(void);                 /* the page drawn again */   /* the page's canvas (the keys go back to it) */
 void zweb_open(const char *url, int tab);       /* an address opened in this tab, or a new one */
 nserror zweb_schedule(int ms, void (*cb)(void *), void *p);    /* NetSurf's scheduler */
 
@@ -48,7 +49,8 @@ void zweb_stack_report(void);           /* ... and its deepest use said at the e
 int zstore_path(const char *leaf, char *out, int room);    /* ~/.config/zenith-web/LEAF (the folder made) -> 0, -errno */
 void zstore_load(void);                 /* bookmarks, history and cookies read */
 void zstore_save_cookies(void);         /* the cookies written (mode 600) */
-void zstore_visit(const char *url, const char *title);     /* a page visited: into the history */
+void zstore_visit(const char *url, const char *title);
+void zstore_title(const char *url, const char *title);     /* the newest visit's missing title (in memory) */     /* a page visited: into the history */
 int zstore_bookmark_add(const char *url, const char *title);   /* -> 1 added, 0 already there, -errno */
 const char *zstore_complete(const char *typed);     /* the newest visited address the text starts (0: none) */
 void zstore_list(int which);            /* the list window: 0 bookmarks, 1 history */
@@ -65,7 +67,8 @@ struct nsurl;
 void zauth_build(struct zt_w *box);     /* the login bar (hidden) added to the window's box */
 int zauth_key(const struct dpyev *e);   /* Return and Esc in the login bar -> 1 taken */
 int zauth_focused(const struct zt_w *w);    /* w is one of the login bar's fields */
-void zauth_drop(void *cbpw);            /* a tab's browser_window went: its login asked no more */
+void zauth_drop(void *cbpw);
+int zauth_active(void);                 /* the login bar is up: the page behind it (NetSurf's own login page) not drawn */            /* a tab's browser_window went: its login asked no more */
 nserror zauth_login(struct nsurl *url, const char *realm, const char *username, const char *password,
                     nserror (*cb)(struct nsurl *url, const char *realm, const char *username, const char *password,
                                   void *pw), void *cbpw);

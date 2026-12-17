@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-web's HTTP logins (docs/d82-browser.md section 12): NetSurf's misc.login, asked in the window's login bar
- * (the user name, the password, "Remember the password", Log in, Cancel) while NetSurf shows its own login page
- * behind it. A remembered password lives in the keyring (user/zkr.c; service "web", the user name, the host as
+ * (the user name, the password, "Remember the password", Log in, Cancel). NetSurf loads its own login page
+ * (about:query/auth) for the flow, but the page is not drawn while the bar is up (zauth_active): one form, the bar's;
+ * Cancel goes back to the page before. A remembered password lives in the keyring (user/zkr.c; service "web", the user name, the host as
  * "HOST:PORT"), never in a file of the browser. At a login request the keyring is asked first, once per host in a
  * run: a wrong saved password then asks the user. The fetcher sends what NetSurf's urldb holds as Basic auth. */
 #include <errno.h>
@@ -15,6 +16,8 @@
 
 #include "utils/errors.h"
 #include "utils/nsurl.h"
+#include "netsurf/browser_window.h"
+#include "desktop/browser_history.h"
 #include "zweb.h"
 
 #define TRIEDMAX 16
@@ -101,6 +104,7 @@ static void on_login(struct zt_w *w)
     char *pcopy = strdup(pw);
     forget();
     show(0);
+    zweb_redraw();
     if (pcopy) {
         cb(url, realm, user, pcopy, cbpw);
         wipe(pcopy, strlen(pcopy));
@@ -112,10 +116,16 @@ static void on_login(struct zt_w *w)
 static void on_cancel(struct zt_w *w)
 {
     (void)w;
+    struct browser_window *bw = P.cbpw;
     zweb_log("login cancelled");
     forget();
     show(0);
+    if (bw && browser_window_back_available(bw))
+        browser_window_history_back(bw, false);
+    zweb_redraw();
 }
+
+int zauth_active(void) { return P.url && !(lbar->flags & ZWF_HIDE); }
 
 void zauth_build(struct zt_w *box)
 {

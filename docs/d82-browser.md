@@ -300,7 +300,7 @@ Built 2026-12-17 on branch `d83-web2`; *measured* with this branch's build and i
 claimed). Upstream is still unpatched: everything is in `ports/netsurf/zenix/` (zweb.c, zstore.c, zdl.c, zauth.c,
 zmem.c, zinflate.c), the link's `--wrap` and the generated entity table.
 
-**What works** (`tools/browser-test.sh`: 68 checks passed, run in fast mode, 15 minutes; `tools/browser-host-test.sh`:
+**What works** (`tools/browser-test.sh`: 71 checks passed, run in fast mode, 15 minutes; `tools/browser-host-test.sh`:
 24 checks): everything of section 12 but the pointer shapes. The FS-UAE test after step 1's pages: a cookie set; the
 page bookmarked (Ctrl+D); a second tab (Ctrl+T) with a gzip-coded page, Ctrl+Tab back, Ctrl+W; a GET form; a text
 field clicked and "Räksmörgås åäö" typed (the caret drawn) and sent by Return as POST (checked on the PC server, UTF-8
@@ -340,7 +340,12 @@ stack guard, so the stack is 128 KB now.
 - The keymap gives Ctrl+H as 8, so `<C-h>` never reached a program (taken for Backspace); `keys_code` now answers
   `KM_CH` for it (the Backspace key itself is raw 0x41).
 - The page canvas must grow and shrink (ZWF_GROW): with a fixed one the tab bar and the bars pushed the status line
-  out of the window.
+  out of the window. A canvas grows by default, so the tab bar's canvas has ZWF_GROW taken away: one row as high as
+  a control (24 pixels at 1x), each tab as wide as its title (at most 160 pixels, "..." when cut) with a close mark.
+- NetSurf loads its own login page (about:query/auth) behind `misc.login`; while the login bar is up the page is not
+  drawn, so the bar is the only form; Cancel goes back to the page before.
+- A page whose title arrives after its load ended kept the previous page's title in the history: a title is taken
+  only with the address it came with, and a late one fills the visit's empty title.
 - The test session at the emulator's stock speed took 2 h 45 min; in fast mode 15 min.
 
 **Not done in step 2:**
@@ -351,6 +356,5 @@ stack guard, so the stack is 128 KB now.
   changing upstream (a report to NetSurf), which this port does not do.
 - **The knockout arrays (189 KB of BSS):** their sizes are fixed in knockout.c with no way to set them from outside;
   knockout off would save them at the cost of drawing every covered box. Left as is.
-- A form's file field is still sent empty (a file chooser for it); NetSurf's own login page shows behind the login
-  bar (both work; the bar's is the one that remembers).
+- A form's file field is still sent empty (a file chooser for it).
 - The profile of layout and drawing on a real 68020 before any file goes -O2.

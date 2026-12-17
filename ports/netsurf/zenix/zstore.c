@@ -204,6 +204,17 @@ void zstore_visit(const char *url, const char *title)
     }
 }
 
+void zstore_title(const char *url, const char *title)
+{
+    if (nh && !strcmp(H[nh - 1].url, url) && !H[nh - 1].title[0] && title[0]) {
+        struct ent e;
+        if (ent_set(&e, url, title, H[nh - 1].t) == 0) {
+            ent_free(&H[nh - 1]);
+            H[nh - 1] = e;
+        }
+    }
+}
+
 int zstore_bookmark_add(const char *url, const char *title)
 {
     for (int i = 0; i < nb; i++)

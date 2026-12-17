@@ -190,6 +190,7 @@ def serial():
     s += ["wait setup-done 200", "sleep 1"]
     s += send("sudo /bin/ztgallery -fb %dx%dx4 -s /root/zw/s.txt" % (W, H)) + ["wait zenith: leaving 9000", "sleep 8"]
     s += mark(2, "ls -l .config/zenith-web Downloads; cat .config/zenith-web/bookmarks; keyring list")
+    s += mark(5, "cat .config/zenith-web/history")
     s += mark(3, "sync")
     s += ["sleep 2", "shot end"]
     print("\n".join(s))
@@ -236,7 +237,7 @@ def checks(out, serial_log, http_log, low_log):
     for path in ["/index.html", "/style.css", "/pic.png", "/pic.jpg", "/pic.gif", "/page2.html"]:
         check(any(r.startswith("http GET %s 200" % path) for r in req), "HTTP GET %s answered" % path)
     check(any(r.startswith("https GET /tls.html 200") for r in req), "HTTPS GET /tls.html answered")
-    steptwo(out, v1, v2, req)
+    steptwo(out, v1, v2, req, log)
     lowmem(out, low_log)
     for what, rgb, least, shots in EXPECT:
         for sh in shots:
@@ -253,7 +254,7 @@ def has(lines, text):
     return any(text in l for l in lines)
 
 
-def steptwo(out, v1, v2, req):
+def steptwo(out, v1, v2, req, serial_text):
     import filecmp
     j1, j2 = "\n".join(v1), "\n".join(v2)
     # the cookie: set by cookie.html; the second start's first request (the bookmark) carries it
@@ -269,6 +270,9 @@ def steptwo(out, v1, v2, req):
     # tabs
     check(has(v1, "zenith-web: tabs 2") and has(v1, "zenith-web: tab 1 of 2: http://rsa.test:"),
           "a second tab opened (Ctrl+T) and the first chosen again (Ctrl+Tab)")
+    tb = [re.search(r"tab bar (\d+)x(\d+), page \d+ \d+ \d+x(\d+)", l) for l in v1 if "zenith-web: tab bar " in l]
+    check(bool(tb) and tb[0] and int(tb[0].group(2)) <= 32 and int(tb[0].group(3)) >= 340,
+          "the tab bar one slim row, the page keeps its height %s" % [m.groups() for m in tb if m])
     i2 = [i for i, l in enumerate(v1) if "zenith-web: tabs 2" in l]
     check(bool(i2) and any("zenith-web: tabs 1" in l for l in v1[i2[0]:]), "a tab closed (Ctrl+W)")
     # gzip
@@ -295,6 +299,12 @@ def steptwo(out, v1, v2, req):
     check(has(v2, "zenith-web: url http://rsa.test:") and any(l.endswith("/gzip.html") and "zenith-web: url " in l for l in v2),
           "the address completed from the history (Tab) and opened")
     check(has(v2, "zenith-web: list history: "), "the history window")
+    hist = [l for l in serial_text.split("\n") if re.match(r"^\d+\t(http|file)", l)]
+    wrong = [l for l in hist if "/secret.html\t" in l and not l.endswith("\t") and not l.endswith("\tSecret page")]
+    check(len(hist) >= 5 and not wrong, "the history file: every page with its own title (or none) %s" % wrong)
+    sec = [l for l in v1 if "zenith-web: login asked" in l]
+    check(bool(sec) and has(v1, "zenith-web: page hidden behind the login bar"),
+          "NetSurf's own login page not drawn while the login bar is up")
     # the stack
     st = [l for l in v1 + v2 if "zenith-web: stack: " in l]
     for l in st:

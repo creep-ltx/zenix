@@ -156,6 +156,7 @@ struct gui_window {
     int cx, cy, ch;                     /* NetSurf's caret in the page (ch 0: none) */
     char url[1024];
     char title[200];
+    char title_url[1024];               /* the address the title came with (the history takes only a page's own) */
 };
 static struct gui_window *T[TABMAX], *G;
 static int nt, cur;
@@ -218,7 +219,7 @@ static void paint(struct zt_w *w, int x, int y, int ww, int hh)
     int win = w->win->id, x1 = x + ww, y1 = y + hh, px1 = w->x + page_w();
     if (x < px1) {
         int pr = x1 < px1 ? x1 : px1;
-        if (G && G->bw && browser_window_has_content(G->bw)) {
+        if (G && G->bw && browser_window_has_content(G->bw) && !zauth_active()) {
             struct redraw_context ctx = { .interactive = true, .background_images = true, .plot = &zweb_plotters };
             struct rect clip = { x, y, pr, y1 };
             zplot_begin(win, x, y, pr - x, hh);
@@ -235,8 +236,13 @@ static void paint(struct zt_w *w, int x, int y, int ww, int hh)
             } else
                 zplot_end();
             dpy_clip(win, x, y, ww, hh);
-        } else
+        } else {
+            static bool said;
+            if (zauth_active() && !said)
+                zweb_log("page hidden behind the login bar");
+            said = zauth_active();
             zt_fill(win, x, y, pr - x, hh, zt_th.col[ZC_FIELD]);
+        }
     }
     if (x1 > px1)
         sb_draw(win);
@@ -280,11 +286,33 @@ static void show_url(void)
     zt_draw(field);
 }
 
-/* ---- the tab bar ---- */
-static int tab_w(void)
+/* ---- the tab bar: one row, each tab as wide as its title (at most TABCAP, "..." when cut), a close mark at its
+ * right; all of them narrowed evenly when they do not fit ---- */
+#define ELLIPSIS "\xE2\x80\xA6"
+static short tbx[TABMAX + 1];           /* the tabs' left edges (window coordinates), and the last one's right */
+
+static const char *tab_text(int i)
 {
-    int w = nt ? tabbar->w / nt : tabbar->w;
-    return w > zt_px(60) ? zt_px(60) : w;
+    return T[i]->title[0] ? T[i]->title : T[i]->url[0] ? T[i]->url : "New tab";
+}
+static int tab_pad(void) { return zt_px(2); }
+static int tab_close_w(void) { return zt_textw(ZF_SMALL, "\xC3\x97", 2) + 2 * tab_pad(); }
+
+static void tab_places(void)
+{
+    int cap = zt_px(40), fixed = 2 * tab_pad() + tab_close_w() + 2, want[TABMAX], sum = 0;   /* (+2: the gap, a slack) */
+    for (int i = 0; i < nt; i++) {
+        int tw = zt_textw(ZF_SMALL, tab_text(i), (int)strlen(tab_text(i)));
+        want[i] = (tw < cap ? tw : cap) + fixed;
+        sum += want[i];
+    }
+    int room = tabbar->w, x = tabbar->x;
+    for (int i = 0; i < nt; i++) {
+        tbx[i] = (short)x;
+        int w = sum > room ? (int)((long)want[i] * room / sum) : want[i];
+        x += w > fixed ? w : fixed;
+    }
+    tbx[nt] = (short)x;
 }
 
 /* the longest start of s (UTF-8) that fits in w pixels, in bytes */
@@ -302,15 +330,24 @@ static int fit(int font, const char *s, int w)
 static void tb_paint(struct zt_w *w, int x, int y, int ww, int hh)
 {
     (void)x; (void)y; (void)ww; (void)hh;
-    int win = w->win->id, tw = tab_w(), pad = zt_px(2), fh = zt_font[ZF_SMALL].height;
+    int win = w->win->id, pad = tab_pad(), fh = zt_font[ZF_SMALL].height, cw = tab_close_w();
+    int ty = w->y + (w->h - fh) / 2;
+    tab_places();
     zt_fill(win, w->x, w->y, w->w, w->h, zt_th.col[ZC_PANEL]);
     zt_part(win, ZP_TABBAR, w->x, w->y, w->w, w->h);
     for (int i = 0; i < nt; i++) {
-        int tx = w->x + i * tw;
-        zt_part(win, i == cur ? ZP_TAB_A : ZP_TAB, tx, w->y, tw - 1, w->h);
-        const char *s = T[i]->title[0] ? T[i]->title : T[i]->url[0] ? T[i]->url : "New tab";
-        int n = fit(ZF_SMALL, s, tw - 2 * pad);
-        zt_text(win, ZF_SMALL, tx + pad, w->y + (w->h - fh) / 2, zt_th.col[i == cur ? ZC_TEXT : ZC_DIM], -1, s, n);
+        int tx = tbx[i], tw = tbx[i + 1] - tbx[i] - 1, room = tw - 2 * pad - cw;
+        unsigned fg = zt_th.col[i == cur ? ZC_TEXT : ZC_DIM];
+        zt_part(win, i == cur ? ZP_TAB_A : ZP_TAB, tx, w->y, tw, w->h);
+        const char *s = tab_text(i);
+        int len = (int)strlen(s), n = fit(ZF_SMALL, s, room);
+        if (n < len) {                  /* cut: "..." after what fits with it */
+            n = fit(ZF_SMALL, s, room - zt_textw(ZF_SMALL, ELLIPSIS, 3));
+            zt_text(win, ZF_SMALL, tx + pad, ty, fg, -1, s, n);
+            zt_text(win, ZF_SMALL, tx + pad + zt_textw(ZF_SMALL, s, n), ty, fg, -1, ELLIPSIS, 3);
+        } else
+            zt_text(win, ZF_SMALL, tx + pad, ty, fg, -1, s, n);
+        zt_text(win, ZF_SMALL, tx + tw - cw + pad, ty, zt_th.col[ZC_DIM], -1, "\xC3\x97", 2);
     }
 }
 
@@ -320,6 +357,8 @@ static void tabs_changed(void)
     if (!!(tabbar->flags & ZWF_HIDE) != hide) {
         tabbar->flags = (unsigned char)(hide ? tabbar->flags | ZWF_HIDE : tabbar->flags & ~ZWF_HIDE);
         zt_relayout(Z);
+        if (!hide)
+            zweb_log("tab bar %dx%d, page %d %d %dx%d", tabbar->w, tabbar->h, canvas->x, canvas->y, canvas->w, canvas->h);
     } else if (!hide)
         zt_draw(tabbar);
 }
@@ -353,12 +392,16 @@ static void tab_close(int i)
 
 static int tb_input(struct zt_w *w, const struct dpyev *e)
 {
+    (void)w;
     if (e->type != EV_BUTTON || (e->code & 0x80))
         return e->type == EV_BUTTON;
-    int i = (e->x - w->x) / (tab_w() ? tab_w() : 1);
+    tab_places();
+    int i = 0;
+    while (i < nt && e->x >= tbx[i + 1])
+        i++;
     if (i >= nt)
         return 1;
-    if ((e->code & 0x7F) == 3)          /* the middle button closes a tab */
+    if ((e->code & 0x7F) == 3 || e->x >= tbx[i + 1] - 1 - tab_close_w())    /* the middle button or the mark */
         tab_close(i);
     else
         tab_select(i);
@@ -631,6 +674,7 @@ static void go(const char *text, bool tab)
 static void open_url(const char *text, bool tab) { go(text, tab); }
 void zweb_open(const char *url, int tab) { go(url, tab != 0); }
 struct zt_w *zweb_page_widget(void) { return canvas; }
+void zweb_redraw(void) { redraw_page(); }
 static void on_field(struct zt_w *w)
 {
     completion = 0;
@@ -772,8 +816,8 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
         zweb_log("done %s: %dx%d, pictures in the server %d KB, fast RAM free %u KB", g->url, g->ew, g->eh,
                  zplot_upload_bytes() / 1024, mi[1] / 1024);
         if (g == G) zweb_status("Done");
-        if (!strncmp(g->url, "http", 4) || !strncmp(g->url, "file:", 5))
-            zstore_visit(g->url, g->title);
+        if ((!strncmp(g->url, "http", 4) || !strncmp(g->url, "file:", 5)) && !zauth_active())
+            zstore_visit(g->url, strcmp(g->title_url, g->url) ? "" : g->title);   /* (a title of this page only) */
         break;
     }
     default:
@@ -784,6 +828,9 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
 static void gw_set_title(struct gui_window *g, const char *t)
 {
     snprintf(g->title, sizeof g->title, "%s", t ? t : "");
+    snprintf(g->title_url, sizeof g->title_url, "%s", g->url);
+    if (!g->busy && !zauth_active())
+        zstore_title(g->url, g->title);     /* (a title that came after the page was done)*/
     if (g == G && Z)
         dpy_title(Z->id, g->title[0] ? g->title : "Zenith Web");
     if (Z && nt > 1) zt_draw(tabbar);
@@ -963,8 +1010,8 @@ int main(int argc, char **argv)
     b_stop = zt_add(tb, zt_button("Stop", on_stop));
     field = zt_add(tb, zt_field(urlbuf, sizeof urlbuf, on_field));
     field->flags |= ZWF_GROW;
-    tabbar = zt_add(box, zt_canvas(zt_px(40), zt_th.row, tb_paint, tb_input));
-    tabbar->flags |= ZWF_FILL | ZWF_HIDE;
+    tabbar = zt_add(box, zt_canvas(zt_px(40), zt_th.control, tb_paint, tb_input));
+    tabbar->flags = ZWF_FILL | ZWF_HIDE;   /* (one row: a canvas grows by default, this one must not) */
     bar = zt_add(box, zt_infobar());
     bar->flags |= ZWF_FILL;
     zauth_build(box);
