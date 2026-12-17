@@ -301,3 +301,7 @@ Zenith Calendar (D80) syncs with CalDAV servers (Nextcloud, iCloud), .ics subscr
 ## 2026-12-17: The browser before the rest of the media work (partner)
 
 The partner: "I'm more excited for the web browser than the video player." New order: Zenith Player's speed fixes (in progress) finish, then the web browser (NetSurf with a native Zenith front end, per 2026-12-14), then the PiStorm video plane (the HVS shows and scales the picture), YouTube through the NAS, and the music player. Video is for fast machines (68060, PiStorm); slower ones play the small preset.
+
+## 2026-12-17: Package versions as x.y.z (partner)
+
+The partner: every package says 0.2 whatever its build, which is "not very helpful". Packages get versions x.y.z. The first two parts change only when we really mean it (a new major or minor version, decided on purpose). The third part rises every time a package's contents change in a release. The release number (2026121706 and so on) stays what zpkg orders updates by; x.y.z is what people read (zpkg -Q, Software, About). The implementation is a separate task: tools/mkzup.py and the release script keep a per-package counter, bumped when a package's contents differ from the last published ones.
