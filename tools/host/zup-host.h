@@ -66,6 +66,7 @@ struct uproc { u32 pid, ppid, state, mem; char name[16]; int nice; u32 pri; u32 
 #define UPDNOTE_CONFIRMED 3u
 #define FS_MARK 25
 
+static inline void *sys_memalloc(u32 n) { return malloc(n); }    /* zup's one fixed region (the inflater's) */
 int sys_open(const char *p, int fl);
 u32 sys_umask(u32 mask);
 int sys_close(int fd);

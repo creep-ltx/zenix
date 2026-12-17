@@ -79,7 +79,17 @@ int zf_manifest_parse(struct zf_pkg *p, char *text, unsigned len, const char *wh
     memset(p, 0, sizeof *p);
     p->text = text; p->textlen = len;
     if (strncmp(text, "zpkg 1\n", 7)) { zf_say("%s: not a zpkg 1 manifest", where); return -EINVAL; }
+    /* the entries' table at its size: every f, c, d and l line counted first. (It grew by doubling from 64: 170 KB
+     * of tables for 49 KB of entries over 48 installed packages, held by zpkg and by zup at once, so zup's inflater
+     * found no 43 KB on 2 MB of chip RAM: sysupdate-test m, 2026-12-17.) A miscount only means a realloc below */
     int cap = 0;
+    for (const char *l = text; *l; ) {
+        if ((*l == 'f' || *l == 'c' || *l == 'd' || *l == 'l') && l[1] == ' ') cap++;
+        while (*l && *l != '\n') l++;
+        if (*l) l++;
+    }
+    if (cap > ZF_MAXENT) cap = ZF_MAXENT;
+    if (cap && !(p->ent = malloc((unsigned)cap * sizeof *p->ent))) { zf_say("out of memory"); return -ENOMEM; }
     for (char *l = text, *e; *l; l = e) {
         for (e = l; *e && *e != '\n'; e++) ;
         if (*e) *e++ = 0;
@@ -131,7 +141,7 @@ int zf_manifest_parse(struct zf_pkg *p, char *text, unsigned len, const char *wh
             for (int i = 0; i < p->nent; i++)
                 if (!strcmp(p->ent[i].path, x.path)) { zf_say("%s: %s is listed twice", where, x.path); return -EINVAL; }
             if (p->nent == cap) {
-                cap = cap ? cap * 2 : 64;
+                cap = cap ? cap * 2 : 16;
                 struct zf_ent *ne = realloc(p->ent, (unsigned)cap * sizeof *ne);
                 if (!ne) { zf_say("out of memory"); return -ENOMEM; }
                 p->ent = ne;

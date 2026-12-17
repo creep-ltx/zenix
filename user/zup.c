@@ -890,13 +890,20 @@ static int tgz_at(struct zf_pkg *k, u32 pos, const u8 **p, u32 *n)
     *p = inbuf; *n = want;
     return 0;
 }
+/* the inflater's window and state (43 KB): one region from the kernel, taken before the package database fills the
+ * heap (inflate_take at the start of an install). Two mallocs after it found no 32 KB piece on 2 MB of chip RAM with
+ * zpkg waiting beside zup, 92 KB free in pieces (sysupdate-test m, 2026-12-17) */
+static u8 *inflate_mem;
+static int inflate_take(void)
+{
+    if (!inflate_mem) inflate_mem = sys_memalloc(TINFL_LZ_DICT_SIZE + sizeof(tinfl_decompressor));
+    return inflate_mem ? 0 : -ENOMEM;
+}
 static int unpack(struct zf_pkg *k)
 {
-    static u8 *dict;
-    static tinfl_decompressor *dec;
-    if (!dict) dict = malloc(TINFL_LZ_DICT_SIZE);
-    if (!dec) dec = malloc(sizeof *dec);
-    if (!dict || !dec) { say("out of memory"); return -ENOMEM; }
+    if (inflate_take()) { say("out of memory (%u KB for unpacking)", (u32)(TINFL_LZ_DICT_SIZE + sizeof(tinfl_decompressor)) / 1024); return -ENOMEM; }
+    u8 *dict = inflate_mem;
+    tinfl_decompressor *dec = (tinfl_decompressor *)(inflate_mem + TINFL_LZ_DICT_SIZE);
     const u8 *in;
     u32 len = k->tgzlen, pos = 10, inn = 0;
     if (len < 18) { say("package %s: not gzip data", k->name); return -EINVAL; }
@@ -1747,6 +1754,7 @@ static int live_main(int argc, char **argv)            /* zup -f FILE [-d], zup 
         return 1;
     }
     free(j);
+    if (f) inflate_take();                              /* (before the database: its failure is unpack's to say) */
     int r = recover() < 0 ? -EIO : 0;
     db_reset();
     if (r) say("nothing done: check the root (fsck.ext2) first");
@@ -1787,6 +1795,7 @@ int main(int argc, char **argv)
     struct uproc me, par;
     if (proc_get(sys_getpid(), &me) && proc_get((int)me.ppid, &par) && !strcmp(par.name, "boot"))
         sys_unlink(LOCK);                               /* boot's run: nothing else runs, a lock is from before */
+    if (u.addr && u.size) inflate_take();               /* (before the database: its failure is unpack's to say) */
     u32 base = peek_base(), pv = newest_prev();
     if (!(u.addr && u.size) && (sys_lstat(JOURNAL, &st) == 0 || (pv > u.kvnum && ((u.flags & UPD_F_ROLLBACK) || base > u.kvnum)))) {
         int lr = lock_take();
