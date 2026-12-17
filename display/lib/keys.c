@@ -273,7 +273,8 @@ int keys_code(const struct dpyev *e)
     }
     u8 b = (u8)e->ch[0];
     if (!b) return 0;
-    if (ct && (b == 'h' || b == 'H')) return KM_CH;    /* (D70 29: Ctrl-H is not Backspace) */
+    if (ct && (b == 'h' || b == 'H' || b == 8)) return KM_CH;    /* (D70 29: Ctrl-H is not Backspace; the keymap
+                                                                 * may give Ctrl-H as 8: Backspace itself is 0x41 above) */
     if (ct && isalpha(b)) return b & 0x1F;
     if (b < 0x80) return b;
     if (b >= 0xC2 && b < 0xE0 && ((u8)e->ch[1] & 0xC0) == 0x80) {
