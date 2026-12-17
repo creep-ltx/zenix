@@ -327,3 +327,10 @@ every window pause; Ctrl-Amiga-Amiga restarts into Zenix and unsaved work is los
 sessions, terminal windows and `wasabi run` are refused); it now asks standard input alone to be the console, which
 the desktop's programs have. The display server lets go of the screen for the session through the console switch's
 handshake.
+
+## 2026-12-17: Zenith's look reworked, later (partner)
+
+"Later the entire UI must be a bit reworked. There are a lot of empty space, some fonts are massive even though I set
+a font size and so on. Bar is very wide, button bars in applications takes up a lot of space and so on." Approved as a
+later item, after the browser work: tighter spacing in the kit's widgets and windows, every text following the font
+size set in Settings, a narrower panel, slimmer button bars. A design note comes first; nothing is built yet.
