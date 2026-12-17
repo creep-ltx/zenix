@@ -976,9 +976,15 @@ slots); the kernel's region loops (a pointer check in a region, `SYS_memalloc`, 
   regions of their own do not count, or a program holding big blocks, as the desktop does, takes a chunk as big:
   zenith-web no longer started on the browser test's small machine): a heap of about 16 MB in 16 regions in small
   blocks, never much more than twice what a program uses, so a small program on a 4 MB machine stays small), at most
-  64 MB; halved while memory is short. (Until 2026-12-17 a chunk was at most 4 MB: the 16 regions held a heap of about
-  13 MB, and zenith-web failed on aminet.net's front page, ~1,000 table rows, on a PiStorm with hundreds of MB free:
-  "Memory ran low" and NetSurf's error page.) A chunk wholly free again (after its quick blocks went back) goes back
+  64 MB; in the last 3 regions twice the heap so far. While memory is short: as near the biggest free piece as 4 KB
+  (halved until one fits, then a few tries upwards), not the first half that fits. (Until 2026-12-17 a chunk was at
+  most 4 MB: the 16 regions held a heap of about 13 MB, and zenith-web failed on aminet.net's front page, ~1,000
+  table rows, on a PiStorm with hundreds of MB free: "Memory ran low" and NetSurf's error page. Then, with plain
+  doubling, it still ran out of regions there, holding 19.7 MB with 1.8 GB free (D85, measured in FS-UAE with 256 MB:
+  the trace replayed on the PC needed 16 regions at its peak, so one region held by anything else was too many); and
+  on a 24 MB machine with memory short, halving used the regions up in crumbs: 64 KB refused with 3.4 MB free.
+  `zmalloc-host short` models free memory in pieces: 6,342 KB of 8,000 reached, halving alone 5,499.) A chunk wholly
+  free again (after its quick blocks went back) goes back
   to the kernel, except the first one.
 - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 regions (6 stay for the
   heap and the program's own `SYS_memalloc`); `free` gives it back at once. Past that, big blocks go into the chunks,

@@ -21,8 +21,11 @@
  *  - A new chunk is at least the request with its headers; else 4 KB times 1.41 for every region the allocator
  *    holds (4, 6, 8, 12, 16 ... KB, plus 64 bytes so that two 4 KB blocks fit 8 KB's), and from 10 regions on at
  *    least the heap's chunks so far (so the last regions reach megabytes: about 16 MB in 16 regions, never much
- *    more than twice what it uses), at most 64 MB; smaller when memory is short. (Until 2026-12-17 at most 4 MB: the
- *    16 regions held a heap of about 13 MB, and zenith-web failed on aminet.net's front page with plenty free.)
+ *    more than twice what it uses), in the last 3 regions twice the heap (so the regions reach far more than 16 MB:
+ *    a program's own regions of 8 KB blocks may hold some of the 16), at most 64 MB. When memory is short, as near
+ *    the biggest free piece as 4 KB (a few more tries): a request halved until it fitted used the regions up in
+ *    crumbs. (Until 2026-12-17 at most 4 MB and then plain doubling: zenith-web ran out of regions on aminet.net's
+ *    front page with 1.8 GB free, a 64 KB request failed with 3.4 MB free.)
  *  - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 (6 stay for the
  *    heap and the program's own SYS_memalloc); free() gives it back at once.
  *  - A chunk whose blocks are all free again (after its quick blocks went back) goes back to the kernel, except
@@ -320,10 +323,17 @@ COLD static struct mhdr *heap_get(u32 cap)
     u32 least = cap + 24, k = nchunks + nown < 20 ? nchunks + nown : 20;
     u32 want = (CHUNK_MIN << k / 2) / 2 * (k & 1 ? 3 : 2) + 64;     /* (+64: two 4 KB blocks fit 8 KB's chunk) */
     if (nchunks + nown >= BIG_REGS && heapsz > want) want = heapsz;
+    if (nchunks + nown >= ZM_NREG - 3 && heapsz > want / 2) want = heapsz * 2;     /* the last 3: twice the heap */
     if (want > CHUNK_MAX) want = CHUNK_MAX;
     if (want < least) want = (least + 15) & ~15u;
     struct chunk *c;
+    u32 asked = want;
     while (!(c = sys_memalloc(want)) && want / 2 >= least) want /= 2;      /* smaller if memory is short */
+    for (u32 step = want / 2; c && want < asked && step >= 4096; step /= 2) {
+        sys_memfree(c);                 /* short: as near the biggest free piece as 4 KB (crumbs use up regions) */
+        if ((c = sys_memalloc(want + step))) want += step;
+        else c = sys_memalloc(want);
+    }
     if (!c && !(c = sys_memalloc(want = least))) return 0;
     c->size = want;
     c->next = chunks;

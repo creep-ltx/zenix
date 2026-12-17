@@ -65,6 +65,11 @@ for sz in 100 20000; do
     least=$([ $sz = 100 ] && echo 16384 || echo 4096)      # (16 and 4 MB: zenith-web on aminet.net, 2026-12-17)
     [ -n "$k" ] && [ "$k" -ge $least ] && echo "PASS $o" || fail "the regions hold too little: $o (at least $least KB)"
 done
+# memory short and in pieces (a busy machine): a chunk is as big as the biggest piece, not halved until it fits, so the
+# 16 regions are not used up by crumbs (zenith-web on 24 MB refused 64 KB with 3.4 MB free, 2026-12-17; halving alone
+# reached 5,499 KB of 8,000 here)
+o=$($Z short -r 16 8000); k=$(echo "$o" | sed -n 's/^short: \([0-9]*\) KB.*/\1/p')
+[ -n "$k" ] && [ "$k" -ge 6000 ] && echo "PASS $o" || fail "short memory in pieces: too little used: $o (at least 6000 KB)"
 # a modest program on a small machine holds at most about twice what it asked (the heap grows by its own size)
 o=$($Z growth -r 16 400000); a=$(echo "$o" | sed -n 's/^growth: \([0-9]*\) KB asked, \([0-9]*\) KB held.*/\1/p'); h=$(echo "$o" | sed -n 's/.*asked, \([0-9]*\) KB held.*/\1/p')
 [ -n "$h" ] && [ "$h" -le $((a * 2 + 64)) ] && echo "PASS $o (at most twice)" || fail "a 400 KB program holds too much: $o"

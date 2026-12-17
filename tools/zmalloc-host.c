@@ -35,18 +35,27 @@ void *zm_calloc(size_t n, size_t s);
 /* ---- the kernel's regions ---- */
 #define NREG 64                             /* slots; reg_max (-r, default 8: kernel/kernel.h) is the limit */
 static int reg_max = 8;
-static struct { void *p; uint32_t n; } reg[NREG];
+static struct { void *p; uint32_t n; int pc; } reg[NREG];
+/* "short": the kernel's free memory as pieces (a busy machine's: KB/2, KB/4 ... 16 KB), a region from the smallest
+ * piece it fits; given back to its piece */
+#define NPIECE 16
+static uint32_t piece[NPIECE]; static int npiece;
 static uint32_t held, held_peak, nreg, nreg_peak;
 static uint32_t kcost(uint32_t n) { return ((n + 15) & ~15u) + 16; }   /* kernel/mem.c's header and rounding */
 void *sys_memalloc(uint32_t n)
 {
     if (!n || nreg >= (uint32_t)reg_max) return 0;
+    int pc = -1;
+    for (int k = 0; k < npiece; k++)
+        if (piece[k] >= kcost(n) && (pc < 0 || piece[k] < piece[pc])) pc = k;
+    if (npiece && pc < 0) return 0;
     for (int i = 0; i < NREG; i++)
         if (!reg[i].p) {
             void *p = aligned_alloc(16, (n + 15) & ~15u);
             if (!p) return 0;
             memset(p, 0xA5, n);             /* the kernel does not clear a region */
-            reg[i].p = p; reg[i].n = n;
+            reg[i].p = p; reg[i].n = n; reg[i].pc = pc;
+            if (pc >= 0) piece[pc] -= kcost(n);
             if (getenv("ZM_VERBOSE")) fprintf(stderr, "  region +%u\n", n);
             nreg++; held += kcost(n);
             if (nreg > nreg_peak) nreg_peak = nreg;
@@ -65,6 +74,7 @@ int sys_memfree(void *p)
     for (int i = 0; i < NREG; i++)
         if (reg[i].p == p && p) {
             held -= kcost(reg[i].n); nreg--;
+            if (reg[i].pc >= 0) piece[reg[i].pc] += kcost(reg[i].n);
             if (getenv("ZM_VERBOSE")) fprintf(stderr, "  region -%u\n", reg[i].n);
             free(p); reg[i].p = 0;
             return 0;
@@ -408,6 +418,13 @@ int main(int argc, char **argv)
         uint32_t n = argc > 2 ? (uint32_t)atoi(argv[2]) : 100, t = 0;
         while (t < 0x10000000u && zm_malloc(n)) t += n;
         printf("room: %u KB in blocks of %u bytes, %u regions\n", t / 1024, n, nreg);
+        return 0;
+    }
+    if (!strcmp(argv[1], "short")) {                /* memory short: how much of KB (in pieces) blocks of 100 reach */
+        uint32_t kb = argc > 2 ? (uint32_t)atoi(argv[2]) : 3400, t = 0;
+        for (uint32_t s = kb / 2; s >= 16 && npiece < NPIECE; s /= 2) piece[npiece++] = s << 10;
+        while (t < 0x10000000u && zm_malloc(100)) t += 100;
+        printf("short: %u KB in blocks of 100 bytes of %u KB free in %d pieces, %u regions\n", t / 1024, kb, npiece, nreg);
         return 0;
     }
     if (!strcmp(argv[1], "bad")) return badtest();
