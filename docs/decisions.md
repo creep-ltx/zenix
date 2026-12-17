@@ -334,3 +334,17 @@ handshake.
 a font size and so on. Bar is very wide, button bars in applications takes up a lot of space and so on." Approved as a
 later item, after the browser work: tighter spacing in the kit's widgets and windows, every text following the font
 size set in Settings, a narrower panel, slimmer button bars. A design note comes first; nothing is built yet.
+
+## 2026-12-18: An office suite for Zenith (partner)
+
+Replaces "an office suite ... is a future wish, not scheduled" (2026-12-14, "Documents") and D70's "no office suite".
+Approved: four Zenith programs sharing one core (the formula engine, file storage, PDF export written once): a
+spreadsheet, a home budget program, a database where the user designs their own (phone book, record collection and the
+like, from templates or from scratch) and a word processor. Built in that order (the budget reuses the spreadsheet's
+formulas and charts; the database's storage serves the budget), after everything already in the order of work
+(2026-12-14's list and the later items above). The partner's condition: each program complete and usable, with the
+features expected of modern office programs, not a demo. Opening common formats (Word, Excel, LibreOffice) is a nice to
+have: an optional part loaded only when used; the programs' own formats plus CSV and PDF come first. Zenix has no
+printer support, so PDF export is how a document is printed. The golden path holds (loaded on demand, only what
+changed redrawn, sizes measured). A design note comes first, after a search for small existing code worth reusing;
+nothing is built yet.
