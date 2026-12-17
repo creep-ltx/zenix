@@ -180,6 +180,9 @@ The build gives every package the build's number, and the kernel carries it in `
 - **Images** (`mkroot.sh`'s `installdb`) take their database versions from the repository state the release made
   (mkrepo writes the manifests for installdb), so a fresh image never looks newer or older than its list.
 - This is defined before step 1, which builds mkrepo.
+- **Version strings** (DESIGN D86, docs/d86-package-versions.md): mkrepo gives each changed package the string x.y.z
+  (z one above the listed one's), the system its own x.y.z fixed before the build (`mkrepo.py nextsys`); the number
+  above still orders everything.
 
 ## 4. The local database and the operations
 

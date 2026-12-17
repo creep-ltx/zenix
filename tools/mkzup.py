@@ -5,7 +5,9 @@ section 3, "Updates"). The bundle and the manifest are frozen formats (CLAUDE.md
 
   mkzup.py packages BUILD "UAPPS"        the standard packages from a build: BUILD/pkg/NAME.manifest + NAME.tgz
                                          (zup and base, the base group; the families of FAMILIES and base-man,
-                                         DESIGN D22 8.4.4; the version from kernel/version.h, or ZVNUM/ZVSTR)
+                                         DESIGN D22 8.4.4; the version from kernel/version.h, or ZVNUM/ZVSTR;
+                                         the string: the base group's the system's, another package's its
+                                         series x.y, tools/pkgseries or ZENIX_SERIES: mkrepo.py adds .z, D86)
   mkzup.py pkg OUTDIR NAME VNUM VSTR [--group G] [--dep NAME:VNUM]... [--desc TEXT] [--takes NAME]... ENTRY...
         one package from explicit entries (the tests): f:MODE:UID:GID:SRC:/PATH (a file), c:... (a config file the
         owner may edit), l:TARGET:/PATH (a symbolic link), d:MODE:UID:GID:/PATH (a directory)
@@ -63,12 +65,39 @@ def die(msg):
     sys.exit(1)
 
 
+def series():
+    """x.y of every version string: kernel/version.h's ZENIX_SERIES (DESIGN D86)"""
+    t = open(os.path.join(ROOT, "kernel", "version.h")).read()
+    return re.search(r'#define ZENIX_SERIES "([0-9]+\.[0-9]+)"', t).group(1)
+
+
 def version_h():
-    """the number and string of kernel/version.h, unless ZVNUM / ZVSTR are set (a test build's own)"""
+    """the number and string of kernel/version.h (the string: the series), unless ZVNUM / ZVSTR are set (a release's
+    system string, tools/mkrepo.py nextsys; a test build's own)"""
     t = open(os.path.join(ROOT, "kernel", "version.h")).read()
     n = re.search(r'#define ZENIX_VNUM (\d+)u', t).group(1)
-    s = re.search(r'#define ZENIX_VSTR "([^"]*)"', t).group(1)
-    return int(os.environ.get("ZVNUM") or n), os.environ.get("ZVSTR") or s
+    return int(os.environ.get("ZVNUM") or n), os.environ.get("ZVSTR") or series()
+
+
+SERIES_RE = re.compile(r'^[0-9]{1,5}\.[0-9]{1,5}$')
+
+
+def pkg_series():
+    """{package: x.y} from tools/pkgseries (DESIGN D86: a package's own series, decided on purpose); the others have
+    the system's"""
+    out = {}
+    try:
+        lines = open(os.path.join(HERE, "pkgseries")).read().split("\n")
+    except OSError:
+        return out
+    for i, ln in enumerate(lines, 1):
+        w = ln.split("#")[0].split()
+        if not w:
+            continue
+        if len(w) != 2 or not NAME_PKG_RE.match(w[0]) or not SERIES_RE.match(w[1]):
+            die("tools/pkgseries:%d: not \"NAME X.Y\"" % i)
+        out[w[0]] = w[1]
+    return out
 
 
 def sha(data):
@@ -492,6 +521,8 @@ def binname(p):
 
 def std_packages(build, uapps):
     vnum, vstr = version_h()
+    sysxy, own = series(), pkg_series()
+    sx = lambda n: own.get(n, sysxy)    # a package outside the base group: its series (D86; tools/mkrepo.py adds .z)
     out = os.path.join(build, "pkg")
     zx = lambda p: os.path.join(build, p + ".zx")
     progs = uapps.split()
@@ -626,13 +657,13 @@ def std_packages(build, uapps):
                 ents += [("d", 0o755, 0, 0, None, d) for d in ("/" + "/".join(parts[:i + 1]) for i in range(len(parts)))
                          if d not in have]
                 ents += [("c", 0o644, 0, 0, os.path.join(ROOT, "rootfs", f), "/" + f)]
-            make_package(out, fam, vnum, vstr, ents, deps=[("base", vnum)] + [(d, vnum) for d in FAMILY_DEPS.get(fam, [])],
+            make_package(out, fam, vnum, sx(fam), ents, deps=[("base", vnum)] + [(d, vnum) for d in FAMILY_DEPS.get(fam, [])],
                          desc=desc, takes=("utils", "man") + tuple(FAMILY_TAKES.get(fam, ())))
             names.append(fam)
         if "zpkg" in progs:                 # the bootstrap package (BOOTSTRAP above): this build's zpkg, under its own name
             # (its page goes with base-man: an image has the page but not this package, so it may not own it)
             ents = [("f", 0o755, 0, 0, zx("zpkg"), "/bin/zpkg-new")]
-            make_package(out, "zpkg-new", vnum, vstr, ents, deps=[("base", BOOTSTRAP["zpkg-new"])],
+            make_package(out, "zpkg-new", vnum, sx("zpkg-new"), ents, deps=[("base", BOOTSTRAP["zpkg-new"])],
                          desc="zpkg that writes the system update itself, for a system older than that")
             names.append("zpkg-new")
         # the remote control daemon (DESIGN D24, /sbin/wasabid): a package of its own, off until root writes
@@ -642,7 +673,7 @@ def std_packages(build, uapps):
             if "wasabid.txt" in pages:
                 ents += mandirs + [("f", 0o644, 0, 0, pages["wasabid.txt"], "/usr/man/wasabid.txt")]
                 taken.add("wasabid.txt")
-            make_package(out, "wasabid", vnum, vstr, ents, deps=[("base", vnum)],
+            make_package(out, "wasabid", vnum, sx("wasabid"), ents, deps=[("base", vnum)],
                          desc="the remote control daemon (the Wasabi protocol), off by default",
                          takes=("utils", "man"))      # as every family: the split's rule (D22 8.4.4)
             names.append("wasabid")
@@ -651,9 +682,9 @@ def std_packages(build, uapps):
         # pkg/list rule, which says on a line when it is left out); never on an image, never in the base group
         om = os.path.join(build, "openmui")
         if os.path.exists(os.path.join(om, ".openmui-build")):
-            names.append(openmui_package(out, om, vnum, vstr))
+            names.append(openmui_package(out, om, vnum, sx("openmui")))
         rest = sorted(f for f in pages if f not in taken)
-        make_package(out, "base-man", vnum, vstr, mandirs + [("f", 0o644, 0, 0, pages[f], "/usr/man/" + f) for f in rest],
+        make_package(out, "base-man", vnum, sx("base-man"), mandirs + [("f", 0o644, 0, 0, pages[f], "/usr/man/" + f) for f in rest],
                      deps=[("base", vnum)], desc="the manual pages of the base system and of what is not a command",
                      takes=("man",))
         names.append("base-man")

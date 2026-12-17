@@ -2102,8 +2102,8 @@ static int u32cmp(const void *a, const void *b)
 /* the one-system command line (docs/audit-2026-11-23-one-system.md section 3), written here: zld builds on the PC
  * too, and by tcc from this file alone (tools/tcc-test.sh): the version is kernel/version.h's, which the Makefile
  * gives with -include; the same number stands here for a build without it */
-#ifndef ZENIX_VSTR
-#define ZENIX_VSTR "0.2"
+#ifndef ZENIX_SERIES
+#define ZENIX_SERIES "0.2"
 #endif
 static const char USAGE[] = "usage: zld [-v] [-s STACK] [-M MAP] [--debug=FILE] [--defsym=SYM=VALUE] [--wrap=SYM] [-L DIR] -o OUT "
                             "FILE.o|LIB.a|-lNAME ...\n";
@@ -2452,7 +2452,7 @@ static int assigns(int f, const char *path)
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "--help")) { fputs(USAGE, stdout); return 0; }
-    if (argc == 2 && !strcmp(argv[1], "--version")) { puts("zld " ZENIX_VSTR); return 0; }
+    if (argc == 2 && !strcmp(argv[1], "--version")) { puts("zld " ZENIX_SERIES); return 0; }
     if (argc > 2 && !strcmp(argv[1], "--a5-list")) {     /* (D74, for tools/zld-host-test.sh) each function's a5 */
         int k;
         files = xalloc(argc * sizeof *files);

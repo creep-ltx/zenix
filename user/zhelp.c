@@ -363,7 +363,7 @@ ZCOLD void zopt(int argc, char **argv, const char *usage)
     zo_argv = argv;
     if (argc < 2) return;
     if (!strcmp(argv[1], "--help")) { zo_put(1, usage); zo_exit(0); }
-    if (!strcmp(argv[1], "--version")) { zo_put(1, zprogname()); zo_put(1, " " ZENIX_VSTR "\n"); zo_exit(0); }
+    if (!strcmp(argv[1], "--version")) { zo_put(1, zprogname()); zo_put(1, " " ZENIX_SERIES "\n"); zo_exit(0); }
 }
 /* DESIGN D64: argv's --color[=WHEN] (color_arg; bare: what --color alone means) into *mode (0 never, 1 always, 2 auto):
  * 1 when it was that option, 0 when not; an unknown WHEN ends the program (status 2) with "NAME: invalid argument for

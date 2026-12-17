@@ -48,14 +48,15 @@ def py(tool, *a, env=None):
 
 
 # ---- synthetic builds ----
-def mkbuild(d, vnum, kernel=b"kernel one", files=None, extra=(), abi=None):
+def mkbuild(d, vnum, kernel=b"kernel one", files=None, extra=(), abi=None, vstr="0.3", pstr="0.3", pstrs=None):
     """a build directory as the Makefile leaves it: kernel.bin (with its ZVER record) and pkg/ from tools/mkzup.py.
-    files: package -> content of its one program; extra: (name, mkzup pkg arguments) added after man"""
+    files: package -> content of its one program; extra: (name, mkzup pkg arguments) added after man; vstr: the
+    kernel's string (a release's: x.y.z, DESIGN D86), pstr: the packages' (mkzup: the series)"""
     files = dict({"zup": b"zup 1", "base": b"init 1", "awk": b"awk 1", "man": b"page 1"}, **(files or {}))
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(os.path.join(d, "src"))
     open(os.path.join(d, "kernel.bin"), "wb").write(
-        b"\x60\x00" + kernel + b"\0" * 6 + b"ZVER" + struct.pack(">I", vnum) + b"0.3".ljust(16, b"\0") +
+        b"\x60\x00" + kernel + b"\0" * 6 + b"ZVER" + struct.pack(">I", vnum) + vstr.encode().ljust(16, b"\0") +
         (b"ZSRV" + struct.pack(">I", 1) + b"ZABI" + struct.pack(">I", abi) if abi is not None else b"") + b"tail" * 40)
     for n, c in files.items():
         open(os.path.join(d, "src", n), "wb").write(c)
@@ -73,7 +74,7 @@ def mkbuild(d, vnum, kernel=b"kernel one", files=None, extra=(), abi=None):
         calls.append([n] + [x.replace("@", s(n)).replace("VNUM", v) for x in args])
         names.append(n)
     for c in calls:
-        rc, out = py("mkzup.py", "pkg", p, c[0], v, "0.3", *c[1:])
+        rc, out = py("mkzup.py", "pkg", p, c[0], v, (pstrs or {}).get(c[0], pstr), *c[1:])
         if rc:
             raise SystemExit("mkbuild: %s" % out)
     open(os.path.join(p, "list"), "w").write(" ".join(names) + "\n")
@@ -228,6 +229,8 @@ def part_repo(out, core):
     rc, msg = py("abi.py", "check")
     ok("D76: the tree's interface headers are as kernel/abi.sum records for ZENIX_ABI (tools/abi.py check)", rc == 0, msg)
 
+    part_versions(out, b, mr, check)
+
     # the C parser reads every list mkrepo wrote, with the same answers
     good = True
     for f in sorted(os.listdir(os.path.join(repo, "test"))):
@@ -283,11 +286,16 @@ def part_repo(out, core):
     # release channels: the test key refused; the pool is shared, promote names the same files
     rel = os.path.join(out, "release-repo")
     shutil.rmtree(rel, ignore_errors=True)
-    rc, msg = mr("add", rel, "testing", b + "/1", "--date", "20261026")
+    mkbuild(b + "/r1", B1, vstr="0.3.0")
+    mkbuild(b + "/r3", B3, files={"awk": b"awk 2"}, vstr="0.3.0")
+    rc, msg = mr("add", rel, "testing", b + "/r1", "--date", "20261026")
     ok("add to testing with the test key is refused, nothing written", rc != 0 and "test key" in msg and
        not os.path.exists(os.path.join(rel, "pool")), msg)
     rc, msg = mr("add", rel, "testing", b + "/1", "--date", "20261026", key=rkey)
-    rc2, msg2 = mr("add", rel, "testing", b + "/3", "--date", "20261028", key=rkey)
+    ok("D86: a release channel refuses a new system whose string is not x.y.z (the release script's ZVSTR)",
+       rc != 0 and "not x.y.z" in msg and not os.path.exists(os.path.join(rel, "testing", "latest")), msg)
+    rc, msg = mr("add", rel, "testing", b + "/r1", "--date", "20261026", key=rkey)
+    rc2, msg2 = mr("add", rel, "testing", b + "/r3", "--date", "20261028", key=rkey)
     tix = index(rel, "testing") if rc == 0 else None
     ok("add to testing with the release key", rc == 0 and rc2 == 0 and tix["channel"] == "testing", msg + msg2)
     rc, msg = mr("promote", rel, "testing", "stable", "--date", "20261101", key=rkey)
@@ -562,6 +570,104 @@ def part_repo(out, core):
        check(orepo, "--today", "20261030")[0] == 0, msg)
 
 # ---- the C parser against the Python one ----
+def part_versions(out, b, mr, check):
+    """DESIGN D86: version strings x.y.z, z counted by mkrepo add from the channel's list"""
+    import mkzup
+    rv = os.path.join(out, "repo-ver")
+    shutil.rmtree(rv, ignore_errors=True)
+
+    def strs(r):
+        x = index(r, "test")
+        return dict([("system", x["system"]["vstr"])] + [(n, p["vstr"]) for n, p in x["pkgs"].items()])
+
+    def nextsys(r):
+        return py("mkrepo.py", "nextsys", r, "test")[1].strip()
+
+    def pkg_bundle(r, n):
+        x = index(r, "test")
+        hdr, parts = mkzup.read_bundle(open(os.path.join(r, "pool", x["pkgs"][n]["file"]["name"]), "rb").read())
+        return hdr, mkzup.parse_manifest(dict(parts)["pkg/%s.manifest" % n])
+    ok("D86: nextsys of an empty channel is the series' x.y.0", nextsys(rv) == mkzup.series() + ".0", nextsys(rv))
+    mkbuild(b + "/v1", 2026120601, vstr="0.3.0")
+    rc, msg = mr("add", rv, "test", b + "/v1", "--date", "20261206")
+    s = strs(rv) if rc == 0 else {}
+    ok("D86: a first release: the system and every package x.y.0, the base group the system's string",
+       rc == 0 and s == {"system": "0.3.0", "zup": "0.3.0", "base": "0.3.0", "awk": "0.3.0", "man": "0.3.0"}, msg)
+    x = index(rv, "test")
+    _, parts = mkzup.read_bundle(open(os.path.join(rv, "pool", x["system"]["file"]), "rb").read())
+    ok("D86: ... the system bundle's base manifests say the system's string (from the build's series)",
+       all(mkzup.parse_manifest(dict(parts)["pkg/%s.manifest" % n])["vstr"] == "0.3.0" for n in ("zup", "base")))
+    awk1 = x["pkgs"]["awk"]["file"]["name"]
+    mkbuild(b + "/v2", 2026120602, vstr="0.3.1", files={"awk": b"awk 2"})
+    rc, msg = mr("add", rv, "test", b + "/v2", "--date", "20261206")
+    s, x = (strs(rv), index(rv, "test")) if rc == 0 else ({}, None)
+    ok("D86: two releases, only awk changed: only awk's third part rises (0.3.1); man and the system keep theirs",
+       rc == 0 and s == {"system": "0.3.0", "zup": "0.3.0", "base": "0.3.0", "awk": "0.3.1", "man": "0.3.0"} and
+       x["pkgs"]["man"]["vnum"] == 2026120601 and x["pkgs"]["awk"]["vnum"] == 2026120602, msg)
+    hdr, mm = pkg_bundle(rv, "awk")
+    ok("D86: ... the package bundle's header and manifest carry the package's string",
+       hdr["vstr"] == "0.3.1" and mm["vstr"] == "0.3.1" and mm["vnum"] == 2026120602, (hdr, mm))
+    import mkrepo
+    ns = mkrepo.next_system(rv, "test", "0.3", index(rv, "test"))
+    ok("D86: nextsys: the channel's system string with z + 1 (its series; another series: x.y.0)",
+       ns == "0.3.1" and nextsys(rv) == (mkzup.series() + ".0" if mkzup.series() != "0.3" else "0.3.1"), ns)
+    mkbuild(b + "/v3", 2026120603, vstr="0.3.1", files={"awk": b"awk 2", "man": b"page 2"})
+    rc, msg = mr("add", rv, "test", b + "/v3", "--date", "20261206")
+    s = strs(rv) if rc == 0 else {}
+    ok("D86: then only man changed: man 0.3.1, awk stays 0.3.1", rc == 0 and s["man"] == "0.3.1" and
+       s["awk"] == "0.3.1" and s["system"] == "0.3.0", msg)
+    before = tree(rv)
+    mkbuild(b + "/v4x", 2026120604, kernel=b"kernel two", vstr="0.3.5", files={"awk": b"awk 2", "man": b"page 2"})
+    rc, msg = mr("add", rv, "test", b + "/v4x", "--date", "20261206")
+    ok("D86: a new system whose x.y.z string is not nextsys's is refused, nothing written",
+       rc != 0 and "next system is 0.3.1" in msg and tree(rv) == before, msg)
+    mkbuild(b + "/v4", 2026120604, kernel=b"kernel two", vstr="0.3.1", files={"awk": b"awk 2", "man": b"page 2"})
+    rc, msg = mr("add", rv, "test", b + "/v4", "--date", "20261206")
+    s = strs(rv) if rc == 0 else {}
+    ok("D86: a changed kernel: the system and the base group 0.3.1; awk and man keep theirs",
+       rc == 0 and s == {"system": "0.3.1", "zup": "0.3.1", "base": "0.3.1", "awk": "0.3.1", "man": "0.3.1"}, msg)
+    mkbuild(b + "/v5", 2026120605, vstr="0.3.2", files={"awk": b"awk 2", "man": b"page 2"}, kernel=b"kernel two",
+            pstrs={"awk": "0.4"}, extra=[("zed", ["--dep", "base:VNUM", "f:755:0:0:@:/bin/zed"])])
+    rc, msg = mr("add", rv, "test", b + "/v5", "--date", "20261206")
+    s, x = (strs(rv), index(rv, "test")) if rc == 0 else ({}, None)
+    ok("D86: a series decided on purpose (awk 0.4, tools/pkgseries): 0.4.0 though its files are the same; a new "
+       "package x.y.0; man untouched", rc == 0 and s["awk"] == "0.4.0" and s["zed"] == "0.3.0" and
+       s["man"] == "0.3.1" and x["pkgs"]["awk"]["vnum"] == 2026120605 and x["pkgs"]["man"]["vnum"] == 2026120603, msg)
+    rc, msg = check(rv, "--today", "20261206")
+    ok("D86: check of the repository with x.y.z strings", rc == 0, msg)
+
+    # the one-time move: lists from before D86 (strings that are not x.y.z), then the first x.y.z release
+    rl = os.path.join(out, "repo-legacy")
+    shutil.rmtree(rl, ignore_errors=True)
+    rcs = []
+    for i, (kern, awk) in enumerate([(b"kernel one", b"awk 1"), (b"kernel one", b"awk 2"), (b"kernel two", b"awk 3")]):
+        mkbuild(b + "/l%d" % i, 2026120700 + i, kernel=kern, files={"awk": awk}, pstr="old")
+        rcs.append(mr("add", rl, "test", b + "/l%d" % i, "--date", "20261207"))
+    s = strs(rl)
+    ok("D86: three releases before D86 (strings published as they are)", all(r == 0 for r, _ in rcs) and
+       s["awk"] == "old" and s["system"] == "0.3", rcs)
+    ok("D86: nextsys after them: x.y.(the systems the lists named: 2)", nextsys(rl) == mkzup.series() + ".2", nextsys(rl))
+    mkbuild(b + "/l3", 2026120800, kernel=b"kernel two", files={"awk": b"awk 3"}, vstr="0.3.2")
+    rc, msg = mr("add", rl, "test", b + "/l3", "--date", "20261208")
+    s, x = (strs(rl), index(rl, "test")) if rc == 0 else ({}, None)
+    ok("D86: the move: nothing changed, yet the system (2 systems: 0.3.2) and every package are republished with "
+       "the history's count less one (awk 3 versions: 0.3.2, man 1: 0.3.0)",
+       rc == 0 and s == {"system": "0.3.2", "zup": "0.3.2", "base": "0.3.2", "awk": "0.3.2", "man": "0.3.0"} and
+       all(p["vnum"] == 2026120800 for p in x["pkgs"].values()) and x["system"]["vnum"] == 2026120800, msg)
+    mkbuild(b + "/l4", 2026120801, kernel=b"kernel two", files={"awk": b"awk 4"}, vstr="0.3.3")
+    rc, msg = mr("add", rl, "test", b + "/l4", "--date", "20261208")
+    s, x = (strs(rl), index(rl, "test")) if rc == 0 else ({}, None)
+    ok("D86: after the move, a release where only awk changed: awk 0.3.3, the rest as they were",
+       rc == 0 and s == {"system": "0.3.2", "zup": "0.3.2", "base": "0.3.2", "awk": "0.3.3", "man": "0.3.0"} and
+       x["pkgs"]["man"]["vnum"] == 2026120800, msg)
+    mkbuild(b + "/l5", 2026120900, kernel=b"kernel two", files={"awk": b"awk 9"}, pstr="old")
+    rc, msg = mr("add", rl, "test", b + "/l5", "--date", "20261209")
+    ok("D86: a build string that is no series (a test's own) is published as it is", rc == 0 and
+       strs(rl)["awk"] == "old", msg)
+    rc, msg = check(rl, "--today", "20261209")
+    ok("D86: check after the move", rc == 0, msg)
+
+
 def part_differential(out, core, n):
     import mkrepo
     repo = os.path.join(out, "repo")

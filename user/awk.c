@@ -1701,7 +1701,7 @@ int main(int argc, char **argv)
             char *t = read_file_text(f);
             if (progtext) { char *c = xmalloc(strlen(progtext) + strlen(t) + 2); strcpy(c, progtext); strcat(c, "\n"); strcat(c, t); progtext = c; } else progtext = t;
         }
-        else if (!strcmp(o, "-version")) { dprintf(1, "awk " ZENIX_VSTR "\n"); return 0; }
+        else if (!strcmp(o, "-version")) { dprintf(1, "awk " ZENIX_SERIES "\n"); return 0; }
         else zbadopt(o, USAGE);
     }
     if (!progtext) { if (i >= argc) zusage(USAGE); progtext = argv[i++]; }

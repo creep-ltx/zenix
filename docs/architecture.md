@@ -453,7 +453,8 @@ DMA-like access (the VideoCore reads it from RAM), so its cache line is cleaned 
 
 Zenix updates itself from a **bundle** (`.zup`) that reaches the boot partition. The version lives in one place,
 `kernel/version.h`: a number that orders versions (`YYYYMMDDNN`, the date and a count within the day) and a string
-for people; the kernel image carries both in a 24-byte record (`"ZVER"`, the number, the string, in
+for people (x.y.z in a release: `ZENIX_SERIES` with a third part counted by `tools/mkrepo.py`, DESIGN D86,
+docs/d86-package-versions.md); the kernel image carries both in a 24-byte record (`"ZVER"`, the number, the string, in
 `kernel/syscall.c`). All formats below are frozen (CLAUDE.md): they only grow, at the end.
 
 - **Packages** (`make packages`, `tools/mkzup.py`): `build/pkg/NAME.manifest` and `NAME.tgz`. The manifest is text,

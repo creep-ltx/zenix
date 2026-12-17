@@ -15,6 +15,8 @@
                                                  them; exit 1 with every problem said
   mkrepo.py installdb REPO CHANNEL OUTDIR        the channel's manifests (the repository's versions) for an image's
                                                  package database (3.4; tools/mkzup.py installdb takes OUTDIR as PKGDIR)
+  mkrepo.py nextsys REPO CHANNEL                 the string the channel's next system has (DESIGN D86): a release
+                                                 builds with ZVSTR= that (the kernel carries it)
 
 BUILD is a build directory: BUILD/kernel.bin and BUILD/pkg/ (tools/mkzup.py packages: NAME.manifest, NAME.tgz and
 the list). OPTIONS: --key KEY (default tools/zsign.py's release key), --date YYYYMMDD (the signing day; default
@@ -35,6 +37,14 @@ in the pool whose interface level (the kernel's "ZABI", DESIGN D76) is at least 
 channel's current base version (a kernel without "ZABI": the channel's current base version) (a bootstrap package of tools/mkzup.py BOOTSTRAP keeps the older base it names: D22 4.5 as
 built), and its other dependencies the versions the new list gives them; the change rule ignores every dependency's
 version. An unchanged package keeps its pool file. A dependency the new list does not have is refused.
+
+Version strings (DESIGN D86, docs/d86-package-versions.md): x.y.z. A package whose build string is a series x.y
+(tools/mkzup.py) gets x.y.0 when it is new to the channel, the listed x.y.z with z + 1 when it changed, x.y.0 when its
+listed series is another (republished even when unchanged), and once, when its listed string is not x.y.z at all (the
+lists before D86), x.y.N with N its versions in the channel's lists less one, plus one if it changed (republished even
+when unchanged). The system is counted the same way over system releases, its string fixed before the build (nextsys,
+the kernel's ZVER); a new system's string must be nextsys's on a release channel (and whenever it is x.y.z), and is
+written into its base-group manifests. A build string that is not a series (a test's) is published as it is.
 """
 import datetime
 import hashlib
@@ -61,6 +71,8 @@ NAME_RE = re.compile(r'^[a-z0-9][a-z0-9.+-]{0,23}$')
 VSTR_RE = re.compile(r'^[\x21-\x7e]{1,15}$')
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
 NUM_RE = re.compile(r'^[0-9]{1,10}$')
+XYZ_RE = re.compile(r'^([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})$')      # D86: a release's string
+XY_RE = re.compile(r'^([0-9]{1,5})\.([0-9]{1,5})(\.[0-9]{1,5})?$')        # a build's series (x.y, or x.y.z: its x.y)
 SNAP_RE = re.compile(r'^(?!.*\.part\Z)[A-Za-z0-9][A-Za-z0-9._-]{0,31}\Z')    # NAME.part: a cut run's folder
 
 
@@ -417,6 +429,74 @@ def block_of(m, fname=None, blob=None):
             "size": installed_size(m), "deps": list(m["deps"]), "takes": list(m["takes"]), "desc": m["desc"]}
 
 
+# ---- version strings (DESIGN D86) ----
+def series_of(s):
+    """x.y of a build's string, None if it is not one (a test's own string, published as it is)"""
+    m = XY_RE.match(s or "")
+    return "%s.%s" % (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def same_series(s, series):
+    """is S a release string x.y.z of SERIES?"""
+    m = XYZ_RE.match(s or "")
+    return bool(m) and "%s.%s" % (int(m.group(1)), int(m.group(2))) == series
+
+
+_hist = {}
+
+
+def history(repo, channel):
+    """(the system versions, {package: its versions}) every list of the channel ever named (the one-time move)"""
+    if (repo, channel) not in _hist:
+        d = chdir_of(repo, channel)
+        sysv, pk = set(), {}
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if not re.match(r'^index-[0-9]+$', f):
+                continue
+            try:
+                ix = parse_index(open(os.path.join(d, f), "rb").read())
+            except (Bad, OSError):
+                continue
+            sysv.add(ix["system"]["vnum"])
+            for n, p in ix["pkgs"].items():
+                pk.setdefault(n, set()).add(p["vnum"])
+        _hist[(repo, channel)] = (sysv, pk)
+    return _hist[(repo, channel)]
+
+
+def next_string(series, old, changed, count):
+    """the string a package of SERIES gets, listed as OLD (None: new to the channel), CHANGED or not; COUNT() the
+    versions the channel listed of it. -> (string, republish even if unchanged)"""
+    if old is None:
+        s, forced = series + ".0", False
+    elif same_series(old, series):
+        s, forced = ("%s.%d" % (series, int(XYZ_RE.match(old).group(3)) + 1) if changed else old), False
+    elif XYZ_RE.match(old):
+        s, forced = series + ".0", True                       # another series: decided on purpose
+    else:                                                      # before D86 ("0.2"): its history, once
+        s, forced = "%s.%d" % (series, max(count() - 1, 0) + (1 if changed else 0)), True
+    if not VSTR_RE.match(s):
+        die("the version string %r is longer than 15 characters" % s)
+    return s, forced
+
+
+def next_system(repo, channel, series, old):
+    """the string of the channel's next system (OLD: the channel's current list, or None)"""
+    return next_string(series, old["system"]["vstr"] if old else None, True,
+                       lambda: len(history(repo, channel)[0]))[0]
+
+
+def set_vstr(text, vstr):
+    """the manifest with its version line's string VSTR"""
+    out = []
+    for ln in text.decode().split("\n"):
+        w = ln.split(" ")
+        if w[0] == "version" and len(w) == 3:
+            ln = "version %s %s" % (w[1], vstr)
+        out.append(ln)
+    return "\n".join(out).encode()
+
+
 def add(repo, channel, build, opts):
     check_key(channel, opts["key"])
     pkgdir = os.path.join(build, "pkg")
@@ -475,6 +555,31 @@ def add(repo, channel, build, opts):
                 if masked_manifest(old_sys["pkg/%s.manifest" % n], True, base_names) != \
                         masked_manifest(man[n], True, base_names):
                     base_changed = True
+    # D86: the system's string; a system listed with a string of another series or before D86 is republished
+    sys_series = series_of(bvstr) if XYZ_RE.match(bvstr) else None
+    if sys_series and old is not None and not same_series(old["system"]["vstr"], sys_series):
+        base_changed = True
+    if base_changed:
+        if sys_series:
+            want = next_system(repo, channel, sys_series, old)
+            if bvstr != want:
+                die("the build's system string is %s, the channel's next system is %s: build with "
+                    "ZVSTR=$(tools/mkrepo.py nextsys REPO %s) (DESIGN D86)" % (bvstr, want, channel))
+            for n in base_names:                              # the base group carries the system's string
+                man[n] = set_vstr(man[n], bvstr)
+                m[n] = mkzup.parse_manifest(man[n])
+        elif channel in RELEASE:
+            die("the build's system string %r is not x.y.z: a release builds with "
+                "ZVSTR=$(tools/mkrepo.py nextsys REPO %s) (DESIGN D86)" % (bvstr, channel))
+    # D86: each other package's string: forced = republished though unchanged (another series, or before D86)
+    pseries, forced = {}, set()
+    for n in names:
+        if n in base_names:
+            continue
+        pseries[n] = series_of(m[n]["vstr"])
+        ob = old["pkgs"].get(n) if old else None
+        if pseries[n] and ob is not None and not same_series(ob["vstr"], pseries[n]):
+            forced.add(n)
     # moved paths (D22 amendment 3), before anything is written: what machines install now against the history
     will = set(base_names) if base_changed else set()
     for n in names:
@@ -483,7 +588,8 @@ def add(repo, channel, build, opts):
             continue
         if ob is not None and ob["group"] is None and ob["file"]:
             _, op = pool_bundle(repo, ob["file"]["name"])
-            if masked_manifest(op["pkg/%s.manifest" % n], False, base_names) == masked_manifest(man[n], False, base_names):
+            if masked_manifest(op["pkg/%s.manifest" % n], False, base_names) == masked_manifest(man[n], False, base_names) \
+                    and n not in forced:
                 continue
         will.add(n)
     new_m = ("zup" in tgz and RULE_M in tar_member(tgz["zup"], "sbin/zup")) if base_changed else zup_has_rule_m(old_sys)
@@ -531,18 +637,22 @@ def add(repo, channel, build, opts):
             pkgs[n] = dict(old["pkgs"][n]) if n in old["pkgs"] else block_of(mkzup.parse_manifest(old_sys["pkg/%s.manifest" % n]))
 
     # the other packages: first which changed (their versions), then each changed one with its dependencies' versions
-    changed = []
+    changed, vstrs = [], {}
     for n in names:
         if n in base_names:
             continue
         ob = old["pkgs"].get(n) if old else None
+        same = False
         if ob is not None and ob["group"] is None and ob["file"]:
             _, op = pool_bundle(repo, ob["file"]["name"])
-            if masked_manifest(op["pkg/%s.manifest" % n], False, base_names) == masked_manifest(man[n], False, base_names):
+            same = masked_manifest(op["pkg/%s.manifest" % n], False, base_names) == masked_manifest(man[n], False, base_names)
+            if same and n not in forced:
                 pkgs[n] = dict(ob)
                 continue
             if bv <= ob["vnum"]:
                 die("%s changed, but the build's version %d is not above the channel's %d" % (n, bv, ob["vnum"]))
+        vstrs[n] = m[n]["vstr"] if not pseries[n] else \
+            next_string(pseries[n], ob["vstr"] if ob else None, not same, lambda: len(history(repo, channel)[1].get(n, ())))[0]
         changed.append(n)
     vers = {n: (bv if n in changed else pkgs[n]["vnum"]) for n in names if n not in base_names}
     floor = base_floor(levels, blevel, sysv)                 # D76: the oldest system these packages run on
@@ -550,10 +660,10 @@ def add(repo, channel, build, opts):
         pin = mkzup.BOOTSTRAP.get(n)
         if pin is not None and dict(m[n]["deps"]).get("base") != pin:
             die("%s: a bootstrap package must say depends base %d (tools/mkzup.py BOOTSTRAP)" % (n, pin))
-        text = rewrite_deps(man[n], floor, vers, keep_base=pin is not None)
+        text = set_vstr(rewrite_deps(man[n], floor, vers, keep_base=pin is not None), vstrs[n])
         mm = mkzup.parse_manifest(text)
         parts = [(("pkg/%s.manifest" % n).encode(), text), (("pkg/%s.tgz" % n).encode(), tgz[n])]
-        blob = mkzup.bundle_bytes(parts, bv, bvstr, bv // 100, floor if pin is None else pin, channel)
+        blob = mkzup.bundle_bytes(parts, bv, mm["vstr"], bv // 100, floor if pin is None else pin, channel)
         fname = "%s-%d.zup" % (n, bv)
         if write_new(os.path.join(repo, "pool", fname), blob) or not os.path.exists(os.path.join(repo, "pool", fname + ".sig")):
             sign(os.path.join(repo, "pool", fname), opts["key"], "bundle")
@@ -570,8 +680,9 @@ def add(repo, channel, build, opts):
     if old is not None and not base_changed and not changed and not gone:
         print("%s: nothing changed; the list stays %d" % (channel, serial))
         return
-    print("%s: system %s%s; changed: %s%s" % (channel, sysv, " (new)" if base_changed else "",
-                                             " ".join(changed) or "none", "; gone: " + " ".join(gone) if gone else ""))
+    print("%s: system %s %s%s; changed: %s%s" % (channel, sysv, system["vstr"], " (new)" if base_changed else "",
+                                                " ".join("%s %s" % (n, pkgs[n]["vstr"]) for n in changed) or "none",
+                                                "; gone: " + " ".join(gone) if gone else ""))
     publish(repo, channel, {"channel": channel, "system": system, "systemz": systemz, "pkgs": pkgs}, old, opts)
 
 
@@ -994,6 +1105,9 @@ def main(a):
         sys.exit(check(rest[1], pubs, tpubs, today or opts["date"]))
     elif c == "installdb" and len(rest) == 4:
         installdb(rest[1], rest[2], rest[3])
+    elif c == "nextsys" and len(rest) == 3:
+        chdir_of(rest[1], rest[2])
+        print(next_system(rest[1], rest[2], mkzup.series(), current(rest[1], rest[2])[1]))
     else:
         sys.stderr.write(__doc__)
         sys.exit(2)

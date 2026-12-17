@@ -80,3 +80,17 @@ tools/host/zpkg-test.py's repo part: two releases where only one package changes
 others keep string and pool file); a new package at x.y.0; a series bump in tools/pkgseries; the one-time move
 from "0.2" lists (history counted, unchanged packages republished); `nextsys`; the release channel refusing a
 system string other than `nextsys`'s; base-group manifests carrying the system's string.
+
+## 7. As built (2026-12-17)
+
+- **Found on the way: every release was a new system.** Of the 133 lists in the testing channel, 132 carried a new
+  system. The kernel read `zver.vnum` for `SYS_update` INFO, and the compiler folded that constant record field into
+  the code as an immediate, so two kernels of different release numbers differed outside the masked `ZVER` record
+  and mkrepo saw a changed kernel every time (every machine was offered a system update and a restart with every
+  release). kernel/syscall.c now reads the field through a volatile pointer. The tests never saw it: they make a
+  second release by patching the `ZVER` record, not by building with another number.
+- **A dry run against a copy of the published repository** (testing, 2026121708; three release builds with the
+  release script's commands and a throwaway key): the first, the move, published everything with the history's
+  strings (system 0.2.133, sysutils 0.2.132, zenith-web 0.2.4, openmui 0.2.0, ...); the second, with no change and
+  `ZVSTR=0.2.134`, published nothing ("nothing changed"); the third, one manual page of sumi changed, published sumi
+  0.2.14 alone, the system staying 0.2.133. `mkrepo check` passed.

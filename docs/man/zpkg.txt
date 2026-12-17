@@ -76,7 +76,10 @@ DESCRIPTION
     -Q       the installed packages (-Qi in words, -Ql their files,
              -Qo which package owns a path, -Qu those with a newer
              version in the stored list). A package that needs a newer
-             base than the one running is marked.
+             base than the one running is marked. A version reads
+             x.y.z: the third part rises with every release that
+             changed the package; -Qi adds the release number that
+             orders updates (zenith-web 0.2.5 (2026121709)).
     -R NAME  remove packages; refused while an installed package needs
              one of them. -s also removes the packages that were
              installed only as dependencies and nothing else needs; -n

@@ -11,10 +11,14 @@
 #else
 #define ZENIX_VNUM 2026103000u
 #endif
+/* The series (DESIGN D86, docs/d86-package-versions.md): x.y of every version string, changed only on purpose. A
+ * release's system string is x.y.z (ZVSTR from tools/mkrepo.py nextsys); a program that prints its version prints the
+ * series, never ZENIX_VSTR, so that a new system string leaves its bytes (and its package) unchanged. */
+#define ZENIX_SERIES "0.2"
 #ifdef ZENIX_VSTR_SET
 #define ZENIX_VSTR ZENIX_VSTR_SET
 #else
-#define ZENIX_VSTR "0.2"
+#define ZENIX_VSTR ZENIX_SERIES
 #endif
 /* The system interface level (DESIGN D76, docs/d76-updates.md): what a package outside the base group may use of the
  * system (the system calls and their structures, the servers' protocols, the C library's view of them). Raised by one

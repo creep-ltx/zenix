@@ -1024,7 +1024,7 @@ int main(int argc, char **argv)
     _zargv = argv;
     __libc_init_array();
     if (argc == 2 && !strcmp(argv[1], "--help")) { fputs(USAGE, stdout); exit(0); }
-    if (argc == 2 && !strcmp(argv[1], "--version")) { printf("zenith-lua %s (Lua 5.4)\n", ZENIX_VSTR); exit(0); }
+    if (argc == 2 && !strcmp(argv[1], "--version")) { printf("zenith-lua %s (Lua 5.4)\n", ZENIX_SERIES); exit(0); }
     for (int i = 1; i < argc; i++)      /* the program's name in the desktop: the script's */
         if (argv[i][0] != '-') {
             const char *b = strrchr(argv[i], '/');

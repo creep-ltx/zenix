@@ -5336,7 +5336,7 @@ static void usage(void)
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "--help")) { usage_to(1); return 0; }
-    if (argc == 2 && !strcmp(argv[1], "--version")) { os(1, "zas " ZENIX_VSTR); oc(1, '\n'); oflush(1); return 0; }
+    if (argc == 2 && !strcmp(argv[1], "--version")) { os(1, "zas " ZENIX_SERIES); oc(1, '\n'); oflush(1); return 0; }
     int i, fpu = -1;
     const char *in = 0;
     for (i = 1; i < argc; i++) {

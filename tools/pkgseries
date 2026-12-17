@@ -1,0 +1,3 @@
+# A package's own series (DESIGN D86, docs/d86-package-versions.md): "NAME X.Y" per line. A package not named here
+# has the system's series, ZENIX_SERIES in kernel/version.h. Changed only on purpose: the package's next release is
+# X.Y.0 (tools/mkrepo.py add), then X.Y.1, X.Y.2... as its contents change.
