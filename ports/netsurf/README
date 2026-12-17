@@ -1,0 +1,42 @@
+NetSurf, the web browser's engine, on Zenix (DESIGN D82, docs/d82-browser.md; the user's page is
+docs/man/zenith-web.txt).
+
+What it is: NetSurf 3.11's core and the libraries it needs, built by netsurf.mk (included by the Makefile) into
+/bin/zenith-web, a program bound to the kit's shared library (ZEXL) with Zenix's own front end (zenix/).
+
+upstream/  NetSurf 3.11, pinned and never changed: netsurf-all-3.11.tar.gz from download.netsurf-browser.org
+           (9,080,781 bytes, sha256 4dea880ff3c2f698bfd62c982b259340f9abcd7f67e6c8eb2b32c61f71644b7b), the parts the
+           build uses, copied by tools/netsurf-vendor.sh: netsurf/ (content, desktop, utils, include, four style sheets
+           and three about: pages; GPL-2.0, some files MIT: netsurf/COPYING), libwapcaplet, libparserutils, libhubbub,
+           libdom (its hubbub binding; not the XML one), libcss, libnsutils, libnsgif, libnsbmp (MIT: each one's
+           COPYING). Left out: curl's and Duktape's code, libnslog, libnspsl, libutf8proc, libsvgtiny, librosprite,
+           libnsfb, librufl, libpencil, nsgenbind, the front ends, the tests (docs/d82-browser.md section 3 says why).
+gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
+           libparserutils' charset aliases and hubbub's entities (their perl scripts), libcss's property parsers (its C
+           generator), hubbub's element table (upstream runs gperf; the script writes the same table, searched by
+           name), the English messages (upstream's split-messages.pl). The build needs none of those tools.
+zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window and the loop, zplot.c the drawing,
+           fonts and bitmaps, fetch_http.c http: and https:, zimage.c PNG and JPEG through /lib/img, zsys.c what the C
+           library lacks: iconv, uname, zlib's gz calls), override/ (found ahead of upstream: utils/config.h turns off
+           what the C library has not; content/fetchers/curl.h makes upstream's call to register curl register
+           fetch_http.c), shim/ (headers other systems install: libdom's binding, sys/utsname.h, a small zlib.h;
+           imgload-pre.h for display/lib/imgload.c's build here), testament.h (about:testament names the release).
+
+Zenix's changes to upstream: none. Everything is set from outside: the include order (override/ first), the flags in
+netsurf.mk (NetSurf's own NETSURF_USE_* choices as -D switches; -fno-jump-tables: gcc's inline switch tables read as
+code by mkzexe's a5 check, a false alarm that cost 4 KB to avoid), and the front end's tables.
+
+Found while porting (for the record):
+- libcss and libnsgif need defines their build system gives (_ALIGNED, NSGIF_NAME/VERSION); without _ALIGNED the
+  word becomes a variable defined in every file.
+- upstream's own uname stand-in (utils/utils.c, used when HAVE_UTSNAME is off) names the system "windows" in the user
+  agent: Zenix keeps HAVE_UTSNAME and gives sys/utsname.h and uname itself.
+- desktop/save_pdf.c must be built even without PDF export (gui_factory.c names save_pdf).
+
+Tests: tools/browser-host-test.sh (the PC: the same files built under AddressSanitizer and UBSan with a headless
+front end, the test pages' layout checked from the drawing orders) and tools/browser-test.sh (FS-UAE, an A1200 with
+8 MB of fast RAM: file://, http:// and https:// pages, a link, Back, scrolling; screenshots checked).
+
+To update: tools/netsurf-vendor.sh with the new netsurf-all tarball; put its name, size and sha256 above; build; run
+both tests; read the release's ChangeLog for new files in the lists netsurf.mk copies from upstream's makefiles
+(NS_CORE_SRCS), new NETSURF_USE_* switches and new gui table entries.

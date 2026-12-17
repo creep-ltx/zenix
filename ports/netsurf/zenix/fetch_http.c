@@ -1,0 +1,646 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* zenith-web's fetcher for http: and https: (DESIGN D82, docs/d82-browser.md section 6), registered where upstream
+ * registers curl's (zenix/override/content/fetchers/curl.h). The socket through the one connect helper
+ * (zconnect_begin/zconnect_end: one time limit), TLS through the one TLS path (/lib/tls/tlspipe: the socket its
+ * descriptor 2, the plain text through two pipes, its first line "ok" or "error KIND: TEXT"), the response through
+ * the HTTP core's parser (net/http/http.c: the status, Content-Length, chunked bodies). Every header line goes to
+ * NetSurf as curl's fetcher sends it; 304, 3xx with a Location, 401 and non-2xx (when only 2xx is wanted) are reported
+ * as curl's reports them. A finished connection is kept for the next request to the same server (at most POOLMAX,
+ * for IDLE_KEEP seconds): on a 68020 a TLS handshake takes up to a minute, so a site's pictures and CSS must not pay
+ * one each. Nothing here blocks: every descriptor is polled with no wait from NetSurf's fetch poll. */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/select.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#define ZENIX_LIBC 1                    /* (the system calls of user/usys.h over the C library's headers) */
+#include "usys.h"
+#ifndef POLLRDBAND
+#define POLLRDBAND 0x0080
+#endif
+#include <sys/socket.h>
+#include "http.h"
+
+#include "utils/errors.h"
+#include "utils/nsurl.h"
+#include "utils/corestrings.h"
+#include "utils/useragent.h"
+#include "utils/messages.h"
+#include "content/fetch.h"
+#include "content/fetchers.h"
+#include "content/urldb.h"
+#include "zweb.h"
+
+#define TLSPIPE   "/lib/tls/tlspipe"
+#define POOLMAX   4                     /* idle connections kept */
+#define IDLE_KEEP 60                    /* seconds an idle connection is kept */
+#define IDLE_MS   60000                 /* a request with nothing from the server for this long fails */
+#define TLS_MS    240000                /* the handshake (a 68020's RSA) */
+#define REQMAX    (64u << 10)           /* the request's head; a POST body comes after it */
+#define BODY_MAX  0x7FFFFFF0UL
+
+enum { S_CONNECT, S_TLS, S_SEND, S_RECV, S_DONE };
+
+struct conn {                           /* a connection: plain (rfd == wfd, the socket) or through tlspipe */
+    int rfd, wfd, pid, tls, port;
+    char host[HTTP_HOSTMAX + 1];
+    char line[160];                     /* (tlspipe's first lines) */
+    int ln;
+    unsigned long since;                /* (idle in the pool: since when, seconds) */
+};
+
+struct hf {
+    struct fetch *parent;
+    nsurl *url;
+    bool only_2xx, aborted, locked, reused, gotany;
+    int st;
+    struct conn c;
+    char *req;                          /* the whole request (head and body) */
+    size_t reqlen, reqoff;
+    struct http_resp resp;
+    char *location, *realm;
+    unsigned long last;                 /* when the server last gave something (ms) */
+    struct hf *next;
+};
+
+static struct hf *ring;
+static struct conn pool[POOLMAX];
+static int npool;
+static int zombies[16], nzomb;
+
+static unsigned long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned long)t.tv_sec * 1000UL + (unsigned long)(t.tv_nsec / 1000000);
+}
+
+static void reap(void)
+{
+    for (int i = 0; i < nzomb; ) {
+        int st;
+        if (waitpid(zombies[i], &st, WNOHANG) != 0)
+            zombies[i] = zombies[--nzomb];
+        else
+            i++;
+    }
+}
+
+static void conn_close(struct conn *c)
+{
+    if (c->wfd >= 0 && c->wfd != c->rfd)
+        close(c->wfd);
+    if (c->rfd >= 0)
+        close(c->rfd);
+    if (c->pid > 0) {                   /* tlspipe ends on its input's end (close_notify sent); reaped later */
+        if (nzomb < (int)(sizeof zombies / sizeof zombies[0]))
+            zombies[nzomb++] = c->pid;
+        else
+            kill(c->pid, SIGTERM);
+    }
+    c->rfd = c->wfd = c->pid = -1;
+}
+
+static void pool_put(struct conn *c)
+{
+    if (npool == POOLMAX) {             /* the oldest goes */
+        conn_close(&pool[0]);
+        memmove(&pool[0], &pool[1], sizeof pool[0] * (POOLMAX - 1));
+        npool--;
+    }
+    c->since = (unsigned long)time(0);
+    pool[npool++] = *c;
+    c->rfd = c->wfd = c->pid = -1;
+}
+
+static int pool_take(struct conn *c)
+{
+    unsigned long t = (unsigned long)time(0);
+    for (int i = 0; i < npool; ) {      /* idle too long, or closed by the server (readable while idle): gone */
+        struct pollfd p = { pool[i].rfd, POLLIN, 0 };
+        if (t - pool[i].since > IDLE_KEEP || poll(&p, 1, 0) != 0) {
+            conn_close(&pool[i]);
+            pool[i] = pool[--npool];
+        } else
+            i++;
+    }
+    for (int i = 0; i < npool; i++)
+        if (pool[i].port == c->port && pool[i].tls == c->tls && !strcasecmp(pool[i].host, c->host)) {
+            c->rfd = pool[i].rfd;
+            c->wfd = pool[i].wfd;
+            c->pid = pool[i].pid;
+            pool[i] = pool[--npool];
+            return 1;
+        }
+    return 0;
+}
+
+static void send_msg(struct hf *f, fetch_msg *m)
+{
+    f->locked = true;
+    fetch_send_callback(m, f->parent);
+    f->locked = false;
+}
+static void fail(struct hf *f, const char *why)
+{
+    fetch_msg m;
+    zweb_log("fetch %s: %s", nsurl_access(f->url), why);
+    if (!f->aborted) {
+        m.type = FETCH_ERROR;
+        m.data.error = why;
+        send_msg(f, &m);
+    }
+    conn_close(&f->c);
+    f->st = S_DONE;
+}
+
+/* ---- the request ---- */
+static int put(char **b, size_t *n, size_t *cap, const char *s, size_t len)
+{
+    if (*n + len + 1 > *cap) {
+        size_t nc = (*n + len + 1) * 2;
+        char *nb = realloc(*b, nc);
+        if (!nb)
+            return -1;
+        *b = nb;
+        *cap = nc;
+    }
+    memcpy(*b + *n, s, len);
+    *n += len;
+    (*b)[*n] = 0;
+    return 0;
+}
+#define PUTS(s) put(&b, &n, &cap, (s), strlen(s))
+
+static const char *mp_boundary = "----zenithweb0d82zenixform";
+
+static int make_request(struct hf *f, const char *post_urlenc, const struct fetch_multipart_data *mp,
+                        const char **headers)
+{
+    char *b = 0, *path = 0, line[HTTP_HOSTMAX + 64];
+    size_t n = 0, cap = 0, plen;
+    int r = 0;
+    if (nsurl_get(f->url, NSURL_PATH | NSURL_QUERY, &path, &plen) != NSERROR_OK)
+        return -1;
+    /* the body: NetSurf's encoded form, or its parts as multipart/form-data */
+    char *body = 0;
+    size_t bn = 0, bcap = 0;
+    if (mp) {
+        for (const struct fetch_multipart_data *p = mp; p && !r; p = p->next) {
+            r |= put(&body, &bn, &bcap, "--", 2) | put(&body, &bn, &bcap, mp_boundary, strlen(mp_boundary));
+            r |= put(&body, &bn, &bcap, "\r\nContent-Disposition: form-data; name=\"", 40);
+            r |= put(&body, &bn, &bcap, p->name, strlen(p->name));
+            r |= put(&body, &bn, &bcap, "\"\r\n\r\n", 5);
+            if (!p->file)               /* (a file field: step 2, the file chooser; sent empty) */
+                r |= put(&body, &bn, &bcap, p->value, strlen(p->value));
+            r |= put(&body, &bn, &bcap, "\r\n", 2);
+        }
+        r |= put(&body, &bn, &bcap, "--", 2) | put(&body, &bn, &bcap, mp_boundary, strlen(mp_boundary));
+        r |= put(&body, &bn, &bcap, "--\r\n", 4);
+    } else if (post_urlenc)
+        r |= put(&body, &bn, &bcap, post_urlenc, strlen(post_urlenc));
+    r |= PUTS(body ? "POST " : "GET ") | PUTS(path) | PUTS(" HTTP/1.1\r\nHost: ") | PUTS(f->c.host);
+    if (f->c.port != (f->c.tls ? 443 : 80)) {
+        snprintf(line, sizeof line, ":%d", f->c.port);
+        r |= PUTS(line);
+    }
+    r |= PUTS("\r\nUser-Agent: ") | PUTS(user_agent_string()) |
+         PUTS("\r\nAccept: */*\r\nAccept-Language: en, *;q=0.1\r\nConnection: keep-alive\r\n");
+    if (body) {
+        snprintf(line, sizeof line, "Content-Length: %lu\r\n", (unsigned long)bn);
+        r |= PUTS(line);
+        if (mp) {
+            r |= PUTS("Content-Type: multipart/form-data; boundary=") | PUTS(mp_boundary) | PUTS("\r\n");
+        } else
+            r |= PUTS("Content-Type: application/x-www-form-urlencoded\r\n");
+    }
+    char *cookie = urldb_get_cookie(f->url, true);
+    if (cookie) {
+        r |= PUTS("Cookie: ") | PUTS(cookie) | PUTS("\r\n");
+        free(cookie);
+    }
+    for (int i = 0; headers && headers[i] && !r; i++)       /* NetSurf's own (If-None-Match, Referer ...) */
+        r |= PUTS(headers[i]) | PUTS("\r\n");
+    r |= PUTS("\r\n");
+    if (body)
+        r |= put(&b, &n, &cap, body, bn);
+    free(body);
+    free(path);
+    if (r || n > REQMAX + bn) {
+        free(b);
+        return -1;
+    }
+    f->req = b;
+    f->reqlen = n;
+    return 0;
+}
+
+/* ---- the response's header lines, to NetSurf as curl's fetcher sends them ---- */
+static void hdr(void *u, const char *name, const char *value)
+{
+    struct hf *f = u;
+    fetch_msg m;
+    char *l;
+    size_t nl = strlen(name), vl = strlen(value);
+    if (f->aborted || !(l = malloc(nl + vl + 3)))
+        return;
+    memcpy(l, name, nl);
+    memcpy(l + nl, ": ", 2);
+    memcpy(l + nl + 2, value, vl + 1);
+    m.type = FETCH_HEADER;
+    m.data.header_or_data.buf = (const uint8_t *)l;
+    m.data.header_or_data.len = nl + vl + 2;
+    send_msg(f, &m);
+    if (!strcasecmp(name, "Location")) {
+        free(f->location);
+        f->location = strdup(value);
+    } else if (!strcasecmp(name, "Set-Cookie") && !f->aborted)
+        fetch_set_cookie(f->parent, value);
+    else if (!strcasecmp(name, "WWW-Authenticate")) {
+        const char *r = strcasestr(value, "realm=\"");
+        if (r) {
+            r += 7;
+            const char *e = strchr(r, '"');
+            free(f->realm);
+            f->realm = e ? strndup(r, (size_t)(e - r)) : 0;
+        }
+    }
+    free(l);
+}
+
+/* the headers are complete: NetSurf told, as curl's fetch_curl_process_headers does -> 1 the fetch ends here */
+static int headers_done(struct hf *f)
+{
+    fetch_msg m;
+    long code = f->resp.status;
+    fetch_set_http_code(f->parent, code);
+    if (code == 304 && !strncmp(f->req, "GET ", 4)) {
+        m.type = FETCH_NOTMODIFIED;
+        send_msg(f, &m);
+        return 1;
+    }
+    if (code >= 300 && code < 400 && f->location) {
+        m.type = FETCH_REDIRECT;
+        m.data.redirect = f->location;
+        send_msg(f, &m);
+        return 1;
+    }
+    if (code == 401) {
+        m.type = FETCH_AUTH;
+        m.data.auth.realm = f->realm;
+        send_msg(f, &m);
+        return 1;
+    }
+    if (f->only_2xx && (code < 200 || code > 299)) {
+        m.type = FETCH_ERROR;
+        m.data.error = messages_get("Not2xx");
+        send_msg(f, &m);
+        return 1;
+    }
+    return 0;
+}
+
+/* ---- the operations ---- */
+static bool hf_initialise(lwc_string *scheme) { (void)scheme; return true; }
+static void hf_finalise(lwc_string *scheme)
+{
+    (void)scheme;
+    while (npool)
+        conn_close(&pool[--npool]);
+    reap();
+}
+static bool hf_acceptable(const struct nsurl *url) { (void)url; return true; }
+
+static void *hf_setup(struct fetch *parent, struct nsurl *url, bool only_2xx, bool downgrade_tls,
+                      const char *post_urlenc, const struct fetch_multipart_data *post_multipart, const char **headers)
+{
+    (void)downgrade_tls;                /* (tlspipe offers TLS 1.2 only: nothing to downgrade) */
+    struct hf *f = calloc(1, sizeof *f);
+    if (!f)
+        return 0;
+    f->parent = parent;
+    f->url = nsurl_ref(url);
+    f->only_2xx = only_2xx;
+    f->c.rfd = f->c.wfd = f->c.pid = -1;
+    lwc_string *s = nsurl_get_component(url, NSURL_SCHEME), *h = nsurl_get_component(url, NSURL_HOST),
+               *p = nsurl_get_component(url, NSURL_PORT);
+    bool https = false;
+    if (s) {
+        lwc_string_caseless_isequal(s, corestring_lwc_https, &https);
+        lwc_string_unref(s);
+    }
+    f->c.tls = https;
+    f->c.port = p ? atoi(lwc_string_data(p)) : https ? 443 : 80;
+    if (p)
+        lwc_string_unref(p);
+    if (!h || lwc_string_length(h) > HTTP_HOSTMAX || f->c.port <= 0 || f->c.port > 65535) {
+        if (h) lwc_string_unref(h);
+        nsurl_unref(f->url);
+        free(f);
+        return 0;
+    }
+    memcpy(f->c.host, lwc_string_data(h), lwc_string_length(h));
+    f->c.host[lwc_string_length(h)] = 0;
+    lwc_string_unref(h);
+    if (make_request(f, post_urlenc, post_multipart, headers) < 0) {
+        nsurl_unref(f->url);
+        free(f);
+        return 0;
+    }
+    http_resp_init(&f->resp, BODY_MAX, 0);
+    f->resp.hdr = hdr;
+    f->resp.hu = f;
+    f->next = ring;
+    ring = f;
+    return f;
+}
+
+static int conn_start(struct hf *f)
+{
+    const char *why = 0;
+    if (pool_take(&f->c)) {
+        f->reused = true;
+        f->st = S_SEND;
+        return 0;
+    }
+    f->reused = false;
+    if (zweb_busy()) zweb_status("Connecting to %s...", f->c.host);
+    int fd = zconnect_begin(f->c.host, f->c.port, ZC_NONBLOCK, &why);
+    if (fd < 0) {
+        fail(f, why ? why : "the connection failed");
+        return -1;
+    }
+    f->c.rfd = f->c.wfd = fd;
+    f->st = S_CONNECT;
+    f->last = now_ms();
+    return 0;
+}
+
+static bool hf_start(void *v)
+{
+    struct hf *f = v;
+    f->last = now_ms();
+    return conn_start(f) == 0 || f->st == S_DONE;
+}
+
+static void hf_abort(void *v) { ((struct hf *)v)->aborted = true; }
+
+static void hf_free(void *v)
+{
+    struct hf *f = v;
+    for (struct hf **pp = &ring; *pp; pp = &(*pp)->next)
+        if (*pp == f) { *pp = f->next; break; }
+    conn_close(&f->c);
+    nsurl_unref(f->url);
+    free(f->req);
+    free(f->location);
+    free(f->realm);
+    free(f);
+}
+
+/* the TLS helper over the connected socket */
+static int tls_begin(struct hf *f)
+{
+    int in[2] = { -1, -1 }, out[2] = { -1, -1 };
+    if (pipe(in) < 0 || pipe(out) < 0) {
+        if (in[0] >= 0) { close(in[0]); close(in[1]); }
+        fail(f, "no pipes for TLS");
+        return -1;
+    }
+    char ps[8], *argv[5];
+    snprintf(ps, sizeof ps, "%d", f->c.port);
+    argv[0] = "tlspipe"; argv[1] = f->c.host; argv[2] = ps; argv[3] = "http/1.1"; argv[4] = 0;
+    int io[3] = { in[0], out[1], f->c.rfd };
+    int pid = sys_spawn(TLSPIPE, argv, io);
+    close(in[0]);
+    close(out[1]);
+    close(f->c.rfd);                    /* the helper has it now */
+    f->c.rfd = out[0];
+    f->c.wfd = in[1];
+    if (pid < 0) {
+        fail(f, "cannot start " TLSPIPE " (the package tls)");
+        return -1;
+    }
+    f->c.pid = pid;
+    f->c.ln = 0;
+    f->st = S_TLS;
+    if (zweb_busy()) zweb_status("TLS handshake with %s...", f->c.host);
+    return 0;
+}
+
+/* tlspipe's first lines: "info TEXT" while it waits, then "ok..." or "error KIND: TEXT" */
+static void tls_step(struct hf *f)
+{
+    static char why[200];
+    char ch;
+    while (read(f->c.rfd, &ch, 1) == 1) {
+        f->last = now_ms();
+        if (ch != '\n') {
+            if (f->c.ln < (int)sizeof f->c.line - 1)
+                f->c.line[f->c.ln++] = ch;
+            continue;
+        }
+        f->c.line[f->c.ln] = 0;
+        f->c.ln = 0;
+        if (!strncmp(f->c.line, "info ", 5)) {
+            if (zweb_busy()) zweb_status("%s", f->c.line + 5);
+            continue;
+        }
+        if (!strncmp(f->c.line, "ok", 2)) {
+            f->st = S_SEND;
+            return;
+        }
+        snprintf(why, sizeof why, "TLS: %s", strncmp(f->c.line, "error ", 6) ? f->c.line : f->c.line + 6);
+        fail(f, why);
+        return;
+    }
+    if (now_ms() - f->last > TLS_MS)
+        fail(f, "TLS: the handshake took too long");
+}
+
+static void send_step(struct hf *f)
+{
+    while (f->reqoff < f->reqlen) {
+        struct pollfd p = { f->c.wfd, POLLOUT, 0 };
+        if (poll(&p, 1, 0) <= 0)
+            return;
+        size_t k = f->reqlen - f->reqoff;
+        if (k > 4096) k = 4096;
+        ssize_t n = write(f->c.wfd, f->req + f->reqoff, k);
+        if (n <= 0) {
+            if (f->reused && !f->gotany) {  /* a kept connection the server had closed: once more, fresh */
+                conn_close(&f->c);
+                f->reqoff = 0;
+                f->reused = false;
+                conn_start(f);
+                return;
+            }
+            fail(f, "the server closed the connection");
+            return;
+        }
+        f->reqoff += (size_t)n;
+        f->last = now_ms();
+    }
+    f->st = S_RECV;
+    if (zweb_busy()) zweb_status("Waiting for %s...", f->c.host);
+}
+
+/* the response: fed to the parser; HTTP_HEAD, HTTP_DATA and HTTP_END to NetSurf */
+static void recv_step(struct hf *f)
+{
+    static unsigned char buf[8192];
+    for (int rounds = 0; rounds < 8 && f->st == S_RECV && !f->aborted; rounds++) {
+        struct pollfd p = { f->c.rfd, POLLIN, 0 };
+        if (poll(&p, 1, 0) <= 0) {
+            if (now_ms() - f->last > IDLE_MS)
+                fail(f, "the server did not answer in time");
+            return;
+        }
+        ssize_t n = read(f->c.rfd, buf, sizeof buf);
+        int r;
+        size_t used = 0;
+        if (n <= 0) {
+            if (f->reused && !f->gotany) {
+                conn_close(&f->c);
+                f->reqoff = 0;
+                f->reused = false;
+                conn_start(f);
+                return;
+            }
+            r = http_resp_eof(&f->resp);
+            if (r == HTTP_END)
+                goto finished;
+            fail(f, "the connection ended before the page did");
+            return;
+        }
+        f->gotany = true;
+        f->last = now_ms();
+        const unsigned char *in = buf;
+        size_t left = (size_t)n;
+        while (f->st == S_RECV) {       /* (also with nothing left: a body that just ended answers HTTP_END) */
+            const unsigned char *body;
+            size_t blen;
+            r = http_resp_feed(&f->resp, in, left, &used, &body, &blen);
+            in += used;
+            left -= used;
+            if (r == HTTP_NEED)
+                break;
+            if (r == HTTP_HEAD) {
+                if (f->aborted || headers_done(f)) {
+                    conn_close(&f->c);  /* (the body of a redirect or an error is not read) */
+                    f->st = S_DONE;
+                    return;
+                }
+                if (zweb_busy()) zweb_status("Loading %s...", f->c.host);
+                continue;
+            }
+            if (r == HTTP_DATA) {
+                fetch_msg m;
+                m.type = FETCH_DATA;
+                m.data.header_or_data.buf = body;
+                m.data.header_or_data.len = blen;
+                send_msg(f, &m);
+                if (f->aborted)
+                    return;
+                continue;
+            }
+            if (r == HTTP_END) {
+                if (left || f->resp.close)
+                    conn_close(&f->c);
+                goto finished;
+            }
+            fail(f, r == HTTP_E2BIG ? "the server's answer was too large" : r == HTTP_ENOTSUP ?
+                    "the server used a transfer coding Zenix does not read" : "the server's answer was not HTTP");
+            return;
+        }
+    }
+    return;
+finished:
+    if (f->c.rfd >= 0)
+        pool_put(&f->c);
+    f->st = S_DONE;
+    if (!f->aborted) {
+        fetch_msg m;
+        m.type = FETCH_FINISHED;
+        send_msg(f, &m);
+    }
+}
+
+static void hf_poll(lwc_string *scheme)
+{
+    (void)scheme;
+    reap();
+    struct hf *f = ring, *next;
+    for (; f; f = next) {
+        next = f->next;
+        if (f->locked)
+            continue;
+        if (!f->aborted) {
+            if (f->st == S_CONNECT) {
+                const char *why = 0;
+                int r = zconnect_end(f->c.rfd, 0, &why);
+                if (r < 0) {
+                    f->c.rfd = f->c.wfd = -1;   /* (closed by the helper) */
+                    fail(f, why ? why : "the connection failed");
+                } else if (r > 0) {
+                    f->last = now_ms();
+                    if (f->c.tls)
+                        tls_begin(f);
+                    else
+                        f->st = S_SEND;
+                }
+            }
+            if (f->st == S_TLS)
+                tls_step(f);
+            if (f->st == S_SEND)
+                send_step(f);
+            if (f->st == S_RECV)
+                recv_step(f);
+        }
+        if (f->aborted || f->st == S_DONE) {
+            /* finished: the fetch ends (NetSurf frees it through hf_free); the ring may have changed under us */
+            fetch_remove_from_queues(f->parent);
+            fetch_free(f->parent);
+            next = ring;                /* (start over: hf_free took f out) */
+        }
+    }
+}
+
+static int hf_fdset(lwc_string *scheme, fd_set *r, fd_set *w, fd_set *e)
+{
+    (void)scheme;
+    (void)e;
+    int max = -1;
+    for (struct hf *f = ring; f; f = f->next) {
+        if (f->st == S_DONE || f->aborted)
+            continue;
+        if (f->st == S_CONNECT || f->st == S_SEND) {
+            FD_SET(f->c.wfd, w);
+            if (f->c.wfd > max) max = f->c.wfd;
+        } else if (f->c.rfd >= 0) {
+            FD_SET(f->c.rfd, r);
+            if (f->c.rfd > max) max = f->c.rfd;
+        }
+    }
+    return max;
+}
+
+nserror zweb_http_register(void)
+{
+    const struct fetcher_operation_table ops = {
+        .initialise = hf_initialise, .acceptable = hf_acceptable, .setup = hf_setup, .start = hf_start,
+        .abort = hf_abort, .free = hf_free, .poll = hf_poll, .fdset = hf_fdset, .finalise = hf_finalise,
+    };
+    nserror e = fetcher_add(lwc_string_ref(corestring_lwc_http), &ops);
+    if (e == NSERROR_OK)
+        e = fetcher_add(lwc_string_ref(corestring_lwc_https), &ops);
+    return e;
+}

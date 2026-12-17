@@ -1,0 +1,14 @@
+body { margin: 8px; font-family: sans-serif; background: #f4f4ee; color: #202020; }
+#next { display: block; height: 48px; line-height: 48px; background: #2a6e2a; color: #ffffff; padding-left: 8px; }
+h1 { font-size: 20px; }
+.float { float: left; width: 120px; height: 80px; background: #c03030; color: #ffffff; margin-right: 10px; }
+.flex { display: flex; clear: both; margin: 8px 0; }
+.flex div { flex: 1; height: 40px; color: #ffffff; }
+.a { background: #3070c0; }
+.b { background: #30a050; }
+.c { background: #e08020; }
+table { border-collapse: collapse; }
+td, th { border: 1px solid #404040; padding: 4px 12px; }
+td.y { background: #f0e040; }
+.spacer { height: 500px; }
+.bottom { background: #6040a0; color: #ffffff; height: 50px; }

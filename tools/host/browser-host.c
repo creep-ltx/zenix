@@ -1,0 +1,263 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* tools/browser-host-test.sh's front end (DESIGN D82, docs/d82-browser.md section 9): NetSurf's core and libraries as
+ * zenith-web builds them (ports/netsurf: the same pinned copy, generated files, overrides and zsys.c), on the PC with
+ * a headless front end in the way of upstream's monkey: a file:// page loaded until NetSurf says it is done, then
+ * drawn once whole; every plot order written as a line on stdout, which the test script reads.
+ *   browser-host URL [WIDTH]
+ * Lines: "title T", "extent W H", "text X Y SIZE WEIGHT 'TEXT'", "rect X0 Y0 X1 Y1 FILL", "bitmap X Y W H",
+ * "line ...", "done", "error TEXT". The layout measures every character as SIZE/2 pixels wide (a fixed rule the
+ * checks can reason with), the font's size in pixels at 96 dpi. */
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "utils/errors.h"
+#include "utils/nsoption.h"
+#include "utils/nsurl.h"
+#include "utils/messages.h"
+#include "netsurf/netsurf.h"
+#include "netsurf/misc.h"
+#include "netsurf/window.h"
+#include "netsurf/fetch.h"
+#include "netsurf/browser_window.h"
+#include "netsurf/plotters.h"
+#include "netsurf/layout.h"
+#include "netsurf/bitmap.h"
+#include "netsurf/content.h"
+
+static int page_w = 800;
+static bool busy = true, started, quitting;
+static struct browser_window *bw;
+
+/* ---- the scheduler ---- */
+struct job { long at; void (*cb)(void *); void *p; struct job *next; };
+static struct job *jobs;
+static long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000L + t.tv_nsec / 1000000;
+}
+static nserror schedule(int t, void (*cb)(void *), void *p)
+{
+    for (struct job **pp = &jobs; *pp; pp = &(*pp)->next)
+        if ((*pp)->cb == cb && (*pp)->p == p) { struct job *j = *pp; *pp = j->next; free(j); break; }
+    if (t < 0) return NSERROR_OK;
+    struct job *j = malloc(sizeof *j), **pp;
+    j->at = now_ms() + t; j->cb = cb; j->p = p;
+    for (pp = &jobs; *pp && (*pp)->at <= j->at; pp = &(*pp)->next) ;
+    j->next = *pp; *pp = j;
+    return NSERROR_OK;
+}
+static void sched_run(void)
+{
+    while (jobs && jobs->at <= now_ms()) {
+        struct job *j = jobs; jobs = j->next;
+        void (*cb)(void *) = j->cb; void *p = j->p;
+        free(j);
+        cb(p);
+    }
+}
+static struct gui_misc_table misc = { .schedule = schedule };
+
+/* ---- the window ---- */
+struct gui_window { int dummy; };
+static struct gui_window gw1;
+static struct gui_window *gw_create(struct browser_window *b, struct gui_window *e, gui_window_create_flags f)
+{ (void)b; (void)e; (void)f; return &gw1; }
+static void gw_destroy(struct gui_window *g) { (void)g; }
+static nserror gw_invalidate(struct gui_window *g, const struct rect *r) { (void)g; (void)r; return NSERROR_OK; }
+static bool gw_get_scroll(struct gui_window *g, int *x, int *y) { (void)g; *x = *y = 0; return true; }
+static nserror gw_set_scroll(struct gui_window *g, const struct rect *r) { (void)g; (void)r; return NSERROR_OK; }
+static nserror gw_dims(struct gui_window *g, int *w, int *h) { (void)g; *w = page_w; *h = 600; return NSERROR_OK; }
+static nserror gw_event(struct gui_window *g, enum gui_window_event e)
+{
+    (void)g;
+    if (e == GW_EVENT_START_THROBBER) { busy = true; started = true; }
+    if (e == GW_EVENT_STOP_THROBBER) busy = false;
+    return NSERROR_OK;
+}
+static void gw_title(struct gui_window *g, const char *t) { (void)g; printf("title %s\n", t); }
+static struct gui_window_table win = {
+    .create = gw_create, .destroy = gw_destroy, .invalidate = gw_invalidate, .get_scroll = gw_get_scroll,
+    .set_scroll = gw_set_scroll, .get_dimensions = gw_dims, .event = gw_event, .set_title = gw_title,
+};
+
+/* ---- fetch: the resources from the pinned copy ---- */
+static const char *res_dir;
+static const char *ft_type(const char *p)
+{
+    const char *e = strrchr(p, '.');
+    if (e && !strcmp(e, ".css")) return "text/css";
+    if (e && (!strcmp(e, ".html") || !strcmp(e, ".htm"))) return "text/html";
+    if (e && !strcmp(e, ".gif")) return "image/gif";
+    return "text/plain";
+}
+static struct nsurl *ft_res(const char *path)
+{
+    char b[1024];
+    nsurl *u = 0;
+    snprintf(b, sizeof b, "file://%s/%s", res_dir, path);
+    nsurl_create(b, &u);
+    return u;
+}
+static struct gui_fetch_table fetch = { .filetype = ft_type, .get_resource_url = ft_res };
+
+/* ---- bitmaps ---- */
+struct bitmap { int w, h; bool opaque; unsigned char *px; };
+static void *b_create(int w, int h, enum gui_bitmap_flags f)
+{
+    struct bitmap *b = calloc(1, sizeof *b);
+    b->w = w; b->h = h; b->opaque = f & BITMAP_OPAQUE;
+    b->px = calloc((size_t)w * h, 4);
+    return b;
+}
+static void b_destroy(void *v) { struct bitmap *b = v; free(b->px); free(b); }
+static void b_set_opaque(void *v, bool o) { ((struct bitmap *)v)->opaque = o; }
+static bool b_get_opaque(void *v) { return ((struct bitmap *)v)->opaque; }
+static unsigned char *b_buf(void *v) { return ((struct bitmap *)v)->px; }
+static size_t b_stride(void *v) { return (size_t)((struct bitmap *)v)->w * 4; }
+static int b_w(void *v) { return ((struct bitmap *)v)->w; }
+static int b_h(void *v) { return ((struct bitmap *)v)->h; }
+static void b_mod(void *v) { (void)v; }
+static nserror b_render(struct bitmap *b, struct hlcache_handle *c) { (void)b; (void)c; return NSERROR_NOT_IMPLEMENTED; }
+static struct gui_bitmap_table bitmaps = {
+    .create = b_create, .destroy = b_destroy, .set_opaque = b_set_opaque, .get_opaque = b_get_opaque,
+    .get_buffer = b_buf, .get_rowstride = b_stride, .get_width = b_w, .get_height = b_h, .modified = b_mod,
+    .render = b_render,
+};
+
+/* ---- layout: SIZE/2 pixels a character ---- */
+static int px_of(const plot_font_style_t *f) { return (int)(((long)f->size * 4 / 3) >> PLOT_STYLE_RADIX); }
+static int chw(const plot_font_style_t *f) { int w = px_of(f) / 2; return w < 1 ? 1 : w; }
+static size_t nchars(const char *s, size_t n)
+{
+    size_t c = 0;
+    for (size_t i = 0; i < n; i++) if (((unsigned char)s[i] & 0xC0) != 0x80) c++;
+    return c;
+}
+static nserror l_width(const plot_font_style_t *f, const char *s, size_t n, int *w)
+{ *w = (int)nchars(s, n) * chw(f); return NSERROR_OK; }
+static nserror l_position(const plot_font_style_t *f, const char *s, size_t n, int x, size_t *off, int *ax)
+{
+    int w = 0, cw = chw(f);
+    size_t i = 0;
+    while (i < n) {
+        size_t j = i + 1;
+        while (j < n && ((unsigned char)s[j] & 0xC0) == 0x80) j++;
+        if (x < w + cw / 2) break;
+        w += cw; i = j;
+    }
+    *off = i; *ax = w;
+    return NSERROR_OK;
+}
+static nserror l_split(const plot_font_style_t *f, const char *s, size_t n, int x, size_t *off, int *ax)
+{
+    int w = 0, cw = chw(f), spx = 0;
+    size_t i = 0, sp = 0;
+    while (i < n) {
+        if (s[i] == ' ' && i) { sp = i; spx = w; }
+        size_t j = i + 1;
+        while (j < n && ((unsigned char)s[j] & 0xC0) == 0x80) j++;
+        w += cw; i = j;
+        if (w > x && sp) { *off = sp; *ax = spx; return NSERROR_OK; }
+    }
+    *off = n; *ax = w;
+    return NSERROR_OK;
+}
+static struct gui_layout_table layout = { .width = l_width, .position = l_position, .split = l_split };
+
+/* ---- the plotters: one line each ---- */
+static nserror p_clip(const struct redraw_context *c, const struct rect *r) { (void)c; (void)r; return NSERROR_OK; }
+static nserror p_arc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r, int a, int b)
+{ (void)c; (void)s; printf("arc %d %d %d %d %d\n", x, y, r, a, b); return NSERROR_OK; }
+static nserror p_disc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r)
+{ (void)c; (void)s; printf("disc %d %d %d\n", x, y, r); return NSERROR_OK; }
+static nserror p_line(const struct redraw_context *c, const plot_style_t *s, const struct rect *l)
+{ (void)c; printf("line %d %d %d %d %06x\n", l->x0, l->y0, l->x1, l->y1, s->stroke_colour & 0xFFFFFF); return NSERROR_OK; }
+static unsigned rgb(colour c) { return (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF); }
+static nserror p_rect(const struct redraw_context *c, const plot_style_t *s, const struct rect *r)
+{
+    (void)c;
+    if (s->fill_type != PLOT_OP_TYPE_NONE)
+        printf("rect %d %d %d %d %06x\n", r->x0, r->y0, r->x1, r->y1, rgb(s->fill_colour));
+    return NSERROR_OK;
+}
+static nserror p_poly(const struct redraw_context *c, const plot_style_t *s, const int *p, unsigned n)
+{ (void)c; (void)s; (void)p; printf("polygon %u\n", n); return NSERROR_OK; }
+static nserror p_path(const struct redraw_context *c, const plot_style_t *s, const float *p, unsigned n, const float t[6])
+{ (void)c; (void)s; (void)p; (void)n; (void)t; return NSERROR_OK; }
+static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x, int y, int w, int h, colour bg,
+                        bitmap_flags_t f)
+{
+    (void)c; (void)bg; (void)f;
+    printf("bitmap %d %d %d %d %06x\n", x, y, w, h, b && b->px ? (unsigned)(b->px[0] << 16 | b->px[1] << 8 | b->px[2]) : 0);
+    return NSERROR_OK;
+}
+static nserror p_text(const struct redraw_context *c, const plot_font_style_t *f, int x, int y, const char *s, size_t n)
+{
+    (void)c;
+    printf("text %d %d %d %d %06x '%.*s'\n", x, y, px_of(f), f->weight, rgb(f->foreground), (int)n, s);
+    return NSERROR_OK;
+}
+static const struct plotter_table plot = {
+    .clip = p_clip, .arc = p_arc, .disc = p_disc, .line = p_line, .rectangle = p_rect, .polygon = p_poly,
+    .path = p_path, .bitmap = p_bitmap, .text = p_text, .option_knockout = false,
+};
+
+static nserror defaults(struct nsoption_s *d)
+{
+    (void)d;
+    nsoption_set_int(font_size, 105);
+    nsoption_set_bool(enable_javascript, false);
+    return NSERROR_OK;
+}
+
+nserror zweb_http_register(void) { return NSERROR_OK; }     /* (no network here: file:// pages) */
+
+int main(int argc, char **argv)
+{
+    if (argc < 3) {
+        fprintf(stderr, "usage: browser-host RESOURCES URL [WIDTH]\n");
+        return 2;
+    }
+    res_dir = argv[1];
+    if (argc > 3) page_w = atoi(argv[3]);
+    struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout };
+    if (netsurf_register(&t) != NSERROR_OK || nsoption_init(defaults, &nsoptions, &nsoptions_default) != NSERROR_OK ||
+        netsurf_init(NULL) != NSERROR_OK) {
+        printf("error init\n");
+        return 1;
+    }
+    bitmap_fmt_t fmt = { .layout = BITMAP_LAYOUT_R8G8B8A8, .pma = false };
+    bitmap_set_format(&fmt);
+    nsurl *u;
+    if (nsurl_create(argv[2], &u) != NSERROR_OK ||
+        browser_window_create(BW_CREATE_HISTORY, u, NULL, NULL, &bw) != NSERROR_OK) {
+        printf("error url\n");
+        return 1;
+    }
+    nsurl_unref(u);
+    long end = now_ms() + 10000;
+    while ((busy || !started) && now_ms() < end) {
+        sched_run();
+        struct timespec ts = { 0, 2000000 };
+        nanosleep(&ts, 0);
+    }
+    browser_window_reformat(bw, false, page_w, 600);
+    int w, h;
+    browser_window_get_extents(bw, false, &w, &h);
+    printf("extent %d %d\n", w, h);
+    struct redraw_context ctx = { .interactive = true, .background_images = true, .plot = &plot };
+    struct rect clip = { 0, 0, w, h };
+    browser_window_redraw(bw, 0, 0, &clip, &ctx);
+    printf("done\n");
+    browser_window_destroy(bw);
+    netsurf_exit();
+    nsoption_finalise(nsoptions, nsoptions_default);
+    (void)quitting;
+    return 0;
+}

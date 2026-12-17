@@ -1,0 +1,70 @@
+ZENITH-WEB(1)		Zenix manual
+
+NAME
+    zenith-web - Zenith Web: the web browser
+
+SYNOPSIS
+    zenith-web [-v] [URL]
+
+DESCRIPTION
+    A web browser for Zenith (zenith(1); the package zenith-web): NetSurf's
+    engine, which lays the page out and draws it on the Amiga itself
+    (HTML parsed as browsers do, CSS 2.1 with parts of CSS 3: floats,
+    tables, flexbox, positioning), with Zenith's own window, its smooth
+    fonts and its three themes. URL is opened at the start (a path is
+    taken as file://, a name without a scheme as http://); without one,
+    NetSurf's welcome page.
+
+    The window: Back, Forward, Reload and Stop, the address field (Return
+    goes there), the page with its scroll bar, and the status line (the
+    link under the pointer, what is loading). A click on a link follows
+    it. The page scrolls with the arrows, Shift+Up and Shift+Down (a
+    screen), Ctrl+Up and Ctrl+Down (the top, the end) and the scroll bar.
+    Alt+Left and Alt+Right go back and forward, Ctrl+L to the address
+    field, Ctrl+R reloads, Esc stops, Ctrl+Q quits.
+
+    Pages come from file://, http:// and https:// (and NetSurf's about:
+    and data:). The network goes through the system's connect helper;
+    https:// through /lib/tls/tlspipe (TLS 1.2, the certificates checked
+    against /etc/ssl/anchors and /etc/ssl/local/). A finished connection
+    is kept a minute for the next request to the same server: on a 68020
+    a TLS handshake takes up to a minute, so a site's pictures and style
+    sheets do not each pay one. Pictures: PNG and JPEG through Zenith's
+    decoders (/lib/img/png, /lib/img/jpeg: each picture in a process of
+    its own), GIF and BMP in the browser.
+
+    Fonts: the page's sans-serif, serif and other faces are Go, bold is
+    Go Medium, monospace Go Mono; sizes are rounded to 10, 12, 14, 16, 20,
+    26 or 32 pixels (times the desktop's scale), because each new size is
+    made once by ttf2font(1).
+
+OPTIONS
+    -v  Say on the error stream what happens: the window's places, each
+        page's address and title, each page done (its size, the memory
+        free), the fonts loaded, the fetches that failed, the memory the
+        program holds at the start, with its window and at the end.
+
+EXIT STATUS
+    0 when the window was closed; 1 when it could not start (no desktop,
+    no deep screen, no memory); 2 for a wrong command line.
+
+FILES
+    /usr/share/zenith-web/  NetSurf's style sheets (default.css, quirks.css,
+                            adblock.css, internal.css), its about: pages
+                            and its messages (Messages)
+    /usr/share/licenses/netsurf/  NetSurf's licences (GPL-2.0, MIT)
+
+NOTES
+    Step 1 of DESIGN D82 (docs/d82-browser.md): one window, no tabs,
+    bookmarks, history list, downloads or keys file yet; forms are posted
+    but a file field is sent empty; no JavaScript (<noscript> is shown);
+    no SVG; no gzip; HTTP/1.1 only, IPv4 only, no proxies; host names in
+    ASCII only. Cookies are kept while the program runs, not saved.
+
+    It needs Zenith's display server on a graphics card (a deep screen),
+    and memory: about 1.3 MB for the program and its first window, more
+    for each page (docs/d82-browser.md section 11 has the measurements).
+    8 MB of fast RAM is the least it is tested with.
+
+SEE ALSO
+    zenith(1), wget(1), ttf2font(1), docs/d82-browser.md

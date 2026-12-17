@@ -1,0 +1,635 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* zenith-web's drawing (DESIGN D82, docs/d82-browser.md sections 4 and 5): NetSurf's plotter table as the display
+ * server's RGB orders, the page's fonts on the Go family, NetSurf's layout calls measured in the program, and its
+ * bitmaps uploaded to the server when first drawn.
+ *  - Every order is clipped here to NetSurf's clip within the part being drawn: the server refuses a whole batch for
+ *    one fill past 4096 pixels or a picture's part outside it, and a page is far larger than a window.
+ *  - The server has no line, polygon or circle orders: those are spans of fills (web pages are mostly rectangles and
+ *    text).
+ *  - Fonts: sans-serif, serif, cursive, fantasy are Go; bold (600 or more) Go Medium; monospace Go Mono. Sizes snap
+ *    to a ladder (each new size costs the server a ttf2font run once); the browser holds at most OWNFONTS of its own
+ *    (the least recently used given back), and the kit's own fonts are used, never freed, where they match. Widths of
+ *    Latin-1 from the font's table (no message), wider code points asked once each and remembered. */
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "zt.h"
+
+#include "utils/errors.h"
+#include "utils/utf8.h"
+#include "netsurf/types.h"
+#include "netsurf/plotters.h"
+#include "netsurf/plot_style.h"
+#include "netsurf/layout.h"
+#include "netsurf/bitmap.h"
+#include "zweb.h"
+
+/* ---- the part being drawn ---- */
+static int P_win = -1, P_x0, P_y0, P_x1, P_y1;     /* the paint area */
+static int C_x0, C_y0, C_x1, C_y1;     /* NetSurf's clip within it */
+
+void zplot_begin(int win, int x, int y, int w, int h)
+{
+    P_win = win;
+    C_x0 = P_x0 = x;
+    C_y0 = P_y0 = y;
+    C_x1 = P_x1 = x + w;
+    C_y1 = P_y1 = y + h;
+    if (w > 0 && h > 0)
+        dpy_clip(win, x, y, w, h);
+}
+void zplot_end(void) { P_win = -1; }
+
+static unsigned argb(colour c)          /* NetSurf's 0xXXBBGGRR -> the server's 0xFFRRGGBB */
+{
+    return 0xFF000000u | (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF);
+}
+
+/* a fill, clipped */
+static void fill(int x0, int y0, int x1, int y1, unsigned c)
+{
+    if (x0 < C_x0) x0 = C_x0;
+    if (y0 < C_y0) y0 = C_y0;
+    if (x1 > C_x1) x1 = C_x1;
+    if (y1 > C_y1) y1 = C_y1;
+    if (x1 > x0 && y1 > y0 && P_win >= 0)
+        dpy_rfill(P_win, x0, y0, x1 - x0, y1 - y0, c);
+}
+
+static nserror p_clip(const struct redraw_context *ctx, const struct rect *r)
+{
+    (void)ctx;
+    C_x0 = r->x0 > P_x0 ? r->x0 : P_x0;
+    C_y0 = r->y0 > P_y0 ? r->y0 : P_y0;
+    C_x1 = r->x1 < P_x1 ? r->x1 : P_x1;
+    C_y1 = r->y1 < P_y1 ? r->y1 : P_y1;
+    if (C_x1 < C_x0) C_x1 = C_x0;
+    if (C_y1 < C_y0) C_y1 = C_y0;
+    /* the server's clip follows NetSurf's (text and pictures reach past their boxes; it also holds for the fills,
+     * which are clipped here already). An empty one is not sent (w 0 would mean no clip): nothing is drawn then */
+    if (P_win >= 0 && C_x1 > C_x0 && C_y1 > C_y0)
+        dpy_clip(P_win, C_x0, C_y0, C_x1 - C_x0, C_y1 - C_y0);
+    return NSERROR_OK;
+}
+
+static int stroke_w(const plot_style_t *s)
+{
+    int w = s->stroke_width >> PLOT_STYLE_RADIX;
+    return w < 1 ? 1 : w;
+}
+
+/* a line of width w from (x0, y0) to (x1, y1): straight ones one fill (or dots and dashes), slanted ones runs */
+static void line(int x0, int y0, int x1, int y1, int w, plot_operation_type_t t, unsigned c)
+{
+    int on = t == PLOT_OP_TYPE_DOT ? 1 : t == PLOT_OP_TYPE_DASH ? 3 : 0, step = on ? on * 2 * w : 0;
+    if (y0 == y1) {
+        if (x1 < x0) { int s = x0; x0 = x1; x1 = s; }
+        int y = y0 - w / 2;
+        if (!step) { fill(x0, y, x1 + (x1 == x0), y + w, c); return; }
+        for (int x = x0; x < x1; x += step)
+            fill(x, y, x + on * w < x1 ? x + on * w : x1, y + w, c);
+        return;
+    }
+    if (x0 == x1) {
+        if (y1 < y0) { int s = y0; y0 = y1; y1 = s; }
+        int x = x0 - w / 2;
+        if (!step) { fill(x, y0, x + w, y1, c); return; }
+        for (int y = y0; y < y1; y += step)
+            fill(x, y, x + w, y + on * w < y1 ? y + on * w : y1, c);
+        return;
+    }
+    /* slanted: Bresenham, each run along the major axis one fill */
+    int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y1 - y0 : y0 - y1;
+    int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx - dy, h = w / 2;
+    int rx = x0, ry = y0;
+    for (int guard = 0; guard < 20000; guard++) {
+        int px = x0, py = y0;
+        if (x0 == x1 && y0 == y1) {
+            fill(rx < px ? rx : px, (ry < py ? ry : py) - h, (rx > px ? rx : px) + 1,
+                 (ry > py ? ry : py) + 1 - h + w - 1, c);
+            return;
+        }
+        int e2 = 2 * err;
+        if (e2 > -dy) { err -= dy; x0 += sx; }
+        if (e2 < dx) { err += dx; y0 += sy; }
+        if ((dx >= dy && y0 != py) || (dx < dy && x0 != px)) {      /* the run ends */
+            if (dx >= dy)
+                fill(rx < px ? rx : px, py - h, (rx > px ? rx : px) + 1, py - h + w, c);
+            else
+                fill(px - h, ry < py ? ry : py, px - h + w, (ry > py ? ry : py) + 1, c);
+            rx = x0;
+            ry = y0;
+        }
+    }
+}
+
+static nserror p_line(const struct redraw_context *ctx, const plot_style_t *s, const struct rect *l)
+{
+    (void)ctx;
+    if (s->stroke_type != PLOT_OP_TYPE_NONE)
+        line(l->x0, l->y0, l->x1, l->y1, stroke_w(s), s->stroke_type, argb(s->stroke_colour));
+    return NSERROR_OK;
+}
+
+static nserror p_rectangle(const struct redraw_context *ctx, const plot_style_t *s, const struct rect *r)
+{
+    (void)ctx;
+    if (s->fill_type != PLOT_OP_TYPE_NONE)
+        fill(r->x0, r->y0, r->x1, r->y1, argb(s->fill_colour));
+    if (s->stroke_type != PLOT_OP_TYPE_NONE) {
+        int w = stroke_w(s);
+        unsigned c = argb(s->stroke_colour);
+        line(r->x0, r->y0, r->x1, r->y0, w, s->stroke_type, c);
+        line(r->x0, r->y1, r->x1, r->y1, w, s->stroke_type, c);
+        line(r->x0, r->y0, r->x0, r->y1, w, s->stroke_type, c);
+        line(r->x1, r->y0, r->x1, r->y1 + 1, w, s->stroke_type, c);
+    }
+    return NSERROR_OK;
+}
+
+/* a polygon filled by scan lines (each row's crossings sorted, filled in pairs; pixel centres sampled) */
+#define PMAX 64
+static void poly_fill(const int *p, unsigned n, unsigned c)
+{
+    if (n < 3 || n > PMAX)
+        return;
+    int y0 = p[1], y1 = p[1];
+    for (unsigned i = 1; i < n; i++) {
+        if (p[2 * i + 1] < y0) y0 = p[2 * i + 1];
+        if (p[2 * i + 1] > y1) y1 = p[2 * i + 1];
+    }
+    if (y0 < C_y0) y0 = C_y0;
+    if (y1 > C_y1) y1 = C_y1;
+    int xs[PMAX];
+    for (int y = y0; y < y1; y++) {
+        int k = 0, cy = y * 2 + 1;      /* (twice the row's centre) */
+        for (unsigned i = 0; i < n; i++) {
+            int ax = p[2 * i], ay = p[2 * i + 1] * 2, bx = p[2 * ((i + 1) % n)], by = p[2 * ((i + 1) % n) + 1] * 2;
+            if ((ay <= cy && by > cy) || (by <= cy && ay > cy))
+                xs[k++] = ax + (int)((long)(cy - ay) * (bx - ax) / (by - ay));
+        }
+        for (int i = 1; i < k; i++)     /* (a handful: insertion sort) */
+            for (int j = i; j > 0 && xs[j - 1] > xs[j]; j--) { int t = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t; }
+        for (int i = 0; i + 1 < k; i += 2)
+            fill(xs[i], y, xs[i + 1], y + 1, c);
+    }
+}
+
+static nserror p_polygon(const struct redraw_context *ctx, const plot_style_t *s, const int *p, unsigned n)
+{
+    (void)ctx;
+    if (s->fill_type != PLOT_OP_TYPE_NONE)
+        poly_fill(p, n, argb(s->fill_colour));
+    if (s->stroke_type != PLOT_OP_TYPE_NONE)
+        for (unsigned i = 0; i < n; i++)
+            line(p[2 * i], p[2 * i + 1], p[2 * ((i + 1) % n)], p[2 * ((i + 1) % n) + 1], stroke_w(s), s->stroke_type,
+                 argb(s->stroke_colour));
+    return NSERROR_OK;
+}
+
+static int isqrt(int v)
+{
+    int r = 0;
+    while ((r + 1) * (r + 1) <= v)
+        r++;
+    return r;
+}
+
+static nserror p_disc(const struct redraw_context *ctx, const plot_style_t *s, int x, int y, int r)
+{
+    (void)ctx;
+    if (r <= 0 || r > 2048)
+        return NSERROR_OK;
+    for (int dy = -r; dy <= r; dy++) {
+        int o = isqrt(r * r - dy * dy);
+        if (s->fill_type != PLOT_OP_TYPE_NONE)
+            fill(x - o, y + dy, x + o + 1, y + dy + 1, argb(s->fill_colour));
+        if (s->stroke_type != PLOT_OP_TYPE_NONE) {
+            int ri = r - stroke_w(s), in = ri * ri - dy * dy >= 0 ? isqrt(ri * ri - dy * dy) + 1 : 0;
+            unsigned c = argb(s->stroke_colour);
+            if (in > o) in = o;
+            if (in == 0)
+                fill(x - o, y + dy, x + o + 1, y + dy + 1, c);
+            else {
+                fill(x - o, y + dy, x - in + 1, y + dy + 1, c);
+                fill(x + in, y + dy, x + o + 1, y + dy + 1, c);
+            }
+        }
+    }
+    return NSERROR_OK;
+}
+
+/* sin of 0..90 degrees in 5 degree steps, times 1024 */
+static const short sin5[19] = { 0, 89, 178, 265, 350, 433, 512, 587, 658, 724, 784, 839, 887, 928, 962, 989, 1008,
+                                1020, 1024 };
+static int isin(int a)                  /* a in degrees (multiples of 5) */
+{
+    a %= 360;
+    if (a < 0) a += 360;
+    if (a <= 90) return sin5[a / 5];
+    if (a <= 180) return sin5[(180 - a) / 5];
+    if (a <= 270) return -sin5[(a - 180) / 5];
+    return -sin5[(360 - a) / 5];
+}
+
+static nserror p_arc(const struct redraw_context *ctx, const plot_style_t *s, int x, int y, int r, int a1, int a2)
+{
+    (void)ctx;
+    if (r <= 0 || r > 2048)
+        return NSERROR_OK;
+    a1 -= a1 % 5;
+    if (a2 < a1) a2 += 360;
+    int px = x + r * isin(a1 + 90) / 1024, py = y - r * isin(a1) / 1024;
+    unsigned c = argb(s->fill_type != PLOT_OP_TYPE_NONE ? s->fill_colour : s->stroke_colour);
+    for (int a = a1 + 5; a <= a2; a += 5) {
+        int nx = x + r * isin(a + 90) / 1024, ny = y - r * isin(a) / 1024;
+        line(px, py, nx, ny, 1, PLOT_OP_TYPE_SOLID, c);
+        px = nx;
+        py = ny;
+    }
+    return NSERROR_OK;
+}
+
+static nserror p_path(const struct redraw_context *ctx, const plot_style_t *s, const float *p, unsigned n,
+                      const float t[6])
+{
+    (void)ctx; (void)s; (void)p; (void)n; (void)t;
+    return NSERROR_OK;                  /* (SVG only: not built in step 1) */
+}
+
+/* ---- fonts ---- */
+#define OWNFONTS 6
+#define WIDEMAX 24
+struct pfont {
+    char name[24];
+    int size;
+    struct dpyfont f;
+    int own;                            /* loaded by the browser (else the kit's: never freed here) */
+    unsigned use;
+    int nwide;
+    unsigned wcp[WIDEMAX];              /* code points past 255 measured, and their widths */
+    unsigned char ww[WIDEMAX];
+};
+static struct pfont fonts[OWNFONTS + ZF_N];
+static int nfonts;
+static unsigned fuse;
+static struct pfont *last_font;
+static plot_font_style_t last_style;
+
+static const unsigned char ladder[] = { 10, 12, 14, 16, 20, 26, 32 };
+
+static struct pfont *font_for(const plot_font_style_t *s)
+{
+    if (last_font && last_style.size == s->size && last_style.weight == s->weight &&
+        last_style.family == s->family && last_style.flags == s->flags) {
+        last_font->use = ++fuse;
+        return last_font;
+    }
+    const char *name = s->family == PLOT_FONT_FAMILY_MONOSPACE ? "go-mono" : s->weight >= 600 ? "go-medium" : "go";
+    int px = (int)(((long)s->size * 4 / 3 + (PLOT_STYLE_SCALE / 2)) >> PLOT_STYLE_RADIX);    /* pt -> px at 96 dpi */
+    int size = ladder[0];
+    for (unsigned i = 0; i < sizeof ladder; i++)        /* the nearest step (ties: the larger) */
+        if (px * 2 >= ladder[i] + (i ? ladder[i - 1] : ladder[0])) size = ladder[i];
+    size = size * (zt_th.q ? zt_th.q : 2) / 2;
+    struct pfont *pf = 0;
+    for (int i = 0; i < nfonts; i++)
+        if (fonts[i].size == size && !strcmp(fonts[i].name, name)) { pf = &fonts[i]; break; }
+    if (!pf) {
+        /* the kit's own font of that name and size: used as it is */
+        for (int i = 0; i < ZF_N && !pf; i++)
+            if (zt_th.font[i].size == size && !strcmp(zt_th.font[i].name, name) && (zt_font[i].flags & DPYFF_SMOOTH)) {
+                pf = &fonts[nfonts++];
+                memset(pf, 0, sizeof *pf);
+                pf->f = zt_font[i];
+            }
+        if (!pf) {
+            int own = 0, lru = -1;
+            for (int i = 0; i < nfonts; i++)
+                if (fonts[i].own) {
+                    own++;
+                    if (lru < 0 || fonts[i].use < fonts[lru].use) lru = i;
+                }
+            if (own >= OWNFONTS && lru >= 0) {      /* the least recently used goes */
+                dpy_fontfree(fonts[lru].f.id);
+                fonts[lru] = fonts[--nfonts];
+                last_font = 0;
+            }
+            if (nfonts >= OWNFONTS + ZF_N)
+                return &fonts[0];
+            pf = &fonts[nfonts];
+            memset(pf, 0, sizeof *pf);
+            if (dpy_fontload(name, size, DPYFN_SMOOTH, &pf->f) >= 0) {
+                pf->own = 1;
+                zweb_log("font %s %d loaded", name, size);
+            } else
+                pf->f = zt_font[s->family == PLOT_FONT_FAMILY_MONOSPACE ? ZF_MONO : s->weight >= 600 ? ZF_BOLD : ZF_UI];
+            nfonts++;
+        }
+        snprintf(pf->name, sizeof pf->name, "%s", name);
+        pf->size = size;
+    }
+    pf->use = ++fuse;
+    last_font = pf;
+    last_style = *s;
+    return pf;
+}
+
+void zplot_free_fonts(void)
+{
+    for (int i = 0; i < nfonts; i++)
+        if (fonts[i].own)
+            dpy_fontfree(fonts[i].f.id);
+    nfonts = 0;
+    last_font = 0;
+}
+
+/* the next code point of s at *i (n bytes; a bad byte is itself, as Latin-1) */
+static unsigned next_cp(const char *s, size_t n, size_t *i)
+{
+    const unsigned char *u = (const unsigned char *)s;
+    unsigned c = u[*i];
+    int k = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : -1;
+    if (k <= 0 || *i + (size_t)k >= n) {
+        (*i)++;
+        return c;
+    }
+    unsigned v = c & (0x3F >> k);
+    for (int j = 1; j <= k; j++) {
+        if ((u[*i + j] & 0xC0) != 0x80) { (*i)++; return c; }
+        v = v << 6 | (u[*i + j] & 0x3F);
+    }
+    *i += (size_t)k + 1;
+    return v;
+}
+
+static int cp_width(struct pfont *pf, const char *s, size_t at, size_t len, unsigned cp)
+{
+    if (cp < 256)
+        return pf->f.adv[cp];
+    for (int i = 0; i < pf->nwide; i++)
+        if (pf->wcp[i] == cp) return pf->ww[i];
+    int w = dpy_rtextw(pf->f.id, s + at, (int)len);   /* one round trip, then remembered */
+    if (w < 0 || w > 255) w = pf->f.other;
+    if (pf->nwide == WIDEMAX) pf->nwide = 0;          /* (full: starts again) */
+    pf->wcp[pf->nwide] = cp;
+    pf->ww[pf->nwide++] = (unsigned char)w;
+    return w;
+}
+
+static nserror l_width(const plot_font_style_t *fs, const char *s, size_t n, int *width)
+{
+    struct pfont *pf = font_for(fs);
+    int w = 0;
+    for (size_t i = 0; i < n; ) {
+        size_t at = i;
+        unsigned cp = next_cp(s, n, &i);
+        w += cp_width(pf, s, at, i - at, cp);
+    }
+    *width = w;
+    return NSERROR_OK;
+}
+
+static nserror l_position(const plot_font_style_t *fs, const char *s, size_t n, int x, size_t *off, int *ax)
+{
+    struct pfont *pf = font_for(fs);
+    int w = 0;
+    size_t i = 0;
+    while (i < n) {
+        size_t at = i;
+        unsigned cp = next_cp(s, n, &i);
+        int cw = cp_width(pf, s, at, i - at, cp);
+        if (x < w + cw / 2) { i = at; break; }
+        w += cw;
+    }
+    *off = i;
+    *ax = w;
+    return NSERROR_OK;
+}
+
+static nserror l_split(const plot_font_style_t *fs, const char *s, size_t n, int x, size_t *off, int *ax)
+{
+    struct pfont *pf = font_for(fs);
+    int w = 0, sp_x = 0;
+    size_t i = 0, sp = 0;
+    while (i < n) {
+        if (s[i] == ' ' && i) { sp = i; sp_x = w; }
+        size_t at = i;
+        unsigned cp = next_cp(s, n, &i);
+        w += cp_width(pf, s, at, i - at, cp);
+        if (w > x && sp) {
+            *off = sp;
+            *ax = sp_x;
+            return NSERROR_OK;
+        }
+    }
+    *off = n;
+    *ax = w;
+    return NSERROR_OK;
+}
+
+static struct gui_layout_table layout = { .width = l_width, .position = l_position, .split = l_split };
+struct gui_layout_table *zweb_layout = &layout;
+
+static nserror p_text(const struct redraw_context *ctx, const plot_font_style_t *fs, int x, int y, const char *s,
+                      size_t n)
+{
+    (void)ctx;
+    if (P_win < 0 || !n || C_x1 <= C_x0 || C_y1 <= C_y0)
+        return NSERROR_OK;
+    struct pfont *pf = font_for(fs);
+    int top = y - pf->f.baseline;
+    if (top >= C_y1 || top + pf->f.height <= C_y0 || x >= C_x1 || x < -8000 || top < -8000)
+        return NSERROR_OK;
+    /* a run starting far left of the clip: the characters wholly outside left out (the server's coordinates are
+     * 16-bit and the run's width counts) */
+    size_t i = 0;
+    while (i < n && x < C_x0 - 64) {
+        size_t at = i;
+        unsigned cp = next_cp(s, n, &i);
+        int cw = cp_width(pf, s, at, i - at, cp);
+        if (x + cw > C_x0 - 64) { i = at; break; }
+        x += cw;
+    }
+    size_t e = i;
+    for (int w = x; e < n && w < C_x1 + 64; ) {
+        size_t at = e;
+        unsigned cp = next_cp(s, n, &e);
+        w += cp_width(pf, s, at, e - at, cp);
+    }
+    if (e > i) {
+        dpy_rtext(P_win, &pf->f, x, top, argb(fs->foreground), 0, 0, s + i, (int)(e - i));
+    }
+    return NSERROR_OK;
+}
+
+/* ---- bitmaps ---- */
+struct bitmap {
+    int w, h;
+    bool opaque;
+    unsigned *px;                       /* A R G B premultiplied (bitmap_set_format), w * h */
+    int img, iw, ih;                    /* the server's copy (0: none) at iw x ih */
+    struct bitmap *prev, *next;         /* uploaded, the most recently drawn first */
+};
+static struct bitmap *up_head;
+static long up_bytes;
+#define UPLOAD_MAX (3L << 20)           /* the server's copies kept, bytes (its limit for all clients is 8 MB) */
+
+static void up_unlink(struct bitmap *b)
+{
+    if (b->prev) b->prev->next = b->next; else if (up_head == b) up_head = b->next;
+    if (b->next) b->next->prev = b->prev;
+    b->prev = b->next = 0;
+}
+static void up_free(struct bitmap *b)
+{
+    if (!b->img)
+        return;
+    dpy_image_free(b->img);
+    up_bytes -= (long)b->iw * b->ih * 4;
+    b->img = 0;
+    up_unlink(b);
+}
+int zplot_upload_bytes(void) { return (int)up_bytes; }
+
+static void *b_create(int w, int h, enum gui_bitmap_flags f)
+{
+    if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || (long)w * h > (8L << 20) / 4)
+        return 0;
+    struct bitmap *b = calloc(1, sizeof *b);
+    if (!b)
+        return 0;
+    b->px = (f & BITMAP_CLEAR) ? calloc((size_t)w * h, 4) : malloc((size_t)w * h * 4);
+    if (!b->px) {
+        free(b);
+        return 0;
+    }
+    b->w = w;
+    b->h = h;
+    b->opaque = (f & BITMAP_OPAQUE) != 0;
+    return b;
+}
+static void b_destroy(void *v)
+{
+    struct bitmap *b = v;
+    if (!b) return;
+    up_free(b);
+    free(b->px);
+    free(b);
+}
+static void b_set_opaque(void *v, bool o) { ((struct bitmap *)v)->opaque = o; }
+static bool b_get_opaque(void *v) { return ((struct bitmap *)v)->opaque; }
+static unsigned char *b_buffer(void *v) { return (unsigned char *)((struct bitmap *)v)->px; }
+static size_t b_rowstride(void *v) { return (size_t)((struct bitmap *)v)->w * 4; }
+static int b_width(void *v) { return ((struct bitmap *)v)->w; }
+static int b_height(void *v) { return ((struct bitmap *)v)->h; }
+static void b_modified(void *v) { up_free(v); }
+static nserror b_render(struct bitmap *b, struct hlcache_handle *c) { (void)b; (void)c; return NSERROR_NOT_IMPLEMENTED; }
+
+static struct gui_bitmap_table bitmap_table = {
+    .create = b_create, .destroy = b_destroy, .set_opaque = b_set_opaque, .get_opaque = b_get_opaque,
+    .get_buffer = b_buffer, .get_rowstride = b_rowstride, .get_width = b_width, .get_height = b_height,
+    .modified = b_modified, .render = b_render,
+};
+struct gui_bitmap_table *zweb_bitmap = &bitmap_table;
+
+/* the server's copy at w x h (nearest pixel when another size is asked), repeated kx times across and ky down (a
+ * small background tile: a few orders a screen, not thousands) -> its id, 0 none */
+static int upload(struct bitmap *b, int w, int h, int kx, int ky)
+{
+    int sw = w, sh = h;
+    w *= kx;
+    h *= ky;
+    if (b->img && b->iw == w && b->ih == h) {
+        up_unlink(b);
+        b->next = up_head;
+        if (up_head) up_head->prev = b;
+        up_head = b;
+        return b->img;
+    }
+    up_free(b);
+    if (w <= 0 || h <= 0 || (long)w * h * 4 > UPLOAD_MAX)
+        return 0;
+    long bytes = (long)w * h * 4;
+    while (up_head && up_bytes + bytes > UPLOAD_MAX) {     /* the least recently drawn go first */
+        struct bitmap *t = up_head;
+        while (t->next) t = t->next;
+        up_free(t);
+    }
+    const unsigned *src = b->px;
+    unsigned *tmp = 0;
+    if (w != b->w || h != b->h) {
+        if (!(tmp = malloc((size_t)bytes)))
+            return 0;
+        for (int y = 0; y < h; y++) {
+            const unsigned *r = b->px + (long)((y % sh) * b->h / sh) * b->w;
+            for (int x = 0; x < w; x++)
+                tmp[(long)y * w + x] = r[(long)(x % sw) * b->w / sw];
+        }
+        src = tmp;
+    }
+    int id = dpy_image_argb(w, h, src);
+    if (id <= 0 && up_head) {           /* the server's room for pictures is full: ours given back, once more */
+        while (up_head) up_free(up_head);
+        id = dpy_image_argb(w, h, src);
+    }
+    free(tmp);
+    if (id <= 0)
+        return 0;
+    b->img = id;
+    b->iw = w;
+    b->ih = h;
+    up_bytes += bytes;
+    b->next = up_head;
+    if (up_head) up_head->prev = b;
+    up_head = b;
+    return id;
+}
+
+static void image_at(int id, int iw, int ih, int x, int y)
+{
+    int x0 = x > C_x0 ? x : C_x0, y0 = y > C_y0 ? y : C_y0;
+    int x1 = x + iw < C_x1 ? x + iw : C_x1, y1 = y + ih < C_y1 ? y + ih : C_y1;
+    if (x1 > x0 && y1 > y0)
+        dpy_rimage(P_win, id, x0 - x, y0 - y, x1 - x0, y1 - y0, x0, y0, 255);
+}
+
+static nserror p_bitmap(const struct redraw_context *ctx, struct bitmap *b, int x, int y, int w, int h, colour bg,
+                        bitmap_flags_t flags)
+{
+    (void)ctx;
+    (void)bg;
+    if (P_win < 0 || !b || w <= 0 || h <= 0 || C_x1 <= C_x0 || C_y1 <= C_y0)
+        return NSERROR_OK;
+    int rx = (flags & BITMAPF_REPEAT_X) != 0, ry = (flags & BITMAPF_REPEAT_Y) != 0;
+    if (!rx && !ry && (x >= C_x1 || y >= C_y1 || x + w <= C_x0 || y + h <= C_y0))
+        return NSERROR_OK;
+    if (w == 1 && h == 1 && (rx || ry)) {    /* a one-pixel background: a fill */
+        unsigned p = b->px[0];
+        if ((p >> 24) == 255) {
+            int fx0 = rx ? C_x0 : x, fy0 = ry ? C_y0 : y;
+            fill(fx0, fy0, rx ? C_x1 : x + 1, ry ? C_y1 : y + 1, p);
+            return NSERROR_OK;
+        }
+    }
+    int kx = rx && w < 64 ? (64 + w - 1) / w : 1, ky = ry && h < 64 ? (64 + h - 1) / h : 1;
+    int id = upload(b, w, h, kx, ky);
+    if (!id)
+        return NSERROR_OK;
+    w *= kx;
+    h *= ky;
+    int sx = x, sy = y;
+    if (rx) { while (sx > C_x0) sx -= w; while (sx + w <= C_x0) sx += w; }
+    if (ry) { while (sy > C_y0) sy -= h; while (sy + h <= C_y0) sy += h; }
+    for (int ty = sy; ty < (ry ? C_y1 : sy + 1); ty += h)
+        for (int tx = sx; tx < (rx ? C_x1 : sx + 1); tx += w)
+            image_at(id, w, h, tx, ty);
+    return NSERROR_OK;
+}
+
+const struct plotter_table zweb_plotters = {
+    .clip = p_clip, .arc = p_arc, .disc = p_disc, .line = p_line, .rectangle = p_rectangle, .polygon = p_polygon,
+    .path = p_path, .bitmap = p_bitmap, .text = p_text,
+    .option_knockout = true,            /* (NetSurf leaves out what a later box covers: fewer pixels drawn) */
+};
