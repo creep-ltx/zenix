@@ -106,9 +106,13 @@ static nserror gw_invalidate(struct gui_window *g, const struct rect *r) { (void
 static bool gw_get_scroll(struct gui_window *g, int *x, int *y) { (void)g; *x = *y = 0; return true; }
 static nserror gw_set_scroll(struct gui_window *g, const struct rect *r) { (void)g; (void)r; return NSERROR_OK; }
 static nserror gw_dims(struct gui_window *g, int *w, int *h) { (void)g; *w = page_w; *h = 600; return NSERROR_OK; }
+static bool caret;                      /* (section 17) keys go to the page with a caret or a hidden one, as zweb.c */
+static void gw_place_caret(struct gui_window *g, int x, int y, int h, const struct rect *clip)
+{ (void)g; (void)x; (void)y; (void)h; (void)clip; caret = true; }
 static nserror gw_event(struct gui_window *g, enum gui_window_event e)
 {
     (void)g;
+    if (e == GW_EVENT_REMOVE_CARET || e == GW_EVENT_NEW_CONTENT) caret = false;
     if (e == GW_EVENT_START_THROBBER) { busy = true; started = true; }
     if (e == GW_EVENT_STOP_THROBBER) busy = false;
     return NSERROR_OK;
@@ -117,6 +121,7 @@ static void gw_title(struct gui_window *g, const char *t) { (void)g; printf("tit
 static struct gui_window_table win = {
     .create = gw_create, .destroy = gw_destroy, .invalidate = gw_invalidate, .get_scroll = gw_get_scroll,
     .set_scroll = gw_set_scroll, .get_dimensions = gw_dims, .event = gw_event, .set_title = gw_title,
+    .place_caret = gw_place_caret,
 };
 
 /* ---- fetch: the resources from the pinned copy ---- */
@@ -402,11 +407,22 @@ int main(int argc, char **argv)
                     browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, x, y);
                     browser_window_mouse_click(bw, BROWSER_MOUSE_CLICK_1, x, y);
                 }
-            } else if (!strncmp(st, "type ", 5)) {
-                for (const char *k = st + 5; *k; k++)
+            } else if (!strncmp(st, "type ", 5)) {            /* (zweb.c sends keys to the page only with a caret) */
+                for (const char *k = st + 5; *k; k++) {
+                    if (!caret && !(browser_window_get_editor_flags(bw) & BW_EDITOR_CAN_PASTE)) {
+                        printf("no caret\n");
+                        break;
+                    }
                     browser_window_key_press(bw, (uint32_t)(unsigned char)*k);
+                    for (long until = now_ms() + 20; now_ms() < until; ) {
+                        sched_run();
+                        struct timespec ts = { 0, 2000000 };
+                        nanosleep(&ts, 0);
+                    }
+                }
             } else if (!strcmp(st, "key ret")) {
-                printf("key ret %d\n", browser_window_key_press(bw, NS_KEY_CR));
+                if (!caret && !(browser_window_get_editor_flags(bw) & BW_EDITOR_CAN_PASTE)) printf("no caret\n");
+                else printf("key ret %d\n", browser_window_key_press(bw, NS_KEY_CR));
             } else if (!strncmp(st, "wait ", 5))
                 ms = atol(st + 5);
             else if (!strcmp(st, "draw")) {             /* the page as it is now */

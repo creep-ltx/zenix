@@ -669,10 +669,21 @@ code): an onsubmit property's login with Return and with a click; a submit liste
 the server's log that the login was posted once with one Content-Type, never also sent natively, and that the session
 cookie came back, and from the drawing that the user's name is shown.
 
-**Sizes** (68k): zenith-web 1,146,136 -> 1,147,540 bytes (+1.4 KB: the core's parts of patch 0008 and the fetcher's
-header check), zenith-web-js 1,972,532 -> 1,975,568 (+3.0 KB).
+**Sizes** (68k): zenith-web 1,146,136 -> 1,147,612 bytes (+1.4 KB: the core's parts of patch 0008, the fetcher's
+header check and the key rule), zenith-web-js 1,972,532 -> 1,975,712 (+3.1 KB).
 
 **On the PC the stack limit** (`ZJS_STACK`, 160 KB below where a page's runtime was made) was too small for React's
 click handling under AddressSanitizer, whose frames are several times a 68k's: the headless front end sets 1 MB
-(`ZJS_STACK` in its environment, KB). On the Amiga 160 KB stays; whether React's handlers fit there is looked at on a
-68020 in FS-UAE and on the PiStorm (below).
+(`ZJS_STACK` in its environment, KB). **On a 68020 (FS-UAE) 160 KB is plenty** (*measured*): lastguide's load, its
+React click and input handlers and its login used 53 KB of zenith-web-js's 320 KB stack at the deepest (droppoint.se
+15 KB), and no script met QuickJS's "Maximum call stack size exceeded". `-v` now says a script's console text
+(`js console: ...`: such an error shows there as "event handler error"; patch 0008's `qjs_platform_console`), and the
+stack's deepest use for zenith-web-js too (zmem.c looked for its guard only 256 KB down; its stack is 320 KB).
+
+**The second round, from FS-UAE (68020):** salary logged in there at once, droppoint.se's fields took no keys:
+- **NetSurf hides the caret at every reformat** (browser_window.c, `CONTENT_MSG_REFORMAT`: "hide, don't remove") and
+  nothing shows it again until the field's text changes; zenith-web sent keys to the page only while a caret was
+  shown. droppoint.se changes its page when a field is clicked (a re-layout), so the field kept the focus but lost the
+  keys. zweb.c now also sends them while the caret is only hidden (`browser_window_get_editor_flags`:
+  `BW_EDITOR_CAN_PASTE`). The headless front end follows the same rule now (it used to send keys regardless, which is
+  why the PC passed), and jsformdata.html changes its page at every click.

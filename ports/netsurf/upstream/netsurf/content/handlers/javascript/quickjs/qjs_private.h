@@ -63,6 +63,8 @@ struct jsheap {
 JSRuntime *qjs_platform_runtime(struct jsheap *heap);
 int qjs_platform_interrupt(struct jsheap *heap, uint64_t ran_ms);
 void qjs_platform_heap_gone(struct jsheap *heap);
+/* a script's console.log/warn/error text (Zenix patch 0008: said with -v) */
+void qjs_platform_console(const char *text);
 /* -> 1 a page's scripts may start (enough memory is free), 0 not (heap->stopped set) */
 int qjs_platform_thread_ok(struct jsheap *heap);
 /* compiled bytecode kept by the front end (NAME and KEY, the source's hash, name it): a copy (malloc) or NULL; put

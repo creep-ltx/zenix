@@ -921,7 +921,11 @@ static int hook(struct dpyev *e)
     }
     if (zauth_focused(Z->focus) && typing_key(k, e->qual))     /* the login bar's fields type for themselves */
         return 0;
-    if (G->ch && Z->focus != field && typing_key(k, e->qual) && page_key(k, e))
+    /* a text field of the page has the keys while its caret is shown, and also while a reformat has only hidden it
+     * (NetSurf hides the caret at every reformat, a script's change of the page among them: docs/d82-browser.md
+     * section 17; it comes back with the next key) */
+    if ((G->ch || (browser_window_get_editor_flags(G->bw) & BW_EDITOR_CAN_PASTE)) && Z->focus != field &&
+        typing_key(k, e->qual) && page_key(k, e))
         return 1;
     const struct kbind *b = keys_find(&K, k, 0);
     if (!b || b->act == A_NONE)

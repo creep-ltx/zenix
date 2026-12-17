@@ -291,7 +291,7 @@ int zmem_low_regions(void)
  * painted, and at the end the untouched ones counted from the bottom up ---- */
 #define GUARD0 0x5A53544Bu              /* "ZSTK" */
 #define PAINT  0x7A776562u              /* "zweb" */
-#define SCAN   (256u << 10)             /* how far below the stack pointer the guard is looked for */
+#define SCAN   (512u << 10)             /* how far below the stack pointer the guard is looked for (zenith-web-js: 320 KB) */
 static unsigned *s_lo, *s_hi;
 
 static unsigned *sp_now(void) { return (unsigned *)__builtin_frame_address(0); }

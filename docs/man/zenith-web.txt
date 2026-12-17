@@ -111,8 +111,9 @@ OPTIONS
         page's address and title, each page done (its size, the memory
         free), the fonts loaded, the fetches that failed, the memory the
         program holds at the start, with its window and at the end, the
-        tabs, bookmarks, downloads and logins, the bar's messages, and
-        the deepest use of the stack.
+        tabs, bookmarks, downloads and logins, the bar's messages, the
+        deepest use of the stack, and (zenith-web-js) the scripts'
+        console text ("js console: ...").
 
     -K  Print the built-in keys (the keys file's format) and end.
 

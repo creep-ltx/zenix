@@ -285,3 +285,10 @@ void qjs_platform_cache_put(const char *name, uint32_t key, const uint8_t *bc, s
     }
     zweb_log("js: %s's bytecode kept (%lu bytes)", name, (unsigned long)len);
 }
+
+/* a script's console text: with -v (zweb_log), cut to a line; an "event handler error" (a handler that threw, such as
+ * QuickJS's "Maximum call stack size exceeded") is how a failing page shows itself (docs/d82-browser.md section 17) */
+void qjs_platform_console(const char *text)
+{
+    zweb_log("js console: %.300s", text);
+}

@@ -16,6 +16,7 @@ What:
 - a cookie with a Path from a server on another port than its scheme's own is filed under that port, as the URL is,
   and sent back (urldb.c: it was filed under port 0 and never found);
 - new DocumentFragment() and new Comment(data) make nodes (runtime.js: Radix's Select makes its fragment so).
+- a script's console text goes to the platform (qjs_platform_console: zenith-web-js says it with -v).
 Why: the partner's sites log in by script and failed on the PiStorm: salary's login form has an onsubmit property
 (an async arrow function that cancels the sending and posts JSON with fetch), so the form was sent natively and the
 page came back with empty fields; droppoint.se's and lastguide's logins were posted twice, and lastguide's React form
@@ -385,6 +386,31 @@ index 94601cb0..b1b3dade 100644
  };
  
  /* ------------------------------------------------------------------ */
+diff --git a/netsurf/content/handlers/javascript/quickjs/qjs_private.h b/netsurf/content/handlers/javascript/quickjs/qjs_private.h
+index 6da9b598..aac6cc14 100644
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_private.h
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_private.h
+@@ -63,6 +63,8 @@ struct jsheap {
+ JSRuntime *qjs_platform_runtime(struct jsheap *heap);
+ int qjs_platform_interrupt(struct jsheap *heap, uint64_t ran_ms);
+ void qjs_platform_heap_gone(struct jsheap *heap);
++/* a script's console.log/warn/error text (Zenix patch 0008: said with -v) */
++void qjs_platform_console(const char *text);
+ /* -> 1 a page's scripts may start (enough memory is free), 0 not (heap->stopped set) */
+ int qjs_platform_thread_ok(struct jsheap *heap);
+ /* compiled bytecode kept by the front end (NAME and KEY, the source's hash, name it): a copy (malloc) or NULL; put
+diff --git a/netsurf/content/handlers/javascript/quickjs/quickjs.c b/netsurf/content/handlers/javascript/quickjs/quickjs.c
+index 998a436c..a225dd4e 100644
+--- a/netsurf/content/handlers/javascript/quickjs/quickjs.c
++++ b/netsurf/content/handlers/javascript/quickjs/quickjs.c
+@@ -86,6 +86,7 @@ static JSValue qjs_console_log(JSContext *ctx, JSValueConst this_val,
+ 		const char *s = JS_ToCString(ctx, argv[i]);
+ 		if (s != NULL) {
+ 			NSLOG(netsurf, INFO, "js console: %s", s);
++			qjs_platform_console(s);   /* (Zenix patch 0008) */
+ 			JS_FreeCString(ctx, s);
+ 		}
+ 	}
 diff --git a/netsurf/content/handlers/javascript/quickjs/runtime.js b/netsurf/content/handlers/javascript/quickjs/runtime.js
 index 4bbfde97..9729a6d7 100644
 --- a/netsurf/content/handlers/javascript/quickjs/runtime.js

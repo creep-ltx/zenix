@@ -13,10 +13,15 @@ button { position: absolute; left: 20px; top: 140px; }
 <input type="password" id="password" name="password" value="">
 <button type="submit">Log In</button>
 </form>
+<div id="hint" style="position: absolute; left: 20px; top: 200px">Ingen klick</div>
 <script>
 /* (docs/d82-browser.md section 17) a PHP site's login sent by its script: a submit listener added at
    DOMContentLoaded posts the form's fields (FormData, with its hidden token) to form.action with fetch, the server
-   answers JSON, and the page goes on with location.replace; the session cookie came with the answer */
+   answers JSON, and the page goes on with location.replace; the session cookie came with the answer. A click
+   anywhere changes the page (as such sites' menus and icons do): the field just clicked must still take the keys
+   after the re-layout (NetSurf hides the caret at a reformat) */
+let clicks = 0;
+document.addEventListener("click", () => { document.getElementById("hint").textContent = "Klick " + (++clicks); });
 document.addEventListener("DOMContentLoaded", () => {
     const form = document.getElementById("loginForm");
     form.addEventListener("submit", async (e) => {

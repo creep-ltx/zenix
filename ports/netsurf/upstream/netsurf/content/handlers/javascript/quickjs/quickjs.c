@@ -86,6 +86,7 @@ static JSValue qjs_console_log(JSContext *ctx, JSValueConst this_val,
 		const char *s = JS_ToCString(ctx, argv[i]);
 		if (s != NULL) {
 			NSLOG(netsurf, INFO, "js console: %s", s);
+			qjs_platform_console(s);   /* (Zenix patch 0008) */
 			JS_FreeCString(ctx, s);
 		}
 	}
