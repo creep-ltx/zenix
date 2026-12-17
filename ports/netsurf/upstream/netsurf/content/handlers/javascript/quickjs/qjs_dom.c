@@ -431,6 +431,27 @@ qjs_addEventListener(JSContext *ctx, JSValueConst this_val,
 	return JS_UNDEFINED;
 }
 
+/* a node's on<type> property was given a function (runtime.js): ONE libdom
+ * listener for the type, as addEventListener registers, so that the events
+ * NetSurf's core fires at the node (a click, a form's submit) reach it
+ * (Zenix patch 0008) */
+static JSValue
+qjs_listen(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+	struct jsthread *t = qjs_thread(ctx);
+	dom_node *node = qjs_this_node(ctx, this_val);
+	const char *type;
+
+	if (t == NULL || node == NULL || argc < 1)
+		return JS_UNDEFINED;
+	type = JS_ToCString(ctx, argv[0]);
+	if (type == NULL)
+		return JS_UNDEFINED;
+	qjs_ensure_dom_listener(t, this_val, node, type);
+	JS_FreeCString(ctx, type);
+	return JS_UNDEFINED;
+}
+
 static JSValue
 qjs_removeEventListener(JSContext *ctx, JSValueConst this_val,
 			int argc, JSValueConst *argv)
@@ -831,6 +852,7 @@ static const JSCFunctionListEntry qjs_node_funcs[] = {
 	JS_CFUNC_DEF("addEventListener", 2, qjs_addEventListener),
 	JS_CFUNC_DEF("removeEventListener", 2, qjs_removeEventListener),
 	JS_CFUNC_DEF("dispatchEvent", 1, qjs_dispatchEvent),
+	JS_CFUNC_DEF("__ns_listen", 1, qjs_listen),   /* (runtime.js takes it away) */
 };
 
 /* ------------------------------------------------------------------ */

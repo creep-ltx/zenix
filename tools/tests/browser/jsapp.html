@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>App</title>
+<style>
+body { background: #d8d8f0; font-family: sans-serif; margin: 0; }
+input { position: absolute; left: 20px; width: 200px; height: 24px; }
+.u { top: 60px; } .p { top: 100px; }
+button { position: absolute; left: 20px; top: 140px; }
+#out { position: absolute; left: 20px; top: 200px; }
+</style></head>
+<body>
+<div id="root"></div>
+<script type="module">
+/* (docs/d82-browser.md section 17) a login as a module-script app (React's way) makes it: the form is made by the
+   script after the load with createElement and appendChild (the parser gives such controls no form: NetSurf finds
+   their form around them), the listeners for input and submit sit on the root (the events bubble up to it), the
+   fields are "controlled" (every change written back into the field by the script, which must not fire input
+   again), the button stays disabled until both fields have text (Return sends nothing before), a fragment is made
+   with new DocumentFragment(), and the login goes to a relative api/ with a header of the app's own; its cookie is
+   the app's folder's only (Path=/app/ on the server's own port, SameSite=Strict) */
+const root = document.getElementById("root");
+const state = { u: "", p: "", inputs: 0 };
+function el(tag, props, kids) {
+    const e = document.createElement(tag);
+    Object.keys(props || {}).forEach((k) => k === "disabled" ? (props[k] && e.setAttribute("disabled", "")) :
+        e.setAttribute(k, props[k]));
+    (kids || []).forEach((k) => e.appendChild(typeof k === "string" ? document.createTextNode(k) : k));
+    return e;
+}
+const frag = new DocumentFragment();
+const form = el("form");
+form.appendChild(el("input", { class: "u", name: "u", type: "text" }));
+form.appendChild(el("input", { class: "p", name: "p", type: "password" }));
+form.appendChild(el("button", { type: "submit", disabled: true }, ["Logga in"]));
+frag.appendChild(form);
+frag.appendChild(el("div", { id: "out" }, ["Utloggad"]));
+root.appendChild(frag);
+async function api(file, body) {
+    const res = await fetch("./api/" + file, body === undefined ? { credentials: "same-origin", cache: "no-store" } :
+        { method: "POST", credentials: "same-origin", cache: "no-store",
+          headers: { "Content-Type": "application/json", "X-App": "1" }, body: JSON.stringify(body) });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.error || res.status);
+    return json;
+}
+root.addEventListener("input", (e) => {
+    state.inputs++;
+    state[e.target.name] = e.target.value;
+    e.target.value = state[e.target.name];
+    const b = root.querySelector("button");
+    if (state.u && state.p) b.removeAttribute("disabled"); else b.setAttribute("disabled", "");
+});
+root.addEventListener("submit", (e) => {
+    e.preventDefault();
+    (async () => {
+        try {
+            await api("login", { user: state.u, password: state.p });
+            const me = await api("me");
+            root.textContent = "";
+            root.appendChild(el("div", { id: "out" }, ["Hej " + me.name + " (" + state.inputs + " input)"]));
+        } catch (err) {
+            document.getElementById("out").textContent = "Fel: " + err.message;
+        }
+    })();
+});
+</script>
+</body></html>

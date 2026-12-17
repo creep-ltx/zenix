@@ -1421,6 +1421,29 @@ EventTarget.prototype.dispatchEvent = function (ev) {
 };
 global.EventTarget = EventTarget;
 
+/* a node's on<type> properties (form.onsubmit = fn, button.onclick = fn): the
+ * function is kept on the node and the type registered with libdom, so the
+ * events NetSurf's core fires reach it as an addEventListener's would (an
+ * assigned property alone was never called: Zenix patch 0008) */
+(function () {
+	var listen = NodeP.__ns_listen;
+	delete NodeP.__ns_listen;
+	if (typeof listen !== 'function') return;
+	('abort blur change click contextmenu dblclick error focus focusin focusout input invalid keydown keypress ' +
+	 'keyup load mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup pointerdown pointermove ' +
+	 'pointerup reset resize scroll select submit toggle touchend touchmove touchstart wheel').split(' ')
+		.forEach(function (t) {
+			var key = '__ns_on_' + t;
+			def(NodeP, 'on' + t, {
+				get: function () { return this[key] || null; },
+				set: function (fn) {
+					fn = typeof fn === 'function' ? fn : null;
+					def(this, key, { value: fn, enumerable: false });
+					if (fn) listen.call(this, t);
+				}, enumerable: true });
+		});
+})();
+
 function reportError(e) {
 	try { console.error('Uncaught ' + e + (e && e.stack ? '\n' + e.stack : '')); } catch (x) {}
 }
@@ -2657,8 +2680,14 @@ Object.keys(TAG_IFACES).forEach(function (name) {
 	def(C, 'name', { value: name });
 	global[name] = C;
 });
+/* new DocumentFragment(), new Comment(data) and new Text(data) make a node, as
+ * browsers' do (Radix's Select makes its fragment so: Zenix patch 0008) */
+var MAKERS = {
+	DocumentFragment: function () { return document.createDocumentFragment(); },
+	Comment: function (d) { return document.createComment(d === undefined ? '' : String(d)); }
+};
 [['Comment', 8], ['DocumentFragment', 11], ['DocumentType', 10], ['ProcessingInstruction', 7], ['Attr', 2], ['CDATASection', 4]].forEach(function (p) {
-	var C = function () { throw new TypeError('Illegal constructor'); };
+	var C = MAKERS[p[0]] || function () { throw new TypeError('Illegal constructor'); };
 	def(C, Symbol.hasInstance, { value: function (o) { return !!o && o.nodeType === p[1]; } });
 	global[p[0]] = C;
 });

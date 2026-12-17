@@ -336,6 +336,10 @@ dom_hubbub_error html_process_script(void *ctx, dom_node *node);
 struct form *html_forms_get_forms(const char *docenc, dom_html_document *doc);
 struct form_control *html_forms_get_control_for_node(struct form *forms,
 		dom_node *node);
+/* the control for a node, given its form owner when a script made the form
+ * or the control (Zenix patch 0008) */
+struct form_control *html_forms_control_for_content(html_content *c,
+		dom_node *node);
 
 
 /* in html/css_fetcher.c */

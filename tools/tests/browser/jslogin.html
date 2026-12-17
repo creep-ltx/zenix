@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Login</title>
+<style>
+body { background: #d0e8d0; font-family: sans-serif; margin: 0; }
+input { position: absolute; left: 20px; width: 200px; height: 24px; }
+#user { top: 60px; } #password { top: 100px; }
+button { position: absolute; left: 20px; top: 140px; }
+#who { position: absolute; left: 20px; top: 200px; }
+</style></head>
+<body>
+<form id="login-form">
+<input id="user" type="text" value="testare">
+<input id="password" type="password" value="">
+<button type="submit">Logga in</button>
+</form>
+<div id="who">Inte inloggad</div>
+<script>
+/* (docs/d82-browser.md section 17) a login as single-page sites make it: the form's onsubmit *property* is an async
+   arrow function that cancels the sending before its first await, posts JSON with fetch, and asks the server who is
+   logged in with the session cookie it got */
+async function whoami() {
+    const r = await fetch("api/me");
+    if (r.ok) {
+        const d = await r.json();
+        document.getElementById("who").textContent = "Inloggad som " + d.name;
+        document.title = "Logged in";
+    }
+}
+document.getElementById("login-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const res = await fetch("api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user: document.getElementById("user").value,
+                               password: document.getElementById("password").value }) });
+    if (res.ok) { await res.json(); whoami(); }
+    else document.getElementById("who").textContent = "Fel: " + res.status;
+};
+</script>
+</body></html>

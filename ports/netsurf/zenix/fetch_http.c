@@ -66,6 +66,7 @@ struct hf {
     struct fetch *parent;
     nsurl *url;
     bool only_2xx, aborted, locked, reused, gotany;
+    bool challenged;                    /* (a 401 with WWW-Authenticate: a login asked for) */
     int st;
     struct conn c;
     char *req;                          /* the whole request (head and body) */
@@ -206,6 +207,17 @@ static void base64(const char *s, char *o, size_t room)
 
 static const char *mp_boundary = "----zenithweb0d82zenixform";
 
+/* one of the request's own headers (a script's fetch: Content-Type, Accept ...) is NAME: then the fetcher's default
+ * for it is left out, so that the server sees the header once (docs/d82-browser.md section 17) */
+static bool has_header(const char **headers, const char *name)
+{
+    size_t n = strlen(name);
+    for (int i = 0; headers && headers[i]; i++)
+        if (!strncasecmp(headers[i], name, n) && headers[i][n] == ':')
+            return true;
+    return false;
+}
+
 static int make_request(struct hf *f, const char *post_urlenc, const struct fetch_multipart_data *mp,
                         const char **headers)
 {
@@ -236,9 +248,12 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
         snprintf(line, sizeof line, ":%d", f->c.port);
         r |= PUTS(line);
     }
-    r |= PUTS("\r\nUser-Agent: ") | PUTS(user_agent_string()) |
-         PUTS("\r\nAccept: */*\r\nAccept-Language: en, *;q=0.1\r\nAccept-Encoding: gzip, deflate\r\n"
-              "Connection: keep-alive\r\n");
+    r |= PUTS("\r\nUser-Agent: ") | PUTS(user_agent_string()) | PUTS("\r\n");
+    if (!has_header(headers, "Accept"))
+        r |= PUTS("Accept: */*\r\n");
+    if (!has_header(headers, "Accept-Language"))
+        r |= PUTS("Accept-Language: en, *;q=0.1\r\n");
+    r |= PUTS("Accept-Encoding: gzip, deflate\r\nConnection: keep-alive\r\n");
     const char *auth = urldb_get_auth_details(f->url, NULL);
     if (auth && strlen(auth) < 300) {
         char b64[408];
@@ -250,7 +265,7 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
         r |= PUTS(line);
         if (mp) {
             r |= PUTS("Content-Type: multipart/form-data; boundary=") | PUTS(mp_boundary) | PUTS("\r\n");
-        } else
+        } else if (!has_header(headers, "Content-Type"))
             r |= PUTS("Content-Type: application/x-www-form-urlencoded\r\n");
     }
     char *cookie = urldb_get_cookie(f->url, true);
@@ -292,6 +307,7 @@ static void hdr(void *u, const char *name, const char *value)
     } else if (!strcasecmp(name, "Set-Cookie") && !f->aborted)
         fetch_set_cookie(f->parent, value);
     else if (!strcasecmp(name, "WWW-Authenticate")) {
+        f->challenged = true;
         const char *r = strcasestr(value, "realm=\"");
         if (r) {
             r += 7;
@@ -373,7 +389,9 @@ static int headers_done(struct hf *f)
         send_msg(f, &m);
         return 1;
     }
-    if (code == 401) {
+    /* a 401 that asks for a login (WWW-Authenticate) goes to NetSurf's login bar; one without is an answer like any
+     * other (a site's JSON "not logged in" to its script's fetch: docs/d82-browser.md section 17) */
+    if (code == 401 && f->challenged) {
         m.type = FETCH_AUTH;
         m.data.auth.realm = f->realm;
         send_msg(f, &m);

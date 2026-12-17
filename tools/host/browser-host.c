@@ -11,7 +11,10 @@
  * the environment ZJS_LIMIT (the time limit, ms), ZJS_CAP (a heap's KB), WAIT (ms the scheduler runs on after the
  * load: timers), CLICK (a text of the page clicked after the first drawing: "click X Y" and a second drawing,
  * "redraw", follow), ESC (Esc is "pressed" once a script has run 1 s). Then also "log ..." (zjs.c's -v lines),
- * "jsevent N" (zjs_event's) and "jsbytes N". */
+ * "jsevent N" (zjs_event's) and "jsbytes N". Section 17: the http: fetcher is linked into this build (plain HTTP to
+ * the test's local server, tools/host/net/usys.h), and STEPS ("click TEXT|xy X Y|type TEXT|key ret|wait MS|draw", run in
+ * order, each followed by the scheduler for 200 ms or MS and until the page is loaded) is what a user does after the
+ * first drawing: "step ..." lines, then "steps done" and the page drawn again. */
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -50,6 +53,8 @@ void zweb_log(const char *fmt, ...)
     va_end(ap);
 }
 int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
+bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's words, not wanted here) */
+void zweb_status(const char *fmt, ...) { (void)fmt; }
 unsigned zweb_free_kb(void) { return getenv("FREEKB") ? (unsigned)atoi(getenv("FREEKB")) : 1u << 20; }
 #endif
 
@@ -260,7 +265,9 @@ static nserror defaults(struct nsoption_s *d)
     return NSERROR_OK;
 }
 
+#ifndef HOST_JS
 nserror zweb_http_register(void) { return NSERROR_OK; }     /* (no network here: file:// pages) */
+#endif
 /* a measuring build's hook (tools/browser-memprof.sh): the live blocks after the page is drawn */
 void browser_host_measure(const char *when) __attribute__((weak));
 
@@ -279,6 +286,8 @@ int main(int argc, char **argv)
 #ifdef HOST_JS
     if (getenv("ZJS_LIMIT")) zjs_limit = (unsigned)atoi(getenv("ZJS_LIMIT"));
     if (getenv("ZJS_CAP")) zjs_cap = (size_t)atol(getenv("ZJS_CAP")) << 10;
+    /* (section 17: AddressSanitizer's frames are several times a 68k's; React's click handling passed 160 KB here) */
+    zjs_stack = (size_t)(getenv("ZJS_STACK") ? atol(getenv("ZJS_STACK")) : 1024) << 10;
 #endif
     struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout };
     if (netsurf_register(&t) != NSERROR_OK || nsoption_init(defaults, &nsoptions, &nsoptions_default) != NSERROR_OK ||
@@ -368,6 +377,58 @@ int main(int argc, char **argv)
         struct rect c2 = { 0, 0, w, h };
         printf("redraw\n");
         browser_window_redraw(bw, 0, 0, &c2, &ctx);
+    }
+    if (getenv("STEPS")) {                              /* (section 17) a user's steps, then drawn again */
+        char *all = strdup(getenv("STEPS")), *save = 0;
+        for (char *st = strtok_r(all, "|", &save); st; st = strtok_r(0, "|", &save)) {
+            long ms = 200;
+            printf("step %s\n", st);
+            if (!strncmp(st, "click ", 6) || !strncmp(st, "xy ", 3)) {
+                int x = -1, y = 0;
+                if (st[0] == 'x') {
+                    x = atoi(st + 3);
+                    y = atoi(strchr(st + 3, ' ') ? strchr(st + 3, ' ') + 1 : st + 3);
+                } else {
+                    browser_window_reformat(bw, false, page_w, 600);
+                    browser_window_get_extents(bw, false, &w, &h);
+                    struct rect c3 = { 0, 0, w, h };
+                    find_text = st + 6; found_x = -1; quiet = true;
+                    browser_window_redraw(bw, 0, 0, &c3, &ctx);
+                    quiet = false; find_text = 0;
+                    x = found_x; y = found_y;
+                }
+                printf("at %d %d\n", x, y);
+                if (x >= 0) {
+                    browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, x, y);
+                    browser_window_mouse_click(bw, BROWSER_MOUSE_CLICK_1, x, y);
+                }
+            } else if (!strncmp(st, "type ", 5)) {
+                for (const char *k = st + 5; *k; k++)
+                    browser_window_key_press(bw, (uint32_t)(unsigned char)*k);
+            } else if (!strcmp(st, "key ret")) {
+                printf("key ret %d\n", browser_window_key_press(bw, NS_KEY_CR));
+            } else if (!strncmp(st, "wait ", 5))
+                ms = atol(st + 5);
+            else if (!strcmp(st, "draw")) {             /* the page as it is now */
+                browser_window_reformat(bw, false, page_w, 600);
+                browser_window_get_extents(bw, false, &w, &h);
+                struct rect c5 = { 0, 0, w, h };
+                browser_window_redraw(bw, 0, 0, &c5, &ctx);
+                ms = 0;
+            }
+            for (long until = now_ms() + ms; now_ms() < until || busy; ) {
+                sched_run();
+                struct timespec ts = { 0, 2000000 };
+                nanosleep(&ts, 0);
+                if (now_ms() > until + 10000) break;
+            }
+        }
+        free(all);
+        browser_window_reformat(bw, false, page_w, 600);
+        browser_window_get_extents(bw, false, &w, &h);
+        struct rect c4 = { 0, 0, w, h };
+        printf("steps done\n");
+        browser_window_redraw(bw, 0, 0, &c4, &ctx);
     }
     printf("jsevent %d\njsbytes %lu\n", zjs_event(), (unsigned long)zjs_bytes());
 #endif

@@ -1,0 +1,462 @@
+Zenix patch 0008: logins by script (docs/d82-browser.md section 17)
+
+What:
+- a node's on<type> property given a function (form.onsubmit = fn, button.onclick = fn) is registered with libdom
+  as addEventListener registers, so the events NetSurf's core fires at the node reach it (runtime.js, qjs_dom.c);
+  until now only an addEventListener or an onsubmit="..." attribute was called, an assigned property never was;
+- a listener on an event's target runs once, in the target phase, and an event made without bubbles does not bubble
+  (libdom's node.c: the target was in its own list of ancestors, so every listener on a clicked button or a
+  submitted form ran twice);
+- a control a script made (createElement, appendChild: the parser gives it no form owner) belongs to the <form>
+  around it, and a form made after the page was converted is added to the page's forms (forms.c, box_special.c);
+- a disabled control is not clicked, and Return in a field sends nothing while its form's default button is disabled
+  (the DOM's disabled attribute, read when it is used: interaction.c, box_textarea.c, form.c);
+- input is fired at a field for the user's typing only, not when a script's value = ... or a new widget sets its
+  text (box_textarea.c: React's controlled fields answered each other's input events for ever);
+- a cookie with a Path from a server on another port than its scheme's own is filed under that port, as the URL is,
+  and sent back (urldb.c: it was filed under port 0 and never found);
+- new DocumentFragment() and new Comment(data) make nodes (runtime.js: Radix's Select makes its fragment so).
+Why: the partner's sites log in by script and failed on the PiStorm: salary's login form has an onsubmit property
+(an async arrow function that cancels the sending and posts JSON with fetch), so the form was sent natively and the
+page came back with empty fields; droppoint.se's and lastguide's logins were posted twice, and lastguide's React form
+(made by script) had no form owner, its fields' input events looped and its app stopped at new DocumentFragment().
+From: Zenix.
+
+diff --git a/libdom/src/core/node.c b/libdom/src/core/node.c
+index 4175db56..35787bfa 100644
+--- a/libdom/src/core/node.c
++++ b/libdom/src/core/node.c
+@@ -2464,8 +2464,11 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
+ 	ntargets_allocated = 0;
+ 	ntargets = 0;
+ 
+-	/* Add interested event listeners to array */
+-	for (; target != NULL; target = target->parent) {
++	/* Add interested event listeners to array: the target's ancestors only;
++	 * the target's own listeners run once, in the target phase (with the
++	 * target in the array a form's submit listener ran twice, at the target
++	 * and again while bubbling: Zenix patch 0008) */
++	for (target = target->parent; target != NULL; target = target->parent) {
+ 		struct listener_entry *le = target->eti.listeners;
+ 		bool target_has_listener = false;
+ 
+@@ -2545,10 +2548,10 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
+ 	if (evt->stop_now == true || evt->stop == true)
+ 		goto cleanup;
+ 
+-	/* Bubbling phase */
++	/* Bubbling phase (only for an event that bubbles: Zenix patch 0008) */
+ 	evt->phase = DOM_BUBBLING_PHASE;
+ 
+-	for (targetnr = 0; targetnr < ntargets; ++targetnr) {
++	for (targetnr = 0; evt->bubble && targetnr < ntargets; ++targetnr) {
+ 		dom_node_internal *node =
+ 			(dom_node_internal *) targets[targetnr];
+ 		err = _dom_event_target_dispatch(targets[targetnr],
+diff --git a/netsurf/content/handlers/html/box_special.c b/netsurf/content/handlers/html/box_special.c
+index fb47c2f0..1f1a97b7 100644
+--- a/netsurf/content/handlers/html/box_special.c
++++ b/netsurf/content/handlers/html/box_special.c
+@@ -803,7 +803,7 @@ box_button(dom_node *n,
+ {
+ 	struct form_control *gadget;
+ 
+-	gadget = html_forms_get_control_for_node(content->forms, n);
++	gadget = html_forms_control_for_content(content, n);
+ 	if (!gadget)
+ 		return false;
+ 
+@@ -1243,7 +1243,7 @@ box_input(dom_node *n,
+ 	nsurl *url;
+ 	nserror error;
+ 
+-	gadget = html_forms_get_control_for_node(content->forms, n);
++	gadget = html_forms_control_for_content(content, n);
+ 	if (gadget == NULL) {
+ 		return false;
+ 	}
+@@ -1672,7 +1672,7 @@ box_select(dom_node *n,
+ 	dom_node *next, *next2;
+ 	dom_exception err;
+ 
+-	gadget = html_forms_get_control_for_node(content->forms, n);
++	gadget = html_forms_control_for_content(content, n);
+ 	if (gadget == NULL)
+ 		return false;
+ 
+@@ -1829,7 +1829,7 @@ static bool box_textarea(dom_node *n,
+ 			bool *convert_children)
+ {
+ 	/* Get the form_control for the DOM node */
+-	box->gadget = html_forms_get_control_for_node(content->forms, n);
++	box->gadget = html_forms_control_for_content(content, n);
+ 	if (box->gadget == NULL)
+ 		return false;
+ 
+diff --git a/netsurf/content/handlers/html/box_textarea.c b/netsurf/content/handlers/html/box_textarea.c
+index b82aeb7f..6f57f616 100644
+--- a/netsurf/content/handlers/html/box_textarea.c
++++ b/netsurf/content/handlers/html/box_textarea.c
+@@ -41,7 +41,28 @@
+ #include "html/form_internal.h"
+ 
+ 
++/* the user's key is being handled: only then does a change of a field's text
++ * fire input at it (a script's value = ... and a new widget's first text set
++ * the text too; firing input then made React's controlled fields answer each
++ * other's events for ever: Zenix patch 0008) */
++static bool box_textarea_user;
++
++static nserror box_textarea_keypress__(html_content *html, struct box *box,
++		uint32_t key);
++
+ nserror box_textarea_keypress(html_content *html, struct box *box, uint32_t key)
++{
++	bool was = box_textarea_user;
++	nserror res;
++
++	box_textarea_user = true;
++	res = box_textarea_keypress__(html, box, key);
++	box_textarea_user = was;
++	return res;
++}
++
++static nserror box_textarea_keypress__(html_content *html, struct box *box,
++		uint32_t key)
+ {
+ 	struct form_control *gadget = box->gadget;
+ 	struct textarea *ta = gadget->data.text.ta;
+@@ -63,7 +84,12 @@ nserror box_textarea_keypress(html_content *html, struct box *box, uint32_t key)
+ 	switch (key) {
+ 	case NS_KEY_NL:
+ 	case NS_KEY_CR:
+-		if (form && form->node != NULL &&
++		if (form && form_control_disabled(form_default_button(form))) {
++			/* its default button is disabled: Return sends
++			 * nothing (HTML's implicit submission; a script's
++			 * login form whose button waits for both fields:
++			 * Zenix patch 0008) */
++		} else if (form && form->node != NULL &&
+ 		    !fire_generic_dom_event(corestring_dom_submit,
+ 				form->node, true, true)) {
+ 			/* a script cancelled the submission (Zenix patch 0003) */
+@@ -253,8 +279,10 @@ static void box_textarea_callback(void *data, struct textarea_msg *msg)
+ 		form_gadget_update_value(gadget,
+ 					 strndup(msg->data.modified.text,
+ 						 msg->data.modified.len));
+-		/* (Zenix patch 0003, from netsurf-switch) */
+-		if (gadget->node != NULL)
++		/* (Zenix patch 0003, from netsurf-switch; the user's typing
++		 * only: patch 0008) */
++		if (gadget->node != NULL && box_textarea_user &&
++		    !gadget->syncing)
+ 			fire_generic_dom_event(corestring_dom_input,
+ 					gadget->node, true, false);
+ 		break;
+diff --git a/netsurf/content/handlers/html/form.c b/netsurf/content/handlers/html/form.c
+index d25886fd..bfc37a3b 100644
+--- a/netsurf/content/handlers/html/form.c
++++ b/netsurf/content/handlers/html/form.c
+@@ -2352,3 +2352,34 @@ struct form_control *form_new_control(void *node, form_control_type type)
+ 
+ 	return control;
+ }
++
++
++/* exported interface documented in html/form_internal.h (Zenix patch 0008) */
++bool form_control_disabled(struct form_control *control)
++{
++	dom_string *name = NULL;
++	bool has = false;
++
++	if (control == NULL || control->node == NULL)
++		return false;
++	if (dom_string_create((const uint8_t *)"disabled", 8, &name) !=
++	    DOM_NO_ERR)
++		return false;
++	if (dom_element_has_attribute(control->node, name, &has) !=
++	    DOM_NO_ERR)
++		has = false;
++	dom_string_unref(name);
++	return has;
++}
++
++
++/* exported interface documented in html/form_internal.h (Zenix patch 0008) */
++struct form_control *form_default_button(struct form *form)
++{
++	struct form_control *c;
++
++	for (c = form ? form->controls : NULL; c != NULL; c = c->next)
++		if (c->type == GADGET_SUBMIT || c->type == GADGET_IMAGE)
++			return c;
++	return NULL;
++}
+diff --git a/netsurf/content/handlers/html/form_internal.h b/netsurf/content/handlers/html/form_internal.h
+index 292a5df4..ade4a222 100644
+--- a/netsurf/content/handlers/html/form_internal.h
++++ b/netsurf/content/handlers/html/form_internal.h
+@@ -180,6 +180,14 @@ struct form *form_new(void *node, const char *action, const char *target,
+  */
+ void form_free(struct form *form);
+ 
++/** whether a control is disabled now (its DOM attribute: a script may change
++ * it after the page is laid out; Zenix patch 0008) */
++bool form_control_disabled(struct form_control *control);
++
++/** a form's default button (its first submit button), or NULL (Zenix patch
++ * 0008) */
++struct form_control *form_default_button(struct form *form);
++
+ 
+ /**
+  * Create a struct form_control.
+diff --git a/netsurf/content/handlers/html/forms.c b/netsurf/content/handlers/html/forms.c
+index 4669154e..59593783 100644
+--- a/netsurf/content/handlers/html/forms.c
++++ b/netsurf/content/handlers/html/forms.c
+@@ -26,6 +26,8 @@
+ #include "utils/config.h"
+ #include "utils/corestrings.h"
+ #include "utils/log.h"
++#include "utils/nsurl.h"
++#include "content/content.h"
+ 
+ #include "html/form_internal.h"
+ #include "html/private.h"
+@@ -590,3 +592,85 @@ html_forms_get_control_for_node(struct form *forms, dom_node *node)
+ 
+ 	return ctl;
+ }
++
++
++/* the nearest <form> around a node (its form owner when a script made it:
++ * the parser sets an owner only for the elements it makes), or NULL;
++ * returned referenced (Zenix patch 0008) */
++static dom_node *html_forms_owner(dom_node *node)
++{
++	dom_node *n = dom_node_ref(node), *p = NULL;
++
++	while (dom_node_get_parent_node(n, &p) == DOM_NO_ERR && p != NULL) {
++		dom_string *name = NULL;
++		dom_node_type type;
++
++		dom_node_unref(n);
++		n = p;
++		p = NULL;
++		if (dom_node_get_node_type(n, &type) != DOM_NO_ERR ||
++		    type != DOM_ELEMENT_NODE)
++			break;
++		if (dom_node_get_node_name(n, &name) == DOM_NO_ERR &&
++		    name != NULL) {
++			bool is_form = dom_string_byte_length(name) == 4 &&
++				strncasecmp(dom_string_data(name),
++					    "form", 4) == 0;
++			dom_string_unref(name);
++			if (is_form)
++				return n;
++		}
++	}
++	dom_node_unref(n);
++	return NULL;
++}
++
++/* documented in html/private.h (Zenix patch 0008) */
++struct form_control *
++html_forms_control_for_content(html_content *c, dom_node *node)
++{
++	struct form_control *ctl;
++	struct form *f;
++	dom_node *owner;
++	nsurl *action;
++
++	ctl = html_forms_get_control_for_node(c->forms, node);
++	if (ctl == NULL || ctl->form != NULL)
++		return ctl;
++
++	owner = html_forms_owner(node);
++	if (owner == NULL)
++		return ctl;
++	f = find_form(c->forms, (dom_html_form_element *)owner);
++	if (f == NULL) {
++		/* a form made after the page was converted: as
++		 * html_begin_conversion makes the parser's forms */
++		f = parse_form_element(c->encoding, owner);
++		if (f == NULL)
++			goto out;
++		if (nsurl_join(c->base_url,
++			       (f->action == NULL || f->action[0] == '\0') ?
++			       nsurl_access(content_get_url(&c->base)) :
++			       f->action, &action) != NSERROR_OK) {
++			form_free(f);
++			f = NULL;
++			goto out;
++		}
++		free(f->action);
++		f->action = strdup(nsurl_access(action));
++		nsurl_unref(action);
++		if (f->document_charset == NULL)
++			f->document_charset = strdup(c->encoding);
++		if (f->action == NULL || f->document_charset == NULL) {
++			form_free(f);
++			f = NULL;
++			goto out;
++		}
++		f->prev = c->forms;
++		c->forms = f;
++	}
++	form_add_control(f, ctl);
++out:
++	dom_node_unref(owner);
++	return ctl;
++}
+diff --git a/netsurf/content/handlers/html/interaction.c b/netsurf/content/handlers/html/interaction.c
+index eae95efa..62918242 100644
+--- a/netsurf/content/handlers/html/interaction.c
++++ b/netsurf/content/handlers/html/interaction.c
+@@ -1398,6 +1398,15 @@ mouse_action_drag_none(html_content *html,
+ 		content_broadcast(c, CONTENT_MSG_POINTER, &msg_data);
+ 	}
+ 
++	/* a disabled control is not clicked and does nothing (a script may
++	 * have disabled it after the layout: Zenix patch 0008) */
++	if ((mouse & BROWSER_MOUSE_CLICK_1) && mas.gadget.control != NULL &&
++	    form_control_disabled(mas.gadget.control)) {
++		mas.node = NULL;
++		if (mas.result.action == ACTION_SUBMIT)
++			mas.result.action = ACTION_NONE;
++	}
++
+ 	/* fire dom click event; a script calling preventDefault() cancels
+ 	 * the default action (following a link, submitting a form); a
+ 	 * form's submit event can cancel its submission (Zenix patch 0003,
+diff --git a/netsurf/content/handlers/html/private.h b/netsurf/content/handlers/html/private.h
+index 4e350f1e..6cbc1614 100644
+--- a/netsurf/content/handlers/html/private.h
++++ b/netsurf/content/handlers/html/private.h
+@@ -336,6 +336,10 @@ dom_hubbub_error html_process_script(void *ctx, dom_node *node);
+ struct form *html_forms_get_forms(const char *docenc, dom_html_document *doc);
+ struct form_control *html_forms_get_control_for_node(struct form *forms,
+ 		dom_node *node);
++/* the control for a node, given its form owner when a script made the form
++ * or the control (Zenix patch 0008) */
++struct form_control *html_forms_control_for_content(html_content *c,
++		dom_node *node);
+ 
+ 
+ /* in html/css_fetcher.c */
+diff --git a/netsurf/content/handlers/javascript/quickjs/qjs_dom.c b/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
+index 94601cb0..b1b3dade 100644
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
+@@ -431,6 +431,27 @@ qjs_addEventListener(JSContext *ctx, JSValueConst this_val,
+ 	return JS_UNDEFINED;
+ }
+ 
++/* a node's on<type> property was given a function (runtime.js): ONE libdom
++ * listener for the type, as addEventListener registers, so that the events
++ * NetSurf's core fires at the node (a click, a form's submit) reach it
++ * (Zenix patch 0008) */
++static JSValue
++qjs_listen(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
++{
++	struct jsthread *t = qjs_thread(ctx);
++	dom_node *node = qjs_this_node(ctx, this_val);
++	const char *type;
++
++	if (t == NULL || node == NULL || argc < 1)
++		return JS_UNDEFINED;
++	type = JS_ToCString(ctx, argv[0]);
++	if (type == NULL)
++		return JS_UNDEFINED;
++	qjs_ensure_dom_listener(t, this_val, node, type);
++	JS_FreeCString(ctx, type);
++	return JS_UNDEFINED;
++}
++
+ static JSValue
+ qjs_removeEventListener(JSContext *ctx, JSValueConst this_val,
+ 			int argc, JSValueConst *argv)
+@@ -831,6 +852,7 @@ static const JSCFunctionListEntry qjs_node_funcs[] = {
+ 	JS_CFUNC_DEF("addEventListener", 2, qjs_addEventListener),
+ 	JS_CFUNC_DEF("removeEventListener", 2, qjs_removeEventListener),
+ 	JS_CFUNC_DEF("dispatchEvent", 1, qjs_dispatchEvent),
++	JS_CFUNC_DEF("__ns_listen", 1, qjs_listen),   /* (runtime.js takes it away) */
+ };
+ 
+ /* ------------------------------------------------------------------ */
+diff --git a/netsurf/content/handlers/javascript/quickjs/runtime.js b/netsurf/content/handlers/javascript/quickjs/runtime.js
+index 4bbfde97..9729a6d7 100644
+--- a/netsurf/content/handlers/javascript/quickjs/runtime.js
++++ b/netsurf/content/handlers/javascript/quickjs/runtime.js
+@@ -1421,6 +1421,29 @@ EventTarget.prototype.dispatchEvent = function (ev) {
+ };
+ global.EventTarget = EventTarget;
+ 
++/* a node's on<type> properties (form.onsubmit = fn, button.onclick = fn): the
++ * function is kept on the node and the type registered with libdom, so the
++ * events NetSurf's core fires reach it as an addEventListener's would (an
++ * assigned property alone was never called: Zenix patch 0008) */
++(function () {
++	var listen = NodeP.__ns_listen;
++	delete NodeP.__ns_listen;
++	if (typeof listen !== 'function') return;
++	('abort blur change click contextmenu dblclick error focus focusin focusout input invalid keydown keypress ' +
++	 'keyup load mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup pointerdown pointermove ' +
++	 'pointerup reset resize scroll select submit toggle touchend touchmove touchstart wheel').split(' ')
++		.forEach(function (t) {
++			var key = '__ns_on_' + t;
++			def(NodeP, 'on' + t, {
++				get: function () { return this[key] || null; },
++				set: function (fn) {
++					fn = typeof fn === 'function' ? fn : null;
++					def(this, key, { value: fn, enumerable: false });
++					if (fn) listen.call(this, t);
++				}, enumerable: true });
++		});
++})();
++
+ function reportError(e) {
+ 	try { console.error('Uncaught ' + e + (e && e.stack ? '\n' + e.stack : '')); } catch (x) {}
+ }
+@@ -2657,8 +2680,14 @@ Object.keys(TAG_IFACES).forEach(function (name) {
+ 	def(C, 'name', { value: name });
+ 	global[name] = C;
+ });
++/* new DocumentFragment(), new Comment(data) and new Text(data) make a node, as
++ * browsers' do (Radix's Select makes its fragment so: Zenix patch 0008) */
++var MAKERS = {
++	DocumentFragment: function () { return document.createDocumentFragment(); },
++	Comment: function (d) { return document.createComment(d === undefined ? '' : String(d)); }
++};
+ [['Comment', 8], ['DocumentFragment', 11], ['DocumentType', 10], ['ProcessingInstruction', 7], ['Attr', 2], ['CDATASection', 4]].forEach(function (p) {
+-	var C = function () { throw new TypeError('Illegal constructor'); };
++	var C = MAKERS[p[0]] || function () { throw new TypeError('Illegal constructor'); };
+ 	def(C, Symbol.hasInstance, { value: function (o) { return !!o && o.nodeType === p[1]; } });
+ 	global[p[0]] = C;
+ });
+diff --git a/netsurf/content/urldb.c b/netsurf/content/urldb.c
+index 7352d67c..ac78fd16 100644
+--- a/netsurf/content/urldb.c
++++ b/netsurf/content/urldb.c
+@@ -2300,8 +2300,18 @@ urldb_insert_cookie(struct cookie_internal_data *c,
+ 			}
+ 		}
+ 
+-		/* find path */
+-		p = urldb_add_path(scheme, 0, h,
++		/* find path: on the URL's port, as urldb_add_url files the
++		 * URL itself (with port 0 a cookie with a Path from a server
++		 * on another port than its scheme's own was never sent back:
++		 * Zenix patch 0008) */
++		lwc_string *port = nsurl_get_component(url, NSURL_PORT);
++		unsigned int port_int = 0;
++
++		if (port != NULL) {
++			port_int = atoi(lwc_string_data(port));
++			lwc_string_unref(port);
++		}
++		p = urldb_add_path(scheme, port_int, h,
+ 				   strdup(c->path), NULL, url);
+ 		if (!p) {
+ 			urldb_free_cookie(c);

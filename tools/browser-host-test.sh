@@ -23,6 +23,12 @@
 # gives 311: zenith-web-js's hang on the PiStorm). And the shipped ports/netsurf/upstream and gen equal what
 # tools/netsurf-vendor.sh makes from the three release archives (in NETSURF_ARCHIVES, default ~/.cache/zenix-netsurf;
 # SKIP without them).
+# Section 17 (patch 0008): logins by script against a pretend site on the PC (tools/browser-login-server.py), the
+# front end with JavaScript talking HTTP through zenith-web's own fetcher (fetch_http.c, tools/host/net/usys.h): an
+# onsubmit property (an async arrow function, fetch with JSON, the session cookie) with Return and with a click, a
+# submit listener posting FormData and going on with location.replace, a script-made form (React's way: no parser
+# form owner, the root's listeners, controlled fields, a disabled button, new DocumentFragment(), a Path cookie on the
+# server's own port) and a wrong password's 401 reaching fetch; each login posted once, never also sent natively.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-browser-host.XXXXXX")
 trap "[ -n \"\$KEEP\" ] || rm -rf \"\$T\"" EXIT
@@ -99,6 +105,9 @@ build() {   # LIB FILE [DEFS]: the core's, the stand-in without JavaScript (nojs
     local o="$T/$d/$(echo "$2" | tr '/' '_').o" f
     if [ "$1" = core ] || [ "$1" = nojs ]; then
         f=("${CORE[@]}")
+        # (section 17: fetch.c registers the http: fetcher as zenith-web's build does, netsurf.mk; the front end
+        # without JavaScript answers that call with no fetcher, the one with JavaScript links fetch_http.c)
+        case $2 in */content/fetch.c) f+=(-DWITH_CURL) ;; esac
     elif [ "$1" = js ]; then
         f=("${CORE[@]}" -I$NS/gen -I$U)
     elif [ "$1" = qjs ]; then
@@ -124,7 +133,9 @@ cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
-    -o "$T/browser-host-js" tools/host/browser-host.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zsys.c "$T"/o/*.o "$T"/js/*.o -lm 2>"$T/ldjs.log"
+    -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-js" tools/host/browser-host.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
+    $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c "$T"/o/*.o "$T"/js/*.o -lm \
+    2>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
 [ $fail = 0 ] || exit 1
 R=$U/netsurf/resources
@@ -266,6 +277,74 @@ check("jsevent 4" in L and "Ursprunglig text" in texts(F) and "Skrivet av skript
 L = open("%s/js-off.txt" % t, encoding="utf-8").read().split("\n")
 check("Utan skript" in texts(L) and "Ursprunglig text" in texts(L) and "Skrivet av skriptet" not in texts(L),
       "without JavaScript: <noscript> shown, no script ran")
+sys.exit(1 if fails else 0)
+EOP
+[ $? = 0 ] || fail=1
+# section 17: logins by script, as the partner's sites make them (generic pages, tools/tests/browser/js{login,formdata,
+# app}.html, no site's code), against a pretend site on the PC (tools/browser-login-server.py: fake users) over plain
+# HTTP through zenith-web's own fetcher; STEPS is what the user does (a field clicked, typed into, Return or a click)
+mkdir -p "$T/login"; mkfifo "$T/login/in"
+python3 -I tools/browser-login-server.py "$T/login" "$P" < "$T/login/in" & LSP=$!
+exec 7> "$T/login/in"
+for _ in $(seq 50); do [ -s "$T/login/port" ] && break; sleep 0.1; done
+LP=$(cat "$T/login/port" 2>/dev/null)
+login() {   # NAME PATH STEPS: a fresh home (no cookies), the run's lines into login-NAME.txt, the server's into .log
+    local n=$1 pg=$2; rm -rf "$T/lhome"; mkdir -p "$T/lhome"; : > "$T/login/http.log"
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T/lhome" STEPS="$3" WAIT=300 timeout 120 "$T/browser-host-js" "$PWD/$R" \
+        "http://127.0.0.1:$LP/$pg" 800 > "$T/login-$n.txt" 2> "$T/login-$n.err"
+    local r=$?; cp "$T/login/http.log" "$T/login-$n.log"; return $r
+}
+login prop jslogin.html "xy 40 110|type hemligt1|key ret|wait 1000"
+check $? "an onsubmit property's login page: the password typed, Return pressed" "$(tail -3 "$T/login-prop.err")"
+login click jslogin.html "xy 40 110|type hemligt1|click Logga in|wait 1000"
+check $? "an onsubmit property's login page: the password typed, the button clicked" "$(tail -3 "$T/login-click.err")"
+login fd form/jsformdata.html "xy 40 110|type hemligt1|key ret|wait 1000"
+check $? "a submit listener's login page (FormData, then location.replace): Return pressed" "$(tail -3 "$T/login-fd.err")"
+login app app/jsapp.html "xy 40 70|type testare|key ret|wait 300|xy 40 110|type hemligt1|wait 300|key ret|wait 1000"
+check $? "a script-made login form (React's way): both fields typed, Return pressed" "$(tail -3 "$T/login-app.err")"
+login bad app/jsapp.html "xy 40 70|type testare|xy 40 110|type fel|wait 300|click Logga in|wait 1000"
+check $? "the script-made login form with a wrong password" "$(tail -3 "$T/login-bad.err")"
+exec 7>&-; wait $LSP
+python3 - "$T" <<'EOP'
+import re, sys
+t = sys.argv[1]
+fails = 0
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what); fails += 0 if ok else 1
+def run(n):
+    ls = open("%s/login-%s.txt" % (t, n), encoding="utf-8", errors="replace").read().split("\n")
+    after = ls[ls.index("steps done"):] if "steps done" in ls else []
+    tx = [m.group(1) for m in (re.match(r"text -?\d+ -?\d+ \d+ \d+ \w+ '(.*)'$", l) for l in after) if m]
+    log = open("%s/login-%s.log" % (t, n), encoding="utf-8").read().split("\n")
+    return tx, log
+for n, how in (("prop", "Return in the password field"), ("click", "the submit button clicked")):
+    tx, log = run(n)
+    posts = [l for l in log if l.startswith("POST ")]
+    check(len(posts) == 1 and posts[0].startswith("POST /api/login 200 ct=1 ") and "type=application/json " in posts[0]
+          and '"password":"hemligt1"' in posts[0],
+          "%s: the onsubmit property ran once, its fetch posted JSON with one Content-Type %s" % (how, posts))
+    check(not [l for l in log if l.startswith("GET /jslogin.html")][1:],
+          "%s: the form was not also sent natively (the page not loaded again)" % how)
+    check(any(l.startswith("GET /api/me 200 ") and "cookie=sid=" in l for l in log) and
+          "Inloggad som Testa Testsson" in tx, "%s: the session cookie sent back, the user shown %s" % (how, tx[-1:]))
+tx, log = run("fd")
+posts = [l for l in log if l.startswith("POST ")]
+check(len(posts) == 1 and posts[0].startswith("POST /form/login 200 ct=1 ") and
+      "token=t0k3n&email=testare&password=hemligt1" in posts[0],
+      "FormData posted once by the submit listener (the hidden token, X-Requested-With, Accept) %s" % posts)
+check(any(l.startswith("GET /form/welcome.html 200 ") and "cookie=sid=" in l for l in log) and
+      "lkommen Testa Testsson" in tx, "location.replace to the next page, the session cookie sent: %s" % tx[:3])
+tx, log = run("app")
+posts = [l for l in log if l.startswith("POST ")]
+check(len(posts) == 1 and posts[0].startswith("POST /app/api/login 200 ct=1 "),
+      "the script-made form: Return with its button disabled sent nothing, then one login %s" % posts)
+check(any(l.startswith("GET /app/api/me 200 ") and "cookie=app=" in l for l in log),
+      "the folder's cookie (Path=/app/, SameSite=Strict, the server's own port) sent back")
+check("Hej Testa Testsson (15 input)" in tx,
+      "the user shown; one input event a key (a script writing a field back fires none) %s" % tx[-1:])
+tx, log = run("bad")
+check("Fel: Wrong name or password" in tx, "a 401 without a login asked for reaches the script's fetch %s" % tx[-1:])
 sys.exit(1 if fails else 0)
 EOP
 [ $? = 0 ] || fail=1

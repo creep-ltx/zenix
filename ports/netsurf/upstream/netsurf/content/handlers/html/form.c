@@ -2352,3 +2352,34 @@ struct form_control *form_new_control(void *node, form_control_type type)
 
 	return control;
 }
+
+
+/* exported interface documented in html/form_internal.h (Zenix patch 0008) */
+bool form_control_disabled(struct form_control *control)
+{
+	dom_string *name = NULL;
+	bool has = false;
+
+	if (control == NULL || control->node == NULL)
+		return false;
+	if (dom_string_create((const uint8_t *)"disabled", 8, &name) !=
+	    DOM_NO_ERR)
+		return false;
+	if (dom_element_has_attribute(control->node, name, &has) !=
+	    DOM_NO_ERR)
+		has = false;
+	dom_string_unref(name);
+	return has;
+}
+
+
+/* exported interface documented in html/form_internal.h (Zenix patch 0008) */
+struct form_control *form_default_button(struct form *form)
+{
+	struct form_control *c;
+
+	for (c = form ? form->controls : NULL; c != NULL; c = c->next)
+		if (c->type == GADGET_SUBMIT || c->type == GADGET_IMAGE)
+			return c;
+	return NULL;
+}

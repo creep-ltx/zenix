@@ -1398,6 +1398,15 @@ mouse_action_drag_none(html_content *html,
 		content_broadcast(c, CONTENT_MSG_POINTER, &msg_data);
 	}
 
+	/* a disabled control is not clicked and does nothing (a script may
+	 * have disabled it after the layout: Zenix patch 0008) */
+	if ((mouse & BROWSER_MOUSE_CLICK_1) && mas.gadget.control != NULL &&
+	    form_control_disabled(mas.gadget.control)) {
+		mas.node = NULL;
+		if (mas.result.action == ACTION_SUBMIT)
+			mas.result.action = ACTION_NONE;
+	}
+
 	/* fire dom click event; a script calling preventDefault() cancels
 	 * the default action (following a link, submitting a form); a
 	 * form's submit event can cancel its submission (Zenix patch 0003,

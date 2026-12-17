@@ -44,6 +44,12 @@ NOTES
     colour, text styles, stroke ends and joins, clip paths, filters.
     zenith-web draws no SVG.
 
+    Forms: a form's submit runs its script (an onsubmit property or
+    attribute, a submit listener) before anything is sent; a script that
+    cancels it (preventDefault) sends the form itself, with fetch or
+    XMLHttpRequest, and the cookies it gets back are kept. Return in a
+    field sends nothing while the form's submit button is disabled.
+
     While a script has run for 2 s, Esc stops it and the window's close
     gadget stops it and ends the program; other keys and clicks made then
     are dropped.

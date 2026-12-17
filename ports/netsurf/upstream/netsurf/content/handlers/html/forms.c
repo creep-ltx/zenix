@@ -26,6 +26,8 @@
 #include "utils/config.h"
 #include "utils/corestrings.h"
 #include "utils/log.h"
+#include "utils/nsurl.h"
+#include "content/content.h"
 
 #include "html/form_internal.h"
 #include "html/private.h"
@@ -588,5 +590,87 @@ html_forms_get_control_for_node(struct form *forms, dom_node *node)
 	if (ds_name != NULL)
 		dom_string_unref(ds_name);
 
+	return ctl;
+}
+
+
+/* the nearest <form> around a node (its form owner when a script made it:
+ * the parser sets an owner only for the elements it makes), or NULL;
+ * returned referenced (Zenix patch 0008) */
+static dom_node *html_forms_owner(dom_node *node)
+{
+	dom_node *n = dom_node_ref(node), *p = NULL;
+
+	while (dom_node_get_parent_node(n, &p) == DOM_NO_ERR && p != NULL) {
+		dom_string *name = NULL;
+		dom_node_type type;
+
+		dom_node_unref(n);
+		n = p;
+		p = NULL;
+		if (dom_node_get_node_type(n, &type) != DOM_NO_ERR ||
+		    type != DOM_ELEMENT_NODE)
+			break;
+		if (dom_node_get_node_name(n, &name) == DOM_NO_ERR &&
+		    name != NULL) {
+			bool is_form = dom_string_byte_length(name) == 4 &&
+				strncasecmp(dom_string_data(name),
+					    "form", 4) == 0;
+			dom_string_unref(name);
+			if (is_form)
+				return n;
+		}
+	}
+	dom_node_unref(n);
+	return NULL;
+}
+
+/* documented in html/private.h (Zenix patch 0008) */
+struct form_control *
+html_forms_control_for_content(html_content *c, dom_node *node)
+{
+	struct form_control *ctl;
+	struct form *f;
+	dom_node *owner;
+	nsurl *action;
+
+	ctl = html_forms_get_control_for_node(c->forms, node);
+	if (ctl == NULL || ctl->form != NULL)
+		return ctl;
+
+	owner = html_forms_owner(node);
+	if (owner == NULL)
+		return ctl;
+	f = find_form(c->forms, (dom_html_form_element *)owner);
+	if (f == NULL) {
+		/* a form made after the page was converted: as
+		 * html_begin_conversion makes the parser's forms */
+		f = parse_form_element(c->encoding, owner);
+		if (f == NULL)
+			goto out;
+		if (nsurl_join(c->base_url,
+			       (f->action == NULL || f->action[0] == '\0') ?
+			       nsurl_access(content_get_url(&c->base)) :
+			       f->action, &action) != NSERROR_OK) {
+			form_free(f);
+			f = NULL;
+			goto out;
+		}
+		free(f->action);
+		f->action = strdup(nsurl_access(action));
+		nsurl_unref(action);
+		if (f->document_charset == NULL)
+			f->document_charset = strdup(c->encoding);
+		if (f->action == NULL || f->document_charset == NULL) {
+			form_free(f);
+			f = NULL;
+			goto out;
+		}
+		f->prev = c->forms;
+		c->forms = f;
+	}
+	form_add_control(f, ctl);
+out:
+	dom_node_unref(owner);
 	return ctl;
 }

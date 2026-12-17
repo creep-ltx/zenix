@@ -33,8 +33,10 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            back end on 3.11 and Zenix's hold on scripts (memory, time, Esc), 0005 flex justify-content and centring in
            a box held by top and bottom, 0006 inline <svg> (a hook for the front end; libsvgtiny read with the HTML
            parser), 0007 QuickJS-ng's hash indexes masked to their tables (Emu68 shifts a multiply's upper half
-           into lsr.l Dn: the PiStorm hang, docs/d82-browser.md section 16). The memory patches (slim-*.patch, D85
-           and D87) sort after these. They cost zenith-web about 5 KB.
+           into lsr.l Dn: the PiStorm hang, docs/d82-browser.md section 16), 0008 logins by script (on<type>
+           properties, libdom's double dispatch at the target, a script-made form's owner, disabled buttons, input
+           only for typing, a Path cookie on another port, new DocumentFragment(): section 17). The memory patches
+           (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB.
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
            libparserutils' charset aliases and hubbub's entities (their perl scripts), libcss's property parsers (its C
            generator), hubbub's element table (upstream runs gperf; the script writes the same table, searched by
@@ -61,8 +63,9 @@ head says what, why and what it saved): D85's slim-libdom (smaller strings and a
 arena, a hook as each element is built), docs/d85-browser-memory.md; D87's slim-early (the parser let go before the
 boxes are made), slim-inline (inlines that draw nothing lose their two boxes), slim-boxside (a box's borders apart,
 shared by the boxes without any) and slim-zones (the parser's allocation hints, a node dropped without events),
-docs/d87-browser-memory.md; D82 step 3's 0001-0007 (JavaScript: re-layout,
-modules, form events, the back end; flex layout; inline SVG; hash indexes masked), docs/d82-browser.md sections 14 and 16. zenith-web without
+docs/d87-browser-memory.md; D82 step 3's 0001-0008 (JavaScript: re-layout,
+modules, form events, the back end; flex layout; inline SVG; hash indexes masked; logins by script), docs/d82-browser.md
+sections 14, 16 and 17. zenith-web without
 JavaScript is built from the same patched core. Everything else is set from outside: the include order (override/
 first), the flags in netsurf.mk (NetSurf's own NETSURF_USE_* choices as -D switches; -fno-jump-tables: gcc's inline
 switch tables read as code by mkzexe's a5 check, a false alarm that cost 4 KB to avoid), and the front end's tables.

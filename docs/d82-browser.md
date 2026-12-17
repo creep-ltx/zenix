@@ -626,3 +626,53 @@ test opened it before) on a 68020 and on a 68040 with its FPU and 1 GB, and chec
 right shift of such a hash is masked, which FS-UAE alone cannot catch. The fault is Emu68's: any program with a 32-bit
 multiply followed by a right shift by a register count can meet it (knowledge base `amiga/emu68-*`).
 
+
+## 17. Logins by script (2026-12-18)
+
+On the partner's PiStorm the logins of salary, lastguide and droppoint.se failed in zenith-web-js: salary's page came
+back with empty fields (the `-v` log: the page's own address loaded again, a native submission). Each site's login
+was rebuilt on the PC from copies of its front end and its own PHP back end against a throwaway database with fake
+users (never on the live sites), with the headless front end of `tools/browser-host-test.sh` now speaking HTTP through
+zenith-web's own fetcher (`fetch_http.c`; `tools/host/net/usys.h` stands in for Zenix's connect helper) and a user's
+steps (`STEPS`: click, type, Return). *Verified* there; the causes, each fixed in patch 0008 or in Zenix's own files:
+
+- **An assigned `onsubmit` was never called** (salary: `form.onsubmit = async (e) => { e.preventDefault(); ... }`).
+  The back end gives a node a libdom listener only for `addEventListener` and `on...` attributes; a property was a
+  plain value nobody read, so the form went out natively. Nodes now have `on<type>` accessors (runtime.js) that
+  register the type with libdom (qjs_dom.c's `__ns_listen`, taken away from the page).
+- **Every listener on an event's target ran twice** (droppoint.se's and lastguide's logins were posted twice):
+  libdom 3.11's dispatch put the target in its own list of ancestors, so its listeners ran in the target phase and
+  again while bubbling. And an event made without bubbles bubbled. Both fixed in libdom's node.c.
+- **A form a script made had no form owner** (lastguide: React makes its form with createElement and appendChild).
+  The parser sets the owner only for what it parses, and the page's forms were gathered once, at its conversion:
+  the button and Return did nothing. A control now belongs to the `<form>` around it, and a form made later joins the
+  page's forms (forms.c, box_special.c).
+- **React's controlled fields fired input at each other for ever:** a script's `value = ...` (and a new widget's
+  first text) went through the widget's "text modified" message, which patch 0003 turned into an input event. Input is
+  fired now only for the user's own typing (box_textarea.c).
+- **A disabled button** (lastguide's, until both fields have text) was still clicked and Return still sent the form
+  natively; now a disabled control is not clicked, and Return sends nothing while the form's default button is
+  disabled (HTML's implicit submission; the `disabled` attribute read when it is used: a script changes it).
+- **`new DocumentFragment()` threw "Illegal constructor"** and stopped lastguide's app after the login (Radix's
+  Select); it and `new Comment()` make nodes now.
+- **The fetcher** (fetch_http.c) sent its own `Content-Type` and `Accept` as well as a script's (two Content-Type
+  headers: some servers refuse or misread the body); a script's own header now replaces the default. A 401 without
+  `WWW-Authenticate` (a site's JSON "not logged in") failed the script's fetch as a login request; it is an answer
+  like any other now (salary and lastguide ask "who is logged in?" that way at every start).
+- **A cookie with a Path on a server's non-default port** was filed under port 0 and never sent back (urldb.c); found
+  by the test's server, which runs on a free port (the real sites use 443, where it worked).
+
+**Tests** (`tools/browser-host-test.sh`, generic pages and a pretend site, `tools/browser-login-server.py`, no site
+code): an onsubmit property's login with Return and with a click; a submit listener posting FormData and going on with
+`location.replace`; a React-style form made by script (root listeners, controlled fields, a disabled button,
+`new DocumentFragment()`, a Path cookie with SameSite=Strict); a wrong password's 401 reaching fetch. Each checks from
+the server's log that the login was posted once with one Content-Type, never also sent natively, and that the session
+cookie came back, and from the drawing that the user's name is shown.
+
+**Sizes** (68k): zenith-web 1,146,136 -> 1,147,540 bytes (+1.4 KB: the core's parts of patch 0008 and the fetcher's
+header check), zenith-web-js 1,972,532 -> 1,975,568 (+3.0 KB).
+
+**On the PC the stack limit** (`ZJS_STACK`, 160 KB below where a page's runtime was made) was too small for React's
+click handling under AddressSanitizer, whose frames are several times a 68k's: the headless front end sets 1 MB
+(`ZJS_STACK` in its environment, KB). On the Amiga 160 KB stays; whether React's handlers fit there is looked at on a
+68020 in FS-UAE and on the PiStorm (below).

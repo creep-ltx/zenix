@@ -2300,8 +2300,18 @@ urldb_insert_cookie(struct cookie_internal_data *c,
 			}
 		}
 
-		/* find path */
-		p = urldb_add_path(scheme, 0, h,
+		/* find path: on the URL's port, as urldb_add_url files the
+		 * URL itself (with port 0 a cookie with a Path from a server
+		 * on another port than its scheme's own was never sent back:
+		 * Zenix patch 0008) */
+		lwc_string *port = nsurl_get_component(url, NSURL_PORT);
+		unsigned int port_int = 0;
+
+		if (port != NULL) {
+			port_int = atoi(lwc_string_data(port));
+			lwc_string_unref(port);
+		}
+		p = urldb_add_path(scheme, port_int, h,
 				   strdup(c->path), NULL, url);
 		if (!p) {
 			urldb_free_cookie(c);

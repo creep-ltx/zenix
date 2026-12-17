@@ -38,6 +38,7 @@ static struct zjsheap {
 
 size_t zjs_cap = 8192u << 10;           /* a runtime's bytes at most (the setting script-memory) */
 unsigned zjs_limit = 10000;             /* one script's run at most, ms (the setting script-time) */
+size_t zjs_stack = ZJS_STACK;           /* (the PC's test, tools/host/browser-host.c: its frames are AddressSanitizer's) */
 unsigned zjs_start_kb = 1536;           /* free memory a page's scripts need to start, KB */
 static volatile int event;              /* for the loop: ZJS_* of the last stop, 0 none */
 static int full;                        /* a request refused for the cap */
@@ -122,7 +123,7 @@ JSRuntime *qjs_platform_runtime(struct jsheap *heap)
         h->heap = 0;
         return 0;
     }
-    JS_SetMaxStackSize(rt, ZJS_STACK);
+    JS_SetMaxStackSize(rt, zjs_stack);
     zweb_log("js: runtime made, %lu KB", (unsigned long)(h->bytes >> 10));
     return rt;
 }

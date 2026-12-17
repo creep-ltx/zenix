@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Form login</title>
+<style>
+body { background: #e8e0c8; font-family: sans-serif; margin: 0; }
+input { position: absolute; left: 20px; width: 200px; height: 24px; }
+#email { top: 60px; } #password { top: 100px; }
+button { position: absolute; left: 20px; top: 140px; }
+</style></head>
+<body>
+<form method="post" action="login" id="loginForm">
+<input type="hidden" name="token" value="t0k3n">
+<input type="email" id="email" name="email" value="testare">
+<input type="password" id="password" name="password" value="">
+<button type="submit">Log In</button>
+</form>
+<script>
+/* (docs/d82-browser.md section 17) a PHP site's login sent by its script: a submit listener added at
+   DOMContentLoaded posts the form's fields (FormData, with its hidden token) to form.action with fetch, the server
+   answers JSON, and the page goes on with location.replace; the session cookie came with the answer */
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("loginForm");
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = form.querySelector("button[type=submit]");
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch(form.action, { method: "POST", body: new FormData(form),
+                headers: { "X-Requested-With": "XMLHttpRequest", "Accept": "application/json" } });
+            const data = await res.json();
+            if (data.ok) { window.location.replace(data.next); return; }
+            document.title = "Refused: " + data.error;
+            if (btn) btn.disabled = false;
+        } catch (err) {
+            document.title = "Failed: " + err;
+        }
+    });
+});
+</script>
+</body></html>

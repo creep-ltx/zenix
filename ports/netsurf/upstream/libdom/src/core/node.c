@@ -2464,8 +2464,11 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	ntargets_allocated = 0;
 	ntargets = 0;
 
-	/* Add interested event listeners to array */
-	for (; target != NULL; target = target->parent) {
+	/* Add interested event listeners to array: the target's ancestors only;
+	 * the target's own listeners run once, in the target phase (with the
+	 * target in the array a form's submit listener ran twice, at the target
+	 * and again while bubbling: Zenix patch 0008) */
+	for (target = target->parent; target != NULL; target = target->parent) {
 		struct listener_entry *le = target->eti.listeners;
 		bool target_has_listener = false;
 
@@ -2545,10 +2548,10 @@ dom_exception _dom_node_dispatch_event(dom_event_target *et,
 	if (evt->stop_now == true || evt->stop == true)
 		goto cleanup;
 
-	/* Bubbling phase */
+	/* Bubbling phase (only for an event that bubbles: Zenix patch 0008) */
 	evt->phase = DOM_BUBBLING_PHASE;
 
-	for (targetnr = 0; targetnr < ntargets; ++targetnr) {
+	for (targetnr = 0; evt->bubble && targetnr < ntargets; ++targetnr) {
 		dom_node_internal *node =
 			(dom_node_internal *) targets[targetnr];
 		err = _dom_event_target_dispatch(targets[targetnr],

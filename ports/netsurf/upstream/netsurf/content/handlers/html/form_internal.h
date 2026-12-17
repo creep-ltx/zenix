@@ -180,6 +180,14 @@ struct form *form_new(void *node, const char *action, const char *target,
  */
 void form_free(struct form *form);
 
+/** whether a control is disabled now (its DOM attribute: a script may change
+ * it after the page is laid out; Zenix patch 0008) */
+bool form_control_disabled(struct form_control *control);
+
+/** a form's default button (its first submit button), or NULL (Zenix patch
+ * 0008) */
+struct form_control *form_default_button(struct form *form);
+
 
 /**
  * Create a struct form_control.

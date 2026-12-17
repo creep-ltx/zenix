@@ -41,7 +41,28 @@
 #include "html/form_internal.h"
 
 
+/* the user's key is being handled: only then does a change of a field's text
+ * fire input at it (a script's value = ... and a new widget's first text set
+ * the text too; firing input then made React's controlled fields answer each
+ * other's events for ever: Zenix patch 0008) */
+static bool box_textarea_user;
+
+static nserror box_textarea_keypress__(html_content *html, struct box *box,
+		uint32_t key);
+
 nserror box_textarea_keypress(html_content *html, struct box *box, uint32_t key)
+{
+	bool was = box_textarea_user;
+	nserror res;
+
+	box_textarea_user = true;
+	res = box_textarea_keypress__(html, box, key);
+	box_textarea_user = was;
+	return res;
+}
+
+static nserror box_textarea_keypress__(html_content *html, struct box *box,
+		uint32_t key)
 {
 	struct form_control *gadget = box->gadget;
 	struct textarea *ta = gadget->data.text.ta;
@@ -63,7 +84,12 @@ nserror box_textarea_keypress(html_content *html, struct box *box, uint32_t key)
 	switch (key) {
 	case NS_KEY_NL:
 	case NS_KEY_CR:
-		if (form && form->node != NULL &&
+		if (form && form_control_disabled(form_default_button(form))) {
+			/* its default button is disabled: Return sends
+			 * nothing (HTML's implicit submission; a script's
+			 * login form whose button waits for both fields:
+			 * Zenix patch 0008) */
+		} else if (form && form->node != NULL &&
 		    !fire_generic_dom_event(corestring_dom_submit,
 				form->node, true, true)) {
 			/* a script cancelled the submission (Zenix patch 0003) */
@@ -253,8 +279,10 @@ static void box_textarea_callback(void *data, struct textarea_msg *msg)
 		form_gadget_update_value(gadget,
 					 strndup(msg->data.modified.text,
 						 msg->data.modified.len));
-		/* (Zenix patch 0003, from netsurf-switch) */
-		if (gadget->node != NULL)
+		/* (Zenix patch 0003, from netsurf-switch; the user's typing
+		 * only: patch 0008) */
+		if (gadget->node != NULL && box_textarea_user &&
+		    !gadget->syncing)
 			fire_generic_dom_event(corestring_dom_input,
 					gadget->node, true, false);
 		break;
