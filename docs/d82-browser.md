@@ -242,3 +242,53 @@ fields' caret (`place_caret`) and the pointer shapes, the low-memory warning, th
 now), a profile of layout and drawing on the 68020 before any file goes -O2, smaller fixed tables (hubbub's entities,
 the knockout's arrays), the text's baseline in tall line boxes (it sits a little low), the page fonts' measured
 widths past Latin-1. JavaScript (section 8) is step 3.
+
+## 12. Step 2: the design
+
+Branch `d83-web2`, 2026-12-17, before the code (as built: section 13). Upstream stays unpatched: everything below is
+the front end's own files (`ports/netsurf/zenix/`) and NetSurf's tables.
+
+- **Memory first.** At the start, with the window open, less than 2 MB free is said in the window's bar (a warning:
+  "pages may lack their styles or pictures"). The program keeps a reserve (128 KB, one block); `malloc`, `calloc` and
+  `realloc` are wrapped at the link (`--wrap`, NetSurf's sources unchanged): a request that fails gives the reserve
+  back and is tried once more. The loop then does NetSurf's low-memory work outside the allocator: the low-level
+  cache emptied (`llcache_clean(true)`), the pictures' server copies dropped, the bar says "Memory ran low: the caches
+  were emptied; this page may lack parts (Reload)", and the reserve is taken again. A page is never silently drawn
+  without its style sheets.
+- **Tabs.** Each tab is a `gui_window` with its own `browser_window`, scroll place, title and address text. A tab bar
+  (a canvas drawn with the theme's tab parts) shows when two or more are open. Ctrl+T opens one (the home page,
+  the address field focused), Ctrl+W closes one (the last closes the program), Ctrl+Tab and Ctrl+Shift+Tab go round;
+  a middle click on a link and `target="_blank"` open a tab (NetSurf's `GW_CREATE_TAB`). At most 16.
+- **Bookmarks** in `~/.config/zenith-web/bookmarks`: one `URL<Tab>title` line each, in the order added. Ctrl+D adds
+  the page, Ctrl+B shows them in a list window (Return or a double click opens one, Del removes it). NetSurf's
+  hotlist (a tree view drawn by NetSurf) is not used: a plain list in the kit's look is smaller and the file stays
+  readable.
+- **History.** The back list is NetSurf's, per tab (Back, Forward, Alt+Left/Right). The pages visited go into
+  `~/.config/zenith-web/history` (`TIME<Tab>URL<Tab>title` lines, the newest last, at most 500 kept). Ctrl+H shows
+  them, newest first, in the same list window. While the address field is typed in, the newest visited page whose
+  address (without `http://`, `https://` and `www.`) starts with the text is shown in the status line; Tab takes it.
+- **Downloads.** NetSurf's download table: a file NetSurf does not show (or a link saved with Shift+click) is written
+  to `~/Downloads/NAME` (the folder made when missing; NAME NetSurf's, `-1`, `-2` ... added when taken). The status
+  line counts the bytes ("Downloading NAME: 120 of 400 KB"); when done the bar says so with a button "Show in Files"
+  (`/bin/zenith-files ~/Downloads`). A failed or stopped download removes its part file.
+- **Menus and keys.** The panel's menus (Page: New tab, Close tab, Address, Reload, Stop, Quit; Go: Back, Forward,
+  Home, History; Bookmarks: Add, Show) and a keys file `~/.config/zenith-web/keys` in the desktop's one format
+  (display/lib/keys.c, written with the defaults when missing; `-K` prints them), every key an action.
+- **Forms.** NetSurf's text fields get the keys while its caret is in one (`browser_window_key_press`: the typed text
+  as Unicode from the key's UTF-8, so å, ä, ö and others; Backspace, Del, the arrows, Home/End; Return submits). The
+  caret is drawn by the front end (`place_caret`: a bar in the field, taken away at `GW_EVENT_REMOVE_CARET`). GET and
+  POST go through the fetcher (step 1).
+- **Cookies** kept across starts: `~/.config/zenith-web/cookies`, NetSurf's own format (`urldb_load_cookies` at the
+  start, `urldb_save_cookies` at the end), the file made mode 600 before it is written.
+- **HTTP logins.** NetSurf asks the front end (`misc.login`): a bar in the window with the user name, the password, a
+  "Remember the password" check box and Log in / Cancel. Remembered passwords live in the keyring (user/zkr.c,
+  service `web`, the user name, the host `HOST:PORT`), never in a file of the browser. At a login request the keyring
+  is asked first (once per host in a run, so a wrong saved password asks the user). The fetcher sends
+  `Authorization: Basic` from NetSurf's urldb, as curl's fetcher does.
+- **gzip and deflate.** Requests say `Accept-Encoding: gzip, deflate`; the body is inflated as it comes, through the
+  kit's `tinfl_decompress` (no new code: libzt exports it) and a 32 KB window; `Content-Encoding` and
+  `Content-Length` are not passed on to NetSurf.
+- **Polish.** The text's baseline in tall line boxes, the widths of characters past Latin-1 (a bigger remembered
+  table), the stack measured on deep pages (the stack's untouched words counted at the end, with -v), and the two
+  big fixed tables if a smaller form is cheap. **Pointer shapes** need the display server to take a pointer picture
+  for a normal window (today only a guest window's, `WS_POINTER`): a server change, decided apart.
