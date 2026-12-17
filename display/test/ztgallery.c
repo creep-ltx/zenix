@@ -46,6 +46,9 @@
  *   sessionuid UID       (D72) DPY_SESSION: UID's programs may use the desktop (its remote reads too)
  *   kitclick PART [DX|dbl] a click on a kit widget's part (head0, head1, edge0 dragged DX pixels, rowN, seg0, btn0,
  *                        canvas; dbl a double click)
+ *   waitpixel SECS X Y RRGGBB [TOL]  until the screen's pixel X, Y has that colour (TOL a channel, 8), at most SECS:
+ *                        another program's drawing waited for ("ztgallery: waitpixel X Y C: shown" or "not in time")
+ *   menus TITLE [M ITEM] a window's menus, said ("-" and "*" for check marks), and a pick (menu 1 item 2 by default)
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -937,16 +940,18 @@ static void command(char *line)
     else if (!strcmp(w[0], "stat")) stat_say(n >= 2 ? w[1] : "stat", 0, 0);   /* the server's counts since the last
                                                                              * (with ZT_PROFILE: its profile, on serial) */
     else if (!strcmp(w[0], "redraw")) { zt_redraw_all(); settle(); }
-    else if (!strcmp(w[0], "menus") && n >= 2) {  /* a window's menus as the panel would get them, and a pick */
+    else if (!strcmp(w[0], "menus") && n >= 2) {  /* a window's menus as the panel would get them, and a pick (menu 1
+                                                 * item 2, or "menus TITLE M ITEM"); check marks said as - and * */
         int i = mw_title(w[1]);
-        char b[200];
+        char b[600];
         int r = i < 0 ? -ENOENT : dpy_call(DPY_WM_MENUGET, mw[i].id, (unsigned)b, sizeof b - 1, 0);
         if (r >= 0) {
             b[r] = 0;
             for (char *p2 = b; *p2; p2++)
                 if (*p2 == '\t') *p2 = '|'; else if (*p2 == '\n') *p2 = '/';
+                else if (*p2 == 2 || *p2 == 3) *p2 = *p2 == 3 ? '*' : '-';
             say("ztgallery: menus %s: %s\n", w[1], b);
-            dpy_call(DPY_WM_MENUPICK, mw[i].id, 1, 2, 0);
+            dpy_call(DPY_WM_MENUPICK, mw[i].id, n >= 4 ? (unsigned)atoi(w[2]) : 1, n >= 4 ? (unsigned)atoi(w[3]) : 2, 0);
         } else
             say("ztgallery: menus %s: %d\n", w[1], r);
         settle();
@@ -960,6 +965,30 @@ static void command(char *line)
         say("ztgallery: run %s: %d\n", w[1], pid);
         settle();
     } else if (!strcmp(w[0], "frameat") && n >= 3) { frame_x = atoi(w[1]); frame_y = atoi(w[2]); }
+    else if (!strcmp(w[0], "waitpixel") && n >= 5) {   /* until the screen's pixel X, Y is RRGGBB (within TOL a
+                                                         * channel, 8), at most SECS: another program's drawing waited
+                                                         * for (the pretend card's memory read) */
+        u32 x = (u32)atoi(w[2]), y = (u32)atoi(w[3]), want = (u32)strtoul(w[4], 0, 16), got = 0;
+        int tol = n >= 6 ? atoi(w[5]) : 8, ok = 0;
+        struct hwfb *was = fbrec;
+        if ((fbrec && fbrec->base) || (fbrec = card_pic())) {
+            for (u32 t0 = sys_ticks(); !ok && sys_ticks() - t0 < (u32)atoi(w[1]) * 100; ) {
+                if (x < fbrec->width && y < fbrec->height && fbrec->bpp == 4) {
+                    const u8 *p = (const u8 *)fbrec->base + y * fbrec->bpr + x * 4;
+                    got = (u32)p[1] << 16 | (u32)p[2] << 8 | p[3];
+                    ok = 1;
+                    for (int c = 0; c < 3; c++) {
+                        int d = (int)(got >> (16 - 8 * c) & 255) - (int)(want >> (16 - 8 * c) & 255);
+                        if (d < -tol || d > tol) ok = 0;
+                    }
+                }
+                if (!ok)
+                    zt_step(20);
+            }
+        }
+        fbrec = was;
+        say("ztgallery: waitpixel %u %u %06x: %s (%06x)\n", x, y, want, ok ? "shown" : "not in time", got);
+    }
     else if ((!strcmp(w[0], "clickin") && n >= 3) || (!strcmp(w[0], "dragin") && n >= 5)) {
         /* D79: click or drag at places inside the focused window (its inside's corner added): a program's widgets */
         int ox = frame_x + zt_th.frame[0], oy = frame_y + zt_th.frame[1];    /* (another client's window: only the
