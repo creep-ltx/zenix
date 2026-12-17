@@ -73,6 +73,8 @@ OPTIONS
                      registers also without %
     -I dir           look for .include and .incbin files in dir too
     -v               print the object's sizes at the end
+    --version        the system's series (x.y, as 0.2); the package's
+                     own x.y.z is in zpkg -Q devel
 
 EXAMPLES
     Assemble a program written in assembly whose main calls the C

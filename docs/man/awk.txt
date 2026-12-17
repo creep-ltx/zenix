@@ -66,6 +66,8 @@ OPTIONS
     -F fs           set FS ("t" means a tab)
     -v name=value   set a variable before BEGIN runs
     -f progfile     read the program from a file
+    -version        print awk's version: the system's series (x.y, as
+                    0.2); the package's own x.y.z is in zpkg -Q
     A name=value argument among the files sets the variable when awk gets
     to it.
 

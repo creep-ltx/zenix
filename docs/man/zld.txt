@@ -54,6 +54,8 @@ DESCRIPTION
 OPTIONS
     -o program        the file to write (mode 755); written only when the
                       whole link succeeded
+    --version         the system's series (x.y, as 0.2); the package's
+                      own x.y.z is in zpkg -Q devel
     -s stack          the stack the program asks for, in bytes (default 0:
                       the loader's 16 KB)
     --defsym=sym=val  define sym as another symbol or a number (the C
