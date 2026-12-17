@@ -264,6 +264,7 @@ FAMILIES = [
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
     ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
+    ("zenith-web-js", "JavaScript for Zenith Web: zenith-web-js (QuickJS-ng)", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -313,6 +314,7 @@ FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zin
                                   ("ports/netsurf/upstream/libnsutils/COPYING", "netsurf-libnsutils"),
                                   ("ports/netsurf/upstream/libnsgif/COPYING", "netsurf-libnsgif"),
                                   ("ports/netsurf/upstream/libnsbmp/COPYING", "netsurf-libnsbmp")],
+                   "zenith-web-js": [("ports/netsurf/upstream/quickjs/LICENSE", "quickjs")],     # (NetSurf's and netsurf-switch's GPL-2.0: zenith-web's)
                    "sumi": [("ports/sumi/upstream/LICENSE", "sumi"), ("ports/tui/upstream/LICENSE", "tui")],
                    "maki": [("ports/maki/upstream/LICENSE", "maki"), ("ports/tui/upstream/LICENSE", "maki-tui")],
                    "markdown": [("ports/markdown/upstream/LICENSE", "markdown"),
@@ -423,6 +425,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/credits.html", "/usr/share/zenith-web/credits.html"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/licence.html", "/usr/share/zenith-web/licence.html"),
                                ("f", 0o644, "ports/netsurf/zenix/web.app", "/usr/share/zenith/apps/web.app")],
+                # DESIGN D82 section 14: the browser again with JavaScript (zenith-web hands its pages to it)
+                "zenith-web-js": [("f", 0o755, "build:zenith-web-js.zx", "/bin/zenith-web-js")],
                 # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
                 "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
                                ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),
@@ -443,7 +447,7 @@ FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["
                "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"],
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
-               "zenith-player": ["zenith", "sound"], "zenith-web": ["zenith", "tls"]}
+               "zenith-player": ["zenith", "sound"], "zenith-web": ["zenith", "tls"], "zenith-web-js": ["zenith-web"]}
 
 
 def extra_src(build, src):

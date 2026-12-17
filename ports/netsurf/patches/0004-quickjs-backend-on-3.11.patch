@@ -1,0 +1,314 @@
+Zenix patch 0004: netsurf-switch's QuickJS back end on NetSurf 3.11 and Zenix (docs/d82-browser.md section 14)
+
+What: the back end (content/handlers/javascript/quickjs, copied by tools/netsurf-vendor.sh) built against 3.11: no
+<audio>/<video> (qjs_nomedia.h stands in for netsurf-switch's html/media.h) and no canvas (step 4); the script's
+scroll position through the front end's window table; getComputedStyle without libcss's raw values (transform,
+pointer-events) that 3.11 lacks; matchMedia() from the window's width, the screen and the light scheme; and
+document.write while the page is parsed (into the parser, as NetSurf's own Duktape binding does). Zenix's hold on
+scripts: a runtime is made by the front end (qjs_platform_runtime: its allocator, memory cap and stack limit), asked
+at every interrupt while a script runs (qjs_platform_interrupt: the time limit, Esc) and before a page's scripts
+start (qjs_platform_thread_ok: enough memory free), and told when a runtime goes; a page whose scripts were stopped
+runs none until the front end lets it (jsheap.stopped).
+Why: QuickJS-ng (ES2023) replaces Duktape (ES5) for the partner's sites; the back end was written for NetSurf's git
+head and a machine without these limits.
+From: netsurf-switch (github.com/etonedemid/netsurf-switch, GPL-2.0, commit 93d00ff098eba19c9a655da9a8ceeda3c9a1eae5),
+its content/handlers/javascript/quickjs; the changes are Zenix's.
+
+--- a/netsurf/content/handlers/javascript/quickjs/quickjs.c
++++ b/netsurf/content/handlers/javascript/quickjs/quickjs.c
+@@ -41,7 +41,6 @@
+ 
+ #include <nsutils/time.h>
+ 
+-#define QJS_MEMORY_LIMIT (64 * 1024 * 1024)
+ 
+ /* abort long-running scripts via the runtime interrupt hook */
+ static int qjs_interrupt_handler(JSRuntime *rt, void *opaque)
+@@ -49,10 +48,14 @@
+ 	struct jsheap *heap = opaque;
+ 	uint64_t now;
+ 
++	if (heap->stopped)
++		return 1;
+ 	if (heap->deadline_ms == 0)
+ 		return 0;
+ 	if (nsu_getmonotonic_ms(&now) != NSUERROR_OK)
+ 		return 0;
++	if (qjs_platform_interrupt(heap, now - heap->start_ms))
++		return 1;	/* (Zenix patch 0004: the time limit, Esc) */
+ 	return (now > heap->deadline_ms) ? 1 : 0;
+ }
+ 
+@@ -64,6 +67,7 @@
+ 	    nsu_getmonotonic_ms(&now) == NSUERROR_OK) {
+ 		thread->heap->deadline_ms =
+ 			now + (uint64_t)thread->heap->timeout_s * 1000;
++		thread->heap->start_ms = now;
+ 	}
+ }
+ 
+@@ -133,13 +137,12 @@
+ 	if (heap == NULL)
+ 		return NSERROR_NOMEM;
+ 
+-	heap->rt = JS_NewRuntime();
++	heap->rt = qjs_platform_runtime(heap);  /* (Zenix patch 0004) */
+ 	if (heap->rt == NULL) {
+ 		free(heap);
+ 		return NSERROR_NOMEM;
+ 	}
+ 
+-	JS_SetMemoryLimit(heap->rt, QJS_MEMORY_LIMIT);
+ 	if (getenv("NS_JS_LEAKS") != NULL)
+ 		JS_SetDumpFlags(heap->rt, JS_DUMP_LEAKS);
+ 	JS_SetInterruptHandler(heap->rt, qjs_interrupt_handler, heap);
+@@ -163,6 +166,7 @@
+ 		return;
+ 	}
+ 	JS_RunGC(heap->rt);
++	qjs_platform_heap_gone(heap);   /* (Zenix patch 0004) */
+ 	JS_FreeRuntime(heap->rt);
+ 	free(heap);
+ }
+@@ -176,6 +180,9 @@
+ 	if (heap == NULL)
+ 		return NSERROR_BAD_PARAMETER;
+ 
++	if (!qjs_platform_thread_ok(heap))
++		return NSERROR_NOMEM;	/* (Zenix patch 0004: the page without its scripts) */
++
+ 	thread = calloc(1, sizeof(*thread));
+ 	if (thread == NULL)
+ 		return NSERROR_NOMEM;
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_private.h
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_private.h
+@@ -50,8 +50,22 @@
+ 
+ 	int nthreads;  /* live contexts */
+ 	bool dying;    /* destroy requested while contexts were live */
++
++	/* (Zenix patch 0004: the front end's hold on scripts) */
++	uint64_t start_ms; /* when the running script began */
++	int stopped;       /* the page's scripts were stopped (the front end's reason) */
+ };
+ 
++/* (Zenix patch 0004) the front end's part, ports/netsurf/zenix/zjs.c: a runtime
++ * made with its allocator, memory limit and stack limit; asked at every
++ * interrupt while a script runs (-> 1: stop it, heap->stopped set); told when
++ * a heap goes */
++JSRuntime *qjs_platform_runtime(struct jsheap *heap);
++int qjs_platform_interrupt(struct jsheap *heap, uint64_t ran_ms);
++void qjs_platform_heap_gone(struct jsheap *heap);
++/* -> 1 a page's scripts may start (enough memory is free), 0 not (heap->stopped set) */
++int qjs_platform_thread_ok(struct jsheap *heap);
++
+ struct jsthread {
+ 	struct jsheap *heap;
+ 	JSContext *ctx;
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
+@@ -56,7 +56,7 @@
+ #include "netsurf/misc.h"
+ #include "desktop/gui_internal.h"
+ #include "html/private.h"
+-#include "html/media.h"
++#include "javascript/quickjs/qjs_nomedia.h"    /* (Zenix patch 0004: no media yet) */
+ 
+ #include "javascript/js.h"
+ #include "javascript/quickjs/qjs_private.h"
+@@ -2137,9 +2137,26 @@
+ doc_write(JSContext *ctx, JSValueConst this_val,
+ 	  int argc, JSValueConst *argv)
+ {
+-	/* parse-time document.write needs parser interleaving that this
+-	 * backend does not support yet; log and drop */
+-	NSLOG(netsurf, DEBUG, "document.write ignored (quickjs backend)");
++	/* (Zenix patch 0004: while the page is parsed, the text goes into
++	 * the parser after the script, as NetSurf's Duktape binding does;
++	 * after the parse it is dropped) */
++	struct jsthread *t = qjs_thread(ctx);
++	struct html_content *htmlc = t != NULL ? t->htmlc : NULL;
++	int i;
++
++	if (htmlc == NULL || t->closed || htmlc->parser == NULL) {
++		NSLOG(netsurf, DEBUG, "document.write after the parse ignored");
++		return JS_UNDEFINED;
++	}
++	for (i = 0; i < argc; i++) {
++		size_t len;
++		const char *text = JS_ToCStringLen(ctx, &len, argv[i]);
++		if (text == NULL)
++			return JS_EXCEPTION;
++		dom_hubbub_parser_insert_chunk(htmlc->parser,
++				(const uint8_t *)text, len);
++		JS_FreeCString(ctx, text);
++	}
+ 	return JS_UNDEFINED;
+ }
+ 
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_native.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_native.c
+@@ -47,6 +47,7 @@
+ #include "content/fetch.h"
+ #include "content/urldb.h"
+ #include "desktop/gui_internal.h"
++#include "netsurf/window.h"
+ #include "desktop/browser_private.h"
+ #include "desktop/scrollbar.h"
+ #include "css/utils.h"
+@@ -62,6 +63,56 @@
+ 
+ #include "javascript/quickjs/qjs_private.h"
+ 
++/* (Zenix patch 0004: NetSurf 3.11 has no script scroll calls; the window's
++ * scroll position is the front end's, asked and set through its table) */
++static void browser_window_script_get_scroll(struct browser_window *bw, int *sx, int *sy)
++{
++	*sx = *sy = 0;
++	if (bw != NULL && bw->window != NULL && guit->window->get_scroll != NULL)
++		guit->window->get_scroll(bw->window, sx, sy);
++}
++
++static void browser_window_script_set_scroll(struct browser_window *bw, int x, int y)
++{
++	struct rect r = { x < 0 ? 0 : x, y < 0 ? 0 : y, x < 0 ? 0 : x, y < 0 ? 0 : y };
++	if (bw != NULL && bw->window != NULL)
++		guit->window->set_scroll(bw->window, &r);
++}
++
++/* (Zenix patch 0004: 3.11's libcss has no media query matcher for scripts:
++ * matchMedia() answers from the window's width, the screen type and the
++ * light colour scheme; an unknown feature does not match) */
++static int qjs_viewport_width = 640;
++static bool css_media_query_matches(const char *q)
++{
++	bool any = false, ok = true;
++	const char *p = q;
++	while (*p) {
++		while (*p == ' ' || *p == ',' ) p++;
++		if (!*p) break;
++		if (!strncasecmp(p, "screen", 6) || !strncasecmp(p, "all", 3)) {
++			any = true;
++		} else if (!strncasecmp(p, "and", 3) || !strncasecmp(p, "only", 4)) {
++		} else if (*p == '(') {
++			int v = 0;
++			const char *c = strchr(p, ':');
++			if (c != NULL) v = atoi(c + 1);
++			if (!strncasecmp(p + 1, "min-width", 9)) ok = ok && qjs_viewport_width >= v;
++			else if (!strncasecmp(p + 1, "max-width", 9)) ok = ok && qjs_viewport_width <= v;
++			else if (!strncasecmp(p + 1, "prefers-color-scheme", 20)) ok = ok && strstr(p, "light") != NULL;
++			else if (!strncasecmp(p + 1, "hover", 5) || !strncasecmp(p + 1, "pointer", 7)) ok = ok && strstr(p, "none") == NULL;
++			else ok = false;
++			any = true;
++		} else if (!strncasecmp(p, "print", 5) || !strncasecmp(p, "not", 3)) {
++			ok = false;
++			any = true;
++		}
++		while (*p && *p != ' ' && *p != ')') p++;
++		if (*p == ')') p++;
++	}
++	return any && ok;
++}
++
+ static struct jsthread *nat_thread(JSContext *ctx)
+ {
+ 	return JS_GetContextOpaque(ctx);
+@@ -387,19 +438,10 @@
+ 		}
+ 	}
+ 	{
+-		lwc_string *raw = NULL;
+-		if (css_computed_raw(s, CSS_PROP_TRANSFORM, &raw) ==
+-				CSS_RAW_SET && raw != NULL)
+-			nat_set_str(ctx, o, "transform", lwc_string_data(raw));
+-		else
+-			nat_set_str(ctx, o, "transform", "none");
+-		raw = NULL;
+-		if (css_computed_raw(s, CSS_PROP_POINTER_EVENTS, &raw) ==
+-				CSS_RAW_SET && raw != NULL)
+-			nat_set_str(ctx, o, "pointerEvents",
+-				    lwc_string_data(raw));
+-		else
+-			nat_set_str(ctx, o, "pointerEvents", "auto");
++		/* (Zenix patch 0004: 3.11's libcss keeps no transform or
++		 * pointer-events) */
++		nat_set_str(ctx, o, "transform", "none");
++		nat_set_str(ctx, o, "pointerEvents", "auto");
+ 	}
+ 	return o;
+ }
+@@ -863,6 +905,13 @@
+ 	q = JS_ToCString(ctx, argv[0]);
+ 	if (q == NULL)
+ 		return JS_FALSE;
++	{
++		struct jsthread *t = nat_thread(ctx);
++		int w = 640, h = 480;
++		if (t != NULL && t->bw != NULL)
++			browser_window_get_dimensions(t->bw, &w, &h);
++		qjs_viewport_width = w;
++	}
+ 	m = css_media_query_matches(q);
+ 	JS_FreeCString(ctx, q);
+ 	return JS_NewBool(ctx, m);
+@@ -1221,7 +1270,7 @@
+ 	JS_SetPropertyFunctionList(ctx, ns, nat_funcs,
+ 			sizeof(nat_funcs) / sizeof(nat_funcs[0]));
+ 	qjs_modules_install(t, ns);
+-	qjs_canvas_install(t, ns);
++	/* (Zenix patch 0004: no qjs_canvas.c before step 4) */
+ 	JS_DefinePropertyValueStr(ctx, global, "__ns", ns,
+ 			JS_PROP_CONFIGURABLE);
+ 	JS_FreeValue(ctx, global);
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_nomedia.h
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_nomedia.h
+@@ -0,0 +1,49 @@
++/*
++ * Zenix patch 0004: the QuickJS back end on NetSurf 3.11 without <audio> and
++ * <video> (netsurf-switch's html/media.c plays them through ffmpeg; Zenix has
++ * no media in the page yet, docs/d82-browser.md section 14). The same names as
++ * netsurf-switch's html/media.h: an element has no media state, so the back
++ * end's HTMLMediaElement answers as an element whose source cannot play.
++ *
++ * This file is part of NetSurf's Zenix port; GPL-2.0-only, as NetSurf.
++ */
++
++#ifndef NETSURF_JS_QJS_NOMEDIA_H
++#define NETSURF_JS_QJS_NOMEDIA_H
++
++#include <stdbool.h>
++#include <stddef.h>
++
++struct html_content;
++struct html_media;
++struct dom_node;
++
++struct html_media_state {
++	bool paused, ended, muted, loop, error;
++	float volume;
++	double current_time;
++	double duration;
++	int video_width, video_height;
++	int ready_state, network_state;
++	const char *src;
++};
++
++static inline struct html_media *html_media_for_node(struct html_content *c,
++		struct dom_node *n, bool create)
++{
++	(void)c; (void)n; (void)create;
++	return NULL;
++}
++static inline void html_media_play(struct html_media *m) { (void)m; }
++static inline void html_media_pause(struct html_media *m) { (void)m; }
++static inline void html_media_seek(struct html_media *m, double t) { (void)m; (void)t; }
++static inline void html_media_load(struct html_media *m) { (void)m; }
++static inline void html_media_set_volume(struct html_media *m, float v, bool muted) { (void)m; (void)v; (void)muted; }
++static inline void html_media_set_loop(struct html_media *m, bool loop) { (void)m; (void)loop; }
++static inline void html_media_get_state(struct html_media *m, struct html_media_state *s)
++{
++	(void)m;
++	*s = (struct html_media_state){ .paused = true, .error = true };
++}
++
++#endif

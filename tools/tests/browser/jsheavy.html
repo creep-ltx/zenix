@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Heavy</title>
+<style>
+body { background: #c8e8c8; font-family: sans-serif; margin: 8px; }
+td { border-bottom: 1px solid #80a080; padding: 0 6px; }
+</style></head>
+<body>
+<h1>Tung sida</h1>
+<p id="sum">r&auml;knar</p>
+<table id="tab"></table>
+<script>
+/* a script-heavy page: objects, strings, a regular expression, JSON, and 100 rows made in the DOM while it loads */
+var items = [];
+for (var i = 0; i < 1000; i++)
+    items.push({ n: i, name: 'sak ' + i, sq: i * i, tags: ['a' + (i % 7), 'b' + (i % 11)] });
+var text = items.map(function (o) { return o.name + ':' + o.sq; }).join(';');
+var hits = text.match(/sak \d*7:/g).length;
+var back = JSON.parse(JSON.stringify(items.slice(0, 500)));
+var sum = items.reduce(function (a, o) { return a + (o.sq % 1000); }, 0);
+var tab = document.getElementById('tab');
+for (var r = 0; r < 100; r++) {
+    var tr = document.createElement('tr');
+    for (var c = 0; c < 4; c++) {
+        var td = document.createElement('td');
+        td.appendChild(document.createTextNode('r' + r + 'c' + c + ' ' + items[r * 4 + c].sq));
+        tr.appendChild(td);
+    }
+    tab.appendChild(tr);
+}
+document.getElementById('sum').textContent = 'Summa ' + sum + ', ' + hits + ' träffar, ' + back.length + ' tillbaka';
+</script>
+</body></html>

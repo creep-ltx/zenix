@@ -3,21 +3,28 @@
 # Copy NetSurf's release source into ports/netsurf/upstream/ (DESIGN D82, docs/d82-browser.md section 3): the
 # browser's core and the libraries the Zenix build compiles, with their licences, unchanged; and make the files
 # upstream's own build generates (ports/netsurf/gen/) with the same generators. Zenix's own files (ports/netsurf/zenix/,
-# netsurf.mk, README) are not touched. For an update:
-#   tools/netsurf-vendor.sh /path/to/netsurf-all-X.Y.tar.gz
-# then put the release's name, size and sha256 into ports/netsurf/README, build, run tools/browser-host-test.sh and
-# tools/browser-test.sh.
-# Needs on the PC: tar, perl (two of upstream's generators, read: they only read their tables and write one .inc
+# netsurf.mk, README) are not touched. JavaScript (zenith-web-js, docs/d82-browser.md section 14): QuickJS-ng's release
+# (MIT) into upstream/quickjs/, and netsurf-switch's QuickJS back end (GPL-2.0, a pinned commit of that NetSurf fork)
+# into upstream/netsurf/content/handlers/javascript/quickjs/; then Zenix's patches (ports/netsurf/patches/*.patch, in
+# their order: each one's head says what, why and from where) are applied to the copy. For an update:
+#   tools/netsurf-vendor.sh netsurf-all-X.Y.tar.gz netsurf-switch-COMMIT.tar.gz quickjs-ng-X.Y.Z.tar.gz
+# then put the archives' names, sizes and sha256 into ports/netsurf/README, build, run tools/browser-host-test.sh and
+# tools/browser-test.sh (a patch that no longer applies stops the script).
+# Needs on the PC: tar, patch, perl (two of upstream's generators, read: they only read their tables and write one .inc
 # file), a C compiler (libcss's property parser generator) and python3 (hubbub's element table, which upstream makes
-# with gperf: the same table, searched by name with a binary search, see gen_elements below).
+# with gperf: the same table, searched by name with a binary search, see gen_elements below; the back end's runtime.js
+# as a C array).
 set -e
 cd "$(dirname "$0")/.."
-T=$1
-[ -f "$T" ] || { echo "usage: tools/netsurf-vendor.sh netsurf-all-X.Y.tar.gz" >&2; exit 2; }
+T=$1 TSW=$2 TQJ=$3
+[ -f "$T" ] && [ -f "$TSW" ] && [ -f "$TQJ" ] ||
+    { echo "usage: tools/netsurf-vendor.sh netsurf-all-X.Y.tar.gz netsurf-switch-COMMIT.tar.gz quickjs-ng-X.Y.Z.tar.gz" >&2; exit 2; }
 W=$(mktemp -d "${TMPDIR:-/tmp}/nsvendor.XXXXXX")
 trap 'rm -rf "$W"' EXIT
-mkdir "$W/src" "$W/tool"
+mkdir "$W/src" "$W/tool" "$W/sw" "$W/qj"
 tar -xzf "$T" -C "$W/src"
+tar -xzf "$TSW" -C "$W/sw" --wildcards '*/netsurf/content/handlers/javascript/quickjs/*' '*/netsurf/content/handlers/html/rebuild.*'
+tar -xzf "$TQJ" -C "$W/qj"
 S=$(echo "$W"/src/netsurf-all-*)
 [ -d "$S/netsurf" ] || { echo "netsurf-vendor: $T is not a netsurf-all release" >&2; exit 1; }
 U=ports/netsurf/upstream
@@ -50,7 +57,7 @@ cp "$S/netsurf/resources/en/"{welcome.html,credits.html,licence.html} "$N/resour
 (cd "$S/libparserutils" && perl build/make-aliases.pl)
 mkdir -p "$G/libparserutils"
 cp "$S/libparserutils/src/charset/aliases.inc" "$G/libparserutils/"
-(cd "$S/libhubbub" && perl build/make-entities.pl)
+(cd "$S/libhubbub" && PERL_HASH_SEED=0 PERL_PERTURB_KEYS=0 perl build/make-entities.pl)   # (the same tree every run)
 mkdir -p "$G/libhubbub/treebuilder"
 # the entity tree in 10 bytes a node instead of upstream's 18 (209 KB -> 116 KB of the program; docs/d82-browser.md
 # section 13): the same tree, its fields in a packed struct of Zenix's (int16 links: 11,631 nodes; a 24-bit value: the
@@ -116,13 +123,41 @@ done
 
 # the English messages (upstream's FatMessages, the "any" platform's keys)
 perl "$S/netsurf/tools/split-messages.pl" -l en -p any -f messages -o "$G/Messages" "$S/netsurf/resources/FatMessages"
+sed -i '1s|generated from .*/netsurf/resources/|generated from netsurf/resources/|' "$G/Messages"   # (not this PC's path)
+
+# JavaScript: QuickJS-ng (the engine's sources and headers, its licence; no tests, no qjs/qjsc, no libc module)
+QS=$(echo "$W"/qj/quickjs-*)
+[ -f "$QS/quickjs.c" ] || { echo "netsurf-vendor: $TQJ is not a quickjs-ng release" >&2; exit 1; }
+mkdir -p "$U/quickjs"
+cp "$QS"/{LICENSE,quickjs.c,quickjs.h,quickjs-atom.h,quickjs-opcode.h,libregexp.c,libregexp.h,libregexp-opcode.h} "$U/quickjs/"
+cp "$QS"/{libunicode.c,libunicode.h,libunicode-table.h,dtoa.c,dtoa.h,cutils.h,list.h} "$U/quickjs/"
+cp "$QS"/builtin-*.h "$U/quickjs/"
+# netsurf-switch's QuickJS back end (GPL-2.0, as NetSurf; its authors' copyright in every file) and its html/rebuild.c
+# (taken in by patch 0001): not its canvas (step 4)
+SW=$(echo "$W"/sw/netsurf-switch-*)
+B=$N/content/handlers/javascript/quickjs
+mkdir -p "$B"
+cp "$SW"/netsurf/content/handlers/javascript/quickjs/{quickjs.c,qjs_dom.c,qjs_native.c,qjs_module.c,qjs_private.h,runtime.js} "$B/"
+cp "$SW"/netsurf/content/handlers/html/rebuild.[ch] "$N/content/handlers/html/"
 
 # Zenix's patches, in name order (each one's head says what, why and the gain): ports/netsurf/patches/*.patch (D85's
-# slim-libdom and slim-box: docs/d85-browser-memory.md)
+# slim-libdom and slim-box: docs/d85-browser-memory.md; D82 step 3's 0001-0006: docs/d82-browser.md section 14)
 for p in ports/netsurf/patches/*.patch; do
     [ -e "$p" ] || continue
     patch -s -p1 -d "$U" --no-backup-if-mismatch < "$p" || { echo "netsurf-vendor: $p does not apply" >&2; exit 1; }
 done
 
-echo "netsurf-vendor: $(basename "$T") ($(stat -c %s "$T") bytes, sha256 $(sha256sum "$T" | cut -d' ' -f1))"
+# generated: the back end's runtime.js (the web platform's JavaScript side) as a C array (upstream: xxd -i)
+mkdir -p "$G/quickjs"
+python3 -I - "$B/runtime.js" "$G/quickjs/runtime.js.inc" <<'EOF'
+import sys
+b = open(sys.argv[1], "rb").read()
+rows = [", ".join("0x%02x" % c for c in b[i:i + 12]) for i in range(0, len(b), 12)]
+open(sys.argv[2], "w").write("unsigned char runtime_js[] = {\n  %s\n};\nunsigned int runtime_js_len = %d;\n"
+                             % (",\n  ".join(rows), len(b)))
+EOF
+
+for a in "$T" "$TSW" "$TQJ"; do
+    echo "netsurf-vendor: $(basename "$a") ($(stat -c %s "$a") bytes, sha256 $(sha256sum "$a" | cut -d' ' -f1))"
+done
 echo "netsurf-vendor: $(find "$U" -type f | wc -l) upstream files, $(find "$G" -type f | wc -l) generated"

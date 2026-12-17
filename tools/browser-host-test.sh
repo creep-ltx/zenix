@@ -12,6 +12,11 @@
 # and (step 2, section 12) zinflate.c, the gzip and deflate bodies: gzip with and without its optional header fields,
 # zlib's deflate and raw deflate, each fed in pieces of every size and compared byte for byte; a cut-short and a
 # damaged stream refused.
+# Step 3 (section 14): the same built a second time with zenith-web-js's JavaScript (Duktape, NetSurf's bindings,
+# zjs.c; browser-host.c with HOST_JS): document.write, getElementById with textContent and innerHTML, a timer, a
+# button's click handler, a form checked by its script (a short name refused, a good one sent through location.href),
+# a runaway loop stopped by the time limit (and the page drawn after it), a script stopped by Esc, a heap held to its
+# cap (the script fails, the page goes on), and the page without JavaScript showing <noscript>.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-browser-host.XXXXXX")
 trap "[ -n \"\$KEEP\" ] || rm -rf \"\$T\"" EXIT
@@ -20,6 +25,8 @@ check() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2${3:+: $3}"; f
 NS=ports/netsurf; U=$NS/upstream
 INC=(-I$NS/zenix/shim -I$U/libwapcaplet/include -I$U/libparserutils/include -I$U/libhubbub/include -I$U/libdom/include
      -I$U/libcss/include -I$U/libnsutils/include -I$U/libnsgif/include -I$U/libnsbmp/include)
+# (-fno-sanitize=shift-base: libcss's bloom filter shifts 1 into the sign bit, select/bloom.h, met first by elements
+# a script made; gcc does what is meant, and upstream's code stays as it is)
 CF=(-std=gnu99 -O1 -g -w -D_GNU_SOURCE -fsanitize=address,undefined -fno-sanitize=shift-base -fno-sanitize-recover=all
     "-D_ALIGNED=__attribute__((aligned))" -DSTMTEXPR=1)
 CORE=(-I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$NS/zenix "${INC[@]}"
@@ -27,28 +34,38 @@ CORE=(-I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/conten
       '-DNETSURF_HOMEPAGE="about:welcome"' '-DNETSURF_BUILTIN_LOG_FILTER="(level:WARNING)"'
       '-DNETSURF_BUILTIN_VERBOSE_FILTER="(level:VERBOSE)"')
 make -s ns-sources > "$T/list" || { echo "FAIL make ns-sources"; exit 1; }
-mkdir -p "$T/o"
+mkdir -p "$T/o" "$T/nojs" "$T/js"
 n=0
-build() {   # LIB FILE
-    local o="$T/o/$(echo "$2" | tr '/' '_').o" f
-    if [ "$1" = core ]; then
+build() {   # LIB FILE [DEFS]: the core's, the stand-in without JavaScript (nojs), JavaScript's (js), a library's
+    local d=o; [ "$1" = nojs ] && d=nojs; [ "$1" = js ] || [ "$1" = qjs ] && d=js
+    local o="$T/$d/$(echo "$2" | tr '/' '_').o" f
+    if [ "$1" = core ] || [ "$1" = nojs ]; then
         f=("${CORE[@]}")
+    elif [ "$1" = js ]; then
+        f=("${CORE[@]}" -I$NS/gen -I$U)
+    elif [ "$1" = qjs ]; then
+        f=(-std=gnu11 -D__DJGPP=1 -I$U/quickjs)
     else
         read -r -a f <<< "$(grep "^def $1 " "$T/list" | cut -d' ' -f3-)"
         f=(-I$U/$1/src "${f[@]}" "${INC[@]}")
     fi
     cc "${CF[@]}" "${f[@]}" -c "$2" -o "$o" 2>>"$T/cc.log" || { echo "$2" >> "$T/bad"; return 1; }
 }
-while read -r kind lib file; do
+while read -r kind lib file extra; do
     [ "$kind" = src ] || continue
-    build "$lib" "$file" &
+    build "$lib" "$file" "$extra" &
     n=$((n + 1)); [ $((n % 16)) = 0 ] && wait
 done < "$T/list"
 wait
 [ ! -s "$T/bad" ]; check $? "$n upstream files built for the PC" "$(head -3 "$T/bad" 2>/dev/null; grep -m3 error "$T/cc.log")"
 cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix "${INC[@]}" \
-    -I$U/netsurf/content/handlers -o "$T/browser-host" tools/host/browser-host.c $NS/zenix/zsys.c $NS/zenix/zslim.c "$T"/o/*.o 2>"$T/ld.log"
+    -I$U/netsurf/content/handlers -o "$T/browser-host" tools/host/browser-host.c $NS/zenix/zsys.c $NS/zenix/zslim.c "$T"/o/*.o \
+    "$T"/nojs/*.o 2>"$T/ld.log"
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
+cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
+    -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
+    -o "$T/browser-host-js" tools/host/browser-host.c $NS/zenix/zjs.c $NS/zenix/zsys.c "$T"/o/*.o "$T"/js/*.o -lm 2>"$T/ldjs.log"
+check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
 [ $fail = 0 ] || exit 1
 R=$U/netsurf/resources
 cp $NS/gen/Messages "$T/Messages"
@@ -113,6 +130,115 @@ if curl -sfL --max-time 60 -A 'Mozilla/5.0 (compatible; zenix-browser-test)' -o 
     check $? "aminet.net's front page drawn the same with the slimming ($(grep -c '^text' "$T/on2.txt") texts)" "$(head -3 "$T/slim.err")"
 else
     echo "SKIP aminet.net's front page (no network)"
+fi
+# step 3: JavaScript (zenith-web-js's engine). A run: the page, its environment; the drawing's lines into a file
+js() {   # NAME PAGE [VAR=VALUE...]
+    local n=$1 pg=$2; shift 2
+    env ASAN_OPTIONS=detect_leaks=0 "$@" timeout 120 "$T/browser-host-js" "$PWD/$R" "file://$P/$pg" 800 \
+        > "$T/js-$n.txt" 2> "$T/js-$n.err"
+}
+cp tools/tests/browser/js*.html "$P/"
+js page js.html WAIT=2500 "CLICK=Tryck h"; check $? "the script page loaded with JavaScript, a button clicked" "$(tail -3 "$T/js-page.err")"
+js form jsform.html CLICK=Skicka; check $? "the script form loaded, its button clicked" "$(tail -3 "$T/js-form.err")"
+js loop jsloop.html ZJS_LIMIT=1000; check $? "the runaway script's page loaded" "$(tail -3 "$T/js-loop.err")"
+js esc jsloop.html ESC=1; check $? "the runaway script's page loaded, Esc pressed" "$(tail -3 "$T/js-esc.err")"
+js mem jsmem.html ZJS_CAP=1024; check $? "the hungry script's page loaded" "$(tail -3 "$T/js-mem.err")"
+js low js.html FREEKB=600; check $? "the script page loaded with 600 KB free" "$(tail -3 "$T/js-low.err")"
+ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/js.html" 800 > "$T/js-off.txt" 2> "$T/js-off.err"
+check $? "the script page loaded without JavaScript" "$(tail -3 "$T/js-off.err")"
+python3 - "$T" <<'EOP'
+import re, sys
+t = sys.argv[1]
+fails = 0
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what); fails += 0 if ok else 1
+def run(n):
+    lines = open("%s/js-%s.txt" % (t, n), encoding="utf-8", errors="replace").read().split("\n")
+    first = lines[:lines.index("done")] if "done" in lines else lines
+    after = lines[lines.index("redraw"):] if "redraw" in lines else []
+    return lines, first, after
+def texts(ls): return [m.group(1) for m in (re.match(r"text -?\d+ -?\d+ \d+ \d+ \w+ '(.*)'$", l) for l in ls) if m]
+def has(ls, line): return line in ls
+L, F, A = run("page")
+tf = texts(F)
+check("Skrivet av skriptet" in tf and any(l.startswith("rect 8 ") and l.endswith("40a040") for l in F),
+      "document.write: its block drawn in the page %s" % tf[:4])
+check("Ändrad av skriptet" in tf and "Ursprunglig text" not in tf, "getElementById + textContent: the text changed")
+check("Ny ruta" in tf and "Gammal ruta" not in tf and any(l.endswith("2050c0") for l in F), "innerHTML: the new block drawn")
+check("Utan skript" not in tf, "<noscript> not shown with JavaScript on")
+check("title Timer ran" in L and "timer" in tf, "setTimeout: the timer ran after the load (the title and the field)")
+check("title Clicked" in L and "tryckt" in texts(A), "the button's click handler ran (the title and the field)")
+check("Timern gick" in tf and any(l.endswith("e07010") for l in F) and "Väntar på timern" not in "".join(tf),
+      "the timer's change after the load drawn (the re-layout)")
+check("Tryckt" in texts(A) and any(l.endswith("c02080") for l in A) and not any(l.endswith("c02080") for l in F),
+      "the click's change after the load drawn (the re-layout)")
+L, F, A = run("form")
+check("title Name too short" in L and "Minst tre tecken" in texts(A) and "title Search page" not in L,
+      "the form checked by its script: a short name refused, nothing sent")
+L, F, A = run("loop")
+check(any("js: a script stopped after" in l and "the time limit" in l for l in L) and "jsevent 1" in L,
+      "a runaway loop stopped by the time limit %s" % [l for l in L if l.startswith("log js: a script")])
+check("Efter skriptet" in texts(F) and any(l.endswith("208080") for l in F), "the page after the runaway loop drawn")
+L, F, A = run("esc")
+check(any("js: a script stopped after" in l and "(Esc)" in l for l in L) and "jsevent 2" in L, "a running script stopped by Esc")
+L, F, A = run("mem")
+by = [int(l.split()[1]) for l in L if l.startswith("jsbytes ")]
+check("jsevent 3" in L and by and by[0] <= 1024 * 1024 and "Slut" in texts(F),
+      "a script held to the heap's cap (1024 KB: %s bytes), the page goes on" % by)
+L, F, A = run("low")
+check("jsevent 4" in L and "Ursprunglig text" in texts(F) and "Skrivet av skriptet" not in texts(F),
+      "too little memory free for the scripts: the page shown without them, the reason given (no crash)")
+L = open("%s/js-off.txt" % t, encoding="utf-8").read().split("\n")
+check("Utan skript" in texts(L) and "Ursprunglig text" in texts(L) and "Skrivet av skriptet" not in texts(L),
+      "without JavaScript: <noscript> shown, no script ran")
+sys.exit(1 if fails else 0)
+EOP
+[ $? = 0 ] || fail=1
+# the partner's sites and Aminet (section 14): copies fetched now (tools/browser-sites.py: never in the repository),
+# their root-absolute links made relative for file://; no internet: SKIP
+if python3 tools/browser-sites.py fetch "$T/sites" 2>"$T/sites.err"; then
+    python3 tools/browser-sites.py files "$T/sites"
+    F=$T/sites/files
+    site() {   # NAME PAGE [VAR=VALUE...]
+        local n=$1 pg=$2; shift 2
+        env ASAN_OPTIONS=detect_leaks=0 "$@" timeout 300 "$T/browser-host-js" "$PWD/$R" "file://$F/$pg" 800 \
+            > "$T/site-$n.txt" 2> "$T/site-$n.err"
+    }
+    site lg bytebandit.xyz/lastguide/index.html ZJS_CAP=65536 WAIT=8000; check $? "lastguide's copy loaded (React, a 525 KB module)" "$(tail -3 "$T/site-lg.err")"
+    site sal bytebandit.xyz/salary/index.html WAIT=4000; check $? "salary's copy loaded" "$(tail -3 "$T/site-sal.err")"
+    site dp droppoint.se/login.html WAIT=3000; check $? "droppoint.se's login page loaded" "$(tail -3 "$T/site-dp.err")"
+    site am aminet.net/index.html; check $? "Aminet's front page loaded (with JavaScript)" "$(tail -3 "$T/site-am.err")"
+    ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$F/aminet.net/index.html" 800 > "$T/site-am0.txt" 2>"$T/site-am0.err"
+    check $? "Aminet's front page loaded (without JavaScript)" "$(tail -3 "$T/site-am0.err")"
+    python3 - "$T" <<'EOP'
+import re, sys
+t = sys.argv[1]
+fails = 0
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what); fails += 0 if ok else 1
+def lines(n): return open("%s/site-%s.txt" % (t, n), encoding="utf-8", errors="replace").read().split("\n")
+def texts(ls): return [m.group(1) for m in (re.match(r"text -?\d+ -?\d+ \d+ \d+ \w+ '(.*)'$", l) for l in ls) if m]
+L = lines("lg"); tx = texts(L)
+peak = [l for l in L if "runtime gone" in l]
+check("title Lastguide" in L and "Lastguide" in tx and len(tx) >= 3 and "jsevent 0" in L,
+      "lastguide: React drew its first screen %s; %s" % (tx[:4], peak))
+L = lines("sal"); tx = texts(L)
+check("title Salary Tracker Pro" in L and "Login" in tx and "jsevent 0" in L, "salary: its login view, its scripts ran")
+L = lines("dp"); tx = texts(L)
+check("title DropPoint" in L and "Log In" in tx and "Password" in tx and "jsevent 0" in L,
+      "droppoint.se: its login form, its 8 scripts ran")
+for n in ("am", "am0"):
+    L = lines(n); tx = texts(L)
+    ext = [int(l.split()[2]) for l in L if l.startswith("extent ")]
+    check(any(x.startswith("Aminet - ") for x in [l[6:] for l in L if l.startswith("title ")]) and len(tx) > 1000 and ext
+          and ext[0] > 5000, "Aminet's front page: %d texts, %s tall (%s)" % (len(tx), ext[:1], "JavaScript" if n == "am" else "none"))
+sys.exit(1 if fails else 0)
+EOP
+    [ $? = 0 ] || fail=1
+else
+    echo "SKIP the sites' copies (no internet on the PC: $(head -1 "$T/sites.err"))"
 fi
 # zsys.c's iconv against the PC's
 cat > "$T/ic.c" <<'EOC'

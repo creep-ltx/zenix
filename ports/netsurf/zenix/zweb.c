@@ -5,10 +5,16 @@
  * the keys file and the menus, the scheduler NetSurf needs, its window and misc tables, and the program's loop: poll
  * on the display's port, the fetchers' descriptors and the scheduler's next time; the low-memory work after each pass
  * (zmem.c). Bookmarks and history: zstore.c; downloads: zdl.c; logins: zauth.c.
- *   zenith-web [-v] [-K] [URL]
- * -v writes what happens on the error stream ("zenith-web: ..."): the window's places, every page's address, title
- * and end, a fetch that failed, the fonts loaded, the memory the program holds (tools/browser-test.sh reads these).
- * -K prints the built-in keys. */
+ * Built twice (netsurf.mk): zenith-web without JavaScript, and with ZWEB_JS zenith-web-js, the same front end with
+ * Duktape (zjs.c; docs/d82-browser.md section 14). The setting "javascript" (~/.config/zenith-web/settings) makes
+ * zenith-web hand its start to zenith-web-js; each hands its pages to the other on request (Reload with/without
+ * JavaScript): the cookies saved, the windows closed, NetSurf ended, the other program started with the addresses.
+ *   zenith-web [-v] [-K] [-H] [-t N] [-at X Y] [URL...]
+ * -v writes what happens on the error stream ("zenith-web: ..." / "zenith-web-js: ..."): the window's places, every
+ * page's address, title and end, a fetch that failed, the fonts loaded, the memory the program holds, the scripts
+ * stopped (tools/browser-test.sh reads these). -K prints the built-in keys. Several URLs open as tabs, -t N shows
+ * the Nth; -at X Y the window's frame there (the hand-over keeps the window's place); -H: started by the other program
+ * (the setting is not followed). */
 #include <errno.h>
 #include <poll.h>
 #include <stdarg.h>
@@ -17,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/select.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <zenix.h>
@@ -65,11 +72,21 @@
 #include "content/hlcache.h"
 #include "content/llcache.h"
 #include "desktop/browser_history.h"
+#ifdef ZWEB_JS
+#include "desktop/browser_private.h"    /* (a tab's JavaScript heap: bw->jsheap, read only) */
+#endif
 #include "zweb.h"
 #include "zpool.h"
 #include "zslim.h"
 
-#define USAGE "usage: zenith-web [-v] [-K] [URL]\n"
+#ifdef ZWEB_JS
+#define PROG "zenith-web-js"
+#define OTHER "/bin/zenith-web"
+#else
+#define PROG "zenith-web"
+#define OTHER "/bin/zenith-web-js"
+#endif
+#define USAGE "usage: " PROG " [-v] [-K] [-H] [-t N] [-at X Y] [URL...]\n"
 #define RES "/usr/share/zenith-web/"    /* the resources: NetSurf's CSS, about: pages, the messages */
 #define HOME "about:welcome"
 #define TABMAX 16
@@ -77,6 +94,7 @@
 
 int zweb_verbose;
 static bool quitting;
+static unsigned held_kb(void);
 
 void zweb_log(const char *fmt, ...)
 {
@@ -87,7 +105,7 @@ void zweb_log(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
-    dprintf(2, "zenith-web: %s\n", b);
+    dprintf(2, PROG ": %s\n", b);
 }
 
 /* ---- the scheduler (NetSurf's misc.schedule): a list sorted by time ---- */
@@ -155,13 +173,13 @@ struct gui_window {
     int ew, eh;                         /* its extent */
     int pw, ph;                         /* the page's part of the canvas, as NetSurf was last told */
     bool busy;
+    unsigned long t0;                   /* when the page began to load (ms; -v says how long it took) */
     int cx, cy, ch;                     /* NetSurf's caret in the page (ch 0: none) */
     char url[1024];
     char title[200];
     char title_url[1024];               /* the address the title came with (the history takes only a page's own) */
     char site[1024];                    /* the last address that was not one of NetSurf's own pages (about:query/...):
                                          * what Reload loads again when an error page is shown */
-    unsigned long t0;                   /* (-v) when the page shown now began to load */
     char pending[1024];                 /* loaded once the page shown now (about:blank) is done: the low-memory
                                          * Reload, after the old page was let go */
 };
@@ -472,17 +490,19 @@ static int canvas_input(struct zt_w *w, const struct dpyev *e)
 /* ---- keys and menus ---- */
 enum { A_NONE, A_BACK, A_FWD, A_RELOAD, A_STOP, A_HOME, A_ADDRESS, A_NEWTAB, A_CLOSETAB, A_NEXTTAB, A_PREVTAB,
        A_TAB, A_BMADD, A_BOOKMARKS, A_HISTORY, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_PGUP, A_PGDN, A_TOP, A_END,
-       A_DOWNLOADS, A_HELP, A_QUIT, A_N };
+       A_DOWNLOADS, A_HELP, A_QUIT, A_JSRELOAD, A_JSSTOP, A_JSSET, A_N };
 static const char *const actname[A_N] = { "none", "back", "forward", "reload", "stop", "home", "address", "new_tab",
     "close_tab", "next_tab", "prev_tab", "tab", "bookmark", "bookmarks", "history", "up", "down", "left", "right",
-    "page_up", "page_down", "top", "end", "downloads", "help", "quit" };
+    "page_up", "page_down", "top", "end", "downloads", "help", "quit", "javascript_reload", "stop_scripts",
+    "javascript" };
 static const char defkeys[] =
     "# zenith-web's keys (docs/man/zenith-web.txt): KEYS ACTION [N], one a line; ACTION none takes a key away.\n"
     "# In the address field and in a page's text field the typing keys (letters, arrows, Backspace, Return) type.\n"
     "[main]\n<M-Left> back\n<M-Right> forward\n<C-r> reload\n<F5> reload\n<Esc> stop\n<C-l> address\n"
     "<C-t> new_tab\n<C-w> close_tab\n<C-Tab> next_tab\n<S-Tab> prev_tab\n<C-d> bookmark\n<C-b> bookmarks\n"
     "<C-h> history\n<C-j> downloads\n<Up> up\n<Down> down\n<Left> left\n<Right> right\n<S-Up> page_up\n"
-    "<S-Down> page_down\n<Space> page_down\n<C-Up> top\n<C-Down> end\n<F1> help\n<Help> help\n<C-q> quit\n";
+    "<S-Down> page_down\n<Space> page_down\n<C-Up> top\n<C-Down> end\n<F1> help\n<Help> help\n<C-q> quit\n"
+    "<F6> javascript_reload\n<S-F6> javascript\n";
 static struct kbind binds[64];
 static struct keyset K = { actname, A_N, binds, 0, 64, "" };
 
@@ -527,7 +547,174 @@ static void on_low_reload(struct zt_w *w)
     snprintf(G->pending, sizeof G->pending, "%s", G->site);
     load_again("about:blank");
 }
-static void on_stop(struct zt_w *w) { (void)w; if (G) browser_window_stop(G->bw); }
+static void on_stop(struct zt_w *w)
+{
+    (void)w;
+    if (!G) return;
+    browser_window_stop(G->bw);
+#ifdef ZWEB_JS
+    zjs_stop(G->bw->jsheap);            /* (Stop stops the page's scripts too: its timers, its handlers) */
+#endif
+}
+
+/* ---- the settings (~/.config/zenith-web/settings, both programs'; docs/man/zenith-web.txt): javascript yes|no,
+ * script-time SECONDS (1-600), script-memory KB (64-16384) ---- */
+static int js_setting;                  /* javascript yes: zenith-web hands its start to zenith-web-js */
+static unsigned set_time = 10, set_mem = 8192;
+#ifndef ZWEB_JS
+static const unsigned zjs_start_kb_need = 1536;    /* (zjs.c's zjs_start_kb: the memory a page's scripts need) */
+#endif
+
+static void settings_read(void)
+{
+    char path[300], line[120];
+    if (zstore_path("settings", path, sizeof path) < 0)
+        return;
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return;
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *v = strchr(line, ' ');
+        if (line[0] == '#' || !v)
+            continue;
+        *v++ = 0;
+        long n = atol(v);
+        if (!strcmp(line, "javascript")) js_setting = !strcmp(v, "yes");
+        else if (!strcmp(line, "script-time") && n >= 1 && n <= 600) set_time = (unsigned)n;
+        else if (!strcmp(line, "script-memory") && n >= 64 && n <= 16384) set_mem = (unsigned)n;
+    }
+    fclose(f);
+}
+
+static void settings_save(void)
+{
+    char path[300], tmp[310];
+    if (zstore_path("settings", path, sizeof path) < 0)
+        return;
+    snprintf(tmp, sizeof tmp, "%s.new~", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f) {
+        zweb_info(ZTI_ERROR, 0, 0, 0, "The settings could not be saved: %s", strerror(errno));
+        return;
+    }
+    fprintf(f, "# zenith-web's settings (docs/man/zenith-web.txt)\njavascript %s\nscript-time %u\nscript-memory %u\n",
+            js_setting ? "yes" : "no", set_time, set_mem);
+    if (fclose(f) != 0 || rename(tmp, path) != 0) {
+        zweb_info(ZTI_ERROR, 0, 0, 0, "The settings could not be saved: %s", strerror(errno));
+        remove(tmp);
+        return;
+    }
+    zweb_log("settings: javascript %s", js_setting ? "yes" : "no");
+}
+
+/* the hand-over to the other program: asked here, done by main after the loop (the cookies saved, the windows and
+ * NetSurf gone, so the two never hold their memory at once) */
+static int handover;                    /* 1 the tab shown, 2 every tab */
+
+static void menus(void);
+static void ask_handover(int all)
+{
+    if (access(OTHER, X_OK) != 0) {
+        zweb_info(ZTI_WARN, 0, 0, 0, "JavaScript needs the package zenith-web-js (zpkg install zenith-web-js)");
+        return;
+    }
+    if (zdl_running()) {
+        zweb_info(ZTI_WARN, 0, 0, 0, "A download is running: switch when it is done (or stop it)");
+        return;
+    }
+#ifndef ZWEB_JS
+    {   /* the other program, its stack and a page's start must fit in what is free once this one has gone */
+        struct stat st;
+        unsigned need = (stat(OTHER, &st) == 0 ? (unsigned)(st.st_size >> 10) : 2048) + 320 + 1024 + zjs_start_kb_need,
+                 have = zweb_free_kb() + held_kb();
+        if (have < need) {
+            zweb_info(ZTI_WARN, 0, 0, 0, "JavaScript needs about %u KB of memory; %u KB would be free", need, have);
+            return;
+        }
+    }
+#endif
+    handover = all ? 2 : 1;
+    quitting = true;
+}
+
+static void js_set(int on)
+{
+    js_setting = on;
+    settings_save();
+    menus();
+#ifdef ZWEB_JS
+    if (!on) ask_handover(1);
+#else
+    if (on) ask_handover(1);
+#endif
+}
+
+#ifdef ZWEB_JS
+static bool js_bar;                     /* the bar says something about this page's scripts */
+/* asked by zjs.c while a script runs, after its first 2 s (QuickJS's interrupt: every 10,000 bytecodes): the
+ * status line says so and the keys are read; Esc -> 1 (stop it). Other events are dropped (the window is drawn again
+ * after the script: zt_redraw_all) */
+static bool js_dropped;
+int zweb_js_running(unsigned ms)
+{
+    static unsigned long said;
+    unsigned long n = now_ms();
+    if (n - said > 900 || !said) {
+        said = n;
+        char b[80];
+        snprintf(b, sizeof b, "A script has run for %u s: Esc stops it", ms / 1000);
+        if (status) {
+            zt_settext(status, b);
+            zt_draw(status);
+        }
+        dpy_flush();
+    }
+    struct dpyev e;
+    int aside = 0;
+    while (dpy_next(&e, 0) > 0) {
+        if (e.type == EV_KEY && !(e.code & 0x80) && Z && e.win == Z->id && keys_code(&e) == 27)
+            return 1;
+        js_dropped = true;
+        aside++;
+    }
+    if (aside)
+        zweb_log("js: a script has run %u ms: %d events set aside", ms, aside);
+    return 0;
+}
+
+static void js_again(struct zt_w *w)
+{
+    if (w->value == 0) on_reload(0);
+    else ask_handover(0);
+    zt_info(bar, 0, 0, 0, 0, 0);
+}
+
+/* after each pass: a script stopped, or a heap reached its cap (zjs.c) */
+static void js_events(void)
+{
+    if (js_dropped) {
+        js_dropped = false;
+        zweb_status("%s", "");
+        zt_redraw_all();
+    }
+    int e = zjs_event();
+    static const char *const b[] = { "Run them again", "Reload without JavaScript" };
+    if (e == ZJS_TIME)
+        zweb_info(ZTI_WARN, b, 2, js_again, "A script ran over %u s: scripts stopped", set_time);
+    else if (e == ZJS_USER)
+        zweb_info(ZTI_INFO, b, 2, js_again, "This page's scripts were stopped");   /* (short: two buttons beside) */
+    else if (e == ZJS_FULL)
+        zweb_info(ZTI_WARN, b + 1, 1, js_again, "This page needs more memory than JavaScript may hold (%u KB)", set_mem);
+    else if (e == ZJS_MEMORY)
+        zweb_info(ZTI_WARN, b + 1, 1, js_again, "Too little memory for this page's scripts (%u of %u KB free)",
+                  zweb_free_kb(), zjs_start_kb);
+    if (e == ZJS_TIME || e == ZJS_USER)
+        zweb_status("%s", "Scripts stopped");
+    if (e)
+        js_bar = true;
+}
+#endif
 
 static void act(int a, const char *arg)
 {
@@ -565,22 +752,54 @@ static void act(int a, const char *arg)
     case A_END: scroll_to(G->sx, G->eh); break;
     case A_HELP:
         zweb_info(ZTI_INFO, 0, 0, 0, "Ctrl+L address, Ctrl+T new tab, Ctrl+W close, Ctrl+Tab next, Ctrl+D bookmark, "
-                  "Ctrl+B bookmarks, Ctrl+H history, Alt+Left back, Ctrl+Q quit (keys: ~/.config/zenith-web/keys)");
+                  "Ctrl+B bookmarks, Ctrl+H history, Alt+Left back, F6 JavaScript, Ctrl+Q quit (keys: ~/.config/zenith-web/keys)");
         break;
     case A_QUIT: quitting = true; break;
+    case A_JSRELOAD: ask_handover(0); break;
+    case A_JSSET: js_set(!js_setting); break;
+    case A_JSSTOP:
+#ifdef ZWEB_JS
+        if (G) zjs_stop(G->bw->jsheap);
+        zweb_status("%s", "Scripts stopped");
+#else
+        zweb_info(ZTI_INFO, 0, 0, 0, "No scripts run here: JavaScript is off");
+#endif
+        break;
     }
 }
 
 static void menu(struct zt_win *z, int m, int item)
 {
     (void)z;
-    static const unsigned char map[3][8] = {
+    static const unsigned char map[4][8] = {
         { A_NEWTAB, A_CLOSETAB, A_ADDRESS, A_RELOAD, A_STOP, A_DOWNLOADS, A_QUIT },
         { A_BACK, A_FWD, A_HOME, A_HISTORY },
         { A_BMADD, A_BOOKMARKS },
+#ifdef ZWEB_JS
+        { A_JSSTOP, A_JSRELOAD, A_JSSET },
+#else
+        { A_JSRELOAD, A_JSSET },
+#endif
     };
-    if (m >= 0 && m < 3 && item >= 0 && item < 8 && map[m][item])
+    if (m >= 0 && m < 4 && item >= 0 && item < 8 && map[m][item])
         act(map[m][item], 0);
+}
+
+/* the panel's menus; the last one's check mark is the setting (\x02 off, \x03 on: the display server's marks) */
+static void menus(void)
+{
+    char b[400];
+    if (!Z) return;
+    snprintf(b, sizeof b, "Page\tNew tab\tClose tab\tAddress\tReload\tStop\tDownloads\tQuit\n"
+                          "Go\tBack\tForward\tHome\tHistory\n"
+                          "Bookmarks\tAdd this page\tShow bookmarks\n"
+#ifdef ZWEB_JS
+                          "JavaScript\tStop scripts\tReload without JavaScript\t%cAlways use JavaScript\n",
+#else
+                          "JavaScript\tReload with JavaScript\t%cAlways use JavaScript\n",
+#endif
+             js_setting ? MNU_CHECKED : MNU_CHECKIT);
+    zt_menu(Z, b);
 }
 
 /* a key that types: into the address field or a page's text field when one has the keys */
@@ -844,6 +1063,13 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
         g->busy = true;
         low_seen = false;
         g->t0 = now_ms();
+#ifdef ZWEB_JS
+        zjs_page_new(g->bw->jsheap);    /* (a page loads: its scripts run, whatever the last page's did) */
+        if (g == G && js_bar && bar) {  /* (and the last page's word about its scripts goes) */
+            zt_info(bar, 0, 0, 0, 0, 0);
+            js_bar = false;
+        }
+#endif
         if (g == G) buttons();
         break;
     case GW_EVENT_STOP_THROBBER: {
@@ -858,9 +1084,15 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
         sys_meminfo(mi);
         unsigned long ub, un, up;
         zmem_in_use(&ub, &un, &up);
+#ifdef ZWEB_JS
+        zweb_log("done %s: %dx%d, pictures in the server %d KB, fast RAM free %u KB (in use %lu KB in %lu blocks), "
+                 "JavaScript %u KB, %lu ms", g->url, g->ew, g->eh, zplot_upload_bytes() / 1024, mi[1] / 1024, ub >> 10,
+                 un, (unsigned)(zjs_bytes() >> 10), g->t0 ? now_ms() - g->t0 : 0);
+#else
         zweb_log("done %s: %dx%d, pictures in the server %d KB, fast RAM free %u KB (in use %lu KB in %lu blocks), %lu ms",
                  g->url, g->ew, g->eh, zplot_upload_bytes() / 1024, mi[1] / 1024, ub >> 10, un,
                  g->t0 ? now_ms() - g->t0 : 0);
+#endif
         if (zweb_verbose) {
             mem_report("at done");
             zmem_profile();
@@ -981,24 +1213,44 @@ static nserror set_defaults(struct nsoption_s *defaults)
     nsoption_set_int(max_cached_fetch_handles, 2);
     nsoption_set_int(font_size, 105);   /* 10.5 pt: 14 pixels, the theme's text (no new font for body text) */
     nsoption_set_int(font_min_size, 75);
+#ifdef ZWEB_JS
+    nsoption_set_bool(enable_javascript, true);
+#else
     nsoption_set_bool(enable_javascript, false);
+#endif
     nsoption_set_bool(button_2_tab, true);
     nsoption_set_charp(homepage_url, strdup(HOME));
     return NSERROR_OK;
 }
 
-static void mem_report(const char *when)
+unsigned zweb_free_kb(void)
 {
-    if (!zweb_verbose) return;
+    u32 mi[4] = { 0, 0, 0, 0 };
+    sys_meminfo(mi);
+    return (mi[0] + mi[1]) / 1024;
+}
+
+static unsigned held_kb(void)          /* the program's memory as the kernel counts it, KB */
+{
     int me = getpid();
     struct uproc p;
     for (u32 i = 0; i < 64; i++)
-        if (sys_procinfo(i, &p) >= 0 && (int)p.pid == me) {
-            u32 mi[4] = { 0, 0, 0, 0 };
-            sys_meminfo(mi);
-            zweb_log("memory %s: %u KB held, fast RAM free %u KB", when, p.mem / 1024, mi[1] / 1024);
-            return;
-        }
+        if (sys_procinfo(i, &p) >= 0 && (int)p.pid == me)
+            return p.mem / 1024;
+    return 0;
+}
+
+static void mem_report(const char *when)
+{
+    if (!zweb_verbose) return;
+    u32 mi[4] = { 0, 0, 0, 0 };
+    sys_meminfo(mi);
+#ifdef ZWEB_JS
+    zweb_log("memory %s: %u KB held, fast RAM free %u KB, JavaScript %u KB", when, held_kb(), mi[1] / 1024,
+             (unsigned)(zjs_bytes() >> 10));
+#else
+    zweb_log("memory %s: %u KB held, fast RAM free %u KB", when, held_kb(), mi[1] / 1024);
+#endif
 }
 
 /* after each pass: the allocator's reserve was used (zmem.c). NetSurf's caches are emptied here, outside the
@@ -1031,29 +1283,48 @@ static void low_memory(void)
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
-    int i = 1;
+    int i = 1, handed = 0, show = 1, ax = -1, ay = -1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (!strcmp(argv[i], "--")) { i++; break; }
         if (!strcmp(argv[i], "-v")) zweb_verbose = zmem_counting = 1;
         else if (!strcmp(argv[i], "-K")) { (void)!write(1, defkeys, sizeof defkeys - 1); return 0; }
+        else if (!strcmp(argv[i], "-H")) handed = 1;
+        else if (!strcmp(argv[i], "-t") && i + 1 < argc && atoi(argv[i + 1]) >= 1) show = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-at") && i + 2 < argc) { ax = atoi(argv[i + 1]); ay = atoi(argv[i + 2]); i += 2; }
         else zusage(USAGE);
     }
 #ifndef ZWEB_JS
     zslim_install();                    /* (DESIGN D85: pages slimmed while their boxes are built) */
 #endif
-    if (argc - i > 1)
+    if (argc - i > TABMAX)
         zusage(USAGE);
     const char *start = i < argc ? argv[i] : 0;
+    int first = i;
+
+    settings_read();
+#ifndef ZWEB_JS
+    if (js_setting && !handed && access(OTHER, X_OK) == 0) {   /* the setting: zenith-web-js starts instead */
+        argv[0] = (char *)OTHER;
+        int pid = sys_spawn(OTHER, argv, 0);
+        if (pid >= 0)
+            return 0;
+        dprintf(2, PROG ": " OTHER ": %s\n", strerror(-pid));
+    }
+#else
+    (void)handed;                       /* (zenith-web-js follows no setting at the start) */
+    zjs_cap = (size_t)set_mem << 10;
+    zjs_limit = set_time * 1000u;
+#endif
 
     zmem_reserve();
     if (zweb_verbose)
         zweb_stack_paint();
-    if (zt_open("zenith-web") < 0) {
-        dprintf(2, "zenith-web: %s\n", zwhy("no desktop"));
+    if (zt_open(PROG) < 0) {
+        dprintf(2, PROG ": %s\n", zwhy("no desktop"));
         return 1;
     }
     if (!zt_rgb) {
-        dprintf(2, "zenith-web: the page needs Zenith's display server (a graphics card's deep screen)\n");
+        dprintf(2, PROG ": the page needs Zenith's display server (a graphics card's deep screen)\n");
         zt_end();
         return 1;
     }
@@ -1065,7 +1336,7 @@ int main(int argc, char **argv)
         .layout = zweb_layout, .download = zweb_download,
     };
     if (netsurf_register(&t) != NSERROR_OK || nsoption_init(set_defaults, &nsoptions, &nsoptions_default) != NSERROR_OK) {
-        dprintf(2, "zenith-web: NetSurf could not start\n");
+        dprintf(2, PROG ": NetSurf could not start\n");
         return 1;
     }
     messages_add_from_file(RES "Messages");
@@ -1088,7 +1359,7 @@ int main(int argc, char **argv)
     }
     bitmap_fmt_t fmt = { .layout = BITMAP_LAYOUT_A8R8G8B8, .pma = true };
     if (netsurf_init(NULL) != NSERROR_OK) {
-        dprintf(2, "zenith-web: NetSurf could not start: %s\n", zwhy("no memory"));
+        dprintf(2, PROG ": NetSurf could not start: %s\n", zwhy("no memory"));
         return 1;
     }
     bitmap_set_format(&fmt);
@@ -1105,6 +1376,10 @@ int main(int argc, char **argv)
     b_stop = zt_add(tb, zt_button("Stop", on_stop));
     field = zt_add(tb, zt_field(urlbuf, sizeof urlbuf, on_field));
     field->flags |= ZWF_GROW;
+#ifdef ZWEB_JS
+    struct zt_w *jsl = zt_add(tb, zt_label("JavaScript"));     /* (which of the two programs this is) */
+    jsl->flags |= ZWF_DIM | ZWF_SMALL;
+#endif
     tabbar = zt_add(box, zt_canvas(zt_px(40), zt_th.control, tb_paint, tb_input));
     tabbar->flags = ZWF_FILL | ZWF_HIDE;   /* (one row: a canvas grows by default, this one must not) */
     bar = zt_add(box, zt_infobar());
@@ -1114,16 +1389,14 @@ int main(int argc, char **argv)
     canvas->flags |= ZWF_GROW | ZWF_FILL;  /* (the page gives room to the tab bar and the bars when they show) */
     status = zt_add(box, zt_label(statusbuf));
     status->flags |= ZWF_DIM | ZWF_SMALL | ZWF_FILL;       /* (as wide as the window: a shorter text clears a longer one) */
-    Z = zt_window("Zenith Web", box, zt_px(168), zt_px(124));     /* (672 x 496 at 1x: an 800 x 600 screen) */
+    Z = zt_window_at("Zenith Web", box, ax, ay, zt_px(168), zt_px(124));   /* (672 x 496 at 1x: an 800 x 600 screen) */
     if (!Z) {
-        dprintf(2, "zenith-web: %s\n", zwhy("no window"));
+        dprintf(2, PROG ": %s\n", zwhy("no window"));
         return 1;
     }
     Z->close = on_close;
     Z->menu = menu;
-    zt_menu(Z, "Page\tNew tab\tClose tab\tAddress\tReload\tStop\tDownloads\tQuit\n"
-               "Go\tBack\tForward\tHome\tHistory\n"
-               "Bookmarks\tAdd this page\tShow bookmarks\n");
+    menus();
     zt_event_hook = hook;
     zt_step(0);
     zweb_log("window %dx%d: back %d %d, address %d %d %dx%d, page %d %d %dx%d", Z->w, Z->h, b_back->x + b_back->w / 2,
@@ -1144,10 +1417,14 @@ int main(int argc, char **argv)
     if (nsurl_create(start ? start : HOME, &u) != NSERROR_OK && nsurl_create(HOME, &u) != NSERROR_OK)
         return 1;
     if (browser_window_create(BW_CREATE_HISTORY | BW_CREATE_FOREGROUND, u, NULL, NULL, &bw) != NSERROR_OK) {
-        dprintf(2, "zenith-web: no browser window\n");
+        dprintf(2, PROG ": no browser window\n");
         return 1;
     }
     nsurl_unref(u);
+    for (int j = first + 1; j < argc; j++)  /* (the other program's tabs) */
+        go(argv[j], true);
+    if (show > 1)
+        tab_select(show - 1);
     zt_enable(b_back, 0);
     zt_enable(b_fwd, 0);
     focus(canvas);
@@ -1176,6 +1453,9 @@ int main(int argc, char **argv)
             complete_look();
         }
         low_memory();
+#ifdef ZWEB_JS
+        js_events();
+#endif
         if (G && canvas && (G->pw != page_w() || G->ph != canvas->h)) {    /* the window's new size */
             for (int j = 0; j < nt; j++) {
                 T[j]->pw = page_w();
@@ -1185,6 +1465,37 @@ int main(int argc, char **argv)
         }
     }
     mem_report("at the end");
+    /* a hand-over: the addresses kept (the tab shown, or every tab and which one is shown) before the windows go */
+    char **av = 0;
+    if (handover) {
+        int n = handover == 2 ? nt : 1, k = 0;
+        av = calloc((size_t)n + 9, sizeof *av);
+        char *t = av ? malloc(4 + 24) : 0;
+        if (av && t) {
+            struct dpyinfo in;
+            memset(&in, 0, sizeof in);
+            in.size = sizeof in;
+            av[k++] = (char *)OTHER;
+            if (zweb_verbose) av[k++] = (char *)"-v";
+            av[k++] = (char *)"-H";
+            if (dpy_info(Z->id, &in) == 0) {    /* (the other's window where this one is) */
+                snprintf(t + 4, 12, "%d", in.x);
+                snprintf(t + 16, 12, "%d", in.y);
+                av[k++] = (char *)"-at";
+                av[k++] = t + 4;
+                av[k++] = t + 16;
+            }
+            if (handover == 2 && cur > 0) {
+                snprintf(t, 4, "%d", cur + 1);
+                av[k++] = (char *)"-t";
+                av[k++] = t;
+            }
+            for (int j = 0; j < nt && k < n + 8; j++)
+                if ((handover == 2 || j == cur) && T[j]->url[0])
+                    av[k++] = strdup(T[j]->url);
+            zweb_log("handing %d pages to %s", handover == 2 ? nt : 1, OTHER);
+        }
+    }
     zdl_abort_all();
     zstore_save_cookies();
     while (nt)
@@ -1193,5 +1504,15 @@ int main(int argc, char **argv)
     zplot_free_fonts();
     zt_end();
     zweb_stack_report();
+    if (av) {
+        int pid = sys_spawn(OTHER, av, 0);
+        if (pid < 0) {                  /* the other could not start: this one again, so the pages stay open */
+            dprintf(2, PROG ": " OTHER ": %s\n", strerror(-pid));
+            char self[] = "/bin/" PROG;
+            av[0] = self;
+            pid = sys_spawn(self, av, 0);
+            return pid < 0 ? 1 : 0;
+        }
+    }
     return 0;
 }

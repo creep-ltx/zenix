@@ -271,9 +271,19 @@ static void bar_draw(struct zt_w *w, unsigned bg)
     if (w->nlab)
         bar_btn(w, 0, &bx);
     if (w->text) {
-        int n = (int)strlen(w->text);
-        dpy_clip(id, x + 3 * T.unit, y, bx - x - 4 * T.unit, H);
-        zt_text(id, ZF_UI, x + 3 * T.unit, zt__text_y(ZF_UI, y, H), T.col[ZC_TEXT], -1, w->text, n);
+        int n = (int)strlen(w->text), room = bx - x - 4 * T.unit, ty = zt__text_y(ZF_UI, y, H);
+        dpy_clip(id, x + 3 * T.unit, y, room, H);
+        if (zt_textw(ZF_UI, w->text, n) > room) {  /* too long for the bar: what fits, then "..." */
+            int ew = zt_textw(ZF_UI, "\xE2\x80\xA6", 3);
+            while (n > 0 && zt_textw(ZF_UI, w->text, n) > room - ew) {
+                n--;
+                while (n > 0 && ((unsigned char)w->text[n] & 0xC0) == 0x80)
+                    n--;
+            }
+            zt_text(id, ZF_UI, x + 3 * T.unit, ty, T.col[ZC_TEXT], -1, w->text, n);
+            zt_text(id, ZF_UI, x + 3 * T.unit + zt_textw(ZF_UI, w->text, n), ty, T.col[ZC_TEXT], -1, "\xE2\x80\xA6", 3);
+        } else
+            zt_text(id, ZF_UI, x + 3 * T.unit, ty, T.col[ZC_TEXT], -1, w->text, n);
         dpy_clip(id, 0, 0, 0, 0);
     }
     for (int i = 0; i < w->nlab; i++) {

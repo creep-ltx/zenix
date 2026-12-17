@@ -4,7 +4,9 @@
 # in ports/netsurf/gen, and Zenix's front end in ports/netsurf/zenix (GPL-2.0-only). A program bound to the kit's
 # shared library (ZEXL, as zenith-lua): every object compiled with -ffixed-a5, linked with the C library's -ffixed-a5
 # build (libc-zl.a). Cold code: -Os everywhere (layout and the plotters are measured before any part goes -O2).
-# Included by the Makefile; the package zenith-web (tools/mkzup.py). ----
+# Included by the Makefile; the package zenith-web (tools/mkzup.py). Built twice: zenith-web without JavaScript and
+# zenith-web-js with QuickJS-ng and netsurf-switch's back end (docs/d82-browser.md section 14; the package zenith-web-js): the
+# same core and libraries, the same front end but zweb.c (compiled again with ZWEB_JS) and zjs.c. ----
 NS := ports/netsurf
 NSU := $(NS)/upstream
 NSG := $(NS)/gen
@@ -57,10 +59,10 @@ NS_CORE_SRCS := $(addprefix content/,content.c content_factory.c fetch.c hlcache
                 $(addprefix content/fetchers/file/,dirlist.c file.c) \
                 $(addprefix content/handlers/image/,image.c image_cache.c bmp.c gif.c ico.c) \
                 $(addprefix content/handlers/css/,css.c dump.c internal.c hints.c select.c) \
-                content/handlers/javascript/fetcher.c content/handlers/javascript/none/none.c \
+                content/handlers/javascript/fetcher.c \
                 $(addprefix content/handlers/html/,box_construct.c box_inspect.c box_manipulate.c box_normalise.c \
                   box_special.c box_textarea.c css.c css_fetcher.c dom_event.c font.c form.c forms.c html.c imagemap.c \
-                  interaction.c layout.c layout_flex.c object.c redraw.c redraw_border.c script.c table.c \
+                  interaction.c layout.c layout_flex.c object.c rebuild.c redraw.c redraw_border.c script.c table.c \
                   textselection.c) \
                 content/handlers/text/textplain.c \
                 $(addprefix utils/,bloom.c corestrings.c file.c filename.c filepath.c hashmap.c hashtable.c idna.c \
@@ -87,19 +89,46 @@ $(NSB)/core/content/fetch.o: NS_CORE_FLAGS += -DWITH_CURL
 $(NSB)/libnscore.a: $(NS_CORE_OBJS)
 	rm -f $@
 	$(TOOLPREFIX)ar rcs $@ $^
+# no JavaScript (zenith-web): upstream's stand-in, which also turns the option off
+$(NSB)/core/content/handlers/javascript/none/none.o: $(NSC)/content/handlers/javascript/none/none.c $(LIBC_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_CORE_FLAGS) -c $< -o $@
+
+# JavaScript (zenith-web-js; docs/d82-browser.md section 14): QuickJS-ng (upstream/quickjs, MIT; no threads: the
+# release's own no-thread platform switch, __DJGPP, keeps out pthreads and C11 atomics), netsurf-switch's QuickJS back
+# end for NetSurf's js.h (content/handlers/javascript/quickjs, GPL-2.0, adapted to 3.11 by Zenix patch 0004; its
+# runtime.js as gen/quickjs/runtime.js.inc) and NetSurf's script content handler (content.c)
+NSJ := $(NSC)/content/handlers/javascript
+NSQ := $(NSU)/quickjs
+NS_JS_FLAGS := $(NS_CORE_FLAGS) -I$(NSG) -I$(NSU)
+NS_QJS_FLAGS := $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -std=gnu11 -w -D_GNU_SOURCE -DNDEBUG -D__DJGPP=1 -I$(NSQ)
+NS_JS_SRCS := $(NSJ)/content.c $(addprefix $(NSJ)/quickjs/,quickjs.c qjs_dom.c qjs_native.c qjs_module.c)
+NS_QJS_SRCS := $(addprefix $(NSQ)/,quickjs.c libregexp.c libunicode.c dtoa.c)
+NS_JS_OBJS := $(patsubst $(NS)/%.c,$(NSB)/js/%.o,$(NS_JS_SRCS) $(NS_QJS_SRCS))
+$(patsubst $(NS)/%.c,$(NSB)/js/%.o,$(NS_JS_SRCS)): $(NSB)/js/%.o: $(NS)/%.c $(LIBC_HDRS) $(NSG)/quickjs/runtime.js.inc $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_JS_FLAGS) -c $< -o $@
+$(patsubst $(NS)/%.c,$(NSB)/js/%.o,$(NS_QJS_SRCS)): $(NSB)/js/%.o: $(NS)/%.c $(LIBC_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_QJS_FLAGS) -c $< -o $@
+$(NSB)/libnsjs.a: $(NS_JS_OBJS)
+	rm -f $@
+	$(TOOLPREFIX)ar rcs $@ $^
 
 # Zenix's front end (ports/netsurf/zenix, GPL-2.0-only): the window, drawing, the HTTP fetcher, PNG/JPEG through the
 # decoder programs, what the C library lacks; compiled against the kit (display/zt), libdisplay's headers and the
 # system calls (user/usys.h through Lua's libz shim, ports/lua/zenix/shim: the same stand-in for libz.h), with the HTTP
 # core (net/http/http.c) and the picture loader (display/lib/imgload.c) built again for the C library
-NS_FE := zweb zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool zslim
+# (zweb.c is built twice, zweb.o and zweb-js.o below; zslim.c, D85's page slimming, is zenith-web's only: zenith-web-js
+# keeps the whole DOM, its scripts read it)
+NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
                -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
 NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
               user/zkr.h user/krproto.h display/keys.h \
               net/http/http.h display/imgload.h $(LIBC_HDRS)
 NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o $(NSB)/fe/zkr.o
-$(NS_FE:%=$(NSB)/fe/%.o): $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+$(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) $(if $(and $(ZWEB_MEMPROF),$(filter zmem,$*)),-DZWEB_MEMPROF) -c $< -o $@
 $(NSB)/fe/http.o: net/http/http.c net/http/http.h $(LIBC_HDRS)
@@ -118,6 +147,15 @@ $(NSB)/fe/imgkind.o: display/img/imgkind.c display/img/img.h $(LIBC_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -c $< -o $@
 
+# zenith-web-js's own: zweb.c again with ZWEB_JS (the JavaScript menu, Esc in a running script, the bar after a stop),
+# and zjs.c (QuickJS's runtimes counted and capped, the time limit, the memory a page needs to start)
+$(NSB)/fe/zweb-js.o: $(NS)/zenix/zweb.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -DZWEB_JS -c $< -o $@
+$(NSB)/fe/zjs.o: $(NS)/zenix/zjs.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -I$(NSU) -c $< -o $@
+
 # the program: a ZEXL bound to /lib/libzt.1 (zenith-lua's way: crt0-zl.o, the kit's imports without the C library's
 # names, libc-zl.a; NetSurf's constructors: mkzexe --ctors). Its stack: STACK_zenith-web (the layout recurses once
 # per nested box: an ordinary page takes 7-17 KB, the test's deep page (100 nested blocks, 20 tables, 30 lists) 59 KB,
@@ -126,14 +164,28 @@ STACK_zenith-web := 131072
 # the low-memory path (zenix/zmem.c, docs/d82-browser.md section 12): every call of the allocator's three entries
 # goes through the front end's wrappers, NetSurf's sources unchanged
 NS_WRAP := -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=malloc_usable_size
-$(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/libnscore.a $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o \
-                          $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a link/user.ld
-	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NS_FE_OBJS) \
-	    -Wl,--start-group $(NSB)/libnscore.a $(NSB)/libnslibs.a -Wl,--end-group \
+NS_NOJS := $(NSB)/core/content/handlers/javascript/none/none.o
+$(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o $(NS_NOJS) $(NSB)/libnscore.a \
+                          $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a link/user.ld
+	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NSB)/fe/zweb.o \
+	    $(NSB)/fe/zslim.o $(NS_FE_OBJS) $(NS_NOJS) -Wl,--start-group $(NSB)/libnscore.a $(NSB)/libnslibs.a -Wl,--end-group \
 	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --ctors $< $@ $(STACK_zenith-web)
+# zenith-web-js: the same with QuickJS (the package zenith-web-js). Its stack: QuickJS may use 160 KB below where a
+# runtime is made (zjs.c ZJS_STACK; deeper scripts end in its "stack overflow"), and a script may ask for a layout
+# (the page's 60 KB on the deep test page) on top of that: 320 KB
+STACK_zenith-web-js := 327680
+$(BUILD)/zenith-web-js.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb-js.o $(NSB)/fe/zjs.o $(NSB)/libnsjs.a $(NSB)/libnscore.a \
+                             $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld \
+                             $(BUILD)/libc-zl.a link/user.ld
+	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NSB)/fe/zweb-js.o \
+	    $(NSB)/fe/zjs.o $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnsjs.a $(NSB)/libnscore.a $(NSB)/libnslibs.a \
+	    -Wl,--end-group $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
+$(BUILD)/zenith-web-js.zx: $(BUILD)/zenith-web-js.uelf tools/mkzexe.py tools/check-68020-60.sh
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
+	tools/mkzexe.py --ctors $< $@ $(STACK_zenith-web-js)
 
 # the source lists and each library's own flags, for the PC's build of the same files (tools/browser-host-test.sh)
 .PHONY: ns-sources
@@ -141,3 +193,6 @@ ns-sources:
 	@$(foreach l,$(NS_LIBS),echo "def $(l) $(NS_DEF_$(l))";)
 	@$(foreach l,$(NS_LIBS),$(foreach f,$(NS_SRC_$(l)),echo "src $(l) $(f)";))
 	@$(foreach f,$(NS_CORE_SRCS),echo "src core $(NSC)/$(f)";)
+	@echo "src nojs $(NSC)/content/handlers/javascript/none/none.c"
+	@$(foreach f,$(NS_JS_SRCS),echo "src js $(f)";)
+	@$(foreach f,$(NS_QJS_SRCS),echo "src qjs $(f)";)

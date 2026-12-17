@@ -1,0 +1,473 @@
+Zenix patch 0001: live re-layout after scripts change a page (docs/d82-browser.md section 14; decisions 2026-12-17
+"NetSurf core patched for live re-layout")
+
+What: NetSurf 3.11 builds a page's box tree once; a script's change after the first layout was drawn only for the
+title, form fields and <style> elements. With this patch a change to the rendered part of the document schedules a
+rebuild (html/rebuild.c): the box tree is built again from the DOM at once (box_construct.c: dom_to_box_sync), styles
+are selected afresh (css/select.c: nscss_invalidate_node_data), fetched pictures are handed to the new boxes
+(object.c), form text widgets kept (box_textarea.c, in patch 0003's file), and the page is laid out and drawn
+again; rebuilds come at most every 40 ms and never closer than twice the last one's time. A style sheet that changes
+after the layout restyles the page instead of being ignored (html.c). html.c also fires DOMContentLoaded before the
+boxes are made and load once the page is done (as browsers do), and holds html_fire_change (patch 0003's helper).
+A page with iframes keeps its first layout (3.11's iframe windows belong to their boxes; not handed over here).
+Why: the partner's sites (bytebandit.xyz/salary/, bytebandit.xyz/lastguide/, droppoint.se) build their pages in
+script after the load; unpatched, they stay blank or stale.
+From: netsurf-switch (github.com/etonedemid/netsurf-switch, GPL-2.0, commit 93d00ff098eba19c9a655da9a8ceeda3c9a1eae5):
+its html/rebuild.c (copied by tools/netsurf-vendor.sh, adapted below: no display:contents boxes, media, iframe
+rebinding) and the matching parts of its html.c, dom_event.c, private.h, box_construct.c, object.c and css/select.c,
+fitted to NetSurf 3.11 by Zenix.
+
+--- a/netsurf/content/handlers/html/rebuild.c
++++ b/netsurf/content/handlers/html/rebuild.c
+@@ -204,8 +204,6 @@
+ 	html_content *c = p;
+ 	int *old_bctx;
+ 	struct box *old_layout;
+-	struct content_html_iframe *old_iframes;
+-	struct box *old_contents;
+ 	dom_node *html = NULL;
+ 	dom_node *focus_node = NULL;
+ 	nserror err;
+@@ -217,6 +215,14 @@
+ 	if (c->aborted || c->layout == NULL || c->document == NULL)
+ 		return;
+ 
++	if (c->iframe != NULL) {
++		/* (Zenix, NetSurf 3.11: an iframe's browser window belongs to
++		 * its box; this port does not hand them over to a new tree,
++		 * so a page with iframes keeps its first layout) */
++		NSLOG(netsurf, INFO, "no rebuild: the page has iframes");
++		return;
++	}
++
+ 	status = content__get_status(&c->base);
+ 	if ((status != CONTENT_STATUS_READY && status != CONTENT_STATUS_DONE) ||
+ 	    c->base.locked || c->box_conversion_context != NULL ||
+@@ -262,11 +268,7 @@
+ 	/* detach the old tree */
+ 	old_bctx = c->bctx;
+ 	old_layout = c->layout;
+-	old_iframes = c->iframe;
+-	old_contents = c->contents_boxes;
+-	c->contents_boxes = NULL;
+ 	c->bctx = NULL;
+-	c->iframe = NULL;
+ 	c->rebuild_old_objects = c->object_list;
+ 	c->object_list = NULL;
+ 	c->num_objects = 0;
+@@ -282,8 +284,6 @@
+ 		html_object_free_objects(c);
+ 		c->bctx = old_bctx;
+ 		c->layout = old_layout;
+-		c->iframe = old_iframes;
+-		c->contents_boxes = old_contents;
+ 		c->object_list = c->rebuild_old_objects;
+ 		c->rebuild_old_objects = NULL;
+ 		imagemap_extract(c);
+@@ -293,12 +293,7 @@
+ 		return;
+ 	}
+ 
+-	/* hand iframe browser windows over to the new boxes */
+-	if (c->bw != NULL && old_iframes != NULL)
+-		browser_window_rebind_iframes(c->bw);
+-
+ 	html_rebuild_forget_boxes(old_layout);
+-	html_rebuild_forget_boxes(old_contents);
+ 	html_rebuild_free_old_objects(c);
+ 	if (old_bctx != NULL)
+ 		talloc_free(old_bctx);
+--- a/netsurf/content/handlers/html/private.h
++++ b/netsurf/content/handlers/html/private.h
+@@ -210,6 +210,18 @@
+ 	 */
+ 	struct form_control *visible_select_menu;
+ 
++	/* Zenix patch 0001 (from netsurf-switch): live re-layout */
++	/** The window load event has been dispatched */
++	bool load_fired;
++	/** A box tree rebuild is scheduled */
++	bool rebuild_pending;
++	/** Stylesheets changed since the selection context was made */
++	bool rebuild_styles_changed;
++	/** Earliest time for the next rebuild (rate limiting) */
++	uint64_t rebuild_next_ms;
++	/** Objects of the tree being replaced, for reuse by the new one */
++	struct content_html_object *rebuild_old_objects;
++
+ } html_content;
+ 
+ /**
+@@ -236,6 +248,12 @@
+  */
+ void html_finish_conversion(html_content *htmlc);
+ 
++/**
++ * Dispatch the window load event (once) after the page is done
++ * (Zenix patch 0001).
++ */
++void html_fire_load_event(html_content *htmlc);
++
+ 
+ /**
+  * Test if an HTML content conversion can begin
+@@ -336,6 +354,14 @@
+  * Construct an event and fire it at the DOM
+  *
+  */
++struct form_control;
++
++/**
++ * Fire input and change events at a form control after a user change
++ * (Zenix patch 0003).
++ */
++void html_fire_change(struct form_control *control);
++
+ bool fire_generic_dom_event(dom_string *type, dom_node *target,
+ 		    bool bubbles, bool cancelable);
+ 
+--- a/netsurf/content/handlers/html/dom_event.c
++++ b/netsurf/content/handlers/html/dom_event.c
+@@ -37,6 +37,7 @@
+ #include "netsurf/bitmap.h"
+ 
+ #include "html/private.h"
++#include "html/rebuild.h"
+ #include "html/object.h"
+ #include "html/css.h"
+ #include "html/box.h"
+@@ -713,6 +714,19 @@
+ 
+ 	exc = dom_event_get_target(evt, &node);
+ 	if ((exc == DOM_NO_ERR) && (node != NULL)) {
++		/* the rendered document changed after layout (Zenix patch
++		 * 0001, from netsurf-switch) */
++		if (htmlc->had_initial_layout &&
++		    html_rebuild_node_matters((dom_node *)node)) {
++			struct box *nb = box_for_node((dom_node *)node);
++			/* form value synchronisation redraws the control
++			 * itself and must not rebuild the page */
++			if (nb == NULL || nb->gadget == NULL ||
++			    !nb->gadget->syncing) {
++				html_rebuild_schedule(htmlc);
++			}
++		}
++
+ 		if (htmlc->title == (dom_node *)node) {
+ 			/* Node is our title node */
+ 			html_process_title(htmlc, (dom_node *)node);
+--- a/netsurf/content/handlers/html/html.c
++++ b/netsurf/content/handlers/html/html.c
+@@ -59,6 +59,7 @@
+ 
+ #include "html/html.h"
+ #include "html/private.h"
++#include "html/rebuild.h"
+ #include "html/dom_event.h"
+ #include "html/css.h"
+ #include "html/object.h"
+@@ -280,6 +281,36 @@
+ 	dom_node_unref(html);
+ }
+ 
++static void html_fire_load_cb(void *p)
++{
++	html_content *htmlc = p;
++
++	if (htmlc->jsthread != NULL && !htmlc->aborted) {
++		/* the page is laid out and its objects have arrived */
++		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
++	}
++}
++
++/* exported interface documented in html/private.h (Zenix patch 0001, from netsurf-switch) */
++void html_fire_load_event(html_content *htmlc)
++{
++	if (htmlc->load_fired)
++		return;
++	htmlc->load_fired = true;
++	guit->misc->schedule(0, html_fire_load_cb, htmlc);
++}
++
++/* exported interface documented in html/private.h (Zenix patch 0003, from netsurf-switch) */
++void html_fire_change(struct form_control *control)
++{
++	if (control == NULL || control->node == NULL)
++		return;
++	fire_generic_dom_event(corestring_dom_input, control->node,
++			true, false);
++	fire_generic_dom_event(corestring_dom_change, control->node,
++			true, false);
++}
++
+ /* Documented in html_internal.h */
+ nserror
+ html_proceed_to_done(html_content *html)
+@@ -288,6 +319,7 @@
+ 	case CONTENT_STATUS_READY:
+ 		if (html->base.active == 0) {
+ 			content_set_done(&html->base);
++			html_fire_load_event(html);
+ 			return NSERROR_OK;
+ 		}
+ 		break;
+@@ -363,8 +395,11 @@
+ 	 * would break badly.
+ 	 */
+ 	if (htmlc->select_ctx != NULL) {
+-		NSLOG(netsurf, INFO,
+-				"Ignoring style change: NS layout is static.");
++		/* a stylesheet arrived or changed after the document was
++		 * laid out: restyle and rebuild (Zenix patch 0001, from
++		 * netsurf-switch) */
++		htmlc->rebuild_styles_changed = true;
++		html_rebuild_schedule(htmlc);
+ 		return;
+ 	}
+ 
+@@ -382,7 +417,10 @@
+ 	 * the currentTarget set to the Window object)
+ 	 */
+ 	if (htmlc->jsthread != NULL) {
+-		js_fire_event(htmlc->jsthread, "load", htmlc->document, NULL);
++		/* DOMContentLoaded here, load when the page is done
++		 * (Zenix patch 0001, from netsurf-switch) */
++		js_fire_event(htmlc->jsthread, "DOMContentLoaded",
++				htmlc->document, NULL);
+ 	}
+ 
+ 	/* convert dom tree to box tree */
+@@ -1030,6 +1068,7 @@
+ 		 * in the READY state, transition to the DONE state. */
+ 		if (c->status == CONTENT_STATUS_READY && c->active == 0) {
+ 			content_set_done(c);
++			html_fire_load_event(htmlc);
+ 		}
+ 
+ 		break;
+@@ -1233,6 +1272,9 @@
+ 	/* At this point we can be moderately confident the JS is offline
+ 	 * so we destroy the JS thread.
+ 	 */
++	html_rebuild_cancel(html);
++	guit->misc->schedule(-1, html_fire_load_cb, html);
++
+ 	if (html->jsthread != NULL) {
+ 		js_destroythread(html->jsthread);
+ 		html->jsthread = NULL;
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -61,6 +61,8 @@
+ 	box_construct_complete_cb cb;	/**< Callback to invoke on completion */
+ 
+ 	int *bctx;			/**< talloc context */
++
++	bool synchronous;		/**< Convert without yielding (Zenix patch 0001) */
+ };
+ 
+ /**
+@@ -1235,6 +1237,7 @@
+ 	uint32_t num_processed = 0;
+ 	const uint32_t max_processed_before_yield = 10;
+ 
++again:
+ 	do {
+ 		convert_children = true;
+ 
+@@ -1307,6 +1310,12 @@
+ 		}
+ 	} while (++num_processed < max_processed_before_yield);
+ 
++	if (ctx->synchronous) {
++		/* a rebuild after a script's change: no yielding */
++		num_processed = 0;
++		goto again;
++	}
++
+ 	/* More work to do: schedule a continuation */
+ 	guit->misc->schedule(0, (void *)convert_xml_to_box, ctx);
+ }
+@@ -1341,6 +1350,7 @@
+ 	ctx->root_box = NULL;
+ 	ctx->cb = cb;
+ 	ctx->bctx = c->bctx;
++	ctx->synchronous = false;
+ 
+ 	*box_conversion_context = ctx;
+ 
+@@ -1348,6 +1358,45 @@
+ }
+ 
+ 
++static void dom_to_box_sync_done(html_content *c, bool success)
++{
++	c->box_conversion_context = success ? NULL : (void *)c;
++}
++
++/* exported function documented in html/box_construct.h (Zenix patch 0001, from netsurf-switch) */
++nserror dom_to_box_sync(dom_node *n, html_content *c)
++{
++	struct box_construct_ctx *ctx;
++
++	if (c->bctx == NULL) {
++		c->bctx = talloc_zero(0, int);
++		if (c->bctx == NULL) {
++			return NSERROR_NOMEM;
++		}
++	}
++
++	ctx = malloc(sizeof(*ctx));
++	if (ctx == NULL) {
++		return NSERROR_NOMEM;
++	}
++
++	ctx->content = c;
++	ctx->n = dom_node_ref(n);
++	ctx->root_box = NULL;
++	ctx->cb = dom_to_box_sync_done;
++	ctx->bctx = c->bctx;
++	ctx->synchronous = true;
++
++	c->box_conversion_context = NULL;
++	convert_xml_to_box(ctx);
++	if (c->box_conversion_context != NULL) {
++		/* failure was reported */
++		c->box_conversion_context = NULL;
++		return NSERROR_BOX_CONVERT;
++	}
++	return NSERROR_OK;
++}
++
+ /* exported function documented in html/box_construct.h */
+ nserror cancel_dom_to_box(void *box_conversion_context)
+ {
+--- a/netsurf/content/handlers/html/box_construct.h
++++ b/netsurf/content/handlers/html/box_construct.h
+@@ -85,6 +85,12 @@
+ 
+ 
+ /**
++ * Construct a box tree from a DOM tree at once, without yielding (a rebuild
++ * after a script changed the document: Zenix patch 0001, from netsurf-switch)
++ */
++nserror dom_to_box_sync(struct dom_node *n, struct html_content *c);
++
++/**
+  * aborts any ongoing box construction
+  */
+ nserror cancel_dom_to_box(void *box_conversion_context);
+--- a/netsurf/content/handlers/html/object.c
++++ b/netsurf/content/handlers/html/object.c
+@@ -722,6 +722,36 @@
+ 	if (c->aborted)
+ 		return true;
+ 
++	/* During a box tree rebuild, reuse the object the old tree had for
++	 * this node, so images need not be fetched and converted again
++	 * (Zenix patch 0001, from netsurf-switch). */
++	if (box != NULL && box->node != NULL) {
++		struct content_html_object **prev = &c->rebuild_old_objects;
++		for (object = c->rebuild_old_objects; object != NULL;
++				prev = &object->next, object = object->next) {
++			if (object->box == NULL || object->content == NULL ||
++			    object->box->node != box->node ||
++			    object->background != background)
++				continue;
++			if (content_get_type(object->content) == CONTENT_HTML)
++				continue;
++			if (!nsurl_compare(hlcache_handle_get_url(
++					object->content), url, NSURL_COMPLETE))
++				continue;
++			*prev = object->next;
++			object->box = box;
++			object->next = c->object_list;
++			c->object_list = object;
++			c->num_objects++;
++			if (content_get_status(object->content) ==
++					CONTENT_STATUS_DONE) {
++				html_object_done(box, object->content,
++						background);
++			}
++			return true;
++		}
++	}
++
+ 	child.charset = c->encoding;
+ 	child.quirks = c->base.quirks;
+ 
+--- a/netsurf/content/handlers/css/select.c
++++ b/netsurf/content/handlers/css/select.c
+@@ -1690,6 +1690,56 @@
+  * \return CSS_OK       on success,
+  *         CSS_INVALID  if the property should not have a user-agent default.
+  */
++/* exported interface documented in css/select.h (Zenix patch 0001, from netsurf-switch) */
++void nscss_invalidate_node_data(dom_node *root)
++{
++	dom_node *n = dom_node_ref(root);
++
++	/* iterative pre-order walk over the subtree */
++	while (n != NULL) {
++		dom_node *next = NULL;
++		dom_node_type type;
++		void *data = NULL;
++
++		if (dom_node_get_node_type(n, &type) == DOM_NO_ERR &&
++				type == DOM_ELEMENT_NODE &&
++				dom_node_get_user_data(n,
++					corestring_dom___ns_key_libcss_node_data,
++					&data) == DOM_NO_ERR &&
++				data != NULL) {
++			void *old = NULL;
++			if (dom_node_set_user_data(n,
++					corestring_dom___ns_key_libcss_node_data,
++					NULL, NULL, &old) == DOM_NO_ERR &&
++					old != NULL) {
++				css_libcss_node_data_handler(&selection_handler,
++						CSS_NODE_DELETED, NULL, n, NULL,
++						old);
++			}
++		}
++
++		dom_node_get_first_child(n, &next);
++		if (next == NULL && n != root) {
++			dom_node *cur = dom_node_ref(n);
++			for (;;) {
++				dom_node *parent = NULL;
++				dom_node_get_next_sibling(cur, &next);
++				if (next != NULL)
++					break;
++				dom_node_get_parent_node(cur, &parent);
++				dom_node_unref(cur);
++				cur = parent;
++				if (cur == NULL || cur == root)
++					break;
++			}
++			if (cur != NULL)
++				dom_node_unref(cur);
++		}
++		dom_node_unref(n);
++		n = next;
++	}
++}
++
+ css_error ua_default_for_property(void *pw, uint32_t property, css_hint *hint)
+ {
+ 	if (property == CSS_PROP_COLOR) {
+--- a/netsurf/content/handlers/css/select.h
++++ b/netsurf/content/handlers/css/select.h
+@@ -54,6 +54,14 @@
+ 		const css_computed_style *parent);
+ 
+ 
++/**
++ * Drop the selection data libcss keeps on every element of a subtree, so that
++ * a box tree built again from a changed document selects styles afresh
++ * (Zenix patch 0001, from netsurf-switch: css_select_style() keeps a node's
++ * old data otherwise).
++ */
++void nscss_invalidate_node_data(dom_node *root);
++
+ css_error named_ancestor_node(void *pw, void *node,
+ 		const css_qname *qname, void **ancestor);
+ 

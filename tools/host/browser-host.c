@@ -6,7 +6,12 @@
  *   browser-host URL [WIDTH]
  * Lines: "title T", "extent W H", "text X Y SIZE WEIGHT 'TEXT'", "rect X0 Y0 X1 Y1 FILL", "bitmap X Y W H",
  * "line ...", "done", "error TEXT". The layout measures every character as SIZE/2 pixels wide (a fixed rule the
- * checks can reason with), the font's size in pixels at 96 dpi. */
+ * checks can reason with), the font's size in pixels at 96 dpi.
+ * Built a second time with HOST_JS (section 14: zenith-web-js's Duktape, bindings and zjs.c): JavaScript on, and from
+ * the environment ZJS_LIMIT (the time limit, ms), ZJS_CAP (a heap's KB), WAIT (ms the scheduler runs on after the
+ * load: timers), CLICK (a text of the page clicked after the first drawing: "click X Y" and a second drawing,
+ * "redraw", follow), ESC (Esc is "pressed" once a script has run 1 s). Then also "log ..." (zjs.c's -v lines),
+ * "jsevent N" (zjs_event's) and "jsbytes N". */
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -27,9 +32,30 @@
 #include "netsurf/layout.h"
 #include "netsurf/bitmap.h"
 #include "netsurf/content.h"
+#ifndef HOST_JS                         /* (zenith-web-js keeps the whole DOM: no slimming, DESIGN D85) */
 #include "zslim.h"
+#endif
+#include "netsurf/mouse.h"
+#ifdef HOST_JS
+#include <stdarg.h>
+#include "zweb.h"
+void zweb_log(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    printf("log ");
+    vprintf(fmt, ap);
+    printf("\n");
+    va_end(ap);
+}
+int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
+unsigned zweb_free_kb(void) { return getenv("FREEKB") ? (unsigned)atoi(getenv("FREEKB")) : 1u << 20; }
+#endif
 
 static int page_w = 800;
+static bool quiet;                      /* (a drawing that only finds the texts' places: CLICK) */
+static const char *find_text;
+static int found_x = -1, found_y;
 static bool busy = true, started, quitting;
 static struct browser_window *bw;
 
@@ -95,6 +121,7 @@ static const char *ft_type(const char *p)
     if (e && !strcmp(e, ".css")) return "text/css";
     if (e && (!strcmp(e, ".html") || !strcmp(e, ".htm"))) return "text/html";
     if (e && !strcmp(e, ".gif")) return "image/gif";
+    if (e && (!strcmp(e, ".js") || !strcmp(e, ".mjs"))) return "application/javascript";
     return "text/plain";
 }
 static struct nsurl *ft_res(const char *path)
@@ -174,26 +201,26 @@ static struct gui_layout_table layout = { .width = l_width, .position = l_positi
 /* ---- the plotters: one line each ---- */
 static nserror p_clip(const struct redraw_context *c, const struct rect *r) { (void)c; (void)r; return NSERROR_OK; }
 static nserror p_arc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r, int a, int b)
-{ (void)c; (void)s; printf("arc %d %d %d %d %d\n", x, y, r, a, b); return NSERROR_OK; }
+{ if (quiet) return NSERROR_OK; (void)c; (void)s; printf("arc %d %d %d %d %d\n", x, y, r, a, b); return NSERROR_OK; }
 static nserror p_disc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r)
-{ (void)c; (void)s; printf("disc %d %d %d\n", x, y, r); return NSERROR_OK; }
+{ if (quiet) return NSERROR_OK; (void)c; (void)s; printf("disc %d %d %d\n", x, y, r); return NSERROR_OK; }
 static nserror p_line(const struct redraw_context *c, const plot_style_t *s, const struct rect *l)
-{ (void)c; printf("line %d %d %d %d %06x\n", l->x0, l->y0, l->x1, l->y1, s->stroke_colour & 0xFFFFFF); return NSERROR_OK; }
+{ if (quiet) return NSERROR_OK; (void)c; printf("line %d %d %d %d %06x\n", l->x0, l->y0, l->x1, l->y1, s->stroke_colour & 0xFFFFFF); return NSERROR_OK; }
 static unsigned rgb(colour c) { return (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF); }
 static nserror p_rect(const struct redraw_context *c, const plot_style_t *s, const struct rect *r)
-{
+{ if (quiet) return NSERROR_OK;
     (void)c;
     if (s->fill_type != PLOT_OP_TYPE_NONE)
         printf("rect %d %d %d %d %06x\n", r->x0, r->y0, r->x1, r->y1, rgb(s->fill_colour));
     return NSERROR_OK;
 }
 static nserror p_poly(const struct redraw_context *c, const plot_style_t *s, const int *p, unsigned n)
-{ (void)c; (void)s; (void)p; printf("polygon %u\n", n); return NSERROR_OK; }
+{ if (quiet) return NSERROR_OK; (void)c; (void)s; (void)p; printf("polygon %u\n", n); return NSERROR_OK; }
 static nserror p_path(const struct redraw_context *c, const plot_style_t *s, const float *p, unsigned n, const float t[6])
 { (void)c; (void)s; (void)p; (void)n; (void)t; return NSERROR_OK; }
 static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x, int y, int w, int h, colour bg,
                         bitmap_flags_t f)
-{
+{ if (quiet) return NSERROR_OK;
     (void)c; (void)bg; (void)f;
     printf("bitmap %d %d %d %d %06x\n", x, y, w, h, b && b->px ? (unsigned)(b->px[0] << 16 | b->px[1] << 8 | b->px[2]) : 0);
     return NSERROR_OK;
@@ -201,6 +228,11 @@ static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x,
 static nserror p_text(const struct redraw_context *c, const plot_font_style_t *f, int x, int y, const char *s, size_t n)
 {
     (void)c;
+    if (find_text && found_x < 0 && n == strlen(find_text) && !memcmp(s, find_text, n)) {
+        found_x = x + 2;
+        found_y = y - 2;
+    }
+    if (quiet) return NSERROR_OK;
     printf("text %d %d %d %d %06x '%.*s'\n", x, y, px_of(f), f->weight, rgb(f->foreground), (int)n, s);
     return NSERROR_OK;
 }
@@ -213,7 +245,11 @@ static nserror defaults(struct nsoption_s *d)
 {
     (void)d;
     nsoption_set_int(font_size, 105);
+#ifdef HOST_JS
+    nsoption_set_bool(enable_javascript, true);
+#else
     nsoption_set_bool(enable_javascript, false);
+#endif
     return NSERROR_OK;
 }
 
@@ -229,8 +265,14 @@ int main(int argc, char **argv)
     }
     res_dir = argv[1];
     if (argc > 3) page_w = atoi(argv[3]);
+#ifndef HOST_JS
     if (!getenv("ZSLIM_OFF") && !getenv("ZSLIM_NOHOOK"))
         zslim_install();
+#endif
+#ifdef HOST_JS
+    if (getenv("ZJS_LIMIT")) zjs_limit = (unsigned)atoi(getenv("ZJS_LIMIT"));
+    if (getenv("ZJS_CAP")) zjs_cap = (size_t)atol(getenv("ZJS_CAP")) << 10;
+#endif
     struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout };
     if (netsurf_register(&t) != NSERROR_OK || nsoption_init(defaults, &nsoptions, &nsoptions_default) != NSERROR_OK ||
         netsurf_init(NULL) != NSERROR_OK) {
@@ -252,11 +294,22 @@ int main(int argc, char **argv)
         struct timespec ts = { 0, 2000000 };
         nanosleep(&ts, 0);
     }
+#ifdef HOST_JS
+    long wait = getenv("WAIT") ? atol(getenv("WAIT")) : 0;
+    for (long until = now_ms() + wait; now_ms() < until || busy; ) {
+        sched_run();
+        struct timespec ts = { 0, 2000000 };
+        nanosleep(&ts, 0);
+        if (now_ms() > end + wait) break;
+    }
+#endif
     if (browser_host_measure && getenv("MEASURE_BUILT"))
         browser_host_measure("built");
+#ifndef HOST_JS
     if (!getenv("ZSLIM_OFF"))           /* (zenith-web lets go of what a page without scripts no longer needs) */
         printf("slimmed %lu\n", zslim_page(browser_window_get_content(bw)));
     browser_window_reformat(bw, false, page_w + 200, 600);     /* (laid out again from the boxes after the slimming) */
+#endif
     browser_window_reformat(bw, false, page_w, 600);
     int w, h;
     browser_window_get_extents(bw, false, &w, &h);
@@ -268,6 +321,30 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (browser_host_measure)
         browser_host_measure("drawn");
+#ifdef HOST_JS
+    if ((find_text = getenv("CLICK")) != NULL) {        /* the text clicked, the timers run, drawn again */
+        quiet = true;
+        browser_window_redraw(bw, 0, 0, &clip, &ctx);
+        quiet = false;
+        printf("click %d %d\n", found_x, found_y);
+        if (found_x >= 0) {
+            browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, found_x, found_y);
+            browser_window_mouse_click(bw, BROWSER_MOUSE_CLICK_1, found_x, found_y);
+        }
+        for (long until = now_ms() + 300 + wait; now_ms() < until || busy; ) {
+            sched_run();
+            struct timespec ts = { 0, 2000000 };
+            nanosleep(&ts, 0);
+            if (now_ms() > until + 10000) break;
+        }
+        browser_window_reformat(bw, false, page_w, 600);
+        browser_window_get_extents(bw, false, &w, &h);
+        struct rect c2 = { 0, 0, w, h };
+        printf("redraw\n");
+        browser_window_redraw(bw, 0, 0, &c2, &ctx);
+    }
+    printf("jsevent %d\njsbytes %lu\n", zjs_event(), (unsigned long)zjs_bytes());
+#endif
     browser_window_destroy(bw);
     netsurf_exit();
     nsoption_finalise(nsoptions, nsoptions_default);

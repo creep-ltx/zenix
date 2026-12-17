@@ -15,7 +15,11 @@
 # a deep page (the stack); the second start: the bookmark from the list (the cookie sent again), the address completed
 # from the history, the login from the keyring with no question, the history window. Then a second boot of a
 # machine with too little memory (8 MB of fast RAM holding the pretend card): the warning and the low-memory path.
-# Screenshots: OUT/zw-*.png, copied to ZT_SHOTS as zweb-*.png when set.
+# Step 3 (section 14): a third and a fourth start: the script pages in zenith-web (no JavaScript) and, after F6, in
+# zenith-web-js (document.write, the DOM, a timer, a click handler, a form checked by its script, a script-heavy page,
+# a runaway loop stopped by the time limit and one by Esc), F6 back, the setting "Always use JavaScript" followed by the
+# next start and turned off with Shift+F6. ZWEB_ONLY=js runs that part alone (no step 1 and 2, no second boot).
+# Screenshots: OUT/zw-*.png and OUT/zwjs-*.png, copied to ZT_SHOTS as zweb-*.png and zwebjs-*.png when set.
 # usage: tools/browser-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zw-serial}
@@ -26,13 +30,18 @@ B=$OUT/build
 rm -f "$B/zenix.hdf"                    # (a fresh root: no settings, keyring or cookies from an earlier run)
 python3 -c 'import cryptography, PIL, numpy' 2>/dev/null || { echo "FAIL Python's cryptography, PIL or numpy is missing"; exit 1; }
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
-    "$B/zenith.zx" "$B/zenith-web.zx" "$B/tlspipe.zx" >"$OUT/build.log" 2>&1 ||
+    "$B/zenith.zx" "$B/zenith-web.zx" "$B/zenith-web-js.zx" "$B/tlspipe.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 96M >"$OUT/resize.log" 2>&1 ||
     { echo "FAIL the image could not be grown"; exit 1; }
 P=$OUT/pages; rm -rf "$P"; mkdir -p "$P"
 cp tools/tests/browser/* "$P/" && python3 tools/browser-check.py pics "$P" || { echo "FAIL the test pages"; exit 1; }
+# copies of Aminet and the partner's sites (tools/browser-sites.py: fetched now, never kept in the repository); without
+# internet their parts are left out and the checks say SKIP
+SITES=$OUT/sites; rm -rf "$SITES"; mkdir -p "$SITES"
+python3 tools/browser-sites.py fetch "$SITES" 2>"$OUT/sites.err" || echo "SKIP the sites' copies (no internet: $(head -1 "$OUT/sites.err"))"
+[ -f "$SITES/ok" ] && export ZWEB_SITES=1
 cat > "$OUT/inner.sh" <<'EOS'
 #!/usr/bin/env bash
 # with the servers running: their ports into the scripts, the files onto the image, the run
@@ -44,8 +53,10 @@ python3 tools/browser-check.py script "$HP" "$SP" > "$D/s.txt" || exit 1
 python3 tools/browser-check.py serial > "$OUT/zw-script.txt" || exit 1
 python3 tools/browser-check.py lowscript "$HP" > "$D/low.txt" || exit 1
 python3 tools/browser-check.py lowserial > "$OUT/zl-script.txt" || exit 1
+python3 tools/browser-check.py sitescript "$HP" > "$D/sites.txt" || exit 1
+python3 tools/browser-check.py siteserial > "$OUT/zs-script.txt" || exit 1
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > "$D/interfaces"
-printf '127.0.0.1\tlocalhost\n10.0.2.2\trsa.test\n' > "$D/hosts"
+printf '127.0.0.1\tlocalhost\n10.0.2.2\trsa.test aminet.test droppoint.test bytebandit.test\n' > "$D/hosts"
 head -c 64 /dev/urandom > "$D/seed"
 cat > "$D/setup.sh" <<'EOF2'
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
@@ -58,12 +69,13 @@ EOF2
 R=ports/netsurf/upstream/netsurf/resources
 {
     echo "mkdir /root/zw"; echo "mkdir /etc/network"; echo "mkdir /etc/ssl"
-    for f in s.txt low.txt setup.sh seed; do echo "rm /root/zw/$f"; echo "write $D/$f /root/zw/$f"; done
+    for f in s.txt low.txt sites.txt setup.sh seed; do echo "rm /root/zw/$f"; echo "write $D/$f /root/zw/$f"; done
     echo "rm /etc/network/interfaces"; echo "write $D/interfaces /etc/network/interfaces"
     echo "rm /etc/hosts"; echo "write $D/hosts /etc/hosts"; echo "sif /etc/hosts mode 0100644"
     echo "rm /etc/ssl/anchors"; echo "write $T/tls/test.anchors /etc/ssl/anchors"; echo "sif /etc/ssl/anchors mode 0100644"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
     echo "rm /bin/zenith-web"; echo "write $B/zenith-web.zx /bin/zenith-web"; echo "sif /bin/zenith-web mode 0100755"
+    echo "rm /bin/zenith-web-js"; echo "write $B/zenith-web-js.zx /bin/zenith-web-js"; echo "sif /bin/zenith-web-js mode 0100755"
     echo "mkdir /usr/share/zenith-web"
     for f in default.css adblock.css quirks.css internal.css welcome.html credits.html licence.html; do
         echo "rm /usr/share/zenith-web/$f"; echo "write $R/$f /usr/share/zenith-web/$f"
@@ -79,6 +91,13 @@ sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zw.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=9000 timeout -k 20 9100 python3 tools/shot.py "$OUT/zw.fs-uae" "$OUT/zw-script.txt" "$OUT/zw" \
     >"$OUT/shot.log" 2>&1
+# the third boot (step 3): the partner's sites in zenith-web-js on the machine it is for (FS-UAE's 68060, 64 MB)
+if [ -n "$ZWEB_SITES" ]; then
+    ZENIX_FSUAE_SET="cpu=68060;fast_memory=8192;zorro_iii_memory=65536" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zs.fs-uae" || exit 1
+    ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
+        >"$OUT/shot-sites.log" 2>&1
+fi
+[ "$ONLY" = js ] && exit 0             # (ZWEB_ONLY=js: no second boot)
 # the second boot: too little memory (8 MB of fast RAM, the pretend card's 2.5 MB in it: no Zorro III memory)
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zl.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=3000 timeout -k 20 3100 python3 tools/shot.py "$OUT/zl.fs-uae" "$OUT/zl-script.txt" "$OUT/zl" \
@@ -87,23 +106,30 @@ exit 0
 EOS
 chmod +x "$OUT/inner.sh"
 T=$OUT/srv; rm -rf "$T"; mkdir -p "$T"
-python3 -I tools/browser-servers.py "$T" "$P" -- "$OUT/inner.sh" "$T" "$OUT" "$B" > "$OUT/servers.log" 2>&1 ||
+export ONLY=${ZWEB_ONLY:-}
+python3 -I tools/browser-servers.py "$T" "$P" "$SITES" -- "$OUT/inner.sh" "$T" "$OUT" "$B" > "$OUT/servers.log" 2>&1 ||
     { echo "FAIL the run:"; tail -5 "$OUT/servers.log"; exit 1; }
 LA=$OUT/zw-serial-all.txt; tr -d '\r' < "$OUT/zw.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
 LL=$OUT/zl-serial-all.txt; tr -d '\r' < "$OUT/zl.serial.log" 2>/dev/null | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LL"
+LS=$OUT/zs-serial-all.txt; tr -d '\r' < "$OUT/zs.serial.log" 2>/dev/null | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LS"
 debugfs -R "dump /home/user/Downloads/file.bin $OUT/file.bin" "$B/zenix.hdf" >/dev/null 2>&1
 for f in local index page2 back scrolled tls cookie tab2 tab1 closed form get typed posted download login secret deep \
-         bookmarks bmopen completed secret2 history low; do
+         bookmarks bmopen completed secret2 history aminet aminet-search aminet-readme low lowjs lowjs2; do
     debugfs -R "dump /home/user/zw-$f.raw $OUT/zw-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zw-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$f.raw" 1024 640 4 "$OUT/zw-$f.png" >/dev/null 2>&1
 done
-grep -a 'zenith-web: ' "$LA" | sed 's/^/  /' | head -200
+for f in nojs js click short sent heavy loop esc lastguide salary droppoint back setting off; do
+    debugfs -R "dump /home/user/zwjs-$f.raw $OUT/zwjs-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
+    [ -s "$OUT/zwjs-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zwjs-$f.raw" 1024 640 4 "$OUT/zwjs-$f.png" >/dev/null 2>&1
+done
+grep -a -E 'zenith-web(-js)?: |ztgallery: (win|menus|run)' "$LA" | sed 's/^/  /' | head -400
 grep -a -A12 'z2-\$((40+2))' "$LA" | sed 's/^/  /' | head -24
-python3 tools/browser-check.py check "$OUT" "$LA" "$T/http.log" "$LL"
+python3 tools/browser-check.py check "$OUT" "$LA" "$T/http.log" "$LL" "$LS"
 r=$?
 e2fsck -fn "$B/zenix.hdf" > "$OUT/e2fsck.log" 2>&1 && echo "PASS the host's e2fsck finds the root clean" || { echo "FAIL e2fsck"; r=1; }
 if [ -n "$ZT_SHOTS" ]; then
     mkdir -p "$ZT_SHOTS"
     for f in "$OUT"/zw-*.png; do [ -s "$f" ] && cp "$f" "$ZT_SHOTS/zweb-$(basename "$f" .png | sed 's/^zw-//').png"; done
+    for f in "$OUT"/zwjs-*.png; do [ -s "$f" ] && cp "$f" "$ZT_SHOTS/zwebjs-$(basename "$f" .png | sed 's/^zwjs-//').png"; done
 fi
 exit $r

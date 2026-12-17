@@ -42,9 +42,11 @@ void zplot_begin(int win, int x, int y, int w, int h)
 }
 void zplot_end(void) { P_win = -1; }
 
-static unsigned argb(colour c)          /* NetSurf's 0xXXBBGGRR -> the server's 0xFFRRGGBB */
+/* NetSurf's 0xTTBBGGRR (TT: transparency, 0 opaque: include/netsurf/css.h) -> the server's 0xAARRGGBB: a half-clear
+ * CSS colour (rgba(0,0,0,0.5)) is blended by the server, not drawn solid */
+static unsigned argb(colour c)
 {
-    return 0xFF000000u | (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF);
+    return (~c & 0xFF000000u) | (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF);
 }
 
 /* a fill, clipped */
@@ -485,7 +487,7 @@ static nserror p_text(const struct redraw_context *ctx, const plot_font_style_t 
         w += cp_width(pf, s, at, e - at, cp);
     }
     if (e > i) {
-        dpy_rtext(P_win, &pf->f, x, top, argb(fs->foreground), 0, 0, s + i, (int)(e - i));
+        dpy_rtext(P_win, &pf->f, x, top, 0xFF000000u | argb(fs->foreground), 0, 0, s + i, (int)(e - i));
     }
     return NSERROR_OK;
 }

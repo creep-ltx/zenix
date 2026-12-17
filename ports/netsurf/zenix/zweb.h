@@ -3,9 +3,11 @@
  * (the window and its tabs, keys and menus, the loop, the scheduler, NetSurf's window and misc tables), zplot.c the
  * drawing (plotters, fonts and layout, bitmaps), fetch_http.c the http: and https: fetcher (gzip, logins), zimage.c
  * PNG and JPEG through Zenith's decoders, zstore.c bookmarks, history and cookies, zdl.c downloads, zauth.c the login
- * bar and the keyring, zmem.c the low-memory path and the stack's depth, zsys.c what the C library lacks. */
+ * bar and the keyring, zmem.c the low-memory path and the stack's depth, zsys.c what the C library lacks; zenith-web-js
+ * only: zjs.c, JavaScript's memory and time (docs/d82-browser.md section 14). */
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include "utils/errors.h"
 
 /* zweb.c */
@@ -67,6 +69,7 @@ struct gui_download_table;
 extern struct gui_download_table *zweb_download;
 void zdl_show_folder(void);             /* ~/Downloads in zenith-files */
 void zdl_abort_all(void);               /* (at the end: part files removed) */
+int zdl_running(void);                  /* downloads under way */
 
 /* zauth.c: HTTP logins (NetSurf's misc.login) asked in the window's login bar, the keyring's service "web" */
 struct nsurl;
@@ -78,3 +81,17 @@ int zauth_active(void);                 /* the login bar is up: the page behind 
 nserror zauth_login(struct nsurl *url, const char *realm, const char *username, const char *password,
                     nserror (*cb)(struct nsurl *url, const char *realm, const char *username, const char *password,
                                   void *pw), void *cbpw);
+
+/* zjs.c (zenith-web-js): QuickJS's runtimes counted and capped, scripts stopped after zjs_limit ms or by Esc, a page's
+ * scripts not started when too little memory is free */
+enum { ZJS_TIME = 1, ZJS_USER = 2, ZJS_FULL = 3, ZJS_MEMORY = 4 };
+extern size_t zjs_cap;                  /* a runtime's bytes at most */
+extern unsigned zjs_limit;              /* one script's run at most, ms */
+extern unsigned zjs_start_kb;           /* free memory a page's scripts need to start, KB */
+int zjs_event(void);                    /* -> ZJS_* since the last call, 0 none */
+void zjs_stop(void *jsheap);            /* a tab's scripts stopped (bw->jsheap) */
+void zjs_page_new(void *jsheap);        /* a new page in the tab: its scripts run */
+int zjs_stopped(void *jsheap);          /* -> ZJS_* why they are stopped, 0 they run */
+size_t zjs_bytes(void);                 /* every runtime's bytes now */
+int zweb_js_running(unsigned ms);       /* (zweb.c) a script has run ms: said, the keys read -> 1 Esc pressed */
+unsigned zweb_free_kb(void);            /* (zweb.c) memory free now, KB */

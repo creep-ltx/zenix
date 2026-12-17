@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Script page</title>
+<style>
+body { background: #f0f0d0; font-family: sans-serif; margin: 8px; }
+.written { background: #40a040; color: #ffffff; width: 300px; height: 40px; margin: 4px 0; }
+.made { background: #2050c0; color: #ffffff; width: 300px; height: 40px; margin: 4px 0; }
+.timer { background: #e07010; color: #ffffff; width: 300px; height: 40px; margin: 4px 0; }
+.clicked { background: #c02080; color: #ffffff; width: 300px; height: 40px; margin: 4px 0; }
+</style></head>
+<body>
+<h1>Skript</h1>
+<script>document.write('<div id="w" class="written">Skrivet av skriptet</div>');</script>
+<p id="t">Ursprunglig text</p>
+<div id="box">Gammal ruta</div>
+<div id="tm">V&auml;ntar p&aring; timern</div>
+<div id="ck">Inte tryckt</div>
+<form><p><input id="f" type="text" size="16" value="tomt"> <button id="b" type="button" onclick="clicked()">Tryck h&auml;r</button></p></form>
+<noscript><p>Utan skript</p></noscript>
+<script>
+document.getElementById('t').textContent = 'Ändrad av skriptet';
+document.getElementById('box').innerHTML = '<div class="made">Ny ruta</div>';
+/* after the load: the timer and the click change the title, a form field and the page (drawn again: the re-layout of
+   Zenix's patch 0001) */
+function title(t) { document.getElementsByTagName('title')[0].textContent = t; }
+setTimeout(function () {
+    title('Timer ran');
+    document.getElementById('f').value = 'timer';
+    document.getElementById('tm').innerHTML = '<div class="timer">Timern gick</div>';
+}, 1500);
+function clicked() {
+    title('Clicked');
+    document.getElementById('f').value = 'tryckt';
+    document.getElementById('ck').className = 'clicked';
+    document.getElementById('ck').textContent = 'Tryckt';
+}
+</script>
+</body></html>

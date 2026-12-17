@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Script form</title>
+<style>
+body { background: #e0d0f0; font-family: sans-serif; margin: 8px; }
+</style></head>
+<body>
+<h1>Formul&auml;r</h1>
+<form action="get.html" method="get">
+<p>Namn: <input id="namn" type="text" name="namn" size="20" value="ab"> <input id="go" type="button" value="Skicka" onclick="check()"></p>
+<p>Svar: <input id="msg" type="text" size="30" value="" readonly></p>
+</form>
+<script>
+/* the name is checked here, not by the server: at least three letters, then sent with location.href (NetSurf 3.11
+   draws a page's changes after its load only in its title and its form fields: the answer goes there) */
+function check() {
+    var v = document.getElementById('namn').value;
+    if (!v || v.length < 3) {
+        document.getElementsByTagName('title')[0].textContent = 'Name too short';
+        document.getElementById('msg').value = 'Minst tre tecken';
+        return;
+    }
+    location.href = 'get.html?js=' + encodeURIComponent(v);
+}
+</script>
+</body></html>

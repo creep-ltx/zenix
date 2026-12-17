@@ -2,7 +2,9 @@ NetSurf, the web browser's engine, on Zenix (DESIGN D82, docs/d82-browser.md; th
 docs/man/zenith-web.txt).
 
 What it is: NetSurf 3.11's core and the libraries it needs, built by netsurf.mk (included by the Makefile) into
-/bin/zenith-web, a program bound to the kit's shared library (ZEXL) with Zenix's own front end (zenix/).
+/bin/zenith-web, a program bound to the kit's shared library (ZEXL) with Zenix's own front end (zenix/); and the same
+again with JavaScript, /bin/zenith-web-js (docs/d82-browser.md section 14): QuickJS-ng and netsurf-switch's QuickJS
+back end.
 
 upstream/  NetSurf 3.11, pinned and never changed: netsurf-all-3.11.tar.gz from download.netsurf-browser.org
            (9,080,781 bytes, sha256 4dea880ff3c2f698bfd62c982b259340f9abcd7f67e6c8eb2b32c61f71644b7b), the parts the
@@ -11,10 +13,28 @@ upstream/  NetSurf 3.11, pinned and never changed: netsurf-all-3.11.tar.gz from 
            libdom (its hubbub binding; not the XML one), libcss, libnsutils, libnsgif, libnsbmp (MIT: each one's
            COPYING). Left out: curl's and Duktape's code, libnslog, libnspsl, libutf8proc, libsvgtiny, librosprite,
            libnsfb, librufl, libpencil, nsgenbind, the front ends, the tests (docs/d82-browser.md section 3 says why).
+           JavaScript (section 14), by the same script:
+           quickjs/  QuickJS-ng 0.17.0 (MIT: quickjs/LICENSE): quickjs-ng-0.17.0.tar.gz from
+                     github.com/quickjs-ng/quickjs/archive/refs/tags/v0.17.0.tar.gz (905,393 bytes, sha256
+                     559bc4c420475e55c7ab4510adbc562f55d7524d75e8e89d79ce4bb02f5687d9): the engine's sources and
+                     headers only (no qjs, qjsc, libc module or tests).
+           netsurf/content/handlers/javascript/quickjs/ and netsurf/content/handlers/html/rebuild.[ch]: from
+                     netsurf-switch (github.com/etonedemid/netsurf-switch, a NetSurf fork for the Nintendo Switch,
+                     GPL-2.0 as NetSurf, its authors' copyright in each file), commit
+                     93d00ff098eba19c9a655da9a8ceeda3c9a1eae5 (2026-12-07; its archive
+                     netsurf-switch-93d00ff.tar.gz, 40,883,311 bytes, sha256
+                     157a196dbdfdb676e0ea7925df972e76c88b889503976cc1effede3405a17143): the QuickJS back end for
+                     NetSurf's js.h (quickjs.c, qjs_dom.c, qjs_native.c, qjs_module.c, qjs_private.h, runtime.js; not
+                     its qjs_canvas.c: step 4) and its box-tree rebuild.
+patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendor.sh (decisions 2026-12-17 "NetSurf
+           core patched for live re-layout"); each one's head says what it does, why, and where it came from:
+           0001 live re-layout after scripts change a page, 0002 module scripts, 0003 form events, 0004 the QuickJS
+           back end on 3.11 and Zenix's hold on scripts (memory, time, Esc). They cost zenith-web about 3 KB.
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
            libparserutils' charset aliases and hubbub's entities (their perl scripts), libcss's property parsers (its C
            generator), hubbub's element table (upstream runs gperf; the script writes the same table, searched by
-           name), the English messages (upstream's split-messages.pl). The build needs none of those tools.
+           name), the English messages (upstream's split-messages.pl), the QuickJS back end's runtime.js as a C array
+           (upstream: xxd -i). The build needs none of those tools.
            hubbub's entity tree is written re-packed (10 bytes a node, not 18: 116 KB instead of 209 KB), named
            so that upstream's entities.c reads it unchanged.
 zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, its tabs, keys and menus, and the
@@ -30,7 +50,9 @@ zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, i
 
 Zenix's changes to upstream: the patches in patches/ (applied in name order by tools/netsurf-vendor.sh; each one's
 head says what, why and what it saved): D85's slim-libdom (smaller strings and attributes) and slim-box (boxes from an
-arena, a hook as each element is built), docs/d85-browser-memory.md. Everything else is set from outside: the
+arena, a hook as each element is built), docs/d85-browser-memory.md; D82 step 3's JavaScript patches (re-layout,
+modules, form events, the back end), docs/d82-browser.md section 14. zenith-web without JavaScript is built from the
+same patched core. Everything else is set from outside: the
 include order (override/ first), the flags in netsurf.mk (NetSurf's own NETSURF_USE_* choices as -D switches;
 -fno-jump-tables: gcc's inline switch tables read as code by mkzexe's a5 check, a false alarm that cost 4 KB to
 avoid), and the front end's tables.
@@ -48,6 +70,6 @@ and tools/browser-test.sh (FS-UAE, an A1200 with 8 MB of fast RAM: file://, http
 Back, scrolling; tabs, a bookmark, forms, a download, cookies and a login across a restart, gzip; a second boot with
 too little memory; screenshots checked).
 
-To update: tools/netsurf-vendor.sh with the new netsurf-all tarball; put its name, size and sha256 above; build; run
-both tests; read the release's ChangeLog for new files in the lists netsurf.mk copies from upstream's makefiles
+To update: tools/netsurf-vendor.sh NETSURF-ALL NETSURF-SWITCH QUICKJS-NG (the three archives); put their names, sizes
+and sha256 above; a patch that no longer applies stops the script (fit it, keep its head); build; run both tests; read the release's ChangeLog for new files in the lists netsurf.mk copies from upstream's makefiles
 (NS_CORE_SRCS), new NETSURF_USE_* switches and new gui table entries.

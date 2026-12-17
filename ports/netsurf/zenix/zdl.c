@@ -178,6 +178,14 @@ void zdl_show_folder(void)
         zweb_info(ZTI_ERROR, 0, 0, 0, "Files could not be started: %s", strerror(-files_pid));
 }
 
+int zdl_running(void)
+{
+    int n = 0;
+    for (int i = 0; i < DLMAX; i++)
+        n += D[i] != 0;
+    return n;
+}
+
 void zdl_abort_all(void)
 {
     for (int i = 0; i < DLMAX; i++)

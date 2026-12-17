@@ -1,0 +1,39 @@
+ZENITH-WEB-JS(1)		Zenix manual
+
+NAME
+    zenith-web-js - Zenith Web with JavaScript
+
+SYNOPSIS
+    zenith-web-js [-v] [-K] [-H] [-t N] [URL...]
+
+DESCRIPTION
+    The web browser zenith-web(1) with NetSurf's JavaScript (Duktape), a
+    program of its own in the package zenith-web-js, so that zenith-web
+    stays small. The window, the keys, the options, the files and the
+    settings are zenith-web's; zenith-web(1) describes them all, the
+    JavaScript menu, the time limit and the memory limit of scripts
+    among them.
+
+    It is started by zenith-web: F6 ("Reload with JavaScript"), or at
+    every start while "Always use JavaScript" (Shift+F6) is on. F6 here
+    hands the page back to zenith-web. The toolbar says "JavaScript".
+
+OPTIONS
+    As zenith-web(1).
+
+EXIT STATUS
+    As zenith-web(1).
+
+FILES
+    /bin/zenith-web-js              the program
+    /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
+    ~/.config/zenith-web/settings   javascript, script-time,
+                                    script-memory (zenith-web(1))
+
+NOTES
+    Step 3 of DESIGN D82 (docs/d82-browser.md sections 14 and 15: the
+    sizes and the memory). It takes about 0.9 MB more than zenith-web on
+    disk and in memory.
+
+SEE ALSO
+    zenith-web(1), docs/d82-browser.md

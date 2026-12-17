@@ -54,6 +54,14 @@ css_computed_style *nscss_get_blank_style(nscss_select_ctx *ctx,
 		const css_computed_style *parent);
 
 
+/**
+ * Drop the selection data libcss keeps on every element of a subtree, so that
+ * a box tree built again from a changed document selects styles afresh
+ * (Zenix patch 0001, from netsurf-switch: css_select_style() keeps a node's
+ * old data otherwise).
+ */
+void nscss_invalidate_node_data(dom_node *root);
+
 css_error named_ancestor_node(void *pw, void *node,
 		const css_qname *qname, void **ancestor);
 

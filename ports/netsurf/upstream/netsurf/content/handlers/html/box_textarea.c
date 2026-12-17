@@ -27,6 +27,7 @@
 #include "utils/config.h"
 #include "utils/log.h"
 #include "utils/messages.h"
+#include "utils/corestrings.h"
 #include "netsurf/keypress.h"
 #include "netsurf/misc.h"
 #include "desktop/textarea.h"
@@ -62,7 +63,11 @@ nserror box_textarea_keypress(html_content *html, struct box *box, uint32_t key)
 	switch (key) {
 	case NS_KEY_NL:
 	case NS_KEY_CR:
-		if (form) {
+		if (form && form->node != NULL &&
+		    !fire_generic_dom_event(corestring_dom_submit,
+				form->node, true, true)) {
+			/* a script cancelled the submission (Zenix patch 0003) */
+		} else if (form) {
 			res = form_submit(content_get_url(c),
 					  html->bw,
 					  form,
@@ -248,6 +253,10 @@ static void box_textarea_callback(void *data, struct textarea_msg *msg)
 		form_gadget_update_value(gadget,
 					 strndup(msg->data.modified.text,
 						 msg->data.modified.len));
+		/* (Zenix patch 0003, from netsurf-switch) */
+		if (gadget->node != NULL)
+			fire_generic_dom_event(corestring_dom_input,
+					gadget->node, true, false);
 		break;
 	}
 }
@@ -278,6 +287,12 @@ bool box_textarea_create_textarea(html_content *html,
 	assert(gadget->type == GADGET_TEXTAREA ||
 			gadget->type == GADGET_TEXTBOX ||
 			gadget->type == GADGET_PASSWORD);
+
+	if (gadget->data.text.ta != NULL) {
+		/* box tree rebuilt: keep the widget, with the user's text
+		 * and caret (Zenix patch 0001, from netsurf-switch) */
+		return true;
+	}
 
 	if (gadget->type == GADGET_TEXTAREA) {
 		dom_html_text_area_element *textarea =

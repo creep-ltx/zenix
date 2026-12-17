@@ -5,7 +5,7 @@ over HTTP and over HTTPS (rsa.test's certificate from a test CA made at this run
 its keys only in DIR, never in git) on two free ports of 127.0.0.1 (FS-UAE's slirp reaches them as 10.0.2.2); every
 request logged. The ports go into DIR/ports ("HTTP HTTPS"), then COMMAND runs; the servers end with it.
 
-  browser-servers.py DIR PAGES -- COMMAND...
+  browser-servers.py DIR PAGES [SITES] -- COMMAND...
 
 DIR gets tls/ (test.anchors) and http.log (one line a request: scheme, method, path, status; then what step 2's checks
 read: cookie=THE COOKIE HEADER, auth=none|ok|bad, enc=gzip, post=THE BODY).
@@ -13,7 +13,12 @@ read: cookie=THE COOKIE HEADER, auth=none|ok|bad, enc=gzip, post=THE BODY).
 Step 2 (docs/d82-browser.md section 12): /cookie.html sets a lasting cookie (zweb=keks42); /secret.html wants HTTP
 Basic auth (webuser, web-pass-1; realm "Zenix test") and answers 401 without it; /gzip.html is sent gzip-coded to a
 client that accepts it; POST /post answers a page with the body (urlencoded) shown and logged; every other path is a
-file of PAGES as before."""
+file of PAGES as before.
+
+Step 3 (docs/d82-browser.md section 14): SITES, when given, holds copies of real sites (tools/browser-sites.py fetch):
+a request whose Host is aminet.test, droppoint.test or bytebandit.test is answered from SITES/aminet.net,
+SITES/droppoint.se or SITES/bytebandit.xyz (the query left out, a path ending in / is its index.html, .php and names
+without an extension are HTML; a path not there: 404), logged as "site HOST METHOD PATH STATUS"."""
 import base64
 import functools
 import gzip
@@ -29,7 +34,9 @@ import threading
 
 D = os.path.abspath(sys.argv[1])
 PAGES = os.path.abspath(sys.argv[2])
+SITES = os.path.abspath(sys.argv[3]) if sys.argv.index("--") > 3 else None
 cmd = sys.argv[sys.argv.index("--") + 1:]
+SITE_HOSTS = {"aminet.test": "aminet.net", "droppoint.test": "droppoint.se", "bytebandit.test": "bytebandit.xyz"}
 here = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -70,6 +77,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         cookie = self.headers.get("Cookie")
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if SITES and host in SITE_HOSTS:
+            with lock:
+                log.write("site %s %s %s %s\n" % (host, self.command, self.path, code))
+            return
         with lock:
             log.write("%s %s %s %s%s%s\n" % (self.server.scheme, self.command, self.path, code,
                                               " cookie=" + cookie if cookie else "", self.extra))
@@ -83,8 +95,29 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def site(self):
+        """a copy of a real site (step 3) -> True when answered"""
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if not SITES or host not in SITE_HOSTS:
+            return False
+        path = self.path.split("?")[0]
+        f = os.path.normpath(os.path.join(SITES, SITE_HOSTS[host], path.lstrip("/")))
+        if path.endswith("/"):
+            f = os.path.join(f, "index.html")
+        if not f.startswith(SITES + os.sep) or not os.path.isfile(f):
+            self.page(404, b"<html><body>Not here</body></html>")
+            return True
+        ext = os.path.splitext(f)[1].lower()
+        types = {".html": "text/html; charset=utf-8", ".php": "text/html; charset=utf-8", "": "text/html; charset=utf-8",
+                 ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png",
+                 ".gif": "image/gif", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".ico": "image/x-icon"}
+        self.page(200, open(f, "rb").read(), types.get(ext, "application/octet-stream"))
+        return True
+
     def do_GET(self):
         self.extra = ""
+        if self.site():
+            return
         path = self.path.split("?")[0]
         if path == "/secret.html":
             got = self.headers.get("Authorization")

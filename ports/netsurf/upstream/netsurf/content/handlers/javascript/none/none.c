@@ -66,6 +66,16 @@ bool js_exec(jsthread *thread, const uint8_t *txt, size_t txtlen, const char *na
 	return true;
 }
 
+/* (Zenix patch 0002: module scripts and import maps, js.h; nothing runs without JavaScript) */
+bool js_exec_module(jsthread *thread, const uint8_t *txt, size_t txtlen, const char *url)
+{
+	return false;
+}
+
+void js_set_importmap(jsthread *thread, const uint8_t *txt, size_t txtlen, const char *base)
+{
+}
+
 bool js_fire_event(jsthread *thread, const char *type, struct dom_document *doc, struct dom_node *target)
 {
 	return true;

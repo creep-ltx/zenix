@@ -85,6 +85,12 @@ nserror dom_to_box(struct dom_node *n, struct html_content *c, box_construct_com
 
 
 /**
+ * Construct a box tree from a DOM tree at once, without yielding (a rebuild
+ * after a script changed the document: Zenix patch 0001, from netsurf-switch)
+ */
+nserror dom_to_box_sync(struct dom_node *n, struct html_content *c);
+
+/**
  * aborts any ongoing box construction
  */
 nserror cancel_dom_to_box(void *box_conversion_context);

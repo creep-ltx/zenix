@@ -1,10 +1,11 @@
 ZENITH-WEB(1)		Zenix manual
 
 NAME
-    zenith-web - Zenith Web: the web browser
+    zenith-web, zenith-web-js - Zenith Web: the web browser
 
 SYNOPSIS
-    zenith-web [-v] [-K] [URL]
+    zenith-web [-v] [-K] [-H] [-t N] [URL...]
+    zenith-web-js [-v] [-K] [-H] [-t N] [URL...]
 
 DESCRIPTION
     A web browser for Zenith (zenith(1); the package zenith-web): NetSurf's
@@ -13,7 +14,24 @@ DESCRIPTION
     tables, flexbox, positioning), with Zenith's own window, its smooth
     fonts and its three themes. URL is opened at the start (a path is
     taken as file://, a name without a scheme as http://); without one,
-    NetSurf's welcome page.
+    NetSurf's welcome page. More than one URL opens a tab each.
+
+    JavaScript: zenith-web runs no scripts (a page's <noscript> part is
+    shown). zenith-web-js (the package zenith-web-js) is the same
+    browser with NetSurf's JavaScript (Duktape). The JavaScript menu, or
+    F6, reloads the page shown in the other one ("Reload with
+    JavaScript", "Reload without JavaScript"): the window closes and the
+    other program opens the page. "Always use JavaScript" (Shift+F6) is
+    kept in the settings: zenith-web then starts zenith-web-js at once,
+    and turning it off hands the page back. A script that runs longer
+    than script-time (10 s) is stopped, and so are that page's later
+    scripts; once a script has run a second the status line says so and
+    Esc stops it. Stop (Esc) stops a page's scripts too. The bar then
+    offers to run them again or to reload without JavaScript. A page's
+    scripts may hold script-memory (1024 KB) at most; past it a script
+    fails and the page goes on. NetSurf draws what scripts do while a
+    page loads; after the load only changes to the title, form fields
+    and style elements are drawn.
 
     The window: Back, Forward, Reload and Stop, the address field (Return
     goes there), the tab bar (shown with two tabs or more; a click on a
@@ -31,8 +49,10 @@ DESCRIPTION
     (the last one ends the program); Ctrl+Tab and Shift+Tab the next and
     the previous tab; Ctrl+D bookmark the page; Ctrl+B the bookmarks;
     Ctrl+H the history; Ctrl+J the downloads folder; F1 or Help a line of
-    help; Ctrl+Q quit. The menus (the right mouse button on the panel):
-    Page, Go, Bookmarks.
+    help; F6 reload with (or without) JavaScript; Shift+F6 always use
+    JavaScript (on or off); Ctrl+Q quit. The keys file also knows
+    stop_scripts. The menus (the right mouse button on the panel):
+    Page, Go, Bookmarks, JavaScript.
 
     The address field offers the newest visited page whose address starts
     with what is typed (http://, https:// and www. left out) in the
@@ -88,6 +108,12 @@ OPTIONS
 
     -K  Print the built-in keys (the keys file's format) and end.
 
+    -H  Do not follow the setting "javascript" at the start (the other
+        program uses it when it hands its pages over).
+
+    -t N
+        Show the Nth of the URLs' tabs.
+
 EXIT STATUS
     0 when the window was closed; 1 when it could not start (no desktop,
     no deep screen, no memory); 2 for a wrong command line.
@@ -97,8 +123,14 @@ FILES
                             adblock.css, internal.css), its about: pages
                             and its messages (Messages)
     /usr/share/licenses/netsurf/  NetSurf's licences (GPL-2.0, MIT)
+    /bin/zenith-web-js              the browser with JavaScript (the
+                                    package zenith-web-js)
+    /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
+    ~/.config/zenith-web/settings   javascript yes|no, script-time
+                                    SECONDS (1-600, 10), script-memory
+                                    KB (64-16384, 1024)
     ~/.config/zenith-web/keys       the keys (written with the defaults
-                                    when missing)
+                                    when missing; both programs')
     ~/.config/zenith-web/bookmarks  URL<Tab>title lines
     ~/.config/zenith-web/history    TIME<Tab>URL<Tab>title lines, the
                                     newest last, at most 500 kept
@@ -106,18 +138,22 @@ FILES
     ~/Downloads/                    the downloads
 
 NOTES
-    Steps 1 and 2 of DESIGN D82 (docs/d82-browser.md): at most 16 tabs
-    and 8 downloads at once; a form's file field is sent empty; no
-    JavaScript (<noscript> is shown); no SVG; HTTP/1.1 only (gzip and
-    deflate bodies), IPv4 only, no proxies; host names in ASCII only;
+    Steps 1 to 3 of DESIGN D82 (docs/d82-browser.md): at most 16 tabs
+    and 8 downloads at once; a form's file field is sent empty;
+    NetSurf's JavaScript has no XMLHttpRequest, no form.submit() and no
+    element.style, and its changes after a page's load are drawn only
+    in the title, form fields and style elements; no SVG; HTTP/1.1 only
+    (gzip and deflate bodies), IPv4 only, no proxies; host names in
+    ASCII only;
     HTTP logins are Basic only. The pointer keeps its shape over links
     and text (the display server takes no pointer picture from a normal
     window yet).
 
     It needs Zenith's display server on a graphics card (a deep screen),
     and memory: about 1.3 MB for the program and its first window, more
-    for each page (docs/d82-browser.md section 11 has the measurements).
-    8 MB of fast RAM is the least it is tested with.
+    for each page (docs/d82-browser.md section 11 has the measurements;
+    zenith-web-js's: section 15). 8 MB of fast RAM is the least it is
+    tested with.
 
 SEE ALSO
     zenith(1), wget(1), ttf2font(1), docs/d82-browser.md

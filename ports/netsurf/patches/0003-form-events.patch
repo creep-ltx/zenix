@@ -1,0 +1,123 @@
+Zenix patch 0003: form events (docs/d82-browser.md section 14)
+
+What: input and change are fired at a control the user changed (a text field typed into, a check box, a radio
+button, a selection); submit is fired at a form before it is sent (a click on its button, Return in a text field) and
+a script's preventDefault() stops the sending; a click whose event a script cancels does not follow its link or send
+its form. A text field's widget is kept across a rebuild (patch 0001) with the user's text and caret.
+Why: droppoint.se's login page checks its fields in script; scripted forms (salary) listen to input and change.
+From: netsurf-switch (github.com/etonedemid/netsurf-switch, GPL-2.0, commit 93d00ff098eba19c9a655da9a8ceeda3c9a1eae5):
+its interaction.c, form.c and box_textarea.c changes, fitted to 3.11 (the submit on Return is Zenix's).
+
+--- a/netsurf/content/handlers/html/interaction.c
++++ b/netsurf/content/handlers/html/interaction.c
+@@ -864,6 +864,7 @@
+ 		mas->result.status = messages_get("FormCheckbox");
+ 		if (mouse & BROWSER_MOUSE_CLICK_1) {
+ 			mas->gadget.control->selected = !mas->gadget.control->selected;
++			html_fire_change(mas->gadget.control);   /* (Zenix patch 0003) */
+ 			dom_html_input_element_set_checked(
+ 				(dom_html_input_element *)(mas->gadget.control->node),
+ 				mas->gadget.control->selected);
+@@ -875,6 +876,7 @@
+ 		mas->result.status = messages_get("FormRadio");
+ 		if (mouse & BROWSER_MOUSE_CLICK_1) {
+ 			form_radio_set(mas->gadget.control);
++			html_fire_change(mas->gadget.control);   /* (Zenix patch 0003) */
+ 		}
+ 		break;
+ 
+@@ -1396,9 +1398,26 @@
+ 		content_broadcast(c, CONTENT_MSG_POINTER, &msg_data);
+ 	}
+ 
+-	/* fire dom click event */
+-	if (mouse & BROWSER_MOUSE_CLICK_1) {
+-		fire_generic_dom_event(corestring_dom_click, mas.node, true, true);
++	/* fire dom click event; a script calling preventDefault() cancels
++	 * the default action (following a link, submitting a form); a
++	 * form's submit event can cancel its submission (Zenix patch 0003,
++	 * from netsurf-switch) */
++	if ((mouse & BROWSER_MOUSE_CLICK_1) && mas.node != NULL) {
++		if (!fire_generic_dom_event(corestring_dom_click, mas.node,
++				true, true)) {
++			if (mas.result.action == ACTION_GO ||
++			    mas.result.action == ACTION_SUBMIT ||
++			    mas.result.action == ACTION_JS)
++				mas.result.action = ACTION_NONE;
++		}
++	}
++	if (mas.result.action == ACTION_SUBMIT &&
++	    mas.gadget.control != NULL &&
++	    mas.gadget.control->form != NULL &&
++	    mas.gadget.control->form->node != NULL &&
++	    !fire_generic_dom_event(corestring_dom_submit,
++			mas.gadget.control->form->node, true, true)) {
++		mas.result.action = ACTION_NONE;
+ 	}
+ 
+ 	/* deferred actions that can cause this browser_window to be destroyed
+--- a/netsurf/content/handlers/html/form.c
++++ b/netsurf/content/handlers/html/form.c
+@@ -1833,9 +1833,14 @@
+ /* exported interface documented in netsurf/form.h */
+ nserror form_select_process_selection(struct form_control *control, int item)
+ {
++	nserror res;
++
+ 	assert(control != NULL);
+ 
+-	return form__select_process_selection(control->html, control, item);
++	res = form__select_process_selection(control->html, control, item);
++	if (res == NSERROR_OK)
++		html_fire_change(control);   /* (Zenix patch 0003, from netsurf-switch) */
++	return res;
+ }
+ 
+ 
+--- a/netsurf/content/handlers/html/box_textarea.c
++++ b/netsurf/content/handlers/html/box_textarea.c
+@@ -27,6 +27,7 @@
+ #include "utils/config.h"
+ #include "utils/log.h"
+ #include "utils/messages.h"
++#include "utils/corestrings.h"
+ #include "netsurf/keypress.h"
+ #include "netsurf/misc.h"
+ #include "desktop/textarea.h"
+@@ -62,7 +63,11 @@
+ 	switch (key) {
+ 	case NS_KEY_NL:
+ 	case NS_KEY_CR:
+-		if (form) {
++		if (form && form->node != NULL &&
++		    !fire_generic_dom_event(corestring_dom_submit,
++				form->node, true, true)) {
++			/* a script cancelled the submission (Zenix patch 0003) */
++		} else if (form) {
+ 			res = form_submit(content_get_url(c),
+ 					  html->bw,
+ 					  form,
+@@ -248,6 +253,10 @@
+ 		form_gadget_update_value(gadget,
+ 					 strndup(msg->data.modified.text,
+ 						 msg->data.modified.len));
++		/* (Zenix patch 0003, from netsurf-switch) */
++		if (gadget->node != NULL)
++			fire_generic_dom_event(corestring_dom_input,
++					gadget->node, true, false);
+ 		break;
+ 	}
+ }
+@@ -279,6 +288,12 @@
+ 			gadget->type == GADGET_TEXTBOX ||
+ 			gadget->type == GADGET_PASSWORD);
+ 
++	if (gadget->data.text.ta != NULL) {
++		/* box tree rebuilt: keep the widget, with the user's text
++		 * and caret (Zenix patch 0001, from netsurf-switch) */
++		return true;
++	}
++
+ 	if (gadget->type == GADGET_TEXTAREA) {
+ 		dom_html_text_area_element *textarea =
+ 				(dom_html_text_area_element *) node;
