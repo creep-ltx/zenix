@@ -972,20 +972,21 @@ slots); the kernel's region loops (a pointer check in a region, `SYS_memalloc`, 
   gave back: quick blocks would pin its chunks; not the newest chunk's untouched rest, which a heap that has just
   grown always has: flushing for it at every free kept the lists empty, audit B3-11).
 - A new chunk: the request with its headers, else 4 KB times 1.41 for each region the allocator holds (4, 6, 8, 12, 16
-  ... KB, plus 64 bytes so two 4 KB blocks fit 8 KB's), from 10 regions on at least the heap so far and 1, 2, 4 ... 32
-  MB (blocks of 8 KB and more may have taken the first regions; a heap of about 64 MB in 16 regions, never twice what
-  it uses), at most 256 MB, and one over 1 MB at most half the memory free; halved while memory is short. (Until
-  2026-12-17 a chunk was at most 4 MB: the 16 regions then held a heap of about 13 MB at most, and zenith-web failed
-  on aminet.net's front page, ~1,000 table rows, on a PiStorm with hundreds of MB free: "Memory ran low" and NetSurf's
-  error page. tools/zmalloc-test.sh's "room" checks measure what 16 regions hold.) A chunk wholly free again (after
-  its quick blocks went back) goes back to the kernel, except the first one.
+  ... KB, plus 64 bytes so two 4 KB blocks fit 8 KB's), from 10 regions on at least the heap so far (the chunks and
+  the regions of their own: a heap of about 16-20 MB in 16 regions, never much more than twice what a program uses, so
+  a small program on a 4 MB machine stays small), at most 64 MB; halved while memory is short. (Until 2026-12-17 a
+  chunk was at most 4 MB: the 16 regions held a heap of about 13 MB, and zenith-web failed on aminet.net's front page,
+  ~1,000 table rows, on a PiStorm with hundreds of MB free: "Memory ran low" and NetSurf's error page.) A chunk wholly
+  free again (after its quick blocks went back) goes back to the kernel, except the first one.
 - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 regions (6 stay for the
   heap and the program's own `SYS_memalloc`); `free` gives it back at once. Past that, big blocks go into the chunks,
   so a program runs out of memory before it runs out of regions.
-- `realloc` grows in place when the block, or the free block after it, is big enough; of that free block it takes
-  only what it needs, the rest staying free (until 2026-11-13 it took all of it: a block grown next to a new chunk's
+- `realloc` grows in place when the block, or the free block after it, is big enough; of that free block it takes only
+  what it needs, the rest staying free (until 2026-11-13 it took all of it: a block grown next to a new chunk's
   untouched rest swallowed the rest, and Lua ran out of regions parsing a 5 KB script; DESIGN D52 9, `zmalloc-host
-  grow`).
+  grow`). A `realloc` that shrinks a block to half or less, saving 256 bytes or more, moves it into a block that fits
+  and gives the old one back (NetSurf shrinks every fetched file's buffer when its fetch ends: on aminet.net the ~300
+  buffers of 64 KB kept 19 MB, until 2026-12-17; `zmalloc-host shrink`).
 - Safety stays: a pointer `malloc` did not give out, or one freed twice, is reported on standard error and ignored
   (as before); a damaged header found on the way (a free block's tag, a neighbour's when joining: a program wrote
   past its block) stops the program with status 134 and the header's address, since the lists cannot be trusted.

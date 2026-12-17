@@ -20,14 +20,14 @@
  *    free block of 64 KB or more (memory a program gave back: quick blocks would keep its chunks from going back).
  *  - A new chunk is at least the request with its headers; else 4 KB times 1.41 for every region the allocator
  *    holds (4, 6, 8, 12, 16 ... KB, plus 64 bytes so that two 4 KB blocks fit 8 KB's), and from 10 regions on at
- *    least the heap so far and 1, 2, 4 ... 32 MB (so the 16 regions hold a heap of about 64 MB, also when
- *    blocks of 8 KB and more took the first regions for themselves, and never twice what it uses), at most 256 MB, and
- *    one over 1 MB at most half the memory free; smaller when memory is short. (Until 2026-12-17 at most 4 MB: the
- *    16 regions held a heap of about 13 MB at most, and zenith-web ran out on aminet.net with plenty free.)
+ *    least the heap so far (so the last regions reach megabytes: a heap of about 20 MB in 16 regions, never much
+ *    more than twice what it uses), at most 64 MB; smaller when memory is short. (Until 2026-12-17 at most 4 MB: the
+ *    16 regions held a heap of about 13 MB, and zenith-web failed on aminet.net's front page with plenty free.)
  *  - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 (6 stay for the
  *    heap and the program's own SYS_memalloc); free() gives it back at once.
  *  - A chunk whose blocks are all free again (after its quick blocks went back) goes back to the kernel, except
  *    the first one. (A free/malloc see-saw stays on the quick lists: it never empties a chunk.)
+ * realloc() that shrinks a block to half or less (saving 256 bytes or more) moves it into a block that fits.
  * free() and realloc() check the tag: a pointer malloc did not give out (or one freed twice) is reported on
  * standard error and ignored. A header found damaged on the way (a program wrote past its block) stops the program
  * with status 134 and that header's address: the lists cannot be trusted any more. */
@@ -44,8 +44,7 @@
 #define OWN_REGS  (ZM_NREG * 5 / 8)     /* own regions only while the allocator holds fewer regions than this */
 #define BIG_REGS  (ZM_NREG * 5 / 8)     /* from this many regions held, a new chunk is at least the heap so far */
 #define CHUNK_MIN 4096u
-#define CHUNK_MAX (256u << 20)
-#define HALF_FREE (1u << 20)            /* a chunk bigger than this takes at most half the memory free */
+#define CHUNK_MAX (64u << 20)
 #define QUICK_MAX (32u * 1024)          /* more bytes than this on the medium lists: they all go back to their chunks */
 #define MALLOC_MAX 0x3FFFFFF0u          /* a request above this is refused (no size arithmetic below can wrap) */
 struct mhdr { u32 cap, tag; };
@@ -120,7 +119,7 @@ static struct zmstate {
     struct fblk *bin[NBIN];
     u32 binmap;                         /* bit i: bin i is not empty */
     struct chunk *chunks, *first;       /* the chunks held (newest first); the first one, never given back */
-    u32 nchunks, nown, heapsz;          /* chunks held, own regions held, the chunks' bytes */
+    u32 nchunks, nown, heapsz;          /* chunks held, own regions held, the bytes of both */
     struct fblk *fresh;                 /* the newest chunk's untouched rest (free, never used): not memory given
                                          * back (audit B3-11) */
 } zms;
@@ -311,6 +310,7 @@ COLD static struct mhdr *heap_get(u32 cap)
         h->cap = ((cap + 8 + 15) & ~15u) - 8;       /* a region of its own */
         h->tag = M_BIG;
         nown++;
+        heapsz += h->cap;               /* (own regions count in the heap's size: the chunks after them grow by it) */
         return h;
     }
     struct fblk *b = fit(cap);
@@ -320,19 +320,8 @@ COLD static struct mhdr *heap_get(u32 cap)
      * 16, 24 KB ...), and from BIG_REGS regions on at least the heap so far, so the last regions reach megabytes */
     u32 least = cap + 24, k = nchunks + nown < 20 ? nchunks + nown : 20;
     u32 want = (CHUNK_MIN << k / 2) / 2 * (k & 1 ? 3 : 2) + 64;     /* (+64: two 4 KB blocks fit 8 KB's chunk) */
-    if (nchunks + nown >= BIG_REGS) {   /* the last regions: at least the heap so far and 1, 2, 4, 8, 16, 32 MB
-                                         * (blocks of 8 KB and more may have taken the early ones): a heap of up to
-                                         * about 64 MB, at most twice what it holds */
-        u32 grow = heapsz, floor = (1u << 20) << (nchunks + nown - BIG_REGS);
-        if (grow < floor) grow = floor;
-        if (grow > want) want = grow;
-    }
+    if (nchunks + nown >= BIG_REGS && heapsz > want) want = heapsz;
     if (want > CHUNK_MAX) want = CHUNK_MAX;
-    if (want > HALF_FREE) {             /* never most of the machine for one program's chunk */
-        u32 mi[4] = { 0, 0, 0, 0 };
-        if (sys_meminfo(mi) >= 0 && (mi[0] + mi[1]) / 2 < want)
-            want = ((mi[0] + mi[1]) / 2 > HALF_FREE ? (mi[0] + mi[1]) / 2 : HALF_FREE) & ~15u;
-    }
     if (want < least) want = (least + 15) & ~15u;
     struct chunk *c;
     while (!(c = sys_memalloc(want)) && want / 2 >= least) want /= 2;      /* smaller if memory is short */
@@ -422,6 +411,7 @@ COLD static void own_free(struct mhdr *h)
     ZM;
     h->tag = 0;
     nown--;
+    heapsz -= h->cap;
     sys_memfree(h);
 }
 COLD static void free_blk(struct mhdr *h)
@@ -536,7 +526,20 @@ COLD ZM_API void *realloc1(void *p, zs_ulong n)
             }
         }
     }
-    if (cap <= h->cap) return p;
+    if (cap <= h->cap) {
+        /* a shrink to half or less, saving 256 bytes or more: the bytes go into a block that fits and the old one is
+         * given back (NetSurf shrinks every fetched file's buffer when its fetch ends: the 64 KB buffers of
+         * aminet.net's ~300 files kept 19 MB, three times what the page needs, until 2026-12-17) */
+        if (n && h->cap - cap >= 256 && cap <= h->cap / 2) {
+            void *q = malloc((u32)n);
+            if (q) {
+                memcpy(q, p, n);
+                free(p);
+                return q;
+            }
+        }
+        return p;
+    }
     void *q = malloc((u32)n);
     if (!q) return 0;
     memcpy(q, p, h->cap);
