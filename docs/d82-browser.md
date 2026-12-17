@@ -1,7 +1,8 @@
 # D82: the web browser (`zenith-web`): NetSurf with a native Zenith front end
 
-Revision 2, 2026-12-17: the design (sections 1-10, branch `d82-browser`) before the code; what was built and measured
-in step 1 follows in section 11; step 2's design (branch `d83-web2`) in section 12, as built in section 13. The
+Revision 3, 2026-12-17: the design (sections 1-10, branch `d82-browser`) before the code; what was built and measured
+in step 1 follows in section 11; step 2's design (branch `d83-web2`) in section 12, as built in section 13; step 3's
+(JavaScript, branch `d84-webjs`) in section 14. The
 partner's decisions: docs/decisions.md 2026-12-14 "a web browser for Zenith (NetSurf)", 2026-12-14 "a native browser,
 local rendering; host rendering as an option" and 2026-12-17 "The browser before the rest of the media work". Facts
 marked *read* come from NetSurf 3.11's source and this branch's code, *measured* from this branch's build; FS-UAE
@@ -358,3 +359,80 @@ stack guard, so the stack is 128 KB now.
   knockout off would save them at the cost of drawing every covered box. Left as is.
 - A form's file field is still sent empty (a file chooser for it).
 - The profile of layout and drawing on a real 68020 before any file goes -O2.
+
+## 14. Step 3: JavaScript, the design
+
+Branch `d84-webjs`, 2026-12-17, before the code (as built: section 15). JavaScript is part of the approved browser
+(decisions 2026-12-14: NetSurf "with Duktape JavaScript"), built after steps 1 and 2 as section 10 orders (the
+partner confirmed "the browser, then JavaScript" to the main session). Upstream stays unpatched. Facts marked *read* are from NetSurf 3.11's source
+(`content/handlers/javascript`, `content/handlers/html/dom_event.c`, `interaction.c`), *tried* from a first PC build
+of the bindings under ASan (64-bit pointers: the 68k's figures will be smaller, section 15 measures them).
+
+**In plain words.** JavaScript is a second program, `zenith-web-js`, in its own package (`zenith-web-js`, which needs
+`zenith-web`). `zenith-web` stays as small as it is. The JavaScript menu in both: "Reload with JavaScript" (F6) hands
+the page shown to `zenith-web-js`; there "Reload without JavaScript" hands it back; "Always use JavaScript" is a check
+mark kept in the settings (on: Web always starts with JavaScript). A script that runs too long is stopped (10 s, or Esc
+after its first second), and a page's scripts may hold only so much memory.
+
+- **What is built.** Duktape 2.7 as NetSurf ships it (`content/handlers/javascript/duktape/`: `duktape.c`,
+  `duk_config.h`, NetSurf's `duk_custom.h`), NetSurf's glue `dukky.c` and script content handler `content.c`, and the
+  bindings nsgenbind makes from NetSurf's `netsurf.bnd` and WebIDL: 225 C files, one an interface. nsgenbind is built
+  from the release's own source by `tools/netsurf-vendor.sh` (bison and flex on the PC, only there) and its output kept
+  in `ports/netsurf/gen/duktape/`, as the other generators' (the `#line` directives with the release's paths, not
+  the PC's). `generics.js` and `polyfill.js` become C arrays there (upstream: `xxd -i`). Everything at -Os, the a5
+  rule as the rest (Duktape's errors are longjmps: zenith-lua's `setjmp`/`longjmp` without a5,
+  `ports/lua/zenix/zlsetjmp.S`, are linked in).
+- **Two programs, one front end.** The core and the libraries are the same objects for both; `javascript/none/none.c`
+  (upstream's stand-in) is linked into `zenith-web` only. `zweb.c` is compiled twice, the second time with `ZWEB_JS`
+  (the menu's other items, Esc during a script, the bar after a stop, the "JavaScript" mark in the toolbar);
+  `zjs.c` is the second program's alone. Every other front-end file is shared.
+- **Size (tried, 68k -Os, a first link):** about 1.9 MB on disk for `zenith-web-js` against 1.13 MB: Duktape 363 KB
+  of code, the bindings and the glue 535 KB. That is the cost of the second program only; `zenith-web` does not
+  change. The bindings cover every interface of NetSurf's WebIDL (canvas, media, workers ... answer as stubs);
+  trimming the list would mean a Zenix-made WebIDL, a change of what upstream builds: not done.
+- **Memory.** One Duktape heap a tab (NetSurf makes it with the browser window); each page gets a thread with its
+  window object and the interfaces' prototypes. The PC build holds about 570 KB for a small page (64-bit). Duktape
+  allocates through `dukky.c`'s functions, which call `malloc`: the wrapped one (section 12), so memory that runs out
+  in a script empties NetSurf's caches and shows the bar like any other part of a page. On top, a cap a heap: `dukky.c`
+  is compiled with `duk_create_heap` named `zjs_create_heap` (a `-D` switch, upstream's text unchanged), which hands
+  Duktape `zjs.c`'s allocator: every block counted with the allocator's own size (`malloc_usable_size`, libc-zl's),
+  and a request past the cap (the setting `script-memory`, 1024 KB at first; section 15 sets it from the
+  measurement) refused. Duktape then collects its garbage, tries once more and throws `RangeError: alloc failed` into
+  the script; the page goes on and the bar says a script wanted more than JavaScript may hold. *Tried:* below the
+  heap's own start (the prototypes) NetSurf's error path frees a half-made object and fails (`dukky_node___fini` of a
+  null node): the cap must stay well above what a page's thread takes at its start; the reserve of section 12 covers
+  a real shortage there.
+- **Time.** Duktape asks the program every 256 K instructions (its interrupt counter) whether to stop
+  (`DUK_USE_EXEC_TIMEOUT_CHECK`, NetSurf's `dukky_check_timeout`, compiled as `zjs_check_timeout`: `zjs.c`'s). A
+  script that has run `script-time` seconds (10, upstream's limit) in one go is stopped, and so are the page's later
+  scripts (its timers, its handlers): on a 68020 a runaway `setInterval` would otherwise take the window for ten seconds
+  at every turn. After a script's first second the front end writes "A script has run for N s: Esc stops it" in the
+  status line and reads the window's keys there; Esc stops it at once (other events of those seconds are dropped and
+  the window drawn again after). Stop (Esc in the window, the toolbar's button) stops a page's scripts too. The bar
+  after a stop: "Run them again" (reload) and "Reload without JavaScript". A new page in the tab runs its scripts
+  again. The desktop itself never waits for the browser (other programs run on: Zenix's scheduler); only this window
+  is busy until the check.
+- **Hand-over.** `zenith-web` reads the settings (`~/.config/zenith-web/settings`: `javascript yes|no`,
+  `script-time`, `script-memory`, the desktop's `setting value` lines) first; with `javascript yes` it starts
+  `/bin/zenith-web-js` with its own arguments and ends, before NetSurf or the window is made. A hand-over from the menu
+  saves the cookies, ends downloads only when none runs (else it says so and stays), closes the window, ends NetSurf
+  and then starts the other program with `-H` (do not follow the setting) and the addresses (the tab shown, or every
+  tab with `-t N` for the one shown). The two never hold their memory at once. The keys file, bookmarks, history,
+  cookies and keyring logins are the same files for both. When `zenith-web-js` is not installed the menu says
+  "JavaScript needs the package zenith-web-js".
+- **What NetSurf's JavaScript does (read, then tried on the PC):** scripts while the page loads
+  (`document.write`, `getElementById`, `textContent`, `innerHTML`, `createElement` ...) change what is drawn; timers
+  (`setTimeout`, `setInterval`), handlers (`onclick` attributes, `addEventListener`) and `location.href` work.
+  **After the load NetSurf 3.11 builds no new boxes**: a change to the page is drawn only in the title, form fields'
+  values and `<style>` elements (`dom_event.c`); `element.style` is a stub, there is no `XMLHttpRequest`, no
+  `form.submit()`, and a click's `preventDefault` does not stop a form being sent. That is upstream's reach, not the
+  front end's; the tests are written to it.
+- **Asm:** none unless profiling on the 68020 shows a hot loop (Duktape's executor is the candidate); no guess.
+- **Tests.** The PC (`tools/browser-host-test.sh`): the same pages through the headless front end built a second time
+  with JavaScript: `document.write`, `getElementById` with `textContent` and `innerHTML`, a timer and a button's click
+  handler (the title and a field), a form checked by its script, a runaway loop stopped by the time limit (and the
+  page drawn after it), Esc, the cap, and the page without JavaScript showing `<noscript>`. FS-UAE
+  (`tools/browser-test.sh`, fast mode): `zenith-web-js` on the PC server's script pages (the same), the form sent by
+  its script after a good name (the server's log), the runaway loop stopped with the bar shown, the switch from
+  `zenith-web` (F6) and back, the setting kept across a start; the memory at start, after a typical page and after
+  the script-heavy page in `-v`; screenshots `zwebjs-*.png` at 1024 and 800 pixels wide.
