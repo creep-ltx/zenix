@@ -4,10 +4,10 @@ NAME
     zenith-web-js - Zenith Web with JavaScript
 
 SYNOPSIS
-    zenith-web-js [-v] [-K] [-H] [-t N] [URL...]
+    zenith-web-js [-v] [-K] [-H] [-t N] [-at X Y] [URL...]
 
 DESCRIPTION
-    The web browser zenith-web(1) with NetSurf's JavaScript (Duktape), a
+    The web browser zenith-web(1) with JavaScript (QuickJS-ng), a
     program of its own in the package zenith-web-js, so that zenith-web
     stays small. The window, the keys, the options, the files and the
     settings are zenith-web's; zenith-web(1) describes them all, the
@@ -32,8 +32,10 @@ FILES
 
 NOTES
     Step 3 of DESIGN D82 (docs/d82-browser.md sections 14 and 15: the
-    sizes and the memory). It takes about 0.9 MB more than zenith-web on
-    disk and in memory.
+    sizes and the memory). It takes about 0.8 MB more than zenith-web on
+    disk, and each page's scripts about 0.6 MB or more; a React app
+    such as lastguide several MB. Canvas 2D and Web Audio are not there
+    yet (step 4).
 
 SEE ALSO
     zenith-web(1), docs/d82-browser.md

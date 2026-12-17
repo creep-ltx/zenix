@@ -3,7 +3,9 @@ Zenix patch 0003: form events (docs/d82-browser.md section 14)
 What: input and change are fired at a control the user changed (a text field typed into, a check box, a radio
 button, a selection); submit is fired at a form before it is sent (a click on its button, Return in a text field) and
 a script's preventDefault() stops the sending; a click whose event a script cancels does not follow its link or send
-its form. A text field's widget is kept across a rebuild (patch 0001) with the user's text and caret.
+its form. A text field's widget is kept across a rebuild (patch 0001) with the user's text and caret, and the user's
+typing reaches the DOM marked as a sync (form.c), so it does not rebuild the page under the caret (in FS-UAE the keys
+after the first one were lost: the rebuild took the field's caret away).
 Why: droppoint.se's login page checks its fields in script; scripted forms (salary) listen to input and change.
 From: netsurf-switch (github.com/etonedemid/netsurf-switch, GPL-2.0, commit 93d00ff098eba19c9a655da9a8ceeda3c9a1eae5):
 its interaction.c, form.c and box_textarea.c changes, fitted to 3.11 (the submit on Return is Zenix's).
@@ -74,6 +76,26 @@ its interaction.c, form.c and box_textarea.c changes, fitted to 3.11 (the submit
  }
  
  
+@@ -2125,6 +2130,11 @@
+ 			err = dom_string_create((uint8_t *)value,
+ 						strlen(value), &str);
+ 			if (err == DOM_NO_ERR) {
++				/* (Zenix patch 0003: the user's typing reaches
++				 * the DOM as a sync, so it does not rebuild the
++				 * page under the caret: patch 0001's hook) */
++				bool was_syncing = control->syncing;
++				control->syncing = true;
+ 				if (control->type == GADGET_TEXTAREA)
+ 					err = dom_html_text_area_element_set_value(
+ 						(dom_html_text_area_element *)(control->node),
+@@ -2133,6 +2143,7 @@
+ 					err = dom_html_input_element_set_value(
+ 						(dom_html_input_element *)(control->node),
+ 						str);
++				control->syncing = was_syncing;
+ 				dom_string_unref(str);
+ 			}
+ 		}
 --- a/netsurf/content/handlers/html/box_textarea.c
 +++ b/netsurf/content/handlers/html/box_textarea.c
 @@ -27,6 +27,7 @@

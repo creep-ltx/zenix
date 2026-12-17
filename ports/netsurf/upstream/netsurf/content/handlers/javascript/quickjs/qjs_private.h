@@ -65,6 +65,10 @@ int qjs_platform_interrupt(struct jsheap *heap, uint64_t ran_ms);
 void qjs_platform_heap_gone(struct jsheap *heap);
 /* -> 1 a page's scripts may start (enough memory is free), 0 not (heap->stopped set) */
 int qjs_platform_thread_ok(struct jsheap *heap);
+/* compiled bytecode kept by the front end (NAME and KEY, the source's hash, name it): a copy (malloc) or NULL; put
+ * keeps one (the caller's buffer stays the caller's) */
+uint8_t *qjs_platform_cache_get(const char *name, uint32_t key, size_t *len);
+void qjs_platform_cache_put(const char *name, uint32_t key, const uint8_t *bc, size_t len);
 
 struct jsthread {
 	struct jsheap *heap;

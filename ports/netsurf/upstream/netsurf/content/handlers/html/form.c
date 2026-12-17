@@ -2130,6 +2130,11 @@ void form_gadget_update_value(struct form_control *control, char *value)
 			err = dom_string_create((uint8_t *)value,
 						strlen(value), &str);
 			if (err == DOM_NO_ERR) {
+				/* (Zenix patch 0003: the user's typing reaches
+				 * the DOM as a sync, so it does not rebuild the
+				 * page under the caret: patch 0001's hook) */
+				bool was_syncing = control->syncing;
+				control->syncing = true;
 				if (control->type == GADGET_TEXTAREA)
 					err = dom_html_text_area_element_set_value(
 						(dom_html_text_area_element *)(control->node),
@@ -2138,6 +2143,7 @@ void form_gadget_update_value(struct form_control *control, char *value)
 					err = dom_html_input_element_set_value(
 						(dom_html_input_element *)(control->node),
 						str);
+				control->syncing = was_syncing;
 				dom_string_unref(str);
 			}
 		}

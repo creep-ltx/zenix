@@ -3031,17 +3031,61 @@ nserror qjs_dom_setup(struct jsthread *t)
 		qjs_dump_error(ctx);
 	JS_FreeValue(ctx, setup);
 
-	/* the web platform runtime (runtime.js) */
+	/* the web platform runtime (runtime.js). (Zenix patch 0004: it is
+	 * compiled once, its bytecode kept for every later page and, through
+	 * the front end, on disk for the next start; compiling 134 KB of
+	 * JavaScript took tens of seconds a page on a 68020) */
 	{
-		/* the embedded array is not NUL terminated */
-		char *src = malloc(runtime_js_len + 1);
-		if (src != NULL) {
-			memcpy(src, runtime_js, runtime_js_len);
-			src[runtime_js_len] = '\0';
-			setup = JS_Eval(ctx, src, runtime_js_len,
-					"<netsurf-runtime>",
-					JS_EVAL_TYPE_GLOBAL);
-			free(src);
+		static uint8_t *bc;
+		static size_t bc_len;
+		static uint32_t key;
+		JSValue fn = JS_UNDEFINED;
+
+		if (key == 0) {	/* the source's FNV-1a: names its bytecode */
+			unsigned int i;
+			key = 2166136261u;
+			for (i = 0; i < runtime_js_len; i++)
+				key = (key ^ runtime_js[i]) * 16777619u;
+		}
+		if (bc == NULL)
+			bc = qjs_platform_cache_get("runtime", key, &bc_len);
+		if (bc == NULL) {
+			/* the embedded array is not NUL terminated */
+			char *src = malloc(runtime_js_len + 1);
+			if (src != NULL) {
+				memcpy(src, runtime_js, runtime_js_len);
+				src[runtime_js_len] = '\0';
+				fn = JS_Eval(ctx, src, runtime_js_len,
+					     "<netsurf-runtime>",
+					     JS_EVAL_TYPE_GLOBAL |
+					     JS_EVAL_FLAG_COMPILE_ONLY);
+				free(src);
+			}
+			if (!JS_IsException(fn) && !JS_IsUndefined(fn)) {
+				size_t n;
+				uint8_t *w = JS_WriteObject(ctx, &n, fn,
+						JS_WRITE_OBJ_BYTECODE |
+						JS_WRITE_OBJ_STRIP_SOURCE |
+						JS_WRITE_OBJ_STRIP_DEBUG);
+				if (w != NULL) {
+					bc = malloc(n);
+					if (bc != NULL) {
+						memcpy(bc, w, n);
+						bc_len = n;
+						qjs_platform_cache_put("runtime",
+							key, bc, n);
+					}
+					js_free(ctx, w);
+				}
+			}
+		} else {
+			fn = JS_ReadObject(ctx, bc, bc_len,
+					   JS_READ_OBJ_BYTECODE);
+		}
+		if (JS_IsException(fn)) {
+			qjs_dump_error(ctx);
+		} else if (!JS_IsUndefined(fn)) {
+			setup = JS_EvalFunction(ctx, fn);	/* (takes fn) */
 			if (JS_IsException(setup))
 				qjs_dump_error(ctx);
 			JS_FreeValue(ctx, setup);

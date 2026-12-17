@@ -141,24 +141,32 @@ F6, SF6 = "key 0x55", "key 0x55 0x%02x" % SHIFT
 
 
 def jspart(hp):
-    """the third and fourth starts (section 14): the window at FRAME (-at; a hand-over keeps the place)"""
+    """the third and fourth starts (section 14): the window at FRAME (-at; a hand-over keeps the place). A 68020
+    takes long over the first page with JavaScript (runtime.js compiled, its bytecode kept): the steps wait for the
+    titles the pages' scripts set (ztgallery waittitle)"""
     run = "run /bin/sudo -u user /bin/zenith-web -v -at %d %d" % FRAME
     h = "http://rsa.test:%s/" % hp
-    s = [run + " " + h + "js.html", "sleep 8000"] + jsdump("nojs")
-    s += [F6, "sleep 25000"] + jsdump("js")                 # zenith-web-js: the program loaded, the page, its timer
-    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSBTN, "sleep 3000"] + jsdump("click")
-    s += go(h + "jsform.html", 10000)
-    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSSEND, "sleep 3000"] + jsdump("short")
-    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSNAME, "sleep 800"] + typ("ra")    # (the caret after "ab")
-    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSSEND, "sleep 8000"] + jsdump("sent")
-    s += go(h + "jsheavy.html", 40000) + jsdump("heavy")
-    s += [SF6, "sleep 1500"]                                # Always use JavaScript (Shift+F6: saved, stays here)
-    s += go(h + "jsloop.html", 20000) + jsdump("loop")
-    s += go(h + "jsloop.html", 4000) + [ESC, "sleep 6000"] + jsdump("esc")
-    s += go(h + "js.html", 15000) + [F6, "sleep 12000"] + jsdump("back")
+    W8 = lambda secs, title: ["waittitle %d %s" % (secs, title)]
+    s = [run + " " + h + "js.html", "sleep 8000"] + W8(120, "Script page") + ["sleep 4000"] + jsdump("nojs")
+    s += [F6, "sleep 2000"] + W8(600, "Timer ran") + ["sleep 3000"] + jsdump("js")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSBTN, "sleep 1000"] + W8(120, "Clicked") + ["sleep 3000"]
+    s += jsdump("click")
+    s += go(h + "jsform.html", 1000) + W8(300, "Script form") + ["sleep 8000"]
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSSEND, "sleep 1000"] + W8(120, "Name too short")
+    s += ["sleep 2000"] + jsdump("short")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSNAME, "sleep 1500"] + typ("ra")    # (the caret after "ab")
+    s += ["sleep 2000", "frameat %d %d" % FRAME, "clickin %d %d" % JSSEND, "sleep 1000"] + W8(300, "Search page")
+    s += ["sleep 3000"] + jsdump("sent")
+    s += go(h + "jsheavy.html", 1000) + W8(300, "Heavy") + ["sleep 120000"] + jsdump("heavy")
+    s += [SF6, "sleep 3000"]                                # Always use JavaScript (Shift+F6: saved, stays here)
+    # the runaway loop: its page names itself "Looping" just before the loop
+    s += go(h + "jsloop.html", 500) + W8(300, "Looping") + ["sleep 16000"] + jsdump("loop")
+    s += go(h + "jsloop.html", 500) + W8(300, "Looping") + ["sleep 3500", ESC, "sleep 6000"] + jsdump("esc")
+    s += go(h + "js.html", 1000) + W8(300, "Timer ran") + ["sleep 2000", F6, "sleep 3000"] + W8(300, "Script page")
+    s += ["sleep 5000"] + jsdump("back")
     s += ctrl("q", 3000)
-    s += [run, "sleep 30000"] + jsdump("setting")           # the setting: zenith-web-js starts instead
-    s += [SF6, "sleep 12000"] + jsdump("off")               # turned off: zenith-web again
+    s += [run, "sleep 5000"] + W8(600, "Welcome to NetSurf") + ["sleep 5000"] + jsdump("setting")   # (zenith-web-js)
+    s += [SF6, "sleep 40000"] + W8(300, "Welcome to NetSurf") + ["sleep 5000"] + jsdump("off")      # (zenith-web)
     s += ctrl("q", 3000)
     return s
 
@@ -200,9 +208,9 @@ def script(hp, sp):
     s += go(h + "deep.html", 10000) + dump("deep")
     if SITES:                               # Aminet (a copy): the front page, a search, a readme
         a = "http://aminet.test:%s/" % hp
-        s += go(a, 40000) + dump("aminet")
-        s += go(a + "search?query=lha", 20000) + dump("aminet-search")
-        s += go(a + "package/util/arc/lha", 20000) + dump("aminet-readme")
+        s += go(a, 1200000) + dump("aminet")         # (235 KB and ~350 pictures: minutes on a 68020)
+        s += go(a + "search?query=lha", 240000) + dump("aminet-search")
+        s += go(a + "package/util/arc/lha", 120000) + dump("aminet-readme")
     s += ctrl("q", 2500)
     # the second start: the bookmark from the list (the cookie again), the completion, the login from the keyring
     s += [run, "sleep 5000"]
@@ -231,12 +239,12 @@ def lowscript(hp):
 
 
 def sitescript(hp):
-    """the third boot (step 3, section 14): the partner's sites (copies on the PC's server) in zenith-web-js on the
-    machine it is for: FS-UAE's 68060 with 64 MB (the partner's 060 has 64 MB). As root (no keyring needed)."""
+    """the third boot (step 3, section 14): the partner's sites (copies on the PC's server) in zenith-web-js with
+    64 MB, root's script-time 600 s (a stock 68020's times are measured). As root (no keyring needed)."""
     run = "run /bin/zenith-web-js -v -at %d %d http://bytebandit.test:%s/lastguide/" % (FRAME + (hp,))
-    s = ["session", "sleep 1500", run, "sleep 120000"] + jsdump("lastguide")
-    s += go("http://bytebandit.test:%s/salary/" % hp, 30000) + jsdump("salary")
-    s += go("http://droppoint.test:%s/login.php" % hp, 40000) + jsdump("droppoint")
+    s = ["session", "sleep 1500", run, "sleep 900000"] + jsdump("lastguide")
+    s += go("http://bytebandit.test:%s/salary/" % hp, 240000) + jsdump("salary")
+    s += go("http://droppoint.test:%s/login.php" % hp, 240000) + jsdump("droppoint")
     s += ctrl("q", 3000)
     s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
     print("\n".join(s))
@@ -293,6 +301,8 @@ def count(raw, rgb, tol=6, box=None):
     a = np.frombuffer(open(raw, "rb").read(), np.uint8)
     a = a[:a.size // 4 * 4].reshape(-1, 4).astype(np.int16)
     if box:
+        if a.shape[0] < W * H:
+            return 0
         a = a[:W * H].reshape(H, W, 4)[box[1]:box[3], box[0]:box[2]].reshape(-1, 4)
     m = (abs(a[:, 1] - rgb[0]) <= tol) & (abs(a[:, 2] - rgb[1]) <= tol) & (abs(a[:, 3] - rgb[2]) <= tol)
     return int(m.sum())

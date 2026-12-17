@@ -1097,6 +1097,7 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
             mem_report("at done");
             zmem_profile();
         }
+        g->t0 = 0;                      /* (a second "done" of the same load says 0 ms) */
         if (g == G) zweb_status("Done");
         if (g == G && !strncmp(g->title, "about:query/", 12)) {
             /* NetSurf's error page without its own title: it could not even be made (memory ran out): the bar says

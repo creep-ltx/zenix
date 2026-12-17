@@ -4,8 +4,8 @@ NAME
     zenith-web, zenith-web-js - Zenith Web: the web browser
 
 SYNOPSIS
-    zenith-web [-v] [-K] [-H] [-t N] [URL...]
-    zenith-web-js [-v] [-K] [-H] [-t N] [URL...]
+    zenith-web [-v] [-K] [-H] [-t N] [-at X Y] [URL...]
+    zenith-web-js [-v] [-K] [-H] [-t N] [-at X Y] [URL...]
 
 DESCRIPTION
     A web browser for Zenith (zenith(1); the package zenith-web): NetSurf's
@@ -18,20 +18,27 @@ DESCRIPTION
 
     JavaScript: zenith-web runs no scripts (a page's <noscript> part is
     shown). zenith-web-js (the package zenith-web-js) is the same
-    browser with NetSurf's JavaScript (Duktape). The JavaScript menu, or
-    F6, reloads the page shown in the other one ("Reload with
+    browser with JavaScript: QuickJS-ng (ES2023: let and const, arrow
+    functions, classes, async and await, module scripts), the DOM,
+    events, timers, promises, fetch and XMLHttpRequest, localStorage and
+    history; a page that a script changes is laid out and drawn again.
+    It is meant for bigger machines (a 68060, the PiStorm): a 68020
+    runs small scripts, but big ones take minutes. The JavaScript menu,
+    or F6, reloads the page shown in the other one ("Reload with
     JavaScript", "Reload without JavaScript"): the window closes and the
-    other program opens the page. "Always use JavaScript" (Shift+F6) is
-    kept in the settings: zenith-web then starts zenith-web-js at once,
-    and turning it off hands the page back. A script that runs longer
-    than script-time (10 s) is stopped, and so are that page's later
-    scripts; once a script has run a second the status line says so and
-    Esc stops it. Stop (Esc) stops a page's scripts too. The bar then
+    other program opens the page in its place. "Always use JavaScript"
+    (Shift+F6) is kept in the settings: zenith-web then starts
+    zenith-web-js at once, and turning it off hands the page back. A
+    script that has run longer than script-time (10 s; the time it
+    takes to compile a script is not counted) is stopped, and so are
+    that page's later scripts; once a script has run 2 s the status
+    line says so and Esc stops it (other keys and clicks of that time
+    are dropped). Stop (Esc) stops a page's scripts too. The bar then
     offers to run them again or to reload without JavaScript. A page's
-    scripts may hold script-memory (1024 KB) at most; past it a script
-    fails and the page goes on. NetSurf draws what scripts do while a
-    page loads; after the load only changes to the title, form fields
-    and style elements are drawn.
+    scripts may hold script-memory (8192 KB) at most; past it a script
+    fails and the page goes on as far as it got. When less than 1.5 MB
+    is free a page is shown without its scripts and the bar says why;
+    when zenith-web-js would not fit, F6 says so and nothing closes.
 
     The window: Back, Forward, Reload and Stop, the address field (Return
     goes there), the tab bar (shown with two tabs or more; a click on a
@@ -114,6 +121,10 @@ OPTIONS
     -t N
         Show the Nth of the URLs' tabs.
 
+    -at X Y
+        Put the window's frame at X, Y (a hand-over keeps the window
+        where it was).
+
 EXIT STATUS
     0 when the window was closed; 1 when it could not start (no desktop,
     no deep screen, no memory); 2 for a wrong command line.
@@ -128,7 +139,10 @@ FILES
     /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
     ~/.config/zenith-web/settings   javascript yes|no, script-time
                                     SECONDS (1-600, 10), script-memory
-                                    KB (64-16384, 1024)
+                                    KB (64-16384, 8192)
+    ~/.cache/zenith-web/            zenith-web-js's compiled bytecode of
+                                    its own JavaScript (made at the
+                                    first page; may be removed)
     ~/.config/zenith-web/keys       the keys (written with the defaults
                                     when missing; both programs')
     ~/.config/zenith-web/bookmarks  URL<Tab>title lines

@@ -134,7 +134,7 @@ fi
 # step 3: JavaScript (zenith-web-js's engine). A run: the page, its environment; the drawing's lines into a file
 js() {   # NAME PAGE [VAR=VALUE...]
     local n=$1 pg=$2; shift 2
-    env ASAN_OPTIONS=detect_leaks=0 "$@" timeout 120 "$T/browser-host-js" "$PWD/$R" "file://$P/$pg" 800 \
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 120 "$T/browser-host-js" "$PWD/$R" "file://$P/$pg" 800 \
         > "$T/js-$n.txt" 2> "$T/js-$n.err"
 }
 cp tools/tests/browser/js*.html "$P/"
@@ -160,6 +160,9 @@ def run(n):
     return lines, first, after
 def texts(ls): return [m.group(1) for m in (re.match(r"text -?\d+ -?\d+ \d+ \d+ \w+ '(.*)'$", l) for l in ls) if m]
 def has(ls, line): return line in ls
+import os
+check(any(f.startswith("runtime-") and f.endswith(".bc") for f in os.listdir(t + "/.cache/zenith-web")),
+      "runtime.js's bytecode kept in ~/.cache/zenith-web")
 L, F, A = run("page")
 tf = texts(F)
 check("Skrivet av skriptet" in tf and any(l.startswith("rect 8 ") and l.endswith("40a040") for l in F),
@@ -202,7 +205,7 @@ if python3 tools/browser-sites.py fetch "$T/sites" 2>"$T/sites.err"; then
     F=$T/sites/files
     site() {   # NAME PAGE [VAR=VALUE...]
         local n=$1 pg=$2; shift 2
-        env ASAN_OPTIONS=detect_leaks=0 "$@" timeout 300 "$T/browser-host-js" "$PWD/$R" "file://$F/$pg" 800 \
+        env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 300 "$T/browser-host-js" "$PWD/$R" "file://$F/$pg" 800 \
             > "$T/site-$n.txt" 2> "$T/site-$n.err"
     }
     site lg bytebandit.xyz/lastguide/index.html ZJS_CAP=65536 WAIT=8000; check $? "lastguide's copy loaded (React, a 525 KB module)" "$(tail -3 "$T/site-lg.err")"

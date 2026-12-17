@@ -8,7 +8,9 @@ document.write while the page is parsed (into the parser, as NetSurf's own Dukta
 scripts: a runtime is made by the front end (qjs_platform_runtime: its allocator, memory cap and stack limit), asked
 at every interrupt while a script runs (qjs_platform_interrupt: the time limit, Esc) and before a page's scripts
 start (qjs_platform_thread_ok: enough memory free), and told when a runtime goes; a page whose scripts were stopped
-runs none until the front end lets it (jsheap.stopped).
+runs none until the front end lets it (jsheap.stopped). runtime.js (134 KB) is compiled once and its bytecode kept
+for every later page and, through the front end, on disk (qjs_platform_cache_get/put): compiling it took tens of
+seconds a page on a 68020.
 Why: QuickJS-ng (ES2023) replaces Duktape (ES5) for the partner's sites; the back end was written for NetSurf's git
 head and a machine without these limits.
 From: netsurf-switch (github.com/etonedemid/netsurf-switch, GPL-2.0, commit 93d00ff098eba19c9a655da9a8ceeda3c9a1eae5),
@@ -82,7 +84,7 @@ its content/handlers/javascript/quickjs; the changes are Zenix's.
  		return NSERROR_NOMEM;
 --- a/netsurf/content/handlers/javascript/quickjs/qjs_private.h
 +++ b/netsurf/content/handlers/javascript/quickjs/qjs_private.h
-@@ -50,8 +50,22 @@
+@@ -50,8 +50,26 @@
  
  	int nthreads;  /* live contexts */
  	bool dying;    /* destroy requested while contexts were live */
@@ -101,6 +103,10 @@ its content/handlers/javascript/quickjs; the changes are Zenix's.
 +void qjs_platform_heap_gone(struct jsheap *heap);
 +/* -> 1 a page's scripts may start (enough memory is free), 0 not (heap->stopped set) */
 +int qjs_platform_thread_ok(struct jsheap *heap);
++/* compiled bytecode kept by the front end (NAME and KEY, the source's hash, name it): a copy (malloc) or NULL; put
++ * keeps one (the caller's buffer stays the caller's) */
++uint8_t *qjs_platform_cache_get(const char *name, uint32_t key, size_t *len);
++void qjs_platform_cache_put(const char *name, uint32_t key, const uint8_t *bc, size_t len);
 +
  struct jsthread {
  	struct jsheap *heap;
@@ -146,6 +152,78 @@ its content/handlers/javascript/quickjs; the changes are Zenix's.
  	return JS_UNDEFINED;
  }
  
+@@ -3014,17 +3031,61 @@
+ 		qjs_dump_error(ctx);
+ 	JS_FreeValue(ctx, setup);
+ 
+-	/* the web platform runtime (runtime.js) */
++	/* the web platform runtime (runtime.js). (Zenix patch 0004: it is
++	 * compiled once, its bytecode kept for every later page and, through
++	 * the front end, on disk for the next start; compiling 134 KB of
++	 * JavaScript took tens of seconds a page on a 68020) */
+ 	{
+-		/* the embedded array is not NUL terminated */
+-		char *src = malloc(runtime_js_len + 1);
+-		if (src != NULL) {
+-			memcpy(src, runtime_js, runtime_js_len);
+-			src[runtime_js_len] = '\0';
+-			setup = JS_Eval(ctx, src, runtime_js_len,
+-					"<netsurf-runtime>",
+-					JS_EVAL_TYPE_GLOBAL);
+-			free(src);
++		static uint8_t *bc;
++		static size_t bc_len;
++		static uint32_t key;
++		JSValue fn = JS_UNDEFINED;
++
++		if (key == 0) {	/* the source's FNV-1a: names its bytecode */
++			unsigned int i;
++			key = 2166136261u;
++			for (i = 0; i < runtime_js_len; i++)
++				key = (key ^ runtime_js[i]) * 16777619u;
++		}
++		if (bc == NULL)
++			bc = qjs_platform_cache_get("runtime", key, &bc_len);
++		if (bc == NULL) {
++			/* the embedded array is not NUL terminated */
++			char *src = malloc(runtime_js_len + 1);
++			if (src != NULL) {
++				memcpy(src, runtime_js, runtime_js_len);
++				src[runtime_js_len] = '\0';
++				fn = JS_Eval(ctx, src, runtime_js_len,
++					     "<netsurf-runtime>",
++					     JS_EVAL_TYPE_GLOBAL |
++					     JS_EVAL_FLAG_COMPILE_ONLY);
++				free(src);
++			}
++			if (!JS_IsException(fn) && !JS_IsUndefined(fn)) {
++				size_t n;
++				uint8_t *w = JS_WriteObject(ctx, &n, fn,
++						JS_WRITE_OBJ_BYTECODE |
++						JS_WRITE_OBJ_STRIP_SOURCE |
++						JS_WRITE_OBJ_STRIP_DEBUG);
++				if (w != NULL) {
++					bc = malloc(n);
++					if (bc != NULL) {
++						memcpy(bc, w, n);
++						bc_len = n;
++						qjs_platform_cache_put("runtime",
++							key, bc, n);
++					}
++					js_free(ctx, w);
++				}
++			}
++		} else {
++			fn = JS_ReadObject(ctx, bc, bc_len,
++					   JS_READ_OBJ_BYTECODE);
++		}
++		if (JS_IsException(fn)) {
++			qjs_dump_error(ctx);
++		} else if (!JS_IsUndefined(fn)) {
++			setup = JS_EvalFunction(ctx, fn);	/* (takes fn) */
+ 			if (JS_IsException(setup))
+ 				qjs_dump_error(ctx);
+ 			JS_FreeValue(ctx, setup);
 --- a/netsurf/content/handlers/javascript/quickjs/qjs_native.c
 +++ b/netsurf/content/handlers/javascript/quickjs/qjs_native.c
 @@ -47,6 +47,7 @@

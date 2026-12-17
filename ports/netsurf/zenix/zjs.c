@@ -11,12 +11,17 @@
  *    page is shown without its scripts and the bar says why, rather than failing on the way (a 4 MB machine);
  *  - a script that has run zjs_limit ms in one go is stopped, and so are the page's later scripts; after 2 s the
  *    front end is asked whether the user pressed Esc (zweb_js_running). A stopped page's scripts stay stopped until
- *    the tab shows another page (zjs_page_new) or the user runs them again. */
+ *    the tab shows another page (zjs_page_new) or the user runs them again.
+ *  - the back end's own JavaScript (runtime.js, 134 KB) is compiled once; its bytecode is kept in
+ *    ~/.cache/zenith-web/NAME-KEY.bc (KEY: the source's hash; QuickJS's bytecode is this build's: a header with its
+ *    length and a check sum guards it, and the build's QuickJS version is in the name) for the next start. */
 #include <malloc.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <quickjs/quickjs.h>
 #include "utils/errors.h"
 #include "javascript/quickjs/qjs_private.h"
@@ -210,4 +215,72 @@ size_t zjs_bytes(void)
     for (int i = 0; i < NHEAP; i++)
         if (H[i].heap) n += H[i].bytes;
     return n;
+}
+
+/* ---- the bytecode cache: "ZJSB", the length, an FNV-1a of the bytes (big-endian words), then the bytes ---- */
+#define BCMAX (1024u << 10)
+static uint32_t fnv(const uint8_t *p, size_t n)
+{
+    uint32_t h = 2166136261u;
+    while (n--)
+        h = (h ^ *p++) * 16777619u;
+    return h;
+}
+
+static int cache_path(char *out, size_t room, const char *name, uint32_t key)
+{
+    const char *home = getenv("HOME");
+    if (!home || !*home)
+        return -1;
+    snprintf(out, room, "%s/.cache", home);
+    mkdir(out, 0755);
+    snprintf(out, room, "%s/.cache/zenith-web", home);
+    mkdir(out, 0700);
+    return snprintf(out, room, "%s/.cache/zenith-web/%s-%s-%08lx.bc", home, name, JS_GetVersion(),
+                    (unsigned long)key) < (int)room ? 0 : -1;
+}
+
+uint8_t *qjs_platform_cache_get(const char *name, uint32_t key, size_t *len)
+{
+    char path[300];
+    unsigned char h[12];
+    if (cache_path(path, sizeof path, name, key) < 0)
+        return 0;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    uint8_t *b = 0;
+    if (fread(h, 1, 12, f) == 12 && !memcmp(h, "ZJSB", 4)) {
+        size_t n = (size_t)h[4] << 24 | (size_t)h[5] << 16 | (size_t)h[6] << 8 | h[7];
+        uint32_t sum = (uint32_t)h[8] << 24 | (uint32_t)h[9] << 16 | (uint32_t)h[10] << 8 | h[11];
+        if (n && n <= BCMAX && (b = malloc(n)) && (fread(b, 1, n, f) != n || fnv(b, n) != sum)) {
+            free(b);
+            b = 0;
+        }
+        if (b) *len = n;
+    }
+    fclose(f);
+    zweb_log("js: %s's bytecode %s", name, b ? "read from the cache" : "not cached: compiled");
+    return b;
+}
+
+void qjs_platform_cache_put(const char *name, uint32_t key, const uint8_t *bc, size_t len)
+{
+    char path[300], tmp[310];
+    if (len > BCMAX || cache_path(path, sizeof path, name, key) < 0)
+        return;
+    snprintf(tmp, sizeof tmp, "%s.new~", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f)
+        return;
+    uint32_t sum = fnv(bc, len);
+    unsigned char h[12] = { 'Z', 'J', 'S', 'B', (unsigned char)(len >> 24), (unsigned char)(len >> 16),
+                            (unsigned char)(len >> 8), (unsigned char)len, (unsigned char)(sum >> 24),
+                            (unsigned char)(sum >> 16), (unsigned char)(sum >> 8), (unsigned char)sum };
+    int ok = fwrite(h, 1, 12, f) == 12 && fwrite(bc, 1, len, f) == len;
+    if (fclose(f) != 0 || !ok || rename(tmp, path) != 0) {
+        remove(tmp);
+        return;
+    }
+    zweb_log("js: %s's bytecode kept (%lu bytes)", name, (unsigned long)len);
 }

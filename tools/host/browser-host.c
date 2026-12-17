@@ -36,6 +36,7 @@
 #include "zslim.h"
 #endif
 #include "netsurf/mouse.h"
+#include "netsurf/keypress.h"
 #ifdef HOST_JS
 #include <stdarg.h>
 #include "zweb.h"
@@ -321,6 +322,22 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (browser_host_measure)
         browser_host_measure("drawn");
+    if (getenv("CLICKXY") && getenv("TYPE")) {          /* a field clicked at X Y and TYPE typed into it */
+        int x = atoi(getenv("CLICKXY")), y = atoi(strchr(getenv("CLICKXY"), ' ') + 1);
+        browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, x, y);
+        browser_window_mouse_click(bw, BROWSER_MOUSE_CLICK_1, x, y);
+        for (const char *k = getenv("TYPE"); *k; k++) {
+            printf("key %c %d\n", *k, browser_window_key_press(bw, (uint32_t)(unsigned char)*k));
+            for (long until = now_ms() + 100; now_ms() < until; ) {
+                sched_run();
+                struct timespec ts = { 0, 2000000 };
+                nanosleep(&ts, 0);
+            }
+        }
+        browser_window_reformat(bw, false, page_w, 600);
+        printf("typed\n");
+        browser_window_redraw(bw, 0, 0, &clip, &ctx);
+    }
 #ifdef HOST_JS
     if ((find_text = getenv("CLICK")) != NULL) {        /* the text clicked, the timers run, drawn again */
         quiet = true;

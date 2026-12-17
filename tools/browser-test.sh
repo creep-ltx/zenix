@@ -33,7 +33,8 @@ make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zeni
     "$B/zenith.zx" "$B/zenith-web.zx" "$B/zenith-web-js.zx" "$B/tlspipe.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
-e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 96M >"$OUT/resize.log" 2>&1 ||
+# (320 MB: about 45 screenshots of 2.6 MB each are written to it)
+e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 320M >"$OUT/resize.log" 2>&1 ||
     { echo "FAIL the image could not be grown"; exit 1; }
 P=$OUT/pages; rm -rf "$P"; mkdir -p "$P"
 cp tools/tests/browser/* "$P/" && python3 tools/browser-check.py pics "$P" || { echo "FAIL the test pages"; exit 1; }
@@ -83,6 +84,9 @@ R=ports/netsurf/upstream/netsurf/resources
     done
     echo "rm /usr/share/zenith-web/Messages"; echo "write ports/netsurf/gen/Messages /usr/share/zenith-web/Messages"
     echo "sif /usr/share/zenith-web/Messages mode 0100644"
+    printf '# zenith-web (the sites boot: root)\nscript-time 600\n' > "$D/settings"
+    echo "mkdir /root/.config"; echo "mkdir /root/.config/zenith-web"
+    echo "rm /root/.config/zenith-web/settings"; echo "write $D/settings /root/.config/zenith-web/settings"
     echo "rm /home/user/local.html"; echo "write tools/tests/browser/local.html /home/user/local.html"
     echo "sif /home/user/local.html mode 0100644"
 } > "$OUT/debugfs.cmd"
@@ -91,9 +95,11 @@ sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zw.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=9000 timeout -k 20 9100 python3 tools/shot.py "$OUT/zw.fs-uae" "$OUT/zw-script.txt" "$OUT/zw" \
     >"$OUT/shot.log" 2>&1
-# the third boot (step 3): the partner's sites in zenith-web-js on the machine it is for (FS-UAE's 68060, 64 MB)
+# the third boot (step 3): the partner's sites in zenith-web-js with plenty of memory (64 MB on Zorro III) and root's
+# script-time at its most (600 s): how long a stock 68020 takes is measured (FS-UAE's 68060 has an MMU, under which
+# ztgallery's pretend card cannot be made; a faster CPU setting hangs FS-UAE's IDE: tools/fsuae_conf.py)
 if [ -n "$ZWEB_SITES" ]; then
-    ZENIX_FSUAE_SET="cpu=68060;fast_memory=8192;zorro_iii_memory=65536" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zs.fs-uae" || exit 1
+    ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=65536" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zs.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
         >"$OUT/shot-sites.log" 2>&1
 fi
