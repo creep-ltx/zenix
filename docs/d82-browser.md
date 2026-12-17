@@ -144,8 +144,8 @@ code, *measured* from this branch's build; FS-UAE figures are an emulator's, nev
 
 - **The minimum Zenix is made for** is a stock A1200 with 4 MB of fast RAM. A web browser cannot live in what is
   left there: NetSurf's DOM, box tree and caches for one ordinary page take megabytes (section 11 measures). **The
-  browser asks for 8 MB of fast RAM or more** and says so on start when the machine has less (it still starts:
-  `file://` pages and small sites fit). The partner's machines: the 060 with 64 MB and the PiStorm are where it is
+  browser asks for 8 MB of fast RAM or more**; step 2 makes it say so at the start when less is free (section 11:
+  with too little, NetSurf drops a page's style sheets without a word). The partner's machines: the 060 with 64 MB and the PiStorm are where it is
   meant to be used; the stock A1200 + 8 MB is the floor that is tested.
 - **NetSurf's knobs set for Zenix** (its options, `nsoption`): the memory cache 1 MB (upstream 12 MB), the image
   cache 1 MB, no disc cache (`no_backing_store`), at most 4 fetches, 2 per host. The front end frees decoded
@@ -166,12 +166,13 @@ code, *measured* from this branch's build; FS-UAE figures are an emulator's, nev
 ## 9. Tests
 
 - **On the PC** (`tools/browser-host-test.sh`): the same core and libraries built for the PC with a small headless
-  front end (`ports/netsurf/zenix/host.c`: plotters that record what is drawn, Go's widths from the TrueType file
-  through the system's own TrueType reader), the test pages loaded from files, the recorded drawing compared with what
+  front end (`tools/host/browser-host.c`, in the way of upstream's monkey: plotters that write what is drawn, every
+  character half its size wide), the test pages loaded from files, the recorded drawing compared with what
   the pages say (texts at their places, floats beside, table cells in rows, the flex items in one line, the Swedish
   letters as UTF-8). Built with AddressSanitizer and UBSan: the upstream code meets a new C library and a new front
   end.
-- **In FS-UAE** (`tools/browser-test.sh`): an A1200 with a 68020, 8 MB of fast RAM, the A2065 network (slirp) and a
+- **In FS-UAE** (`tools/browser-test.sh`): an A1200 with a 68020, 8 MB of fast RAM and 16 MB on Zorro III (the
+  pretend card's 2.5 MB live in fast RAM, which a real card's do not: section 11), the A2065 network (slirp) and a
   pretend card of 1024 x 640; the PC serves the test pages over HTTP and one over HTTPS with a test CA made at the run
   (as `tools/zmail-test.sh`); zenith-web opens a `file://` page, the HTTP pages (CSS layout: floats, flexbox,
   tables, pictures, Swedish text), follows a link, goes back and forward, scrolls, and loads the HTTPS page;
@@ -188,4 +189,56 @@ code, *measured* from this branch's build; FS-UAE figures are an emulator's, nev
 
 ## 11. As built (step 1)
 
-(Filled in as step 1 is built and measured.)
+Built 2026-12-17 on branch `d82-browser`; *measured* with this branch's build and in FS-UAE (an emulator: no speed is
+claimed).
+
+**What works** (`tools/browser-test.sh`, all 34 checks passed; screenshots `zweb-*.png`): a `file://` page, the HTTP
+test page (its style sheet, a float with the text beside it, three flex items in a row, a table with a coloured
+cell, PNG, JPEG and GIF pictures, Swedish letters), a link followed by a click, Back, the page scrolled to its end
+(Ctrl+Down), an HTTPS page with the run's test CA typed into the address field. The same page's layout is checked
+on the PC from NetSurf's drawing orders under ASan and UBSan (`tools/browser-host-test.sh`, 16 checks, among them
+zsys.c's iconv).
+
+**Sizes** (68k, -Os, `-fno-jump-tables`):
+
+| | bytes |
+|---|---|
+| `/bin/zenith-web` on disk (ZEXL file) | 1,196,760 (511,392 gzip -9: the package) |
+| its image: code / read-only data / data / BSS | 764,286 / 295,348 / 28,892 / 243,608 |
+| of which the libraries (libcss, libdom, hubbub, parserutils, wapcaplet, nsutils, nsgif, nsbmp): code+data | 710,297 |
+| of which NetSurf's core | 671,651 (BSS 197,226) |
+| the biggest single items | hubbub's entity table 209,358 (read-only); the knockout's arrays 188,928 (BSS) |
+
+**Memory** (the program's `-v` lines; the process's own memory as the kernel counts it):
+
+| when | held | |
+|---|---|---|
+| at start (NetSurf initialised, before the window) | 1,390 KB | |
+| with its window | 1,546 KB | |
+| after the `file://` page | about 2.0 MB | 0.5 MB for NetSurf's style sheets and a small page |
+| after the HTTP test page (5 files, 3 pictures) | about 2.6 MB | |
+| at the end (5 pages visited, the memory cache's 1 MB filled) | 3,803 KB | |
+
+The pictures' copies in the server: 27 KB for the test page.
+
+**Found on the way:**
+- With 8 MB of fast RAM and the pretend card in it (2.5 MB at 1024 x 640 x 32), 444 KB were free when the browser
+  had started and 183 KB after the first page: NetSurf then **drew the page without any style sheet** (no error
+  shown: the CSS contents could not be made). With the card's memory off the 8 MB (as on a real machine) about 3 MB
+  are free: enough for small pages, not for big ones. Step 2: the low-memory warning at the start and NetSurf's
+  low-memory path (its caches emptied when `malloc` fails).
+- **The server's clip must follow NetSurf's.** A text order set the server's clip to its box; the fills after it
+  (clipped only on the client) were cut to that old clip: boxes one pixel wide. Now every NetSurf `clip` sets the
+  server's.
+- upstream registers curl's fetcher only `WITH_CURL`; the flag is given to `content/fetch.c` alone (elsewhere it
+  would pull in curl's date parser).
+- A body that ends exactly at the end of a read: the HTTP core answers `HTTP_END` only when asked again with no
+  bytes; the fetcher asks (else a kept-alive connection waits for its time limit).
+- mkzexe's a5 check read a switch's inline jump table as an instruction using a5: `-fno-jump-tables`.
+
+**Left for step 2:** tabs, bookmarks (NetSurf's hotlist), the history list, downloads into zenith-files, the
+keyring for logins (`misc.login`), the keys file and menus, `gzip`, cookies saved (`urldb_save_cookies`), form text
+fields' caret (`place_caret`) and the pointer shapes, the low-memory warning, the stack measured on deep pages (64 KB
+now), a profile of layout and drawing on the 68020 before any file goes -O2, smaller fixed tables (hubbub's entities,
+the knockout's arrays), the text's baseline in tall line boxes (it sits a little low), the page fonts' measured
+widths past Latin-1. JavaScript (section 8) is step 3.
