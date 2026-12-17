@@ -20,8 +20,8 @@
  *    free block of 64 KB or more (memory a program gave back: quick blocks would keep its chunks from going back).
  *  - A new chunk is at least the request with its headers; else 4 KB times 1.41 for every region the allocator
  *    holds (4, 6, 8, 12, 16 ... KB, plus 64 bytes so that two 4 KB blocks fit 8 KB's), and from 10 regions on at
- *    least the heap so far and 512 KB, 1, 2 ... MB, from 13 on twice the heap (so the last regions reach tens of
- *    megabytes, also when blocks of 8 KB and more took the first regions for themselves), at most 256 MB, and
+ *    least the heap so far and 1, 2, 4 ... 32 MB (so the 16 regions hold a heap of about 64 MB, also when
+ *    blocks of 8 KB and more took the first regions for themselves, and never twice what it uses), at most 256 MB, and
  *    one over 1 MB at most half the memory free; smaller when memory is short. (Until 2026-12-17 at most 4 MB: the
  *    16 regions held a heap of about 13 MB at most, and zenith-web ran out on aminet.net with plenty free.)
  *  - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 (6 stay for the
@@ -320,9 +320,10 @@ COLD static struct mhdr *heap_get(u32 cap)
      * 16, 24 KB ...), and from BIG_REGS regions on at least the heap so far, so the last regions reach megabytes */
     u32 least = cap + 24, k = nchunks + nown < 20 ? nchunks + nown : 20;
     u32 want = (CHUNK_MIN << k / 2) / 2 * (k & 1 ? 3 : 2) + 64;     /* (+64: two 4 KB blocks fit 8 KB's chunk) */
-    if (nchunks + nown >= BIG_REGS) {   /* the last regions: at least the heap so far (from 13 on twice it), and at
-                                         * least 512 KB, 1, 2, 4, 8, 16 MB (big blocks may have taken the early ones) */
-        u32 grow = nchunks + nown >= ZM_NREG - 3 ? 2 * heapsz : heapsz, floor = (512u << 10) << (nchunks + nown - BIG_REGS);
+    if (nchunks + nown >= BIG_REGS) {   /* the last regions: at least the heap so far and 1, 2, 4, 8, 16, 32 MB
+                                         * (blocks of 8 KB and more may have taken the early ones): a heap of up to
+                                         * about 64 MB, at most twice what it holds */
+        u32 grow = heapsz, floor = (1u << 20) << (nchunks + nown - BIG_REGS);
         if (grow < floor) grow = floor;
         if (grow > want) want = grow;
     }
