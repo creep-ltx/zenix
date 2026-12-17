@@ -12,8 +12,8 @@ static const struct { const char *n; u16 k; } knames[] = {
     { "S-Up", KM_SUP }, { "S-Down", KM_SDOWN }, { "S-Left", KM_SLEFT }, { "S-Right", KM_SRIGHT },
     { "C-Up", KM_CUP }, { "C-Down", KM_CDOWN }, { "C-Left", KM_CLEFT }, { "C-Right", KM_CRIGHT },
     { "Return", 13 }, { "Esc", 27 }, { "Tab", 9 }, { "Space", ' ' }, { "Del", 127 }, { "BS", 8 }, { "Help", KM_HELP },
-    { "M-Up", KM_MUP }, { "M-Down", KM_MUP + 1 }, { "M-Left", KM_MUP + 3 }, { "M-Right", KM_MUP + 2 },
-    { "C-S-Up", KM_CSUP }, { "C-S-Down", KM_CSUP + 1 }, { "C-S-Left", KM_CSUP + 3 }, { "C-S-Right", KM_CSUP + 2 },
+    { "M-Up", KM_MUP }, { "M-Down", KM_MUP + 1 }, { "M-Left", KM_MUP + 2 }, { "M-Right", KM_MUP + 3 },
+    { "C-S-Up", KM_CSUP }, { "C-S-Down", KM_CSUP + 1 }, { "C-S-Left", KM_CSUP + 2 }, { "C-S-Right", KM_CSUP + 3 },
     { "S-Tab", KM_STAB }, { "C-Tab", KM_CTAB }, { "C-h", KM_CH },
 };
 

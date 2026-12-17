@@ -25,7 +25,7 @@
 #define KM_CRIGHT ZK_CRIGHT
 /* D70 29 (the editor): more combinations, the keys files' names <S-F1>..<S-F10>, <M-Up>.. (Alt), <C-S-Up>.., <S-Tab>, <C-Tab>, <C-h> */
 #define KM_SF1 330                      /* ..339 */
-#define KM_MUP 340                      /* M-Up, M-Down, M-Right, M-Left order as KM_UP's */
+#define KM_MUP 340                      /* M-Up, M-Down, M-Left, M-Right: KM_UP's order (keys_code) */
 #define KM_CSUP 344                     /* C-S-Up .. */
 #define KM_STAB 348
 #define KM_CTAB 349                      /* <C-Tab> */
