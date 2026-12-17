@@ -305,3 +305,16 @@ The partner: "I'm more excited for the web browser than the video player." New o
 ## 2026-12-17: Package versions as x.y.z (partner)
 
 The partner: every package says 0.2 whatever its build, which is "not very helpful". Packages get versions x.y.z. The first two parts change only when we really mean it (a new major or minor version, decided on purpose). The third part rises every time a package's contents change in a release. The release number (2026121706 and so on) stays what zpkg orders updates by; x.y.z is what people read (zpkg -Q, Software, About). The implementation is a separate task: tools/mkzup.py and the release script keep a per-package counter, bumped when a package's contents differ from the last published ones.
+
+## 2026-12-17: NetSurf core patched for live re-layout (decided by the main session, delegated)
+
+The partner asked that five sites work in Zenith Web: aminet.net, droppoint.se (its login page), bytebandit.xyz/salary/,
+bytebandit.xyz/lastguide/ (a React app) and bytebandit.xyz (a cracktro). Four use ES2015+ scripts, which Duktape cannot
+parse: JavaScript (step 3) uses QuickJS-ng with netsurf-switch's GPL-2.0 QuickJS back end (pinned commit, adapted to
+NetSurf 3.11). NetSurf 3.11 builds a page's boxes once, so a script's changes after the load are not drawn; the three
+scripted sites change their pages after the load. Decided by the main session (the partner delegated it): a small,
+pinned patch set in ports/netsurf/patches/, applied by tools/netsurf-vendor.sh, each patch with a head saying what it
+does, why and where it came from, limited to the re-layout hook and what the QuickJS back end strictly needs.
+zenith-web (no JavaScript) is built from the same patched core and must stay within a few KB of its size. zenith-web-js
+is for bigger machines; on a 4 MB machine a page that needs more memory says so (a clean failure, never a crash). Canvas
+2D and Web Audio (the cracktro) are step 4. Design: docs/d82-browser.md section 14.
