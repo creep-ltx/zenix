@@ -280,7 +280,9 @@ void freeaddrinfo(struct addrinfo *ai)
         ai = n;
     }
 }
-const char *gai_strerror(int e)
+/* (no jump table: gcc puts its table inside the code, and mkzexe's a5 check of a ZEXL program that links this read a
+ * string's address in it as an instruction naming a5, depending on where the strings landed: zenith-web, 2026-12-17) */
+__attribute__((optimize("no-jump-tables"))) const char *gai_strerror(int e)
 {
     switch (e) {
     case 0: return "success";
