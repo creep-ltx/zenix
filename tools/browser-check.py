@@ -166,7 +166,9 @@ def jspart(hp):
     s += [SF6, "sleep 3000"]                                # Always use JavaScript (Shift+F6: saved, stays here)
     # the runaway loop (the page is drawn once the time limit stopped it), and a loop stopped by Esc
     s += go(h + "jsloop.html", 1000) + until(600, PAGEBG, "d0e0f0") + ["sleep 3000"] + jsdump("loop")
-    s += go(h + "jsesc.html", 1000) + until(600, PAGEBG, "f0d0a0") + ["sleep 5000", ESC, "sleep 8000"] + jsdump("esc")
+    # (ztgallery's sleep is in ticks, 1/100 s: Esc 4 s after the page is drawn, its loop started a second after its
+    # load, before the time limit's 10 s; until 2026-12-17 it came 50 s later, after the limit had stopped the loop)
+    s += go(h + "jsesc.html", 1000) + until(600, PAGEBG, "f0d0a0") + ["sleep 400", ESC, "sleep 1500"] + jsdump("esc")
     s += go(h + "js.html", 1000) + until(600, TIMERBLOCK, "e07010") + ["sleep 2000", F6, "sleep 90000"]
     s += jsdump("back")
     s += ctrl("q", 3000)
@@ -321,7 +323,8 @@ def count(raw, rgb, tol=6, box=None):
 def checks(out, serial_log, http_log, low_log, site_log=None):
     log = open(serial_log, errors="replace").read()
     req = open(http_log).read().split("\n") if os.path.exists(http_log) else []
-    sitechecks(out, site_log, req)
+    if ONLY not in ("js", "low"):           # (ZWEB_ONLY=js and low: no boot with the sites)
+        sitechecks(out, site_log, req)
     if ONLY == "sites":
         return fails
     if ONLY == "js":

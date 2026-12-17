@@ -314,7 +314,8 @@ FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zin
                                   ("ports/netsurf/upstream/libnsutils/COPYING", "netsurf-libnsutils"),
                                   ("ports/netsurf/upstream/libnsgif/COPYING", "netsurf-libnsgif"),
                                   ("ports/netsurf/upstream/libnsbmp/COPYING", "netsurf-libnsbmp")],
-                   "zenith-web-js": [("ports/netsurf/upstream/quickjs/LICENSE", "quickjs")],     # (NetSurf's and netsurf-switch's GPL-2.0: zenith-web's)
+                   "zenith-web-js": [("ports/netsurf/upstream/quickjs/LICENSE", "quickjs"),
+                                     ("ports/netsurf/upstream/libsvgtiny/COPYING", "netsurf-libsvgtiny")],     # (NetSurf's and netsurf-switch's GPL-2.0: zenith-web's)
                    "sumi": [("ports/sumi/upstream/LICENSE", "sumi"), ("ports/tui/upstream/LICENSE", "tui")],
                    "maki": [("ports/maki/upstream/LICENSE", "maki"), ("ports/tui/upstream/LICENSE", "maki-tui")],
                    "markdown": [("ports/markdown/upstream/LICENSE", "markdown"),

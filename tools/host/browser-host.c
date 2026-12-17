@@ -218,7 +218,13 @@ static nserror p_rect(const struct redraw_context *c, const plot_style_t *s, con
 static nserror p_poly(const struct redraw_context *c, const plot_style_t *s, const int *p, unsigned n)
 { if (quiet) return NSERROR_OK; (void)c; (void)s; (void)p; printf("polygon %u\n", n); return NSERROR_OK; }
 static nserror p_path(const struct redraw_context *c, const plot_style_t *s, const float *p, unsigned n, const float t[6])
-{ (void)c; (void)s; (void)p; (void)n; (void)t; return NSERROR_OK; }
+{   /* "path N X Y STROKE": its number of floats, where its first point lands, the stroke colour (section 16) */
+    if (quiet || n < 3) return NSERROR_OK;
+    (void)c;
+    printf("path %u %d %d %06x\n", n, (int)(t[0] * p[1] + t[2] * p[2] + t[4]), (int)(t[1] * p[1] + t[3] * p[2] + t[5]),
+           s->stroke_colour == NS_TRANSPARENT ? 0x1000000u : rgb(s->stroke_colour));
+    return NSERROR_OK;
+}
 static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x, int y, int w, int h, colour bg,
                         bitmap_flags_t f)
 { if (quiet) return NSERROR_OK;
@@ -282,6 +288,9 @@ int main(int argc, char **argv)
     }
     bitmap_fmt_t fmt = { .layout = BITMAP_LAYOUT_R8G8B8A8, .pma = false };
     bitmap_set_format(&fmt);
+#ifdef HOST_JS
+    zsvg_init();
+#endif
     nsurl *u;
     if (nsurl_create(argv[2], &u) != NSERROR_OK ||
         browser_window_create(BW_CREATE_HISTORY, u, NULL, NULL, &bw) != NSERROR_OK) {

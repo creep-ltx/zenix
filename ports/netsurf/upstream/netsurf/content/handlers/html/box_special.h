@@ -32,4 +32,11 @@
  */
 bool convert_special_elements(dom_node *node, html_content *content, struct box *box, bool *convert_children);
 
+/**
+ * the front end's handler of an element the table does not know (inline
+ * <svg>), NULL for none: as convert_special_elements (Zenix patch 0006)
+ */
+extern bool (*html_inline_svg_box)(dom_node *node, html_content *content,
+		struct box *box, bool *convert_children);
+
 #endif

@@ -671,11 +671,18 @@ int zweb_js_running(unsigned ms)
         }
         dpy_flush();
     }
+    /* the display's events, read without waiting: Esc in the window stops the script, and so does the close gadget
+     * (the program then ends, as after its close); the rest are dropped (the kit has no way to put one back) */
     struct dpyev e;
     int aside = 0;
     while (dpy_next(&e, 0) > 0) {
-        if (e.type == EV_KEY && !(e.code & 0x80) && Z && e.win == Z->id && keys_code(&e) == 27)
+        if (Z && e.win == Z->id && e.type == EV_KEY && !(e.code & 0x80) && keys_code(&e) == 27)
             return 1;
+        if (Z && e.win == Z->id && e.type == EV_CLOSE) {
+            zweb_log("js: the window closed while a script ran: the script stopped");
+            quitting = true;
+            return 1;
+        }
         js_dropped = true;
         aside++;
     }
@@ -691,9 +698,18 @@ static void js_again(struct zt_w *w)
     zt_info(bar, 0, 0, 0, 0, 0);
 }
 
-/* after each pass: a script stopped, or a heap reached its cap (zjs.c) */
+/* after each pass: a script stopped, or a heap reached its cap (zjs.c); a title a script set. (NetSurf 3.11 keeps a
+ * new <title> in the content but tells the window only when the page is laid out again: a script that changes the
+ * title and nothing that is drawn, as a form's check, left the old title up, 2026-12-17) */
+static void gw_set_title(struct gui_window *g, const char *t);
 static void js_events(void)
 {
+    for (int j = 0; j < nt; j++) {
+        struct gui_window *g = T[j];
+        const char *t = g->bw && !g->busy ? browser_window_get_title(g->bw) : 0;
+        if (t && strncmp(t, g->title, sizeof g->title - 1) && !strcmp(g->url, g->title_url))
+            gw_set_title(g, t);
+    }
     if (js_dropped) {
         js_dropped = false;
         zweb_status("%s", "");
@@ -1368,6 +1384,9 @@ int main(int argc, char **argv)
     }
     bitmap_set_format(&fmt);
     zimage_register();
+#ifdef ZWEB_JS
+    zsvg_init();                        /* (inline <svg> and SVG pictures: zsvg.c, section 16) */
+#endif
     zstore_load();
 
     /* the window: the toolbar, the tab bar, the bar, the login bar, the page, the status line */

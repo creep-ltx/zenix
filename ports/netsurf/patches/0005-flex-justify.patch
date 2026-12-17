@@ -1,0 +1,132 @@
+Zenix patch 0005: flex boxes justified and centred in a held box (docs/d82-browser.md section 16)
+
+What: a flex line's free space is shared out by justify-content (flex-end, center, space-between, space-around,
+space-evenly) when no item has an auto margin; 3.11 put every line at its start. And an absolutely placed or fixed
+flex box held by top and bottom (height auto) has that height while its items are aligned, so align-items: center
+centres them in it; 3.11 laid the items out first and gave the box its height after.
+Why: salary's login (bytebandit.xyz/salary) is a fixed overlay, top/right/bottom/left 0, display flex, centred both
+ways: its box sat at the top left with the grey overlay to its right and below. The same idiom is common for dialogs.
+From: Zenix (2026-12-17), written for 3.11's layout_flex.c and layout.c.
+
+--- a/netsurf/content/handlers/html/layout_flex.c
++++ b/netsurf/content/handlers/html/layout_flex.c
+@@ -818,6 +818,7 @@
+ 				main_pos;
+ 	}
+ 
++	int gap = 0;
+ 	if (ctx->available_main != AUTO &&
+ 	    ctx->available_main != UNKNOWN_WIDTH &&
+ 	    ctx->available_main > line->used_main_size) {
+@@ -826,6 +827,41 @@
+ 
+ 			extra_remainder = extra % line->main_auto_margin_count;
+ 			extra /= line->main_auto_margin_count;
++		} else {
++			/* justify-content (Zenix patch 0005: 3.11 places
++			 * every line at its start) */
++			int free_main = ctx->available_main -
++					line->used_main_size;
++			int n = 0, lead = 0;
++			for (size_t i = line->first; i < item_count; i++) {
++				if (!lh__box_is_absolute(ctx->item.data[i].box))
++					n++;
++			}
++			switch (css_computed_justify_content(
++					ctx->flex->style)) {
++			case CSS_JUSTIFY_CONTENT_FLEX_END:
++				lead = free_main;
++				break;
++			case CSS_JUSTIFY_CONTENT_CENTER:
++				lead = free_main / 2;
++				break;
++			case CSS_JUSTIFY_CONTENT_SPACE_BETWEEN:
++				gap = n > 1 ? free_main / (n - 1) : 0;
++				break;
++			case CSS_JUSTIFY_CONTENT_SPACE_AROUND:
++				gap = n > 0 ? free_main / n : 0;
++				lead = gap / 2;
++				break;
++			case CSS_JUSTIFY_CONTENT_SPACE_EVENLY:
++				gap = free_main / (n + 1);
++				lead = gap;
++				break;
++			default:
++				break;
++			}
++			main_pos += ctx->main_reversed ? -lead : lead;
++			if (ctx->main_reversed)
++				gap = -gap;
+ 		}
+ 	}
+ 
+@@ -877,6 +913,7 @@
+ 			main_pos += post_multiplier *
+ 					(extra_total + box_size_main +
+ 					 lh__delta_outer_main(ctx->flex, b));
++			main_pos += gap;
+ 
+ 			cross_size = box_size_cross + lh__delta_outer_cross(
+ 					ctx->flex, b);
+@@ -1045,6 +1082,10 @@
+  * \param[in] content          memory pool for any new boxes
+  * \return  true on success, false on memory exhaustion
+  */
++/* the height an absolutely placed flex box is given by its top and bottom
++ * (layout.c's layout_absolute), AUTO when none (Zenix patch 0005) */
++int layout_flex_height = AUTO;
++
+ bool layout_flex(struct box *flex, int available_width,
+ 		html_content *content)
+ {
+@@ -1067,6 +1108,12 @@
+ 			NULL, NULL, &max_height, &min_height,
+ 			flex->margin, flex->padding, flex->border);
+ 
++	if (flex->height == AUTO && layout_flex_height != AUTO &&
++	    layout_flex_height > 0) {
++		flex->height = layout_flex_height;	/* (Zenix patch 0005) */
++	}
++	layout_flex_height = AUTO;
++
+ 	available_width = min(available_width, flex->width);
+ 
+ 	if (ctx->horizontal) {
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -4834,8 +4834,21 @@
+ 		/* layout_table also expects the containing block to be
+ 		 * stored in the float_container field */
+ 		box->float_container = containing_block;
+-		if (!layout_flex(box, width, content))
++		/* a flex box held by top and bottom has that height while
++		 * its items are aligned (Zenix patch 0005: centred items of
++		 * a full-window overlay) */
++		if (top != AUTO && height == AUTO && bottom != AUTO)
++			layout_flex_height = containing_block->height -
++					top - (margin[TOP] == AUTO ? 0 : margin[TOP]) -
++					border[TOP].width - padding[TOP] -
++					padding[BOTTOM] - border[BOTTOM].width -
++					(margin[BOTTOM] == AUTO ? 0 : margin[BOTTOM]) -
++					bottom;
++		if (!layout_flex(box, width, content)) {
++			layout_flex_height = AUTO;
+ 			return false;
++		}
++		layout_flex_height = AUTO;
+ 		box->float_container = NULL;
+ 	}
+ 
+--- a/netsurf/content/handlers/html/layout_internal.h
++++ b/netsurf/content/handlers/html/layout_internal.h
+@@ -71,6 +71,10 @@
+ 		int available_width,
+ 		html_content *content);
+ 
++/** the height the next layout_flex() call gives an auto-height flex box: set
++ * by layout_absolute for a box held by top and bottom (Zenix patch 0005) */
++extern int layout_flex_height;
++
+ typedef uint8_t (*css_len_func)(
+ 		const css_computed_style *style,
+ 		css_fixed *length, css_unit *unit);

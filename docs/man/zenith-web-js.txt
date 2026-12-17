@@ -37,5 +37,16 @@ NOTES
     such as lastguide several MB. Canvas 2D and Web Audio are not there
     yet (step 4).
 
+    SVG: inline <svg> elements (also those a script makes, as icon
+    libraries such as Lucide do) and SVG pictures are drawn, through
+    libsvgtiny: paths, shapes and plain colours; "currentColor" is the
+    element's text colour. Not drawn: gradients beyond their first
+    colour, text styles, stroke ends and joins, clip paths, filters.
+    zenith-web draws no SVG.
+
+    While a script has run for 2 s, Esc stops it and the window's close
+    gadget stops it and ends the program; other keys and clicks made then
+    are dropped.
+
 SEE ALSO
     zenith-web(1), docs/d82-browser.md

@@ -818,6 +818,7 @@ static bool layout_flex__place_line_items_main(
 				main_pos;
 	}
 
+	int gap = 0;
 	if (ctx->available_main != AUTO &&
 	    ctx->available_main != UNKNOWN_WIDTH &&
 	    ctx->available_main > line->used_main_size) {
@@ -826,6 +827,41 @@ static bool layout_flex__place_line_items_main(
 
 			extra_remainder = extra % line->main_auto_margin_count;
 			extra /= line->main_auto_margin_count;
+		} else {
+			/* justify-content (Zenix patch 0005: 3.11 places
+			 * every line at its start) */
+			int free_main = ctx->available_main -
+					line->used_main_size;
+			int n = 0, lead = 0;
+			for (size_t i = line->first; i < item_count; i++) {
+				if (!lh__box_is_absolute(ctx->item.data[i].box))
+					n++;
+			}
+			switch (css_computed_justify_content(
+					ctx->flex->style)) {
+			case CSS_JUSTIFY_CONTENT_FLEX_END:
+				lead = free_main;
+				break;
+			case CSS_JUSTIFY_CONTENT_CENTER:
+				lead = free_main / 2;
+				break;
+			case CSS_JUSTIFY_CONTENT_SPACE_BETWEEN:
+				gap = n > 1 ? free_main / (n - 1) : 0;
+				break;
+			case CSS_JUSTIFY_CONTENT_SPACE_AROUND:
+				gap = n > 0 ? free_main / n : 0;
+				lead = gap / 2;
+				break;
+			case CSS_JUSTIFY_CONTENT_SPACE_EVENLY:
+				gap = free_main / (n + 1);
+				lead = gap;
+				break;
+			default:
+				break;
+			}
+			main_pos += ctx->main_reversed ? -lead : lead;
+			if (ctx->main_reversed)
+				gap = -gap;
 		}
 	}
 
@@ -877,6 +913,7 @@ static bool layout_flex__place_line_items_main(
 			main_pos += post_multiplier *
 					(extra_total + box_size_main +
 					 lh__delta_outer_main(ctx->flex, b));
+			main_pos += gap;
 
 			cross_size = box_size_cross + lh__delta_outer_cross(
 					ctx->flex, b);
@@ -1045,6 +1082,10 @@ static void layout_flex__place_lines(struct flex_ctx *ctx)
  * \param[in] content          memory pool for any new boxes
  * \return  true on success, false on memory exhaustion
  */
+/* the height an absolutely placed flex box is given by its top and bottom
+ * (layout.c's layout_absolute), AUTO when none (Zenix patch 0005) */
+int layout_flex_height = AUTO;
+
 bool layout_flex(struct box *flex, int available_width,
 		html_content *content)
 {
@@ -1066,6 +1107,12 @@ bool layout_flex(struct box *flex, int available_width,
 			flex, flex->style, NULL, &flex->height,
 			NULL, NULL, &max_height, &min_height,
 			flex->margin, flex->padding, flex->border);
+
+	if (flex->height == AUTO && layout_flex_height != AUTO &&
+	    layout_flex_height > 0) {
+		flex->height = layout_flex_height;	/* (Zenix patch 0005) */
+	}
+	layout_flex_height = AUTO;
 
 	available_width = min(available_width, flex->width);
 

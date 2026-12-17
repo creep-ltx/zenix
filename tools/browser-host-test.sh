@@ -37,7 +37,7 @@ make -s ns-sources > "$T/list" || { echo "FAIL make ns-sources"; exit 1; }
 mkdir -p "$T/o" "$T/nojs" "$T/js"
 n=0
 build() {   # LIB FILE [DEFS]: the core's, the stand-in without JavaScript (nojs), JavaScript's (js), a library's
-    local d=o; [ "$1" = nojs ] && d=nojs; [ "$1" = js ] || [ "$1" = qjs ] && d=js
+    local d=o; [ "$1" = nojs ] && d=nojs; [ "$1" = js ] || [ "$1" = qjs ] || [ "$1" = svg ] && d=js
     local o="$T/$d/$(echo "$2" | tr '/' '_').o" f
     if [ "$1" = core ] || [ "$1" = nojs ]; then
         f=("${CORE[@]}")
@@ -45,6 +45,8 @@ build() {   # LIB FILE [DEFS]: the core's, the stand-in without JavaScript (nojs
         f=("${CORE[@]}" -I$NS/gen -I$U)
     elif [ "$1" = qjs ]; then
         f=(-std=gnu11 -D__DJGPP=1 -I$U/quickjs)
+    elif [ "$1" = svg ]; then           # (section 16: NetSurf's SVG handler, libsvgtiny read with the HTML parser)
+        f=("${CORE[@]}" -DSVGTINY_HUBBUB -I$U/libsvgtiny/include -I$U/libsvgtiny/src -I$NS/gen/libsvgtiny)
     else
         read -r -a f <<< "$(grep "^def $1 " "$T/list" | cut -d' ' -f3-)"
         f=(-I$U/$1/src "${f[@]}" "${INC[@]}")
@@ -64,7 +66,7 @@ cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
-    -o "$T/browser-host-js" tools/host/browser-host.c $NS/zenix/zjs.c $NS/zenix/zsys.c "$T"/o/*.o "$T"/js/*.o -lm 2>"$T/ldjs.log"
+    -o "$T/browser-host-js" tools/host/browser-host.c $NS/zenix/zjs.c $NS/zenix/zsvg.c $NS/zenix/zsys.c "$T"/o/*.o "$T"/js/*.o -lm 2>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
 [ $fail = 0 ] || exit 1
 R=$U/netsurf/resources
@@ -145,6 +147,7 @@ js loop jsloop.html ZJS_LIMIT=1000; check $? "the runaway script's page loaded" 
 js esc jsloop.html ESC=1; check $? "the runaway script's page loaded, Esc pressed" "$(tail -3 "$T/js-esc.err")"
 js mem jsmem.html ZJS_CAP=1024; check $? "the hungry script's page loaded" "$(tail -3 "$T/js-mem.err")"
 js low js.html FREEKB=600; check $? "the script page loaded with 600 KB free" "$(tail -3 "$T/js-low.err")"
+js svg jssvg.html WAIT=500; check $? "the SVG page loaded (inline <svg>, one made by its script)" "$(tail -3 "$T/js-svg.err")"
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/js.html" 800 > "$T/js-off.txt" 2> "$T/js-off.err"
 check $? "the script page loaded without JavaScript" "$(tail -3 "$T/js-off.err")"
 python3 - "$T" <<'EOP'
@@ -193,6 +196,12 @@ L, F, A = run("mem")
 by = [int(l.split()[1]) for l in L if l.startswith("jsbytes ")]
 check("jsevent 3" in L and by and by[0] <= 1024 * 1024 and "Slut" in texts(F),
       "a script held to the heap's cap (1024 KB: %s bytes), the page goes on" % by)
+L, F, A = run("svg")
+paths = [l.split() for l in L if l.startswith("path ")]
+check(any(p[4] == "1000000" for p in paths) and any(p[4] == "c02020" for p in paths),
+      "inline <svg> drawn: the filled square and the red circle %s" % paths[:3])
+check(any(p[4] == "204080" for p in paths),
+      "an <svg> a script made (as Lucide does) drawn, its currentColor the text's colour %s" % paths)
 L, F, A = run("low")
 check("jsevent 4" in L and "Ursprunglig text" in texts(F) and "Skrivet av skriptet" not in texts(F),
       "too little memory free for the scripts: the page shown without them, the reason given (no crash)")
@@ -233,9 +242,15 @@ check("title Lastguide" in L and "Lastguide" in tx and len(tx) >= 3 and "jsevent
       "lastguide: React drew its first screen %s; %s" % (tx[:4], peak))
 L = lines("sal"); tx = texts(L)
 check("title Salary Tracker Pro" in L and "Login" in tx and "jsevent 0" in L, "salary: its login view, its scripts ran")
+# (section 16: its login box in a fixed full-window flex overlay, centred both ways: patch 0005)
+box = [list(map(int, l.split()[1:5])) for l in L if l.startswith("rect ") and l.endswith(" ffffff")]
+box = [b for b in box if b[2] - b[0] > 300 and b[3] - b[1] > 150][:1]
+check(bool(box) and abs(box[0][0] - (800 - box[0][2])) <= 2 and abs(box[0][1] - (600 - box[0][3])) <= 2,
+      "salary: the login box centred in the window (flex justify-content and align-items) %s" % box)
 L = lines("dp"); tx = texts(L)
 check("title DropPoint" in L and "Log In" in tx and "Password" in tx and "jsevent 0" in L,
       "droppoint.se: its login form, its 8 scripts ran")
+check(any(l.startswith("path ") for l in L), "droppoint.se: its Lucide icon (an <svg> its script made) drawn")
 for n in ("am", "am0"):
     L = lines(n); tx = texts(L)
     ext = [int(l.split()[2]) for l in L if l.startswith("extent ")]

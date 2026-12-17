@@ -254,11 +254,72 @@ static nserror p_arc(const struct redraw_context *ctx, const plot_style_t *s, in
     return NSERROR_OK;
 }
 
+/* a path (SVG pictures: zenith-web-js's handler, section 16): moves, lines and cubic curves (each in 8 lines) through
+ * the matrix t; each piece filled (up to PMAX corners) and stroked with the style's colours (NetSurf's SVG handler sets
+ * only those: NS_TRANSPARENT is none) */
+static void path_end(const int *q, unsigned k, unsigned fc, bool fl)
+{
+    if (fl && k >= 3)
+        poly_fill(q, k, fc);
+}
 static nserror p_path(const struct redraw_context *ctx, const plot_style_t *s, const float *p, unsigned n,
                       const float t[6])
 {
-    (void)ctx; (void)s; (void)p; (void)n; (void)t;
-    return NSERROR_OK;                  /* (SVG only: not built in step 1) */
+    (void)ctx;
+    bool fl = s->fill_colour != NS_TRANSPARENT, st = s->stroke_colour != NS_TRANSPARENT;
+    if (!fl && !st)
+        return NSERROR_OK;
+    unsigned fc = argb(s->fill_colour), sc = argb(s->stroke_colour);
+    int w = s->stroke_width >> PLOT_STYLE_RADIX;
+    if (w < 1) w = 1;
+    int q[2 * PMAX];
+    unsigned k = 0;
+    float cx = 0, cy = 0, sx = 0, sy = 0;
+#define TX(x, y) ((int)(t[0] * (x) + t[2] * (y) + t[4] + 0.5f))
+#define TY(x, y) ((int)(t[1] * (x) + t[3] * (y) + t[5] + 0.5f))
+#define TO(x, y) do { int nx = TX(x, y), ny = TY(x, y); \
+        if (st && k) line(q[2 * k - 2], q[2 * k - 1], nx, ny, w, PLOT_OP_TYPE_SOLID, sc); \
+        if (k < PMAX) { q[2 * k] = nx; q[2 * k + 1] = ny; k++; } else if (st) { q[2 * k - 2] = nx; q[2 * k - 1] = ny; } \
+    } while (0)
+    for (unsigned i = 0; i < n;) {
+        int op = (int)p[i];
+        if (op == PLOTTER_PATH_MOVE && i + 2 < n) {
+            path_end(q, k, fc, fl);
+            k = 0;
+            cx = sx = p[i + 1];
+            cy = sy = p[i + 2];
+            TO(cx, cy);
+            i += 3;
+        } else if (op == PLOTTER_PATH_LINE && i + 2 < n) {
+            cx = p[i + 1];
+            cy = p[i + 2];
+            TO(cx, cy);
+            i += 3;
+        } else if (op == PLOTTER_PATH_BEZIER && i + 6 < n) {
+            float x1 = p[i + 1], y1 = p[i + 2], x2 = p[i + 3], y2 = p[i + 4], x3 = p[i + 5], y3 = p[i + 6];
+            for (int j = 1; j <= 8; j++) {
+                float u = j / 8.0f, v = 1 - u;
+                float a = v * v * v, b = 3 * v * v * u, c = 3 * v * u * u, d = u * u * u;
+                TO(a * cx + b * x1 + c * x2 + d * x3, a * cy + b * y1 + c * y2 + d * y3);
+            }
+            cx = x3;
+            cy = y3;
+            i += 7;
+        } else if (op == PLOTTER_PATH_CLOSE) {
+            if (k) TO(sx, sy);
+            path_end(q, k, fc, fl);
+            k = 0;
+            cx = sx;
+            cy = sy;
+            i += 1;
+        } else
+            break;                      /* (a damaged path: what is drawn stays) */
+    }
+    path_end(q, k, fc, fl);
+#undef TO
+#undef TX
+#undef TY
+    return NSERROR_OK;
 }
 
 /* ---- fonts ---- */

@@ -18,7 +18,7 @@
 # Step 3 (section 14): a third and a fourth start: the script pages in zenith-web (no JavaScript) and, after F6, in
 # zenith-web-js (document.write, the DOM, a timer, a click handler, a form checked by its script, a script-heavy page,
 # a runaway loop stopped by the time limit and one by Esc), F6 back, the setting "Always use JavaScript" followed by the
-# next start and turned off with Shift+F6. ZWEB_ONLY=js runs that part alone (no step 1 and 2, no second boot);
+# next start and turned off with Shift+F6. ZWEB_ONLY=js runs that part alone (no step 1 and 2, no other boot);
 # ZWEB_ONLY=sites the boot with 64 MB alone (Aminet's front page in zenith-web; the partner's sites in zenith-web-js);
 # ZWEB_ONLY=low the boot with too little memory alone.
 # ZWEB_WEB_ZX=FILE puts that zenith-web on the image instead (a measuring build: ZWEB_MEMPROF, zmem.c).
@@ -105,7 +105,7 @@ fi
 # partner's sites in zenith-web-js there, with root's
 # script-time at its most (600 s): how long a stock 68020 takes is measured (FS-UAE's 68060 has an MMU, under which
 # ztgallery's pretend card cannot be made; a faster CPU setting hangs FS-UAE's IDE: tools/fsuae_conf.py)
-if [ -n "$ZWEB_SITES" ] && [ "$ONLY" != low ]; then
+if [ -n "$ZWEB_SITES" ] && [ "$ONLY" != low ] && [ "$ONLY" != js ]; then
     ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=65536" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zs.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
         >"$OUT/shot-sites.log" 2>&1

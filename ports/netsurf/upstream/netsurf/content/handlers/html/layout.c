@@ -4834,8 +4834,21 @@ layout_absolute(struct box *box,
 		/* layout_table also expects the containing block to be
 		 * stored in the float_container field */
 		box->float_container = containing_block;
-		if (!layout_flex(box, width, content))
+		/* a flex box held by top and bottom has that height while
+		 * its items are aligned (Zenix patch 0005: centred items of
+		 * a full-window overlay) */
+		if (top != AUTO && height == AUTO && bottom != AUTO)
+			layout_flex_height = containing_block->height -
+					top - (margin[TOP] == AUTO ? 0 : margin[TOP]) -
+					border[TOP].width - padding[TOP] -
+					padding[BOTTOM] - border[BOTTOM].width -
+					(margin[BOTTOM] == AUTO ? 0 : margin[BOTTOM]) -
+					bottom;
+		if (!layout_flex(box, width, content)) {
+			layout_flex_height = AUTO;
 			return false;
+		}
+		layout_flex_height = AUTO;
 		box->float_container = NULL;
 	}
 

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>SVG page</title>
+<style>
+body { background: #e8f0e0; font-family: sans-serif; margin: 8px; color: #204080; }
+.icon { width: 48px; height: 48px; }
+</style></head>
+<body>
+<h1>SVG</h1>
+<!-- an inline <svg> in the page: a filled square, a red circle drawn as a stroke -->
+<p><svg class="icon" width="24" height="24" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="#30a050"/></svg>
+<svg class="icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#c02020" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></p>
+<!-- one made by a script as Lucide makes its icons: createElementNS, stroke="currentColor" (the text's colour) -->
+<p id="here">Ikon: <i id="ph"></i></p>
+<script>
+var ns = 'http://www.w3.org/2000/svg';
+var s = document.createElementNS(ns, 'svg');
+s.setAttribute('width', '24'); s.setAttribute('height', '24'); s.setAttribute('viewBox', '0 0 24 24');
+s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
+var p = document.createElementNS(ns, 'path');
+p.setAttribute('d', 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z');
+s.appendChild(p);
+document.getElementById('ph').replaceWith(s);
+</script>
+</body></html>

@@ -1,0 +1,140 @@
+Zenix patch 0006: inline SVG (docs/d82-browser.md section 16)
+
+What: an element that box_special.c's table does not know is offered to html_inline_svg_box, a hook the front end may
+set (NULL: as 3.11); zenith-web-js sets it for <svg> (ports/netsurf/zenix/zsvg.c: the element and its children as an
+image, data:image/svg+xml, drawn by NetSurf's SVG handler with libsvgtiny). libsvgtiny reads such a document with
+libdom's HTML parser (hubbub, which NetSurf builds) when built with SVGTINY_HUBBUB: Zenix does not build libdom's XML
+binding (expat or libxml2).
+Why: droppoint.se's buttons are Lucide icons, which its script makes as inline <svg> elements: the theme button next to
+"DropPoint" was empty.
+From: Zenix (2026-12-17); libsvgtiny 3.11's release (MIT).
+
+--- a/netsurf/content/handlers/html/box_special.c
++++ b/netsurf/content/handlers/html/box_special.c
+@@ -1851,6 +1851,10 @@
+ 
+ 
+ /* exported interface documented in html/box_special.h */
++bool (*html_inline_svg_box)(dom_node *node, html_content *content,
++		struct box *box, bool *convert_children) = NULL;
++
++/* exported interface documented in html/box_special.h */
+ bool
+ convert_special_elements(dom_node *node,
+ 			 html_content *content,
+@@ -1928,7 +1932,11 @@
+ 		break;
+ 
+ 	default:
+-		res = true;
++		/* an element the table does not know (inline <svg>):
++		 * the front end's hook, if any (Zenix patch 0006) */
++		res = html_inline_svg_box == NULL ? true :
++			html_inline_svg_box(node, content, box,
++					convert_children);
+ 	}
+ 
+ 	return res;
+--- a/netsurf/content/handlers/html/box_special.h
++++ b/netsurf/content/handlers/html/box_special.h
+@@ -32,4 +32,11 @@
+  */
+ bool convert_special_elements(dom_node *node, html_content *content, struct box *box, bool *convert_children);
+ 
++/**
++ * the front end's handler of an element the table does not know (inline
++ * <svg>), NULL for none: as convert_special_elements (Zenix patch 0006)
++ */
++extern bool (*html_inline_svg_box)(dom_node *node, html_content *content,
++		struct box *box, bool *convert_children);
++
+ #endif
+--- a/libsvgtiny/src/svgtiny.c
++++ b/libsvgtiny/src/svgtiny.c
+@@ -15,7 +15,12 @@
+ #include <string.h>
+ 
+ #include <dom/dom.h>
++#ifdef SVGTINY_HUBBUB
++/* (Zenix patch 0006: libdom's HTML parser, which reads <svg> as SVG; the XML binding is not built) */
++#include <dom/bindings/hubbub/parser.h>
++#else
+ #include <dom/bindings/xml/xmlparser.h>
++#endif
+ 
+ #include "svgtiny.h"
+ #include "svgtiny_internal.h"
+@@ -612,8 +617,10 @@
+ {
+ 	dom_document *document;
+ 	dom_exception exc;
++#ifndef SVGTINY_HUBBUB
+ 	dom_xml_parser *parser;
+ 	dom_xml_error err;
++#endif
+ 	dom_element *svg;
+ 	dom_string *svg_name;
+ 	lwc_string *svg_name_lwc;
+@@ -627,6 +634,54 @@
+ 
+ 	UNUSED(url);
+ 
++#ifdef SVGTINY_HUBBUB
++	{
++		dom_hubbub_parser *hp;
++		dom_hubbub_parser_params params;
++		dom_hubbub_error herr;
++		dom_nodelist *list = NULL;
++		dom_string *tag = NULL;
++		uint32_t len = 0;
++		static const char head[] = "<!DOCTYPE html><html><body>";
++
++		memset(&params, 0, sizeof(params));
++		params.enc = "UTF-8";
++		params.fix_enc = true;
++		params.msg = ignore_msg;
++		herr = dom_hubbub_parser_create(&params, &hp, &document);
++		if (herr != DOM_HUBBUB_OK)
++			return svgtiny_LIBDOM_ERROR;
++		herr = dom_hubbub_parser_parse_chunk(hp,
++				(const uint8_t *)head, sizeof(head) - 1);
++		if (herr == DOM_HUBBUB_OK)
++			herr = dom_hubbub_parser_parse_chunk(hp,
++					(const uint8_t *)buffer, size);
++		if (herr == DOM_HUBBUB_OK)
++			herr = dom_hubbub_parser_completed(hp);
++		dom_hubbub_parser_destroy(hp);
++		if (herr != DOM_HUBBUB_OK) {
++			dom_node_unref(document);
++			return svgtiny_LIBDOM_ERROR;
++		}
++		/* the first <svg> element: the document element is <html> */
++		svg = NULL;
++		if (dom_string_create_interned((const uint8_t *)"svg", 3,
++				&tag) == DOM_NO_ERR &&
++		    dom_document_get_elements_by_tag_name(document, tag,
++				&list) == DOM_NO_ERR && list != NULL &&
++		    dom_nodelist_get_length(list, &len) == DOM_NO_ERR &&
++		    len > 0)
++			dom_nodelist_item(list, 0, (dom_node **)(void *)&svg);
++		if (list != NULL)
++			dom_nodelist_unref(list);
++		if (tag != NULL)
++			dom_string_unref(tag);
++		if (svg == NULL) {
++			dom_node_unref(document);
++			return svgtiny_SVG_ERROR;
++		}
++	}
++#else
+ 	parser = dom_xml_parser_create(NULL, NULL,
+ 				       ignore_msg, NULL, &document);
+ 
+@@ -664,6 +719,7 @@
+ 		return svgtiny_SVG_ERROR;
+         }
+ 
++#endif
+ 	exc = dom_node_get_node_name(svg, &svg_name);
+ 	if (exc != DOM_NO_ERR) {
+ 		dom_node_unref(svg);

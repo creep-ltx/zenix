@@ -10,8 +10,9 @@ upstream/  NetSurf 3.11, pinned and never changed: netsurf-all-3.11.tar.gz from 
            (9,080,781 bytes, sha256 4dea880ff3c2f698bfd62c982b259340f9abcd7f67e6c8eb2b32c61f71644b7b), the parts the
            build uses, copied by tools/netsurf-vendor.sh: netsurf/ (content, desktop, utils, include, four style sheets
            and three about: pages; GPL-2.0, some files MIT: netsurf/COPYING), libwapcaplet, libparserutils, libhubbub,
-           libdom (its hubbub binding; not the XML one), libcss, libnsutils, libnsgif, libnsbmp (MIT: each one's
-           COPYING). Left out: curl's and Duktape's code, libnslog, libnspsl, libutf8proc, libsvgtiny, librosprite,
+           libdom (its hubbub binding; not the XML one), libcss, libnsutils, libnsgif, libnsbmp, libsvgtiny
+           (zenith-web-js only, section 16) (MIT: each one's COPYING). Left out: curl's and Duktape's code,
+           libnslog, libnspsl, libutf8proc, librosprite,
            libnsfb, librufl, libpencil, nsgenbind, the front ends, the tests (docs/d82-browser.md section 3 says why).
            JavaScript (section 14), by the same script:
            quickjs/  QuickJS-ng 0.17.0 (MIT: quickjs/LICENSE): quickjs-ng-0.17.0.tar.gz from
@@ -29,11 +30,14 @@ upstream/  NetSurf 3.11, pinned and never changed: netsurf-all-3.11.tar.gz from 
 patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendor.sh (decisions 2026-12-17 "NetSurf
            core patched for live re-layout"); each one's head says what it does, why, and where it came from:
            0001 live re-layout after scripts change a page, 0002 module scripts, 0003 form events, 0004 the QuickJS
-           back end on 3.11 and Zenix's hold on scripts (memory, time, Esc). They cost zenith-web about 3 KB.
+           back end on 3.11 and Zenix's hold on scripts (memory, time, Esc), 0005 flex justify-content and centring in
+           a box held by top and bottom, 0006 inline <svg> (a hook for the front end; libsvgtiny read with the HTML
+           parser). Another branch's patches (slim-*.patch) sort after these. They cost zenith-web about 5 KB.
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
            libparserutils' charset aliases and hubbub's entities (their perl scripts), libcss's property parsers (its C
            generator), hubbub's element table (upstream runs gperf; the script writes the same table, searched by
-           name), the English messages (upstream's split-messages.pl), the QuickJS back end's runtime.js as a C array
+           name), libsvgtiny's colour table (gperf upstream: the same table, searched by name), the English messages
+           (upstream's split-messages.pl), the QuickJS back end's runtime.js as a C array
            (upstream: xxd -i). The build needs none of those tools.
            hubbub's entity tree is written re-packed (10 bytes a node, not 18: 116 KB instead of 209 KB), named
            so that upstream's entities.c reads it unchanged.
@@ -44,7 +48,7 @@ zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, i
            link) and the stack's depth; zpool.c the small-block pool and zslim.c what a built page without JavaScript
            lets go of (D85); zsys.c what the C library lacks: iconv, uname, zlib's gz calls; zjs.c zenith-web-js's
            hold on QuickJS: its memory, the time limit and Esc, the memory a page needs to start, the bytecode kept in
-           ~/.cache), override/
+           ~/.cache; zsvg.c zenith-web-js's inline <svg>), override/
            (found ahead of upstream: utils/config.h turns off what the C library has not; content/fetchers/curl.h
            makes upstream's call to register curl register fetch_http.c), shim/ (headers other systems install:
            libdom's binding, sys/utsname.h, a small zlib.h; imgload-pre.h for display/lib/imgload.c's build here),
@@ -52,12 +56,11 @@ zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, i
 
 Zenix's changes to upstream: the patches in patches/ (applied in name order by tools/netsurf-vendor.sh; each one's
 head says what, why and what it saved): D85's slim-libdom (smaller strings and attributes) and slim-box (boxes from an
-arena, a hook as each element is built), docs/d85-browser-memory.md; D82 step 3's JavaScript patches (re-layout,
-modules, form events, the back end), docs/d82-browser.md section 14. zenith-web without JavaScript is built from the
-same patched core. Everything else is set from outside: the
-include order (override/ first), the flags in netsurf.mk (NetSurf's own NETSURF_USE_* choices as -D switches;
--fno-jump-tables: gcc's inline switch tables read as code by mkzexe's a5 check, a false alarm that cost 4 KB to
-avoid), and the front end's tables.
+arena, a hook as each element is built), docs/d85-browser-memory.md; D82 step 3's 0001-0006 (JavaScript: re-layout,
+modules, form events, the back end; flex layout; inline SVG), docs/d82-browser.md sections 14 and 16. zenith-web without
+JavaScript is built from the same patched core. Everything else is set from outside: the include order (override/
+first), the flags in netsurf.mk (NetSurf's own NETSURF_USE_* choices as -D switches; -fno-jump-tables: gcc's inline
+switch tables read as code by mkzexe's a5 check, a false alarm that cost 4 KB to avoid), and the front end's tables.
 
 Found while porting (for the record):
 - libcss and libnsgif need defines their build system gives (_ALIGNED, NSGIF_NAME/VERSION); without _ALIGNED the

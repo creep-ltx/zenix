@@ -571,10 +571,45 @@ archives, gives the committed tree byte for byte (checked).
 - A rebuild keeps iframes' first layout (a page with iframes is not laid out again); no `<audio>`/`<video>`; no
   canvas and Web Audio (step 4, section 14); `getComputedStyle` has no transform/pointer-events; `matchMedia` knows
   width, screen and the light scheme only.
-- Keys and clicks made while a script runs longer than 2 s are dropped (only Esc is looked for): the kit has no way to
-  put an event back. **Esc after a page's load is not seen** (jsesc.html: a loop in a timer; no key reaches the
-  program's event ring while the loop runs, the time limit stops it instead): passed in 2 of 4 FS-UAE runs, open.
-- **A title set by a form's script is sometimes not shown** (jsform.html: the answer field is drawn, the window title
-  stays "Script form"): passed in 1 of 4 runs, open.
+- Keys and clicks made while a script runs longer than 2 s are dropped (only Esc and the close gadget are looked for):
+  the kit has no way to put an event back. (Two items once open here are fixed in section 16.)
 - lastguide and salary need their servers' APIs (PHP on one.com) to be used past their first screen; the test serves
   copies of their pages only, and nothing is sent to the real sites.
+
+## 16. Step 3, the second round (2026-12-17)
+
+What the main session asked after the first report, each *verified* on the PC (`tools/browser-host-test.sh`) and in
+FS-UAE (`tools/browser-test.sh`, 68020):
+
+- **Esc in a running script.** It worked all along: the test pressed Esc too late. ztgallery's `sleep` counts ticks
+  (1/100 s), so the step's "sleep 5000" waited 50 s, long after the 10 s limit had stopped the loop (found by logging
+  every process's state and CPU ticks from inside the running script: the display server and ztgallery ran, nothing
+  was starved). The step now presses Esc 4 s after the page is drawn. The close gadget is looked for too: it stops the
+  script and ends the program. Events are read from the display's ring without waiting (`zweb_js_running`), from a
+  script's second second on.
+- **A title a script sets.** NetSurf 3.11 keeps a new `<title>` in the content (`content__set_title`) but tells the
+  window only when the page is laid out again; jsform.html changes only its title and a form field, so whether the
+  title showed depended on whether something else asked for a layout. The front end now compares each tab's title with
+  the content's after every pass with JavaScript and passes a change on (zweb.c `js_events`).
+- **Salary's login box** sat at the top left: its overlay is `position: fixed; top/right/bottom/left: 0; display:
+  flex; justify-content: center; align-items: center`. NetSurf 3.11's flex layout has no `justify-content` (only auto
+  margins share free space), and an absolutely placed flex box got its height from top and bottom only after its
+  items were placed, so `align-items: center` had no room. Patch 0005 adds both (layout_flex.c, layout.c). On the PC
+  the box is centred both ways in an 800x600 window.
+- **DropPoint's icon button.** Lucide makes its icons as inline `<svg>` from script; 3.11 makes no boxes for SVG.
+  Patch 0006 adds a hook for elements box_special.c does not know; zenith-web-js's zsvg.c takes `<svg>` there and
+  writes it out as a data:image/svg+xml picture (an attribute "currentColor" as the element's text colour), drawn by
+  NetSurf's SVG handler with libsvgtiny (3.11's release, MIT; its colour table made by the vendor script instead of
+  gperf). Zenix does not build libdom's XML parser, so libsvgtiny reads the picture with the HTML parser (patch 0006,
+  `SVGTINY_HUBBUB`). zplot.c draws paths (moves, lines, curves in 8 steps; filled pieces of up to 64 corners and
+  strokes). `<img src="x.svg">` works in zenith-web-js too. Not drawn: gradients past their first colour, stroke ends
+  and joins, clip paths, filters, SVG text styles.
+
+**Sizes** (68k): zenith-web 1,141,552 bytes on disk (+1.8 KB: patch 0005, the path plotter, the hook's pointer);
+zenith-web-js 1,969,608 (+46 KB: libsvgtiny 30 KB, zsvg.c 2.2 KB, NetSurf's svg.c 1.5 KB, the rest the C library's
+maths that SVG's arcs call). An icon costs its picture's text and a small content.
+
+**Also found:** mkzexe's a5 check read the jump table of the C library's `gai_strerror` (user/zsock.c) as an
+instruction once zenith-web-js's code moved (a false alarm that could stop any ZEXL program's build); that function is
+built without a jump table now. ztgallery's `sleep` is in ticks: every "sleep" in tools/browser-check.py is 1/100 s.
+

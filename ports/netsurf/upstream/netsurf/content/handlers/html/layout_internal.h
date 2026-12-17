@@ -71,6 +71,10 @@ bool layout_flex(
 		int available_width,
 		html_content *content);
 
+/** the height the next layout_flex() call gives an auto-height flex box: set
+ * by layout_absolute for a box held by top and bottom (Zenix patch 0005) */
+extern int layout_flex_height;
+
 typedef uint8_t (*css_len_func)(
 		const css_computed_style *style,
 		css_fixed *length, css_unit *unit);

@@ -1851,6 +1851,10 @@ static bool box_textarea(dom_node *n,
 
 
 /* exported interface documented in html/box_special.h */
+bool (*html_inline_svg_box)(dom_node *node, html_content *content,
+		struct box *box, bool *convert_children) = NULL;
+
+/* exported interface documented in html/box_special.h */
 bool
 convert_special_elements(dom_node *node,
 			 html_content *content,
@@ -1928,7 +1932,11 @@ convert_special_elements(dom_node *node,
 		break;
 
 	default:
-		res = true;
+		/* an element the table does not know (inline <svg>):
+		 * the front end's hook, if any (Zenix patch 0006) */
+		res = html_inline_svg_box == NULL ? true :
+			html_inline_svg_box(node, content, box,
+					convert_children);
 	}
 
 	return res;
