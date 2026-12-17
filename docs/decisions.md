@@ -318,3 +318,12 @@ does, why and where it came from, limited to the re-layout hook and what the Qui
 zenith-web (no JavaScript) is built from the same patched core and must stay within a few KB of its size. zenith-web-js
 is for bigger machines; on a 4 MB machine a page that needs more memory says so (a clean failure, never a crash). Canvas
 2D and Web Audio (the cracktro) are step 4. Design: docs/d82-browser.md section 14.
+
+## 2026-12-17: Every ZINE program runnable from the desktop (partner)
+
+"I want all zine programs runnable from desktop." Built as DESIGN D88 (docs/d88-zine-desktop.md): Zenith's Amiga
+Programs lists ZINE's catalogue and starts guests at once and take-over programs after a plain question (Zenix and
+every window pause; Ctrl-Amiga-Amiga restarts into Zenix and unsaved work is lost). The console check stays (remote
+sessions, terminal windows and `wasabi run` are refused); it now asks standard input alone to be the console, which
+the desktop's programs have. The display server lets go of the screen for the session through the console switch's
+handshake.
