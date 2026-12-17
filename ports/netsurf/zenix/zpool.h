@@ -9,6 +9,7 @@ int zpool_free(void *p);                /* -> 1 p was the pool's (freed), 0 not 
 size_t zpool_size(const void *p);       /* -> the bytes p's block holds, 0 not the pool's */
 unsigned long zpool_trim(void);         /* empty slabs back to the allocator -> the bytes given back */
 unsigned long zpool_held(void);         /* the slabs' bytes */
+void zpool_zone_set(int z);             /* (D87) new blocks from zone z: 1 those a page's slimming lets go early, 0 the rest */
 /* the allocator under the pool (the program's) */
 void *zpool_sys_alloc(size_t n);
 void zpool_sys_free(void *p);

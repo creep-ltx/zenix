@@ -24,6 +24,8 @@
 #ifndef NETSURF_HTML_LAYOUT_INTERNAL_H
 #define NETSURF_HTML_LAYOUT_INTERNAL_H
 
+#include "html/box_manipulate.h"	/* (Zenix slim-boxside: box_set_border) */
+
 #define AUTO INT_MIN
 
 /* Fixed point percentage (a) of an integer (b), to an integer */
@@ -450,6 +452,7 @@ static inline void layout_find_dimensions(
 		int padding[4],
 		struct box_border border[4])
 {
+	struct box_border bd[4];	/* (Zenix slim-boxside: then box_set_border) */
 	struct box *containing_block = NULL;
 	unsigned int i;
 
@@ -715,15 +718,15 @@ static inline void layout_find_dimensions(
 			bstyle = border_style_funcs[i](style);
 			border_color_funcs[i](style, &color);
 
-			border[i].style = bstyle;
-			border[i].c = color;
+			bd[i].style = bstyle;
+			bd[i].c = color;
 
 			if (bstyle == CSS_BORDER_STYLE_HIDDEN ||
 					bstyle == CSS_BORDER_STYLE_NONE)
 				/* spec unclear: following Mozilla */
-				border[i].width = 0;
+				bd[i].width = 0;
 			else
-				border[i].width = FIXTOINT(css_unit_len2device_px(
+				bd[i].width = FIXTOINT(css_unit_len2device_px(
 						style, unit_len_ctx,
 						value, unit));
 
@@ -734,9 +737,14 @@ static inline void layout_find_dimensions(
 					(box->type == BOX_TABLE ||
 					 box->type == BOX_TABLE_ROW_GROUP ||
 					 box->type == BOX_TABLE_ROW))
-				border[i].width = 0;
+				bd[i].width = 0;
 		}
 	}
+	/* (Zenix slim-boxside, DESIGN D87: border is the box's own, which is
+	 * written only through box_set_border; a caller that kept the pointer
+	 * loads it again) */
+	if (border && box->type != BOX_TABLE_CELL)
+		box_set_border(box, bd);
 }
 
 #endif

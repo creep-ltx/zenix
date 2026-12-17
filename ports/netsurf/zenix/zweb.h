@@ -96,3 +96,4 @@ int zjs_stopped(void *jsheap);          /* -> ZJS_* why they are stopped, 0 they
 size_t zjs_bytes(void);                 /* every runtime's bytes now */
 int zweb_js_running(unsigned ms);       /* (zweb.c) a script has run ms: said, the keys read -> 1 Esc pressed */
 unsigned zweb_free_kb(void);            /* (zweb.c) memory free now, KB */
+extern int zweb_pictures_short;         /* (zweb.c, D87) pictures of the page loading left out for want of memory */

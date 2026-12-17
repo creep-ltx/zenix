@@ -47,6 +47,9 @@
 #include "html/box_special.h"
 #include "html/box_normalise.h"
 #include "html/form_internal.h"
+#include "netsurf/plot_style.h"
+#include "netsurf/css.h"
+#include "html/font.h"
 
 /**
  * Context for box tree construction
@@ -777,6 +780,153 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
  */
 void (*box_construct_after_hook)(dom_node *n, html_content *content);
 
+/**
+ * (Zenix slim-inline, DESIGN D87) zenith-web without JavaScript sets this
+ * (zenix/zslim.c): an inline that draws nothing of its own loses its box and
+ * its INLINE_END box when its subtree is done (box_inline_dissolve).
+ */
+bool box_construct_dissolve_inlines;
+
+/* the fonts two styles plot with are the same (a space is as wide) */
+static bool box_font_same(const css_unit_ctx *u, const css_computed_style *a,
+		const css_computed_style *b)
+{
+	plot_font_style_t fa, fb;
+	lwc_string * const *x, * const *y;
+
+	if (a == b)
+		return true;
+	if (a == NULL || b == NULL)
+		return false;
+	font_plot_style_from_css(u, a, &fa);
+	font_plot_style_from_css(u, b, &fb);
+	if (fa.family != fb.family || fa.size != fb.size ||
+			fa.weight != fb.weight || fa.flags != fb.flags)
+		return false;
+	x = fa.families;
+	y = fb.families;
+	if (x == NULL || y == NULL)
+		return x == y;
+	for (; *x != NULL && *y != NULL; x++, y++)
+		if (*x != *y)
+			return false;
+	return *x == *y;
+}
+
+/* an inline style that adds nothing of its own to the drawing or the layout
+ * (layout.c: a non-replaced inline adds its margins, borders and padding;
+ * redraw.c: its background, borders and text decoration span its boxes) */
+static bool box_inline_plain(const css_computed_style *s)
+{
+	css_fixed len;
+	css_unit unit;
+	css_color col;
+	lwc_string *uri = NULL;
+	uint8_t (*const margin[4])(const css_computed_style *, css_fixed *,
+			css_unit *) = { css_computed_margin_top,
+			css_computed_margin_right, css_computed_margin_bottom,
+			css_computed_margin_left };
+	uint8_t (*const padding[4])(const css_computed_style *, css_fixed *,
+			css_unit *) = { css_computed_padding_top,
+			css_computed_padding_right, css_computed_padding_bottom,
+			css_computed_padding_left };
+	uint8_t (*const border[4])(const css_computed_style *) = {
+			css_computed_border_top_style,
+			css_computed_border_right_style,
+			css_computed_border_bottom_style,
+			css_computed_border_left_style };
+	int i;
+
+	if (css_computed_position(s) != CSS_POSITION_STATIC ||
+			css_computed_vertical_align(s, &len, &unit) !=
+				CSS_VERTICAL_ALIGN_BASELINE ||
+			css_computed_text_decoration(s) !=
+				CSS_TEXT_DECORATION_NONE)
+		return false;
+	if (css_computed_background_image(s, &uri) ==
+			CSS_BACKGROUND_IMAGE_IMAGE && uri != NULL)
+		return false;
+	css_computed_background_color(s, &col);
+	if (!nscss_color_is_transparent(col))
+		return false;
+	for (i = 0; i < 4; i++) {
+		uint8_t b = border[i](s);
+		if (b != CSS_BORDER_STYLE_NONE && b != CSS_BORDER_STYLE_HIDDEN)
+			return false;
+		len = 0;
+		padding[i](s, &len, &unit);
+		if (len != 0)
+			return false;
+		len = 0;
+		if (margin[i](s, &len, &unit) != CSS_MARGIN_AUTO && len != 0)
+			return false;
+	}
+	return true;
+}
+
+/**
+ * (Zenix slim-inline, DESIGN D87) An inline box whose subtree is done, all of
+ * its boxes after it in its inline container, that draws nothing of its own:
+ * it and the INLINE_END box it would get go (half of the boxes of a page of
+ * <font>, <span> and <b>). Its boxes keep the style they share with it (the
+ * selection results go to one of them, which frees them with itself); a
+ * space after it goes to its last box, which must be a text or an inline's
+ * end (layout.c drops a space after a replaced box), must not have one yet
+ * and must plot with the same font, so the page is laid out and drawn as
+ * before.
+ * -> true it went
+ */
+static bool box_inline_dissolve(struct box *box, html_content *content)
+{
+	struct box *b, *last = box->parent->last, *heir = NULL;
+	bool used = false;
+	void *old;
+
+	if (box->type != BOX_INLINE || last == box || last->space != 0 ||
+			(last->type != BOX_TEXT && last->type != BOX_INLINE_END) ||
+			box->children != NULL ||
+			box->style == NULL || box->styles == NULL ||
+			(box->flags & (STYLE_OWNED | IS_REPLACED | CLONE)) ||
+			box->id != NULL || box->gadget != NULL ||
+			box->object != NULL || box->background != NULL ||
+			box->list_marker != NULL || box->iframe != NULL ||
+			box->usemap != NULL || box->scroll_x != NULL ||
+			box->scroll_y != NULL || box->inline_end != NULL)
+		return false;
+	if (!box_inline_plain(box->style) ||
+			!box_font_same(&content->unit_len_ctx, last->style,
+				box->style))
+		return false;
+	for (b = box->next; b != NULL; b = b->next) {
+		if (b->style != box->style)
+			continue;
+		used = true;
+		if (heir == NULL && b->styles == NULL &&
+				!(b->flags & (STYLE_OWNED | CLONE)))
+			heir = b;
+	}
+	if (used && heir == NULL)
+		return false;
+
+	if (dom_node_set_user_data(box->node,
+			corestring_dom___ns_key_box_node_data, NULL, NULL,
+			&old) != DOM_NO_ERR)
+		return false;
+	if (box->prev != NULL)
+		box->prev->next = box->next;
+	else
+		box->parent->children = box->next;
+	box->next->prev = box->prev;
+	if (heir != NULL)
+		heir->styles = box->styles;
+	else
+		css_select_results_destroy(box->styles);
+	box->styles = NULL;
+	box->style = NULL;
+	box_free_box(box);
+	return true;
+}
+
 static void box_construct_element_after(dom_node *n, html_content *content)
 {
 	struct box_construct_props props;
@@ -804,6 +954,11 @@ static void box_construct_element_after(dom_node *n, html_content *content)
 			/* No children, or didn't want children converted */
 			return;
 		}
+
+		if (box_construct_dissolve_inlines &&
+				props.inline_container == box->parent &&
+				box_inline_dissolve(box, content))
+			return;
 
 		if (props.inline_container == NULL) {
 			/* Create inline container if we don't have one */

@@ -95,6 +95,7 @@
 int zweb_verbose;
 static bool quitting;
 static unsigned held_kb(void);
+static unsigned start_held;             /* held_kb() at the start: what the pages hold is held_kb() less this */
 
 void zweb_log(const char *fmt, ...)
 {
@@ -192,6 +193,7 @@ static int sbw;                         /* the scroll bar's width */
 static int sb_drag = -1;                /* the thumb being dragged: the pointer's offset in it */
 static bool low_said;                   /* the bar says memory ran low (until another page is shown) */
 static bool low_seen;                   /* memory ran out while the page shown now loaded */
+int zweb_pictures_short;                /* (D87) pictures /lib/img could not decode for want of memory, this page */
 static bool field_typed;                /* the address field was typed in (the completion looks) */
 static const char *completion;          /* the visited page offered for the typed text (Tab takes it) */
 
@@ -526,12 +528,21 @@ static void load_again(const char *url)
     browser_window_navigate(G->bw, u, NULL, BW_NAVIGATE_NONE, NULL, NULL, NULL);
     nsurl_unref(u);
 }
+static void on_low_reload(struct zt_w *w);
 /* Reload; on NetSurf's error page (about:query/fetcherror, which has no address of its own to fetch again: reloaded,
- * it came up empty) the page that failed */
+ * it came up empty) the page that failed. (DESIGN D87) When less memory is free than the pages hold, the page is let
+ * go first, as the low-memory bar's Reload does: NetSurf keeps it until the new one is ready, so it would need the
+ * page twice (aminet.net's front page on an 8 MB machine) */
 static void on_reload(struct zt_w *w)
 {
-    (void)w;
     if (!G) return;
+    unsigned h = held_kb();
+    if (G->site[0] && strncmp(G->url, "about:", 6) && h > start_held && zweb_free_kb() < h - start_held) {
+        if (zweb_verbose)
+            zweb_log("reload: the page let go first (%u KB free, the pages hold %u KB)", zweb_free_kb(), h - start_held);
+        on_low_reload(w);
+        return;
+    }
     if (!strncmp(G->url, "about:query/", 12) && G->site[0])
         load_again(G->site);
     else
@@ -1079,6 +1090,7 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
     case GW_EVENT_START_THROBBER:
         g->busy = true;
         low_seen = false;
+        zweb_pictures_short = 0;
         g->t0 = now_ms();
 #ifdef ZWEB_JS
         zjs_page_new(g->bw->jsheap);    /* (a page loads: its scripts run, whatever the last page's did) */
@@ -1128,15 +1140,21 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
             low_said = true;
         }
         if (g->pending[0] && !strcmp(g->url, "about:blank")) {      /* (the low-memory Reload, its second step) */
+            char again[sizeof g->pending];
+            snprintf(again, sizeof again, "%s", g->pending);
+            g->pending[0] = 0;          /* (before the load: a "done" inside it must not start it again) */
+            hlcache_clean_unused(CONTENT_HTML);     /* (D87: the old page now, not at NetSurf's next clean 20 s on;
+                                                     * its decoded pictures stay for the page loaded again: decoding
+                                                     * them needs /lib/img's memory, which is not free then) */
             llcache_clean(true);
-            zplot_drop_uploads();
             struct gui_window *was = G;
             G = g;
-            load_again(g->pending);
+            load_again(again);
             G = was;
-            g->pending[0] = 0;
             break;
         }
+        if (g == G && zweb_pictures_short && !low_said)        /* (D87: a limit hit says so) */
+            zweb_info(ZTI_WARN, 0, 0, 0, "Too little memory to show %d of this page's pictures", zweb_pictures_short);
         if ((!strncmp(g->url, "http", 4) || !strncmp(g->url, "file:", 5)) && !zauth_active())
             zstore_visit(g->url, strcmp(g->title_url, g->url) ? "" : g->title);   /* (a title of this page only) */
         break;
@@ -1350,6 +1368,7 @@ int main(int argc, char **argv)
     }
     if (keys_load(&K, defkeys, sizeof defkeys - 1, "zenith-web"))
         zweb_log("wrote ~/.config/zenith-web/keys");
+    start_held = held_kb();
     mem_report("at start");
     struct netsurf_table t = {
         .misc = &misc_table, .window = &window_table, .fetch = &fetch_table, .bitmap = zweb_bitmap,

@@ -122,6 +122,11 @@ if [ "$MEM" != small ]; then
     ! grep -a -q 'zenith-web: memory low' "$LA"; check $? "no low-memory path on a machine with room ($MEM)"
     ! grep -a -q 'zenith-web: bar Memory ran' "$LA"; check $? "no low-memory bar"
 fi
+np=$(grep -a -c 'zenith-web: picture .*out of memory' "$LA")      # (D87: pictures left out say so)
+if [ "$np" -gt 0 ]; then
+    grep -a -q 'zenith-web: bar Too little memory to show' "$LA"
+    check $? "$np pictures left out for want of memory, and the bar said so"
+fi
 [ -s "$OUT/za-aminet.png" ]; check $? "the screen dumped ($OUT/za-aminet.png)"
 if [ -n "$ZT_SHOTS" ]; then
     mkdir -p "$ZT_SHOTS"

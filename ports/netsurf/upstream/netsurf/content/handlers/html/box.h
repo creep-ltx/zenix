@@ -327,9 +327,11 @@ struct box {
 	int padding[4];
 
 	/**
-	 * Border: TOP, RIGHT, BOTTOM, LEFT.
+	 * Border: TOP, RIGHT, BOTTOM, LEFT. (Zenix slim-boxside, DESIGN D87:
+	 * four borders of their own only for a box that has one, else the
+	 * shared box_border_none; written only through box_set_border)
 	 */
-	struct box_border border[4];
+	struct box_border *border;
 
 	/**
 	 * Horizontal scroll.

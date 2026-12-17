@@ -30,6 +30,7 @@
 #include "css/utils.h"
 
 #include "html/box.h"
+#include "html/box_manipulate.h"
 #include "html/table.h"
 
 /* Define to enable verbose table debug */
@@ -383,7 +384,7 @@ table_cell_top_process_group(const css_unit_ctx *unit_len_ctx,
  * \param cell     Table cell to consider
  */
 static void
-table_used_left_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell)
+table_used_left_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell, struct box_border *bd)
 {
 	struct border a, b;
 	box_type a_src, b_src;
@@ -501,9 +502,9 @@ table_used_left_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *ce
 	}
 
 	/* a now contains the used left border for the cell */
-	cell->border[LEFT].style = a.style;
-	cell->border[LEFT].c = a.c;
-	cell->border[LEFT].width = FIXTOINT(css_unit_len2device_px(
+	bd[LEFT].style = a.style;
+	bd[LEFT].c = a.c;
+	bd[LEFT].width = FIXTOINT(css_unit_len2device_px(
 			cell->style, unit_len_ctx, a.width, a.unit));
 }
 
@@ -515,7 +516,7 @@ table_used_left_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *ce
  * \param cell     Table cell to consider
  */
 static void
-table_used_top_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell)
+table_used_top_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell, struct box_border *bd)
 {
 	struct border a, b;
 	box_type a_src, b_src;
@@ -602,9 +603,9 @@ table_used_top_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cel
 	}
 
 	/* a now contains the used top border for the cell */
-	cell->border[TOP].style = a.style;
-	cell->border[TOP].c = a.c;
-	cell->border[TOP].width = FIXTOINT(css_unit_len2device_px(
+	bd[TOP].style = a.style;
+	bd[TOP].c = a.c;
+	bd[TOP].width = FIXTOINT(css_unit_len2device_px(
 			cell->style, unit_len_ctx, a.width, a.unit));
 }
 
@@ -615,7 +616,7 @@ table_used_top_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cel
  * \param cell     Table cell to consider
  */
 static void
-table_used_right_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell)
+table_used_right_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell, struct box_border *bd)
 {
 	struct border a, b;
 	box_type a_src, b_src;
@@ -705,9 +706,9 @@ table_used_right_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *c
 	}
 
 	/* a now contains the used right border for the cell */
-	cell->border[RIGHT].style = a.style;
-	cell->border[RIGHT].c = a.c;
-	cell->border[RIGHT].width = FIXTOINT(css_unit_len2device_px(
+	bd[RIGHT].style = a.style;
+	bd[RIGHT].c = a.c;
+	bd[RIGHT].width = FIXTOINT(css_unit_len2device_px(
 			cell->style, unit_len_ctx, a.width, a.unit));
 }
 
@@ -720,7 +721,7 @@ table_used_right_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *c
  */
 static void
 table_used_bottom_border_for_cell(const css_unit_ctx *unit_len_ctx,
-				  struct box *cell)
+				  struct box *cell, struct box_border *bd)
 {
 	struct border a, b;
 	box_type a_src, b_src;
@@ -800,9 +801,9 @@ table_used_bottom_border_for_cell(const css_unit_ctx *unit_len_ctx,
 	}
 
 	/* a now contains the used bottom border for the cell */
-	cell->border[BOTTOM].style = a.style;
-	cell->border[BOTTOM].c = a.c;
-	cell->border[BOTTOM].width = FIXTOINT(css_unit_len2device_px(
+	bd[BOTTOM].style = a.style;
+	bd[BOTTOM].c = a.c;
+	bd[BOTTOM].width = FIXTOINT(css_unit_len2device_px(
 			cell->style, unit_len_ctx, a.width, a.unit));
 }
 
@@ -990,6 +991,7 @@ table_calculate_column_types(const css_unit_ctx *unit_len_ctx, struct box *table
 void table_used_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell)
 {
 	int side;
+	struct box_border bd[4];	/* (Zenix slim-boxside: then box_set_border) */
 
 	assert(cell->type == BOX_TABLE_CELL);
 
@@ -999,68 +1001,69 @@ void table_used_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *ce
 		css_unit unit = CSS_UNIT_PX;
 
 		/* Left border */
-		cell->border[LEFT].style =
+		bd[LEFT].style =
 			css_computed_border_left_style(cell->style);
 		css_computed_border_left_color(cell->style,
-					       &cell->border[LEFT].c);
+					       &bd[LEFT].c);
 		css_computed_border_left_width(cell->style, &width, &unit);
-		cell->border[LEFT].width =
+		bd[LEFT].width =
 			FIXTOINT(css_unit_len2device_px(
 					cell->style, unit_len_ctx,
 					width, unit));
 
 		/* Top border */
-		cell->border[TOP].style =
+		bd[TOP].style =
 			css_computed_border_top_style(cell->style);
 		css_computed_border_top_color(cell->style,
-					      &cell->border[TOP].c);
+					      &bd[TOP].c);
 		css_computed_border_top_width(cell->style, &width, &unit);
-		cell->border[TOP].width =
+		bd[TOP].width =
 			FIXTOINT(css_unit_len2device_px(
 					cell->style, unit_len_ctx,
 					width, unit));
 
 		/* Right border */
-		cell->border[RIGHT].style =
+		bd[RIGHT].style =
 			css_computed_border_right_style(cell->style);
 		css_computed_border_right_color(cell->style,
-						&cell->border[RIGHT].c);
+						&bd[RIGHT].c);
 		css_computed_border_right_width(cell->style, &width, &unit);
-		cell->border[RIGHT].width =
+		bd[RIGHT].width =
 			FIXTOINT(css_unit_len2device_px(
 					cell->style, unit_len_ctx,
 					width, unit));
 
 		/* Bottom border */
-		cell->border[BOTTOM].style =
+		bd[BOTTOM].style =
 			css_computed_border_bottom_style(cell->style);
 		css_computed_border_bottom_color(cell->style,
-						 &cell->border[BOTTOM].c);
+						 &bd[BOTTOM].c);
 		css_computed_border_bottom_width(cell->style, &width, &unit);
-		cell->border[BOTTOM].width =
+		bd[BOTTOM].width =
 			FIXTOINT(css_unit_len2device_px(
 					cell->style, unit_len_ctx,
 					width, unit));
 	} else {
 		/* Left border */
-		table_used_left_border_for_cell(unit_len_ctx, cell);
+		table_used_left_border_for_cell(unit_len_ctx, cell, bd);
 
 		/* Top border */
-		table_used_top_border_for_cell(unit_len_ctx, cell);
+		table_used_top_border_for_cell(unit_len_ctx, cell, bd);
 
 		/* Right border */
-		table_used_right_border_for_cell(unit_len_ctx, cell);
+		table_used_right_border_for_cell(unit_len_ctx, cell, bd);
 
 		/* Bottom border */
-		table_used_bottom_border_for_cell(unit_len_ctx, cell);
+		table_used_bottom_border_for_cell(unit_len_ctx, cell, bd);
 	}
 
 	/* Finally, ensure that any borders configured as
 	 * hidden or none have zero width. (c.f. layout_find_dimensions) */
 	for (side = 0; side != 4; side++) {
-		if (cell->border[side].style == CSS_BORDER_STYLE_HIDDEN ||
-		    cell->border[side].style ==
+		if (bd[side].style == CSS_BORDER_STYLE_HIDDEN ||
+		    bd[side].style ==
 		    CSS_BORDER_STYLE_NONE)
-			cell->border[side].width = 0;
+			bd[side].width = 0;
 	}
+	box_set_border(cell, bd);
 }

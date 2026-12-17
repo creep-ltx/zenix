@@ -26,6 +26,7 @@
  */
 
 
+#include <string.h>
 #include "utils/errors.h"
 #include "utils/talloc.h"
 #include "utils/nsurl.h"
@@ -70,6 +71,10 @@ static int box_talloc_destructor(struct box *b)
 	free(b->col);			/* (Zenix slim-box: table.c's malloc) */
 	b->col = NULL;
 
+	if (b->border != box_border_none)	/* (Zenix slim-boxside) */
+		free(b->border);
+	b->border = box_border_none;
+
 	if (b->node != NULL) {
 		dom_node_unref(b->node);
 	}
@@ -99,7 +104,10 @@ static int box_talloc_destructor(struct box *b)
  * context (a talloc child of it), running the destructor of every box still
  * in use, as talloc did. box->arena names the arena (1..BOX_ARENAS).
  */
-#define BOX_CHUNK 14
+/* (Zenix slim-boxside, DESIGN D87) as many as fit in 4,088 bytes, the block
+ * zenith-web's small-block pool gives back when a slab empties (18 boxes of
+ * 224 bytes on a 32-bit build) */
+#define BOX_CHUNK ((4088 - sizeof(void *)) / sizeof(struct box))
 #define BOX_ARENAS 255
 #define BOX_UNUSED 0xff			/* box->type of a box not in use */
 struct box_chunk {
@@ -224,7 +232,8 @@ box_create(css_select_results *styles,
 	box->descendant_x0 = box->descendant_y0 = 0;
 	box->descendant_x1 = box->descendant_y1 = 0;
 	for (i = 0; i != 4; i++)
-		box->margin[i] = box->padding[i] = box->border[i].width = 0;
+		box->margin[i] = box->padding[i] = 0;
+	box->border = box_border_none;
 	box->scroll_x = box->scroll_y = NULL;
 	box->min_width = 0;
 	box->max_width = UNKNOWN_MAX_WIDTH;
@@ -261,6 +270,35 @@ box_create(css_select_results *styles,
 	box->node = NULL;
 
 	return box;
+}
+
+
+/* (Zenix slim-boxside, DESIGN D87) exported, documented in box_manipulate.h */
+struct box_border box_border_none[4] = {
+	{ 0, 0, CSS_BORDER_STYLE_NONE }, { 0, 0, CSS_BORDER_STYLE_NONE },
+	{ 0, 0, CSS_BORDER_STYLE_NONE }, { 0, 0, CSS_BORDER_STYLE_NONE },
+};
+
+bool box_set_border(struct box *box, const struct box_border *bd)
+{
+	if (bd[0].width == 0 && bd[1].width == 0 && bd[2].width == 0 &&
+			bd[3].width == 0) {
+		/* (nothing is drawn, so nothing reads the styles and colours
+		 * of borders that are all 0 wide: redraw_border.c) */
+		if (box->border != box_border_none)
+			free(box->border);
+		box->border = box_border_none;
+		return true;
+	}
+	if (box->border == box_border_none) {
+		struct box_border *b = malloc(4 * sizeof *b);
+		if (b == NULL)
+			return false;
+		box->border = b;
+	}
+	if (box->border != bd)
+		memcpy(box->border, bd, 4 * sizeof *bd);
+	return true;
 }
 
 

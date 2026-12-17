@@ -87,8 +87,9 @@ DESCRIPTION
     and the bar says that the page may lack parts (styles, pictures),
     with a Reload button: a page is never shown without its style sheets
     unsaid. That Reload lets go of the page shown first, so the page has
-    the room it had at its first load. Reload on an error page loads the
-    page that failed again.
+    the room it had at its first load; so does Ctrl+R (or F5, or the
+    Reload button) when less memory is free than the open pages hold.
+    Reload on an error page loads the page that failed again.
 
     Pages come from file://, http:// and https:// (and NetSurf's about:
     and data:). The network goes through the system's connect helper;

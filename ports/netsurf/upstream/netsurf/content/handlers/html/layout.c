@@ -1511,6 +1511,7 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
 	layout_find_dimensions(unit_len_ctx, available_width, viewport_height, box,
 			style, &width, &height, &max_width, &min_width,
 			&max_height, &min_height, margin, padding, border);
+	border = box->border;	/* (Zenix slim-boxside: box_set_border) */
 
 	if (box->object && !(box->flags & REPLACE_DIM) &&
 			content_get_type(box->object) != CONTENT_HTML) {
@@ -2475,6 +2476,7 @@ layout_float_find_dimensions(
 	layout_find_dimensions(unit_len_ctx, available_width, -1, box, style,
 			&width, &height, &max_width, &min_width,
 			&max_height, &min_height, margin, padding, border);
+	border = box->border;	/* (Zenix slim-boxside: box_set_border) */
 
 	if (margin[LEFT] == AUTO)
 		margin[LEFT] = 0;
@@ -2856,8 +2858,10 @@ layout_line(struct box *first,
 				b->inline_end->margin[RIGHT] = b->margin[RIGHT];
 				b->inline_end->padding[RIGHT] =
 						b->padding[RIGHT];
-				b->inline_end->border[RIGHT] =
-						b->border[RIGHT];
+				struct box_border bd[4];	/* (Zenix slim-boxside) */
+				memcpy(bd, b->inline_end->border, sizeof bd);
+				bd[RIGHT] = b->border[RIGHT];
+				box_set_border(b->inline_end, bd);
 			} else {
 				x += b->padding[RIGHT] +
 						b->border[RIGHT].width +
@@ -4626,6 +4630,7 @@ layout_absolute(struct box *box,
 			box, box->style, &width, &height,
 			&max_width, &min_width, 0, 0,
 			margin, padding, border);
+	border = box->border;	/* (Zenix slim-boxside: box_set_border) */
 	box->float_container = NULL;
 
 	/* 10.3.7 */

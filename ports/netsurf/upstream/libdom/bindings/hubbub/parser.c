@@ -183,6 +183,17 @@ fail:
 		return HUBBUB_OK;
 }
 
+/**
+ * (Zenix slim-libdom, DESIGN D87) Told what the parser makes next, so that
+ * zenith-web without JavaScript can take the blocks of what its slimming lets
+ * go early from blocks of their own: what 1 an element (p: its tag's name,
+ * len the name's length), 2 a text, 3 an element's attributes (p: the
+ * element), 0 done. NULL: nothing.
+ */
+void (*dom_hubbub_alloc_hint)(int what, const void *p, size_t len);
+#define HINT(w, p, l) do { if (dom_hubbub_alloc_hint != NULL) \
+		dom_hubbub_alloc_hint((w), (p), (l)); } while (0)
+
 static hubbub_error create_element(void *parser, const hubbub_tag *tag,
 		void **result)
 {
@@ -201,6 +212,7 @@ static hubbub_error create_element(void *parser, const hubbub_tag *tag,
 		goto fail;
 	}
 
+	HINT(1, tag->name.ptr, tag->name.len);
 	if (tag->ns == HUBBUB_NS_NULL) {
 		err = dom_document_create_element(dom_parser->doc, name,
 				&element);
@@ -223,11 +235,13 @@ static hubbub_error create_element(void *parser, const hubbub_tag *tag,
 	assert(element != NULL);
 
 	if (tag->n_attributes > 0) {
+		HINT(3, element, 0);
 		herr = add_attributes(parser, element, tag->attributes,
 				tag->n_attributes);
 		if (herr != HUBBUB_OK)
 			goto clean1;
 	}
+	HINT(0, NULL, 0);
 
 	/* Now do some special per-element-type handling */
 	dom_html_element_type tag_type;
@@ -267,6 +281,7 @@ static hubbub_error create_element(void *parser, const hubbub_tag *tag,
 	*result = element;
 
 clean1:
+	HINT(0, NULL, 0);
 	dom_string_unref(name);
 
 fail:
@@ -286,11 +301,13 @@ static hubbub_error create_text(void *parser, const hubbub_string *data,
 
 	*result = NULL;
 
+	HINT(2, NULL, 0);
 	err = dom_string_create(data->ptr, data->len, &str);
 	if (err != DOM_NO_ERR) {
 		dom_parser->msg(DOM_MSG_CRITICAL, dom_parser->mctx,
 				"Can't create text '%.*s'", data->len,
 				data->ptr);
+		HINT(0, NULL, 0);
 		goto fail;
 	}
 
@@ -303,6 +320,7 @@ static hubbub_error create_text(void *parser, const hubbub_string *data,
 
 	*result = text;
 clean1:
+	HINT(0, NULL, 0);
 	dom_string_unref(str);
 
 fail:

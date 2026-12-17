@@ -160,4 +160,5 @@ most of that gap.
 pretend card and the desktop's screen copies, as a real A1200's display is in chip RAM) **does not pass yet**: at
 zenith-web's start 4.3 MB are free besides the 1.5 MB it holds, and Aminet needs ~6.2 MB in use: memory runs out
 while it is built, and NetSurf's error page ("Error occurred fetching page") and the bar say so. Pages a tenth its
-size open there (the test pages of tools/browser-test.sh: 0.3-0.6 MB in use each).
+size open there (the test pages of tools/browser-test.sh: 0.3-0.6 MB in use each). It passes since D87
+(docs/d87-browser-memory.md): 3.7 MB in use.

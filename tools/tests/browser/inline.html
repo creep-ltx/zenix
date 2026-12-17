@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- DESIGN D87 (docs/d87-browser-memory.md): inlines whose boxes box_construct.c dissolves, and those it must keep;
+     tools/browser-host-test.sh draws this page with and without zenith-web's slimming and compares the drawings -->
+<html><head><title>Inlines</title>
+<style>
+.bg { background: #f0e040; } .bd { border: 2px solid #c03030; } .pd { padding: 0 6px; } .mg { margin: 0 9px; }
+.rel { position: relative; left: 4px; } .ul { text-decoration: underline; } .pre { white-space: pre; }
+.big { font-size: 22px; } .mono { font-family: monospace; } a { text-decoration: none; }
+p span + b { color: #208020; } .gen:before { content: "->"; }
+</style></head>
+<body>
+<p><font color="#204080">blue</font> <font size="2">small</font><font size="5">big</font> text after</p>
+<p><span>no space</span>next, <span>trailing </span>next, <span> leading</span> next, <span>both </span> next</p>
+<p><b><i><font face="monospace">nested</font></i></b> <b>bold <i>italic</i></b> <span class="big">big <small>small</small></span>
+   tail <span class="mono">mono <b>bold mono</b> </span> after</p>
+<p><a href="page2.html"><img src="pic.gif" width="16" height="16" alt="a"></a> <a href="page2.html"><img
+   src="pic.gif" width="16" height="16" alt="b"></a><a href="page2.html">link</a> <a href="index.html" class="ul">underlined</a></p>
+<p><span class="bg">background</span> <span class="bd">border</span> <span class="pd">padding</span>
+   <span class="mg">margin</span> <span class="rel">relative</span> <span id="anchor">with an id</span>
+   <span title="a title">titled</span> x<sub>sub</sub> y<sup>sup</sup> <span class="gen">generated</span></p>
+<p class="pre"><span>pre   kept</span>  <b>two  spaces</b>
+<i>a new line</i></p>
+<table border="1" cellpadding="2"><tr>
+  <td nowrap><font size="2"> <b>head:</b> </font></td>
+  <td><font size="2"><a href="page2.html">cell link</a></font></td>
+  <td><font size="2">a <span>b</span> c</font></td>
+</tr><tr>
+  <td><font size="2"><b>2026-12-17 </b></font></td>
+  <td><font size="2"><a href="page2.html"><img src="pic.gif" width="16" height="16" alt="c"></a>
+    <a href="page2.html"><img src="pic.gif" width="16" height="16" alt="d"></a></font></td>
+  <td><span><span><span>deep</span></span></span><span></span>end</td>
+</tr></table>
+<ul><li><span>item</span> one</li><li><font color="#c03030">item</font> two</li></ul>
+</body></html>

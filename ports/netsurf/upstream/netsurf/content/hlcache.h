@@ -123,6 +123,14 @@ nserror hlcache_handle_retrieve(nsurl *url, uint32_t flags,
 		content_type accepted_types, hlcache_handle **result);
 
 /**
+ * (Zenix slim-early, DESIGN D87) Destroy now the contents of this type no one
+ * uses any more, as the next scheduled clean would: zenith-web's Reload that
+ * lets go of the page first, on a machine without room for the page twice
+ * (CONTENT_HTML: the page goes, its pictures stay for the page loaded again).
+ */
+void hlcache_clean_unused(content_type type);
+
+/**
  * Release a high-level cache handle
  *
  * \param handle  Handle to release

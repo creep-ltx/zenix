@@ -2450,3 +2450,29 @@ void dom_element_zslim(dom_element *ele, bool attrs, bool text)
 		dom_node_try_destroy(c);
 	}
 }
+
+/**
+ * (Zenix slim-libdom, DESIGN D87) Take a node out of its parent's children
+ * without mutation events (as dom_element_zslim): it is destroyed now, or
+ * when the last reference to it goes. zenith-web without JavaScript drops an
+ * element no box or code needs any more (zenix/zslim.c).
+ */
+void dom_node_zslim_drop(dom_node *node)
+{
+	dom_node_internal *c = (dom_node_internal *) node, *n = c->parent;
+
+	if (n == NULL)
+		return;
+	if (c->previous != NULL)
+		c->previous->next = c->next;
+	else
+		n->first_child = c->next;
+	if (c->next != NULL)
+		c->next->previous = c->previous;
+	else
+		n->last_child = c->previous;
+	c->parent = NULL;
+	c->previous = NULL;
+	c->next = NULL;
+	dom_node_try_destroy(c);
+}

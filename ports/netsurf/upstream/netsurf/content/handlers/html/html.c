@@ -270,8 +270,10 @@ static void html_box_convert_done(html_content *c, bool success)
 	}
 	/*imagemap_dump(c);*/
 
-	/* Destroy the parser binding */
-	dom_hubbub_parser_destroy(c->parser);
+	/* Destroy the parser binding (Zenix slim-early: without scripts
+	 * it went before the boxes were made) */
+	if (c->parser != NULL)
+		dom_hubbub_parser_destroy(c->parser);
 	c->parser = NULL;
 
 	content_set_ready(&c->base);
@@ -438,6 +440,14 @@ void html_finish_conversion(html_content *htmlc)
 	}
 
 	html_get_dimensions(htmlc);
+
+	/* (Zenix slim-early, DESIGN D87) without scripts nothing writes
+	 * into the document any more: the parser and its copy of the
+	 * source go now, not after the box tree is made (a big page's peak) */
+	if (!htmlc->enable_scripting && htmlc->parser != NULL) {
+		dom_hubbub_parser_destroy(htmlc->parser);
+		htmlc->parser = NULL;
+	}
 
 	error = dom_to_box(html, htmlc, html_box_convert_done, &htmlc->box_conversion_context);
 	if (error != NSERROR_OK) {

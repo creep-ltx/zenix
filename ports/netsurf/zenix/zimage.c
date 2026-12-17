@@ -96,6 +96,8 @@ static bool zimg_convert(struct content *c)
     unlink(path);
     if (r < 0 || !z->bitmap) {
         zweb_log("picture %s: %s", nsurl_access(llcache_handle_get_url(c->llcache)), l.why[0] ? l.why : "failed");
+        if (strstr(l.why, "memory"))
+            zweb_pictures_short++;      /* (D87: the bar says so when the page is done) */
         if (z->bitmap && z->bh) {       /* rows given before the reason stay (a cut file) */
         } else {
             content_broadcast_error(c, NSERROR_PNG_ERROR, l.why[0] ? l.why : NULL);

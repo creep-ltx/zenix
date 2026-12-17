@@ -88,6 +88,21 @@ void box_free(struct box *box);
  */
 void box_free_box(struct box *box);
 
+/**
+ * (Zenix slim-boxside, DESIGN D87) The borders of a box without any: every
+ * side's width 0 and style none. Never written.
+ */
+extern struct box_border box_border_none[4];
+
+/**
+ * (Zenix slim-boxside, DESIGN D87) A box's four borders become bd's (copied):
+ * a box whose borders are all 0 wide shares box_border_none, any other has
+ * four of its own.
+ *
+ * \return false: no memory (the box is left without borders)
+ */
+bool box_set_border(struct box *box, const struct box_border *bd);
+
 
 /**
  * Applies the given scroll setup to a box. This includes scroll

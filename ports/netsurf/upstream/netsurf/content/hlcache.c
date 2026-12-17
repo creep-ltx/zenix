@@ -160,6 +160,33 @@ static void hlcache_clean(void *force_clean_flag)
 	guit->misc->schedule(hlcache->params.bg_clean_time, hlcache_clean, NULL);
 }
 
+/* exported interface documented in hlcache.h (Zenix slim-early, DESIGN D87) */
+void hlcache_clean_unused(content_type type)
+{
+	hlcache_entry *entry, *next;
+
+	for (entry = hlcache->content_list; entry != NULL; entry = next) {
+		next = entry->next;
+
+		if (entry->content == NULL ||
+				content_count_users(entry->content) != 0 ||
+				content__get_status(entry->content) ==
+					CONTENT_STATUS_LOADING ||
+				entry->content->handler->type() != type)
+			continue;
+
+		if (entry->prev == NULL)
+			hlcache->content_list = entry->next;
+		else
+			entry->prev->next = entry->next;
+		if (entry->next != NULL)
+			entry->next->prev = entry->prev;
+
+		content_destroy(entry->content);
+		free(entry);
+	}
+}
+
 /**
  * Determine if the specified MIME type is acceptable
  *

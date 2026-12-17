@@ -1,0 +1,103 @@
+Zenix patch slim-early: the HTML parser let go before the box tree is made, without scripts (DESIGN D87,
+docs/d87-browser-memory.md section 3 A)
+
+What: html_finish_conversion destroys the hubbub parser (and its buffer, which holds the whole page) before
+dom_to_box when the content has scripting off; html_box_convert_done destroys it only if it is still there. And
+hlcache_clean_unused (hlcache.c) destroys at once the contents of one type no one uses any more, as the next
+scheduled clean (20 s on) would: zenith-web's Reload that lets go of the page first needs that page's memory before
+it loads it again (CONTENT_HTML: the page goes, its decoded pictures stay for it).
+Why: NetSurf keeps the parser until the box tree is made, for scripts' document.write; without scripts nothing
+writes into the document any more, and the parser's copy of aminet.net's front page (256 KB) was alive at the
+page's peak.
+Measured (PC, 32-bit, priced as Zenix's allocator; aminet.net, 2026-12-17): peak in use 6,684 -> 6,407 KB.
+From: Zenix (GPL-2.0-only, as NetSurf).
+
+diff --git a/netsurf/content/handlers/html/html.c b/netsurf/content/handlers/html/html.c
+index 89713bec..754ef8c0 100644
+--- a/netsurf/content/handlers/html/html.c
++++ b/netsurf/content/handlers/html/html.c
+@@ -270,8 +270,10 @@ static void html_box_convert_done(html_content *c, bool success)
+ 	}
+ 	/*imagemap_dump(c);*/
+ 
+-	/* Destroy the parser binding */
+-	dom_hubbub_parser_destroy(c->parser);
++	/* Destroy the parser binding (Zenix slim-early: without scripts
++	 * it went before the boxes were made) */
++	if (c->parser != NULL)
++		dom_hubbub_parser_destroy(c->parser);
+ 	c->parser = NULL;
+ 
+ 	content_set_ready(&c->base);
+@@ -439,6 +441,14 @@ void html_finish_conversion(html_content *htmlc)
+ 
+ 	html_get_dimensions(htmlc);
+ 
++	/* (Zenix slim-early, DESIGN D87) without scripts nothing writes
++	 * into the document any more: the parser and its copy of the
++	 * source go now, not after the box tree is made (a big page's peak) */
++	if (!htmlc->enable_scripting && htmlc->parser != NULL) {
++		dom_hubbub_parser_destroy(htmlc->parser);
++		htmlc->parser = NULL;
++	}
++
+ 	error = dom_to_box(html, htmlc, html_box_convert_done, &htmlc->box_conversion_context);
+ 	if (error != NSERROR_OK) {
+ 		NSLOG(netsurf, INFO, "box conversion failed");
+diff --git a/netsurf/content/hlcache.c b/netsurf/content/hlcache.c
+index 5cba88bc..78d37be6 100644
+--- a/netsurf/content/hlcache.c
++++ b/netsurf/content/hlcache.c
+@@ -160,6 +160,33 @@ static void hlcache_clean(void *force_clean_flag)
+ 	guit->misc->schedule(hlcache->params.bg_clean_time, hlcache_clean, NULL);
+ }
+ 
++/* exported interface documented in hlcache.h (Zenix slim-early, DESIGN D87) */
++void hlcache_clean_unused(content_type type)
++{
++	hlcache_entry *entry, *next;
++
++	for (entry = hlcache->content_list; entry != NULL; entry = next) {
++		next = entry->next;
++
++		if (entry->content == NULL ||
++				content_count_users(entry->content) != 0 ||
++				content__get_status(entry->content) ==
++					CONTENT_STATUS_LOADING ||
++				entry->content->handler->type() != type)
++			continue;
++
++		if (entry->prev == NULL)
++			hlcache->content_list = entry->next;
++		else
++			entry->prev->next = entry->next;
++		if (entry->next != NULL)
++			entry->next->prev = entry->prev;
++
++		content_destroy(entry->content);
++		free(entry);
++	}
++}
++
+ /**
+  * Determine if the specified MIME type is acceptable
+  *
+diff --git a/netsurf/content/hlcache.h b/netsurf/content/hlcache.h
+index 986bdd3f..b1e22814 100644
+--- a/netsurf/content/hlcache.h
++++ b/netsurf/content/hlcache.h
+@@ -122,6 +122,14 @@ nserror hlcache_handle_retrieve(nsurl *url, uint32_t flags,
+ 		hlcache_child_context *child,
+ 		content_type accepted_types, hlcache_handle **result);
+ 
++/**
++ * (Zenix slim-early, DESIGN D87) Destroy now the contents of this type no one
++ * uses any more, as the next scheduled clean would: zenith-web's Reload that
++ * lets go of the page first, on a machine without room for the page twice
++ * (CONTENT_HTML: the page goes, its pictures stay for the page loaded again).
++ */
++void hlcache_clean_unused(content_type type);
++
+ /**
+  * Release a high-level cache handle
+  *

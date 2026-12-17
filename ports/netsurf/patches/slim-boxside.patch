@@ -1,0 +1,436 @@
+Zenix patch slim-boxside: a box's borders apart, shared by the boxes without any (DESIGN D87,
+docs/d87-browser-memory.md section 3 G)
+
+What: struct box's border[4] becomes a pointer: to box_border_none (every side 0 wide, style none; never
+written) or to four borders of the box's own (malloc'd, freed with the box). Written only through
+box_set_border: layout_find_dimensions computes into a local set, table.c's cell borders likewise, an inline's
+end takes its right border; the callers that kept the pointer load it again. Reads are unchanged (an array and a
+pointer index alike). A box whose borders are all 0 wide draws none (redraw_border.c skips a side 0 wide and
+reads the others only to draw one), so their styles and colours are not kept.
+And the box arena's chunk holds as many boxes as fit in 4,088 bytes (18 of 224), the block zenith-web's small-block
+pool gives back when a slab empties (14 boxes left ~950 bytes of each such block unused).
+Why: almost no box has a border, and four take 48 bytes of each box on a 32-bit build.
+Measured (PC, 32-bit; aminet.net, 2026-12-17): 268 -> 224 bytes a box; the page fits in 5,056 -> 4,864 KB; the
+chunk's size 4,608 -> 4,352 KB.
+From: Zenix (GPL-2.0-only, as NetSurf).
+
+diff --git a/netsurf/content/handlers/html/box.h b/netsurf/content/handlers/html/box.h
+index 58c18ef8..c9a0a986 100644
+--- a/netsurf/content/handlers/html/box.h
++++ b/netsurf/content/handlers/html/box.h
+@@ -327,9 +327,11 @@ struct box {
+ 	int padding[4];
+ 
+ 	/**
+-	 * Border: TOP, RIGHT, BOTTOM, LEFT.
++	 * Border: TOP, RIGHT, BOTTOM, LEFT. (Zenix slim-boxside, DESIGN D87:
++	 * four borders of their own only for a box that has one, else the
++	 * shared box_border_none; written only through box_set_border)
+ 	 */
+-	struct box_border border[4];
++	struct box_border *border;
+ 
+ 	/**
+ 	 * Horizontal scroll.
+diff --git a/netsurf/content/handlers/html/box_manipulate.c b/netsurf/content/handlers/html/box_manipulate.c
+index 861b56f6..e1497e83 100644
+--- a/netsurf/content/handlers/html/box_manipulate.c
++++ b/netsurf/content/handlers/html/box_manipulate.c
+@@ -26,6 +26,7 @@
+  */
+ 
+ 
++#include <string.h>
+ #include "utils/errors.h"
+ #include "utils/talloc.h"
+ #include "utils/nsurl.h"
+@@ -70,6 +71,10 @@ static int box_talloc_destructor(struct box *b)
+ 	free(b->col);			/* (Zenix slim-box: table.c's malloc) */
+ 	b->col = NULL;
+ 
++	if (b->border != box_border_none)	/* (Zenix slim-boxside) */
++		free(b->border);
++	b->border = box_border_none;
++
+ 	if (b->node != NULL) {
+ 		dom_node_unref(b->node);
+ 	}
+@@ -99,7 +104,10 @@ static int box_talloc_destructor(struct box *b)
+  * context (a talloc child of it), running the destructor of every box still
+  * in use, as talloc did. box->arena names the arena (1..BOX_ARENAS).
+  */
+-#define BOX_CHUNK 14
++/* (Zenix slim-boxside, DESIGN D87) as many as fit in 4,088 bytes, the block
++ * zenith-web's small-block pool gives back when a slab empties (18 boxes of
++ * 224 bytes on a 32-bit build) */
++#define BOX_CHUNK ((4088 - sizeof(void *)) / sizeof(struct box))
+ #define BOX_ARENAS 255
+ #define BOX_UNUSED 0xff			/* box->type of a box not in use */
+ struct box_chunk {
+@@ -224,7 +232,8 @@ box_create(css_select_results *styles,
+ 	box->descendant_x0 = box->descendant_y0 = 0;
+ 	box->descendant_x1 = box->descendant_y1 = 0;
+ 	for (i = 0; i != 4; i++)
+-		box->margin[i] = box->padding[i] = box->border[i].width = 0;
++		box->margin[i] = box->padding[i] = 0;
++	box->border = box_border_none;
+ 	box->scroll_x = box->scroll_y = NULL;
+ 	box->min_width = 0;
+ 	box->max_width = UNKNOWN_MAX_WIDTH;
+@@ -264,6 +273,35 @@ box_create(css_select_results *styles,
+ }
+ 
+ 
++/* (Zenix slim-boxside, DESIGN D87) exported, documented in box_manipulate.h */
++struct box_border box_border_none[4] = {
++	{ 0, 0, CSS_BORDER_STYLE_NONE }, { 0, 0, CSS_BORDER_STYLE_NONE },
++	{ 0, 0, CSS_BORDER_STYLE_NONE }, { 0, 0, CSS_BORDER_STYLE_NONE },
++};
++
++bool box_set_border(struct box *box, const struct box_border *bd)
++{
++	if (bd[0].width == 0 && bd[1].width == 0 && bd[2].width == 0 &&
++			bd[3].width == 0) {
++		/* (nothing is drawn, so nothing reads the styles and colours
++		 * of borders that are all 0 wide: redraw_border.c) */
++		if (box->border != box_border_none)
++			free(box->border);
++		box->border = box_border_none;
++		return true;
++	}
++	if (box->border == box_border_none) {
++		struct box_border *b = malloc(4 * sizeof *b);
++		if (b == NULL)
++			return false;
++		box->border = b;
++	}
++	if (box->border != bd)
++		memcpy(box->border, bd, 4 * sizeof *bd);
++	return true;
++}
++
++
+ /* Exported function documented in html/box.h */
+ void box_add_child(struct box *parent, struct box *child)
+ {
+diff --git a/netsurf/content/handlers/html/box_manipulate.h b/netsurf/content/handlers/html/box_manipulate.h
+index 43a66a7d..24861fbc 100644
+--- a/netsurf/content/handlers/html/box_manipulate.h
++++ b/netsurf/content/handlers/html/box_manipulate.h
+@@ -88,6 +88,21 @@ void box_free(struct box *box);
+  */
+ void box_free_box(struct box *box);
+ 
++/**
++ * (Zenix slim-boxside, DESIGN D87) The borders of a box without any: every
++ * side's width 0 and style none. Never written.
++ */
++extern struct box_border box_border_none[4];
++
++/**
++ * (Zenix slim-boxside, DESIGN D87) A box's four borders become bd's (copied):
++ * a box whose borders are all 0 wide shares box_border_none, any other has
++ * four of its own.
++ *
++ * \return false: no memory (the box is left without borders)
++ */
++bool box_set_border(struct box *box, const struct box_border *bd);
++
+ 
+ /**
+  * Applies the given scroll setup to a box. This includes scroll
+diff --git a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/html/layout.c
+index 5c75a92d..50b6d951 100644
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -1511,6 +1511,7 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
+ 	layout_find_dimensions(unit_len_ctx, available_width, viewport_height, box,
+ 			style, &width, &height, &max_width, &min_width,
+ 			&max_height, &min_height, margin, padding, border);
++	border = box->border;	/* (Zenix slim-boxside: box_set_border) */
+ 
+ 	if (box->object && !(box->flags & REPLACE_DIM) &&
+ 			content_get_type(box->object) != CONTENT_HTML) {
+@@ -2475,6 +2476,7 @@ layout_float_find_dimensions(
+ 	layout_find_dimensions(unit_len_ctx, available_width, -1, box, style,
+ 			&width, &height, &max_width, &min_width,
+ 			&max_height, &min_height, margin, padding, border);
++	border = box->border;	/* (Zenix slim-boxside: box_set_border) */
+ 
+ 	if (margin[LEFT] == AUTO)
+ 		margin[LEFT] = 0;
+@@ -2856,8 +2858,10 @@ layout_line(struct box *first,
+ 				b->inline_end->margin[RIGHT] = b->margin[RIGHT];
+ 				b->inline_end->padding[RIGHT] =
+ 						b->padding[RIGHT];
+-				b->inline_end->border[RIGHT] =
+-						b->border[RIGHT];
++				struct box_border bd[4];	/* (Zenix slim-boxside) */
++				memcpy(bd, b->inline_end->border, sizeof bd);
++				bd[RIGHT] = b->border[RIGHT];
++				box_set_border(b->inline_end, bd);
+ 			} else {
+ 				x += b->padding[RIGHT] +
+ 						b->border[RIGHT].width +
+@@ -4626,6 +4630,7 @@ layout_absolute(struct box *box,
+ 			box, box->style, &width, &height,
+ 			&max_width, &min_width, 0, 0,
+ 			margin, padding, border);
++	border = box->border;	/* (Zenix slim-boxside: box_set_border) */
+ 	box->float_container = NULL;
+ 
+ 	/* 10.3.7 */
+diff --git a/netsurf/content/handlers/html/layout_internal.h b/netsurf/content/handlers/html/layout_internal.h
+index 7f6e1768..1ac3a74b 100644
+--- a/netsurf/content/handlers/html/layout_internal.h
++++ b/netsurf/content/handlers/html/layout_internal.h
+@@ -24,6 +24,8 @@
+ #ifndef NETSURF_HTML_LAYOUT_INTERNAL_H
+ #define NETSURF_HTML_LAYOUT_INTERNAL_H
+ 
++#include "html/box_manipulate.h"	/* (Zenix slim-boxside: box_set_border) */
++
+ #define AUTO INT_MIN
+ 
+ /* Fixed point percentage (a) of an integer (b), to an integer */
+@@ -450,6 +452,7 @@ static inline void layout_find_dimensions(
+ 		int padding[4],
+ 		struct box_border border[4])
+ {
++	struct box_border bd[4];	/* (Zenix slim-boxside: then box_set_border) */
+ 	struct box *containing_block = NULL;
+ 	unsigned int i;
+ 
+@@ -715,15 +718,15 @@ static inline void layout_find_dimensions(
+ 			bstyle = border_style_funcs[i](style);
+ 			border_color_funcs[i](style, &color);
+ 
+-			border[i].style = bstyle;
+-			border[i].c = color;
++			bd[i].style = bstyle;
++			bd[i].c = color;
+ 
+ 			if (bstyle == CSS_BORDER_STYLE_HIDDEN ||
+ 					bstyle == CSS_BORDER_STYLE_NONE)
+ 				/* spec unclear: following Mozilla */
+-				border[i].width = 0;
++				bd[i].width = 0;
+ 			else
+-				border[i].width = FIXTOINT(css_unit_len2device_px(
++				bd[i].width = FIXTOINT(css_unit_len2device_px(
+ 						style, unit_len_ctx,
+ 						value, unit));
+ 
+@@ -734,9 +737,14 @@ static inline void layout_find_dimensions(
+ 					(box->type == BOX_TABLE ||
+ 					 box->type == BOX_TABLE_ROW_GROUP ||
+ 					 box->type == BOX_TABLE_ROW))
+-				border[i].width = 0;
++				bd[i].width = 0;
+ 		}
+ 	}
++	/* (Zenix slim-boxside, DESIGN D87: border is the box's own, which is
++	 * written only through box_set_border; a caller that kept the pointer
++	 * loads it again) */
++	if (border && box->type != BOX_TABLE_CELL)
++		box_set_border(box, bd);
+ }
+ 
+ #endif
+diff --git a/netsurf/content/handlers/html/table.c b/netsurf/content/handlers/html/table.c
+index 9a12f617..a37045b7 100644
+--- a/netsurf/content/handlers/html/table.c
++++ b/netsurf/content/handlers/html/table.c
+@@ -30,6 +30,7 @@
+ #include "css/utils.h"
+ 
+ #include "html/box.h"
++#include "html/box_manipulate.h"
+ #include "html/table.h"
+ 
+ /* Define to enable verbose table debug */
+@@ -383,7 +384,7 @@ table_cell_top_process_group(const css_unit_ctx *unit_len_ctx,
+  * \param cell     Table cell to consider
+  */
+ static void
+-table_used_left_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell)
++table_used_left_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell, struct box_border *bd)
+ {
+ 	struct border a, b;
+ 	box_type a_src, b_src;
+@@ -501,9 +502,9 @@ table_used_left_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *ce
+ 	}
+ 
+ 	/* a now contains the used left border for the cell */
+-	cell->border[LEFT].style = a.style;
+-	cell->border[LEFT].c = a.c;
+-	cell->border[LEFT].width = FIXTOINT(css_unit_len2device_px(
++	bd[LEFT].style = a.style;
++	bd[LEFT].c = a.c;
++	bd[LEFT].width = FIXTOINT(css_unit_len2device_px(
+ 			cell->style, unit_len_ctx, a.width, a.unit));
+ }
+ 
+@@ -515,7 +516,7 @@ table_used_left_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *ce
+  * \param cell     Table cell to consider
+  */
+ static void
+-table_used_top_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell)
++table_used_top_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell, struct box_border *bd)
+ {
+ 	struct border a, b;
+ 	box_type a_src, b_src;
+@@ -602,9 +603,9 @@ table_used_top_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cel
+ 	}
+ 
+ 	/* a now contains the used top border for the cell */
+-	cell->border[TOP].style = a.style;
+-	cell->border[TOP].c = a.c;
+-	cell->border[TOP].width = FIXTOINT(css_unit_len2device_px(
++	bd[TOP].style = a.style;
++	bd[TOP].c = a.c;
++	bd[TOP].width = FIXTOINT(css_unit_len2device_px(
+ 			cell->style, unit_len_ctx, a.width, a.unit));
+ }
+ 
+@@ -615,7 +616,7 @@ table_used_top_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cel
+  * \param cell     Table cell to consider
+  */
+ static void
+-table_used_right_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell)
++table_used_right_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell, struct box_border *bd)
+ {
+ 	struct border a, b;
+ 	box_type a_src, b_src;
+@@ -705,9 +706,9 @@ table_used_right_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *c
+ 	}
+ 
+ 	/* a now contains the used right border for the cell */
+-	cell->border[RIGHT].style = a.style;
+-	cell->border[RIGHT].c = a.c;
+-	cell->border[RIGHT].width = FIXTOINT(css_unit_len2device_px(
++	bd[RIGHT].style = a.style;
++	bd[RIGHT].c = a.c;
++	bd[RIGHT].width = FIXTOINT(css_unit_len2device_px(
+ 			cell->style, unit_len_ctx, a.width, a.unit));
+ }
+ 
+@@ -720,7 +721,7 @@ table_used_right_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *c
+  */
+ static void
+ table_used_bottom_border_for_cell(const css_unit_ctx *unit_len_ctx,
+-				  struct box *cell)
++				  struct box *cell, struct box_border *bd)
+ {
+ 	struct border a, b;
+ 	box_type a_src, b_src;
+@@ -800,9 +801,9 @@ table_used_bottom_border_for_cell(const css_unit_ctx *unit_len_ctx,
+ 	}
+ 
+ 	/* a now contains the used bottom border for the cell */
+-	cell->border[BOTTOM].style = a.style;
+-	cell->border[BOTTOM].c = a.c;
+-	cell->border[BOTTOM].width = FIXTOINT(css_unit_len2device_px(
++	bd[BOTTOM].style = a.style;
++	bd[BOTTOM].c = a.c;
++	bd[BOTTOM].width = FIXTOINT(css_unit_len2device_px(
+ 			cell->style, unit_len_ctx, a.width, a.unit));
+ }
+ 
+@@ -990,6 +991,7 @@ table_calculate_column_types(const css_unit_ctx *unit_len_ctx, struct box *table
+ void table_used_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *cell)
+ {
+ 	int side;
++	struct box_border bd[4];	/* (Zenix slim-boxside: then box_set_border) */
+ 
+ 	assert(cell->type == BOX_TABLE_CELL);
+ 
+@@ -999,68 +1001,69 @@ void table_used_border_for_cell(const css_unit_ctx *unit_len_ctx, struct box *ce
+ 		css_unit unit = CSS_UNIT_PX;
+ 
+ 		/* Left border */
+-		cell->border[LEFT].style =
++		bd[LEFT].style =
+ 			css_computed_border_left_style(cell->style);
+ 		css_computed_border_left_color(cell->style,
+-					       &cell->border[LEFT].c);
++					       &bd[LEFT].c);
+ 		css_computed_border_left_width(cell->style, &width, &unit);
+-		cell->border[LEFT].width =
++		bd[LEFT].width =
+ 			FIXTOINT(css_unit_len2device_px(
+ 					cell->style, unit_len_ctx,
+ 					width, unit));
+ 
+ 		/* Top border */
+-		cell->border[TOP].style =
++		bd[TOP].style =
+ 			css_computed_border_top_style(cell->style);
+ 		css_computed_border_top_color(cell->style,
+-					      &cell->border[TOP].c);
++					      &bd[TOP].c);
+ 		css_computed_border_top_width(cell->style, &width, &unit);
+-		cell->border[TOP].width =
++		bd[TOP].width =
+ 			FIXTOINT(css_unit_len2device_px(
+ 					cell->style, unit_len_ctx,
+ 					width, unit));
+ 
+ 		/* Right border */
+-		cell->border[RIGHT].style =
++		bd[RIGHT].style =
+ 			css_computed_border_right_style(cell->style);
+ 		css_computed_border_right_color(cell->style,
+-						&cell->border[RIGHT].c);
++						&bd[RIGHT].c);
+ 		css_computed_border_right_width(cell->style, &width, &unit);
+-		cell->border[RIGHT].width =
++		bd[RIGHT].width =
+ 			FIXTOINT(css_unit_len2device_px(
+ 					cell->style, unit_len_ctx,
+ 					width, unit));
+ 
+ 		/* Bottom border */
+-		cell->border[BOTTOM].style =
++		bd[BOTTOM].style =
+ 			css_computed_border_bottom_style(cell->style);
+ 		css_computed_border_bottom_color(cell->style,
+-						 &cell->border[BOTTOM].c);
++						 &bd[BOTTOM].c);
+ 		css_computed_border_bottom_width(cell->style, &width, &unit);
+-		cell->border[BOTTOM].width =
++		bd[BOTTOM].width =
+ 			FIXTOINT(css_unit_len2device_px(
+ 					cell->style, unit_len_ctx,
+ 					width, unit));
+ 	} else {
+ 		/* Left border */
+-		table_used_left_border_for_cell(unit_len_ctx, cell);
++		table_used_left_border_for_cell(unit_len_ctx, cell, bd);
+ 
+ 		/* Top border */
+-		table_used_top_border_for_cell(unit_len_ctx, cell);
++		table_used_top_border_for_cell(unit_len_ctx, cell, bd);
+ 
+ 		/* Right border */
+-		table_used_right_border_for_cell(unit_len_ctx, cell);
++		table_used_right_border_for_cell(unit_len_ctx, cell, bd);
+ 
+ 		/* Bottom border */
+-		table_used_bottom_border_for_cell(unit_len_ctx, cell);
++		table_used_bottom_border_for_cell(unit_len_ctx, cell, bd);
+ 	}
+ 
+ 	/* Finally, ensure that any borders configured as
+ 	 * hidden or none have zero width. (c.f. layout_find_dimensions) */
+ 	for (side = 0; side != 4; side++) {
+-		if (cell->border[side].style == CSS_BORDER_STYLE_HIDDEN ||
+-		    cell->border[side].style ==
++		if (bd[side].style == CSS_BORDER_STYLE_HIDDEN ||
++		    bd[side].style ==
+ 		    CSS_BORDER_STYLE_NONE)
+-			cell->border[side].width = 0;
++			bd[side].width = 0;
+ 	}
++	box_set_border(cell, bd);
+ }
