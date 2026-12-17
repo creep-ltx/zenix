@@ -192,7 +192,7 @@ code, *measured* from this branch's build; FS-UAE figures are an emulator's, nev
 Built 2026-12-17 on branch `d82-browser`; *measured* with this branch's build and in FS-UAE (an emulator: no speed is
 claimed).
 
-**What works** (`tools/browser-test.sh`, all 34 checks passed; screenshots `zweb-*.png`): a `file://` page, the HTTP
+**What works** (`tools/browser-test.sh`, all 33 checks passed; screenshots `zweb-*.png`): a `file://` page, the HTTP
 test page (its style sheet, a float with the text beside it, three flex items in a row, a table with a coloured
 cell, PNG, JPEG and GIF pictures, Swedish letters), a link followed by a click, Back, the page scrolled to its end
 (Ctrl+Down), an HTTPS page with the run's test CA typed into the address field. The same page's layout is checked
