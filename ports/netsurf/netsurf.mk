@@ -92,7 +92,7 @@ $(NSB)/libnscore.a: $(NS_CORE_OBJS)
 # decoder programs, what the C library lacks; compiled against the kit (display/zt), libdisplay's headers and the
 # system calls (user/usys.h through Lua's libz shim, ports/lua/zenix/shim: the same stand-in for libz.h), with the HTTP
 # core (net/http/http.c) and the picture loader (display/lib/imgload.c) built again for the C library
-NS_FE := zweb zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate
+NS_FE := zweb zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool zslim
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
                -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
 NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
@@ -101,7 +101,7 @@ NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/zt/zt.h display/display.h disp
 NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o $(NSB)/fe/zkr.o
 $(NS_FE:%=$(NSB)/fe/%.o): $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(NS_FE_FLAGS) -c $< -o $@
+	$(CC) $(NS_FE_FLAGS) $(if $(and $(ZWEB_MEMPROF),$(filter zmem,$*)),-DZWEB_MEMPROF) -c $< -o $@
 $(NSB)/fe/http.o: net/http/http.c net/http/http.h $(LIBC_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -c $< -o $@
@@ -125,7 +125,7 @@ $(NSB)/fe/imgkind.o: display/img/imgkind.c display/img/img.h $(LIBC_HDRS)
 STACK_zenith-web := 131072
 # the low-memory path (zenix/zmem.c, docs/d82-browser.md section 12): every call of the allocator's three entries
 # goes through the front end's wrappers, NetSurf's sources unchanged
-NS_WRAP := -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc
+NS_WRAP := -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=malloc_usable_size
 $(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/libnscore.a $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o \
                           $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a link/user.ld
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NS_FE_OBJS) \

@@ -5,8 +5,11 @@
  * tried once more (a big one, a picture's, is not: it is left out); the flag it leaves is seen by the program's loop (zmem_low), which empties NetSurf's caches there,
  * outside the allocator and outside whatever NetSurf was doing, says so in the window and takes the reserve again.
  * Without this, a page whose style sheet could not be made was drawn without it and nothing was said (section 11). */
+#include <malloc.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
+#include "zpool.h"
 #include <zenix.h>
 #include "usys.h"
 #include "zweb.h"
@@ -17,6 +20,150 @@
 void *__real_malloc(size_t n);
 void *__real_calloc(size_t k, size_t n);
 void *__real_realloc(void *p, size_t n);
+void __real_free(void *p);
+size_t __real_malloc_usable_size(void *p);
+
+/* (DESIGN D85) blocks up to ZPOOL_MAX bytes come from the small-block pool (zpool.c: no header per block, 4-byte
+ * steps), the rest from the allocator; free, realloc and malloc_usable_size know the pool's blocks */
+void *zpool_sys_alloc(size_t n) { return __real_malloc(n); }
+void zpool_sys_free(void *p) { __real_free(p); }
+static void *get(size_t n)
+{
+    void *p;
+    if (n <= ZPOOL_MAX && (p = zpool_alloc(n)))
+        return p;
+    return __real_malloc(n);
+}
+static void *getz(size_t k, size_t n)
+{
+    void *p;
+    if (k && n <= ZPOOL_MAX / k && (p = zpool_alloc(k * n))) {
+        memset(p, 0, k * n);
+        return p;
+    }
+    return __real_calloc(k, n);
+}
+static void *reget(void *o, size_t n)
+{
+    size_t z = o ? zpool_size(o) : 0;
+    if (!z)
+        return o ? __real_realloc(o, n) : get(n);
+    if (n <= z)
+        return o;
+    void *p = get(n);
+    if (p) {
+        memcpy(p, o, z);
+        zpool_free(o);
+    }
+    return p;
+}
+size_t __wrap_malloc_usable_size(void *p)
+{
+    size_t z = p ? zpool_size(p) : 0;
+    return z ? z : __real_malloc_usable_size(p);
+}
+
+/* (-v) the bytes in use, as the allocator sizes them (its 8-byte header not counted), and the blocks: the page's own
+ * memory, not the chunks the allocator holds */
+int zmem_counting;
+static unsigned long in_use, in_blocks, in_peak;
+/* (ZWEB_MEMPROF=1 at the build: the bytes allocated by each caller, said by zmem_profile; a measuring build only) */
+#ifdef ZWEB_MEMPROF
+/* the live bytes of each caller: a block's caller found again at its free through a table of blocks (4 MB: a
+ * measuring build on a big machine only) */
+#define NCALLER 2048
+#define NLIVE (1u << 19)
+static struct { void *who; long bytes, blocks; } caller[NCALLER];
+static struct { void *p; unsigned short c; unsigned n; } *live;
+static unsigned short caller_of(void *who)
+{
+    unsigned i = ((unsigned long)who >> 1) % NCALLER;
+    for (unsigned k = 0; k < NCALLER; k++, i = (i + 1) % NCALLER)
+        if (caller[i].who == who || !caller[i].who) {
+            caller[i].who = who;
+            return (unsigned short)i;
+        }
+    return 0;
+}
+static void live_add(void *p, void *who)
+{
+    if (!live && !(live = __real_calloc(NLIVE, sizeof *live)))
+        return;
+    unsigned c = caller_of(who), i = ((unsigned long)p >> 3) % NLIVE, n = malloc_usable_size(p);
+    for (unsigned k = 0; k < NLIVE && live[i].p && live[i].p != (void *)1; k++)
+        i = (i + 1) % NLIVE;
+    if (live[i].p && live[i].p != (void *)1)
+        return;                         /* (full: this block is not counted) */
+    live[i].p = p, live[i].c = (unsigned short)c, live[i].n = n;
+    caller[c].bytes += n, caller[c].blocks++;
+}
+static void live_sub(void *p)
+{
+    if (!live || !p)
+        return;
+    unsigned i = ((unsigned long)p >> 3) % NLIVE;
+    for (unsigned k = 0; k < NLIVE && live[i].p; k++, i = (i + 1) % NLIVE)
+        if (live[i].p == p) {
+            caller[live[i].c].bytes -= live[i].n, caller[live[i].c].blocks--;
+            live[i].p = (void *)1;      /* (a tombstone: the probe chains stay whole) */
+            live[i].n = 0;
+            return;
+        }
+}
+void zmem_profile(void)
+{
+    extern int main(int, char **);
+    long shown[NCALLER] = { 0 };
+    for (int t = 0; t < 40; t++) {
+        int best = -1;
+        for (int i = 0; i < NCALLER; i++)
+            if (caller[i].who && !shown[i] && (best < 0 || caller[i].bytes > caller[best].bytes))
+                best = i;
+        if (best < 0 || caller[best].bytes <= 0)
+            break;
+        shown[best] = 1;
+        zweb_log("memprof: main%+ld %ld bytes in %ld blocks", (long)((char *)caller[best].who - (char *)main),
+                 caller[best].bytes, caller[best].blocks);
+    }
+}
+#define BY_CALLER(p) live_add(p, __builtin_return_address(0))
+#define LIVE_SUB(p) live_sub(p)
+#else
+void zmem_profile(void) {}
+#define BY_CALLER(p) ((void)0)
+#define LIVE_SUB(p) ((void)0)
+#endif
+
+static void count_add(void *p)
+{
+    if (p && zmem_counting) {
+        in_use += malloc_usable_size(p);
+        in_blocks++;
+        if (in_use > in_peak) in_peak = in_use;
+    }
+}
+static void count_sub(void *p)
+{
+    if (p && zmem_counting)
+        LIVE_SUB(p);
+    if (p && zmem_counting && in_blocks) {
+        size_t n = malloc_usable_size(p);
+        in_use = in_use > n ? in_use - n : 0;
+        in_blocks--;
+    }
+}
+void __wrap_free(void *p)
+{
+    count_sub(p);
+    if (p && !zpool_free(p))
+        __real_free(p);
+}
+void zmem_in_use(unsigned long *bytes, unsigned long *blocks, unsigned long *peak)
+{
+    *bytes = in_use;
+    *blocks = in_blocks;
+    *peak = in_peak;
+}
 
 static void *reserve;
 static volatile int low, lost;          /* the reserve was used; a request failed even after it */
@@ -43,49 +190,62 @@ static void give_back(void)
     if (low_regs < 0)
         low_regs = regions_left();
     if (reserve) {
-        free(reserve);
+        __real_free(reserve);
         reserve = 0;
     }
+    zpool_trim();                       /* (the pool's empty slabs back to the allocator) */
     low = 1;
 }
 
 void *__wrap_malloc(size_t n)
 {
-    void *p = __real_malloc(n);
+    void *p = get(n);
     if (!p && n >= BIG)
         lost = 1, lost_n = n > lost_n ? n : lost_n;
     else if (!p && n) {
         give_back();
         low_n = n;
-        if (!(p = __real_malloc(n)))
+        if (!(p = get(n)))
             lost = 1, lost_n = n > lost_n ? n : lost_n;
     }
+    count_add(p);
+    if (p && zmem_counting) BY_CALLER(p);
     return p;
 }
 void *__wrap_calloc(size_t k, size_t n)
 {
-    void *p = __real_calloc(k, n);
+    void *p = getz(k, n);
     if (!p && k && n && (k >= BIG || n >= BIG / k))
         lost = 1, lost_n = k * n > lost_n ? k * n : lost_n;
     else if (!p && k && n) {
         give_back();
         low_n = k * n;
-        if (!(p = __real_calloc(k, n)))
+        if (!(p = getz(k, n)))
             lost = 1, lost_n = k * n > lost_n ? k * n : lost_n;
     }
+    count_add(p);
+    if (p && zmem_counting) BY_CALLER(p);
     return p;
 }
 void *__wrap_realloc(void *o, size_t n)
 {
-    void *p = __real_realloc(o, n);
+    size_t was = o && zmem_counting ? malloc_usable_size(o) : 0;
+    void *p = reget(o, n);
+    if (p && zmem_counting) {           /* (the old block's bytes go, the new one's come) */
+        in_use = in_use > was ? in_use - was : 0;
+        in_blocks -= o && in_blocks ? 1 : 0;
+        if (o) LIVE_SUB(o);
+        BY_CALLER(p);
+    }
     if (!p && n >= BIG)
         lost = 1, lost_n = n > lost_n ? n : lost_n;
     else if (!p && n) {
         give_back();
         low_n = n;
-        if (!(p = __real_realloc(o, n)))
+        if (!(p = reget(o, n)))
             lost = 1, lost_n = n > lost_n ? n : lost_n;
     }
+    if (p) count_add(p);
     return p;
 }
 

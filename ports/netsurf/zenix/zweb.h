@@ -45,6 +45,9 @@ int zmem_low(void);                     /* -> 0 nothing, 1 the reserve was used,
 unsigned long zmem_lost_size(void);     /* the biggest request that failed since the last call, bytes (-v) */
 unsigned long zmem_low_size(void);      /* the request that made the reserve go, bytes (-v) */
 int zmem_low_regions(void);             /* the kernel's regions this process had left then (-v; -1 not known) */
+extern int zmem_counting;               /* (-v) the bytes in use are counted (free is wrapped too) */
+void zmem_in_use(unsigned long *bytes, unsigned long *blocks, unsigned long *peak);
+void zmem_profile(void);                /* (a ZWEB_MEMPROF build, -v) the live bytes of the 40 biggest callers said */
 void zweb_stack_paint(void);            /* (-v) the stack painted at the start ... */
 void zweb_stack_report(void);           /* ... and its deepest use said at the end */
 

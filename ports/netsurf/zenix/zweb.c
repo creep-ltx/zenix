@@ -66,6 +66,8 @@
 #include "content/llcache.h"
 #include "desktop/browser_history.h"
 #include "zweb.h"
+#include "zpool.h"
+#include "zslim.h"
 
 #define USAGE "usage: zenith-web [-v] [-K] [URL]\n"
 #define RES "/usr/share/zenith-web/"    /* the resources: NetSurf's CSS, about: pages, the messages */
@@ -159,6 +161,7 @@ struct gui_window {
     char title_url[1024];               /* the address the title came with (the history takes only a page's own) */
     char site[1024];                    /* the last address that was not one of NetSurf's own pages (about:query/...):
                                          * what Reload loads again when an error page is shown */
+    unsigned long t0;                   /* (-v) when the page shown now began to load */
     char pending[1024];                 /* loaded once the page shown now (about:blank) is done: the low-memory
                                          * Reload, after the old page was let go */
 };
@@ -170,10 +173,12 @@ static char urlbuf[1024], statusbuf[256];
 static int sbw;                         /* the scroll bar's width */
 static int sb_drag = -1;                /* the thumb being dragged: the pointer's offset in it */
 static bool low_said;                   /* the bar says memory ran low (until another page is shown) */
+static bool low_seen;                   /* memory ran out while the page shown now loaded */
 static bool field_typed;                /* the address field was typed in (the completion looks) */
 static const char *completion;          /* the visited page offered for the typed text (Tab takes it) */
 
 static int page_w(void) { return canvas->w - sbw > 1 ? canvas->w - sbw : 1; }
+static void mem_report(const char *when);
 
 bool zweb_busy(void) { return G && G->busy; }
 
@@ -837,17 +842,39 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
         break;
     case GW_EVENT_START_THROBBER:
         g->busy = true;
+        low_seen = false;
+        g->t0 = now_ms();
         if (g == G) buttons();
         break;
     case GW_EVENT_STOP_THROBBER: {
         g->busy = false;
         if (g == G) buttons();
         extent(g);
+#ifndef ZWEB_JS
+        zslim_page(browser_window_get_content(g->bw));   /* (DESIGN D85: what a page without scripts no longer needs) */
+#endif
+        zpool_trim();
         u32 mi[4] = { 0, 0, 0, 0 };
         sys_meminfo(mi);
-        zweb_log("done %s: %dx%d, pictures in the server %d KB, fast RAM free %u KB", g->url, g->ew, g->eh,
-                 zplot_upload_bytes() / 1024, mi[1] / 1024);
+        unsigned long ub, un, up;
+        zmem_in_use(&ub, &un, &up);
+        zweb_log("done %s: %dx%d, pictures in the server %d KB, fast RAM free %u KB (in use %lu KB in %lu blocks), %lu ms",
+                 g->url, g->ew, g->eh, zplot_upload_bytes() / 1024, mi[1] / 1024, ub >> 10, un,
+                 g->t0 ? now_ms() - g->t0 : 0);
+        if (zweb_verbose) {
+            mem_report("at done");
+            zmem_profile();
+        }
         if (g == G) zweb_status("Done");
+        if (g == G && !strncmp(g->title, "about:query/", 12)) {
+            /* NetSurf's error page without its own title: it could not even be made (memory ran out): the bar says
+             * what happened, so the window is never just empty */
+            static const char *const rb[] = { "Reload" };
+            zweb_info(ZTI_ERROR, rb, 1, on_low_reload, low_seen
+                      ? "Memory ran out: the page could not be loaded. Close a tab or another program and press Reload."
+                      : "The page could not be loaded, and the error page could not be shown either.");
+            low_said = true;
+        }
         if (g->pending[0] && !strcmp(g->url, "about:blank")) {      /* (the low-memory Reload, its second step) */
             llcache_clean(true);
             zplot_drop_uploads();
@@ -981,8 +1008,10 @@ static void low_memory(void)
     int r = zmem_low();
     if (!r)
         return;
+    low_seen = true;
     llcache_clean(true);
     zplot_drop_uploads();
+    zpool_trim();
     int back = zmem_reserve();
     if (low_said)
         return;
@@ -1005,10 +1034,13 @@ int main(int argc, char **argv)
     int i = 1;
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (!strcmp(argv[i], "--")) { i++; break; }
-        if (!strcmp(argv[i], "-v")) zweb_verbose = 1;
+        if (!strcmp(argv[i], "-v")) zweb_verbose = zmem_counting = 1;
         else if (!strcmp(argv[i], "-K")) { (void)!write(1, defkeys, sizeof defkeys - 1); return 0; }
         else zusage(USAGE);
     }
+#ifndef ZWEB_JS
+    zslim_install();                    /* (DESIGN D85: pages slimmed while their boxes are built) */
+#endif
     if (argc - i > 1)
         zusage(USAGE);
     const char *start = i < argc ? argv[i] : 0;
