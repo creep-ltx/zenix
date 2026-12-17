@@ -1604,6 +1604,9 @@ $(BUILD)/zenith-lua.zx: $(BUILD)/zenith-lua.uelf tools/mkzexe.py tools/check-680
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --ctors $< $@ $(STACK_lua)
 
+# ---- zenith-web, the web browser (DESIGN D82, docs/d82-browser.md): NetSurf's rules in their own file ----
+include ports/netsurf/netsurf.mk
+
 # ---- make (roadmap block 7, DESIGN D52 section 4; ports/pdpmake/README): pdpmake 2.0.4's source (Ron Yorston's POSIX
 # make, the Unlicense) pinned unchanged in ports/pdpmake/upstream, compiled as it is: no patch, no extra flags. What it
 # needed from the C library (utimensat with UTIME_NOW and AT_FDCWD, realpath) is in the C library (libc/zenix/pathtime.c). /bin/make (UAPPS;
@@ -2245,7 +2248,7 @@ $(BUILD)/cp437-8x8.psf: tools/font_8x8.c tools/mkpsf.py | $(BUILD)
 UFONT_SRC := tools/font_8x8.c tools/mkconfont.py $(wildcard tools/consolefont/*)
 $(BUILD)/zenix-8x8.zcf: $(UFONT_SRC) | $(BUILD)
 	python3 tools/mkconfont.py font $@
-$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
+$(BUILD)/pkg/list: $(CARDFILES) $(BUILD)/zenith-mail.zx display/zmail/mail.app $(BUILD)/zenith-web.zx ports/netsurf/zenix/web.app $(BUILD)/zenith-player.zx display/zplayer/player.app $(BUILD)/zenith-transfer.zx display/ztransfer/transfer.app $(BUILD)/zenith-dev.staged $(BUILD)/zenith-lua.zx $(BUILD)/zenith-debug.zx $(BUILD)/displayd-zenith.zx $(BUILD)/libzt.1 $(BUILD)/zenith.zx $(BUILD)/zenith-files.zx $(BUILD)/zenith-view.zx $(BUILD)/zenith-term.zx $(BUILD)/zenith-settings.zx $(BUILD)/zenith-edit.zx $(wildcard display/edit/syntax/*) $(ZTOOLSZX) $(IMGDECS) display/server/zenith.svctab display/zenith/zenith.dlogin $(wildcard display/zenith/apps/*.app) display/ttf/go-medium.ttf display/ttf/go-mono.ttf $(shell find display/zt/themes -type f) $(BUILD)/dbg.kmod $(GAMESDATA) $(BUILD)/tlspipe.zx $(BUILD)/guest.zx $(BUILD)/devel/usr/lib/libc.a $(BUILD)/bootmenu $(BUILD)/zenixboot $(BUILD)/cp437-8x8.psf $(BUILD)/zine.blob $(BUILD)/sp060 $(BUILD)/sp040 $(BUILD)/zenix-8x8.zcf $(BUILD)/anchors $(USERZX) $(SBINZX) $(NETDRVZX) $(shell find rootfs/etc -type f) $(wildcard docs/man/*.txt) tools/mkzup.py tools/mkman.py tools/openmui-build.sh kernel/version.h
 	@rm -rf $(BUILD)/openmui; if [ "$(ZENIX_OPENMUI)" = 0 ]; then echo "pkg/list: the optional package openmui is left out: ZENIX_OPENMUI=0"; \
 	    else tools/openmui-build.sh --package $(BUILD)/openmui 2>$(BUILD)/openmui.why; r=$$?; \
 	    if [ $$r = 2 ]; then rm -rf $(BUILD)/openmui; echo "pkg/list: the optional package openmui is left out: $$(tail -1 $(BUILD)/openmui.why)"; \

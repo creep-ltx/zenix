@@ -263,6 +263,7 @@ FAMILIES = [
     ("zenith-transfer", "Zenith Transfer: files to and from a server (SFTP, FTP, FTPS)", ""),
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
     ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
+    ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -303,6 +304,15 @@ FAMILY_FILES = {"zine": [("zine.blob", "/lib/zine/zine.blob"), ("sp060", "/lib/z
                 "zinstall": [("bootmenu", "/lib/zinstall/bootmenu"), ("zenixboot", "/lib/zinstall/zenixboot")]}
 FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zine/msp/040/README", "m68040fpsp")],
                    "desktop": [("display/ttf/gofont.LICENSE", "gofont")],
+                   "zenith-web": [("ports/netsurf/upstream/netsurf/COPYING", "netsurf"),
+                                  ("ports/netsurf/upstream/libcss/COPYING", "netsurf-libcss"),
+                                  ("ports/netsurf/upstream/libdom/COPYING", "netsurf-libdom"),
+                                  ("ports/netsurf/upstream/libhubbub/COPYING", "netsurf-libhubbub"),
+                                  ("ports/netsurf/upstream/libparserutils/COPYING", "netsurf-libparserutils"),
+                                  ("ports/netsurf/upstream/libwapcaplet/COPYING", "netsurf-libwapcaplet"),
+                                  ("ports/netsurf/upstream/libnsutils/COPYING", "netsurf-libnsutils"),
+                                  ("ports/netsurf/upstream/libnsgif/COPYING", "netsurf-libnsgif"),
+                                  ("ports/netsurf/upstream/libnsbmp/COPYING", "netsurf-libnsbmp")],
                    "sumi": [("ports/sumi/upstream/LICENSE", "sumi"), ("ports/tui/upstream/LICENSE", "tui")],
                    "maki": [("ports/maki/upstream/LICENSE", "maki"), ("ports/tui/upstream/LICENSE", "maki-tui")],
                    "markdown": [("ports/markdown/upstream/LICENSE", "markdown"),
@@ -402,6 +412,17 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 # DESIGN D78: Zenith Player and its launcher entry (zenith-files opens sound and .zmv files with it)
                 "zenith-player": [("f", 0o755, "build:zenith-player.zx", "/bin/zenith-player"),
                                   ("f", 0o644, "display/zplayer/player.app", "/usr/share/zenith/apps/player.app")],
+                # DESIGN D82: Zenith Web, NetSurf's resources and its launcher entry (TLS through the package tls)
+                "zenith-web": [("f", 0o755, "build:zenith-web.zx", "/bin/zenith-web"),
+                               ("f", 0o644, "ports/netsurf/gen/Messages", "/usr/share/zenith-web/Messages"),
+                               ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/default.css", "/usr/share/zenith-web/default.css"),
+                               ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/adblock.css", "/usr/share/zenith-web/adblock.css"),
+                               ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/quirks.css", "/usr/share/zenith-web/quirks.css"),
+                               ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/internal.css", "/usr/share/zenith-web/internal.css"),
+                               ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/welcome.html", "/usr/share/zenith-web/welcome.html"),
+                               ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/credits.html", "/usr/share/zenith-web/credits.html"),
+                               ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/licence.html", "/usr/share/zenith-web/licence.html"),
+                               ("f", 0o644, "ports/netsurf/zenix/web.app", "/usr/share/zenith/apps/web.app")],
                 # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
                 "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
                                ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),
@@ -422,7 +443,7 @@ FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["
                "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"],
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
-               "zenith-player": ["zenith", "sound"]}
+               "zenith-player": ["zenith", "sound"], "zenith-web": ["zenith", "tls"]}
 
 
 def extra_src(build, src):
