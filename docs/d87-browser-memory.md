@@ -162,7 +162,14 @@ FS-UAE, a 68020, warp mode, `zenith-web -v` (emulated times, not a real Amiga's)
 | zenith-web.zx | 1,146,096 bytes | 1,150,252 bytes (+4,156) |
 | zenith-web-js.zx | 1,972,400 bytes | 1,975,192 bytes (+2,792: slim-boxside, slim-early's cleaner and the Reload are in both) |
 
-The default machine's figures (8 MB fast + 16 MB Zorro III) follow in section 6.1.
+**6.1 The default machine** (8 MB fast + 16 MB Zorro III, the test's default; the same copy of the page):
+
+| | Before (D85) | After |
+|---|---:|---:|
+| Aminet: in use when drawn | 6,190 KB | 3,648 KB |
+| Aminet: held when drawn | 11,672 KB | 7,368 KB |
+| Aminet: load to drawn (emulated 68020) | 357 s | 330 s |
+| Aminet: Reload (memory enough: the old page kept meanwhile) | 15,169 KB held | 11,676 KB held, 305 s |
 
 **K. Pictures left out say so** (zimage.c, zweb.c): a picture /lib/img could not decode for want of memory was only
 in the -v log; the bar now says "Too little memory to show N of this page's pictures" when the page is done.
