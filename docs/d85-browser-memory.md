@@ -130,7 +130,8 @@ and without it, laid out again at another width after it, and compares every dra
 **Layout time.** On the PC the whole page (parse, styles, boxes, layout, drawing) takes 0.3 s with the start-up;
 gprof over 30 runs finds no part above 7% (unit conversions, the block layout, style selection and composition, DOM
 attribute lookups, the tokeniser): the 68020's 398 s (FS-UAE, emulated) are that same work at ~1/1000 of the
-speed, not one slow part. Less allocation (the pool, the arena, fewer DOM blocks) is the part of it this step changes; see the 68k table below.
+speed, not one slow part. Less allocation (the pool, the arena, fewer DOM blocks) is the part of it this step
+changes; see the 68k table below.
 
 **On the 68k** (FS-UAE, a 68020 with 8 MB of fast RAM and 16 MB on Zorro III, warp mode, the same copy of Aminet;
 `zenith-web -v`; times are the emulated machine's, not a real Amiga's; "before" is d84-webjs's measurement of the same
@@ -153,5 +154,10 @@ fields (object, iframe, gadget, column table, scroll bars, list marker, link tar
 take ~70 bytes a box, but every file that touches a box changes (against d84's patches). The DOM's element nodes
 (0.76 MB) stay because the boxes point at them (forms, lists, events). The allocator holds ~1.8x what the page uses
 at the end; a heap that could give a chunk's untouched tail back (a kernel call to shrink a region) would close
-most of that gap. On a machine with 8 MB for the system and the browser the desktop (Zenith with a pretend card)
-leaves ~3 MB at zenith-web's start in FS-UAE: Aminet's front page does not fit there yet; pages a tenth its size do.
+most of that gap.
+
+**The 8 MB check** (tools/browser-aminet-test.sh, AMINET_MEM=8mb: 8 MB of fast RAM and 4 MB more for a 16-bit
+pretend card and the desktop's screen copies, as a real A1200's display is in chip RAM) **does not pass yet**: at
+zenith-web's start 4.3 MB are free besides the 1.5 MB it holds, and Aminet needs ~6.2 MB in use: memory runs out
+while it is built, and NetSurf's error page ("Error occurred fetching page") and the bar say so. Pages a tenth its
+size open there (the test pages of tools/browser-test.sh: 0.3-0.6 MB in use each).
