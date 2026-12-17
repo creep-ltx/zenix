@@ -157,6 +157,10 @@ struct gui_window {
     char url[1024];
     char title[200];
     char title_url[1024];               /* the address the title came with (the history takes only a page's own) */
+    char site[1024];                    /* the last address that was not one of NetSurf's own pages (about:query/...):
+                                         * what Reload loads again when an error page is shown */
+    char pending[1024];                 /* loaded once the page shown now (about:blank) is done: the low-memory
+                                         * Reload, after the old page was let go */
 };
 static struct gui_window *T[TABMAX], *G;
 static int nt, cur;
@@ -489,7 +493,35 @@ static void focus(struct zt_w *w)
 
 static void on_back(struct zt_w *w) { (void)w; if (G && browser_window_back_available(G->bw)) browser_window_history_back(G->bw, false); }
 static void on_fwd(struct zt_w *w) { (void)w; if (G && browser_window_forward_available(G->bw)) browser_window_history_forward(G->bw, false); }
-static void on_reload(struct zt_w *w) { (void)w; if (G) browser_window_reload(G->bw, true); }
+/* a page of G's own address, not into the history (Reload of an error page, the low-memory Reload) */
+static void load_again(const char *url)
+{
+    nsurl *u;
+    if (nsurl_create(url, &u) != NSERROR_OK) return;
+    browser_window_navigate(G->bw, u, NULL, BW_NAVIGATE_NONE, NULL, NULL, NULL);
+    nsurl_unref(u);
+}
+/* Reload; on NetSurf's error page (about:query/fetcherror, which has no address of its own to fetch again: reloaded,
+ * it came up empty) the page that failed */
+static void on_reload(struct zt_w *w)
+{
+    (void)w;
+    if (!G) return;
+    if (!strncmp(G->url, "about:query/", 12) && G->site[0])
+        load_again(G->site);
+    else
+        browser_window_reload(G->bw, true);
+}
+/* the low-memory bar's Reload: the page shown is let go first (about:blank; NetSurf keeps the old page until the new
+ * one is ready, so a reload needed twice the page's memory and failed where the first load had fitted), the caches
+ * emptied, then the page loaded again (gw_event, when about:blank is done) */
+static void on_low_reload(struct zt_w *w)
+{
+    (void)w;
+    if (!G || !G->site[0]) { on_reload(w); return; }
+    snprintf(G->pending, sizeof G->pending, "%s", G->site);
+    load_again("about:blank");
+}
 static void on_stop(struct zt_w *w) { (void)w; if (G) browser_window_stop(G->bw); }
 
 static void act(int a, const char *arg)
@@ -816,6 +848,16 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
         zweb_log("done %s: %dx%d, pictures in the server %d KB, fast RAM free %u KB", g->url, g->ew, g->eh,
                  zplot_upload_bytes() / 1024, mi[1] / 1024);
         if (g == G) zweb_status("Done");
+        if (g->pending[0] && !strcmp(g->url, "about:blank")) {      /* (the low-memory Reload, its second step) */
+            llcache_clean(true);
+            zplot_drop_uploads();
+            struct gui_window *was = G;
+            G = g;
+            load_again(g->pending);
+            G = was;
+            g->pending[0] = 0;
+            break;
+        }
         if ((!strncmp(g->url, "http", 4) || !strncmp(g->url, "file:", 5)) && !zauth_active())
             zstore_visit(g->url, strcmp(g->title_url, g->url) ? "" : g->title);   /* (a title of this page only) */
         break;
@@ -839,6 +881,8 @@ static void gw_set_title(struct gui_window *g, const char *t)
 static nserror gw_set_url(struct gui_window *g, struct nsurl *u)
 {
     snprintf(g->url, sizeof g->url, "%s", nsurl_access(u));
+    if (strncmp(g->url, "about:query/", 12) && strcmp(g->url, "about:blank"))
+        snprintf(g->site, sizeof g->site, "%s", g->url);
     zweb_log("url %s", g->url);
     if (g == G && field) {
         show_url();
@@ -946,10 +990,11 @@ static void low_memory(void)
     u32 mi[4] = { 0, 0, 0, 0 };
     sys_meminfo(mi);
     zweb_log("memory low (%s): the caches emptied, %u KB free, the reserve %s; a request of %lu bytes failed first, "
-             "%lu bytes the biggest refused", r == 2 ? "a request failed" : "the reserve used", (mi[0] + mi[1]) / 1024,
-             back ? "taken again" : "not taken again", zmem_low_size(), zmem_lost_size());
+             "%lu bytes the biggest refused; %d regions were left", r == 2 ? "a request failed" : "the reserve used",
+             (mi[0] + mi[1]) / 1024, back ? "taken again" : "not taken again", zmem_low_size(), zmem_lost_size(),
+             zmem_low_regions());
     static const char *const rb[] = { "Reload" };
-    zweb_info(ZTI_WARN, rb, 1, on_reload,
+    zweb_info(ZTI_WARN, rb, 1, on_low_reload,
               r == 2 ? "Memory ran out: this page lacks parts (styles or pictures). The caches were emptied."
                      : "Memory ran low: the caches were emptied. This page may lack parts (styles or pictures).");
 }

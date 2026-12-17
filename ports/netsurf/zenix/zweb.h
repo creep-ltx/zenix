@@ -44,6 +44,7 @@ int zmem_reserve(void);                 /* the reserve taken (again) -> 1 held *
 int zmem_low(void);                     /* -> 0 nothing, 1 the reserve was used, 2 a request failed even so; cleared */
 unsigned long zmem_lost_size(void);     /* the biggest request that failed since the last call, bytes (-v) */
 unsigned long zmem_low_size(void);      /* the request that made the reserve go, bytes (-v) */
+int zmem_low_regions(void);             /* the kernel's regions this process had left then (-v; -1 not known) */
 void zweb_stack_paint(void);            /* (-v) the stack painted at the start ... */
 void zweb_stack_report(void);           /* ... and its deepest use said at the end */
 

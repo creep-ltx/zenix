@@ -7,6 +7,8 @@
  * Without this, a page whose style sheet could not be made was drawn without it and nothing was said (section 11). */
 #include <stddef.h>
 #include <stdlib.h>
+#include <zenix.h>
+#include "usys.h"
 #include "zweb.h"
 
 #define RESERVE (128u << 10)
@@ -21,8 +23,25 @@ static volatile int low, lost;          /* the reserve was used; a request faile
 static volatile size_t lost_n;          /* the biggest request that failed since the last zmem_low (-v says it) */
 static volatile size_t low_n;           /* the request that made the reserve go (-v says it) */
 
+static volatile int low_regs = -1;      /* the kernel's regions this process had left then (-v says it) */
+
+/* how many of the kernel's regions (kernel.h NREG) are still free for this process: a request that fails with memory
+ * free failed for want of a region, not of memory */
+static int regions_left(void)
+{
+    void *r[16];
+    int n = 0;
+    while (n < 16 && (r[n] = sys_memalloc(16)))
+        n++;
+    for (int i = 0; i < n; i++)
+        sys_memfree(r[i]);
+    return n;
+}
+
 static void give_back(void)
 {
+    if (low_regs < 0)
+        low_regs = regions_left();
     if (reserve) {
         free(reserve);
         reserve = 0;
@@ -97,6 +116,13 @@ unsigned long zmem_low_size(void)
 {
     unsigned long n = low_n;
     low_n = 0;
+    return n;
+}
+
+int zmem_low_regions(void)
+{
+    int n = low_regs;
+    low_regs = -1;
     return n;
 }
 
