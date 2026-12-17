@@ -635,6 +635,20 @@ def part_versions(out, b, mr, check):
        s["man"] == "0.3.1" and x["pkgs"]["awk"]["vnum"] == 2026120605 and x["pkgs"]["man"]["vnum"] == 2026120603, msg)
     rc, msg = check(rv, "--today", "20261206")
     ok("D86: check of the repository with x.y.z strings", rc == 0, msg)
+    # with a ZenixFS kernel (kernel-zfs.bin, as every release has): a change in base-group files alone is a new system
+    # (the comparison once ran only without one, hidden while every release's kernel differed)
+    rz = os.path.join(out, "repo-zfs")
+    shutil.rmtree(rz, ignore_errors=True)
+    rcs = []
+    for i, base in enumerate((b"init 1", b"init 1", b"init 2")):
+        d = mkbuild(b + "/z%d" % i, 2026121000 + i, vstr="0.3.%d" % min(i, 1), files={"base": base})
+        shutil.copy(os.path.join(d, "kernel.bin"), os.path.join(d, "kernel-zfs.bin"))
+        rcs.append(mr("add", rz, "test", d, "--date", "20261210"))
+    x = index(rz, "test")
+    ok("D86: with kernel-zfs.bin: an unchanged rebuild is nothing, base's files alone a new system (0.3.1)",
+       all(r == 0 for r, _ in rcs) and "nothing changed" in rcs[1][1] and x["system"]["vnum"] == 2026121002 and
+       x["system"]["vstr"] == "0.3.1" and x["systemz"]["vnum"] == 2026121002 and x["pkgs"]["base"]["vstr"] == "0.3.1",
+       rcs)
 
     # the one-time move: lists from before D86 (strings that are not x.y.z), then the first x.y.z release
     rl = os.path.join(out, "repo-legacy")

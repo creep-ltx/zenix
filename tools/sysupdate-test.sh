@@ -92,7 +92,7 @@ W=$OUT/www; rm -rf $W; mkdir -p $W
 SYS1=$W/r/pool/zenix-$V1.zup; SYS2=$W/r2/pool/zenix-$V2.zup
 # V2 differs from V1 only in base (its motd) and cu (a page): any other package mkrepo calls changed makes the checks
 # below fail for a reason that is not the update path's
-grep -q "^test: system $V2 (new); changed: cu$" $OUT/repo.log ||
+grep -qE "^test: system $V2 [^ ]+ \(new\); changed: cu [^ ]+$" $OUT/repo.log ||
     { grep "changed:" $OUT/repo.log | tail -1; echo "FAIL the repository: V2 changes more than base and cu (the builds differ)"; exit 1; }
 grep -A8 "^pkg cu" $(ls $W/r2/test/index-* | grep -v sig | sort | tail -1) | grep -q "^depends base $V1$" ||
     { echo "FAIL the repository: cu $V2 does not depend on base $V1 (D76: the oldest system of its interface level)"; exit 1; }

@@ -89,6 +89,12 @@ system string other than `nextsys`'s; base-group manifests carrying the system's
   and mkrepo saw a changed kernel every time (every machine was offered a system update and a restart with every
   release). kernel/syscall.c now reads the field through a volatile pointer. The tests never saw it: they make a
   second release by patching the `ZVER` record, not by building with another number.
+- **And a second one it hid:** `mkrepo add` compared the base-group manifests only for a build without
+  `kernel-zfs.bin` (the comparison sat in the `else` of the ZenixFS kernel's test), so a release (which has one)
+  changing only base-group files would not have been a new system once the kernel stopped differing. The comparison
+  now always runs (zpkg-test: "with kernel-zfs.bin ... base's files alone a new system"; sysupdate-test caught it).
+- **mkzup.py move** (the tests' moved file) gave the moved file the bytes of the entry after it (temporary files
+  named by the count of entries kept): zpkg-emu-test's /bin/rev was nl. Fixed; found running zpkg-emu-test.
 - **A dry run against a copy of the published repository** (testing, 2026121708; three release builds with the
   release script's commands and a throwaway key): the first, the move, published everything with the history's
   strings (system 0.2.133, sysutils 0.2.132, zenith-web 0.2.4, openmui 0.2.0, ...); the second, with no change and

@@ -550,11 +550,10 @@ def add(repo, channel, build, opts):
                     base_changed = True
         elif old.get("systemz"):
             print("mkrepo: NOTE: the channel had a ZenixFS system (systemz), this build has no kernel-zfs.bin: the new list has none; ZenixFS roots are told so")
-        else:
-            for n in base_names:
-                if masked_manifest(old_sys["pkg/%s.manifest" % n], True, base_names) != \
-                        masked_manifest(man[n], True, base_names):
-                    base_changed = True
+        for n in base_names:                                  # always (it was the else above: hidden while every
+            if masked_manifest(old_sys["pkg/%s.manifest" % n], True, base_names) != \
+                    masked_manifest(man[n], True, base_names):   # release's kernel differed, D86 section 7)
+                base_changed = True
     # D86: the system's string; a system listed with a string of another series or before D86 is republished
     sys_series = series_of(bvstr) if XYZ_RE.match(bvstr) else None
     if sys_series and old is not None and not same_series(old["system"]["vstr"], sys_series):
