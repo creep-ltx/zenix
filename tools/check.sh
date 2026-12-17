@@ -127,7 +127,10 @@ stock_reason() {
 # else is done). A test run by itself with ZENIX_FAST=1 asks this, so that it, too, keeps those parts at stock speed
 # (zpkg-emu-test: in warp mode its downloads failed on zpkg's time-outs, 2026-11-13)
 if [ "$1" = --stock-reason ]; then shift; stock_reason "$@"; exit 0; fi
-RUN=$(mktemp -d /tmp/zenix-check.XXXXXX) || exit 1
+# ZENIX_CHECK_TMP: where the run's folder goes (default /tmp). sysupdate-test's four jobs build old systems and
+# outgrew a 16 GB /tmp next to other work (2026-12-17: "No space left on device"), so the nightly run puts it on disk
+mkdir -p "${ZENIX_CHECK_TMP:-/tmp}" || exit 1
+RUN=$(mktemp -d "${ZENIX_CHECK_TMP:-/tmp}/zenix-check.XXXXXX") || exit 1
 
 load_ok() { awk '{ exit ($1 > 16) }' /proc/loadavg; }
 JOBS=${ZENIX_EMU_SLOTS:-6}
