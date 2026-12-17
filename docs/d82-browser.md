@@ -473,3 +473,104 @@ but their changes showed only in the title and form fields; the time limit and E
 allocator through the wrapped `malloc` with a cap worked. NetSurf's error path frees a half-made object and fails when
 its heap cannot even make a page's prototypes (`dukky_node___fini` of a null node): the reason a cap must sit above
 what a page needs to start.
+
+## 15. As built (step 3)
+
+Built 2026-12-17 on branch `d84-webjs` as section 14 (revision 2) says; *measured* with this branch's build, in FS-UAE
+(an A1200 with a cycle-exact 68020, run in fast mode: the emulated time is a stock 68020's, so the times below are what
+a 14 MHz 68EC020 takes; still an emulator, not a real machine) and on the PC (64-bit, ASan).
+
+**What works.** `zenith-web-js` runs ES2023 scripts (QuickJS-ng 0.17.0) through netsurf-switch's back end on NetSurf
+3.11 with Zenix's four patches: `document.write` while a page is parsed, the DOM (`getElementById`, `textContent`,
+`innerHTML`, `className` ...), timers, click handlers, `location.href`, module scripts, and **pages drawn again after a
+script changes them** (patch 0001: a timer's and a click's changes are on the screen, `zwebjs-js.png`,
+`zwebjs-click.png`). The partner's sites as copies from the test's server: lastguide (React) draws its first screen
+(on the PC; on a 68020 see below), salary its login view, droppoint.se its login form; Aminet's front page, a search
+and a readme show in both programs. F6 hands the page to the other program and back (the window keeps its place),
+Shift+F6 keeps "Always use JavaScript" in the settings and the next start of Web follows it; a runaway loop is stopped
+by the time limit and by Esc with the bar saying so; a runtime is held to `script-memory`; with too little memory a
+page's scripts are not started and the bar says so, and F6 refuses to switch when zenith-web-js would not fit.
+
+**Sizes** (68k, -Os; zenith-web before step 3: main's build of 2026-12-17):
+
+| | zenith-web before | zenith-web now | zenith-web-js |
+|---|---|---|---|
+| on disk (ZEXL file) | 1,132,564 | 1,139,748 | 1,923,568 (902,145 gzip -9: the package) |
+| code / read-only data / data / BSS | 785,826 / 206,416 / 29,016 / 250,460 | 791,150 / 207,290 / 29,024 / 250,484 | 1,297,438 / 301,832 / 163,484 / 251,206 |
+| the image and its BSS in memory | 1,271,720 | 1,277,948 | 2,013,960 |
+| the stack | 128 KB | 128 KB | 320 KB (QuickJS's 160 KB and a layout on top) |
+
+zenith-web grew by 7.2 KB: the four core patches 3.1 KB (the twelve changed core files 72,903 -> 76,001 bytes with the
+new rebuild.c), the JavaScript menu, settings and hand-over 4.1 KB. zenith-web-js's own parts: QuickJS-ng 535 KB
+(quickjs.c 452 KB, libunicode 54 KB, libregexp 22 KB, dtoa 7 KB), the back end 183 KB (qjs_dom.c 162 KB with
+runtime.js's 134 KB of JavaScript, qjs_native.c 11 KB, qjs_module.c 8 KB), zjs.c 1.5 KB.
+
+**Memory and time on a 68020** (`-v`: the program's memory as the kernel counts it, the QuickJS runtimes' own count;
+the time from a page's start to its end, emulated 68020 time; FS-UAE with 8 MB of fast RAM and 16 MB on Zorro III,
+the sites with 64 MB):
+
+| when | zenith-web | zenith-web-js |
+|---|---|---|
+| at the start | 1,533 KB | 2,436 KB (QuickJS 0 KB) |
+| with its window | 1,681 KB | 2,688 KB (36 KB) |
+| welcome.html (no scripts of its own) | 2,497 KB, 8.6 s | 6,293 KB (763 KB), 33.0 s with runtime.js's bytecode from the cache; 53.6 s compiling it |
+| js.html (the script test page; the first page of a start) | 2,738 KB, 17.0 s | 4,385 KB (875 KB), 99.6 s (runtime.js compiled, its 101 KB of bytecode written) |
+| js.html again (bytecode in memory) | | 35.6 s |
+| jsheavy.html (1,000 objects, JSON, a regular expression, 100 rows made in the DOM) | | 10,205 KB (2,171 KB), 73.6 s |
+| lastguide (React, a 525 KB module, 686 KB of CSS; 64 MB machine) | | 14,301 KB (4,145 KB at its end), 641 s, of which 254 s compiling the module |
+
+On the PC (64-bit, so larger) lastguide's runtime peaked at 6.0 MB and held 4.2 MB once React had drawn its first
+screen; salary 1.4 MB, droppoint.se's login 1.2 MB, a plain page 0.9 MB. **A stock A1200 with 4 MB of fast RAM cannot
+run zenith-web-js** (its image, stack and first page take about 6 MB; zenith-web itself wants 8 MB, section 11): it
+fails cleanly there (below). **zenith-web-js is a 68060 / PiStorm program**: on a 68020 small scripts work but every
+page costs about 25 s more than without JavaScript (runtime.js's start), and a React app takes minutes.
+
+**The small machine.** The browser test's second boot (8 MB of fast RAM with the pretend card's 2.5 MB in it: about
+1.5 MB free with Zenith running, a 4 MB A1200's state) checks that JavaScript fails cleanly: F6 in zenith-web says
+"JavaScript needs about N KB of memory; M KB would be free" and nothing closes; zenith-web-js started there either
+cannot be loaded (the kernel refuses the program) or shows its page without scripts with the bar "Too little memory
+for this page's scripts". No crash.
+
+**The patches** (ports/netsurf/patches, applied by tools/netsurf-vendor.sh to the pinned copy; each one's head says
+what, why and from where): 0001 live re-layout (225 lines changed), 0002 module scripts (77), 0003 form events (53),
+0004 the QuickJS back end on 3.11 and Zenix's hold on scripts (232). The vendor script, run again on the three
+archives, gives the committed tree byte for byte (checked).
+
+**Found on the way:**
+- **NetSurf 3.11 builds its boxes once** (section 14): every scripted site of the partner's needed re-layout, which
+  is a core patch; Duktape (revision 1) could not parse their scripts at all.
+- **QuickJS compiles a script without interrupting it**: lastguide's 525 KB module compiled for 254 s on the 68020
+  with no chance to stop it, and the time limit (which counted from before the compile) then stopped React before
+  it ran. A script's time now counts from its first interrupt; the compile is said with `-v`.
+- **runtime.js at every page** (netsurf-switch compiles its 134 KB of JavaScript into each new page) cost ~45 s a
+  page on the 68020: compiled once now, the bytecode kept in memory and in `~/.cache/zenith-web` (QuickJS-ng's bytecode
+  is the machine's own: made on the Amiga, never on the PC). The first page of the first start still pays.
+- **Typing rebuilt the page** (patch 0001's hook saw the user's typing as a script's change): the field lost its
+  caret after the first key. The typing's DOM update is marked as a sync now (patch 0003), keeping an outer sync's
+  mark (else a script's `value =` recursed until the stack ran out: caught by ASan on the PC).
+- **Half-clear CSS colours were drawn solid** (zplot.c dropped NetSurf's alpha: salary's `rgba(0,0,0,0.5)` overlay
+  was a black block), and **the kit's info bar cut long text without "…"** (ztw.c, every program's bar).
+- The hand-over keeps the window where it was (`-at X Y`, as other Zenith programs take it), and the bar's word about
+  a page's scripts goes when the tab loads another page.
+- Test traps: the screenshots filled the 96 MB test image (320 MB now); ztgallery's pretend card cannot be made under
+  an emulated 68030/040/060's MMU protection, so the sites run on the 68020 with a 600 s script time; ztgallery waits
+  for a page's own colour at a place of the screen (`waitpixel`: it cannot read another program's window title in a
+  Zenith session) where a 68020's times vary.
+
+**Not done in step 3 (left):**
+- **Speed on a 68020:** zenith-web-js is a 68060 / PiStorm program. A profile of QuickJS on a real 68020 (the
+  interpreter loop, soft-float numbers) comes before any assembler; none was written (section 14: no guessing).
+- **Aminet's front page needs about 11 MB** (235 KB of HTML, ~1,000 table rows, 163,000 blocks; NetSurf on a 32-bit
+  PC: 9.9 MB, of which the boxes 4.4 MB, DOM text 1.0 MB, attributes 0.6 MB). It failed on every machine until
+  2026-12-17 (the allocator's heap topped out near 13 MB, and a shrinking `realloc` kept NetSurf's 64 KB fetch buffers:
+  29.9 MB in use), fixed in user/zmalloc.c (commits 37d90ae5, 2510f5a1, f4132711; docs/d27-c-library.md). With 64 MB it
+  shows in 398 s on a 68020 (16.9 MB held); an 8 MB machine cannot hold it. `-v` now says each page's bytes in use,
+  and a measuring build (`ZWEB_MEMPROF=1`, zmem.c) says the live bytes of the 40 biggest callers.
+- A rebuild keeps iframes' first layout (a page with iframes is not laid out again); no `<audio>`/`<video>`; no
+  canvas and Web Audio (step 4, section 14); `getComputedStyle` has no transform/pointer-events; `matchMedia` knows
+  width, screen and the light scheme only.
+- Keys and clicks made while a script runs longer than 2 s are dropped (only Esc is looked for): the kit has no way to
+  put an event back. Esc stopped a running loop in one FS-UAE run (a loop in a page's inline script) but not in
+  another (a loop in a timer after the load, stopped by the time limit instead): open, to be found next.
+- lastguide and salary need their servers' APIs (PHP on one.com) to be used past their first screen; the test serves
+  copies of their pages only, and nothing is sent to the real sites.

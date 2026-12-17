@@ -137,9 +137,10 @@ js() {   # NAME PAGE [VAR=VALUE...]
     env ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$@" timeout 120 "$T/browser-host-js" "$PWD/$R" "file://$P/$pg" 800 \
         > "$T/js-$n.txt" 2> "$T/js-$n.err"
 }
-cp tools/tests/browser/js*.html "$P/"
+cp tools/tests/browser/js*.html tools/tests/browser/get.html "$P/"
 js page js.html WAIT=2500 "CLICK=Tryck h"; check $? "the script page loaded with JavaScript, a button clicked" "$(tail -3 "$T/js-page.err")"
 js form jsform.html CLICK=Skicka; check $? "the script form loaded, its button clicked" "$(tail -3 "$T/js-form.err")"
+js form2 jsform.html "CLICKXY=100 85" TYPE=ra CLICK=Skicka WAIT=500; check $? "the script form typed into and sent" "$(tail -3 "$T/js-form2.err")"
 js loop jsloop.html ZJS_LIMIT=1000; check $? "the runaway script's page loaded" "$(tail -3 "$T/js-loop.err")"
 js esc jsloop.html ESC=1; check $? "the runaway script's page loaded, Esc pressed" "$(tail -3 "$T/js-esc.err")"
 js mem jsmem.html ZJS_CAP=1024; check $? "the hungry script's page loaded" "$(tail -3 "$T/js-mem.err")"
@@ -179,6 +180,9 @@ check("Tryckt" in texts(A) and any(l.endswith("c02080") for l in A) and not any(
 L, F, A = run("form")
 check("title Name too short" in L and "Minst tre tecken" in texts(A) and "title Search page" not in L,
       "the form checked by its script: a short name refused, nothing sent")
+L, F, A = run("form2")
+check("abra" in texts(L) and "title Search page" in L,
+      "the form typed into (no rebuild under the caret) and sent by its script (a relative location.href)")
 L, F, A = run("loop")
 check(any("js: a script stopped after" in l and "the time limit" in l for l in L) and "jsevent 1" in L,
       "a runaway loop stopped by the time limit %s" % [l for l in L if l.startswith("log js: a script")])

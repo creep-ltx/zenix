@@ -18,7 +18,8 @@ file of PAGES as before.
 Step 3 (docs/d82-browser.md section 14): SITES, when given, holds copies of real sites (tools/browser-sites.py fetch):
 a request whose Host is aminet.test, droppoint.test or bytebandit.test is answered from SITES/aminet.net,
 SITES/droppoint.se or SITES/bytebandit.xyz (the query left out, a path ending in / is its index.html, .php and names
-without an extension are HTML; a path not there: 404), logged as "site HOST METHOD PATH STATUS"."""
+without an extension are HTML; a path not there: 404; Aminet's pages gzip-coded when accepted, as aminet.net sends
+them), logged as "site HOST METHOD PATH STATUS"."""
 import base64
 import functools
 import gzip
@@ -111,7 +112,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         types = {".html": "text/html; charset=utf-8", ".php": "text/html; charset=utf-8", "": "text/html; charset=utf-8",
                  ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png",
                  ".gif": "image/gif", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".ico": "image/x-icon"}
-        self.page(200, open(f, "rb").read(), types.get(ext, "application/octet-stream"))
+        body, hdrs = open(f, "rb").read(), []
+        if host == "aminet.test" and ext in (".html", "") and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            body = gzip.compress(body)          # (as aminet.net sends its pages: gzip, 19 KB for the 235 KB page)
+            hdrs.append(("Content-Encoding", "gzip"))
+        self.page(200, body, types.get(ext, "application/octet-stream"), hdrs)
         return True
 
     def do_GET(self):

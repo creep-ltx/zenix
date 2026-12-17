@@ -664,6 +664,7 @@ int zweb_js_running(unsigned ms)
         said = n;
         char b[80];
         snprintf(b, sizeof b, "A script has run for %u s: Esc stops it", ms / 1000);
+        zweb_log("js: %s", b);
         if (status) {
             zt_settext(status, b);
             zt_draw(status);
@@ -1097,6 +1098,8 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
             mem_report("at done");
             zmem_profile();
         }
+        if (zweb_verbose && g->t0)
+            zmem_profile();
         g->t0 = 0;                      /* (a second "done" of the same load says 0 ms) */
         if (g == G) zweb_status("Done");
         if (g == G && !strncmp(g->title, "about:query/", 12)) {

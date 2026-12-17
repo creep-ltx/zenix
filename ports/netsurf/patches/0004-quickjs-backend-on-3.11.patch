@@ -4,7 +4,8 @@ What: the back end (content/handlers/javascript/quickjs, copied by tools/netsurf
 <audio>/<video> (qjs_nomedia.h stands in for netsurf-switch's html/media.h) and no canvas (step 4); the script's
 scroll position through the front end's window table; getComputedStyle without libcss's raw values (transform,
 pointer-events) that 3.11 lacks; matchMedia() from the window's width, the screen and the light scheme; and
-document.write while the page is parsed (into the parser, as NetSurf's own Duktape binding does). Zenix's hold on
+document.write while the page is parsed (into the parser, as NetSurf's own Duktape binding does); a relative
+location.href taken against the document's base (it was dropped). Zenix's hold on
 scripts: a runtime is made by the front end (qjs_platform_runtime: its allocator, memory cap and stack limit), asked
 at every interrupt while a script runs (qjs_platform_interrupt: the time limit, Esc) and before a page's scripts
 start (qjs_platform_thread_ok: enough memory free), and told when a runtime goes; a page whose scripts were stopped
@@ -152,7 +153,23 @@ its content/handlers/javascript/quickjs; the changes are Zenix's.
  	return JS_UNDEFINED;
  }
  
-@@ -3014,17 +3031,61 @@
+@@ -2383,8 +2400,14 @@
+ 
+ 	if (t->closed || t->bw == NULL)
+ 		return;
+-	if (nsurl_create(url_s, &url) != NSERROR_OK)
++	/* (Zenix patch 0004: a relative address, location.href =
++	 * "page.html", is taken against the document's base, as browsers do) */
++	if (t->htmlc != NULL && t->htmlc->base_url != NULL) {
++		if (nsurl_join(t->htmlc->base_url, url_s, &url) != NSERROR_OK)
++			return;
++	} else if (nsurl_create(url_s, &url) != NSERROR_OK) {
+ 		return;
++	}
+ 	browser_window_navigate(t->bw, url, NULL, BW_NAVIGATE_HISTORY,
+ 				NULL, NULL, NULL);
+ 	nsurl_unref(url);
+@@ -3014,17 +3037,61 @@
  		qjs_dump_error(ctx);
  	JS_FreeValue(ctx, setup);
  

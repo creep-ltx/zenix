@@ -134,6 +134,11 @@ def jsdump(name):
 
 
 # the script pages' places in the window (zenith-web-js at 1x, the daylight theme; found from the first run's dumps)
+# places on the screen (the window's frame at FRAME): the page's background, js.html's timer block and its block
+# turned by the click (from a run's dumps)
+PAGEBG = (FRAME[0] + 450, FRAME[1] + 260)
+TIMERBLOCK = (FRAME[0] + 160, FRAME[1] + 294)
+CLICKBLOCK = (FRAME[0] + 160, FRAME[1] + 338)
 JSBTN = (PAGE[0] + 168, PAGE[1] + 285)  # js.html's button (its first run's dump)
 JSSEND = (PAGE[0] + 232, PAGE[1] + 81)  # jsform.html's Skicka
 JSNAME = (PAGE[0] + 190, PAGE[1] + 81)  # its name field (after "ab")
@@ -141,32 +146,32 @@ F6, SF6 = "key 0x55", "key 0x55 0x%02x" % SHIFT
 
 
 def jspart(hp):
-    """the third and fourth starts (section 14): the window at FRAME (-at; a hand-over keeps the place). A 68020
-    takes long over the first page with JavaScript (runtime.js compiled, its bytecode kept): the steps wait for the
-    titles the pages' scripts set (ztgallery waittitle)"""
+    """the third and fourth starts (section 14): the window at FRAME (-at; a hand-over keeps the place). A 68020's
+    times vary (the first page with JavaScript compiles runtime.js): the steps wait for what the pages draw
+    (ztgallery waitpixel: the page's own colours at known places of the screen)"""
     run = "run /bin/sudo -u user /bin/zenith-web -v -at %d %d" % FRAME
     h = "http://rsa.test:%s/" % hp
-    W8 = lambda secs, title: ["waittitle %d %s" % (secs, title)]
-    s = [run + " " + h + "js.html", "sleep 8000"] + W8(120, "Script page") + ["sleep 4000"] + jsdump("nojs")
-    s += [F6, "sleep 2000"] + W8(600, "Timer ran") + ["sleep 3000"] + jsdump("js")
-    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSBTN, "sleep 1000"] + W8(120, "Clicked") + ["sleep 3000"]
+    def until(secs, where, rgb):
+        return ["waitpixel %d %d %d %s" % (secs, where[0], where[1], rgb)]
+    s = [run + " " + h + "js.html"] + until(300, PAGEBG, "f0f0d0") + ["sleep 3000"] + jsdump("nojs")
+    s += [F6, "sleep 5000"] + until(900, TIMERBLOCK, "e07010") + ["sleep 3000"] + jsdump("js")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSBTN] + until(120, CLICKBLOCK, "c02080") + ["sleep 2000"]
     s += jsdump("click")
-    s += go(h + "jsform.html", 1000) + W8(300, "Script form") + ["sleep 8000"]
-    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSSEND, "sleep 1000"] + W8(120, "Name too short")
-    s += ["sleep 2000"] + jsdump("short")
+    s += go(h + "jsform.html", 1000) + until(300, PAGEBG, "e0d0f0") + ["sleep 10000"]
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSSEND, "sleep 8000"] + jsdump("short")
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % JSNAME, "sleep 1500"] + typ("ra")    # (the caret after "ab")
-    s += ["sleep 2000", "frameat %d %d" % FRAME, "clickin %d %d" % JSSEND, "sleep 1000"] + W8(300, "Search page")
+    s += ["sleep 3000", "frameat %d %d" % FRAME, "clickin %d %d" % JSSEND] + until(300, PAGEBG, "c0c080")
     s += ["sleep 3000"] + jsdump("sent")
-    s += go(h + "jsheavy.html", 1000) + W8(300, "Heavy") + ["sleep 120000"] + jsdump("heavy")
+    s += go(h + "jsheavy.html", 1000) + until(600, PAGEBG, "c8e8c8") + ["sleep 5000"] + jsdump("heavy")
     s += [SF6, "sleep 3000"]                                # Always use JavaScript (Shift+F6: saved, stays here)
-    # the runaway loop: its page names itself "Looping" just before the loop
-    s += go(h + "jsloop.html", 500) + W8(300, "Looping") + ["sleep 16000"] + jsdump("loop")
-    s += go(h + "jsloop.html", 500) + W8(300, "Looping") + ["sleep 3500", ESC, "sleep 6000"] + jsdump("esc")
-    s += go(h + "js.html", 1000) + W8(300, "Timer ran") + ["sleep 2000", F6, "sleep 3000"] + W8(300, "Script page")
-    s += ["sleep 5000"] + jsdump("back")
+    # the runaway loop (the page is drawn once the time limit stopped it), and a loop stopped by Esc
+    s += go(h + "jsloop.html", 1000) + until(600, PAGEBG, "d0e0f0") + ["sleep 3000"] + jsdump("loop")
+    s += go(h + "jsesc.html", 1000) + until(600, PAGEBG, "f0d0a0") + ["sleep 5000", ESC, "sleep 8000"] + jsdump("esc")
+    s += go(h + "js.html", 1000) + until(600, TIMERBLOCK, "e07010") + ["sleep 2000", F6, "sleep 90000"]
+    s += jsdump("back")
     s += ctrl("q", 3000)
-    s += [run, "sleep 5000"] + W8(600, "Welcome to NetSurf") + ["sleep 5000"] + jsdump("setting")   # (zenith-web-js)
-    s += [SF6, "sleep 40000"] + W8(300, "Welcome to NetSurf") + ["sleep 5000"] + jsdump("off")      # (zenith-web)
+    s += [run, "sleep 240000"] + jsdump("setting")         # (the setting: zenith-web-js, welcome.html)
+    s += [SF6, "sleep 90000"] + jsdump("off")               # (zenith-web again)
     s += ctrl("q", 3000)
     return s
 
@@ -239,10 +244,15 @@ def lowscript(hp):
 
 
 def sitescript(hp):
-    """the third boot (step 3, section 14): the partner's sites (copies on the PC's server) in zenith-web-js with
-    64 MB, root's script-time 600 s (a stock 68020's times are measured). As root (no keyring needed)."""
+    """the third boot: 64 MB on Zorro III. Aminet's front page in zenith-web (235 KB, ~1,000 table rows: it failed on
+    a machine with plenty of memory until 2026-12-17, the allocator's regions full), then (step 3, section 14) the
+    partner's sites (copies on the PC's server) in zenith-web-js with root's script-time 600 s (a stock 68020's
+    times are measured). As root (no keyring needed)."""
+    s = ["session", "sleep 1500"]
+    s += ["run /bin/zenith-web -v -at %d %d http://aminet.test:%s/" % (FRAME + (hp,)), "sleep 1500000"]
+    s += jsdump("aminet64") + ctrl("q", 3000)
     run = "run /bin/zenith-web-js -v -at %d %d http://bytebandit.test:%s/lastguide/" % (FRAME + (hp,))
-    s = ["session", "sleep 1500", run, "sleep 900000"] + jsdump("lastguide")
+    s += [run, "sleep 900000"] + jsdump("lastguide")
     s += go("http://bytebandit.test:%s/salary/" % hp, 240000) + jsdump("salary")
     s += go("http://droppoint.test:%s/login.php" % hp, 240000) + jsdump("droppoint")
     s += ctrl("q", 3000)
@@ -312,6 +322,8 @@ def checks(out, serial_log, http_log, low_log, site_log=None):
     log = open(serial_log, errors="replace").read()
     req = open(http_log).read().split("\n") if os.path.exists(http_log) else []
     sitechecks(out, site_log, req)
+    if ONLY == "sites":
+        return fails
     if ONLY == "js":
         jschecks(out, log.splitlines(), req, log)
         return fails
@@ -500,6 +512,14 @@ def sitechecks(out, site_log, req):
                   if any("/salary/" in l for l in j)), "lastguide: no script stopped, no memory word in the bar")
     check(has(j, "zenith-web-js: title Salary Tracker Pro") and
           any(r.startswith("site bytebandit.test GET /salary/script.js 200") for r in rq), "salary: shown, its script fetched")
+    w = [l[l.index("zenith-web: "):] for l in log.splitlines() if "zenith-web: " in l]
+    am = [l for l in w if "zenith-web: done http://aminet.test:" in l]
+    for l in am + [l for l in w if "memory" in l]:
+        print("  " + l.strip())
+    check(any(re.search(r"/: \d+x(\d+),", l) and int(re.search(r"/: \d+x(\d+),", l).group(1)) > 3000 for l in am)
+          and not has(w, "zenith-web: title Error occurred"), "Aminet's front page laid out whole with 64 MB")
+    check(not has(w, "zenith-web: memory low") and not has(w, "zenith-web: bar Memory ran"),
+          "Aminet's front page with 64 MB: no low-memory bar")
     check(has(j, "zenith-web-js: title DropPoint") and
           sum(1 for r in rq if r.startswith("site droppoint.test GET /assets/js/")) >= 8, "droppoint.se: shown, its 8 scripts fetched")
     # the page's part of the window (FRAME, the title bar, the toolbar, the bar if shown): its text (dark pixels)

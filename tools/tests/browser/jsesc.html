@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Esc page</title>
+<style>body { background: #f0d0a0; font-family: sans-serif; margin: 8px; }</style></head>
+<body>
+<h1>Esc</h1>
+<p>A loop starts a second after the page is shown; Esc stops it.</p>
+<script>
+window.addEventListener('load', function () {
+    setTimeout(function () { var n = 0; for (;;) { n++; } }, 1000);
+});
+</script>
+</body></html>

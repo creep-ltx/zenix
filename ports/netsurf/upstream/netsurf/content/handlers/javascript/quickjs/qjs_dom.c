@@ -2400,8 +2400,14 @@ static void qjs_navigate(struct jsthread *t, const char *url_s)
 
 	if (t->closed || t->bw == NULL)
 		return;
-	if (nsurl_create(url_s, &url) != NSERROR_OK)
+	/* (Zenix patch 0004: a relative address, location.href =
+	 * "page.html", is taken against the document's base, as browsers do) */
+	if (t->htmlc != NULL && t->htmlc->base_url != NULL) {
+		if (nsurl_join(t->htmlc->base_url, url_s, &url) != NSERROR_OK)
+			return;
+	} else if (nsurl_create(url_s, &url) != NSERROR_OK) {
 		return;
+	}
 	browser_window_navigate(t->bw, url, NULL, BW_NAVIGATE_HISTORY,
 				NULL, NULL, NULL);
 	nsurl_unref(url);
