@@ -478,6 +478,10 @@ def jschecks(out, lines, req, serial_text):
     check(has(j, "zenith-web-js: handing 1 pages to /bin/zenith-web") and seq[:3] == ["web", "js", "web"],
           "F6 handed the page back to zenith-web (the starts: %s)" % seq)
     check(seq[3:4] == ["js"], "the next start of Web followed the setting into zenith-web-js (%s)" % seq)
+    # (2026-12-17: zenith-web-js hung on the PiStorm making its first page's context, docs/d82-browser.md section 16;
+    # the start with no address shows the welcome page, which no check looked at)
+    check(any(l.startswith("zenith-web-js: done file:///usr/share/zenith-web/welcome.html: ") for l in j),
+          "that start, with no address, drew zenith-web-js's welcome page")
     check(has(j, "zenith-web-js: settings: javascript no") and seq[4:] == ["web"],
           "Shift+F6 turned the setting off and handed the page back (%s)" % seq)
     check("javascript no" in serial_text and "script-time 10" in serial_text, "the settings file kept (javascript no)")

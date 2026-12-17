@@ -5606,10 +5606,17 @@ static int init_shape_hash(JSRuntime *rt)
     return 0;
 }
 
+/* (Zenix patch 0007) Each index computed from a multiplicative hash by a
+   right shift of a register count is masked to its table's size: Emu68 (the
+   PiStorm's 68040 JIT) keeps a muls.l product's upper 32 bits in the host
+   register, and lsr.l Dn shifts them in, so hash_atom gave index 311 for a
+   16-entry table and find_own_property walked the junk past it for ever
+   (zenith-web-js hung making its first page's context). The mask removes
+   exactly those bits; on a correct CPU the results are unchanged. */
 static uintptr_t hash_atom(JSAtom atom, uintptr_t mask)
 {
     int shift = 1 + clz_uintptr(mask+1);
-    return hash_uintptr(atom) >> shift;
+    return (hash_uintptr(atom) >> shift) & mask;
 }
 
 static uint32_t shape_hash(uint32_t h, uint32_t val)
@@ -5620,7 +5627,7 @@ static uint32_t shape_hash(uint32_t h, uint32_t val)
 /* truncate the shape hash to 'hash_bits' bits */
 static uint32_t get_shape_hash(uint32_t h, int hash_bits)
 {
-    return h >> (32 - hash_bits);
+    return (h >> (32 - hash_bits)) & ((1u << hash_bits) - 1); /* (Zenix patch 0007) */
 }
 
 static uint32_t shape_initial_hash(JSObject *proto)
@@ -24204,7 +24211,7 @@ static int update_var_htab(JSContext *ctx, JSFunctionDef *fd)
     k = 0;
     m--;
 insert:
-    m = UINT32_MAX >> clz32(m);
+    m = (2u << (31 - clz32(m))) - 1; /* (Zenix patch 0007: UINT32_MAX >> clz32(m), as a left shift) */
     do {
         i = hash32(fd->vars[k].var_name);
         j = 1;
@@ -24227,7 +24234,7 @@ static int find_var_htab(JSFunctionDef *fd, JSAtom var_name)
     i = hash32(var_name);
     j = 1;
     m = fd->var_count + fd->var_count/5;
-    m = UINT32_MAX >> clz32(m);
+    m = (2u << (31 - clz32(m))) - 1; /* (Zenix patch 0007: UINT32_MAX >> clz32(m), as a left shift) */
     for (;;) {
         p = &fd->vars_htab[i & m];
         if (*p == UINT32_MAX)

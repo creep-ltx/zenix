@@ -17,11 +17,69 @@
 # button's click handler, a form checked by its script (a short name refused, a good one sent through location.href),
 # a runaway loop stopped by the time limit (and the page drawn after it), a script stopped by Esc, a heap held to its
 # cap (the script fails, the page goes on), and the page without JavaScript showing <noscript>.
+# First (docs/d82-browser.md section 16, patch 0007): QuickJS's hash indexes, taken from the vendored quickjs.c and
+# built for the PC with Emu68's fault modelled (a muls.l product keeps its upper 32 bits, which a right shift by a
+# register brings in): every index equals the right one and stays in its table (unmasked, atom 51 in a 16-entry table
+# gives 311: zenith-web-js's hang on the PiStorm). And the shipped ports/netsurf/upstream and gen equal what
+# tools/netsurf-vendor.sh makes from the three release archives (in NETSURF_ARCHIVES, default ~/.cache/zenix-netsurf;
+# SKIP without them).
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-browser-host.XXXXXX")
 trap "[ -n \"\$KEEP\" ] || rm -rf \"\$T\"" EXIT
 fail=0
 check() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2${3:+: $3}"; fail=1; fi; }
+Q=ports/netsurf/upstream/quickjs/quickjs.c
+qfn() { awk -v f="$1" 'index($0, f) == 1 { on = 1 } on { print } on && /^}/ { exit }' "$Q"; }
+{
+    cat <<'EOC'
+#include <stdint.h>
+#include <stdio.h>
+typedef uint64_t ureg;                  /* a register as Emu68 leaves it after muls.l: the product's upper half kept */
+typedef uint32_t JSAtom;
+static int clz_uintptr(ureg a) { return __builtin_clz((uint32_t)a); }
+static inline int clz32(uint32_t a) { return __builtin_clz(a); }
+static ureg hash_uintptr(ureg a) { return (ureg)(uint32_t)a * 0x61c88647u; }
+EOC
+    qfn 'static uintptr_t hash_atom(' | sed 's/uintptr_t/ureg/g'
+    qfn 'static uint32_t get_shape_hash(' | sed 's/uint32_t h,/ureg h,/'
+    echo 'static uint32_t vars_mask(uint32_t m) {'; grep -m1 -E '^ *m = .*clz32\(m\)' "$Q"; echo 'return m; }'
+    cat <<'EOC'
+static uint32_t ref_atom(uint32_t a, uint32_t mask) { return (uint32_t)(a * 0x61c88647u) >> (1 + __builtin_clz(mask + 1)); }
+int main(void)
+{
+    int bad = 0;
+    for (uint32_t bits = 1; bits <= 16; bits++)
+        for (uint32_t a = 1, mask = (1u << bits) - 1; a < 5000; a++) {
+            if ((uint32_t)hash_atom(a, mask) != ref_atom(a, mask) && bad++ < 3)
+                printf("hash_atom(%u, %u) = %u, not %u\n", a, mask, (unsigned)hash_atom(a, mask), ref_atom(a, mask));
+            if (get_shape_hash((ureg)a * 0x9e370001u, bits) != (a * 0x9e370001u) >> (32 - bits) && bad++ < 3)
+                printf("get_shape_hash(%u bits) of %u wrong\n", bits, a);
+        }
+    for (uint32_t m = 1; m < 100000; m++)
+        if (vars_mask(m) != 0xFFFFFFFFu >> __builtin_clz(m) && bad++ < 3)
+            printf("the variable table's mask of %u is %u\n", m, vars_mask(m));
+    ureg unmasked = hash_uintptr(51) >> (1 + clz_uintptr(16));     /* (the model itself: the hang's index) */
+    return bad || unmasked != 311;
+}
+EOC
+} > "$T/qhash.c"
+cc -O2 -w -o "$T/qhash" "$T/qhash.c" 2>"$T/qhash.log" && "$T/qhash" > "$T/qhash.out"
+check $? "QuickJS's hash indexes right and in their tables with Emu68's muls.l/lsr.l fault modelled (patch 0007)" \
+    "$(head -3 "$T/qhash.out" "$T/qhash.log" 2>/dev/null)"
+A=${NETSURF_ARCHIVES:-$HOME/.cache/zenix-netsurf}
+if [ -f "$A/netsurf-all-3.11.tar.gz" ] && [ -f "$A/netsurf-switch-93d00ff.tar.gz" ] && [ -f "$A/quickjs-ng-0.17.0.tar.gz" ]; then
+    mkdir -p "$T/vend/tools" "$T/vend/ports/netsurf"
+    cp tools/netsurf-vendor.sh "$T/vend/tools/"
+    (cd ports/netsurf && cp -r patches zenix README netsurf.mk "$T/vend/ports/netsurf/" 2>/dev/null)
+    (cd "$T/vend" && bash tools/netsurf-vendor.sh "$A/netsurf-all-3.11.tar.gz" "$A/netsurf-switch-93d00ff.tar.gz" \
+        "$A/quickjs-ng-0.17.0.tar.gz") > "$T/vend.log" 2>&1 &&
+        diff -rq "$T/vend/ports/netsurf/upstream" ports/netsurf/upstream > "$T/vend.diff" &&
+        diff -rq "$T/vend/ports/netsurf/gen" ports/netsurf/gen >> "$T/vend.diff"
+    check $? "ports/netsurf/upstream and gen are what tools/netsurf-vendor.sh makes from the release archives and the patches" \
+        "$(head -3 "$T/vend.diff" 2>/dev/null; tail -2 "$T/vend.log")"
+else
+    echo "SKIP the vendored tree against netsurf-vendor.sh (no release archives in $A)"
+fi
 NS=ports/netsurf; U=$NS/upstream
 INC=(-I$NS/zenix/shim -I$U/libwapcaplet/include -I$U/libparserutils/include -I$U/libhubbub/include -I$U/libdom/include
      -I$U/libcss/include -I$U/libnsutils/include -I$U/libnsgif/include -I$U/libnsbmp/include)

@@ -613,3 +613,16 @@ maths that SVG's arcs call). An icon costs its picture's text and a small conten
 instruction once zenith-web-js's code moved (a false alarm that could stop any ZEXL program's build); that function is
 built without a jump table now. ztgallery's `sleep` is in ticks: every "sleep" in tools/browser-check.py is 1/100 s.
 
+**The PiStorm hang (patch 0007, 2026-12-17).** zenith-web-js never drew a page on the partner's PiStorm and spun
+(ready, Esc and the close gadget ignored), while every test passed. Found with diagnostic builds run there: it hung in
+QuickJS-ng's JS_NewContext, in find_own_property's walk of a new shape's property table. hash_atom computes the index
+as `(atom * 0x61C88647) >> (1 + clz(mask + 1))`, compiled as `muls.l #0x61C88647,Dm` and `lsr.l Dn,Dm`; Emu68's JIT
+keeps the product's upper 32 bits in its host register and its `lsr.l Dn` shifts them in: index 311 (the 64-bit
+product shifted) for a 16-entry table instead of 7, and the walk followed leftover text past the table for ever (in
+FS-UAE the result is right, and fresh memory is zeros anyway). Patch 0007 masks the three such indexes in QuickJS to
+their tables' sizes (hash_atom, get_shape_hash; the compiler's variable table written with a left shift): the same
+results on a correct CPU. tools/browser-jsstart-test.sh starts zenith-web-js with no address (its welcome page; no
+test opened it before) on a 68020 and on a 68040 with its FPU and 1 GB, and checks in the built program that every
+right shift of such a hash is masked, which FS-UAE alone cannot catch. The fault is Emu68's: any program with a 32-bit
+multiply followed by a right shift by a register count can meet it (knowledge base `amiga/emu68-*`).
+
