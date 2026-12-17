@@ -5,7 +5,10 @@
  * descriptor 2, the plain text through two pipes, its first line "ok" or "error KIND: TEXT"), the response through
  * the HTTP core's parser (net/http/http.c: the status, Content-Length, chunked bodies). Every header line goes to
  * NetSurf as curl's fetcher sends it; 304, 3xx with a Location, 401 and non-2xx (when only 2xx is wanted) are reported
- * as curl's reports them. A finished connection is kept for the next request to the same server (at most POOLMAX,
+ * as curl's reports them. Step 2 (section 12): the header lines are held until the head is complete and then sent,
+ * so that a body in gzip or deflate (Accept-Encoding) is inflated as it comes through the kit's tinfl_decompress and
+ * its Content-Encoding and Content-Length are not passed on; NetSurf's urldb's login for the address goes out as
+ * Basic auth (curl's fetcher's way). A finished connection is kept for the next request to the same server (at most POOLMAX,
  * for IDLE_KEEP seconds): on a 68020 a TLS handshake takes up to a minute, so a site's pictures and CSS must not pay
  * one each. Nothing here blocks: every descriptor is polled with no wait from NetSurf's fetch poll. */
 #include <errno.h>
@@ -13,6 +16,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +42,7 @@
 #include "content/fetchers.h"
 #include "content/urldb.h"
 #include "zweb.h"
+#include "zinflate.h"
 
 #define TLSPIPE   "/lib/tls/tlspipe"
 #define POOLMAX   4                     /* idle connections kept */
@@ -67,6 +72,10 @@ struct hf {
     size_t reqlen, reqoff;
     struct http_resp resp;
     char *location, *realm;
+    char *hbuf;                         /* the header lines, each NUL-ended, until the head is complete */
+    size_t hlen, hcap;
+    int enc;                            /* the body's coding: 0 none, 1 gzip, 2 deflate */
+    struct zinflate *inf;
     unsigned long last;                 /* when the server last gave something (ms) */
     struct hf *next;
 };
@@ -180,6 +189,21 @@ static int put(char **b, size_t *n, size_t *cap, const char *s, size_t len)
 }
 #define PUTS(s) put(&b, &n, &cap, (s), strlen(s))
 
+static void base64(const char *s, char *o, size_t room)
+{
+    static const char t[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t n = strlen(s), k = 0;
+    for (size_t i = 0; i < n && k + 5 < room; i += 3) {
+        unsigned v = (unsigned char)s[i] << 16 | (i + 1 < n ? (unsigned char)s[i + 1] << 8 : 0) |
+                     (i + 2 < n ? (unsigned char)s[i + 2] : 0);
+        o[k++] = t[v >> 18 & 63];
+        o[k++] = t[v >> 12 & 63];
+        o[k++] = i + 1 < n ? t[v >> 6 & 63] : '=';
+        o[k++] = i + 2 < n ? t[v & 63] : '=';
+    }
+    o[k] = 0;
+}
+
 static const char *mp_boundary = "----zenithweb0d82zenixform";
 
 static int make_request(struct hf *f, const char *post_urlenc, const struct fetch_multipart_data *mp,
@@ -213,7 +237,14 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
         r |= PUTS(line);
     }
     r |= PUTS("\r\nUser-Agent: ") | PUTS(user_agent_string()) |
-         PUTS("\r\nAccept: */*\r\nAccept-Language: en, *;q=0.1\r\nConnection: keep-alive\r\n");
+         PUTS("\r\nAccept: */*\r\nAccept-Language: en, *;q=0.1\r\nAccept-Encoding: gzip, deflate\r\n"
+              "Connection: keep-alive\r\n");
+    const char *auth = urldb_get_auth_details(f->url, NULL);
+    if (auth && strlen(auth) < 300) {
+        char b64[408];
+        base64(auth, b64, sizeof b64);
+        r |= PUTS("Authorization: Basic ") | PUTS(b64) | PUTS("\r\n");
+    }
     if (body) {
         snprintf(line, sizeof line, "Content-Length: %lu\r\n", (unsigned long)bn);
         r |= PUTS(line);
@@ -247,18 +278,14 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
 static void hdr(void *u, const char *name, const char *value)
 {
     struct hf *f = u;
-    fetch_msg m;
-    char *l;
     size_t nl = strlen(name), vl = strlen(value);
-    if (f->aborted || !(l = malloc(nl + vl + 3)))
+    if (f->aborted)
         return;
-    memcpy(l, name, nl);
-    memcpy(l + nl, ": ", 2);
-    memcpy(l + nl + 2, value, vl + 1);
-    m.type = FETCH_HEADER;
-    m.data.header_or_data.buf = (const uint8_t *)l;
-    m.data.header_or_data.len = nl + vl + 2;
-    send_msg(f, &m);
+    if (!strcasecmp(name, "Content-Encoding")) {
+        if (!strcasecmp(value, "gzip") || !strcasecmp(value, "x-gzip")) f->enc = 1;
+        else if (!strcasecmp(value, "deflate")) f->enc = 2;
+        else if (strcasecmp(value, "identity")) f->enc = -1;
+    }
     if (!strcasecmp(name, "Location")) {
         free(f->location);
         f->location = strdup(value);
@@ -273,7 +300,60 @@ static void hdr(void *u, const char *name, const char *value)
             f->realm = e ? strndup(r, (size_t)(e - r)) : 0;
         }
     }
-    free(l);
+    if (f->hlen + nl + vl + 3 > f->hcap) {
+        size_t nc = (f->hlen + nl + vl + 3) * 2;
+        char *nb = nc <= 65536 ? realloc(f->hbuf, nc) : 0;
+        if (!nb)
+            return;                     /* (a head this big: the rest of its lines are not passed on) */
+        f->hbuf = nb;
+        f->hcap = nc;
+    }
+    char *l = f->hbuf + f->hlen;
+    memcpy(l, name, nl);
+    memcpy(l + nl, ": ", 2);
+    memcpy(l + nl + 2, value, vl + 1);
+    f->hlen += nl + vl + 3;
+}
+
+/* the head complete: its lines to NetSurf, a coded body's Content-Encoding and Content-Length left out */
+static void headers_send(struct hf *f)
+{
+    for (size_t at = 0; at < f->hlen && !f->aborted; ) {
+        const char *l = f->hbuf + at;
+        size_t n = strlen(l);
+        at += n + 1;
+        if (f->enc > 0 && (!strncasecmp(l, "Content-Encoding:", 17) || !strncasecmp(l, "Content-Length:", 15)))
+            continue;
+        fetch_msg m;
+        m.type = FETCH_HEADER;
+        m.data.header_or_data.buf = (const uint8_t *)l;
+        m.data.header_or_data.len = n;
+        send_msg(f, &m);
+    }
+    free(f->hbuf);
+    f->hbuf = 0;
+    f->hlen = f->hcap = 0;
+}
+
+/* a coded body's bytes, inflated (zinflate.c), to NetSurf */
+static int inflate_out(void *u, const unsigned char *p, size_t n)
+{
+    struct hf *f = u;
+    fetch_msg m;
+    m.type = FETCH_DATA;
+    m.data.header_or_data.buf = p;
+    m.data.header_or_data.len = n;
+    send_msg(f, &m);
+    return f->aborted ? -1 : 0;
+}
+static int inflate_feed(struct hf *f, const unsigned char *in, size_t left, bool more)
+{
+    int r = zinflate(&f->inf, f->enc, in, left, more, inflate_out, f);
+    if (r == ZINF_NOMEM)
+        fail(f, "no memory to unpack the page");
+    else if (r == ZINF_BAD && !f->aborted)
+        fail(f, "the page's gzip or deflate data is damaged");
+    return r < 0 ? -1 : 0;
 }
 
 /* the headers are complete: NetSurf told, as curl's fetch_curl_process_headers does -> 1 the fetch ends here */
@@ -403,6 +483,8 @@ static void hf_free(void *v)
     free(f->req);
     free(f->location);
     free(f->realm);
+    free(f->hbuf);
+    zinflate_free(&f->inf);
     free(f);
 }
 
@@ -534,12 +616,22 @@ static void recv_step(struct hf *f)
             if (r == HTTP_NEED)
                 break;
             if (r == HTTP_HEAD) {
+                headers_send(f);
+                if (f->enc < 0 && f->resp.status >= 200 && f->resp.status < 300) {
+                    fail(f, "the server used a content coding Zenix does not read");
+                    return;
+                }
                 if (f->aborted || headers_done(f)) {
                     conn_close(&f->c);  /* (the body of a redirect or an error is not read) */
                     f->st = S_DONE;
                     return;
                 }
                 if (zweb_busy()) zweb_status("Loading %s...", f->c.host);
+                continue;
+            }
+            if (r == HTTP_DATA && f->enc > 0) {
+                if (inflate_feed(f, body, blen, true) < 0)
+                    return;
                 continue;
             }
             if (r == HTTP_DATA) {
@@ -564,6 +656,8 @@ static void recv_step(struct hf *f)
     }
     return;
 finished:
+    if (f->enc > 0 && inflate_feed(f, (const unsigned char *)"", 0, false) < 0)
+        return;
     if (f->c.rfd >= 0)
         pool_put(&f->c);
     f->st = S_DONE;

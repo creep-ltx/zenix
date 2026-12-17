@@ -1,10 +1,11 @@
 # D82: the web browser (`zenith-web`): NetSurf with a native Zenith front end
 
-Revision 1, 2026-12-17, branch `d82-browser`: the design (sections 1-10) before the code; what was built and
-measured in step 1 follows in section 11. The partner's decisions: docs/decisions.md 2026-12-14 "a web browser for
-Zenith (NetSurf)", 2026-12-14 "a native browser, local rendering; host rendering as an option" and 2026-12-17 "The
-browser before the rest of the media work". Facts marked *read* come from NetSurf 3.11's source and this branch's
-code, *measured* from this branch's build; FS-UAE figures are an emulator's, never a real machine's speed.
+Revision 2, 2026-12-17: the design (sections 1-10, branch `d82-browser`) before the code; what was built and measured
+in step 1 follows in section 11; step 2's design (branch `d83-web2`) in section 12, as built in section 13. The
+partner's decisions: docs/decisions.md 2026-12-14 "a web browser for Zenith (NetSurf)", 2026-12-14 "a native browser,
+local rendering; host rendering as an option" and 2026-12-17 "The browser before the rest of the media work". Facts
+marked *read* come from NetSurf 3.11's source and this branch's code, *measured* from this branch's build; FS-UAE
+figures are an emulator's, never a real machine's speed.
 
 ## 1. In plain words
 
@@ -292,3 +293,64 @@ the front end's own files (`ports/netsurf/zenix/`) and NetSurf's tables.
   table), the stack measured on deep pages (the stack's untouched words counted at the end, with -v), and the two
   big fixed tables if a smaller form is cheap. **Pointer shapes** need the display server to take a pointer picture
   for a normal window (today only a guest window's, `WS_POINTER`): a server change, decided apart.
+
+## 13. As built (step 2)
+
+Built 2026-12-17 on branch `d83-web2`; *measured* with this branch's build and in FS-UAE (an emulator: no speed is
+claimed). Upstream is still unpatched: everything is in `ports/netsurf/zenix/` (zweb.c, zstore.c, zdl.c, zauth.c,
+zmem.c, zinflate.c), the link's `--wrap` and the generated entity table.
+
+**What works** (`tools/browser-test.sh`: 68 checks passed, run in fast mode, 15 minutes; `tools/browser-host-test.sh`:
+24 checks): everything of section 12 but the pointer shapes. The FS-UAE test after step 1's pages: a cookie set; the
+page bookmarked (Ctrl+D); a second tab (Ctrl+T) with a gzip-coded page, Ctrl+Tab back, Ctrl+W; a GET form; a text
+field clicked and "Räksmörgås åäö" typed (the caret drawn) and sent by Return as POST (checked on the PC server, UTF-8
+urlencoded); a 100,000-byte download compared byte for byte; a Basic login asked in the login bar and remembered in
+the keyring; a deep page. The second start: the bookmark opened from the list window and the cookie sent with it
+(cookies file mode 600); the address completed from the history (Tab); the login taken from the keyring with no
+question; the history window. A second boot with too little memory (8 MB of fast RAM holding the pretend card: 280 KB
+free at the start) shows the warning, and while index.html loads the low-memory path runs (the caches emptied at every
+failed request, the bar said once a page) and the bar says the page lacks parts. On the PC: zinflate.c (gzip with
+every optional header field, zlib and raw deflate, fed in pieces of 1-3000 bytes; a cut and a damaged stream refused)
+and the re-packed entity table (named entities past 0xFFFF).
+
+**Sizes** (68k, -Os):
+
+| | step 1 | step 2 |
+|---|---|---|
+| `/bin/zenith-web` on disk | 1,196,760 | 1,131,160 (517,730 gzip -9) |
+| its image: code / read-only data / data / BSS | 764,286 / 295,348 / 28,892 / 243,608 | 784,778 / 206,344 / 29,016 / 250,424 |
+| the image and its BSS in memory (mkzexe's "mem") | 1,332,152 | 1,270,564 |
+| hubbub's entity table | 209,358 | 116,310 (10 bytes a node) |
+| the stack | 64 KB | 128 KB (below) |
+
+The features cost about 26 KB of code; the entity table gave back 93 KB. BSS grew by 6.8 KB (the shared table of
+widths past Latin-1, 4 KB; the keys' bindings); bookmarks and history are on the heap, grown as needed.
+
+**Memory** (`-v`): 1,526 KB held at the start (1,390 in step 1: zmem.c's 128 KB reserve and the stack's second 64 KB,
+less the smaller table), 1,674 KB with the window, 3.8 MB at the end of the test's long first session (five tabs'
+worth of pages, the 1 MB memory cache full). The stack: 7-17 KB on ordinary pages; 59,988 bytes on the deep test page
+(100 nested blocks, 20 nested tables, 30 nested lists): with 64 KB a slightly deeper page would have hit the kernel's
+stack guard, so the stack is 128 KB now.
+
+**Found on the way:**
+- A login bar hidden with the keyboard focus in one of its fields kept the keys: Ctrl+L and Ctrl+Q went into the
+  hidden field. Hiding it gives the focus back to the page.
+- `display/lib/keys.c` named Alt+Left `<M-Right>` and Ctrl+Shift+Left `<C-S-Right>` (and the other way round): the
+  names table and `keys_code` disagreed. Fixed for every program (zenith-edit's line-start and select-word keys).
+- The keymap gives Ctrl+H as 8, so `<C-h>` never reached a program (taken for Backspace); `keys_code` now answers
+  `KM_CH` for it (the Backspace key itself is raw 0x41).
+- The page canvas must grow and shrink (ZWF_GROW): with a fixed one the tab bar and the bars pushed the status line
+  out of the window.
+- The test session at the emulator's stock speed took 2 h 45 min; in fast mode 15 min.
+
+**Not done in step 2:**
+- **Pointer shapes over links and text:** the display server takes a pointer picture only from a guest window
+  (`WS_POINTER`); a normal window's needs a server change (a decision for the main session).
+- **Text low in tall line boxes:** NetSurf draws a text box's baseline at 3/4 of its line box (redraw.c), so in a
+  48-pixel line the text sits about 8 pixels low. The front end gets only the baseline, not the box: fixing it means
+  changing upstream (a report to NetSurf), which this port does not do.
+- **The knockout arrays (189 KB of BSS):** their sizes are fixed in knockout.c with no way to set them from outside;
+  knockout off would save them at the cost of drawing every covered box. Left as is.
+- A form's file field is still sent empty (a file chooser for it); NetSurf's own login page shows behind the login
+  bar (both work; the bar's is the one that remembers).
+- The profile of layout and drawing on a real 68020 before any file goes -O2.

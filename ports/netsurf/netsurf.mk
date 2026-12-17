@@ -92,12 +92,13 @@ $(NSB)/libnscore.a: $(NS_CORE_OBJS)
 # decoder programs, what the C library lacks; compiled against the kit (display/zt), libdisplay's headers and the
 # system calls (user/usys.h through Lua's libz shim, ports/lua/zenix/shim: the same stand-in for libz.h), with the HTTP
 # core (net/http/http.c) and the picture loader (display/lib/imgload.c) built again for the C library
-NS_FE := zweb zplot fetch_http zimage zsys
+NS_FE := zweb zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
-               -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http
+               -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
 NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
+              user/zkr.h user/krproto.h display/keys.h \
               net/http/http.h display/imgload.h $(LIBC_HDRS)
-NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o
+NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o $(NSB)/fe/zkr.o
 $(NS_FE:%=$(NSB)/fe/%.o): $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) -c $< -o $@
@@ -108,17 +109,26 @@ $(NSB)/fe/imgload.o: display/lib/imgload.c display/imgload.h display/img/img.h $
 	@mkdir -p $(dir $@)
 	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -Iports/lua/zenix/shim -Iuser -Idisplay -include ports/netsurf/zenix/shim/imgload-pre.h -c $< -o $@
 
+# the keyring's client (user/zkr.c, as zenith-mail's): its libz calls through Lua's shim, as libdisplay's here
+$(NSB)/fe/zkr.o: user/zkr.c user/zkr.h user/krproto.h $(LIBC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -Iports/lua/zenix/shim -Iuser -c $< -o $@
+
 $(NSB)/fe/imgkind.o: display/img/imgkind.c display/img/img.h $(LIBC_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -c $< -o $@
 
 # the program: a ZEXL bound to /lib/libzt.1 (zenith-lua's way: crt0-zl.o, the kit's imports without the C library's
 # names, libc-zl.a; NetSurf's constructors: mkzexe --ctors). Its stack: STACK_zenith-web (the layout recurses once
-# per nested box: 64 KB until step 2 measures the deepest page; docs/d82-browser.md section 11)
-STACK_zenith-web := 65536
+# per nested box: an ordinary page takes 7-17 KB, the test's deep page (100 nested blocks, 20 tables, 30 lists) 59 KB,
+# measured with -v; 128 KB leaves room for twice that depth; docs/d82-browser.md section 13)
+STACK_zenith-web := 131072
+# the low-memory path (zenix/zmem.c, docs/d82-browser.md section 12): every call of the allocator's three entries
+# goes through the front end's wrappers, NetSurf's sources unchanged
+NS_WRAP := -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc
 $(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/libnscore.a $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o \
                           $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a link/user.ld
-	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(BUILD)/crt0-zl.o $(NS_FE_OBJS) \
+	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NS_FE_OBJS) \
 	    -Wl,--start-group $(NSB)/libnscore.a $(NSB)/libnslibs.a -Wl,--end-group \
 	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-68020-60.sh

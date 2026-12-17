@@ -261,22 +261,20 @@ static nserror p_path(const struct redraw_context *ctx, const plot_style_t *s, c
 
 /* ---- fonts ---- */
 #define OWNFONTS 6
-#define WIDEMAX 24
 struct pfont {
     char name[24];
     int size;
     struct dpyfont f;
     int own;                            /* loaded by the browser (else the kit's: never freed here) */
     unsigned use;
-    int nwide;
-    unsigned wcp[WIDEMAX];              /* code points past 255 measured, and their widths */
-    unsigned char ww[WIDEMAX];
 };
 static struct pfont fonts[OWNFONTS + ZF_N];
 static int nfonts;
 static unsigned fuse;
 static struct pfont *last_font;
 static plot_font_style_t last_style;
+
+static void wide_forget(int font);
 
 static const unsigned char ladder[] = { 10, 12, 14, 16, 20, 26, 32 };
 
@@ -313,6 +311,7 @@ static struct pfont *font_for(const plot_font_style_t *s)
                 }
             if (own >= OWNFONTS && lru >= 0) {      /* the least recently used goes */
                 dpy_fontfree(fonts[lru].f.id);
+                wide_forget(fonts[lru].f.id);
                 fonts[lru] = fonts[--nfonts];
                 last_font = 0;
             }
@@ -342,6 +341,7 @@ void zplot_free_fonts(void)
         if (fonts[i].own)
             dpy_fontfree(fonts[i].f.id);
     nfonts = 0;
+    wide_forget(-1);
     last_font = 0;
 }
 
@@ -364,18 +364,44 @@ static unsigned next_cp(const char *s, size_t n, size_t *i)
     return v;
 }
 
+/* the widths of code points past Latin-1, for every font: one round trip to the server each (DPY_TEXTW), then
+ * remembered in a table shared by the fonts (open addressing by font and code point; emptied when three quarters
+ * full: a page in Greek, Cyrillic or Japanese asks for each of its characters once, not once a font a run) */
+#define WIDEMAX 512
+static struct wide { unsigned cp; unsigned short font; unsigned char w, used; } wide[WIDEMAX];
+static int nwide;
+
 static int cp_width(struct pfont *pf, const char *s, size_t at, size_t len, unsigned cp)
 {
     if (cp < 256)
         return pf->f.adv[cp];
-    for (int i = 0; i < pf->nwide; i++)
-        if (pf->wcp[i] == cp) return pf->ww[i];
-    int w = dpy_rtextw(pf->f.id, s + at, (int)len);   /* one round trip, then remembered */
+    unsigned h = (cp * 2654435761u ^ (unsigned)pf->f.id * 40503u) >> 23;     /* (9 bits: WIDEMAX) */
+    for (;; h = (h + 1) & (WIDEMAX - 1)) {
+        struct wide *e = &wide[h];
+        if (!e->used)
+            break;
+        if (e->cp == cp && e->font == (unsigned short)pf->f.id)
+            return e->w;
+    }
+    int w = dpy_rtextw(pf->f.id, s + at, (int)len);
     if (w < 0 || w > 255) w = pf->f.other;
-    if (pf->nwide == WIDEMAX) pf->nwide = 0;          /* (full: starts again) */
-    pf->wcp[pf->nwide] = cp;
-    pf->ww[pf->nwide++] = (unsigned char)w;
+    if (nwide >= WIDEMAX * 3 / 4) {
+        memset(wide, 0, sizeof wide);
+        nwide = 0;
+        h = (cp * 2654435761u ^ (unsigned)pf->f.id * 40503u) >> 23;
+    }
+    wide[h] = (struct wide){ cp, (unsigned short)pf->f.id, (unsigned char)w, 1 };
+    nwide++;
     return w;
+}
+static void wide_forget(int font)       /* a font given back (-1: all): its widths go (its id may come again) */
+{
+    for (int i = 0; i < WIDEMAX; i++)
+        if (wide[i].used && (font < 0 || wide[i].font == (unsigned short)font)) {
+            memset(wide, 0, sizeof wide);   /* (simplest: all of them; a font is freed seldom) */
+            nwide = 0;
+            return;
+        }
 }
 
 static nserror l_width(const plot_font_style_t *fs, const char *s, size_t n, int *width)
@@ -492,6 +518,11 @@ static void up_free(struct bitmap *b)
     up_unlink(b);
 }
 int zplot_upload_bytes(void) { return (int)up_bytes; }
+void zplot_drop_uploads(void)
+{
+    while (up_head)
+        up_free(up_head);
+}
 
 static void *b_create(int w, int h, enum gui_bitmap_flags f)
 {

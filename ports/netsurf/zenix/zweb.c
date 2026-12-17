@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-web, the web browser (DESIGN D82, docs/d82-browser.md; docs/man/zenith-web.txt): NetSurf's engine with a
- * Zenith front end. Step 1: one window (back, forward, reload, stop, the address field, the page in a canvas with a
- * scroll bar, the status line), the scheduler NetSurf needs, its window and misc tables, and the program's loop:
- * poll on the display's port, the fetchers' descriptors and the scheduler's next time. Step 2 adds tabs, bookmarks,
- * history, downloads, the keyring, keys and menus: gw_create is where a tab's window is made (one G a tab), key_any
- * where the keys file's table goes, the toolbar's hbox where the menus' window gets its zt_menu.
- *   zenith-web [-v] [URL]
+ * Zenith front end. This file: the window (the toolbar, the tab bar, the bar for messages, the login bar of zauth.c,
+ * the page in a canvas with a scroll bar, the status line), the tabs (each a gui_window with its own browser_window),
+ * the keys file and the menus, the scheduler NetSurf needs, its window and misc tables, and the program's loop: poll
+ * on the display's port, the fetchers' descriptors and the scheduler's next time; the low-memory work after each pass
+ * (zmem.c). Bookmarks and history: zstore.c; downloads: zdl.c; logins: zauth.c.
+ *   zenith-web [-v] [-K] [URL]
  * -v writes what happens on the error stream ("zenith-web: ..."): the window's places, every page's address, title
- * and end, a fetch that failed, the fonts loaded, the memory the program holds (tools/browser-test.sh reads these). */
+ * and end, a fetch that failed, the fonts loaded, the memory the program holds (tools/browser-test.sh reads these).
+ * -K prints the built-in keys. */
 #include <errno.h>
 #include <poll.h>
 #include <stdarg.h>
@@ -25,7 +26,6 @@
 #define POLLRDBAND 0x0080
 #endif
 #include "zt.h"
-#include "keys.h"
 #ifndef ZK_UP                           /* the key codes keys_code gives (user/libz.h's ZK_*, one numbering) */
 #define ZK_UP 300
 #define ZK_DOWN 301
@@ -33,9 +33,16 @@
 #define ZK_RIGHT 303
 #define ZK_SUP 304
 #define ZK_SDOWN 305
+#define ZK_SLEFT 306
+#define ZK_SRIGHT 307
+#define ZK_HELP 308
+#define ZK_F1 310
 #define ZK_CUP 320
 #define ZK_CDOWN 321
+#define ZK_CLEFT 322
+#define ZK_CRIGHT 323
 #endif
+#include "keys.h"
 
 #include "utils/errors.h"
 #include "utils/nsoption.h"
@@ -50,16 +57,21 @@
 #include "netsurf/browser_window.h"
 #include "netsurf/plotters.h"
 #include "netsurf/mouse.h"
+#include "netsurf/keypress.h"
 #include "netsurf/content.h"
 #include "netsurf/bitmap.h"
+#include "netsurf/url_db.h"
 #include "content/fetch.h"
 #include "content/hlcache.h"
+#include "content/llcache.h"
 #include "desktop/browser_history.h"
 #include "zweb.h"
 
-#define USAGE "usage: zenith-web [-v] [URL]\n"
+#define USAGE "usage: zenith-web [-v] [-K] [URL]\n"
 #define RES "/usr/share/zenith-web/"    /* the resources: NetSurf's CSS, about: pages, the messages */
 #define HOME "about:welcome"
+#define TABMAX 16
+#define LOWMEM (2048u << 10)            /* less free than this at the start: the warning (section 12) */
 
 int zweb_verbose;
 static bool quitting;
@@ -115,6 +127,7 @@ static nserror schedule(int t, void (*cb)(void *), void *p)
     *pp = j;
     return NSERROR_OK;
 }
+nserror zweb_schedule(int ms, void (*cb)(void *), void *p) { return schedule(ms, cb, p); }
 
 /* the jobs due run -> ms until the next one, -1 none */
 static int sched_run(void)
@@ -133,20 +146,27 @@ static int sched_run(void)
     return jobs ? 0 : -1;
 }
 
-/* ---- the window ---- */
+/* ---- the window and its tabs ---- */
 struct gui_window {
     struct browser_window *bw;
     int sx, sy;                         /* the page's scroll position */
     int ew, eh;                         /* its extent */
     int pw, ph;                         /* the page's part of the canvas, as NetSurf was last told */
     bool busy;
+    int cx, cy, ch;                     /* NetSurf's caret in the page (ch 0: none) */
+    char url[1024];
+    char title[200];
 };
-static struct gui_window G1, *G;        /* (step 1: one window; step 2's tabs make this a list) */
+static struct gui_window *T[TABMAX], *G;
+static int nt, cur;
 static struct zt_win *Z;
-static struct zt_w *canvas, *field, *b_back, *b_fwd, *b_reload, *b_stop, *status;
-static char urlbuf[1024], statusbuf[256], titlebuf[200];
+static struct zt_w *canvas, *field, *b_back, *b_fwd, *b_reload, *b_stop, *status, *bar, *tabbar;
+static char urlbuf[1024], statusbuf[256];
 static int sbw;                         /* the scroll bar's width */
 static int sb_drag = -1;                /* the thumb being dragged: the pointer's offset in it */
+static bool low_said;                   /* the bar says memory ran low (until another page is shown) */
+static bool field_typed;                /* the address field was typed in (the completion looks) */
+static const char *completion;          /* the visited page offered for the typed text (Tab takes it) */
 
 static int page_w(void) { return canvas->w - sbw > 1 ? canvas->w - sbw : 1; }
 
@@ -160,6 +180,18 @@ void zweb_status(const char *fmt, ...)
     va_end(ap);
     if (status)
         zt_settext(status, statusbuf);
+}
+
+void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct zt_w *), const char *fmt, ...)
+{
+    char b[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    zweb_log("bar %s", b);
+    if (bar)
+        zt_info(bar, kind, b, buttons, nbtn, fn);
 }
 
 static void sb_geom(int *ty, int *th)   /* the thumb's place and size in the canvas */
@@ -192,7 +224,16 @@ static void paint(struct zt_w *w, int x, int y, int ww, int hh)
             zplot_begin(win, x, y, pr - x, hh);
             zt_fill(win, x, y, pr - x, hh, 0xFFFFFF);         /* (a page draws its own background over it) */
             browser_window_redraw(G->bw, w->x - G->sx, w->y - G->sy, &clip, &ctx);
-            zplot_end();
+            if (G->ch) {                                        /* the caret in a text field of the page */
+                int cx = w->x - G->sx + G->cx, cy = w->y - G->sy + G->cy;
+                zplot_end();
+                if (cx >= x && cx < pr && cy < y1 && cy + G->ch > y) {
+                    int t = cy > y ? cy : y, b = cy + G->ch < y1 ? cy + G->ch : y1;
+                    dpy_clip(win, x, y, pr - x, hh);
+                    dpy_rfill(win, cx, t, 1, b - t, 0xFF000000u);
+                }
+            } else
+                zplot_end();
             dpy_clip(win, x, y, ww, hh);
         } else
             zt_fill(win, x, y, pr - x, hh, zt_th.col[ZC_FIELD]);
@@ -230,11 +271,111 @@ static void buttons(void)
     zt_enable(b_stop, G->busy);
 }
 
-/* a page's position from a window point */
+static void show_url(void)
+{
+    snprintf(urlbuf, sizeof urlbuf, "%s", G ? G->url : "");
+    field->len = (unsigned short)strlen(urlbuf);
+    field->cur = field->len;
+    field->top = 0;
+    zt_draw(field);
+}
+
+/* ---- the tab bar ---- */
+static int tab_w(void)
+{
+    int w = nt ? tabbar->w / nt : tabbar->w;
+    return w > zt_px(60) ? zt_px(60) : w;
+}
+
+/* the longest start of s (UTF-8) that fits in w pixels, in bytes */
+static int fit(int font, const char *s, int w)
+{
+    int n = (int)strlen(s);
+    while (n > 0 && zt_textw(font, s, n) > w) {
+        n--;
+        while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80)
+            n--;
+    }
+    return n;
+}
+
+static void tb_paint(struct zt_w *w, int x, int y, int ww, int hh)
+{
+    (void)x; (void)y; (void)ww; (void)hh;
+    int win = w->win->id, tw = tab_w(), pad = zt_px(2), fh = zt_font[ZF_SMALL].height;
+    zt_fill(win, w->x, w->y, w->w, w->h, zt_th.col[ZC_PANEL]);
+    zt_part(win, ZP_TABBAR, w->x, w->y, w->w, w->h);
+    for (int i = 0; i < nt; i++) {
+        int tx = w->x + i * tw;
+        zt_part(win, i == cur ? ZP_TAB_A : ZP_TAB, tx, w->y, tw - 1, w->h);
+        const char *s = T[i]->title[0] ? T[i]->title : T[i]->url[0] ? T[i]->url : "New tab";
+        int n = fit(ZF_SMALL, s, tw - 2 * pad);
+        zt_text(win, ZF_SMALL, tx + pad, w->y + (w->h - fh) / 2, zt_th.col[i == cur ? ZC_TEXT : ZC_DIM], -1, s, n);
+    }
+}
+
+static void tabs_changed(void)
+{
+    int hide = nt < 2;
+    if (!!(tabbar->flags & ZWF_HIDE) != hide) {
+        tabbar->flags = (unsigned char)(hide ? tabbar->flags | ZWF_HIDE : tabbar->flags & ~ZWF_HIDE);
+        zt_relayout(Z);
+    } else if (!hide)
+        zt_draw(tabbar);
+}
+
+static void tab_select(int i)
+{
+    if (i < 0 || i >= nt)
+        return;
+    cur = i;
+    G = T[i];
+    show_url();
+    dpy_title(Z->id, G->title[0] ? G->title : "Zenith Web");
+    buttons();
+    tabs_changed();
+    redraw_page();
+    zweb_log("tab %d of %d: %s", cur + 1, nt, G->url);
+}
+
+static void open_url(const char *text, bool tab);
+
+static void tab_close(int i)
+{
+    if (i < 0 || i >= nt)
+        return;
+    if (nt == 1) {
+        quitting = true;
+        return;
+    }
+    browser_window_destroy(T[i]->bw);   /* (gw_destroy takes it out of T) */
+}
+
+static int tb_input(struct zt_w *w, const struct dpyev *e)
+{
+    if (e->type != EV_BUTTON || (e->code & 0x80))
+        return e->type == EV_BUTTON;
+    int i = (e->x - w->x) / (tab_w() ? tab_w() : 1);
+    if (i >= nt)
+        return 1;
+    if ((e->code & 0x7F) == 3)          /* the middle button closes a tab */
+        tab_close(i);
+    else
+        tab_select(i);
+    return 1;
+}
+
+/* ---- the pointer and the page ---- */
 static void page_pt(const struct dpyev *e, int *px, int *py)
 {
     *px = e->x - canvas->x + G->sx;
     *py = e->y - canvas->y + G->sy;
+}
+
+static browser_mouse_state mods(unsigned q)
+{
+    return (q & (GQ_LSHIFT | GQ_RSHIFT) ? BROWSER_MOUSE_MOD_1 : 0) | (q & GQ_CTRL ? BROWSER_MOUSE_MOD_2 : 0) |
+           (q & (GQ_LALT | GQ_RALT) ? BROWSER_MOUSE_MOD_3 : 0);
 }
 
 static int canvas_input(struct zt_w *w, const struct dpyev *e)
@@ -255,14 +396,11 @@ static int canvas_input(struct zt_w *w, const struct dpyev *e)
             else scroll_to(G->sx, G->sy + (e->y < ty ? -canvas->h : canvas->h) * 9 / 10);
             return 1;
         }
-        if (b != 1 && b != 2)
+        if (b != 1 && b != 3)           /* (the right button is the menus') */
             return 1;
         browser_mouse_state st = up ? (b == 1 ? BROWSER_MOUSE_CLICK_1 : BROWSER_MOUSE_CLICK_2)
                                     : (b == 1 ? BROWSER_MOUSE_PRESS_1 : BROWSER_MOUSE_PRESS_2);
-        if (up)
-            browser_window_mouse_click(G->bw, st, px, py);
-        else
-            browser_window_mouse_click(G->bw, st, px, py);
+        browser_window_mouse_click(G->bw, st | mods(e->qual), px, py);
         return 1;
     }
     if (e->type == EV_MOTION) {
@@ -273,65 +411,203 @@ static int canvas_input(struct zt_w *w, const struct dpyev *e)
                 scroll_to(G->sx, (int)((long)(e->y - sb_drag - canvas->y) * range / (canvas->h - th)));
             return 1;
         }
-        browser_window_mouse_track(G->bw, BROWSER_MOUSE_HOVER, px, py);
+        browser_window_mouse_track(G->bw, BROWSER_MOUSE_HOVER | mods(e->qual), px, py);
         return 1;
     }
-    if (e->type == EV_KEY)
-        return 0;                       /* (keys: key_any) */
     return 0;
 }
 
-/* the pointer over the page with no button: NetSurf hears it (links in the status line) */
+/* ---- keys and menus ---- */
+enum { A_NONE, A_BACK, A_FWD, A_RELOAD, A_STOP, A_HOME, A_ADDRESS, A_NEWTAB, A_CLOSETAB, A_NEXTTAB, A_PREVTAB,
+       A_TAB, A_BMADD, A_BOOKMARKS, A_HISTORY, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_PGUP, A_PGDN, A_TOP, A_END,
+       A_DOWNLOADS, A_HELP, A_QUIT, A_N };
+static const char *const actname[A_N] = { "none", "back", "forward", "reload", "stop", "home", "address", "new_tab",
+    "close_tab", "next_tab", "prev_tab", "tab", "bookmark", "bookmarks", "history", "up", "down", "left", "right",
+    "page_up", "page_down", "top", "end", "downloads", "help", "quit" };
+static const char defkeys[] =
+    "# zenith-web's keys (docs/man/zenith-web.txt): KEYS ACTION [N], one a line; ACTION none takes a key away.\n"
+    "# In the address field and in a page's text field the typing keys (letters, arrows, Backspace, Return) type.\n"
+    "[main]\n<M-Left> back\n<M-Right> forward\n<C-r> reload\n<F5> reload\n<Esc> stop\n<C-l> address\n"
+    "<C-t> new_tab\n<C-w> close_tab\n<C-Tab> next_tab\n<S-Tab> prev_tab\n<C-d> bookmark\n<C-b> bookmarks\n"
+    "<C-h> history\n<C-j> downloads\n<Up> up\n<Down> down\n<Left> left\n<Right> right\n<S-Up> page_up\n"
+    "<S-Down> page_down\n<Space> page_down\n<C-Up> top\n<C-Down> end\n<F1> help\n<Help> help\n<C-q> quit\n";
+static struct kbind binds[64];
+static struct keyset K = { actname, A_N, binds, 0, 64, "" };
+
+static void focus(struct zt_w *w)
+{
+    struct zt_w *o = Z->focus;
+    if (o == w)
+        return;
+    Z->focus = w;
+    if (o) zt_draw(o);
+    if (w) zt_draw(w);
+}
+
+static void on_back(struct zt_w *w) { (void)w; if (G && browser_window_back_available(G->bw)) browser_window_history_back(G->bw, false); }
+static void on_fwd(struct zt_w *w) { (void)w; if (G && browser_window_forward_available(G->bw)) browser_window_history_forward(G->bw, false); }
+static void on_reload(struct zt_w *w) { (void)w; if (G) browser_window_reload(G->bw, true); }
+static void on_stop(struct zt_w *w) { (void)w; if (G) browser_window_stop(G->bw); }
+
+static void act(int a, const char *arg)
+{
+    int line = zt_px(10), pg = canvas->h * 9 / 10;
+    switch (a) {
+    case A_BACK: on_back(0); break;
+    case A_FWD: on_fwd(0); break;
+    case A_RELOAD: on_reload(0); break;
+    case A_STOP: on_stop(0); zt_info(bar, 0, 0, 0, 0, 0); break;
+    case A_HOME: open_url(nsoption_charp(homepage_url) ? nsoption_charp(homepage_url) : HOME, false); break;
+    case A_ADDRESS: focus(field); break;
+    case A_NEWTAB: open_url(nsoption_charp(homepage_url) ? nsoption_charp(homepage_url) : HOME, true); focus(field); break;
+    case A_CLOSETAB: tab_close(cur); break;
+    case A_NEXTTAB: tab_select((cur + 1) % nt); break;
+    case A_PREVTAB: tab_select((cur + nt - 1) % nt); break;
+    case A_TAB: if (arg && atoi(arg) >= 1) tab_select(atoi(arg) - 1); break;
+    case A_BMADD:
+        if (G && G->url[0]) {
+            int r = zstore_bookmark_add(G->url, G->title);
+            if (r < 0) zweb_info(ZTI_ERROR, 0, 0, 0, "The bookmark could not be saved: %s", strerror(-r));
+            else zweb_info(ZTI_OK, 0, 0, 0, r ? "Bookmarked: %s" : "Already bookmarked: %s", G->title[0] ? G->title : G->url);
+            if (bar) zt_info_timeout(bar, 400);
+        }
+        break;
+    case A_BOOKMARKS: zstore_list(0); break;
+    case A_HISTORY: zstore_list(1); break;
+    case A_DOWNLOADS: zdl_show_folder(); break;
+    case A_UP: scroll_to(G->sx, G->sy - line); break;
+    case A_DOWN: scroll_to(G->sx, G->sy + line); break;
+    case A_LEFT: scroll_to(G->sx - line, G->sy); break;
+    case A_RIGHT: scroll_to(G->sx + line, G->sy); break;
+    case A_PGUP: scroll_to(G->sx, G->sy - pg); break;
+    case A_PGDN: scroll_to(G->sx, G->sy + pg); break;
+    case A_TOP: scroll_to(G->sx, 0); break;
+    case A_END: scroll_to(G->sx, G->eh); break;
+    case A_HELP:
+        zweb_info(ZTI_INFO, 0, 0, 0, "Ctrl+L address, Ctrl+T new tab, Ctrl+W close, Ctrl+Tab next, Ctrl+D bookmark, "
+                  "Ctrl+B bookmarks, Ctrl+H history, Alt+Left back, Ctrl+Q quit (keys: ~/.config/zenith-web/keys)");
+        break;
+    case A_QUIT: quitting = true; break;
+    }
+}
+
+static void menu(struct zt_win *z, int m, int item)
+{
+    (void)z;
+    static const unsigned char map[3][8] = {
+        { A_NEWTAB, A_CLOSETAB, A_ADDRESS, A_RELOAD, A_STOP, A_DOWNLOADS, A_QUIT },
+        { A_BACK, A_FWD, A_HOME, A_HISTORY },
+        { A_BMADD, A_BOOKMARKS },
+    };
+    if (m >= 0 && m < 3 && item >= 0 && item < 8 && map[m][item])
+        act(map[m][item], 0);
+}
+
+/* a key that types: into the address field or a page's text field when one has the keys */
+static bool typing_key(int k, unsigned q)
+{
+    if (k == KM_STAB)
+        return !(q & GQ_CTRL);
+    return (k >= ' ' && k < 0x7F) || (k >= 0xA0 && k < ZK_UP) || k >= 0x10000 || k == 8 || k == 127 || k == 13 || k == 9 ||
+           k == KM_UP || k == KM_DOWN || k == KM_LEFT || k == KM_RIGHT || k == KM_SUP || k == KM_SDOWN ||
+           k == KM_SLEFT || k == KM_SRIGHT;
+}
+
+/* the key's character as Unicode (its UTF-8 text), 0 none */
+static unsigned key_char(const struct dpyev *e)
+{
+    const unsigned char *c = e->ch;
+    if (!c[0] || c[0] < 0x20 || c[0] == 0x7F) return 0;
+    if (c[0] < 0x80) return c[0];
+    if ((c[0] & 0xE0) == 0xC0 && (c[1] & 0xC0) == 0x80) return (c[0] & 0x1Fu) << 6 | (c[1] & 0x3F);
+    if ((c[0] & 0xF0) == 0xE0 && (c[1] & 0xC0) == 0x80 && (c[2] & 0xC0) == 0x80)
+        return (c[0] & 0x0Fu) << 12 | (c[1] & 0x3Fu) << 6 | (c[2] & 0x3F);
+    return 0;
+}
+
+/* a key for NetSurf's text field */
+static bool page_key(int k, const struct dpyev *e)
+{
+    unsigned u;
+    switch (k) {
+    case 8: u = NS_KEY_DELETE_LEFT; break;
+    case 127: u = NS_KEY_DELETE_RIGHT; break;
+    case 13: u = NS_KEY_NL; break;
+    case 9: u = NS_KEY_TAB; break;
+    case KM_STAB: u = NS_KEY_SHIFT_TAB; break;
+    case KM_LEFT: u = NS_KEY_LEFT; break;
+    case KM_RIGHT: u = NS_KEY_RIGHT; break;
+    case KM_UP: u = NS_KEY_UP; break;
+    case KM_DOWN: u = NS_KEY_DOWN; break;
+    case KM_SLEFT: u = NS_KEY_LINE_START; break;
+    case KM_SRIGHT: u = NS_KEY_LINE_END; break;
+    case KM_SUP: u = NS_KEY_PAGE_UP; break;
+    case KM_SDOWN: u = NS_KEY_PAGE_DOWN; break;
+    default: u = key_char(e);
+    }
+    return u && browser_window_key_press(G->bw, u);
+}
+
+static void complete_look(void)
+{
+    completion = field->len ? zstore_complete(urlbuf) : 0;
+    if (completion)
+        zweb_status("Tab: %s", completion);
+    else if (!G || !G->busy)
+        zweb_status("%s", "");
+}
+
 static int hook(struct dpyev *e)
 {
+    /* the pointer over the page with no button: NetSurf hears it (links in the status line) */
     if (e->type == EV_MOTION && Z && e->win == Z->id && canvas && G && G->bw && sb_drag < 0 &&
         e->x >= canvas->x && e->x < canvas->x + page_w() && e->y >= canvas->y && e->y < canvas->y + canvas->h &&
         !(e->qual & (GQ_LBUTTON | GQ_RBUTTON))) {
         int px, py;
         page_pt(e, &px, &py);
-        browser_window_mouse_track(G->bw, BROWSER_MOUSE_HOVER, px, py);
+        browser_window_mouse_track(G->bw, BROWSER_MOUSE_HOVER | mods(e->qual), px, py);
+        return 0;
     }
-    return 0;
+    if (zstore_key(e) || zauth_key(e))  /* (the list window's and the login bar's own keys) */
+        return 1;
+    if (e->type != EV_KEY || (e->code & 0x80) || !Z || e->win != Z->id || !G)
+        return 0;
+    int k = keys_code(e);
+    if (!k && key_char(e))
+        k = 0x10000 + (int)key_char(e);     /* (a character past keys_code's: typed only) */
+    if (!k)
+        return 0;
+    if (Z->focus == field && typing_key(k, e->qual)) {
+        if (k == 9) {                   /* Tab: the completion offered */
+            if (completion) {
+                snprintf(urlbuf, sizeof urlbuf, "%s", completion);
+                field->len = (unsigned short)strlen(urlbuf);
+                field->cur = field->len;
+                zt_draw(field);
+                completion = 0;
+                zweb_status("%s", "");
+            }
+            return 1;
+        }
+        field_typed = k != 13;
+        return 0;                       /* (the field types it) */
+    }
+    if (zauth_focused(Z->focus) && typing_key(k, e->qual))     /* the login bar's fields type for themselves */
+        return 0;
+    if (G->ch && Z->focus != field && typing_key(k, e->qual) && page_key(k, e))
+        return 1;
+    const struct kbind *b = keys_find(&K, k, 0);
+    if (!b || b->act == A_NONE)
+        return 0;
+    act(b->act, b->arg);
+    return 1;
 }
 
-static void on_back(struct zt_w *w);
-static void on_fwd(struct zt_w *w);
-static void on_reload(struct zt_w *w);
-static void on_stop(struct zt_w *w);
-static void key_any(struct zt_win *z, int k)
-{
-    (void)z;
-    if (!G) return;
-    int line = zt_px(10), pg = canvas->h * 9 / 10;
-    switch (k) {
-    case ZK_UP: scroll_to(G->sx, G->sy - line); break;
-    case ZK_DOWN: scroll_to(G->sx, G->sy + line); break;
-    case ZK_LEFT: scroll_to(G->sx - line, G->sy); break;
-    case ZK_RIGHT: scroll_to(G->sx + line, G->sy); break;
-    case ZK_SUP: scroll_to(G->sx, G->sy - pg); break;
-    case ZK_SDOWN: case ' ': scroll_to(G->sx, G->sy + pg); break;
-    case ZK_CUP: scroll_to(G->sx, 0); break;
-    case ZK_CDOWN: scroll_to(G->sx, G->eh); break;
-    case KM_MUP + 3: on_back(0); break;                     /* Alt-Left, Alt-Right: back, forward */
-    case KM_MUP + 2: on_fwd(0); break;
-    case 'r' & 0x1F: on_reload(0); break;                   /* Ctrl-R reloads, Esc stops */
-    case 27: on_stop(0); break;
-    case 'l' & 0x1F: {                                      /* Ctrl-L: the address field */
-        struct zt_w *o = Z->focus;
-        Z->focus = field;
-        if (o) zt_draw(o);
-        zt_draw(field);
-        break;
-    }
-    case 'q' & 0x1F: quitting = true; break;                /* Ctrl-Q quits */
-    }
-}
-
-static void go(const char *text)
+static void go(const char *text, bool tab)
 {
     char b[sizeof urlbuf + 8];
     nsurl *u;
-    if (!*text || !G || !G->bw)
+    if (!*text)
         return;
     if (!strstr(text, "://") && strncmp(text, "about:", 6) && strncmp(text, "data:", 5))
         snprintf(b, sizeof b, text[0] == '/' ? "file://%s" : "http://%s", text);
@@ -341,14 +617,27 @@ static void go(const char *text)
         zweb_status("Not an address: %s", text);
         return;
     }
-    browser_window_navigate(G->bw, u, NULL, BW_NAVIGATE_HISTORY, NULL, NULL, NULL);
+    if (tab || !G || !G->bw) {
+        struct browser_window *bw;
+        if (nt >= TABMAX)
+            zweb_info(ZTI_WARN, 0, 0, 0, "At most %d tabs are open at once", TABMAX);
+        else if (browser_window_create(BW_CREATE_HISTORY | BW_CREATE_FOREGROUND | (G ? BW_CREATE_TAB : 0), u, NULL,
+                                       G ? G->bw : NULL, &bw) != NSERROR_OK)
+            zweb_info(ZTI_ERROR, 0, 0, 0, "No new tab: %s", zwhy("no memory"));
+    } else
+        browser_window_navigate(G->bw, u, NULL, BW_NAVIGATE_HISTORY, NULL, NULL, NULL);
     nsurl_unref(u);
 }
-static void on_field(struct zt_w *w) { go(w->buf); }
-static void on_back(struct zt_w *w) { (void)w; if (G && browser_window_back_available(G->bw)) browser_window_history_back(G->bw, false); }
-static void on_fwd(struct zt_w *w) { (void)w; if (G && browser_window_forward_available(G->bw)) browser_window_history_forward(G->bw, false); }
-static void on_reload(struct zt_w *w) { (void)w; if (G) browser_window_reload(G->bw, true); }
-static void on_stop(struct zt_w *w) { (void)w; if (G) browser_window_stop(G->bw); }
+static void open_url(const char *text, bool tab) { go(text, tab); }
+void zweb_open(const char *url, int tab) { go(url, tab != 0); }
+struct zt_w *zweb_page_widget(void) { return canvas; }
+static void on_field(struct zt_w *w)
+{
+    completion = 0;
+    field_typed = false;
+    go(w->buf, false);
+    focus(canvas);
+}
 
 static void on_close(struct zt_win *z) { (void)z; quitting = true; }
 
@@ -357,15 +646,55 @@ static struct gui_window *gw_create(struct browser_window *bw, struct gui_window
                                     gui_window_create_flags flags)
 {
     (void)existing;
-    (void)flags;
-    if (G)                              /* (step 1: one window; a link's new window opens in it) */
+    if (nt >= TABMAX)
         return 0;
-    G = &G1;
-    memset(G, 0, sizeof *G);
-    G->bw = bw;
-    return G;
+    struct gui_window *g = calloc(1, sizeof *g);
+    if (!g)
+        return 0;
+    g->bw = bw;
+    int at = nt ? cur + 1 : 0;
+    memmove(&T[at + 1], &T[at], sizeof T[0] * (size_t)(nt - at));
+    T[at] = g;
+    nt++;
+    if (!G || (flags & GW_CREATE_FOREGROUND) || !(flags & GW_CREATE_TAB)) {
+        cur = at;
+        G = g;
+        if (Z) tab_select(at);
+    } else {
+        if (at <= cur && nt > 1) cur++;
+        if (Z) tabs_changed();
+    }
+    zweb_log("tabs %d", nt);
+    return g;
 }
-static void gw_destroy(struct gui_window *g) { if (g == G) G = 0; }
+static void gw_destroy(struct gui_window *g)
+{
+    int i = 0;
+    while (i < nt && T[i] != g)
+        i++;
+    if (i == nt) {
+        free(g);
+        return;
+    }
+    memmove(&T[i], &T[i + 1], sizeof T[0] * (size_t)(nt - i - 1));
+    nt--;
+    zauth_drop(g->bw);
+    free(g);
+    zweb_log("tabs %d", nt);
+    if (!nt) {
+        G = 0;
+        return;
+    }
+    if (i < cur || cur >= nt)
+        cur--;
+    if (cur < 0) cur = 0;
+    if (G == g || G != T[cur]) {
+        G = 0;
+        if (Z) tab_select(cur);
+        else G = T[cur];
+    } else if (Z)
+        tabs_changed();
+}
 static nserror gw_invalidate(struct gui_window *g, const struct rect *r)
 {
     if (g != G || !canvas)
@@ -387,6 +716,7 @@ static bool gw_get_scroll(struct gui_window *g, int *sx, int *sy) { *sx = g->sx;
 static nserror gw_set_scroll(struct gui_window *g, const struct rect *r)
 {
     if (g == G) scroll_to(r->x0, r->y0);
+    else { g->sx = r->x0 > 0 ? r->x0 : 0; g->sy = r->y0 > 0 ? r->y0 : 0; }
     return NSERROR_OK;
 }
 static nserror gw_get_dimensions(struct gui_window *g, int *w, int *h)
@@ -396,41 +726,54 @@ static nserror gw_get_dimensions(struct gui_window *g, int *w, int *h)
     *h = canvas ? canvas->h : 400;
     return NSERROR_OK;
 }
-static void extent(void)
+static void extent(struct gui_window *g)
 {
     int w, h;
-    if (G && browser_window_get_extents(G->bw, true, &w, &h) == NSERROR_OK) {
-        G->ew = w;
-        G->eh = h;
-        if (canvas) zt_draw_part(canvas, canvas->x + page_w(), canvas->y, sbw, canvas->h);
+    if (g && browser_window_get_extents(g->bw, true, &w, &h) == NSERROR_OK) {
+        g->ew = w;
+        g->eh = h;
+        if (canvas && g == G) zt_draw_part(canvas, canvas->x + page_w(), canvas->y, sbw, canvas->h);
+    }
+}
+static void caret_damage(struct gui_window *g)
+{
+    if (g == G && g->ch) {
+        struct rect r = { g->cx - 1, g->cy, g->cx + 2, g->cy + g->ch };
+        gw_invalidate(g, &r);
     }
 }
 static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
 {
-    if (g != G)
-        return NSERROR_OK;
     switch (ev) {
     case GW_EVENT_UPDATE_EXTENT:
-        extent();
+        extent(g);
         break;
     case GW_EVENT_NEW_CONTENT:
-        G->sx = G->sy = 0;
-        extent();
-        redraw_page();
+        low_said = false;
+        g->sx = g->sy = 0;
+        g->ch = 0;
+        extent(g);
+        if (g == G) redraw_page();
+        break;
+    case GW_EVENT_REMOVE_CARET:
+        caret_damage(g);
+        g->ch = 0;
         break;
     case GW_EVENT_START_THROBBER:
-        G->busy = true;
-        buttons();
+        g->busy = true;
+        if (g == G) buttons();
         break;
     case GW_EVENT_STOP_THROBBER: {
-        G->busy = false;
-        buttons();
-        extent();
+        g->busy = false;
+        if (g == G) buttons();
+        extent(g);
         u32 mi[4] = { 0, 0, 0, 0 };
         sys_meminfo(mi);
-        zweb_log("done %s: %dx%d, pictures in the server %d KB, fast RAM free %u KB", urlbuf, G->ew, G->eh,
+        zweb_log("done %s: %dx%d, pictures in the server %d KB, fast RAM free %u KB", g->url, g->ew, g->eh,
                  zplot_upload_bytes() / 1024, mi[1] / 1024);
-        zweb_status("Done");
+        if (g == G) zweb_status("Done");
+        if (!strncmp(g->url, "http", 4) || !strncmp(g->url, "file:", 5))
+            zstore_visit(g->url, g->title);
         break;
     }
     default:
@@ -440,38 +783,49 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
 }
 static void gw_set_title(struct gui_window *g, const char *t)
 {
-    if (g != G || !Z) return;
-    snprintf(titlebuf, sizeof titlebuf, "%s", t && *t ? t : "Zenith Web");
-    dpy_title(Z->id, titlebuf);
-    zweb_log("title %s", titlebuf);
+    snprintf(g->title, sizeof g->title, "%s", t ? t : "");
+    if (g == G && Z)
+        dpy_title(Z->id, g->title[0] ? g->title : "Zenith Web");
+    if (Z && nt > 1) zt_draw(tabbar);
+    zweb_log("title %s", g->title[0] ? g->title : "Zenith Web");
 }
 static nserror gw_set_url(struct gui_window *g, struct nsurl *u)
 {
-    if (g != G || !field) return NSERROR_OK;
-    snprintf(urlbuf, sizeof urlbuf, "%s", nsurl_access(u));
-    field->len = (unsigned short)strlen(urlbuf);
-    field->cur = field->len;
-    field->top = 0;
-    zt_draw(field);
-    zweb_log("url %s", urlbuf);
-    buttons();
+    snprintf(g->url, sizeof g->url, "%s", nsurl_access(u));
+    zweb_log("url %s", g->url);
+    if (g == G && field) {
+        show_url();
+        buttons();
+    }
     return NSERROR_OK;
 }
 static void gw_set_status(struct gui_window *g, const char *t)
 {
-    if (g == G) zweb_status("%s", t ? t : "");
+    if (g == G && !completion) zweb_status("%s", t ? t : "");
 }
 static void gw_set_pointer(struct gui_window *g, enum gui_pointer_shape s) { (void)g; (void)s; }
+static void gw_place_caret(struct gui_window *g, int x, int y, int h, const struct rect *clip)
+{
+    (void)clip;
+    caret_damage(g);
+    g->cx = x;
+    g->cy = y;
+    g->ch = h > 0 ? h : 1;
+    caret_damage(g);
+    if (g == G && Z && Z->focus != canvas)
+        focus(canvas);                  /* (the page has the keys now) */
+}
 
 static struct gui_window_table window_table = {
     .create = gw_create, .destroy = gw_destroy, .invalidate = gw_invalidate, .get_scroll = gw_get_scroll,
     .set_scroll = gw_set_scroll, .get_dimensions = gw_get_dimensions, .event = gw_event,
     .set_title = gw_set_title, .set_url = gw_set_url, .set_status = gw_set_status, .set_pointer = gw_set_pointer,
+    .place_caret = gw_place_caret,
 };
 
 /* ---- misc and fetch tables ---- */
 static void misc_quit(void) { quitting = true; }
-static struct gui_misc_table misc_table = { .schedule = schedule, .quit = misc_quit };
+static struct gui_misc_table misc_table = { .schedule = schedule, .quit = misc_quit, .login = zauth_login };
 
 static const char *ft_filetype(const char *path)
 {
@@ -510,6 +864,7 @@ static nserror set_defaults(struct nsoption_s *defaults)
     nsoption_set_int(font_size, 105);   /* 10.5 pt: 14 pixels, the theme's text (no new font for body text) */
     nsoption_set_int(font_min_size, 75);
     nsoption_set_bool(enable_javascript, false);
+    nsoption_set_bool(button_2_tab, true);
     nsoption_set_charp(homepage_url, strdup(HOME));
     return NSERROR_OK;
 }
@@ -528,6 +883,29 @@ static void mem_report(const char *when)
         }
 }
 
+/* after each pass: the allocator's reserve was used (zmem.c). NetSurf's caches are emptied here, outside the
+ * allocator and outside NetSurf's own work, the pictures' copies in the server dropped, and the user told */
+static void low_memory(void)
+{
+    int r = zmem_low();
+    if (!r)
+        return;
+    llcache_clean(true);
+    zplot_drop_uploads();
+    int back = zmem_reserve();
+    if (low_said)
+        return;
+    low_said = true;
+    u32 mi[4] = { 0, 0, 0, 0 };
+    sys_meminfo(mi);
+    zweb_log("memory low (%s): the caches emptied, %u KB free, the reserve %s", r == 2 ? "a request failed" :
+             "the reserve used", (mi[0] + mi[1]) / 1024, back ? "taken again" : "not taken again");
+    static const char *const rb[] = { "Reload" };
+    zweb_info(ZTI_WARN, rb, 1, on_reload,
+              r == 2 ? "Memory ran out: this page lacks parts (styles or pictures). The caches were emptied."
+                     : "Memory ran low: the caches were emptied. This page may lack parts (styles or pictures).");
+}
+
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
@@ -535,12 +913,16 @@ int main(int argc, char **argv)
     for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
         if (!strcmp(argv[i], "--")) { i++; break; }
         if (!strcmp(argv[i], "-v")) zweb_verbose = 1;
+        else if (!strcmp(argv[i], "-K")) { (void)!write(1, defkeys, sizeof defkeys - 1); return 0; }
         else zusage(USAGE);
     }
     if (argc - i > 1)
         zusage(USAGE);
     const char *start = i < argc ? argv[i] : 0;
 
+    zmem_reserve();
+    if (zweb_verbose)
+        zweb_stack_paint();
     if (zt_open("zenith-web") < 0) {
         dprintf(2, "zenith-web: %s\n", zwhy("no desktop"));
         return 1;
@@ -550,10 +932,12 @@ int main(int argc, char **argv)
         zt_end();
         return 1;
     }
+    if (keys_load(&K, defkeys, sizeof defkeys - 1, "zenith-web"))
+        zweb_log("wrote ~/.config/zenith-web/keys");
     mem_report("at start");
     struct netsurf_table t = {
         .misc = &misc_table, .window = &window_table, .fetch = &fetch_table, .bitmap = zweb_bitmap,
-        .layout = zweb_layout,
+        .layout = zweb_layout, .download = zweb_download,
     };
     if (netsurf_register(&t) != NSERROR_OK || nsoption_init(set_defaults, &nsoptions, &nsoptions_default) != NSERROR_OK) {
         dprintf(2, "zenith-web: NetSurf could not start\n");
@@ -567,32 +951,51 @@ int main(int argc, char **argv)
     }
     bitmap_set_format(&fmt);
     zimage_register();
+    zstore_load();
 
-    /* the window: the toolbar, the page, the status line */
+    /* the window: the toolbar, the tab bar, the bar, the login bar, the page, the status line */
     sbw = zt_th.scrollbar > 0 ? zt_th.scrollbar : zt_px(4);
-    struct zt_w *box = zt_vbox(), *bar = zt_add(box, zt_hbox());
-    bar->flags |= ZWF_FILL;
-    b_back = zt_add(bar, zt_button("Back", on_back));
-    b_fwd = zt_add(bar, zt_button("Forward", on_fwd));
-    b_reload = zt_add(bar, zt_button("Reload", on_reload));
-    b_stop = zt_add(bar, zt_button("Stop", on_stop));
-    field = zt_add(bar, zt_field(urlbuf, sizeof urlbuf, on_field));
+    struct zt_w *box = zt_vbox(), *tb = zt_add(box, zt_hbox());
+    tb->flags |= ZWF_FILL;
+    b_back = zt_add(tb, zt_button("Back", on_back));
+    b_fwd = zt_add(tb, zt_button("Forward", on_fwd));
+    b_reload = zt_add(tb, zt_button("Reload", on_reload));
+    b_stop = zt_add(tb, zt_button("Stop", on_stop));
+    field = zt_add(tb, zt_field(urlbuf, sizeof urlbuf, on_field));
     field->flags |= ZWF_GROW;
-    canvas = zt_add(box, zt_canvas(zt_px(160), zt_px(100), paint, canvas_input));
+    tabbar = zt_add(box, zt_canvas(zt_px(40), zt_th.row, tb_paint, tb_input));
+    tabbar->flags |= ZWF_FILL | ZWF_HIDE;
+    bar = zt_add(box, zt_infobar());
+    bar->flags |= ZWF_FILL;
+    zauth_build(box);
+    canvas = zt_add(box, zt_canvas(zt_px(160), zt_px(40), paint, canvas_input));
+    canvas->flags |= ZWF_GROW | ZWF_FILL;  /* (the page gives room to the tab bar and the bars when they show) */
     status = zt_add(box, zt_label(statusbuf));
     status->flags |= ZWF_DIM | ZWF_SMALL | ZWF_FILL;       /* (as wide as the window: a shorter text clears a longer one) */
-    Z = zt_window("Zenith Web", box, 0, 0);
+    Z = zt_window("Zenith Web", box, zt_px(168), zt_px(124));     /* (672 x 496 at 1x: an 800 x 600 screen) */
     if (!Z) {
         dprintf(2, "zenith-web: %s\n", zwhy("no window"));
         return 1;
     }
     Z->close = on_close;
-    Z->key = key_any;
+    Z->menu = menu;
+    zt_menu(Z, "Page\tNew tab\tClose tab\tAddress\tReload\tStop\tDownloads\tQuit\n"
+               "Go\tBack\tForward\tHome\tHistory\n"
+               "Bookmarks\tAdd this page\tShow bookmarks\n");
     zt_event_hook = hook;
     zt_step(0);
     zweb_log("window %dx%d: back %d %d, address %d %d %dx%d, page %d %d %dx%d", Z->w, Z->h, b_back->x + b_back->w / 2,
              b_back->y + b_back->h / 2, field->x, field->y, field->w, field->h, canvas->x, canvas->y, canvas->w,
              canvas->h);
+    if (K.bad[0])
+        zweb_info(ZTI_WARN, 0, 0, 0, "%s", K.bad);
+    {
+        u32 mi[4] = { 0, 0, 0, 0 };
+        sys_meminfo(mi);
+        if (mi[0] + mi[1] < LOWMEM)
+            zweb_info(ZTI_WARN, 0, 0, 0, "Little memory is free (%u KB): pages may lack their styles or pictures. "
+                      "Zenith Web wants 8 MB of fast RAM.", (mi[0] + mi[1]) / 1024);
+    }
 
     struct browser_window *bw;
     nsurl *u;
@@ -605,6 +1008,7 @@ int main(int argc, char **argv)
     nsurl_unref(u);
     zt_enable(b_back, 0);
     zt_enable(b_fwd, 0);
+    focus(canvas);
     mem_report("with its window");
 
     while (!quitting) {
@@ -625,17 +1029,27 @@ int main(int argc, char **argv)
         poll(p, (nfds_t)k, next < 0 || next > 1000 ? 1000 : next);
         if (zt_step(0) < 0)
             break;
+        if (field_typed) {
+            field_typed = false;
+            complete_look();
+        }
+        low_memory();
         if (G && canvas && (G->pw != page_w() || G->ph != canvas->h)) {    /* the window's new size */
-            G->pw = page_w();
-            G->ph = canvas->h;
-            browser_window_schedule_reformat(G->bw);
+            for (int j = 0; j < nt; j++) {
+                T[j]->pw = page_w();
+                T[j]->ph = canvas->h;
+                browser_window_schedule_reformat(T[j]->bw);
+            }
         }
     }
     mem_report("at the end");
-    if (G && G->bw)
-        browser_window_destroy(G->bw);
+    zdl_abort_all();
+    zstore_save_cookies();
+    while (nt)
+        browser_window_destroy(T[nt - 1]->bw);
     netsurf_exit();
     zplot_free_fonts();
     zt_end();
+    zweb_stack_report();
     return 0;
 }

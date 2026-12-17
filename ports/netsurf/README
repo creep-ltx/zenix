@@ -15,12 +15,17 @@ gen/       What upstream's own build generates, made once a release by the same 
            libparserutils' charset aliases and hubbub's entities (their perl scripts), libcss's property parsers (its C
            generator), hubbub's element table (upstream runs gperf; the script writes the same table, searched by
            name), the English messages (upstream's split-messages.pl). The build needs none of those tools.
-zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window and the loop, zplot.c the drawing,
-           fonts and bitmaps, fetch_http.c http: and https:, zimage.c PNG and JPEG through /lib/img, zsys.c what the C
-           library lacks: iconv, uname, zlib's gz calls), override/ (found ahead of upstream: utils/config.h turns off
-           what the C library has not; content/fetchers/curl.h makes upstream's call to register curl register
-           fetch_http.c), shim/ (headers other systems install: libdom's binding, sys/utsname.h, a small zlib.h;
-           imgload-pre.h for display/lib/imgload.c's build here), testament.h (about:testament names the release).
+           hubbub's entity tree is written re-packed (10 bytes a node, not 18: 116 KB instead of 209 KB), named
+           so that upstream's entities.c reads it unchanged.
+zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, its tabs, keys and menus, and the
+           loop; zplot.c the drawing, fonts and bitmaps; fetch_http.c http: and https: (logins, gzip through
+           zinflate.c); zimage.c PNG and JPEG through /lib/img; zstore.c bookmarks, history and cookies; zdl.c
+           downloads; zauth.c the login bar and the keyring; zmem.c the low-memory path (the allocator wrapped at the
+           link) and the stack's depth; zsys.c what the C library lacks: iconv, uname, zlib's gz calls), override/
+           (found ahead of upstream: utils/config.h turns off what the C library has not; content/fetchers/curl.h
+           makes upstream's call to register curl register fetch_http.c), shim/ (headers other systems install:
+           libdom's binding, sys/utsname.h, a small zlib.h; imgload-pre.h for display/lib/imgload.c's build here),
+           testament.h (about:testament names the release).
 
 Zenix's changes to upstream: none. Everything is set from outside: the include order (override/ first), the flags in
 netsurf.mk (NetSurf's own NETSURF_USE_* choices as -D switches; -fno-jump-tables: gcc's inline switch tables read as
@@ -34,8 +39,10 @@ Found while porting (for the record):
 - desktop/save_pdf.c must be built even without PDF export (gui_factory.c names save_pdf).
 
 Tests: tools/browser-host-test.sh (the PC: the same files built under AddressSanitizer and UBSan with a headless
-front end, the test pages' layout checked from the drawing orders) and tools/browser-test.sh (FS-UAE, an A1200 with
-8 MB of fast RAM: file://, http:// and https:// pages, a link, Back, scrolling; screenshots checked).
+front end, the test pages' layout checked from the drawing orders, named entities, zinflate.c's gzip and deflate)
+and tools/browser-test.sh (FS-UAE, an A1200 with 8 MB of fast RAM: file://, http:// and https:// pages, a link,
+Back, scrolling; tabs, a bookmark, forms, a download, cookies and a login across a restart, gzip; a second boot with
+too little memory; screenshots checked).
 
 To update: tools/netsurf-vendor.sh with the new netsurf-all tarball; put its name, size and sha256 above; build; run
 both tests; read the release's ChangeLog for new files in the lists netsurf.mk copies from upstream's makefiles

@@ -1,16 +1,26 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-web's front end (DESIGN D82, docs/d82-browser.md section 4): what its files share. zweb.c the program (the
- * window, the loop, the scheduler, NetSurf's window and misc tables), zplot.c the drawing (plotters, fonts and
- * layout, bitmaps), fetch_http.c the http: and https: fetcher, zimage.c PNG and JPEG through Zenith's decoders,
- * zsys.c what the C library lacks. */
+/* zenith-web's front end (DESIGN D82, docs/d82-browser.md sections 4 and 12): what its files share. zweb.c the program
+ * (the window and its tabs, keys and menus, the loop, the scheduler, NetSurf's window and misc tables), zplot.c the
+ * drawing (plotters, fonts and layout, bitmaps), fetch_http.c the http: and https: fetcher (gzip, logins), zimage.c
+ * PNG and JPEG through Zenith's decoders, zstore.c bookmarks, history and cookies, zdl.c downloads, zauth.c the login
+ * bar and the keyring, zmem.c the low-memory path and the stack's depth, zsys.c what the C library lacks. */
 #pragma once
 #include <stdbool.h>
+#include "utils/errors.h"
 
 /* zweb.c */
 extern int zweb_verbose;                /* -v: what happens, on the error stream ("zenith-web: ...") */
 void zweb_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));     /* (only with -v) */
 void zweb_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));  /* the status line */
 bool zweb_busy(void);                   /* a page is loading (the fetcher's words go to the status line only then) */
+struct zt_w;
+struct dpyev;
+/* the window's bar (zt_info's kinds, ZTI_*): text, up to 3 buttons, fn(bar) with bar->value the button pressed */
+void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct zt_w *), const char *fmt, ...)
+    __attribute__((format(printf, 5, 6)));
+struct zt_w *zweb_page_widget(void);   /* the page's canvas (the keys go back to it) */
+void zweb_open(const char *url, int tab);       /* an address opened in this tab, or a new one */
+nserror zweb_schedule(int ms, void (*cb)(void *), void *p);    /* NetSurf's scheduler */
 
 /* zplot.c: drawing into window win's part x, y, w x h (window coordinates; clip set by the caller) */
 struct plotter_table;
@@ -26,3 +36,36 @@ int zplot_upload_bytes(void);           /* the server's copies of pictures, byte
 
 /* zimage.c: PNG and JPEG content handlers over /lib/img/png and /lib/img/jpeg */
 int zimage_register(void);              /* -> 0, or NetSurf's error */
+void zplot_drop_uploads(void);          /* every picture's copy in the server given back (low memory) */
+
+/* zmem.c */
+int zmem_reserve(void);                 /* the reserve taken (again) -> 1 held */
+int zmem_low(void);                     /* -> 0 nothing, 1 the reserve was used, 2 a request failed even so; cleared */
+void zweb_stack_paint(void);            /* (-v) the stack painted at the start ... */
+void zweb_stack_report(void);           /* ... and its deepest use said at the end */
+
+/* zstore.c: ~/.config/zenith-web/ (bookmarks, history, cookies) and the list window */
+int zstore_path(const char *leaf, char *out, int room);    /* ~/.config/zenith-web/LEAF (the folder made) -> 0, -errno */
+void zstore_load(void);                 /* bookmarks, history and cookies read */
+void zstore_save_cookies(void);         /* the cookies written (mode 600) */
+void zstore_visit(const char *url, const char *title);     /* a page visited: into the history */
+int zstore_bookmark_add(const char *url, const char *title);   /* -> 1 added, 0 already there, -errno */
+const char *zstore_complete(const char *typed);     /* the newest visited address the text starts (0: none) */
+void zstore_list(int which);            /* the list window: 0 bookmarks, 1 history */
+int zstore_key(const struct dpyev *e);  /* a key for the list window -> 1 taken */
+
+/* zdl.c: downloads into ~/Downloads */
+struct gui_download_table;
+extern struct gui_download_table *zweb_download;
+void zdl_show_folder(void);             /* ~/Downloads in zenith-files */
+void zdl_abort_all(void);               /* (at the end: part files removed) */
+
+/* zauth.c: HTTP logins (NetSurf's misc.login) asked in the window's login bar, the keyring's service "web" */
+struct nsurl;
+void zauth_build(struct zt_w *box);     /* the login bar (hidden) added to the window's box */
+int zauth_key(const struct dpyev *e);   /* Return and Esc in the login bar -> 1 taken */
+int zauth_focused(const struct zt_w *w);    /* w is one of the login bar's fields */
+void zauth_drop(void *cbpw);            /* a tab's browser_window went: its login asked no more */
+nserror zauth_login(struct nsurl *url, const char *realm, const char *username, const char *password,
+                    nserror (*cb)(struct nsurl *url, const char *realm, const char *username, const char *password,
+                                  void *pw), void *cbpw);

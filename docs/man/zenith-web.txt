@@ -4,7 +4,7 @@ NAME
     zenith-web - Zenith Web: the web browser
 
 SYNOPSIS
-    zenith-web [-v] [URL]
+    zenith-web [-v] [-K] [URL]
 
 DESCRIPTION
     A web browser for Zenith (zenith(1); the package zenith-web): NetSurf's
@@ -16,12 +16,49 @@ DESCRIPTION
     NetSurf's welcome page.
 
     The window: Back, Forward, Reload and Stop, the address field (Return
-    goes there), the page with its scroll bar, and the status line (the
+    goes there), the tab bar (shown with two tabs or more), a bar for
+    messages, the page with its scroll bar, and the status line (the
     link under the pointer, what is loading). A click on a link follows
-    it. The page scrolls with the arrows, Shift+Up and Shift+Down (a
-    screen), Ctrl+Up and Ctrl+Down (the top, the end) and the scroll bar.
-    Alt+Left and Alt+Right go back and forward, Ctrl+L to the address
-    field, Ctrl+R reloads, Esc stops, Ctrl+Q quits.
+    it; a middle click or Ctrl+click opens it in a new tab; Shift+click
+    downloads it. The page scrolls with the arrows, Shift+Up and
+    Shift+Down (a screen), Space, Ctrl+Up and Ctrl+Down (the top, the
+    end) and the scroll bar.
+
+    Keys (the defaults; all of them can be changed in the keys file):
+    Alt+Left, Alt+Right back and forward; Ctrl+L the address field;
+    Ctrl+R or F5 reload; Esc stop; Ctrl+T a new tab; Ctrl+W close the tab
+    (the last one ends the program); Ctrl+Tab and Shift+Tab the next and
+    the previous tab; Ctrl+D bookmark the page; Ctrl+B the bookmarks;
+    Ctrl+H the history; Ctrl+J the downloads folder; F1 or Help a line of
+    help; Ctrl+Q quit. The menus (the right mouse button on the panel):
+    Page, Go, Bookmarks.
+
+    The address field offers the newest visited page whose address starts
+    with what is typed (http://, https:// and www. left out) in the
+    status line; Tab takes it. The bookmarks and the history open in a
+    list window: Return or a double click opens a row, Del removes a
+    bookmark, Esc closes it.
+
+    Forms: a click in a text field puts the caret there and the keys type
+    into it (the keymap's letters, å, ä, ö and others; Backspace, Del,
+    the arrows; Return sends the form). Forms are sent with GET and POST.
+
+    Downloads: a file the browser does not show, or a link Shift+clicked,
+    is saved in ~/Downloads (a name already there gets -1, -2 ...); the
+    status line counts it, and when it is done the bar offers "Show in
+    Files" (zenith-files). A failed download removes its file.
+
+    HTTP logins (Basic): the login bar asks for the name and the
+    password. With "Remember" ticked the password is kept in the keyring
+    (keyring(1): service web, the name, the server as HOST:PORT); next
+    time the keyring's password is sent without a question (once per
+    server a run: a wrong one asks again).
+
+    Memory: with less than 2 MB free at the start the bar says so. When
+    memory runs out while a page loads, the browser empties its caches,
+    and the bar says that the page may lack parts (styles, pictures),
+    with a Reload button: a page is never shown without its style sheets
+    unsaid.
 
     Pages come from file://, http:// and https:// (and NetSurf's about:
     and data:). The network goes through the system's connect helper;
@@ -42,7 +79,11 @@ OPTIONS
     -v  Say on the error stream what happens: the window's places, each
         page's address and title, each page done (its size, the memory
         free), the fonts loaded, the fetches that failed, the memory the
-        program holds at the start, with its window and at the end.
+        program holds at the start, with its window and at the end, the
+        tabs, bookmarks, downloads and logins, the bar's messages, and
+        the deepest use of the stack.
+
+    -K  Print the built-in keys (the keys file's format) and end.
 
 EXIT STATUS
     0 when the window was closed; 1 when it could not start (no desktop,
@@ -53,13 +94,22 @@ FILES
                             adblock.css, internal.css), its about: pages
                             and its messages (Messages)
     /usr/share/licenses/netsurf/  NetSurf's licences (GPL-2.0, MIT)
+    ~/.config/zenith-web/keys       the keys (written with the defaults
+                                    when missing)
+    ~/.config/zenith-web/bookmarks  URL<Tab>title lines
+    ~/.config/zenith-web/history    TIME<Tab>URL<Tab>title lines, the
+                                    newest last, at most 500 kept
+    ~/.config/zenith-web/cookies    NetSurf's cookie file (mode 600)
+    ~/Downloads/                    the downloads
 
 NOTES
-    Step 1 of DESIGN D82 (docs/d82-browser.md): one window, no tabs,
-    bookmarks, history list, downloads or keys file yet; forms are posted
-    but a file field is sent empty; no JavaScript (<noscript> is shown);
-    no SVG; no gzip; HTTP/1.1 only, IPv4 only, no proxies; host names in
-    ASCII only. Cookies are kept while the program runs, not saved.
+    Steps 1 and 2 of DESIGN D82 (docs/d82-browser.md): at most 16 tabs
+    and 8 downloads at once; a form's file field is sent empty; no
+    JavaScript (<noscript> is shown); no SVG; HTTP/1.1 only (gzip and
+    deflate bodies), IPv4 only, no proxies; host names in ASCII only;
+    HTTP logins are Basic only. The pointer keeps its shape over links
+    and text (the display server takes no pointer picture from a normal
+    window yet).
 
     It needs Zenith's display server on a graphics card (a deep screen),
     and memory: about 1.3 MB for the program and its first window, more

@@ -4,13 +4,17 @@
 # ports/netsurf (the pinned copy, the generated files, Zenix's overrides and zsys.c: the same source lists as the Amiga
 # build, `make ns-sources`) built for the PC under AddressSanitizer and UBSan with a headless front end
 # (tools/host/browser-host.c, every character SIZE/2 pixels wide), the test pages of tools/tests/browser/ loaded from
-# files and drawn once whole. Checked from the drawing orders: the title, the Swedish text as UTF-8, the float on the
+# files and drawn once whole. Checked from the drawing orders: the title, the Swedish text as UTF-8, named entities
+# (hubbub's table as tools/netsurf-vendor.sh re-packs it), the float on the
 # left with the paragraph beside it, the three flex items side by side in one row and equally wide, the table's
 # cells in rows and its coloured cell, the GIF decoded (its first pixel), the page's height; and that nothing overflowed or
-# misbehaved (the sanitizers end the run otherwise; leaks are not checked: NetSurf keeps caches until its exit). zsys.c's iconv is checked too (UTF-8, Latin-1, Windows-1252).
+# misbehaved (the sanitizers end the run otherwise; leaks are not checked: NetSurf keeps caches until its exit). zsys.c's iconv is checked too (UTF-8, Latin-1, Windows-1252),
+# and (step 2, section 12) zinflate.c, the gzip and deflate bodies: gzip with and without its optional header fields,
+# zlib's deflate and raw deflate, each fed in pieces of every size and compared byte for byte; a cut-short and a
+# damaged stream refused.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-browser-host.XXXXXX")
-trap 'rm -rf "$T"' EXIT
+trap "[ -n \"\$KEEP\" ] || rm -rf \"\$T\"" EXIT
 fail=0
 check() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2${3:+: $3}"; fail=1; fi; }
 NS=ports/netsurf; U=$NS/upstream
@@ -48,7 +52,7 @@ check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld
 [ $fail = 0 ] || exit 1
 R=$U/netsurf/resources
 cp $NS/gen/Messages "$T/Messages"
-P="$T/pages"; mkdir -p "$P"; cp tools/tests/browser/* "$P/"
+P="$T/pages"; mkdir -p "$P"; cp tools/tests/browser/*.html tools/tests/browser/*.css "$P/"
 python3 -c 'from PIL import Image; Image.new("RGB",(48,48),(250,250,40)).save("'"$P"'/pic.gif")' 2>/dev/null
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/index.html" 800 > "$T/out.txt" 2> "$T/err.txt"
 check $? "the test page loaded and drawn with status 0" "$(tail -3 "$T/err.txt")"
@@ -66,6 +70,10 @@ def rect(col): return [r for r in rects if r[4] == col]
 check("title Zenix browser test" in lines, "the title")
 alltext = " ".join(t[2] for t in texts)
 check("Räksmörgås," in alltext and "ÅÄÖ:" in alltext, "the Swedish letters as UTF-8")
+ent = [t for t in texts if t[2] == "Entities:"]
+eline = "".join(t[2] for t in sorted(t for t in texts if ent and t[1] == ent[0][1]))
+check("äöå" in eline and "é—♥" in eline and "\U0001D538" in eline and "☺" in eline,
+      "named entities through the re-packed table (äöå, é—♥, 𝔸 past 0xFFFF) and a numeric one: %r" % eline)
 fl = rect("c03030")
 check(len(fl) >= 1 and fl[0][0] == 8 and fl[0][2] - fl[0][0] == 120 and fl[0][3] - fl[0][1] == 80, "the float: 120 x 80 at the left margin %s" % fl[:1])
 beside = [t for t in texts if t[2].startswith("Räksmörgås")]
@@ -119,4 +127,61 @@ EOC
 cc -std=gnu99 -O1 -fsanitize=address,undefined -I$NS/zenix/shim -I$U/netsurf -I$NS/zenix/override -o "$T/ic" "$T/ic.c" \
     $NS/zenix/zsys.c 2>"$T/ic.log" && "$T/ic" > "$T/ic.txt"
 [ "$(tr '\n' ' ' < "$T/ic.txt")" = "10 1 6 1 -2 -1 " ]; check $? "iconv: Latin-1, Windows-1252, a refusal, an unknown charset" "$(cat "$T/ic.txt" "$T/ic.log" | head -5)"
+# zinflate.c (gzip and deflate bodies) with miniz's inflater, under the sanitizers
+cat > "$T/zi.c" <<'EOC'
+#include <stdio.h>
+#include <stdlib.h>
+#include "zinflate.h"
+static int out(void *u, const unsigned char *p, size_t n) { (void)u; fwrite(p, 1, n, stdout); return 0; }
+int main(int argc, char **argv)
+{
+    FILE *f = fopen(argv[2], "rb");
+    static unsigned char b[1 << 20];
+    size_t n = fread(b, 1, sizeof b, f), at = 0;
+    unsigned seed = (unsigned)atoi(argv[3]);
+    struct zinflate *z = 0;
+    int r = 0;
+    while (at < n && !r) {
+        seed = seed * 1103515245u + 12345u;
+        size_t k = seed % 3000 + 1;     /* (pieces of 1 to 3000 bytes: the header's fields split anywhere) */
+        if (k > n - at) k = n - at;
+        r = zinflate(&z, atoi(argv[1]), b + at, k, 1, out, 0);
+        at += k;
+    }
+    if (!r) r = zinflate(&z, atoi(argv[1]), b, 0, 0, out, 0);
+    zinflate_free(&z);
+    return r == 0 ? 0 : 10 - r;
+}
+EOC
+cc -std=gnu99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I$NS/zenix -Iuser/miniz -o "$T/zi" \
+    "$T/zi.c" $NS/zenix/zinflate.c user/miniz/miniz_tinfl.c 2>"$T/zi.log"
+check $? "zinflate.c built for the PC" "$(head -3 "$T/zi.log")"
+python3 - "$T" <<'EOP'
+import gzip, os, struct, sys, zlib
+t = sys.argv[1]
+data = b"".join(b"Line %d: R\xc3\xa4ksm\xc3\xb6rg\xc3\xa5s, zenith-web inflates this. " % i + os.urandom(i % 7) for i in range(6000))
+open(t + "/plain", "wb").write(data)
+open(t + "/a.gz", "wb").write(gzip.compress(data))
+raw = zlib.compressobj(9, zlib.DEFLATED, -15)
+body = raw.compress(data) + raw.flush()
+hdr = b"\x1f\x8b\x08" + bytes([4 | 8 | 16 | 2]) + b"\0\0\0\0\0\3"
+hdr += struct.pack("<H", 5) + b"extra" + b"name.html\0" + b"a comment\0"
+hdr += struct.pack("<H", zlib.crc32(hdr) & 0xFFFF)
+open(t + "/b.gz", "wb").write(hdr + body + struct.pack("<II", zlib.crc32(data), len(data) & 0xFFFFFFFF))
+open(t + "/c.zlib", "wb").write(zlib.compress(data))
+open(t + "/d.raw", "wb").write(body)
+g = gzip.compress(data)
+open(t + "/e.cut", "wb").write(g[:len(g) // 2])
+bad = bytearray(g); bad[200:260] = b"\xff" * 60
+open(t + "/f.bad", "wb").write(bytes(bad))
+EOP
+for c in "1 a.gz" "1 b.gz" "2 c.zlib" "2 d.raw"; do
+    set -- $c; ok=0
+    for seed in 1 2 3; do
+        "$T/zi" "$1" "$T/$2" $seed > "$T/zi.out" 2>>"$T/zi.err" && cmp -s "$T/zi.out" "$T/plain" || ok=1
+    done
+    check $ok "zinflate: $2 (enc $1) inflated byte for byte, fed in pieces" "$(head -3 "$T/zi.err")"
+done
+"$T/zi" 1 "$T/e.cut" 1 > /dev/null 2>>"$T/zi.err"; [ $? = 11 ]; check $? "zinflate: a gzip body cut short is refused"
+"$T/zi" 1 "$T/f.bad" 1 > /dev/null 2>>"$T/zi.err"; [ $? = 11 ]; check $? "zinflate: a damaged gzip body is refused" "$(head -3 "$T/zi.err")"
 exit $fail

@@ -9,6 +9,12 @@
 # table, PNG, JPEG and GIF pictures, Swedish text), a link followed, Back, the page scrolled to its end, an HTTPS page
 # typed into the address field. tools/browser-check.py checks the program's -v lines (titles, pages done, no failed
 # fetch, the memory), the servers' log (every request answered) and the screenshots (each page's own colours there).
+# Step 2 (section 12): user logs in on the serial console first (the keyring opens) and the session runs through sudo
+# (as tools/zirc-test.sh); after step 1's pages: a cookie, a bookmark, a second tab (a gzip page), Ctrl+Tab, Ctrl+W,
+# a GET form and a POST form typed into, a download (compared byte for byte), a Basic login remembered in the keyring,
+# a deep page (the stack); the second start: the bookmark from the list (the cookie sent again), the address completed
+# from the history, the login from the keyring with no question, the history window. Then a second boot of a
+# machine with too little memory (8 MB of fast RAM holding the pretend card): the warning and the low-memory path.
 # Screenshots: OUT/zw-*.png, copied to ZT_SHOTS as zweb-*.png when set.
 # usage: tools/browser-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
@@ -17,9 +23,10 @@ OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zweb.XXXXXX")}; mkdir -p "$O
 OUT=$(cd "$OUT" && pwd)
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
+rm -f "$B/zenix.hdf"                    # (a fresh root: no settings, keyring or cookies from an earlier run)
 python3 -c 'import cryptography, PIL, numpy' 2>/dev/null || { echo "FAIL Python's cryptography, PIL or numpy is missing"; exit 1; }
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
-    "$B/zenith.zx" "$B/zenith-web.zx" >"$OUT/build.log" 2>&1 ||
+    "$B/zenith.zx" "$B/zenith-web.zx" "$B/tlspipe.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 96M >"$OUT/resize.log" 2>&1 ||
@@ -35,6 +42,8 @@ D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
 python3 tools/browser-check.py script "$HP" "$SP" > "$D/s.txt" || exit 1
 python3 tools/browser-check.py serial > "$OUT/zw-script.txt" || exit 1
+python3 tools/browser-check.py lowscript "$HP" > "$D/low.txt" || exit 1
+python3 tools/browser-check.py lowserial > "$OUT/zl-script.txt" || exit 1
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > "$D/interfaces"
 printf '127.0.0.1\tlocalhost\n10.0.2.2\trsa.test\n' > "$D/hosts"
 head -c 64 /dev/urandom > "$D/seed"
@@ -49,7 +58,7 @@ EOF2
 R=ports/netsurf/upstream/netsurf/resources
 {
     echo "mkdir /root/zw"; echo "mkdir /etc/network"; echo "mkdir /etc/ssl"
-    for f in s.txt setup.sh seed; do echo "rm /root/zw/$f"; echo "write $D/$f /root/zw/$f"; done
+    for f in s.txt low.txt setup.sh seed; do echo "rm /root/zw/$f"; echo "write $D/$f /root/zw/$f"; done
     echo "rm /etc/network/interfaces"; echo "write $D/interfaces /etc/network/interfaces"
     echo "rm /etc/hosts"; echo "write $D/hosts /etc/hosts"; echo "sif /etc/hosts mode 0100644"
     echo "rm /etc/ssl/anchors"; echo "write $T/tls/test.anchors /etc/ssl/anchors"; echo "sif /etc/ssl/anchors mode 0100644"
@@ -68,8 +77,12 @@ R=ports/netsurf/upstream/netsurf/resources
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2065.fs-uae"
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zw.fs-uae" || exit 1
-ZOOMOUT=0 SHOT_LIMIT=5400 timeout -k 20 5500 python3 tools/shot.py "$OUT/zw.fs-uae" "$OUT/zw-script.txt" "$OUT/zw" \
+ZOOMOUT=0 SHOT_LIMIT=9000 timeout -k 20 9100 python3 tools/shot.py "$OUT/zw.fs-uae" "$OUT/zw-script.txt" "$OUT/zw" \
     >"$OUT/shot.log" 2>&1
+# the second boot: too little memory (8 MB of fast RAM, the pretend card's 2.5 MB in it: no Zorro III memory)
+ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zl.fs-uae" || exit 1
+ZOOMOUT=0 SHOT_LIMIT=3000 timeout -k 20 3100 python3 tools/shot.py "$OUT/zl.fs-uae" "$OUT/zl-script.txt" "$OUT/zl" \
+    >"$OUT/shot-low.log" 2>&1
 exit 0
 EOS
 chmod +x "$OUT/inner.sh"
@@ -77,12 +90,16 @@ T=$OUT/srv; rm -rf "$T"; mkdir -p "$T"
 python3 -I tools/browser-servers.py "$T" "$P" -- "$OUT/inner.sh" "$T" "$OUT" "$B" > "$OUT/servers.log" 2>&1 ||
     { echo "FAIL the run:"; tail -5 "$OUT/servers.log"; exit 1; }
 LA=$OUT/zw-serial-all.txt; tr -d '\r' < "$OUT/zw.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
-for f in local index page2 back scrolled tls; do
+LL=$OUT/zl-serial-all.txt; tr -d '\r' < "$OUT/zl.serial.log" 2>/dev/null | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LL"
+debugfs -R "dump /home/user/Downloads/file.bin $OUT/file.bin" "$B/zenix.hdf" >/dev/null 2>&1
+for f in local index page2 back scrolled tls cookie tab2 tab1 closed form get typed posted download login secret deep \
+         bookmarks bmopen completed secret2 history low; do
     debugfs -R "dump /home/user/zw-$f.raw $OUT/zw-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zw-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$f.raw" 1024 640 4 "$OUT/zw-$f.png" >/dev/null 2>&1
 done
-grep -a 'zenith-web: ' "$LA" | sed 's/^/  /' | head -80
-python3 tools/browser-check.py check "$OUT" "$LA" "$T/http.log"
+grep -a 'zenith-web: ' "$LA" | sed 's/^/  /' | head -200
+grep -a -A12 'z2-\$((40+2))' "$LA" | sed 's/^/  /' | head -24
+python3 tools/browser-check.py check "$OUT" "$LA" "$T/http.log" "$LL"
 r=$?
 e2fsck -fn "$B/zenix.hdf" > "$OUT/e2fsck.log" 2>&1 && echo "PASS the host's e2fsck finds the root clean" || { echo "FAIL e2fsck"; r=1; }
 if [ -n "$ZT_SHOTS" ]; then

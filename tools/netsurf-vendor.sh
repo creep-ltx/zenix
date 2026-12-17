@@ -52,7 +52,23 @@ mkdir -p "$G/libparserutils"
 cp "$S/libparserutils/src/charset/aliases.inc" "$G/libparserutils/"
 (cd "$S/libhubbub" && perl build/make-entities.pl)
 mkdir -p "$G/libhubbub/treebuilder"
-cp "$S/libhubbub/src/tokeniser/entities.inc" "$G/libhubbub/"
+# the entity tree in 10 bytes a node instead of upstream's 18 (209 KB -> 116 KB of the program; docs/d82-browser.md
+# section 13): the same tree, its fields in a packed struct of Zenix's (int16 links: 11,631 nodes; a 24-bit value: the
+# code points end at 0x1D7FF), named dict through a macro, so that upstream's entities.c reads it unchanged
+python3 -I - "$S/libhubbub/src/tokeniser/entities.inc" "$G/libhubbub/entities.inc" <<'EOF'
+import re, sys
+src = open(sys.argv[1]).read()
+head, rest = src.split("static hubbub_entity_node dict[] = {", 1)
+body, tail = rest.split("};", 1)
+nodes = re.findall(r"\{\s*(-?\w+),\s*(-?\w+),\s*(-?\w+),\s*(-?\w+),\s*(-?\w+)\s*\}", body)
+assert len(nodes) < 32767 and all(int(v, 0) < (1 << 24) for *_, v in nodes)
+out = [head.rstrip() + "\n\n/* (tools/netsurf-vendor.sh: the tree re-packed: 10 bytes a node, links int16, the value 24 bits) */\n"
+       "typedef struct __attribute__((packed)) {\n\tint16_t lt, eq, gt;\n\tuint8_t split;\n\tuint32_t value : 24;\n"
+       "} hubbub_entity_node_z;\n#define dict dict_z\n\nstatic const hubbub_entity_node_z dict[] = {\n"]
+out += ["\t{ %s, %s, %s, %s, %s },\n" % (lt, eq, gt, split, v) for split, lt, eq, gt, v in nodes]
+out.append("};" + tail)
+open(sys.argv[2], "w").write("".join(out))
+EOF
 
 # generated: hubbub's element names (upstream: gperf over element-type.gperf; here the same table sorted, searched
 # without regard to case, as gperf's %ignore-case does)
