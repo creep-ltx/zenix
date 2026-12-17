@@ -807,7 +807,9 @@ void syscall_c(u32 *rb)
     case SYS_update:                    /* D15: INFO (anyone), RELEASE and NOTE (root) */
         if (a1 == UPD_INFO) {
             if (UOKS(n, a2, a3, UUPDATE_FIRST, sizeof(struct uupdate))) {
-                struct uupdate u = { upd_pa, upd_size, upd_flags, zver.vnum, { 0 } };
+                /* read from the record, never folded into the code: the kernel must differ between two releases
+                 * only inside ZVER, or every release looks like a new system to tools/mkrepo.py (D86) */
+                struct uupdate u = { upd_pa, upd_size, upd_flags, *(const volatile u32 *)&zver.vnum, { 0 } };
                 memcpy(u.kver, zver.vstr, 16);
                 memcpy((void *)a2, &u, (u32)n);
                 r = 0;
