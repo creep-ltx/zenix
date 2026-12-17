@@ -358,8 +358,8 @@ what changed painted), a flip's write checked once a pair, and a flipping screen
    every list through a frame. Bounded: on an MMU machine with fast RAM only chip buffers live in chip RAM (D60 6.3).
 2. **ZINE's take-over** (D29, D60 7.3) is not covered and is not meant to be: root at the Amiga's own console gives an
    AmigaOS program the whole machine, the chips, the MMU and all memory, with translation off. It stays an explicit,
-   logged mode ("memory protection paused for ZINE", "back on, the kernel checked"): ZINE refuses while a display
-   server holds a console; Zenix's chip RAM is copied away and back (D29 4.1); every used block, the kernel image and
+   logged mode ("memory protection paused for ZINE", "back on, the kernel checked"): a display server that holds a
+   console lets go of it first, as for a console switch (D88; it was refused before); Zenix's chip RAM is copied away and back (D29 4.1); every used block, the kernel image and
    the records are summed before and checked after (D29 4.4, D60 7.3), the debugger's loaded part (D68) and now a
    graphics card's driver too (section 11); damage ends the session with a reset. That finds accidents, not intent.
 3. **Bus masters**: a Zorro or PC Card bus master reaches all memory; none is in use on an MMU machine.

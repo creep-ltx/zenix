@@ -1171,7 +1171,7 @@ long gcon_read(struct file *f, void *buf, u32 n);
 u16 gcon_poll(struct file *f);
 void gcon_close(struct file *f);
 int gcon_active(void);                  /* the grabbed console is shown: keys and the mouse go to its ring */
-int gcon_grabbed(void);                 /* a console is in graphics mode (ZINE refuses then) */
+int gcon_grabbed(void);                 /* a console is in graphics mode (card.c's palette and test view refuse) */
 int gcon_away(int to);                  /* con_switch: ask the server to let go -> 1, the switch waits */
 int gcon_shown(int con);                /* con_show: con is the grabbed console -> 1, the server's screen */
 void gcon_key(u8 code, u16 qual, const u8 *ch);

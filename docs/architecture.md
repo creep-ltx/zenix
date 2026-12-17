@@ -638,7 +638,7 @@ messages must stay ZEXE (limits.md); `sh` and `login` send none.
 
 **Files that are not Zenix programs** (`proc_spawn`, `spawn1` in `kernel/proc.c`). `spawn1` opens the file (the caller
 needs its x bit) and reads its header; two kinds start another program instead of being loaded:
-- **An AmigaOS program** (the long word `0x3F3`, `HUNK_HEADER`, DESIGN D29 12.1) runs as `/bin/zine PATH ARGS...`.
+- **An AmigaOS program** (the long word `0x3F3`, `HUNK_HEADER`, DESIGN D29 12.1) runs as `/bin/zine PATH ARGS...`. `ZINE_GO` hands the machine over only to a caller (root) whose standard input is a text console with it in the console's foreground (the desktop's programs have console 1); a display server that has the screen is asked to let go first, as by a console switch, and is given it back after (DESIGN D88, docs/d88-zine-desktop.md 2-3).
 - **ZINE's guest mode** (DESIGN D57, docs/d57-zine-guest.md 12.3): `zine -g PROGRAM` spawns `/lib/zine/guest`, an
   ordinary process that runs the AmigaOS program inside itself (its exec's tasks as coroutines, its library calls our
   own code). `SYS_guest` 103 makes the caller a guest: `GUEST_ON` (a: its ExecBase, refused if it is a valid one; the

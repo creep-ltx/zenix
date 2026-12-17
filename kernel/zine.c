@@ -90,20 +90,19 @@ __asm__(
     "    movem.l (%sp)+,%d2-%d7/%a2-%a6\n"
     "    rts\n");
 
-/* 7.2 step 1 (owner answer 1 and question 1): root, at the Amiga's own console: descriptors 0-2 are console ttys
- * with the caller in that console's foreground. An ssh, telnet or serial login has none; keys typed through
- * wasabid's CON_INPUT are the console's. (The group `zine` needs the group claim: the main session's, 13.) */
+/* 7.2 step 1 (owner answer 1 and question 1): root, at the Amiga's own console: standard input is a console tty with
+ * the caller in that console's foreground. An ssh, telnet or serial login, a terminal window's pty and `wasabi run`
+ * have none; keys typed through wasabid's CON_INPUT are the console's. D88 (docs/d88-zine-desktop.md 2): the
+ * desktop's programs have console 1 as standard input (init -> dlogin -> the session), so they pass; their output may
+ * be a pipe (the desktop shows zine's lines): one console descriptor is what proves the place, a holder could dup it
+ * to all three. (/bin/zine checks root or the group zine itself.) */
 static int allowed(void)
 {
-    if (current->uid != 0)
-        return 0;
-    for (int i = 0; i < 3; i++) {
-        struct file *f = current->fd[i];
-        if (!f || f->type != FT_TTY || f->off < 1 || f->off > NCONS || !tty_in_fg((int)f->off, current))
-            return 0;
-    }
-    return 1;
+    struct file *f = current->fd[0];
+    return current->uid == 0 && f && f->type == FT_TTY && f->off >= 1 && f->off <= NCONS &&
+           tty_in_fg((int)f->off, current);
 }
+long gcon_lend(void);                   /* D88 (gcon.c): the screen lent for the session -> 0, -EBUSY */
 
 /* the battery clock's minutes and seconds as seconds (0-3599), read until two readings agree (no rollover between);
  * the same nibbles on the MSM6242 and the RP5C01 (rtc.c) */
@@ -122,9 +121,8 @@ static long go(const struct uzine_go *g)
 {
     if (!allowed())
         return -EPERM;
-    if (busy || upd_pa || (upd_flags & UPD_F_TRIAL) || gcon_grabbed())
-        return -EBUSY;                  /* a second session, an update not yet confirmed (D15, D22 4.3), or a console
-                                         * in graphics mode (D38: its server has the Copper) */
+    if (busy || upd_pa || (upd_flags & UPD_F_TRIAL))
+        return -EBUSY;                  /* a second session, an update not yet confirmed (D15, D22 4.3) */
     if (!user_ok_wr(current, g->blob, g->blob_size) || !user_ok_wr(current, g->vol, g->vol_size) ||
         !user_ok_wr(current, g->blk, g->blk_size) || g->blob_size < ZINB_OFF + 12 || (g->blob & 3) || (g->blk & 3))
         return -EFAULT;
@@ -138,15 +136,13 @@ static long go(const struct uzine_go *g)
     busy = 1;
     /* 7.2 step 5: every mount's server writes out what it holds (local first, network last within 2 s), with every
      * other process's filesystem requests held from here to the resume (vfs_hold), so each server is idle with its
-     * writes out at the hand-over; any local mount that fails refuses it. Nothing sleeps after the sync */
+     * writes out at the hand-over; any local mount that fails refuses it. Nothing sleeps after the sync but D88's
+     * wait: a display server that has the screen lets go of it (gcon.c), last, so no console switch comes between */
     vfs_hold = current;
     long e = vfs_sync(VS_BOUNDED | VS_LOCALS);
-    e = current->killed ? -EINTR : e < 0 ? -EIO : 0;     /* Ctrl-C during the sync: given up, nothing taken */
-    if (e) {
-        vfs_hold = 0;
-        busy = 0;
-        return e;
-    }
+    e = current->killed ? -EINTR : e < 0 ? -EIO : gcon_lend();     /* Ctrl-C during the sync: given up, nothing taken */
+    if (e)
+        goto out;
     u32 rt0 = rtc_ms();
     drv_zine();                         /* 7.2 step 6: the network's devices stopped, their drivers die after */
     kprintf("zine: filesystems synced; handing the machine to an Amiga program\n");
@@ -211,9 +207,12 @@ static long go(const struct uzine_go *g)
     kprintf("zine: back after %u s (%d)\n", zine_secs, r);
     if (mmu_on)
         kprintf("mmu: memory protection back on, the kernel checked\n");
+    e = r;
+out:
     vfs_hold = 0;
+    gcon_shown(con_cur);                /* D88: a lent screen back to its server (GEV_ACQUIRE); else nothing */
     busy = 0;
-    return r;
+    return e;
 }
 
 /* ZINE_MAP (16.23): the file's extents on the IDE drive, asked of its filesystem server (FS_BMAP) */

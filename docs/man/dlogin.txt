@@ -26,7 +26,11 @@ DESCRIPTION
     missing) says so on the login screen. A right one starts the session as
     that user through "login -f -s PROGRAM NAME" (the Desktop: zdesk(1)), so
     the session is set up exactly as login's (environment, groups, uid, home)
-    and never runs as root. While it runs, dlogin stays connected to displayd
+    and never runs as root. Its programs have console 1 as their standard
+    input, and console 1's foreground is set to nobody first (a text
+    session before may have left its shell's there), so the desktop's
+    Amiga Programs may hand the machine to ZINE (zenith-amiga(1), DESIGN
+    D88). While it runs, dlogin stays connected to displayd
     (so it keeps the screen) and has told it which user's programs may use it
     (others, and the last session's, are refused). When the session's program
     ends (Log out), the login screen comes back. The Text console session

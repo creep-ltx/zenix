@@ -184,6 +184,20 @@ static void let_go(struct gcon *g)
     con_show(g->target);
 }
 
+/* D88 (docs/d88-zine-desktop.md 3, ZINE_GO): the grabbed console shown, its server is asked to let go as for Amiga+Fn,
+ * with no console to switch to (target 0: the grabbed one stays the one shown, under the kernel's Copper list, until
+ * gcon_shown gives it back), and its answer waited for (1 s at most: gcon_work's deadline) -> 0, -EBUSY when a server did
+ * not answer (now or before): it may be half way through a blit, so ZINE refuses */
+long gcon_lend(void)
+{
+    if (gcon_away(0))                   /* (shown, or a switch under way: asked) */
+        while (gcon_active()) {
+            sleep_until(ticks + 2);
+            schedule();
+        }
+    return gc && gc->forced ? -EBUSY : 0;
+}
+
 /* SYS_console CON_GRAB: console `con` (term_conop checked the descriptor), a2 the caller's struct ucongrab */
 long gcon_grab(int con, u32 a2)
 {

@@ -1290,7 +1290,7 @@ enough: `ZINE_GO` also refuses while any console is grabbed (`gcon_grabbed()`, D
 Copper, the sprite and the blitter), and the way back puts the kernel's text Copper list up, not the server's. Doing
 it properly means the resume giving the grabbed console's list and sprite back and telling the server (its blitter
 state, its pointer), a D38 change with its own review; and the kernel has 12 bytes left over the mount tests' 800
-(`tools/ksize-budget`). Until then: Amiga+F1..F10 to a text console and `zine` there.
+(`tools/ksize-budget`). Until then: Amiga+F1..F10 to a text console and `zine` there. **Superseded 2026-12-17 by DESIGN D88** ([d88-zine-desktop.md](d88-zine-desktop.md)): the server lets go through the switch's handshake for the session, standard input alone must be the console, and Zenith's Amiga Programs starts take-over programs (a terminal window stays refused).
 
 Sizes (the 68020-60 build): the blob 31,020 -> 32,312 bytes (memory 34,796 -> 36,304), `/bin/zine` 31,632 -> 31,796
 bytes; the kernel unchanged.

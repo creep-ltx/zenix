@@ -374,6 +374,9 @@ static void session(const struct pw *p)
         dpy_close();                    /* the console is text again (displayd ends with its last client) */
         dpy_up = 0;
     }
+    /* D88: console 1's foreground is nobody's for the session (a text session before may have left its own group
+     * there): the desktop's programs stand in it, so Amiga Programs may hand the machine over (kernel/zine.c) */
+    sys_setfg(0);
     char *av[] = { "/bin/login", "-f", "-s", sessions[sess].prog, name, 0 };
     char *tv[] = { "/bin/login", "-f", name, 0 };
     int pid = sys_spawn("/bin/login", text_s ? tv : av, 0), st = -1;

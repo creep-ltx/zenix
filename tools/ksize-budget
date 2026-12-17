@@ -207,6 +207,10 @@ start     4850   8200
 # library takes a slot); kernel.bin 245,476 -> 246,996, TOTAL 245,500 -> 247,100; the RAM disks 639 -> 637 and 638 ->
 # 637 KB (Makefile). After the second review: seg 1,300 -> 1,400 (the line once when the table is full), the loader's
 # reasons shorter to pay for it and for "too old"'s own return code (kernel.bin 246,996 -> 247,000).
+# 2026-12-17 (DESIGN D88, ZINE from the desktop): gcon 5,336 -> 5,422 (budget 5,400 -> 5,450: gcon_lend, the display
+# server asked to let go for the session), zine 1,963 -> 1,995 (standard input alone checked; the screen given back);
+# kernel.bin 246,888 -> 247,008: exactly the 800 bytes kept on the mount tests' floppy, whose RAM disk cannot shrink
+# (636 KB leaves no block for /tmp).
 main      6250   1700
 serial    6300   6500
 mem       4900    248
@@ -237,7 +241,7 @@ drv       7250    724
 zine      2050     16
 gfpu       200      0
 cache     1800     32
-gcon      5400     17
+gcon      5450     17
 chips     7000     80
 card      4000     96
 dbg       1200     24

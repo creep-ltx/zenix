@@ -976,10 +976,11 @@ int main(int argc, char **argv)
     case 0:
         break;
     case -EPERM:
-        die("zine: not allowed here (only at the Amiga's own console)%s", "");
+        die("zine: not allowed here (only at the Amiga's own console, or from the desktop's %s)", "Amiga Programs");
         break;
     case -EBUSY:
-        die("zine: not now (another ZINE session, or an update %s)", "not yet confirmed");
+        die("zine: not now (another ZINE session, an update not yet confirmed, or the display did not let go of %s)",
+            "the screen");
         break;
     case -ENOEXEC:
         die("zine: ZINE's files and the kernel are from different versions: %s", "finish the update first");
