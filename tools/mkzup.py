@@ -907,10 +907,10 @@ def move(pkgdir, path, frm, to):
         for name in (frm, to):
             m, tar = load(name)
             ents = []
-            for kind, mode, uid, gid, digest, size, p, target in m["entries"]:
+            for i, (kind, mode, uid, gid, digest, size, p, target) in enumerate(m["entries"]):
                 src = target
-                if kind in "fc":
-                    src = os.path.join(t, "%s.%d" % (name, len(ents)))
+                if kind in "fc":                # one name per entry (by len(ents), the entry after PATH took its file)
+                    src = os.path.join(t, "%s.%d" % (name, i))
                     open(src, "wb").write(tar.extractfile(p[1:]).read())
                 if name == frm and p == path:
                     moving = (kind, mode, uid, gid, src, p)
