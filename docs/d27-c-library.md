@@ -971,10 +971,14 @@ slots); the kernel's region loops (a pointer check in a region, `SYS_memalloc`, 
   when the medium lists hold more than 32 KB, or when the heap has a free block of 64 KB or more (memory a program
   gave back: quick blocks would pin its chunks; not the newest chunk's untouched rest, which a heap that has just
   grown always has: flushing for it at every free kept the lists empty, audit B3-11).
-- A new chunk: the request with its headers, else 4 KB times 1.41 for each region the allocator holds (4, 6, 8, 12,
-  16 ... KB, plus 64 bytes so two 4 KB blocks fit 8 KB's), from 10 regions on at least the heap so far, at most 4 MB;
-  halved while memory is short. A chunk wholly free again (after its quick blocks went back) goes back to the kernel,
-  except the first one.
+- A new chunk: the request with its headers, else 4 KB times 1.41 for each region the allocator holds (4, 6, 8, 12, 16
+  ... KB, plus 64 bytes so two 4 KB blocks fit 8 KB's), from 10 regions on at least the heap so far and 512 KB, 1, 2
+  ... MB (blocks of 8 KB and more may have taken the first regions), from 13 on twice the heap, at most 256 MB, and
+  one over 1 MB at most half the memory free; halved while memory is short. (Until 2026-12-17 a chunk was at most 4
+  MB: the 16 regions then held a heap of about 13 MB at most, and zenith-web failed on aminet.net's front page, ~1,000
+  table rows, on a PiStorm with hundreds of MB free: "Memory ran low" and NetSurf's error page.
+  tools/zmalloc-test.sh's "room" checks measure what 16 regions hold.) A chunk wholly free again (after its quick
+  blocks went back) goes back to the kernel, except the first one.
 - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 regions (6 stay for the
   heap and the program's own `SYS_memalloc`); `free` gives it back at once. Past that, big blocks go into the chunks,
   so a program runs out of memory before it runs out of regions.

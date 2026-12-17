@@ -33,6 +33,7 @@ typedef size_t zs_ulong;
 #define realloc zm_realloc
 void *sys_memalloc(u32 n);
 int sys_memfree(void *p);
+int sys_meminfo(u32 out[4]);
 int sys_write(int fd, const void *b, u32 n);
 void sys_exit(int c);
 void zs_badptr(const char *who, const void *p);
@@ -61,7 +62,7 @@ done
 [ $pass = 1 ] && echo "PASS three million random calls: every block's bytes kept, freed chunks given back"
 for sz in 100 20000; do
     o=$($Z room -r 16 $sz); k=$(echo "$o" | sed -n 's/^room: \([0-9]*\) KB.*/\1/p')
-    [ -n "$k" ] && [ "$k" -ge 4096 ] && echo "PASS $o" || fail "the regions hold too little: $o"
+    [ -n "$k" ] && [ "$k" -ge 32768 ] && echo "PASS $o" || fail "the regions hold too little: $o (at least 32 MB: zenith-web on aminet.net, 2026-12-17)"
 done
 # trace: the most KB held at the peak (measured 2026-10-30, about 5% room), and what the old allocator held
 while read -r name budget old; do

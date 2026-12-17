@@ -20,7 +20,10 @@
  *    free block of 64 KB or more (memory a program gave back: quick blocks would keep its chunks from going back).
  *  - A new chunk is at least the request with its headers; else 4 KB times 1.41 for every region the allocator
  *    holds (4, 6, 8, 12, 16 ... KB, plus 64 bytes so that two 4 KB blocks fit 8 KB's), and from 10 regions on at
- *    least the heap so far (so the last regions reach megabytes), at most 4 MB; smaller when memory is short.
+ *    least the heap so far and 512 KB, 1, 2 ... MB, from 13 on twice the heap (so the last regions reach tens of
+ *    megabytes, also when blocks of 8 KB and more took the first regions for themselves), at most 256 MB, and
+ *    one over 1 MB at most half the memory free; smaller when memory is short. (Until 2026-12-17 at most 4 MB: the
+ *    16 regions held a heap of about 13 MB at most, and zenith-web ran out on aminet.net with plenty free.)
  *  - A request of 8 KB or more gets a region of its own while the allocator holds fewer than 10 (6 stay for the
  *    heap and the program's own SYS_memalloc); free() gives it back at once.
  *  - A chunk whose blocks are all free again (after its quick blocks went back) goes back to the kernel, except
@@ -41,7 +44,8 @@
 #define OWN_REGS  (ZM_NREG * 5 / 8)     /* own regions only while the allocator holds fewer regions than this */
 #define BIG_REGS  (ZM_NREG * 5 / 8)     /* from this many regions held, a new chunk is at least the heap so far */
 #define CHUNK_MIN 4096u
-#define CHUNK_MAX (4u << 20)
+#define CHUNK_MAX (256u << 20)
+#define HALF_FREE (1u << 20)            /* a chunk bigger than this takes at most half the memory free */
 #define QUICK_MAX (32u * 1024)          /* more bytes than this on the medium lists: they all go back to their chunks */
 #define MALLOC_MAX 0x3FFFFFF0u          /* a request above this is refused (no size arithmetic below can wrap) */
 struct mhdr { u32 cap, tag; };
@@ -316,8 +320,18 @@ COLD static struct mhdr *heap_get(u32 cap)
      * 16, 24 KB ...), and from BIG_REGS regions on at least the heap so far, so the last regions reach megabytes */
     u32 least = cap + 24, k = nchunks + nown < 20 ? nchunks + nown : 20;
     u32 want = (CHUNK_MIN << k / 2) / 2 * (k & 1 ? 3 : 2) + 64;     /* (+64: two 4 KB blocks fit 8 KB's chunk) */
-    if (nchunks + nown >= BIG_REGS && heapsz > want) want = heapsz;
+    if (nchunks + nown >= BIG_REGS) {   /* the last regions: at least the heap so far (from 13 on twice it), and at
+                                         * least 512 KB, 1, 2, 4, 8, 16 MB (big blocks may have taken the early ones) */
+        u32 grow = nchunks + nown >= ZM_NREG - 3 ? 2 * heapsz : heapsz, floor = (512u << 10) << (nchunks + nown - BIG_REGS);
+        if (grow < floor) grow = floor;
+        if (grow > want) want = grow;
+    }
     if (want > CHUNK_MAX) want = CHUNK_MAX;
+    if (want > HALF_FREE) {             /* never most of the machine for one program's chunk */
+        u32 mi[4] = { 0, 0, 0, 0 };
+        if (sys_meminfo(mi) >= 0 && (mi[0] + mi[1]) / 2 < want)
+            want = ((mi[0] + mi[1]) / 2 > HALF_FREE ? (mi[0] + mi[1]) / 2 : HALF_FREE) & ~15u;
+    }
     if (want < least) want = (least + 15) & ~15u;
     struct chunk *c;
     while (!(c = sys_memalloc(want)) && want / 2 >= least) want /= 2;      /* smaller if memory is short */

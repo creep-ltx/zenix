@@ -53,6 +53,11 @@ void *sys_memalloc(uint32_t n)
         }
     return 0;
 }
+int sys_meminfo(uint32_t out[4])           /* (a big machine: 64 MB free, so the policy's limits decide) */
+{
+    out[0] = 0; out[1] = 64u << 20; out[2] = out[3] = 0;
+    return 0;
+}
 int sys_memfree(void *p)
 {
     for (int i = 0; i < NREG; i++)

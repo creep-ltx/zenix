@@ -18,6 +18,8 @@ void *__real_realloc(void *p, size_t n);
 
 static void *reserve;
 static volatile int low, lost;          /* the reserve was used; a request failed even after it */
+static volatile size_t lost_n;          /* the biggest request that failed since the last zmem_low (-v says it) */
+static volatile size_t low_n;           /* the request that made the reserve go (-v says it) */
 
 static void give_back(void)
 {
@@ -32,11 +34,12 @@ void *__wrap_malloc(size_t n)
 {
     void *p = __real_malloc(n);
     if (!p && n >= BIG)
-        lost = 1;
+        lost = 1, lost_n = n > lost_n ? n : lost_n;
     else if (!p && n) {
         give_back();
+        low_n = n;
         if (!(p = __real_malloc(n)))
-            lost = 1;
+            lost = 1, lost_n = n > lost_n ? n : lost_n;
     }
     return p;
 }
@@ -44,11 +47,12 @@ void *__wrap_calloc(size_t k, size_t n)
 {
     void *p = __real_calloc(k, n);
     if (!p && k && n && (k >= BIG || n >= BIG / k))
-        lost = 1;
+        lost = 1, lost_n = k * n > lost_n ? k * n : lost_n;
     else if (!p && k && n) {
         give_back();
+        low_n = k * n;
         if (!(p = __real_calloc(k, n)))
-            lost = 1;
+            lost = 1, lost_n = k * n > lost_n ? k * n : lost_n;
     }
     return p;
 }
@@ -56,11 +60,12 @@ void *__wrap_realloc(void *o, size_t n)
 {
     void *p = __real_realloc(o, n);
     if (!p && n >= BIG)
-        lost = 1;
+        lost = 1, lost_n = n > lost_n ? n : lost_n;
     else if (!p && n) {
         give_back();
+        low_n = n;
         if (!(p = __real_realloc(o, n)))
-            lost = 1;
+            lost = 1, lost_n = n > lost_n ? n : lost_n;
     }
     return p;
 }
@@ -79,6 +84,20 @@ int zmem_low(void)
     int r = lost ? 2 : low ? 1 : 0;
     low = lost = 0;
     return r;
+}
+
+unsigned long zmem_lost_size(void)
+{
+    unsigned long n = lost_n;
+    lost_n = 0;
+    return n;
+}
+
+unsigned long zmem_low_size(void)
+{
+    unsigned long n = low_n;
+    low_n = 0;
+    return n;
 }
 
 /* ---- the stack's depth (with -v; docs/d82-browser.md section 12): the user stack's bottom is the kernel's guard

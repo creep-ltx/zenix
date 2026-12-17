@@ -945,8 +945,9 @@ static void low_memory(void)
     low_said = true;
     u32 mi[4] = { 0, 0, 0, 0 };
     sys_meminfo(mi);
-    zweb_log("memory low (%s): the caches emptied, %u KB free, the reserve %s", r == 2 ? "a request failed" :
-             "the reserve used", (mi[0] + mi[1]) / 1024, back ? "taken again" : "not taken again");
+    zweb_log("memory low (%s): the caches emptied, %u KB free, the reserve %s; a request of %lu bytes failed first, "
+             "%lu bytes the biggest refused", r == 2 ? "a request failed" : "the reserve used", (mi[0] + mi[1]) / 1024,
+             back ? "taken again" : "not taken again", zmem_low_size(), zmem_lost_size());
     static const char *const rb[] = { "Reload" };
     zweb_info(ZTI_WARN, rb, 1, on_reload,
               r == 2 ? "Memory ran out: this page lacks parts (styles or pictures). The caches were emptied."
@@ -991,6 +992,23 @@ int main(int argc, char **argv)
         return 1;
     }
     messages_add_from_file(RES "Messages");
+    {   /* (the reasons NetSurf's error page gives with nothing after them, or the English messages file lacks: an
+         * error page never shows an empty reason) */
+        static const char m[] =
+            "MiscError:The page could not be made: NetSurf gave no reason. If the bar says memory ran low, that is it.\n"
+            "BoxConvert:The page could not be laid out (too little memory?).\n"
+            "Unknown:An error with no name.\n"
+            "NoHandler:Zenith Web cannot show this kind of file.\n"
+            "BadEncoding:The page's character set is not one Zenith Web reads.\n"
+            "TooManyRedirects:The server sent the browser round in circles (too many redirects).\n"
+            "BadSize:The page's size is wrong.\n"
+            "BadContent:The page's content is damaged.\n"
+            "NotImplemented:Zenith Web cannot do this yet.\n"
+            "InitFailed:A part of the browser could not start.\n"
+            "NoSpace:The disk is full.\n"
+            "PermissionError:Not allowed.\n";
+        messages_add_from_inline((const uint8_t *)m, sizeof m - 1);
+    }
     bitmap_fmt_t fmt = { .layout = BITMAP_LAYOUT_A8R8G8B8, .pma = true };
     if (netsurf_init(NULL) != NSERROR_OK) {
         dprintf(2, "zenith-web: NetSurf could not start: %s\n", zwhy("no memory"));
