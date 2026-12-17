@@ -517,7 +517,7 @@ the sites with 64 MB):
 | js.html (the script test page; the first page of a start) | 2,738 KB, 17.0 s | 4,385 KB (875 KB), 99.6 s (runtime.js compiled, its 101 KB of bytecode written) |
 | js.html again (bytecode in memory) | | 35.6 s |
 | jsheavy.html (1,000 objects, JSON, a regular expression, 100 rows made in the DOM) | | 10,205 KB (2,171 KB), 73.6 s |
-| lastguide (React, a 525 KB module, 686 KB of CSS; 64 MB machine) | | 14,301 KB (4,145 KB at its end), 641 s, of which 254 s compiling the module |
+| lastguide (React, a 525 KB module, 686 KB of CSS; 64 MB machine) | | 14,301-17,967 KB (4,138-4,145 KB at its end), 574-641 s, of which 254 s compiling the module |
 
 On the PC (64-bit, so larger) lastguide's runtime peaked at 6.0 MB and held 4.2 MB once React had drawn its first
 screen; salary 1.4 MB, droppoint.se's login 1.2 MB, a plain page 0.9 MB. **A stock A1200 with 4 MB of fast RAM cannot
@@ -563,14 +563,18 @@ archives, gives the committed tree byte for byte (checked).
 - **Aminet's front page needs about 11 MB** (235 KB of HTML, ~1,000 table rows, 163,000 blocks; NetSurf on a 32-bit
   PC: 9.9 MB, of which the boxes 4.4 MB, DOM text 1.0 MB, attributes 0.6 MB). It failed on every machine until
   2026-12-17 (the allocator's heap topped out near 13 MB, and a shrinking `realloc` kept NetSurf's 64 KB fetch buffers:
-  29.9 MB in use), fixed in user/zmalloc.c (commits 37d90ae5, 2510f5a1, f4132711; docs/d27-c-library.md). With 64 MB it
-  shows in 398 s on a 68020 (16.9 MB held); an 8 MB machine cannot hold it. `-v` now says each page's bytes in use,
+  29.9 MB in use), fixed in user/zmalloc.c (commits 37d90ae5, 2510f5a1, f4132711, 114efa26; docs/d27-c-library.md).
+  With 64 MB it shows in 398 s on a 68020 (16.9 MB held). On the test's 24 MB machine with the desktop it can still run
+  out (a 64 KB request refused with 3.4 MB free: the 16 regions are used up in ever smaller chunks), and the bar says
+  so; an 8 MB machine cannot hold it. `-v` now says each page's bytes in use,
   and a measuring build (`ZWEB_MEMPROF=1`, zmem.c) says the live bytes of the 40 biggest callers.
 - A rebuild keeps iframes' first layout (a page with iframes is not laid out again); no `<audio>`/`<video>`; no
   canvas and Web Audio (step 4, section 14); `getComputedStyle` has no transform/pointer-events; `matchMedia` knows
   width, screen and the light scheme only.
 - Keys and clicks made while a script runs longer than 2 s are dropped (only Esc is looked for): the kit has no way to
-  put an event back. Esc stopped a running loop in one FS-UAE run (a loop in a page's inline script) but not in
-  another (a loop in a timer after the load, stopped by the time limit instead): open, to be found next.
+  put an event back. **Esc after a page's load is not seen** (jsesc.html: a loop in a timer; no key reaches the
+  program's event ring while the loop runs, the time limit stops it instead): passed in 2 of 4 FS-UAE runs, open.
+- **A title set by a form's script is sometimes not shown** (jsform.html: the answer field is drawn, the window title
+  stays "Script form"): passed in 1 of 4 runs, open.
 - lastguide and salary need their servers' APIs (PHP on one.com) to be used past their first screen; the test serves
   copies of their pages only, and nothing is sent to the real sites.

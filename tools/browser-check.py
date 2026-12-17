@@ -422,15 +422,20 @@ def steptwo(out, v1, v2, req, serial_text):
           "NetSurf's own login page not drawn while the login bar is up")
     # Aminet's copy (step 3's requirement on step 2's path): the front page, a search, a readme
     if SITES:
-        for t, path in [("Aminet - Latest packages", "/"), ("Aminet - ", "/search?query=lha"),
-                        ("Aminet - util/arc/lha", "/package/util/arc/lha")]:
-            check(any(l.startswith("site aminet.test GET %s 200" % path) for l in req) and
-                  has(v1, "zenith-web: title " + t), "Aminet: %s shown (%r)" % (path, t))
+        # (the front page needs about 11 MB in use, 17 MB held: on this 24 MB machine with the desktop it may run out;
+        # then the low-memory bar must say so with a reason. Laid out whole: the 64 MB boot, below)
         dn = [l for l in v1 if "zenith-web: done http://aminet.test:" in l]
         for l in dn:
             print("  " + l.strip())
-        check(any(re.search(r"aminet.test:\d+/: \d+x(\d+)", l) and int(re.search(r"x(\d+),", l).group(1)) > 3000
-                  for l in dn), "Aminet's front page laid out whole (taller than 3000 pixels)")
+        whole = any(re.search(r"aminet.test:\d+/: \d+x(\d+)", l) and int(re.search(r"x(\d+),", l).group(1)) > 3000
+                    for l in dn)
+        low = any("zenith-web: memory low" in l and "failed first" in l for l in v1) and has(v1, "zenith-web: bar Memory ran low")
+        for t, path in [("Aminet - Latest packages", "/"), ("Aminet - ", "/search?query=lha"),
+                        ("Aminet - util/arc/lha", "/package/util/arc/lha")]:
+            check(any(l.startswith("site aminet.test GET %s 200" % path) for l in req) and
+                  (has(v1, "zenith-web: title " + t) or path == "/" and low), "Aminet: %s shown (%r)" % (path, t))
+        check(whole or low, "Aminet's front page laid out whole (taller than 3000 pixels), or memory ran low and the bar "
+              "said so (24 MB): %s" % ("whole" if whole else "memory ran low"))
     else:
         print("SKIP Aminet (no copy: the PC had no internet)")
     # the stack
@@ -546,7 +551,8 @@ def lowmem(out, low_log):
     for l in w:
         print("  " + l.strip())
     js = [l for l in w if "zenith-web-js: " in l]
-    check(not js or has(js, "zenith-web-js: bar Too little memory") or has(js, "zenith-web-js: bar Memory ran") or
+    check(not js or has(js, "cannot start /bin/zenith-web-js: out of memory") or   # (the kernel refused the program)
+          has(js, "zenith-web-js: bar Too little memory") or has(js, "zenith-web-js: bar Memory ran") or
           has(js, "zenith-web-js: memory at the end"),
           "too little memory: zenith-web-js started directly ends cleanly or says why (%d lines)" % len(js))
     check("panic" not in log and "guru" not in log.lower(), "too little memory: no crash on the serial console")

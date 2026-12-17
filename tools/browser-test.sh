@@ -19,7 +19,8 @@
 # zenith-web-js (document.write, the DOM, a timer, a click handler, a form checked by its script, a script-heavy page,
 # a runaway loop stopped by the time limit and one by Esc), F6 back, the setting "Always use JavaScript" followed by the
 # next start and turned off with Shift+F6. ZWEB_ONLY=js runs that part alone (no step 1 and 2, no second boot);
-# ZWEB_ONLY=sites the boot with 64 MB alone (Aminet's front page in zenith-web; the partner's sites in zenith-web-js).
+# ZWEB_ONLY=sites the boot with 64 MB alone (Aminet's front page in zenith-web; the partner's sites in zenith-web-js);
+# ZWEB_ONLY=low the boot with too little memory alone.
 # ZWEB_WEB_ZX=FILE puts that zenith-web on the image instead (a measuring build: ZWEB_MEMPROF, zmem.c).
 # Screenshots: OUT/zw-*.png and OUT/zwjs-*.png, copied to ZT_SHOTS as zweb-*.png and zwebjs-*.png when set.
 # usage: tools/browser-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
@@ -94,7 +95,7 @@ R=ports/netsurf/upstream/netsurf/resources
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2065.fs-uae"
-if [ "$ONLY" != sites ]; then             # (ZWEB_ONLY=sites: the third boot alone)
+if [ "$ONLY" != sites ] && [ "$ONLY" != low ]; then     # (ZWEB_ONLY=sites: the third boot alone; low: the second)
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zw.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=9000 timeout -k 20 9100 python3 tools/shot.py "$OUT/zw.fs-uae" "$OUT/zw-script.txt" "$OUT/zw" \
     >"$OUT/shot.log" 2>&1
@@ -104,7 +105,7 @@ fi
 # partner's sites in zenith-web-js there, with root's
 # script-time at its most (600 s): how long a stock 68020 takes is measured (FS-UAE's 68060 has an MMU, under which
 # ztgallery's pretend card cannot be made; a faster CPU setting hangs FS-UAE's IDE: tools/fsuae_conf.py)
-if [ -n "$ZWEB_SITES" ]; then
+if [ -n "$ZWEB_SITES" ] && [ "$ONLY" != low ]; then
     ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=65536" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zs.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
         >"$OUT/shot-sites.log" 2>&1
