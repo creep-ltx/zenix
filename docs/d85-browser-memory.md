@@ -92,6 +92,66 @@ tools/browser-host-test.sh (PC) and tools/browser-test.sh (FS-UAE, ZENIX_FAST=1)
 page (fetched with curl into the test's temp folder at run time, never committed; SKIP without network) loads on an
 8 MB machine with no low-memory bar, and its screenshot looks as before.
 
-## 7. As built
+## 7. As built (2026-12-17)
 
-(filled in as the work lands)
+**First, two bugs the partner saw on the PiStorm** (own commits, released ahead):
+- "Memory ran low" on aminet.net with 1.8 GB free, zenith-web holding 19.7 MB: the allocator had used all 16 of the
+  kernel's regions (reproduced in FS-UAE with 256 MB: a 320-byte request failed with 243 MB free). Its chunks doubled
+  from the 10th region on, about 16 MB in all, and the page's trace (recorded on the PC, replayed through
+  user/zmalloc.c) needed 16 regions at its peak: one region held by a big block was one too many. Fixed in zmalloc:
+  the last 3 regions take twice the heap; when memory is short, a chunk is as near the biggest free piece as 4 KB,
+  not halved until one fits (which used the regions up in crumbs: 64 KB refused with 3.4 MB free on 24 MB).
+- Reload after that bar gave an empty about:query/fetcherror page: NetSurf keeps the page shown until the new one is
+  ready, so the reload needed the page twice and failed, and NetSurf's error page also came up empty. The bar's
+  Reload now lets go of the page first (about:blank, caches emptied), then loads it; Reload on an error page loads
+  the page that failed. -v says how many regions were left when a request failed.
+
+**The slimming**, each step measured on the PC (32-bit build of the same files; the bytes priced as Zenix's
+allocator prices them; aminet.net's front page, a copy of 2026-12-17, 235 KB, 309 rows, 13,793 boxes):
+
+| Step | In use after the page is drawn | Blocks | Peak |
+|---|---:|---:|---:|
+| Before | 11.43 MB | 156,387 | 11.63 MB |
+| slim-libdom: one-block strings, shared "#text", attribute values in the attribute | 10.06 MB | 109,916 | 10.26 MB |
+| zslim.c after the page: libcss's node data | 9.41 MB | 91,643 | 10.25 MB |
+| zslim.c after the page: attributes and text nothing reads | 7.57 MB | 59,004 | 10.31 MB |
+| slim-box: boxes from an arena, smaller fields | 6.76 MB | 46,199 | 9.45 MB |
+| slim-box's hook: the children of each built element slimmed as the boxes are made | 7.00 MB | 52,277 | 7.42 MB |
+| zpool.c: small blocks from 4 KB slabs (the allocator's view, trace replayed: held at the peak) | 7.28 MB | 1,911 | 8.75 MB held |
+
+(The hook's line ends a little above the line before it: the slimming during the build leaves holes the page's
+later blocks partly fill; what matters is the peak, 2 MB lower. The pool's line is the allocator's own count: 1,911
+blocks of it, the rest in slabs; a replay of the same page through user/zmalloc.c without the pool held 16.1 MB at
+its peak, with it 8.75 MB.)
+
+Every slimming keeps the drawing: tools/browser-host-test.sh draws each test page and a fetched copy of Aminet with
+and without it, laid out again at another width after it, and compares every drawing order (ASan, UBSan).
+
+**Layout time.** On the PC the whole page (parse, styles, boxes, layout, drawing) takes 0.3 s with the start-up;
+gprof over 30 runs finds no part above 7% (unit conversions, the block layout, style selection and composition, DOM
+attribute lookups, the tokeniser): the 68020's 398 s (FS-UAE, emulated) are that same work at ~1/1000 of the
+speed, not one slow part. Less allocation (the pool, the arena, fewer DOM blocks) is the part of it this step changes; see the 68k table below.
+
+**On the 68k** (FS-UAE, a 68020 with 8 MB of fast RAM and 16 MB on Zorro III, warp mode, the same copy of Aminet;
+`zenith-web -v`; times are the emulated machine's, not a real Amiga's; "before" is d84-webjs's measurement of the same
+page, 2026-12-17):
+
+| | Before | After |
+|---|---:|---:|
+| Aminet: in use after drawing | 11.1 MB | 6.2 MB (53,385 blocks) |
+| Aminet: held from the kernel | 16.9 MB | 11.7 MB |
+| Aminet: load to drawn (emulated 68020) | 398 s | 336 s |
+| Aminet: Reload (the old page held meanwhile) | failed on the PiStorm | 321 s, 15.2 MB held |
+| A small page (tools/tests/browser/index.html; PC, priced as Zenix) | 319 KB, 3,440 blocks | 290 KB (no pool) / 344 KB (pool) |
+| Program (zenith-web.zx image) | 1,023,100 bytes | 1,027,528 bytes |
+
+(Held is more than in use because the allocator's chunks grow by the heap's size and the pool's slabs keep holes
+where the page's DOM was; it is what `ps` shows.)
+
+**What is left** to reach 4-5 MB held: the box tree is now the biggest part (13,793 boxes, 3.7 MB): its rarely used
+fields (object, iframe, gadget, column table, scroll bars, list marker, link target and title) in a side table would
+take ~70 bytes a box, but every file that touches a box changes (against d84's patches). The DOM's element nodes
+(0.76 MB) stay because the boxes point at them (forms, lists, events). The allocator holds ~1.8x what the page uses
+at the end; a heap that could give a chunk's untouched tail back (a kernel call to shrink a region) would close
+most of that gap. On a machine with 8 MB for the system and the browser the desktop (Zenith with a pretend card)
+leaves ~3 MB at zenith-web's start in FS-UAE: Aminet's front page does not fit there yet; pages a tenth its size do.
