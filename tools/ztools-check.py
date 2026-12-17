@@ -342,7 +342,7 @@ def checks(out, serial, tools):
         check("zenith-software: view Available: 0 packages" in log, "software: no stored list: the Available view empty (its reason shown)")
         check("zenith-software: job Checking for updates" in log and
               re.search(r"zenith-software: job Checking for updates ended: status [1-9]", log) is not None and
-              re.search(r"zenith-software: bar Checking for updates: ", log) is not None,
+              re.search(r"zenith-software: bar Checking for updates did not finish \(Ctrl\+L shows why\)", log) is not None,
               "software: Check for updates ran zpkg -Sy (root: itself) and its error is shown in the window")
     if "mdview" in tools:
         import re
