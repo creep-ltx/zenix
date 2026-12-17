@@ -6,7 +6,8 @@
 #define GECOS "Zenix"
 #define WT_ROOT "ports/netsurf"
 #define WT_HOSTNAME "zenix"
-#define WT_COMPILEDATE __DATE__
+/* no __DATE__: the build day in the binary made zenith-web and zenith-web-js "changed" in every release (D86 section 8) */
+#define WT_COMPILEDATE "the day of its Zenix release (zpkg -Qi zenith-web)"
 #define WT_BRANCHPATH "release/3.11"
 #define WT_BRANCHISTAG 1
 #define WT_TAGIS "release/3.11"

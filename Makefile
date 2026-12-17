@@ -1206,10 +1206,13 @@ $(BUILD)/ssh.puelf: $(BUILD)/ssh.po $(BUILD)/pw.po $(SSHPOBJS) $(BUILD)/libcrypt
 STACK_ssh-keygen := 16384
 # the define above is not tracked: the one file it changes is rebuilt when the Makefile changes
 $(BUILD)/cr/crypto/bearssl/src/x509/x509_minimal.o $(BUILD)/crp/crypto/bearssl/src/x509/x509_minimal.o: Makefile
-# the build date (DESIGN D21 8.3: the floor certificate dates are never judged below): the last commit's time, so
-# one commit always builds the same programs; SOURCE_DATE_EPOCH when given (a build outside git), else 0. The header
-# changes only when the date does
-BUILD_DATE := $(or $(SOURCE_DATE_EPOCH),$(shell git log -1 --format=%ct 2>/dev/null),0)
+# the build date (DESIGN D21 8.3: the floor certificate dates are never judged below): the first day (00:00 UTC) of
+# the month of the last commit, so one commit always builds the same programs and a release changing only an app
+# leaves the programs that carry it (zpkg in the base group; sysutils, sntp, tls, wget) as they were (D86 section 8:
+# the commit's own time made every release a new system); SOURCE_DATE_EPOCH when given (a build outside git), else 0.
+# The header changes only when the date does
+BUILD_TIME := $(or $(SOURCE_DATE_EPOCH),$(shell git log -1 --format=%ct 2>/dev/null),0)
+BUILD_DATE := $(shell date -u -d "$$(date -u -d @$(BUILD_TIME) +%Y-%m-01)" +%s 2>/dev/null || echo 0)
 $(BUILD)/builddate.h: FORCE | $(BUILD)
 	@printf '#define ZENIX_BUILD_DATE %su\n' '$(BUILD_DATE)' > $@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 FORCE:

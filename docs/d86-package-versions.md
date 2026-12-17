@@ -100,3 +100,18 @@ system string other than `nextsys`'s; base-group manifests carrying the system's
   strings (system 0.2.133, sysutils 0.2.132, zenith-web 0.2.4, openmui 0.2.0, ...); the second, with no change and
   `ZVSTR=0.2.134`, published nothing ("nothing changed"); the third, one manual page of sumi changed, published sumi
   0.2.14 alone, the system staying 0.2.133. `mkrepo check` passed.
+
+## 8. The build date (2026-12-17, after the first releases)
+
+Release 2026121711 (only zenith-web-js changed) still published a new system. The two system bundles differed in one
+file: `/bin/zpkg`, in six bytes: the build date (D21 8.3, the clock and serial floor) twice, the commit times of
+2ae7a8c9 and 9e61f5a5. The Makefile took the build date from the last commit's time to the second, so every commit
+changed zpkg (base group: a new system) and reboot, sntp, tlspipe and wget (sysutils, sntp, tls, wget: they changed
+in 132 of 133 lists). Now the build date is the first day of the commit's month: still never later than the truth,
+which is all a floor needs. The cost: the first release of a month is a new system and new sysutils, sntp, tls and
+wget even if nothing else changed (once a month instead of every time); the floor is up to a month older.
+The test below found one more: zenith-web and zenith-web-js carried the compiler's `__DATE__` (NetSurf's
+about:testament, ports/netsurf/zenix/testament.h), so they changed on every day they were built; the testament now
+names the release instead. `tools/relsys-host-test.sh` checks the case: two full release builds of this tree as the release script makes them
+(new ZVNUM, ZVSTR from nextsys), the second with one app file changed and a commit time ten days later; the second
+release must change that app's package alone.

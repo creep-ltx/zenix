@@ -911,8 +911,10 @@ over `net/sntp/` and `zc_clock`, with the main session's decisions above:
   from `/dev/urandom` (it is not a key, and sntp runs early at boot); the first accepted answer judged by `sntp_judge`,
   the clock set with `SYS_settime`, the floor written beside and renamed (`/var/lib/clock.new`, mode 644); `-r` writes
   the build date.
-- **The build date** is `ZENIX_BUILD_DATE` in `build/builddate.h`, from the last commit's time (`git log -1
-  --format=%ct`, `SOURCE_DATE_EPOCH` outside git), rewritten only when it changes.
+- **The build date** is `ZENIX_BUILD_DATE` in `build/builddate.h`: the first day (00:00 UTC) of the month of the
+  last commit (`git log -1 --format=%ct`, `SOURCE_DATE_EPOCH` outside git), rewritten only when it changes. A floor
+  only has to be no later than the truth; the month (not the commit's second, until 2026-12-17) keeps a release that
+  changes only an app from changing zpkg, sysutils, sntp, tls and wget (docs/d86-package-versions.md section 8).
 
 **Sizes (*measured*, m68k):** `wget` 114,884 bytes (code 114,864, BSS 13,044; plus about 57 KB allocated for an https
 URL); `sntp` 15,420. Neither links `time`, `__divdi3` or `__moddi3`.
