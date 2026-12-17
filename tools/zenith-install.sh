@@ -73,7 +73,7 @@ debugfs -R 'stat /etc/svctab.d/zenith' "$img" 2>/dev/null | grep -q '^Inode:' ||
             echo "rm /bin/zenith-settings"; echo "write $b/zenith-settings.zx /bin/zenith-settings"
             echo "sif /bin/zenith-settings mode 0100755"
         fi
-        for t in calc monitor shot software mdview help archive connect pdf; do   # D71: the small tools (when built)
+        for t in calc monitor shot software mdview help archive connect pdf amiga; do   # D71, D88: the small tools (when built)
             if [ -f "$b/zenith-$t.zx" ]; then
                 echo "rm /bin/zenith-$t"; echo "write $b/zenith-$t.zx /bin/zenith-$t"; echo "sif /bin/zenith-$t mode 0100755"
             fi

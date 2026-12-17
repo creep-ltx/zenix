@@ -739,7 +739,7 @@ ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) 
     $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(BUILD)/cfgfile.uo $(BUILD)/miniz_tdef.uo $(BUILD)/ztgallery.uo \
     $(BUILD)/zltest.uo $(BUILD)/zkr.no \
     $(patsubst %,$(BUILD)/zx-%.no,zx calc calcnum monitor shot zrun pngw software mdview mdr help) \
-    $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench) $(BUILD)/places.no \
+    $(patsubst %,$(BUILD)/zx-%.no,zdefl archive arcz connect pdf pdfobj pdfdraw pdfrast pngbench amiga amicat) $(BUILD)/places.no \
     $(patsubst %,$(BUILD)/%.uo,arcread arclha arclzx arc-core arc-zip) $(BUILD)/ttf-ttf.no $(BUILD)/zdev-zdebug.no
 $(ZLAPPOBJS): UCFLAGS += -ffixed-a5
 # tools/zlib-test.sh's program bound to the library (display/test/zltest.c; only the test's image's /tests)
@@ -840,7 +840,7 @@ $(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/zkr.no $(BUILD)/
 	$(ZLLINK)
 # DESIGN D71 (docs/d71-zenith-tools.md): Zenith's small tools (display/ztools/), over libzt and the tools' shared
 # frame (zx.c). In the package zenith only (/bin/zenith-NAME)
-ZTOOLSZX := $(patsubst %,$(BUILD)/zenith-%.zx,calc monitor shot software mdview help archive connect pdf) $(BUILD)/calday.zx
+ZTOOLSZX := $(patsubst %,$(BUILD)/zenith-%.zx,calc monitor shot software mdview help archive connect pdf amiga) $(BUILD)/calday.zx
 ZXCOMMON := $(BUILD)/zx-zx.no $(ZLDEPS)
 ZXLINK = $(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(filter %.no %.uo,$^) $(LIBGCC) -o $@
 $(BUILD)/zx-%.no: display/ztools/%.c $(wildcard display/ztools/*.h) display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h | $(BUILD)
@@ -911,6 +911,9 @@ $(BUILD)/cd-%.uo: display/zenith/%.c display/zenith/ics.h display/zenith/zclock.
 $(BUILD)/calday.uelf: $(BUILD)/cd-calday.uo $(BUILD)/cd-ics.uo $(BUILD)/cd-zclock.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(ZXLINK)
 $(BUILD)/zenith-monitor.uelf: $(BUILD)/zx-monitor.no $(ZXCOMMON)
+	$(ZLLINK)
+# DESIGN D88 (docs/d88-zine-desktop.md): Amiga Programs, ZINE's programs started from the desktop (kit widgets only)
+$(BUILD)/zenith-amiga.uelf: $(BUILD)/zx-amiga.no $(BUILD)/zx-amicat.no $(ZLDEPS)
 	$(ZLLINK)
 # the menus' text's reader (display/menutext.h): zdesk's bar and Zenith's panel (D70 stage 6: one reader)
 $(BUILD)/menutext.no: display/lib/menutext.c display/menutext.h display/proto.h | $(BUILD)

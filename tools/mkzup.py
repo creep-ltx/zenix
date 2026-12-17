@@ -399,6 +399,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                            ("f", 0o755, "build:zenith-archive.zx", "/bin/zenith-archive"),
                            ("f", 0o755, "build:zenith-connect.zx", "/bin/zenith-connect"),
                            ("f", 0o755, "build:zenith-pdf.zx", "/bin/zenith-pdf"),
+                           # D88: Amiga Programs, ZINE's programs started from the desktop
+                           ("f", 0o755, "build:zenith-amiga.zx", "/bin/zenith-amiga"),
                            ("d", 0o755, None, "/lib/zenith"),
                            ("f", 0o755, "build:calday.zx", "/lib/zenith/calday"),   # D73: the calendar's reader
                            # D70 stage 13: the editor and its syntax files (each read only when a file of it opens)

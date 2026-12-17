@@ -7,7 +7,7 @@
 # Python and unzip, hostile names refused, and every archive reader fuzzed (mutated copies); the PDF renderer on PDFs
 # made here (pycairo's embedded TrueType, Ghostscript's object streams, hand-written ones: an xref table, an
 # incremental update, a broken xref, an inline image, encryption) against poppler's pdftoppm and pdftotext where
-# present, and fuzzed; all built with
+# present, and fuzzed; D88's catalogue lines (Amiga Programs) read and sorted; all built with
 # AddressSanitizer and UBSan. Needs PIL. ZT_FUZZ=N rounds a kind (default 150); ZT_LHA=PATH an lha that makes
 # archives (LHa for UNIX; lhasa only reads): without one the LhA cases are skipped and said.
 cd "$(dirname "$0")/.." || exit 1
@@ -17,7 +17,7 @@ SAN="-Wall -Wextra -Wno-format-truncation -O1 -g -fno-strict-aliasing -fsanitize
 cc $SAN -Itools/host/ztools -Iuser/miniz -Iuser -Iports/ahiru/upstream/core -o "$T/zt" tools/ztools-host-test.c \
     display/ztools/calcnum.c display/ztools/pngw.c display/ztools/zdefl.c display/ztools/mdr.c display/ztools/arcz.c \
     user/arcread.c user/arclha.c user/arclzx.c ports/ahiru/upstream/core/arc.c ports/ahiru/upstream/core/zip.c \
-    user/miniz/miniz_tinfl.c display/ztools/pdfobj.c display/ztools/pdfdraw.c display/ztools/pdfrast.c display/ttf/ttf.c \
+    user/miniz/miniz_tinfl.c display/ztools/pdfobj.c display/ztools/pdfdraw.c display/ztools/pdfrast.c display/ttf/ttf.c display/ztools/amicat.c \
     2>"$T/cc.log" ||
     { echo "FAIL the host build"; cat "$T/cc.log"; exit 1; }
 grep -v miniz "$T/cc.log" | grep -q warning && { echo "FAIL warnings:"; grep -v miniz "$T/cc.log"; exit 1; }
@@ -416,6 +416,33 @@ for name, p in pdfs.items():
             bad.append((name, k, "hang")); break
     if bad: break
 check(not bad, "fuzz: %d mutated copies of each test PDF opened and drawn under the sanitizers %s" % (rounds, bad[:1]))
+# D88: Amiga Programs' catalogue lines (display/ztools/amicat.c): each kind, zine install's quoting, the shell's lines
+hk = os.path.join(t, "demo"); open(hk, "wb").write(b"\0\0\x03\xf3rest")
+nh = os.path.join(t, "text"); open(nh, "wb").write(b"#!/bin/sh\n")
+cases = [("0 zine -g '/w/Lister/Lister'", "1|/w/Lister/Lister"),
+         ("0 zine -w '/w/it'\\''s/VClock' a.txt", "1|/w/it's/VClock"),
+         ("1 zine -w '/w/it'\\''s/VClock' a.txt", "1|/w/it's/VClock|/bin/zine|-t|/w/it's/VClock"),
+         ("1 zine -g /w/g x y", "1|/w/g|/bin/zine|-t|/w/g|x|y"),
+         ("0 zine /home/demos/arte", "0|/home/demos/arte|/bin/zine|/home/demos/arte"),
+         ("0 /bin/zine -c -l /d/old a", "0|/d/old|/bin/zine|-c|-l|/d/old|a"),
+         ("0 zine -- -odd", "0|-odd|/bin/zine|--|-odd"),
+         ("0 zine -t \"/d/sp ace\"", "0|/d/sp ace|/bin/zine|-t|/d/sp ace"),
+         ("0 %s arg" % hk, "0|%s|/bin/zine|%s|arg" % (hk, hk)),
+         ("0 %s" % nh, "2|"),
+         ("0 echo hi", "2|"),
+         ("0 zine install x.lha", "2|"),
+         ("0 zine list", "2|"),
+         ("0 zine ~/demos/x", "0||/bin/sh|-c|zine ~/demos/x"),
+         ("0 cd /d; zine x", "0||/bin/sh|-c|cd /d; zine x"),
+         ("0 echo $HOME", "2|"),
+         ("0 zine 'unclosed", "0||/bin/sh|-c|zine 'unclosed"),
+         ("0 ", "2|"),
+         ("0 " + " ".join(["w"] * 30), "2|")]
+r = subprocess.run([t + "/zt", "amicat"], input="\n".join(c for c, _ in cases) + "\n", capture_output=True, text=True)
+got = r.stdout.split("\n")
+badl = [(c, w, g) for (c, w), g in zip(cases, got) if g != w]
+check(not r.returncode and not r.stderr and not badl,
+      "amicat: %d catalogue lines read as sh reads them and sorted (guest, whole machine, command) %s" % (len(cases), badl[:2]))
 sys.exit(1 if fails else 0)
 PYEOF
 echo "ztools-host-test: ok"

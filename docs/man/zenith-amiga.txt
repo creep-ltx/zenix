@@ -1,0 +1,75 @@
+ZENITH-AMIGA(1)		Zenix manual
+
+NAME
+    zenith-amiga - Amiga Programs: start ZINE's programs from Zenith
+
+SYNOPSIS
+    zenith-amiga [-v]
+    zenith-amiga -K
+
+DESCRIPTION
+    A window for Zenith (zenith(1); the package zenith; DESIGN D88) that
+    lists the AmigaOS programs ZINE knows (zine(1)) and starts them. The
+    list is ZINE's catalogue: the Amiga menu file, ~/.config/zdesk/amiga
+    (else /etc/zdesk/amiga), whose "LABEL = COMMAND" lines zine install
+    writes and zdesk shows as its Amiga menu. Typing in the field keeps the
+    programs whose name or path holds the letters; Up and Down choose.
+    Under the list the chosen line says what it does.
+
+    Start (Return) runs the chosen line as it says:
+    - a guest (zine -g PROGRAM, zine -w PROGRAM) at once, in a window on
+      the desktop beside the other programs; a CLI program's input and
+      output in a console window (ZINE_CONSOLE=window);
+    - a program that takes the whole machine (zine PROGRAM, zine -t, -c,
+      -l, -m, or an AmigaOS program named alone) only after a question:
+      it takes over the whole Amiga, Zenix and every window pause while
+      it runs, and Ctrl-Amiga-Amiga comes back to Zenix by restarting the
+      machine, so unsaved work in other windows is lost. Hand over
+      (Return) starts it, Cancel (Esc) does not. A program that ends by
+      itself gives the desktop back as it was;
+    - any other line as a command (sh -c).
+    Whole machine (Ctrl+T) asks the same question to run the chosen guest
+    with zine -t instead (a demo that zine install listed as a guest).
+    Other... (Ctrl+O) picks any AmigaOS program file and asks the same.
+
+    zine gets this program's standard input: started from the desktop
+    (its panel, menus or launcher) that is the Amiga's own console 1,
+    which is what the kernel asks of a hand-over (zine(1): not over ssh,
+    telnet, a terminal window or wasabi run). zine's output comes back
+    on a pipe: the last line is shown in the bar when it ends (as an
+    error when it failed), and every line is passed on to this
+    program's error output.
+    Root and the members of the group zine may hand the machine over.
+
+    Keys: every key is the keys file's (display/keys.h's format: KEYS
+    ACTION a line), ~/.config/zenith-amiga/keys, written with the
+    built-in keys when missing; zenith-amiga -K prints them. The built-in
+    keys: Return start, Ctrl+T whole, Ctrl+O other, Esc or Ctrl+Q quit,
+    F1 or Help help. Up and Down move in the list.
+
+OPTIONS
+    -v      say what it does on its output (the tests read it)
+    -K      print the built-in keys
+
+EXIT STATUS
+    0 when the window closed (after the programs it started ended: their
+    output is read to its end), 1 without a desktop, 2 for a wrong usage.
+
+FILES
+    ~/.config/zdesk/amiga, /etc/zdesk/amiga   the catalogue
+    ~/.config/zenith-amiga/keys               the keys
+    /usr/share/zenith/apps/amiga.app          its line in the launcher
+
+NOTES
+    At most 256 lines are listed (the file is read up to 16 KB). A line
+    that needs the shell (; | & < > $ and the like) is run as a command,
+    never as a hand-over. Eight programs started from one window run at
+    once at most. The question is the only guard: ZINE itself cannot save
+    the other windows' work.
+
+EXAMPLES
+    zine install Lister.lha    (Lister appears in the list)
+    echo "Arte = zine /home/demos/Arte/arte" >> ~/.config/zdesk/amiga
+
+SEE ALSO
+    zine(1), zenith(1), zdesk(1)

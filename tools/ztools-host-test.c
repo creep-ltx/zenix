@@ -16,6 +16,7 @@
 #include "../display/ztools/arcz.h"
 #include "arcread.h"
 #include "../display/ztools/pdfint.h"
+#include "../display/ztools/amicat.h"
 
 void *arc_alloc(unsigned long n) { return calloc(1, n ? n : 1); }
 void arc_free(void *p) { free(p); }
@@ -128,8 +129,32 @@ void imgl_stop(struct imgload *l) { (void)l; }
 
 static int out(void *ctx, const void *p, unsigned n) { return fwrite(p, 1, n, ctx) == n ? 0 : -1; }
 
+/* D88: Amiga Programs' catalogue lines: a file is an AmigaOS program when it starts 00 00 03 F3 */
+static int host_hunk(const char *p)
+{
+    unsigned char b[4];
+    FILE *f = fopen(p, "rb");
+    size_t n = f ? fread(b, 1, 4, f) : 0;
+    if (f) fclose(f);
+    return n == 4 && !b[0] && !b[1] && b[2] == 3 && b[3] == 0xF3;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && !strcmp(argv[1], "amicat")) {     /* each line: WHOLE COMMAND -> KIND|PATH|ARGV joined by | */
+        char line[1024];
+        while (fgets(line, sizeof line, stdin)) {
+            line[strcspn(line, "\n")] = 0;
+            char *buf = malloc(strlen(line) + 1), *av[AK_MAXW + 4];
+            const char *path;
+            int k = amicat_kind(line + 2, buf, av, line[0] == '1', host_hunk, &path);
+            printf("%d|%s", k, path);
+            for (int i = 0; av[i]; i++) printf("|%s", av[i]);
+            printf("\n");
+            free(buf);
+        }
+        return 0;
+    }
     if (argc >= 2 && !strcmp(argv[1], "calc")) {
         char line[512];
         struct calc_mode m = { 0, 64, 1, 10 };

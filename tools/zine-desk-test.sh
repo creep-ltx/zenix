@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# ZINE from the desktop (DESIGN D88, docs/d88-zine-desktop.md 6) in FS-UAE through the cage rig: an A1200 with a 68020
+# and 8 + 16 MB of fast RAM (ZINE refuses while Zenix holds more than half of it: the desktop takes over 4 MB),
+# Zenith installed as its package gives it (tools/zenith-install.sh), a pretend card of 800 x 600 at 32 bits. ztgallery -s starts the session on console 1 (standard input the console, as dlogin's
+# session has it) and drives Amiga Programs (zenith-amiga -v) by keys over a catalogue of three lines: a program that
+# takes the whole machine (/tests/zine/zhello), a guest (/tests/zine/ghello) and a plain command. Checked:
+#  - the catalogue read, each line's kind; the question asked before the hand-over (cancelled once with Esc, then
+#    answered with Return), Ctrl+T on the guest asking with zine -t and its program
+#  - the kernel: the display server let go (no forced switch), the filesystems synced, the machine handed over and
+#    back with status 0; zine's lines (zhello's own, its end) through Amiga Programs; the desktop's pixels as before
+#  - the guest started in a window, no question, ended 0
+#  - zine with /dev/null as standard input (not the console) refused with the plain message
+# The screenshots are kept as OUT/amiga-*.png (and copied to ZD_SHOTS when it is set).
+# usage: tools/zine-desk-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
+cd "$(dirname "$0")/.." || exit 1
+export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zd-serial}
+OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zdesk.XXXXXX")}; mkdir -p "$OUT"
+B=$OUT/build
+[ -n "$ZD_KEEP" ] || trap 'rm -rf "$B"' EXIT
+pass=1
+ok() { echo "PASS $1"; }
+no() { echo "FAIL $1"; pass=0; }
+make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
+    "$B/zenith.zx" "$B/zenith-amiga.zx" >"$OUT/build.log" 2>&1 ||
+    { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
+tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
+e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >"$OUT/resize.log" 2>&1 ||
+    { echo "FAIL the image could not be grown"; exit 1; }
+D=$OUT/data
+rm -rf "$D"; mkdir -p "$D"
+cat > "$D/amiga" <<'EOF'
+# the Amiga menu file (zine install's, docs/man/zine.txt): LABEL = COMMAND
+Hello = zine '/tests/zine/zhello'
+Guest hello = zine -g '/tests/zine/ghello'
+Say hi = echo hi
+EOF
+printf '#!/bin/sh\n/bin/zine /tests/zine/zhello < /dev/null > /root/zx/nocon.txt 2>&1\necho status $? >> /root/zx/nocon.txt\n' > "$D/r-nocon.sh"
+# ztgallery's script: the launcher listed, the question cancelled and answered, the guest, Ctrl+T on it, the refusal
+cat > "$D/s.txt" <<'EOF'
+session
+sleep 1500
+run /bin/zenith-amiga -v
+sleep 4000
+moveto 790 590
+dump /root/zx/amiga-list.raw
+key 0x44
+sleep 2000
+dump /root/zx/amiga-ask.raw
+key 0x45
+sleep 1000
+key 0x44
+sleep 2000
+key 0x44
+sleep 9000
+dump /root/zx/amiga-back.raw
+key 0x4D
+sleep 300
+key 0x14 0x63
+sleep 1500
+key 0x45
+sleep 800
+key 0x44
+sleep 6000
+run /bin/sh /root/zx/r-nocon.sh
+sleep 3000
+key 0x45
+sleep 800
+key 0x40 0x66
+sleep 100
+key 0x4C
+key 0x44
+sleep 600
+quit
+EOF
+{
+    echo "mkdir /root/zx"; echo "mkdir /.config"; echo "mkdir /.config/zdesk"
+    echo "write $D/amiga /.config/zdesk/amiga"
+    for f in s.txt r-nocon.sh; do echo "write $D/$f /root/zx/$f"; done
+    echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
+} > "$OUT/debugfs.cmd"
+debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
+cat > "$OUT/zd-script.txt" <<'EOF'
+wait zenix:/# 150
+sleep 2
+send mkdir -p /.config/zenith; echo theme daylight > /.config/zenith/settings\r
+sleep 2
+send ztgallery -fb 800x600x4 -s /root/zx/s.txt\r
+wait zenith: leaving 1500
+sleep 8
+send sync; echo zd-end-$((40+2))\r
+wait zd-end-42 60
+shot end
+EOF
+ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py fsuae/a1200-020-fast.fs-uae \
+    "$OUT/zd.fs-uae" || exit 1
+ZOOMOUT=0 SHOT_LIMIT=1600 timeout -k 20 1700 python3 tools/shot.py "$OUT/zd.fs-uae" "$OUT/zd-script.txt" "$OUT/zd" \
+    >"$OUT/shot.log" 2>&1
+L=$OUT/zd-serial.txt; tr -d '\r' < "$OUT/zd.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
+for f in amiga-list amiga-ask amiga-back; do
+    debugfs -R "dump /root/zx/$f.raw $OUT/$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
+    [ -s "$OUT/$f.raw" ] && python3 tools/ztmodel.py png "$OUT/$f.raw" 800 600 4 "$OUT/$f.png" >/dev/null 2>&1
+done
+debugfs -R "dump /root/zx/nocon.txt $OUT/nocon.txt" "$B/zenix.hdf" >/dev/null 2>&1
+grep -a 'zenith-amiga: \|^zine: \|display: ' "$L" | sed 's/^/  /' | head -60
+
+has() { grep -aqF -- "$1" "$L"; }
+has "zenith-amiga: 3 programs (/.config/zdesk/amiga)" && ok "Amiga Programs read the catalogue (three lines)" ||
+    no "the catalogue: $(grep -a 'programs (' "$L" | head -1)"
+n=$(grep -acF "zenith-amiga: asked: Hand the machine to Hello? (/bin/zine /tests/zine/zhello)" "$L")
+[ "$n" = 2 ] && has "zenith-amiga: cancelled Hello" && has "zenith-amiga: handed over: Hello" &&
+    ok "the question before the hand-over: Esc cancelled it, Return answered it (asked $n times)" ||
+    no "the question: asked $n times, $(grep -a 'cancelled\|handed over' "$L" | head -2)"
+has "zenith-amiga: start Hello (the whole machine): /bin/zine /tests/zine/zhello" && ok "zine started for the whole machine" ||
+    no "zine not started: $(grep -a 'zenith-amiga: start' "$L" | head -2)"
+grep -aq 'did not let go of console' "$L" && no "the display server did not answer the release" ||
+    ok "the display server let go of the screen when asked (no forced switch)"
+has "zine: filesystems synced; handing the machine to an Amiga program" && grep -aqE '^zine: back after [0-9]+ s \(0\)' "$L" &&
+    ok "the kernel handed the machine over and had it back (status 0)" ||
+    no "the hand-over: $(grep -a '^zine: ' "$L" | tail -3)"
+has "zenith-amiga: Hello ended, status 0: ZINE: zhello ended (return code 0)" && has "hello from an AmigaOS program" &&
+    ok "zine's lines came back through Amiga Programs' pipe (zhello's own line, its end shown in the bar)" ||
+    no "zhello's end: $(grep -a 'Hello ended' "$L" | head -1)"
+if [ -s "$OUT/amiga-list.raw" ] && [ -s "$OUT/amiga-back.raw" ]; then
+    r=$(python3 - "$OUT/amiga-list.raw" "$OUT/amiga-back.raw" <<'EOF'
+import sys
+a = open(sys.argv[1], "rb").read(); b = open(sys.argv[2], "rb").read()
+n = min(len(a), len(b)) // 4
+same = sum(1 for i in range(0, n * 4, 4) if a[i + 1:i + 4] == b[i + 1:i + 4])
+print("%d %d" % (same * 100 // max(n, 1), n))
+EOF
+)
+    pct=${r%% *}
+    [ "$pct" -ge 90 ] && ok "the desktop came back as it was ($pct% of the screen's pixels as before the hand-over)" ||
+        no "the desktop after the hand-over: $pct% of the pixels as before"
+else
+    no "the screen dumps are missing"
+fi
+has "zenith-amiga: start Guest hello (a window): /bin/sh -c zine -g '/tests/zine/ghello'" &&
+    has "zenith-amiga: Guest hello ended, status 0" && ! has "Hand the machine to Guest hello? (/bin/sh" &&
+    ok "the guest started at once in a window (no question) and ended 0" ||
+    no "the guest: $(grep -a 'Guest hello' "$L" | head -3)"
+has "zenith-amiga: asked: Hand the machine to Guest hello? (/bin/zine -t /tests/zine/ghello)" &&
+    ok "Ctrl+T asks to run the guest on the whole machine (zine -t)" || no "Ctrl+T: $(grep -a 'Guest hello?' "$L" | head -1)"
+grep -q "zine: not allowed here (only at the Amiga's own console, or from the desktop's Amiga Programs)" "$OUT/nocon.txt" &&
+    grep -q 'status 1' "$OUT/nocon.txt" && ok "zine without the console as standard input is refused, status 1" ||
+    no "the refusal: $(cat "$OUT/nocon.txt" 2>/dev/null | head -2)"
+if [ -n "$ZD_SHOTS" ]; then mkdir -p "$ZD_SHOTS" && cp "$OUT"/amiga-*.png "$ZD_SHOTS/" 2>/dev/null; fi
+exit $((1 - pass))
