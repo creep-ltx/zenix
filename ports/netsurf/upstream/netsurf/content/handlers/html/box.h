@@ -102,9 +102,9 @@ enum box_side { TOP, RIGHT, BOTTOM, LEFT };
  * Container for box border details
  */
 struct box_border {
-	enum css_border_style_e style;	/**< border-style */
 	css_color c;			/**< border-color value */
 	int width;			/**< border-width (pixels) */
+	uint8_t style;	/**< border-style (enum css_border_style_e; Zenix slim-box: a byte) */
 };
 
 
@@ -176,14 +176,19 @@ struct object_params {
  */
 struct box {
 	/**
-	 * Type of box.
+	 * Type of box (box_type; Zenix slim-box: a byte).
 	 */
-	box_type type;
+	uint8_t type;
 
 	/**
-	 * Box flags
+	 * (Zenix slim-box) the arena the box came from (box_manipulate.c), 0 none
 	 */
-	box_flags flags;
+	uint8_t arena;
+
+	/**
+	 * Box flags (box_flags; Zenix slim-box: 16 bits)
+	 */
+	uint16_t flags;
 
 	/**
 	 * DOM node that generated this box or NULL

@@ -1,0 +1,213 @@
+Zenix patch slim-libdom: libdom's strings and attributes smaller (DESIGN D85, docs/d85-browser-memory.md section 4)
+
+What: (1) dom_string_create makes one block, the characters after the header (was two); (2) every text node shares
+one "#text" name (was a new string each); (3) an attribute keeps its value as a string in the attribute node itself,
+not in a text node under it (dom_attr_get_value, textContent and nodeValue read it there; a text node a script
+appends under an attribute is still read as before); (4) dom_element_zslim(element, attrs, text): an element's
+attributes and class list, and its text children, let go without mutation events (zenith-web without JavaScript,
+zenix/zslim.c, once NetSurf has built the boxes).
+Why: aminet.net's front page held 11.1 MB in zenith-web; its DOM was ~4.8 MB of it in ~100,000 small blocks, each
+with Zenix's allocator's 8-byte header: an attribute cost ~280 bytes (node, text node, its own "#text", the value in
+two blocks). WHATWG DOM's Attr has no children, so (3) changes nothing a script may rely on.
+Measured (PC, 32-bit, the same files, priced as Zenix's allocator; aminet.net's front page, 2026-12-17): (1)-(3)
+11.43 -> 10.06 MB in use, 156,387 -> 109,916 blocks, the page drawn the same; (4) with zslim.c's first pass:
+9.41 -> 7.57 MB (tools/browser-host-test.sh checks every test page and Aminet drawn the same with and without).
+From: Zenix (GPL-2.0-only for the new lines; libdom is MIT).
+
+diff --git a/libdom/src/core/attr.c b/libdom/src/core/attr.c
+index 8fcaac38..523d0e66 100644
+--- a/libdom/src/core/attr.c
++++ b/libdom/src/core/attr.c
+@@ -446,6 +446,13 @@ dom_exception _dom_attr_get_value(struct dom_attr *attr,
+ 	dom_string *value, *temp;
+ 	dom_exception err;
+         
++	/* (Zenix slim-libdom: the value kept in the attribute itself, as
++	 * _dom_attr_set_value stores it) */
++	if (a->first_child == NULL && a->value != NULL) {
++		*result = dom_string_ref(a->value);
++		return DOM_NO_ERR;
++	}
++
+ 	/* Attempt to shortcut for a single text node child with value */
+ 	if ((a->first_child != NULL) && 
+ 	    (a->first_child == a->last_child) &&
+@@ -563,12 +570,14 @@ dom_exception _dom_attr_set_value(struct dom_attr *attr,
+ 		return err;
+ 	}
+ 
+-	/* Create text node containing new value */
+-	err = dom_document_create_text_node(a->owner, parsed, &text);
+-	dom_string_unref(parsed);
+-	if (err != DOM_NO_ERR)
+-		return err;
+-	
++	/* (Zenix slim-libdom: the value is kept in the attribute node itself,
++	 * not in a text node under it: WHATWG DOM's Attr has no children,
++	 * and a text node with its name cost ~130 bytes an attribute) */
++	(void) text;
++	if (a->value != NULL)
++		dom_string_unref(a->value);
++	a->value = parsed;
++
+ 	/* Destroy children of this node */
+ 	for (c = a->first_child; c != NULL; c = d) {
+ 		d = c->next;
+@@ -583,11 +592,7 @@ dom_exception _dom_attr_set_value(struct dom_attr *attr,
+ 		dom_node_try_destroy(c);
+ 	}
+ 
+-	/* And insert the text node as the value */
+-	((struct dom_node_internal *) text)->parent = a;
+-	a->first_child = a->last_child = (struct dom_node_internal *) text;
+-	dom_node_unref(text);
+-	dom_node_remove_pending(text);
++	a->first_child = a->last_child = NULL;
+ 
+ 	/* Now the attribute node is specified */
+ 	attr->specified = true;
+diff --git a/libdom/src/core/document.c b/libdom/src/core/document.c
+index 40d4cd9b..6a233954 100644
+--- a/libdom/src/core/document.c
++++ b/libdom/src/core/document.c
+@@ -489,16 +489,19 @@ dom_exception _dom_document_create_document_fragment(dom_document *doc,
+ dom_exception _dom_document_create_text_node(dom_document *doc,
+ 		dom_string *data, dom_text **result)
+ {
+-	dom_string *name;
++	/* (Zenix slim-libdom: every text node shares one "#text", kept
++	 * for the program's life; it was a new string for each node) */
++	static dom_string *name;
+ 	dom_exception err;
+ 
+-	err = dom_string_create((const uint8_t *) "#text", 
+-			SLEN("#text"), &name);
+-	if (err != DOM_NO_ERR)
+-		return err;
+-	
++	if (name == NULL) {
++		err = dom_string_create((const uint8_t *) "#text",
++				SLEN("#text"), &name);
++		if (err != DOM_NO_ERR)
++			return err;
++	}
++
+ 	err = _dom_text_create(doc, name, data, result);
+-	dom_string_unref(name);
+ 
+ 	return err;
+ }
+diff --git a/libdom/src/core/element.c b/libdom/src/core/element.c
+index 05dc8c6d..94f4fddc 100644
+--- a/libdom/src/core/element.c
++++ b/libdom/src/core/element.c
+@@ -2408,3 +2408,45 @@ bool attributes_equal(void *p1, void *p2)
+ }
+ /*------------------ End of namednodemap functions -----------------------*/
+ 
++
++/**
++ * (Zenix slim-libdom, DESIGN D85) Let go of an element's attributes (and its
++ * class list) and of its text children, without mutation events: for a page
++ * whose scripts never run, once NetSurf has built its boxes (zenith-web's
++ * zslim.c says which elements keep theirs).
++ *
++ * \param ele    The element
++ * \param attrs  Its attributes and classes go
++ * \param text   Its text children go
++ */
++void dom_element_zslim(dom_element *ele, bool attrs, bool text)
++{
++	dom_node_internal *n = (dom_node_internal *) ele, *c, *d;
++
++	if (attrs) {
++		if (ele->attributes != NULL) {
++			_dom_element_attr_list_destroy(ele->attributes);
++			ele->attributes = NULL;
++		}
++		_dom_element_destroy_classes(ele);
++	}
++	if (!text)
++		return;
++	for (c = n->first_child; c != NULL; c = d) {
++		d = c->next;
++		if (c->type != DOM_TEXT_NODE)
++			continue;
++		if (c->previous != NULL)
++			c->previous->next = c->next;
++		else
++			n->first_child = c->next;
++		if (c->next != NULL)
++			c->next->previous = c->previous;
++		else
++			n->last_child = c->previous;
++		c->parent = NULL;
++		c->previous = NULL;
++		c->next = NULL;
++		dom_node_try_destroy(c);
++	}
++}
+diff --git a/libdom/src/core/node.c b/libdom/src/core/node.c
+index 12187427..4175db56 100644
+--- a/libdom/src/core/node.c
++++ b/libdom/src/core/node.c
+@@ -1452,6 +1452,13 @@ dom_exception _dom_node_get_text_content(dom_node_internal *node,
+ 	dom_string *ret = NULL;
+ 
+ 	assert(node->owner != NULL);
++
++	/* (Zenix slim-libdom: an attribute's value is in the node) */
++	if (node->type == DOM_ATTRIBUTE_NODE && node->first_child == NULL &&
++			node->value != NULL) {
++		*result = dom_string_ref(node->value);
++		return DOM_NO_ERR;
++	}
+ 	
+ 	for (n = node->first_child; n != NULL; n = n->next) {
+ 		if (n->type == DOM_COMMENT_NODE ||
+diff --git a/libdom/src/core/string.c b/libdom/src/core/string.c
+index f140a3a4..47b685ea 100644
+--- a/libdom/src/core/string.c
++++ b/libdom/src/core/string.c
+@@ -66,7 +66,10 @@ void dom_string_destroy(dom_string *str)
+ 			}
+ 			break;
+ 		case DOM_STRING_CDATA:
+-			free(istr->data.cdata.ptr);
++			/* (Zenix slim-libdom: dom_string_create's characters
++			 * follow the header in its one block) */
++			if (istr->data.cdata.ptr != (uint8_t *) (istr + 1))
++				free(istr->data.cdata.ptr);
+ 			break;
+ 		}
+ 
+@@ -98,15 +101,13 @@ dom_exception dom_string_create(const uint8_t *ptr, size_t len,
+ 		len = 0;
+ 	}
+ 
+-	ret = malloc(sizeof(*ret));
++	/* (Zenix slim-libdom: one block, the characters after the
++	 * header, not two) */
++	ret = malloc(sizeof(*ret) + len + 1);
+ 	if (ret == NULL)
+ 		return DOM_NO_MEM_ERR;
+ 
+-	ret->data.cdata.ptr = malloc(len + 1);
+-	if (ret->data.cdata.ptr == NULL) {
+-		free(ret);
+-		return DOM_NO_MEM_ERR;
+-	}
++	ret->data.cdata.ptr = (uint8_t *) (ret + 1);
+ 
+ 	memcpy(ret->data.cdata.ptr, ptr, len);
+ 	ret->data.cdata.ptr[len] = '\0';
+@@ -187,7 +188,8 @@ dom_exception dom_string_intern(dom_string *str,
+ 			return _dom_exception_from_lwc_error(lerr);
+ 		}
+ 
+-		free(istr->data.cdata.ptr);
++		if (istr->data.cdata.ptr != (uint8_t *) (istr + 1))
++			free(istr->data.cdata.ptr);
+ 
+ 		istr->data.intern = ret;
+ 

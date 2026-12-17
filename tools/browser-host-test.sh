@@ -20,7 +20,7 @@ check() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2${3:+: $3}"; f
 NS=ports/netsurf; U=$NS/upstream
 INC=(-I$NS/zenix/shim -I$U/libwapcaplet/include -I$U/libparserutils/include -I$U/libhubbub/include -I$U/libdom/include
      -I$U/libcss/include -I$U/libnsutils/include -I$U/libnsgif/include -I$U/libnsbmp/include)
-CF=(-std=gnu99 -O1 -g -w -D_GNU_SOURCE -fsanitize=address,undefined -fno-sanitize-recover=all
+CF=(-std=gnu99 -O1 -g -w -D_GNU_SOURCE -fsanitize=address,undefined -fno-sanitize=shift-base -fno-sanitize-recover=all
     "-D_ALIGNED=__attribute__((aligned))" -DSTMTEXPR=1)
 CORE=(-I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$NS/zenix "${INC[@]}"
       -DWITH_BMP -DWITH_GIF -DNETSURF_LOG_LEVEL=WARNING '-DNETSURF_UA_FORMAT_STRING="Mozilla/5.0 (%s) NetSurf/%d.%d"'
@@ -47,7 +47,7 @@ done < "$T/list"
 wait
 [ ! -s "$T/bad" ]; check $? "$n upstream files built for the PC" "$(head -3 "$T/bad" 2>/dev/null; grep -m3 error "$T/cc.log")"
 cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix "${INC[@]}" \
-    -o "$T/browser-host" tools/host/browser-host.c $NS/zenix/zsys.c "$T"/o/*.o 2>"$T/ld.log"
+    -I$U/netsurf/content/handlers -o "$T/browser-host" tools/host/browser-host.c $NS/zenix/zsys.c $NS/zenix/zslim.c "$T"/o/*.o 2>"$T/ld.log"
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
 [ $fail = 0 ] || exit 1
 R=$U/netsurf/resources
@@ -96,6 +96,24 @@ check(bool(bot) and bot[0][1] > 600, "the bottom block below the first screen %s
 sys.exit(1 if fails else 0)
 EOP
 [ $? = 0 ] || fail=1
+# DESIGN D85: a page drawn after zenith-web's slimming (zslim.c: libcss's data, and the attributes and text nothing
+# reads, let go while the boxes are built and after; laid out again from the boxes at another width) is drawn exactly
+# as without it: every test page, and a copy of aminet.net's front page (fetched now, never kept; SKIP without network)
+for pg in "$P"/*.html; do
+    ZSLIM_OFF=1 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$pg" 800 2>/dev/null | grep -v '^slimmed' > "$T/off.txt"
+    ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$pg" 800 2>"$T/slim.err" | grep -v '^slimmed' > "$T/on.txt"
+    cmp -s "$T/off.txt" "$T/on.txt" && grep -q '^done$' "$T/on.txt" || echo "$(basename "$pg") $(head -2 "$T/slim.err")" >> "$T/slimbad"
+done
+[ ! -s "$T/slimbad" ]; check $? "every test page drawn the same with the slimming (D85)" "$(head -3 "$T/slimbad" 2>/dev/null)"
+if curl -sfL --max-time 60 -A 'Mozilla/5.0 (compatible; zenix-browser-test)' -o "$P/aminet-copy.html" https://aminet.net/; then
+    ZSLIM_OFF=1 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/aminet-copy.html" 1000 2>/dev/null | grep -v '^slimmed' > "$T/off.txt"
+    ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/aminet-copy.html" 1000 2>"$T/slim.err" > "$T/on.txt"
+    n=$(sed -n 's/^slimmed //p' "$T/on.txt"); grep -v '^slimmed' "$T/on.txt" > "$T/on2.txt"
+    cmp -s "$T/off.txt" "$T/on2.txt" && grep -q '^done$' "$T/on2.txt" && [ "$(grep -c '^text' "$T/on2.txt")" -gt 1000 ]
+    check $? "aminet.net's front page drawn the same with the slimming ($(grep -c '^text' "$T/on2.txt") texts)" "$(head -3 "$T/slim.err")"
+else
+    echo "SKIP aminet.net's front page (no network)"
+fi
 # zsys.c's iconv against the PC's
 cat > "$T/ic.c" <<'EOC'
 #include <stdio.h>

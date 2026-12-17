@@ -27,6 +27,7 @@
 #include "netsurf/layout.h"
 #include "netsurf/bitmap.h"
 #include "netsurf/content.h"
+#include "zslim.h"
 
 static int page_w = 800;
 static bool busy = true, started, quitting;
@@ -217,6 +218,8 @@ static nserror defaults(struct nsoption_s *d)
 }
 
 nserror zweb_http_register(void) { return NSERROR_OK; }     /* (no network here: file:// pages) */
+/* a measuring build's hook (tools/browser-memprof.sh): the live blocks after the page is drawn */
+void browser_host_measure(const char *when) __attribute__((weak));
 
 int main(int argc, char **argv)
 {
@@ -226,6 +229,8 @@ int main(int argc, char **argv)
     }
     res_dir = argv[1];
     if (argc > 3) page_w = atoi(argv[3]);
+    if (!getenv("ZSLIM_OFF") && !getenv("ZSLIM_NOHOOK"))
+        zslim_install();
     struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout };
     if (netsurf_register(&t) != NSERROR_OK || nsoption_init(defaults, &nsoptions, &nsoptions_default) != NSERROR_OK ||
         netsurf_init(NULL) != NSERROR_OK) {
@@ -247,6 +252,11 @@ int main(int argc, char **argv)
         struct timespec ts = { 0, 2000000 };
         nanosleep(&ts, 0);
     }
+    if (browser_host_measure && getenv("MEASURE_BUILT"))
+        browser_host_measure("built");
+    if (!getenv("ZSLIM_OFF"))           /* (zenith-web lets go of what a page without scripts no longer needs) */
+        printf("slimmed %lu\n", zslim_page(browser_window_get_content(bw)));
+    browser_window_reformat(bw, false, page_w + 200, 600);     /* (laid out again from the boxes after the slimming) */
     browser_window_reformat(bw, false, page_w, 600);
     int w, h;
     browser_window_get_extents(bw, false, &w, &h);
@@ -255,6 +265,9 @@ int main(int argc, char **argv)
     struct rect clip = { 0, 0, w, h };
     browser_window_redraw(bw, 0, 0, &clip, &ctx);
     printf("done\n");
+    fflush(stdout);
+    if (browser_host_measure)
+        browser_host_measure("drawn");
     browser_window_destroy(bw);
     netsurf_exit();
     nsoption_finalise(nsoptions, nsoptions_default);

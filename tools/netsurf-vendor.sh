@@ -117,5 +117,12 @@ done
 # the English messages (upstream's FatMessages, the "any" platform's keys)
 perl "$S/netsurf/tools/split-messages.pl" -l en -p any -f messages -o "$G/Messages" "$S/netsurf/resources/FatMessages"
 
+# Zenix's patches, in name order (each one's head says what, why and the gain): ports/netsurf/patches/*.patch (D85's
+# slim-libdom and slim-box: docs/d85-browser-memory.md)
+for p in ports/netsurf/patches/*.patch; do
+    [ -e "$p" ] || continue
+    patch -s -p1 -d "$U" --no-backup-if-mismatch < "$p" || { echo "netsurf-vendor: $p does not apply" >&2; exit 1; }
+done
+
 echo "netsurf-vendor: $(basename "$T") ($(stat -c %s "$T") bytes, sha256 $(sha256sum "$T" | cut -d' ' -f1))"
 echo "netsurf-vendor: $(find "$U" -type f | wc -l) upstream files, $(find "$G" -type f | wc -l) generated"

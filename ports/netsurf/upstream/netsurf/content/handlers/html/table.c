@@ -819,7 +819,10 @@ table_calculate_column_types(const css_unit_ctx *unit_len_ctx, struct box *table
 		/* table->col already constructed, for example frameset table */
 		return true;
 
-	table->col = col = talloc_array(table, struct column, table->columns);
+	/* (Zenix slim-box: a box is no talloc context: the column table is the
+	 * box's own, freed with it; and the last one is freed when made again) */
+	free(table->col);
+	table->col = col = malloc(sizeof(struct column) * table->columns);
 	if (!col)
 		return false;
 

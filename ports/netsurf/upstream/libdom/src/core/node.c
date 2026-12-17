@@ -1452,6 +1452,13 @@ dom_exception _dom_node_get_text_content(dom_node_internal *node,
 	dom_string *ret = NULL;
 
 	assert(node->owner != NULL);
+
+	/* (Zenix slim-libdom: an attribute's value is in the node) */
+	if (node->type == DOM_ATTRIBUTE_NODE && node->first_child == NULL &&
+			node->value != NULL) {
+		*result = dom_string_ref(node->value);
+		return DOM_NO_ERR;
+	}
 	
 	for (n = node->first_child; n != NULL; n = n->next) {
 		if (n->type == DOM_COMMENT_NODE ||

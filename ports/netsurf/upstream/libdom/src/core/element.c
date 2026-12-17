@@ -2408,3 +2408,45 @@ bool attributes_equal(void *p1, void *p2)
 }
 /*------------------ End of namednodemap functions -----------------------*/
 
+
+/**
+ * (Zenix slim-libdom, DESIGN D85) Let go of an element's attributes (and its
+ * class list) and of its text children, without mutation events: for a page
+ * whose scripts never run, once NetSurf has built its boxes (zenith-web's
+ * zslim.c says which elements keep theirs).
+ *
+ * \param ele    The element
+ * \param attrs  Its attributes and classes go
+ * \param text   Its text children go
+ */
+void dom_element_zslim(dom_element *ele, bool attrs, bool text)
+{
+	dom_node_internal *n = (dom_node_internal *) ele, *c, *d;
+
+	if (attrs) {
+		if (ele->attributes != NULL) {
+			_dom_element_attr_list_destroy(ele->attributes);
+			ele->attributes = NULL;
+		}
+		_dom_element_destroy_classes(ele);
+	}
+	if (!text)
+		return;
+	for (c = n->first_child; c != NULL; c = d) {
+		d = c->next;
+		if (c->type != DOM_TEXT_NODE)
+			continue;
+		if (c->previous != NULL)
+			c->previous->next = c->next;
+		else
+			n->first_child = c->next;
+		if (c->next != NULL)
+			c->next->previous = c->previous;
+		else
+			n->last_child = c->previous;
+		c->parent = NULL;
+		c->previous = NULL;
+		c->next = NULL;
+		dom_node_try_destroy(c);
+	}
+}

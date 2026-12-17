@@ -446,6 +446,13 @@ dom_exception _dom_attr_get_value(struct dom_attr *attr,
 	dom_string *value, *temp;
 	dom_exception err;
         
+	/* (Zenix slim-libdom: the value kept in the attribute itself, as
+	 * _dom_attr_set_value stores it) */
+	if (a->first_child == NULL && a->value != NULL) {
+		*result = dom_string_ref(a->value);
+		return DOM_NO_ERR;
+	}
+
 	/* Attempt to shortcut for a single text node child with value */
 	if ((a->first_child != NULL) && 
 	    (a->first_child == a->last_child) &&
@@ -563,12 +570,14 @@ dom_exception _dom_attr_set_value(struct dom_attr *attr,
 		return err;
 	}
 
-	/* Create text node containing new value */
-	err = dom_document_create_text_node(a->owner, parsed, &text);
-	dom_string_unref(parsed);
-	if (err != DOM_NO_ERR)
-		return err;
-	
+	/* (Zenix slim-libdom: the value is kept in the attribute node itself,
+	 * not in a text node under it: WHATWG DOM's Attr has no children,
+	 * and a text node with its name cost ~130 bytes an attribute) */
+	(void) text;
+	if (a->value != NULL)
+		dom_string_unref(a->value);
+	a->value = parsed;
+
 	/* Destroy children of this node */
 	for (c = a->first_child; c != NULL; c = d) {
 		d = c->next;
@@ -583,11 +592,7 @@ dom_exception _dom_attr_set_value(struct dom_attr *attr,
 		dom_node_try_destroy(c);
 	}
 
-	/* And insert the text node as the value */
-	((struct dom_node_internal *) text)->parent = a;
-	a->first_child = a->last_child = (struct dom_node_internal *) text;
-	dom_node_unref(text);
-	dom_node_remove_pending(text);
+	a->first_child = a->last_child = NULL;
 
 	/* Now the attribute node is specified */
 	attr->specified = true;

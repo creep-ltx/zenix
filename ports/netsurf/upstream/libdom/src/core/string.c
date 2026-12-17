@@ -66,7 +66,10 @@ void dom_string_destroy(dom_string *str)
 			}
 			break;
 		case DOM_STRING_CDATA:
-			free(istr->data.cdata.ptr);
+			/* (Zenix slim-libdom: dom_string_create's characters
+			 * follow the header in its one block) */
+			if (istr->data.cdata.ptr != (uint8_t *) (istr + 1))
+				free(istr->data.cdata.ptr);
 			break;
 		}
 
@@ -98,15 +101,13 @@ dom_exception dom_string_create(const uint8_t *ptr, size_t len,
 		len = 0;
 	}
 
-	ret = malloc(sizeof(*ret));
+	/* (Zenix slim-libdom: one block, the characters after the
+	 * header, not two) */
+	ret = malloc(sizeof(*ret) + len + 1);
 	if (ret == NULL)
 		return DOM_NO_MEM_ERR;
 
-	ret->data.cdata.ptr = malloc(len + 1);
-	if (ret->data.cdata.ptr == NULL) {
-		free(ret);
-		return DOM_NO_MEM_ERR;
-	}
+	ret->data.cdata.ptr = (uint8_t *) (ret + 1);
 
 	memcpy(ret->data.cdata.ptr, ptr, len);
 	ret->data.cdata.ptr[len] = '\0';
@@ -187,7 +188,8 @@ dom_exception dom_string_intern(dom_string *str,
 			return _dom_exception_from_lwc_error(lerr);
 		}
 
-		free(istr->data.cdata.ptr);
+		if (istr->data.cdata.ptr != (uint8_t *) (istr + 1))
+			free(istr->data.cdata.ptr);
 
 		istr->data.intern = ret;
 

@@ -489,16 +489,19 @@ dom_exception _dom_document_create_document_fragment(dom_document *doc,
 dom_exception _dom_document_create_text_node(dom_document *doc,
 		dom_string *data, dom_text **result)
 {
-	dom_string *name;
+	/* (Zenix slim-libdom: every text node shares one "#text", kept
+	 * for the program's life; it was a new string for each node) */
+	static dom_string *name;
 	dom_exception err;
 
-	err = dom_string_create((const uint8_t *) "#text", 
-			SLEN("#text"), &name);
-	if (err != DOM_NO_ERR)
-		return err;
-	
+	if (name == NULL) {
+		err = dom_string_create((const uint8_t *) "#text",
+				SLEN("#text"), &name);
+		if (err != DOM_NO_ERR)
+			return err;
+	}
+
 	err = _dom_text_create(doc, name, data, result);
-	dom_string_unref(name);
 
 	return err;
 }

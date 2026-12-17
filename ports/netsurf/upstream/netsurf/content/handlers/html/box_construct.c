@@ -767,10 +767,21 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
  *
  * This will be called after all children of an element have been processed
  */
+/**
+ * (Zenix slim-box, DESIGN D85) Called when an element's subtree has been
+ * converted, before its own completion: zenith-web without JavaScript lets go
+ * there of what its children no longer need (zenix/zslim.c), so a page's
+ * peak is not its whole DOM and its whole box tree at once. NULL: nothing.
+ */
+void (*box_construct_after_hook)(dom_node *n, html_content *content);
+
 static void box_construct_element_after(dom_node *n, html_content *content)
 {
 	struct box_construct_props props;
 	struct box *box = box_for_node(n);
+
+	if (box_construct_after_hook != NULL)
+		box_construct_after_hook(n, content);
 
 	assert(box != NULL);
 

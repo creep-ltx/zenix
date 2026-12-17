@@ -1,0 +1,247 @@
+Zenix patch slim-box: boxes from an arena, a little smaller, and a hook as each element is done (DESIGN D85,
+docs/d85-browser-memory.md section 4)
+
+What: (1) struct box from an arena per talloc context (chunks of 14 boxes, a free list; the arena is a talloc child
+of the content's bctx and runs every live box's destructor when it goes), not a talloc block each; table.c's column
+array is the table box's own malloc'd block, freed with it (a box is no talloc context now); (2) struct box's type a
+byte and its flags 16 bits (with the arena's number in the byte between), a border's style a byte; (3)
+box_construct_after_hook, called as box_construct_element_after begins (an element's subtree converted): zenith-web
+without JavaScript lets go there of its children's selection data, attributes and text (zenix/zslim.c), so a page's
+peak is not its whole DOM and its whole box tree at once. NULL (zenith-web-js): nothing.
+Why: aminet.net's front page makes 13,793 boxes of 272 bytes, and talloc's 48-byte header and the allocator's 8
+were a fifth of each (0.77 MB); its DOM and box tree at once were its peak.
+Measured (PC, 32-bit, priced as Zenix's allocator; aminet.net, 2026-12-17): (1)+(2) 7.57 -> 6.76 MB in use, peak
+9.45 MB; with (3) the peak 9.45 -> 7.42 MB. The page drawn the same (tools/browser-host-test.sh).
+From: Zenix (GPL-2.0-only, as NetSurf).
+
+diff --git a/netsurf/content/handlers/html/box.h b/netsurf/content/handlers/html/box.h
+index df2b99d8..58c18ef8 100644
+--- a/netsurf/content/handlers/html/box.h
++++ b/netsurf/content/handlers/html/box.h
+@@ -102,9 +102,9 @@ enum box_side { TOP, RIGHT, BOTTOM, LEFT };
+  * Container for box border details
+  */
+ struct box_border {
+-	enum css_border_style_e style;	/**< border-style */
+ 	css_color c;			/**< border-color value */
+ 	int width;			/**< border-width (pixels) */
++	uint8_t style;	/**< border-style (enum css_border_style_e; Zenix slim-box: a byte) */
+ };
+ 
+ 
+@@ -176,14 +176,19 @@ struct object_params {
+  */
+ struct box {
+ 	/**
+-	 * Type of box.
++	 * Type of box (box_type; Zenix slim-box: a byte).
+ 	 */
+-	box_type type;
++	uint8_t type;
+ 
+ 	/**
+-	 * Box flags
++	 * (Zenix slim-box) the arena the box came from (box_manipulate.c), 0 none
+ 	 */
+-	box_flags flags;
++	uint8_t arena;
++
++	/**
++	 * Box flags (box_flags; Zenix slim-box: 16 bits)
++	 */
++	uint16_t flags;
+ 
+ 	/**
+ 	 * DOM node that generated this box or NULL
+diff --git a/netsurf/content/handlers/html/box_construct.c b/netsurf/content/handlers/html/box_construct.c
+index 8519c2b1..1783abb3 100644
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -767,11 +767,22 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+  *
+  * This will be called after all children of an element have been processed
+  */
++/**
++ * (Zenix slim-box, DESIGN D85) Called when an element's subtree has been
++ * converted, before its own completion: zenith-web without JavaScript lets go
++ * there of what its children no longer need (zenix/zslim.c), so a page's
++ * peak is not its whole DOM and its whole box tree at once. NULL: nothing.
++ */
++void (*box_construct_after_hook)(dom_node *n, html_content *content);
++
+ static void box_construct_element_after(dom_node *n, html_content *content)
+ {
+ 	struct box_construct_props props;
+ 	struct box *box = box_for_node(n);
+ 
++	if (box_construct_after_hook != NULL)
++		box_construct_after_hook(n, content);
++
+ 	assert(box != NULL);
+ 
+ 	box_extract_properties(n, &props);
+diff --git a/netsurf/content/handlers/html/box_manipulate.c b/netsurf/content/handlers/html/box_manipulate.c
+index 8073a7fd..861b56f6 100644
+--- a/netsurf/content/handlers/html/box_manipulate.c
++++ b/netsurf/content/handlers/html/box_manipulate.c
+@@ -67,6 +67,9 @@ static int box_talloc_destructor(struct box *b)
+ 		lwc_string_unref(b->id);
+ 	}
+ 
++	free(b->col);			/* (Zenix slim-box: table.c's malloc) */
++	b->col = NULL;
++
+ 	if (b->node != NULL) {
+ 		dom_node_unref(b->node);
+ 	}
+@@ -87,6 +90,110 @@ static int box_talloc_destructor(struct box *b)
+ }
+ 
+ 
++/*
++ * (Zenix slim-box, DESIGN D85) Boxes come from an arena per talloc context
++ * (the content's bctx), in chunks of BOX_CHUNK, not one talloc block each:
++ * talloc's 48-byte header and the allocator's 8 bytes were a fifth of every
++ * box (aminet.net's front page: 13,793 boxes, 0.77 MB). A freed box runs the
++ * destructor it had and goes on its arena's free list; the arena goes with its
++ * context (a talloc child of it), running the destructor of every box still
++ * in use, as talloc did. box->arena names the arena (1..BOX_ARENAS).
++ */
++#define BOX_CHUNK 14
++#define BOX_ARENAS 255
++#define BOX_UNUSED 0xff			/* box->type of a box not in use */
++struct box_chunk {
++	struct box_chunk *next;
++	struct box b[BOX_CHUNK];
++};
++struct box_arena {
++	const void *ctx;
++	struct box_chunk *chunks;
++	struct box *free;		/* (the next one in ->next) */
++};
++static struct box_arena *box_arenas[BOX_ARENAS + 1];
++
++static int box_arena_destructor(struct box_arena **ref)
++{
++	struct box_arena *a = *ref;
++	struct box_chunk *c, *d;
++	int i;
++
++	for (c = a->chunks; c != NULL; c = d) {
++		d = c->next;
++		for (i = 0; i < BOX_CHUNK; i++)
++			if (c->b[i].type != BOX_UNUSED)
++				box_talloc_destructor(&c->b[i]);
++		free(c);
++	}
++	for (i = 1; i <= BOX_ARENAS; i++)
++		if (box_arenas[i] == a)
++			box_arenas[i] = NULL;
++	free(a);
++	return 0;
++}
++
++static struct box *box_arena_alloc(void *ctx)
++{
++	struct box_arena *a = NULL, **ref;
++	struct box_chunk *c;
++	struct box *b;
++	int i, id = 0, gap = 0;
++
++	for (i = 1; i <= BOX_ARENAS; i++) {
++		if (box_arenas[i] != NULL && box_arenas[i]->ctx == ctx) {
++			id = i;
++			break;
++		}
++		if (box_arenas[i] == NULL && gap == 0)
++			gap = i;
++	}
++	if (id == 0) {
++		if (gap == 0)
++			return NULL;
++		a = calloc(1, sizeof *a);
++		ref = talloc(ctx, struct box_arena *);
++		if (a == NULL || ref == NULL) {
++			free(a);
++			talloc_free(ref);
++			return NULL;
++		}
++		a->ctx = ctx;
++		*ref = a;
++		talloc_set_destructor(ref, box_arena_destructor);
++		box_arenas[id = gap] = a;
++	}
++	a = box_arenas[id];
++	if (a->free == NULL) {
++		c = malloc(sizeof *c);
++		if (c == NULL)
++			return NULL;
++		c->next = a->chunks;
++		a->chunks = c;
++		for (i = BOX_CHUNK - 1; i >= 0; i--) {
++			c->b[i].type = BOX_UNUSED;
++			c->b[i].arena = id;
++			c->b[i].next = a->free;
++			a->free = &c->b[i];
++		}
++	}
++	b = a->free;
++	a->free = b->next;
++	b->arena = id;
++	return b;
++}
++
++static void box_arena_free(struct box *b)
++{
++	struct box_arena *a = box_arenas[b->arena];
++
++	box_talloc_destructor(b);
++	b->type = BOX_UNUSED;
++	b->next = a->free;
++	a->free = b;
++}
++
++
+ /* Exported function documented in html/box.h */
+ struct box *
+ box_create(css_select_results *styles,
+@@ -101,13 +208,11 @@ box_create(css_select_results *styles,
+ 	unsigned int i;
+ 	struct box *box;
+ 
+-	box = talloc(context, struct box);
++	box = box_arena_alloc(context);
+ 	if (!box) {
+ 		return 0;
+ 	}
+ 
+-	talloc_set_destructor(box, box_talloc_destructor);
+-
+ 	box->type = BOX_INLINE;
+ 	box->flags = 0;
+ 	box->flags = style_owned ? (box->flags | STYLE_OWNED) : box->flags;
+@@ -245,7 +350,7 @@ void box_free_box(struct box *box)
+ 			css_select_results_destroy(box->styles);
+ 	}
+ 
+-	talloc_free(box);
++	box_arena_free(box);
+ }
+ 
+ 
+diff --git a/netsurf/content/handlers/html/table.c b/netsurf/content/handlers/html/table.c
+index 4ffcceab..9a12f617 100644
+--- a/netsurf/content/handlers/html/table.c
++++ b/netsurf/content/handlers/html/table.c
+@@ -819,7 +819,10 @@ table_calculate_column_types(const css_unit_ctx *unit_len_ctx, struct box *table
+ 		/* table->col already constructed, for example frameset table */
+ 		return true;
+ 
+-	table->col = col = talloc_array(table, struct column, table->columns);
++	/* (Zenix slim-box: a box is no talloc context: the column table is the
++	 * box's own, freed with it; and the last one is freed when made again) */
++	free(table->col);
++	table->col = col = malloc(sizeof(struct column) * table->columns);
+ 	if (!col)
+ 		return false;
+ 

@@ -67,6 +67,9 @@ static int box_talloc_destructor(struct box *b)
 		lwc_string_unref(b->id);
 	}
 
+	free(b->col);			/* (Zenix slim-box: table.c's malloc) */
+	b->col = NULL;
+
 	if (b->node != NULL) {
 		dom_node_unref(b->node);
 	}
@@ -87,6 +90,110 @@ static int box_talloc_destructor(struct box *b)
 }
 
 
+/*
+ * (Zenix slim-box, DESIGN D85) Boxes come from an arena per talloc context
+ * (the content's bctx), in chunks of BOX_CHUNK, not one talloc block each:
+ * talloc's 48-byte header and the allocator's 8 bytes were a fifth of every
+ * box (aminet.net's front page: 13,793 boxes, 0.77 MB). A freed box runs the
+ * destructor it had and goes on its arena's free list; the arena goes with its
+ * context (a talloc child of it), running the destructor of every box still
+ * in use, as talloc did. box->arena names the arena (1..BOX_ARENAS).
+ */
+#define BOX_CHUNK 14
+#define BOX_ARENAS 255
+#define BOX_UNUSED 0xff			/* box->type of a box not in use */
+struct box_chunk {
+	struct box_chunk *next;
+	struct box b[BOX_CHUNK];
+};
+struct box_arena {
+	const void *ctx;
+	struct box_chunk *chunks;
+	struct box *free;		/* (the next one in ->next) */
+};
+static struct box_arena *box_arenas[BOX_ARENAS + 1];
+
+static int box_arena_destructor(struct box_arena **ref)
+{
+	struct box_arena *a = *ref;
+	struct box_chunk *c, *d;
+	int i;
+
+	for (c = a->chunks; c != NULL; c = d) {
+		d = c->next;
+		for (i = 0; i < BOX_CHUNK; i++)
+			if (c->b[i].type != BOX_UNUSED)
+				box_talloc_destructor(&c->b[i]);
+		free(c);
+	}
+	for (i = 1; i <= BOX_ARENAS; i++)
+		if (box_arenas[i] == a)
+			box_arenas[i] = NULL;
+	free(a);
+	return 0;
+}
+
+static struct box *box_arena_alloc(void *ctx)
+{
+	struct box_arena *a = NULL, **ref;
+	struct box_chunk *c;
+	struct box *b;
+	int i, id = 0, gap = 0;
+
+	for (i = 1; i <= BOX_ARENAS; i++) {
+		if (box_arenas[i] != NULL && box_arenas[i]->ctx == ctx) {
+			id = i;
+			break;
+		}
+		if (box_arenas[i] == NULL && gap == 0)
+			gap = i;
+	}
+	if (id == 0) {
+		if (gap == 0)
+			return NULL;
+		a = calloc(1, sizeof *a);
+		ref = talloc(ctx, struct box_arena *);
+		if (a == NULL || ref == NULL) {
+			free(a);
+			talloc_free(ref);
+			return NULL;
+		}
+		a->ctx = ctx;
+		*ref = a;
+		talloc_set_destructor(ref, box_arena_destructor);
+		box_arenas[id = gap] = a;
+	}
+	a = box_arenas[id];
+	if (a->free == NULL) {
+		c = malloc(sizeof *c);
+		if (c == NULL)
+			return NULL;
+		c->next = a->chunks;
+		a->chunks = c;
+		for (i = BOX_CHUNK - 1; i >= 0; i--) {
+			c->b[i].type = BOX_UNUSED;
+			c->b[i].arena = id;
+			c->b[i].next = a->free;
+			a->free = &c->b[i];
+		}
+	}
+	b = a->free;
+	a->free = b->next;
+	b->arena = id;
+	return b;
+}
+
+static void box_arena_free(struct box *b)
+{
+	struct box_arena *a = box_arenas[b->arena];
+
+	box_talloc_destructor(b);
+	b->type = BOX_UNUSED;
+	b->next = a->free;
+	a->free = b;
+}
+
+
 /* Exported function documented in html/box.h */
 struct box *
 box_create(css_select_results *styles,
@@ -101,12 +208,10 @@ box_create(css_select_results *styles,
 	unsigned int i;
 	struct box *box;
 
-	box = talloc(context, struct box);
+	box = box_arena_alloc(context);
 	if (!box) {
 		return 0;
 	}
-
-	talloc_set_destructor(box, box_talloc_destructor);
 
 	box->type = BOX_INLINE;
 	box->flags = 0;
@@ -245,7 +350,7 @@ void box_free_box(struct box *box)
 			css_select_results_destroy(box->styles);
 	}
 
-	talloc_free(box);
+	box_arena_free(box);
 }
 
 
