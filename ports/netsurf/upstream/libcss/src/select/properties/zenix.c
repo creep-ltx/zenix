@@ -113,3 +113,5 @@ css_error css__compose_##pname(const css_computed_style *parent, const css_compu
 
 ZX_IFUNCS(word_break, CSS_ZX_WORD_BREAK)
 ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)
+
+ZX_FUNCS(background_gradient, CSS_ZX_BACKGROUND_GRADIENT)       /* (Zenix patch 0027) */

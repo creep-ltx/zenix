@@ -610,5 +610,9 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
 	{
 		PROPERTY_FUNCS(overflow_wrap),
 		1,
+	},
+	{
+		PROPERTY_FUNCS(background_gradient),	/* (Zenix patch 0027) */
+		0,
 	}
 };

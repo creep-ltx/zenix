@@ -384,6 +384,241 @@ static float zs_num(const char **p)
 	if (**p == '.') for ((*p)++; **p >= '0' && **p <= '9'; f /= 10) v += (*(*p)++ - '0') * f;
 	return neg ? -v : v;
 }
+
+/* (Zenix patch 0027) gradients: linear-gradient() drawn as bands across its
+ * direction (an angle, "to" a side or corner, 180deg by default), its stops'
+ * colours (#hex, rgb(), rgba(), a few names) mixed between their places
+ * (given in % or px, else spread evenly; a see-through stop mixed with what is
+ * under the box); radial and conic ones as their stops' mean colour */
+static float zsin_deg(float d)		/* (degrees; Bhaskara's, 0.2 %) */
+{
+	float x, v;
+	d -= 360 * (int) (d / 360);
+	if (d < 0) d += 360;
+	x = d > 180 ? d - 180 : d;
+	v = x * (180 - x);
+	v = 4 * v / (40500 - v);
+	return d > 180 ? -v : v;
+}
+static bool zg_colour(const char **pp, unsigned *rgb, int *alpha)
+{
+	static const struct { const char *n; unsigned c; } nm[] = {
+		{ "transparent", 0 }, { "white", 0xffffff }, { "black", 0 },
+		{ "red", 0xff0000 }, { "green", 0x008000 }, { "blue", 0x0000ff },
+		{ "gray", 0x808080 }, { "grey", 0x808080 }, { "silver", 0xc0c0c0 },
+		{ "orange", 0xffa500 }, { "yellow", 0xffff00 }, { "purple", 0x800080 },
+		{ "navy", 0x000080 }, { "teal", 0x008080 }, { "pink", 0xffc0cb } };
+	const char *p = *pp;
+	unsigned k;
+	*alpha = 255;
+	if (*p == '#') {
+		unsigned v = 0, n = 0;
+		for (p++; (*p >= '0' && *p <= '9') || ((*p | 32) >= 'a' && (*p | 32) <= 'f'); p++, n++)
+			v = v * 16 + (*p <= '9' ? *p - '0' : (*p | 32) - 'a' + 10);
+		if (n == 3 || n == 4) {
+			if (n == 4) { *alpha = (v & 15) * 17; v >>= 4; }
+			*rgb = ((v >> 8) & 15) * 0x110000 | ((v >> 4) & 15) * 0x1100 | (v & 15) * 0x11;
+		} else if (n == 6 || n == 8) {
+			if (n == 8) { *alpha = v & 255; v >>= 8; }
+			*rgb = v;
+		} else
+			return false;
+		*pp = p;
+		return true;
+	}
+	if (!strncasecmp(p, "rgb", 3)) {
+		float c[4] = { 0, 0, 0, 1 };
+		if ((p = strchr(p, '(')) == NULL)
+			return false;
+		p++;
+		for (k = 0; k < 4 && *p && *p != ')'; k++) {
+			while (*p == ' ' || *p == ',' || *p == '/') p++;
+			c[k] = zs_num(&p);
+			if (*p == '%') { c[k] = k < 3 ? c[k] * 2.55f : c[k] / 100; p++; }
+		}
+		if (*p == ')') p++;
+		*rgb = (unsigned) c[0] << 16 | (unsigned) c[1] << 8 | (unsigned) c[2];
+		*alpha = (int) (c[3] * 255 + 0.5f);
+		*pp = p;
+		return true;
+	}
+	for (k = 0; k < sizeof nm / sizeof nm[0]; k++)
+		if (!strncasecmp(p, nm[k].n, strlen(nm[k].n))) {
+			*rgb = nm[k].c;
+			*alpha = k == 0 ? 0 : 255;
+			*pp = p + strlen(nm[k].n);
+			return true;
+		}
+	return false;
+}
+static colour zg_mix(unsigned rgb, int alpha, colour under)
+{
+	unsigned r = 0;
+	int k;
+	for (k = 0; k < 3; k++) {		/* (NetSurf's colour is 0xBBGGRR) */
+		int c = (rgb >> (16 - 8 * k)) & 255, u = (under >> (8 * k)) & 255;
+		r |= (unsigned) ((u + (c - u) * alpha / 255) & 255) << (8 * k);
+	}
+	return r;
+}
+#define ZG_STOPS 16
+static int zgradient(const struct redraw_context *ctx, struct box *box,
+		int x0, int y0, int x1, int y1, const struct rect *r,
+		colour *bg)
+{
+	lwc_string *l = css_computed_zx(box->style, CSS_ZX_BACKGROUND_GRADIENT);
+	const char *p = l ? lwc_string_data(l) : NULL, *g;
+	float ang = 180, pos[ZG_STOPS], dx, dy, len, cx, cy, big;
+	unsigned rgb[ZG_STOPS];
+	int al[ZG_STOPS], n = 0, k, bands, i, depth = 0;
+	bool linear;
+	colour under = *bg, mid = under;
+	struct rect cr;
+	plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID };
+
+	if (p == NULL || (g = strstr(p, "gradient(")) == NULL ||
+			x1 <= x0 || y1 <= y0)
+		return 0;
+	linear = g - p >= 6 && !strncmp(g - 7, "linear-", 7);
+	p = g + 9;
+	while (*p == ' ') p++;
+	if (linear && !strncmp(p, "to ", 3)) {
+		bool t = strstr(p, "top") != NULL && strstr(p, "top") < strchr(p, ',');
+		bool bo = strstr(p, "bottom") != NULL && strstr(p, "bottom") < strchr(p, ',');
+		bool le = strstr(p, "left") != NULL && strstr(p, "left") < strchr(p, ',');
+		bool ri = strstr(p, "right") != NULL && strstr(p, "right") < strchr(p, ',');
+		ang = t ? (le ? 315 : ri ? 45 : 0) : bo ? (le ? 225 : ri ? 135 : 180) :
+				le ? 270 : 90;
+		p = strchr(p, ',');
+	} else if (linear && ((*p >= '0' && *p <= '9') || *p == '-' || *p == '.')) {
+		const char *q = p;
+		float v = zs_num(&q);
+		if (!strncmp(q, "deg", 3) || !strncmp(q, "turn", 4) || !strncmp(q, "rad", 3)) {
+			ang = q[0] == 't' ? v * 360 : q[0] == 'r' ? v * 57.29578f : v;
+			p = strchr(q, ',');
+		}
+	} else if (!linear) {
+		/* (radial, conic: their shape and place skipped) */
+		const char *q = p;
+		unsigned c0;
+		int a0;
+		if (!zg_colour(&q, &c0, &a0))
+			p = strchr(p, ',');
+	}
+	if (p != NULL && *p == ',')
+		p++;
+	/* the stops */
+	while (p != NULL && *p && n < ZG_STOPS) {
+		while (*p == ' ' || *p == ',') p++;
+		if (*p == ')' || *p == 0)
+			break;
+		if (!zg_colour(&p, &rgb[n], &al[n])) {
+			/* (a stop we cannot read: skip to the next) */
+			for (depth = 0; *p && !(depth == 0 && (*p == ',' || *p == ')')); p++)
+				depth += *p == '(' ? 1 : *p == ')' ? -1 : 0;
+			continue;
+		}
+		pos[n] = -1;
+		while (*p == ' ') p++;
+		if ((*p >= '0' && *p <= '9') || *p == '-' || *p == '.') {
+			float v = zs_num(&p);
+			pos[n] = *p == '%' ? v / 100 : -2 - v;	/* (px: later) */
+			while (*p && *p != ',' && *p != ')') p++;
+		}
+		n++;
+	}
+	if (n == 0)
+		return 0;
+	dx = zsin_deg(ang);
+	dy = -zsin_deg(ang + 90 >= 360 ? ang - 270 : ang + 90);
+	len = (x1 - x0) * (dx < 0 ? -dx : dx) + (y1 - y0) * (dy < 0 ? -dy : dy);
+	if (len < 1)
+		len = 1;
+	for (k = 0; k < n; k++)			/* (px places, then the gaps) */
+		if (pos[k] <= -2)
+			pos[k] = (-2 - pos[k]) / len;
+	if (pos[0] < 0) pos[0] = 0;
+	if (pos[n - 1] < 0) pos[n - 1] = 1;
+	for (k = 1; k < n; k++) {
+		if (pos[k] >= 0) {
+			if (pos[k] < pos[k - 1]) pos[k] = pos[k - 1];
+			continue;
+		}
+		for (i = k; pos[i] < 0; i++)
+			;
+		for (; k < i; k++)
+			pos[k] = pos[k - 1] + (pos[i] - pos[k - 1]) / (i - k + 1);
+	}
+	if (!linear || n == 1) {
+		unsigned sr = 0, sg = 0, sb = 0, m = 0;
+		for (k = 0; k < n; k++)
+			if (al[k] >= 128) {
+				sr += rgb[k] >> 16; sg += (rgb[k] >> 8) & 255; sb += rgb[k] & 255; m++;
+			}
+		if (m == 0)
+			return 0;
+		ps.fill_colour = zg_mix((sr / m) << 16 | (sg / m) << 8 | sb / m, 255, under);
+		cr.x0 = x0; cr.y0 = y0; cr.x1 = x1; cr.y1 = y1;
+		*bg = ps.fill_colour;
+		if (cr.x0 < r->x0) cr.x0 = r->x0;
+		if (cr.y0 < r->y0) cr.y0 = r->y0;
+		if (cr.x1 > r->x1) cr.x1 = r->x1;
+		if (cr.y1 > r->y1) cr.y1 = r->y1;
+		if (cr.x1 <= cr.x0 || cr.y1 <= cr.y0)
+			return 1;
+		return ctx->plot->rectangle(ctx, &ps, &cr) == NSERROR_OK ? 1 : -1;
+	}
+	cr.x0 = x0 > r->x0 ? x0 : r->x0;
+	cr.y0 = y0 > r->y0 ? y0 : r->y0;
+	cr.x1 = x1 < r->x1 ? x1 : r->x1;
+	cr.y1 = y1 < r->y1 ? y1 : r->y1;
+	if (cr.x1 <= cr.x0 || cr.y1 <= cr.y0)
+		return 1;
+	if (ctx->plot->clip(ctx, &cr) != NSERROR_OK)
+		return -1;
+	cx = (x0 + x1) / 2.0f;
+	cy = (y0 + y1) / 2.0f;
+	big = (x1 - x0) + (y1 - y0);
+	bands = (int) (len / 3);
+	if (bands < 2) bands = 2;
+	if (bands > 48) bands = 48;
+	for (i = 0; i < bands; i++) {
+		float t0 = (float) i / bands, t1 = (float) (i + 1) / bands + 1.5f / len;
+		float tm = (i + 0.5f) / bands, f;
+		int pt[8], c3 = 0, a;
+		unsigned c = 0;
+		for (k = 0; k + 1 < n && pos[k + 1] < tm; k++)
+			;
+		if (k + 1 >= n || tm <= pos[0]) {
+			k = tm <= pos[0] ? 0 : n - 1;
+			c = rgb[k];
+			a = al[k];
+		} else {
+			f = pos[k + 1] > pos[k] ? (tm - pos[k]) / (pos[k + 1] - pos[k]) : 1;
+			for (c3 = 16; c3 >= 0; c3 -= 8) {
+				int u = (rgb[k] >> c3) & 255, v = (rgb[k + 1] >> c3) & 255;
+				c |= (unsigned) (u + (v - u) * f) << c3;
+			}
+			a = (int) (al[k] + (al[k + 1] - al[k]) * f);
+		}
+		ps.fill_colour = zg_mix(c, a, under);
+		if (i == bands / 2)
+			mid = ps.fill_colour;
+		{
+			float ax = cx + dx * (t0 - 0.5f) * len, ay = cy + dy * (t0 - 0.5f) * len;
+			float bx = cx + dx * (t1 - 0.5f) * len, by = cy + dy * (t1 - 0.5f) * len;
+			pt[0] = (int) (ax - dy * big); pt[1] = (int) (ay + dx * big);
+			pt[2] = (int) (ax + dy * big); pt[3] = (int) (ay - dx * big);
+			pt[4] = (int) (bx + dy * big); pt[5] = (int) (by - dx * big);
+			pt[6] = (int) (bx - dy * big); pt[7] = (int) (by + dx * big);
+		}
+		if (ctx->plot->polygon(ctx, &ps, pt, 4) != NSERROR_OK)
+			return -1;
+	}
+	*bg = mid;
+	return ctx->plot->clip(ctx, r) == NSERROR_OK ? 1 : -1;
+}
+
 static bool zshadow(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
 		int x0, int y0, int x1, int y1, colour under)
 {
@@ -1193,7 +1428,10 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
 		css_computed_background_color(background->style, &bgcol);
 
 		if (nscss_color_is_transparent(bgcol) == false) {
-			*background_colour = nscss_color_to_ns(bgcol);
+			/* (Zenix patch 0027: a see-through colour mixed with
+			 * what is under it) */
+			*background_colour = zg_mix(bgcol & 0xffffff,
+					(bgcol >> 24) & 255, *background_colour);
 			pstyle_fill_bg.fill_colour = *background_colour;
 			if (plot_colour) {
 				res = ctx->plot->rectangle(ctx, &pstyle_fill_bg, &r);
@@ -1353,7 +1591,8 @@ static bool html_redraw_inline_background(int x, int y, struct box *box,
 	css_computed_background_color(box->style, &bgcol);
 
 	if (nscss_color_is_transparent(bgcol) == false) {
-		*background_colour = nscss_color_to_ns(bgcol);
+		*background_colour = zg_mix(bgcol & 0xffffff,
+				(bgcol >> 24) & 255, *background_colour);
 		pstyle_fill_bg.fill_colour = *background_colour;
 
 		/* (Zenix patch 0025) rounded inline backgrounds (a badge):
@@ -2103,12 +2342,25 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	* optimize away non-differing inlines, only plot background
 	* for BOX_TEXT it's in an inline */
 	/* (patch 0023) rounded corners: a background and/or border drawn here instead */
-	int zrd = 0;
+	int zrd = 0, zrd_grad = 0;
 	if (box->style != NULL && box->parent != NULL && box->type != BOX_TEXT && box->type != BOX_INLINE &&
 			box->type != BOX_INLINE_END && !zshadow(ctx, box, &html->unit_len_ctx, scale,
 			x - border_left, y - border_top, x + padding_width + border_right,
 			y + padding_height + border_bottom, current_background_color & 0xffffff))
 		return false;
+	{
+		/* (Zenix patch 0027) a gradient background */
+		int zgr = 0;
+		if (box->style != NULL && box->type != BOX_TEXT &&
+				box->type != BOX_INLINE_END && box->type != BOX_INLINE)
+			zgr = zgradient(ctx, box, x - border_left, y - border_top,
+				x + padding_width + border_right,
+				y + padding_height + border_bottom, &r,
+				&current_background_color);
+		if (zgr < 0)
+			return false;
+		zrd_grad = zgr;
+	}
 	if (box->style != NULL && zrd == 0) {
 		const int zbw[4] = { border_top, border_right, border_bottom, border_left };
 		zrd = zround(ctx, box, &html->unit_len_ctx, scale, x - border_left, y - border_top,
@@ -2119,6 +2371,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
 		if (zrd & 2)
 			border_top = border_right = border_bottom = border_left = 0;
 	}
+	zrd |= zrd_grad;
 
 	if (!(zrd & 1) && bg_box && bg_box->type != BOX_BR &&
 			bg_box->type != BOX_TEXT &&

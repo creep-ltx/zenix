@@ -45,6 +45,7 @@ PROPERTY_FUNCS(box_shadow);
 PROPERTY_FUNCS(text_overflow);
 PROPERTY_FUNCS(word_break);
 PROPERTY_FUNCS(overflow_wrap);
+PROPERTY_FUNCS(background_gradient);
 
 PROPERTY_FUNCS(align_items);
 PROPERTY_FUNCS(align_self);

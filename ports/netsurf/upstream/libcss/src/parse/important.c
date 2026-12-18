@@ -99,6 +99,7 @@ void css__make_style_important(css_style *style)
 			case CSS_PROP_BORDER_BOTTOM_RIGHT_RADIUS: case CSS_PROP_BORDER_BOTTOM_LEFT_RADIUS:
 			case CSS_PROP_TRANSFORM: case CSS_PROP_BOX_SHADOW: case CSS_PROP_TEXT_OVERFLOW:
 			case CSS_PROP_WORD_BREAK: case CSS_PROP_OVERFLOW_WRAP:
+			case CSS_PROP_BACKGROUND_GRADIENT:
 				if (value == ZX_SET)
 					offset++; /* (Zenix patch 0024) string table entry */
 				break;

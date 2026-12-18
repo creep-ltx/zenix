@@ -43,8 +43,9 @@ static bool zx_token(const css_token *t, char *b, size_t *n, size_t cap)
 		return zx_add(b, n, cap, d, l) && (l && d[l - 1] == '%' ? true : zx_add(b, n, cap, "%", 1));
 	case CSS_TOKEN_FUNCTION:
 		return zx_add(b, n, cap, d, l) && (l && d[l - 1] == '(' ? true : zx_add(b, n, cap, "(", 1));
+	case CSS_TOKEN_HASH:	/* (patch 0027: with its "#": a shadow's or a stop's colour) */
+		return zx_add(b, n, cap, "#", 1) && zx_add(b, n, cap, d, l);
 	case CSS_TOKEN_IDENT: case CSS_TOKEN_NUMBER: case CSS_TOKEN_DIMENSION: case CSS_TOKEN_CHAR:
-	case CSS_TOKEN_HASH:
 		return zx_add(b, n, cap, d, l);
 	default:
 		return false;
@@ -300,8 +301,38 @@ css_error css__parse_zx(css_language *c, const css_token *property, const parser
 	for (i = 0; i < sizeof zx_names / sizeof zx_names[0]; i++)
 		if (strlen(zx_names[i].name) == nl && !strncasecmp(zx_names[i].name, name, nl))
 			break;
-	if (i == sizeof zx_names / sizeof zx_names[0])
-		return CSS_PROPERTY_NOT_SET;
+	if (i == sizeof zx_names / sizeof zx_names[0]) {
+		/* (patch 0027) background and background-image: a gradient
+		 * kept as its text (background-gradient); anything else to
+		 * the usual parser, after a "none" that clears an earlier
+		 * gradient */
+		bool grad = false;
+		if (!((nl == 10 && !strncasecmp(name, "background", 10)) ||
+				(nl == 16 && !strncasecmp(name,
+				"background-image", 16))))
+			return CSS_PROPERTY_NOT_SET;
+		for (int32_t at = *ctx; ; ) {
+			const css_token *t = parserutils_vector_iterate(v, &at);
+			if (t == NULL || tokenIsChar(t, '!'))
+				break;
+			if (t->type == CSS_TOKEN_FUNCTION && t->data.len > 9 &&
+					strstr((const char *) lwc_string_data(
+					t->idata), "gradient") != NULL)
+				grad = true;
+		}
+		if (!grad) {
+			e = zx_emit(c, style, CSS_PROP_BACKGROUND_GRADIENT,
+					"none", 4);
+			return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
+		}
+		consumeWhitespace(v, ctx);
+		if (!zx_text(v, ctx, b, sizeof b, 0)) {
+			*ctx = orig;
+			return CSS_INVALID;
+		}
+		return zx_emit(c, style, CSS_PROP_BACKGROUND_GRADIENT, b,
+				strlen(b));
+	}
 	consumeWhitespace(v, ctx);
 	if (!zx_text(v, ctx, b, sizeof b, 0)) {
 		*ctx = orig;

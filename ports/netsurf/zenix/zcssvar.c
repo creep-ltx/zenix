@@ -538,55 +538,6 @@ static bool mentions_fn(const char *s, size_t n)
 
 struct grid { bool grid, inline_, pseudo; char *cols; };
 
-/* ---- D94: a gradient (libcss 0.9.2 has none: the whole background declaration was dropped, so a dark banner's
- * white text stood on white) as one colour, the mean of its stops' (transparent ones left out) ---- */
-static int hexv(int c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
-static bool gradient_mean(const char *a, size_t n, unsigned *rgb)
-{
-    const char *e = a + n, *g = 0;
-    for (const char *q = a; q + 9 <= e; q++)
-        if (!strncasecmp(q, "gradient(", 9)) { g = q + 9; break; }
-    if (!g) return false;
-    unsigned sum[3] = { 0, 0, 0 }, k = 0;
-    for (const char *q = g; q < e; q++) {
-        unsigned c[3];
-        double al = 1;
-        if (*q == '#') {
-            int d[8], m = 0;
-            while (m < 8 && q + 1 + m < e && hexv(q[1 + m]) >= 0) { d[m] = hexv(q[1 + m]); m++; }
-            if (m == 3 || m == 4) { for (int i = 0; i < 3; i++) c[i] = (unsigned)(d[i] * 17); if (m == 4) al = d[3] / 15.0; }
-            else if (m == 6 || m == 8) { for (int i = 0; i < 3; i++) c[i] = (unsigned)(d[2 * i] * 16 + d[2 * i + 1]); if (m == 8) al = (d[6] * 16 + d[7]) / 255.0; }
-            else continue;
-            q += m;
-        } else if ((q + 4 <= e && !strncasecmp(q, "rgb(", 4)) || (q + 5 <= e && !strncasecmp(q, "rgba(", 5))) {
-            const char *r = memchr(q, '(', (size_t)(e - q)) + 1;
-            double v[4] = { 0, 0, 0, 1 };
-            int m = 0;
-            while (m < 4 && r < e && *r != ')') {
-                double x = 0, f = 0;            /* (by hand: strtod follows the locale, a decimal comma on the PC) */
-                const char *st = r;
-                while (r < e && *r >= '0' && *r <= '9') x = x * 10 + (*r++ - '0');
-                if (r < e && *r == '.') for (r++, f = 0.1; r < e && *r >= '0' && *r <= '9'; f /= 10) x += (*r++ - '0') * f;
-                if (r == st) { r++; continue; }
-                if (r < e && *r == '%') { x = m < 3 ? x * 2.55 : x / 100; r++; }
-                v[m++] = x;
-            }
-            if (m < 3) continue;
-            for (int i = 0; i < 3; i++) c[i] = v[i] < 0 ? 0 : v[i] > 255 ? 255 : (unsigned)(v[i] + 0.5);
-            al = v[3];
-            q = r;
-        } else if (q + 5 <= e && !strncasecmp(q, "white", 5)) { c[0] = c[1] = c[2] = 255; q += 4; }
-        else if (q + 5 <= e && !strncasecmp(q, "black", 5)) { c[0] = c[1] = c[2] = 0; q += 4; }
-        else continue;
-        if (al < 0.5) continue;
-        for (int i = 0; i < 3; i++) sum[i] += c[i];
-        k++;
-    }
-    if (!k) return false;
-    *rgb = (sum[0] / k) << 16 | (sum[1] / k) << 8 | sum[2] / k;
-    return true;
-}
-
 /* one declaration block [p, e) written out with its values' var()s replaced (g: its grid, for write_rules) */
 static void decls(struct out *o, const char *p, const char *e, struct grid *g)
 {
@@ -607,24 +558,7 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
         for (const char *r = v; r && r + 4 <= s; r++)
             if (!strncasecmp(r, "var(", 4)) { has = true; break; }
         bool fn = v && mentions_fn(v, (size_t)(s - v));
-        const char *pn = p;
-        size_t pnn = c ? (size_t)(c - p) : 0;
-        trim(&pn, &pnn);
-        if (c && ((pnn == 10 && !strncasecmp(pn, "background", 10)) || (pnn == 16 && !strncasecmp(pn, "background-image", 16)))) {
-            unsigned rgb;
-            struct out t = { 0, 0, 0, false };
-            if ((has ? subst(&t, v, (size_t)(s - v), loc, nloc, 0) : (emit(&t, v, (size_t)(s - v)), true)) && !t.bad && t.b &&
-                gradient_mean(t.b, t.n, &rgb)) {
-                char b[40];
-                int k = snprintf(b, sizeof b, "background-color:#%06x", rgb & 0xFFFFFFu);
-                emit(o, b, (size_t)k);
-                free(t.b);
-                if (s < e) emit(o, s, 1);
-                p = s < e ? s + 1 : e;
-                continue;
-            }
-            free(t.b);
-        }
+        /* (D104: gradients are libcss's background-gradient now, drawn by redraw.c: not made one colour here) */
         if (has) {
             size_t mark = o->n;
             emit(o, p, (size_t)(v - p));
