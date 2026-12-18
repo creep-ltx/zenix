@@ -447,7 +447,11 @@ static void dump_boxes(struct box *b)
                 for (struct box *c = b->next; c && c != b->inline_end->next; c = c->next) {
                     int cx, cy;
                     box_coords(c, &cx, &cy);
-                    if (c->type == BOX_INLINE_END) continue;
+                    if (c->type == BOX_INLINE_END) {     /* (D102: the inline's right padding and border) */
+                        int e = cx + c->padding[RIGHT] + (c->border ? c->border[RIGHT].width : 0);
+                        if (c == b->inline_end && e > x1) x1 = e;
+                        continue;
+                    }
                     if (cx < x0) x0 = cx;
                     if (cy < y0) y0 = cy;
                     if (cx + c->width > x1) x1 = cx + c->width;
