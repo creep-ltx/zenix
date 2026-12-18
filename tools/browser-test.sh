@@ -24,6 +24,9 @@
 # next start and turned off with Shift+F6. ZWEB_ONLY=js runs that part alone (no step 1 and 2, no other boot);
 # ZWEB_ONLY=sites the boot with 64 MB alone (Aminet's front page in zenith-web; the partner's sites in zenith-web-js);
 # ZWEB_ONLY=low the boot with too little memory alone.
+# ZWEB_ONLY=scale (D93, docs/d82-browser.md section 19): one start of zenith-web-js on a desktop at 1.5x (the user's
+# settings "scale 1.5"): a form field and its button, a picture, the report page's PDF button, by clicks at their
+# drawn places; screenshots OUT/zwjs-s15-*.png.
 # ZWEB_WEB_ZX=FILE puts that zenith-web on the image instead (a measuring build: ZWEB_MEMPROF, zmem.c).
 # Screenshots: OUT/zw-*.png and OUT/zwjs-*.png, copied to ZT_SHOTS as zweb-*.png and zwebjs-*.png when set.
 # usage: tools/browser-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
@@ -96,6 +99,13 @@ R=ports/netsurf/upstream/netsurf/resources
     echo "rm /root/.config/zenith-web/settings"; echo "write $D/settings /root/.config/zenith-web/settings"
     echo "rm /home/user/local.html"; echo "write tools/tests/browser/local.html /home/user/local.html"
     echo "sif /home/user/local.html mode 0100644"
+    if [ "$ONLY" = scale ]; then                      # (section 19: the desktop at 1.5x for user)
+        printf 'scale 1.5\n' > "$D/zsettings"
+        echo "mkdir /home/user/.config"; echo "mkdir /home/user/.config/zenith"
+        echo "rm /home/user/.config/zenith/settings"; echo "write $D/zsettings /home/user/.config/zenith/settings"
+        echo "sif /home/user/.config/zenith/settings mode 0100644"; echo "sif /home/user/.config/zenith/settings uid 1000"
+        echo "sif /home/user/.config uid 1000"; echo "sif /home/user/.config/zenith uid 1000"
+    fi
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2065.fs-uae"
@@ -109,12 +119,12 @@ fi
 # partner's sites in zenith-web-js there, with root's
 # script-time at its most (600 s): how long a stock 68020 takes is measured (FS-UAE's 68060 has an MMU, under which
 # ztgallery's pretend card cannot be made; a faster CPU setting hangs FS-UAE's IDE: tools/fsuae_conf.py)
-if [ -n "$ZWEB_SITES" ] && [ "$ONLY" != low ] && [ "$ONLY" != js ]; then
+if [ -n "$ZWEB_SITES" ] && [ "$ONLY" != low ] && [ "$ONLY" != js ] && [ "$ONLY" != scale ]; then
     ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=65536" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zs.fs-uae" || exit 1
     ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/zs.fs-uae" "$OUT/zs-script.txt" "$OUT/zs" \
         >"$OUT/shot-sites.log" 2>&1
 fi
-[ "$ONLY" = js ] || [ "$ONLY" = sites ] && exit 0      # (ZWEB_ONLY=js or sites: no second boot)
+[ "$ONLY" = js ] || [ "$ONLY" = sites ] || [ "$ONLY" = scale ] && exit 0      # (ZWEB_ONLY=js, sites or scale: no second boot)
 # the second boot: too little memory (8 MB of fast RAM, the pretend card's 2.5 MB in it: no Zorro III memory)
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py "$OUT/a2065.fs-uae" "$OUT/zl.fs-uae" || exit 1
 ZOOMOUT=0 SHOT_LIMIT=3000 timeout -k 20 3100 python3 tools/shot.py "$OUT/zl.fs-uae" "$OUT/zl-script.txt" "$OUT/zl" \
@@ -136,7 +146,7 @@ for f in local index page2 back scrolled tls cookie tab2 tab1 closed form get ty
     [ -s "$OUT/zw-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$f.raw" 1024 640 4 "$OUT/zw-$f.png" >/dev/null 2>&1
 done
 debugfs -R "dump /home/user/snd.txt $OUT/snd.txt" "$B/zenix.hdf" >/dev/null 2>&1
-for f in nojs js click short sent heavy modern-dom modern-spa canvas typed report report-tab report-saved audio loop esc lastguide salary droppoint aminet64 back setting off; do
+for f in s15-form s15-sent s15-index s15-report s15-tab nojs js click short sent heavy modern-dom modern-spa canvas typed report report-tab report-saved audio loop esc lastguide salary droppoint aminet64 back setting off; do
     debugfs -R "dump /home/user/zwjs-$f.raw $OUT/zwjs-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zwjs-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zwjs-$f.raw" 1024 640 4 "$OUT/zwjs-$f.png" >/dev/null 2>&1
 done

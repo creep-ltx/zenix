@@ -353,7 +353,8 @@ static struct pfont *font_for(const plot_font_style_t *s)
     int size = ladder[0];
     for (unsigned i = 0; i < sizeof ladder; i++)        /* the nearest step (ties: the larger) */
         if (px * 2 >= ladder[i] + (i ? ladder[i - 1] : ladder[0])) size = ladder[i];
-    size = size * (zt_th.q ? zt_th.q : 2) / 2;
+    /* (D93: no scale of its own here; NetSurf's redraw passes the size times the page's scale, which is the
+     * desktop's, zweb.c, and its layout measures at 1x) */
     struct pfont *pf = 0;
     for (int i = 0; i < nfonts; i++)
         if (fonts[i].size == size && !strcmp(fonts[i].name, name)) { pf = &fonts[i]; break; }
@@ -467,24 +468,41 @@ static void wide_forget(int font)       /* a font given back (-1: all): its widt
         }
 }
 
+/* (D93) NetSurf lays the page out in CSS pixels and draws it at the desktop's scale (zweb.c sets its scale option):
+ * the layout measures with the font the drawing will use (the size times the scale) and takes its widths divided by
+ * the scale, so what is measured is what is drawn and one set of fonts serves both. Widths in halves of a CSS pixel
+ * would not help NetSurf (whole pixels), so a word's width is rounded up: never narrower than its drawing. */
+static int Q = 2;                       /* the scale in halves (zt_th.q: 2 1x, 3 1.5x, 4 2x) */
+void zplot_set_scale(int q) { Q = q >= 2 && q <= 8 ? q : 2; }
+static struct pfont *measure_font(const plot_font_style_t *fs)
+{
+    if (Q == 2)
+        return font_for(fs);
+    plot_font_style_t d = *fs;
+    d.size = fs->size * Q / 2;
+    return font_for(&d);
+}
+static int css_px(int w) { return Q == 2 ? w : (w * 2 + Q - 1) / Q; }      /* drawn pixels -> CSS, rounded up */
+
 static nserror l_width(const plot_font_style_t *fs, const char *s, size_t n, int *width)
 {
-    struct pfont *pf = font_for(fs);
+    struct pfont *pf = measure_font(fs);
     int w = 0;
     for (size_t i = 0; i < n; ) {
         size_t at = i;
         unsigned cp = next_cp(s, n, &i);
         w += cp_width(pf, s, at, i - at, cp);
     }
-    *width = w;
+    *width = css_px(w);
     return NSERROR_OK;
 }
 
 static nserror l_position(const plot_font_style_t *fs, const char *s, size_t n, int x, size_t *off, int *ax)
 {
-    struct pfont *pf = font_for(fs);
+    struct pfont *pf = measure_font(fs);
     int w = 0;
     size_t i = 0;
+    x = x * Q / 2;                      /* (CSS pixels -> drawn) */
     while (i < n) {
         size_t at = i;
         unsigned cp = next_cp(s, n, &i);
@@ -493,15 +511,16 @@ static nserror l_position(const plot_font_style_t *fs, const char *s, size_t n, 
         w += cw;
     }
     *off = i;
-    *ax = w;
+    *ax = css_px(w);
     return NSERROR_OK;
 }
 
 static nserror l_split(const plot_font_style_t *fs, const char *s, size_t n, int x, size_t *off, int *ax)
 {
-    struct pfont *pf = font_for(fs);
+    struct pfont *pf = measure_font(fs);
     int w = 0, sp_x = 0;
     size_t i = 0, sp = 0;
+    x = x * Q / 2;
     while (i < n) {
         if (s[i] == ' ' && i) { sp = i; sp_x = w; }
         size_t at = i;
@@ -509,12 +528,12 @@ static nserror l_split(const plot_font_style_t *fs, const char *s, size_t n, int
         w += cp_width(pf, s, at, i - at, cp);
         if (w > x && sp) {
             *off = sp;
-            *ax = sp_x;
+            *ax = css_px(sp_x);
             return NSERROR_OK;
         }
     }
     *off = n;
-    *ax = w;
+    *ax = css_px(w);
     return NSERROR_OK;
 }
 

@@ -34,6 +34,8 @@ extern struct gui_layout_table *zweb_layout;
 extern struct gui_bitmap_table *zweb_bitmap;
 void zplot_begin(int win, int x, int y, int w, int h);
 void zplot_end(void);
+void zplot_set_scale(int q);            /* (D93) the page's scale in halves (zt_th.q): the layout measures with the
+                                         * drawing's fonts */
 void zplot_free_fonts(void);            /* the browser's own fonts given back (at the end, or the theme changed) */
 int zplot_upload_bytes(void);           /* the server's copies of pictures, bytes (for -v) */
 

@@ -1,0 +1,125 @@
+Zenix patch 0014: a page drawn at a scale scrolls in the drawn page's pixels (docs/d82-browser.md section 19)
+
+What: with the browser window's scale other than 1 (zenith-web sets NetSurf's scale option to the desktop's: 1.5x on
+a screen past 1440 pixels), 3.11 hands the front end a fragment's place (#name), the history's place and a content's
+own scroll request in the content's CSS pixels, while the front end's scroll offsets (and the drag and the caret
+NetSurf already scales) are the drawn page's: those three are multiplied by the scale now
+(browser_window_set_scroll_content); the history keeps its place divided by the scale; a script's scrollX/scrollY and
+scrollTo() (the back end's own calls, patch 0004) are CSS pixels, converted both ways.
+Why: the partner's PiStorm desktop is 1600 x 1200, so 1.5x: page fonts were drawn at 1.5x in a page laid out and
+drawn at 1x (text past its line boxes: badges and buttons looked cut, D82 section 18); the page is scaled as a whole
+now, and these were the places 3.11 left at 1x.
+From: Zenix (2026-12-18).
+
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_native.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_native.c
+@@ -70,13 +70,24 @@
+ static void browser_window_script_get_scroll(struct browser_window *bw, int *sx, int *sy)
+ {
+ 	*sx = *sy = 0;
+-	if (bw != NULL && bw->window != NULL && guit->window->get_scroll != NULL)
+-		guit->window->get_scroll(bw->window, sx, sy);
++	if (bw != NULL && bw->window != NULL && guit->window->get_scroll != NULL &&
++			guit->window->get_scroll(bw->window, sx, sy) && bw->scale > 0) {
++		/* (Zenix patch 0014: the front end's offsets are the drawn
++		 * page's; a script's are CSS pixels) */
++		*sx = (int)(*sx / bw->scale + 0.5f);
++		*sy = (int)(*sy / bw->scale + 0.5f);
++	}
+ }
+ 
+ static void browser_window_script_set_scroll(struct browser_window *bw, int x, int y)
+ {
+-	struct rect r = { x < 0 ? 0 : x, y < 0 ? 0 : y, x < 0 ? 0 : x, y < 0 ? 0 : y };
++	struct rect r;
++	if (bw != NULL) {               /* (patch 0014: CSS pixels to the drawn page's) */
++		x = (int)(x * bw->scale);
++		y = (int)(y * bw->scale);
++	}
++	r.x0 = r.x1 = x < 0 ? 0 : x;
++	r.y0 = r.y1 = y < 0 ? 0 : y;
+ 	if (bw != NULL && bw->window != NULL)
+ 		guit->window->set_scroll(bw->window, &r);
+ }
+--- a/netsurf/desktop/browser_history.c
++++ b/netsurf/desktop/browser_history.c
+@@ -465,11 +465,13 @@ nserror browser_window_history_update(struct browser_window *bw,
+ 		if (content_width < 1) {
+ 			content_width = 1;
+ 		}
+-		/* Successfully got scroll offsets, update the entry */
++		/* Successfully got scroll offsets, update the entry (Zenix
++		 * patch 0014: the front end's offsets are the drawn page's,
++		 * the content's size its own) */
+ 		history->current->page.scroll_x = \
+-			(float)sx / (float)content_width;
++			(float)sx / bw->scale / (float)content_width;
+ 		history->current->page.scroll_y = \
+-			(float)sy / (float)content_height;
++			(float)sy / bw->scale / (float)content_height;
+ 		NSLOG(netsurf, INFO, "Updated scroll offsets to %g by %g",
+ 		      history->current->page.scroll_x,
+ 		      history->current->page.scroll_y);
+--- a/netsurf/desktop/browser_window.c
++++ b/netsurf/desktop/browser_window.c
+@@ -247,6 +247,7 @@ browser_window_set_scroll(struct browser_window *bw, const struct rect *rect)
+ 	if (bw->scroll_x != NULL) {
+ 		scrollbar_set(bw->scroll_x, rect->x0, false);
+ 	}
++
+ 	if (bw->scroll_y != NULL) {
+ 		scrollbar_set(bw->scroll_y, rect->y0, false);
+ 	}
+@@ -255,6 +256,25 @@ browser_window_set_scroll(struct browser_window *bw, const struct rect *rect)
+ }
+ 
+ 
++/**
++ * (Zenix patch 0014) Scroll to a place given in the content's own (CSS)
++ * pixels: the front end's scroll offsets are the drawn page's, so they are
++ * the content's times the window's scale (a fragment, the history's place, a
++ * content's own scroll request).
++ */
++static nserror
++browser_window_set_scroll_content(struct browser_window *bw, struct rect rect)
++{
++	if (bw->window != NULL) {	/* (a frame's own scroll bars: as before) */
++		rect.x0 *= bw->scale;
++		rect.y0 *= bw->scale;
++		rect.x1 *= bw->scale;
++		rect.y1 *= bw->scale;
++	}
++	return browser_window_set_scroll(bw, &rect);
++}
++
++
+ /**
+  * Internal helper for getting the positional features
+  *
+@@ -715,7 +735,7 @@ static bool frag_scroll(struct browser_window *bw)
+ 
+ 	rect.x1 = rect.x0;
+ 	rect.y1 = rect.y0;
+-	if (browser_window_set_scroll(bw, &rect) == NSERROR_OK) {
++	if (browser_window_set_scroll_content(bw, rect) == NSERROR_OK) {
+ 		if (bw->current_content != NULL &&
+ 		    bw->history != NULL &&
+ 		    bw->history->current != NULL) {
+@@ -949,7 +969,7 @@ browser_window_content_done(struct browser_window *bw)
+ 		scrolly = (int)((float)content_get_height(bw->current_content) * sy);
+ 		rect.x0 = rect.x1 = scrollx;
+ 		rect.y0 = rect.y1 = scrolly;
+-		if (browser_window_set_scroll(bw, &rect) != NSERROR_OK) {
++		if (browser_window_set_scroll_content(bw, rect) != NSERROR_OK) {
+ 			NSLOG(netsurf, WARNING,
+ 			      "Unable to set browser scroll offsets to %d by %d",
+ 			      scrollx, scrolly);
+@@ -1648,7 +1668,7 @@ browser_window_callback(hlcache_handle *c, const hlcache_event *event, void *pw)
+ 				rect.x1 = event->data.scroll.x0;
+ 				rect.y1 = event->data.scroll.y0;
+ 			}
+-			browser_window_set_scroll(bw, &rect);
++			browser_window_set_scroll_content(bw, rect);
+ 
+ 			break;
+ 		}

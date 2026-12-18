@@ -281,6 +281,8 @@ static nserror defaults(struct nsoption_s *d)
 {
     (void)d;
     nsoption_set_int(font_size, 105);
+    if (getenv("SCALE"))                /* (D93) the page's scale in percent, as zweb.c sets the desktop's */
+        nsoption_set_int(scale, atoi(getenv("SCALE")));
 #ifdef HOST_JS
     nsoption_set_bool(enable_javascript, true);
 #else
@@ -355,7 +357,7 @@ int main(int argc, char **argv)
 #endif
     browser_window_reformat(bw, false, page_w, 600);
     int w, h;
-    browser_window_get_extents(bw, false, &w, &h);
+    browser_window_get_extents(bw, true, &w, &h);
     printf("extent %d %d\n", w, h);
     struct redraw_context ctx = { .interactive = true, .background_images = true, .plot = &plot };
     struct rect clip = { 0, 0, w, h };
@@ -397,7 +399,7 @@ int main(int argc, char **argv)
             if (now_ms() > until + 10000) break;
         }
         browser_window_reformat(bw, false, page_w, 600);
-        browser_window_get_extents(bw, false, &w, &h);
+        browser_window_get_extents(bw, true, &w, &h);
         struct rect c2 = { 0, 0, w, h };
         printf("redraw\n");
         browser_window_redraw(bw, 0, 0, &c2, &ctx);
@@ -414,7 +416,7 @@ int main(int argc, char **argv)
                     y = atoi(strchr(st + 3, ' ') ? strchr(st + 3, ' ') + 1 : st + 3);
                 } else {
                     browser_window_reformat(bw, false, page_w, 600);
-                    browser_window_get_extents(bw, false, &w, &h);
+                    browser_window_get_extents(bw, true, &w, &h);
                     struct rect c3 = { 0, 0, w, h };
                     find_text = st + 6; found_x = -1; quiet = true;
                     browser_window_redraw(bw, 0, 0, &c3, &ctx);
@@ -446,7 +448,7 @@ int main(int argc, char **argv)
                 ms = atol(st + 5);
             else if (!strcmp(st, "draw")) {             /* the page as it is now */
                 browser_window_reformat(bw, false, page_w, 600);
-                browser_window_get_extents(bw, false, &w, &h);
+                browser_window_get_extents(bw, true, &w, &h);
                 struct rect c5 = { 0, 0, w, h };
                 browser_window_redraw(bw, 0, 0, &c5, &ctx);
                 ms = 0;
@@ -460,7 +462,7 @@ int main(int argc, char **argv)
         }
         free(all);
         browser_window_reformat(bw, false, page_w, 600);
-        browser_window_get_extents(bw, false, &w, &h);
+        browser_window_get_extents(bw, true, &w, &h);
         struct rect c4 = { 0, 0, w, h };
         printf("steps done\n");
         browser_window_redraw(bw, 0, 0, &c4, &ctx);

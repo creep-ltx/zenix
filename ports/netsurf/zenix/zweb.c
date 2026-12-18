@@ -1255,6 +1255,10 @@ static nserror set_defaults(struct nsoption_s *defaults)
     nsoption_set_int(max_cached_fetch_handles, 2);
     nsoption_set_int(font_size, 105);   /* 10.5 pt: 14 pixels, the theme's text (no new font for body text) */
     nsoption_set_int(font_min_size, 75);
+    /* (D93) the page drawn at the desktop's scale as a whole (1.5x on a screen past 1440 pixels, zt_autoscale):
+     * NetSurf lays it out in CSS pixels and draws it scaled, fonts, boxes and pictures alike */
+    nsoption_set_int(scale, zt_th.q ? zt_th.q * 50 : 100);
+    zplot_set_scale(zt_th.q ? zt_th.q : 2);
 #ifdef ZWEB_JS
     nsoption_set_bool(enable_javascript, true);
 #else

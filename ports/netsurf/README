@@ -42,7 +42,7 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            (netsurf-switch's canvas.c and qjs_canvas.c on 3.11) and Web Audio's natives, document.title, a late
            <meta charset>, script-made events, requestAnimationFrame, 0012 typed arrays little-endian on every CPU,
            0013 inline children of a flex box blockified (a label above its number), window.open('') with
-           document.write and print() (section 18). The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
+           document.write and print() (section 18), 0014 scroll places at the page's scale (section 19, D93). The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
            libparserutils' charset aliases and hubbub's entities (their perl scripts), libcss's property parsers (its C

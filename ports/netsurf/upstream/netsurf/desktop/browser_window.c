@@ -247,11 +247,31 @@ browser_window_set_scroll(struct browser_window *bw, const struct rect *rect)
 	if (bw->scroll_x != NULL) {
 		scrollbar_set(bw->scroll_x, rect->x0, false);
 	}
+
 	if (bw->scroll_y != NULL) {
 		scrollbar_set(bw->scroll_y, rect->y0, false);
 	}
 
 	return NSERROR_OK;
+}
+
+
+/**
+ * (Zenix patch 0014) Scroll to a place given in the content's own (CSS)
+ * pixels: the front end's scroll offsets are the drawn page's, so they are
+ * the content's times the window's scale (a fragment, the history's place, a
+ * content's own scroll request).
+ */
+static nserror
+browser_window_set_scroll_content(struct browser_window *bw, struct rect rect)
+{
+	if (bw->window != NULL) {	/* (a frame's own scroll bars: as before) */
+		rect.x0 *= bw->scale;
+		rect.y0 *= bw->scale;
+		rect.x1 *= bw->scale;
+		rect.y1 *= bw->scale;
+	}
+	return browser_window_set_scroll(bw, &rect);
 }
 
 
@@ -715,7 +735,7 @@ static bool frag_scroll(struct browser_window *bw)
 
 	rect.x1 = rect.x0;
 	rect.y1 = rect.y0;
-	if (browser_window_set_scroll(bw, &rect) == NSERROR_OK) {
+	if (browser_window_set_scroll_content(bw, rect) == NSERROR_OK) {
 		if (bw->current_content != NULL &&
 		    bw->history != NULL &&
 		    bw->history->current != NULL) {
@@ -949,7 +969,7 @@ browser_window_content_done(struct browser_window *bw)
 		scrolly = (int)((float)content_get_height(bw->current_content) * sy);
 		rect.x0 = rect.x1 = scrollx;
 		rect.y0 = rect.y1 = scrolly;
-		if (browser_window_set_scroll(bw, &rect) != NSERROR_OK) {
+		if (browser_window_set_scroll_content(bw, rect) != NSERROR_OK) {
 			NSLOG(netsurf, WARNING,
 			      "Unable to set browser scroll offsets to %d by %d",
 			      scrollx, scrolly);
@@ -1648,7 +1668,7 @@ browser_window_callback(hlcache_handle *c, const hlcache_event *event, void *pw)
 				rect.x1 = event->data.scroll.x0;
 				rect.y1 = event->data.scroll.y0;
 			}
-			browser_window_set_scroll(bw, &rect);
+			browser_window_set_scroll_content(bw, rect);
 
 			break;
 		}

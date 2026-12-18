@@ -710,7 +710,7 @@ Zenix patch 0013 and the front end's `zpopup.c` fix them.
   run of text, one flex item. CSS blockifies every child of a flex box: patch 0013 makes an inline element a block
   there, each its own flex item, so the column puts the label above the number. This one is in the core:
   zenith-web gets it too (its grid stays a block: one stat under the other, each label above its number).
-- **Badges and small buttons cut at top and bottom: not fixed yet, cause found by reading** (*read*, not reproduced):
+- **Badges and small buttons cut at top and bottom: fixed in section 19 (D93)**; the cause, found by reading:
   the copy's badge (`font-size: 0.7rem; padding: 2px 6px`) and button (`padding: 0.2rem 0.5rem`) paint whole on the
   PC (every fill and text inside NetSurf's clip, checked) and in FS-UAE at 1x (zwjs-report.png), also when the
   script builds them with innerHTML as the site does. What differs on the PiStorm is the screen: the kit scales
@@ -746,3 +746,34 @@ opens jsreport.html, clicks PDF, waits for the new tab, closes it: the screensho
 
 **Sizes** (68k files): zenith-web 1,151,772 -> 1,151,776 bytes (+4), zenith-web-js 2,102,740 -> 2,108,052 (+5.2 KB:
 runtime.js's window and print, zpopup.c).
+
+## 19. The page at the desktop's scale (D93, 2026-12-18)
+
+The partner's PiStorm desktop is 1600 x 1200, so the kit runs at 1.5x (`zt_autoscale`); section 18's cut badges came
+from page fonts drawn at 1.5x in a page laid out and drawn at 1x. Now the page is scaled as a whole, NetSurf's way:
+
+- zweb.c sets NetSurf's `scale` option to the desktop's (`zt_th.q * 50`: 100, 150 or 200 percent); every browser
+  window takes it when made (browser_window.c), and NetSurf lays the page out in CSS pixels (the window's width
+  divided by the scale) and draws boxes, borders, text and pictures at the scale; it divides the mouse's places and
+  scales the caret itself.
+- zplot.c's `font_for` no longer multiplies by the desktop's scale: NetSurf hands the drawing the size times the
+  scale. The layout's measuring (`width`, `position`, `split`) uses the same font the drawing will use (the size
+  times the scale) and divides its widths by the scale, rounded up: what is measured is what is drawn, and one set of
+  fonts serves both (measuring at 1x sizes and drawing at 1.5x ones needed twice the fonts, past the browser's six:
+  the first 1.5x run in FS-UAE drew a heading's "Formulär" with gaps around the "ä").
+- Zenix patch 0014: 3.11 passed a fragment's place (`#name`), the history's place and a content's own scroll request
+  to the front end in CSS pixels while its scroll offsets are the drawn page's: multiplied by the scale now
+  (`browser_window_set_scroll_content`); the history keeps its place divided by the scale; a script's
+  scrollX/scrollY and scrollTo() are CSS pixels both ways. Pictures are scaled by zplot.c's upload as before.
+- Both programs: zenith-web and zenith-web-js share zweb.c, zplot.c and the core.
+
+**Tests.** `tools/browser-host-test.sh` 130 PASS: the report page at 1.5x (`SCALE=150`, a 1200-pixel window: 800 CSS
+pixels) has every fill and text at 1.5 times its 1x place and size, the badge and the button inside their clips,
+the PDF button hit by a click at its drawn place; the script form's field clicked at 1.5 times its place, typed into
+and sent; a 48 x 48 picture drawn 72 x 72. `tools/browser-test.sh` gains `ZWEB_ONLY=scale` (FS-UAE, 68020, the user's
+settings "scale 1.5"): the form typed into and sent, the picture, the report page and its PDF button by clicks at the
+drawn places, screenshots zwjs-s15-*.png: 7 PASS (*verified* 2026-12-18); the JS part at 1x (`ZWEB_ONLY=js`): 48 PASS.
+Form controls' own text (a field's "ab") is drawn by NetSurf's form code at its own size and looks small beside
+1.5x body text; not changed.
+
+**Sizes** (68k files): zenith-web 1,151,776 -> 1,152,364 bytes (+588), zenith-web-js 2,107,356 -> 2,108,180 (+824).

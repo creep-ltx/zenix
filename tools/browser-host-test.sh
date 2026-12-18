@@ -553,6 +553,60 @@ check("title Report - March / m3" in L3 and any(l.endswith("b0e0c0") for l in L3
 sys.exit(1 if fails else 0)
 EOP
 [ $? = 0 ] || fail=1
+# Section 19 (D93, patch 0014): the page drawn at the desktop's scale (1.5x: SCALE=150, as zweb.c sets NetSurf's scale
+# option): the report page's fills and texts at 1.5 times their 1x places and sizes (a window as wide in CSS pixels), its badge and button inside their
+# clips, its button hit by a click at the drawn place; the script form's field clicked at 1.5 times its 1x place, typed
+# into and sent; a picture drawn at 1.5 times its size (index.html without JavaScript)
+# (a window 1200 pixels wide: 800 CSS pixels at 1.5x, the 1x run's width)
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCALE=150 CLIPS=1 CLICK=PDF WAIT=500 timeout 120 "$T/browser-host-js" "$PWD/$R" \
+    "file://$P/jsreport.html" 1200 > "$T/js-report15.txt" 2> "$T/js-report15.err"
+check $? "the report page at 1.5x, its PDF button clicked" "$(tail -3 "$T/js-report15.err")"
+js form15 jsform.html SCALE=150 "CLICKXY=150 128" TYPE=ra CLICK=Skicka WAIT=500; check $? "the script form at 1.5x typed into and sent" "$(tail -3 "$T/js-form15.err")"
+SCALE=150 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/index.html" 800 > "$T/index15.txt" 2>/dev/null
+python3 - "$T" <<'EOP'
+import re, sys, os
+t = sys.argv[1]
+fails = 0
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what); fails += 0 if ok else 1
+def lines(n):
+    p = os.path.join(t, n)
+    L = open(p, encoding="utf-8", errors="replace").read().split("\n") if os.path.exists(p) else []
+    return L
+def first(L): return L[:L.index("done")] if "done" in L else L
+def rects(L, col): return [list(map(int, l.split()[1:5])) for l in first(L) if l.startswith("rect ") and l.endswith(col)]
+def texts(L): return [(int(m[1]), int(m[2]), int(m[3]), m[4]) for m in (re.match(r"text (-?\d+) (-?\d+) (\d+) \d+ \w+ '(.*)'$", l) for l in first(L)) if m]
+A, B = lines("js-report.txt"), lines("js-report15.txt")
+ok = True
+for col in ("e67e22", "e74c3c", "2c3e50", "c8b8e0"):
+    a, b = rects(A, col), rects(B, col)
+    ok = ok and len(a) == len(b) > 0 and all(abs(v * 1.5 - w) <= 2 for ra, rb in zip(a, b) for v, w in zip(ra, rb))
+check(ok, "1.5x: the badge, the button, the header and the block at 1.5 times their 1x places %s %s" % (rects(A, "e67e22"), rects(B, "e67e22")))
+ta, tb = {x[3]: x for x in texts(A)}, {x[3]: x for x in texts(B)}
+names = ("GROSS", "23,456.7", "PDF", "+4h OT", "March")
+check(all(n in ta and n in tb and abs(ta[n][2] * 1.5 - tb[n][2]) <= 1 and abs(ta[n][1] * 1.5 - tb[n][1]) <= 2 for n in names),
+      "1.5x: the texts at 1.5 times their 1x size and baseline %s" % [(tb.get(n) or ("?",))[:3] for n in names])
+clip, bad = None, []
+for l in first(B):
+    f = l.split()
+    if f[:1] == ["clip"]: clip = list(map(int, f[1:5]))
+    elif f[:1] == ["rect"] and f[5] in ("e67e22", "e74c3c") and clip:
+        x0, y0, x1, y1 = map(int, f[1:5])
+        if x0 < clip[0] or y0 < clip[1] or x1 > clip[2] or y1 > clip[3]: bad.append(l)
+    elif f[:1] == ["text"] and clip and l.endswith(("'PDF'", "'+4h OT'")):
+        y, sz = int(f[2]), int(f[3])
+        if y - sz < clip[1] or y + sz // 3 > clip[3]: bad.append(l)
+check(not bad, "1.5x: the badge and the button inside their clips %s" % bad[:2])
+check("title Printed" in B and "title Header clicked" not in B, "1.5x: the click at the drawn place hit the PDF button")
+F = lines("js-form15.txt")
+check(any(re.match(r"text .* 'abra'$", l) for l in F) and "title Search page" in F,
+      "1.5x: the form's field clicked at its drawn place, typed into and sent ('abra')")
+bm = [list(map(int, l.split()[1:5])) for l in lines("index15.txt") if l.startswith("bitmap ")]
+check(any(b[2] == 72 and b[3] == 72 for b in bm), "1.5x: the 48 x 48 picture drawn 72 x 72 %s" % bm[:2])
+sys.exit(1 if fails else 0)
+EOP
+[ $? = 0 ] || fail=1
 # DESIGN D90 (docs/d90-modern-web.md): the modern-web corpus, tools/tests/browser/modern/*.html, each page checking
 # itself in its script (harness.js) and writing "PASS|FAIL NAME P/N" and its failing checks into the page. A page's
 # checks are counted in its file (T.test(, T.seq(, T.syntax(), so a page whose script dies scores none. The checks

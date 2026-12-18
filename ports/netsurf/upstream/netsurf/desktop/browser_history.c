@@ -465,11 +465,13 @@ nserror browser_window_history_update(struct browser_window *bw,
 		if (content_width < 1) {
 			content_width = 1;
 		}
-		/* Successfully got scroll offsets, update the entry */
+		/* Successfully got scroll offsets, update the entry (Zenix
+		 * patch 0014: the front end's offsets are the drawn page's,
+		 * the content's size its own) */
 		history->current->page.scroll_x = \
-			(float)sx / (float)content_width;
+			(float)sx / bw->scale / (float)content_width;
 		history->current->page.scroll_y = \
-			(float)sy / (float)content_height;
+			(float)sy / bw->scale / (float)content_height;
 		NSLOG(netsurf, INFO, "Updated scroll offsets to %g by %g",
 		      history->current->page.scroll_x,
 		      history->current->page.scroll_y);

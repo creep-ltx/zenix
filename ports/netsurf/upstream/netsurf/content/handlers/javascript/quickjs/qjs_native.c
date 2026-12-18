@@ -70,13 +70,24 @@
 static void browser_window_script_get_scroll(struct browser_window *bw, int *sx, int *sy)
 {
 	*sx = *sy = 0;
-	if (bw != NULL && bw->window != NULL && guit->window->get_scroll != NULL)
-		guit->window->get_scroll(bw->window, sx, sy);
+	if (bw != NULL && bw->window != NULL && guit->window->get_scroll != NULL &&
+			guit->window->get_scroll(bw->window, sx, sy) && bw->scale > 0) {
+		/* (Zenix patch 0014: the front end's offsets are the drawn
+		 * page's; a script's are CSS pixels) */
+		*sx = (int)(*sx / bw->scale + 0.5f);
+		*sy = (int)(*sy / bw->scale + 0.5f);
+	}
 }
 
 static void browser_window_script_set_scroll(struct browser_window *bw, int x, int y)
 {
-	struct rect r = { x < 0 ? 0 : x, y < 0 ? 0 : y, x < 0 ? 0 : x, y < 0 ? 0 : y };
+	struct rect r;
+	if (bw != NULL) {               /* (patch 0014: CSS pixels to the drawn page's) */
+		x = (int)(x * bw->scale);
+		y = (int)(y * bw->scale);
+	}
+	r.x0 = r.x1 = x < 0 ? 0 : x;
+	r.y0 = r.y1 = y < 0 ? 0 : y;
 	if (bw != NULL && bw->window != NULL)
 		guit->window->set_scroll(bw->window, &r);
 }

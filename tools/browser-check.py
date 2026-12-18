@@ -198,8 +198,51 @@ def jspart(hp):
     return s
 
 
+# section 19 (D93): the desktop at 1.5x (the user's settings "scale 1.5", written onto the image by browser-test.sh):
+# the page drawn at 1.5x as a whole; places inside the window (clickin), read from the first 1.5x run's screenshots
+S15NAME, S15SEND, S15PDF = (180, 176), (340, 176), (70, 118)    # jsform's field (right of "ab"), Skicka; the PDF button
+
+
+def scalepart(hp):
+    run = "run /bin/sudo -u user /bin/zenith-web-js -v -at %d %d" % FRAME
+    h = "http://rsa.test:%s/" % hp
+    s = [run + " " + h + "jsform.html", "sleep 30000"] + jsdump("s15-form")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % S15NAME, "sleep 1500"] + typ("ra")
+    s += ["sleep 3000", "frameat %d %d" % FRAME, "clickin %d %d" % S15SEND, "sleep 9000"]
+    s += jsdump("s15-sent")
+    s += go(h + "index.html", 1000) + ["sleep 9000"] + jsdump("s15-index")
+    s += go(h + "jsreport.html", 1000) + ["sleep 12000"] + jsdump("s15-report")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % S15PDF, "sleep 12000"] + jsdump("s15-tab")
+    s += ctrl("q", 3000)
+    return s
+
+
+def scalechecks(out, lines, req):
+    j = [l[l.index("zenith-web-js: "):] for l in lines if "zenith-web-js: " in l]
+    for l in j:
+        if "window " in l or "done " in l or "title " in l or "bar " in l or "print" in l:
+            print("  " + l.strip())
+    check(any(l.startswith("zenith-web-js: window 1008x") for l in j),
+          "1.5x: the window made at 1.5x (1008 pixels wide: 672 at 1x)")
+    check(any(r.startswith("http GET /get.html?js=abra 200") for r in req) and has(j, "zenith-web-js: title Search page"),
+          "1.5x: the form's field clicked at its drawn place, typed into, its button clicked, sent ('abra')")
+    check(has(j, "zenith-web-js: title Printed") and has(j, "zenith-web-js: title Report - March / m3"),
+          "1.5x: the report's PDF button hit at its drawn place, the written page in a new tab")
+    for name, rgb, least in [("s15-report", (0xe6, 0x7e, 0x22), 1000), ("s15-report", (0xe7, 0x4c, 0x3c), 700),
+                             ("s15-index", (0xc0, 0x30, 0x30), 180 * 120 - 3000),
+                             ("s15-tab", (0xb0, 0xe0, 0xc0), 100000)]:
+        raw = os.path.join(out, "zwjs-%s.raw" % name)
+        n = count(raw, rgb) if os.path.exists(raw) else -1
+        check(n >= least, "zwjs-%s: %s %d pixels (at least %d)" % (name, rgb, n, least))
+
+
 def script(hp, sp):
     run = "run /bin/sudo -u user /bin/zenith-web -v"
+    if ONLY == "scale":
+        s = ["session", "sleep 1500", "sessionuid 1000"] + scalepart(hp)
+        s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+        print("\n".join(s))
+        return
     if ONLY == "js":
         s = ["session", "sleep 1500", "sessionuid 1000"] + jspart(hp)
         s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
@@ -343,9 +386,12 @@ def count(raw, rgb, tol=6, box=None):
 def checks(out, serial_log, http_log, low_log, site_log=None):
     log = open(serial_log, errors="replace").read()
     req = open(http_log).read().split("\n") if os.path.exists(http_log) else []
-    if ONLY not in ("js", "low"):           # (ZWEB_ONLY=js and low: no boot with the sites)
+    if ONLY not in ("js", "low", "scale"):  # (ZWEB_ONLY=js, low and scale: no boot with the sites)
         sitechecks(out, site_log, req)
     if ONLY == "sites":
+        return fails
+    if ONLY == "scale":
+        scalechecks(out, log.splitlines(), req)
         return fails
     if ONLY == "js":
         jschecks(out, log.splitlines(), req, log)
