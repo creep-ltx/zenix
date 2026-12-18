@@ -26,7 +26,9 @@ check(len(t) == 20, "20 readings of date +%s", len(t))
 check(len(up) == 21 and up[0] >= WRAP - 45 and up[0] < WRAP, "uptime starts 497 days in, just before the tick count's wrap", up[:1])
 check(bool(up) and up[-1] > WRAP + 10, "the tick count wrapped during the run (uptime past 2^32 ticks)", up[-1:])
 du = [b - a for a, b in zip(up, up[1:])]
-check(bool(du) and all(0 <= x <= 7 for x in du), "uptime never starts again at 0 across the wrap (F9)", du)
+# (the first step is from the reading before the loop to its first: the script's own pause and the typed loop, which
+# in fast mode is many emulated seconds for one of the PC's: only never back there; D97, 2026-12-18)
+check(bool(du) and du[0] >= 0 and all(0 <= x <= 7 for x in du[1:]), "uptime never starts again at 0 across the wrap (F9)", du)
 check(bool(t) and t[0] >= 2208988800, "2040-01-01 set: SYS_time above 2^31 read unsigned", t[:1])
 d = [b - a for a, b in zip(t, t[1:])]
 check(bool(d) and all(3 <= x <= 7 for x in d), "the time goes on across the wrap: 3-7 s between readings 4 s apart, never back", d)
