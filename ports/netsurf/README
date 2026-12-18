@@ -61,7 +61,10 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            on the baseline, the select's arrow, gradients in both browsers, canvas sizes and innerWidth in CSS
            pixels (D104, section 13).
            0030 a page's sound before its pictures: requestAnimationFrame waits while the sound is behind (D103,
-           d90-modern-web.md section 16).
+           d90-modern-web.md section 16),
+           0031 CSS animations' end states (a sheet's text kept whole in both browsers), background-size and
+           side offsets, icons from generated content, textarea cols/rows, dashed/dotted outlines, round dots,
+           flex base sizes and the automatic minimum (D106, d94-render.md section 15).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
