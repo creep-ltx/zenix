@@ -59,7 +59,8 @@ extern void (*fb_band_hook)(void);      /* D61: called between fb_show's bands o
 #ifdef ZENITH                   /* D70 (docs/d70-zenith.md 4.3): Zenith's build, a card of 15-32 bits drawn in RGB */
 void fb_ptr_damage(void);       /* (D70 29) only the pointer's place to be shown again */
 #define NCL_MAX 16              /* displayd.c's NCL: the font table holds a 16-bit mask of clients */
-#define TF_PERCL 8              /* fonts of the table one client may hold */
+#define TF_PERCL 12             /* fonts of the table one client may hold (D94: a browser holds the kit's 6 and up
+                                 * to 6 sizes of a page's; with 8 the third failed and fell back to the kit's text) */
 struct dpmix;                   /* deep.h's (draw.c, font.c and displayd.c include it; win.c has a dpx of its own) */
 #define DEEP 32                 /* a bitmap's depth that means 4 bytes a pixel, 0x00RRGGBB (deep.h): the deep screen,
                                  * its kept copies, IMG_ARGB images (premultiplied) */

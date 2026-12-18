@@ -228,7 +228,7 @@ a big screen; a per-window enlargement (`WF_DOUBLE`, the server doubling one win
 
 ### 4.8 Fonts in the server
 
-- **A font table** of 16 fonts, shared by every client (refcounted; `DPY_FONT` by name and size, `DPY_FONT_FREE`):
+- **A font table** of 32 fonts (16 until D94), shared by every client; a client holds at most 12 of them (refcounted; `DPY_FONT` by name and size, `DPY_FONT_FREE`):
   Amiga bitmap fonts (`/usr/share/fonts/amiga/`, as D38 reads them) and smooth TrueType ones.
 - **Smooth TrueType** comes from a second cache kind: `ttf2font -a` writes `/var/cache/fonts/NAME/SIZE.aa` (format
   `ZAF1`, frozen in stage 3: a header, the metrics, a code point table, each glyph's box, bearing, advance and its

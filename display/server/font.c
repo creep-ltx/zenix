@@ -385,7 +385,7 @@ void font_run(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int fg, int
  * ttf2font draws it in one bit (D51), or smooth: ttf2font -a's ZAF1 file (display/ttf/zaf.h), 4-bit coverage drawn by
  * deep.c (on a known background one look-up a pixel). O_RTEXT draws any of them, and fonts 0 and 1, in RGB ---- */
 #include "../ttf/zaf.h"
-#define NTF 16
+#define NTF 32                          /* (D94: 16 until a browser page brought its own sizes: 4 slots were left) */
 struct gspans {                         /* D70 stage 12: a font's ready runs (sp_get) */
     u16 off[256];                       /* the glyph's runs at pool + off */
     u8 st[256];                         /* 0 not made, 1 made, 2 not usable or missing (the old way), 3 made, all ink */

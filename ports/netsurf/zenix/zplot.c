@@ -379,7 +379,24 @@ static struct pfont *font_for(const plot_font_style_t *s)
                 return &fonts[0];
             pf = &fonts[nfonts];
             memset(pf, 0, sizeof *pf);
-            if (dpy_fontload(name, size, DPYFN_SMOOTH, &pf->f) >= 0) {
+            int got = dpy_fontload(name, size, DPYFN_SMOOTH, &pf->f);
+            if (got < 0 && own > 0) {
+                /* (D94) the server's table or this client's share is full: the least recently used own font goes,
+                 * and the size is asked again, rather than drawing the page's text in the kit's own size */
+                int l = -1;
+                for (int i = 0; i < nfonts; i++)
+                    if (fonts[i].own && (l < 0 || fonts[i].use < fonts[l].use)) l = i;
+                if (l >= 0) {
+                    dpy_fontfree(fonts[l].f.id);
+                    wide_forget(fonts[l].f.id);
+                    fonts[l] = fonts[--nfonts];
+                    last_font = 0;
+                    pf = &fonts[nfonts];
+                    memset(pf, 0, sizeof *pf);
+                    got = dpy_fontload(name, size, DPYFN_SMOOTH, &pf->f);
+                }
+            }
+            if (got >= 0) {
                 pf->own = 1;
                 zweb_log("font %s %d loaded", name, size);
             } else
