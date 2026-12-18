@@ -64,7 +64,12 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            d90-modern-web.md section 16),
            0031 CSS animations' end states (a sheet's text kept whole in both browsers), background-size and
            side offsets, icons from generated content, textarea cols/rows, dashed/dotted outlines, round dots,
-           flex base sizes and the automatic minimum (D106, d94-render.md section 15).
+           flex base sizes and the automatic minimum (D106, d94-render.md section 15),
+           0032 multi-column layout, line heights (rounded, fractions spread), margins through lines of floats,
+           breaks only at spaces, kept white space after inline blocks, fields content-box, flow-root,
+           aspect-ratio, inset, calc() heights, buttons as flex items, turned text as one run and fractional
+           measuring (zplot.c, with displayd-zenith's TA_TURN/TA_FRAC), running CSS animations in zenith-web-js
+           (D107, d94-render.md section 17).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:

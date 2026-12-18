@@ -29,7 +29,9 @@ DESCRIPTION
         DIR/NAME/SIZE.aa (ZAF1, display/ttf/zaf.h): each pixel's coverage
         from 16 samples, in 16 steps, square pixels; the characters 32-126,
         160-255 and the Latin Extended-A, Greek, Cyrillic, punctuation and
-        symbols the font has (at most 1,024). No NAME.font is written.
+        symbols the font has (at most 1,024), each one's advance with its
+        fraction in 1/64 pixel (version 2: a version-1 file is drawn
+        again once). No NAME.font is written.
         Zenith's display server (displayd-zenith) runs it by itself for a
         program that asks for a smooth font, as displayd does for D51's.
 

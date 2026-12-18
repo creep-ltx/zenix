@@ -1,4 +1,33 @@
-Zenix patch 0032: round 7 (draft)
+Zenix patch 0032: columns, line heights, margins, breaks, fields, turned and fractional text, running animations (DESIGN D107, docs/d94-render.md section 17)
+
+What, in both browsers unless said:
+- layout.c layout_multicol(): columns, column-count, column-width, column-gap (normal 1 em): the content laid out at
+  one column's width, cut into pieces (each in-flow child block, each line of an inline container) and dealt into
+  the columns, balanced; a box in columns starts a formatting context (as display: flow-root does: libcss keeps it
+  as display-flow).
+- layout.c: line heights rounded (1.6 x 15 was 23.99, cut to 23) and a fractional one spread over the lines of a
+  formatting context (22, 23 for 22.5); margins collapse through a line holding only floats (its floats below the
+  margins so far), a block picture and a cleared block stop the collapsing, a block whose first child clears keeps
+  its floats below its own margin; a collapsing-border table has no padding; white space after an inline block or a
+  picture is kept (it was dropped); an inline block on its last line's baseline; an absolutely placed child takes
+  no width in its line; no line break between boxes without a space (the line ends at the last space, hyphen,
+  slash or soft hyphen); a nowrap block's line is never broken between boxes; aspect-ratio (blocks, flex and grid
+  items); calc() heights with a percentage of the containing block (layout_internal.h).
+- libcss: display: flow-root, aspect-ratio, inset (as margin's four sides, written as top/right/bottom/left), the
+  animation properties (animation, -name, -duration, -delay, -iteration-count, -fill-mode, -timing-function).
+- default.css: text inputs content-box (buttons, search, checkboxes and radios border-box), buttons' padding as
+  Firefox's, select and textarea line-height normal, <q> quoted and not italic. box_construct.c: buttons are flex
+  items in a flex box.
+- redraw.c: a box without a background shows no shadow through it; a turned box's text given to the front end as one
+  run with its angle (plot_text_turn) when the front end draws turned text (plot_text_turns: zplot.c with a
+  DPYCAP_TURN server; plot_style.h); box_inspect.c: the angle and a transform text standing for a box's own.
+- zenith-web-js (css.c's JS copy): CSS animations run: @keyframes' opacity and transform frames kept, a box's state
+  at the time since it was first drawn (delay, count, fill, direction, timing functions) given to redraw.c through
+  box_anim_hook (opacity, an offset, a transform), the area drawn again every 80 ms while one runs (html.c forgets a
+  page's at its end).
+Why: the render harness's pages and real page types (a wiki's references in two columns, a link list in pt sizes, a
+forum thread, a search results page, a product page, a webmail).
+From: Zenix (2026-12-19).
 
 --- a/libcss/include/libcss/properties.h
 +++ b/libcss/include/libcss/properties.h
