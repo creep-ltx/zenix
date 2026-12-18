@@ -3669,14 +3669,16 @@ global.Notification.requestPermission = function () { return Promise.resolve('de
 	};
 	/* the sum of the inputs, n frames (L and R), or null for silence */
 	AudioNode.prototype._mixIns = function (n, id) {
-		var L = null, R = null;
+		/* (D95: one input, the usual graph, is handed on as it is: no copy, no per-sample loop) */
+		var L = null, R = null, one = null;
 		for (var i = 0; i < this._ins.length; i++) {
 			var o = this._ins[i]._out(n, id);
 			if (!o) continue;
-			if (!L) { L = new Float32Array(n); R = new Float32Array(n); }
+			if (!one && !L) { one = o; continue; }
+			if (!L) { L = new Float32Array(one[0]); R = new Float32Array(one[1]); one = null; }
 			for (var k = 0; k < n; k++) { L[k] += o[0][k]; R[k] += o[1][k]; }
 		}
-		return L ? [L, R] : null;
+		return L ? [L, R] : one;
 	};
 	AudioNode.prototype._out = function (n, id) {
 		if (this._id === id) return this._last;
@@ -3694,7 +3696,10 @@ global.Notification.requestPermission = function () { return Promise.resolve('de
 	var Gain = sub(function GainNode(ctx) { AudioNode.call(this, ctx); this.gain = new AudioParam(1); }, {
 		_render: function (n, id) {
 			var o = this._mixIns(n, id), g = +this.gain.value;
-			if (o && g !== 1) for (var k = 0; k < n; k++) { o[0][k] *= g; o[1][k] *= g; }
+			if (o && g !== 1) {         /* (a copy: an input handed on as it is may be another node's own buffer) */
+				o = [new Float32Array(o[0]), new Float32Array(o[1])];
+				for (var k = 0; k < n; k++) { o[0][k] *= g; o[1][k] *= g; }
+			}
 			return o;
 		}
 	});
@@ -3736,7 +3741,8 @@ global.Notification.requestPermission = function () { return Promise.resolve('de
 			while (got < n) {
 				if (!this._l || this._at >= this._l.length) this._process();
 				var l = this._l, r = this._r, at = this._at, take = Math.min(n - got, l.length - at);
-				for (var k = 0; k < take; k++) { L[got + k] = l[at + k]; R[got + k] = r[at + k]; }
+				L.set(l.subarray(at, at + take), got);      /* (D95: copied natively, not a sample at a time) */
+				R.set(r.subarray(at, at + take), got);
 				this._at = at + take;
 				got += take;
 			}

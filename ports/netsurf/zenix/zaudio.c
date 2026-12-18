@@ -4,19 +4,42 @@
  * server's two halves are full, which would stop the window; so, as the media player does (D78 section 7), the sound's
  * place is worked out from the E-clock since the first write at sndd's real rate, and zaudio_room answers only what
  * fits now: up to two halves ahead of what has played. A late page (nothing written while a half played) starts the
- * count again from what it wrote. */
+ * count again from what it wrote.
+ * (D95) A page late again and again (a slow frame holding the window while the sound ran dry: the cracktro on a
+ * PiStorm) gets a stream with halves twice as long, up to HALF_MAX_MS: latency traded for sound without gaps. sndd
+ * plays whole halves, so the lead is always the two halves. */
 #include <stdint.h>
 #include "usys.h"
 #include "sndlib.h"
 #include "zweb.h"
 
 #define RATE 22050                      /* asked of sndd (period 161 on PAL) */
-#define HALF_MS 100
+#define HALF_MS 100                     /* at first */
+#define HALF_MAX_MS 800                 /* (two halves: 70 KB of chip RAM at 22 kHz) */
+#define LATE_MAX 2                      /* late this often with one half size: the next */
 
 static int snd = -1;
 static unsigned rate, eclock, half;     /* sndd's real rate, the E-clock's Hz, frames a half */
 static uint32_t t0;                     /* (sys_hrtime) when frame 0 played */
 static unsigned long long written;      /* frames written */
+static unsigned half_ms, lates;
+
+static int reopen(unsigned ms)
+{
+    struct sndinfo si = {0};
+    snd = snd_open(RATE, SNDF_STEREO, 64, ms);
+    if (snd < 0)
+        return snd;
+    snd_info(&si, snd);
+    rate = si.rate ? si.rate : RATE;
+    eclock = si.eclock ? si.eclock : 709379;
+    half = (rate * ms / 1000u + 1) & ~1u;
+    half_ms = ms;
+    lates = 0;
+    written = 0;
+    t0 = sys_hrtime();
+    return 0;
+}
 
 /* frames played since t0 (the E-clock's 32 bits wrap after about 100 minutes: t0 moves on while playing) */
 static unsigned long long played(void)
@@ -33,22 +56,14 @@ static unsigned long long played(void)
 
 int zaudio_open(void)
 {
-    struct sndinfo si = {0};
     if (snd >= 0)
         return (int)rate;
-    snd = snd_open(RATE, SNDF_STEREO, 64, HALF_MS);
-    if (snd < 0) {
-        zweb_log("audio: %s", snd_why(snd));
-        int e = snd;
+    int e = reopen(HALF_MS);
+    if (e < 0) {
+        zweb_log("audio: %s", snd_why(e));
         snd = -1;
         return e;
     }
-    snd_info(&si, snd);
-    rate = si.rate ? si.rate : RATE;
-    eclock = si.eclock ? si.eclock : 709379;
-    half = (rate * HALF_MS / 1000u + 1) & ~1u;
-    written = 0;
-    t0 = sys_hrtime();
     return (int)rate;
 }
 
@@ -58,6 +73,19 @@ int zaudio_room(void)
         return 0;
     unsigned long long p = played();
     if (p > written) {                  /* (late: what played was silence; the count starts again from here) */
+        if (written)
+            zweb_log("audio: the page was late: %lu ms of silence", (unsigned long)((p - written) * 1000 / rate));
+        if (written && ++lates >= LATE_MAX && half_ms < HALF_MAX_MS) {
+            unsigned ms = half_ms * 2 < HALF_MAX_MS ? half_ms * 2 : HALF_MAX_MS, r0 = rate;
+            snd_close(snd);
+            if (reopen(ms) < 0 || rate != r0) {     /* (the page's context keeps its rate) */
+                zweb_log("audio: no stream with %u ms halves", ms);
+                zaudio_close();
+                return 0;
+            }
+            zweb_log("audio: the page was late: halves of %u ms now", ms);
+            return (int)(2ull * half);
+        }
         t0 = sys_hrtime();
         written = 0;
         p = 0;

@@ -3,7 +3,8 @@
 <!-- DESIGN D90 (docs/d90-modern-web.md section 12): canvas 2D. The canvas (64 x 48, shown at 128 x 96) is drawn with
      fillRect, a path, an arc, a clip, putImageData and drawImage of itself, then read back with getImageData at known
      places; the title says "Canvas PASS" or "Canvas FAIL: ..." and the page turns teal (#20a0a0) or red. The first
-     pixel is the background #e08020 (tools/browser-host-test.sh reads the drawn picture's first pixel and size). -->
+     pixel is the background #e08020 (tools/browser-host-test.sh reads the drawn picture's first pixel and size). The
+     clocks (D95): performance.now() and Date.now() move in steps under 100 ms. -->
 <html><head><meta charset="utf-8"><title>Canvas</title>
 <style>body { background: #f0f0d0; margin: 8px; } #c { width: 128px; height: 96px; display: block; }</style></head>
 <body>
@@ -39,6 +40,23 @@ else {
     if (c.width !== 64 || c.height !== 48) bad.push('size ' + c.width + 'x' + c.height);
     if (!(g instanceof CanvasRenderingContext2D)) bad.push('instanceof');
 }
+/* (D95) the clocks an animation is timed by move in milliseconds, not once a second (Zenix's gettimeofday has whole
+ * seconds: performance.now() and requestAnimationFrame's time stood still between them and the cracktro froze):
+ * the smallest of three steps of performance.now() and of Date.now() is under 100 ms (at most 4 s of spinning) */
+function step(now) {
+    var least = 1e9, t = now(), end = t + 4000;
+    for (var k = 0; k < 3; k++) {
+        var u;
+        while ((u = now()) === t && u < end) {}
+        if (u - t < least) least = u - t;
+        t = u;
+        if (t >= end) break;
+    }
+    return least;
+}
+var ps = step(function () { return performance.now(); }), ds = step(Date.now);
+if (!(ps < 100)) bad.push('performance.now() steps ' + ps + ' ms');
+if (!(ds < 100)) bad.push('Date.now() steps ' + ds + ' ms');
 document.title = bad.length ? 'Canvas FAIL: ' + bad.join('; ') : 'Canvas PASS';
 document.getElementById('r').textContent = document.title;
 document.body.style.background = bad.length ? '#e03030' : '#20a0a0';

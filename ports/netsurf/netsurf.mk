@@ -29,6 +29,8 @@ NS_SRC_libhubbub := $(wildcard $(NSU)/libhubbub/src/*.c $(NSU)/libhubbub/src/*/*
 NS_SRC_libdom := $(wildcard $(NSU)/libdom/src/*/*.c $(NSU)/libdom/bindings/hubbub/*.c)
 NS_SRC_libcss := $(wildcard $(NSU)/libcss/src/*.c $(NSU)/libcss/src/*/*.c $(NSU)/libcss/src/*/*/*.c) \
                  $(wildcard $(NSG)/libcss/parse/properties/*.c)
+# (D95: time.c's one function, nsu_getmonotonic_ms, is zweb.c's on Zenix, linked before the library: time.c's Zenix
+# path was gettimeofday's whole seconds; the PC's test keeps time.c)
 NS_SRC_libnsutils := $(wildcard $(NSU)/libnsutils/src/*.c)
 NS_SRC_libnsgif := $(wildcard $(NSU)/libnsgif/src/*.c)
 NS_SRC_libnsbmp := $(wildcard $(NSU)/libnsbmp/src/*.c)
@@ -111,7 +113,7 @@ $(NSB)/core/content/handlers/javascript/none/none.o: $(NSC)/content/handlers/jav
 NSJ := $(NSC)/content/handlers/javascript
 NSQ := $(NSU)/quickjs
 NS_JS_FLAGS := $(NS_CORE_FLAGS) -I$(NSG) -I$(NSU)
-NS_QJS_FLAGS := $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -fno-strict-aliasing -std=gnu11 -w -D_GNU_SOURCE -DNDEBUG -D__DJGPP=1 -I$(NSQ) -DQJS_LE_TYPED_ARRAYS
+NS_QJS_FLAGS := $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -fno-strict-aliasing -std=gnu11 -w -D_GNU_SOURCE -DNDEBUG -D__DJGPP=1 -I$(NSQ) -DQJS_LE_TYPED_ARRAYS -DQJS_HOT_O2 -DQJS_PLATFORM_CLOCK
 NS_JS_SRCS := $(NSJ)/content.c $(addprefix $(NSJ)/quickjs/,quickjs.c qjs_dom.c qjs_native.c qjs_module.c qjs_canvas.c) \
               $(NSC)/content/handlers/html/canvas.c
 NS_QJS_SRCS := $(addprefix $(NSQ)/,quickjs.c libregexp.c libunicode.c dtoa.c)

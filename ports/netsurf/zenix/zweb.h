@@ -13,6 +13,7 @@
 /* zweb.c */
 extern int zweb_verbose;                /* -v: what happens, on the error stream ("zenith-web: ...") */
 void zweb_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));     /* (only with -v) */
+unsigned long long zweb_clock_us(void);           /* (D95) microseconds on the E-clock (zweb.c), monotonic */
 void zweb_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));  /* the status line */
 bool zweb_busy(void);                   /* a page is loading (the fetcher's words go to the status line only then) */
 struct zt_w;

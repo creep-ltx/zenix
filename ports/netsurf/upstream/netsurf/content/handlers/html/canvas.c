@@ -365,6 +365,58 @@ void html_canvas_closethread(html_content *c)
 		}
 }
 
+/* RGBA bytes (not premultiplied) to A R G B longs, premultiplied: an
+ * opaque pixel only moves its bytes; c * a / 255 as (t + (t >> 8)) >> 8
+ * with t = c * a + 128, exact for 0..255 */
+static void cv_to_argb_pma(uint32_t *d, const uint8_t *s, size_t n)
+{
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+	/* (a big-endian CPU reads R G B A as one long: an opaque pixel is
+	 * that long turned by a byte, the 68k's ror) */
+	const uint32_t *l = (const uint32_t *)(const void *)s;
+	if (((uintptr_t)s & 1) == 0) {
+		for (; n > 0 && (*l & 255) == 255; n--, l++)
+			*d++ = *l >> 8 | *l << 24;
+		s = (const uint8_t *)l;
+		for (; n > 0; n--, s += 4) {
+			uint32_t v = *(const uint32_t *)(const void *)s;
+			if ((v & 255) == 255) {
+				*d++ = v >> 8 | v << 24;
+				continue;
+			}
+			unsigned a = v & 255;
+			if (a == 0) {
+				*d++ = 0;
+				continue;
+			}
+			unsigned r = s[0] * a + 128, g = s[1] * a + 128,
+					b = s[2] * a + 128;
+			r = ((r + (r >> 8)) >> 8) & 255;
+			g = ((g + (g >> 8)) >> 8) & 255;
+			b = ((b + (b >> 8)) >> 8) & 255;
+			*d++ = (uint32_t)a << 24 | r << 16 | g << 8 | b;
+		}
+		return;
+	}
+#endif
+	for (; n > 0; n--, s += 4) {
+		unsigned a = s[3];
+		if (a == 255) {
+			*d++ = 0xff000000u | (uint32_t)s[0] << 16 |
+					(uint32_t)s[1] << 8 | s[2];
+		} else if (a == 0) {
+			*d++ = 0;
+		} else {
+			unsigned r = s[0] * a + 128, g = s[1] * a + 128,
+					b = s[2] * a + 128;
+			r = ((r + (r >> 8)) >> 8) & 255;
+			g = ((g + (g >> 8)) >> 8) & 255;
+			b = ((b + (b >> 8)) >> 8) & 255;
+			*d++ = (uint32_t)a << 24 | r << 16 | g << 8 | b;
+		}
+	}
+}
+
 /* a drawing changed the canvas: its bitmap refreshed and its box drawn
  * again, at most once in 10 ms (the drawings of a frame together) */
 static void cv_redraw_cb(void *p)
@@ -387,10 +439,22 @@ static void cv_redraw_cb(void *p)
 
 		if (dst == NULL)
 			return;
-		for (row = 0; row < cv->h; row++)
-			memcpy(dst + row * stride, cv->px + (size_t)row * cv->w * 4,
-					(size_t)cv->w * 4);
-		bitmap_format_to_client(cv->bmp, &rgba);
+		if (bitmap_fmt.layout == BITMAP_LAYOUT_A8R8G8B8 && bitmap_fmt.pma &&
+		    stride == (size_t)cv->w * 4) {
+			/* (Zenix patch 0020) the front end's own format in one
+			 * pass, without a divide: a canvas animation (a
+			 * cracktro) sends every frame, and the generic
+			 * conversion's divide a pixel took as long as the
+			 * page's drawing on a 68020 */
+			cv_to_argb_pma((uint32_t *)(void *)dst, cv->px,
+					(size_t)cv->w * cv->h);
+		} else {
+			for (row = 0; row < cv->h; row++)
+				memcpy(dst + row * stride,
+						cv->px + (size_t)row * cv->w * 4,
+						(size_t)cv->w * 4);
+			bitmap_format_to_client(cv->bmp, &rgba);
+		}
 		guit->bitmap->modified(cv->bmp);
 		cv->dirty = false;
 	}

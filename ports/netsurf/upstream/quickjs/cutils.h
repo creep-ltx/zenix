@@ -1606,8 +1606,14 @@ static inline uint64_t js__hrtime_ns(void) {
   return (uint64_t) result;
 }
 #else
+#ifdef QJS_PLATFORM_CLOCK  /* (Zenix patch 0020: the platform's microseconds, D95) */
+uint64_t qjs_platform_mono_us(void);
+int64_t qjs_platform_wall_us(void);
+#endif
 static inline uint64_t js__hrtime_ns(void) {
-#ifdef __DJGPP
+#if defined(QJS_PLATFORM_CLOCK)
+  return qjs_platform_mono_us() * 1000;
+#elif defined(__DJGPP)
   struct timeval tv;
   if (gettimeofday(&tv, NULL))
     abort();
@@ -1624,6 +1630,9 @@ static inline uint64_t js__hrtime_ns(void) {
 #endif
 
 static inline int64_t js__gettimeofday_us(void) {
+#ifdef QJS_PLATFORM_CLOCK
+    return qjs_platform_wall_us();
+#endif
     struct timeval tv;
 #ifdef _WIN32
     gettimeofday_msvc(&tv);

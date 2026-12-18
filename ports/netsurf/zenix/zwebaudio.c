@@ -22,6 +22,7 @@
 
 #define TICK_MS 20
 #define PULL_MAX 2048                   /* frames a page renders in one call at most (93 ms at 22 kHz) */
+#define PULL_MS 400                     /* a tick's pulls stop after this long */
 
 static struct jsthread *owner;          /* the page that has the stream */
 static unsigned rate;
@@ -86,7 +87,14 @@ static void tick(void *p)
     JSContext *ctx = t->ctx;
     uint64_t t0 = 0, t1 = 0;
     nsu_getmonotonic_ms(&t0);
-    for (int round = 0; round < 2; round++) {          /* (at most 2 pulls a tick: the window stays answering) */
+    /* (D95) pulls until the platform's lead is full, a slow page's whole lead at once (zaudio.c grows it after
+     * late pages: on a PiStorm a cracktro's frame holds the window longer than the first lead), but stopped after
+     * PULL_MS so keys and clicks still reach the window */
+    for (;;) {
+        uint64_t tn = 0;
+        nsu_getmonotonic_ms(&tn);
+        if (tn - t0 >= PULL_MS)
+            break;
         int room = zaudio_room();
         if (room < 256)
             break;

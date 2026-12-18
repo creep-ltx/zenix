@@ -18093,6 +18093,9 @@ static bool needs_backtrace(JSValue exc)
 }
 
 /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
+#ifdef QJS_HOT_O2   /* (Zenix patch 0020: the interpreter loop at -O2, D95) */
+__attribute__((optimize("O2")))
+#endif
 static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                                JSValueConst this_obj, JSValueConst new_target,
                                int argc, JSValueConst *argv, int flags)

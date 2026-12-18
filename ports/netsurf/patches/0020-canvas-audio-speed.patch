@@ -1,0 +1,187 @@
+Zenix patch 0020: canvas animations and script sound fast enough for a cracktro (docs/d90-modern-web.md section 15)
+
+What: (1) html/canvas.c: a changed canvas reaches the front end's bitmap in its own format (A R G B premultiplied) in
+one pass without a divide: an opaque pixel is its long turned by a byte on a big-endian CPU; other front ends keep
+the copy and NetSurf's generic conversion. (2) runtime.js: Web Audio's graph hands one input on as it is (no
+per-sample copy at each node) and a ScriptProcessorNode's buffers are copied with set() and subarray(); a GainNode
+copies before it scales. (3) QuickJS: JS_CallInternal, the interpreter loop, at -O2 in an -Os build (QJS_HOT_O2,
+12 KB); QJS_PLATFORM_CLOCK takes Date.now(), performance's and the interrupt's clocks from the platform
+(qjs_platform_mono_us, qjs_platform_wall_us).
+Why: the partner's cracktro (a 320 x 256 canvas written every frame, a ProTracker player in JavaScript) showed a black
+screen on the PiStorm with its music in bursts. In FS-UAE's 68020 a frame's canvas conversion took 1.55 s (a divide a
+pixel), now 0.29 s; Zenix's gettimeofday has whole seconds, so performance.now() moved once a second and the page's
+clock, timed by its frames, stood still.
+From: Zenix (2026-12-18, D95).
+
+--- a/netsurf/content/handlers/html/canvas.c
++++ b/netsurf/content/handlers/html/canvas.c
+@@ -365,6 +365,58 @@
+ 		}
+ }
+ 
++/* RGBA bytes (not premultiplied) to A R G B longs, premultiplied: an
++ * opaque pixel only moves its bytes; c * a / 255 as (t + (t >> 8)) >> 8
++ * with t = c * a + 128, exact for 0..255 */
++static void cv_to_argb_pma(uint32_t *d, const uint8_t *s, size_t n)
++{
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++	/* (a big-endian CPU reads R G B A as one long: an opaque pixel is
++	 * that long turned by a byte, the 68k's ror) */
++	const uint32_t *l = (const uint32_t *)(const void *)s;
++	if (((uintptr_t)s & 1) == 0) {
++		for (; n > 0 && (*l & 255) == 255; n--, l++)
++			*d++ = *l >> 8 | *l << 24;
++		s = (const uint8_t *)l;
++		for (; n > 0; n--, s += 4) {
++			uint32_t v = *(const uint32_t *)(const void *)s;
++			if ((v & 255) == 255) {
++				*d++ = v >> 8 | v << 24;
++				continue;
++			}
++			unsigned a = v & 255;
++			if (a == 0) {
++				*d++ = 0;
++				continue;
++			}
++			unsigned r = s[0] * a + 128, g = s[1] * a + 128,
++					b = s[2] * a + 128;
++			r = ((r + (r >> 8)) >> 8) & 255;
++			g = ((g + (g >> 8)) >> 8) & 255;
++			b = ((b + (b >> 8)) >> 8) & 255;
++			*d++ = (uint32_t)a << 24 | r << 16 | g << 8 | b;
++		}
++		return;
++	}
++#endif
++	for (; n > 0; n--, s += 4) {
++		unsigned a = s[3];
++		if (a == 255) {
++			*d++ = 0xff000000u | (uint32_t)s[0] << 16 |
++					(uint32_t)s[1] << 8 | s[2];
++		} else if (a == 0) {
++			*d++ = 0;
++		} else {
++			unsigned r = s[0] * a + 128, g = s[1] * a + 128,
++					b = s[2] * a + 128;
++			r = ((r + (r >> 8)) >> 8) & 255;
++			g = ((g + (g >> 8)) >> 8) & 255;
++			b = ((b + (b >> 8)) >> 8) & 255;
++			*d++ = (uint32_t)a << 24 | r << 16 | g << 8 | b;
++		}
++	}
++}
++
+ /* a drawing changed the canvas: its bitmap refreshed and its box drawn
+  * again, at most once in 10 ms (the drawings of a frame together) */
+ static void cv_redraw_cb(void *p)
+@@ -387,10 +439,22 @@
+ 
+ 		if (dst == NULL)
+ 			return;
+-		for (row = 0; row < cv->h; row++)
+-			memcpy(dst + row * stride, cv->px + (size_t)row * cv->w * 4,
+-					(size_t)cv->w * 4);
+-		bitmap_format_to_client(cv->bmp, &rgba);
++		if (bitmap_fmt.layout == BITMAP_LAYOUT_A8R8G8B8 && bitmap_fmt.pma &&
++		    stride == (size_t)cv->w * 4) {
++			/* (Zenix patch 0020) the front end's own format in one
++			 * pass, without a divide: a canvas animation (a
++			 * cracktro) sends every frame, and the generic
++			 * conversion's divide a pixel took as long as the
++			 * page's drawing on a 68020 */
++			cv_to_argb_pma((uint32_t *)(void *)dst, cv->px,
++					(size_t)cv->w * cv->h);
++		} else {
++			for (row = 0; row < cv->h; row++)
++				memcpy(dst + row * stride,
++						cv->px + (size_t)row * cv->w * 4,
++						(size_t)cv->w * 4);
++			bitmap_format_to_client(cv->bmp, &rgba);
++		}
+ 		guit->bitmap->modified(cv->bmp);
+ 		cv->dirty = false;
+ 	}
+--- a/netsurf/content/handlers/javascript/quickjs/runtime.js
++++ b/netsurf/content/handlers/javascript/quickjs/runtime.js
+@@ -3669,14 +3669,16 @@
+ 	};
+ 	/* the sum of the inputs, n frames (L and R), or null for silence */
+ 	AudioNode.prototype._mixIns = function (n, id) {
+-		var L = null, R = null;
++		/* (D95: one input, the usual graph, is handed on as it is: no copy, no per-sample loop) */
++		var L = null, R = null, one = null;
+ 		for (var i = 0; i < this._ins.length; i++) {
+ 			var o = this._ins[i]._out(n, id);
+ 			if (!o) continue;
+-			if (!L) { L = new Float32Array(n); R = new Float32Array(n); }
++			if (!one && !L) { one = o; continue; }
++			if (!L) { L = new Float32Array(one[0]); R = new Float32Array(one[1]); one = null; }
+ 			for (var k = 0; k < n; k++) { L[k] += o[0][k]; R[k] += o[1][k]; }
+ 		}
+-		return L ? [L, R] : null;
++		return L ? [L, R] : one;
+ 	};
+ 	AudioNode.prototype._out = function (n, id) {
+ 		if (this._id === id) return this._last;
+@@ -3694,7 +3696,10 @@
+ 	var Gain = sub(function GainNode(ctx) { AudioNode.call(this, ctx); this.gain = new AudioParam(1); }, {
+ 		_render: function (n, id) {
+ 			var o = this._mixIns(n, id), g = +this.gain.value;
+-			if (o && g !== 1) for (var k = 0; k < n; k++) { o[0][k] *= g; o[1][k] *= g; }
++			if (o && g !== 1) {         /* (a copy: an input handed on as it is may be another node's own buffer) */
++				o = [new Float32Array(o[0]), new Float32Array(o[1])];
++				for (var k = 0; k < n; k++) { o[0][k] *= g; o[1][k] *= g; }
++			}
+ 			return o;
+ 		}
+ 	});
+@@ -3736,7 +3741,8 @@
+ 			while (got < n) {
+ 				if (!this._l || this._at >= this._l.length) this._process();
+ 				var l = this._l, r = this._r, at = this._at, take = Math.min(n - got, l.length - at);
+-				for (var k = 0; k < take; k++) { L[got + k] = l[at + k]; R[got + k] = r[at + k]; }
++				L.set(l.subarray(at, at + take), got);      /* (D95: copied natively, not a sample at a time) */
++				R.set(r.subarray(at, at + take), got);
+ 				this._at = at + take;
+ 				got += take;
+ 			}
+--- a/quickjs/quickjs.c
++++ b/quickjs/quickjs.c
+@@ -18093,6 +18093,9 @@
+ }
+ 
+ /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
++#ifdef QJS_HOT_O2   /* (Zenix patch 0020: the interpreter loop at -O2, D95) */
++__attribute__((optimize("O2")))
++#endif
+ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+                                JSValueConst this_obj, JSValueConst new_target,
+                                int argc, JSValueConst *argv, int flags)
+--- a/quickjs/cutils.h
++++ b/quickjs/cutils.h
+@@ -1606,8 +1606,14 @@
+   return (uint64_t) result;
+ }
+ #else
++#ifdef QJS_PLATFORM_CLOCK  /* (Zenix patch 0020: the platform's microseconds, D95) */
++uint64_t qjs_platform_mono_us(void);
++int64_t qjs_platform_wall_us(void);
++#endif
+ static inline uint64_t js__hrtime_ns(void) {
+-#ifdef __DJGPP
++#if defined(QJS_PLATFORM_CLOCK)
++  return qjs_platform_mono_us() * 1000;
++#elif defined(__DJGPP)
+   struct timeval tv;
+   if (gettimeofday(&tv, NULL))
+     abort();
+@@ -1624,6 +1630,9 @@
+ #endif
+ 
+ static inline int64_t js__gettimeofday_us(void) {
++#ifdef QJS_PLATFORM_CLOCK
++    return qjs_platform_wall_us();
++#endif
+     struct timeval tv;
+ #ifdef _WIN32
+     gettimeofday_msvc(&tv);

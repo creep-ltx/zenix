@@ -66,6 +66,7 @@
 #include "netsurf/mouse.h"
 #include "netsurf/keypress.h"
 #include "netsurf/content.h"
+#include <nsutils/time.h>
 #include "netsurf/bitmap.h"
 #include "netsurf/url_db.h"
 #include "content/fetch.h"
@@ -1566,3 +1567,55 @@ int main(int argc, char **argv)
     }
     return 0;
 }
+
+/* ---- the clock (D95): NetSurf's monotonic milliseconds (libnsutils' time.c is not built: its Zenix path was
+ * gettimeofday, whole seconds, so a script's performance.now() and requestAnimationFrame's time moved once a second
+ * and an animation timed by them stood still) and, through zjs.c, QuickJS's Date.now() and timeouts: the CIA's
+ * E-clock, the 100 Hz tick finding its rate (PAL or NTSC) and the 32-bit count's wraps ---- */
+unsigned long long zweb_clock_us(void)
+{
+    static uint32_t last, t_last, t_first;
+    static uint64_t acc;                /* E-clock ticks since the first call */
+    static unsigned hz = 709379;        /* PAL until the ticks say NTSC (2 s on) */
+    static int known, started;
+    uint32_t h = sys_hrtime(), t = sys_ticks();
+    if (!started) {
+        started = 1;
+        last = h;
+        t_last = t_first = t;
+    }
+    uint64_t d = (uint32_t)(h - last);
+    uint64_t est = (uint64_t)(t - t_last) * (hz / 100u);   /* (the ticks' view: wraps while nobody asked) */
+    while (est > d + 0x80000000ull)
+        d += 0x100000000ull;
+    acc += d;
+    last = h;
+    t_last = t;
+    if (!known && t - t_first >= 200) {
+        uint64_t rate = acc * 100u / (t - t_first);
+        hz = rate > 712644u ? 715909u : 709379u;
+        known = 1;
+    }
+    return acc / hz * 1000000u + acc % hz * 1000000u / hz;
+}
+nsuerror nsu_getmonotonic_ms(uint64_t *current)
+{
+    *current = zweb_clock_us() / 1000u;
+    return NSUERROR_OK;
+}
+#ifdef ZWEB_JS
+/* (Zenix patch 0020) QuickJS's clocks: the E-clock's microseconds; the date's seconds from the system clock with the
+ * E-clock's fraction (the base taken once: Date.now() moves in milliseconds, not once a second) */
+uint64_t qjs_platform_mono_us(void) { return zweb_clock_us(); }
+int64_t qjs_platform_wall_us(void)
+{
+    static int64_t base;
+    static int have;
+    if (!have) {
+        base = (int64_t)sys_time() * 1000000 - (int64_t)zweb_clock_us();
+        have = 1;
+    }
+    return base + (int64_t)zweb_clock_us();
+}
+#endif
+

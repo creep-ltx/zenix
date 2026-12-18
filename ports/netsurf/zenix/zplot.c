@@ -582,7 +582,9 @@ struct bitmap {
 };
 static struct bitmap *up_head;
 static long up_bytes;
-#define UPLOAD_MAX (3L << 20)           /* the server's copies kept, bytes (its limit for all clients is 8 MB) */
+/* the server's copies kept, bytes: 3 MB, or the screen's size where that is more (D95: the server gives a client a
+ * screen and a quarter; a canvas drawn 2x on the PiStorm's 1.5x desktop is 1440 x 1152, 6.6 MB, and was not drawn) */
+#define UPLOAD_MAX ((long)dpy_w * dpy_h * 4 > (3L << 20) ? (long)dpy_w * dpy_h * 4 : (3L << 20))
 
 static void up_unlink(struct bitmap *b)
 {
@@ -647,6 +649,24 @@ static struct gui_bitmap_table bitmap_table = {
 };
 struct gui_bitmap_table *zweb_bitmap = &bitmap_table;
 
+/* (-v, D95) pictures uploaded again and again (a canvas animation): how many and their time, every 10 s */
+static void up_stat(int w, int h, uint64_t us)
+{
+    static uint64_t since, total;
+    static unsigned n;
+    uint64_t now = zweb_clock_us();
+    if (!since) since = now;
+    n++;
+    total += us;
+    if (now - since >= 10000000u) {
+        zweb_log("pictures: %u uploads in %lu ms (the last %d x %d), %lu ms scaling and sending",
+                 n, (unsigned long)((now - since) / 1000u), w, h, (unsigned long)(total / 1000u));
+        since = now;
+        total = 0;
+        n = 0;
+    }
+}
+
 /* the server's copy at w x h (nearest pixel when another size is asked), repeated kx times across and ky down (a
  * small background tile: a few orders a screen, not thousands) -> its id, 0 none */
 static int upload(struct bitmap *b, int w, int h, int kx, int ky)
@@ -662,8 +682,11 @@ static int upload(struct bitmap *b, int w, int h, int kx, int ky)
         return b->img;
     }
     up_free(b);
-    if (w <= 0 || h <= 0 || (long)w * h * 4 > UPLOAD_MAX)
+    if (w <= 0 || h <= 0 || (long)w * h * 4 > UPLOAD_MAX) {
+        zweb_log("picture: %d x %d is more than the %ld KB kept: not drawn", w, h, UPLOAD_MAX >> 10);
         return 0;
+    }
+    uint64_t t0 = zweb_clock_us();
     long bytes = (long)w * h * 4;
     while (up_head && up_bytes + bytes > UPLOAD_MAX) {     /* the least recently drawn go first */
         struct bitmap *t = up_head;
@@ -673,13 +696,33 @@ static int upload(struct bitmap *b, int w, int h, int kx, int ky)
     const unsigned *src = b->px;
     unsigned *tmp = 0;
     if (w != b->w || h != b->h) {
-        if (!(tmp = malloc((size_t)bytes)))
+        /* nearest pixel without a divide a pixel (D95: a canvas animation uploads its frame every time, 960 x 768 on
+         * the PiStorm's 1.5x desktop): the source column of each column once (stepped, as a line is drawn), a row
+         * that comes from the same source row as the one above copied whole */
+        int *col = malloc((size_t)w * sizeof *col);
+        if (!col || !(tmp = malloc((size_t)bytes))) {
+            free(col);
             return 0;
-        for (int y = 0; y < h; y++) {
-            const unsigned *r = b->px + (long)((y % sh) * b->h / sh) * b->w;
-            for (int x = 0; x < w; x++)
-                tmp[(long)y * w + x] = r[(long)(x % sw) * b->w / sw];
         }
+        for (int x = 0, sx = 0, e = 0; x < w; x++) {
+            if (x % sw == 0) { sx = 0; e = 0; }         /* (a repeated tile starts again) */
+            col[x] = sx;
+            for (e += b->w; e >= sw; e -= sw) sx++;
+        }
+        for (int y = 0, sy = 0, e = 0, last = -1; y < h; y++) {
+            if (y % sh == 0) { sy = 0; e = 0; }
+            unsigned *d = tmp + (long)y * w;
+            if (sy == last)
+                memcpy(d, d - w, (size_t)w * 4);
+            else {
+                const unsigned *r = b->px + (long)sy * b->w;
+                for (int x = 0; x < w; x++)
+                    d[x] = r[col[x]];
+            }
+            last = sy;
+            for (e += b->h; e >= sh; e -= sh) sy++;
+        }
+        free(col);
         src = tmp;
     }
     int id = dpy_image_argb(w, h, src);
@@ -688,6 +731,7 @@ static int upload(struct bitmap *b, int w, int h, int kx, int ky)
         id = dpy_image_argb(w, h, src);
     }
     free(tmp);
+    up_stat(w, h, zweb_clock_us() - t0);
     if (id <= 0)
         return 0;
     b->img = id;

@@ -285,6 +285,49 @@ quickjs.c it inlined the call and dropped `it->idx = idx`, as objdump shows. The
 with a test page: before the fix the iterator returned 'a' over and over until the cap. After the fix, objdump shows
 the store again; the FS-UAE run of the fixed build was still pending at the commit.
 
+## 15. A canvas animation's speed (D95, 2026-12-18, Zenix patch 0020)
+
+The partner's PiStorm (release 2026121805) showed the cracktro as a black screen, with its music playing a fraction
+of a second every 5 s or so. A timing build in FS-UAE's 68020 (fast mode: emulated milliseconds, the CIA's clock)
+split a frame of the start screen as follows (before: main with D92; after: this section's changes):
+
+| Part of a frame | before | after |
+|---|---|---|
+| The page's own JavaScript (its requestAnimationFrame callback) | about 6-7 s | 4.8-6.7 s |
+| The canvas copied into the front end's bitmap (canvas.c) | 1.55 s | 0.29 s |
+| The picture scaled to its CSS size (zplot.c, 320 x 256 to 500 x 400) | in 2.25 s with the next | 0.46 s |
+| The display server's copy of it (dpy_image_argb) | | 1.80 s |
+
+So the 68020 draws about one frame in 8 s: the page's JavaScript, soft-float and interpreted, is most of it, and
+nothing in the browser makes a 68020 run this cracktro. Its sound (a ProTracker player in JavaScript at 22 kHz)
+needs more time than the 68020 has, too. What was changed:
+- **The clock** (the biggest fault, every machine): Zenix's `gettimeofday` has whole seconds, and both NetSurf's
+  monotonic clock (libnsutils' time.c) and QuickJS's `Date.now()` and `performance.now()` read it. A page's clock moved
+  once a second. The cracktro works out the screen's rate from requestAnimationFrame's times: most steps were 0 ms,
+  the rate came out infinite, and its picture's clock never moved. Now zweb.c's `zweb_clock_us` counts the CIA's
+  E-clock (the 100 Hz tick tells PAL from NTSC and covers the 32-bit count's wraps); `nsu_getmonotonic_ms` is zweb.c's
+  (linked before the library) and QuickJS takes `qjs_platform_mono_us` and `qjs_platform_wall_us` (patch 0020,
+  `QJS_PLATFORM_CLOCK`). Other programs' `gettimeofday` is a separate task.
+- **canvas.c** writes the canvas into the bitmap in the front end's format (A R G B premultiplied) in one pass with no
+  divide; an opaque pixel is one long turned by a byte (`ror.l #8`). NetSurf's generic conversion divided a pixel.
+- **zplot.c's scaling** steps through the source columns once and copies a row that repeats the row above, no divide
+  a pixel; and the server's copies may take the screen's size (it was 3 MB: a canvas shown at 2x on the PiStorm's 1.5x
+  desktop is 1440 x 1152, 6.6 MB, and was then not drawn at all, which may be the black screen). With `-v`:
+  "pictures: N uploads in M ms": a canvas animation's frames.
+- **Sound:** runtime.js's graph hands one input on as it is and copies a ScriptProcessorNode's buffers with
+  `set()`, no JavaScript loop a sample; zwebaudio.c fills the whole lead at a tick (for at most 400 ms); zaudio.c
+  opens the stream again with halves twice as long after the page was late twice, up to 800 ms (1.6 s ahead), so a
+  machine whose frames are slow keeps its sound without gaps at the cost of latency. With `-v`: "audio: the page
+  was late: N ms of silence".
+- **QuickJS's interpreter loop** (`JS_CallInternal`) is built at -O2 in the -Os build (`QJS_HOT_O2`, 12 KB).
+
+Sizes (68k): zenith-web-js 2,122,080 bytes, 13,900 more than main's 2,108,180 (12 KB of it the -O2 interpreter loop);
+zenith-web 1,153,532, 1,168 more (the clock, the scaling).
+
+**Open:** a real FPU would help most. Every JavaScript number is a double done in software (`-msoft-float`), and the
+PiStorm's Emu68 has an FPU. Using it needs the kernel to keep a process's FPU state (today only ZINE guests'), which
+is a kernel decision.
+
 **Open:** es-syntax.html on the emulated 68020: its inline script took 21 s to compile and a run was stopped at 42 s
 by the time limit before any check started (each of its checks takes about 0.1 ms on the PC); not found yet, so the
 FS-UAE sample uses dom-basics.html instead.

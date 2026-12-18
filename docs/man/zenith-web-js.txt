@@ -46,8 +46,10 @@ NOTES
     AudioContext with ScriptProcessorNode, AudioBufferSourceNode,
     OscillatorNode and GainNode, played through sndd(8) at 22 kHz,
     8-bit stereo; no filters, panners or worklets, WAV only for
-    decodeAudioData. A 68020 cannot mix sound in JavaScript at that
-    rate: it stutters there, and the window keeps answering. No WebGL.
+    decodeAudioData. A page that is late with its sound gets a longer
+    buffer, up to 1.6 s ahead (with -v: "audio: the page was late").
+    A 68020 cannot mix sound in JavaScript at that rate: it stutters
+    there, and the window keeps answering. No WebGL.
 
     SVG: inline <svg> elements (also those a script makes, as icon
     libraries such as Lucide do) and SVG pictures are drawn, through
