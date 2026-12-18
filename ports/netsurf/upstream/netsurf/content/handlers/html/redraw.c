@@ -152,7 +152,7 @@ static float zs_num(const char **p)
 	return neg ? -v : v;
 }
 static bool zshadow(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
-		int x0, int y0, int x1, int y1)
+		int x0, int y0, int x1, int y1, colour under)
 {
 	lwc_string *l = css_computed_zx(box->style, CSS_ZX_BOX_SHADOW);
 	const char *p = l ? lwc_string_data(l) : NULL;
@@ -211,8 +211,11 @@ static bool zshadow(const struct redraw_context *ctx, struct box *box, const css
 		box->border[LEFT].width + box->border[RIGHT].width;
 	for (int i = 0; i < 4; i++)
 		r[i] = (int)(zr_len(box, uc, CSS_ZX_BORDER_TOP_LEFT_RADIUS + i, w) * scale) + e;
-	/* (NetSurf's colour: 0xTTBBGGRR, TT the transparency) */
-	colour c = (colour)(255 - alpha) << 24 | (rgb & 0xff) << 16 | (rgb & 0xff00) | (rgb >> 16 & 0xff);
+	/* (mixed with what is under the box, so no front end needs to blend: NetSurf's colours are 0x00BBGGRR) */
+	unsigned ur = under & 0xff, ug = (under >> 8) & 0xff, ub = (under >> 16) & 0xff;
+	unsigned sr = (rgb >> 16) & 0xff, sg = (rgb >> 8) & 0xff, sb = rgb & 0xff;
+	colour c = ((sr * alpha + ur * (255 - alpha)) / 255) | ((sg * alpha + ug * (255 - alpha)) / 255) << 8 |
+		((sb * alpha + ub * (255 - alpha)) / 255) << 16;
 	return zr_fill(ctx, x0 + dx - e, y0 + dy - e, x1 + dx + e, y1 + dy + e, r, c);
 }
 
@@ -1387,19 +1390,13 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
 				return false;
 			guit->layout->width(&fstyle, "\xe2\x80\xa6", 3, &ew);
 			int room = (int)((zell_right - x) / scale) - ew;
+			/* (the characters that fit, as Firefox cuts) */
 			if (room > 0)
-				guit->layout->split(&fstyle, box->text, box->length, room, &off, &ax);
-			if (room <= 0 || ax > room) off = 0;
-			/* (split breaks at a space; a word without one: by characters) */
-			if (off == box->length || off == 0) {
-				off = 0;
-				if (room > 0)
-					guit->layout->position(&fstyle, box->text, box->length, room, &off, &ax);
-				while (off > 0 && ax > room) {
-					off--;
-					while (off > 0 && (box->text[off] & 0xC0) == 0x80) off--;
-					guit->layout->width(&fstyle, box->text, off, &ax);
-				}
+				guit->layout->position(&fstyle, box->text, box->length, room, &off, &ax);
+			while (off > 0 && ax > room) {
+				off--;
+				while (off > 0 && (box->text[off] & 0xC0) == 0x80) off--;
+				guit->layout->width(&fstyle, box->text, off, &ax);
 			}
 			memcpy(t, box->text, off);
 			memcpy(t + off, "\xe2\x80\xa6", 3);
@@ -1747,7 +1744,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	if (box->style != NULL && box->parent != NULL && box->type != BOX_TEXT && box->type != BOX_INLINE &&
 			box->type != BOX_INLINE_END && !zshadow(ctx, box, &html->unit_len_ctx, scale,
 			x - border_left, y - border_top, x + padding_width + border_right,
-			y + padding_height + border_bottom))
+			y + padding_height + border_bottom, current_background_color & 0xffffff))
 		return false;
 	if (box->style != NULL) {
 		const int zbw[4] = { border_top, border_right, border_bottom, border_left };
