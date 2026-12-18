@@ -594,6 +594,16 @@ int main(int argc, char **argv)
                     if (!*bad) snprintf(bad, sizeof bad, "%d: char %u advances %u, the 1-bit glyph %d", size, c, rr[12], pic.adv);
                     ok = 0;
                 }
+                {                       /* (D107) ZAFF_FRAC: the exact advance in 1/64, as the hmtx gives it */
+                    int adv = 0, lsb = 0;
+                    ttf_hmetrics(&t, g, &adv, &lsb);
+                    int ex = adv * hw.em64 / (int)t.upem, f64 = zaf_adv64(z, rr);
+                    if (!(z[7] & ZAFF_FRAC) || f64 != ex || (signed char)rr[13] < -32 || (signed char)rr[13] > 32) {
+                        if (!*bad) snprintf(bad, sizeof bad, "%d: char %u's exact advance %d/64, the font's %d/64",
+                                            size, c, f64, ex);
+                        ok = 0;
+                    }
+                }
             }
             free(z);
         }

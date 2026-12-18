@@ -716,14 +716,15 @@ const char *ttf_grey(const struct ttf *t, unsigned gi, int em64, int emx64, int 
 {
     struct work *w = work;
     struct ctx c = { t, w, 0, em64, emx64, t->upem, 0, 0, 0 };
-    g->x0 = g->w = g->top = g->h = g->adv = 0;
+    g->x0 = g->w = g->top = g->h = g->adv = g->adv64 = 0;
     if (h < 1 || h > TTF_MAXH || base < 0 || base >= h || em64 < 64 || em64 > 64 * 128 || emx64 < 64 || emx64 > 64 * 240)
         return "a size outside what is drawn";
     int adv, lsb;
     const char *why = ttf_hmetrics(t, gi, &adv, &lsb);
     if (why)
         return why;
-    g->adv = (adv * emx64 / t->upem + 32) >> 6;
+    g->adv64 = adv * emx64 / t->upem;
+    g->adv = (g->adv64 + 32) >> 6;
     if (g->adv > 255)
         return ttf_wide;
     struct xf id = { 16384, 0, ttf_slant, 16384, 0, 0 };
