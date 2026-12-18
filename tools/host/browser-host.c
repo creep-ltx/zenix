@@ -75,6 +75,12 @@ void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct
 static nserror schedule(int t, void (*cb)(void *), void *p);
 nserror zweb_schedule(int ms, void (*cb)(void *), void *p) { return schedule(ms, cb, p); }
 unsigned zweb_free_kb(void) { return getenv("FREEKB") ? (unsigned)atoi(getenv("FREEKB")) : 1u << 20; }
+unsigned long long zweb_clock_us(void)       /* (zweb.c's on Zenix: zwebaudio.c's figures) */
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned long long)t.tv_sec * 1000000u + (unsigned long long)t.tv_nsec / 1000u;
+}
 #endif
 
 static int page_w = 800;
@@ -105,8 +111,9 @@ static nserror schedule(int t, void (*cb)(void *), void *p)
     return NSERROR_OK;
 }
 static void sched_run(void)
-{
-    while (jobs && jobs->at <= now_ms()) {
+{   /* (D103) only what was due on entry: a job that sets itself again at 0 (a slow page's frames) ran for ever */
+    long t = now_ms();
+    while (jobs && jobs->at <= t) {
         struct job *j = jobs; jobs = j->next;
         void (*cb)(void *) = j->cb; void *p = j->p;
         free(j);
@@ -121,7 +128,18 @@ static struct gui_window gw1;
 static struct gui_window *gw_create(struct browser_window *b, struct gui_window *e, gui_window_create_flags f)
 { (void)b; (void)e; (void)f; return &gw1; }
 static void gw_destroy(struct gui_window *g) { (void)g; }
-static nserror gw_invalidate(struct gui_window *g, const struct rect *r) { (void)g; (void)r; return NSERROR_OK; }
+static nserror gw_invalidate(struct gui_window *g, const struct rect *r)
+{   /* (D103) INVALIDATE=1: the areas the core asks to be drawn again ("invalidate X0 Y0 X1 Y1", or "all") */
+    (void)g;
+    if (getenv("INVALIDATE")) {
+        static int n;
+        if (n++ < 20) {
+            if (r) printf("invalidate %d %d %d %d\n", r->x0, r->y0, r->x1, r->y1);
+            else printf("invalidate all\n");
+        }
+    }
+    return NSERROR_OK;
+}
 static bool gw_get_scroll(struct gui_window *g, int *x, int *y) { (void)g; *x = *y = 0; return true; }
 static nserror gw_set_scroll(struct gui_window *g, const struct rect *r) { (void)g; (void)r; return NSERROR_OK; }
 static nserror gw_dims(struct gui_window *g, int *w, int *h) { (void)g; *w = page_w; *h = 600; return NSERROR_OK; }
@@ -398,6 +416,22 @@ static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x,
 { if (quiet) return NSERROR_OK;
     (void)c; (void)bg; (void)f;
     printf("bitmap %d %d %d %d %06x\n", x, y, w, h, b && b->px ? (unsigned)(b->px[0] << 16 | b->px[1] << 8 | b->px[2]) : 0);
+    if (b && b->px && getenv("BMPDUMP")) {      /* (D103) the picture's own pixels as a PPM, and how many are lit */
+        static int nd;
+        char fn[512];
+        snprintf(fn, sizeof fn, "%s-%d.ppm", getenv("BMPDUMP"), nd++);
+        FILE *fp = fopen(fn, "wb");
+        unsigned lit = 0, clear = 0;
+        if (fp) fprintf(fp, "P6\n%d %d\n255\n", b->w, b->h);
+        for (long i = 0; i < (long)b->w * b->h; i++) {
+            const unsigned char *q = b->px + i * 4;
+            lit += (q[0] | q[1] | q[2]) != 0;
+            clear += q[3] == 0;
+            if (fp) fwrite(q, 1, 3, fp);
+        }
+        if (fp) fclose(fp);
+        printf("bitmapdump %s %dx%d lit %u clear %u\n", fn, b->w, b->h, lit, clear);
+    }
     return NSERROR_OK;
 }
 static nserror p_text(const struct redraw_context *c, const plot_font_style_t *f, int x, int y, const char *s, size_t n)
@@ -414,7 +448,7 @@ static nserror p_text(const struct redraw_context *c, const plot_font_style_t *f
     printf("text %d %d %d %d %06x '%.*s'\n", x, y, px_of(f), f->weight, rgb(f->foreground), (int)n, s);
     return NSERROR_OK;
 }
-static const struct plotter_table plot = {
+static struct plotter_table plot = {     /* (D103: KNOCKOUT=1 as zplot.c, NetSurf's reordering on) */
     .clip = p_clip, .arc = p_arc, .disc = p_disc, .line = p_line, .rectangle = p_rect, .polygon = p_poly,
     .path = p_path, .bitmap = p_bitmap, .text = p_text, .option_knockout = false,
 };
@@ -568,6 +602,7 @@ int main(int argc, char **argv)
     int w, h;
     browser_window_get_extents(bw, true, &w, &h);
     printf("extent %d %d\n", w, h);
+    if (getenv("KNOCKOUT")) plot.option_knockout = true;
     struct redraw_context ctx = { .interactive = true, .background_images = true, .plot = &plot };
     struct rect clip = { 0, 0, w, h };
     browser_window_redraw(bw, 0, 0, &clip, &ctx);

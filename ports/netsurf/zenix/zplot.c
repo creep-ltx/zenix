@@ -641,6 +641,8 @@ static void up_free(struct bitmap *b)
 {
     if (!b->img)
         return;
+    dpy_flush();                        /* (D103) the queued orders that draw it first: freed before them, they were
+                                         * dropped as stale and a canvas animation showed only its page's background */
     dpy_image_free(b->img);
     up_bytes -= (long)b->iw * b->ih * 4;
     b->img = 0;
