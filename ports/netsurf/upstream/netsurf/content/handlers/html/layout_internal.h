@@ -164,6 +164,22 @@ static inline bool lh__box_is_object(const struct box *b)
 	       (b->flags & (IFRAME | REPLACE_DIM));
 }
 
+/** Layout helper: a block box laid out in columns (column-count or
+ * column-width not auto: Zenix patch 0032). */
+static inline bool lh__box_is_multicol(const struct box *b)
+{
+	int32_t n;
+	css_fixed w;
+	css_unit u;
+	if (b->type != BOX_BLOCK || b->style == NULL || b->object ||
+			b->gadget)
+		return false;
+	return (css_computed_column_count(b->style, &n) ==
+			CSS_COLUMN_COUNT_SET && n > INTTOFIX(1)) ||
+		css_computed_column_width(b->style, &w, &u) ==
+			CSS_COLUMN_WIDTH_SET;
+}
+
 /** Layout helper: Check whether box is replaced. */
 static inline bool lh__box_is_replace(const struct box *b)
 {

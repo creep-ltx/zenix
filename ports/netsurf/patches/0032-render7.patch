@@ -1,0 +1,257 @@
+Zenix patch 0032: round 7 (draft)
+
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -1711,6 +1711,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
+ 					(box->style &&
+ 					css_computed_overflow_y(box->style) !=
+ 					CSS_OVERFLOW_VISIBLE) ||
++					lh__box_is_multicol(box) ||
+ 					(box->type == BOX_INLINE_CONTAINER &&
+ 					!box_is_first_child(box))) {
+ 				/* Collapse to this box; return it */
+@@ -1723,7 +1724,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
+ 		if (box->type == BOX_BLOCK && !box->object && box->children &&
+ 				box->style &&
+ 				css_computed_overflow_y(box->style) ==
+-				CSS_OVERFLOW_VISIBLE) {
++				CSS_OVERFLOW_VISIBLE && !lh__box_is_multicol(box)) {
+ 			/* Down into children. */
+ 			box = box->children;
+ 		} else {
+@@ -4192,6 +4193,180 @@ static bool layout_inline_container(struct box *inline_container, int width,
+ 
+ 
+ /* Documented in layout_intertnal.h */
++/* Multi-column layout (Zenix patch 0032): the block's content is laid out
++ * once at the width of one column, then cut into pieces (each in-flow child
++ * block whole, each line of an inline container), and the pieces are dealt
++ * out into the columns in order, the columns as short as lets them all fit
++ * (column-fill: balance). */
++struct mc_piece { struct box *b; struct box *c; int top, bottom; };
++
++static struct box *mc_busy;
++
++static bool layout_multicol(struct box *block, int viewport_height,
++		html_content *content)
++{
++	css_fixed len;
++	css_unit unit;
++	int32_t cnt = 0;
++	int W = block->width, gap, cw, n = 0, i, np = 0, cap = 0, h, k;
++	bool auto_h = block->height == AUTO, ok;
++	struct mc_piece *p = NULL;
++	struct box *c, *b, *save = mc_busy;
++
++	if (css_computed_column_count(block->style, &cnt) ==
++			CSS_COLUMN_COUNT_SET)
++		n = FIXTOINT(cnt);
++	gap = FIXTOINT(css_unit_len2device_px(block->style,
++			&content->unit_len_ctx, INTTOFIX(1), CSS_UNIT_EM));
++	if (css_computed_column_gap(block->style, &len, &unit) ==
++			CSS_COLUMN_GAP_SET && unit != CSS_UNIT_PCT)
++		gap = FIXTOINT(css_unit_len2device_px(block->style,
++				&content->unit_len_ctx, len, unit));
++	if (gap < 0)
++		gap = 0;
++	if (css_computed_column_width(block->style, &len, &unit) ==
++			CSS_COLUMN_WIDTH_SET && unit != CSS_UNIT_PCT) {
++		int w = FIXTOINT(css_unit_len2device_px(block->style,
++				&content->unit_len_ctx, len, unit));
++		int m = w > 0 ? (W + gap) / (w + gap) : 1;
++		if (m < 1)
++			m = 1;
++		if (n <= 0 || m < n)
++			n = m;
++	}
++	if (n > 64)
++		n = 64;
++	mc_busy = block;
++	if (n <= 1) {
++		ok = layout_block_context(block, viewport_height, content);
++		mc_busy = save;
++		return ok;
++	}
++	cw = (W - (n - 1) * gap) / n;
++	if (cw < 1)
++		cw = 1;
++	block->width = cw;
++	ok = layout_block_context(block, viewport_height, content);
++	block->width = W;
++	mc_busy = save;
++	if (!ok)
++		return false;
++
++	/* the pieces */
++	for (c = block->children; c; c = c->next) {
++		if (c->style && (css_computed_position(c->style) ==
++				CSS_POSITION_ABSOLUTE ||
++				css_computed_position(c->style) ==
++				CSS_POSITION_FIXED))
++			continue;
++		if (np + 64 > cap) {
++			struct mc_piece *q = realloc(p, (cap + 256) *
++					sizeof *p);
++			if (q == NULL) {
++				free(p);
++				return true;	/* one column: still drawn */
++			}
++			p = q;
++			cap += 256;
++		}
++		if (c->type == BOX_INLINE_CONTAINER) {
++			int bot = INT_MIN;
++			for (b = c->children; b; b = b->next) {
++				int t, e;
++				if (lh__box_is_float_box(b))
++					continue;
++				t = b->y - b->border[TOP].width;
++				e = b->y + b->padding[TOP] + b->height +
++					b->padding[BOTTOM] +
++					b->border[BOTTOM].width;
++				if (b->type == BOX_INLINE_END)
++					continue;
++				if (bot == INT_MIN || t >= bot) {
++					if (np + 1 >= cap)
++						break;
++					p[np].b = b;
++					p[np].c = c;
++					p[np].top = c->y + t;
++					p[np].bottom = c->y + e;
++					np++;
++					bot = e;
++				} else {
++					if (e > bot)
++						bot = e;
++					if (c->y + e > p[np - 1].bottom)
++						p[np - 1].bottom = c->y + e;
++					if (c->y + t < p[np - 1].top)
++						p[np - 1].top = c->y + t;
++				}
++			}
++		} else {
++			p[np].b = c;
++			p[np].c = NULL;
++			p[np].top = c->y - c->border[TOP].width;
++			p[np].bottom = c->y + c->padding[TOP] + c->height +
++				c->padding[BOTTOM] + c->border[BOTTOM].width;
++			np++;
++		}
++	}
++	if (np < 2) {
++		free(p);
++		return true;
++	}
++
++	/* balance: the shortest column height that deals the pieces out
++	 * into n columns */
++	h = (p[np - 1].bottom - p[0].top + n - 1) / n;
++	for (k = 0; k < 200; k++) {
++		int cols = 1, s = p[0].top, more = INT_MAX;
++		for (i = 1; i < np; i++) {
++			if (p[i].bottom - s > h) {
++				int over = p[i].bottom - s - h;
++				if (over < more)
++					more = over;
++				cols++;
++				s = p[i].top;
++			}
++		}
++		if (cols <= n)
++			break;
++		h += more > 0 && more != INT_MAX ? more : 1;
++	}
++
++	/* deal them out */
++	{
++		int col = 0, s = p[0].top, s0 = p[0].top, tallest = 0;
++		for (i = 0; i < np; i++) {
++			int dx, dy;
++			if (i > 0 && p[i].bottom - s > h && col < n - 1) {
++				col++;
++				s = p[i].top;
++			}
++			dx = col * (cw + gap);
++			dy = s0 - s;
++			if (p[i].bottom - s > tallest)
++				tallest = p[i].bottom - s;
++			if (p[i].c == NULL) {
++				p[i].b->x += dx;
++				p[i].b->y += dy;
++			} else {
++				struct box *e = i + 1 < np &&
++					p[i + 1].c == p[i].c ? p[i + 1].b : NULL;
++				for (b = p[i].b; b && b != e; b = b->next) {
++					if (lh__box_is_float_box(b))
++						continue;
++					b->x += dx;
++					b->y += dy;
++				}
++			}
++		}
++		/* (a margin at a column's end is truncated, as Firefox) */
++		if (auto_h)
++			block->height = s0 + tallest - block->padding[TOP];
++	}
++	free(p);
++	return true;
++}
++
+ bool layout_block_context(
+ 		struct box *block,
+ 		int viewport_height,
+@@ -4216,6 +4391,9 @@ bool layout_block_context(
+ 	assert(block->width != UNKNOWN_WIDTH);
+ 	assert(block->width != AUTO);
+ 
++	if (block != mc_busy && lh__box_is_multicol(block))
++		return layout_multicol(block, viewport_height, content);
++
+ 	block->float_children = NULL;
+ 	block->cached_place_below_level = 0;
+ 	block->clear_level = 0;
+@@ -4340,7 +4518,8 @@ bool layout_block_context(
+ 			if (lh__box_is_object(box) == false &&
+ 					box->style &&
+ 					(overflow_x != CSS_OVERFLOW_VISIBLE ||
+-					 overflow_y != CSS_OVERFLOW_VISIBLE)) {
++					 overflow_y != CSS_OVERFLOW_VISIBLE ||
++					 lh__box_is_multicol(box))) {
+ 				/* box establishes new block formatting context
+ 				 * so available width may be diminished due to
+ 				 * floats. */
+@@ -4450,7 +4629,8 @@ bool layout_block_context(
+ 		if (box->type == BOX_FLEX ||
+ 				(box->type == BOX_BLOCK && box->style &&
+ 				 (overflow_x != CSS_OVERFLOW_VISIBLE ||
+-				  overflow_y != CSS_OVERFLOW_VISIBLE))) {
++				  overflow_y != CSS_OVERFLOW_VISIBLE ||
++				  lh__box_is_multicol(box)))) {
+ 
+ 			if (box->type == BOX_FLEX) {
+ 				if (!layout_flex(box, box->width, content)) {
+--- a/netsurf/content/handlers/html/layout_internal.h
++++ b/netsurf/content/handlers/html/layout_internal.h
+@@ -164,6 +164,22 @@ static inline bool lh__box_is_object(const struct box *b)
+ 	       (b->flags & (IFRAME | REPLACE_DIM));
+ }
+ 
++/** Layout helper: a block box laid out in columns (column-count or
++ * column-width not auto: Zenix patch 0032). */
++static inline bool lh__box_is_multicol(const struct box *b)
++{
++	int32_t n;
++	css_fixed w;
++	css_unit u;
++	if (b->type != BOX_BLOCK || b->style == NULL || b->object ||
++			b->gadget)
++		return false;
++	return (css_computed_column_count(b->style, &n) ==
++			CSS_COLUMN_COUNT_SET && n > INTTOFIX(1)) ||
++		css_computed_column_width(b->style, &w, &u) ==
++			CSS_COLUMN_WIDTH_SET;
++}
++
+ /** Layout helper: Check whether box is replaced. */
+ static inline bool lh__box_is_replace(const struct box *b)
+ {

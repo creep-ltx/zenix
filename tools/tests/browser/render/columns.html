@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Columns</title>
+<style>
+body { margin: 8px; font-family: sans-serif; font-size: 14px; line-height: 1.5 }
+.c2 { columns: 2; background: #eef }
+.c3 { column-count: 3; column-gap: 24px; background: #efe; margin-top: 12px }
+.cw { column-width: 180px; column-gap: 10px; background: #fee; margin-top: 12px }
+.cr { column-count: 2; column-gap: 30px; column-rule: 1px solid #888; margin-top: 12px }
+ul.links { columns: 3 140px; margin: 12px 0; padding-left: 20px }
+.box { background: #ccd; height: 40px; margin-bottom: 8px; break-inside: avoid }
+h3 { margin: 12px 0 4px; font-size: 16px }
+</style></head><body>
+<ol class="c2" id="refs"><li id="r1">A book about home computers, page 12.</li><li>A magazine review, issue 4.</li><li id="r3">An interview with an engineer.</li><li id="r4">A museum catalogue.</li></ol>
+<div class="c3" id="text">Multi-column text flows from one column into the next, as a newspaper does. Each line goes where it fits, and the columns are balanced so that they end at about the same height. This is a second sentence to make it long enough for three columns at this width and size.</div>
+<div class="cw" id="cw"><div class="box" id="b1">one</div><div class="box" id="b2">two</div><div class="box" id="b3">three</div><div class="box" id="b4">four</div><div class="box" id="b5">five</div><div class="box" id="b6">six</div></div>
+<div class="cr" id="cr"><p id="p1" style="margin:0 0 8px">A first short paragraph in a two-column box with a rule between the columns.</p><p id="p2" style="margin:0 0 8px">A second paragraph follows it.</p><p id="p3" style="margin:0">And a third one closes the box.</p></div>
+<h3 id="h">Links</h3>
+<ul class="links" id="links"><li id="l1">Home</li><li>News</li><li>Sport</li><li>Weather</li><li>Culture</li><li id="l6">Science</li><li>Travel</li><li id="l8">Contact</li></ul>
+<p id="after">A paragraph after the columns.</p>
+</body></html>
