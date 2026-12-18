@@ -1,4 +1,4 @@
-Zenix patch 0026: tables' column widths as Firefox's, breaking words (DESIGN D102, docs/d94-render.md section 11)
+Zenix patch 0026: tables' column widths as Firefox's, breaking words, opacity (DESIGN D102, docs/d94-render.md section 11)
 
 What, in both browsers:
 - layout.c: a table's columns get their minimum and preferred widths, given widths and percentages as Firefox's
@@ -16,6 +16,8 @@ What, in both browsers:
   breaker does (the front ends' split does the same); at a soft hyphen (U+00AD) whose part fits, with a "-"
   (redraw.c draws soft hyphens as nothing, the one a line ends at as "-"; hubbub gives a &shy; a text node of
   its own, so NetSurf's break between boxes takes it too).
+- redraw.c: opacity below 1 draws the box and all it holds through plotters that mix each colour with the colour
+  under the box (nested ones multiply); opacity 0 draws nothing; pictures are drawn unmixed.
 Why: NetSurf 3.11 shared spare width by its own rule (a Qty column 143 pixels where Firefox gives 109), took a
 cell's given width as its content width and ignored <col>; words broke only at spaces.
 From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (MPL-2.0), written anew from its description.
@@ -1164,7 +1166,83 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  					return false;
 --- a/netsurf/content/handlers/html/redraw.c
 +++ b/netsurf/content/handlers/html/redraw.c
-@@ -1407,6 +1407,44 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
+@@ -139,6 +139,75 @@ static bool zr_ring(const struct redraw_context *ctx, int x0, int y0, int x1, in
+ 	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)(n / 2)) == NSERROR_OK;
+ }
+ 
++/* (Zenix patch 0026) opacity, cheaply: what a box with opacity below 1 draws
++ * (it and all it holds) goes through these plotters, which mix each colour
++ * with the colour under the box; pictures are drawn as they are */
++static const struct plotter_table *zop_real;
++static unsigned int zop_a = 256;		/* (of 256) */
++static colour zop_under;
++static colour zop_mix(colour c)
++{
++	unsigned int k, r = 0;
++	if (c == NS_TRANSPARENT)
++		return c;
++	for (k = 0; k < 24; k += 8) {
++		int u = (zop_under >> k) & 0xff, v = (c >> k) & 0xff;
++		r |= (unsigned int) ((u + ((v - u) * (int) zop_a >> 8)) & 0xff) << k;
++	}
++	return (c & 0xff000000) | r;
++}
++static plot_style_t zop_ps(const plot_style_t *s)
++{
++	plot_style_t t = *s;
++	t.stroke_colour = zop_mix(t.stroke_colour);
++	t.fill_colour = zop_mix(t.fill_colour);
++	return t;
++}
++static nserror zop_clip(const struct redraw_context *c, const struct rect *r)
++{ return zop_real->clip(c, r); }
++static nserror zop_arc(const struct redraw_context *c, const plot_style_t *s,
++		int x, int y, int r, int a1, int a2)
++{ plot_style_t t = zop_ps(s); return zop_real->arc(c, &t, x, y, r, a1, a2); }
++static nserror zop_disc(const struct redraw_context *c, const plot_style_t *s,
++		int x, int y, int r)
++{ plot_style_t t = zop_ps(s); return zop_real->disc(c, &t, x, y, r); }
++static nserror zop_line(const struct redraw_context *c, const plot_style_t *s,
++		const struct rect *l)
++{ plot_style_t t = zop_ps(s); return zop_real->line(c, &t, l); }
++static nserror zop_rect(const struct redraw_context *c, const plot_style_t *s,
++		const struct rect *r)
++{ plot_style_t t = zop_ps(s); return zop_real->rectangle(c, &t, r); }
++static nserror zop_poly(const struct redraw_context *c, const plot_style_t *s,
++		const int *p, unsigned int n)
++{ plot_style_t t = zop_ps(s); return zop_real->polygon(c, &t, p, n); }
++static nserror zop_path(const struct redraw_context *c, const plot_style_t *s,
++		const float *p, unsigned int n, const float tr[6])
++{ plot_style_t t = zop_ps(s); return zop_real->path(c, &t, p, n, tr); }
++static nserror zop_bitmap(const struct redraw_context *c, struct bitmap *b,
++		int x, int y, int w, int h, colour bg, bitmap_flags_t f)
++{ return zop_real->bitmap(c, b, x, y, w, h, bg, f); }
++static nserror zop_text(const struct redraw_context *c,
++		const plot_font_style_t *fs, int x, int y, const char *t,
++		size_t n)
++{
++	plot_font_style_t f = *fs;
++	f.foreground = zop_mix(f.foreground);
++	return zop_real->text(c, &f, x, y, t, n);
++}
++static nserror zop_group_start(const struct redraw_context *c, const char *n)
++{ return zop_real->group_start ? zop_real->group_start(c, n) : NSERROR_OK; }
++static nserror zop_group_end(const struct redraw_context *c)
++{ return zop_real->group_end ? zop_real->group_end(c) : NSERROR_OK; }
++static nserror zop_flush(const struct redraw_context *c)
++{ return zop_real->flush ? zop_real->flush(c) : NSERROR_OK; }
++static const struct plotter_table zop_plot = {
++	.clip = zop_clip, .arc = zop_arc, .disc = zop_disc, .line = zop_line,
++	.rectangle = zop_rect, .polygon = zop_poly, .path = zop_path,
++	.bitmap = zop_bitmap, .text = zop_text, .group_start = zop_group_start,
++	.group_end = zop_group_end, .flush = zop_flush, .option_knockout = false,
++};
++static struct box *zop_box;		/* (the box being drawn faded) */
++
+ /* (Zenix patch 0025) box-shadow, cheaply: the first outer shadow as one fill of its colour (a blur widens it by half
+  * and halves its opacity), rounded as the box; inset shadows are not drawn */
+ static float zs_num(const char **p)
+@@ -1407,6 +1476,44 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
  		}
  	}
  
@@ -1209,3 +1287,42 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  	if (!text_redraw(box->text,
  			 box->length,
  			 box->byte_offset,
+@@ -1519,6 +1626,38 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 	if (html_redraw_printing && (box->flags & PRINTED))
+ 		return true;
+ 
++	if (box->style != NULL && box != zop_box && box->type != BOX_TEXT &&
++			box->type != BOX_INLINE_END) {
++		/* (Zenix patch 0026) opacity: the box and what it holds
++		 * drawn through zop_plot, mixed with the colour under it */
++		css_fixed op = 0;
++		if (css_computed_opacity(box->style, &op) == CSS_OPACITY_SET &&
++				op < INTTOFIX(1)) {
++			const struct plotter_table *real = zop_real;
++			unsigned int a = zop_a;
++			colour under = zop_under;
++			struct box *was = zop_box;
++			struct redraw_context c2 = *ctx;
++			bool ok;
++			if (op <= 0)
++				return true;
++			if (zop_real == NULL) {
++				zop_real = ctx->plot;
++				zop_under = current_background_color;
++			}
++			zop_a = a * FIXTOFLT(op);
++			c2.plot = &zop_plot;
++			zop_box = box;
++			ok = html_redraw_box(html, box, x_parent, y_parent, clip,
++					scale, current_background_color, &c2);
++			zop_box = was;
++			zop_real = real;
++			zop_a = a;
++			zop_under = under;
++			return ok;
++		}
++	}
++
+ 	if (box->style != NULL) {
+ 		overflow_x = css_computed_overflow_x(box->style);
+ 		overflow_y = css_computed_overflow_y(box->style);
