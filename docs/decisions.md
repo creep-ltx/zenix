@@ -348,3 +348,10 @@ have: an optional part loaded only when used; the programs' own formats plus CSV
 printer support, so PDF export is how a document is printed. The golden path holds (loaded on demand, only what
 changed redrawn, sizes measured). A design note comes first, after a search for small existing code worth reusing;
 nothing is built yet.
+
+## 2026-12-18: the browser is measured against Firefox (partner)
+
+The partner: anything that does not behave like a modern browser bothers them, wrong rendering above all. From D94 on,
+zenith-web(-js) is compared page by page with headless Firefox on a generic corpus, and the largest gaps are fixed first,
+in rounds. zenith-web without JavaScript stays small (core fixes only when cheap); zenith-web-js may grow, with every size
+change reported.
