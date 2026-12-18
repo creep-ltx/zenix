@@ -98,6 +98,7 @@ typedef enum css_unit {
 	CSS_UNIT_VMIN               = 0x0f,
 	CSS_UNIT_VMAX               = 0x10,
 	CSS_UNIT_Q                  = 0x11,
+	CSS_UNIT_CALC               = 0x12,	/* (Zenix) calc() and co: the value is an index (zcalc.h) */
 
 	CSS_UNIT_PCT                = 0x15,	/* Percentage */
 

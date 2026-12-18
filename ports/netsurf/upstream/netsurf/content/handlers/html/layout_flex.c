@@ -1172,15 +1172,11 @@ static void layout_flex__place_lines(struct flex_ctx *ctx)
  * (layout.c's layout_absolute), AUTO when none (Zenix patch 0005) */
 int layout_flex_height = AUTO;
 
-#ifdef ZWEB_JS
-/* ---- CSS grid (Zenix patch 0021, DESIGN D98, docs/d94-render.md section 8) ----
- * libcss 0.9.2 has no grid properties. zenith-web-js's CSS rewrite (zcssvar.c) writes a grid container as a flex
- * box and carries its grid declarations as names of counter-reset (the container: "zg:" a grid, "zgc:" its
- * columns, "zgr:" rows, "zga:" areas, "zgar:" auto rows, "zgac:" auto columns, "zgf:" auto flow, "zrg:" the row
- * gap, "zji:" justify-items) and of counter-increment (an item: "zic:" grid-column, "zir:" grid-row, "zia:"
- * grid-area, "zjs:" justify-self); NetSurf draws no counters. Here the container's tracks are sized from them
- * (fixed lengths, percentages, fr, auto, min-content, max-content, minmax(), fit-content(), repeat() with a count,
- * auto-fill and auto-fit), its items placed (lines, spans, areas, auto placement row by row), laid out at their
+/* ---- CSS grid (Zenix patches 0021 and 0024, DESIGN D98/D100, docs/d94-render.md sections 8 and 9) ----
+ * libcss (patch 0024) parses the grid properties and keeps them as their text (css_computed_zx); a grid box is a
+ * flex box (css/utils.h's ns_computed_display) laid out here: the container's tracks sized (fixed lengths,
+ * percentages, fr, auto, min-content, max-content, minmax(), fit-content(), repeat() with a count, auto-fill and
+ * auto-fit), its items placed (lines, spans, areas, line names, auto placement row by row), laid out at their
  * areas' widths, the rows sized from them, the items aligned (stretch, start, centre, end) and the tracks by
  * justify-content. Not done: subgrid, dense packing, column auto flow, items spanning intrinsic tracks giving those
  * tracks size, baseline alignment. */
@@ -1193,35 +1189,18 @@ struct zg_item { struct box *b; int c0, c1, r0, r1; };   /* (lines, 0-based; c1,
 struct zg_names { int n; struct { const char *s; unsigned char len; unsigned char line; } e[24]; };
 static struct zg_names zg_cnames, zg_rnames;          /* (the container being laid out's line names) */
 
-static const char *zg_find(const css_computed_style *s, bool reset, const char *key)
+/* a grid property's text, or NULL */
+static const char *zx(const css_computed_style *s, enum css_zx_e which)
 {
-	const css_computed_counter *c = NULL;
-	size_t kl = strlen(key);
-	if (s == NULL)
-		return NULL;
-	if (reset) {
-		if (css_computed_counter_reset(s, &c) != CSS_COUNTER_RESET_NAMED)
-			return NULL;
-	} else {
-		if (css_computed_counter_increment(s, &c) !=
-				CSS_COUNTER_INCREMENT_NAMED)
-			return NULL;
-	}
-	for (; c && c->name; c++) {
-		const char *n = lwc_string_data(c->name);
-		if (lwc_string_length(c->name) > kl && !strncmp(n, key, kl) &&
-				n[kl] == ':')
-			return n + kl + 1;
-	}
-	return NULL;
+	lwc_string *l = s != NULL ? css_computed_zx(s, which) : NULL;
+	const char *t = l != NULL ? lwc_string_data(l) : NULL;
+	return t != NULL && strcmp(t, "none") ? t : NULL;
 }
 
 static bool zgrid_is(const struct box *b)
 {
-	/* ("zg" from display: grid, or a template: a later rule's counter-reset for the same element replaces an
-	 * earlier one's names, so the template's rule counts too) */
-	return b->style && (zg_find(b->style, true, "zg") || zg_find(b->style, true, "zgc") ||
-			zg_find(b->style, true, "zgr") || zg_find(b->style, true, "zga"));
+	uint8_t d = b->style != NULL ? css_computed_display(b->style, false) : 0;
+	return d == CSS_DISPLAY_GRID || d == CSS_DISPLAY_INLINE_GRID;
 }
 
 static void zg_sp(const char **p) { while (**p == ' ') (*p)++; }
@@ -1473,46 +1452,6 @@ static void zg_side(const char **p, int *line, int *span, const char *areas, boo
 	zg_sp(p);
 }
 
-/* "A [/ B]" -> start line, end line (-1 auto), span */
-static void zg_place(const char *s, const char *areas, bool row, int *a, int *b, int *span)
-{
-	int sa = 0, sb = 0;
-	const char *s0 = s;
-	*a = *b = -1;
-	*span = 1;
-	if (!s)
-		return;
-	zg_side(&s, a, &sa, areas, true, row);
-	bool slash = *s == '/';
-	if (slash) {
-		s++;
-		zg_side(&s, b, &sb, areas, false, row);
-	}
-	else if (areas && !sa && *a >= 0) {
-		/* (a lone area name: its start and end lines) */
-		const char *w = s0;
-		while (*w == ' ') w++;
-		if (!(*w >= '0' && *w <= '9') && *w != '-') {
-			const char *e = w;
-			int r0, r1, c0, c1;
-			while (*e && *e != ' ') e++;
-			if (zg_area(areas, w, (size_t)(e - w), &r0, &r1, &c0, &c1))
-				*b = row ? r1 : c1;
-		}
-	}
-	if (!slash && *b == -1 && !sa && *a >= 0) {
-		/* (a lone NAME of line names NAME-start .. NAME-end: its end too) */
-		const char *w = s0, *e;
-		int sp;
-		while (*w == ' ') w++;
-		e = w;
-		zg_side(&e, b, &sp, NULL, false, row);
-		if (*b == *a) *b = -1;
-	}
-	if (sa) *span = sa;
-	else if (sb) *span = sb;
-}
-
 static int zg_resolve(int line, int nlines)
 {
 	return line < -1 ? nlines + line + 1 : line;
@@ -1645,13 +1584,14 @@ static bool layout_grid(struct box *flex, int available_width, html_content *con
 		if (css_computed_column_gap(cs, &len, &unit) == CSS_COLUMN_GAP_SET)
 			cgap = unit == CSS_UNIT_PCT ? FIXTOINT(FDIV(FMUL(len, INTTOFIX(W)), F_100)) :
 					FIXTOINT(css_unit_len2device_px(cs, uc, len, unit));
-		const char *rg = zg_find(cs, true, "zrg");
-		rgap = cgap;		/* (gap: one value is both; zcssvar.c carries a row gap only when it differs) */
-		if (rg) zg_len(&rg, flex, uc, flex->height != AUTO ? flex->height : 0, &rgap, NULL);
+		const char *rg = zx(cs, CSS_ZX_ROW_GAP);
+		if (rg && strncmp(rg, "normal", 6))
+			zg_len(&rg, flex, uc, flex->height != AUTO ? flex->height : 0, &rgap, NULL);
 		if (cgap < 0) cgap = 0;
 		if (rgap < 0) rgap = 0;
 	}
-	const char *areas = zg_find(cs, true, "zga");
+	const char *areas = zx(cs, CSS_ZX_GRID_TEMPLATE_AREAS);
+	if (areas && !strncmp(areas, "none", 4)) areas = NULL;
 	int arows = 0, acols = 0;
 	zg_area_size(areas, &arows, &acols);
 
@@ -1662,14 +1602,14 @@ static bool layout_grid(struct box *flex, int available_width, html_content *con
 	if (!col || !row || !it)
 		goto done;
 
-	nc = zg_tracks(zg_find(cs, true, "zgc"), flex, uc, W, cgap, col, &autofit, &zg_cnames);
-	nr0 = zg_tracks(zg_find(cs, true, "zgr"), flex, uc, flex->height != AUTO ? flex->height : 0, rgap, row,
+	nc = zg_tracks(zx(cs, CSS_ZX_GRID_TEMPLATE_COLUMNS), flex, uc, W, cgap, col, &autofit, &zg_cnames);
+	nr0 = zg_tracks(zx(cs, CSS_ZX_GRID_TEMPLATE_ROWS), flex, uc, flex->height != AUTO ? flex->height : 0, rgap, row,
 			&dummy, &zg_rnames);
 	struct zg_track acol, arow;
 	{
-		const char *a = zg_find(cs, true, "zgac");
+		const char *a = zx(cs, CSS_ZX_GRID_AUTO_COLUMNS);
 		if (!a || !zg_track_at(&a, flex, uc, W, &acol)) { memset(&acol, 0, sizeof acol); acol.mink = acol.maxk = ZK_AUTO; }
-		a = zg_find(cs, true, "zgar");
+		a = zx(cs, CSS_ZX_GRID_AUTO_ROWS);
 		if (!a || !zg_track_at(&a, flex, uc, 0, &arow)) { memset(&arow, 0, sizeof arow); arow.mink = arow.maxk = ZK_AUTO; }
 	}
 	if (nc < acols) for (; nc < acols && nc < ZG_MAXT; nc++) col[nc] = acol;
@@ -1683,31 +1623,30 @@ static bool layout_grid(struct box *flex, int available_width, html_content *con
 			continue;
 		struct zg_item *g = &it[ni++];
 		int ca, cb, cspan, ra, rb, rspan;
-		const char *ga = zg_find(c->style, false, "zia");
 		g->b = c;
 		ca = cb = ra = rb = -1;
 		cspan = rspan = 1;
-		if (ga) {
-			/* grid-area: a name, or row-start / column-start / row-end / column-end */
-			int r0, r1, c0, c1;
-			const char *s = ga;
-			while (*s && *s != ' ' && *s != '/') s++;
-			if (areas && !(ga[0] >= '0' && ga[0] <= '9') && ga[0] != '-' &&
-					zg_area(areas, ga, (size_t)(s - ga), &r0, &r1, &c0, &c1)) {
-				ra = r0; rb = r1; ca = c0; cb = c1;
-			} else {
-				int sp;
-				s = ga;
-				zg_side(&s, &ra, &sp, areas, true, true);
+		/* grid-column-start/-end, grid-row-start/-end (libcss splits grid-column, grid-row, grid-area) */
+		{
+			const char *t;
+			int sp;
+			if ((t = zx(c->style, CSS_ZX_GRID_COLUMN_START)) != NULL) {
+				zg_side(&t, &ca, &sp, areas, true, false);
+				if (sp) cspan = sp;
+			}
+			if ((t = zx(c->style, CSS_ZX_GRID_COLUMN_END)) != NULL) {
+				zg_side(&t, &cb, &sp, areas, false, false);
+				if (sp) cspan = sp;
+			}
+			if ((t = zx(c->style, CSS_ZX_GRID_ROW_START)) != NULL) {
+				zg_side(&t, &ra, &sp, areas, true, true);
 				if (sp) rspan = sp;
-				if (*s == '/') { s++; zg_side(&s, &ca, &sp, areas, true, false); if (sp) cspan = sp; }
-				if (*s == '/') { s++; zg_side(&s, &rb, &sp, areas, false, true); if (sp) rspan = sp; }
-				if (*s == '/') { s++; zg_side(&s, &cb, &sp, areas, false, false); if (sp) cspan = sp; }
+			}
+			if ((t = zx(c->style, CSS_ZX_GRID_ROW_END)) != NULL) {
+				zg_side(&t, &rb, &sp, areas, false, true);
+				if (sp) rspan = sp;
 			}
 		}
-		const char *gc = zg_find(c->style, false, "zic"), *gr = zg_find(c->style, false, "zir");
-		if (gc) zg_place(gc, areas, false, &ca, &cb, &cspan);
-		if (gr) zg_place(gr, areas, true, &ra, &rb, &rspan);
 		ca = zg_resolve(ca, nc + 1);
 		cb = zg_resolve(cb, nc + 1);
 		ra = zg_resolve(ra, (nr0 ? nr0 : 1) + 1);
@@ -1820,7 +1759,7 @@ static bool layout_grid(struct box *flex, int available_width, html_content *con
 	}
 
 	/* ---- the items at their areas' widths ---- */
-	const char *jis = zg_find(cs, true, "zji");
+	const char *jis = zx(cs, CSS_ZX_JUSTIFY_ITEMS);
 	for (int k = 0; k < ni; k++) {
 		struct zg_item *g = &it[k];
 		struct box *b = g->b;
@@ -1830,7 +1769,8 @@ static bool layout_grid(struct box *flex, int available_width, html_content *con
 		layout_find_dimensions(uc, aw, -1, b, b->style, &b->width, &b->height, &mx, &mn, NULL, NULL,
 				b->margin, b->padding, b->border);
 		b->float_container = NULL;
-		const char *js = zg_find(b->style, false, "zjs");
+		const char *js = zx(b->style, CSS_ZX_JUSTIFY_SELF);
+		if (js && !strncmp(js, "auto", 4)) js = NULL;
 		if (!js) js = jis;
 		bool shrink = js && (!strncmp(js, "start", 5) || !strncmp(js, "center", 6) ||
 				!strncmp(js, "end", 3) || !strncmp(js, "left", 4) || !strncmp(js, "right", 5));
@@ -1956,229 +1896,6 @@ done:
 }
 #undef OCC
 
-/* ---- a calc() of mixed units (Zenix patch 0022, layout_internal.h's lh__zcalc): the expression the CSS rewrite
- * left in the rule's content string ("zc w=calc(100% - 40px)|ml=..."), worked out here: + - * /, parentheses,
- * calc(), min(), max(), clamp(); px % em rem vw vh vmin vmax pt ch ex ---- */
-struct zc_ctx { const char *p; const css_unit_ctx *uc; const css_computed_style *st; int base; bool bad; };
-static float zc_sum(struct zc_ctx *z, int depth);
-static void zc_sp(struct zc_ctx *z) { while (*z->p == ' ') z->p++; }
-static float zc_unit(struct zc_ctx *z, css_unit u)
-{
-	return FIXTOFLT(css_unit_len2device_px(z->st, z->uc, F_1, u));
-}
-static float zc_atom(struct zc_ctx *z, int depth, bool *len)
-{
-	zc_sp(z);
-	*len = false;
-	if (depth > 12) { z->bad = true; return 0; }
-	if (*z->p == '(') {
-		z->p++;
-		float v = zc_sum(z, depth + 1);
-		zc_sp(z);
-		if (*z->p == ')') z->p++; else z->bad = true;
-		*len = true;
-		return v;
-	}
-	if ((*z->p >= 'a' && *z->p <= 'z')) {
-		const char *n = z->p;
-		while (*z->p >= 'a' && *z->p <= 'z') z->p++;
-		size_t nl = (size_t)(z->p - n);
-		if (*z->p != '(') { z->bad = true; return 0; }
-		z->p++;
-		float a[3];
-		int k = 0;
-		for (;;) {
-			float v = zc_sum(z, depth + 1);
-			if (k < 3) a[k++] = v;
-			zc_sp(z);
-			if (*z->p == ',') { z->p++; continue; }
-			if (*z->p == ')') z->p++; else z->bad = true;
-			break;
-		}
-		*len = true;
-		if (nl == 4 && !strncmp(n, "calc", 4)) return a[0];
-		if (nl == 3 && !strncmp(n, "min", 3)) { float r = a[0]; for (int i = 1; i < k; i++) if (a[i] < r) r = a[i]; return r; }
-		if (nl == 3 && !strncmp(n, "max", 3)) { float r = a[0]; for (int i = 1; i < k; i++) if (a[i] > r) r = a[i]; return r; }
-		if (nl == 5 && !strncmp(n, "clamp", 5) && k == 3) return a[1] < a[0] ? a[0] : a[1] > a[2] ? a[2] : a[1];
-		z->bad = true;
-		return 0;
-	}
-	float v = 0, f = 0.1f;
-	bool neg = false, any = false;
-	if (*z->p == '-' || *z->p == '+') neg = *z->p++ == '-';
-	while (*z->p >= '0' && *z->p <= '9') { v = v * 10 + (*z->p++ - '0'); any = true; }
-	if (*z->p == '.') for (z->p++; *z->p >= '0' && *z->p <= '9'; f /= 10) { v += (*z->p++ - '0') * f; any = true; }
-	if (!any) { z->bad = true; return 0; }
-	if (neg) v = -v;
-	const char *u = z->p;
-	while ((*z->p >= 'a' && *z->p <= 'z') || *z->p == '%') z->p++;
-	size_t ul = (size_t)(z->p - u);
-	if (!ul) return v;
-	*len = true;
-	if (ul == 1 && *u == '%') { if (z->base < 0) z->bad = true; return v * z->base / 100; }
-	if (ul == 2 && !strncmp(u, "px", 2)) return v;
-	if (ul == 2 && !strncmp(u, "em", 2)) return v * zc_unit(z, CSS_UNIT_EM);
-	if (ul == 3 && !strncmp(u, "rem", 3)) return v * zc_unit(z, CSS_UNIT_REM);
-	if (ul == 2 && !strncmp(u, "vw", 2)) return v * zc_unit(z, CSS_UNIT_VW);
-	if (ul == 2 && !strncmp(u, "vh", 2)) return v * zc_unit(z, CSS_UNIT_VH);
-	if (ul == 4 && !strncmp(u, "vmin", 4)) return v * zc_unit(z, CSS_UNIT_VMIN);
-	if (ul == 4 && !strncmp(u, "vmax", 4)) return v * zc_unit(z, CSS_UNIT_VMAX);
-	if (ul == 2 && !strncmp(u, "pt", 2)) return v * 4 / 3;
-	if (ul == 2 && (!strncmp(u, "ch", 2) || !strncmp(u, "ex", 2))) return v * zc_unit(z, CSS_UNIT_EM) / 2;
-	z->bad = true;
-	return 0;
-}
-static float zc_prod(struct zc_ctx *z, int depth)
-{
-	bool len;
-	float r = zc_atom(z, depth, &len);
-	for (;;) {
-		zc_sp(z);
-		if (*z->p != '*' && *z->p != '/') return r;
-		char op = *z->p++;
-		float b = zc_atom(z, depth, &len);
-		if (op == '*') r *= b;
-		else if (b != 0) r /= b;
-		else z->bad = true;
-	}
-}
-static float zc_sum(struct zc_ctx *z, int depth)
-{
-	float r = zc_prod(z, depth);
-	for (;;) {
-		zc_sp(z);
-		if ((*z->p != '+' && *z->p != '-') || z->bad) return r;
-		char op = *z->p++;
-		float b = zc_prod(z, depth);
-		r = op == '+' ? r + b : r - b;
-	}
-}
-static bool layout_zcalc_eval(const css_unit_ctx *uc, const css_computed_style *style, const char *key, int base,
-		int *px)
-{
-	const css_computed_content_item *it = NULL;
-	size_t kl = strlen(key);
-	if (css_computed_content(style, &it) != CSS_CONTENT_SET || it == NULL)
-		return false;
-	for (; it->type != CSS_COMPUTED_CONTENT_NONE; it++) {
-		if (it->type != CSS_COMPUTED_CONTENT_STRING)
-			continue;
-		const char *s = lwc_string_data(it->data.string);
-		if (strncmp(s, "zc ", 3))
-			continue;
-		for (s += 3; *s; ) {
-			const char *e = strchr(s, '|');
-			if (!strncmp(s, key, kl) && s[kl] == '=') {
-				char buf[256];
-				size_t n = (e ? (size_t)(e - s) : strlen(s)) - kl - 1;
-				if (n >= sizeof buf) return false;
-				memcpy(buf, s + kl + 1, n);
-				buf[n] = 0;
-				struct zc_ctx z = { buf, uc, style, base, false };
-				float v = zc_sum(&z, 0);
-				if (z.bad) return false;
-				*px = (int)(v < 0 ? v - 0.5f : v + 0.5f);
-				return true;
-			}
-			if (!e) break;
-			s = e + 1;
-		}
-	}
-	return false;
-}
-
-/* ---- rounded corners (Zenix patch 0023, redraw.c's html_redraw_zround): the rule's first border-radius, carried
- * in its content string ("br=..."), against the border box's width; a plain background colour as a rounded polygon,
- * a uniform solid border as a rounded ring ---- */
-#include "netsurf/plotters.h"
-#include "netsurf/css.h"
-static int zr_points(int *pt, int x0, int y0, int x1, int y1, int r)
-{
-	/* each corner's quarter circle in 6 steps, clockwise from the top left's left end (sines in 1/1024) */
-	static const short sn[7] = { 0, 265, 512, 724, 887, 989, 1024 };
-	int n = 0;
-	if (r * 2 > x1 - x0) r = (x1 - x0) / 2;
-	if (r * 2 > y1 - y0) r = (y1 - y0) / 2;
-	if (r < 0) r = 0;
-	for (int c = 0; c < 4; c++) {
-		int cx = c == 0 || c == 3 ? x0 + r : x1 - r, cy = c < 2 ? y0 + r : y1 - r;
-		for (int i = 0; i <= 6; i++) {
-			int a = (r * sn[i]) / 1024, b = (r * sn[6 - i]) / 1024;
-			pt[n++] = c == 0 ? cx - b : c == 1 ? cx + a : c == 2 ? cx + b : cx - a;
-			pt[n++] = c == 0 ? cy - a : c == 1 ? cy - b : c == 2 ? cy + a : cy + b;
-		}
-	}
-	return n / 2;
-}
-static bool zr_fill(const struct redraw_context *ctx, int x0, int y0, int x1, int y1, int r, colour c)
-{
-	int pt[2 * 28];
-	plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID, .fill_colour = c, .stroke_type = PLOT_OP_TYPE_NONE };
-	if (x1 <= x0 || y1 <= y0)
-		return true;
-	if (r <= 0) {
-		struct rect q = { x0, y0, x1, y1 };
-		return ctx->plot->rectangle(ctx, &ps, &q) == NSERROR_OK;
-	}
-	int n = zr_points(pt, x0, y0, x1, y1, r);
-	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)n) == NSERROR_OK;
-}
-/* the ring as one polygon: the outer edge, a cut to the inner edge and the inner edge back */
-static bool zr_ring(const struct redraw_context *ctx, int x0, int y0, int x1, int y1, int r, int w, colour c)
-{
-	int o[2 * 28], in[2 * 28], pt[2 * 60], n = 0;
-	plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID, .fill_colour = c, .stroke_type = PLOT_OP_TYPE_NONE };
-	if (x1 - x0 <= 2 * w || y1 - y0 <= 2 * w)
-		return zr_fill(ctx, x0, y0, x1, y1, r, c);
-	int no = zr_points(o, x0, y0, x1, y1, r);
-	int ni = zr_points(in, x0 + w, y0 + w, x1 - w, y1 - w, r - w > 0 ? r - w : 0);
-	for (int i = 0; i < no; i++) { pt[n++] = o[2 * i]; pt[n++] = o[2 * i + 1]; }
-	pt[n++] = o[0]; pt[n++] = o[1];
-	for (int i = 0; i < ni; i++) { pt[n++] = in[2 * ((ni - i) % ni)]; pt[n++] = in[2 * ((ni - i) % ni) + 1]; }
-	pt[n++] = in[0]; pt[n++] = in[1];
-	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)(n / 2)) == NSERROR_OK;
-}
-static int zround(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
-		int x0, int y0, int x1, int y1, const int bw[4], colour *bg)
-{
-	const struct box_border *bd = box->border;
-	css_color c = 0;
-	int px = 0;
-	if (!box->parent || box->background || !(box->type == BOX_BLOCK || box->type == BOX_FLEX ||
-			box->type == BOX_INLINE_BLOCK || box->type == BOX_INLINE_FLEX || box->type == BOX_TABLE_CELL))
-		return 0;
-	if (!layout_zcalc_eval(uc, box->style, "br", box->padding[LEFT] + box->width + box->padding[RIGHT] +
-			(bd ? bd[LEFT].width + bd[RIGHT].width : 0), &px) || px <= 0)
-		return 0;
-	int r = (int)(px * scale);
-	bool ring = bd && bw[0] > 0 && bw[0] == bw[1] && bw[0] == bw[2] && bw[0] == bw[3];
-	for (int i = 0; ring && i < 4; i++)
-		if (bd[i].style != CSS_BORDER_STYLE_SOLID || bd[i].c != bd[0].c)
-			ring = false;
-	css_computed_background_color(box->style, &c);
-	if (!nscss_color_is_transparent(c)) {
-		if (ring) {
-			if (!zr_fill(ctx, x0, y0, x1, y1, r, nscss_color_to_ns(bd[0].c)) ||
-					!zr_fill(ctx, x0 + bw[0], y0 + bw[0], x1 - bw[0], y1 - bw[0], r - bw[0],
-					nscss_color_to_ns(c)))
-				return -1;
-		} else if (!zr_fill(ctx, x0, y0, x1, y1, r, nscss_color_to_ns(c)))
-			return -1;
-		*bg = nscss_color_to_ns(c);
-		return ring ? 3 : 1;
-	}
-	if (ring) {
-		if (!zr_ring(ctx, x0, y0, x1, y1, r, bw[0], nscss_color_to_ns(bd[0].c)))
-			return -1;
-		return 2;
-	}
-	return 0;
-}
-extern int (*html_redraw_zround)(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc,
-		float scale, int x0, int y0, int x1, int y1, const int bw[4], colour *bg);
-void layout_zcalc_init(void) { layout_zcalc = layout_zcalc_eval; html_redraw_zround = zround; }
-#endif /* ZWEB_JS */
-
 
 bool layout_flex(struct box *flex, int available_width,
 		html_content *content)
@@ -2187,10 +1904,8 @@ bool layout_flex(struct box *flex, int available_width,
 	struct flex_ctx *ctx;
 	bool success = false;
 
-#ifdef ZWEB_JS
-	if (zgrid_is(flex))			/* (Zenix patch 0021) */
+	if (zgrid_is(flex))			/* (Zenix patches 0021, 0024) */
 		return layout_grid(flex, available_width, content);
-#endif
 	ctx = layout_flex_ctx__create(content, flex);
 	if (ctx == NULL) {
 		return false;

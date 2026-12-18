@@ -36,11 +36,11 @@ static inline uint8_t ns_computed_display(
 	uint8_t value = css_computed_display(style, root);
 
 	switch (value) {
-	case CSS_DISPLAY_GRID:
-		return CSS_DISPLAY_BLOCK;
+	case CSS_DISPLAY_GRID:		/* (Zenix patch 0024: a flex box laid out */
+		return CSS_DISPLAY_FLEX;	/* as a grid, layout_flex.c) */
 
 	case CSS_DISPLAY_INLINE_GRID:
-		return CSS_DISPLAY_INLINE_BLOCK;
+		return CSS_DISPLAY_INLINE_FLEX;
 
 	default:
 		break;
@@ -59,11 +59,11 @@ static inline uint8_t ns_computed_display_static(
 	uint8_t value = css_computed_display_static(style);
 
 	switch (value) {
-	case CSS_DISPLAY_GRID:
-		return CSS_DISPLAY_BLOCK;
+	case CSS_DISPLAY_GRID:		/* (Zenix patch 0024: a flex box laid out */
+		return CSS_DISPLAY_FLEX;	/* as a grid, layout_flex.c) */
 
 	case CSS_DISPLAY_INLINE_GRID:
-		return CSS_DISPLAY_INLINE_BLOCK;
+		return CSS_DISPLAY_INLINE_FLEX;
 
 	default:
 		break;

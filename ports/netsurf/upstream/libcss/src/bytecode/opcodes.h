@@ -206,6 +206,11 @@ enum op_column_fill {
 	COLUMN_FILL_AUTO		= 0x0001
 };
 
+/* (Zenix patch 0024) the properties kept as text: their value, then the string's number */
+enum op_zx {
+	ZX_SET				= 0x0080
+};
+
 enum op_column_gap {
 	COLUMN_GAP_NORMAL		= 0x0000,
 	COLUMN_GAP_SET			= 0x0080

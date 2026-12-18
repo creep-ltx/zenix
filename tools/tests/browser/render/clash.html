@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Grid, calc and radius with counters and generated content</title>
+<style>
+/* (D100) the pages that broke round 2's carriers: counters and ::before content on grid, calc and rounded boxes */
+body { font-size: 14px; line-height: 18px; margin: 8px }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 600px; counter-reset: step;
+  list-style: none; padding: 0; margin: 0 0 10px }
+.steps li { counter-increment: step; background: #cde; padding: 6px; border-radius: 6px }
+.steps li::before { content: counter(step) ". "; font-weight: bold }
+.steps li.wide { grid-column: span 2 }
+.note { width: calc(100% - 120px); background: #fec; padding: 4px; border-radius: 8px; counter-reset: x 3 }
+.note::before { content: "Note: " }
+.cards { display: grid; grid-template-columns: 200px 1fr; grid-template-areas: "side main"; gap: 8px;
+  width: 600px; counter-increment: page; margin-top: 10px }
+.cards > aside { grid-area: side; background: #dfd }
+.cards > section { grid-area: main; background: #ddf; counter-reset: sec }
+.cards > section::after { content: " (end)" }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #c33; color: #fff;
+  margin-left: calc(1rem + 4px) }
+ol#ol { width: calc(50% + 20px); background: #eee }
+</style></head>
+<body>
+<ol class="steps" id="steps"><li id="s1">One</li><li id="s2">Two</li><li id="s3">Three</li><li id="s4" class="wide">Four, two columns</li><li id="s5">Five</li></ol>
+<div class="note" id="note">calc() width with ::before content and its own counter-reset</div>
+<div class="cards" id="cards"><aside id="side">Side</aside><section id="main">Main, with ::after content</section></div>
+<p id="pp">A pill <span class="pill" id="pill">new</span> after a calc() margin.</p>
+<ol id="ol"><li id="o1">numbered</li><li id="o2">list</li></ol>
+</body></html>

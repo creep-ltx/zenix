@@ -39,4 +39,6 @@ css_error css_unit_compute_absolute_font_size(
 		css_fixed font_size_default,
 		css_hint *size);
 
+void css__zcalc_viewport(css_fixed vw, css_fixed vh);	/* (Zenix patch 0024) */
+
 #endif

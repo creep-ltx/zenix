@@ -148,6 +148,16 @@ css_fixed css_unit_len2device_px(
 		const css_fixed length,
 		const css_unit unit);
 
+/**
+ * (Zenix patch 0024) A CSS_UNIT_CALC length (calc(), min(), max(), clamp())
+ * in device pixels, its percentages of base_px (< 0: they count as 0).
+ */
+css_fixed css_unit_calc2device_px(
+		const css_computed_style *style,
+		const css_unit_ctx *ctx,
+		const css_fixed length,
+		int base_px);
+
 #ifdef __cplusplus
 }
 #endif

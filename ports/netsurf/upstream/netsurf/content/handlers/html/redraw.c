@@ -68,10 +68,115 @@
 bool html_redraw_debug = false;
 
 
-/* (Zenix patch 0023) rounded corners: zenith-web-js sets this (layout_flex.c's zround); a box it draws a rounded
- * background and/or border for answers 1 (the background drawn), 2 (the borders), -1 failure; NULL in zenith-web */
-int (*html_redraw_zround)(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
-		int x0, int y0, int x1, int y1, const int bw[4], colour *bg);
+/* ---- (Zenix patches 0023, 0024) rounded corners: libcss (patch 0024) keeps the four border-*-radius values as
+ * text (css_computed_zx). A box with a radius and a plain background colour gets its background drawn as a rounded
+ * polygon, and a uniform solid border round it as a rounded ring (also without a background); other boxes as
+ * before (pictures, borders of mixed styles stay square). 6 steps a quarter circle. ---- */
+static int zr_len(const struct box *box, const css_unit_ctx *uc, enum css_zx_e which, int base)
+{
+	lwc_string *l = css_computed_zx(box->style, which);
+	const char *s = l != NULL ? lwc_string_data(l) : NULL;
+	float v = 0, f = 0.1f;
+	bool any = false;
+	css_unit u = CSS_UNIT_PX;
+	if (s == NULL)
+		return 0;
+	while (*s >= '0' && *s <= '9') { v = v * 10 + (*s++ - '0'); any = true; }
+	if (*s == '.') for (s++; *s >= '0' && *s <= '9'; f /= 10) { v += (*s++ - '0') * f; any = true; }
+	if (!any)
+		return 0;
+	if (*s == '%') return (int)(v * base / 100);
+	if (!strncmp(s, "rem", 3)) u = CSS_UNIT_REM;
+	else if (!strncmp(s, "em", 2)) u = CSS_UNIT_EM;
+	else if (!strncmp(s, "vw", 2)) u = CSS_UNIT_VW;
+	else if (!strncmp(s, "vh", 2)) u = CSS_UNIT_VH;
+	else if (!strncmp(s, "pt", 2)) u = CSS_UNIT_PT;
+	return FIXTOINT(css_unit_len2device_px(box->style, uc, FLTTOFIX(v), u));
+}
+static int zr_points(int *pt, int x0, int y0, int x1, int y1, const int *rr)
+{
+	/* each corner's quarter circle in 6 steps, clockwise from the top left's left end (sines in 1/1024) */
+	static const short sn[7] = { 0, 265, 512, 724, 887, 989, 1024 };
+	int n = 0;
+	for (int c = 0; c < 4; c++) {
+		int r = rr[c];
+		if (r * 2 > x1 - x0) r = (x1 - x0) / 2;
+		if (r * 2 > y1 - y0) r = (y1 - y0) / 2;
+		if (r < 0) r = 0;
+		int cx = c == 0 || c == 3 ? x0 + r : x1 - r, cy = c < 2 ? y0 + r : y1 - r;
+		for (int i = 0; i <= 6; i++) {
+			int a = (r * sn[i]) / 1024, b = (r * sn[6 - i]) / 1024;
+			pt[n++] = c == 0 ? cx - b : c == 1 ? cx + a : c == 2 ? cx + b : cx - a;
+			pt[n++] = c == 0 ? cy - a : c == 1 ? cy - b : c == 2 ? cy + a : cy + b;
+		}
+	}
+	return n / 2;
+}
+static bool zr_fill(const struct redraw_context *ctx, int x0, int y0, int x1, int y1, const int *r, colour c)
+{
+	int pt[2 * 28];
+	plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID, .fill_colour = c, .stroke_type = PLOT_OP_TYPE_NONE };
+	if (x1 <= x0 || y1 <= y0)
+		return true;
+	int n = zr_points(pt, x0, y0, x1, y1, r);
+	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)n) == NSERROR_OK;
+}
+/* the ring as one polygon: the outer edge, a cut to the inner edge and the inner edge back */
+static bool zr_ring(const struct redraw_context *ctx, int x0, int y0, int x1, int y1, const int *r, int w,
+		colour c)
+{
+	int o[2 * 28], in[2 * 28], pt[2 * 60], n = 0, ri[4];
+	plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID, .fill_colour = c, .stroke_type = PLOT_OP_TYPE_NONE };
+	if (x1 - x0 <= 2 * w || y1 - y0 <= 2 * w)
+		return zr_fill(ctx, x0, y0, x1, y1, r, c);
+	for (int i = 0; i < 4; i++) ri[i] = r[i] - w > 0 ? r[i] - w : 0;
+	int no = zr_points(o, x0, y0, x1, y1, r);
+	int ni = zr_points(in, x0 + w, y0 + w, x1 - w, y1 - w, ri);
+	for (int i = 0; i < no; i++) { pt[n++] = o[2 * i]; pt[n++] = o[2 * i + 1]; }
+	pt[n++] = o[0]; pt[n++] = o[1];
+	for (int i = 0; i < ni; i++) { pt[n++] = in[2 * ((ni - i) % ni)]; pt[n++] = in[2 * ((ni - i) % ni) + 1]; }
+	pt[n++] = in[0]; pt[n++] = in[1];
+	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)(n / 2)) == NSERROR_OK;
+}
+/* a box drawn with rounded corners: 1 its background drawn, 2 its borders, 0 none, -1 failure */
+static int zround(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
+		int x0, int y0, int x1, int y1, const int bw[4], colour *bg)
+{
+	const struct box_border *bd = box->border;
+	css_color c = 0;
+	int r[4], any = 0;
+	if (!box->parent || box->background || !(box->type == BOX_BLOCK || box->type == BOX_FLEX ||
+			box->type == BOX_INLINE_BLOCK || box->type == BOX_INLINE_FLEX || box->type == BOX_TABLE_CELL))
+		return 0;
+	int w = box->padding[LEFT] + box->width + box->padding[RIGHT] + (bd ? bd[LEFT].width + bd[RIGHT].width : 0);
+	for (int i = 0; i < 4; i++) {
+		r[i] = (int)(zr_len(box, uc, CSS_ZX_BORDER_TOP_LEFT_RADIUS + i, w) * scale);
+		any |= r[i] > 0;
+	}
+	if (!any)
+		return 0;
+	bool ring = bd && bw[0] > 0 && bw[0] == bw[1] && bw[0] == bw[2] && bw[0] == bw[3];
+	for (int i = 0; ring && i < 4; i++)
+		if (bd[i].style != CSS_BORDER_STYLE_SOLID || bd[i].c != bd[0].c)
+			ring = false;
+	css_computed_background_color(box->style, &c);
+	if (!nscss_color_is_transparent(c)) {
+		if (ring) {
+			int ri[4];
+			for (int i = 0; i < 4; i++) ri[i] = r[i] - bw[0];
+			if (!zr_fill(ctx, x0, y0, x1, y1, r, nscss_color_to_ns(bd[0].c)) ||
+					!zr_fill(ctx, x0 + bw[0], y0 + bw[0], x1 - bw[0], y1 - bw[0], ri,
+					nscss_color_to_ns(c)))
+				return -1;
+		} else if (!zr_fill(ctx, x0, y0, x1, y1, r, nscss_color_to_ns(c)))
+			return -1;
+		*bg = nscss_color_to_ns(c);
+		return ring ? 3 : 1;
+	}
+	if (ring)
+		return zr_ring(ctx, x0, y0, x1, y1, r, bw[0], nscss_color_to_ns(bd[0].c)) ? 2 : -1;
+	return 0;
+}
 
 /**
  * Determine if a box has a background that needs drawing
@@ -1502,9 +1607,9 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	* for BOX_TEXT it's in an inline */
 	/* (patch 0023) rounded corners: a background and/or border drawn here instead */
 	int zrd = 0;
-	if (html_redraw_zround != NULL && box->style != NULL) {
+	if (box->style != NULL) {
 		const int zbw[4] = { border_top, border_right, border_bottom, border_left };
-		zrd = html_redraw_zround(ctx, box, &html->unit_len_ctx, scale, x - border_left, y - border_top,
+		zrd = zround(ctx, box, &html->unit_len_ctx, scale, x - border_left, y - border_top,
 				x + padding_width + border_right, y + padding_height + border_bottom, zbw,
 				&current_background_color);
 		if (zrd < 0)

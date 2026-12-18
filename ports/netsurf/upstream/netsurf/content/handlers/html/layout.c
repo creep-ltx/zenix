@@ -71,9 +71,6 @@
 #include "html/layout_internal.h"
 #include "html/table.h"
 
-/* (Zenix patch 0022: layout_internal.h) */
-bool (*layout_zcalc)(const css_unit_ctx *uc, const css_computed_style *style, const char *key, int base,
-		int *px);
 
 /** Array of per-side access functions for computed style margins. */
 const css_len_func margin_funcs[4] = {
@@ -243,6 +240,9 @@ static int layout_text_indent(
 
 	if (unit == CSS_UNIT_PCT) {
 		return FPCT_OF_INT_TOINT(value, width);
+	} else if (unit == CSS_UNIT_CALC) {	/* (Zenix patch 0024) */
+		return FIXTOINT(css_unit_calc2device_px(style, unit_len_ctx,
+				value, width));
 	} else {
 		return FIXTOINT(css_unit_len2device_px(style, unit_len_ctx,
 				value, unit));
@@ -408,7 +408,7 @@ static void layout_minmax_table(struct box *table,
 
 	/* fixed width takes priority, unless it is too narrow */
 	wtype = css_computed_width(table->style, &value, &unit);
-	if (wtype == CSS_WIDTH_SET && unit != CSS_UNIT_PCT) {
+	if (wtype == CSS_WIDTH_SET && unit != CSS_UNIT_PCT && unit != CSS_UNIT_CALC) {
 		int width = FIXTOINT(css_unit_len2device_px(
 					table->style,
 					&content->unit_len_ctx,
@@ -1052,7 +1052,7 @@ static void layout_minmax_block(
 			int n = 0, gap = 0;
 			if (css_computed_column_gap(block->style, &len, &unit) ==
 					CSS_COLUMN_GAP_SET &&
-					unit != CSS_UNIT_PCT)
+					unit != CSS_UNIT_PCT && unit != CSS_UNIT_CALC)
 				gap = FIXTOINT(css_unit_len2device_px(
 						block->style,
 						&content->unit_len_ctx,
@@ -1089,7 +1089,7 @@ static void layout_minmax_block(
 		css_unit unit = CSS_UNIT_PX;
 		css_fixed value = 0;
 
-		if (wtype == CSS_WIDTH_SET && wunit != CSS_UNIT_PCT) {
+		if (wtype == CSS_WIDTH_SET && wunit != CSS_UNIT_PCT && wunit != CSS_UNIT_CALC) {
 			min = max = FIXTOINT(
 					css_unit_len2device_px(block->style,
 					&content->unit_len_ctx, width, wunit));
@@ -1098,7 +1098,7 @@ static void layout_minmax_block(
 		}
 
 		min_type = css_computed_min_width(block->style, &value, &unit);
-		if (min_type == CSS_MIN_WIDTH_SET && unit != CSS_UNIT_PCT) {
+		if (min_type == CSS_MIN_WIDTH_SET && unit != CSS_UNIT_PCT && unit != CSS_UNIT_CALC) {
 			int val = FIXTOINT(css_unit_len2device_px(block->style,
 					&content->unit_len_ctx, value, unit));
 
@@ -1109,7 +1109,7 @@ static void layout_minmax_block(
 		}
 
 		max_type = css_computed_max_width(block->style, &value, &unit);
-		if (max_type == CSS_MAX_WIDTH_SET && unit != CSS_UNIT_PCT) {
+		if (max_type == CSS_MAX_WIDTH_SET && unit != CSS_UNIT_PCT && unit != CSS_UNIT_CALC) {
 			int val = FIXTOINT(css_unit_len2device_px(block->style,
 					&content->unit_len_ctx, value, unit));
 
@@ -1756,6 +1756,10 @@ bool layout_table(
 	if (wtype == CSS_WIDTH_SET) {
 		if (unit == CSS_UNIT_PCT) {
 			table_width = FPCT_OF_INT_TOINT(value, available_width);
+		} else if (unit == CSS_UNIT_CALC) {	/* (Zenix patch 0024) */
+			table_width = FIXTOINT(css_unit_calc2device_px(style,
+					&content->unit_len_ctx, value,
+					available_width));
 		} else {
 			table_width =
 				FIXTOINT(css_unit_len2device_px(
@@ -4569,6 +4573,9 @@ layout_compute_offsets(const css_unit_ctx *unit_len_ctx,
 		if (unit == CSS_UNIT_PCT) {
 			*left = FPCT_OF_INT_TOINT(value,
 					containing_block->width);
+		} else if (unit == CSS_UNIT_CALC) {	/* (Zenix patch 0024) */
+			*left = FIXTOINT(css_unit_calc2device_px(box->style,
+					unit_len_ctx, value, containing_block->width));
 		} else {
 			*left = FIXTOINT(css_unit_len2device_px(
 					box->style, unit_len_ctx,
@@ -4584,6 +4591,9 @@ layout_compute_offsets(const css_unit_ctx *unit_len_ctx,
 		if (unit == CSS_UNIT_PCT) {
 			*right = FPCT_OF_INT_TOINT(value,
 					containing_block->width);
+		} else if (unit == CSS_UNIT_CALC) {	/* (Zenix patch 0024) */
+			*right = FIXTOINT(css_unit_calc2device_px(box->style,
+					unit_len_ctx, value, containing_block->width));
 		} else {
 			*right = FIXTOINT(css_unit_len2device_px(
 					box->style, unit_len_ctx,
@@ -4599,6 +4609,9 @@ layout_compute_offsets(const css_unit_ctx *unit_len_ctx,
 		if (unit == CSS_UNIT_PCT) {
 			*top = FPCT_OF_INT_TOINT(value,
 					containing_block->height);
+		} else if (unit == CSS_UNIT_CALC) {	/* (Zenix patch 0024) */
+			*top = FIXTOINT(css_unit_calc2device_px(box->style,
+					unit_len_ctx, value, containing_block->height));
 		} else {
 			*top = FIXTOINT(css_unit_len2device_px(
 					box->style, unit_len_ctx,
@@ -4614,6 +4627,9 @@ layout_compute_offsets(const css_unit_ctx *unit_len_ctx,
 		if (unit == CSS_UNIT_PCT) {
 			*bottom = FPCT_OF_INT_TOINT(value,
 					containing_block->height);
+		} else if (unit == CSS_UNIT_CALC) {	/* (Zenix patch 0024) */
+			*bottom = FIXTOINT(css_unit_calc2device_px(box->style,
+					unit_len_ctx, value, containing_block->height));
 		} else {
 			*bottom = FIXTOINT(css_unit_len2device_px(
 					box->style, unit_len_ctx,

@@ -77,17 +77,16 @@ bool layout_flex(
  * by layout_absolute for a box held by top and bottom (Zenix patch 0005) */
 extern int layout_flex_height;
 
-/* (Zenix patch 0022) a calc() of mixed units (calc(100% - 40px)): libcss 0.9.2 has none, so zenith-web-js's CSS
- * rewrite gives the property a stand-in in pixels whose fraction is 7/1024 and the expression in the rule's content
- * string; the evaluator (layout_flex.c, set by the front end) works it out against `base` (the percentages' length,
- * < 0 none). NULL in zenith-web. */
-extern bool (*layout_zcalc)(const css_unit_ctx *uc, const css_computed_style *style, const char *key, int base,
-		int *px);
+/* (Zenix patches 0022, 0024) a calc(), min(), max() or clamp() length (libcss's CSS_UNIT_CALC): its pixels with
+ * its percentages of `base` (< 0: none); false: not one (the key names the property, for reading the code) */
 static inline bool lh__zcalc(const css_unit_ctx *uc, const css_computed_style *style, const char *key,
 		css_fixed value, css_unit unit, int base, int *px)
 {
-	return layout_zcalc != NULL && unit == CSS_UNIT_PX && (value & 1023) == 7 &&
-			layout_zcalc(uc, style, key, base, px);
+	(void) key;
+	if (unit != CSS_UNIT_CALC)
+		return false;
+	*px = FIXTOINT(css_unit_calc2device_px(style, uc, value, base));
+	return true;
 }
 
 typedef uint8_t (*css_len_func)(

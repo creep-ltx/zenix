@@ -277,12 +277,161 @@ static inline css_fixed css_unit__px_per_unit(
 	}
 }
 
+
+/* ---- (Zenix patch 0024) calc(), min(), max(), clamp(): the expression's text (zcalc.h) worked out in floating
+ * point: + - * /, parentheses, nested functions; px % em rem ex ch vw vh vmin vmax pt pc in cm mm q ---- */
+#include <string.h>
+#include <strings.h>
+#include "zcalc.h"
+struct zc_env {
+	const char *p;
+	float em, rem, vw, vh, pct;     /* pixels a unit; pct < 0: percentages count as 0 */
+	bool bad;
+};
+static float zc_sum(struct zc_env *z, int depth);
+static void zc_sp(struct zc_env *z) { while (*z->p == ' ') z->p++; }
+static float zc_atom(struct zc_env *z, int depth)
+{
+	zc_sp(z);
+	if (depth > 16) { z->bad = true; return 0; }
+	if (*z->p == '(') {
+		z->p++;
+		float v = zc_sum(z, depth + 1);
+		zc_sp(z);
+		if (*z->p == ')') z->p++; else z->bad = true;
+		return v;
+	}
+	if ((*z->p | 32) >= 'a' && (*z->p | 32) <= 'z') {
+		const char *n = z->p;
+		while (((*z->p | 32) >= 'a' && (*z->p | 32) <= 'z')) z->p++;
+		size_t nl = (size_t)(z->p - n);
+		if (*z->p != '(') { z->bad = true; return 0; }
+		z->p++;
+		float a[3] = { 0, 0, 0 };
+		int k = 0;
+		for (;;) {
+			float v = zc_sum(z, depth + 1);
+			if (k < 3) a[k++] = v;
+			zc_sp(z);
+			if (*z->p == ',') { z->p++; continue; }
+			if (*z->p == ')') z->p++; else z->bad = true;
+			break;
+		}
+		if (nl == 4 && strncasecmp(n, "calc", 4) == 0) return a[0];
+		if (nl == 3 && strncasecmp(n, "min", 3) == 0) { float r = a[0]; for (int i = 1; i < k; i++) if (a[i] < r) r = a[i]; return r; }
+		if (nl == 3 && strncasecmp(n, "max", 3) == 0) { float r = a[0]; for (int i = 1; i < k; i++) if (a[i] > r) r = a[i]; return r; }
+		if (nl == 5 && strncasecmp(n, "clamp", 5) == 0 && k == 3) return a[1] < a[0] ? a[0] : a[1] > a[2] ? a[2] : a[1];
+		z->bad = true;
+		return 0;
+	}
+	float v = 0, f = 0.1f;
+	bool neg = false, any = false;
+	if (*z->p == '-' || *z->p == '+') neg = *z->p++ == '-';
+	while (*z->p >= '0' && *z->p <= '9') { v = v * 10 + (*z->p++ - '0'); any = true; }
+	if (*z->p == '.') for (z->p++; *z->p >= '0' && *z->p <= '9'; f /= 10) { v += (*z->p++ - '0') * f; any = true; }
+	if (!any) { z->bad = true; return 0; }
+	if (neg) v = -v;
+	const char *u = z->p;
+	while (((*z->p | 32) >= 'a' && (*z->p | 32) <= 'z') || *z->p == '%') z->p++;
+	size_t ul = (size_t)(z->p - u);
+	if (ul == 0) return v;
+	if (ul == 1 && *u == '%') return z->pct < 0 ? 0 : v * z->pct / 100;
+#define ZU(s) (ul == sizeof s - 1 && strncasecmp(u, s, ul) == 0)
+	if (ZU("px")) return v;
+	if (ZU("em")) return v * z->em;
+	if (ZU("rem")) return v * z->rem;
+	if (ZU("ex") || ZU("ch")) return v * z->em / 2;
+	if (ZU("vw")) return v * z->vw;
+	if (ZU("vh")) return v * z->vh;
+	if (ZU("vmin")) return v * (z->vw < z->vh ? z->vw : z->vh);
+	if (ZU("vmax")) return v * (z->vw > z->vh ? z->vw : z->vh);
+	if (ZU("pt")) return v * 4 / 3;
+	if (ZU("pc")) return v * 16;
+	if (ZU("in")) return v * 96;
+	if (ZU("cm")) return v * 96 / 2.54f;
+	if (ZU("mm")) return v * 96 / 25.4f;
+	if (ZU("q")) return v * 96 / 101.6f;
+#undef ZU
+	z->bad = true;
+	return 0;
+}
+static float zc_prod(struct zc_env *z, int depth)
+{
+	float r = zc_atom(z, depth);
+	for (;;) {
+		zc_sp(z);
+		if ((*z->p != '*' && *z->p != '/') || z->bad) return r;
+		char op = *z->p++;
+		float b = zc_atom(z, depth);
+		if (op == '*') r *= b; else if (b != 0) r /= b; else z->bad = true;
+	}
+}
+static float zc_sum(struct zc_env *z, int depth)
+{
+	float r = zc_prod(z, depth);
+	for (;;) {
+		zc_sp(z);
+		if ((*z->p != '+' && *z->p != '-') || z->bad) return r;
+		char op = *z->p++;
+		float b = zc_prod(z, depth);
+		r = op == '+' ? r + b : r - b;
+	}
+}
+static css_fixed zc_eval(css_fixed index, struct zc_env *z)
+{
+	lwc_string *s = css__calc_get(index);
+	if (s == NULL)
+		return 0;
+	z->p = lwc_string_data(s);
+	z->bad = false;
+	float v = zc_sum(z, 0);
+	return z->bad ? 0 : FLTTOFIX(v);
+}
+static css_fixed zc_unit(const css_computed_style *style, const css_unit_ctx *ctx, css_unit u)
+{
+	return css_unit__px_per_unit(ctx->measure, style, ctx->root_style, ctx->font_size_default,
+			ctx->font_size_minimum, ctx->viewport_height, ctx->viewport_width, u, ctx->pw);
+}
+/* Exported function, documented in libcss/unit.h. */
+css_fixed css_unit_calc2device_px(const css_computed_style *style, const css_unit_ctx *ctx,
+		const css_fixed length, int base_px)
+{
+	struct zc_env z;
+	z.em = FIXTOFLT(zc_unit(style, ctx, CSS_UNIT_EM));
+	z.rem = FIXTOFLT(zc_unit(style, ctx, CSS_UNIT_REM));
+	z.vw = FIXTOFLT(zc_unit(style, ctx, CSS_UNIT_VW));
+	z.vh = FIXTOFLT(zc_unit(style, ctx, CSS_UNIT_VH));
+	z.pct = (float) base_px;
+	return css_unit_css2device_px(zc_eval(length, &z), ctx->device_dpi);
+}
+/* (font-size: em and % of the parent's size, rem the root's; the viewport as the last unit context had it) */
+static css_fixed zc_vw = 8 << 10, zc_vh = 6 << 10;     /* (an 800 x 600 page until a layout says) */
+void css__zcalc_viewport(css_fixed vw, css_fixed vh)
+{
+	zc_vw = FDIV(vw, F_100);
+	zc_vh = FDIV(vh, F_100);
+}
+static css_fixed zc_font_size(css_fixed index, css_fixed parent_px, css_fixed root_px)
+{
+	struct zc_env z;
+	z.em = FIXTOFLT(parent_px);
+	z.rem = FIXTOFLT(root_px);
+	z.vw = FIXTOFLT(zc_vw);
+	z.vh = FIXTOFLT(zc_vh);
+	z.pct = FIXTOFLT(parent_px);
+	return zc_eval(index, &z);
+}
+
 /* Exported function, documented in unit.h. */
 css_fixed css_unit_len2px_mq(
 		const css_unit_ctx *ctx,
 		const css_fixed length,
 		const css_unit unit)
 {
+	if (unit == CSS_UNIT_CALC) {	/* (Zenix patch 0024) */
+		css_fixed em = ctx->font_size_default;
+		return zc_font_size(length, em, em);
+	}
 	/* In the media query context there is no reference or root element
 	 * style, so these are hard-coded to NULL. */
 	css_fixed px_per_unit = css_unit__px_per_unit(
@@ -309,6 +458,15 @@ css_fixed css_unit_len2css_px(
 		const css_fixed length,
 		const css_unit unit)
 {
+	if (unit == CSS_UNIT_CALC) {	/* (Zenix patch 0024: percentages as 0) */
+		struct zc_env z;
+		z.em = FIXTOFLT(zc_unit(style, ctx, CSS_UNIT_EM));
+		z.rem = FIXTOFLT(zc_unit(style, ctx, CSS_UNIT_REM));
+		z.vw = FIXTOFLT(zc_unit(style, ctx, CSS_UNIT_VW));
+		z.vh = FIXTOFLT(zc_unit(style, ctx, CSS_UNIT_VH));
+		z.pct = -1;
+		return zc_eval(length, &z);
+	}
 	css_fixed px_per_unit = css_unit__px_per_unit(
 			ctx->measure,
 			style,
@@ -333,6 +491,8 @@ css_fixed css_unit_len2device_px(
 		const css_fixed length,
 		const css_unit unit)
 {
+	if (unit == CSS_UNIT_CALC)	/* (Zenix patch 0024: percentages as 0) */
+		return css_unit_calc2device_px(style, ctx, length, -1);
 	css_fixed px_per_unit = css_unit__px_per_unit(
 			ctx->measure,
 			style,
@@ -485,6 +645,17 @@ css_error css_unit_compute_absolute_font_size(
 			}
 			size->data.length.unit = ref_len.unit;
 			break;
+
+		case CSS_UNIT_CALC:	/* (Zenix patch 0024) */
+		{
+			css_hint_length root = css_unit__get_font_size(
+					root_style, font_size_default);
+			size->data.length.value = zc_font_size(
+					size->data.length.value,
+					ref_len.value, root.value);
+			size->data.length.unit = CSS_UNIT_PX;
+			break;
+		}
 
 		case CSS_UNIT_REM:
 			/* Root element relative units. */

@@ -89,6 +89,18 @@ void css__make_style_important(css_style *style)
 		/* Advance past any property-specific data */
 		if (hasFlagValue(opv) == false) {
 			switch (op) {
+			case CSS_PROP_GRID_TEMPLATE_COLUMNS: case CSS_PROP_GRID_TEMPLATE_ROWS:
+			case CSS_PROP_GRID_TEMPLATE_AREAS: case CSS_PROP_GRID_AUTO_COLUMNS:
+			case CSS_PROP_GRID_AUTO_ROWS: case CSS_PROP_GRID_AUTO_FLOW:
+			case CSS_PROP_GRID_COLUMN_START: case CSS_PROP_GRID_COLUMN_END:
+			case CSS_PROP_GRID_ROW_START: case CSS_PROP_GRID_ROW_END:
+			case CSS_PROP_JUSTIFY_ITEMS: case CSS_PROP_JUSTIFY_SELF: case CSS_PROP_ROW_GAP:
+			case CSS_PROP_BORDER_TOP_LEFT_RADIUS: case CSS_PROP_BORDER_TOP_RIGHT_RADIUS:
+			case CSS_PROP_BORDER_BOTTOM_RIGHT_RADIUS: case CSS_PROP_BORDER_BOTTOM_LEFT_RADIUS:
+				if (value == ZX_SET)
+					offset++; /* (Zenix patch 0024) string table entry */
+				break;
+
 			case CSS_PROP_AZIMUTH:
 				if ((value & ~AZIMUTH_BEHIND) == AZIMUTH_ANGLE)
 					offset += 2; /* length + units */

@@ -926,6 +926,24 @@ css_error css__parse_unit_specifier(css_language *c,
 	consumeWhitespace(vector, ctx);
 
 	token = parserutils_vector_iterate(vector, ctx);
+	if (token != NULL && token->type == CSS_TOKEN_FUNCTION) {
+		/* (Zenix patch 0024) calc(), min(), max(), clamp(): the
+		 * expression's index with UNIT_CALC (zcalc.h) */
+		const char *f = lwc_string_data(token->idata);
+		size_t fl = lwc_string_length(token->idata);
+		if ((fl == 4 && strncasecmp(f, "calc", 4) == 0) ||
+				(fl == 3 && strncasecmp(f, "min", 3) == 0) ||
+				(fl == 3 && strncasecmp(f, "max", 3) == 0) ||
+				(fl == 5 && strncasecmp(f, "clamp", 5) == 0)) {
+			error = css__zx_calc(c, vector, ctx, token, length);
+			if (error != CSS_OK) {
+				*ctx = orig_ctx;
+				return error;
+			}
+			*unit = UNIT_CALC;
+			return CSS_OK;
+		}
+	}
 	if (token == NULL || (token->type != CSS_TOKEN_DIMENSION &&
 			token->type != CSS_TOKEN_NUMBER &&
 			token->type != CSS_TOKEN_PERCENTAGE)) {

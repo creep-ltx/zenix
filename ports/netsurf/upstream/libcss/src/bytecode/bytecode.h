@@ -55,6 +55,7 @@ typedef enum unit {
 	UNIT_VMIN = (1u << 8) + 15,
 	UNIT_VMAX = (1u << 8) + 16,
 	UNIT_Q    = (1u << 8) + 17,
+	UNIT_CALC = (1u << 8) + 18,	/* (Zenix) calc(): the length is an index (zcalc.h) */
 
 	UNIT_PCT = (1 << 9),
 

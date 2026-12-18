@@ -859,7 +859,7 @@ table_calculate_column_types(const css_unit_ctx *unit_len_ctx, struct box *table
 
 				/* fixed width takes priority over any other width type */
 				if (col[i].type != COLUMN_WIDTH_FIXED &&
-				    type == CSS_WIDTH_SET && unit != CSS_UNIT_PCT) {
+				    type == CSS_WIDTH_SET && unit != CSS_UNIT_PCT && unit != CSS_UNIT_CALC) {
 					col[i].type = COLUMN_WIDTH_FIXED;
 					col[i].width = FIXTOINT(css_unit_len2device_px(
 							cell->style,
@@ -926,7 +926,7 @@ table_calculate_column_types(const css_unit_ctx *unit_len_ctx, struct box *table
 
 				/* if cell is fixed width, and all spanned columns are fixed
 				 * or unknown width, split extra width among unknown columns */
-				if (type == CSS_WIDTH_SET && unit != CSS_UNIT_PCT &&
+				if (type == CSS_WIDTH_SET && unit != CSS_UNIT_PCT && unit != CSS_UNIT_CALC &&
 				    fixed_columns + unknown_columns ==
 				    cell->columns) {
 					int width = (FIXTOFLT(css_unit_len2device_px(

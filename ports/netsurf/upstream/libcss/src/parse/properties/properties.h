@@ -154,6 +154,11 @@ css_error css__parse_column_count(css_language *c,
 css_error css__parse_column_fill(css_language *c,
 		const parserutils_vector *vector, int32_t *ctx,
 		css_style *result);
+/* (Zenix patch 0024, zenix.c) */
+css_error css__parse_zx(css_language *c, const css_token *property, const parserutils_vector *vector,
+		int32_t *ctx, css_style *style);
+css_error css__zx_calc(css_language *c, const parserutils_vector *vector, int32_t *ctx, const css_token *fn,
+		css_fixed *index);
 css_error css__parse_column_gap(css_language *c,
 		const parserutils_vector *vector, int32_t *ctx,
 		css_style *result);

@@ -23,6 +23,24 @@
   uint32_t destroy_##pname (void *bytecode)
 
 PROPERTY_FUNCS(align_content);
+PROPERTY_FUNCS(grid_template_columns);
+PROPERTY_FUNCS(grid_template_rows);
+PROPERTY_FUNCS(grid_template_areas);
+PROPERTY_FUNCS(grid_auto_columns);
+PROPERTY_FUNCS(grid_auto_rows);
+PROPERTY_FUNCS(grid_auto_flow);
+PROPERTY_FUNCS(grid_column_start);
+PROPERTY_FUNCS(grid_column_end);
+PROPERTY_FUNCS(grid_row_start);
+PROPERTY_FUNCS(grid_row_end);
+PROPERTY_FUNCS(justify_items);
+PROPERTY_FUNCS(justify_self);
+PROPERTY_FUNCS(row_gap);
+PROPERTY_FUNCS(border_top_left_radius);
+PROPERTY_FUNCS(border_top_right_radius);
+PROPERTY_FUNCS(border_bottom_right_radius);
+PROPERTY_FUNCS(border_bottom_left_radius);
+
 PROPERTY_FUNCS(align_items);
 PROPERTY_FUNCS(align_self);
 PROPERTY_FUNCS(azimuth);

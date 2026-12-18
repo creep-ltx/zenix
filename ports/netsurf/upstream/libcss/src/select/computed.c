@@ -186,6 +186,10 @@ css_error css_computed_style_destroy(css_computed_style *style)
 	if (style->i.list_style_image != NULL)
 		lwc_string_unref(style->i.list_style_image);
 
+	for (int k = 0; k < CSS_ZX_N; k++)	/* (Zenix patch 0024) */
+		if (style->i.zx[k] != NULL)
+			lwc_string_unref(style->i.zx[k]);
+
 	if (style->i.background_image != NULL)
 		lwc_string_unref(style->i.background_image);
 
@@ -438,6 +442,12 @@ uint8_t css_computed_color(const css_computed_style *style,
 		css_color *color)
 {
 	return get_color(style, color);
+}
+
+/* (Zenix patch 0024) a property kept as text: its string, or NULL (initial) */
+lwc_string *css_computed_zx(const css_computed_style *style, enum css_zx_e which)
+{
+	return (unsigned) which < CSS_ZX_N ? style->i.zx[which] : NULL;
 }
 
 uint8_t css_computed_list_style_image(const css_computed_style *style,
@@ -1140,6 +1150,8 @@ css_error css__compute_absolute_values(const css_computed_style *parent,
 	css_hint_length *ref_length = NULL;
 	css_hint psize, size, ex_size;
 	css_error error;
+
+	css__zcalc_viewport(unit_ctx->viewport_width, unit_ctx->viewport_height);	/* (Zenix patch 0024) */
 
 	/* Get reference font-size for relative sizes. */
 	if (parent != NULL) {

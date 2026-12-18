@@ -184,6 +184,9 @@ uint8_t css_computed_color(
 		const css_computed_style *style,
 		css_color *color);
 
+/* (Zenix patch 0024) grid, justify-items/-self, row-gap and the border radii, as their text; NULL: initial */
+lwc_string *css_computed_zx(const css_computed_style *style, enum css_zx_e which);
+
 uint8_t css_computed_list_style_image(
 		const css_computed_style *style,
 		lwc_string **url);

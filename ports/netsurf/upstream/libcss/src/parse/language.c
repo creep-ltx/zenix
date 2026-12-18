@@ -1852,6 +1852,22 @@ css_error parseProperty(css_language *c, const css_token *property,
 	css_style *style = NULL;
 	const css_token *token;
 
+	/* (Zenix patch 0024) grid, gap, place-*, border-radius and align keywords: parse/properties/zenix.c */
+	error = css__stylesheet_style_create(c->sheet, &style);
+	if (error != CSS_OK)
+		return error;
+	error = css__parse_zx(c, property, vector, ctx, style);
+	if (error == CSS_PROPERTY_NOT_SET) {
+		css__stylesheet_style_destroy(style);
+		style = NULL;
+	} else {
+		if (error != CSS_OK) {
+			css__stylesheet_style_destroy(style);
+			return error;
+		}
+		goto parsed;
+	}
+
 	/* Find property index */
 	/** \todo improve on this linear search */
 	for (i = FIRST_PROP; i <= LAST_PROP; i++) {
@@ -1882,6 +1898,7 @@ css_error parseProperty(css_language *c, const css_token *property,
 		return error;
 	}
 
+parsed:
 	/* Determine if this declaration is important or not */
 	error = css__parse_important(c, vector, ctx, &flags);
 	if (error != CSS_OK) {
