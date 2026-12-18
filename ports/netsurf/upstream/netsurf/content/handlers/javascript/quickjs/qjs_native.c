@@ -211,13 +211,23 @@ static JSValue nat_viewport(JSContext *ctx, JSValueConst this_val,
 		int argc, JSValueConst *argv)
 {
 	struct jsthread *t = nat_thread(ctx);
-	int sx = 0, sy = 0, w = 1280, h = 720, dw = 0, dh = 0, i;
+	int sx = 0, sy = 0, w = 1280, h = 720, dw = 0, dh = 0, i, sc = 100;
 	JSValue arr;
-	int v[6];
+	int v[7];
 
 	if (t != NULL && t->bw != NULL) {
+		float k = browser_window_get_scale(t->bw);
 		browser_window_script_get_scroll(t->bw, &sx, &sy);
 		browser_window_get_dimensions(t->bw, &w, &h);
+		/* (Zenix patch 0027) the window in CSS pixels, as the page
+		 * is laid out (innerWidth at 1.5x was the drawn width, so a
+		 * page fitting itself to it came out 1.5 times too big), and
+		 * the scale as devicePixelRatio */
+		if (k > 0) {
+			w = (int) (w / k);
+			h = (int) (h / k);
+			sc = (int) (k * 100 + 0.5f);
+		}
 	}
 	if (t != NULL && t->htmlc != NULL) {
 		nat_flush_layout(t);
@@ -225,8 +235,9 @@ static JSValue nat_viewport(JSContext *ctx, JSValueConst this_val,
 		dh = t->htmlc->base.height;
 	}
 	v[0] = sx; v[1] = sy; v[2] = w; v[3] = h; v[4] = dw; v[5] = dh;
+	v[6] = sc;
 	arr = JS_NewArray(ctx);
-	for (i = 0; i < 6; i++)
+	for (i = 0; i < 7; i++)
 		JS_SetPropertyUint32(ctx, arr, i, JS_NewInt32(ctx, v[i]));
 	return arr;
 }
@@ -929,8 +940,12 @@ static JSValue nat_media_matches(JSContext *ctx, JSValueConst this_val,
 	{
 		struct jsthread *t = nat_thread(ctx);
 		int w = 640, h = 480;
-		if (t != NULL && t->bw != NULL)
+		if (t != NULL && t->bw != NULL) {
 			browser_window_get_dimensions(t->bw, &w, &h);
+			/* (Zenix patch 0027: in CSS pixels, as the layout) */
+			if (browser_window_get_scale(t->bw) > 0)
+				w = (int) (w / browser_window_get_scale(t->bw));
+		}
 		qjs_viewport_width = w;
 	}
 	m = css_media_query_matches(q);

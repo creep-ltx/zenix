@@ -2668,7 +2668,7 @@ var vpAccessors = {
 	screenLeft: function () { return 0; }, screenTop: function () { return 0; }
 };
 Object.keys(vpAccessors).forEach(function (k) { def(global, k, { get: vpAccessors[k], set: function () {}, enumerable: true }); });
-global.devicePixelRatio = 1;
+def(global, 'devicePixelRatio', { get: function () { return ns.viewport()[6] / 100; }, set: function () {}, enumerable: true });	/* (Zenix patch 0027: the page's scale) */
 global.screen = {
 	get width() { return ns.viewport()[2]; }, get height() { return ns.viewport()[3]; },
 	get availWidth() { return ns.viewport()[2]; }, get availHeight() { return ns.viewport()[3]; },

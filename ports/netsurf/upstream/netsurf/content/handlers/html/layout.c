@@ -638,6 +638,55 @@ static size_t layout_shy_fit(const struct gui_layout_table *font_func,
 	return best;
 }
 
+/* (Zenix patch 0027) a <canvas> drawn by script: its width and height
+ * attributes (300 x 150 without them) are its intrinsic size, kept in ratio
+ * when CSS gives one dimension, as Firefox does (they were presentational
+ * hints: width: 160px made a 320 x 256 canvas 160 x 256) */
+static bool layout_is_canvas(const struct box *b)
+{
+	dom_html_element_type t;
+	return (b->flags & REPLACE_DIM) && b->node != NULL && b->gadget == NULL &&
+			dom_html_element_get_tag_type(b->node, &t) == DOM_NO_ERR &&
+			t == DOM_HTML_ELEMENT_TYPE_CANVAS;
+}
+static int layout_canvas_attr(const struct box *b, dom_string *name, int dflt)
+{
+	dom_string *v = NULL;
+	int n = dflt;
+	if (dom_element_get_attribute(b->node, name, &v) == DOM_NO_ERR && v) {
+		const char *s = dom_string_data(v);
+		if (*s >= '0' && *s <= '9')
+			n = atoi(s);
+		dom_string_unref(v);
+	}
+	return n < 0 ? 0 : n;
+}
+static void layout_canvas_dimensions(const struct box *b, int *width,
+		int *height, int min_width, int max_width, int min_height,
+		int max_height)
+{
+	int iw = layout_canvas_attr(b, corestring_dom_width, 300);
+	int ih = layout_canvas_attr(b, corestring_dom_height, 150);
+	if (*width == AUTO && *height == AUTO) {
+		*width = iw;
+		*height = ih;
+		if (min_width > 0 && *width < min_width) *width = min_width;
+		if (max_width >= 0 && *width > max_width) *width = max_width;
+		if (*width != iw && iw > 0)
+			*height = (int) ((long) *width * ih / iw);
+	} else if (*width == AUTO) {
+		*width = ih > 0 ? (int) ((long) *height * iw / ih) : iw;
+		if (min_width > 0 && *width < min_width) *width = min_width;
+		if (max_width >= 0 && *width > max_width) *width = max_width;
+	} else if (*height == AUTO) {
+		if (min_width > 0 && *width < min_width) *width = min_width;
+		if (max_width >= 0 && *width > max_width) *width = max_width;
+		*height = iw > 0 ? (int) ((long) *width * ih / iw) : ih;
+	}
+	if (min_height > 0 && *height < min_height) *height = min_height;
+	if (max_height >= 0 && *height > max_height) *height = max_height;
+}
+
 /**
  * Calculate minimum and maximum width of a table.
  *
@@ -1116,6 +1165,14 @@ layout_minmax_line(struct box *first,
 						&width, &temp_height,
 						INT_MIN, INT_MAX,
 						INT_MIN, INT_MAX);
+			} else if (layout_is_canvas(b) && (width == AUTO ||
+					height == AUTO)) {
+				int temp_height = height;
+				if (width != AUTO && width < 0)
+					width = AUTO;
+				layout_canvas_dimensions(b, &width,
+						&temp_height, INT_MIN, -1,
+						INT_MIN, -1);
 			}
 
 			fixed = frac = 0;
@@ -1348,7 +1405,23 @@ static void layout_minmax_block(
 		block->flags |= HAS_HEIGHT;
 	}
 
-	if (block->object) {
+	if (layout_is_canvas(block)) {
+		int w = AUTO, h = AUTO;
+		css_fixed v = 0;
+		css_unit u = CSS_UNIT_PX;
+		if (wtype == CSS_WIDTH_SET && wunit != CSS_UNIT_PCT &&
+				wunit != CSS_UNIT_CALC)
+			w = FIXTOINT(css_unit_len2device_px(block->style,
+					&content->unit_len_ctx, width, wunit));
+		if (htype == CSS_HEIGHT_SET && hunit != CSS_UNIT_PCT &&
+				hunit != CSS_UNIT_CALC)
+			h = FIXTOINT(css_unit_len2device_px(block->style,
+					&content->unit_len_ctx, height, hunit));
+		(void) v; (void) u;
+		layout_canvas_dimensions(block, &w, &h, INT_MIN, -1, INT_MIN, -1);
+		min = max = w;
+		block->flags |= HAS_HEIGHT;
+	} else if (block->object) {
 		if (content_get_type(block->object) == CONTENT_HTML) {
 			layout_minmax_block(html_get_box_tree(block->object),
 					font_func, content);
@@ -1622,6 +1695,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
 			 * margins were lost) */
 			if (box->flags & MAKE_HEIGHT ||
 					box->type == BOX_FLEX ||
+					layout_is_canvas(box) ||	/* (patch 0027) */
 					box->border[TOP].width ||
 					box->padding[TOP] ||
 					(box->style &&
@@ -1952,6 +2026,9 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
 			content_get_type(box->object) != CONTENT_HTML) {
 		/* block-level replaced element, see 10.3.4 and 10.6.2 */
 		layout_get_object_dimensions(box, &width, &height,
+				min_width, max_width, min_height, max_height);
+	} else if (layout_is_canvas(box)) {
+		layout_canvas_dimensions(box, &width, &height,
 				min_width, max_width, min_height, max_height);
 	}
 
@@ -2834,6 +2911,9 @@ layout_float_find_dimensions(
 		 * See 10.3.6 and 10.6.2 */
 		layout_get_object_dimensions(box, &width, &height,
 				min_width, max_width, min_height, max_height);
+	} else if (layout_is_canvas(box)) {
+		layout_canvas_dimensions(box, &width, &height,
+				min_width, max_width, min_height, max_height);
 	} else if (box->gadget && (box->gadget->type == GADGET_TEXTBOX ||
 			box->gadget->type == GADGET_PASSWORD ||
 			box->gadget->type == GADGET_FILE ||
@@ -3339,6 +3419,10 @@ layout_line(struct box *first,
 
 		if (b->object && !(b->flags & REPLACE_DIM)) {
 			layout_get_object_dimensions(b, &b->width, &b->height,
+					min_width, max_width,
+					min_height, max_height);
+		} else if (layout_is_canvas(b)) {
+			layout_canvas_dimensions(b, &b->width, &b->height,
 					min_width, max_width,
 					min_height, max_height);
 		} else if (b->flags & IFRAME) {

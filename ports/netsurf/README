@@ -55,7 +55,11 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            letter-/word-spacing, translate(), box-shadow, text-overflow: ellipsis, rounded badges (D100, section 9),
            0026 tables' column widths as Firefox's, <col> widths, word-break/overflow-wrap, breaks after hyphens and
            slashes, soft hyphens, opacity, scale() and rotate(), form controls as flex items, grid min-height (D102,
-           section 11).
+           section 11),
+           0027 a class a script changes restyles (libdom's class list), opacity 0 hides, rotate() turns the
+           whole box, faded pictures, outline, dashed/dotted borders, ::before/::after content, vertical alignment
+           on the baseline, the select's arrow, gradients in both browsers, canvas sizes and innerWidth in CSS
+           pixels (D104, section 13).
            0030 a page's sound before its pictures: requestAnimationFrame waits while the sound is behind (D103,
            d90-modern-web.md section 16).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
