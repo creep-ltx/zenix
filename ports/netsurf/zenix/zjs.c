@@ -88,7 +88,9 @@ static void *zrealloc(void *o, void *p, size_t n)
         return 0;
     }
     size_t k = malloc_usable_size(p);
-    if (n > k && h->bytes - k + n > zjs_cap) {
+    /* (the growth alone against the cap: h->bytes - k wraps round when the count is below this block's size; D90
+     * suspects it in the cracktro's refusal on the 68k with 1.5 MB held) */
+    if (n > k && h->bytes + (n - k) > zjs_cap) {
         full = 1;
         return 0;
     }

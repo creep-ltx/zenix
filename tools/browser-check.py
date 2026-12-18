@@ -165,9 +165,9 @@ def jspart(hp):
     s += ["sleep 3000"] + jsdump("sent")
     s += go(h + "jsheavy.html", 1000) + until(600, PAGEBG, "c8e8c8") + ["sleep 5000"] + jsdump("heavy")
     # D90: two pages of the modern-web corpus (tools/tests/browser/modern: each checks itself, its title says
-    # "PASS name P/N" and its background turns green); ?slow=20 stretches their time limits for the 68020
+    # "PASS name P/N" and its background turns green); ?slow=60 stretches their time limits for the 68020
     for name, pg in (("modern-dom", "dom-basics"), ("modern-spa", "spa")):
-        s += go(h + "modern/%s.html?slow=20&trace" % pg, 1000) + until(900, PAGEBG, "30c030") + ["sleep 1000"] + jsdump(name)
+        s += go(h + "modern/%s.html?slow=60&trace" % pg, 1000) + until(900, PAGEBG, "30c030") + ["sleep 1000"] + jsdump(name)
     # D90 step 4: canvas 2D (the page checks its pixels and turns green) and Web Audio (a square wave through a
     # ScriptProcessorNode; sndd's state taken while it plays: /root/zw/snd.sh runs play -S into /home/user/snd.txt)
     # (each page its own colour when it passes: a wait for a colour the page before also had ends at once)

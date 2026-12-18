@@ -4,7 +4,7 @@ Branch `d90-canvas`, 2026-12-18. The partner (2026-12-18, relayed by the main se
 day web tests for the browser and make it handle things. Maybe even being able to run the ByteBandit.xyz web demo."
 Part A is the corpus and the fixes it asked for (sections 1-6); part B is browser step 4, canvas 2D and Web Audio for
 that demo, approved in D82 (docs/d82-browser.md section 14, "Step 4") and designed here before the code (sections
-7-13). Everything is built in `zenith-web-js` only: `zenith-web`'s program is byte for byte main's (section 5).
+7-13). Everything is built in `zenith-web-js` only: `zenith-web`'s program is main's (section 5).
 *Verified* = a test checks it (the PC's `tools/browser-host-test.sh`, FS-UAE's `tools/browser-test.sh`), *read* = from
 the source named, *proposed* = designed, not built.
 
@@ -15,9 +15,9 @@ the source named, *proposed* = designed, not built.
   sites use, from JavaScript's syntax to the DOM, events, forms, fetch, storage, history, CSS layout and a small
   React-like app with a hash router. The same pages pass 165 of 165 in Firefox (checked while writing them: the pages
   are right, not tuned to our browser).
-- **Before:** `zenith-web-js` passed 119 of the 165. **After:** 155 on this branch alone, 161 with branch `d89`'s
-  dispatch fix (patch 0008: a listener on an event's target ran twice), 162 once `d89`'s `onclick` property is in.
-  The three left are CSS that NetSurf's engine has no layout for (section 6).
+- **Before:** `zenith-web-js` passed 119 of the 165. **After:** 162 (rebased on main with D89's patch 0008, which
+  fixed a listener on an event's target running twice; 155 before that rebase). The three left are CSS that
+  NetSurf's engine has no layout for (section 6).
 - **The worst finding** was not a missing feature: every DOM string with a letter past ASCII lost its end in
   JavaScript (`createTextNode("Göteborg").data` was `"Götebor"`; an `onclick="..."` with å did not compile). Every
   Swedish site was hit.
@@ -44,27 +44,26 @@ one story, in order), `T.syntax`. A page's checks are counted from its file, so 
 **Tests.** `tools/browser-host-test.sh` (the PC) runs every page in the headless front end built with JavaScript and
 reads each page's result; checks that fail for a known reason are listed there with it (XFAIL), any other failure fails
 the test, and a listed one that passes says so. `tools/browser-test.sh` (FS-UAE, a 68020) opens two of the pages in
-`zenith-web-js` (dom-basics and spa, `?slow=20` stretching their time limits, `&trace` naming each check in the title
+`zenith-web-js` (dom-basics and spa, `?slow=60` stretching their time limits (a fetch step of spa.html once took over 70 s there), `&trace` naming each check in the title
 while it runs) and checks their titles and green pages. The harness runs one check a task: on the 68020 a page's
 checks in one go ran into the 10 s script limit.
 
 ## 3. The score
 
-| Page | before (main, 2026-12-18) | after (this branch) | after, with `d89` |
+| Page | before (main before D89) | after, before the rebase | after (on main with D89) |
 |---|---:|---:|---:|
 | es-syntax | 29/29 | 29/29 | 29/29 |
 | es-builtins | 24/28 | 28/28 | 28/28 |
 | dom-basics | 20/22 | 22/22 | 22/22 |
-| dom-events | 10/20 | 16/20 | 19/20 (20 with its onclick property) |
+| dom-events | 10/20 | 16/20 | 20/20 |
 | forms-url | 9/17 | 14/17 | 17/17 |
 | net-storage | 14/17 | 17/17 | 17/17 |
 | css-layout | 13/22 | 19/22 | 19/22 |
 | spa | 0/10 | 10/10 | 10/10 |
-| **all** | **119/165** | **155/165** | **161/165** (162) |
+| **all** | **119/165** | **155/165** | **162/165** |
 
-*Verified* on the PC (64-bit, ASan): "with d89" was measured with d89's libdom `node.c` linked in; the 6 checks it
-adds fail on this branch alone because a listener on an event's target runs twice there (bubbling order, capture
-order, focus events, a reset/submit/input event counted twice).
+*Verified* on the PC (64-bit, ASan, `tools/browser-host-test.sh`). The 7 checks between the last two columns
+needed D89's patch 0008 (a listener on an event's target ran twice; `onclick` properties).
 
 ## 4. What was fixed (Zenix patch 0010, `ports/netsurf/patches/0010-modern-web.patch`, and `zenix/zcssvar.c`)
 
@@ -106,11 +105,17 @@ In the order of how common the feature is on real sites:
 
 ## 5. Sizes and memory (68k, -Os)
 
-| | main | this branch |
+Part A alone, on the main of 2026-12-18 before D89:
+
+| | main | part A |
 |---|---:|---:|
 | `zenith-web` ZEXL image | 1,039,560 | 1,039,560 (the same program: its css.c, select.c and layout_flex.c are 3.11's) |
 | `zenith-web-js` ZEXL image | 1,804,764 | 1,852,428 (+47.7 KB) |
 | `zenith-web-js` in memory (mkzexe's "mem") | 2,057,324 | 2,105,008 |
+
+Both parts, rebased on main with D89: `zenith-web` 1,040,804 bytes, the size of main's, its code main's but for two
+`assert()` line numbers in layout_flex.c (the `ZWEB_JS` lines move them); `zenith-web-js` 1,807,664 -> 1,924,096
+(+114 KB: part A 48 KB, canvas and Web Audio 66 KB), in memory 2,060,224 -> 2,176,728.
 
 `zenith-web-js` builds its own copies of css.c, select.c and layout_flex.c with `ZWEB_JS` (netsurf.mk
 `NS_JSCORE_SRCS`), linked as objects ahead of `libnscore.a`; `zenith-web`'s copies are unchanged. Of the 47.7 KB:
@@ -128,7 +133,6 @@ the three files in `zenith-web` would cost it about 15 KB. That is the partner's
 | grid: fr columns and a fixed one | grid is a wrapping flex box here; fixed and fr tracks in a box much narrower than the window wrap early (the basis is estimated against the window) |
 | calc() with percent and var() | libcss 0.9.2 has no calc(); one unit is folded, a percent with pixels cannot be without the layout |
 | transform: translateX | NetSurf 3.11 lays out no transforms |
-| click() runs onclick (until `d89` is in) | the `onclick` property is `d89`'s (patch 0008) |
 
 Also known and not in the corpus: transforms and animations, `position: sticky` sticks nowhere (laid out as
 relative), web fonts, container queries, `:has()`, the cascade of custom properties set below the root, grid placement.
@@ -263,8 +267,8 @@ is claimed from it).
 - **With no sound to be had** (another program has the channels) the context runs on the wall clock and renders
   nothing; the page goes on silently.
 
-**Sizes** (68k): `zenith-web` 1,039,560 bytes (unchanged); `zenith-web-js` 1,920,436 (A: 1,852,428; main: 1,804,764):
-canvas.c's rasteriser and qjs_canvas.c about 50 KB, Web Audio's JavaScript and the natives the rest.
+**Sizes** (68k): section 5; of step 4's 66 KB canvas.c's rasteriser and qjs_canvas.c about 50 KB, Web Audio's
+JavaScript and the natives the rest.
 
 **Memory for the cracktro** (section 8's caps): the canvas's RGBA 320 KB and its bitmap 320 KB, the page's ImageData
 320 KB, the display server's copy at 2x 1.3 MB.

@@ -447,7 +447,7 @@ more memory than is free says so instead of failing.
   hold their memory at once.
 - **Storage:** `localStorage` in `~/.config/zenith-web/storage/` (a file a site, written at the end and when a page
   goes; mode 600, as the cookies), at most 512 KB a site. `sessionStorage` in memory.
-- **Step 4, designed, not built: canvas 2D and Web Audio** (the cracktro). Canvas: netsurf-switch's `qjs_canvas.c` and
+- **Step 4: canvas 2D and Web Audio** (the cracktro; built 2026-12-18 as docs/d90-modern-web.md sections 7-14 say). Canvas: netsurf-switch's `qjs_canvas.c` and
   its `html/canvas.c` draw into an ARGB bitmap (paths, fills, `drawImage`, `getImageData`), which Zenith shows as any
   picture (`dpy_image_argb`, uploaded when changed; at most one upload a frame, timed by `requestAnimationFrame` from
   the program's loop at the display's frame rate). Web Audio: a minimal `AudioContext` (a `ScriptProcessorNode` and
@@ -568,8 +568,8 @@ archives, gives the committed tree byte for byte (checked).
   out (a 64 KB request refused with 3.4 MB free: the 16 regions are used up in ever smaller chunks), and the bar says
   so; an 8 MB machine cannot hold it. `-v` now says each page's bytes in use,
   and a measuring build (`ZWEB_MEMPROF=1`, zmem.c) says the live bytes of the 40 biggest callers.
-- A rebuild keeps iframes' first layout (a page with iframes is not laid out again); no `<audio>`/`<video>`; no
-  canvas and Web Audio (step 4, section 14); `getComputedStyle` has no transform/pointer-events; `matchMedia` knows
+- A rebuild keeps iframes' first layout (a page with iframes is not laid out again); no `<audio>`/`<video>`; canvas and
+  Web Audio came with step 4 (docs/d90-modern-web.md); `getComputedStyle` has no transform/pointer-events; `matchMedia` knows
   width, screen and the light scheme only.
 - Keys and clicks made while a script runs longer than 2 s are dropped (only Esc and the close gadget are looked for):
   the kit has no way to put an event back. (Two items once open here are fixed in section 16.)
