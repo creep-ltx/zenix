@@ -1500,7 +1500,9 @@ int main(int argc, char **argv)
             short ev = (short)((FD_ISSET(fd, &r) ? POLLIN : 0) | (FD_ISSET(fd, &w) ? POLLOUT : 0));
             if (ev) p[k++] = (struct pollfd){ fd, ev, 0 };
         }
-        poll(p, (nfds_t)k, next < 0 || next > 1000 ? 1000 : next);
+        /* (D97: the kernel's wait in ticks, rounded up, as poll waited before it was made never to end early: NetSurf's
+         * scheduler looks again when woken, and requestAnimationFrame's and the sound's 20 ms keep their pace) */
+        sys_evwait(p, (u32)k, next < 0 || next > 1000 ? 100 : (next + 9) / 10);
         if (zt_step(0) < 0)
             break;
         if (field_typed) {

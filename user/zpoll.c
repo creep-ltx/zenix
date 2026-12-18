@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Waiting for several things (DESIGN D16): poll over SYS_evwait (descriptors and, with POLLPORT, ports; the timeout
- * in 10 ms ticks, rounded up) and select over poll. One source for libz and the C library (user/zshare.h). */
+ * in 10 ms ticks, rounded up, and one more: a wait of n ticks ends after n - 1 to n of them, and a timeout is never
+ * shorter than asked, D97) and select over poll. One source for libz and the C library (user/zshare.h). */
 #include "zshare.h"
 _Static_assert(sizeof(struct pollfd) == 8 && __builtin_offsetof(struct pollfd, revents) == 6, "struct pollfd is the kernel's");
 
 int poll(struct pollfd *f, zs_nfds n, int ms)
 {
-    int r = sys_evwait(f, n, ms < 0 ? -1 : (ms + 9) / 10);
+    int r = sys_evwait(f, n, ms < 0 ? -1 : ms == 0 ? 0 : (ms + 9) / 10 + 1);
     return r < 0 ? -1 : r;
 }
 /* a process has at most NFD descriptors: the C library's FD_SETSIZE (64) would put 512 bytes on the stack (audit B3-16) */

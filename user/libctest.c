@@ -337,8 +337,7 @@ static void t_time(void)
     clock_gettime(CLOCK_MONOTONIC, &c);
     long ms = (long)(c.tv_sec - a.tv_sec) * 1000 + (c.tv_nsec - a.tv_nsec) / 1000000;
     snprintf(b, sizeof b, "%ld ms", ms);
-    /* (a sleep of n ticks ends at the n-th tick: up to one tick short, which D96's microsecond clock now shows) */
-    check("nanosleep 30 ms sleeps 20 ms or more (3 ticks, the first part of one)", ms >= 20, b);
+    check("nanosleep 30 ms sleeps 30 ms or more (never shorter: D97)", ms >= 30, b);
 }
 
 static void t_utf8(void)
@@ -503,7 +502,7 @@ static void t_poll(void)
     int r = poll(&p, 1, 50);
     clock_gettime(CLOCK_MONOTONIC, &b);
     long ms = (long)(b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000;
-    check("poll of an empty pipe: 0 after the timeout (5 ticks: 40 ms or more)", r == 0 && ms >= 40, "");
+    check("poll of an empty pipe: 0 after the timeout, 50 ms or more (never shorter: D97)", r == 0 && ms >= 50, "");
     write(fd[1], "x", 1);
     r = poll(&p, 1, -1);
     check("poll: POLLIN once there is a byte", r == 1 && (p.revents & POLLIN), "");

@@ -203,15 +203,15 @@ int clock_gettime(clockid_t id, struct timespec *ts)
 }
 u32 __zstart_tick;                      /* _zstart: the tick the program began at */
 clock_t clock(void) { return (clock_t)((sys_ticks() - __zstart_tick) * (CLOCKS_PER_SEC / 100)); }    /* wall time */
-/* (a sleep of n ticks ends at the n-th tick from now: after n - 1 to n ticks, up to 10 ms short of what was asked;
- * seen since D96's microsecond clocks, kept so as not to slow every program's paced loop by a tick) */
+/* (D97) a sleep of n ticks ends at the n-th tick from now, after n - 1 to n of them: one more, so a sleep is never
+ * shorter than asked (POSIX); D96's microsecond clocks showed a 30 ms sleep taking 20-30 ms */
 int nanosleep(const struct timespec *req, struct timespec *rem)
 {
     if (req->tv_nsec < 0 || req->tv_nsec >= 1000000000) { errno = EINVAL; return -1; }
     u32 t = (u32)req->tv_sec * 100 + (u32)((req->tv_nsec + 9999999) / 10000000);
-    sys_sleep(t);
+    sys_sleep(t ? t + 1 : 0);
     if (rem) rem->tv_sec = rem->tv_nsec = 0;
     return 0;
 }
-int usleep(useconds_t us) { sys_sleep((us + 9999) / 10000); return 0; }
-unsigned sleep(unsigned s) { sys_sleep(s * 100); return 0; }
+int usleep(useconds_t us) { sys_sleep(us ? (us + 9999) / 10000 + 1 : 0); return 0; }
+unsigned sleep(unsigned s) { sys_sleep(s ? s * 100 + 1 : 0); return 0; }
