@@ -957,6 +957,8 @@ static float box_sin(float d)
 }
 
 /* (Zenix patch 0027) exported interface documented in html/box_inspect.h */
+int box_transform_degrees;	/* (Zenix patch 0032) the last rotation's, whole */
+
 bool box_transform_rotation(const struct box *box, float *cs, float *sn)
 {
 	lwc_string *l;
@@ -994,5 +996,6 @@ bool box_transform_rotation(const struct box *box, float *cs, float *sn)
 		return false;
 	*sn = box_sin(a);
 	*cs = box_sin(a + 90 >= 360 ? a - 270 : a + 90);
+	box_transform_degrees = (int) (a + 0.5f) % 360;	/* (patch 0032) */
 	return true;
 }

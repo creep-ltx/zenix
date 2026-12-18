@@ -25,6 +25,7 @@
 #define NETSURF_PLOT_STYLE_H
 
 #include <stdint.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <libwapcaplet/libwapcaplet.h>
 #include "netsurf/types.h"
@@ -127,6 +128,13 @@ typedef struct plot_font_style {
 	int letter_spacing;
 	int word_spacing;
 } plot_font_style_t;
+
+/* (Zenix patch 0032) turned text: a front end that draws a text run turned
+ * sets plot_text_turns; a turned box's text is then given to its text plotter
+ * as one run at the turned baseline's start, plot_text_turn its angle in
+ * degrees clockwise (0 otherwise); else a character at a time, upright */
+extern bool plot_text_turns;
+extern int plot_text_turn;
 
 
 /* Darken a colour by taking seven eighths of each channel's intensity */

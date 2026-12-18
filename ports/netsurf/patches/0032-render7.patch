@@ -1,5 +1,33 @@
 Zenix patch 0032: round 7 (draft)
 
+--- a/netsurf/content/handlers/html/box_inspect.c
++++ b/netsurf/content/handlers/html/box_inspect.c
+@@ -957,6 +957,8 @@ static float box_sin(float d)
+ }
+ 
+ /* (Zenix patch 0027) exported interface documented in html/box_inspect.h */
++int box_transform_degrees;	/* (Zenix patch 0032) the last rotation's, whole */
++
+ bool box_transform_rotation(const struct box *box, float *cs, float *sn)
+ {
+ 	lwc_string *l;
+@@ -994,5 +996,6 @@ bool box_transform_rotation(const struct box *box, float *cs, float *sn)
+ 		return false;
+ 	*sn = box_sin(a);
+ 	*cs = box_sin(a + 90 >= 360 ? a - 270 : a + 90);
++	box_transform_degrees = (int) (a + 0.5f) % 360;	/* (patch 0032) */
+ 	return true;
+ }
+--- a/netsurf/content/handlers/html/box_inspect.h
++++ b/netsurf/content/handlers/html/box_inspect.h
+@@ -146,6 +146,7 @@ float box_transform_scale(const struct box *box);
+  * rad or grad), as its cosine and sine: false when it does not turn.
+  */
+ bool box_transform_rotation(const struct box *box, float *cs, float *sn);
++extern int box_transform_degrees;	/* (Zenix patch 0032) its angle, 0-359 */
+ 
+ static inline bool box_is_first_child(struct box *b)
+ {
 --- a/netsurf/content/handlers/html/layout.c
 +++ b/netsurf/content/handlers/html/layout.c
 @@ -588,6 +588,26 @@ static int layout_wrap_anywhere(const css_computed_style *s)
@@ -112,7 +140,18 @@ Zenix patch 0032: round 7 (draft)
  /**
   * Calculate line height from a style.
   */
-@@ -3327,7 +3393,8 @@ layout_line(struct box *first,
+@@ -3166,7 +3232,9 @@ static int line_height(
+ 				lhvalue, lhunit);
+ 	}
+ 
+-	return FIXTOINT(line_height);
++	/* (Zenix patch 0032) rounded, not cut: 1.6 x 15 pixels came out of
++	 * the fixed point as 23.99 and every line a pixel short */
++	return FIXTOINT(line_height + INTTOFIX(1) / 2);
+ }
+ 
+ 
+@@ -3327,7 +3395,8 @@ layout_line(struct box *first,
  					b->padding[RIGHT] +
  					b->border[RIGHT].width +
  					b->margin[RIGHT];
@@ -122,7 +161,7 @@ Zenix patch 0032: round 7 (draft)
  			continue;
  		}
  
-@@ -3497,6 +3564,8 @@ layout_line(struct box *first,
+@@ -3497,6 +3566,8 @@ layout_line(struct box *first,
  			height = b->height;
  
  		x += b->width;
@@ -131,7 +170,7 @@ Zenix patch 0032: round 7 (draft)
  	}
  
  	/* find new sides using this height */
-@@ -3560,8 +3629,15 @@ layout_line(struct box *first,
+@@ -3560,8 +3631,15 @@ layout_line(struct box *first,
  
  			space_before = space_after;
  			if (b->object || b->flags & REPLACE_DIM ||
@@ -149,7 +188,7 @@ Zenix patch 0032: round 7 (draft)
  			else if (b->text || b->type == BOX_INLINE_END) {
  				if (b->space == UNKNOWN_WIDTH) {
  					font_plot_style_from_css(
-@@ -4013,6 +4089,17 @@ layout_line(struct box *first,
+@@ -4013,6 +4091,17 @@ layout_line(struct box *first,
  						d->gadget->type == GADGET_IMAGE)) ||
  						!layout_has_text(d, 0)) {
  					A = hm;		/* (bottom margin edge) */
@@ -167,7 +206,7 @@ Zenix patch 0032: round 7 (draft)
  				} else {
  					/* its last line's baseline: a field's
  					 * text centred in it, else a line of
-@@ -4192,6 +4279,180 @@ static bool layout_inline_container(struct box *inline_container, int width,
+@@ -4192,6 +4281,180 @@ static bool layout_inline_container(struct box *inline_container, int width,
  
  
  /* Documented in layout_intertnal.h */
@@ -348,7 +387,7 @@ Zenix patch 0032: round 7 (draft)
  bool layout_block_context(
  		struct box *block,
  		int viewport_height,
-@@ -4216,6 +4477,9 @@ bool layout_block_context(
+@@ -4216,6 +4479,9 @@ bool layout_block_context(
  	assert(block->width != UNKNOWN_WIDTH);
  	assert(block->width != AUTO);
  
@@ -358,7 +397,7 @@ Zenix patch 0032: round 7 (draft)
  	block->float_children = NULL;
  	block->cached_place_below_level = 0;
  	block->clear_level = 0;
-@@ -4340,7 +4604,8 @@ bool layout_block_context(
+@@ -4340,7 +4606,8 @@ bool layout_block_context(
  			if (lh__box_is_object(box) == false &&
  					box->style &&
  					(overflow_x != CSS_OVERFLOW_VISIBLE ||
@@ -368,7 +407,7 @@ Zenix patch 0032: round 7 (draft)
  				/* box establishes new block formatting context
  				 * so available width may be diminished due to
  				 * floats. */
-@@ -4450,7 +4715,8 @@ bool layout_block_context(
+@@ -4450,7 +4717,8 @@ bool layout_block_context(
  		if (box->type == BOX_FLEX ||
  				(box->type == BOX_BLOCK && box->style &&
  				 (overflow_x != CSS_OVERFLOW_VISIBLE ||
@@ -403,6 +442,64 @@ Zenix patch 0032: round 7 (draft)
  /** Layout helper: Check whether box is replaced. */
  static inline bool lh__box_is_replace(const struct box *b)
  {
+--- a/netsurf/content/handlers/html/redraw.c
++++ b/netsurf/content/handlers/html/redraw.c
+@@ -336,6 +336,9 @@ static nserror zro_bitmap(const struct redraw_context *c, struct bitmap *b,
+ 	return zro_real->bitmap(c, b, zro_x(mx, my) - w / 2,
+ 			zro_y(mx, my) - h / 2, w, h, bg, f);
+ }
++bool plot_text_turns;
++int plot_text_turn;
++static int zro_deg;
+ static nserror zro_text(const struct redraw_context *c,
+ 		const plot_font_style_t *fs, int x, int y, const char *t,
+ 		size_t n)
+@@ -344,6 +347,13 @@ static nserror zro_text(const struct redraw_context *c,
+ 	int w = 0;
+ 	nserror e = NSERROR_OK;
+ 	float h = plot_style_fixed_to_float(fs->size) * 0.47f;	/* (0.35 em in px) */
++	if (plot_text_turns) {
++		/* (patch 0032) one run, turned about its baseline's start */
++		plot_text_turn = zro_deg;
++		e = zro_real->text(c, fs, zro_x(x, y), zro_y(x, y), t, n);
++		plot_text_turn = 0;
++		return e;
++	}
+ 	while (i < n && e == NSERROR_OK) {
+ 		size_t j = utf8_next(t, n, i);
+ 		int cw = 0;
+@@ -2120,6 +2130,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 			(void) k;
+ 			zro_cs = cs;
+ 			zro_sn = sn;
++			zro_deg = box_transform_degrees;
+ 			zro_clip = *clip;
+ 			zro_real = ctx->plot;
+ 			c2.plot = &zro_plot;
+--- a/netsurf/include/netsurf/plot_style.h
++++ b/netsurf/include/netsurf/plot_style.h
+@@ -25,6 +25,7 @@
+ #define NETSURF_PLOT_STYLE_H
+ 
+ #include <stdint.h>
++#include <stdbool.h>
+ #include <stdint.h>
+ #include <libwapcaplet/libwapcaplet.h>
+ #include "netsurf/types.h"
+@@ -128,6 +129,13 @@ typedef struct plot_font_style {
+ 	int word_spacing;
+ } plot_font_style_t;
+ 
++/* (Zenix patch 0032) turned text: a front end that draws a text run turned
++ * sets plot_text_turns; a turned box's text is then given to its text plotter
++ * as one run at the turned baseline's start, plot_text_turn its angle in
++ * degrees clockwise (0 otherwise); else a character at a time, upright */
++extern bool plot_text_turns;
++extern int plot_text_turn;
++
+ 
+ /* Darken a colour by taking seven eighths of each channel's intensity */
+ #define half_darken_colour(c1)						\
 --- a/netsurf/resources/default.css
 +++ b/netsurf/resources/default.css
 @@ -114,11 +114,14 @@ form { display: block; }

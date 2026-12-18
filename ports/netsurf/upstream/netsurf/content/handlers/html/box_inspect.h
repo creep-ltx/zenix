@@ -146,6 +146,7 @@ float box_transform_scale(const struct box *box);
  * rad or grad), as its cosine and sine: false when it does not turn.
  */
 bool box_transform_rotation(const struct box *box, float *cs, float *sn);
+extern int box_transform_degrees;	/* (Zenix patch 0032) its angle, 0-359 */
 
 static inline bool box_is_first_child(struct box *b)
 {

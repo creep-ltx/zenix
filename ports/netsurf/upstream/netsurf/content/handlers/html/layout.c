@@ -3232,7 +3232,9 @@ static int line_height(
 				lhvalue, lhunit);
 	}
 
-	return FIXTOINT(line_height);
+	/* (Zenix patch 0032) rounded, not cut: 1.6 x 15 pixels came out of
+	 * the fixed point as 23.99 and every line a pixel short */
+	return FIXTOINT(line_height + INTTOFIX(1) / 2);
 }
 
 
