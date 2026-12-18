@@ -70,9 +70,9 @@ grep -aq '^init: /etc/svctab.d/zenith: display: /sbin/displayd-zenith$' "$L"
 check "init applied the drop-in /etc/svctab.d/zenith" $?
 [ "$(grep -ac 'svc: display: started /sbin/displayd-zenith ' "$L")" = 2 ] && [ "$(grep -ac 'svc: display: started /sbin/displayd ' "$L")" = 1 ]
 check "the service display started /sbin/displayd-zenith twice, /sbin/displayd only after svctest registered it again" $?
-grep -aq 'zenproof: caps 0 flags 15 bits 32 800x600 scale 2 fonts 32' "$L"
+grep -aq 'zenproof: caps 0 flags 31 bits 32 800x600 scale 2 fonts 32' "$L"
 check "32 bits: DPY_CAPS says RGB, alpha, smooth fonts and shared images, the card's bits and size, the font table" $?
-grep -aq 'zenproof: caps 0 flags 15 bits 16 800x600 scale 2 fonts 32' "$L"
+grep -aq 'zenproof: caps 0 flags 31 bits 16 800x600 scale 2 fonts 32' "$L"
 check "16 bits (R5G6B5): the same" $?
 [ "$(grep -acE 'zenproof: font [1-5] go (12|14|20|24|32) smooth -> [0-9]+, [0-9]+ lines, baseline [0-9]+, flags (4|5)$' "$L")" -ge 10 ]
 check "the five smooth sizes loaded in both runs (DPYFF_SMOOTH)" $?

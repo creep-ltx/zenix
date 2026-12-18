@@ -141,11 +141,11 @@ def jsdump(name):
 PAGEBG = (FRAME[0] + 450, FRAME[1] + 260)
 TIMERBLOCK = (FRAME[0] + 160, FRAME[1] + 294)
 CLICKBLOCK = (FRAME[0] + 160, FRAME[1] + 338)
-JSBTN = (PAGE[0] + 168, PAGE[1] + 285)  # js.html's button (its first run's dump)
+JSBTN = (PAGE[0] + 168, PAGE[1] + 307)  # js.html's button (its first run's dump; D94: 16-pixel text)
 JSSEND = (PAGE[0] + 232, PAGE[1] + 81)  # jsform.html's Skicka
 JSNAME = (PAGE[0] + 190, PAGE[1] + 81)  # its name field (after "ab")
 F6, SF6 = "key 0x55", "key 0x55 0x%02x" % SHIFT
-REPBTN = (PAGE[0] + 40, PAGE[1] + 42)   # jsreport.html's PDF button (the header's left; its place from the PC's layout)
+REPBTN = (PAGE[0] + 52, PAGE[1] + 53)   # jsreport.html's PDF button (the header's left; D94: from a run's dump)
 
 
 def jspart(hp):
@@ -200,7 +200,7 @@ def jspart(hp):
 
 # section 19 (D93): the desktop at 1.5x (the user's settings "scale 1.5", written onto the image by browser-test.sh):
 # the page drawn at 1.5x as a whole; places inside the window (clickin), read from the first 1.5x run's screenshots
-S15NAME, S15SEND, S15PDF = (180, 176), (340, 176), (70, 118)    # jsform's field (right of "ab"), Skicka; the PDF button
+S15NAME, S15SEND, S15PDF = (180, 186), (340, 186), (68, 135)    # jsform's field (right of "ab"), Skicka; the PDF button (D94: the page's 16-pixel text; clickin adds 40, 78 here)
 
 
 def scalepart(hp):

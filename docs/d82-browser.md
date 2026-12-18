@@ -777,3 +777,9 @@ Form controls' own text (a field's "ab") is drawn by NetSurf's form code at its 
 1.5x body text; not changed.
 
 **Sizes** (68k files): zenith-web 1,151,776 -> 1,152,364 bytes (+588), zenith-web-js 2,107,356 -> 2,108,180 (+824).
+
+## 20. Rendering like Firefox (D94, 2026-12-18)
+
+Measured against Firefox page by page with a harness of its own, and the first gaps fixed (the text size, the
+default style sheet, units, flex, line heights, placeholders, gradients): docs/d94-render.md. The note above that
+form controls' text looks small at 1.5x was the text size: every text was drawn 13.5 % small (section 3 there).

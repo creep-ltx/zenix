@@ -102,9 +102,12 @@ DESCRIPTION
     its own), GIF and BMP in the browser.
 
     Fonts: the page's sans-serif, serif and other faces are Go, bold is
-    Go Medium, monospace Go Mono; sizes are rounded to 10, 12, 14, 16, 20,
-    26 or 32 pixels (times the desktop's scale), because each new size is
-    made once by ttf2font(1).
+    Go Medium, monospace Go Mono, at the page's size (a font whose em is
+    the CSS size, times the desktop's scale; above 20 pixels in steps of
+    two or four lines, because each new size is made once by
+    ttf2font(1)). Text without a size of its own is 16 pixels, as in
+    other browsers; form fields' text 13.3. A field's placeholder is
+    shown in grey while it is empty.
 
 OPTIONS
     -v  Say on the error stream what happens: the window's places, each

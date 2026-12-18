@@ -1,0 +1,158 @@
+# D94: rendering like Firefox: a measured harness, the gap list, the fixes
+
+Branch `d94-render`, 2026-12-18. The browser (`zenith-web`, `zenith-web-js`: NetSurf 3.11, docs/d82-browser.md) is
+compared with Firefox page by page and element by element, and the biggest gaps that real sites hit are fixed first.
+
+## 1. In plain words
+
+The partner: "Everything that doesn't behave as a modern day browser honestly bothers me. Incorrect rendering and so
+on." So the browser is now measured against Firefox on 20 small pages that use what real sites use (text, boxes,
+flex, grid, positioning, floats, tables, forms, lists, pictures, backgrounds, units, media queries, transforms,
+overflow, shrink-to-fit, a typical front page). The first round fixed the text size (every text was drawn 13.5 %
+too small), the default text size, CSS units, flex boxes' margins and order, line heights, the browser's own style
+sheet (form fields, block margins), placeholders, gradient backgrounds and the "12,345.6 kr" that wrapped beside
+a button. On average the share of elements placed
+and sized as Firefox does went from 36 % to 56 % (zenith-web) and 62 % (zenith-web-js); sizes alone from 60-61 %
+to 77 % and 80 %.
+
+## 2. The harness (`tools/browser-render.sh`)
+
+- **The pages**: `tools/tests/browser/render/*.html`, generic, each element of interest with an `id`.
+- **Zenix's side**: NetSurf's core and libraries as Zenix builds them (ports/netsurf), the PC's headless front ends
+  (`tools/host/browser-host.c`, without and with JavaScript; built by `tools/browser-host-test.sh` with `HOST_OUT`).
+  With `ZFONTS=display/ttf` the host measures text exactly as zplot.c does on Zenix: the Go fonts at the server
+  sizes `zfont.h` picks, each character's advance in whole pixels as ttf2font makes it, at `SCALE` the measuring at
+  the drawn size divided back. `BOXES=1` prints each element's border box in CSS pixels (an inline element: its
+  font's content area, as Firefox's `getBoundingClientRect` gives it).
+- **Firefox's side**: `tools/browser-render-ff.cjs` (puppeteer-core from `NODE_PATH`, not part of Zenix; headless,
+  a profile of its own) loads each page, gives every element the Go font of its kind (monospace: Go Mono; 600 and
+  bolder: Go Medium) with no kerning or ligatures, hides the scroll bar, and dumps `getBoundingClientRect` of every
+  element with an id, and a full-page screenshot.
+- **The score** (`tools/browser-render.py`): an element matches when its left, top, width and height are each
+  within max(3 px, 5 %) of Firefox's. "boxes" counts full matches, "sizes" width and height only (an error above
+  shifts everything below: both are said). "pixels" compares Firefox's screenshot with the host's drawing orders
+  painted in the same fonts, as 8 x 8 tiles (a tile differs when its mean colour is more than 40 off): text
+  antialiasing washes out, a missing background, gradient, rounded corner or shadow does not. Box positions were
+  chosen as the main score because they are exact and font-agnostic once both sides use the same font; a pixel
+  diff of text is noise. Out: `OUT/report.txt` (every element, ff vs zj), `OUT/NAME.side.png` (Firefox | Zenix).
+- Run: `NODE_PATH=.../node_modules tools/browser-render.sh OUT [page...]` (`SCALE=150` for a 1.5x desktop).
+
+## 3. The gaps and the scores
+
+Before = main (D93) measured with the same harness; after = this branch. "boxes / sizes" per page, zenith-web
+(no JavaScript) and zenith-web-js:
+
+| page | zenith-web boxes | sizes | zenith-web-js boxes | sizes |
+|---|---|---|---|---|
+| backgrounds | 100 → 100 % | 100 → 100 % | 100 → 100 % | 100 → 100 % |
+| box | 74 → 89 % | 89 → 95 % | 74 → 89 % | 89 → 95 % |
+| flex | 1 → 51 % | 55 → 88 % | 1 → 81 % | 58 → 93 % |
+| floats | 14 → 57 % | 57 → 86 % | 14 → 57 % | 57 → 86 % |
+| forms | 0 → 6 % | 29 → 65 % | 0 → 6 % | 29 → 65 % |
+| grid | 0 → 0 % | 11 → 11 % | 0 → 0 % | 18 → 18 % |
+| images | 50 → 50 % | 92 → 92 % | 50 → 50 % | 92 → 92 % |
+| inlineblock | 32 → 59 % | 59 → 95 % | 32 → 59 % | 59 → 95 % |
+| lists | 70 → 90 % | 75 → 100 % | 70 → 100 % | 75 → 100 % |
+| media | 100 → 100 % | 100 → 100 % | 100 → 100 % | 100 → 100 % |
+| overflow | 71 → 71 % | 86 → 86 % | 71 → 71 % | 86 → 86 % |
+| paint | 100 → 100 % | 100 → 100 % | 100 → 100 % | 100 → 100 % |
+| position | 57 → 79 % | 64 → 86 % | 57 → 79 % | 64 → 86 % |
+| shrink | 4 → 83 % | 9 → 87 % | 4 → 83 % | 9 → 87 % |
+| site | 9 → 30 % | 17 → 43 % | 9 → 87 % | 17 → 87 % |
+| tables | 31 → 41 % | 34 → 45 % | 31 → 41 % | 34 → 45 % |
+| textmisc | 6 → 6 % | 62 → 62 % | 6 → 6 % | 62 → 62 % |
+| transforms | 0 → 0 % | 67 → 67 % | 0 → 0 % | 67 → 67 % |
+| typography | 3 → 80 % | 77 → 97 % | 3 → 80 % | 77 → 97 % |
+| units | 7 → 27 % | 7 → 27 % | 7 → 47 % | 27 → 47 % |
+| **mean** | **36 → 56 %** | **60 → 77 %** | **36 → 62 %** | **61 → 80 %** |
+
+Pixels (tiles): mean 92 → 94 % (zenith-web) and 92 → 95 % (zenith-web-js; backgrounds 76 → 84 % from gradients).
+At the 1.5x desktop scale (`SCALE=150`: the host draws 1.5x, Firefox's viewport is the same CSS width) the means
+are 55 / 76 % and 60 / 80 %: text measured at the drawn size and divided back lays out as at 1x, so the PiStorm's
+1600 x 1200 desktop gets the same layout (form fields included).
+
+"paint" and "backgrounds" score 100 % on boxes because rounded corners, shadows, opacity and gradients do not move
+boxes: their gap is in the pixels column.
+
+The gap list, ranked by how often real sites hit it (fixed ones marked):
+1. **Text size** (fixed): a server font's size is its height in lines, which fits the Latin-1 extent: a 16-line Go
+   has a 13.8-pixel em, so every text was drawn 13.5 % small, and sizes snapped to seven steps.
+2. **Default text size** 14 pixels, not 16 (fixed); NetSurf's 90 dpi made ems and rems 6 % small (fixed).
+3. **The browser's own style sheet** (fixed): body line-height 1.33, form fields in the page's text size, block
+   margins unlike every other browser's.
+4. **Flex** (fixed): a flex box's own margins lost; `order` ignored; `flex-basis` with border-box counted padding
+   twice (three cards could not share a row).
+5. **Line height and baseline** (fixed): `normal` was 1.3 em (62 pixels at 48, Firefox 57), text sat at 0.75 of
+   its line.
+6. **Units** (fixed): vh/vw swapped, each unit rounded to whole pixels first.
+7. **Placeholders** (fixed): never shown.
+8. **Shrink-to-fit flex boxes** (fixed): a flex row's gaps were not counted in its widths, so a flex item that is
+   itself a flex box was too narrow and its last item wrapped ("12,345.6 kr" beside a PDF button on two lines;
+   the shrink page's `head` row now matches Firefox element for element).
+9. **Gradients** (fixed in zenith-web-js: the mean colour; zenith-web still drops the declaration).
+10. **Grid** (left): zenith-web-js approximates it as a wrapping flex box; zenith-web lays it out as blocks.
+11. **calc() with mixed units** (left): libcss 0.9.2 has no calc; zenith-web-js folds one unit only.
+12. **Rounded corners, shadows, opacity** (left): libcss 0.9.2 parses none of them.
+13. **Text details** (left): letter-spacing, word-spacing, text-overflow: ellipsis, word-break / overflow-wrap,
+    justify, quotes.
+14. **Tables' automatic column widths** (left): NetSurf shares the spare width differently (Qty 143 px, Firefox 109).
+15. **Transforms** (left): none (a centred `translate(-50%, -50%)` dialog lands off centre).
+16. **Forms' details** (left): a select's arrow room, a textarea's cols/rows, the space between two fields.
+17. **display: flow-root, aspect-ratio, object-fit** (left).
+
+## 4. What was fixed, and where
+
+- `ports/netsurf/zenix/zfont.h` (new), zplot.c: the font whose em is the CSS size; every line up to 24, then
+  every second to 40, every fourth to 64 (each size costs the server one ttf2font run, cached on disk).
+- zweb.c: `font_size` 120 (16 pixels), `nscss_screen_dpi` 96.
+- **The display server's font table** (display/server/font.c `NTF`) 16 → 32 fonts, and the share one client may
+  hold (`TF_PERCL`, dpyd.h) 8 → 12. Found in FS-UAE, not by the PC harness: the kit holds 6 fonts in every client,
+  so the browser got 2 sizes of its own; the third (the body text's 18 lines on js.html, after a 13.3-pixel field
+  and a 32-pixel heading) was refused and zplot.c drew it silently in the kit's 14-line font. At 1.5x the table
+  itself was full (the desktop's and the kit's scaled fonts): 4 slots were left, so the report page's 6 sizes were
+  given back and loaded again at every drawing, and a refused one drew in a kit font larger than its box. Now the
+  browser holds the kit's 6 and up to 6 of its own (OWNFONTS), and zplot.c gives back its least recently used own
+  font and asks again when the server refuses one. tools/zenith-test.sh's DPY_CAPS check says 32.
+- **The cost of more sizes**: each new size is a ttf2font run in the server the first time, then a file in
+  /var/cache/fonts. Measured in FS-UAE (68020): 15 lines 4.8 s, 17 lines 8.5 s, 38 lines (Go Medium) 14.3 s. Pages
+  bring more distinct sizes than the old seven steps, so a fresh disk pays a few of these once per size.
+- Zenix patch 0015 (libcss unit.c, layout.c, layout_flex.c, redraw.c): units, a flex box's margins, `order`, the Go
+  font's normal line height (ascent and descent each rounded up after rounding to 64ths: 20 at 16, 57 at 48) and its
+  baseline (half the leading above the ascent).
+- Zenix patch 0016 (default.css, layout.c, layout_flex.c, form_internal.h, box_textarea.c, form.c, redraw.c):
+  Firefox's UA defaults, 13-em text fields, placeholders, border-box flex-basis.
+- Zenix patch 0017 (layout.c, layout_flex.c): column-gap between flex items in both browsers (0010 had it in
+  zenith-web-js only; zenith-web has no `gap:` shorthand, libcss 0.9.2 parses only column-gap), and a flex row's
+  gaps counted in its minimum and maximum widths.
+- zcssvar.c (zenith-web-js only): a gradient background as the mean colour of its opaque stops.
+
+**Sizes** (68k, -Os, .zx, against main built the same way): zenith-web 1,152,364 → 1,154,512 bytes (+2,148),
+zenith-web-js 2,108,180 → 2,111,664 (+3,484); displayd-zenith's table 16 more entries of static data. The style sheet (`/usr/share/zenith-web/default.css`, shipped with
+the program) changed too: a build without it draws with 3.11's.
+
+## 5. Tests
+
+- `tools/browser-host-test.sh`: 130 PASS (after the move to 96 dpi in the host too, as zweb.c).
+- `tools/browser-render.sh`: the table above.
+- `tools/browser-test.sh` in FS-UAE (68020, fast mode): `ZWEB_ONLY=js` 48 PASS, `ZWEB_ONLY=scale` 8 PASS
+  (*verified* 2026-12-18).
+- `tools/zenith-test.sh` (the display server): 13 checks; its DPY_CAPS check expected flags 15, but the server has
+  said 31 since DPYCAP_PIXELS (16) came: corrected with the table's 32.
+
+## 6. FS-UAE results
+
+- Five places the browser test clicks were read off D93's drawings (js.html's button, the report's PDF button at
+  1x and 1.5x, jsform's field and button at 1.5x); with 16-pixel text they moved and were measured again from this
+  round's screenshots. `clickin` adds the first window's inside corner, (40, 78), also at 1.5x where the window
+  sits elsewhere.
+- At 1x the report page's "12,345.6 kr" stands on one line beside its PDF button (it wrapped before), the stats'
+  labels and numbers, the badge and the week row as in Firefox. At 1.5x the same, every text at its size (after
+  the font table's change; before it, sizes were given back and loaded at every drawing).
+- Each new font size costs a ttf2font run on a fresh disk (section 4); after that the cached file loads at once.
+
+## 7. Next round
+
+In order: real CSS grid tracks in the core (fixed, fr, minmax, auto-fit, spans, areas: a layout of its own in
+layout_flex.c's manner; libcss needs the grid properties first), mixed-unit calc() kept to layout time, rounded
+corners (border-radius parsed by libcss and drawn by zplot.c as spans), letter-spacing and text-overflow, the
+table column widths, translate() for positioned boxes, then the gradient in zenith-web.
