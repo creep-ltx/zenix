@@ -129,12 +129,11 @@ the three files in `zenith-web` would cost it about 15 KB. That is the partner's
 
 ## 6. What still fails, and why
 
-| Check | Why |
-|---|---|
-| transform: translateX | NetSurf 3.11 lays out no transforms |
+Nothing in the corpus since D100 (grid, mixed calc() and translate() are libcss's and the layout's now:
+docs/d94-render.md section 9).
 
-Also known and not in the corpus: transforms and animations, `position: sticky` sticks nowhere (laid out as
-relative), web fonts, container queries, `:has()`, the cascade of custom properties set below the root, grid placement.
+Also known and not in the corpus: scale/rotate transforms and animations, `position: sticky` sticks nowhere (laid out as
+relative), web fonts, container queries, `:has()`, the cascade of custom properties set below the root.
 
 ## 7. Step 4: what the cracktro needs (read from its source, 2026-12-18)
 

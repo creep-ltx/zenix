@@ -40,6 +40,9 @@ PROPERTY_FUNCS(border_top_left_radius);
 PROPERTY_FUNCS(border_top_right_radius);
 PROPERTY_FUNCS(border_bottom_right_radius);
 PROPERTY_FUNCS(border_bottom_left_radius);
+PROPERTY_FUNCS(transform);
+PROPERTY_FUNCS(box_shadow);
+PROPERTY_FUNCS(text_overflow);
 
 PROPERTY_FUNCS(align_items);
 PROPERTY_FUNCS(align_self);

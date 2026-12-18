@@ -138,6 +138,84 @@ static bool zr_ring(const struct redraw_context *ctx, int x0, int y0, int x1, in
 	pt[n++] = in[0]; pt[n++] = in[1];
 	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)(n / 2)) == NSERROR_OK;
 }
+
+/* (Zenix patch 0025) box-shadow, cheaply: the first outer shadow as one fill of its colour (a blur widens it by half
+ * and halves its opacity), rounded as the box; inset shadows are not drawn */
+static float zs_num(const char **p)
+{
+	float v = 0, f = 0.1f;
+	bool neg = false;
+	while (**p == ' ' || **p == ',') (*p)++;
+	if (**p == '-') { neg = true; (*p)++; }
+	while (**p >= '0' && **p <= '9') v = v * 10 + (*(*p)++ - '0');
+	if (**p == '.') for ((*p)++; **p >= '0' && **p <= '9'; f /= 10) v += (*(*p)++ - '0') * f;
+	return neg ? -v : v;
+}
+static bool zshadow(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
+		int x0, int y0, int x1, int y1)
+{
+	lwc_string *l = css_computed_zx(box->style, CSS_ZX_BOX_SHADOW);
+	const char *p = l ? lwc_string_data(l) : NULL;
+	float len[4] = { 0, 0, 0, 0 };
+	int nl = 0, r[4];
+	unsigned rgb = 0, alpha = 64;           /* (no colour: black at a quarter) */
+	if (p == NULL || !strncmp(p, "none", 4) || strstr(p, "inset"))
+		return true;
+	while (*p && *p != ',') {
+		while (*p == ' ') p++;
+		if ((*p >= '0' && *p <= '9') || *p == '-' || *p == '.') {
+			const char *q = p;
+			float v = zs_num(&p);
+			css_unit u = CSS_UNIT_PX;
+			if (!strncmp(p, "rem", 3)) u = CSS_UNIT_REM;
+			else if (!strncmp(p, "em", 2)) u = CSS_UNIT_EM;
+			if (nl < 4)
+				len[nl++] = u == CSS_UNIT_PX ? v : FIXTOFLT(css_unit_len2device_px(box->style, uc,
+						FLTTOFIX(v), u));
+			while ((*p >= 'a' && *p <= 'z')) p++;
+			if (p == q) p++;
+		} else if (*p == '#') {
+			unsigned v = 0;
+			int n = 0;
+			for (p++; (*p >= '0' && *p <= '9') || ((*p | 32) >= 'a' && (*p | 32) <= 'f'); p++, n++)
+				v = v * 16 + (*p <= '9' ? *p - '0' : (*p | 32) - 'a' + 10);
+			if (n == 3) rgb = ((v >> 8) & 15) * 0x110000 | ((v >> 4) & 15) * 0x1100 | (v & 15) * 0x11;
+			else if (n == 6) rgb = v;
+			else if (n == 8) { rgb = v >> 8; alpha = v & 255; }
+			if (n != 8) alpha = 255;
+		} else if (!strncmp(p, "rgb", 3)) {
+			float c[4] = { 0, 0, 0, 1 };
+			p = strchr(p, '(');
+			if (p == NULL) break;
+			p++;
+			for (int k = 0; k < 4 && *p && *p != ')'; k++) {
+				while (*p == ' ' || *p == ',' || *p == '/') p++;
+				c[k] = zs_num(&p);
+				if (*p == '%') { c[k] = k < 3 ? c[k] * 2.55f : c[k] / 100; p++; }
+			}
+			rgb = (unsigned)c[0] << 16 | (unsigned)c[1] << 8 | (unsigned)c[2];
+			alpha = (unsigned)(c[3] * 255);
+			if (*p == ')') p++;
+		} else {
+			if (!strncmp(p, "black", 5)) { rgb = 0; alpha = 255; }
+			else if (!strncmp(p, "white", 5)) { rgb = 0xffffff; alpha = 255; }
+			while (*p && *p != ' ' && *p != ',') p++;
+		}
+	}
+	if (nl < 2 || alpha == 0)
+		return true;
+	float blur = nl > 2 ? len[2] : 0, spread = nl > 3 ? len[3] : 0;
+	int dx = (int)(len[0] * scale), dy = (int)(len[1] * scale), e = (int)((spread + blur / 2) * scale);
+	if (blur > 0) alpha /= 2;
+	int w = box->padding[LEFT] + box->width + box->padding[RIGHT] +
+		box->border[LEFT].width + box->border[RIGHT].width;
+	for (int i = 0; i < 4; i++)
+		r[i] = (int)(zr_len(box, uc, CSS_ZX_BORDER_TOP_LEFT_RADIUS + i, w) * scale) + e;
+	/* (NetSurf's colour: 0xTTBBGGRR, TT the transparency) */
+	colour c = (colour)(255 - alpha) << 24 | (rgb & 0xff) << 16 | (rgb & 0xff00) | (rgb >> 16 & 0xff);
+	return zr_fill(ctx, x0 + dx - e, y0 + dy - e, x1 + dx + e, y1 + dy + e, r, c);
+}
+
 /* a box drawn with rounded corners: 1 its background drawn, 2 its borders, 0 none, -1 failure */
 static int zround(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
 		int x0, int y0, int x1, int y1, const int bw[4], colour *bg)
@@ -148,7 +226,7 @@ static int zround(const struct redraw_context *ctx, struct box *box, const css_u
 	if (!box->parent || box->background || !(box->type == BOX_BLOCK || box->type == BOX_FLEX ||
 			box->type == BOX_INLINE_BLOCK || box->type == BOX_INLINE_FLEX || box->type == BOX_TABLE_CELL))
 		return 0;
-	int w = box->padding[LEFT] + box->width + box->padding[RIGHT] + (bd ? bd[LEFT].width + bd[RIGHT].width : 0);
+	int w = box->padding[LEFT] + box->width + box->padding[RIGHT] + bd[LEFT].width + bd[RIGHT].width;
 	for (int i = 0; i < 4; i++) {
 		r[i] = (int)(zr_len(box, uc, CSS_ZX_BORDER_TOP_LEFT_RADIUS + i, w) * scale);
 		any |= r[i] > 0;
@@ -308,6 +386,8 @@ text_redraw(const char *utf8_text,
 
 	/* Need scaled text size to pass to plotters */
 	plot_fstyle.size *= scale;
+	plot_fstyle.letter_spacing *= scale;	/* (Zenix patch 0025) */
+	plot_fstyle.word_spacing *= scale;
 
 	/* is this box part of a selection? */
 	if (!excluded && ctx->interactive == true) {
@@ -1040,7 +1120,24 @@ static bool html_redraw_inline_background(int x, int y, struct box *box,
 		*background_colour = nscss_color_to_ns(bgcol);
 		pstyle_fill_bg.fill_colour = *background_colour;
 
-		if (plot_colour) {
+		/* (Zenix patch 0025) rounded inline backgrounds (a badge):
+		 * the first piece's left corners, the last one's right */
+		int zr[4] = { 0, 0, 0, 0 };
+		if (plot_colour && !plot_content && box->style &&
+				(first || last)) {
+			int w = b.x1 - b.x0;
+			for (int i = 0; i < 4; i++)
+				zr[i] = (int)(zr_len(box, unit_len_ctx,
+						CSS_ZX_BORDER_TOP_LEFT_RADIUS + i,
+						(int)(w / scale)) * scale);
+			if (!first) zr[0] = zr[3] = 0;
+			if (!last) zr[1] = zr[2] = 0;
+		}
+		if (plot_colour && (zr[0] | zr[1] | zr[2] | zr[3])) {
+			if (!zr_fill(ctx, b.x0, b.y0, b.x1, b.y1, zr,
+					*background_colour))
+				return false;
+		} else if (plot_colour) {
 			res = ctx->plot->rectangle(ctx, &pstyle_fill_bg, &r);
 			if (res != NSERROR_OK) {
 				return false;
@@ -1262,6 +1359,8 @@ static bool html_redraw_text_decoration(struct box *box,
  * \return true iff successful and redraw should proceed
  */
 
+static int zell_right = INT_MIN;		/* (Zenix patch 0025: html_redraw_box) */
+
 static bool html_redraw_text_box(const html_content *html, struct box *box,
 		int x, int y, const struct rect *clip, float scale,
 		colour current_background_color,
@@ -1272,6 +1371,44 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
 
 	font_plot_style_from_css(&html->unit_len_ctx, box->style, &fstyle);
 	fstyle.background = current_background_color;
+
+	if (zell_right != INT_MIN) {
+		/* (Zenix patch 0025) text-overflow: ellipsis: past the edge
+		 * nothing; across it the characters that fit and "…" */
+		int w = 0, ew = 0, ax = 0;
+		size_t off = 0;
+		if (x >= zell_right)
+			return true;
+		guit->layout->width(&fstyle, box->text, box->length, &w);
+		if (x + (int)(w * scale) > zell_right) {
+			char *t = malloc(box->length + 4);
+			bool ok;
+			if (t == NULL)
+				return false;
+			guit->layout->width(&fstyle, "\xe2\x80\xa6", 3, &ew);
+			int room = (int)((zell_right - x) / scale) - ew;
+			if (room > 0)
+				guit->layout->split(&fstyle, box->text, box->length, room, &off, &ax);
+			if (room <= 0 || ax > room) off = 0;
+			/* (split breaks at a space; a word without one: by characters) */
+			if (off == box->length || off == 0) {
+				off = 0;
+				if (room > 0)
+					guit->layout->position(&fstyle, box->text, box->length, room, &off, &ax);
+				while (off > 0 && ax > room) {
+					off--;
+					while (off > 0 && (box->text[off] & 0xC0) == 0x80) off--;
+					guit->layout->width(&fstyle, box->text, off, &ax);
+				}
+			}
+			memcpy(t, box->text, off);
+			memcpy(t + off, "\xe2\x80\xa6", 3);
+			ok = text_redraw(t, off + 3, box->byte_offset, 0, &fstyle, x, y, clip,
+					box->height, scale, excluded, (struct content *)html, html->sel, ctx);
+			free(t);
+			return ok;
+		}
+	}
 
 	if (!text_redraw(box->text,
 			 box->length,
@@ -1607,6 +1744,11 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	* for BOX_TEXT it's in an inline */
 	/* (patch 0023) rounded corners: a background and/or border drawn here instead */
 	int zrd = 0;
+	if (box->style != NULL && box->parent != NULL && box->type != BOX_TEXT && box->type != BOX_INLINE &&
+			box->type != BOX_INLINE_END && !zshadow(ctx, box, &html->unit_len_ctx, scale,
+			x - border_left, y - border_top, x + padding_width + border_right,
+			y + padding_height + border_bottom))
+		return false;
 	if (box->style != NULL) {
 		const int zbw[4] = { border_top, border_right, border_bottom, border_left };
 		zrd = zround(ctx, box, &html->unit_len_ctx, scale, x - border_left, y - border_top,
@@ -2022,8 +2164,21 @@ bool html_redraw_box(const html_content *html, struct box *box,
 			return false;
 
 	} else {
-		if (!html_redraw_box_children(html, box, x_parent, y_parent, &r,
-				scale, current_background_color, ctx))
+		/* (Zenix patch 0025) text-overflow: ellipsis on a box that
+		 * clips: its text runs cut at its content's right edge */
+		int zell_was = zell_right;
+		lwc_string *to = box->style ? css_computed_zx(box->style,
+				CSS_ZX_TEXT_OVERFLOW) : NULL;
+		if (to && !strncmp(lwc_string_data(to), "ellipsis", 8) &&
+				css_computed_overflow_x(box->style) !=
+				CSS_OVERFLOW_VISIBLE)
+			zell_right = x + padding_width -
+				(int)(box->padding[RIGHT] * scale);
+		bool ok = html_redraw_box_children(html, box, x_parent,
+				y_parent, &r, scale, current_background_color,
+				ctx);
+		zell_right = zell_was;
+		if (!ok)
 			return false;
 	}
 

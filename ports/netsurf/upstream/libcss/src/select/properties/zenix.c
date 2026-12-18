@@ -85,3 +85,6 @@ ZX_FUNCS(border_top_left_radius, CSS_ZX_BORDER_TOP_LEFT_RADIUS)
 ZX_FUNCS(border_top_right_radius, CSS_ZX_BORDER_TOP_RIGHT_RADIUS)
 ZX_FUNCS(border_bottom_right_radius, CSS_ZX_BORDER_BOTTOM_RIGHT_RADIUS)
 ZX_FUNCS(border_bottom_left_radius, CSS_ZX_BORDER_BOTTOM_LEFT_RADIUS)
+ZX_FUNCS(transform, CSS_ZX_TRANSFORM)                   /* (Zenix patch 0025) */
+ZX_FUNCS(box_shadow, CSS_ZX_BOX_SHADOW)
+ZX_FUNCS(text_overflow, CSS_ZX_TEXT_OVERFLOW)

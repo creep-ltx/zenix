@@ -497,16 +497,23 @@ static struct pfont *measure_font(const plot_font_style_t *fs)
 }
 static int css_px(int w) { return Q == 2 ? w : (w * 2 + Q - 1) / Q; }      /* drawn pixels -> CSS, rounded up */
 
+/* (D100, patch 0025) letter-spacing and word-spacing in CSS pixels << 10 (the layout's, unscaled) for a character */
+static int spacing(const plot_font_style_t *fs, unsigned cp)
+{
+    return fs->letter_spacing + (cp == ' ' ? fs->word_spacing : 0);
+}
+
 static nserror l_width(const plot_font_style_t *fs, const char *s, size_t n, int *width)
 {
     struct pfont *pf = measure_font(fs);
-    int w = 0;
+    int w = 0, sp = 0;
     for (size_t i = 0; i < n; ) {
         size_t at = i;
         unsigned cp = next_cp(s, n, &i);
         w += cp_width(pf, s, at, i - at, cp);
+        if (fs->letter_spacing | fs->word_spacing) sp += spacing(fs, cp);
     }
-    *width = css_px(w);
+    *width = css_px(w) + (sp >> 10);
     return NSERROR_OK;
 }
 
@@ -519,7 +526,7 @@ static nserror l_position(const plot_font_style_t *fs, const char *s, size_t n, 
     while (i < n) {
         size_t at = i;
         unsigned cp = next_cp(s, n, &i);
-        int cw = cp_width(pf, s, at, i - at, cp);
+        int cw = cp_width(pf, s, at, i - at, cp) + ((spacing(fs, cp) * Q / 2) >> 10);
         if (x < w + cw / 2) { i = at; break; }
         w += cw;
     }
@@ -538,7 +545,7 @@ static nserror l_split(const plot_font_style_t *fs, const char *s, size_t n, int
         if (s[i] == ' ' && i) { sp = i; sp_x = w; }
         size_t at = i;
         unsigned cp = next_cp(s, n, &i);
-        w += cp_width(pf, s, at, i - at, cp);
+        w += cp_width(pf, s, at, i - at, cp) + ((spacing(fs, cp) * Q / 2) >> 10);
         if (w > x && sp) {
             *off = sp;
             *ax = css_px(sp_x);
@@ -579,8 +586,18 @@ static nserror p_text(const struct redraw_context *ctx, const plot_font_style_t 
         unsigned cp = next_cp(s, n, &e);
         w += cp_width(pf, s, at, e - at, cp);
     }
-    if (e > i) {
+    if (e > i && !(fs->letter_spacing | fs->word_spacing)) {
         dpy_rtext(P_win, &pf->f, x, top, 0xFF000000u | argb(fs->foreground), 0, 0, s + i, (int)(e - i));
+    } else if (e > i) {
+        /* (D100, patch 0025) letter-/word-spacing: a character at a time, the spacing (drawn pixels << 10, the
+         * redraw scaled it) after each */
+        int fx = x << 10;
+        for (size_t k = i; k < e; ) {
+            size_t at = k;
+            unsigned cp = next_cp(s, n, &k);
+            dpy_rtext(P_win, &pf->f, fx >> 10, top, 0xFF000000u | argb(fs->foreground), 0, 0, s + at, (int)(k - at));
+            fx += (cp_width(pf, s, at, k - at, cp) << 10) + spacing(fs, cp);
+        }
     }
     return NSERROR_OK;
 }

@@ -536,7 +536,7 @@ for l in first_draw(L):
     elif f[:1] == ["text"] and clip and l.endswith(("'PDF'", "'+4h OT'")):
         x, y, sz = int(f[1]), int(f[2]), int(f[3]); seen.add(l[-6:])
         if y - sz < clip[1] or y + sz // 3 > clip[3]: bad.append((l, clip))
-r = [list(map(int, l.split()[1:5])) for l in first_draw(L) if l.startswith("rect ") and l.endswith("e67e22")]
+r = [list(map(int, l.split()[1:5])) for l in first_draw(L) if l.startswith(("rect ", "pbox ")) and l.endswith("e67e22")]
 b = [x for x in texts(first_draw(L)) if x[3] == "+4h OT"]
 check(len(seen) == 4 and not bad, "the badge and the button with their padding, background and text inside the clip %s" % bad[:2])
 check(bool(r and b) and r[0][1] <= b[0][1] - b[0][2] + 2 and r[0][3] >= b[0][1] + 2 and r[0][0] < b[0][0],
@@ -628,7 +628,6 @@ python3 - "$T" "$P/modern" <<'EOP'
 import os, re, sys
 t, d = sys.argv[1], sys.argv[2]
 XFAIL = {   # check: reason (docs/d90-modern-web.md section 6)
-    "transform: translateX moves the box": "NetSurf 3.11 lays out no transforms",
 }
 rcs = dict(reversed(l.split()) for l in open(t + "/modern-rc"))
 total = passed = 0

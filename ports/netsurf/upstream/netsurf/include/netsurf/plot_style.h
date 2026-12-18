@@ -121,6 +121,11 @@ typedef struct plot_font_style {
 	plot_font_flags_t flags; /**< Font flags */
 	colour background; /**< Background colour to blend to, if appropriate */
 	colour foreground; /**< Colour of text */
+	/* (Zenix patch 0025) letter-spacing and word-spacing (added to every
+	 * character, and again to every space), in pixels << 10 at the
+	 * drawing's scale; 0 normal */
+	int letter_spacing;
+	int word_spacing;
 } plot_font_style_t;
 
 

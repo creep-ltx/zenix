@@ -5186,6 +5186,53 @@ static void layout_compute_relative_offset(
 
 
 /**
+ * (Zenix patch 0025) The translate(), translateX() and translateY() of a box's
+ * transform added to *x, *y: lengths, or percentages of the box's own border
+ * box; other functions (scale, rotate) are not drawn.
+ */
+static void layout_translate(const css_unit_ctx *unit_len_ctx, struct box *box,
+		int *x, int *y)
+{
+	const char *t = lwc_string_data(css_computed_zx(box->style, CSS_ZX_TRANSFORM));
+	const struct box_border *b = box->border;
+	int bw = box->padding[LEFT] + box->width + box->padding[RIGHT] +
+		b[LEFT].width + b[RIGHT].width;
+	int bh = box->padding[TOP] + box->height + box->padding[BOTTOM] +
+		b[TOP].width + b[BOTTOM].width;
+	while ((t = strstr(t, "translate")) != NULL) {
+		int axis = t[9] == 'X' || t[9] == 'x' ? 1 : t[9] == 'Y' || t[9] == 'y' ? 2 : 0;
+		t = strchr(t, '(');
+		if (t == NULL)
+			break;
+		t++;
+		for (int k = 0; k < 2 && *t && *t != ')'; k++) {
+			float v = 0, f = 0.1f;
+			bool neg = false;
+			int d, a = axis ? axis : k + 1;
+			css_unit u = CSS_UNIT_PX;
+			while (*t == ' ' || *t == ',') t++;
+			if (*t == '-') { neg = true; t++; }
+			while (*t >= '0' && *t <= '9') v = v * 10 + (*t++ - '0');
+			if (*t == '.') for (t++; *t >= '0' && *t <= '9'; f /= 10) v += (*t++ - '0') * f;
+			if (neg) v = -v;
+			if (*t == '%') { d = (int)(v * (a == 1 ? bw : bh) / 100); t++; }
+			else {
+				if (!strncmp(t, "rem", 3)) u = CSS_UNIT_REM;
+				else if (!strncmp(t, "em", 2)) u = CSS_UNIT_EM;
+				else if (!strncmp(t, "vw", 2)) u = CSS_UNIT_VW;
+				else if (!strncmp(t, "vh", 2)) u = CSS_UNIT_VH;
+				d = FIXTOINT(css_unit_len2device_px(box->style, unit_len_ctx, FLTTOFIX(v), u));
+				while ((*t >= 'a' && *t <= 'z') || (*t >= 'A' && *t <= 'Z')) t++;
+			}
+			if (a == 1) *x += d; else *y += d;
+			if (axis) break;
+			while (*t == ' ') t++;
+		}
+	}
+}
+
+
+/**
  * Adjust positions of relatively positioned boxes.
  *
  * \param  unit_len_ctx  Length conversion context
@@ -5234,6 +5281,11 @@ layout_position_relative(
 		else
 			x = y = 0;
 
+		/* (Zenix patch 0025) transform: its translate()s move the box
+		 * and what it holds, as relative positioning does */
+		if (box->style && css_computed_zx(box->style, CSS_ZX_TRANSFORM))
+			layout_translate(unit_len_ctx, box, &x, &y);
+
 		/* Adjust float coordinates.
 		 * (note float x and y are relative to their block formatting
 		 * context box and not their parent) */
@@ -5268,10 +5320,11 @@ layout_position_relative(
 		/* recurse first */
 		layout_position_relative(unit_len_ctx, box, fn, fnx, fny);
 
-		/* Ignore things we're not interested in. */
+		/* Ignore things we're not interested in (Zenix patch 0025:
+		 * a translate() moves a box of any position) */
 		if (!box->style || (box->style &&
 				css_computed_position(box->style) !=
-				CSS_POSITION_RELATIVE))
+				CSS_POSITION_RELATIVE && x == 0 && y == 0))
 			continue;
 
 		box->x += x;

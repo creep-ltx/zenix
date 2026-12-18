@@ -97,6 +97,7 @@ void css__make_style_important(css_style *style)
 			case CSS_PROP_JUSTIFY_ITEMS: case CSS_PROP_JUSTIFY_SELF: case CSS_PROP_ROW_GAP:
 			case CSS_PROP_BORDER_TOP_LEFT_RADIUS: case CSS_PROP_BORDER_TOP_RIGHT_RADIUS:
 			case CSS_PROP_BORDER_BOTTOM_RIGHT_RADIUS: case CSS_PROP_BORDER_BOTTOM_LEFT_RADIUS:
+			case CSS_PROP_TRANSFORM: case CSS_PROP_BOX_SHADOW: case CSS_PROP_TEXT_OVERFLOW:
 				if (value == ZX_SET)
 					offset++; /* (Zenix patch 0024) string table entry */
 				break;

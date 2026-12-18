@@ -295,11 +295,14 @@ static int zf_cw(const plot_font_style_t *fs, const char *s, size_t n, size_t *i
     return zf_adv(&zfs[fs->family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : fs->weight >= 600 ? 1 : 0], *em, c);
 }
 static int zf_css(int w) { return zq == 2 ? w : (w * 2 + zq - 1) / zq; }
+/* (D100) letter-/word-spacing as zplot.c adds it */
+static int zf_sp(const plot_font_style_t *f, const char *s, size_t at)
+{ return f->letter_spacing + (s[at] == ' ' ? f->word_spacing : 0); }
 static nserror z_width(const plot_font_style_t *f, const char *s, size_t n, int *w)
 {
-    int x = 0;
-    for (size_t i = 0; i < n; ) x += zf_cw(f, s, n, &i);
-    *w = zf_css(x);
+    int x = 0, sp = 0;
+    for (size_t i = 0; i < n; ) { size_t at = i; x += zf_cw(f, s, n, &i); sp += zf_sp(f, s, at); }
+    *w = zf_css(x) + (sp >> 10);
     return NSERROR_OK;
 }
 static nserror z_position(const plot_font_style_t *f, const char *s, size_t n, int x, size_t *off, int *ax)
@@ -309,7 +312,7 @@ static nserror z_position(const plot_font_style_t *f, const char *s, size_t n, i
     x = x * zq / 2;
     while (i < n) {
         size_t at = i;
-        int cw = zf_cw(f, s, n, &i);
+        int cw = zf_cw(f, s, n, &i) + ((zf_sp(f, s, at) * zq / 2) >> 10);
         if (x < w + cw / 2) { i = at; break; }
         w += cw;
     }
@@ -323,7 +326,8 @@ static nserror z_split(const plot_font_style_t *f, const char *s, size_t n, int 
     x = x * zq / 2;
     while (i < n) {
         if (s[i] == ' ' && i) { sp = i; spx = w; }
-        w += zf_cw(f, s, n, &i);
+        size_t at = i;
+        w += zf_cw(f, s, n, &i) + ((zf_sp(f, s, at) * zq / 2) >> 10);
         if (w > x && sp) { *off = sp; *ax = zf_css(spx); return NSERROR_OK; }
     }
     *off = n; *ax = zf_css(w);

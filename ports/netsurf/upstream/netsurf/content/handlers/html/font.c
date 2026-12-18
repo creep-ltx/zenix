@@ -162,4 +162,17 @@ void font_plot_style_from_css(
 	css_computed_color(css, &col);
 	fstyle->foreground = nscss_color_to_ns(col);
 	fstyle->background = 0;
+
+	/* (Zenix patch 0025) letter-spacing and word-spacing */
+	{
+		css_fixed len = 0;
+		css_unit unit = CSS_UNIT_PX;
+		fstyle->letter_spacing = fstyle->word_spacing = 0;
+		if (css_computed_letter_spacing(css, &len, &unit) == CSS_LETTER_SPACING_SET)
+			fstyle->letter_spacing = css_unit_len2device_px(css, unit_len_ctx, len, unit);
+		len = 0;
+		unit = CSS_UNIT_PX;
+		if (css_computed_word_spacing(css, &len, &unit) == CSS_WORD_SPACING_SET)
+			fstyle->word_spacing = css_unit_len2device_px(css, unit_len_ctx, len, unit);
+	}
 }
