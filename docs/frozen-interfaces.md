@@ -950,7 +950,9 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `ttf2font -a` (the option; `SIZE.aa` beside D51's `SIZE`, no contents file). Grown by D107 (2026-12-18): the flag `ZAFF_FRAC` 1
   (byte 13 of each record: the exact advance minus the whole one in 1/64 pixel, signed, -32 .. 32; the whole advance
   stays byte 12, rounded as before) with `ZAF_VER` 2; a file of version 1 (flags 0, byte 13 0) still loads, its stamp
-  only makes the server draw the size again once.
+  only makes the server draw the size again once (and when the ttf2font there is older, its version-1 file is
+  taken as it is). An older server with a newer ttf2font refuses the version-2 files: ttf2font (package desktop) and
+  displayd-zenith (package zenith) are updated together.
 - **D71 (Zenith's small tools, branch d70-tools, 2026-12-14; docs/d71-zenith-tools.md 8):** the clipboard type
   `png` (`DPY_CLIP`): the clipboard's bytes are one whole PNG file (at most `DPY_CLIPMAX`), set by `zenith-shot`; a
   reader that does not know a type ignores it. **Not frozen** (internal to the package zenith, which ships both ends):

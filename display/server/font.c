@@ -605,6 +605,11 @@ COLD static u8 *zaf_cached(const char *name, int size, u32 *len, const char **wh
         u8 *d = slurp(path, ZAF_MAXFILE, len, why);
         if (d && !zaf_check(d, *len) && zaf_stamp_ok(d, ts.size, ts.mtime, size))
             return d;
+        /* (D107) drawn again by an older ttf2font (version 1, no fractions: the package desktop not yet updated):
+         * taken as it is, whole-pixel advances */
+        if (pass && d && !zaf_check(d, *len) && zaf_16(d + 28) == 1 && zaf_32(d + 20) == ts.size &&
+            zaf_32(d + 24) == ts.mtime && zaf_16(d + 30) == (unsigned)size)
+            return d;
         free(d);
         if (pass)
             break;
