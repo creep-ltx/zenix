@@ -509,7 +509,9 @@ static void zgen_inline(html_content *content, struct box *ic,
 	b->type = block ? BOX_INLINE_BLOCK : BOX_INLINE;
 	box_add_child(ic, b);
 	if (block) {
-		zgen_text_box(content, b, NULL, style, text);
+		/* (patch 0031: an empty one too, an icon sized by CSS) */
+		if (text[0] != 0)
+			zgen_text_box(content, b, NULL, style, text);
 		return;
 	}
 	zgen_text_box(content, NULL, ic, style, text);
@@ -561,7 +563,8 @@ box_construct_generate(dom_node *n,
 	if (box->type == BOX_INLINE) {
 		/* after the inline box (::before) or its last child
 		 * (::after, before its INLINE_END comes) */
-		if (text[0] != 0 && box->parent != NULL &&
+		if ((text[0] != 0 || d == CSS_DISPLAY_INLINE_BLOCK) &&
+				box->parent != NULL &&
 				box->parent->type == BOX_INLINE_CONTAINER)
 			zgen_inline(content, box->parent, style, text,
 					d == CSS_DISPLAY_INLINE_BLOCK);
@@ -607,7 +610,7 @@ box_construct_generate(dom_node *n,
 			if (text[0] != 0)
 				zgen_text_box(content, gen, NULL, style, text);
 		}
-	} else if (text[0] != 0) {
+	} else if (text[0] != 0 || d == CSS_DISPLAY_INLINE_BLOCK) {
 		struct box *ic = box->last != NULL &&
 				box->last->type == BOX_INLINE_CONTAINER ?
 				box->last : NULL;
@@ -1251,7 +1254,17 @@ static void box_construct_element_after(dom_node *n, html_content *content)
 		if (err != DOM_NO_ERR)
 			return;
 
-		if (has_children == false ||
+		/* (Zenix patch 0031: an empty inline element with generated
+		 * content, an icon <i>, gets its end and its ::after too) */
+		const css_computed_content_item *ci;
+		bool gen = box->styles != NULL &&
+			((box->styles->styles[CSS_PSEUDO_ELEMENT_BEFORE] != NULL &&
+			css_computed_content(box->styles->styles[
+			CSS_PSEUDO_ELEMENT_BEFORE], &ci) == CSS_CONTENT_SET) ||
+			(box->styles->styles[CSS_PSEUDO_ELEMENT_AFTER] != NULL &&
+			css_computed_content(box->styles->styles[
+			CSS_PSEUDO_ELEMENT_AFTER], &ci) == CSS_CONTENT_SET));
+		if ((has_children == false && !gen) ||
 				(box->flags & CONVERT_CHILDREN) == 0) {
 			/* No children, or didn't want children converted */
 			return;
