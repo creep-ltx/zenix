@@ -200,7 +200,7 @@ def jspart(hp):
 
 # section 19 (D93): the desktop at 1.5x (the user's settings "scale 1.5", written onto the image by browser-test.sh):
 # the page drawn at 1.5x as a whole; places inside the window (clickin), read from the first 1.5x run's screenshots
-S15NAME, S15SEND, S15PDF = (180, 186), (340, 186), (68, 135)    # jsform's field (right of "ab"), Skicka; the PDF button (D94: the page's 16-pixel text; clickin adds 40, 78 here)
+S15NAME, S15SEND, S15PDF = (180, 186), (380, 186), (68, 135)    # jsform's field (right of "ab"), Skicka (D107: its middle); the PDF button (D94: the page's 16-pixel text; clickin adds 40, 78 here)
 
 
 def scalepart(hp):
