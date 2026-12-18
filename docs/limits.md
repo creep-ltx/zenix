@@ -347,8 +347,8 @@ pointers.
 - The C library (DESIGN D27, block 3 steps 1-4; programs built on it so far: `/tests/libctest`, `libctestpure`,
   `/tests/tuitest`): paths at most 255 bytes
   (`PATH_MAX` 256), names 63, 16 descriptors (`OPEN_MAX`); `open`'s and `mkdir`'s mode is set by a `chmod` after the
-  call (the system calls take none: not atomic); `stat` gives one time (the modification's) for all three; the wall
-  clock has whole seconds (`gettimeofday`'s microseconds 0; so `make` finds a target made in the same second as its prerequisite out of date, man/make.txt), `utimensat` only with `AT_FDCWD` and no flags, one time (the modification's) and whole seconds, `realpath` of an existing name of at most 255 bytes, `CLOCK_MONOTONIC` and the sleeps 10 ms ticks, `clock()`
+  call (the system calls take none: not atomic); `stat` gives one time (the modification's) for all three; the
+  files' times are whole seconds (so `make` finds a target made in the same second as its prerequisite out of date, man/make.txt; the clocks themselves have microseconds since D96), `utimensat` only with `AT_FDCWD` and no flags, one time (the modification's) and whole seconds, `realpath` of an existing name of at most 255 bytes, the sleeps and `poll` 10 ms ticks (a wait of n ticks ends after n - 1 to n of them), `clock()`
   is wall time since the start; `lseek` past 4 GB `EOVERFLOW`; `readdir`'s `d_type` the server's type or the record's stat (DESIGN D49), `DT_UNKNOWN` from a server that gives neither (nfscd on a NAS without READDIRPLUS); the
   environment at most 63 variables and 1 KB; `printf` without a float build prints `%f` as `*float*`; with it a precision beyond a number's
   shortest exact digits gives those digits (picolibc's Ryu engine): `%.17g` of 0.1 is `0.1`, not glibc's

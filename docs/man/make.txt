@@ -106,9 +106,9 @@ EXAMPLES
                                 (DESIGN D53)
 
 NOTES
-    Times are the file system's, whole seconds (the clock has no finer
-    time). A target is out of date when it is not newer than a prerequisite,
-    so one made in the same second as the file it was made from is out of
+    Times are the file system's, whole seconds (it keeps no finer time). A
+    target is out of date when it is not newer than a prerequisite, so one
+    made in the same second as the file it was made from is out of
     date at the next run, and a chain of quick steps (a .c to a .o to a
     program within a second) is made again once: the second run is the
     first that finds the times apart. On a PC, with nanoseconds, it would

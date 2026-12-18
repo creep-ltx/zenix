@@ -167,23 +167,44 @@ int setgroups(int n, const gid_t *list)
 }
 void _exit(int status) { sys_exit(status); __builtin_unreachable(); }
 
-/* ---- time: the wall clock in seconds (SYS_time), the 100 Hz tick since boot (SYS_ticks: never goes back, wraps
- * after 497 days) */
+/* ---- time (D96): whole seconds (SYS_time since 1970, SYS_ticks 1 since boot) and the second's microseconds
+ * (SYS_ticks 3: the tick's count and the E-clock since the tick), read between two readings of the seconds that agree;
+ * a kernel without SYS_ticks 3 (-EINVAL): whole seconds and the 100 Hz tick, as before -> 0 */
+static int now_us(int real, u32 *sec, u32 *us)
+{
+    for (int i = 0; i < 4; i++) {
+        u32 a = real ? sys_time() : sys_uptime();
+        int u = sys_usec();
+        if (u < 0) return u;
+        u32 b = real ? sys_time() : sys_uptime();
+        if (a == b) { *sec = a; *us = (u32)u; return 0; }
+    }
+    *sec = real ? sys_time() : sys_uptime();    /* (the clock set four times over: its second, no fraction) */
+    *us = 0;
+    return 0;
+}
 int gettimeofday(struct timeval *tv, void *tz)
 {
     (void)tz;
-    if (tv) { tv->tv_sec = sys_time(); tv->tv_usec = 0; }     /* the clock has whole seconds */
+    u32 s, u;
+    if (!tv) return 0;
+    if (now_us(1, &s, &u) == 0) { tv->tv_sec = s; tv->tv_usec = (suseconds_t)u; }
+    else { tv->tv_sec = sys_time(); tv->tv_usec = 0; }
     return 0;
 }
 int clock_gettime(clockid_t id, struct timespec *ts)
 {
+    u32 s, u;
+    if (id != CLOCK_REALTIME && id != CLOCK_MONOTONIC) { errno = EINVAL; return -1; }
+    if (now_us(id == CLOCK_REALTIME, &s, &u) == 0) { ts->tv_sec = s; ts->tv_nsec = (long)u * 1000; return 0; }
     if (id == CLOCK_REALTIME) { ts->tv_sec = sys_time(); ts->tv_nsec = 0; return 0; }
-    if (id == CLOCK_MONOTONIC) { u32 t = sys_ticks(); ts->tv_sec = t / 100; ts->tv_nsec = (long)(t % 100) * 10000000; return 0; }
-    errno = EINVAL;
-    return -1;
+    u32 t = sys_ticks(); ts->tv_sec = t / 100; ts->tv_nsec = (long)(t % 100) * 10000000;
+    return 0;
 }
 u32 __zstart_tick;                      /* _zstart: the tick the program began at */
 clock_t clock(void) { return (clock_t)((sys_ticks() - __zstart_tick) * (CLOCKS_PER_SEC / 100)); }    /* wall time */
+/* (a sleep of n ticks ends at the n-th tick from now: after n - 1 to n ticks, up to 10 ms short of what was asked;
+ * seen since D96's microsecond clocks, kept so as not to slow every program's paced loop by a tick) */
 int nanosleep(const struct timespec *req, struct timespec *rem)
 {
     if (req->tv_nsec < 0 || req->tv_nsec >= 1000000000) { errno = EINVAL; return -1; }

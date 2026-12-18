@@ -304,13 +304,41 @@ static void t_time(void)
         a = c;
     }
     check("CLOCK_MONOTONIC never goes back", !back, "");
+    /* D96: gettimeofday and CLOCK_MONOTONIC to the microsecond (SYS_ticks 3): consecutive readings never go back and
+     * step by less than 10 ms (the tick; before D96 whole seconds and 10 ms; at most 3 of 300 steps longer, another
+     * process having run in between), and some step is under 1 ms */
+    struct timeval p, q;
+    long least = 1000000000L;
+    int tvback = 0, big = 0;
+    gettimeofday(&p, 0);
+    for (int i = 0; i < 300; i++) {
+        gettimeofday(&q, 0);
+        long d = (long)(q.tv_sec - p.tv_sec) * 1000000L + (q.tv_usec - p.tv_usec);
+        if (d < 0) tvback = 1;
+        if (d > 0 && d < least) least = d;
+        if (d >= 10000) big++;
+        p = q;
+    }
+    snprintf(b, sizeof b, "least step %ld us, %d of 300 over 10 ms", least, big);
+    check("gettimeofday steps under 10 ms, in microseconds, never back", !tvback && least < 1000 && big <= 3, b);
+    long lns = 1000000000L;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    for (int i = 0; i < 300; i++) {
+        clock_gettime(CLOCK_MONOTONIC, &c);
+        long d = (long)(c.tv_sec - a.tv_sec) * 1000000000L + (c.tv_nsec - a.tv_nsec);
+        if (d > 0 && d < lns) lns = d;
+        a = c;
+    }
+    snprintf(b, sizeof b, "least step %ld ns", lns);
+    check("CLOCK_MONOTONIC steps under 1 ms", lns < 1000000L, b);
     struct timespec ts = { 0, 30000000 };
     clock_gettime(CLOCK_MONOTONIC, &a);
     nanosleep(&ts, 0);
     clock_gettime(CLOCK_MONOTONIC, &c);
     long ms = (long)(c.tv_sec - a.tv_sec) * 1000 + (c.tv_nsec - a.tv_nsec) / 1000000;
     snprintf(b, sizeof b, "%ld ms", ms);
-    check("nanosleep 30 ms sleeps 30 ms or more", ms >= 30, b);
+    /* (a sleep of n ticks ends at the n-th tick: up to one tick short, which D96's microsecond clock now shows) */
+    check("nanosleep 30 ms sleeps 20 ms or more (3 ticks, the first part of one)", ms >= 20, b);
 }
 
 static void t_utf8(void)
@@ -475,7 +503,7 @@ static void t_poll(void)
     int r = poll(&p, 1, 50);
     clock_gettime(CLOCK_MONOTONIC, &b);
     long ms = (long)(b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000;
-    check("poll of an empty pipe: 0 after the timeout", r == 0 && ms >= 50, "");
+    check("poll of an empty pipe: 0 after the timeout (5 ticks: 40 ms or more)", r == 0 && ms >= 40, "");
     write(fd[1], "x", 1);
     r = poll(&p, 1, -1);
     check("poll: POLLIN once there is a byte", r == 1 && (p.revents & POLLIN), "");

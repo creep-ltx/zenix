@@ -25,6 +25,7 @@
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <sys/time.h>
 #include <unistd.h>
 #include <zenix.h>
 #define ZENIX_LIBC 1                    /* (the system calls of user/usys.h over the C library's headers) */
@@ -1568,35 +1569,14 @@ int main(int argc, char **argv)
     return 0;
 }
 
-/* ---- the clock (D95): NetSurf's monotonic milliseconds (libnsutils' time.c is not built: its Zenix path was
- * gettimeofday, whole seconds, so a script's performance.now() and requestAnimationFrame's time moved once a second
- * and an animation timed by them stood still) and, through zjs.c, QuickJS's Date.now() and timeouts: the CIA's
- * E-clock, the 100 Hz tick finding its rate (PAL or NTSC) and the 32-bit count's wraps ---- */
+/* ---- the clock (D95, D96): NetSurf's monotonic milliseconds and, through zjs.c, QuickJS's Date.now() and timeouts,
+ * from the C library's CLOCK_MONOTONIC (the kernel's tick and E-clock, microseconds: SYS_ticks 3). libnsutils'
+ * time.c would read gettimeofday, the wall clock, which jumps when the time is set ---- */
 unsigned long long zweb_clock_us(void)
 {
-    static uint32_t last, t_last, t_first;
-    static uint64_t acc;                /* E-clock ticks since the first call */
-    static unsigned hz = 709379;        /* PAL until the ticks say NTSC (2 s on) */
-    static int known, started;
-    uint32_t h = sys_hrtime(), t = sys_ticks();
-    if (!started) {
-        started = 1;
-        last = h;
-        t_last = t_first = t;
-    }
-    uint64_t d = (uint32_t)(h - last);
-    uint64_t est = (uint64_t)(t - t_last) * (hz / 100u);   /* (the ticks' view: wraps while nobody asked) */
-    while (est > d + 0x80000000ull)
-        d += 0x100000000ull;
-    acc += d;
-    last = h;
-    t_last = t;
-    if (!known && t - t_first >= 200) {
-        uint64_t rate = acc * 100u / (t - t_first);
-        hz = rate > 712644u ? 715909u : 709379u;
-        known = 1;
-    }
-    return acc / hz * 1000000u + acc % hz * 1000000u / hz;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (unsigned long long)ts.tv_sec * 1000000u + (unsigned long)ts.tv_nsec / 1000u;
 }
 nsuerror nsu_getmonotonic_ms(uint64_t *current)
 {
@@ -1604,18 +1584,14 @@ nsuerror nsu_getmonotonic_ms(uint64_t *current)
     return NSUERROR_OK;
 }
 #ifdef ZWEB_JS
-/* (Zenix patch 0020) QuickJS's clocks: the E-clock's microseconds; the date's seconds from the system clock with the
- * E-clock's fraction (the base taken once: Date.now() moves in milliseconds, not once a second) */
+/* (Zenix patch 0020) QuickJS's clocks: CLOCK_MONOTONIC's microseconds, and the date from gettimeofday (D96: both to
+ * the microsecond now) */
 uint64_t qjs_platform_mono_us(void) { return zweb_clock_us(); }
 int64_t qjs_platform_wall_us(void)
 {
-    static int64_t base;
-    static int have;
-    if (!have) {
-        base = (int64_t)sys_time() * 1000000 - (int64_t)zweb_clock_us();
-        have = 1;
-    }
-    return base + (int64_t)zweb_clock_us();
+    struct timeval tv;
+    gettimeofday(&tv, 0);
+    return (int64_t)tv.tv_sec * 1000000 + tv.tv_usec;
 }
 #endif
 

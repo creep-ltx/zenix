@@ -301,13 +301,13 @@ split a frame of the start screen as follows (before: main with D92; after: this
 So the 68020 draws about one frame in 8 s: the page's JavaScript, soft-float and interpreted, is most of it, and
 nothing in the browser makes a 68020 run this cracktro. Its sound (a ProTracker player in JavaScript at 22 kHz)
 needs more time than the 68020 has, too. What was changed:
-- **The clock** (the biggest fault, every machine): Zenix's `gettimeofday` has whole seconds, and both NetSurf's
+- **The clock** (the biggest fault, every machine): Zenix's `gettimeofday` had whole seconds (until D96), and NetSurf's
   monotonic clock (libnsutils' time.c) and QuickJS's `Date.now()` and `performance.now()` read it. A page's clock moved
   once a second. The cracktro works out the screen's rate from requestAnimationFrame's times: most steps were 0 ms,
-  the rate came out infinite, and its picture's clock never moved. Now zweb.c's `zweb_clock_us` counts the CIA's
-  E-clock (the 100 Hz tick tells PAL from NTSC and covers the 32-bit count's wraps); `nsu_getmonotonic_ms` is zweb.c's
-  (linked before the library) and QuickJS takes `qjs_platform_mono_us` and `qjs_platform_wall_us` (patch 0020,
-  `QJS_PLATFORM_CLOCK`). Other programs' `gettimeofday` is a separate task.
+  the rate came out infinite, and its picture's clock never moved. Now zweb.c's `zweb_clock_us` reads
+  CLOCK_MONOTONIC, to the microsecond since D96 (SYS_ticks 3; D95 counted the E-clock in zweb.c itself);
+  `nsu_getmonotonic_ms` is zweb.c's (linked before the library) and QuickJS takes `qjs_platform_mono_us` and
+  `qjs_platform_wall_us` (patch 0020, `QJS_PLATFORM_CLOCK`).
 - **canvas.c** writes the canvas into the bitmap in the front end's format (A R G B premultiplied) in one pass with no
   divide; an opaque pixel is one long turned by a byte (`ror.l #8`). NetSurf's generic conversion divided a pixel.
 - **zplot.c's scaling** steps through the source columns once and copies a row that repeats the row above, no divide
