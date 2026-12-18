@@ -378,11 +378,11 @@ static nserror p_clip(const struct redraw_context *c, const struct rect *r)
 }
 static nserror p_arc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r, int a, int b)
 { if (quiet) return NSERROR_OK; (void)c; (void)s; printf("arc %d %d %d %d %d\n", x, y, r, a, b); return NSERROR_OK; }
+static unsigned rgb(colour c) { return (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF); }
 static nserror p_disc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r)
-{ if (quiet) return NSERROR_OK; (void)c; (void)s; printf("disc %d %d %d\n", x, y, r); return NSERROR_OK; }
+{ if (quiet) return NSERROR_OK; (void)c; printf("disc %d %d %d %06x\n", x, y, r, rgb(s->fill_colour)); return NSERROR_OK; }
 static nserror p_line(const struct redraw_context *c, const plot_style_t *s, const struct rect *l)
 { if (quiet) return NSERROR_OK; (void)c; printf("line %d %d %d %d %06x\n", l->x0, l->y0, l->x1, l->y1, s->stroke_colour & 0xFFFFFF); return NSERROR_OK; }
-static unsigned rgb(colour c) { return (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF); }
 static nserror p_rect(const struct redraw_context *c, const plot_style_t *s, const struct rect *r)
 { if (quiet) return NSERROR_OK;
     (void)c;

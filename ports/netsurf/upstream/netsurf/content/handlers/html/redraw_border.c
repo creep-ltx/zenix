@@ -154,6 +154,14 @@ html_redraw_border_plot(const int side,
 				rect.y0 = s0; rect.y1 = s0 + d;
 				rect.x0 = b0; rect.x1 = b1;
 			}
+			if (style == CSS_BORDER_STYLE_DOTTED && t >= 3) {
+				/* (patch 0031: round dots, as Firefox's) */
+				plot_style_t ps = plot_style_fillbdr;
+				ps.stroke_type = PLOT_OP_TYPE_NONE;
+				res = ctx->plot->disc(ctx, &ps,
+						(rect.x0 + rect.x1) / 2,
+						(rect.y0 + rect.y1) / 2, t / 2);
+			} else
 			res = plot_clipped_rectangle(ctx, &plot_style_fillbdr,
 					clip, &rect);
 		}

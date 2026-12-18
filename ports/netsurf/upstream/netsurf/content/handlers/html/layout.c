@@ -74,6 +74,9 @@
 #include "html/table.h"
 #include "html/box_construct.h"
 
+static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
+		int *w, int *h);
+
 
 /** Array of per-side access functions for computed style margins. */
 const css_len_func margin_funcs[4] = {
@@ -1387,6 +1390,13 @@ static void layout_minmax_block(
 
 		min = max = FIXTOINT(css_unit_len2device_px(block->style,
 				&content->unit_len_ctx, size, unit));
+		if (block->gadget->type == GADGET_TEXTAREA) {
+			int h = 0;		/* (patch 0031: its cols) */
+			min = AUTO;
+			layout_textarea_size(block, &content->unit_len_ctx,
+					&min, &h);
+			max = min;
+		}
 
 		block->flags |= HAS_HEIGHT;
 	}
@@ -2942,20 +2952,8 @@ layout_float_find_dimensions(
 						size, unit));
 			}
 		}
-		if (box->gadget->type == GADGET_TEXTAREA) {
-			if (width == AUTO) {
-				size = INTTOFIX(10);
-				width = FIXTOINT(css_unit_len2device_px(
-						box->style, unit_len_ctx,
-						size, unit));
-			}
-			if (height == AUTO) {
-				size = INTTOFIX(4);
-				height = FIXTOINT(css_unit_len2device_px(
-						box->style, unit_len_ctx,
-						size, unit));
-			}
-		}
+		if (box->gadget->type == GADGET_TEXTAREA)
+			layout_textarea_size(box, unit_len_ctx, &width, &height);
 	} else if (width == AUTO) {
 		/* CSS 2.1 section 10.3.5 */
 		width = min(max(box->min_width, available_width),
@@ -3168,6 +3166,35 @@ static int line_height(
 	return FIXTOINT(line_height);
 }
 
+
+/* (Zenix patch 0031) a textarea's size from its cols and rows (20 x 2 by
+ * default), as Firefox makes it: cols of its font's character width (the Go
+ * Mono family's 0.6 em) and 14 pixels more, rows of its line height and 2 more */
+static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
+		int *w, int *h)
+{
+	dom_string *v = NULL;
+	int cols = 20, rows = 2, cw, lh;
+	dom_string *names[2] = { corestring_dom_cols, corestring_dom_rows };
+	int *vals[2] = { &cols, &rows };
+	for (int k = 0; k < 2 && b->node != NULL; k++) {
+		if (dom_element_get_attribute(b->node, names[k], &v) ==
+				DOM_NO_ERR && v != NULL) {
+			int n = atoi(dom_string_data(v));
+			if (n > 0 && n < 1000)
+				*vals[k] = n;
+			dom_string_unref(v);
+			v = NULL;
+		}
+	}
+	cw = FIXTOINT(css_unit_len2device_px(b->style, uc, FLTTOFIX(0.6),
+			CSS_UNIT_EM) + F_0_5);
+	lh = line_height(uc, b->style);
+	if (*w == AUTO)
+		*w = cols * cw + 14;
+	if (*h == AUTO)
+		*h = rows * lh + 2;
+}
 
 /**
  * Position a line of boxes in inline formatting context.

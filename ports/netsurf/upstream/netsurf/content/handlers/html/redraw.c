@@ -2557,10 +2557,33 @@ bool html_redraw_box(const html_content *html, struct box *box,
 				int k;
 				if (ctx->plot->clip(ctx, &zol_clip) != NSERROR_OK)
 					return false;
-				for (k = 0; k < 4; k++)
-					if (ctx->plot->rectangle(ctx, &ps, &o[k]) !=
-							NSERROR_OK)
-						return false;
+				for (k = 0; k < 4; k++) {
+					/* (patch 0031: dashed and dotted as the
+					 * borders draw them: 3-width dashes or
+					 * width-long dots, gaps as long) */
+					int d = os == CSS_OUTLINE_STYLE_DASHED ? 3 * w :
+						os == CSS_OUTLINE_STYLE_DOTTED ? w : 0;
+					bool across = k < 2;
+					int a0 = across ? o[k].x0 : o[k].y0;
+					int a1 = across ? o[k].x1 : o[k].y1;
+					int n = d > 0 ? (a1 - a0 + d) / (2 * d) : 0, j;
+					if (d == 0 || n < 1) {
+						if (ctx->plot->rectangle(ctx, &ps, &o[k]) !=
+								NSERROR_OK)
+							return false;
+						continue;
+					}
+					for (j = 0; j < n; j++) {
+						struct rect q = o[k];
+						int s0 = n > 1 ? a0 + (a1 - a0 - d) * j /
+							(n - 1) : a0;
+						if (across) { q.x0 = s0; q.x1 = s0 + d; }
+						else { q.y0 = s0; q.y1 = s0 + d; }
+						if (ctx->plot->rectangle(ctx, &ps, &q) !=
+								NSERROR_OK)
+							return false;
+					}
+				}
 				if (ctx->plot->clip(ctx, &r) != NSERROR_OK)
 					return false;
 			}

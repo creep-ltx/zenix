@@ -65,6 +65,9 @@ def raster(path, png, w):
                 x0, y0, x1, y1 = max(x, clip[0]), max(y, clip[1]), min(x + bw, clip[2]), min(y + bh, clip[3])
                 if x1 > x0 and y1 > y0:
                     dr.rectangle([x0, y0, x1 - 1, y1 - 1], fill="#" + p[5])
+            elif p[0] == "disc" and len(p) > 4:     # (D106: round dots)
+                x, y, rr = (int(v) for v in p[1:4])
+                dr.ellipse([x - rr, y - rr, x + rr, y + rr], fill="#" + p[4])
             elif p[0] == "polygon" and len(p) > 3:
                 pts = [int(v) for v in p[3:]]
                 layer = im.copy()

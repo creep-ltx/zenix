@@ -15,6 +15,10 @@ What, in both browsers:
   auto in ratio) and places calc() positions against the area less the picture.
 - box_construct.c: an empty inline element with generated content (an icon <i>, a status dot) gets it, its
   end and its ::after; an empty inline-block pseudo element (an icon sized and coloured by CSS) is made too.
+- layout.c, hints.c: a textarea sized by its cols and rows (20 x 2 by default) as Firefox: cols of 0.6 em (the Go
+  Mono family's character) and 14 pixels more, rows of its line height and 2 more (they were presentational
+  hints: cols ex wide, rows em tall).
+- redraw.c, redraw_border.c: dashed and dotted outlines as the borders draw them; dots of 3 pixels and more round.
 Why: the render harness's pages and real ones (fade-ins, slide-ins on landing pages).
 From: Zenix (2026-12-18).
 
@@ -683,6 +687,27 @@ From: Zenix (2026-12-18).
  
  	if (c->sheet != NULL) {
  		css_stylesheet_destroy(c->sheet);
+--- a/netsurf/content/handlers/css/hints.c
++++ b/netsurf/content/handlers/css/hints.c
+@@ -1192,7 +1192,7 @@ static void css_hint_width(
+ 	}
+ }
+ 
+-static void css_hint_height_width_textarea(
++static void __attribute__((unused)) css_hint_height_width_textarea(
+ 		nscss_select_ctx *ctx,
+ 		dom_node *node)
+ {
+@@ -1713,7 +1713,8 @@ css_error node_presentational_hint(void *pw, void *node,
+ 		css_hint_margin_left_right_hr(pw, node);
+ 		break;
+ 	case DOM_HTML_ELEMENT_TYPE_TEXTAREA:
+-		css_hint_height_width_textarea(pw, node);
++		/* (Zenix patch 0031: cols and rows size it in layout.c,
++		 * layout_textarea_size, as Firefox does) */
+ 		break;
+ 	case DOM_HTML_ELEMENT_TYPE_INPUT:
+ 		css_hint_width_input(pw, node);
 --- a/netsurf/content/handlers/html/box_construct.c
 +++ b/netsurf/content/handlers/html/box_construct.c
 @@ -509,7 +509,9 @@ static void zgen_inline(html_content *content, struct box *ic,
@@ -734,6 +759,91 @@ From: Zenix (2026-12-18).
  				(box->flags & CONVERT_CHILDREN) == 0) {
  			/* No children, or didn't want children converted */
  			return;
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -74,6 +74,9 @@
+ #include "html/table.h"
+ #include "html/box_construct.h"
+ 
++static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
++		int *w, int *h);
++
+ 
+ /** Array of per-side access functions for computed style margins. */
+ const css_len_func margin_funcs[4] = {
+@@ -1387,6 +1390,13 @@ static void layout_minmax_block(
+ 
+ 		min = max = FIXTOINT(css_unit_len2device_px(block->style,
+ 				&content->unit_len_ctx, size, unit));
++		if (block->gadget->type == GADGET_TEXTAREA) {
++			int h = 0;		/* (patch 0031: its cols) */
++			min = AUTO;
++			layout_textarea_size(block, &content->unit_len_ctx,
++					&min, &h);
++			max = min;
++		}
+ 
+ 		block->flags |= HAS_HEIGHT;
+ 	}
+@@ -2942,20 +2952,8 @@ layout_float_find_dimensions(
+ 						size, unit));
+ 			}
+ 		}
+-		if (box->gadget->type == GADGET_TEXTAREA) {
+-			if (width == AUTO) {
+-				size = INTTOFIX(10);
+-				width = FIXTOINT(css_unit_len2device_px(
+-						box->style, unit_len_ctx,
+-						size, unit));
+-			}
+-			if (height == AUTO) {
+-				size = INTTOFIX(4);
+-				height = FIXTOINT(css_unit_len2device_px(
+-						box->style, unit_len_ctx,
+-						size, unit));
+-			}
+-		}
++		if (box->gadget->type == GADGET_TEXTAREA)
++			layout_textarea_size(box, unit_len_ctx, &width, &height);
+ 	} else if (width == AUTO) {
+ 		/* CSS 2.1 section 10.3.5 */
+ 		width = min(max(box->min_width, available_width),
+@@ -3169,6 +3167,35 @@ static int line_height(
+ }
+ 
+ 
++/* (Zenix patch 0031) a textarea's size from its cols and rows (20 x 2 by
++ * default), as Firefox makes it: cols of its font's character width (the Go
++ * Mono family's 0.6 em) and 14 pixels more, rows of its line height and 2 more */
++static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
++		int *w, int *h)
++{
++	dom_string *v = NULL;
++	int cols = 20, rows = 2, cw, lh;
++	dom_string *names[2] = { corestring_dom_cols, corestring_dom_rows };
++	int *vals[2] = { &cols, &rows };
++	for (int k = 0; k < 2 && b->node != NULL; k++) {
++		if (dom_element_get_attribute(b->node, names[k], &v) ==
++				DOM_NO_ERR && v != NULL) {
++			int n = atoi(dom_string_data(v));
++			if (n > 0 && n < 1000)
++				*vals[k] = n;
++			dom_string_unref(v);
++			v = NULL;
++		}
++	}
++	cw = FIXTOINT(css_unit_len2device_px(b->style, uc, FLTTOFIX(0.6),
++			CSS_UNIT_EM) + F_0_5);
++	lh = line_height(uc, b->style);
++	if (*w == AUTO)
++		*w = cols * cw + 14;
++	if (*h == AUTO)
++		*h = rows * lh + 2;
++}
++
+ /**
+  * Position a line of boxes in inline formatting context.
+  *
 --- a/netsurf/content/handlers/html/redraw.c
 +++ b/netsurf/content/handlers/html/redraw.c
 @@ -1275,6 +1275,65 @@ static bool html_redraw_file(int x, int y, int width, int height,
@@ -862,6 +972,61 @@ From: Zenix (2026-12-18).
  
  			/* ensure clip area only as large as required */
  			if (!repeat_x) {
+@@ -2488,10 +2557,33 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 				int k;
+ 				if (ctx->plot->clip(ctx, &zol_clip) != NSERROR_OK)
+ 					return false;
+-				for (k = 0; k < 4; k++)
+-					if (ctx->plot->rectangle(ctx, &ps, &o[k]) !=
+-							NSERROR_OK)
+-						return false;
++				for (k = 0; k < 4; k++) {
++					/* (patch 0031: dashed and dotted as the
++					 * borders draw them: 3-width dashes or
++					 * width-long dots, gaps as long) */
++					int d = os == CSS_OUTLINE_STYLE_DASHED ? 3 * w :
++						os == CSS_OUTLINE_STYLE_DOTTED ? w : 0;
++					bool across = k < 2;
++					int a0 = across ? o[k].x0 : o[k].y0;
++					int a1 = across ? o[k].x1 : o[k].y1;
++					int n = d > 0 ? (a1 - a0 + d) / (2 * d) : 0, j;
++					if (d == 0 || n < 1) {
++						if (ctx->plot->rectangle(ctx, &ps, &o[k]) !=
++								NSERROR_OK)
++							return false;
++						continue;
++					}
++					for (j = 0; j < n; j++) {
++						struct rect q = o[k];
++						int s0 = n > 1 ? a0 + (a1 - a0 - d) * j /
++							(n - 1) : a0;
++						if (across) { q.x0 = s0; q.x1 = s0 + d; }
++						else { q.y0 = s0; q.y1 = s0 + d; }
++						if (ctx->plot->rectangle(ctx, &ps, &q) !=
++								NSERROR_OK)
++							return false;
++					}
++				}
+ 				if (ctx->plot->clip(ctx, &r) != NSERROR_OK)
+ 					return false;
+ 			}
+--- a/netsurf/content/handlers/html/redraw_border.c
++++ b/netsurf/content/handlers/html/redraw_border.c
+@@ -154,6 +154,14 @@ html_redraw_border_plot(const int side,
+ 				rect.y0 = s0; rect.y1 = s0 + d;
+ 				rect.x0 = b0; rect.x1 = b1;
+ 			}
++			if (style == CSS_BORDER_STYLE_DOTTED && t >= 3) {
++				/* (patch 0031: round dots, as Firefox's) */
++				plot_style_t ps = plot_style_fillbdr;
++				ps.stroke_type = PLOT_OP_TYPE_NONE;
++				res = ctx->plot->disc(ctx, &ps,
++						(rect.x0 + rect.x1) / 2,
++						(rect.y0 + rect.y1) / 2, t / 2);
++			} else
+ 			res = plot_clipped_rectangle(ctx, &plot_style_fillbdr,
+ 					clip, &rect);
+ 		}
 --- a/netsurf/content/handlers/javascript/quickjs/runtime.js
 +++ b/netsurf/content/handlers/javascript/quickjs/runtime.js
 @@ -1383,7 +1383,22 @@ method(ElementP, 'attachShadow', function () {
