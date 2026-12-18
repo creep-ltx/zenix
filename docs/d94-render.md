@@ -199,9 +199,14 @@ the content to the curve are not done.
 paint page's pixels 96 → 97 % (the rounded boxes, the circle, the rounded border). The modern corpus's grid and
 calc checks pass now (taken off XFAIL in tools/browser-host-test.sh).
 
-**Sizes** (68k .zx): zenith-web-js 2,125,336 → 2,144,160 bytes after 0021 and 0022 (+18,824: grid ~10 KB, calc
-~8 KB with the inlined mark tests); zenith-web 1,155,552 → 1,156,932 (+1,380: the mark test at each length of
-layout_find_dimensions, a NULL pointer test in zenith-web).
+**Sizes** (68k .zx, against main's release build): zenith-web-js 2,125,336 → 2,146,616 bytes (+21,280: grid ~10
+KB, calc ~8 KB, rounded corners ~2 KB, the rewrite's carriers); zenith-web 1,155,552 → 1,157,124 (+1,572: the
+mark test at each length of layout_find_dimensions and the rounded-corner hook's pointer test, both pointers NULL
+in zenith-web). Inline elements (a `<span>` badge) keep square corners.
+
+**Tests**: tools/browser-host-test.sh 130 PASS (the grid and calc checks of the modern corpus off XFAIL; polygons
+printed with their bounding boxes, `pbox`, which the badge/button checks read); tools/browser-test.sh in FS-UAE
+(68020, fast mode) js 48 PASS, scale 8 PASS, the report page's PDF button drawn rounded (*verified* 2026-12-18).
 
 **Next round**: letter-spacing and text-overflow: ellipsis; the `gap:` shorthand in libcss (zenith-web); table
 column widths; translate() (a carried offset at redraw); box-shadow and opacity as cheap approximations; grid and
