@@ -470,9 +470,14 @@ text is a pixel or two wider here: wrap and rw-docs; rounding the measure down w
 so this stays until the fonts carry fractional advances), background-size/-position shorthands with "/" and
 offsets (libcss 0.9.2 drops the declaration), repeat-x, CSS animations.
 
-**Sizes** (68k .zx, against main with round 4): zenith-web 1,198,244 → 1,210,552 bytes (+12,308: generated
-content ~3.5 KB, the baseline ~2 KB, gradients ~3 KB, the turning plotters ~2 KB, outline, dashes, faded
-pictures, the select's arrow); zenith-web-js 2,163,744 → 2,174,192 (+10,448: zcssvar.c's gradient code went).
-The style sheet changed too (select's padding, its ::after rule gone).
+**Sizes** (68k .zx, against main with rounds 4 and D103, built the same way): zenith-web 1,198,260 → 1,211,112
+bytes (+12,852: generated content ~3.5 KB, the baseline ~2 KB, gradients ~3 KB, the turning plotters ~2 KB,
+outline, dashes, faded pictures, the select's arrow, canvas sizes); zenith-web-js 2,165,132 → 2,176,560 (+11,428:
+zcssvar.c's gradient code went). The style sheet changed too (select's padding, its ::after rule gone).
 
 **Tests**: tools/browser-host-test.sh 134 PASS (the class and canvas-fit checks new); FS-UAE: section 14.
+
+## 14. Round 5 in FS-UAE
+
+tools/browser-test.sh `ZWEB_ONLY=js` (68020, fast mode) on the final build, rebased on main with D103: 48 PASS
+(*verified* 2026-12-18; also 48 PASS on the build before the canvas change).
