@@ -1255,6 +1255,9 @@ static void html_destroy(struct content *c)
 
 	NSLOG(netsurf, INFO, "content %p", c);
 
+	if (box_anim_forget != NULL)	/* (Zenix patch 0032) its animations */
+		box_anim_forget(html);
+
 	/* If we're still converting a layout, cancel it */
 	if (html->box_conversion_context != NULL) {
 		if (cancel_dom_to_box(html->box_conversion_context) != NSERROR_OK) {

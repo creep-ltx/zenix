@@ -252,6 +252,8 @@ static const struct plotter_table zop_plot = {
 };
 static struct box *zop_box;		/* (the box being drawn faded) */
 static struct box *zsc_box;		/* (the box being drawn scaled) */
+static struct box *zan_box;		/* (patch 0032: the box being animated) */
+static float zan_op = -1;		/* (its opacity now; below 0 its own) */
 
 /* (Zenix patch 0027) transform's rotate(): what a turned box draws (it and
  * all it holds) goes through these plotters, which turn every point about its
@@ -2108,6 +2110,35 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	if (html_redraw_printing && (box->flags & PRINTED))
 		return true;
 
+	if (box_anim_hook != NULL && box != zan_box && box->style != NULL &&
+			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
+			box->node != NULL) {
+		/* (Zenix patch 0032) a running CSS animation: the box drawn
+		 * at its state now (its opacity, offset and transform) */
+		struct box_anim an = { -1, 0, 0, NULL };
+		if (box_anim_hook(html, box, &an)) {
+			struct box *was = zan_box;
+			const struct box *ob = box_transform_ovr_box;
+			const char *ot = box_transform_ovr;
+			float wop = zan_op;
+			bool ok;
+			zan_box = box;
+			zan_op = an.opacity;
+			if (an.transform != NULL) {
+				box_transform_ovr_box = box;
+				box_transform_ovr = an.transform;
+			}
+			ok = html_redraw_box(html, box, x_parent + (int) an.dx,
+					y_parent + (int) an.dy, clip, scale,
+					current_background_color, ctx);
+			zan_box = was;
+			zan_op = wop;
+			box_transform_ovr_box = ob;
+			box_transform_ovr = ot;
+			return ok;
+		}
+	}
+
 	if (box->style != NULL && box != zro_box && zro_real == NULL &&
 			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
 			box->type != BOX_INLINE && box->parent != NULL) {
@@ -2174,8 +2205,10 @@ bool html_redraw_box(const html_content *html, struct box *box,
 		/* (Zenix patch 0026) opacity: the box and what it holds
 		 * drawn through zop_plot, mixed with the colour under it */
 		css_fixed op = 0;
-		if (css_computed_opacity(box->style, &op) == CSS_OPACITY_SET &&
-				op < INTTOFIX(1)) {
+		if (box == zan_box && zan_op >= 0 ? (op = FLTTOFIX(zan_op),
+				op < INTTOFIX(1)) :
+				css_computed_opacity(box->style, &op) ==
+				CSS_OPACITY_SET && op < INTTOFIX(1)) {
 			const struct plotter_table *real = zop_real;
 			unsigned int a = zop_a;
 			colour under = zop_under;

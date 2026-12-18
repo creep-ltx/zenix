@@ -898,17 +898,32 @@ box_pick_text_box(struct html_content *html,
 }
 
 
+bool (*box_anim_hook)(const struct html_content *html, struct box *box,
+		struct box_anim *a);		/* (Zenix patch 0032) */
+void (*box_anim_forget)(const struct html_content *html);
+const struct box *box_transform_ovr_box;
+const char *box_transform_ovr;
+
+/* (patch 0032) a box's transform text: a running animation's, else its own */
+static const char *box_transform_text(const struct box *box)
+{
+	lwc_string *l;
+	if (box == box_transform_ovr_box && box != NULL)
+		return box_transform_ovr;
+	if (box->style == NULL || (l = css_computed_zx(box->style,
+			CSS_ZX_TRANSFORM)) == NULL)
+		return NULL;
+	return lwc_string_data(l);
+}
+
 /* (Zenix patch 0026) exported interface documented in html/box_inspect.h */
 float box_transform_scale(const struct box *box)
 {
-	lwc_string *l;
 	const char *t;
 	float sx = 1, sy = 1;
 
-	if (box->style == NULL || (l = css_computed_zx(box->style,
-			CSS_ZX_TRANSFORM)) == NULL)
+	if ((t = box_transform_text(box)) == NULL)
 		return 1;
-	t = lwc_string_data(l);
 	while ((t = strstr(t, "scale")) != NULL) {
 		int axis = (t[5] | 32) == 'x' ? 1 : (t[5] | 32) == 'y' ? 2 : 0;
 		float v[2] = { 1, 1 };
@@ -961,14 +976,12 @@ int box_transform_degrees;	/* (Zenix patch 0032) the last rotation's, whole */
 
 bool box_transform_rotation(const struct box *box, float *cs, float *sn)
 {
-	lwc_string *l;
 	const char *t;
 	float a = 0, f = 0.1f;
 	bool neg = false;
 
-	if (box->style == NULL || (l = css_computed_zx(box->style,
-			CSS_ZX_TRANSFORM)) == NULL ||
-			(t = strstr(lwc_string_data(l), "rotate")) == NULL ||
+	if ((t = box_transform_text(box)) == NULL ||
+			(t = strstr(t, "rotate")) == NULL ||
 			(t = strchr(t, '(')) == NULL)
 		return false;
 	for (t++; *t == ' '; t++)

@@ -148,6 +148,18 @@ float box_transform_scale(const struct box *box);
 bool box_transform_rotation(const struct box *box, float *cs, float *sn);
 extern int box_transform_degrees;	/* (Zenix patch 0032) its angle, 0-359 */
 
+/* (Zenix patch 0032) running CSS animations (zenith-web-js: its css.c sets
+ * the hooks; NULL in zenith-web): a box's state now, read at each redraw:
+ * opacity (below 0: its own), its offset from where the layout put it in CSS
+ * pixels, and a transform text standing for its own (NULL: its own) */
+struct html_content;
+struct box_anim { float opacity, dx, dy; const char *transform; };
+extern bool (*box_anim_hook)(const struct html_content *html, struct box *box,
+		struct box_anim *a);
+extern void (*box_anim_forget)(const struct html_content *html);
+extern const struct box *box_transform_ovr_box;	/* (its transform is ...) */
+extern const char *box_transform_ovr;		/* (... this text) */
+
 static inline bool box_is_first_child(struct box *b)
 {
 	return (b->parent == NULL || b == b->parent->children);

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Animations</title>
+<style>
+body { margin: 8px; font-family: sans-serif }
+@keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes slide { from { transform: translateX(-200px) } to { transform: none } }
+@keyframes spin { to { transform: rotate(360deg) } }
+@keyframes pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.2 } }
+#a { animation: fade 1s linear forwards }
+#b { animation: slide 2s linear both }
+#c { animation-name: fade; animation-duration: 600ms; animation-delay: 5s; animation-fill-mode: backwards }
+#d { display: inline-block; animation: spin 1s infinite linear }
+#e { animation: pulse 2s ease-in-out infinite }
+</style></head><body>
+<p id="a">Fading in</p>
+<p id="b">Sliding in</p>
+<p id="c">Waiting</p>
+<div id="d">Spinning</div>
+<p id="e">Pulsing</p>
+</body></html>

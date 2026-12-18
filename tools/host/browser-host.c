@@ -10,7 +10,8 @@
  * Built a second time with HOST_JS (section 14: zenith-web-js's Duktape, bindings and zjs.c): JavaScript on, and from
  * the environment ZJS_LIMIT (the time limit, ms), ZJS_CAP (a heap's KB), WAIT (ms the scheduler runs on after the
  * load: timers), CLICK (a text of the page clicked after the first drawing: "click X Y" and a second drawing,
- * "redraw", follow), ESC (Esc is "pressed" once a script has run 1 s). Then also "log ..." (zjs.c's -v lines),
+ * "redraw", follow), REDRAW (D107: ms the scheduler runs on after the first drawing, then "redraw" and a second
+ * drawing: running CSS animations), ESC (Esc is "pressed" once a script has run 1 s). Then also "log ..." (zjs.c's -v lines),
  * "jsevent N" (zjs_event's) and "jsbytes N". Section 17: the http: fetcher is linked into this build (plain HTTP to
  * the test's local server, tools/host/net/usys.h), and STEPS ("click TEXT|xy X Y|type TEXT|key ret|wait MS|draw", run in
  * order, each followed by the scheduler for 200 ms or MS and until the page is loaded) is what a user does after the
@@ -656,6 +657,19 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (browser_host_measure)
         browser_host_measure("drawn");
+#ifdef HOST_JS
+    if (getenv("REDRAW")) {             /* (D107) the scheduler run REDRAW ms after the drawing, then drawn again
+                                         * (running CSS animations: their state then) */
+        for (long until = now_ms() + atol(getenv("REDRAW")); now_ms() < until; ) {
+            sched_run();
+            struct timespec ts = { 0, 2000000 };
+            nanosleep(&ts, 0);
+        }
+        printf("redraw\n");
+        browser_window_redraw(bw, 0, 0, &clip, &ctx);
+        fflush(stdout);
+    }
+#endif
     if (getenv("CLICKXY") && getenv("TYPE")) {          /* a field clicked at X Y and TYPE typed into it */
         int x = atoi(getenv("CLICKXY")), y = atoi(strchr(getenv("CLICKXY"), ' ') + 1);
         browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, x, y);

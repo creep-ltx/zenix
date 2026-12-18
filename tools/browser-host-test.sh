@@ -233,6 +233,8 @@ js low js.html FREEKB=600; check $? "the script page loaded with 600 KB free" "$
 js class jsclass.html WAIT=1000; check $? "the class page loaded" "$(tail -3 "$T/js-class.err")"
 js fit jscanvasfit.html SCALE=150 WAIT=500; check $? "the canvas-fitting page loaded at 1.5x" "$(tail -3 "$T/js-fit.err")"
 js svg jssvg.html WAIT=500; check $? "the SVG page loaded (inline <svg>, one made by its script)" "$(tail -3 "$T/js-svg.err")"
+js anim jsanim.html REDRAW=1300; check $? "the animations page loaded (D107: CSS animations run)" "$(tail -3 "$T/js-anim.err")"
+ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$T/browser-host" "$PWD/$R" "file://$P/jsanim.html" 800 > "$T/js-animoff.txt" 2> "$T/js-animoff.err"
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/js.html" 800 > "$T/js-off.txt" 2> "$T/js-off.err"
 check $? "the script page loaded without JavaScript" "$(tail -3 "$T/js-off.err")"
 python3 - "$T" <<'EOP'
@@ -290,6 +292,17 @@ check(any(p[4] == "204080" for p in paths),
 L, F, A = run("low")
 check("jsevent 4" in L and "Ursprunglig text" in texts(F) and "Skrivet av skriptet" not in texts(F),
       "too little memory free for the scripts: the page shown without them, the reason given (no crash)")
+L, F, A = run("anim")                   # (D107) CSS animations run in zenith-web-js
+def tx(ls, s): return [int(m.group(1)) for m in (re.match(r"text (-?\d+) -?\d+ \d+ \d+ \w+ '" + s + "'$", l) for l in ls) if m]
+check("Fading in" not in texts(F) and "Fading in" in texts(A) and "Waiting" not in texts(F) + texts(A),
+      "an animation from opacity 0 hidden at its start, shown at its end; one waiting its delay hidden (fill backwards)")
+xf, xa = tx(F, "Sliding in"), tx(A, "Sliding in")
+check(not xf and xa and -150 < xa[0] < 0, "a slide-in out of sight (200 pixels left) at its start, part way in at 1.3 s %s %s" % (xf, xa))
+check("S" in texts(A) and "g" in texts(A) and "Pulsing" in texts(A),
+      "endless ones drawn as they run: a turn (its letters each turned), a pulse")
+L2 = open("%s/js-animoff.txt" % t, encoding="utf-8").read().split("\n")
+check("Fading in" in texts(L2) and "Waiting" in texts(L2) and tx(L2, "Sliding in") == [8],
+      "without JavaScript none run: each at its end state or its own style %s" % tx(L2, "Sliding in"))
 L = open("%s/js-off.txt" % t, encoding="utf-8").read().split("\n")
 check("Utan skript" in texts(L) and "Ursprunglig text" in texts(L) and "Skrivet av skriptet" not in texts(L),
       "without JavaScript: <noscript> shown, no script ran")

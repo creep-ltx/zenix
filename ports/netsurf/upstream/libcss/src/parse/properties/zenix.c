@@ -236,6 +236,14 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
 	{ "word-break", CSS_PROP_WORD_BREAK }, { "overflow-wrap", CSS_PROP_OVERFLOW_WRAP },	/* (patch 0026) */
 	{ "word-wrap", CSS_PROP_OVERFLOW_WRAP },
 	{ "background-size", CSS_PROP_BACKGROUND_SIZE },	/* (patch 0031) */
+	/* (patch 0032) animations, run by zenith-web-js */
+	{ "animation", CSS_PROP_ANIMATION },
+	{ "animation-name", CSS_PROP_ANIMATION_NAME },
+	{ "animation-duration", CSS_PROP_ANIMATION_DURATION },
+	{ "animation-delay", CSS_PROP_ANIMATION_DELAY },
+	{ "animation-iteration-count", CSS_PROP_ANIMATION_ITERATION_COUNT },
+	{ "animation-fill-mode", CSS_PROP_ANIMATION_FILL_MODE },
+	{ "animation-timing-function", CSS_PROP_ANIMATION_TIMING_FUNCTION },
 	/* shorthands and the rest: op 0 */
 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },

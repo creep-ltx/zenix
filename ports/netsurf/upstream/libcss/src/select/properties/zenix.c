@@ -116,3 +116,10 @@ ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)
 
 ZX_FUNCS(background_gradient, CSS_ZX_BACKGROUND_GRADIENT)       /* (Zenix patch 0027) */
 ZX_FUNCS(background_size, CSS_ZX_BACKGROUND_SIZE)       /* (Zenix patch 0031) */
+ZX_FUNCS(animation, CSS_ZX_ANIMATION)	/* (Zenix patch 0032) */
+ZX_FUNCS(animation_name, CSS_ZX_ANIMATION_NAME)
+ZX_FUNCS(animation_duration, CSS_ZX_ANIMATION_DURATION)
+ZX_FUNCS(animation_delay, CSS_ZX_ANIMATION_DELAY)
+ZX_FUNCS(animation_iteration_count, CSS_ZX_ANIMATION_ITERATION_COUNT)
+ZX_FUNCS(animation_fill_mode, CSS_ZX_ANIMATION_FILL_MODE)
+ZX_FUNCS(animation_timing_function, CSS_ZX_ANIMATION_TIMING_FUNCTION)
