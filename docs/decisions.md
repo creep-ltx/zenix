@@ -355,3 +355,10 @@ The partner: anything that does not behave like a modern browser bothers them, w
 zenith-web(-js) is compared page by page with headless Firefox on a generic corpus, and the largest gaps are fixed first,
 in rounds. zenith-web without JavaScript stays small (core fixes only when cheap); zenith-web-js may grow, with every size
 change reported.
+
+## 2026-12-18: programs use the machine's hardware (partner)
+
+The partner: Zenix programs should use every tool the machine has, hardware and software, the custom chips included,
+in a safe manner. First step: the FPU for processes (68881/2, 68040/060 with Motorola's FPSP), designed in a note with
+two independent reviews before any kernel code (D105). Safety rules stay: the kernel owns and arbitrates the hardware,
+a process gets it through a claimed interface, and a machine without the part runs the same program as before.
