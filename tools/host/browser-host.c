@@ -353,7 +353,20 @@ static nserror p_rect(const struct redraw_context *c, const plot_style_t *s, con
     return NSERROR_OK;
 }
 static nserror p_poly(const struct redraw_context *c, const plot_style_t *s, const int *p, unsigned n)
-{ if (quiet) return NSERROR_OK; (void)c; (void)s; (void)p; printf("polygon %u\n", n); return NSERROR_OK; }
+{   /* "polygon N FILL X Y X Y ..." (D98: the render harness paints them) */
+    if (quiet) return NSERROR_OK;
+    (void)c;
+    printf("polygon %u %06x", n, rgb(s->fill_colour));
+    int x0 = p[0], y0 = p[1], x1 = p[0], y1 = p[1];
+    for (unsigned i = 0; i < n * 2; i++) {
+        printf(" %d", p[i]);
+        if (i & 1) { if (p[i] < y0) y0 = p[i]; if (p[i] > y1) y1 = p[i]; }
+        else { if (p[i] < x0) x0 = p[i]; if (p[i] > x1) x1 = p[i]; }
+    }
+    /* "pbox X0 Y0 X1 Y1 FILL": its bounding box, as a rect line reads (patch 0023's rounded backgrounds) */
+    printf("\npbox %d %d %d %d %06x\n", x0, y0, x1, y1, rgb(s->fill_colour));
+    return NSERROR_OK;
+}
 static nserror p_path(const struct redraw_context *c, const plot_style_t *s, const float *p, unsigned n, const float t[6])
 {   /* "path N X Y STROKE": its number of floats, where its first point lands, the stroke colour (section 16) */
     if (quiet || n < 3) return NSERROR_OK;

@@ -1,0 +1,148 @@
+Zenix patch 0023: rounded corners in zenith-web-js (DESIGN D98, docs/d94-render.md section 8)
+
+What: libcss 0.9.2 has no border-radius. zenith-web-js's CSS rewrite (zenix/zcssvar.c) puts a rule's first radius
+in the rule's content string ("br=8px", the carrier of patch 0022), and redraw.c asks layout_zcalc for it against
+the border box's width (so 50% is half of it). A box with a radius and a plain background colour gets its
+background drawn as a rounded polygon, and a uniform solid border round it as a rounded ring; a box without a
+background with a uniform solid border gets the rounded ring alone. Other boxes are drawn as before (a background
+picture, borders of mixed styles or colours stay square). zenith-web: layout_zcalc is NULL, nothing changes.
+Not done: one radius for all four corners (the first), elliptical radii, clipping the content to the curve.
+Why: rounded buttons, cards, badges and avatars are everywhere; square ones look wrong.
+From: Zenix (2026-12-18).
+
+--- a/netsurf/content/handlers/html/redraw.c
++++ b/netsurf/content/handlers/html/redraw.c
+@@ -67,6 +67,70 @@
+ 
+ bool html_redraw_debug = false;
+ 
++
++/* ---- (Zenix patch 0023) rounded corners: libcss 0.9.2 has no border-radius; zenith-web-js's CSS rewrite puts it in
++ * the rule's content string as "br=..." (layout_internal.h's carrier, worked out by layout_zcalc against the border
++ * box's width). A box with a radius and a plain background colour gets its background, and a uniform solid
++ * border, drawn as rounded polygons; other boxes are drawn as before. ---- */
++#include "html/layout_internal.h"
++static int zr_points(int *pt, int x0, int y0, int x1, int y1, int r)
++{
++	/* each corner's quarter circle in 6 steps, clockwise from the top left's left end (sines in 1/1024) */
++	static const short sn[7] = { 0, 265, 512, 724, 887, 989, 1024 };
++	int n = 0;
++	if (r * 2 > x1 - x0) r = (x1 - x0) / 2;
++	if (r * 2 > y1 - y0) r = (y1 - y0) / 2;
++	if (r < 0) r = 0;
++	for (int c = 0; c < 4; c++) {
++		int cx = c == 0 || c == 3 ? x0 + r : x1 - r, cy = c < 2 ? y0 + r : y1 - r;
++		for (int i = 0; i <= 6; i++) {
++			int a = (r * sn[i]) / 1024, b = (r * sn[6 - i]) / 1024;
++			pt[n++] = c == 0 ? cx - b : c == 1 ? cx + a : c == 2 ? cx + b : cx - a;
++			pt[n++] = c == 0 ? cy - a : c == 1 ? cy - b : c == 2 ? cy + a : cy + b;
++		}
++	}
++	return n / 2;
++}
++static bool zr_fill(const struct redraw_context *ctx, int x0, int y0, int x1, int y1, int r, colour c)
++{
++	int pt[2 * 28];
++	plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID, .fill_colour = c, .stroke_type = PLOT_OP_TYPE_NONE };
++	if (x1 <= x0 || y1 <= y0)
++		return true;
++	if (r <= 0) {
++		struct rect q = { x0, y0, x1, y1 };
++		return ctx->plot->rectangle(ctx, &ps, &q) == NSERROR_OK;
++	}
++	int n = zr_points(pt, x0, y0, x1, y1, r);
++	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)n) == NSERROR_OK;
++}
++/* a rounded border of width w on a box with no background of its own: the ring as one polygon (the outer edge,
++ * a cut to the inner edge and the inner edge back) */
++static bool zr_ring(const struct redraw_context *ctx, int x0, int y0, int x1, int y1, int r, int w, colour c)
++{
++	int o[2 * 28], in[2 * 28], pt[2 * 60], n = 0;
++	plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID, .fill_colour = c, .stroke_type = PLOT_OP_TYPE_NONE };
++	if (x1 - x0 <= 2 * w || y1 - y0 <= 2 * w)
++		return zr_fill(ctx, x0, y0, x1, y1, r, c);
++	int no = zr_points(o, x0, y0, x1, y1, r);
++	int ni = zr_points(in, x0 + w, y0 + w, x1 - w, y1 - w, r - w > 0 ? r - w : 0);
++	for (int i = 0; i < no; i++) { pt[n++] = o[2 * i]; pt[n++] = o[2 * i + 1]; }
++	pt[n++] = o[0]; pt[n++] = o[1];
++	for (int i = 0; i < ni; i++) { pt[n++] = in[2 * ((ni - i) % ni)]; pt[n++] = in[2 * ((ni - i) % ni) + 1]; }
++	pt[n++] = in[0]; pt[n++] = in[1];
++	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)(n / 2)) == NSERROR_OK;
++}
++/* the box's radius in drawn pixels (0: none) */
++static int zr_radius(struct box *box, const css_unit_ctx *uc, int bw, float scale)
++{
++	int px = 0;
++	if (layout_zcalc == NULL || box->style == NULL || box->background != NULL)
++		return 0;
++	if (!layout_zcalc(uc, box->style, "br", bw, &px) || px <= 0)
++		return 0;
++	return (int)(px * scale);
++}
++
+ /**
+  * Determine if a box has a background that needs drawing
+  *
+@@ -1494,6 +1558,29 @@
+ 	* its background rendered. Otherwise filter out linebreaks,
+ 	* optimize away non-differing inlines, only plot background
+ 	* for BOX_TEXT it's in an inline */
++	/* (patch 0023) a rounded border on a box without a background of its own: the ring alone */
++	if (box->style && box->parent && border_top > 0 && (box->type == BOX_BLOCK || box->type == BOX_FLEX ||
++			box->type == BOX_INLINE_BLOCK || box->type == BOX_TABLE_CELL) &&
++			!html_redraw_box_has_background(box)) {
++		int zr = zr_radius(box, &html->unit_len_ctx, box->padding[LEFT] + box->width + box->padding[RIGHT] +
++				box->border[LEFT].width + box->border[RIGHT].width, scale);
++		if (zr > 0 && border_top > 0 &&
++				border_top == border_right && border_top == border_bottom && border_top == border_left &&
++				box->border[TOP].style == CSS_BORDER_STYLE_SOLID &&
++				box->border[TOP].c == box->border[RIGHT].c && box->border[TOP].c == box->border[BOTTOM].c &&
++				box->border[TOP].c == box->border[LEFT].c &&
++				box->border[RIGHT].style == CSS_BORDER_STYLE_SOLID &&
++				box->border[BOTTOM].style == CSS_BORDER_STYLE_SOLID &&
++				box->border[LEFT].style == CSS_BORDER_STYLE_SOLID) {
++			/* (patch 0023) no background: the rounded border alone */
++			if (!zr_ring(ctx, x - border_left, y - border_top, x + padding_width + border_right,
++					y + padding_height + border_bottom, zr, border_top,
++					nscss_color_to_ns(box->border[TOP].c)))
++				return false;
++			border_top = border_right = border_bottom = border_left = 0;
++		}
++	}
++
+ 	if (bg_box && bg_box->type != BOX_BR &&
+ 			bg_box->type != BOX_TEXT &&
+ 			bg_box->type != BOX_INLINE_END &&
+@@ -1531,6 +1618,32 @@
+ 			p.x1 = p.x1 + m_right < r.x1 ? p.x1 + m_right : r.x1;
+ 			p.y1 = p.y1 + m_bottom < r.y1 ? p.y1 + m_bottom : r.y1;
+ 		}
++		int zr = bg_box == box && box->parent ? zr_radius(box, &html->unit_len_ctx,
++				box->padding[LEFT] + box->width + box->padding[RIGHT] +
++				box->border[LEFT].width + box->border[RIGHT].width, scale) : 0;
++		css_color zbg = 0;
++		if (zr > 0)
++			css_computed_background_color(box->style, &zbg);
++		if (zr > 0 && !nscss_color_is_transparent(zbg)) {
++			/* (patch 0023) a rounded background, and a uniform solid border round it */
++			int ox0 = x - border_left, oy0 = y - border_top;
++			int ox1 = x + padding_width + border_right, oy1 = y + padding_height + border_bottom;
++			const struct box_border *bd = box->border;
++			bool ring = border_top > 0 && border_top == border_right && border_top == border_bottom &&
++					border_top == border_left && bd[TOP].style == CSS_BORDER_STYLE_SOLID &&
++					bd[RIGHT].style == CSS_BORDER_STYLE_SOLID && bd[BOTTOM].style == CSS_BORDER_STYLE_SOLID &&
++					bd[LEFT].style == CSS_BORDER_STYLE_SOLID && bd[TOP].c == bd[RIGHT].c &&
++					bd[TOP].c == bd[BOTTOM].c && bd[TOP].c == bd[LEFT].c;
++			if (ring) {
++				if (!zr_fill(ctx, ox0, oy0, ox1, oy1, zr, nscss_color_to_ns(bd[TOP].c)) ||
++						!zr_fill(ctx, ox0 + border_top, oy0 + border_top, ox1 - border_top,
++						oy1 - border_top, zr - border_top, nscss_color_to_ns(zbg)))
++					return false;
++				border_top = border_right = border_bottom = border_left = 0;	/* (drawn) */
++			} else if (!zr_fill(ctx, ox0, oy0, ox1, oy1, zr, nscss_color_to_ns(zbg)))
++				return false;
++			current_background_color = nscss_color_to_ns(zbg);
++		} else
+ 		/* valid clipping rectangles only */
+ 		if ((p.x0 < p.x1) && (p.y0 < p.y1)) {
+ 			/* plot background */

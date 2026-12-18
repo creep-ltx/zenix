@@ -880,6 +880,34 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
         }
         if (c && pnn == 7 && !strncasecmp(pn, "content", 7))
             own_content = true;
+        if (c && pnn >= 13 && !strncasecmp(pn, "border", 6) && !strncasecmp(pn + pnn - 6, "radius", 6)) {
+            /* (D98, patch 0023) border-radius and its corners: the first radius into the rule's carrier, "br=" */
+            struct out t = { 0, 0, 0, false };
+            if ((has ? subst(&t, v, (size_t)(s - v), loc, nloc, 0) : (emit(&t, v, (size_t)(s - v)), true)) && !t.bad && t.b) {
+                const char *a = t.b;
+                size_t an = t.n, k = 0;
+                trim(&a, &an);
+                unimportant(a, &an);
+                int d = 0;
+                while (k < an && (d || (!isspace((unsigned char)a[k]) && a[k] != '/'))) {
+                    if (a[k] == '(') d++; else if (a[k] == ')') d--;
+                    k++;
+                }
+                bool have = false;
+                for (size_t i = 0; zc.b && i + 3 <= zc.n; i++)
+                    if (!memcmp(zc.b + i, "br=", 3) && (i == 3 || zc.b[i - 1] == '|')) have = true;
+                if (k && !have && (k > 1 || a[0] != '0')) {
+                    emit(&zc, zc.n ? "|" : "zc ", zc.n ? 1 : 3);
+                    emit(&zc, "br=", 3);
+                    for (size_t i = 0; i < k; i++)
+                        if (a[i] != '"' && a[i] != '\\') emit(&zc, a + i, 1);
+                }
+            }
+            free(t.b);
+            if (s < e) emit(o, s, 1);
+            p = s < e ? s + 1 : e;
+            continue;
+        }
         if (c && (fn || has) && ((pnn == 6 && !strncasecmp(pn, "margin", 6)) || (pnn == 7 && !strncasecmp(pn, "padding", 7)))) {
             /* (a margin/padding shorthand with a mixed calc(): its four sides, each one a declaration of its own) */
             struct out t = { 0, 0, 0, false };
@@ -1042,7 +1070,8 @@ static char *rewrite(const char *data, size_t len, size_t *outlen)
     if (!data || !len) return 0;
     scan(data, data + len, true, 0);
     if (!mentions_var(data, len) && !mentions_fn(data, len) && !mentions_gap(data, len) && !strstr_n(data, len, "grid") &&
-        !strstr_n(data, len, "gradient(") && !strstr_n(data, len, "place-") && !strstr_n(data, len, "justify-self"))
+        !strstr_n(data, len, "gradient(") && !strstr_n(data, len, "place-") && !strstr_n(data, len, "justify-self") &&
+        !strstr_n(data, len, "radius"))
         return 0;
     struct out o = { 0, 0, 0, false };
     write_rules(&o, data, data + len, 0);
@@ -1059,7 +1088,7 @@ static char *rewrite_inline(const char *data, size_t len, size_t *outlen)
 {
     if (!data || !len || (!mentions_var(data, len) && !mentions_fn(data, len) && !mentions_gap(data, len) &&
         !strstr_n(data, len, "gradient(") && !strstr_n(data, len, "grid") && !strstr_n(data, len, "place-") &&
-        !strstr_n(data, len, "justify-self"))) return 0;
+        !strstr_n(data, len, "justify-self") && !strstr_n(data, len, "radius"))) return 0;
     struct out o = { 0, 0, 0, false };
     decls(&o, data, data + len, 0);
     if (o.bad) {

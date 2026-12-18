@@ -65,6 +65,14 @@ def raster(path, png, w):
                 x0, y0, x1, y1 = max(x, clip[0]), max(y, clip[1]), min(x + bw, clip[2]), min(y + bh, clip[3])
                 if x1 > x0 and y1 > y0:
                     dr.rectangle([x0, y0, x1 - 1, y1 - 1], fill="#" + p[5])
+            elif p[0] == "polygon" and len(p) > 3:
+                pts = [int(v) for v in p[3:]]
+                layer = im.copy()
+                ImageDraw.Draw(layer).polygon(list(zip(pts[0::2], pts[1::2])), fill="#" + p[2])
+                mask = Image.new("L", im.size, 0)
+                ImageDraw.Draw(mask).rectangle([clip[0], clip[1], clip[2] - 1, clip[3] - 1], fill=255)
+                im.paste(layer, (0, 0), mask)
+                dr = ImageDraw.Draw(im)
             elif p[0] == "line":
                 dr.line([int(p[1]), int(p[2]), int(p[3]), int(p[4])], fill="#" + p[5])
             elif p[0] == "zfont":

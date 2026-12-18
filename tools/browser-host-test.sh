@@ -394,7 +394,7 @@ check("title Lastguide" in L and "Lastguide" in tx and len(tx) >= 3 and "jsevent
 L = lines("sal"); tx = texts(L)
 check("title Salary Tracker Pro" in L and "Login" in tx and "jsevent 0" in L, "salary: its login view, its scripts ran")
 # (section 16: its login box in a fixed full-window flex overlay, centred both ways: patch 0005)
-box = [list(map(int, l.split()[1:5])) for l in L if l.startswith("rect ") and l.endswith(" ffffff")]
+box = [list(map(int, l.split()[1:5])) for l in L if l.startswith(("rect ", "pbox ")) and l.endswith(" ffffff")]
 box = [b for b in box if b[2] - b[0] > 300 and b[3] - b[1] > 150][:1]
 check(bool(box) and abs(box[0][0] - (800 - box[0][2])) <= 2 and abs(box[0][1] - (600 - box[0][3])) <= 2,
       "salary: the login box centred in the window (flex justify-content and align-items) %s" % box)
@@ -530,7 +530,7 @@ for l in first_draw(L):
     f = l.split()
     if f[:1] == ["clip"]:
         clip = list(map(int, f[1:5]))
-    elif f[:1] == ["rect"] and f[5] in ("e67e22", "e74c3c") and clip:
+    elif f[:1] in (["rect"], ["pbox"]) and f[5] in ("e67e22", "e74c3c") and clip:
         x0, y0, x1, y1 = map(int, f[1:5]); seen.add(f[5])
         if x0 < clip[0] or y0 < clip[1] or x1 > clip[2] or y1 > clip[3]: bad.append((l, clip))
     elif f[:1] == ["text"] and clip and l.endswith(("'PDF'", "'+4h OT'")):
@@ -580,7 +580,7 @@ def lines(n):
     L = open(p, encoding="utf-8", errors="replace").read().split("\n") if os.path.exists(p) else []
     return L
 def first(L): return L[:L.index("done")] if "done" in L else L
-def rects(L, col): return [list(map(int, l.split()[1:5])) for l in first(L) if l.startswith("rect ") and l.endswith(col)]
+def rects(L, col): return [list(map(int, l.split()[1:5])) for l in first(L) if l.startswith(("rect ", "pbox ")) and l.endswith(col)]
 def texts(L): return [(int(m[1]), int(m[2]), int(m[3]), m[4]) for m in (re.match(r"text (-?\d+) (-?\d+) (\d+) \d+ \w+ '(.*)'$", l) for l in first(L)) if m]
 A, B = lines("js-report.txt"), lines("js-report15.txt")
 ok = True
@@ -596,7 +596,7 @@ clip, bad = None, []
 for l in first(B):
     f = l.split()
     if f[:1] == ["clip"]: clip = list(map(int, f[1:5]))
-    elif f[:1] == ["rect"] and f[5] in ("e67e22", "e74c3c") and clip:
+    elif f[:1] in (["rect"], ["pbox"]) and f[5] in ("e67e22", "e74c3c") and clip:
         x0, y0, x1, y1 = map(int, f[1:5])
         if x0 < clip[0] or y0 < clip[1] or x1 > clip[2] or y1 > clip[3]: bad.append(l)
     elif f[:1] == ["text"] and clip and l.endswith(("'PDF'", "'+4h OT'")):
