@@ -494,13 +494,13 @@ static void dump_boxes(struct box *b)
             int x0 = x - bl, y0 = y - bt;
             int x1 = x + b->padding[LEFT] + b->width + b->padding[RIGHT] + br;
             int y1 = y + b->padding[TOP] + b->height + b->padding[BOTTOM] + bb;
-            int carea = 0;
+            int carea = 0, ch = 0;
             if (b->type == BOX_INLINE && b->style && !b->object && !b->gadget) {  /* (an inline: its font's content area) */
                 css_fixed fs = 0;
                 css_unit fu = CSS_UNIT_PX;
                 css_computed_font_size(b->style, &fs, &fu);
                 int a = (int)(((long)fs * 1935 / 32 + 512) / 1024), d = (int)(((long)fs * 432 / 32 + 512) / 1024);
-                int ch = (a + 63) / 64 + (d + 63) / 64;
+                ch = (a + 63) / 64 + (d + 63) / 64;
                 if (fu == CSS_UNIT_PX && ch < y1 - y0 - bt - bb - b->padding[TOP] - b->padding[BOTTOM]) {
                     int lead = (b->height - ch) / 2;
                     y0 += lead; y1 -= b->height - ch - lead;
@@ -518,8 +518,13 @@ static void dump_boxes(struct box *b)
                     }
                     if (cx < x0) x0 = cx;
                     if (cx + c->width > x1) x1 = cx + c->width;
-                    if (carea && c->type == BOX_TEXT && c->style == b->style)
-                        continue;       /* (D107: its own text is inside its content area, as Firefox's) */
+                    if (carea && c->type == BOX_TEXT && c->style == b->style) {
+                        int t0 = cy + (c->height - ch) / 2;    /* (D107: its own text: its content area, as
+                                                                 * Firefox's; on a later line too) */
+                        if (t0 < y0) y0 = t0;
+                        if (t0 + ch > y1) y1 = t0 + ch;
+                        continue;
+                    }
                     if (cy < y0) y0 = cy;
                     if (cy + c->height > y1) y1 = cy + c->height;
                 }
