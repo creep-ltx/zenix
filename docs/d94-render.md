@@ -211,3 +211,54 @@ printed with their bounding boxes, `pbox`, which the badge/button checks read); 
 **Next round**: letter-spacing and text-overflow: ellipsis; the `gap:` shorthand in libcss (zenith-web); table
 column widths; translate() (a carried offset at redraw); box-shadow and opacity as cheap approximations; grid and
 calc for zenith-web (the rewrite hook in both builds: about 25 KB) if the partner wants them there.
+
+## 9. Round 3 (D100, branch d100-render3, 2026-12-18): the real properties in libcss, both browsers
+
+Round 2's carriers (grid in counter-reset/-increment names, calc() and radii in the `content` string, a 7/1024
+mark on lengths) would have misdrawn pages that use counters or content themselves, and lived in zenith-web-js
+only. They are gone: **Zenix patch 0024 teaches libcss the properties.**
+- `parse/properties/zenix.c` (ahead of the usual handlers in language.c): grid-template-columns/-rows/-areas,
+  grid-template, grid-auto-columns/-rows/-flow, grid-column/-row(-start/-end), grid-area, justify-items,
+  justify-self, row-gap, gap/grid-gap (the column part is column-gap's own length), place-items/-self/-content,
+  border-radius and its four corners, and the keywords start, end, normal, left, right, self-start, self-end of
+  align-items/-self/-content and justify-content. The grid, row-gap and radius values are kept as their text: 17
+  new CSS_PROP_* opcodes, an interned string a property in the computed style (`css_computed_zx()`), cascaded,
+  "inherit"ed and compared like every other property (select/properties/zenix.c; the arena compares the
+  pointers, which interning makes equal for equal text).
+- calc(), min(), max(), clamp() in any length (parse/properties/utils.c): the expression is interned once in a
+  table (zcalc.c, at most 1,024) and the length holds its index with a new unit, CSS_UNIT_CALC. unit.c works it
+  out: `css_unit_calc2device_px()` against a percentage base (layout_find_dimensions, offsets, text-indent, table
+  widths, flex-basis), the other conversions with percentages as 0, font-size against the parent's size and the
+  viewport the last layout had. Fixed-width checks of the min/max pass treat a calc() width like a percentage.
+- NetSurf: a grid box is a flex box (css/utils.h) that layout_flex.c lays out as a grid (round 2's code, reading
+  the properties); redraw.c draws the four radii.
+- Proof of no clash: `tools/tests/browser/render/clash.html` puts counters (counter-reset/-increment, counter() in
+  ::before) and ::before/::after content on grid containers and items, calc() and rounded boxes: 100 % as Firefox in
+  both browsers.
+
+**Zenix patch 0025**, both browsers: letter-spacing and word-spacing (plot_font_style_t carries them; zplot.c and the
+PC host measure every character with them and draw a spaced run a character at a time); transform's translate(),
+translateX(), translateY() move the box and its contents as relative positioning does (scale and rotate not
+drawn); box-shadow's first outer shadow as one fill mixed with what is under the box (a blur widens it by half and
+halves its opacity); text-overflow: ellipsis cuts a clipping box's text at its content edge by characters with
+"…"; inline backgrounds (badges) get their rounded corners. libcss keeps transform, box-shadow and text-overflow
+as text like 0024's properties. New render page `spacing.html`.
+
+**Scores** (21 pages of round 2; boxes / sizes): zenith-web 53 / 74 % → 73 / 87 %, zenith-web-js 71 / 87 % →
+74 / 87 %; transforms 17 → 67 % (both); grid, grid2 0 → 100 % in zenith-web; units 27 → 80 % (zenith-web: no
+var() there). clash.html 100 %, spacing.html 78 % (the badges' measured widths: the harness's inline boxes leave
+out their padding, the drawing is right). The modern corpus has no known failure left (XFAIL empty).
+
+**Sizes** (68k .zx, against release 2026121810): zenith-web 1,157,124 → 1,187,244 bytes (+30,120: libcss's parser
+and properties ~7 KB, calc ~4 KB, grid ~10 KB, radii, shadow, spacing, translate, ellipsis ~9 KB); zenith-web-js
+2,146,616 → 2,152,524 (+5,908: the carriers' rewrite code went, 0025 came).
+
+**Tests**: tools/browser-host-test.sh 130 PASS; FS-UAE: section 10.
+
+**Next**: table column widths, word-break/overflow-wrap, opacity, scale()/rotate() (drawing), a real blur.
+
+## 10. Round 3 in FS-UAE
+
+tools/browser-test.sh (68020, fast mode) on the final build: js 48 PASS, scale 8 PASS (*verified* 2026-12-18). The
+report page draws its PDF button and its "+4h OT" badge (an inline box) with rounded corners, its grid and its
+flex rows as in Firefox.
