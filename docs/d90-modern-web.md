@@ -78,7 +78,8 @@ In the order of how common the feature is on real sites:
      print; a later one wins), else the fallback, else the declaration is left out. An approximation of the cascade:
      a variable set on `.card` for its children is found only if nothing at the root has the name.
    - `calc()`, `min()`, `max()`, `clamp()` are folded when their terms have one unit (`calc(var(--gap) * 2)`);
-     mixed units (`calc(100% - 40px)`) stay and libcss drops them; min/max/clamp of mixed units take their first
+     mixed units (`calc(100% - 40px)`) go to the layout since D98 (patch 0022: a stand-in length and the expression in
+     the rule's content string, docs/d94-render.md section 8); min/max/clamp of mixed units take their first
      absolute length (`min(100%, 600px)` is 600px).
    - `gap: R C` becomes `column-gap: C`, which the flex layout takes between items and lines (layout_flex.c).
    - `display: grid` becomes a flex box whose grid declarations are carried as counter names; since D98 (patch
@@ -130,7 +131,6 @@ the three files in `zenith-web` would cost it about 15 KB. That is the partner's
 
 | Check | Why |
 |---|---|
-| calc() with percent and var() | libcss 0.9.2 has no calc(); one unit is folded, a percent with pixels cannot be without the layout |
 | transform: translateX | NetSurf 3.11 lays out no transforms |
 
 Also known and not in the corpus: transforms and animations, `position: sticky` sticks nowhere (laid out as

@@ -19,6 +19,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+
 /**
  * \file
  * HTML layout implementation.
@@ -69,6 +70,10 @@
 #include "html/layout.h"
 #include "html/layout_internal.h"
 #include "html/table.h"
+
+/* (Zenix patch 0022: layout_internal.h) */
+bool (*layout_zcalc)(const css_unit_ctx *uc, const css_computed_style *style, const char *key, int base,
+		int *px);
 
 /** Array of per-side access functions for computed style margins. */
 const css_len_func margin_funcs[4] = {

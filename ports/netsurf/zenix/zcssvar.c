@@ -542,7 +542,115 @@ static bool mentions_fn(const char *s, size_t n)
     return false;
 }
 
-struct grid { bool grid, inline_; char *cols; };
+struct grid { bool grid, inline_, pseudo; char *cols; };
+
+/* ---- D98: calc() with mixed units (calc(100% - 40px)) kept to the layout (Zenix patch 0022): libcss 0.9.2 has no
+ * calc() and dropped the whole declaration. The property gets a stand-in in pixels (the expression with 800-pixel
+ * percentages and 16-pixel ems) whose fraction is 7/1024, and the expression goes into the rule's `content` string
+ * ("zc w=...|h=..."; content is drawn only for ::before/::after); layout_internal.h's layout_find_dimensions sees
+ * the 7/1024 and asks layout_flex.c's evaluator for the real value at the containing block's width. ---- */
+static const struct { const char *prop; const char *key; } zc_props[] = {
+    { "width", "w" }, { "height", "h" }, { "min-width", "nw" }, { "max-width", "xw" }, { "min-height", "nh" },
+    { "max-height", "xh" }, { "margin-top", "mt" }, { "margin-right", "mr" }, { "margin-bottom", "mb" },
+    { "margin-left", "ml" }, { "padding-top", "pt" }, { "padding-right", "pr" }, { "padding-bottom", "pb" },
+    { "padding-left", "pl" }, { "flex-basis", "fb" }, { "left", "l" }, { "right", "r" }, { "top", "t" },
+    { "bottom", "b" },
+};
+static const char *zc_key(const char *pn, size_t pnn)
+{
+    for (unsigned i = 0; i < sizeof zc_props / sizeof zc_props[0]; i++)
+        if (strlen(zc_props[i].prop) == pnn && !strncasecmp(pn, zc_props[i].prop, pnn)) return zc_props[i].key;
+    return 0;
+}
+/* the units in a value: more than one kind (px with % or em ...) inside a function: a mixed expression */
+static bool zc_mixed(const char *a, size_t n)
+{
+    char seen[8][5];
+    int k = 0, depth = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (a[i] == '(') depth++;
+        else if (a[i] == ')') depth--;
+        if (!depth || !(isdigit((unsigned char)a[i]) || a[i] == '.')) continue;
+        size_t j = i;
+        while (j < n && (isdigit((unsigned char)a[j]) || a[j] == '.')) j++;
+        char u[5];
+        size_t m = 0;
+        while (j < n && m < 4 && (isalpha((unsigned char)a[j]) || a[j] == '%')) u[m++] = (char)tolower((unsigned char)a[j++]);
+        u[m] = 0;
+        i = j - 1;
+        if (!m || !strcmp(u, "e")) continue;
+        bool have = false;
+        for (int t = 0; t < k; t++) if (!strcmp(seen[t], u)) have = true;
+        if (!have && k < 8) memcpy(seen[k++], u, 5);
+    }
+    return k > 1;
+}
+/* the stand-in: each length in pixels as on an 800 x 600 page with 16-pixel text, folded; false: none */
+static bool zc_guess(const char *a, size_t n, double *px)
+{
+    struct out t = { 0, 0, 0, false };
+    for (size_t i = 0; i < n; ) {
+        if ((isdigit((unsigned char)a[i]) || a[i] == '.') && (i == 0 || !isalpha((unsigned char)a[i - 1]))) {
+            size_t j = i;
+            double v = 0, f = 0.1;
+            while (j < n && isdigit((unsigned char)a[j])) v = v * 10 + (a[j++] - '0');
+            if (j < n && a[j] == '.') for (j++; j < n && isdigit((unsigned char)a[j]); f /= 10) v += (a[j++] - '0') * f;
+            char u[5];
+            size_t m = 0;
+            while (j < n && m < 4 && (isalpha((unsigned char)a[j]) || a[j] == '%')) u[m++] = (char)tolower((unsigned char)a[j++]);
+            u[m] = 0;
+            double k = !m ? 0 : !strcmp(u, "%") || !strcmp(u, "vw") || !strcmp(u, "vmax") ? 8 :
+                       !strcmp(u, "vh") || !strcmp(u, "vmin") ? 6 : !strcmp(u, "em") || !strcmp(u, "rem") ? 16 :
+                       !strcmp(u, "pt") ? 4.0 / 3 : !strcmp(u, "ch") ? 8 : 1;
+            char b[40];
+            /* (whole numbers: fold's strtod reads "1.5" by the locale's decimal sign on the PC; unitless factors
+             * as written, in hundredths only when below 100) */
+            unsigned long w = (unsigned long)(v * (m ? k : 1) + 0.5);
+            int bl = m || v >= 100 || v == (double)(unsigned long)v ? snprintf(b, sizeof b, "%lu%s", w, m ? "px" : "")
+                     : snprintf(b, sizeof b, "%lu/100", (unsigned long)(v * 100 + 0.5));
+            emit(&t, b, (size_t)bl);
+            i = j;
+        } else {
+            emit(&t, a + i, 1);
+            i++;
+        }
+    }
+    struct out f = { 0, 0, 0, false };
+    if (t.b) fold(&f, t.b, t.n);
+    bool ok = false;
+    if (f.b && f.n > 2 && !strcmp(f.b + f.n - 2, "px")) {
+        const char *q = f.b;
+        bool neg = *q == '-';
+        double v = 0, d = 0.1;
+        if (neg) q++;
+        while (isdigit((unsigned char)*q)) v = v * 10 + (*q++ - '0');
+        if (*q == '.') for (q++; isdigit((unsigned char)*q); d /= 10) v += (*q++ - '0') * d;
+        if (!strcmp(q, "px")) { *px = neg ? -v : v; ok = true; }
+    }
+    free(t.b);
+    free(f.b);
+    return ok;
+}
+/* the declaration written with its stand-in and the expression added to the rule's carrier; false: not one */
+static bool calc_decl(struct out *o, struct out *zc, const char *pn, size_t pnn, const char *a, size_t an)
+{
+    const char *key = zc_key(pn, pnn);
+    double g;
+    if (!key || !mentions_fn(a, an) || !zc_mixed(a, an) || !zc_guess(a, an, &g)) return false;
+    long w = (long)(g < 0 ? g - 0.5 : g + 0.5);
+    char b[48];
+    int k = snprintf(b, sizeof b, "%ld.0068359375px", w);   /* (w + 7/1024: the mark) */
+    if (w < 0) k = snprintf(b, sizeof b, "-%ld.9931640625px", -w - 1);
+    emit(o, pn, pnn);
+    emit(o, ":", 1);
+    emit(o, b, (size_t)k);
+    emit(zc, zc->n ? "|" : "zc ", zc->n ? 1 : 3);
+    emit(zc, key, strlen(key));
+    emit(zc, "=", 1);
+    for (size_t i = 0; i < an; i++)
+        if (a[i] != '"' && a[i] != '\\' && a[i] != '\n') emit(zc, a + i, 1);
+    return true;
+}
 
 /* ---- D98: CSS grid's declarations carried to the layout (Zenix patch 0021, layout_flex.c's layout_grid): libcss
  * 0.9.2 has no grid properties, so a grid container is written as a flex box and its grid declarations as names of
@@ -731,7 +839,8 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
     struct local loc[ZCV_LOCAL];
     int nloc = collect(p, e, false, loc);
     struct out cr = { 0, 0, 0, false }, ci = { 0, 0, 0, false };   /* (D98: the grid's carriers) */
-    (void)g;
+    struct out zc = { 0, 0, 0, false };                             /* (D98: mixed calc()s) */
+    bool own_content = false;
     while (p < e) {
         const char *s = next_stop(p, e);
         if (s < e && *s == '{') {       /* (a nested rule: copied as it is) */
@@ -769,6 +878,70 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
             }
             free(t.b);
         }
+        if (c && pnn == 7 && !strncasecmp(pn, "content", 7))
+            own_content = true;
+        if (c && (fn || has) && ((pnn == 6 && !strncasecmp(pn, "margin", 6)) || (pnn == 7 && !strncasecmp(pn, "padding", 7)))) {
+            /* (a margin/padding shorthand with a mixed calc(): its four sides, each one a declaration of its own) */
+            struct out t = { 0, 0, 0, false };
+            bool done = false;
+            if ((has ? subst(&t, v, (size_t)(s - v), loc, nloc, 0) : (emit(&t, v, (size_t)(s - v)), true)) && !t.bad && t.b &&
+                zc_mixed(t.b, t.n)) {
+                const char *a = t.b, *part[4];
+                size_t an = t.n, pl[4];
+                int np = 0;
+                trim(&a, &an);
+                unimportant(a, &an);
+                for (size_t i = 0; i < an && np < 4; ) {
+                    while (i < an && isspace((unsigned char)a[i])) i++;
+                    if (i >= an) break;
+                    size_t j = i;
+                    int d = 0;
+                    while (j < an && (d || !isspace((unsigned char)a[j]))) { if (a[j] == '(') d++; else if (a[j] == ')') d--; j++; }
+                    part[np] = a + i; pl[np++] = j - i;
+                    i = j;
+                }
+                if (np >= 1) {
+                    static const int pick[4][4] = { { 0, 0, 0, 0 }, { 0, 1, 0, 1 }, { 0, 1, 2, 1 }, { 0, 1, 2, 3 } };
+                    static const char *side[4] = { "-top", "-right", "-bottom", "-left" };
+                    for (int k = 0; k < 4; k++) {
+                        char nm[16];
+                        int nl = snprintf(nm, sizeof nm, "%.*s%s", (int)pnn, pn, side[k]);
+                        const char *pv = part[pick[np - 1][k]];
+                        size_t pvn = pl[pick[np - 1][k]];
+                        if (k) emit(o, ";", 1);
+                        if (!(mentions_fn(pv, pvn) && calc_decl(o, &zc, nm, (size_t)nl, pv, pvn))) {
+                            emit(o, nm, (size_t)nl);
+                            emit(o, ":", 1);
+                            if (mentions_fn(pv, pvn)) fold(o, pv, pvn); else emit(o, pv, pvn);
+                        }
+                    }
+                    done = true;
+                }
+            }
+            free(t.b);
+            if (done) {
+                if (s < e) emit(o, s, 1);
+                p = s < e ? s + 1 : e;
+                continue;
+            }
+        }
+        if (c && (fn || has) && zc_key(pn, pnn)) {
+            struct out t = { 0, 0, 0, false };
+            bool done = false;
+            if ((has ? subst(&t, v, (size_t)(s - v), loc, nloc, 0) : (emit(&t, v, (size_t)(s - v)), true)) && !t.bad && t.b) {
+                const char *a = t.b;
+                size_t an = t.n;
+                trim(&a, &an);
+                unimportant(a, &an);
+                done = calc_decl(o, &zc, pn, pnn, a, an);
+            }
+            free(t.b);
+            if (done) {
+                if (s < e) emit(o, s, 1);
+                p = s < e ? s + 1 : e;
+                continue;
+            }
+        }
         if (has) {
             size_t mark = o->n;
             emit(o, p, (size_t)(v - p));
@@ -797,6 +970,12 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
         emit(o, ";counter-increment:", 19);
         emit(o, ci.b, ci.n);
     }
+    if (zc.b && !zc.bad && !own_content && !(g && g->pseudo)) {
+        emit(o, ";content:\"", 10);
+        emit(o, zc.b, zc.n);
+        emit(o, "\"", 1);
+    }
+    free(zc.b);
     free(cr.b);
     free(ci.b);
 }
@@ -820,7 +999,11 @@ static void write_rules(struct out *o, const char *p, const char *e, int depth)
                      !strncasecmp(pre, "@layer", 6) || !strncasecmp(pre, "@container", 10) ||
                      !strncasecmp(pre, "@scope", 6) || !strncasecmp(pre, "@keyframes", 10) ||
                      !strncasecmp(pre, "@-webkit-keyframes", 18) || !strncasecmp(pre, "@document", 9));
-        struct grid g = { false, false, 0 };
+        struct grid g = { false, false, false, 0 };
+        for (size_t i = 0; i + 1 < pn; i++)     /* (::before, :after...: their content is drawn) */
+            if (pre[i] == ':' && (!strncasecmp(pre + i + 1, "before", 6) || !strncasecmp(pre + i + 1, "after", 5) ||
+                                  pre[i + 1] == ':'))
+                g.pseudo = true;
         if (group && depth < 16)
             write_rules(o, s + 1, be - 1, depth + 1);
         else
@@ -889,8 +1072,10 @@ static char *rewrite_inline(const char *data, size_t len, size_t *outlen)
 
 extern char *(*nscss_rewrite_inline_hook)(const char *data, size_t len, size_t *outlen);
 
+void layout_zcalc_init(void);           /* (D98: layout_flex.c's evaluator of mixed calc()s, patch 0022) */
 void zcssvar_init(void)
 {
+    layout_zcalc_init();
     nscss_rewrite_hook = rewrite;
     nscss_rewrite_inline_hook = rewrite_inline;
 }

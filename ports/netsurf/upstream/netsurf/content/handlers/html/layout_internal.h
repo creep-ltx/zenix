@@ -77,6 +77,19 @@ bool layout_flex(
  * by layout_absolute for a box held by top and bottom (Zenix patch 0005) */
 extern int layout_flex_height;
 
+/* (Zenix patch 0022) a calc() of mixed units (calc(100% - 40px)): libcss 0.9.2 has none, so zenith-web-js's CSS
+ * rewrite gives the property a stand-in in pixels whose fraction is 7/1024 and the expression in the rule's content
+ * string; the evaluator (layout_flex.c, set by the front end) works it out against `base` (the percentages' length,
+ * < 0 none). NULL in zenith-web. */
+extern bool (*layout_zcalc)(const css_unit_ctx *uc, const css_computed_style *style, const char *key, int base,
+		int *px);
+static inline bool lh__zcalc(const css_unit_ctx *uc, const css_computed_style *style, const char *key,
+		css_fixed value, css_unit unit, int base, int *px)
+{
+	return layout_zcalc != NULL && unit == CSS_UNIT_PX && (value & 1023) == 7 &&
+			layout_zcalc(uc, style, key, base, px);
+}
+
 typedef uint8_t (*css_len_func)(
 		const css_computed_style *style,
 		css_fixed *length, css_unit *unit);
@@ -467,7 +480,8 @@ static inline void layout_find_dimensions(
 			if (unit == CSS_UNIT_PCT) {
 				*width = FPCT_OF_INT_TOINT(
 						value, available_width);
-			} else {
+			} else if (!lh__zcalc(unit_len_ctx, style, "w", value,
+					unit, available_width, width)) {
 				*width = FIXTOINT(css_unit_len2device_px(
 						style, unit_len_ctx,
 						value, unit));
@@ -556,7 +570,8 @@ static inline void layout_find_dimensions(
 					 * treat height as auto */
 					*height = AUTO;
 				}
-			} else {
+			} else if (!lh__zcalc(unit_len_ctx, style, "h", value,
+					unit, -1, height)) {
 				*height = FIXTOINT(css_unit_len2device_px(
 						style, unit_len_ctx,
 						value, unit));
@@ -582,7 +597,8 @@ static inline void layout_find_dimensions(
 			if (unit == CSS_UNIT_PCT) {
 				*max_width = FPCT_OF_INT_TOINT(value,
 						available_width);
-			} else {
+			} else if (!lh__zcalc(unit_len_ctx, style, "xw", value,
+					unit, available_width, max_width)) {
 				*max_width = FIXTOINT(css_unit_len2device_px(
 						style, unit_len_ctx,
 						value, unit));
@@ -609,7 +625,8 @@ static inline void layout_find_dimensions(
 			if (unit == CSS_UNIT_PCT) {
 				*min_width = FPCT_OF_INT_TOINT(value,
 						available_width);
-			} else {
+			} else if (!lh__zcalc(unit_len_ctx, style, "nw", value,
+					unit, available_width, min_width)) {
 				*min_width = FIXTOINT(css_unit_len2device_px(
 						style, unit_len_ctx,
 						value, unit));
@@ -681,7 +698,10 @@ static inline void layout_find_dimensions(
 				if (unit == CSS_UNIT_PCT) {
 					margin[i] = FPCT_OF_INT_TOINT(value,
 							available_width);
-				} else {
+				} else if (!lh__zcalc(unit_len_ctx, style,
+						(const char *[]){ "mt", "mr", "mb",
+						"ml" }[i], value, unit,
+						available_width, &margin[i])) {
 					margin[i] = FIXTOINT(css_unit_len2device_px(
 							style, unit_len_ctx,
 							value, unit));
@@ -700,7 +720,10 @@ static inline void layout_find_dimensions(
 			if (unit == CSS_UNIT_PCT) {
 				padding[i] = FPCT_OF_INT_TOINT(value,
 						available_width);
-			} else {
+			} else if (!lh__zcalc(unit_len_ctx, style,
+					(const char *[]){ "pt", "pr", "pb",
+					"pl" }[i], value, unit,
+					available_width, &padding[i])) {
 				padding[i] = FIXTOINT(css_unit_len2device_px(
 						style, unit_len_ctx,
 						value, unit));

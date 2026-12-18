@@ -297,7 +297,10 @@ static inline bool layout_flex__base_and_main_sizes(
 					item->basis_length,
 					available_width);
 		} else {
-			item->base_size = FIXTOINT(css_unit_len2device_px(
+			if (!lh__zcalc(ctx->unit_len_ctx, b->style, "fb",
+					item->basis_length, item->basis_unit,
+					available_width, &item->base_size))
+				item->base_size = FIXTOINT(css_unit_len2device_px(
 					b->style, ctx->unit_len_ctx,
 					item->basis_length,
 					item->basis_unit));
@@ -1952,6 +1955,138 @@ done:
 	return ok;
 }
 #undef OCC
+
+/* ---- a calc() of mixed units (Zenix patch 0022, layout_internal.h's lh__zcalc): the expression the CSS rewrite
+ * left in the rule's content string ("zc w=calc(100% - 40px)|ml=..."), worked out here: + - * /, parentheses,
+ * calc(), min(), max(), clamp(); px % em rem vw vh vmin vmax pt ch ex ---- */
+struct zc_ctx { const char *p; const css_unit_ctx *uc; const css_computed_style *st; int base; bool bad; };
+static float zc_sum(struct zc_ctx *z, int depth);
+static void zc_sp(struct zc_ctx *z) { while (*z->p == ' ') z->p++; }
+static float zc_unit(struct zc_ctx *z, css_unit u)
+{
+	return FIXTOFLT(css_unit_len2device_px(z->st, z->uc, F_1, u));
+}
+static float zc_atom(struct zc_ctx *z, int depth, bool *len)
+{
+	zc_sp(z);
+	*len = false;
+	if (depth > 12) { z->bad = true; return 0; }
+	if (*z->p == '(') {
+		z->p++;
+		float v = zc_sum(z, depth + 1);
+		zc_sp(z);
+		if (*z->p == ')') z->p++; else z->bad = true;
+		*len = true;
+		return v;
+	}
+	if ((*z->p >= 'a' && *z->p <= 'z')) {
+		const char *n = z->p;
+		while (*z->p >= 'a' && *z->p <= 'z') z->p++;
+		size_t nl = (size_t)(z->p - n);
+		if (*z->p != '(') { z->bad = true; return 0; }
+		z->p++;
+		float a[3];
+		int k = 0;
+		for (;;) {
+			float v = zc_sum(z, depth + 1);
+			if (k < 3) a[k++] = v;
+			zc_sp(z);
+			if (*z->p == ',') { z->p++; continue; }
+			if (*z->p == ')') z->p++; else z->bad = true;
+			break;
+		}
+		*len = true;
+		if (nl == 4 && !strncmp(n, "calc", 4)) return a[0];
+		if (nl == 3 && !strncmp(n, "min", 3)) { float r = a[0]; for (int i = 1; i < k; i++) if (a[i] < r) r = a[i]; return r; }
+		if (nl == 3 && !strncmp(n, "max", 3)) { float r = a[0]; for (int i = 1; i < k; i++) if (a[i] > r) r = a[i]; return r; }
+		if (nl == 5 && !strncmp(n, "clamp", 5) && k == 3) return a[1] < a[0] ? a[0] : a[1] > a[2] ? a[2] : a[1];
+		z->bad = true;
+		return 0;
+	}
+	float v = 0, f = 0.1f;
+	bool neg = false, any = false;
+	if (*z->p == '-' || *z->p == '+') neg = *z->p++ == '-';
+	while (*z->p >= '0' && *z->p <= '9') { v = v * 10 + (*z->p++ - '0'); any = true; }
+	if (*z->p == '.') for (z->p++; *z->p >= '0' && *z->p <= '9'; f /= 10) { v += (*z->p++ - '0') * f; any = true; }
+	if (!any) { z->bad = true; return 0; }
+	if (neg) v = -v;
+	const char *u = z->p;
+	while ((*z->p >= 'a' && *z->p <= 'z') || *z->p == '%') z->p++;
+	size_t ul = (size_t)(z->p - u);
+	if (!ul) return v;
+	*len = true;
+	if (ul == 1 && *u == '%') { if (z->base < 0) z->bad = true; return v * z->base / 100; }
+	if (ul == 2 && !strncmp(u, "px", 2)) return v;
+	if (ul == 2 && !strncmp(u, "em", 2)) return v * zc_unit(z, CSS_UNIT_EM);
+	if (ul == 3 && !strncmp(u, "rem", 3)) return v * zc_unit(z, CSS_UNIT_REM);
+	if (ul == 2 && !strncmp(u, "vw", 2)) return v * zc_unit(z, CSS_UNIT_VW);
+	if (ul == 2 && !strncmp(u, "vh", 2)) return v * zc_unit(z, CSS_UNIT_VH);
+	if (ul == 4 && !strncmp(u, "vmin", 4)) return v * zc_unit(z, CSS_UNIT_VMIN);
+	if (ul == 4 && !strncmp(u, "vmax", 4)) return v * zc_unit(z, CSS_UNIT_VMAX);
+	if (ul == 2 && !strncmp(u, "pt", 2)) return v * 4 / 3;
+	if (ul == 2 && (!strncmp(u, "ch", 2) || !strncmp(u, "ex", 2))) return v * zc_unit(z, CSS_UNIT_EM) / 2;
+	z->bad = true;
+	return 0;
+}
+static float zc_prod(struct zc_ctx *z, int depth)
+{
+	bool len;
+	float r = zc_atom(z, depth, &len);
+	for (;;) {
+		zc_sp(z);
+		if (*z->p != '*' && *z->p != '/') return r;
+		char op = *z->p++;
+		float b = zc_atom(z, depth, &len);
+		if (op == '*') r *= b;
+		else if (b != 0) r /= b;
+		else z->bad = true;
+	}
+}
+static float zc_sum(struct zc_ctx *z, int depth)
+{
+	float r = zc_prod(z, depth);
+	for (;;) {
+		zc_sp(z);
+		if ((*z->p != '+' && *z->p != '-') || z->bad) return r;
+		char op = *z->p++;
+		float b = zc_prod(z, depth);
+		r = op == '+' ? r + b : r - b;
+	}
+}
+static bool layout_zcalc_eval(const css_unit_ctx *uc, const css_computed_style *style, const char *key, int base,
+		int *px)
+{
+	const css_computed_content_item *it = NULL;
+	size_t kl = strlen(key);
+	if (css_computed_content(style, &it) != CSS_CONTENT_SET || it == NULL)
+		return false;
+	for (; it->type != CSS_COMPUTED_CONTENT_NONE; it++) {
+		if (it->type != CSS_COMPUTED_CONTENT_STRING)
+			continue;
+		const char *s = lwc_string_data(it->data.string);
+		if (strncmp(s, "zc ", 3))
+			continue;
+		for (s += 3; *s; ) {
+			const char *e = strchr(s, '|');
+			if (!strncmp(s, key, kl) && s[kl] == '=') {
+				char buf[256];
+				size_t n = (e ? (size_t)(e - s) : strlen(s)) - kl - 1;
+				if (n >= sizeof buf) return false;
+				memcpy(buf, s + kl + 1, n);
+				buf[n] = 0;
+				struct zc_ctx z = { buf, uc, style, base, false };
+				float v = zc_sum(&z, 0);
+				if (z.bad) return false;
+				*px = (int)(v < 0 ? v - 0.5f : v + 0.5f);
+				return true;
+			}
+			if (!e) break;
+			s = e + 1;
+		}
+	}
+	return false;
+}
+void layout_zcalc_init(void) { layout_zcalc = layout_zcalc_eval; }
 #endif /* ZWEB_JS */
 
 
