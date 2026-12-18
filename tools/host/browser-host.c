@@ -415,7 +415,12 @@ static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x,
                         bitmap_flags_t f)
 { if (quiet) return NSERROR_OK;
     (void)c; (void)bg; (void)f;
-    printf("bitmap %d %d %d %d %06x\n", x, y, w, h, b && b->px ? (unsigned)(b->px[0] << 16 | b->px[1] << 8 | b->px[2]) : 0);
+    unsigned px0 = 0;
+    if (b && b->px) {                   /* (D104: its first pixel over white, as a faded picture shows) */
+        unsigned al = b->px[3];
+        for (int k = 0; k < 3; k++) px0 = px0 << 8 | (b->px[k] * al + 255 * (255 - al)) / 255;
+    }
+    printf("bitmap %d %d %d %d %06x\n", x, y, w, h, px0);
     if (b && b->px && getenv("BMPDUMP")) {      /* (D103) the picture's own pixels as a PPM, and how many are lit */
         static int nd;
         char fn[512];

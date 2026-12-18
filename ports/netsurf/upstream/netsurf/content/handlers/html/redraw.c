@@ -55,6 +55,7 @@
 #include "desktop/scrollbar.h"
 #include "desktop/textarea.h"
 #include "desktop/gui_internal.h"
+#include "desktop/bitmap.h"
 #include "utils/utf8.h"
 
 #include "html/box.h"
@@ -186,7 +187,49 @@ static nserror zop_path(const struct redraw_context *c, const plot_style_t *s,
 { plot_style_t t = zop_ps(s); return zop_real->path(c, &t, p, n, tr); }
 static nserror zop_bitmap(const struct redraw_context *c, struct bitmap *b,
 		int x, int y, int w, int h, colour bg, bitmap_flags_t f)
-{ return zop_real->bitmap(c, b, x, y, w, h, bg, f); }
+{
+	/* (Zenix patch 0027) a faded copy, drawn and given back: the
+	 * alpha (and with premultiplied alpha every channel) scaled */
+	int bw = guit->bitmap->get_width(b), bh = guit->bitmap->get_height(b);
+	int ai = 3, k, r, i;
+	unsigned char *sp, *dp;
+	size_t ss, ds;
+	void *t;
+	nserror e;
+	switch (bitmap_fmt.layout) {
+	case BITMAP_LAYOUT_A8R8G8B8: case BITMAP_LAYOUT_A8B8G8R8: ai = 0; break;
+	case BITMAP_LAYOUT_RGBA8888: case BITMAP_LAYOUT_BGRA8888:
+		ai = (*(const unsigned char *) &(const unsigned int) { 1 }) ? 0 : 3;
+		break;
+	case BITMAP_LAYOUT_ARGB8888: case BITMAP_LAYOUT_ABGR8888:
+		ai = (*(const unsigned char *) &(const unsigned int) { 1 }) ? 3 : 0;
+		break;
+	default: break;
+	}
+	if (bw <= 0 || bh <= 0 || (long) bw * bh > 512L * 512 ||
+			(t = guit->bitmap->create(bw, bh, BITMAP_NONE)) == NULL)
+		return zop_real->bitmap(c, b, x, y, w, h, bg, f);
+	sp = guit->bitmap->get_buffer(b);
+	dp = guit->bitmap->get_buffer(t);
+	ss = guit->bitmap->get_rowstride(b);
+	ds = guit->bitmap->get_rowstride(t);
+	if (sp == NULL || dp == NULL) {
+		guit->bitmap->destroy(t);
+		return zop_real->bitmap(c, b, x, y, w, h, bg, f);
+	}
+	for (r = 0; r < bh; r++)
+		for (i = 0; i < bw * 4; i += 4)
+			for (k = 0; k < 4; k++) {
+				unsigned int v = sp[r * ss + i + k];
+				dp[r * ds + i + k] = bitmap_fmt.pma || k == ai ?
+						(v * zop_a) >> 8 : v;
+			}
+	guit->bitmap->set_opaque(t, false);
+	guit->bitmap->modified(t);
+	e = zop_real->bitmap(c, t, x, y, w, h, bg, f);
+	guit->bitmap->destroy(t);
+	return e;
+}
 static nserror zop_text(const struct redraw_context *c,
 		const plot_font_style_t *fs, int x, int y, const char *t,
 		size_t n)
@@ -219,6 +262,7 @@ static const struct plotter_table *zro_real;
 static float zro_cx, zro_cy, zro_cs = 1, zro_sn;
 static struct rect zro_clip;
 static struct box *zro_box;
+static struct rect zol_clip;		/* (patch 0027: the page's clip, for outlines) */
 static int zro_round(float v)
 { int i = (int) v; return i - (v < i) + (v - (i - (v < i)) >= 0.5f); }
 static int zro_x(float x, float y)
@@ -2141,6 +2185,48 @@ bool html_redraw_box(const html_content *html, struct box *box,
 				padding_width, padding_height, &r,
 				scale, ctx))
 			return false;
+	}
+
+	if (box->parent == NULL)
+		zol_clip = *clip;	/* (the page's: outlines reach past boxes) */
+
+	/* (Zenix patch 0027) outline: a ring of its width outside the
+	 * border box (outline-offset 0), past the box's own clip; NetSurf
+	 * 3.11 drew none (focus rings, highlighted cards) */
+	if (box->style && box->type != BOX_TEXT &&
+			box->type != BOX_INLINE_END && box->type != BOX_INLINE) {
+		css_fixed ow = 0;
+		css_unit ou = CSS_UNIT_PX;
+		css_color oc = 0;
+		uint8_t os = css_computed_outline_style(box->style);
+		if (os != CSS_OUTLINE_STYLE_NONE && os != CSS_OUTLINE_STYLE_INHERIT &&
+				css_computed_outline_width(box->style, &ow, &ou) ==
+				CSS_OUTLINE_WIDTH_WIDTH) {
+			int w = FIXTOINT(css_unit_len2device_px(box->style,
+					&html->unit_len_ctx, ow, ou)) * scale;
+			int x0 = x - border_left - w, y0 = y - border_top - w;
+			int x1 = x + padding_width + border_right + w;
+			int y1 = y + padding_height + border_bottom + w;
+			if (css_computed_outline_color(box->style, &oc) !=
+					CSS_OUTLINE_COLOR_COLOR)
+				css_computed_color(box->style, &oc);
+			if (w > 0 && !nscss_color_is_transparent(oc)) {
+				plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID,
+					.fill_colour = nscss_color_to_ns(oc) };
+				struct rect o[4] = { { x0, y0, x1, y0 + w },
+					{ x0, y1 - w, x1, y1 }, { x0, y0 + w, x0 + w, y1 - w },
+					{ x1 - w, y0 + w, x1, y1 - w } };
+				int k;
+				if (ctx->plot->clip(ctx, &zol_clip) != NSERROR_OK)
+					return false;
+				for (k = 0; k < 4; k++)
+					if (ctx->plot->rectangle(ctx, &ps, &o[k]) !=
+							NSERROR_OK)
+						return false;
+				if (ctx->plot->clip(ctx, &r) != NSERROR_OK)
+					return false;
+			}
+		}
 	}
 
 	/* backgrounds and borders for non-replaced inlines */
