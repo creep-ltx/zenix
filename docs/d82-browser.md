@@ -710,7 +710,19 @@ Zenix patch 0013 and the front end's `zpopup.c` fix them.
   run of text, one flex item. CSS blockifies every child of a flex box: patch 0013 makes an inline element a block
   there, each its own flex item, so the column puts the label above the number. This one is in the core:
   zenith-web gets it too (its grid stays a block: one stat under the other, each label above its number).
-- **Badges and small buttons cut at top and bottom.** FAULT2
+- **Badges and small buttons cut at top and bottom: not fixed yet, cause found by reading** (*read*, not reproduced):
+  the copy's badge (`font-size: 0.7rem; padding: 2px 6px`) and button (`padding: 0.2rem 0.5rem`) paint whole on the
+  PC (every fill and text inside NetSurf's clip, checked) and in FS-UAE at 1x (zwjs-report.png), also when the
+  script builds them with innerHTML as the site does. What differs on the PiStorm is the screen: the kit scales
+  itself by the screen's width (`zt_autoscale`: 1.5x above 1440 pixels, 2x above 2048), and zplot.c's `font_for`
+  multiplies the page's font sizes by that scale while NetSurf lays the page out at 1x (its `scale` option stays
+  100): an 11 px badge is drawn with an 18 px font in a line box of 14 px plus 2 px padding, so the text reaches past
+  its background and the clip of the line, at the top and the bottom. The fix is the page drawn at the kit's
+  scale as a whole: NetSurf's `scale` option (browser_window.c takes it for every new window, and handles the mouse,
+  extents and redraw at that scale) set to the kit's, and `font_for` no longer scaling (NetSurf passes the scaled
+  size when it draws); a fragment's scroll position (unscaled in 3.11's `frag_scroll`) needs zweb.c's `set_scroll`
+  to scale it. Not done in this round: it changes every page on a big screen and needs an FS-UAE run at 1.5x and the
+  partner's eye.
 - **The PDF button did nothing.** Its script (`event.stopPropagation(); printMonth(id)`: an awaited fetch, then
   `w = window.open('', '_blank'); w.document.write(html); w.document.close(); w.print()`) stopped at
   `w.document`: runtime.js's `window.open` returned null. Now `window.open('')` (or `about:blank`) returns a window
