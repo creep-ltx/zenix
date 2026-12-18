@@ -2243,9 +2243,12 @@ bool layout_table(
 						value, unit));
 		}
 
-		/* specified width includes border */
+		/* specified width includes border (Zenix patch 0031: and
+		 * padding: a table's width is its border box's, as
+		 * Firefox's) */
 		table_width -= table->border[LEFT].width +
-				table->border[RIGHT].width;
+				table->border[RIGHT].width +
+				table->padding[LEFT] + table->padding[RIGHT];
 		table_width = table_width < 0 ? 0 : table_width;
 
 		auto_width = table_width;

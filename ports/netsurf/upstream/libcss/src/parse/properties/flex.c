@@ -123,6 +123,15 @@ css_error css__parse_flex(css_language *c,
 			   (error = css__parse_flex_grow(c, vector,
 				ctx, grow_style)) == CSS_OK) {
 			grow = false;
+		} else if (!grow && shrink && token != NULL &&
+				token->type == CSS_TOKEN_NUMBER &&
+			   (error = css__parse_flex_shrink(c, vector,
+				ctx, shrink_style)) == CSS_OK) {
+			/* (Zenix patch 0031: a number after the grow is the
+			 * shrink: "flex: 1 0 0%" was read as grow 1, basis 0
+			 * and a shrink of 0% refused, so the declaration
+			 * was dropped) */
+			shrink = false;
 		} else if ((basis) && 
 			   (error = css__parse_flex_basis(c, vector, 
 				ctx, basis_style)) == CSS_OK) {

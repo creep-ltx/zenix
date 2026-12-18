@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Landing page</title>
+<style>
+*, *::before, *::after { box-sizing: border-box }
+body { margin: 0; font-family: sans-serif; font-size: 16px; line-height: 1.5; color: #212529 }
+.container { max-width: 760px; margin: 0 auto; padding: 0 12px }
+.navbar { background: #212529; padding: 8px 0 } .navbar .container { display: flex; align-items: center; justify-content: space-between }
+.brand { color: #fff; font-size: 20px; text-decoration: none } .nav { display: flex; gap: 16px; list-style: none; margin: 0; padding: 0 } .nav a { color: rgba(255,255,255,.55); text-decoration: none }
+.hero { background: linear-gradient(135deg, #0d6efd, #6610f2); color: #fff; text-align: center; padding: 48px 0 }
+.hero h1 { font-size: 40px; margin: 0 0 8px; font-weight: 300; animation: rise .4s ease-out both } .hero p { font-size: 20px; opacity: .85; margin: 0 0 24px }
+@keyframes rise { from { opacity: 0; transform: translateY(20px) } to { opacity: 1; transform: none } }
+.btn { display: inline-block; padding: 6px 12px; border-radius: 6px; border: 1px solid transparent; text-decoration: none; font-size: 16px }
+.btn-lg { padding: 8px 16px; font-size: 20px } .btn-light { background: #f8f9fa; color: #000 } .btn-outline { border-color: #fff; color: #fff; margin-left: 8px }
+.row { display: flex; flex-wrap: wrap; margin: 0 -12px } .col { flex: 1 0 0%; padding: 0 12px }
+.features { padding: 40px 0 } .feature .icon { width: 48px; height: 48px; border-radius: 8px; background: #0d6efd; margin-bottom: 12px }
+.feature h3 { font-size: 20px; margin: 0 0 8px } .feature p { margin: 0; color: #6c757d }
+.card { border: 1px solid rgba(0,0,0,.175); border-radius: 6px; overflow: hidden } .card-header { background: rgba(0,0,0,.03); padding: 8px 16px; border-bottom: 1px solid rgba(0,0,0,.175) } .card-body { padding: 16px }
+.price { font-size: 32px; font-weight: 500 } .price small { font-size: 14px; color: #6c757d }
+footer { border-top: 1px solid #dee2e6; padding: 16px 0; color: #6c757d; font-size: 14px; text-align: center; margin-top: 24px }
+</style></head><body>
+<nav class="navbar" id="nb"><div class="container"><a class="brand" href="#" id="br">Product</a><ul class="nav" id="nv"><li><a href="#">Features</a></li><li><a href="#">Pricing</a></li><li><a href="#" id="nv3">About</a></li></ul></div></nav>
+<section class="hero" id="hero"><div class="container"><h1 id="ht">Build faster, ship sooner</h1><p id="hp">A tool that does one thing well, on every machine you own.</p><a class="btn btn-lg btn-light" href="#" id="b1">Get started</a><a class="btn btn-lg btn-outline" href="#" id="b2">Learn more</a></div></section>
+<section class="features container" id="ft"><div class="row"><div class="col feature" id="f1"><div class="icon"></div><h3>Fast</h3><p>Starts in a blink, even on old hardware.</p></div><div class="col feature" id="f2"><div class="icon"></div><h3>Small</h3><p>Fits on a floppy with room to spare.</p></div><div class="col feature" id="f3"><div class="icon"></div><h3>Friendly</h3><p>Plain words, sensible defaults.</p></div></div></section>
+<section class="container" id="pr"><div class="row"><div class="col"><div class="card" id="k1"><div class="card-header">Free</div><div class="card-body"><div class="price" id="pz">$0<small>/mo</small></div><p>For trying it out.</p><a class="btn btn-light" href="#" style="border-color:#ccc">Sign up</a></div></div></div><div class="col"><div class="card" id="k2"><div class="card-header">Pro</div><div class="card-body"><div class="price">$9<small>/mo</small></div><p>For daily use.</p><a class="btn" href="#" style="background:#0d6efd;color:#fff">Buy</a></div></div></div></div></section>
+<footer id="fo">© 2026 Product Inc.</footer>
+</body></html>
