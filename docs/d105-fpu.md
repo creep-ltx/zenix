@@ -1,6 +1,6 @@
 # D105: the FPU for ordinary processes (design note)
 
-Status: **revision 2, a design, not built** (revision 1 2026-12-18; revision 2 the same day, after the two
+Status: **revision 2, decided (section 16), being built on branch `d105-fpu`** (revision 1 2026-12-18; revision 2 the same day, after the two
 independent reviews, section 17) (the partner 2026-12-18, docs/decisions.md "programs use the machine's
 hardware": "Zenix programs should use every tool the machine has ... in a safe manner. First step: the FPU for
 processes (68881/2, 68040/060 with Motorola's FPSP), designed in a note with two independent reviews before any kernel
@@ -636,7 +636,14 @@ a claimed interface with checks, and a machine without the part runs the same pr
   program catch an enabled FP exception.
 - **The AGA chipset's extra modes and the PiStorm's RTG** are D62/D63/D65's already.
 
-## 16. Open decisions for the partner
+## 16. Decisions
+
+**Decided 2026-12-18 by the main session (delegated by the partner's "programs use the machine's hardware", decisions.md;
+recorded as delegated decisions):** 1 eager-when-protected: **yes**; 2 a separate package `zenith-web-js-fpu`: **yes**;
+3 step 0 first: **yes, as a measurement build only** (run from `/tmp` on the PiStorm, nothing installed, nothing ships
+without the kernel part); 4 both FPSP parts: **yes**; 5 the Apollo 1260 at step 0: **not now** (it needs the partner at
+the machine; asked separately). The questions as they were put:
+
 
 1. **Isolation on a 68030/68040 with protection on** (5.7): eager-when-protected (complete isolation, a little time on
    those machines; recommended) or lazy everywhere (faster there; a hand-written program could disturb another's FP
