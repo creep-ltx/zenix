@@ -123,6 +123,7 @@ void *memmove(void *d, const void *s, unsigned long n);
 extern volatile u32 ticks;
 u32 hr_time(void);          /* E-clock ticks (eclock_hz), CIA-B timers A+B; wraps after ~1.7 h; never early */
 extern u32 eclock_hz;       /* 709379 (PAL) or 715909 (NTSC), read at boot */
+extern u32 tick_hr;         /* D96: hr_time() at the last tick (SYS_ticks 3) */
 extern volatile u32 par_acks;   /* DESIGN D39: falling edges on the parallel port's ACK line (CIA-A's FLG) since boot,
                                  * counted by the level-2 handler at every read of CIA-A's ICR; DRV_PARACK reads it */
 u32 rtc_read(void);
@@ -924,7 +925,9 @@ void tty_proc_gone(struct proc *p);     /* p is a zombie: its leadership ends, a
 #define MEMA_CHIP    1
 #define MEMA_LOW     2
 #define SYS_memfree  19
-#define SYS_ticks   20   /* 0 -> the 100 Hz tick count (wraps); 1 -> whole seconds since boot (unsigned, F9); 2 -> CLOCK_* bits */
+#define SYS_ticks   20   /* 0 -> the 100 Hz tick count (wraps); 1 -> whole seconds since boot (unsigned, F9); 2 -> CLOCK_* bits;
+                          * 3 -> microseconds into the current second, 0-999,999 (D96: the tick's count and the E-clock
+                          * since the tick; clock.h) */
 #define CLOCK_RTC   1    /* SYS_ticks 2: the battery clock set the time at boot (D21 8.3) */
 #define CLOCK_NET   2    /* SYS_ticks 2: set this boot from a checked source (SYS_settime's second argument 1: sntp) */
 #define SYS_procinfo 21

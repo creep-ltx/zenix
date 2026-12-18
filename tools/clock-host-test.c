@@ -86,6 +86,37 @@ int main(void)
     check(!clockfile_rises(0, 0, 1, fl, fl + day) && !clockfile_rises(0, 0, 0, 0, fl), "a hand-set time never raises it");
     check(clockfile_rises(1, 0, 0, 0, fl), "no file yet: the battery clock writes the first one");
 
+    /* 6. D96: the second's microseconds (SYS_ticks 3): the ticks into the second times 10 ms and the E-clock since the
+     * tick at the PAL or NTSC rate. Every E-clock count of a tick, for both rates, as the kernel's tick and a reader
+     * see them: never back (also across a tick and a second), every step under 10 ms, a reading while the next tick's
+     * interrupt waits (d past the tick's length, or wrapped) held under the tick's end */
+    const u32 rates[2] = { 709379u, 715909u };
+    for (int k = 0; k < 2; k++) {
+        u32 hz = rates[k], per = (hz + 50) / 100, prev = 0, back = 0, big = 0, last = 0;
+        int first = 1;
+        for (u32 sub = 0; sub < 100; sub++)
+            for (u32 d = 0; d < per + 40; d += 3) {
+                u32 us = sub * 10000u + wclock_us_in_tick(d, hz);
+                if (!first && us < prev) back++;
+                if (!first && us - prev >= 10000u) big++;
+                if (us > 999999u) back++;
+                prev = us;
+                first = 0;
+                last = us;
+            }
+        char what[120];
+        snprintf(what, sizeof what, "%s: the second's microseconds never go back and step under 10 ms (%u steps back, %u big)",
+                 k ? "NTSC" : "PAL", (unsigned)back, (unsigned)big);
+        check(!back && !big, what);
+        snprintf(what, sizeof what, "%s: the second ends at 999,999 us or just under (%u)", k ? "NTSC" : "PAL",
+                 (unsigned)last);
+        check(last >= 999900u && last <= 999999u, what);
+        u32 half = wclock_us_in_tick(per / 2, hz);
+        snprintf(what, sizeof what, "%s: half a tick's E-clock is 5 ms (%u us)", k ? "NTSC" : "PAL", (unsigned)half);
+        check(half >= 4990u && half <= 5010u, what);
+        check(wclock_us_in_tick(0xFFFFFFF0u, hz) == 9999u, "a wrapped count (the tick's stamp just after the reading) stays in the tick");
+    }
+
     printf("%s\n", fails ? "clock-host-test: FAILED" : "clock-host-test: ok");
     return fails != 0;
 }

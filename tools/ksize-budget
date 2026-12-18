@@ -211,6 +211,9 @@ start     4850   8200
 # server asked to let go for the session), zine 1,963 -> 1,995 (standard input alone checked; the screen given back);
 # kernel.bin 246,888 -> 247,008: exactly the 800 bytes kept on the mount tests' floppy, whose RAM disk cannot shrink
 # (636 KB leaves no block for /tmp).
+# 2026-12-18 (D96, SYS_ticks 3: the second's microseconds, precise time for gettimeofday and clock_gettime): syscall
+# 7,650 -> 7,800 (7,760), kernel.bin 247,008 -> 247,156, TOTAL 247,100 -> 247,300; ROOM 800 -> 600 (decided by the main
+# session: the mount tests' RAM disk cannot shrink below 637 KB, so the kept room gave way; 652 bytes are left).
 main      6250   1700
 serial    6300   6500
 mem       4900    248
@@ -223,7 +226,7 @@ a3000     2400    100
 blk        460     16
 rtc       1550      4
 proc     13050  13750
-syscall   7650      0
+syscall   7800      0
 vfs      12000   1600
 tty       6000    100
 gfx       9900   2450
@@ -248,5 +251,5 @@ dbg       1200     24
 dbgmod    3700     20
 mmu      24700    300
 embed    51600      0
-TOTAL   247100
-ROOM       800
+TOTAL   247300
+ROOM       600

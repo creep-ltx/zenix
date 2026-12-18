@@ -176,6 +176,9 @@ static inline int sys_settime_checked(u32 t) { return sys3(59, t, 1, 0); }
 #define CLOCK_NET 2     /* sys_clockbits: set this boot from a checked source (sntp) */
 /* who set the time this boot: CLOCK_RTC, CLOCK_NET (negative from a kernel before them) */
 static inline int sys_clockbits(void) { return sys3(20, 2, 0, 0); }
+/* D96: microseconds into the current second (0-999,999; an older kernel: -EINVAL); read between two readings of the
+ * second (sys_uptime or sys_time) that agree */
+static inline int sys_usec(void) { return sys3(20, 3, 0, 0); }
 static inline int sys_isatty(int fd) { return sys3(60, (u32)fd, 0, 0); }
 static inline int sys_getuid(void) { return sys3(61, 0, 0, 0); }
 static inline int sys_getgid(void) { return sys3(62, 0, 0, 0); }

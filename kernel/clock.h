@@ -33,6 +33,18 @@ static inline u32 wclock_now(const struct wclock *c)
     return c->base + c->secs;
 }
 
+/* D96: microseconds into the current tick from d, the E-clock counts since it (hz the E-clock's rate): at most one
+ * tick's worth (a reading while the next tick waits for its interrupt stays below it, so the time never goes back),
+ * d * 2^16 * 10^6 / hz with the scale for PAL or NTSC (no divide; the 68020's 32-bit multiply; masked after the shift,
+ * as Emu68 wants) */
+static inline u32 wclock_us_in_tick(u32 d, u32 hz)
+{
+    if (d > 7159)                       /* (an NTSC tick's E-clock counts: no overflow below) */
+        d = 7159;
+    u32 us = ((d * (hz > 712644u ? 91542u : 92385u)) >> 16) & 0xFFFFu;
+    return us < 1000000u / WCLOCK_HZ ? us : 1000000u / WCLOCK_HZ - 1;
+}
+
 /* set the time to t (seconds since 1970): call with the tick masked, so secs does not move in between */
 static inline void wclock_set(struct wclock *c, u32 t)
 {

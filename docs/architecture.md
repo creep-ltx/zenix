@@ -122,6 +122,12 @@ it. Only the filesystems and the disk are servers (DESIGN.md, "Where the decisio
   after about 1.7 hours) read from hardware alone, so it is never early or late with respect to the tick
   interrupt (the earlier form, tick count plus timer A's position, read 10 ms low between timer A wrapping and
   the interrupt being taken, and always inside the level-2 handler itself).
+- Sub-second time (D96): the tick notes `hr_time()` as it counts (`tick_hr`); `SYS_ticks` 3 answers the microseconds
+  into the current second, the ticks into it (`wclock.sub`) times 10 ms and the E-clock since the tick at the PAL or
+  NTSC rate (`wclock_us_in_tick`, kernel/clock.h: a reading taken while the next tick's interrupt waits is held just
+  under the tick's end, so the time never goes back). The C library's `gettimeofday` and `clock_gettime`
+  (CLOCK_REALTIME, CLOCK_MONOTONIC) read it between two readings of the second that agree: microseconds, where they
+  had whole seconds and 10 ms steps.
 - Battery clock (`kernel/rtc.c`, read once at boot): an Oki MSM6242 or a Ricoh RP5C01 at `0xDC0000`. Before any
   clock register is written the area is checked not to be a mirror of the custom chips (as for the Gayle ID above;
   a write there would land in a chip register: hand-off note C1); the clock then counts only if its seconds are seen
@@ -1014,7 +1020,7 @@ rmdir rename link symlink readlink chmod chown utimes dup dup2 pipe sync isatty`
 index), processes (`spawn wait exit yield sleep getpid kill jobctl procinfo getpriority setpriority setpgid`, and `debug`, the debugger's: section 6, and `guest`, ZINE's guest mode's: below),
 events and signals (`evwait sigaction sigprocmask sigreturn alarm`, section 6), the machine (`reboot`,
 `update`), services (`svc`), memory (`memalloc memfree meminfo`),
-time (`ticks hrtime time settime`; `ticks` with 0 is the 100 Hz tick count, a 32-bit number that wraps after 497 days, and with 1 the whole seconds since boot, the clock's own count that wraps after 136 years (`uptime`; audit 2026-10-26 F9); `time` is the seconds since 1970 as an **unsigned** 32-bit number, good until
+time (`ticks hrtime time settime`; `ticks` with 0 is the 100 Hz tick count, a 32-bit number that wraps after 497 days, and with 1 the whole seconds since boot, the clock's own count that wraps after 136 years (`uptime`; audit 2026-10-26 F9), with 3 the microseconds into the current second (D96, `gettimeofday`); `time` is the seconds since 1970 as an **unsigned** 32-bit number, good until
 2106: the base the battery clock or `settime` gave plus the whole seconds the tick counts itself, `kernel/clock.h`, so
 it does not jump back when the 32-bit tick count wraps after 497 days; audit 2026-10-26 F8), terminal (`ttymode ttyinfo ttyctl ttyintr setfg ttymirror`, and `console`, the
 display's colours: D14 note section 11), environment (`envset

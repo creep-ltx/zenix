@@ -286,6 +286,7 @@ void irq2_c(u32 *rb)
         par_acks++;                     /* the parallel port's ACK (D39): only counted; the plipbox driver reads it */
     if (icr & 1) {
         ticks++;
+        tick_hr = hr_time();            /* D96: where the E-clock was (SYS_clock's fraction of the tick) */
         current->cpu++;                 /* D72: whoever runs at the tick (pid 0: the idle count) */
         wclock_tick(&wclock);
         kbd_tick();
@@ -332,6 +333,7 @@ user:
  * (VPOSR bit 12: OCS $10, ECS $30, AGA $32/$33 are NTSC chips). It drives the 100 Hz tick (latch below) and is what
  * hr_time() counts. */
 u32 eclock_hz = ECLOCK_PAL;
+u32 tick_hr;
 
 /* Time in E-clock ticks (eclock_hz: 709379 Hz on PAL, 715909 on NTSC), the CIA's own clock, read from hardware only: CIA-B
  * timer A counts E-clock pulses down from 0xFFFF, timer B counts timer A's underflows (CRB INMODE 10), so the two

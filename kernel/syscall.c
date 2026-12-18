@@ -661,6 +661,16 @@ void syscall_c(u32 *rb)
     case SYS_ticks:                     /* a1 0: the 100 Hz tick count (wraps after 497 days); 1: whole seconds since boot
                                          * (clock.h's own count, wraps after 136 years; audit 2026-10-26 F9); 2: who set
                                          * the time this boot, the CLOCK_* bits (D21 8.3) */
+        if (a1 == 3) {                  /* D96: the second's microseconds: the ticks into it and the E-clock since the
+                                         * last tick (clock.h) */
+            u32 sub, d;
+            do {                        /* (again if a tick came in between: sub and its E-clock of one tick) */
+                sub = wclock.sub;
+                d = hr_time() - tick_hr;
+            } while (sub != wclock.sub);
+            r = (s32)(sub * (1000000u / WCLOCK_HZ) + wclock_us_in_tick(d, eclock_hz));
+            break;
+        }
         r = a1 == 0 ? (s32)ticks : a1 == 1 ? (s32)wclock.secs : a1 == 2 ? (s32)wclock.trust : -EINVAL;
         break;
     case SYS_procinfo:

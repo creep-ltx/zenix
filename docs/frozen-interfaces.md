@@ -247,7 +247,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   (`kernel/clock.h`); `SYS_settime` takes the same unsigned number. `SYS_ticks`'s argument (audit F9, 2026-10-27): 0
   the 100 Hz tick count (wraps after 497 days), 1 the whole seconds since boot (unsigned, the clock's own count),
   2 who set the time this boot (D21 8.3, branch clock, 2026-10-28): the bits `CLOCK_RTC` 1 (the battery clock at
-  boot) and `CLOCK_NET` 2 (`SYS_settime` with its second argument 1); others -EINVAL. `SYS_settime`'s second argument
+  boot) and `CLOCK_NET` 2 (`SYS_settime` with its second argument 1); 3 (D96, 2026-12-18) the microseconds into the
+  current second of both clocks (`SYS_time`'s and argument 1's: they change second together), 0-999,999; others -EINVAL. `SYS_settime`'s second argument
   (0 for every older caller): 0 clears both bits (a hand-set time), 1 "from a checked source" adds `CLOCK_NET`,
   others -EINVAL. `/var/lib/clock` (`zenix-clock 1 SECONDS`) and `/etc/sntp` (D21 8.3); the anchors file
   `/etc/ssl/anchors` (`ZTA1`, D21 8.1) and the folder `/etc/ssl/local/` for PEM roots.
