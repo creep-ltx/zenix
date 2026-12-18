@@ -748,6 +748,7 @@ char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
  * turned), and its area drawn again every ZAK_MS while one runs. Other
  * properties of a keyframe are not animated (patch 0031 gives the end).
  * ZWEB_ANIM=0 in the environment: none run. */
+#include <stdio.h>
 #include <stdlib.h>
 #include <nsutils/time.h>
 #include "desktop/gui_internal.h"
@@ -1064,14 +1065,37 @@ static void zak_tick(void *p)
 {
 	int i, n = zak_nr;
 	struct rect a[ZAK_R];
+	static int log = -1;
+	static unsigned frames;
+	static uint64_t spent, since;
+	uint64_t t0 = 0, t1;
 	zak_sched = false;
 	if (p != zak_html)
 		return;
 	memcpy(a, zak_area, sizeof a);
 	zak_nr = 0;
+	if (log < 0)
+		log = getenv("ZWEB_ANIMLOG") != NULL;
+	if (log)
+		nsu_getmonotonic_ms(&t0);
 	for (i = 0; i < n; i++)
 		content__request_redraw((struct content *) p, a[i].x0, a[i].y0,
 				a[i].x1 - a[i].x0, a[i].y1 - a[i].y0);
+	if (log) {		/* (ZWEB_ANIMLOG: the frames' cost, every 5 s) */
+		nsu_getmonotonic_ms(&t1);
+		frames++;
+		spent += t1 - t0;
+		if (since == 0)
+			since = t0;
+		if (t1 - since >= 5000) {
+			fprintf(stderr, "zenith-web-js: animations: %u frames in %u ms, "
+					"%u ms drawing them\n", frames,
+					(unsigned) (t1 - since), (unsigned) spent);
+			frames = 0;
+			spent = 0;
+			since = t1;
+		}
+	}
 }
 static void zak_forget(const struct html_content *html)
 {
