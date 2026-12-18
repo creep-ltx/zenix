@@ -266,11 +266,11 @@ static inline css_fixed css_unit__px_per_unit(
 				viewport_height,
 				viewport_width);
 
-	case CSS_UNIT_VH:
-		return FDIV(viewport_width, F_100);
+	case CSS_UNIT_VH:		/* (Zenix: upstream had vh and vw swapped) */
+		return FDIV(viewport_height, F_100);
 
 	case CSS_UNIT_VW:
-		return FDIV(viewport_height, F_100);
+		return FDIV(viewport_width, F_100);
 
 	default:
 		return 0;
@@ -296,12 +296,10 @@ css_fixed css_unit_len2px_mq(
 			unit,
 			ctx->pw);
 
-	/* Ensure we round px_per_unit to the nearest whole number of pixels:
-	 * the use of FIXTOINT() below will truncate. */
-	px_per_unit += F_0_5;
-
-	/* Calculate total number of pixels */
-	return FMUL(length, TRUNCATEFIX(px_per_unit));
+	/* (Zenix: the length times the exact pixels a unit, cut by the
+	 * caller; upstream rounded a unit's pixels first: 50vw of a
+	 * 1366-pixel window was 700, not 683) */
+	return FMUL(length, px_per_unit);
 }
 
 /* Exported function, documented in libcss/unit.h. */
@@ -322,12 +320,10 @@ css_fixed css_unit_len2css_px(
 			unit,
 			ctx->pw);
 
-	/* Ensure we round px_per_unit to the nearest whole number of pixels:
-	 * the use of FIXTOINT() below will truncate. */
-	px_per_unit += F_0_5;
-
-	/* Calculate total number of pixels */
-	return FMUL(length, TRUNCATEFIX(px_per_unit));
+	/* (Zenix: the length times the exact pixels a unit, cut by the
+	 * caller; upstream rounded a unit's pixels first: 50vw of a
+	 * 1366-pixel window was 700, not 683) */
+	return FMUL(length, px_per_unit);
 }
 
 /* Exported function, documented in libcss/unit.h. */
@@ -350,12 +346,10 @@ css_fixed css_unit_len2device_px(
 
 	px_per_unit = css_unit_css2device_px(px_per_unit, ctx->device_dpi);
 
-	/* Ensure we round px_per_unit to the nearest whole number of pixels:
-	 * the use of FIXTOINT() below will truncate. */
-	px_per_unit += F_0_5;
-
-	/* Calculate total number of pixels */
-	return FMUL(length, TRUNCATEFIX(px_per_unit));
+	/* (Zenix: the length times the exact pixels a unit, cut by the
+	 * caller; upstream rounded a unit's pixels first: 50vw of a
+	 * 1366-pixel window was 700, not 683) */
+	return FMUL(length, px_per_unit);
 }
 
 /**

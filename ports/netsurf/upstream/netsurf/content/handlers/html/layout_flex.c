@@ -304,6 +304,19 @@ static inline bool layout_flex__base_and_main_sizes(
 					item->basis_length,
 					item->basis_unit));
 		}
+		/* (Zenix: with box-sizing: border-box the basis is the
+		 * border box's, as a width is: its padding and border are
+		 * not added again below) */
+		if (css_computed_box_sizing(b->style) ==
+				CSS_BOX_SIZING_BORDER_BOX) {
+			int pb = ctx->horizontal ?
+				b->padding[LEFT] + b->padding[RIGHT] +
+				b->border[LEFT].width + b->border[RIGHT].width :
+				b->padding[TOP] + b->padding[BOTTOM] +
+				b->border[TOP].width + b->border[BOTTOM].width;
+			item->base_size = item->base_size > pb ?
+					item->base_size - pb : 0;
+		}
 
 	} else if (item->basis == CSS_FLEX_BASIS_AUTO) {
 		item->base_size = ctx->horizontal ? b->width : b->height;
@@ -395,6 +408,25 @@ static void layout_flex_ctx__populate_item_data(
 		css_computed_flex_grow(b->style, &item->grow);
 
 		layout_flex__base_and_main_sizes(ctx, item, available_width);
+	}
+
+	/* (Zenix: the items in their CSS order, stably; the lines and their
+	 * places are made from this array, the drawing keeps the boxes' own
+	 * order) */
+	for (size_t k = 1; k < i; k++) {
+		struct flex_item_data t = ctx->item.data[k];
+		int32_t ok;
+		size_t j = k;
+		css_computed_order(t.box->style, &ok);
+		while (j > 0) {
+			int32_t oj;
+			css_computed_order(ctx->item.data[j - 1].box->style, &oj);
+			if (oj <= ok)
+				break;
+			ctx->item.data[j] = ctx->item.data[j - 1];
+			j--;
+		}
+		ctx->item.data[j] = t;
 	}
 }
 

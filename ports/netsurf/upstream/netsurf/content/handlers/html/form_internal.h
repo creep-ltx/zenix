@@ -93,6 +93,8 @@ struct form_control {
 
 	bool selected;			/**< Whether control is selected */
 
+	char *placeholder;		/**< (Zenix) its placeholder, or NULL */
+
 	union {
 		struct {
 			int mx, my;

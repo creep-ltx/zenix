@@ -154,6 +154,27 @@ static struct box *html_redraw_find_bg_box(struct box *box)
  * \return true iff successful and redraw should proceed
  */
 
+/**
+ * (Zenix) Where a text's baseline is in a box of a height, in unscaled pixels
+ * from its top: half the leading above the font's ascent, as CSS puts it, with
+ * the Go family's ascent and descent (1935 and 432 of 2048) rounded up as
+ * layout.c's normal line height has them; upstream put it at 0.75 of the
+ * height, so text sat low in tall lines (a 40-pixel line of 14-pixel text:
+ * 30, not 26).
+ */
+static int zbaseline(int height, const plot_font_style_t *fs)
+{
+	int32_t em = fs->size * 4 / 3;		/* (pixels, 10 bits of fraction) */
+	int32_t a, d;
+	if (em > INTTOFIX(1000) || em < 0)
+		em = INTTOFIX(1000);
+	a = ((em * 1935 / 32) + 512) / 1024;
+	d = ((em * 432 / 32) + 512) / 1024;
+	a = (a + 63) / 64;
+	d = (d + 63) / 64;
+	return (height - a - d) / 2 + a;
+}
+
 static bool
 text_redraw(const char *utf8_text,
 	    size_t utf8_len,
@@ -250,7 +271,7 @@ text_redraw(const char *utf8_text,
 			    (ctx->plot->text(ctx,
 					     &plot_fstyle,
 					     x,
-					     y + (int)(height * 0.75 * scale),
+					     y + (int)(zbaseline(height, fstyle) * scale),
 					     utf8_text,
 					     start_idx) != NSERROR_OK))
 				return false;
@@ -296,7 +317,7 @@ text_redraw(const char *utf8_text,
 			    (ctx->plot->text(ctx,
 					     &fstyle_hback,
 					     x,
-					     y + (int)(height * 0.75 * scale),
+					     y + (int)(zbaseline(height, fstyle) * scale),
 					     utf8_text,
 					     endtxt_idx) != NSERROR_OK)) {
 				return false;
@@ -321,7 +342,7 @@ text_redraw(const char *utf8_text,
 					res = ctx->plot->text(ctx,
 							      &plot_fstyle,
 							      x,
-							      y + (int)(height * 0.75 * scale),
+							      y + (int)(zbaseline(height, fstyle) * scale),
 							      utf8_text,
 							      utf8_len);
 					if (res != NSERROR_OK) {
@@ -341,7 +362,7 @@ text_redraw(const char *utf8_text,
 		res = ctx->plot->text(ctx,
 				      &plot_fstyle,
 				      x,
-				      y + (int) (height * 0.75 * scale),
+				      y + (int)(zbaseline(height, fstyle) * scale),
 				      utf8_text,
 				      utf8_len);
 		if (res != NSERROR_OK) {
@@ -1852,6 +1873,24 @@ bool html_redraw_box(const html_content *html, struct box *box,
 			box->gadget->type == GADGET_TEXTBOX)) {
 		textarea_redraw(box->gadget->data.text.ta, x, y,
 				current_background_color, scale, &r, ctx);
+		/* (Zenix) an empty field's placeholder, in grey */
+		if (box->gadget->placeholder != NULL &&
+				textarea_get_text(box->gadget->data.text.ta,
+					NULL, 0) == 1) {
+			plot_font_style_t fs;
+			int base;
+			font_plot_style_from_css(&html->unit_len_ctx,
+					box->style, &fs);
+			base = box->padding[TOP] + zbaseline(box->height, &fs);
+			fs.foreground = 0x757575;
+			fs.background = current_background_color;
+			fs.size *= scale;
+			ctx->plot->text(ctx, &fs,
+				x + (int)(box->padding[LEFT] * scale),
+				y + (int)(base * scale),
+				box->gadget->placeholder,
+				strlen(box->gadget->placeholder));
+		}
 
 	} else if (box->text) {
 		if (!html_redraw_text_box(html, box, x, y, &r, scale,

@@ -929,7 +929,7 @@ static void layout_minmax_block(
 			block->gadget->type == GADGET_FILE ||
 			block->gadget->type == GADGET_TEXTAREA) &&
 			block->style && wtype == CSS_WIDTH_AUTO) {
-		css_fixed size = INTTOFIX(10);
+		css_fixed size = INTTOFIX(13);
 		css_unit unit = CSS_UNIT_EM;
 
 		min = max = FIXTOINT(css_unit_len2device_px(block->style,
@@ -1186,7 +1186,12 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
 
 			/* Check whether box is the box current margin collapses
 			 * to */
+			/* (Zenix: and a flex box, whose margins never
+			 * collapse with its items; without it the margin
+			 * collapsed to a later box and a flex box's own
+			 * margins were lost) */
 			if (box->flags & MAKE_HEIGHT ||
+					box->type == BOX_FLEX ||
 					box->border[TOP].width ||
 					box->padding[TOP] ||
 					(box->style &&
@@ -2509,7 +2514,7 @@ layout_float_find_dimensions(
 				box->gadget->type == GADGET_PASSWORD ||
 				box->gadget->type == GADGET_FILE) {
 			if (width == AUTO) {
-				size = INTTOFIX(10);
+				size = INTTOFIX(13);	/* (Zenix: as wide as Firefox's 20 characters) */
 				width = FIXTOINT(css_unit_len2device_px(
 						box->style, unit_len_ctx,
 						size, unit));
@@ -2689,9 +2694,19 @@ static int line_height(
 
 	lhtype = css_computed_line_height(style, &lhvalue, &lhunit);
 	if (lhtype == CSS_LINE_HEIGHT_NORMAL) {
-		/* Normal => use a constant of 1.3 * font-size */
-		lhvalue = FLTTOFIX(1.3);
-		lhtype = CSS_LINE_HEIGHT_NUMBER;
+		/* (Zenix: the font's own normal, as Firefox has it: its
+		 * ascent and descent each rounded up to whole pixels after
+		 * rounding to 64ths; Zenix draws all text in the Go family,
+		 * 1935 and 432 units of its 2048-unit em: 20 pixels at 16,
+		 * 57 at 48, where upstream's 1.3 em gave 20 and 62) */
+		css_fixed em = css_unit_len2device_px(style, unit_len_ctx,
+				F_1, CSS_UNIT_EM);
+		int32_t a, d;
+		if (em > INTTOFIX(1000))
+			em = INTTOFIX(1000);
+		a = ((em * 1935 / 32) + 512) / 1024;	/* (64ths) */
+		d = ((em * 432 / 32) + 512) / 1024;
+		return (a + 63) / 64 + (d + 63) / 64;
 	}
 
 	if (lhtype == CSS_LINE_HEIGHT_NUMBER ||

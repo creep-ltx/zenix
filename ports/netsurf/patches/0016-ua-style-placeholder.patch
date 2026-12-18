@@ -1,0 +1,264 @@
+Zenix patch 0016: the browser's own style sheet as Firefox's, and placeholders (DESIGN D94, docs/d94-render.md)
+
+What, found by the render harness (tools/browser-render.sh, tools/tests/browser/render/forms.html and typography.html
+against Firefox):
+- resources/default.css: body has no line-height of its own (upstream 1.33: every page without one had taller lines
+  than any other browser); form fields, buttons and lists in 13.333-pixel text with Firefox's boxes (a text field 22
+  pixels tall, a button 2 x 7 pixels of padding, a 13 x 13 checkbox), not the page's text size;
+  and the blocks' margins as Firefox's (p, lists, headings, blockquote, pre, dl/dd, figure; [hidden], template and
+  a closed dialog not shown; details, summary, hgroup, search are blocks);
+- layout.c: a text field without a width is 13 em wide (Firefox's 20 characters), not 10;
+- layout_flex.c: a flex item's flex-basis with box-sizing: border-box is its border box's (padding and border were
+  added on top: three cards of `flex: 1 1 31%` with padding did not fit in a row);
+- form_internal.h, box_textarea.c, form.c, redraw.c: a field's placeholder attribute is kept with the field and
+  drawn in grey while the field is empty (3.11 had no placeholders: an empty search or e-mail field was blank).
+Why: the partner wants pages drawn as a modern browser does; "field text looks too small at 1.5x".
+From: Zenix (2026-12-18).
+
+--- a/netsurf/resources/default.css
++++ b/netsurf/resources/default.css
+@@ -8,16 +8,16 @@
+ 
+ head { display: none; }
+ 
+-body { display: block; margin: 8px; line-height: 1.33; }
++body { display: block; margin: 8px; }
+ 
+ div { display: block; }
+ 
+ h1 { display: block; font-size: 2em; font-weight: bold; margin: .67em 0; }
+-h2 { display: block; font-size: 1.5em; font-weight: bold; margin: .69em 0; }
+-h3 { display: block; font-size: 1.17em; font-weight: bold; margin: .83em 0; }
+-h4 { display: block; font-weight: bold; margin: 1.12em 0; }
+-h5 { display: block; font-size: .83em; font-weight: bold; margin: 1.5em 0; }
+-h6 { display: block; font-size: .75em; font-weight: bold; margin: 1.67em 0; }
++h2 { display: block; font-size: 1.5em; font-weight: bold; margin: .83em 0; }
++h3 { display: block; font-size: 1.17em; font-weight: bold; margin: 1em 0; }
++h4 { display: block; font-weight: bold; margin: 1.33em 0; }
++h5 { display: block; font-size: .83em; font-weight: bold; margin: 1.67em 0; }
++h6 { display: block; font-size: .67em; font-weight: bold; margin: 2.33em 0; }
+ 
+ address { display: block; font-style: italic; }
+ 
+@@ -32,27 +32,27 @@
+ abbr { font-variant: small-caps; }
+ acronym { font-variant: small-caps; }
+ 
+-blockquote { display: block; margin: 1.12em 40px;}
++blockquote { display: block; margin: 1em 40px;}
+ 
+ q { font-style: italic; }
+ 
+ sub { vertical-align: sub; font-size: .83em; }
+ sup { vertical-align: super; font-size: .83em; }
+ 
+-p { display: block; margin: 1.12em 0; }
++p { display: block; margin: 1em 0; }
+ 
+ br[clear=left] { clear: left; }
+ br[clear=right] { clear: right; }
+ br[clear=all] { clear: both; }
+ 
+-pre { display: block; font-family: monospace; white-space: pre; margin-bottom: 1em; }
++pre { display: block; font-family: monospace; white-space: pre; margin: 1em 0; }
+ 
+ ins { color: green; text-decoration: underline; }
+ del { color: red; text-decoration: line-through; }
+ 
+-ul { display: block; padding-left: 40px; margin: 1.12em 0;
++ul { display: block; padding-left: 40px; margin: 1em 0;
+ 	list-style-type: disc; }
+-ol { display: block; padding-left: 40px; margin: 1.12em 0;
++ol { display: block; padding-left: 40px; margin: 1em 0;
+ 	list-style-type: decimal; }
+ li { display: list-item; }
+ 
+@@ -61,12 +61,12 @@
+ 
+ ol ul, ul ol, ul ul, ol ol { margin-top: 0; margin-bottom: 0; }
+ 
+-dl { display: block; padding-left: 1.5em; margin: 1em; }
+-dt { display: block; font-weight: bold; }
+-dd { display: block; padding-left: 1em; margin-bottom: 0.3em; }
++dl { display: block; margin: 1em 0; }
++dt { display: block; }
++dd { display: block; margin-left: 40px; }
+ 
+-dir { display: block; padding-left: 1.5em; margin: 1.12em 0; }
+-menu { display: block; padding-left: 1.5em; margin: 1.12em 0; }
++dir { display: block; padding-left: 40px; margin: 1em 0; }
++menu { display: block; padding-left: 40px; margin: 1em 0; }
+ 
+ table { display: table; border-spacing: 2px; }
+ 
+@@ -113,16 +113,16 @@
+ 
+ input, button { background-color: #fff; color: #000; text-align: left;
+ 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
+-	border: 1px solid #444; padding: 2px 3px; line-height: 1.33;
+-	margin: 1px; box-sizing: border-box; }
++	border: 1px solid #767676; padding: 2px 3px; line-height: normal;
++	margin: 0; box-sizing: border-box; font-size: 13.333px; }
+ input[disabled] { background-color: #ddd; color: #333; }
+ input[type=button], input[type=reset], input[type=submit], button {
+ 	background-color: #d9d9d9; color: #000; text-align: center;
+-	border: 2px outset #d9d9d9; padding: 1px 0.5em; }
++	background-color: #e9e9ed; border: 1px solid #8f8f9d; padding: 2px 7px; }
+ input[type=image] { background-color: transparent; color: #000;
+ 	border: none; padding: 0 2px; box-sizing: content-box; }
+ input[type=checkbox], input[type=radio] { background-color: transparent;
+-	border: none; padding: 0 0.1em; }
++	border: none; padding: 0; width: 13px; height: 13px; margin: 3px 3px 3px 4px; }
+ input[type=file] { background-color: #d9d9d9; color: #000; font-style: italic;
+ 	border: 2px inset #d9d9d9; padding: 1px 2px; }
+ input[align=left] { float: left; }
+@@ -130,23 +130,26 @@
+ 
+ select { background-color: #d9d9d9; color: #000; text-align: left;
+ 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
+-	border: medium inset #d9d9d9; padding: 1px 3px 1px 2px;
+-	white-space: nowrap; margin: 1px; }
+-select:after { content: "\25bc"; border-left: 2px ridge #d9d9d9; }
++	border: 1px solid #8f8f9d; padding: 2px 4px; background-color: #e9e9ed;
++	white-space: nowrap; margin: 0; font-size: 13.333px; }
++select:after { content: "\25bc"; padding-left: 4px; font-size: 9px; }
+ 
+ textarea { background-color: #fff; color: #000; text-align: left;
+-	font-family: monospace; width: auto; height: auto; overflow: scroll;
+-	margin: 1px; border: 1px solid #333; padding: 1px 3px; }
++	font-family: monospace; width: auto; height: auto; overflow: auto;
++	margin: 0; border: 1px solid #767676; padding: 2px; font-size: 13.333px; }
+ textarea[disabled] { background-color: #ddd; color: #333; }
+ 
+-fieldset { display: block; border: thin solid #888; margin: 1.12em 0; }
++fieldset { display: block; border: 2px groove #c0c0c0; margin: 0 2px; padding: .35em .75em .625em; }
+ 
+ noembed, script, style, title { display: none; }
+ 
+ /* HTML5 elements */
+-article, aside, figcaption, figure, footer, header, main, nav, section {
++article, aside, figcaption, figure, footer, header, main, nav, section,
++details, summary, hgroup, search {
+ 	display: block;
+ }
++figure { margin: 1em 40px; }
++[hidden], template, dialog:not([open]) { display: none; }
+ 
+ mark {
+ 	background: yellow;
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -929,7 +929,7 @@
+ 			block->gadget->type == GADGET_FILE ||
+ 			block->gadget->type == GADGET_TEXTAREA) &&
+ 			block->style && wtype == CSS_WIDTH_AUTO) {
+-		css_fixed size = INTTOFIX(10);
++		css_fixed size = INTTOFIX(13);
+ 		css_unit unit = CSS_UNIT_EM;
+ 
+ 		min = max = FIXTOINT(css_unit_len2device_px(block->style,
+@@ -2512,7 +2512,7 @@
+ 				box->gadget->type == GADGET_PASSWORD ||
+ 				box->gadget->type == GADGET_FILE) {
+ 			if (width == AUTO) {
+-				size = INTTOFIX(10);
++				size = INTTOFIX(13);	/* (Zenix: as wide as Firefox's 20 characters) */
+ 				width = FIXTOINT(css_unit_len2device_px(
+ 						box->style, unit_len_ctx,
+ 						size, unit));
+--- a/netsurf/content/handlers/html/layout_flex.c
++++ b/netsurf/content/handlers/html/layout_flex.c
+@@ -304,6 +304,19 @@
+ 					item->basis_length,
+ 					item->basis_unit));
+ 		}
++		/* (Zenix: with box-sizing: border-box the basis is the
++		 * border box's, as a width is: its padding and border are
++		 * not added again below) */
++		if (css_computed_box_sizing(b->style) ==
++				CSS_BOX_SIZING_BORDER_BOX) {
++			int pb = ctx->horizontal ?
++				b->padding[LEFT] + b->padding[RIGHT] +
++				b->border[LEFT].width + b->border[RIGHT].width :
++				b->padding[TOP] + b->padding[BOTTOM] +
++				b->border[TOP].width + b->border[BOTTOM].width;
++			item->base_size = item->base_size > pb ?
++					item->base_size - pb : 0;
++		}
+ 
+ 	} else if (item->basis == CSS_FLEX_BASIS_AUTO) {
+ 		item->base_size = ctx->horizontal ? b->width : b->height;
+--- a/netsurf/content/handlers/html/form_internal.h
++++ b/netsurf/content/handlers/html/form_internal.h
+@@ -93,6 +93,8 @@
+ 
+ 	bool selected;			/**< Whether control is selected */
+ 
++	char *placeholder;		/**< (Zenix) its placeholder, or NULL */
++
+ 	union {
+ 		struct {
+ 			int mx, my;
+--- a/netsurf/content/handlers/html/box_textarea.c
++++ b/netsurf/content/handlers/html/box_textarea.c
+@@ -400,6 +400,23 @@
+ 	/* Hand reference to dom text over to gadget */
+ 	gadget->data.text.initial = dom_text;
+ 
++	/* (Zenix) the placeholder, drawn while the field is empty */
++	{
++		dom_string *name = NULL, *ph = NULL;
++		if (gadget->placeholder == NULL &&
++				dom_string_create((const uint8_t *) "placeholder",
++					11, &name) == DOM_NO_ERR) {
++			if (dom_element_get_attribute(node, name, &ph) ==
++					DOM_NO_ERR && ph != NULL) {
++				if (dom_string_byte_length(ph) > 0)
++					gadget->placeholder =
++						strdup(dom_string_data(ph));
++				dom_string_unref(ph);
++			}
++			dom_string_unref(name);
++		}
++	}
++
+ 	gadget->data.text.ta = textarea_create(ta_flags, &ta_setup,
+ 			box_textarea_callback, &gadget->data.text.data);
+ 
+--- a/netsurf/content/handlers/html/form.c
++++ b/netsurf/content/handlers/html/form.c
+@@ -1462,6 +1462,7 @@
+ 	free(control->name);
+ 	free(control->value);
+ 	free(control->initial_value);
++	free(control->placeholder);
+ 	if (control->last_synced_value != NULL) {
+ 		free(control->last_synced_value);
+ 	}
+--- a/netsurf/content/handlers/html/redraw.c
++++ b/netsurf/content/handlers/html/redraw.c
+@@ -1873,6 +1873,24 @@
+ 			box->gadget->type == GADGET_TEXTBOX)) {
+ 		textarea_redraw(box->gadget->data.text.ta, x, y,
+ 				current_background_color, scale, &r, ctx);
++		/* (Zenix) an empty field's placeholder, in grey */
++		if (box->gadget->placeholder != NULL &&
++				textarea_get_text(box->gadget->data.text.ta,
++					NULL, 0) == 1) {
++			plot_font_style_t fs;
++			int base;
++			font_plot_style_from_css(&html->unit_len_ctx,
++					box->style, &fs);
++			base = box->padding[TOP] + zbaseline(box->height, &fs);
++			fs.foreground = 0x757575;
++			fs.background = current_background_color;
++			fs.size *= scale;
++			ctx->plot->text(ctx, &fs,
++				x + (int)(box->padding[LEFT] * scale),
++				y + (int)(base * scale),
++				box->gadget->placeholder,
++				strlen(box->gadget->placeholder));
++		}
+ 
+ 	} else if (box->text) {
+ 		if (!html_redraw_text_box(html, box, x, y, &r, scale,

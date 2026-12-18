@@ -400,6 +400,23 @@ bool box_textarea_create_textarea(html_content *html,
 	/* Hand reference to dom text over to gadget */
 	gadget->data.text.initial = dom_text;
 
+	/* (Zenix) the placeholder, drawn while the field is empty */
+	{
+		dom_string *name = NULL, *ph = NULL;
+		if (gadget->placeholder == NULL &&
+				dom_string_create((const uint8_t *) "placeholder",
+					11, &name) == DOM_NO_ERR) {
+			if (dom_element_get_attribute(node, name, &ph) ==
+					DOM_NO_ERR && ph != NULL) {
+				if (dom_string_byte_length(ph) > 0)
+					gadget->placeholder =
+						strdup(dom_string_data(ph));
+				dom_string_unref(ph);
+			}
+			dom_string_unref(name);
+		}
+	}
+
 	gadget->data.text.ta = textarea_create(ta_flags, &ta_setup,
 			box_textarea_callback, &gadget->data.text.data);
 

@@ -1,0 +1,217 @@
+Zenix patch 0015: CSS units, a flex box's margins and order, the font's own line height and baseline (DESIGN D94,
+docs/d94-render.md)
+
+What, found by the render harness (tools/browser-render.sh: tools/tests/browser/render/ against Firefox):
+- libcss: vh was the viewport's width and vw its height (upstream's swap); and every length was its unit's pixels
+  rounded to a whole pixel first, times the length (50vw of a 1366-pixel window 700, not 683): now the exact pixels a
+  unit, times the length;
+- layout.c: a flex box's own top and bottom margins were lost when it had no border or padding (the margin
+  collapsed on to a later box); a flex box now ends a margin's collapse like a box with its own overflow;
+- layout_flex.c: `order` (the items are placed in their CSS order, stably; drawn in the boxes' order);
+- layout.c: line-height: normal is the font's (the Go family that Zenix draws everything in: its ascent and descent
+  each rounded up, as Firefox has them; 20 pixels at 16, 57 at 48), not 1.3 em (62 at 48);
+- redraw.c: a text's baseline is half the leading above the font's ascent, as CSS puts it, not 0.75 of the box's
+  height (text sat low in tall lines).
+Why: the partner wants pages drawn as a modern browser does; these were measured gaps (docs/d94-render.md section 3).
+From: Zenix (2026-12-18).
+
+--- a/libcss/src/select/unit.c
++++ b/libcss/src/select/unit.c
+@@ -266,11 +266,11 @@
+ 				viewport_height,
+ 				viewport_width);
+ 
+-	case CSS_UNIT_VH:
+-		return FDIV(viewport_width, F_100);
++	case CSS_UNIT_VH:		/* (Zenix: upstream had vh and vw swapped) */
++		return FDIV(viewport_height, F_100);
+ 
+ 	case CSS_UNIT_VW:
+-		return FDIV(viewport_height, F_100);
++		return FDIV(viewport_width, F_100);
+ 
+ 	default:
+ 		return 0;
+@@ -296,12 +296,10 @@
+ 			unit,
+ 			ctx->pw);
+ 
+-	/* Ensure we round px_per_unit to the nearest whole number of pixels:
+-	 * the use of FIXTOINT() below will truncate. */
+-	px_per_unit += F_0_5;
+-
+-	/* Calculate total number of pixels */
+-	return FMUL(length, TRUNCATEFIX(px_per_unit));
++	/* (Zenix: the length times the exact pixels a unit, cut by the
++	 * caller; upstream rounded a unit's pixels first: 50vw of a
++	 * 1366-pixel window was 700, not 683) */
++	return FMUL(length, px_per_unit);
+ }
+ 
+ /* Exported function, documented in libcss/unit.h. */
+@@ -322,12 +320,10 @@
+ 			unit,
+ 			ctx->pw);
+ 
+-	/* Ensure we round px_per_unit to the nearest whole number of pixels:
+-	 * the use of FIXTOINT() below will truncate. */
+-	px_per_unit += F_0_5;
+-
+-	/* Calculate total number of pixels */
+-	return FMUL(length, TRUNCATEFIX(px_per_unit));
++	/* (Zenix: the length times the exact pixels a unit, cut by the
++	 * caller; upstream rounded a unit's pixels first: 50vw of a
++	 * 1366-pixel window was 700, not 683) */
++	return FMUL(length, px_per_unit);
+ }
+ 
+ /* Exported function, documented in libcss/unit.h. */
+@@ -350,12 +346,10 @@
+ 
+ 	px_per_unit = css_unit_css2device_px(px_per_unit, ctx->device_dpi);
+ 
+-	/* Ensure we round px_per_unit to the nearest whole number of pixels:
+-	 * the use of FIXTOINT() below will truncate. */
+-	px_per_unit += F_0_5;
+-
+-	/* Calculate total number of pixels */
+-	return FMUL(length, TRUNCATEFIX(px_per_unit));
++	/* (Zenix: the length times the exact pixels a unit, cut by the
++	 * caller; upstream rounded a unit's pixels first: 50vw of a
++	 * 1366-pixel window was 700, not 683) */
++	return FMUL(length, px_per_unit);
+ }
+ 
+ /**
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -1186,7 +1186,12 @@
+ 
+ 			/* Check whether box is the box current margin collapses
+ 			 * to */
++			/* (Zenix: and a flex box, whose margins never
++			 * collapse with its items; without it the margin
++			 * collapsed to a later box and a flex box's own
++			 * margins were lost) */
+ 			if (box->flags & MAKE_HEIGHT ||
++					box->type == BOX_FLEX ||
+ 					box->border[TOP].width ||
+ 					box->padding[TOP] ||
+ 					(box->style &&
+@@ -2687,9 +2692,19 @@
+ 
+ 	lhtype = css_computed_line_height(style, &lhvalue, &lhunit);
+ 	if (lhtype == CSS_LINE_HEIGHT_NORMAL) {
+-		/* Normal => use a constant of 1.3 * font-size */
+-		lhvalue = FLTTOFIX(1.3);
+-		lhtype = CSS_LINE_HEIGHT_NUMBER;
++		/* (Zenix: the font's own normal, as Firefox has it: its
++		 * ascent and descent each rounded up to whole pixels after
++		 * rounding to 64ths; Zenix draws all text in the Go family,
++		 * 1935 and 432 units of its 2048-unit em: 20 pixels at 16,
++		 * 57 at 48, where upstream's 1.3 em gave 20 and 62) */
++		css_fixed em = css_unit_len2device_px(style, unit_len_ctx,
++				F_1, CSS_UNIT_EM);
++		int32_t a, d;
++		if (em > INTTOFIX(1000))
++			em = INTTOFIX(1000);
++		a = ((em * 1935 / 32) + 512) / 1024;	/* (64ths) */
++		d = ((em * 432 / 32) + 512) / 1024;
++		return (a + 63) / 64 + (d + 63) / 64;
+ 	}
+ 
+ 	if (lhtype == CSS_LINE_HEIGHT_NUMBER ||
+--- a/netsurf/content/handlers/html/layout_flex.c
++++ b/netsurf/content/handlers/html/layout_flex.c
+@@ -396,6 +396,25 @@
+ 
+ 		layout_flex__base_and_main_sizes(ctx, item, available_width);
+ 	}
++
++	/* (Zenix: the items in their CSS order, stably; the lines and their
++	 * places are made from this array, the drawing keeps the boxes' own
++	 * order) */
++	for (size_t k = 1; k < i; k++) {
++		struct flex_item_data t = ctx->item.data[k];
++		int32_t ok;
++		size_t j = k;
++		css_computed_order(t.box->style, &ok);
++		while (j > 0) {
++			int32_t oj;
++			css_computed_order(ctx->item.data[j - 1].box->style, &oj);
++			if (oj <= ok)
++				break;
++			ctx->item.data[j] = ctx->item.data[j - 1];
++			j--;
++		}
++		ctx->item.data[j] = t;
++	}
+ }
+ 
+ /**
+--- a/netsurf/content/handlers/html/redraw.c
++++ b/netsurf/content/handlers/html/redraw.c
+@@ -154,6 +154,27 @@
+  * \return true iff successful and redraw should proceed
+  */
+ 
++/**
++ * (Zenix) Where a text's baseline is in a box of a height, in unscaled pixels
++ * from its top: half the leading above the font's ascent, as CSS puts it, with
++ * the Go family's ascent and descent (1935 and 432 of 2048) rounded up as
++ * layout.c's normal line height has them; upstream put it at 0.75 of the
++ * height, so text sat low in tall lines (a 40-pixel line of 14-pixel text:
++ * 30, not 26).
++ */
++static int zbaseline(int height, const plot_font_style_t *fs)
++{
++	int32_t em = fs->size * 4 / 3;		/* (pixels, 10 bits of fraction) */
++	int32_t a, d;
++	if (em > INTTOFIX(1000) || em < 0)
++		em = INTTOFIX(1000);
++	a = ((em * 1935 / 32) + 512) / 1024;
++	d = ((em * 432 / 32) + 512) / 1024;
++	a = (a + 63) / 64;
++	d = (d + 63) / 64;
++	return (height - a - d) / 2 + a;
++}
++
+ static bool
+ text_redraw(const char *utf8_text,
+ 	    size_t utf8_len,
+@@ -250,7 +271,7 @@
+ 			    (ctx->plot->text(ctx,
+ 					     &plot_fstyle,
+ 					     x,
+-					     y + (int)(height * 0.75 * scale),
++					     y + (int)(zbaseline(height, fstyle) * scale),
+ 					     utf8_text,
+ 					     start_idx) != NSERROR_OK))
+ 				return false;
+@@ -296,7 +317,7 @@
+ 			    (ctx->plot->text(ctx,
+ 					     &fstyle_hback,
+ 					     x,
+-					     y + (int)(height * 0.75 * scale),
++					     y + (int)(zbaseline(height, fstyle) * scale),
+ 					     utf8_text,
+ 					     endtxt_idx) != NSERROR_OK)) {
+ 				return false;
+@@ -321,7 +342,7 @@
+ 					res = ctx->plot->text(ctx,
+ 							      &plot_fstyle,
+ 							      x,
+-							      y + (int)(height * 0.75 * scale),
++							      y + (int)(zbaseline(height, fstyle) * scale),
+ 							      utf8_text,
+ 							      utf8_len);
+ 					if (res != NSERROR_OK) {
+@@ -341,7 +362,7 @@
+ 		res = ctx->plot->text(ctx,
+ 				      &plot_fstyle,
+ 				      x,
+-				      y + (int) (height * 0.75 * scale),
++				      y + (int)(zbaseline(height, fstyle) * scale),
+ 				      utf8_text,
+ 				      utf8_len);
+ 		if (res != NSERROR_OK) {

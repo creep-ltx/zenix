@@ -1462,6 +1462,7 @@ void form_free_control(struct form_control *control)
 	free(control->name);
 	free(control->value);
 	free(control->initial_value);
+	free(control->placeholder);
 	if (control->last_synced_value != NULL) {
 		free(control->last_synced_value);
 	}
