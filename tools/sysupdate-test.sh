@@ -465,16 +465,18 @@ part_o() {
         "$([ "$(has $d/o44 'refused')" = bad ] && [ "$(has $d/o44 "Zenix .*\($VC\) is ready on the boot partition")" = ok ] && [ "$(has $d/o44 '^r44=0')" = ok ] && echo ok || echo bad)"
     check "o: 4. one reboot: zup installs Zenix $VC, init installs what waited (zpkg --staged) before the login" \
         "$(inorder $L 'sh /tests/so5.sh' "^zup: installed Zenix .*\($VC\)" "^zpkg: [0-9]+ packages? installed with Zenix" 'zenix:/# ')"
+    # (-Qu says nothing but zpkg's "the clock is behind the package list's date" note: the machine has no battery clock
+    # ("clock: none") and its time stays more than a day behind the lists, which are dated the day the test runs; D99)
     check "o: ... everything current: /bin/deskprefs and its page are sysutils' alone, zpkg -Qu names nothing, zpkg -Syu: up to date" \
         "$([ "$(has $d/o45 "\($VC\) m68k")" = ok ] && [ "$(grep -ac 'is owned by' $d/o46)" = 2 ] && [ "$(grep -ac 'is owned by sysutils' $d/o46)" = 2 ] &&
-            [ "$(grep -avc '^r47=' $d/o47)" = 0 ] && [ "$(has $d/o48 '^zpkg: everything is up to date')" = ok ] && echo ok || echo bad)"
+            [ "$(grep -av '^r47=' $d/o47 | grep -avc "clock is behind")" = 0 ] && [ "$(has $d/o48 '^zpkg: everything is up to date')" = ok ] && echo ok || echo bad)"
     check "o: 5. the new zpkg: a live move (/bin/rev to coreutils) with a new system of the same interface level: the move installed live (D76), the system written, a restart asked" \
         "$([ "$(has $d/o50 "Zenix .*\($VD\) is ready on the boot partition")" = ok ] && [ "$(has $d/o50 '^zup: installing')" = ok ] &&
             [ "$(grep -a '^zpkg: ' $d/o50 | tail -1)" = "zpkg: restart to finish the system update (Zenix 0.2, $VD)" ] && echo ok || echo bad)"
     check "o: 6. one reboot: Zenix $VD and the staged packages; /bin/rev is coreutils' alone and works; -Qu nothing; -Syu up to date" \
         "$([ "$(inorder $L 'sh /tests/so6.sh' "^zup: installed Zenix .*\($VD\)" 'zenix:/# ')" = ok ] &&
             [ "$(has $d/o51 "\($VD\) m68k")" = ok ] && [ "$(grep -ac 'is owned by' $d/o52)" = 1 ] && [ "$(has $d/o52 '/bin/rev is owned by coreutils')" = ok ] &&
-            [ "$(grep -avc '^r53=' $d/o53)" = 0 ] && [ "$(has $d/o54 '^zpkg: everything is up to date')" = ok ] && [ "$(has $d/o55 'one restart')" = ok ] && echo ok || echo bad)"
+            [ "$(grep -av '^r53=' $d/o53 | grep -avc "clock is behind")" = 0 ] && [ "$(has $d/o54 '^zpkg: everything is up to date')" = ok ] && [ "$(has $d/o55 'one restart')" = ok ] && echo ok || echo bad)"
     python3 -I - $d/root-after.img $W/ro3 <<'PYEOF' >$d/vers.log 2>&1
 import sys, subprocess, os, re
 sys.path.insert(0, "tools"); import mkrepo
