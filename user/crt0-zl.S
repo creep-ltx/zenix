@@ -14,6 +14,11 @@ _start:
 1:  .ascii  ZL_PATH
     .space  24 - (. - 1b)               /* the path, 0-padded to 24 bytes (at most 23 characters) */
 _entry:
+#ifdef ZENIX_FPU
+    /* DESIGN D105 (docs/d105-fpu.md 5.3, 8.2): an FPU build: every operation rounded to double, round to nearest, no
+     * traps (FENV_FPCR_DFL), before any of the program's code runs */
+    fmove.l #0x80,%fpcr
+#endif
     move.l  #main,-(%sp)
     jsr     _zlstart                    /* never returns */
 2:  bra.s   2b

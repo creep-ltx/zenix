@@ -42,6 +42,13 @@ UDIAG   ?=
 # libgcc's 64-bit helpers (__udivdi3, __muldi3) in the default multilib use the 64-bit mulu.l/divu.l themselves; the
 # 68060 multilib's do not and run on every 68020+, so that one is linked (the check below covers it too)
 LIBGCC  := $(shell $(CC) -mcpu=68060 -msoft-float -print-libgcc-file-name 2>/dev/null)
+# DESIGN D105 (docs/d105-fpu.md 8): FPU=1 builds the programs and the C library for the FPU (in a build directory of
+# its own: not tracked as a dependency; the kernel stays soft-float): -m68881 (every 68881/2, 68040, 68060 and Emu68
+# runs what gcc emits for -m68020-60 -m68881: 8.1), each operation rounded as C says (8.2), no jump tables in the code
+# (tools/check-fpu.sh reads it), the flags recorded in each object (8.4). libgcc stays the soft multilib's: only its
+# float-returning helpers differ, and the FPU C library carries those (libc/zenix/fltdi.c).
+FPU     ?=
+UFLOAT  := $(if $(FPU),-m68881 -fexcess-precision=standard -fno-jump-tables -frecord-gcc-switches,-msoft-float)
 
 KOBJS := $(BUILD)/start.o $(BUILD)/main.o $(BUILD)/serial.o $(BUILD)/mem.o $(BUILD)/ide.o $(BUILD)/emmc.o $(BUILD)/floppy.o $(BUILD)/input.o $(BUILD)/audio.o $(BUILD)/a3000.o $(BUILD)/blk.o $(BUILD)/rtc.o $(BUILD)/proc.o $(BUILD)/syscall.o $(BUILD)/vfs.o $(BUILD)/tty.o $(BUILD)/gfx.o $(BUILD)/term.o $(BUILD)/confont.o $(BUILD)/kbd.o $(BUILD)/ipc.o $(BUILD)/svc.o $(BUILD)/seg.o $(BUILD)/event.o $(BUILD)/signal.o $(BUILD)/random.o $(BUILD)/sock.o $(BUILD)/drv.o $(BUILD)/zine.o $(BUILD)/cache.o $(BUILD)/mmu.o $(BUILD)/gcon.o $(BUILD)/chips.o $(BUILD)/dbg.o $(BUILD)/card.o $(BUILD)/gfpu.o $(BUILD)/embed.o
 
@@ -55,7 +62,7 @@ UAPPS := diskd init sh ls cat echo pwd ps free wc grep uname hello spin crash ba
           rz cryptotest ssh ssh-keygen wget sntp zpkg sumi maki markdown ahiru ctop zine unlha zinstall conmirror keymap screenprefs mouseprefs pidisplay files show ttf2font \
           play modplay lsusb lua make zld zas tcc zdb \
           frotz adventure arithmetic banner fortune hangman number rain robots tetris worm worms wump zintro
-UCFLAGS := -m68020-60 -msoft-float -ffreestanding -fno-builtin -nostdlib \
+UCFLAGS := -m68020-60 $(UFLOAT) -ffreestanding -fno-builtin -nostdlib \
            -O2 -g -Wall -Wextra -fno-strict-aliasing -fno-common -ffunction-sections -fdata-sections
 UCFLAGS += $(UDIAG)
 # Stack sizes written into each program's ZEXE header (the loader gives this much; no guard below it). Default 16 KB;
@@ -735,7 +742,7 @@ $(BUILD)/libzt.1: $(BUILD)/libzt.puelf $(BUILD)/zl/libzt.list tools/mkzexe.py to
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --exports $(BUILD)/zl/libzt.list $< $@
 $(BUILD)/crt0-zl.o: user/crt0-zl.S $(BUILD)/zl/libzt-abi.h | $(BUILD)
-	$(CC) $(ASFLAGS) -DZL_PATH='"/lib/libzt.1"' -include $(BUILD)/zl/libzt-abi.h $< -o $@
+	$(CC) $(ASFLAGS) $(if $(FPU),-m68881 -DZENIX_FPU) -DZL_PATH='"/lib/libzt.1"' -include $(BUILD)/zl/libzt-abi.h $< -o $@
 # every object of a library program leaves a5 to the library (mkzexe refuses a program whose code names it)
 ZLAPPOBJS := $(patsubst %,$(BUILD)/zn-%.no,zenith panel launch desk cal zclock) $(patsubst %,$(BUILD)/zf-%.no,main list ops pics) \
     $(patsubst %,$(BUILD)/ze-%.no,buf edit syn) $(BUILD)/zv-zview.no $(BUILD)/zs-settings.no $(BUILD)/zterm.no \
@@ -1324,7 +1331,7 @@ LIBZ_SHARED := zmalloc zenv zout zerrtab zsig zpoll zsock zhelp zpw zpty zscr
 LIBC_PORT = libc/zenix/sys.c libc/zenix/pathtime.c libc/zenix/start.c libc/zenix/stdio.c libc/zenix/strerror.c libc/zenix/dprintf.c libc/zenix/dirent.c \
              libc/zenix/divdi3.c libc/zenix/termios.c libc/zenix/spawn.c libc/zenix/pwd.c libc/zenix/glob.c libc/zenix/regcomp.c \
              libc/zenix/locale.c \
-             user/regex.c $(LIBZ_SHARED:%=user/%.c)
+             user/regex.c $(LIBZ_SHARED:%=user/%.c) $(if $(FPU),libc/zenix/fltdi.c)
 LIBC_O2 := $(filter newlib/libc/machine/m68k/%,$(LIBC_SRCS)) \
            $(addprefix newlib/libc/string/,memchr.c memcmp.c memmove.c strcat.c strchr.c strcmp.c strcpy.c strcspn.c \
              strlen.c strncat.c strncmp.c strncpy.c strnlen.c strrchr.c strspn.c strstr.c) \
@@ -1334,7 +1341,7 @@ LIBC_O2 := $(filter newlib/libc/machine/m68k/%,$(LIBC_SRCS)) \
 LIBC_INC := -Ilibc/zenix/include -I$(BUILD)/libc-inc -Ilibc/picolibc/newlib/libc/machine/m68k \
             -Ilibc/picolibc/newlib/libc/tinystdio -Ilibc/picolibc/newlib/libc/locale -Ilibc/picolibc \
             -Ilibc/picolibc/newlib/libc/include -Ilibc/picolibc/newlib/libm/common
-LIBC_CFLAGS := -m68020-60 -msoft-float -ffreestanding -nostdlib -g -ffunction-sections -fdata-sections -fno-common \
+LIBC_CFLAGS := -m68020-60 $(UFLOAT) -ffreestanding -nostdlib -g -ffunction-sections -fdata-sections -fno-common \
                -frounding-math -fsignaling-nans -fno-builtin-copysignl -fno-stack-protector -D_LIBC -U_FORTIFY_SOURCE \
                $(LIBC_INC)
 LIBC_HDRS := $(BUILD)/libc-inc/zenix-consts.h libc/picolibc/picolibc.h $(wildcard libc/zenix/include/*.h libc/zenix/include/*/*.h) \
@@ -1379,7 +1386,7 @@ $(BUILD)/libc.a: $(LIBC_OBJS) libc/picolibc/sources.mk tools/check-68020-60.sh
 # the port's and picolibc's headers, linked with libz's crt0 and libc.a, the long long printf unless the program
 # names the floating point one (LIBC_FLOAT_name = 1: printf's %f, %g, scanf's too)
 LIBCAPPS := libctest
-LIBC_PFLAGS := -m68020-60 -msoft-float -ffreestanding -nostdlib -g -Os -Wall -Wextra -fno-common -ffunction-sections \
+LIBC_PFLAGS := -m68020-60 $(UFLOAT) -ffreestanding -nostdlib -g -Os -Wall -Wextra -fno-common -ffunction-sections \
                -fdata-sections $(LIBC_INC)
 LIBC_FLOATLD := -Wl,--defsym=vfprintf=__d_vfprintf -Wl,--defsym=vfscanf=__d_vfscanf
 LIBC_FLOAT_float := 1
