@@ -156,3 +156,53 @@ In order: real CSS grid tracks in the core (fixed, fr, minmax, auto-fit, spans, 
 layout_flex.c's manner; libcss needs the grid properties first), mixed-unit calc() kept to layout time, rounded
 corners (border-radius parsed by libcss and drawn by zplot.c as spans), letter-spacing and text-overflow, the
 table column widths, translate() for positioned boxes, then the gradient in zenith-web.
+
+## 8. Round 2 (D98, branch d98-render2, 2026-12-18): grid, mixed calc(), rounded corners
+
+All three live in zenith-web-js only, on one idea: libcss 0.9.2 cannot parse grid, calc() of mixed units or
+border-radius, so the CSS rewrite (zenix/zcssvar.c, zenith-web-js's) writes what libcss does understand and
+carries the rest to the layout in properties NetSurf computes but never draws:
+- **counter-reset / counter-increment names** carry a grid container's and an item's declarations
+  (`zg:1`, `zgc:<columns>`, `zgr:`, `zga:<areas>`, `zgar:`, `zgac:`, `zrg:<row gap>`, `zji:`; items `zic:`, `zir:`,
+  `zia:`, `zjs:`; the characters escaped into one identifier). libcss cascaded named counters as "inherit" (the
+  value was never set), so no element had counters at all: fixed in patch 0021.
+- **the `content` string** carries mixed calc()s and the radius: `content:"zc w=calc(100% - 40px)|br=8px"`.
+  `content` is drawn only for ::before/::after, so a rule for a pseudo-element gets no carrier (its stand-ins stay).
+  The property itself gets a stand-in length whose fraction is 7/1024 (`760.0068359375px`): the layout takes the
+  carrier only when it finds that mark, so a later rule that sets the property plainly still wins.
+- A later rule's counter-reset or content for the same element replaces an earlier one's: the grid container is
+  recognised by its template too, and `gap:` with one value carries nothing (column-gap serves both axes).
+
+**Patch 0021, grid** (layout_flex.c, `layout_grid`, zenith-web-js's copy only): tracks (lengths, %, fr, auto,
+min-content, max-content, minmax(), fit-content(), repeat() with a count, auto-fill, auto-fit), line names,
+grid-template-areas, items by line numbers (negative too), spans, area names and line names, auto placement row by
+row (sparse), column sizing (fixed, content up to the limits, fr with inflexible tracks, auto tracks stretched),
+the items laid out at their areas' widths, rows from their heights (fixed, auto, minmax, fr and stretched auto rows
+in a container of a set height), gaps, justify-content for the tracks, justify-items/-self and align-items/-self.
+Also mapped: `place-items`, `place-self`, `start`/`end`/`normal` in align-items/-self and justify-content.
+Not done: subgrid, dense packing, grid-auto-flow: column, tracks sized by items spanning several intrinsic tracks,
+baseline alignment. A new page `grid2.html` (card lists, named lines, a dashboard of areas, max-content/min-content,
+fit-content, spans, a grid inside flex, negative lines).
+
+**Patch 0022, calc()** (layout_internal.h, layout.c, layout_flex.c): width, height, min/max sizes, margins and
+paddings (their shorthands are split into sides) and flex-basis; the evaluator (+ - * /, parentheses, calc, min,
+max, clamp; px % em rem vw vh vmin vmax pt ch ex) works against the containing block's width. Percentages of a
+height and left/right/top/bottom are not done (the stand-in is used).
+
+**Patch 0023, rounded corners** (redraw.c): the first radius of border-radius (or a corner's), 50 % of the border
+box's width for circles; a plain background colour drawn as a rounded polygon (6 steps a quarter circle), a uniform
+solid border as a rounded ring around it or alone. Pictures as backgrounds, borders of mixed styles and clipping
+the content to the curve are not done.
+
+**Scores** (boxes / sizes, zenith-web-js; zenith-web unchanged): grid 0 → 100 % / 18 → 100 %, grid2 (new) 15 →
+100 % / 90 → 100 %, units 47 → 93 % / 47 → 93 %, the mean over all pages 62 → 71 % boxes, 80 → 87 % sizes; the
+paint page's pixels 96 → 97 % (the rounded boxes, the circle, the rounded border). The modern corpus's grid and
+calc checks pass now (taken off XFAIL in tools/browser-host-test.sh).
+
+**Sizes** (68k .zx): zenith-web-js 2,125,336 → 2,144,160 bytes after 0021 and 0022 (+18,824: grid ~10 KB, calc
+~8 KB with the inlined mark tests); zenith-web 1,155,552 → 1,156,932 (+1,380: the mark test at each length of
+layout_find_dimensions, a NULL pointer test in zenith-web).
+
+**Next round**: letter-spacing and text-overflow: ellipsis; the `gap:` shorthand in libcss (zenith-web); table
+column widths; translate() (a carried offset at redraw); box-shadow and opacity as cheap approximations; grid and
+calc for zenith-web (the rewrite hook in both builds: about 25 KB) if the partner wants them there.
