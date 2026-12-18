@@ -55,6 +55,20 @@ void zweb_log(const char *fmt, ...)
 int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
 bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's words, not wanted here) */
 void zweb_status(const char *fmt, ...) { (void)fmt; }
+/* (section 18: zpopup.c's new tab and its bar, said as lines "open URL" and "bar TEXT") */
+void zweb_open(const char *url, int tab) { printf("open %s %d\n", url, tab); }
+void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct zt_w *), const char *fmt, ...)
+{
+    va_list ap;
+    (void)kind; (void)buttons; (void)nbtn; (void)fn;
+    va_start(ap, fmt);
+    printf("bar ");
+    vprintf(fmt, ap);
+    printf("\n");
+    va_end(ap);
+}
+static nserror schedule(int t, void (*cb)(void *), void *p);
+nserror zweb_schedule(int ms, void (*cb)(void *), void *p) { return schedule(ms, cb, p); }
 unsigned zweb_free_kb(void) { return getenv("FREEKB") ? (unsigned)atoi(getenv("FREEKB")) : 1u << 20; }
 #endif
 
@@ -210,7 +224,12 @@ static nserror l_split(const plot_font_style_t *f, const char *s, size_t n, int 
 static struct gui_layout_table layout = { .width = l_width, .position = l_position, .split = l_split };
 
 /* ---- the plotters: one line each ---- */
-static nserror p_clip(const struct redraw_context *c, const struct rect *r) { (void)c; (void)r; return NSERROR_OK; }
+static nserror p_clip(const struct redraw_context *c, const struct rect *r)
+{   /* "clip X0 Y0 X1 Y1" with CLIPS set (section 18: what a part's drawing is cut to) */
+    (void)c;
+    if (!quiet && getenv("CLIPS")) printf("clip %d %d %d %d\n", r->x0, r->y0, r->x1, r->y1);
+    return NSERROR_OK;
+}
 static nserror p_arc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r, int a, int b)
 { if (quiet) return NSERROR_OK; (void)c; (void)s; printf("arc %d %d %d %d %d\n", x, y, r, a, b); return NSERROR_OK; }
 static nserror p_disc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r)

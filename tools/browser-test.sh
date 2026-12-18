@@ -18,7 +18,8 @@
 # Step 3 (section 14): a third and a fourth start: the script pages in zenith-web (no JavaScript) and, after F6, in
 # zenith-web-js (document.write, the DOM, a timer, a click handler, a form checked by its script, a script-heavy page,
 # two pages of D90's modern-web corpus (dom-basics, spa: their checks all pass, the page turns green), D90 step 4's
-# canvas page (its pixels read back), typed-array page (little-endian on the 68k) and audio page (a square wave; play -S while it plays: sndd's stream),
+# canvas page (its pixels read back), typed-array page (little-endian on the 68k), section 18's report page (its PDF
+# button: window.open's written page in a new tab, print() saving it, the tab closed) and audio page (a square wave; play -S while it plays: sndd's stream),
 # a runaway loop stopped by the time limit and one by Esc), F6 back, the setting "Always use JavaScript" followed by the
 # next start and turned off with Shift+F6. ZWEB_ONLY=js runs that part alone (no step 1 and 2, no other boot);
 # ZWEB_ONLY=sites the boot with 64 MB alone (Aminet's front page in zenith-web; the partner's sites in zenith-web-js);
@@ -135,7 +136,7 @@ for f in local index page2 back scrolled tls cookie tab2 tab1 closed form get ty
     [ -s "$OUT/zw-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$f.raw" 1024 640 4 "$OUT/zw-$f.png" >/dev/null 2>&1
 done
 debugfs -R "dump /home/user/snd.txt $OUT/snd.txt" "$B/zenix.hdf" >/dev/null 2>&1
-for f in nojs js click short sent heavy modern-dom modern-spa canvas typed audio loop esc lastguide salary droppoint aminet64 back setting off; do
+for f in nojs js click short sent heavy modern-dom modern-spa canvas typed report report-tab report-saved audio loop esc lastguide salary droppoint aminet64 back setting off; do
     debugfs -R "dump /home/user/zwjs-$f.raw $OUT/zwjs-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zwjs-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zwjs-$f.raw" 1024 640 4 "$OUT/zwjs-$f.png" >/dev/null 2>&1
 done

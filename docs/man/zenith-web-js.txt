@@ -29,6 +29,8 @@ FILES
     /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
     ~/.config/zenith-web/settings   javascript, script-time,
                                     script-memory (zenith-web(1))
+    ~/.cache/zenith-web/window-N.html  pages a script wrote into a new
+                                    window (N 1 to 8, used in turn)
 
 NOTES
     Step 3 of DESIGN D82 (docs/d82-browser.md sections 14 and 15: the
@@ -68,6 +70,14 @@ NOTES
     grid-column or areas). Not laid out: transforms, sticky positions,
     a calc() of a percent and a length. zenith-web reads CSS as NetSurf
     3.11 does.
+
+    New windows and printing: a page a script writes into
+    window.open('', '_blank') (document.write and close) is shown in a
+    new tab; window.open with an address and a target other than _self
+    opens it in a new tab. There is no printing: print() saves the page
+    as ~/Documents/TITLE.html (in ~ when there is no Documents folder;
+    TITLE-1.html and so on when the name is taken, never over a file),
+    and the window's bar says where.
 
     While a script has run for 2 s, Esc stops it and the window's close
     gadget stops it and ends the program; other keys and clicks made then

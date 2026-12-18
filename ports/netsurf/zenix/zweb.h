@@ -96,6 +96,9 @@ int zaudio_open(void);                  /* -> the rate, <= 0 none */
 int zaudio_room(void);                  /* -> frames that can be written now without waiting */
 int zaudio_write(const signed char *lr, unsigned frames);   /* interleaved left, right bytes -> 0, <0 gone */
 void zaudio_close(void);
+/* zpopup.c (zenith-web-js, section 18): window.open's new tab, print() saving the page (its natives for runtime.js:
+ * zpopup_natives, declared where QuickJS's header is, zwebaudio.c) */
+void zpopup_file_name(const char *title, char *out, size_t room);
 void zcssvar_init(void);                /* zcssvar.c (zenith-web-js): CSS custom properties, var() (D90) */
 const char *zcssvar_get(const char *name);
 extern int zcssvar_width;

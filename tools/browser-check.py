@@ -35,7 +35,8 @@ SHOTS = ["local", "index", "page2", "back", "scrolled", "tls", "cookie", "tab2",
          "typed", "posted", "download", "login", "secret", "deep", "bookmarks", "bmopen", "completed", "secret2",
          "history"]
 LOWSHOTS = ["low", "lowjs", "lowjs2"]
-JSSHOTS = ["nojs", "js", "click", "short", "sent", "heavy", "modern-dom", "modern-spa", "canvas", "typed", "audio", "loop", "esc", "back",
+JSSHOTS = ["nojs", "js", "click", "short", "sent", "heavy", "modern-dom", "modern-spa", "canvas", "typed", "report", "report-tab",
+           "report-saved", "audio", "loop", "esc", "back",
            "setting", "off"]
 ONLY = os.environ.get("ONLY", "")
 SITES = os.environ.get("ZWEB_SITES", "") == "1"      # (the sites' copies were fetched: tools/browser-sites.py)
@@ -144,6 +145,7 @@ JSBTN = (PAGE[0] + 168, PAGE[1] + 285)  # js.html's button (its first run's dump
 JSSEND = (PAGE[0] + 232, PAGE[1] + 81)  # jsform.html's Skicka
 JSNAME = (PAGE[0] + 190, PAGE[1] + 81)  # its name field (after "ab")
 F6, SF6 = "key 0x55", "key 0x55 0x%02x" % SHIFT
+REPBTN = (PAGE[0] + 40, PAGE[1] + 42)   # jsreport.html's PDF button (the header's left; its place from the PC's layout)
 
 
 def jspart(hp):
@@ -173,6 +175,11 @@ def jspart(hp):
     # (each page its own colour when it passes: a wait for a colour the page before also had ends at once)
     s += go(h + "canvas.html", 1000) + until(600, PAGEBG, "20a0a0") + ["sleep 1000"] + jsdump("canvas")
     s += go(h + "typedarrays.html", 1000) + until(600, PAGEBG, "a020a0") + ["sleep 500"] + jsdump("typed")
+    # section 18: a month summary's patterns (a grid of label-over-number stats, a badge, a small button), its button
+    # (window.open('', '_blank'), document.write, close, print): the written page in a new tab, the page saved
+    s += go(h + "jsreport.html", 1000) + until(600, PAGEBG, "c8b8e0") + ["sleep 1000"] + jsdump("report")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % REPBTN] + until(300, PAGEBG, "b0e0c0") + ["sleep 1000"]
+    s += jsdump("report-tab") + ctrl("w") + until(120, PAGEBG, "c8b8e0") + ["sleep 1000"] + jsdump("report-saved")
     s += go(h + "audio.html", 1000) + until(900, PAGEBG, "2060e0") + ["sleep 500", "run /bin/sh /root/zw/snd.sh",
                                                                         "sleep 1000"] + jsdump("audio")
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % (PAGE[0] + 300, PAGE[1] + 200), "sleep 1000"]   # (a click stops it)
@@ -488,6 +495,13 @@ def jschecks(out, lines, req, serial_text):
               "the modern-web page %s: all %d of its checks passed (its title)" % (pg, n))
     check(has(j, "zenith-web-js: title Canvas PASS"), "canvas 2D: the page's drawing read back right (its title)")
     check(has(j, "zenith-web-js: title Typed PASS"), "typed arrays little-endian on the 68k: values and byte layout (its title)")
+    # section 18: the report page's button: the written page in a new tab (its title), saved for print, the bar
+    check(has(j, "zenith-web-js: title Printed") and not has(j, "zenith-web-js: title Header clicked") and
+          has(j, "zenith-web-js: title Report - March / m3"),
+          "window.open('', '_blank'): the written page shown in a new tab, the click not passed to the header")
+    check(any("zenith-web-js: print: " in l and " saved as /home/user/" in l and "Report-March-m3" in l for l in j) and
+          has(j, "zenith-web-js: bar Zenix cannot print: the page is saved as ~/"),
+          "print(): the page saved in the home folder, the bar says where")
     au = [l for l in j if "audio: " in l or "title Audio" in l]
     check(any(l.startswith("zenith-web-js: audio: a stream at ") for l in j) and has(j, "zenith-web-js: title Audio playing"),
           "Web Audio: a sound stream opened and the context running %s" % au[:3])
@@ -526,6 +540,8 @@ def jschecks(out, lines, req, serial_text):
                              ("heavy", (0xc8, 0xe8, 0xc8), 20000), ("modern-dom", (0x30, 0xc0, 0x30), 20000),
                              ("modern-spa", (0x30, 0xc0, 0x30), 20000), ("canvas", (0xe0, 0x80, 0x20), 6000),
                              ("canvas", (0x20, 0xa0, 0xa0), 20000), ("typed", (0xa0, 0x20, 0xa0), 20000),
+                             ("report", (0xe6, 0x7e, 0x22), 450), ("report", (0xe7, 0x4c, 0x3c), 300),
+                             ("report-tab", (0xb0, 0xe0, 0xc0), 20000), ("report-saved", (0xc8, 0xb8, 0xe0), 20000),
                              ("audio", (0x20, 0x60, 0xe0), 20000),
                              ("loop", (0x20, 0x80, 0x80), 8000),
                              ("loop", (0xd0, 0xe0, 0xf0), 20000), ("back", (0xf0, 0xf0, 0xd0), 20000),

@@ -29,6 +29,9 @@
 # submit listener posting FormData and going on with location.replace, a script-made form (React's way: no parser
 # form owner, the root's listeners, controlled fields, a disabled button, new DocumentFragment(), a Path cookie on the
 # server's own port) and a wrong password's 401 reaching fetch; each login posted once, never also sent natively.
+# Section 18 (patch 0013, zpopup.c): a month summary's patterns (jsreport.html): grid stats with each label above its
+# number, a badge and a small button painted inside their clips, window.open('') + document.write in a new tab, print()
+# saving the page beside, never over, an earlier one.
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-browser-host.XXXXXX")
 trap "[ -n \"\$KEEP\" ] || rm -rf \"\$T\"" EXIT
@@ -139,7 +142,7 @@ JSO=(); for f in "$T"/o/*.o; do [ -e "$T/jscore/$(basename "$f")" ] || JSO+=("$f
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
     -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-js" tools/host/browser-host.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
-    $NS/zenix/zcssvar.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
+    $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
     $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c \
     "${JSO[@]}" "$T"/jscore/*.o "$T"/js/*.o -lm 2>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
@@ -464,7 +467,7 @@ mkdir -p "$T/swap"
 cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA_SWAP -c $U/quickjs/quickjs.c -o "$T/swap/quickjs.o" 2>"$T/swap.log" &&
     cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
        "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-swap" tools/host/browser-host.c $NS/zenix/zjs.c \
-       $NS/zenix/zsvg.c $NS/zenix/zcssvar.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
+       $NS/zenix/zsvg.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "${JSO[@]}" "$T"/jscore/*.o \
        $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" -lm 2>>"$T/swap.log"
 check $? "QuickJS built with the typed arrays' swap forced" "$(grep -m3 -E 'error|undefined' "$T/swap.log")"
@@ -475,6 +478,79 @@ tx = " ".join(m.group(1) for m in (re.match(r"text -?\d+ -?\d+ \d+ \d+ \w+ '(.*)
 ok = "Typed FAIL" in tx and "values:" not in tx and tx.count("layout:") == 4
 print(("PASS " if ok else "FAIL ") + "the swap forced: every value right, only the 4 layout checks flipped: %s" % tx[:160])
 sys.exit(0 if ok else 1)
+EOP
+[ $? = 0 ] || fail=1
+# Section 18 (patch 0013): a month summary's patterns (jsreport.html, made-up figures): a grid of auto-fit columns
+# whose items are flex columns of a <span> label and a <strong> number (each a flex item of its own: the label above
+# the number), a badge (an inline with padding and a background) and a small button in a header bar, each painted
+# whole inside the clip in effect (CLIPS=1: the host says NetSurf's clips); its button's script (stopPropagation, an
+# awaited fetch, window.open('', '_blank'), document.write, close, print): the written page opened in a new tab
+# (zpopup.c: a file in ~/.cache/zenith-web), print() saving it as ~/TITLE.html (no Documents folder here), a second
+# print beside it (-1), never over it; the opened page drawn
+cp tools/tests/browser/jsreport.html "$P/"
+js report jsreport.html CLIPS=1 CLICK=PDF WAIT=500; check $? "the report page loaded, its PDF button clicked" "$(tail -3 "$T/js-report.err")"
+js report2 jsreport.html CLICK=PDF WAIT=500; check $? "the report page's button clicked a second time" "$(tail -3 "$T/js-report2.err")"
+W1=$(sed -n 's|^open file://\(.*window-[0-9]*\.html\) 1$|\1|p' "$T/js-report.txt" | head -1)
+if [ -f "$W1" ]; then cp "$W1" "$P/window-copy.html"; js reptab window-copy.html; fi
+ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/jsreport.html" 800 > "$T/report-nojs.txt" 2>/dev/null
+python3 - "$T" <<'EOP'
+import re, sys, os
+t = sys.argv[1]
+def lines(n):
+    p = os.path.join(t, n)
+    return open(p, encoding="utf-8", errors="replace").read().split("\n") if os.path.exists(p) else []
+fails = 0
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what); fails += 0 if ok else 1
+def first_draw(L):
+    return L[:L.index("done")] if "done" in L else L
+def texts(L):
+    return [(int(m[1]), int(m[2]), int(m[3]), m[4]) for m in (re.match(r"text (-?\d+) (-?\d+) (\d+) \d+ \w+ '(.*)'$", l) for l in L) if m]
+def stats(L):
+    T = {x[3]: x for x in texts(first_draw(L))}
+    pairs = [(T.get(a), T.get(b)) for a, b in (("GROSS", "23,456.7"), ("HOURS", "162"), ("EXTRA", "12"), ("HOLIDAY", "+2,345.6"))]
+    return pairs if all(a and b for a, b in pairs) else None
+L = lines("js-report.txt")
+p = stats(L)
+check(bool(p) and all(a[1] == p[0][0][1] for a, b in p) and all(p[i][0][0] + 100 < p[i + 1][0][0] for i in range(3)),
+      "the grid's four stats side by side in one row (repeat(auto-fit, minmax(100px, 1fr)), gap) %s" % [a[:2] for a, b in p or []])
+check(bool(p) and all(b[0] == a[0] and b[1] >= a[1] + a[2] for a, b in p),
+      "each stat's label above its number (flex-direction: column of a <span> and a <strong>) %s" % [(a[:2], b[:2]) for a, b in p or []])
+q = stats(lines("report-nojs.txt"))
+check(bool(q) and all(b[0] == a[0] and b[1] >= a[1] + a[2] for a, b in q), "the same without JavaScript (zenith-web): the label above the number")
+# every fill and text of the first drawing inside the clip NetSurf set for it (a text: its size above the baseline)
+clip, bad, seen = None, [], set()
+for l in first_draw(L):
+    f = l.split()
+    if f[:1] == ["clip"]:
+        clip = list(map(int, f[1:5]))
+    elif f[:1] == ["rect"] and f[5] in ("e67e22", "e74c3c") and clip:
+        x0, y0, x1, y1 = map(int, f[1:5]); seen.add(f[5])
+        if x0 < clip[0] or y0 < clip[1] or x1 > clip[2] or y1 > clip[3]: bad.append((l, clip))
+    elif f[:1] == ["text"] and clip and l.endswith(("'PDF'", "'+4h OT'")):
+        x, y, sz = int(f[1]), int(f[2]), int(f[3]); seen.add(l[-6:])
+        if y - sz < clip[1] or y + sz // 3 > clip[3]: bad.append((l, clip))
+r = [list(map(int, l.split()[1:5])) for l in first_draw(L) if l.startswith("rect ") and l.endswith("e67e22")]
+b = [x for x in texts(first_draw(L)) if x[3] == "+4h OT"]
+check(len(seen) == 4 and not bad, "the badge and the button with their padding, background and text inside the clip %s" % bad[:2])
+check(bool(r and b) and r[0][1] <= b[0][1] - b[0][2] + 2 and r[0][3] >= b[0][1] + 2 and r[0][0] < b[0][0],
+      "the badge's background around its text, its padding outside the text (%s, %s)" % (r[:1], b[:1]))
+check("title Printed" in L and "title Header clicked" not in L, "the button's click ran its script, not the header's (stopPropagation)")
+op = [l for l in L if l.startswith("open file://")]
+check(len(op) == 1 and op[0].endswith("/.cache/zenith-web/window-1.html 1"), "window.open('', '_blank') + document.write/close: the page opened in a new tab %s" % op)
+bar = [l for l in L if l.startswith("bar ")]
+check(bar == ["bar Zenix cannot print: the page is saved as ~/Report-March-m3.html"], "print(): the bar says where the page went %s" % bar)
+saved = os.path.join(t, "Report-March-m3.html")
+check(os.path.exists(saved) and open(saved).read().startswith("<html><head><title>Report - March / m3</title>") and
+      open(saved).read().endswith("</table></body></html>"), "print(): the page written whole into ~/Report-March-m3.html")
+L2 = lines("js-report2.txt")
+check("bar Zenix cannot print: the page is saved as ~/Report-March-m3-1.html" in L2 and os.path.exists(os.path.join(t, "Report-March-m3-1.html")),
+      "a second print saved beside the first (-1), never over it %s" % [l for l in L2 if l.startswith("bar ")])
+L3 = lines("js-reptab.txt")
+check("title Report - March / m3" in L3 and any(l.endswith("b0e0c0") for l in L3) and any(x[3] == "Hours" for x in texts(L3)),
+      "the written page drawn in its tab: its title, its style, its table")
+sys.exit(1 if fails else 0)
 EOP
 [ $? = 0 ] || fail=1
 # DESIGN D90 (docs/d90-modern-web.md): the modern-web corpus, tools/tests/browser/modern/*.html, each page checking

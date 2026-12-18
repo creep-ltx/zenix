@@ -2684,9 +2684,62 @@ global.scrollBy = function (a, b) {
 	var o = scrollOpts(a, b);
 	ns.scrollTo(scrollX + (o[0] || 0), scrollY + (o[1] || 0));
 };
-global.focus = global.blur = global.print = global.stop = function () {};
+global.focus = global.blur = global.stop = function () {};
 global.close = function () {};
-global.open = function (url) { if (url) location.href = url; return null; };
+/* Zenix patch 0013: window.open() and print(). open('', '_blank') (or 'about:blank') gives a window whose
+ * document.write() and close() make a page the front end shows in a new tab (ns.openPage: the HTML written to a
+ * file); another address with a target other than _self/_top/_parent opens in a new tab (ns.openURL). print()
+ * (this window's or the new one's): Zenix has no printing, so the page is saved as an HTML file (ns.savePage). */
+function titleOf(html) {
+	var m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+	return m ? m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim() : '';
+}
+function savePage(html) {
+	if (ns.savePage) ns.savePage(titleOf(html) || document.title || 'page', html);
+}
+global.print = function () {
+	var d = document.documentElement;
+	savePage('<!DOCTYPE html>\n' + (d ? d.outerHTML : ''));
+};
+function newWindow() {
+	var parts = [], shown = false, nop = function () {};
+	var w = { closed: false, opener: global, name: '', frames: null, length: 0,
+		location: { href: 'about:blank', assign: nop, replace: nop, reload: nop, toString: function () { return 'about:blank'; } },
+		focus: nop, blur: nop, stop: nop, addEventListener: nop, removeEventListener: nop,
+		postMessage: nop, setTimeout: global.setTimeout, clearTimeout: global.clearTimeout,
+		moveTo: nop, resizeTo: nop };
+	function html() { return parts.join(''); }
+	function show() {
+		if (shown || w.closed) return;
+		shown = true;
+		if (ns.openPage) ns.openPage(html());
+	}
+	var d = { readyState: 'loading', body: null, documentElement: null, defaultView: w,
+		write: function () { for (var i = 0; i < arguments.length; i++) parts.push(String(arguments[i])); },
+		writeln: function () { this.write.apply(this, arguments); parts.push('\n'); },
+		open: function () { parts = []; shown = false; this.readyState = 'loading'; return this; },
+		close: function () { this.readyState = 'complete'; show(); },
+		addEventListener: nop, removeEventListener: nop };
+	Object.defineProperty(d, 'title', { get: function () { return titleOf(html()); }, set: nop });
+	w.document = d;
+	w.window = w.self = w;
+	w.print = function () { show(); savePage(html()); };
+	w.close = function () { w.closed = true; };
+	return w;
+}
+global.open = function (url, target) {
+	url = url === undefined || url === null ? '' : String(url);
+	target = target === undefined || target === null ? '_blank' : String(target);
+	if (url === '' || url === 'about:blank')
+		return newWindow();
+	if (target === '_self' || target === '_top' || target === '_parent' || !ns.openURL) {
+		location.href = url;
+		return null;
+	}
+	try { url = new URL(url, ns.baseURL()).href; } catch (e) { return null; }
+	ns.openURL(url);
+	return null;
+};
 global.confirm = function () { return false; };
 global.prompt = function () { return null; };
 global.frames = global;

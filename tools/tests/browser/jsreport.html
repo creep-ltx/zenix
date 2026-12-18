@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Report page</title>
+<style>
+/* D91 (docs/d82-browser.md section 18): the patterns of a month summary page, made-up figures */
+body { font-family: sans-serif; margin: 8px; background: #f4f7f6; }
+button { background: #27ae60; color: white; border: none; padding: 0.75rem 1.5rem; border-radius: 6px; font-weight: 600; }
+.card { background: white; border-radius: 8px; overflow: hidden; }
+.head { background: #2c3e50; color: white; padding: 1rem 1.5rem; display: flex; justify-content: space-between; align-items: center; }
+.sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); padding: 1rem; gap: 1rem; background: #fdfdfd; }
+.stat { display: flex; flex-direction: column; }
+.stat span { font-size: 0.7rem; color: #7f8c8d; text-transform: uppercase; }
+.stat strong { font-size: 0.95rem; color: #102030; }
+.week { padding: 1rem; display: flex; justify-content: space-between; align-items: center; background: white; }
+.badge { background: #e67e22; color: white; font-size: 0.7rem; padding: 2px 6px; border-radius: 10px; }
+</style></head><body>
+<div class="card">
+ <div class="head" onclick="document.title = 'Header clicked'">
+  <div style="display: flex; align-items: center; gap: 1rem;">
+   <button onclick="event.stopPropagation(); printReport('m3')" class="rep-btn" style="background: #e74c3c; padding: 0.2rem 0.5rem; font-size: 0.7rem;">PDF</button>
+   <div style="text-align:right;"><div>12,345.6 kr</div></div>
+  </div>
+  <h3>March</h3>
+ </div>
+ <div class="sum">
+  <div class="stat"><span>Gross</span><strong>23,456.7</strong></div>
+  <div class="stat"><span>Hours</span><strong>162</strong></div>
+  <div class="stat"><span>Extra</span><strong>12</strong></div>
+  <div class="stat"><span>Holiday</span><strong>+2,345.6</strong></div>
+ </div>
+</div>
+<div class="week"><div><h4>Week 11 <span class="badge">+4h OT</span></h4><p>Pay: 5,432.1</p></div><div>5,432.1 kr</div></div>
+<div style="height: 400px; background: #c8b8e0"></div>
+<script>
+async function printReport(id) {
+    const r = await fetch('style.css');            /* (as the pattern does: something fetched first) */
+    await r.text();
+    const w = window.open('', '_blank');
+    w.document.write('<html><head><title>Report - March / ' + id + '</title><style>body { background: #b0e0c0 }</style></head><body><h1>Report: March</h1>');
+    w.document.write('<table><tr><th>Day</th><th>Hours</th></tr><tr><td>1</td><td>8h</td></tr></table></body></html>');
+    w.document.close();
+    w.print();
+    document.title = 'Printed';
+}
+</script>
+</body></html>

@@ -601,8 +601,14 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 
 		if (props.containing_block->type == BOX_FLEX ||
 		    props.containing_block->type == BOX_INLINE_FLEX) {
-			/* Blockification */
+			/* Blockification (Zenix patch 0013: an inline
+			 * element too, so that each <span> of a flex box is
+			 * its own flex item, as CSS says, not one run of
+			 * text with its siblings) */
 			switch (box->type) {
+			case BOX_INLINE:
+				box->type = BOX_BLOCK;
+				break;
 			case BOX_INLINE_FLEX:
 				box->type = BOX_FLEX;
 				break;

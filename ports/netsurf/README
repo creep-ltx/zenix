@@ -40,8 +40,9 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            and the CSS rewrite hook and flex gap, which css.c, select.c and layout_flex.c take only when built with
            ZWEB_JS: zenith-web-js's own copies of those three, netsurf.mk NS_JSCORE_SRCS), 0011 canvas 2D
            (netsurf-switch's canvas.c and qjs_canvas.c on 3.11) and Web Audio's natives, document.title, a late
-           <meta charset>, script-made events, requestAnimationFrame, 0012 typed arrays little-endian on every CPU.
-           The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
+           <meta charset>, script-made events, requestAnimationFrame, 0012 typed arrays little-endian on every CPU,
+           0013 inline children of a flex box blockified (a label above its number), window.open('') with
+           document.write and print() (section 18). The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
            libparserutils' charset aliases and hubbub's entities (their perl scripts), libcss's property parsers (its C
@@ -60,7 +61,7 @@ zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, i
            hold on QuickJS: its memory, the time limit and Esc, the memory a page needs to start, the bytecode kept in
            ~/.cache; zsvg.c zenith-web-js's inline <svg>; zcssvar.c zenith-web-js's CSS
            custom properties, var(), calc(), gap and grid as flex (D90); zwebaudio.c and zaudio.c Web Audio's sound
-           through sndd (D90)), override/
+           through sndd (D90); zpopup.c window.open's page in a new tab and print() saving the page (section 18)), override/
            (found ahead of upstream: utils/config.h turns off what the C library has not; content/fetchers/curl.h
            makes upstream's call to register curl register fetch_http.c), shim/ (headers other systems install:
            libdom's binding, sys/utsname.h, a small zlib.h; imgload-pre.h for display/lib/imgload.c's build here),

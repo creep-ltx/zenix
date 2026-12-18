@@ -1,0 +1,101 @@
+Zenix patch 0013: a month summary's layout, window.open() and print() (docs/d82-browser.md section 18)
+
+What, found by the partner's salary tracker in zenith-web-js on the PiStorm (generic copies of its patterns in
+tools/tests/browser/jsreport.html):
+- an inline element (<span>, <strong>) that is a child of a flex box is blockified, as CSS says: each one its own
+  flex item. 3.11 blockified only inline-block and inline-flex, so a flex-direction: column box of a <span> label and
+  a <strong> number put both in one anonymous run of text ("GROSS39,975.3" on one line);
+- runtime.js: window.open('', '_blank') (or 'about:blank') returns a window whose document.write(), writeln(),
+  close() and print() work: close() hands the written HTML to the front end (__ns.openPage: zenith-web-js shows it
+  in a new tab); window.open(url, '_blank') opens the address in a new tab (__ns.openURL); print(), this window's
+  or the new one's, hands the page and its title to __ns.savePage (Zenix has no printing: zenith-web-js saves the
+  page as an HTML file and says where). Until now window.open returned null and the page's script stopped there.
+Why: the partner's salary tracker (2026-12-18): its month summary stacked and ran label into number, and its PDF
+button did nothing.
+From: Zenix (2026-12-18).
+
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -601,8 +601,14 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+ 
+ 		if (props.containing_block->type == BOX_FLEX ||
+ 		    props.containing_block->type == BOX_INLINE_FLEX) {
+-			/* Blockification */
++			/* Blockification (Zenix patch 0013: an inline
++			 * element too, so that each <span> of a flex box is
++			 * its own flex item, as CSS says, not one run of
++			 * text with its siblings) */
+ 			switch (box->type) {
++			case BOX_INLINE:
++				box->type = BOX_BLOCK;
++				break;
+ 			case BOX_INLINE_FLEX:
+ 				box->type = BOX_FLEX;
+ 				break;
+--- a/netsurf/content/handlers/javascript/quickjs/runtime.js
++++ b/netsurf/content/handlers/javascript/quickjs/runtime.js
+@@ -2684,9 +2684,62 @@ global.scrollBy = function (a, b) {
+ 	var o = scrollOpts(a, b);
+ 	ns.scrollTo(scrollX + (o[0] || 0), scrollY + (o[1] || 0));
+ };
+-global.focus = global.blur = global.print = global.stop = function () {};
++global.focus = global.blur = global.stop = function () {};
+ global.close = function () {};
+-global.open = function (url) { if (url) location.href = url; return null; };
++/* Zenix patch 0013: window.open() and print(). open('', '_blank') (or 'about:blank') gives a window whose
++ * document.write() and close() make a page the front end shows in a new tab (ns.openPage: the HTML written to a
++ * file); another address with a target other than _self/_top/_parent opens in a new tab (ns.openURL). print()
++ * (this window's or the new one's): Zenix has no printing, so the page is saved as an HTML file (ns.savePage). */
++function titleOf(html) {
++	var m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
++	return m ? m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim() : '';
++}
++function savePage(html) {
++	if (ns.savePage) ns.savePage(titleOf(html) || document.title || 'page', html);
++}
++global.print = function () {
++	var d = document.documentElement;
++	savePage('<!DOCTYPE html>\n' + (d ? d.outerHTML : ''));
++};
++function newWindow() {
++	var parts = [], shown = false, nop = function () {};
++	var w = { closed: false, opener: global, name: '', frames: null, length: 0,
++		location: { href: 'about:blank', assign: nop, replace: nop, reload: nop, toString: function () { return 'about:blank'; } },
++		focus: nop, blur: nop, stop: nop, addEventListener: nop, removeEventListener: nop,
++		postMessage: nop, setTimeout: global.setTimeout, clearTimeout: global.clearTimeout,
++		moveTo: nop, resizeTo: nop };
++	function html() { return parts.join(''); }
++	function show() {
++		if (shown || w.closed) return;
++		shown = true;
++		if (ns.openPage) ns.openPage(html());
++	}
++	var d = { readyState: 'loading', body: null, documentElement: null, defaultView: w,
++		write: function () { for (var i = 0; i < arguments.length; i++) parts.push(String(arguments[i])); },
++		writeln: function () { this.write.apply(this, arguments); parts.push('\n'); },
++		open: function () { parts = []; shown = false; this.readyState = 'loading'; return this; },
++		close: function () { this.readyState = 'complete'; show(); },
++		addEventListener: nop, removeEventListener: nop };
++	Object.defineProperty(d, 'title', { get: function () { return titleOf(html()); }, set: nop });
++	w.document = d;
++	w.window = w.self = w;
++	w.print = function () { show(); savePage(html()); };
++	w.close = function () { w.closed = true; };
++	return w;
++}
++global.open = function (url, target) {
++	url = url === undefined || url === null ? '' : String(url);
++	target = target === undefined || target === null ? '_blank' : String(target);
++	if (url === '' || url === 'about:blank')
++		return newWindow();
++	if (target === '_self' || target === '_top' || target === '_parent' || !ns.openURL) {
++		location.href = url;
++		return null;
++	}
++	try { url = new URL(url, ns.baseURL()).href; } catch (e) { return null; }
++	ns.openURL(url);
++	return null;
++};
+ global.confirm = function () { return false; };
+ global.prompt = function () { return null; };
+ global.frames = global;

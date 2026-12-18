@@ -183,10 +183,13 @@ static JSValue nat_frames(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     return JS_NewFloat64(ctx, t && owner == t ? (double)frames : 0);
 }
 
+void zpopup_natives(JSContext *ctx, JSValue ns);    /* (zpopup.c: window.open and print, section 18) */
+
 /* (qjs_private.h, Zenix patch 0011) the front end's natives for a page */
 void qjs_platform_natives(struct jsthread *t, JSValue ns)
 {
     JSContext *ctx = t->ctx;
+    zpopup_natives(ctx, ns);
     JS_SetPropertyStr(ctx, ns, "audioOpen", JS_NewCFunction(ctx, nat_open, "audioOpen", 0));
     JS_SetPropertyStr(ctx, ns, "audioClose", JS_NewCFunction(ctx, nat_close, "audioClose", 0));
     JS_SetPropertyStr(ctx, ns, "audioFrames", JS_NewCFunction(ctx, nat_frames, "audioFrames", 0));

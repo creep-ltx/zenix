@@ -188,6 +188,10 @@ NS_AUDIO_OBJS := $(NSB)/fe/zwebaudio.o $(NSB)/fe/zaudio.o $(NSB)/fe/sndlib.o
 $(NSB)/fe/zcssvar.o: $(NS)/zenix/zcssvar.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) -c $< -o $@
+# (section 18: window.open's new tab and print() saving the page, Zenix patch 0013's natives)
+$(NSB)/fe/zpopup.o: $(NS)/zenix/zpopup.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -I$(NSU) -c $< -o $@
 
 # the program: a ZEXL bound to /lib/libzt.1 (zenith-lua's way: crt0-zl.o, the kit's imports without the C library's
 # names, libc-zl.a; NetSurf's constructors: mkzexe --ctors). Its stack: STACK_zenith-web (the layout recurses once
@@ -210,11 +214,11 @@ $(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-680
 # runtime is made (zjs.c ZJS_STACK; deeper scripts end in its "stack overflow"), and a script may ask for a layout
 # (the page's 60 KB on the deep test page) on top of that: 320 KB
 STACK_zenith-web-js := 327680
-$(BUILD)/zenith-web-js.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb-js.o $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_AUDIO_OBJS) $(NS_JSCORE_OBJS) $(NSB)/libnsjs.a $(NSB)/libnscore.a \
+$(BUILD)/zenith-web-js.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb-js.o $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NSB)/fe/zpopup.o $(NS_AUDIO_OBJS) $(NS_JSCORE_OBJS) $(NSB)/libnsjs.a $(NSB)/libnscore.a \
                              $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld \
                              $(BUILD)/libc-zl.a link/user.ld
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NSB)/fe/zweb-js.o \
-	    $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_AUDIO_OBJS) $(NS_JSCORE_OBJS) $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnsjs.a $(NSB)/libnscore.a $(NSB)/libnslibs.a \
+	    $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NSB)/fe/zpopup.o $(NS_AUDIO_OBJS) $(NS_JSCORE_OBJS) $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnsjs.a $(NSB)/libnscore.a $(NSB)/libnslibs.a \
 	    -Wl,--end-group $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-web-js.zx: $(BUILD)/zenith-web-js.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<

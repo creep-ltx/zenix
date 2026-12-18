@@ -695,3 +695,42 @@ by script once and went on to index.php ("Welcome back, ..."); lastguide posted 
 React fields were typed into, then its app's first render passed the 10 s script limit on the 68020 (a 68020 takes
 minutes for lastguide anyway: section 15; the PiStorm is the machine for it). After both rounds: `tools/browser-host-test.sh` 86 PASS,
 `tools/browser-test.sh` (FS-UAE, all its boots) 115 PASS.
+
+## 18. A month summary, new windows and printing (2026-12-18)
+
+The partner's salary tracker in zenith-web-js on the PiStorm, logged in (section 17), showed three faults. Each pattern
+is copied with made-up figures into `tools/tests/browser/jsreport.html` (no site code or data in the repository);
+Zenix patch 0013 and the front end's `zpopup.c` fix them.
+
+- **The month summary stacked, label run into number ("GROSS39,975.3").** Two causes. The grid
+  (`display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap`) was NetSurf 3.11's block until
+  D90 (since D90 zenith-web-js rewrites a grid as a wrapping flex row, `zcssvar.c`: four columns now). The label: each
+  stat is `display: flex; flex-direction: column` holding a `<span>` and a `<strong>`, and NetSurf 3.11 blockifies
+  only inline-block and inline-flex children of a flex box (box_construct.c), so both inlines went into one anonymous
+  run of text, one flex item. CSS blockifies every child of a flex box: patch 0013 makes an inline element a block
+  there, each its own flex item, so the column puts the label above the number. This one is in the core:
+  zenith-web gets it too (its grid stays a block: one stat under the other, each label above its number).
+- **Badges and small buttons cut at top and bottom.** FAULT2
+- **The PDF button did nothing.** Its script (`event.stopPropagation(); printMonth(id)`: an awaited fetch, then
+  `w = window.open('', '_blank'); w.document.write(html); w.document.close(); w.print()`) stopped at
+  `w.document`: runtime.js's `window.open` returned null. Now `window.open('')` (or `about:blank`) returns a window
+  whose `document.write`/`writeln`/`open`/`close` collect the HTML; `close()` (or `print()` first) hands it to the
+  front end (`__ns.openPage`), which writes it to `~/.cache/zenith-web/window-N.html` (N 1 to 8, in turn) and opens
+  that in a **new tab** from the scheduler, after the script has returned (never a browser window made inside a
+  running script). A new tab, not a second window: zenith-web is one window with tabs (section 12), and the page
+  that opened it stays in its own tab, so Back is not needed; Ctrl+W goes back to it. A file, not a `data:` URL:
+  the address, the history file and `-v` would carry the whole page otherwise. `window.open(url, '_blank')` opens the
+  address in a new tab (`__ns.openURL`); `_self`/`_top`/`_parent` go there in the same tab as before.
+  **print()** (the new window's or the page's own): Zenix has no printing, so `__ns.savePage` saves the page as
+  `~/Documents/TITLE.html` (`~` without a Documents folder; the title's letters, digits, `.` `_` and UTF-8 letters,
+  anything else one `-`; `TITLE-1.html` and on when taken, `O_EXCL`: never over a file) and the window's bar says
+  where ("Zenix cannot print: the page is saved as ~/Report-March-m3.html"), as downloads do. No PDF writer.
+
+**Tests.** `tools/browser-host-test.sh` (122 PASS; the host's front end now says NetSurf's clips with `CLIPS=1`, and
+`open`/`bar` lines): the four stats in one row, each label above its number (also without JavaScript), the badge's
+and the button's fills and texts inside their clips, the click not passed to the header, the new tab's page, the
+saved file whole, a second print beside the first, the written page drawn. `tools/browser-test.sh` (FS-UAE, 68020)
+opens jsreport.html, clicks PDF, waits for the new tab, closes it: the screenshots zwjs-report*.png.
+
+**Sizes** (68k files): zenith-web 1,151,772 -> 1,151,776 bytes (+4), zenith-web-js 2,102,740 -> 2,108,052 (+5.2 KB:
+runtime.js's window and print, zpopup.c).
