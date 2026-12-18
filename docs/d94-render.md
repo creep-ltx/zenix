@@ -368,3 +368,111 @@ animation or transition is involved), rotated text (a rotated glyph run in zplot
 tools/browser-test.sh (68020, fast mode): `ZWEB_ONLY=js` 48 PASS on the build before the last commit (opacity 0
 drawn as 1, buttons left inline blocks in flex: both small, host-tested), `ZWEB_ONLY=scale` 8 PASS on the final
 build (*verified* 2026-12-18).
+
+## 13. Round 5 (D104, branch d104-render5, 2026-12-18): class changes, opacity 0, turned text, generated content, the baseline
+
+**Zenix patch 0027**, both browsers:
+- **A class a script changes restyles** (libdom core/attr.c): libdom made an element's class list (what
+  selectors match) only when its class attribute was first added, so after a first `classList.add()` or
+  `className = …` every later change was invisible to CSS. Found from droppoint.se's theme button: theme-init.js
+  adds `light` to <html> in <head>, ui.js adds `js` at the end, and `html.js .theme-toggle { opacity: 1 }`
+  never matched (the styling itself was right: the box tree is built after both scripts). Every page that toggles
+  classes (menus, tabs, dark mode) hit it. Now the list is remade on every change. A host check
+  (`tools/tests/browser/jsclass.html`: `html.js` after `html.light`, `.open` added later, opacity 0) fails on
+  main and passes here.
+- **Opacity 0 hides** again (round 4 drew it as 1 because of the stale classes). CSS animations are not run: an
+  element that only an animation brings from opacity 0 stays hidden (transitions are fine: the class change that
+  starts one restyles to its end state).
+- **rotate() turns the whole box**: a plotter wrapper turns every point about the box's centre: fills as
+  polygons, lines, paths (their matrix), pictures upright at their turned centres, each character of a text
+  upright with its middle on the turned line. Turning the glyphs themselves needs the display server (a turned
+  font or bitmap); vertical labels read as stacked letters, rotate(180deg) text as unflipped letters in reverse
+  order. Clips inside a turned box are the parent's.
+- **Faded pictures** (a faded copy of the bitmap, up to 512 x 512), **outline** (a ring outside the border box,
+  past the box's clip; drawn solid whatever its style), **dashed and dotted borders** as Firefox draws them
+  (dashes 3 widths long, dots a width square, gaps as long, both ends on a dash; dots are square, Firefox's round).
+- **::before and ::after content**: NetSurf 3.11 generated no text at all (only the empty block of the clearfix
+  hack). Now strings, attr(), counter()/counters() (counter-reset and counter-increment in document order, one value
+  a name, decimal only), open-/close-quote (the quotes property, else “ ” then ‘ ’), as an inline box with its text
+  and end (padding, background), an inline block, or a block (also floats, absolutely positioned ones, flex items),
+  on block and inline elements (not on empty inline ones, e.g. icon <i>s, whose icon fonts we lack anyway).
+- **Vertical alignment on the baseline** (layout_line): every box's baseline on the line's, the block's strut in
+  every line (its line height and font; not in quirks mode for a line without text), an inline block's baseline at
+  its last line (a form field's at its text), a picture's bottom margin edge on the baseline (Firefox's gap under
+  a picture in a line), top, bottom, middle, text-top, text-bottom, super, sub and lengths; a text straight in a
+  block ignores the block's own vertical-align (a cell's middle). Upstream put inline blocks and pictures at the
+  line's top: every row of form fields was 2 pixels off and 2 short.
+- **Drop-down lists**: Firefox's 24-pixel room on the right with an arrow drawn in it (NetSurf's select:after
+  never ran: a select is a replaced box).
+- **Gradients in both browsers**: libcss keeps a background's gradient as its text (`background-gradient`, cleared
+  by any other background declaration); redraw.c draws linear-gradient() as up to 48 bands across its direction
+  (angles, "to" sides and corners, stops at % or px or spread evenly, see-through stops mixed with what is under),
+  radial and conic ones as their stops' mean colour. zcssvar.c (zenith-web-js) no longer turns a gradient into
+  one colour. Also a see-through background colour (rgba) is mixed with what is under it, and the CSS text libcss
+  keeps for Zenix's properties now keeps a hash token's "#" (box-shadow's #hex colours were misread).
+
+**Scores** (boxes / sizes / pixels of zenith-web, then boxes / sizes of zenith-web-js; before = main with round 4):
+
+| page | zw boxes | zw sizes | zw pixels | zj boxes | zj sizes |
+|---|---|---|---|---|---|
+| backgrounds | 100% → 100% | 100% → 100% | 76% → 92% | 100% → 100% | 100% → 100% |
+| box | 95% → 95% | 100% → 100% | 100% → 100% | 95% → 95% | 100% → 100% |
+| clash | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| flex | 81% → 81% | 93% → 93% | 97% → 97% | 81% → 81% | 93% → 93% |
+| floats | 57% → 57% | 86% → 86% | 99% → 99% | 57% → 57% | 86% → 86% |
+| forms | 6% → 41% | 65% → 71% | 97% → 97% | 6% → 41% | 65% → 71% |
+| generated | new 50% | new 88% | 98% | new 50% | new 88% |
+| grid | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| grid2 | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| images | 50% → 58% | 92% → 92% | 95% → 96% | 50% → 58% | 92% → 92% |
+| inlineblock | 59% → 73% | 95% → 100% | 97% → 97% | 59% → 73% | 95% → 100% |
+| lists | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| **mean** | 79% → 82% | 93% → 94% | 97% → 98% | 79% → 83% | 93% → 95% |
+| media | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| overflow | 71% → 71% | 86% → 86% | 100% → 100% | 71% → 71% | 86% → 86% |
+| paint | 100% → 100% | 100% → 100% | 99% → 99% | 100% → 100% | 100% → 100% |
+| paint2 | new 100% | new 100% | 99% | new 100% | new 100% |
+| position | 79% → 79% | 86% → 86% | 100% → 100% | 79% → 79% | 86% → 86% |
+| rw-blog | 63% → 63% | 89% → 95% | 79% → 97% | 63% → 63% | 89% → 95% |
+| rw-dash | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| rw-docs | 41% → 41% | 91% → 91% | 93% → 93% | 41% → 41% | 95% → 95% |
+| rw-news | 73% → 73% | 100% → 100% | 97% → 97% | 73% → 73% | 100% → 100% |
+| rw-shop | 90% → 95% | 100% → 100% | 96% → 97% | 90% → 95% | 100% → 100% |
+| shrink | 83% → 83% | 87% → 87% | 94% → 94% | 83% → 83% | 87% → 87% |
+| site | 87% → 87% | 87% → 87% | 99% → 99% | 87% → 87% | 87% → 87% |
+| spacing | 100% → 100% | 100% → 100% | 99% → 99% | 100% → 100% | 100% → 100% |
+| tables2 | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| tables | 97% → 97% | 100% → 100% | 100% → 100% | 97% → 97% | 100% → 100% |
+| textmisc | 94% → 100% | 94% → 100% | 100% → 100% | 94% → 100% | 94% → 100% |
+| transforms | 83% → 100% | 83% → 100% | 100% → 100% | 83% → 100% | 83% → 100% |
+| transforms2 | new 100% | new 100% | 100% | new 100% | new 100% |
+| typography | 80% → 91% | 97% → 100% | 97% → 98% | 80% → 91% | 97% → 100% |
+| units | 80% → 80% | 80% → 80% | 97% → 97% | 93% → 93% | 93% → 93% |
+| wrap | 0% → 0% | 73% → 73% | 95% → 95% | 0% → 0% | 73% → 73% |
+
+- **Canvas sizes** (the partner's cracktro at 1.5x: laid out 640 x 512 CSS pixels, drawn 960 x 768 into a
+  942 x 600 page, cut off at the bottom): the page fits its canvas to \`innerWidth\`/\`innerHeight\` and
+  \`devicePixelRatio\`, which were the drawn window (942 x 600) and 1. Now they are CSS pixels and the page's scale
+  (also \`screen\` and the width media queries use), as Firefox at 1.5x. And a script-drawn canvas's width/height
+  attributes are its intrinsic size, kept in ratio when CSS gives one dimension (they were presentational hints:
+  \`width: 160px\` on a 320 x 256 canvas gave 160 x 256); its margins no longer collapse through it. Without
+  JavaScript (zenith-web) a canvas shows its fallback content as HTML says, so it has no size of its own there.
+  Pages: canvas.html (zenith-web-js 33 → 100 %), a host check jscanvasfit.html at 1.5x (main reports an 800 x 600 window and
+  dpr 1 for an 800-pixel window at 1.5x and fits a 640 x 512 canvas into its 533 x 400 CSS pixels).
+
+New pages: generated.html (breadcrumb separators, a required-field star, a NEW badge, an attr() tooltip, a
+clearfix, numbered headings, nested quotes), transforms2.html (a vertical label, a chevron of two borders, a
+diamond, a tilted card, a corner ribbon), paint2.html (dashes, dots, outlines, a dashed rule, a faded picture).
+
+Left: textarea's cols/rows (Firefox 320 x 68 for cols=30 rows=3, ours 245 x 45: its formula not yet matched),
+the text-width rounding (Zenix's server fonts advance in whole pixels; Firefox's are fractional, so a line of
+text is a pixel or two wider here: wrap and rw-docs; rounding the measure down would make drawn text overlap,
+so this stays until the fonts carry fractional advances), background-size/-position shorthands with "/" and
+offsets (libcss 0.9.2 drops the declaration), repeat-x, CSS animations.
+
+**Sizes** (68k .zx, against main with round 4): zenith-web 1,198,244 → 1,210,552 bytes (+12,308: generated
+content ~3.5 KB, the baseline ~2 KB, gradients ~3 KB, the turning plotters ~2 KB, outline, dashes, faded
+pictures, the select's arrow); zenith-web-js 2,163,744 → 2,174,192 (+10,448: zcssvar.c's gradient code went).
+The style sheet changed too (select's padding, its ::after rule gone).
+
+**Tests**: tools/browser-host-test.sh 134 PASS (the class and canvas-fit checks new); FS-UAE: section 14.
