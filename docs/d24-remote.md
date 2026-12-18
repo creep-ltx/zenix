@@ -836,7 +836,10 @@ What the owner's `wasabi` does on Zenix now, beside AmigaOS's daemon (the client
   keys installed by the client, 45 s a command with the handshake, an emulator's figure), dlogin-test (the last
   session). The desktop tests (zt, zenith, zsession, zsettings, zterm, zview, zfiles, dpy, dpy-mmu, rtg, card,
   zdesk, ttf, zine-guest) and the host suite pass. remote-test c's PUT of 100 KB times out in FS-UAE on this PC
-  today, with main's tree (d10179b) too: not this branch's (said to the main session).
+  today, with main's tree (d10179b) too: not this branch's (said to the main session). **Found (D101, 2026-12-18):** a
+  test fault: the client kept the 20 s of its first knock (wait_up) as the connection's timeout, and the stock A1200's
+  PUT of 100 KB takes about 21 s at stock speed (the GET back 6 s), so it failed whenever it ran a little slow (flaky
+  from 2026-11-28, always since). The connection takes the usual 60 s once the daemon answered.
 - **Not built:** snoop (no system-call trace), clip and the live view (Zenith's clipboard and a pixel stream are
   later items), health's temperatures and Emu68 counters (no mailbox call for programs; supervisor MOVECs), widgets
   of programs outside Zenith's kit (classic programs' menus are listed; zenith-settings draws its own rows), the

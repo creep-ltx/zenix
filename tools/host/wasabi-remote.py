@@ -46,9 +46,15 @@ def wait_up(limit, why):
     t0 = time.time()
     while time.time() - t0 < limit:
         try:
-            return conn(timeout=20)
+            c = conn(timeout=20)
         except Exception:
             time.sleep(2)
+            continue
+        # (D101: the connection keeps the usual T once the daemon answered, not the 20 s of the knock: at stock speed
+        # the stock A1200's PUT of 100 KB takes about 21 s (receiving and writing it; the GET back 6 s) and with 20 s it timed out
+        # whenever it was a little slower; flaky since 2026-11-28, failing on main since)
+        c.s.settimeout(T)
+        return c
     raise RuntimeError("the daemon did not answer within %d s (%s)" % (limit, why))
 
 
