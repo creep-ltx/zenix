@@ -52,7 +52,10 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            none of them: zenix/zcssvar.c carries them in counter names and the content string, D98,
            docs/d94-render.md section 8; 0021 also lets libcss keep named counters), 0024 libcss parses
            grid, gap, place-*, the border radii and calc() for real in both browsers (the carriers gone), 0025
-           letter-/word-spacing, translate(), box-shadow, text-overflow: ellipsis, rounded badges (D100, section 9).
+           letter-/word-spacing, translate(), box-shadow, text-overflow: ellipsis, rounded badges (D100, section 9),
+           0026 tables' column widths as Firefox's, <col> widths, word-break/overflow-wrap, breaks after hyphens and
+           slashes, soft hyphens, opacity, scale() and rotate(), form controls as flex items, grid min-height (D102,
+           section 11).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:

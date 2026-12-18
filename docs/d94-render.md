@@ -262,3 +262,109 @@ and properties ~7 KB, calc ~4 KB, grid ~10 KB, radii, shadow, spacing, translate
 tools/browser-test.sh (68020, fast mode) on the final build: js 48 PASS, scale 8 PASS (*verified* 2026-12-18). The
 report page draws its PDF button and its "+4h OT" badge (an inline box) with rounded corners, its grid and its
 flex rows as in Firefox.
+
+## 11. Round 4 (D102, branch d102-render4, 2026-12-18): tables, breaking words, opacity, scale, real-world pages
+
+**Zenix patch 0026**, both browsers:
+- **Table column widths as Firefox's automatic layout** (layout.c): each column's minimum and preferred width,
+  given width and percentage found as Firefox does (once a cell gives its column a width, the preferred width is
+  the largest given one; a cell's given width is its border box's), `<col>` and `<colgroup>` widths first (their
+  style selected again at layout: box_construct.c `box_style_of`, after `nscss_invalidate_node_data`, or libcss
+  asserts on a second selection; `width=""` on them through hints.c), then cells of one column, then spanning cells
+  by their span; a span's widths and the table's width shared out in Firefox's four steps (all at minimum,
+  percentage columns at theirs, given ones at theirs, all at preferred; above that auto columns grow by their
+  preferred widths). An auto table is min(available, preferred) wide, its preferred width large enough for each
+  percentage column's share. `table-layout: fixed` with a given width: the `<col>`s' and first row's widths, the
+  rest equally. NetSurf 3.11 shared the spare width its own way (Qty 143 pixels where Firefox gives 109).
+- **Breaking words**: libcss keeps `word-break` and `overflow-wrap` (`word-wrap`) as text, inherited (a clean
+  style's NULL takes the parent's, the root's initial is "normal"). A word that does not fit on its own line breaks
+  where the line ends for overflow-wrap: break-word/anywhere and word-break: break-all/break-word (the last three
+  also make one character the minimum width). **Lines break after a hyphen between letters and after a slash
+  before a letter or digit**, as Firefox's line breaker does (found by measuring: "long-|distance",
+  "example.com/|path"; the front ends' split and the core's minimum width use the same rule). **Soft hyphens**:
+  no width (zplot.c, the PC host), drawn as nothing, as "-" where a line ends; hubbub gives each `&shy;` a text
+  node of its own, so NetSurf's break between boxes takes it; one inside a text node is a break point too.
+- **opacity**: a box with opacity below 1 is drawn, with all it holds, through plotters that mix each colour
+  with the colour under the box (nested ones multiply); pictures are drawn unmixed. **Opacity 0 is drawn as 1**:
+  NetSurf runs no transitions or animations, and fade-ins start at 0, so content would stay hidden for good; found
+  by the host test's droppoint.se check (its theme button has `opacity: 0` until `html.js .theme-toggle` gives 1;
+  the class is there when the scripts have run, yet the button's style stays at 0 here: a stale style, not yet
+  understood; a small page doing the same works).
+- **transform**: `scale()` (scaleX/scaleY when both agree; a flip's size only) draws the box and its contents at
+  that scale about its centre (NetSurf's redraw scale: fonts at the scaled size). `rotate()` turns only the box's
+  background colour and solid borders (polygons about its centre, past its own clip: diamonds, chevrons made of two
+  borders, rotated badges); text and pictures in it stay unturned: turning glyphs would need a rotated font
+  renderer, too costly for now.
+- **Text fields in flex and grid boxes** are flex items again (box_construct.c: their converter made an
+  `<input>` an inline block after the blockification, so a search field with `flex: 1` never grew; buttons stay
+  inline blocks: as blocks they lost their contents).
+- **A grid container's min-height** fills like a height (fr and auto rows stretch: a dashboard's full-height
+  sidebar).
+
+**The harness**: an inline element's box now ends at its right padding and border (Firefox's
+getBoundingClientRect; the badges of spacing.html were the harness's error); a scaled box is reported where it is
+drawn. **New pages**: tables2 (width attributes, colspan wider than its columns, nested tables, fixed layout,
+percentages), wrap (break-word, anywhere, break-all in a cell, soft hyphens, inherited overflow-wrap, a long URL in
+a flex row), and five real-world-like ones written for this round: rw-news (header and nav in flex, an ellipsis
+ticker, a 2fr/1fr lead, a card grid), rw-docs (a sidebar in flex, code, kbd, a note, an options table, pre),
+rw-blog (a centred article, an avatar, blockquote, a gradient figure, tag pills), rw-shop (a search bar in flex,
+filters, an auto-fill grid of product cards with badges and prices), rw-dash (a grid app with min-height, stat
+cards, bars, a table with pills, a progress bar).
+
+**Scores** (boxes / sizes, zenith-web | zenith-web-js; before = main, the same harness and pages):
+
+| page | zenith-web boxes | sizes | zenith-web-js boxes | sizes |
+|---|---|---|---|---|
+| backgrounds | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| box | 89% → 95% | 95% → 100% | 89% → 95% | 95% → 100% |
+| clash | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| flex | 81% → 81% | 93% → 93% | 81% → 81% | 93% → 93% |
+| floats | 57% → 57% | 86% → 86% | 57% → 57% | 86% → 86% |
+| forms | 6% → 6% | 65% → 65% | 6% → 6% | 65% → 65% |
+| grid | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| grid2 | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| images | 50% → 50% | 92% → 92% | 50% → 50% | 92% → 92% |
+| inlineblock | 59% → 59% | 95% → 95% | 59% → 59% | 95% → 95% |
+| lists | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| media | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| overflow | 71% → 71% | 86% → 86% | 71% → 71% | 86% → 86% |
+| paint | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| position | 79% → 79% | 86% → 86% | 79% → 79% | 86% → 86% |
+| rw-blog | 63% → 63% | 89% → 89% | 63% → 63% | 89% → 89% |
+| rw-dash | 69% → 100% | 73% → 100% | 69% → 100% | 73% → 100% |
+| rw-docs | 41% → 41% | 68% → 91% | 41% → 41% | 73% → 95% |
+| rw-news | 73% → 73% | 100% → 100% | 73% → 73% | 100% → 100% |
+| rw-shop | 80% → 90% | 95% → 100% | 80% → 90% | 95% → 100% |
+| shrink | 83% → 83% | 87% → 87% | 83% → 83% | 87% → 87% |
+| site | 87% → 87% | 87% → 87% | 87% → 87% | 87% → 87% |
+| spacing | 78% → 100% | 78% → 100% | 78% → 100% | 78% → 100% |
+| tables | 41% → 97% | 45% → 100% | 41% → 97% | 45% → 100% |
+| tables2 | 76% → 100% | 76% → 100% | 76% → 100% | 76% → 100% |
+| textmisc | 6% → 94% | 62% → 94% | 6% → 94% | 62% → 94% |
+| transforms | 67% → 83% | 67% → 83% | 67% → 83% | 67% → 83% |
+| typography | 80% → 80% | 97% → 97% | 80% → 80% | 97% → 97% |
+| units | 80% → 80% | 80% → 80% | 93% → 93% | 93% → 93% |
+| wrap | 0% → 0% | 27% → 73% | 0% → 0% | 27% → 73% |
+| **mean** | 71% → 79% | 84% → 93% | 71% → 79% | 85% → 93% |
+
+What is left on these pages: wrap's boxes all sit a few pixels low after its first box (a URL line Firefox fits
+in 160 pixels with fractional advances, ours with whole pixels does not: a font measure, not layout); rw-docs and
+rw-blog likewise (lines a pixel taller, inline code wrapping differently); rw-blog's gradient in zenith-web (pixels
+79 %: zenith-web drops gradients); forms (6 %) and images (50 %) unchanged.
+
+**Sizes** (68k .zx, against main built the same way): zenith-web 1,187,244 → 1,198,244 bytes (+11,000: the table
+layout ~4 KB, word breaking and soft hyphens ~2.5 KB, the opacity plotters ~1.5 KB, scale and rotate ~2 KB, libcss
+two properties and the flex/grid fixes); zenith-web-js 2,152,524 → 2,163,744 (+11,220).
+
+**Tests**: tools/browser-host-test.sh 130 PASS; FS-UAE: section 12.
+
+**Next**: why droppoint.se's theme button keeps a stale `opacity: 0` (then draw opacity 0 as hidden where no
+animation or transition is involved), rotated text (a rotated glyph run in zplot.c), opacity for pictures (the front end mixing a bitmap),
+`outline` (focus rings: NetSurf draws none), dashed and dotted borders as Firefox draws them, `::marker`/quotes
+(`open-quote` is not generated), forms' details (the 6 % page), gradients in zenith-web, a real blur.
+
+## 12. Round 4 in FS-UAE
+
+tools/browser-test.sh (68020, fast mode): `ZWEB_ONLY=js` 48 PASS on the build before the last commit (opacity 0
+drawn as 1, buttons left inline blocks in flex: both small, host-tested), `ZWEB_ONLY=scale` 8 PASS on the final
+build (*verified* 2026-12-18).
