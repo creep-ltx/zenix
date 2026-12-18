@@ -628,7 +628,6 @@ python3 - "$T" "$P/modern" <<'EOP'
 import os, re, sys
 t, d = sys.argv[1], sys.argv[2]
 XFAIL = {   # check: reason (docs/d90-modern-web.md section 6)
-    "grid: fr columns and a fixed one, rows": "grid is a wrapping flex box here: fixed and fr tracks in a box narrower than the window wrap early",
     "calc() with percent and var()": "libcss 0.9.2 has no calc(); one unit is folded, a percent with pixels is not",
     "transform: translateX moves the box": "NetSurf 3.11 lays out no transforms",
 }

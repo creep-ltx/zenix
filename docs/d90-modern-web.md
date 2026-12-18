@@ -81,9 +81,9 @@ In the order of how common the feature is on real sites:
      mixed units (`calc(100% - 40px)`) stay and libcss drops them; min/max/clamp of mixed units take their first
      absolute length (`min(100%, 600px)` is 600px).
    - `gap: R C` becomes `column-gap: C`, which the flex layout takes between items and lines (layout_flex.c).
-   - `display: grid` becomes a wrapping flex box; `grid-template-columns` gives the children their share
-     (`repeat(N, 1fr)`: N to a row; `repeat(auto-fill, minmax(M, 1fr))`: flex from M; mixed fixed and fr tracks by
-     `:nth-child`, estimated against the window's width). Placement (`grid-column`, areas) is not done.
+   - `display: grid` becomes a flex box whose grid declarations are carried as counter names; since D98 (patch
+     0021, docs/d94-render.md section 8) layout_flex.c lays it out as a real grid from them (until then a wrapping
+     flex box gave the children an estimated share).
    - The table: at most 2,048 names and 192 KB of text, made at first use; full, it starts again.
    - getComputedStyle(el).getPropertyValue('--x') reads it.
 3. **Events**: capture listeners in the capturing phase, `once`, `signal`, handleEvent objects,
@@ -130,7 +130,6 @@ the three files in `zenith-web` would cost it about 15 KB. That is the partner's
 
 | Check | Why |
 |---|---|
-| grid: fr columns and a fixed one | grid is a wrapping flex box here; fixed and fr tracks in a box much narrower than the window wrap early (the basis is estimated against the window) |
 | calc() with percent and var() | libcss 0.9.2 has no calc(); one unit is folded, a percent with pixels cannot be without the layout |
 | transform: translateX | NetSurf 3.11 lays out no transforms |
 

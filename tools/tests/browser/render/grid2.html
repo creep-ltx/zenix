@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Grid, more</title>
+<style>
+body { font-size: 14px; line-height: 18px; margin: 8px }
+.g { display: grid; background: #eee; margin-bottom: 10px }
+.g > * { background: #9cd; padding: 6px }
+.cards { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; width: 700px }
+.layout { grid-template-columns: [full-start] 1fr [content-start] 400px [content-end] 1fr [full-end]; width: 760px }
+.layout > * { grid-column: content }
+.layout > .wide { grid-column: full }
+.dash { grid-template-columns: 220px 1fr; grid-template-rows: 50px 1fr 40px; height: 260px; width: 700px;
+  grid-template-areas: "nav head" "nav main" "nav foot" }
+.mixed { grid-template-columns: max-content 1fr min-content; column-gap: 10px; row-gap: 4px; width: 500px }
+.tall { grid-row: span 2 }
+.nest { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #fdd }
+.fit { grid-template-columns: fit-content(150px) 1fr; width: 500px }
+.center { place-items: center; grid-template-columns: 1fr 1fr; height: 100px; width: 400px }
+.flexbox { display: flex; gap: 10px; width: 700px } .flexbox > .g { flex: 1 }
+</style></head>
+<body>
+<div class="g cards" id="cards"><div id="c1">Card one</div><div id="c2">Card two with a longer text that wraps onto more lines than the others</div><div id="c3">Three</div><div id="c4">Four</div><div id="c5">Five</div></div>
+<div class="g layout" id="lay"><p id="l1">Content column</p><div class="wide" id="l2">Full width row</div><p id="l3">Content again</p></div>
+<div class="g dash" id="dash"><nav id="dn" style="grid-area: nav">Nav</nav><header id="dh" style="grid-area: head">Header</header><main id="dm" style="grid-area: main">Main</main><footer id="df" style="grid-area: foot">Footer</footer></div>
+<div class="g mixed" id="mx"><span id="m1">Label:</span><span id="m2">A value</span><span id="m3">x</span><span id="m4">Longer label:</span><span id="m5" class="tall">Two rows tall value</span><span id="m6">y</span><span id="m7">Last:</span><span id="m8">z</span></div>
+<div class="g fit" id="fit"><div id="f1">fit-content box with long text inside it</div><div id="f2">rest</div></div>
+<div class="g center" id="ctr"><div id="ct1">one</div><div id="ct2">two</div></div>
+<div class="flexbox" id="fb"><div class="g" style="grid-template-columns: 1fr 1fr" id="fg1"><div id="fa">a</div><div id="fbb">b</div></div><div class="g" style="grid-template-columns: 1fr" id="fg2"><div id="fc">c</div></div></div>
+<div class="g" id="neg" style="grid-template-columns: repeat(4, 50px)"><div id="n1" style="grid-column: -2 / -1">last</div><div id="n2" style="grid-column: 1 / 3">first two</div></div>
+</body></html>

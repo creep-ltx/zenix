@@ -32,6 +32,7 @@
  */
 
 #include <string.h>
+#include <stdlib.h>
 
 #include "utils/log.h"
 #include "utils/utils.h"
@@ -1168,6 +1169,792 @@ static void layout_flex__place_lines(struct flex_ctx *ctx)
  * (layout.c's layout_absolute), AUTO when none (Zenix patch 0005) */
 int layout_flex_height = AUTO;
 
+#ifdef ZWEB_JS
+/* ---- CSS grid (Zenix patch 0021, DESIGN D98, docs/d94-render.md section 8) ----
+ * libcss 0.9.2 has no grid properties. zenith-web-js's CSS rewrite (zcssvar.c) writes a grid container as a flex
+ * box and carries its grid declarations as names of counter-reset (the container: "zg:" a grid, "zgc:" its
+ * columns, "zgr:" rows, "zga:" areas, "zgar:" auto rows, "zgac:" auto columns, "zgf:" auto flow, "zrg:" the row
+ * gap, "zji:" justify-items) and of counter-increment (an item: "zic:" grid-column, "zir:" grid-row, "zia:"
+ * grid-area, "zjs:" justify-self); NetSurf draws no counters. Here the container's tracks are sized from them
+ * (fixed lengths, percentages, fr, auto, min-content, max-content, minmax(), fit-content(), repeat() with a count,
+ * auto-fill and auto-fit), its items placed (lines, spans, areas, auto placement row by row), laid out at their
+ * areas' widths, the rows sized from them, the items aligned (stretch, start, centre, end) and the tracks by
+ * justify-content. Not done: subgrid, dense packing, column auto flow, items spanning intrinsic tracks giving those
+ * tracks size, baseline alignment. */
+#define ZG_MAXT 64                      /* tracks of an axis */
+#define ZG_MAXR 400                     /* rows placed */
+
+enum { ZK_FIXED, ZK_AUTO, ZK_MINC, ZK_MAXC, ZK_FR };
+struct zg_track { unsigned char mink, maxk; int minpx, maxpx; float fr; int base, limit; };
+struct zg_item { struct box *b; int c0, c1, r0, r1; };   /* (lines, 0-based; c1, r1 past the end) */
+struct zg_names { int n; struct { const char *s; unsigned char len; unsigned char line; } e[24]; };
+static struct zg_names zg_cnames, zg_rnames;          /* (the container being laid out's line names) */
+
+static const char *zg_find(const css_computed_style *s, bool reset, const char *key)
+{
+	const css_computed_counter *c = NULL;
+	size_t kl = strlen(key);
+	if (s == NULL)
+		return NULL;
+	if (reset) {
+		if (css_computed_counter_reset(s, &c) != CSS_COUNTER_RESET_NAMED)
+			return NULL;
+	} else {
+		if (css_computed_counter_increment(s, &c) !=
+				CSS_COUNTER_INCREMENT_NAMED)
+			return NULL;
+	}
+	for (; c && c->name; c++) {
+		const char *n = lwc_string_data(c->name);
+		if (lwc_string_length(c->name) > kl && !strncmp(n, key, kl) &&
+				n[kl] == ':')
+			return n + kl + 1;
+	}
+	return NULL;
+}
+
+static bool zgrid_is(const struct box *b)
+{
+	/* ("zg" from display: grid, or a template: a later rule's counter-reset for the same element replaces an
+	 * earlier one's names, so the template's rule counts too) */
+	return b->style && (zg_find(b->style, true, "zg") || zg_find(b->style, true, "zgc") ||
+			zg_find(b->style, true, "zgr") || zg_find(b->style, true, "zga"));
+}
+
+static void zg_sp(const char **p) { while (**p == ' ') (*p)++; }
+
+/* a length at *p (px em rem % vw vh pt, or a bare 0) in pixels; fr: *fr set; pct of `pct`; false: not a length */
+static bool zg_len(const char **p, const struct box *box, const css_unit_ctx *uc, int pct, int *px, float *fr)
+{
+	const char *s = *p;
+	float v = 0, f = 0.1f;
+	bool neg = false, any = false;
+	css_unit u;
+	if (*s == '-') { neg = true; s++; }
+	while (*s >= '0' && *s <= '9') { v = v * 10 + (*s++ - '0'); any = true; }
+	if (*s == '.') for (s++; *s >= '0' && *s <= '9'; f /= 10) { v += (*s++ - '0') * f; any = true; }
+	if (!any)
+		return false;
+	if (neg) v = -v;
+	if (fr) *fr = 0;
+	if (!strncmp(s, "fr", 2)) { if (!fr) return false; *fr = v; *px = 0; *p = s + 2; return true; }
+	if (*s == '%') { *px = (int)(v * pct / 100); *p = s + 1; return true; }
+	if (!strncmp(s, "px", 2)) { u = CSS_UNIT_PX; s += 2; }
+	else if (!strncmp(s, "rem", 3)) { u = CSS_UNIT_REM; s += 3; }
+	else if (!strncmp(s, "em", 2)) { u = CSS_UNIT_EM; s += 2; }
+	else if (!strncmp(s, "vw", 2)) { u = CSS_UNIT_VW; s += 2; }
+	else if (!strncmp(s, "vh", 2)) { u = CSS_UNIT_VH; s += 2; }
+	else if (!strncmp(s, "pt", 2)) { u = CSS_UNIT_PT; s += 2; }
+	else if (!strncmp(s, "ch", 2)) { u = CSS_UNIT_EM; v /= 2; s += 2; }
+	else if (v == 0) u = CSS_UNIT_PX;
+	else return false;
+	*px = FIXTOINT(css_unit_len2device_px(box->style, uc, FLTTOFIX(v), u));
+	*p = s;
+	return true;
+}
+
+/* one sizing function at *p into a min or max kind */
+static void zg_one(const char **p, const struct box *box, const css_unit_ctx *uc, int pct,
+		unsigned char *k, int *px, float *fr)
+{
+	float f = 0;
+	zg_sp(p);
+	if (!strncmp(*p, "auto", 4)) { *k = ZK_AUTO; *p += 4; return; }
+	if (!strncmp(*p, "min-content", 11)) { *k = ZK_MINC; *p += 11; return; }
+	if (!strncmp(*p, "max-content", 11)) { *k = ZK_MAXC; *p += 11; return; }
+	if (zg_len(p, box, uc, pct, px, &f)) {
+		if (f > 0) { *k = ZK_FR; *fr = f; } else *k = ZK_FIXED;
+		return;
+	}
+	*k = ZK_AUTO;                    /* (unknown: as auto) */
+	while (**p && **p != ' ' && **p != ',' && **p != ')') (*p)++;
+}
+
+/* a track at *p into t; false at the end */
+static bool zg_track_at(const char **p, const struct box *box, const css_unit_ctx *uc, int pct,
+		struct zg_track *t)
+{
+	zg_sp(p);
+	while (**p == '[')                      /* (line names: zg_tracks takes them) */
+		return false;
+	if (!**p || **p == ')')
+		return false;
+	memset(t, 0, sizeof *t);
+	if (!strncmp(*p, "minmax(", 7)) {
+		*p += 7;
+		zg_one(p, box, uc, pct, &t->mink, &t->minpx, &t->fr);
+		zg_sp(p);
+		if (**p == ',') (*p)++;
+		zg_one(p, box, uc, pct, &t->maxk, &t->maxpx, &t->fr);
+		zg_sp(p);
+		if (**p == ')') (*p)++;
+		if (t->mink == ZK_FR) t->mink = ZK_AUTO;
+	} else if (!strncmp(*p, "fit-content(", 12)) {
+		*p += 12;
+		t->mink = ZK_AUTO;
+		zg_one(p, box, uc, pct, &t->maxk, &t->maxpx, &t->fr);
+		if (t->maxk == ZK_FIXED) t->maxk = ZK_MAXC | 0x80; /* (max-content capped at maxpx) */
+		zg_sp(p);
+		if (**p == ')') (*p)++;
+	} else {
+		zg_one(p, box, uc, pct, &t->maxk, &t->maxpx, &t->fr);
+		t->mink = t->maxk == ZK_FR ? ZK_AUTO : t->maxk;
+		t->minpx = t->maxpx;
+	}
+	return true;
+}
+
+/* a track list (grid-template-columns/rows): n tracks into t; *autorep the auto-fill (1) / auto-fit (2) repeat's
+ * first track index and *repn its length, or 0 */
+static int zg_tracks(const char *s, const struct box *box, const css_unit_ctx *uc, int avail, int gap,
+		struct zg_track *t, int *autofit, struct zg_names *names)
+{
+	int n = 0;
+	*autofit = 0;
+	if (names) names->n = 0;
+	while (s && *s && n < ZG_MAXT) {
+		zg_sp(&s);
+		if (!*s)
+			break;
+		if (*s == '[') {                /* line names: this line's */
+			s++;
+			while (*s && *s != ']') {
+				zg_sp(&s);
+				const char *w = s;
+				while (*s && *s != ' ' && *s != ']') s++;
+				if (names && s > w && names->n < 24 && s - w < 250) {
+					names->e[names->n].s = w;
+					names->e[names->n].len = (unsigned char)(s - w);
+					names->e[names->n].line = (unsigned char)n;
+					names->n++;
+				}
+			}
+			if (*s == ']') s++;
+			continue;
+		}
+		if (!strncmp(s, "repeat(", 7)) {
+			const char *q = s + 7, *body;
+			int times = 0, mode = 0;
+			zg_sp(&q);
+			if (!strncmp(q, "auto-fill", 9)) { mode = 1; q += 9; }
+			else if (!strncmp(q, "auto-fit", 8)) { mode = 2; q += 8; }
+			else while (*q >= '0' && *q <= '9') times = times * 10 + (*q++ - '0');
+			zg_sp(&q);
+			if (*q == ',') q++;
+			body = q;
+			struct zg_track one[16];
+			int m = 0;
+			for (;;) {
+				zg_sp(&q);
+				if (*q == '[') { while (*q && *q != ']') q++; if (*q) q++; continue; }
+				if (m >= 16 || !zg_track_at(&q, box, uc, avail, &one[m])) break;
+				m++;
+			}
+			if (*q == ')') q++;
+			if (m == 0) { s = q; continue; }
+			if (mode) {
+				/* as many as fit: each repeated track's fixed size (the max's, else the min's) */
+				int w = 0;
+				for (int i = 0; i < m; i++)
+					w += one[i].maxk == ZK_FIXED ? one[i].maxpx :
+						one[i].mink == ZK_FIXED ? one[i].minpx : 0;
+				w += gap * m;
+				times = w > 0 ? (avail + gap) / w : 1;
+				if (times < 1) times = 1;
+				*autofit = mode;
+			}
+			if (times < 1) times = 1;
+			for (int r = 0; r < times && n < ZG_MAXT; r++)
+				for (int i = 0; i < m && n < ZG_MAXT; i++)
+					t[n++] = one[i];
+			(void)body;
+			s = q;
+			continue;
+		}
+		if (!zg_track_at(&s, box, uc, avail, &t[n]))
+			break;
+		n++;
+	}
+	return n;
+}
+
+/* grid-template-areas: the name's rows and columns (lines); false: not there */
+static bool zg_area(const char *areas, const char *name, size_t nl, int *r0, int *r1, int *c0, int *c1)
+{
+	int row = -1, found = 0;
+	*r0 = *c0 = 1 << 20;
+	*r1 = *c1 = -1;
+	for (const char *p = areas; p && *p; ) {
+		if (*p != '"') { p++; continue; }
+		row++;
+		p++;
+		int col = 0;
+		while (*p && *p != '"') {
+			while (*p == ' ') p++;
+			if (*p == '"' || !*p) break;
+			const char *w = p;
+			while (*p && *p != ' ' && *p != '"') p++;
+			if ((size_t)(p - w) == nl && !strncmp(w, name, nl)) {
+				found = 1;
+				if (row < *r0) *r0 = row;
+				if (row + 1 > *r1) *r1 = row + 1;
+				if (col < *c0) *c0 = col;
+				if (col + 1 > *c1) *c1 = col + 1;
+			}
+			col++;
+		}
+		if (*p == '"') p++;
+	}
+	return found;
+}
+static void zg_area_size(const char *areas, int *rows, int *cols)
+{
+	*rows = *cols = 0;
+	for (const char *p = areas; p && *p; ) {
+		if (*p != '"') { p++; continue; }
+		p++;
+		int col = 0;
+		while (*p && *p != '"') {
+			while (*p == ' ') p++;
+			if (*p == '"' || !*p) break;
+			while (*p && *p != ' ' && *p != '"') p++;
+			col++;
+		}
+		if (*p == '"') p++;
+		(*rows)++;
+		if (col > *cols) *cols = col;
+	}
+}
+
+/* one side of a placement ("3", "-1", "span 2", "auto", a name): line (0-based, -1 auto, < -1 from the end:
+ * -2 = the last line), span */
+static void zg_side(const char **p, int *line, int *span, const char *areas, bool start, bool row)
+{
+	zg_sp(p);
+	*line = -1;
+	*span = 0;
+	if (!strncmp(*p, "span", 4)) {
+		*p += 4;
+		zg_sp(p);
+		int n = 0;
+		while (**p >= '0' && **p <= '9') n = n * 10 + (*(*p)++ - '0');
+		*span = n > 0 ? n : 1;
+	} else if (**p == '-' || (**p >= '0' && **p <= '9')) {
+		bool neg = **p == '-';
+		int n = 0;
+		if (neg) (*p)++;
+		while (**p >= '0' && **p <= '9') n = n * 10 + (*(*p)++ - '0');
+		if (n > 0) *line = neg ? -1 - n : n - 1;
+	} else if (!strncmp(*p, "auto", 4)) {
+		*p += 4;
+	} else {
+		const char *w = *p;
+		while (**p && **p != ' ' && **p != '/') (*p)++;
+		size_t nl = (size_t)(*p - w);
+		const struct zg_names *nm = row ? &zg_rnames : &zg_cnames;
+		for (int i = 0; i < nm->n && *line < 0; i++)     /* a line's own name */
+			if (nm->e[i].len == nl && !strncmp(nm->e[i].s, w, nl))
+				*line = nm->e[i].line;
+		for (int i = 0; i < nm->n && *line < 0; i++)     /* NAME-start / NAME-end of a name */
+			if (nm->e[i].len == nl + (start ? 6 : 4) && !strncmp(nm->e[i].s, w, nl) &&
+					!strncmp(nm->e[i].s + nl, start ? "-start" : "-end", start ? 6 : 4))
+				*line = nm->e[i].line;
+		if (*line < 0) {
+			if (nl > 6 && !strncmp(w + nl - 6, "-start", 6)) nl -= 6;
+			else if (nl > 4 && !strncmp(w + nl - 4, "-end", 4)) nl -= 4;
+			int r0, r1, c0, c1;
+			if (areas && zg_area(areas, w, nl, &r0, &r1, &c0, &c1))
+				*line = row ? (start ? r0 : r1) : (start ? c0 : c1);
+		}
+	}
+	zg_sp(p);
+}
+
+/* "A [/ B]" -> start line, end line (-1 auto), span */
+static void zg_place(const char *s, const char *areas, bool row, int *a, int *b, int *span)
+{
+	int sa = 0, sb = 0;
+	const char *s0 = s;
+	*a = *b = -1;
+	*span = 1;
+	if (!s)
+		return;
+	zg_side(&s, a, &sa, areas, true, row);
+	bool slash = *s == '/';
+	if (slash) {
+		s++;
+		zg_side(&s, b, &sb, areas, false, row);
+	}
+	else if (areas && !sa && *a >= 0) {
+		/* (a lone area name: its start and end lines) */
+		const char *w = s0;
+		while (*w == ' ') w++;
+		if (!(*w >= '0' && *w <= '9') && *w != '-') {
+			const char *e = w;
+			int r0, r1, c0, c1;
+			while (*e && *e != ' ') e++;
+			if (zg_area(areas, w, (size_t)(e - w), &r0, &r1, &c0, &c1))
+				*b = row ? r1 : c1;
+		}
+	}
+	if (!slash && *b == -1 && !sa && *a >= 0) {
+		/* (a lone NAME of line names NAME-start .. NAME-end: its end too) */
+		const char *w = s0, *e;
+		int sp;
+		while (*w == ' ') w++;
+		e = w;
+		zg_side(&e, b, &sp, NULL, false, row);
+		if (*b == *a) *b = -1;
+	}
+	if (sa) *span = sa;
+	else if (sb) *span = sb;
+}
+
+static int zg_resolve(int line, int nlines)
+{
+	return line < -1 ? nlines + line + 1 : line;
+}
+
+static bool zg_layout_item(struct box *b, int width, html_content *content)
+{
+	bool ok;
+	switch (b->type) {
+	case BOX_BLOCK:
+		ok = layout_block_context(b, -1, content);
+		break;
+	case BOX_TABLE:
+		b->float_container = b->parent;
+		ok = layout_table(b, width, content);
+		b->float_container = NULL;
+		break;
+	case BOX_FLEX:
+		b->float_container = b->parent;
+		ok = layout_flex(b, width, content);
+		b->float_container = NULL;
+		break;
+	default:
+		ok = true;
+		break;
+	}
+	return ok;
+}
+
+static void zg_size_tracks(struct zg_track *t, int n, int avail, int gap, bool stretch)
+{
+	int free = avail - gap * (n > 0 ? n - 1 : 0);
+	float frs = 0;
+	for (int i = 0; i < n; i++) {
+		free -= t[i].base;
+		if (t[i].maxk == ZK_FR) frs += t[i].fr;
+	}
+	/* maximise: grow every non-flexible track toward its limit, equally */
+	for (int round = 0; round < 8 && free > 0; round++) {
+		int k = 0;
+		for (int i = 0; i < n; i++)
+			if (t[i].maxk != ZK_FR && t[i].base < t[i].limit) k++;
+		if (!k)
+			break;
+		int share = free / k;
+		if (share < 1) share = 1;
+		for (int i = 0; i < n && free > 0; i++)
+			if (t[i].maxk != ZK_FR && t[i].base < t[i].limit) {
+				int g = t[i].limit - t[i].base;
+				if (g > share) g = share;
+				if (g > free) g = free;
+				t[i].base += g;
+				free -= g;
+			}
+	}
+	if (frs > 0) {
+		/* the fr: the space left over the flexible tracks' share, those above it inflexible */
+		int left = avail - gap * (n > 0 ? n - 1 : 0);
+		for (int i = 0; i < n; i++)
+			if (t[i].maxk != ZK_FR) left -= t[i].base;
+		bool again = true;
+		float hyp = 0;
+		unsigned char fixed[ZG_MAXT] = { 0 };
+		for (int round = 0; again && round < 8; round++) {
+			int l = left;
+			float f = 0;
+			for (int i = 0; i < n; i++)
+				if (t[i].maxk == ZK_FR) {
+					if (fixed[i]) l -= t[i].base;
+					else f += t[i].fr < 1 ? 1 : t[i].fr;
+				}
+			hyp = f > 0 && l > 0 ? l / f : 0;
+			again = false;
+			for (int i = 0; i < n; i++)
+				if (t[i].maxk == ZK_FR && !fixed[i] && t[i].base > hyp * t[i].fr) {
+					fixed[i] = 1;
+					again = true;
+				}
+		}
+		int used = 0, last = -1;
+		for (int i = 0; i < n; i++)
+			if (t[i].maxk == ZK_FR && !fixed[i]) {
+				t[i].base = (int)(hyp * t[i].fr);
+				used += t[i].base;
+				last = i;
+			}
+		/* (the rounding's pixels to the last flexible track) */
+		if (last >= 0 && hyp > 0) {
+			int l = left;
+			for (int i = 0; i < n; i++)
+				if (t[i].maxk == ZK_FR && fixed[i]) l -= t[i].base;
+			if (l - used > 0 && l - used < n + 1)
+				t[last].base += l - used;
+		}
+	} else if (stretch && free > 0) {
+		/* auto tracks stretched over what is left (justify-content: normal) */
+		int k = 0;
+		for (int i = 0; i < n; i++)
+			if (t[i].maxk == ZK_AUTO) k++;
+		for (int i = 0, d = 0; i < n && k; i++)
+			if (t[i].maxk == ZK_AUTO) {
+				int g = free / k + (d < free % k ? 1 : 0);
+				d++;
+				t[i].base += g;
+			}
+	}
+}
+
+static bool layout_grid(struct box *flex, int available_width, html_content *content)
+{
+	const css_unit_ctx *uc = &content->unit_len_ctx;
+	const css_computed_style *cs = flex->style;
+	int max_height, min_height;
+	struct zg_track *col = NULL, *row = NULL;
+	struct zg_item *it = NULL;
+	unsigned char *occ = NULL;
+	bool ok = false;
+	int ni = 0, nc, nr0, ncols, nrows, cgap = 0, rgap = 0, autofit, dummy;
+
+	layout_find_dimensions(uc, available_width, -1, flex, flex->style, NULL, &flex->height, NULL, NULL,
+			&max_height, &min_height, flex->margin, flex->padding, flex->border);
+	if (flex->height == AUTO && layout_flex_height != AUTO && layout_flex_height > 0)
+		flex->height = layout_flex_height;
+	layout_flex_height = AUTO;
+	int W = min(available_width, flex->width);
+
+	{
+		css_fixed len = 0;
+		css_unit unit = CSS_UNIT_PX;
+		if (css_computed_column_gap(cs, &len, &unit) == CSS_COLUMN_GAP_SET)
+			cgap = unit == CSS_UNIT_PCT ? FIXTOINT(FDIV(FMUL(len, INTTOFIX(W)), F_100)) :
+					FIXTOINT(css_unit_len2device_px(cs, uc, len, unit));
+		const char *rg = zg_find(cs, true, "zrg");
+		rgap = cgap;		/* (gap: one value is both; zcssvar.c carries a row gap only when it differs) */
+		if (rg) zg_len(&rg, flex, uc, flex->height != AUTO ? flex->height : 0, &rgap, NULL);
+		if (cgap < 0) cgap = 0;
+		if (rgap < 0) rgap = 0;
+	}
+	const char *areas = zg_find(cs, true, "zga");
+	int arows = 0, acols = 0;
+	zg_area_size(areas, &arows, &acols);
+
+	col = calloc(ZG_MAXT, sizeof *col);
+	row = calloc(ZG_MAXT, sizeof *row);
+	for (struct box *c = flex->children; c; c = c->next) ni++;
+	it = calloc(ni ? ni : 1, sizeof *it);
+	if (!col || !row || !it)
+		goto done;
+
+	nc = zg_tracks(zg_find(cs, true, "zgc"), flex, uc, W, cgap, col, &autofit, &zg_cnames);
+	nr0 = zg_tracks(zg_find(cs, true, "zgr"), flex, uc, flex->height != AUTO ? flex->height : 0, rgap, row,
+			&dummy, &zg_rnames);
+	struct zg_track acol, arow;
+	{
+		const char *a = zg_find(cs, true, "zgac");
+		if (!a || !zg_track_at(&a, flex, uc, W, &acol)) { memset(&acol, 0, sizeof acol); acol.mink = acol.maxk = ZK_AUTO; }
+		a = zg_find(cs, true, "zgar");
+		if (!a || !zg_track_at(&a, flex, uc, 0, &arow)) { memset(&arow, 0, sizeof arow); arow.mink = arow.maxk = ZK_AUTO; }
+	}
+	if (nc < acols) for (; nc < acols && nc < ZG_MAXT; nc++) col[nc] = acol;
+	if (nc == 0) col[nc++] = acol;
+	if (nr0 < arows) for (; nr0 < arows && nr0 < ZG_MAXT; nr0++) row[nr0] = arow;
+
+	/* ---- placement ---- */
+	ni = 0;
+	for (struct box *c = flex->children; c; c = c->next) {
+		if (lh__box_is_absolute(c))
+			continue;
+		struct zg_item *g = &it[ni++];
+		int ca, cb, cspan, ra, rb, rspan;
+		const char *ga = zg_find(c->style, false, "zia");
+		g->b = c;
+		ca = cb = ra = rb = -1;
+		cspan = rspan = 1;
+		if (ga) {
+			/* grid-area: a name, or row-start / column-start / row-end / column-end */
+			int r0, r1, c0, c1;
+			const char *s = ga;
+			while (*s && *s != ' ' && *s != '/') s++;
+			if (areas && !(ga[0] >= '0' && ga[0] <= '9') && ga[0] != '-' &&
+					zg_area(areas, ga, (size_t)(s - ga), &r0, &r1, &c0, &c1)) {
+				ra = r0; rb = r1; ca = c0; cb = c1;
+			} else {
+				int sp;
+				s = ga;
+				zg_side(&s, &ra, &sp, areas, true, true);
+				if (sp) rspan = sp;
+				if (*s == '/') { s++; zg_side(&s, &ca, &sp, areas, true, false); if (sp) cspan = sp; }
+				if (*s == '/') { s++; zg_side(&s, &rb, &sp, areas, false, true); if (sp) rspan = sp; }
+				if (*s == '/') { s++; zg_side(&s, &cb, &sp, areas, false, false); if (sp) cspan = sp; }
+			}
+		}
+		const char *gc = zg_find(c->style, false, "zic"), *gr = zg_find(c->style, false, "zir");
+		if (gc) zg_place(gc, areas, false, &ca, &cb, &cspan);
+		if (gr) zg_place(gr, areas, true, &ra, &rb, &rspan);
+		ca = zg_resolve(ca, nc + 1);
+		cb = zg_resolve(cb, nc + 1);
+		ra = zg_resolve(ra, (nr0 ? nr0 : 1) + 1);
+		rb = zg_resolve(rb, (nr0 ? nr0 : 1) + 1);
+		if (ca >= 0 && cb > ca) cspan = cb - ca;
+		else if (ca < 0 && cb > 0) { ca = cb - cspan; if (ca < 0) ca = 0; }
+		if (ra >= 0 && rb > ra) rspan = rb - ra;
+		else if (ra < 0 && rb > 0) { ra = rb - rspan; if (ra < 0) ra = 0; }
+		if (cspan < 1) cspan = 1;
+		if (rspan < 1) rspan = 1;
+		if (cspan > ZG_MAXT) cspan = ZG_MAXT;
+		if (rspan > ZG_MAXR) rspan = ZG_MAXR;
+		g->c0 = ca; g->c1 = cspan;      /* (c1: the span until placed) */
+		g->r0 = ra; g->r1 = rspan;
+		if (ca >= 0 && ca + cspan > nc)
+			for (; nc < ca + cspan && nc < ZG_MAXT; nc++) col[nc] = acol;
+		if (ca < 0 && cspan > nc)
+			for (; nc < cspan && nc < ZG_MAXT; nc++) col[nc] = acol;
+	}
+	ncols = nc;
+	/* auto-fit: the repeated tracks no item uses collapse (items placed one by one in a single row) */
+	occ = calloc((size_t)ZG_MAXR * ncols, 1);
+	if (!occ)
+		goto done;
+	nrows = nr0;
+#define OCC(r, c) occ[(size_t)(r) * ncols + (c)]
+	/* the items with a fixed row and column first, then the rest in order, row by row */
+	for (int pass = 0; pass < 2; pass++)
+		for (int i = 0, cr = 0, cc = 0; i < ni; i++) {
+			struct zg_item *g = &it[i];
+			int cs_ = g->c1, rs = g->r1;
+			bool fixed = g->c0 >= 0 && g->r0 >= 0;
+			if ((pass == 0) != fixed)
+				continue;
+			if (cs_ > ncols) cs_ = ncols;
+			int r = g->r0 >= 0 ? g->r0 : cr, c = g->c0 >= 0 ? g->c0 : cc;
+			if (!fixed) {
+				if (g->c0 >= 0 && g->c0 < cc && g->r0 < 0) r++;
+				for (int tries = 0; tries < ZG_MAXR * ncols; tries++) {
+					bool fit = r + rs <= ZG_MAXR && c + cs_ <= ncols;
+					for (int y = r; fit && y < r + rs; y++)
+						for (int x = c; fit && x < c + cs_; x++)
+							if (OCC(y, x)) fit = false;
+					if (fit)
+						break;
+					if (g->c0 >= 0) r++;
+					else if (++c + cs_ > ncols) {
+						c = 0;
+						if (g->r0 >= 0) break;
+						r++;
+					}
+					if (r + rs > ZG_MAXR) break;
+				}
+			}
+			if (r + rs > ZG_MAXR) r = ZG_MAXR - rs;
+			if (c + cs_ > ncols) c = ncols - cs_;
+			g->c0 = c; g->c1 = c + cs_;
+			g->r0 = r; g->r1 = r + rs;
+			for (int y = r; y < r + rs; y++)
+				for (int x = c; x < c + cs_; x++)
+					OCC(y, x) = 1;
+			if (g->r1 > nrows) nrows = g->r1;
+			if (!fixed && g->r0 < 0) { cr = r; cc = c + cs_; }
+			else if (!fixed) { cr = r; cc = c + cs_; }
+		}
+	if (autofit == 2) {
+		int used = 0;
+		for (int i = 0; i < ni; i++) if (it[i].c1 > used) used = it[i].c1;
+		if (used > 0 && used < ncols) ncols = used;
+	}
+	if (nrows < 1) nrows = 1;
+	if (nrows > ZG_MAXR) nrows = ZG_MAXR;
+
+	/* ---- columns: their base sizes and limits from the items in one column ---- */
+	for (int i = 0; i < ncols; i++) {
+		struct zg_track *t = &col[i];
+		int mn = 0, mx = 0;
+		for (int k = 0; k < ni; k++)
+			if (it[k].c0 == i && it[k].c1 == i + 1) {
+				if (it[k].b->min_width > mn) mn = it[k].b->min_width;
+				if (it[k].b->max_width > mx) mx = it[k].b->max_width;
+			}
+		bool capped = (t->maxk & 0x80) != 0;
+		unsigned char maxk = t->maxk & 0x7F;
+		t->base = t->mink == ZK_FIXED ? t->minpx : t->mink == ZK_MAXC ? mx : mn;
+		t->limit = maxk == ZK_FIXED ? t->maxpx : maxk == ZK_MINC ? mn : maxk == ZK_FR ? t->base : mx;
+		if (capped && t->limit > t->maxpx) t->limit = t->maxpx > t->base ? t->maxpx : t->base;
+		t->maxk = maxk == ZK_MAXC && capped ? ZK_MAXC : maxk;
+		if (t->limit < t->base) t->limit = t->base;
+	}
+	/* (auto tracks stretch under justify-content: normal, which libcss 0.9.2 keeps as flex-start) */
+	zg_size_tracks(col, ncols, W, cgap, css_computed_justify_content(cs) == CSS_JUSTIFY_CONTENT_FLEX_START);
+	int cx[ZG_MAXT + 1];
+	{
+		int total = 0;
+		for (int i = 0; i < ncols; i++) total += col[i].base;
+		total += cgap * (ncols - 1);
+		int free = W - total, off = 0, between = 0;
+		if (free > 0) switch (css_computed_justify_content(cs)) {
+		case CSS_JUSTIFY_CONTENT_CENTER: off = free / 2; break;
+		case CSS_JUSTIFY_CONTENT_FLEX_END: off = free; break;
+		case CSS_JUSTIFY_CONTENT_SPACE_BETWEEN: between = ncols > 1 ? free / (ncols - 1) : 0; break;
+		case CSS_JUSTIFY_CONTENT_SPACE_AROUND: between = free / ncols; off = between / 2; break;
+		case CSS_JUSTIFY_CONTENT_SPACE_EVENLY: between = free / (ncols + 1); off = between; break;
+		default: break;
+		}
+		cx[0] = off;
+		for (int i = 0; i < ncols; i++)
+			cx[i + 1] = cx[i] + col[i].base + cgap + between;
+	}
+
+	/* ---- the items at their areas' widths ---- */
+	const char *jis = zg_find(cs, true, "zji");
+	for (int k = 0; k < ni; k++) {
+		struct zg_item *g = &it[k];
+		struct box *b = g->b;
+		int aw = cx[g->c1] - cx[g->c0] - cgap;
+		int mx, mn;
+		b->float_container = b->parent;
+		layout_find_dimensions(uc, aw, -1, b, b->style, &b->width, &b->height, &mx, &mn, NULL, NULL,
+				b->margin, b->padding, b->border);
+		b->float_container = NULL;
+		const char *js = zg_find(b->style, false, "zjs");
+		if (!js) js = jis;
+		bool shrink = js && (!strncmp(js, "start", 5) || !strncmp(js, "center", 6) ||
+				!strncmp(js, "end", 3) || !strncmp(js, "left", 4) || !strncmp(js, "right", 5));
+		int inner = aw - lh__delta_outer_width(b);
+		if (b->width == AUTO) {
+			b->width = inner;
+			if (shrink && b->max_width - lh__delta_outer_width(b) < inner)
+				b->width = b->max_width - lh__delta_outer_width(b);
+		}
+		if (mx > 0 && b->width > mx) b->width = mx;
+		if (mn > 0 && b->width < mn) b->width = mn;
+		if (b->width < 0) b->width = 0;
+		int dx = 0, slack = aw - b->width - lh__delta_outer_width(b);
+		if (slack > 0 && js) {
+			if (!strncmp(js, "center", 6)) dx = slack / 2;
+			else if (!strncmp(js, "end", 3) || !strncmp(js, "right", 5)) dx = slack;
+		}
+		if (!zg_layout_item(b, b->width, content))
+			goto done;
+		b->x = flex->padding[LEFT] + cx[g->c0] + dx + lh__non_auto_margin(b, LEFT) + b->border[LEFT].width;
+	}
+
+	/* ---- rows: fixed ones, the rest from the items in one row; spanning items' excess to their last auto row */
+	for (int r = 0; r < nrows; r++) {
+		if (r >= nr0 || r >= ZG_MAXT) {
+			if (r < ZG_MAXT) row[r] = arow;
+		}
+	}
+	int nrt = nrows < ZG_MAXT ? nrows : ZG_MAXT;
+	int *rh = calloc((size_t)nrows + 1, sizeof *rh);
+	if (!rh)
+		goto done;
+	for (int r = 0; r < nrows; r++) {
+		const struct zg_track *t = r < nrt ? &row[r] : &arow;
+		rh[r] = t->mink == ZK_FIXED ? t->minpx : 0;
+		if (t->maxk == ZK_FIXED && t->mink == ZK_FIXED)
+			continue;
+		for (int k = 0; k < ni; k++)
+			if (it[k].r0 == r && it[k].r1 == r + 1) {
+				int h = it[k].b->height + lh__delta_outer_height(it[k].b);
+				if (h > rh[r]) rh[r] = h;
+			}
+		if (t->maxk == ZK_FIXED && rh[r] > t->maxpx && t->maxpx >= (t->mink == ZK_FIXED ? t->minpx : 0))
+			rh[r] = t->maxpx;
+	}
+	for (int k = 0; k < ni; k++)
+		if (it[k].r1 - it[k].r0 > 1) {
+			int h = it[k].b->height + lh__delta_outer_height(it[k].b), have = rgap * (it[k].r1 - it[k].r0 - 1);
+			for (int r = it[k].r0; r < it[k].r1; r++) have += rh[r];
+			if (h > have) rh[it[k].r1 - 1] += h - have;
+		}
+	if (flex->height != AUTO) {
+		/* fr rows share what the container's height leaves */
+		float frs = 0;
+		int left = flex->height - rgap * (nrows - 1);
+		for (int r = 0; r < nrows; r++) {
+			const struct zg_track *t = r < nrt ? &row[r] : &arow;
+			if (t->maxk == ZK_FR) frs += t->fr; else left -= rh[r];
+		}
+		for (int r = 0; r < nrows && frs > 0 && left > 0; r++) {
+			const struct zg_track *t = r < nrt ? &row[r] : &arow;
+			if (t->maxk == ZK_FR && left * t->fr / frs > rh[r]) rh[r] = (int)(left * t->fr / frs);
+		}
+	}
+	if (flex->height != AUTO) {
+		/* auto rows stretched over what a container of a set height leaves (align-content: normal) */
+		int left = flex->height - rgap * (nrows - 1), k = 0;
+		for (int r = 0; r < nrows; r++) {
+			const struct zg_track *t = r < nrt ? &row[r] : &arow;
+			left -= rh[r];
+			if (t->maxk == ZK_AUTO) k++;
+		}
+		for (int r = 0, d = 0; r < nrows && k && left > 0; r++) {
+			const struct zg_track *t = r < nrt ? &row[r] : &arow;
+			if (t->maxk == ZK_AUTO)
+				rh[r] += left / k + (d++ < left % k ? 1 : 0);
+		}
+	}
+	int *ry = calloc((size_t)nrows + 1, sizeof *ry);
+	if (!ry) {
+		free(rh);
+		goto done;
+	}
+	for (int r = 0; r < nrows; r++)
+		ry[r + 1] = ry[r] + rh[r] + rgap;
+
+	/* ---- the items in their rows: stretched (auto height) or aligned ---- */
+	for (int k = 0; k < ni; k++) {
+		struct zg_item *g = &it[k];
+		struct box *b = g->b;
+		int ah = ry[g->r1] - ry[g->r0] - rgap;
+		int slack = ah - b->height - lh__delta_outer_height(b), dy = 0;
+		switch (lh__box_align_self(flex, b)) {
+		case CSS_ALIGN_SELF_CENTER: dy = slack / 2; break;
+		case CSS_ALIGN_SELF_FLEX_END: dy = slack; break;
+		case CSS_ALIGN_SELF_FLEX_START:
+		case CSS_ALIGN_SELF_BASELINE: break;
+		default:
+			if (slack > 0 && b->style) {
+				css_fixed v;
+				css_unit u;
+				if (css_computed_height(b->style, &v, &u) == CSS_HEIGHT_AUTO)
+					b->height += slack;
+			}
+			break;
+		}
+		if (dy < 0) dy = 0;
+		b->y = flex->padding[TOP] + ry[g->r0] + dy + lh__non_auto_margin(b, TOP) + b->border[TOP].width;
+	}
+	if (flex->height == AUTO)
+		flex->height = nrows > 0 ? ry[nrows] - rgap : 0;
+	if (max_height >= 0 && flex->height > max_height) flex->height = max_height;
+	if (min_height > 0 && flex->height < min_height) flex->height = min_height;
+	free(rh);
+	free(ry);
+	ok = true;
+done:
+	free(col);
+	free(row);
+	free(it);
+	free(occ);
+	return ok;
+}
+#undef OCC
+#endif /* ZWEB_JS */
+
+
 bool layout_flex(struct box *flex, int available_width,
 		html_content *content)
 {
@@ -1175,6 +1962,10 @@ bool layout_flex(struct box *flex, int available_width,
 	struct flex_ctx *ctx;
 	bool success = false;
 
+#ifdef ZWEB_JS
+	if (zgrid_is(flex))			/* (Zenix patch 0021) */
+		return layout_grid(flex, available_width, content);
+#endif
 	ctx = layout_flex_ctx__create(content, flex);
 	if (ctx == NULL) {
 		return false;

@@ -544,6 +544,138 @@ static bool mentions_fn(const char *s, size_t n)
 
 struct grid { bool grid, inline_; char *cols; };
 
+/* ---- D98: CSS grid's declarations carried to the layout (Zenix patch 0021, layout_flex.c's layout_grid): libcss
+ * 0.9.2 has no grid properties, so a grid container is written as a flex box and its grid declarations as names of
+ * counter-reset (the container's) and counter-increment (an item's), which NetSurf does not draw ---- */
+static void carry(struct out *q, const char *key, const char *v, size_t n)
+{
+    if (q->n) emit(q, " ", 1);
+    emit(q, key, strlen(key));
+    emit(q, "\\:", 2);
+    for (size_t i = 0; i < n; i++) {    /* (one identifier: every other character escaped) */
+        char ch = v[i];
+        if (isspace((unsigned char)ch)) ch = ' ';
+        if (!isalnum((unsigned char)ch) && ch != '-' && ch != '_' && (unsigned char)ch < 0x80)
+            emit(q, "\\", 1);
+        emit(q, &ch, 1);
+        while (ch == ' ' && i + 1 < n && isspace((unsigned char)v[i + 1])) i++;
+    }
+    emit(q, " 0", 2);
+}
+
+/* align-items/-self and justify-content values libcss 0.9.2 knows (start -> flex-start ...) */
+static const char *flexword(const char *a, size_t an, bool content)
+{
+    if ((an == 5 && !strncasecmp(a, "start", 5)) || (an == 10 && !strncasecmp(a, "self-start", 10)) ||
+        (an == 4 && !strncasecmp(a, "left", 4))) return "flex-start";
+    if ((an == 3 && !strncasecmp(a, "end", 3)) || (an == 8 && !strncasecmp(a, "self-end", 8)) ||
+        (an == 5 && !strncasecmp(a, "right", 5))) return "flex-end";
+    if (an == 6 && !strncasecmp(a, "normal", 6)) return content ? "flex-start" : "stretch";
+    return 0;
+}
+
+/* one declaration: true when it was a grid one (written here, or carried) */
+static bool grid_decl(struct out *o, struct out *cr, struct out *ci, const char *pn, size_t pnn, const char *v,
+                      size_t vn, bool has, struct local *loc, int nloc)
+{
+    static const struct { const char *name; const char *key; char to; } map[] = {
+        { "grid-template-columns", "zgc", 'r' }, { "grid-template-rows", "zgr", 'r' },
+        { "grid-template-areas", "zga", 'r' }, { "grid-auto-rows", "zgar", 'r' },
+        { "grid-auto-columns", "zgac", 'r' }, { "grid-auto-flow", "zgf", 'r' }, { "row-gap", "zrg", 'r' },
+        { "grid-row-gap", "zrg", 'r' }, { "justify-items", "zji", 'r' }, { "grid-column", "zic", 'i' },
+        { "grid-row", "zir", 'i' }, { "grid-area", "zia", 'i' }, { "justify-self", "zjs", 'i' },
+        { "grid-column-start", "zic", 'i' }, { "grid-row-start", "zir", 'i' },
+        { "grid-column-end", "zic/", 'i' }, { "grid-row-end", "zir/", 'i' },
+    };
+    int which = -1;
+    bool disp = pnn == 7 && !strncasecmp(pn, "display", 7);
+    bool gap = (pnn == 3 && !strncasecmp(pn, "gap", 3)) || (pnn == 8 && !strncasecmp(pn, "grid-gap", 8));
+    bool pitems = pnn == 11 && !strncasecmp(pn, "place-items", 11);
+    bool pself = pnn == 10 && !strncasecmp(pn, "place-self", 10);
+    bool aword = (pnn == 11 && !strncasecmp(pn, "align-items", 11)) || (pnn == 10 && !strncasecmp(pn, "align-self", 10)) ||
+                 (pnn == 15 && !strncasecmp(pn, "justify-content", 15)) || (pnn == 13 && !strncasecmp(pn, "align-content", 13));
+    bool gtpl = pnn == 13 && !strncasecmp(pn, "grid-template", 13);
+    for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
+        if (strlen(map[i].name) == pnn && !strncasecmp(pn, map[i].name, pnn)) which = (int)i;
+    if (which < 0 && !disp && !gap && !pitems && !pself && !aword && !gtpl)
+        return false;
+    struct out t = { 0, 0, 0, false };
+    if (!(has ? subst(&t, v, vn, loc, nloc, 0) : (emit(&t, v, vn), true)) || t.bad || !t.b) {
+        free(t.b);
+        return which >= 0;              /* (a grid property without a value: left out) */
+    }
+    const char *a = t.b;
+    size_t an = t.n;
+    trim(&a, &an);
+    unimportant(a, &an);
+    bool done = true;
+    if (disp) {
+        if ((an == 4 && !strncasecmp(a, "grid", 4)) || (an == 11 && !strncasecmp(a, "inline-grid", 11))) {
+            emit(o, an == 11 ? "display:inline-flex" : "display:flex", an == 11 ? 19 : 12);
+            carry(cr, "zg", "1", 1);
+        } else
+            done = false;
+    } else if (gap) {
+        /* gap: ROW [COLUMN] -> column-gap (libcss knows it; the flex layout takes it for both axes) and the row gap */
+        size_t k = 0;
+        while (k < an && !isspace((unsigned char)a[k])) k++;
+        const char *b = a + k;
+        size_t bn = an - k;
+        trim(&b, &bn);
+        emit(o, "column-gap:", 11);
+        if (bn) emit(o, b, bn); else emit(o, a, k);
+        if (bn && (bn != k || strncmp(a, b, k)))   /* (a row gap of its own only: a rule with gap alone must not
+                                                     * replace another rule's grid names) */
+            carry(cr, "zrg", a, k);
+    } else if (pitems || pself) {
+        /* place-items / place-self: ALIGN [JUSTIFY] */
+        size_t k = 0;
+        while (k < an && !isspace((unsigned char)a[k])) k++;
+        const char *b = a + k, *fw = flexword(a, k, false);
+        size_t bn = an - k;
+        trim(&b, &bn);
+        emit(o, pitems ? "align-items:" : "align-self:", pitems ? 12 : 11);
+        if (fw) emit(o, fw, strlen(fw)); else emit(o, a, k);
+        carry(pitems ? cr : ci, pitems ? "zji" : "zjs", bn ? b : a, bn ? bn : k);
+    } else if (aword) {
+        const char *fw = flexword(a, an, pnn == 15 || pnn == 13);
+        if (fw) {
+            emit(o, pn, pnn);
+            emit(o, ":", 1);
+            emit(o, fw, strlen(fw));
+        } else
+            done = false;
+    } else if (gtpl) {
+        /* grid-template: ROWS / COLUMNS (without areas) */
+        const char *sl = memchr(a, '/', an);
+        if (sl && !memchr(a, '"', an)) {
+            size_t rn = (size_t)(sl - a), cn = an - rn - 1;
+            const char *cc = sl + 1;
+            trim(&cc, &cn);
+            const char *rr = a;
+            trim(&rr, &rn);
+            carry(cr, "zgr", rr, rn);
+            carry(cr, "zgc", cc, cn);
+        } else if (memchr(a, '"', an))
+            carry(cr, "zga", a, an);
+    } else {
+        const char *key = map[which].key;
+        struct out *q = map[which].to == 'r' ? cr : ci;
+        if (key[3] == '/') {            /* (grid-*-end: "auto / END") */
+            char k3[4] = { key[0], key[1], key[2], 0 };
+            struct out w = { 0, 0, 0, false };
+            emit(&w, "auto / ", 7);
+            emit(&w, a, an);
+            if (w.b) carry(q, k3, w.b, w.n);
+            free(w.b);
+        } else
+            carry(q, key, a, an);
+    }
+    free(t.b);
+    return done;
+}
+
+
 /* ---- D94: a gradient (libcss 0.9.2 has none: the whole background declaration was dropped, so a dark banner's
  * white text stood on white) as one colour, the mean of its stops' (transparent ones left out) ---- */
 static int hexv(int c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; }
@@ -598,6 +730,8 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
 {
     struct local loc[ZCV_LOCAL];
     int nloc = collect(p, e, false, loc);
+    struct out cr = { 0, 0, 0, false }, ci = { 0, 0, 0, false };   /* (D98: the grid's carriers) */
+    (void)g;
     while (p < e) {
         const char *s = next_stop(p, e);
         if (s < e && *s == '{') {       /* (a nested rule: copied as it is) */
@@ -615,47 +749,7 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
         const char *pn = p;
         size_t pnn = c ? (size_t)(c - p) : 0;
         trim(&pn, &pnn);
-        if (c && g && ((pnn == 7 && !strncasecmp(pn, "display", 7)) || (pnn == 21 && !strncasecmp(pn, "grid-template-columns", 21)))) {
-            /* CSS grid (NetSurf 3.11 has none) as a wrapping flex box: display: grid -> flex, its columns' widths
-             * given to the children by write_rules (patch 0010, an approximation) */
-            struct out t = { 0, 0, 0, false };
-            if ((has ? subst(&t, v, (size_t)(s - v), loc, nloc, 0) : (emit(&t, v, (size_t)(s - v)), true)) && !t.bad && t.b) {
-                const char *a = t.b;
-                size_t an = t.n;
-                trim(&a, &an);
-                unimportant(a, &an);
-                if (pnn == 7 && ((an == 4 && !strncasecmp(a, "grid", 4)) || (an == 11 && !strncasecmp(a, "inline-grid", 11)))) {
-                    g->grid = true;
-                    g->inline_ = an == 11;
-                    emit(o, an == 11 ? "display:inline-flex;flex-wrap:wrap" : "display:flex;flex-wrap:wrap", an == 11 ? 34 : 27);
-                } else if (pnn == 7)
-                    emit(o, p, (size_t)(s - p));
-                else if (an && !g->cols && (g->cols = dup(a, an)))
-                    emit(o, "flex-direction:row;flex-wrap:wrap", 33);
-            }
-            free(t.b);
-            if (s < e) emit(o, s, 1);
-            p = s < e ? s + 1 : e;
-            continue;
-        }
-        if (c && ((pnn == 3 && !strncasecmp(pn, "gap", 3)) || (pnn == 8 && !strncasecmp(pn, "grid-gap", 8)))) {
-            /* gap: ROW [COLUMN] -> column-gap: (libcss 0.9.2 knows column-gap only; the flex layout takes it for
-             * both: patch 0010) */
-            struct out t = { 0, 0, 0, false };
-            if ((has ? subst(&t, v, (size_t)(s - v), loc, nloc, 0) : (emit(&t, v, (size_t)(s - v)), true)) && !t.bad && t.b) {
-                const char *a = t.b;
-                size_t an = t.n;
-                trim(&a, &an);
-                unimportant(a, &an);
-                size_t k = 0;
-                while (k < an && !isspace((unsigned char)a[k])) k++;
-                const char *b = a + k;
-                size_t bn = an - k;
-                trim(&b, &bn);
-                emit(o, "column-gap:", 11);
-                if (bn) emit(o, b, bn); else emit(o, a, k);
-            }
-            free(t.b);
+        if (c && grid_decl(o, &cr, &ci, pn, pnn, v, (size_t)(s - v), has, loc, nloc)) {
             if (s < e) emit(o, s, 1);
             p = s < e ? s + 1 : e;
             continue;
@@ -695,149 +789,18 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
         if (s < e) emit(o, s, 1);
         p = s < e ? s + 1 : e;
     }
+    if (cr.b && !cr.bad) {               /* (D98) the container's grid, as counter-reset names (layout_flex.c reads them) */
+        emit(o, ";counter-reset:", 15);
+        emit(o, cr.b, cr.n);
+    }
+    if (ci.b && !ci.bad) {               /* an item's place, as counter-increment names */
+        emit(o, ";counter-increment:", 19);
+        emit(o, ci.b, ci.n);
+    }
+    free(cr.b);
+    free(ci.b);
 }
 
-
-/* ---- grid as flex: the children's widths from grid-template-columns ---- */
-struct track { double fr, px; };           /* fr > 0: a flexible track; else px wide */
-
-static int tracks(const char *a, size_t n, struct track *t, int max, double *autofill)
-{
-    const char *e = a + n;
-    int k = 0;
-    while (a < e && k < max) {
-        sp(&a, e);
-        if (a >= e) break;
-        const char *w = a;
-        while (a < e && !isspace((unsigned char)*a)) a = *a == '(' ? skip(a, e) : a + 1;
-        size_t wn = (size_t)(a - w);
-        if (wn > 7 && !strncasecmp(w, "repeat(", 7)) {
-            const char *in = w + 7, *ie = w + wn - 1, *cm = memchr(in, ',', (size_t)(ie - in));
-            if (!cm) continue;
-            const char *body = cm + 1;
-            if (!strncasecmp(in, "auto-fill", 9) || !strncasecmp(in, "auto-fit", 8)) {
-                struct track one[1];
-                const char *b = body;
-                sp(&b, ie);
-                if (!strncasecmp(b, "minmax(", 7)) b += 7;
-                struct qty q;
-                if (ev_atom(&b, ie, &q, 0)) {
-                    *autofill = !strcmp(q.u, "em") || !strcmp(q.u, "rem") ? q.v * 16 : q.v;
-                    return 0;
-                }
-                (void)one;
-                continue;
-            }
-            int times = atoi(in);
-            if (times < 1) times = 1;
-            if (times > 24) times = 24;
-            struct track sub[24];
-            int m = tracks(body, (size_t)(ie - body), sub, 24, autofill);
-            for (int r = 0; r < times; r++)
-                for (int i = 0; i < m && k < max; i++) t[k++] = sub[i];
-            continue;
-        }
-        const char *x = w;
-        if (wn > 7 && !strncasecmp(w, "minmax(", 7)) {            /* its maximum decides */
-            const char *cm = memchr(w, ',', wn);
-            x = cm ? cm + 1 : w + 7;
-        }
-        sp(&x, w + wn);
-        struct qty q;
-        const char *y = x;
-        if (isdigit((unsigned char)*y) || *y == '.') {
-            if (ev_atom(&y, w + wn, &q, 0) && !strcmp(q.u, "fr")) { t[k].fr = q.v; t[k].px = 0; }
-            else if (!strcmp(q.u, "px")) { t[k].fr = 0; t[k].px = q.v; }
-            else if (!strcmp(q.u, "em") || !strcmp(q.u, "rem")) { t[k].fr = 0; t[k].px = q.v * 16; }
-            else if (!strcmp(q.u, "%")) { t[k].fr = 0; t[k].px = q.v * zcssvar_width / 100; }
-            else { t[k].fr = 1; t[k].px = 0; }
-        } else { t[k].fr = 1; t[k].px = 0; }                       /* (auto, min-content, ...) */
-        k++;
-    }
-    return k;
-}
-
-static void num(struct out *o, double v)
-{
-    char b[24];
-    long w = (long)(v * 10 + 0.5);
-    int k = snprintf(b, sizeof b, "%ld.%ld", w / 10, w % 10);
-    emit(o, b, (size_t)k);
-}
-
-/* "SEL > X" for each selector of the list [sel, sel + n) */
-static void children_of(struct out *o, const char *sel, size_t n, const char *x)
-{
-    const char *e = sel + n, *p = sel;
-    bool first = true;
-    while (p < e) {
-        const char *c = p;
-        while (c < e && *c != ',') c = (*c == '(' || *c == '"' || *c == '\'') ? skip(c, e) : c + 1;
-        const char *a = p;
-        size_t an = (size_t)(c - p);
-        trim(&a, &an);
-        if (an) {
-            if (!first) emit(o, ",", 1);
-            emit(o, a, an);
-            emit(o, " > ", 3);
-            emit(o, x, strlen(x));
-            first = false;
-        }
-        p = c < e ? c + 1 : e;
-    }
-}
-
-static void grid_children(struct out *o, const char *sel, size_t n, struct grid *g)
-{
-    struct track t[24];
-    double autofill = 0;
-    int k = g->cols ? tracks(g->cols, strlen(g->cols), t, 24, &autofill) : 0;
-    if (!g->cols) {                     /* (one column: the items one under another) */
-        emit(o, " ", 1);
-        emit(o, sel, n);
-        emit(o, "{flex-direction:column}", 23);
-        return;
-    }
-    if (autofill > 0) {
-        emit(o, " ", 1);
-        children_of(o, sel, n, "*");
-        emit(o, "{flex:1 1 ", 10);
-        num(o, autofill);
-        emit(o, "px;min-width:0}", 15);
-        return;
-    }
-    if (k < 1) return;
-    bool same = true;
-    double fr = 0, fixed = 0;
-    for (int i = 0; i < k; i++) {
-        if (t[i].fr != t[0].fr || t[i].px != t[0].px) same = false;
-        fr += t[i].fr;
-        fixed += t[i].px;
-    }
-    double room = 100 - 2.0 * k - (zcssvar_width > 0 ? fixed * 125 / zcssvar_width : 0);
-    if (room < 5) room = 5;
-    char nth[48];
-    for (int i = 0; i < (same ? 1 : k); i++) {
-        emit(o, " ", 1);
-        if (same)
-            children_of(o, sel, n, "*");
-        else {
-            snprintf(nth, sizeof nth, ":nth-child(%dn+%d)", k, i + 1);
-            children_of(o, sel, n, nth);
-        }
-        if (t[i].fr > 0) {
-            emit(o, "{flex:", 6);
-            num(o, t[i].fr);
-            emit(o, " 1 ", 3);
-            num(o, same ? 100.0 / k - 2 : t[i].fr / fr * room);
-            emit(o, "%;min-width:0}", 14);
-        } else {
-            emit(o, "{flex:0 0 ", 10);
-            num(o, t[i].px);
-            emit(o, "px}", 3);
-        }
-    }
-}
 
 /* pass 2: every rule of [p, e) written out */
 static void write_rules(struct out *o, const char *p, const char *e, int depth)
@@ -863,9 +826,6 @@ static void write_rules(struct out *o, const char *p, const char *e, int depth)
         else
             decls(o, s + 1, be - 1, pn && *pre == '@' ? 0 : &g);
         if (be > s + 1 && be[-1] == '}') emit(o, "}", 1);
-        if (g.cols || g.grid)
-            grid_children(o, pre, pn, &g);
-        free(g.cols);
         p = be;
     }
 }
@@ -899,7 +859,8 @@ static char *rewrite(const char *data, size_t len, size_t *outlen)
     if (!data || !len) return 0;
     scan(data, data + len, true, 0);
     if (!mentions_var(data, len) && !mentions_fn(data, len) && !mentions_gap(data, len) && !strstr_n(data, len, "grid") &&
-        !strstr_n(data, len, "gradient(")) return 0;
+        !strstr_n(data, len, "gradient(") && !strstr_n(data, len, "place-") && !strstr_n(data, len, "justify-self"))
+        return 0;
     struct out o = { 0, 0, 0, false };
     write_rules(&o, data, data + len, 0);
     if (o.bad) {
@@ -914,7 +875,8 @@ static char *rewrite(const char *data, size_t len, size_t *outlen)
 static char *rewrite_inline(const char *data, size_t len, size_t *outlen)
 {
     if (!data || !len || (!mentions_var(data, len) && !mentions_fn(data, len) && !mentions_gap(data, len) &&
-        !strstr_n(data, len, "gradient("))) return 0;
+        !strstr_n(data, len, "gradient(") && !strstr_n(data, len, "grid") && !strstr_n(data, len, "place-") &&
+        !strstr_n(data, len, "justify-self"))) return 0;
     struct out o = { 0, 0, 0, false };
     decls(&o, data, data + len, 0);
     if (o.bad) {
