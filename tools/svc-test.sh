@@ -27,7 +27,8 @@
 #      4 s more), then given up: -104 at once; registering again clears it; a start-up calling its own port fails at
 #      once; a loader killed in its back-off passes the role on (the next call works); a cycle of two services fails
 #      after the 30 s deadline; with a second mount in place, a service whose program lies on a mount it serves itself is refused at
-#      once (audit F14: its loader waited for itself)
+#      once (audit F14: its loader waited for itself; the part's earlier services removed first: since D75's keyring the
+#      system's own seven take 7 of the 12 service slots, and lp found none free: EBUSY, D99)
 #   s  the sync paths (step 5): reboot with the root server dead and a loader asleep in a 4 s back-off: the sync skips
 #      the dead server at once (no error), the machine resets and boots again
 #   h  reboot with a filesystem server that never answers its sync (msgpingd -fs, audit A7): after 5 s the machine is
