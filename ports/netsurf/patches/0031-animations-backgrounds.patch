@@ -1,0 +1,374 @@
+Zenix patch 0031: animations' end states, backgrounds, icons, form sizes, outlines (DESIGN D106, docs/d94-render.md section 15)
+
+What, in both browsers:
+- css.c: every style sheet's text is kept whole until its conversion (zenith-web too, was zenith-web-js only), and
+  nscss_animation_ends() adds to each rule whose animation ends held (animation-fill-mode forwards or both, a
+  finite count) its @keyframes' last keyframe (100% or to) declarations: animations are not run, and a fade-in
+  from opacity 0 stayed hidden. Without a fill the end state is the element's own style already; a transition's end
+  state is the style its class change gives. runtime.js: Element.animate() with fill forwards/both leaves its last
+  keyframe's values in the element's style.
+Why: the render harness's pages and real ones (fade-ins, slide-ins on landing pages).
+From: Zenix (2026-12-18).
+
+--- a/netsurf/content/handlers/css/css.c
++++ b/netsurf/content/handlers/css/css.c
+@@ -17,6 +17,7 @@
+  */
+ 
+ #include <string.h>
++#include <strings.h>
+ #include <assert.h>
+ #include <libwapcaplet/libwapcaplet.h>
+ #include <dom/dom.h>
+@@ -65,10 +66,8 @@ struct content_css_data
+ 	uint32_t next_to_register;	/**< Index of next import to register */
+ 	nscss_done_callback done;	/**< Completion callback */
+ 	void *pw;			/**< Client data */
+-#ifdef ZWEB_JS
+-	char *zbuf;			/**< the text kept for the rewrite hook (Zenix patch 0010) */
++	char *zbuf;			/**< the text kept for the rewrite hook (Zenix patch 0010; 0031: both browsers) */
+ 	size_t zlen, zcap;
+-#endif
+ };
+ 
+ #ifdef ZWEB_JS
+@@ -111,6 +110,7 @@ static nserror nscss_create_css_data(struct content_css_data *c,
+ static css_error nscss_process_css_data(struct content_css_data *c, const char *data,
+ 		unsigned int size);
+ static css_error nscss_convert_css_data(struct content_css_data *c);
++char *nscss_animation_ends(const char *data, size_t len, size_t *outlen);
+ static void nscss_destroy_css_data(struct content_css_data *c);
+ 
+ static void nscss_content_done(struct content_css_data *css, void *pw);
+@@ -225,10 +225,8 @@ static nserror nscss_create_css_data(struct content_css_data *c,
+ 	c->next_to_register = (uint32_t) -1;
+ 	c->import_count = 0;
+ 	c->imports = NULL;
+-#ifdef ZWEB_JS
+ 	c->zbuf = NULL;
+ 	c->zlen = c->zcap = 0;
+-#endif
+ 	if (charset != NULL)
+ 		c->charset = strdup(charset);
+ 	else
+@@ -291,9 +289,8 @@ nscss_process_data(struct content *c, const char *data, unsigned int size)
+ static css_error nscss_process_css_data(struct content_css_data *c,
+ 		const char *data, unsigned int size)
+ {
+-#ifdef ZWEB_JS
+-	if (nscss_rewrite_hook != NULL) {
+-		/* (kept whole for the hook, read at the conversion) */
++	{
++		/* (kept whole for the rewrites, read at the conversion) */
+ 		if (c->zlen + size > c->zcap) {
+ 			size_t cap = c->zcap ? c->zcap : 4096;
+ 			char *b;
+@@ -309,9 +306,6 @@ static css_error nscss_process_css_data(struct content_css_data *c,
+ 		c->zlen += size;
+ 		return CSS_NEEDDATA;
+ 	}
+-#endif
+-	return css_stylesheet_append_data(c->sheet,
+-			(const uint8_t *) data, size);
+ }
+ 
+ /**
+@@ -334,6 +328,225 @@ bool nscss_convert(struct content *c)
+ 	return true;
+ }
+ 
++
++/* (Zenix patch 0031) CSS animations are not run: an element an animation
++ * would leave at its last keyframe (animation-fill-mode forwards or both, a
++ * finite count) gets that keyframe's declarations at the end of its own
++ * rule, so a fade-in from opacity 0 is not hidden for good; without a fill
++ * the end state is the element's own style already. @keyframes and the
++ * rules naming them in the same sheet. A new text (malloc) or NULL. */
++static const char *zan_skip_block(const char *p, const char *e)
++{
++	int d = 0;
++	for (; p < e; p++) {
++		if (*p == '{') d++;
++		else if (*p == '}' && --d == 0) return p + 1;
++		else if (*p == '"' || *p == '\'') {
++			char q = *p;
++			for (p++; p < e && *p != q; p++)
++				if (*p == '\\') p++;
++		} else if (*p == '/' && p + 1 < e && p[1] == '*') {
++			const char *c = p + 2;
++			while (c + 1 < e && !(c[0] == '*' && c[1] == '/')) c++;
++			p = c + 1;
++		}
++	}
++	return e;
++}
++#define ZAN_MAX 32
++struct zan_kf { const char *name; size_t nl; const char *decl; size_t dl; };
++static int zan_isname(char c)
++{
++	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++			(c >= '0' && c <= '9') || c == '-' || c == '_';
++}
++/* the animation's name and whether it ends held (forwards/both, finite)
++ * from a declaration block */
++static bool zan_find(const char *b, const char *e, const char **name,
++		size_t *nl)
++{
++	bool fill = false, inf = false;
++	*name = NULL;
++	for (const char *p = b; p < e; ) {
++		const char *s = p, *v, *ve;
++		size_t pl;
++		while (p < e && *p != ';') p++;
++		v = memchr(s, ':', p - s);
++		if (v != NULL) {
++			while (s < v && (*s == ' ' || *s == '\n' || *s == '\t' || *s == '\r')) s++;
++			pl = v - s;
++			while (pl > 0 && (s[pl - 1] == ' ' || s[pl - 1] == '\t')) pl--;
++			v++;
++			ve = p;
++			if ((pl == 9 && !strncasecmp(s, "animation", 9)) ||
++					(pl == 14 && !strncasecmp(s, "animation-name", 14)) ||
++					(pl == 19 && !strncasecmp(s, "animation-fill-mode", 19)) ||
++					(pl == 25 && !strncasecmp(s, "animation-iteration-count", 25))) {
++				/* each word of the value */
++				for (const char *w = v; w < ve; ) {
++					const char *ws;
++					size_t wl;
++					while (w < ve && !zan_isname(*w)) {
++						if (*w == '(') {
++							while (w < ve && *w != ')') w++;
++						}
++						if (w < ve) w++;
++					}
++					ws = w;
++					while (w < ve && zan_isname(*w)) w++;
++					wl = w - ws;
++					if (wl == 0) continue;
++					if ((wl == 8 && !strncasecmp(ws, "forwards", 8)) ||
++							(wl == 4 && !strncasecmp(ws, "both", 4)))
++						fill = true;
++					else if (wl == 8 && !strncasecmp(ws, "infinite", 8))
++						inf = true;
++					else if (pl != 19 && pl != 25 &&
++							!(ws[0] >= '0' && ws[0] <= '9') &&
++							!(ws[0] == '-' && wl > 1 && ws[1] >= '0' && ws[1] <= '9') &&
++							!(wl > 1 && ws[0] == '.') &&
++							strncasecmp(ws, "ease", 4) &&
++							strncasecmp(ws, "linear", 6) &&
++							strncasecmp(ws, "step", 4) &&
++							strncasecmp(ws, "cubic-bezier", 12) &&
++							strncasecmp(ws, "normal", wl) &&
++							strncasecmp(ws, "reverse", wl) &&
++							strncasecmp(ws, "alternate", 9) &&
++							strncasecmp(ws, "backwards", wl) &&
++							strncasecmp(ws, "none", wl) &&
++							strncasecmp(ws, "running", wl) &&
++							strncasecmp(ws, "paused", wl) &&
++							strncasecmp(ws, "initial", wl) &&
++							strncasecmp(ws, "inherit", wl)) {
++						*name = ws;
++						*nl = wl;
++					}
++				}
++			}
++		}
++		if (p < e) p++;
++	}
++	return fill && !inf && *name != NULL;
++}
++char *nscss_animation_ends(const char *data, size_t len, size_t *outlen);
++char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
++{
++	struct zan_kf kf[ZAN_MAX];
++	int nk = 0, i;
++	const char *e = data + len, *p;
++	char *out = NULL;
++	size_t on = 0, cap = 0, from = 0;
++
++	/* the @keyframes: each one's last (100% / to) keyframe */
++	for (p = data; p + 10 < e && nk < ZAN_MAX; p++) {
++		const char *n, *b, *be, *q;
++		if (*p != '@')
++			continue;
++		q = p + 1;
++		if (!strncasecmp(q, "-webkit-", 8)) q += 8;
++		if (strncasecmp(q, "keyframes", 9))
++			continue;
++		n = q + 9;
++		while (n < e && (*n == ' ' || *n == '\n' || *n == '\t')) n++;
++		if (n < e && (*n == '"' || *n == '\'')) n++;
++		q = n;
++		while (q < e && zan_isname(*q)) q++;
++		b = memchr(q, '{', e - q);
++		if (b == NULL || q == n)
++			continue;
++		be = zan_skip_block(b, e);
++		kf[nk].name = n;
++		kf[nk].nl = q - n;
++		kf[nk].decl = NULL;
++		kf[nk].dl = 0;
++		for (const char *f = b + 1; f < be - 1; ) {
++			const char *fb = memchr(f, '{', (be - 1) - f), *fe;
++			if (fb == NULL)
++				break;
++			fe = zan_skip_block(fb, be);
++			/* (its selector names 100% or to) */
++			for (const char *c = f; c < fb; c++)
++				if ((c + 4 <= fb && !strncmp(c, "100%", 4)) ||
++						(c + 2 <= fb && !strncasecmp(c, "to", 2) &&
++						!zan_isname(c > f ? c[-1] : ' ') &&
++						(c + 2 == fb || !zan_isname(c[2])))) {
++					kf[nk].decl = fb + 1;
++					kf[nk].dl = (fe - 1) - (fb + 1);
++					break;
++				}
++			f = fe;
++		}
++		if (kf[nk].decl != NULL)
++			nk++;
++		p = be - 1;
++	}
++	if (nk == 0)
++		return NULL;
++	/* the rules naming one with a fill: its declarations added */
++	for (p = data; p < e; p++) {
++		const char *b, *be, *name;
++		size_t nl;
++		if (*p == '@') {
++			const char *q = p + 1;
++			if (!strncasecmp(q, "-webkit-", 8)) q += 8;
++			if (!strncasecmp(q, "keyframes", 9)) {
++				b = memchr(q, '{', e - q);
++				if (b == NULL)
++					break;
++				p = zan_skip_block(b, e) - 1;
++			}
++			continue;
++		}
++		if (*p != '{')
++			continue;
++		be = zan_skip_block(p, e);
++		b = p + 1;
++		if (memchr(b, '{', (be - 1) - b) != NULL)
++			continue;	/* (an @media block: its rules come next) */
++		if (zan_find(b, be - 1, &name, &nl)) {
++			for (i = 0; i < nk; i++)
++				if (kf[i].nl == nl && !strncmp(kf[i].name, name, nl))
++					break;
++			if (i < nk) {
++				size_t keep = (be - 1) - (data + from);
++				size_t need = on + keep + kf[i].dl + 4;
++				if (need > cap) {
++					char *t;
++					cap = need * 2 + len;
++					t = realloc(out, cap);
++					if (t == NULL) {
++						free(out);
++						return NULL;
++					}
++					out = t;
++				}
++				memcpy(out + on, data + from, keep);
++				on += keep;
++				out[on++] = ';';
++				memcpy(out + on, kf[i].decl, kf[i].dl);
++				on += kf[i].dl;
++				out[on++] = ';';
++				from = (be - 1) - data;
++			}
++		}
++		p = be - 1;
++	}
++	if (out == NULL)
++		return NULL;
++	if (on + (len - from) > cap) {
++		char *t = realloc(out, on + (len - from) + 1);
++		if (t == NULL) {
++			free(out);
++			return NULL;
++		}
++		out = t;
++	}
++	memcpy(out + on, data + from, len - from);
++	on += len - from;
++	*outlen = on;
++	return out;
++}
++
+ /**
+  * Convert CSS data ready for use
+  *
+@@ -344,23 +557,29 @@ static css_error nscss_convert_css_data(struct content_css_data *c)
+ {
+ 	css_error error;
+ 
+-#ifdef ZWEB_JS
+ 	if (c->zbuf != NULL) {
+-		size_t n = 0;
+-		char *r = nscss_rewrite_hook != NULL ?
+-			nscss_rewrite_hook(c->zbuf, c->zlen, &n) : NULL;
++		size_t n = 0, kn = 0;
++		/* (Zenix patch 0031) animations' end states first */
++		char *k = nscss_animation_ends(c->zbuf, c->zlen, &kn);
++		const char *src = k != NULL ? k : c->zbuf;
++		size_t sn = k != NULL ? kn : c->zlen;
++		char *r = NULL;
++#ifdef ZWEB_JS
++		r = nscss_rewrite_hook != NULL ?
++			nscss_rewrite_hook(src, sn, &n) : NULL;
++#endif
+ 		error = r != NULL ?
+ 			css_stylesheet_append_data(c->sheet, (uint8_t *)r, n) :
+ 			css_stylesheet_append_data(c->sheet,
+-					(uint8_t *)c->zbuf, c->zlen);
++					(const uint8_t *)src, sn);
+ 		free(r);
++		free(k);
+ 		free(c->zbuf);
+ 		c->zbuf = NULL;
+ 		c->zlen = c->zcap = 0;
+ 		if (error != CSS_OK && error != CSS_NEEDDATA)
+ 			return error;
+ 	}
+-#endif
+ 
+ 	error = css_stylesheet_data_done(c->sheet);
+ 
+@@ -420,10 +639,8 @@ static void nscss_destroy_css_data(struct content_css_data *c)
+ 	}
+ 
+ 	free(c->imports);
+-#ifdef ZWEB_JS
+ 	free(c->zbuf);
+ 	c->zbuf = NULL;
+-#endif
+ 
+ 	if (c->sheet != NULL) {
+ 		css_stylesheet_destroy(c->sheet);
+--- a/netsurf/content/handlers/javascript/quickjs/runtime.js
++++ b/netsurf/content/handlers/javascript/quickjs/runtime.js
+@@ -1383,7 +1383,22 @@ method(ElementP, 'attachShadow', function () {
+ 	/* no shadow DOM: content renders in the light tree */
+ 	return this;
+ });
+-method(ElementP, 'animate', function () {
++method(ElementP, 'animate', function (frames, opts) {
++	/* (Zenix patch 0031) not run: an animation that holds its end (fill
++	 * forwards or both) leaves its last keyframe's values on the element */
++	var fill = opts && typeof opts === 'object' ? opts.fill : null, el = this;
++	try {
++		if ((fill === 'forwards' || fill === 'both') && frames && !(opts.iterations === Infinity)) {
++			var last = {};
++			if (Array.isArray(frames)) last = frames[frames.length - 1] || {};
++			else Object.keys(frames).forEach(function (k) {
++				var v = frames[k]; last[k] = Array.isArray(v) ? v[v.length - 1] : v;
++			});
++			Object.keys(last).forEach(function (k) {
++				if (k !== 'offset' && k !== 'easing' && k !== 'composite') el.style[k] = last[k];
++			});
++		}
++	} catch (e) {}
+ 	var anim = new EventTarget();
+ 	anim.finished = Promise.resolve(anim);
+ 	anim.ready = Promise.resolve(anim);

@@ -1383,7 +1383,22 @@ method(ElementP, 'attachShadow', function () {
 	/* no shadow DOM: content renders in the light tree */
 	return this;
 });
-method(ElementP, 'animate', function () {
+method(ElementP, 'animate', function (frames, opts) {
+	/* (Zenix patch 0031) not run: an animation that holds its end (fill
+	 * forwards or both) leaves its last keyframe's values on the element */
+	var fill = opts && typeof opts === 'object' ? opts.fill : null, el = this;
+	try {
+		if ((fill === 'forwards' || fill === 'both') && frames && !(opts.iterations === Infinity)) {
+			var last = {};
+			if (Array.isArray(frames)) last = frames[frames.length - 1] || {};
+			else Object.keys(frames).forEach(function (k) {
+				var v = frames[k]; last[k] = Array.isArray(v) ? v[v.length - 1] : v;
+			});
+			Object.keys(last).forEach(function (k) {
+				if (k !== 'offset' && k !== 'easing' && k !== 'composite') el.style[k] = last[k];
+			});
+		}
+	} catch (e) {}
 	var anim = new EventTarget();
 	anim.finished = Promise.resolve(anim);
 	anim.ready = Promise.resolve(anim);
