@@ -291,7 +291,7 @@ static int zf_cw(const plot_font_style_t *fs, const char *s, size_t n, size_t *i
         *i += (size_t)k + 1;
     }
     int *em, *t = zf_table(fs, &em);
-    if (c < 256) return t[c];
+    if (c < 256) return c == 0xAD ? 0 : t[c];    /* (D102: a soft hyphen takes no room, as zplot.c) */
     return zf_adv(&zfs[fs->family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : fs->weight >= 600 ? 1 : 0], *em, c);
 }
 static int zf_css(int w) { return zq == 2 ? w : (w * 2 + zq - 1) / zq; }
@@ -319,6 +319,20 @@ static nserror z_position(const plot_font_style_t *f, const char *s, size_t n, i
     *off = i; *ax = zf_css(w);
     return NSERROR_OK;
 }
+/* (D102, patch 0026: as zplot.c) a line may break after a hyphen between letters (not before a digit) and after a slash
+ * before a letter or digit (not in "//"), as Firefox's line breaker does: "long-|distance", "example.com/|path" */
+static int brk_after(const char *s, size_t n, size_t i)
+{
+    unsigned char c = (unsigned char)s[i], p, x;
+    if (i == 0 || i + 1 >= n || (c != '-' && c != '/'))
+        return 0;
+    p = (unsigned char)s[i - 1];
+    x = (unsigned char)s[i + 1];
+    if (c == '-')
+        return (p >= 0x80 || ((p | 32) >= 'a' && (p | 32) <= 'z')) && x != ' ' && x != '-' && !(x >= '0' && x <= '9');
+    return p != '/' && p != ' ' && (x >= 0x80 || (x >= '0' && x <= '9') || ((x | 32) >= 'a' && (x | 32) <= 'z'));
+}
+
 static nserror z_split(const plot_font_style_t *f, const char *s, size_t n, int x, size_t *off, int *ax)
 {
     int w = 0, spx = 0;
@@ -328,7 +342,7 @@ static nserror z_split(const plot_font_style_t *f, const char *s, size_t n, int 
         if (s[i] == ' ' && i) { sp = i; spx = w; }
         size_t at = i;
         w += zf_cw(f, s, n, &i) + ((zf_sp(f, s, at) * zq / 2) >> 10);
-        if (w > x && sp) { *off = sp; *ax = zf_css(spx); return NSERROR_OK; }
+        if (w > x && sp) { *off = sp; *ax = zf_css(spx); return NSERROR_OK; }        if (brk_after(s, n, at)) { sp = i; spx = w; }
     }
     *off = n; *ax = zf_css(w);
     return NSERROR_OK;

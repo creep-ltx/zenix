@@ -1407,6 +1407,44 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
 		}
 	}
 
+	const char *shy = box->length > 1 ? memchr(box->text + 1, 0xAD,
+			box->length - 1) : NULL;
+	if (shy != NULL && (unsigned char) shy[-1] == 0xC2) {
+		/* (Zenix patch 0026) soft hyphens drawn as nothing, the
+		 * one a line ends at as "-" */
+		char *t = malloc(box->length + 1);
+		size_t i, n = 0;
+		bool ok;
+		if (t == NULL)
+			return false;
+		for (i = 0; i < box->length; i++)
+			if ((unsigned char) box->text[i] == 0xC2 &&
+					i + 1 < box->length &&
+					(unsigned char) box->text[i + 1] == 0xAD)
+				i++;
+			else
+				t[n++] = box->text[i];
+		if (box->text[box->length - 1] == '\xad' &&
+				box->text[box->length - 2] == '\xc2') {
+			/* (the line ends here: no later box on it; hubbub
+			 * gives a &shy; a text node, so a box, of its own) */
+			struct box *nx = box->next;
+			while (nx != NULL && nx->type == BOX_INLINE_END)
+				nx = nx->next;
+			if (nx == NULL || nx->y != box->y)
+				t[n++] = '-';
+		}
+		if (n == 0) {
+			free(t);
+			return true;
+		}
+		ok = text_redraw(t, n, box->byte_offset, box->space, &fstyle,
+				x, y, clip, box->height, scale, excluded,
+				(struct content *)html, html->sel, ctx);
+		free(t);
+		return ok;
+	}
+
 	if (!text_redraw(box->text,
 			 box->length,
 			 box->byte_offset,

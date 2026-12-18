@@ -88,3 +88,28 @@ ZX_FUNCS(border_bottom_left_radius, CSS_ZX_BORDER_BOTTOM_LEFT_RADIUS)
 ZX_FUNCS(transform, CSS_ZX_TRANSFORM)                   /* (Zenix patch 0025) */
 ZX_FUNCS(box_shadow, CSS_ZX_BOX_SHADOW)
 ZX_FUNCS(text_overflow, CSS_ZX_TEXT_OVERFLOW)
+
+/* (Zenix patch 0026) inherited ones: a clean style's NULL takes the parent's; the initial value is "normal" */
+static lwc_string *zx_normal;
+static css_error zx_initial_normal(int k, css_select_state *state)
+{
+	if (zx_normal == NULL && lwc_intern_string("normal", 6, &zx_normal) != lwc_error_ok)
+		return CSS_NOMEM;
+	return zx_set(state->computed, k, zx_normal);
+}
+#define ZX_IFUNCS(pname, k) \
+css_error css__cascade_##pname(uint32_t opv, css_style *style, css_select_state *state) \
+{ return zx_cascade(k, opv, style, state); } \
+css_error css__set_##pname##_from_hint(const css_hint *hint, css_computed_style *style) \
+{ (void) hint; return zx_set(style, k, NULL); } \
+css_error css__initial_##pname(css_select_state *state) \
+{ return zx_initial_normal(k, state); } \
+css_error css__copy_##pname(const css_computed_style *from, css_computed_style *to) \
+{ return from == to ? CSS_OK : zx_set(to, k, from->i.zx[k]); } \
+css_error css__compose_##pname(const css_computed_style *parent, const css_computed_style *child, \
+		css_computed_style *result) \
+{ lwc_string *s = child->i.zx[k]; \
+  return zx_set(result, k, s == NULL || s == zx_inherit ? parent->i.zx[k] : s); }
+
+ZX_IFUNCS(word_break, CSS_ZX_WORD_BREAK)
+ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)

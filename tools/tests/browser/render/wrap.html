@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Breaking words</title>
+<style>
+body { font-size: 14px; line-height: 18px }
+.box { width: 160px; background: #eee; margin-bottom: 8px }
+#bw { overflow-wrap: break-word }
+#bwn { word-wrap: break-word }
+#any { display: inline-block; overflow-wrap: anywhere; background: #def; max-width: 100% }
+#cell { width: 120px; word-break: break-all }
+#shy { width: 110px; background: #fed }
+#shy2 { width: 70px; background: #fed }
+#inh { overflow-wrap: anywhere; width: 140px } #inh span { background: #dfd }
+#url { display: flex; width: 220px; gap: 8px } #url div { min-width: 0; overflow-wrap: anywhere; background: #eef }
+</style></head>
+<body>
+<div id="bw" class="box">See https://example.com/a/very/long/path/that/never/ends/at/all for details</div>
+<div id="bwn" class="box">Supercalifragilisticexpialidocious words</div>
+<div style="width:150px"><span id="any">Pneumonoultramicroscopicsilicovolcanoconiosis</span></div>
+<table><tr><td id="cell">abcdefghijklmnopqrstuvwxyz0123456789 and more</td></tr></table>
+<p id="shy">An extra&shy;ordinarily in&shy;com&shy;pre&shy;hen&shy;sible word</p>
+<p id="shy2">Un&shy;be&shy;liev&shy;able</p>
+<div id="inh">Words <span id="inhs">inheritedoverflowwrapanywhereworks</span> here</div>
+<div id="url"><div id="u1">Short</div><div id="u2">https://example.com/averylongaddresswithoutbreaks</div></div>
+</body></html>

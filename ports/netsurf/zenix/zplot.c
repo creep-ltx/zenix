@@ -451,8 +451,9 @@ static int nwide;
 static int cp_width(struct pfont *pf, const char *s, size_t at, size_t len, unsigned cp)
 {
     if (cp < 256)
-        return pf->f.adv[cp];
-    unsigned h = (cp * 2654435761u ^ (unsigned)pf->f.id * 40503u) >> 23;     /* (9 bits: WIDEMAX) */
+        return cp == 0xAD ? 0 : pf->f.adv[cp];     /* (D102: a soft hyphen takes no room; redraw.c leaves it out) */
+    unsigned h = ((cp * 2654435761u ^ (unsigned)pf->f.id * 40503u) >> 23) & (WIDEMAX - 1);  /* (9 bits; masked:
+                                                    * Emu68's multiply-then-lsr.l Dn fault) */
     for (;; h = (h + 1) & (WIDEMAX - 1)) {
         struct wide *e = &wide[h];
         if (!e->used)
@@ -535,6 +536,20 @@ static nserror l_position(const plot_font_style_t *fs, const char *s, size_t n, 
     return NSERROR_OK;
 }
 
+/* (D102, patch 0026) a line may break after a hyphen between letters (not before a digit) and after a slash
+ * before a letter or digit (not in "//"), as Firefox's line breaker does: "long-|distance", "example.com/|path" */
+static int brk_after(const char *s, size_t n, size_t i)
+{
+    unsigned char c = (unsigned char)s[i], p, x;
+    if (i == 0 || i + 1 >= n || (c != '-' && c != '/'))
+        return 0;
+    p = (unsigned char)s[i - 1];
+    x = (unsigned char)s[i + 1];
+    if (c == '-')
+        return (p >= 0x80 || ((p | 32) >= 'a' && (p | 32) <= 'z')) && x != ' ' && x != '-' && !(x >= '0' && x <= '9');
+    return p != '/' && p != ' ' && (x >= 0x80 || (x >= '0' && x <= '9') || ((x | 32) >= 'a' && (x | 32) <= 'z'));
+}
+
 static nserror l_split(const plot_font_style_t *fs, const char *s, size_t n, int x, size_t *off, int *ax)
 {
     struct pfont *pf = measure_font(fs);
@@ -550,7 +565,7 @@ static nserror l_split(const plot_font_style_t *fs, const char *s, size_t n, int
             *off = sp;
             *ax = css_px(sp_x);
             return NSERROR_OK;
-        }
+        }        if (brk_after(s, n, at)) { sp = i; sp_x = w; }
     }
     *off = n;
     *ax = css_px(w);

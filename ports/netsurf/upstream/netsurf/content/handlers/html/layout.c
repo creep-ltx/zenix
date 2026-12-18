@@ -47,6 +47,7 @@
 #include "utils/log.h"
 #include "utils/talloc.h"
 #include "utils/utils.h"
+#include "utils/utf8.h"
 #include "utils/nsoption.h"
 #include "utils/corestrings.h"
 #include "utils/nsurl.h"
@@ -546,6 +547,97 @@ static void layout_table_cols(struct box *table, const html_content *content,
 	dom_string_unref(span_name);
 }
 
+/* (Zenix patch 0026) a line may break after text[i]: a hyphen between
+ * letters (not before a digit), a slash before a letter or digit (not in
+ * "//"), as Firefox's line breaker; the front ends' split does the same */
+static bool layout_break_after(const char *t, size_t n, size_t i)
+{
+	unsigned char c = t[i], p, x;
+
+	if (i == 0 || i + 1 >= n || (c != '-' && c != '/'))
+		return false;
+	p = t[i - 1];
+	x = t[i + 1];
+	if (c == '-')
+		return (p >= 0x80 || ((p | 32) >= 'a' && (p | 32) <= 'z')) &&
+				x != ' ' && x != '-' && !(x >= '0' && x <= '9');
+	return p != '/' && p != ' ' && (x >= 0x80 || (x >= '0' && x <= '9') ||
+			((x | 32) >= 'a' && (x | 32) <= 'z'));
+}
+
+/* (Zenix patch 0026) how a word that does not fit may break: 0 not at all,
+ * 1 anywhere (overflow-wrap: break-word), 2 anywhere and its minimum width
+ * is a character's (word-break: break-all, break-word; overflow-wrap:
+ * anywhere) */
+static int layout_wrap_anywhere(const css_computed_style *s)
+{
+	lwc_string *wb, *ow;
+
+	if (s == NULL)
+		return 0;
+	wb = css_computed_zx(s, CSS_ZX_WORD_BREAK);
+	ow = css_computed_zx(s, CSS_ZX_OVERFLOW_WRAP);
+	if (wb != NULL && (!strcasecmp(lwc_string_data(wb), "break-all") ||
+			!strcasecmp(lwc_string_data(wb), "break-word")))
+		return 2;
+	if (ow != NULL && !strcasecmp(lwc_string_data(ow), "anywhere"))
+		return 2;
+	return ow != NULL && !strcasecmp(lwc_string_data(ow), "break-word");
+}
+
+/* (Zenix patch 0026) the bytes of text (at most len) that fit in w pixels
+ * (*fw their width), at least one character; a soft hyphen's break counts
+ * its hyphen ("-") */
+static size_t layout_fit_chars(const struct gui_layout_table *font_func,
+		const plot_font_style_t *fstyle, const char *text, size_t len,
+		int w, int *fw)
+{
+	size_t p = 0;
+	int px = 0;
+
+	font_func->position(fstyle, text, len, w, &p, &px);
+	if (p > len)
+		p = len;
+	while (p > 0) {
+		font_func->width(fstyle, text, p, &px);
+		if (px <= w)
+			break;
+		p = utf8_prev(text, p);
+	}
+	if (p == 0) {
+		p = utf8_next(text, len, 0);
+		font_func->width(fstyle, text, p, &px);
+	}
+	*fw = px;
+	return p;
+}
+
+/* (Zenix patch 0026) the last soft hyphen (U+00AD) of the word at
+ * text[from..] where the text up to it and a "-" fit in w: the length to
+ * just after it (*fw: the width, the hyphen's included), else 0 */
+static size_t layout_shy_fit(const struct gui_layout_table *font_func,
+		const plot_font_style_t *fstyle, const char *text, size_t len,
+		size_t from, int w, int *fw)
+{
+	size_t e = from, q, best = 0;
+	int hw = 0, tw = 0;
+
+	while (e < len && text[e] != ' ')
+		e++;
+	for (q = from; q + 1 < e; q++)
+		if ((unsigned char) text[q] == 0xC2 &&
+				(unsigned char) text[q + 1] == 0xAD) {
+			if (hw == 0)
+				font_func->width(fstyle, "-", 1, &hw);
+			font_func->width(fstyle, text, q + 2, &tw);
+			if (tw + hw > w)
+				break;
+			best = q + 2;
+			*fw = tw + hw;
+		}
+	return best;
+}
+
 /**
  * Calculate minimum and maximum width of a table.
  *
@@ -933,17 +1025,35 @@ layout_minmax_line(struct box *first,
 				/* If we care what the minimum width is,
 				 * calculate it.  (It's only needed if we're
 				 * shrinking-to-fit.) */
-				/* min = widest single word */
+				/* min = widest single word (Zenix patch
+				 * 0026: or character) */
+				if (layout_wrap_anywhere(b->style) == 2) {
+					for (i = 0; i < b->length; i = j) {
+						j = utf8_next(b->text, b->length, i);
+						font_func->width(&fstyle, b->text + i,
+								j - i, &width);
+						if (min < width)
+							min = width;
+					}
+					*line_has_height = true;
+					continue;
+				}
 				i = 0;
 				do {
 					for (j = i; j != b->length &&
-							b->text[j] != ' '; j++)
+							b->text[j] != ' ' &&
+							!layout_break_after(
+							b->text, b->length,
+							j); j++)
 						;
+					if (j != b->length && b->text[j] != ' ')
+						j++;	/* (the hyphen's) */
 					font_func->width(&fstyle, b->text + i,
 							 j - i, &width);
 					if (min < width)
 						min = width;
-					i = j + 1;
+					i = j + (j != b->length &&
+							b->text[j] == ' ');
 				} while (j != b->length);
 			}
 
@@ -3501,7 +3611,39 @@ layout_line(struct box *first,
 				!left && !right && inline_count == 1) {
 			/* first word of box doesn't fit, but no floats and
 			 * first box on line so force in */
-			if (split == 0 || split == split_box->length) {
+			int ww = x1 - x0 - x - space_before;
+			size_t sh = 0;
+			if (!no_wrap && split_box->text && !split_box->object &&
+					!split_box->gadget &&
+					(split_box->type == BOX_TEXT ||
+					split_box->type == BOX_INLINE) &&
+					w > ww)
+				sh = layout_shy_fit(font_func, &fstyle,
+						split_box->text,
+						split_box->length, 0, ww, &w);
+			if (sh != 0) {
+				/* (Zenix patch 0026) at a soft hyphen */
+				if (!layout_text_box_split(content, &fstyle,
+						split_box, sh, w))
+					return false;
+				b = split_box->next;
+			} else if (!no_wrap && split_box->text && !split_box->object &&
+					!split_box->gadget &&
+					(split_box->type == BOX_TEXT ||
+					split_box->type == BOX_INLINE) &&
+					w > ww && layout_wrap_anywhere(
+					split_box->style)) {
+				/* (Zenix patch 0026) the word broken where
+				 * the line ends */
+				size_t p = layout_fit_chars(font_func, &fstyle,
+						split_box->text, split ? split :
+						split_box->length, ww, &w);
+				if (p < split_box->length &&
+						!layout_text_box_split(content,
+						&fstyle, split_box, p, w))
+					return false;
+				b = split_box->next;
+			} else if (split == 0 || split == split_box->length) {
 				/* only one word in this box, or not text
 				 * or white-space:nowrap */
 				b = split_box->next;
@@ -3549,8 +3691,20 @@ layout_line(struct box *first,
 
 		} else if (split == 0 || x1 - x0 <= x + space_before + w) {
 			/* first word of box doesn't fit so leave box for next
-			 * line */
+			 * line (Zenix patch 0026: but its part to a soft
+			 * hyphen that fits stays) */
+			size_t sh = split == 0 ? 0 : layout_shy_fit(font_func,
+					&fstyle, split_box->text,
+					split_box->length, 0,
+					x1 - x0 - x - space_before, &w);
 			b = split_box;
+			if (sh != 0) {
+				if (!layout_text_box_split(content, &fstyle,
+						split_box, sh, w))
+					return false;
+				b = split_box->next;
+				x += space_before + w;
+			}
 
 			NSLOG(layout, DEBUG,  "leaving for next line");
 
@@ -3564,6 +3718,16 @@ layout_line(struct box *first,
 			      x1 - x0, split, w);
 
 			if (split != split_box->length) {
+				/* (Zenix patch 0026) the next word's part to
+				 * a soft hyphen, if one fits */
+				int sw = w;
+				size_t sh = layout_shy_fit(font_func, &fstyle,
+						split_box->text,
+						split_box->length, split +
+						(split_box->text[split] == ' '),
+						x1 - x0 - x - space_before, &sw);
+				if (sh != 0)
+					split = sh, w = sw;
 				if (!layout_text_box_split(content, &fstyle,
 						split_box, split, w))
 					return false;

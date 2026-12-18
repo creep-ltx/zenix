@@ -232,6 +232,8 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
 	{ "border-bottom-left-radius", CSS_PROP_BORDER_BOTTOM_LEFT_RADIUS },
 	{ "transform", CSS_PROP_TRANSFORM }, { "box-shadow", CSS_PROP_BOX_SHADOW },	/* (patch 0025) */
 	{ "text-overflow", CSS_PROP_TEXT_OVERFLOW },
+	{ "word-break", CSS_PROP_WORD_BREAK }, { "overflow-wrap", CSS_PROP_OVERFLOW_WRAP },	/* (patch 0026) */
+	{ "word-wrap", CSS_PROP_OVERFLOW_WRAP },
 	/* shorthands and the rest: op 0 */
 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },

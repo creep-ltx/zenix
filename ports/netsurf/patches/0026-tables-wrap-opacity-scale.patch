@@ -1,4 +1,4 @@
-Zenix patch 0026: tables' column widths as Firefox's (DESIGN D102, docs/d94-render.md section 11)
+Zenix patch 0026: tables' column widths as Firefox's, breaking words (DESIGN D102, docs/d94-render.md section 11)
 
 What, in both browsers:
 - layout.c: a table's columns get their minimum and preferred widths, given widths and percentages as Firefox's
@@ -8,10 +8,116 @@ What, in both browsers:
   Firefox's BasicTableLayoutStrategy::DistributeISizeToColumns does; the table's preferred width large enough for
   every percentage column's share; its width min(available, preferred) or the given one, shared out the same way;
   table-layout: fixed with a given width from the <col>s and the first row, the rest equally.
+- libcss (parse/properties/zenix.c, select/properties/zenix.c): word-break and overflow-wrap (word-wrap) kept as
+  text as patch 0024's properties, but inherited (a clean style's NULL takes the parent's; initial "normal").
+- layout.c: a word that does not fit on its own line breaks where the line ends when overflow-wrap is break-word
+  or anywhere, or word-break break-all or break-word (the last three also make a character its minimum width);
+  lines break after a hyphen between letters and after a slash before a letter or digit as Firefox's line
+  breaker does (the front ends' split does the same); at a soft hyphen (U+00AD) whose part fits, with a "-"
+  (redraw.c draws soft hyphens as nothing, the one a line ends at as "-"; hubbub gives a &shy; a text node of
+  its own, so NetSurf's break between boxes takes it too).
 Why: NetSurf 3.11 shared spare width by its own rule (a Qty column 143 pixels where Firefox gives 109), took a
-cell's given width as its content width and ignored <col>.
+cell's given width as its content width and ignored <col>; words broke only at spaces.
 From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (MPL-2.0), written anew from its description.
 
+--- a/libcss/include/libcss/properties.h
++++ b/libcss/include/libcss/properties.h
+@@ -161,6 +161,8 @@ enum css_properties_e {
+ 	CSS_PROP_TRANSFORM			= 0x08f,	/* (Zenix patch 0025) */
+ 	CSS_PROP_BOX_SHADOW			= 0x090,
+ 	CSS_PROP_TEXT_OVERFLOW			= 0x091,
++	CSS_PROP_WORD_BREAK			= 0x092,	/* (Zenix patch 0026) */
++	CSS_PROP_OVERFLOW_WRAP			= 0x093,
+ 
+ 	CSS_N_PROPERTIES
+ };
+@@ -173,6 +175,7 @@ enum css_zx_e {
+ 	CSS_ZX_JUSTIFY_SELF, CSS_ZX_ROW_GAP, CSS_ZX_BORDER_TOP_LEFT_RADIUS, CSS_ZX_BORDER_TOP_RIGHT_RADIUS,
+ 	CSS_ZX_BORDER_BOTTOM_RIGHT_RADIUS, CSS_ZX_BORDER_BOTTOM_LEFT_RADIUS,
+ 	CSS_ZX_TRANSFORM, CSS_ZX_BOX_SHADOW, CSS_ZX_TEXT_OVERFLOW,	/* (Zenix patch 0025) */
++	CSS_ZX_WORD_BREAK, CSS_ZX_OVERFLOW_WRAP,	/* (Zenix patch 0026; inherited) */
+ 	CSS_ZX_N
+ };
+ 
+--- a/libcss/src/parse/important.c
++++ b/libcss/src/parse/important.c
+@@ -98,6 +98,7 @@ void css__make_style_important(css_style *style)
+ 			case CSS_PROP_BORDER_TOP_LEFT_RADIUS: case CSS_PROP_BORDER_TOP_RIGHT_RADIUS:
+ 			case CSS_PROP_BORDER_BOTTOM_RIGHT_RADIUS: case CSS_PROP_BORDER_BOTTOM_LEFT_RADIUS:
+ 			case CSS_PROP_TRANSFORM: case CSS_PROP_BOX_SHADOW: case CSS_PROP_TEXT_OVERFLOW:
++			case CSS_PROP_WORD_BREAK: case CSS_PROP_OVERFLOW_WRAP:
+ 				if (value == ZX_SET)
+ 					offset++; /* (Zenix patch 0024) string table entry */
+ 				break;
+--- a/libcss/src/parse/properties/zenix.c
++++ b/libcss/src/parse/properties/zenix.c
+@@ -232,6 +232,8 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
+ 	{ "border-bottom-left-radius", CSS_PROP_BORDER_BOTTOM_LEFT_RADIUS },
+ 	{ "transform", CSS_PROP_TRANSFORM }, { "box-shadow", CSS_PROP_BOX_SHADOW },	/* (patch 0025) */
+ 	{ "text-overflow", CSS_PROP_TEXT_OVERFLOW },
++	{ "word-break", CSS_PROP_WORD_BREAK }, { "overflow-wrap", CSS_PROP_OVERFLOW_WRAP },	/* (patch 0026) */
++	{ "word-wrap", CSS_PROP_OVERFLOW_WRAP },
+ 	/* shorthands and the rest: op 0 */
+ 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
+ 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },
+--- a/libcss/src/select/dispatch.c
++++ b/libcss/src/select/dispatch.c
+@@ -602,5 +602,13 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
+ 	{
+ 		PROPERTY_FUNCS(text_overflow),
+ 		0,
++	},
++	{
++		PROPERTY_FUNCS(word_break),	/* (Zenix patch 0026) */
++		1,
++	},
++	{
++		PROPERTY_FUNCS(overflow_wrap),
++		1,
+ 	}
+ };
+--- a/libcss/src/select/properties/properties.h
++++ b/libcss/src/select/properties/properties.h
+@@ -43,6 +43,8 @@ PROPERTY_FUNCS(border_bottom_left_radius);
+ PROPERTY_FUNCS(transform);
+ PROPERTY_FUNCS(box_shadow);
+ PROPERTY_FUNCS(text_overflow);
++PROPERTY_FUNCS(word_break);
++PROPERTY_FUNCS(overflow_wrap);
+ 
+ PROPERTY_FUNCS(align_items);
+ PROPERTY_FUNCS(align_self);
+--- a/libcss/src/select/properties/zenix.c
++++ b/libcss/src/select/properties/zenix.c
+@@ -88,3 +88,28 @@ ZX_FUNCS(border_bottom_left_radius, CSS_ZX_BORDER_BOTTOM_LEFT_RADIUS)
+ ZX_FUNCS(transform, CSS_ZX_TRANSFORM)                   /* (Zenix patch 0025) */
+ ZX_FUNCS(box_shadow, CSS_ZX_BOX_SHADOW)
+ ZX_FUNCS(text_overflow, CSS_ZX_TEXT_OVERFLOW)
++
++/* (Zenix patch 0026) inherited ones: a clean style's NULL takes the parent's; the initial value is "normal" */
++static lwc_string *zx_normal;
++static css_error zx_initial_normal(int k, css_select_state *state)
++{
++	if (zx_normal == NULL && lwc_intern_string("normal", 6, &zx_normal) != lwc_error_ok)
++		return CSS_NOMEM;
++	return zx_set(state->computed, k, zx_normal);
++}
++#define ZX_IFUNCS(pname, k) \
++css_error css__cascade_##pname(uint32_t opv, css_style *style, css_select_state *state) \
++{ return zx_cascade(k, opv, style, state); } \
++css_error css__set_##pname##_from_hint(const css_hint *hint, css_computed_style *style) \
++{ (void) hint; return zx_set(style, k, NULL); } \
++css_error css__initial_##pname(css_select_state *state) \
++{ return zx_initial_normal(k, state); } \
++css_error css__copy_##pname(const css_computed_style *from, css_computed_style *to) \
++{ return from == to ? CSS_OK : zx_set(to, k, from->i.zx[k]); } \
++css_error css__compose_##pname(const css_computed_style *parent, const css_computed_style *child, \
++		css_computed_style *result) \
++{ lwc_string *s = child->i.zx[k]; \
++  return zx_set(result, k, s == NULL || s == zx_inherit ? parent->i.zx[k] : s); }
++
++ZX_IFUNCS(word_break, CSS_ZX_WORD_BREAK)
++ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)
 --- a/netsurf/content/handlers/css/hints.c
 +++ b/netsurf/content/handlers/css/hints.c
 @@ -1661,6 +1661,15 @@ css_error node_presentational_hint(void *pw, void *node,
@@ -76,7 +182,15 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
   * attempting to read a real URL from "javascript:" links.
 --- a/netsurf/content/handlers/html/layout.c
 +++ b/netsurf/content/handlers/html/layout.c
-@@ -57,6 +57,7 @@
+@@ -47,6 +47,7 @@
+ #include "utils/log.h"
+ #include "utils/talloc.h"
+ #include "utils/utils.h"
++#include "utils/utf8.h"
+ #include "utils/nsoption.h"
+ #include "utils/corestrings.h"
+ #include "utils/nsurl.h"
+@@ -57,6 +58,7 @@
  #include "content/content.h"
  #include "content/content_protected.h"
  #include "css/utils.h"
@@ -84,7 +198,7 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  #include "desktop/scrollbar.h"
  #include "desktop/textarea.h"
  
-@@ -70,6 +71,7 @@
+@@ -70,6 +72,7 @@
  #include "html/layout.h"
  #include "html/layout_internal.h"
  #include "html/table.h"
@@ -92,7 +206,7 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  
  
  /** Array of per-side access functions for computed style margins. */
-@@ -250,6 +252,300 @@ static int layout_text_indent(
+@@ -250,6 +253,391 @@ static int layout_text_indent(
  }
  
  
@@ -390,10 +504,101 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
 +	dom_string_unref(span_name);
 +}
 +
++/* (Zenix patch 0026) a line may break after text[i]: a hyphen between
++ * letters (not before a digit), a slash before a letter or digit (not in
++ * "//"), as Firefox's line breaker; the front ends' split does the same */
++static bool layout_break_after(const char *t, size_t n, size_t i)
++{
++	unsigned char c = t[i], p, x;
++
++	if (i == 0 || i + 1 >= n || (c != '-' && c != '/'))
++		return false;
++	p = t[i - 1];
++	x = t[i + 1];
++	if (c == '-')
++		return (p >= 0x80 || ((p | 32) >= 'a' && (p | 32) <= 'z')) &&
++				x != ' ' && x != '-' && !(x >= '0' && x <= '9');
++	return p != '/' && p != ' ' && (x >= 0x80 || (x >= '0' && x <= '9') ||
++			((x | 32) >= 'a' && (x | 32) <= 'z'));
++}
++
++/* (Zenix patch 0026) how a word that does not fit may break: 0 not at all,
++ * 1 anywhere (overflow-wrap: break-word), 2 anywhere and its minimum width
++ * is a character's (word-break: break-all, break-word; overflow-wrap:
++ * anywhere) */
++static int layout_wrap_anywhere(const css_computed_style *s)
++{
++	lwc_string *wb, *ow;
++
++	if (s == NULL)
++		return 0;
++	wb = css_computed_zx(s, CSS_ZX_WORD_BREAK);
++	ow = css_computed_zx(s, CSS_ZX_OVERFLOW_WRAP);
++	if (wb != NULL && (!strcasecmp(lwc_string_data(wb), "break-all") ||
++			!strcasecmp(lwc_string_data(wb), "break-word")))
++		return 2;
++	if (ow != NULL && !strcasecmp(lwc_string_data(ow), "anywhere"))
++		return 2;
++	return ow != NULL && !strcasecmp(lwc_string_data(ow), "break-word");
++}
++
++/* (Zenix patch 0026) the bytes of text (at most len) that fit in w pixels
++ * (*fw their width), at least one character; a soft hyphen's break counts
++ * its hyphen ("-") */
++static size_t layout_fit_chars(const struct gui_layout_table *font_func,
++		const plot_font_style_t *fstyle, const char *text, size_t len,
++		int w, int *fw)
++{
++	size_t p = 0;
++	int px = 0;
++
++	font_func->position(fstyle, text, len, w, &p, &px);
++	if (p > len)
++		p = len;
++	while (p > 0) {
++		font_func->width(fstyle, text, p, &px);
++		if (px <= w)
++			break;
++		p = utf8_prev(text, p);
++	}
++	if (p == 0) {
++		p = utf8_next(text, len, 0);
++		font_func->width(fstyle, text, p, &px);
++	}
++	*fw = px;
++	return p;
++}
++
++/* (Zenix patch 0026) the last soft hyphen (U+00AD) of the word at
++ * text[from..] where the text up to it and a "-" fit in w: the length to
++ * just after it (*fw: the width, the hyphen's included), else 0 */
++static size_t layout_shy_fit(const struct gui_layout_table *font_func,
++		const plot_font_style_t *fstyle, const char *text, size_t len,
++		size_t from, int w, int *fw)
++{
++	size_t e = from, q, best = 0;
++	int hw = 0, tw = 0;
++
++	while (e < len && text[e] != ' ')
++		e++;
++	for (q = from; q + 1 < e; q++)
++		if ((unsigned char) text[q] == 0xC2 &&
++				(unsigned char) text[q + 1] == 0xAD) {
++			if (hw == 0)
++				font_func->width(fstyle, "-", 1, &hw);
++			font_func->width(fstyle, text, q + 2, &tw);
++			if (tw + hw > w)
++				break;
++			best = q + 2;
++			*fw = tw + hw;
++		}
++	return best;
++}
++
  /**
   * Calculate minimum and maximum width of a table.
   *
-@@ -285,12 +581,13 @@ static void layout_minmax_table(struct box *table,
+@@ -285,12 +673,13 @@ static void layout_minmax_table(struct box *table,
  	}
  	col = table->col;
  
@@ -412,7 +617,7 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  	}
  
  	/* border-spacing is used in the separated borders model */
-@@ -307,103 +604,87 @@ static void layout_minmax_table(struct box *table,
+@@ -307,103 +696,87 @@ static void layout_minmax_table(struct box *table,
  				h, hu));
  	}
  
@@ -590,7 +795,46 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  	}
  
  	/* fixed width takes priority, unless it is too narrow */
-@@ -1655,15 +1936,13 @@ bool layout_table(
+@@ -652,17 +1025,35 @@ layout_minmax_line(struct box *first,
+ 				/* If we care what the minimum width is,
+ 				 * calculate it.  (It's only needed if we're
+ 				 * shrinking-to-fit.) */
+-				/* min = widest single word */
++				/* min = widest single word (Zenix patch
++				 * 0026: or character) */
++				if (layout_wrap_anywhere(b->style) == 2) {
++					for (i = 0; i < b->length; i = j) {
++						j = utf8_next(b->text, b->length, i);
++						font_func->width(&fstyle, b->text + i,
++								j - i, &width);
++						if (min < width)
++							min = width;
++					}
++					*line_has_height = true;
++					continue;
++				}
+ 				i = 0;
+ 				do {
+ 					for (j = i; j != b->length &&
+-							b->text[j] != ' '; j++)
++							b->text[j] != ' ' &&
++							!layout_break_after(
++							b->text, b->length,
++							j); j++)
+ 						;
++					if (j != b->length && b->text[j] != ' ')
++						j++;	/* (the hyphen's) */
+ 					font_func->width(&fstyle, b->text + i,
+ 							 j - i, &width);
+ 					if (min < width)
+ 						min = width;
+-					i = j + 1;
++					i = j + (j != b->length &&
++							b->text[j] == ' ');
+ 				} while (j != b->length);
+ 			}
+ 
+@@ -1655,15 +2046,13 @@ bool layout_table(
  	unsigned int i;
  	unsigned int *row_span;
  	int *excess_y;
@@ -608,7 +852,7 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  	int border_spacing_h = 0, border_spacing_v = 0;
  	int spare_height;
  	int positioned_columns = 0;
-@@ -1848,172 +2127,75 @@ bool layout_table(
+@@ -1848,172 +2237,75 @@ bool layout_table(
  		}
  	}
  
@@ -838,3 +1082,130 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  	xs[0] = x = border_spacing_h;
  	for (i = 0; i != columns; i++) {
  		if (!col[i].positioned)
+@@ -3319,7 +3611,39 @@ layout_line(struct box *first,
+ 				!left && !right && inline_count == 1) {
+ 			/* first word of box doesn't fit, but no floats and
+ 			 * first box on line so force in */
+-			if (split == 0 || split == split_box->length) {
++			int ww = x1 - x0 - x - space_before;
++			size_t sh = 0;
++			if (!no_wrap && split_box->text && !split_box->object &&
++					!split_box->gadget &&
++					(split_box->type == BOX_TEXT ||
++					split_box->type == BOX_INLINE) &&
++					w > ww)
++				sh = layout_shy_fit(font_func, &fstyle,
++						split_box->text,
++						split_box->length, 0, ww, &w);
++			if (sh != 0) {
++				/* (Zenix patch 0026) at a soft hyphen */
++				if (!layout_text_box_split(content, &fstyle,
++						split_box, sh, w))
++					return false;
++				b = split_box->next;
++			} else if (!no_wrap && split_box->text && !split_box->object &&
++					!split_box->gadget &&
++					(split_box->type == BOX_TEXT ||
++					split_box->type == BOX_INLINE) &&
++					w > ww && layout_wrap_anywhere(
++					split_box->style)) {
++				/* (Zenix patch 0026) the word broken where
++				 * the line ends */
++				size_t p = layout_fit_chars(font_func, &fstyle,
++						split_box->text, split ? split :
++						split_box->length, ww, &w);
++				if (p < split_box->length &&
++						!layout_text_box_split(content,
++						&fstyle, split_box, p, w))
++					return false;
++				b = split_box->next;
++			} else if (split == 0 || split == split_box->length) {
+ 				/* only one word in this box, or not text
+ 				 * or white-space:nowrap */
+ 				b = split_box->next;
+@@ -3367,8 +3691,20 @@ layout_line(struct box *first,
+ 
+ 		} else if (split == 0 || x1 - x0 <= x + space_before + w) {
+ 			/* first word of box doesn't fit so leave box for next
+-			 * line */
++			 * line (Zenix patch 0026: but its part to a soft
++			 * hyphen that fits stays) */
++			size_t sh = split == 0 ? 0 : layout_shy_fit(font_func,
++					&fstyle, split_box->text,
++					split_box->length, 0,
++					x1 - x0 - x - space_before, &w);
+ 			b = split_box;
++			if (sh != 0) {
++				if (!layout_text_box_split(content, &fstyle,
++						split_box, sh, w))
++					return false;
++				b = split_box->next;
++				x += space_before + w;
++			}
+ 
+ 			NSLOG(layout, DEBUG,  "leaving for next line");
+ 
+@@ -3382,6 +3718,16 @@ layout_line(struct box *first,
+ 			      x1 - x0, split, w);
+ 
+ 			if (split != split_box->length) {
++				/* (Zenix patch 0026) the next word's part to
++				 * a soft hyphen, if one fits */
++				int sw = w;
++				size_t sh = layout_shy_fit(font_func, &fstyle,
++						split_box->text,
++						split_box->length, split +
++						(split_box->text[split] == ' '),
++						x1 - x0 - x - space_before, &sw);
++				if (sh != 0)
++					split = sh, w = sw;
+ 				if (!layout_text_box_split(content, &fstyle,
+ 						split_box, split, w))
+ 					return false;
+--- a/netsurf/content/handlers/html/redraw.c
++++ b/netsurf/content/handlers/html/redraw.c
+@@ -1407,6 +1407,44 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
+ 		}
+ 	}
+ 
++	const char *shy = box->length > 1 ? memchr(box->text + 1, 0xAD,
++			box->length - 1) : NULL;
++	if (shy != NULL && (unsigned char) shy[-1] == 0xC2) {
++		/* (Zenix patch 0026) soft hyphens drawn as nothing, the
++		 * one a line ends at as "-" */
++		char *t = malloc(box->length + 1);
++		size_t i, n = 0;
++		bool ok;
++		if (t == NULL)
++			return false;
++		for (i = 0; i < box->length; i++)
++			if ((unsigned char) box->text[i] == 0xC2 &&
++					i + 1 < box->length &&
++					(unsigned char) box->text[i + 1] == 0xAD)
++				i++;
++			else
++				t[n++] = box->text[i];
++		if (box->text[box->length - 1] == '\xad' &&
++				box->text[box->length - 2] == '\xc2') {
++			/* (the line ends here: no later box on it; hubbub
++			 * gives a &shy; a text node, so a box, of its own) */
++			struct box *nx = box->next;
++			while (nx != NULL && nx->type == BOX_INLINE_END)
++				nx = nx->next;
++			if (nx == NULL || nx->y != box->y)
++				t[n++] = '-';
++		}
++		if (n == 0) {
++			free(t);
++			return true;
++		}
++		ok = text_redraw(t, n, box->byte_offset, box->space, &fstyle,
++				x, y, clip, box->height, scale, excluded,
++				(struct content *)html, html->sel, ctx);
++		free(t);
++		return ok;
++	}
++
+ 	if (!text_redraw(box->text,
+ 			 box->length,
+ 			 box->byte_offset,
