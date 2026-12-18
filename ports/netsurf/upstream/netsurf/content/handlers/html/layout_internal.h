@@ -529,8 +529,14 @@ static inline void layout_find_dimensions(
 		htype = css_computed_height(style, &value, &unit);
 
 		if (htype == CSS_HEIGHT_SET) {
-			if (unit == CSS_UNIT_PCT) {
-				enum css_height_e cbhtype;
+			/* (Zenix patch 0032) a calc() with a percentage: of
+			 * the containing block's height, as a percentage is */
+			bool pcalc = unit == CSS_UNIT_CALC &&
+				css_unit_calc2device_px(style, unit_len_ctx,
+					value, 0) != css_unit_calc2device_px(
+					style, unit_len_ctx, value, 1000);
+			if (unit == CSS_UNIT_PCT || pcalc) {
+				enum css_height_e cbhtype = CSS_HEIGHT_AUTO;
 
 				if (css_computed_position(box->style) ==
 						CSS_POSITION_ABSOLUTE &&
@@ -581,14 +587,22 @@ static inline void layout_find_dimensions(
 					 * containing block has a valid
 					 * specified height.
 					 * (CSS 2.1 Section 10.5) */
-					*height = FPCT_OF_INT_TOINT(value,
+					*height = pcalc ? FIXTOINT(
+						css_unit_calc2device_px(style,
+						unit_len_ctx, value,
+						containing_block->height)) :
+						FPCT_OF_INT_TOINT(value,
 						containing_block->height);
 				} else if ((!box->parent ||
 						!box->parent->parent) &&
 						viewport_height >= 0) {
 					/* If root element or it's child
 					 * (HTML or BODY) */
-					*height = FPCT_OF_INT_TOINT(value,
+					*height = pcalc ? FIXTOINT(
+						css_unit_calc2device_px(style,
+						unit_len_ctx, value,
+						viewport_height)) :
+						FPCT_OF_INT_TOINT(value,
 							viewport_height);
 				} else {
 					/* precentage height not permissible

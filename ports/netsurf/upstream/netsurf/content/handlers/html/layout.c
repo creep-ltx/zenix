@@ -2070,6 +2070,40 @@ layout_solve_width(struct box *box,
 }
 
 
+/* (Zenix patch 0032) aspect-ratio: the height its width gives ("W / H" or a
+ * number; content boxes), or AUTO */
+static int layout_aspect_height(const struct box *box)
+{
+	const char *t;
+	float a = 0, b = 1, f;
+	if (box->object != NULL || box->style == NULL || box->width <= 0 ||
+			box->width == AUTO || box->width == UNKNOWN_WIDTH ||
+			css_computed_zx(box->style, CSS_ZX_ASPECT_RATIO) == NULL)
+		return AUTO;
+	t = lwc_string_data(css_computed_zx(box->style, CSS_ZX_ASPECT_RATIO));
+	while (*t != '\0' && !(*t >= '0' && *t <= '9') && *t != '.')
+		t++;
+	for (f = 0.1f; *t >= '0' && *t <= '9'; t++)
+		a = a * 10 + (*t - '0');
+	if (*t == '.')
+		for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
+			a += (*t - '0') * f;
+	while (*t == ' ')
+		t++;
+	if (*t == '/') {
+		for (t++; *t == ' '; t++)
+			;
+		for (b = 0, f = 0.1f; *t >= '0' && *t <= '9'; t++)
+			b = b * 10 + (*t - '0');
+		if (*t == '.')
+			for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
+				b += (*t - '0') * f;
+	}
+	if (a <= 0 || b <= 0)
+		return AUTO;
+	return (int) (box->width * b / a + 0.5f);
+}
+
 /**
  * Compute dimensions of box, margins, paddings, and borders for a block-level
  * element.
@@ -2119,34 +2153,8 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
 	box->width = layout_solve_width(box, available_width, width, lm, rm,
 			max_width, min_width);
 	box->height = height;
-	if (height == AUTO && box->object == NULL && style != NULL &&
-			css_computed_zx(style, CSS_ZX_ASPECT_RATIO) != NULL) {
-		/* (Zenix patch 0032) aspect-ratio: "W / H" or a number; the
-		 * height from the width (content boxes; "auto" alone none) */
-		const char *t = lwc_string_data(css_computed_zx(style,
-				CSS_ZX_ASPECT_RATIO));
-		float a = 0, b = 1, f;
-		while (*t != '\0' && !(*t >= '0' && *t <= '9') && *t != '.')
-			t++;
-		for (f = 0.1f; *t >= '0' && *t <= '9'; t++)
-			a = a * 10 + (*t - '0');
-		if (*t == '.')
-			for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
-				a += (*t - '0') * f;
-		while (*t == ' ')
-			t++;
-		if (*t == '/') {
-			for (t++; *t == ' '; t++)
-				;
-			for (b = 0, f = 0.1f; *t >= '0' && *t <= '9'; t++)
-				b = b * 10 + (*t - '0');
-			if (*t == '.')
-				for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
-					b += (*t - '0') * f;
-		}
-		if (a > 0 && b > 0 && box->width > 0)
-			box->height = (int) (box->width * b / a + 0.5f);
-	}
+	if (height == AUTO)
+		box->height = layout_aspect_height(box);	/* (patch 0032) */
 
 	if (margin[TOP] == AUTO)
 		margin[TOP] = 0;
@@ -3406,6 +3414,7 @@ layout_line(struct box *first,
 	bool move_y = false;
 	bool place_below = false;
 	int space_before = 0, space_after = 0;
+	bool line_nowrap;	/* (patch 0032) */
 	unsigned int inline_count = 0;
 	unsigned int i;
 	const struct gui_layout_table *font_func = content->font_func;
@@ -3453,7 +3462,16 @@ layout_line(struct box *first,
 	NSLOG(layout, DEBUG,  "x0 %i, x1 %i, x1 - x0 %i", x0, x1, x1 - x0);
 
 
-	for (x = 0, b = first; x <= x1 - x0 && b != 0; b = b->next) {
+	/* (Zenix patch 0032) a block's white-space: nowrap (or pre) keeps all
+	 * its line's boxes on one line, not only each box's own text */
+	line_nowrap = first->parent && first->parent->parent &&
+		first->parent->parent->style &&
+		(css_computed_white_space(first->parent->parent->style) ==
+			CSS_WHITE_SPACE_NOWRAP ||
+		 css_computed_white_space(first->parent->parent->style) ==
+			CSS_WHITE_SPACE_PRE);
+	for (x = 0, b = first; (x <= x1 - x0 || line_nowrap) && b != 0;
+			b = b->next) {
 		int min_width, max_width, min_height, max_height;
 
 		assert(lh__box_is_inline_content(b));
@@ -3688,7 +3706,8 @@ layout_line(struct box *first,
 
 	NSLOG(layout, DEBUG,  "x0 %i, x1 %i, x1 - x0 %i", x0, x1, x1 - x0);
 
-	for (x = x_previous = 0, b = first; x <= x1 - x0 && b; b = b->next) {
+	for (x = x_previous = 0, b = first; (x <= x1 - x0 || line_nowrap) && b;
+			b = b->next) {
 
 		NSLOG(layout, DEBUG,  "pass 2: b %p, x %i", b, x);
 
@@ -3875,7 +3894,7 @@ layout_line(struct box *first,
 		}
 	}
 
-	if (x1 - x0 < x && split_box) {
+	if (x1 - x0 < x && split_box && !line_nowrap) {
 		/* the last box went over the end */
 		size_t split = 0;
 		int w;
@@ -4352,6 +4371,11 @@ layout_line(struct box *first,
 }
 
 
+/* (Zenix patch 0032) the fraction of a pixel the lines of a block formatting
+ * context have so far been drawn short (+) or long (-): carried from line to
+ * line and block to block, as Firefox's fractional positions add up */
+static css_fixed lh_frac;
+
 /**
  * Layout lines of text or inline boxes with floats.
  *
@@ -4371,7 +4395,7 @@ static bool layout_inline_container(struct box *inline_container, int width,
 	struct box *c, *next;
 	int y = 0;
 	int curwidth,maxwidth = width;
-	css_fixed lhx, frac = 0;	/* (patch 0032) */
+	css_fixed lhx;		/* (patch 0032) */
 
 	assert(inline_container->type == BOX_INLINE_CONTAINER);
 
@@ -4427,13 +4451,13 @@ static bool layout_inline_container(struct box *inline_container, int width,
 		if (lhx && y - y0 == FIXTOINT(lhx + INTTOFIX(1) / 2)) {
 			/* (patch 0032) a line of the block's own height: the
 			 * fraction carried to the next */
-			frac += lhx - INTTOFIX(y - y0);
-			if (frac <= -INTTOFIX(1) / 2) {
+			lh_frac += lhx - INTTOFIX(y - y0);
+			if (lh_frac <= -INTTOFIX(1) / 2) {
 				y--;
-				frac += INTTOFIX(1);
-			} else if (frac >= INTTOFIX(1) / 2) {
+				lh_frac += INTTOFIX(1);
+			} else if (lh_frac >= INTTOFIX(1) / 2) {
 				y++;
-				frac -= INTTOFIX(1);
+				lh_frac -= INTTOFIX(1);
 			}
 		}
 		maxwidth = max(maxwidth,curwidth);
@@ -4623,7 +4647,23 @@ static bool layout_multicol(struct box *block, int viewport_height,
 	return true;
 }
 
+static bool layout_block_context_1(struct box *block, int viewport_height,
+		html_content *content);
 bool layout_block_context(
+		struct box *block,
+		int viewport_height,
+		html_content *content)
+{
+	/* (patch 0032) each formatting context its own line fraction */
+	css_fixed was = lh_frac;
+	bool ok;
+	lh_frac = 0;
+	ok = layout_block_context_1(block, viewport_height, content);
+	lh_frac = was;
+	return ok;
+}
+
+static bool layout_block_context_1(
 		struct box *block,
 		int viewport_height,
 		html_content *content)
@@ -4650,6 +4690,8 @@ bool layout_block_context(
 
 	if (block != mc_busy && lh__box_is_multicol(block))
 		return layout_multicol(block, viewport_height, content);
+	if (block->height == AUTO)	/* (patch 0032: a flex or grid item) */
+		block->height = layout_aspect_height(block);
 
 	block->float_children = NULL;
 	block->cached_place_below_level = 0;

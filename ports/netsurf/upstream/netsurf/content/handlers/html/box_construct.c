@@ -907,7 +907,10 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 	if (box->type == BOX_INLINE_BLOCK && props.node_is_root == false &&
 			box->gadget != NULL &&
 			(box->gadget->type == GADGET_TEXTBOX ||
-			box->gadget->type == GADGET_PASSWORD) &&
+			box->gadget->type == GADGET_PASSWORD ||
+			box->gadget->type == GADGET_SUBMIT ||	/* (patch 0032) */
+			box->gadget->type == GADGET_RESET ||
+			box->gadget->type == GADGET_BUTTON) &&
 			(props.containing_block->type == BOX_FLEX ||
 			props.containing_block->type == BOX_INLINE_FLEX) &&
 			css_computed_position(box->style) !=
