@@ -457,6 +457,18 @@ static void dump_boxes(struct box *b)
                     if (cx + c->width > x1) x1 = cx + c->width;
                     if (cy + c->height > y1) y1 = cy + c->height;
                 }
+            for (struct box *p = b; p; p = p->parent) {     /* (D102: drawn scaled about a scaled box's centre) */
+                float k = box_transform_scale(p);
+                if (k == 1) continue;
+                int px, py;
+                box_coords(p, &px, &py);
+                float cx = px - p->border[LEFT].width + (p->border[LEFT].width + p->padding[LEFT] + p->width +
+                           p->padding[RIGHT] + p->border[RIGHT].width) / 2;
+                float cy = py - p->border[TOP].width + (p->border[TOP].width + p->padding[TOP] + p->height +
+                           p->padding[BOTTOM] + p->border[BOTTOM].width) / 2;
+                x0 = (int)(cx + (x0 - cx) * k); x1 = (int)(cx + (x1 - cx) * k);
+                y0 = (int)(cy + (y0 - cy) * k); y1 = (int)(cy + (y1 - cy) * k);
+            }
             printf("box %s %d %d %d %d\n", lwc_string_data(b->id), x0, y0, x1 - x0, y1 - y0);
         }
         if (b->children) dump_boxes(b->children);

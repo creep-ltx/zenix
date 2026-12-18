@@ -134,6 +134,13 @@ struct box *box_pick_text_box(struct html_content *html, int x, int y, int dir, 
  * \param[in] b  Box to check.
  * \return true iff box is first child.
  */
+/**
+ * (Zenix patch 0026) The scale a box's transform draws it at, about its
+ * centre: scale(), scaleX(), scaleY() multiplied, when both axes agree
+ * (their sizes; a flip is not drawn); 1 otherwise.
+ */
+float box_transform_scale(const struct box *box);
+
 static inline bool box_is_first_child(struct box *b)
 {
 	return (b->parent == NULL || b == b->parent->children);

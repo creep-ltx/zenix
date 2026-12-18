@@ -207,6 +207,90 @@ static const struct plotter_table zop_plot = {
 	.group_end = zop_group_end, .flush = zop_flush, .option_knockout = false,
 };
 static struct box *zop_box;		/* (the box being drawn faded) */
+static struct box *zsc_box;		/* (the box being drawn scaled) */
+
+/* (Zenix patch 0026) transform's rotate(), cheaply: the box's background
+ * colour and its solid borders drawn as polygons turned about its centre
+ * (3: both drawn here; 0: no turn); what it holds is drawn unturned */
+static float zsin(float d)		/* (degrees 0-360; Bhaskara's, within 0.2 %) */
+{
+	float x = d > 180 ? d - 180 : d, v = x * (180 - x);
+	v = 4 * v / (40500 - v);
+	return d > 180 ? -v : v;
+}
+static int zrotate(const struct redraw_context *ctx, struct box *box,
+		int x0, int y0, int x1, int y1, const int bw[4])
+{
+	lwc_string *l = css_computed_zx(box->style, CSS_ZX_TRANSFORM);
+	const char *t = l ? strstr(lwc_string_data(l), "rotate") : NULL;
+	float a = 0, f = 0.1f, cs, sn, cx, cy;
+	bool neg = false;
+	css_color c = 0;
+	plot_style_t ps = { 0 };
+	int k, side;
+
+	if (t == NULL || (t = strchr(t, '(')) == NULL)
+		return 0;
+	for (t++; *t == ' '; t++)
+		;
+	if (*t == '-') { neg = true; t++; }
+	while (*t >= '0' && *t <= '9') a = a * 10 + (*t++ - '0');
+	if (*t == '.') for (t++; *t >= '0' && *t <= '9'; f /= 10) a += (*t++ - '0') * f;
+	if (!strncmp(t, "turn", 4)) a *= 360;
+	else if (!strncmp(t, "rad", 3)) a *= 57.29578f;
+	else if (!strncmp(t, "grad", 4)) a *= 0.9f;
+	a = neg ? -a : a;
+	a -= 360 * (int) (a / 360);
+	if (a < 0) a += 360;
+	if (a < 0.5f || a > 359.5f)
+		return 0;
+	sn = zsin(a);
+	cs = zsin(a + 90 >= 360 ? a - 270 : a + 90);
+	cx = (x0 + x1) / 2.0f;
+	cy = (y0 + y1) / 2.0f;
+#define ZRX(px, py) (int) (cx + ((px) - cx) * cs - ((py) - cy) * sn + 0.5f)
+#define ZRY(px, py) (int) (cy + ((px) - cx) * sn + ((py) - cy) * cs + 0.5f)
+	ps.fill_type = PLOT_OP_TYPE_SOLID;
+	if (css_computed_background_color(box->style, &c) ==
+			CSS_BACKGROUND_COLOR_COLOR && nscss_color_is_transparent(c)
+			== false) {
+		int pt[8] = { ZRX(x0, y0), ZRY(x0, y0), ZRX(x1, y0), ZRY(x1, y0),
+			ZRX(x1, y1), ZRY(x1, y1), ZRX(x0, y1), ZRY(x0, y1) };
+		ps.fill_colour = nscss_color_to_ns(c);
+		if (ctx->plot->polygon(ctx, &ps, pt, 4) != NSERROR_OK)
+			return -1;
+	}
+	/* each side: its outer edge and the inner one, a quadrilateral */
+	for (side = 0; side < 4; side++) {
+		struct box_border *b = &box->border[side];
+		float q[8];
+		int pt[8];
+		if (bw[side] <= 0 || b->style == CSS_BORDER_STYLE_NONE ||
+				b->style == CSS_BORDER_STYLE_HIDDEN ||
+				nscss_color_is_transparent(b->c))
+			continue;
+		switch (side) {
+		case TOP: q[0] = x0; q[1] = y0; q[2] = x1; q[3] = y0;
+			q[4] = x1 - bw[1]; q[5] = y0 + bw[0]; q[6] = x0 + bw[3]; q[7] = y0 + bw[0]; break;
+		case RIGHT: q[0] = x1; q[1] = y0; q[2] = x1; q[3] = y1;
+			q[4] = x1 - bw[1]; q[5] = y1 - bw[2]; q[6] = x1 - bw[1]; q[7] = y0 + bw[0]; break;
+		case BOTTOM: q[0] = x1; q[1] = y1; q[2] = x0; q[3] = y1;
+			q[4] = x0 + bw[3]; q[5] = y1 - bw[2]; q[6] = x1 - bw[1]; q[7] = y1 - bw[2]; break;
+		default: q[0] = x0; q[1] = y1; q[2] = x0; q[3] = y0;
+			q[4] = x0 + bw[3]; q[5] = y0 + bw[0]; q[6] = x0 + bw[3]; q[7] = y1 - bw[2]; break;
+		}
+		for (k = 0; k < 8; k += 2) {
+			pt[k] = ZRX(q[k], q[k + 1]);
+			pt[k + 1] = ZRY(q[k], q[k + 1]);
+		}
+		ps.fill_colour = nscss_color_to_ns(b->c);
+		if (ctx->plot->polygon(ctx, &ps, pt, 4) != NSERROR_OK)
+			return -1;
+	}
+#undef ZRX
+#undef ZRY
+	return 3;
+}
 
 /* (Zenix patch 0025) box-shadow, cheaply: the first outer shadow as one fill of its colour (a blur widens it by half
  * and halves its opacity), rounded as the box; inset shadows are not drawn */
@@ -1626,6 +1710,32 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	if (html_redraw_printing && (box->flags & PRINTED))
 		return true;
 
+	if (box->style != NULL && box != zsc_box && box->type != BOX_TEXT &&
+			box->type != BOX_INLINE_END) {
+		/* (Zenix patch 0026) transform's scale(): the box and what
+		 * it holds drawn at that scale about its centre */
+		float k = box_transform_scale(box);
+		if (k != 1) {
+			struct box *was = zsc_box;
+			int cx = box->x - box->border[LEFT].width +
+				(box->border[LEFT].width + box->padding[LEFT] +
+				box->width + box->padding[RIGHT] +
+				box->border[RIGHT].width) / 2;
+			int cy = box->y - box->border[TOP].width +
+				(box->border[TOP].width + box->padding[TOP] +
+				box->height + box->padding[BOTTOM] +
+				box->border[BOTTOM].width) / 2;
+			bool ok;
+			zsc_box = box;
+			ok = html_redraw_box(html, box,
+				(int) ((x_parent + cx) / k) - cx,
+				(int) ((y_parent + cy) / k) - cy,
+				clip, scale * k, current_background_color, ctx);
+			zsc_box = was;
+			return ok;
+		}
+	}
+
 	if (box->style != NULL && box != zop_box && box->type != BOX_TEXT &&
 			box->type != BOX_INLINE_END) {
 		/* (Zenix patch 0026) opacity: the box and what it holds
@@ -1885,7 +1995,24 @@ bool html_redraw_box(const html_content *html, struct box *box,
 			x - border_left, y - border_top, x + padding_width + border_right,
 			y + padding_height + border_bottom, current_background_color & 0xffffff))
 		return false;
-	if (box->style != NULL) {
+	if (box->style != NULL && box->type != BOX_TEXT && box->type != BOX_INLINE &&
+			box->type != BOX_INLINE_END && box->parent != NULL) {
+		const int zbw[4] = { border_top, border_right, border_bottom, border_left };
+		lwc_string *ztr = css_computed_zx(box->style, CSS_ZX_TRANSFORM);
+		if (ztr != NULL && strstr(lwc_string_data(ztr), "rotate")) {
+			/* (drawn past the box's own clip: the parent's) */
+			if (ctx->plot->clip(ctx, clip) != NSERROR_OK)
+				return false;
+			zrd = zrotate(ctx, box, x - border_left, y - border_top,
+					x + padding_width + border_right,
+					y + padding_height + border_bottom, zbw);
+			if (zrd < 0 || ctx->plot->clip(ctx, &r) != NSERROR_OK)
+				return false;
+		}
+		if (zrd & 2)
+			border_top = border_right = border_bottom = border_left = 0;
+	}
+	if (box->style != NULL && zrd == 0) {
 		const int zbw[4] = { border_top, border_right, border_bottom, border_left };
 		zrd = zround(ctx, box, &html->unit_len_ctx, scale, x - border_left, y - border_top,
 				x + padding_width + border_right, y + padding_height + border_bottom, zbw,

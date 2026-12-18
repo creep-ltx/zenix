@@ -23,6 +23,7 @@
  */
 
 #include <stdio.h>
+#include <string.h>
 #include <dom/dom.h>
 
 #include "utils/nsurl.h"
@@ -894,4 +895,53 @@ box_pick_text_box(struct html_content *html,
 	*dy = y - ty;
 
 	return text_box;
+}
+
+
+/* (Zenix patch 0026) exported interface documented in html/box_inspect.h */
+float box_transform_scale(const struct box *box)
+{
+	lwc_string *l;
+	const char *t;
+	float sx = 1, sy = 1;
+
+	if (box->style == NULL || (l = css_computed_zx(box->style,
+			CSS_ZX_TRANSFORM)) == NULL)
+		return 1;
+	t = lwc_string_data(l);
+	while ((t = strstr(t, "scale")) != NULL) {
+		int axis = (t[5] | 32) == 'x' ? 1 : (t[5] | 32) == 'y' ? 2 : 0;
+		float v[2] = { 1, 1 };
+		int n = 0;
+		if ((t = strchr(t, '(')) == NULL)
+			break;
+		for (t++; n < 2 && *t && *t != ')'; n++) {
+			float f = 0.1f;
+			while (*t == ' ' || *t == ',')
+				t++;
+			if (*t == '-' || *t == '+')
+				t++;		/* (a flip: its size only) */
+			v[n] = 0;
+			while (*t >= '0' && *t <= '9')
+				v[n] = v[n] * 10 + (*t++ - '0');
+			if (*t == '.')
+				for (t++; *t >= '0' && *t <= '9'; f /= 10)
+					v[n] += (*t++ - '0') * f;
+			if (*t == '%') {
+				v[n] /= 100;
+				t++;
+			}
+			while (*t == ' ')
+				t++;
+		}
+		if (axis == 1)
+			sx *= v[0];
+		else if (axis == 2)
+			sy *= v[0];
+		else {
+			sx *= v[0];
+			sy *= n > 1 ? v[1] : v[0];
+		}
+	}
+	return sx == sy && sx > 0.01f && sx < 20 ? sx : 1;
 }
