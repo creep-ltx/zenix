@@ -687,3 +687,11 @@ stack's deepest use for zenith-web-js too (zmem.c looked for its guard only 256 
   keys. zweb.c now also sends them while the caret is only hidden (`browser_window_get_editor_flags`:
   `BW_EDITOR_CAN_PASTE`). The headless front end follows the same rule now (it used to send keys regardless, which is
   why the PC passed), and jsformdata.html changes its page at every click.
+
+**In FS-UAE (68020, fast mode), all three logins** (*verified* 2026-12-18; the sites' copies served from the PC with
+their own PHP and a throwaway database, fake users; a one-off run, not part of the tests: the partner's code stays out
+of the repository): salary logged in by Return and drew its overview with the numbers; droppoint.se posted its form
+by script once and went on to index.php ("Welcome back, ..."); lastguide posted its login (one POST, 200) after its
+React fields were typed into, then its app's first render passed the 10 s script limit on the 68020 (a 68020 takes
+minutes for lastguide anyway: section 15; the PiStorm is the machine for it). After both rounds: `tools/browser-host-test.sh` 86 PASS,
+`tools/browser-test.sh` (FS-UAE, all its boots) 115 PASS.
