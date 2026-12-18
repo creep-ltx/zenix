@@ -103,6 +103,7 @@ void css__make_style_important(css_style *style)
 			case CSS_PROP_ANIMATION: case CSS_PROP_ANIMATION_NAME: case CSS_PROP_ANIMATION_DURATION:
 			case CSS_PROP_ANIMATION_DELAY: case CSS_PROP_ANIMATION_ITERATION_COUNT:
 			case CSS_PROP_ANIMATION_FILL_MODE: case CSS_PROP_ANIMATION_TIMING_FUNCTION:
+			case CSS_PROP_DISPLAY_FLOW: case CSS_PROP_ASPECT_RATIO:
 				if (value == ZX_SET)
 					offset++; /* (Zenix patch 0024) string table entry */
 				break;

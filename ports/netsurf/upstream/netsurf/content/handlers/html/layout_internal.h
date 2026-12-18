@@ -180,6 +180,16 @@ static inline bool lh__box_is_multicol(const struct box *b)
 			CSS_COLUMN_WIDTH_SET;
 }
 
+/** Layout helper: a block that starts a block formatting context of its own
+ * besides overflow (Zenix patch 0032): columns, display: flow-root */
+static inline bool lh__box_new_bfc(const struct box *b)
+{
+	lwc_string *f;
+	return lh__box_is_multicol(b) || (b->type == BOX_BLOCK && b->style &&
+		(f = css_computed_zx(b->style, CSS_ZX_DISPLAY_FLOW)) != NULL &&
+		lwc_string_length(f) == 9);
+}
+
 /** Layout helper: Check whether box is replaced. */
 static inline bool lh__box_is_replace(const struct box *b)
 {

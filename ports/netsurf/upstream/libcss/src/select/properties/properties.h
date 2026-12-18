@@ -54,6 +54,8 @@ PROPERTY_FUNCS(animation_delay);
 PROPERTY_FUNCS(animation_iteration_count);
 PROPERTY_FUNCS(animation_fill_mode);
 PROPERTY_FUNCS(animation_timing_function);
+PROPERTY_FUNCS(display_flow);
+PROPERTY_FUNCS(aspect_ratio);
 
 PROPERTY_FUNCS(align_items);
 PROPERTY_FUNCS(align_self);

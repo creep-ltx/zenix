@@ -244,6 +244,7 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
 	{ "animation-iteration-count", CSS_PROP_ANIMATION_ITERATION_COUNT },
 	{ "animation-fill-mode", CSS_PROP_ANIMATION_FILL_MODE },
 	{ "animation-timing-function", CSS_PROP_ANIMATION_TIMING_FUNCTION },
+	{ "aspect-ratio", CSS_PROP_ASPECT_RATIO },
 	/* shorthands and the rest: op 0 */
 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },
@@ -310,6 +311,37 @@ css_error css__parse_zx(css_language *c, const css_token *property, const parser
 	for (i = 0; i < sizeof zx_names / sizeof zx_names[0]; i++)
 		if (strlen(zx_names[i].name) == nl && !strncasecmp(zx_names[i].name, name, nl))
 			break;
+	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 5 && !strncasecmp(name, "inset", 5)) {
+		/* (patch 0032) inset: top, right, bottom and left as margin's
+		 * four sides are read (the same values and codes) */
+		uint32_t at = style->used, k;
+		e = css__parse_margin(c, v, ctx, style);
+		for (k = at; e == CSS_OK && k < style->used; ) {
+			css_code_t opv = style->bytecode[k];
+			opcode_t op = getOpcode(opv), no = op == CSS_PROP_MARGIN_TOP ? CSS_PROP_TOP :
+				op == CSS_PROP_MARGIN_RIGHT ? CSS_PROP_RIGHT :
+				op == CSS_PROP_MARGIN_BOTTOM ? CSS_PROP_BOTTOM : CSS_PROP_LEFT;
+			style->bytecode[k] = (opv & ~(css_code_t) 0x3ff) | no;
+			k += !hasFlagValue(opv) && getValue(opv) == MARGIN_SET ? 3 : 1;
+		}
+		return e;
+	}
+	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 7 && !strncasecmp(name, "display", 7)) {
+		/* (patch 0032) display: flow-root, a block that holds its
+		 * floats (a new formatting context): display block and
+		 * display-flow "flow-root"; any other display clears it */
+		const css_token *t = parserutils_vector_peek(v, *ctx);
+		if (t != NULL && t->type == CSS_TOKEN_IDENT && lwc_string_length(t->idata) == 9 &&
+				!strncasecmp(lwc_string_data(t->idata), "flow-root", 9)) {
+			parserutils_vector_iterate(v, ctx);
+			e = css__stylesheet_style_appendOPV(style, CSS_PROP_DISPLAY, 0, DISPLAY_BLOCK);
+			if (e == CSS_OK)
+				e = zx_emit(c, style, CSS_PROP_DISPLAY_FLOW, "flow-root", 9);
+			return e;
+		}
+		e = zx_emit(c, style, CSS_PROP_DISPLAY_FLOW, "normal", 6);
+		return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
+	}
 	if (i == sizeof zx_names / sizeof zx_names[0]) {
 		/* (patch 0027) background and background-image: a gradient
 		 * kept as its text (background-gradient); anything else to

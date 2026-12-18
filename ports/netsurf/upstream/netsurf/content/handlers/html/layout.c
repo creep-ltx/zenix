@@ -1674,6 +1674,22 @@ static void layout_minmax_block(
 }
 
 
+static bool layout_ic_floats_only(const struct box *box);
+/* (Zenix patch 0032) whether a block's first child in the flow (lines of
+ * floats only skipped) clears: its top margin does not collapse with it */
+static bool layout_first_inflow_clears(const struct box *box)
+{
+	const struct box *c;
+	for (c = box->children; c != NULL; c = c->next) {
+		if (layout_ic_floats_only(c))
+			continue;
+		return c->type == BOX_BLOCK && c->style != NULL &&
+			css_computed_clear(c->style) != CSS_CLEAR_NONE &&
+			c != box->children;
+	}
+	return false;
+}
+
 /* (Zenix patch 0032) an inline container holding only floats: it makes no
  * line, so margins collapse through it (CSS 2.1 8.3.1, 9.4.2) */
 static bool layout_ic_floats_only(const struct box *box)
@@ -1743,12 +1759,21 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
 			if (box->flags & MAKE_HEIGHT ||
 					box->type == BOX_FLEX ||
 					layout_is_canvas(box) ||	/* (patch 0027) */
+					(box->type == BOX_BLOCK &&	/* (patch 0032: */
+					 lh__box_is_replace(box)) ||	/* a picture) */
+					(box->type == BOX_BLOCK &&
+					 layout_first_inflow_clears(box)) ||
+					(box->type == BOX_BLOCK && box->style &&
+					 css_computed_clear(box->style) !=
+					 CSS_CLEAR_NONE) ||	/* (patch 0032) */
+					/* (patch 0032: no collapse with a first child
+					 * that has clearance: a clearfix) */
 					box->border[TOP].width ||
 					box->padding[TOP] ||
 					(box->style &&
 					css_computed_overflow_y(box->style) !=
 					CSS_OVERFLOW_VISIBLE) ||
-					lh__box_is_multicol(box) ||
+					lh__box_new_bfc(box) ||
 					(box->type == BOX_INLINE_CONTAINER &&
 					!box_is_first_child(box) &&
 					!layout_ic_floats_only(box))) {
@@ -1762,7 +1787,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
 		if (box->type == BOX_BLOCK && !box->object && box->children &&
 				box->style &&
 				css_computed_overflow_y(box->style) ==
-				CSS_OVERFLOW_VISIBLE && !lh__box_is_multicol(box)) {
+				CSS_OVERFLOW_VISIBLE && !lh__box_new_bfc(box)) {
 			/* Down into children. */
 			box = box->children;
 		} else {
@@ -2084,6 +2109,34 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
 	box->width = layout_solve_width(box, available_width, width, lm, rm,
 			max_width, min_width);
 	box->height = height;
+	if (height == AUTO && box->object == NULL && style != NULL &&
+			css_computed_zx(style, CSS_ZX_ASPECT_RATIO) != NULL) {
+		/* (Zenix patch 0032) aspect-ratio: "W / H" or a number; the
+		 * height from the width (content boxes; "auto" alone none) */
+		const char *t = lwc_string_data(css_computed_zx(style,
+				CSS_ZX_ASPECT_RATIO));
+		float a = 0, b = 1, f;
+		while (*t != '\0' && !(*t >= '0' && *t <= '9') && *t != '.')
+			t++;
+		for (f = 0.1f; *t >= '0' && *t <= '9'; t++)
+			a = a * 10 + (*t - '0');
+		if (*t == '.')
+			for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
+				a += (*t - '0') * f;
+		while (*t == ' ')
+			t++;
+		if (*t == '/') {
+			for (t++; *t == ' '; t++)
+				;
+			for (b = 0, f = 0.1f; *t >= '0' && *t <= '9'; t++)
+				b = b * 10 + (*t - '0');
+			if (*t == '.')
+				for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
+					b += (*t - '0') * f;
+		}
+		if (a > 0 && b > 0 && box->width > 0)
+			box->height = (int) (box->width * b / a + 0.5f);
+	}
 
 	if (margin[TOP] == AUTO)
 		margin[TOP] = 0;
@@ -4713,7 +4766,7 @@ bool layout_block_context(
 					box->style &&
 					(overflow_x != CSS_OVERFLOW_VISIBLE ||
 					 overflow_y != CSS_OVERFLOW_VISIBLE ||
-					 lh__box_is_multicol(box))) {
+					 lh__box_new_bfc(box))) {
 				/* box establishes new block formatting context
 				 * so available width may be diminished due to
 				 * floats. */
@@ -4825,7 +4878,7 @@ bool layout_block_context(
 				(box->type == BOX_BLOCK && box->style &&
 				 (overflow_x != CSS_OVERFLOW_VISIBLE ||
 				  overflow_y != CSS_OVERFLOW_VISIBLE ||
-				  lh__box_is_multicol(box)))) {
+				  lh__box_new_bfc(box)))) {
 
 			if (box->type == BOX_FLEX) {
 				if (!layout_flex(box, box->width, content)) {
@@ -4865,8 +4918,7 @@ bool layout_block_context(
 
 		} else if (box->type == BOX_INLINE_CONTAINER) {
 			box->width = box->parent->width;
-			if (in_margin && layout_ic_floats_only(box) &&
-					!box_is_first_child(box)) {
+			if (in_margin && layout_ic_floats_only(box)) {
 				/* (patch 0032) its floats below the margins so
 				 * far, as Firefox; the margins go on collapsing
 				 * with the next box's */
