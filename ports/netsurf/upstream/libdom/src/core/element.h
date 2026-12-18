@@ -57,6 +57,10 @@ void _dom_element_destroy(struct dom_element *element);
 /* The virtual functions of dom_element */
 dom_exception _dom_element_get_tag_name(struct dom_element *element,
 		dom_string **name);
+/* (Zenix patch 0027) the element's class list made again from value */
+dom_exception _dom_element_create_classes(struct dom_element *ele,
+		const char *value);
+
 dom_exception _dom_element_get_attribute(struct dom_element *element,
 		dom_string *name, dom_string **value);
 dom_exception _dom_element_set_attribute(struct dom_element *element,

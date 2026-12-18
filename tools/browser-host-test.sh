@@ -230,6 +230,7 @@ js loop jsloop.html ZJS_LIMIT=1000; check $? "the runaway script's page loaded" 
 js esc jsloop.html ESC=1; check $? "the runaway script's page loaded, Esc pressed" "$(tail -3 "$T/js-esc.err")"
 js mem jsmem.html ZJS_CAP=1024; check $? "the hungry script's page loaded" "$(tail -3 "$T/js-mem.err")"
 js low js.html FREEKB=600; check $? "the script page loaded with 600 KB free" "$(tail -3 "$T/js-low.err")"
+js class jsclass.html WAIT=1000; check $? "the class page loaded" "$(tail -3 "$T/js-class.err")"
 js svg jssvg.html WAIT=500; check $? "the SVG page loaded (inline <svg>, one made by its script)" "$(tail -3 "$T/js-svg.err")"
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/js.html" 800 > "$T/js-off.txt" 2> "$T/js-off.err"
 check $? "the script page loaded without JavaScript" "$(tail -3 "$T/js-off.err")"
@@ -525,6 +526,11 @@ def stats(L):
     T = {x[3]: x for x in texts(first_draw(L))}
     pairs = [(T.get(a), T.get(b)) for a, b in (("GROSS", "23,456.7"), ("HOURS", "162"), ("EXTRA", "12"), ("HOLIDAY", "+2,345.6"))]
     return pairs if all(a and b for a, b in pairs) else None
+# (D104, patch 0027) classes added by scripts to elements that had one restyle them; opacity 0 hides
+C = [l.split() for l in lines("js-class.txt") if l.startswith(("rect ", "pbox "))]
+check(len([c for c in C if c[-1] == "00aa00"]) == 3 and not [c for c in C if c[-1] == "cc0000"],
+      "classes a script adds restyle (html.js after html.light, .open later), opacity 0 draws nothing %s" %
+      sorted(set(c[-1] for c in C)))
 L = lines("js-report.txt")
 p = stats(L)
 check(bool(p) and all(a[1] == p[0][0][1] for a, b in p) and all(p[i][0][0] + 100 < p[i + 1][0][0] for i in range(3)),

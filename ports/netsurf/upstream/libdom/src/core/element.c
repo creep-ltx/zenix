@@ -89,7 +89,7 @@ static void _dom_element_destroy_classes(struct dom_element *ele)
  *
  * Destroys any existing cached classes.
  */
-static dom_exception _dom_element_create_classes(struct dom_element *ele,
+dom_exception _dom_element_create_classes(struct dom_element *ele,
 		const char *value)
 {
 	const char *pos;
