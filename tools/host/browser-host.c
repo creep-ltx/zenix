@@ -368,9 +368,11 @@ static nserror z_split(const plot_font_style_t *f, const char *s, size_t n, int 
 static struct gui_layout_table zlayout = { .width = z_width, .position = z_position, .split = z_split };
 
 /* ---- the plotters: one line each ---- */
+static struct rect hclip = { -100000, -100000, 100000, 100000 };
 static nserror p_clip(const struct redraw_context *c, const struct rect *r)
 {   /* "clip X0 Y0 X1 Y1" with CLIPS set (section 18: what a part's drawing is cut to) */
     (void)c;
+    hclip = *r;                         /* (D106: a repeated picture fills it) */
     if (!quiet && getenv("CLIPS")) printf("clip %d %d %d %d\n", r->x0, r->y0, r->x1, r->y1);
     return NSERROR_OK;
 }
@@ -414,12 +416,14 @@ static nserror p_path(const struct redraw_context *c, const plot_style_t *s, con
 static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x, int y, int w, int h, colour bg,
                         bitmap_flags_t f)
 { if (quiet) return NSERROR_OK;
-    (void)c; (void)bg; (void)f;
+    (void)c; (void)bg;
     unsigned px0 = 0;
     if (b && b->px) {                   /* (D104: its first pixel over white, as a faded picture shows) */
         unsigned al = b->px[3];
         for (int k = 0; k < 3; k++) px0 = px0 << 8 | (b->px[k] * al + 255 * (255 - al)) / 255;
     }
+    if (f & BITMAPF_REPEAT_X) { w = hclip.x1 - hclip.x0; x = hclip.x0; }   /* (D106: the tiles as one) */
+    if (f & BITMAPF_REPEAT_Y) { h = hclip.y1 - hclip.y0; y = hclip.y0; }
     printf("bitmap %d %d %d %d %06x\n", x, y, w, h, px0);
     if (b && b->px && getenv("BMPDUMP")) {      /* (D103) the picture's own pixels as a PPM, and how many are lit */
         static int nd;

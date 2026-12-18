@@ -235,6 +235,7 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
 	{ "text-overflow", CSS_PROP_TEXT_OVERFLOW },
 	{ "word-break", CSS_PROP_WORD_BREAK }, { "overflow-wrap", CSS_PROP_OVERFLOW_WRAP },	/* (patch 0026) */
 	{ "word-wrap", CSS_PROP_OVERFLOW_WRAP },
+	{ "background-size", CSS_PROP_BACKGROUND_SIZE },	/* (patch 0031) */
 	/* shorthands and the rest: op 0 */
 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },
@@ -323,6 +324,9 @@ css_error css__parse_zx(css_language *c, const css_token *property, const parser
 		if (!grad) {
 			e = zx_emit(c, style, CSS_PROP_BACKGROUND_GRADIENT,
 					"none", 4);
+			if (e == CSS_OK && nl == 10)	/* (the shorthand: size too) */
+				e = zx_emit(c, style, CSS_PROP_BACKGROUND_SIZE,
+						"auto", 4);
 			return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
 		}
 		consumeWhitespace(v, ctx);

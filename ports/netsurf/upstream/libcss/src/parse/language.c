@@ -1858,8 +1858,13 @@ css_error parseProperty(css_language *c, const css_token *property,
 		return error;
 	error = css__parse_zx(c, property, vector, ctx, style);
 	if (error == CSS_PROPERTY_NOT_SET) {
-		css__stylesheet_style_destroy(style);
-		style = NULL;
+		/* (Zenix patch 0031: what it put first stays, the usual
+		 * handler adds to it: a background's "none" gradient and
+		 * "auto" size before the shorthand's own values) */
+		if (style->used == 0) {
+			css__stylesheet_style_destroy(style);
+			style = NULL;
+		}
 	} else {
 		if (error != CSS_OK) {
 			css__stylesheet_style_destroy(style);
@@ -1877,17 +1882,22 @@ css_error parseProperty(css_language *c, const css_token *property,
 				&match) == lwc_error_ok && match)
 			break;
 	}
-	if (i == LAST_PROP + 1)
+	if (i == LAST_PROP + 1) {
+		if (style != NULL)
+			css__stylesheet_style_destroy(style);
 		return CSS_INVALID;
+	}
 
 	/* Get handler */
 	handler = property_handlers[i - FIRST_PROP];
 	assert(handler != NULL);
 
 	/* allocate style */
-	error = css__stylesheet_style_create(c->sheet, &style);
-	if (error != CSS_OK)
-		return error;
+	if (style == NULL) {
+		error = css__stylesheet_style_create(c->sheet, &style);
+		if (error != CSS_OK)
+			return error;
+	}
 
 	assert (style != NULL);
 

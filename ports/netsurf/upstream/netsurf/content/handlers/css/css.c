@@ -428,6 +428,179 @@ static bool zan_find(const char *b, const char *e, const char **name,
 	}
 	return fill && !inf && *name != NULL;
 }
+static bool zan_add(char **o, size_t *n, size_t *cap, const char *s,
+		size_t l)
+{
+	if (*n + l + 1 > *cap) {
+		size_t c = (*n + l + 1) * 2 + 256;
+		char *t = realloc(*o, c);
+		if (t == NULL)
+			return false;
+		*o = t;
+		*cap = c;
+	}
+	memcpy(*o + *n, s, l);
+	*n += l;
+	return true;
+}
+/* a position's side keyword: 1 left, 2 right, 3 top, 4 bottom, 5 center */
+static int zbg_side(const char *w, size_t l)
+{
+	return (l == 4 && !strncasecmp(w, "left", 4)) ? 1 :
+		(l == 5 && !strncasecmp(w, "right", 5)) ? 2 :
+		(l == 3 && !strncasecmp(w, "top", 3)) ? 3 :
+		(l == 6 && !strncasecmp(w, "bottom", 6)) ? 4 :
+		(l == 6 && !strncasecmp(w, "center", 6)) ? 5 : 0;
+}
+static bool zbg_len(const char *w, size_t l)
+{
+	return l > 0 && ((w[0] >= '0' && w[0] <= '9') || w[0] == '.' ||
+			w[0] == '-' || w[0] == '+' || !strncasecmp(w, "calc(", 5));
+}
+/* (Zenix patch 0031) a background declaration libcss 0.9.2 cannot read:
+ * "background: … position / size …" (the size as background-size) and a
+ * position with offsets from its sides ("right 10px top 5px": as
+ * calc(100% - 10px) 5px); its new text in rw, its length, or 0 */
+static size_t zbg_rewrite(const char *d, const char *colon, const char *de,
+		char *rw, size_t cap)
+{
+	const char *n = d, *v = colon + 1, *w[16], *slash = NULL;
+	size_t nl, wl[16], o = 0;
+	int nw = 0, k, depth = 0, pos0 = -1, sides = 0;
+	bool shorthand, imp = false;
+	char posbuf[200];
+	posbuf[0] = 0;
+	while (n < colon && (*n == ' ' || *n == '\n' || *n == '\t' || *n == '\r'))
+		n++;
+	nl = colon - n;
+	while (nl > 0 && (n[nl - 1] == ' ' || n[nl - 1] == '\t'))
+		nl--;
+	shorthand = nl == 10 && !strncasecmp(n, "background", 10);
+	if (!shorthand && !(nl == 19 && !strncasecmp(n, "background-position", 19)))
+		return 0;
+	/* its words, functions whole */
+	for (const char *p = v; p < de && nw < 16; ) {
+		while (p < de && (*p == ' ' || *p == '\n' || *p == '\t' || *p == '\r' || *p == ','))
+			p++;
+		if (p >= de)
+			break;
+		if (*p == '/') {
+			slash = p;
+			w[nw] = p;
+			wl[nw++] = 1;
+			p++;
+			continue;
+		}
+		if (*p == '!') {
+			imp = true;
+			break;
+		}
+		w[nw] = p;
+		depth = 0;
+		while (p < de && (depth > 0 || (*p != ' ' && *p != '\n' && *p != '\t' && *p != '/' && *p != ','))) {
+			if (*p == '(') depth++;
+			else if (*p == ')') depth--;
+			p++;
+		}
+		wl[nw] = p - w[nw];
+		nw++;
+	}
+	/* a run of side keywords and lengths with an offset after a side */
+	for (k = 0; k < nw; k++)
+		if (zbg_side(w[k], wl[k]) && k + 1 < nw && zbg_len(w[k + 1], wl[k + 1]) &&
+				zbg_side(w[k], wl[k]) != 5) {
+			pos0 = k;
+			break;
+		}
+	if (pos0 >= 0)
+		for (k = pos0; k < nw && (zbg_side(w[k], wl[k]) || zbg_len(w[k], wl[k])); k++)
+			sides++;
+	if (slash == NULL && pos0 < 0)
+		return 0;
+#define ZB_PUT(s, l) do { size_t _l = (l); if (o + _l + 1 >= cap) return 0; memcpy(rw + o, (s), _l); o += _l; } while (0)
+	ZB_PUT(n, nl);
+	ZB_PUT(":", 1);
+	for (k = 0; k < nw; k++) {
+		if (k == pos0) {
+			/* side [offset] side [offset] -> x y */
+			char xs[96] = "0%", ys[96] = "0%";
+			int j = pos0;
+			while (j < pos0 + sides) {
+				int sd = zbg_side(w[j], wl[j]);
+				const char *off = "0px";
+				size_t offl = 3;
+				char *dst;
+				if (sd == 0) { j++; continue; }
+				if (j + 1 < pos0 + sides && zbg_len(w[j + 1], wl[j + 1])) {
+					off = w[j + 1];
+					offl = wl[j + 1] < 60 ? wl[j + 1] : 60;
+					j++;
+				}
+				j++;
+				dst = sd == 1 || sd == 2 ? xs : ys;
+				if (sd == 5)
+					snprintf(dst, 96, "50%%");
+				else if (sd == 2 || sd == 4)
+					snprintf(dst, 96, "calc(100%% - %.*s)", (int) offl, off);
+				else
+					snprintf(dst, 96, "%.*s", (int) offl, off);
+			}
+			if (shorthand) {
+				/* (the shorthand does not read calc():
+				 * its own declaration after it) */
+				snprintf(posbuf, sizeof posbuf, "%s %s", xs, ys);
+			} else {
+				ZB_PUT(" ", 1);
+				ZB_PUT(xs, strlen(xs));
+				ZB_PUT(" ", 1);
+				ZB_PUT(ys, strlen(ys));
+			}
+			k = pos0 + sides - 1;
+			continue;
+		}
+		if (w[k] == slash) {
+			/* the size: up to two words after it, to background-size */
+			int m = k + 1, cnt = 0;
+			while (m < nw && cnt < 2 && (zbg_len(w[m], wl[m]) ||
+					(wl[m] == 4 && !strncasecmp(w[m], "auto", 4)) ||
+					(wl[m] == 5 && !strncasecmp(w[m], "cover", 5)) ||
+					(wl[m] == 7 && !strncasecmp(w[m], "contain", 7)))) {
+				m++;
+				cnt++;
+			}
+			k = m - 1;
+			continue;
+		}
+		ZB_PUT(" ", 1);
+		ZB_PUT(w[k], wl[k]);
+	}
+	if (imp)
+		ZB_PUT(" !important", 11);
+	if (posbuf[0] != 0) {
+		ZB_PUT(";background-position:", 21);
+		ZB_PUT(posbuf, strlen(posbuf));
+		if (imp)
+			ZB_PUT(" !important", 11);
+	}
+	if (slash != NULL && shorthand) {
+		int m;
+		for (m = 0; m < nw && w[m] != slash; m++)
+			;
+		ZB_PUT(";background-size:", 17);
+		for (k = m + 1; k < nw && k <= m + 2; k++) {
+			if (!(zbg_len(w[k], wl[k]) || (wl[k] == 4 && !strncasecmp(w[k], "auto", 4)) ||
+					(wl[k] == 5 && !strncasecmp(w[k], "cover", 5)) ||
+					(wl[k] == 7 && !strncasecmp(w[k], "contain", 7))))
+				break;
+			ZB_PUT(" ", 1);
+			ZB_PUT(w[k], wl[k]);
+		}
+		if (imp)
+			ZB_PUT(" !important", 11);
+	}
+#undef ZB_PUT
+	return o;
+}
 char *nscss_animation_ends(const char *data, size_t len, size_t *outlen);
 char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
 {
@@ -480,12 +653,15 @@ char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
 			nk++;
 		p = be - 1;
 	}
-	if (nk == 0)
-		return NULL;
-	/* the rules naming one with a fill: its declarations added */
+	/* the rules: an animation's end added; backgrounds libcss 0.9.2
+	 * cannot read written so it can */
 	for (p = data; p < e; p++) {
-		const char *b, *be, *name;
+		const char *b, *be, *name, *d;
 		size_t nl;
+		int ki = -1;
+		bool changed = false;
+		char *blk = NULL;
+		size_t bn = 0, bcap = 0;
 		if (*p == '@') {
 			const char *q = p + 1;
 			if (!strncasecmp(q, "-webkit-", 8)) q += 8;
@@ -503,46 +679,63 @@ char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
 		b = p + 1;
 		if (memchr(b, '{', (be - 1) - b) != NULL)
 			continue;	/* (an @media block: its rules come next) */
-		if (zan_find(b, be - 1, &name, &nl)) {
+		if (nk > 0 && zan_find(b, be - 1, &name, &nl))
 			for (i = 0; i < nk; i++)
-				if (kf[i].nl == nl && !strncmp(kf[i].name, name, nl))
+				if (kf[i].nl == nl && !strncmp(kf[i].name, name, nl)) {
+					ki = i;
 					break;
-			if (i < nk) {
-				size_t keep = (be - 1) - (data + from);
-				size_t need = on + keep + kf[i].dl + 4;
-				if (need > cap) {
-					char *t;
-					cap = need * 2 + len;
-					t = realloc(out, cap);
-					if (t == NULL) {
-						free(out);
-						return NULL;
-					}
-					out = t;
 				}
-				memcpy(out + on, data + from, keep);
-				on += keep;
-				out[on++] = ';';
-				memcpy(out + on, kf[i].decl, kf[i].dl);
-				on += kf[i].dl;
-				out[on++] = ';';
-				from = (be - 1) - data;
+		/* each declaration, rewritten where it needs it */
+		for (d = b; d < be - 1; ) {
+			const char *de = d, *c;
+			char rw[512];
+			size_t rl = 0;
+			int depth = 0;
+			while (de < be - 1 && !(depth == 0 && *de == ';')) {
+				if (*de == '(') depth++;
+				else if (*de == ')') depth--;
+				de++;
 			}
+			c = memchr(d, ':', de - d);
+			if (c != NULL)
+				rl = zbg_rewrite(d, c, de, rw, sizeof rw);
+			if (rl > 0)
+				changed = true;
+			if (!zan_add(&blk, &bn, &bcap, rl > 0 ? rw : d,
+					rl > 0 ? rl : (size_t) (de - d)) ||
+					(de < be - 1 && !zan_add(&blk, &bn, &bcap, ";", 1))) {
+				free(blk);
+				free(out);
+				return NULL;
+			}
+			d = de < be - 1 ? de + 1 : de;
 		}
+		if (ki >= 0 && (!zan_add(&blk, &bn, &bcap, ";", 1) ||
+				!zan_add(&blk, &bn, &bcap, kf[ki].decl, kf[ki].dl) ||
+				!zan_add(&blk, &bn, &bcap, ";", 1))) {
+			free(blk);
+			free(out);
+			return NULL;
+		}
+		if (changed || ki >= 0) {
+			size_t keep = b - (data + from);
+			if (!zan_add(&out, &on, &cap, data + from, keep) ||
+					!zan_add(&out, &on, &cap, blk, bn)) {
+				free(blk);
+				free(out);
+				return NULL;
+			}
+			from = (be - 1) - data;
+		}
+		free(blk);
 		p = be - 1;
 	}
 	if (out == NULL)
 		return NULL;
-	if (on + (len - from) > cap) {
-		char *t = realloc(out, on + (len - from) + 1);
-		if (t == NULL) {
-			free(out);
-			return NULL;
-		}
-		out = t;
+	if (!zan_add(&out, &on, &cap, data + from, len - from)) {
+		free(out);
+		return NULL;
 	}
-	memcpy(out + on, data + from, len - from);
-	on += len - from;
 	*outlen = on;
 	return out;
 }

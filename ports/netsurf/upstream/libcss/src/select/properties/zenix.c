@@ -115,3 +115,4 @@ ZX_IFUNCS(word_break, CSS_ZX_WORD_BREAK)
 ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)
 
 ZX_FUNCS(background_gradient, CSS_ZX_BACKGROUND_GRADIENT)       /* (Zenix patch 0027) */
+ZX_FUNCS(background_size, CSS_ZX_BACKGROUND_SIZE)       /* (Zenix patch 0031) */

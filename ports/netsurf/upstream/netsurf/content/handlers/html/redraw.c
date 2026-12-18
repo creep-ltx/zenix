@@ -1275,6 +1275,65 @@ static bool html_redraw_file(int x, int y, int width, int height,
  * \return true if successful, false otherwise
  */
 
+/* (Zenix patch 0031) background-size: a picture's size (*iw, *ih, its own
+ * on entry) for an area of aw x ah: cover, contain, one or two lengths or
+ * percentages of the area, auto keeping the picture's ratio */
+static float zbg_word(const char **p, const css_computed_style *st,
+		const css_unit_ctx *uc, int base, bool *aut)
+{
+	const char *q;
+	float v;
+	*aut = false;
+	while (**p == ' ') (*p)++;
+	if (!strncmp(*p, "auto", 4)) {
+		*aut = true;
+		*p += 4;
+		return 0;
+	}
+	q = *p;
+	v = zs_num(p);
+	if (*p == q) {
+		*aut = true;
+		while (**p && **p != ' ') (*p)++;
+		return 0;
+	}
+	if (**p == '%') {
+		(*p)++;
+		return v * base / 100;
+	}
+	if (!strncmp(*p, "em", 2) || !strncmp(*p, "rem", 3)) {
+		css_unit u = **p == 'r' ? CSS_UNIT_REM : CSS_UNIT_EM;
+		v = FIXTOFLT(css_unit_len2device_px(st, uc, FLTTOFIX(v), u));
+	}
+	while (**p && **p != ' ') (*p)++;
+	return v;
+}
+static void zbg_size(const css_computed_style *st, const css_unit_ctx *uc,
+		int aw, int ah, int *iw, int *ih)
+{
+	lwc_string *l = css_computed_zx(st, CSS_ZX_BACKGROUND_SIZE);
+	const char *p = l ? lwc_string_data(l) : NULL;
+	float w, h, k;
+	bool aw_, ah_;
+	if (p == NULL || *iw <= 0 || *ih <= 0 || (!strncmp(p, "auto", 4) && p[4] == 0))
+		return;
+	if (!strncmp(p, "cover", 5) || !strncmp(p, "contain", 7)) {
+		float kx = (float) aw / *iw, ky = (float) ah / *ih;
+		k = p[1] == 'o' && p[2] == 'v' ? (kx > ky ? kx : ky) : (kx < ky ? kx : ky);
+		*iw = (int) (*iw * k + 0.5f);
+		*ih = (int) (*ih * k + 0.5f);
+		return;
+	}
+	w = zbg_word(&p, st, uc, aw, &aw_);
+	h = zbg_word(&p, st, uc, ah, &ah_);
+	if (aw_ && ah_)
+		return;
+	if (ah_) h = w * *ih / *iw;
+	else if (aw_) w = h * *iw / *ih;
+	*iw = (int) (w + 0.5f) > 0 ? (int) (w + 0.5f) : 1;
+	*ih = (int) (h + 0.5f) > 0 ? (int) (h + 0.5f) : 1;
+}
+
 static bool html_redraw_background(int x, int y, struct box *box, float scale,
 		const struct rect *clip, colour *background_colour,
 		struct box *background,
@@ -1288,7 +1347,7 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
 	bool clip_to_children = false;
 	struct box *clip_box = box;
 	int ox = x, oy = y;
-	int width, height;
+	int width, height, zbg_iw = 0, zbg_ih = 0;
 	css_fixed hpos = 0, vpos = 0;
 	css_unit hunit = CSS_UNIT_PX, vunit = CSS_UNIT_PX;
 	struct box *parent;
@@ -1347,13 +1406,21 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
 			break;
 		}
 
+		/* (Zenix patch 0031) background-size */
+		zbg_iw = content_get_width(background->background);
+		zbg_ih = content_get_height(background->background);
+		zbg_size(background->style, unit_len_ctx, width, height,
+				&zbg_iw, &zbg_ih);
+
 		/* handle background-position */
 		css_computed_background_position(background->style,
 				&hpos, &hunit, &vpos, &vunit);
 		if (hunit == CSS_UNIT_PCT) {
-			x += (width -
-				content_get_width(background->background)) *
-				scale * FIXTOFLT(hpos) / 100.;
+			x += (width - zbg_iw) * scale * FIXTOFLT(hpos) / 100.;
+		} else if (hunit == CSS_UNIT_CALC) {	/* (patch 0031) */
+			x += (int) (FIXTOFLT(css_unit_calc2device_px(
+					background->style, unit_len_ctx,
+					hpos, width - zbg_iw)) * scale);
 		} else {
 			x += (int) (FIXTOFLT(css_unit_len2device_px(
 					background->style, unit_len_ctx,
@@ -1361,9 +1428,11 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
 		}
 
 		if (vunit == CSS_UNIT_PCT) {
-			y += (height -
-				content_get_height(background->background)) *
-				scale * FIXTOFLT(vpos) / 100.;
+			y += (height - zbg_ih) * scale * FIXTOFLT(vpos) / 100.;
+		} else if (vunit == CSS_UNIT_CALC) {
+			y += (int) (FIXTOFLT(css_unit_calc2device_px(
+					background->style, unit_len_ctx,
+					vpos, height - zbg_ih)) * scale);
 		} else {
 			y += (int) (FIXTOFLT(css_unit_len2device_px(
 					background->style, unit_len_ctx,
@@ -1442,8 +1511,8 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
 		}
 		/* and plot the image */
 		if (plot_content) {
-			width = content_get_width(background->background);
-			height = content_get_height(background->background);
+			width = zbg_iw;
+			height = zbg_ih;
 
 			/* ensure clip area only as large as required */
 			if (!repeat_x) {

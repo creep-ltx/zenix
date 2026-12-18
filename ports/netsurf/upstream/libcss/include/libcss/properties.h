@@ -164,6 +164,7 @@ enum css_properties_e {
 	CSS_PROP_WORD_BREAK			= 0x092,	/* (Zenix patch 0026) */
 	CSS_PROP_OVERFLOW_WRAP			= 0x093,
 	CSS_PROP_BACKGROUND_GRADIENT		= 0x094,	/* (Zenix patch 0027) */
+	CSS_PROP_BACKGROUND_SIZE		= 0x095,	/* (Zenix patch 0031) */
 
 	CSS_N_PROPERTIES
 };
@@ -178,6 +179,7 @@ enum css_zx_e {
 	CSS_ZX_TRANSFORM, CSS_ZX_BOX_SHADOW, CSS_ZX_TEXT_OVERFLOW,	/* (Zenix patch 0025) */
 	CSS_ZX_WORD_BREAK, CSS_ZX_OVERFLOW_WRAP,	/* (Zenix patch 0026; inherited) */
 	CSS_ZX_BACKGROUND_GRADIENT,	/* (Zenix patch 0027) */
+	CSS_ZX_BACKGROUND_SIZE,		/* (Zenix patch 0031) */
 	CSS_ZX_N
 };
 

@@ -125,7 +125,9 @@ css_error css__parse_background_position(css_language *c,
 				parserutils_vector_iterate(vector, ctx);
 			} else if (token->type == CSS_TOKEN_DIMENSION ||
 					token->type == CSS_TOKEN_NUMBER ||
-					token->type == CSS_TOKEN_PERCENTAGE) {
+					token->type == CSS_TOKEN_PERCENTAGE ||
+					/* (Zenix patch 0031: calc(), as any length) */
+					token->type == CSS_TOKEN_FUNCTION) {
 				error = css__parse_unit_specifier(c, vector, ctx,
 						UNIT_PX, &length[i], &unit[i]);
 				if (error != CSS_OK) {

@@ -614,5 +614,9 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
 	{
 		PROPERTY_FUNCS(background_gradient),	/* (Zenix patch 0027) */
 		0,
+	},
+	{
+		PROPERTY_FUNCS(background_size),	/* (Zenix patch 0031) */
+		0,
 	}
 };
