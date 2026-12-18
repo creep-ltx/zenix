@@ -977,6 +977,16 @@ layout_minmax_line(struct box *first,
 			continue;
 		}
 
+		if (b->type == BOX_INLINE_BLOCK && b->style != NULL &&
+				(css_computed_position(b->style) ==
+				CSS_POSITION_ABSOLUTE ||
+				css_computed_position(b->style) ==
+				CSS_POSITION_FIXED)) {
+			/* (Zenix patch 0032) out of the flow: no width in
+			 * the line (a badge on a button) */
+			layout_minmax_block(b, font_func, content);
+			continue;
+		}
 		if (b->type == BOX_INLINE_BLOCK || b->type == BOX_INLINE_FLEX) {
 			layout_minmax_block(b, font_func, content);
 			if (min < b->min_width)

@@ -632,7 +632,7 @@ static int zgradient(const struct redraw_context *ctx, struct box *box,
 }
 
 static bool zshadow(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
-		int x0, int y0, int x1, int y1, colour under)
+		int x0, int y0, int x1, int y1, colour under, const struct rect *clip)
 {
 	lwc_string *l = css_computed_zx(box->style, CSS_ZX_BOX_SHADOW);
 	const char *p = l ? lwc_string_data(l) : NULL;
@@ -696,7 +696,34 @@ static bool zshadow(const struct redraw_context *ctx, struct box *box, const css
 	unsigned sr = (rgb >> 16) & 0xff, sg = (rgb >> 8) & 0xff, sb = rgb & 0xff;
 	colour c = ((sr * alpha + ur * (255 - alpha)) / 255) | ((sg * alpha + ug * (255 - alpha)) / 255) << 8 |
 		((sb * alpha + ub * (255 - alpha)) / 255) << 16;
-	return zr_fill(ctx, x0 + dx - e, y0 + dy - e, x1 + dx + e, y1 + dy + e, r, c);
+	{
+		/* (Zenix patch 0032) a box without a background of its own
+		 * shows no shadow through it: drawn outside its border box
+		 * only, in four strips */
+		css_color bc = 0;
+		int sx0 = x0 + dx - e, sy0 = y0 + dy - e, sx1 = x1 + dx + e, sy1 = y1 + dy + e, k;
+		if (css_computed_background_color(box->style, &bc) == CSS_BACKGROUND_COLOR_COLOR &&
+				(bc >> 24) == 0xff && css_computed_zx(box->style,
+				CSS_ZX_BACKGROUND_GRADIENT) == NULL)
+			return zr_fill(ctx, sx0, sy0, sx1, sy1, r, c);
+		{
+			struct rect st[4] = { { sx0, sy0, sx1, y0 }, { sx0, y1, sx1, sy1 },
+				{ sx0, y0, x0, y1 }, { x1, y0, sx1, y1 } };
+			for (k = 0; k < 4; k++) {
+				struct rect q = st[k];
+				if (q.x0 < clip->x0) q.x0 = clip->x0;
+				if (q.y0 < clip->y0) q.y0 = clip->y0;
+				if (q.x1 > clip->x1) q.x1 = clip->x1;
+				if (q.y1 > clip->y1) q.y1 = clip->y1;
+				if (q.x1 <= q.x0 || q.y1 <= q.y0)
+					continue;
+				if (ctx->plot->clip(ctx, &q) != NSERROR_OK ||
+						!zr_fill(ctx, sx0, sy0, sx1, sy1, r, c))
+					return false;
+			}
+			return ctx->plot->clip(ctx, clip) == NSERROR_OK;
+		}
+	}
 }
 
 /* a box drawn with rounded corners: 1 its background drawn, 2 its borders, 0 none, -1 failure */
@@ -2459,7 +2486,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	if (box->style != NULL && box->parent != NULL && box->type != BOX_TEXT && box->type != BOX_INLINE &&
 			box->type != BOX_INLINE_END && !zshadow(ctx, box, &html->unit_len_ctx, scale,
 			x - border_left, y - border_top, x + padding_width + border_right,
-			y + padding_height + border_bottom, current_background_color & 0xffffff))
+			y + padding_height + border_bottom, current_background_color & 0xffffff, clip))
 		return false;
 	{
 		/* (Zenix patch 0027) a gradient background */

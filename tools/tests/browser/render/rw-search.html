@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Search results</title>
+<style>
+body { margin: 0; font-family: Arial, sans-serif; font-size: 14px; color: #202124 }
+#top { display: flex; align-items: center; gap: 24px; padding: 18px 24px 10px; border-bottom: 1px solid #ebebeb }
+#logo { font-size: 26px; font-weight: bold; color: #4285f4; letter-spacing: -1px }
+#box { flex: 1; max-width: 560px; display: flex; border: 1px solid #dfe1e5; border-radius: 24px; padding: 6px 14px; box-shadow: 0 1px 6px rgba(32,33,36,.28) }
+#box input { flex: 1; border: 0; font-size: 16px; padding: 4px 0 }
+#box span { color: #4285f4; font-weight: bold }
+#tabs { display: flex; gap: 20px; padding: 0 24px 0 154px; border-bottom: 1px solid #ebebeb; font-size: 13px }
+#tabs a { color: #5f6368; text-decoration: none; padding: 12px 0 10px; display: block }
+#tabs a.on { color: #1a73e8; border-bottom: 3px solid #1a73e8 }
+#main { display: grid; grid-template-columns: 600px 1fr; gap: 40px; padding: 12px 24px 0 154px }
+#stats { color: #70757a; font-size: 13px; margin-bottom: 12px }
+.res { margin-bottom: 26px }
+.res .site { display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 1.3 }
+.res .ico { width: 26px; height: 26px; border-radius: 50%; background: #f1f3f4; flex-shrink: 0 }
+.res .url { color: #4d5156 } .res .url b { color: #202124; font-weight: normal; display: block; font-size: 14px }
+.res h3 { font-size: 20px; font-weight: normal; margin: 4px 0 3px; line-height: 1.3 }
+.res h3 a { color: #1a0dab; text-decoration: none }
+.res p { margin: 0; line-height: 1.58; color: #4d5156 }
+.res p em { font-style: normal; font-weight: bold; color: #5f6368 }
+.res .date { color: #70757a }
+#panel { border: 1px solid #dadce0; border-radius: 8px; padding: 16px; align-self: start }
+#panel h2 { font-size: 26px; font-weight: normal; margin: 0 0 2px }
+#panel .sub { color: #70757a; margin-bottom: 12px }
+#panel .facts div { margin: 6px 0; line-height: 1.4 }
+#pages { text-align: center; padding: 20px 0 40px; font-size: 14px }
+#pages a, #pages b { display: inline-block; min-width: 20px; margin: 0 6px; color: #1a0dab }
+</style></head><body>
+<div id="top"><div id="logo">Seeker</div><div id="box"><input id="q" value="amiga 1200 accelerator"><span>⌕</span></div></div>
+<div id="tabs"><a class="on" href="#" id="ta">All</a><a href="#">Images</a><a href="#">News</a><a href="#" id="tv">Videos</a></div>
+<div id="main"><div id="results">
+<div id="stats">About 48,200 results (0.31 seconds)</div>
+<div class="res" id="r1"><div class="site"><div class="ico"></div><div class="url"><b>Retro Wiki</b>https://example.org › wiki › Amiga_1200</div></div><h3 id="h1"><a href="#">Amiga 1200 – Retro Wiki</a></h3><p id="s1">The <em>Amiga 1200</em> is a home computer with the AGA chipset. Trapdoor <em>accelerator</em> cards add a faster CPU and fast RAM to the machine.</p></div>
+<div class="res" id="r2"><div class="site"><div class="ico"></div><div class="url"><b>Retro Computing Forum</b>https://forum.example.net › viewtopic</div></div><h3 id="h2"><a href="#">Fitting a faster CPU card to a 1200</a></h3><p id="s2"><span class="date">14 Dec 2026 — </span>I finally got hold of an <em>accelerator</em> for my machine. The card slides into the trapdoor slot, but the case needs a little work…</p></div>
+<div class="res" id="r3"><div class="site"><div class="ico"></div><div class="url"><b>Example Store</b>https://shop.example.com › cards</div></div><h3 id="h3"><a href="#">Accelerator cards for the A1200 | Example Store</a></h3><p id="s3">Trapdoor cards with 68030 and 68060 processors, tested and boxed. Free shipping in the EU on orders over 50 €.</p></div>
+</div>
+<div id="panel"><h2 id="pt">Amiga 1200</h2><div class="sub">Home computer</div><div class="facts" id="facts"><div><b>Released:</b> October 1992</div><div><b>CPU:</b> 68EC020 at 14 MHz</div><div><b>Memory:</b> 2 MB chip RAM</div></div></div></div>
+<div id="pages"><b>1</b><a href="#">2</a><a href="#">3</a><a href="#" id="nx">Next</a></div>
+</body></html>
