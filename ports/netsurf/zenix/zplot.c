@@ -6,8 +6,8 @@
  *    one fill past 4096 pixels or a picture's part outside it, and a page is far larger than a window.
  *  - The server has no line, polygon or circle orders: those are spans of fills (web pages are mostly rectangles and
  *    text).
- *  - Fonts: sans-serif, serif, cursive, fantasy are Go; bold (600 or more) Go Medium; monospace Go Mono. Sizes snap
- *    to a ladder (each new size costs the server a ttf2font run once); the browser holds at most OWNFONTS of its own
+ *  - Fonts: sans-serif, serif, cursive, fantasy are Go; bold (600 or more) Go Medium; monospace Go Mono. The font
+ *    whose em is the CSS size (zfont.h; each new size costs the server a ttf2font run once); the browser holds at most OWNFONTS of its own
  *    (the least recently used given back), and the kit's own fonts are used, never freed, where they match. Widths of
  *    Latin-1 from the font's table (no message), wider code points asked once each and remembered. */
 #include <stdbool.h>
@@ -25,6 +25,7 @@
 #include "netsurf/layout.h"
 #include "netsurf/bitmap.h"
 #include "zweb.h"
+#include "zfont.h"
 
 /* ---- the part being drawn ---- */
 static int P_win = -1, P_x0, P_y0, P_x1, P_y1;     /* the paint area */
@@ -339,8 +340,6 @@ static plot_font_style_t last_style;
 
 static void wide_forget(int font);
 
-static const unsigned char ladder[] = { 10, 12, 14, 16, 20, 26, 32 };
-
 static struct pfont *font_for(const plot_font_style_t *s)
 {
     if (last_font && last_style.size == s->size && last_style.weight == s->weight &&
@@ -349,10 +348,7 @@ static struct pfont *font_for(const plot_font_style_t *s)
         return last_font;
     }
     const char *name = s->family == PLOT_FONT_FAMILY_MONOSPACE ? "go-mono" : s->weight >= 600 ? "go-medium" : "go";
-    int px = (int)(((long)s->size * 4 / 3 + (PLOT_STYLE_SCALE / 2)) >> PLOT_STYLE_RADIX);    /* pt -> px at 96 dpi */
-    int size = ladder[0];
-    for (unsigned i = 0; i < sizeof ladder; i++)        /* the nearest step (ties: the larger) */
-        if (px * 2 >= ladder[i] + (i ? ladder[i - 1] : ladder[0])) size = ladder[i];
+    int size = zfont_lines(s->size, PLOT_STYLE_RADIX);      /* (zfont.h: shared with the PC's render harness) */
     /* (D93: no scale of its own here; NetSurf's redraw passes the size times the page's scale, which is the
      * desktop's, zweb.c, and its layout measures at 1x) */
     struct pfont *pf = 0;

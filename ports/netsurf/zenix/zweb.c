@@ -68,6 +68,7 @@
 #include "netsurf/keypress.h"
 #include "netsurf/content.h"
 #include <nsutils/time.h>
+#include "css/utils.h"
 #include "netsurf/bitmap.h"
 #include "netsurf/url_db.h"
 #include "content/fetch.h"
@@ -1255,7 +1256,7 @@ static nserror set_defaults(struct nsoption_s *defaults)
     nsoption_set_int(max_fetchers, 4);
     nsoption_set_int(max_fetchers_per_host, 2);
     nsoption_set_int(max_cached_fetch_handles, 2);
-    nsoption_set_int(font_size, 105);   /* 10.5 pt: 14 pixels, the theme's text (no new font for body text) */
+    nsoption_set_int(font_size, 120);   /* 12 pt: 16 pixels, every browser's medium (D94; was 14) */
     nsoption_set_int(font_min_size, 75);
     /* (D93) the page drawn at the desktop's scale as a whole (1.5x on a screen past 1440 pixels, zt_autoscale):
      * NetSurf lays it out in CSS pixels and draws it scaled, fonts, boxes and pictures alike */
@@ -1412,6 +1413,8 @@ int main(int argc, char **argv)
         return 1;
     }
     bitmap_set_format(&fmt);
+    nscss_screen_dpi = F_96;            /* (D94: a CSS pixel is a pixel; NetSurf's 90 made ems and rems 6 % small and
+                                         * its point sizes, so the fonts, 7 % large) */
     zimage_register();
 #ifdef ZWEB_JS
     zsvg_init();                        /* (inline <svg> and SVG pictures: zsvg.c, section 16) */
