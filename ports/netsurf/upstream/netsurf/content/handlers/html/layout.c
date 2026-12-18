@@ -2182,6 +2182,13 @@ bool layout_table(
 	layout_find_dimensions(&content->unit_len_ctx, available_width, -1, table,
 			style, 0, 0, 0, 0, 0, 0, table->margin, table->padding,
 			table->border);
+	if (css_computed_border_collapse(style) ==
+			CSS_BORDER_COLLAPSE_COLLAPSE) {
+		/* (Zenix patch 0032) a table with collapsing borders has no
+		 * padding (CSS 2.1 17.6.2) */
+		table->padding[TOP] = table->padding[RIGHT] =
+			table->padding[BOTTOM] = table->padding[LEFT] = 0;
+	}
 	for (row_group = table->children; row_group;
 			row_group = row_group->next) {
 		for (row = row_group->children; row; row = row->next) {

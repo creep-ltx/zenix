@@ -530,6 +530,8 @@ static nserror defaults(struct nsoption_s *d)
 {
     (void)d;
     nsoption_set_int(font_size, getenv("ZFONTS") ? 120 : 105);     /* (D94: zweb.c's 16 pixels with Zenix's fonts) */
+    if (getenv("ZFONTS"))               /* (D107: zweb.c's minimum, 5 pt) */
+        nsoption_set_int(font_min_size, 50);
     if (getenv("SCALE"))                /* (D93) the page's scale in percent, as zweb.c sets the desktop's */
         nsoption_set_int(scale, atoi(getenv("SCALE")));
 #ifdef HOST_JS

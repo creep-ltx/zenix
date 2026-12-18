@@ -19,7 +19,21 @@ Zenix patch 0032: round 7 (draft)
  			/* Down into children. */
  			box = box->children;
  		} else {
-@@ -4192,6 +4193,180 @@ static bool layout_inline_container(struct box *inline_container, int width,
+@@ -2181,6 +2182,13 @@ bool layout_table(
+ 	layout_find_dimensions(&content->unit_len_ctx, available_width, -1, table,
+ 			style, 0, 0, 0, 0, 0, 0, table->margin, table->padding,
+ 			table->border);
++	if (css_computed_border_collapse(style) ==
++			CSS_BORDER_COLLAPSE_COLLAPSE) {
++		/* (Zenix patch 0032) a table with collapsing borders has no
++		 * padding (CSS 2.1 17.6.2) */
++		table->padding[TOP] = table->padding[RIGHT] =
++			table->padding[BOTTOM] = table->padding[LEFT] = 0;
++	}
+ 	for (row_group = table->children; row_group;
+ 			row_group = row_group->next) {
+ 		for (row = row_group->children; row; row = row->next) {
+@@ -4192,6 +4200,180 @@ static bool layout_inline_container(struct box *inline_container, int width,
  
  
  /* Documented in layout_intertnal.h */
@@ -200,7 +214,7 @@ Zenix patch 0032: round 7 (draft)
  bool layout_block_context(
  		struct box *block,
  		int viewport_height,
-@@ -4216,6 +4391,9 @@ bool layout_block_context(
+@@ -4216,6 +4398,9 @@ bool layout_block_context(
  	assert(block->width != UNKNOWN_WIDTH);
  	assert(block->width != AUTO);
  
@@ -210,7 +224,7 @@ Zenix patch 0032: round 7 (draft)
  	block->float_children = NULL;
  	block->cached_place_below_level = 0;
  	block->clear_level = 0;
-@@ -4340,7 +4518,8 @@ bool layout_block_context(
+@@ -4340,7 +4525,8 @@ bool layout_block_context(
  			if (lh__box_is_object(box) == false &&
  					box->style &&
  					(overflow_x != CSS_OVERFLOW_VISIBLE ||
@@ -220,7 +234,7 @@ Zenix patch 0032: round 7 (draft)
  				/* box establishes new block formatting context
  				 * so available width may be diminished due to
  				 * floats. */
-@@ -4450,7 +4629,8 @@ bool layout_block_context(
+@@ -4450,7 +4636,8 @@ bool layout_block_context(
  		if (box->type == BOX_FLEX ||
  				(box->type == BOX_BLOCK && box->style &&
  				 (overflow_x != CSS_OVERFLOW_VISIBLE ||
