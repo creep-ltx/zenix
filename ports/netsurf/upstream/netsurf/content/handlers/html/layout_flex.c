@@ -2086,7 +2086,97 @@ static bool layout_zcalc_eval(const css_unit_ctx *uc, const css_computed_style *
 	}
 	return false;
 }
-void layout_zcalc_init(void) { layout_zcalc = layout_zcalc_eval; }
+
+/* ---- rounded corners (Zenix patch 0023, redraw.c's html_redraw_zround): the rule's first border-radius, carried
+ * in its content string ("br=..."), against the border box's width; a plain background colour as a rounded polygon,
+ * a uniform solid border as a rounded ring ---- */
+#include "netsurf/plotters.h"
+#include "netsurf/css.h"
+static int zr_points(int *pt, int x0, int y0, int x1, int y1, int r)
+{
+	/* each corner's quarter circle in 6 steps, clockwise from the top left's left end (sines in 1/1024) */
+	static const short sn[7] = { 0, 265, 512, 724, 887, 989, 1024 };
+	int n = 0;
+	if (r * 2 > x1 - x0) r = (x1 - x0) / 2;
+	if (r * 2 > y1 - y0) r = (y1 - y0) / 2;
+	if (r < 0) r = 0;
+	for (int c = 0; c < 4; c++) {
+		int cx = c == 0 || c == 3 ? x0 + r : x1 - r, cy = c < 2 ? y0 + r : y1 - r;
+		for (int i = 0; i <= 6; i++) {
+			int a = (r * sn[i]) / 1024, b = (r * sn[6 - i]) / 1024;
+			pt[n++] = c == 0 ? cx - b : c == 1 ? cx + a : c == 2 ? cx + b : cx - a;
+			pt[n++] = c == 0 ? cy - a : c == 1 ? cy - b : c == 2 ? cy + a : cy + b;
+		}
+	}
+	return n / 2;
+}
+static bool zr_fill(const struct redraw_context *ctx, int x0, int y0, int x1, int y1, int r, colour c)
+{
+	int pt[2 * 28];
+	plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID, .fill_colour = c, .stroke_type = PLOT_OP_TYPE_NONE };
+	if (x1 <= x0 || y1 <= y0)
+		return true;
+	if (r <= 0) {
+		struct rect q = { x0, y0, x1, y1 };
+		return ctx->plot->rectangle(ctx, &ps, &q) == NSERROR_OK;
+	}
+	int n = zr_points(pt, x0, y0, x1, y1, r);
+	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)n) == NSERROR_OK;
+}
+/* the ring as one polygon: the outer edge, a cut to the inner edge and the inner edge back */
+static bool zr_ring(const struct redraw_context *ctx, int x0, int y0, int x1, int y1, int r, int w, colour c)
+{
+	int o[2 * 28], in[2 * 28], pt[2 * 60], n = 0;
+	plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID, .fill_colour = c, .stroke_type = PLOT_OP_TYPE_NONE };
+	if (x1 - x0 <= 2 * w || y1 - y0 <= 2 * w)
+		return zr_fill(ctx, x0, y0, x1, y1, r, c);
+	int no = zr_points(o, x0, y0, x1, y1, r);
+	int ni = zr_points(in, x0 + w, y0 + w, x1 - w, y1 - w, r - w > 0 ? r - w : 0);
+	for (int i = 0; i < no; i++) { pt[n++] = o[2 * i]; pt[n++] = o[2 * i + 1]; }
+	pt[n++] = o[0]; pt[n++] = o[1];
+	for (int i = 0; i < ni; i++) { pt[n++] = in[2 * ((ni - i) % ni)]; pt[n++] = in[2 * ((ni - i) % ni) + 1]; }
+	pt[n++] = in[0]; pt[n++] = in[1];
+	return ctx->plot->polygon(ctx, &ps, pt, (unsigned)(n / 2)) == NSERROR_OK;
+}
+static int zround(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
+		int x0, int y0, int x1, int y1, const int bw[4], colour *bg)
+{
+	const struct box_border *bd = box->border;
+	css_color c = 0;
+	int px = 0;
+	if (!box->parent || box->background || !(box->type == BOX_BLOCK || box->type == BOX_FLEX ||
+			box->type == BOX_INLINE_BLOCK || box->type == BOX_INLINE_FLEX || box->type == BOX_TABLE_CELL))
+		return 0;
+	if (!layout_zcalc_eval(uc, box->style, "br", box->padding[LEFT] + box->width + box->padding[RIGHT] +
+			(bd ? bd[LEFT].width + bd[RIGHT].width : 0), &px) || px <= 0)
+		return 0;
+	int r = (int)(px * scale);
+	bool ring = bd && bw[0] > 0 && bw[0] == bw[1] && bw[0] == bw[2] && bw[0] == bw[3];
+	for (int i = 0; ring && i < 4; i++)
+		if (bd[i].style != CSS_BORDER_STYLE_SOLID || bd[i].c != bd[0].c)
+			ring = false;
+	css_computed_background_color(box->style, &c);
+	if (!nscss_color_is_transparent(c)) {
+		if (ring) {
+			if (!zr_fill(ctx, x0, y0, x1, y1, r, nscss_color_to_ns(bd[0].c)) ||
+					!zr_fill(ctx, x0 + bw[0], y0 + bw[0], x1 - bw[0], y1 - bw[0], r - bw[0],
+					nscss_color_to_ns(c)))
+				return -1;
+		} else if (!zr_fill(ctx, x0, y0, x1, y1, r, nscss_color_to_ns(c)))
+			return -1;
+		*bg = nscss_color_to_ns(c);
+		return ring ? 3 : 1;
+	}
+	if (ring) {
+		if (!zr_ring(ctx, x0, y0, x1, y1, r, bw[0], nscss_color_to_ns(bd[0].c)))
+			return -1;
+		return 2;
+	}
+	return 0;
+}
+extern int (*html_redraw_zround)(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc,
+		float scale, int x0, int y0, int x1, int y1, const int bw[4], colour *bg);
+void layout_zcalc_init(void) { layout_zcalc = layout_zcalc_eval; html_redraw_zround = zround; }
 #endif /* ZWEB_JS */
 
 
