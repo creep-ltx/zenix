@@ -273,6 +273,18 @@ JavaScript and the natives the rest.
 **Memory for the cracktro** (section 8's caps): the canvas's RGBA 320 KB and its bitmap 320 KB, the page's ImageData
 320 KB, the display server's copy at 2x 1.3 MB.
 
+**The false "needs more memory than JavaScript may hold" (D92, 2026-12-18):** on the 68k (FS-UAE's 68020 and the
+PiStorm) the cracktro and lastguide filled the 8 MB cap within seconds. QuickJS's string iterator never stepped, so
+`for (c of string)`, `[...string]`, `Array.from(string)` and `Uint8Array.from(string, fn)` ran until the cap. The
+cracktro's `Uint8Array.from(atob(font), ...)` stopped holding an array of 160,064 one-character strings. The cause:
+`js_string_iterator_next` passes its `uint32_t idx` to `string_getc` as an `int *`. On m68k-elf `uint32_t` is
+`unsigned long`, so under strict aliasing GCC may assume that store never changes `idx`. After D90's changes to
+quickjs.c it inlined the call and dropped `it->idx = idx`, as objdump shows. The fix: quickjs.c is built with
+`-fno-strict-aliasing` (netsurf.mk `NS_QJS_FLAGS`; zenith-web-js 864 bytes smaller). The PC is not affected
+(`uint32_t` is `unsigned int` there). typedarrays.html checks string iteration in a guarded loop. **Verified** in FS-UAE
+with a test page: before the fix the iterator returned 'a' over and over until the cap. After the fix, objdump shows
+the store again; the FS-UAE run of the fixed build was still pending at the commit.
+
 **Open:** es-syntax.html on the emulated 68020: its inline script took 21 s to compile and a run was stopped at 42 s
 by the time limit before any check started (each of its checks takes about 0.1 ms on the PC); not found yet, so the
 FS-UAE sample uses dom-basics.html instead.

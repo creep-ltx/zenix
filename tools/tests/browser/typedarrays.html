@@ -54,6 +54,15 @@ t('values', 'Array.from, spread, map', function () {
     var u = new Uint16Array([1000, 2000]);
     return Array.from(u).join() === '1000,2000' && [...u].length === 2 && u.map(function (x) { return x + 1; })[1] === 2001;
 });
+t('values', 'a string iterated: for-of, Array.from, Uint8Array.from(string, fn)', function () {
+    /* (D92: on the 68k, QuickJS built with strict aliasing lost the string iterator's step, so iterating a string never
+     * ended: the cracktro's Uint8Array.from(atob(...)) and lastguide filled the 8 MB cap. Stepped by hand first, at
+     * most 20 steps, so the failure is a FAIL and not a full heap) */
+    var s = 'ab\u0000é😀c', it = s[Symbol.iterator](), n = 0;
+    while (!it.next().done) if (++n > 20) return false;
+    var u = Uint8Array.from('A\u0000ÿ', function (c) { return c.charCodeAt(0); });
+    return n === 6 && Array.from(s).length === 6 && [...'xyz'].join('-') === 'x-y-z' && u.join() === '65,0,255';
+});
 t('layout', 'Uint32 little-endian in its bytes', function () {
     var b = new Uint8Array(new Uint32Array([0x11223344]).buffer);
     return b[0] === 0x44 && b[3] === 0x11;

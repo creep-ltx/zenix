@@ -103,13 +103,15 @@ $(NSB)/core/content/handlers/javascript/none/none.o: $(NSC)/content/handlers/jav
 
 # JavaScript (zenith-web-js; docs/d82-browser.md section 14): QuickJS-ng (upstream/quickjs, MIT; no threads: the
 # release's own no-thread platform switch, __DJGPP, keeps out pthreads and C11 atomics; QJS_LE_TYPED_ARRAYS: typed arrays
-# little-endian as on every browser's CPU, Zenix patch 0012), netsurf-switch's QuickJS back
+# little-endian as on every browser's CPU, Zenix patch 0012; -fno-strict-aliasing: QuickJS passes a uint32_t's address
+# as an int * (string_getc), and uint32_t is unsigned long on m68k-elf, so with strict aliasing GCC dropped the string
+# iterator's step and iterating a string never ended: D92), netsurf-switch's QuickJS back
 # end for NetSurf's js.h (content/handlers/javascript/quickjs, GPL-2.0, adapted to 3.11 by Zenix patch 0004; its
 # runtime.js as gen/quickjs/runtime.js.inc) and NetSurf's script content handler (content.c)
 NSJ := $(NSC)/content/handlers/javascript
 NSQ := $(NSU)/quickjs
 NS_JS_FLAGS := $(NS_CORE_FLAGS) -I$(NSG) -I$(NSU)
-NS_QJS_FLAGS := $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -std=gnu11 -w -D_GNU_SOURCE -DNDEBUG -D__DJGPP=1 -I$(NSQ) -DQJS_LE_TYPED_ARRAYS
+NS_QJS_FLAGS := $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -fno-strict-aliasing -std=gnu11 -w -D_GNU_SOURCE -DNDEBUG -D__DJGPP=1 -I$(NSQ) -DQJS_LE_TYPED_ARRAYS
 NS_JS_SRCS := $(NSJ)/content.c $(addprefix $(NSJ)/quickjs/,quickjs.c qjs_dom.c qjs_native.c qjs_module.c qjs_canvas.c) \
               $(NSC)/content/handlers/html/canvas.c
 NS_QJS_SRCS := $(addprefix $(NSQ)/,quickjs.c libregexp.c libunicode.c dtoa.c)
