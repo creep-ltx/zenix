@@ -3013,6 +3013,33 @@ place_float_below(struct box *c, int width, int cx, int y, struct box *cont)
 }
 
 
+/* (Zenix patch 0027) the Go family's ascent and descent at a style's font
+ * size, rounded as line_height() has them */
+static void layout_font_ad(const css_unit_ctx *uc,
+		const css_computed_style *style, int *a, int *d)
+{
+	css_fixed em = css_unit_len2device_px(style, uc, F_1, CSS_UNIT_EM);
+	if (em > INTTOFIX(1000) || em < 0)
+		em = INTTOFIX(1000);
+	*a = ((((em * 1935 / 32) + 512) / 1024) + 63) / 64;
+	*d = ((((em * 432 / 32) + 512) / 1024) + 63) / 64;
+}
+
+/* (Zenix patch 0027) whether a box holds text (a line), a few levels down */
+static bool layout_has_text(const struct box *b, int depth)
+{
+	const struct box *c;
+	int n = 0;
+	if (b->gadget != NULL)
+		return true;
+	if (depth > 4)
+		return false;
+	for (c = b->children; c != NULL && n < 64; c = c->next, n++)
+		if (c->type == BOX_TEXT || layout_has_text(c, depth + 1))
+			return true;
+	return false;
+}
+
 /**
  * Calculate line height from a style.
  */
@@ -3815,33 +3842,148 @@ layout_line(struct box *first,
 
 	assert(b != first || (move_y && 0 < used_height && (left || right)));
 
-	/* handle vertical-align by adjusting box y values */
-	/** \todo  proper vertical alignment handling */
-	for (d = first; d != b; d = d->next) {
-		if ((d->type == BOX_INLINE && d->inline_end) ||
-				d->type == BOX_BR ||
-				d->type == BOX_TEXT ||
-				d->type == BOX_INLINE_END) {
+	/* (Zenix patch 0027) vertical alignment as CSS has it: every box's
+	 * baseline on the line's, the block's strut in the line (its line
+	 * height, its font's baseline in it), a text's baseline half its
+	 * leading above its font's ascent, an inline block's at its last
+	 * line's (a form field's at its text's), a picture's bottom margin
+	 * edge on the baseline; top, bottom, middle, text-top, text-bottom,
+	 * super, sub and lengths. Upstream put inline blocks and pictures at
+	 * the line's top and text at 0.75 of the leftover height. */
+	{
+		const struct css_unit_ctx *uc = &content->unit_len_ctx;
+		const css_computed_style *bs = first->parent != NULL &&
+				first->parent->parent != NULL ?
+				first->parent->parent->style : NULL;
+		int sa = 0, sd = 0, B = 0, bottom = 0, top_h = 0, ex = 0, pass;
+		bool any = false;
+		if (bs != NULL) {
+			layout_font_ad(uc, bs, &sa, &sd);
+			ex = (sa + sd) / 4;		/* (half the x-height) */
+		}
+		/* (the strut; not in quirks mode for a line without text) */
+		if (bs != NULL && !(content->quirks ==
+				DOM_DOCUMENT_QUIRKS_MODE_FULL &&
+				!has_text_children)) {
+			int lh = line_height(uc, bs);
+			B = (lh - sa - sd) / 2 + sa;
+			bottom = lh;			/* (the line's bottom) */
+		}
+		/* each box's height (hm) and baseline from its top (A) */
+		for (pass = 0; pass < 2; pass++)
+		for (d = (pass == 1 && bottom < top_h ? (bottom = top_h, first) :
+				first); d != b; d = d->next) {
+			int A, hm, va_off = 0, a = 0, dd = 0;
+			enum css_vertical_align_e va;
 			css_fixed value = 0;
 			css_unit unit = CSS_UNIT_PX;
-			switch (css_computed_vertical_align(d->style, &value,
-					&unit)) {
+			bool block = d->type == BOX_INLINE_BLOCK ||
+				(d->type == BOX_INLINE && d->inline_end == NULL);
+			if (!(d->type == BOX_TEXT || d->type == BOX_BR ||
+					d->type == BOX_INLINE ||
+					d->type == BOX_INLINE_END ||
+					d->type == BOX_INLINE_BLOCK) ||
+					d->style == NULL)
+				continue;
+			any = true;
+			layout_font_ad(uc, d->style, &a, &dd);
+			if (block) {
+				hm = d->margin[TOP] + d->border[TOP].width +
+					d->padding[TOP] + d->height +
+					d->padding[BOTTOM] +
+					d->border[BOTTOM].width +
+					d->margin[BOTTOM];
+				if (d->object != NULL || (d->gadget != NULL &&
+						(d->gadget->type == GADGET_CHECKBOX ||
+						d->gadget->type == GADGET_RADIO ||
+						d->gadget->type == GADGET_IMAGE)) ||
+						!layout_has_text(d, 0)) {
+					A = hm;		/* (bottom margin edge) */
+				} else {
+					/* its last line's baseline: a field's
+					 * text centred in it, else a line of
+					 * its own line height at its bottom */
+					int c = d->gadget != NULL ? d->height :
+						line_height(uc, d->style);
+					A = hm - d->margin[BOTTOM] -
+						d->border[BOTTOM].width -
+						d->padding[BOTTOM] -
+						(c - ((c - a - dd) / 2 + a));
+				}
+			} else {
+				hm = d->type == BOX_TEXT ? d->height :
+					line_height(uc, d->style);
+				A = (hm - a - dd) / 2 + a;
+			}
+			/* (a text straight in the block has the block's
+			 * style: a cell's vertical-align is not the text's) */
+			va = d->style == bs ? CSS_VERTICAL_ALIGN_BASELINE :
+				css_computed_vertical_align(d->style, &value,
+					&unit);
+			switch (va) {
 			case CSS_VERTICAL_ALIGN_SUPER:
-			case CSS_VERTICAL_ALIGN_TOP:
-			case CSS_VERTICAL_ALIGN_TEXT_TOP:
-				/* already at top */
+				va_off = (sa + sd) / 3;
 				break;
 			case CSS_VERTICAL_ALIGN_SUB:
-			case CSS_VERTICAL_ALIGN_BOTTOM:
-			case CSS_VERTICAL_ALIGN_TEXT_BOTTOM:
-				d->y += used_height - d->height;
+				va_off = -(sa + sd) / 5;
+				break;
+			case CSS_VERTICAL_ALIGN_SET:
+				va_off = unit == CSS_UNIT_PCT ?
+					FPCT_OF_INT_TOINT(value,
+					line_height(uc, d->style)) :
+					FIXTOINT(css_unit_len2device_px(
+					d->style, uc, value, unit));
 				break;
 			default:
-			case CSS_VERTICAL_ALIGN_BASELINE:
-				d->y += 0.75 * (used_height - d->height);
 				break;
 			}
+			if (pass == 0) {
+				/* the baseline and the depth below it */
+				if (va == CSS_VERTICAL_ALIGN_TOP ||
+						va == CSS_VERTICAL_ALIGN_BOTTOM) {
+					if (top_h < hm)
+						top_h = hm;
+					continue;
+				}
+				if (va == CSS_VERTICAL_ALIGN_MIDDLE)
+					A = hm / 2 + ex;
+				else if (va == CSS_VERTICAL_ALIGN_TEXT_TOP)
+					A = sa;
+				else if (va == CSS_VERTICAL_ALIGN_TEXT_BOTTOM)
+					A = hm - sd;
+				A += va_off;
+				if (B < A) {
+					bottom += A - B;
+					B = A;
+				}
+				if (bottom < B + hm - A)
+					bottom = B + hm - A;
+				continue;
+			}
+			/* pass 1: the box's top in the line */
+			if (va == CSS_VERTICAL_ALIGN_TOP)
+				A = B;
+			else if (va == CSS_VERTICAL_ALIGN_BOTTOM)
+				A = B - (bottom - hm);
+			else if (va == CSS_VERTICAL_ALIGN_MIDDLE)
+				A = hm / 2 + ex + va_off;
+			else if (va == CSS_VERTICAL_ALIGN_TEXT_TOP)
+				A = sa + va_off;
+			else if (va == CSS_VERTICAL_ALIGN_TEXT_BOTTOM)
+				A = hm - sd + va_off;
+			else
+				A += va_off;
+			if (block)
+				d->y = *y + B - A + d->margin[TOP] +
+					d->border[TOP].width;
+			else if (d->type == BOX_TEXT || d->type == BOX_BR)
+				d->y = *y + B - A;
+			else
+				d->y = *y + B - A + (hm - d->height) / 2 -
+					d->padding[TOP];
 		}
+		if (any)
+			used_height = bottom < top_h ? top_h : bottom;
 	}
 
 	/* handle clearance for br */

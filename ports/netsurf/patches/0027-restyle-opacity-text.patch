@@ -1,4 +1,4 @@
-Zenix patch 0027: class changes restyle, opacity 0 hides, rotated text, faded pictures, outline, dashes and dots (DESIGN D104, docs/d94-render.md section 13)
+Zenix patch 0027: class changes restyle, opacity 0 hides, rotated text, faded pictures, outline, dashes and dots, generated content, vertical alignment (DESIGN D104, docs/d94-render.md section 13)
 
 What:
 - libdom core/attr.c: when a class attribute's value changes, the element's class list (what selectors match
@@ -14,6 +14,17 @@ What:
   scaled; pictures up to 512 x 512); outline drawn as a ring of its width outside the border box, past the box's
   clip (the page's clip); redraw_border.c: dashed and dotted borders as Firefox draws them (dashes 3 widths long,
   dots a width square, gaps as long, both ends on a dash), filled rectangles instead of a dashed line.
+- box_construct.c: ::before and ::after content generated (NetSurf 3.11 made only an empty block, the clearfix
+  hack): strings, attr(), counter()/counters() (counter-reset and -increment kept in document order, one value a
+  name, decimal), open-/close-quote (the quotes property, else “ ” then ‘ ’), as an inline box with its text and
+  its end (padding and background drawn), an inline block, or a block (also for floats and absolutely positioned
+  ones, and in flex boxes); an inline element's too.
+- layout.c (layout_line): vertical alignment as CSS has it: each box's baseline on the line's, the block's strut
+  (its line height and font) in every line (not in quirks mode for a line without text), a text's baseline half
+  its leading above its font's ascent, an inline block's at its last line (a form field's at its text), a
+  picture's bottom margin edge on the baseline (the gap under a picture in a line), top, bottom, middle,
+  text-top, text-bottom, super, sub and lengths; a text straight in a block ignores the block's vertical-align (a
+  cell's middle). Upstream put inline blocks and pictures at the line's top.
 Why: droppoint.se's theme button stayed at opacity 0 though its html.js rule gave 1 (found by the host test).
 From: Zenix (2026-12-18).
 
@@ -70,6 +81,387 @@ From: Zenix (2026-12-18).
  dom_exception _dom_element_get_attribute(struct dom_element *element,
  		dom_string *name, dom_string **value);
  dom_exception _dom_element_set_attribute(struct dom_element *element,
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -321,6 +321,208 @@ css_select_results *box_style_of(html_content *c,
+  * \todo This is currently incomplete. It just does enough to support
+  * the clearfix hack. (http://www.positioniseverything.net/easyclearing.html )
+  */
++/* (Zenix patch 0027) the document's counters (counter-reset and
++ * counter-increment in document order; one value a name, scopes not kept)
++ * and the depth of open quotes, for generated content */
++#define ZGEN_COUNTERS 32
++static struct { lwc_string *name; int value; } zgen_cnt[ZGEN_COUNTERS];
++static int zgen_ncnt, zgen_quotes;
++
++static int *zgen_counter(lwc_string *name)
++{
++	int i;
++	bool m;
++	for (i = 0; i < zgen_ncnt; i++)
++		if (lwc_string_caseless_isequal(zgen_cnt[i].name, name, &m) ==
++				lwc_error_ok && m)
++			return &zgen_cnt[i].value;
++	if (zgen_ncnt == ZGEN_COUNTERS)
++		return NULL;
++	zgen_cnt[zgen_ncnt].name = lwc_string_ref(name);
++	zgen_cnt[zgen_ncnt].value = 0;
++	return &zgen_cnt[zgen_ncnt++].value;
++}
++
++static void zgen_reset(void)
++{
++	while (zgen_ncnt > 0)
++		lwc_string_unref(zgen_cnt[--zgen_ncnt].name);
++	zgen_quotes = 0;
++}
++
++static void zgen_apply_counters(const css_computed_style *style)
++{
++	const css_computed_counter *c = NULL;
++	int *v;
++	if (style == NULL)
++		return;
++	if (css_computed_counter_reset(style, &c) == CSS_COUNTER_RESET_NAMED)
++		for (; c != NULL && c->name != NULL; c++)
++			if ((v = zgen_counter(c->name)) != NULL)
++				*v = FIXTOINT(c->value);
++	c = NULL;
++	if (css_computed_counter_increment(style, &c) ==
++			CSS_COUNTER_INCREMENT_NAMED)
++		for (; c != NULL && c->name != NULL; c++)
++			if ((v = zgen_counter(c->name)) != NULL)
++				*v += FIXTOINT(c->value);
++}
++
++static bool zgen_add(char **t, size_t *n, const char *s, size_t l)
++{
++	char *u = realloc(*t, *n + l + 1);
++	if (u == NULL)
++		return false;
++	memcpy(u + *n, s, l);
++	*n += l;
++	u[*n] = 0;
++	*t = u;
++	return true;
++}
++
++/* the text a pseudo element's content makes (NULL: none) */
++static char *zgen_text(dom_node *n, const css_computed_style *style)
++{
++	const css_computed_content_item *c = NULL;
++	char *t = NULL, num[16];
++	size_t len = 0;
++	if (css_computed_content(style, &c) != CSS_CONTENT_SET || c == NULL)
++		return NULL;
++	if (!zgen_add(&t, &len, "", 0))
++		return NULL;
++	for (; c->type != CSS_COMPUTED_CONTENT_NONE; c++) {
++		switch (c->type) {
++		case CSS_COMPUTED_CONTENT_STRING:
++			zgen_add(&t, &len, lwc_string_data(c->data.string),
++					lwc_string_length(c->data.string));
++			break;
++		case CSS_COMPUTED_CONTENT_ATTR: {
++			dom_string *an = NULL, *av = NULL;
++			if (dom_string_create_interned((const uint8_t *)
++					lwc_string_data(c->data.attr),
++					lwc_string_length(c->data.attr), &an) ==
++					DOM_NO_ERR) {
++				if (dom_element_get_attribute(n, an, &av) ==
++						DOM_NO_ERR && av != NULL) {
++					zgen_add(&t, &len, dom_string_data(av),
++						dom_string_byte_length(av));
++					dom_string_unref(av);
++				}
++				dom_string_unref(an);
++			}
++			break;
++		}
++		case CSS_COMPUTED_CONTENT_COUNTER:
++		case CSS_COMPUTED_CONTENT_COUNTERS: {
++			int *v = zgen_counter(c->type ==
++					CSS_COMPUTED_CONTENT_COUNTER ?
++					c->data.counter.name :
++					c->data.counters.name);
++			snprintf(num, sizeof num, "%d", v ? *v : 0);
++			zgen_add(&t, &len, num, strlen(num));
++			break;
++		}
++		case CSS_COMPUTED_CONTENT_OPEN_QUOTE:
++		case CSS_COMPUTED_CONTENT_CLOSE_QUOTE: {
++			bool open = c->type == CSS_COMPUTED_CONTENT_OPEN_QUOTE;
++			lwc_string **q = NULL;
++			int pairs = 0, d;
++			if (!open && zgen_quotes > 0)
++				zgen_quotes--;
++			d = zgen_quotes;
++			if (css_computed_quotes(style, &q) == CSS_QUOTES_STRING &&
++					q != NULL)
++				while (q[pairs * 2] != NULL && q[pairs * 2 + 1] != NULL)
++					pairs++;
++			if (pairs > 0) {
++				lwc_string *s = q[2 * (d < pairs ? d : pairs - 1) +
++						(open ? 0 : 1)];
++				zgen_add(&t, &len, lwc_string_data(s),
++						lwc_string_length(s));
++			} else {
++				/* (Firefox's for English: “ ” then ‘ ’; NetSurf's
++				 * default quotes are none, so none is these) */
++				zgen_add(&t, &len, d == 0 ?
++					(open ? "\xe2\x80\x9c" : "\xe2\x80\x9d") :
++					(open ? "\xe2\x80\x98" : "\xe2\x80\x99"), 3);
++			}
++			if (open)
++				zgen_quotes++;
++			break;
++		}
++		case CSS_COMPUTED_CONTENT_NO_OPEN_QUOTE:
++			zgen_quotes++;
++			break;
++		case CSS_COMPUTED_CONTENT_NO_CLOSE_QUOTE:
++			if (zgen_quotes > 0)
++				zgen_quotes--;
++			break;
++		default:
++			break;
++		}
++	}
++	return t;
++}
++
++/* a text box of the pseudo element's text into container (made when NULL,
++ * under parent); its trailing space kept as the box's space */
++static struct box *zgen_text_box(html_content *content, struct box *parent,
++		struct box *container, const css_computed_style *style,
++		const char *text)
++{
++	struct box *tb;
++	if (container == NULL) {
++		container = box_create(NULL, NULL, false, NULL, NULL, NULL,
++				NULL, content->bctx);
++		if (container == NULL)
++			return NULL;
++		container->type = BOX_INLINE_CONTAINER;
++		box_add_child(parent, container);
++	}
++	tb = box_create(NULL, (css_computed_style *) style, false, NULL, NULL,
++			NULL, NULL, content->bctx);
++	if (tb == NULL)
++		return NULL;
++	tb->type = BOX_TEXT;
++	tb->text = talloc_strdup(content->bctx, text);
++	if (tb->text == NULL)
++		return NULL;
++	tb->length = strlen(tb->text);
++	if (tb->length > 1 && tb->text[tb->length - 1] == ' ') {
++		tb->space = UNKNOWN_WIDTH;
++		tb->length--;
++	}
++	box_add_child(container, tb);
++	return tb;
++}
++
++/* an inline pseudo element: an inline box with its text and its end (so
++ * its padding, border and background are drawn), or an inline block,
++ * into the inline container ic */
++static void zgen_inline(html_content *content, struct box *ic,
++		const css_computed_style *style, const char *text, bool block)
++{
++	struct box *b = box_create(NULL, (css_computed_style *) style, false,
++			NULL, NULL, NULL, NULL, content->bctx), *e;
++	if (b == NULL)
++		return;
++	b->type = block ? BOX_INLINE_BLOCK : BOX_INLINE;
++	box_add_child(ic, b);
++	if (block) {
++		zgen_text_box(content, b, NULL, style, text);
++		return;
++	}
++	zgen_text_box(content, NULL, ic, style, text);
++	e = box_create(NULL, (css_computed_style *) style, false, NULL, NULL,
++			NULL, NULL, content->bctx);
++	if (e == NULL)
++		return;
++	e->type = BOX_INLINE_END;
++	box_add_child(ic, e);
++	b->inline_end = e;
++	e->inline_end = b;
++}
++
+ static void
+ box_construct_generate(dom_node *n,
+ 		       html_content *content,
+@@ -328,42 +530,101 @@ box_construct_generate(dom_node *n,
+ 		       const css_computed_style *style)
+ {
+ 	struct box *gen = NULL;
+-	enum css_display_e computed_display;
++	enum css_display_e d;
+ 	const css_computed_content_item *c_item;
+-
+-	/* Nothing to generate if the parent box is not a block */
+-	if (box->type != BOX_BLOCK)
+-		return;
+-
+-	/* To determine if an element has a pseudo element, we select
+-	 * for it and test to see if the returned style's content
+-	 * property is set to normal. */
++	char *text;
++	bool flex = box->type == BOX_FLEX || box->type == BOX_INLINE_FLEX;
++
++	/* (Zenix patch 0027) content generated: its text in an inline text
++	 * box (in the box's inline container, or after an inline box), in an
++	 * inline block or a block of its own for those displays; counters
++	 * and quotes kept in document order. NetSurf 3.11 made only an empty
++	 * block (the clearfix hack). */
+ 	if (style == NULL ||
+ 			css_computed_content(style, &c_item) ==
+-			CSS_CONTENT_NORMAL) {
+-		/* No pseudo element */
++			CSS_CONTENT_NORMAL ||
++			css_computed_content(style, &c_item) ==
++			CSS_CONTENT_NONE)
++		return;
++	if (box->type != BOX_BLOCK && box->type != BOX_INLINE_BLOCK &&
++			box->type != BOX_TABLE_CELL && !flex &&
++			box->type != BOX_INLINE)
++		return;
++	d = ns_computed_display(style, false);
++	if (d == CSS_DISPLAY_NONE)
++		return;
++	zgen_apply_counters(style);
++	text = zgen_text(n, style);
++	if (text == NULL)
+ 		return;
+-	}
+-
+-	/* create box for this element */
+-	computed_display = ns_computed_display(style, box_is_root(n));
+-	if (computed_display == CSS_DISPLAY_BLOCK ||
+-			computed_display == CSS_DISPLAY_TABLE) {
+-		/* currently only support block level boxes */
+ 
++	if (box->type == BOX_INLINE) {
++		/* after the inline box (::before) or its last child
++		 * (::after, before its INLINE_END comes) */
++		if (text[0] != 0 && box->parent != NULL &&
++				box->parent->type == BOX_INLINE_CONTAINER)
++			zgen_inline(content, box->parent, style, text,
++					d == CSS_DISPLAY_INLINE_BLOCK);
++	} else if (flex || d == CSS_DISPLAY_BLOCK || d == CSS_DISPLAY_TABLE ||
++			d == CSS_DISPLAY_FLEX || d == CSS_DISPLAY_LIST_ITEM ||
++			css_computed_position(style) == CSS_POSITION_ABSOLUTE ||
++			css_computed_position(style) == CSS_POSITION_FIXED ||
++			css_computed_float(style) == CSS_FLOAT_LEFT ||
++			css_computed_float(style) == CSS_FLOAT_RIGHT) {
+ 		/** \todo Not wise to drop const from the computed style */
+ 		gen = box_create(NULL, (css_computed_style *) style,
+ 				false, NULL, NULL, NULL, NULL, content->bctx);
+-		if (gen == NULL) {
+-			return;
++		if (gen != NULL) {
++			gen->type = BOX_BLOCK;
++			if (css_computed_float(style) == CSS_FLOAT_LEFT ||
++					css_computed_float(style) ==
++					CSS_FLOAT_RIGHT) {
++				/* (as box_construct_element floats one) */
++				struct box *flt = box_create(NULL, NULL, false,
++						NULL, NULL, NULL, NULL,
++						content->bctx);
++				struct box *ic = box->last != NULL &&
++					box->last->type == BOX_INLINE_CONTAINER ?
++					box->last : NULL;
++				if (flt != NULL && ic == NULL) {
++					ic = box_create(NULL, NULL, false, NULL,
++						NULL, NULL, NULL, content->bctx);
++					if (ic != NULL) {
++						ic->type = BOX_INLINE_CONTAINER;
++						box_add_child(box, ic);
++					}
++				}
++				if (flt != NULL && ic != NULL) {
++					flt->type = css_computed_float(style) ==
++						CSS_FLOAT_LEFT ? BOX_FLOAT_LEFT :
++						BOX_FLOAT_RIGHT;
++					box_add_child(ic, flt);
++					box_add_child(flt, gen);
++				}
++			} else {
++				box_add_child(box, gen);
++			}
++			if (text[0] != 0)
++				zgen_text_box(content, gen, NULL, style, text);
+ 		}
+-
+-		/* set box type from computed display */
+-		gen->type = box_map[ns_computed_display(
+-				style, box_is_root(n))];
+-
+-		box_add_child(box, gen);
++	} else if (text[0] != 0) {
++		struct box *ic = box->last != NULL &&
++				box->last->type == BOX_INLINE_CONTAINER ?
++				box->last : NULL;
++		if (ic == NULL) {
++			ic = box_create(NULL, NULL, false, NULL, NULL, NULL,
++					NULL, content->bctx);
++			if (ic == NULL) {
++				free(text);
++				return;
++			}
++			ic->type = BOX_INLINE_CONTAINER;
++			box_add_child(box, ic);
++		}
++		zgen_inline(content, ic, style, text,
++				d == CSS_DISPLAY_INLINE_BLOCK);
+ 	}
++	free(text);
+ }
+ 
+ 
+@@ -651,8 +912,16 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+ 			css_computed_position(box->style) != CSS_POSITION_FIXED)
+ 		box->type = BOX_BLOCK;
+ 
+-	/* Handle the :before pseudo element */
+-	if (!(box->flags & IS_REPLACED)) {
++	/* (Zenix patch 0027) the element's counters, then its ::before */
++	if (props.node_is_root)
++		zgen_reset();
++	if (box->type != BOX_NONE && ns_computed_display(box->style,
++			props.node_is_root) != CSS_DISPLAY_NONE)
++		zgen_apply_counters(box->style);
++
++	/* Handle the :before pseudo element (an inline box's once it is in
++	 * its inline container, below) */
++	if (!(box->flags & IS_REPLACED) && box->type != BOX_INLINE) {
+ 		box_construct_generate(ctx->n, ctx->content, box,
+ 				box->styles->styles[CSS_PSEUDO_ELEMENT_BEFORE]);
+ 	}
+@@ -751,6 +1020,10 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+ 		assert(props.inline_container != NULL);
+ 
+ 		box_add_child(props.inline_container, box);
++		if (box->type == BOX_INLINE && !(box->flags & IS_REPLACED) &&
++				*convert_children)
++			box_construct_generate(ctx->n, ctx->content, box,
++				box->styles->styles[CSS_PSEUDO_ELEMENT_BEFORE]);
+ 	} else {
+ 		if (ns_computed_display(box->style, props.node_is_root) ==
+ 				CSS_DISPLAY_LIST_ITEM) {
+@@ -1002,6 +1275,11 @@ static void box_construct_element_after(dom_node *n, html_content *content)
+ 					props.inline_container);
+ 		}
+ 
++		/* (Zenix patch 0027) an inline box's ::after, before its end */
++		if (!(box->flags & IS_REPLACED) && box->styles != NULL)
++			box_construct_generate(n, content, box,
++				box->styles->styles[CSS_PSEUDO_ELEMENT_AFTER]);
++
+ 		inline_end = box_create(NULL, box->style, false,
+ 				box->href, box->target, box->title,
+ 				box->id == NULL ? NULL :
 --- a/netsurf/content/handlers/html/box_inspect.c
 +++ b/netsurf/content/handlers/html/box_inspect.c
 @@ -945,3 +945,54 @@ float box_transform_scale(const struct box *box)
@@ -142,6 +534,208 @@ From: Zenix (2026-12-18).
  static inline bool box_is_first_child(struct box *b)
  {
  	return (b->parent == NULL || b == b->parent->children);
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -3013,6 +3013,33 @@ place_float_below(struct box *c, int width, int cx, int y, struct box *cont)
+ }
+ 
+ 
++/* (Zenix patch 0027) the Go family's ascent and descent at a style's font
++ * size, rounded as line_height() has them */
++static void layout_font_ad(const css_unit_ctx *uc,
++		const css_computed_style *style, int *a, int *d)
++{
++	css_fixed em = css_unit_len2device_px(style, uc, F_1, CSS_UNIT_EM);
++	if (em > INTTOFIX(1000) || em < 0)
++		em = INTTOFIX(1000);
++	*a = ((((em * 1935 / 32) + 512) / 1024) + 63) / 64;
++	*d = ((((em * 432 / 32) + 512) / 1024) + 63) / 64;
++}
++
++/* (Zenix patch 0027) whether a box holds text (a line), a few levels down */
++static bool layout_has_text(const struct box *b, int depth)
++{
++	const struct box *c;
++	int n = 0;
++	if (b->gadget != NULL)
++		return true;
++	if (depth > 4)
++		return false;
++	for (c = b->children; c != NULL && n < 64; c = c->next, n++)
++		if (c->type == BOX_TEXT || layout_has_text(c, depth + 1))
++			return true;
++	return false;
++}
++
+ /**
+  * Calculate line height from a style.
+  */
+@@ -3815,33 +3842,148 @@ layout_line(struct box *first,
+ 
+ 	assert(b != first || (move_y && 0 < used_height && (left || right)));
+ 
+-	/* handle vertical-align by adjusting box y values */
+-	/** \todo  proper vertical alignment handling */
+-	for (d = first; d != b; d = d->next) {
+-		if ((d->type == BOX_INLINE && d->inline_end) ||
+-				d->type == BOX_BR ||
+-				d->type == BOX_TEXT ||
+-				d->type == BOX_INLINE_END) {
++	/* (Zenix patch 0027) vertical alignment as CSS has it: every box's
++	 * baseline on the line's, the block's strut in the line (its line
++	 * height, its font's baseline in it), a text's baseline half its
++	 * leading above its font's ascent, an inline block's at its last
++	 * line's (a form field's at its text's), a picture's bottom margin
++	 * edge on the baseline; top, bottom, middle, text-top, text-bottom,
++	 * super, sub and lengths. Upstream put inline blocks and pictures at
++	 * the line's top and text at 0.75 of the leftover height. */
++	{
++		const struct css_unit_ctx *uc = &content->unit_len_ctx;
++		const css_computed_style *bs = first->parent != NULL &&
++				first->parent->parent != NULL ?
++				first->parent->parent->style : NULL;
++		int sa = 0, sd = 0, B = 0, bottom = 0, top_h = 0, ex = 0, pass;
++		bool any = false;
++		if (bs != NULL) {
++			layout_font_ad(uc, bs, &sa, &sd);
++			ex = (sa + sd) / 4;		/* (half the x-height) */
++		}
++		/* (the strut; not in quirks mode for a line without text) */
++		if (bs != NULL && !(content->quirks ==
++				DOM_DOCUMENT_QUIRKS_MODE_FULL &&
++				!has_text_children)) {
++			int lh = line_height(uc, bs);
++			B = (lh - sa - sd) / 2 + sa;
++			bottom = lh;			/* (the line's bottom) */
++		}
++		/* each box's height (hm) and baseline from its top (A) */
++		for (pass = 0; pass < 2; pass++)
++		for (d = (pass == 1 && bottom < top_h ? (bottom = top_h, first) :
++				first); d != b; d = d->next) {
++			int A, hm, va_off = 0, a = 0, dd = 0;
++			enum css_vertical_align_e va;
+ 			css_fixed value = 0;
+ 			css_unit unit = CSS_UNIT_PX;
+-			switch (css_computed_vertical_align(d->style, &value,
+-					&unit)) {
++			bool block = d->type == BOX_INLINE_BLOCK ||
++				(d->type == BOX_INLINE && d->inline_end == NULL);
++			if (!(d->type == BOX_TEXT || d->type == BOX_BR ||
++					d->type == BOX_INLINE ||
++					d->type == BOX_INLINE_END ||
++					d->type == BOX_INLINE_BLOCK) ||
++					d->style == NULL)
++				continue;
++			any = true;
++			layout_font_ad(uc, d->style, &a, &dd);
++			if (block) {
++				hm = d->margin[TOP] + d->border[TOP].width +
++					d->padding[TOP] + d->height +
++					d->padding[BOTTOM] +
++					d->border[BOTTOM].width +
++					d->margin[BOTTOM];
++				if (d->object != NULL || (d->gadget != NULL &&
++						(d->gadget->type == GADGET_CHECKBOX ||
++						d->gadget->type == GADGET_RADIO ||
++						d->gadget->type == GADGET_IMAGE)) ||
++						!layout_has_text(d, 0)) {
++					A = hm;		/* (bottom margin edge) */
++				} else {
++					/* its last line's baseline: a field's
++					 * text centred in it, else a line of
++					 * its own line height at its bottom */
++					int c = d->gadget != NULL ? d->height :
++						line_height(uc, d->style);
++					A = hm - d->margin[BOTTOM] -
++						d->border[BOTTOM].width -
++						d->padding[BOTTOM] -
++						(c - ((c - a - dd) / 2 + a));
++				}
++			} else {
++				hm = d->type == BOX_TEXT ? d->height :
++					line_height(uc, d->style);
++				A = (hm - a - dd) / 2 + a;
++			}
++			/* (a text straight in the block has the block's
++			 * style: a cell's vertical-align is not the text's) */
++			va = d->style == bs ? CSS_VERTICAL_ALIGN_BASELINE :
++				css_computed_vertical_align(d->style, &value,
++					&unit);
++			switch (va) {
+ 			case CSS_VERTICAL_ALIGN_SUPER:
+-			case CSS_VERTICAL_ALIGN_TOP:
+-			case CSS_VERTICAL_ALIGN_TEXT_TOP:
+-				/* already at top */
++				va_off = (sa + sd) / 3;
+ 				break;
+ 			case CSS_VERTICAL_ALIGN_SUB:
+-			case CSS_VERTICAL_ALIGN_BOTTOM:
+-			case CSS_VERTICAL_ALIGN_TEXT_BOTTOM:
+-				d->y += used_height - d->height;
++				va_off = -(sa + sd) / 5;
++				break;
++			case CSS_VERTICAL_ALIGN_SET:
++				va_off = unit == CSS_UNIT_PCT ?
++					FPCT_OF_INT_TOINT(value,
++					line_height(uc, d->style)) :
++					FIXTOINT(css_unit_len2device_px(
++					d->style, uc, value, unit));
+ 				break;
+ 			default:
+-			case CSS_VERTICAL_ALIGN_BASELINE:
+-				d->y += 0.75 * (used_height - d->height);
+ 				break;
+ 			}
++			if (pass == 0) {
++				/* the baseline and the depth below it */
++				if (va == CSS_VERTICAL_ALIGN_TOP ||
++						va == CSS_VERTICAL_ALIGN_BOTTOM) {
++					if (top_h < hm)
++						top_h = hm;
++					continue;
++				}
++				if (va == CSS_VERTICAL_ALIGN_MIDDLE)
++					A = hm / 2 + ex;
++				else if (va == CSS_VERTICAL_ALIGN_TEXT_TOP)
++					A = sa;
++				else if (va == CSS_VERTICAL_ALIGN_TEXT_BOTTOM)
++					A = hm - sd;
++				A += va_off;
++				if (B < A) {
++					bottom += A - B;
++					B = A;
++				}
++				if (bottom < B + hm - A)
++					bottom = B + hm - A;
++				continue;
++			}
++			/* pass 1: the box's top in the line */
++			if (va == CSS_VERTICAL_ALIGN_TOP)
++				A = B;
++			else if (va == CSS_VERTICAL_ALIGN_BOTTOM)
++				A = B - (bottom - hm);
++			else if (va == CSS_VERTICAL_ALIGN_MIDDLE)
++				A = hm / 2 + ex + va_off;
++			else if (va == CSS_VERTICAL_ALIGN_TEXT_TOP)
++				A = sa + va_off;
++			else if (va == CSS_VERTICAL_ALIGN_TEXT_BOTTOM)
++				A = hm - sd + va_off;
++			else
++				A += va_off;
++			if (block)
++				d->y = *y + B - A + d->margin[TOP] +
++					d->border[TOP].width;
++			else if (d->type == BOX_TEXT || d->type == BOX_BR)
++				d->y = *y + B - A;
++			else
++				d->y = *y + B - A + (hm - d->height) / 2 -
++					d->padding[TOP];
+ 		}
++		if (any)
++			used_height = bottom < top_h ? top_h : bottom;
+ 	}
+ 
+ 	/* handle clearance for br */
 --- a/netsurf/content/handlers/html/redraw.c
 +++ b/netsurf/content/handlers/html/redraw.c
 @@ -55,6 +55,8 @@

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Generated content</title>
+<style>
+body { margin: 8px; font-size: 14px; line-height: 18px; font-family: sans-serif }
+.crumbs { list-style: none; padding: 0; margin: 0 0 10px; display: flex }
+.crumbs li + li::before { content: "/"; padding: 0 6px; color: #999 }
+label.req::after { content: " *"; color: #c00 }
+.new::before { content: "NEW"; display: inline-block; background: #c00; color: #fff; font-size: 11px; padding: 0 4px; margin-right: 6px; border-radius: 3px }
+.tip { position: relative; display: inline-block; padding: 2px 6px; background: #eee }
+.tip::after { content: attr(data-tip); position: absolute; left: 0; top: 24px; background: #333; color: #fff; padding: 2px 6px; white-space: nowrap; font-size: 12px }
+.clear::after { content: ""; display: block; clear: both }
+.fl { float: left; width: 60px; height: 30px; background: #9cf }
+body { counter-reset: sec } h3 { counter-increment: sec; font-size: 16px; margin: 6px 0 } h3::before { content: counter(sec) ". " }
+q { color: #555 } .ext::after { content: " ↗" }
+</style></head><body>
+<ul class="crumbs" id="cr"><li id="c1">Home</li><li id="c2">Docs</li><li id="c3">Tables</li></ul>
+<p><label class="req" id="lb">Email</label></p>
+<p id="np"><span class="new" id="nw">A new feature</span> next to it</p>
+<p><span class="tip" id="tp" data-tip="A tooltip from attr()">hover me</span></p>
+<div class="clear" id="cl"><div class="fl"></div></div>
+<p id="after">After the cleared float</p>
+<h3 id="h1">Introduction</h3><h3 id="h2">Usage</h3>
+<p id="qp">She said <q id="q1">it is <q id="q2">fine</q> now</q> and left. <a class="ext" id="ex" href="#">Outside link</a></p>
+</body></html>
