@@ -302,6 +302,14 @@ box_get_style(html_content *c,
 }
 
 
+/* (Zenix patch 0026) exported interface documented in box_construct.h */
+css_select_results *box_style_of(html_content *c,
+		const css_computed_style *parent, dom_node *n)
+{
+	return box_get_style(c, parent, c->layout ? c->layout->style : NULL, n);
+}
+
+
 /**
  * Construct the box required for a generated element.
  *

@@ -143,6 +143,12 @@ struct column {
 	 * Whether all of column's cells are css positioned.
 	 */
 	bool positioned;
+
+	/** (Zenix patch 0026: Firefox's automatic table layout) a cell or
+	 * <col> gave the column a width (max is then that width), and the
+	 * largest percentage given it (0 to 1) */
+	bool spec;
+	float pct;
 };
 
 

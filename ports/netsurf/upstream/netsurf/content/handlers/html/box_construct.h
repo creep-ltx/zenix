@@ -104,6 +104,9 @@ nserror cancel_dom_to_box(void *box_conversion_context);
  */
 struct box *box_for_node(struct dom_node *node);
 
+/** (Zenix patch 0026) the style of a <col> or <colgroup>, which gets no box */
+struct css_select_results *box_style_of(struct html_content *c, const struct css_computed_style *parent, struct dom_node *n);
+
 /**
  * Extract a URL from a relative link, handling junk like whitespace and
  * attempting to read a real URL from "javascript:" links.

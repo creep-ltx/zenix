@@ -1661,6 +1661,15 @@ css_error node_presentational_hint(void *pw, void *node,
 		/* fall through */
 	case DOM_HTML_ELEMENT_TYPE_COL:
 		css_hint_vertical_align_table_cells(pw, node);
+		/* fall through (Zenix patch 0026: <col width>) */
+	case DOM_HTML_ELEMENT_TYPE_COLGROUP:
+		if (tag_type != DOM_HTML_ELEMENT_TYPE_TR &&
+				tag_type != DOM_HTML_ELEMENT_TYPE_THEAD &&
+				tag_type != DOM_HTML_ELEMENT_TYPE_TBODY &&
+				tag_type != DOM_HTML_ELEMENT_TYPE_TFOOT &&
+				tag_type != DOM_HTML_ELEMENT_TYPE_TH &&
+				tag_type != DOM_HTML_ELEMENT_TYPE_TD)
+			css_hint_width(pw, node);
 		break;
 	case DOM_HTML_ELEMENT_TYPE_APPLET:
 	case DOM_HTML_ELEMENT_TYPE_IMG:

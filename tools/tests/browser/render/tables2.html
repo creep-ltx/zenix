@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Tables 2</title>
+<style>
+body { font-size: 14px; line-height: 18px }
+table { margin-bottom: 10px }
+td, th { padding: 3px 6px }
+#a { border-collapse: collapse } #a td, #a th { border: 1px solid #aaa }
+#b { width: 600px; background: #eef }
+#c { width: 100% } #c td { background: #efe }
+#d { border-spacing: 0 }
+#e td { vertical-align: top }
+#f { width: 300px; table-layout: fixed } #f td { overflow: hidden; background: #fed }
+#g { width: 500px } #g td { background: #def }
+</style></head>
+<body>
+<table id="a"><tr id="ah"><th id="a1">Date</th><th id="a2">Description of the item</th><th id="a3">Amount</th><th id="a4">Status</th></tr>
+<tr><td id="a5">2026-12-01</td><td id="a6">A long description that has to wrap when the table runs out of room on a narrow page, because it is long and keeps going, and going, and going on and on, much longer than one line of text</td><td id="a7">1,234.00</td><td id="a8">Paid</td></tr></table>
+<table id="b"><tr><td id="b1" width="100">width=100</td><td id="b2">auto</td><td id="b3" width="25%">25 %</td></tr>
+<tr><td id="b4" colspan="3">one cell across all three columns of the table</td></tr></table>
+<table id="c"><tr><td id="c1">a</td><td id="c2">bb</td><td id="c3">a much longer cell</td></tr></table>
+<table id="d"><tr><td id="d1" colspan="2">a spanning cell that is wider than both its columns together</td></tr><tr><td id="d2">x</td><td id="d3">yy</td></tr></table>
+<table id="e"><tr><td id="e1">outer<table id="e2"><tr><td id="e3">inner one</td><td id="e4">inner two</td></tr></table></td><td id="e5">beside the nested table</td></tr></table>
+<table id="f"><tr><td id="f1">no width</td><td id="f2" style="width:50px">50px</td><td id="f3">no width either</td></tr></table>
+<table id="g"><tr><td id="g1" style="width:20%">20 %</td><td id="g2" style="width:20%">20 %</td><td id="g3">auto takes the rest</td></tr></table>
+</body></html>
