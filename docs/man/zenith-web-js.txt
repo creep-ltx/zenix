@@ -34,8 +34,18 @@ NOTES
     Step 3 of DESIGN D82 (docs/d82-browser.md sections 14 and 15: the
     sizes and the memory). It takes about 0.8 MB more than zenith-web on
     disk, and each page's scripts about 0.6 MB or more; a React app
-    such as lastguide several MB. Canvas 2D and Web Audio are not there
-    yet (step 4).
+    such as lastguide several MB.
+
+    Canvas 2D (DESIGN D90): paths, fills, strokes, gradients, clips,
+    drawImage, getImageData and putImageData; no text is drawn in a
+    canvas (measureText works). A canvas is at most 2048 x 2048 and
+    4 MB, a page's canvases 8 MB. Typed arrays keep their elements
+    little-endian, as on every other browser's CPU. Web Audio: an
+    AudioContext with ScriptProcessorNode, AudioBufferSourceNode,
+    OscillatorNode and GainNode, played through sndd(8) at 22 kHz,
+    8-bit stereo; no filters, panners or worklets, WAV only for
+    decodeAudioData. A 68020 cannot mix sound in JavaScript at that
+    rate: it stutters there, and the window keeps answering. No WebGL.
 
     SVG: inline <svg> elements (also those a script makes, as icon
     libraries such as Lucide do) and SVG pictures are drawn, through
@@ -64,4 +74,4 @@ NOTES
     are dropped.
 
 SEE ALSO
-    zenith-web(1), docs/d82-browser.md, docs/d90-modern-web.md
+    zenith-web(1), sndd(8), docs/d82-browser.md, docs/d90-modern-web.md

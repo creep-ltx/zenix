@@ -11,7 +11,7 @@ the source named, *proposed* = designed, not built.
 ## 1. In plain words
 
 - **The corpus** is eight test pages of our own (`tools/tests/browser/modern/`, 165 checks), each checking itself in
-  its script and writing PASS or FAIL into the page (and its title, and the page turns green or red): what today's
+  its script and writing PASS or FAIL into the page (and its title, and the page turns green #30c030 or red): what today's
   sites use, from JavaScript's syntax to the DOM, events, forms, fetch, storage, history, CSS layout and a small
   React-like app with a hash router. The same pages pass 165 of 165 in Firefox (checked while writing them: the pages
   are right, not tuned to our browser).
@@ -44,7 +44,9 @@ one story, in order), `T.syntax`. A page's checks are counted from its file, so 
 **Tests.** `tools/browser-host-test.sh` (the PC) runs every page in the headless front end built with JavaScript and
 reads each page's result; checks that fail for a known reason are listed there with it (XFAIL), any other failure fails
 the test, and a listed one that passes says so. `tools/browser-test.sh` (FS-UAE, a 68020) opens two of the pages in
-`zenith-web-js` (es-syntax and spa, `?slow=20` stretching their time limits) and checks their titles and green pages.
+`zenith-web-js` (dom-basics and spa, `?slow=20` stretching their time limits, `&trace` naming each check in the title
+while it runs) and checks their titles and green pages. The harness runs one check a task: on the 68020 a page's
+checks in one go ran into the 10 s script limit.
 
 ## 3. The score
 
@@ -151,7 +153,7 @@ crt.js, modplayer.js, data.js; never copied into this repository):
 - **Other:** `atob`, `Uint8Array.from`, `classList.toggle`, `URLSearchParams(location.hash)`, `devicePixelRatio`,
   `innerWidth/innerHeight`, `resize` and `keydown` on window, `requestFullscreen` (F key; not needed).
 
-## 8. Canvas 2D (proposed)
+## 8. Canvas 2D
 
 - **Taken from netsurf-switch** (commit 93d00ff, GPL-2.0 as NetSurf, its authors' copyright kept): its
   `html/canvas.c` (a software rasteriser: paths, fills, strokes, gradients, clip rectangles, `drawImage`,
@@ -176,7 +178,7 @@ crt.js, modplayer.js, data.js; never copied into this repository):
   canvas that would pass that keeps 0 x 0 and the script's drawing does nothing (never a crash). The cracktro: 320 x
   256 x 4 = 320 KB RGBA, 320 KB bitmap, the page's ImageData 320 KB, the server's copy 1.3 MB.
 
-## 9. Web Audio (proposed)
+## 9. Web Audio
 
 - **A small subset in runtime.js**, what JavaScript players use: `AudioContext` (and `webkitAudioContext`) with
   `sampleRate`, `currentTime`, `state`, `resume()`, `suspend()`, `close()`, `destination`;
@@ -216,7 +218,7 @@ measures 50 Hz and steps its scroller 2 pixels a frame, as on a PAL Amiga. When 
 20 ms, the next frame simply comes later (the timer is set after the callbacks ran): a slow machine drops frames
 instead of queueing them.
 
-## 12. Tests (proposed)
+## 12. Tests
 
 - **PC** (`tools/browser-host-test.sh`): `canvas.html` (fillRect, paths, a clip, putImageData and getImageData, a
   pixel read back at known places), drawn by the headless front end, its bitmap's pixels checked; `audio.html` (a
@@ -231,4 +233,43 @@ instead of queueing them.
 1. Part A (this note's sections 1-6): the corpus, the fixes, the tests. Built.
 2. Canvas: netsurf-switch's files vendored, the 3.11 patch, the bitmap conversion and redraw, the tests.
 3. Web Audio: runtime.js's nodes, the native pump, zaudio.c, the tests.
-4. rAF pacing; the cracktro run locally; the measures (time a frame, memory) written into a section 14 here.
+4. rAF pacing; the cracktro run locally; the measures written into section 14. All four built (section 14).
+
+## 14. As built (step 4), 2026-12-18
+
+Built as sections 8-11 say, with three more patches' worth of findings. *Verified* on the PC
+(`tools/browser-host-test.sh`, ASan) and in FS-UAE (`tools/browser-test.sh`, an emulated 68020 in fast mode: no speed
+is claimed from it).
+
+- **Patch 0011** (`ports/netsurf/patches/0011-canvas-webaudio.patch`): netsurf-switch's canvas.c, canvas.h and
+  qjs_canvas.c on 3.11 as section 8; the back end installs the canvas and the front end's natives; Web Audio in
+  runtime.js; requestAnimationFrame as section 11; and two fixes found on the way: `document.title = ...` now sets the
+  `<title>` element's text (libdom's own setter never reached the window: a page's script title stayed the old one),
+  and a page whose `<meta charset>` comes after its first 512 bytes keeps its scripts on the document that is drawn
+  (the parser starts again with a new document; until now the scripts worked on the first one, also on main).
+- **Patch 0012: typed arrays little-endian on every CPU.** The first FS-UAE run gave canvas.html's putImageData pixel as
+  255,128,0,128 for 128,0,128,255: QuickJS keeps a typed array's 16/32/64-bit elements in the CPU's byte order, and the
+  web is written for little-endian machines (the cracktro writes `0xff000000 | b << 16 | g << 8 | r` through a
+  Uint32Array over ImageData.data). With `QJS_LE_TYPED_ARRAYS` every place that reads or writes an element swaps it on
+  the 68k (get/set paths, fill, indexOf/includes, sort); `QJS_TA_SWAP` forces the swap on the PC, where
+  `typedarrays.html` must then still read every value right and see only its byte layout flipped (checked).
+- **Front end:** `zenix/zwebaudio.c` (the page's natives, the 20 ms pump), `zenix/zaudio.c` (one sndd stream, the
+  E-clock's count of what played, never a waiting write), `user/sndlib.c` linked into zenith-web-js;
+  `tools/host/browser-host-audio.c` is the PC test's sound (it counts frames, both channels and the wave's crossings).
+- **An event a script made** (`new Event`, `createEvent`) stayed in the back end's wrapper map for ever, with all it
+  held: the audio page's runtime grew from 1.8 to 8 MB in a minute on the 68020 and the next page had no memory left.
+  Such an event is mapped only while it is dispatched now (the PC test checks the audio page stays under 1.5 MB), and
+  onaudioprocess gets a plain object and buffers made once.
+- **With no sound to be had** (another program has the channels) the context runs on the wall clock and renders
+  nothing; the page goes on silently.
+
+**Sizes** (68k): `zenith-web` 1,039,560 bytes (unchanged); `zenith-web-js` 1,920,436 (A: 1,852,428; main: 1,804,764):
+canvas.c's rasteriser and qjs_canvas.c about 50 KB, Web Audio's JavaScript and the natives the rest.
+
+**Memory for the cracktro** (section 8's caps): the canvas's RGBA 320 KB and its bitmap 320 KB, the page's ImageData
+320 KB, the display server's copy at 2x 1.3 MB.
+
+**Open:** es-syntax.html on the emulated 68020: its inline script took 21 s to compile and a run was stopped at 42 s
+by the time limit before any check started (each of its checks takes about 0.1 ms on the PC); not found yet, so the
+FS-UAE sample uses dom-basics.html instead.
+

@@ -25,8 +25,8 @@ upstream/  NetSurf 3.11, pinned and never changed: netsurf-all-3.11.tar.gz from 
                      93d00ff098eba19c9a655da9a8ceeda3c9a1eae5 (2026-12-07; its archive
                      netsurf-switch-93d00ff.tar.gz, 40,883,311 bytes, sha256
                      157a196dbdfdb676e0ea7925df972e76c88b889503976cc1effede3405a17143): the QuickJS back end for
-                     NetSurf's js.h (quickjs.c, qjs_dom.c, qjs_native.c, qjs_module.c, qjs_private.h, runtime.js; not
-                     its qjs_canvas.c: step 4) and its box-tree rebuild.
+                     NetSurf's js.h (quickjs.c, qjs_dom.c, qjs_native.c, qjs_module.c, qjs_private.h, runtime.js),
+                     its box-tree rebuild and (step 4, D90) its canvas: html/canvas.[ch], qjs_canvas.c.
 patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendor.sh (decisions 2026-12-17 "NetSurf
            core patched for live re-layout"); each one's head says what it does, why, and where it came from:
            0001 live re-layout after scripts change a page, 0002 module scripts, 0003 form events, 0004 the QuickJS
@@ -38,8 +38,11 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            only for typing, a Path cookie on another port, new DocumentFragment(): section 17), 0010 the modern web
            (D90, docs/d90-modern-web.md: strings past ASCII, events, forms, history, Intl, import() from runtime.js,
            and the CSS rewrite hook and flex gap, which css.c, select.c and layout_flex.c take only when built with
-           ZWEB_JS: zenith-web-js's own copies of those three, netsurf.mk NS_JSCORE_SRCS). The memory patches
-           (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010 nothing).
+           ZWEB_JS: zenith-web-js's own copies of those three, netsurf.mk NS_JSCORE_SRCS), 0011 canvas 2D
+           (netsurf-switch's canvas.c and qjs_canvas.c on 3.11) and Web Audio's natives, document.title, a late
+           <meta charset>, script-made events, requestAnimationFrame, 0012 typed arrays little-endian on every CPU.
+           The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
+           nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
            libparserutils' charset aliases and hubbub's entities (their perl scripts), libcss's property parsers (its C
            generator), hubbub's element table (upstream runs gperf; the script writes the same table, searched by
@@ -56,7 +59,8 @@ zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, i
            page without JavaScript lets go of (D85, D87); zsys.c what the C library lacks: iconv, uname, zlib's gz calls; zjs.c zenith-web-js's
            hold on QuickJS: its memory, the time limit and Esc, the memory a page needs to start, the bytecode kept in
            ~/.cache; zsvg.c zenith-web-js's inline <svg>; zcssvar.c zenith-web-js's CSS
-           custom properties, var(), calc(), gap and grid as flex (D90)), override/
+           custom properties, var(), calc(), gap and grid as flex (D90); zwebaudio.c and zaudio.c Web Audio's sound
+           through sndd (D90)), override/
            (found ahead of upstream: utils/config.h turns off what the C library has not; content/fetchers/curl.h
            makes upstream's call to register curl register fetch_http.c), shim/ (headers other systems install:
            libdom's binding, sys/utsname.h, a small zlib.h; imgload-pre.h for display/lib/imgload.c's build here),

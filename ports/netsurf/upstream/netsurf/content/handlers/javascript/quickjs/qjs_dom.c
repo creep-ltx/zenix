@@ -279,6 +279,20 @@ JSValue qjs_dom_wrap_event(struct jsthread *t, struct dom_event *evt)
 	return obj;
 }
 
+/* a wrapper for an event a script made, not in the map (Zenix patch 0011:
+ * qjs_dispatchEvent maps it while it is dispatched) */
+static JSValue qjs_new_event_object(struct jsthread *t, struct dom_event *evt)
+{
+	JSValue obj = JS_NewObjectProtoClass(t->ctx, t->event_proto,
+					     t->heap->event_class);
+
+	if (JS_IsException(obj))
+		return obj;
+	dom_event_ref(evt);
+	JS_SetOpaque(obj, evt);
+	return obj;
+}
+
 static void qjs_node_finalizer(JSRuntime *rt, JSValue val)
 {
 	struct jsheap *heap = JS_GetRuntimeOpaque(rt);
@@ -537,8 +551,35 @@ qjs_dispatchEvent(JSContext *ctx, JSValueConst this_val,
 	if (evt == NULL)
 		return JS_FALSE;
 
-	dom_event_target_dispatch_event((dom_event_target *)node, evt,
-					&success);
+	{
+		/* an event made by a script is in the wrapper map only while it
+		 * is dispatched (its listeners see this object, with what the
+		 * script set on it); kept there for ever, every event a page made
+		 * and what it held stayed in memory (Zenix patch 0011: an
+		 * AudioContext's 25 KB a buffer) */
+		struct jsthread *t = qjs_thread(ctx);
+		char key[32];
+		JSValue had = JS_UNDEFINED;
+		bool added = false;
+
+		if (t != NULL) {
+			qjs_ptr_key(key, sizeof(key), evt);
+			had = JS_GetPropertyStr(ctx, t->event_map, key);
+			if (!JS_IsObject(had)) {
+				JS_SetPropertyStr(ctx, t->event_map, key,
+						  JS_DupValue(ctx, argv[0]));
+				added = true;
+			}
+			JS_FreeValue(ctx, had);
+		}
+		dom_event_target_dispatch_event((dom_event_target *)node, evt,
+						&success);
+		if (added && !t->closed) {
+			JSAtom atom = JS_NewAtom(ctx, key);
+			JS_DeleteProperty(ctx, t->event_map, atom, 0);
+			JS_FreeAtom(ctx, atom);
+		}
+	}
 	return JS_NewBool(ctx, success);
 }
 
@@ -2204,7 +2245,7 @@ doc_createEvent(JSContext *ctx, JSValueConst this_val,
 		return JS_NULL;
 	if (dom_event_create(&evt) != DOM_NO_ERR)
 		return JS_NULL;
-	ret = qjs_dom_wrap_event(t, evt);
+	ret = qjs_new_event_object(t, evt);
 	dom_event_unref(evt); /* wrapper holds its own ref */
 	return ret;
 }
@@ -2812,7 +2853,7 @@ qjs_event_ctor(JSContext *ctx, JSValueConst new_target,
 	dom_event_init(evt, type, bubbles, cancelable);
 	dom_string_unref(type);
 
-	ret = qjs_dom_wrap_event(t, evt);
+	ret = qjs_new_event_object(t, evt);
 	dom_event_unref(evt);
 	return ret;
 }
@@ -3043,6 +3084,7 @@ nserror qjs_dom_setup(struct jsthread *t)
 			ctx, global, "document",
 			qjs_dom_wrap_node(
 				t, (dom_node *)t->htmlc->document));
+		t->doc = t->htmlc->document;
 	}
 
 	/* location: the object lives at __ns_location; "location" itself
@@ -3366,6 +3408,22 @@ void qjs_dom_new_element(struct jsthread *t, struct dom_element *element)
 
 	if (t->closed)
 		return;
+
+	/* the parser started again with the encoding a late <meta charset>
+	 * gave (html.c html_process_encoding_change): a new document, which
+	 * "document" must be, else the page's scripts worked on the first
+	 * one, never drawn (Zenix patch 0011) */
+	if (t->htmlc != NULL && t->htmlc->document != NULL &&
+	    t->htmlc->document != t->doc) {
+		JSValue g = JS_GetGlobalObject(ctx);
+		JSValue r;
+		JS_SetPropertyStr(ctx, g, "document", qjs_dom_wrap_node(t,
+				(dom_node *)t->htmlc->document));
+		JS_FreeValue(ctx, g);
+		t->doc = t->htmlc->document;
+		r = qjs_call_helper(ctx, "__ns_docChanged", 0, NULL);
+		JS_FreeValue(ctx, r);
+	}
 
 	if (dom_node_get_node_name(element, &nodename) != DOM_NO_ERR)
 		return;

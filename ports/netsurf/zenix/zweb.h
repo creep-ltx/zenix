@@ -91,6 +91,11 @@ extern unsigned zjs_limit;              /* one script's run at most, ms */
 extern unsigned zjs_start_kb;           /* free memory a page's scripts need to start, KB */
 int zjs_event(void);                    /* -> ZJS_* since the last call, 0 none */
 void zjs_stop(void *jsheap);            /* a tab's scripts stopped (bw->jsheap) */
+/* zaudio.c (zenith-web-js, D90): Web Audio's sound through sndd; the PC's host test has its own */
+int zaudio_open(void);                  /* -> the rate, <= 0 none */
+int zaudio_room(void);                  /* -> frames that can be written now without waiting */
+int zaudio_write(const signed char *lr, unsigned frames);   /* interleaved left, right bytes -> 0, <0 gone */
+void zaudio_close(void);
 void zcssvar_init(void);                /* zcssvar.c (zenith-web-js): CSS custom properties, var() (D90) */
 const char *zcssvar_get(const char *name);
 extern int zcssvar_width;

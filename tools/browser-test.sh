@@ -17,7 +17,8 @@
 # machine with too little memory (8 MB of fast RAM holding the pretend card): the warning and the low-memory path.
 # Step 3 (section 14): a third and a fourth start: the script pages in zenith-web (no JavaScript) and, after F6, in
 # zenith-web-js (document.write, the DOM, a timer, a click handler, a form checked by its script, a script-heavy page,
-# two pages of D90's modern-web corpus (es-syntax, spa: their checks all pass, the page turns green),
+# two pages of D90's modern-web corpus (dom-basics, spa: their checks all pass, the page turns green), D90 step 4's
+# canvas page (its pixels read back), typed-array page (little-endian on the 68k) and audio page (a square wave; play -S while it plays: sndd's stream),
 # a runaway loop stopped by the time limit and one by Esc), F6 back, the setting "Always use JavaScript" followed by the
 # next start and turned off with Shift+F6. ZWEB_ONLY=js runs that part alone (no step 1 and 2, no other boot);
 # ZWEB_ONLY=sites the boot with 64 MB alone (Aminet's front page in zenith-web; the partner's sites in zenith-web-js);
@@ -63,6 +64,7 @@ python3 tools/browser-check.py siteserial > "$OUT/zs-script.txt" || exit 1
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > "$D/interfaces"
 printf '127.0.0.1\tlocalhost\n10.0.2.2\trsa.test aminet.test droppoint.test bytebandit.test\n' > "$D/hosts"
 head -c 64 /dev/urandom > "$D/seed"
+printf 'play -S > /home/user/snd.txt 2>&1\n' > "$D/snd.sh"     # (D90: sndd's state while audio.html plays)
 cat > "$D/setup.sh" <<'EOF2'
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
     ifconfig eth0 2>/dev/null | grep -q 'lease [0-9]' && break
@@ -74,7 +76,7 @@ EOF2
 R=ports/netsurf/upstream/netsurf/resources
 {
     echo "mkdir /root/zw"; echo "mkdir /etc/network"; echo "mkdir /etc/ssl"
-    for f in s.txt low.txt sites.txt setup.sh seed; do echo "rm /root/zw/$f"; echo "write $D/$f /root/zw/$f"; done
+    for f in s.txt low.txt sites.txt setup.sh seed snd.sh; do echo "rm /root/zw/$f"; echo "write $D/$f /root/zw/$f"; done
     echo "rm /etc/network/interfaces"; echo "write $D/interfaces /etc/network/interfaces"
     echo "rm /etc/hosts"; echo "write $D/hosts /etc/hosts"; echo "sif /etc/hosts mode 0100644"
     echo "rm /etc/ssl/anchors"; echo "write $T/tls/test.anchors /etc/ssl/anchors"; echo "sif /etc/ssl/anchors mode 0100644"
@@ -132,7 +134,8 @@ for f in local index page2 back scrolled tls cookie tab2 tab1 closed form get ty
     debugfs -R "dump /home/user/zw-$f.raw $OUT/zw-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zw-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$f.raw" 1024 640 4 "$OUT/zw-$f.png" >/dev/null 2>&1
 done
-for f in nojs js click short sent heavy modern-es modern-spa loop esc lastguide salary droppoint aminet64 back setting off; do
+debugfs -R "dump /home/user/snd.txt $OUT/snd.txt" "$B/zenix.hdf" >/dev/null 2>&1
+for f in nojs js click short sent heavy modern-dom modern-spa canvas typed audio loop esc lastguide salary droppoint aminet64 back setting off; do
     debugfs -R "dump /home/user/zwjs-$f.raw $OUT/zwjs-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zwjs-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zwjs-$f.raw" 1024 640 4 "$OUT/zwjs-$f.png" >/dev/null 2>&1
 done

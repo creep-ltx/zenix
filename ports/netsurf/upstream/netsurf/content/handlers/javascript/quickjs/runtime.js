@@ -2707,10 +2707,29 @@ global.requestIdleCallback = function (f) {
 };
 global.cancelIdleCallback = function (id) { clearTimeout(id); };
 var rafStart = ns.now();
+/* requestAnimationFrame (Zenix patch 0011, docs/d90-modern-web.md section 11): the callbacks of a frame run together
+ * with one timestamp from one timer, 20 ms (50 Hz, a PAL frame) after the frame asked; a frame whose scripts take
+ * longer simply comes later, so a slow machine drops frames instead of queueing them */
+var rafQ = [], rafSeq = 0, rafTimer = 0;
+function rafRun() {
+	rafTimer = 0;
+	var q = rafQ, t = ns.now() - rafStart;
+	rafQ = [];
+	for (var i = 0; i < q.length; i++) {
+		if (q[i].dead) continue;
+		try { q[i].f(t); } catch (e) { reportError(e); }
+	}
+}
 global.requestAnimationFrame = function (f) {
-	return setTimeout(function () { f(ns.now() - rafStart); }, 16);
+	if (typeof f !== 'function') throw new TypeError('requestAnimationFrame: not a function');
+	var id = ++rafSeq;
+	rafQ.push({ id: id, f: f, dead: false });
+	if (!rafTimer) rafTimer = setTimeout(rafRun, 20);
+	return id;
 };
-global.cancelAnimationFrame = function (id) { clearTimeout(id); };
+global.cancelAnimationFrame = function (id) {
+	for (var i = 0; i < rafQ.length; i++) if (rafQ[i].id === id) rafQ[i].dead = true;
+};
 
 global.performance = {
 	timeOrigin: Date.now(),
@@ -2856,7 +2875,7 @@ var sessionHist = null, sessionAt = 0;
 	method(loc, 'toString', function () { return cur(); });
 	method(loc, 'valueOf', function () { return loc; });
 	/* a link to a fragment of this page: an in-page entry (after the page's own handlers, which may cancel it) */
-	document.addEventListener('click', function (ev) {
+	var onLink = function (ev) {
 		if (ev.defaultPrevented || ev.button) return;
 		var a = ev.target && ev.target.closest && ev.target.closest('a[href]');
 		if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
@@ -2867,7 +2886,10 @@ var sessionHist = null, sessionAt = 0;
 		if (noHash(abs) !== noHash(cur())) return;
 		ev.preventDefault();
 		global.__ns_hashNav(abs);
-	});
+	};
+	document.addEventListener('click', onLink);
+	/* (the parser started again for a late <meta charset>: a new document, Zenix patch 0011) */
+	def(global, '__ns_docChanged', { value: function () { document.addEventListener('click', onLink); }, enumerable: false });
 })();
 var historyState = null;
 global.history = {
@@ -3360,6 +3382,21 @@ if (typeof global.Intl === 'undefined') {
 /* ------------------------------------------------------------------ */
 /* Document */
 
+/* document.title through the <title> element's text (Zenix patch 0011): libdom's own setter did not reach NetSurf's
+ * window title (it follows the element's text), so a page's document.title = ... was never shown */
+accessor(DocP, 'title', function () {
+	var t = this.querySelector('title');
+	return t ? toStr(t.textContent).replace(/[ \t\n\r\f]+/g, ' ').trim() : '';
+}, function (v) {
+	var t = this.querySelector('title');
+	if (!t) {
+		var h = this.head || this.documentElement;
+		if (!h) return;
+		t = this.createElement('title');
+		h.appendChild(t);
+	}
+	t.textContent = toStr(v);
+});
 accessor(DocP, 'activeElement', function () { return activeElement && activeElement.isConnected ? activeElement : this.body; });
 method(DocP, 'hasFocus', function () { return true; });
 accessor(DocP, 'visibilityState', function () { return 'visible'; });
@@ -3534,7 +3571,297 @@ global.speechSynthesis = { speak: function () {}, cancel: function () {}, getVoi
 global.Notification = function () {};
 global.Notification.permission = 'denied';
 global.Notification.requestPermission = function () { return Promise.resolve('denied'); };
-global.AudioContext = global.webkitAudioContext = undefined;
+/* Web Audio, a small part (Zenix patch 0011, docs/d90-modern-web.md section 9): what players written in JavaScript
+ * use. The graph is pulled from the destination: ScriptProcessorNode (onaudioprocess fills outputBuffer, run by
+ * bufferSize), AudioBufferSourceNode (start, stop, loop, playbackRate), OscillatorNode (sine, square, sawtooth,
+ * triangle), GainNode; the front end asks for frames every 20 ms (__ns_audio_pull) and plays them (zenith-web-js:
+ * through sndd). No filters, panners, analysers (silent ones), worklets or decoding but WAV. */
+(function () {
+	var ctxs = [];
+	function AudioParam(v) { this.value = v; this.defaultValue = v; }
+	['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime'].forEach(function (k) {
+		AudioParam.prototype[k] = function (v) { this.value = v; return this; };
+	});
+	AudioParam.prototype.cancelScheduledValues = function () { return this; };
+	function AudioBuffer(o, len, rate) {
+		if (typeof o === 'object' && o) { len = o.length; rate = o.sampleRate; o = o.numberOfChannels || 1; }
+		this.numberOfChannels = o | 0 || 1;
+		this.length = len | 0;
+		this.sampleRate = rate || 22050;
+		this.duration = this.length / this.sampleRate;
+		this._ch = [];
+		for (var i = 0; i < this.numberOfChannels; i++) this._ch.push(new Float32Array(this.length));
+	}
+	AudioBuffer.prototype.getChannelData = function (c) {
+		if (c >= this.numberOfChannels) throw new DOMException('no such channel', 'IndexSizeError');
+		return this._ch[c];
+	};
+	AudioBuffer.prototype.copyToChannel = function (src, c, at) { this._ch[c].set(src, at || 0); };
+	AudioBuffer.prototype.copyFromChannel = function (dst, c, at) { dst.set(this._ch[c].subarray(at || 0, (at || 0) + dst.length)); };
+	global.AudioBuffer = AudioBuffer;
+
+	function AudioNode(ctx) { this.context = ctx; this._ins = []; this.numberOfInputs = 1; this.numberOfOutputs = 1; this.channelCount = 2; }
+	AudioNode.prototype = Object.create(EventTarget.prototype);
+	AudioNode.prototype.connect = function (to) {
+		var d = to && to._ins ? to : null;
+		if (d && d._ins.indexOf(this) < 0) d._ins.push(this);
+		return to;
+	};
+	AudioNode.prototype.disconnect = function (to) {
+		var self = this;
+		(to ? [to] : this.context._nodes).forEach(function (n) {
+			var i = n._ins ? n._ins.indexOf(self) : -1;
+			if (i >= 0) n._ins.splice(i, 1);
+		});
+	};
+	/* the sum of the inputs, n frames (L and R), or null for silence */
+	AudioNode.prototype._mixIns = function (n, id) {
+		var L = null, R = null;
+		for (var i = 0; i < this._ins.length; i++) {
+			var o = this._ins[i]._out(n, id);
+			if (!o) continue;
+			if (!L) { L = new Float32Array(n); R = new Float32Array(n); }
+			for (var k = 0; k < n; k++) { L[k] += o[0][k]; R[k] += o[1][k]; }
+		}
+		return L ? [L, R] : null;
+	};
+	AudioNode.prototype._out = function (n, id) {
+		if (this._id === id) return this._last;
+		this._id = id;
+		this._last = this._render(n, id);
+		return this._last;
+	};
+	AudioNode.prototype._render = function (n, id) { return this._mixIns(n, id); };
+	function sub(C, init) {
+		C.prototype = Object.create(AudioNode.prototype);
+		C.prototype.constructor = C;
+		if (init) Object.keys(init).forEach(function (k) { C.prototype[k] = init[k]; });
+		return C;
+	}
+	var Gain = sub(function GainNode(ctx) { AudioNode.call(this, ctx); this.gain = new AudioParam(1); }, {
+		_render: function (n, id) {
+			var o = this._mixIns(n, id), g = +this.gain.value;
+			if (o && g !== 1) for (var k = 0; k < n; k++) { o[0][k] *= g; o[1][k] *= g; }
+			return o;
+		}
+	});
+	var Dest = sub(function AudioDestinationNode(ctx) { AudioNode.call(this, ctx); this.maxChannelCount = 2; this.numberOfOutputs = 0; });
+	var Script = sub(function ScriptProcessorNode(ctx, size, ins, outs) {
+		AudioNode.call(this, ctx);
+		size = size || 4096;
+		if ([256, 512, 1024, 2048, 4096, 8192, 16384].indexOf(size) < 0) throw new DOMException('bufferSize', 'IndexSizeError');
+		this.bufferSize = size;
+		this._outs = outs === undefined ? 2 : outs;
+		this._l = this._r = null;
+		this._at = 0;
+		this.onaudioprocess = null;
+	}, {
+		/* one buffer from the page: onaudioprocess and the audioprocess listeners fill outputBuffer (a plain
+		 * object as the event, the buffers made once and cleared: a buffer costs no memory) */
+		_process: function () {
+			if (!this._ob) {
+				this._ob = new AudioBuffer(Math.max(1, this._outs), this.bufferSize, this.context.sampleRate);
+				this._ib = new AudioBuffer(1, this.bufferSize, this.context.sampleRate);
+			}
+			var ob = this._ob, c, i;
+			for (c = 0; c < ob.numberOfChannels; c++) ob._ch[c].fill(0);
+			var ev = { type: 'audioprocess', target: this, currentTarget: this, outputBuffer: ob,
+				inputBuffer: this._ib, playbackTime: this.context.currentTime };
+			var h = this.onaudioprocess;
+			if (typeof h === 'function') { try { h.call(this, ev); } catch (e) { reportError(e); } }
+			var ls = this.__ns_listeners && this.__ns_listeners.audioprocess;
+			if (ls) {
+				ls = ls.slice();
+				for (i = 0; i < ls.length; i++) { try { ls[i].fn.call(this, ev); } catch (e) { reportError(e); } }
+			}
+			this._l = ob._ch[0];
+			this._r = ob.numberOfChannels > 1 ? ob._ch[1] : ob._ch[0];
+			this._at = 0;
+		},
+		_render: function (n) {
+			var L = new Float32Array(n), R = new Float32Array(n), got = 0;
+			while (got < n) {
+				if (!this._l || this._at >= this._l.length) this._process();
+				var l = this._l, r = this._r, at = this._at, take = Math.min(n - got, l.length - at);
+				for (var k = 0; k < take; k++) { L[got + k] = l[at + k]; R[got + k] = r[at + k]; }
+				this._at = at + take;
+				got += take;
+			}
+			return [L, R];
+		}
+	});
+	function Scheduled(C, init) {
+		return sub(C, Object.assign({
+			start: function (when) { this._start = when || 0; this._on = true; this.context._live(this); },
+			stop: function (when) { this._stop = when || 0; if (!when) this._end(); },
+			_end: function () {
+				if (!this._on) return;
+				this._on = false;
+				var self = this;
+				setTimeout(function () {
+					var ev = new Event('ended');
+					if (typeof self.onended === 'function') { try { self.onended(ev); } catch (e) { reportError(e); } }
+					self.dispatchEvent(ev);
+				}, 0);
+			}
+		}, init));
+	}
+	var Source = Scheduled(function AudioBufferSourceNode(ctx) {
+		AudioNode.call(this, ctx);
+		this.buffer = null; this.loop = false; this.loopStart = 0; this.loopEnd = 0;
+		this.playbackRate = new AudioParam(1); this.detune = new AudioParam(0);
+		this._pos = 0; this._on = false; this.onended = null; this.numberOfInputs = 0;
+	}, {
+		_render: function (n) {
+			var b = this.buffer;
+			if (!this._on || !b || this.context.currentTime < this._start) return null;
+			var L = new Float32Array(n), R = new Float32Array(n), cl = b.getChannelData(0), cr = b.numberOfChannels > 1 ? b.getChannelData(1) : cl;
+			var step = (+this.playbackRate.value || 1) * b.sampleRate / this.context.sampleRate, p = this._pos, len = b.length;
+			var ls = this.loop ? Math.floor((this.loopStart || 0) * b.sampleRate) : 0;
+			var le = this.loop && this.loopEnd > 0 ? Math.min(len, Math.floor(this.loopEnd * b.sampleRate)) : len;
+			for (var k = 0; k < n; k++) {
+				var i = p | 0;
+				if (i >= le) {
+					if (!this.loop || le <= ls) { this._end(); break; }
+					p = ls + (p - le); i = p | 0;
+				}
+				L[k] = cl[i]; R[k] = cr[i];
+				p += step;
+			}
+			this._pos = p;
+			if (this._stop && this.context.currentTime >= this._stop) this._end();
+			return [L, R];
+		}
+	});
+	var Osc = Scheduled(function OscillatorNode(ctx) {
+		AudioNode.call(this, ctx);
+		this.type = 'sine'; this.frequency = new AudioParam(440); this.detune = new AudioParam(0);
+		this._ph = 0; this._on = false; this.onended = null; this.numberOfInputs = 0;
+	}, {
+		_render: function (n) {
+			if (!this._on || this.context.currentTime < this._start) return null;
+			var L = new Float32Array(n), d = (+this.frequency.value) / this.context.sampleRate, ph = this._ph, t = this.type;
+			for (var k = 0; k < n; k++) {
+				L[k] = t === 'square' ? (ph < 0.5 ? 1 : -1) : t === 'sawtooth' ? 2 * ph - 1 :
+					t === 'triangle' ? (ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph) : Math.sin(2 * Math.PI * ph);
+				ph += d; if (ph >= 1) ph -= Math.floor(ph);
+			}
+			this._ph = ph;
+			if (this._stop && this.context.currentTime >= this._stop) this._end();
+			return [L, L];
+		}
+	});
+	var Silent = sub(function AnalyserNode(ctx) { AudioNode.call(this, ctx); this.fftSize = 2048; this.frequencyBinCount = 1024; }, {
+		getByteFrequencyData: function (a) { a.fill(0); }, getByteTimeDomainData: function (a) { a.fill(128); },
+		getFloatFrequencyData: function (a) { a.fill(-Infinity); }, getFloatTimeDomainData: function (a) { a.fill(0); }
+	});
+	var Pass = sub(function AudioNode2(ctx) { AudioNode.call(this, ctx); });   /* (filters, panners: passed through) */
+
+	function AudioContext(opts) {
+		if (!(this instanceof AudioContext)) throw new TypeError("Constructor AudioContext requires 'new'");
+		EventTarget.call(this);
+		var rate = ns.audioOpen ? ns.audioOpen() : 0;
+		this._open = rate > 0;
+		this.sampleRate = rate > 0 ? rate : 22050;
+		this.destination = new Dest(this);
+		this.state = 'running';
+		this.baseLatency = 0.2;
+		this.outputLatency = 0.2;
+		this.listener = {};
+		this._nodes = [this.destination];
+		this._frames = 0;
+		this._t0 = performance.now();
+		this.onstatechange = null;
+		ctxs.push(this);
+	}
+	AudioContext.prototype = Object.create(EventTarget.prototype);
+	AudioContext.prototype.constructor = AudioContext;
+	/* (with no sound to be had the clock still runs, by the wall clock, and nothing is rendered: no work for nothing) */
+	Object.defineProperty(AudioContext.prototype, 'currentTime', { get: function () {
+		return this._open || this.state === 'closed' ? this._frames / this.sampleRate : (performance.now() - this._t0) / 1000;
+	} });
+	AudioContext.prototype._add = function (n) { this._nodes.push(n); return n; };
+	AudioContext.prototype._live = function () {};
+	AudioContext.prototype._state = function (s) {
+		if (this.state === s) return Promise.resolve();
+		this.state = s;
+		var self = this;
+		setTimeout(function () {
+			var ev = new Event('statechange');
+			if (typeof self.onstatechange === 'function') self.onstatechange(ev);
+			self.dispatchEvent(ev);
+		}, 0);
+		return Promise.resolve();
+	};
+	AudioContext.prototype.resume = function () { return this.state === 'closed' ? Promise.reject(new DOMException('closed', 'InvalidStateError')) : this._state('running'); };
+	AudioContext.prototype.suspend = function () { return this._state('suspended'); };
+	AudioContext.prototype.close = function () {
+		var i = ctxs.indexOf(this);
+		if (i >= 0) ctxs.splice(i, 1);
+		if (this._open && ns.audioClose) ns.audioClose();
+		this._open = false;
+		return this._state('closed');
+	};
+	AudioContext.prototype.createGain = function () { return this._add(new Gain(this)); };
+	AudioContext.prototype.createScriptProcessor = function (size, ins, outs) { return this._add(new Script(this, size, ins, outs)); };
+	AudioContext.prototype.createBufferSource = function () { return this._add(new Source(this)); };
+	AudioContext.prototype.createOscillator = function () { return this._add(new Osc(this)); };
+	AudioContext.prototype.createAnalyser = function () { return this._add(new Silent(this)); };
+	['createBiquadFilter', 'createStereoPanner', 'createPanner', 'createDynamicsCompressor', 'createConvolver', 'createDelay',
+	 'createWaveShaper', 'createChannelMerger', 'createChannelSplitter'].forEach(function (k) {
+		AudioContext.prototype[k] = function () {
+			var p = this._add(new Pass(this));
+			p.frequency = new AudioParam(350); p.Q = new AudioParam(1); p.gain = new AudioParam(0); p.pan = new AudioParam(0);
+			p.delayTime = new AudioParam(0); p.threshold = new AudioParam(-24);
+			return p;
+		};
+	});
+	AudioContext.prototype.createBuffer = function (ch, len, rate) { return new AudioBuffer(ch, len, rate); };
+	/* decodeAudioData: WAV (8- or 16-bit PCM) only */
+	AudioContext.prototype.decodeAudioData = function (ab, ok, fail) {
+		var self = this;
+		return new Promise(function (res, rej) {
+			try {
+				var v = new DataView(ab), str = function (o) { return String.fromCharCode(v.getUint8(o), v.getUint8(o + 1), v.getUint8(o + 2), v.getUint8(o + 3)); };
+				if (str(0) !== 'RIFF' || str(8) !== 'WAVE') throw new DOMException('only WAV is decoded here', 'EncodingError');
+				var o = 12, fmt = null, data = null;
+				while (o + 8 <= v.byteLength) {
+					var id = str(o), sz = v.getUint32(o + 4, true);
+					if (id === 'fmt ') fmt = { ch: v.getUint16(o + 10, true), rate: v.getUint32(o + 12, true), bits: v.getUint16(o + 22, true), fmt: v.getUint16(o + 8, true) };
+					if (id === 'data') data = { at: o + 8, n: Math.min(sz, v.byteLength - o - 8) };
+					o += 8 + sz + (sz & 1);
+				}
+				if (!fmt || !data || fmt.fmt !== 1 || (fmt.bits !== 8 && fmt.bits !== 16)) throw new DOMException('not a PCM WAV', 'EncodingError');
+				var bpf = fmt.ch * fmt.bits / 8, frames = Math.floor(data.n / bpf), b = new AudioBuffer(fmt.ch, frames, fmt.rate);
+				for (var c = 0; c < fmt.ch; c++) {
+					var d = b.getChannelData(c);
+					for (var i = 0; i < frames; i++) {
+						var at = data.at + i * bpf + c * fmt.bits / 8;
+						d[i] = fmt.bits === 8 ? (v.getUint8(at) - 128) / 128 : v.getInt16(at, true) / 32768;
+					}
+				}
+				if (ok) ok(b);
+				res(b);
+			} catch (e) { if (fail) fail(e); rej(e); }
+		});
+	};
+	AudioContext.prototype.getOutputTimestamp = function () { return { contextTime: this.currentTime, performanceTime: performance.now() }; };
+	global.AudioContext = global.webkitAudioContext = AudioContext;
+	global.OfflineAudioContext = undefined;
+	global.AudioNode = AudioNode; global.GainNode = Gain; global.ScriptProcessorNode = Script;
+	global.AudioBufferSourceNode = Source; global.OscillatorNode = Osc; global.AudioParam = AudioParam;
+	/* the front end's call (zwebaudio.c): n frames of the playing context, [Float32Array L, Float32Array R] */
+	var pullId = 0;
+	def(global, '__ns_audio_pull', { value: function (n) {
+		var c = null;
+		for (var i = ctxs.length - 1; i >= 0; i--) if (ctxs[i]._open) { c = ctxs[i]; break; }
+		if (!c) return null;
+		if (c.state !== 'running') return null;
+		var o = c.destination._mixIns(n, ++pullId);
+		c._frames += n;
+		return o;
+	}, enumerable: false });
+})();
 
 /* unhandled promise rejections are reported, not fatal */
 global.addEventListener('unhandledrejection', function () {});

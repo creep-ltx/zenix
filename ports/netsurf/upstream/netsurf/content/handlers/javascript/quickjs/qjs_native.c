@@ -61,6 +61,7 @@
 #include <limits.h>
 #include "html/layout_internal.h"
 #include "html/form_internal.h"
+#include "html/canvas.h"
 
 #include "javascript/quickjs/qjs_private.h"
 
@@ -779,6 +780,9 @@ void qjs_native_closethread(struct jsthread *t)
 
 	if (t->bw != NULL)      /* (a history.back() not yet done: Zenix patch 0010) */
 		guit->misc->schedule(-1, nat_history_back_cb, t->bw);
+	if (t->htmlc != NULL)	/* (its canvases' redraws: Zenix patch 0011) */
+		html_canvas_closethread(t->htmlc);
+	qjs_platform_closethread(t);
 
 	for (f = nat_fetches; f != NULL; f = next) {
 		next = f->next;
@@ -1340,7 +1344,8 @@ void qjs_native_setup(struct jsthread *t)
 	JS_SetPropertyFunctionList(ctx, ns, nat_funcs,
 			sizeof(nat_funcs) / sizeof(nat_funcs[0]));
 	qjs_modules_install(t, ns);
-	/* (Zenix patch 0004: no qjs_canvas.c before step 4) */
+	qjs_canvas_install(t, ns);	/* (Zenix patch 0011: step 4) */
+	qjs_platform_natives(t, ns);	/* (the front end's: Web Audio's sound) */
 	JS_DefinePropertyValueStr(ctx, global, "__ns", ns,
 			JS_PROP_CONFIGURABLE);
 	JS_FreeValue(ctx, global);

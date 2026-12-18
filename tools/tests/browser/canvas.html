@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- DESIGN D90 (docs/d90-modern-web.md section 12): canvas 2D. The canvas (64 x 48, shown at 128 x 96) is drawn with
+     fillRect, a path, an arc, a clip, putImageData and drawImage of itself, then read back with getImageData at known
+     places; the title says "Canvas PASS" or "Canvas FAIL: ..." and the page turns teal (#20a0a0) or red. The first
+     pixel is the background #e08020 (tools/browser-host-test.sh reads the drawn picture's first pixel and size). -->
+<html><head><meta charset="utf-8"><title>Canvas</title>
+<style>body { background: #f0f0d0; margin: 8px; } #c { width: 128px; height: 96px; display: block; }</style></head>
+<body>
+<canvas id="c" width="64" height="48">no canvas</canvas>
+<p id="r">waiting</p>
+<script>
+var c = document.getElementById('c'), g = c.getContext('2d'), bad = [];
+function px(x, y) { var d = g.getImageData(x, y, 1, 1).data; return [d[0], d[1], d[2], d[3]].join(','); }
+function want(what, x, y, rgba) { var got = px(x, y); if (got !== rgba) bad.push(what + ' ' + got); }
+if (!g) bad.push('no 2d context');
+else {
+    g.fillStyle = '#e08020'; g.fillRect(0, 0, 64, 48);
+    g.fillStyle = 'rgb(0, 0, 255)'; g.fillRect(4, 4, 8, 8);                         /* a blue square */
+    g.beginPath(); g.moveTo(20, 4); g.lineTo(36, 4); g.lineTo(20, 20); g.closePath();
+    g.fillStyle = '#00ff00'; g.fill();                                               /* a green triangle */
+    g.beginPath(); g.arc(48, 12, 8, 0, Math.PI * 2); g.fillStyle = 'rgba(255,0,0,1)'; g.fill();   /* a red disc */
+    g.save(); g.beginPath(); g.rect(0, 24, 16, 8); g.clip();
+    g.fillStyle = '#ffffff'; g.fillRect(0, 24, 32, 24); g.restore();                 /* white, clipped to 16 x 8 */
+    var im = g.createImageData(8, 8), u = new Uint32Array(im.data.buffer);
+    for (var i = 0; i < u.length; i++) u[i] = 0xff800080;                            /* (bytes 80 00 80 ff: purple) */
+    g.putImageData(im, 40, 32);
+    g.globalAlpha = 0.5; g.fillStyle = '#000000'; g.fillRect(56, 40, 8, 8); g.globalAlpha = 1;
+    want('background', 1, 46, '224,128,32,255');
+    want('fillRect', 8, 8, '0,0,255,255');
+    want('path fill', 22, 6, '0,255,0,255');
+    want('outside the path', 34, 18, '224,128,32,255');
+    want('arc', 48, 12, '255,0,0,255');
+    want('clip inside', 8, 28, '255,255,255,255');
+    want('clip outside', 24, 28, '224,128,32,255');
+    want('putImageData', 44, 36, '128,0,128,255');
+    var half = px(60, 44).split(',').map(Number);
+    if (Math.abs(half[0] - 112) > 2 || Math.abs(half[1] - 64) > 2) bad.push('globalAlpha ' + half);
+    if (c.width !== 64 || c.height !== 48) bad.push('size ' + c.width + 'x' + c.height);
+    if (!(g instanceof CanvasRenderingContext2D)) bad.push('instanceof');
+}
+document.title = bad.length ? 'Canvas FAIL: ' + bad.join('; ') : 'Canvas PASS';
+document.getElementById('r').textContent = document.title;
+document.body.style.background = bad.length ? '#e03030' : '#20a0a0';
+</script>
+</body></html>

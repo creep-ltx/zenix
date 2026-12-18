@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- DESIGN D90 (docs/d90-modern-web.md section 8, Zenix patch 0012): typed arrays keep their elements little-endian
+     in their buffer on every CPU, as the web expects. "Values" checks (what an element reads back, fill, indexOf,
+     includes, sort, at, reverse, set, conversions) must pass everywhere; "layout" checks (the bytes under a 16, 32 or
+     64-bit element) pass on a little-endian layout only. The title: "Typed PASS" or "Typed FAIL: ...", with each
+     failing check named values: or layout:; the page turns purple (#a020a0) or red. -->
+<html><head><meta charset="utf-8"><title>Typed</title>
+<style>body { background: #f0f0d0; margin: 8px; }</style></head>
+<body><h1>Typed arrays</h1><p id="r">waiting</p>
+<script>
+var bad = [];
+function t(kind, what, fn) { var ok; try { ok = fn(); } catch (e) { ok = false; } if (ok !== true) bad.push(kind + ': ' + what); }
+t('values', 'Uint32 and Int32 read back', function () {
+    var u = new Uint32Array([0x11223344, 0xfffffffe]), i = new Int32Array([-2, 0x7fffffff]);
+    return u[0] === 0x11223344 && u[1] === 0xfffffffe && i[0] === -2 && i[1] === 0x7fffffff;
+});
+t('values', 'Uint16 and Int16 read back', function () {
+    var u = new Uint16Array(2), i = new Int16Array(1); u[0] = 0xabcd; u[1] = 70000; i[0] = -300;
+    return u[0] === 0xabcd && u[1] === 70000 - 65536 && i[0] === -300;
+});
+t('values', 'Float32 and Float64 read back', function () {
+    var f = new Float32Array([1.5, -0.25]), d = new Float64Array([Math.PI]);
+    return f[0] === 1.5 && f[1] === -0.25 && d[0] === Math.PI;
+});
+t('values', 'BigInt64 read back', function () { var b = new BigInt64Array([-5n, 1n << 40n]); return b[0] === -5n && b[1] === 1n << 40n; });
+t('values', 'fill', function () {
+    var u = new Uint32Array(4).fill(0xdeadbeef), f = new Float32Array(3).fill(2.5), s = new Int16Array(2).fill(-7);
+    return u[3] === 0xdeadbeef && f[2] === 2.5 && s[1] === -7;
+});
+t('values', 'indexOf and includes', function () {
+    var u = new Uint32Array([5, 0x01020304, 9]), f = new Float64Array([1, NaN, 2.5]), h = new Uint16Array([1, 0x0102]);
+    return u.indexOf(0x01020304) === 1 && f.indexOf(2.5) === 2 && f.includes(NaN) && h.lastIndexOf(0x0102) === 1;
+});
+t('values', 'sort', function () {
+    var i = new Int32Array([300, -1, 70000, 2]).sort(), f = new Float32Array([2.5, -1, 0.5]).sort(), u = new Uint16Array([513, 2, 258]).sort();
+    return i.join() === '-1,2,300,70000' && f.join() === '-1,0.5,2.5' && u.join() === '2,258,513';
+});
+t('values', 'sort with a compare function, at, reverse', function () {
+    var u = new Uint32Array([1, 3, 2]).sort(function (a, b) { return b - a; });
+    return u.join() === '3,2,1' && u.at(-1) === 1 && u.reverse().join() === '1,2,3';
+});
+t('values', 'set from another type, conversion on construction', function () {
+    var u = new Uint32Array(3); u.set(new Uint8Array([1, 2, 255]));
+    var f = new Float64Array(new Int16Array([-2, 3]));
+    return u.join() === '1,2,255' && f.join() === '-2,3';
+});
+t('values', 'subarray and slice share or copy', function () {
+    var u = new Uint32Array([1, 2, 3, 4]), s = u.subarray(1, 3), c = u.slice(2);
+    s[0] = 0x1234567; c[0] = 9;
+    return u[1] === 0x1234567 && u[2] === 3 && c[0] === 9;
+});
+t('values', 'Array.from, spread, map', function () {
+    var u = new Uint16Array([1000, 2000]);
+    return Array.from(u).join() === '1000,2000' && [...u].length === 2 && u.map(function (x) { return x + 1; })[1] === 2001;
+});
+t('layout', 'Uint32 little-endian in its bytes', function () {
+    var b = new Uint8Array(new Uint32Array([0x11223344]).buffer);
+    return b[0] === 0x44 && b[3] === 0x11;
+});
+t('layout', 'Uint16 little-endian in its bytes', function () { var b = new Uint8Array(new Uint16Array([0x0102]).buffer); return b[0] === 2 && b[1] === 1; });
+t('layout', 'Float32 as DataView reads it little-endian', function () {
+    var f = new Float32Array([1.5]); return new DataView(f.buffer).getFloat32(0, true) === 1.5;
+});
+t('layout', 'a pixel written through a Uint32Array over ImageData-like bytes', function () {
+    var d = new Uint8ClampedArray(4), u = new Uint32Array(d.buffer); u[0] = 0xff2080e0;
+    return d[0] === 0xe0 && d[1] === 0x80 && d[2] === 0x20 && d[3] === 0xff;
+});
+document.title = bad.length ? 'Typed FAIL: ' + bad.join('; ') : 'Typed PASS';
+document.getElementById('r').textContent = document.title;
+document.body.style.background = bad.length ? '#e03030' : '#a020a0';
+</script>
+</body></html>

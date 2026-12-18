@@ -23,7 +23,8 @@ W=$(mktemp -d "${TMPDIR:-/tmp}/nsvendor.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 mkdir "$W/src" "$W/tool" "$W/sw" "$W/qj"
 tar -xzf "$T" -C "$W/src"
-tar -xzf "$TSW" -C "$W/sw" --wildcards '*/netsurf/content/handlers/javascript/quickjs/*' '*/netsurf/content/handlers/html/rebuild.*'
+tar -xzf "$TSW" -C "$W/sw" --wildcards '*/netsurf/content/handlers/javascript/quickjs/*' '*/netsurf/content/handlers/html/rebuild.*' \
+    '*/netsurf/content/handlers/html/canvas.*'
 tar -xzf "$TQJ" -C "$W/qj"
 S=$(echo "$W"/src/netsurf-all-*)
 [ -d "$S/netsurf" ] || { echo "netsurf-vendor: $T is not a netsurf-all release" >&2; exit 1; }
@@ -162,12 +163,13 @@ cp "$QS"/{LICENSE,quickjs.c,quickjs.h,quickjs-atom.h,quickjs-opcode.h,libregexp.
 cp "$QS"/{libunicode.c,libunicode.h,libunicode-table.h,dtoa.c,dtoa.h,cutils.h,list.h} "$U/quickjs/"
 cp "$QS"/builtin-*.h "$U/quickjs/"
 # netsurf-switch's QuickJS back end (GPL-2.0, as NetSurf; its authors' copyright in every file) and its html/rebuild.c
-# (taken in by patch 0001): not its canvas (step 4)
+# (taken in by patch 0001), and its canvas (html/canvas.[ch], qjs_canvas.c: step 4, DESIGN D90, adapted by patch 0011)
 SW=$(echo "$W"/sw/netsurf-switch-*)
 B=$N/content/handlers/javascript/quickjs
 mkdir -p "$B"
 cp "$SW"/netsurf/content/handlers/javascript/quickjs/{quickjs.c,qjs_dom.c,qjs_native.c,qjs_module.c,qjs_private.h,runtime.js} "$B/"
-cp "$SW"/netsurf/content/handlers/html/rebuild.[ch] "$N/content/handlers/html/"
+cp "$SW"/netsurf/content/handlers/javascript/quickjs/qjs_canvas.c "$B/"
+cp "$SW"/netsurf/content/handlers/html/rebuild.[ch] "$SW"/netsurf/content/handlers/html/canvas.[ch] "$N/content/handlers/html/"
 
 # Zenix's patches, in name order (each one's head says what, why and the gain): ports/netsurf/patches/*.patch (D85's
 # slim-libdom and slim-box: docs/d85-browser-memory.md; D82 step 3's 0001-0006: docs/d82-browser.md section 14)

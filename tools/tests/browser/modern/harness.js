@@ -5,13 +5,14 @@
  * T.syntax(NAME, SOURCE) for syntax (the source compiled with new Function and run: a parse error fails that check
  * only), then T.end(). When every check has answered (or 4 s after T.end), the title becomes
  *   "PASS name P/N" or "FAIL name P/N: first failing; second ..."
- * and the same in <pre id="result">, one failing check a line, and the page's background green (#c0f0c0) or red. tools/browser-host-test.sh counts a page's checks as
+ * (?trace in the address: each check's name in the title while it runs, for a slow machine's -v log)
+ * and the same in <pre id="result">, one failing check a line, and the page's background green (#30c030) or red. tools/browser-host-test.sh counts a page's checks as
  * the T.test(, T.seq( and T.syntax( calls in its file, so a page whose script dies scores 0 of them. */
 (function () {
     var name = document.documentElement.getAttribute('data-test') || 'test';
     var n = 0, pass = 0, fails = [], pending = 0, ended = false, written = false, chain = Promise.resolve(), nseq = 0;
     /* the time limits stretched by ?slow=N in the page's address (a slow machine: the FS-UAE 68020) */
-    var slow = /[?&]slow=(\d+)/.exec(location.search), k = slow ? +slow[1] : 1;
+    var slow = /[?&]slow=(\d+)/.exec(location.search), k = slow ? +slow[1] : 1, trace = /[?&]trace/.test(location.search);
     function result() {
         if (written) return;
         written = true;
@@ -25,7 +26,7 @@
         }
         pre.textContent = head + (fails.length ? '\n' + fails.join('\n') : '');
         /* (the page's colour says it too: green all passed, red not; tools/browser-test.sh waits for it) */
-        try { document.body.style.background = fails.length ? '#f0c0c0' : '#c0f0c0'; } catch (e) {}
+        try { document.body.style.background = fails.length ? '#e03030' : '#30c030'; } catch (e) {}
     }
     function record(what, ok, why) {
         if (written) return;
@@ -45,6 +46,7 @@
         if (!queue.length) { running = false; if (ended && !pending) result(); return; }
         running = true;
         var job = queue.shift();
+        if (trace) document.title = name + ' running ' + job.what;     /* (?trace: each check in the title, -v) */
         job();
         setTimeout(next, 0);
     }
@@ -53,7 +55,12 @@
         if (!running) { running = true; setTimeout(next, 0); }
     }
     var T = {
-        test: function (what, fn) { pending++; later(function () { pending--; T.now(what, fn); }); },
+        test: function (what, fn) {
+            pending++;
+            var job = function () { pending--; T.now(what, fn); };
+            job.what = what;
+            later(job);
+        },
         now: function (what, fn) {
             var v;
             try {

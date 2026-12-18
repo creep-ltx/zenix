@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- DESIGN D90 (docs/d90-modern-web.md section 12): Web Audio, as a JavaScript player uses it: an AudioContext and a
+     ScriptProcessorNode whose onaudioprocess writes a 441 Hz square wave, 0.5 on the left and 0.25 on the right,
+     connected to the destination. The title says "Audio playing RATE" once the context runs and its time moves on
+     (the page turns blue #2060e0 then: the frames reach the platform: tools/browser-host-test.sh counts them, tools/browser-test.sh asks sndd). A click
+     or a key stops it ("Audio stopped"). -->
+<html><head><meta charset="utf-8"><title>Audio</title>
+<style>body { background: #e0e0f0; margin: 8px; }</style></head>
+<body>
+<h1>Audio</h1><p id="r">waiting</p>
+<script>
+var ac = new AudioContext(), ph = 0;
+var node = ac.createScriptProcessor(2048, 0, 2);
+/* (the wave in runs of fill(): cheap enough for a 68020 to keep up, as sndd's state is taken while it plays) */
+node.onaudioprocess = function (e) {
+    var l = e.outputBuffer.getChannelData(0), r = e.outputBuffer.getChannelData(1), half = ac.sampleRate / 882, i = 0;
+    while (i < l.length) {
+        var v = ph < half ? 1 : -1, n = Math.min(l.length - i, Math.ceil((ph < half ? half : 2 * half) - ph));
+        l.fill(0.5 * v, i, i + n); r.fill(0.25 * v, i, i + n);
+        i += n; ph += n; if (ph >= 2 * half) ph -= 2 * half;
+    }
+};
+node.connect(ac.destination);
+ac.resume();
+var t0 = Date.now();
+(function look() {      /* (a slow machine renders its first frames later: up to 60 s) */
+    var ok = ac.state === 'running' && ac.currentTime > 0;
+    if (!ok && Date.now() - t0 < 60000) { setTimeout(look, 250); return; }
+    document.title = ok ? 'Audio playing ' + ac.sampleRate : 'Audio FAIL ' + ac.state + ' ' + ac.currentTime;
+    document.getElementById('r').textContent = document.title;
+    document.body.style.background = ok ? '#2060e0' : '#e03030';
+})();
+function stop() { node.disconnect(); ac.close(); document.title = 'Audio stopped'; }
+addEventListener('click', stop);
+addEventListener('keydown', stop);
+</script>
+</body></html>

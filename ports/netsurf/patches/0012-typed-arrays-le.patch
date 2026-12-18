@@ -1,0 +1,432 @@
+Zenix patch 0012: typed arrays little-endian on every CPU (docs/d90-modern-web.md section 8)
+
+What: QuickJS-ng keeps a typed array's 16, 32 and 64-bit elements in the CPU's own byte order. With
+QJS_LE_TYPED_ARRAYS (netsurf.mk) they are kept little-endian on a big-endian CPU: each place that reads or writes an
+element swaps it (the element get and set paths, fill, indexOf/includes, sort's compares and reads); copies of whole
+elements (memcpy, reverse, the sort's permutation) need none, DataView already names its order. QJS_TA_SWAP forces the
+swap on the PC (tools/browser-host-test.sh: every value right, only the byte layout flipped). Atomics work on the raw
+words (not swapped). C code reading a typed array's buffer reads little-endian (zwebaudio.c's floats).
+Why: the web is written for little-endian browsers: the partner's cracktro writes its pixels as 0xAABBGGRR through a
+Uint32Array over ImageData.data, and on the 68k every colour came out with its bytes reversed (canvas.html's
+putImageData check in FS-UAE: 255,128,0,128 for 128,0,128,255).
+From: Zenix (2026-12-18).
+
+
+--- a/quickjs/quickjs.c
++++ b/quickjs/quickjs.c
+@@ -43,6 +43,56 @@
+ #include <math.h>
+ 
+ #include "cutils.h"
++
++/* Zenix patch 0012 (docs/d90-modern-web.md section 8): typed arrays keep their elements little-endian in their
++ * buffer on every CPU, as every browser the web is written for does (a page's Uint32Array over ImageData.data writes
++ * 0xAABBGGRR for the bytes R, G, B, A); on a big-endian CPU (the 68k) each 16, 32 and 64-bit element is swapped as
++ * it is read or written. QJS_LE_TYPED_ARRAYS turns it on; QJS_TA_SWAP forces the swap (the PC's test of every
++ * place that touches elements). Atomics work on the raw words. */
++#if defined(QJS_LE_TYPED_ARRAYS) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__ && !defined(QJS_TA_SWAP)
++#define QJS_TA_SWAP 1
++#endif
++#ifdef QJS_TA_SWAP
++#define TA16(x) bswap16((uint16_t)(x))
++#define TA32(x) bswap32((uint32_t)(x))
++#define TA64(x) bswap64((uint64_t)(x))
++#else
++#define TA16(x) ((uint16_t)(x))
++#define TA32(x) ((uint32_t)(x))
++#define TA64(x) ((uint64_t)(x))
++#endif
++static inline float ta_getf(const float *p)
++{
++    uint32_t u;
++    float f;
++    memcpy(&u, p, 4);
++    u = TA32(u);
++    memcpy(&f, &u, 4);
++    return f;
++}
++static inline void ta_putf(float *p, float f)
++{
++    uint32_t u;
++    memcpy(&u, &f, 4);
++    u = TA32(u);
++    memcpy(p, &u, 4);
++}
++static inline double ta_getd(const double *p)
++{
++    uint64_t u;
++    double d;
++    memcpy(&u, p, 8);
++    u = TA64(u);
++    memcpy(&d, &u, 8);
++    return d;
++}
++static inline void ta_putd(double *p, double d)
++{
++    uint64_t u;
++    memcpy(&u, &d, 8);
++    u = TA64(u);
++    memcpy(p, &u, 8);
++}
+ #include "list.h"
+ #include "quickjs.h"
+ #include "libregexp.h"
+@@ -9993,39 +10043,39 @@
+         return true;
+     case JS_CLASS_INT16_ARRAY:
+         if (unlikely(idx >= p->u.array.count)) return false;
+-        *pval = js_int32(p->u.array.u.int16_ptr[idx]);
++        *pval = js_int32((int16_t)TA16(p->u.array.u.int16_ptr[idx]));
+         return true;
+     case JS_CLASS_UINT16_ARRAY:
+         if (unlikely(idx >= p->u.array.count)) return false;
+-        *pval = js_int32(p->u.array.u.uint16_ptr[idx]);
++        *pval = js_int32((uint16_t)TA16(p->u.array.u.uint16_ptr[idx]));
+         return true;
+     case JS_CLASS_INT32_ARRAY:
+         if (unlikely(idx >= p->u.array.count)) return false;
+-        *pval = js_int32(p->u.array.u.int32_ptr[idx]);
++        *pval = js_int32((int32_t)TA32(p->u.array.u.int32_ptr[idx]));
+         return true;
+     case JS_CLASS_UINT32_ARRAY:
+         if (unlikely(idx >= p->u.array.count)) return false;
+-        *pval = js_uint32(p->u.array.u.uint32_ptr[idx]);
++        *pval = js_uint32(TA32(p->u.array.u.uint32_ptr[idx]));
+         return true;
+     case JS_CLASS_BIG_INT64_ARRAY:
+         if (unlikely(idx >= p->u.array.count)) return false;
+-        *pval = JS_NewBigInt64(ctx, p->u.array.u.int64_ptr[idx]);
++        *pval = JS_NewBigInt64(ctx, (int64_t)TA64(p->u.array.u.int64_ptr[idx]));
+         return true;
+     case JS_CLASS_BIG_UINT64_ARRAY:
+         if (unlikely(idx >= p->u.array.count)) return false;
+-        *pval = JS_NewBigUint64(ctx, p->u.array.u.uint64_ptr[idx]);
++        *pval = JS_NewBigUint64(ctx, TA64(p->u.array.u.uint64_ptr[idx]));
+         return true;
+     case JS_CLASS_FLOAT16_ARRAY:
+         if (unlikely(idx >= p->u.array.count)) return false;
+-        *pval = js_float64(fromfp16(p->u.array.u.fp16_ptr[idx]));
++        *pval = js_float64(fromfp16(TA16(p->u.array.u.fp16_ptr[idx])));
+         return true;
+     case JS_CLASS_FLOAT32_ARRAY:
+         if (unlikely(idx >= p->u.array.count)) return false;
+-        *pval = js_float64(p->u.array.u.float_ptr[idx]);
++        *pval = js_float64(ta_getf(&p->u.array.u.float_ptr[idx]));
+         return true;
+     case JS_CLASS_FLOAT64_ARRAY:
+         if (unlikely(idx >= p->u.array.count)) return false;
+-        *pval = js_float64(p->u.array.u.double_ptr[idx]);
++        *pval = js_float64(ta_getd(&p->u.array.u.double_ptr[idx]));
+         return true;
+     default:
+         return false;
+@@ -10890,7 +10940,7 @@
+                 goto ta_immutable;
+             if (unlikely(idx >= (uint32_t)p->u.array.count))
+                 goto ta_out_of_bound;
+-            p->u.array.u.uint16_ptr[idx] = v;
++            p->u.array.u.uint16_ptr[idx] = TA16(v);
+             break;
+         case JS_CLASS_INT32_ARRAY:
+         case JS_CLASS_UINT32_ARRAY:
+@@ -10900,7 +10950,7 @@
+                 goto ta_immutable;
+             if (unlikely(idx >= (uint32_t)p->u.array.count))
+                 goto ta_out_of_bound;
+-            p->u.array.u.uint32_ptr[idx] = v;
++            p->u.array.u.uint32_ptr[idx] = TA32(v);
+             break;
+         case JS_CLASS_BIG_INT64_ARRAY:
+         case JS_CLASS_BIG_UINT64_ARRAY:
+@@ -10913,7 +10963,7 @@
+                     goto ta_immutable;
+                 if (unlikely(idx >= (uint32_t)p->u.array.count))
+                     goto ta_out_of_bound;
+-                p->u.array.u.uint64_ptr[idx] = v;
++                p->u.array.u.uint64_ptr[idx] = TA64(v);
+             }
+             break;
+         case JS_CLASS_FLOAT16_ARRAY:
+@@ -10923,7 +10973,7 @@
+                 goto ta_immutable;
+             if (unlikely(idx >= (uint32_t)p->u.array.count))
+                 goto ta_out_of_bound;
+-            p->u.array.u.fp16_ptr[idx] = tofp16(d);
++            p->u.array.u.fp16_ptr[idx] = TA16(tofp16(d));
+             break;
+         case JS_CLASS_FLOAT32_ARRAY:
+             if (JS_ToFloat64Free(ctx, &d, val))
+@@ -10932,7 +10982,7 @@
+                 goto ta_immutable;
+             if (unlikely(idx >= (uint32_t)p->u.array.count))
+                 goto ta_out_of_bound;
+-            p->u.array.u.float_ptr[idx] = d;
++            ta_putf(&p->u.array.u.float_ptr[idx], d);
+             break;
+         case JS_CLASS_FLOAT64_ARRAY:
+             if (JS_ToFloat64Free(ctx, &d, val)) {
+@@ -10954,7 +11004,7 @@
+                         return JS_ThrowTypeErrorOrFalse(ctx, flags, "out-of-bound numeric index");
+                 return true; // per spec: no OOB exception
+             }
+-            p->u.array.u.double_ptr[idx] = d;
++            ta_putd(&p->u.array.u.double_ptr[idx], d);
+             break;
+         default:
+             goto slow_path;
+@@ -60142,23 +60192,23 @@
+     case JS_CLASS_UINT8_ARRAY:
+         return js_int32(p->u.array.u.uint8_ptr[idx]);
+     case JS_CLASS_INT16_ARRAY:
+-        return js_int32(p->u.array.u.int16_ptr[idx]);
++        return js_int32((int16_t)TA16(p->u.array.u.int16_ptr[idx]));
+     case JS_CLASS_UINT16_ARRAY:
+-        return js_int32(p->u.array.u.uint16_ptr[idx]);
++        return js_int32((uint16_t)TA16(p->u.array.u.uint16_ptr[idx]));
+     case JS_CLASS_INT32_ARRAY:
+-        return js_int32(p->u.array.u.int32_ptr[idx]);
++        return js_int32((int32_t)TA32(p->u.array.u.int32_ptr[idx]));
+     case JS_CLASS_UINT32_ARRAY:
+-        return js_uint32(p->u.array.u.uint32_ptr[idx]);
++        return js_uint32(TA32(p->u.array.u.uint32_ptr[idx]));
+     case JS_CLASS_FLOAT16_ARRAY:
+-        return js_float64(fromfp16(p->u.array.u.fp16_ptr[idx]));
++        return js_float64(fromfp16(TA16(p->u.array.u.fp16_ptr[idx])));
+     case JS_CLASS_FLOAT32_ARRAY:
+-        return js_float64(p->u.array.u.float_ptr[idx]);
++        return js_float64(ta_getf(&p->u.array.u.float_ptr[idx]));
+     case JS_CLASS_FLOAT64_ARRAY:
+-        return js_float64(p->u.array.u.double_ptr[idx]);
++        return js_float64(ta_getd(&p->u.array.u.double_ptr[idx]));
+     case JS_CLASS_BIG_INT64_ARRAY:
+-        return JS_NewBigInt64(ctx, p->u.array.u.int64_ptr[idx]);
++        return JS_NewBigInt64(ctx, (int64_t)TA64(p->u.array.u.int64_ptr[idx]));
+     case JS_CLASS_BIG_UINT64_ARRAY:
+-        return JS_NewBigUint64(ctx, p->u.array.u.uint64_ptr[idx]);
++        return JS_NewBigUint64(ctx, TA64(p->u.array.u.uint64_ptr[idx]));
+     }
+ 
+     abort(); /* unreachable */
+@@ -60573,17 +60623,17 @@
+         break;
+     case 1:
+         for(; k < final; k++) {
+-            p->u.array.u.uint16_ptr[k] = v64;
++            p->u.array.u.uint16_ptr[k] = TA16(v64);
+         }
+         break;
+     case 2:
+         for(; k < final; k++) {
+-            p->u.array.u.uint32_ptr[k] = v64;
++            p->u.array.u.uint32_ptr[k] = TA32(v64);
+         }
+         break;
+     case 3:
+         for(; k < final; k++) {
+-            p->u.array.u.uint64_ptr[k] = v64;
++            p->u.array.u.uint64_ptr[k] = TA64(v64);
+         }
+         break;
+     default:
+@@ -60820,7 +60870,7 @@
+             uint16_t v;
+         scan16:
+             pv = p->u.array.u.uint16_ptr;
+-            v = v64;
++            v = TA16(v64);
+             for (; k != stop; k += inc) {
+                 if (pv[k] == v) {
+                     res = k;
+@@ -60839,7 +60889,7 @@
+             uint32_t v;
+         scan32:
+             pv = p->u.array.u.uint32_ptr;
+-            v = v64;
++            v = TA32(v64);
+             for (; k != stop; k += inc) {
+                 if (pv[k] == v) {
+                     res = k;
+@@ -60857,7 +60907,7 @@
+             if (special != special_includes)
+                 goto done;
+             for (; k != stop; k += inc) {
+-                if (isfp16nan(pv[k])) {
++                if (isfp16nan(TA16(pv[k]))) {
+                     res = k;
+                     break;
+                 }
+@@ -60866,7 +60916,7 @@
+             // special case: includes also finds negative zero
+             const uint16_t *pv = p->u.array.u.fp16_ptr;
+             for (; k != stop; k += inc) {
+-                if (isfp16zero(pv[k])) {
++                if (isfp16zero(TA16(pv[k]))) {
+                     res = k;
+                     break;
+                 }
+@@ -60874,7 +60924,7 @@
+         } else if (hf = tofp16(d), d == fromfp16(hf)) {
+             const uint16_t *pv = p->u.array.u.fp16_ptr;
+             for (; k != stop; k += inc) {
+-                if (pv[k] == hf) {
++                if (pv[k] == TA16(hf)) {
+                     res = k;
+                     break;
+                 }
+@@ -60890,7 +60940,7 @@
+             if (special != special_includes)
+                 goto done;
+             for (; k != stop; k += inc) {
+-                if (isnan(pv[k])) {
++                if (isnan(ta_getf(&pv[k]))) {
+                     res = k;
+                     break;
+                 }
+@@ -60898,7 +60948,7 @@
+         } else if ((f = (float)d) == d) {
+             const float *pv = p->u.array.u.float_ptr;
+             for (; k != stop; k += inc) {
+-                if (pv[k] == f) {
++                if (ta_getf(&pv[k]) == f) {
+                     res = k;
+                     break;
+                 }
+@@ -60914,7 +60964,7 @@
+             if (special != special_includes)
+                 goto done;
+             for (; k != stop; k += inc) {
+-                if (isnan(pv[k])) {
++                if (isnan(ta_getd(&pv[k]))) {
+                     res = k;
+                     break;
+                 }
+@@ -60922,7 +60972,7 @@
+         } else {
+             const double *pv = p->u.array.u.double_ptr;
+             for (; k != stop; k += inc) {
+-                if (pv[k] == d) {
++                if (ta_getd(&pv[k]) == d) {
+                     res = k;
+                     break;
+                 }
+@@ -60940,7 +60990,7 @@
+             uint64_t v;
+         scan64:
+             pv = p->u.array.u.uint64_ptr;
+-            v = v64;
++            v = TA64(v64);
+             for (; k != stop; k += inc) {
+                 if (pv[k] == v) {
+                     res = k;
+@@ -61273,48 +61323,48 @@
+ }
+ 
+ static int js_TA_cmp_int16(const void *a, const void *b, void *opaque) {
+-    return *(const int16_t *)a - *(const int16_t *)b;
++    return (int16_t)TA16(*(const int16_t *)a) - (int16_t)TA16(*(const int16_t *)b);
+ }
+ 
+ static int js_TA_cmp_uint16(const void *a, const void *b, void *opaque) {
+-    return *(const uint16_t *)a - *(const uint16_t *)b;
++    return TA16(*(const uint16_t *)a) - TA16(*(const uint16_t *)b);
+ }
+ 
+ static int js_TA_cmp_int32(const void *a, const void *b, void *opaque) {
+-    int32_t x = *(const int32_t *)a;
+-    int32_t y = *(const int32_t *)b;
++    int32_t x = (int32_t)TA32(*(const int32_t *)a);
++    int32_t y = (int32_t)TA32(*(const int32_t *)b);
+     return (y < x) - (y > x);
+ }
+ 
+ static int js_TA_cmp_uint32(const void *a, const void *b, void *opaque) {
+-    uint32_t x = *(const uint32_t *)a;
+-    uint32_t y = *(const uint32_t *)b;
++    uint32_t x = TA32(*(const uint32_t *)a);
++    uint32_t y = TA32(*(const uint32_t *)b);
+     return (y < x) - (y > x);
+ }
+ 
+ static int js_TA_cmp_int64(const void *a, const void *b, void *opaque) {
+-    int64_t x = *(const int64_t *)a;
+-    int64_t y = *(const int64_t *)b;
++    int64_t x = (int64_t)TA64(*(const int64_t *)a);
++    int64_t y = (int64_t)TA64(*(const int64_t *)b);
+     return (y < x) - (y > x);
+ }
+ 
+ static int js_TA_cmp_uint64(const void *a, const void *b, void *opaque) {
+-    uint64_t x = *(const uint64_t *)a;
+-    uint64_t y = *(const uint64_t *)b;
++    uint64_t x = TA64(*(const uint64_t *)a);
++    uint64_t y = TA64(*(const uint64_t *)b);
+     return (y < x) - (y > x);
+ }
+ 
+ static int js_TA_cmp_float16(const void *a, const void *b, void *opaque) {
+-    return js_cmp_doubles(fromfp16(*(const uint16_t *)a),
+-                          fromfp16(*(const uint16_t *)b));
++    return js_cmp_doubles(fromfp16(TA16(*(const uint16_t *)a)),
++                          fromfp16(TA16(*(const uint16_t *)b)));
+ }
+ 
+ static int js_TA_cmp_float32(const void *a, const void *b, void *opaque) {
+-    return js_cmp_doubles(*(const float *)a, *(const float *)b);
++    return js_cmp_doubles(ta_getf(a), ta_getf(b));
+ }
+ 
+ static int js_TA_cmp_float64(const void *a, const void *b, void *opaque) {
+-    return js_cmp_doubles(*(const double *)a, *(const double *)b);
++    return js_cmp_doubles(ta_getd(a), ta_getd(b));
+ }
+ 
+ static JSValue js_TA_get_int8(JSContext *ctx, const void *a) {
+@@ -61326,39 +61376,39 @@
+ }
+ 
+ static JSValue js_TA_get_int16(JSContext *ctx, const void *a) {
+-    return js_int32(*(const int16_t *)a);
++    return js_int32((int16_t)TA16(*(const int16_t *)a));
+ }
+ 
+ static JSValue js_TA_get_uint16(JSContext *ctx, const void *a) {
+-    return js_int32(*(const uint16_t *)a);
++    return js_int32(TA16(*(const uint16_t *)a));
+ }
+ 
+ static JSValue js_TA_get_int32(JSContext *ctx, const void *a) {
+-    return js_int32(*(const int32_t *)a);
++    return js_int32((int32_t)TA32(*(const int32_t *)a));
+ }
+ 
+ static JSValue js_TA_get_uint32(JSContext *ctx, const void *a) {
+-    return js_uint32(*(const uint32_t *)a);
++    return js_uint32(TA32(*(const uint32_t *)a));
+ }
+ 
+ static JSValue js_TA_get_int64(JSContext *ctx, const void *a) {
+-    return JS_NewBigInt64(ctx, *(int64_t *)a);
++    return JS_NewBigInt64(ctx, (int64_t)TA64(*(int64_t *)a));
+ }
+ 
+ static JSValue js_TA_get_uint64(JSContext *ctx, const void *a) {
+-    return JS_NewBigUint64(ctx, *(uint64_t *)a);
++    return JS_NewBigUint64(ctx, TA64(*(uint64_t *)a));
+ }
+ 
+ static JSValue js_TA_get_float16(JSContext *ctx, const void *a) {
+-    return js_float64(fromfp16(*(const uint16_t *)a));
++    return js_float64(fromfp16(TA16(*(const uint16_t *)a)));
+ }
+ 
+ static JSValue js_TA_get_float32(JSContext *ctx, const void *a) {
+-    return js_float64(*(const float *)a);
++    return js_float64(ta_getf(a));
+ }
+ 
+ static JSValue js_TA_get_float64(JSContext *ctx, const void *a) {
+-    return js_float64(*(const double *)a);
++    return js_float64(ta_getd(a));
+ }
+ 
+ struct TA_sort_context {

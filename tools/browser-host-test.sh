@@ -114,7 +114,7 @@ build() {   # LIB FILE [DEFS]: the core's, the stand-in without JavaScript (nojs
     elif [ "$1" = js ]; then
         f=("${CORE[@]}" -I$NS/gen -I$U)
     elif [ "$1" = qjs ]; then
-        f=(-std=gnu11 -D__DJGPP=1 -I$U/quickjs)
+        f=(-std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS)
     elif [ "$1" = svg ]; then           # (section 16: NetSurf's SVG handler, libsvgtiny read with the HTML parser)
         f=("${CORE[@]}" -DSVGTINY_HUBBUB -I$U/libsvgtiny/include -I$U/libsvgtiny/src -I$NS/gen/libsvgtiny)
     else
@@ -140,6 +140,7 @@ cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
     -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-js" tools/host/browser-host.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
     $NS/zenix/zcssvar.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
+    $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c \
     "${JSO[@]}" "$T"/jscore/*.o "$T"/js/*.o -lm 2>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
 [ $fail = 0 ] || exit 1
@@ -404,6 +405,78 @@ EOP
 else
     echo "SKIP the sites' copies (no internet on the PC: $(head -1 "$T/sites.err"))"
 fi
+# DESIGN D90 step 4 (docs/d90-modern-web.md sections 8, 9, 12): canvas 2D and Web Audio. canvas.html draws its
+# canvas and checks it with getImageData (its text says "Canvas PASS"); the drawn picture is the canvas, its first
+# pixel the background, at the canvas's CSS size (128 x 96 for 64 x 48). audio.html plays a 441 Hz square wave
+# through a ScriptProcessorNode: the host's sound (tools/host/browser-host-audio.c) counts what reached it: frames,
+# both channels (0.5 and 0.25: about 63 + 31 a frame), 882 sign changes a second. NOSOUND=1: the stream refused, the
+# context plays silently and the page still runs. And a page whose <meta charset> comes after its first 512 bytes
+# (the parser starts again with a new document): its script works on that document (patch 0011).
+cp tools/tests/browser/canvas.html tools/tests/browser/audio.html "$P/"
+pad=$(printf '%0600d' 0)
+printf '<!DOCTYPE html>\n<!-- %s -->\n<html><head><meta charset="utf-8"><title>Late</title></head><body><p id="r">waiting</p><script>document.getElementById("r").textContent = "R\xc3\xa4n";</script></body></html>\n' "$pad" > "$P/latemeta.html"
+js canvas canvas.html WAIT=1000; check $? "the canvas page loaded" "$(tail -3 "$T/js-canvas.err")"
+js audio audio.html WAIT=1500; check $? "the audio page loaded" "$(tail -3 "$T/js-audio.err")"
+js nosound audio.html WAIT=1500 NOSOUND=1; check $? "the audio page loaded with no sound to be had" "$(tail -3 "$T/js-nosound.err")"
+js late latemeta.html WAIT=500; check $? "the late-charset page loaded" "$(tail -3 "$T/js-late.err")"
+python3 - "$T" <<'EOP'
+import re, sys
+t = sys.argv[1]
+fails = 0
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what); fails += 0 if ok else 1
+def lines(n): return open("%s/js-%s.txt" % (t, n), encoding="utf-8", errors="replace").read().split("\n")
+def texts(ls): return [m.group(1) for m in (re.match(r"text -?\d+ -?\d+ \d+ \d+ \w+ '(.*)'$", l) for l in ls) if m]
+L = lines("canvas"); tx = texts(L)
+check("Canvas PASS" in tx, "canvas 2D: fillRect, a path, an arc, a clip, putImageData, globalAlpha read back right %s" %
+      [x for x in tx if x.startswith("Canvas")])
+bm = [l.split() for l in L if l.startswith("bitmap ")]
+check(any(b[3:6] == ["128", "96", "e08020"] for b in bm), "the canvas drawn in the page at its CSS size, its pixels "
+      "the canvas's %s" % bm[:2])
+L = lines("audio"); tx = texts(L)
+a = [list(map(int, l.split()[1:])) for l in L if l.startswith("audio ")]
+check("Audio playing 22050" in tx and any("audio: a stream at 22050 Hz" in l for l in L),
+      "Web Audio: an AudioContext at the stream's rate, running %s" % [x for x in tx if x.startswith("Audio")])
+ok = bool(a) and a[0][0] >= 22050 and a[0][1] == a[0][0] and abs(a[0][2] / a[0][0] - 94) <= 2 and a[0][3] == 0 and \
+     a[0][4] == 0 and abs(a[0][5] * 22050 / a[0][0] - 882) <= 9
+check(ok, "the ScriptProcessorNode's samples reached the sound: frames, both channels, 441 Hz (frames, not silent, "
+      "sum, left only, right only, crossings): %s" % a)
+peak = [int(re.search(r"(\d+) KB at the most", l).group(1)) for l in L if "runtime gone" in l]
+check(bool(peak) and peak[0] < 1500, "playing does not grow the page's memory (its runtime at the most %s KB; until 2026-12-18 "
+      "every buffer's event stayed: 6 MB a minute)" % peak)
+L = lines("nosound"); tx = texts(L)
+check(any("Audio playing" in x for x in tx) and not any(l.startswith("audio ") for l in L) and
+      any("audio: no sound for this page" in l for l in L), "with no sound to be had the page runs silently (its clock by the wall clock, nothing rendered)")
+L = lines("late"); tx = texts(L)
+check("Rän" in tx and "waiting" not in tx, "a <meta charset> after 512 bytes: the script works on the new document %s" % tx[:2])
+sys.exit(1 if fails else 0)
+EOP
+[ $? = 0 ] || fail=1
+# D90 (patch 0012): typed arrays keep their elements little-endian on every CPU. typedarrays.html's values pass and
+# its layout is little-endian; the same with QuickJS built again with the swap forced (QJS_TA_SWAP: the 68k's code
+# paths on the PC): every value still right (each place that reads or writes an element swaps), only the four layout
+# checks see the PC's bytes the other way round
+cp tools/tests/browser/typedarrays.html "$P/"
+js typed typedarrays.html WAIT=300; check $? "the typed-array page loaded" "$(tail -3 "$T/js-typed.err")"
+grep -q "'Typed PASS'" "$T/js-typed.txt"; check $? "typed arrays: values and little-endian layout" "$(grep -a "Typed" "$T/js-typed.txt" | head -2)"
+mkdir -p "$T/swap"
+cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA_SWAP -c $U/quickjs/quickjs.c -o "$T/swap/quickjs.o" 2>"$T/swap.log" &&
+    cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
+       "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-swap" tools/host/browser-host.c $NS/zenix/zjs.c \
+       $NS/zenix/zsvg.c $NS/zenix/zcssvar.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
+       user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "${JSO[@]}" "$T"/jscore/*.o \
+       $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" -lm 2>>"$T/swap.log"
+check $? "QuickJS built with the typed arrays' swap forced" "$(grep -m3 -E 'error|undefined' "$T/swap.log")"
+ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 120 "$T/browser-host-swap" "$PWD/$R" "file://$P/typedarrays.html" 800 > "$T/swap.txt" 2>/dev/null
+python3 - "$T/swap.txt" <<'EOP'
+import re, sys
+tx = " ".join(m.group(1) for m in (re.match(r"text -?\d+ -?\d+ \d+ \d+ \w+ '(.*)'$", l) for l in open(sys.argv[1], errors="replace")) if m)
+ok = "Typed FAIL" in tx and "values:" not in tx and tx.count("layout:") == 4
+print(("PASS " if ok else "FAIL ") + "the swap forced: every value right, only the 4 layout checks flipped: %s" % tx[:160])
+sys.exit(0 if ok else 1)
+EOP
+[ $? = 0 ] || fail=1
 # DESIGN D90 (docs/d90-modern-web.md): the modern-web corpus, tools/tests/browser/modern/*.html, each page checking
 # itself in its script (harness.js) and writing "PASS|FAIL NAME P/N" and its failing checks into the page. A page's
 # checks are counted in its file (T.test(, T.seq(, T.syntax(), so a page whose script dies scores none. The checks

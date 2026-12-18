@@ -102,14 +102,16 @@ $(NSB)/core/content/handlers/javascript/none/none.o: $(NSC)/content/handlers/jav
 	$(CC) $(NS_CORE_FLAGS) -c $< -o $@
 
 # JavaScript (zenith-web-js; docs/d82-browser.md section 14): QuickJS-ng (upstream/quickjs, MIT; no threads: the
-# release's own no-thread platform switch, __DJGPP, keeps out pthreads and C11 atomics), netsurf-switch's QuickJS back
+# release's own no-thread platform switch, __DJGPP, keeps out pthreads and C11 atomics; QJS_LE_TYPED_ARRAYS: typed arrays
+# little-endian as on every browser's CPU, Zenix patch 0012), netsurf-switch's QuickJS back
 # end for NetSurf's js.h (content/handlers/javascript/quickjs, GPL-2.0, adapted to 3.11 by Zenix patch 0004; its
 # runtime.js as gen/quickjs/runtime.js.inc) and NetSurf's script content handler (content.c)
 NSJ := $(NSC)/content/handlers/javascript
 NSQ := $(NSU)/quickjs
 NS_JS_FLAGS := $(NS_CORE_FLAGS) -I$(NSG) -I$(NSU)
-NS_QJS_FLAGS := $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -std=gnu11 -w -D_GNU_SOURCE -DNDEBUG -D__DJGPP=1 -I$(NSQ)
-NS_JS_SRCS := $(NSJ)/content.c $(addprefix $(NSJ)/quickjs/,quickjs.c qjs_dom.c qjs_native.c qjs_module.c)
+NS_QJS_FLAGS := $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -std=gnu11 -w -D_GNU_SOURCE -DNDEBUG -D__DJGPP=1 -I$(NSQ) -DQJS_LE_TYPED_ARRAYS
+NS_JS_SRCS := $(NSJ)/content.c $(addprefix $(NSJ)/quickjs/,quickjs.c qjs_dom.c qjs_native.c qjs_module.c qjs_canvas.c) \
+              $(NSC)/content/handlers/html/canvas.c
 NS_QJS_SRCS := $(addprefix $(NSQ)/,quickjs.c libregexp.c libunicode.c dtoa.c)
 # inline SVG (section 16): NetSurf's SVG handler and libsvgtiny (MIT, read with libdom's HTML parser: patch 0006)
 NS_SVG_SRCS := $(NSC)/content/handlers/image/svg.c $(wildcard $(NSU)/libsvgtiny/src/*.c)
@@ -171,6 +173,15 @@ $(NSB)/fe/zjs.o: $(NS)/zenix/zjs.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 $(NSB)/fe/zsvg.o: $(NS)/zenix/zsvg.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) -c $< -o $@
+# (D90, step 4: Web Audio's sound, zwebaudio.c the page's natives and zaudio.c one sndd stream through user/sndlib.c,
+# its libz calls through Lua's shim as zkr.o's)
+$(NSB)/fe/zwebaudio.o $(NSB)/fe/zaudio.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) user/sndlib.h user/sndproto.h $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -I$(NSU) -c $< -o $@
+$(NSB)/fe/sndlib.o: user/sndlib.c user/sndlib.h user/sndproto.h $(LIBC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -Iports/lua/zenix/shim -Iuser -c $< -o $@
+NS_AUDIO_OBJS := $(NSB)/fe/zwebaudio.o $(NSB)/fe/zaudio.o $(NSB)/fe/sndlib.o
 # (D90: CSS custom properties, var(), calc, gap and grid as flex, through Zenix patch 0010's rewrite hook)
 $(NSB)/fe/zcssvar.o: $(NS)/zenix/zcssvar.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
@@ -197,11 +208,11 @@ $(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-680
 # runtime is made (zjs.c ZJS_STACK; deeper scripts end in its "stack overflow"), and a script may ask for a layout
 # (the page's 60 KB on the deep test page) on top of that: 320 KB
 STACK_zenith-web-js := 327680
-$(BUILD)/zenith-web-js.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb-js.o $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_JSCORE_OBJS) $(NSB)/libnsjs.a $(NSB)/libnscore.a \
+$(BUILD)/zenith-web-js.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb-js.o $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_AUDIO_OBJS) $(NS_JSCORE_OBJS) $(NSB)/libnsjs.a $(NSB)/libnscore.a \
                              $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld \
                              $(BUILD)/libc-zl.a link/user.ld
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NSB)/fe/zweb-js.o \
-	    $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_JSCORE_OBJS) $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnsjs.a $(NSB)/libnscore.a $(NSB)/libnslibs.a \
+	    $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_AUDIO_OBJS) $(NS_JSCORE_OBJS) $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnsjs.a $(NSB)/libnscore.a $(NSB)/libnslibs.a \
 	    -Wl,--end-group $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-web-js.zx: $(BUILD)/zenith-web-js.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<

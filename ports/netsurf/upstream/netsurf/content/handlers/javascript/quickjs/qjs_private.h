@@ -72,6 +72,11 @@ int qjs_platform_thread_ok(struct jsheap *heap);
 /* (Zenix patch 0010) a CSS custom property's value as the front end's CSS
  * rewrite keeps it (zcssvar.c), or NULL */
 const char *qjs_platform_css_var(const char *name);
+/* (Zenix patch 0011) the front end's own natives for a page (zwebaudio.c: Web
+ * Audio's sound), and its part when a page's scripts go */
+struct jsthread;
+void qjs_platform_natives(struct jsthread *thread, JSValue ns);
+void qjs_platform_closethread(struct jsthread *thread);
 uint8_t *qjs_platform_cache_get(const char *name, uint32_t key, size_t *len);
 void qjs_platform_cache_put(const char *name, uint32_t key, const uint8_t *bc, size_t len);
 
@@ -93,6 +98,10 @@ struct jsthread {
 	JSValue document_proto;
 	JSValue text_proto;
 	JSValue event_proto;
+
+	/* the document "document" wraps: a new one after the parser started
+	 * again for a <meta charset> found late (Zenix patch 0011) */
+	struct dom_document *doc;
 
 	/* document.readyState: 0 loading, 1 interactive, 2 complete */
 	int ready_state;
