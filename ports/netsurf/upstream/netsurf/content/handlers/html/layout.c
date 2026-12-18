@@ -588,6 +588,26 @@ static int layout_wrap_anywhere(const css_computed_style *s)
 	return ow != NULL && !strcasecmp(lwc_string_data(ow), "break-word");
 }
 
+/* (Zenix patch 0032) the space after an inline block or a replaced box (a
+ * picture, a checkbox): white space after one is kept on it (box_construct.c),
+ * and upstream dropped it; measured in the surrounding text's font */
+static int layout_atomic_space(const css_unit_ctx *uc,
+		const struct gui_layout_table *font_func, struct box *b)
+{
+	if (b->space == UNKNOWN_WIDTH) {
+		plot_font_style_t fs;
+		const css_computed_style *st = b->parent && b->parent->parent &&
+			b->parent->parent->style ? b->parent->parent->style :
+			b->style;
+		b->space = 0;
+		if (st == NULL)
+			return 0;
+		font_plot_style_from_css(uc, st, &fs);
+		font_func->width(&fs, " ", 1, &b->space);
+	}
+	return b->space;
+}
+
 /* (Zenix patch 0026) the bytes of text (at most len) that fit in w pixels
  * (*fw their width), at least one character; a soft hyphen's break counts
  * its hyphen ("-") */
@@ -962,6 +982,10 @@ layout_minmax_line(struct box *first,
 			if (min < b->min_width)
 				min = b->min_width;
 			max += b->max_width;
+			if (b->next && b->space)	/* (Zenix patch 0032) */
+				max += layout_atomic_space(
+						&content->unit_len_ctx,
+						font_func, b);
 
 			if (b->flags & HAS_HEIGHT)
 				*line_has_height = true;
@@ -3129,6 +3153,40 @@ static bool layout_has_text(const struct box *b, int depth)
 	return false;
 }
 
+/* (Zenix patch 0032) the baseline of a block's last line, from the top of its
+ * padding box: an inline block sits on it (CSS 2.1 10.8.1), not on a line at
+ * its bottom (a block with a height and text at its top) */
+static bool layout_last_baseline(const css_unit_ctx *uc, const struct box *b,
+		int depth, int *y)
+{
+	const struct box *c, *t;
+	if (depth > 6 || b->object || b->gadget)
+		return false;
+	for (c = b->last; c != NULL; c = c->prev) {
+		if (c->type == BOX_INLINE_CONTAINER) {
+			for (t = c->last; t != NULL; t = t->prev)
+				if (t->type == BOX_TEXT && t->style) {
+					int a, d;
+					layout_font_ad(uc, t->style, &a, &d);
+					*y = c->y + t->y +
+						(t->height - a - d) / 2 + a;
+					return true;
+				}
+		} else if (c->type == BOX_BLOCK && c->style &&
+				css_computed_position(c->style) !=
+					CSS_POSITION_ABSOLUTE &&
+				css_computed_position(c->style) !=
+					CSS_POSITION_FIXED &&
+				css_computed_overflow_y(c->style) ==
+					CSS_OVERFLOW_VISIBLE &&
+				layout_last_baseline(uc, c, depth + 1, y)) {
+			*y += c->y;
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
  * Calculate line height from a style.
  */
@@ -3335,7 +3393,8 @@ layout_line(struct box *first,
 					b->padding[RIGHT] +
 					b->border[RIGHT].width +
 					b->margin[RIGHT];
-			space_after = 0;
+			space_after = layout_atomic_space(&content->unit_len_ctx,
+					font_func, b);
 			continue;
 		}
 
@@ -3505,6 +3564,8 @@ layout_line(struct box *first,
 			height = b->height;
 
 		x += b->width;
+		space_after = layout_atomic_space(&content->unit_len_ctx,
+				font_func, b);
 	}
 
 	/* find new sides using this height */
@@ -3568,8 +3629,15 @@ layout_line(struct box *first,
 
 			space_before = space_after;
 			if (b->object || b->flags & REPLACE_DIM ||
-					b->flags & IFRAME)
-				space_after = 0;
+					b->flags & IFRAME ||
+					b->type == BOX_INLINE_BLOCK ||
+					b->type == BOX_INLINE_FLEX ||
+					(b->type == BOX_INLINE &&
+					 b->inline_end == NULL &&
+					 b->text == NULL))
+				space_after = b->space != UNKNOWN_WIDTH ?
+					b->space : layout_atomic_space(
+					&content->unit_len_ctx, font_func, b);
 			else if (b->text || b->type == BOX_INLINE_END) {
 				if (b->space == UNKNOWN_WIDTH) {
 					font_plot_style_from_css(
@@ -4021,6 +4089,17 @@ layout_line(struct box *first,
 						d->gadget->type == GADGET_IMAGE)) ||
 						!layout_has_text(d, 0)) {
 					A = hm;		/* (bottom margin edge) */
+				} else if (d->type == BOX_INLINE_BLOCK &&
+						d->gadget == NULL &&
+						css_computed_overflow_y(d->style)
+						!= CSS_OVERFLOW_VISIBLE) {
+					A = hm;		/* (CSS 2.1 10.8.1) */
+				} else if (d->type == BOX_INLINE_BLOCK &&
+						d->gadget == NULL &&
+						layout_last_baseline(uc, d, 0,
+						&A)) {
+					A += d->margin[TOP] +
+						d->border[TOP].width;
 				} else {
 					/* its last line's baseline: a field's
 					 * text centred in it, else a line of

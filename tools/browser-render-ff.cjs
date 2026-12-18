@@ -30,7 +30,11 @@ html { scrollbar-width: none !important }
             // the families first, from the page's own computed fonts, then the faces (all inline, !important)
             const els = [...document.querySelectorAll('*')];
             const fam = els.map((e) => getComputedStyle(e).fontFamily.toLowerCase());
+            // (D107) each element keeps the size its own family gave it: a generic monospace's 13-pixel medium
+            // is lost once the family is a named one, so the sizes are read first and set again
+            const fsz = els.map((e) => getComputedStyle(e).fontSize);
             els.forEach((e, i) => e.style.setProperty('font-family', /mono|courier|consol/.test(fam[i]) ? 'ZGoMono' : 'ZGo', 'important'));
+            els.forEach((e, i) => { if (getComputedStyle(e).fontSize !== fsz[i]) e.style.setProperty('font-size', fsz[i], 'important'); });
             const st = document.createElement('style');
             st.textContent = css;
             document.head.appendChild(st);

@@ -2,7 +2,45 @@ Zenix patch 0032: round 7 (draft)
 
 --- a/netsurf/content/handlers/html/layout.c
 +++ b/netsurf/content/handlers/html/layout.c
-@@ -1711,6 +1711,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
+@@ -588,6 +588,26 @@ static int layout_wrap_anywhere(const css_computed_style *s)
+ 	return ow != NULL && !strcasecmp(lwc_string_data(ow), "break-word");
+ }
+ 
++/* (Zenix patch 0032) the space after an inline block or a replaced box (a
++ * picture, a checkbox): white space after one is kept on it (box_construct.c),
++ * and upstream dropped it; measured in the surrounding text's font */
++static int layout_atomic_space(const css_unit_ctx *uc,
++		const struct gui_layout_table *font_func, struct box *b)
++{
++	if (b->space == UNKNOWN_WIDTH) {
++		plot_font_style_t fs;
++		const css_computed_style *st = b->parent && b->parent->parent &&
++			b->parent->parent->style ? b->parent->parent->style :
++			b->style;
++		b->space = 0;
++		if (st == NULL)
++			return 0;
++		font_plot_style_from_css(uc, st, &fs);
++		font_func->width(&fs, " ", 1, &b->space);
++	}
++	return b->space;
++}
++
+ /* (Zenix patch 0026) the bytes of text (at most len) that fit in w pixels
+  * (*fw their width), at least one character; a soft hyphen's break counts
+  * its hyphen ("-") */
+@@ -962,6 +982,10 @@ layout_minmax_line(struct box *first,
+ 			if (min < b->min_width)
+ 				min = b->min_width;
+ 			max += b->max_width;
++			if (b->next && b->space)	/* (Zenix patch 0032) */
++				max += layout_atomic_space(
++						&content->unit_len_ctx,
++						font_func, b);
+ 
+ 			if (b->flags & HAS_HEIGHT)
+ 				*line_has_height = true;
+@@ -1711,6 +1735,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
  					(box->style &&
  					css_computed_overflow_y(box->style) !=
  					CSS_OVERFLOW_VISIBLE) ||
@@ -10,7 +48,7 @@ Zenix patch 0032: round 7 (draft)
  					(box->type == BOX_INLINE_CONTAINER &&
  					!box_is_first_child(box))) {
  				/* Collapse to this box; return it */
-@@ -1723,7 +1724,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
+@@ -1723,7 +1748,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
  		if (box->type == BOX_BLOCK && !box->object && box->children &&
  				box->style &&
  				css_computed_overflow_y(box->style) ==
@@ -19,7 +57,7 @@ Zenix patch 0032: round 7 (draft)
  			/* Down into children. */
  			box = box->children;
  		} else {
-@@ -2181,6 +2182,13 @@ bool layout_table(
+@@ -2181,6 +2206,13 @@ bool layout_table(
  	layout_find_dimensions(&content->unit_len_ctx, available_width, -1, table,
  			style, 0, 0, 0, 0, 0, 0, table->margin, table->padding,
  			table->border);
@@ -33,7 +71,103 @@ Zenix patch 0032: round 7 (draft)
  	for (row_group = table->children; row_group;
  			row_group = row_group->next) {
  		for (row = row_group->children; row; row = row->next) {
-@@ -4192,6 +4200,180 @@ static bool layout_inline_container(struct box *inline_container, int width,
+@@ -3121,6 +3153,40 @@ static bool layout_has_text(const struct box *b, int depth)
+ 	return false;
+ }
+ 
++/* (Zenix patch 0032) the baseline of a block's last line, from the top of its
++ * padding box: an inline block sits on it (CSS 2.1 10.8.1), not on a line at
++ * its bottom (a block with a height and text at its top) */
++static bool layout_last_baseline(const css_unit_ctx *uc, const struct box *b,
++		int depth, int *y)
++{
++	const struct box *c, *t;
++	if (depth > 6 || b->object || b->gadget)
++		return false;
++	for (c = b->last; c != NULL; c = c->prev) {
++		if (c->type == BOX_INLINE_CONTAINER) {
++			for (t = c->last; t != NULL; t = t->prev)
++				if (t->type == BOX_TEXT && t->style) {
++					int a, d;
++					layout_font_ad(uc, t->style, &a, &d);
++					*y = c->y + t->y +
++						(t->height - a - d) / 2 + a;
++					return true;
++				}
++		} else if (c->type == BOX_BLOCK && c->style &&
++				css_computed_position(c->style) !=
++					CSS_POSITION_ABSOLUTE &&
++				css_computed_position(c->style) !=
++					CSS_POSITION_FIXED &&
++				css_computed_overflow_y(c->style) ==
++					CSS_OVERFLOW_VISIBLE &&
++				layout_last_baseline(uc, c, depth + 1, y)) {
++			*y += c->y;
++			return true;
++		}
++	}
++	return false;
++}
++
+ /**
+  * Calculate line height from a style.
+  */
+@@ -3327,7 +3393,8 @@ layout_line(struct box *first,
+ 					b->padding[RIGHT] +
+ 					b->border[RIGHT].width +
+ 					b->margin[RIGHT];
+-			space_after = 0;
++			space_after = layout_atomic_space(&content->unit_len_ctx,
++					font_func, b);
+ 			continue;
+ 		}
+ 
+@@ -3497,6 +3564,8 @@ layout_line(struct box *first,
+ 			height = b->height;
+ 
+ 		x += b->width;
++		space_after = layout_atomic_space(&content->unit_len_ctx,
++				font_func, b);
+ 	}
+ 
+ 	/* find new sides using this height */
+@@ -3560,8 +3629,15 @@ layout_line(struct box *first,
+ 
+ 			space_before = space_after;
+ 			if (b->object || b->flags & REPLACE_DIM ||
+-					b->flags & IFRAME)
+-				space_after = 0;
++					b->flags & IFRAME ||
++					b->type == BOX_INLINE_BLOCK ||
++					b->type == BOX_INLINE_FLEX ||
++					(b->type == BOX_INLINE &&
++					 b->inline_end == NULL &&
++					 b->text == NULL))
++				space_after = b->space != UNKNOWN_WIDTH ?
++					b->space : layout_atomic_space(
++					&content->unit_len_ctx, font_func, b);
+ 			else if (b->text || b->type == BOX_INLINE_END) {
+ 				if (b->space == UNKNOWN_WIDTH) {
+ 					font_plot_style_from_css(
+@@ -4013,6 +4089,17 @@ layout_line(struct box *first,
+ 						d->gadget->type == GADGET_IMAGE)) ||
+ 						!layout_has_text(d, 0)) {
+ 					A = hm;		/* (bottom margin edge) */
++				} else if (d->type == BOX_INLINE_BLOCK &&
++						d->gadget == NULL &&
++						css_computed_overflow_y(d->style)
++						!= CSS_OVERFLOW_VISIBLE) {
++					A = hm;		/* (CSS 2.1 10.8.1) */
++				} else if (d->type == BOX_INLINE_BLOCK &&
++						d->gadget == NULL &&
++						layout_last_baseline(uc, d, 0,
++						&A)) {
++					A += d->margin[TOP] +
++						d->border[TOP].width;
+ 				} else {
+ 					/* its last line's baseline: a field's
+ 					 * text centred in it, else a line of
+@@ -4192,6 +4279,180 @@ static bool layout_inline_container(struct box *inline_container, int width,
  
  
  /* Documented in layout_intertnal.h */
@@ -214,7 +348,7 @@ Zenix patch 0032: round 7 (draft)
  bool layout_block_context(
  		struct box *block,
  		int viewport_height,
-@@ -4216,6 +4398,9 @@ bool layout_block_context(
+@@ -4216,6 +4477,9 @@ bool layout_block_context(
  	assert(block->width != UNKNOWN_WIDTH);
  	assert(block->width != AUTO);
  
@@ -224,7 +358,7 @@ Zenix patch 0032: round 7 (draft)
  	block->float_children = NULL;
  	block->cached_place_below_level = 0;
  	block->clear_level = 0;
-@@ -4340,7 +4525,8 @@ bool layout_block_context(
+@@ -4340,7 +4604,8 @@ bool layout_block_context(
  			if (lh__box_is_object(box) == false &&
  					box->style &&
  					(overflow_x != CSS_OVERFLOW_VISIBLE ||
@@ -234,7 +368,7 @@ Zenix patch 0032: round 7 (draft)
  				/* box establishes new block formatting context
  				 * so available width may be diminished due to
  				 * floats. */
-@@ -4450,7 +4636,8 @@ bool layout_block_context(
+@@ -4450,7 +4715,8 @@ bool layout_block_context(
  		if (box->type == BOX_FLEX ||
  				(box->type == BOX_BLOCK && box->style &&
  				 (overflow_x != CSS_OVERFLOW_VISIBLE ||
@@ -269,3 +403,37 @@ Zenix patch 0032: round 7 (draft)
  /** Layout helper: Check whether box is replaced. */
  static inline bool lh__box_is_replace(const struct box *b)
  {
+--- a/netsurf/resources/default.css
++++ b/netsurf/resources/default.css
+@@ -114,11 +114,14 @@ form { display: block; }
+ input, button { background-color: #fff; color: #000; text-align: left;
+ 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
+ 	border: 1px solid #767676; padding: 2px 3px; line-height: normal;
+-	margin: 0; box-sizing: border-box; font-size: 13.333px; }
++	margin: 0; box-sizing: content-box; font-size: 13.333px; }
++input[type=button], input[type=reset], input[type=submit], input[type=search],
++input[type=color], input[type=checkbox], input[type=radio], button {
++	box-sizing: border-box; }
+ input[disabled] { background-color: #ddd; color: #333; }
+ input[type=button], input[type=reset], input[type=submit], button {
+ 	background-color: #d9d9d9; color: #000; text-align: center;
+-	background-color: #e9e9ed; border: 1px solid #8f8f9d; padding: 2px 7px; }
++	background-color: #e9e9ed; border: 1px solid #8f8f9d; padding: 2px 5px; }
+ input[type=image] { background-color: transparent; color: #000;
+ 	border: none; padding: 0 2px; box-sizing: content-box; }
+ input[type=checkbox], input[type=radio] { background-color: transparent;
+@@ -131,11 +134,12 @@ input[align=right] { float: right; }
+ select { background-color: #d9d9d9; color: #000; text-align: left;
+ 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
+ 	border: 1px solid #8f8f9d; padding: 2px 24px 2px 4px; background-color: #e9e9ed;
+-	white-space: nowrap; margin: 0; font-size: 13.333px; }
++	white-space: nowrap; margin: 0; font-size: 13.333px; line-height: normal; }
+ 
+ textarea { background-color: #fff; color: #000; text-align: left;
+ 	font-family: monospace; width: auto; height: auto; overflow: auto;
+-	margin: 0; border: 1px solid #767676; padding: 2px; font-size: 13.333px; }
++	margin: 0; border: 1px solid #767676; padding: 2px; font-size: 13.333px;
++	line-height: normal; }
+ textarea[disabled] { background-color: #ddd; color: #333; }
+ 
+ fieldset { display: block; border: 2px groove #c0c0c0; margin: 0 2px; padding: .35em .75em .625em; }
