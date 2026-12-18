@@ -2190,6 +2190,22 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	if (box->parent == NULL)
 		zol_clip = *clip;	/* (the page's: outlines reach past boxes) */
 
+	/* (Zenix patch 0027) a drop-down list's arrow, in its right padding
+	 * (default.css gives it 24 pixels, as Firefox's) */
+	if (box->gadget != NULL && box->gadget->type == GADGET_SELECT &&
+			!box->gadget->data.select.multiple && box->style) {
+		css_color fc = 0;
+		int ax = x + padding_width - (int) (14 * scale);
+		int ay = y + padding_height / 2;
+		int k = (int) (4 * scale) > 2 ? (int) (4 * scale) : 2;
+		int pt[6] = { ax - k, ay - k / 2, ax + k, ay - k / 2, ax, ay + k / 2 + 1 };
+		plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID };
+		css_computed_color(box->style, &fc);
+		ps.fill_colour = nscss_color_to_ns(fc);
+		if (ctx->plot->polygon(ctx, &ps, pt, 3) != NSERROR_OK)
+			return false;
+	}
+
 	/* (Zenix patch 0027) outline: a ring of its width outside the
 	 * border box (outline-offset 0), past the box's own clip; NetSurf
 	 * 3.11 drew none (focus rings, highlighted cards) */

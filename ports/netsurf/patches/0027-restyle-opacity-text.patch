@@ -25,6 +25,8 @@ What:
   picture's bottom margin edge on the baseline (the gap under a picture in a line), top, bottom, middle,
   text-top, text-bottom, super, sub and lengths; a text straight in a block ignores the block's vertical-align (a
   cell's middle). Upstream put inline blocks and pictures at the line's top.
+- default.css, redraw.c: a drop-down list gets Firefox's 24-pixel right padding with an arrow drawn in it
+  (NetSurf's select:after never ran: a select is a replaced box).
 Why: droppoint.se's theme button stayed at opacity 0 though its html.js rule gave 1 (found by the host test).
 From: Zenix (2026-12-18).
 
@@ -1085,12 +1087,28 @@ From: Zenix (2026-12-18).
  	if (box->style != NULL && zrd == 0) {
  		const int zbw[4] = { border_top, border_right, border_bottom, border_left };
  		zrd = zround(ctx, box, &html->unit_len_ctx, scale, x - border_left, y - border_top,
-@@ -2092,6 +2187,48 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2092,6 +2187,64 @@ bool html_redraw_box(const html_content *html, struct box *box,
  			return false;
  	}
  
 +	if (box->parent == NULL)
 +		zol_clip = *clip;	/* (the page's: outlines reach past boxes) */
++
++	/* (Zenix patch 0027) a drop-down list's arrow, in its right padding
++	 * (default.css gives it 24 pixels, as Firefox's) */
++	if (box->gadget != NULL && box->gadget->type == GADGET_SELECT &&
++			!box->gadget->data.select.multiple && box->style) {
++		css_color fc = 0;
++		int ax = x + padding_width - (int) (14 * scale);
++		int ay = y + padding_height / 2;
++		int k = (int) (4 * scale) > 2 ? (int) (4 * scale) : 2;
++		int pt[6] = { ax - k, ay - k / 2, ax + k, ay - k / 2, ax, ay + k / 2 + 1 };
++		plot_style_t ps = { .fill_type = PLOT_OP_TYPE_SOLID };
++		css_computed_color(box->style, &fc);
++		ps.fill_colour = nscss_color_to_ns(fc);
++		if (ctx->plot->polygon(ctx, &ps, pt, 3) != NSERROR_OK)
++			return false;
++	}
 +
 +	/* (Zenix patch 0027) outline: a ring of its width outside the
 +	 * border box (outline-offset 0), past the box's own clip; NetSurf
@@ -1184,3 +1202,16 @@ From: Zenix (2026-12-18).
  
  	case CSS_BORDER_STYLE_SOLID:
  		/* fall through to default */
+--- a/netsurf/resources/default.css
++++ b/netsurf/resources/default.css
+@@ -130,9 +130,8 @@ input[align=right] { float: right; }
+ 
+ select { background-color: #d9d9d9; color: #000; text-align: left;
+ 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
+-	border: 1px solid #8f8f9d; padding: 2px 4px; background-color: #e9e9ed;
++	border: 1px solid #8f8f9d; padding: 2px 24px 2px 4px; background-color: #e9e9ed;
+ 	white-space: nowrap; margin: 0; font-size: 13.333px; }
+-select:after { content: "\25bc"; padding-left: 4px; font-size: 9px; }
+ 
+ textarea { background-color: #fff; color: #000; text-align: left;
+ 	font-family: monospace; width: auto; height: auto; overflow: auto;

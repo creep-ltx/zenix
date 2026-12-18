@@ -130,9 +130,8 @@ input[align=right] { float: right; }
 
 select { background-color: #d9d9d9; color: #000; text-align: left;
 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
-	border: 1px solid #8f8f9d; padding: 2px 4px; background-color: #e9e9ed;
+	border: 1px solid #8f8f9d; padding: 2px 24px 2px 4px; background-color: #e9e9ed;
 	white-space: nowrap; margin: 0; font-size: 13.333px; }
-select:after { content: "\25bc"; padding-left: 4px; font-size: 9px; }
 
 textarea { background-color: #fff; color: #000; text-align: left;
 	font-family: monospace; width: auto; height: auto; overflow: auto;
