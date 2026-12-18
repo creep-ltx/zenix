@@ -636,10 +636,14 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 		return false;
 	}
 
-	/* (Zenix patch 0026) a form control in a flex or grid box is a flex
+	/* (Zenix patch 0026) a text field in a flex or grid box is a flex
 	 * item too (its converter made it an inline block again: an <input>
-	 * with flex: 1 did not grow) */
+	 * with flex: 1 did not grow; box_input_text lays a block one out, a
+	 * <button> as a block loses its contents) */
 	if (box->type == BOX_INLINE_BLOCK && props.node_is_root == false &&
+			box->gadget != NULL &&
+			(box->gadget->type == GADGET_TEXTBOX ||
+			box->gadget->type == GADGET_PASSWORD) &&
 			(props.containing_block->type == BOX_FLEX ||
 			props.containing_block->type == BOX_INLINE_FLEX) &&
 			css_computed_position(box->style) !=

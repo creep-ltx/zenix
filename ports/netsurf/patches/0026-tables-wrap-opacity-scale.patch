@@ -17,11 +17,12 @@ What, in both browsers:
   (redraw.c draws soft hyphens as nothing, the one a line ends at as "-"; hubbub gives a &shy; a text node of
   its own, so NetSurf's break between boxes takes it too).
 - redraw.c: opacity below 1 draws the box and all it holds through plotters that mix each colour with the colour
-  under the box (nested ones multiply); opacity 0 draws nothing; pictures are drawn unmixed.
+  under the box (nested ones multiply); pictures are drawn unmixed; opacity 0 is drawn as 1 (no transitions or
+  animations run here: fade-ins start at 0 and would stay hidden).
 - redraw.c, box_inspect.c (box_transform_scale): transform's scale() (scaleX/scaleY when both agree; a flip's
   size only) draws the box and all it holds at that scale about its centre; rotate() draws the box's background
   colour and solid borders as polygons turned about its centre (past its own clip), what it holds unturned.
-- box_construct.c: a form control in a flex or grid box is a flex item (block) again after its converter made it
+- box_construct.c: a text field in a flex or grid box is a flex item (block) again after its converter made it
   an inline block (a search field with flex: 1 did not grow).
 - layout_flex.c (both copies' grid): a grid container's min-height fills as a height does (fr and auto rows).
 Why: NetSurf 3.11 shared spare width by its own rule (a Qty column 143 pixels where Firefox gives 109), took a
@@ -176,14 +177,18 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  /**
   * Construct the box required for a generated element.
   *
-@@ -628,6 +636,17 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+@@ -628,6 +636,21 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
  		return false;
  	}
  
-+	/* (Zenix patch 0026) a form control in a flex or grid box is a flex
++	/* (Zenix patch 0026) a text field in a flex or grid box is a flex
 +	 * item too (its converter made it an inline block again: an <input>
-+	 * with flex: 1 did not grow) */
++	 * with flex: 1 did not grow; box_input_text lays a block one out, a
++	 * <button> as a block loses its contents) */
 +	if (box->type == BOX_INLINE_BLOCK && props.node_is_root == false &&
++			box->gadget != NULL &&
++			(box->gadget->type == GADGET_TEXTBOX ||
++			box->gadget->type == GADGET_PASSWORD) &&
 +			(props.containing_block->type == BOX_FLEX ||
 +			props.containing_block->type == BOX_INLINE_FLEX) &&
 +			css_computed_position(box->style) !=
@@ -1503,7 +1508,7 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  	if (!text_redraw(box->text,
  			 box->length,
  			 box->byte_offset,
-@@ -1519,6 +1710,64 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -1519,6 +1710,66 @@ bool html_redraw_box(const html_content *html, struct box *box,
  	if (html_redraw_printing && (box->flags & PRINTED))
  		return true;
  
@@ -1538,16 +1543,18 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
 +		/* (Zenix patch 0026) opacity: the box and what it holds
 +		 * drawn through zop_plot, mixed with the colour under it */
 +		css_fixed op = 0;
++		/* (opacity 0 is drawn as 1: NetSurf runs no transitions or
++		 * animations, and fade-ins start at 0, so a page's content
++		 * would stay hidden; a style a script's class should have
++		 * changed may also be stale: droppoint.se's theme button) */
 +		if (css_computed_opacity(box->style, &op) == CSS_OPACITY_SET &&
-+				op < INTTOFIX(1)) {
++				op < INTTOFIX(1) && op > 0) {
 +			const struct plotter_table *real = zop_real;
 +			unsigned int a = zop_a;
 +			colour under = zop_under;
 +			struct box *was = zop_box;
 +			struct redraw_context c2 = *ctx;
 +			bool ok;
-+			if (op <= 0)
-+				return true;
 +			if (zop_real == NULL) {
 +				zop_real = ctx->plot;
 +				zop_under = current_background_color;
@@ -1568,7 +1575,7 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  	if (box->style != NULL) {
  		overflow_x = css_computed_overflow_x(box->style);
  		overflow_y = css_computed_overflow_y(box->style);
-@@ -1746,7 +1995,24 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -1746,7 +1997,24 @@ bool html_redraw_box(const html_content *html, struct box *box,
  			x - border_left, y - border_top, x + padding_width + border_right,
  			y + padding_height + border_bottom, current_background_color & 0xffffff))
  		return false;

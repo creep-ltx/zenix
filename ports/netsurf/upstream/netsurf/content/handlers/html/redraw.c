@@ -1741,16 +1741,18 @@ bool html_redraw_box(const html_content *html, struct box *box,
 		/* (Zenix patch 0026) opacity: the box and what it holds
 		 * drawn through zop_plot, mixed with the colour under it */
 		css_fixed op = 0;
+		/* (opacity 0 is drawn as 1: NetSurf runs no transitions or
+		 * animations, and fade-ins start at 0, so a page's content
+		 * would stay hidden; a style a script's class should have
+		 * changed may also be stale: droppoint.se's theme button) */
 		if (css_computed_opacity(box->style, &op) == CSS_OPACITY_SET &&
-				op < INTTOFIX(1)) {
+				op < INTTOFIX(1) && op > 0) {
 			const struct plotter_table *real = zop_real;
 			unsigned int a = zop_a;
 			colour under = zop_under;
 			struct box *was = zop_box;
 			struct redraw_context c2 = *ctx;
 			bool ok;
-			if (op <= 0)
-				return true;
 			if (zop_real == NULL) {
 				zop_real = ctx->plot;
 				zop_under = current_background_color;
