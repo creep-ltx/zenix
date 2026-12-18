@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Positioning</title>
+<style>
+body { font-size: 14px; line-height: 18px; margin: 8px }
+.box { background: #cdf; padding: 4px }
+#rel { position: relative; top: 10px; left: 20px; width: 200px }
+#cont { position: relative; height: 150px; background: #eee; width: 500px; margin-top: 20px }
+#tl { position: absolute; top: 0; left: 0 }
+#br { position: absolute; bottom: 10px; right: 10px }
+#fill { position: absolute; inset: 40px 100px 40px 100px; background: #fdc }
+#cen { position: absolute; top: 50%; left: 50%; width: 100px; height: 40px; margin: -20px 0 0 -50px; background: #9d9 }
+#abw { position: absolute; top: 5px; right: 5px; background: #ccc }
+#fixed { position: fixed; top: 0; right: 0; width: 120px; height: 30px; background: #f99 }
+#sticky { position: sticky; top: 0; background: #ff9 }
+#z1 { position: relative; z-index: 2; background: #c9f; width: 100px; height: 40px }
+#z2 { position: relative; z-index: 1; margin-top: -20px; margin-left: 50px; background: #9cf; width: 100px; height: 40px }
+#badge { position: absolute; top: -6px; right: -6px; background: #c33; color: #fff; font-size: 11px; padding: 0 4px }
+#host { position: relative; display: inline-block; padding: 6px 12px; background: #ddd; margin-top: 20px }
+</style></head>
+<body>
+<div id="rel" class="box">Relative 10,20</div>
+<div id="cont"><div id="tl" class="box">Top left</div><div id="br" class="box">Bottom right</div><div id="fill">Inset</div><div id="cen">Centre</div><div id="abw" class="box">shrinks to fit</div></div>
+<div id="fixed">Fixed</div>
+<div id="sticky">Sticky header</div>
+<div id="z1">over</div><div id="z2">under</div>
+<span id="host">Inbox<span id="badge">3</span></span>
+<p id="after">After everything</p>
+</body></html>

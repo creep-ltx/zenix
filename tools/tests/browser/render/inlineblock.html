@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Inline-block</title>
+<style>
+body { font-size: 16px }
+.ib { display: inline-block; background: #cde; padding: 4px 8px; margin-right: 6px }
+.tall { height: 60px }
+.badge { display: inline-block; font-size: 12px; padding: 2px 6px; background: #c33; color: #fff; border-radius: 9px }
+.btn { display: inline-block; padding: 8px 16px; background: #36c; color: #fff; text-decoration: none; border-radius: 4px }
+.mid { vertical-align: middle }
+.top { vertical-align: top }
+.bot { vertical-align: bottom }
+img { background: #9c9 }
+</style></head>
+<body>
+<div id="row1"><span id="i1" class="ib">One</span><span id="i2" class="ib">Two words</span><span id="i3" class="ib tall">Tall</span><span id="i4" class="ib">After tall</span></div>
+<div id="row2">Text <span id="m1" class="ib tall mid">middle</span> <span id="t1" class="ib tall top">top</span> <span id="bo1" class="ib bot">bottom</span> end</div>
+<p id="pb">Messages <span id="badge" class="badge">12</span> and a <a id="btn" class="btn" href="#">Button link</a> in a line.</p>
+<div id="row3"><div id="w1" class="ib" style="width:30%">30%</div><div id="w2" class="ib" style="width:30%">30%</div><div id="w3" class="ib" style="width:30%">30%</div></div>
+<div id="row4">Icon <img id="img1" src="pic.gif" width="24" height="24" class="mid"> beside text, and <img id="img2" src="pic.gif" width="24" height="24"> on the baseline.</div>
+<div id="row5" style="font-size:0"><span id="z1" class="ib" style="font-size:14px">no</span><span id="z2" class="ib" style="font-size:14px">gaps</span></div>
+</body></html>

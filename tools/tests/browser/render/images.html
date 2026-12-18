@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Images</title>
+<style>
+body { font-size: 14px; width: 600px }
+#mw { max-width: 100%; height: auto; display: block }
+#cov { width: 200px; height: 100px; object-fit: cover; display: block }
+#con { width: 200px; height: 100px; object-fit: contain; display: block; background: #eee }
+#fixedw { width: 150px }
+#wrap { width: 300px } #wrap img { width: 100%; display: block }
+#fig { margin: 10px 20px } figcaption { font-size: 12px }
+#ar { width: 160px; aspect-ratio: 16 / 9; background: #9cf }
+</style></head>
+<body>
+<img id="mw" src="wide.gif" alt="">
+<img id="cov" src="pic.gif" alt="">
+<img id="con" src="wide.gif" alt="">
+<img id="fixedw" src="pic.gif" alt="">
+<img id="attr" src="pic.gif" width="64" height="32" alt="">
+<div id="wrap"><img id="wimg" src="wide.gif" alt=""></div>
+<figure id="fig"><img id="fimg" src="pic.gif" width="80" height="80" alt=""><figcaption id="cap">A caption</figcaption></figure>
+<div id="ar">16:9</div>
+<p id="end">End</p>
+</body></html>

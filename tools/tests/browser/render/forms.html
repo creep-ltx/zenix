@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Forms</title>
+<style>
+body { font-size: 16px; line-height: 1.5 }
+.row { margin-bottom: 8px }
+label { display: block }
+#full { width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px }
+#btn2 { padding: 10px 20px; font-size: 16px }
+</style></head>
+<body>
+<form>
+<div class="row"><input id="txt" type="text" value="Default text field"></div>
+<div class="row"><input id="pw" type="password" value="secret"> <input id="num" type="number" value="42"></div>
+<div class="row"><input id="em" type="email" placeholder="name@example.com"></div>
+<div class="row"><label id="lab" for="full">A label above</label><input id="full" type="text" value="Full width, 16px"></div>
+<div class="row"><select id="sel"><option>First option</option><option>Second</option></select></div>
+<div class="row"><textarea id="ta" rows="3" cols="30">Three rows of
+text</textarea></div>
+<div class="row"><input id="cb" type="checkbox" checked> <span id="cbl">Remember me</span> <input id="rb" type="radio" checked> <span id="rbl">Radio</span></div>
+<div class="row"><button id="btn" type="button">Button</button> <input id="sub" type="submit" value="Submit"> <button id="btn2" type="button">Padded 16px</button></div>
+<div class="row"><input id="small" type="text" style="font-size:12px" value="12px field"> <input id="big" type="text" style="font-size:20px;width:200px" value="20px field"></div>
+</form>
+</body></html>

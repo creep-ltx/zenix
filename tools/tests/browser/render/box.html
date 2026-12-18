@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Box model</title>
+<style>
+body { margin: 0; font-size: 16px; line-height: 20px }
+div { background: #dde }
+#a { margin: 20px; padding: 10px; border: 5px solid #446 }
+#b { margin: 20px 0 }
+#c { margin: 30px 0 }
+#outer { margin-top: 0; background: #fdd }
+#inner { margin-top: 25px; background: #dfd }
+#bb { box-sizing: border-box; width: 300px; padding: 20px; border: 10px solid #a66 }
+#cb { box-sizing: content-box; width: 300px; padding: 20px; border: 10px solid #6a6 }
+#pct { width: 50%; padding: 0 5% }
+#maxw { max-width: 400px; margin: 10px auto; padding: 8px }
+#minh { min-height: 80px; width: 200px }
+#auto { width: 200px; margin-left: auto; margin-right: auto }
+#mright { width: 200px; margin-left: auto }
+#neg { margin-top: -10px; width: 100px; background: #fc8 }
+#empty { margin: 15px 0; }
+#bl { border-left: 4px solid #333; padding-left: 12px }
+#inl { padding: 4px 8px; border: 2px solid #888; margin: 0 10px; background: #ffd }
+#hidden { display: none }
+#vis { visibility: hidden; height: 30px }
+</style></head>
+<body>
+<div id="a">Margin, border and padding</div>
+<div id="b">Twenty px margins</div>
+<div id="c">Thirty px margins collapse with the twenty above</div>
+<div id="outer"><div id="inner">The child's top margin collapses through its parent</div></div>
+<div id="bb">border-box 300</div>
+<div id="cb">content-box 300</div>
+<div id="pct">Half wide with 5% padding</div>
+<div id="maxw">Max-width 400, centred by auto margins</div>
+<div id="minh">Min-height 80</div>
+<div id="auto">Centred 200</div>
+<div id="mright">Pushed right</div>
+<div id="neg">Negative</div>
+<div id="empty"></div>
+<div id="bl">A left border accent</div>
+<p id="p">A paragraph with <span id="inl">a padded inline span</span> inside its text, which wraps onto a second line as the text goes on and on.</p>
+<div id="hidden">Not shown</div>
+<div id="vis">Invisible but takes room</div>
+<div id="end">End</div>
+</body></html>

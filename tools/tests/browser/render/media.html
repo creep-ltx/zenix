@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Media queries</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { margin: 0; font-size: 14px }
+.col { background: #ddd; height: 30px }
+#a { width: 100px } #b { width: 100px } #c { width: 100px } #d { width: 100px } #e { display: block; width: 100px }
+@media (min-width: 700px) { #a { width: 300px } }
+@media (max-width: 600px) { #b { width: 300px } }
+@media screen and (min-width: 768px) and (max-width: 1024px) { #c { width: 300px } }
+@media (min-width: 40em) { #d { width: 300px } }
+@media (max-width: 799px) { #e { display: none } }
+@media print { #a { width: 50px } }
+.grid { display: flex; flex-wrap: wrap }
+.grid > div { width: 100%; height: 20px; background: #9cd }
+@media (min-width: 640px) { .grid > div { width: 50% } }
+</style></head>
+<body>
+<div id="a" class="col"></div><div id="b" class="col"></div><div id="c" class="col"></div><div id="d" class="col"></div><div id="e" class="col"></div>
+<div class="grid" id="g"><div id="g1"></div><div id="g2"></div></div>
+</body></html>

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Tables</title>
+<style>
+body { font-size: 14px; line-height: 18px }
+table { margin-bottom: 12px }
+#t1 { border-collapse: collapse; width: 500px }
+#t1 td, #t1 th { border: 1px solid #888; padding: 6px 10px; text-align: left }
+#t1 th { background: #ddd }
+#t1 .num { text-align: right }
+#t2 { border-spacing: 4px; background: #eee }
+#t2 td { background: #cde; padding: 2px }
+#t3 { table-layout: fixed; width: 400px; border-collapse: collapse }
+#t3 td { border: 1px solid #999; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#t4 { width: 100% }
+#dt { display: table; width: 300px } #dt > div { display: table-cell; background: #fdd; padding: 4px }
+</style></head>
+<body>
+<table id="t1"><thead><tr id="t1h"><th id="t1h1">Product</th><th id="t1h2">Qty</th><th id="t1h3" class="num">Price</th></tr></thead>
+<tbody><tr id="t1r1"><td id="t1a">Coffee</td><td id="t1b">2</td><td id="t1c" class="num">12,345.60 kr</td></tr>
+<tr id="t1r2"><td id="t1d" colspan="2">Two columns wide</td><td id="t1e" class="num">5.00 kr</td></tr></tbody></table>
+<table id="t2"><tr><td id="t2a">auto</td><td id="t2b">a longer cell in auto layout</td><td id="t2c">x</td></tr></table>
+<table id="t3"><colgroup><col style="width:100px"><col><col style="width:80px"></colgroup><tr><td id="t3a">fixed 100</td><td id="t3b">the rest of a fixed table, cut with an ellipsis</td><td id="t3c">80</td></tr></table>
+<table id="t4"><tr><td id="t4a" style="width:30%">30%</td><td id="t4b">rest</td><td id="t4c" rowspan="2">two rows</td></tr><tr><td id="t4d">second</td><td id="t4e">row</td></tr></table>
+<div id="dt"><div id="dta">display</div><div id="dtb">table-cell</div></div>
+</body></html>

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Units and calc</title>
+<style>
+html { font-size: 16px } body { margin: 0; font-size: 14px; line-height: 18px }
+div { background: #cde; margin-bottom: 4px; height: 20px }
+#c1 { width: calc(100% - 40px) }
+#c2 { width: calc(50% + 2em) }
+#c3 { width: calc(200px + 10%) }
+#c4 { width: calc((100% - 30px) / 3) }
+#rem { width: 20rem }
+#em { width: 10em; font-size: 20px }
+#vw { width: 50vw }
+#vh { height: 10vh }
+#min { width: min(300px, 50%) }
+#max { width: max(300px, 50%) }
+#cl { width: clamp(200px, 30%, 400px) }
+#pad { padding: 0 calc(1rem + 2px); width: 200px }
+#ch { width: 20ch }
+#var { --w: 250px; width: var(--w) }
+#varc { --g: 10px; width: calc(var(--w2, 300px) - var(--g)) }
+</style></head>
+<body>
+<div id="c1"></div><div id="c2"></div><div id="c3"></div><div id="c4"></div><div id="rem"></div><div id="em"></div><div id="vw"></div><div id="vh"></div><div id="min"></div><div id="max"></div><div id="cl"></div><div id="pad"></div><div id="ch"></div><div id="var"></div><div id="varc"></div>
+</body></html>

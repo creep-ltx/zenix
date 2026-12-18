@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Typography</title>
+<style>
+.w { width: 360px; background: #eef; margin: 4px 0 }
+.nowrap { white-space: nowrap }
+.ell { width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fee }
+.pre { white-space: pre; font-family: monospace; background: #efe }
+.prewrap { white-space: pre-wrap; width: 200px; background: #ffe }
+.up { text-transform: uppercase; letter-spacing: 2px }
+.cap { text-transform: capitalize }
+.ls { letter-spacing: 0.1em }
+.ws { word-spacing: 10px }
+</style></head>
+<body>
+<p id="default">Default body text with no size set: the quick brown fox jumps over the lazy dog.</p>
+<p id="s12" style="font-size:12px">Twelve pixels: the quick brown fox jumps over the lazy dog.</p>
+<p id="s14" style="font-size:14px">Fourteen pixels: the quick brown fox jumps over the lazy dog.</p>
+<p id="s16" style="font-size:16px">Sixteen pixels: the quick brown fox jumps over the lazy dog.</p>
+<p id="s18" style="font-size:18px">Eighteen pixels: the quick brown fox jumps.</p>
+<p id="s24" style="font-size:24px">Twenty-four pixels: the quick fox.</p>
+<p id="s40" style="font-size:40px;margin:0">Forty pixels heading</p>
+<h1 id="h1">Heading one</h1>
+<h2 id="h2">Heading two</h2>
+<h3 id="h3">Heading three</h3>
+<h4 id="h4">Heading four</h4>
+<p id="lh15" class="w" style="font-size:16px;line-height:1.5">Line height one and a half: the quick brown fox jumps over the lazy dog and runs away into the woods.</p>
+<p id="lh24" class="w" style="font-size:14px;line-height:24px">Line height 24px: the quick brown fox jumps over the lazy dog and runs away into the woods.</p>
+<p id="lhn" class="w" style="font-size:16px">Line height normal: the quick brown fox jumps over the lazy dog and runs away into the woods.</p>
+<p id="bold" style="font-size:16px"><b id="b1">Bold words</b> and <strong id="b2" style="font-weight:600">semi-bold words</strong> and <span id="b3" style="font-weight:300">light</span>.</p>
+<div id="up" class="up" style="font-size:14px">uppercase with letter spacing</div>
+<div id="cap" class="cap" style="font-size:14px">capitalize every word here</div>
+<div id="ls" class="ls" style="font-size:16px">Letter spacing a tenth em</div>
+<div id="ws" class="ws" style="font-size:16px">Word spacing ten pixels wide</div>
+<div id="nowrap" class="w nowrap" style="font-size:16px">This line never wraps even though it is much longer than its box is wide.</div>
+<div id="ell" class="ell" style="font-size:14px">An ellipsis cuts this text off</div>
+<div id="pre" class="pre" style="font-size:13px">pre   keeps    spaces
+and line breaks</div>
+<div id="prewrap" class="prewrap" style="font-size:14px">pre-wrap   keeps spaces but wraps the long lines inside its box.</div>
+<p id="center" style="text-align:center;font-size:16px">Centred text</p>
+<p id="right" style="text-align:right;font-size:16px">Right-aligned text</p>
+<p id="just" class="w" style="text-align:justify;font-size:16px">Justified text spreads the words of each line except the last across the whole width of its box.</p>
+<p id="small" style="font-size:16px">Normal <small id="sm">small text</small> and x<sup id="sup">2</sup> and H<sub id="sub">2</sub>O.</p>
+<p id="rem" style="font-size:1.25rem">One and a quarter rem.</p>
+<p id="em" style="font-size:0.875em">Seven eighths of an em.</p>
+</body></html>

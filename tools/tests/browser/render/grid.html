@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Grid</title>
+<style>
+body { font-size: 14px; line-height: 18px }
+.g { display: grid; background: #eee; margin-bottom: 10px; width: 600px }
+.g > div { background: #db9; padding: 4px }
+#g3 { grid-template-columns: repeat(3, 1fr); gap: 10px }
+#gf { grid-template-columns: 200px 1fr; column-gap: 20px; row-gap: 5px }
+#gm { grid-template-columns: minmax(100px, 200px) 1fr 1fr; gap: 8px }
+#ga { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px }
+#gs { grid-template-columns: repeat(4, 1fr); gap: 6px }
+#gar { grid-template-columns: 150px 1fr; grid-template-areas: "head head" "side main" "foot foot"; gap: 4px }
+#gau { grid-template-columns: auto 1fr auto; gap: 8px }
+#gr { grid-template-columns: 1fr 1fr; grid-template-rows: 40px 60px; gap: 4px }
+#gpi { grid-template-columns: repeat(3, 100px); justify-content: center; place-items: center; height: 80px }
+</style></head>
+<body>
+<div id="g3" class="g"><div id="g3a">one</div><div id="g3b">two</div><div id="g3c">three</div><div id="g3d">four</div><div id="g3e">five</div></div>
+<div id="gf" class="g"><div id="gfa">200px</div><div id="gfb">the rest</div><div id="gfc">row two</div><div id="gfd">row two</div></div>
+<div id="gm" class="g"><div id="gma">minmax</div><div id="gmb">fr</div><div id="gmc">fr</div></div>
+<div id="ga" class="g"><div id="gaa">auto-fit</div><div id="gab">auto-fit</div><div id="gac">auto-fit</div><div id="gad">auto-fit</div><div id="gae">auto-fit</div></div>
+<div id="gs" class="g"><div id="gsa" style="grid-column: span 2">span two</div><div id="gsb">one</div><div id="gsc">one</div><div id="gsd" style="grid-column: 1 / -1">whole row</div><div id="gse" style="grid-column: 2 / 4">two to four</div></div>
+<div id="gar" class="g"><div id="gah" style="grid-area: head">header</div><div id="gas" style="grid-area: side">side</div><div id="gamn" style="grid-area: main">main content</div><div id="gaf" style="grid-area: foot">footer</div></div>
+<div id="gau" class="g"><div id="gaua">auto</div><div id="gaub">1fr middle</div><div id="gauc">auto end</div></div>
+<div id="gr" class="g"><div id="gra">r1</div><div id="grb">r1</div><div id="grc">r2</div><div id="grd">r2</div></div>
+<div id="gpi" class="g"><div id="gpa">a</div><div id="gpb">b</div><div id="gpc">c</div></div>
+</body></html>

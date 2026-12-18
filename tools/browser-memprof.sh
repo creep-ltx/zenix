@@ -50,7 +50,7 @@ done < "$T/list"
 wait
 [ ! -s "$T/bad" ] || { echo "FAIL the build: $(head -3 "$T/bad"; grep -m3 error "$T/cc.log")"; exit 1; }
 cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix "${INC[@]}" \
-    -I$U/netsurf/content/handlers -no-pie -g -o "$T/browser-host" tools/host/browser-host.c tools/host/memtrace.c \
+    -I$U/netsurf/content/handlers -no-pie -g -o "$T/browser-host" tools/host/browser-host.c display/ttf/ttf.c tools/host/memtrace.c \
     $NS/zenix/zsys.c $NS/zenix/zslim.c "$T"/o/*.o -lm 2>"$T/ld.log" ||
     { echo "FAIL the link: $(grep -m3 -E 'error|undefined' "$T/ld.log")"; exit 1; }
 # the allocator for the PC under other names, as tools/zmalloc-test.sh builds it

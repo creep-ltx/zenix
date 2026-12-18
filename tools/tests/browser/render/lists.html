@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Lists</title>
+<style>
+body { font-size: 16px; line-height: 20px }
+#plain { list-style: none; padding: 0; margin: 0 }
+#plain li { padding: 4px 0; border-bottom: 1px solid #ccc }
+#inl { list-style: none; padding: 0; display: flex; gap: 16px }
+#dl dt { font-weight: bold } #dl dd { margin-left: 20px }
+</style></head>
+<body>
+<ul id="ul"><li id="u1">First item</li><li id="u2">Second item with more words</li><li id="u3">Third<ul id="nested"><li id="n1">Nested</li></ul></li></ul>
+<ol id="ol"><li id="o1">One</li><li id="o2">Two</li><li id="o3">Three</li></ol>
+<ul id="plain"><li id="p1">No bullets</li><li id="p2">Bordered rows</li></ul>
+<ul id="inl"><li id="i1">Home</li><li id="i2">About</li><li id="i3">Contact</li></ul>
+<dl id="dl"><dt id="dt1">Term</dt><dd id="dd1">Its definition</dd></dl>
+</body></html>

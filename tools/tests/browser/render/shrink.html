@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Shrink to fit</title>
+<style>
+body { font-size: 16px; line-height: 20px }
+.ib { display: inline-block; background: #cde; padding: 4px }
+.fl { float: left; background: #dce; padding: 4px; clear: left; margin-bottom: 4px }
+.ab { position: absolute; background: #edc; padding: 4px }
+#wrap { position: relative; height: 40px }
+#cell td { background: #dec; padding: 4px }
+.fc { width: fit-content; background: #ccc; padding: 4px }
+.mc { width: max-content; background: #bbb; padding: 4px }
+.flex { display: flex; width: 120px; background: #eee }
+.flex > span { background: #fcc }
+.narrow { width: 90px; background: #f4f4f4 }
+</style></head>
+<body>
+<div><span id="ib1" class="ib">12,345.6 kr</span> <span id="ib2" class="ib">-1 234,50 kr</span> <span id="ib3" class="ib">Two words</span></div>
+<div id="fl1" class="fl">12,345.6 kr</div><div id="fl2" class="fl">A float with a few words</div>
+<div style="clear:both"></div>
+<div id="wrap"><div id="ab1" class="ab">12,345.6 kr</div><div id="ab2" class="ab" style="left:200px">Absolute words</div></div>
+<table id="cell"><tr><td id="td1">12,345.6 kr</td><td id="td2">Total</td></tr></table>
+<div id="fc" class="fc">fit-content 12,345.6 kr</div>
+<div id="mc" class="mc">max-content 12,345.6 kr</div>
+<div class="flex"><span id="fx1">Sum:</span><span id="fx2">12,345.6 kr</span></div>
+<div class="narrow"><span id="nb" class="ib">12,345.6 kr</span></div>
+<div class="narrow"><button id="nbt">Save changes</button></div>
+</body></html>

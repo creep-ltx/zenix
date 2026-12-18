@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Floats</title>
+<style>
+body { font-size: 14px; line-height: 18px; width: 600px }
+#fl { float: left; width: 150px; height: 80px; background: #c99; margin: 0 10px 10px 0 }
+#fr { float: right; width: 120px; height: 60px; background: #99c; margin-left: 10px }
+#clear { clear: both; background: #eee }
+#wrapper { overflow: hidden; background: #dfd }
+#wf1, #wf2 { float: left; width: 45%; height: 50px; margin-right: 5%; background: #9c9 }
+#fr2 { display: flow-root; background: #ffd }
+#fr2 > div { float: left; width: 100px; height: 40px; background: #cc9 }
+#nav li { float: left; list-style: none; padding: 4px 10px; background: #ccd; margin-right: 4px }
+#nav { margin: 0; padding: 0; overflow: hidden }
+</style></head>
+<body>
+<div id="fl">Left float</div><div id="fr">Right float</div>
+<p id="txt">Text flows beside both floats and goes on for a while so that it wraps below the shorter right float and then below the left float as well, as a long paragraph in a news article does around its picture.</p>
+<div id="clear">Cleared</div>
+<div id="wrapper"><div id="wf1">half</div><div id="wf2">half</div></div>
+<div id="fr2"><div id="fr2a">flow-root</div></div>
+<ul id="nav"><li id="n1">Home</li><li id="n2">News</li><li id="n3">Contact</li></ul>
+<p id="end">The end</p>
+</body></html>

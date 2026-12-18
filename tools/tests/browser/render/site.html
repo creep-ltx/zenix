@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>A typical site</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+* { box-sizing: border-box }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 16px; line-height: 1.5; color: #222 }
+.container { max-width: 760px; margin: 0 auto; padding: 0 16px }
+header { background: #1d2b3a; color: #fff }
+header .container { display: flex; align-items: center; justify-content: space-between; height: 56px }
+.logo { font-weight: 700; font-size: 20px }
+nav a { color: #cde; text-decoration: none; margin-left: 20px; font-size: 14px }
+.hero { padding: 48px 0; text-align: center; background: #f3f5f8 }
+.hero h1 { font-size: 36px; line-height: 1.2; margin: 0 0 12px }
+.hero p { font-size: 18px; color: #555; margin: 0 0 24px }
+.cta { display: inline-block; padding: 12px 24px; background: #2563eb; color: #fff; border-radius: 6px; text-decoration: none; font-weight: 600 }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; padding: 32px 0 }
+.card { border: 1px solid #ddd; border-radius: 8px; padding: 16px }
+.card h3 { margin: 0 0 8px; font-size: 18px }
+.card p { margin: 0; font-size: 14px; color: #555 }
+footer { border-top: 1px solid #ddd; padding: 16px 0; font-size: 13px; color: #777 }
+footer .container { display: flex; justify-content: space-between }
+</style></head>
+<body>
+<header><div class="container" id="hc"><div class="logo" id="logo">Brand</div><nav id="nav"><a id="na" href="#">Products</a><a id="nb" href="#">Pricing</a><a id="nc" href="#">About</a></nav></div></header>
+<section class="hero" id="hero"><div class="container"><h1 id="h1">Build something people love</h1><p id="lead">A short line that explains what the product does.</p><a class="cta" id="cta" href="#">Get started</a></div></section>
+<main class="container"><div class="cards" id="cards">
+<div class="card" id="k1"><h3 id="k1h">Fast</h3><p id="k1p">Pages that load quickly on any connection.</p></div>
+<div class="card" id="k2"><h3 id="k2h">Simple</h3><p id="k2p">Nothing to install and nothing to learn.</p></div>
+<div class="card" id="k3"><h3 id="k3h">Safe</h3><p id="k3p">Your data stays yours.</p></div>
+</div></main>
+<footer><div class="container" id="fc"><span id="f1">© 2026 Brand</span><span id="f2">Privacy · Terms</span></div></footer>
+</body></html>

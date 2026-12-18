@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Overflow</title>
+<style>
+body { font-size: 14px; line-height: 18px }
+.o { width: 200px; height: 60px; background: #eee; margin-bottom: 10px; border: 1px solid #999 }
+#hid { overflow: hidden }
+#aut { overflow: auto }
+#scr { overflow-y: scroll }
+#vis { overflow: visible }
+#cl { overflow: hidden; height: auto; max-height: 36px }
+#x { overflow-x: auto; white-space: nowrap; height: auto }
+</style></head>
+<body>
+<div id="hid" class="o">Hidden overflow: this text is far too long for the box and is cut at the bottom edge of the box.</div>
+<div id="aut" class="o">Auto overflow: this text is far too long for the box so it gets a scroll bar on the right side.</div>
+<div id="scr" class="o">Always a vertical scroll bar.</div>
+<div id="vis" class="o">Visible overflow: this text is far too long for the box and spills out below it into the next.</div>
+<div id="cl" class="o">Two lines at most: this text is far too long for the box and only shows its first two lines.</div>
+<div id="x" class="o">A row that scrolls sideways: one two three four five six seven eight nine ten</div>
+<p id="after">After</p>
+</body></html>
