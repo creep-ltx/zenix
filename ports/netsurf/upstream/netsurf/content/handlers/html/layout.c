@@ -1035,6 +1035,40 @@ static void layout_minmax_block(
 			if (child_has_height)
 				block->flags |= HAS_HEIGHT;
 		}
+
+		/* (Zenix patch 0017: a flex row's gaps belong to its widths,
+		 * or a shrink-to-fit flex box is too narrow by them and its
+		 * last item wraps: "12,345.6 kr" on two lines) */
+		if (lh__box_is_flex_container(block) &&
+				lh__flex_main_is_horizontal(block) &&
+				block->style != NULL) {
+			css_fixed len = 0;
+			css_unit unit = CSS_UNIT_PX;
+			int n = 0, gap = 0;
+			if (css_computed_column_gap(block->style, &len, &unit) ==
+					CSS_COLUMN_GAP_SET &&
+					unit != CSS_UNIT_PCT)
+				gap = FIXTOINT(css_unit_len2device_px(
+						block->style,
+						&content->unit_len_ctx,
+						len, unit));
+			for (child = block->children; child;
+					child = child->next)
+				if (!child->style ||
+						(css_computed_position(
+						child->style) !=
+						CSS_POSITION_ABSOLUTE &&
+						css_computed_position(
+						child->style) !=
+						CSS_POSITION_FIXED))
+					n++;
+			if (gap > 0 && n > 1) {
+				max += gap * (n - 1);
+				if (css_computed_flex_wrap(block->style) ==
+						CSS_FLEX_WRAP_NOWRAP)
+					min += gap * (n - 1);
+			}
+		}
 	}
 
 	if (max < min) {
