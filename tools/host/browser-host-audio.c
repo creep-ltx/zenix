@@ -32,7 +32,10 @@ int zaudio_open(void)
     return 22050;
 }
 
-int zaudio_room(void) { return open_ ? 2048 : 0; }
+int zaudio_room(void)
+{   /* (D103: AUDIOBEHIND=1, a sound that never catches up: nothing taken, the lead stays low) */
+    return open_ && !getenv("AUDIOBEHIND") ? 2048 : 0;
+}
 
 int zaudio_write(const signed char *lr, unsigned n)
 {
@@ -56,3 +59,6 @@ int zaudio_write(const signed char *lr, unsigned n)
 }
 
 void zaudio_close(void) { open_ = 0; }
+
+/* (D103) the lead: full, or (AUDIOBEHIND=1) always behind, so the page's frames wait for the sound */
+int zaudio_lead(void) { return !open_ ? -1 : getenv("AUDIOBEHIND") ? 10 : 100; }

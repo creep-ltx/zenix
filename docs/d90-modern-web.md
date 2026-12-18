@@ -197,8 +197,8 @@ crt.js, modplayer.js, data.js; never copied into this repository):
 - **zaudio.c on Zenix**: one sndd PCM stream (`snd_open(rate, SNDF_STEREO, 64, 100)`: 8-bit signed, channels 0
   left and 1 right, two halves of 100 ms in chip RAM). Like the player (D78), the sound's position is the E-clock
   time since the first write (`sys_hrtime`) at sndd's real rate; "room" is what fits up to two halves ahead, so
-  `snd_write` never blocks the window. Floats are clipped to -1..1 and become bytes (x 127). The rate is 22,050 Hz
-  (Paula's period 161; the page sees the real rate sndd gives). A page that cannot get the channels (in use) gets a
+  `snd_write` never blocks the window. Floats are clipped to -1..1 and become bytes (x 127). The rate is 11,025 Hz
+  since D103, section 16 (22,050 Hz before; the page sees the real rate sndd gives). A page that cannot get the channels (in use) gets a
   context whose sound goes nowhere, and the bar says so once.
 - **What a 68020 can do:** nothing of this at full rate. modplay.c mixes in Paula's hardware; modplayer.js mixes
   4 x 22,050 samples a second in JavaScript, about 300,000 bytecodes a second for the mixer alone; QuickJS on a
@@ -330,3 +330,51 @@ is a kernel decision.
 by the time limit before any check started (each of its checks takes about 0.1 ms on the PC); not found yet, so the
 FS-UAE sample uses dom-basics.html instead.
 
+
+## 16. The cracktro on the PiStorm: a black canvas, and the sound first (D103, 2026-12-18, Zenix patch 0030)
+
+Measured on the partner's PiStorm (Emu68, release 0.2.139, desktop 1600 x 1200 at 1.5x) with -v logs and screen
+grabs. These are **PiStorm figures** (Emu68's JIT), not a real 68k's.
+
+- **Why the canvas was black: a picture freed before the orders that draw it.** zplot.c draws a picture with
+  `dpy_rimage`, an order that waits in libdisplay's queue until the next `dpy_flush`, while `dpy_image_free` and
+  `dpy_image_argb` are calls the server answers at once. A canvas that changed frees its old picture
+  (`b_modified` -> `up_free`) before the queue holding the last frame's `rimage` was sent; the server then finds that
+  order's picture gone, skips it as stale (win.c `O_RIMAGE`, `dpy_image_draw`'s stale case) and only the page's
+  black background fill reaches the screen. Smaller test pages happened to flush in between and showed. Fix:
+  `up_free` sends the queue (`dpy_flush`) before it frees the picture. Everything before it was right (the page's
+  pixels, the canvas's bitmap and the uploaded picture were checked: a dump of the upload showed the logo, the bars
+  and the scroller).
+- **Where a frame's time goes after the click** (the plain page, sound on): the page's own frame (its
+  requestAnimationFrame callback) takes about 0.4 s of script; the start screen before the click 0.04 s. Scaling and
+  sending a 960 x 768 picture about 45-50 ms. The ProTracker player in JavaScript renders about 11,000-16,000 frames
+  a second of its own time (it varies with the music), so at 22,050 Hz it cannot keep up even alone. All of it is
+  QuickJS with soft-float doubles; the FPU (section 15's "Open") is still the big win.
+- **The sound first.** (1) Script sound plays at 11,025 Hz on Zenix (zaudio.c `RATE`, the page's
+  `AudioContext.sampleRate`), half the work for the page's mixer. (2) Patch 0030: requestAnimationFrame waits while
+  the sound's lead is under half full (`__ns.audioBehind`, zwebaudio.c, from zaudio.c's `zaudio_lead`), 100 ms at a
+  time and at most 2 s, so pictures drop rather than sound. (3) zwebaudio.c's pump comes back at once while the lead
+  is low and may then render for up to 1 s a tick (else 0.4 s). With -v: "audio: N ticks in M ms (the longest wait),
+  F frames rendered in S ms of script" every 10 s.
+- **PiStorm before and after** (about 40 s each after the music started; silence is what zaudio.c counts as "the page
+  was late"):
+
+| Build | rate | pictures a second | silence |
+|---|---|---|---|
+| release 0.2.139 (partner's log) | 22,030 Hz | 0.8-1.1, **black** | 82 % of the time |
+| + the flush fix | 22,030 Hz | 1.6, drawn | 70 % |
+| + the sound first | 22,030 Hz | 1.4 | 59 % |
+| + 11,025 Hz | 11,015 Hz | 0.3-1.4 (frames wait for the sound) | about 30-40 % |
+
+  The sound still breaks up on the PiStorm: at 11 kHz the mixer needs about 70-100 % of the machine and gets about
+  60 %. What is left is QuickJS's speed (soft-float), not the browser's plumbing.
+- **Tests:** `tools/browser-host-test.sh` runs `soundfirst.html` (a ScriptProcessorNode and a frame counter) as
+  usual and with the host's sound behind (`AUDIOBEHIND=1`): its frames must wait. The headless host also learnt
+  `BMPDUMP` (a drawn picture as PPM files, with its lit and clear pixels), `KNOCKOUT=1` (NetSurf's reordering on, as
+  zplot.c) and `INVALIDATE=1` (the areas the core asks to be drawn again), and its scheduler runs only the jobs due
+  when it starts (a page whose timer set itself again at 0 kept it there for ever). The black canvas cannot happen in
+  the host (no display server); it was verified on the PiStorm with grabs (the cracktro drawing, VU meters moving).
+- **Size** (68k): zenith-web-js's image 1,972,152 bytes, 1,168 more than before D103 (the pump's figures, the lead,
+  the waiting frame); zenith-web a few bytes (the flush).
+- **Not done (another helper's area):** the page lays its canvas out at 640 x 512 CSS pixels, drawn 960 x 768 into a
+  942 x 600 page area, so its lower part is cut off and the page scrolls.

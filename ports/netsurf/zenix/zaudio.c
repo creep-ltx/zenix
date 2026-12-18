@@ -13,7 +13,7 @@
 #include "sndlib.h"
 #include "zweb.h"
 
-#define RATE 22050                      /* asked of sndd (period 161 on PAL) */
+#define RATE 11025                      /* asked of sndd (period 322 on PAL; D103: half of 22,050) */
 #define HALF_MS 100                     /* at first */
 #define HALF_MAX_MS 800                 /* (two halves: 70 KB of chip RAM at 22 kHz) */
 #define LATE_MAX 2                      /* late this often with one half size: the next */
@@ -106,6 +106,16 @@ int zaudio_write(const signed char *lr, unsigned frames)
     }
     written += frames;
     return 0;
+}
+
+/* (D103) how full the lead is, in per cent of its two halves (-1: no stream): below half, the page's pictures wait
+ * (runtime.js's requestAnimationFrame asks), so the mixer gets the time first */
+int zaudio_lead(void)
+{
+    if (snd < 0 || !half)
+        return -1;
+    unsigned long long p = played(), ahead = written > p ? written - p : 0;
+    return ahead >= 2ull * half ? 100 : (int)(ahead * 100 / (2ull * half));
 }
 
 void zaudio_close(void)

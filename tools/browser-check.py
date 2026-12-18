@@ -553,12 +553,12 @@ def jschecks(out, lines, req, serial_text):
           "Web Audio: a sound stream opened and the context running %s" % au[:3])
     snd = open(os.path.join(out, "snd.txt"), errors="replace").read() if os.path.exists(os.path.join(out, "snd.txt")) else ""
     print("  " + snd.strip().replace("\n", "\n  "))
-    # (sndd's stream on channels 0 and 1 at period 161, 22 kHz, and halves played from it: the page's samples reached
-    # Paula. On an emulated 68020 the page cannot render 22 kHz in JavaScript, so at the moment play -S looks the
+    # (sndd's stream on channels 0 and 1 at period 322, 11 kHz since D103, and halves played from it: the page's samples
+    # reached Paula. On an emulated 68020 the page cannot render its sound in time in JavaScript, so at the moment play -S looks the
     # channels may be stopped for want of sound, docs/d90-modern-web.md section 9)
-    reqs = [int(x) for x in re.findall(r"(?m)^ch[01]: \w+ +per 16\d vol \d+ len \d+ reqs (\d+) stream 1", snd)]
+    reqs = [int(x) for x in re.findall(r"(?m)^ch[01]: \w+ +per 32\d vol \d+ len \d+ reqs (\d+) stream 1", snd)]
     check(re.search(r"1 stream\(s\)", snd) is not None and len(reqs) == 2 and reqs[0] > 0,
-          "the page's samples reached sndd: one stream on channels 0 and 1 at about 22 kHz, halves played (play -S)")
+          "the page's samples reached sndd: one stream on channels 0 and 1 at about 11 kHz, halves played (play -S)")
     check(any(l.startswith("zenith-web-js: audio: closed after ") or l.startswith("zenith-web-js: audio: the page went after ")
               for l in j), "the stream closed when the page stopped it (a click: AudioContext.close)")
     check(any("js: a script stopped after" in l and "the time limit" in l for l in j) and

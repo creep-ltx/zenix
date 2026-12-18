@@ -23,6 +23,7 @@
 #define TICK_MS 20
 #define PULL_MAX 2048                   /* frames a page renders in one call at most (93 ms at 22 kHz) */
 #define PULL_MS 400                     /* a tick's pulls stop after this long */
+#define PULL_BEHIND_MS 1000             /* (D103) ... or this long while the lead is under half full */
 
 static struct jsthread *owner;          /* the page that has the stream */
 static unsigned rate;
@@ -30,6 +31,26 @@ static unsigned long long frames;
 static signed char *buf;                     /* interleaved bytes for one pull */
 
 static void tick(void *p);
+
+/* (-v, D103) the pump's figures every 10 s: its ticks, the longest wait between two (the window busy elsewhere: a
+ * frame's script, its picture), the frames the page rendered and the time its mixer took */
+static struct { uint64_t since, last, js_us; unsigned ticks, gap_ms; unsigned long frames; } st;
+static void stat_tick(uint64_t now)
+{
+    if (!st.since) st.since = now;
+    if (st.last && (now - st.last) / 1000 > st.gap_ms) st.gap_ms = (unsigned)((now - st.last) / 1000);
+    st.last = now;
+    st.ticks++;
+    if (now - st.since >= 10000000u) {
+        zweb_log("audio: %u ticks in %lu ms (the longest wait %u ms), %lu frames rendered in %lu ms of script",
+                 st.ticks, (unsigned long)((now - st.since) / 1000), st.gap_ms, st.frames,
+                 (unsigned long)(st.js_us / 1000));
+        st.since = now;
+        st.ticks = st.gap_ms = 0;
+        st.frames = 0;
+        st.js_us = 0;
+    }
+}
 
 static void stop(void)
 {
@@ -87,14 +108,18 @@ static void tick(void *p)
     JSContext *ctx = t->ctx;
     uint64_t t0 = 0, t1 = 0;
     nsu_getmonotonic_ms(&t0);
+    stat_tick(zweb_clock_us());
     /* (D95) pulls until the platform's lead is full, a slow page's whole lead at once (zaudio.c grows it after
      * late pages: on a PiStorm a cracktro's frame holds the window longer than the first lead), but stopped after
      * PULL_MS so keys and clicks still reach the window */
     for (;;) {
         uint64_t tn = 0;
         nsu_getmonotonic_ms(&tn);
-        if (tn - t0 >= PULL_MS)
-            break;
+        if (tn - t0 >= PULL_MS) {
+            int lead = zaudio_lead();
+            if (lead < 0 || lead >= 50 || tn - t0 >= PULL_BEHIND_MS)
+                break;
+        }
         int room = zaudio_room();
         if (room < 256)
             break;
@@ -103,9 +128,12 @@ static void tick(void *p)
         JSValue arg = JS_NewInt32(ctx, room), global = JS_GetGlobalObject(ctx);
         JSValue fn = JS_GetPropertyStr(ctx, global, "__ns_audio_pull"), r = JS_UNDEFINED;
         if (JS_IsFunction(ctx, fn)) {
+            uint64_t j0 = zweb_clock_us();
             qjs_deadline_start(t);
             r = JS_Call(ctx, fn, global, 1, &arg);
             qjs_deadline_stop(t);
+            st.js_us += zweb_clock_us() - j0;
+            st.frames += (unsigned long)room;
             if (JS_IsException(r)) {
                 qjs_dump_error(ctx);
                 r = JS_UNDEFINED;
@@ -147,7 +175,10 @@ static void tick(void *p)
      * next tick waits as long as this one took, so keys and clicks still reach the window; the sound then stutters */
     nsu_getmonotonic_ms(&t1);
     unsigned took = (unsigned)(t1 - t0);
-    guit->misc->schedule(took > TICK_MS ? (int)took : TICK_MS, tick, t);
+    /* (D103) the sound first: while the lead is under half full the next tick comes at once (a page's pictures wait
+     * for it in requestAnimationFrame: __ns.audioBehind) */
+    int lead = zaudio_lead();
+    guit->misc->schedule(took > TICK_MS && (lead < 0 || lead >= 50) ? (int)took : TICK_MS, tick, t);
 }
 
 static JSValue nat_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
@@ -191,6 +222,15 @@ static JSValue nat_frames(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     return JS_NewFloat64(ctx, t && owner == t ? (double)frames : 0);
 }
 
+/* (D103) 1 while this page's sound is behind (its lead under half full): its frames wait, the mixer goes first */
+static JSValue nat_behind(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
+{
+    struct jsthread *t = JS_GetContextOpaque(ctx);
+    (void)this_val; (void)argc; (void)argv;
+    int lead = t && owner == t ? zaudio_lead() : -1;
+    return JS_NewBool(ctx, lead >= 0 && lead < 50);
+}
+
 void zpopup_natives(JSContext *ctx, JSValue ns);    /* (zpopup.c: window.open and print, section 18) */
 
 /* (qjs_private.h, Zenix patch 0011) the front end's natives for a page */
@@ -201,6 +241,7 @@ void qjs_platform_natives(struct jsthread *t, JSValue ns)
     JS_SetPropertyStr(ctx, ns, "audioOpen", JS_NewCFunction(ctx, nat_open, "audioOpen", 0));
     JS_SetPropertyStr(ctx, ns, "audioClose", JS_NewCFunction(ctx, nat_close, "audioClose", 0));
     JS_SetPropertyStr(ctx, ns, "audioFrames", JS_NewCFunction(ctx, nat_frames, "audioFrames", 0));
+    JS_SetPropertyStr(ctx, ns, "audioBehind", JS_NewCFunction(ctx, nat_behind, "audioBehind", 0));
 }
 
 void qjs_platform_closethread(struct jsthread *t)

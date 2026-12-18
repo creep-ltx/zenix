@@ -427,6 +427,15 @@ js canvas canvas.html WAIT=1000; check $? "the canvas page loaded" "$(tail -3 "$
 js audio audio.html WAIT=1500; check $? "the audio page loaded" "$(tail -3 "$T/js-audio.err")"
 js nosound audio.html WAIT=1500 NOSOUND=1; check $? "the audio page loaded with no sound to be had" "$(tail -3 "$T/js-nosound.err")"
 js late latemeta.html WAIT=500; check $? "the late-charset page loaded" "$(tail -3 "$T/js-late.err")"
+# D103 (patch 0030): the sound first. With the sound behind (AUDIOBEHIND=1) requestAnimationFrame's frames wait for it,
+# one each 2 s at the most; as usual they run
+cp tools/tests/browser/soundfirst.html "$P/"
+js sfirst soundfirst.html WAIT=3500; check $? "the sound-first page loaded" "$(tail -3 "$T/js-sfirst.err")"
+js sbehind soundfirst.html WAIT=5000 AUDIOBEHIND=1; check $? "the sound-first page loaded with its sound behind" "$(tail -3 "$T/js-sbehind.err")"
+fr() { sed -n "s/^text .* 'Frames \([0-9]*\)'$/\1/p" "$T/js-$1.txt" | tail -1; }
+a=$(fr sfirst); b=$(fr sbehind)
+[ -n "$a" ] && [ -n "$b" ] && [ "$a" -ge 20 ] && [ "$b" -le 3 ]
+check $? "a page's frames wait while its sound is behind (patch 0030): $a frames in 3 s as usual, $b with the sound behind"
 python3 - "$T" <<'EOP'
 import re, sys
 t = sys.argv[1]

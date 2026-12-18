@@ -2763,10 +2763,15 @@ var rafStart = ns.now();
 /* requestAnimationFrame (Zenix patch 0011, docs/d90-modern-web.md section 11): the callbacks of a frame run together
  * with one timestamp from one timer, 20 ms (50 Hz, a PAL frame) after the frame asked; a frame whose scripts take
  * longer simply comes later, so a slow machine drops frames instead of queueing them */
-var rafQ = [], rafSeq = 0, rafTimer = 0;
+var rafQ = [], rafSeq = 0, rafTimer = 0, rafLast = 0;
 function rafRun() {
 	rafTimer = 0;
-	var q = rafQ, t = ns.now() - rafStart;
+	/* (Zenix patch 0030) the page's sound first: while its lead is under half full (__ns.audioBehind, the front end's)
+	 * the frame waits, at most two seconds, so a slow machine drops pictures rather than sound */
+	var now = ns.now();
+	if (ns.audioBehind && now - rafLast < 2000 && ns.audioBehind()) { rafTimer = setTimeout(rafRun, 100); return; }
+	rafLast = now;
+	var q = rafQ, t = now - rafStart;
 	rafQ = [];
 	for (var i = 0; i < q.length; i++) {
 		if (q[i].dead) continue;

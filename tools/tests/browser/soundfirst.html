@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Sound first</title></head>
+<body>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- D103 (Zenix patch 0030): a page's sound before its pictures. A ScriptProcessorNode plays while requestAnimationFrame
+     counts its frames for 3 s; the host's test runs it with the sound behind (AUDIOBEHIND=1: frames wait, at most one
+     each 2 s) and as usual (about 50 a second) -->
+<p id="r">waiting</p>
+<script>
+var ctx = new AudioContext(), node = ctx.createScriptProcessor(1024, 0, 2), n = 0, t0 = performance.now();
+node.onaudioprocess = function (e) { e.outputBuffer.getChannelData(0).fill(0.25); e.outputBuffer.getChannelData(1).fill(0.25); };
+node.connect(ctx.destination);
+function f() { n++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else document.getElementById('r').textContent = 'Frames ' + n; }
+requestAnimationFrame(f);
+</script>
+</body></html>
