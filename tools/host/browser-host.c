@@ -492,8 +492,8 @@ static void dump_boxes(struct box *b)
                     if (cy + c->height > y1) y1 = cy + c->height;
                 }
             for (struct box *p = b; p; p = p->parent) {     /* (D102: drawn scaled about a scaled box's centre) */
-                float k = box_transform_scale(p);
-                if (k == 1) continue;
+                float k = box_transform_scale(p), cs, sn;
+                if (k == 1 && !box_transform_rotation(p, &cs, &sn)) continue;
                 int px, py;
                 box_coords(p, &px, &py);
                 float cx = px - p->border[LEFT].width + (p->border[LEFT].width + p->padding[LEFT] + p->width +
@@ -502,6 +502,14 @@ static void dump_boxes(struct box *b)
                            p->padding[BOTTOM] + p->border[BOTTOM].width) / 2;
                 x0 = (int)(cx + (x0 - cx) * k); x1 = (int)(cx + (x1 - cx) * k);
                 y0 = (int)(cy + (y0 - cy) * k); y1 = (int)(cy + (y1 - cy) * k);
+                if (box_transform_rotation(p, &cs, &sn)) {  /* (D104: a turned box: its corners' bounding box) */
+                    float X[4] = { x0, x1, x1, x0 }, Y[4] = { y0, y0, y1, y1 }, a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+                    for (int q = 0; q < 4; q++) {
+                        float u = cx + (X[q] - cx) * cs - (Y[q] - cy) * sn, v = cy + (X[q] - cx) * sn + (Y[q] - cy) * cs;
+                        if (u < a0) a0 = u; if (u > a1) a1 = u; if (v < b0) b0 = v; if (v > b1) b1 = v;
+                    }
+                    x0 = (int)(a0 + .5f); x1 = (int)(a1 + .5f); y0 = (int)(b0 + .5f); y1 = (int)(b1 + .5f);
+                }
             }
             printf("box %s %d %d %d %d\n", lwc_string_data(b->id), x0, y0, x1 - x0, y1 - y0);
         }

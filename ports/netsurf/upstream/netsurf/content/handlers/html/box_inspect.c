@@ -945,3 +945,54 @@ float box_transform_scale(const struct box *box)
 	}
 	return sx == sy && sx > 0.01f && sx < 20 ? sx : 1;
 }
+
+
+/* (Zenix patch 0027) sine of d degrees (0-360) without libm: Bhaskara's
+ * approximation, within 0.2 % */
+static float box_sin(float d)
+{
+	float x = d > 180 ? d - 180 : d, v = x * (180 - x);
+	v = 4 * v / (40500 - v);
+	return d > 180 ? -v : v;
+}
+
+/* (Zenix patch 0027) exported interface documented in html/box_inspect.h */
+bool box_transform_rotation(const struct box *box, float *cs, float *sn)
+{
+	lwc_string *l;
+	const char *t;
+	float a = 0, f = 0.1f;
+	bool neg = false;
+
+	if (box->style == NULL || (l = css_computed_zx(box->style,
+			CSS_ZX_TRANSFORM)) == NULL ||
+			(t = strstr(lwc_string_data(l), "rotate")) == NULL ||
+			(t = strchr(t, '(')) == NULL)
+		return false;
+	for (t++; *t == ' '; t++)
+		;
+	if (*t == '-') {
+		neg = true;
+		t++;
+	}
+	while (*t >= '0' && *t <= '9')
+		a = a * 10 + (*t++ - '0');
+	if (*t == '.')
+		for (t++; *t >= '0' && *t <= '9'; f /= 10)
+			a += (*t++ - '0') * f;
+	if (!strncmp(t, "turn", 4))
+		a *= 360;
+	else if (!strncmp(t, "rad", 3))
+		a *= 57.29578f;
+	else if (!strncmp(t, "grad", 4))
+		a *= 0.9f;
+	a = neg ? -a : a;
+	a -= 360 * (int) (a / 360);
+	if (a < 0)
+		a += 360;
+	if (a < 0.5f || a > 359.5f)
+		return false;
+	*sn = box_sin(a);
+	*cs = box_sin(a + 90 >= 360 ? a - 270 : a + 90);
+	return true;
+}

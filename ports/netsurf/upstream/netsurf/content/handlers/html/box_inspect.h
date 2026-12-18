@@ -141,6 +141,12 @@ struct box *box_pick_text_box(struct html_content *html, int x, int y, int dir, 
  */
 float box_transform_scale(const struct box *box);
 
+/**
+ * (Zenix patch 0027) The turn of a box's transform (rotate(), in deg, turn,
+ * rad or grad), as its cosine and sine: false when it does not turn.
+ */
+bool box_transform_rotation(const struct box *box, float *cs, float *sn);
+
 static inline bool box_is_first_child(struct box *b)
 {
 	return (b->parent == NULL || b == b->parent->children);
