@@ -15,6 +15,7 @@ OUT=${1:-${TMPDIR:-/tmp}/zenix-render}; shift
 mkdir -p "$OUT/pages" "$OUT/profile"
 OUT=$(cd "$OUT" && pwd)
 W=${WIDTH:-800}
+HW=$((W * ${SCALE:-100} / 100))         # (the host's window in drawn pixels: its CSS width is W at any scale)
 if [ -z "$HOST_DIR" ]; then
     HOST_DIR=$OUT/host
     HOST_OUT=$HOST_DIR bash tools/browser-host-test.sh > "$OUT/build.log" 2>&1 ||
@@ -31,7 +32,7 @@ for pg in "$@"; do
     for k in zw zj; do
         b=browser-host; [ $k = zj ] && b=browser-host-js
         env ASAN_OPTIONS=detect_leaks=0 HOME="$OUT" ZFONTS="$PWD/display/ttf" BOXES=1 CLIPS=1 ZSLIM_OFF=1 \
-            ${SCALE:+SCALE=$SCALE} timeout 120 "$HOST_DIR/$b" "$PWD/$R" "file://$pg" "$W" > "$OUT/$n.$k.txt" 2> "$OUT/$n.$k.err" ||
+            ${SCALE:+SCALE=$SCALE} timeout 120 "$HOST_DIR/$b" "$PWD/$R" "file://$pg" "$HW" > "$OUT/$n.$k.txt" 2> "$OUT/$n.$k.err" ||
             echo "FAIL $n in $b: $(tail -2 "$OUT/$n.$k.err")"
     done
 done
