@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>News front page</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; font-family: sans-serif; font-size: 15px; line-height: 1.5; color: #222 }
+header { background: #1a1a2e; color: #fff; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between }
+header h1 { margin: 0; font-size: 22px; letter-spacing: 1px }
+nav ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 14px }
+nav a { color: #ddd; text-decoration: none; font-size: 13px; text-transform: uppercase }
+.wrap { max-width: 780px; margin: 0 auto; padding: 12px }
+.lead { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; border-bottom: 1px solid #ddd; padding-bottom: 12px }
+.lead h2 { font-size: 26px; line-height: 1.2; margin: 0 0 6px }
+.kicker { color: #c00; font-weight: bold; font-size: 12px; text-transform: uppercase }
+.side article { border-top: 1px solid #eee; padding: 6px 0 }
+.side h3 { font-size: 15px; margin: 0 }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px }
+.card { background: #f6f6f6; border-radius: 4px; padding: 8px }
+.card h4 { margin: 0 0 4px; font-size: 15px; line-height: 1.3 }
+.meta { color: #777; font-size: 12px }
+.ticker { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #ffe; padding: 4px 8px; font-size: 13px }
+footer { text-align: center; color: #888; font-size: 12px; padding: 16px; border-top: 1px solid #ddd; margin-top: 16px }
+</style></head><body>
+<header id="hd"><h1 id="logo">DAILY BYTE</h1><nav><ul id="nav"><li><a id="n1" href="#">World</a></li><li><a href="#">Tech</a></li><li><a href="#">Science</a></li><li><a id="n4" href="#">Sport</a></li></ul></nav></header>
+<div id="tick" class="ticker">Breaking: markets steady as the long-awaited update ships to every machine on the network tonight, officials say more is to come</div>
+<div class="wrap" id="wrap">
+<section class="lead" id="lead"><div id="main"><span class="kicker" id="kick">Exclusive</span><h2 id="h2">A small computer from 1992 runs a modern web browser</h2><p id="p1">Engineers said the work took months of careful measurement, comparing each page with a reference browser element by element until the two agreed.</p><span class="meta" id="m1">5 min read · 18 December</span></div>
+<aside class="side" id="side"><article id="s1"><h3>Weather turns cold across the north</h3><span class="meta">2 h ago</span></article><article id="s2"><h3>Local team wins the cup after extra time</h3><span class="meta">3 h ago</span></article><article id="s3"><h3>Museum opens a new hall of old machines</h3><span class="meta">5 h ago</span></article></aside></section>
+<div class="grid" id="grid"><div class="card" id="c1"><h4>Prices fall for the third month in a row</h4><span class="meta">Economy</span></div><div class="card" id="c2"><h4>How to grow tomatoes indoors</h4><span class="meta">Garden</span></div><div class="card" id="c3"><h4>Review: a keyboard that clicks just right</h4><span class="meta">Tech</span></div></div>
+</div>
+<footer id="ft">© 2026 Daily Byte · About · Contact · Privacy</footer>
+</body></html>

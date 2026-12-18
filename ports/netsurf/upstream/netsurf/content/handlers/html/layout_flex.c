@@ -1822,10 +1822,12 @@ static bool layout_grid(struct box *flex, int available_width, html_content *con
 			for (int r = it[k].r0; r < it[k].r1; r++) have += rh[r];
 			if (h > have) rh[it[k].r1 - 1] += h - have;
 		}
-	if (flex->height != AUTO) {
+	/* (Zenix patch 0026: a min-height fills as a height does) */
+	int zfill = flex->height != AUTO ? flex->height : min_height > 0 ? min_height : AUTO;
+	if (zfill != AUTO) {
 		/* fr rows share what the container's height leaves */
 		float frs = 0;
-		int left = flex->height - rgap * (nrows - 1);
+		int left = zfill - rgap * (nrows - 1);
 		for (int r = 0; r < nrows; r++) {
 			const struct zg_track *t = r < nrt ? &row[r] : &arow;
 			if (t->maxk == ZK_FR) frs += t->fr; else left -= rh[r];
@@ -1835,9 +1837,9 @@ static bool layout_grid(struct box *flex, int available_width, html_content *con
 			if (t->maxk == ZK_FR && left * t->fr / frs > rh[r]) rh[r] = (int)(left * t->fr / frs);
 		}
 	}
-	if (flex->height != AUTO) {
+	if (zfill != AUTO) {
 		/* auto rows stretched over what a container of a set height leaves (align-content: normal) */
-		int left = flex->height - rgap * (nrows - 1), k = 0;
+		int left = zfill - rgap * (nrows - 1), k = 0;
 		for (int r = 0; r < nrows; r++) {
 			const struct zg_track *t = r < nrt ? &row[r] : &arow;
 			left -= rh[r];

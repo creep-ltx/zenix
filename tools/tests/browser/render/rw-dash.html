@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Dashboard</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; font-family: sans-serif; font-size: 14px; background: #f0f2f5; color: #1f2937 }
+.app { display: grid; grid-template-columns: 180px 1fr; min-height: 500px }
+.nav { background: #111827; color: #9ca3af; padding: 12px }
+.nav div { padding: 6px 8px; border-radius: 6px } .nav .on { background: #374151; color: #fff }
+.body { padding: 16px }
+.head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px }
+.head h1 { font-size: 20px; margin: 0 } .head button { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 6px 12px }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px }
+.stat { background: #fff; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.1) }
+.stat .l { font-size: 12px; color: #6b7280; text-transform: uppercase; letter-spacing: .05em }
+.stat .v { font-size: 24px; font-weight: 700 } .up { color: #059669; font-size: 12px } .down { color: #dc2626; font-size: 12px }
+.panel { background: #fff; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.1) }
+.bars { display: flex; align-items: flex-end; gap: 6px; height: 100px; border-bottom: 1px solid #e5e7eb }
+.bars div { flex: 1; background: #93c5fd; border-radius: 3px 3px 0 0 }
+table { width: 100%; border-collapse: collapse; margin-top: 8px } th { text-align: left; font-size: 12px; color: #6b7280; font-weight: 600 }
+td, th { padding: 6px 8px; border-bottom: 1px solid #f3f4f6 } td.n { text-align: right; font-variant-numeric: tabular-nums }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 9999px; font-size: 12px; background: #d1fae5; color: #065f46 }
+.pill.w { background: #fef3c7; color: #92400e }
+.prog { height: 6px; background: #e5e7eb; border-radius: 3px; overflow: hidden } .prog div { height: 100%; background: #2563eb }
+</style></head><body>
+<div class="app" id="app">
+<div class="nav" id="nav"><div class="on" id="nv1">Overview</div><div>Orders</div><div>Customers</div><div id="nv4">Settings</div></div>
+<div class="body" id="bd">
+<div class="head" id="hd"><h1 id="t">Overview</h1><button id="btn">Export</button></div>
+<div class="stats" id="st"><div class="stat" id="s1"><div class="l">Revenue</div><div class="v" id="v1">$12,480</div><span class="up">▲ 4.2%</span></div><div class="stat" id="s2"><div class="l">Orders</div><div class="v">318</div><span class="down">▼ 1.1%</span></div><div class="stat" id="s3"><div class="l">Visitors</div><div class="v">9,204</div><span class="up">▲ 12%</span></div><div class="stat" id="s4"><div class="l">Refunds</div><div class="v">7</div><span class="up">▲ 0.3%</span></div></div>
+<div class="panel" id="pn"><div class="bars" id="bars"><div style="height:40%"></div><div style="height:65%"></div><div style="height:50%" id="bar3"></div><div style="height:80%"></div><div style="height:95%"></div><div style="height:70%"></div><div style="height:60%"></div></div>
+<table id="tb"><tr><th id="h1">Order</th><th>Customer</th><th>Status</th><th class="n" id="h4">Total</th></tr>
+<tr><td id="o1">#1042</td><td id="cu1">Ada Lovelace</td><td><span class="pill" id="pl1">Paid</span></td><td class="n" id="tt1">$120.00</td></tr>
+<tr><td>#1043</td><td>Grace Hopper</td><td><span class="pill w">Pending</span></td><td class="n">$48.50</td></tr></table>
+<div class="prog" id="pg"><div style="width:62%" id="pgv"></div></div>
+</div></div></div>
+</body></html>

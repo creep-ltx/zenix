@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Shop listing</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; font-family: sans-serif; font-size: 14px; color: #111 }
+.bar { display: flex; gap: 8px; padding: 10px 16px; background: #232f3e; align-items: center }
+.bar .logo { color: #fff; font-weight: bold; font-size: 18px; margin-right: 12px }
+.bar input { flex: 1; padding: 6px 8px; border: 0; border-radius: 4px; font-size: 14px }
+.bar button { background: #febd69; border: 0; padding: 6px 12px; border-radius: 4px; font-size: 14px }
+.crumbs { padding: 6px 16px; font-size: 12px; color: #565959 }
+.main { display: flex; gap: 16px; padding: 0 16px }
+.filters { width: 160px; flex-shrink: 0; font-size: 13px }
+.filters h3 { font-size: 14px; margin: 8px 0 4px } .filters label { display: block }
+.items { flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px }
+.item { border: 1px solid #ddd; border-radius: 6px; padding: 8px; position: relative }
+.item .img { height: 100px; background: #eee; border-radius: 4px; margin-bottom: 6px }
+.item .name { font-size: 14px; line-height: 1.3; height: 36px; overflow: hidden }
+.price { font-size: 20px; font-weight: bold; margin-top: 4px } .price sup { font-size: 12px }
+.old { text-decoration: line-through; color: #777; font-size: 12px; margin-left: 4px }
+.stars { color: #e90; font-size: 13px } .badge { position: absolute; top: 8px; left: 8px; background: #c00; color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 3px }
+.add { display: block; width: 100%; margin-top: 6px; background: #ffd814; border: 1px solid #fcd200; border-radius: 16px; padding: 4px; font-size: 13px }
+</style></head><body>
+<div class="bar" id="bar"><span class="logo" id="logo">shop</span><input id="q" placeholder="Search"><button id="go">Search</button></div>
+<div class="crumbs" id="cr">Home › Computers › Keyboards</div>
+<div class="main" id="mn">
+<aside class="filters" id="fl"><h3 id="fh">Brand</h3><label id="l1"><input type="checkbox"> Clicky</label><label><input type="checkbox"> Quiet Co</label><h3>Price</h3><label><input type="checkbox"> Under 50</label><label id="l4"><input type="checkbox"> 50 to 100</label></aside>
+<section class="items" id="its">
+<div class="item" id="i1"><span class="badge" id="b1">-20%</span><div class="img"></div><div class="name" id="nm1">Mechanical keyboard with blue switches, full size</div><div class="stars">★★★★☆ 1,204</div><div class="price" id="pr1">$59<sup>99</sup><span class="old">$74.99</span></div><button class="add" id="ad1">Add to cart</button></div>
+<div class="item" id="i2"><div class="img"></div><div class="name">Compact 60% keyboard</div><div class="stars">★★★★★ 87</div><div class="price">$45<sup>00</sup></div><button class="add">Add to cart</button></div>
+<div class="item" id="i3"><div class="img"></div><div class="name">Quiet office keyboard and mouse set, wireless</div><div class="stars">★★★☆☆ 3,410</div><div class="price">$29<sup>95</sup></div><button class="add">Add to cart</button></div>
+<div class="item" id="i4"><div class="img"></div><div class="name">Retro beige keyboard</div><div class="stars">★★★★☆ 56</div><div class="price">$120<sup>00</sup></div><button class="add" id="ad4">Add to cart</button></div>
+</section></div>
+</body></html>

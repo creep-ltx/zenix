@@ -636,6 +636,17 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 		return false;
 	}
 
+	/* (Zenix patch 0026) a form control in a flex or grid box is a flex
+	 * item too (its converter made it an inline block again: an <input>
+	 * with flex: 1 did not grow) */
+	if (box->type == BOX_INLINE_BLOCK && props.node_is_root == false &&
+			(props.containing_block->type == BOX_FLEX ||
+			props.containing_block->type == BOX_INLINE_FLEX) &&
+			css_computed_position(box->style) !=
+			CSS_POSITION_ABSOLUTE &&
+			css_computed_position(box->style) != CSS_POSITION_FIXED)
+		box->type = BOX_BLOCK;
+
 	/* Handle the :before pseudo element */
 	if (!(box->flags & IS_REPLACED)) {
 		box_construct_generate(ctx->n, ctx->content, box,

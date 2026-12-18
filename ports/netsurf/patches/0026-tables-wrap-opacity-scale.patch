@@ -21,6 +21,9 @@ What, in both browsers:
 - redraw.c, box_inspect.c (box_transform_scale): transform's scale() (scaleX/scaleY when both agree; a flip's
   size only) draws the box and all it holds at that scale about its centre; rotate() draws the box's background
   colour and solid borders as polygons turned about its centre (past its own clip), what it holds unturned.
+- box_construct.c: a form control in a flex or grid box is a flex item (block) again after its converter made it
+  an inline block (a search field with flex: 1 did not grow).
+- layout_flex.c (both copies' grid): a grid container's min-height fills as a height does (fr and auto rows).
 Why: NetSurf 3.11 shared spare width by its own rule (a Qty column 143 pixels where Firefox gives 109), took a
 cell's given width as its content width and ignored <col>; words broke only at spaces.
 From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (MPL-2.0), written anew from its description.
@@ -173,6 +176,24 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  /**
   * Construct the box required for a generated element.
   *
+@@ -628,6 +636,17 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+ 		return false;
+ 	}
+ 
++	/* (Zenix patch 0026) a form control in a flex or grid box is a flex
++	 * item too (its converter made it an inline block again: an <input>
++	 * with flex: 1 did not grow) */
++	if (box->type == BOX_INLINE_BLOCK && props.node_is_root == false &&
++			(props.containing_block->type == BOX_FLEX ||
++			props.containing_block->type == BOX_INLINE_FLEX) &&
++			css_computed_position(box->style) !=
++			CSS_POSITION_ABSOLUTE &&
++			css_computed_position(box->style) != CSS_POSITION_FIXED)
++		box->type = BOX_BLOCK;
++
+ 	/* Handle the :before pseudo element */
+ 	if (!(box->flags & IS_REPLACED)) {
+ 		box_construct_generate(ctx->n, ctx->content, box,
 --- a/netsurf/content/handlers/html/box_construct.h
 +++ b/netsurf/content/handlers/html/box_construct.h
 @@ -104,6 +104,9 @@ nserror cancel_dom_to_box(void *box_conversion_context);
@@ -1246,6 +1267,35 @@ From: Zenix (2026-12-18): the algorithm of Firefox's BasicTableLayoutStrategy (M
  				if (!layout_text_box_split(content, &fstyle,
  						split_box, split, w))
  					return false;
+--- a/netsurf/content/handlers/html/layout_flex.c
++++ b/netsurf/content/handlers/html/layout_flex.c
+@@ -1822,10 +1822,12 @@ static bool layout_grid(struct box *flex, int available_width, html_content *con
+ 			for (int r = it[k].r0; r < it[k].r1; r++) have += rh[r];
+ 			if (h > have) rh[it[k].r1 - 1] += h - have;
+ 		}
+-	if (flex->height != AUTO) {
++	/* (Zenix patch 0026: a min-height fills as a height does) */
++	int zfill = flex->height != AUTO ? flex->height : min_height > 0 ? min_height : AUTO;
++	if (zfill != AUTO) {
+ 		/* fr rows share what the container's height leaves */
+ 		float frs = 0;
+-		int left = flex->height - rgap * (nrows - 1);
++		int left = zfill - rgap * (nrows - 1);
+ 		for (int r = 0; r < nrows; r++) {
+ 			const struct zg_track *t = r < nrt ? &row[r] : &arow;
+ 			if (t->maxk == ZK_FR) frs += t->fr; else left -= rh[r];
+@@ -1835,9 +1837,9 @@ static bool layout_grid(struct box *flex, int available_width, html_content *con
+ 			if (t->maxk == ZK_FR && left * t->fr / frs > rh[r]) rh[r] = (int)(left * t->fr / frs);
+ 		}
+ 	}
+-	if (flex->height != AUTO) {
++	if (zfill != AUTO) {
+ 		/* auto rows stretched over what a container of a set height leaves (align-content: normal) */
+-		int left = flex->height - rgap * (nrows - 1), k = 0;
++		int left = zfill - rgap * (nrows - 1), k = 0;
+ 		for (int r = 0; r < nrows; r++) {
+ 			const struct zg_track *t = r < nrt ? &row[r] : &arow;
+ 			left -= rh[r];
 --- a/netsurf/content/handlers/html/redraw.c
 +++ b/netsurf/content/handlers/html/redraw.c
 @@ -139,6 +139,159 @@ static bool zr_ring(const struct redraw_context *ctx, int x0, int y0, int x1, in

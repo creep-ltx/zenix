@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Docs page</title>
+<style>
+body { margin: 0; font-family: sans-serif; font-size: 15px; line-height: 1.6; color: #24292f }
+.layout { display: flex }
+.sidebar { width: 200px; flex-shrink: 0; background: #f6f8fa; border-right: 1px solid #d0d7de; padding: 12px; min-height: 400px }
+.sidebar a { display: block; color: #0969da; text-decoration: none; font-size: 14px; padding: 2px 6px; border-radius: 4px }
+.sidebar a.active { background: #ddf4ff; font-weight: 600 }
+.content { flex: 1; padding: 16px 24px; min-width: 0 }
+h1 { font-size: 28px; border-bottom: 1px solid #d0d7de; padding-bottom: 6px; margin-top: 0 }
+h2 { font-size: 20px; margin: 20px 0 8px }
+code { font-family: monospace; background: #eff1f3; padding: 1px 4px; border-radius: 4px; font-size: 13px }
+pre { background: #161b22; color: #e6edf3; padding: 10px; border-radius: 6px; overflow: auto; font-size: 13px; line-height: 1.45 }
+.note { border-left: 4px solid #0969da; background: #ddf4ff; padding: 8px 12px; margin: 12px 0 }
+table { border-collapse: collapse; width: 100% }
+th, td { border: 1px solid #d0d7de; padding: 4px 10px; text-align: left }
+th { background: #f6f8fa }
+kbd { border: 1px solid #aaa; border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; font-size: 12px }
+</style></head><body>
+<div class="layout" id="lay">
+<nav class="sidebar" id="sb"><a href="#" id="a1">Introduction</a><a href="#" class="active" id="a2">Installation</a><a href="#" id="a3">Configuration</a><a href="#" id="a4">Command reference</a></nav>
+<main class="content" id="ct">
+<h1 id="t">Installation</h1>
+<p id="p1">Copy the archive to your machine and unpack it with <code id="c1">tar -xzf zenix.tar.gz</code>, then run the installer. Press <kbd id="k1">Ctrl</kbd>+<kbd>C</kbd> to stop it.</p>
+<div class="note" id="note"><strong>Note:</strong> the installer needs about 4 MB of free memory.</div>
+<h2 id="h2">Options</h2>
+<table id="opt"><tr><th id="th1">Option</th><th id="th2">Default</th><th id="th3">Meaning</th></tr>
+<tr><td id="td1"><code>--prefix</code></td><td id="td2">/usr</td><td id="td3">Where the files go; every path below is under it</td></tr>
+<tr><td><code>--quiet</code></td><td>off</td><td id="td6">Print only errors</td></tr></table>
+<h2>Example</h2>
+<pre id="pre">$ ./install --prefix /opt/zenix
+copying 213 files ... done
+</pre>
+</main></div>
+</body></html>
