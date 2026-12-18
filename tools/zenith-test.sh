@@ -70,9 +70,9 @@ grep -aq '^init: /etc/svctab.d/zenith: display: /sbin/displayd-zenith$' "$L"
 check "init applied the drop-in /etc/svctab.d/zenith" $?
 [ "$(grep -ac 'svc: display: started /sbin/displayd-zenith ' "$L")" = 2 ] && [ "$(grep -ac 'svc: display: started /sbin/displayd ' "$L")" = 1 ]
 check "the service display started /sbin/displayd-zenith twice, /sbin/displayd only after svctest registered it again" $?
-grep -aq 'zenproof: caps 0 flags 31 bits 32 800x600 scale 2 fonts 32' "$L"
-check "32 bits: DPY_CAPS says RGB, alpha, smooth fonts and shared images, the card's bits and size, the font table" $?
-grep -aq 'zenproof: caps 0 flags 31 bits 16 800x600 scale 2 fonts 32' "$L"
+grep -aq 'zenproof: caps 0 flags 127 bits 32 800x600 scale 2 fonts 32' "$L"
+check "32 bits: DPY_CAPS says RGB, alpha, smooth fonts, shared images, pixels, turned and fractional text, the card's bits and size, the font table" $?
+grep -aq 'zenproof: caps 0 flags 127 bits 16 800x600 scale 2 fonts 32' "$L"
 check "16 bits (R5G6B5): the same" $?
 [ "$(grep -acE 'zenproof: font [1-5] go (12|14|20|24|32) smooth -> [0-9]+, [0-9]+ lines, baseline [0-9]+, flags (4|5)$' "$L")" -ge 10 ]
 check "the five smooth sizes loaded in both runs (DPYFF_SMOOTH)" $?
@@ -95,6 +95,10 @@ case "$r" in PASS*) ;; *) pass=0;; esac
 grep -a 'zenproof: bench ' "$L" | sed 's/^.*zenproof: /  /'
 [ "$(grep -ac 'zenproof: bench .* us a glyph (an emulator' "$L")" -ge 10 ]
 check "the text timings ran (sharp and smooth, both Zenith runs, and the base displayd's sharp ones; an emulator's figures)" $?
+[ "$(grep -acE 'zenproof: frac [1-9][0-9]* of 95 nonzero \(0\)' "$L")" -ge 2 ]
+check "DPY_FONT_FRAC: the smooth go 14's advances carry fractions (ZAFF_FRAC, D107) in both runs" $?
+[ "$(grep -acE 'zenproof: bench smooth go 14 (in 1/64 pixel|turned 30 degrees)' "$L")" -ge 4 ]
+check "TA_FRAC and TA_TURN runs drawn and timed in both Zenith runs (an emulator's figures)" $?
 grep -aqE 'zenproof: caps -[0-9]+ flags 0 bits 0' "$L"
 check "the base displayd refuses DPY_CAPS (re-registered by svctest for the last run): no RGB, the classic look" $?
 if [ -n "$ZENITH_SHOTS" ]; then mkdir -p "$ZENITH_SHOTS" && cp "$OUT"/zenith-*.png "$ZENITH_SHOTS/"; fi

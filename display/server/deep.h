@@ -43,6 +43,16 @@ void dp_mixset(struct dpmix *m, dpx fg, dpx bg);                /* the mixes for
 void dp_cov(const struct dpmap *b, int x, int y, const unsigned char *cov, int cs, const struct fbr *c,
             struct dpmix *m, dpx fg, dpx bg);
 
+/* D107: a glyph's coverage (dp_cov's layout, w x h) turned: its upright top left gx, gy pixels from the origin
+ * (ox, oy), the whole turned about the origin by the angle whose cosine and sine are cs14, sn14 (16384 = 1); each
+ * pixel of c whose centre maps back into the glyph takes that sample's coverage (the nearest), fg blended over it */
+void dp_covturn(const struct dpmap *b, const unsigned char *cov, int cs, int w, int h, int ox, int oy, int gx, int gy,
+                int cs14, int sn14, const struct fbr *c, const struct dpmix *m, dpx fg);
+/* the sine of d degrees (any whole number) * 16384, and the box of a w x h rectangle at gx, gy from the origin
+ * (ox, oy) turned so: its pixels' extent [x0, x1) x [y0, y1) */
+int dp_sin14(int d);
+void dp_turnbox(int ox, int oy, int gx, int gy, int w, int h, int cs14, int sn14, struct fbr *r);
+
 /* D70 stage 12: a glyph's ready runs at (x, y): each "row, x + 64, length" and length bytes, the offsets (0, 4 .. 60)
  * of the pixels' colours in m->c, until a row of 0xFF; the part c of them written. In the columns [sx0, sx1) straight;
  * elsewhere as dp_cov on a background: m->c where the pixel is m->bg, else fg at the coverage's alpha over it. solid:

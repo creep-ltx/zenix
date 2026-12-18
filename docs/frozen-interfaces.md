@@ -947,7 +947,10 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   (w + 1) / 2 bytes, two pixels a byte, the left in the high half, 0-15. A file whose stamp (the .ttf's size and time,
   the version, the size) differs is made again, so the version may change the drawing, never the layout; flags are
   0 (a writer that sets one also raises `ZAF_VER`, so an older reader makes the file again with its own ttf2font).
-  `ttf2font -a` (the option; `SIZE.aa` beside D51's `SIZE`, no contents file).
+  `ttf2font -a` (the option; `SIZE.aa` beside D51's `SIZE`, no contents file). Grown by D107 (2026-12-18): the flag `ZAFF_FRAC` 1
+  (byte 13 of each record: the exact advance minus the whole one in 1/64 pixel, signed, -32 .. 32; the whole advance
+  stays byte 12, rounded as before) with `ZAF_VER` 2; a file of version 1 (flags 0, byte 13 0) still loads, its stamp
+  only makes the server draw the size again once.
 - **D71 (Zenith's small tools, branch d70-tools, 2026-12-14; docs/d71-zenith-tools.md 8):** the clipboard type
   `png` (`DPY_CLIP`): the clipboard's bytes are one whole PNG file (at most `DPY_CLIPMAX`), set by `zenith-shot`; a
   reader that does not know a type ignores it. **Not frozen** (internal to the package zenith, which ships both ends):
@@ -1059,3 +1062,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   libzt (D72 2.5): the export `dpy_pixels` with `__zl_abi_5`. Not frozen yet (package-internal, the package
   `zenith-player`): zenith-player's keys actions and options, `tools/zmconv`'s options and presets (the files it makes
   are ZMV version 1).
+- **D107 (docs/d94-render.md section 17, branch d107-render7, 2026-12-18): turned text and fractional advances.**
+  Frozen now (display/proto.h; displayd-zenith; the base displayd answers none of it, an older displayd-zenith reads
+  `O_RTEXT`'s `attr & 7`, so such text is drawn upright and in whole pixels there): `DPY_CAPS`'s flags `DPYCAP_TURN`
+  32 and `DPYCAP_FRAC` 64; `O_RTEXT`'s attr `TA_TURN` 8 ((x, y) the baseline's start, the run turned about it by bits
+  7-15, degrees clockwise 0-359; a smooth font's glyphs only, no box, underline or swap; a bitmap font upright with its
+  box's top at y - its baseline), `TA_FRAC` 16 (the pen in 1/64 pixel by each glyph's exact advance, code points 0-255
+  of a smooth font, others whole; each glyph at the pen rounded to the nearest pixel; without `TA_TURN` bits 7-15 a
+  stretch s: each advance a64 becomes (a64 (1792 + s) + 1024) >> 11; the box's width the sum rounded up), bits 5-6
+  reserved (0); `DPY_FONT_FRAC` 53 (a[0] a table font, a[1] 256 bytes: code points 0-255's fractions, signed 1/64 ->
+  0, -EINVAL, -EFAULT). No libzt export was added (clients send it with `dpy_call`); struct dpyfont is unchanged.

@@ -186,6 +186,58 @@ void dp_mixset(struct dpmix *m, dpx fg, dpx bg)
     m->bg = bg;
 }
 
+/* ---- D107: turned glyphs (O_RTEXT's TA_TURN) ---- */
+static const short sin14[91] = {
+    0, 286, 572, 857, 1143, 1428, 1713, 1997, 2280, 2563, 2845, 3126, 3406, 3686, 3964, 4240, 4516, 4790, 5063, 5334,
+    5604, 5872, 6138, 6402, 6664, 6924, 7182, 7438, 7692, 7943, 8192, 8438, 8682, 8923, 9162, 9397, 9630, 9860, 10087,
+    10311, 10531, 10749, 10963, 11174, 11381, 11585, 11786, 11982, 12176, 12365, 12551, 12733, 12911, 13085, 13255,
+    13421, 13583, 13741, 13894, 14044, 14189, 14330, 14466, 14598, 14726, 14849, 14968, 15082, 15191, 15296, 15396,
+    15491, 15582, 15668, 15749, 15826, 15897, 15964, 16026, 16083, 16135, 16182, 16225, 16262, 16294, 16322, 16344,
+    16362, 16374, 16382, 16384,
+};
+int dp_sin14(int d)
+{
+    d %= 360;
+    if (d < 0)
+        d += 360;
+    return d <= 90 ? sin14[d] : d <= 180 ? sin14[180 - d] : d <= 270 ? -sin14[d - 180] : -sin14[360 - d];
+}
+static int fdiv14(int v) { return v >= 0 ? v >> 14 : -((-v + 16383) >> 14); }     /* floor(v / 16384) */
+void dp_turnbox(int ox, int oy, int gx, int gy, int w, int h, int cs14, int sn14, struct fbr *r)
+{
+    int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+    for (int k = 0; k < 4; k++) {
+        int u = gx + (k & 1 ? w : 0), v = gy + (k & 2 ? h : 0);
+        int X = u * cs14 - v * sn14, Y = u * sn14 + v * cs14;
+        int fx = fdiv14(X), fy = fdiv14(Y);
+        if (fx < x0) x0 = fx;
+        if (fy < y0) y0 = fy;
+        if (fx + 1 > x1) x1 = fx + 1;
+        if (fy + 1 > y1) y1 = fy + 1;
+    }
+    r->x0 = (short)(ox + x0); r->y0 = (short)(oy + y0); r->x1 = (short)(ox + x1); r->y1 = (short)(oy + y1);
+}
+void dp_covturn(const struct dpmap *b, const u8 *cov, int cs, int w, int h, int ox, int oy, int gx, int gy,
+                int cs14, int sn14, const struct fbr *c, const struct dpmix *m, dpx fg)
+{
+    dpx f = fg & 0xFFFFFFu;
+    for (int yy = c->y0; yy < c->y1; yy++) {
+        /* the pixel's centre mapped back: (u, v) = turn(-angle) of its offset from the origin, in 1/32768 pixel */
+        int dx2 = 2 * (c->x0 - ox) + 1, dy2 = 2 * (yy - oy) + 1;
+        int u2 = dx2 * cs14 + dy2 * sn14, v2 = dy2 * cs14 - dx2 * sn14;
+        dpx *p = at(b, c->x0, yy);
+        for (int xx = c->x0; xx < c->x1; xx++, p++, u2 += 2 * cs14, v2 -= 2 * sn14) {
+            int i = (u2 >= 0 ? u2 >> 15 : -((-u2 + 32767) >> 15)) - gx;
+            int j = (v2 >= 0 ? v2 >> 15 : -((-v2 + 32767) >> 15)) - gy;
+            if ((unsigned)i >= (unsigned)w || (unsigned)j >= (unsigned)h)
+                continue;
+            int v = (cov[(u32)j * (u32)cs + (u32)(i >> 1)] >> (i & 1 ? 0 : 4)) & 15;
+            if (v)
+                *p = over(premul(f, m->a[v]), *p);
+        }
+    }
+}
+
 void dp_cov(const struct dpmap *b, int x, int y, const u8 *cov, int cs, const struct fbr *c, struct dpmix *m, dpx fg,
             dpx bg)
 {

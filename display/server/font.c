@@ -391,6 +391,7 @@ struct gspans {                         /* D70 stage 12: a font's ready runs (sp
     u8 st[256];                         /* 0 not made, 1 made, 2 not usable or missing (the old way), 3 made, all ink */
     u8 lo[256], hi[256];                /* its ink's columns from the pen, + 64: [lo, hi) */
     u8 adv[256];                        /* its advance (a made glyph's, so a run looks up nothing else) */
+    signed char fr[256];                /* (D107) its advance's fraction in 1/64 (ZAFF_FRAC; a made glyph's) */
     u8 *pool;
     u32 n, cap;
 };
@@ -463,6 +464,95 @@ int font_rw(int f, const u8 *s, u32 n)
         w += t && t->z ? ((r = trec(t, cp)) ? r[12] : 8) : F && cp < 256 && F->g[cp].have ? F->g[cp].adv : 8;
     }
     return w;
+}
+/* ---- D107 (docs/d94-render.md section 17): TA_FRAC's pen in 1/64 pixel, TA_TURN's turned runs ---- */
+/* TA_FRAC's stretch from attr (x / 2048; 2048 none: also with TA_TURN, whose bits are the angle) */
+static int fr_k(int attr) { return (attr & TA_TURN) ? 2048 : 1792 + ((attr >> 7) & 511); }
+/* the whole pixels the pen moves for code point cp (whole advance a) from *pen (1/64 pixel from the run's start) */
+static int fr_step(const struct tfont *t, u32 cp, int a, int k, int *pen)
+{
+    int a64 = a * 64, was = (*pen + 32) >> 6;
+    const u8 *r;
+    if (t && t->z && cp < 256) {
+        if (t->gs && (t->gs->st[cp] & 1))
+            a64 += t->gs->fr[cp];       /* (a made glyph's: no look-up) */
+        else if ((r = trec(t, cp)) != 0)
+            a64 = zaf_adv64(t->z, r);
+    }
+    if (k != 2048)
+        a64 = (a64 * k + 1024) >> 11;
+    *pen += a64;
+    return ((*pen + 32) >> 6) - was;
+}
+int font_rwa(int f, const u8 *s, u32 n, int attr)
+{
+    if (!(attr & TA_FRAC))
+        return font_rw(f, s, n);
+    struct tfont *t = tget(f);
+    int pen = 0, k = fr_k(attr);
+    for (u32 i = 0; i < n;) {
+        u32 j = i, cp = next_cp(s, n, &j);
+        fr_step(t, cp, font_rw(f, s + i, j - i), k, &pen);
+        i = j;
+    }
+    return (pen + 63) >> 6;
+}
+int font_frac(int f, u8 *out)
+{
+    struct tfont *t = tget(f);
+    if (!t)
+        return -EINVAL;
+    for (int c = 0; c < 256; c++) {
+        const u8 *r = t->z ? trec(t, (u32)c) : 0;
+        out[c] = (u8)(r ? (signed char)(zaf_adv64(t->z, r) - r[12] * 64) : 0);
+    }
+    return 0;
+}
+/* where an O_RTEXT may draw: its box (and a smooth font's overhang), turned with TA_TURN about (x, y) */
+void font_rbox(int f, int x, int y, int tw, int attr, struct rect *r)
+{
+    int m = font_rsmooth(f) ? 64 : 0, h = font_rh(f);
+    tw = tw < 8192 ? tw : 8192;
+    if ((attr & TA_TURN) && font_rsmooth(f)) {
+        struct tfont *t = tget(f);
+        int d = (attr >> 7) & 511, base = (int)zaf_16(t->z + 10);
+        struct fbr b;
+        dp_turnbox(x, y, -m, -base, tw + 2 * m, h, dp_sin14(d + 90), dp_sin14(d), &b);
+        *r = (struct rect){ b.x0, b.y0, b.x1, b.y1 };
+        return;
+    }
+    if (attr & TA_TURN)
+        y -= (afof(f) ? afof(f)->base : 6);
+    *r = (struct rect){ (s16)(x - m), (s16)y, (s16)(x + tw + m), (s16)(y + h) };
+}
+/* a smooth font's run turned about (x, y), the baseline's start: each glyph's coverage mapped (dp_covturn) */
+static void font_rturn(struct bm *b, int x, int y, struct tfont *t, const u8 *s, u32 n, u32 fg, int attr,
+                       const struct rect *clip)
+{
+    int d = (attr >> 7) & 511, cs = dp_sin14(d + 90), sn = dp_sin14(d), base = (int)zaf_16(t->z + 10);
+    int pen = 0, px = 0, k = 2048;
+    struct rect all = { 0, 0, (s16)b->w, (s16)b->h }, ci;
+    if (!r_and(&ci, clip, &all))
+        return;
+    if (!mix.a[15])
+        dp_mixinit(&mix, gamma_aa);
+    for (u32 i = 0; i < n;) {
+        u32 cp = next_cp(s, n, &i);
+        const u8 *r = trec(t, cp);
+        int a = r ? r[12] : 8;
+        if (r && r[8] && r[9]) {
+            struct fbr gb;
+            struct rect g, gc;
+            int gx = px + (signed char)r[10], gy = r[11] - base;
+            dp_turnbox(x, y, gx, gy, r[8], r[9], cs, sn, &gb);
+            g = (struct rect){ gb.x0, gb.y0, gb.x1, gb.y1 };
+            if (r_and(&gc, &ci, &g))
+                bm_covturn(b, t->z + zaf_32(r + 4), (r[8] + 1) / 2, r[8], r[9], x, y, gx, gy, cs, sn, &gc, &mix,
+                           fg);
+        }
+        px += (attr & TA_FRAC) ? fr_step(t, cp, a, k, &pen) : a;
+        nglyphs++;
+    }
 }
 COLD int font_tinfo(int f, struct dpyfont *o)
 {
@@ -776,6 +866,10 @@ static const u8 *sp_get(struct tfont *t, u32 cp, int h, int *solid, int *lo, int
     g->lo[cp] = (u8)(l0 + 64);
     g->hi[cp] = (u8)(h0 + 64);
     g->adv[cp] = (u8)adv;
+    {
+        const u8 *rf = t->z ? trec(t, cp) : 0;
+        g->fr[cp] = (signed char)(rf ? zaf_adv64(t->z, rf) - rf[12] * 64 : 0);
+    }
     g->st[cp] = all ? 3 : 1;
     *solid = all;
     *lo = l0;
@@ -814,7 +908,7 @@ static int spans_run(struct bm *b, int x, int y, struct tfont *t, int h, int bas
     static u16 goff[SPN];
     static struct dpmix bmix, nmix;     /* (a bitmap font's: only c[15], the ink; no background: every pixel blended) */
     const struct rect *cl = t->z ? ci : c;      /* (a smooth glyph's ink past the box too, as the old way: within ci) */
-    int px = x, solid, lo, hi, pa = 64, phi = 0, k = 0, more = 0;
+    int px = x, solid, lo, hi, pa = 64, phi = 0, k = 0, more = 0, pen = 0, fk = fr_k(attr), fr = attr & TA_FRAC;
 #ifdef ZT_PROFILE
     extern u32 tprofx[6];
     u32 tq0 = sys_hrtime(), tq1, tq2;
@@ -841,6 +935,7 @@ static int spans_run(struct bm *b, int x, int y, struct tfont *t, int h, int bas
         }
         if (t->z && (hi - a > a || -lo > pa || phi - pa > a))
             return 0;                   /* (ink that reaches past a neighbour: the old way's order of blends) */
+        int st = fr ? fr_step(t, cp, a, fk, &pen) : a;     /* (D107: TA_FRAC's whole step from the pen) */
         if (k < SPN) {                  /* straight where no glyph drawn before can have ink: right of the previous
                                          * glyph's ink, left of this one's advance; the rest looked at first (no
                                          * background: everywhere) */
@@ -849,15 +944,15 @@ static int spans_run(struct bm *b, int x, int y, struct tfont *t, int h, int bas
             goff[k++] = (u16)(sp - t->gs->pool);    /* (an offset: a later new glyph may move the pool) */
             q->x = (short)px;
             q->s0 = (short)(opaque ? px + (prev > 0 ? prev : 0) : -32768);
-            q->s1 = (short)(opaque ? px + a : -32768);
+            q->s1 = (short)(opaque ? px + st : -32768);
             q->lo = (signed char)lo;
             q->hi = (signed char)hi;
             q->solid = (u8)solid;
         } else
             more = 1;
-        pa = a;
+        pa = st;
         phi = hi;
-        px += a;
+        px += st;
     }
     for (int q = 0; q < k; q++)         /* (the pool settled: every glyph of the run is made) */
         g[q].s = t->gs->pool + goff[q];
@@ -895,12 +990,14 @@ static int spans_run(struct bm *b, int x, int y, struct tfont *t, int h, int bas
     tprofx[3]++;
 #endif
     if (more) {                         /* (past SPN glyphs: the rest looked up again, in batches) */
-        px = x, pa = 64, phi = 0, k = 0;
+        px = x, pa = 64, phi = 0, k = 0, pen = 0;
         u32 done = 0;
         for (u32 i = 0; i < n && px - 64 < cl->x1;) {
             u32 cp = next_cp(s, n, &i);
             const u8 *sp = sp_get(t, cp, h, &solid, &lo, &hi);
             int a = sp_adv(t, cp), prev = phi - pa;
+            if (fr && a >= 0)
+                a = fr_step(t, cp, a, fk, &pen);
             if (++done > SPN) {
                 g[k++] = (struct dpglyph){ sp, (short)px, (short)(opaque ? px + (prev > 0 ? prev : 0) : -32768),
                                            (short)(opaque ? px + a : -32768), (signed char)lo, (signed char)hi,
@@ -935,10 +1032,19 @@ void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u3
 {
     if (!DEEP_BM(b) || !b->p)
         return;
-    if (attr & TA_INV) { u32 t = fg; fg = bg; bg = t; }
     struct tfont *t = tget(f);
     const struct af_font *F = afof(f);
     int h = font_rh(f);
+    if (attr & TA_TURN) {               /* (D107) a smooth font turned; a bitmap one upright from its box's top */
+        if (t && t->z) {
+            font_rturn(b, x, y, t, s, n, fg | 0xFF000000u, attr, clip);
+            return;
+        }
+        y -= F ? F->base : 6;
+        bg = 0;
+        attr &= ~(TA_TURN | TA_FRAC | TA_INV | TA_UNDER);
+    }
+    if (attr & TA_INV) { u32 tt = fg; fg = bg; bg = tt; }
     struct rect box = { (s16)x, (s16)y, (s16)(x + (tw < 8192 ? tw : 8192)), (s16)(y + h) }, c, ci,
                 all = { 0, 0, (s16)b->w, (s16)b->h };
     int inbox = r_and(&c, clip, &box) && r_and(&c, &c, &all);  /* c: the box's part (its background, a bitmap font) */
@@ -967,7 +1073,7 @@ void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u3
             bm_rfill(b, &c, bg | 0xFF000000u);
         if (!mix.a[15])
             dp_mixinit(&mix, gamma_aa);
-        int px = x;
+        int px = x, pen = 0, fk = fr_k(attr);
         for (u32 i = 0; i < n && px - 64 < ci.x1;) {     /* (a glyph's ink may start up to 64 left of its pen) */
             u32 cp = next_cp(s, n, &i);
             const u8 *r = trec(t, cp);
@@ -978,7 +1084,7 @@ void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u3
                 struct rect g = { (s16)px, (s16)gy, (s16)(px + 8), (s16)(gy + 8) }, gc;
                 if (r_and(&gc, &ci, &g))        /* (the clip's rows only: the mask from its first) */
                     bm_rmask(b, px >> 3, gc.y0, gc.y1 - gc.y0, zm + (gc.y0 - gy) * MB, MB, gc.x0, gc.x1, fg, DP_NOBG);
-                px += 8;
+                px += (attr & TA_FRAC) ? fr_step(t, cp, 8, fk, &pen) : 8;
                 nglyphs++;
                 continue;
             }
@@ -986,7 +1092,7 @@ void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u3
             struct rect g = { (s16)gx, (s16)gy, (s16)(gx + r[8]), (s16)(gy + r[9]) }, gc;
             if (r[8] && r[9] && r_and(&gc, &ci, &g))
                 bm_cov(b, gx, gy, t->z + zaf_32(r + 4), (r[8] + 1) / 2, &gc, &mix, fg & 0xFFFFFFu, bgo);
-            px += r[12];
+            px += (attr & TA_FRAC) ? fr_step(t, cp, r[12], fk, &pen) : r[12];
             nglyphs++;
         }
         if ((attr & TA_UNDER) && inbox) {

@@ -79,6 +79,9 @@ void bm_chunky8(struct bm *d, const struct rect *dr, const u8 *src, u32 bpr, int
 void bm_rmask(struct bm *b, int bx0, int y0, int rows, const u8 *mask, int ms, int x0, int x1, u32 fg, u32 bg);
 /* smooth text's coverage (deep.h dp_cov's layout) at (x, y), the part inside c */
 void bm_cov(struct bm *b, int x, int y, const u8 *cov, int cs, const struct rect *c, struct dpmix *m, u32 fg, u32 bg);
+/* D107: a turned glyph's coverage (deep.h dp_covturn), the part inside c */
+void bm_covturn(struct bm *b, const u8 *cov, int cs, int w, int h, int ox, int oy, int gx, int gy, int cs14, int sn14,
+                const struct rect *c, struct dpmix *m, u32 fg);
 /* D70 stage 12: a row of text's n glyphs from their ready runs (deep.h dp_spanrun), h rows from y, inside c */
 struct dpglyph;
 void bm_spans(struct bm *b, int y, int h, const struct dpglyph *g, int n, const struct rect *c, struct dpmix *m);
@@ -90,6 +93,9 @@ int font_tfree_n(void);                 /* entries free */
 int font_rok(int f);                    /* the font O_RTEXT's word asks for: 0, 1 (when loaded) or a table id in use */
 int font_rh(int f);
 int font_rw(int f, const u8 *s, u32 n);
+int font_rwa(int f, const u8 *s, u32 n, int attr);   /* (D107) O_RTEXT's box width for attr (TA_FRAC: exact) */
+void font_rbox(int f, int x, int y, int tw, int attr, struct rect *r);    /* (D107) where O_RTEXT may draw */
+int font_frac(int f, u8 *out);          /* (D107) DPY_FONT_FRAC's 256 bytes -> 0, -EINVAL */
 int font_tinfo(int f, struct dpyfont *o);   /* a table id's metrics -> 0, -EINVAL */
 /* n bytes at (x, y), their width tw (font_rw's), fg on bg (O_RTEXT's rules), clipped to clip */
 void font_rrun(struct bm *b, int x, int y, int f, const u8 *s, u32 n, int tw, u32 fg, u32 bg, int attr,

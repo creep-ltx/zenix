@@ -221,6 +221,12 @@ static u32 bench_run(int kind, int k, const char *s, int n, int y)
             dpy_text(win, 20, y, 1, 0, 0, s, n);
         else if (kind == 1)
             dpy_textf(win, &fonts[0], 20, y, 1, 0, 0, s, n);
+        else if (kind == 6)             /* (D107) the pen in 1/64 pixel, stretched by 1/16 (the browser's text) */
+            dpy_rtext(win, &fonts[7], 20, y, 0xFF1E2329u, 0xFFF4F5F7u, TA_FRAC | TA_ANGLE(256 + 128), s, n);
+        else if (kind == 8)             /* (D107) the pen in 1/64 pixel, not stretched */
+            dpy_rtext(win, &fonts[7], 20, y, 0xFF1E2329u, 0xFFF4F5F7u, TA_FRAC | TA_ANGLE(256), s, n);
+        else if (kind == 7)             /* (D107) turned 30 degrees about its baseline's start, over what is there */
+            dpy_rtext(win, &fonts[7], 20, y, 0xFF1E2329u, 0, TA_TURN | TA_ANGLE(30), s, n);
         else
             dpy_rtext(win, &fonts[kind == 2 ? 6 : 7], 20, y, 0xFF1E2329u, kind == 4 ? 0 : 0xFFF4F5F7u, 0, s, n);
         dpy_flush();
@@ -231,10 +237,13 @@ static void bench(int k)
 {
     static const char s[] = "The quick brown fox jumps over the lazy dog";
     int n = (int)sizeof s - 1, y = H - 60;
-    static const char *const what[6] = { "sharp 8x8 (O_TEXT, pens)", "sharp go 14 (O_TEXT, the desktop's font)",
+    static const char *const what[9] = { "sharp 8x8 (O_TEXT, pens)", "sharp go 14 (O_TEXT, the desktop's font)",
                                          "sharp go 14 (O_RTEXT, RGB)", "smooth go 14 on a plain background (O_RTEXT)",
                                          "smooth go 14 over a picture (O_RTEXT, bg alpha 0)",
-                                         "an empty batch (the round trip, no glyph)" };
+                                         "an empty batch (the round trip, no glyph)",
+                                         "smooth go 14 in 1/64 pixel, stretched (O_RTEXT TA_FRAC)",
+                                         "smooth go 14 turned 30 degrees (O_RTEXT TA_TURN)",
+                                         "smooth go 14 in 1/64 pixel (O_RTEXT TA_FRAC, no stretch)" };
     char nm[DPY_FONTNAME];
     memset(nm, 0, sizeof nm);
     strcpy(nm, "go");
@@ -243,8 +252,22 @@ static void bench(int k)
     dpy_font(DPYF_UI, &fonts[0]);
     int f6 = dpy_fontload("go", 14, 0, &fonts[6]), f7 = dpy_fontload("go", 14, DPYFN_SMOOTH, &fonts[7]);
     say("zenproof: bench fonts: desktop %d, sharp %d, smooth %d\n", fs, f6, f7);
-    for (int kind = 0; kind < 6; kind++) {
-        if ((kind == 1 && fs < 0) || (kind == 2 && f6 < 0) || (kind >= 3 && f7 < 0))
+    struct dpycaps bcaps;
+    memset(&bcaps, 0, sizeof bcaps);
+    bcaps.size = sizeof bcaps;
+    if (dpy_caps(&bcaps) < 0)
+        bcaps.flags = 0;
+    {                                   /* (D107) the smooth font's fractions: DPY_FONT_FRAC */
+        signed char fr[256];
+        int nz = 0, r = f7 > 0 ? dpy_call(DPY_FONT_FRAC, (unsigned)fonts[7].id, (unsigned)fr, 0, 0) : -1;
+        for (int c = 32; r == 0 && c < 127; c++)
+            nz += fr[c] != 0;
+        say("zenproof: frac %d of 95 nonzero (%d), 'a' %d\n", nz, r, r == 0 ? fr['a'] : 0);
+    }
+    for (int kind = 0; kind < 9; kind++) {
+        if ((kind == 1 && fs < 0) || (kind == 2 && f6 < 0) || (kind >= 3 && kind != 5 && f7 < 0))
+            continue;
+        if (kind >= 6 && !(bcaps.flags & DPYCAP_FRAC))
             continue;
         bench_run(kind, 2, s, n, y);    /* (warmed: the font's file read, the glyphs touched) */
         u32 t = bench_run(kind, k, s, n, y);
