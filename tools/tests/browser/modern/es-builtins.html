@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html data-test="es-builtins"><head><meta charset="utf-8"><title>es-builtins</title>
+<script src="harness.js"></script></head>
+<body><h1>Built-in objects</h1>
+<script>
+T.test('Promise.all, allSettled, any, race', function () {
+    var ok = Promise.resolve(1), no = Promise.reject(new Error('x'));
+    no.catch(function () {});
+    return Promise.all([Promise.all([ok, 2]), Promise.allSettled([ok, no]), Promise.any([no, ok]),
+                        Promise.race([new Promise(function () {}), ok])]).then(function (r) {
+        return r[0][1] === 2 && r[1][1].status === 'rejected' && r[2] === 1 && r[3] === 1;
+    });
+});
+T.test('Promise.finally and chaining', function () {
+    var seen = 0;
+    return Promise.resolve(3).finally(function () { seen = 1; }).then(function (v) { return v * 2; })
+        .then(function (v) { return v === 6 && seen === 1; });
+});
+T.test('microtasks before timers', function () {
+    var order = [];
+    return new Promise(function (res) {
+        setTimeout(function () { order.push('t'); res(order.join('') === 'smqt'); }, 0);
+        Promise.resolve().then(function () { order.push('m'); });
+        queueMicrotask(function () { order.push('q'); });
+        order.push('s');
+    });
+});
+T.test('async/await order', function () {
+    var log = [];
+    async function a() { log.push(1); await null; log.push(3); }
+    a(); log.push(2);
+    return Promise.resolve().then(function () { return log.join('') === '123'; });
+});
+T.test('Map: order, size, keys of any type', function () {
+    var k = {}, m = new Map([['b', 1]]);
+    m.set(k, 2).set('a', 3); m.delete('b');
+    return m.size === 2 && m.get(k) === 2 && Array.from(m.keys())[1] === 'a' && m.has(k);
+});
+T.test('Set: uniqueness, iteration', function () {
+    var s = new Set([1, 2, 2, 3]); s.add(1);
+    var arr = []; s.forEach(function (v) { arr.push(v); });
+    return s.size === 3 && arr.join() === '1,2,3' && [...new Set('aab')].join('') === 'ab';
+});
+T.test('WeakMap, WeakSet, WeakRef', function () {
+    var k = {}, w = new WeakMap(), ws = new WeakSet();
+    w.set(k, 5); ws.add(k);
+    return w.get(k) === 5 && ws.has(k) && !w.has({}) && new WeakRef(k).deref() === k;
+});
+T.test('JSON.stringify: replacer, indent, toJSON', function () {
+    var s = JSON.stringify({ a: 1, b: [true, null], d: { toJSON: function () { return 'D'; } }, u: undefined },
+                           function (k, v) { return k === 'a' ? v + 1 : v; }, 2);
+    return s === '{\n  "a": 2,\n  "b": [\n    true,\n    null\n  ],\n  "d": "D"\n}';
+});
+T.test('JSON.parse: reviver, unicode, errors', function () {
+    var o = JSON.parse('{"x":[1,2],"s":"\\u00e5\\ud83d\\ude00"}', function (k, v) { return k === 'x' ? v.length : v; });
+    var bad = false;
+    try { JSON.parse('{bad}'); } catch (e) { bad = e instanceof SyntaxError; }
+    return o.x === 2 && o.s === 'å😀' && bad;
+});
+T.test('Array: at, flat, flatMap, includes, findLast', function () {
+    var a = [1, [2, [3]], 4];
+    return a.at(-1) === 4 && a.flat(2).length === 4 && [1, 2].flatMap(function (x) { return [x, x]; }).length === 4 &&
+        [NaN].includes(NaN) && [1, 2, 3].findLast(function (x) { return x < 3; }) === 2 && [3, 1, 2].findLastIndex(function (x) { return x > 2; }) === 0;
+});
+T.test('Array: toSorted, toReversed, with (ES2023)', function () {
+    var a = [3, 1, 2];
+    return a.toSorted().join() === '1,2,3' && a.toReversed()[0] === 2 && a.with(0, 9)[0] === 9 && a[0] === 3;
+});
+T.test('Array.from, of, sort stability', function () {
+    var s = [{ k: 1, i: 0 }, { k: 0, i: 1 }, { k: 1, i: 2 }].sort(function (a, b) { return a.k - b.k; });
+    return Array.from({ length: 3 }, function (_, i) { return i * 2; })[2] === 4 && Array.of(7)[0] === 7 &&
+        s[1].i === 0 && s[2].i === 2;
+});
+T.test('Object: entries, fromEntries, assign, hasOwn, freeze', function () {
+    var o = Object.fromEntries(Object.entries({ a: 1, b: 2 }).map(function (e) { return [e[0], e[1] * 10]; }));
+    var f = Object.freeze({ z: 1 });
+    try { f.z = 2; } catch (e) {}
+    return o.b === 20 && Object.assign({}, o, { c: 3 }).c === 3 && Object.hasOwn(o, 'a') && f.z === 1 && Object.isFrozen(f);
+});
+T.test('String: padStart, replaceAll, matchAll, trimEnd, at', function () {
+    var m = Array.from('a1b2'.matchAll(/\d/g), function (x) { return x[0]; });
+    return '5'.padStart(3, '0') === '005' && 'a-b-c'.replaceAll('-', '+') === 'a+b+c' && m.join('') === '12' &&
+        ' x '.trimEnd() === ' x' && 'abc'.at(-1) === 'c' && 'Ab'.localeCompare('ab', undefined, { sensitivity: 'base' }) === 0;
+});
+T.test('String: unicode code points, normalize', function () {
+    return '😀'.codePointAt(0) === 0x1F600 && String.fromCodePoint(0x1F600).length === 2 && [...'a😀'].length === 2 &&
+        'é'.normalize('NFC') === 'é';
+});
+T.test('regex: lookbehind, sticky, replace with a function', function () {
+    var y = /a/y; y.lastIndex = 1;
+    return /(?<=\$)\d+/.exec('cost $42')[0] === '42' && /(?<!x)b/.test('ab') && y.test('ba') &&
+        'a1b22'.replace(/\d+/g, function (d) { return '<' + d.length + '>'; }) === 'a<1>b<2>';
+});
+T.test('regex: unicode property escapes, named backreference', function () {
+    return /\p{Lu}/u.test('Å') && !/\p{Lu}/u.test('å') && /(?<q>['"]).*\k<q>/.test('"x"') && 'aa'.replace(/(?<c>a)/, '$<c>$<c>') === 'aaa';
+});
+T.test('Date: ISO parse, toISOString, UTC', function () {
+    var d = new Date('2026-12-18T10:20:30.400Z');
+    return d.getTime() === Date.UTC(2026, 11, 18, 10, 20, 30, 400) && d.toISOString() === '2026-12-18T10:20:30.400Z' &&
+        d.getUTCDay() === 5 && !isNaN(Date.now()) && isNaN(new Date('nonsense').getTime());
+});
+T.test('Date: local parts and arithmetic', function () {
+    var d = new Date(2024, 1, 28); d.setDate(d.getDate() + 1);
+    return d.getMonth() === 1 && d.getDate() === 29 && typeof d.getTimezoneOffset() === 'number' && JSON.stringify(new Date(0)) === '"1970-01-01T00:00:00.000Z"';
+});
+T.test('Intl.NumberFormat basics', function () {
+    var f = new Intl.NumberFormat('en-US');
+    return f.format(1234567.891) === '1,234,567.891' && new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(2.5) !== '' &&
+        (1234.5).toLocaleString('en-US') === '1,234.5';
+});
+T.test('Intl.NumberFormat currency and percent', function () {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(3.5) === '$3.50' &&
+        new Intl.NumberFormat('en-US', { style: 'percent' }).format(0.25) === '25%';
+});
+T.test('Intl.DateTimeFormat and toLocaleDateString', function () {
+    var d = new Date(Date.UTC(2026, 11, 18, 12));
+    var s = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC' }).format(d);
+    var l = d.toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' });
+    return s === '12/18/2026' && l === 'December 18, 2026';
+});
+T.test('Intl.PluralRules, RelativeTimeFormat, Collator', function () {
+    return new Intl.PluralRules('en-US').select(1) === 'one' && new Intl.PluralRules('en-US').select(2) === 'other' &&
+        new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-1, 'day') === 'yesterday' &&
+        ['b', 'a', 'C'].sort(new Intl.Collator('en').compare).join('') === 'abC';
+});
+T.test('typed arrays, ArrayBuffer, DataView', function () {
+    var b = new ArrayBuffer(8), v = new DataView(b), u = new Uint8Array(b);
+    v.setUint16(0, 0x1234); v.setFloat32(4, 1.5, true);
+    var c = new Uint8ClampedArray([300, -5]);
+    return u[0] === 0x12 && u[1] === 0x34 && new Float32Array(b, 4, 1)[0] === 1.5 && c[0] === 255 && c[1] === 0 &&
+        new Uint32Array(u.buffer, 0, 1).length === 1 && Uint8Array.from([1, 2]).subarray(1)[0] === 2;
+});
+T.test('TextEncoder, TextDecoder, atob, btoa', function () {
+    var e = new TextEncoder().encode('åä');
+    return e.length === 4 && new TextDecoder().decode(e) === 'åä' && btoa('hi!') === 'aGkh' && atob('aGkh') === 'hi!';
+});
+T.test('structuredClone', function () {
+    var src = { d: new Date(5), m: new Map([[1, { a: [1] }]]) }, c = structuredClone(src);
+    return c !== src && c.d.getTime() === 5 && c.m.get(1).a[0] === 1 && c.m.get(1) !== src.m.get(1);
+});
+T.test('Math and Number helpers', function () {
+    return Math.trunc(-1.5) === -1 && Math.sign(-3) === -1 && Math.hypot(3, 4) === 5 && Math.abs(Math.cbrt(27) - 3) < 1e-12 &&
+        Number.isInteger(5) && Number.isSafeInteger(2 ** 53) === false && (0.1 + 0.2).toFixed(2) === '0.30' &&
+        Number.parseFloat('1.5e3') === 1500 && (255).toString(16) === 'ff' && Math.clz32(1) === 31 && Math.imul(3, 4) === 12;
+});
+T.test('console methods exist', function () {
+    return ['log', 'warn', 'error', 'info', 'debug', 'table', 'group', 'groupEnd', 'time', 'timeEnd'].every(function (k) {
+        return typeof console[k] === 'function';
+    });
+});
+T.end();
+</script>
+</body></html>

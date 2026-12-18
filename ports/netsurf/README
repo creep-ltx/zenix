@@ -35,8 +35,11 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            parser), 0007 QuickJS-ng's hash indexes masked to their tables (Emu68 shifts a multiply's upper half
            into lsr.l Dn: the PiStorm hang, docs/d82-browser.md section 16), 0008 logins by script (on<type>
            properties, libdom's double dispatch at the target, a script-made form's owner, disabled buttons, input
-           only for typing, a Path cookie on another port, new DocumentFragment(): section 17). The memory patches
-           (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB.
+           only for typing, a Path cookie on another port, new DocumentFragment(): section 17), 0010 the modern web
+           (D90, docs/d90-modern-web.md: strings past ASCII, events, forms, history, Intl, import() from runtime.js,
+           and the CSS rewrite hook and flex gap, which css.c, select.c and layout_flex.c take only when built with
+           ZWEB_JS: zenith-web-js's own copies of those three, netsurf.mk NS_JSCORE_SRCS). The memory patches
+           (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010 nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:
            libparserutils' charset aliases and hubbub's entities (their perl scripts), libcss's property parsers (its C
            generator), hubbub's element table (upstream runs gperf; the script writes the same table, searched by
@@ -52,7 +55,8 @@ zenix/     Zenix's own files (GPL-2.0-only): the front end (zweb.c the window, i
            link) and the stack's depth; zpool.c the small-block pool (its two zones, D87) and zslim.c what a built
            page without JavaScript lets go of (D85, D87); zsys.c what the C library lacks: iconv, uname, zlib's gz calls; zjs.c zenith-web-js's
            hold on QuickJS: its memory, the time limit and Esc, the memory a page needs to start, the bytecode kept in
-           ~/.cache; zsvg.c zenith-web-js's inline <svg>), override/
+           ~/.cache; zsvg.c zenith-web-js's inline <svg>; zcssvar.c zenith-web-js's CSS
+           custom properties, var(), calc(), gap and grid as flex (D90)), override/
            (found ahead of upstream: utils/config.h turns off what the C library has not; content/fetchers/curl.h
            makes upstream's call to register curl register fetch_http.c), shim/ (headers other systems install:
            libdom's binding, sys/utsname.h, a small zlib.h; imgload-pre.h for display/lib/imgload.c's build here),

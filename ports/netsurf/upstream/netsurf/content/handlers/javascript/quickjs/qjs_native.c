@@ -49,6 +49,7 @@
 #include "desktop/gui_internal.h"
 #include "netsurf/window.h"
 #include "desktop/browser_private.h"
+#include "desktop/browser_history.h"
 #include "desktop/scrollbar.h"
 #include "css/utils.h"
 #include "html/private.h"
@@ -770,9 +771,14 @@ static JSValue nat_fetch_abort(JSContext *ctx, JSValueConst this_val,
 }
 
 /* exported interface documented in qjs_private.h */
+static void nat_history_back_cb(void *p);
+
 void qjs_native_closethread(struct jsthread *t)
 {
 	struct nat_fetch *f, *next;
+
+	if (t->bw != NULL)      /* (a history.back() not yet done: Zenix patch 0010) */
+		guit->misc->schedule(-1, nat_history_back_cb, t->bw);
 
 	for (f = nat_fetches; f != NULL; f = next) {
 		next = f->next;
@@ -1160,6 +1166,67 @@ static JSValue nat_input_value(JSContext *ctx, JSValueConst this_val,
 	return ret;
 }
 
+/** __ns.inputDefault(el): the value the page's markup gave an <input> (libdom's
+ * default value), or null (Zenix patch 0010) */
+static JSValue nat_input_default(JSContext *ctx, JSValueConst this_val,
+		int argc, JSValueConst *argv)
+{
+	struct jsthread *t = nat_thread(ctx);
+	dom_node *node;
+	dom_string *v = NULL;
+	JSValue ret;
+
+	if (t == NULL || argc < 1)
+		return JS_NULL;
+	node = nat_node(t, argv[0]);
+	if (node == NULL || !nat_is_tag(node, DOM_HTML_ELEMENT_TYPE_INPUT))
+		return JS_NULL;
+	if (dom_html_input_element_get_default_value(
+			(dom_html_input_element *)node, &v) != DOM_NO_ERR ||
+	    v == NULL)
+		return JS_NULL;
+	ret = JS_NewStringLen(ctx, dom_string_data(v), dom_string_byte_length(v));
+	dom_string_unref(v);
+	return ret;
+}
+
+/* history.back() past the page's first in-page entry: the browser's own back,
+ * after the script (Zenix patch 0010) */
+static void nat_history_back_cb(void *p)
+{
+	struct browser_window *bw = p;
+
+	if (browser_window_history_back_available(bw))
+		browser_window_history_back(bw, false);
+}
+
+static JSValue nat_history_back(JSContext *ctx, JSValueConst this_val,
+		int argc, JSValueConst *argv)
+{
+	struct jsthread *t = nat_thread(ctx);
+
+	if (t != NULL && t->bw != NULL)
+		guit->misc->schedule(0, nat_history_back_cb, t->bw);
+	return JS_UNDEFINED;
+}
+
+/** __ns.cssVar(name): a CSS custom property's value (--name), or null
+ * (Zenix patch 0010) */
+static JSValue nat_css_var(JSContext *ctx, JSValueConst this_val,
+		int argc, JSValueConst *argv)
+{
+	const char *n, *v;
+	JSValue r = JS_NULL;
+
+	if (argc < 1 || (n = JS_ToCString(ctx, argv[0])) == NULL)
+		return JS_NULL;
+	v = qjs_platform_css_var(n);
+	if (v != NULL)
+		r = JS_NewString(ctx, v);
+	JS_FreeCString(ctx, n);
+	return r;
+}
+
 /** __ns.setInputValue(el, value) */
 static JSValue nat_set_input_value(JSContext *ctx, JSValueConst this_val,
 		int argc, JSValueConst *argv)
@@ -1241,6 +1308,9 @@ static const JSCFunctionListEntry nat_funcs[] = {
 	JS_CFUNC_DEF("attributes", 1, nat_attributes),
 	JS_CFUNC_DEF("inputValue", 1, nat_input_value),
 	JS_CFUNC_DEF("setInputValue", 2, nat_set_input_value),
+	JS_CFUNC_DEF("inputDefault", 1, nat_input_default),
+	JS_CFUNC_DEF("historyBack", 0, nat_history_back),
+	JS_CFUNC_DEF("cssVar", 1, nat_css_var),
 	JS_CFUNC_DEF("inputChecked", 1, nat_input_checked),
 	JS_CFUNC_DEF("setInputChecked", 2, nat_set_input_checked),
 	JS_CFUNC_DEF("rect", 1, nat_rect),

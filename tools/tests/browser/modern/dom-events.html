@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html data-test="dom-events"><head><meta charset="utf-8"><title>dom-events</title>
+<script src="harness.js"></script>
+<script>
+var early = { dcl: 0, load: 0, state: document.readyState, order: [] };
+document.addEventListener('DOMContentLoaded', function () { early.dcl++; early.order.push('dcl'); });
+window.addEventListener('load', function () { early.load++; early.order.push('load'); });
+</script></head>
+<body><h1>Events</h1>
+<div id="outer"><div id="mid"><button id="btn" type="button"><span id="inner">Press</span></button></div></div>
+<ul id="menu"><li data-act="a">A</li><li data-act="b">B <em>bee</em></li></ul>
+<a id="lnk" href="#nowhere">link</a>
+<div id="obs"></div>
+<div id="sized" style="width:120px;height:30px">sized</div>
+<script>
+function $(s) { return document.querySelector(s); }
+T.test('bubbling order target to window', function () {
+    var log = [];
+    ['#inner', '#btn', '#mid', '#outer'].forEach(function (s) { $(s).addEventListener('ping', function () { log.push(s); }); });
+    document.addEventListener('ping', function () { log.push('doc'); });
+    $('#inner').dispatchEvent(new Event('ping', { bubbles: true }));
+    return log.join(' ') === '#inner #btn #mid #outer doc';
+});
+T.test('capture before bubble, target phases', function () {
+    var log = [];
+    $('#outer').addEventListener('pong', function (e) { log.push('cap' + e.eventPhase); }, true);
+    $('#outer').addEventListener('pong', function (e) { log.push('bub' + e.eventPhase); });
+    $('#inner').addEventListener('pong', function (e) { log.push('tgt' + e.eventPhase); });
+    $('#inner').dispatchEvent(new Event('pong', { bubbles: true }));
+    return log.join(' ') === 'cap1 tgt2 bub3';
+});
+T.test('stopPropagation and stopImmediatePropagation', function () {
+    var log = [];
+    $('#mid').addEventListener('s', function (e) { log.push('m1'); e.stopImmediatePropagation(); });
+    $('#mid').addEventListener('s', function () { log.push('m2'); });
+    $('#outer').addEventListener('s', function () { log.push('o'); });
+    $('#btn').addEventListener('s', function (e) { log.push('b'); e.stopPropagation(); });
+    $('#inner').dispatchEvent(new Event('s', { bubbles: true }));
+    $('#mid').dispatchEvent(new Event('s', { bubbles: true }));
+    return log.join(' ') === 'b m1';
+});
+T.test('once and removeEventListener', function () {
+    var n = 0, m = 0, f = function () { m++; };
+    $('#btn').addEventListener('o', function () { n++; }, { once: true });
+    $('#btn').addEventListener('o', f); $('#btn').removeEventListener('o', f);
+    $('#btn').dispatchEvent(new Event('o')); $('#btn').dispatchEvent(new Event('o'));
+    return n === 1 && m === 0;
+});
+T.test('delegation with target.closest', function () {
+    var got = [];
+    $('#menu').addEventListener('click', function (e) { var li = e.target.closest('li'); if (li) got.push(li.dataset.act); });
+    $('#menu em').click(); $('#menu li').click();
+    return got.join('') === 'ba';
+});
+T.test('click() runs onclick, target and currentTarget', function () {
+    var t, c, prop = 0;
+    $('#btn').onclick = function () { prop++; };
+    $('#outer').addEventListener('click', function (e) { t = e.target.id; c = e.currentTarget.id; });
+    $('#btn').click();
+    return prop === 1 && t === 'btn' && c === 'outer';
+});
+T.test('preventDefault and defaultPrevented, the return value of dispatchEvent', function () {
+    $('#btn').addEventListener('c1', function (e) { e.preventDefault(); });
+    var e = new Event('c1', { cancelable: true }), e2 = new Event('c1');
+    var r = $('#btn').dispatchEvent(e), r2 = $('#btn').dispatchEvent(e2);
+    return r === false && e.defaultPrevented && r2 === true && !e2.defaultPrevented;
+});
+T.test('a link click prevented does not navigate', function () {
+    $('#lnk').addEventListener('click', function (e) { e.preventDefault(); });
+    $('#lnk').click();
+    return location.hash !== '#nowhere';
+});
+T.test('CustomEvent with detail', function () {
+    var d;
+    document.addEventListener('my:evt', function (e) { d = e.detail; });
+    $('#inner').dispatchEvent(new CustomEvent('my:evt', { detail: { v: 7 }, bubbles: true }));
+    return d && d.v === 7;
+});
+T.test('EventTarget as a plain object (event bus)', function () {
+    var bus = new EventTarget(), got = 0;
+    bus.addEventListener('x', function (e) { got = e.type === 'x' ? 1 : 0; });
+    bus.dispatchEvent(new Event('x'));
+    return got === 1;
+});
+T.test('KeyboardEvent and MouseEvent properties', function () {
+    var k = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', ctrlKey: true });
+    var m = new MouseEvent('click', { clientX: 5, button: 0 });
+    return k.key === 'Enter' && k.ctrlKey && m.clientX === 5 && m instanceof Event;
+});
+T.test('DOMContentLoaded then load, readyState', function () {
+    return new Promise(function (res) {
+        function check() { res(early.state === 'loading' && early.dcl === 1 && early.load === 1 && early.order.join() === 'dcl,load' && document.readyState === 'complete'); }
+        if (document.readyState === 'complete') setTimeout(check, 0); else addEventListener('load', function () { setTimeout(check, 0); });
+    });
+});
+T.test('MutationObserver: childList, attributes, characterData, batched', function () {
+    var recs = [], calls = 0;
+    var mo = new MutationObserver(function (r) { calls++; recs = recs.concat(r); });
+    var o = $('#obs');
+    mo.observe(o, { childList: true, attributes: true, characterData: true, subtree: true, attributeOldValue: true });
+    o.setAttribute('data-x', '1'); var s = document.createElement('span'); s.textContent = 'a'; o.appendChild(s);
+    s.firstChild.data = 'b';
+    return Promise.resolve().then(function () { return T.sleep(0); }).then(function () {
+        mo.disconnect();
+        var types = recs.map(function (r) { return r.type; }).join();
+        return calls === 1 && types === 'attributes,childList,characterData' && recs[0].attributeName === 'data-x' && recs[1].addedNodes[0] === s;
+    });
+});
+T.test('IntersectionObserver calls back for an element in view', function () {
+    return new Promise(function (res) {
+        var io = new IntersectionObserver(function (es) { io.disconnect(); res(es.length > 0 && es[0].target.id === 'sized' && es[0].isIntersecting === true); });
+        io.observe($('#sized'));
+    });
+});
+T.test('ResizeObserver calls back with a size', function () {
+    return new Promise(function (res) {
+        var ro = new ResizeObserver(function (es) { ro.disconnect(); res(es[0].contentRect.width === 120); });
+        ro.observe($('#sized'));
+    });
+});
+T.test('requestAnimationFrame: a timestamp, in order, cancel', function () {
+    return new Promise(function (res) {
+        var seen = [], c = requestAnimationFrame(function () { seen.push('cancelled'); });
+        cancelAnimationFrame(c);
+        requestAnimationFrame(function (t1) {
+            seen.push(t1);
+            requestAnimationFrame(function (t2) { res(seen.length === 1 && typeof t1 === 'number' && t2 >= t1 && t1 <= performance.now() + 1); });
+        });
+    });
+});
+T.test('setTimeout order by delay, clearTimeout, arguments', function () {
+    return new Promise(function (res) {
+        var log = [];
+        setTimeout(function () { log.push(20); }, 20);
+        setTimeout(function (a) { log.push(a); }, 0, 'x');
+        var c = setTimeout(function () { log.push('no'); }, 5); clearTimeout(c);
+        setTimeout(function () { log.push(10); }, 10);
+        setTimeout(function () { res(log.join() === 'x,10,20'); }, 60);
+    });
+});
+T.test('setInterval and clearInterval', function () {
+    return new Promise(function (res) {
+        var n = 0, id = setInterval(function () { if (++n === 3) { clearInterval(id); setTimeout(function () { res(n === 3); }, 40); } }, 5);
+    });
+});
+T.test('performance.now is monotonic and fine-grained', function () {
+    var a = performance.now(), x = 0;
+    for (var i = 0; i < 20000; i++) x += i;
+    var b = performance.now();
+    return b >= a && typeof a === 'number' && performance.timeOrigin > 0;
+});
+T.test('focus, activeElement, :focus, focus events', function () {
+    var b = $('#btn'), got = [];
+    b.addEventListener('focus', function () { got.push('f'); });
+    b.addEventListener('blur', function () { got.push('b'); });
+    b.focus();
+    var a = document.activeElement === b && b.matches(':focus');
+    b.blur();
+    return a && got.join('') === 'fb' && document.activeElement !== b;
+});
+T.end();
+</script>
+</body></html>

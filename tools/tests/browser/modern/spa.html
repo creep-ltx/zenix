@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html data-test="spa"><head><meta charset="utf-8"><title>spa</title>
+<script src="harness.js"></script>
+<style>
+.app { font-family: sans-serif; }
+.nav a { margin-right: 8px; }
+.item.sel { background: #e0c040; }
+</style></head>
+<body>
+<div id="app" class="app"></div>
+<script type="module">
+// A tiny React-like library: h() builds virtual nodes, render() patches the real DOM by keys,
+// useState-like state with batched updates in a microtask, as modern front-end libraries do.
+const h = (tag, props, ...kids) => ({ tag, props: props ?? {}, kids: kids.flat().filter((k) => k != null && k !== false) });
+function create(v) {
+    if (typeof v !== 'object') return document.createTextNode(String(v));
+    const el = document.createElement(v.tag);
+    patchProps(el, {}, v.props);
+    v.kids.forEach((k) => el.appendChild(create(k)));
+    el._v = v;
+    return el;
+}
+function patchProps(el, old, props) {
+    for (const [k, val] of Object.entries(props)) {
+        if (k === 'key' || old[k] === val) continue;
+        if (k.startsWith('on')) { if (old[k]) el.removeEventListener(k.slice(2).toLowerCase(), old[k]); el.addEventListener(k.slice(2).toLowerCase(), val); }
+        else if (k === 'className') el.className = val;
+        else el.setAttribute(k, val);
+    }
+    for (const k of Object.keys(old)) if (!(k in props)) { if (k.startsWith('on')) el.removeEventListener(k.slice(2).toLowerCase(), old[k]); else el.removeAttribute(k === 'className' ? 'class' : k); }
+}
+let creates = 0;
+function patch(parent, el, v) {
+    if (!el) { creates++; return parent.appendChild(create(v)); }
+    const old = el._v;
+    if (typeof v !== 'object' || typeof old !== 'object' || old.tag !== v.tag) {
+        if (typeof v !== 'object' && el.nodeType === 3) { if (el.data !== String(v)) el.data = String(v); return el; }
+        creates++;
+        const n = create(v); parent.replaceChild(n, el); return n;
+    }
+    patchProps(el, old.props, v.props);
+    const byKey = new Map();
+    Array.from(el.childNodes).forEach((c) => { if (c._v?.props?.key != null) byKey.set(c._v.props.key, c); });
+    let i = 0;
+    for (const k of v.kids) {
+        const key = typeof k === 'object' ? k.props.key : undefined;
+        let c = key != null ? byKey.get(key) : el.childNodes[i];
+        if (key != null && c && c !== el.childNodes[i]) el.insertBefore(c, el.childNodes[i] ?? null);
+        if (key != null && !c) { creates++; c = el.insertBefore(create(k), el.childNodes[i] ?? null); }
+        else patch(el, c, k);
+        i++;
+    }
+    while (el.childNodes.length > v.kids.length) el.removeChild(el.lastChild);
+    el._v = v;
+    return el;
+}
+let state = { route: '', items: [], sel: null, filter: '', error: null }, queued = false, renders = 0, root = null;
+const app = document.getElementById('app');
+function setState(part) {
+    state = { ...state, ...part };
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => { queued = false; renders++; root = patch(app, root, View(state)); });
+}
+const Nav = () => h('div', { className: 'nav' }, h('a', { href: '#/' }, 'Home'), h('a', { href: '#/list' }, 'List'), h('a', { href: '#/about' }, 'About'));
+function View(s) {
+    let page;
+    if (s.route === '/list') {
+        const shown = s.items.filter((it) => it.title.toLowerCase().includes(s.filter));
+        page = h('div', { id: 'list' },
+            h('p', { id: 'count' }, `${shown.length} of ${s.items.length}`),
+            h('ul', null, shown.map((it) => h('li', { key: it.id, className: 'item' + (s.sel === it.id ? ' sel' : ''), 'data-id': it.id,
+                onClick: () => setState({ sel: it.id }) }, it.title, ' ', h('b', null, it.n)))));
+    } else if (s.route === '/about') page = h('p', { id: 'about' }, 'About this app');
+    else page = h('p', { id: 'home' }, 'Welcome');
+    return h('div', { className: 'shell' }, Nav(), s.error ? h('p', { id: 'err' }, s.error) : null, page);
+}
+const route = () => setState({ route: location.hash.slice(1) || '/' });
+addEventListener('hashchange', route);
+async function load() {
+    try {
+        const r = await fetch('data.json');
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const { items } = await r.json();
+        setState({ items });
+    } catch (e) { setState({ error: e.message }); }
+}
+const tick = () => new Promise((r) => setTimeout(r, 20));
+const go = async (hash) => { const p = new Promise((r) => addEventListener('hashchange', r, { once: true })); location.hash = hash; await p; await tick(); };
+const q = (s) => document.querySelector(s);
+
+T.seq('first render: the shell, the nav and the home view', async () => {
+    route(); await tick();
+    return q('.shell .nav').children.length === 3 && q('#home')?.textContent === 'Welcome' && renders === 1;
+});
+T.seq('state updates in one tick are batched into one render', async () => {
+    const before = renders;
+    setState({ filter: '' }); setState({ sel: null }); setState({ filter: '' });
+    await tick();
+    return renders === before + 1;
+});
+T.seq('hash router: #/about shows the about view', async () => {
+    await go('/about');
+    return q('#about')?.textContent === 'About this app' && !q('#home');
+});
+T.seq('fetch-driven list renders every item', async () => {
+    await load(); await go('/list');
+    const lis = document.querySelectorAll('#list li');
+    return lis.length === 4 && lis[1].textContent === 'Göteborg 7' && q('#count').textContent === '4 of 4';
+});
+T.seq('a click on an item selects it (event handler in the virtual DOM)', async () => {
+    document.querySelectorAll('#list li')[2].click(); await tick();
+    const sel = document.querySelectorAll('#list li.sel');
+    return sel.length === 1 && sel[0].dataset.id === '3';
+});
+T.seq('filtering keeps the kept rows\' DOM nodes (keyed patch)', async () => {
+    const lund = q('#list li[data-id="1"]'), created = creates;
+    setState({ filter: 'r' }); await tick();
+    const lis = [...document.querySelectorAll('#list li')].map((l) => l.dataset.id).join();
+    return lis === '2,4' && !lund.isConnected && q('#count').textContent === '2 of 4' && creates === created;
+});
+T.seq('clearing the filter brings rows back in order', async () => {
+    setState({ filter: '' }); await tick();
+    return [...document.querySelectorAll('#list li')].map((l) => l.dataset.id).join() === '1,2,3,4';
+});
+T.seq('router back to home through history.back()', async () => {
+    const p = new Promise((r) => addEventListener('hashchange', r, { once: true }));
+    history.back(); await p; await tick();
+    return q('#about') !== null || q('#home') !== null;
+});
+T.seq('an error from fetch is shown, not thrown', async () => {
+    const real = window.fetch;
+    window.fetch = () => Promise.resolve(new Response('', { status: 500 }));
+    await load(); window.fetch = real; await tick();
+    return q('#err')?.textContent === 'HTTP 500';
+});
+T.seq('top-level await in a module', async () => {
+    const m = await import('./mod.js');
+    return m.answer === 42 && m.when === 'later';
+});
+T.end();
+</script>
+</body></html>

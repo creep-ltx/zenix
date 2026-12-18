@@ -194,6 +194,7 @@ static bool svg_box(dom_node *n, html_content *content, struct box *box, bool *c
 /* at the start of zenith-web-js: NetSurf's SVG handler and the hook */
 nserror zsvg_init(void)
 {
+    zcssvar_init();                     /* (zenith-web-js's CSS custom properties too: zcssvar.c, D90) */
     html_inline_svg_box = svg_box;
     return svg_init();
 }

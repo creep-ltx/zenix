@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html data-test="es-syntax"><head><meta charset="utf-8"><title>es-syntax</title>
+<script src="harness.js"></script></head>
+<body><h1>ES2015-2023 syntax</h1>
+<script>
+T.syntax('let/const block scope', "let a = 1; { let a = 2; } const b = a; return b === 1;");
+T.syntax('arrow functions and lexical this', "const o = { v: 7, f() { return [1].map(() => this.v)[0]; } }; return o.f() === 7;");
+T.syntax('template literals', "const n = 3; return `a${n + 1}b\n` === 'a4b\\n';");
+T.syntax('tagged templates and raw', "const tag = (s, ...v) => s.raw[0] + v[0]; return tag`x\\n${5}` === 'x\\\\n5';");
+T.syntax('destructuring with defaults', "const { a, b: { c = 4 } = {}, ...r } = { a: 1, d: 2, e: 3 }; const [x, , y = 9] = [1, 2]; return a === 1 && c === 4 && r.e === 3 && y === 9 && x === 1;");
+T.syntax('spread in calls, arrays and objects', "const a = [1, 2]; const o = { ...{ p: 1 }, q: 2 }; return Math.max(...a, 0) === 2 && [...a, 3].length === 3 && o.p + o.q === 3;");
+T.syntax('default and rest parameters', "function f(a, b = a * 2, ...c) { return a + b + c.length; } return f(1) === 3 && f(1, 1, 7, 8) === 4;");
+T.syntax('classes, inheritance and super', "class A { constructor(x) { this.x = x; } get d() { return this.x * 2; } static s() { return 's'; } } class B extends A { constructor() { super(5); } get d() { return super.d + 1; } } return new B().d === 11 && B.s() === 's';");
+T.syntax('class fields, private members, static blocks', "class C { #p = 3; static n; static { C.n = 4; } q = this.#p + 1; #m() { return this.#p; } get m() { return this.#m(); } static has(o) { return #p in o; } } const c = new C(); return c.q === 4 && C.n === 4 && c.m === 3 && C.has(c) && !C.has({});");
+T.syntax('computed keys, shorthand, methods', "const k = 'z'; const v = 1; const o = { [k + 1]: 2, v, m() { return 3; } }; return o.z1 === 2 && o.v === 1 && o.m() === 3;");
+T.syntax('generators', "function* g() { const r = yield 1; yield r * 2; } const it = g(); it.next(); return it.next(5).value === 10 && it.next().done;");
+T.syntax('for-of and iterables', "let s = 0; for (const [k, v] of new Map([[1, 2], [3, 4]])) s += k + v; for (const ch of 'ab') s += ch.length; return s === 12;");
+T.syntax('optional chaining', "const o = { a: { f() { return 2; } } }; return o?.a?.f?.() === 2 && o.b?.c === undefined && o.b?.() === undefined && o.a?.['f']() === 2;");
+T.syntax('nullish coalescing', "const z = 0; return (null ?? 5) === 5 && (z ?? 5) === 0 && (undefined ?? '') === '';");
+T.syntax('logical assignment', "let a = null, b = 1, c = 0; a ??= 3; b &&= 4; c ||= 5; return a === 3 && b === 4 && c === 5;");
+T.syntax('exponent and numeric separators', "return 2 ** 10 === 1_024 && 0xff_ff === 65535;");
+T.syntax('BigInt', "return (2n ** 64n).toString() === '18446744073709551616' && typeof 1n === 'bigint' && BigInt(10) * 3n === 30n;");
+T.syntax('async functions and await', "async function f() { return (await Promise.resolve(2)) + 1; } return f() instanceof Promise;");
+T.test('async iterators and for await', function () {
+    return new Function("async function* g() { yield 1; yield await Promise.resolve(2); } return (async () => { let s = 0; for await (const v of g()) s += v; return s === 3; })();")();
+});
+T.syntax('symbols and well-known symbols', "const s = Symbol('d'); const o = { [s]: 1, [Symbol.iterator]: function* () { yield 7; } }; return o[s] === 1 && [...o][0] === 7 && s.description === 'd';");
+T.syntax('getters and setters', "const o = { _v: 1, get v() { return this._v; }, set v(x) { this._v = x * 2; } }; o.v = 3; return o.v === 6;");
+T.syntax('Proxy and Reflect', "const p = new Proxy({}, { get: (t, k) => k === 'x' ? 42 : Reflect.get(t, k) }); return p.x === 42 && Reflect.has({ a: 1 }, 'a') && Reflect.ownKeys({ b: 1 })[0] === 'b';");
+T.syntax('label, break and continue', "let n = 0; outer: for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { if (j === 1) continue outer; if (i === 2) break outer; n++; } return n === 2;");
+T.syntax('optional catch binding', "try { throw 1; } catch { return true; }");
+T.syntax('Error cause', "const e = new Error('a', { cause: 'b' }); return e.cause === 'b';");
+T.syntax('new.target and class expressions', "const K = class { constructor() { this.t = new.target === K; } }; return new K().t;");
+T.syntax('regex flags in literals (u, y, s, d, named groups)', "const m = /(?<y>\\d{4})-(?<m>\\d\\d)/d.exec('on 2026-12'); return m.groups.y === '2026' && m.indices.groups.m[0] === 8 && /a.b/s.test('a\\nb') && /\\u{1F600}/u.test('\\u{1F600}');");
+T.syntax('globalThis', "return typeof globalThis === 'object' && globalThis.T === window.T;");
+T.syntax('hashbang-free strict mode functions', "'use strict'; return (function () { return this; })() === undefined;");
+T.end();
+</script>
+</body></html>

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html data-test="net-storage"><head><meta charset="utf-8"><title>net-storage</title>
+<script src="harness.js"></script></head>
+<body><h1>fetch, XHR, storage, history</h1>
+<div id="view">start</div>
+<script>
+T.test('fetch: JSON with ok, status, headers', function () {
+    return fetch('data.json').then(function (r) {
+        return r.ok && r.status === 200 && typeof r.headers.get === 'function' ? r.json() : null;
+    }).then(function (d) { return d !== null && d.name === 'Zenix' && d.items[1].title === 'Göteborg'; });
+});
+T.test('fetch: text and arrayBuffer', function () {
+    return Promise.all([fetch('data.json').then(function (r) { return r.text(); }),
+                        fetch('data.json').then(function (r) { return r.arrayBuffer(); })]).then(function (v) {
+        return v[0].charAt(0) === '{' && v[1] instanceof ArrayBuffer && v[1].byteLength >= v[0].length;
+    });
+});
+T.test('fetch: a missing file is an error or not ok', function () {
+    return fetch('no-such-file.json').then(function (r) { return !r.ok; }, function (e) { return e instanceof TypeError; });
+});
+T.test('fetch: a bad address rejects with TypeError', function () {
+    return fetch('nosuchscheme://x/').then(function () { return false; }, function (e) { return e instanceof TypeError; });
+});
+T.test('fetch: AbortController aborts with AbortError', function () {
+    var c = new AbortController();
+    var p = fetch('data.json', { signal: c.signal });
+    c.abort();
+    return p.then(function () { return false; }, function (e) { return e.name === 'AbortError' && c.signal.aborted; });
+});
+T.test('AbortSignal events and reason', function () {
+    var c = new AbortController(), n = 0;
+    c.signal.addEventListener('abort', function () { n++; });
+    c.abort('why');
+    return n === 1 && c.signal.reason === 'why' && AbortSignal.abort().aborted;
+});
+T.test('Request, Response and Headers objects', function () {
+    var h = new Headers({ 'Content-Type': 'text/plain' }); h.append('X-A', '1');
+    var r = new Response('{"a":1}', { status: 201, headers: { 'X-B': '2' } });
+    return h.get('content-type') === 'text/plain' && h.has('x-a') && r.status === 201 && r.headers.get('x-b') === '2' &&
+        new Request('data.json', { method: 'POST' }).method === 'POST' ? r.json().then(function (o) { return o.a === 1; }) : false;
+});
+T.test('XMLHttpRequest GET with onload', function () {
+    return new Promise(function (res) {
+        var x = new XMLHttpRequest();
+        x.open('GET', 'data.json');
+        x.onload = function () { res(x.status === 200 && x.readyState === 4 && JSON.parse(x.responseText).items.length === 4); };
+        x.onerror = function () { res(false); };
+        x.send();
+    });
+});
+T.test('XMLHttpRequest responseType json and readystatechange', function () {
+    return new Promise(function (res) {
+        var x = new XMLHttpRequest(), states = [];
+        x.onreadystatechange = function () { states.push(x.readyState); };
+        x.open('GET', 'data.json');
+        x.responseType = 'json';
+        x.addEventListener('loadend', function () { res(x.response && x.response.name === 'Zenix' && states[states.length - 1] === 4); });
+        x.send();
+    });
+});
+T.test('localStorage: set, get, key, length, remove, clear', function () {
+    localStorage.clear();
+    localStorage.setItem('a', '1'); localStorage.b = 2; localStorage.setItem('o', JSON.stringify({ x: [1] }));
+    var r = localStorage.getItem('a') === '1' && localStorage.getItem('b') === '2' && localStorage.length === 3 &&
+        JSON.parse(localStorage.getItem('o')).x[0] === 1 && localStorage.getItem('none') === null && typeof localStorage.key(0) === 'string';
+    localStorage.removeItem('a');
+    var r2 = localStorage.length === 2;
+    localStorage.clear();
+    return r && r2 && localStorage.length === 0;
+});
+T.test('localStorage keeps strings, unicode', function () {
+    localStorage.setItem('u', 'Räksmörgås 😀'); localStorage.setItem('n', 12);
+    var r = localStorage.getItem('u') === 'Räksmörgås 😀' && localStorage.getItem('n') === '12';
+    localStorage.clear();
+    return r;
+});
+T.test('sessionStorage apart from localStorage', function () {
+    sessionStorage.setItem('s', 'v');
+    var r = sessionStorage.getItem('s') === 'v' && localStorage.getItem('s') === null;
+    sessionStorage.removeItem('s');
+    return r && sessionStorage.length === 0;
+});
+T.test('history.pushState, replaceState, state, length', function () {
+    var n = history.length;
+    history.pushState({ p: 1 }, '', '?view=1');
+    var a = history.state.p === 1 && location.search === '?view=1' && history.length === n + 1;
+    history.replaceState({ p: 2 }, '', '?view=2');
+    return a && history.state.p === 2 && location.search === '?view=2' && history.length === n + 1;
+});
+T.test('history.back fires popstate with the state', function () {
+    return new Promise(function (res) {
+        history.pushState({ p: 3 }, '', '?view=3');
+        addEventListener('popstate', function on(e) {
+            removeEventListener('popstate', on);
+            res(e.state && e.state.p === 2 && location.search === '?view=2');
+        });
+        history.back();
+    });
+});
+T.test('location.hash set fires hashchange', function () {
+    return T.sleep(30).then(function () {
+        return new Promise(function (res) {
+            addEventListener('hashchange', function on(e) {
+                removeEventListener('hashchange', on);
+                res(location.hash === '#/about' && /#\/about$/.test(e.newURL));
+            });
+            location.hash = '/about';
+        });
+    });
+});
+T.test('navigator basics', function () {
+    return typeof navigator.userAgent === 'string' && navigator.userAgent.length > 0 && typeof navigator.language === 'string' &&
+        typeof navigator.onLine === 'boolean' && navigator.cookieEnabled !== undefined;
+});
+T.test('document.cookie on a page', function () {
+    document.cookie = 'k=v; path=/';
+    return typeof document.cookie === 'string';
+});
+T.end();
+</script>
+</body></html>

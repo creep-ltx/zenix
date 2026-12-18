@@ -65,7 +65,20 @@ struct content_css_data
 	uint32_t next_to_register;	/**< Index of next import to register */
 	nscss_done_callback done;	/**< Completion callback */
 	void *pw;			/**< Client data */
+#ifdef ZWEB_JS
+	char *zbuf;			/**< the text kept for the rewrite hook (Zenix patch 0010) */
+	size_t zlen, zcap;
+#endif
 };
+
+#ifdef ZWEB_JS
+/* Zenix patch 0010: the front end's rewrite of a style sheet's whole text
+ * before libcss reads it (zenith-web-js: CSS custom properties, var()), or
+ * NULL. It returns a new text (malloc) or NULL for no change. Built in
+ * zenith-web-js's copy of this file only (ZWEB_JS, netsurf.mk): zenith-web's
+ * is 3.11's. */
+char *(*nscss_rewrite_hook)(const char *data, size_t len, size_t *outlen) = NULL;
+#endif
 
 /**
  * CSS content data
@@ -212,6 +225,10 @@ static nserror nscss_create_css_data(struct content_css_data *c,
 	c->next_to_register = (uint32_t) -1;
 	c->import_count = 0;
 	c->imports = NULL;
+#ifdef ZWEB_JS
+	c->zbuf = NULL;
+	c->zlen = c->zcap = 0;
+#endif
 	if (charset != NULL)
 		c->charset = strdup(charset);
 	else
@@ -274,6 +291,25 @@ nscss_process_data(struct content *c, const char *data, unsigned int size)
 static css_error nscss_process_css_data(struct content_css_data *c,
 		const char *data, unsigned int size)
 {
+#ifdef ZWEB_JS
+	if (nscss_rewrite_hook != NULL) {
+		/* (kept whole for the hook, read at the conversion) */
+		if (c->zlen + size > c->zcap) {
+			size_t cap = c->zcap ? c->zcap : 4096;
+			char *b;
+			while (cap < c->zlen + size)
+				cap *= 2;
+			b = realloc(c->zbuf, cap);
+			if (b == NULL)
+				return CSS_NOMEM;
+			c->zbuf = b;
+			c->zcap = cap;
+		}
+		memcpy(c->zbuf + c->zlen, data, size);
+		c->zlen += size;
+		return CSS_NEEDDATA;
+	}
+#endif
 	return css_stylesheet_append_data(c->sheet,
 			(const uint8_t *) data, size);
 }
@@ -307,6 +343,24 @@ bool nscss_convert(struct content *c)
 static css_error nscss_convert_css_data(struct content_css_data *c)
 {
 	css_error error;
+
+#ifdef ZWEB_JS
+	if (c->zbuf != NULL) {
+		size_t n = 0;
+		char *r = nscss_rewrite_hook != NULL ?
+			nscss_rewrite_hook(c->zbuf, c->zlen, &n) : NULL;
+		error = r != NULL ?
+			css_stylesheet_append_data(c->sheet, (uint8_t *)r, n) :
+			css_stylesheet_append_data(c->sheet,
+					(uint8_t *)c->zbuf, c->zlen);
+		free(r);
+		free(c->zbuf);
+		c->zbuf = NULL;
+		c->zlen = c->zcap = 0;
+		if (error != CSS_OK && error != CSS_NEEDDATA)
+			return error;
+	}
+#endif
 
 	error = css_stylesheet_data_done(c->sheet);
 
@@ -366,6 +420,10 @@ static void nscss_destroy_css_data(struct content_css_data *c)
 	}
 
 	free(c->imports);
+#ifdef ZWEB_JS
+	free(c->zbuf);
+	c->zbuf = NULL;
+#endif
 
 	if (c->sheet != NULL) {
 		css_stylesheet_destroy(c->sheet);

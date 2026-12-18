@@ -35,7 +35,7 @@ SHOTS = ["local", "index", "page2", "back", "scrolled", "tls", "cookie", "tab2",
          "typed", "posted", "download", "login", "secret", "deep", "bookmarks", "bmopen", "completed", "secret2",
          "history"]
 LOWSHOTS = ["low", "lowjs", "lowjs2"]
-JSSHOTS = ["nojs", "js", "click", "short", "sent", "heavy", "loop", "esc", "back", "setting", "off"]
+JSSHOTS = ["nojs", "js", "click", "short", "sent", "heavy", "modern-es", "modern-spa", "loop", "esc", "back", "setting", "off"]
 ONLY = os.environ.get("ONLY", "")
 SITES = os.environ.get("ZWEB_SITES", "") == "1"      # (the sites' copies were fetched: tools/browser-sites.py)
 LOGIN_PW = "test-pass-1"                # the user's login password (the keyring's); the site's: web-pass-1
@@ -163,6 +163,10 @@ def jspart(hp):
     s += ["sleep 3000", "frameat %d %d" % FRAME, "clickin %d %d" % JSSEND] + until(300, PAGEBG, "c0c080")
     s += ["sleep 3000"] + jsdump("sent")
     s += go(h + "jsheavy.html", 1000) + until(600, PAGEBG, "c8e8c8") + ["sleep 5000"] + jsdump("heavy")
+    # D90: two pages of the modern-web corpus (tools/tests/browser/modern: each checks itself, its title says
+    # "PASS name P/N" and its background turns green); ?slow=20 stretches their time limits for the 68020
+    for name, pg in (("modern-es", "es-syntax"), ("modern-spa", "spa")):
+        s += go(h + "modern/%s.html?slow=20" % pg, 1000) + until(900, PAGEBG, "c0f0c0") + ["sleep 1000"] + jsdump(name)
     s += [SF6, "sleep 3000"]                                # Always use JavaScript (Shift+F6: saved, stays here)
     # the runaway loop (the page is drawn once the time limit stopped it), and a loop stopped by Esc
     s += go(h + "jsloop.html", 1000) + until(600, PAGEBG, "d0e0f0") + ["sleep 3000"] + jsdump("loop")
@@ -492,7 +496,8 @@ def jschecks(out, lines, req, serial_text):
                              ("js", (0x20, 0x50, 0xc0), 8000), ("js", (0xe0, 0x70, 0x10), 8000),
                              ("click", (0xc0, 0x20, 0x80), 8000),
                              ("short", (0xe0, 0xd0, 0xf0), 20000), ("sent", (0xc0, 0xc0, 0x80), 20000),
-                             ("heavy", (0xc8, 0xe8, 0xc8), 20000), ("loop", (0x20, 0x80, 0x80), 8000),
+                             ("heavy", (0xc8, 0xe8, 0xc8), 20000), ("modern-es", (0xc0, 0xf0, 0xc0), 20000),
+                             ("modern-spa", (0xc0, 0xf0, 0xc0), 20000), ("loop", (0x20, 0x80, 0x80), 8000),
                              ("loop", (0xd0, 0xe0, 0xf0), 20000), ("back", (0xf0, 0xf0, 0xd0), 20000),
                              ("back", (0x40, 0xa0, 0x40), -1)]:
         raw = os.path.join(out, "zwjs-%s.raw" % name)

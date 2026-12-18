@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html data-test="dom-basics"><head><meta charset="utf-8"><title>dom-basics</title>
+<script src="harness.js"></script></head>
+<body><h1>The DOM</h1>
+<div id="root" class="box main" data-user-id="42" data-role="admin">
+  <ul id="list"><li class="item first">One</li><li class="item">Two</li><li class="item last" data-n="3">Three</li></ul>
+  <p id="para">Hello <b>bold</b> <i>world</i></p>
+  <input id="inp" type="text" name="q" value="start" disabled>
+  <a id="lnk" href="page.html?x=1#top">link</a>
+</div>
+<template id="tpl"><div class="card"><h2 class="t"></h2><p class="b"></p></div></template>
+<div id="out"></div>
+<script>
+function $(s) { return document.querySelector(s); }
+T.test('querySelector: id, class, attribute, descendant', function () {
+    return $('#list > li.last').textContent === 'Three' && $('[data-n="3"]') === $('.last') && $('div#root p b').tagName === 'B' &&
+        $('a[href$="#top"]').id === 'lnk' && $('input[name=q]').id === 'inp';
+});
+T.test('querySelectorAll: lists, :not, :nth-child, :first-child, comma', function () {
+    return document.querySelectorAll('li.item').length === 3 && $('li:nth-child(2)').textContent === 'Two' &&
+        document.querySelectorAll('li:not(.first)').length === 2 && $('li:first-child').textContent === 'One' &&
+        document.querySelectorAll('b, i').length === 2 && $('li:last-child').classList.contains('last');
+});
+T.test('querySelector: :disabled, :checked, :empty, :has-free selectors', function () {
+    return $('input:disabled').id === 'inp' && $('#out:empty') !== null && $('ul li:nth-of-type(3)').textContent === 'Three';
+});
+T.test('closest and matches', function () {
+    var b = $('#para b');
+    return b.closest('.box').id === 'root' && b.closest('ul') === null && $('#lnk').matches('div > a[id]');
+});
+T.test('classList: add, remove, toggle, replace, contains', function () {
+    var c = $('#root').classList;
+    c.add('x', 'y'); c.remove('main'); var t = c.toggle('z'); c.toggle('y', false); c.replace('x', 'w');
+    return t && c.contains('w') && !c.contains('y') && !c.contains('main') && $('#root').className === 'box w z' && c.length === 3;
+});
+T.test('dataset: read, write, camelCase, delete', function () {
+    var r = $('#root');
+    r.dataset.newThing = 'v'; delete r.dataset.role;
+    return r.dataset.userId === '42' && r.getAttribute('data-new-thing') === 'v' && !r.hasAttribute('data-role');
+});
+T.test('attributes: get, set, remove, toggleAttribute, properties', function () {
+    var i = $('#inp');
+    i.setAttribute('placeholder', 'p'); i.toggleAttribute('disabled'); i.removeAttribute('name');
+    return i.getAttribute('placeholder') === 'p' && !i.disabled && i.name === '' && i.getAttributeNames().indexOf('id') >= 0 &&
+        $('#lnk').getAttribute('href') === 'page.html?x=1#top' && /page\.html\?x=1#top$/.test($('#lnk').href);
+});
+T.test('textContent and innerHTML', function () {
+    var p = $('#para');
+    var t = p.textContent;
+    var d = document.createElement('div');
+    d.innerHTML = '<span class="s">a</span><em>b</em>&amp;';
+    return t === 'Hello bold world' && d.children.length === 2 && d.textContent === 'ab&' && d.querySelector('.s').textContent === 'a' &&
+        d.innerHTML === '<span class="s">a</span><em>b</em>&amp;';
+});
+T.test('innerHTML parse of tables and entities', function () {
+    var d = document.createElement('div');
+    d.innerHTML = '<table><tr><td>1</td><td>&lt;2&gt;</td></tr></table>';
+    return d.querySelectorAll('td').length === 2 && d.querySelector('tbody') !== null && d.querySelectorAll('td')[1].textContent === '<2>';
+});
+T.test('outerHTML and insertAdjacentHTML', function () {
+    var d = document.createElement('div'); d.innerHTML = '<b>x</b>';
+    d.firstChild.insertAdjacentHTML('beforebegin', '<i>1</i>');
+    d.firstChild.insertAdjacentHTML('afterend', '<u>2</u>');
+    return d.innerHTML === '<i>1</i><u>2</u><b>x</b>' && d.querySelector('b').outerHTML === '<b>x</b>';
+});
+T.test('createElement, appendChild, insertBefore, removeChild', function () {
+    var ul = $('#list'), li = document.createElement('li');
+    li.textContent = 'Zero';
+    ul.insertBefore(li, ul.firstElementChild);
+    var x = document.createElement('li'); ul.appendChild(x); ul.removeChild(x);
+    return ul.children.length === 4 && ul.firstElementChild.textContent === 'Zero' && ul.lastElementChild.textContent === 'Three';
+});
+T.test('append, prepend, before, after, remove, replaceWith', function () {
+    var d = document.createElement('div');
+    d.append('t', document.createElement('b')); d.prepend(document.createElement('i'));
+    d.querySelector('b').after(document.createElement('u')); d.querySelector('i').before('s');
+    d.querySelector('u').replaceWith(document.createElement('em')); d.querySelector('b').remove();
+    return d.innerHTML === 's<i></i>t<em></em>' && d.childNodes.length === 4;
+});
+T.test('DocumentFragment', function () {
+    var f = document.createDocumentFragment();
+    for (var i = 0; i < 3; i++) { var s = document.createElement('span'); s.textContent = i; f.appendChild(s); }
+    var out = $('#out'); out.appendChild(f);
+    return f.childNodes.length === 0 && out.children.length === 3 && out.textContent === '012' && f.nodeType === 11;
+});
+T.test('template content and cloneNode', function () {
+    var t = $('#tpl');
+    var c = t.content.cloneNode(true);
+    c.querySelector('.t').textContent = 'Title';
+    $('#out').appendChild(c);
+    return t.content.nodeType === 11 && $('#out .card .t').textContent === 'Title' && t.content.querySelector('.t').textContent === '';
+});
+T.test('tree walking: parentNode, siblings, children, contains', function () {
+    var two = document.querySelectorAll('li.item')[1];
+    return two.previousElementSibling.textContent === 'One' && two.nextElementSibling.classList.contains('last') &&
+        two.parentNode.id === 'list' && $('#root').contains(two) && !two.contains($('#root')) && two.childElementCount === 0;
+});
+T.test('getElementsByClassName and getElementsByTagName are live', function () {
+    var lis = document.getElementsByTagName('li'), n = lis.length;
+    var li = document.createElement('li'); $('#list').appendChild(li);
+    var after = lis.length; li.remove();
+    return after === n + 1 && lis.length === n && document.getElementsByClassName('item').length === 3;
+});
+T.test('style: set, read, cssText, setProperty, custom properties', function () {
+    var d = $('#out');
+    d.style.backgroundColor = 'red'; d.style.setProperty('--gap', '4px'); d.style.marginTop = '3px';
+    return d.style.backgroundColor === 'red' && d.style.getPropertyValue('--gap').trim() === '4px' && /margin-top: 3px/.test(d.style.cssText);
+});
+T.test('getComputedStyle', function () {
+    var d = document.createElement('p'); d.style.display = 'none'; document.body.appendChild(d);
+    var cs = getComputedStyle(d);
+    var r = cs.display === 'none' && getComputedStyle($('#para b')).fontWeight >= 600;
+    d.remove();
+    return r;
+});
+T.test('hidden, title, id, tabIndex reflected', function () {
+    var d = document.createElement('div'); d.hidden = true; d.title = 'tt'; d.id = 'zz'; d.tabIndex = 2;
+    return d.getAttribute('hidden') === '' && d.getAttribute('title') === 'tt' && d.outerHTML.indexOf('id="zz"') > 0 && d.tabIndex === 2;
+});
+T.test('document: title, body, head, documentElement, createTextNode, getElementById', function () {
+    var tx = document.createTextNode('x');
+    return document.body.tagName === 'BODY' && document.head.querySelector('script') !== null && document.documentElement.tagName === 'HTML' &&
+        tx.nodeType === 3 && document.getElementById('para').id === 'para' && document.querySelector('title').textContent !== '';
+});
+T.test('Node.isConnected, cloneNode shallow, textContent of comment', function () {
+    var d = document.createElement('div'); d.innerHTML = '<b>x</b><!--c-->';
+    var sh = d.cloneNode(false);
+    return !d.isConnected && $('#para').isConnected && sh.childNodes.length === 0 && d.lastChild.nodeType === 8 && d.lastChild.data === 'c';
+});
+T.test('Element.getBoundingClientRect after layout', function () {
+    return new Promise(function (res) {
+        setTimeout(function () {
+            var r = $('#root').getBoundingClientRect();
+            res(r.width > 100 && r.height > 20 && r.top >= 0 && typeof r.x === 'number');
+        }, 50);
+    });
+});
+T.end();
+</script>
+</body></html>

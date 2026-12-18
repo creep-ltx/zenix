@@ -1023,9 +1023,30 @@ static JSValue mod_prefetch(JSContext *ctx, JSValueConst this_val,
 	return promise;
 }
 
+/**
+ * __ns.moduleImport(url) -> Promise<namespace>: import() of a module the
+ * prefetch has cached. (Zenix patch 0010: an import() written in runtime.js
+ * needs its function's file name, which the bytecode kept in the cache has
+ * not: JS_WRITE_OBJ_STRIP_DEBUG.)
+ */
+static JSValue mod_import(JSContext *ctx, JSValueConst this_val,
+		int argc, JSValueConst *argv)
+{
+	const char *url;
+	JSValue p;
+
+	if (argc < 1 || (url = JS_ToCString(ctx, argv[0])) == NULL)
+		return JS_ThrowTypeError(ctx, "import(): no address");
+	p = JS_LoadModule(ctx, url, url);
+	JS_FreeCString(ctx, url);
+	return p;
+}
+
 /* exported interface documented in qjs_private.h */
 void qjs_modules_install(struct jsthread *t, JSValue ns)
 {
+	JS_SetPropertyStr(t->ctx, ns, "moduleImport",
+			JS_NewCFunction(t->ctx, mod_import, "moduleImport", 1));
 	JS_SetPropertyStr(t->ctx, ns, "modulePrefetch",
 			JS_NewCFunction(t->ctx, mod_prefetch,
 					"modulePrefetch", 2));

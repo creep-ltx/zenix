@@ -292,3 +292,6 @@ void qjs_platform_console(const char *text)
 {
     zweb_log("js console: %.300s", text);
 }
+
+/* (Zenix patch 0010) getComputedStyle's custom properties: zcssvar.c's table */
+const char *qjs_platform_css_var(const char *name) { return zcssvar_get(name); }

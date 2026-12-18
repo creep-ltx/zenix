@@ -98,16 +98,19 @@ CORE=(-I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/conten
       '-DNETSURF_HOMEPAGE="about:welcome"' '-DNETSURF_BUILTIN_LOG_FILTER="(level:WARNING)"'
       '-DNETSURF_BUILTIN_VERBOSE_FILTER="(level:VERBOSE)"')
 make -s ns-sources > "$T/list" || { echo "FAIL make ns-sources"; exit 1; }
-mkdir -p "$T/o" "$T/nojs" "$T/js"
+mkdir -p "$T/o" "$T/nojs" "$T/js" "$T/jscore"
 n=0
 build() {   # LIB FILE [DEFS]: the core's, the stand-in without JavaScript (nojs), JavaScript's (js), a library's
     local d=o; [ "$1" = nojs ] && d=nojs; [ "$1" = js ] || [ "$1" = qjs ] || [ "$1" = svg ] && d=js
+    [ "$1" = jscore ] && d=jscore
     local o="$T/$d/$(echo "$2" | tr '/' '_').o" f
     if [ "$1" = core ] || [ "$1" = nojs ]; then
         f=("${CORE[@]}")
         # (section 17: fetch.c registers the http: fetcher as zenith-web's build does, netsurf.mk; the front end
         # without JavaScript answers that call with no fetcher, the one with JavaScript links fetch_http.c)
         case $2 in */content/fetch.c) f+=(-DWITH_CURL) ;; esac
+    elif [ "$1" = jscore ]; then        # (D90: zenith-web-js's own copies of three core files, patch 0010)
+        f=("${CORE[@]}" -DZWEB_JS)
     elif [ "$1" = js ]; then
         f=("${CORE[@]}" -I$NS/gen -I$U)
     elif [ "$1" = qjs ]; then
@@ -131,11 +134,13 @@ cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix
     -I$U/netsurf/content/handlers -o "$T/browser-host" tools/host/browser-host.c $NS/zenix/zsys.c $NS/zenix/zslim.c "$T"/o/*.o \
     "$T"/nojs/*.o 2>"$T/ld.log"
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
+# (zenith-web-js's copies of the core files in jscore/ take the place of the core's: netsurf.mk NS_JSCORE_SRCS)
+JSO=(); for f in "$T"/o/*.o; do [ -e "$T/jscore/$(basename "$f")" ] || JSO+=("$f"); done
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
     -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-js" tools/host/browser-host.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
-    $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c "$T"/o/*.o "$T"/js/*.o -lm \
-    2>"$T/ldjs.log"
+    $NS/zenix/zcssvar.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
+    "${JSO[@]}" "$T"/jscore/*.o "$T"/js/*.o -lm 2>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
 [ $fail = 0 ] || exit 1
 R=$U/netsurf/resources
@@ -399,6 +404,55 @@ EOP
 else
     echo "SKIP the sites' copies (no internet on the PC: $(head -1 "$T/sites.err"))"
 fi
+# DESIGN D90 (docs/d90-modern-web.md): the modern-web corpus, tools/tests/browser/modern/*.html, each page checking
+# itself in its script (harness.js) and writing "PASS|FAIL NAME P/N" and its failing checks into the page. A page's
+# checks are counted in its file (T.test(, T.seq(, T.syntax(), so a page whose script dies scores none. The checks
+# known to fail (XFAIL below, each with its reason) are said; any other failure fails the test, and an expected
+# failure that passes is said too (take it off the list).
+cp -r tools/tests/browser/modern "$P/modern"
+for pg in "$P"/modern/*.html; do
+    n=$(basename "$pg" .html)
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T" WAIT=5000 timeout 180 "$T/browser-host-js" "$PWD/$R" "file://$pg" 800 \
+        > "$T/modern-$n.txt" 2> "$T/modern-$n.err"
+    echo "$? $n" >> "$T/modern-rc"
+done
+python3 - "$T" "$P/modern" <<'EOP'
+import os, re, sys
+t, d = sys.argv[1], sys.argv[2]
+XFAIL = {   # check: reason (docs/d90-modern-web.md section 6)
+    "grid: fr columns and a fixed one, rows": "grid is a wrapping flex box here: fixed and fr tracks in a box narrower than the window wrap early",
+    "calc() with percent and var()": "libcss 0.9.2 has no calc(); one unit is folded, a percent with pixels is not",
+    "transform: translateX moves the box": "NetSurf 3.11 lays out no transforms",
+}
+rcs = dict(reversed(l.split()) for l in open(t + "/modern-rc"))
+total = passed = 0
+fails = 0
+for f in sorted(os.listdir(d)):
+    if not f.endswith(".html"): continue
+    name = f[:-5]
+    src = open(os.path.join(d, f), encoding="utf-8").read()
+    n = len(re.findall(r"\bT\.(?:test|seq|syntax)\(", src))
+    lines = open("%s/modern-%s.txt" % (t, name), encoding="utf-8", errors="replace").read().split("\n")
+    texts = [m.group(1) for m in (re.match(r"text -?\d+ -?\d+ \d+ \d+ \w+ '(.*)'$", l) for l in lines) if m]
+    head = [i for i, x in enumerate(texts) if re.match(r"(PASS|FAIL) \S+ \d+/\d+$", x)]
+    if not head or rcs.get(name) != "0":
+        print("FAIL modern %s: no result (status %s)" % (name, rcs.get(name))); fails += 1; total += n; continue
+    p, got = map(int, texts[head[-1]].split()[2].split("/"))
+    failing = [re.sub(r" \((got .*|timeout|\w*Error: .*)\)$", "", x) for x in texts[head[-1] + 1:]]
+    total += n; passed += p
+    bad = [x for x in failing if x not in XFAIL]
+    if got != n: bad.append("%d of its %d checks answered" % (got, n))
+    print("%s modern %s: %d/%d%s" % ("FAIL" if bad else "PASS", name, p, n,
+          "".join("; XFAIL %s (%s)" % (x, XFAIL[x]) for x in failing if x in XFAIL) + "".join("; " + x for x in bad)))
+    fails += 1 if bad else 0
+    for x in XFAIL:
+        if any(x == c for c in failing): continue
+        if ("T.test('" + x + "'") in src or ('T.test("' + x + '"') in src or ("T.seq('" + x + "'") in src:
+            print("NOTE modern %s: '%s' passes now: take it off XFAIL" % (name, x))
+print("modern web corpus: %d of %d checks pass" % (passed, total))
+sys.exit(1 if fails else 0)
+EOP
+[ $? = 0 ] || fail=1
 # zsys.c's iconv against the PC's
 cat > "$T/ic.c" <<'EOC'
 #include <stdio.h>

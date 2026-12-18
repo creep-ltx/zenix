@@ -1,0 +1,234 @@
+# D90: the modern web in `zenith-web-js`: a test corpus, its fixes, canvas 2D and Web Audio
+
+Branch `d90-canvas`, 2026-12-18. The partner (2026-12-18, relayed by the main session): "come up with a lot of modern
+day web tests for the browser and make it handle things. Maybe even being able to run the ByteBandit.xyz web demo."
+Part A is the corpus and the fixes it asked for (sections 1-6); part B is browser step 4, canvas 2D and Web Audio for
+that demo, approved in D82 (docs/d82-browser.md section 14, "Step 4") and designed here before the code (sections
+7-13). Everything is built in `zenith-web-js` only: `zenith-web`'s program is byte for byte main's (section 5).
+*Verified* = a test checks it (the PC's `tools/browser-host-test.sh`, FS-UAE's `tools/browser-test.sh`), *read* = from
+the source named, *proposed* = designed, not built.
+
+## 1. In plain words
+
+- **The corpus** is eight test pages of our own (`tools/tests/browser/modern/`, 165 checks), each checking itself in
+  its script and writing PASS or FAIL into the page (and its title, and the page turns green or red): what today's
+  sites use, from JavaScript's syntax to the DOM, events, forms, fetch, storage, history, CSS layout and a small
+  React-like app with a hash router. The same pages pass 165 of 165 in Firefox (checked while writing them: the pages
+  are right, not tuned to our browser).
+- **Before:** `zenith-web-js` passed 119 of the 165. **After:** 155 on this branch alone, 161 with branch `d89`'s
+  dispatch fix (patch 0008: a listener on an event's target ran twice), 162 once `d89`'s `onclick` property is in.
+  The three left are CSS that NetSurf's engine has no layout for (section 6).
+- **The worst finding** was not a missing feature: every DOM string with a letter past ASCII lost its end in
+  JavaScript (`createTextNode("Göteborg").data` was `"Götebor"`; an `onclick="..."` with å did not compile). Every
+  Swedish site was hit.
+- **CSS custom properties** (`--x` and `var()`), `calc()`, `gap` and grid, which almost every new site uses and
+  libcss 0.9.2 does not know, are now rewritten before libcss reads a style sheet (section 4): colours and spacing that
+  vanished come back, and a grid of cards becomes a wrapping row instead of one long column.
+
+## 2. The corpus (`tools/tests/browser/modern/`)
+
+| Page | What it checks |
+|---|---|
+| `es-syntax.html` | ES2015-2023 syntax, each piece compiled on its own (`new Function`) so one unknown piece fails one check: let/const, arrows, templates and tags, destructuring, spread, classes with private fields and static blocks, generators, async iterators, `?.`, `??`, logical assignment, BigInt, regex flags (named groups, `d`, `s`, `u`), Proxy/Reflect |
+| `es-builtins.html` | Promise (all, allSettled, any, race, finally), microtasks before timers, async ordering, Map/Set/WeakMap/WeakRef, JSON with replacer and reviver, ES2023 arrays, strings, regex lookbehind and Unicode properties, Date, Intl (numbers, currency, dates, plural rules, relative time, collator), typed arrays, TextEncoder, structuredClone |
+| `dom-basics.html` | querySelector/All with :not/:nth-child/attributes, closest/matches, classList, dataset, attributes, innerHTML/textContent/outerHTML/insertAdjacentHTML, append/prepend/before/after/replaceWith, DocumentFragment, `<template>`, live collections, style and custom properties, getComputedStyle, getBoundingClientRect |
+| `dom-events.html` | bubbling, capture, stopPropagation/stopImmediatePropagation, once, delegation, click(), preventDefault/defaultPrevented, CustomEvent, EventTarget, keyboard/mouse events, DOMContentLoaded/load order, MutationObserver, IntersectionObserver, ResizeObserver, requestAnimationFrame, setTimeout order and arguments, setInterval, performance.now, focus events |
+| `forms-url.html` | form.elements, values and defaults, select and radio groups, FormData, constraint validation, reset, submit/requestSubmit, input/change events, URL and URLSearchParams, URI encoding |
+| `net-storage.html` | fetch (JSON, text, arrayBuffer, a missing file, a bad address, AbortController), Request/Response/Headers, XMLHttpRequest, localStorage, sessionStorage, history.pushState/replaceState/back with popstate, location.hash with hashchange, navigator, cookies |
+| `css-layout.html` | flex (grow, wrap, gap, justify/align, column), grid (fr, repeat), custom properties, calc(), media queries, position fixed/absolute/sticky, transform, box-sizing, auto margins, max-width, display none, rem/em, inline-block, offset sizes, CSS.supports — measured from script with getBoundingClientRect |
+| `spa.html` | a small React-like library written in the page (h(), a keyed patch, batched state), a hash router, a fetch-driven list with selection and filtering, an error shown, top-level await and import() in a module |
+
+`harness.js` (ES5, so it runs where a page's own checks may not parse) runs the checks: `T.test`, `T.seq` (steps of
+one story, in order), `T.syntax`. A page's checks are counted from its file, so a page whose script dies scores none.
+
+**Tests.** `tools/browser-host-test.sh` (the PC) runs every page in the headless front end built with JavaScript and
+reads each page's result; checks that fail for a known reason are listed there with it (XFAIL), any other failure fails
+the test, and a listed one that passes says so. `tools/browser-test.sh` (FS-UAE, a 68020) opens two of the pages in
+`zenith-web-js` (es-syntax and spa, `?slow=20` stretching their time limits) and checks their titles and green pages.
+
+## 3. The score
+
+| Page | before (main, 2026-12-18) | after (this branch) | after, with `d89` |
+|---|---:|---:|---:|
+| es-syntax | 29/29 | 29/29 | 29/29 |
+| es-builtins | 24/28 | 28/28 | 28/28 |
+| dom-basics | 20/22 | 22/22 | 22/22 |
+| dom-events | 10/20 | 16/20 | 19/20 (20 with its onclick property) |
+| forms-url | 9/17 | 14/17 | 17/17 |
+| net-storage | 14/17 | 17/17 | 17/17 |
+| css-layout | 13/22 | 19/22 | 19/22 |
+| spa | 0/10 | 10/10 | 10/10 |
+| **all** | **119/165** | **155/165** | **161/165** (162) |
+
+*Verified* on the PC (64-bit, ASan): "with d89" was measured with d89's libdom `node.c` linked in; the 6 checks it
+adds fail on this branch alone because a listener on an event's target runs twice there (bubbling order, capture
+order, focus events, a reset/submit/input event counted twice).
+
+## 4. What was fixed (Zenix patch 0010, `ports/netsurf/patches/0010-modern-web.patch`, and `zenix/zcssvar.c`)
+
+In the order of how common the feature is on real sites:
+
+1. **Strings past ASCII** (qjs_dom.c): `qjs_ds_to_js` and five matches by name, class, id and inline handler used
+   libdom's length in characters as a length in bytes.
+2. **Custom properties, var(), calc(), gap, grid** (`zcssvar.c`, through a hook in css.c and select.c): a style
+   sheet's whole text, and a `style` attribute's, is rewritten before libcss reads it:
+   - `var(--x[, fallback])` takes the rule's own `--x` (Tailwind's way), else the page's root definitions (`:root`,
+     `html`, `:host`, `*`, `body`; outside `@media` or in one that holds at the window's width, never dark-scheme or
+     print; a later one wins), else the fallback, else the declaration is left out. An approximation of the cascade:
+     a variable set on `.card` for its children is found only if nothing at the root has the name.
+   - `calc()`, `min()`, `max()`, `clamp()` are folded when their terms have one unit (`calc(var(--gap) * 2)`);
+     mixed units (`calc(100% - 40px)`) stay and libcss drops them; min/max/clamp of mixed units take their first
+     absolute length (`min(100%, 600px)` is 600px).
+   - `gap: R C` becomes `column-gap: C`, which the flex layout takes between items and lines (layout_flex.c).
+   - `display: grid` becomes a wrapping flex box; `grid-template-columns` gives the children their share
+     (`repeat(N, 1fr)`: N to a row; `repeat(auto-fill, minmax(M, 1fr))`: flex from M; mixed fixed and fr tracks by
+     `:nth-child`, estimated against the window's width). Placement (`grid-column`, areas) is not done.
+   - The table: at most 2,048 names and 192 KB of text, made at first use; full, it starts again.
+   - getComputedStyle(el).getPropertyValue('--x') reads it.
+3. **Events**: capture listeners in the capturing phase, `once`, `signal`, handleEvent objects,
+   stopImmediatePropagation between one node's listeners, preventDefault only on a cancelable event, and the window
+   hearing what bubbles from the document (a page's `addEventListener('click')` or `('keydown')` on window had never
+   run: the cracktro starts that way).
+4. **Forms**: elements by name and id, RadioNodeList, `form.NAME`, defaults kept apart from a script's value (libdom
+   keeps the value in the attribute), reset, constraint validation with `invalid` events.
+5. **History and location** for single-page apps: an in-page session history (pushState, replaceState, back, forward,
+   go, popstate, hashchange; a link to `#x` is an entry); back past the first entry is the browser's back.
+6. **Live collections**, characterData mutations, setTimeout's extra arguments, IntersectionObserver and
+   ResizeObserver reporting real states after layout and every change (a lazy loader then fetches only what is
+   seen), getComputedStyle before the first layout (inline style and tag defaults, not "display: none"),
+   offsetParent.
+7. **Intl** for English, Swedish, German and French (numbers, currency, percent, compact; dates by their options;
+   plural rules; relative time; lists; a collator that sorts letters before case, also `localeCompare`).
+8. **import() from runtime.js** (`__ns.moduleImport`): the cached bytecode of runtime.js has no file name
+   (`JS_WRITE_OBJ_STRIP_DEBUG`, patch 0004) and QuickJS refused every dynamic import.
+
+## 5. Sizes and memory (68k, -Os)
+
+| | main | this branch |
+|---|---:|---:|
+| `zenith-web` ZEXL image | 1,039,560 | 1,039,560 (the same program: its css.c, select.c and layout_flex.c are 3.11's) |
+| `zenith-web-js` ZEXL image | 1,804,764 | 1,852,428 (+47.7 KB) |
+| `zenith-web-js` in memory (mkzexe's "mem") | 2,057,324 | 2,105,008 |
+
+`zenith-web-js` builds its own copies of css.c, select.c and layout_flex.c with `ZWEB_JS` (netsurf.mk
+`NS_JSCORE_SRCS`), linked as objects ahead of `libnscore.a`; `zenith-web`'s copies are unchanged. Of the 47.7 KB:
+runtime.js's source 31 KB (it is kept as text in the program and compiled once to bytecode, D82 section 15),
+zcssvar.c 11.8 KB, the natives and the hooks the rest. The custom-property table and a style sheet's text kept for the
+rewrite (freed when it is read) are on the heap.
+
+**zenith-web without the rewrite:** custom properties help pages without JavaScript as much; putting `zcssvar.c` and
+the three files in `zenith-web` would cost it about 15 KB. That is the partner's choice, not done here.
+
+## 6. What still fails, and why
+
+| Check | Why |
+|---|---|
+| grid: fr columns and a fixed one | grid is a wrapping flex box here; fixed and fr tracks in a box much narrower than the window wrap early (the basis is estimated against the window) |
+| calc() with percent and var() | libcss 0.9.2 has no calc(); one unit is folded, a percent with pixels cannot be without the layout |
+| transform: translateX | NetSurf 3.11 lays out no transforms |
+| click() runs onclick (until `d89` is in) | the `onclick` property is `d89`'s (patch 0008) |
+
+Also known and not in the corpus: transforms and animations, `position: sticky` sticks nowhere (laid out as
+relative), web fonts, container queries, `:has()`, the cascade of custom properties set below the root, grid placement.
+
+## 7. Step 4: what the cracktro needs (read from its source, 2026-12-18)
+
+The partner's page (`~/Projects/Cracktro` on the PC, the same files as bytebandit.xyz's: index.html, cracktro.js,
+crt.js, modplayer.js, data.js; never copied into this repository):
+
+- **Canvas:** one 320 x 256 `<canvas>`; `getContext('2d')`, `createImageData(320, 256)`, a `Uint32Array` over the
+  ImageData's buffer written pixel by pixel each frame, `putImageData(image, 0, 0)`; `canvas.style.width/height` set
+  to whole multiples (the window's size: 640 x 512 in a 1024 x 640 window). No paths, no text, no drawImage.
+- **The CRT look** (`crt.js`) is WebGL2 (`getContext('webgl2')`, three shaders). Without WebGL2 the page itself
+  falls back to "plain pixels" (`try { new CRT() } catch`), and says so on its start screen. Zenix has no WebGL and
+  gets none (section 10).
+- **Sound:** `new AudioContext()` on the first click or key (on `window`), `ctx.sampleRate`,
+  `ctx.createScriptProcessor(2048, 0, 2)`, `onaudioprocess` filling `outputBuffer.getChannelData(0)` and `(1)`
+  (Float32Array), `node.connect(ctx.destination)`, `ctx.resume()`. The replayer (modplayer.js) mixes four channels
+  per sample in JavaScript at the context's rate.
+- **Timing:** `requestAnimationFrame` with its timestamp, `performance.now()`; the refresh rate is measured from the
+  timestamps' median and the scroller steps by whole pixels a frame.
+- **Other:** `atob`, `Uint8Array.from`, `classList.toggle`, `URLSearchParams(location.hash)`, `devicePixelRatio`,
+  `innerWidth/innerHeight`, `resize` and `keydown` on window, `requestFullscreen` (F key; not needed).
+
+## 8. Canvas 2D (proposed)
+
+- **Taken from netsurf-switch** (commit 93d00ff, GPL-2.0 as NetSurf, its authors' copyright kept): its
+  `html/canvas.c` (a software rasteriser: paths, fills, strokes, gradients, clip rectangles, `drawImage`,
+  `get/putImageData`, a straight-alpha RGBA buffer per canvas) and `javascript/quickjs/qjs_canvas.c` (the
+  CanvasRenderingContext2D class over it). runtime.js already holds its JavaScript side (ImageData, gradients,
+  `getContext`, the canvas's width and height). Copied by `tools/netsurf-vendor.sh` like the rest of its back end and
+  adapted to 3.11 by a Zenix patch.
+- **NetSurf 3.11 already has the plumbing** (*read*): `<canvas>` is a replaced box sized by its width and height
+  attributes (box_special.c `box_canvas`, css/hints.c) when scripting is on, and redraw.c plots a `struct bitmap` kept
+  as the node's user data (`__ns_key_canvas_node_data`). So no box or layout change: canvas.c keeps its RGBA buffer
+  and, when a drawing changed it, converts it into that bitmap (the front end's format, A R G B premultiplied) at most
+  once a frame and asks for the box's area to be drawn again (the node's box, `__ns_key_box_node_data`).
+- **Drawn by Zenith as a picture**: zplot.c's `p_bitmap` uploads the bitmap at its drawn size (`dpy_image_argb`) and
+  draws it (`dpy_rimage`), as every picture. A changed canvas is uploaded again (the bitmap's `modified`). At 2x the
+  cracktro's frame is 640 x 512 x 4 = 1.3 MB through the display server a frame: fine on the 060 and the PiStorm.
+- **putImageData fast path:** the cracktro's frame is one full opaque putImageData; it is copied straight into the
+  RGBA buffer (no compositing).
+- **Text** (`fillText`) needs a font rasteriser into the buffer, which netsurf-switch has in its front end (not in
+  3.11's tables): not drawn in step 4 (measureText works, through the layout's widths). The cracktro draws its text
+  with its own bitmap font.
+- **Memory caps:** a canvas at most 2048 x 2048 and 4 MB of pixels; all canvases of a page at most 8 MB together; a
+  canvas that would pass that keeps 0 x 0 and the script's drawing does nothing (never a crash). The cracktro: 320 x
+  256 x 4 = 320 KB RGBA, 320 KB bitmap, the page's ImageData 320 KB, the server's copy 1.3 MB.
+
+## 9. Web Audio (proposed)
+
+- **A small subset in runtime.js**, what JavaScript players use: `AudioContext` (and `webkitAudioContext`) with
+  `sampleRate`, `currentTime`, `state`, `resume()`, `suspend()`, `close()`, `destination`;
+  `createScriptProcessor(size, inputs, outputs)` with `onaudioprocess` and an `outputBuffer` of `getChannelData(n)`;
+  `createBuffer`, `createBufferSource` (`start`, `stop`, `loop`, `playbackRate`, `onended`), `createGain`
+  (`gain.value`), `decodeAudioData` for WAV only; `connect`/`disconnect`. Nodes are mixed in JavaScript
+  (sources and gains into the destination, script processors' output added). No filters, panners, analysers or
+  worklets (an `AnalyserNode` gives silence rather than failing).
+- **Native side** (qjs_native.c, Zenix's patch): `__ns.audioOpen()` opens the platform's stream and answers its rate;
+  a timer every 20 ms asks the platform how many frames it can take without waiting; while enough, it calls the page's
+  mixer (`__ns_audio_pull(n)`, under the script time limit) and writes the floats. The platform's part is three
+  functions in the front end (`qjs_platform_audio_open/room/write/close`): **zaudio.c** on Zenix, the PC's host test
+  its own (counting the samples and summing them).
+- **zaudio.c on Zenix**: one sndd PCM stream (`snd_open(rate, SNDF_STEREO, 64, 100)`: 8-bit signed, channels 0
+  left and 1 right, two halves of 100 ms in chip RAM). Like the player (D78), the sound's position is the E-clock
+  time since the first write (`sys_hrtime`) at sndd's real rate; "room" is what fits up to two halves ahead, so
+  `snd_write` never blocks the window. Floats are clipped to -1..1 and become bytes (x 127). The rate is 22,050 Hz
+  (Paula's period 161; the page sees the real rate sndd gives). A page that cannot get the channels (in use) gets a
+  context whose sound goes nowhere, and the bar says so once.
+- **What a 68020 can do:** nothing of this at full rate. modplay.c mixes in Paula's hardware; modplayer.js mixes
+  4 x 22,050 samples a second in JavaScript, about 300,000 bytecodes a second for the mixer alone; QuickJS on a
+  14 MHz 68020 runs perhaps 100,000-300,000 simple bytecodes a second (D82 section 15's times). The sound will stutter
+  on a 68020 and is meant for the 060 and the PiStorm; the measure decides (section 12).
+
+## 10. The CRT effect's cost
+
+The CRT look is WebGL2: three fragment shaders over 1024 x 640 output pixels, each reading 5-9 texture samples (a
+blur in two passes, curvature, scanlines, the mask and the bezel's reflection) — about 30 million texture reads a
+frame. On a 060 at 50 MHz a software version would take seconds a frame; on the PiStorm's JIT perhaps 0.5 s. **Not
+built:** no WebGL in Zenix, and the page shows its own plain-pixel look without it (which is how an Amiga showed it).
+
+## 11. requestAnimationFrame
+
+rAF runs its callbacks from one 20 ms timer (50 Hz, the PAL frame; a later frame if the last one's drawing is still
+being uploaded), all callbacks of a frame with one timestamp, and not while the tab is not shown. The cracktro then
+measures 50 Hz and steps its scroller 2 pixels a frame, as on a PAL Amiga. When a frame's script takes longer than
+20 ms, the next frame simply comes later (the timer is set after the callbacks ran): a slow machine drops frames
+instead of queueing them.
+
+## 12. Tests (proposed)
+
+- **PC** (`tools/browser-host-test.sh`): `canvas.html` (fillRect, paths, a clip, putImageData and getImageData, a
+  pixel read back at known places), drawn by the headless front end, its bitmap's pixels checked; `audio.html` (a
+  ScriptProcessor making a 441 Hz square wave): the host's platform functions count the frames and check the values.
+- **FS-UAE** (`tools/browser-test.sh`, 68020): the canvas page's screenshot (its colours at known places) and the
+  audio page: `play -S` while it plays (sndd's state: one stream, channels 0 and 1 on, its period).
+- **The cracktro** only locally (never in a test: the partner's code and music), screenshots in the session's
+  scratch folder: does it draw, does it animate (two frames differ), does sound reach sndd.
+
+## 13. The order of work
+
+1. Part A (this note's sections 1-6): the corpus, the fixes, the tests. Built.
+2. Canvas: netsurf-switch's files vendored, the 3.11 patch, the bitmap conversion and redraw, the tests.
+3. Web Audio: runtime.js's nodes, the native pump, zaudio.c, the tests.
+4. rAF pacing; the cracktro run locally; the measures (time a frame, memory) written into a section 14 here.

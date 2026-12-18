@@ -91,6 +91,9 @@ extern unsigned zjs_limit;              /* one script's run at most, ms */
 extern unsigned zjs_start_kb;           /* free memory a page's scripts need to start, KB */
 int zjs_event(void);                    /* -> ZJS_* since the last call, 0 none */
 void zjs_stop(void *jsheap);            /* a tab's scripts stopped (bw->jsheap) */
+void zcssvar_init(void);                /* zcssvar.c (zenith-web-js): CSS custom properties, var() (D90) */
+const char *zcssvar_get(const char *name);
+extern int zcssvar_width;
 nserror zsvg_init(void);                /* zsvg.c (zenith-web-js): NetSurf's SVG handler and the inline <svg> hook */
 void zjs_page_new(void *jsheap);        /* a new page in the tab: its scripts run */
 int zjs_stopped(void *jsheap);          /* -> ZJS_* why they are stopped, 0 they run */

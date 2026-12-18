@@ -103,8 +103,10 @@ static JSValue qjs_ds_to_js(JSContext *ctx, dom_string *ds)
 {
 	if (ds == NULL)
 		return JS_NewStringLen(ctx, "", 0);
+	/* (bytes, not characters: a string with å, ä or ö lost its end,
+	 * Zenix patch 0010) */
 	return JS_NewStringLen(ctx, dom_string_data(ds),
-			       dom_string_length(ds));
+			       dom_string_byte_length(ds));
 }
 
 /* JS value to new dom_string; caller unrefs. NULL on failure */
@@ -358,16 +360,24 @@ static void qjs_generic_handler(dom_event *evt, void *pw)
 	dom_node_unref((dom_node *)targ);
 }
 
-/* ensure ONE libdom listener is registered for (node, type) */
+/* ensure ONE libdom listener is registered for (node, type) in the bubbling
+ * phase, or (capture) in the capturing phase: the JS side picks the
+ * listeners of the phase (Zenix patch 0010) */
 static void
-qjs_ensure_dom_listener(struct jsthread *t, JSValueConst node_js,
-			dom_node *node, const char *type)
+qjs_ensure_dom_listener_phase(struct jsthread *t, JSValueConst node_js,
+			dom_node *node, const char *type, bool capture)
 {
 	JSContext *ctx = t->ctx;
 	JSValue reg;
 	JSValue seen;
 	dom_string *tds = NULL;
 	dom_event_listener *listener = NULL;
+	char key[80];
+
+	if (capture) {
+		snprintf(key, sizeof(key), "%s capture", type);
+		type = key;
+	}
 
 	reg = JS_GetPropertyStr(ctx, node_js, NSPROP_REGISTERED);
 	if (!JS_IsObject(reg)) {
@@ -387,17 +397,41 @@ qjs_ensure_dom_listener(struct jsthread *t, JSValueConst node_js,
 	JS_SetPropertyStr(ctx, reg, type, JS_TRUE);
 	JS_FreeValue(ctx, reg);
 
-	if (dom_string_create((const uint8_t *)type, strlen(type),
+	if (dom_string_create((const uint8_t *)type,
+			      capture ? strlen(type) - 8 : strlen(type),
 			      &tds) != DOM_NO_ERR)
 		return;
 
 	if (dom_event_listener_create(qjs_generic_handler, t,
 				      &listener) == DOM_NO_ERR) {
 		dom_event_target_add_event_listener(
-			(dom_event_target *)node, tds, listener, false);
+			(dom_event_target *)node, tds, listener, capture);
 		dom_event_listener_unref(listener);
 	}
 	dom_string_unref(tds);
+}
+
+static void
+qjs_ensure_dom_listener(struct jsthread *t, JSValueConst node_js,
+			dom_node *node, const char *type)
+{
+	qjs_ensure_dom_listener_phase(t, node_js, node, type, false);
+}
+
+/* addEventListener's third argument: true or { capture: true } */
+static bool qjs_listener_capture(JSContext *ctx, int argc, JSValueConst *argv)
+{
+	JSValue c;
+	bool r;
+
+	if (argc < 3)
+		return false;
+	if (!JS_IsObject(argv[2]))
+		return JS_ToBool(ctx, argv[2]) > 0;
+	c = JS_GetPropertyStr(ctx, argv[2], "capture");
+	r = JS_ToBool(ctx, c) > 0;
+	JS_FreeValue(ctx, c);
+	return r;
 }
 
 /* shared by nodes and window; nodes also register with libdom */
@@ -408,24 +442,43 @@ qjs_addEventListener(JSContext *ctx, JSValueConst this_val,
 	struct jsthread *t = qjs_thread(ctx);
 	dom_node *node = qjs_this_node(ctx, this_val);
 	const char *type;
-	JSValue args[3];
+	JSValue args[4];
 	JSValue ret;
+	JSValue docv = JS_UNDEFINED;
+	bool capture;
 
-	if (t == NULL || argc < 2 || !JS_IsFunction(ctx, argv[1]))
+	if (t == NULL || argc < 2 || (!JS_IsFunction(ctx, argv[1]) &&
+	    !JS_IsObject(argv[1])))
 		return JS_UNDEFINED;
 
 	type = JS_ToCString(ctx, argv[0]);
 	if (type == NULL)
 		return JS_UNDEFINED;
+	capture = qjs_listener_capture(ctx, argc, argv);
 
 	args[0] = this_val;
 	args[1] = argv[0];
 	args[2] = argv[1];
-	ret = qjs_call_helper(ctx, "__ns_addl", 3, args);
+	args[3] = argc > 2 ? argv[2] : JS_UNDEFINED;
+	ret = qjs_call_helper(ctx, "__ns_addl", 4, args);
 	JS_FreeValue(ctx, ret);
 
-	if (node != NULL)
-		qjs_ensure_dom_listener(t, this_val, node, type);
+	if (node == NULL && JS_IsObject(this_val)) {
+		/* the window: its listeners run from the document's, as the
+		 * events bubble on from it (Zenix patch 0010) */
+		JSValue g = JS_GetGlobalObject(ctx);
+		if (JS_IsStrictEqual(ctx, g, this_val)) {
+			docv = JS_GetPropertyStr(ctx, g, "document");
+			node = qjs_this_node(ctx, docv);
+		}
+		JS_FreeValue(ctx, g);
+		if (node != NULL)
+			qjs_ensure_dom_listener_phase(t, docv, node, type,
+						      capture);
+		JS_FreeValue(ctx, docv);
+	} else if (node != NULL)
+		qjs_ensure_dom_listener_phase(t, this_val, node, type,
+					      capture);
 
 	JS_FreeCString(ctx, type);
 	return JS_UNDEFINED;
@@ -456,7 +509,7 @@ static JSValue
 qjs_removeEventListener(JSContext *ctx, JSValueConst this_val,
 			int argc, JSValueConst *argv)
 {
-	JSValue args[3];
+	JSValue args[4];
 	JSValue ret;
 
 	if (argc < 2)
@@ -464,7 +517,8 @@ qjs_removeEventListener(JSContext *ctx, JSValueConst this_val,
 	args[0] = this_val;
 	args[1] = argv[0];
 	args[2] = argv[1];
-	ret = qjs_call_helper(ctx, "__ns_reml", 3, args);
+	args[3] = argc > 2 ? argv[2] : JS_UNDEFINED;
+	ret = qjs_call_helper(ctx, "__ns_reml", 4, args);
 	JS_FreeValue(ctx, ret);
 	return JS_UNDEFINED;
 }
@@ -875,7 +929,7 @@ static bool qjs_class_contains(dom_string *cls, const char *token)
 	if (cls == NULL)
 		return false;
 	data = dom_string_data(cls);
-	len = dom_string_length(cls);
+	len = dom_string_byte_length(cls);
 	tlen = strlen(token);
 
 	for (i = 0; i + tlen <= len; i++) {
@@ -902,7 +956,7 @@ qjs_el_matches(dom_node *el, enum qjs_sel_kind kind, const char *arg)
 		if (dom_node_get_node_name(el, &val) != DOM_NO_ERR ||
 		    val == NULL)
 			return false;
-		match = (dom_string_length(val) == strlen(arg)) &&
+		match = (dom_string_byte_length(val) == strlen(arg)) &&
 			(strncasecmp(dom_string_data(val), arg,
 				     strlen(arg)) == 0);
 		dom_string_unref(val);
@@ -924,7 +978,7 @@ qjs_el_matches(dom_node *el, enum qjs_sel_kind kind, const char *arg)
 					      &val) != DOM_NO_ERR ||
 		    val == NULL)
 			return false;
-		match = (dom_string_length(val) == strlen(arg)) &&
+		match = (dom_string_byte_length(val) == strlen(arg)) &&
 			(strncmp(dom_string_data(val), arg,
 				 strlen(arg)) == 0);
 		dom_string_unref(val);
@@ -1465,7 +1519,7 @@ static bool qjs_node_is_media(dom_node *node)
 	if (dom_node_get_node_name(node, &name) != DOM_NO_ERR ||
 	    name == NULL)
 		return false;
-	if (dom_string_length(name) == 5)
+	if (dom_string_byte_length(name) == 5)
 		media = (strncasecmp(dom_string_data(name), "AUDIO",
 				     5) == 0) ||
 			(strncasecmp(dom_string_data(name), "VIDEO",
@@ -1910,7 +1964,7 @@ doc_get_head(JSContext *ctx, JSValueConst this_val)
 			if (dom_node_get_node_name(child, &name) ==
 				    DOM_NO_ERR && name != NULL) {
 				bool is_head =
-					(dom_string_length(name) == 4) &&
+					(dom_string_byte_length(name) == 4) &&
 					(strncasecmp(dom_string_data(name),
 						     "HEAD", 4) == 0);
 				dom_string_unref(name);
@@ -2303,8 +2357,12 @@ event_preventDefault(JSContext *ctx, JSValueConst this_val,
 		     int argc, JSValueConst *argv)
 {
 	dom_event *evt = qjs_this_event(ctx, this_val);
+	bool cancelable = false;
 
-	if (evt != NULL)
+	/* (an event made without cancelable: true cannot be cancelled,
+	 * Zenix patch 0010) */
+	if (evt != NULL && dom_event_get_cancelable(evt, &cancelable) ==
+	    DOM_NO_ERR && cancelable)
 		dom_event_prevent_default(evt);
 	return JS_UNDEFINED;
 }
@@ -2317,6 +2375,7 @@ event_stopPropagation(JSContext *ctx, JSValueConst this_val,
 
 	if (evt != NULL)
 		dom_event_stop_propagation(evt);
+	JS_SetPropertyStr(ctx, this_val, "__ns_stoppropagation", JS_TRUE);
 	return JS_UNDEFINED;
 }
 
@@ -2328,6 +2387,8 @@ event_stopImmediatePropagation(JSContext *ctx, JSValueConst this_val,
 
 	if (evt != NULL)
 		dom_event_stop_immediate_propagation(evt);
+	/* (the JS side's listeners of one node stop too: Zenix patch 0010) */
+	JS_SetPropertyStr(ctx, this_val, "__ns_stopnow", JS_TRUE);
 	return JS_UNDEFINED;
 }
 
@@ -2762,32 +2823,74 @@ qjs_event_ctor(JSContext *ctx, JSValueConst new_target,
 
 static const char qjs_setup_script[] =
 "(function(){\n"
-"  globalThis.__ns_addl = function(o, t, f) {\n"
+"  /* listeners as records { fn, capture, once } (Zenix patch 0010): the\n"
+"   * phase picks them (capturing: capture ones, bubbling: the others, at the\n"
+"   * target: all), once, stopImmediatePropagation, handleEvent objects; the\n"
+"   * window's run after the document's as an event bubbles on */\n"
+"  function cap(opts) { return opts === true || !!(opts && typeof opts === 'object' && opts.capture); }\n"
+"  globalThis.__ns_addl = function(o, t, f, opts) {\n"
 "    if (o == null) o = globalThis;\n"
-"    var m = o.__ns_listeners || (o.__ns_listeners = {});\n"
-"    var a = m[t] || (m[t] = []);\n"
-"    if (a.indexOf(f) < 0) a.push(f);\n"
+"    if (!f) return;\n"
+"    var m = o.__ns_listeners;\n"
+"    if (!m) { m = {}; Object.defineProperty(o, '__ns_listeners', { value: m, writable: true, configurable: true }); }\n"
+"    var a = m[t] || (m[t] = []), c = cap(opts);\n"
+"    for (var i = 0; i < a.length; i++) if (a[i].fn === f && a[i].capture === c) return;\n"
+"    var rec = { fn: f, capture: c, once: !!(opts && typeof opts === 'object' && opts.once) };\n"
+"    a.push(rec);\n"
+"    if (opts && typeof opts === 'object' && opts.signal) {\n"
+"      if (opts.signal.aborted) { a.pop(); return; }\n"
+"      opts.signal.addEventListener('abort', function() { __ns_reml(o, t, f, opts); });\n"
+"    }\n"
 "  };\n"
-"  globalThis.__ns_reml = function(o, t, f) {\n"
+"  globalThis.__ns_reml = function(o, t, f, opts) {\n"
 "    if (o == null) o = globalThis;\n"
 "    var m = o.__ns_listeners; if (!m) return;\n"
 "    var a = m[t]; if (!a) return;\n"
-"    var i = a.indexOf(f); if (i >= 0) a.splice(i, 1);\n"
+"    var c = cap(opts);\n"
+"    for (var i = 0; i < a.length; i++) if (a[i].fn === f && a[i].capture === c) { a[i].gone = true; a.splice(i, 1); return; }\n"
 "  };\n"
 "  globalThis.__ns_call = function(o, t, ev) {\n"
-"    var r = true;\n"
-"    function fire(f) {\n"
-"      try { if (f.call(o, ev) === false) r = false; }\n"
-"      catch (e) {\n"
+"    var r = true, ph = ev && ev.eventPhase, w = globalThis;\n"
+"    if (w.__ns_mut) w.__ns_mut.v++;\n"
+"    var doc = typeof document !== 'undefined' && o === document;\n"
+"    function fire(f, self) {\n"
+"      try {\n"
+"        var x = typeof f === 'function' ? f.call(self, ev) :\n"
+"          (f && typeof f.handleEvent === 'function' ? f.handleEvent(ev) : undefined);\n"
+"        if (x === false) r = false;\n"
+"      } catch (e) {\n"
 "        try { console.error('event handler error: ' + e +\n"
 "          (e && e.stack ? '\\n' + e.stack : '')); } catch (x) {}\n"
 "      }\n"
 "    }\n"
-"    var h = o['on' + t];\n"
-"    if (typeof h === 'function') fire(h);\n"
-"    var m = o.__ns_listeners; var a = m && m[t];\n"
-"    if (a) { a = a.slice();\n"
-"      for (var i = 0; i < a.length; i++) fire(a[i]); }\n"
+"    function run(self, phase) {\n"
+"      if (ev && ev.__ns_stopnow) return;\n"
+"      var h = self['on' + t];\n"
+"      if (phase !== 1 && typeof h === 'function') fire(h, self);\n"
+"      var m = self.__ns_listeners; var a = m && m[t];\n"
+"      if (!a) return;\n"
+"      a = a.slice();\n"
+"      for (var i = 0; i < a.length; i++) {\n"
+"        var l = a[i];\n"
+"        if (l.gone || (phase === 1 && !l.capture) || (phase === 3 && l.capture)) continue;\n"
+"        if (l.once) __ns_reml(self, t, l.fn, l.capture);\n"
+"        fire(l.fn, self);\n"
+"        if (ev && ev.__ns_stopnow) return;\n"
+"      }\n"
+"    }\n"
+"    if (ph === 2 && ev) {\n"
+"      /* at the target libdom calls each of its listeners: run them once */\n"
+"      if (ev.__ns_at === o) return r;\n"
+"      try { Object.defineProperty(ev, '__ns_at', { value: o, writable: true, configurable: true }); } catch (e) {}\n"
+"    }\n"
+"    if (doc && ph === 1 && o !== w) run(w, 1);\n"
+"    if (doc && ph === 1 && ev && ev.__ns_stoppropagation) return r;\n"
+"    run(o, ph === 1 || ph === 3 ? ph : 0);\n"
+"    if (doc && ph !== 1 && (ph === 2 || (ev && ev.bubbles)) && !(ev && (ev.__ns_stoppropagation || ev.__ns_stopnow))) {\n"
+"      try { Object.defineProperty(ev, 'currentTarget', { value: w, configurable: true }); } catch (e) {}\n"
+"      run(w, ph === 2 ? 0 : 3);\n"
+"      try { delete ev.currentTarget; } catch (e) {}\n"
+"    }\n"
 "    return r;\n"
 "  };\n"
 "  /* classList sugar over className */\n"
@@ -3293,12 +3396,12 @@ void qjs_dom_new_element(struct jsthread *t, struct dom_element *element)
 		}
 
 		kdata = dom_string_data(key);
-		klen = dom_string_length(key);
+		klen = dom_string_byte_length(key);
 		if (klen > 2 && kdata[0] == 'o' && kdata[1] == 'n' &&
 		    dom_attr_get_value(attr, &val) == DOM_NO_ERR &&
 		    val != NULL) {
 			/* compile "(function(event){ <attr> })" */
-			size_t vlen = dom_string_length(val);
+			size_t vlen = dom_string_byte_length(val);
 			size_t slen = vlen + klen + 64;
 			char *src = malloc(slen);
 

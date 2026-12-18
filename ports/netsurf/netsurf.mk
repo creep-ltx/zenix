@@ -89,6 +89,13 @@ $(NSB)/core/content/fetch.o: NS_CORE_FLAGS += -DWITH_CURL
 $(NSB)/libnscore.a: $(NS_CORE_OBJS)
 	rm -f $@
 	$(TOOLPREFIX)ar rcs $@ $^
+# zenith-web-js's own copies of three core files (D90, Zenix patch 0010: the CSS rewrite hook, flex gap), built with
+# ZWEB_JS and linked as objects ahead of libnscore.a, so zenith-web's are 3.11's and it does not grow
+NS_JSCORE_SRCS := content/handlers/css/css.c content/handlers/css/select.c content/handlers/html/layout_flex.c
+NS_JSCORE_OBJS := $(NS_JSCORE_SRCS:%.c=$(NSB)/jscore/%.o)
+$(NS_JSCORE_OBJS): $(NSB)/jscore/%.o: $(NSC)/%.c $(LIBC_HDRS) $(NS)/zenix/testament.h $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_CORE_FLAGS) -DZWEB_JS -c $< -o $@
 # no JavaScript (zenith-web): upstream's stand-in, which also turns the option off
 $(NSB)/core/content/handlers/javascript/none/none.o: $(NSC)/content/handlers/javascript/none/none.c $(LIBC_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
@@ -164,6 +171,10 @@ $(NSB)/fe/zjs.o: $(NS)/zenix/zjs.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 $(NSB)/fe/zsvg.o: $(NS)/zenix/zsvg.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) -c $< -o $@
+# (D90: CSS custom properties, var(), calc, gap and grid as flex, through Zenix patch 0010's rewrite hook)
+$(NSB)/fe/zcssvar.o: $(NS)/zenix/zcssvar.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -c $< -o $@
 
 # the program: a ZEXL bound to /lib/libzt.1 (zenith-lua's way: crt0-zl.o, the kit's imports without the C library's
 # names, libc-zl.a; NetSurf's constructors: mkzexe --ctors). Its stack: STACK_zenith-web (the layout recurses once
@@ -186,11 +197,11 @@ $(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-680
 # runtime is made (zjs.c ZJS_STACK; deeper scripts end in its "stack overflow"), and a script may ask for a layout
 # (the page's 60 KB on the deep test page) on top of that: 320 KB
 STACK_zenith-web-js := 327680
-$(BUILD)/zenith-web-js.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb-js.o $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/libnsjs.a $(NSB)/libnscore.a \
+$(BUILD)/zenith-web-js.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb-js.o $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_JSCORE_OBJS) $(NSB)/libnsjs.a $(NSB)/libnscore.a \
                              $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld \
                              $(BUILD)/libc-zl.a link/user.ld
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NSB)/fe/zweb-js.o \
-	    $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnsjs.a $(NSB)/libnscore.a $(NSB)/libnslibs.a \
+	    $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_JSCORE_OBJS) $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnsjs.a $(NSB)/libnscore.a $(NSB)/libnslibs.a \
 	    -Wl,--end-group $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-web-js.zx: $(BUILD)/zenith-web-js.uelf tools/mkzexe.py tools/check-68020-60.sh
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
@@ -204,5 +215,6 @@ ns-sources:
 	@$(foreach f,$(NS_CORE_SRCS),echo "src core $(NSC)/$(f)";)
 	@echo "src nojs $(NSC)/content/handlers/javascript/none/none.c"
 	@$(foreach f,$(NS_JS_SRCS),echo "src js $(f)";)
+	@$(foreach f,$(NS_JSCORE_SRCS),echo "src jscore $(NSC)/$(f)";)
 	@$(foreach f,$(NS_QJS_SRCS),echo "src qjs $(f)";)
 	@$(foreach f,$(NS_SVG_SRCS),echo "src svg $(f)";)

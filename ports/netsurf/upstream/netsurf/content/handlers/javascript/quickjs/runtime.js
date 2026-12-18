@@ -37,7 +37,7 @@ Object.defineProperty(global, '__ns_import', {
 		var s;
 		try { s = String(spec); } catch (e) { return Promise.reject(e); }
 		return modulePrefetch(base, s).then(function (url) {
-			return import(url);
+			return ns.moduleImport ? ns.moduleImport(url) : import(url);
 		});
 	},
 	configurable: false, enumerable: false, writable: false
@@ -674,6 +674,9 @@ accessor(ElementP, 'value', function () {
 	var t = this.tagName;
 	v = toStr(v);
 	if (t === 'INPUT' || t === 'TEXTAREA') {
+		/* (libdom's value is the attribute: the page's value kept first, for defaultValue, getAttribute and
+		 * reset, as browsers keep the attribute apart: Zenix patch 0010) */
+		if (t === 'INPUT' && !hasOwn(this, '__ns_dv')) def(this, '__ns_dv', { value: this.defaultValue, writable: true, enumerable: false });
 		if (ns.setInputValue) ns.setInputValue(this, v);
 		else this.setAttribute('value', v);
 	} else if (t === 'SELECT') {
@@ -681,19 +684,34 @@ accessor(ElementP, 'value', function () {
 		for (var i = 0; i < opts.length; i++) opts[i].selected = opts[i].value === v;
 	} else this.setAttribute('value', v);
 });
+/* defaultValue (Zenix patch 0010): the value the page gave (libdom keeps the attribute's first value; a script's
+ * value = ... writes the attribute), so that form.reset() restores it */
 accessor(ElementP, 'defaultValue', function () {
-	return this.tagName === 'TEXTAREA' ? this.textContent : toStr(this.getAttribute('value'));
-}, function (v) { if (this.tagName === 'TEXTAREA') this.textContent = v; else this.setAttribute('value', v); });
+	if (this.tagName === 'TEXTAREA') return this.textContent;
+	if (hasOwn(this, '__ns_dv')) return this.__ns_dv;
+	var d = this.tagName === 'INPUT' && ns.inputDefault ? ns.inputDefault(this) : null;
+	return d !== null && d !== undefined ? d : toStr(this.getAttribute('value'));
+}, function (v) {
+	v = toStr(v);
+	if (this.tagName === 'TEXTAREA') { this.textContent = v; return; }
+	var keep = this.value !== this.defaultValue ? this.value : null;
+	def(this, '__ns_dv', { value: v, writable: true, enumerable: false });
+	this.value = keep === null ? v : keep;
+});
 accessor(ElementP, 'checked', function () {
 	if (this.tagName !== 'INPUT') return undefined;
 	return ns.inputChecked ? ns.inputChecked(this) : this.hasAttribute('checked');
 }, function (v) {
 	if (this.tagName !== 'INPUT') return;
+	/* (the page's choice kept for defaultChecked and reset, the radio group's too: Zenix patch 0010) */
+	var n = this.getAttribute('name'), grp = this.type === 'radio' && n ? qsa(this.form || document, 'input[type=radio]').filter(function (x) {
+		return x.getAttribute('name') === n; }) : [this];
+	grp.forEach(function (x) { if (!hasOwn(x, '__ns_dc')) def(x, '__ns_dc', { value: x.hasAttribute('checked'), writable: true, enumerable: false }); });
 	if (ns.setInputChecked) ns.setInputChecked(this, !!v);
 	else if (v) this.setAttribute('checked', ''); else this.removeAttribute('checked');
 });
-accessor(ElementP, 'defaultChecked', function () { return this.hasAttribute('checked'); },
-	function (v) { if (v) this.setAttribute('checked', ''); else this.removeAttribute('checked'); });
+accessor(ElementP, 'defaultChecked', function () { return hasOwn(this, '__ns_dc') ? this.__ns_dc : this.hasAttribute('checked'); },
+	function (v) { def(this, '__ns_dc', { value: !!v, writable: true, enumerable: false }); });
 accessor(ElementP, 'selected', function () {
 	if (this.tagName !== 'OPTION') return undefined;
 	if (this.hasAttribute('selected')) return true;
@@ -705,11 +723,20 @@ accessor(ElementP, 'selected', function () {
 }, function (v) {
 	if (this.tagName !== 'OPTION') return;
 	var sel = this.closest('select');
+	/* (the page's choice kept for defaultSelected and reset before a script changes it: Zenix patch 0010) */
+	(sel ? sel.options : [this]).forEach(function (o) {
+		if (!hasOwn(o, '__ns_ds')) def(o, '__ns_ds', { value: o.hasAttribute('selected'), enumerable: false });
+	});
 	if (v && sel && !sel.multiple) {
 		var opts = sel.options;
 		for (var i = 0; i < opts.length; i++) if (opts[i] !== this) opts[i].removeAttribute('selected');
 	}
 	if (v) this.setAttribute('selected', ''); else this.removeAttribute('selected');
+});
+accessor(ElementP, 'defaultSelected', function () {
+	return hasOwn(this, '__ns_ds') ? this.__ns_ds : this.hasAttribute('selected');
+}, function (v) {
+	def(this, '__ns_ds', { value: !!v, writable: true, enumerable: false });
 });
 accessor(ElementP, 'options', function () {
 	return this.tagName === 'SELECT' || this.tagName === 'DATALIST' ? NodeList(qsa(this, 'option')) : undefined;
@@ -731,14 +758,81 @@ accessor(ElementP, 'form', function () {
 	if (f) return document.getElementById(f);
 	return this.closest('form');
 });
+/* a form's controls: by index, and by name or id (a name several controls share, radio buttons: a RadioNodeList
+ * whose value is the checked one's); controls outside the form with form="ID" too (Zenix patch 0010) */
+function RadioNodeList(arr) {
+	var nl = NodeList(arr);
+	Object.setPrototypeOf(nl, RadioNodeList.prototype);
+	return nl;
+}
+RadioNodeList.prototype = Object.create(NodeList.prototype);
+accessor(RadioNodeList.prototype, 'value', function () {
+	for (var i = 0; i < this.length; i++) if (this[i].checked) return this[i].value;
+	return '';
+}, function (v) {
+	for (var i = 0; i < this.length; i++) if (this[i].value === toStr(v)) { this[i].checked = true; return; }
+});
+global.RadioNodeList = RadioNodeList;
+function formControls(form) {
+	var list = qsa(form, 'input,select,textarea,button,fieldset,output,object');
+	if (form.id) qsa(document, '[form="' + form.id.replace(/"/g, '\\"') + '"]').forEach(function (el) {
+		if (list.indexOf(el) < 0) list.push(el);
+	});
+	return list;
+}
 accessor(ElementP, 'elements', function () {
 	if (this.tagName !== 'FORM') return undefined;
-	var list = qsa(this, 'input,select,textarea,button,fieldset,output,object');
-	var coll = NodeList(list);
-	list.forEach(function (el) { var n = el.name || el.id; if (n && !(n in coll)) coll[n] = el; });
-	coll.namedItem = function (n) { return coll[n] || null; };
+	var list = formControls(this);
+	var coll = NodeList(list), by = {};
+	list.forEach(function (el) {
+		[el.getAttribute('name'), el.id].forEach(function (n) {
+			if (!n) return;
+			(by[n] || (by[n] = [])).indexOf(el) < 0 && by[n].push(el);
+		});
+	});
+	Object.keys(by).forEach(function (n) {
+		if (/^\d+$/.test(n) || n === 'length' || n === 'item' || n === 'namedItem') return;
+		def(coll, n, { value: by[n].length > 1 ? RadioNodeList(by[n]) : by[n][0], enumerable: false });
+	});
+	def(coll, 'namedItem', { value: function (n) { return hasOwn(coll, n) ? coll[n] : null; }, enumerable: false });
 	return coll;
 });
+(function () {
+	var ga = ElementP.getAttribute, sa = ElementP.setAttribute;
+	method(ElementP, 'getAttribute', function (n) {
+		if (hasOwn(this, '__ns_dv') && String(n).toLowerCase() === 'value') return this.__ns_dv;
+		return ga.call(this, n);
+	});
+	method(ElementP, 'setAttribute', function (n, v) {
+		if (hasOwn(this, '__ns_dv') && String(n).toLowerCase() === 'value') { this.__ns_dv = toStr(v); return; }
+		return sa.call(this, n, v);
+	});
+})();
+/* form.NAME: the named controls as properties of the form, put on when a script gets hold of the form */
+function nameForm(f) {
+	if (!f || f.tagName !== 'FORM') return f;
+	var names = {};
+	formControls(f).forEach(function (el) {
+		var n = el.getAttribute('name') || el.id;
+		if (n && !/^\d+$/.test(n)) names[n] = true;
+	});
+	Object.keys(names).forEach(function (n) {
+		if (n in f && !hasOwn(f, '__ns_named_' + n)) return;
+		def(f, '__ns_named_' + n, { value: true, enumerable: false });
+		def(f, n, { get: function () { return this.elements.namedItem(n); }, set: function () {}, enumerable: false });
+	});
+	return f;
+}
+(function () {
+	var byId = DocP.getElementById;
+	if (typeof byId === 'function') method(DocP, 'getElementById', function (id) { return nameForm(byId.call(this, id)); });
+	[ElementP, DocP, NodeP].forEach(function (P) {
+		var q = P.querySelector;
+		if (typeof q === 'function') method(P, 'querySelector', function (sel) { return nameForm(q.call(this, sel)); });
+	});
+	var fe = Object.getOwnPropertyDescriptor(ElementP, 'form');
+	if (fe && fe.get) accessor(ElementP, 'form', function () { return nameForm(fe.get.call(this)); });
+})();
 accessor(ElementP, 'labels', function () {
 	var id = this.id, out = [];
 	if (id) out = qsa(document, 'label[for="' + id + '"]');
@@ -747,17 +841,75 @@ accessor(ElementP, 'labels', function () {
 	return NodeList(out);
 });
 accessor(ElementP, 'text', function () { return this.textContent; }, function (v) { this.textContent = v; });
-accessor(ElementP, 'validity', function () {
-	var el = this;
-	var missing = el.required && !el.value;
-	return { valid: !missing, valueMissing: missing, typeMismatch: false, patternMismatch: false,
-		tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false,
-		stepMismatch: false, badInput: false, customError: !!el.__ns_custom_validity };
+/* constraint validation (Zenix patch 0010): required (a field, a check box, a radio group, a select), email and url,
+ * pattern, minlength/maxlength, min/max and step of numbers, setCustomValidity; a form's checkValidity asks every
+ * control and fires invalid at each that fails */
+function validityOf(el) {
+	var t = el.tagName, type = toStr(el.getAttribute('type')).toLowerCase(), v = toStr(el.value);
+	var r = { valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false,
+		rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false,
+		customError: !!el.__ns_custom_validity };
+	var bar = el.disabled || el.readOnly || (t === 'INPUT' && /^(hidden|button|submit|reset|image)$/.test(type)) ||
+		(t !== 'INPUT' && t !== 'SELECT' && t !== 'TEXTAREA');
+	if (!bar) {
+		if (el.required) {
+			if (type === 'checkbox') r.valueMissing = !el.checked;
+			else if (type === 'radio') {
+				var n = el.getAttribute('name'), scope = el.form || document;
+				r.valueMissing = !qsa(scope, 'input[type=radio]').some(function (x) { return x.getAttribute('name') === n && x.checked; });
+			} else r.valueMissing = v === '';
+		}
+		if (v !== '' && t === 'INPUT') {
+			if (type === 'email') r.typeMismatch = !v.split(el.multiple ? ',' : '\0').every(function (a) {
+				return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*$/.test(a.trim()); });
+			if (type === 'url') r.typeMismatch = !/^[a-z][a-z0-9+.-]*:\S+$/i.test(v);
+			var pat = el.getAttribute('pattern');
+			if (pat) { try { r.patternMismatch = !new RegExp('^(?:' + pat + ')$', 'u').test(v); } catch (e) {} }
+			if (type === 'number' || type === 'range') {
+				var num = Number(v), mn = el.getAttribute('min'), mx = el.getAttribute('max'), st = el.getAttribute('step');
+				if (isNaN(num)) r.badInput = true;
+				else {
+					if (mn !== null && mn !== '' && num < Number(mn)) r.rangeUnderflow = true;
+					if (mx !== null && mx !== '' && num > Number(mx)) r.rangeOverflow = true;
+					if (st && st !== 'any' && Number(st) > 0) {
+						var q = (num - (mn ? Number(mn) : 0)) / Number(st);
+						r.stepMismatch = Math.abs(q - Math.round(q)) > 1e-9;
+					}
+				}
+			}
+		}
+		if (v !== '' && (t === 'INPUT' || t === 'TEXTAREA') && el.__ns_dirty !== false) {
+			var xl = el.getAttribute('maxlength'), nl = el.getAttribute('minlength');
+			if (xl !== null && +xl >= 0 && v.length > +xl) r.tooLong = true;
+			if (nl !== null && +nl >= 0 && v.length < +nl) r.tooShort = true;
+		}
+	} else r.customError = r.customError && !bar;
+	r.valid = !Object.keys(r).some(function (k) { return r[k]; });
+	return r;
+}
+accessor(ElementP, 'validity', function () { return validityOf(this); });
+accessor(ElementP, 'validationMessage', function () {
+	var r = validityOf(this);
+	if (r.valid) return '';
+	if (r.customError) return this.__ns_custom_validity;
+	return r.valueMissing ? 'Please fill out this field.' : r.typeMismatch ? 'Please enter a valid value.' :
+		r.patternMismatch ? 'Please match the requested format.' : r.tooShort || r.tooLong ? 'Please use the right length.' :
+		r.rangeUnderflow || r.rangeOverflow ? 'Please enter a value in range.' : 'Please enter a valid value.';
 });
-accessor(ElementP, 'validationMessage', function () { return this.__ns_custom_validity || ''; });
-accessor(ElementP, 'willValidate', function () { return true; });
-method(ElementP, 'checkValidity', function () { return this.validity.valid; });
-method(ElementP, 'reportValidity', function () { return this.validity.valid; });
+accessor(ElementP, 'willValidate', function () { return !this.disabled && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(this.tagName); });
+method(ElementP, 'checkValidity', function () {
+	if (this.tagName === 'FORM' || this.tagName === 'FIELDSET') {
+		var ok = true;
+		(this.tagName === 'FORM' ? formControls(this) : qsa(this, 'input,select,textarea')).forEach(function (el) {
+			if (!el.checkValidity()) ok = false;
+		});
+		return ok;
+	}
+	var valid = validityOf(this).valid;
+	if (!valid) this.dispatchEvent(new Event('invalid', { cancelable: true }));
+	return valid;
+});
+method(ElementP, 'reportValidity', function () { return this.checkValidity(); });
 method(ElementP, 'setCustomValidity', function (m) { this.__ns_custom_validity = toStr(m); });
 method(ElementP, 'select', function () {});
 method(ElementP, 'setSelectionRange', function () {});
@@ -1078,6 +1230,8 @@ accessor(ElementP, 'scrollLeft', function () {
 	var s = ns.elementScroll(this); if (s) ns.elementScroll(this, +v || 0, s[1]);
 });
 accessor(ElementP, 'offsetParent', function () {
+	/* (an element without a box, display: none, has none: Zenix patch 0010) */
+	if (this.tagName === 'BODY' || this.tagName === 'HTML' || (docRect(document.documentElement) && !docRect(this))) return null;
 	for (var n = this.parentNode; isElement(n); n = n.parentNode) {
 		if (n.tagName === 'BODY') return n;
 		var cs = ns.computed(n);
@@ -1180,9 +1334,14 @@ method(ElementP, 'requestSubmit', function (submitter) {
 method(ElementP, 'reset', function () {
 	if (this.tagName !== 'FORM') return;
 	if (!this.dispatchEvent(new Event('reset', { bubbles: true, cancelable: true }))) return;
-	qsa(this, 'input,textarea').forEach(function (el) {
-		if (el.type === 'checkbox' || el.type === 'radio') el.checked = el.defaultChecked;
-		else el.value = el.defaultValue;
+	formControls(this).forEach(function (el) {
+		if (el.tagName === 'SELECT') {
+			var o = el.options, any = false;
+			for (var i = 0; i < o.length; i++) if (o[i].defaultSelected) any = true;
+			for (i = 0; i < o.length; i++) o[i].selected = any ? o[i].defaultSelected : (!el.multiple && i === 0);
+		} else if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return;
+		else if (el.type === 'checkbox' || el.type === 'radio') el.checked = el.defaultChecked;
+		else if (el.type !== 'submit' && el.type !== 'button' && el.type !== 'reset' && el.type !== 'image') el.value = el.defaultValue;
 	});
 });
 function formEntries(form, submitter) {
@@ -1576,7 +1735,52 @@ MutationObserver.prototype.takeRecords = function () { var r = this._records; th
 global.MutationObserver = MutationObserver;
 global.WebKitMutationObserver = MutationObserver;
 
+/* live HTMLCollections (getElementsByTagName, getElementsByClassName, getElementsByName): looked up again when the
+ * document may have changed since (a mutation through these wrappers, a timer, an event), so that a loop that
+ * removes what it finds ends (Zenix patch 0010) */
+var domMut = { v: 0 };
+def(global, '__ns_mut', { value: domMut, enumerable: false });
+function liveCollection(self, orig, args) {
+	var ver = -1, items = [];
+	function fresh() {
+		if (ver !== domMut.v) { items = Array.prototype.slice.call(orig.apply(self, args) || []); ver = domMut.v; }
+		return items;
+	}
+	var base = Object.create(NodeList.prototype);
+	def(base, 'namedItem', { value: function (n) {
+		var a = fresh();
+		for (var i = 0; i < a.length; i++) if (a[i].id === n || a[i].getAttribute('name') === n) return a[i];
+		return null;
+	}, enumerable: false });
+	return new Proxy(base, {
+		get: function (t, k, r) {
+			if (k === 'length') return fresh().length;
+			if (typeof k === 'string' && /^\d+$/.test(k)) return fresh()[+k];
+			if (k === 'item') return function (i) { return fresh()[i] || null; };
+			if (k === Symbol.iterator || k === 'values') return function () { return fresh().slice()[Symbol.iterator](); };
+			return Reflect.get(t, k, r);
+		},
+		has: function (t, k) {
+			if (typeof k === 'string' && /^\d+$/.test(k)) return +k < fresh().length;
+			return k in t;
+		},
+		ownKeys: function () { return fresh().map(function (x, i) { return String(i); }).concat(['length']); },
+		getOwnPropertyDescriptor: function (t, k) {
+			if (k === 'length') return { value: fresh().length, writable: false, enumerable: false, configurable: true };
+			if (typeof k === 'string' && /^\d+$/.test(k) && +k < fresh().length) return { value: fresh()[+k], writable: false, enumerable: true, configurable: true };
+			return undefined;
+		}
+	});
+}
+[ElementP, DocP].forEach(function (P) {
+	['getElementsByTagName', 'getElementsByClassName', 'getElementsByName'].forEach(function (n) {
+		var orig = P[n];
+		if (typeof orig !== 'function') return;
+		method(P, n, function () { return liveCollection(this, orig, Array.prototype.slice.call(arguments)); });
+	});
+});
 function queueMutation(type, target, extra) {
+	domMut.v++;
 	if (!observers.length) return;
 	observers.forEach(function (mo) {
 		for (var i = 0; i < mo._targets.length; i++) {
@@ -1666,6 +1870,7 @@ wrapMutator(ElementP, 'removeAttribute', function (orig, args) {
 		}, function (v) {
 			var removed = observers.length ? elementChildren(this) : [];
 			d.set.call(this, v);
+			domMut.v++;
 			if (observers.length) queueMutation('childList', this, { removed: removed, added: elementChildren(this) });
 		});
 	}
@@ -1676,6 +1881,16 @@ wrapMutator(ElementP, 'removeAttribute', function (orig, args) {
 			queueMutation(this.nodeType === 3 ? 'characterData' : 'childList', this, {});
 		});
 	}
+	/* a text node's data and nodeValue changed: characterData (Zenix patch 0010) */
+	[[TextP, 'data'], [NodeP, 'nodeValue']].forEach(function (pd) {
+		var dd = pd[0] && Object.getOwnPropertyDescriptor(pd[0], pd[1]);
+		if (!dd || !dd.set) return;
+		accessor(pd[0], pd[1], dd.get, function (v) {
+			var old = observers.length ? dd.get.call(this) : null;
+			dd.set.call(this, v);
+			if (this.nodeType === 3 || this.nodeType === 8) queueMutation('characterData', this, { oldValue: old });
+		});
+	});
 	var c = Object.getOwnPropertyDescriptor(ElementP, 'className');
 	if (c && c.set) {
 		accessor(ElementP, 'className', c.get, function (v) {
@@ -1693,40 +1908,90 @@ wrapMutator(ElementP, 'removeAttribute', function (orig, args) {
 	}
 })();
 
-/* Observers of layout: report everything visible once */
-function IntersectionObserver(cb, opts) { this._cb = cb; this._els = []; this.root = (opts && opts.root) || null; this.rootMargin = (opts && opts.rootMargin) || '0px'; this.thresholds = [0]; }
+/* Observers of layout (Zenix patch 0010): the observed elements are looked at when the page has been laid out and
+ * then every half second while any is observed; IntersectionObserver reports an element's first state and every
+ * change of whether it is in the window (with rootMargin's first length; a lazy loader then fetches only what is
+ * seen, which a small machine needs), ResizeObserver its first size and every change */
+var layoutObs = [], layoutTimer = 0;
+function layoutTick() {
+	layoutTimer = 0;
+	layoutObs.slice().forEach(function (o) { try { o._check(); } catch (e) { reportError(e); } });
+	if (layoutObs.length) layoutTimer = setTimeout(layoutTick, 500);
+}
+function watchLayout(o, on) {
+	var i = layoutObs.indexOf(o);
+	if (on && i < 0) layoutObs.push(o);
+	if (!on && i >= 0) layoutObs.splice(i, 1);
+	if (on && !layoutTimer) layoutTimer = setTimeout(layoutTick, 0);
+}
+function laidOut(el) { return el.isConnected && !!docRect(el); }
+function IntersectionObserver(cb, opts) {
+	this._cb = cb; this._els = []; this.root = (opts && opts.root) || null;
+	this.rootMargin = (opts && opts.rootMargin) || '0px';
+	var t = opts && opts.threshold;
+	this.thresholds = t === undefined ? [0] : [].concat(t);
+	this._margin = parseFloat(this.rootMargin) || 0;
+}
 IntersectionObserver.prototype.observe = function (el) {
-	var self = this;
-	if (this._els.indexOf(el) >= 0) return;
-	this._els.push(el);
-	setTimeout(function () {
-		if (self._els.indexOf(el) < 0) return;
-		var r = el.getBoundingClientRect();
-		var entry = { target: el, isIntersecting: true, intersectionRatio: 1, boundingClientRect: r,
-			intersectionRect: r, rootBounds: new DOMRect(0, 0, innerWidth, innerHeight), time: performance.now() };
-		try { self._cb([entry], self); } catch (e) { reportError(e); }
-	}, 0);
+	for (var i = 0; i < this._els.length; i++) if (this._els[i].el === el) return;
+	this._els.push({ el: el, state: null });
+	watchLayout(this, true);
 };
-IntersectionObserver.prototype.unobserve = function (el) { var i = this._els.indexOf(el); if (i >= 0) this._els.splice(i, 1); };
-IntersectionObserver.prototype.disconnect = function () { this._els = []; };
+IntersectionObserver.prototype._check = function () {
+	var out = [], m = this._margin, vw = innerWidth, vh = innerHeight;
+	if (!document.documentElement || !laidOut(document.documentElement)) return;   /* (not laid out yet) */
+	var root = this.root && this.root.getBoundingClientRect ? this.root.getBoundingClientRect() : new DOMRect(0, 0, vw, vh);
+	this._els.forEach(function (e) {
+		var r = e.el.getBoundingClientRect();
+		var x0 = Math.max(r.left, root.left - m), y0 = Math.max(r.top, root.top - m);
+		var x1 = Math.min(r.right, root.right + m), y1 = Math.min(r.bottom, root.bottom + m);
+		var w = Math.max(0, x1 - x0), h = Math.max(0, y1 - y0), area = r.width * r.height;
+		var on = laidOut(e.el) && x1 >= x0 && y1 >= y0 && (area > 0 ? w * h > 0 : true);
+		var ratio = on ? (area > 0 ? Math.min(1, w * h / area) : 1) : 0;
+		if (e.state === on) return;
+		e.state = on;
+		out.push({ target: e.el, isIntersecting: on, intersectionRatio: ratio, boundingClientRect: r,
+			intersectionRect: on ? new DOMRect(x0, y0, w, h) : new DOMRect(0, 0, 0, 0), rootBounds: root, time: performance.now() });
+	});
+	if (out.length) this._cb(out, this);
+};
+IntersectionObserver.prototype.unobserve = function (el) {
+	this._els = this._els.filter(function (e) { return e.el !== el; });
+	if (!this._els.length) watchLayout(this, false);
+};
+IntersectionObserver.prototype.disconnect = function () { this._els = []; watchLayout(this, false); };
 IntersectionObserver.prototype.takeRecords = function () { return []; };
 global.IntersectionObserver = IntersectionObserver;
 
 function ResizeObserver(cb) { this._cb = cb; this._els = []; }
 ResizeObserver.prototype.observe = function (el) {
-	var self = this;
-	if (this._els.indexOf(el) >= 0) return;
-	this._els.push(el);
-	setTimeout(function () {
-		if (self._els.indexOf(el) < 0) return;
-		var r = el.getBoundingClientRect();
-		var size = [{ inlineSize: r.width, blockSize: r.height }];
-		try { self._cb([{ target: el, contentRect: r, borderBoxSize: size, contentBoxSize: size, devicePixelContentBoxSize: size }], self); }
-		catch (e) { reportError(e); }
-	}, 0);
+	for (var i = 0; i < this._els.length; i++) if (this._els[i].el === el) return;
+	this._els.push({ el: el, w: -1, h: -1 });
+	watchLayout(this, true);
 };
-ResizeObserver.prototype.unobserve = function (el) { var i = this._els.indexOf(el); if (i >= 0) this._els.splice(i, 1); };
-ResizeObserver.prototype.disconnect = function () { this._els = []; };
+ResizeObserver.prototype._check = function () {
+	var out = [];
+	this._els.forEach(function (e) {
+		if (!laidOut(e.el)) return;
+		var r = e.el.getBoundingClientRect(), cs = getComputedStyle(e.el);
+		var pw = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) +
+			(parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
+		var ph = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) +
+			(parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+		var w = Math.max(0, r.width - pw), h = Math.max(0, r.height - ph);
+		if (w === e.w && h === e.h) return;
+		e.w = w; e.h = h;
+		var cbox = [{ inlineSize: w, blockSize: h }], bbox = [{ inlineSize: r.width, blockSize: r.height }];
+		out.push({ target: e.el, contentRect: new DOMRect(parseFloat(cs.paddingLeft) || 0, parseFloat(cs.paddingTop) || 0, w, h),
+			borderBoxSize: bbox, contentBoxSize: cbox, devicePixelContentBoxSize: cbox });
+	});
+	if (out.length) this._cb(out, this);
+};
+ResizeObserver.prototype.unobserve = function (el) {
+	this._els = this._els.filter(function (e) { return e.el !== el; });
+	if (!this._els.length) watchLayout(this, false);
+};
+ResizeObserver.prototype.disconnect = function () { this._els = []; watchLayout(this, false); };
 global.ResizeObserver = ResizeObserver;
 global.PerformanceObserver = function () { this.observe = this.disconnect = function () {}; this.takeRecords = function () { return []; }; };
 global.PerformanceObserver.supportedEntryTypes = [];
@@ -2473,8 +2738,25 @@ MediaQueryList.prototype.removeListener = function () {};
 global.MediaQueryList = MediaQueryList;
 global.matchMedia = function (q) { return new MediaQueryList(toStr(q)); };
 
+/* an element's style before the page's first layout (a script while the page is parsed, DOMContentLoaded: NetSurf
+ * makes its boxes after them): its inline style and its tag's defaults, not "display: none" (Zenix patch 0010) */
+var BLOCK_TAGS = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BODY|DD|DETAILS|DIALOG|DIV|DL|DT|FIELDSET|FIGCAPTION|FIGURE|FOOTER|FORM|H[1-6]|HEADER|HGROUP|HR|HTML|MAIN|MENU|NAV|OL|P|PRE|SECTION|SUMMARY|UL|CENTER)$/;
+function earlyStyle(el) {
+	for (var n = el; n && n.nodeType === 1; n = n.parentNode)
+		if (n.hasAttribute('hidden') || (n.style && n.style.display === 'none') || /^(HEAD|SCRIPT|STYLE|TEMPLATE|TITLE|META|LINK)$/.test(n.tagName))
+			return { display: 'none' };
+	var t = el.tagName, st = el.style || {};
+	var d = st.display || (BLOCK_TAGS.test(t) ? 'block' : t === 'LI' ? 'list-item' : t === 'TABLE' ? 'table' :
+		t === 'TR' ? 'table-row' : t === 'TD' || t === 'TH' ? 'table-cell' : /^(INPUT|BUTTON|SELECT|TEXTAREA|IMG)$/.test(t) ? 'inline-block' : 'inline');
+	var bold = /^(B|STRONG|TH|H[1-6])$/.test(t);
+	for (var p = el.parentNode; !bold && p && p.nodeType === 1; p = p.parentNode) bold = /^(B|STRONG|TH|H[1-6])$/.test(p.tagName);
+	return { display: d, position: st.position || 'static', visibility: st.visibility || 'visible', opacity: st.opacity || '1',
+		fontWeight: st.fontWeight || (bold ? '700' : '400'), fontStyle: /^(I|EM|CITE|VAR)$/.test(t) ? 'italic' : 'normal',
+		width: st.width || 'auto', height: st.height || 'auto' };
+}
 global.getComputedStyle = function (el, pseudo) {
-	var c = (el && ns.computed(el)) || { display: 'none' };
+	var c = el && ns.computed(el);
+	if (!c) c = el && el.isConnected && !docRect(document.documentElement) ? earlyStyle(el) : { display: 'none' };
 	var props = {};
 	Object.keys(c).forEach(function (k) {
 		var kebab = k.indexOf('-') >= 0 ? k : camelToKebab(k);
@@ -2486,6 +2768,8 @@ global.getComputedStyle = function (el, pseudo) {
 			n = String(n);
 			if (hasOwn(props, n)) return props[n];
 			var v = inline ? inline.getPropertyValue(n) : '';
+			/* (a custom property: the CSS rewrite's value, Zenix patch 0010) */
+			if (!v && n.slice(0, 2) === '--' && ns.cssVar) v = ns.cssVar(n) || '';
 			return v || '';
 		},
 		getPropertyPriority: function () { return ''; },
@@ -2508,49 +2792,137 @@ global.getComputedStyle = function (el, pseudo) {
 	});
 };
 
-/* location: settable components navigate */
+/* location and history (Zenix patch 0010): a session history inside the page, as single-page apps need it:
+ * pushState and replaceState change the address that location reports (the window's address field is not
+ * changed), back, forward and go move in it with popstate (and hashchange when the fragment differs); a new
+ * fragment (location.hash, location.href = "#x", a click on a link to "#x" that nothing cancelled) is a new entry
+ * with hashchange and popstate and the element of that id scrolled into view, without loading the page again;
+ * any other address loads a page as before; back from the first entry goes to the page before */
+var pageURL = null;
+var sessionHist = null, sessionAt = 0;
 (function () {
 	var loc = global.__ns_location;
 	if (!loc) return;
-	function part(k) { return Object.getOwnPropertyDescriptor(loc, k); }
-	function setter(k, fix) {
-		var d = part(k) || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(loc), k);
-		var get = d && d.get ? d.get : function () { try { return new URL(loc.href)[k]; } catch (e) { return ''; } };
-		def(loc, k, { get: get, set: function (v) {
-			var u = new URL(loc.href);
-			u[k] = fix ? fix(v) : v;
-			if (k === 'hash') {
-				var oldURL = loc.href;
-				loc.href = u.href;
-				setTimeout(function () { global.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: oldURL, newURL: u.href })); }, 0);
-			} else loc.href = u.href;
+	var hrefD = Object.getOwnPropertyDescriptor(loc, 'href') || Object.getOwnPropertyDescriptor(Object.getPrototypeOf(loc), 'href');
+	var nativeHref = function () { return hrefD && hrefD.get ? hrefD.get.call(loc) : ''; };
+	var navigate = function (u) { if (hrefD && hrefD.set) hrefD.set.call(loc, u); };
+	var cur = function () { return pageURL || nativeHref(); };
+	var noHash = function (u) { var i = u.indexOf('#'); return i < 0 ? u : u.slice(0, i); };
+	var hist = function () { if (!sessionHist) sessionHist = [{ url: cur(), state: null }]; return sessionHist; };
+	global.__ns_hashNav = function (u) {
+		var old = cur();
+		if (u === old) return;
+		var h = hist();
+		h.splice(sessionAt + 1);
+		h.push({ url: u, state: null });
+		sessionAt = h.length - 1;
+		pageURL = u;
+		historyState = null;
+		var id = decodeURIComponent(u.slice(u.indexOf('#') + 1)), el = id && document.getElementById(id);
+		if (el && el.scrollIntoView) { try { el.scrollIntoView(); } catch (e) {} }
+		setTimeout(function () {
+			global.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+			global.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: old, newURL: u }));
+		}, 0);
+	};
+	var go = function (u) {
+		var abs;
+		try { abs = new URL(toStr(u), cur()).href; } catch (e) { navigate(u); return; }
+		if (abs.indexOf('#') >= 0 && noHash(abs) === noHash(cur())) global.__ns_hashNav(abs);
+		else navigate(abs);
+	};
+	def(loc, 'href', { get: cur, set: go, enumerable: true });
+	['hash', 'search', 'pathname', 'host', 'hostname', 'port', 'protocol'].forEach(function (k) {
+		def(loc, k, { get: function () { try { return new URL(cur())[k]; } catch (e) { return ''; } }, set: function (v) {
+			var u = new URL(cur());
+			u[k] = v;
+			go(u.href);
 		}, enumerable: true });
-	}
-	['hash', 'search', 'pathname', 'host', 'hostname', 'port', 'protocol'].forEach(function (k) { setter(k); });
-	def(loc, 'origin', { get: function () { try { return new URL(loc.href).origin; } catch (e) { return 'null'; } }, enumerable: true });
+	});
+	def(loc, 'origin', { get: function () { try { return new URL(cur()).origin; } catch (e) { return 'null'; } }, enumerable: true });
 	def(loc, 'ancestorOrigins', { value: [] });
-	method(loc, 'toString', function () { return loc.href; });
+	method(loc, 'assign', function (u) { go(u); });
+	var rep = loc.replace;
+	method(loc, 'replace', function (u) {
+		var abs;
+		try { abs = new URL(toStr(u), cur()).href; } catch (e) { abs = null; }
+		if (abs && abs.indexOf('#') >= 0 && noHash(abs) === noHash(cur())) {
+			hist()[sessionAt] = { url: abs, state: null };
+			pageURL = abs;
+			return;
+		}
+		if (typeof rep === 'function') rep.call(loc, u); else navigate(u);
+	});
+	method(loc, 'toString', function () { return cur(); });
 	method(loc, 'valueOf', function () { return loc; });
+	/* a link to a fragment of this page: an in-page entry (after the page's own handlers, which may cancel it) */
+	document.addEventListener('click', function (ev) {
+		if (ev.defaultPrevented || ev.button) return;
+		var a = ev.target && ev.target.closest && ev.target.closest('a[href]');
+		if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+		var href = a.getAttribute('href');
+		if (!href || href.indexOf('#') < 0) return;
+		var abs;
+		try { abs = new URL(href, cur()).href; } catch (e) { return; }
+		if (noHash(abs) !== noHash(cur())) return;
+		ev.preventDefault();
+		global.__ns_hashNav(abs);
+	});
 })();
-
-/* history: state kept in-page; the URL bar is not updated */
 var historyState = null;
 global.history = {
-	get length() { return 1; },
+	get length() { return sessionHist ? sessionHist.length : 1; },
 	get state() { return historyState; },
 	scrollRestoration: 'auto',
-	pushState: function (state, title, url) { historyState = state === undefined ? null : state; if (url) this._url(url); },
-	replaceState: function (state, title, url) { historyState = state === undefined ? null : state; if (url) this._url(url); },
-	back: function () {}, forward: function () {},
-	go: function (n) { if (!n) location.reload(); },
+	pushState: function (state, title, url) {
+		var h = sessionHist || (sessionHist = [{ url: location.href, state: historyState }]);
+		var u = this._url(url);
+		h.splice(sessionAt + 1);
+		h.push({ url: u, state: state === undefined ? null : state });
+		sessionAt = h.length - 1;
+		historyState = h[sessionAt].state;
+		pageURL = u;
+	},
+	replaceState: function (state, title, url) {
+		var h = sessionHist || (sessionHist = [{ url: location.href, state: null }]);
+		var u = this._url(url);
+		h[sessionAt] = { url: u, state: state === undefined ? null : state };
+		historyState = h[sessionAt].state;
+		pageURL = u;
+	},
+	back: function () { this.go(-1); },
+	forward: function () { this.go(1); },
+	go: function (n) {
+		n = Math.trunc(Number(n)) || 0;
+		if (!n) { location.reload(); return; }
+		var h = sessionHist, to = sessionAt + n;
+		if (!h || to < 0 || to >= h.length) {
+			if (n < 0 && sessionAt + n < 0 && ns.historyBack) ns.historyBack();
+			return;
+		}
+		var old = h[sessionAt].url, e = h[to];
+		sessionAt = to;
+		pageURL = e.url;
+		historyState = e.state;
+		setTimeout(function () {
+			global.dispatchEvent(new PopStateEvent('popstate', { state: e.state }));
+			var oh = old.indexOf('#') < 0 ? '' : old.slice(old.indexOf('#')), nh = e.url.indexOf('#') < 0 ? '' : e.url.slice(e.url.indexOf('#'));
+			if (oh !== nh) global.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: old, newURL: e.url }));
+		}, 0);
+	},
 	_url: function (url) {
+		if (url === undefined || url === null) return location.href;
 		try {
 			var u = new URL(toStr(url), location.href);
-			pageURL = u.href;
-		} catch (e) {}
+			if (u.origin !== new URL(location.href).origin && u.protocol !== 'file:')
+				throw new DOMException('the address is of another origin', 'SecurityError');
+			return u.href;
+		} catch (e) {
+			if (e instanceof DOMException) throw e;
+			return location.href;
+		}
 	}
 };
-var pageURL = null;
 
 /* navigator extras */
 var nav = global.navigator;
@@ -2709,55 +3081,250 @@ global.Option = function (text, value, dflt, sel) {
 	return o;
 };
 
-/* Intl (QuickJS-ng has none): enough for formatting not to throw */
+/* setTimeout(f, ms, ...args) and setInterval: the arguments after the delay passed to f (Zenix patch 0010) */
+['setTimeout', 'setInterval'].forEach(function (n) {
+	var orig = global[n];
+	if (typeof orig !== 'function') return;
+	global[n] = function (f, ms) {
+		if (typeof f === 'function') {
+			var g = f;
+			f = function () { domMut.v++; return g.apply(this, arguments); };
+		}
+		if (arguments.length > 2 && typeof f === 'function') {
+			var a = Array.prototype.slice.call(arguments, 2), fn = f;
+			f = function () { return fn.apply(global, a); };
+		}
+		return orig.call(global, f, ms);
+	};
+});
+
+/* Intl (QuickJS-ng has none). Zenix patch 0010: a small Intl for what pages show: numbers (grouping, fractions,
+ * percent, currency, compact), dates and times (the options' parts, UTC or local time), plural rules, relative times,
+ * lists and a collator that orders letters before case (also String.prototype.localeCompare). Locales: English
+ * (en, the default), Swedish (sv), German (de), French (fr); others are English. */
 if (typeof global.Intl === 'undefined') {
 	var Intl = {};
-	Intl.NumberFormat = function (loc, opts) { this._o = opts || {}; };
-	Intl.NumberFormat.prototype.format = function (n) {
-		var o = this._o;
-		var d = o.maximumFractionDigits !== undefined ? o.maximumFractionDigits : (o.style === 'percent' ? 0 : 3);
-		var v = o.style === 'percent' ? n * 100 : n;
-		var s = (+v).toFixed(Math.min(20, Math.max(0, o.minimumFractionDigits !== undefined ? Math.max(o.minimumFractionDigits, 0) : 0)));
-		if (o.minimumFractionDigits === undefined) s = String(Math.round(v * Math.pow(10, d)) / Math.pow(10, d));
-		var parts = s.split('.');
-		if (o.useGrouping !== false) parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-		s = parts.join('.');
-		if (o.style === 'currency') s = ({ USD: '$', EUR: '\u20ac', GBP: '\u00a3', JPY: '\u00a5' }[o.currency] || (o.currency + ' ')) + s;
-		if (o.style === 'percent') s += '%';
-		return s;
+	var LOC = {
+		en: { g: ',', d: '.', months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+			days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] },
+		sv: { g: ' ', d: ',', months: ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'],
+			days: ['söndag', 'måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag'] },
+		de: { g: '.', d: ',', months: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
+			days: ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'] },
+		fr: { g: ' ', d: ',', months: ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
+			days: ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'] }
 	};
-	Intl.NumberFormat.prototype.formatToParts = function (n) { return [{ type: 'integer', value: this.format(n) }]; };
-	Intl.NumberFormat.prototype.resolvedOptions = function () { return { locale: 'en-US', numberingSystem: 'latn' }; };
-	Intl.NumberFormat.supportedLocalesOf = function () { return ['en-US']; };
-	Intl.DateTimeFormat = function (loc, opts) { this._o = opts || {}; };
-	Intl.DateTimeFormat.prototype.format = function (d) {
-		d = d === undefined ? new Date() : new Date(d);
-		var o = this._o;
-		if (o.timeStyle || o.hour) return d.toLocaleTimeString ? d.toLocaleTimeString() : d.toTimeString().slice(0, 8);
-		var months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-		if (o.month === 'long' || o.month === 'short' || o.dateStyle === 'long' || o.dateStyle === 'medium') {
-			var m = months[d.getMonth()];
-			if (o.month === 'short' || o.dateStyle === 'medium') m = m.slice(0, 3);
-			return m + ' ' + d.getDate() + ', ' + d.getFullYear();
+	var intlLocale = function (l) {
+		l = Array.isArray(l) ? l[0] : l;
+		l = l ? String(l) : (navigator.language || 'en-US');
+		var lang = l.split(/[-_]/)[0].toLowerCase();
+		return { tag: LOC[lang] ? l : 'en-US', lang: LOC[lang] ? lang : 'en', region: (l.split(/[-_]/)[1] || '').toUpperCase() };
+	};
+	var CUR = { USD: '$', EUR: '€', GBP: '£', JPY: '¥', SEK: 'kr', NOK: 'kr', DKK: 'kr', CHF: 'CHF' };
+	Intl.NumberFormat = function (loc, opts) {
+		if (!(this instanceof Intl.NumberFormat)) return new Intl.NumberFormat(loc, opts);
+		var o = opts || {}, L = intlLocale(loc);
+		this._l = L;
+		this._o = o;
+		var cur = o.style === 'currency', cd = cur ? (o.currency === 'JPY' ? 0 : 2) : 0;
+		this._min = o.minimumFractionDigits !== undefined ? +o.minimumFractionDigits : cd;
+		this._max = o.maximumFractionDigits !== undefined ? Math.max(+o.maximumFractionDigits, this._min) :
+			Math.max(this._min, cur ? cd : (o.style === 'percent' ? 0 : 3));
+		this._sig = o.maximumSignificantDigits;
+	};
+	Intl.NumberFormat.prototype.formatToParts = function (n) {
+		var o = this._o, L = LOC[this._l.lang], parts = [], v = Number(n);
+		if (typeof n === 'bigint') v = Number(n);
+		if (isNaN(v)) return [{ type: 'nan', value: 'NaN' }];
+		var neg = v < 0 || (v === 0 && 1 / v < 0 && o.signDisplay === 'negative');
+		v = Math.abs(v);
+		if (o.style === 'percent') v *= 100;
+		var suffix = '';
+		if (o.notation === 'compact') {
+			var units = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+			for (var i = 0; i < units.length; i++) if (v >= units[i][0]) { v /= units[i][0]; suffix = units[i][1]; break; }
+			v = v < 100 && suffix ? Math.round(v * 10) / 10 : Math.round(v);
 		}
-		return (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear();
+		var s;
+		if (!isFinite(v)) s = '∞';
+		else if (this._sig) s = String(Number(v.toPrecision(this._sig)));
+		else {
+			s = v.toFixed(this._max);
+			if (this._max > this._min) s = s.replace(new RegExp('0{1,' + (this._max - this._min) + '}$'), '').replace(/\.$/, '');
+		}
+		var ip = s.split('.'), int = ip[0], frac = ip[1];
+		if (o.minimumIntegerDigits) while (int.length < o.minimumIntegerDigits) int = '0' + int;
+		if (o.useGrouping !== false && isFinite(v))
+			int = int.replace(/\B(?=(\d{3})+(?!\d))/g, L.g);
+		if (neg) parts.push({ type: 'minusSign', value: '-' });
+		else if (o.signDisplay === 'always' || (o.signDisplay === 'exceptZero' && v !== 0)) parts.push({ type: 'plusSign', value: '+' });
+		var sym = o.style === 'currency' ? (o.currencyDisplay === 'code' ? o.currency : (CUR[o.currency] || o.currency)) : null;
+		var before = sym && this._l.lang === 'en';
+		if (before) parts.push({ type: 'currency', value: sym });
+		parts.push({ type: 'integer', value: int });
+		if (frac) { parts.push({ type: 'decimal', value: L.d }); parts.push({ type: 'fraction', value: frac }); }
+		if (suffix) parts.push({ type: 'compact', value: suffix });
+		if (o.style === 'percent') parts.push({ type: 'percentSign', value: this._l.lang === 'en' ? '%' : ' %' });
+		if (sym && !before) { parts.push({ type: 'literal', value: ' ' }); parts.push({ type: 'currency', value: sym }); }
+		if (o.style === 'unit' && o.unit) parts.push({ type: 'unit', value: ' ' + o.unit });
+		return parts;
 	};
-	Intl.DateTimeFormat.prototype.formatToParts = function (d) { return [{ type: 'literal', value: this.format(d) }]; };
-	Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { locale: 'en-US', timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' }; };
-	Intl.DateTimeFormat.supportedLocalesOf = function () { return ['en-US']; };
-	Intl.Collator = function () {};
-	Intl.Collator.prototype.compare = function (a, b) { return a < b ? -1 : a > b ? 1 : 0; };
-	Intl.Collator.prototype.resolvedOptions = function () { return { locale: 'en-US' }; };
-	Intl.PluralRules = function () {};
-	Intl.PluralRules.prototype.select = function (n) { return n === 1 ? 'one' : 'other'; };
-	Intl.PluralRules.prototype.resolvedOptions = function () { return { locale: 'en-US', pluralCategories: ['one', 'other'] }; };
-	Intl.RelativeTimeFormat = function () {};
+	Intl.NumberFormat.prototype.format = function (n) {
+		return this.formatToParts(n).map(function (p) { return p.value; }).join('');
+	};
+	Intl.NumberFormat.prototype.resolvedOptions = function () {
+		return { locale: this._l.tag, numberingSystem: 'latn', style: this._o.style || 'decimal',
+			minimumFractionDigits: this._min, maximumFractionDigits: this._max, useGrouping: this._o.useGrouping !== false };
+	};
+	Intl.NumberFormat.supportedLocalesOf = function (l) { return [].concat(l || []).filter(function (x) { return !!LOC[String(x).split('-')[0]]; }); };
+	var pad2 = function (n) { return (n < 10 ? '0' : '') + n; };
+	Intl.DateTimeFormat = function (loc, opts) {
+		if (!(this instanceof Intl.DateTimeFormat)) return new Intl.DateTimeFormat(loc, opts);
+		var o = {}, k;
+		opts = opts || {};
+		for (k in opts) o[k] = opts[k];
+		if (o.dateStyle || o.timeStyle) {
+			if (o.dateStyle === 'full') { o.weekday = 'long'; o.month = 'long'; }
+			if (o.dateStyle === 'long') o.month = 'long';
+			if (o.dateStyle === 'medium') o.month = 'short';
+			if (o.dateStyle) { o.year = 'numeric'; o.day = 'numeric'; o.month = o.month || 'numeric'; }
+			if (o.timeStyle) { o.hour = 'numeric'; o.minute = '2-digit'; if (o.timeStyle !== 'short') o.second = '2-digit'; }
+		} else if (!o.weekday && !o.year && !o.month && !o.day && !o.hour && !o.minute && !o.second) {
+			o.year = 'numeric'; o.month = 'numeric'; o.day = 'numeric';
+		}
+		this._o = o;
+		this._l = intlLocale(loc);
+	};
+	Intl.DateTimeFormat.prototype.formatToParts = function (d) {
+		d = d === undefined ? new Date() : new Date(typeof d === 'object' ? d.getTime() : d);
+		var o = this._o, L = LOC[this._l.lang], en = this._l.lang === 'en', utc = o.timeZone && /^(UTC|GMT|Etc\/UTC)$/i.test(o.timeZone);
+		if (isNaN(d.getTime())) throw new RangeError('Invalid time value');
+		var Y = utc ? d.getUTCFullYear() : d.getFullYear(), M = utc ? d.getUTCMonth() : d.getMonth(),
+			D = utc ? d.getUTCDate() : d.getDate(), W = utc ? d.getUTCDay() : d.getDay(),
+			h = utc ? d.getUTCHours() : d.getHours(), mi = utc ? d.getUTCMinutes() : d.getMinutes(), se = utc ? d.getUTCSeconds() : d.getSeconds();
+		var parts = [], lit = function (v) { parts.push({ type: 'literal', value: v }); }, part = function (t, v) { parts.push({ type: t, value: String(v) }); };
+		var h12 = o.hour12 !== undefined ? o.hour12 : (o.hourCycle ? /h1[12]/.test(o.hourCycle) : en && this._l.region !== 'GB');
+		var date = o.year || o.month || o.day, num = o.month === 'numeric' || o.month === '2-digit' || (!o.month && date);
+		var yv = o.year === '2-digit' ? pad2(Y % 100) : Y, dv = o.day === '2-digit' ? pad2(D) : D;
+		var mv = o.month === 'long' ? L.months[M] : o.month === 'short' ? L.months[M].slice(0, 3) : o.month === 'narrow' ? L.months[M][0] :
+			o.month === '2-digit' ? pad2(M + 1) : M + 1;
+		if (o.weekday) {
+			var wd = o.weekday === 'long' ? L.days[W] : L.days[W].slice(0, o.weekday === 'narrow' ? 1 : 3);
+			part('weekday', wd);
+			if (date) lit(en ? ', ' : ' ');
+		}
+		if (date) {
+			if (num) {
+				var seq = en ? [['month', mv], ['day', dv], ['year', yv]] : this._l.lang === 'sv' ? [['year', yv], ['month', pad2(M + 1)], ['day', pad2(D)]] : [['day', dv], ['month', mv], ['year', yv]];
+				var sep = en ? '/' : this._l.lang === 'sv' ? '-' : this._l.lang === 'de' ? '.' : '/', first = true;
+				seq.forEach(function (x) { if (!o[x[0]] && (o.year || o.month || o.day)) return; if (!first) lit(sep); first = false; part(x[0], x[1]); });
+			} else if (en) {
+				if (o.month) part('month', mv);
+				if (o.day) { lit(' '); part('day', dv); }
+				if (o.year) { lit(o.day ? ', ' : ' '); part('year', yv); }
+			} else {
+				if (o.day) { part('day', dv); lit(this._l.lang === 'de' ? '. ' : ' '); }
+				if (o.month) part('month', mv);
+				if (o.year) { lit(' '); part('year', yv); }
+			}
+		}
+		if (o.hour || o.minute || o.second) {
+			if (date || o.weekday) lit(en ? ', ' : ' ');
+			var hv = h12 ? (h % 12 || 12) : h;
+			if (o.hour) part('hour', o.hour === '2-digit' || (!h12 && o.minute) ? pad2(hv) : hv);
+			if (o.minute) { if (o.hour) lit(':'); part('minute', pad2(mi)); }
+			if (o.second) { lit(':'); part('second', pad2(se)); }
+			if (h12 && o.hour) { lit(' '); part('dayPeriod', h < 12 ? 'AM' : 'PM'); }
+			if (o.timeZoneName) { lit(' '); part('timeZoneName', utc ? 'UTC' : 'GMT' + (d.getTimezoneOffset() > 0 ? '-' : '+') + Math.abs(d.getTimezoneOffset() / 60)); }
+		}
+		return parts;
+	};
+	Intl.DateTimeFormat.prototype.format = function (d) {
+		return this.formatToParts(d).map(function (p) { return p.value; }).join('');
+	};
+	Intl.DateTimeFormat.prototype.formatRange = function (a, b) { return this.format(a) + ' – ' + this.format(b); };
+	Intl.DateTimeFormat.prototype.resolvedOptions = function () {
+		return { locale: this._l.tag, timeZone: this._o.timeZone || 'UTC', calendar: 'gregory', numberingSystem: 'latn' };
+	};
+	Intl.DateTimeFormat.supportedLocalesOf = Intl.NumberFormat.supportedLocalesOf;
+	var fold = function (s, accents) {
+		s = String(s).normalize('NFD');
+		return accents ? s.toLowerCase() : s.replace(/[̀-ͯ]/g, '').toLowerCase();
+	};
+	Intl.Collator = function (loc, opts) {
+		if (!(this instanceof Intl.Collator)) return new Intl.Collator(loc, opts);
+		var o = opts || {}, sens = o.sensitivity || 'variant', num = !!o.numeric;
+		this._o = o;
+		this.compare = function (a, b) {
+			a = String(a); b = String(b);
+			var cmp = function (x, y) {
+				if (num) {
+					var xs = x.match(/\d+|\D+/g) || [], ys = y.match(/\d+|\D+/g) || [];
+					for (var i = 0; i < xs.length && i < ys.length; i++) {
+						if (xs[i] === ys[i]) continue;
+						if (/^\d/.test(xs[i]) && /^\d/.test(ys[i])) return +xs[i] - +ys[i] < 0 ? -1 : 1;
+						return xs[i] < ys[i] ? -1 : 1;
+					}
+					return xs.length - ys.length < 0 ? -1 : xs.length > ys.length ? 1 : 0;
+				}
+				return x < y ? -1 : x > y ? 1 : 0;
+			};
+			var r = cmp(fold(a, false), fold(b, false));
+			if (r || sens === 'base') return r;
+			r = cmp(fold(a, true), fold(b, true));
+			if (r || sens === 'accent') return r;
+			if (sens === 'case' || sens === 'variant') {
+				/* lower case first, as ICU's root collation */
+				r = cmp(b, a);
+			}
+			return r;
+		};
+	};
+	Intl.Collator.prototype.resolvedOptions = function () { return { locale: 'en-US', sensitivity: this._o.sensitivity || 'variant' }; };
+	Intl.Collator.supportedLocalesOf = Intl.NumberFormat.supportedLocalesOf;
+	Intl.PluralRules = function (loc, opts) {
+		if (!(this instanceof Intl.PluralRules)) return new Intl.PluralRules(loc, opts);
+		this._ord = opts && opts.type === 'ordinal';
+		this._l = intlLocale(loc);
+	};
+	Intl.PluralRules.prototype.select = function (n) {
+		n = Number(n);
+		if (this._ord && this._l.lang === 'en') {
+			var t = n % 10, h = n % 100;
+			return t === 1 && h !== 11 ? 'one' : t === 2 && h !== 12 ? 'two' : t === 3 && h !== 13 ? 'few' : 'other';
+		}
+		if (this._ord) return 'other';
+		if (this._l.lang === 'fr') return n >= 0 && n < 2 ? 'one' : 'other';
+		return n === 1 ? 'one' : 'other';
+	};
+	Intl.PluralRules.prototype.resolvedOptions = function () { return { locale: this._l.tag, pluralCategories: this._ord ? ['few', 'one', 'two', 'other'] : ['one', 'other'] }; };
+	Intl.RelativeTimeFormat = function (loc, opts) {
+		if (!(this instanceof Intl.RelativeTimeFormat)) return new Intl.RelativeTimeFormat(loc, opts);
+		this._o = opts || {};
+	};
 	Intl.RelativeTimeFormat.prototype.format = function (v, u) {
-		var a = Math.abs(v), unit = a === 1 ? u.replace(/s$/, '') : u.replace(/s?$/, 's');
-		return v < 0 ? a + ' ' + unit + ' ago' : 'in ' + a + ' ' + unit;
+		v = Number(v);
+		u = String(u).replace(/s$/, '');
+		if (this._o.numeric === 'auto') {
+			var w = { day: ['yesterday', 'today', 'tomorrow'], year: ['last year', 'this year', 'next year'],
+				month: ['last month', 'this month', 'next month'], week: ['last week', 'this week', 'next week'] }[u];
+			if (w && v >= -1 && v <= 1) return w[v + 1];
+			if (u === 'second' && v === 0) return 'now';
+		}
+		var a = Math.abs(v), unit = a === 1 ? u : u + 's';
+		return v < 0 || (v === 0 && 1 / v < 0) ? a + ' ' + unit + ' ago' : 'in ' + a + ' ' + unit;
 	};
-	Intl.ListFormat = function () {};
-	Intl.ListFormat.prototype.format = function (l) { l = Array.from(l); return l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; };
+	Intl.ListFormat = function (loc, opts) {
+		if (!(this instanceof Intl.ListFormat)) return new Intl.ListFormat(loc, opts);
+		this._o = opts || {};
+		this._l = intlLocale(loc);
+	};
+	Intl.ListFormat.prototype.format = function (l) {
+		l = Array.from(l);
+		var word = this._o.type === 'disjunction' ? { en: 'or', sv: 'eller', de: 'oder', fr: 'ou' } : { en: 'and', sv: 'och', de: 'und', fr: 'et' };
+		var w = word[this._l.lang], comma = this._l.lang === 'en' && l.length > 2 ? ', ' : ' ';
+		return l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + comma + w + ' ' + l[l.length - 1];
+	};
 	Intl.Segmenter = function () {};
 	Intl.Segmenter.prototype.segment = function (s) { return Array.from(s).map(function (c, i) { return { segment: c, index: i, input: s }; }); };
 	Intl.DisplayNames = function () {};
@@ -2765,8 +3332,29 @@ if (typeof global.Intl === 'undefined') {
 	Intl.getCanonicalLocales = function (l) { return l ? [].concat(l) : []; };
 	Intl.supportedValuesOf = function () { return []; };
 	global.Intl = Intl;
-	if (!Number.prototype.toLocaleString || (1234).toLocaleString() === '1234')
-		Number.prototype.toLocaleString = function (loc, opts) { return new Intl.NumberFormat(loc, opts).format(this); };
+	Number.prototype.toLocaleString = function (loc, opts) { return new Intl.NumberFormat(loc, opts).format(this); };
+	BigInt.prototype.toLocaleString = function (loc, opts) { return new Intl.NumberFormat(loc, opts).format(this); };
+	var dtl = function (dflt) {
+		return function (loc, opts) {
+			var o = {}, k, any = false;
+			opts = opts || {};
+			for (k in opts) { o[k] = opts[k]; if (/^(weekday|year|month|day|hour|minute|second|dateStyle|timeStyle)$/.test(k)) any = true; }
+			if (!any) for (k in dflt) o[k] = dflt[k];
+			return new Intl.DateTimeFormat(loc, o).format(this);
+		};
+	};
+	Date.prototype.toLocaleDateString = dtl({ year: 'numeric', month: 'numeric', day: 'numeric' });
+	Date.prototype.toLocaleTimeString = dtl({ hour: 'numeric', minute: '2-digit', second: '2-digit' });
+	Date.prototype.toLocaleString = dtl({ year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+	var collators = {};
+	String.prototype.localeCompare = function (that, loc, opts) {
+		var key = opts ? JSON.stringify(opts) : '';
+		var c = collators[key] || (collators[key] = new Intl.Collator(loc, opts));
+		return c.compare(toStr(this), toStr(that));
+	};
+	Array.prototype.toLocaleString = function (loc, opts) {
+		return this.map(function (x) { return x === null || x === undefined ? '' : x.toLocaleString(loc, opts); }).join(',');
+	};
 }
 
 /* ------------------------------------------------------------------ */
@@ -2791,7 +3379,7 @@ accessor(DocP, 'fullscreenElement', function () { return null; });
 accessor(DocP, 'fullscreenEnabled', function () { return false; });
 accessor(DocP, 'pointerLockElement', function () { return null; });
 accessor(DocP, 'currentScript', function () { return currentScript; });
-accessor(DocP, 'forms', function () { return NodeList(qsa(this, 'form')); });
+accessor(DocP, 'forms', function () { return NodeList(qsa(this, 'form').map(nameForm)); });
 accessor(DocP, 'images', function () { return NodeList(qsa(this, 'img')); });
 accessor(DocP, 'links', function () { return NodeList(qsa(this, 'a[href],area[href]')); });
 accessor(DocP, 'scripts', function () { return NodeList(qsa(this, 'script')); });

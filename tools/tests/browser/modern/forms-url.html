@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html data-test="forms-url"><head><meta charset="utf-8"><title>forms-url</title>
+<script src="harness.js"></script></head>
+<body><h1>Forms, FormData, URL</h1>
+<form id="f" action="get.html" method="get">
+  <input name="user" value="anna">
+  <input name="pw" type="password" value="hemligt">
+  <input name="agree" type="checkbox" checked>
+  <input name="news" type="checkbox">
+  <input name="size" type="radio" value="s"><input name="size" type="radio" value="m" checked>
+  <select name="city"><option>Lund</option><option selected value="gbg">Göteborg</option></select>
+  <select name="tags" multiple><option selected>a</option><option>b</option><option selected>c</option></select>
+  <textarea name="note">rad 1
+rad 2</textarea>
+  <input name="off" disabled value="x">
+  <input name="req" required>
+  <input name="mail" type="email" value="not-an-email">
+  <button name="go" value="1">Send</button>
+</form>
+<script>
+var f = document.getElementById('f');
+T.test('form.elements by name and index', function () {
+    return f.elements.user.value === 'anna' && f.elements.length >= 12 && f.elements[0].name === 'user' && f.user === f.elements.user;
+});
+T.test('input value, defaultValue, checked', function () {
+    var u = f.elements.user;
+    u.value = 'bo';
+    return u.value === 'bo' && u.defaultValue === 'anna' && u.getAttribute('value') === 'anna' && f.elements.agree.checked && !f.elements.news.checked;
+});
+T.test('select: value, selectedIndex, options, multiple', function () {
+    var s = f.elements.city;
+    var r = s.value === 'gbg' && s.selectedIndex === 1 && s.options.length === 2 && s.options[0].text === 'Lund';
+    s.value = 'Lund';
+    var sel = Array.from(f.elements.tags.selectedOptions).map(function (o) { return o.value; }).join();
+    return r && s.selectedIndex === 0 && sel === 'a,c';
+});
+T.test('radio group value (RadioNodeList)', function () {
+    return f.elements.size.value === 'm' && f.elements.size.length === 2;
+});
+T.test('FormData from a form', function () {
+    f.elements.user.value = 'anna'; f.elements.city.value = 'gbg';
+    var d = new FormData(f);
+    return d.get('user') === 'anna' && d.get('agree') === 'on' && !d.has('news') && d.get('size') === 'm' && d.get('city') === 'gbg' &&
+        d.getAll('tags').join() === 'a,c' && !d.has('off') && !d.has('go') && d.get('note').indexOf('rad 2') > 0;
+});
+T.test('FormData: append, set, delete, entries', function () {
+    var d = new FormData();
+    d.append('a', '1'); d.append('a', '2'); d.set('b', '3'); d.delete('x');
+    var keys = []; for (var e of d.entries()) keys.push(e[0] + '=' + e[1]);
+    return keys.join('&') === 'a=1&a=2&b=3' && d.getAll('a').length === 2;
+});
+T.test('URLSearchParams from FormData, encoding', function () {
+    var d = new FormData(); d.append('q', 'räk & mörgås'); d.append('n', '1');
+    return new URLSearchParams(d).toString() === 'q=r%C3%A4k+%26+m%C3%B6rg%C3%A5s&n=1';
+});
+T.test('checkValidity, validity, required, email', function () {
+    var ok1 = f.checkValidity();
+    var req = f.elements.req;
+    var r = !ok1 && req.validity.valueMissing && !req.checkValidity() && f.elements.mail.validity.typeMismatch;
+    req.value = 'x'; f.elements.mail.value = 'a@b.se';
+    return r && f.checkValidity() && req.validity.valid;
+});
+T.test('setCustomValidity and validationMessage', function () {
+    var i = f.elements.user;
+    i.setCustomValidity('nej');
+    var r = !i.checkValidity() && i.validationMessage === 'nej' && i.validity.customError;
+    i.setCustomValidity('');
+    return r && i.checkValidity();
+});
+T.test('form.reset restores defaults and fires reset', function () {
+    var fired = 0;
+    f.addEventListener('reset', function () { fired++; });
+    f.elements.user.value = 'zz'; f.elements.news.checked = true;
+    f.reset();
+    return fired === 1 && f.elements.user.value === 'anna' && !f.elements.news.checked;
+});
+T.test('submit event with preventDefault, requestSubmit, submitter', function () {
+    var n = 0, sub;
+    f.addEventListener('submit', function (e) { n++; sub = e.submitter; e.preventDefault(); });
+    f.elements.req.value = 'x'; f.elements.mail.value = 'a@b.se';
+    f.requestSubmit(f.elements.go);
+    return n === 1 && sub === f.elements.go && location.href.indexOf('get.html') < 0;
+});
+T.test('input and change events from script', function () {
+    var log = [];
+    var u = f.elements.user;
+    u.addEventListener('input', function () { log.push('i'); });
+    u.addEventListener('change', function () { log.push('c'); });
+    u.value = 'q';
+    u.dispatchEvent(new Event('input', { bubbles: true })); u.dispatchEvent(new Event('change', { bubbles: true }));
+    return log.join('') === 'ic';
+});
+T.test('URL parsing: parts', function () {
+    var u = new URL('https://user:pw@example.com:8080/a/b.html?x=1&y=%C3%A5#frag');
+    return u.protocol === 'https:' && u.hostname === 'example.com' && u.port === '8080' && u.pathname === '/a/b.html' &&
+        u.search === '?x=1&y=%C3%A5' && u.hash === '#frag' && u.origin === 'https://example.com:8080' && u.username === 'user' &&
+        u.searchParams.get('y') === 'å';
+});
+T.test('URL: relative resolution and setters', function () {
+    var u = new URL('../c/d?e=f', 'https://h.se/a/b/');
+    u.searchParams.set('g', 'h i'); u.hash = 'x';
+    return new URL('/root', 'https://h.se/a/b').href === 'https://h.se/root' && u.href === 'https://h.se/a/c/d?e=f&g=h+i#x';
+});
+T.test('URL: invalid throws, canParse, toString/JSON', function () {
+    var bad = false;
+    try { new URL('nope'); } catch (e) { bad = e instanceof TypeError; }
+    var u = new URL('https://h.se/');
+    return bad && JSON.stringify({ u: u }) === '{"u":"https://h.se/"}' && String(u) === 'https://h.se/' && (typeof URL.canParse !== 'function' || URL.canParse('https://x.y/'));
+});
+T.test('URLSearchParams: parse, append, getAll, delete, sort, iterate', function () {
+    var p = new URLSearchParams('?b=2&a=1&a=3&c=%20x+y');
+    p.append('d', '4'); p.delete('b'); p.sort();
+    var keys = []; p.forEach(function (v, k) { keys.push(k); });
+    return p.getAll('a').join() === '1,3' && p.get('c') === ' x y' && keys.join('') === 'aacd' && p.toString() === 'a=1&a=3&c=+x+y&d=4' &&
+        new URLSearchParams({ k: 'v' }).toString() === 'k=v' && p.has('d') && p.size === 4;
+});
+T.test('encodeURIComponent and decodeURIComponent', function () {
+    return encodeURIComponent('å /?') === '%C3%A5%20%2F%3F' && decodeURIComponent('%E2%82%AC') === '€' && encodeURI('a b#c') === 'a%20b#c';
+});
+T.end();
+</script>
+</body></html>

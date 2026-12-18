@@ -17,6 +17,7 @@
 # machine with too little memory (8 MB of fast RAM holding the pretend card): the warning and the low-memory path.
 # Step 3 (section 14): a third and a fourth start: the script pages in zenith-web (no JavaScript) and, after F6, in
 # zenith-web-js (document.write, the DOM, a timer, a click handler, a form checked by its script, a script-heavy page,
+# two pages of D90's modern-web corpus (es-syntax, spa: their checks all pass, the page turns green),
 # a runaway loop stopped by the time limit and one by Esc), F6 back, the setting "Always use JavaScript" followed by the
 # next start and turned off with Shift+F6. ZWEB_ONLY=js runs that part alone (no step 1 and 2, no other boot);
 # ZWEB_ONLY=sites the boot with 64 MB alone (Aminet's front page in zenith-web; the partner's sites in zenith-web-js);
@@ -40,7 +41,7 @@ tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exi
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 320M >"$OUT/resize.log" 2>&1 ||
     { echo "FAIL the image could not be grown"; exit 1; }
 P=$OUT/pages; rm -rf "$P"; mkdir -p "$P"
-cp tools/tests/browser/* "$P/" && python3 tools/browser-check.py pics "$P" || { echo "FAIL the test pages"; exit 1; }
+cp -r tools/tests/browser/* "$P/" && python3 tools/browser-check.py pics "$P" || { echo "FAIL the test pages"; exit 1; }
 # copies of Aminet and the partner's sites (tools/browser-sites.py: fetched now, never kept in the repository); without
 # internet their parts are left out and the checks say SKIP
 SITES=$OUT/sites; rm -rf "$SITES"; mkdir -p "$SITES"
@@ -131,7 +132,7 @@ for f in local index page2 back scrolled tls cookie tab2 tab1 closed form get ty
     debugfs -R "dump /home/user/zw-$f.raw $OUT/zw-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zw-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$f.raw" 1024 640 4 "$OUT/zw-$f.png" >/dev/null 2>&1
 done
-for f in nojs js click short sent heavy loop esc lastguide salary droppoint aminet64 back setting off; do
+for f in nojs js click short sent heavy modern-es modern-spa loop esc lastguide salary droppoint aminet64 back setting off; do
     debugfs -R "dump /home/user/zwjs-$f.raw $OUT/zwjs-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zwjs-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zwjs-$f.raw" 1024 640 4 "$OUT/zwjs-$f.png" >/dev/null 2>&1
 done

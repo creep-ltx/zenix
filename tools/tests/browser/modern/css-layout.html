@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html data-test="css-layout"><head><meta charset="utf-8"><title>css-layout</title>
+<script src="harness.js"></script>
+<style>
+:root { --main: rgb(32, 96, 160); --pad: 10px; --w: 100px; }
+body { margin: 0; font-family: sans-serif; }
+.row { display: flex; width: 600px; }
+.row > div { height: 20px; }
+#a1 { flex: 1; } #a2 { flex: 2; } #a3 { width: 100px; }
+.wrap { display: flex; flex-wrap: wrap; width: 300px; gap: 10px; }
+.wrap > div { width: 140px; height: 20px; }
+.center { display: flex; justify-content: space-between; align-items: center; width: 400px; height: 100px; }
+.center > div { width: 50px; height: 20px; }
+.col { display: flex; flex-direction: column; width: 200px; }
+.col > div { height: 15px; }
+.grid { display: grid; grid-template-columns: 1fr 2fr 100px; width: 400px; column-gap: 0; }
+.grid > div { height: 20px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 320px; }
+.grid3 > div { height: 20px; }
+#vars { background: var(--main); padding: var(--pad); width: var(--w); height: 20px; }
+#fallback { width: var(--nothing, 77px); height: 5px; }
+#calc { width: calc(50% - 2 * var(--pad)); height: 10px; }
+#calc-box { width: 400px; }
+@media (min-width: 1px) { #mq { width: 123px; } }
+@media (max-width: 1px) { #mq { width: 9px; } }
+@media print { #mq { width: 1px; } }
+#mq { height: 4px; }
+#fixed { position: fixed; top: 0; right: 0; width: 50px; height: 20px; }
+#abs-wrap { position: relative; width: 300px; height: 60px; }
+#abs { position: absolute; right: 10px; bottom: 5px; width: 40px; height: 10px; }
+#sticky { position: sticky; top: 0; height: 10px; }
+#tr { transform: translateX(20px); width: 10px; height: 10px; }
+#bb { box-sizing: border-box; width: 100px; padding: 10px; border: 5px solid black; height: 30px; }
+#mx { margin: 0 auto; width: 200px; height: 5px; }
+#minmax { width: 50%; max-width: 150px; min-width: 20px; height: 5px; }
+.hidden { display: none; }
+#rem { width: 10rem; height: 1em; font-size: 10px; }
+#rem1 { width: 1rem; height: 2px; }
+#em1 { width: 1em; height: 2px; font-size: 10px; }
+#inl { display: inline-block; width: 30px; height: 10px; }
+</style></head>
+<body>
+<div class="row" id="row"><div id="a1"></div><div id="a2"></div><div id="a3"></div></div>
+<div class="wrap"><div id="w1"></div><div id="w2"></div><div id="w3"></div></div>
+<div class="center"><div id="c1"></div><div id="c2"></div><div id="c3"></div></div>
+<div class="col"><div id="k1"></div><div id="k2"></div></div>
+<div class="grid"><div id="g1"></div><div id="g2"></div><div id="g3"></div><div id="g4"></div></div>
+<div class="grid3"><div id="h1"></div><div id="h2"></div><div id="h3"></div><div id="h4"></div></div>
+<div id="vars"></div><div id="fallback"></div>
+<div id="calc-box"><div id="calc"></div></div>
+<div id="mq"></div>
+<div id="fixed"></div>
+<div id="abs-wrap"><div id="abs"></div></div>
+<div id="sticky"></div>
+<div id="tr"></div>
+<div id="bb"></div>
+<div id="mx"></div>
+<div style="width:400px"><div id="minmax"></div></div>
+<div id="hid" class="hidden">x</div>
+<div id="rem"></div><div id="rem1"></div><div id="em1"></div>
+<div><span id="inl"></span></div>
+<script>
+function R(id) { return document.getElementById(id).getBoundingClientRect(); }
+function near(a, b) { return Math.abs(a - b) <= 1; }
+addEventListener('load', function () { setTimeout(run, 30); });
+function run() {
+T.test('flex: grow shares the free space', function () {
+    var a = R('a1'), b = R('a2'), c = R('a3');
+    return near(a.width, 500 / 3) && near(b.width, 1000 / 3) && near(c.width, 100) && near(a.top, c.top) && near(b.left, a.right);
+});
+T.test('flex: wrap and gap', function () {
+    var a = R('w1'), b = R('w2'), c = R('w3');
+    return near(b.left - a.right, 10) && near(a.top, b.top) && near(c.top - a.bottom, 10) && near(c.left, a.left);
+});
+T.test('flex: justify-content space-between, align-items center', function () {
+    var a = R('c1'), b = R('c2'), c = R('c3');
+    return near(a.left, 0) && near(c.right, 400) && near(b.left, 175) && near(a.top - R('c1').top, 0) && near(a.top, a.top) &&
+        near(b.top - b.top, 0) && near((a.top + a.bottom) / 2, document.querySelector('.center').getBoundingClientRect().top + 50);
+});
+T.test('flex: column direction', function () {
+    var a = R('k1'), b = R('k2');
+    return near(b.top, a.bottom) && near(a.left, b.left) && near(a.width, 200);
+});
+T.test('grid: fr columns and a fixed one, rows', function () {
+    var a = R('g1'), b = R('g2'), c = R('g3'), d = R('g4');
+    return near(a.width, 100) && near(b.width, 200) && near(c.width, 100) && near(d.top, a.bottom) && near(d.left, a.left);
+});
+T.test('grid: repeat() and gap', function () {
+    var a = R('h1'), b = R('h2'), d = R('h4');
+    return near(a.width, 100) && near(b.left - a.right, 10) && near(d.top - a.bottom, 10);
+});
+T.test('custom properties: var() in width, padding and colour', function () {
+    var v = R('vars');
+    return near(v.width, 120) && near(v.height, 40) && getComputedStyle(document.getElementById('vars')).backgroundColor === 'rgb(32, 96, 160)';
+});
+T.test('custom properties: the fallback value', function () { return near(R('fallback').width, 77); });
+T.test('calc() with percent and var()', function () { return near(R('calc').width, 180); });
+T.test('media queries: min-width applies, max-width and print do not', function () {
+    return near(R('mq').width, 123) && matchMedia('(min-width: 1px)').matches && !matchMedia('print').matches;
+});
+T.test('position: fixed at the window corner', function () {
+    var f = R('fixed');
+    return near(f.top, 0) && near(f.right, innerWidth) && near(f.width, 50);
+});
+T.test('position: absolute in a relative box', function () {
+    var w = R('abs-wrap'), a = R('abs');
+    return near(a.right, w.right - 10) && near(a.bottom, w.bottom - 5);
+});
+T.test('position: sticky keeps its place in the flow', function () {
+    return near(R('sticky').top, R('abs-wrap').bottom) && getComputedStyle(document.getElementById('sticky')).position === 'sticky';
+});
+T.test('transform: translateX moves the box', function () { return near(R('tr').left, 20); });
+T.test('box-sizing: border-box', function () {
+    var b = R('bb');
+    return near(b.width, 100) && near(b.height, 30) && document.getElementById('bb').clientWidth === 90;
+});
+T.test('margin auto centres a block', function () { var m = R('mx'); return near(m.left, (innerWidth - 200) / 2); });
+T.test('max-width caps a percent width', function () { return near(R('minmax').width, 150); });
+T.test('display none: no box, offsetParent null', function () {
+    var h = document.getElementById('hid');
+    return R('hid').width === 0 && h.offsetParent === null && h.offsetHeight === 0;
+});
+T.test('rem and em units', function () {
+    var r = R('rem'), one = R('rem1').width, em = R('em1').width;
+    return one > 8 && Math.abs(r.width - 10 * one) <= 10 && near(r.height, em);
+});
+T.test('inline-block size', function () { var r = R('inl'); return near(r.width, 30) && near(r.height, 10); });
+T.test('offsetWidth, offsetTop, clientHeight, scrollHeight', function () {
+    var e = document.getElementById('row');
+    return e.offsetWidth === 600 && e.offsetTop === 0 && e.clientHeight === 20 && document.documentElement.scrollHeight > 300;
+});
+T.test('CSS.supports and getComputedStyle of a custom property', function () {
+    return typeof CSS !== 'undefined' && CSS.supports('display', 'flex') && !CSS.supports('display', 'nonsense') &&
+        getComputedStyle(document.documentElement).getPropertyValue('--pad').trim() === '10px';
+});
+T.end();
+}
+</script>
+</body></html>

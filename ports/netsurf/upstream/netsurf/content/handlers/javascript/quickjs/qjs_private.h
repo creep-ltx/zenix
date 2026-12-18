@@ -69,6 +69,9 @@ void qjs_platform_console(const char *text);
 int qjs_platform_thread_ok(struct jsheap *heap);
 /* compiled bytecode kept by the front end (NAME and KEY, the source's hash, name it): a copy (malloc) or NULL; put
  * keeps one (the caller's buffer stays the caller's) */
+/* (Zenix patch 0010) a CSS custom property's value as the front end's CSS
+ * rewrite keeps it (zcssvar.c), or NULL */
+const char *qjs_platform_css_var(const char *name);
 uint8_t *qjs_platform_cache_get(const char *name, uint32_t key, size_t *len);
 void qjs_platform_cache_put(const char *name, uint32_t key, const uint8_t *bc, size_t len);
 

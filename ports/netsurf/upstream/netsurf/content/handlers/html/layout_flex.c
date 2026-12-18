@@ -89,6 +89,10 @@ struct flex_line_data {
 /**
  * Flex layout context
  */
+/* the gap between flex items and lines (Zenix patch 0010): zenith-web-js's copy
+ * of this file only (ZWEB_JS, netsurf.mk); zenith-web's lays out as 3.11 */
+#define FLEX_GAP(ctx) ((ctx)->gap)
+
 struct flex_ctx {
 	html_content *content;
 	const struct box *flex;
@@ -103,6 +107,9 @@ struct flex_ctx {
 	bool horizontal;
 	bool main_reversed;
 	enum css_flex_wrap_e wrap;
+#ifdef ZWEB_JS
+	int gap;	/* column-gap between items and lines, px (Zenix patch 0010) */
+#endif
 
 	struct flex_items {
 		size_t count;
@@ -170,6 +177,22 @@ static struct flex_ctx *layout_flex_ctx__create(
 	ctx->wrap = css_computed_flex_wrap(flex->style);
 	ctx->horizontal = lh__flex_main_is_horizontal(flex);
 	ctx->main_reversed = lh__flex_direction_reversed(flex);
+
+#ifdef ZWEB_JS
+	/* gap (Zenix patch 0010): libcss 0.9.2 has column-gap only; it is
+	 * taken between the items and between the lines (zenith-web-js's
+	 * CSS rewrite writes gap: as column-gap:) */
+	{
+		css_fixed len = 0;
+		css_unit unit = CSS_UNIT_PX;
+		if (css_computed_column_gap(flex->style, &len, &unit) ==
+				CSS_COLUMN_GAP_SET && unit != CSS_UNIT_PCT)
+			ctx->gap = FIXTOINT(css_unit_len2device_px(flex->style,
+					ctx->unit_len_ctx, len, unit));
+		if (ctx->gap < 0)
+			ctx->gap = 0;
+	}
+#endif
 
 	return ctx;
 }
@@ -437,6 +460,10 @@ static struct flex_line_data *layout_flex__build_line(struct flex_ctx *ctx,
 				item->main_size :
 				b->height + lh__delta_outer_main(ctx->flex, b);
 
+#ifdef ZWEB_JS
+		if (line->count > 0 && !lh__box_is_absolute(item->box))
+			pos_main += FLEX_GAP(ctx);	/* (Zenix patch 0010) */
+#endif
 		if (ctx->wrap == CSS_FLEX_WRAP_NOWRAP ||
 		    pos_main + used_main <= ctx->available_main ||
 		    lh__box_is_absolute(item->box) ||
@@ -715,6 +742,17 @@ static bool layout_flex__resolve_line(
 	if (available_main == AUTO) {
 		available_main = INT_MAX;
 	}
+#ifdef ZWEB_JS
+	else {
+		/* the gaps are not the items' (Zenix patch 0010) */
+		int n = 0;
+		for (size_t i = line->first; i < item_count; i++)
+			if (!lh__box_is_absolute(ctx->item.data[i].box))
+				n++;
+		if (n > 1)
+			available_main -= FLEX_GAP(ctx) * (n - 1);
+	}
+#endif
 
 	grow = (line->main_size < available_main);
 	initial_free_main = available_main;
@@ -812,18 +850,28 @@ static bool layout_flex__place_line_items_main(
 	size_t item_count = line->first + line->count;
 	int extra_remainder = 0;
 	int extra = 0;
+	int gaps = 0;
 
 	if (ctx->main_reversed) {
 		main_pos = lh__box_size_main(ctx->horizontal, ctx->flex) -
 				main_pos;
 	}
 
+#ifdef ZWEB_JS
+	/* (the gaps between the items: Zenix patch 0010) */
+	for (size_t i = line->first; i < item_count; i++)
+		if (!lh__box_is_absolute(ctx->item.data[i].box))
+			gaps++;
+	gaps = gaps > 1 ? FLEX_GAP(ctx) * (gaps - 1) : 0;
+#endif
+
 	int gap = 0;
 	if (ctx->available_main != AUTO &&
 	    ctx->available_main != UNKNOWN_WIDTH &&
-	    ctx->available_main > line->used_main_size) {
+	    ctx->available_main > line->used_main_size + gaps) {
 		if (line->main_auto_margin_count > 0) {
-			extra = ctx->available_main - line->used_main_size;
+			extra = ctx->available_main - line->used_main_size -
+					gaps;
 
 			extra_remainder = extra % line->main_auto_margin_count;
 			extra /= line->main_auto_margin_count;
@@ -831,7 +879,7 @@ static bool layout_flex__place_line_items_main(
 			/* justify-content (Zenix patch 0005: 3.11 places
 			 * every line at its start) */
 			int free_main = ctx->available_main -
-					line->used_main_size;
+					line->used_main_size - gaps;
 			int n = 0, lead = 0;
 			for (size_t i = line->first; i < item_count; i++) {
 				if (!lh__box_is_absolute(ctx->item.data[i].box))
@@ -914,6 +962,9 @@ static bool layout_flex__place_line_items_main(
 					(extra_total + box_size_main +
 					 lh__delta_outer_main(ctx->flex, b));
 			main_pos += gap;
+#ifdef ZWEB_JS
+			main_pos += ctx->main_reversed ? -FLEX_GAP(ctx) : FLEX_GAP(ctx);
+#endif
 
 			cross_size = box_size_cross + lh__delta_outer_cross(
 					ctx->flex, b);
@@ -960,10 +1011,26 @@ static bool layout_flex__collect_items_into_lines(
 			return false;
 		}
 
+#ifdef ZWEB_JS
+		ctx->cross_size += line->cross_size +
+				(ctx->line.count > 1 ? FLEX_GAP(ctx) : 0);
+		{
+			/* (with the gaps between its items: patch 0010) */
+			int n = 0, size;
+			for (size_t i = line->first;
+					i < line->first + line->count; i++)
+				if (!lh__box_is_absolute(ctx->item.data[i].box))
+					n++;
+			size = line->main_size + (n > 1 ? FLEX_GAP(ctx) * (n - 1) : 0);
+			if (ctx->main_size < size)
+				ctx->main_size = size;
+		}
+#else
 		ctx->cross_size += line->cross_size;
 		if (ctx->main_size < line->main_size) {
 			ctx->main_size = line->main_size;
 		}
+#endif
 	}
 
 	return true;
@@ -1064,6 +1131,9 @@ static void layout_flex__place_lines(struct flex_ctx *ctx)
 		line->pos = line_pos;
 		line_pos += post_multiplier * line->cross_size +
 				extra + extra_remainder;
+#ifdef ZWEB_JS
+		line_pos += reversed ? -FLEX_GAP(ctx) : FLEX_GAP(ctx);	/* (patch 0010) */
+#endif
 
 		layout_flex__place_line_items_cross(ctx, line,
 				extra + extra_remainder);

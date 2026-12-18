@@ -50,9 +50,18 @@ NOTES
     XMLHttpRequest, and the cookies it gets back are kept. Return in a
     field sends nothing while the form's submit button is disabled.
 
+    CSS that NetSurf's engine lacks is rewritten before it is read
+    (DESIGN D90): custom properties and var() (a rule's own and the
+    page's root definitions; not those set on other elements for their
+    children), calc(), min(), max() and clamp() of one unit, gap in flex
+    boxes, and grid as a wrapping row of its items (no placement by
+    grid-column or areas). Not laid out: transforms, sticky positions,
+    a calc() of a percent and a length. zenith-web reads CSS as NetSurf
+    3.11 does.
+
     While a script has run for 2 s, Esc stops it and the window's close
     gadget stops it and ends the program; other keys and clicks made then
     are dropped.
 
 SEE ALSO
-    zenith-web(1), docs/d82-browser.md
+    zenith-web(1), docs/d82-browser.md, docs/d90-modern-web.md
