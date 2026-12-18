@@ -1,4 +1,4 @@
-# Mount tests: boots the RAM-disk floppy (root on ram0) with a blank scratch disk on the IDE port,
+# Mount tests: boots the RAM-disk floppy (root on ram0; an HD floppy in an HD drive since D97) with a blank scratch disk on the IDE port,
 # so several filesystems can be mounted next to the root.
 [fs-uae]
 accuracy = 1
@@ -7,6 +7,7 @@ kickstart_file = $ZENIX_KICKSTART_DIR/kicka1200.rom
 chip_memory = 2048
 fast_memory = 4096
 floppy_drive_0 = ../build/zenix-mount.adf
+uae_floppy0type = 1
 floppy_drive_speed = 0
 hard_drive_0 = ../build/scratch.hdf
 hard_drive_0_controller = ide0

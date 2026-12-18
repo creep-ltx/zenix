@@ -2465,14 +2465,15 @@ outputs (`tools/cmds-test.sh`).
 
 - Toolchain: `m68k-elf-gcc` and binutils, prefix `TOOLPREFIX` (README.md); `make` produces `build/zenix.adf` (bootblock + kernel only),
   `build/zenix.hdf` (ext2 root disk) and, as a separate dev/test build, `build/zenix-ram.adf` (the same plus a RAM
-  root image). That floppy holds the bootblock, the kernel and the RAM disk (640 KB since 2026-10-29: `RAMDISK_K` in the Makefile; the mount tests' floppy `RAMDISK_MOUNT_K`, 716 KB: its tests write about 20 KB there), so
+  root image). That floppy holds the bootblock, the kernel and the RAM disk (`RAMDISK_K` in the Makefile), so
   the kernel may be at most `KERNEL_MAX` bytes (the floppy less the bootblock and the RAM disk): every build of `kernel.bin` prints how much is left, and
   `tools/mkadf.py` refuses an image that is over and says by how much. The mount tests' floppy `zenix-mount.adf` has a
-  RAM disk of its own size (`RAMDISK_MOUNT_K`: it carries `/sbin/zfsd`), so its limit is lower
-  (`KERNEL_MAX_MOUNT`); the size line says that one too. **The kernel's size budget** (audit 2026-10-29 B2-13, network
+  RAM disk of its own size (`RAMDISK_MOUNT_K`: it carries `/sbin/zfsd`, and its tests write about 20 KB there); since
+  D97 (2026-12-18) it is an HD floppy (1.76 MB, `mkadf.py ... hd`, booted from an HD drive: `fsuae/mounts.fs-uae`), so
+  its limit (`KERNEL_MAX_MOUNT`) is far above the RAM floppy's and the size line says both. **The kernel's size budget** (audit 2026-10-29 B2-13, network
   audit O14): `tools/ksize-check.sh`, run by the `kernel.bin` rule, holds every part (object file) to its line in
-  `tools/ksize-budget` (code + data, bss), the whole `kernel.bin` to `TOTAL` and its room under `KERNEL_MAX_MOUNT` to
-  `ROOM`; a part over its budget fails the build. A part that needs more raises its line in the commit that grows it.
+  `tools/ksize-budget` (code + data, bss), the whole `kernel.bin` to `TOTAL` and its room under `KERNEL_MAX` (the RAM
+  floppy, the limit that binds since D97) to `ROOM`; a part over its budget fails the build. A part that needs more raises its line in the commit that grows it.
   The parts' sizes and where the kernel could shrink: `docs/audit-2026-10-29-block2.md`, section "The kernel's size".
 - **The test-only kernel** `kernel-zfs.bin` (`make build/kernel-zfs.bin`, `build/zenix-zfs.adf`, a kernel-only floppy):
   the same sources with `-DKERNEL_ZFSD` for `embed.S`, `svc.c` and `syscall.c` (objects `zfs-*.o`), so zfsd is built

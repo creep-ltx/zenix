@@ -40,6 +40,7 @@ kickstart_file = \$ZENIX_KICKSTART_DIR/kicka1200.rom
 chip_memory = ${4:-2048}
 fast_memory = ${5:-8192}
 floppy_drive_0 = $3
+uae_floppy0type = 1
 floppy_drive_speed = 0
 serial_port = /tmp/zenix-serial
 uae_serial_direct = true

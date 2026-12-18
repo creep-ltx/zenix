@@ -5,11 +5,15 @@
 Layout: sectors 0-1 = bootblock ('DOS\\0', checksum, kernel size, code),
 kernel image from byte offset 1024. Bootblock offset 8 carries the
 512-rounded kernel size, read by the bootblock code at boot time.
+A fifth argument "hd" makes a 1.76 MB HD image (22 sectors a track; the
+bootblock reads it through trackdisk as it does a DD one: D97, the mount
+tests' floppy).
+usage: mkadf.py BOOTBLOCK KERNEL OUT.adf [RAMDISK [hd]]
 """
 import struct
 import sys
 
-ADF_SIZE = 901120          # 80 cyl * 2 heads * 11 sectors * 512 bytes
+ADF_SIZE = 901120          # 80 cyl * 2 heads * 11 sectors * 512 bytes (an HD image: 22 sectors, twice that)
 BB_SIZE = 1024
 HDR = 12                   # 'DOS\0' + checksum + kernel size; the code starts at 12 (Kickstart's entry)
 RD_OFF = 1020              # ramdisk size, last long of the bootblock
@@ -25,7 +29,12 @@ def carry_sum(data: bytes) -> int:
 
 
 def main() -> None:
+    global ADF_SIZE
     bootcode_path, kernel_path, out_path = sys.argv[1:4]
+    if len(sys.argv) > 5:
+        if sys.argv[5] != "hd":
+            sys.exit(f"mkadf.py: the fifth argument is hd, not {sys.argv[5]!r}")
+        ADF_SIZE = 2 * 901120
     ramdisk = open(sys.argv[4], "rb").read() if len(sys.argv) > 4 else b""
     bootcode = open(bootcode_path, "rb").read()
     kernel = open(kernel_path, "rb").read()
@@ -36,7 +45,7 @@ def main() -> None:
     ksize = (len(kernel) + 511) & ~511
     rsize = (len(ramdisk) + 511) & ~511
     if BB_SIZE + ksize + rsize > ADF_SIZE:
-        sys.exit(f"{out_path}: kernel + ramdisk too big for a floppy: the kernel is {len(kernel)} bytes, "
+        sys.exit(f"{out_path}: kernel + ramdisk too big for the floppy: the kernel is {len(kernel)} bytes, "
                  f"{len(kernel) - (ADF_SIZE - BB_SIZE - rsize)} over the {ADF_SIZE - BB_SIZE - rsize} left beside "
                  f"the {rsize}-byte ramdisk")
 

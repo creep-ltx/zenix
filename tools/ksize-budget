@@ -214,6 +214,8 @@ start     4850   8200
 # 2026-12-18 (D96, SYS_ticks 3: the second's microseconds, precise time for gettimeofday and clock_gettime): syscall
 # 7,650 -> 7,800 (7,760), kernel.bin 247,008 -> 247,156, TOTAL 247,100 -> 247,300; ROOM 800 -> 600 (decided by the main
 # session: the mount tests' RAM disk cannot shrink below 637 KB, so the kept room gave way; 652 bytes are left).
+# 2026-12-18 (D97): the mount tests' floppy is an HD floppy now, so the RAM floppy (zenix-ram.adf, RAMDISK_K 627)
+# alone binds the kernel: ROOM 600 -> 800, the room kept there (10,892 bytes left at D97).
 main      6250   1700
 serial    6300   6500
 mem       4900    248
@@ -252,4 +254,4 @@ dbgmod    3700     20
 mmu      24700    300
 embed    51600      0
 TOTAL   247300
-ROOM       600
+ROOM       800
