@@ -196,6 +196,8 @@ struct zt_w {
 };
 #define ZWX_SECRET  1                   /* a field shows its text as stars (a password) */
 #define ZWX_DRAG    2                   /* (a table's column edge being dragged) */
+#define ZWX_OVER    4                   /* (D108 step 7) a button its row has no room for: in the row's More menu */
+#define ZWX_KIT     8                   /* (D108 step 7) the kit's own More button at a row's end */
 struct zt_col {                         /* a table's column */
     const char *name;
     short w;                            /* its width in units of the grid (0: a share of what is left) */

@@ -411,7 +411,7 @@ struct zt_w *zt_space(void) { struct zt_w *w = zt_new(ZW_SPACE, 0); if (w) w->fl
 static int box_kind(const struct zt_w *w) { return w->kind == ZW_VBOX || w->kind == ZW_HBOX || w->kind == ZW_GROUP; }
 static int focusable(const struct zt_w *w)
 {
-    return !(w->flags & (ZWF_OFF | ZWF_HIDE)) && (w->kind == ZW_BUTTON || w->kind == ZW_CHECK ||
+    return !(w->flags & (ZWF_OFF | ZWF_HIDE)) && !(w->xflags & ZWX_OVER) && (w->kind == ZW_BUTTON || w->kind == ZW_CHECK ||
            w->kind == ZW_RADIO || w->kind == ZW_FIELD || w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_SLIDER ||
            w->kind == ZW_TABS || w->kind == ZW_TABLE || w->kind == ZW_SEGMENT || (w->kind == ZW_CANVAS && w->input));
 }
@@ -441,6 +441,8 @@ static void measure(struct zt_w *w)
             if (k->flags & ZWF_HIDE)
                 continue;
             measure(k);
+            if (k->xflags & ZWX_KIT)        /* (D108 step 7: the More button takes room only when buttons overflow) */
+                continue;
             if (v) { mh += k->mh + (n ? t->gap : 0); if (k->mw > mw) mw = k->mw; }
             else { mw += k->mw + (n ? t->gap : 0); if (k->mh > mh) mh = k->mh; }
             n++;
@@ -489,6 +491,123 @@ static void measure(struct zt_w *w)
     w->mw = (short)(mw > w->sw ? mw : w->sw);
     w->mh = (short)(mh > w->sh ? mh : w->sh);
 }
+/* ---- D108 step 7: a row of buttons wider than its room ---- */
+/* first every button of the row gives up its least width (its words and a little room), then the buttons at its end
+ * go, last first, into a More button at the row's end; its menu shows them (more_open) */
+static void more_open(struct zt_w *m);
+static int margin(void);
+static int btn_tight(const struct zt_w *k)
+{
+    return (k->text ? zt_textw(ZF_BOLD, k->text, (int)strlen(k->text)) : 0) + 2 * zt_th.pad;
+}
+static void hbox_fit(struct zt_w *w, int W)
+{
+    const struct zt_theme *t = &zt_th;
+    struct zt_w *more = 0, *k;
+    int total = 0, n = 0, nb = 0;
+    for (k = w->child; k; k = k->next) {
+        k->xflags &= (unsigned char)~ZWX_OVER;
+        if (k->xflags & ZWX_KIT) { more = k; continue; }
+        if (k->flags & ZWF_HIDE) continue;
+        total += k->mw + (n++ ? t->gap : 0);
+        nb += k->kind == ZW_BUTTON;
+    }
+    if (more) more->xflags |= ZWX_OVER;
+    if (total <= W || nb < 2)
+        return;
+    total = 0, n = 0;                   /* the buttons at their words' width */
+    for (k = w->child; k; k = k->next)
+        if (!(k->flags & ZWF_HIDE) && !(k->xflags & ZWX_KIT)) {
+            if (k->kind == ZW_BUTTON && k->mw > btn_tight(k) && !k->sw)
+                k->mw = (short)btn_tight(k);
+            total += k->mw + (n++ ? t->gap : 0);
+        }
+    if (total <= W)
+        return;
+    if (!more) {                        /* (made once, at the row's end; the program's widgets keep their order) */
+        more = zt_new(ZW_BUTTON, "More");
+        if (!more)
+            return;
+        more->xflags = ZWX_KIT;
+        more->fn = more_open;
+        more->parent = w;
+        more->win = w->win;
+        struct zt_w **e = &w->child;
+        while (*e) e = &(*e)->next;
+        *e = more;
+        measure(more);
+    }
+    more->xflags &= (unsigned char)~ZWX_OVER;
+    more->mw = (short)btn_tight(more);
+    total += more->mw + t->gap;
+    while (total > W) {                 /* the last button still shown goes into the menu */
+        struct zt_w *last = 0;
+        for (k = w->child; k; k = k->next)
+            if (k->kind == ZW_BUTTON && !(k->flags & ZWF_HIDE) && !(k->xflags & (ZWX_OVER | ZWX_KIT)))
+                last = k;
+        if (!last)
+            break;
+        last->xflags |= ZWX_OVER;
+        total -= last->mw + t->gap;
+    }
+}
+/* the More menu: a window of its own (WK_OVERLAY: no frame, in front, given the keys) under the More button, a button
+ * for each one its row had no room for; a pick, Esc, or a press in another of the program's windows closes it */
+static struct zt_win *more_win;
+static int next_kind;                   /* (zt_window_at's kind for the next window: WK_NORMAL when 0) */
+static void more_close(void)
+{
+    if (more_win) {
+        zt_close(more_win);
+        more_win = 0;
+    }
+}
+static void more_pick(struct zt_w *b)
+{
+    struct zt_w *o = b->user;
+    more_close();
+    if (o && o->fn && !(o->flags & ZWF_OFF))
+        o->fn(o);
+}
+static void more_key(struct zt_win *z, int k) { (void)z; if (k == 27) more_close(); }
+static void more_shut(struct zt_win *z) { (void)z; more_close(); }
+static void more_open(struct zt_w *m)
+{
+    if (more_win) { more_close(); return; }
+    struct zt_w *box = zt_group();     /* (a card: the theme's group picture draws its edge on the desktop) */
+    if (!box) return;
+    int n = 0;
+    for (struct zt_w *k = m->parent->child; k; k = k->next)
+        if ((k->xflags & ZWX_OVER) && !(k->xflags & ZWX_KIT) && !(k->flags & ZWF_HIDE)) {
+            struct zt_w *b = zt_add(box, zt_button(k->text, more_pick));
+            if (!b) break;
+            b->flags |= ZWF_FILL;
+            b->user = k;
+            if (k->flags & ZWF_OFF) b->flags |= ZWF_OFF;
+            n++;
+        }
+    if (!n) return;
+    struct dpyinfo in;
+    int sx = 0, sy = 0;
+    if (dpy_info(m->win->id, &in) == 0)
+        sx = in.ix, sy = in.iy;
+    sx += m->x + m->w;                  /* (its right edge under the More button's) */
+    sy += m->y + m->h + 2;
+    measure(box);
+    int bw = box->mw + 2 * margin(), bh = box->mh + 2 * margin();
+    sx -= bw;
+    if (sx + bw > dpy_w) sx = dpy_w - bw;
+    if (sx < 0) sx = 0;
+    if (sy + bh > dpy_h) sy = dpy_h - bh;
+    if (sy < 0) sy = 0;
+    next_kind = WK_OVERLAY;
+    more_win = zt_window_at("More", box, sx, sy, 0, 0);
+    next_kind = 0;
+    if (more_win) {
+        more_win->key = more_key;
+        more_win->close = more_shut;
+    }
+}
 static void place(struct zt_w *w, int x, int y, int W, int H)
 {
     const struct zt_theme *t = &zt_th;
@@ -504,8 +623,10 @@ static void place(struct zt_w *w, int x, int y, int W, int H)
         return;
     int v = w->kind != ZW_HBOX, pad = w->kind == ZW_GROUP ? t->pad : 0, n = 0, grow = 0, used = 0;
     x += pad, y += pad, W -= 2 * pad, H -= 2 * pad;
+    if (w->kind == ZW_HBOX)
+        hbox_fit(w, W);
     for (struct zt_w *k = w->child; k; k = k->next)
-        if (!(k->flags & ZWF_HIDE)) {
+        if (!(k->flags & ZWF_HIDE) && !(k->xflags & ZWX_OVER)) {
             used += (v ? k->mh : k->mw) + (n ? t->gap : 0);
             grow += (k->flags & ZWF_GROW) != 0;
             n++;
@@ -514,6 +635,10 @@ static void place(struct zt_w *w, int x, int y, int W, int H)
     for (struct zt_w *k = w->child; k; k = k->next) {
         if (k->flags & ZWF_HIDE)
             continue;
+        if (k->xflags & ZWX_OVER) {     /* (no room: nowhere on the window, its row's More menu has it) */
+            k->x = (short)x, k->y = (short)y, k->w = k->h = 0;
+            continue;
+        }
         int g = (k->flags & ZWF_GROW) && spare > 0 ? each + (left-- > 0) : 0;
         if (v) {
             int kw = k->flags & ZWF_FILL ? W : k->mw < W ? k->mw : W;
@@ -837,7 +962,7 @@ static struct zt_win *dz;
 static short dr0[4];
 static void draw_part(struct zt_w *w, int o)
 {
-    if (w->flags & ZWF_HIDE || w->x - o >= dr0[2] || w->y - o >= dr0[3] || w->x + w->w + o <= dr0[0] ||
+    if (w->flags & ZWF_HIDE || w->xflags & ZWX_OVER || w->x - o >= dr0[2] || w->y - o >= dr0[3] || w->x + w->w + o <= dr0[0] ||
         w->y + w->h + o <= dr0[1])
         return;
     draw_one(w);
@@ -1049,7 +1174,7 @@ struct zt_win *zt_window_at(const char *title, struct zt_w *root, int x, int y, 
     int W = root->mw + 2 * margin(), H = root->mh + 2 * margin();
     z->w = (short)(w > W ? w : W);
     z->h = (short)(h > H ? h : H);
-    z->id = dpy_window(WK_NORMAL, title, x, y, z->w, z->h, WF_MOTION | WF_UI);
+    z->id = dpy_window(next_kind ? next_kind : WK_NORMAL, title, x, y, z->w, z->h, WF_MOTION | WF_UI);
     if (z->id < 0) {
         free(z);
         return 0;
@@ -1659,6 +1784,8 @@ static void event(struct dpyev *e)
     struct zt_win *z = win_of(e->win);
     if (!z)
         return;
+    if (more_win && z != more_win && ((e->type == EV_BUTTON && !(e->code & 0x80)) || (e->type == EV_FOCUS && e->arg)))
+        more_close();                   /* (D108 step 7: the More menu goes when the program's other windows are used) */
     switch (e->type) {
     case EV_EXPOSE:
         damage(z, e->x, e->y, e->w, e->h);

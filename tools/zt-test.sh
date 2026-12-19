@@ -164,6 +164,13 @@ kitbar 30
 kitinfo shown
 sleep 150
 kitinfo gone
+more
+focus Buttons
+moreclick
+sleep 50
+dump /root/zt/k-more.raw
+morepick
+moreinfo
 overlay
 sessionuid 1000
 run /bin/sudo -u user /bin/ztgallery -remote
@@ -302,13 +309,18 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ [1-9][0-9]* shown' && kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ 0 gone' &&
         kl 'ztgallery: bar button -1'
     check "kit: an inline bar with a time goes by itself (and calls back with -1)" $?
+    # D108 step 7: a row of seven buttons in a 300-pixel window: the first ones at their words' width, the rest in More
+    kl 'ztgallery: more row [0-9]+ wide, shown Back .*, more yes, over .*Check'
+    check "kit: a row too wide for its window keeps its first buttons and puts the last ones (Check) in a More button ($(grep -aoE 'more row .*' "$L" | head -1))" $?
+    kl 'ztgallery: more button (Forward|Delete|Reply|Write|Folders)$' && ! grep -aq 'ztgallery: more button Check' "$L"
+    check "kit: the More menu's first item calls the hidden button's own callback ($(grep -aoE 'more button .*' "$L" | head -1))" $?
     kl "ztgallery: overlay 1 front kind 5 focus 1 frame (96|100) 120 200 80 second -16"   # (x on the 8-pixel step)
     check "an overlay window is in front of everything, frameless where asked, given the keys; a second one -EBUSY" $?
     kl 'ztgallery: remote uid 1000 info 0 pixels 16 wins [1-9][0-9]* pointer -1$'
     check "the desktop's own user reads its picture and windows (RM_INFO, RM_PIXELS, RM_WINS), not its pointer (root's)" $?
     kl 'ztgallery: remote uid 1000 info -1 pixels -1 wins -1 pointer -1$'
     check "... another user reads nothing (-EPERM)" $?
-    for t in daylight undercity heritage; do
+    for t in daylight undercity heritage more; do
         debugfs -R "dump /root/zt/k-$t.raw $OUT/k-$t.raw" "$B/zenix.hdf" >/dev/null 2>&1
         python3 tools/ztmodel.py png "$OUT/k-$t.raw" $W $H 4 "$OUT/zt-kit-$t.png" >/dev/null 2>&1
     done
