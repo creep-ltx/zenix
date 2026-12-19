@@ -731,6 +731,43 @@ EOC
 cc -std=gnu99 -O1 -fsanitize=address,undefined -I$NS/zenix/shim -I$U/netsurf -I$NS/zenix/override -o "$T/ic" "$T/ic.c" \
     $NS/zenix/zsys.c 2>"$T/ic.log" && "$T/ic" > "$T/ic.txt"
 [ "$(tr '\n' ' ' < "$T/ic.txt")" = "10 1 6 1 -2 -1 " ]; check $? "iconv: Latin-1, Windows-1252, a refusal, an unknown charset" "$(cat "$T/ic.txt" "$T/ic.log" | head -5)"
+# (D109) zpool.c, zenith-web's small-block pool: a block freed twice and a place inside a block are reported and
+# ignored, and the slab's list of freed blocks stays whole (every block given out again once, none twice)
+cat > "$T/zp.c" <<'EOC'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "zpool.h"
+void *zpool_sys_alloc(size_t n) { return malloc(n); }
+void zpool_sys_free(void *p) { free(p); }
+static int bad[3];
+static void told(const void *p, int why) { (void)p; if (why >= 1 && why <= 2) bad[why]++; }
+int main(void)
+{
+    enum { N = 300 };
+    char *b[N], *c[N];
+    int fail = 0;
+    zpool_bad = told;
+    for (int i = 0; i < N; i++) { b[i] = zpool_alloc(20); memset(b[i], 0x5a, 20); }    /* (the mark's bytes too) */
+    zpool_free(b[7]);
+    zpool_free(b[7]);                   /* twice */
+    zpool_free(b[9] + 4);               /* inside a block */
+    zpool_free(b[11]);
+    if (bad[1] != 1 || bad[2] != 1) { printf("reported: twice %d, inside %d\n", bad[1], bad[2]); fail = 1; }
+    c[0] = zpool_alloc(20); c[1] = zpool_alloc(20); c[2] = zpool_alloc(20);
+    if (c[0] == c[1] || c[1] == c[2] || c[0] == c[2]) { printf("a block given out twice\n"); fail = 1; }
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < N; j++)
+            if (c[i] == b[j] && j != 7 && j != 11) { printf("a live block given out again\n"); fail = 1; }
+    if (zpool_free(c[2]) != 1 || bad[1] != 1) { printf("a good free reported\n"); fail = 1; }
+    return fail;
+}
+EOC
+cc -std=gnu99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I$NS/zenix -o "$T/zp" "$T/zp.c" \
+    $NS/zenix/zpool.c 2>"$T/zp.log" && "$T/zp" > "$T/zp.out" 2>&1
+check $? "zpool.c: a block freed twice and a place inside a block reported and ignored, the freed list whole (D109)" \
+    "$(head -3 "$T/zp.log" "$T/zp.out")"
+
 # zinflate.c (gzip and deflate bodies) with miniz's inflater, under the sanitizers
 cat > "$T/zi.c" <<'EOC'
 #include <stdio.h>
