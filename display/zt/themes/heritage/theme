@@ -41,6 +41,7 @@ gadget close left 6
 gadget zoom right 24
 gadget min right 44
 gadget-y 3
+title-band 3 20
 
 font-ui go 14
 font-bold go-medium 14

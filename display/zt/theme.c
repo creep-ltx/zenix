@@ -102,6 +102,7 @@ struct lookset {
     unsigned cset;                      /* (step 4) bit i: col[i] given ("colour-ROLE #RRGGBB") */
     signed char style[ZT_NSTYLE];       /* (step 5) button, field, list, group, scroll bar: ZTS_*, LK_NONE not set */
     signed char sbar, wmargin, ggap;    /* (step 5) scroll bars' width, a window's margin, a box's gap: LK_NONE */
+    signed char title_h;                /* (step 5, global) the title bars' height in lines at 1x, 0 auto */
     unsigned col[ZC_N];
     struct { char name[24]; unsigned char size; } font[ZF_N];
 };
@@ -167,9 +168,9 @@ static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (
         if (ls) ls->rowsp = (signed char)(v < 0 ? 0 : v > 8 ? 8 : v);
         return 1;
     }
-    if (!strcmp(w[0], "panel-height") || !strcmp(w[0], "menu-row")) {   /* auto, or 10-64 lines at 1x */
-        signed char h = (signed char)(!strcmp(w[1], "auto") || v < 10 ? 0 : v > 64 ? 64 : v);
-        if (ls) *(w[0][0] == 'p' ? &ls->panel_h : &ls->menu_row) = h;
+    if (!strcmp(w[0], "panel-height") || !strcmp(w[0], "menu-row") || !strcmp(w[0], "title-height")) {
+        signed char h = (signed char)(!strcmp(w[1], "auto") || v < 10 ? 0 : v > 64 ? 64 : v);   /* (auto, 10-64) */
+        if (ls) *(w[0][0] == 'p' ? &ls->panel_h : w[0][0] == 'm' ? &ls->menu_row : &ls->title_h) = h;
         return 1;
     }
     if (!strcmp(w[0], "panel-position")) {
@@ -209,6 +210,7 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
             ls[k].spacing = ls[k].rowsp = LK_NONE;
             ls[k].panel_h = ls[k].menu_row = ls[k].panel_pos = ls[k].panel_btn = 0;
             ls[k].sbar = ls[k].wmargin = ls[k].ggap = LK_NONE;
+            ls[k].title_h = 0;
             for (int i = 0; i < ZT_NSTYLE; i++)
                 ls[k].style[i] = LK_NONE;
         }
@@ -418,6 +420,11 @@ static int isdir(const char *p)
 }
 
 struct tprefs { struct zt_prefs p; struct lookset ls[2]; };
+/* D108 step 4, D112 step 5 (docs/d112-zenith-prefs.md 4.6): the title bar's height from the font (or the setting
+ * title-height): the theme's frame pictures' rows band_y0..band_y1 (its "title-band" line: plain rows of the bar)
+ * repeated or dropped by band_dh rows when the window manager uploads them. The last theme read's (the publisher reads
+ * the theme just before it publishes it) */
+static int band_y0, band_y1, band_dh;
 static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs *tp);
 int zt_theme_read(struct zt_theme *t, const char *name, int q)
 {
@@ -467,6 +474,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         t->x2 = (u8)isdir(path);
     }
     char icons[24] = "";                /* "icons NAME": another theme's icons */
+    int by0 = 0, by1 = -1, step = 4;    /* (D112 step 5: the title band; the kit's step, from the font below) */
     u8 ins[ZP_N][4], out[ZP_N];
     u16 sz[ZP_N][4];                    /* "size NAME W H [W2 H2]": the parts' sizes without opening each picture */
     int group = 0;                      /* a group colour given (else the window's) */
@@ -534,6 +542,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         else if (!strcmp(w[0], "title-centre")) t->centre = !strcmp(w[1], "yes");
         else if (!strcmp(w[0], "title-pad")) t->tpad = (u8)v;
         else if (!strcmp(w[0], "gadget-y")) t->gady = (u8)v;
+        else if (!strcmp(w[0], "title-band") && c == 3) { by0 = v; by1 = atoi(w[2]); }
         else if (!strcmp(w[0], "shadow") && c == 5)
             for (int i = 0; i < 4; i++) t->shadow[i] = (u8)atoi(w[1 + i]);
         else if (!strcmp(w[0], "gadget") && c == 4) {
@@ -681,6 +690,7 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         }
         if (s < 1)
             s = 1;
+        step = s;
 #define ZT_LEAST(f, v) (t->f = (short)(t->f > (v) ? t->f : (v)))
         ZT_LEAST(unit, s);
         ZT_LEAST(control, F + s + 2);
@@ -745,6 +755,33 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         for (int k = 0; k < 4; k++)
             p->ins[k] = (u8)(ins[i][k] * m);
         p->out = (u8)(out[i] * m);
+    }
+    /* D108 step 4 / D112 step 5: the title bar as tall as its font + a step + 4 (22 at 14 lines), or the setting's,
+     * never lower than the gadgets' pictures + 2; the frame pictures' band stretched to it at upload */
+    band_dh = 0;
+    struct zt_part *fa = &t->part[ZP_FRAME_A], *fi = &t->part[ZP_FRAME_I];
+    if (by1 >= by0 && by0 >= 0 && t->tbar && fa->h > by1 && fi->h > by1) {
+        int want = tp && tp->ls[0].title_h ? sc(t, tp->ls[0].title_h) : t->font[ZF_TITLE].size + step + 4;
+        int least = t->part[ZP_GAD].h + 2, bl = by1 - by0 + 1;
+        if (want < least) want = least;
+        int dh = want - t->tbar;
+        if (bl + dh < 1) dh = 1 - bl;
+        if (t->frame[1] + dh > 64) dh = 64 - t->frame[1];
+        if (t->tbar + dh > 64) dh = 64 - t->tbar;
+        if (dh) {
+            t->frame[1] = (u8)(t->frame[1] + dh);
+            t->tbar = (u8)(t->tbar + dh);
+            t->gady = (u8)(t->gady + dh / 2 < 0 ? 0 : t->gady + dh / 2);
+            for (int k = 0; k < 2; k++) {
+                struct zt_part *f = k ? fi : fa;
+                if (f->ins[1] > by1)
+                    f->ins[1] = (u8)(f->ins[1] + dh);
+                f->h = (unsigned short)(f->h + dh);
+            }
+            band_y0 = by0;
+            band_y1 = by1;
+            band_dh = dh;
+        }
     }
     return 0;
 }
@@ -1091,22 +1128,45 @@ static int upload_px(int k, int w, int h, const unsigned *px)
 }
 /* part k of the theme (its file at path, NAME in its pack) uploaded: from the pack, the cache, or decoded (and added
  * to the cache being made) */
+static unsigned *band_px(int k, const unsigned *px, int w, int *h)    /* a frame picture with its band stretched */
+{
+    if ((k != ZP_FRAME_A && k != ZP_FRAME_I) || !band_dh || band_y1 >= *h)
+        return 0;
+    int bl = band_y1 - band_y0 + 1, H = *h + band_dh, nb = bl + band_dh;
+    unsigned *o = H > 0 ? malloc((u32)w * (u32)H * 4) : 0;
+    if (!o)
+        return 0;
+    for (int y = 0; y < H; y++) {
+        int sy = y < band_y0 ? y : y < band_y0 + nb ? band_y0 + (y - band_y0) % bl : y - band_dh;
+        memcpy(o + y * w, px + sy * w, (u32)w * 4);
+    }
+    *h = H;
+    return o;
+}
+static int band_upload(int k, int w, int *h, const unsigned *px)
+{
+    unsigned *b = band_px(k, px, w, h);
+    int r = upload_px(k, w, *h, b ? b : px);
+    free(b);
+    return r;
+}
 static int part_upload(int k, const char *path, const char *name, int *w, int *h)
 {
     int r;
     unsigned *px = name && pk_buf ? pk_px(name, w, h) : 0;
     if (px) {
-        r = upload_px(k, *w, *h, px);
+        r = band_upload(k, *w, h, px);
         free(px);
         return r;
     }
     const unsigned *c = ztc_find(k, w, h);
     if (c)
-        return upload_px(k, *w, *h, c);
+        return band_upload(k, *w, h, c);
     if ((r = zt_png_argb(path, &px, w, h)) < 0)
         return r;
-    r = upload_px(k, *w, *h, px);
-    ztc_add(k, px, *w, *h);
+    int h0 = *h;
+    r = band_upload(k, *w, h, px);
+    ztc_add(k, px, *w, h0);              /* (the cache keeps the picture as drawn) */
     free(px);
     return r;
 }

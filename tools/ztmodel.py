@@ -79,7 +79,31 @@ class Theme:
                 self.inset[w[1]] = tuple(int(v) for v in w[2:6])
             elif w[0] == 'outset':
                 self.outset[w[1]] = int(w[2])
+            elif w[0] == 'title-band' and len(w) >= 3:
+                self.band = (int(w[1]), int(w[2]))
         self.pics = {}
+        self.dh = 0
+        # D108 step 4 / D112 step 5 (display/zt/theme.c): the title bar as tall as its font + the step + 4 (14-line text:
+        # 22), at least the gadgets' pictures + 2; the frame pictures' band rows repeated or dropped
+        band = getattr(self, 'band', None)
+        if band and self.title:
+            F = int(os.environ.get('ZT_MODEL_FONT', '14'))
+            step = max(2, (F + 2) // 4)
+            g = self.pic('gad-close-n')
+            want = max(F + step + 4, (g.shape[0] if g is not None else 0) + 2)
+            bl = band[1] - band[0] + 1
+            dh = want - self.title
+            dh = max(dh, 1 - bl)
+            dh = min(dh, 64 - self.frame[1], 64 - self.title)
+            if dh:
+                self.frame = (self.frame[0], self.frame[1] + dh, self.frame[2], self.frame[3])
+                self.title += dh
+                self.gady = max(0, self.gady + int(dh / 2))     # (C's division: towards 0)
+                for n in ('frame-active', 'frame-inactive'):
+                    i = self.inset.get(n)
+                    if i and i[1] > band[1]:
+                        self.inset[n] = (i[0], i[1] + dh, i[2], i[3])
+                self.dh = dh
 
     def pens(self):
         """the 16 pens as the server holds them: the theme's classic colours cut to 4 bits a gun (DPY_WM_STYLE's
@@ -111,6 +135,12 @@ class Theme:
                 a = np.asarray(Image.open(p).convert('RGBA')).astype(np.int64)
                 al = a[..., 3]
                 self.pics[name] = al << 24 | mul(a[..., 0], al) << 16 | mul(a[..., 1], al) << 8 | mul(a[..., 2], al)
+                if getattr(self, 'dh', 0) and name in ('frame-active', 'frame-inactive'):
+                    y0, y1 = self.band
+                    px, bl, dh = self.pics[name], y1 - y0 + 1, self.dh
+                    rows = [y if y < y0 else y0 + (y - y0) % bl if y < y0 + bl + dh else y - dh
+                            for y in range(px.shape[0] + dh)]
+                    self.pics[name] = px[rows]
         return self.pics[name]
 
 
