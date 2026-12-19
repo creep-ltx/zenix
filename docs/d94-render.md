@@ -820,3 +820,78 @@ canvas frames straight from the program's memory (DPY_PIXELS with a 32-bit forma
 screen; layers' order (unlayered rules over layered ones) and a nested @media's outer condition; from round 7: the
 symbols font, position: sticky, text-shadow, filter, object-position. The harness's headless Firefox answers
 hover: none (no pointer), so tailwind4's hover rule is drawn differently there on purpose (a desktop has a mouse).
+
+## 20. Round 9 (D111, branch d111-render9, 2026-12-19): the shop page's stop, var() and SVG without JavaScript, layers, the opaque stretch
+
+**1. The machine that stopped on prisjakt.nu with scripts (section 19).** The kernel had no way to say who waits on
+what, so it got one (*verified* in FS-UAE, tools/prio-test.sh): the serial hook **0x1d p prints the process table**
+(each process's state, level, CPU ticks, the port it calls or serves and the message, its event bits, its ticks to
+wake, its user PC and the kernel text addresses on its kernel stack), and a **watchdog** prints it once by itself when
+one process has been in kernel code for 10 s without a switch (docs/architecture.md, "Serial"). The text also goes to
+the kernel log, which a reset keeps. The reproduction (FS-UAE, 68020, 24 MB fast, zenith-web-js on the local copy, a
+table every 45 s):
+- The machine did not stand still this time; the browser was killed at the same place in two runs: vector 4 at pc
+  0x2a, from `llcache_handle_abort` through `fetch_abort` with a freed fetch (`hlcache_migrate_ctx`, the "unacceptable
+  type" path after a DONE without headers). **The cause** (read from the code): NetSurf's `fetch_start` starts the
+  fetcher before it hands the fetch to llcache (`&object->fetch.fetch` is its out-pointer); Zenix's HTTP fetcher
+  failed at once inside its start when a host name did not resolve (`fail()` from `conn_start`) and sent FETCH_ERROR
+  then; llcache cleared `object->fetch.fetch`, then `fetch_start` set it, and `hf_poll` freed the fetch: llcache kept a
+  dangling pointer, and the next abort of that object jumped through the freed fetch's table. Without the kernel's
+  catch that is a jump to anywhere: the likeliest cause of round 8's stop (the page has dozens of https pictures on
+  hosts the emulator cannot resolve). Fixed in fetch_http.c: a failure inside `hf_start` is said at the next poll.
+  The same run went on to the end (2.4 hours of the machine's time, the table every 45 s, nothing stuck).
+- **libcss freed a parent's bloom filter** after a selection failed for memory (found with the PC host's new
+  `MEMCAP`, an allocation cap with NetSurf's caches emptied after a failure as zweb.c does, under AddressSanitizer:
+  "bad free" at a 16 MB cap on the same page): a node data never set on its node still holds the parent's filter
+  (or the static empty one) and was destroyed with it. Zenix patch 0034 clears it first. A new host test runs a
+  styled page out of memory at 10 points in both front ends (the old libcss fails it at two of them).
+- The script memory for that page on the 68020: with 13.9 MB free at the start the page's DOM and styles took the
+  memory first (16.5 MB held at the end, 543 KB free): the scripts were refused ("549 of 1536 KB free"), the page
+  drawn without them. The browser's memory, not the 32 MB script cap, is the limit there; the PiStorm has more.
+  Chip RAM ran down to 5 KB in that state (the allocator takes chip when fast is gone); nothing failed for it.
+
+**2. zenith-web gets var() and SVG** (the partner's list): the CSS rewrite hook (zcssvar.c, D90) and NetSurf's SVG
+handler with libsvgtiny (an archive of its own, libnssvg.a) are in both programs (Zenix patch 0034 moves the hooks
+out of the ZWEB_JS copies). The rewrite learned, for both: **escaped class names** (`.\[--x\:var\(--y\)\]`: its
+parenthesis was taken for a group and the rest of the sheet became one value: prisjakt's colours were all lost),
+**@property initial values** (`--tw-translate-y: 0`), the **individual `translate`, `scale` and `rotate`
+properties** (written as a transform; Tailwind 4's `-translate-x-[120%]` skip link drew over the header), and a
+variable set by rules other than the root's, used where the root lacks it when every such rule gives one value (a
+ring colour set by an element's own class). `clip-path: inset(50%)` needed nothing: the sr-only box is 1 x 1 with
+`overflow: hidden` and draws nothing; the skip link was the translate. **4. Layers and nested media**: the rewrite
+writes every rule at the top level, its media conditions joined (`@media A { @media B }` -> `A and B`; @supports as
+libcss reads it), the layers first in the order their names appear, rules outside a layer last (CSS: those win).
+
+**3. The server's stretch of an opaque picture** (deep.c `stretch`): a picture row whose shown pixels are all opaque
+is written without a blend, and a screen row that shows the same picture row as the one above is a row copy (256 rows
+onto 436: 180 copies). tools/deep-host-test.sh draws opaque pictures too now. Measured as in round 8 (the cracktro's
+local copy, ZWEB_ANIMLOG, FS-UAE 68020 fast mode: an emulator's figures): the server's stretch of a frame 2.3 ->
+1.13 s; the upload stays 0.97 s, the scripts about 5.1 s and 5.7 s of the two halves of a frame. The design note for frames straight from
+the program's memory and the blitter on chip screens: docs/d111-canvas-frames.md (proposed, not built).
+
+**Scores** (49 pages of round 8, boxes / sizes / pixels, zenith-web then zenith-web-js): mean 94/96/99 -> 96/97/99 and
+98/99/99 -> 98/99/100; tailwind4 50/80/96 -> 100/100/98 (zenith-web), units 80/80/97 -> 93/93/100 (zenith-web);
+no page fell. New page tailwind4b (a Tailwind 4 theme: variables in @layer theme, an escaped class with var(),
+@property, translate, sr-only, layer order, nested media): 70/80/100 both (left: an input's `size` width and the
+static place of an absolute box in a label). Side by side on the local prisjakt.nu copy without scripts (not
+committed): the cards, prices and colours now draw; the header and the hero are still missing (next round).
+
+**Sizes** (68k .zx against D109's build): zenith-web 1,233,404 -> 1,292,184 bytes (+58,780: libsvgtiny and the SVG
+handler about 40 KB, zcssvar.c about 17 KB; the rule "zenith-web stays small" (decisions 2026-12-18) gives way here to
+the partner's list, said here); zenith-web-js 2,208,688 -> 2,214,968 (+6,280: the rewrite's flattening, layers and
+the rest); displayd-zenith 177,512 -> 177,668 (+156); kernel.bin 249,240 -> 250,600 (+1,360: the table and the
+watchdog).
+
+**Tests**: tools/browser-host-test.sh 145 PASS (new: memory running out at 10 points); tools/deep-host-test.sh 13,368
+checks (opaque pictures stretched); tools/prio-test.sh in FS-UAE 31 PASS (the table); tools/browser-render.sh 50
+pages (above); FS-UAE: the prisjakt.nu copy with scripts to the end without a kill (above), the cracktro profiled
+(below).
+
+**Not done this round**: the symbols font, position: sticky, text-shadow, filter, object-position (round 7's list).
+
+**Next round**, in order: prisjakt.nu without scripts: the header and the hero still missing and the page 4,550
+pixels wide (one element's width runs away); the page's memory on a 24 MB 68020 (the DOM and styles take 16.5 MB, so
+the scripts never start: what the zenith-web-js page keeps that zenith-web's slimming lets go); whether zenith-web's
+58 KB of SVG should load on demand (the partner's call); `DPY_PIXELS` for canvas frames (docs/d111-canvas-frames.md,
+after the partner's go); tailwind4b's two left (an input's `size` width, the static place of an absolute box inside a
+label); then round 7's list above.
