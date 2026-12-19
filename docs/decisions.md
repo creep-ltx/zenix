@@ -379,3 +379,11 @@ window and so on. Select fonts, sizes, js on/off, default dirs, and so on." Appr
 following Settings' conventions, and saved logins kept in the keyring (asked before saving, filled on the next visit).
 A design note comes first. Reported in the same message: GitHub fails ("the server's answer was too large"), prisjakt.nu
 runs out of JavaScript memory and draws badly without it (huge, doubled logos). Those go to render round 8.
+
+## 2026-12-19: Zenith customisable, the MUI way, fast and lean (partner)
+
+"When designing Zenith UI, think customizability, think MUI (but fast and lean)." Approved as a direction for all
+Zenith work: the user sets the look (fonts per kind of text, spacing, frames, backgrounds, bar sizes and the like)
+globally and per program, as MUI's preferences do, while the kit stays small and fast (settings read once, no cost
+for programs that use the defaults, no per-draw lookups). A design note comes first. D108's open question (the top
+bar's height) becomes a user setting under it.
