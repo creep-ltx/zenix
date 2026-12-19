@@ -610,7 +610,7 @@ int md_layout(struct md_doc *d, int width)
     d->fpc = -1;
     d->hlpc = -1;                       /* (the chosen link stays, its piece is found again) */
     d->width = width;
-    int gap = 3 * U;
+    int gap = 2 * U;                    /* (D108: between blocks, 12 -> 8 at 14 lines) */
     cy = 2 * U;
     lh = lbase = 0;
     line_first = 0;
@@ -680,7 +680,7 @@ int md_layout(struct md_doc *d, int width)
             break;
         }
         case B_CODE: {
-            int pad = 3 * U, top = cy;
+            int pad = 2 * U, top = cy;
             rect(qx, cy, width - qx, 0, 0, ZC_GROUP, 0);     /* (its height set below) */
             int ri = d->nr - 1;
             cy += pad;

@@ -493,7 +493,7 @@ static void reader_build(int width)
     sb_init(&rtext, MAIL_TEXTMAX + 65536);
     rbuilt = width;
     if (!pmok) return;
-    int room = width - zt_px(8);
+    int room = width - 2 * zt_th.margin;     /* (D108: the reader's margins the kit's, 16 -> 6 at 14 lines) */
     if (room < zt_px(20)) room = zt_px(20);
     radd_text(RK_SUBJ, ZF_HEAD, pm.subject[0] ? pm.subject : "(no subject)", (int)strlen(pm.subject[0] ? pm.subject : "(no subject)"), room);
     char b[600];
@@ -559,7 +559,7 @@ static void paint_reader(struct zt_w *w, int x, int y, int ww, int hh)
         return;
     }
     if (rbuilt != w->w) reader_build(w->w);
-    int y0 = nrows && rtop < nrows ? rows[rtop].y : 0, px = w->x + zt_px(4);
+    int y0 = nrows && rtop < nrows ? rows[rtop].y : 0, px = w->x + zt_th.margin;
     for (int r = rtop; r < nrows; r++) {
         struct rrow *R = &rows[r];
         int ry = w->y + zt_px(2) + R->y - y0, rh = r + 1 < nrows ? rows[r + 1].y - R->y : rtotal - R->y;
@@ -634,7 +634,7 @@ static int reader_input(struct zt_w *w, const struct dpyev *e)
         int ry = w->y + zt_px(2) + R->y - y0;
         if (R->kind != RK_ATT || e->y < ry || e->y >= ry + zt_th.control + zt_px(1)) continue;
         for (int i = (int)R->off; i < (int)R->off + R->len; i++) {
-            int bx = w->x + zt_px(4) + chipx[i];
+            int bx = w->x + zt_th.margin + chipx[i];
             if (e->x >= bx && e->x < bx + chipw[i]) { save_att(i); return 1; }   /* an attachment */
         }
     }

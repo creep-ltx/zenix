@@ -227,27 +227,29 @@ static void preview_make(void)          /* the shot reduced (a box filter) to fi
     if (id > 0) { prev_id = id; prev_iw = w; prev_ih = h; }
 }
 
+/* (D108: the window's margins the kit's, 16 -> 6 pixels at 14 lines) */
+#define M4 (zt_th.margin > 0 ? zt_th.margin : 4 * U)
 static void layout(void)
 {
-    int ch = zt_th.control, x = 4 * U;
+    int ch = zt_th.control, x = M4;
     if (state == S_START) {
-        mseg.x = x; mseg.y = 4 * U + zx_fh(ZF_BOLD) + 2 * U; mseg.h = ch; mseg.n = 3; mseg.sel = mode; mseg.label = modes;
-        dseg.x = x; dseg.y = mseg.y + ch + 4 * U + zx_fh(ZF_BOLD) + 2 * U; dseg.h = ch; dseg.n = 4; dseg.sel = delay_i;
+        mseg.x = x; mseg.y = M4 + zx_fh(ZF_BOLD) + 2 * U; mseg.h = ch; mseg.n = 3; mseg.sel = mode; mseg.label = modes;
+        dseg.x = x; dseg.y = mseg.y + ch + M4 + zx_fh(ZF_BOLD) + 2 * U; dseg.h = ch; dseg.n = 4; dseg.sel = delay_i;
         dseg.label = delayn;
         take_bw = zx_buttonw("Take screenshot");
         take_bh = ch;
-        take_bx = zx_W - 4 * U - take_bw;
-        take_by = zx_H - 4 * U - ch;
+        take_bx = zx_W - M4 - take_bw;
+        take_by = zx_H - M4 - ch;
         return;
     }
-    by0 = zx_H - ch - 4 * U;
+    by0 = zx_H - ch - M4;
     int bh = bar.kind ? zx_bar_h() : 0;
-    pvx = 4 * U; pvy = bh + 4 * U; pvw = zx_W - 8 * U; pvh = by0 - 3 * U - pvy;
+    pvx = M4; pvy = bh + M4; pvw = zx_W - 2 * M4; pvh = by0 - 3 * U - pvy;
     if (state == S_TOAST) { pvx = 3 * U; pvy = 3 * U; pvw = 24 * U; pvh = zx_H - 6 * U; }
     static const char *const l4[4] = { "New", "Open", "Copy", "Save" };
     static const char *const t2[2] = { "Open", "Copy" };
     nbtn = state == S_TOAST ? 2 : 4;
-    int bx = zx_W - 4 * U;
+    int bx = zx_W - M4;
     for (int i = nbtn - 1; i >= 0; i--) {
         btns[i].l = state == S_TOAST ? t2[i] : l4[i];
         btns[i].w = zx_buttonw(btns[i].l);
@@ -255,7 +257,7 @@ static void layout(void)
         btns[i].x = bx;
         bx -= 2 * U;
     }
-    name.x = 4 * U; name.y = by0; name.h = ch; name.w = bx - 2 * U - name.x;
+    name.x = M4; name.y = by0; name.h = ch; name.w = bx - 2 * U - name.x;
     if (state == S_TAKEN && (!prev_id || prev_iw > pvw || prev_ih > pvh || (prev_iw < pvw - 4 && prev_ih < pvh - 4)))
         preview_make();
 }
@@ -266,16 +268,16 @@ static void draw(unsigned d)
     zt_fill(zx_win, 0, 0, zx_W, zx_H, bg);
     int ch = zt_th.control;
     if (state == S_START) {
-        zt_text(zx_win, ZF_BOLD, 4 * U, 4 * U, C(ZC_TEXT), (int)bg, "Take a picture of", 17);
+        zt_text(zx_win, ZF_BOLD, M4, M4, C(ZC_TEXT), (int)bg, "Take a picture of", 17);
         mseg.hot = hot >= 10 && hot < 13 ? hot - 10 : -1;
         zx_seg_draw(&mseg, bg);
-        zt_text(zx_win, ZF_BOLD, 4 * U, mseg.y + ch + 4 * U, C(ZC_TEXT), (int)bg, "After", 5);
+        zt_text(zx_win, ZF_BOLD, M4, mseg.y + ch + M4, C(ZC_TEXT), (int)bg, "After", 5);
         dseg.hot = hot >= 20 && hot < 24 ? hot - 20 : -1;
         zx_seg_draw(&dseg, bg);
         const char *tip = mode == 1 ? "The window with the keyboard when the delay ends." :
                           mode == 2 ? "Drag over the part you want; Esc cancels." : "Everything on the screen.";
-        zx_text(ZF_SMALL, 4 * U, dseg.y + ch + 3 * U, zx_W - 8 * U, C(ZC_DIM), (int)bg, tip);
-        zx_text(ZF_SMALL, 4 * U, take_by + (ch - zx_fh(ZF_SMALL)) / 2, take_bx - 6 * U, C(ZC_DIM), (int)bg,
+        zx_text(ZF_SMALL, M4, dseg.y + ch + 3 * U, zx_W - 2 * M4, C(ZC_DIM), (int)bg, tip);
+        zx_text(ZF_SMALL, M4, take_by + (ch - zx_fh(ZF_SMALL)) / 2, take_bx - 6 * U, C(ZC_DIM), (int)bg,
                 "Amiga+Help: the screen at once");
         zx_button(take_bx, take_by, take_bw, take_bh, "Take screenshot", ZXB_DEF | (hot == 1 ? ZXB_HOT : 0) |
                   (down == 1 ? ZXB_DOWN : 0), bg);

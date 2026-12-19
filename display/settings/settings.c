@@ -1285,8 +1285,8 @@ static void layout(void)
     CW = W - SW;
     SB = zt_th.scrollbar;
     SBH = CTL;
-    LW = CW * 2 / 5 < 36 * u ? CW * 2 / 5 : 36 * u;
-    CTW = CW - LW - 8 * u - SB;
+    LW = CW * 2 / 5 < 30 * u ? CW * 2 / 5 : 30 * u;     /* (D108: the label column and the margins 144, 16 -> 120, 12 at 14 lines) */
+    CTW = CW - LW - 6 * u - SB;
     int y = head_h();
     for (int i = 0; i < nrows; i++) {
         rows[i].y = (short)y;
@@ -1457,7 +1457,7 @@ static void sample(int x, int y, int w)  /* the fonts in use (the session's repu
 static void draw_row(int i)
 {
     struct row *r = &rows[i];
-    int u = U(), y = r->y - top, x = CX + 4 * u, cx = CX + 4 * u + LW, foc = i == focus && area == 2;
+    int u = U(), y = r->y - top, x = CX + 3 * u, cx = CX + 3 * u + LW, foc = i == focus && area == 2;
     if (y + r->h <= 0 || y >= view_h())
         return;
     unsigned bg = C(ZC_WINDOW), fg = C(ZC_TEXT);
@@ -1469,11 +1469,11 @@ static void draw_row(int i)
     int cy = y + u, chh = CTL;
     switch (r->kind) {
     case RK_HEAD:
-        text_fit(ZF_BOLD, x, y + 3 * u, CW - 8 * u, query[0] ? C(ZC_ACCENT) : fg, (int)bg, r->label);
-        zt_fill(win, x, y + 3 * u + fh(ZF_BOLD) + u / 2, CW - 8 * u - SB, 1, C(ZC_BORDER));
+        text_fit(ZF_BOLD, x, y + 3 * u, CW - 6 * u, query[0] ? C(ZC_ACCENT) : fg, (int)bg, r->label);
+        zt_fill(win, x, y + 3 * u + fh(ZF_BOLD) + u / 2, CW - 6 * u - SB, 1, C(ZC_BORDER));
         return;
     case RK_TEXT:
-        text_fit(ZF_SMALL, x, y, CW - 8 * u - SB, C(ZC_DIM), (int)bg, r->text);
+        text_fit(ZF_SMALL, x, y, CW - 6 * u - SB, C(ZC_DIM), (int)bg, r->text);
         return;
     case RK_INFO:
         text_fit(ZF_UI, x, text_y(ZF_UI, y, r->h), LW - 2 * u, C(ZC_DIM), (int)bg, r->label);
@@ -1481,7 +1481,7 @@ static void draw_row(int i)
         return;
     case RK_BIG:
         text(ZF_HEAD, x, y + u, fg, (int)bg, r->label);
-        text_fit(ZF_SMALL, x, y + u + fh(ZF_HEAD) + u, CW - 8 * u, C(ZC_DIM), (int)bg, r->text);
+        text_fit(ZF_SMALL, x, y + u + fh(ZF_HEAD) + u, CW - 6 * u, C(ZC_DIM), (int)bg, r->text);
         return;
     case RK_CLOCK: {                    /* (D73: the clock's zone and hours) */
         zc_t now = sys_time(), l = zc_tolocal(&CC.tz, now);
@@ -1499,7 +1499,7 @@ static void draw_row(int i)
         return;
     }
     case RK_THEMES:
-        theme_cards(x, y, CW - 8 * u - SB, foc);
+        theme_cards(x, y, CW - 6 * u - SB, foc);
         return;
     case RK_SAMPLE:
         sample(cx, y + u, CTW);
@@ -1572,8 +1572,8 @@ static void draw_content(void)
     if (!query[0] && cr[1] < 3 * u - top + fh(ZF_HEAD) + fh(ZF_SMALL) + u) {   /* the pane's heading */
         int y = 3 * u - top;
         if (y + fh(ZF_HEAD) > 0) {
-            text(ZF_HEAD, CX + 4 * u, y, C(ZC_TEXT), (int)C(ZC_WINDOW), panes[pane].name);
-            text_fit(ZF_SMALL, CX + 4 * u, y + fh(ZF_HEAD) + u, CW - 8 * u, C(ZC_DIM), (int)C(ZC_WINDOW), panes[pane].sub);
+            text(ZF_HEAD, CX + 3 * u, y, C(ZC_TEXT), (int)C(ZC_WINDOW), panes[pane].name);
+            text_fit(ZF_SMALL, CX + 3 * u, y + fh(ZF_HEAD) + u, CW - 6 * u, C(ZC_DIM), (int)C(ZC_WINDOW), panes[pane].sub);
         }
     }
     for (int i = 0; i < nrows; i++)
@@ -1591,7 +1591,7 @@ static void draw_content(void)
     zt_fill(win, CX, sy, CW, 1, C(ZC_BORDER));
     const char *s = msg[0] ? msg : revert_at ? "Keep the new size? (Return keeps it, Esc goes back)" :
                     "Arrows move, Left and Right change, type to search, F1 the keys";
-    text_fit(ZF_SMALL, CX + 4 * u, sy + u, CW - 8 * u, msg[0] ? C(ZC_TEXT) : C(ZC_DIM), (int)sbg, s);
+    text_fit(ZF_SMALL, CX + 3 * u, sy + u, CW - 6 * u, msg[0] ? C(ZC_TEXT) : C(ZC_DIM), (int)sbg, s);
 }
 /* ---- D70 29: only what changed drawn again, in one batch. The state each part is drawn from is kept as a number
  * (a hash) after a drawing; before the next, the parts whose number differs are damaged: a key that moves the focus
@@ -1970,7 +1970,7 @@ static void key(const struct dpyev *e)
 /* where a click lands: a row and the control's value under x (-1 none) */
 static int value_at(const struct row *r, int x, int y)
 {
-    int u = U(), cx = CX + 4 * u + LW, n = nvals(r->id);
+    int u = U(), cx = CX + 3 * u + LW, n = nvals(r->id);
     switch (r->kind) {
     case RK_CHOICE: return x < cx || x >= cx + CTW || n <= 0 ? -1 : (x - cx) * n / CTW;
     case RK_SPIN: return x < cx || x >= cx + CTW ? -1 : x < cx + CTW / 2 ? getv(r->id) - 1 : getv(r->id) + 1;
@@ -1986,7 +1986,7 @@ static int value_at(const struct row *r, int x, int y)
         return x < cx || k >= n ? -1 : k;
     }
     case RK_THEMES: {
-        int w = CW - 8 * u - SB, gap = 3 * u, cw = n ? (w - (n - 1) * gap) / n : w, x0 = CX + 4 * u;
+        int w = CW - 6 * u - SB, gap = 3 * u, cw = n ? (w - (n - 1) * gap) / n : w, x0 = CX + 3 * u;
         if (cw > 30 * u) cw = 30 * u;
         int k = (x - x0) / (cw + gap);
         (void)y;
