@@ -2377,7 +2377,16 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
 - **Serial** (`serial.c`): interrupt-driven receive (queued for `serial_work`, above), 115200 baud, mirrors the
   console on the screen (its output from then on; a switch does not resend the screen); input goes to that
   console's tty. The test rig depends on it, including the hook 0x1D + 1-9 / 0 (show console 1-9 / 10, as
-  Amiga+F1..F10) and u d U D (scroll back a line or a page); 0x1D with any other byte does nothing.
+  Amiga+F1..F10) and u d U D (scroll back a line or a page), and p (D111: **the process table**, `proc_dump` in
+  proc.c: per process its pid, parent, name, state, level, CPU ticks, what it waits on - the port called or served and
+  its name, the message type and its server, the event bits, the ticks to its wake - its user PC with its offset in
+  its code, and up to 8 kernel text addresses on its kernel stack, the innermost first, as offsets for
+  `m68k-elf-addr2line -e kernel.elf`; the free chip and fast RAM first). It runs in `serial_work` (kwork), which runs
+  at every tick that cuts user code, so a program that keeps the CPU at a better level does not keep it away. **The
+  watchdog**: one process in kernel code at 1,000 ticks in a row (10 s) with no switch and no idle between prints the
+  same table once by itself, from the tick (`kstuck_tick` in `sched_tick`; then in the interrupt, as a panic's text:
+  nothing allocated or changed, the port polled). The text is also in the kernel log, which a reset keeps (`dmesg -p`).
+  0x1D with any other byte does nothing.
   Sending is a 4 KB ring drained by polling Paula (about 11.5 KB/s), far slower than the screen. **The kernel's
   own output** (`kprintf`: the boot log, panics) always waits for room, so it is complete. **The console's copy**
   waits only while the port has received a byte in the last 10 s (someone listens: a terminal, or the test

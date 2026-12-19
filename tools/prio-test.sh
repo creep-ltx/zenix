@@ -35,6 +35,12 @@ line "... status 0" "user=0"
 line "renice -u takes a user's number above 40 (1000: it was clamped to 40, FA-46)" "1000 (user ID) old priority 5, new priority 6"
 line "... status 0" "uid=0"
 rx   "ps shows PRI 20 and NI 6 for the user's process (level (6 + 20) * 4 / 5)" " +[0-9]+ +[0-9]+ +20 +6 sleep +[0-9]+ +[0-9]+ sleep"
+# (D111) the serial hook's process table (0x1d p): the servers waiting on their ports, a sleeper's ticks, the end
+rx   "0x1d p prints the process table (kdump)" "(.*# )?kdump: asked for at tick [0-9]+: pid [0-9]+ \([a-z-]+\) running, chip [0-9]+ KB, fast [0-9]+ KB free; kernel at 0x[0-9a-f]+"
+rx   "... diskd serves its port disk at level 8" "kdump: 2<0 diskd msg L8/8 cpu [0-9]+ serves port [0-9a-f]+ disk upc [0-9a-f]+ \(\+[0-9a-f]+\)"
+rx   "... the sleeper with its ticks to wake" "kdump: [0-9]+<[0-9]+ sleep sleep L16/16 cpu [0-9]+ in [0-9]+ ticks upc [0-9a-f]+ \(\+[0-9a-f]+\)"
+rx   "... kernel stack addresses" "   kstack:( [0-9a-f]+)+"
+line "... and its end" "kdump: end"
 for t in fair prio wake inherit stale; do
     l=$(grep -a "^priotest $t: " $OUT/run.log | head -1)
     case "$l" in *": PASS"*) echo "PASS ${l#priotest }" ;; *) echo "FAIL priotest $t: ${l:-no result}"; pass=0 ;; esac

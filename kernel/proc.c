@@ -5,6 +5,7 @@
 #include "mmu.h"
 #include "shebang.h"
 #include "hwinfo.h"
+#include "diag.h"
 
 /* Processes. No MMU: all processes share one address space, so the
  * kernel never trusts a user pointer (user_ok_rd/wr) and contains a crashing
@@ -1029,8 +1030,12 @@ void schedule(void)
  * system call (a program that spends most of its time in system calls has its slice end too); the end of the slice,
  * like a better process becoming ready, only sets need_resched. The switch itself happens when user code was cut (here)
  * or at the end of the system call (syscall_c): the kernel is never preempted. */
+static void kstuck_tick(u16 sr);
+
 void sched_tick(u16 sr, int tick)
 {
+    if (tick)
+        kstuck_tick(current->pid ? sr : 0);     /* D111: the idle process counts as a switch */
     if (current->pid == 0)
         return;
     if (tick && slice > 0 && --slice == 0)
@@ -1500,3 +1505,93 @@ long guest_call(u32 op, u32 a, u32 b)
     return (long)attn;
 }
 #pragma GCC pop_options
+
+/* ---- D111: the process table on the serial port (a machine that stands still: who waits on what) ----
+ * Asked for by the serial command 0x1d 'p' (serial_work, process context: kwork runs at every tick that cut user code,
+ * so a program that keeps the CPU at a better level does not keep it from running), and once by itself when one
+ * process has been in kernel code for 10 s without a switch (kstuck_tick, from the tick: then the dump runs in the
+ * interrupt, as a panic's text does; nothing is allocated, nothing is changed, the port is polled). The text goes
+ * into the kernel log too, which survives a reset in chip RAM (dmesg -p after the next boot). Per process: pid,
+ * parent, name, state, level, CPU ticks so far, what it waits for (the port and its name, the event bits, the tick),
+ * its user PC (and its offset in its code, for addr2line on the .uelf) and the kernel text addresses on its kernel
+ * stack (the innermost first: for m68k-elf-addr2line on kernel.elf). Cold code: size first. */
+extern const char _start[], __kro_end[];
+static const char *const pst[] = { "free", "ready", "sleep", "wait", "io", "zombie", "msg", "stop", "event" };
+
+__attribute__((cold, optimize("Os"))) static void kd_stack(const struct proc *p, u32 from)
+{
+    int n = 0;
+    u32 lo = p->kstk + GUARD_BYTES, hi = p->ktop;
+    if (from < lo || from >= hi)
+        return;
+    kprintf("   kstack:");
+    for (u32 a = from & ~1u; a + 4 <= hi && n < 8; a += 2) {
+        u32 v = *(const u32 *)a;
+        if (v > (u32)_start && v < (u32)__kro_end && !(v & 1)) {
+            kprintf(" %x", v - (u32)_start);
+            n++;
+            a += 2;
+        }
+    }
+    kprintf("\n");
+}
+
+__attribute__((cold, optimize("Os"))) void proc_dump(int self)
+{
+    u32 chip, fast, sp = (u32)__builtin_frame_address(0);
+    mem_stats(&chip, &fast);
+    kprintf("kdump: %s at tick %u: pid %d (%s) running, chip %u KB, fast %u KB free; kernel at %p\n",
+            self ? "one process in kernel code for 10 s" : "asked for", ticks, current->pid, current->name,
+            chip >> 10, fast >> 10, (u32)_start);
+    for (int i = 0; i < NPROC; i++) {
+        const struct proc *p = &procs[i];
+        if (p->state == P_FREE)
+            continue;
+        kprintf("kdump: %d<%d %s %s L%u/%u cpu %u", p->pid, p->ppid, p->name,
+                p->state >= 0 && p->state <= P_EV ? pst[p->state] : "?", p->prio, p->blevel, p->cpu);
+        if (p->state == P_MSG) {
+            u32 pi = (u32)p->wait_port & 0xFF;
+            kprintf(" %s port %x %s", p->wait_msg ? "calls" : "serves", (u32)p->wait_port,
+                    pi < NPORT && ports[pi].used ? ports[pi].name : "?");
+            if (p->wait_msg)
+                kprintf(" type %x (server %d)", p->wait_msg->type, p->wait_msg->server);
+        }
+        if (p->state == P_EV)
+            kprintf(" ev %x/%x", p->ev_wait, p->ev_pending);
+        if (p->state == P_SLEEP)
+            kprintf(" in %d ticks", (s32)(p->wake - ticks));
+        if (p->killed)
+            kprintf(" killed");
+        if (p->queued)
+            kprintf(" queued");
+        if (p->pid && p->ustk) {
+            const u32 *rb = (const u32 *)(p->ktop - 68);
+            u16 sr = *(const u16 *)((const u8 *)rb + 60), fmt = *(const u16 *)((const u8 *)rb + 66);
+            u32 pc = *(const u32 *)((const u8 *)rb + 62), org = p->code ? p->code : p->base;
+            if (!(sr & 0x2000) && !(fmt >> 12))
+                kprintf(" upc %x (+%x)", pc, pc - org);
+        }
+        kprintf("\n");
+        if (p->pid)
+            kd_stack(p, p == current ? sp : (u32)p->ksp);
+    }
+    kprintf("kdump: end\n");
+}
+
+/* the tick (sched_tick): one process in kernel code at 1000 ticks in a row, no switch between, no idle */
+static u32 kstuck_n;
+static const struct proc *kstuck_p;
+static u8 kstuck_told;
+
+static void kstuck_tick(u16 sr)
+{
+    if (!(sr & 0x2000) || current != kstuck_p) {
+        kstuck_p = current;
+        kstuck_n = 0;
+        return;
+    }
+    if (++kstuck_n == 1000 && !kstuck_told) {
+        kstuck_told = 1;
+        proc_dump(1);
+    }
+}
