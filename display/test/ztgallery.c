@@ -803,7 +803,8 @@ static void command(char *line)
         if (more && dpy_info(mrow->win->id, &in) == 0) {
             int x = in.ix + more->x + more->w / 2, y = in.iy + more->y + more->h / 2;
             if (w[0][4] == 'p')
-                x = in.ix + more->x + more->w - zt_th.margin - 6, y = in.iy + more->y + more->h + 2 + zt_th.margin + zt_th.control / 2;
+                x = in.ix + more->x + more->w - zt_th.margin - zt_th.pad - 6,     /* (the menu's card: its margin and pad) */
+                y = in.iy + more->y + more->h + 2 + zt_th.margin + zt_th.pad + zt_th.control / 2;
             moveto(x, y); settle();
             mouse_raw(0, 0, 1); settle();
             mouse_raw(0, 0, 0); settle();
