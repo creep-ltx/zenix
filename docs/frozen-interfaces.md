@@ -1089,3 +1089,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   (pixels at the scale) with values derived from the UI font; `zt_px(n)` stays n units. The theme file's `unit`,
   `control`, `pad`, `gap`, `row` and `scrollbar` lines are least sizes from now on (the theme format is not frozen yet,
   as D70 stages 4-5 say); the font lines' sizes are used only for `font-ui` when the user set none.
+- **D110 (docs/d110-web-options.md, branch d110-web-options, 2026-12-19): the browser's options and saved logins.**
+  Frozen now: the keyring's entries for a web page's login, `web-form` (an https page) and `web-form-http` (an http
+  page) / the form's user name / the page's `HOST:PORT` (the port always written), written and read by zenith-web and
+  zenith-web-js, listed and removed by zenith-web-options; the entry `web` / the user / `HOST:PORT` of an HTTP (Basic)
+  login, in use since D82 step 2, frozen with them; the keyring's store version 2 (D75's entry above); the program
+  `zenith-web-options` and its options `-v`, `-K`, `-p`, `-u URL`, `-t TAB`. Not frozen yet (package-internal, the
+  package `zenith-web`): `~/.config/zenith-web/settings`' lines (they only grow; unknown lines are kept), the file
+  `~/.config/zenith-web/logins-never`, the pipe's lines between the browser and zenith-web-options (`settings`, `clear
+  history`, `clear cookies`, `clear cache`, `logins`), the keys actions `options` (zenith-web) and `close`, `next_tab`,
+  `prev_tab`, `help` (zenith-web-options), and Zenix patch 0034's `zweb_form_sent` (NetSurf's copy is Zenix's own).
