@@ -4700,6 +4700,7 @@ static bool layout_block_context_1(
 	struct box *margin_collapse = NULL;
 	bool in_margin = false;
 	int ic_pend = 0;	/* (patch 0032: a floats-only line's margin) */
+	struct box *from;	/* (patch 0032) */
 	css_fixed gadget_size;
 	css_unit gadget_unit; /* Checkbox / radio buttons */
 
@@ -5097,9 +5098,25 @@ static bool layout_block_context_1(
 				else if (max_neg_margin < -box->margin[BOTTOM])
 					max_neg_margin = -box->margin[BOTTOM];
 
+				from = box;
 				box = box->parent;
 				if (box == block)
 					break;
+
+				/* (Zenix patch 0032) a box with a bottom border
+				 * or padding holds its last child's bottom
+				 * margin (they do not collapse through it) */
+				if (box->type == BOX_BLOCK && box->height == AUTO &&
+						from->type != BOX_INLINE_CONTAINER &&
+						(box->padding[BOTTOM] > 0 ||
+						box->border[BOTTOM].width > 0)) {
+					int m = max_pos_margin - max_neg_margin;
+					y += m;
+					cy += m;
+					margin_collapse = NULL;
+					in_margin = false;
+					max_pos_margin = max_neg_margin = 0;
+				}
 
 				/* Margin is invalidated if this is a box
 				 * margins can't collapse through. */

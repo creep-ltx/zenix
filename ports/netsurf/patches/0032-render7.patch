@@ -1589,15 +1589,16 @@ From: Zenix (2026-12-19).
  {
  	struct box *box;
  	int cx, cy;  /**< current coordinates */
-@@ -4205,6 +4699,7 @@ bool layout_block_context(
+@@ -4205,6 +4699,8 @@ bool layout_block_context(
  	int lm, rm;
  	struct box *margin_collapse = NULL;
  	bool in_margin = false;
 +	int ic_pend = 0;	/* (patch 0032: a floats-only line's margin) */
++	struct box *from;	/* (patch 0032) */
  	css_fixed gadget_size;
  	css_unit gadget_unit; /* Checkbox / radio buttons */
  
-@@ -4216,6 +4711,11 @@ bool layout_block_context(
+@@ -4216,6 +4712,11 @@ bool layout_block_context(
  	assert(block->width != UNKNOWN_WIDTH);
  	assert(block->width != AUTO);
  
@@ -1609,7 +1610,7 @@ From: Zenix (2026-12-19).
  	block->float_children = NULL;
  	block->cached_place_below_level = 0;
  	block->clear_level = 0;
-@@ -4340,7 +4840,8 @@ bool layout_block_context(
+@@ -4340,7 +4841,8 @@ bool layout_block_context(
  			if (lh__box_is_object(box) == false &&
  					box->style &&
  					(overflow_x != CSS_OVERFLOW_VISIBLE ||
@@ -1619,7 +1620,7 @@ From: Zenix (2026-12-19).
  				/* box establishes new block formatting context
  				 * so available width may be diminished due to
  				 * floats. */
-@@ -4425,7 +4926,8 @@ bool layout_block_context(
+@@ -4425,7 +4927,8 @@ bool layout_block_context(
  		     box->type == BOX_FLEX ||
  		     box->type == BOX_TABLE ||
  		     (box->type == BOX_INLINE_CONTAINER &&
@@ -1629,7 +1630,7 @@ From: Zenix (2026-12-19).
  		     margin_collapse == box) &&
  		    in_margin == true) {
  			/* Margin goes above this box. */
-@@ -4450,7 +4952,8 @@ bool layout_block_context(
+@@ -4450,7 +4953,8 @@ bool layout_block_context(
  		if (box->type == BOX_FLEX ||
  				(box->type == BOX_BLOCK && box->style &&
  				 (overflow_x != CSS_OVERFLOW_VISIBLE ||
@@ -1639,7 +1640,7 @@ From: Zenix (2026-12-19).
  
  			if (box->type == BOX_FLEX) {
  				if (!layout_flex(box, box->width, content)) {
-@@ -4490,9 +4993,18 @@ bool layout_block_context(
+@@ -4490,9 +4994,18 @@ bool layout_block_context(
  
  		} else if (box->type == BOX_INLINE_CONTAINER) {
  			box->width = box->parent->width;
@@ -1658,7 +1659,7 @@ From: Zenix (2026-12-19).
  
  		} else if (box->type == BOX_TABLE) {
  			/* Move down to avoid floats if necessary. */
-@@ -4564,7 +5076,8 @@ bool layout_block_context(
+@@ -4564,7 +5077,8 @@ bool layout_block_context(
  		cx -= box->x;
  		y = box->y + box->padding[TOP] + box->height +
  				box->padding[BOTTOM] +
@@ -1668,6 +1669,33 @@ From: Zenix (2026-12-19).
  
  	advance_to_next_box:
  		if (!box->next) {
+@@ -4584,10 +5098,26 @@ bool layout_block_context(
+ 				else if (max_neg_margin < -box->margin[BOTTOM])
+ 					max_neg_margin = -box->margin[BOTTOM];
+ 
++				from = box;
+ 				box = box->parent;
+ 				if (box == block)
+ 					break;
+ 
++				/* (Zenix patch 0032) a box with a bottom border
++				 * or padding holds its last child's bottom
++				 * margin (they do not collapse through it) */
++				if (box->type == BOX_BLOCK && box->height == AUTO &&
++						from->type != BOX_INLINE_CONTAINER &&
++						(box->padding[BOTTOM] > 0 ||
++						box->border[BOTTOM].width > 0)) {
++					int m = max_pos_margin - max_neg_margin;
++					y += m;
++					cy += m;
++					margin_collapse = NULL;
++					in_margin = false;
++					max_pos_margin = max_neg_margin = 0;
++				}
++
+ 				/* Margin is invalidated if this is a box
+ 				 * margins can't collapse through. */
+ 				if (box->type == BOX_BLOCK &&
 --- a/netsurf/content/handlers/html/layout_internal.h
 +++ b/netsurf/content/handlers/html/layout_internal.h
 @@ -164,6 +164,32 @@ static inline bool lh__box_is_object(const struct box *b)
