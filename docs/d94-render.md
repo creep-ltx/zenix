@@ -945,10 +945,24 @@ page was 4,550 pixels wide, its header and hero missing. Five causes, fixed in Z
 Left on that page: its pictures come from https hosts the PC's host does not fetch (Firefox's side has them), the
 header's menu button sits 19 pixels further right, the Assistent tab's highlight.
 
+**5. That page's memory with scripts** (round 9: on a 24 MB 68020 the page's DOM and styles left 549 KB, the scripts
+were refused). Measured on the PC (tools/host/browser-host.c's new `MEMSITES=1`: the live bytes by the allocating
+caller; 64-bit, so the 68k's figures are smaller): with its scripts run the page held 18.7 MB, of it 3.2 MB the
+fetched sources in llcache (the HTML 1.3 MB, the CSS, and 1.8 MB of scripts), 2.5 MB of boxes (the box tree built
+again after the scripts changed the DOM: 641 blocks of boxes against 138 without scripts), 1.5 MB of DOM strings,
+1.4 MB of attributes, 1.5 + 0.9 MB of QuickJS. Done: an external script's source is let go once it has run, or when
+the page's scripts are not run (Zenix patch 0035, script.c): llcache frees it at its next clean. The page then held
+17.0 MB on the PC (-1.7 MB; the 1.8 MB of scripts are bytes, the same on the 68k). Not done (the next round): the box
+tree's blocks after a rebuild (their free lists keep the old tree's chunks), the HTML's 1.3 MB source (kept for the
+page's life: saving and printing read it).
+
 **6. Round 7's list**: **text-shadow** (libcss keeps it as text, inherited; the first shadow drawn as the text again
 in its colour at its offset, under the text; a see-through colour mixed with the background; a blur not drawn).
-Not done: the symbols font, position: sticky (laid out as static, which is right while the page is not scrolled),
-filter, object-position; tailwind4b's two (an input's `size` width: Firefox's is 12 pixels wider at size 20; the
+**position: sticky** with a top: laid out as before (static, right while the page is not scrolled); drawn, while
+the page is scrolled past it, moved down to stay that far below the view's top, at most to its containing block's
+end, and after its siblings (zweb.c tells the redraw where the view's top is); a click on it where it is drawn
+reaches it (html_mouse_action maps the point into the laid-out box). Not done: the symbols
+font, filter, object-position; tailwind4b's two (an input's `size` width: Firefox's is 12 pixels wider at size 20; the
 static place of an absolute box inside a label, a 1 x 1 sr-only box).
 
 **The harness**: the PC's front ends now run in the C locale (tools/browser-render.sh, tools/browser-host-test.sh):
@@ -957,10 +971,10 @@ as C does). tools/host/browser-host.c learned `WIDE=N` (each box wider than N wh
 ancestors; `WIDE=-1`: every box with its minimum and maximum) and `MEMSITES=1` (the live bytes by allocating
 caller at the end of the load). New page tailwind4c (the shop's patterns above, written for the harness).
 
-**Sizes** (68k, against D111's build): zenith-web 1,292,184 -> 1,263,664 bytes (-28,520: the SVG part out, the
+**Sizes** (68k, against D111's build): zenith-web 1,292,184 -> 1,264,868 bytes (-27,316: the SVG part out, the
 stand-in, the table and patch 0035 in) and its part 38,072 bytes, read only by a page with SVG; zenith-web-js
-2,214,968 -> 2,218,360 (+3,392: patch 0035); displayd-zenith 177,668 -> 180,908 (+3,240: `PIXF_ARGB32` and the chip
-screen's path); displayd 108,400 -> 110,624 (+2,224: the chip screen's path); libzt unchanged (99,856).
+2,214,968 -> 2,219,564 (+4,596: patch 0035); displayd-zenith 177,668 -> 181,024 (+3,356: `PIXF_ARGB32` and the chip
+screen's path); displayd 108,400 -> 110,684 (+2,284: the chip screen's path); libzt unchanged (99,856).
 
 **Scores** (48 pages, boxes / sizes / pixels): every page of round 9 as it was (anim's pixels +-1, its timing);
 tailwind4c (new) 0/43/79 with D111's build, 87/100/97 now, both browsers. The means: zenith-web 95/97/99,

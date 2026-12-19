@@ -68,6 +68,18 @@ static void html_script_run(jsthread *thread, const struct html_script *s,
 		handler(thread, data, size, url);
 }
 
+/* (Zenix patch 0035) an external script's source let go once it has run (or
+ * was not run: no scripts): llcache frees it at its next clean. A shop's 1.8 MB
+ * of scripts stayed held for the page's life beside their bytecode, and a 24 MB
+ * 68020 ran out of memory before the scripts could start */
+static void zscript_let_go(struct html_script *s)
+{
+	if (s->data.handle != NULL) {
+		hlcache_handle_release(s->data.handle);
+		s->data.handle = NULL;
+	}
+}
+
 /* exported internal interface documented in html/html_internal.h */
 nserror html_script_exec(html_content *c, bool allow_defer)
 {
@@ -120,6 +132,7 @@ nserror html_script_exec(html_content *c, bool allow_defer)
 				s = &(c->scripts[i]);
 
 				s->already_started = true;
+				zscript_let_go(s);
 
 			}
 		}
@@ -342,7 +355,9 @@ convert_script_sync_cb(hlcache_handle *script,
 			html_script_run(parent->jsthread, s, script_handler,
 				       data, size,
 				       nsurl_access(hlcache_handle_get_url(s->data.handle)));
+			s = &parent->scripts[i];        /* (the array may have moved) */
 		}
+		zscript_let_go(s);
 
 		/* continue parse */
 		if (parent->parser != NULL && active_sync_scripts == 0) {

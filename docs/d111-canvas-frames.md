@@ -137,7 +137,8 @@ sends the 40-byte form with zeros (`sizeof`); no new export: zenith-web builds t
 `dpy_call`, which libzt already exports.
 
 **The deep screen** (displayd-zenith, `win_pixels32` in win.c, `bm_argb` in draw.c): the visible parts and the kept
-copy through `each()` with the client's clip in place of the window's, each drawn by `dp_nine2` without corners
+copy through `each()` inside the client's clip and the window's own (`O_CLIP`'s: the kit's bar over the page stays
+on top; a first build replaced the window's clip and drew the cracktro's frames over the bar), each drawn by `dp_nine2` without corners
 reading the client's rows in place (deep.c's `stretch`: an opaque row written, a repeated row copied, a row with alpha
 blended). A picture kept by D78 12.5 under it is forgotten (`pix_damage`). displayd-zenith +1,684 bytes.
 

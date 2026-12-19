@@ -827,6 +827,29 @@ done
 "$T/zi" 1 "$T/e.cut" 1 > /dev/null 2>>"$T/zi.err"; [ $? = 11 ]; check $? "zinflate: a gzip body cut short is refused"
 "$T/zi" 1 "$T/f.bad" 1 > /dev/null 2>>"$T/zi.err"; [ $? = 11 ]; check $? "zinflate: a damaged gzip body is refused" "$(head -3 "$T/zi.err")"
 
+# (D113, patch 0035) position: sticky: scrolled down, a sticky header is drawn at the view's top after what scrolls
+# under it, and a sticky box inside a block stays below the top only while its block lasts
+cat > "$T/sticky.html" <<'EOH'
+<!DOCTYPE html><html><head><style>
+body{margin:0} .page{min-height:3000px}
+header{position:sticky;top:0;height:40px;background:#c02040;z-index:10}
+.c{height:200px;background:#e0e0f0;margin:10px 0}
+.box{height:300px;position:relative} .s2{position:sticky;top:50px;height:20px;background:#208040}
+</style></head><body><div class="page"><header>top</header><div class="c"></div><div class="box"><div class="s2"></div></div>
+<div class="c"></div><div class="c"></div></div></body></html>
+EOH
+st=""
+for sy in 0 400 900; do
+    st="$st $sy:$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCROLLY=$sy timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/sticky.html" 800 2>/dev/null |
+        grep '^rect' | grep 'c02040\|208040' | tr ' ' , | tr '\n' ';')"
+done
+[ "$st" = " 0:rect,0,0,800,40,c02040;rect,0,260,800,280,208040; 400:rect,0,50,800,70,208040;rect,0,0,800,40,c02040; 900:rect,0,0,800,40,c02040;" ]
+check $? "position: sticky: a header at the view's top after the content, a box held only while its block lasts" "$st"
+sed 's|<header>top</header>|<header>top <input style="width:200px"></header>|' "$T/sticky.html" > "$T/sticky2.html"
+env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCROLLY=400 "CLICKXY=60 415" TYPE=xq timeout 60 "$T/browser-host" "$PWD/$R" \
+    "file://$T/sticky2.html" 800 2>/dev/null | grep -q "^text .*'xq'"
+check $? "position: sticky: a click where the scrolled header is drawn reaches its field (typed into)"
+
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after
 # free, double free or wild free under the sanitizers (libcss freed a parent's bloom filter after a failed selection:

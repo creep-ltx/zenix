@@ -2122,6 +2122,83 @@ bool html_redraw_box(const html_content *html, struct box *box,
  * \return true if successful, false otherwise
  */
 
+/* (Zenix patch 0035) position: sticky with a top: while the page is scrolled
+ * past it, the box is drawn moved down to stay that far below the view's top,
+ * at most to its containing block's end, and after its siblings (over what
+ * scrolls under it). html_redraw_view_y is the view's top in the redraw's
+ * coordinates, set by the front end before a redraw (INT_MIN: not known, the
+ * box drawn where it is laid out). Only the drawing moves: a click finds the
+ * box at its laid-out place */
+int html_redraw_view_y = INT_MIN;
+static int zsticky_sy = INT_MIN;        /* (the last redraw's scroll, page pixels) */
+static int zsticky_dyv(const html_content *html, const struct box *b,
+		int y_parent, int view);
+static int zsticky_dy(const html_content *html, const struct box *b,
+		int y_parent, float scale)
+{
+	if (html_redraw_view_y == INT_MIN)
+		return 0;
+	return zsticky_dyv(html, b, y_parent, (int) (html_redraw_view_y / scale));
+}
+/* a click at page x, y on a sticky box drawn moved: the place in its laid-out
+ * box (interaction.c, html_mouse_action) */
+static int zsticky_find(const html_content *html, struct box *b, int x, int y)
+{
+	for (; b != NULL; b = b->next) {
+		if (b->style != NULL && b->type != BOX_TEXT && b->parent != NULL &&
+				css_computed_position(b->style) ==
+				CSS_POSITION_STICKY) {
+			int px, py, bx, by;
+			box_coords(b->parent, &px, &py);
+			box_coords(b, &bx, &by);
+			int dy = zsticky_dyv(html, b, py, zsticky_sy);
+			if (dy > 0 && x >= bx && x < bx + b->padding[LEFT] +
+					b->width + b->padding[RIGHT] &&
+					y >= by + dy && y < by + dy +
+					b->padding[TOP] + b->height +
+					b->padding[BOTTOM])
+				return dy;
+		}
+		int d = zsticky_find(html, b->children, x, y);
+		if (d > 0)
+			return d;
+	}
+	return 0;
+}
+int html_sticky_point(html_content *html, int x, int y);
+int html_sticky_point(html_content *html, int x, int y)
+{
+	if (zsticky_sy == INT_MIN || html->layout == NULL)
+		return y;
+	return y - zsticky_find(html, html->layout, x, y);
+}
+static int zsticky_dyv(const html_content *html, const struct box *b,
+		int y_parent, int view)
+{
+	css_fixed t = 0;
+	css_unit u = CSS_UNIT_PX;
+	const struct box *p = b->parent;
+	if (view == INT_MIN || b->style == NULL || p == NULL ||
+			b->type == BOX_TEXT ||
+			css_computed_position(b->style) != CSS_POSITION_STICKY ||
+			css_computed_top(b->style, &t, &u) != CSS_TOP_SET ||
+			u == CSS_UNIT_PCT || u == CSS_UNIT_CALC)
+		return 0;
+	int top = FIXTOINT(css_unit_len2device_px(b->style,
+			&html->unit_len_ctx, t, u));
+	int mt = b->margin[TOP] == INT_MIN ? 0 : b->margin[TOP];
+	int mb = b->margin[BOTTOM] == INT_MIN ? 0 : b->margin[BOTTOM];
+	int edge = y_parent + b->y - (b->border ? b->border[TOP].width : 0) - mt;
+	int dy = view + top - edge;
+	if (dy <= 0)
+		return 0;
+	int bottom = y_parent + b->y + b->padding[TOP] + b->height +
+			b->padding[BOTTOM] +
+			(b->border ? b->border[BOTTOM].width : 0) + mb;
+	int limit = y_parent + p->padding[TOP] + p->height - bottom;
+	return dy < limit ? dy : limit > 0 ? limit : 0;
+}
+
 /* (Zenix patch 0035) negative z-index: a positioned box with a z-index below
  * zero is drawn by its stacking context (the root, a positioned box with a
  * z-index, a box with opacity below 1) before the context's other children,
@@ -2198,10 +2275,17 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
 			clip, scale, current_background_color, ctx))
 		return false;
 
+	bool stuck = false;
 	for (c = box->children; c; c = c->next) {
 
 		if (zneg_in(c))
 			continue;
+		if (html_redraw_view_y != INT_MIN && zsticky_dy(html, c,
+				y_parent + box->y -
+				scrollbar_get_offset(box->scroll_y), scale) > 0) {
+			stuck = true;   /* (drawn after its siblings, below) */
+			continue;
+		}
 		if (c->type != BOX_FLOAT_LEFT && c->type != BOX_FLOAT_RIGHT)
 			if (!html_redraw_box(html, c,
 					x_parent + box->x -
@@ -2221,6 +2305,14 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
 				clip, scale, current_background_color,
 				ctx))
 			return false;
+	for (c = stuck ? box->children : NULL; c; c = c->next) {
+		int yp = y_parent + box->y - scrollbar_get_offset(box->scroll_y);
+		int dy = zsticky_dy(html, c, yp, scale);
+		if (dy > 0 && !html_redraw_box(html, c, x_parent + box->x -
+				scrollbar_get_offset(box->scroll_x), yp + dy,
+				clip, scale, current_background_color, ctx))
+			return false;
+	}
 
 	return true;
 }
@@ -3262,6 +3354,9 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
 
 		result &= (ctx->plot->rectangle(ctx, &pstyle_fill_bg, clip) == NSERROR_OK);
 
+		/* (patch 0035) the scroll, for a click on a sticky box */
+		zsticky_sy = html_redraw_view_y == INT_MIN ? INT_MIN :
+				(int) (html_redraw_view_y / data->scale) - data->y;
 		result &= html_redraw_box(html, box, data->x, data->y, clip,
 				data->scale, pstyle_fill_bg.fill_colour, ctx);
 	}

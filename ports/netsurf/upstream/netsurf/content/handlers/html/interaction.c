@@ -1494,6 +1494,11 @@ html_mouse_action(struct content *c,
 {
 	html_content *html = (html_content *)c;
 	nserror res;
+	extern int html_sticky_point(html_content *html, int x, int y);
+
+	/* (Zenix patch 0035) a click on a sticky box drawn moved down: the
+	 * place in it as laid out */
+	y = html_sticky_point(html, x, y);
 
 	/* handle open select menu */
 	if (html->visible_select_menu != NULL) {

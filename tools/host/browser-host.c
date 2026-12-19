@@ -16,6 +16,7 @@
  * the test's local server, tools/host/net/usys.h), and STEPS ("click TEXT|xy X Y|type TEXT|key ret|wait MS|draw", run in
  * order, each followed by the scheduler for 200 ms or MS and until the page is loaded) is what a user does after the
  * first drawing: "step ..." lines, then "steps done" and the page drawn again. */
+#include <limits.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -830,7 +831,15 @@ int main(int argc, char **argv)
     if (getenv("KNOCKOUT")) plot.option_knockout = true;
     struct redraw_context ctx = { .interactive = true, .background_images = true, .plot = &plot };
     struct rect clip = { 0, 0, w, h };
-    browser_window_redraw(bw, 0, 0, &clip, &ctx);
+    if (getenv("SCROLLY")) {            /* (D113) drawn scrolled down SCROLLY pixels, the view's top at 0 */
+        extern int html_redraw_view_y;
+        int sy = atoi(getenv("SCROLLY"));
+        struct rect view = { 0, 0, page_w, 600 };
+        html_redraw_view_y = 0;
+        browser_window_redraw(bw, 0, -sy, &view, &ctx);
+        html_redraw_view_y = INT_MIN;
+    } else
+        browser_window_redraw(bw, 0, 0, &clip, &ctx);
     printf("done\n");
     if (getenv("BOXES"))                /* (D94) every element with an id: its border box in CSS pixels */
         dump_boxes(html_get_box_tree(browser_window_get_content(bw)));

@@ -1459,6 +1459,7 @@ void win_pixels(int s, const u8 *src, u32 bpr, int w, int h, int dx, int dy, int
 /* D113 (docs/d111-canvas-frames.md 2): DPY_PIXELS' PIXF_ARGB32, a canvas frame stretched from the client's memory as
  * an O_NINE without corners draws an image: the visible parts and the kept copy, inside the clip the client gives (its
  * plotter's clip; none: the whole inside). The kept 8-bit picture (pk) is forgotten where this draws over it */
+static int pix_clip(struct win *wn, int cx, int cy, int cw, int ch);    /* (below) */
 struct pix32arg { const u32 *src; u32 stride; int w, h, dx, dy, dw, dh; };
 static void d_pixels32(struct bm *b, const struct rect *c, int unused, int inback, const void *p)
 {
@@ -1475,10 +1476,8 @@ void win_pixels32(int s, const u32 *src, u32 stride, int w, int h, int dx, int d
     dr_slot = s;
     win_inside(wn, &dr_in);
     struct rect keep = wn->clip;
-    if (cw)
-        wn->clip = (struct rect){ (s16)cx, (s16)cy, (s16)(cx + cw), (s16)(cy + ch) };
-    else
-        wn->clip.x1 = 0;
+    if (cw && !pix_clip(wn, cx, cy, cw, ch))
+        return;
     struct pix32arg pa = { src, stride, w, h, dx, dy, dw, dh };
     struct rect r = { (s16)dx, (s16)dy, (s16)(dx + dw), (s16)(dy + dh) };
     each(&r, d_pixels32, 0, &pa);
@@ -1493,6 +1492,16 @@ void win_pixels32(int s, const u32 *src, u32 stride, int w, int h, int dx, int d
  * as the one above copied) into a chip bitmap of the server's own, and the blitter copies it into the window's visible
  * parts and its kept copy (bm_copy's planar path: with full memory protection each blit a record the kernel checks,
  * CON_BLIT, D69). The program's pixels are only read; the chips are the server's. */
+/* the client's clip of the request inside the window's own (O_CLIP's, the kit's: a bar over the page stays) ->
+ * 0 when nothing is left to draw */
+static int pix_clip(struct win *wn, int cx, int cy, int cw, int ch)
+{
+    struct rect c = { (s16)cx, (s16)cy, (s16)(cx + cw), (s16)(cy + ch) };
+    if (wn->clip.x1 && !r_and(&c, &c, &wn->clip))
+        return 0;
+    wn->clip = c;
+    return 1;
+}
 #define PXP_MAX (160u << 10)            /* the chip bitmap at most (545 x 436 x 4 planes is 119 KB) */
 static struct bm pxp;                   /* (kept between frames of the same size and depth) */
 static u8 pxp_map[4096];                /* 12-bit colour -> pen (32-bit pictures) */
@@ -1586,10 +1595,8 @@ int win_pixels_planar(int s, const u8 *src, u32 bpr, int argb, int w, int h, con
     dr_slot = s;
     win_inside(wn, &dr_in);
     struct rect keep = wn->clip;
-    if (cw)
-        wn->clip = (struct rect){ (s16)cx, (s16)cy, (s16)(cx + cw), (s16)(cy + ch) };
-    else
-        wn->clip.x1 = 0;
+    if (cw && !pix_clip(wn, cx, cy, cw, ch))
+        return 0;
     struct imgarg ia = { &pxp, 0, 0, 0, dx, dy };
     struct rect r = { (s16)dx, (s16)dy, (s16)(dx + dw), (s16)(dy + dh) };
     each(&r, d_image, 0, &ia);

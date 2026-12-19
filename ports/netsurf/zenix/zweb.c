@@ -291,6 +291,7 @@ static void prof_say(unsigned long long now)
     prof_cv0 = zweb_canvas_us;
 }
 
+extern int html_redraw_view_y;           /* (Zenix patch 0035, html/redraw.c: the view's top for position: sticky) */
 static void paint(struct zt_w *w, int x, int y, int ww, int hh)
 {
     unsigned long long pt0 = prof_on > 0 ? zweb_clock_us() : 0;
@@ -304,7 +305,9 @@ static void paint(struct zt_w *w, int x, int y, int ww, int hh)
             struct rect clip = { x, y, pr, y1 };
             zplot_begin(win, x, y, pr - x, hh);
             zt_fill(win, x, y, pr - x, hh, 0xFFFFFF);         /* (a page draws its own background over it) */
+            html_redraw_view_y = w->y;      /* (D113: position: sticky keeps its place below the view's top) */
             browser_window_redraw(G->bw, w->x - G->sx, w->y - G->sy, &clip, &ctx);
+            html_redraw_view_y = INT_MIN;
             if (G->ch) {                                        /* the caret in a text field of the page */
                 int cx = w->x - G->sx + G->cx, cy = w->y - G->sy + G->cy;
                 zplot_end();
