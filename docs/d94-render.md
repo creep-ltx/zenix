@@ -793,8 +793,8 @@ reflection), so the browser can win at most a fifth.
   page written for the machine.
 
 **5.** zld groups: `--start-group ... --end-group` (and `-( -)`) searched again while a pass left new undefined
-symbols, as GNU ld's lang_group_statement; zld-links.py passes them; tools/zld-host-test.sh: all 254 programs
-byte for byte, zenith-web and zenith-web-js included. Not done this round: the symbols font, position: sticky,
+symbols, as GNU ld's lang_group_statement; zld-links.py passes them; tools/zld-host-test.sh: every one of its 254
+links byte for byte, zenith-web and zenith-web-js included. Not done this round: the symbols font, position: sticky,
 text-shadow, filter, object-position.
 
 **Scores** (49 pages, boxes / sizes / pixels, zenith-web then zenith-web-js): mean 93/95/99 → 94/96/99 and 96/97/99 →
@@ -809,7 +809,7 @@ pool's checks, the frame profile ~1 KB, the 64 KB head), zenith-web-js 2,204,544
 **Tests**: tools/browser-host-test.sh 144 PASS (new: zpool's double free and inner pointer, reported and ignored,
 its lists whole); tools/host/zpkg-test.sh all passed (new: a 4.5 KB policy line with a 64 KB head dropped and the rest
 read, also a byte at a time; a long Location still refused; a head over 64 KB refused; without hmax 4 KB as before);
-tools/zld-host-test.sh 254 of 254 programs byte for byte; tools/browser-render.sh 49 pages (above); FS-UAE: four
+tools/zld-host-test.sh 254 of 254 program links byte for byte; tools/browser-render.sh 49 pages (above); FS-UAE: four
 gallery sessions in one boot (above), the cracktro profiled before and after, tools/browser-test.sh `ZWEB_ONLY=js` 48 PASS (as round 7; no bad free said).
 
 **Next round**, in order: the machine that stopped on prisjakt.nu with scripts (FS-UAE, 68020: find what each process
