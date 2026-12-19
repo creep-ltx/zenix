@@ -167,6 +167,7 @@ static nserror schedule(int t, void (*cb)(void *), void *p)
         if ((*pp)->cb == cb && (*pp)->p == p) { struct job *j = *pp; *pp = j->next; free(j); break; }
     if (t < 0) return NSERROR_OK;
     struct job *j = malloc(sizeof *j), **pp;
+    if (!j) return NSERROR_NOMEM;       /* (D111: MEMCAP reaches here too; zweb.c's checks it) */
     j->at = now_ms() + t; j->cb = cb; j->p = p;
     for (pp = &jobs; *pp && (*pp)->at <= j->at; pp = &(*pp)->next) ;
     j->next = *pp; *pp = j;

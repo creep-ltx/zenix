@@ -844,7 +844,9 @@ table every 45 s):
   `MEMCAP`, an allocation cap with NetSurf's caches emptied after a failure as zweb.c does, under AddressSanitizer:
   "bad free" at a 16 MB cap on the same page): a node data never set on its node still holds the parent's filter
   (or the static empty one) and was destroyed with it. Zenix patch 0034 clears it first. A new host test runs a
-  styled page out of memory at 10 points in both front ends (the old libcss fails it at two of them).
+  styled page out of memory at 10 points in both front ends (the old libcss fails it at two of them); it also found
+  **libdom's HTML document** unreferencing its element-name table uninitialised when its first allocation failed
+  (patch 0034 sets it first). A sweep of 53 caps (1.3-2.6 MB, both front ends) is then clean.
 - The script memory for that page on the 68020: with 13.9 MB free at the start the page's DOM and styles took the
   memory first (16.5 MB held at the end, 543 KB free): the scripts were refused ("549 of 1536 KB free"), the page
   drawn without them. The browser's memory, not the 32 MB script cap, is the limit there; the PiStorm has more.
