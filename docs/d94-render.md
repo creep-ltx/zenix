@@ -691,3 +691,21 @@ on the timer, costly: measure first); a child block split across columns and col
 `filter`, `text-shadow`, `object-position`; overflow's scroll bar as an overlay (Firefox's take no room: a decision
 for the partner); more real page types (a forum's index of boards, a webshop's cart and checkout form, a docs site
 with a sticky sidebar).
+
+## 18. Round 7 in FS-UAE
+
+- tools/browser-test.sh (68020, fast mode): `ZWEB_ONLY=js` 48 PASS and `ZWEB_ONLY=scale` 8 PASS (*verified* 2026-12-19
+  on the build with columns, fractions, turned text and animations; two click places moved to the buttons' middles:
+  Firefox's narrower button padding). tools/zenith-test.sh: every check PASS, the scenes' pixels unchanged.
+- **Turned glyphs, drawn by displayd-zenith** (a one-off run: zenith-web on a page of boxes turned 30, -90, 180 and 45
+  degrees): each label drawn as one turned run, smooth, along its box. The first try drew them upright and cut:
+  NetSurf's knockout plotter (zplot.c sets `option_knockout`) defers text, so the angle, kept in a global during the
+  call, was gone when the text was drawn; the PC host draws without knockout. The angle now rides in the font
+  style's flags (`PLOT_FONT_TURNED`), and the host test draws a turned page through the knockout plotter.
+- **Running animations in zenith-web-js** (a turning square, a pulsing badge, a slide-in): they run. Two areas
+  redrawn at two moments left seams (a badge half faded, a square's old corners), so each frame is now one area
+  holding every animated box.
+- Seen once, not again in three runs of the same build: zenith-web stuck at "Fetching. Processing" on a file:// page,
+  then, when its session ended, a stream of "free() of a pointer malloc did not give out" and a kernel panic (vector
+  46). The run also started a second ztgallery session in the same boot, which hung the same way in another run
+  without any page of this round; main was not run that way. Left to look at with the next FS-UAE round.
