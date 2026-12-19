@@ -103,9 +103,10 @@ static int text_ok(const char *v, int rule, int size)
     case V_FONT:
         if (!n) return 0;
         for (int i = 0; i < n; i++)
-            if (!((v[i] >= 'a' && v[i] <= 'z') || (v[i] >= '0' && v[i] <= '9') || v[i] == '-' || v[i] == '_'))
-                return 0;
-        return 1;
+            if (!((v[i] >= 'a' && v[i] <= 'z') || (v[i] >= 'A' && v[i] <= 'Z') || (v[i] >= '0' && v[i] <= '9') ||
+                  v[i] == '-' || v[i] == '_'))
+                return 0;               /* (a file's name: no folders, no dots) */
+        return n < 24;
     case V_LANG:
         if (!n) return 0;
         for (int i = 0; i < n; i++)

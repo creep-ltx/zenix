@@ -59,7 +59,7 @@ int main(int argc, char **argv)
         { "search https://e.example/?q=%s", 1 }, { "search https://e.example/?q=", 0 },
         { "search https://e.example/?q=%s&x=%s", 0 }, { "search ftp://e.example/%s", 0 },
         { "downloads /tmp/dl", 1 }, { "downloads ~/Down loads", 1 }, { "downloads relative", 0 },
-        { "font-sans dejavu-sans", 1 }, { "font-sans ../../etc/passwd", 0 }, { "font-sans Go", 0 },
+        { "font-sans dejavu-sans", 1 }, { "font-sans ../../etc/passwd", 0 }, { "font-sans DejaVuSans", 1 }, { "font-sans a.b", 0 },
         { "language sv, en;q=0.5", 1 }, { "language sv\x01", 0 },
     };
     for (unsigned i = 0; i < sizeof L / sizeof L[0]; i++) {

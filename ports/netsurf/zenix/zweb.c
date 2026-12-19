@@ -1528,6 +1528,9 @@ static void settings_changed(void)
                strcmp(old.font_serif, zweb_set.font_serif) || strcmp(old.font_mono, zweb_set.font_mono);
     zweb_log("settings read again:%s%s", look ? " the pages laid out again" : "",
              old.javascript != zweb_set.javascript ? " JavaScript changed" : "");
+    if (strcmp(old.font_sans, zweb_set.font_sans) || strcmp(old.font_serif, zweb_set.font_serif) ||
+        strcmp(old.font_mono, zweb_set.font_mono))
+        zplot_free_fonts();             /* (step 9: the faces asked again; the fonts of the old ones given back) */
     if (look)
         for (int j = 0; j < nt; j++) {
             if (old.zoom != zweb_set.zoom)

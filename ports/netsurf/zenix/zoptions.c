@@ -26,11 +26,11 @@ static struct zt_win *W;
 static struct zt_w *tabs, *bar;
 #define NTAB 5
 static struct zt_w *first_of[NTAB];     /* each tab's first control: it has the keys when the tab is chosen */
-static struct { const char *name; struct zt_w *w; } named[8];   /* (-v) the buttons' places too */
+static struct { const char *name; struct zt_w *w; } named[16];   /* (-v) the buttons' places too */
 static int nnamed;
 static struct zt_w *name_w(const char *name, struct zt_w *w)
 {
-    if (nnamed < 8) { named[nnamed].name = name; named[nnamed++].w = w; }
+    if (nnamed < 16) { named[nnamed].name = name; named[nnamed++].w = w; }
     return w;
 }
 
@@ -100,6 +100,9 @@ static int *ival(const char *key)      /* an int setting's place in S (the kinds
 }
 static char *sval(const char *key)
 {
+    if (!strcmp(key, "font-sans")) return S.font_sans;
+    if (!strcmp(key, "font-serif")) return S.font_serif;
+    if (!strcmp(key, "font-mono")) return S.font_mono;
     if (!strcmp(key, "home")) return S.home;
     if (!strcmp(key, "search")) return S.search;
     if (!strcmp(key, "downloads")) return S.downloads;
@@ -313,6 +316,56 @@ static void on_size(struct zt_w *w)
     show_size();
     store("font-size");
 }
+/* (D110 step 9) the fonts: a button a role, a click steps to the next installed TrueType face
+ * (/usr/share/fonts/truetype/NAME.ttf, not its -medium, -bold or -italic files) */
+static char **faces;
+static int nfaces;
+static char face_text[3][40];
+static struct zt_w *face_btn[3];
+static const char *const face_key[3] = { "font-sans", "font-serif", "font-mono" };
+static const char *const face_role[3] = { "Text", "Serif", "Fixed" };
+static int variant(const char *n)
+{
+    static const char *const v[] = { "-medium.ttf", "-bold.ttf", "-italic.ttf", "-bolditalic.ttf" };
+    int l = (int)strlen(n);
+    for (int i = 0; i < 4; i++) {
+        int k = (int)strlen(v[i]);
+        if (l > k && !strcmp(n + l - k, v[i])) return 1;
+    }
+    return l < 5 || strcmp(n + l - 4, ".ttf");
+}
+static void faces_read(void)
+{
+    char **names = 0;
+    int n = dir_list("/usr/share/fonts/truetype", &names);
+    faces = malloc(sizeof *faces * (size_t)(n > 0 ? n : 1));
+    for (int i = 0; faces && i < n; i++)
+        if (!variant(names[i])) {
+            names[i][strlen(names[i]) - 4] = 0;
+            faces[nfaces++] = names[i];
+        }
+    say(PROG ": %d TrueType faces", nfaces);
+}
+static void face_show(int k, struct zt_w *w)
+{
+    snprintf(face_text[k], sizeof face_text[k], "%s: %s", face_role[k], sval(face_key[k]));
+    zt_settext(w, face_text[k]);
+}
+static void on_face(struct zt_w *w)
+{
+    int k = (int)(long)w->user;
+    char *cur = sval(face_key[k]);
+    if (!nfaces) {
+        zt_info(bar, ZTI_INFO, "No TrueType fonts in /usr/share/fonts/truetype", 0, 0, 0);
+        return;
+    }
+    int at = -1;
+    for (int i = 0; i < nfaces; i++)
+        if (!strcmp(faces[i], cur)) at = i;
+    snprintf(cur, ZSET_STRMAX < 24 ? ZSET_STRMAX : 24, "%s", faces[(at + 1) % nfaces]);
+    face_show(k, w);
+    store(face_key[k]);
+}
 static struct zt_w *page_pages(void)
 {
     struct zt_w *p = zt_vbox(), *r;
@@ -322,6 +375,13 @@ static struct zt_w *page_pages(void)
     show_size();
     size_label = zt_add(r, zt_label(size_text));
     name_w("size+", zt_add(r, zt_button("+", on_size)))->user = (void *)1L;
+    r = row(p, "Fonts");
+    faces_read();
+    for (int k = 0; k < 3; k++) {
+        struct zt_w *b = face_btn[k] = name_w(face_key[k], zt_add(r, zt_button(face_text[k], on_face)));
+        b->user = (void *)(long)k;
+        face_show(k, b);
+    }
     r = row(p, "Smallest text");
     segment(r, 1, "font-min-size");
     r = row(p, "Zoom");
@@ -411,9 +471,11 @@ static struct zt_w *page_privacy(void)
 #define NLOGIN 256
 static struct login { char svc[16], user[64], host[64], site[80]; } *lg;
 static int nlg, nkr, krstate;
-static struct zt_w *lg_table, *lg_count, *lg_never;
+static struct zt_w *lg_table, *lg_never;
 static char count_text[96], never_text[64];
-static const struct zt_col lg_cols[] = { { "Site", 0, 0 }, { "User", 40, 0 } };
+/* (the table's header carries the keyring's state or count: the kit's table is six rows high at least, so the tab has
+ * one row besides it and fits 640 x 256) */
+static struct zt_col lg_cols[] = { { count_text, 0, ZTC_NOSORT }, { "User", 40, ZTC_NOSORT } };
 static int never_count(void)
 {
     char p[ZSET_STRMAX + 64];
@@ -454,13 +516,13 @@ static void logins_read(void)
         }
     free(l);
     if (krstate != KRS_OPEN)
-        snprintf(count_text, sizeof count_text, krstate == KRS_STALE ? "The keyring needs its old password: "
-                 "Settings, Passwords" : "The keyring is locked (log in with a password to open it)");
+        snprintf(count_text, sizeof count_text, krstate == KRS_STALE ? "Site (the keyring needs its old password: "
+                 "Settings, Passwords)" : "Site (the keyring is locked)");
     else
-        snprintf(count_text, sizeof count_text, "%d saved here; %d of 256 passwords in the keyring", nlg, nkr);
-    snprintf(never_text, sizeof never_text, "Never asked: %d site%s", never_count(), never_count() == 1 ? "" : "s");
-    if (lg_count) zt_settext(lg_count, count_text);
+        snprintf(count_text, sizeof count_text, "Site (%d here; %d of 256 passwords in the keyring)", nlg, nkr);
+    snprintf(never_text, sizeof never_text, "Forget %d never asked", never_count());
     if (lg_never) zt_settext(lg_never, never_text);
+    if (lg_table) zt_draw(lg_table);
     if (lg_table) zt_setcount(lg_table, nlg);
     say(PROG ": logins %d, keyring %d entries", nlg, nkr);
 }
@@ -516,20 +578,15 @@ static struct zt_w *page_logins(void)
     struct zt_w *p = zt_vbox(), *r;
     logins_read();
     r = row(p, 0);
-    first_of[4] = check(r, 4, "logins-save", "Offer to save passwords");
-    check(r, 4, "logins-fill", "Fill in by itself on secure pages");
-    lg_table = zt_add(p, zt_table(lg_cols, 2, nlg, lg_cell, 0));
-    lg_table->flags |= ZWF_GROW | ZWF_FILL;
-    lg_table->sh = (short)(zt_th.row * 5);  /* (a header and four rows at least) */
-    name_w("loginlist", lg_table);
-    r = row(p, 0);
+    first_of[4] = check(r, 4, "logins-save", "Offer to save");
+    check(r, 4, "logins-fill", "Fill in by itself");
+    zt_add(r, zt_space());
     name_w("remove", zt_add(r, zt_button("Remove", on_remove)));
     zt_add(r, zt_button("Remove all", on_remove_all));
-    lg_never = zt_add(r, zt_label(never_text));
-    zt_add(r, zt_button("Forget", on_forget_never));
-    r = row(p, 0);
-    lg_count = zt_add(r, zt_label(count_text));
-    lg_count->flags |= ZWF_DIM | ZWF_SMALL;
+    lg_never = zt_add(r, zt_button(never_text, on_forget_never));
+    lg_table = zt_add(p, zt_table(lg_cols, 2, nlg, lg_cell, 0));
+    lg_table->flags |= ZWF_GROW | ZWF_FILL;
+    name_w("loginlist", lg_table);
     return p;
 }
 
@@ -557,6 +614,13 @@ static void on_undo(struct zt_w *w)
         }
         n++;
     }
+    for (int k = 0; t == 1 && k < 3; k++)     /* (the font buttons) */
+        if (strcmp(sval(face_key[k]), (const char *)&S0 + ((const char *)sval(face_key[k]) - (const char *)&S))) {
+            snprintf(sval(face_key[k]), 24, "%s", (const char *)&S0 + ((const char *)sval(face_key[k]) - (const char *)&S));
+            store(face_key[k]);
+            face_show(k, face_btn[k]);
+            n++;
+        }
     if (t == 1 && S.font_size != S0.font_size) {
         S.font_size = S0.font_size;
         show_size();

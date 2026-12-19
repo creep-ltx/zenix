@@ -47,7 +47,8 @@ def script():
     s += dump("general")
     s += key(TAB, CTRL, 1500) + dump("pages")         # Ctrl+Tab: Pages, its "-" has the keys
     s += key(TAB) + key(SPACE, None, 1500) + key(SPACE, None, 1500)     # "+" twice: 14 pt
-    s += key(TAB) + key(RIGHT, None, 1500)            # the smallest text: 7
+    s += key(TAB) + key(SPACE, None, 1500)            # the text font: the next face (go-mono)
+    s += key(TAB) + key(TAB) + key(TAB) + key(RIGHT, None, 1500)     # past serif and fixed: the smallest text, 7
     s += key(TAB) + key(RIGHT, None, 1500)            # zoom: 150 %
     s += key(TAB) + key(SPACE, None, 20000)           # Pictures off (the page laid out again)
     s += dump("changed")
@@ -95,7 +96,7 @@ def checks(out, serial_path):
     wins = [(int(a), int(b), int(t)) for a, b, t in re.findall(r"zenith-web-options: window (\d+)x(\d+), tab (\d)", log)]
     check(bool(wins), "the options window's size said (%s)" % wins[:1])
     if wins:
-        ww, wh = wins[-1][0], wins[-1][1]
+        ww, wh = max(w[0] for w in wins), max(w[1] for w in wins)     # (the window grows for its tallest tab)
         # the panel (21) and the title bar (about 22) above it: at most 213 lines of a 256-line screen
         check(ww <= W - 8 and wh <= H - 21 - 22, "the window fits 640 x 256: %dx%d" % (ww, wh))
         bad = []
@@ -105,11 +106,13 @@ def checks(out, serial_path):
                 bad.append((name, x, y, w, h))
         check(not bad, "every control inside the window on every tab (outside: %s)" % bad[:4])
     sets = re.findall(r"zenith-web-options: set (\S+) (\S+)", log)
-    want = [("font-size", "13"), ("font-size", "14"), ("font-min-size", "7"), ("zoom", "150"), ("pictures", "no")]
-    check(sets[:5] == want, "the keys changed size, smallest text, zoom and pictures: %s" % sets[:5])
-    undo = dict(sets[5:9])
-    check(undo == {"font-size": "12", "font-min-size": "0", "zoom": "100", "pictures": "yes"},
-          "Undo put the Pages tab back: %s" % sets[5:9])
+    want = [("font-size", "13"), ("font-size", "14"), ("font-sans", "go-mono"), ("font-min-size", "7"), ("zoom", "150"),
+            ("pictures", "no")]
+    check(sets[:6] == want, "the keys changed size, the text font, smallest text, zoom and pictures: %s" % sets[:6])
+    undo = dict(sets[6:11])
+    check(undo == {"font-size": "12", "font-sans": "go", "font-min-size": "0", "zoom": "100", "pictures": "yes"},
+          "Undo put the Pages tab back: %s" % sets[6:11])
+    check("zenith-web-options: 2 TrueType faces" in log, "the faces installed listed (go, go-mono)")
     check(("home", PAGE) in sets, "This page made the shown page the home page")
     n = log.count("zenith-web: options: settings")
     check(n >= len(sets) and n > 0, "the browser was told of each change (%d of %d)" % (n, len(sets)))

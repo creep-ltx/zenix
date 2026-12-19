@@ -6,7 +6,8 @@
  *    one fill past 4096 pixels or a picture's part outside it, and a page is far larger than a window.
  *  - The server has no line, polygon or circle orders: those are spans of fills (web pages are mostly rectangles and
  *    text).
- *  - Fonts: sans-serif, serif, cursive, fantasy are Go; bold (600 or more) Go Medium; monospace Go Mono. The font
+ *  - Fonts: sans-serif, cursive, fantasy are font-sans, serif font-serif, monospace font-mono (D110: the settings;
+ *    Go, Go and Go Mono by default); bold (600 or more) NAME-medium or NAME-bold (Go Medium). The font
  *    whose em is the CSS size (zfont.h; each new size costs the server a ttf2font run once); the browser holds at most OWNFONTS of its own
  *    (the least recently used given back), and the kit's own fonts are used, never freed, where they match. Widths of
  *    Latin-1 from the font's table (no message), wider code points asked once each and remembered. */
@@ -15,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "zt.h"
 
 #include "utils/errors.h"
@@ -365,6 +367,40 @@ static plot_font_style_t last_style;
 
 static void wide_forget(int font);
 
+/* (D110) the settings' faces: font-mono for monospace, font-serif for serif, font-sans for the others; bold is
+ * NAME-medium or NAME-bold when installed, else NAME (Go: go-medium); a face not installed is Go's. Asked once a name
+ * (a file's look), again when the setting changes */
+#define TTF_DIR "/usr/share/fonts/truetype/"
+static int ttf_there(const char *name)
+{
+    char p[96];
+    return snprintf(p, sizeof p, TTF_DIR "%s.ttf", name) < (int)sizeof p && access(p, R_OK) == 0;
+}
+static const char *face(int family, int bold)
+{
+    static char want[3][24], got[3][2][32];
+    int k = family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : family == PLOT_FONT_FAMILY_SERIF ? 1 : 0;
+    const char *w = k == 2 ? zweb_set.font_mono : k == 1 ? zweb_set.font_serif : zweb_set.font_sans;
+    if (!w[0]) w = k == 2 ? "go-mono" : "go";
+    if (strcmp(want[k], w)) {
+        snprintf(want[k], sizeof want[k], "%s", w);
+        int std = !strcmp(w, "go") || !strcmp(w, "go-mono") || !ttf_there(w);
+        if (std) {                      /* (Go's own: its medium for bold, Go Mono without one, as before D110) */
+            snprintf(got[k][0], sizeof got[k][0], "%s", k == 2 ? "go-mono" : "go");
+            snprintf(got[k][1], sizeof got[k][1], "%s", k == 2 ? "go-mono" : "go-medium");
+            if (strcmp(w, got[k][0])) zweb_log("font %s not installed: Go", w);
+        } else {
+            snprintf(got[k][0], sizeof got[k][0], "%s", w);
+            snprintf(got[k][1], sizeof got[k][1], "%s-medium", w);
+            if (!ttf_there(got[k][1])) {
+                snprintf(got[k][1], sizeof got[k][1], "%s-bold", w);
+                if (!ttf_there(got[k][1])) snprintf(got[k][1], sizeof got[k][1], "%s", w);
+            }
+        }
+    }
+    return got[k][bold];
+}
+
 static struct pfont *font_for(const plot_font_style_t *s)
 {
     if (last_font && last_style.size == s->size && last_style.weight == s->weight &&
@@ -372,7 +408,7 @@ static struct pfont *font_for(const plot_font_style_t *s)
         last_font->use = ++fuse;
         return last_font;
     }
-    const char *name = s->family == PLOT_FONT_FAMILY_MONOSPACE ? "go-mono" : s->weight >= 600 ? "go-medium" : "go";
+    const char *name = face(s->family, s->weight >= 600);    /* (D110: the settings' faces) */
     int size = zfont_lines(s->size, PLOT_STYLE_RADIX);      /* (zfont.h: shared with the PC's render harness) */
     /* (D93: no scale of its own here; NetSurf's redraw passes the size times the page's scale, which is the
      * desktop's, zweb.c, and its layout measures at 1x) */

@@ -1,6 +1,7 @@
 # D110: the browser's options window and saved logins (design note)
 
-Revision 1, 2026-12-19, branch `d110-web-options`: the design before any code (phase 1, a docs-only commit). The
+Revision 2, 2026-12-19, branch `d110-web-options`: revision 1 was the design before any code; the main session's
+answers are in section 11 and what was built, step by step, in section 12 (steps 0-9 built; 10-12 later). The
 partner's words (docs/decisions.md 2026-12-19, "the browser's options window and saved logins"): "It would be nice
 with the ability to save credentials. And there are a lot of features missing, like an options window and so on.
 Select fonts, sizes, js on/off, default dirs, and so on." Approved there: an options window for zenith-web following
@@ -462,8 +463,10 @@ version 1 file.
   buttons); the values as typed: the field's text, its DOM value and, in zenith-web-js, the input and change events.
   `-v` lines name the site and what happened, never a user or a password; zauth.c's HTTP-login lines name no user
   either now.
-- Sizes: zenith-web's image 1,119,136 -> 1,126,064 bytes with steps 2-8's browser parts (zlogin.o, the options pipe,
-  the clear actions, search, downloads asked); zenith-web-js 2,026,364 -> 2,033,256.
+- Sizes (m68k, -Os): zlogin.o 5,472 bytes of code and 517 of data; with step 1's zset.o (5,056) and the smaller parts
+  (the options pipe, the clear actions, search, the downloads asked, pop-ups held back) zenith-web's image grew from
+  1,119,136 to 1,126,064 bytes and zenith-web-js's from 2,026,364 to 2,033,256 before main was merged (about 7 KB
+  each, the 6.5 KB estimated in section 8 plus zset's table).
 - Tests (PC, tools/browser-host-test.sh with zlogin.c, the bar and a stand-in keyring, tools/host/zlogin-host.c): a
   plain form (tools/tests/browser/login.html) over HTTP: Save asked and the page called not secure, the keyring entry
   `web-form-http` / alice / `127.0.0.1:PORT`; the next visit offers alice, the click fills the form, the server gets the
@@ -479,3 +482,27 @@ version 1 file.
 - Logins: the two ticks, a table of the keyring's web entries (site without its scheme's own port, "(http)" and
   "(page login)" marked; never a password), Remove, Remove all (asked), the never list's count with Forget, and
   "N saved here; M of 256 passwords in the keyring" (or the keyring's state). zenith-web-options: 20,064 bytes.
+
+### 12.8 Step 9: the fonts' faces (after main was merged: D109's zplot.c)
+
+- zplot.c `face()`: the page's sans-serif (and cursive, fantasy) text in font-sans, serif in font-serif, monospace in
+  font-mono; bold NAME-medium or NAME-bold when that file is installed, else NAME; a face whose .ttf is missing is
+  Go's (said once with -v). The names are looked up once a setting (a file's look, `access`), not a text run. A
+  changed face gives the browser's fonts back (`zplot_free_fonts`) and the tabs are laid out again. zfont.h's sizes
+  are Go's em (its Latin-1 extent): another face is drawn at the same lines, its own widths measured.
+- The Pages tab: a row "Fonts" of three buttons (Text, Serif, Fixed); a click steps to the next face of
+  /usr/share/fonts/truetype (its -medium, -bold, -italic files left out). Zenix ships Go and Go Mono only, so today
+  the choice is those two; any other TrueType file put there shows up.
+- The merge with main took D109's `script-memory auto` (0: a quarter of the fast RAM free, 8-32 MB; 8192, the old
+  default, read as auto) into zset.c's table: a number setting may have a word for 0. The Scripts tab offers Auto, 4,
+  16, 32 and 64 MB.
+
+### 12.9 What is left (later steps, not built)
+
+- Step 10, scripts off per site inside zenith-web-js; step 11, form-less logins; step 12 (decision 2), showing a
+  saved password after the login password is typed again. Forms with several password fields (a sign-up, a password
+  change) are not saved; a form a script makes after the load is not filled.
+- The infobar's buttons cannot be pressed from the keyboard (the kit's ZW_INFOBAR takes no focus): the login
+  question needs the mouse. A kit change for D108's owner, said to the main session.
+- The patch number 0034 was the next free one on main when taken; another branch taking 0034 meanwhile must renumber
+  one of the two at its merge.

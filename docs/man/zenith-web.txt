@@ -131,8 +131,11 @@ DESCRIPTION
     decoders (/lib/img/png, /lib/img/jpeg: each picture in a process of
     its own), GIF and BMP in the browser.
 
-    Fonts: the page's sans-serif, serif and other faces are Go, bold is
-    Go Medium, monospace Go Mono, at the page's size (a font whose em is
+    Fonts: the page's sans-serif and other faces are the setting
+    font-sans, serif font-serif, monospace font-mono (Go, Go and Go
+    Mono: TrueType files in /usr/share/fonts/truetype; one not there is
+    Go); bold is NAME-medium or NAME-bold when installed (Go Medium), at
+    the page's size (a font whose em is
     the CSS size, times the desktop's scale; above 20 pixels in steps of
     two or four lines, because each new size is made once by
     ttf2font(1)). Text without a size of its own is 16 pixels, as in
@@ -212,6 +215,8 @@ FILES
       cookies keep|session      keep cookies, or until the end (keep)
       font-size PT              text without a size, 8-24 (12)
       font-min-size PT          the smallest text: 0 none, 7-12 (0)
+      font-sans NAME, font-serif NAME, font-mono NAME
+                                TrueType faces (go, go, go-mono)
       zoom PERCENT              100, 150 or 200 (100)
       pictures yes|no           show pictures (yes)
       animations yes|no         animate GIFs (yes)

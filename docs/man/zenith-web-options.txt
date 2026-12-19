@@ -22,7 +22,9 @@ DESCRIPTION
               Wikipedia, or another address with %s where the words
               go), "Try https first", the downloads folder and "Ask
               where to save each file", the languages asked of sites
-    Pages     the text size (8 to 24 points), the smallest text (off,
+    Pages     the text size (8 to 24 points), the fonts (a button each
+              for the text, serif and fixed-width faces: a click steps
+              to the next TrueType font installed), the smallest text (off,
               7, 9, 10 or 12 points), the zoom (100, 150 or 200 per
               cent), pictures, animations, hiding adverts
     Scripts   "Use JavaScript" (zenith-web-js; off when its package is
@@ -79,8 +81,8 @@ FILES
 
 NOTES
     DESIGN D110 (docs/d110-web-options.md). A saved password is never
-    shown (removed and saved again instead). The fonts' faces (Go only
-    today) are not offered yet.
+    shown (removed and saved again instead). Only the Go fonts come
+    with Zenix; a font is a .ttf file in /usr/share/fonts/truetype.
 
 SEE ALSO
     zenith-web(1), zenith-settings(1), docs/d110-web-options.md
