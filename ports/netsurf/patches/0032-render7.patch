@@ -231,7 +231,7 @@ From: Zenix (2026-12-19).
 +ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)
 --- a/netsurf/content/handlers/css/css.c
 +++ b/netsurf/content/handlers/css/css.c
-@@ -740,6 +740,517 @@ char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
+@@ -740,6 +740,525 @@ char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
  	return out;
  }
  
@@ -556,6 +556,7 @@ From: Zenix (2026-12-19).
 +static int zak_nr, zak_on = -1;
 +static const struct html_content *zak_html;	/* (the page the tick draws) */
 +static bool zak_sched;
++static int zak_delay = ZAK_MS;
 +static void zak_tick(void *p)
 +{
 +	int i, n = zak_nr;
@@ -571,11 +572,18 @@ From: Zenix (2026-12-19).
 +	zak_nr = 0;
 +	if (log < 0)
 +		log = getenv("ZWEB_ANIMLOG") != NULL;
-+	if (log)
-+		nsu_getmonotonic_ms(&t0);
++	nsu_getmonotonic_ms(&t0);
 +	for (i = 0; i < n; i++)
 +		content__request_redraw((struct content *) p, a[i].x0, a[i].y0,
 +				a[i].x1 - a[i].x0, a[i].y1 - a[i].y0);
++	{
++		/* (the 68020: a frame that took d ms is followed by a pause
++		 * of at least d, so animations take at most half the CPU) */
++		uint64_t d;
++		nsu_getmonotonic_ms(&d);
++		d -= t0;
++		zak_delay = d > ZAK_MS ? (int) (d > 2000 ? 2000 : d) : ZAK_MS;
++	}
 +	if (log) {		/* (ZWEB_ANIMLOG: the frames' cost, every 5 s) */
 +		nsu_getmonotonic_ms(&t1);
 +		frames++;
@@ -630,7 +638,7 @@ From: Zenix (2026-12-19).
 +	}
 +	if (!zak_sched) {
 +		zak_sched = true;
-+		guit->misc->schedule(ZAK_MS, zak_tick, (void *) html);
++		guit->misc->schedule(zak_delay, zak_tick, (void *) html);
 +	}
 +}
 +static bool zak_hook(const struct html_content *html, struct box *box, struct box_anim *out)
@@ -749,7 +757,7 @@ From: Zenix (2026-12-19).
  /**
   * Convert CSS data ready for use
   *
-@@ -753,6 +1264,9 @@ static css_error nscss_convert_css_data(struct content_css_data *c)
+@@ -753,6 +1272,9 @@ static css_error nscss_convert_css_data(struct content_css_data *c)
  	if (c->zbuf != NULL) {
  		size_t n = 0, kn = 0;
  		/* (Zenix patch 0031) animations' end states first */
@@ -759,7 +767,7 @@ From: Zenix (2026-12-19).
  		char *k = nscss_animation_ends(c->zbuf, c->zlen, &kn);
  		const char *src = k != NULL ? k : c->zbuf;
  		size_t sn = k != NULL ? kn : c->zlen;
-@@ -1285,6 +1799,10 @@ nserror nscss_init(void)
+@@ -1285,6 +1807,10 @@ nserror nscss_init(void)
  {
  	nserror error;
  

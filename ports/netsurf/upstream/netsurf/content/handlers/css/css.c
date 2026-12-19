@@ -1061,6 +1061,7 @@ static struct rect zak_area[ZAK_R];
 static int zak_nr, zak_on = -1;
 static const struct html_content *zak_html;	/* (the page the tick draws) */
 static bool zak_sched;
+static int zak_delay = ZAK_MS;
 static void zak_tick(void *p)
 {
 	int i, n = zak_nr;
@@ -1076,11 +1077,18 @@ static void zak_tick(void *p)
 	zak_nr = 0;
 	if (log < 0)
 		log = getenv("ZWEB_ANIMLOG") != NULL;
-	if (log)
-		nsu_getmonotonic_ms(&t0);
+	nsu_getmonotonic_ms(&t0);
 	for (i = 0; i < n; i++)
 		content__request_redraw((struct content *) p, a[i].x0, a[i].y0,
 				a[i].x1 - a[i].x0, a[i].y1 - a[i].y0);
+	{
+		/* (the 68020: a frame that took d ms is followed by a pause
+		 * of at least d, so animations take at most half the CPU) */
+		uint64_t d;
+		nsu_getmonotonic_ms(&d);
+		d -= t0;
+		zak_delay = d > ZAK_MS ? (int) (d > 2000 ? 2000 : d) : ZAK_MS;
+	}
 	if (log) {		/* (ZWEB_ANIMLOG: the frames' cost, every 5 s) */
 		nsu_getmonotonic_ms(&t1);
 		frames++;
@@ -1135,7 +1143,7 @@ static void zak_want(const struct html_content *html, const struct rect *r)
 	}
 	if (!zak_sched) {
 		zak_sched = true;
-		guit->misc->schedule(ZAK_MS, zak_tick, (void *) html);
+		guit->misc->schedule(zak_delay, zak_tick, (void *) html);
 	}
 }
 static bool zak_hook(const struct html_content *html, struct box *box, struct box_anim *out)
