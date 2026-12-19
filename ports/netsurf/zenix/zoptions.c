@@ -350,6 +350,7 @@ static void face_show(int k, struct zt_w *w)
 {
     snprintf(face_text[k], sizeof face_text[k], "%s: %s", face_role[k], sval(face_key[k]));
     zt_settext(w, face_text[k]);
+    if (W) zt_relayout(W);              /* (a longer name: the button wider) */
 }
 static void on_face(struct zt_w *w)
 {
@@ -473,9 +474,7 @@ static struct login { char svc[16], user[64], host[64], site[80]; } *lg;
 static int nlg, nkr, krstate;
 static struct zt_w *lg_table, *lg_never;
 static char count_text[96], never_text[64];
-/* (the table's header carries the keyring's state or count: the kit's table is six rows high at least, so the tab has
- * one row besides it and fits 640 x 256) */
-static struct zt_col lg_cols[] = { { count_text, 0, ZTC_NOSORT }, { "User", 40, ZTC_NOSORT } };
+static int lg_sel = -1, lg_top;         /* the row chosen, the first row shown */
 static int never_count(void)
 {
     char p[ZSET_STRMAX + 64];
@@ -516,20 +515,65 @@ static void logins_read(void)
         }
     free(l);
     if (krstate != KRS_OPEN)
-        snprintf(count_text, sizeof count_text, krstate == KRS_STALE ? "Site (the keyring needs its old password: "
-                 "Settings, Passwords)" : "Site (the keyring is locked)");
+        snprintf(count_text, sizeof count_text, krstate == KRS_STALE ? "The keyring needs its old password: "
+                 "Settings, Passwords" : "The keyring is locked (log in with a password)");
     else
-        snprintf(count_text, sizeof count_text, "Site (%d here; %d of 256 passwords in the keyring)", nlg, nkr);
+        snprintf(count_text, sizeof count_text, "Site and user: %d saved here, %d of 256 in the keyring", nlg, nkr);
     snprintf(never_text, sizeof never_text, "Forget %d never asked", never_count());
     if (lg_never) zt_settext(lg_never, never_text);
+    if (lg_sel >= nlg) lg_sel = nlg - 1;
+    if (lg_top > lg_sel && lg_sel >= 0) lg_top = lg_sel;
     if (lg_table) zt_draw(lg_table);
-    if (lg_table) zt_setcount(lg_table, nlg);
     say(PROG ": logins %d, keyring %d entries", nlg, nkr);
 }
-static const char *lg_cell(struct zt_w *w, int row, int col)
+/* the list: a canvas of LG_ROWS rows (the kit's table and list are six rows high at least, and the tab must fit a
+ * 640 x 256 screen): the keyring's state or count, then site and user a row; Up, Down, Del, a click */
+#define LG_ROWS 4
+static void lg_paint(struct zt_w *w, int x, int y, int ww, int hh)
 {
-    (void)w;
-    return row < 0 || row >= nlg ? 0 : col == 0 ? lg[row].site : lg[row].user;
+    int id = w->win->id, rh = zt_th.row, half = w->w * 3 / 5;
+    (void)x; (void)y; (void)ww; (void)hh;
+    zt_part(id, ZP_LIST, w->x, w->y, w->w, w->h);
+    zt_text(id, ZF_SMALL, w->x + zt_th.unit, w->y + 2, zt_th.col[ZC_DIM], -1, count_text, (int)strlen(count_text));
+    for (int r = 0; r < LG_ROWS - 1; r++) {
+        int i = lg_top + r, ry = w->y + (r + 1) * rh + 1;
+        if (i >= nlg) break;
+        int sel = i == lg_sel;
+        if (sel) zt_part(id, ZP_ROWSEL, w->x + 1, ry, w->w - 2, rh);
+        unsigned fg = zt_th.col[sel ? ZC_SELECT_TEXT : ZC_FIELD_TEXT];
+        int ty = ry + (rh - zt_font[ZF_UI].height) / 2;
+        zt_text(id, ZF_UI, w->x + zt_th.unit * 2, ty, fg, -1, lg[i].site, (int)strlen(lg[i].site));
+        zt_text(id, ZF_UI, w->x + half, ty, fg, -1, lg[i].user, (int)strlen(lg[i].user));
+    }
+    if (nlg > LG_ROWS - 1) {            /* (more rows than shown: where the view is) */
+        char m[24];
+        int n = snprintf(m, sizeof m, "%d-%d of %d", lg_top + 1, lg_top + LG_ROWS - 1 < nlg ? lg_top + LG_ROWS - 1 : nlg,
+                         nlg);
+        zt_text(id, ZF_SMALL, w->x + w->w - zt_textw(ZF_SMALL, m, n) - zt_th.unit, w->y + 2, zt_th.col[ZC_DIM], -1, m, n);
+    }
+}
+static void lg_choose(int i)
+{
+    if (!nlg) return;
+    lg_sel = i < 0 ? 0 : i >= nlg ? nlg - 1 : i;
+    if (lg_sel < lg_top) lg_top = lg_sel;
+    if (lg_sel >= lg_top + LG_ROWS - 1) lg_top = lg_sel - (LG_ROWS - 2);
+    zt_draw(lg_table);
+}
+static void on_remove(struct zt_w *w);
+static int lg_input(struct zt_w *w, const struct dpyev *e)
+{
+    if (e->type == EV_BUTTON && !(e->code & 0x80)) {
+        int r = (e->y - w->y) / zt_th.row - 1;
+        if (r >= 0) lg_choose(lg_top + r);
+        return 1;
+    }
+    if (e->type != EV_KEY || (e->code & 0x80)) return 0;
+    int k = keys_code(e);
+    if (k == ZK_UP) { lg_choose(lg_sel - 1); return 1; }
+    if (k == ZK_DOWN) { lg_choose(lg_sel + 1); return 1; }
+    if (k == 127) { on_remove(0); return 1; }
+    return 0;
 }
 static int remove_one(int i)
 {
@@ -540,7 +584,7 @@ static int remove_one(int i)
 static void on_remove(struct zt_w *w)
 {
     (void)w;
-    int i = lg_table ? lg_table->value : -1;
+    int i = lg_sel;
     if (i < 0 || i >= nlg) {
         zt_info(bar, ZTI_INFO, "Choose a login in the list first", 0, 0, 0);
         return;
@@ -584,8 +628,8 @@ static struct zt_w *page_logins(void)
     name_w("remove", zt_add(r, zt_button("Remove", on_remove)));
     zt_add(r, zt_button("Remove all", on_remove_all));
     lg_never = zt_add(r, zt_button(never_text, on_forget_never));
-    lg_table = zt_add(p, zt_table(lg_cols, 2, nlg, lg_cell, 0));
-    lg_table->flags |= ZWF_GROW | ZWF_FILL;
+    lg_table = zt_add(p, zt_canvas(zt_px(100), zt_th.row * LG_ROWS + 2, lg_paint, lg_input));
+    lg_table->flags |= ZWF_FILL;
     name_w("loginlist", lg_table);
     return p;
 }

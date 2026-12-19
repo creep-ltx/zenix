@@ -36,11 +36,12 @@ DESCRIPTION
               history, the cookies or the cache (asked first; only when
               the browser opened the window: it holds them), the memory
               cache's size (from the browser's next start), Referer
-    Logins    "Offer to save passwords", "Fill in by itself on secure
-              pages", the saved web logins (site and user, never a
-              password) with Remove and Remove all, the sites never
-              asked about with Forget, and how many of the keyring's
-              256 entries are used
+    Logins    "Offer to save" (passwords), "Fill in by itself" (on secure
+              pages), Remove, Remove all, "Forget N never asked" (the
+              sites never asked about), and the saved web logins (site
+              and user, never a password; three rows shown, Up and Down
+              move, Del removes) under a line with how many of the
+              keyring's 256 entries are used
 
     A text field's change is kept when Return is pressed in it (or the
     window closes); a wrong one is refused with the reason in the bar.

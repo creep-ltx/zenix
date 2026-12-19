@@ -97,8 +97,9 @@ def checks(out, serial_path):
     check(bool(wins), "the options window's size said (%s)" % wins[:1])
     if wins:
         ww, wh = max(w[0] for w in wins), max(w[1] for w in wins)     # (the window grows for its tallest tab)
-        # the panel (21) and the title bar (about 22) above it: at most 213 lines of a 256-line screen
-        check(ww <= W - 8 and wh <= H - 21 - 22, "the window fits 640 x 256: %dx%d" % (ww, wh))
+        # the window manager puts its frame at y 33 (under the panel, beside the browser's) and the inside 25 lines
+        # lower: at most 198 lines of a 256-line screen (the first runs cut Undo and Close off at the bottom)
+        check(ww <= W - 8 and wh <= H - 58, "the window fits 640 x 256 where it opens: %dx%d" % (ww, wh))
         bad = []
         for name, x, y, w, h in re.findall(r"zenith-web-options: at (\S+) (-?\d+) (-?\d+) (\d+) (\d+)", log):
             x, y, w, h = int(x), int(y), int(w), int(h)

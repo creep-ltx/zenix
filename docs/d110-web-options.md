@@ -479,7 +479,7 @@ version 1 file.
 - Privacy: cookies kept or only until the browser closes, Clear history / cookies / cache (asked in the bar; sent to
   the browser: `zstore_clear_history`, `zstore_clear_cookies` through urldb's iterator, `llcache_clean`; off when the
   window was not opened by a browser, which holds them), the memory cache's size, Referer.
-- Logins: the two ticks, a table of the keyring's web entries (site without its scheme's own port, "(http)" and
+- Logins: the two ticks, a list of the keyring's web entries (site without its scheme's own port, "(http)" and
   "(page login)" marked; never a password), Remove, Remove all (asked), the never list's count with Forget, and
   "N saved here; M of 256 passwords in the keyring" (or the keyring's state). zenith-web-options: 20,064 bytes.
 
@@ -496,6 +496,12 @@ version 1 file.
 - The merge with main took D109's `script-memory auto` (0: a quarter of the fast RAM free, 8-32 MB; 8192, the old
   default, read as auto) into zset.c's table: a number setting may have a word for 0. The Scripts tab offers Auto, 4,
   16, 32 and 64 MB.
+
+- 640 x 256, found in FS-UAE: the window manager opens the window with its inside at line 58, so the inside may be
+  198 lines at most. The kit's table and list are six rows high at least (ztw.c, zt.c): the Logins tab drew its list
+  as a canvas of four rows (a line with the keyring's count, three logins; Up, Down, Del, a click) and put its two
+  ticks and three buttons in one row; the tallest tab is then General (seven rows) and the window 450 x 188 at the
+  test's text size. tools/webopt-test.sh checks the inside against 198 lines.
 
 ### 12.9 What is left (later steps, not built)
 
