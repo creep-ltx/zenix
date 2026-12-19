@@ -377,3 +377,27 @@ rule. zt-test: its caps check expected 15, the server says 31 since D78's `DPYCA
   at 640 x 256 the places 84 wide and 8 list rows), zedit-test 15, zsettings-test 44, zview-test 23, zirc-test 22,
   ztools-test 49 (all). zmail-test: the same 20 PASS and 10 FAIL as at this branch's start (sending through tlspipe
   runs out of memory on the 8 MB machine; not D108's).
+
+### 10.5 Step 7: a row of buttons wider than its room (2026-12-19)
+
+display/zt/zt.c, for every kit row (`zt_hbox`) of two or more buttons, with no change to programs: when the row is
+wider than its room, its buttons first give up their least width (their words and two pads); if it is still too wide,
+the kit adds its own **More** button at the row's end (made once, `ZWX_KIT`) and moves the row's buttons into it from
+the last one back (`ZWX_OVER`: given no room, not drawn, not focused, not hit). More opens a menu under itself: a
+frameless `WK_OVERLAY` window (in front, given the keys) with a card of buttons, one for each button that had no room,
+disabled ones disabled; a pick calls the hidden button's own callback, Esc, More again or a press in another of the
+program's windows closes it. zt.h names the two `xflags` bits (kit-internal values in a field that already exists: no
+layout change). Mail's nine-button toolbar at 640 pixels shows its first buttons and More.
+
+Tested (2026-12-19, steps 6 and 7 together, FS-UAE fast mode): zt-test 37 PASS (ztgallery `more`: seven buttons in a
+300-pixel window; Back .. Forward shown, Delete and Check in More; More clicked, its first item calls Delete's callback,
+not Check's; the overlay check after it finds no menu left open), zsession 23, zsettings 44, transfer 37, zirc 22,
+zdev 16, zfiles 17, ztools 49, browser 134 PASS; zmail, calendar and player with the same failures as before D108
+(tlspipe's memory, the 1970 clock, the no-ranges stream). zt-test's caps check now tests the bits it knows (the
+server says 127 since D107).
+
+### 10.6 Step 6, second round (2026-12-19)
+
+zenith-shot's window margins the kit's margin (16 -> 6 at 14 lines); zenith-monitor's cards 12 -> 8 apart and from the
+edge; the Markdown viewer's (and help's) gap between blocks and a code block's padding 12 -> 8; zenith-settings' label
+column at most 30 units (144 -> 120) and its pane's margins 16 -> 12; zenith-mail's reader the kit's margin (16 -> 6).

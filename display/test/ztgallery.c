@@ -446,6 +446,33 @@ static void kbar_fn(struct zt_w *w) { say("ztgallery: bar button %d\n", w->value
 static void kseg_fn(struct zt_w *w) { say("ztgallery: segment %d\n", w->value); }
 static void ktable_fn(struct zt_w *w) { say("ztgallery: table row %d (%s)\n", w->value, kname[korder[w->value]]); }
 static char kpw[32] = "secret";
+/* D108 step 7: a row of seven buttons in a window too narrow for them: the kit puts the last ones in a More menu */
+static struct zt_w *mrow;
+static void more_fn(struct zt_w *w) { say("ztgallery: more button %s\n", w->text); }
+static void more_win(void)
+{
+    static const char *const lab[7] = { "Back", "Folders", "Write", "Reply", "Forward", "Delete", "Check" };
+    struct zt_w *root = zt_vbox();
+    mrow = zt_add(root, zt_hbox());
+    for (int i = 0; i < 7; i++)
+        zt_add(mrow, zt_button(lab[i], more_fn));
+    zt_add(root, zt_label("A row wider than its window"));
+    struct zt_win *z = zt_window_at("Buttons", root, 40, 300, 1, 1);
+    if (z)                              /* (narrower than the row wants: the window's inside 300 wide) */
+        dpy_resize(z->id, 300, z->h);
+}
+static void more_say(void)
+{
+    char sh[160] = "", ov[160] = "";
+    struct zt_w *more = 0;
+    for (struct zt_w *k = mrow->child; k; k = k->next) {
+        if (k->xflags & ZWX_KIT) { more = k; continue; }
+        char *d = k->xflags & ZWX_OVER ? ov : sh;
+        snprintf(d + strlen(d), 160 - strlen(d), " %s", k->text);
+    }
+    say("ztgallery: more row %d wide, shown%s, more %s, over%s\n", mrow->w, sh,
+        more && !(more->xflags & ZWX_OVER) ? "yes" : "no", ov);
+}
 static void kit_win(void)
 {
     static const char *const views[3] = { "Day", "Week", "Month" };
@@ -765,6 +792,25 @@ static void command(char *line)
     if (!strcmp(w[0], "theme") && n >= 2) theme_set(w[1]);
     else if (!strcmp(w[0], "gallery")) { gallery(); settle(); say("ztgallery: gallery\n"); }
     else if (!strcmp(w[0], "kit")) { kit_win(); settle(); say("ztgallery: kit\n"); }
+    else if (!strcmp(w[0], "more")) { more_win(); settle(); more_say(); }     /* D108 step 7 */
+    else if (!strcmp(w[0], "moreinfo") && mrow) more_say();
+    else if ((!strcmp(w[0], "moreclick") || !strcmp(w[0], "morepick")) && mrow && mrow->win) {
+        /* moreclick: a click on the More button; morepick: on the first item of its menu (under it, at its right) */
+        struct zt_w *more = 0;
+        for (struct zt_w *k = mrow->child; k; k = k->next)
+            if (k->xflags & ZWX_KIT) more = k;
+        struct dpyinfo in;
+        if (more && dpy_info(mrow->win->id, &in) == 0) {
+            int x = in.ix + more->x + more->w / 2, y = in.iy + more->y + more->h / 2;
+            if (w[0][4] == 'p')
+                x = in.ix + more->x + more->w - zt_th.margin - zt_th.pad - 6,     /* (the menu's card: its margin and pad) */
+                y = in.iy + more->y + more->h + 2 + zt_th.margin + zt_th.pad + zt_th.control / 2;
+            moveto(x, y); settle();
+            mouse_raw(0, 0, 1); settle();
+            mouse_raw(0, 0, 0); settle();
+            say("ztgallery: %s at %d %d\n", w[0], x, y);
+        }
+    }
     else if (!strcmp(w[0], "kitinfo") && n >= 2) {     /* the kit's widgets' places and values */
         short cw[3];
         zt_table_widths(ktab, cw);

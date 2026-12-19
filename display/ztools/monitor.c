@@ -155,7 +155,7 @@ static void layout(void)
     int ch = zt_th.control;
     hh = zx_head_h();
     cy0 = hh + (bar.kind ? zx_bar_h() : 0);
-    int W = zx_W, H = zx_H, pad = 3 * U, gap = 3 * U, cols = W >= 150 * U ? 2 : 1;
+    int W = zx_W, H = zx_H, pad = 2 * U, gap = 2 * U, cols = W >= 150 * U ? 2 : 1;
     int cw = (W - 2 * pad - (cols - 1) * gap) / cols, top = cy0 + pad, rows = cols == 2 ? 2 : 4;
     int chh = (H - top - pad - (rows - 1) * gap) / rows;
     if (chh < 24 * U && cols == 1) chh = 24 * U;

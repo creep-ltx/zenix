@@ -164,6 +164,13 @@ kitbar 30
 kitinfo shown
 sleep 150
 kitinfo gone
+more
+focus Buttons
+moreclick
+sleep 50
+dump /root/zt/k-more.raw
+morepick
+moreinfo
 overlay
 sessionuid 1000
 run /bin/sudo -u user /bin/ztgallery -remote
@@ -237,8 +244,9 @@ ZOOMOUT=0 SHOT_LIMIT=2400 timeout -k 20 2500 python3 tools/shot.py "$OUT/zt.fs-u
 L=$OUT/zt-serial.txt; tr -d '\r' < "$OUT/zt.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
 
 if [ "$ZT_PARTS" != kit ]; then        # (ZT_PARTS=kit: only the kit part ran)
-grep -aq "ztgallery: open 0 screen ${W}x$H caps 31" "$L"
-check "the server says RGB, alpha, smooth fonts, shared images (DPYCAP_SHARED) and DPY_PIXELS (D78) on the 32-bit card" $?
+c=$(grep -aoE "ztgallery: open 0 screen ${W}x$H caps [0-9]+" "$L" | head -1 | awk '{print $NF}')
+[ -n "$c" ] && [ $((c & 31)) = 31 ]     # (the bits this test knows; a newer server says more: 127 since D107)
+check "the server says RGB, alpha, smooth fonts, shared images (DPYCAP_SHARED) and DPY_PIXELS (D78) on the 32-bit card (caps $c)" $?
 [ "$(grep -acE 'ztgallery: theme (daylight|heritage|undercity) 0 \((Daylight|Heritage|Undercity), [1-9][0-9]+ parts found\)' "$L")" -ge 5 ]
 check "every theme switch named the theme's parts and the kit found them (DPY_IMAGE_NAME, DPY_IMAGE_FIND, DPY_WM_STYLE2)" $?
 # c4 had the front button under the pointer; "away" leaves its window in one step of the pointer (no motion event
@@ -302,13 +310,18 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ [1-9][0-9]* shown' && kl 'ztgallery: kit table .* bar [0-9]+ [0-9]+ [0-9]+ 0 gone' &&
         kl 'ztgallery: bar button -1'
     check "kit: an inline bar with a time goes by itself (and calls back with -1)" $?
+    # D108 step 7: a row of seven buttons in a 300-pixel window: the first ones at their words' width, the rest in More
+    kl 'ztgallery: more row [0-9]+ wide, shown Back .*, more yes, over .*Check'; r=$?
+    check "kit: a row too wide for its window keeps its first buttons and puts the last ones (Check) in a More button ($(grep -aoE 'more row .*' "$L" | head -1))" $r
+    kl 'ztgallery: more button (Forward|Delete|Reply|Write|Folders)$' && ! grep -aq 'ztgallery: more button Check' "$L"; r=$?
+    check "kit: the More menu's first item calls the hidden button's own callback ($(grep -aoE 'more button .*' "$L" | head -1))" $r
     kl "ztgallery: overlay 1 front kind 5 focus 1 frame (96|100) 120 200 80 second -16"   # (x on the 8-pixel step)
     check "an overlay window is in front of everything, frameless where asked, given the keys; a second one -EBUSY" $?
     kl 'ztgallery: remote uid 1000 info 0 pixels 16 wins [1-9][0-9]* pointer -1$'
     check "the desktop's own user reads its picture and windows (RM_INFO, RM_PIXELS, RM_WINS), not its pointer (root's)" $?
     kl 'ztgallery: remote uid 1000 info -1 pixels -1 wins -1 pointer -1$'
     check "... another user reads nothing (-EPERM)" $?
-    for t in daylight undercity heritage; do
+    for t in daylight undercity heritage more; do
         debugfs -R "dump /root/zt/k-$t.raw $OUT/k-$t.raw" "$B/zenix.hdf" >/dev/null 2>&1
         python3 tools/ztmodel.py png "$OUT/k-$t.raw" $W $H 4 "$OUT/zt-kit-$t.png" >/dev/null 2>&1
     done
