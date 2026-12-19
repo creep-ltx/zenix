@@ -1869,6 +1869,47 @@ css_error parseSelector(css_language *c, const parserutils_vector *vector,
 	return CSS_OK;
 }
 
+/* (Zenix patch 0035) a selector of a list that names a standard pseudo-element
+ * libcss does not know (Tailwind 4's preflight: "*, :after, :before,
+ * ::backdrop { margin: 0 ... }"): that selector is left out and the others
+ * kept, where the whole rule was dropped (every page's body kept its 8-pixel
+ * margin). Only these names: a vendor's pseudo-element or anything else still
+ * makes the list invalid, as CSS says. -> the token after the selector (a
+ * ',' or the end), or -1 when it is not such a selector */
+static int32_t zskip_pseudo(const parserutils_vector *vector, int32_t from)
+{
+	static const char *const known[] = { "backdrop",
+		"file-selector-button", "selection", "marker", "cue",
+		"placeholder", "grammar-error", "spelling-error",
+		"target-text", "details-content", "picker", "checkmark" };
+	int32_t ctx = from, depth = 0;
+	bool colon = false, colons = false, found = false;
+	const css_token *t;
+	while ((t = parserutils_vector_peek(vector, ctx)) != NULL) {
+		if (depth == 0 && tokenIsChar(t, ','))
+			break;
+		if (t->type == CSS_TOKEN_FUNCTION || tokenIsChar(t, '(') ||
+				tokenIsChar(t, '['))
+			depth++;
+		else if ((tokenIsChar(t, ')') || tokenIsChar(t, ']')) &&
+				depth > 0)
+			depth--;
+		if (colons && t->type == CSS_TOKEN_IDENT) {
+			const char *n = lwc_string_data(t->idata);
+			size_t l = lwc_string_length(t->idata);
+			for (size_t i = 0; i < sizeof known / sizeof *known;
+					i++)
+				if (l == strlen(known[i]) &&
+						!strncasecmp(n, known[i], l))
+					found = true;
+		}
+		colons = colon && tokenIsChar(t, ':');
+		colon = tokenIsChar(t, ':');
+		parserutils_vector_iterate(vector, &ctx);
+	}
+	return found ? ctx : -1;
+}
+
 css_error parseSelectorList(css_language *c, const parserutils_vector *vector,
 		css_rule *rule)
 {
@@ -1876,43 +1917,44 @@ css_error parseSelectorList(css_language *c, const parserutils_vector *vector,
 	const css_token *token = NULL;
 	css_selector *selector = NULL;
 	int32_t ctx = 0;
+	bool first = true, any = false;
 
 	/* Strip any leading whitespace (can happen if in nested block) */
 	consumeWhitespace(vector, &ctx);
 
 	/* selector_list   -> selector [ ',' ws selector ]* */
 
-	error = parseSelector(c, vector, &ctx, &selector);
-	if (error != CSS_OK) {
-		if (selector != NULL)
-			css__stylesheet_selector_destroy(c->sheet, selector);
-		return error;
-	}
+	while (first || parserutils_vector_peek(vector, ctx) != NULL) {
+		if (!first) {
+			token = parserutils_vector_iterate(vector, &ctx);
+			if (tokenIsChar(token, ',') == false)
+				return CSS_INVALID;
 
-	assert(selector != NULL);
-
-	error = css__stylesheet_rule_add_selector(c->sheet, rule, selector);
-	if (error != CSS_OK) {
-		css__stylesheet_selector_destroy(c->sheet, selector);
-		return error;
-	}
-
-	while (parserutils_vector_peek(vector, ctx) != NULL) {
-		token = parserutils_vector_iterate(vector, &ctx);
-		if (tokenIsChar(token, ',') == false)
-			return CSS_INVALID;
-
-		consumeWhitespace(vector, &ctx);
+			consumeWhitespace(vector, &ctx);
+		}
+		first = false;
 
 		selector = NULL;
+		int32_t start = ctx;
 
 		error = parseSelector(c, vector, &ctx, &selector);
+		if (error == CSS_OK && selector != NULL) {
+			const css_token *t = parserutils_vector_peek(vector,
+					ctx);
+			if (t != NULL && !tokenIsChar(t, ','))
+				error = CSS_INVALID;    /* (trailing junk) */
+		}
 		if (error != CSS_OK) {
 			if (selector != NULL) {
 				css__stylesheet_selector_destroy(c->sheet,
 						selector);
 			}
-			return error;
+			int32_t next = error == CSS_INVALID ?
+					zskip_pseudo(vector, start) : -1;
+			if (next < 0)
+				return error;
+			ctx = next;
+			continue;
 		}
 
 		assert(selector != NULL);
@@ -1923,9 +1965,10 @@ css_error parseSelectorList(css_language *c, const parserutils_vector *vector,
 			css__stylesheet_selector_destroy(c->sheet, selector);
 			return error;
 		}
+		any = true;
 	}
 
-	return CSS_OK;
+	return any ? CSS_OK : CSS_INVALID;
 }
 
 /******************************************************************************

@@ -658,5 +658,9 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
 	{
 		PROPERTY_FUNCS(width_keyword),
 		0,
+	},
+	{
+		PROPERTY_FUNCS(text_shadow),	/* (Zenix patch 0035) */
+		1,
 	}
 };

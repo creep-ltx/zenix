@@ -205,6 +205,14 @@ void win_style(const struct dpystyle *s);
 void win_canvas(int s, struct bm *img, int sx, int dx, int dy, int w, int h);  /* D57: an image band at dx, dy */
 /* D78: a client's 8-bit picture (w x h, rows bpr apart) at dx, dy of the inside, each pixel scale x scale */
 void win_pixels(int s, const u8 *src, u32 bpr, int w, int h, int dx, int dy, int scale, const u32 *pal);
+/* D113: DPY_PIXELS on a planar screen in chip RAM: each pixel's nearest pen, the planes made by the CPU in a chip
+ * bitmap of the drawn size, copied into the window by the blitter (CON_BLIT with checked chips) -> 0, -ENOMEM, -E2BIG */
+int win_pixels_planar(int s, const u8 *src, u32 bpr, int argb, int w, int h, const u32 *pal, int dx, int dy, int dw,
+                      int dh, int cx, int cy, int cw, int ch);
+/* D113: DPY_PIXELS' PIXF_ARGB32 (a canvas frame): w x h premultiplied pixels, rows stride pixels apart, stretched to
+ * dw x dh at dx, dy of the inside, only inside cx, cy, cw x ch of it (cw 0: everywhere) */
+void win_pixels32(int s, const u32 *src, u32 stride, int w, int h, int dx, int dy, int dw, int dh, int cx, int cy,
+                  int cw, int ch);
 void win_draw(int slot, const u16 *o, u32 nwords, u32 *bad);    /* a DRAW batch */
 int win_at(int x, int y, int *part);   /* the window under a point (front first) and the part (0 inside, FP_*) */
 void win_redraw_all(void);
@@ -245,6 +253,8 @@ void fb_pointer_argb(const unsigned *img, int w, int h);   /* draw.c: the pointe
 /* displayd.c: an image a client may draw: its own or a named one; *stale: an id once named whose image went (drawn
  * as nothing) */
 const u8 *dpy_image_draw(int id, int cl, struct bm **img, int *stale);
+void bm_argb(struct bm *d, const struct rect *dr, const u32 *src, u32 stride, int w, int h, const struct rect *dst);
+                                        /* D113: draw.c, a client's premultiplied w x h stretched onto dst, inside dr */
 void bm_nine(struct bm *d, const struct bm *img, int l, int t, int r, int b, const struct rect *dst,
              const struct rect *clip, int alpha, int mode);    /* draw.c: dp_nine2 on a bitmap (deep.h's DPN_*) */
 #endif

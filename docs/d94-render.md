@@ -897,3 +897,71 @@ the scripts never start: what the zenith-web-js page keeps that zenith-web's sli
 58 KB of SVG should load on demand (the partner's call); `DPY_PIXELS` for canvas frames (docs/d111-canvas-frames.md,
 after the partner's go); tailwind4b's two left (an input's `size` width, the static place of an absolute box inside a
 label); then round 7's list above.
+
+## 21. Round 10 (D113, branch d113-render10, 2026-12-19): SVG on demand, canvas frames from the program's memory, the chip screen, the shop's front page
+
+The main session's list, in order.
+
+**1. zenith-web's SVG support loads on demand** (the partner's rule: modular, load on demand). NetSurf's SVG handler
+and libsvgtiny are a part of their own, `/lib/zenith-web/svg` (38,072 bytes; a new small format, ZPT1, made by
+`tools/mkpart.py`, docs/architecture.md "ZPT1"), read the first time a page has an SVG picture or an inline `<svg>`.
+zenith-web registers a stand-in handler for the SVG types; its first `create` reads the part, checks it, relocates it
+against a table of the program's own addresses (79 names: libdom, libwapcaplet, the C library, libgcc's float
+functions), flushes the caches (`guest(GUEST_CACHE)`) and hands over to the real handler, which takes the stand-in's
+place. A part made for another build of the program is refused by its list's hash; a missing or damaged part is said
+once (the bar: "SVG pictures are not shown: ...") and the page goes on without its SVG pictures. zenith-web-js keeps
+SVG linked in (scripts make inline SVG all the time). The package zenith-web carries the part and libsvgtiny's licence
+(moved from zenith-web-js; zenith-web takes the file from it). *Verified* in FS-UAE (tools/browser-test.sh
+`ZWEB_ONLY=js`): the part read once, by the start that showed the SVG page, at none of the earlier pages; its
+pictures drawn.
+
+**2. Canvas frames by `DPY_PIXELS`** (docs/d111-canvas-frames.md, approved; section 4 there says what was built):
+the request grew to 40 bytes with `PIXF_ARGB32`, a drawn size and a clip (`DPYCAP_PIXELS32`); zplot.c sends a
+picture NetSurf has changed twice or more (a canvas) that way: the server stretches it from the browser's memory
+onto the screen in one pass, nothing uploaded, nothing kept in the server. `ZWEB_NOPIXELS=1` draws the old way.
+
+**3. The chip screen**: `DPY_PIXELS` (both formats) is answered on a planar screen in chip RAM by the base displayd
+and by displayd-zenith without a card: the nearest pens, the planes written by the CPU into a chip bitmap of the
+server's, the blitter copying it into the window's visible parts and its kept copy (`CON_BLIT` records with full
+memory protection). docs/d111-canvas-frames.md section 4.
+
+**4. prisjakt.nu without scripts** (the local copy, never committed; side by side with Firefox on the PC host). The
+page was 4,550 pixels wide, its header and hero missing. Five causes, fixed in Zenix patch 0035:
+- **The runaway width**: the page's column (`flex flex-col`) gave each stretched item its content's minimum width
+  (the deals' row of cards, 1,600 pixels, which scrolls in Firefox), and the line took the widest, so every item of
+  the column was 1,600 wide and the page with them. A stretched column item now takes the column's width.
+- **The header under the page**: the page's background is a `fixed inset-0 -z-10` box after the header in the source;
+  NetSurf drew it in its place, over the header. A positioned box with a negative z-index is now drawn first by its
+  stacking context (the root, a positioned box with a z-index, a box with opacity below 1).
+- **Every margin and padding of the browser's own sheet kept**: Tailwind's preflight `*, :after, :before,
+  ::backdrop { margin: 0; ... }` was dropped whole for `::backdrop`, which libcss does not know (the body's 8 pixels,
+  every list's padding). A selector naming a standard pseudo-element libcss does not know is now left out of its list
+  and the others kept (a vendor's pseudo-element or anything else still drops the rule, as CSS says).
+- **The cards squeezed to a sixth**: a flex item's automatic minimum (min-width: auto) was read through
+  `css_computed_min_width`, which keeps "auto" only for an element that is itself a flex container: list items in a
+  flex row shrank below their cards. libcss gives the value as written (`css_computed_min_width_given`).
+- **The hero's heading word by word**: a flex item's given width (a 120-pixel `<object>` whose picture is not there)
+  counted 0 in its row's sizes; it now counts its width.
+Left on that page: its pictures come from https hosts the PC's host does not fetch (Firefox's side has them), the
+header's menu button sits 19 pixels further right, the Assistent tab's highlight.
+
+**6. Round 7's list**: **text-shadow** (libcss keeps it as text, inherited; the first shadow drawn as the text again
+in its colour at its offset, under the text; a see-through colour mixed with the background; a blur not drawn).
+Not done: the symbols font, position: sticky (laid out as static, which is right while the page is not scrolled),
+filter, object-position; tailwind4b's two (an input's `size` width: Firefox's is 12 pixels wider at size 20; the
+static place of an absolute box inside a label, a 1 x 1 sr-only box).
+
+**The harness**: the PC's front ends now run in the C locale (tools/browser-render.sh, tools/browser-host-test.sh):
+a Swedish locale read an SVG path's "8.81" as 8, so the host drew no icon with a decimal point (Zenix reads numbers
+as C does). tools/host/browser-host.c learned `WIDE=N` (each box wider than N whose parent is not, with its
+ancestors; `WIDE=-1`: every box with its minimum and maximum) and `MEMSITES=1` (the live bytes by allocating
+caller at the end of the load). New page tailwind4c (the shop's patterns above, written for the harness).
+
+**Sizes** (68k, against D111's build): zenith-web 1,292,184 -> 1,263,664 bytes (-28,520: the SVG part out, the
+stand-in, the table and patch 0035 in) and its part 38,072 bytes, read only by a page with SVG; zenith-web-js
+2,214,968 -> 2,218,360 (+3,392: patch 0035); displayd-zenith 177,668 -> 180,908 (+3,240: `PIXF_ARGB32` and the chip
+screen's path); displayd 108,400 -> 110,624 (+2,224: the chip screen's path); libzt unchanged (99,856).
+
+**Scores** (48 pages, boxes / sizes / pixels): every page of round 9 as it was (anim's pixels +-1, its timing);
+tailwind4c (new) 0/43/79 with D111's build, 87/100/97 now, both browsers. The means: zenith-web 95/97/99,
+zenith-web-js 97/99/99 (round 9's figures with the PC's front ends in the C locale).

@@ -245,6 +245,7 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
 	{ "animation-fill-mode", CSS_PROP_ANIMATION_FILL_MODE },
 	{ "animation-timing-function", CSS_PROP_ANIMATION_TIMING_FUNCTION },
 	{ "aspect-ratio", CSS_PROP_ASPECT_RATIO },
+	{ "text-shadow", CSS_PROP_TEXT_SHADOW },	/* (patch 0035) */
 	/* shorthands and the rest: op 0 */
 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },

@@ -105,11 +105,64 @@ static bool mc_room(size_t n)
     }
     return true;
 }
+/* (D113) MEMSITES=1: the live bytes by the allocating caller, printed at the end of the load ("site ADDR BYTES COUNT":
+ * addr2line -f -e browser-host ADDR names it); each block's caller and size in a table beside the heap (blocks the C
+ * library made itself, strdup's, are not in it and are passed over) */
+static int ms_on = -1;
+#define MS_N 65536
+static struct { void *pc; long long bytes; long n; } ms_tab[MS_N];
+#define MB_N (1u << 23)
+static struct mblk { void *p, *pc; size_t n; } *mb;
+static int ms_get(void)
+{
+    if (ms_on < 0) {
+        ms_on = getenv("MEMSITES") != NULL;
+        if (ms_on && !(mb = __real_calloc(MB_N, sizeof *mb))) ms_on = 0;
+    }
+    return ms_on;
+}
+static void ms_add(void *pc, long long n, long c)
+{
+    unsigned h = (unsigned)(((unsigned long)pc >> 2) * 2654435761u) % MS_N;
+    while (ms_tab[h].pc && ms_tab[h].pc != pc) h = (h + 1) % MS_N;
+    ms_tab[h].pc = pc;
+    ms_tab[h].bytes += n;
+    ms_tab[h].n += c;
+}
+static unsigned mb_h(const void *p) { return (unsigned)(((unsigned long)p >> 4) * 2654435761u) & (MB_N - 1); }
+static void ms_new(void *p, size_t n, void *pc)
+{
+    if (!p) return;
+    unsigned h = mb_h(p);
+    while (mb[h].p && mb[h].p != (void *)1) h = (h + 1) & (MB_N - 1);
+    mb[h].p = p, mb[h].pc = pc, mb[h].n = n;
+    ms_add(pc, (long long)n, 1);
+}
+static void ms_gone(void *p)
+{
+    if (!p) return;
+    for (unsigned h = mb_h(p); mb[h].p; h = (h + 1) & (MB_N - 1))
+        if (mb[h].p == p) {
+            ms_add(mb[h].pc, -(long long)mb[h].n, -1);
+            mb[h].p = (void *)1;        /* (a tombstone) */
+            return;
+        }
+}
+void browser_host_sites(void);
+void browser_host_sites(void)
+{
+    extern char __executable_start;
+    for (int i = 0; i < MS_N; i++)
+        if (ms_tab[i].pc && ms_tab[i].bytes > 20000)
+            printf("site %#lx %lld %ld\n", (unsigned long)((char *)ms_tab[i].pc - &__executable_start),
+                   ms_tab[i].bytes, ms_tab[i].n);
+}
 void *__wrap_malloc(size_t n)
 {
     if (!mc_room(n)) return NULL;
     void *p = __real_malloc(n);
     if (p) mc_live += (long long)malloc_usable_size(p);
+    if (ms_get()) ms_new(p, n, __builtin_return_address(0));
     return p;
 }
 void *__wrap_calloc(size_t n, size_t m)
@@ -118,11 +171,13 @@ void *__wrap_calloc(size_t n, size_t m)
     if (!mc_room(n * m)) return NULL;
     void *p = __real_calloc(n, m);
     if (p) mc_live += (long long)malloc_usable_size(p);
+    if (ms_get()) ms_new(p, n * m, __builtin_return_address(0));
     return p;
 }
 void __wrap_free(void *p)
 {
     if (p) mc_live -= (long long)malloc_usable_size(p);
+    if (ms_get()) ms_gone(p);
     __real_free(p);
 }
 void *__wrap_realloc(void *p, size_t n)
@@ -131,6 +186,10 @@ void *__wrap_realloc(void *p, size_t n)
     if (n > was && !mc_room(n - was)) return NULL;
     void *q = __real_realloc(p, n);
     if (q || !n) mc_live += (long long)(q ? malloc_usable_size(q) : 0) - (long long)was;
+    if (ms_get() && (q || !n)) {
+        ms_gone(p);
+        if (q) ms_new(q, n, __builtin_return_address(0));
+    }
     return q;
 }
 
@@ -543,6 +602,60 @@ static struct plotter_table plot = {     /* (D103: KNOCKOUT=1 as zplot.c, NetSur
     .path = p_path, .bitmap = p_bitmap, .text = p_text, .option_knockout = false,
 };
 
+/* (D113) WIDE=N: "wide X Y W H TYPE tag.class < parent < ..." for each box wider than N pixels whose parent is not
+ * (where a page's width runs away) */
+static void box_name(struct box *b, char *o, size_t n)
+{
+    dom_string *nm = NULL, *cl = NULL;
+    o[0] = 0;
+    if (!b->node) { snprintf(o, n, "(anon %d)", b->type); return; }
+    if (dom_node_get_node_name(b->node, &nm) == DOM_NO_ERR && nm)
+        snprintf(o, n, "%.*s", (int)dom_string_byte_length(nm), dom_string_data(nm));
+    dom_string *k = NULL;
+    if (dom_string_create((const uint8_t *)"class", 5, &k) == DOM_NO_ERR &&
+        dom_element_get_attribute(b->node, k, &cl) == DOM_NO_ERR && cl) {
+        size_t l = strlen(o);
+        snprintf(o + l, n - l, ".%.*s", (int)(dom_string_byte_length(cl) > 90 ? 90 : dom_string_byte_length(cl)),
+                 dom_string_data(cl));
+        dom_string_unref(cl);
+    }
+    if (k) dom_string_unref(k);
+    if (nm) dom_string_unref(nm);
+}
+static void dump_wide(struct box *b, int n)
+{
+    for (; b; b = b->next) {
+        if (n < 0) {                    /* (WIDE=-1: every box, its width, minimum and maximum) */
+            char t[200];
+            box_name(b, t, sizeof t);
+            int d = 0;
+            for (struct box *p = b->parent; p; p = p->parent) d++;
+            printf("all %*s%d x %d min %d max %d type %d %s\n", d, "", b->width, b->height, b->min_width, b->max_width,
+                   b->type, t);
+        } else if (b->width > n && (!b->parent || b->parent->width <= n)) {
+            int x, y;
+            box_coords(b, &x, &y);
+            char t[200];
+            box_name(b, t, sizeof t);
+            printf("wide %d %d %d %d type %d %s", x, y, b->width, b->height, b->type, t);
+            int k = 0;
+            for (struct box *p = b->parent; p && k < 4; p = p->parent, k++) {
+                box_name(p, t, sizeof t);
+                printf(" < %s(%d)", t, p->width);
+            }
+            printf("\n");
+            static struct box *said;
+            if (getenv("WIDEKIDS") && b->parent && b->parent != said && (said = b->parent))
+                for (struct box *c = b->parent->children; c; c = c->next) {   /* (its siblings, the first time) */
+                    box_name(c, t, sizeof t);
+                    printf("  kid %d x %d min %d max %d type %d %s\n", c->width, c->height, c->min_width,
+                           c->max_width, c->type, t);
+                }
+        }
+        dump_wide(b->children, n);
+    }
+}
+
 /* (D94) "box ID X Y W H" for each element with an id (its first box; an inline one joined with its pieces up to its
  * end on later lines), in CSS pixels from the page's top left, for tools/browser-render.sh */
 static void dump_boxes(struct box *b)
@@ -721,9 +834,15 @@ int main(int argc, char **argv)
     printf("done\n");
     if (getenv("BOXES"))                /* (D94) every element with an id: its border box in CSS pixels */
         dump_boxes(html_get_box_tree(browser_window_get_content(bw)));
+    if (getenv("WIDE"))
+        dump_wide(html_get_box_tree(browser_window_get_content(bw)), atoi(getenv("WIDE")));
     fflush(stdout);
     if (browser_host_measure)
         browser_host_measure("drawn");
+    if (getenv("MEMSITES")) {
+        printf("live %lld KB\n", mc_live >> 10);
+        browser_host_sites();
+    }
 #ifdef HOST_JS
     if (getenv("REDRAW")) {             /* (D107) the scheduler run REDRAW ms after the drawing, then drawn again
                                          * (running CSS animations: their state then) */

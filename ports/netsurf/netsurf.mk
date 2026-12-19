@@ -183,6 +183,29 @@ $(NSB)/fe/zjs.o: $(NS)/zenix/zjs.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 $(NSB)/fe/zsvg.o: $(NS)/zenix/zsvg.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) -c $< -o $@
+# zenith-web's SVG part, loaded on demand (docs/d94-render.md section 21): NetSurf's SVG handler (zsvgpart.c holds
+# svg.c) and libsvgtiny linked at 0 with the program's symbols left open (tools/mkpart.py: the part names them by
+# their place in the program's table, zsvgimp.c, generated from the part's list); the program links the table
+# instead of libnssvg.a, its stand-in handler (zsvg.c with ZWEB_SVGPART) loads /lib/zenith-web/svg at the first SVG
+NS_SVGP_OBJS := $(NSB)/svgp/zsvgpart.o $(filter-out %/image/svg.o,$(NS_SVG_OBJS))
+$(NSB)/svgp/zsvgpart.o: $(NS)/zenix/zsvgpart.c $(NSC)/content/handlers/image/svg.c $(LIBC_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_SVG_FLAGS) -c $< -o $@
+$(NSB)/svgpart.elf: $(NS_SVGP_OBJS) link/user.ld
+	$(CC) $(LIBC_PFLAGS) -nostartfiles -T link/user.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
+	    -Wl,-e,zsvgpart_start -Wl,--unresolved-symbols=ignore-all -Wl,--no-warn-rwx-segments $(NS_SVGP_OBJS) -o $@
+$(NSB)/svgpart.names: $(NSB)/svgpart.elf tools/mkpart.py
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py --names $< $@
+$(NSB)/fe/zsvgimp.c: $(NSB)/svgpart.names tools/mkpart.py
+	tools/mkpart.py --table $< zsvgimp $@
+$(NSB)/fe/zsvgimp.o: $(NSB)/fe/zsvgimp.c
+	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -w -c $< -o $@
+$(NSB)/fe/zsvg-part.o: $(NS)/zenix/zsvg.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -DZWEB_SVGPART -c $< -o $@
+$(BUILD)/zenith-web-svg: $(NSB)/svgpart.elf $(NSB)/svgpart.names tools/mkpart.py tools/check-68020-60.sh
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py $< $(NSB)/svgpart.names $@
 # (D90, step 4: Web Audio's sound, zwebaudio.c the page's natives and zaudio.c one sndd stream through user/sndlib.c,
 # its libz calls through Lua's shim as zkr.o's)
 $(NSB)/fe/zwebaudio.o $(NSB)/fe/zaudio.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) user/sndlib.h user/sndproto.h $(NS)/netsurf.mk
@@ -210,14 +233,14 @@ STACK_zenith-web := 131072
 # goes through the front end's wrappers, NetSurf's sources unchanged
 NS_WRAP := -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=malloc_usable_size
 NS_NOJS := $(NSB)/core/content/handlers/javascript/none/none.o
-$(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_NOJS) \
-                          $(NSB)/libnssvg.a $(NSB)/libnscore.a \
+$(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o $(NSB)/fe/zsvg-part.o $(NSB)/fe/zsvgimp.o $(NSB)/fe/zcssvar.o $(NS_NOJS) \
+                          $(NSB)/libnscore.a \
                           $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a link/user.ld
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NSB)/fe/zweb.o \
-	    $(NSB)/fe/zslim.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NS_FE_OBJS) $(NS_NOJS) \
-	    -Wl,--start-group $(NSB)/libnssvg.a $(NSB)/libnscore.a $(NSB)/libnslibs.a -Wl,--end-group \
+	    $(NSB)/fe/zslim.o $(NSB)/fe/zsvg-part.o $(NSB)/fe/zsvgimp.o $(NSB)/fe/zcssvar.o $(NS_FE_OBJS) $(NS_NOJS) \
+	    -Wl,--start-group $(NSB)/libnscore.a $(NSB)/libnslibs.a -Wl,--end-group \
 	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
-$(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-68020-60.sh
+$(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-68020-60.sh $(BUILD)/zenith-web-svg
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --ctors $< $@ $(STACK_zenith-web)
 # zenith-web-js: the same with QuickJS (the package zenith-web-js). Its stack: QuickJS may use 160 KB below where a

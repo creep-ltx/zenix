@@ -33,6 +33,7 @@
 # number, a badge and a small button painted inside their clips, window.open('') + document.write in a new tab, print()
 # saving the page beside, never over, an earlier one.
 cd "$(dirname "$0")/.." || exit 1
+export LC_ALL=C     # (D113: numbers read as Zenix reads them, whatever the PC's locale)
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-browser-host.XXXXXX")
 trap "[ -n \"\$KEEP\" ] || rm -rf \"\$T\"" EXIT
 trap "exit 143" INT TERM HUP        # (the EXIT trap then clears the folder also when stopped, e.g. by timeout)

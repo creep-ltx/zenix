@@ -57,6 +57,7 @@ PROPERTY_FUNCS(animation_timing_function);
 PROPERTY_FUNCS(display_flow);
 PROPERTY_FUNCS(aspect_ratio);
 PROPERTY_FUNCS(width_keyword);
+PROPERTY_FUNCS(text_shadow);
 
 PROPERTY_FUNCS(align_items);
 PROPERTY_FUNCS(align_self);

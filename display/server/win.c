@@ -1455,7 +1455,147 @@ void win_pixels(int s, const u8 *src, u32 bpr, int w, int h, int dx, int dy, int
     pk.self = 0;
     wn->clip = keep;
 }
+
+/* D113 (docs/d111-canvas-frames.md 2): DPY_PIXELS' PIXF_ARGB32, a canvas frame stretched from the client's memory as
+ * an O_NINE without corners draws an image: the visible parts and the kept copy, inside the clip the client gives (its
+ * plotter's clip; none: the whole inside). The kept 8-bit picture (pk) is forgotten where this draws over it */
+struct pix32arg { const u32 *src; u32 stride; int w, h, dx, dy, dw, dh; };
+static void d_pixels32(struct bm *b, const struct rect *c, int unused, int inback, const void *p)
+{
+    (void)unused;
+    const struct pix32arg *a = p;
+    int ox = inback ? 0 : dr_in.x0, oy = inback ? 0 : dr_in.y0;
+    struct rect dst = { (s16)(a->dx + ox), (s16)(a->dy + oy), (s16)(a->dx + ox + a->dw), (s16)(a->dy + oy + a->dh) };
+    bm_argb(b, c, a->src, a->stride, a->w, a->h, &dst);
+}
+void win_pixels32(int s, const u32 *src, u32 stride, int w, int h, int dx, int dy, int dw, int dh, int cx, int cy,
+                  int cw, int ch)
+{
+    struct win *wn = &wins[s];
+    dr_slot = s;
+    win_inside(wn, &dr_in);
+    struct rect keep = wn->clip;
+    if (cw)
+        wn->clip = (struct rect){ (s16)cx, (s16)cy, (s16)(cx + cw), (s16)(cy + ch) };
+    else
+        wn->clip.x1 = 0;
+    struct pix32arg pa = { src, stride, w, h, dx, dy, dw, dh };
+    struct rect r = { (s16)dx, (s16)dy, (s16)(dx + dw), (s16)(dy + dh) };
+    each(&r, d_pixels32, 0, &pa);
+    wn->clip = keep;
+}
 #endif
+
+/* D113 (docs/d111-canvas-frames.md 3, docs/d94-render.md section 21): DPY_PIXELS on a planar screen in chip RAM (the
+ * base displayd, Zenith on the chipset). Each pixel takes its nearest pen of the screen's (an 8-bit picture: its 256
+ * colours looked up once a call; a 32-bit one: a table by 12-bit colour, made again when the pens change; alpha is not
+ * blended on a chip screen). The CPU writes the planes of the drawn size (nearest pixel; a row from the same source row
+ * as the one above copied) into a chip bitmap of the server's own, and the blitter copies it into the window's visible
+ * parts and its kept copy (bm_copy's planar path: with full memory protection each blit a record the kernel checks,
+ * CON_BLIT, D69). The program's pixels are only read; the chips are the server's. */
+#define PXP_MAX (160u << 10)            /* the chip bitmap at most (545 x 436 x 4 planes is 119 KB) */
+static struct bm pxp;                   /* (kept between frames of the same size and depth) */
+static u8 pxp_map[4096];                /* 12-bit colour -> pen (32-bit pictures) */
+static u16 pxp_pal[16];                 /* the pens it was made for */
+static u8 pxp_ok;
+static int pen_near(u32 rgb, int npen)
+{
+    int best = 0;
+    u32 bd = ~0u;
+    for (int i = 0; i < npen; i++) {
+        u16 v = style.palette[i];
+        int dr = (int)(rgb >> 16 & 255) - (int)((v >> 8 & 15) * 17), dg = (int)(rgb >> 8 & 255) - (int)((v >> 4 & 15) * 17),
+            db = (int)(rgb & 255) - (int)((v & 15) * 17);
+        u32 d = (u32)(dr * dr * 3 + dg * dg * 4 + db * db * 2);
+        if (d < bd)
+            bd = d, best = i;
+    }
+    return best;
+}
+int win_pixels_planar(int s, const u8 *src, u32 bpr, int argb, int w, int h, const u32 *pal, int dx, int dy, int dw,
+                      int dh, int cx, int cy, int cw, int ch)
+{
+    int depth = scr.depth, npen = 1 << depth;
+    u32 pbpr = (u32)(dw + 15) / 16 * 2;
+    if (pbpr * (u32)depth * (u32)dh > PXP_MAX)
+        return -E2BIG;
+    u8 map8[256];
+    if (argb) {
+        if (!pxp_ok || memcmp(pxp_pal, style.palette, sizeof pxp_pal)) {
+            for (u32 c = 0; c < 4096; c++)
+                pxp_map[c] = (u8)pen_near((c >> 8) * 17 << 16 | (c >> 4 & 15) * 17 << 8 | (c & 15) * 17, npen);
+            memcpy(pxp_pal, style.palette, sizeof pxp_pal);
+            pxp_ok = 1;
+        }
+    } else
+        for (int i = 0; i < 256; i++)
+            map8[i] = (u8)pen_near(pal[i], npen);
+    blit_idle();                        /* (the last frame's blits read the bitmap: done before it is written) */
+    if (pxp.p && (pxp.w != dw || pxp.h != dh || pxp.depth != depth))
+        bm_free(&pxp);
+    if (!pxp.p && bm_alloc(&pxp, dw, dh, depth) < 0) {
+        pxp.p = 0;
+        return -ENOMEM;
+    }
+    u8 *row = malloc((u32)dw + 16);     /* (a row of pens, padded to 16) */
+    u16 *xs = malloc((u32)dw * 2);
+    if (!row || !xs) {
+        free(row);
+        free(xs);
+        return -ENOMEM;
+    }
+    for (int x = 0, sx = 0, e = 0; x < dw; x++) {  /* (the source column of each, stepped as a line is drawn) */
+        xs[x] = (u16)sx;
+        for (e += w; e >= dw; e -= dw)
+            sx++;
+    }
+    memset(row + dw, 0, 16);
+    int last = -1;
+    for (int y = 0, sy = 0, e = 0; y < dh; y++) {
+        u8 *d = pxp.p + (u32)y * pxp.stride;
+        if (sy == last)
+            memcpy(d, d - pxp.stride, pxp.stride);
+        else {
+            const u8 *r = src + (u32)sy * bpr;
+            if (argb)
+                for (int x = 0; x < dw; x++) {
+                    u32 v = ((const u32 *)(const void *)r)[xs[x]];
+                    row[x] = pxp_map[(v >> 12 & 0xF00) | (v >> 8 & 0xF0) | (v >> 4 & 0xF)];
+                }
+            else
+                for (int x = 0; x < dw; x++)
+                    row[x] = map8[r[xs[x]]];
+            for (u32 k = 0; k < (u32)depth; k++) {      /* the planes: 16 pens a word */
+                u16 *pl = (u16 *)(void *)(d + k * pbpr);
+                const u8 *q = row;
+                for (u32 wd = 0; wd < pbpr / 2; wd++, q += 16) {
+                    u16 v = 0;
+                    for (int b = 0; b < 16; b++)
+                        v = (u16)(v << 1 | (q[b] >> k & 1));
+                    pl[wd] = v;
+                }
+            }
+        }
+        last = sy;
+        for (e += h; e >= dh; e -= dh)
+            sy++;
+    }
+    free(row);
+    free(xs);
+    struct win *wn = &wins[s];
+    dr_slot = s;
+    win_inside(wn, &dr_in);
+    struct rect keep = wn->clip;
+    if (cw)
+        wn->clip = (struct rect){ (s16)cx, (s16)cy, (s16)(cx + cw), (s16)(cy + ch) };
+    else
+        wn->clip.x1 = 0;
+    struct imgarg ia = { &pxp, 0, 0, 0, dx, dy };
+    struct rect r = { (s16)dx, (s16)dy, (s16)(dx + dw), (s16)(dy + dh) };
+    each(&r, d_image, 0, &ia);
+    wn->clip = keep;
+    return 0;
+}
 
 void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
 {

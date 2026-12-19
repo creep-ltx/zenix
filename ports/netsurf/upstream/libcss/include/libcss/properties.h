@@ -175,6 +175,7 @@ enum css_properties_e {
 	CSS_PROP_DISPLAY_FLOW		= 0x09d,	/* (Zenix patch 0032: display: flow-root) */
 	CSS_PROP_ASPECT_RATIO		= 0x09e,
 	CSS_PROP_WIDTH_KEYWORD		= 0x09f,	/* (fit-content, max-content, min-content) */
+	CSS_PROP_TEXT_SHADOW		= 0x0a0,	/* (Zenix patch 0035; inherited) */
 
 	CSS_N_PROPERTIES
 };
@@ -192,6 +193,7 @@ enum css_zx_e {
 	CSS_ZX_BACKGROUND_SIZE,		/* (Zenix patch 0031) */
 	CSS_ZX_ANIMATION, CSS_ZX_ANIMATION_NAME, CSS_ZX_ANIMATION_DURATION, CSS_ZX_ANIMATION_DELAY, CSS_ZX_ANIMATION_ITERATION_COUNT, CSS_ZX_ANIMATION_FILL_MODE, CSS_ZX_ANIMATION_TIMING_FUNCTION,	/* (Zenix patch 0032) */
 	CSS_ZX_DISPLAY_FLOW, CSS_ZX_ASPECT_RATIO, CSS_ZX_WIDTH_KEYWORD,
+	CSS_ZX_TEXT_SHADOW,		/* (Zenix patch 0035) */
 	CSS_ZX_N
 };
 

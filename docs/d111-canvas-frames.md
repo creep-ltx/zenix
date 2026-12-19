@@ -1,6 +1,7 @@
 # D111: canvas frames from the program's memory, and the blitter on chip screens (design note, not built)
 
-Status: *proposed* (2026-12-19, render round 9, docs/d94-render.md section 20). Nothing here is built. Hardware use is
+Status: *built* (D113, render round 10, 2026-12-19; section 4 says how, docs/d94-render.md section 21 the figures);
+approved by the partner (D111's note, D113's go). First *proposed* in render round 9 (docs/d94-render.md section 20). Hardware use is
 pre-approved by the partner (docs/decisions.md, 2026-12-18: programs use the machine's hardware, safely), done through the
 kernel and the display server as below. A build needs the partner's go for the protocol change (section 2.4).
 
@@ -124,3 +125,44 @@ the chips: it sends pixels; the server decides how to draw them.
 
 Section 2 first (the deep screen is where the browser runs today, and it is the larger measured cost after the
 scripts); section 3 with Zenith on the chipset, as part of that stage, measured on the stock A1200.
+
+## 4. As built (D113, 2026-12-19)
+
+**The request** (display/proto.h, as section 2.2 with two decisions): `struct dpypixels` grew to `DPYPIXELS_D111`
+(40 bytes); the server reads the first 28 bytes, and the rest only when `size` says 40 or more (an older client's
+fields are zeros). `PIXF_ARGB32` 2 takes `dw`, `dh` (0, 0: the picture's own size; each at most 4096) and the clip
+(`cw` 0: none; `cx`, `cy` never negative); its data and rows 4-aligned, `scale` 1, `pal` 0. `PIXF_PAL8` keeps its
+meaning and refuses the new fields unless they are 0 (room for later). `DPYCAP_PIXELS32` 128. libzt's `dpy_pixels`
+sends the 40-byte form with zeros (`sizeof`); no new export: zenith-web builds the request itself and calls
+`dpy_call`, which libzt already exports.
+
+**The deep screen** (displayd-zenith, `win_pixels32` in win.c, `bm_argb` in draw.c): the visible parts and the kept
+copy through `each()` with the client's clip in place of the window's, each drawn by `dp_nine2` without corners
+reading the client's rows in place (deep.c's `stretch`: an opaque row written, a repeated row copied, a row with alpha
+blended). A picture kept by D78 12.5 under it is forgotten (`pix_damage`). displayd-zenith +1,684 bytes.
+
+**The browser** (zplot.c `p_bitmap`): a bitmap NetSurf has changed twice or more (`modified`: a canvas, an animated
+picture) and drawn without repeats goes by `DPY_PIXELS` when the server says `DPYCAP_PIXELS32`: the orders before it
+are flushed (`dpy_flush`, as section 2.2 says: the request is drawn when it arrives), the plotter's clip goes with it.
+Nothing is uploaded and nothing kept in the server for it. A refused request is said once (-v) and that picture and
+the later ones go the old way. `ZWEB_NOPIXELS=1` keeps the old way, for comparison. A picture drawn once (a photo, an
+icon) is uploaded as before: kept in the server it costs nothing at the next redraw.
+
+**The chip screen** (section 3, built as a first step): `DPY_PIXELS` is answered on a planar screen in chip RAM by
+both servers (the base displayd, and displayd-zenith without a card, which then says `DPYCAP_PIXELS |
+DPYCAP_PIXELS32`). `win_pixels_planar` (win.c): each pixel's nearest pen (an 8-bit picture's 256 colours looked up
+once a call; a 32-bit picture through a 4,096-entry table by 12-bit colour, made again when the pens change; alpha
+is not blended on a chip screen), the planes written by the CPU (16 pixels a word, a row from the same source row as
+the one above copied) into a chip bitmap of the drawn size kept by the server (at most 160 KB: 545 x 436 at 4 planes
+is 119 KB), and the blitter copies it into the window's visible parts and its kept copy (`bm_copy`'s planar path;
+with full memory protection every blit a record the kernel checks, `CON_BLIT`, D69). The server waits for the last
+frame's blits before it writes the bitmap again (`blit_idle`). Nothing new in the kernel; the program only sends
+pixels. Not built: the blitter's merge passes of c2p (section 3.2's second way), measured on the stock A1200 first.
+
+**Tests**: tools/player-test.sh (FS-UAE): ztgallery `pix32check` (the 32-bit form stretched 64 x 48 -> 150 x 101,
+again inside a clip, with rows half see-through: every card pixel against the nearest-pixel model and deep.c's blend;
+six bad requests refused) and, after the session, `pixplanar` on the chipset's screen (an 8-bit picture of the pens'
+colours doubled, a 32-bit one stretched and clipped: every pixel read back through `RM_PIXELS`); the existing
+`pixcheck` keeps the 28-byte form's behaviour. The canvas pages of tools/browser-test.sh (`ZWEB_ONLY=js`) draw through
+the new path. The figures: docs/d94-render.md section 21.
+

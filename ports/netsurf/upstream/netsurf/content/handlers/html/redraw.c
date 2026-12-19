@@ -1954,6 +1954,66 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
 	font_plot_style_from_css(&html->unit_len_ctx, box->style, &fstyle);
 	fstyle.background = current_background_color;
 
+	/* (Zenix patch 0035) text-shadow: the first shadow drawn as the text
+	 * again in its colour at its offset, under the text (a blur is not
+	 * drawn; a see-through colour mixed with the background) */
+	lwc_string *tsh = box->style ? css_computed_zx(box->style,
+			CSS_ZX_TEXT_SHADOW) : NULL;
+	if (tsh != NULL && strncasecmp(lwc_string_data(tsh), "none", 4) &&
+			box->length > 0) {
+		const char *p = lwc_string_data(tsh);
+		float off[3] = { 0, 0, 0 };
+		int nn = 0, alpha = 255;
+		unsigned rgb = (unsigned) fstyle.foreground;    /* (BGR) */
+		bool hascol = false;
+		while (*p && *p != ',') {
+			while (*p == ' ') p++;
+			if (*p == 0 || *p == ',')
+				break;
+			if ((*p >= '0' && *p <= '9') || *p == '-' || *p == '.') {
+				float v = zs_num(&p);
+				if (!strncmp(p, "em", 2) || !strncmp(p, "rem", 3))
+					v *= (float) fstyle.size / PLOT_STYLE_SCALE
+							* 96 / 72;
+				while (*p && *p != ' ' && *p != ',') p++;
+				if (nn < 3) off[nn++] = v;
+			} else {
+				unsigned c;
+				int a;
+				const char *q = p;
+				if (zg_colour(&q, &c, &a) && q > p) {
+					rgb = (c >> 16 & 0xff) | (c & 0xff00) |
+							(c & 0xff) << 16;
+					alpha = a;
+					hascol = true;
+					p = q;
+				} else
+					while (*p && *p != ' ' && *p != ',') p++;
+			}
+		}
+		(void) hascol;
+		if (nn >= 2 && alpha > 0 && (off[0] != 0 || off[1] != 0)) {
+			plot_font_style_t ss = fstyle;
+			if (alpha < 255) {
+				unsigned b = (unsigned) current_background_color;
+				unsigned m = 0;
+				for (int k = 0; k < 24; k += 8)
+					m |= ((((rgb >> k) & 255) * alpha +
+						((b >> k) & 255) * (255 - alpha)) /
+						255) << k;
+				rgb = m;
+			}
+			ss.foreground = (colour) rgb;
+			if (!text_redraw(box->text, box->length,
+					box->byte_offset, box->space, &ss,
+					x + (int) (off[0] * scale),
+					y + (int) (off[1] * scale), clip,
+					box->height, scale, true,
+					(struct content *)html, html->sel, ctx))
+				return false;
+		}
+	}
+
 	if (zell_right != INT_MIN) {
 		/* (Zenix patch 0025) text-overflow: ellipsis: past the edge
 		 * nothing; across it the characters that fit and "…" */
@@ -2062,6 +2122,70 @@ bool html_redraw_box(const html_content *html, struct box *box,
  * \return true if successful, false otherwise
  */
 
+/* (Zenix patch 0035) negative z-index: a positioned box with a z-index below
+ * zero is drawn by its stacking context (the root, a positioned box with a
+ * z-index, a box with opacity below 1) before the context's other children,
+ * as CSS paints it (Tailwind's "fixed inset-0 -z-10" page background was drawn
+ * over the header before it); its place among its siblings is skipped */
+static bool zneg_is(const struct box *b)
+{
+	int32_t z = 0;
+	return b->style != NULL && b->type != BOX_TEXT &&
+			css_computed_position(b->style) != CSS_POSITION_STATIC &&
+			css_computed_z_index(b->style, &z) == CSS_Z_INDEX_SET &&
+			z < 0;
+}
+static bool zctx_is(const struct box *b)
+{
+	int32_t z = 0;
+	css_fixed op = INTTOFIX(1);
+	if (b->parent == NULL)
+		return true;
+	if (b->style == NULL || b->type == BOX_TEXT)
+		return false;
+	if (css_computed_position(b->style) != CSS_POSITION_STATIC &&
+			css_computed_z_index(b->style, &z) == CSS_Z_INDEX_SET)
+		return true;
+	return css_computed_opacity(b->style, &op) == CSS_OPACITY_SET &&
+			op < INTTOFIX(1);
+}
+static bool zneg_in(const struct box *b)    /* b's context is drawn by html_redraw_box */
+{
+	if (!zneg_is(b))
+		return false;
+	for (const struct box *p = b->parent; p; p = p->parent)
+		if (zctx_is(p))
+			return true;
+	return false;
+}
+static bool zneg_pass(const html_content *html, struct box *ctx_box,
+		struct box *b, int x_parent, int y_parent,
+		const struct rect *clip, float scale, colour bg,
+		const struct redraw_context *ctx)
+{
+	for (struct box *c = b->children; c; c = c->next) {
+		if (zneg_is(c)) {
+			int ox = x_parent, oy = y_parent;
+			for (struct box *q = c->parent; q != ctx_box; q = q->parent) {
+				ox += q->x - scrollbar_get_offset(q->scroll_x);
+				oy += q->y - scrollbar_get_offset(q->scroll_y);
+			}
+			ox += ctx_box->x - scrollbar_get_offset(ctx_box->scroll_x);
+			oy += ctx_box->y - scrollbar_get_offset(ctx_box->scroll_y);
+			if (!html_redraw_box(html, c, ox, oy, clip, scale, bg,
+					ctx))
+				return false;
+			continue;
+		}
+		if (zctx_is(c))
+			continue;       /* (its own context draws its own) */
+		if (!zneg_pass(html, ctx_box, c, x_parent, y_parent, clip,
+				scale, bg, ctx))
+			return false;
+	}
+	return true;
+}
+
 static bool html_redraw_box_children(const html_content *html, struct box *box,
 		int x_parent, int y_parent,
 		const struct rect *clip, float scale,
@@ -2070,8 +2194,14 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
 {
 	struct box *c;
 
+	if (zctx_is(box) && !zneg_pass(html, box, box, x_parent, y_parent,
+			clip, scale, current_background_color, ctx))
+		return false;
+
 	for (c = box->children; c; c = c->next) {
 
+		if (zneg_in(c))
+			continue;
 		if (c->type != BOX_FLOAT_LEFT && c->type != BOX_FLOAT_RIGHT)
 			if (!html_redraw_box(html, c,
 					x_parent + box->x -

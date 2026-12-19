@@ -1613,6 +1613,28 @@ static void layout_minmax_block(
 		assert(0);
 	}
 
+	/* (Zenix patch 0035) a flex item's given width is its contribution
+	 * too while its flex-basis is auto (the width is then its basis): an
+	 * <object> of 120 x 120 pixels whose picture is missing counted 0 in
+	 * its row, so the heading beside it wrapped word by word */
+	if (block->type != BOX_TABLE_CELL && lh__box_is_flex_item(block) &&
+			wtype == CSS_WIDTH_SET && wunit != CSS_UNIT_PCT &&
+			wunit != CSS_UNIT_CALC && block->style != NULL) {
+		css_fixed bl = 0;
+		css_unit bu = CSS_UNIT_PX;
+		if (css_computed_flex_basis(block->style, &bl, &bu) ==
+				CSS_FLEX_BASIS_AUTO) {
+			/* (its minimum: the smaller of the two, as CSS's
+			 * automatic minimum of a flex item) */
+			max = FIXTOINT(css_unit_len2device_px(block->style,
+					&content->unit_len_ctx, width, wunit));
+			if (min > max)
+				min = max;
+			using_max_border_box = bs == CSS_BOX_SIZING_BORDER_BOX;
+			using_min_border_box = using_max_border_box;
+		}
+	}
+
 	/* fixed width takes priority */
 	if (block->type != BOX_TABLE_CELL && !lh__box_is_flex_item(block)) {
 		bool border_box = bs == CSS_BOX_SIZING_BORDER_BOX;
