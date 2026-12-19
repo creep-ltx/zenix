@@ -49,6 +49,9 @@
  *   waitpixel SECS X Y RRGGBB [TOL]  until the screen's pixel X, Y has that colour (TOL a channel, 8), at most SECS:
  *                        another program's drawing waited for ("ztgallery: waitpixel X Y C: shown" or "not in time")
  *   menus TITLE [M ITEM] a window's menus, said ("-" and "*" for check marks), and a pick (menu 1 item 2 by default)
+ *   endall               (D109) every program "session" and "run" started ends (SIGTERM to its process group, SIGKILL
+ *                        after 2 s): the next ztgallery in the same boot starts clean (without it zenith, the
+ *                        browser and their display server outlive the gallery)
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -312,6 +315,28 @@ static void theme_pick(struct zt_w *w)
             pending_theme = i;
 }
 static void quit_all(struct zt_win *w) { (void)w; zt_quit(); }
+
+/* (D109) the programs "session" and "run" started, each the leader of its own process group (sudo's child is in it) */
+static int kids[16], nkids;
+static void kid_add(int pid)
+{
+    if (pid <= 0) return;
+    sys_setpgid(pid, pid);
+    if (nkids < 16) kids[nkids++] = pid;
+}
+static void kids_end(void)
+{
+    for (int i = 0; i < nkids; i++)
+        sys_killsig(-kids[i], SIGTERM);
+    for (u32 t0 = sys_ticks(); sys_ticks() - t0 < 200; )
+        zt_step(5);
+    int left = 0;
+    for (int i = 0; i < nkids; i++)
+        if (sys_killsig(-kids[i], SIGKILL) == 0)
+            left++;
+    say("ztgallery: endall %d programs, %d needed SIGKILL\n", nkids, left);
+    nkids = 0;
+}
 static void pressed(struct zt_w *w) { say("ztgallery: pressed %s\n", w->text); }
 static void menu_pick(struct zt_win *w, int menu, int item)
 {
@@ -921,6 +946,7 @@ static void command(char *line)
     else if (!strcmp(w[0], "session") && smode) {
         char *av[] = { "/bin/zenith", "-v", 0 };
         int pid = sys_spawn("/bin/zenith", av, 0);
+        kid_add(pid);
         themed = 0;
         /* (at most 120 s: a theme's first decode takes a while on a 14 MHz 68020) */
         for (u32 t0 = sys_ticks(); pid > 0 && !themed && sys_ticks() - t0 < 12000; )
@@ -1008,6 +1034,7 @@ static void command(char *line)
             av[k - 1] = k < n ? w[k] : 0;
         av[9] = 0;
         int pid = sys_spawn(w[1], av, 0);
+        kid_add(pid);
         say("ztgallery: run %s: %d\n", w[1], pid);
         settle();
     } else if (!strcmp(w[0], "frameat") && n >= 3) { frame_x = atoi(w[1]); frame_y = atoi(w[2]); }
@@ -1080,6 +1107,7 @@ static void command(char *line)
         mouse_raw(0, 0, btn = 0);
         settle();
     }
+    else if (!strcmp(w[0], "endall")) kids_end();
     else if (!strcmp(w[0], "quit")) zt_quit();
     else say("ztgallery: what is %s?\n", w[0]);
 }
