@@ -349,3 +349,27 @@ rule. zt-test: its caps check expected 15, the server says 31 since D78's `DPYCA
   640 x 256 (11 lines by itself) files shows 7 list rows instead of 5. Still to come in later steps: the panel (step 3,
   the partner's), the title bars (step 4), the tools' first window sizes (calc still runs past a 256-line screen,
   step 5).
+
+### 10.3 Step 5: the tools' shared parts (2026-12-19)
+
+- display/ztools/zx.c: a tool's header is the kit's bar (`zx_head_h`, 36 -> 24 at 14 lines; calc, help, mdview,
+  monitor, pdf, software, archive, connect), the inline bar too (`zx_bar_h`, 32 -> 24); a button and a segment are their
+  words + 4 units (24 -> 16 pixels of padding).
+- The tools' first and least window sizes are written at the 4-pixel unit (`150 * 4`): zx_connect makes them follow
+  the kit's unit, and a least size is never more than the screen leaves (16 pixels across, 48 down). The calculator's
+  least height was 240 on a 256-line screen: its window ran past the bottom; now it fits and lays its keys out in what
+  it gets.
+- The tools' own widths in units, smaller: help's sidebar 60/44 -> 44/36 units, calc's tape 64/48 -> 48/40, pdf's
+  thumbnails 34 -> 28, software's details at most 60 units (the list takes the rest).
+
+### 10.4 Step 6: the hand-drawn programs (2026-12-19, first round)
+
+- zenith-files: the path bar the kit's bar (28 -> 24), the status line the kit's, the Places sidebar 36 -> 28 units,
+  the filter 48/32/24 -> 40/28/20 units, an icon cell the kit's grid cell (the icon + 14 units).
+- zenith-settings: the sidebar 42/34/30 -> 34/30/26 units, a control row the kit's bar (32 -> 24).
+- zenith-edit: tabs `control + 2`, the find bar one row the kit's bar, its label column as wide as "Replace" (was a
+  fixed 64 pixels), its buttons' words + 4 units; the status line the kit's.
+- zenith-view: the bottom bar the kit's bar (32 -> 24), the info pane 64/48 -> 48/40 units.
+- zenith-mail: the folder list and the From column 44 -> 36 units. zenith-irc: the tree 30-52 -> 26-40 units, the
+  members 40 -> 32.
+- zenith-term: no change needed: its tabs are `control`, which follows the font since step 2 (labels no longer cut).
