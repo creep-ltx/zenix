@@ -776,6 +776,8 @@ static struct gui_bitmap_table bitmap_table = {
 };
 struct gui_bitmap_table *zweb_bitmap = &bitmap_table;
 
+unsigned long long zplot_up_us;          /* (D109, ZWEB_ANIMLOG) the time spent scaling and sending pictures */
+
 /* (-v, D95) pictures uploaded again and again (a canvas animation): how many and their time, every 10 s */
 static void up_stat(int w, int h, uint64_t us)
 {
@@ -859,6 +861,7 @@ static int upload(struct bitmap *b, int w, int h, int kx, int ky)
     }
     free(tmp);
     up_stat(w, h, zweb_clock_us() - t0);
+    zplot_up_us += zweb_clock_us() - t0;
     if (id <= 0)
         return 0;
     b->img = id;

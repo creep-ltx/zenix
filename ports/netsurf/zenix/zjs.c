@@ -220,6 +220,14 @@ size_t zjs_bytes(void)
     return n;
 }
 
+size_t zjs_peak(void)
+{
+    size_t n = 0;
+    for (int i = 0; i < NHEAP; i++)
+        if (H[i].heap && H[i].peak > n) n = H[i].peak;
+    return n;
+}
+
 /* ---- the bytecode cache: "ZJSB", the length, an FNV-1a of the bytes (big-endian words), then the bytes ---- */
 #define BCMAX (1024u << 10)
 static uint32_t fnv(const uint8_t *p, size_t n)

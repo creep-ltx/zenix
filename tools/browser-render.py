@@ -134,7 +134,7 @@ for name in pages:
             if i in z:
                 p, s = ok(f, z[i], 0.05)
             else:
-                p = s = False
+                p = s = not any(f)      # (D109: an element Firefox does not draw (display: none) and no box here: a match)
             npos += p; nsize += s
             if kind == "zj":
                 rep.write("%-12s %-8s %s ff %s zj %s\n" % (name, i, "ok  " if p else ("SIZE" if s else "BAD "),

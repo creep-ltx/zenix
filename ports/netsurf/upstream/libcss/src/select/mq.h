@@ -9,6 +9,8 @@
 #ifndef css_select_mq_h_
 #define css_select_mq_h_
 
+#include <string.h>
+#include <strings.h>
 #include "select/helpers.h"
 #include "select/strings.h"
 #include "select/unit.h"
@@ -154,7 +156,41 @@ static inline bool mq_match_feature(
 		return false;
 	}
 
-	/* TODO: Look at other feature names. */
+	/* Zenix (D109): a desktop with a mouse, as Firefox on one
+	 * answers: hover and pointer (any- too) are "hover" and "fine",
+	 * forced-colors "none", prefers-reduced-motion and
+	 * prefers-contrast "no-preference" (Tailwind's hover: variants are
+	 * in @media (hover:hover)) */
+	{
+		const char *n = lwc_string_data(feat->name);
+		size_t nl = lwc_string_length(feat->name);
+		const char *yes = NULL;
+		if (nl >= 4 && strncasecmp(n, "any-", 4) == 0) {
+			n += 4;
+			nl -= 4;
+		}
+		if (nl == 5 && strncasecmp(n, "hover", 5) == 0)
+			yes = "hover";
+		else if (nl == 7 && strncasecmp(n, "pointer", 7) == 0)
+			yes = "fine";
+		else if (nl == 13 && strncasecmp(n, "forced-colors", 13) == 0)
+			yes = "none";
+		else if ((nl == 22 && strncasecmp(n, "prefers-reduced-motion", 22) == 0) ||
+			 (nl == 16 && strncasecmp(n, "prefers-contrast", 16) == 0))
+			yes = "no-preference";
+		if (yes != NULL) {
+			if (feat->op == CSS_MQ_FEATURE_OP_BOOL)
+				return strcmp(yes, "none") != 0 &&
+				       strcmp(yes, "no-preference") != 0;
+			if (feat->op == CSS_MQ_FEATURE_OP_EQ &&
+			    feat->value.type == CSS_MQ_VALUE_TYPE_IDENT &&
+			    feat->value.data.ident != NULL)
+				return lwc_string_length(feat->value.data.ident) == strlen(yes) &&
+				       strncasecmp(lwc_string_data(feat->value.data.ident),
+						yes, strlen(yes)) == 0;
+			return false;
+		}
+	}
 
 	return false;
 }

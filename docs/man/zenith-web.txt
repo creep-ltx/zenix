@@ -163,7 +163,9 @@ NOTES
     element.style, and its changes after a page's load are drawn only
     in the title, form fields and style elements; no SVG; HTTP/1.1 only
     (gzip and deflate bodies), IPv4 only, no proxies; host names in
-    ASCII only;
+    ASCII only; a response's head may be 64 KB (a header line over 4 KB
+    that the browser does not read, a site's Content-Security-Policy, is
+    left out);
     HTTP logins are Basic only. The pointer keeps its shape over links
     and text (the display server takes no pointer picture from a normal
     window yet).
@@ -173,6 +175,11 @@ NOTES
     for each page (docs/d82-browser.md section 11 has the measurements;
     zenith-web-js's: section 15). 8 MB of fast RAM is the least it is
     tested with.
+
+    With -v and ZWEB_ANIMLOG=1 in the environment it says every 5 s
+    where an animated page's time went: the scheduler's jobs (scripts'
+    timers and animation frames; putImageData's share), the drawing
+    (the pictures' upload's share), other events and the wait.
 
 SEE ALSO
     zenith(1), wget(1), ttf2font(1), docs/d82-browser.md

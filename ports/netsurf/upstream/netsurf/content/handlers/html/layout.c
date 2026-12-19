@@ -1472,7 +1472,31 @@ static void layout_minmax_block(
 			min = html_get_box_tree(block->object)->min_width;
 			max = html_get_box_tree(block->object)->max_width;
 		} else {
-			min = max = content_get_width(block->object);
+			/* (Zenix patch 0033) a given width, or a given
+			 * height and the picture's ratio (a logo with
+			 * width="707" height="192" sized by class to 32
+			 * pixels high and width: auto, in a flex row) */
+			int w = AUTO, h = AUTO;
+			if (wtype == CSS_WIDTH_SET && wunit != CSS_UNIT_PCT &&
+					wunit != CSS_UNIT_CALC)
+				w = FIXTOINT(css_unit_len2device_px(
+						block->style,
+						&content->unit_len_ctx,
+						width, wunit));
+			if (htype == CSS_HEIGHT_SET &&
+					hunit != CSS_UNIT_PCT &&
+					hunit != CSS_UNIT_CALC)
+				h = FIXTOINT(css_unit_len2device_px(
+						block->style,
+						&content->unit_len_ctx,
+						height, hunit));
+			if (w == AUTO && h == AUTO)
+				w = content_get_width(block->object);
+			else
+				layout_get_object_dimensions(block, &w, &h,
+						INT_MIN, INT_MAX,
+						INT_MIN, INT_MAX);
+			min = max = w;
 		}
 
 		block->flags |= HAS_HEIGHT;
