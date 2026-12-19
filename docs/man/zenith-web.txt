@@ -142,9 +142,11 @@ FILES
     /bin/zenith-web-js              the browser with JavaScript (the
                                     package zenith-web-js)
     /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
-    ~/.config/zenith-web/settings   javascript yes|no, script-time
-                                    SECONDS (1-600, 10), script-memory
-                                    KB (64-16384, 8192)
+    ~/.config/zenith-web/settings   the settings, SETTING VALUE lines
+                                    (# comments; a line it does not
+                                    know is kept), below; both programs
+                                    read it at the start and again when
+                                    it changed and the window is chosen
     ~/.cache/zenith-web/            zenith-web-js's compiled bytecode of
                                     its own JavaScript (made at the
                                     first page; may be removed)
@@ -155,6 +157,25 @@ FILES
                                     newest last, at most 500 kept
     ~/.config/zenith-web/cookies    NetSurf's cookie file (mode 600)
     ~/Downloads/                    the downloads
+
+    The settings (the default in brackets; a value out of its range is
+    left out, its default used, and -v says so):
+      javascript yes|no         start zenith-web-js (no)
+      script-time SECONDS       a script's time, 1-600 (10)
+      script-memory KB          a page's scripts, 64-16384 (8192)
+      home URL                  the home page and a new tab's
+                                (about:welcome)
+      language TEXT             the languages asked for (en)
+      referer yes|no            send the page a link was on (yes)
+      cookies keep|session      keep cookies, or until the end (keep)
+      font-size PT              text without a size, 8-24 (12)
+      font-min-size PT          the smallest text: 0 none, 7-12 (0)
+      zoom PERCENT              100, 150 or 200 (100)
+      pictures yes|no           show pictures (yes)
+      animations yes|no         animate GIFs (yes)
+      adverts show|block        hide adverts (adblock.css) (show)
+      cache KB                  the memory cache, 256-4096, from the
+                                next start (1024)
 
 NOTES
     Steps 1 to 3 of DESIGN D82 (docs/d82-browser.md): at most 16 tabs

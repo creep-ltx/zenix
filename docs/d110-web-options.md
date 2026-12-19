@@ -383,3 +383,24 @@ note about rows that do not fit). Tests: tools/host/keyring-test.sh (49 + 22 che
 tools/keyring-test.sh in FS-UAE (fast mode, 33 checks, PASS): a version 1 store of 64 entries made on the PC for the
 user's password, opened at the login and listed, its 65th entry saved, the store then version 2 and `store.v1` the
 version 1 file.
+
+### 12.1 Step 1: the browsers read the settings (2026-12-19)
+
+- `ports/netsurf/zenix/zset.c` (and `zset.h`): the one table of 24 settings with their kinds, ranges and defaults
+  (the defaults parsed by the same code as the file); `zset_read`, `zset_set` (one line replaced, every other line,
+  comments and lines of other versions kept; written through `settings.new~` and a rename; a file past 8 KB refused,
+  never cut), `zset_edit` (the same on a text, for the test), `zset_search_url`, `zset_downloads`. Built into both
+  browsers through Lua's libz shim (as zkr.c), and later into zenith-web-options with libz.
+- zweb.c: `settings_read`/`settings_save` are zset's now (the JavaScript tick writes only its own line: the old
+  `settings_save` wrote three lines and dropped every other). NetSurf's options come from the settings
+  (`set_options`): text size, smallest size, zoom (the page's scale in halves: the desktop's times 100, 150 or 200 per
+  cent: zplot.c's measuring follows halves only, so 125 is not offered), pictures and backgrounds, animations, adverts
+  (NetSurf's adblock.css), Referer, the home page, the language (fetch_http.c's `Accept-Language`), the memory cache
+  (from the next start: NetSurf sets its limit once). The window being chosen again reads the file when its time
+  changed (`settings_changed`): the options set, every tab loaded again from the cache when the look changed (the
+  zoom through `browser_window_set_scale`), and a JavaScript change asks "Switch these tabs now?" (never by itself).
+- Cookies "until the browser closes" (`cookies session`): the file is removed at the end instead of written, and at a
+  start that is not a hand-over; a hand-over still saves them for the other program.
+- Sizes: `zset.o` 4,979 bytes of code in each browser (more than the 1.5 KB estimated: the table and its checks).
+- Tests: tools/host/zset-test.sh (113 checks, ASan and UBSan; `zset-host-test` in tools/check.sh); both browsers
+  build; tools/browser-host-test.sh passes (143 checks).

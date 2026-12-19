@@ -252,7 +252,8 @@ static int make_request(struct hf *f, const char *post_urlenc, const struct fetc
     if (!has_header(headers, "Accept"))
         r |= PUTS("Accept: */*\r\n");
     if (!has_header(headers, "Accept-Language"))
-        r |= PUTS("Accept-Language: en, *;q=0.1\r\n");
+        r |= PUTS("Accept-Language: ") | PUTS(zweb_set.language[0] ? zweb_set.language : "en") |
+             PUTS(", *;q=0.1\r\n");        /* (D110: the setting, "en" by default) */
     r |= PUTS("Accept-Encoding: gzip, deflate\r\nConnection: keep-alive\r\n");
     const char *auth = urldb_get_auth_details(f->url, NULL);
     if (auth && strlen(auth) < 300) {

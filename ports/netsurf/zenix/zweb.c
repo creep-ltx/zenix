@@ -585,55 +585,39 @@ static void on_stop(struct zt_w *w)
 #endif
 }
 
-/* ---- the settings (~/.config/zenith-web/settings, both programs'; docs/man/zenith-web.txt): javascript yes|no,
- * script-time SECONDS (1-600), script-memory KB (64-16384) ---- */
-static int js_setting;                  /* javascript yes: zenith-web hands its start to zenith-web-js */
-static unsigned set_time = 10, set_mem = 8192;
+/* ---- the settings (D110: ~/.config/zenith-web/settings, both programs' and zenith-web-options'; zset.c, every
+ * setting's range there; docs/man/zenith-web.txt) ---- */
+struct zset zweb_set;
 #ifndef ZWEB_JS
 static const unsigned zjs_start_kb_need = 1536;    /* (zjs.c's zjs_start_kb: the memory a page's scripts need) */
 #endif
+static unsigned long settings_mtime;    /* the file's time when it was read (looked at when the window is chosen) */
 
+static unsigned long settings_stamp(void)
+{
+    char path[300];
+    struct stat st;
+    return zset_path("settings", path, sizeof path, 0) == 0 && stat(path, &st) == 0 ? (unsigned long)st.st_mtime : 0;
+}
 static void settings_read(void)
 {
-    char path[300], line[120];
-    if (zstore_path("settings", path, sizeof path) < 0)
-        return;
-    FILE *f = fopen(path, "r");
-    if (!f)
-        return;
-    while (fgets(line, sizeof line, f)) {
-        line[strcspn(line, "\r\n")] = 0;
-        char *v = strchr(line, ' ');
-        if (line[0] == '#' || !v)
-            continue;
-        *v++ = 0;
-        long n = atol(v);
-        if (!strcmp(line, "javascript")) js_setting = !strcmp(v, "yes");
-        else if (!strcmp(line, "script-time") && n >= 1 && n <= 600) set_time = (unsigned)n;
-        else if (!strcmp(line, "script-memory") && n >= 64 && n <= 16384) set_mem = (unsigned)n;
-    }
-    fclose(f);
+    int bad = 0, r = zset_read(&zweb_set, &bad);
+    settings_mtime = settings_stamp();
+    if (r < 0)
+        zweb_log("settings: %s (the defaults)", strerror(-r));
+    if (bad)
+        zweb_log("settings: %d lines refused (their defaults kept)", bad);
 }
 
-static void settings_save(void)
+static void settings_save(void)         /* (the JavaScript tick: only its own line is written) */
 {
-    char path[300], tmp[310];
-    if (zstore_path("settings", path, sizeof path) < 0)
-        return;
-    snprintf(tmp, sizeof tmp, "%s.new~", path);
-    FILE *f = fopen(tmp, "w");
-    if (!f) {
-        zweb_info(ZTI_ERROR, 0, 0, 0, "The settings could not be saved: %s", strerror(errno));
+    int r = zset_set("javascript", zweb_set.javascript ? "yes" : "no");
+    if (r < 0) {
+        zweb_info(ZTI_ERROR, 0, 0, 0, "The settings could not be saved: %s", strerror(-r));
         return;
     }
-    fprintf(f, "# zenith-web's settings (docs/man/zenith-web.txt)\njavascript %s\nscript-time %u\nscript-memory %u\n",
-            js_setting ? "yes" : "no", set_time, set_mem);
-    if (fclose(f) != 0 || rename(tmp, path) != 0) {
-        zweb_info(ZTI_ERROR, 0, 0, 0, "The settings could not be saved: %s", strerror(errno));
-        remove(tmp);
-        return;
-    }
-    zweb_log("settings: javascript %s", js_setting ? "yes" : "no");
+    settings_mtime = settings_stamp();
+    zweb_log("settings: javascript %s", zweb_set.javascript ? "yes" : "no");
 }
 
 /* the hand-over to the other program: asked here, done by main after the loop (the cookies saved, the windows and
@@ -668,13 +652,32 @@ static void ask_handover(int all)
 
 static void js_set(int on)
 {
-    js_setting = on;
+    zweb_set.javascript = on;
     settings_save();
     menus();
 #ifdef ZWEB_JS
     if (!on) ask_handover(1);
 #else
     if (on) ask_handover(1);
+#endif
+}
+
+/* (D110) the setting changed in zenith-web-options: this program is the other one's now; the bar asks before every
+ * tab moves (never a switch under the user's typing) */
+static void js_switch_answer(struct zt_w *w)
+{
+    if (w->value == 0)
+        ask_handover(1);
+}
+static void js_switch_ask(void)
+{
+    static const char *const b[] = { "Switch now", "Later" };
+#ifdef ZWEB_JS
+    if (!zweb_set.javascript)
+        zweb_info(ZTI_INFO, b, 2, js_switch_answer, "JavaScript is off from the next start. Switch these tabs now?");
+#else
+    if (zweb_set.javascript && access(OTHER, X_OK) == 0)
+        zweb_info(ZTI_INFO, b, 2, js_switch_answer, "JavaScript is on from the next start. Switch these tabs now?");
 #endif
 }
 
@@ -746,11 +749,12 @@ static void js_events(void)
     int e = zjs_event();
     static const char *const b[] = { "Run them again", "Reload without JavaScript" };
     if (e == ZJS_TIME)
-        zweb_info(ZTI_WARN, b, 2, js_again, "A script ran over %u s: scripts stopped", set_time);
+        zweb_info(ZTI_WARN, b, 2, js_again, "A script ran over %u s: scripts stopped", (unsigned)zweb_set.script_time);
     else if (e == ZJS_USER)
         zweb_info(ZTI_INFO, b, 2, js_again, "This page's scripts were stopped");   /* (short: two buttons beside) */
     else if (e == ZJS_FULL)
-        zweb_info(ZTI_WARN, b + 1, 1, js_again, "This page needs more memory than JavaScript may hold (%u KB)", set_mem);
+        zweb_info(ZTI_WARN, b + 1, 1, js_again, "This page needs more memory than JavaScript may hold (%u KB)",
+                  (unsigned)zweb_set.script_memory);
     else if (e == ZJS_MEMORY)
         zweb_info(ZTI_WARN, b + 1, 1, js_again, "Too little memory for this page's scripts (%u of %u KB free)",
                   zweb_free_kb(), zjs_start_kb);
@@ -801,7 +805,7 @@ static void act(int a, const char *arg)
         break;
     case A_QUIT: quitting = true; break;
     case A_JSRELOAD: ask_handover(0); break;
-    case A_JSSET: js_set(!js_setting); break;
+    case A_JSSET: js_set(!zweb_set.javascript); break;
     case A_JSSTOP:
 #ifdef ZWEB_JS
         if (G) zjs_stop(G->bw->jsheap);
@@ -843,7 +847,7 @@ static void menus(void)
 #else
                           "JavaScript\tReload with JavaScript\t%cAlways use JavaScript\n",
 #endif
-             js_setting ? MNU_CHECKED : MNU_CHECKIT);
+             zweb_set.javascript ? MNU_CHECKED : MNU_CHECKIT);
     zt_menu(Z, b);
 }
 
@@ -1262,28 +1266,78 @@ static struct nsurl *ft_resource(const char *path)
 }
 static struct gui_fetch_table fetch_table = { .filetype = ft_filetype, .get_resource_url = ft_resource };
 
+/* (D110) the page's scale in halves: the desktop's (D93) times the zoom setting (100, 150, 200 per cent) */
+static int page_q(void)
+{
+    int q = (zt_th.q ? zt_th.q : 2) * zweb_set.zoom / 100;
+    return q < 2 ? 2 : q > 8 ? 8 : q;
+}
+/* (D110) the settings that are NetSurf's options (zweb_set, read before) */
+static void set_options(void)
+{
+    nsoption_set_int(font_size, zweb_set.font_size * 10);   /* 12 pt: 16 pixels, every browser's medium (D94) */
+    /* 5 pt with no minimum set: Firefox has none; 7 pt small print stays 7 pt (D107) */
+    nsoption_set_int(font_min_size, zweb_set.font_min ? zweb_set.font_min * 10 : 50);
+    /* (D93) the page drawn at the desktop's scale as a whole (1.5x on a screen past 1440 pixels, zt_autoscale),
+     * times the zoom (D110): NetSurf lays it out in CSS pixels and draws it scaled, fonts, boxes and pictures alike */
+    nsoption_set_int(scale, page_q() * 50);
+    zplot_set_scale(page_q());
+    nsoption_set_bool(foreground_images, zweb_set.pictures);
+    nsoption_set_bool(background_images, zweb_set.pictures);
+    nsoption_set_bool(animate_images, zweb_set.animations);
+    nsoption_set_bool(block_advertisements, zweb_set.adverts_block);
+    nsoption_set_bool(send_referer, zweb_set.referer);
+    nsoption_set_charp(homepage_url, strdup(zweb_set.home));
+    nsoption_set_charp(accept_language, strdup(zweb_set.language));
+}
+
 /* NetSurf's options for Zenix (docs/d82-browser.md section 7) */
 static nserror set_defaults(struct nsoption_s *defaults)
 {
     (void)defaults;
-    nsoption_set_int(memory_cache_size, 1024 * 1024);
+    nsoption_set_int(memory_cache_size, zweb_set.cache_kb * 1024);   /* (D110: the setting, 1 MB by default) */
     nsoption_set_int(max_fetchers, 4);
     nsoption_set_int(max_fetchers_per_host, 2);
     nsoption_set_int(max_cached_fetch_handles, 2);
-    nsoption_set_int(font_size, 120);   /* 12 pt: 16 pixels, every browser's medium (D94; was 14) */
-    nsoption_set_int(font_min_size, 50);  /* 5 pt: Firefox has no minimum; 7 pt small print stays 7 pt (D107; was 7.5) */
-    /* (D93) the page drawn at the desktop's scale as a whole (1.5x on a screen past 1440 pixels, zt_autoscale):
-     * NetSurf lays it out in CSS pixels and draws it scaled, fonts, boxes and pictures alike */
-    nsoption_set_int(scale, zt_th.q ? zt_th.q * 50 : 100);
-    zplot_set_scale(zt_th.q ? zt_th.q : 2);
 #ifdef ZWEB_JS
     nsoption_set_bool(enable_javascript, true);
 #else
     nsoption_set_bool(enable_javascript, false);
 #endif
     nsoption_set_bool(button_2_tab, true);
-    nsoption_set_charp(homepage_url, strdup(HOME));
+    set_options();
     return NSERROR_OK;
+}
+
+/* (D110) the settings file changed (zenith-web-options told, or it is newer when the window is chosen): read again,
+ * NetSurf's options set, and the tabs laid out (and loaded from the cache) again when what the page shows changed */
+static void js_switch_ask(void);
+static void settings_changed(void)
+{
+    struct zset old = zweb_set;
+    settings_read();
+    set_options();
+#ifdef ZWEB_JS
+    zjs_cap = (size_t)zweb_set.script_memory << 10;
+    zjs_limit = (unsigned)zweb_set.script_time * 1000u;
+#endif
+    int look = old.font_size != zweb_set.font_size || old.font_min != zweb_set.font_min || old.zoom != zweb_set.zoom ||
+               old.pictures != zweb_set.pictures || old.animations != zweb_set.animations ||
+               old.adverts_block != zweb_set.adverts_block || strcmp(old.font_sans, zweb_set.font_sans) ||
+               strcmp(old.font_serif, zweb_set.font_serif) || strcmp(old.font_mono, zweb_set.font_mono);
+    zweb_log("settings read again:%s%s", look ? " the pages laid out again" : "",
+             old.javascript != zweb_set.javascript ? " JavaScript changed" : "");
+    if (look)
+        for (int j = 0; j < nt; j++) {
+            if (old.zoom != zweb_set.zoom)
+                browser_window_set_scale(T[j]->bw, (float)page_q() / 2, true);
+            if (T[j]->url[0] && strncmp(T[j]->url, "about:query/", 12))
+                browser_window_reload(T[j]->bw, false);     /* (from the cache: the styles are made again) */
+        }
+    if (old.javascript != zweb_set.javascript) {
+        menus();
+        js_switch_ask();
+    }
 }
 
 unsigned zweb_free_kb(void)
@@ -1366,7 +1420,7 @@ int main(int argc, char **argv)
 
     settings_read();
 #ifndef ZWEB_JS
-    if (js_setting && !handed && access(OTHER, X_OK) == 0) {   /* the setting: zenith-web-js starts instead */
+    if (zweb_set.javascript && !handed && access(OTHER, X_OK) == 0) {   /* the setting: zenith-web-js starts instead */
         argv[0] = (char *)OTHER;
         int pid = sys_spawn(OTHER, argv, 0);
         if (pid >= 0)
@@ -1384,8 +1438,8 @@ int main(int argc, char **argv)
     }
 #endif
     (void)handed;                       /* (zenith-web-js follows no setting at the start) */
-    zjs_cap = (size_t)set_mem << 10;
-    zjs_limit = set_time * 1000u;
+    zjs_cap = (size_t)zweb_set.script_memory << 10;
+    zjs_limit = (unsigned)zweb_set.script_time * 1000u;
 #endif
 
     zmem_reserve();
@@ -1442,7 +1496,7 @@ int main(int argc, char **argv)
 #ifdef ZWEB_JS
     zsvg_init();                        /* (inline <svg> and SVG pictures: zsvg.c, section 16) */
 #endif
-    zstore_load();
+    zstore_load(handed);
 
     /* the window: the toolbar, the tab bar, the bar, the login bar, the page, the status line */
     sbw = zt_th.scrollbar > 0 ? zt_th.scrollbar : zt_px(4);
@@ -1508,6 +1562,7 @@ int main(int argc, char **argv)
     focus(canvas);
     mem_report("with its window");
 
+    int was_active = Z->active;
     while (!quitting) {
         int next = sched_run();
         fd_set r, w, e;
@@ -1536,6 +1591,11 @@ int main(int argc, char **argv)
 #ifdef ZWEB_JS
         js_events();
 #endif
+        if (Z->active != was_active) {  /* (D110) the window chosen: the settings changed meanwhile (another window) */
+            was_active = Z->active;
+            if (was_active && settings_stamp() != settings_mtime)
+                settings_changed();
+        }
         if (G && canvas && (G->pw != page_w() || G->ph != canvas->h)) {    /* the window's new size */
             for (int j = 0; j < nt; j++) {
                 T[j]->pw = page_w();
@@ -1577,7 +1637,7 @@ int main(int argc, char **argv)
         }
     }
     zdl_abort_all();
-    zstore_save_cookies();
+    zstore_save_cookies(!handover);
     while (nt)
         browser_window_destroy(T[nt - 1]->bw);
     netsurf_exit();

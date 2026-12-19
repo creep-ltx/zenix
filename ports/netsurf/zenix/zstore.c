@@ -156,7 +156,7 @@ static int write_file(const char *leaf, const struct ent *e, int n, int timed)
     return 0;
 }
 
-void zstore_load(void)
+void zstore_load(int handed)
 {
     int tb, th;
     char path[256];
@@ -164,16 +164,25 @@ void zstore_load(void)
     nh = read_file("history", &H, &caph, HMAX, 1, &th);
     if (th > HMAX + HMAX / 4)           /* the file trimmed to what is kept */
         write_file("history", H, nh, 1);
-    if (zstore_path("cookies", path, sizeof path) == 0 && access(path, R_OK) == 0)
-        urldb_load_cookies(path);
+    if (zstore_path("cookies", path, sizeof path) == 0 && access(path, R_OK) == 0) {
+        if (zweb_set.cookies_session && !handed)
+            unlink(path);               /* (D110: kept until the browser closes; a file left by an end that failed) */
+        else
+            urldb_load_cookies(path);
+    }
     zweb_log("store: %d bookmarks, %d pages in the history", nb, nh);
 }
 
-void zstore_save_cookies(void)
+void zstore_save_cookies(int ending)
 {
     char path[256];
     if (zstore_path("cookies", path, sizeof path) < 0)
         return;
+    if (ending && zweb_set.cookies_session) {   /* (D110: "until the browser closes"; a hand-over still keeps them) */
+        unlink(path);
+        zweb_log("cookies not kept (the setting)");
+        return;
+    }
     int fd = open(path, O_WRONLY | O_CREAT, 0600);  /* (made 600 before a cookie is written into it) */
     if (fd >= 0)
         close(fd);

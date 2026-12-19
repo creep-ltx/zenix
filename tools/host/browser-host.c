@@ -49,6 +49,7 @@
 #ifdef HOST_JS
 #include <stdarg.h>
 #include "zweb.h"
+struct zset zweb_set;                   /* (D110: fetch_http.c's Accept-Language; empty: its default) */
 void zweb_log(const char *fmt, ...)
 {
     va_list ap;

@@ -9,9 +9,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "utils/errors.h"
+#include "zset.h"
 
 /* zweb.c */
-extern int zweb_verbose;                /* -v: what happens, on the error stream ("zenith-web: ...") */
+extern int zweb_verbose;
+extern struct zset zweb_set;            /* (D110) the settings (zset.h), read at the start and when they change */                /* -v: what happens, on the error stream ("zenith-web: ...") */
 void zweb_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));     /* (only with -v) */
 unsigned long long zweb_clock_us(void);           /* (D95) microseconds, CLOCK_MONOTONIC (zweb.c) */
 void zweb_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));  /* the status line */
@@ -58,8 +60,9 @@ void zweb_stack_report(void);           /* ... and its deepest use said at the e
 
 /* zstore.c: ~/.config/zenith-web/ (bookmarks, history, cookies) and the list window */
 int zstore_path(const char *leaf, char *out, int room);    /* ~/.config/zenith-web/LEAF (the folder made) -> 0, -errno */
-void zstore_load(void);                 /* bookmarks, history and cookies read */
-void zstore_save_cookies(void);         /* the cookies written (mode 600) */
+void zstore_load(int handed);           /* bookmarks, history and cookies read (handed: a hand-over's start) */
+void zstore_save_cookies(int ending);   /* the cookies written (mode 600); ending (not a hand-over) with the setting
+                                         * cookies session: the file removed instead */
 void zstore_visit(const char *url, const char *title);
 void zstore_title(const char *url, const char *title);     /* the newest visit's missing title (in memory) */     /* a page visited: into the history */
 int zstore_bookmark_add(const char *url, const char *title);   /* -> 1 added, 0 already there, -errno */
