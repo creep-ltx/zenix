@@ -709,3 +709,114 @@ with a sticky sidebar).
   then, when its session ended, a stream of "free() of a pointer malloc did not give out" and a kernel panic (vector
   46). The run also started a second ztgallery session in the same boot, which hung the same way in another run
   without any page of this round; main was not run that way. Left to look at with the next FS-UAE round.
+
+## 19. Round 8 (D109, branch d109-render8, 2026-12-19): the round-7 crash, long heads, Tailwind 4, stale error pages, frame costs
+
+The partner's PiStorm reports, in order.
+
+**1. The round-7 hang and kernel stop (section 18).** Read from the run's serial log and the kernel of that build:
+- zenith-web never finished turn.html ("Fetching. Processing") and freed one pointer once per pass of its loop (one a
+  second while idle: 574 times in 9 minutes, `free()` and `malloc_usable_size()` of 0x4086895c). The pointer is 4- but
+  not 8-aligned: a zpool block (zpool.c: 4-byte steps), whose slab had already gone back, so zpool did not know it and
+  the allocator refused it. That is a block freed twice. Inside a live slab, the same double free was never
+  noticed: the block went on the slab's freed list twice and was given out twice later, so two owners wrote into one
+  block.
+- Nothing ended the gallery session's programs: zenith, the browser (still looping) and their display server outlived
+  ztgallery, and the next session's command hung behind them.
+- The kernel stopped with TRAP #14 (vector 46) in supervisor mode at code 0x1742E of that kernel: the low word, 0x4E4E,
+  of the absolute address in `jsr port_poll` in ev_wait_items. The CPU ran from two bytes inside an instruction,
+  which no kernel path does: a return address on a kernel stack was changed. Without an MMU (FS-UAE's 68020) any
+  program writing through a stale pointer can do that; the browser was doing exactly that at the time.
+- Fixed: zpool.c marks a freed block (its second half word, then the slab's freed list confirms), so a block freed
+  twice or a place inside a block is reported with its caller (`zenith-web: free(0x...): freed already, called from
+  main+OFFSET: ignored`, an offset for addr2line on the .uelf) and ignored, the lists kept whole; zmem.c does the
+  same for an unaligned pointer outside the pool (no allocator gives one out). Cost: a half-word store and compare a
+  free. ztgallery's new `endall` ends every program its `session` and `run` started (their process groups: SIGTERM,
+  SIGKILL after 2 s); the browser test scripts of this round use it.
+- Reproduced? Not the stop. One boot with four gallery sessions after each other (zenith-web on turn.html, then
+  rw-forum and rw-news, then zenith-web-js on anim2 and zenith-web on grid2, then turn.html again; each ended with
+  `endall`) ran clean: no bad free, no panic, every display server stopped at its session's end (*verified* in
+  FS-UAE, 68020, 24 MB fast). A fifth session (zenith-web-js on a local copy of prisjakt.nu: 1.3 MB of HTML, 1.8 MB
+  of scripts) stopped the machine: no serial output and Zenith's clock stood still 13 minutes after the page began;
+  not a panic (no red screen, no kernel text). Left for the next round (it needs the kernel's view: a key to print
+  the process table, or the debugger, while it stands).
+- zpool.c's slab header is its struct's size rounded to 8 (16 on the 68k as before; 24 with the PC's 64-bit pointers,
+  where the first block overlapped it: found by the new host check).
+
+**2. github.com: "the server's answer was too large".** Its head is 5.9 KB, its Content-Security-Policy line alone
+4,458 bytes; net/http/http.c took 4 KB of head and 4 KB a line. A client may now set `hmax` (the head's limit);
+zenith-web sets 64 KB (fetch_http.c `HEADMAX`). Above 4 KB a header line too long for the line buffer is dropped
+whole when it is not one the parser reads (Content-Length, Transfer-Encoding, Connection, Content-Range, Location:
+those still end the answer with HTTP_E2BIG). zpkg, wget and calsync keep the 4 KB.
+**The stale error page on prisjakt.nu** (the partner's photo: the address prisjakt.nu, the status "Connecting to
+www.prisjakt.nu...", the JavaScript memory bar, and github's error page): NetSurf keeps the page shown until the new one
+is ready; prisjakt's page with its scripts takes minutes on the 68k, so github's error stood under the new address.
+Now an error page shown when another load starts is drawn blank and its title goes (the window and tab show the
+address being loaded) until the new page or the load's end.
+
+**3. prisjakt.nu without JavaScript.** A Next.js page built with Tailwind 4: every utility class sits in
+`@layer utilities { ... }`, which libcss 0.9.2 dropped whole (an unknown at-rule), so no utility applied: the logos
+took their width attributes (707 pixels), the mobile and the desktop headers both showed (`md:hidden`, `hidden
+md:flex`). Zenix patch 0033: `@layer` and `@supports` blocks apply (a media rule for every medium; an @supports whose
+condition says "not" applies nowhere), an at-rule inside a group is read (Tailwind's responsive classes are @media
+inside @layer), hover/pointer/forced-colors/prefers-reduced-motion answer as a desktop with a mouse, and a picture's
+intrinsic width in a flex row comes from its height and ratio. A new page, tailwind4.html, has these patterns:
+zenith-web 0 → 50 % boxes (its SVG pictures are not decoded: no SVG in zenith-web), zenith-web-js 0 → 100 %.
+Side by side with Firefox (the PC host, the local copy without scripts): the header, the hero and the search are
+still far from it: the page's colours are var()s (zenith-web has no var()), its pictures come from https hosts,
+and an element hidden by `clip-path: inset(50%)` (sr-only) is drawn (no clip-path); these are the next round's.
+**prisjakt.nu with JavaScript**: on the PC (64-bit QuickJS: its values are twice the 68k's) the local copy's
+scripts peak at 8.0 MB and end holding 2.4 MB; the live page loads more (lazy chunks, analytics) and the PiStorm
+reported the 8192 KB cap. The cap now follows the machine: `script-memory auto` (the default; a saved 8192, the old
+default, reads as auto) is a quarter of the fast RAM free at the start, 8 to 32 MB: a 4 MB A1200 keeps 8 MB (its
+memory ends first), the PiStorm gets 32 MB. On the 68020 in FS-UAE the same copy did not finish (above).
+
+**4. The cracktro's frame rate.** Measured in FS-UAE (68020, fast mode: an emulator's figures) with ZWEB_ANIMLOG (new:
+every 5 s
+where the time went) on a local copy (never committed): of 261 s, the scheduler's jobs (the cracktro's JavaScript)
+211 s (81 %, putImageData 2.3 s of it), the drawing 49.7 s (19 %), almost all of it the frame's upload (3.3 s a
+frame: the 320 x 256 canvas scaled to its 545 x 436 box in the program, 950 KB sent, converted by the server);
+15 frames, one per 17 s. On the PiStorm, about 100 times faster, that is 5 frames a second, as reported: the
+scripts are four fifths of it (each frame writes 82,000 pixels from JavaScript, with Math calls per pixel in the
+reflection), so the browser can win at most a fifth.
+- Done: a picture drawn at another size is sent at its own size and stretched by the server (O_NINE without corners:
+  nearest pixel, the window's clip; no protocol change): no copy in the program and a third of the bytes. Measured the
+  same way: the upload 3.3 → 1.0 s a frame, the
+  server's stretch 2.3 s (its nearest-pixel blend: the next place to win), a frame 15.4 → about 14 s, the pictures
+  the server holds 928 → 320 KB. ZWEB_NOSTRETCH=1 draws the old way.
+- Done: the scheduler gives the window its events after 100 ms of jobs (64 animation frames in a row kept Esc and
+  the close gadget waiting 18 minutes on the 68020).
+- Proposed (a design note first, it touches the display protocol): canvas frames by a DPY_PIXELS-like request (one
+  pass from the program's memory into the card, as video does, with a 32-bit format and integer scales), and the
+  blitter for fills and copies on the chip screen (displayd's own drawing, through the kernel's checked chips, D69);
+  neither helps the four fifths spent in QuickJS: that needs faster scripts (QuickJS's typed-array paths) or a
+  page written for the machine.
+
+**5.** zld groups: `--start-group ... --end-group` (and `-( -)`) searched again while a pass left new undefined
+symbols, as GNU ld's lang_group_statement; zld-links.py passes them; tools/zld-host-test.sh: all 254 programs
+byte for byte, zenith-web and zenith-web-js included. Not done this round: the symbols font, position: sticky,
+text-shadow, filter, object-position.
+
+**Scores** (49 pages, boxes / sizes / pixels, zenith-web then zenith-web-js): mean 93/95/99 → 94/96/99 and 96/97/99 →
+98/99/99; tailwind4 0/0/87 → 50/80/96 and 0/0/87 → 100/100/98; no other page changed (anim's pixels ± 1, its
+timing). The harness counts an element Firefox does not draw (display: none, all zero) with no box here as a match.
+
+**Sizes** (68k .zx, against D108's build of main this afternoon): zenith-web 1,229,164 → 1,233,368 bytes (+4,204:
+@layer/@supports and the nested at-rules ~1 KB, the media features ~0.6 KB, the stretch path, the stale page, the
+pool's checks, the frame profile ~1 KB, the 64 KB head), zenith-web-js 2,204,544 → 2,208,688 (+4,144); zld 46,684 →
+47,164 (+480); ztgallery's endall about 300 bytes. The style sheet is unchanged.
+
+**Tests**: tools/browser-host-test.sh 144 PASS (new: zpool's double free and inner pointer, reported and ignored,
+its lists whole); tools/host/zpkg-test.sh all passed (new: a 4.5 KB policy line with a 64 KB head dropped and the rest
+read, also a byte at a time; a long Location still refused; a head over 64 KB refused; without hmax 4 KB as before);
+tools/zld-host-test.sh 254 of 254 programs byte for byte; tools/browser-render.sh 49 pages (above); FS-UAE: four
+gallery sessions in one boot (above), the cracktro profiled before and after, tools/browser-test.sh `ZWEB_ONLY=js` 48 PASS (as round 7; no bad free said).
+
+**Next round**, in order: the machine that stopped on prisjakt.nu with scripts (FS-UAE, 68020: find what each process
+waits on while it stands; then the 68k's JavaScript peak for that page); var() in zenith-web (Tailwind sites' colours
+are all variables), `clip-path: inset(50%)` (the sr-only skip links drawn), SVG pictures in zenith-web (the shop's
+logo); the server's stretch of an opaque picture without blending (2.3 s of a cracktro frame), then a design note for
+canvas frames straight from the program's memory (DPY_PIXELS with a 32-bit format) and the blitter on the chip
+screen; layers' order (unlayered rules over layered ones) and a nested @media's outer condition; from round 7: the
+symbols font, position: sticky, text-shadow, filter, object-position. The harness's headless Firefox answers
+hover: none (no pointer), so tailwind4's hover rule is drawn differently there on purpose (a desktop has a mouse).
