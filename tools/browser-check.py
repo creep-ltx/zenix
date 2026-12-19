@@ -118,9 +118,10 @@ def dump(name):
 
 # the window's places (zenith-web -v's "window" line; the daylight theme at 1x)
 FRAME = (39, 48)                        # (where the window manager puts the first window: ztgallery's clickin)
-BACK = (56, 28)
-LINK = (200, 80)
-PAGE = (16, 48)                         # the page's top left in the window (the tab bar and the bars hidden)
+PAGE = (6, 30)                          # the page's top left in the window (the tab bar hidden): D108's kit, a margin of
+                                        # 6, the toolbar's 20-pixel buttons, a gap of 4 (16, 48 before)
+BACK = (PAGE[0] + 24, 16)               # the Back button (48 wide, 20 high, at the margin)
+LINK = (PAGE[0] + 184, PAGE[1] + 32)
 FIELD = (PAGE[0] + 100, PAGE[1] + 52)   # form.html's text field, and its GET button
 GETBTN = (PAGE[0] + 260, PAGE[1] + 115)
 TAB, CTAB, STAB = "key 0x42", "key 0x42 0x%02x" % CTRL, "key 0x42 0x%02x" % SHIFT
@@ -138,9 +139,10 @@ def jsdump(name):
 # the script pages' places in the window (zenith-web-js at 1x, the daylight theme; found from the first run's dumps)
 # places on the screen (the window's frame at FRAME): the page's background, js.html's timer block and its block
 # turned by the click (from a run's dumps)
-PAGEBG = (FRAME[0] + 450, FRAME[1] + 260)
-TIMERBLOCK = (FRAME[0] + 160, FRAME[1] + 294)
-CLICKBLOCK = (FRAME[0] + 160, FRAME[1] + 338)
+IN = (FRAME[0] + 1 + PAGE[0], FRAME[1] + 30 + PAGE[1])     # the page's top left on the screen (Daylight's frame 1, 30)
+PAGEBG = (IN[0] + 433, IN[1] + 182)
+TIMERBLOCK = (IN[0] + 143, IN[1] + 216)
+CLICKBLOCK = (IN[0] + 143, IN[1] + 260)
 JSBTN = (PAGE[0] + 168, PAGE[1] + 307)  # js.html's button (its first run's dump; D94: 16-pixel text)
 JSSEND = (PAGE[0] + 258, PAGE[1] + 81)  # jsform.html's Skicka (D107: its middle; Firefox's narrower padding)
 JSNAME = (PAGE[0] + 190, PAGE[1] + 81)  # its name field (after "ab")
@@ -200,7 +202,7 @@ def jspart(hp):
 
 # section 19 (D93): the desktop at 1.5x (the user's settings "scale 1.5", written onto the image by browser-test.sh):
 # the page drawn at 1.5x as a whole; places inside the window (clickin), read from the first 1.5x run's screenshots
-S15NAME, S15SEND, S15PDF = (180, 186), (380, 186), (68, 135)    # jsform's field (right of "ab"), Skicka (D107: its middle); the PDF button (D94: the page's 16-pixel text; clickin adds 40, 78 here)
+S15NAME, S15SEND, S15PDF = (164, 155), (364, 155), (52, 104)    # jsform's field (right of "ab"), Skicka (D107: its middle); the PDF button (D94: the page's 16-pixel text; clickin adds 40, 78 here; D108: -16, -31)
 
 
 def scalepart(hp):
