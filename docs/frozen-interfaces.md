@@ -1074,3 +1074,11 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   stretch s: each advance a64 becomes (a64 (1792 + s) + 1024) >> 11; the box's width the sum rounded up), bits 5-6
   reserved (0); `DPY_FONT_FRAC` 53 (a[0] a table font, a[1] 256 bytes: code points 0-255's fractions, signed 1/64 ->
   0, -EINVAL, -EFAULT). No libzt export was added (clients send it with `dpy_call`); struct dpyfont is unchanged.
+
+- **D108 step 2 (Zenith's spacing from the font, branch d108-ui-rework, 2026-12-19; docs/d108-ui-rework.md 4-5):**
+  libzt's `struct zt_theme` grows at its end by `short margin, bar, status` (a window's margin, a header or inline
+  bar's height, a status line's height, in pixels at the scale), marked by `__zl_abi_6` (appended to
+  display/zt/libzt.exports). The fields `unit`, `control`, `pad`, `gap`, `row`, `scrollbar` keep their meaning
+  (pixels at the scale) with values derived from the UI font; `zt_px(n)` stays n units. The theme file's `unit`,
+  `control`, `pad`, `gap`, `row` and `scrollbar` lines are least sizes from now on (the theme format is not frozen yet,
+  as D70 stages 4-5 say); the font lines' sizes are used only for `font-ui` when the user set none.

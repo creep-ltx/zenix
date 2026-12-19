@@ -289,11 +289,7 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
     memcpy(t->col, defcol, sizeof defcol);
     for (int i = 0; i < 16; i++)
         t->classic[i] = defcol[i % ZC_N];
-    t->unit = (short)sc(t, 4);
-    t->control = (short)sc(t, 24);
-    t->pad = t->gap = (short)sc(t, 8);
-    t->row = (short)sc(t, 24);
-    t->scrollbar = (short)sc(t, 12);
+    /* (D108 step 2: the spacing comes from the UI font below; a theme's metric lines are least sizes, 0 none) */
     t->gamma = 12;
     static const char *const fdef[ZF_N] = { "go", "go-medium", "go-medium", "go-mono", "go", "go-medium", "go-italic" };
     static const u8 fsz[ZF_N] = { 14, 14, 14, 14, 12, 20, 14 };
@@ -428,13 +424,13 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
             }
     }
     free(f);
-    /* a hostile theme's numbers kept sane: the kit divides by some of them */
-    if (t->unit < 1 || t->unit > 32) t->unit = (short)sc(t, 4);
-    if (t->control < 8 || t->control > 128) t->control = (short)sc(t, 24);
-    if (t->row < 8 || t->row > 128) t->row = (short)sc(t, 24);
-    if (t->scrollbar < 4 || t->scrollbar > 64) t->scrollbar = (short)sc(t, 12);
-    if (t->pad < 0 || t->pad > 64) t->pad = (short)sc(t, 8);
-    if (t->gap < 0 || t->gap > 64) t->gap = (short)sc(t, 8);
+    /* a hostile theme's numbers kept sane (least sizes: out of range, none) */
+    if (t->unit < 0 || t->unit > 32) t->unit = 0;
+    if (t->control < 0 || t->control > 128) t->control = 0;
+    if (t->row < 0 || t->row > 128) t->row = 0;
+    if (t->scrollbar < 0 || t->scrollbar > 64) t->scrollbar = 0;
+    if (t->pad < 0 || t->pad > 64) t->pad = 0;
+    if (t->gap < 0 || t->gap > 64) t->gap = 0;
     if (t->radius < 0 || t->radius > 64) t->radius = 0;
     if (!group)
         t->col[ZC_GROUP] = t->col[ZC_WINDOW];
@@ -487,6 +483,20 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
         t->font[ZF_HEAD].size = (u8)((9 * F + 3) / 7);                              /* 14 -> 18, 11 -> 14, 21 -> 27 */
         if (!monoset)
             t->font[ZF_MONO].size = (u8)F;
+        /* D108 step 2 (docs/d108-ui-rework.md 4): the spacing from F and one step s; the theme's lines as least
+         * sizes. 14 lines: s 4, controls 20, rows 18, gaps and pads 4, margins 6, bars 24, status lines 16 */
+        int s = (F + 2) / 4 < 2 ? 2 : (F + 2) / 4, icon = t->x2 ? 32 : 16;
+#define ZT_LEAST(f, v) (t->f = (short)(t->f > (v) ? t->f : (v)))
+        ZT_LEAST(unit, s);
+        ZT_LEAST(control, F + s + 2);
+        ZT_LEAST(row, F + s > icon + 2 ? F + s : icon + 2);
+        ZT_LEAST(pad, s);
+        ZT_LEAST(gap, s);
+        ZT_LEAST(scrollbar, F - 2 > 10 ? F - 2 : 10);
+#undef ZT_LEAST
+        t->margin = (short)((3 * s + 1) / 2);
+        t->bar = (short)(t->control + s);
+        t->status = (short)(t->font[ZF_SMALL].size + s);
     }
     if (t->tcursor == 0xFFFFFFFFu) t->tcursor = t->col[ZC_ACCENT];
     if (t->tselect == 0xFFFFFFFFu) t->tselect = t->col[ZC_SELECT];

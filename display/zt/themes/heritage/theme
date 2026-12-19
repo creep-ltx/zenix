@@ -29,11 +29,6 @@ shadow #000000
 group #B4B8C0
 classic #4A6FA5 #000000 #FFFFFF #42464D #4A6FA5 #B4B8C0 #42464D #FFFFFF #B4B8C0 #B3302A #3C8A4A #E8892A #8FAAD0 #9A5BB0 #3A9AAA #000000
 
-unit 4
-control 6
-pad 2
-gap 2
-row 6
 radius 0
 border 1
 scrollbar 4

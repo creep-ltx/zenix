@@ -317,3 +317,28 @@ display/zt/theme.c: after the user's settings, `F` is the UI font's size (the us
 `F`, small `F - (F + 3) / 7`, head `(9 F + 3) / 7`, mono `F` unless the user set `font-mono`'s size. The theme's font
 lines name the faces. The window titles follow through `zt_theme_publish`'s title font. docs/man/zenith.txt says the
 rule. zt-test: its caps check expected 15, the server says 31 since D78's `DPYCAP_PIXELS` (a stale check, fixed).
+
+### 10.2 Step 2: the kit's spacing from the font (2026-12-19)
+
+- display/zt/theme.c: after the fonts, `s = max(2, (F + 2) / 4)`; `unit` s, `control` F + s + 2, `row` F + s (at least
+  the 16-pixel icon + 2), `pad` and `gap` s, `scrollbar` max(10, F - 2), each at least the theme's line when it has one;
+  the new `margin` (3 s + 1) / 2, `bar` control + s, `status` the small font + s. The three themes and
+  tools/mkthemes.py no longer write `unit`, `control`, `pad`, `gap`, `row` (nor `scrollbar`, but Heritage's wider 16).
+- display/zt/zt.h: `struct zt_theme` grows at its end by `margin`, `bar`, `status`; `__zl_abi_6` (zlstart.c,
+  libzt.exports); docs/frozen-interfaces.md says it.
+- display/zt/zt.c, ztw.c: a window's margin `margin` (16 -> 6), a button at least 12 units (80 -> 48), tabs
+  `control + 2`, a separator `unit + 1`, a grid cell the 32-pixel icon + 14 units wide (88 at 14 lines), the inline
+  bar `bar`.
+- display/zenith/panel.c keeps its own sizes (the old 4-pixel unit at the scale, `PU`) until step 3.
+- The hand-drawn programs read `zt_th.control`, `row`, `pad` and `U` already, so they become denser with the kit
+  (a tool's header 36 -> 32, a path bar 32 -> 28 at 14 lines); their own sizes follow in steps 5 and 6.
+- display/ztools/monitor.c (found in the before pictures): a card is at least as tall as the memory card's lines and
+  the memory card draws only the lines inside it, so a low window clips the cards instead of drawing one over the next.
+- The themes' `pack.1x` made again (tools/mkthemes.py: the pack carries the theme file's hash; only the packs and the
+  metric lines changed, the pictures are the same).
+- Tests (FS-UAE fast mode, 2026-12-19): zt-test 35 PASS (every pixel of the check scenes as the model's: the frames
+  did not change); zsession-test 23 PASS (its click on the Controls window moved inside the now smaller window);
+  zfiles-test 17 PASS (the layouts it expects: the view at 0,28, and at 640 x 256 the places 108 wide and 7 list rows
+  instead of 5); zsettings-test 44 PASS. ztools-test ran past this run's 90-minute limit after its last picture; its
+  41 checks read from the serial log pass, the four that read files from the image (lost with the limit) were not
+  checked.

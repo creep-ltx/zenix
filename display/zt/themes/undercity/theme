@@ -29,14 +29,8 @@ shadow #000000
 group #111419
 classic #0B0D10 #C9D1D9 #E6EDF3 #05080A #1FB8A6 #1A1E24 #7E8691 #05080A #14171C #E5484D #3FB950 #D29922 #1D3B3A #B072D1 #39C5CF #2A2F37
 
-unit 4
-control 6
-pad 2
-gap 2
-row 6
 radius 0
 border 1
-scrollbar 3
 frame 1 27 1 1
 title 26
 corners 0 0

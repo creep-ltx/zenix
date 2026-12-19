@@ -415,9 +415,9 @@ static int focusable(const struct zt_w *w)
            w->kind == ZW_RADIO || w->kind == ZW_FIELD || w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_SLIDER ||
            w->kind == ZW_TABS || w->kind == ZW_TABLE || w->kind == ZW_SEGMENT || (w->kind == ZW_CANVAS && w->input));
 }
-static int tab_h(void) { return zt_th.control + zt_th.unit; }
+static int tab_h(void) { return zt_th.control + 2; }
 /* a grid's cell: an icon of 32, a line of the small font under it */
-static int cell_w(void) { return zt_px(22); }
+static int cell_w(void) { return zt_iconpx(32) + 14 * zt_th.unit; }     /* (D108: the icon and room for its name) */
 static int cell_h(void) { return 2 * zt_th.unit + zt_iconpx(32) + zt_th.unit + zt_font[ZF_SMALL].height + 2 * zt_th.unit; }
 static int grid_cols(const struct zt_w *w) { int c = (w->w - 2) / cell_w(); return c < 1 ? 1 : c; }
 static int grid_rows(const struct zt_w *w)      /* (at most 250 cells shown: a cell's hover is 2 + i in a byte) */
@@ -457,7 +457,7 @@ static void measure(struct zt_w *w)
     }
     case ZW_BUTTON:
         mw = (w->text ? zt_textw(ZF_BOLD, w->text, (int)strlen(w->text)) : 0) + 4 * t->pad;
-        if (mw < 20 * t->unit) mw = 20 * t->unit;
+        if (mw < 12 * t->unit) mw = 12 * t->unit;     /* (D108: 48 at 14 lines) */
         break;
     case ZW_CHECK: case ZW_RADIO:
         mw = pw(ZP_CHECK0, 16) + 2 * t->unit + (w->text ? zt_textw(ZF_UI, w->text, (int)strlen(w->text)) : 0);
@@ -482,7 +482,7 @@ static void measure(struct zt_w *w)
         mh += tab_h() + 2 * t->gap;
         break;
     }
-    case ZW_SEP: mw = 0; mh = 2 * t->unit + 1; break;
+    case ZW_SEP: mw = 0; mh = t->unit + 1; break;
     case ZW_SPACE: mw = mh = 0; break;
     default: ztw_measure(w, &mw, &mh); break;     /* D72: the table, segments, inline bar, canvas (ztw.c) */
     }
@@ -526,7 +526,7 @@ static void place(struct zt_w *w, int x, int y, int W, int H)
         }
     }
 }
-static int margin(void) { return 2 * zt_th.pad; }
+static int margin(void) { return zt_th.margin; }    /* (D108: from the font) */
 static void layout(struct zt_win *z)
 {
     measure(z->root);

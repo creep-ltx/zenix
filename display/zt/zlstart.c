@@ -23,3 +23,5 @@ const unsigned char __zl_abi_3 = 3;
 const unsigned char __zl_abi_4 = 4;
 /* D78 (docs/d78-media.md 5): dpy_pixels exported (DPY_PIXELS, a new request): a program using it needs this library */
 const unsigned char __zl_abi_5 = 5;
+/* D108 (docs/d108-ui-rework.md 5): zt_theme grew by margin, bar and status */
+const unsigned char __zl_abi_6 = 6;
