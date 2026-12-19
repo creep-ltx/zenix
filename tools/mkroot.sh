@@ -145,6 +145,9 @@ if [ -z "$NOMAN" ] && [ -f "$T/bin/zinstall" ] && [ -f "$B/zenixboot" ]; then
     mkdir -p "$T/lib/zinstall" && cp "$B/bootmenu" "$B/zenixboot" "$T/lib/zinstall/" && chmod 644 "$T"/lib/zinstall/*
 fi
 # the text-UI library's test program (ports/tui) and the notice of the owner's MIT code in it, which travels with it
+if [ -z "$NOTESTS" ] && [ -f "$B/fputorture.zx" ]; then
+    cp "$B/fputorture.zx" "$T/tests/fputorture" && chmod 755 "$T/tests/fputorture"    # D105: the FPU test
+fi
 if [ -z "$NOTESTS" ] && [ -f "$B/tuitest.zx" ]; then
     cp "$B/tuitest.zx" "$T/tests/tuitest" && chmod 755 "$T/tests/tuitest" && lic ports/tui/upstream/LICENSE tui
 fi
