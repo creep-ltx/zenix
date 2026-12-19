@@ -579,7 +579,10 @@ tools/browser-test.sh `ZWEB_ONLY=js` (68020, fast mode) on the final build: 48 P
   no longer pushes its neighbours down), an absolutely placed child takes no width in its line (a badge on a button).
 - **Margins**: they collapse through a line holding only floats (an infobox between a heading and its paragraph),
   the floats placed below the margins so far; a block picture and a block with `clear` stop the collapsing; a block
-  whose first child clears keeps its floats below its own margin (the clearfix).
+  whose first child clears keeps its floats below its own margin (the clearfix); a box with a bottom border or
+  padding holds its last child's bottom margin (NetSurf put it after the box: a card a margin short, its next
+  sibling a margin low).
+- **width: fit-content, max-content, min-content** (libcss keeps the word; the block's intrinsic widths).
 - **libcss keeps** `display: flow-root` (a block that holds its floats: display-flow), `aspect-ratio` (blocks, flex
   and grid items), `inset` (top/right/bottom/left as margin's four sides are read), the `animation` properties; a
   `calc()` height with a percentage takes the containing block's height (`calc(100% - 48px)`).
@@ -642,6 +645,10 @@ later line counts in its box, as Firefox's getBoundingClientRect):
 | **mean, round 6's 40 pages** | 80% → 94% | 92% → 96% | 98% → 99% | 83% → 97% | 95% → 99% |
 | **mean, all 45** | 76% → 95% | 89% → 97% | 97% → 99% | 79% → 98% | 91% → 99% |
 
+After the table was made: shrink 91 → 100 % (fit-content, max-content) and rw-repo 95 → 100 % (the last child's
+margin inside a padded box) in both browsers; at the 1.5x desktop scale (`SCALE=150`) the 45 pages' means are 75 → 93 %
+(zenith-web) and 77 → 96 % (zenith-web-js) boxes.
+
 New pages: columns (a list in two columns, text in three, boxes by column-width, paragraphs with a gap, links in
 `columns: 3 140px`) and four real-world types: rw-forum (a phpBB-style thread: header and nav of floats, pagination,
 posts as floated body and profile, a quote, a code box, a signature), rw-search (a results page: a search box in
@@ -675,3 +682,11 @@ without JavaScript; the host's `REDRAW=ms`); tools/deep-host-test.sh (turned cov
 model, nothing outside the turned box at any angle, the sine table); tools/ttf-host-test.sh (every Latin glyph's
 fraction as the font's exact advance); tools/zenith-test.sh (DPY_CAPS flags 127, DPY_FONT_FRAC's fractions, TA_FRAC and
 TA_TURN runs drawn and timed; every pixel of both scenes still the model's).
+
+**Next**: on the PiStorm, turned and fractional text drawn by the real server (only FS-UAE so far); the TA_FRAC
+pen's cost (+17 %: give the off-grid columns their straight writes back); a symbols font beside Go for the glyphs
+pages use and Go lacks (↗ ⌕ ☐ ›, drawn by the 8 x 8 now); transitions and animations of colours and sizes (a restyle
+on the timer, costly: measure first); a child block split across columns and column rules; `position: sticky`,
+`filter`, `text-shadow`, `object-position`; overflow's scroll bar as an overlay (Firefox's take no room: a decision
+for the partner); more real page types (a forum's index of boards, a webshop's cart and checkout form, a docs site
+with a sticky sidebar).
