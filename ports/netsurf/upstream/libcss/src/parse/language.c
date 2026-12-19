@@ -7,6 +7,8 @@
 
 #include <assert.h>
 #include <string.h>
+#include <strings.h>
+#include <stdlib.h>
 
 #include <parserutils/utils/stack.h>
 
@@ -347,6 +349,20 @@ css_error handleEndRuleset(css_language *c, const parserutils_vector *vector)
 	return CSS_OK;
 }
 
+#define ZX_NESTED_ATRULE 0x5a58      /* (D109) a context entry: an at-rule inside a group */
+
+/* Zenix (D109): 1 for @layer, 2 for @supports, 0 otherwise */
+static int zx_group_kind(lwc_string *k)
+{
+	size_t n = lwc_string_length(k);
+	const char *d = lwc_string_data(k);
+	if (n == 5 && strncasecmp(d, "layer", 5) == 0)
+		return 1;
+	if (n == 8 && strncasecmp(d, "supports", 8) == 0)
+		return 2;
+	return 0;
+}
+
 css_error handleStartAtRule(css_language *c, const parserutils_vector *vector)
 {
 	parserutils_error perror;
@@ -539,6 +555,54 @@ css_error handleStartAtRule(css_language *c, const parserutils_vector *vector)
 		} else {
 			return CSS_INVALID;
 		}
+	} else if (zx_group_kind(atkeyword->idata) != 0) {
+		/* Zenix (D109): @layer NAME { rules } and @supports (COND)
+		 * { rules } are groups whose rules apply: a media rule for
+		 * every medium (Tailwind 4 puts all its utilities in
+		 * @layer utilities: they were all dropped). Layers' own
+		 * order is not kept. An @supports whose condition says "not"
+		 * applies nowhere (the forms sites use are fallbacks for
+		 * other browsers); otherwise it applies and declarations
+		 * libcss does not know are dropped one by one, as ever. A
+		 * statement (@layer a, b;) makes an empty rule. */
+		css_mq_query *media = calloc(1, sizeof(*media));
+		if (media == NULL)
+			return CSS_NOMEM;
+		media->type = CSS_MEDIA_ALL;
+		if (zx_group_kind(atkeyword->idata) == 2) {
+			int32_t k = ctx;
+			const css_token *t;
+			while ((t = parserutils_vector_iterate(vector, &k))
+					!= NULL) {
+				if (t->type == CSS_TOKEN_IDENT &&
+						lwc_string_length(t->idata) == 3 &&
+						strncasecmp(lwc_string_data(
+						t->idata), "not", 3) == 0)
+					media->negate_type = 1;
+			}
+		}
+
+		error = css__stylesheet_rule_create(c->sheet,
+				CSS_RULE_MEDIA, &rule);
+		if (error != CSS_OK) {
+			css__mq_query_destroy(media);
+			return error;
+		}
+
+		error = css__stylesheet_rule_set_media(c->sheet, rule, media);
+		if (error != CSS_OK) {
+			css__stylesheet_rule_destroy(c->sheet, rule);
+			css__mq_query_destroy(media);
+			return error;
+		}
+
+		error = css__stylesheet_add_rule(c->sheet, rule, NULL);
+		if (error != CSS_OK) {
+			css__stylesheet_rule_destroy(c->sheet, rule);
+			return error;
+		}
+
+		c->state = HAD_RULE;
 	} else if (lwc_string_caseless_isequal(atkeyword->idata, c->strings[MEDIA],
 			&match) == lwc_error_ok && match) {
 		css_mq_query *media = NULL;
@@ -710,6 +774,15 @@ css_error handleEndBlock(css_language *c, const parserutils_vector *vector)
 		return css_error_from_parserutils_error(perror);
 	}
 
+	/* Zenix (D109): the block of an at-rule inside a group ends it */
+	entry = parserutils_stack_get_current(c->context);
+	if (entry != NULL && entry->type == ZX_NESTED_ATRULE) {
+		perror = parserutils_stack_pop(c->context, NULL);
+		if (perror != PARSERUTILS_OK)
+			return css_error_from_parserutils_error(perror);
+		return CSS_OK;
+	}
+
 	/* If the block we just popped off the stack was associated with a
 	 * non-block stack entry, and that entry is not a top-level statement,
 	 * then report the end of that entry, too. */
@@ -742,6 +815,23 @@ css_error handleBlockContent(css_language *c, const parserutils_vector *vector)
 		return CSS_INVALID;
 
 	if (rule->type == CSS_RULE_MEDIA) {
+		/* Zenix (D109): an at-rule inside a group (@media inside
+		 * @layer, Tailwind 4's every responsive class) is read as
+		 * one at the top: its rules are the sheet's (the outer
+		 * group's condition is not kept). Its entry is marked, so
+		 * that the end of its block ends it too (no at-rule end
+		 * comes from the grammar inside a block) */
+		const css_token *t0 = parserutils_vector_peek(vector, 0);
+		if (t0 != NULL && t0->type == CSS_TOKEN_ATKEYWORD) {
+			css_error e = handleStartAtRule(c, vector);
+			context_entry *top;
+			if (e != CSS_OK)
+				return e;
+			top = parserutils_stack_get_current(c->context);
+			if (top != NULL && top->type == CSS_PARSER_START_ATRULE)
+				top->type = (css_parser_event) ZX_NESTED_ATRULE;
+			return CSS_OK;
+		}
 		/* Expect rulesets */
 		return handleStartRuleset(c, vector);
 	} else {

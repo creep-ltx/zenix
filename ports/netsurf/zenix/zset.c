@@ -21,14 +21,14 @@ struct key {
     unsigned char kind, rule;
     unsigned short off, size;
     int min, max;                       /* T_INT's range; T_STR: the rule */
-    const char *words;                  /* T_ENUM: "no-word yes-word" (the int is 0 or 1) */
+    const char *words;                  /* T_ENUM: "no-word yes-word" (the int is 0 or 1); T_INT: the word for 0 */
     const char *def;
 };
 #define O(f) (unsigned short)offsetof(struct zset, f), (unsigned short)sizeof(((struct zset *)0)->f)
 static const struct key K[] = {
     { "javascript", T_BOOL, 0, O(javascript), 0, 0, 0, "no" },
     { "script-time", T_INT, 0, O(script_time), 1, 600, 0, "10" },
-    { "script-memory", T_INT, 0, O(script_memory), 64, 16384, 0, "8192" },
+    { "script-memory", T_INT, 0, O(script_memory), 64, 65536, "auto", "auto" },     /* (D109: auto is 0) */
     { "home", T_STR, V_URL, O(home), 0, 0, 0, "about:welcome" },
     { "search", T_STR, V_SEARCH, O(search), 0, 0, 0, "https://html.duckduckgo.com/html/?q=%s" },
     { "https-first", T_BOOL, 0, O(https_first), 0, 0, 0, "yes" },
@@ -137,7 +137,9 @@ static int put(struct zset *s, const struct key *k, const char *v)
         }
         return 0;
     case T_INT:
+        if (k->words && !strcmp(v, k->words)) { *(int *)f = 0; return 1; }
         if (!num(v, &n) || n < k->min || n > k->max) return 0;
+        if (!strcmp(k->name, "script-memory") && n == 8192) n = 0;  /* (D109: the default older builds wrote: auto) */
         if (!strcmp(k->name, "font-min-size") && n > 0 && n < 7) return 0;  /* (off, or 7-12) */
         if (!strcmp(k->name, "zoom") && n % 50) return 0;     /* (the page's scale goes in halves: 100, 150, 200) */
         *(int *)f = n;
@@ -250,7 +252,7 @@ int zset_value(const struct zset *s, const char *key, char *out, int room)
     switch (k->kind) {
     case T_BOOL: r = snprintf(out, (size_t)room, "%s", n ? "yes" : "no"); break;
     case T_ENUM: { int l = word(k->words, n != 0, &w); r = snprintf(out, (size_t)room, "%.*s", l, w); break; }
-    case T_INT: r = snprintf(out, (size_t)room, "%d", n); break;
+    case T_INT: r = n || !k->words ? snprintf(out, (size_t)room, "%d", n) : snprintf(out, (size_t)room, "%s", k->words); break;
     default: r = snprintf(out, (size_t)room, "%s", f); break;
     }
     return r < room ? 0 : -E2BIG;

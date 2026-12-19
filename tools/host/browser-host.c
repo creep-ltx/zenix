@@ -793,7 +793,7 @@ int main(int argc, char **argv)
         printf("steps done\n");
         browser_window_redraw(bw, 0, 0, &c4, &ctx);
     }
-    printf("jsevent %d\njsbytes %lu\n", zjs_event(), (unsigned long)zjs_bytes());
+    printf("jsevent %d\njsbytes %lu\njspeak %lu\n", zjs_event(), (unsigned long)zjs_bytes(), (unsigned long)zjs_peak());
 #endif
     browser_window_destroy(bw);
     netsurf_exit();

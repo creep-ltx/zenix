@@ -11,7 +11,7 @@
 
 struct zset {
     int javascript;                     /* yes: zenith-web hands its start to zenith-web-js */
-    int script_time, script_memory;     /* seconds 1-600, KB 64-16384 */
+    int script_time, script_memory;     /* seconds 1-600; KB 64-65536, 0 auto (D109: a quarter of the fast RAM free) */
     char home[ZSET_STRMAX];             /* the home page */
     char search[ZSET_STRMAX];           /* the search address, %s the words */
     int https_first;                    /* a typed address without its scheme tried with https:// */

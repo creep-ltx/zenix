@@ -19,7 +19,6 @@
 #include "zpool.h"
 
 #define SLAB     4088u                  /* (with the allocator's 8-byte header: 4 KB) */
-#define HDR      16u                    /* a slab's own header */
 #define NCLASS   32
 struct slab {
     uint8_t cls;
@@ -30,6 +29,8 @@ struct slab {
                                          * hold the next one's */
     struct slab *next, *prev;           /* its class's list of slabs with room */
 };
+#define HDR      ((unsigned)(sizeof(struct slab) + 7) & ~7u)  /* a slab's own header (16 bytes on the 68k; the PC's
+                                                             * 64-bit pointers make it 24) */
 static const uint16_t csize[NCLASS] = {
     4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64,
     72, 80, 88, 96, 104, 112, 120, 128, 144, 160, 176, 192, 208, 224, 240, 256,
@@ -140,6 +141,7 @@ void *zpool_alloc(size_t n)
     if (s->freel) {
         p = (char *)s + s->freel;
         s->freel = *(uint16_t *)p;
+        ((uint16_t *)p)[1] = 0;         /* (the freed mark gone) */
     } else {
         p = (char *)s + s->fresh;
         s->fresh += csize[k];
@@ -150,11 +152,31 @@ void *zpool_alloc(size_t n)
     return p;
 }
 
-/* -> 1 p was the pool's (freed), 0 not the pool's */
+/* is p (marked freed) on its slab's list of freed blocks? */
+static int on_freel(const struct slab *s, const char *p)
+{
+    unsigned n = 0;
+    for (uint16_t o = s->freel; o && n < SLAB / 4; n++, o = *(const uint16_t *)((const char *)s + o))
+        if ((const char *)s + o == p)
+            return 1;
+    return 0;
+}
+void (*zpool_bad)(const void *p, int why);   /* (zmem.c) told of a block freed twice (1) or not a block's start (2) */
+
+/* -> 1 p was the pool's (freed; or a bad free reported and ignored), 0 not the pool's. A freed block's second half
+ * word holds FREED (its first the next freed block's offset), so a free of a block already free is caught: the mark
+ * alone could be the page's data, the slab's list says for sure */
+#define FREED 0x5a46u
 int zpool_free(void *p)
 {
     struct slab *s = slab_of(p);
     if (!s) return 0;
+    unsigned off = (unsigned)((char *)p - (char *)s);
+    if ((off - HDR) % csize[s->cls] || off >= s->fresh || (((uint16_t *)p)[1] == FREED && on_freel(s, p))) {
+        if (zpool_bad) zpool_bad(p, off >= s->fresh || (off - HDR) % csize[s->cls] ? 2 : 1);
+        return 1;                       /* (ignored: the slab's lists stay whole) */
+    }
+    ((uint16_t *)p)[1] = FREED;
     *(uint16_t *)p = s->freel;
     s->freel = (uint16_t)((char *)p - (char *)s);
     if (!--s->used && (room[ZONE(s)][s->cls] != s || s->next)) {

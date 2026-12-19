@@ -776,6 +776,8 @@ static struct gui_bitmap_table bitmap_table = {
 };
 struct gui_bitmap_table *zweb_bitmap = &bitmap_table;
 
+unsigned long long zplot_up_us;          /* (D109, ZWEB_ANIMLOG) the time spent scaling and sending pictures */
+
 /* (-v, D95) pictures uploaded again and again (a canvas animation): how many and their time, every 10 s */
 static void up_stat(int w, int h, uint64_t us)
 {
@@ -859,6 +861,7 @@ static int upload(struct bitmap *b, int w, int h, int kx, int ky)
     }
     free(tmp);
     up_stat(w, h, zweb_clock_us() - t0);
+    zplot_up_us += zweb_clock_us() - t0;
     if (id <= 0)
         return 0;
     b->img = id;
@@ -894,6 +897,22 @@ static nserror p_bitmap(const struct redraw_context *ctx, struct bitmap *b, int 
         if ((p >> 24) == 255) {
             int fx0 = rx ? C_x0 : x, fy0 = ry ? C_y0 : y;
             fill(fx0, fy0, rx ? C_x1 : x + 1, ry ? C_y1 : y + 1, p);
+            return NSERROR_OK;
+        }
+    }
+    static int nostretch = -1;
+    if (nostretch < 0) nostretch = getenv("ZWEB_NOSTRETCH") != NULL;
+    if (!rx && !ry && (w != b->w || h != b->h) && w <= 4096 && h <= 4096 && !nostretch &&
+        x >= -32768 && y >= -32768 && x <= 32767 && y <= 32767) {
+        /* (D109) a picture drawn at another size (a canvas animation's 320 x 256 frame on a 545 x 436 box): sent at
+         * its own size and stretched by the server (O_NINE without corners: the nearest pixel, the window's clip):
+         * no scaled copy made here and a third of the bytes sent (the cracktro: 3.3 s of every 17 s frame was the
+         * copy and its sending on a 68020). ZWEB_NOSTRETCH=1: the old way, for comparison */
+        zp_frac();
+        if (zp_caps & DPYCAP_SHARED) {
+            int id = upload(b, b->w, b->h, 1, 1);
+            if (id)
+                dpy_nine(P_win, id, 0, 0, 0, 0, x, y, w, h, 255);
             return NSERROR_OK;
         }
     }

@@ -31,7 +31,7 @@ int main(int argc, char **argv)
     char out[16384], v[256], p[512];
     zset_defaults(&d);
     /* every default goes through the parser: a default out of its range would leave the field 0 */
-    check(d.script_time == 10 && d.script_memory == 8192 && d.font_size == 12 && d.font_min == 0 && d.zoom == 100 &&
+    check(d.script_time == 10 && d.script_memory == 0 && d.font_size == 12 && d.font_min == 0 && d.zoom == 100 &&
           d.cache_kb == 1024, "the numbers' defaults");
     check(!d.javascript && d.https_first && !d.download_ask && d.popups && d.referer && !d.cookies_session &&
           d.pictures && d.animations && !d.adverts_block && d.logins_save && d.logins_fill_auto, "the yes/no defaults");
@@ -48,7 +48,8 @@ int main(int argc, char **argv)
     /* edges */
     struct { const char *line; int good; } L[] = {
         { "script-time 1", 1 }, { "script-time 600", 1 }, { "script-time 0", 0 }, { "script-time 601", 0 },
-        { "script-memory 64", 1 }, { "script-memory 16385", 0 }, { "font-size 8", 1 }, { "font-size 24", 1 },
+        { "script-memory 64", 1 }, { "script-memory 65536", 1 }, { "script-memory 65537", 0 },
+        { "script-memory auto", 1 }, { "script-memory 63", 0 }, { "font-size 8", 1 }, { "font-size 24", 1 },
         { "font-size 7", 0 }, { "font-size 25", 0 }, { "font-min-size 0", 1 }, { "font-min-size 6", 0 },
         { "font-min-size 7", 1 }, { "font-min-size 12", 1 }, { "font-min-size 13", 0 }, { "zoom 150", 1 },
         { "zoom 125", 0 }, { "zoom 50", 0 }, { "zoom 250", 0 }, { "cache 256", 1 }, { "cache 4097", 0 },
@@ -65,7 +66,7 @@ int main(int argc, char **argv)
         struct zset t = d;
         int b = zset_parse(&t, L[i].line);
         snprintf(p, sizeof p, "\"%s\" %s", L[i].line, L[i].good ? "taken" : "refused");
-        check(L[i].good ? b == 0 && (memcmp(&t, &d, sizeof t) || strstr(L[i].line, " 0")) : b == 1 && !memcmp(&t, &d, sizeof t), p);
+        check(L[i].good ? b == 0 && (memcmp(&t, &d, sizeof t) || strstr(L[i].line, " 0") || strstr(L[i].line, " auto")) : b == 1 && !memcmp(&t, &d, sizeof t), p);
     }
     /* a whole file: comments, blank lines, spaces, CR, an unknown setting, a repeated one (the last wins) */
     s = d;
@@ -98,6 +99,9 @@ int main(int argc, char **argv)
     check(zset_set("zoom", "200") == 0 && strstr(readf(p), "my-own thing\n") && strstr(readf(p), "zoom 200\n"),
           "a change keeps a line it does not know");
     check(zset_set("zoom", "33") == -EINVAL, "zset_set refuses a bad value");
+    check(zset_set("script-memory", "8192") == 0 && strstr(readf(p), "script-memory 8192\n") &&
+          zset_read(&s, &bad) == 0 && s.script_memory == 0 && zset_value(&s, "script-memory", v, sizeof v) == 0 &&
+          !strcmp(v, "auto"), "script-memory 8192 (older builds' default) is auto (D109)");
     snprintf(v, sizeof v, "%s.new~", p);
     check(access(v, F_OK) != 0, "nothing left beside the file");
     /* too big a file: refused, never cut */

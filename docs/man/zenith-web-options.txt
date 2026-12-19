@@ -27,7 +27,8 @@ DESCRIPTION
               cent), pictures, animations, hiding adverts
     Scripts   "Use JavaScript" (zenith-web-js; off when its package is
               not installed; the line below says whether the FPU build
-              runs), how long a script may run, the scripts' memory,
+              runs), how long a script may run, the scripts' memory
+              (Auto, 4, 16, 32 or 64 MB),
               whether pages may open new tabs (pop-ups)
     Privacy   cookies kept or only until the browser closes, Clear the
               history, the cookies or the cache (asked first; only when

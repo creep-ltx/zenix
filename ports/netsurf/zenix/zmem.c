@@ -8,6 +8,7 @@
 #include <malloc.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include "zpool.h"
 #include <zenix.h>
@@ -152,11 +153,42 @@ static void count_sub(void *p)
         in_blocks--;
     }
 }
+/* A free of a block already free or of a pointer no allocator gave out: said with its caller (as an offset from main,
+ * for addr2line on the .uelf), the first few times, and ignored. The allocator's blocks are 8-aligned, so an unaligned
+ * pointer outside the pool is no block at all; one freed twice in the pool is caught by zpool.c's mark (D109: a page
+ * stuck at "Fetching" freed one place once a second for minutes, and the kernel stopped soon after) */
+static void *free_caller;
+static unsigned bad_frees;
+static void bad_free(const void *p, int why)
+{
+    extern int main(int, char **);
+    if (bad_frees++ < 8)
+        dprintf(2, "zenith-web: free(%p): %s, called from main%+ld: ignored\n", p,
+                 why == 1 ? "freed already" : why == 2 ? "inside a block" : "no allocator gave out",
+                 (long)((char *)free_caller - (char *)main));
+}
 void __wrap_free(void *p)
 {
-    count_sub(p);
-    if (p && !zpool_free(p))
+    if (!p) return;
+    free_caller = __builtin_return_address(0);
+    if (!zpool_bad) zpool_bad = bad_free;
+    if (!zmem_counting) {               /* (the usual path: one look-up in the pool's table) */
+        if (zpool_free(p)) return;
+        if ((unsigned long)p & 7) { bad_free(p, 0); return; }
         __real_free(p);
+        return;
+    }
+    if (zpool_size(p)) {                /* (the pool's: counted, then freed, unless it is bad) */
+        count_sub(p);
+        zpool_free(p);
+        return;
+    }
+    if ((unsigned long)p & 7) {
+        bad_free(p, 0);
+        return;
+    }
+    count_sub(p);
+    __real_free(p);
 }
 void zmem_in_use(unsigned long *bytes, unsigned long *blocks, unsigned long *peak)
 {

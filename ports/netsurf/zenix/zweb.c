@@ -172,10 +172,15 @@ nserror zweb_schedule(int ms, void (*cb)(void *), void *p) { return schedule(ms,
 /* the jobs due run -> ms until the next one, -1 none */
 static int sched_run(void)
 {
+    unsigned long t0 = now_ms();
     for (int guard = 0; jobs && guard < 64; guard++) {
         unsigned long n = now_ms();
         if (jobs->at > n)
             return (int)(jobs->at - n);
+        if (guard && n - t0 >= 100)
+            return 0;                   /* (D109) the window's events between jobs after 100 ms: on a 68020 one
+                                         * animation frame of the cracktro takes 17 s, and 64 in a row kept Esc,
+                                         * clicks and the close gadget waiting for 18 minutes */
         struct job *j = jobs;
         jobs = j->next;
         void (*cb)(void *) = j->cb;
@@ -193,6 +198,8 @@ struct gui_window {
     int ew, eh;                         /* its extent */
     int pw, ph;                         /* the page's part of the canvas, as NetSurf was last told */
     bool busy;
+    bool stale;                         /* (D109) an error page is shown while another page loads: drawn blank, so that
+                                         * an old site's error never stands under the new address */
     unsigned long t0;                   /* when the page began to load (ms; -v says how long it took) */
     int cx, cy, ch;                     /* NetSurf's caret in the page (ch 0: none) */
     char url[1024];
@@ -262,12 +269,39 @@ static void sb_draw(int win)
     zt_part(win, ZP_THUMB, x, ty, sbw, th);
 }
 
+/* (D109) ZWEB_ANIMLOG=1: where an animated page's time goes, every 5 s: the scheduler's jobs (JavaScript's timers and
+ * animation frames, NetSurf's fetch polls), the page's drawing (NetSurf's redraw and the plotters, pictures' upload
+ * apart), the pictures' scaling and sending, the rest of the window's events, and the wait */
+static int prof_on = -1;
+static unsigned long long prof_paint, prof_sched, prof_events, prof_wait, prof_t0, prof_up0, prof_cv0;
+#ifdef ZWEB_JS
+extern unsigned long long zweb_canvas_us;   /* (qjs_canvas.c, Zenix patch 0033) putImageData's time */
+#else
+static unsigned long long zweb_canvas_us;
+#endif
+static unsigned prof_paints, prof_jobs;
+static void prof_say(unsigned long long now)
+{
+    zweb_log("anim: %llu ms: the scheduler's jobs %llu ms in %u passes (putImageData %llu ms of it), drawing %llu ms in %u (pictures' upload %llu ms "
+             "of it), other events %llu ms, waiting %llu ms", (now - prof_t0) / 1000, prof_sched / 1000, prof_jobs,
+             (zweb_canvas_us - prof_cv0) / 1000,
+             prof_paint / 1000, prof_paints, (zplot_up_us - prof_up0) / 1000, prof_events / 1000, prof_wait / 1000);
+    prof_paint = prof_sched = prof_events = prof_wait = 0;
+    prof_paints = prof_jobs = 0;
+    prof_t0 = now;
+    prof_up0 = zplot_up_us;
+    prof_cv0 = zweb_canvas_us;
+}
+
 static void paint(struct zt_w *w, int x, int y, int ww, int hh)
 {
+    unsigned long long pt0 = prof_on > 0 ? zweb_clock_us() : 0;
     int win = w->win->id, x1 = x + ww, y1 = y + hh, px1 = w->x + page_w();
     if (x < px1) {
         int pr = x1 < px1 ? x1 : px1;
-        if (G && G->bw && browser_window_has_content(G->bw) && !zauth_active()) {
+        if (G && G->stale) {
+            zt_fill(win, x, y, pr - x, hh, 0xFFFFFF);         /* (D109: another site's error page, not drawn) */
+        } else if (G && G->bw && browser_window_has_content(G->bw) && !zauth_active()) {
             struct redraw_context ctx = { .interactive = true, .background_images = true, .plot = &zweb_plotters };
             struct rect clip = { x, y, pr, y1 };
             zplot_begin(win, x, y, pr - x, hh);
@@ -294,6 +328,10 @@ static void paint(struct zt_w *w, int x, int y, int ww, int hh)
     }
     if (x1 > px1)
         sb_draw(win);
+    if (pt0) {
+        prof_paint += zweb_clock_us() - pt0;
+        prof_paints++;
+    }
 }
 
 static void redraw_page(void)
@@ -590,6 +628,21 @@ static void on_stop(struct zt_w *w)
 /* ---- the settings (D110: ~/.config/zenith-web/settings, both programs' and zenith-web-options'; zset.c, every
  * setting's range there; docs/man/zenith-web.txt) ---- */
 struct zset zweb_set;
+/* (D109) script-memory auto (0): a quarter of the fast RAM free at the start, at least 8 MB and at most 32 MB (a 4 MB
+ * machine keeps 8 MB, which its memory ends before; the PiStorm's 2 GB give 32 MB: prisjakt.nu's scripts needed
+ * more than 8 MB) */
+#ifdef ZWEB_JS
+#define JSCAP_MIN 8192u
+#define JSCAP_MAX 32768u
+static unsigned jscap_kb(void)
+{
+    if (zweb_set.script_memory) return (unsigned)zweb_set.script_memory;
+    u32 mi[4] = { 0, 0, 0, 0 };
+    sys_meminfo(mi);
+    unsigned q = mi[1] / 4096u;
+    return q < JSCAP_MIN ? JSCAP_MIN : q > JSCAP_MAX ? JSCAP_MAX : q;
+}
+#endif
 #ifndef ZWEB_JS
 static const unsigned zjs_start_kb_need = 1536;    /* (zjs.c's zjs_start_kb: the memory a page's scripts need) */
 #endif
@@ -757,7 +810,7 @@ static void js_events(void)
         zweb_info(ZTI_INFO, b, 2, js_again, "This page's scripts were stopped");   /* (short: two buttons beside) */
     else if (e == ZJS_FULL)
         zweb_info(ZTI_WARN, b + 1, 1, js_again, "This page needs more memory than JavaScript may hold (%u KB)",
-                  (unsigned)zweb_set.script_memory);
+                  (unsigned)(zjs_cap >> 10));
     else if (e == ZJS_MEMORY)
         zweb_info(ZTI_WARN, b + 1, 1, js_again, "Too little memory for this page's scripts (%u of %u KB free)",
                   zweb_free_kb(), zjs_start_kb);
@@ -1218,6 +1271,7 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
         extent(g);
         break;
     case GW_EVENT_NEW_CONTENT:
+        g->stale = false;
         low_said = false;
         g->sx = g->sy = 0;
         g->ch = 0;
@@ -1228,7 +1282,11 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
         caret_damage(g);
         g->ch = 0;
         break;
-    case GW_EVENT_START_THROBBER:
+    case GW_EVENT_START_THROBBER: {
+        struct hlcache_handle *was = browser_window_get_content(g->bw);
+        nsurl *wu = was ? hlcache_handle_get_url(was) : NULL;
+        g->stale = wu && !strncmp(nsurl_access(wu), "about:query/", 12);
+        if (g->stale && g == G) redraw_page();
         g->busy = true;
         low_seen = false;
         zweb_pictures_short = 0;
@@ -1242,8 +1300,13 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
 #endif
         if (g == G) buttons();
         break;
+    }
     case GW_EVENT_STOP_THROBBER: {
         g->busy = false;
+        if (g->stale) {                 /* (stopped, or failed before a page came: what is shown is drawn again) */
+            g->stale = false;
+            if (g == G) redraw_page();
+        }
         if (g == G) buttons();
         extent(g);
         if (g == G)                     /* (D110: a saved login filled in, or offered) */
@@ -1339,6 +1402,11 @@ static nserror gw_set_url(struct gui_window *g, struct nsurl *u)
     if (strncmp(g->url, "about:query/", 12) && strcmp(g->url, "about:blank"))
         snprintf(g->site, sizeof g->site, "%s", g->url);
     zweb_log("url %s", g->url);
+    if (g->stale && strncmp(g->url, "about:query/", 12)) {
+        g->title[0] = 0;                /* (D109: the error page's title goes with its drawing; the tab shows the address) */
+        if (g == G && Z) dpy_title(Z->id, g->url);
+        if (Z && nt > 1) zt_draw(tabbar);
+    }
     if (g == G && field) {
         show_url();
         buttons();
@@ -1451,7 +1519,7 @@ static void settings_changed(void)
     settings_read();
     set_options();
 #ifdef ZWEB_JS
-    zjs_cap = (size_t)zweb_set.script_memory << 10;
+    zjs_cap = (size_t)jscap_kb() << 10;
     zjs_limit = (unsigned)zweb_set.script_time * 1000u;
 #endif
     int look = old.font_size != zweb_set.font_size || old.font_min != zweb_set.font_min || old.zoom != zweb_set.zoom ||
@@ -1496,8 +1564,8 @@ static void mem_report(const char *when)
     u32 mi[4] = { 0, 0, 0, 0 };
     sys_meminfo(mi);
 #ifdef ZWEB_JS
-    zweb_log("memory %s: %u KB held, fast RAM free %u KB, JavaScript %u KB", when, held_kb(), mi[1] / 1024,
-             (unsigned)(zjs_bytes() >> 10));
+    zweb_log("memory %s: %u KB held, fast RAM free %u KB, JavaScript %u KB (at the most %u)", when, held_kb(),
+             mi[1] / 1024, (unsigned)(zjs_bytes() >> 10), (unsigned)(zjs_peak() >> 10));
 #else
     zweb_log("memory %s: %u KB held, fast RAM free %u KB", when, held_kb(), mi[1] / 1024);
 #endif
@@ -1571,7 +1639,7 @@ int main(int argc, char **argv)
     }
 #endif
     (void)handed;                       /* (zenith-web-js follows no setting at the start) */
-    zjs_cap = (size_t)zweb_set.script_memory << 10;
+    zjs_cap = (size_t)jscap_kb() << 10;
     zjs_limit = (unsigned)zweb_set.script_time * 1000u;
 #endif
 
@@ -1696,8 +1764,12 @@ int main(int argc, char **argv)
     mem_report("with its window");
 
     int was_active = Z->active;
+    prof_on = getenv("ZWEB_ANIMLOG") != NULL;
     while (!quitting) {
+        unsigned long long q0 = prof_on ? zweb_clock_us() : 0, q1 = 0, q2 = 0, pa = prof_paint;
         int next = sched_run();
+        unsigned long long pb = prof_paint;
+        if (q0) q1 = zweb_clock_us();
         fd_set r, w, e;
         int maxfd = -1;
         FD_ZERO(&r);
@@ -1716,8 +1788,18 @@ int main(int argc, char **argv)
         /* (D97: the kernel's wait in ticks, rounded up, as poll waited before it was made never to end early: NetSurf's
          * scheduler looks again when woken, and requestAnimationFrame's and the sound's 20 ms keep their pace) */
         sys_evwait(p, (u32)k, next < 0 || next > 1000 ? 100 : (next + 9) / 10);
+        if (q0) q2 = zweb_clock_us();
         if (zt_step(0) < 0)
             break;
+        if (q0) {
+            unsigned long long q3 = zweb_clock_us(), drawn = prof_paint - pb;
+            prof_sched += q1 - q0 - (pb - pa);      /* (drawing inside a job counts as drawing) */
+            prof_wait += q2 - q1;
+            prof_events += q3 - q2 > drawn ? q3 - q2 - drawn : 0;
+            prof_jobs++;
+            if (!prof_t0) prof_t0 = q0;
+            if (q3 - prof_t0 >= 5000000u) prof_say(q3);
+        }
         if (field_typed) {
             field_typed = false;
             complete_look();

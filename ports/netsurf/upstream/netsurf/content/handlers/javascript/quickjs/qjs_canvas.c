@@ -720,6 +720,10 @@ static JSValue c_get_image_data(JSContext *ctx, JSValueConst this_val,
 	return ab;
 }
 
+/* (Zenix D109, ZWEB_ANIMLOG) the time spent in putImageData: the front end's clock and its sum */
+unsigned long long zweb_clock_us(void);
+unsigned long long zweb_canvas_us;
+
 /* __putImageData(u8array, iw, ih, dx, dy, sx, sy, sw, sh) */
 static JSValue c_put_image_data(JSContext *ctx, JSValueConst this_val,
 		int argc, JSValueConst *argv)
@@ -736,10 +740,13 @@ static JSValue c_put_image_data(JSContext *ctx, JSValueConst this_val,
 		return ab;
 	p = JS_GetArrayBuffer(ctx, &abl, ab);
 	if (p != NULL && iw > 0 && ih > 0 &&
-	    off + (size_t)iw * ih * 4 <= abl)
+	    off + (size_t)iw * ih * 4 <= abl) {
+		unsigned long long t0 = zweb_clock_us();
 		html_canvas_put_image_data(cv, p + off, iw, ih, (int)A(3),
 				(int)A(4), (int)A(5), (int)A(6), (int)A(7),
 				(int)A(8));
+		zweb_canvas_us += zweb_clock_us() - t0;	/* (Zenix D109) */
+	}
 	JS_FreeValue(ctx, ab);
 	return JS_UNDEFINED;
 }

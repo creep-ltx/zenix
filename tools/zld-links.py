@@ -42,8 +42,8 @@ for line in txt.splitlines():
                 for k, w in enumerate(ws):
                     if w == "-u" or (k and ws[k - 1] == "-u"):
                         continue        # (D74: zld checks a ZEXL program's constructor arrays itself)
-                    if w.startswith(("--defsym=", "--wrap=")):
-                        args.append(w)
+                    if w.startswith(("--defsym=", "--wrap=")) or w in ("--start-group", "--end-group"):
+                        args.append(w)      # (D109: zld searches a group's archives again, as ld)
                     elif w not in ("--build-id=none", "-q", "--gc-sections"):
                         sys.exit(f"{out}: linker option {w} has no zld counterpart")
                 continue

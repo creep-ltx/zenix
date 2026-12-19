@@ -1,0 +1,273 @@
+Zenix patch 0033: @layer and @supports groups, desktop media features (DESIGN D109, docs/d94-render.md section 19)
+
+What, in both browsers:
+- libcss parse/language.c: `@layer NAME { rules }` and `@supports (COND) { rules }` are kept as groups whose rules
+  apply (a media rule for every medium); an @supports whose condition holds the word "not" applies nowhere. A layer
+  statement (`@layer a, b;`) makes an empty rule. Layers' own order is not kept.
+- libcss select/mq.h: the media features hover, pointer (and any-hover, any-pointer), forced-colors,
+  prefers-reduced-motion and prefers-contrast answer as Firefox on a desktop with a mouse does (hover, fine, none,
+  no-preference); they were all false.
+- libcss parse/language.c: an at-rule inside a group (`@media` inside `@layer`: every responsive class of Tailwind 4)
+  is read as a top-level one (the outer group's condition is not kept); before, its prelude was taken for a
+  selector and the rules were lost.
+- layout.c layout_minmax_block: a picture's minimum and maximum width from its given width, or its given height and
+  its own ratio (a logo of width="707" height="192" with height: 32px and width: auto in a flex row was 679 pixels
+  wide; Firefox 118).
+- qjs_canvas.c (zenith-web-js): putImageData's time summed in zweb_canvas_us for the front end's ZWEB_ANIMLOG.
+Why: Tailwind 4 writes every utility class inside `@layer utilities { ... }`, which libcss 0.9.2 dropped whole: on a
+Next.js shop's front page no utility applied, so the logos took their width attributes (707 pixels) and the mobile
+and desktop headers both showed. Its hover: variants sit in `@media (hover:hover)`.
+From: Zenix (2026-12-19).
+
+diff --git a/libcss/src/parse/language.c b/libcss/src/parse/language.c
+index c889137e..759973e9 100644
+--- a/libcss/src/parse/language.c
++++ b/libcss/src/parse/language.c
+@@ -7,6 +7,8 @@
+ 
+ #include <assert.h>
+ #include <string.h>
++#include <strings.h>
++#include <stdlib.h>
+ 
+ #include <parserutils/utils/stack.h>
+ 
+@@ -347,6 +349,20 @@ css_error handleEndRuleset(css_language *c, const parserutils_vector *vector)
+ 	return CSS_OK;
+ }
+ 
++#define ZX_NESTED_ATRULE 0x5a58      /* (D109) a context entry: an at-rule inside a group */
++
++/* Zenix (D109): 1 for @layer, 2 for @supports, 0 otherwise */
++static int zx_group_kind(lwc_string *k)
++{
++	size_t n = lwc_string_length(k);
++	const char *d = lwc_string_data(k);
++	if (n == 5 && strncasecmp(d, "layer", 5) == 0)
++		return 1;
++	if (n == 8 && strncasecmp(d, "supports", 8) == 0)
++		return 2;
++	return 0;
++}
++
+ css_error handleStartAtRule(css_language *c, const parserutils_vector *vector)
+ {
+ 	parserutils_error perror;
+@@ -539,6 +555,54 @@ css_error handleStartAtRule(css_language *c, const parserutils_vector *vector)
+ 		} else {
+ 			return CSS_INVALID;
+ 		}
++	} else if (zx_group_kind(atkeyword->idata) != 0) {
++		/* Zenix (D109): @layer NAME { rules } and @supports (COND)
++		 * { rules } are groups whose rules apply: a media rule for
++		 * every medium (Tailwind 4 puts all its utilities in
++		 * @layer utilities: they were all dropped). Layers' own
++		 * order is not kept. An @supports whose condition says "not"
++		 * applies nowhere (the forms sites use are fallbacks for
++		 * other browsers); otherwise it applies and declarations
++		 * libcss does not know are dropped one by one, as ever. A
++		 * statement (@layer a, b;) makes an empty rule. */
++		css_mq_query *media = calloc(1, sizeof(*media));
++		if (media == NULL)
++			return CSS_NOMEM;
++		media->type = CSS_MEDIA_ALL;
++		if (zx_group_kind(atkeyword->idata) == 2) {
++			int32_t k = ctx;
++			const css_token *t;
++			while ((t = parserutils_vector_iterate(vector, &k))
++					!= NULL) {
++				if (t->type == CSS_TOKEN_IDENT &&
++						lwc_string_length(t->idata) == 3 &&
++						strncasecmp(lwc_string_data(
++						t->idata), "not", 3) == 0)
++					media->negate_type = 1;
++			}
++		}
++
++		error = css__stylesheet_rule_create(c->sheet,
++				CSS_RULE_MEDIA, &rule);
++		if (error != CSS_OK) {
++			css__mq_query_destroy(media);
++			return error;
++		}
++
++		error = css__stylesheet_rule_set_media(c->sheet, rule, media);
++		if (error != CSS_OK) {
++			css__stylesheet_rule_destroy(c->sheet, rule);
++			css__mq_query_destroy(media);
++			return error;
++		}
++
++		error = css__stylesheet_add_rule(c->sheet, rule, NULL);
++		if (error != CSS_OK) {
++			css__stylesheet_rule_destroy(c->sheet, rule);
++			return error;
++		}
++
++		c->state = HAD_RULE;
+ 	} else if (lwc_string_caseless_isequal(atkeyword->idata, c->strings[MEDIA],
+ 			&match) == lwc_error_ok && match) {
+ 		css_mq_query *media = NULL;
+@@ -710,6 +774,15 @@ css_error handleEndBlock(css_language *c, const parserutils_vector *vector)
+ 		return css_error_from_parserutils_error(perror);
+ 	}
+ 
++	/* Zenix (D109): the block of an at-rule inside a group ends it */
++	entry = parserutils_stack_get_current(c->context);
++	if (entry != NULL && entry->type == ZX_NESTED_ATRULE) {
++		perror = parserutils_stack_pop(c->context, NULL);
++		if (perror != PARSERUTILS_OK)
++			return css_error_from_parserutils_error(perror);
++		return CSS_OK;
++	}
++
+ 	/* If the block we just popped off the stack was associated with a
+ 	 * non-block stack entry, and that entry is not a top-level statement,
+ 	 * then report the end of that entry, too. */
+@@ -742,6 +815,23 @@ css_error handleBlockContent(css_language *c, const parserutils_vector *vector)
+ 		return CSS_INVALID;
+ 
+ 	if (rule->type == CSS_RULE_MEDIA) {
++		/* Zenix (D109): an at-rule inside a group (@media inside
++		 * @layer, Tailwind 4's every responsive class) is read as
++		 * one at the top: its rules are the sheet's (the outer
++		 * group's condition is not kept). Its entry is marked, so
++		 * that the end of its block ends it too (no at-rule end
++		 * comes from the grammar inside a block) */
++		const css_token *t0 = parserutils_vector_peek(vector, 0);
++		if (t0 != NULL && t0->type == CSS_TOKEN_ATKEYWORD) {
++			css_error e = handleStartAtRule(c, vector);
++			context_entry *top;
++			if (e != CSS_OK)
++				return e;
++			top = parserutils_stack_get_current(c->context);
++			if (top != NULL && top->type == CSS_PARSER_START_ATRULE)
++				top->type = (css_parser_event) ZX_NESTED_ATRULE;
++			return CSS_OK;
++		}
+ 		/* Expect rulesets */
+ 		return handleStartRuleset(c, vector);
+ 	} else {
+diff --git a/libcss/src/select/mq.h b/libcss/src/select/mq.h
+index 89da2c5c..339e5f50 100644
+--- a/libcss/src/select/mq.h
++++ b/libcss/src/select/mq.h
+@@ -9,6 +9,8 @@
+ #ifndef css_select_mq_h_
+ #define css_select_mq_h_
+ 
++#include <string.h>
++#include <strings.h>
+ #include "select/helpers.h"
+ #include "select/strings.h"
+ #include "select/unit.h"
+@@ -154,7 +156,41 @@ static inline bool mq_match_feature(
+ 		return false;
+ 	}
+ 
+-	/* TODO: Look at other feature names. */
++	/* Zenix (D109): a desktop with a mouse, as Firefox on one
++	 * answers: hover and pointer (any- too) are "hover" and "fine",
++	 * forced-colors "none", prefers-reduced-motion and
++	 * prefers-contrast "no-preference" (Tailwind's hover: variants are
++	 * in @media (hover:hover)) */
++	{
++		const char *n = lwc_string_data(feat->name);
++		size_t nl = lwc_string_length(feat->name);
++		const char *yes = NULL;
++		if (nl >= 4 && strncasecmp(n, "any-", 4) == 0) {
++			n += 4;
++			nl -= 4;
++		}
++		if (nl == 5 && strncasecmp(n, "hover", 5) == 0)
++			yes = "hover";
++		else if (nl == 7 && strncasecmp(n, "pointer", 7) == 0)
++			yes = "fine";
++		else if (nl == 13 && strncasecmp(n, "forced-colors", 13) == 0)
++			yes = "none";
++		else if ((nl == 22 && strncasecmp(n, "prefers-reduced-motion", 22) == 0) ||
++			 (nl == 16 && strncasecmp(n, "prefers-contrast", 16) == 0))
++			yes = "no-preference";
++		if (yes != NULL) {
++			if (feat->op == CSS_MQ_FEATURE_OP_BOOL)
++				return strcmp(yes, "none") != 0 &&
++				       strcmp(yes, "no-preference") != 0;
++			if (feat->op == CSS_MQ_FEATURE_OP_EQ &&
++			    feat->value.type == CSS_MQ_VALUE_TYPE_IDENT &&
++			    feat->value.data.ident != NULL)
++				return lwc_string_length(feat->value.data.ident) == strlen(yes) &&
++				       strncasecmp(lwc_string_data(feat->value.data.ident),
++						yes, strlen(yes)) == 0;
++			return false;
++		}
++	}
+ 
+ 	return false;
+ }
+diff --git a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/html/layout.c
+index 1aef7a02..a32c30b5 100644
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -1472,7 +1472,31 @@ static void layout_minmax_block(
+ 			min = html_get_box_tree(block->object)->min_width;
+ 			max = html_get_box_tree(block->object)->max_width;
+ 		} else {
+-			min = max = content_get_width(block->object);
++			/* (Zenix patch 0033) a given width, or a given
++			 * height and the picture's ratio (a logo with
++			 * width="707" height="192" sized by class to 32
++			 * pixels high and width: auto, in a flex row) */
++			int w = AUTO, h = AUTO;
++			if (wtype == CSS_WIDTH_SET && wunit != CSS_UNIT_PCT &&
++					wunit != CSS_UNIT_CALC)
++				w = FIXTOINT(css_unit_len2device_px(
++						block->style,
++						&content->unit_len_ctx,
++						width, wunit));
++			if (htype == CSS_HEIGHT_SET &&
++					hunit != CSS_UNIT_PCT &&
++					hunit != CSS_UNIT_CALC)
++				h = FIXTOINT(css_unit_len2device_px(
++						block->style,
++						&content->unit_len_ctx,
++						height, hunit));
++			if (w == AUTO && h == AUTO)
++				w = content_get_width(block->object);
++			else
++				layout_get_object_dimensions(block, &w, &h,
++						INT_MIN, INT_MAX,
++						INT_MIN, INT_MAX);
++			min = max = w;
+ 		}
+ 
+ 		block->flags |= HAS_HEIGHT;
+diff --git a/netsurf/content/handlers/javascript/quickjs/qjs_canvas.c b/netsurf/content/handlers/javascript/quickjs/qjs_canvas.c
+index 67dd2fab..7fbe70ae 100644
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_canvas.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_canvas.c
+@@ -720,6 +720,10 @@ static JSValue c_get_image_data(JSContext *ctx, JSValueConst this_val,
+ 	return ab;
+ }
+ 
++/* (Zenix D109, ZWEB_ANIMLOG) the time spent in putImageData: the front end's clock and its sum */
++unsigned long long zweb_clock_us(void);
++unsigned long long zweb_canvas_us;
++
+ /* __putImageData(u8array, iw, ih, dx, dy, sx, sy, sw, sh) */
+ static JSValue c_put_image_data(JSContext *ctx, JSValueConst this_val,
+ 		int argc, JSValueConst *argv)
+@@ -736,10 +740,13 @@ static JSValue c_put_image_data(JSContext *ctx, JSValueConst this_val,
+ 		return ab;
+ 	p = JS_GetArrayBuffer(ctx, &abl, ab);
+ 	if (p != NULL && iw > 0 && ih > 0 &&
+-	    off + (size_t)iw * ih * 4 <= abl)
++	    off + (size_t)iw * ih * 4 <= abl) {
++		unsigned long long t0 = zweb_clock_us();
+ 		html_canvas_put_image_data(cv, p + off, iw, ih, (int)A(3),
+ 				(int)A(4), (int)A(5), (int)A(6), (int)A(7),
+ 				(int)A(8));
++		zweb_canvas_us += zweb_clock_us() - t0;	/* (Zenix D109) */
++	}
+ 	JS_FreeValue(ctx, ab);
+ 	return JS_UNDEFINED;
+ }

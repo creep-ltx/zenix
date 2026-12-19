@@ -38,8 +38,10 @@ DESCRIPTION
     line says so and Esc stops it (other keys and clicks of that time
     are dropped). Stop (Esc) stops a page's scripts too. The bar then
     offers to run them again or to reload without JavaScript. A page's
-    scripts may hold script-memory (8192 KB) at most; past it a script
-    fails and the page goes on as far as it got. When less than 1.5 MB
+    scripts may hold script-memory at most (auto: a quarter of the fast
+    RAM free at the start, from 8192 to 32768 KB; a setting of 8192, the
+    old default, is read as auto); past it a script fails and the page
+    goes on as far as it got. When less than 1.5 MB
     is free a page is shown without its scripts and the bar says why;
     when zenith-web-js would not fit, F6 says so and nothing closes.
 
@@ -193,7 +195,10 @@ FILES
     left out, its default used, and -v says so):
       javascript yes|no         start zenith-web-js (no)
       script-time SECONDS       a script's time, 1-600 (10)
-      script-memory KB          a page's scripts, 64-16384 (8192)
+      script-memory KB|auto     a page's scripts, 64-65536, or auto: a
+                                quarter of the fast RAM free, 8-32 MB
+                                (auto; 8192, older builds' default, is
+                                taken as auto)
       home URL                  the home page and a new tab's
                                 (about:welcome)
       search URL                where typed words go, %s the words
@@ -230,7 +235,9 @@ NOTES
     element.style, and its changes after a page's load are drawn only
     in the title, form fields and style elements; no SVG; HTTP/1.1 only
     (gzip and deflate bodies), IPv4 only, no proxies; host names in
-    ASCII only;
+    ASCII only; a response's head may be 64 KB (a header line over 4 KB
+    that the browser does not read, a site's Content-Security-Policy, is
+    left out);
     HTTP logins are Basic only. The pointer keeps its shape over links
     and text (the display server takes no pointer picture from a normal
     window yet).
@@ -240,6 +247,11 @@ NOTES
     for each page (docs/d82-browser.md section 11 has the measurements;
     zenith-web-js's: section 15). 8 MB of fast RAM is the least it is
     tested with.
+
+    With -v and ZWEB_ANIMLOG=1 in the environment it says every 5 s
+    where an animated page's time went: the scheduler's jobs (scripts'
+    timers and animation frames; putImageData's share), the drawing
+    (the pictures' upload's share), other events and the wait.
 
 SEE ALSO
     zenith(1), zenith-web-options(1), wget(1), ttf2font(1),

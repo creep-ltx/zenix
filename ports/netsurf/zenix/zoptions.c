@@ -115,8 +115,8 @@ static const char *const zooml[] = { "100 %", "150 %", "200 %" };
 static const int zoomv[] = { 100, 150, 200 };
 static const char *const timel[] = { "5 s", "10 s", "30 s", "1 min", "10 min" };
 static const int timev[] = { 5, 10, 30, 60, 600 };
-static const char *const meml[] = { "2 MB", "4 MB", "8 MB", "16 MB" };
-static const int memv[] = { 2048, 4096, 8192, 16384 };
+static const char *const meml[] = { "Auto", "4 MB", "16 MB", "32 MB", "64 MB" };    /* (Auto: D109's, 8-32 MB) */
+static const int memv[] = { 0, 4096, 16384, 32768, 65536 };
 static const char *const cookl[] = { "Keep them", "Until the browser closes" };
 static const int cookv[] = { 0, 1 };
 static const char *const cachel[] = { "256 KB", "512 KB", "1 MB", "2 MB", "4 MB" };
@@ -127,7 +127,7 @@ static const struct seg SEG[] = {
     { "font-min-size", minl, minv, 5 },
     { "zoom", zooml, zoomv, 3 },
     { "script-time", timel, timev, 5 },
-    { "script-memory", meml, memv, 4 },
+    { "script-memory", meml, memv, 5 },
 };
 static const struct seg *seg_of(const char *key)
 {
