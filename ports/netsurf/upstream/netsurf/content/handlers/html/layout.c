@@ -6246,7 +6246,26 @@ layout_position_absolute(struct box *box,
 						CSS_POSITION_ABSOLUTE ||
 				 css_computed_position(c->style) ==
 						CSS_POSITION_FIXED)) {
-			if (!layout_absolute(c, containing_block,
+			if (css_computed_position(c->style) ==
+					CSS_POSITION_FIXED &&
+					content->layout != NULL &&
+					content->unit_len_ctx.viewport_height > 0) {
+				/* (Zenix patch 0035) a fixed box's containing
+				 * block is the view (the page's width, the
+				 * window's height), not its nearest positioned
+				 * ancestor: a "fixed inset-0" background was
+				 * the whole page tall, or its parent's size */
+				struct box vp = *content->layout;
+				int ax, ay;
+				box_coords(box, &ax, &ay);
+				vp.x = vp.y = 0;
+				vp.height = FIXTOINT(content->unit_len_ctx.
+						viewport_height);
+				vp.padding[TOP] = vp.padding[BOTTOM] = 0;
+				vp.padding[LEFT] = vp.padding[RIGHT] = 0;
+				if (!layout_absolute(c, &vp, ax, ay, content))
+					return false;
+			} else if (!layout_absolute(c, containing_block,
 					cx, cy, content))
 				return false;
 			if (!layout_position_absolute(c, c, 0, 0, content))

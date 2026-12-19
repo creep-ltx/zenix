@@ -127,6 +127,8 @@ struct win *win_get(int id)
     return 0;
 }
 
+static void pxp_forget(int s);          /* D113: the chip screen's frame bitmap (below) */
+
 /* ---- the visible regions ---- */
 #ifdef ZENITH
 static void pix_forget(int s);          /* D78 12.5: the kept picture (below) */
@@ -793,6 +795,7 @@ void win_close(int s)
 #ifdef ZENITH
     pix_forget(s);
 #endif
+    pxp_forget(s);                      /* (D113: the chip screen's frame bitmap, its chip RAM back) */
     free(w->menu);
     w->menu = 0;
     free(w->ui);                        /* (D24 parity) */
@@ -1504,6 +1507,14 @@ static int pix_clip(struct win *wn, int cx, int cy, int cw, int ch)
 }
 #define PXP_MAX (160u << 10)            /* the chip bitmap at most (545 x 436 x 4 planes is 119 KB) */
 static struct bm pxp;                   /* (kept between frames of the same size and depth) */
+static int pxp_slot = -1;               /* (the window it was last drawn into: freed when that one closes) */
+static void pxp_forget(int s)
+{
+    if (s == pxp_slot && pxp.p)
+        bm_free(&pxp);                  /* (bm_free waits for the blitter first) */
+    if (s == pxp_slot)
+        pxp_slot = -1;
+}
 static u8 pxp_map[4096];                /* 12-bit colour -> pen (32-bit pictures) */
 static u16 pxp_pal[16];                 /* the pens it was made for */
 static u8 pxp_ok;
@@ -1597,6 +1608,7 @@ int win_pixels_planar(int s, const u8 *src, u32 bpr, int argb, int w, int h, con
     struct rect keep = wn->clip;
     if (cw && !pix_clip(wn, cx, cy, cw, ch))
         return 0;
+    pxp_slot = s;
     struct imgarg ia = { &pxp, 0, 0, 0, dx, dy };
     struct rect r = { (s16)dx, (s16)dy, (s16)(dx + dw), (s16)(dy + dh) };
     each(&r, d_image, 0, &ia);

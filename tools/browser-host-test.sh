@@ -849,6 +849,18 @@ sed 's|<header>top</header>|<header>top <input style="width:200px"></header>|' "
 env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCROLLY=400 "CLICKXY=60 415" TYPE=xq timeout 60 "$T/browser-host" "$PWD/$R" \
     "file://$T/sticky2.html" 800 2>/dev/null | grep -q "^text .*'xq'"
 check $? "position: sticky: a click where the scrolled header is drawn reaches its field (typed into)"
+cat > "$T/fixed.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0} .page{height:3000px;position:relative}
+.bg{position:fixed;inset:0;z-index:-10;background:#e8eef6}
+.ban{position:fixed;left:0;right:0;bottom:0;height:30px;background:#203060}
+.c{height:200px;background:#fff;margin:10px}
+</style></head><body><div class="page"><div class="bg"></div><div class="c"></div><div class="c"></div>
+<div class="c" style="margin-top:300px"></div><div class="ban"></div></div></body></html>
+EOH
+fx=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCROLLY=500 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/fixed.html" 800 \
+    2>/dev/null | grep '^rect' | tr ' ' , | tr '\n' ';')
+[ "$fx" = "rect,0,0,800,600,ffffff;rect,0,0,800,600,e8eef6;rect,10,220,790,420,ffffff;rect,0,570,800,600,203060;" ]
+check $? "position: fixed: the view's size, with the view when scrolled: a background (z-index -10) under the content, a banner at the bottom over it" "$fx"
 
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after

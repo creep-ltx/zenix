@@ -21,6 +21,15 @@ What, in both browsers:
   far below the view's top (html_redraw_view_y, set by the front end; INT_MIN: not known), at most to its
   containing block's end, and after its siblings; interaction.c maps a click on it where it is drawn into the box
   as laid out (html_sticky_point).
+- layout.c layout_position_absolute: a fixed box's containing block is the view (the page's width, the window's
+  height: unit_len_ctx.viewport_height), not its nearest positioned ancestor; redraw.c draws it with the view while
+  the page is scrolled (after its siblings, or first when its z-index is negative), and a click maps as for sticky.
+- libcss/redraw.c: object-fit (contain, cover cut to the box, none, scale-down) and object-position (keywords,
+  percentages, pixels) for pictures, kept as text as patch 0024's properties (CSS_PROP_OBJECT_FIT 0x0a1,
+  CSS_PROP_OBJECT_POSITION 0x0a2).
+- libdom core/element.c _dom_element_create_classes: a class name counted only once interned; when interning failed
+  (no memory) the clean-up unreferenced the unset slot (an assertion; found by browser-host-test's out-of-memory sweep
+  at 1,800 KB in zenith-web-js's front end).
 - script.c (zenith-web-js): an external script's source is let go once it has run (or was not run): llcache frees
   it at its next clean; the page kept every script's source (a shop's 1.8 MB) for its life beside the bytecode.
 Why: a Tailwind 4 shop's front page without JavaScript was 4,550 pixels wide (the column), its header hidden under
@@ -44,34 +53,38 @@ index 5d66b495..b128f813 100644
  uint8_t css_computed_background_repeat(
  		const css_computed_style *style);
 diff --git a/libcss/include/libcss/properties.h b/libcss/include/libcss/properties.h
-index 06706608..e051b856 100644
+index 06706608..7d6e2789 100644
 --- a/libcss/include/libcss/properties.h
 +++ b/libcss/include/libcss/properties.h
-@@ -175,6 +175,7 @@ enum css_properties_e {
+@@ -175,6 +175,9 @@ enum css_properties_e {
  	CSS_PROP_DISPLAY_FLOW		= 0x09d,	/* (Zenix patch 0032: display: flow-root) */
  	CSS_PROP_ASPECT_RATIO		= 0x09e,
  	CSS_PROP_WIDTH_KEYWORD		= 0x09f,	/* (fit-content, max-content, min-content) */
 +	CSS_PROP_TEXT_SHADOW		= 0x0a0,	/* (Zenix patch 0035; inherited) */
++	CSS_PROP_OBJECT_FIT		= 0x0a1,	/* (Zenix patch 0035) */
++	CSS_PROP_OBJECT_POSITION	= 0x0a2,
  
  	CSS_N_PROPERTIES
  };
-@@ -192,6 +193,7 @@ enum css_zx_e {
+@@ -192,6 +195,8 @@ enum css_zx_e {
  	CSS_ZX_BACKGROUND_SIZE,		/* (Zenix patch 0031) */
  	CSS_ZX_ANIMATION, CSS_ZX_ANIMATION_NAME, CSS_ZX_ANIMATION_DURATION, CSS_ZX_ANIMATION_DELAY, CSS_ZX_ANIMATION_ITERATION_COUNT, CSS_ZX_ANIMATION_FILL_MODE, CSS_ZX_ANIMATION_TIMING_FUNCTION,	/* (Zenix patch 0032) */
  	CSS_ZX_DISPLAY_FLOW, CSS_ZX_ASPECT_RATIO, CSS_ZX_WIDTH_KEYWORD,
 +	CSS_ZX_TEXT_SHADOW,		/* (Zenix patch 0035) */
++	CSS_ZX_OBJECT_FIT, CSS_ZX_OBJECT_POSITION,
  	CSS_ZX_N
  };
  
 diff --git a/libcss/src/parse/important.c b/libcss/src/parse/important.c
-index a8164d13..8d57c42d 100644
+index a8164d13..30adb4d0 100644
 --- a/libcss/src/parse/important.c
 +++ b/libcss/src/parse/important.c
-@@ -104,6 +104,7 @@ void css__make_style_important(css_style *style)
+@@ -104,6 +104,8 @@ void css__make_style_important(css_style *style)
  			case CSS_PROP_ANIMATION_DELAY: case CSS_PROP_ANIMATION_ITERATION_COUNT:
  			case CSS_PROP_ANIMATION_FILL_MODE: case CSS_PROP_ANIMATION_TIMING_FUNCTION:
  			case CSS_PROP_DISPLAY_FLOW: case CSS_PROP_ASPECT_RATIO: case CSS_PROP_WIDTH_KEYWORD:
-+			case CSS_PROP_TEXT_SHADOW:
++			case CSS_PROP_TEXT_SHADOW: case CSS_PROP_OBJECT_FIT:
++			case CSS_PROP_OBJECT_POSITION:
  				if (value == ZX_SET)
  					offset++; /* (Zenix patch 0024) string table entry */
  				break;
@@ -206,14 +219,15 @@ index 759973e9..6d354eb6 100644
  
  /******************************************************************************
 diff --git a/libcss/src/parse/properties/zenix.c b/libcss/src/parse/properties/zenix.c
-index 30612b13..c871b991 100644
+index 30612b13..ba8b50b5 100644
 --- a/libcss/src/parse/properties/zenix.c
 +++ b/libcss/src/parse/properties/zenix.c
-@@ -245,6 +245,7 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
+@@ -245,6 +245,8 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
  	{ "animation-fill-mode", CSS_PROP_ANIMATION_FILL_MODE },
  	{ "animation-timing-function", CSS_PROP_ANIMATION_TIMING_FUNCTION },
  	{ "aspect-ratio", CSS_PROP_ASPECT_RATIO },
 +	{ "text-shadow", CSS_PROP_TEXT_SHADOW },	/* (patch 0035) */
++	{ "object-fit", CSS_PROP_OBJECT_FIT }, { "object-position", CSS_PROP_OBJECT_POSITION },
  	/* shorthands and the rest: op 0 */
  	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
  	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },
@@ -238,10 +252,10 @@ index ad0694b6..e12bbf74 100644
  {
  	return get_background_repeat(style);
 diff --git a/libcss/src/select/dispatch.c b/libcss/src/select/dispatch.c
-index 154cb198..734f12c1 100644
+index 154cb198..509a6bb3 100644
 --- a/libcss/src/select/dispatch.c
 +++ b/libcss/src/select/dispatch.c
-@@ -658,5 +658,9 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
+@@ -658,5 +658,17 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
  	{
  		PROPERTY_FUNCS(width_keyword),
  		0,
@@ -249,28 +263,41 @@ index 154cb198..734f12c1 100644
 +	{
 +		PROPERTY_FUNCS(text_shadow),	/* (Zenix patch 0035) */
 +		1,
++	},
++	{
++		PROPERTY_FUNCS(object_fit),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(object_position),
++		0,
  	}
  };
 diff --git a/libcss/src/select/properties/properties.h b/libcss/src/select/properties/properties.h
-index 44ba5bab..1441d3ed 100644
+index 44ba5bab..71c07f85 100644
 --- a/libcss/src/select/properties/properties.h
 +++ b/libcss/src/select/properties/properties.h
-@@ -57,6 +57,7 @@ PROPERTY_FUNCS(animation_timing_function);
+@@ -57,6 +57,9 @@ PROPERTY_FUNCS(animation_timing_function);
  PROPERTY_FUNCS(display_flow);
  PROPERTY_FUNCS(aspect_ratio);
  PROPERTY_FUNCS(width_keyword);
 +PROPERTY_FUNCS(text_shadow);
++PROPERTY_FUNCS(object_fit);
++PROPERTY_FUNCS(object_position);
  
  PROPERTY_FUNCS(align_items);
  PROPERTY_FUNCS(align_self);
 diff --git a/libcss/src/select/properties/zenix.c b/libcss/src/select/properties/zenix.c
-index b999893e..98b40d4d 100644
+index b999893e..9664f460 100644
 --- a/libcss/src/select/properties/zenix.c
 +++ b/libcss/src/select/properties/zenix.c
-@@ -126,3 +126,17 @@ ZX_FUNCS(animation_timing_function, CSS_ZX_ANIMATION_TIMING_FUNCTION)
+@@ -126,3 +126,20 @@ ZX_FUNCS(animation_timing_function, CSS_ZX_ANIMATION_TIMING_FUNCTION)
  ZX_FUNCS(display_flow, CSS_ZX_DISPLAY_FLOW)
  ZX_FUNCS(aspect_ratio, CSS_ZX_ASPECT_RATIO)
  ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)
++
++ZX_FUNCS(object_fit, CSS_ZX_OBJECT_FIT)             /* (Zenix patch 0035) */
++ZX_FUNCS(object_position, CSS_ZX_OBJECT_POSITION)
 +
 +/* (Zenix patch 0035) text-shadow: inherited, its initial value none (NULL: a clean style takes the parent's) */
 +css_error css__cascade_text_shadow(uint32_t opv, css_style *style, css_select_state *state)
@@ -285,6 +312,27 @@ index b999893e..98b40d4d 100644
 +		css_computed_style *result)
 +{ lwc_string *s = child->i.zx[CSS_ZX_TEXT_SHADOW];
 +  return zx_set(result, CSS_ZX_TEXT_SHADOW, s == NULL || s == zx_inherit ? parent->i.zx[CSS_ZX_TEXT_SHADOW] : s); }
+diff --git a/libdom/src/core/element.c b/libdom/src/core/element.c
+index b7146ef7..835ad974 100644
+--- a/libdom/src/core/element.c
++++ b/libdom/src/core/element.c
+@@ -123,10 +123,14 @@ dom_exception _dom_element_create_classes(struct dom_element *ele,
+ 				const char *s = pos;
+ 				while (*pos != ' ' && *pos != '\0')
+ 					pos++;
+-				if (lwc_intern_string(s, pos - s, 
+-						&classes[n_classes++]) !=
++				/* (Zenix patch 0035) counted only once
++				 * interned: a failed one (no memory) was
++				 * unreferenced below unset (an assertion) */
++				if (lwc_intern_string(s, pos - s,
++						&classes[n_classes]) !=
+ 						lwc_error_ok)
+ 					goto error;
++				n_classes++;
+ 			} else {
+ 				while (*pos == ' ')
+ 					pos++;
 diff --git a/netsurf/content/handlers/html/interaction.c b/netsurf/content/handlers/html/interaction.c
 index 62918242..f4ce307a 100644
 --- a/netsurf/content/handlers/html/interaction.c
@@ -302,7 +350,7 @@ index 62918242..f4ce307a 100644
  	/* handle open select menu */
  	if (html->visible_select_menu != NULL) {
 diff --git a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/html/layout.c
-index a32c30b5..60d82d65 100644
+index a32c30b5..0649452a 100644
 --- a/netsurf/content/handlers/html/layout.c
 +++ b/netsurf/content/handlers/html/layout.c
 @@ -1613,6 +1613,28 @@ static void layout_minmax_block(
@@ -334,6 +382,34 @@ index a32c30b5..60d82d65 100644
  	/* fixed width takes priority */
  	if (block->type != BOX_TABLE_CELL && !lh__box_is_flex_item(block)) {
  		bool border_box = bs == CSS_BOX_SIZING_BORDER_BOX;
+@@ -6224,7 +6246,26 @@ layout_position_absolute(struct box *box,
+ 						CSS_POSITION_ABSOLUTE ||
+ 				 css_computed_position(c->style) ==
+ 						CSS_POSITION_FIXED)) {
+-			if (!layout_absolute(c, containing_block,
++			if (css_computed_position(c->style) ==
++					CSS_POSITION_FIXED &&
++					content->layout != NULL &&
++					content->unit_len_ctx.viewport_height > 0) {
++				/* (Zenix patch 0035) a fixed box's containing
++				 * block is the view (the page's width, the
++				 * window's height), not its nearest positioned
++				 * ancestor: a "fixed inset-0" background was
++				 * the whole page tall, or its parent's size */
++				struct box vp = *content->layout;
++				int ax, ay;
++				box_coords(box, &ax, &ay);
++				vp.x = vp.y = 0;
++				vp.height = FIXTOINT(content->unit_len_ctx.
++						viewport_height);
++				vp.padding[TOP] = vp.padding[BOTTOM] = 0;
++				vp.padding[LEFT] = vp.padding[RIGHT] = 0;
++				if (!layout_absolute(c, &vp, ax, ay, content))
++					return false;
++			} else if (!layout_absolute(c, containing_block,
+ 					cx, cy, content))
+ 				return false;
+ 			if (!layout_position_absolute(c, c, 0, 0, content))
 diff --git a/netsurf/content/handlers/html/layout_flex.c b/netsurf/content/handlers/html/layout_flex.c
 index a8476aea..c3a6a8ba 100644
 --- a/netsurf/content/handlers/html/layout_flex.c
@@ -383,7 +459,7 @@ index a8476aea..c3a6a8ba 100644
  				css_computed_overflow_x(b->style) ==
  				CSS_OVERFLOW_VISIBLE;
 diff --git a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/html/redraw.c
-index 590e4129..2a22b6fa 100644
+index 590e4129..c536cf1a 100644
 --- a/netsurf/content/handlers/html/redraw.c
 +++ b/netsurf/content/handlers/html/redraw.c
 @@ -1954,6 +1954,66 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
@@ -453,14 +529,15 @@ index 590e4129..2a22b6fa 100644
  	if (zell_right != INT_MIN) {
  		/* (Zenix patch 0025) text-overflow: ellipsis: past the edge
  		 * nothing; across it the characters that fit and "…" */
-@@ -2062,6 +2122,147 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2062,6 +2122,154 @@ bool html_redraw_box(const html_content *html, struct box *box,
   * \return true if successful, false otherwise
   */
  
 +/* (Zenix patch 0035) position: sticky with a top: while the page is scrolled
 + * past it, the box is drawn moved down to stay that far below the view's top,
 + * at most to its containing block's end, and after its siblings (over what
-+ * scrolls under it). html_redraw_view_y is the view's top in the redraw's
++ * scrolls under it); a fixed box (laid out in the view at the page's top)
++ * moves with the view. html_redraw_view_y is the view's top in the redraw's
 + * coordinates, set by the front end before a redraw (INT_MIN: not known, the
 + * box drawn where it is laid out). Only the drawing moves: a click finds the
 + * box at its laid-out place */
@@ -481,8 +558,10 @@ index 590e4129..2a22b6fa 100644
 +{
 +	for (; b != NULL; b = b->next) {
 +		if (b->style != NULL && b->type != BOX_TEXT && b->parent != NULL &&
++				(css_computed_position(b->style) ==
++				CSS_POSITION_STICKY ||
 +				css_computed_position(b->style) ==
-+				CSS_POSITION_STICKY) {
++				CSS_POSITION_FIXED)) {
 +			int px, py, bx, by;
 +			box_coords(b->parent, &px, &py);
 +			box_coords(b, &bx, &by);
@@ -513,6 +592,9 @@ index 590e4129..2a22b6fa 100644
 +	css_fixed t = 0;
 +	css_unit u = CSS_UNIT_PX;
 +	const struct box *p = b->parent;
++	if (view != INT_MIN && b->style != NULL && b->type != BOX_TEXT &&
++			css_computed_position(b->style) == CSS_POSITION_FIXED)
++		return zsticky_sy > 0 ? zsticky_sy : 0;  /* (fixed: with the view) */
 +	if (view == INT_MIN || b->style == NULL || p == NULL ||
 +			b->type == BOX_TEXT ||
 +			css_computed_position(b->style) != CSS_POSITION_STICKY ||
@@ -584,6 +666,7 @@ index 590e4129..2a22b6fa 100644
 +			}
 +			ox += ctx_box->x - scrollbar_get_offset(ctx_box->scroll_x);
 +			oy += ctx_box->y - scrollbar_get_offset(ctx_box->scroll_y);
++			oy += zsticky_dy(html, c, oy, scale);   /* (fixed: with the view) */
 +			if (!html_redraw_box(html, c, ox, oy, clip, scale, bg,
 +					ctx))
 +				return false;
@@ -601,7 +684,7 @@ index 590e4129..2a22b6fa 100644
  static bool html_redraw_box_children(const html_content *html, struct box *box,
  		int x_parent, int y_parent,
  		const struct rect *clip, float scale,
-@@ -2070,8 +2271,21 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
+@@ -2070,8 +2278,21 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
  {
  	struct box *c;
  
@@ -623,13 +706,13 @@ index 590e4129..2a22b6fa 100644
  		if (c->type != BOX_FLOAT_LEFT && c->type != BOX_FLOAT_RIGHT)
  			if (!html_redraw_box(html, c,
  					x_parent + box->x -
-@@ -2091,6 +2305,14 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
+@@ -2091,6 +2312,14 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
  				clip, scale, current_background_color,
  				ctx))
  			return false;
 +	for (c = stuck ? box->children : NULL; c; c = c->next) {
 +		int yp = y_parent + box->y - scrollbar_get_offset(box->scroll_y);
-+		int dy = zsticky_dy(html, c, yp, scale);
++		int dy = zneg_in(c) ? 0 : zsticky_dy(html, c, yp, scale);
 +		if (dy > 0 && !html_redraw_box(html, c, x_parent + box->x -
 +				scrollbar_get_offset(box->scroll_x), yp + dy,
 +				clip, scale, current_background_color, ctx))
@@ -638,7 +721,107 @@ index 590e4129..2a22b6fa 100644
  
  	return true;
  }
-@@ -3132,6 +3354,9 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
+@@ -2897,7 +3126,87 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 			obj_data.y /= scale;
+ 		}
+ 
+-		if (!content_redraw(box->object, &obj_data, &r, ctx)) {
++		/* (Zenix patch 0035) object-fit and object-position: a
++		 * picture contained, covering (cut to its box), at its own
++		 * size or scaled down, placed by object-position (default
++		 * centred) */
++		struct rect zr = r;
++		bool zclip = false;
++		lwc_string *of = box->style != NULL &&
++				content_get_type(box->object) == CONTENT_IMAGE ?
++				css_computed_zx(box->style, CSS_ZX_OBJECT_FIT) :
++				NULL;
++		int iw = of ? content_get_width(box->object) : 0;
++		int ih = of ? content_get_height(box->object) : 0;
++		if (of != NULL && iw > 0 && ih > 0) {
++			const char *f = lwc_string_data(of);
++			float sx = (float) width / iw, sy = (float) height / ih;
++			float k = -1;
++			if (!strncasecmp(f, "contain", 7))
++				k = sx < sy ? sx : sy;
++			else if (!strncasecmp(f, "cover", 5))
++				k = sx > sy ? sx : sy;
++			else if (!strncasecmp(f, "none", 4))
++				k = scale;
++			else if (!strncasecmp(f, "scale-down", 10)) {
++				k = sx < sy ? sx : sy;
++				if (k > scale)
++					k = scale;
++			}
++			if (k > 0) {
++				int dw = (int) (iw * k + 0.5f), dh = (int) (ih * k + 0.5f);
++				float px = 0.5f, py = 0.5f;
++				int ox = -1, oy = -1;
++				lwc_string *op = css_computed_zx(box->style,
++						CSS_ZX_OBJECT_POSITION);
++				if (op != NULL) {
++					const char *p = lwc_string_data(op);
++					for (int axis = 0; axis < 2 && *p; axis++) {
++						while (*p == ' ') p++;
++						if (!strncasecmp(p, "left", 4)) { px = 0; p += 4; }
++						else if (!strncasecmp(p, "right", 5)) { px = 1; p += 5; }
++						else if (!strncasecmp(p, "top", 3)) { py = 0; p += 3; }
++						else if (!strncasecmp(p, "bottom", 6)) { py = 1; p += 6; }
++						else if (!strncasecmp(p, "center", 6)) p += 6;
++						else if ((*p >= '0' && *p <= '9') || *p == '-' || *p == '.') {
++							float v = zs_num(&p);
++							if (*p == '%') {
++								if (axis == 0) px = v / 100; else py = v / 100;
++								p++;
++							} else {
++								if (axis == 0) ox = (int) (v * scale);
++								else oy = (int) (v * scale);
++								while (*p && *p != ' ') p++;
++							}
++						} else
++							break;
++					}
++				}
++				obj_data.x = x_scrolled + padding_left + (ox >= 0 ?
++						ox : (int) ((width - dw) * px));
++				obj_data.y = y_scrolled + padding_top + (oy >= 0 ?
++						oy : (int) ((height - dh) * py));
++				obj_data.width = dw;
++				obj_data.height = dh;
++				if (dw > width || dh > height) {
++					struct rect cb = { x_scrolled + padding_left,
++						y_scrolled + padding_top,
++						x_scrolled + padding_left + width,
++						y_scrolled + padding_top + height };
++					if (zr.x0 < cb.x0) zr.x0 = cb.x0;
++					if (zr.y0 < cb.y0) zr.y0 = cb.y0;
++					if (zr.x1 > cb.x1) zr.x1 = cb.x1;
++					if (zr.y1 > cb.y1) zr.y1 = cb.y1;
++					zclip = true;
++					if (zr.x1 <= zr.x0 || zr.y1 <= zr.y0)
++						goto zfit_done;
++					if (ctx->plot->clip(ctx, &zr) != NSERROR_OK)
++						return false;
++				}
++			}
++		}
++
++		if (!content_redraw(box->object, &obj_data, &zr, ctx)) {
+ 			/* Show image fail */
+ 			/* Unicode (U+FFFC) 'OBJECT REPLACEMENT CHARACTER' */
+ 			const char *obj = "\xef\xbf\xbc";
+@@ -2930,6 +3239,10 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 					    obj, sizeof(obj) - 1) != NSERROR_OK)
+ 				return false;
+ 		}
++		if (zclip && ctx->plot->clip(ctx, &r) != NSERROR_OK)
++			return false;
++zfit_done:
++		;
+ 	} else if (tag_type == DOM_HTML_ELEMENT_TYPE_CANVAS &&
+ 		   box->node != NULL &&
+ 		   box->flags & REPLACE_DIM) {
+@@ -3132,6 +3445,9 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
  
  		result &= (ctx->plot->rectangle(ctx, &pstyle_fill_bg, clip) == NSERROR_OK);
  

@@ -58,6 +58,8 @@ PROPERTY_FUNCS(display_flow);
 PROPERTY_FUNCS(aspect_ratio);
 PROPERTY_FUNCS(width_keyword);
 PROPERTY_FUNCS(text_shadow);
+PROPERTY_FUNCS(object_fit);
+PROPERTY_FUNCS(object_position);
 
 PROPERTY_FUNCS(align_items);
 PROPERTY_FUNCS(align_self);

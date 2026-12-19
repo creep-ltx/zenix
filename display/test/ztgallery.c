@@ -736,19 +736,25 @@ static u32 g_over(u32 s, u32 d)         /* deep.c's over(): premultiplied s over
 static void pix32check(void)
 {
     enum { PW = 64, PH = 48, DW = 150, DH = 101, X0 = 10, Y0 = 10 };
-    static u32 src[PW * PH], before[DW * DH];
     if (!fbrec || !fbrec->base || fbrec->bpp != 4) {
         say("ztgallery: pix32check: no 32-bit pretend card\n");
         return;
     }
-    struct dpycaps cp;
-    if (dpy_caps(&cp) < 0 || !(cp.flags & DPYCAP_PIXELS32)) {
-        say("ztgallery: pix32check: the server has no DPYCAP_PIXELS32\n");
+    u32 *src = malloc(PW * PH * 4), *before = malloc(DW * DH * 4);     /* (the heap's: the gallery's own image
+                                                                         * stays small for the programs it runs) */
+    if (!src || !before) {
+        free(src);
+        free(before);
+        say("ztgallery: pix32check: no memory\n");
         return;
     }
-    int id = dpy_window(WK_NORMAL, "pix32check", 240, 120, 260, 180, 0);
+    struct dpycaps cp;
+    int id = dpy_caps(&cp) < 0 || !(cp.flags & DPYCAP_PIXELS32) ? -1 :
+             dpy_window(WK_NORMAL, "pix32check", 240, 120, 260, 180, 0);
     if (id <= 0) {
-        say("ztgallery: pix32check: no window (%d)\n", id);
+        say("ztgallery: pix32check: no DPYCAP_PIXELS32 or no window (%d)\n", id);
+        free(src);
+        free(before);
         return;
     }
     dpy_fill(id, 0, 0, 260, 180, 0);
@@ -813,6 +819,8 @@ static void pix32check(void)
             say("ztgallery: pix32check: bad request %d answered %d\n", i, r[i]);
     dpy_destroy(id);
     settle();
+    free(src);
+    free(before);
     say("ztgallery: pix32check %u steps, %u pixels, %u wrong, %u of 6 refused\n", steps, px, bad, refused);
 }
 /* D113: the screen's pixels as 0x00RRGGBB through RM_PIXELS (root's): at most 16,384 a call */
@@ -832,13 +840,19 @@ static int rm_read(int x, int y, int w, int h, u32 *o)
 static void pixplanar(void)
 {
     enum { PW = 64, PH = 48, DW = 150, DH = 101 };
-    static u8 src8[PW * PH];
-    static u32 src32[PW * PH], pal[256], scrn[DW * DH], before[DW * DH];
+    u8 *m = malloc(PW * PH + (PW * PH + 256 + 2 * DW * DH) * 4);   /* (the heap's, as pix32check's) */
+    if (!m) {
+        say("ztgallery: pixplanar: no memory\n");
+        return;
+    }
+    u32 *src32 = (u32 *)(void *)m, *pal = src32 + PW * PH, *scrn = pal + 256, *before = scrn + DW * DH;
+    u8 *src8 = (u8 *)(before + DW * DH);
     unsigned short pens[16];
     int depth = dpy_palette(pens, 16);  /* (-> the screen's depth) */
     int id = dpy_window(WK_NORMAL, "pixplanar", 60, 30, 340, 200, 0);
     if (id <= 0 || depth <= 0) {
         say("ztgallery: pixplanar: no window (%d) or pens (%d)\n", id, depth);
+        free(m);
         return;
     }
     struct dpyinfo in;
@@ -887,6 +901,7 @@ static void pixplanar(void)
     }
     dpy_destroy(id);
     settle();
+    free(m);
     say("ztgallery: pixplanar %u steps, %u pixels, %u wrong\n", steps, px, bad);
 }
 static void dump(const char *path)

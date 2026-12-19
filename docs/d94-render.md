@@ -919,6 +919,12 @@ pictures drawn.
 the request grew to 40 bytes with `PIXF_ARGB32`, a drawn size and a clip (`DPYCAP_PIXELS32`); zplot.c sends a
 picture NetSurf has changed twice or more (a canvas) that way: the server stretches it from the browser's memory
 onto the screen in one pass, nothing uploaded, nothing kept in the server. `ZWEB_NOPIXELS=1` draws the old way.
+Measured on the cracktro's local copy (never committed) as round 9 measured it (FS-UAE, 68020, 8 + 16 MB, fast mode,
+ZWEB_ANIMLOG, the page left at its start screen, 13 minutes each: an emulator's figures), D111's build against this
+one: a drawn frame's display cost 2.1 s (the upload 0.95 s in the browser, then the server's stretch 1.13 s) ->
+1.19 s (one `DPY_PIXELS` call: the server reads and stretches the frame while the browser waits), -43 %; the page's
+scripts unchanged (679 and 682 s of 799 and 787), so a frame every 7.9 -> 7.6 s (-4 %: the scripts are nine tenths
+of it); the server holds no 320 KB picture for the canvas.
 
 **3. The chip screen**: `DPY_PIXELS` (both formats) is answered on a planar screen in chip RAM by the base displayd
 and by displayd-zenith without a card: the nearest pens, the planes written by the CPU into a chip bitmap of the
@@ -942,28 +948,33 @@ page was 4,550 pixels wide, its header and hero missing. Five causes, fixed in Z
   flex row shrank below their cards. libcss gives the value as written (`css_computed_min_width_given`).
 - **The hero's heading word by word**: a flex item's given width (a 120-pixel `<object>` whose picture is not there)
   counted 0 in its row's sizes; it now counts its width.
-Left on that page: its pictures come from https hosts the PC's host does not fetch (Firefox's side has them), the
-header's menu button sits 19 pixels further right, the Assistent tab's highlight.
+Left on that page: its pictures come from https hosts the PC's host does not fetch (Firefox's side has them), its
+icons are inline SVG, which the harness's picture does not paint (the host prints a path's first point only; Zenix
+draws them), the Assistent tab's highlight.
 
 **5. That page's memory with scripts** (round 9: on a 24 MB 68020 the page's DOM and styles left 549 KB, the scripts
 were refused). Measured on the PC (tools/host/browser-host.c's new `MEMSITES=1`: the live bytes by the allocating
 caller; 64-bit, so the 68k's figures are smaller): with its scripts run the page held 18.7 MB, of it 3.2 MB the
-fetched sources in llcache (the HTML 1.3 MB, the CSS, and 1.8 MB of scripts), 2.5 MB of boxes (the box tree built
-again after the scripts changed the DOM: 641 blocks of boxes against 138 without scripts), 1.5 MB of DOM strings,
+fetched sources in llcache (the HTML 1.3 MB, the CSS, and 1.8 MB of scripts), 2.5 MB of boxes (641 blocks of 18
+boxes against 138 without scripts: the page's scripts add content; a rebuild frees the old tree), 1.5 MB of DOM strings,
 1.4 MB of attributes, 1.5 + 0.9 MB of QuickJS. Done: an external script's source is let go once it has run, or when
 the page's scripts are not run (Zenix patch 0035, script.c): llcache frees it at its next clean. The page then held
-17.0 MB on the PC (-1.7 MB; the 1.8 MB of scripts are bytes, the same on the 68k). Not done (the next round): the box
-tree's blocks after a rebuild (their free lists keep the old tree's chunks), the HTML's 1.3 MB source (kept for the
-page's life: saving and printing read it).
+17.0 MB on the PC (-1.7 MB; the 1.8 MB of scripts are bytes, the same on the 68k). Not done (the next round): the
+HTML's 1.3 MB source (kept for the page's life: saving and printing read it), and the run on the 24 MB 68020 to see
+the scripts start (round 9's took 2.4 hours of the emulated machine's time).
 
 **6. Round 7's list**: **text-shadow** (libcss keeps it as text, inherited; the first shadow drawn as the text again
 in its colour at its offset, under the text; a see-through colour mixed with the background; a blur not drawn).
 **position: sticky** with a top: laid out as before (static, right while the page is not scrolled); drawn, while
 the page is scrolled past it, moved down to stay that far below the view's top, at most to its containing block's
 end, and after its siblings (zweb.c tells the redraw where the view's top is); a click on it where it is drawn
-reaches it (html_mouse_action maps the point into the laid-out box). Not done: the symbols
-font, filter, object-position; tailwind4b's two (an input's `size` width: Firefox's is 12 pixels wider at size 20; the
-static place of an absolute box inside a label, a 1 x 1 sr-only box).
+reaches it (html_mouse_action maps the point into the laid-out box). **position: fixed**: its containing block is
+now the view (the page's width, the window's height; it was its nearest positioned ancestor, so a `fixed inset-0`
+background was the whole page tall), and it is drawn with the view while the page is scrolled (a banner at the
+bottom stays there; a negative z-index still first). **object-fit** (contain, cover cut to its box, none,
+scale-down) **and object-position** (keywords, percentages, pixels) for pictures (the render page images 99 -> 100 %
+pixels). Not done: the symbols font, filter; tailwind4b's two (an input's `size` width: Firefox's is 12 pixels wider
+at size 20; the static place of an absolute box inside a label, a 1 x 1 sr-only box).
 
 **The harness**: the PC's front ends now run in the C locale (tools/browser-render.sh, tools/browser-host-test.sh):
 a Swedish locale read an SVG path's "8.81" as 8, so the host drew no icon with a decimal point (Zenix reads numbers
@@ -971,11 +982,30 @@ as C does). tools/host/browser-host.c learned `WIDE=N` (each box wider than N wh
 ancestors; `WIDE=-1`: every box with its minimum and maximum) and `MEMSITES=1` (the live bytes by allocating
 caller at the end of the load). New page tailwind4c (the shop's patterns above, written for the harness).
 
-**Sizes** (68k, against D111's build): zenith-web 1,292,184 -> 1,264,868 bytes (-27,316: the SVG part out, the
+**Sizes** (68k, against D111's build): zenith-web 1,292,184 -> 1,267,280 bytes (-24,904: the SVG part out, the
 stand-in, the table and patch 0035 in) and its part 38,072 bytes, read only by a page with SVG; zenith-web-js
-2,214,968 -> 2,219,564 (+4,596: patch 0035); displayd-zenith 177,668 -> 181,024 (+3,356: `PIXF_ARGB32` and the chip
-screen's path); displayd 108,400 -> 110,684 (+2,284: the chip screen's path); libzt unchanged (99,856).
+2,214,968 -> 2,221,980 (+7,012: patch 0035); displayd-zenith 177,668 -> 181,108 (+3,440: `PIXF_ARGB32` and the chip
+screen's path); displayd 108,400 -> 110,764 (+2,364: the chip screen's path); libzt unchanged (99,856).
 
-**Scores** (48 pages, boxes / sizes / pixels): every page of round 9 as it was (anim's pixels +-1, its timing);
-tailwind4c (new) 0/43/79 with D111's build, 87/100/97 now, both browsers. The means: zenith-web 95/97/99,
-zenith-web-js 97/99/99 (round 9's figures with the PC's front ends in the C locale).
+**Scores** (48 pages, boxes / sizes / pixels): every page of round 9 as it was (anim's pixels +-1, its timing) but
+images (pixels 99 -> 100 %, object-fit); tailwind4c (new) 0/43/79 with D111's build, 89/100/96 now, both
+browsers. The means: zenith-web 95/97/99, zenith-web-js 97/99/99 (round 9's figures with the PC's front ends in the
+C locale).
+
+**Tests**: tools/browser-host-test.sh (new: position: sticky drawn scrolled and a click reaching its field, position:
+fixed sized by the view and moving with it; see the counts in the commit); tools/browser-render.sh 48 pages
+(above); tools/zld-host-test.sh 255 of 255 program links byte for byte (zld-links.py passes a part's link over); FS-UAE:
+tools/browser-test.sh `ZWEB_ONLY=js` (the SVG part read once, at the SVG page), tools/player-test.sh (`pix32check`,
+`pixplanar`), the cracktro measured (above). The out-of-memory sweep of browser-host-test failed in three of five
+full runs at one cap (browser-host-js at 1,800 KB: an abort, no sanitizer report) and never alone (108 runs): it
+needs the test's own home folder (what the earlier checks leave there moves the allocations). With that folder kept
+(KEEP=1) it failed every time: **libdom's `_dom_element_create_classes`** counted a class name before interning it,
+so after a failed interning (no memory) its clean-up unreferenced an unset slot (an assertion). Zenix patch 0035
+counts it after; the same command then passes at every cap from 1,700 to 1,900 KB.
+
+**Next round**, in order: the 24 MB 68020 run of prisjakt.nu with
+its scripts (do they start now that their sources go); the HTML source held for the page's life; the harness
+painting SVG paths (the host prints only a path's first point, so icons count as missing); the blitter's merge
+passes for c2p on the stock A1200 (docs/d111-canvas-frames.md 3.2), measured there; round 7's last two: the symbols
+font, filter; tailwind4b's input `size` width; a fixed or sticky box inside a scrolled box (only the page's scroll
+moves them now).

@@ -140,7 +140,7 @@ sends the 40-byte form with zeros (`sizeof`); no new export: zenith-web builds t
 copy through `each()` inside the client's clip and the window's own (`O_CLIP`'s: the kit's bar over the page stays
 on top; a first build replaced the window's clip and drew the cracktro's frames over the bar), each drawn by `dp_nine2` without corners
 reading the client's rows in place (deep.c's `stretch`: an opaque row written, a repeated row copied, a row with alpha
-blended). A picture kept by D78 12.5 under it is forgotten (`pix_damage`). displayd-zenith +1,684 bytes.
+blended). A picture kept by D78 12.5 under it is forgotten (`pix_damage`). The sizes: docs/d94-render.md section 21.
 
 **The browser** (zplot.c `p_bitmap`): a bitmap NetSurf has changed twice or more (`modified`: a canvas, an animated
 picture) and drawn without repeats goes by `DPY_PIXELS` when the server says `DPYCAP_PIXELS32`: the orders before it
@@ -154,8 +154,8 @@ both servers (the base displayd, and displayd-zenith without a card, which then 
 DPYCAP_PIXELS32`). `win_pixels_planar` (win.c): each pixel's nearest pen (an 8-bit picture's 256 colours looked up
 once a call; a 32-bit picture through a 4,096-entry table by 12-bit colour, made again when the pens change; alpha
 is not blended on a chip screen), the planes written by the CPU (16 pixels a word, a row from the same source row as
-the one above copied) into a chip bitmap of the drawn size kept by the server (at most 160 KB: 545 x 436 at 4 planes
-is 119 KB), and the blitter copies it into the window's visible parts and its kept copy (`bm_copy`'s planar path;
+the one above copied) into a chip bitmap of the drawn size kept by the server between frames (at most 160 KB:
+545 x 436 at 4 planes is 119 KB; freed when its window closes or the size changes), and the blitter copies it into the window's visible parts and its kept copy (`bm_copy`'s planar path;
 with full memory protection every blit a record the kernel checks, `CON_BLIT`, D69). The server waits for the last
 frame's blits before it writes the bitmap again (`blit_idle`). Nothing new in the kernel; the program only sends
 pixels. Not built: the blitter's merge passes of c2p (section 3.2's second way), measured on the stock A1200 first.

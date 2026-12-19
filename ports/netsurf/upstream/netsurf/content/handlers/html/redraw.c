@@ -2125,7 +2125,8 @@ bool html_redraw_box(const html_content *html, struct box *box,
 /* (Zenix patch 0035) position: sticky with a top: while the page is scrolled
  * past it, the box is drawn moved down to stay that far below the view's top,
  * at most to its containing block's end, and after its siblings (over what
- * scrolls under it). html_redraw_view_y is the view's top in the redraw's
+ * scrolls under it); a fixed box (laid out in the view at the page's top)
+ * moves with the view. html_redraw_view_y is the view's top in the redraw's
  * coordinates, set by the front end before a redraw (INT_MIN: not known, the
  * box drawn where it is laid out). Only the drawing moves: a click finds the
  * box at its laid-out place */
@@ -2146,8 +2147,10 @@ static int zsticky_find(const html_content *html, struct box *b, int x, int y)
 {
 	for (; b != NULL; b = b->next) {
 		if (b->style != NULL && b->type != BOX_TEXT && b->parent != NULL &&
+				(css_computed_position(b->style) ==
+				CSS_POSITION_STICKY ||
 				css_computed_position(b->style) ==
-				CSS_POSITION_STICKY) {
+				CSS_POSITION_FIXED)) {
 			int px, py, bx, by;
 			box_coords(b->parent, &px, &py);
 			box_coords(b, &bx, &by);
@@ -2178,6 +2181,9 @@ static int zsticky_dyv(const html_content *html, const struct box *b,
 	css_fixed t = 0;
 	css_unit u = CSS_UNIT_PX;
 	const struct box *p = b->parent;
+	if (view != INT_MIN && b->style != NULL && b->type != BOX_TEXT &&
+			css_computed_position(b->style) == CSS_POSITION_FIXED)
+		return zsticky_sy > 0 ? zsticky_sy : 0;  /* (fixed: with the view) */
 	if (view == INT_MIN || b->style == NULL || p == NULL ||
 			b->type == BOX_TEXT ||
 			css_computed_position(b->style) != CSS_POSITION_STICKY ||
@@ -2249,6 +2255,7 @@ static bool zneg_pass(const html_content *html, struct box *ctx_box,
 			}
 			ox += ctx_box->x - scrollbar_get_offset(ctx_box->scroll_x);
 			oy += ctx_box->y - scrollbar_get_offset(ctx_box->scroll_y);
+			oy += zsticky_dy(html, c, oy, scale);   /* (fixed: with the view) */
 			if (!html_redraw_box(html, c, ox, oy, clip, scale, bg,
 					ctx))
 				return false;
@@ -2307,7 +2314,7 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
 			return false;
 	for (c = stuck ? box->children : NULL; c; c = c->next) {
 		int yp = y_parent + box->y - scrollbar_get_offset(box->scroll_y);
-		int dy = zsticky_dy(html, c, yp, scale);
+		int dy = zneg_in(c) ? 0 : zsticky_dy(html, c, yp, scale);
 		if (dy > 0 && !html_redraw_box(html, c, x_parent + box->x -
 				scrollbar_get_offset(box->scroll_x), yp + dy,
 				clip, scale, current_background_color, ctx))
@@ -3119,7 +3126,87 @@ bool html_redraw_box(const html_content *html, struct box *box,
 			obj_data.y /= scale;
 		}
 
-		if (!content_redraw(box->object, &obj_data, &r, ctx)) {
+		/* (Zenix patch 0035) object-fit and object-position: a
+		 * picture contained, covering (cut to its box), at its own
+		 * size or scaled down, placed by object-position (default
+		 * centred) */
+		struct rect zr = r;
+		bool zclip = false;
+		lwc_string *of = box->style != NULL &&
+				content_get_type(box->object) == CONTENT_IMAGE ?
+				css_computed_zx(box->style, CSS_ZX_OBJECT_FIT) :
+				NULL;
+		int iw = of ? content_get_width(box->object) : 0;
+		int ih = of ? content_get_height(box->object) : 0;
+		if (of != NULL && iw > 0 && ih > 0) {
+			const char *f = lwc_string_data(of);
+			float sx = (float) width / iw, sy = (float) height / ih;
+			float k = -1;
+			if (!strncasecmp(f, "contain", 7))
+				k = sx < sy ? sx : sy;
+			else if (!strncasecmp(f, "cover", 5))
+				k = sx > sy ? sx : sy;
+			else if (!strncasecmp(f, "none", 4))
+				k = scale;
+			else if (!strncasecmp(f, "scale-down", 10)) {
+				k = sx < sy ? sx : sy;
+				if (k > scale)
+					k = scale;
+			}
+			if (k > 0) {
+				int dw = (int) (iw * k + 0.5f), dh = (int) (ih * k + 0.5f);
+				float px = 0.5f, py = 0.5f;
+				int ox = -1, oy = -1;
+				lwc_string *op = css_computed_zx(box->style,
+						CSS_ZX_OBJECT_POSITION);
+				if (op != NULL) {
+					const char *p = lwc_string_data(op);
+					for (int axis = 0; axis < 2 && *p; axis++) {
+						while (*p == ' ') p++;
+						if (!strncasecmp(p, "left", 4)) { px = 0; p += 4; }
+						else if (!strncasecmp(p, "right", 5)) { px = 1; p += 5; }
+						else if (!strncasecmp(p, "top", 3)) { py = 0; p += 3; }
+						else if (!strncasecmp(p, "bottom", 6)) { py = 1; p += 6; }
+						else if (!strncasecmp(p, "center", 6)) p += 6;
+						else if ((*p >= '0' && *p <= '9') || *p == '-' || *p == '.') {
+							float v = zs_num(&p);
+							if (*p == '%') {
+								if (axis == 0) px = v / 100; else py = v / 100;
+								p++;
+							} else {
+								if (axis == 0) ox = (int) (v * scale);
+								else oy = (int) (v * scale);
+								while (*p && *p != ' ') p++;
+							}
+						} else
+							break;
+					}
+				}
+				obj_data.x = x_scrolled + padding_left + (ox >= 0 ?
+						ox : (int) ((width - dw) * px));
+				obj_data.y = y_scrolled + padding_top + (oy >= 0 ?
+						oy : (int) ((height - dh) * py));
+				obj_data.width = dw;
+				obj_data.height = dh;
+				if (dw > width || dh > height) {
+					struct rect cb = { x_scrolled + padding_left,
+						y_scrolled + padding_top,
+						x_scrolled + padding_left + width,
+						y_scrolled + padding_top + height };
+					if (zr.x0 < cb.x0) zr.x0 = cb.x0;
+					if (zr.y0 < cb.y0) zr.y0 = cb.y0;
+					if (zr.x1 > cb.x1) zr.x1 = cb.x1;
+					if (zr.y1 > cb.y1) zr.y1 = cb.y1;
+					zclip = true;
+					if (zr.x1 <= zr.x0 || zr.y1 <= zr.y0)
+						goto zfit_done;
+					if (ctx->plot->clip(ctx, &zr) != NSERROR_OK)
+						return false;
+				}
+			}
+		}
+
+		if (!content_redraw(box->object, &obj_data, &zr, ctx)) {
 			/* Show image fail */
 			/* Unicode (U+FFFC) 'OBJECT REPLACEMENT CHARACTER' */
 			const char *obj = "\xef\xbf\xbc";
@@ -3152,6 +3239,10 @@ bool html_redraw_box(const html_content *html, struct box *box,
 					    obj, sizeof(obj) - 1) != NSERROR_OK)
 				return false;
 		}
+		if (zclip && ctx->plot->clip(ctx, &r) != NSERROR_OK)
+			return false;
+zfit_done:
+		;
 	} else if (tag_type == DOM_HTML_ELEMENT_TYPE_CANVAS &&
 		   box->node != NULL &&
 		   box->flags & REPLACE_DIM) {

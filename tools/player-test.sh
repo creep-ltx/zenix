@@ -10,7 +10,7 @@
 #  - in Zenith's session: DPY_PIXELS' kept picture and its straight path onto the card checked pixel by pixel on the
 #    pretend card (ztgallery pixcheck: changed blocks, a window over it, the program's own drawing over it, another
 #    palette, the pointer over it, doubled; D113: pix32check, the 32-bit form stretched, clipped and blended, bad
-#    requests refused; after the session pixplanar, DPY_PIXELS on the chipset's screen read back); a small film played undisturbed (-v: every frame decoded, most shown, no
+#    requests refused; before the session pixplanar, DPY_PIXELS on the chipset's screen read back); a small film played undisturbed (-v: every frame decoded, most shown, no
 #    gap in its sound on this emulated 68020), screenshots of its last picture at 1x and 2x; the same film from an HTTP server on the PC
 #    (tools/host/http-test-server.py through slirp) played and seeked back (a new connection asking a Range), and
 #    through /norange/ (the server ignores ranges: read again up to the place); a WAV (sndd's state read while it
@@ -168,9 +168,10 @@ mark() { echo "send $2; echo k$1-\$((40+2))-x\\r"; echo "wait k$1-42-x ${3:-300}
     mark 3 "zenith-player -B /root/zp/s.zmv > /root/zp/b-s.txt; tail -1 /root/zp/b-s.txt" 900
     mark 4 "zenith-player -B /root/zp/bad.zmv > /root/zp/b-bad.txt; echo bad-\$?-x; grep -c refused /root/zp/b-bad.txt"
     mark 5 "zenith-player -K | head -3; zenith-player -Q; echo usage-\$?-x"; }
+    # (D113: first, while no display server runs: the chipset's screen; the server ends with its last client)
+    echo "send /bin/ztgallery /root/zp/planar.txt; echo pl-\$((40+2))-x\\r"; echo "wait pl-42-x 600"; echo "sleep 3"
     echo "send /bin/ztgallery -fb ${FBW}x${FBH}x4 -s /root/zp/s.txt; echo gal-\$((40+2))-x\\r"
     echo "wait gal-42-x ${ZP_WAIT:-2400}"
-    echo "sleep 2"; echo "send /bin/ztgallery /root/zp/planar.txt; echo pl-\$((40+2))-x\\r"; echo "wait pl-42-x 600"
     echo "sleep 2"; echo "shot end"
 } > "$OUT/zp-script.txt"
 sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2065.fs-uae"

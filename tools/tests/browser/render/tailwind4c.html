@@ -6,7 +6,8 @@
      wider than the window (the column's items stay the window's width), the page's background in a fixed box behind
      everything (z-index: -10, after the header in the source), cards in list items of a flex row (each item's
      automatic minimum: its card's width), a 120-pixel picture box beside a heading in a centred row, and text
-     shadows (an offset copy in the shadow's colour; a blur is not drawn) -->
+     shadows (an offset copy in the shadow's colour; a blur is not drawn), product pictures with object-fit and
+     object-position (contain, cover cut to its box, cover from the left, none) -->
 <style>
 *, :after, :before, ::backdrop { box-sizing: border-box; margin: 0; padding: 0 }
 body { font: 16px sans-serif; color: #123 }
@@ -29,6 +30,8 @@ li { padding-left: 12px }
 .card { height: 120px; background: #fff; border: 1px solid #99a }
 footer { background: #fff; padding: 16px 12px }
 .shadow { font-size: 28px; color: #fff; text-shadow: 2px 3px 0 #203060 }
+.fits { display: flex; gap: 10px; padding: 10px; background: #fff }
+.fits img { width: 100px; height: 100px; background: #ddd }
 .shadow2 { font-size: 20px; color: #204080; text-shadow: rgba(200, 40, 40, 0.5) 3px 3px 2px }
 </style></head><body>
 <div class="page">
@@ -46,6 +49,9 @@ footer { background: #fff; padding: 16px 12px }
         <li id="li6"><div class="card" id="c6">Klocka</div></li>
       </ul></div></section>
   </div>
+  <div class="fits" id="fits"><img src="wide.gif" style="object-fit: contain" id="f1"><img src="wide.gif"
+    style="object-fit: cover" id="f2"><img src="wide.gif" style="object-fit: cover; object-position: left top" id="f3"><img
+    src="wide.gif" style="object-fit: none; object-position: 20% 50%" id="f4"></div>
   <p class="shadow" id="sh1">Fynd i skuggan</p><p class="shadow2" id="sh2">Rött skimmer</p>
   <footer id="foot">Om oss · Villkor · Kontakt</footer>
 </div>

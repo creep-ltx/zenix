@@ -127,6 +127,9 @@ ZX_FUNCS(display_flow, CSS_ZX_DISPLAY_FLOW)
 ZX_FUNCS(aspect_ratio, CSS_ZX_ASPECT_RATIO)
 ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)
 
+ZX_FUNCS(object_fit, CSS_ZX_OBJECT_FIT)             /* (Zenix patch 0035) */
+ZX_FUNCS(object_position, CSS_ZX_OBJECT_POSITION)
+
 /* (Zenix patch 0035) text-shadow: inherited, its initial value none (NULL: a clean style takes the parent's) */
 css_error css__cascade_text_shadow(uint32_t opv, css_style *style, css_select_state *state)
 { return zx_cascade(CSS_ZX_TEXT_SHADOW, opv, style, state); }
