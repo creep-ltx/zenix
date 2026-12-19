@@ -1300,6 +1300,7 @@ long fpu_call(u32 op, u32 a, u32 b);            /* proc.c: SYS_fpu */
 void fpu_fault(u32 fv);                         /* proc.c: exc_c (the frame's format/vector word): an FPU fault
                                                  * named, the FPU left as no one's */
 long fpu_probe(void *buf);                      /* gfpu.S: boot: the idle FSAVE frame's first long, -1 without FPU */
+long fpu_fullset(void);                         /* gfpu.S: boot: 1 if FSIN runs (no FPSP needed), 0 if it traps */
 void fpu_dfp(int set);                          /* gfpu.S: a 68060's DFP bit (dfp_now its shadow) */
 int svc_any(void);           /* current is the process the service manager started (or runs) for some service */
 struct uatapi;

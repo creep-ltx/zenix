@@ -74,6 +74,20 @@ fpu_probe:
     move.l  (%a1),%d0
 1:  jmp     ctrap_off
 
+/* D105 5.1: long fpu_fullset(void): 1 if FSIN runs (an FPU with the whole 68881 set in hardware: a 6888x, Emu68's,
+ * also when the hardware table that names Emu68 is missing), 0 if it traps (a real 68040/060: Motorola's FPSP
+ * needed). Boot only, interrupts masked; the FPU is reset after it (fpu_init). */
+    .globl  fpu_fullset
+fpu_fullset:
+    moveq   #0,%d0
+    lea     1f(%pc),%a0
+    jsr     ctrap_on
+    fmove.l #0,%fp0
+    fsin.x  %fp0
+    fmove.l %fp0,%d0                /* (0: sin 0) */
+    moveq   #1,%d0
+1:  jmp     ctrap_off
+
 /* D105 5.7: void fpu_dfp(int set): a full 68060's PCR DFP bit set (FPU instructions trap: line F, format 4) or cleared */
     .globl  fpu_dfp
 fpu_dfp:

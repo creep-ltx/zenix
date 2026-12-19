@@ -151,7 +151,7 @@
 # 2,500 (guest_fault), gfpu new 200 (the FPU's save and restore); kernel.bin 243,892 -> 245,228, TOTAL 244,200 ->
 # 245,400; the mount tests' RAM disk 640 -> 638 KB.
 # 2026-12-18 (DESIGN D105 step 1, docs/d105-fpu.md 5: the FPU for ordinary processes): proc 13,050 -> 14,800 and bss
-# 13,750 -> 13,800 (lazy ownership, SYS_fpu, the fault path, fpu_init in the boot span), gfpu 200 -> 260 (the probe,
+# 13,750 -> 13,800 (lazy ownership, SYS_fpu, the fault path, fpu_init in the boot span), gfpu 200 -> 300 (the probes,
 # the 68060's DFP), main + 18 (the fault's hook); kernel.bin 247,156 -> 249,172, TOTAL 247,300 -> 249,400.
 start     4850   8200
 # 2026-11-23 (D60 stage 4): drv 3,606 -> 6,856 and bss + 85 (DRV_AUDIO and DRV_PARXFER with the plipbox's line,
@@ -247,7 +247,7 @@ random    3800    280
 sock      4700   1060
 drv       7250    724
 zine      2050     16
-gfpu        260      0
+gfpu        300      0
 cache     1800     32
 gcon      5450     17
 chips     7000     80
