@@ -82,12 +82,26 @@
 #include "zpool.h"
 #include "zslim.h"
 
+/* DESIGN D105 (docs/d105-fpu.md 9): the JavaScript build to start: the FPU build (the package zenith-web-js-fpu)
+ * where the kernel keeps an FPU for processes (fpu(FPU_INFO), system call 104: usable, or a real 68040/060 whose FPSP
+ * part the FPU build's start loads) and ZENIX_NOFPU is not set; else the soft-float one */
+#define JS_SOFT "/bin/zenith-web-js"
+#define JS_FPU "/usr/lib/fpu/zenith-web-js"
+static int __attribute__((unused)) js_fpu(void)
+{
+    static int pick = -1;
+    if (pick < 0) {
+        int i = getenv("ZENIX_NOFPU") ? 0 : sys3(104, 0, 0, 0);
+        pick = i > 0 && (i & 0x300) && access(JS_FPU, X_OK) == 0;
+    }
+    return pick;
+}
 #ifdef ZWEB_JS
 #define PROG "zenith-web-js"
 #define OTHER "/bin/zenith-web"
 #else
 #define PROG "zenith-web"
-#define OTHER "/bin/zenith-web-js"
+#define OTHER (js_fpu() ? JS_FPU : JS_SOFT)
 #endif
 #define USAGE "usage: " PROG " [-v] [-K] [-H] [-t N] [-at X Y] [URL...]\n"
 #define RES "/usr/share/zenith-web/"    /* the resources: NetSurf's CSS, about: pages, the messages */
@@ -1357,9 +1371,18 @@ int main(int argc, char **argv)
         int pid = sys_spawn(OTHER, argv, 0);
         if (pid >= 0)
             return 0;
-        dprintf(2, PROG ": " OTHER ": %s\n", strerror(-pid));
+        dprintf(2, PROG ": %s: %s\n", OTHER, strerror(-pid));
     }
 #else
+#ifndef __HAVE_68881__
+    if (!handed && js_fpu()) {          /* D105 9: the soft build typed by name hands over to the FPU build, at once */
+        argv[0] = (char *)JS_FPU;
+        int pid = sys_spawn(JS_FPU, argv, 0);
+        if (pid >= 0)
+            return 0;                   /* (as zenith-web's own switch to zenith-web-js: the caller's job ends here) */
+        dprintf(2, PROG ": %s: %s\n", JS_FPU, strerror(-pid));    /* (then this build carries on) */
+    }
+#endif
     (void)handed;                       /* (zenith-web-js follows no setting at the start) */
     zjs_cap = (size_t)set_mem << 10;
     zjs_limit = set_time * 1000u;
@@ -1550,7 +1573,7 @@ int main(int argc, char **argv)
             for (int j = 0; j < nt && k < n + 8; j++)
                 if ((handover == 2 || j == cur) && T[j]->url[0])
                     av[k++] = strdup(T[j]->url);
-            zweb_log("handing %d pages to %s", handover == 2 ? nt : 1, OTHER);
+            zweb_log("handing %d pages to %s", handover == 2 ? nt : 1, (const char *)OTHER);
         }
     }
     zdl_abort_all();
@@ -1564,7 +1587,7 @@ int main(int argc, char **argv)
     if (av) {
         int pid = sys_spawn(OTHER, av, 0);
         if (pid < 0) {                  /* the other could not start: this one again, so the pages stay open */
-            dprintf(2, PROG ": " OTHER ": %s\n", strerror(-pid));
+            dprintf(2, PROG ": %s: %s\n", OTHER, strerror(-pid));
             char self[] = "/bin/" PROG;
             av[0] = self;
             pid = sys_spawn(self, av, 0);
