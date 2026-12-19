@@ -900,6 +900,22 @@ static nserror p_bitmap(const struct redraw_context *ctx, struct bitmap *b, int 
             return NSERROR_OK;
         }
     }
+    static int nostretch = -1;
+    if (nostretch < 0) nostretch = getenv("ZWEB_NOSTRETCH") != NULL;
+    if (!rx && !ry && (w != b->w || h != b->h) && w <= 4096 && h <= 4096 && !nostretch &&
+        x >= -32768 && y >= -32768 && x <= 32767 && y <= 32767) {
+        /* (D109) a picture drawn at another size (a canvas animation's 320 x 256 frame on a 545 x 436 box): sent at
+         * its own size and stretched by the server (O_NINE without corners: the nearest pixel, the window's clip):
+         * no scaled copy made here and a third of the bytes sent (the cracktro: 3.3 s of every 17 s frame was the
+         * copy and its sending on a 68020). ZWEB_NOSTRETCH=1: the old way, for comparison */
+        zp_frac();
+        if (zp_caps & DPYCAP_SHARED) {
+            int id = upload(b, b->w, b->h, 1, 1);
+            if (id)
+                dpy_nine(P_win, id, 0, 0, 0, 0, x, y, w, h, 255);
+            return NSERROR_OK;
+        }
+    }
     int kx = rx && w < 64 ? (64 + w - 1) / w : 1, ky = ry && h < 64 ? (64 + h - 1) / h : 1;
     int id = upload(b, w, h, kx, ky);
     if (!id)

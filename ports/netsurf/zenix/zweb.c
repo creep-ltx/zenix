@@ -170,10 +170,15 @@ nserror zweb_schedule(int ms, void (*cb)(void *), void *p) { return schedule(ms,
 /* the jobs due run -> ms until the next one, -1 none */
 static int sched_run(void)
 {
+    unsigned long t0 = now_ms();
     for (int guard = 0; jobs && guard < 64; guard++) {
         unsigned long n = now_ms();
         if (jobs->at > n)
             return (int)(jobs->at - n);
+        if (guard && n - t0 >= 100)
+            return 0;                   /* (D109) the window's events between jobs after 100 ms: on a 68020 one
+                                         * animation frame of the cracktro takes 17 s, and 64 in a row kept Esc,
+                                         * clicks and the close gadget waiting for 18 minutes */
         struct job *j = jobs;
         jobs = j->next;
         void (*cb)(void *) = j->cb;
