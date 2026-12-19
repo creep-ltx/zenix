@@ -237,8 +237,8 @@ ZOOMOUT=0 SHOT_LIMIT=2400 timeout -k 20 2500 python3 tools/shot.py "$OUT/zt.fs-u
 L=$OUT/zt-serial.txt; tr -d '\r' < "$OUT/zt.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
 
 if [ "$ZT_PARTS" != kit ]; then        # (ZT_PARTS=kit: only the kit part ran)
-grep -aq "ztgallery: open 0 screen ${W}x$H caps 15" "$L"
-check "the server says RGB, alpha, smooth fonts and shared images (DPYCAP_SHARED) on the 32-bit card" $?
+grep -aq "ztgallery: open 0 screen ${W}x$H caps 31" "$L"
+check "the server says RGB, alpha, smooth fonts, shared images (DPYCAP_SHARED) and DPY_PIXELS (D78) on the 32-bit card" $?
 [ "$(grep -acE 'ztgallery: theme (daylight|heritage|undercity) 0 \((Daylight|Heritage|Undercity), [1-9][0-9]+ parts found\)' "$L")" -ge 5 ]
 check "every theme switch named the theme's parts and the kit found them (DPY_IMAGE_NAME, DPY_IMAGE_FIND, DPY_WM_STYLE2)" $?
 # c4 had the front button under the pointer; "away" leaves its window in one step of the pointer (no motion event

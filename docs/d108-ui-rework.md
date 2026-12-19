@@ -297,6 +297,9 @@ About 33 hours in all. Steps 1-3 alone answer most of the partner's words (the f
 
 ## 9. Questions for the partner
 
+Answered 2026-12-19 by the main session (delegated; docs/decisions.md): 1 as proposed, 2 one look. 3 waits for the
+partner, and with it step 3 (the panel keeps its sizes until then).
+
 1. On a 640 x 256 screen, should Zenith pick a smaller text size by itself (11 instead of 14), or always use the size
    set in Settings? (Proposed: by itself while no size is set; a size set always wins.)
 2. One compact look for everyone, or a "Compact / Roomy" choice in Settings? (Proposed: one look; a bigger text size
@@ -304,3 +307,13 @@ About 33 hours in all. Steps 1-3 alone answer most of the partner's words (the f
 3. "Bar is very wide": the top bar becomes 21 pixels instead of 32 and its window buttons as long as their names. Is
    that what you meant, or should it be as thin as Workbench's screen title bar (one line of text, about 15 pixels at
    size 11)?
+
+## 10. As built
+
+### 10.1 Step 1: every font follows the size (2026-12-19)
+
+display/zt/theme.c: after the user's settings, `F` is the UI font's size (the user's `font-ui` size, else the theme's;
+11 lines at the scale instead while the user set none and the screen is under 400 lines); bold, title and italic take
+`F`, small `F - (F + 3) / 7`, head `(9 F + 3) / 7`, mono `F` unless the user set `font-mono`'s size. The theme's font
+lines name the faces. The window titles follow through `zt_theme_publish`'s title font. docs/man/zenith.txt says the
+rule. zt-test: its caps check expected 15, the server says 31 since D78's `DPYCAP_PIXELS` (a stale check, fixed).

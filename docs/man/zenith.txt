@@ -100,8 +100,11 @@ FILES
                 pictures recoloured), wallpaper theme | colour #RRGGBB
                 | picture PATH fill|fit|centre|tile, font-ui NAME SIZE
                 and font-mono NAME SIZE (the theme's fonts replaced;
-                a proportional mono font gives way to Go Mono, so code
-                lines up),
+                every text follows font-ui's SIZE: bold, titles and
+                italics at it, small print 1/7 smaller, headings 2/7
+                bigger; without a SIZE a screen under 400 lines takes
+                11, else the theme's 14; a proportional mono font
+                gives way to Go Mono, so code lines up),
                 shadows yes|no, start COMMAND (a program started at
                 the session's start, through /bin/sh -c; at most 8).
                 The clock (DESIGN D73): clock-date short|long|off,

@@ -362,3 +362,11 @@ The partner: Zenix programs should use every tool the machine has, hardware and 
 in a safe manner. First step: the FPU for processes (68881/2, 68040/060 with Motorola's FPSP), designed in a note with
 two independent reviews before any kernel code (D105). Safety rules stay: the kernel owns and arbitrates the hardware,
 a process gets it through a claimed interface, and a machine without the part runs the same program as before.
+
+## 2026-12-19: Zenith's look reworked, steps 1 and 2 (decided by the main session, delegated)
+
+D108's design note (docs/d108-ui-rework.md) approved for its steps 1 (every font follows the size set) and 2 (the
+kit's spacing from the font); step 3 (the panel's height) waits for the partner. Two of the note's questions decided by
+the main session (delegated): while the user has set no text size, a screen under 400 lines (640 x 256) takes 11 lines
+instead of the theme's 14, and a size set always wins; one compact look for everyone, no density setting (a bigger
+text size makes everything roomier with it).

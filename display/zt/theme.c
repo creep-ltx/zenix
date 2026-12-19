@@ -450,6 +450,7 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
             t->syn[i] = t->col[from[i]];
         }
     t->acc0 = t->col[ZC_ACCENT];        /* D70 stage 12: the user's accent and fonts over the theme's */
+    int uiset = 0, monoset = 0;         /* (D108: the user named a UI, a mono size) */
     {
         struct zt_prefs p;
         zt_prefs_read(&p);
@@ -460,15 +461,32 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
         }
         if (p.font[0].name[0]) {
             strcpy(t->font[ZF_UI].name, p.font[0].name);
-            t->font[ZF_UI].size = (u8)sc(t, p.font[0].size);
+            if (p.font[0].size > 0)
+                t->font[ZF_UI].size = (u8)sc(t, p.font[0].size), uiset = 1;
         }
         if (p.font[1].name[0]) {
             strcpy(t->font[ZF_MONO].name, p.font[1].name);
-            t->font[ZF_MONO].size = (u8)sc(t, p.font[1].size);
+            if (p.font[1].size > 0)
+                t->font[ZF_MONO].size = (u8)sc(t, p.font[1].size), monoset = 1;
             strcpy(t->tfont.name, p.font[1].name);
-            t->tfont.size = (u8)sc(t, p.font[1].size);
+            t->tfont.size = t->font[ZF_MONO].size;
         }
         t->noshadow = !p.shadows;
+    }
+    /* D108 step 1 (docs/d108-ui-rework.md 4): every font role from one size, F, the UI font's lines at the scale (the
+     * user's font-ui size, else the theme's); the theme's font lines name the faces. While the user named no size, a
+     * screen under 400 lines (640 x 256) takes 11 lines instead (decided 2026-12-19, delegated) */
+    {
+        int F = t->font[ZF_UI].size;
+        if (!uiset && dpy_h > 0 && dpy_h < 400)
+            F = sc(t, 11);
+        if (F < 6) F = 6;
+        if (F > 64) F = 64;
+        t->font[ZF_UI].size = t->font[ZF_BOLD].size = t->font[ZF_TITLE].size = t->font[ZF_ITALIC].size = (u8)F;
+        t->font[ZF_SMALL].size = (u8)(F - (F + 3) / 7 < 6 ? 6 : F - (F + 3) / 7);   /* 14 -> 12, 11 -> 9, 21 -> 18 */
+        t->font[ZF_HEAD].size = (u8)((9 * F + 3) / 7);                              /* 14 -> 18, 11 -> 14, 21 -> 27 */
+        if (!monoset)
+            t->font[ZF_MONO].size = (u8)F;
     }
     if (t->tcursor == 0xFFFFFFFFu) t->tcursor = t->col[ZC_ACCENT];
     if (t->tselect == 0xFFFFFFFFu) t->tselect = t->col[ZC_SELECT];
