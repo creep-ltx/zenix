@@ -165,6 +165,7 @@ void exc_c(u32 *rb)
             kprintf("\n[kernel] pid %d (%s) overflowed its %s stack\n", current->pid, current->name,
                     bad == STK_KERNEL ? "kernel" : "user");
         mmu_fault(frame, pc);           /* D41: memory protection says where it went first */
+        fpu_fault(fv);                  /* D105 5.5: an FPU fault named, the FPU left as no one's */
         kprintf("\n[kernel] pid %d (%s) killed: vector %u pc=%p addr=%p", current->pid, current->name, vec, pc, faddr);
         if (current->csize && pc - current->code < current->csize)
             kprintf(" (code+%x)", pc - current->code);     /* D13: where in the program, wherever its code is */

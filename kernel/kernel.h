@@ -1272,8 +1272,35 @@ void guest_reset4(void);                        /* proc.c: address 4 cleared bef
 void gfpu_save(u8 *area);                       /* gfpu.S: the FPU's state into area, then the FPU reset */
 void gfpu_restore(u8 *area);                    /* gfpu.S: area's state into the FPU */
 void gfpu_reset(void);                          /* gfpu.S: the FPU reset (a null frame) */
-void gfpu_on060(void);                          /* gfpu.S: a 68060's FPU switched on (PCR's DFP cleared) */
+void gfpu_null(void);                           /* gfpu.S: a null frame restored (the FPU reset; DFP must be clear) */
 extern u8 gfpu_060;                             /* gfpu.S: the FPU is a 68060's (its PCR may have it off) */
+/* DESIGN D105 (docs/d105-fpu.md 5): the FPU for ordinary processes. fpu(op, a, b) */
+#define SYS_fpu        104
+#define FPU_INFO        0    /* -> the kind (FK_*) | FPUI_USABLE | FPUI_NEEDSP (any process, no effect) */
+#define FPU_ON          1    /* the caller becomes an FPU user -> 0, -ENODEV, -EAGAIN (the FPSP part first), -ENOMEM */
+#define FPU_LOAD        2    /* a: the FPSP part's file in memory, b: its length (step 2) */
+#define FK_NONE         0
+#define FK_68881        1
+#define FK_68882        2
+#define FK_040          3    /* a full 68040 */
+#define FK_060          4    /* a full 68060 (PCR $0430) */
+#define FK_EMU68        5
+#define FPUI_USABLE 0x100    /* FPU_ON would succeed (an FPU, and on a real 68040/060 its FPSP part loaded) */
+#define FPUI_NEEDSP 0x200    /* a real 68040/060 whose FPSP part is not loaded yet */
+extern struct proc *fpu_owner;                  /* proc.c: whose registers the FPU holds (interrupts masked) */
+extern u8 fpu_kind, fpu_eager, fpu_sp, dfp_now;
+void fpu_init(const struct bootinfo *bi);       /* proc.c, at boot */
+void fpu_take(struct proc *n);                  /* proc.c: the switch: n's registers in, the owner's saved */
+void fpu_flush(void);                           /* proc.c: the owner's saved, the FPU reset */
+void fpu_drop(struct proc *p);                  /* proc.c: p's registers dropped (interrupts masked) */
+void fpu_resumed(void);                         /* proc.c: after a ZINE take-over */
+u8 *fpu_area(void);                             /* proc.c: a zeroed area for an FPU user */
+void fpu_adopt(struct proc *c, u8 *f);          /* proc.c: c an FPU user (interrupts masked) */
+long fpu_call(u32 op, u32 a, u32 b);            /* proc.c: SYS_fpu */
+void fpu_fault(u32 fv);                         /* proc.c: exc_c (the frame's format/vector word): an FPU fault
+                                                 * named, the FPU left as no one's */
+long fpu_probe(void *buf);                      /* gfpu.S: boot: the idle FSAVE frame's first long, -1 without FPU */
+void fpu_dfp(int set);                          /* gfpu.S: a 68060's DFP bit (dfp_now its shadow) */
 int svc_any(void);           /* current is the process the service manager started (or runs) for some service */
 struct uatapi;
 int ide_atapi(struct uatapi *q);

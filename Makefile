@@ -127,7 +127,8 @@ NETDRVZX := $(NETDRVS:%=$(BUILD)/drv-%.zx)
 TESTPZX := $(BUILD)/hello.pzx $(BUILD)/crash.pzx $(BUILD)/sigtest.pzx
 # the C library's test program (DESIGN D27 section 11, tools/libc-test.sh), in the test images' /tests: its ZEXE
 # build and its ZEX2 one (libctestpure)
-TESTLIBC := $(BUILD)/libctest.zx $(BUILD)/libctest.pzx $(BUILD)/tuitest.zx $(BUILD)/lua-probe.zx $(BUILD)/make-probe.zx
+TESTLIBC := $(BUILD)/libctest.zx $(BUILD)/libctest.pzx $(BUILD)/tuitest.zx $(BUILD)/lua-probe.zx $(BUILD)/make-probe.zx \
+            $(BUILD)/fputorture.zx
 
 all: $(BUILD)/zenix.adf $(BUILD)/zenix.hdf $(TESTDRVS:%=$(BUILD)/drv-%.zx) $(BUILD)/libc-pure.a
 
@@ -1915,6 +1916,9 @@ $(BUILD)/libz.po: $(BUILD)/libz-main.po $(LIBZ_SHARED:%=$(BUILD)/%.po)
 # DESIGN D54: the program tools/zdb-test.sh debugs keeps a frame pointer (zdb's bt walks a6), its ZEX2 build too
 $(BUILD)/dbgtest.uo $(BUILD)/dbgtest.po: UCFLAGS += -fno-omit-frame-pointer -fno-optimize-sibling-calls
 $(BUILD)/zdb.uo $(BUILD)/dbgtest.uo $(BUILD)/dbgcheck.uo: kernel/dbgproto.h
+# DESIGN D105 (docs/d105-fpu.md 10.1): the FPU test (/tests/fputorture, tools/fpu-test.sh) uses the FPU only in its
+# own inline assembly and passes no floating point to libz, so it is assembled for the FPU and linked as any program
+$(BUILD)/fputorture.uo: UCFLAGS := $(subst -msoft-float,-m68881,$(UCFLAGS))
 $(BUILD)/%.uo: user/%.c user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -c $< -o $@
 $(BUILD)/%.uelf: $(BUILD)/%.uo $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
