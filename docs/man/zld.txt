@@ -6,6 +6,7 @@ NAME
 SYNOPSIS
     zld [-v] [-s stack] [-M map] [--debug=file] [--defsym=sym=value]
         [--wrap=sym] [-L dir] -o program file... [-lname...]
+        [--start-group archive... --end-group]
 
 DESCRIPTION
     Reads ELF relocatable objects (.o, as the 68k gcc, and later Zenix's
@@ -18,10 +19,14 @@ DESCRIPTION
     members that define a symbol still undefined at that point, going
     through its index again while a member it gave needs more; an archive
     is not read again for a later file's needs (put libraries last, a
-    library before the ones it uses). Then only what the program's start
-    (_start, in crt0) reaches is kept: functions and data nobody refers to
-    are left out (the build compiles one section per function). Strings
-    that are the same, or the end of another, are kept once.
+    library before the ones it uses), unless it stands in a group:
+    --start-group ... --end-group (or -( ... -)) searches the group's
+    archives again, in order, while a pass over them left new undefined
+    symbols, as GNU ld does (libraries that need each other). Then only
+    what the program's start (_start, in crt0) reaches is kept: functions
+    and data nobody refers to are left out (the build compiles one
+    section per function). Strings that are the same, or the end of
+    another, are kept once.
 
     The kind of program follows crt0, the first file: crt0.o makes a plain
     program (ZEXE: code, data, then the table of addresses the loader

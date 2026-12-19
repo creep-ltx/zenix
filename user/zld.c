@@ -171,6 +171,7 @@ struct file {
     const char *path;
     u32 size;
     int argi;                 /* its place among the inputs (the order sections are placed in) */
+    int arch;                 /* (D109) an archive (a group's end searches it again) */
 };
 static struct file *files;
 static int nfiles, curf = -1, curfd = -1;
@@ -568,6 +569,7 @@ static u32 ar_size(const u8 *h, const char *path)
         die("%s: bad archive member header", path);
     return v;
 }
+static int rescan;            /* (D109) load_archive goes over an archive of a group again: it is open already */
 static void load_archive(int f)
 {
     const char *path = files[f].path;
@@ -578,7 +580,8 @@ static void load_archive(int f)
     struct { u32 off; struct obj *o; } *mem = 0;
     int nmem = 0;
 
-    nextid += 2;              /* the archive and the first member ld opens to check it */
+    if (!rescan)
+        nextid += 2;          /* the archive and the first member ld opens to check it */
     /* the symbol index ("/") and the long name table ("//") */
     while (p + 60 <= fsz) {
         u32 sz;
@@ -2109,7 +2112,7 @@ static int u32cmp(const void *a, const void *b)
 #define ZENIX_SERIES "0.2"
 #endif
 static const char USAGE[] = "usage: zld [-v] [-s STACK] [-M MAP] [--debug=FILE] [--defsym=SYM=VALUE] [--wrap=SYM] [-L DIR] -o OUT "
-                            "FILE.o|LIB.a|-lNAME ...\n";
+                            "FILE.o|LIB.a|-lNAME|--start-group|--end-group ...\n";
 static void usage(void)
 {
     fputs(USAGE, stderr);
@@ -2484,8 +2487,8 @@ int main(int argc, char **argv)
         }
         return 0;
     }
-    int i, verbose = 0, nin = 0, ndirs = 0;
-    u32 stack = 0;
+    int i, verbose = 0, nin = 0, ndirs = 0, gstart = -1;
+    u32 stack = 0, gbefore = 0;
     struct defsym *ds;
     int nds = 0;
     const char **ins, **dirs;
@@ -2523,6 +2526,8 @@ int main(int argc, char **argv)
             ins[nin++] = a;   /* in its place among the inputs (ld processes it there) */
         } else if (!strncmp(a, "--wrap=", 7) && a[7])
             wraps[nwraps++] = a + 7;
+        else if (!strcmp(a, "--start-group") || !strcmp(a, "-(") || !strcmp(a, "--end-group") || !strcmp(a, "-)"))
+            ins[nin++] = a;   /* (D109) a group of archives, in its place among the inputs */
         else if (!strcmp(a, "-L") && i + 1 < argc)
             dirs[ndirs++] = argv[++i];
         else if (!strncmp(a, "-L", 2) && a[2])
@@ -2569,6 +2574,29 @@ int main(int argc, char **argv)
             nds++;
             continue;
         }
+        if (!strcmp(a, "--start-group") || !strcmp(a, "-(")) {
+            if (gstart >= 0)
+                die("--start-group inside a group");
+            gstart = nfiles;
+            gbefore = newundefs;
+            continue;
+        }
+        if (!strcmp(a, "--end-group") || !strcmp(a, "-)")) {
+            /* ld's lang_group_statement: the group's archives searched again while a pass left new undefined symbols
+             * (its objects are in once) */
+            if (gstart < 0)
+                die("--end-group without --start-group");
+            while (newundefs != gbefore) {
+                gbefore = newundefs;
+                rescan = 1;
+                for (k = gstart; k < nfiles; k++)
+                    if (files[k].arch)
+                        load_archive(k);
+                rescan = 0;
+            }
+            gstart = -1;
+            continue;
+        }
         if (a[0] == '-' && a[1] == 'l') {
             char *p = 0;
             for (k = 0; k < ndirs; k++) {
@@ -2592,6 +2620,7 @@ int main(int argc, char **argv)
         f = nfiles++;
         files[f].path = a;
         files[f].argi = i;
+        files[f].arch = 0;
         fd = open(a, O_RDONLY);
         if (fd < 0)
             die("%s: cannot open", a);
@@ -2603,8 +2632,10 @@ int main(int argc, char **argv)
         if (sz < 8)
             die("%s: not an object or archive (too short)", a);
         rd(f, 0, m, 8, a);
-        if (!memcmp(m, "!<arch>\n", 8))
+        if (!memcmp(m, "!<arch>\n", 8)) {
+            files[f].arch = 1;
             load_archive(f);
+        }
         else if (!memcmp(m, "\177ELF", 4)) {
             o = load_obj(f, 0, sz, xstrdup(a), 0);
             o->id = nextid;
@@ -2612,6 +2643,8 @@ int main(int argc, char **argv)
         } else if (assigns(f, a) < 0)
             die("%s: not an ELF object, an archive or a list of NAME = NUMBER; lines", a);
     }
+    if (gstart >= 0)
+        die("--start-group without --end-group");
     if (curfd >= 0)
         close(curfd);
     curfd = -1;
