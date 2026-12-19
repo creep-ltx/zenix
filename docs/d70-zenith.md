@@ -307,7 +307,8 @@ wallpaper.png|jpg
   `select-text`, `field`, `field-text`, `border`, `panel`, `panel-text`, `title-active`, `title-inactive`,
   `title-text`, `title-text-inactive`, `danger`, `ok`, `warn`, `shadow`, `desktop`, and `classic` (the 16 pens for
   classic and guest programs);
-- **metrics** in grid units or pixels: `unit 4` (the grid), `control 6` (a control's height in units: 24 pixels),
+- **metrics** in grid units or pixels (since D108 `unit`, `control`, `pad`, `gap`, `row` and `scrollbar` are least sizes: the
+  kit derives them from the UI font, docs/d108-ui-rework.md 4): `unit 4` (the grid), `control 6` (a control's height in units: 24 pixels),
   `pad 2`, `gap 2`, `radius 4` (0: square), `border 1`, `title 7`, `scrollbar 3`, `frame-insets L T R B`, the nine-part
   insets of each part (`inset button 4 4 4 4`), `bevel none|raised|sunken` and `style flat|bevel` for parts missing;
 - **fonts**: `font-ui go 14`, `font-bold go-medium 14`, `font-title go-medium 14`, `font-mono go-mono 14`,

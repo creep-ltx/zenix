@@ -1383,7 +1383,22 @@ method(ElementP, 'attachShadow', function () {
 	/* no shadow DOM: content renders in the light tree */
 	return this;
 });
-method(ElementP, 'animate', function () {
+method(ElementP, 'animate', function (frames, opts) {
+	/* (Zenix patch 0031) not run: an animation that holds its end (fill
+	 * forwards or both) leaves its last keyframe's values on the element */
+	var fill = opts && typeof opts === 'object' ? opts.fill : null, el = this;
+	try {
+		if ((fill === 'forwards' || fill === 'both') && frames && !(opts.iterations === Infinity)) {
+			var last = {};
+			if (Array.isArray(frames)) last = frames[frames.length - 1] || {};
+			else Object.keys(frames).forEach(function (k) {
+				var v = frames[k]; last[k] = Array.isArray(v) ? v[v.length - 1] : v;
+			});
+			Object.keys(last).forEach(function (k) {
+				if (k !== 'offset' && k !== 'easing' && k !== 'composite') el.style[k] = last[k];
+			});
+		}
+	} catch (e) {}
 	var anim = new EventTarget();
 	anim.finished = Promise.resolve(anim);
 	anim.ready = Promise.resolve(anim);
@@ -2668,7 +2683,7 @@ var vpAccessors = {
 	screenLeft: function () { return 0; }, screenTop: function () { return 0; }
 };
 Object.keys(vpAccessors).forEach(function (k) { def(global, k, { get: vpAccessors[k], set: function () {}, enumerable: true }); });
-global.devicePixelRatio = 1;
+def(global, 'devicePixelRatio', { get: function () { return ns.viewport()[6] / 100; }, set: function () {}, enumerable: true });	/* (Zenix patch 0027: the page's scale) */
 global.screen = {
 	get width() { return ns.viewport()[2]; }, get height() { return ns.viewport()[3]; },
 	get availWidth() { return ns.viewport()[2]; }, get availHeight() { return ns.viewport()[3]; },

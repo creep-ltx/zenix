@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Icons</title>
+<style>
+body { margin: 8px; font-size: 14px; line-height: 20px; font-family: sans-serif }
+.ico::before { content: ""; display: inline-block; width: 16px; height: 16px; background: #c33; border-radius: 3px; vertical-align: middle; margin-right: 4px }
+.dot::after { content: ""; display: inline-block; width: 8px; height: 8px; background: #3a3; border-radius: 50% }
+.mark::before { content: "*"; color: #c00; font-weight: bold }
+.lbl::after { content: attr(data-n); background: #def; padding: 0 4px; margin-left: 4px }
+.chev { display: inline-block; width: 8px; height: 8px; border-right: 2px solid #333; border-bottom: 2px solid #333; transform: rotate(-45deg) }
+</style></head><body>
+<p id="p1"><i class="ico" id="i1"></i>Settings <i class="ico" id="i2"></i>Profile</p>
+<p id="p2">Online <span class="dot" id="d1"></span> now</p>
+<p id="p3"><span class="mark" id="m1"></span> Required</p>
+<p id="p4">Messages<span class="lbl" id="l1" data-n="12"></span></p>
+<p id="p5">Next <span class="chev" id="ch"></span></p>
+</body></html>

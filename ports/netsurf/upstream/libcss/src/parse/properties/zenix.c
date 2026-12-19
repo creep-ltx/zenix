@@ -43,8 +43,9 @@ static bool zx_token(const css_token *t, char *b, size_t *n, size_t cap)
 		return zx_add(b, n, cap, d, l) && (l && d[l - 1] == '%' ? true : zx_add(b, n, cap, "%", 1));
 	case CSS_TOKEN_FUNCTION:
 		return zx_add(b, n, cap, d, l) && (l && d[l - 1] == '(' ? true : zx_add(b, n, cap, "(", 1));
+	case CSS_TOKEN_HASH:	/* (patch 0027: with its "#": a shadow's or a stop's colour) */
+		return zx_add(b, n, cap, "#", 1) && zx_add(b, n, cap, d, l);
 	case CSS_TOKEN_IDENT: case CSS_TOKEN_NUMBER: case CSS_TOKEN_DIMENSION: case CSS_TOKEN_CHAR:
-	case CSS_TOKEN_HASH:
 		return zx_add(b, n, cap, d, l);
 	default:
 		return false;
@@ -234,6 +235,16 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
 	{ "text-overflow", CSS_PROP_TEXT_OVERFLOW },
 	{ "word-break", CSS_PROP_WORD_BREAK }, { "overflow-wrap", CSS_PROP_OVERFLOW_WRAP },	/* (patch 0026) */
 	{ "word-wrap", CSS_PROP_OVERFLOW_WRAP },
+	{ "background-size", CSS_PROP_BACKGROUND_SIZE },	/* (patch 0031) */
+	/* (patch 0032) animations, run by zenith-web-js */
+	{ "animation", CSS_PROP_ANIMATION },
+	{ "animation-name", CSS_PROP_ANIMATION_NAME },
+	{ "animation-duration", CSS_PROP_ANIMATION_DURATION },
+	{ "animation-delay", CSS_PROP_ANIMATION_DELAY },
+	{ "animation-iteration-count", CSS_PROP_ANIMATION_ITERATION_COUNT },
+	{ "animation-fill-mode", CSS_PROP_ANIMATION_FILL_MODE },
+	{ "animation-timing-function", CSS_PROP_ANIMATION_TIMING_FUNCTION },
+	{ "aspect-ratio", CSS_PROP_ASPECT_RATIO },
 	/* shorthands and the rest: op 0 */
 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },
@@ -300,8 +311,92 @@ css_error css__parse_zx(css_language *c, const css_token *property, const parser
 	for (i = 0; i < sizeof zx_names / sizeof zx_names[0]; i++)
 		if (strlen(zx_names[i].name) == nl && !strncasecmp(zx_names[i].name, name, nl))
 			break;
-	if (i == sizeof zx_names / sizeof zx_names[0])
-		return CSS_PROPERTY_NOT_SET;
+	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 5 && !strncasecmp(name, "inset", 5)) {
+		/* (patch 0032) inset: top, right, bottom and left as margin's
+		 * four sides are read (the same values and codes) */
+		uint32_t at = style->used, k;
+		e = css__parse_margin(c, v, ctx, style);
+		for (k = at; e == CSS_OK && k < style->used; ) {
+			css_code_t opv = style->bytecode[k];
+			opcode_t op = getOpcode(opv), no = op == CSS_PROP_MARGIN_TOP ? CSS_PROP_TOP :
+				op == CSS_PROP_MARGIN_RIGHT ? CSS_PROP_RIGHT :
+				op == CSS_PROP_MARGIN_BOTTOM ? CSS_PROP_BOTTOM : CSS_PROP_LEFT;
+			style->bytecode[k] = (opv & ~(css_code_t) 0x3ff) | no;
+			k += !hasFlagValue(opv) && getValue(opv) == MARGIN_SET ? 3 : 1;
+		}
+		return e;
+	}
+	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 5 && !strncasecmp(name, "width", 5)) {
+		/* (patch 0032) width: fit-content, max-content, min-content
+		 * (an intrinsic width): width auto and width-keyword the word;
+		 * any other width clears it */
+		const css_token *t = parserutils_vector_peek(v, *ctx);
+		const char *w = t != NULL && t->type == CSS_TOKEN_IDENT ? lwc_string_data(t->idata) : "";
+		size_t wl = t != NULL && t->type == CSS_TOKEN_IDENT ? lwc_string_length(t->idata) : 0;
+		if (wl > 5 && !strncasecmp(w, "-moz-", 5))
+			w += 5, wl -= 5;
+		if ((wl == 11 && !strncasecmp(w, "fit-content", 11)) || (wl == 11 &&
+				!strncasecmp(w, "max-content", 11)) || (wl == 11 && !strncasecmp(w, "min-content", 11))) {
+			parserutils_vector_iterate(v, ctx);
+			e = css__stylesheet_style_appendOPV(style, CSS_PROP_WIDTH, 0, WIDTH_AUTO);
+			if (e == CSS_OK)
+				e = zx_emit(c, style, CSS_PROP_WIDTH_KEYWORD, w, wl);
+			return e;
+		}
+		e = zx_emit(c, style, CSS_PROP_WIDTH_KEYWORD, "none", 4);
+		return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
+	}
+	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 7 && !strncasecmp(name, "display", 7)) {
+		/* (patch 0032) display: flow-root, a block that holds its
+		 * floats (a new formatting context): display block and
+		 * display-flow "flow-root"; any other display clears it */
+		const css_token *t = parserutils_vector_peek(v, *ctx);
+		if (t != NULL && t->type == CSS_TOKEN_IDENT && lwc_string_length(t->idata) == 9 &&
+				!strncasecmp(lwc_string_data(t->idata), "flow-root", 9)) {
+			parserutils_vector_iterate(v, ctx);
+			e = css__stylesheet_style_appendOPV(style, CSS_PROP_DISPLAY, 0, DISPLAY_BLOCK);
+			if (e == CSS_OK)
+				e = zx_emit(c, style, CSS_PROP_DISPLAY_FLOW, "flow-root", 9);
+			return e;
+		}
+		e = zx_emit(c, style, CSS_PROP_DISPLAY_FLOW, "normal", 6);
+		return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
+	}
+	if (i == sizeof zx_names / sizeof zx_names[0]) {
+		/* (patch 0027) background and background-image: a gradient
+		 * kept as its text (background-gradient); anything else to
+		 * the usual parser, after a "none" that clears an earlier
+		 * gradient */
+		bool grad = false;
+		if (!((nl == 10 && !strncasecmp(name, "background", 10)) ||
+				(nl == 16 && !strncasecmp(name,
+				"background-image", 16))))
+			return CSS_PROPERTY_NOT_SET;
+		for (int32_t at = *ctx; ; ) {
+			const css_token *t = parserutils_vector_iterate(v, &at);
+			if (t == NULL || tokenIsChar(t, '!'))
+				break;
+			if (t->type == CSS_TOKEN_FUNCTION && t->data.len > 9 &&
+					strstr((const char *) lwc_string_data(
+					t->idata), "gradient") != NULL)
+				grad = true;
+		}
+		if (!grad) {
+			e = zx_emit(c, style, CSS_PROP_BACKGROUND_GRADIENT,
+					"none", 4);
+			if (e == CSS_OK && nl == 10)	/* (the shorthand: size too) */
+				e = zx_emit(c, style, CSS_PROP_BACKGROUND_SIZE,
+						"auto", 4);
+			return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
+		}
+		consumeWhitespace(v, ctx);
+		if (!zx_text(v, ctx, b, sizeof b, 0)) {
+			*ctx = orig;
+			return CSS_INVALID;
+		}
+		return zx_emit(c, style, CSS_PROP_BACKGROUND_GRADIENT, b,
+				strlen(b));
+	}
 	consumeWhitespace(v, ctx);
 	if (!zx_text(v, ctx, b, sizeof b, 0)) {
 		*ctx = orig;

@@ -321,6 +321,210 @@ css_select_results *box_style_of(html_content *c,
  * \todo This is currently incomplete. It just does enough to support
  * the clearfix hack. (http://www.positioniseverything.net/easyclearing.html )
  */
+/* (Zenix patch 0027) the document's counters (counter-reset and
+ * counter-increment in document order; one value a name, scopes not kept)
+ * and the depth of open quotes, for generated content */
+#define ZGEN_COUNTERS 32
+static struct { lwc_string *name; int value; } zgen_cnt[ZGEN_COUNTERS];
+static int zgen_ncnt, zgen_quotes;
+
+static int *zgen_counter(lwc_string *name)
+{
+	int i;
+	bool m;
+	for (i = 0; i < zgen_ncnt; i++)
+		if (lwc_string_caseless_isequal(zgen_cnt[i].name, name, &m) ==
+				lwc_error_ok && m)
+			return &zgen_cnt[i].value;
+	if (zgen_ncnt == ZGEN_COUNTERS)
+		return NULL;
+	zgen_cnt[zgen_ncnt].name = lwc_string_ref(name);
+	zgen_cnt[zgen_ncnt].value = 0;
+	return &zgen_cnt[zgen_ncnt++].value;
+}
+
+static void zgen_reset(void)
+{
+	while (zgen_ncnt > 0)
+		lwc_string_unref(zgen_cnt[--zgen_ncnt].name);
+	zgen_quotes = 0;
+}
+
+static void zgen_apply_counters(const css_computed_style *style)
+{
+	const css_computed_counter *c = NULL;
+	int *v;
+	if (style == NULL)
+		return;
+	if (css_computed_counter_reset(style, &c) == CSS_COUNTER_RESET_NAMED)
+		for (; c != NULL && c->name != NULL; c++)
+			if ((v = zgen_counter(c->name)) != NULL)
+				*v = FIXTOINT(c->value);
+	c = NULL;
+	if (css_computed_counter_increment(style, &c) ==
+			CSS_COUNTER_INCREMENT_NAMED)
+		for (; c != NULL && c->name != NULL; c++)
+			if ((v = zgen_counter(c->name)) != NULL)
+				*v += FIXTOINT(c->value);
+}
+
+static bool zgen_add(char **t, size_t *n, const char *s, size_t l)
+{
+	char *u = realloc(*t, *n + l + 1);
+	if (u == NULL)
+		return false;
+	memcpy(u + *n, s, l);
+	*n += l;
+	u[*n] = 0;
+	*t = u;
+	return true;
+}
+
+/* the text a pseudo element's content makes (NULL: none) */
+static char *zgen_text(dom_node *n, const css_computed_style *style)
+{
+	const css_computed_content_item *c = NULL;
+	char *t = NULL, num[16];
+	size_t len = 0;
+	if (css_computed_content(style, &c) != CSS_CONTENT_SET || c == NULL)
+		return NULL;
+	if (!zgen_add(&t, &len, "", 0))
+		return NULL;
+	for (; c->type != CSS_COMPUTED_CONTENT_NONE; c++) {
+		switch (c->type) {
+		case CSS_COMPUTED_CONTENT_STRING:
+			zgen_add(&t, &len, lwc_string_data(c->data.string),
+					lwc_string_length(c->data.string));
+			break;
+		case CSS_COMPUTED_CONTENT_ATTR: {
+			dom_string *an = NULL, *av = NULL;
+			if (dom_string_create_interned((const uint8_t *)
+					lwc_string_data(c->data.attr),
+					lwc_string_length(c->data.attr), &an) ==
+					DOM_NO_ERR) {
+				if (dom_element_get_attribute(n, an, &av) ==
+						DOM_NO_ERR && av != NULL) {
+					zgen_add(&t, &len, dom_string_data(av),
+						dom_string_byte_length(av));
+					dom_string_unref(av);
+				}
+				dom_string_unref(an);
+			}
+			break;
+		}
+		case CSS_COMPUTED_CONTENT_COUNTER:
+		case CSS_COMPUTED_CONTENT_COUNTERS: {
+			int *v = zgen_counter(c->type ==
+					CSS_COMPUTED_CONTENT_COUNTER ?
+					c->data.counter.name :
+					c->data.counters.name);
+			snprintf(num, sizeof num, "%d", v ? *v : 0);
+			zgen_add(&t, &len, num, strlen(num));
+			break;
+		}
+		case CSS_COMPUTED_CONTENT_OPEN_QUOTE:
+		case CSS_COMPUTED_CONTENT_CLOSE_QUOTE: {
+			bool open = c->type == CSS_COMPUTED_CONTENT_OPEN_QUOTE;
+			lwc_string **q = NULL;
+			int pairs = 0, d;
+			if (!open && zgen_quotes > 0)
+				zgen_quotes--;
+			d = zgen_quotes;
+			if (css_computed_quotes(style, &q) == CSS_QUOTES_STRING &&
+					q != NULL)
+				while (q[pairs * 2] != NULL && q[pairs * 2 + 1] != NULL)
+					pairs++;
+			if (pairs > 0) {
+				lwc_string *s = q[2 * (d < pairs ? d : pairs - 1) +
+						(open ? 0 : 1)];
+				zgen_add(&t, &len, lwc_string_data(s),
+						lwc_string_length(s));
+			} else {
+				/* (Firefox's for English: “ ” then ‘ ’; NetSurf's
+				 * default quotes are none, so none is these) */
+				zgen_add(&t, &len, d == 0 ?
+					(open ? "\xe2\x80\x9c" : "\xe2\x80\x9d") :
+					(open ? "\xe2\x80\x98" : "\xe2\x80\x99"), 3);
+			}
+			if (open)
+				zgen_quotes++;
+			break;
+		}
+		case CSS_COMPUTED_CONTENT_NO_OPEN_QUOTE:
+			zgen_quotes++;
+			break;
+		case CSS_COMPUTED_CONTENT_NO_CLOSE_QUOTE:
+			if (zgen_quotes > 0)
+				zgen_quotes--;
+			break;
+		default:
+			break;
+		}
+	}
+	return t;
+}
+
+/* a text box of the pseudo element's text into container (made when NULL,
+ * under parent); its trailing space kept as the box's space */
+static struct box *zgen_text_box(html_content *content, struct box *parent,
+		struct box *container, const css_computed_style *style,
+		const char *text)
+{
+	struct box *tb;
+	if (container == NULL) {
+		container = box_create(NULL, NULL, false, NULL, NULL, NULL,
+				NULL, content->bctx);
+		if (container == NULL)
+			return NULL;
+		container->type = BOX_INLINE_CONTAINER;
+		box_add_child(parent, container);
+	}
+	tb = box_create(NULL, (css_computed_style *) style, false, NULL, NULL,
+			NULL, NULL, content->bctx);
+	if (tb == NULL)
+		return NULL;
+	tb->type = BOX_TEXT;
+	tb->text = talloc_strdup(content->bctx, text);
+	if (tb->text == NULL)
+		return NULL;
+	tb->length = strlen(tb->text);
+	if (tb->length > 1 && tb->text[tb->length - 1] == ' ') {
+		tb->space = UNKNOWN_WIDTH;
+		tb->length--;
+	}
+	box_add_child(container, tb);
+	return tb;
+}
+
+/* an inline pseudo element: an inline box with its text and its end (so
+ * its padding, border and background are drawn), or an inline block,
+ * into the inline container ic */
+static void zgen_inline(html_content *content, struct box *ic,
+		const css_computed_style *style, const char *text, bool block)
+{
+	struct box *b = box_create(NULL, (css_computed_style *) style, false,
+			NULL, NULL, NULL, NULL, content->bctx), *e;
+	if (b == NULL)
+		return;
+	b->type = block ? BOX_INLINE_BLOCK : BOX_INLINE;
+	box_add_child(ic, b);
+	if (block) {
+		/* (patch 0031: an empty one too, an icon sized by CSS) */
+		if (text[0] != 0)
+			zgen_text_box(content, b, NULL, style, text);
+		return;
+	}
+	zgen_text_box(content, NULL, ic, style, text);
+	e = box_create(NULL, (css_computed_style *) style, false, NULL, NULL,
+			NULL, NULL, content->bctx);
+	if (e == NULL)
+		return;
+	e->type = BOX_INLINE_END;
+	box_add_child(ic, e);
+	b->inline_end = e;
+	e->inline_end = b;
+}
+
 static void
 box_construct_generate(dom_node *n,
 		       html_content *content,
@@ -328,42 +532,102 @@ box_construct_generate(dom_node *n,
 		       const css_computed_style *style)
 {
 	struct box *gen = NULL;
-	enum css_display_e computed_display;
+	enum css_display_e d;
 	const css_computed_content_item *c_item;
+	char *text;
+	bool flex = box->type == BOX_FLEX || box->type == BOX_INLINE_FLEX;
 
-	/* Nothing to generate if the parent box is not a block */
-	if (box->type != BOX_BLOCK)
-		return;
-
-	/* To determine if an element has a pseudo element, we select
-	 * for it and test to see if the returned style's content
-	 * property is set to normal. */
+	/* (Zenix patch 0027) content generated: its text in an inline text
+	 * box (in the box's inline container, or after an inline box), in an
+	 * inline block or a block of its own for those displays; counters
+	 * and quotes kept in document order. NetSurf 3.11 made only an empty
+	 * block (the clearfix hack). */
 	if (style == NULL ||
 			css_computed_content(style, &c_item) ==
-			CSS_CONTENT_NORMAL) {
-		/* No pseudo element */
+			CSS_CONTENT_NORMAL ||
+			css_computed_content(style, &c_item) ==
+			CSS_CONTENT_NONE)
 		return;
-	}
+	if (box->type != BOX_BLOCK && box->type != BOX_INLINE_BLOCK &&
+			box->type != BOX_TABLE_CELL && !flex &&
+			box->type != BOX_INLINE)
+		return;
+	d = ns_computed_display(style, false);
+	if (d == CSS_DISPLAY_NONE)
+		return;
+	zgen_apply_counters(style);
+	text = zgen_text(n, style);
+	if (text == NULL)
+		return;
 
-	/* create box for this element */
-	computed_display = ns_computed_display(style, box_is_root(n));
-	if (computed_display == CSS_DISPLAY_BLOCK ||
-			computed_display == CSS_DISPLAY_TABLE) {
-		/* currently only support block level boxes */
-
+	if (box->type == BOX_INLINE) {
+		/* after the inline box (::before) or its last child
+		 * (::after, before its INLINE_END comes) */
+		if ((text[0] != 0 || d == CSS_DISPLAY_INLINE_BLOCK) &&
+				box->parent != NULL &&
+				box->parent->type == BOX_INLINE_CONTAINER)
+			zgen_inline(content, box->parent, style, text,
+					d == CSS_DISPLAY_INLINE_BLOCK);
+	} else if (flex || d == CSS_DISPLAY_BLOCK || d == CSS_DISPLAY_TABLE ||
+			d == CSS_DISPLAY_FLEX || d == CSS_DISPLAY_LIST_ITEM ||
+			css_computed_position(style) == CSS_POSITION_ABSOLUTE ||
+			css_computed_position(style) == CSS_POSITION_FIXED ||
+			css_computed_float(style) == CSS_FLOAT_LEFT ||
+			css_computed_float(style) == CSS_FLOAT_RIGHT) {
 		/** \todo Not wise to drop const from the computed style */
 		gen = box_create(NULL, (css_computed_style *) style,
 				false, NULL, NULL, NULL, NULL, content->bctx);
-		if (gen == NULL) {
-			return;
+		if (gen != NULL) {
+			gen->type = BOX_BLOCK;
+			if (css_computed_float(style) == CSS_FLOAT_LEFT ||
+					css_computed_float(style) ==
+					CSS_FLOAT_RIGHT) {
+				/* (as box_construct_element floats one) */
+				struct box *flt = box_create(NULL, NULL, false,
+						NULL, NULL, NULL, NULL,
+						content->bctx);
+				struct box *ic = box->last != NULL &&
+					box->last->type == BOX_INLINE_CONTAINER ?
+					box->last : NULL;
+				if (flt != NULL && ic == NULL) {
+					ic = box_create(NULL, NULL, false, NULL,
+						NULL, NULL, NULL, content->bctx);
+					if (ic != NULL) {
+						ic->type = BOX_INLINE_CONTAINER;
+						box_add_child(box, ic);
+					}
+				}
+				if (flt != NULL && ic != NULL) {
+					flt->type = css_computed_float(style) ==
+						CSS_FLOAT_LEFT ? BOX_FLOAT_LEFT :
+						BOX_FLOAT_RIGHT;
+					box_add_child(ic, flt);
+					box_add_child(flt, gen);
+				}
+			} else {
+				box_add_child(box, gen);
+			}
+			if (text[0] != 0)
+				zgen_text_box(content, gen, NULL, style, text);
 		}
-
-		/* set box type from computed display */
-		gen->type = box_map[ns_computed_display(
-				style, box_is_root(n))];
-
-		box_add_child(box, gen);
+	} else if (text[0] != 0 || d == CSS_DISPLAY_INLINE_BLOCK) {
+		struct box *ic = box->last != NULL &&
+				box->last->type == BOX_INLINE_CONTAINER ?
+				box->last : NULL;
+		if (ic == NULL) {
+			ic = box_create(NULL, NULL, false, NULL, NULL, NULL,
+					NULL, content->bctx);
+			if (ic == NULL) {
+				free(text);
+				return;
+			}
+			ic->type = BOX_INLINE_CONTAINER;
+			box_add_child(box, ic);
+		}
+		zgen_inline(content, ic, style, text,
+				d == CSS_DISPLAY_INLINE_BLOCK);
 	}
+	free(text);
 }
 
 
@@ -643,7 +907,10 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 	if (box->type == BOX_INLINE_BLOCK && props.node_is_root == false &&
 			box->gadget != NULL &&
 			(box->gadget->type == GADGET_TEXTBOX ||
-			box->gadget->type == GADGET_PASSWORD) &&
+			box->gadget->type == GADGET_PASSWORD ||
+			box->gadget->type == GADGET_SUBMIT ||	/* (patch 0032) */
+			box->gadget->type == GADGET_RESET ||
+			box->gadget->type == GADGET_BUTTON) &&
 			(props.containing_block->type == BOX_FLEX ||
 			props.containing_block->type == BOX_INLINE_FLEX) &&
 			css_computed_position(box->style) !=
@@ -651,8 +918,16 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 			css_computed_position(box->style) != CSS_POSITION_FIXED)
 		box->type = BOX_BLOCK;
 
-	/* Handle the :before pseudo element */
-	if (!(box->flags & IS_REPLACED)) {
+	/* (Zenix patch 0027) the element's counters, then its ::before */
+	if (props.node_is_root)
+		zgen_reset();
+	if (box->type != BOX_NONE && ns_computed_display(box->style,
+			props.node_is_root) != CSS_DISPLAY_NONE)
+		zgen_apply_counters(box->style);
+
+	/* Handle the :before pseudo element (an inline box's once it is in
+	 * its inline container, below) */
+	if (!(box->flags & IS_REPLACED) && box->type != BOX_INLINE) {
 		box_construct_generate(ctx->n, ctx->content, box,
 				box->styles->styles[CSS_PSEUDO_ELEMENT_BEFORE]);
 	}
@@ -751,6 +1026,10 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 		assert(props.inline_container != NULL);
 
 		box_add_child(props.inline_container, box);
+		if (box->type == BOX_INLINE && !(box->flags & IS_REPLACED) &&
+				*convert_children)
+			box_construct_generate(ctx->n, ctx->content, box,
+				box->styles->styles[CSS_PSEUDO_ELEMENT_BEFORE]);
 	} else {
 		if (ns_computed_display(box->style, props.node_is_root) ==
 				CSS_DISPLAY_LIST_ITEM) {
@@ -978,7 +1257,17 @@ static void box_construct_element_after(dom_node *n, html_content *content)
 		if (err != DOM_NO_ERR)
 			return;
 
-		if (has_children == false ||
+		/* (Zenix patch 0031: an empty inline element with generated
+		 * content, an icon <i>, gets its end and its ::after too) */
+		const css_computed_content_item *ci;
+		bool gen = box->styles != NULL &&
+			((box->styles->styles[CSS_PSEUDO_ELEMENT_BEFORE] != NULL &&
+			css_computed_content(box->styles->styles[
+			CSS_PSEUDO_ELEMENT_BEFORE], &ci) == CSS_CONTENT_SET) ||
+			(box->styles->styles[CSS_PSEUDO_ELEMENT_AFTER] != NULL &&
+			css_computed_content(box->styles->styles[
+			CSS_PSEUDO_ELEMENT_AFTER], &ci) == CSS_CONTENT_SET));
+		if ((has_children == false && !gen) ||
 				(box->flags & CONVERT_CHILDREN) == 0) {
 			/* No children, or didn't want children converted */
 			return;
@@ -1001,6 +1290,11 @@ static void box_construct_element_after(dom_node *n, html_content *content)
 			box_add_child(props.containing_block,
 					props.inline_container);
 		}
+
+		/* (Zenix patch 0027) an inline box's ::after, before its end */
+		if (!(box->flags & IS_REPLACED) && box->styles != NULL)
+			box_construct_generate(n, content, box,
+				box->styles->styles[CSS_PSEUDO_ELEMENT_AFTER]);
 
 		inline_end = box_create(NULL, box->style, false,
 				box->href, box->target, box->title,

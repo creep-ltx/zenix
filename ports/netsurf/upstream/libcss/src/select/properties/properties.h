@@ -45,6 +45,18 @@ PROPERTY_FUNCS(box_shadow);
 PROPERTY_FUNCS(text_overflow);
 PROPERTY_FUNCS(word_break);
 PROPERTY_FUNCS(overflow_wrap);
+PROPERTY_FUNCS(background_gradient);
+PROPERTY_FUNCS(background_size);
+PROPERTY_FUNCS(animation);
+PROPERTY_FUNCS(animation_name);
+PROPERTY_FUNCS(animation_duration);
+PROPERTY_FUNCS(animation_delay);
+PROPERTY_FUNCS(animation_iteration_count);
+PROPERTY_FUNCS(animation_fill_mode);
+PROPERTY_FUNCS(animation_timing_function);
+PROPERTY_FUNCS(display_flow);
+PROPERTY_FUNCS(aspect_ratio);
+PROPERTY_FUNCS(width_keyword);
 
 PROPERTY_FUNCS(align_items);
 PROPERTY_FUNCS(align_self);

@@ -659,14 +659,16 @@ static void edited_at(u32 pos)          /* the states after pos's line are not k
 }
 
 /* ================================================================ layout and drawing */
+/* the find bar's label column: its widest label and a gap (D108: was a fixed 64 pixels) */
+static int labw(void) { return zt_textw(ZF_UI, "Replace", 7) + 2 * U; }
 static void layout(void)
 {
     U = zt_th.unit;
     fh = zt_font[ZF_MONO].height;
     lh = fh + (zt_th.q > 2 ? 3 : 2);
-    tbh = zt_th.control + U;
-    sth = zt_font[ZF_SMALL].height + 2 * U;
-    bbh = !bar ? 0 : bar == 2 ? 2 * (zt_th.control + U) + U : zt_th.control + 2 * U;
+    tbh = zt_th.control + 2;            /* (D108: the kit's tabs, bar and status line) */
+    sth = zt_th.status > 0 ? zt_th.status : zt_font[ZF_SMALL].height + 2 * U;
+    bbh = !bar ? 0 : bar == 2 ? 2 * (zt_th.control + U) + U : zt_th.bar > 0 ? zt_th.bar : zt_th.control + 2 * U;
     oph = outon ? 8 * (zt_font[ZF_SMALL].height + 1) + 2 * U : 0;
     sbw = zt_th.scrollbar;
     char d[12];
@@ -953,7 +955,7 @@ static void draw_bar(void)
     zt_fill(win, 0, y, W, 1, C(ZC_BORDER));
     int rows = bar == 2 ? 2 : 1;
     for (int r = 0; r < rows; r++) {
-        int f = bar == 3 ? 3 : r + 1, fy = y + U + r * (ch + U), lw = 16 * U;
+        int f = bar == 3 ? 3 : r + 1, fy = y + U + r * (ch + U), lw = labw();
         const char *lab = f == 1 ? "Find" : f == 2 ? "Replace" : "Line";
         zt_text(win, ZF_UI, 2 * U, fy + (ch - zt_font[ZF_UI].height) / 2, C(ZC_TEXT), (int)C(ZC_WINDOW), lab,
                 (int)strlen(lab));
@@ -975,10 +977,10 @@ static void draw_bar(void)
         int nb = f == 1 ? 3 : f == 2 ? 2 : 0;
         for (int i = 0; i < nb; i++) {
             const char *bt = f == 1 ? b1[i] : b2[i];
-            int bw = zt_textw(ZF_BOLD, bt, (int)strlen(bt)) + 6 * U;
+            int bw = zt_textw(ZF_BOLD, bt, (int)strlen(bt)) + 4 * U;
             if (bx + bw > W - U) break;
             zt_part(win, (f == 1 && i == 2 && fcase) || (f == 1 && i == 1) ? ZP_DEF : ZP_BUTTON, bx, fy, bw, ch);
-            zt_text(win, ZF_BOLD, bx + 3 * U, fy + (ch - zt_font[ZF_BOLD].height) / 2,
+            zt_text(win, ZF_BOLD, bx + 2 * U, fy + (ch - zt_font[ZF_BOLD].height) / 2,
                     (f == 1 && i == 2 && fcase) || (f == 1 && i == 1) ? C(ZC_ACCENT_TEXT) : C(ZC_TEXT), -1, bt,
                     (int)strlen(bt));
             bx += bw + U;
@@ -2197,14 +2199,14 @@ static void click(const struct dpyev *e)
     }
     if (bar && y >= H - sth - bbh && y < H - sth) {     /* the bar: a field or a button */
         int ch = zt_th.control, r = (y - (H - sth - bbh) - U) / (ch + U), f = bar == 3 ? 3 : r + 1;
-        int fx = 2 * U + 16 * U, fwid = W / 2 - fx;
+        int fx = 2 * U + labw(), fwid = W / 2 - fx;
         if (fwid < 40 * U) fwid = W - fx - 50 * U > 20 * U ? W - fx - 50 * U : 20 * U;
         if (x < fx + fwid) { bfield = f; return; }
         int bx = fx + fwid + 2 * U;
         static const char *const b1[3] = { "Previous", "Next", "Aa" }, *const b2[2] = { "Replace", "All" };
         for (int i = 0; i < (f == 1 ? 3 : f == 2 ? 2 : 0); i++) {
             const char *bt = f == 1 ? b1[i] : b2[i];
-            int bw = zt_textw(ZF_BOLD, bt, (int)strlen(bt)) + 6 * U;
+            int bw = zt_textw(ZF_BOLD, bt, (int)strlen(bt)) + 4 * U;
             if (x >= bx && x < bx + bw) {
                 if (f == 1) { if (i == 0) find_go(1, 0); else if (i == 1) find_go(0, 0); else fcase = !fcase; }
                 else { if (i == 0) replace_one(); else replace_all(); }

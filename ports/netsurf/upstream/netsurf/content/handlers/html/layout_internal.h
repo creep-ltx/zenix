@@ -164,6 +164,32 @@ static inline bool lh__box_is_object(const struct box *b)
 	       (b->flags & (IFRAME | REPLACE_DIM));
 }
 
+/** Layout helper: a block box laid out in columns (column-count or
+ * column-width not auto: Zenix patch 0032). */
+static inline bool lh__box_is_multicol(const struct box *b)
+{
+	int32_t n;
+	css_fixed w;
+	css_unit u;
+	if (b->type != BOX_BLOCK || b->style == NULL || b->object ||
+			b->gadget)
+		return false;
+	return (css_computed_column_count(b->style, &n) ==
+			CSS_COLUMN_COUNT_SET && n > INTTOFIX(1)) ||
+		css_computed_column_width(b->style, &w, &u) ==
+			CSS_COLUMN_WIDTH_SET;
+}
+
+/** Layout helper: a block that starts a block formatting context of its own
+ * besides overflow (Zenix patch 0032): columns, display: flow-root */
+static inline bool lh__box_new_bfc(const struct box *b)
+{
+	lwc_string *f;
+	return lh__box_is_multicol(b) || (b->type == BOX_BLOCK && b->style &&
+		(f = css_computed_zx(b->style, CSS_ZX_DISPLAY_FLOW)) != NULL &&
+		lwc_string_length(f) == 9);
+}
+
 /** Layout helper: Check whether box is replaced. */
 static inline bool lh__box_is_replace(const struct box *b)
 {
@@ -503,8 +529,14 @@ static inline void layout_find_dimensions(
 		htype = css_computed_height(style, &value, &unit);
 
 		if (htype == CSS_HEIGHT_SET) {
-			if (unit == CSS_UNIT_PCT) {
-				enum css_height_e cbhtype;
+			/* (Zenix patch 0032) a calc() with a percentage: of
+			 * the containing block's height, as a percentage is */
+			bool pcalc = unit == CSS_UNIT_CALC &&
+				css_unit_calc2device_px(style, unit_len_ctx,
+					value, 0) != css_unit_calc2device_px(
+					style, unit_len_ctx, value, 1000);
+			if (unit == CSS_UNIT_PCT || pcalc) {
+				enum css_height_e cbhtype = CSS_HEIGHT_AUTO;
 
 				if (css_computed_position(box->style) ==
 						CSS_POSITION_ABSOLUTE &&
@@ -555,14 +587,22 @@ static inline void layout_find_dimensions(
 					 * containing block has a valid
 					 * specified height.
 					 * (CSS 2.1 Section 10.5) */
-					*height = FPCT_OF_INT_TOINT(value,
+					*height = pcalc ? FIXTOINT(
+						css_unit_calc2device_px(style,
+						unit_len_ctx, value,
+						containing_block->height)) :
+						FPCT_OF_INT_TOINT(value,
 						containing_block->height);
 				} else if ((!box->parent ||
 						!box->parent->parent) &&
 						viewport_height >= 0) {
 					/* If root element or it's child
 					 * (HTML or BODY) */
-					*height = FPCT_OF_INT_TOINT(value,
+					*height = pcalc ? FIXTOINT(
+						css_unit_calc2device_px(style,
+						unit_len_ctx, value,
+						viewport_height)) :
+						FPCT_OF_INT_TOINT(value,
 							viewport_height);
 				} else {
 					/* precentage height not permissible

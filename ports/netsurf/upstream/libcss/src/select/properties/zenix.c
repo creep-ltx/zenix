@@ -113,3 +113,16 @@ css_error css__compose_##pname(const css_computed_style *parent, const css_compu
 
 ZX_IFUNCS(word_break, CSS_ZX_WORD_BREAK)
 ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)
+
+ZX_FUNCS(background_gradient, CSS_ZX_BACKGROUND_GRADIENT)       /* (Zenix patch 0027) */
+ZX_FUNCS(background_size, CSS_ZX_BACKGROUND_SIZE)       /* (Zenix patch 0031) */
+ZX_FUNCS(animation, CSS_ZX_ANIMATION)	/* (Zenix patch 0032) */
+ZX_FUNCS(animation_name, CSS_ZX_ANIMATION_NAME)
+ZX_FUNCS(animation_duration, CSS_ZX_ANIMATION_DURATION)
+ZX_FUNCS(animation_delay, CSS_ZX_ANIMATION_DELAY)
+ZX_FUNCS(animation_iteration_count, CSS_ZX_ANIMATION_ITERATION_COUNT)
+ZX_FUNCS(animation_fill_mode, CSS_ZX_ANIMATION_FILL_MODE)
+ZX_FUNCS(animation_timing_function, CSS_ZX_ANIMATION_TIMING_FUNCTION)
+ZX_FUNCS(display_flow, CSS_ZX_DISPLAY_FLOW)
+ZX_FUNCS(aspect_ratio, CSS_ZX_ASPECT_RATIO)
+ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)

@@ -1,0 +1,1173 @@
+Zenix patch 0031: animations' end states, backgrounds, icons, form sizes, outlines (DESIGN D106, docs/d94-render.md section 15)
+
+What, in both browsers:
+- css.c: every style sheet's text is kept whole until its conversion (zenith-web too, was zenith-web-js only), and
+  nscss_animation_ends() adds to each rule whose animation ends held (animation-fill-mode forwards or both, a
+  finite count) its @keyframes' last keyframe (100% or to) declarations: animations are not run, and a fade-in
+  from opacity 0 stayed hidden. Without a fill the end state is the element's own style already; a transition's end
+  state is the style its class change gives. runtime.js: Element.animate() with fill forwards/both leaves its last
+  keyframe's values in the element's style.
+- css.c's same pass: background declarations libcss 0.9.2 cannot read written so it can: "background: ... position
+  / size ..." with the size as background-size, and positions with offsets from their sides ("right 10px top
+  5px") as calc(100% - 10px) 5px. libcss: background-size kept as text (the shorthand resets it to auto; a
+  property's own first emission now stays when the usual parser adds to it: patch 0027's "none" gradient of a
+  plain background was lost); redraw.c sizes a background picture by it (cover, contain, lengths, percentages,
+  auto in ratio) and places calc() positions against the area less the picture.
+- box_construct.c: an empty inline element with generated content (an icon <i>, a status dot) gets it, its
+  end and its ::after; an empty inline-block pseudo element (an icon sized and coloured by CSS) is made too.
+- layout.c, hints.c: a textarea sized by its cols and rows (20 x 2 by default) as Firefox: cols of 0.6 em (the Go
+  Mono family's character) and 14 pixels more, rows of its line height and 2 more (they were presentational
+  hints: cols ex wide, rows em tall).
+- redraw.c, redraw_border.c: dashed and dotted outlines as the borders draw them; dots of 3 pixels and more round.
+- libcss flex.c: a number after flex's grow is its shrink ("flex: 1 0 0%" was read as grow 1 and basis 0, its 0%
+  then refused and the declaration dropped). layout_flex.c: the flex base size stays as the basis gives it (upstream
+  raised it to the content's minimum, so "flex: 1 0 0%" items shared space by their content), the automatic
+  minimum (min-width auto, overflow visible) holds only the hypothetical and resolved sizes (min-width: 0 lets an
+  item shrink below its content), and min-/max-width are compared with the outer size plus padding and border.
+- layout.c: a table's given width is its border box's: its padding is inside it too.
+Why: the render harness's pages and real ones (fade-ins, slide-ins on landing pages).
+From: Zenix (2026-12-18).
+
+--- a/libcss/include/libcss/properties.h
++++ b/libcss/include/libcss/properties.h
+@@ -164,6 +164,7 @@ enum css_properties_e {
+ 	CSS_PROP_WORD_BREAK			= 0x092,	/* (Zenix patch 0026) */
+ 	CSS_PROP_OVERFLOW_WRAP			= 0x093,
+ 	CSS_PROP_BACKGROUND_GRADIENT		= 0x094,	/* (Zenix patch 0027) */
++	CSS_PROP_BACKGROUND_SIZE		= 0x095,	/* (Zenix patch 0031) */
+ 
+ 	CSS_N_PROPERTIES
+ };
+@@ -178,6 +179,7 @@ enum css_zx_e {
+ 	CSS_ZX_TRANSFORM, CSS_ZX_BOX_SHADOW, CSS_ZX_TEXT_OVERFLOW,	/* (Zenix patch 0025) */
+ 	CSS_ZX_WORD_BREAK, CSS_ZX_OVERFLOW_WRAP,	/* (Zenix patch 0026; inherited) */
+ 	CSS_ZX_BACKGROUND_GRADIENT,	/* (Zenix patch 0027) */
++	CSS_ZX_BACKGROUND_SIZE,		/* (Zenix patch 0031) */
+ 	CSS_ZX_N
+ };
+ 
+--- a/libcss/src/parse/important.c
++++ b/libcss/src/parse/important.c
+@@ -99,7 +99,7 @@ void css__make_style_important(css_style *style)
+ 			case CSS_PROP_BORDER_BOTTOM_RIGHT_RADIUS: case CSS_PROP_BORDER_BOTTOM_LEFT_RADIUS:
+ 			case CSS_PROP_TRANSFORM: case CSS_PROP_BOX_SHADOW: case CSS_PROP_TEXT_OVERFLOW:
+ 			case CSS_PROP_WORD_BREAK: case CSS_PROP_OVERFLOW_WRAP:
+-			case CSS_PROP_BACKGROUND_GRADIENT:
++			case CSS_PROP_BACKGROUND_GRADIENT: case CSS_PROP_BACKGROUND_SIZE:
+ 				if (value == ZX_SET)
+ 					offset++; /* (Zenix patch 0024) string table entry */
+ 				break;
+--- a/libcss/src/parse/language.c
++++ b/libcss/src/parse/language.c
+@@ -1858,8 +1858,13 @@ css_error parseProperty(css_language *c, const css_token *property,
+ 		return error;
+ 	error = css__parse_zx(c, property, vector, ctx, style);
+ 	if (error == CSS_PROPERTY_NOT_SET) {
+-		css__stylesheet_style_destroy(style);
+-		style = NULL;
++		/* (Zenix patch 0031: what it put first stays, the usual
++		 * handler adds to it: a background's "none" gradient and
++		 * "auto" size before the shorthand's own values) */
++		if (style->used == 0) {
++			css__stylesheet_style_destroy(style);
++			style = NULL;
++		}
+ 	} else {
+ 		if (error != CSS_OK) {
+ 			css__stylesheet_style_destroy(style);
+@@ -1877,17 +1882,22 @@ css_error parseProperty(css_language *c, const css_token *property,
+ 				&match) == lwc_error_ok && match)
+ 			break;
+ 	}
+-	if (i == LAST_PROP + 1)
++	if (i == LAST_PROP + 1) {
++		if (style != NULL)
++			css__stylesheet_style_destroy(style);
+ 		return CSS_INVALID;
++	}
+ 
+ 	/* Get handler */
+ 	handler = property_handlers[i - FIRST_PROP];
+ 	assert(handler != NULL);
+ 
+ 	/* allocate style */
+-	error = css__stylesheet_style_create(c->sheet, &style);
+-	if (error != CSS_OK)
+-		return error;
++	if (style == NULL) {
++		error = css__stylesheet_style_create(c->sheet, &style);
++		if (error != CSS_OK)
++			return error;
++	}
+ 
+ 	assert (style != NULL);
+ 
+--- a/libcss/src/parse/properties/background_position.c
++++ b/libcss/src/parse/properties/background_position.c
+@@ -125,7 +125,9 @@ css_error css__parse_background_position(css_language *c,
+ 				parserutils_vector_iterate(vector, ctx);
+ 			} else if (token->type == CSS_TOKEN_DIMENSION ||
+ 					token->type == CSS_TOKEN_NUMBER ||
+-					token->type == CSS_TOKEN_PERCENTAGE) {
++					token->type == CSS_TOKEN_PERCENTAGE ||
++					/* (Zenix patch 0031: calc(), as any length) */
++					token->type == CSS_TOKEN_FUNCTION) {
+ 				error = css__parse_unit_specifier(c, vector, ctx,
+ 						UNIT_PX, &length[i], &unit[i]);
+ 				if (error != CSS_OK) {
+--- a/libcss/src/parse/properties/flex.c
++++ b/libcss/src/parse/properties/flex.c
+@@ -123,6 +123,15 @@ css_error css__parse_flex(css_language *c,
+ 			   (error = css__parse_flex_grow(c, vector,
+ 				ctx, grow_style)) == CSS_OK) {
+ 			grow = false;
++		} else if (!grow && shrink && token != NULL &&
++				token->type == CSS_TOKEN_NUMBER &&
++			   (error = css__parse_flex_shrink(c, vector,
++				ctx, shrink_style)) == CSS_OK) {
++			/* (Zenix patch 0031: a number after the grow is the
++			 * shrink: "flex: 1 0 0%" was read as grow 1, basis 0
++			 * and a shrink of 0% refused, so the declaration
++			 * was dropped) */
++			shrink = false;
+ 		} else if ((basis) && 
+ 			   (error = css__parse_flex_basis(c, vector, 
+ 				ctx, basis_style)) == CSS_OK) {
+--- a/libcss/src/parse/properties/zenix.c
++++ b/libcss/src/parse/properties/zenix.c
+@@ -235,6 +235,7 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
+ 	{ "text-overflow", CSS_PROP_TEXT_OVERFLOW },
+ 	{ "word-break", CSS_PROP_WORD_BREAK }, { "overflow-wrap", CSS_PROP_OVERFLOW_WRAP },	/* (patch 0026) */
+ 	{ "word-wrap", CSS_PROP_OVERFLOW_WRAP },
++	{ "background-size", CSS_PROP_BACKGROUND_SIZE },	/* (patch 0031) */
+ 	/* shorthands and the rest: op 0 */
+ 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
+ 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },
+@@ -323,6 +324,9 @@ css_error css__parse_zx(css_language *c, const css_token *property, const parser
+ 		if (!grad) {
+ 			e = zx_emit(c, style, CSS_PROP_BACKGROUND_GRADIENT,
+ 					"none", 4);
++			if (e == CSS_OK && nl == 10)	/* (the shorthand: size too) */
++				e = zx_emit(c, style, CSS_PROP_BACKGROUND_SIZE,
++						"auto", 4);
+ 			return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
+ 		}
+ 		consumeWhitespace(v, ctx);
+--- a/libcss/src/select/dispatch.c
++++ b/libcss/src/select/dispatch.c
+@@ -614,5 +614,9 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
+ 	{
+ 		PROPERTY_FUNCS(background_gradient),	/* (Zenix patch 0027) */
+ 		0,
++	},
++	{
++		PROPERTY_FUNCS(background_size),	/* (Zenix patch 0031) */
++		0,
+ 	}
+ };
+--- a/libcss/src/select/properties/properties.h
++++ b/libcss/src/select/properties/properties.h
+@@ -46,6 +46,7 @@ PROPERTY_FUNCS(text_overflow);
+ PROPERTY_FUNCS(word_break);
+ PROPERTY_FUNCS(overflow_wrap);
+ PROPERTY_FUNCS(background_gradient);
++PROPERTY_FUNCS(background_size);
+ 
+ PROPERTY_FUNCS(align_items);
+ PROPERTY_FUNCS(align_self);
+--- a/libcss/src/select/properties/zenix.c
++++ b/libcss/src/select/properties/zenix.c
+@@ -115,3 +115,4 @@ ZX_IFUNCS(word_break, CSS_ZX_WORD_BREAK)
+ ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)
+ 
+ ZX_FUNCS(background_gradient, CSS_ZX_BACKGROUND_GRADIENT)       /* (Zenix patch 0027) */
++ZX_FUNCS(background_size, CSS_ZX_BACKGROUND_SIZE)       /* (Zenix patch 0031) */
+--- a/netsurf/content/handlers/css/css.c
++++ b/netsurf/content/handlers/css/css.c
+@@ -17,6 +17,7 @@
+  */
+ 
+ #include <string.h>
++#include <strings.h>
+ #include <assert.h>
+ #include <libwapcaplet/libwapcaplet.h>
+ #include <dom/dom.h>
+@@ -65,10 +66,8 @@ struct content_css_data
+ 	uint32_t next_to_register;	/**< Index of next import to register */
+ 	nscss_done_callback done;	/**< Completion callback */
+ 	void *pw;			/**< Client data */
+-#ifdef ZWEB_JS
+-	char *zbuf;			/**< the text kept for the rewrite hook (Zenix patch 0010) */
++	char *zbuf;			/**< the text kept for the rewrite hook (Zenix patch 0010; 0031: both browsers) */
+ 	size_t zlen, zcap;
+-#endif
+ };
+ 
+ #ifdef ZWEB_JS
+@@ -111,6 +110,7 @@ static nserror nscss_create_css_data(struct content_css_data *c,
+ static css_error nscss_process_css_data(struct content_css_data *c, const char *data,
+ 		unsigned int size);
+ static css_error nscss_convert_css_data(struct content_css_data *c);
++char *nscss_animation_ends(const char *data, size_t len, size_t *outlen);
+ static void nscss_destroy_css_data(struct content_css_data *c);
+ 
+ static void nscss_content_done(struct content_css_data *css, void *pw);
+@@ -225,10 +225,8 @@ static nserror nscss_create_css_data(struct content_css_data *c,
+ 	c->next_to_register = (uint32_t) -1;
+ 	c->import_count = 0;
+ 	c->imports = NULL;
+-#ifdef ZWEB_JS
+ 	c->zbuf = NULL;
+ 	c->zlen = c->zcap = 0;
+-#endif
+ 	if (charset != NULL)
+ 		c->charset = strdup(charset);
+ 	else
+@@ -291,9 +289,8 @@ nscss_process_data(struct content *c, const char *data, unsigned int size)
+ static css_error nscss_process_css_data(struct content_css_data *c,
+ 		const char *data, unsigned int size)
+ {
+-#ifdef ZWEB_JS
+-	if (nscss_rewrite_hook != NULL) {
+-		/* (kept whole for the hook, read at the conversion) */
++	{
++		/* (kept whole for the rewrites, read at the conversion) */
+ 		if (c->zlen + size > c->zcap) {
+ 			size_t cap = c->zcap ? c->zcap : 4096;
+ 			char *b;
+@@ -309,9 +306,6 @@ static css_error nscss_process_css_data(struct content_css_data *c,
+ 		c->zlen += size;
+ 		return CSS_NEEDDATA;
+ 	}
+-#endif
+-	return css_stylesheet_append_data(c->sheet,
+-			(const uint8_t *) data, size);
+ }
+ 
+ /**
+@@ -334,6 +328,418 @@ bool nscss_convert(struct content *c)
+ 	return true;
+ }
+ 
++
++/* (Zenix patch 0031) CSS animations are not run: an element an animation
++ * would leave at its last keyframe (animation-fill-mode forwards or both, a
++ * finite count) gets that keyframe's declarations at the end of its own
++ * rule, so a fade-in from opacity 0 is not hidden for good; without a fill
++ * the end state is the element's own style already. @keyframes and the
++ * rules naming them in the same sheet. A new text (malloc) or NULL. */
++static const char *zan_skip_block(const char *p, const char *e)
++{
++	int d = 0;
++	for (; p < e; p++) {
++		if (*p == '{') d++;
++		else if (*p == '}' && --d == 0) return p + 1;
++		else if (*p == '"' || *p == '\'') {
++			char q = *p;
++			for (p++; p < e && *p != q; p++)
++				if (*p == '\\') p++;
++		} else if (*p == '/' && p + 1 < e && p[1] == '*') {
++			const char *c = p + 2;
++			while (c + 1 < e && !(c[0] == '*' && c[1] == '/')) c++;
++			p = c + 1;
++		}
++	}
++	return e;
++}
++#define ZAN_MAX 32
++struct zan_kf { const char *name; size_t nl; const char *decl; size_t dl; };
++static int zan_isname(char c)
++{
++	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
++			(c >= '0' && c <= '9') || c == '-' || c == '_';
++}
++/* the animation's name and whether it ends held (forwards/both, finite)
++ * from a declaration block */
++static bool zan_find(const char *b, const char *e, const char **name,
++		size_t *nl)
++{
++	bool fill = false, inf = false;
++	*name = NULL;
++	for (const char *p = b; p < e; ) {
++		const char *s = p, *v, *ve;
++		size_t pl;
++		while (p < e && *p != ';') p++;
++		v = memchr(s, ':', p - s);
++		if (v != NULL) {
++			while (s < v && (*s == ' ' || *s == '\n' || *s == '\t' || *s == '\r')) s++;
++			pl = v - s;
++			while (pl > 0 && (s[pl - 1] == ' ' || s[pl - 1] == '\t')) pl--;
++			v++;
++			ve = p;
++			if ((pl == 9 && !strncasecmp(s, "animation", 9)) ||
++					(pl == 14 && !strncasecmp(s, "animation-name", 14)) ||
++					(pl == 19 && !strncasecmp(s, "animation-fill-mode", 19)) ||
++					(pl == 25 && !strncasecmp(s, "animation-iteration-count", 25))) {
++				/* each word of the value */
++				for (const char *w = v; w < ve; ) {
++					const char *ws;
++					size_t wl;
++					while (w < ve && !zan_isname(*w)) {
++						if (*w == '(') {
++							while (w < ve && *w != ')') w++;
++						}
++						if (w < ve) w++;
++					}
++					ws = w;
++					while (w < ve && zan_isname(*w)) w++;
++					wl = w - ws;
++					if (wl == 0) continue;
++					if ((wl == 8 && !strncasecmp(ws, "forwards", 8)) ||
++							(wl == 4 && !strncasecmp(ws, "both", 4)))
++						fill = true;
++					else if (wl == 8 && !strncasecmp(ws, "infinite", 8))
++						inf = true;
++					else if (pl != 19 && pl != 25 &&
++							!(ws[0] >= '0' && ws[0] <= '9') &&
++							!(ws[0] == '-' && wl > 1 && ws[1] >= '0' && ws[1] <= '9') &&
++							!(wl > 1 && ws[0] == '.') &&
++							strncasecmp(ws, "ease", 4) &&
++							strncasecmp(ws, "linear", 6) &&
++							strncasecmp(ws, "step", 4) &&
++							strncasecmp(ws, "cubic-bezier", 12) &&
++							strncasecmp(ws, "normal", wl) &&
++							strncasecmp(ws, "reverse", wl) &&
++							strncasecmp(ws, "alternate", 9) &&
++							strncasecmp(ws, "backwards", wl) &&
++							strncasecmp(ws, "none", wl) &&
++							strncasecmp(ws, "running", wl) &&
++							strncasecmp(ws, "paused", wl) &&
++							strncasecmp(ws, "initial", wl) &&
++							strncasecmp(ws, "inherit", wl)) {
++						*name = ws;
++						*nl = wl;
++					}
++				}
++			}
++		}
++		if (p < e) p++;
++	}
++	return fill && !inf && *name != NULL;
++}
++static bool zan_add(char **o, size_t *n, size_t *cap, const char *s,
++		size_t l)
++{
++	if (*n + l + 1 > *cap) {
++		size_t c = (*n + l + 1) * 2 + 256;
++		char *t = realloc(*o, c);
++		if (t == NULL)
++			return false;
++		*o = t;
++		*cap = c;
++	}
++	memcpy(*o + *n, s, l);
++	*n += l;
++	return true;
++}
++/* a position's side keyword: 1 left, 2 right, 3 top, 4 bottom, 5 center */
++static int zbg_side(const char *w, size_t l)
++{
++	return (l == 4 && !strncasecmp(w, "left", 4)) ? 1 :
++		(l == 5 && !strncasecmp(w, "right", 5)) ? 2 :
++		(l == 3 && !strncasecmp(w, "top", 3)) ? 3 :
++		(l == 6 && !strncasecmp(w, "bottom", 6)) ? 4 :
++		(l == 6 && !strncasecmp(w, "center", 6)) ? 5 : 0;
++}
++static bool zbg_len(const char *w, size_t l)
++{
++	return l > 0 && ((w[0] >= '0' && w[0] <= '9') || w[0] == '.' ||
++			w[0] == '-' || w[0] == '+' || !strncasecmp(w, "calc(", 5));
++}
++/* (Zenix patch 0031) a background declaration libcss 0.9.2 cannot read:
++ * "background: … position / size …" (the size as background-size) and a
++ * position with offsets from its sides ("right 10px top 5px": as
++ * calc(100% - 10px) 5px); its new text in rw, its length, or 0 */
++static size_t zbg_rewrite(const char *d, const char *colon, const char *de,
++		char *rw, size_t cap)
++{
++	const char *n = d, *v = colon + 1, *w[16], *slash = NULL;
++	size_t nl, wl[16], o = 0;
++	int nw = 0, k, depth = 0, pos0 = -1, sides = 0;
++	bool shorthand, imp = false;
++	char posbuf[200];
++	posbuf[0] = 0;
++	while (n < colon && (*n == ' ' || *n == '\n' || *n == '\t' || *n == '\r'))
++		n++;
++	nl = colon - n;
++	while (nl > 0 && (n[nl - 1] == ' ' || n[nl - 1] == '\t'))
++		nl--;
++	shorthand = nl == 10 && !strncasecmp(n, "background", 10);
++	if (!shorthand && !(nl == 19 && !strncasecmp(n, "background-position", 19)))
++		return 0;
++	/* its words, functions whole */
++	for (const char *p = v; p < de && nw < 16; ) {
++		while (p < de && (*p == ' ' || *p == '\n' || *p == '\t' || *p == '\r' || *p == ','))
++			p++;
++		if (p >= de)
++			break;
++		if (*p == '/') {
++			slash = p;
++			w[nw] = p;
++			wl[nw++] = 1;
++			p++;
++			continue;
++		}
++		if (*p == '!') {
++			imp = true;
++			break;
++		}
++		w[nw] = p;
++		depth = 0;
++		while (p < de && (depth > 0 || (*p != ' ' && *p != '\n' && *p != '\t' && *p != '/' && *p != ','))) {
++			if (*p == '(') depth++;
++			else if (*p == ')') depth--;
++			p++;
++		}
++		wl[nw] = p - w[nw];
++		nw++;
++	}
++	/* a run of side keywords and lengths with an offset after a side */
++	for (k = 0; k < nw; k++)
++		if (zbg_side(w[k], wl[k]) && k + 1 < nw && zbg_len(w[k + 1], wl[k + 1]) &&
++				zbg_side(w[k], wl[k]) != 5) {
++			pos0 = k;
++			break;
++		}
++	if (pos0 >= 0)
++		for (k = pos0; k < nw && (zbg_side(w[k], wl[k]) || zbg_len(w[k], wl[k])); k++)
++			sides++;
++	if (slash == NULL && pos0 < 0)
++		return 0;
++#define ZB_PUT(s, l) do { size_t _l = (l); if (o + _l + 1 >= cap) return 0; memcpy(rw + o, (s), _l); o += _l; } while (0)
++	ZB_PUT(n, nl);
++	ZB_PUT(":", 1);
++	for (k = 0; k < nw; k++) {
++		if (k == pos0) {
++			/* side [offset] side [offset] -> x y */
++			char xs[96] = "0%", ys[96] = "0%";
++			int j = pos0;
++			while (j < pos0 + sides) {
++				int sd = zbg_side(w[j], wl[j]);
++				const char *off = "0px";
++				size_t offl = 3;
++				char *dst;
++				if (sd == 0) { j++; continue; }
++				if (j + 1 < pos0 + sides && zbg_len(w[j + 1], wl[j + 1])) {
++					off = w[j + 1];
++					offl = wl[j + 1] < 60 ? wl[j + 1] : 60;
++					j++;
++				}
++				j++;
++				dst = sd == 1 || sd == 2 ? xs : ys;
++				if (sd == 5)
++					snprintf(dst, 96, "50%%");
++				else if (sd == 2 || sd == 4)
++					snprintf(dst, 96, "calc(100%% - %.*s)", (int) offl, off);
++				else
++					snprintf(dst, 96, "%.*s", (int) offl, off);
++			}
++			if (shorthand) {
++				/* (the shorthand does not read calc():
++				 * its own declaration after it) */
++				snprintf(posbuf, sizeof posbuf, "%s %s", xs, ys);
++			} else {
++				ZB_PUT(" ", 1);
++				ZB_PUT(xs, strlen(xs));
++				ZB_PUT(" ", 1);
++				ZB_PUT(ys, strlen(ys));
++			}
++			k = pos0 + sides - 1;
++			continue;
++		}
++		if (w[k] == slash) {
++			/* the size: up to two words after it, to background-size */
++			int m = k + 1, cnt = 0;
++			while (m < nw && cnt < 2 && (zbg_len(w[m], wl[m]) ||
++					(wl[m] == 4 && !strncasecmp(w[m], "auto", 4)) ||
++					(wl[m] == 5 && !strncasecmp(w[m], "cover", 5)) ||
++					(wl[m] == 7 && !strncasecmp(w[m], "contain", 7)))) {
++				m++;
++				cnt++;
++			}
++			k = m - 1;
++			continue;
++		}
++		ZB_PUT(" ", 1);
++		ZB_PUT(w[k], wl[k]);
++	}
++	if (imp)
++		ZB_PUT(" !important", 11);
++	if (posbuf[0] != 0) {
++		ZB_PUT(";background-position:", 21);
++		ZB_PUT(posbuf, strlen(posbuf));
++		if (imp)
++			ZB_PUT(" !important", 11);
++	}
++	if (slash != NULL && shorthand) {
++		int m;
++		for (m = 0; m < nw && w[m] != slash; m++)
++			;
++		ZB_PUT(";background-size:", 17);
++		for (k = m + 1; k < nw && k <= m + 2; k++) {
++			if (!(zbg_len(w[k], wl[k]) || (wl[k] == 4 && !strncasecmp(w[k], "auto", 4)) ||
++					(wl[k] == 5 && !strncasecmp(w[k], "cover", 5)) ||
++					(wl[k] == 7 && !strncasecmp(w[k], "contain", 7))))
++				break;
++			ZB_PUT(" ", 1);
++			ZB_PUT(w[k], wl[k]);
++		}
++		if (imp)
++			ZB_PUT(" !important", 11);
++	}
++#undef ZB_PUT
++	return o;
++}
++char *nscss_animation_ends(const char *data, size_t len, size_t *outlen);
++char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
++{
++	struct zan_kf kf[ZAN_MAX];
++	int nk = 0, i;
++	const char *e = data + len, *p;
++	char *out = NULL;
++	size_t on = 0, cap = 0, from = 0;
++
++	/* the @keyframes: each one's last (100% / to) keyframe */
++	for (p = data; p + 10 < e && nk < ZAN_MAX; p++) {
++		const char *n, *b, *be, *q;
++		if (*p != '@')
++			continue;
++		q = p + 1;
++		if (!strncasecmp(q, "-webkit-", 8)) q += 8;
++		if (strncasecmp(q, "keyframes", 9))
++			continue;
++		n = q + 9;
++		while (n < e && (*n == ' ' || *n == '\n' || *n == '\t')) n++;
++		if (n < e && (*n == '"' || *n == '\'')) n++;
++		q = n;
++		while (q < e && zan_isname(*q)) q++;
++		b = memchr(q, '{', e - q);
++		if (b == NULL || q == n)
++			continue;
++		be = zan_skip_block(b, e);
++		kf[nk].name = n;
++		kf[nk].nl = q - n;
++		kf[nk].decl = NULL;
++		kf[nk].dl = 0;
++		for (const char *f = b + 1; f < be - 1; ) {
++			const char *fb = memchr(f, '{', (be - 1) - f), *fe;
++			if (fb == NULL)
++				break;
++			fe = zan_skip_block(fb, be);
++			/* (its selector names 100% or to) */
++			for (const char *c = f; c < fb; c++)
++				if ((c + 4 <= fb && !strncmp(c, "100%", 4)) ||
++						(c + 2 <= fb && !strncasecmp(c, "to", 2) &&
++						!zan_isname(c > f ? c[-1] : ' ') &&
++						(c + 2 == fb || !zan_isname(c[2])))) {
++					kf[nk].decl = fb + 1;
++					kf[nk].dl = (fe - 1) - (fb + 1);
++					break;
++				}
++			f = fe;
++		}
++		if (kf[nk].decl != NULL)
++			nk++;
++		p = be - 1;
++	}
++	/* the rules: an animation's end added; backgrounds libcss 0.9.2
++	 * cannot read written so it can */
++	for (p = data; p < e; p++) {
++		const char *b, *be, *name, *d;
++		size_t nl;
++		int ki = -1;
++		bool changed = false;
++		char *blk = NULL;
++		size_t bn = 0, bcap = 0;
++		if (*p == '@') {
++			const char *q = p + 1;
++			if (!strncasecmp(q, "-webkit-", 8)) q += 8;
++			if (!strncasecmp(q, "keyframes", 9)) {
++				b = memchr(q, '{', e - q);
++				if (b == NULL)
++					break;
++				p = zan_skip_block(b, e) - 1;
++			}
++			continue;
++		}
++		if (*p != '{')
++			continue;
++		be = zan_skip_block(p, e);
++		b = p + 1;
++		if (memchr(b, '{', (be - 1) - b) != NULL)
++			continue;	/* (an @media block: its rules come next) */
++		if (nk > 0 && zan_find(b, be - 1, &name, &nl))
++			for (i = 0; i < nk; i++)
++				if (kf[i].nl == nl && !strncmp(kf[i].name, name, nl)) {
++					ki = i;
++					break;
++				}
++		/* each declaration, rewritten where it needs it */
++		for (d = b; d < be - 1; ) {
++			const char *de = d, *c;
++			char rw[512];
++			size_t rl = 0;
++			int depth = 0;
++			while (de < be - 1 && !(depth == 0 && *de == ';')) {
++				if (*de == '(') depth++;
++				else if (*de == ')') depth--;
++				de++;
++			}
++			c = memchr(d, ':', de - d);
++			if (c != NULL)
++				rl = zbg_rewrite(d, c, de, rw, sizeof rw);
++			if (rl > 0)
++				changed = true;
++			if (!zan_add(&blk, &bn, &bcap, rl > 0 ? rw : d,
++					rl > 0 ? rl : (size_t) (de - d)) ||
++					(de < be - 1 && !zan_add(&blk, &bn, &bcap, ";", 1))) {
++				free(blk);
++				free(out);
++				return NULL;
++			}
++			d = de < be - 1 ? de + 1 : de;
++		}
++		if (ki >= 0 && (!zan_add(&blk, &bn, &bcap, ";", 1) ||
++				!zan_add(&blk, &bn, &bcap, kf[ki].decl, kf[ki].dl) ||
++				!zan_add(&blk, &bn, &bcap, ";", 1))) {
++			free(blk);
++			free(out);
++			return NULL;
++		}
++		if (changed || ki >= 0) {
++			size_t keep = b - (data + from);
++			if (!zan_add(&out, &on, &cap, data + from, keep) ||
++					!zan_add(&out, &on, &cap, blk, bn)) {
++				free(blk);
++				free(out);
++				return NULL;
++			}
++			from = (be - 1) - data;
++		}
++		free(blk);
++		p = be - 1;
++	}
++	if (out == NULL)
++		return NULL;
++	if (!zan_add(&out, &on, &cap, data + from, len - from)) {
++		free(out);
++		return NULL;
++	}
++	*outlen = on;
++	return out;
++}
++
+ /**
+  * Convert CSS data ready for use
+  *
+@@ -344,23 +750,29 @@ static css_error nscss_convert_css_data(struct content_css_data *c)
+ {
+ 	css_error error;
+ 
+-#ifdef ZWEB_JS
+ 	if (c->zbuf != NULL) {
+-		size_t n = 0;
+-		char *r = nscss_rewrite_hook != NULL ?
+-			nscss_rewrite_hook(c->zbuf, c->zlen, &n) : NULL;
++		size_t n = 0, kn = 0;
++		/* (Zenix patch 0031) animations' end states first */
++		char *k = nscss_animation_ends(c->zbuf, c->zlen, &kn);
++		const char *src = k != NULL ? k : c->zbuf;
++		size_t sn = k != NULL ? kn : c->zlen;
++		char *r = NULL;
++#ifdef ZWEB_JS
++		r = nscss_rewrite_hook != NULL ?
++			nscss_rewrite_hook(src, sn, &n) : NULL;
++#endif
+ 		error = r != NULL ?
+ 			css_stylesheet_append_data(c->sheet, (uint8_t *)r, n) :
+ 			css_stylesheet_append_data(c->sheet,
+-					(uint8_t *)c->zbuf, c->zlen);
++					(const uint8_t *)src, sn);
+ 		free(r);
++		free(k);
+ 		free(c->zbuf);
+ 		c->zbuf = NULL;
+ 		c->zlen = c->zcap = 0;
+ 		if (error != CSS_OK && error != CSS_NEEDDATA)
+ 			return error;
+ 	}
+-#endif
+ 
+ 	error = css_stylesheet_data_done(c->sheet);
+ 
+@@ -420,10 +832,8 @@ static void nscss_destroy_css_data(struct content_css_data *c)
+ 	}
+ 
+ 	free(c->imports);
+-#ifdef ZWEB_JS
+ 	free(c->zbuf);
+ 	c->zbuf = NULL;
+-#endif
+ 
+ 	if (c->sheet != NULL) {
+ 		css_stylesheet_destroy(c->sheet);
+--- a/netsurf/content/handlers/css/hints.c
++++ b/netsurf/content/handlers/css/hints.c
+@@ -1192,7 +1192,7 @@ static void css_hint_width(
+ 	}
+ }
+ 
+-static void css_hint_height_width_textarea(
++static void __attribute__((unused)) css_hint_height_width_textarea(
+ 		nscss_select_ctx *ctx,
+ 		dom_node *node)
+ {
+@@ -1713,7 +1713,8 @@ css_error node_presentational_hint(void *pw, void *node,
+ 		css_hint_margin_left_right_hr(pw, node);
+ 		break;
+ 	case DOM_HTML_ELEMENT_TYPE_TEXTAREA:
+-		css_hint_height_width_textarea(pw, node);
++		/* (Zenix patch 0031: cols and rows size it in layout.c,
++		 * layout_textarea_size, as Firefox does) */
+ 		break;
+ 	case DOM_HTML_ELEMENT_TYPE_INPUT:
+ 		css_hint_width_input(pw, node);
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -509,7 +509,9 @@ static void zgen_inline(html_content *content, struct box *ic,
+ 	b->type = block ? BOX_INLINE_BLOCK : BOX_INLINE;
+ 	box_add_child(ic, b);
+ 	if (block) {
+-		zgen_text_box(content, b, NULL, style, text);
++		/* (patch 0031: an empty one too, an icon sized by CSS) */
++		if (text[0] != 0)
++			zgen_text_box(content, b, NULL, style, text);
+ 		return;
+ 	}
+ 	zgen_text_box(content, NULL, ic, style, text);
+@@ -561,7 +563,8 @@ box_construct_generate(dom_node *n,
+ 	if (box->type == BOX_INLINE) {
+ 		/* after the inline box (::before) or its last child
+ 		 * (::after, before its INLINE_END comes) */
+-		if (text[0] != 0 && box->parent != NULL &&
++		if ((text[0] != 0 || d == CSS_DISPLAY_INLINE_BLOCK) &&
++				box->parent != NULL &&
+ 				box->parent->type == BOX_INLINE_CONTAINER)
+ 			zgen_inline(content, box->parent, style, text,
+ 					d == CSS_DISPLAY_INLINE_BLOCK);
+@@ -607,7 +610,7 @@ box_construct_generate(dom_node *n,
+ 			if (text[0] != 0)
+ 				zgen_text_box(content, gen, NULL, style, text);
+ 		}
+-	} else if (text[0] != 0) {
++	} else if (text[0] != 0 || d == CSS_DISPLAY_INLINE_BLOCK) {
+ 		struct box *ic = box->last != NULL &&
+ 				box->last->type == BOX_INLINE_CONTAINER ?
+ 				box->last : NULL;
+@@ -1251,7 +1254,17 @@ static void box_construct_element_after(dom_node *n, html_content *content)
+ 		if (err != DOM_NO_ERR)
+ 			return;
+ 
+-		if (has_children == false ||
++		/* (Zenix patch 0031: an empty inline element with generated
++		 * content, an icon <i>, gets its end and its ::after too) */
++		const css_computed_content_item *ci;
++		bool gen = box->styles != NULL &&
++			((box->styles->styles[CSS_PSEUDO_ELEMENT_BEFORE] != NULL &&
++			css_computed_content(box->styles->styles[
++			CSS_PSEUDO_ELEMENT_BEFORE], &ci) == CSS_CONTENT_SET) ||
++			(box->styles->styles[CSS_PSEUDO_ELEMENT_AFTER] != NULL &&
++			css_computed_content(box->styles->styles[
++			CSS_PSEUDO_ELEMENT_AFTER], &ci) == CSS_CONTENT_SET));
++		if ((has_children == false && !gen) ||
+ 				(box->flags & CONVERT_CHILDREN) == 0) {
+ 			/* No children, or didn't want children converted */
+ 			return;
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -74,6 +74,9 @@
+ #include "html/table.h"
+ #include "html/box_construct.h"
+ 
++static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
++		int *w, int *h);
++
+ 
+ /** Array of per-side access functions for computed style margins. */
+ const css_len_func margin_funcs[4] = {
+@@ -1387,6 +1390,13 @@ static void layout_minmax_block(
+ 
+ 		min = max = FIXTOINT(css_unit_len2device_px(block->style,
+ 				&content->unit_len_ctx, size, unit));
++		if (block->gadget->type == GADGET_TEXTAREA) {
++			int h = 0;		/* (patch 0031: its cols) */
++			min = AUTO;
++			layout_textarea_size(block, &content->unit_len_ctx,
++					&min, &h);
++			max = min;
++		}
+ 
+ 		block->flags |= HAS_HEIGHT;
+ 	}
+@@ -2233,9 +2243,12 @@ bool layout_table(
+ 						value, unit));
+ 		}
+ 
+-		/* specified width includes border */
++		/* specified width includes border (Zenix patch 0031: and
++		 * padding: a table's width is its border box's, as
++		 * Firefox's) */
+ 		table_width -= table->border[LEFT].width +
+-				table->border[RIGHT].width;
++				table->border[RIGHT].width +
++				table->padding[LEFT] + table->padding[RIGHT];
+ 		table_width = table_width < 0 ? 0 : table_width;
+ 
+ 		auto_width = table_width;
+@@ -2942,20 +2955,8 @@ layout_float_find_dimensions(
+ 						size, unit));
+ 			}
+ 		}
+-		if (box->gadget->type == GADGET_TEXTAREA) {
+-			if (width == AUTO) {
+-				size = INTTOFIX(10);
+-				width = FIXTOINT(css_unit_len2device_px(
+-						box->style, unit_len_ctx,
+-						size, unit));
+-			}
+-			if (height == AUTO) {
+-				size = INTTOFIX(4);
+-				height = FIXTOINT(css_unit_len2device_px(
+-						box->style, unit_len_ctx,
+-						size, unit));
+-			}
+-		}
++		if (box->gadget->type == GADGET_TEXTAREA)
++			layout_textarea_size(box, unit_len_ctx, &width, &height);
+ 	} else if (width == AUTO) {
+ 		/* CSS 2.1 section 10.3.5 */
+ 		width = min(max(box->min_width, available_width),
+@@ -3169,6 +3170,35 @@ static int line_height(
+ }
+ 
+ 
++/* (Zenix patch 0031) a textarea's size from its cols and rows (20 x 2 by
++ * default), as Firefox makes it: cols of its font's character width (the Go
++ * Mono family's 0.6 em) and 14 pixels more, rows of its line height and 2 more */
++static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
++		int *w, int *h)
++{
++	dom_string *v = NULL;
++	int cols = 20, rows = 2, cw, lh;
++	dom_string *names[2] = { corestring_dom_cols, corestring_dom_rows };
++	int *vals[2] = { &cols, &rows };
++	for (int k = 0; k < 2 && b->node != NULL; k++) {
++		if (dom_element_get_attribute(b->node, names[k], &v) ==
++				DOM_NO_ERR && v != NULL) {
++			int n = atoi(dom_string_data(v));
++			if (n > 0 && n < 1000)
++				*vals[k] = n;
++			dom_string_unref(v);
++			v = NULL;
++		}
++	}
++	cw = FIXTOINT(css_unit_len2device_px(b->style, uc, FLTTOFIX(0.6),
++			CSS_UNIT_EM) + F_0_5);
++	lh = line_height(uc, b->style);
++	if (*w == AUTO)
++		*w = cols * cw + 14;
++	if (*h == AUTO)
++		*h = rows * lh + 2;
++}
++
+ /**
+  * Position a line of boxes in inline formatting context.
+  *
+--- a/netsurf/content/handlers/html/layout_flex.c
++++ b/netsurf/content/handlers/html/layout_flex.c
+@@ -66,6 +66,7 @@ struct flex_item_data {
+ 	size_t line;
+ 
+ 	bool freeze;
++	bool automin;	/* (Zenix patch 0031: min-width auto, overflow visible) */
+ 	bool min_violation;
+ 	bool max_violation;
+ };
+@@ -347,10 +348,23 @@ static inline bool layout_flex__base_and_main_sizes(
+ 
+ 	item->base_size += delta_outer_main;
+ 
+-	if (ctx->horizontal) {
++	/* (Zenix patch 0031) the flex base size stays as the basis gives it
++	 * (upstream raised it to the content's minimum, so "flex: 1 0 0%"
++	 * items shared the space by their content); the automatic minimum
++	 * (min-width auto and overflow visible: the content's minimum) holds
++	 * the hypothetical size and the resolved one, and "min-width: 0"
++	 * lets an item shrink below its content */
++	{
++		css_fixed v = 0;
++		css_unit u = CSS_UNIT_PX;
++		item->automin = ctx->horizontal && b->style != NULL &&
++				css_computed_min_width(b->style, &v, &u) ==
++				CSS_MIN_WIDTH_AUTO &&
++				css_computed_overflow_x(b->style) ==
++				CSS_OVERFLOW_VISIBLE;
++	}
++	if (ctx->horizontal)
+ 		item->base_size = min(item->base_size, available_width);
+-		item->base_size = max(item->base_size, content_min_width);
+-	}
+ 
+ 	item->target_main_size = item->base_size;
+ 	item->main_size = item->base_size;
+@@ -363,6 +377,8 @@ static inline bool layout_flex__base_and_main_sizes(
+ 	if (item->main_size < item->min_main + delta_outer_main) {
+ 		item->main_size = item->min_main + delta_outer_main;
+ 	}
++	if (item->automin && item->main_size < content_min_width)
++		item->main_size = content_min_width;
+ 
+ 	NSLOG(flex, DEEPDEBUG, "flex-item box: %p: base_size: %i, main_size %i",
+ 			b, item->base_size, item->main_size);
+@@ -629,22 +645,27 @@ static inline int layout_flex__get_min_max_violations(
+ 			continue;
+ 		}
+ 
++		/* (Zenix patch 0031: the target is the outer size, min- and
++		 * max-width the content box's: a search field with flex: 1
++		 * and max-width: 300px came out 300 wide less its padding) */
++		int dlt = lh__delta_outer_main(ctx->flex, item->box);
+ 		if (item->max_main > 0 &&
+-		    target_main_size > item->max_main) {
+-			target_main_size = item->max_main;
++		    target_main_size > item->max_main + dlt) {
++			target_main_size = item->max_main + dlt;
+ 			item->max_violation = true;
+ 			NSLOG(flex, DEEPDEBUG, "Violation: max_main: %i",
+ 					item->max_main);
+ 		}
+ 
+-		if (target_main_size < item->min_main) {
+-			target_main_size = item->min_main;
++		if (target_main_size < item->min_main + dlt) {
++			target_main_size = item->min_main + dlt;
+ 			item->min_violation = true;
+ 			NSLOG(flex, DEEPDEBUG, "Violation: min_main: %i",
+ 					item->min_main);
+ 		}
+ 
+-		if (target_main_size < item->box->min_width) {
++		if (item->automin &&
++				target_main_size < item->box->min_width) {
+ 			target_main_size = item->box->min_width;
+ 			item->min_violation = true;
+ 			NSLOG(flex, DEEPDEBUG, "Violation: box min_width: %i",
+--- a/netsurf/content/handlers/html/redraw.c
++++ b/netsurf/content/handlers/html/redraw.c
+@@ -1275,6 +1275,65 @@ static bool html_redraw_file(int x, int y, int width, int height,
+  * \return true if successful, false otherwise
+  */
+ 
++/* (Zenix patch 0031) background-size: a picture's size (*iw, *ih, its own
++ * on entry) for an area of aw x ah: cover, contain, one or two lengths or
++ * percentages of the area, auto keeping the picture's ratio */
++static float zbg_word(const char **p, const css_computed_style *st,
++		const css_unit_ctx *uc, int base, bool *aut)
++{
++	const char *q;
++	float v;
++	*aut = false;
++	while (**p == ' ') (*p)++;
++	if (!strncmp(*p, "auto", 4)) {
++		*aut = true;
++		*p += 4;
++		return 0;
++	}
++	q = *p;
++	v = zs_num(p);
++	if (*p == q) {
++		*aut = true;
++		while (**p && **p != ' ') (*p)++;
++		return 0;
++	}
++	if (**p == '%') {
++		(*p)++;
++		return v * base / 100;
++	}
++	if (!strncmp(*p, "em", 2) || !strncmp(*p, "rem", 3)) {
++		css_unit u = **p == 'r' ? CSS_UNIT_REM : CSS_UNIT_EM;
++		v = FIXTOFLT(css_unit_len2device_px(st, uc, FLTTOFIX(v), u));
++	}
++	while (**p && **p != ' ') (*p)++;
++	return v;
++}
++static void zbg_size(const css_computed_style *st, const css_unit_ctx *uc,
++		int aw, int ah, int *iw, int *ih)
++{
++	lwc_string *l = css_computed_zx(st, CSS_ZX_BACKGROUND_SIZE);
++	const char *p = l ? lwc_string_data(l) : NULL;
++	float w, h, k;
++	bool aw_, ah_;
++	if (p == NULL || *iw <= 0 || *ih <= 0 || (!strncmp(p, "auto", 4) && p[4] == 0))
++		return;
++	if (!strncmp(p, "cover", 5) || !strncmp(p, "contain", 7)) {
++		float kx = (float) aw / *iw, ky = (float) ah / *ih;
++		k = p[1] == 'o' && p[2] == 'v' ? (kx > ky ? kx : ky) : (kx < ky ? kx : ky);
++		*iw = (int) (*iw * k + 0.5f);
++		*ih = (int) (*ih * k + 0.5f);
++		return;
++	}
++	w = zbg_word(&p, st, uc, aw, &aw_);
++	h = zbg_word(&p, st, uc, ah, &ah_);
++	if (aw_ && ah_)
++		return;
++	if (ah_) h = w * *ih / *iw;
++	else if (aw_) w = h * *iw / *ih;
++	*iw = (int) (w + 0.5f) > 0 ? (int) (w + 0.5f) : 1;
++	*ih = (int) (h + 0.5f) > 0 ? (int) (h + 0.5f) : 1;
++}
++
+ static bool html_redraw_background(int x, int y, struct box *box, float scale,
+ 		const struct rect *clip, colour *background_colour,
+ 		struct box *background,
+@@ -1288,7 +1347,7 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
+ 	bool clip_to_children = false;
+ 	struct box *clip_box = box;
+ 	int ox = x, oy = y;
+-	int width, height;
++	int width, height, zbg_iw = 0, zbg_ih = 0;
+ 	css_fixed hpos = 0, vpos = 0;
+ 	css_unit hunit = CSS_UNIT_PX, vunit = CSS_UNIT_PX;
+ 	struct box *parent;
+@@ -1347,13 +1406,21 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
+ 			break;
+ 		}
+ 
++		/* (Zenix patch 0031) background-size */
++		zbg_iw = content_get_width(background->background);
++		zbg_ih = content_get_height(background->background);
++		zbg_size(background->style, unit_len_ctx, width, height,
++				&zbg_iw, &zbg_ih);
++
+ 		/* handle background-position */
+ 		css_computed_background_position(background->style,
+ 				&hpos, &hunit, &vpos, &vunit);
+ 		if (hunit == CSS_UNIT_PCT) {
+-			x += (width -
+-				content_get_width(background->background)) *
+-				scale * FIXTOFLT(hpos) / 100.;
++			x += (width - zbg_iw) * scale * FIXTOFLT(hpos) / 100.;
++		} else if (hunit == CSS_UNIT_CALC) {	/* (patch 0031) */
++			x += (int) (FIXTOFLT(css_unit_calc2device_px(
++					background->style, unit_len_ctx,
++					hpos, width - zbg_iw)) * scale);
+ 		} else {
+ 			x += (int) (FIXTOFLT(css_unit_len2device_px(
+ 					background->style, unit_len_ctx,
+@@ -1361,9 +1428,11 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
+ 		}
+ 
+ 		if (vunit == CSS_UNIT_PCT) {
+-			y += (height -
+-				content_get_height(background->background)) *
+-				scale * FIXTOFLT(vpos) / 100.;
++			y += (height - zbg_ih) * scale * FIXTOFLT(vpos) / 100.;
++		} else if (vunit == CSS_UNIT_CALC) {
++			y += (int) (FIXTOFLT(css_unit_calc2device_px(
++					background->style, unit_len_ctx,
++					vpos, height - zbg_ih)) * scale);
+ 		} else {
+ 			y += (int) (FIXTOFLT(css_unit_len2device_px(
+ 					background->style, unit_len_ctx,
+@@ -1442,8 +1511,8 @@ static bool html_redraw_background(int x, int y, struct box *box, float scale,
+ 		}
+ 		/* and plot the image */
+ 		if (plot_content) {
+-			width = content_get_width(background->background);
+-			height = content_get_height(background->background);
++			width = zbg_iw;
++			height = zbg_ih;
+ 
+ 			/* ensure clip area only as large as required */
+ 			if (!repeat_x) {
+@@ -2488,10 +2557,33 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 				int k;
+ 				if (ctx->plot->clip(ctx, &zol_clip) != NSERROR_OK)
+ 					return false;
+-				for (k = 0; k < 4; k++)
+-					if (ctx->plot->rectangle(ctx, &ps, &o[k]) !=
+-							NSERROR_OK)
+-						return false;
++				for (k = 0; k < 4; k++) {
++					/* (patch 0031: dashed and dotted as the
++					 * borders draw them: 3-width dashes or
++					 * width-long dots, gaps as long) */
++					int d = os == CSS_OUTLINE_STYLE_DASHED ? 3 * w :
++						os == CSS_OUTLINE_STYLE_DOTTED ? w : 0;
++					bool across = k < 2;
++					int a0 = across ? o[k].x0 : o[k].y0;
++					int a1 = across ? o[k].x1 : o[k].y1;
++					int n = d > 0 ? (a1 - a0 + d) / (2 * d) : 0, j;
++					if (d == 0 || n < 1) {
++						if (ctx->plot->rectangle(ctx, &ps, &o[k]) !=
++								NSERROR_OK)
++							return false;
++						continue;
++					}
++					for (j = 0; j < n; j++) {
++						struct rect q = o[k];
++						int s0 = n > 1 ? a0 + (a1 - a0 - d) * j /
++							(n - 1) : a0;
++						if (across) { q.x0 = s0; q.x1 = s0 + d; }
++						else { q.y0 = s0; q.y1 = s0 + d; }
++						if (ctx->plot->rectangle(ctx, &ps, &q) !=
++								NSERROR_OK)
++							return false;
++					}
++				}
+ 				if (ctx->plot->clip(ctx, &r) != NSERROR_OK)
+ 					return false;
+ 			}
+--- a/netsurf/content/handlers/html/redraw_border.c
++++ b/netsurf/content/handlers/html/redraw_border.c
+@@ -154,6 +154,14 @@ html_redraw_border_plot(const int side,
+ 				rect.y0 = s0; rect.y1 = s0 + d;
+ 				rect.x0 = b0; rect.x1 = b1;
+ 			}
++			if (style == CSS_BORDER_STYLE_DOTTED && t >= 3) {
++				/* (patch 0031: round dots, as Firefox's) */
++				plot_style_t ps = plot_style_fillbdr;
++				ps.stroke_type = PLOT_OP_TYPE_NONE;
++				res = ctx->plot->disc(ctx, &ps,
++						(rect.x0 + rect.x1) / 2,
++						(rect.y0 + rect.y1) / 2, t / 2);
++			} else
+ 			res = plot_clipped_rectangle(ctx, &plot_style_fillbdr,
+ 					clip, &rect);
+ 		}
+--- a/netsurf/content/handlers/javascript/quickjs/runtime.js
++++ b/netsurf/content/handlers/javascript/quickjs/runtime.js
+@@ -1383,7 +1383,22 @@ method(ElementP, 'attachShadow', function () {
+ 	/* no shadow DOM: content renders in the light tree */
+ 	return this;
+ });
+-method(ElementP, 'animate', function () {
++method(ElementP, 'animate', function (frames, opts) {
++	/* (Zenix patch 0031) not run: an animation that holds its end (fill
++	 * forwards or both) leaves its last keyframe's values on the element */
++	var fill = opts && typeof opts === 'object' ? opts.fill : null, el = this;
++	try {
++		if ((fill === 'forwards' || fill === 'both') && frames && !(opts.iterations === Infinity)) {
++			var last = {};
++			if (Array.isArray(frames)) last = frames[frames.length - 1] || {};
++			else Object.keys(frames).forEach(function (k) {
++				var v = frames[k]; last[k] = Array.isArray(v) ? v[v.length - 1] : v;
++			});
++			Object.keys(last).forEach(function (k) {
++				if (k !== 'offset' && k !== 'easing' && k !== 'composite') el.style[k] = last[k];
++			});
++		}
++	} catch (e) {}
+ 	var anim = new EventTarget();
+ 	anim.finished = Promise.resolve(anim);
+ 	anim.ready = Promise.resolve(anim);

@@ -649,6 +649,53 @@ static void chunky8(void)
     }
 }
 
+/* D107: turned glyphs (dp_covturn, dp_turnbox, dp_sin14): at 0 degrees as dp_cov over a picture, at 90 the
+ * model's exact mapping, at any angle nothing drawn outside the turned box */
+static void turned(void)
+{
+    struct dpmix mix;
+    u8 gamma[16];
+    for (int i = 0; i < 16; i++)
+        gamma[i] = (u8)(i * 17);
+    dp_mixinit(&mix, gamma);
+    check(dp_sin14(30) == 8192 && dp_sin14(150) == 8192 && dp_sin14(210) == -8192 && dp_sin14(-30) == -8192 &&
+          dp_sin14(90) == 16384 && dp_sin14(270) == -16384 && dp_sin14(360 + 45) == 11585 && dp_sin14(180) == 0,
+          "turned: the sine table", 0);
+    for (int i = 0; i < 3000; i++) {
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                a[y][x] = m[y][x] = rcol() & 0xFFFFFF;
+        int gw = 1 + rnd(20), gh = 1 + rnd(20), cs = (gw + 1) / 2;
+        u8 *cv = malloc((size_t)(cs * gh));
+        for (int j = 0; j < cs * gh; j++) cv[j] = (u8)rnd(256);
+        int ox = rnd(W), oy = rnd(H), gx = rnd(40) - 20, gy = rnd(30) - 25, d = i % 3 == 2 ? rnd(720) - 360 : i % 3 * 90;
+        int c14 = dp_sin14(d + 90), s14 = dp_sin14(d);
+        u32 fg = rcol() & 0xFFFFFF;
+        struct fbr b, cl;
+        dp_turnbox(ox, oy, gx, gy, gw, gh, c14, s14, &b);
+        cl = (struct fbr){ 0, 0, W, H };      /* (the whole picture: the box must hold all that is drawn) */
+        dp_covturn(&A, cv, cs, gw, gh, ox, oy, gx, gy, c14, s14, &cl, &mix, fg);
+        if (d == 0 || d == 90) {
+            for (int yy = cl.y0; yy < cl.y1; yy++)
+                for (int xx = cl.x0; xx < cl.x1; xx++) {
+                    int u = d == 0 ? xx - ox : yy - oy, v = d == 0 ? yy - oy : -(xx - ox) - 1;
+                    int ki = u - gx, kj = v - gy;
+                    if (ki < 0 || kj < 0 || ki >= gw || kj >= gh) continue;
+                    int cvv = cv[kj * cs + ki / 2] >> (ki & 1 ? 0 : 4) & 15;
+                    if (cvv) m[yy][xx] = mover(mpremul(fg, gamma[cvv]), m[yy][xx]);
+                }
+            check(same(), d == 0 ? "turned 0 degrees as the upright model" : "turned 90 degrees as the model", i);
+        } else {
+            int out = 0;
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                    if (a[y][x] != m[y][x] && (x < b.x0 || x >= b.x1 || y < b.y0 || y >= b.y1)) out++;
+            check(!out, "turned: nothing outside the turned box", i);
+        }
+        free(cv);
+    }
+}
+
 int main(void)
 {
     srand(70);
@@ -659,6 +706,7 @@ int main(void)
     push8t();
     push();
     chunky8();
+    turned();
     printf("%s deep-host-test: %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails != 0;
 }

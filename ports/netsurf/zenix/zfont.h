@@ -23,4 +23,15 @@ static inline int zfont_lines(long size_pt_scaled, int radix)
     return l < 8 ? 8 : l > 64 ? 64 : l;
 }
 
+/* (D107) the stretch that makes a font of `lines` advance as the font of the CSS size would (O_RTEXT's TA_FRAC: x
+ * k / 2048, k 1792-2303): its em is lines * 2048 / 2367 pixels, the size's px; so k = 2048 px / em */
+static inline int zfont_stretch(long size_pt_scaled, int radix, int lines)
+{
+    long px_u = size_pt_scaled * 4 / 3;
+    long k = (px_u * ZFONT_SPAN / lines + (1L << (radix - 1))) >> radix;
+    return k < 1792 ? 1792 : k > 2303 ? 2303 : (int)k;
+}
+/* the pen's step in 1/64 pixel for a glyph whose exact advance is a64 (1/64), stretched by k (the server's rule) */
+static inline int zfont_step(int a64, int k) { return k == 2048 ? a64 : (a64 * k + 1024) >> 11; }
+
 #endif

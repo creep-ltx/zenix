@@ -368,3 +368,344 @@ animation or transition is involved), rotated text (a rotated glyph run in zplot
 tools/browser-test.sh (68020, fast mode): `ZWEB_ONLY=js` 48 PASS on the build before the last commit (opacity 0
 drawn as 1, buttons left inline blocks in flex: both small, host-tested), `ZWEB_ONLY=scale` 8 PASS on the final
 build (*verified* 2026-12-18).
+
+## 13. Round 5 (D104, branch d104-render5, 2026-12-18): class changes, opacity 0, turned text, generated content, the baseline
+
+**Zenix patch 0027**, both browsers:
+- **A class a script changes restyles** (libdom core/attr.c): libdom made an element's class list (what
+  selectors match) only when its class attribute was first added, so after a first `classList.add()` or
+  `className = …` every later change was invisible to CSS. Found from droppoint.se's theme button: theme-init.js
+  adds `light` to <html> in <head>, ui.js adds `js` at the end, and `html.js .theme-toggle { opacity: 1 }`
+  never matched (the styling itself was right: the box tree is built after both scripts). Every page that toggles
+  classes (menus, tabs, dark mode) hit it. Now the list is remade on every change. A host check
+  (`tools/tests/browser/jsclass.html`: `html.js` after `html.light`, `.open` added later, opacity 0) fails on
+  main and passes here.
+- **Opacity 0 hides** again (round 4 drew it as 1 because of the stale classes). CSS animations are not run: an
+  element that only an animation brings from opacity 0 stays hidden (transitions are fine: the class change that
+  starts one restyles to its end state).
+- **rotate() turns the whole box**: a plotter wrapper turns every point about the box's centre: fills as
+  polygons, lines, paths (their matrix), pictures upright at their turned centres, each character of a text
+  upright with its middle on the turned line. Turning the glyphs themselves needs the display server (a turned
+  font or bitmap); vertical labels read as stacked letters, rotate(180deg) text as unflipped letters in reverse
+  order. Clips inside a turned box are the parent's.
+- **Faded pictures** (a faded copy of the bitmap, up to 512 x 512), **outline** (a ring outside the border box,
+  past the box's clip; drawn solid whatever its style), **dashed and dotted borders** as Firefox draws them
+  (dashes 3 widths long, dots a width square, gaps as long, both ends on a dash; dots are square, Firefox's round).
+- **::before and ::after content**: NetSurf 3.11 generated no text at all (only the empty block of the clearfix
+  hack). Now strings, attr(), counter()/counters() (counter-reset and counter-increment in document order, one value
+  a name, decimal only), open-/close-quote (the quotes property, else “ ” then ‘ ’), as an inline box with its text
+  and end (padding, background), an inline block, or a block (also floats, absolutely positioned ones, flex items),
+  on block and inline elements (not on empty inline ones, e.g. icon <i>s, whose icon fonts we lack anyway).
+- **Vertical alignment on the baseline** (layout_line): every box's baseline on the line's, the block's strut in
+  every line (its line height and font; not in quirks mode for a line without text), an inline block's baseline at
+  its last line (a form field's at its text), a picture's bottom margin edge on the baseline (Firefox's gap under
+  a picture in a line), top, bottom, middle, text-top, text-bottom, super, sub and lengths; a text straight in a
+  block ignores the block's own vertical-align (a cell's middle). Upstream put inline blocks and pictures at the
+  line's top: every row of form fields was 2 pixels off and 2 short.
+- **Drop-down lists**: Firefox's 24-pixel room on the right with an arrow drawn in it (NetSurf's select:after
+  never ran: a select is a replaced box).
+- **Gradients in both browsers**: libcss keeps a background's gradient as its text (`background-gradient`, cleared
+  by any other background declaration); redraw.c draws linear-gradient() as up to 48 bands across its direction
+  (angles, "to" sides and corners, stops at % or px or spread evenly, see-through stops mixed with what is under),
+  radial and conic ones as their stops' mean colour. zcssvar.c (zenith-web-js) no longer turns a gradient into
+  one colour. Also a see-through background colour (rgba) is mixed with what is under it, and the CSS text libcss
+  keeps for Zenix's properties now keeps a hash token's "#" (box-shadow's #hex colours were misread).
+
+**Scores** (boxes / sizes / pixels of zenith-web, then boxes / sizes of zenith-web-js; before = main with round 4):
+
+| page | zw boxes | zw sizes | zw pixels | zj boxes | zj sizes |
+|---|---|---|---|---|---|
+| backgrounds | 100% → 100% | 100% → 100% | 76% → 92% | 100% → 100% | 100% → 100% |
+| box | 95% → 95% | 100% → 100% | 100% → 100% | 95% → 95% | 100% → 100% |
+| clash | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| flex | 81% → 81% | 93% → 93% | 97% → 97% | 81% → 81% | 93% → 93% |
+| floats | 57% → 57% | 86% → 86% | 99% → 99% | 57% → 57% | 86% → 86% |
+| forms | 6% → 41% | 65% → 71% | 97% → 97% | 6% → 41% | 65% → 71% |
+| generated | new 50% | new 88% | 98% | new 50% | new 88% |
+| grid | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| grid2 | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| images | 50% → 58% | 92% → 92% | 95% → 96% | 50% → 58% | 92% → 92% |
+| inlineblock | 59% → 73% | 95% → 100% | 97% → 97% | 59% → 73% | 95% → 100% |
+| lists | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| **mean** | 79% → 82% | 93% → 94% | 97% → 98% | 79% → 83% | 93% → 95% |
+| media | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| overflow | 71% → 71% | 86% → 86% | 100% → 100% | 71% → 71% | 86% → 86% |
+| paint | 100% → 100% | 100% → 100% | 99% → 99% | 100% → 100% | 100% → 100% |
+| paint2 | new 100% | new 100% | 99% | new 100% | new 100% |
+| position | 79% → 79% | 86% → 86% | 100% → 100% | 79% → 79% | 86% → 86% |
+| rw-blog | 63% → 63% | 89% → 95% | 79% → 97% | 63% → 63% | 89% → 95% |
+| rw-dash | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| rw-docs | 41% → 41% | 91% → 91% | 93% → 93% | 41% → 41% | 95% → 95% |
+| rw-news | 73% → 73% | 100% → 100% | 97% → 97% | 73% → 73% | 100% → 100% |
+| rw-shop | 90% → 95% | 100% → 100% | 96% → 97% | 90% → 95% | 100% → 100% |
+| shrink | 83% → 83% | 87% → 87% | 94% → 94% | 83% → 83% | 87% → 87% |
+| site | 87% → 87% | 87% → 87% | 99% → 99% | 87% → 87% | 87% → 87% |
+| spacing | 100% → 100% | 100% → 100% | 99% → 99% | 100% → 100% | 100% → 100% |
+| tables2 | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% | 100% → 100% |
+| tables | 97% → 97% | 100% → 100% | 100% → 100% | 97% → 97% | 100% → 100% |
+| textmisc | 94% → 100% | 94% → 100% | 100% → 100% | 94% → 100% | 94% → 100% |
+| transforms | 83% → 100% | 83% → 100% | 100% → 100% | 83% → 100% | 83% → 100% |
+| transforms2 | new 100% | new 100% | 100% | new 100% | new 100% |
+| typography | 80% → 91% | 97% → 100% | 97% → 98% | 80% → 91% | 97% → 100% |
+| units | 80% → 80% | 80% → 80% | 97% → 97% | 93% → 93% | 93% → 93% |
+| wrap | 0% → 0% | 73% → 73% | 95% → 95% | 0% → 0% | 73% → 73% |
+
+- **Canvas sizes** (the partner's cracktro at 1.5x: laid out 640 x 512 CSS pixels, drawn 960 x 768 into a
+  942 x 600 page, cut off at the bottom): the page fits its canvas to \`innerWidth\`/\`innerHeight\` and
+  \`devicePixelRatio\`, which were the drawn window (942 x 600) and 1. Now they are CSS pixels and the page's scale
+  (also \`screen\` and the width media queries use), as Firefox at 1.5x. And a script-drawn canvas's width/height
+  attributes are its intrinsic size, kept in ratio when CSS gives one dimension (they were presentational hints:
+  \`width: 160px\` on a 320 x 256 canvas gave 160 x 256); its margins no longer collapse through it. Without
+  JavaScript (zenith-web) a canvas shows its fallback content as HTML says, so it has no size of its own there.
+  Pages: canvas.html (zenith-web-js 33 → 100 %), a host check jscanvasfit.html at 1.5x (main reports an 800 x 600 window and
+  dpr 1 for an 800-pixel window at 1.5x and fits a 640 x 512 canvas into its 533 x 400 CSS pixels).
+
+New pages: generated.html (breadcrumb separators, a required-field star, a NEW badge, an attr() tooltip, a
+clearfix, numbered headings, nested quotes), transforms2.html (a vertical label, a chevron of two borders, a
+diamond, a tilted card, a corner ribbon), paint2.html (dashes, dots, outlines, a dashed rule, a faded picture).
+
+Left: textarea's cols/rows (Firefox 320 x 68 for cols=30 rows=3, ours 245 x 45: its formula not yet matched),
+the text-width rounding (Zenix's server fonts advance in whole pixels; Firefox's are fractional, so a line of
+text is a pixel or two wider here: wrap and rw-docs; rounding the measure down would make drawn text overlap,
+so this stays until the fonts carry fractional advances), background-size/-position shorthands with "/" and
+offsets (libcss 0.9.2 drops the declaration), repeat-x, CSS animations.
+
+**Sizes** (68k .zx, against main with rounds 4 and D103, built the same way): zenith-web 1,198,260 → 1,211,112
+bytes (+12,852: generated content ~3.5 KB, the baseline ~2 KB, gradients ~3 KB, the turning plotters ~2 KB,
+outline, dashes, faded pictures, the select's arrow, canvas sizes); zenith-web-js 2,165,132 → 2,176,560 (+11,428:
+zcssvar.c's gradient code went). The style sheet changed too (select's padding, its ::after rule gone).
+
+**Tests**: tools/browser-host-test.sh 134 PASS (the class and canvas-fit checks new); FS-UAE: section 14.
+
+## 14. Round 5 in FS-UAE
+
+tools/browser-test.sh `ZWEB_ONLY=js` (68020, fast mode) on the final build, rebased on main with D103: 48 PASS
+(*verified* 2026-12-18; also 48 PASS on the build before the canvas change).
+
+## 15. Round 6 (D106, branch d106-render6, 2026-12-18): animations, backgrounds, icons, flex, real page types
+
+**Zenix patch 0031**, both browsers:
+- **Animations end where they hold.** CSS animations are not run, so an element fading in from opacity 0 stayed
+  hidden. Every style sheet's text is now kept whole until it is read (zenith-web too; was zenith-web-js only, for
+  its var() rewrite), and css.c adds to each rule whose animation ends held (animation-fill-mode forwards or both,
+  a finite count) its @keyframes' last keyframe (100% or to); without a fill the end state is the element's own
+  style already, and a transition's end state is the style its class change gives (round 5's class fix).
+  Element.animate() with fill forwards/both leaves its last keyframe's values in the element's style. Real
+  animation in zenith-web-js is left for later (it would need a timer-driven restyle; cheap only for opacity).
+- **Backgrounds libcss 0.9.2 could not read**: the same text pass writes "background: … position / size …" as the
+  shorthand plus background-size, and positions with offsets from their sides ("right 10px top 5px") as calc();
+  libcss keeps background-size and reads calc() in background-position; redraw.c sizes the picture (cover, contain,
+  lengths, percentages, auto in ratio) and places calc() positions against the area less the picture. A plain
+  background now also clears an earlier gradient (round 5's "none" was thrown away with its declaration).
+- **Icons**: an empty inline element with generated content (an icon <i>, a status dot) gets it and its end, and an
+  empty inline-block pseudo element (an icon sized and coloured by CSS) is made.
+- **Textarea cols/rows** as Firefox sizes them (cols of its font's character and 14 pixels, rows of its line height
+  and 2; they were presentational hints). The harness's Firefox draws textareas at 16.67 px (its forced family
+  loses the monospace size scaling), so its forms page still differs there.
+- **Outlines** dashed and dotted as borders are; dots of 3 pixels and more round (the harness paints discs now).
+- **Flex as CSS sizes it**: "flex: 1 0 0%" was dropped by libcss (a number after the grow is the shrink now); the
+  flex base size stays as the basis gives it (upstream raised it to the content's minimum, so equal columns came
+  out by their content: a landing page's three features wrapped); the automatic minimum (min-width auto) holds only
+  the hypothetical and resolved sizes, so "min-width: 0" lets a file list shrink beside a fixed sidebar;
+  min-/max-width compared with the outer size. A table's given width is its border box's (padding inside).
+
+**Scores** (pages that changed; boxes / sizes / pixels of zenith-web, then boxes / sizes of zenith-web-js; before =
+main with round 5):
+
+| page | zw boxes | zw sizes | zw pixels | zj boxes | zj sizes |
+|---|---|---|---|---|---|
+| anim | 71% → 100% | 86% → 100% | 92% → 100% | 71% → 100% | 86% → 100% |
+| backgrounds | 100% → 100% | 100% → 100% | 92% → 100% | 100% → 100% | 100% → 100% |
+| flex | 81% → 100% | 93% → 100% | 97% → 100% | 81% → 100% | 93% → 100% |
+| forms | 41% → 41% | 71% → 71% | 97% → 99% | 41% → 41% | 71% → 71% |
+| icons | 0% → 100% | 18% → 100% | 99% → 100% | 0% → 100% | 18% → 100% |
+| paint2 | 100% → 100% | 100% → 100% | 99% → 100% | 100% → 100% | 100% → 100% |
+| rw-landing | 39% → 89% | 56% → 94% | 94% → 98% | 39% → 89% | 56% → 94% |
+| rw-repo | 29% → 90% | 67% → 95% | 96% → 100% | 29% → 90% | 67% → 95% |
+| **mean** | 73% → 80% | 88% → 92% | 97% → 98% | 76% → 83% | 91% → 95% |
+
+New pages: anim, icons, and four real-world types written for this round: rw-wiki (a wiki article: floated infobox,
+contents box, references in two columns), rw-repo (a code host's repository page: tabs, a file list, an about
+sidebar, a readme), rw-hn (a link list in tables, Verdana sizes in pt), rw-landing (a bootstrap-style landing page:
+navbar, gradient hero with an animated heading, three feature columns, pricing cards). Worst left: rw-hn 19 %
+(rows a few pixels taller: an empty spacer row, cell text in pt sizes; positions shift down the list), rw-wiki 61 %
+(`columns: 2`: no multi-column layout), forms 41 % (the harness's textarea font, checkboxes 13 vs 14 pixels).
+
+**Not built, designed** (items 6 and 7 of the round):
+- **Turned glyphs need the display server.** O_RTEXT's attr word uses bits 0-2 (TA_UNDER, TA_INV, TA_BOLD; an older
+  server reads `attr & 7`), so a turn can ride in its upper bits without a new message: bit 3 TA_TURN, bits 8-16
+  the angle in degrees; an older server draws the text upright (what zenith-web does now). font_rrun would, for a
+  smooth font (alpha glyphs), map each destination pixel of a glyph's turned bounding box back into the glyph
+  (nearest sample; the pen advancing along the turned baseline from (x, y)) and blend as now; bitmap fonts the same
+  with their 1-bit masks. About 100 lines in display/server/font.c, the bits claimed in docs/claims.md and the frozen
+  O_RTEXT entry grown in docs/frozen-interfaces.md, a DPYCAP bit so zplot.c knows to send it, and zplot.c sending
+  one run with the angle instead of a run per character. Left for its own step: it changes a frozen message and
+  the display server, and zplot.c is D103's area too.
+- **Fractional text widths.** The server fonts' advances are whole pixels (ttf2font rounds each glyph's), so a line
+  measures and draws a pixel or two wider than Firefox's fractional advances; measuring narrower would make drawn
+  text overlap. The sound way is both together: ttf2font keeps each advance in 1/64 pixel (the font file's advance
+  table grows a fraction byte: a new font version, older files read as now), O_RTEXT's pen moves in 1/64 and each
+  glyph is drawn at its rounded position, and zplot.c's measure sums the same fractions (rounding only the run's
+  total up). Then layout and drawing agree with each other and with Firefox to under a pixel a line. Not built:
+  it changes the font file format (frozen) and the server's text drawing.
+
+**Sizes** (68k .zx, against main with round 5): zenith-web 1,211,112 → 1,219,392 bytes (+8,280: the sheet text pass
+for animations and backgrounds ~3 KB, background-size ~1.5 KB, textarea, outline dashes, round dots, flex, icons);
+zenith-web-js 2,176,560 → 2,185,268 (+8,708). default.css unchanged.
+
+**Tests**: tools/browser-host-test.sh 137 PASS; FS-UAE: section 16.
+
+## 16. Round 6 in FS-UAE
+
+tools/browser-test.sh `ZWEB_ONLY=js` (68020, fast mode) on the final build: 48 PASS (*verified* 2026-12-18).
+
+## 17. Round 7 (D107, branch d107-render7, 2026-12-19): columns, text in fractions of a pixel, turned glyphs, running animations, five real page types
+
+**Zenix patch 0032**, both browsers unless said:
+- **Multi-column layout** (layout.c `layout_multicol`): `columns`, `column-count`, `column-width`, `column-gap`
+  (normal: 1 em). The content is laid out once at one column's width, cut into pieces (each in-flow child block
+  whole, each line of an inline container) and dealt into the columns, balanced (the shortest height that fits them
+  all); a margin at a column's end is cut, as Firefox's. A box in columns starts a formatting context. Not done: a
+  child block split across columns (Firefox breaks it: `break-inside: avoid` gives the same layout), column rules
+  drawn, `column-span`.
+- **Line heights**: a line height is rounded, not cut (1.6 x 15 pixels came out of the fixed point as 23.99: every
+  line a pixel short), and a fractional one (22.5) is spread over the lines of a formatting context (22, 23, 22, ...)
+  as Firefox's fractional positions land; text down to 5 pt (NetSurf's floor was 7.5, Firefox has none); a table with
+  collapsing borders has no padding (CSS 2.1 17.6.2).
+- **Text inputs content-box** as Firefox (buttons, search fields, checkboxes and radios border-box), select and
+  textarea `line-height: normal`, buttons' padding as Firefox's (5 pixels a side), buttons are flex items (flex: 1
+  grows an "Add to cart"). **White space after an inline block or a picture is kept** (NetSurf dropped it: a
+  checkbox's label touched it), an inline block sits on its last line's baseline (a tall one with text at its top
+  no longer pushes its neighbours down), an absolutely placed child takes no width in its line (a badge on a button).
+- **Margins**: they collapse through a line holding only floats (an infobox between a heading and its paragraph),
+  the floats placed below the margins so far; a block picture and a block with `clear` stop the collapsing; a block
+  whose first child clears keeps its floats below its own margin (the clearfix); a box with a bottom border or
+  padding holds its last child's bottom margin (NetSurf put it after the box: a card a margin short, its next
+  sibling a margin low).
+- **width: fit-content, max-content, min-content** (libcss keeps the word; the block's intrinsic widths).
+- **libcss keeps** `display: flow-root` (a block that holds its floats: display-flow), `aspect-ratio` (blocks, flex
+  and grid items), `inset` (top/right/bottom/left as margin's four sides are read), the `animation` properties; a
+  `calc()` height with a percentage takes the containing block's height (`calc(100% - 48px)`).
+- **No line break where there is no space**: `<code>a b</code>,` does not break before the comma; the line ends at
+  the last space, hyphen, slash or soft hyphen before it. A block with `white-space: nowrap` keeps all its line's
+  boxes on one line (a mail list's cells).
+- **Quotes**: `<q>` gets its quote marks (and is not italic), a box without a background of its own shows no shadow
+  through it (the shadow drawn outside its border box).
+- **Turned glyphs** (section 15's design, built): a turned box's text goes to the front end as one run with its angle
+  (`plot_text_turn`, when the front end says `plot_text_turns`); zplot.c sends one O_RTEXT with `TA_TURN` and the
+  angle when the server has `DPYCAP_TURN`, and displayd-zenith maps each pixel of each glyph's turned box back into
+  the glyph (display/server/deep.c `dp_covturn`, nearest sample, blended as smooth text is). An older server draws
+  the run upright (it reads `attr & 7`). The 8 x 8 stand-in and bitmap fonts are drawn upright.
+- **Fractional text widths** (section 15's design, built): ttf2font -a keeps each advance's fraction in 1/64 pixel
+  in the record's spare byte 13 (ZAF1 flag `ZAFF_FRAC`, `ZAF_VER` 2: old files still load, their stamp makes the
+  server draw the size again once); `DPY_FONT_FRAC` gives a client the 256 fractions; `TA_FRAC` moves the server's pen
+  in 1/64 pixel, each glyph at the pen rounded. zplot.c measures with the same sums, and **stretches each size to its
+  CSS size's widths** (`TA_FRAC`'s bits 7-15: the server's sizes are whole lines, so 13.33-pixel text was drawn in a
+  12.98-pixel em, 2.6 % narrow; the glyphs stay the font's, their advances are the CSS size's). Then a line measures
+  and draws as Firefox's to under a pixel: wrap 0 → 91 %, rw-hn's 10pt text. The PC host measures the same way
+  (`ZFRAC=0` turns it off there, `ZWEB_FRAC=0` on Zenix). Claimed in docs/claims.md, frozen in
+  docs/frozen-interfaces.md (all additive).
+- **Running animations in zenith-web-js** (css.c, its JS copy only): opacity and transform (translate, scale,
+  rotate) between an @keyframes' frames, at the time since the element was first drawn, with delay, iteration count
+  (infinite too), fill mode, alternate/reverse and the timing functions (ease, linear, ease-in/-out, cubic-bezier,
+  steps); applied at each redraw through `box_anim_hook` (no restyle, no layout: the box is drawn faded, offset,
+  scaled or turned) and its area drawn again every 80 ms (12.5 frames a second at most) while one runs and is on the
+  screen. Other properties of a keyframe are not animated (patch 0031 still gives the end state). `ZWEB_ANIM=0` turns
+  them off. zenith-web pays a pointer test at each box.
+
+**Scores** (boxes / sizes / pixels of zenith-web, then boxes / sizes of zenith-web-js; before = main, the same harness;
+the harness's Firefox now keeps a generic monospace family's 13-pixel size, and an inline element's own text on a
+later line counts in its box, as Firefox's getBoundingClientRect):
+
+| page | zw boxes | zw sizes | zw pixels | zj boxes | zj sizes |
+|---|---|---|---|---|---|
+| columns (new) | 0% → 100% | 14% → 100% | 63% → 100% | 0% → 100% | 14% → 100% |
+| floats | 57% → 100% | 86% → 100% | 99% → 100% | 57% → 100% | 86% → 100% |
+| forms | 41% → 94% | 71% → 94% | 99% → 100% | 41% → 94% | 71% → 94% |
+| generated | 50% → 88% | 88% → 94% | 98% → 100% | 50% → 88% | 88% → 94% |
+| images | 58% → 100% | 92% → 100% | 96% → 99% | 58% → 100% | 92% → 100% |
+| inlineblock | 73% → 95% | 100% → 100% | 97% → 100% | 73% → 95% | 100% → 100% |
+| position | 79% → 100% | 86% → 100% | 100% → 100% | 79% → 100% | 86% → 100% |
+| rw-blog | 63% → 100% | 95% → 100% | 97% → 99% | 63% → 100% | 95% → 100% |
+| rw-docs | 41% → 95% | 91% → 95% | 93% → 98% | 41% → 100% | 95% → 100% |
+| rw-forum (new) | 50% → 100% | 86% → 100% | 95% → 100% | 50% → 100% | 86% → 100% |
+| rw-hn | 19% → 94% | 81% → 100% | 96% → 100% | 19% → 94% | 81% → 100% |
+| rw-landing | 89% → 94% | 94% → 100% | 98% → 98% | 89% → 94% | 94% → 100% |
+| rw-mail (new) | 33% → 100% | 33% → 100% | 97% → 100% | 33% → 100% | 33% → 100% |
+| rw-news | 73% → 100% | 100% → 100% | 97% → 100% | 73% → 100% | 100% → 100% |
+| rw-product (new) | 81% → 100% | 81% → 100% | 84% → 99% | 81% → 100% | 81% → 100% |
+| rw-repo | 90% → 95% | 95% → 95% | 100% → 100% | 90% → 95% | 95% → 95% |
+| rw-search (new) | 71% → 100% | 100% → 100% | 97% → 100% | 71% → 100% | 100% → 100% |
+| rw-wiki | 61% → 100% | 83% → 100% | 93% → 100% | 61% → 100% | 83% → 100% |
+| shrink | 83% → 91% | 87% → 91% | 94% → 94% | 83% → 91% | 87% → 91% |
+| site | 87% → 100% | 87% → 100% | 99% → 99% | 87% → 100% | 87% → 100% |
+| tables | 97% → 100% | 100% → 100% | 100% → 100% | 97% → 100% | 100% → 100% |
+| typography | 91% → 97% | 100% → 100% | 98% → 98% | 91% → 97% | 100% → 100% |
+| wrap | 0% → 91% | 73% → 91% | 95% → 100% | 0% → 91% | 73% → 91% |
+| **mean, round 6's 40 pages** | 80% → 94% | 92% → 96% | 98% → 99% | 83% → 97% | 95% → 99% |
+| **mean, all 45** | 76% → 95% | 89% → 97% | 97% → 99% | 79% → 98% | 91% → 99% |
+
+After the table was made: shrink 91 → 100 % (fit-content, max-content) and rw-repo 95 → 100 % (the last child's
+margin inside a padded box) in both browsers; at the 1.5x desktop scale (`SCALE=150`) the 45 pages' means are 75 → 93 %
+(zenith-web) and 77 → 96 % (zenith-web-js) boxes.
+
+New pages: columns (a list in two columns, text in three, boxes by column-width, paragraphs with a gap, links in
+`columns: 3 140px`) and four real-world types: rw-forum (a phpBB-style thread: header and nav of floats, pagination,
+posts as floated body and profile, a quote, a code box, a signature), rw-search (a results page: a search box in
+flex with a shadow, tabs, a grid of results and a panel), rw-product (a shop's product page: a gallery of
+aspect-ratio thumbnails, a price, a select, a quantity and an "Add to cart" in flex, a specs table), rw-mail (a
+webmail: a bar, folders beside a list in a `calc(100% - 48px)` app, a fixed-layout table of nowrap cells with
+ellipses). The worst real-world type at the start of the round was rw-hn (19 %), then rw-mail (33 %, written here):
+both are 94-100 % now.
+
+Left: overflow (71 %: an `overflow-x: auto` box keeps room for its scroll bar, Firefox's overlay bars take none),
+generated (an ↗ glyph the Go fonts lack), units in zenith-web (var() is zenith-web-js's), a child block split across
+columns, column rules, other animated properties (colours, sizes: they need a restyle).
+
+**Sizes** (68k .zx, against main built the same way): zenith-web 1,219,392 → 1,229,048 bytes (+9,656: columns ~1.5
+KB, the line, margin and break fixes ~3.5 KB, fractional measuring and the turned run in zplot.c ~1.5 KB, libcss's
+ten properties ~1.5 KB, aspect-ratio, flow-root, inset, fit-content); zenith-web-js 2,185,268 → 2,204,428 (+19,160:
+the same and the animation engine ~9.5 KB); displayd-zenith 172,880 → 177,512 (+4,632: TA_TURN, TA_FRAC,
+DPY_FONT_FRAC); ttf2font
+26,792 → 26,844 (+52). **Font files: the same size** (the fraction sits in a byte that was 0: go 12 lines 13,997
+bytes, 15: 18,284, 24: 35,247, 48: 115,032 before and after, *verified* with the PC's ttf2font code). The style sheet
+changed (inputs content-box, buttons' padding, select/textarea line height, q's quotes).
+
+**Cost on the 68020** (FS-UAE, fast mode, zenproof's bench: an emulator's figures, not a real machine's): a line of 43
+smooth glyphs on a plain background 417.6 µs a glyph, with TA_FRAC 487.7 (+17 %) and stretched 506.8 (+21 %); at 16
+bits 920.4 → 1,013.6 (+10 %) and 1,017.6; a run turned 30 degrees over what is there 1,411.6 (32 bits) and 2,144.0
+(16 bits) µs a glyph, 1.4x a smooth run over a picture (994.5 / 1,483.6). The fractional pen moves glyphs off the
+whole-pixel grid, so fewer of a glyph's columns are written straight (the D70 stage 12 runs' fast columns).
+
+**Tests**: tools/browser-host-test.sh 142 PASS (new: jsanim.html, CSS animations run in zenith-web-js: a fade hidden
+at its start and shown at its end, a slide part way in at 1.3 s, a delayed one hidden, endless ones drawn; none run
+without JavaScript; the host's `REDRAW=ms`); tools/deep-host-test.sh (turned coverage at 0 and 90 degrees against the
+model, nothing outside the turned box at any angle, the sine table); tools/ttf-host-test.sh (every Latin glyph's
+fraction as the font's exact advance); tools/zenith-test.sh (DPY_CAPS flags 127, DPY_FONT_FRAC's fractions, TA_FRAC and
+TA_TURN runs drawn and timed; every pixel of both scenes still the model's).
+
+**Next**: on the PiStorm, turned and fractional text drawn by the real server (only FS-UAE so far); the TA_FRAC
+pen's cost (+17 %: give the off-grid columns their straight writes back); a symbols font beside Go for the glyphs
+pages use and Go lacks (↗ ⌕ ☐ ›, drawn by the 8 x 8 now); transitions and animations of colours and sizes (a restyle
+on the timer, costly: measure first); a child block split across columns and column rules; `position: sticky`,
+`filter`, `text-shadow`, `object-position`; overflow's scroll bar as an overlay (Firefox's take no room: a decision
+for the partner); more real page types (a forum's index of boards, a webshop's cart and checkout form, a docs site
+with a sticky sidebar).
+
+## 18. Round 7 in FS-UAE
+
+- tools/browser-test.sh (68020, fast mode): `ZWEB_ONLY=js` 48 PASS and `ZWEB_ONLY=scale` 8 PASS (*verified* 2026-12-19
+  on the build with columns, fractions, turned text and animations; two click places moved to the buttons' middles:
+  Firefox's narrower button padding). tools/zenith-test.sh: every check PASS, the scenes' pixels unchanged.
+- **Turned glyphs, drawn by displayd-zenith** (a one-off run: zenith-web on a page of boxes turned 30, -90, 180 and 45
+  degrees): each label drawn as one turned run, smooth, along its box. The first try drew them upright and cut:
+  NetSurf's knockout plotter (zplot.c sets `option_knockout`) defers text, so the angle, kept in a global during the
+  call, was gone when the text was drawn; the PC host draws without knockout. The angle now rides in the font
+  style's flags (`PLOT_FONT_TURNED`), and the host test draws a turned page through the knockout plotter.
+- **Running animations in zenith-web-js** (a turning square, a pulsing badge, a slide-in): they run. Two areas
+  redrawn at two moments left seams (a badge half faded, a square's old corners), so each frame is now one area
+  holding every animated box.
+- Seen once, not again in three runs of the same build: zenith-web stuck at "Fetching. Processing" on a file:// page,
+  then, when its session ended, a stream of "free() of a pointer malloc did not give out" and a kernel panic (vector
+  46). The run also started a second ztgallery session in the same boot, which hung the same way in another run
+  without any page of this round; main was not run that way. Left to look at with the next FS-UAE round.

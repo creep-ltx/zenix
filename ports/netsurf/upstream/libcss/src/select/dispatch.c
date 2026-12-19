@@ -610,5 +610,53 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
 	{
 		PROPERTY_FUNCS(overflow_wrap),
 		1,
+	},
+	{
+		PROPERTY_FUNCS(background_gradient),	/* (Zenix patch 0027) */
+		0,
+	},
+	{
+		PROPERTY_FUNCS(background_size),	/* (Zenix patch 0031) */
+		0,
+	},
+	{
+		PROPERTY_FUNCS(animation),	/* (Zenix patch 0032) */
+		0,
+	},
+	{
+		PROPERTY_FUNCS(animation_name),
+		0,
+	},
+	{
+		PROPERTY_FUNCS(animation_duration),
+		0,
+	},
+	{
+		PROPERTY_FUNCS(animation_delay),
+		0,
+	},
+	{
+		PROPERTY_FUNCS(animation_iteration_count),
+		0,
+	},
+	{
+		PROPERTY_FUNCS(animation_fill_mode),
+		0,
+	},
+	{
+		PROPERTY_FUNCS(animation_timing_function),
+		0,
+	},
+	{
+		PROPERTY_FUNCS(display_flow),
+		0,
+	},
+	{
+		PROPERTY_FUNCS(aspect_ratio),
+		0,
+	},
+	{
+		PROPERTY_FUNCS(width_keyword),
+		0,
 	}
 };

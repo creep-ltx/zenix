@@ -245,3 +245,5 @@ __zl_abi_4
 # D78 (docs/d78-media.md 5): a client's 8-bit picture drawn by displayd-zenith (zenith-player's frames)
 dpy_pixels
 __zl_abi_5
+# D108 (docs/d108-ui-rework.md 5): zt_theme grew (margin, bar, status: heights from the UI font)
+__zl_abi_6

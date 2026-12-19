@@ -34,7 +34,8 @@ acronym { font-variant: small-caps; }
 
 blockquote { display: block; margin: 1em 40px;}
 
-q { font-style: italic; }
+q::before { content: open-quote; }
+q::after { content: close-quote; }
 
 sub { vertical-align: sub; font-size: .83em; }
 sup { vertical-align: super; font-size: .83em; }
@@ -114,11 +115,14 @@ form { display: block; }
 input, button { background-color: #fff; color: #000; text-align: left;
 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
 	border: 1px solid #767676; padding: 2px 3px; line-height: normal;
-	margin: 0; box-sizing: border-box; font-size: 13.333px; }
+	margin: 0; box-sizing: content-box; font-size: 13.333px; }
+input[type=button], input[type=reset], input[type=submit], input[type=search],
+input[type=color], input[type=checkbox], input[type=radio], button {
+	box-sizing: border-box; }
 input[disabled] { background-color: #ddd; color: #333; }
 input[type=button], input[type=reset], input[type=submit], button {
 	background-color: #d9d9d9; color: #000; text-align: center;
-	background-color: #e9e9ed; border: 1px solid #8f8f9d; padding: 2px 7px; }
+	background-color: #e9e9ed; border: 1px solid #8f8f9d; padding: 2px 5px; }
 input[type=image] { background-color: transparent; color: #000;
 	border: none; padding: 0 2px; box-sizing: content-box; }
 input[type=checkbox], input[type=radio] { background-color: transparent;
@@ -130,13 +134,13 @@ input[align=right] { float: right; }
 
 select { background-color: #d9d9d9; color: #000; text-align: left;
 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
-	border: 1px solid #8f8f9d; padding: 2px 4px; background-color: #e9e9ed;
-	white-space: nowrap; margin: 0; font-size: 13.333px; }
-select:after { content: "\25bc"; padding-left: 4px; font-size: 9px; }
+	border: 1px solid #8f8f9d; padding: 2px 24px 2px 4px; background-color: #e9e9ed;
+	white-space: nowrap; margin: 0; font-size: 13.333px; line-height: normal; }
 
 textarea { background-color: #fff; color: #000; text-align: left;
 	font-family: monospace; width: auto; height: auto; overflow: auto;
-	margin: 0; border: 1px solid #767676; padding: 2px; font-size: 13.333px; }
+	margin: 0; border: 1px solid #767676; padding: 2px; font-size: 13.333px;
+	line-height: normal; }
 textarea[disabled] { background-color: #ddd; color: #333; }
 
 fieldset { display: block; border: 2px groove #c0c0c0; margin: 0 2px; padding: .35em .75em .625em; }

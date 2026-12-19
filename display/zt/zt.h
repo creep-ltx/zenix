@@ -87,6 +87,9 @@ struct zt_theme {
     /* D70 stage 13: the editor's colours (syntax-NAME, editor-line, editor-gutter; a theme without them: made from its
      * field, text and accent colours) */
     unsigned syn[11];
+    /* D108 step 2 (docs/d108-ui-rework.md 4, __zl_abi_6): heights from the UI font, for the hand-drawn programs too:
+     * a window's inside to its first widget, a header/path/find/inline bar, a status line */
+    short margin, bar, status;
 };
 enum { ZS_KEYWORD, ZS_TYPE, ZS_COMMENT, ZS_STRING, ZS_NUMBER, ZS_PREPROC, ZS_SPECIAL, ZS_ADD, ZS_DELETE, ZS_LINE,
        ZS_GUTTER, ZS_N };

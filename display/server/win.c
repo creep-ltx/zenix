@@ -1577,10 +1577,12 @@ void win_draw(int s, const u16 *o, u32 nw, u32 *bad)
             u32 nb = (u16)a[8];
             if (nb > (na - 9) * 2 || !s16ok(a[0]) || !s16ok(a[1])) goto bad;
             if (!DEEP_BM(&scr)) break;
-            struct rtextarg t = { a[0], a[1], font_rok((u16)a[2]), a[7] & 7, argb(&a[3]), argb(&a[5]),
+            /* (D107: attr's TA_TURN, TA_FRAC and bits 7-15 too; bits 5-6 reserved) */
+            struct rtextarg t = { a[0], a[1], font_rok((u16)a[2]), (u16)a[7] & 0xFF9F, argb(&a[3]), argb(&a[5]),
                                   (const u8 *)&a[9], nb, 0 };
-            int tw = t.tw = font_rw(t.font, t.s, nb), m = font_rsmooth(t.font) ? 64 : 0;   /* (a smooth glyph's overhang) */
-            struct rect r = { (s16)(a[0] - m), a[1], (s16)(a[0] + (tw < 8192 ? tw : 8192) + m), (s16)(a[1] + font_rh(t.font)) };
+            struct rect r;
+            t.tw = font_rwa(t.font, t.s, nb, t.attr);
+            font_rbox(t.font, a[0], a[1], t.tw, t.attr, &r);   /* (with a smooth glyph's overhang; turned) */
             each(&r, d_rtext, 0, &t);
             break;
         }

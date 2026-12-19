@@ -10,7 +10,8 @@
  * Built a second time with HOST_JS (section 14: zenith-web-js's Duktape, bindings and zjs.c): JavaScript on, and from
  * the environment ZJS_LIMIT (the time limit, ms), ZJS_CAP (a heap's KB), WAIT (ms the scheduler runs on after the
  * load: timers), CLICK (a text of the page clicked after the first drawing: "click X Y" and a second drawing,
- * "redraw", follow), ESC (Esc is "pressed" once a script has run 1 s). Then also "log ..." (zjs.c's -v lines),
+ * "redraw", follow), REDRAW (D107: ms the scheduler runs on after the first drawing, then "redraw" and a second
+ * drawing: running CSS animations), ESC (Esc is "pressed" once a script has run 1 s). Then also "log ..." (zjs.c's -v lines),
  * "jsevent N" (zjs_event's) and "jsbytes N". Section 17: the http: fetcher is linked into this build (plain HTTP to
  * the test's local server, tools/host/net/usys.h), and STEPS ("click TEXT|xy X Y|type TEXT|key ret|wait MS|draw", run in
  * order, each followed by the scheduler for 200 ms or MS and until the page is loaded) is what a user does after the
@@ -251,7 +252,8 @@ static struct gui_layout_table layout = { .width = l_width, .position = l_positi
  * at SCALE the measuring at the drawn size divided back (zplot.c's measure_font/css_px) ---- */
 #include "zfont.h"
 #include "../../display/ttf/ttf.h"
-struct zf { struct ttf t; unsigned char *d; int hi, lo; struct { int lines, em64; int adv[256]; } c[8]; int nc; };
+struct zf { struct ttf t; unsigned char *d; int hi, lo; struct { int lines, em64; int adv[256], a64[256]; } c[8]; int nc; };
+static int zfrac = 1;                   /* (D107) zplot.c's 1/64 pixel and stretch (a server with DPYCAP_FRAC); ZFRAC=0 off */
 static struct zf zfs[3];                /* go, go-medium, go-mono */
 static int zq = 2;
 static bool zf_load(struct zf *f, const char *dir, const char *name)
@@ -283,6 +285,15 @@ static int zf_adv(struct zf *f, int em64, unsigned cp)
     ttf_hmetrics(&f->t, g, &a, &l);
     return (a * em64 / (int)f->t.upem + 32) >> 6;
 }
+/* (D107) the exact advance in 1/64 as ttf2font -a keeps it (ZAFF_FRAC: whole + fraction) */
+static int zf_adv64(struct zf *f, int em64, unsigned cp)
+{
+    unsigned g = ttf_index(&f->t, cp);
+    int a, l;
+    if (!g) return zf_adv(f, em64, cp) * 64;
+    ttf_hmetrics(&f->t, g, &a, &l);
+    return a * em64 / (int)f->t.upem;
+}
 static int *zf_table(const plot_font_style_t *fs, int **em)
 {
     struct zf *f = &zfs[fs->family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : fs->weight >= 600 ? 1 : 0];
@@ -293,7 +304,7 @@ static int *zf_table(const plot_font_style_t *fs, int **em)
     int e = lines * 64 * (int)f->t.upem / (f->hi - f->lo);
     if (e > 64 * 128) e = 64 * 128;
     f->c[i].lines = lines; f->c[i].em64 = e;
-    for (unsigned c = 0; c < 256; c++) f->c[i].adv[c] = zf_adv(f, e, c);
+    for (unsigned c = 0; c < 256; c++) f->c[i].adv[c] = zf_adv(f, e, c), f->c[i].a64[c] = zf_adv64(f, e, c);
     *em = &f->c[i].em64;
     return f->c[i].adv;
 }
@@ -309,8 +320,13 @@ static int zf_cw(const plot_font_style_t *fs, const char *s, size_t n, size_t *i
         *i += (size_t)k + 1;
     }
     int *em, *t = zf_table(fs, &em);
-    if (c < 256) return c == 0xAD ? 0 : t[c];    /* (D102: a soft hyphen takes no room, as zplot.c) */
-    return zf_adv(&zfs[fs->family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : fs->weight >= 600 ? 1 : 0], *em, c);
+    /* (D107) in 1/64 pixel: with zfrac the exact advance stretched to the CSS size (zplot.c's TA_FRAC run) */
+    int lines = zfont_lines((long)fs->size * zq / 2, PLOT_STYLE_RADIX);
+    int kk = zfrac ? zfont_stretch((long)fs->size * zq / 2, PLOT_STYLE_RADIX, lines) : 2048;
+    if (c < 256) return c == 0xAD ? 0 : zfrac ? zfont_step(t[256 + c], kk) : t[c] * 64;   /* (D102: a soft hyphen
+                                                 * takes no room, as zplot.c; t + 256: the a64 table) */
+    int w = zf_adv(&zfs[fs->family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : fs->weight >= 600 ? 1 : 0], *em, c) * 64;
+    return zfrac ? zfont_step(w, kk) : w;
 }
 static int zf_css(int w) { return zq == 2 ? w : (w * 2 + zq - 1) / zq; }
 /* (D100) letter-/word-spacing as zplot.c adds it */
@@ -320,21 +336,21 @@ static nserror z_width(const plot_font_style_t *f, const char *s, size_t n, int 
 {
     int x = 0, sp = 0;
     for (size_t i = 0; i < n; ) { size_t at = i; x += zf_cw(f, s, n, &i); sp += zf_sp(f, s, at); }
-    *w = zf_css(x) + (sp >> 10);
+    *w = zf_css((x + 63) >> 6) + (sp >> 10);
     return NSERROR_OK;
 }
 static nserror z_position(const plot_font_style_t *f, const char *s, size_t n, int x, size_t *off, int *ax)
 {
     int w = 0;
     size_t i = 0;
-    x = x * zq / 2;
+    x = x * zq / 2 * 64;
     while (i < n) {
         size_t at = i;
-        int cw = zf_cw(f, s, n, &i) + ((zf_sp(f, s, at) * zq / 2) >> 10);
+        int cw = zf_cw(f, s, n, &i) + ((zf_sp(f, s, at) * zq / 2) >> 4);
         if (x < w + cw / 2) { i = at; break; }
         w += cw;
     }
-    *off = i; *ax = zf_css(w);
+    *off = i; *ax = zf_css((w + 63) >> 6);
     return NSERROR_OK;
 }
 /* (D102, patch 0026: as zplot.c) a line may break after a hyphen between letters (not before a digit) and after a slash
@@ -355,32 +371,35 @@ static nserror z_split(const plot_font_style_t *f, const char *s, size_t n, int 
 {
     int w = 0, spx = 0;
     size_t i = 0, sp = 0;
-    x = x * zq / 2;
+    x = x * zq / 2 * 64;
     while (i < n) {
         if (s[i] == ' ' && i) { sp = i; spx = w; }
         size_t at = i;
-        w += zf_cw(f, s, n, &i) + ((zf_sp(f, s, at) * zq / 2) >> 10);
-        if (w > x && sp) { *off = sp; *ax = zf_css(spx); return NSERROR_OK; }        if (brk_after(s, n, at)) { sp = i; spx = w; }
+        w += zf_cw(f, s, n, &i) + ((zf_sp(f, s, at) * zq / 2) >> 4);
+        if (w > x && sp) { *off = sp; *ax = zf_css((spx + 63) >> 6); return NSERROR_OK; }
+        if (brk_after(s, n, at)) { sp = i; spx = w; }
     }
-    *off = n; *ax = zf_css(w);
+    *off = n; *ax = zf_css((w + 63) >> 6);
     return NSERROR_OK;
 }
 static struct gui_layout_table zlayout = { .width = z_width, .position = z_position, .split = z_split };
 
 /* ---- the plotters: one line each ---- */
+static struct rect hclip = { -100000, -100000, 100000, 100000 };
 static nserror p_clip(const struct redraw_context *c, const struct rect *r)
 {   /* "clip X0 Y0 X1 Y1" with CLIPS set (section 18: what a part's drawing is cut to) */
     (void)c;
+    hclip = *r;                         /* (D106: a repeated picture fills it) */
     if (!quiet && getenv("CLIPS")) printf("clip %d %d %d %d\n", r->x0, r->y0, r->x1, r->y1);
     return NSERROR_OK;
 }
 static nserror p_arc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r, int a, int b)
 { if (quiet) return NSERROR_OK; (void)c; (void)s; printf("arc %d %d %d %d %d\n", x, y, r, a, b); return NSERROR_OK; }
+static unsigned rgb(colour c) { return (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF); }
 static nserror p_disc(const struct redraw_context *c, const plot_style_t *s, int x, int y, int r)
-{ if (quiet) return NSERROR_OK; (void)c; (void)s; printf("disc %d %d %d\n", x, y, r); return NSERROR_OK; }
+{ if (quiet) return NSERROR_OK; (void)c; printf("disc %d %d %d %06x\n", x, y, r, rgb(s->fill_colour)); return NSERROR_OK; }
 static nserror p_line(const struct redraw_context *c, const plot_style_t *s, const struct rect *l)
 { if (quiet) return NSERROR_OK; (void)c; printf("line %d %d %d %d %06x\n", l->x0, l->y0, l->x1, l->y1, s->stroke_colour & 0xFFFFFF); return NSERROR_OK; }
-static unsigned rgb(colour c) { return (c & 0xFF) << 16 | (c & 0xFF00) | (c >> 16 & 0xFF); }
 static nserror p_rect(const struct redraw_context *c, const plot_style_t *s, const struct rect *r)
 { if (quiet) return NSERROR_OK;
     (void)c;
@@ -414,8 +433,15 @@ static nserror p_path(const struct redraw_context *c, const plot_style_t *s, con
 static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x, int y, int w, int h, colour bg,
                         bitmap_flags_t f)
 { if (quiet) return NSERROR_OK;
-    (void)c; (void)bg; (void)f;
-    printf("bitmap %d %d %d %d %06x\n", x, y, w, h, b && b->px ? (unsigned)(b->px[0] << 16 | b->px[1] << 8 | b->px[2]) : 0);
+    (void)c; (void)bg;
+    unsigned px0 = 0;
+    if (b && b->px) {                   /* (D104: its first pixel over white, as a faded picture shows) */
+        unsigned al = b->px[3];
+        for (int k = 0; k < 3; k++) px0 = px0 << 8 | (b->px[k] * al + 255 * (255 - al)) / 255;
+    }
+    if (f & BITMAPF_REPEAT_X) { w = hclip.x1 - hclip.x0; x = hclip.x0; }   /* (D106: the tiles as one) */
+    if (f & BITMAPF_REPEAT_Y) { h = hclip.y1 - hclip.y0; y = hclip.y0; }
+    printf("bitmap %d %d %d %d %06x\n", x, y, w, h, px0);
     if (b && b->px && getenv("BMPDUMP")) {      /* (D103) the picture's own pixels as a PPM, and how many are lit */
         static int nd;
         char fn[512];
@@ -445,6 +471,8 @@ static nserror p_text(const struct redraw_context *c, const plot_font_style_t *f
     if (zfs[0].d)                       /* (D94: the Go font and its lines, for the render harness's picture) */
         printf("zfont %d %d\n", f->family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : f->weight >= 600 ? 1 : 0,
                zfont_lines(f->size, PLOT_STYLE_RADIX));
+    if (PLOT_FONT_TURN(f->flags))       /* (D107, ZTURN=1: a turned run, as zplot.c sends it to the server) */
+        printf("turn %d\n", PLOT_FONT_TURN(f->flags));
     printf("text %d %d %d %d %06x '%.*s'\n", x, y, px_of(f), f->weight, rgb(f->foreground), (int)n, s);
     return NSERROR_OK;
 }
@@ -466,15 +494,17 @@ static void dump_boxes(struct box *b)
             int x0 = x - bl, y0 = y - bt;
             int x1 = x + b->padding[LEFT] + b->width + b->padding[RIGHT] + br;
             int y1 = y + b->padding[TOP] + b->height + b->padding[BOTTOM] + bb;
+            int carea = 0, ch = 0;
             if (b->type == BOX_INLINE && b->style && !b->object && !b->gadget) {  /* (an inline: its font's content area) */
                 css_fixed fs = 0;
                 css_unit fu = CSS_UNIT_PX;
                 css_computed_font_size(b->style, &fs, &fu);
                 int a = (int)(((long)fs * 1935 / 32 + 512) / 1024), d = (int)(((long)fs * 432 / 32 + 512) / 1024);
-                int ch = (a + 63) / 64 + (d + 63) / 64;
+                ch = (a + 63) / 64 + (d + 63) / 64;
                 if (fu == CSS_UNIT_PX && ch < y1 - y0 - bt - bb - b->padding[TOP] - b->padding[BOTTOM]) {
                     int lead = (b->height - ch) / 2;
                     y0 += lead; y1 -= b->height - ch - lead;
+                    carea = 1;
                 }
             }
             if (b->type == BOX_INLINE && b->inline_end)
@@ -487,13 +517,20 @@ static void dump_boxes(struct box *b)
                         continue;
                     }
                     if (cx < x0) x0 = cx;
-                    if (cy < y0) y0 = cy;
                     if (cx + c->width > x1) x1 = cx + c->width;
+                    if (carea && c->type == BOX_TEXT && c->style == b->style) {
+                        int t0 = cy + (c->height - ch) / 2;    /* (D107: its own text: its content area, as
+                                                                 * Firefox's; on a later line too) */
+                        if (t0 < y0) y0 = t0;
+                        if (t0 + ch > y1) y1 = t0 + ch;
+                        continue;
+                    }
+                    if (cy < y0) y0 = cy;
                     if (cy + c->height > y1) y1 = cy + c->height;
                 }
             for (struct box *p = b; p; p = p->parent) {     /* (D102: drawn scaled about a scaled box's centre) */
-                float k = box_transform_scale(p);
-                if (k == 1) continue;
+                float k = box_transform_scale(p), cs, sn;
+                if (k == 1 && !box_transform_rotation(p, &cs, &sn)) continue;
                 int px, py;
                 box_coords(p, &px, &py);
                 float cx = px - p->border[LEFT].width + (p->border[LEFT].width + p->padding[LEFT] + p->width +
@@ -502,6 +539,14 @@ static void dump_boxes(struct box *b)
                            p->padding[BOTTOM] + p->border[BOTTOM].width) / 2;
                 x0 = (int)(cx + (x0 - cx) * k); x1 = (int)(cx + (x1 - cx) * k);
                 y0 = (int)(cy + (y0 - cy) * k); y1 = (int)(cy + (y1 - cy) * k);
+                if (box_transform_rotation(p, &cs, &sn)) {  /* (D104: a turned box: its corners' bounding box) */
+                    float X[4] = { x0, x1, x1, x0 }, Y[4] = { y0, y0, y1, y1 }, a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+                    for (int q = 0; q < 4; q++) {
+                        float u = cx + (X[q] - cx) * cs - (Y[q] - cy) * sn, v = cy + (X[q] - cx) * sn + (Y[q] - cy) * cs;
+                        if (u < a0) a0 = u; if (u > a1) a1 = u; if (v < b0) b0 = v; if (v > b1) b1 = v;
+                    }
+                    x0 = (int)(a0 + .5f); x1 = (int)(a1 + .5f); y0 = (int)(b0 + .5f); y1 = (int)(b1 + .5f);
+                }
             }
             printf("box %s %d %d %d %d\n", lwc_string_data(b->id), x0, y0, x1 - x0, y1 - y0);
         }
@@ -513,6 +558,8 @@ static nserror defaults(struct nsoption_s *d)
 {
     (void)d;
     nsoption_set_int(font_size, getenv("ZFONTS") ? 120 : 105);     /* (D94: zweb.c's 16 pixels with Zenix's fonts) */
+    if (getenv("ZFONTS"))               /* (D107: zweb.c's minimum, 5 pt) */
+        nsoption_set_int(font_min_size, 50);
     if (getenv("SCALE"))                /* (D93) the page's scale in percent, as zweb.c sets the desktop's */
         nsoption_set_int(scale, atoi(getenv("SCALE")));
 #ifdef HOST_JS
@@ -548,6 +595,9 @@ int main(int argc, char **argv)
     zjs_stack = (size_t)(getenv("ZJS_STACK") ? atol(getenv("ZJS_STACK")) : 1024) << 10;
 #endif
     struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout };
+    if (getenv("ZFRAC") && *getenv("ZFRAC") == '0')
+        zfrac = 0;
+    plot_text_turns = getenv("ZTURN") && *getenv("ZTURN") == '1';
     if (getenv("ZFONTS")) {             /* (D94) Zenix's own font measures */
         if (!zf_load(&zfs[0], getenv("ZFONTS"), "go") || !zf_load(&zfs[1], getenv("ZFONTS"), "go-medium") ||
             !zf_load(&zfs[2], getenv("ZFONTS"), "go-mono")) {
@@ -612,6 +662,19 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (browser_host_measure)
         browser_host_measure("drawn");
+#ifdef HOST_JS
+    if (getenv("REDRAW")) {             /* (D107) the scheduler run REDRAW ms after the drawing, then drawn again
+                                         * (running CSS animations: their state then) */
+        for (long until = now_ms() + atol(getenv("REDRAW")); now_ms() < until; ) {
+            sched_run();
+            struct timespec ts = { 0, 2000000 };
+            nanosleep(&ts, 0);
+        }
+        printf("redraw\n");
+        browser_window_redraw(bw, 0, 0, &clip, &ctx);
+        fflush(stdout);
+    }
+#endif
     if (getenv("CLICKXY") && getenv("TYPE")) {          /* a field clicked at X Y and TYPE typed into it */
         int x = atoi(getenv("CLICKXY")), y = atoi(strchr(getenv("CLICKXY"), ' ') + 1);
         browser_window_mouse_click(bw, BROWSER_MOUSE_PRESS_1, x, y);

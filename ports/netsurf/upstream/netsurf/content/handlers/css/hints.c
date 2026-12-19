@@ -1192,7 +1192,7 @@ static void css_hint_width(
 	}
 }
 
-static void css_hint_height_width_textarea(
+static void __attribute__((unused)) css_hint_height_width_textarea(
 		nscss_select_ctx *ctx,
 		dom_node *node)
 {
@@ -1233,7 +1233,7 @@ static void css_hint_height_width_textarea(
 	}
 }
 
-static void css_hint_height_width_canvas(
+static void __attribute__((unused)) css_hint_height_width_canvas(
 		nscss_select_ctx *ctx,
 		dom_node *node)
 {
@@ -1713,7 +1713,8 @@ css_error node_presentational_hint(void *pw, void *node,
 		css_hint_margin_left_right_hr(pw, node);
 		break;
 	case DOM_HTML_ELEMENT_TYPE_TEXTAREA:
-		css_hint_height_width_textarea(pw, node);
+		/* (Zenix patch 0031: cols and rows size it in layout.c,
+		 * layout_textarea_size, as Firefox does) */
 		break;
 	case DOM_HTML_ELEMENT_TYPE_INPUT:
 		css_hint_width_input(pw, node);
@@ -1728,7 +1729,9 @@ css_error node_presentational_hint(void *pw, void *node,
 		css_hint_body_color(pw, node);
 		break;
 	case DOM_HTML_ELEMENT_TYPE_CANVAS:
-		css_hint_height_width_canvas(pw, node);
+		/* (Zenix patch 0027: a canvas's width and height are its
+		 * intrinsic size, layout.c layout_canvas_dimensions, so a
+		 * CSS width alone keeps its ratio) */
 		break;
 	case DOM_HTML_ELEMENT_TYPE_OL:
 		css_hint_list(pw, node);

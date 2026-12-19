@@ -230,7 +230,12 @@ js loop jsloop.html ZJS_LIMIT=1000; check $? "the runaway script's page loaded" 
 js esc jsloop.html ESC=1; check $? "the runaway script's page loaded, Esc pressed" "$(tail -3 "$T/js-esc.err")"
 js mem jsmem.html ZJS_CAP=1024; check $? "the hungry script's page loaded" "$(tail -3 "$T/js-mem.err")"
 js low js.html FREEKB=600; check $? "the script page loaded with 600 KB free" "$(tail -3 "$T/js-low.err")"
+js class jsclass.html WAIT=1000; check $? "the class page loaded" "$(tail -3 "$T/js-class.err")"
+js fit jscanvasfit.html SCALE=150 WAIT=500; check $? "the canvas-fitting page loaded at 1.5x" "$(tail -3 "$T/js-fit.err")"
 js svg jssvg.html WAIT=500; check $? "the SVG page loaded (inline <svg>, one made by its script)" "$(tail -3 "$T/js-svg.err")"
+js anim jsanim.html REDRAW=1300; check $? "the animations page loaded (D107: CSS animations run)" "$(tail -3 "$T/js-anim.err")"
+ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$T/browser-host" "$PWD/$R" "file://$P/jsanim.html" 800 > "$T/js-animoff.txt" 2> "$T/js-animoff.err"
+ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZTURN=1 KNOCKOUT=1 "$T/browser-host" "$PWD/$R" "file://$P/jsturn.html" 800 > "$T/js-turn.txt" 2> "$T/js-turn.err"
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/js.html" 800 > "$T/js-off.txt" 2> "$T/js-off.err"
 check $? "the script page loaded without JavaScript" "$(tail -3 "$T/js-off.err")"
 python3 - "$T" <<'EOP'
@@ -288,6 +293,22 @@ check(any(p[4] == "204080" for p in paths),
 L, F, A = run("low")
 check("jsevent 4" in L and "Ursprunglig text" in texts(F) and "Skrivet av skriptet" not in texts(F),
       "too little memory free for the scripts: the page shown without them, the reason given (no crash)")
+L, F, A = run("anim")                   # (D107) CSS animations run in zenith-web-js
+def tx(ls, s): return [int(m.group(1)) for m in (re.match(r"text (-?\d+) -?\d+ \d+ \d+ \w+ '" + s + "'$", l) for l in ls) if m]
+check("Fading in" not in texts(F) and "Fading in" in texts(A) and "Waiting" not in texts(F) + texts(A),
+      "an animation from opacity 0 hidden at its start, shown at its end; one waiting its delay hidden (fill backwards)")
+xf, xa = tx(F, "Sliding in"), tx(A, "Sliding in")
+check(not xf and xa and -150 < xa[0] < 0, "a slide-in out of sight (200 pixels left) at its start, part way in at 1.3 s %s %s" % (xf, xa))
+check("S" in texts(A) and "g" in texts(A) and "Pulsing" in texts(A),
+      "endless ones drawn as they run: a turn (its letters each turned), a pulse")
+L3 = open("%s/js-turn.txt" % t, encoding="utf-8").read().split("\n")   # (D107) turned text, one run
+tt = [L3[i + 1] for i, l in enumerate(L3[:-1]) if l.startswith("turn ")]
+check(any(l.endswith("'Turned 30 degrees'") for l in tt) and any(l.endswith("'Upside down'") for l in tt) and
+      "turn 30" in L3 and "turn 270" in L3 and "turn 180" in L3,
+      "a turned box's text given to the front end as one run with its angle, through the knockout plotter %s" % tt[:2])
+L2 = open("%s/js-animoff.txt" % t, encoding="utf-8").read().split("\n")
+check("Fading in" in texts(L2) and "Waiting" in texts(L2) and tx(L2, "Sliding in") == [8],
+      "without JavaScript none run: each at its end state or its own style %s" % tx(L2, "Sliding in"))
 L = open("%s/js-off.txt" % t, encoding="utf-8").read().split("\n")
 check("Utan skript" in texts(L) and "Ursprunglig text" in texts(L) and "Skrivet av skriptet" not in texts(L),
       "without JavaScript: <noscript> shown, no script ran")
@@ -525,6 +546,18 @@ def stats(L):
     T = {x[3]: x for x in texts(first_draw(L))}
     pairs = [(T.get(a), T.get(b)) for a, b in (("GROSS", "23,456.7"), ("HOURS", "162"), ("EXTRA", "12"), ("HOLIDAY", "+2,345.6"))]
     return pairs if all(a and b for a, b in pairs) else None
+# (D104, patch 0027) classes added by scripts to elements that had one restyle them; opacity 0 hides
+C = [l.split() for l in lines("js-class.txt") if l.startswith(("rect ", "pbox "))]
+check(len([c for c in C if c[-1] == "00aa00"]) == 3 and not [c for c in C if c[-1] == "cc0000"],
+      "classes a script adds restyle (html.js after html.light, .open later), opacity 0 draws nothing %s" %
+      sorted(set(c[-1] for c in C)))
+# (D104, patch 0027) at 1.5x innerWidth/innerHeight are CSS pixels and devicePixelRatio 1.5: a canvas fitted to
+# the window by script fits (it was laid out 1.5 times too big, cut off at the bottom)
+m = [re.match(r"title fit (\d+)x(\d+) dpr ([\d.]+) canvas ([\d.]+)px ([\d.]+)px", l) for l in lines("js-fit.txt")]
+m = [x for x in m if x]
+check(bool(m) and m[-1].group(3) == "1.5" and float(m[-1].group(4)) <= int(m[-1].group(1)) and
+      float(m[-1].group(5)) <= int(m[-1].group(2)), "a canvas fitted to the window by script fits at 1.5x %s" %
+      (m[-1].group(0) if m else None))
 L = lines("js-report.txt")
 p = stats(L)
 check(bool(p) and all(a[1] == p[0][0][1] for a, b in p) and all(p[i][0][0] + 100 < p[i + 1][0][0] for i in range(3)),

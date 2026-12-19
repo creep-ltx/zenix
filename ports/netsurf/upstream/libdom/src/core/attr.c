@@ -565,10 +565,25 @@ dom_exception _dom_attr_set_value(struct dom_attr *attr,
 		return err;
 	
 	err = dom_element_parse_attribute(a->parent, name, value, &parsed);
-	dom_string_unref(name);
 	if (err != DOM_NO_ERR) {
+		dom_string_unref(name);
 		return err;
 	}
+	/* (Zenix patch 0027) a class attribute changed: the element's class
+	 * list, which selectors match against, follows (it was made only when
+	 * the attribute was first added: a script's second classList.add()
+	 * never matched, e.g. html.js after html.light) */
+	if (a->parent != NULL && a->parent->type == DOM_ELEMENT_NODE &&
+			a->namespace == NULL && a->owner != NULL &&
+			dom_string_isequal(name, a->owner->class_string) &&
+			_dom_element_create_classes((struct dom_element *)
+				a->parent, parsed != NULL ?
+				dom_string_data(parsed) : "") != DOM_NO_ERR) {
+		dom_string_unref(name);
+		dom_string_unref(parsed);
+		return DOM_NO_MEM_ERR;
+	}
+	dom_string_unref(name);
 
 	/* (Zenix slim-libdom: the value is kept in the attribute node itself,
 	 * not in a text node under it: WHATWG DOM's Attr has no children,

@@ -61,8 +61,8 @@ static int key_hot = -1, key_down = -1, hdr_hot = -1, base_hot = -1;
 static void layout(void)
 {
     int W = zx_W, H = zx_H, ch = zt_th.control;
-    hh = ch + 3 * U;
-    tw = tape_on && W >= 120 * U ? (W >= 170 * U ? 64 * U : 48 * U) : 0;
+    hh = zx_head_h();
+    tw = tape_on && W >= 120 * U ? (W >= 170 * U ? 48 * U : 40 * U) : 0;    /* (D108: 256 -> 192 at 14 lines) */
     tx0 = W - tw;
     int cw = W - tw;
     ncols = M.prog ? 6 : 5;

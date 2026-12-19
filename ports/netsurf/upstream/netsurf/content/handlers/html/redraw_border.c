@@ -123,12 +123,50 @@ html_redraw_border_plot(const int side,
 		plot_style_bdr.stroke_type = PLOT_OP_TYPE_DOT;
 		/* fall through */
 	case CSS_BORDER_STYLE_DASHED:
-		rect.x0 = (p[0] + p[2]) / 2;
-		rect.y0 = (p[1] + p[3]) / 2;
-		rect.x1 = (p[4] + p[6]) / 2;
-		rect.y1 = (p[5] + p[7]) / 2;
-		res = ctx->plot->line(ctx, &plot_style_bdr, &rect);
+	{
+		/* (Zenix patch 0027) dashes 3 widths long with gaps as long,
+		 * dots a width square with gaps as long, as Firefox draws
+		 * them, each a filled rectangle (a front end drew a thin solid
+		 * line), the side's length shared so both ends get a dash */
+		bool across = side == TOP || side == BOTTOM;
+		int a0 = across ? (p[0] < p[6] ? p[0] : p[6]) :
+				(p[1] < p[7] ? p[1] : p[7]);
+		int a1 = across ? (p[0] < p[6] ? p[6] : p[0]) :
+				(p[1] < p[7] ? p[7] : p[1]);
+		int b0 = across ? (p[1] < p[3] ? p[1] : p[3]) :
+				(p[0] < p[2] ? p[0] : p[2]);
+		int b1 = across ? (p[1] < p[3] ? p[3] : p[1]) :
+				(p[0] < p[2] ? p[2] : p[0]);
+		int t = thickness < 1 ? 1 : thickness;
+		int d = style == CSS_BORDER_STYLE_DOTTED ? t : 3 * t;
+		int len = a1 - a0, n, k;
+		if (b1 <= b0)
+			b1 = b0 + t;
+		n = (len + d) / (2 * d);
+		if (n < 1)
+			n = 1;
+		for (k = 0; k < n && res == NSERROR_OK; k++) {
+			int s0 = n > 1 ? a0 + (len - d) * k / (n - 1) : a0;
+			if (across) {
+				rect.x0 = s0; rect.x1 = s0 + d;
+				rect.y0 = b0; rect.y1 = b1;
+			} else {
+				rect.y0 = s0; rect.y1 = s0 + d;
+				rect.x0 = b0; rect.x1 = b1;
+			}
+			if (style == CSS_BORDER_STYLE_DOTTED && t >= 3) {
+				/* (patch 0031: round dots, as Firefox's) */
+				plot_style_t ps = plot_style_fillbdr;
+				ps.stroke_type = PLOT_OP_TYPE_NONE;
+				res = ctx->plot->disc(ctx, &ps,
+						(rect.x0 + rect.x1) / 2,
+						(rect.y0 + rect.y1) / 2, t / 2);
+			} else
+			res = plot_clipped_rectangle(ctx, &plot_style_fillbdr,
+					clip, &rect);
+		}
 		break;
+	}
 
 	case CSS_BORDER_STYLE_SOLID:
 		/* fall through to default */

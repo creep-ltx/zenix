@@ -74,6 +74,9 @@
 #include "html/table.h"
 #include "html/box_construct.h"
 
+static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
+		int *w, int *h);
+
 
 /** Array of per-side access functions for computed style margins. */
 const css_len_func margin_funcs[4] = {
@@ -585,6 +588,26 @@ static int layout_wrap_anywhere(const css_computed_style *s)
 	return ow != NULL && !strcasecmp(lwc_string_data(ow), "break-word");
 }
 
+/* (Zenix patch 0032) the space after an inline block or a replaced box (a
+ * picture, a checkbox): white space after one is kept on it (box_construct.c),
+ * and upstream dropped it; measured in the surrounding text's font */
+static int layout_atomic_space(const css_unit_ctx *uc,
+		const struct gui_layout_table *font_func, struct box *b)
+{
+	if (b->space == UNKNOWN_WIDTH) {
+		plot_font_style_t fs;
+		const css_computed_style *st = b->parent && b->parent->parent &&
+			b->parent->parent->style ? b->parent->parent->style :
+			b->style;
+		b->space = 0;
+		if (st == NULL)
+			return 0;
+		font_plot_style_from_css(uc, st, &fs);
+		font_func->width(&fs, " ", 1, &b->space);
+	}
+	return b->space;
+}
+
 /* (Zenix patch 0026) the bytes of text (at most len) that fit in w pixels
  * (*fw their width), at least one character; a soft hyphen's break counts
  * its hyphen ("-") */
@@ -636,6 +659,55 @@ static size_t layout_shy_fit(const struct gui_layout_table *font_func,
 			*fw = tw + hw;
 		}
 	return best;
+}
+
+/* (Zenix patch 0027) a <canvas> drawn by script: its width and height
+ * attributes (300 x 150 without them) are its intrinsic size, kept in ratio
+ * when CSS gives one dimension, as Firefox does (they were presentational
+ * hints: width: 160px made a 320 x 256 canvas 160 x 256) */
+static bool layout_is_canvas(const struct box *b)
+{
+	dom_html_element_type t;
+	return (b->flags & REPLACE_DIM) && b->node != NULL && b->gadget == NULL &&
+			dom_html_element_get_tag_type(b->node, &t) == DOM_NO_ERR &&
+			t == DOM_HTML_ELEMENT_TYPE_CANVAS;
+}
+static int layout_canvas_attr(const struct box *b, dom_string *name, int dflt)
+{
+	dom_string *v = NULL;
+	int n = dflt;
+	if (dom_element_get_attribute(b->node, name, &v) == DOM_NO_ERR && v) {
+		const char *s = dom_string_data(v);
+		if (*s >= '0' && *s <= '9')
+			n = atoi(s);
+		dom_string_unref(v);
+	}
+	return n < 0 ? 0 : n;
+}
+static void layout_canvas_dimensions(const struct box *b, int *width,
+		int *height, int min_width, int max_width, int min_height,
+		int max_height)
+{
+	int iw = layout_canvas_attr(b, corestring_dom_width, 300);
+	int ih = layout_canvas_attr(b, corestring_dom_height, 150);
+	if (*width == AUTO && *height == AUTO) {
+		*width = iw;
+		*height = ih;
+		if (min_width > 0 && *width < min_width) *width = min_width;
+		if (max_width >= 0 && *width > max_width) *width = max_width;
+		if (*width != iw && iw > 0)
+			*height = (int) ((long) *width * ih / iw);
+	} else if (*width == AUTO) {
+		*width = ih > 0 ? (int) ((long) *height * iw / ih) : iw;
+		if (min_width > 0 && *width < min_width) *width = min_width;
+		if (max_width >= 0 && *width > max_width) *width = max_width;
+	} else if (*height == AUTO) {
+		if (min_width > 0 && *width < min_width) *width = min_width;
+		if (max_width >= 0 && *width > max_width) *width = max_width;
+		*height = iw > 0 ? (int) ((long) *width * ih / iw) : ih;
+	}
+	if (min_height > 0 && *height < min_height) *height = min_height;
+	if (max_height >= 0 && *height > max_height) *height = max_height;
 }
 
 /**
@@ -905,11 +977,25 @@ layout_minmax_line(struct box *first,
 			continue;
 		}
 
+		if (b->type == BOX_INLINE_BLOCK && b->style != NULL &&
+				(css_computed_position(b->style) ==
+				CSS_POSITION_ABSOLUTE ||
+				css_computed_position(b->style) ==
+				CSS_POSITION_FIXED)) {
+			/* (Zenix patch 0032) out of the flow: no width in
+			 * the line (a badge on a button) */
+			layout_minmax_block(b, font_func, content);
+			continue;
+		}
 		if (b->type == BOX_INLINE_BLOCK || b->type == BOX_INLINE_FLEX) {
 			layout_minmax_block(b, font_func, content);
 			if (min < b->min_width)
 				min = b->min_width;
 			max += b->max_width;
+			if (b->next && b->space)	/* (Zenix patch 0032) */
+				max += layout_atomic_space(
+						&content->unit_len_ctx,
+						font_func, b);
 
 			if (b->flags & HAS_HEIGHT)
 				*line_has_height = true;
@@ -1116,6 +1202,14 @@ layout_minmax_line(struct box *first,
 						&width, &temp_height,
 						INT_MIN, INT_MAX,
 						INT_MIN, INT_MAX);
+			} else if (layout_is_canvas(b) && (width == AUTO ||
+					height == AUTO)) {
+				int temp_height = height;
+				if (width != AUTO && width < 0)
+					width = AUTO;
+				layout_canvas_dimensions(b, &width,
+						&temp_height, INT_MIN, -1,
+						INT_MIN, -1);
 			}
 
 			fixed = frac = 0;
@@ -1330,6 +1424,13 @@ static void layout_minmax_block(
 
 		min = max = FIXTOINT(css_unit_len2device_px(block->style,
 				&content->unit_len_ctx, size, unit));
+		if (block->gadget->type == GADGET_TEXTAREA) {
+			int h = 0;		/* (patch 0031: its cols) */
+			min = AUTO;
+			layout_textarea_size(block, &content->unit_len_ctx,
+					&min, &h);
+			max = min;
+		}
 
 		block->flags |= HAS_HEIGHT;
 	}
@@ -1348,7 +1449,23 @@ static void layout_minmax_block(
 		block->flags |= HAS_HEIGHT;
 	}
 
-	if (block->object) {
+	if (layout_is_canvas(block)) {
+		int w = AUTO, h = AUTO;
+		css_fixed v = 0;
+		css_unit u = CSS_UNIT_PX;
+		if (wtype == CSS_WIDTH_SET && wunit != CSS_UNIT_PCT &&
+				wunit != CSS_UNIT_CALC)
+			w = FIXTOINT(css_unit_len2device_px(block->style,
+					&content->unit_len_ctx, width, wunit));
+		if (htype == CSS_HEIGHT_SET && hunit != CSS_UNIT_PCT &&
+				hunit != CSS_UNIT_CALC)
+			h = FIXTOINT(css_unit_len2device_px(block->style,
+					&content->unit_len_ctx, height, hunit));
+		(void) v; (void) u;
+		layout_canvas_dimensions(block, &w, &h, INT_MIN, -1, INT_MIN, -1);
+		min = max = w;
+		block->flags |= HAS_HEIGHT;
+	} else if (block->object) {
 		if (content_get_type(block->object) == CONTENT_HTML) {
 			layout_minmax_block(html_get_box_tree(block->object),
 					font_func, content);
@@ -1567,6 +1684,35 @@ static void layout_minmax_block(
 }
 
 
+static bool layout_ic_floats_only(const struct box *box);
+/* (Zenix patch 0032) whether a block's first child in the flow (lines of
+ * floats only skipped) clears: its top margin does not collapse with it */
+static bool layout_first_inflow_clears(const struct box *box)
+{
+	const struct box *c;
+	for (c = box->children; c != NULL; c = c->next) {
+		if (layout_ic_floats_only(c))
+			continue;
+		return c->type == BOX_BLOCK && c->style != NULL &&
+			css_computed_clear(c->style) != CSS_CLEAR_NONE &&
+			c != box->children;
+	}
+	return false;
+}
+
+/* (Zenix patch 0032) an inline container holding only floats: it makes no
+ * line, so margins collapse through it (CSS 2.1 8.3.1, 9.4.2) */
+static bool layout_ic_floats_only(const struct box *box)
+{
+	const struct box *c;
+	if (box->type != BOX_INLINE_CONTAINER || box->children == NULL)
+		return false;
+	for (c = box->children; c != NULL; c = c->next)
+		if (!lh__box_is_float_box(c))
+			return false;
+	return true;
+}
+
 /**
  * Find next block that current margin collapses to.
  *
@@ -1622,13 +1768,25 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
 			 * margins were lost) */
 			if (box->flags & MAKE_HEIGHT ||
 					box->type == BOX_FLEX ||
+					layout_is_canvas(box) ||	/* (patch 0027) */
+					(box->type == BOX_BLOCK &&	/* (patch 0032: */
+					 lh__box_is_replace(box)) ||	/* a picture) */
+					(box->type == BOX_BLOCK &&
+					 layout_first_inflow_clears(box)) ||
+					(box->type == BOX_BLOCK && box->style &&
+					 css_computed_clear(box->style) !=
+					 CSS_CLEAR_NONE) ||	/* (patch 0032) */
+					/* (patch 0032: no collapse with a first child
+					 * that has clearance: a clearfix) */
 					box->border[TOP].width ||
 					box->padding[TOP] ||
 					(box->style &&
 					css_computed_overflow_y(box->style) !=
 					CSS_OVERFLOW_VISIBLE) ||
+					lh__box_new_bfc(box) ||
 					(box->type == BOX_INLINE_CONTAINER &&
-					!box_is_first_child(box))) {
+					!box_is_first_child(box) &&
+					!layout_ic_floats_only(box))) {
 				/* Collapse to this box; return it */
 				return box;
 			}
@@ -1639,7 +1797,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
 		if (box->type == BOX_BLOCK && !box->object && box->children &&
 				box->style &&
 				css_computed_overflow_y(box->style) ==
-				CSS_OVERFLOW_VISIBLE) {
+				CSS_OVERFLOW_VISIBLE && !lh__box_new_bfc(box)) {
 			/* Down into children. */
 			box = box->children;
 		} else {
@@ -1912,6 +2070,40 @@ layout_solve_width(struct box *box,
 }
 
 
+/* (Zenix patch 0032) aspect-ratio: the height its width gives ("W / H" or a
+ * number; content boxes), or AUTO */
+static int layout_aspect_height(const struct box *box)
+{
+	const char *t;
+	float a = 0, b = 1, f;
+	if (box->object != NULL || box->style == NULL || box->width <= 0 ||
+			box->width == AUTO || box->width == UNKNOWN_WIDTH ||
+			css_computed_zx(box->style, CSS_ZX_ASPECT_RATIO) == NULL)
+		return AUTO;
+	t = lwc_string_data(css_computed_zx(box->style, CSS_ZX_ASPECT_RATIO));
+	while (*t != '\0' && !(*t >= '0' && *t <= '9') && *t != '.')
+		t++;
+	for (f = 0.1f; *t >= '0' && *t <= '9'; t++)
+		a = a * 10 + (*t - '0');
+	if (*t == '.')
+		for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
+			a += (*t - '0') * f;
+	while (*t == ' ')
+		t++;
+	if (*t == '/') {
+		for (t++; *t == ' '; t++)
+			;
+		for (b = 0, f = 0.1f; *t >= '0' && *t <= '9'; t++)
+			b = b * 10 + (*t - '0');
+		if (*t == '.')
+			for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
+				b += (*t - '0') * f;
+	}
+	if (a <= 0 || b <= 0)
+		return AUTO;
+	return (int) (box->width * b / a + 0.5f);
+}
+
 /**
  * Compute dimensions of box, margins, paddings, and borders for a block-level
  * element.
@@ -1953,11 +2145,39 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
 		/* block-level replaced element, see 10.3.4 and 10.6.2 */
 		layout_get_object_dimensions(box, &width, &height,
 				min_width, max_width, min_height, max_height);
+	} else if (layout_is_canvas(box)) {
+		layout_canvas_dimensions(box, &width, &height,
+				min_width, max_width, min_height, max_height);
 	}
 
+	if (width == AUTO && style != NULL &&
+			css_computed_zx(style, CSS_ZX_WIDTH_KEYWORD) != NULL &&
+			lwc_string_length(css_computed_zx(style,
+			CSS_ZX_WIDTH_KEYWORD)) == 11 &&
+			box->max_width != UNKNOWN_WIDTH) {
+		/* (Zenix patch 0032) width: fit-content, max-content,
+		 * min-content: the intrinsic widths (they hold margins,
+		 * borders and padding: taken off as layout_minmax_block
+		 * added them) */
+		const char *k = lwc_string_data(css_computed_zx(style,
+				CSS_ZX_WIDTH_KEYWORD));
+		int avail = available_width - lm - rm, w, fixed = 0;
+		float frac = 0;
+		w = k[0] == 'f' ? min(max(box->min_width, avail),
+			box->max_width) : k[1] == 'a' ? box->max_width :
+			box->min_width;
+		calculate_mbp_width(unit_len_ctx, style, LEFT, true, true,
+				true, &fixed, &frac);
+		calculate_mbp_width(unit_len_ctx, style, RIGHT, true, true,
+				true, &fixed, &frac);
+		w -= fixed;
+		width = w > 0 ? w : 0;
+	}
 	box->width = layout_solve_width(box, available_width, width, lm, rm,
 			max_width, min_width);
 	box->height = height;
+	if (height == AUTO)
+		box->height = layout_aspect_height(box);	/* (patch 0032) */
 
 	if (margin[TOP] == AUTO)
 		margin[TOP] = 0;
@@ -2094,6 +2314,13 @@ bool layout_table(
 	layout_find_dimensions(&content->unit_len_ctx, available_width, -1, table,
 			style, 0, 0, 0, 0, 0, 0, table->margin, table->padding,
 			table->border);
+	if (css_computed_border_collapse(style) ==
+			CSS_BORDER_COLLAPSE_COLLAPSE) {
+		/* (Zenix patch 0032) a table with collapsing borders has no
+		 * padding (CSS 2.1 17.6.2) */
+		table->padding[TOP] = table->padding[RIGHT] =
+			table->padding[BOTTOM] = table->padding[LEFT] = 0;
+	}
 	for (row_group = table->children; row_group;
 			row_group = row_group->next) {
 		for (row = row_group->children; row; row = row->next) {
@@ -2156,9 +2383,12 @@ bool layout_table(
 						value, unit));
 		}
 
-		/* specified width includes border */
+		/* specified width includes border (Zenix patch 0031: and
+		 * padding: a table's width is its border box's, as
+		 * Firefox's) */
 		table_width -= table->border[LEFT].width +
-				table->border[RIGHT].width;
+				table->border[RIGHT].width +
+				table->padding[LEFT] + table->padding[RIGHT];
 		table_width = table_width < 0 ? 0 : table_width;
 
 		auto_width = table_width;
@@ -2834,6 +3064,9 @@ layout_float_find_dimensions(
 		 * See 10.3.6 and 10.6.2 */
 		layout_get_object_dimensions(box, &width, &height,
 				min_width, max_width, min_height, max_height);
+	} else if (layout_is_canvas(box)) {
+		layout_canvas_dimensions(box, &width, &height,
+				min_width, max_width, min_height, max_height);
 	} else if (box->gadget && (box->gadget->type == GADGET_TEXTBOX ||
 			box->gadget->type == GADGET_PASSWORD ||
 			box->gadget->type == GADGET_FILE ||
@@ -2862,20 +3095,8 @@ layout_float_find_dimensions(
 						size, unit));
 			}
 		}
-		if (box->gadget->type == GADGET_TEXTAREA) {
-			if (width == AUTO) {
-				size = INTTOFIX(10);
-				width = FIXTOINT(css_unit_len2device_px(
-						box->style, unit_len_ctx,
-						size, unit));
-			}
-			if (height == AUTO) {
-				size = INTTOFIX(4);
-				height = FIXTOINT(css_unit_len2device_px(
-						box->style, unit_len_ctx,
-						size, unit));
-			}
-		}
+		if (box->gadget->type == GADGET_TEXTAREA)
+			layout_textarea_size(box, unit_len_ctx, &width, &height);
 	} else if (width == AUTO) {
 		/* CSS 2.1 section 10.3.5 */
 		width = min(max(box->min_width, available_width),
@@ -3013,6 +3234,67 @@ place_float_below(struct box *c, int width, int cx, int y, struct box *cont)
 }
 
 
+/* (Zenix patch 0027) the Go family's ascent and descent at a style's font
+ * size, rounded as line_height() has them */
+static void layout_font_ad(const css_unit_ctx *uc,
+		const css_computed_style *style, int *a, int *d)
+{
+	css_fixed em = css_unit_len2device_px(style, uc, F_1, CSS_UNIT_EM);
+	if (em > INTTOFIX(1000) || em < 0)
+		em = INTTOFIX(1000);
+	*a = ((((em * 1935 / 32) + 512) / 1024) + 63) / 64;
+	*d = ((((em * 432 / 32) + 512) / 1024) + 63) / 64;
+}
+
+/* (Zenix patch 0027) whether a box holds text (a line), a few levels down */
+static bool layout_has_text(const struct box *b, int depth)
+{
+	const struct box *c;
+	int n = 0;
+	if (b->gadget != NULL)
+		return true;
+	if (depth > 4)
+		return false;
+	for (c = b->children; c != NULL && n < 64; c = c->next, n++)
+		if (c->type == BOX_TEXT || layout_has_text(c, depth + 1))
+			return true;
+	return false;
+}
+
+/* (Zenix patch 0032) the baseline of a block's last line, from the top of its
+ * padding box: an inline block sits on it (CSS 2.1 10.8.1), not on a line at
+ * its bottom (a block with a height and text at its top) */
+static bool layout_last_baseline(const css_unit_ctx *uc, const struct box *b,
+		int depth, int *y)
+{
+	const struct box *c, *t;
+	if (depth > 6 || b->object || b->gadget)
+		return false;
+	for (c = b->last; c != NULL; c = c->prev) {
+		if (c->type == BOX_INLINE_CONTAINER) {
+			for (t = c->last; t != NULL; t = t->prev)
+				if (t->type == BOX_TEXT && t->style) {
+					int a, d;
+					layout_font_ad(uc, t->style, &a, &d);
+					*y = c->y + t->y +
+						(t->height - a - d) / 2 + a;
+					return true;
+				}
+		} else if (c->type == BOX_BLOCK && c->style &&
+				css_computed_position(c->style) !=
+					CSS_POSITION_ABSOLUTE &&
+				css_computed_position(c->style) !=
+					CSS_POSITION_FIXED &&
+				css_computed_overflow_y(c->style) ==
+					CSS_OVERFLOW_VISIBLE &&
+				layout_last_baseline(uc, c, depth + 1, y)) {
+			*y += c->y;
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
  * Calculate line height from a style.
  */
@@ -3058,9 +3340,60 @@ static int line_height(
 				lhvalue, lhunit);
 	}
 
-	return FIXTOINT(line_height);
+	/* (Zenix patch 0032) rounded, not cut: 1.6 x 15 pixels came out of
+	 * the fixed point as 23.99 and every line a pixel short */
+	return FIXTOINT(line_height + INTTOFIX(1) / 2);
 }
 
+/* (Zenix patch 0032) a line height as given, not rounded (fixed point; 0 for
+ * normal, which is whole pixels already): lines of 22.5 pixels are drawn 22
+ * and 23 in turn, as Firefox's fractional lines land */
+static css_fixed line_height_fx(const css_unit_ctx *unit_len_ctx,
+		const css_computed_style *style)
+{
+	css_fixed v = 0, lh;
+	css_unit u = CSS_UNIT_PX;
+	enum css_line_height_e t = css_computed_line_height(style, &v, &u);
+	if (t == CSS_LINE_HEIGHT_NORMAL || u == CSS_UNIT_CALC)
+		return 0;
+	if (t == CSS_LINE_HEIGHT_NUMBER || u == CSS_UNIT_PCT) {
+		lh = css_unit_len2device_px(style, unit_len_ctx, v, CSS_UNIT_EM);
+		if (t != CSS_LINE_HEIGHT_NUMBER)
+			lh = FDIV(lh, F_100);
+	} else
+		lh = css_unit_len2device_px(style, unit_len_ctx, v, u);
+	return lh;
+}
+
+
+/* (Zenix patch 0031) a textarea's size from its cols and rows (20 x 2 by
+ * default), as Firefox makes it: cols of its font's character width (the Go
+ * Mono family's 0.6 em) and 14 pixels more, rows of its line height and 2 more */
+static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
+		int *w, int *h)
+{
+	dom_string *v = NULL;
+	int cols = 20, rows = 2, cw, lh;
+	dom_string *names[2] = { corestring_dom_cols, corestring_dom_rows };
+	int *vals[2] = { &cols, &rows };
+	for (int k = 0; k < 2 && b->node != NULL; k++) {
+		if (dom_element_get_attribute(b->node, names[k], &v) ==
+				DOM_NO_ERR && v != NULL) {
+			int n = atoi(dom_string_data(v));
+			if (n > 0 && n < 1000)
+				*vals[k] = n;
+			dom_string_unref(v);
+			v = NULL;
+		}
+	}
+	cw = FIXTOINT(css_unit_len2device_px(b->style, uc, FLTTOFIX(0.6),
+			CSS_UNIT_EM) + F_0_5);
+	lh = line_height(uc, b->style);
+	if (*w == AUTO)
+		*w = cols * cw + 14;
+	if (*h == AUTO)
+		*h = rows * lh + 2;
+}
 
 /**
  * Position a line of boxes in inline formatting context.
@@ -3104,6 +3437,7 @@ layout_line(struct box *first,
 	bool move_y = false;
 	bool place_below = false;
 	int space_before = 0, space_after = 0;
+	bool line_nowrap;	/* (patch 0032) */
 	unsigned int inline_count = 0;
 	unsigned int i;
 	const struct gui_layout_table *font_func = content->font_func;
@@ -3151,7 +3485,16 @@ layout_line(struct box *first,
 	NSLOG(layout, DEBUG,  "x0 %i, x1 %i, x1 - x0 %i", x0, x1, x1 - x0);
 
 
-	for (x = 0, b = first; x <= x1 - x0 && b != 0; b = b->next) {
+	/* (Zenix patch 0032) a block's white-space: nowrap (or pre) keeps all
+	 * its line's boxes on one line, not only each box's own text */
+	line_nowrap = first->parent && first->parent->parent &&
+		first->parent->parent->style &&
+		(css_computed_white_space(first->parent->parent->style) ==
+			CSS_WHITE_SPACE_NOWRAP ||
+		 css_computed_white_space(first->parent->parent->style) ==
+			CSS_WHITE_SPACE_PRE);
+	for (x = 0, b = first; (x <= x1 - x0 || line_nowrap) && b != 0;
+			b = b->next) {
 		int min_width, max_width, min_height, max_height;
 
 		assert(lh__box_is_inline_content(b));
@@ -3190,7 +3533,8 @@ layout_line(struct box *first,
 					b->padding[RIGHT] +
 					b->border[RIGHT].width +
 					b->margin[RIGHT];
-			space_after = 0;
+			space_after = layout_atomic_space(&content->unit_len_ctx,
+					font_func, b);
 			continue;
 		}
 
@@ -3314,6 +3658,10 @@ layout_line(struct box *first,
 			layout_get_object_dimensions(b, &b->width, &b->height,
 					min_width, max_width,
 					min_height, max_height);
+		} else if (layout_is_canvas(b)) {
+			layout_canvas_dimensions(b, &b->width, &b->height,
+					min_width, max_width,
+					min_height, max_height);
 		} else if (b->flags & IFRAME) {
 			/* TODO: should we look at the content dimensions? */
 			if (b->width == AUTO)
@@ -3356,6 +3704,8 @@ layout_line(struct box *first,
 			height = b->height;
 
 		x += b->width;
+		space_after = layout_atomic_space(&content->unit_len_ctx,
+				font_func, b);
 	}
 
 	/* find new sides using this height */
@@ -3379,7 +3729,8 @@ layout_line(struct box *first,
 
 	NSLOG(layout, DEBUG,  "x0 %i, x1 %i, x1 - x0 %i", x0, x1, x1 - x0);
 
-	for (x = x_previous = 0, b = first; x <= x1 - x0 && b; b = b->next) {
+	for (x = x_previous = 0, b = first; (x <= x1 - x0 || line_nowrap) && b;
+			b = b->next) {
 
 		NSLOG(layout, DEBUG,  "pass 2: b %p, x %i", b, x);
 
@@ -3419,8 +3770,15 @@ layout_line(struct box *first,
 
 			space_before = space_after;
 			if (b->object || b->flags & REPLACE_DIM ||
-					b->flags & IFRAME)
-				space_after = 0;
+					b->flags & IFRAME ||
+					b->type == BOX_INLINE_BLOCK ||
+					b->type == BOX_INLINE_FLEX ||
+					(b->type == BOX_INLINE &&
+					 b->inline_end == NULL &&
+					 b->text == NULL))
+				space_after = b->space != UNKNOWN_WIDTH ?
+					b->space : layout_atomic_space(
+					&content->unit_len_ctx, font_func, b);
 			else if (b->text || b->type == BOX_INLINE_END) {
 				if (b->space == UNKNOWN_WIDTH) {
 					font_plot_style_from_css(
@@ -3559,7 +3917,7 @@ layout_line(struct box *first,
 		}
 	}
 
-	if (x1 - x0 < x && split_box) {
+	if (x1 - x0 < x && split_box && !line_nowrap) {
 		/* the last box went over the end */
 		size_t split = 0;
 		int w;
@@ -3704,6 +4062,56 @@ layout_line(struct box *first,
 					return false;
 				b = split_box->next;
 				x += space_before + w;
+			} else if (space_before == 0 && split_box != first) {
+				/* (Zenix patch 0032) no space before it: no
+				 * break there either ("<code>a b</code>,"
+				 * does not break before the comma); the line
+				 * ends at the last space before it */
+				struct box *q;
+				for (q = split_box->prev; q != NULL; q = q->prev) {
+					if ((q->type == BOX_INLINE ||
+							q->type == BOX_INLINE_END ||
+							q->type == BOX_TEXT) &&
+							q->space) {
+						b = q->next;	/* (after it) */
+						break;
+					}
+					if (q->type == BOX_TEXT && q->text &&
+							q->length > 0 &&
+							(q->text[q->length - 1] == '-' ||
+							q->text[q->length - 1] == '/' ||
+							(q->length >= 2 && (unsigned char)
+							q->text[q->length - 1] == 0xAD &&
+							(unsigned char) q->text[q->length - 2]
+							== 0xC2)))
+						break;	/* (a break after a hyphen,
+							 * slash or soft hyphen) */
+					if (q->type == BOX_INLINE ||
+							q->type == BOX_INLINE_END) {
+					} else if (q->type == BOX_TEXT && q->text) {
+						size_t k = q->length;
+						while (k > 0 && q->text[k - 1] != ' ')
+							k--;
+						if (k > 1) {
+							plot_font_style_t qs;
+							int qw = 0;
+							font_plot_style_from_css(
+								&content->unit_len_ctx,
+								q->style, &qs);
+							font_func->width(&qs, q->text,
+									k - 1, &qw);
+							if (!layout_text_box_split(
+									content, &qs, q,
+									k - 1, qw))
+								return false;
+							b = q->next;
+							break;
+						}
+					} else
+						break;
+					if (q == first)
+						break;
+				}
 			}
 
 			NSLOG(layout, DEBUG,  "leaving for next line");
@@ -3815,33 +4223,159 @@ layout_line(struct box *first,
 
 	assert(b != first || (move_y && 0 < used_height && (left || right)));
 
-	/* handle vertical-align by adjusting box y values */
-	/** \todo  proper vertical alignment handling */
-	for (d = first; d != b; d = d->next) {
-		if ((d->type == BOX_INLINE && d->inline_end) ||
-				d->type == BOX_BR ||
-				d->type == BOX_TEXT ||
-				d->type == BOX_INLINE_END) {
+	/* (Zenix patch 0027) vertical alignment as CSS has it: every box's
+	 * baseline on the line's, the block's strut in the line (its line
+	 * height, its font's baseline in it), a text's baseline half its
+	 * leading above its font's ascent, an inline block's at its last
+	 * line's (a form field's at its text's), a picture's bottom margin
+	 * edge on the baseline; top, bottom, middle, text-top, text-bottom,
+	 * super, sub and lengths. Upstream put inline blocks and pictures at
+	 * the line's top and text at 0.75 of the leftover height. */
+	{
+		const struct css_unit_ctx *uc = &content->unit_len_ctx;
+		const css_computed_style *bs = first->parent != NULL &&
+				first->parent->parent != NULL ?
+				first->parent->parent->style : NULL;
+		int sa = 0, sd = 0, B = 0, bottom = 0, top_h = 0, ex = 0, pass;
+		bool any = false;
+		if (bs != NULL) {
+			layout_font_ad(uc, bs, &sa, &sd);
+			ex = (sa + sd) / 4;		/* (half the x-height) */
+		}
+		/* (the strut; not in quirks mode for a line without text) */
+		if (bs != NULL && !(content->quirks ==
+				DOM_DOCUMENT_QUIRKS_MODE_FULL &&
+				!has_text_children)) {
+			int lh = line_height(uc, bs);
+			B = (lh - sa - sd) / 2 + sa;
+			bottom = lh;			/* (the line's bottom) */
+		}
+		/* each box's height (hm) and baseline from its top (A) */
+		for (pass = 0; pass < 2; pass++)
+		for (d = (pass == 1 && bottom < top_h ? (bottom = top_h, first) :
+				first); d != b; d = d->next) {
+			int A, hm, va_off = 0, a = 0, dd = 0;
+			enum css_vertical_align_e va;
 			css_fixed value = 0;
 			css_unit unit = CSS_UNIT_PX;
-			switch (css_computed_vertical_align(d->style, &value,
-					&unit)) {
+			bool block = d->type == BOX_INLINE_BLOCK ||
+				(d->type == BOX_INLINE && d->inline_end == NULL);
+			if (!(d->type == BOX_TEXT || d->type == BOX_BR ||
+					d->type == BOX_INLINE ||
+					d->type == BOX_INLINE_END ||
+					d->type == BOX_INLINE_BLOCK) ||
+					d->style == NULL)
+				continue;
+			any = true;
+			layout_font_ad(uc, d->style, &a, &dd);
+			if (block) {
+				hm = d->margin[TOP] + d->border[TOP].width +
+					d->padding[TOP] + d->height +
+					d->padding[BOTTOM] +
+					d->border[BOTTOM].width +
+					d->margin[BOTTOM];
+				if (d->object != NULL || (d->gadget != NULL &&
+						(d->gadget->type == GADGET_CHECKBOX ||
+						d->gadget->type == GADGET_RADIO ||
+						d->gadget->type == GADGET_IMAGE)) ||
+						!layout_has_text(d, 0)) {
+					A = hm;		/* (bottom margin edge) */
+				} else if (d->type == BOX_INLINE_BLOCK &&
+						d->gadget == NULL &&
+						css_computed_overflow_y(d->style)
+						!= CSS_OVERFLOW_VISIBLE) {
+					A = hm;		/* (CSS 2.1 10.8.1) */
+				} else if (d->type == BOX_INLINE_BLOCK &&
+						d->gadget == NULL &&
+						layout_last_baseline(uc, d, 0,
+						&A)) {
+					A += d->margin[TOP] +
+						d->border[TOP].width;
+				} else {
+					/* its last line's baseline: a field's
+					 * text centred in it, else a line of
+					 * its own line height at its bottom */
+					int c = d->gadget != NULL ? d->height :
+						line_height(uc, d->style);
+					A = hm - d->margin[BOTTOM] -
+						d->border[BOTTOM].width -
+						d->padding[BOTTOM] -
+						(c - ((c - a - dd) / 2 + a));
+				}
+			} else {
+				hm = d->type == BOX_TEXT ? d->height :
+					line_height(uc, d->style);
+				A = (hm - a - dd) / 2 + a;
+			}
+			/* (a text straight in the block has the block's
+			 * style: a cell's vertical-align is not the text's) */
+			va = d->style == bs ? CSS_VERTICAL_ALIGN_BASELINE :
+				css_computed_vertical_align(d->style, &value,
+					&unit);
+			switch (va) {
 			case CSS_VERTICAL_ALIGN_SUPER:
-			case CSS_VERTICAL_ALIGN_TOP:
-			case CSS_VERTICAL_ALIGN_TEXT_TOP:
-				/* already at top */
+				va_off = (sa + sd) / 3;
 				break;
 			case CSS_VERTICAL_ALIGN_SUB:
-			case CSS_VERTICAL_ALIGN_BOTTOM:
-			case CSS_VERTICAL_ALIGN_TEXT_BOTTOM:
-				d->y += used_height - d->height;
+				va_off = -(sa + sd) / 5;
+				break;
+			case CSS_VERTICAL_ALIGN_SET:
+				va_off = unit == CSS_UNIT_PCT ?
+					FPCT_OF_INT_TOINT(value,
+					line_height(uc, d->style)) :
+					FIXTOINT(css_unit_len2device_px(
+					d->style, uc, value, unit));
 				break;
 			default:
-			case CSS_VERTICAL_ALIGN_BASELINE:
-				d->y += 0.75 * (used_height - d->height);
 				break;
 			}
+			if (pass == 0) {
+				/* the baseline and the depth below it */
+				if (va == CSS_VERTICAL_ALIGN_TOP ||
+						va == CSS_VERTICAL_ALIGN_BOTTOM) {
+					if (top_h < hm)
+						top_h = hm;
+					continue;
+				}
+				if (va == CSS_VERTICAL_ALIGN_MIDDLE)
+					A = hm / 2 + ex;
+				else if (va == CSS_VERTICAL_ALIGN_TEXT_TOP)
+					A = sa;
+				else if (va == CSS_VERTICAL_ALIGN_TEXT_BOTTOM)
+					A = hm - sd;
+				A += va_off;
+				if (B < A) {
+					bottom += A - B;
+					B = A;
+				}
+				if (bottom < B + hm - A)
+					bottom = B + hm - A;
+				continue;
+			}
+			/* pass 1: the box's top in the line */
+			if (va == CSS_VERTICAL_ALIGN_TOP)
+				A = B;
+			else if (va == CSS_VERTICAL_ALIGN_BOTTOM)
+				A = B - (bottom - hm);
+			else if (va == CSS_VERTICAL_ALIGN_MIDDLE)
+				A = hm / 2 + ex + va_off;
+			else if (va == CSS_VERTICAL_ALIGN_TEXT_TOP)
+				A = sa + va_off;
+			else if (va == CSS_VERTICAL_ALIGN_TEXT_BOTTOM)
+				A = hm - sd + va_off;
+			else
+				A += va_off;
+			if (block)
+				d->y = *y + B - A + d->margin[TOP] +
+					d->border[TOP].width;
+			else if (d->type == BOX_TEXT || d->type == BOX_BR)
+				d->y = *y + B - A;
+			else
+				d->y = *y + B - A + (hm - d->height) / 2 -
+					d->padding[TOP];
 		}
+		if (any)
+			used_height = bottom < top_h ? top_h : bottom;
 	}
 
 	/* handle clearance for br */
@@ -3859,6 +4393,11 @@ layout_line(struct box *first,
 	return true;
 }
 
+
+/* (Zenix patch 0032) the fraction of a pixel the lines of a block formatting
+ * context have so far been drawn short (+) or long (-): carried from line to
+ * line and block to block, as Firefox's fractional positions add up */
+static css_fixed lh_frac;
 
 /**
  * Layout lines of text or inline boxes with floats.
@@ -3879,6 +4418,7 @@ static bool layout_inline_container(struct box *inline_container, int width,
 	struct box *c, *next;
 	int y = 0;
 	int curwidth,maxwidth = width;
+	css_fixed lhx;		/* (patch 0032) */
 
 	assert(inline_container->type == BOX_INLINE_CONTAINER);
 
@@ -3915,7 +4455,15 @@ static bool layout_inline_container(struct box *inline_container, int width,
 	 * shrink back to 'width' if no word is wider than 'width' (Or just set
 	 * curwidth = width and have the multiword lines wrap to the min width)
 	 */
+	{
+		const css_computed_style *bs = inline_container->parent ?
+			inline_container->parent->style : NULL;
+		lhx = bs ? line_height_fx(&content->unit_len_ctx, bs) : 0;
+		if ((lhx & (INTTOFIX(1) - 1)) == 0)
+			lhx = 0;	/* (whole pixels: nothing to spread) */
+	}
 	for (c = inline_container->children; c; ) {
+		int y0 = y;
 
 		NSLOG(layout, DEBUG, "c %p", c);
 
@@ -3923,6 +4471,18 @@ static bool layout_inline_container(struct box *inline_container, int width,
 		if (!layout_line(c, &curwidth, &y, cx, cy + y, cont, first_line,
 				has_text_children, content, &next))
 			return false;
+		if (lhx && y - y0 == FIXTOINT(lhx + INTTOFIX(1) / 2)) {
+			/* (patch 0032) a line of the block's own height: the
+			 * fraction carried to the next */
+			lh_frac += lhx - INTTOFIX(y - y0);
+			if (lh_frac <= -INTTOFIX(1) / 2) {
+				y--;
+				lh_frac += INTTOFIX(1);
+			} else if (lh_frac >= INTTOFIX(1) / 2) {
+				y++;
+				lh_frac -= INTTOFIX(1);
+			}
+		}
 		maxwidth = max(maxwidth,curwidth);
 		c = next;
 		first_line = false;
@@ -3936,7 +4496,197 @@ static bool layout_inline_container(struct box *inline_container, int width,
 
 
 /* Documented in layout_intertnal.h */
+/* Multi-column layout (Zenix patch 0032): the block's content is laid out
+ * once at the width of one column, then cut into pieces (each in-flow child
+ * block whole, each line of an inline container), and the pieces are dealt
+ * out into the columns in order, the columns as short as lets them all fit
+ * (column-fill: balance). */
+struct mc_piece { struct box *b; struct box *c; int top, bottom; };
+
+static struct box *mc_busy;
+
+static bool layout_multicol(struct box *block, int viewport_height,
+		html_content *content)
+{
+	css_fixed len;
+	css_unit unit;
+	int32_t cnt = 0;
+	int W = block->width, gap, cw, n = 0, i, np = 0, cap = 0, h, k;
+	bool auto_h = block->height == AUTO, ok;
+	struct mc_piece *p = NULL;
+	struct box *c, *b, *save = mc_busy;
+
+	if (css_computed_column_count(block->style, &cnt) ==
+			CSS_COLUMN_COUNT_SET)
+		n = FIXTOINT(cnt);
+	gap = FIXTOINT(css_unit_len2device_px(block->style,
+			&content->unit_len_ctx, INTTOFIX(1), CSS_UNIT_EM));
+	if (css_computed_column_gap(block->style, &len, &unit) ==
+			CSS_COLUMN_GAP_SET && unit != CSS_UNIT_PCT)
+		gap = FIXTOINT(css_unit_len2device_px(block->style,
+				&content->unit_len_ctx, len, unit));
+	if (gap < 0)
+		gap = 0;
+	if (css_computed_column_width(block->style, &len, &unit) ==
+			CSS_COLUMN_WIDTH_SET && unit != CSS_UNIT_PCT) {
+		int w = FIXTOINT(css_unit_len2device_px(block->style,
+				&content->unit_len_ctx, len, unit));
+		int m = w > 0 ? (W + gap) / (w + gap) : 1;
+		if (m < 1)
+			m = 1;
+		if (n <= 0 || m < n)
+			n = m;
+	}
+	if (n > 64)
+		n = 64;
+	mc_busy = block;
+	if (n <= 1) {
+		ok = layout_block_context(block, viewport_height, content);
+		mc_busy = save;
+		return ok;
+	}
+	cw = (W - (n - 1) * gap) / n;
+	if (cw < 1)
+		cw = 1;
+	block->width = cw;
+	ok = layout_block_context(block, viewport_height, content);
+	block->width = W;
+	mc_busy = save;
+	if (!ok)
+		return false;
+
+	/* the pieces */
+	for (c = block->children; c; c = c->next) {
+		if (c->style && (css_computed_position(c->style) ==
+				CSS_POSITION_ABSOLUTE ||
+				css_computed_position(c->style) ==
+				CSS_POSITION_FIXED))
+			continue;
+		if (np + 64 > cap) {
+			struct mc_piece *q = realloc(p, (cap + 256) *
+					sizeof *p);
+			if (q == NULL) {
+				free(p);
+				return true;	/* one column: still drawn */
+			}
+			p = q;
+			cap += 256;
+		}
+		if (c->type == BOX_INLINE_CONTAINER) {
+			int bot = INT_MIN;
+			for (b = c->children; b; b = b->next) {
+				int t, e;
+				if (lh__box_is_float_box(b))
+					continue;
+				t = b->y - b->border[TOP].width;
+				e = b->y + b->padding[TOP] + b->height +
+					b->padding[BOTTOM] +
+					b->border[BOTTOM].width;
+				if (b->type == BOX_INLINE_END)
+					continue;
+				if (bot == INT_MIN || t >= bot) {
+					if (np + 1 >= cap)
+						break;
+					p[np].b = b;
+					p[np].c = c;
+					p[np].top = c->y + t;
+					p[np].bottom = c->y + e;
+					np++;
+					bot = e;
+				} else {
+					if (e > bot)
+						bot = e;
+					if (c->y + e > p[np - 1].bottom)
+						p[np - 1].bottom = c->y + e;
+					if (c->y + t < p[np - 1].top)
+						p[np - 1].top = c->y + t;
+				}
+			}
+		} else {
+			p[np].b = c;
+			p[np].c = NULL;
+			p[np].top = c->y - c->border[TOP].width;
+			p[np].bottom = c->y + c->padding[TOP] + c->height +
+				c->padding[BOTTOM] + c->border[BOTTOM].width;
+			np++;
+		}
+	}
+	if (np < 2) {
+		free(p);
+		return true;
+	}
+
+	/* balance: the shortest column height that deals the pieces out
+	 * into n columns */
+	h = (p[np - 1].bottom - p[0].top + n - 1) / n;
+	for (k = 0; k < 200; k++) {
+		int cols = 1, s = p[0].top, more = INT_MAX;
+		for (i = 1; i < np; i++) {
+			if (p[i].bottom - s > h) {
+				int over = p[i].bottom - s - h;
+				if (over < more)
+					more = over;
+				cols++;
+				s = p[i].top;
+			}
+		}
+		if (cols <= n)
+			break;
+		h += more > 0 && more != INT_MAX ? more : 1;
+	}
+
+	/* deal them out */
+	{
+		int col = 0, s = p[0].top, s0 = p[0].top, tallest = 0;
+		for (i = 0; i < np; i++) {
+			int dx, dy;
+			if (i > 0 && p[i].bottom - s > h && col < n - 1) {
+				col++;
+				s = p[i].top;
+			}
+			dx = col * (cw + gap);
+			dy = s0 - s;
+			if (p[i].bottom - s > tallest)
+				tallest = p[i].bottom - s;
+			if (p[i].c == NULL) {
+				p[i].b->x += dx;
+				p[i].b->y += dy;
+			} else {
+				struct box *e = i + 1 < np &&
+					p[i + 1].c == p[i].c ? p[i + 1].b : NULL;
+				for (b = p[i].b; b && b != e; b = b->next) {
+					if (lh__box_is_float_box(b))
+						continue;
+					b->x += dx;
+					b->y += dy;
+				}
+			}
+		}
+		/* (a margin at a column's end is truncated, as Firefox) */
+		if (auto_h)
+			block->height = s0 + tallest - block->padding[TOP];
+	}
+	free(p);
+	return true;
+}
+
+static bool layout_block_context_1(struct box *block, int viewport_height,
+		html_content *content);
 bool layout_block_context(
+		struct box *block,
+		int viewport_height,
+		html_content *content)
+{
+	/* (patch 0032) each formatting context its own line fraction */
+	css_fixed was = lh_frac;
+	bool ok;
+	lh_frac = 0;
+	ok = layout_block_context_1(block, viewport_height, content);
+	lh_frac = was;
+	return ok;
+}
+
+static bool layout_block_context_1(
 		struct box *block,
 		int viewport_height,
 		html_content *content)
@@ -3949,6 +4699,8 @@ bool layout_block_context(
 	int lm, rm;
 	struct box *margin_collapse = NULL;
 	bool in_margin = false;
+	int ic_pend = 0;	/* (patch 0032: a floats-only line's margin) */
+	struct box *from;	/* (patch 0032) */
 	css_fixed gadget_size;
 	css_unit gadget_unit; /* Checkbox / radio buttons */
 
@@ -3959,6 +4711,11 @@ bool layout_block_context(
 			block->type == BOX_INLINE_FLEX);
 	assert(block->width != UNKNOWN_WIDTH);
 	assert(block->width != AUTO);
+
+	if (block != mc_busy && lh__box_is_multicol(block))
+		return layout_multicol(block, viewport_height, content);
+	if (block->height == AUTO)	/* (patch 0032: a flex or grid item) */
+		block->height = layout_aspect_height(block);
 
 	block->float_children = NULL;
 	block->cached_place_below_level = 0;
@@ -4084,7 +4841,8 @@ bool layout_block_context(
 			if (lh__box_is_object(box) == false &&
 					box->style &&
 					(overflow_x != CSS_OVERFLOW_VISIBLE ||
-					 overflow_y != CSS_OVERFLOW_VISIBLE)) {
+					 overflow_y != CSS_OVERFLOW_VISIBLE ||
+					 lh__box_new_bfc(box))) {
 				/* box establishes new block formatting context
 				 * so available width may be diminished due to
 				 * floats. */
@@ -4169,7 +4927,8 @@ bool layout_block_context(
 		     box->type == BOX_FLEX ||
 		     box->type == BOX_TABLE ||
 		     (box->type == BOX_INLINE_CONTAINER &&
-		      !box_is_first_child(box)) ||
+		      !box_is_first_child(box) &&
+		      !layout_ic_floats_only(box)) ||
 		     margin_collapse == box) &&
 		    in_margin == true) {
 			/* Margin goes above this box. */
@@ -4194,7 +4953,8 @@ bool layout_block_context(
 		if (box->type == BOX_FLEX ||
 				(box->type == BOX_BLOCK && box->style &&
 				 (overflow_x != CSS_OVERFLOW_VISIBLE ||
-				  overflow_y != CSS_OVERFLOW_VISIBLE))) {
+				  overflow_y != CSS_OVERFLOW_VISIBLE ||
+				  lh__box_new_bfc(box)))) {
 
 			if (box->type == BOX_FLEX) {
 				if (!layout_flex(box, box->width, content)) {
@@ -4234,9 +4994,18 @@ bool layout_block_context(
 
 		} else if (box->type == BOX_INLINE_CONTAINER) {
 			box->width = box->parent->width;
+			if (in_margin && layout_ic_floats_only(box)) {
+				/* (patch 0032) its floats below the margins so
+				 * far, as Firefox; the margins go on collapsing
+				 * with the next box's */
+				ic_pend = max_pos_margin - max_neg_margin;
+				box->y += ic_pend;
+				cy += ic_pend;
+			}
 			if (!layout_inline_container(box, box->width, block,
 					cx, cy, content))
 				return false;
+			cy -= ic_pend;
 
 		} else if (box->type == BOX_TABLE) {
 			/* Move down to avoid floats if necessary. */
@@ -4308,7 +5077,8 @@ bool layout_block_context(
 		cx -= box->x;
 		y = box->y + box->padding[TOP] + box->height +
 				box->padding[BOTTOM] +
-				box->border[BOTTOM].width;
+				box->border[BOTTOM].width - ic_pend;
+		ic_pend = 0;
 
 	advance_to_next_box:
 		if (!box->next) {
@@ -4328,9 +5098,25 @@ bool layout_block_context(
 				else if (max_neg_margin < -box->margin[BOTTOM])
 					max_neg_margin = -box->margin[BOTTOM];
 
+				from = box;
 				box = box->parent;
 				if (box == block)
 					break;
+
+				/* (Zenix patch 0032) a box with a bottom border
+				 * or padding holds its last child's bottom
+				 * margin (they do not collapse through it) */
+				if (box->type == BOX_BLOCK && box->height == AUTO &&
+						from->type != BOX_INLINE_CONTAINER &&
+						(box->padding[BOTTOM] > 0 ||
+						box->border[BOTTOM].width > 0)) {
+					int m = max_pos_margin - max_neg_margin;
+					y += m;
+					cy += m;
+					margin_collapse = NULL;
+					in_margin = false;
+					max_pos_margin = max_neg_margin = 0;
+				}
 
 				/* Margin is invalidated if this is a box
 				 * margins can't collapse through. */

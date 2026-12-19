@@ -3,14 +3,15 @@
  * docs/frozen-interfaces.md): /var/cache/fonts/NAME/SIZE.aa, written by `ttf2font -a` from a TrueType font, read by
  * Zenith's display server (displayd-zenith). Big-endian, all offsets from the file's start:
  *   0  "ZAF1"
- *   4  u16 the header's size (32)       6  u16 flags (0)
+ *   4  u16 the header's size (32)       6  u16 flags (ZAFF_*; 0 in a file of version 1)
  *   8  u16 lines (the line's height)   10  u16 the baseline's line from the top (0 .. lines - 1)
  *  12  u16 the nominal width            14  u16 glyphs (1 .. ZAF_MAXG)
  *  16  u32 the file's size             20  u32 the .ttf's size   24  u32 the .ttf's time (the stamp)
  *  28  u16 the renderer's version (ZAF_VER)                     30  u16 the size asked for (lines)
  *  32  the glyphs' records, ZAF_REC bytes each, by code point (rising, no two the same):
  *      u32 code point, u32 its coverage's offset, u8 w, u8 h (the ink's pixels), s8 x0 (the ink's left edge right
- *      of the pen), u8 top (the ink's first row, from the line's top), u8 advance, 3 bytes 0
+ *      of the pen), u8 top (the ink's first row, from the line's top), u8 advance (whole pixels, rounded),
+ *      s8 (D107, with ZAFF_FRAC; else 0) the exact advance minus the whole one in 1/64 pixel (-32 .. 32), 2 bytes 0
  *  then the coverage: each glyph h rows of (w + 1) / 2 bytes, two pixels a byte (the left one in the high half),
  *  0 (nothing) .. 15 (covered); a glyph of w or h 0 (a space) has none.
  * No system calls: ttf2font, the display server and the PC's test read it the same way. */
@@ -18,7 +19,9 @@
 
 #define ZAF_HDR  32
 #define ZAF_REC  16
-#define ZAF_VER  1
+#define ZAF_VER  2               /* (D107: 2 adds ZAFF_FRAC; a version-1 file still loads: its stamp only makes the
+                                 * server draw the size again once) */
+#define ZAFF_FRAC 1             /* (flags) each record's byte 13 holds its advance's fraction (D107) */
 #define ZAF_MAXG 1024           /* glyphs a size (Latin, Greek, Cyrillic, the common symbols: docs/d70-zenith.md 4.8) */
 #define ZAF_MAXFILE (1u << 20)
 
@@ -48,6 +51,11 @@ static inline const char *zaf_check(const unsigned char *d, unsigned n)
         last = cp;
     }
     return 0;
+}
+/* (D107) a record's exact advance in 1/64 pixel (its whole advance when the file has no fractions) */
+static inline int zaf_adv64(const unsigned char *d, const unsigned char *r)
+{
+    return (int)r[12] * 64 + ((d[7] & ZAFF_FRAC) ? (signed char)r[13] : 0);
 }
 /* the record of code point cp in a checked file, or 0 */
 static inline const unsigned char *zaf_find(const unsigned char *d, unsigned cp)

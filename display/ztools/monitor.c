@@ -153,12 +153,16 @@ static struct { int x, y, w, h; } card[4], gr[2];   /* the overview's cards, its
 static void layout(void)
 {
     int ch = zt_th.control;
-    hh = ch + 3 * U;
+    hh = zx_head_h();
     cy0 = hh + (bar.kind ? zx_bar_h() : 0);
     int W = zx_W, H = zx_H, pad = 3 * U, gap = 3 * U, cols = W >= 150 * U ? 2 : 1;
     int cw = (W - 2 * pad - (cols - 1) * gap) / cols, top = cy0 + pad, rows = cols == 2 ? 2 : 4;
     int chh = (H - top - pad - (rows - 1) * gap) / rows;
     if (chh < 24 * U && cols == 1) chh = 24 * U;
+    /* (a card at least as tall as the memory card's lines: a low window clips the cards at its bottom, never draws one
+     * card's lines over the next) */
+    int need = 6 * U + zx_fh(ZF_BOLD) + 2 * (zx_fh(ZF_UI) + 4 * U) + zx_fh(ZF_SMALL);
+    if (chh < need) chh = need;
     for (int i = 0; i < 4; i++) {
         int c = cols == 2 ? i % 2 : 0, r = cols == 2 ? i / 2 : i;
         card[i].x = pad + c * (cw + gap);
@@ -336,9 +340,10 @@ static void draw_figs(void)             /* the overview's figures (each second) 
     figure(card[0].x + 3 * U, fy, w, a, "busy (estimated)", bg);
     /* memory */
     int x = card[1].x + 3 * U, y = card[1].y + 2 * U + zx_fh(ZF_BOLD) + 2 * U, bw = card[1].w - 6 * U;
-    zt_fill(zx_win, x, y, bw, card[1].y + card[1].h - y - 2 * U, bg);
+    int bot = card[1].y + card[1].h - 2 * U;     /* (lines only inside the card) */
+    if (bot > y) zt_fill(zx_win, x, y, bw, bot - y, bg);
     static const char *const kind[2] = { "Chip", "Fast" };
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2 && y + zx_fh(ZF_UI) + 4 * U <= bot; i++) {
         u32 used = mem_total[i] > mem_free[i] ? mem_total[i] - mem_free[i] : 0;
         char f[16], t[16];
         zx_size(f, used);
@@ -356,7 +361,8 @@ static void draw_figs(void)             /* the overview's figures (each second) 
     zx_size(s1, shared_code);
     zx_size(s2, sharing_saves);
     snprintf(b, sizeof b, "Shared code %s, sharing saves %s", s1, s2);
-    zx_text(ZF_SMALL, x, y, bw, C(ZC_DIM), (int)bg, b);
+    if (y + zx_fh(ZF_SMALL) <= bot)
+        zx_text(ZF_SMALL, x, y, bw, C(ZC_DIM), (int)bg, b);
     /* the network */
     fy = card[2].y + 2 * U + zx_fh(ZF_BOLD) + U;
     w = card[2].w - 6 * U;

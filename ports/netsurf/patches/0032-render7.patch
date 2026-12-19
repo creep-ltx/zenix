@@ -1,0 +1,1998 @@
+Zenix patch 0032: columns, line heights, margins, breaks, fields, turned and fractional text, running animations (DESIGN D107, docs/d94-render.md section 17)
+
+What, in both browsers unless said:
+- layout.c layout_multicol(): columns, column-count, column-width, column-gap (normal 1 em): the content laid out at
+  one column's width, cut into pieces (each in-flow child block, each line of an inline container) and dealt into
+  the columns, balanced; a box in columns starts a formatting context (as display: flow-root does: libcss keeps it
+  as display-flow).
+- layout.c: line heights rounded (1.6 x 15 was 23.99, cut to 23) and a fractional one spread over the lines of a
+  formatting context (22, 23 for 22.5); margins collapse through a line holding only floats (its floats below the
+  margins so far), a block picture and a cleared block stop the collapsing, a block whose first child clears keeps
+  its floats below its own margin; a collapsing-border table has no padding; white space after an inline block or a
+  picture is kept (it was dropped); an inline block on its last line's baseline; an absolutely placed child takes
+  no width in its line; no line break between boxes without a space (the line ends at the last space, hyphen,
+  slash or soft hyphen); a nowrap block's line is never broken between boxes; aspect-ratio (blocks, flex and grid
+  items); calc() heights with a percentage of the containing block (layout_internal.h).
+- libcss: display: flow-root, aspect-ratio, inset (as margin's four sides, written as top/right/bottom/left), the
+  animation properties (animation, -name, -duration, -delay, -iteration-count, -fill-mode, -timing-function).
+- default.css: text inputs content-box (buttons, search, checkboxes and radios border-box), buttons' padding as
+  Firefox's, select and textarea line-height normal, <q> quoted and not italic. box_construct.c: buttons are flex
+  items in a flex box.
+- redraw.c: a box without a background shows no shadow through it; a turned box's text given to the front end as one
+  run with its angle (plot_text_turn) when the front end draws turned text (plot_text_turns: zplot.c with a
+  DPYCAP_TURN server; plot_style.h); box_inspect.c: the angle and a transform text standing for a box's own.
+- zenith-web-js (css.c's JS copy): CSS animations run: @keyframes' opacity and transform frames kept, a box's state
+  at the time since it was first drawn (delay, count, fill, direction, timing functions) given to redraw.c through
+  box_anim_hook (opacity, an offset, a transform), the area drawn again every 80 ms while one runs (html.c forgets a
+  page's at its end).
+Why: the render harness's pages and real page types (a wiki's references in two columns, a link list in pt sizes, a
+forum thread, a search results page, a product page, a webmail).
+From: Zenix (2026-12-19).
+
+--- a/libcss/include/libcss/properties.h
++++ b/libcss/include/libcss/properties.h
+@@ -165,6 +165,16 @@ enum css_properties_e {
+ 	CSS_PROP_OVERFLOW_WRAP			= 0x093,
+ 	CSS_PROP_BACKGROUND_GRADIENT		= 0x094,	/* (Zenix patch 0027) */
+ 	CSS_PROP_BACKGROUND_SIZE		= 0x095,	/* (Zenix patch 0031) */
++	CSS_PROP_ANIMATION		= 0x096,	/* (Zenix patch 0032) */
++	CSS_PROP_ANIMATION_NAME		= 0x097,
++	CSS_PROP_ANIMATION_DURATION		= 0x098,
++	CSS_PROP_ANIMATION_DELAY		= 0x099,
++	CSS_PROP_ANIMATION_ITERATION_COUNT		= 0x09a,
++	CSS_PROP_ANIMATION_FILL_MODE		= 0x09b,
++	CSS_PROP_ANIMATION_TIMING_FUNCTION		= 0x09c,
++	CSS_PROP_DISPLAY_FLOW		= 0x09d,	/* (Zenix patch 0032: display: flow-root) */
++	CSS_PROP_ASPECT_RATIO		= 0x09e,
++	CSS_PROP_WIDTH_KEYWORD		= 0x09f,	/* (fit-content, max-content, min-content) */
+ 
+ 	CSS_N_PROPERTIES
+ };
+@@ -180,6 +190,8 @@ enum css_zx_e {
+ 	CSS_ZX_WORD_BREAK, CSS_ZX_OVERFLOW_WRAP,	/* (Zenix patch 0026; inherited) */
+ 	CSS_ZX_BACKGROUND_GRADIENT,	/* (Zenix patch 0027) */
+ 	CSS_ZX_BACKGROUND_SIZE,		/* (Zenix patch 0031) */
++	CSS_ZX_ANIMATION, CSS_ZX_ANIMATION_NAME, CSS_ZX_ANIMATION_DURATION, CSS_ZX_ANIMATION_DELAY, CSS_ZX_ANIMATION_ITERATION_COUNT, CSS_ZX_ANIMATION_FILL_MODE, CSS_ZX_ANIMATION_TIMING_FUNCTION,	/* (Zenix patch 0032) */
++	CSS_ZX_DISPLAY_FLOW, CSS_ZX_ASPECT_RATIO, CSS_ZX_WIDTH_KEYWORD,
+ 	CSS_ZX_N
+ };
+ 
+--- a/libcss/src/parse/important.c
++++ b/libcss/src/parse/important.c
+@@ -100,6 +100,10 @@ void css__make_style_important(css_style *style)
+ 			case CSS_PROP_TRANSFORM: case CSS_PROP_BOX_SHADOW: case CSS_PROP_TEXT_OVERFLOW:
+ 			case CSS_PROP_WORD_BREAK: case CSS_PROP_OVERFLOW_WRAP:
+ 			case CSS_PROP_BACKGROUND_GRADIENT: case CSS_PROP_BACKGROUND_SIZE:
++			case CSS_PROP_ANIMATION: case CSS_PROP_ANIMATION_NAME: case CSS_PROP_ANIMATION_DURATION:
++			case CSS_PROP_ANIMATION_DELAY: case CSS_PROP_ANIMATION_ITERATION_COUNT:
++			case CSS_PROP_ANIMATION_FILL_MODE: case CSS_PROP_ANIMATION_TIMING_FUNCTION:
++			case CSS_PROP_DISPLAY_FLOW: case CSS_PROP_ASPECT_RATIO: case CSS_PROP_WIDTH_KEYWORD:
+ 				if (value == ZX_SET)
+ 					offset++; /* (Zenix patch 0024) string table entry */
+ 				break;
+--- a/libcss/src/parse/properties/zenix.c
++++ b/libcss/src/parse/properties/zenix.c
+@@ -236,6 +236,15 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
+ 	{ "word-break", CSS_PROP_WORD_BREAK }, { "overflow-wrap", CSS_PROP_OVERFLOW_WRAP },	/* (patch 0026) */
+ 	{ "word-wrap", CSS_PROP_OVERFLOW_WRAP },
+ 	{ "background-size", CSS_PROP_BACKGROUND_SIZE },	/* (patch 0031) */
++	/* (patch 0032) animations, run by zenith-web-js */
++	{ "animation", CSS_PROP_ANIMATION },
++	{ "animation-name", CSS_PROP_ANIMATION_NAME },
++	{ "animation-duration", CSS_PROP_ANIMATION_DURATION },
++	{ "animation-delay", CSS_PROP_ANIMATION_DELAY },
++	{ "animation-iteration-count", CSS_PROP_ANIMATION_ITERATION_COUNT },
++	{ "animation-fill-mode", CSS_PROP_ANIMATION_FILL_MODE },
++	{ "animation-timing-function", CSS_PROP_ANIMATION_TIMING_FUNCTION },
++	{ "aspect-ratio", CSS_PROP_ASPECT_RATIO },
+ 	/* shorthands and the rest: op 0 */
+ 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
+ 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },
+@@ -302,6 +311,57 @@ css_error css__parse_zx(css_language *c, const css_token *property, const parser
+ 	for (i = 0; i < sizeof zx_names / sizeof zx_names[0]; i++)
+ 		if (strlen(zx_names[i].name) == nl && !strncasecmp(zx_names[i].name, name, nl))
+ 			break;
++	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 5 && !strncasecmp(name, "inset", 5)) {
++		/* (patch 0032) inset: top, right, bottom and left as margin's
++		 * four sides are read (the same values and codes) */
++		uint32_t at = style->used, k;
++		e = css__parse_margin(c, v, ctx, style);
++		for (k = at; e == CSS_OK && k < style->used; ) {
++			css_code_t opv = style->bytecode[k];
++			opcode_t op = getOpcode(opv), no = op == CSS_PROP_MARGIN_TOP ? CSS_PROP_TOP :
++				op == CSS_PROP_MARGIN_RIGHT ? CSS_PROP_RIGHT :
++				op == CSS_PROP_MARGIN_BOTTOM ? CSS_PROP_BOTTOM : CSS_PROP_LEFT;
++			style->bytecode[k] = (opv & ~(css_code_t) 0x3ff) | no;
++			k += !hasFlagValue(opv) && getValue(opv) == MARGIN_SET ? 3 : 1;
++		}
++		return e;
++	}
++	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 5 && !strncasecmp(name, "width", 5)) {
++		/* (patch 0032) width: fit-content, max-content, min-content
++		 * (an intrinsic width): width auto and width-keyword the word;
++		 * any other width clears it */
++		const css_token *t = parserutils_vector_peek(v, *ctx);
++		const char *w = t != NULL && t->type == CSS_TOKEN_IDENT ? lwc_string_data(t->idata) : "";
++		size_t wl = t != NULL && t->type == CSS_TOKEN_IDENT ? lwc_string_length(t->idata) : 0;
++		if (wl > 5 && !strncasecmp(w, "-moz-", 5))
++			w += 5, wl -= 5;
++		if ((wl == 11 && !strncasecmp(w, "fit-content", 11)) || (wl == 11 &&
++				!strncasecmp(w, "max-content", 11)) || (wl == 11 && !strncasecmp(w, "min-content", 11))) {
++			parserutils_vector_iterate(v, ctx);
++			e = css__stylesheet_style_appendOPV(style, CSS_PROP_WIDTH, 0, WIDTH_AUTO);
++			if (e == CSS_OK)
++				e = zx_emit(c, style, CSS_PROP_WIDTH_KEYWORD, w, wl);
++			return e;
++		}
++		e = zx_emit(c, style, CSS_PROP_WIDTH_KEYWORD, "none", 4);
++		return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
++	}
++	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 7 && !strncasecmp(name, "display", 7)) {
++		/* (patch 0032) display: flow-root, a block that holds its
++		 * floats (a new formatting context): display block and
++		 * display-flow "flow-root"; any other display clears it */
++		const css_token *t = parserutils_vector_peek(v, *ctx);
++		if (t != NULL && t->type == CSS_TOKEN_IDENT && lwc_string_length(t->idata) == 9 &&
++				!strncasecmp(lwc_string_data(t->idata), "flow-root", 9)) {
++			parserutils_vector_iterate(v, ctx);
++			e = css__stylesheet_style_appendOPV(style, CSS_PROP_DISPLAY, 0, DISPLAY_BLOCK);
++			if (e == CSS_OK)
++				e = zx_emit(c, style, CSS_PROP_DISPLAY_FLOW, "flow-root", 9);
++			return e;
++		}
++		e = zx_emit(c, style, CSS_PROP_DISPLAY_FLOW, "normal", 6);
++		return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
++	}
+ 	if (i == sizeof zx_names / sizeof zx_names[0]) {
+ 		/* (patch 0027) background and background-image: a gradient
+ 		 * kept as its text (background-gradient); anything else to
+--- a/libcss/src/select/dispatch.c
++++ b/libcss/src/select/dispatch.c
+@@ -618,5 +618,45 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
+ 	{
+ 		PROPERTY_FUNCS(background_size),	/* (Zenix patch 0031) */
+ 		0,
++	},
++	{
++		PROPERTY_FUNCS(animation),	/* (Zenix patch 0032) */
++		0,
++	},
++	{
++		PROPERTY_FUNCS(animation_name),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(animation_duration),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(animation_delay),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(animation_iteration_count),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(animation_fill_mode),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(animation_timing_function),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(display_flow),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(aspect_ratio),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(width_keyword),
++		0,
+ 	}
+ };
+--- a/libcss/src/select/properties/properties.h
++++ b/libcss/src/select/properties/properties.h
+@@ -47,6 +47,16 @@ PROPERTY_FUNCS(word_break);
+ PROPERTY_FUNCS(overflow_wrap);
+ PROPERTY_FUNCS(background_gradient);
+ PROPERTY_FUNCS(background_size);
++PROPERTY_FUNCS(animation);
++PROPERTY_FUNCS(animation_name);
++PROPERTY_FUNCS(animation_duration);
++PROPERTY_FUNCS(animation_delay);
++PROPERTY_FUNCS(animation_iteration_count);
++PROPERTY_FUNCS(animation_fill_mode);
++PROPERTY_FUNCS(animation_timing_function);
++PROPERTY_FUNCS(display_flow);
++PROPERTY_FUNCS(aspect_ratio);
++PROPERTY_FUNCS(width_keyword);
+ 
+ PROPERTY_FUNCS(align_items);
+ PROPERTY_FUNCS(align_self);
+--- a/libcss/src/select/properties/zenix.c
++++ b/libcss/src/select/properties/zenix.c
+@@ -116,3 +116,13 @@ ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)
+ 
+ ZX_FUNCS(background_gradient, CSS_ZX_BACKGROUND_GRADIENT)       /* (Zenix patch 0027) */
+ ZX_FUNCS(background_size, CSS_ZX_BACKGROUND_SIZE)       /* (Zenix patch 0031) */
++ZX_FUNCS(animation, CSS_ZX_ANIMATION)	/* (Zenix patch 0032) */
++ZX_FUNCS(animation_name, CSS_ZX_ANIMATION_NAME)
++ZX_FUNCS(animation_duration, CSS_ZX_ANIMATION_DURATION)
++ZX_FUNCS(animation_delay, CSS_ZX_ANIMATION_DELAY)
++ZX_FUNCS(animation_iteration_count, CSS_ZX_ANIMATION_ITERATION_COUNT)
++ZX_FUNCS(animation_fill_mode, CSS_ZX_ANIMATION_FILL_MODE)
++ZX_FUNCS(animation_timing_function, CSS_ZX_ANIMATION_TIMING_FUNCTION)
++ZX_FUNCS(display_flow, CSS_ZX_DISPLAY_FLOW)
++ZX_FUNCS(aspect_ratio, CSS_ZX_ASPECT_RATIO)
++ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)
+--- a/netsurf/content/handlers/css/css.c
++++ b/netsurf/content/handlers/css/css.c
+@@ -740,6 +740,525 @@ char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
+ 	return out;
+ }
+ 
++#ifdef ZWEB_JS
++/* (Zenix patch 0032) CSS animations run, zenith-web-js only: opacity and
++ * transform (translate, scale, rotate) between an @keyframes' frames, at the
++ * time since the element was first drawn, through box_anim_hook at each
++ * redraw (no restyle, no layout: the box is drawn faded, offset, scaled or
++ * turned), and its area drawn again every ZAK_MS while one runs. Other
++ * properties of a keyframe are not animated (patch 0031 gives the end).
++ * ZWEB_ANIM=0 in the environment: none run. */
++#include <stdio.h>
++#include <stdlib.h>
++#include <nsutils/time.h>
++#include "desktop/gui_internal.h"
++#include "netsurf/misc.h"
++#include "html/box.h"
++#include "html/box_inspect.h"
++#define ZAK_MS 80			/* (12.5 frames a second at most) */
++#define ZAK_N 48			/* @keyframes kept (the newest win) */
++#define ZAK_F 8				/* frames of one */
++struct zak_f { short at; short op; char tf[64]; };	/* at 0-1000, op 0-1000 or -1 */
++struct zak { char name[32]; int n; struct zak_f f[ZAK_F]; };
++static struct zak *zak_tab[ZAK_N];
++static int zak_next;
++static void zak_cpy(char *d, size_t dn, const char *s, size_t n)
++{
++	while (n > 0 && (*s == ' ' || *s == '\n' || *s == '\t')) s++, n--;
++	while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\n' || s[n - 1] == '\t' ||
++			s[n - 1] == '}')) n--;
++	if (n >= dn) n = dn - 1;
++	memcpy(d, s, n);
++	d[n] = 0;
++}
++/* a declaration's value in a block's text (opacity, transform), or NULL */
++static const char *zak_decl(const char *b, const char *e, const char *prop, size_t *vn)
++{
++	size_t pl = strlen(prop);
++	for (const char *p = b; p + pl < e; p++) {
++		const char *v, *ve;
++		if (strncasecmp(p, prop, pl) || (p > b && (zan_isname(p[-1]) || p[-1] == '-')))
++			continue;
++		for (v = p + pl; v < e && (*v == ' ' || *v == '\t'); v++)
++			;
++		if (v >= e || *v != ':')
++			continue;
++		for (ve = ++v; ve < e && *ve != ';' && *ve != '}'; ve++)
++			;
++		*vn = ve - v;
++		return v;
++	}
++	return NULL;
++}
++static void zak_record(const char *data, size_t len)
++{
++	const char *e = data + len;
++	for (const char *p = data; p + 10 < e; p++) {
++		const char *n, *q, *b, *be;
++		struct zak *z;
++		if (*p != '@')
++			continue;
++		q = p + 1;
++		if (!strncasecmp(q, "-webkit-", 8)) q += 8;
++		if (strncasecmp(q, "keyframes", 9))
++			continue;
++		n = q + 9;
++		while (n < e && (*n == ' ' || *n == '\n' || *n == '\t')) n++;
++		if (n < e && (*n == '"' || *n == '\'')) n++;
++		q = n;
++		while (q < e && zan_isname(*q)) q++;
++		b = memchr(q, '{', e - q);
++		if (b == NULL || q == n || q - n >= 32)
++			continue;
++		be = zan_skip_block(b, e);
++		z = calloc(1, sizeof *z);
++		if (z == NULL)
++			return;
++		memcpy(z->name, n, q - n);
++		for (const char *f = b + 1; f < be - 1 && z->n < ZAK_F; ) {
++			const char *fb = memchr(f, '{', (be - 1) - f), *fe, *v, *s;
++			size_t vn;
++			short op = -1;
++			char tf[64] = "";
++			if (fb == NULL)
++				break;
++			fe = zan_skip_block(fb, be);
++			if ((v = zak_decl(fb + 1, fe, "opacity", &vn)) != NULL) {
++				float o = 0, k = 0.1f;
++				const char *c = v;
++				while (c < v + vn && *c == ' ') c++;
++				while (c < v + vn && *c >= '0' && *c <= '9') o = o * 10 + (*c++ - '0');
++				if (c < v + vn && *c == '.')
++					for (c++; c < v + vn && *c >= '0' && *c <= '9'; k /= 10)
++						o += (*c++ - '0') * k;
++				op = (short) (o > 1 ? 1000 : o * 1000);
++			}
++			if ((v = zak_decl(fb + 1, fe, "transform", &vn)) != NULL)
++				zak_cpy(tf, sizeof tf, v, vn);
++			/* each selector of the frame: from, to, N% */
++			for (s = f; s < fb && z->n < ZAK_F; ) {
++				int at = -1;
++				while (s < fb && (*s == ' ' || *s == ',' || *s == '\n' || *s == '\t')) s++;
++				if (s + 4 <= fb && !strncasecmp(s, "from", 4))
++					at = 0, s += 4;
++				else if (s + 2 <= fb && !strncasecmp(s, "to", 2))
++					at = 1000, s += 2;
++				else if (s < fb && *s >= '0' && *s <= '9') {
++					float a = 0, k = 0.1f;
++					while (s < fb && *s >= '0' && *s <= '9') a = a * 10 + (*s++ - '0');
++					if (s < fb && *s == '.')
++						for (s++; s < fb && *s >= '0' && *s <= '9'; k /= 10)
++							a += (*s++ - '0') * k;
++					at = a > 100 ? 1000 : (int) (a * 10);
++					if (s < fb && *s == '%') s++;
++				} else
++					s++;
++				if (at >= 0 && (op >= 0 || tf[0])) {
++					struct zak_f *zf = &z->f[z->n++];
++					zf->at = (short) at;
++					zf->op = op;
++					memcpy(zf->tf, tf, sizeof tf);
++				}
++			}
++			f = fe;
++		}
++		if (z->n == 0) {
++			free(z);
++		} else {
++			int i, k = -1;
++			for (i = 1; i < z->n; i++) {	/* (by their place) */
++				struct zak_f t = z->f[i];
++				int j = i;
++				while (j > 0 && z->f[j - 1].at > t.at) { z->f[j] = z->f[j - 1]; j--; }
++				z->f[j] = t;
++			}
++			for (i = 0; i < ZAK_N; i++)
++				if (zak_tab[i] && !strcmp(zak_tab[i]->name, z->name)) k = i;
++			if (k < 0) {
++				k = zak_next;
++				zak_next = (zak_next + 1) % ZAK_N;
++			}
++			free(zak_tab[k]);
++			zak_tab[k] = z;
++		}
++		p = be - 1;
++	}
++}
++
++/* a transform text's translate (px, or % of the box's size: w, h), scale and
++ * rotation (degrees) */
++struct zak_t { float tx, ty, sc, rot; };
++static float zak_num(const char **pp, const char **unit)
++{
++	const char *p = *pp;
++	float v = 0, k = 0.1f;
++	bool neg = false;
++	while (*p == ' ' || *p == ',') p++;
++	if (*p == '-') { neg = true; p++; } else if (*p == '+') p++;
++	while (*p >= '0' && *p <= '9') v = v * 10 + (*p++ - '0');
++	if (*p == '.')
++		for (p++; *p >= '0' && *p <= '9'; k /= 10)
++			v += (*p++ - '0') * k;
++	*unit = p;
++	while ((*p >= 'a' && *p <= 'z') || *p == '%') p++;
++	*pp = p;
++	return neg ? -v : v;
++}
++static void zak_parse(const char *t, float w, float h, float em, struct zak_t *o)
++{
++	o->tx = o->ty = o->rot = 0;
++	o->sc = 1;
++	while (t != NULL && *t) {
++		const char *f = t, *u;
++		while (*t && *t != '(') t++;
++		if (!*t)
++			break;
++		t++;
++		if (!strncasecmp(f, "translate", 9)) {
++			int ax = (f[9] | 32) == 'x' ? 1 : (f[9] | 32) == 'y' ? 2 : 0;
++			float v = zak_num(&t, &u);
++			float d = *u == '%' ? v * (ax == 2 ? h : w) / 100 :
++				!strncmp(u, "em", 2) || !strncmp(u, "rem", 3) ? v * em : v;
++			if (ax == 2)
++				o->ty = d;
++			else {
++				o->tx = d;
++				if (ax == 0 && *t != ')') {
++					v = zak_num(&t, &u);
++					o->ty = *u == '%' ? v * h / 100 :
++						!strncmp(u, "em", 2) ? v * em : v;
++				}
++			}
++		} else if (!strncasecmp(f, "scale", 5)) {
++			float v = zak_num(&t, &u);
++			o->sc *= *u == '%' ? v / 100 : v;
++		} else if (!strncasecmp(f, "rotate", 6)) {
++			float v = zak_num(&t, &u);
++			o->rot = !strncmp(u, "turn", 4) ? v * 360 :
++				!strncmp(u, "rad", 3) ? v * 57.29578f : v;
++		}
++		while (*t && *t != ')') t++;
++		if (*t) t++;
++		while (*t == ' ') t++;
++	}
++}
++
++/* the timing functions: cubic-bezier(x1, y1, x2, y2) at x, solved by halving */
++static float zak_bez(float x1, float y1, float x2, float y2, float x)
++{
++	float lo = 0, hi = 1, t = x;
++	for (int i = 0; i < 12; i++) {
++		float u = 1 - t, bx = 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t;
++		if (bx < x) lo = t; else hi = t;
++		t = (lo + hi) / 2;
++	}
++	{
++		float u = 1 - t;
++		return 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t;
++	}
++}
++static float zak_ease(const char *tf, float p)
++{
++	if (tf == NULL || !strncmp(tf, "ease-in-out", 11))
++		return tf == NULL ? zak_bez(0.25f, 0.1f, 0.25f, 1, p) : zak_bez(0.42f, 0, 0.58f, 1, p);
++	if (!strncmp(tf, "linear", 6)) return p;
++	if (!strncmp(tf, "ease-in", 7)) return zak_bez(0.42f, 0, 1, 1, p);
++	if (!strncmp(tf, "ease-out", 8)) return zak_bez(0, 0, 0.58f, 1, p);
++	if (!strncmp(tf, "step-end", 8) || !strncmp(tf, "steps", 5)) return p < 1 ? 0 : 1;
++	if (!strncmp(tf, "step-start", 10)) return p > 0 ? 1 : 0;
++	if (!strncmp(tf, "cubic-bezier(", 13)) {
++		const char *t = tf + 13, *u;
++		float a = zak_num(&t, &u), b = zak_num(&t, &u), c = zak_num(&t, &u), d = zak_num(&t, &u);
++		return zak_bez(a, b, c, d, p);
++	}
++	return zak_bez(0.25f, 0.1f, 0.25f, 1, p);	/* ease */
++}
++
++/* an animation's parts: from its shorthand, then its longhands */
++struct zak_spec { char name[32]; float dur, delay, count; int fill, alt; char tf[40]; };
++static float zak_time(const char *t, const char **end)
++{
++	const char *u;
++	float v = zak_num(&t, &u);
++	*end = t;
++	return !strncmp(u, "ms", 2) ? v : v * 1000;
++}
++static void zak_spec(const css_computed_style *st, struct zak_spec *s)
++{
++	lwc_string *l;
++	const char *t;
++	int times = 0;
++	memset(s, 0, sizeof *s);
++	s->count = 1;
++	if ((l = css_computed_zx(st, CSS_ZX_ANIMATION)) != NULL) {
++		for (t = lwc_string_data(l); *t && *t != ',';) {
++			const char *w = t;
++			while (*t == ' ') t++;
++			w = t;
++			if ((*t >= '0' && *t <= '9') || *t == '.' || *t == '-') {
++				const char *e, *u = t;
++				while ((*u >= '0' && *u <= '9') || *u == '.' || *u == '-') u++;
++				if (*u == 's' || (u[0] == 'm' && u[1] == 's')) {
++					float v = zak_time(t, &e);
++					if (times++ == 0) s->dur = v; else s->delay = v;
++				} else {
++					const char *uu;
++					s->count = zak_num(&t, &uu);
++					e = t;
++				}
++				t = e;
++			} else {
++				while (*t && *t != ' ' && *t != ',') {
++					if (*t == '(') { while (*t && *t != ')') t++; if (*t) t++; break; }
++					t++;
++				}
++				if (!strncmp(w, "infinite", 8)) s->count = 1e9f;
++				else if (!strncmp(w, "forwards", 8)) s->fill |= 1;
++				else if (!strncmp(w, "backwards", 9)) s->fill |= 2;
++				else if (!strncmp(w, "both", 4)) s->fill = 3;
++				else if (!strncmp(w, "alternate", 9)) s->alt = 1;
++				else if (!strncmp(w, "reverse", 7)) s->alt = 2;
++				else if (!strncmp(w, "linear", 6) || !strncmp(w, "ease", 4) ||
++						!strncmp(w, "cubic-bezier", 12) || !strncmp(w, "step", 4))
++					zak_cpy(s->tf, sizeof s->tf, w, t - w);
++				else if (strncmp(w, "normal", 6) && strncmp(w, "none", 4) &&
++						strncmp(w, "running", 7) && strncmp(w, "paused", 6) && t > w)
++					zak_cpy(s->name, sizeof s->name, w, t - w);
++			}
++			while (*t == ' ') t++;
++		}
++	}
++	if ((l = css_computed_zx(st, CSS_ZX_ANIMATION_NAME)) != NULL)
++		zak_cpy(s->name, sizeof s->name, lwc_string_data(l), lwc_string_length(l));
++	if ((l = css_computed_zx(st, CSS_ZX_ANIMATION_DURATION)) != NULL)
++		s->dur = zak_time(lwc_string_data(l), &t);
++	if ((l = css_computed_zx(st, CSS_ZX_ANIMATION_DELAY)) != NULL)
++		s->delay = zak_time(lwc_string_data(l), &t);
++	if ((l = css_computed_zx(st, CSS_ZX_ANIMATION_ITERATION_COUNT)) != NULL) {
++		const char *u;
++		t = lwc_string_data(l);
++		s->count = !strncmp(t, "infinite", 8) ? 1e9f : zak_num(&t, &u);
++	}
++	if ((l = css_computed_zx(st, CSS_ZX_ANIMATION_FILL_MODE)) != NULL) {
++		t = lwc_string_data(l);
++		s->fill = !strncmp(t, "both", 4) ? 3 : !strncmp(t, "forwards", 8) ? 1 :
++			!strncmp(t, "backwards", 9) ? 2 : 0;
++	}
++	if ((l = css_computed_zx(st, CSS_ZX_ANIMATION_TIMING_FUNCTION)) != NULL)
++		zak_cpy(s->tf, sizeof s->tf, lwc_string_data(l), lwc_string_length(l));
++	{
++		size_t k = strcspn(s->name, ", ");
++		s->name[k] = 0;
++	}
++}
++
++/* when each animated element was first drawn, and the areas to draw again */
++#define ZAK_E 64
++static struct { const void *node; const void *html; uint64_t t0; } zak_el[ZAK_E];
++static int zak_eln;
++#define ZAK_R 16
++static struct rect zak_area[ZAK_R];
++static int zak_nr, zak_on = -1;
++static const struct html_content *zak_html;	/* (the page the tick draws) */
++static bool zak_sched;
++static int zak_delay = ZAK_MS;
++static void zak_tick(void *p)
++{
++	int i, n = zak_nr;
++	struct rect a[ZAK_R];
++	static int log = -1;
++	static unsigned frames;
++	static uint64_t spent, since;
++	uint64_t t0 = 0, t1;
++	zak_sched = false;
++	if (p != zak_html)
++		return;
++	memcpy(a, zak_area, sizeof a);
++	zak_nr = 0;
++	if (log < 0)
++		log = getenv("ZWEB_ANIMLOG") != NULL;
++	nsu_getmonotonic_ms(&t0);
++	for (i = 0; i < n; i++)
++		content__request_redraw((struct content *) p, a[i].x0, a[i].y0,
++				a[i].x1 - a[i].x0, a[i].y1 - a[i].y0);
++	{
++		/* (the 68020: a frame that took d ms is followed by a pause
++		 * of at least d, so animations take at most half the CPU) */
++		uint64_t d;
++		nsu_getmonotonic_ms(&d);
++		d -= t0;
++		zak_delay = d > ZAK_MS ? (int) (d > 2000 ? 2000 : d) : ZAK_MS;
++	}
++	if (log) {		/* (ZWEB_ANIMLOG: the frames' cost, every 5 s) */
++		nsu_getmonotonic_ms(&t1);
++		frames++;
++		spent += t1 - t0;
++		if (since == 0)
++			since = t0;
++		if (t1 - since >= 5000) {
++			fprintf(stderr, "zenith-web-js: animations: %u frames in %u ms, "
++					"%u ms drawing them\n", frames,
++					(unsigned) (t1 - since), (unsigned) spent);
++			frames = 0;
++			spent = 0;
++			since = t1;
++		}
++	}
++}
++static void zak_forget(const struct html_content *html)
++{
++	int i, k = 0;
++	if (zak_html == html) {
++		guit->misc->schedule(-1, zak_tick, (void *) html);
++		zak_sched = false;
++		zak_html = NULL;
++		zak_nr = 0;
++	}
++	for (i = 0; i < zak_eln; i++)
++		if (zak_el[i].html != html)
++			zak_el[k++] = zak_el[i];
++	zak_eln = k;
++}
++static void zak_want(const struct html_content *html, const struct rect *r)
++{
++	int i;
++	if (zak_html != html) {
++		if (zak_sched && zak_html != NULL)
++			guit->misc->schedule(-1, zak_tick, (void *) zak_html);
++		zak_sched = false;
++		zak_html = html;
++		zak_nr = 0;
++	}
++	(void) i;
++	if (zak_nr == 0)		/* (one area holding them all: every
++					 * box drawn at the same moment, no
++					 * seams where two areas meet) */
++		zak_area[zak_nr++] = *r;
++	else {
++		struct rect *u = &zak_area[0];
++		if (r->x0 < u->x0) u->x0 = r->x0;
++		if (r->y0 < u->y0) u->y0 = r->y0;
++		if (r->x1 > u->x1) u->x1 = r->x1;
++		if (r->y1 > u->y1) u->y1 = r->y1;
++	}
++	if (!zak_sched) {
++		zak_sched = true;
++		guit->misc->schedule(zak_delay, zak_tick, (void *) html);
++	}
++}
++static bool zak_hook(const struct html_content *html, struct box *box, struct box_anim *out)
++{
++	struct zak_spec sp;
++	struct zak *z = NULL;
++	struct zak_t ta, tb, base;
++	uint64_t now;
++	float t, p, w, h, em, op0 = 1;
++	int i, e, it;
++	const struct zak_f *fa = NULL, *fb = NULL;
++	lwc_string *l;
++	css_fixed opf;
++
++	if (zak_on < 0) {
++		const char *v = getenv("ZWEB_ANIM");
++		zak_on = !(v != NULL && *v == '0');
++	}
++	if (!zak_on || (css_computed_zx(box->style, CSS_ZX_ANIMATION) == NULL &&
++			css_computed_zx(box->style, CSS_ZX_ANIMATION_NAME) == NULL))
++		return false;
++	zak_spec(box->style, &sp);
++	if (!sp.name[0] || sp.dur <= 0)
++		return false;
++	for (i = 0; i < ZAK_N; i++)
++		if (zak_tab[i] && !strcmp(zak_tab[i]->name, sp.name)) { z = zak_tab[i]; break; }
++	if (z == NULL)
++		return false;
++	nsu_getmonotonic_ms(&now);
++	for (e = 0; e < zak_eln; e++)
++		if (zak_el[e].node == box->node && zak_el[e].html == html)
++			break;
++	if (e == zak_eln) {
++		if (zak_eln == ZAK_E)		/* (full: the oldest goes) */
++			memmove(zak_el, zak_el + 1, --zak_eln * sizeof zak_el[0]);
++		e = zak_eln++;
++		zak_el[e].node = box->node;
++		zak_el[e].html = html;
++		zak_el[e].t0 = now;
++	}
++	t = (float) (now - zak_el[e].t0) - sp.delay;
++	if (t >= sp.dur * sp.count)
++		return false;		/* (over: its own style, patch 0031's end) */
++	w = box->padding[LEFT] + box->width + box->padding[RIGHT];
++	h = box->padding[TOP] + box->height + box->padding[BOTTOM];
++	{
++		int x, y, m = 0;
++		struct rect r;
++		box_coords(box, &x, &y);
++		for (i = 0; i < z->n; i++)	/* (room for the largest move) */
++			if (z->f[i].tf[0]) {
++				struct zak_t q;
++				int d;
++				zak_parse(z->f[i].tf, w, h, 16, &q);
++				d = (int) ((q.tx < 0 ? -q.tx : q.tx) + (q.ty < 0 ? -q.ty : q.ty)) + 2;
++				if (q.sc != 1 || q.rot != 0)
++					d += (int) ((w + h) * (q.sc > 1 ? q.sc : 1));
++				if (d > m) m = d;
++			}
++		r.x0 = x + box->descendant_x0 - m;
++		r.y0 = y + box->descendant_y0 - m;
++		r.x1 = x + box->descendant_x1 + m;
++		r.y1 = y + box->descendant_y1 + m;
++		zak_want(html, &r);
++	}
++	if (t < 0) {
++		if (!(sp.fill & 2))
++			return false;	/* (waiting: its own style) */
++		t = 0;
++	}
++	it = (int) (t / sp.dur);
++	p = (t - it * sp.dur) / sp.dur;
++	if ((sp.alt == 1 && (it & 1)) || sp.alt == 2)
++		p = 1 - p;
++	p = zak_ease(sp.tf[0] ? sp.tf : NULL, p);
++	/* the frames either side (a missing 0 % or 100 %: its own style) */
++	for (i = 0; i < z->n; i++) {
++		if (z->f[i].at <= p * 1000) fa = &z->f[i];
++		if (z->f[i].at >= p * 1000 && fb == NULL) fb = &z->f[i];
++	}
++	if (css_computed_opacity(box->style, &opf) == CSS_OPACITY_SET)
++		op0 = FIXTOFLT(opf);
++	{
++		css_fixed fsz = 0;
++		css_unit fu = CSS_UNIT_PX;
++		css_computed_font_size(box->style, &fsz, &fu);
++		em = fu == CSS_UNIT_PX && fsz > 0 ? FIXTOFLT(fsz) : 16;
++	}
++	l = css_computed_zx(box->style, CSS_ZX_TRANSFORM);
++	zak_parse(l != NULL ? lwc_string_data(l) : NULL, w, h, em, &base);
++	{
++		float a0 = fa ? fa->at / 1000.0f : 0, a1 = fb ? fb->at / 1000.0f : 1;
++		float k = a1 > a0 ? (p - a0) / (a1 - a0) : 0;
++		float oa = fa && fa->op >= 0 ? fa->op / 1000.0f : op0;
++		float ob = fb && fb->op >= 0 ? fb->op / 1000.0f : op0;
++		bool any_tf = (fa && fa->tf[0]) || (fb && fb->tf[0]);
++		static char tx[64];
++		if (fa && fa->tf[0]) zak_parse(fa->tf, w, h, em, &ta); else ta = base;
++		if (fb && fb->tf[0]) zak_parse(fb->tf, w, h, em, &tb); else tb = base;
++		out->opacity = ((fa && fa->op >= 0) || (fb && fb->op >= 0)) ?
++			oa + (ob - oa) * k : -1;
++		if (out->opacity > 1) out->opacity = 1;
++		if (any_tf) {
++			float sc = ta.sc + (tb.sc - ta.sc) * k, rot = ta.rot + (tb.rot - ta.rot) * k;
++			out->dx = ta.tx + (tb.tx - ta.tx) * k - base.tx;
++			out->dy = ta.ty + (tb.ty - ta.ty) * k - base.ty;
++			snprintf(tx, sizeof tx, "scale(%d.%03d) rotate(%ddeg)", (int) sc,
++					(int) ((sc - (int) sc) * 1000), (int) (rot < 0 ? rot - 0.5f : rot + 0.5f));
++			out->transform = tx;
++		}
++	}
++	return true;
++}
++#endif
++
+ /**
+  * Convert CSS data ready for use
+  *
+@@ -753,6 +1272,9 @@ static css_error nscss_convert_css_data(struct content_css_data *c)
+ 	if (c->zbuf != NULL) {
+ 		size_t n = 0, kn = 0;
+ 		/* (Zenix patch 0031) animations' end states first */
++#ifdef ZWEB_JS
++		zak_record(c->zbuf, c->zlen);	/* (patch 0032: run) */
++#endif
+ 		char *k = nscss_animation_ends(c->zbuf, c->zlen, &kn);
+ 		const char *src = k != NULL ? k : c->zbuf;
+ 		size_t sn = k != NULL ? kn : c->zlen;
+@@ -1285,6 +1807,10 @@ nserror nscss_init(void)
+ {
+ 	nserror error;
+ 
++#ifdef ZWEB_JS
++	box_anim_hook = zak_hook;	/* (Zenix patch 0032) */
++	box_anim_forget = zak_forget;
++#endif
+ 	error = content_factory_register_handler("text/css",
+ 			&css_content_handler);
+ 	if (error != NSERROR_OK)
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -907,7 +907,10 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+ 	if (box->type == BOX_INLINE_BLOCK && props.node_is_root == false &&
+ 			box->gadget != NULL &&
+ 			(box->gadget->type == GADGET_TEXTBOX ||
+-			box->gadget->type == GADGET_PASSWORD) &&
++			box->gadget->type == GADGET_PASSWORD ||
++			box->gadget->type == GADGET_SUBMIT ||	/* (patch 0032) */
++			box->gadget->type == GADGET_RESET ||
++			box->gadget->type == GADGET_BUTTON) &&
+ 			(props.containing_block->type == BOX_FLEX ||
+ 			props.containing_block->type == BOX_INLINE_FLEX) &&
+ 			css_computed_position(box->style) !=
+--- a/netsurf/content/handlers/html/box_inspect.c
++++ b/netsurf/content/handlers/html/box_inspect.c
+@@ -898,17 +898,32 @@ box_pick_text_box(struct html_content *html,
+ }
+ 
+ 
++bool (*box_anim_hook)(const struct html_content *html, struct box *box,
++		struct box_anim *a);		/* (Zenix patch 0032) */
++void (*box_anim_forget)(const struct html_content *html);
++const struct box *box_transform_ovr_box;
++const char *box_transform_ovr;
++
++/* (patch 0032) a box's transform text: a running animation's, else its own */
++static const char *box_transform_text(const struct box *box)
++{
++	lwc_string *l;
++	if (box == box_transform_ovr_box && box != NULL)
++		return box_transform_ovr;
++	if (box->style == NULL || (l = css_computed_zx(box->style,
++			CSS_ZX_TRANSFORM)) == NULL)
++		return NULL;
++	return lwc_string_data(l);
++}
++
+ /* (Zenix patch 0026) exported interface documented in html/box_inspect.h */
+ float box_transform_scale(const struct box *box)
+ {
+-	lwc_string *l;
+ 	const char *t;
+ 	float sx = 1, sy = 1;
+ 
+-	if (box->style == NULL || (l = css_computed_zx(box->style,
+-			CSS_ZX_TRANSFORM)) == NULL)
++	if ((t = box_transform_text(box)) == NULL)
+ 		return 1;
+-	t = lwc_string_data(l);
+ 	while ((t = strstr(t, "scale")) != NULL) {
+ 		int axis = (t[5] | 32) == 'x' ? 1 : (t[5] | 32) == 'y' ? 2 : 0;
+ 		float v[2] = { 1, 1 };
+@@ -957,16 +972,16 @@ static float box_sin(float d)
+ }
+ 
+ /* (Zenix patch 0027) exported interface documented in html/box_inspect.h */
++int box_transform_degrees;	/* (Zenix patch 0032) the last rotation's, whole */
++
+ bool box_transform_rotation(const struct box *box, float *cs, float *sn)
+ {
+-	lwc_string *l;
+ 	const char *t;
+ 	float a = 0, f = 0.1f;
+ 	bool neg = false;
+ 
+-	if (box->style == NULL || (l = css_computed_zx(box->style,
+-			CSS_ZX_TRANSFORM)) == NULL ||
+-			(t = strstr(lwc_string_data(l), "rotate")) == NULL ||
++	if ((t = box_transform_text(box)) == NULL ||
++			(t = strstr(t, "rotate")) == NULL ||
+ 			(t = strchr(t, '(')) == NULL)
+ 		return false;
+ 	for (t++; *t == ' '; t++)
+@@ -994,5 +1009,6 @@ bool box_transform_rotation(const struct box *box, float *cs, float *sn)
+ 		return false;
+ 	*sn = box_sin(a);
+ 	*cs = box_sin(a + 90 >= 360 ? a - 270 : a + 90);
++	box_transform_degrees = (int) (a + 0.5f) % 360;	/* (patch 0032) */
+ 	return true;
+ }
+--- a/netsurf/content/handlers/html/box_inspect.h
++++ b/netsurf/content/handlers/html/box_inspect.h
+@@ -146,6 +146,19 @@ float box_transform_scale(const struct box *box);
+  * rad or grad), as its cosine and sine: false when it does not turn.
+  */
+ bool box_transform_rotation(const struct box *box, float *cs, float *sn);
++extern int box_transform_degrees;	/* (Zenix patch 0032) its angle, 0-359 */
++
++/* (Zenix patch 0032) running CSS animations (zenith-web-js: its css.c sets
++ * the hooks; NULL in zenith-web): a box's state now, read at each redraw:
++ * opacity (below 0: its own), its offset from where the layout put it in CSS
++ * pixels, and a transform text standing for its own (NULL: its own) */
++struct html_content;
++struct box_anim { float opacity, dx, dy; const char *transform; };
++extern bool (*box_anim_hook)(const struct html_content *html, struct box *box,
++		struct box_anim *a);
++extern void (*box_anim_forget)(const struct html_content *html);
++extern const struct box *box_transform_ovr_box;	/* (its transform is ...) */
++extern const char *box_transform_ovr;		/* (... this text) */
+ 
+ static inline bool box_is_first_child(struct box *b)
+ {
+--- a/netsurf/content/handlers/html/html.c
++++ b/netsurf/content/handlers/html/html.c
+@@ -1255,6 +1255,9 @@ static void html_destroy(struct content *c)
+ 
+ 	NSLOG(netsurf, INFO, "content %p", c);
+ 
++	if (box_anim_forget != NULL)	/* (Zenix patch 0032) its animations */
++		box_anim_forget(html);
++
+ 	/* If we're still converting a layout, cancel it */
+ 	if (html->box_conversion_context != NULL) {
+ 		if (cancel_dom_to_box(html->box_conversion_context) != NSERROR_OK) {
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -588,6 +588,26 @@ static int layout_wrap_anywhere(const css_computed_style *s)
+ 	return ow != NULL && !strcasecmp(lwc_string_data(ow), "break-word");
+ }
+ 
++/* (Zenix patch 0032) the space after an inline block or a replaced box (a
++ * picture, a checkbox): white space after one is kept on it (box_construct.c),
++ * and upstream dropped it; measured in the surrounding text's font */
++static int layout_atomic_space(const css_unit_ctx *uc,
++		const struct gui_layout_table *font_func, struct box *b)
++{
++	if (b->space == UNKNOWN_WIDTH) {
++		plot_font_style_t fs;
++		const css_computed_style *st = b->parent && b->parent->parent &&
++			b->parent->parent->style ? b->parent->parent->style :
++			b->style;
++		b->space = 0;
++		if (st == NULL)
++			return 0;
++		font_plot_style_from_css(uc, st, &fs);
++		font_func->width(&fs, " ", 1, &b->space);
++	}
++	return b->space;
++}
++
+ /* (Zenix patch 0026) the bytes of text (at most len) that fit in w pixels
+  * (*fw their width), at least one character; a soft hyphen's break counts
+  * its hyphen ("-") */
+@@ -957,11 +977,25 @@ layout_minmax_line(struct box *first,
+ 			continue;
+ 		}
+ 
++		if (b->type == BOX_INLINE_BLOCK && b->style != NULL &&
++				(css_computed_position(b->style) ==
++				CSS_POSITION_ABSOLUTE ||
++				css_computed_position(b->style) ==
++				CSS_POSITION_FIXED)) {
++			/* (Zenix patch 0032) out of the flow: no width in
++			 * the line (a badge on a button) */
++			layout_minmax_block(b, font_func, content);
++			continue;
++		}
+ 		if (b->type == BOX_INLINE_BLOCK || b->type == BOX_INLINE_FLEX) {
+ 			layout_minmax_block(b, font_func, content);
+ 			if (min < b->min_width)
+ 				min = b->min_width;
+ 			max += b->max_width;
++			if (b->next && b->space)	/* (Zenix patch 0032) */
++				max += layout_atomic_space(
++						&content->unit_len_ctx,
++						font_func, b);
+ 
+ 			if (b->flags & HAS_HEIGHT)
+ 				*line_has_height = true;
+@@ -1650,6 +1684,35 @@ static void layout_minmax_block(
+ }
+ 
+ 
++static bool layout_ic_floats_only(const struct box *box);
++/* (Zenix patch 0032) whether a block's first child in the flow (lines of
++ * floats only skipped) clears: its top margin does not collapse with it */
++static bool layout_first_inflow_clears(const struct box *box)
++{
++	const struct box *c;
++	for (c = box->children; c != NULL; c = c->next) {
++		if (layout_ic_floats_only(c))
++			continue;
++		return c->type == BOX_BLOCK && c->style != NULL &&
++			css_computed_clear(c->style) != CSS_CLEAR_NONE &&
++			c != box->children;
++	}
++	return false;
++}
++
++/* (Zenix patch 0032) an inline container holding only floats: it makes no
++ * line, so margins collapse through it (CSS 2.1 8.3.1, 9.4.2) */
++static bool layout_ic_floats_only(const struct box *box)
++{
++	const struct box *c;
++	if (box->type != BOX_INLINE_CONTAINER || box->children == NULL)
++		return false;
++	for (c = box->children; c != NULL; c = c->next)
++		if (!lh__box_is_float_box(c))
++			return false;
++	return true;
++}
++
+ /**
+  * Find next block that current margin collapses to.
+  *
+@@ -1706,13 +1769,24 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
+ 			if (box->flags & MAKE_HEIGHT ||
+ 					box->type == BOX_FLEX ||
+ 					layout_is_canvas(box) ||	/* (patch 0027) */
++					(box->type == BOX_BLOCK &&	/* (patch 0032: */
++					 lh__box_is_replace(box)) ||	/* a picture) */
++					(box->type == BOX_BLOCK &&
++					 layout_first_inflow_clears(box)) ||
++					(box->type == BOX_BLOCK && box->style &&
++					 css_computed_clear(box->style) !=
++					 CSS_CLEAR_NONE) ||	/* (patch 0032) */
++					/* (patch 0032: no collapse with a first child
++					 * that has clearance: a clearfix) */
+ 					box->border[TOP].width ||
+ 					box->padding[TOP] ||
+ 					(box->style &&
+ 					css_computed_overflow_y(box->style) !=
+ 					CSS_OVERFLOW_VISIBLE) ||
++					lh__box_new_bfc(box) ||
+ 					(box->type == BOX_INLINE_CONTAINER &&
+-					!box_is_first_child(box))) {
++					!box_is_first_child(box) &&
++					!layout_ic_floats_only(box))) {
+ 				/* Collapse to this box; return it */
+ 				return box;
+ 			}
+@@ -1723,7 +1797,7 @@ layout_next_margin_block(const css_unit_ctx *unit_len_ctx,
+ 		if (box->type == BOX_BLOCK && !box->object && box->children &&
+ 				box->style &&
+ 				css_computed_overflow_y(box->style) ==
+-				CSS_OVERFLOW_VISIBLE) {
++				CSS_OVERFLOW_VISIBLE && !lh__box_new_bfc(box)) {
+ 			/* Down into children. */
+ 			box = box->children;
+ 		} else {
+@@ -1996,6 +2070,40 @@ layout_solve_width(struct box *box,
+ }
+ 
+ 
++/* (Zenix patch 0032) aspect-ratio: the height its width gives ("W / H" or a
++ * number; content boxes), or AUTO */
++static int layout_aspect_height(const struct box *box)
++{
++	const char *t;
++	float a = 0, b = 1, f;
++	if (box->object != NULL || box->style == NULL || box->width <= 0 ||
++			box->width == AUTO || box->width == UNKNOWN_WIDTH ||
++			css_computed_zx(box->style, CSS_ZX_ASPECT_RATIO) == NULL)
++		return AUTO;
++	t = lwc_string_data(css_computed_zx(box->style, CSS_ZX_ASPECT_RATIO));
++	while (*t != '\0' && !(*t >= '0' && *t <= '9') && *t != '.')
++		t++;
++	for (f = 0.1f; *t >= '0' && *t <= '9'; t++)
++		a = a * 10 + (*t - '0');
++	if (*t == '.')
++		for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
++			a += (*t - '0') * f;
++	while (*t == ' ')
++		t++;
++	if (*t == '/') {
++		for (t++; *t == ' '; t++)
++			;
++		for (b = 0, f = 0.1f; *t >= '0' && *t <= '9'; t++)
++			b = b * 10 + (*t - '0');
++		if (*t == '.')
++			for (t++; *t >= '0' && *t <= '9'; t++, f /= 10)
++				b += (*t - '0') * f;
++	}
++	if (a <= 0 || b <= 0)
++		return AUTO;
++	return (int) (box->width * b / a + 0.5f);
++}
++
+ /**
+  * Compute dimensions of box, margins, paddings, and borders for a block-level
+  * element.
+@@ -2042,9 +2150,34 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
+ 				min_width, max_width, min_height, max_height);
+ 	}
+ 
++	if (width == AUTO && style != NULL &&
++			css_computed_zx(style, CSS_ZX_WIDTH_KEYWORD) != NULL &&
++			lwc_string_length(css_computed_zx(style,
++			CSS_ZX_WIDTH_KEYWORD)) == 11 &&
++			box->max_width != UNKNOWN_WIDTH) {
++		/* (Zenix patch 0032) width: fit-content, max-content,
++		 * min-content: the intrinsic widths (they hold margins,
++		 * borders and padding: taken off as layout_minmax_block
++		 * added them) */
++		const char *k = lwc_string_data(css_computed_zx(style,
++				CSS_ZX_WIDTH_KEYWORD));
++		int avail = available_width - lm - rm, w, fixed = 0;
++		float frac = 0;
++		w = k[0] == 'f' ? min(max(box->min_width, avail),
++			box->max_width) : k[1] == 'a' ? box->max_width :
++			box->min_width;
++		calculate_mbp_width(unit_len_ctx, style, LEFT, true, true,
++				true, &fixed, &frac);
++		calculate_mbp_width(unit_len_ctx, style, RIGHT, true, true,
++				true, &fixed, &frac);
++		w -= fixed;
++		width = w > 0 ? w : 0;
++	}
+ 	box->width = layout_solve_width(box, available_width, width, lm, rm,
+ 			max_width, min_width);
+ 	box->height = height;
++	if (height == AUTO)
++		box->height = layout_aspect_height(box);	/* (patch 0032) */
+ 
+ 	if (margin[TOP] == AUTO)
+ 		margin[TOP] = 0;
+@@ -2181,6 +2314,13 @@ bool layout_table(
+ 	layout_find_dimensions(&content->unit_len_ctx, available_width, -1, table,
+ 			style, 0, 0, 0, 0, 0, 0, table->margin, table->padding,
+ 			table->border);
++	if (css_computed_border_collapse(style) ==
++			CSS_BORDER_COLLAPSE_COLLAPSE) {
++		/* (Zenix patch 0032) a table with collapsing borders has no
++		 * padding (CSS 2.1 17.6.2) */
++		table->padding[TOP] = table->padding[RIGHT] =
++			table->padding[BOTTOM] = table->padding[LEFT] = 0;
++	}
+ 	for (row_group = table->children; row_group;
+ 			row_group = row_group->next) {
+ 		for (row = row_group->children; row; row = row->next) {
+@@ -3121,6 +3261,40 @@ static bool layout_has_text(const struct box *b, int depth)
+ 	return false;
+ }
+ 
++/* (Zenix patch 0032) the baseline of a block's last line, from the top of its
++ * padding box: an inline block sits on it (CSS 2.1 10.8.1), not on a line at
++ * its bottom (a block with a height and text at its top) */
++static bool layout_last_baseline(const css_unit_ctx *uc, const struct box *b,
++		int depth, int *y)
++{
++	const struct box *c, *t;
++	if (depth > 6 || b->object || b->gadget)
++		return false;
++	for (c = b->last; c != NULL; c = c->prev) {
++		if (c->type == BOX_INLINE_CONTAINER) {
++			for (t = c->last; t != NULL; t = t->prev)
++				if (t->type == BOX_TEXT && t->style) {
++					int a, d;
++					layout_font_ad(uc, t->style, &a, &d);
++					*y = c->y + t->y +
++						(t->height - a - d) / 2 + a;
++					return true;
++				}
++		} else if (c->type == BOX_BLOCK && c->style &&
++				css_computed_position(c->style) !=
++					CSS_POSITION_ABSOLUTE &&
++				css_computed_position(c->style) !=
++					CSS_POSITION_FIXED &&
++				css_computed_overflow_y(c->style) ==
++					CSS_OVERFLOW_VISIBLE &&
++				layout_last_baseline(uc, c, depth + 1, y)) {
++			*y += c->y;
++			return true;
++		}
++	}
++	return false;
++}
++
+ /**
+  * Calculate line height from a style.
+  */
+@@ -3166,7 +3340,29 @@ static int line_height(
+ 				lhvalue, lhunit);
+ 	}
+ 
+-	return FIXTOINT(line_height);
++	/* (Zenix patch 0032) rounded, not cut: 1.6 x 15 pixels came out of
++	 * the fixed point as 23.99 and every line a pixel short */
++	return FIXTOINT(line_height + INTTOFIX(1) / 2);
++}
++
++/* (Zenix patch 0032) a line height as given, not rounded (fixed point; 0 for
++ * normal, which is whole pixels already): lines of 22.5 pixels are drawn 22
++ * and 23 in turn, as Firefox's fractional lines land */
++static css_fixed line_height_fx(const css_unit_ctx *unit_len_ctx,
++		const css_computed_style *style)
++{
++	css_fixed v = 0, lh;
++	css_unit u = CSS_UNIT_PX;
++	enum css_line_height_e t = css_computed_line_height(style, &v, &u);
++	if (t == CSS_LINE_HEIGHT_NORMAL || u == CSS_UNIT_CALC)
++		return 0;
++	if (t == CSS_LINE_HEIGHT_NUMBER || u == CSS_UNIT_PCT) {
++		lh = css_unit_len2device_px(style, unit_len_ctx, v, CSS_UNIT_EM);
++		if (t != CSS_LINE_HEIGHT_NUMBER)
++			lh = FDIV(lh, F_100);
++	} else
++		lh = css_unit_len2device_px(style, unit_len_ctx, v, u);
++	return lh;
+ }
+ 
+ 
+@@ -3241,6 +3437,7 @@ layout_line(struct box *first,
+ 	bool move_y = false;
+ 	bool place_below = false;
+ 	int space_before = 0, space_after = 0;
++	bool line_nowrap;	/* (patch 0032) */
+ 	unsigned int inline_count = 0;
+ 	unsigned int i;
+ 	const struct gui_layout_table *font_func = content->font_func;
+@@ -3288,7 +3485,16 @@ layout_line(struct box *first,
+ 	NSLOG(layout, DEBUG,  "x0 %i, x1 %i, x1 - x0 %i", x0, x1, x1 - x0);
+ 
+ 
+-	for (x = 0, b = first; x <= x1 - x0 && b != 0; b = b->next) {
++	/* (Zenix patch 0032) a block's white-space: nowrap (or pre) keeps all
++	 * its line's boxes on one line, not only each box's own text */
++	line_nowrap = first->parent && first->parent->parent &&
++		first->parent->parent->style &&
++		(css_computed_white_space(first->parent->parent->style) ==
++			CSS_WHITE_SPACE_NOWRAP ||
++		 css_computed_white_space(first->parent->parent->style) ==
++			CSS_WHITE_SPACE_PRE);
++	for (x = 0, b = first; (x <= x1 - x0 || line_nowrap) && b != 0;
++			b = b->next) {
+ 		int min_width, max_width, min_height, max_height;
+ 
+ 		assert(lh__box_is_inline_content(b));
+@@ -3327,7 +3533,8 @@ layout_line(struct box *first,
+ 					b->padding[RIGHT] +
+ 					b->border[RIGHT].width +
+ 					b->margin[RIGHT];
+-			space_after = 0;
++			space_after = layout_atomic_space(&content->unit_len_ctx,
++					font_func, b);
+ 			continue;
+ 		}
+ 
+@@ -3497,6 +3704,8 @@ layout_line(struct box *first,
+ 			height = b->height;
+ 
+ 		x += b->width;
++		space_after = layout_atomic_space(&content->unit_len_ctx,
++				font_func, b);
+ 	}
+ 
+ 	/* find new sides using this height */
+@@ -3520,7 +3729,8 @@ layout_line(struct box *first,
+ 
+ 	NSLOG(layout, DEBUG,  "x0 %i, x1 %i, x1 - x0 %i", x0, x1, x1 - x0);
+ 
+-	for (x = x_previous = 0, b = first; x <= x1 - x0 && b; b = b->next) {
++	for (x = x_previous = 0, b = first; (x <= x1 - x0 || line_nowrap) && b;
++			b = b->next) {
+ 
+ 		NSLOG(layout, DEBUG,  "pass 2: b %p, x %i", b, x);
+ 
+@@ -3560,8 +3770,15 @@ layout_line(struct box *first,
+ 
+ 			space_before = space_after;
+ 			if (b->object || b->flags & REPLACE_DIM ||
+-					b->flags & IFRAME)
+-				space_after = 0;
++					b->flags & IFRAME ||
++					b->type == BOX_INLINE_BLOCK ||
++					b->type == BOX_INLINE_FLEX ||
++					(b->type == BOX_INLINE &&
++					 b->inline_end == NULL &&
++					 b->text == NULL))
++				space_after = b->space != UNKNOWN_WIDTH ?
++					b->space : layout_atomic_space(
++					&content->unit_len_ctx, font_func, b);
+ 			else if (b->text || b->type == BOX_INLINE_END) {
+ 				if (b->space == UNKNOWN_WIDTH) {
+ 					font_plot_style_from_css(
+@@ -3700,7 +3917,7 @@ layout_line(struct box *first,
+ 		}
+ 	}
+ 
+-	if (x1 - x0 < x && split_box) {
++	if (x1 - x0 < x && split_box && !line_nowrap) {
+ 		/* the last box went over the end */
+ 		size_t split = 0;
+ 		int w;
+@@ -3845,6 +4062,56 @@ layout_line(struct box *first,
+ 					return false;
+ 				b = split_box->next;
+ 				x += space_before + w;
++			} else if (space_before == 0 && split_box != first) {
++				/* (Zenix patch 0032) no space before it: no
++				 * break there either ("<code>a b</code>,"
++				 * does not break before the comma); the line
++				 * ends at the last space before it */
++				struct box *q;
++				for (q = split_box->prev; q != NULL; q = q->prev) {
++					if ((q->type == BOX_INLINE ||
++							q->type == BOX_INLINE_END ||
++							q->type == BOX_TEXT) &&
++							q->space) {
++						b = q->next;	/* (after it) */
++						break;
++					}
++					if (q->type == BOX_TEXT && q->text &&
++							q->length > 0 &&
++							(q->text[q->length - 1] == '-' ||
++							q->text[q->length - 1] == '/' ||
++							(q->length >= 2 && (unsigned char)
++							q->text[q->length - 1] == 0xAD &&
++							(unsigned char) q->text[q->length - 2]
++							== 0xC2)))
++						break;	/* (a break after a hyphen,
++							 * slash or soft hyphen) */
++					if (q->type == BOX_INLINE ||
++							q->type == BOX_INLINE_END) {
++					} else if (q->type == BOX_TEXT && q->text) {
++						size_t k = q->length;
++						while (k > 0 && q->text[k - 1] != ' ')
++							k--;
++						if (k > 1) {
++							plot_font_style_t qs;
++							int qw = 0;
++							font_plot_style_from_css(
++								&content->unit_len_ctx,
++								q->style, &qs);
++							font_func->width(&qs, q->text,
++									k - 1, &qw);
++							if (!layout_text_box_split(
++									content, &qs, q,
++									k - 1, qw))
++								return false;
++							b = q->next;
++							break;
++						}
++					} else
++						break;
++					if (q == first)
++						break;
++				}
+ 			}
+ 
+ 			NSLOG(layout, DEBUG,  "leaving for next line");
+@@ -4013,6 +4280,17 @@ layout_line(struct box *first,
+ 						d->gadget->type == GADGET_IMAGE)) ||
+ 						!layout_has_text(d, 0)) {
+ 					A = hm;		/* (bottom margin edge) */
++				} else if (d->type == BOX_INLINE_BLOCK &&
++						d->gadget == NULL &&
++						css_computed_overflow_y(d->style)
++						!= CSS_OVERFLOW_VISIBLE) {
++					A = hm;		/* (CSS 2.1 10.8.1) */
++				} else if (d->type == BOX_INLINE_BLOCK &&
++						d->gadget == NULL &&
++						layout_last_baseline(uc, d, 0,
++						&A)) {
++					A += d->margin[TOP] +
++						d->border[TOP].width;
+ 				} else {
+ 					/* its last line's baseline: a field's
+ 					 * text centred in it, else a line of
+@@ -4116,6 +4394,11 @@ layout_line(struct box *first,
+ }
+ 
+ 
++/* (Zenix patch 0032) the fraction of a pixel the lines of a block formatting
++ * context have so far been drawn short (+) or long (-): carried from line to
++ * line and block to block, as Firefox's fractional positions add up */
++static css_fixed lh_frac;
++
+ /**
+  * Layout lines of text or inline boxes with floats.
+  *
+@@ -4135,6 +4418,7 @@ static bool layout_inline_container(struct box *inline_container, int width,
+ 	struct box *c, *next;
+ 	int y = 0;
+ 	int curwidth,maxwidth = width;
++	css_fixed lhx;		/* (patch 0032) */
+ 
+ 	assert(inline_container->type == BOX_INLINE_CONTAINER);
+ 
+@@ -4171,7 +4455,15 @@ static bool layout_inline_container(struct box *inline_container, int width,
+ 	 * shrink back to 'width' if no word is wider than 'width' (Or just set
+ 	 * curwidth = width and have the multiword lines wrap to the min width)
+ 	 */
++	{
++		const css_computed_style *bs = inline_container->parent ?
++			inline_container->parent->style : NULL;
++		lhx = bs ? line_height_fx(&content->unit_len_ctx, bs) : 0;
++		if ((lhx & (INTTOFIX(1) - 1)) == 0)
++			lhx = 0;	/* (whole pixels: nothing to spread) */
++	}
+ 	for (c = inline_container->children; c; ) {
++		int y0 = y;
+ 
+ 		NSLOG(layout, DEBUG, "c %p", c);
+ 
+@@ -4179,6 +4471,18 @@ static bool layout_inline_container(struct box *inline_container, int width,
+ 		if (!layout_line(c, &curwidth, &y, cx, cy + y, cont, first_line,
+ 				has_text_children, content, &next))
+ 			return false;
++		if (lhx && y - y0 == FIXTOINT(lhx + INTTOFIX(1) / 2)) {
++			/* (patch 0032) a line of the block's own height: the
++			 * fraction carried to the next */
++			lh_frac += lhx - INTTOFIX(y - y0);
++			if (lh_frac <= -INTTOFIX(1) / 2) {
++				y--;
++				lh_frac += INTTOFIX(1);
++			} else if (lh_frac >= INTTOFIX(1) / 2) {
++				y++;
++				lh_frac -= INTTOFIX(1);
++			}
++		}
+ 		maxwidth = max(maxwidth,curwidth);
+ 		c = next;
+ 		first_line = false;
+@@ -4192,10 +4496,200 @@ static bool layout_inline_container(struct box *inline_container, int width,
+ 
+ 
+ /* Documented in layout_intertnal.h */
++/* Multi-column layout (Zenix patch 0032): the block's content is laid out
++ * once at the width of one column, then cut into pieces (each in-flow child
++ * block whole, each line of an inline container), and the pieces are dealt
++ * out into the columns in order, the columns as short as lets them all fit
++ * (column-fill: balance). */
++struct mc_piece { struct box *b; struct box *c; int top, bottom; };
++
++static struct box *mc_busy;
++
++static bool layout_multicol(struct box *block, int viewport_height,
++		html_content *content)
++{
++	css_fixed len;
++	css_unit unit;
++	int32_t cnt = 0;
++	int W = block->width, gap, cw, n = 0, i, np = 0, cap = 0, h, k;
++	bool auto_h = block->height == AUTO, ok;
++	struct mc_piece *p = NULL;
++	struct box *c, *b, *save = mc_busy;
++
++	if (css_computed_column_count(block->style, &cnt) ==
++			CSS_COLUMN_COUNT_SET)
++		n = FIXTOINT(cnt);
++	gap = FIXTOINT(css_unit_len2device_px(block->style,
++			&content->unit_len_ctx, INTTOFIX(1), CSS_UNIT_EM));
++	if (css_computed_column_gap(block->style, &len, &unit) ==
++			CSS_COLUMN_GAP_SET && unit != CSS_UNIT_PCT)
++		gap = FIXTOINT(css_unit_len2device_px(block->style,
++				&content->unit_len_ctx, len, unit));
++	if (gap < 0)
++		gap = 0;
++	if (css_computed_column_width(block->style, &len, &unit) ==
++			CSS_COLUMN_WIDTH_SET && unit != CSS_UNIT_PCT) {
++		int w = FIXTOINT(css_unit_len2device_px(block->style,
++				&content->unit_len_ctx, len, unit));
++		int m = w > 0 ? (W + gap) / (w + gap) : 1;
++		if (m < 1)
++			m = 1;
++		if (n <= 0 || m < n)
++			n = m;
++	}
++	if (n > 64)
++		n = 64;
++	mc_busy = block;
++	if (n <= 1) {
++		ok = layout_block_context(block, viewport_height, content);
++		mc_busy = save;
++		return ok;
++	}
++	cw = (W - (n - 1) * gap) / n;
++	if (cw < 1)
++		cw = 1;
++	block->width = cw;
++	ok = layout_block_context(block, viewport_height, content);
++	block->width = W;
++	mc_busy = save;
++	if (!ok)
++		return false;
++
++	/* the pieces */
++	for (c = block->children; c; c = c->next) {
++		if (c->style && (css_computed_position(c->style) ==
++				CSS_POSITION_ABSOLUTE ||
++				css_computed_position(c->style) ==
++				CSS_POSITION_FIXED))
++			continue;
++		if (np + 64 > cap) {
++			struct mc_piece *q = realloc(p, (cap + 256) *
++					sizeof *p);
++			if (q == NULL) {
++				free(p);
++				return true;	/* one column: still drawn */
++			}
++			p = q;
++			cap += 256;
++		}
++		if (c->type == BOX_INLINE_CONTAINER) {
++			int bot = INT_MIN;
++			for (b = c->children; b; b = b->next) {
++				int t, e;
++				if (lh__box_is_float_box(b))
++					continue;
++				t = b->y - b->border[TOP].width;
++				e = b->y + b->padding[TOP] + b->height +
++					b->padding[BOTTOM] +
++					b->border[BOTTOM].width;
++				if (b->type == BOX_INLINE_END)
++					continue;
++				if (bot == INT_MIN || t >= bot) {
++					if (np + 1 >= cap)
++						break;
++					p[np].b = b;
++					p[np].c = c;
++					p[np].top = c->y + t;
++					p[np].bottom = c->y + e;
++					np++;
++					bot = e;
++				} else {
++					if (e > bot)
++						bot = e;
++					if (c->y + e > p[np - 1].bottom)
++						p[np - 1].bottom = c->y + e;
++					if (c->y + t < p[np - 1].top)
++						p[np - 1].top = c->y + t;
++				}
++			}
++		} else {
++			p[np].b = c;
++			p[np].c = NULL;
++			p[np].top = c->y - c->border[TOP].width;
++			p[np].bottom = c->y + c->padding[TOP] + c->height +
++				c->padding[BOTTOM] + c->border[BOTTOM].width;
++			np++;
++		}
++	}
++	if (np < 2) {
++		free(p);
++		return true;
++	}
++
++	/* balance: the shortest column height that deals the pieces out
++	 * into n columns */
++	h = (p[np - 1].bottom - p[0].top + n - 1) / n;
++	for (k = 0; k < 200; k++) {
++		int cols = 1, s = p[0].top, more = INT_MAX;
++		for (i = 1; i < np; i++) {
++			if (p[i].bottom - s > h) {
++				int over = p[i].bottom - s - h;
++				if (over < more)
++					more = over;
++				cols++;
++				s = p[i].top;
++			}
++		}
++		if (cols <= n)
++			break;
++		h += more > 0 && more != INT_MAX ? more : 1;
++	}
++
++	/* deal them out */
++	{
++		int col = 0, s = p[0].top, s0 = p[0].top, tallest = 0;
++		for (i = 0; i < np; i++) {
++			int dx, dy;
++			if (i > 0 && p[i].bottom - s > h && col < n - 1) {
++				col++;
++				s = p[i].top;
++			}
++			dx = col * (cw + gap);
++			dy = s0 - s;
++			if (p[i].bottom - s > tallest)
++				tallest = p[i].bottom - s;
++			if (p[i].c == NULL) {
++				p[i].b->x += dx;
++				p[i].b->y += dy;
++			} else {
++				struct box *e = i + 1 < np &&
++					p[i + 1].c == p[i].c ? p[i + 1].b : NULL;
++				for (b = p[i].b; b && b != e; b = b->next) {
++					if (lh__box_is_float_box(b))
++						continue;
++					b->x += dx;
++					b->y += dy;
++				}
++			}
++		}
++		/* (a margin at a column's end is truncated, as Firefox) */
++		if (auto_h)
++			block->height = s0 + tallest - block->padding[TOP];
++	}
++	free(p);
++	return true;
++}
++
++static bool layout_block_context_1(struct box *block, int viewport_height,
++		html_content *content);
+ bool layout_block_context(
+ 		struct box *block,
+ 		int viewport_height,
+ 		html_content *content)
++{
++	/* (patch 0032) each formatting context its own line fraction */
++	css_fixed was = lh_frac;
++	bool ok;
++	lh_frac = 0;
++	ok = layout_block_context_1(block, viewport_height, content);
++	lh_frac = was;
++	return ok;
++}
++
++static bool layout_block_context_1(
++		struct box *block,
++		int viewport_height,
++		html_content *content)
+ {
+ 	struct box *box;
+ 	int cx, cy;  /**< current coordinates */
+@@ -4205,6 +4699,8 @@ bool layout_block_context(
+ 	int lm, rm;
+ 	struct box *margin_collapse = NULL;
+ 	bool in_margin = false;
++	int ic_pend = 0;	/* (patch 0032: a floats-only line's margin) */
++	struct box *from;	/* (patch 0032) */
+ 	css_fixed gadget_size;
+ 	css_unit gadget_unit; /* Checkbox / radio buttons */
+ 
+@@ -4216,6 +4712,11 @@ bool layout_block_context(
+ 	assert(block->width != UNKNOWN_WIDTH);
+ 	assert(block->width != AUTO);
+ 
++	if (block != mc_busy && lh__box_is_multicol(block))
++		return layout_multicol(block, viewport_height, content);
++	if (block->height == AUTO)	/* (patch 0032: a flex or grid item) */
++		block->height = layout_aspect_height(block);
++
+ 	block->float_children = NULL;
+ 	block->cached_place_below_level = 0;
+ 	block->clear_level = 0;
+@@ -4340,7 +4841,8 @@ bool layout_block_context(
+ 			if (lh__box_is_object(box) == false &&
+ 					box->style &&
+ 					(overflow_x != CSS_OVERFLOW_VISIBLE ||
+-					 overflow_y != CSS_OVERFLOW_VISIBLE)) {
++					 overflow_y != CSS_OVERFLOW_VISIBLE ||
++					 lh__box_new_bfc(box))) {
+ 				/* box establishes new block formatting context
+ 				 * so available width may be diminished due to
+ 				 * floats. */
+@@ -4425,7 +4927,8 @@ bool layout_block_context(
+ 		     box->type == BOX_FLEX ||
+ 		     box->type == BOX_TABLE ||
+ 		     (box->type == BOX_INLINE_CONTAINER &&
+-		      !box_is_first_child(box)) ||
++		      !box_is_first_child(box) &&
++		      !layout_ic_floats_only(box)) ||
+ 		     margin_collapse == box) &&
+ 		    in_margin == true) {
+ 			/* Margin goes above this box. */
+@@ -4450,7 +4953,8 @@ bool layout_block_context(
+ 		if (box->type == BOX_FLEX ||
+ 				(box->type == BOX_BLOCK && box->style &&
+ 				 (overflow_x != CSS_OVERFLOW_VISIBLE ||
+-				  overflow_y != CSS_OVERFLOW_VISIBLE))) {
++				  overflow_y != CSS_OVERFLOW_VISIBLE ||
++				  lh__box_new_bfc(box)))) {
+ 
+ 			if (box->type == BOX_FLEX) {
+ 				if (!layout_flex(box, box->width, content)) {
+@@ -4490,9 +4994,18 @@ bool layout_block_context(
+ 
+ 		} else if (box->type == BOX_INLINE_CONTAINER) {
+ 			box->width = box->parent->width;
++			if (in_margin && layout_ic_floats_only(box)) {
++				/* (patch 0032) its floats below the margins so
++				 * far, as Firefox; the margins go on collapsing
++				 * with the next box's */
++				ic_pend = max_pos_margin - max_neg_margin;
++				box->y += ic_pend;
++				cy += ic_pend;
++			}
+ 			if (!layout_inline_container(box, box->width, block,
+ 					cx, cy, content))
+ 				return false;
++			cy -= ic_pend;
+ 
+ 		} else if (box->type == BOX_TABLE) {
+ 			/* Move down to avoid floats if necessary. */
+@@ -4564,7 +5077,8 @@ bool layout_block_context(
+ 		cx -= box->x;
+ 		y = box->y + box->padding[TOP] + box->height +
+ 				box->padding[BOTTOM] +
+-				box->border[BOTTOM].width;
++				box->border[BOTTOM].width - ic_pend;
++		ic_pend = 0;
+ 
+ 	advance_to_next_box:
+ 		if (!box->next) {
+@@ -4584,10 +5098,26 @@ bool layout_block_context(
+ 				else if (max_neg_margin < -box->margin[BOTTOM])
+ 					max_neg_margin = -box->margin[BOTTOM];
+ 
++				from = box;
+ 				box = box->parent;
+ 				if (box == block)
+ 					break;
+ 
++				/* (Zenix patch 0032) a box with a bottom border
++				 * or padding holds its last child's bottom
++				 * margin (they do not collapse through it) */
++				if (box->type == BOX_BLOCK && box->height == AUTO &&
++						from->type != BOX_INLINE_CONTAINER &&
++						(box->padding[BOTTOM] > 0 ||
++						box->border[BOTTOM].width > 0)) {
++					int m = max_pos_margin - max_neg_margin;
++					y += m;
++					cy += m;
++					margin_collapse = NULL;
++					in_margin = false;
++					max_pos_margin = max_neg_margin = 0;
++				}
++
+ 				/* Margin is invalidated if this is a box
+ 				 * margins can't collapse through. */
+ 				if (box->type == BOX_BLOCK &&
+--- a/netsurf/content/handlers/html/layout_internal.h
++++ b/netsurf/content/handlers/html/layout_internal.h
+@@ -164,6 +164,32 @@ static inline bool lh__box_is_object(const struct box *b)
+ 	       (b->flags & (IFRAME | REPLACE_DIM));
+ }
+ 
++/** Layout helper: a block box laid out in columns (column-count or
++ * column-width not auto: Zenix patch 0032). */
++static inline bool lh__box_is_multicol(const struct box *b)
++{
++	int32_t n;
++	css_fixed w;
++	css_unit u;
++	if (b->type != BOX_BLOCK || b->style == NULL || b->object ||
++			b->gadget)
++		return false;
++	return (css_computed_column_count(b->style, &n) ==
++			CSS_COLUMN_COUNT_SET && n > INTTOFIX(1)) ||
++		css_computed_column_width(b->style, &w, &u) ==
++			CSS_COLUMN_WIDTH_SET;
++}
++
++/** Layout helper: a block that starts a block formatting context of its own
++ * besides overflow (Zenix patch 0032): columns, display: flow-root */
++static inline bool lh__box_new_bfc(const struct box *b)
++{
++	lwc_string *f;
++	return lh__box_is_multicol(b) || (b->type == BOX_BLOCK && b->style &&
++		(f = css_computed_zx(b->style, CSS_ZX_DISPLAY_FLOW)) != NULL &&
++		lwc_string_length(f) == 9);
++}
++
+ /** Layout helper: Check whether box is replaced. */
+ static inline bool lh__box_is_replace(const struct box *b)
+ {
+@@ -503,8 +529,14 @@ static inline void layout_find_dimensions(
+ 		htype = css_computed_height(style, &value, &unit);
+ 
+ 		if (htype == CSS_HEIGHT_SET) {
+-			if (unit == CSS_UNIT_PCT) {
+-				enum css_height_e cbhtype;
++			/* (Zenix patch 0032) a calc() with a percentage: of
++			 * the containing block's height, as a percentage is */
++			bool pcalc = unit == CSS_UNIT_CALC &&
++				css_unit_calc2device_px(style, unit_len_ctx,
++					value, 0) != css_unit_calc2device_px(
++					style, unit_len_ctx, value, 1000);
++			if (unit == CSS_UNIT_PCT || pcalc) {
++				enum css_height_e cbhtype = CSS_HEIGHT_AUTO;
+ 
+ 				if (css_computed_position(box->style) ==
+ 						CSS_POSITION_ABSOLUTE &&
+@@ -555,14 +587,22 @@ static inline void layout_find_dimensions(
+ 					 * containing block has a valid
+ 					 * specified height.
+ 					 * (CSS 2.1 Section 10.5) */
+-					*height = FPCT_OF_INT_TOINT(value,
++					*height = pcalc ? FIXTOINT(
++						css_unit_calc2device_px(style,
++						unit_len_ctx, value,
++						containing_block->height)) :
++						FPCT_OF_INT_TOINT(value,
+ 						containing_block->height);
+ 				} else if ((!box->parent ||
+ 						!box->parent->parent) &&
+ 						viewport_height >= 0) {
+ 					/* If root element or it's child
+ 					 * (HTML or BODY) */
+-					*height = FPCT_OF_INT_TOINT(value,
++					*height = pcalc ? FIXTOINT(
++						css_unit_calc2device_px(style,
++						unit_len_ctx, value,
++						viewport_height)) :
++						FPCT_OF_INT_TOINT(value,
+ 							viewport_height);
+ 				} else {
+ 					/* precentage height not permissible
+--- a/netsurf/content/handlers/html/redraw.c
++++ b/netsurf/content/handlers/html/redraw.c
+@@ -252,6 +252,8 @@ static const struct plotter_table zop_plot = {
+ };
+ static struct box *zop_box;		/* (the box being drawn faded) */
+ static struct box *zsc_box;		/* (the box being drawn scaled) */
++static struct box *zan_box;		/* (patch 0032: the box being animated) */
++static float zan_op = -1;		/* (its opacity now; below 0 its own) */
+ 
+ /* (Zenix patch 0027) transform's rotate(): what a turned box draws (it and
+  * all it holds) goes through these plotters, which turn every point about its
+@@ -336,6 +338,8 @@ static nserror zro_bitmap(const struct redraw_context *c, struct bitmap *b,
+ 	return zro_real->bitmap(c, b, zro_x(mx, my) - w / 2,
+ 			zro_y(mx, my) - h / 2, w, h, bg, f);
+ }
++bool plot_text_turns;
++static int zro_deg;
+ static nserror zro_text(const struct redraw_context *c,
+ 		const plot_font_style_t *fs, int x, int y, const char *t,
+ 		size_t n)
+@@ -344,6 +348,13 @@ static nserror zro_text(const struct redraw_context *c,
+ 	int w = 0;
+ 	nserror e = NSERROR_OK;
+ 	float h = plot_style_fixed_to_float(fs->size) * 0.47f;	/* (0.35 em in px) */
++	if (plot_text_turns) {
++		/* (patch 0032) one run, turned about its baseline's start */
++		plot_font_style_t f2 = *fs;
++		f2.flags = (plot_font_flags_t) (f2.flags | PLOT_FONT_TURNED |
++				((unsigned) zro_deg << 16));
++		return zro_real->text(c, &f2, zro_x(x, y), zro_y(x, y), t, n);
++	}
+ 	while (i < n && e == NSERROR_OK) {
+ 		size_t j = utf8_next(t, n, i);
+ 		int cw = 0;
+@@ -620,7 +631,7 @@ static int zgradient(const struct redraw_context *ctx, struct box *box,
+ }
+ 
+ static bool zshadow(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
+-		int x0, int y0, int x1, int y1, colour under)
++		int x0, int y0, int x1, int y1, colour under, const struct rect *clip)
+ {
+ 	lwc_string *l = css_computed_zx(box->style, CSS_ZX_BOX_SHADOW);
+ 	const char *p = l ? lwc_string_data(l) : NULL;
+@@ -684,7 +695,34 @@ static bool zshadow(const struct redraw_context *ctx, struct box *box, const css
+ 	unsigned sr = (rgb >> 16) & 0xff, sg = (rgb >> 8) & 0xff, sb = rgb & 0xff;
+ 	colour c = ((sr * alpha + ur * (255 - alpha)) / 255) | ((sg * alpha + ug * (255 - alpha)) / 255) << 8 |
+ 		((sb * alpha + ub * (255 - alpha)) / 255) << 16;
+-	return zr_fill(ctx, x0 + dx - e, y0 + dy - e, x1 + dx + e, y1 + dy + e, r, c);
++	{
++		/* (Zenix patch 0032) a box without a background of its own
++		 * shows no shadow through it: drawn outside its border box
++		 * only, in four strips */
++		css_color bc = 0;
++		int sx0 = x0 + dx - e, sy0 = y0 + dy - e, sx1 = x1 + dx + e, sy1 = y1 + dy + e, k;
++		if (css_computed_background_color(box->style, &bc) == CSS_BACKGROUND_COLOR_COLOR &&
++				(bc >> 24) == 0xff && css_computed_zx(box->style,
++				CSS_ZX_BACKGROUND_GRADIENT) == NULL)
++			return zr_fill(ctx, sx0, sy0, sx1, sy1, r, c);
++		{
++			struct rect st[4] = { { sx0, sy0, sx1, y0 }, { sx0, y1, sx1, sy1 },
++				{ sx0, y0, x0, y1 }, { x1, y0, sx1, y1 } };
++			for (k = 0; k < 4; k++) {
++				struct rect q = st[k];
++				if (q.x0 < clip->x0) q.x0 = clip->x0;
++				if (q.y0 < clip->y0) q.y0 = clip->y0;
++				if (q.x1 > clip->x1) q.x1 = clip->x1;
++				if (q.y1 > clip->y1) q.y1 = clip->y1;
++				if (q.x1 <= q.x0 || q.y1 <= q.y0)
++					continue;
++				if (ctx->plot->clip(ctx, &q) != NSERROR_OK ||
++						!zr_fill(ctx, sx0, sy0, sx1, sy1, r, c))
++					return false;
++			}
++			return ctx->plot->clip(ctx, clip) == NSERROR_OK;
++		}
++	}
+ }
+ 
+ /* a box drawn with rounded corners: 1 its background drawn, 2 its borders, 0 none, -1 failure */
+@@ -2098,6 +2136,37 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 	if (html_redraw_printing && (box->flags & PRINTED))
+ 		return true;
+ 
++	if (box_anim_hook != NULL && box != zan_box && box->style != NULL &&
++			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
++			box->type != BOX_INLINE && box->node != NULL) {
++		/* (an inline's text is its siblings', not its children's: an
++		 * inline element is not animated; display: inline-block is) */
++		/* (Zenix patch 0032) a running CSS animation: the box drawn
++		 * at its state now (its opacity, offset and transform) */
++		struct box_anim an = { -1, 0, 0, NULL };
++		if (box_anim_hook(html, box, &an)) {
++			struct box *was = zan_box;
++			const struct box *ob = box_transform_ovr_box;
++			const char *ot = box_transform_ovr;
++			float wop = zan_op;
++			bool ok;
++			zan_box = box;
++			zan_op = an.opacity;
++			if (an.transform != NULL) {
++				box_transform_ovr_box = box;
++				box_transform_ovr = an.transform;
++			}
++			ok = html_redraw_box(html, box, x_parent + (int) an.dx,
++					y_parent + (int) an.dy, clip, scale,
++					current_background_color, ctx);
++			zan_box = was;
++			zan_op = wop;
++			box_transform_ovr_box = ob;
++			box_transform_ovr = ot;
++			return ok;
++		}
++	}
++
+ 	if (box->style != NULL && box != zro_box && zro_real == NULL &&
+ 			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
+ 			box->type != BOX_INLINE && box->parent != NULL) {
+@@ -2120,6 +2189,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 			(void) k;
+ 			zro_cs = cs;
+ 			zro_sn = sn;
++			zro_deg = box_transform_degrees;
+ 			zro_clip = *clip;
+ 			zro_real = ctx->plot;
+ 			c2.plot = &zro_plot;
+@@ -2163,8 +2233,10 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 		/* (Zenix patch 0026) opacity: the box and what it holds
+ 		 * drawn through zop_plot, mixed with the colour under it */
+ 		css_fixed op = 0;
+-		if (css_computed_opacity(box->style, &op) == CSS_OPACITY_SET &&
+-				op < INTTOFIX(1)) {
++		if (box == zan_box && zan_op >= 0 ? (op = FLTTOFIX(zan_op),
++				op < INTTOFIX(1)) :
++				css_computed_opacity(box->style, &op) ==
++				CSS_OPACITY_SET && op < INTTOFIX(1)) {
+ 			const struct plotter_table *real = zop_real;
+ 			unsigned int a = zop_a;
+ 			colour under = zop_under;
+@@ -2415,7 +2487,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
+ 	if (box->style != NULL && box->parent != NULL && box->type != BOX_TEXT && box->type != BOX_INLINE &&
+ 			box->type != BOX_INLINE_END && !zshadow(ctx, box, &html->unit_len_ctx, scale,
+ 			x - border_left, y - border_top, x + padding_width + border_right,
+-			y + padding_height + border_bottom, current_background_color & 0xffffff))
++			y + padding_height + border_bottom, current_background_color & 0xffffff, clip))
+ 		return false;
+ 	{
+ 		/* (Zenix patch 0027) a gradient background */
+--- a/netsurf/include/netsurf/plot_style.h
++++ b/netsurf/include/netsurf/plot_style.h
+@@ -25,6 +25,7 @@
+ #define NETSURF_PLOT_STYLE_H
+ 
+ #include <stdint.h>
++#include <stdbool.h>
+ #include <stdint.h>
+ #include <libwapcaplet/libwapcaplet.h>
+ #include "netsurf/types.h"
+@@ -128,6 +129,16 @@ typedef struct plot_font_style {
+ 	int word_spacing;
+ } plot_font_style_t;
+ 
++/* (Zenix patch 0032) turned text: a front end that draws a text run turned
++ * sets plot_text_turns; a turned box's text is then given to its text plotter
++ * as one run at the turned baseline's start, its style's flags holding
++ * PLOT_FONT_TURNED and the angle in degrees clockwise (PLOT_FONT_TURN(): in
++ * the style, so it survives the knockout plotter's deferral); else a
++ * character at a time, upright */
++extern bool plot_text_turns;
++#define PLOT_FONT_TURNED 0x8000
++#define PLOT_FONT_TURN(f) (((f) & PLOT_FONT_TURNED) ? ((f) >> 16) & 511 : 0)
++
+ 
+ /* Darken a colour by taking seven eighths of each channel's intensity */
+ #define half_darken_colour(c1)						\
+--- a/netsurf/resources/default.css
++++ b/netsurf/resources/default.css
+@@ -34,7 +34,8 @@ acronym { font-variant: small-caps; }
+ 
+ blockquote { display: block; margin: 1em 40px;}
+ 
+-q { font-style: italic; }
++q::before { content: open-quote; }
++q::after { content: close-quote; }
+ 
+ sub { vertical-align: sub; font-size: .83em; }
+ sup { vertical-align: super; font-size: .83em; }
+@@ -114,11 +115,14 @@ form { display: block; }
+ input, button { background-color: #fff; color: #000; text-align: left;
+ 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
+ 	border: 1px solid #767676; padding: 2px 3px; line-height: normal;
+-	margin: 0; box-sizing: border-box; font-size: 13.333px; }
++	margin: 0; box-sizing: content-box; font-size: 13.333px; }
++input[type=button], input[type=reset], input[type=submit], input[type=search],
++input[type=color], input[type=checkbox], input[type=radio], button {
++	box-sizing: border-box; }
+ input[disabled] { background-color: #ddd; color: #333; }
+ input[type=button], input[type=reset], input[type=submit], button {
+ 	background-color: #d9d9d9; color: #000; text-align: center;
+-	background-color: #e9e9ed; border: 1px solid #8f8f9d; padding: 2px 7px; }
++	background-color: #e9e9ed; border: 1px solid #8f8f9d; padding: 2px 5px; }
+ input[type=image] { background-color: transparent; color: #000;
+ 	border: none; padding: 0 2px; box-sizing: content-box; }
+ input[type=checkbox], input[type=radio] { background-color: transparent;
+@@ -131,11 +135,12 @@ input[align=right] { float: right; }
+ select { background-color: #d9d9d9; color: #000; text-align: left;
+ 	font-family: sans-serif; width: auto; height: auto; overflow: hidden;
+ 	border: 1px solid #8f8f9d; padding: 2px 24px 2px 4px; background-color: #e9e9ed;
+-	white-space: nowrap; margin: 0; font-size: 13.333px; }
++	white-space: nowrap; margin: 0; font-size: 13.333px; line-height: normal; }
+ 
+ textarea { background-color: #fff; color: #000; text-align: left;
+ 	font-family: monospace; width: auto; height: auto; overflow: auto;
+-	margin: 0; border: 1px solid #767676; padding: 2px; font-size: 13.333px; }
++	margin: 0; border: 1px solid #767676; padding: 2px; font-size: 13.333px;
++	line-height: normal; }
+ textarea[disabled] { background-color: #ddd; color: #333; }
+ 
+ fieldset { display: block; border: 2px groove #c0c0c0; margin: 0 2px; padding: .35em .75em .625em; }

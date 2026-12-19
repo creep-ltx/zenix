@@ -1960,7 +1960,9 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   through their colours, `dp_put` converting the damage into the card's format with the pointer); `DPY_CAPS` (25),
   RGB fills, ARGB pictures and text (`O_RFILL` 7, `O_RIMAGE` 9, `O_RTEXT` 8, `IMG_ARGB`), a shared table of 16 fonts
   (`DPY_FONT` with `DPYFN_LOAD`, `DPY_FONT_FREE` 28, `DPY_TEXTW` 29) holding Amiga bitmap fonts, D51's 1-bit TrueType
-  and smooth TrueType (`ttf2font -a`'s ZAF1 cache, 4-bit coverage); 8-bit pictures and the chipset as displayd. Stages 4-5
+  and smooth TrueType (`ttf2font -a`'s ZAF1 cache, 4-bit coverage; D107: each advance's fraction in 1/64 pixel,
+  `DPY_FONT_FRAC` 53, `O_RTEXT`'s `TA_FRAC` pen in 1/64 pixel and `TA_TURN` runs turned about their baseline's start,
+  `DPYCAP_FRAC` and `DPYCAP_TURN`: docs/d94-render.md 17); 8-bit pictures and the chipset as displayd. Stages 4-5
   (d70-zenith.md 21): the manager's pictures named for every client (`DPY_IMAGE_NAME` 26, `DPY_IMAGE_FIND` 27),
   nine-part pictures (`O_NINE` 10), frames from pictures (`DPY_WM_STYLE2` 30: opaque but for their corner squares;
   shadows and corners never in the screen's bitmap, blended at the push, back to front, in the damage only), gadgets in

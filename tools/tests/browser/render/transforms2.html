@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Transforms 2</title>
+<style>
+body { margin: 8px; font-size: 14px; font-family: sans-serif }
+.row { display: flex; gap: 40px; align-items: center; height: 120px }
+#v { transform: rotate(-90deg); background: #fd8; padding: 2px 8px; white-space: nowrap }
+#chev { width: 10px; height: 10px; border-right: 3px solid #333; border-bottom: 3px solid #333; transform: rotate(45deg) }
+#dia { width: 40px; height: 40px; background: #c33; transform: rotate(45deg) }
+#card { width: 160px; padding: 8px; background: #eef; border: 1px solid #99c; transform: rotate(-5deg) }
+#card b { display: block } #card span { color: #555; font-size: 12px }
+#flip { transform: rotate(180deg); display: inline-block; background: #dfd; padding: 4px }
+#sc2 { transform: scale(0.8); background: #ccf; width: 120px; padding: 6px }
+#ribbon { position: relative; width: 200px; height: 60px; background: #eee; overflow: hidden }
+#ribbon span { position: absolute; top: 12px; right: -30px; width: 120px; background: #c00; color: #fff; text-align: center; transform: rotate(45deg); font-size: 12px }
+</style></head><body>
+<div class="row" id="r1"><span id="v">Vertical label</span><div id="chev"></div><div id="dia"></div><span id="flip">upside</span></div>
+<div class="row" id="r2"><div id="card"><b id="ct">A tilted card</b><span id="cs">with two lines inside it</span></div><div id="sc2">scaled to 80 %</div></div>
+<div id="ribbon"><span id="rb">NEW</span></div>
+</body></html>

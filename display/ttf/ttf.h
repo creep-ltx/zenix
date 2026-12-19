@@ -55,6 +55,7 @@ const char *ttf_glyph(const struct ttf *t, unsigned gi, int em64, int emx64, int
  * (w + 1) / 2 bytes, cut to the ink; column 0 is x0 pixels right of the pen, row 0 is line top of the line box */
 struct ttf_grey {
     int x0, w, top, h, adv;
+    int adv64;                          /* (D107) the exact advance in 1/64 pixel (adv is it rounded) */
     unsigned char acc[TTF_MAXH * TTF_MAXW];         /* (the samples a pixel while drawing) */
     unsigned char cov[TTF_MAXH * (TTF_MAXW / 2)];
 };

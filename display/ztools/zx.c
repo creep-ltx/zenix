@@ -176,6 +176,11 @@ int zx_connect(struct zx_app *a)
     }
     connected = 1;
     U = zt_th.unit > 0 ? zt_th.unit : 4;
+    /* D108 step 5: the program's first and least sizes are written at the 4-pixel unit; they follow the kit's unit
+     * (the text size), and a least size never more than the screen leaves (the remembered size, read next, wins) */
+    a->w = a->w * U / 4, a->h = a->h * U / 4, a->minw = a->minw * U / 4, a->minh = a->minh * U / 4;
+    if (a->minw > dpy_w - 16) a->minw = dpy_w - 16;
+    if (a->minh > dpy_h - 48) a->minh = dpy_h - 48;
     settings_read();
     return 0;
 }
@@ -334,7 +339,7 @@ void zx_size(char *o, unsigned s)
 }
 
 /* ================================================================ buttons */
-int zx_buttonw(const char *label) { return zx_tw(ZF_BOLD, label) + 6 * U; }
+int zx_buttonw(const char *label) { return zx_tw(ZF_BOLD, label) + 4 * U; }     /* (D108: the kit's padding) */
 void zx_button(int x, int y, int w, int h, const char *label, int st, unsigned bg)
 {
     int def = st & ZXB_DEF, part;
@@ -366,7 +371,7 @@ int zx_segw(const char *const *label, int n)
 {
     int w = 0;
     for (int i = 0; i < n; i++)
-        w += zx_tw(ZF_BOLD, label[i]) + 6 * U;
+        w += zx_tw(ZF_BOLD, label[i]) + 4 * U;
     return w;
 }
 void zx_seg_draw(struct zx_seg *s, unsigned bg)
@@ -374,14 +379,14 @@ void zx_seg_draw(struct zx_seg *s, unsigned bg)
     int x = s->x;
     zt_part(zx_win, ZP_FIELD_D, s->x, s->y, zx_segw(s->label, s->n), s->h);
     for (int i = 0; i < s->n && i < 8; i++) {
-        int w = zx_tw(ZF_BOLD, s->label[i]) + 6 * U;
+        int w = zx_tw(ZF_BOLD, s->label[i]) + 4 * U;
         s->xs[i] = (short)x;
         if (i == s->sel)
             zx_button(x, s->y, w, s->h, s->label[i], (s->hot == i ? ZXB_HOT : 0), bg);
         else {
             if (s->hot == i)
                 zt_part(zx_win, ZP_ROWHOV, x + 1, s->y + 1, w - 2, s->h - 2);
-            zx_text(ZF_BOLD, x + 3 * U, zx_ty(ZF_BOLD, s->y, s->h), w - 6 * U + 1, C(ZC_DIM), -1, s->label[i]);
+            zx_text(ZF_BOLD, x + 2 * U, zx_ty(ZF_BOLD, s->y, s->h), w - 4 * U + 1, C(ZC_DIM), -1, s->label[i]);
         }
         x += w;
     }
@@ -486,7 +491,8 @@ void zx_field_paste(struct zx_field *f)
 }
 
 /* ================================================================ the inline bar */
-int zx_bar_h(void) { return zt_th.control + 2 * U; }
+int zx_bar_h(void) { return zt_th.bar > 0 ? zt_th.bar : zt_th.control + 2 * U; }    /* (D108: the kit's bar) */
+int zx_head_h(void) { return zt_th.bar > 0 ? zt_th.bar : zt_th.control + 3 * U; }   /* a tool's header (D108) */
 void zx_bar_set(struct zx_bar *b, int kind, const char *fmt, ...)
 {
     b->kind = kind;

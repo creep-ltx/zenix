@@ -1273,14 +1273,14 @@ static int row_h(const struct row *r)
     case RK_CLOCK: return fh(ZF_HEAD) + fh(ZF_UI) + 4 * u;
     case RK_BIG: return fh(ZF_HEAD) + fh(ZF_SMALL) + 4 * u;
     }
-    return CTL + 2 * u;
+    return zt_th.bar > 0 ? zt_th.bar : CTL + 2 * u;    /* (D108: a control row the kit's bar) */
 }
 static int head_h(void) { return query[0] ? 3 * U() : fh(ZF_HEAD) + fh(ZF_SMALL) + 5 * U(); }
 static void layout(void)
 {
     int u = U();
     CTL = zt_th.control;
-    SW = W >= 600 ? 42 * u : W >= 480 ? 34 * u : 30 * u;
+    SW = W >= 600 ? 34 * u : W >= 480 ? 30 * u : 26 * u;     /* (D108: 168 -> 136 at 14 lines) */
     CX = SW;
     CW = W - SW;
     SB = zt_th.scrollbar;

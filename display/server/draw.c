@@ -1033,6 +1033,18 @@ void bm_cov(struct bm *b, int x, int y, const u8 *cov, int cs, const struct rect
     npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
     dp_cov(DPM(b), x, y, cov, cs, FBR(c), m, fg, bg);
 }
+/* D107: a turned glyph's coverage (deep.h dp_covturn), the part inside c */
+void bm_covturn(struct bm *b, const u8 *cov, int cs, int w, int h, int ox, int oy, int gx, int gy, int cs14, int sn14,
+                const struct rect *cr, struct dpmix *m, u32 fg)
+{
+    struct rect c = *cr;
+    if (!b->p || !DEEP_BM(b) || !clip_bm(b, &c))
+        return;
+    if (b == &scr)
+        dirty_add(&c);
+    npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
+    dp_covturn(DPM(b), cov, cs, w, h, ox, oy, gx, gy, cs14, sn14, FBR(c), m, fg);
+}
 void bm_spans(struct bm *b, int y, int h, const struct dpglyph *g, int n, const struct rect *cr, struct dpmix *m)
 {
     struct rect c = *cr;

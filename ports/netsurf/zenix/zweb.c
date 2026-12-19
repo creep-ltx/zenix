@@ -1271,7 +1271,7 @@ static nserror set_defaults(struct nsoption_s *defaults)
     nsoption_set_int(max_fetchers_per_host, 2);
     nsoption_set_int(max_cached_fetch_handles, 2);
     nsoption_set_int(font_size, 120);   /* 12 pt: 16 pixels, every browser's medium (D94; was 14) */
-    nsoption_set_int(font_min_size, 75);
+    nsoption_set_int(font_min_size, 50);  /* 5 pt: Firefox has no minimum; 7 pt small print stays 7 pt (D107; was 7.5) */
     /* (D93) the page drawn at the desktop's scale as a whole (1.5x on a screen past 1440 pixels, zt_autoscale):
      * NetSurf lays it out in CSS pixels and draws it scaled, fonts, boxes and pictures alike */
     nsoption_set_int(scale, zt_th.q ? zt_th.q * 50 : 100);

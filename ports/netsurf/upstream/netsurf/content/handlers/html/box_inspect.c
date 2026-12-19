@@ -898,17 +898,32 @@ box_pick_text_box(struct html_content *html,
 }
 
 
+bool (*box_anim_hook)(const struct html_content *html, struct box *box,
+		struct box_anim *a);		/* (Zenix patch 0032) */
+void (*box_anim_forget)(const struct html_content *html);
+const struct box *box_transform_ovr_box;
+const char *box_transform_ovr;
+
+/* (patch 0032) a box's transform text: a running animation's, else its own */
+static const char *box_transform_text(const struct box *box)
+{
+	lwc_string *l;
+	if (box == box_transform_ovr_box && box != NULL)
+		return box_transform_ovr;
+	if (box->style == NULL || (l = css_computed_zx(box->style,
+			CSS_ZX_TRANSFORM)) == NULL)
+		return NULL;
+	return lwc_string_data(l);
+}
+
 /* (Zenix patch 0026) exported interface documented in html/box_inspect.h */
 float box_transform_scale(const struct box *box)
 {
-	lwc_string *l;
 	const char *t;
 	float sx = 1, sy = 1;
 
-	if (box->style == NULL || (l = css_computed_zx(box->style,
-			CSS_ZX_TRANSFORM)) == NULL)
+	if ((t = box_transform_text(box)) == NULL)
 		return 1;
-	t = lwc_string_data(l);
 	while ((t = strstr(t, "scale")) != NULL) {
 		int axis = (t[5] | 32) == 'x' ? 1 : (t[5] | 32) == 'y' ? 2 : 0;
 		float v[2] = { 1, 1 };
@@ -944,4 +959,56 @@ float box_transform_scale(const struct box *box)
 		}
 	}
 	return sx == sy && sx > 0.01f && sx < 20 ? sx : 1;
+}
+
+
+/* (Zenix patch 0027) sine of d degrees (0-360) without libm: Bhaskara's
+ * approximation, within 0.2 % */
+static float box_sin(float d)
+{
+	float x = d > 180 ? d - 180 : d, v = x * (180 - x);
+	v = 4 * v / (40500 - v);
+	return d > 180 ? -v : v;
+}
+
+/* (Zenix patch 0027) exported interface documented in html/box_inspect.h */
+int box_transform_degrees;	/* (Zenix patch 0032) the last rotation's, whole */
+
+bool box_transform_rotation(const struct box *box, float *cs, float *sn)
+{
+	const char *t;
+	float a = 0, f = 0.1f;
+	bool neg = false;
+
+	if ((t = box_transform_text(box)) == NULL ||
+			(t = strstr(t, "rotate")) == NULL ||
+			(t = strchr(t, '(')) == NULL)
+		return false;
+	for (t++; *t == ' '; t++)
+		;
+	if (*t == '-') {
+		neg = true;
+		t++;
+	}
+	while (*t >= '0' && *t <= '9')
+		a = a * 10 + (*t++ - '0');
+	if (*t == '.')
+		for (t++; *t >= '0' && *t <= '9'; f /= 10)
+			a += (*t++ - '0') * f;
+	if (!strncmp(t, "turn", 4))
+		a *= 360;
+	else if (!strncmp(t, "rad", 3))
+		a *= 57.29578f;
+	else if (!strncmp(t, "grad", 4))
+		a *= 0.9f;
+	a = neg ? -a : a;
+	a -= 360 * (int) (a / 360);
+	if (a < 0)
+		a += 360;
+	if (a < 0.5f || a > 359.5f)
+		return false;
+	*sn = box_sin(a);
+	*cs = box_sin(a + 90 >= 360 ? a - 270 : a + 90);
+	box_transform_degrees = (int) (a + 0.5f) % 360;	/* (patch 0032) */
+	return true;
 }

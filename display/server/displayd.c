@@ -3196,7 +3196,8 @@ static int req(struct umsg *m)
         memset(&c, 0, sizeof c);
         c.size = (u16)n;
         int deep = rtg && DEEP_BM(&scr);
-        c.flags = (u16)(deep ? DPYCAP_RGB | DPYCAP_ALPHA | DPYCAP_AAFONT | DPYCAP_SHARED | DPYCAP_PIXELS : 0);
+        c.flags = (u16)(deep ? DPYCAP_RGB | DPYCAP_ALPHA | DPYCAP_AAFONT | DPYCAP_SHARED | DPYCAP_PIXELS |
+                               DPYCAP_TURN | DPYCAP_FRAC : 0);
         c.bits = (u8)(!rtg ? 0 : card.format == RGBFB_R5G5B5 || card.format == RGBFB_R5G5B5PC ||
                       card.format == RGBFB_B5G5R5PC ? 15 : card.bpp * 8);
         c.scale = (u8)scale_now();
@@ -3220,6 +3221,15 @@ static int req(struct umsg *m)
         if (a[0] > 0xFFFF || (a[0] > DPYF_UI && !font_rok((int)a[0])))
             return -EINVAL;
         return font_rw(font_rok((int)a[0]), (const u8 *)a[1], a[2]);
+    }
+    case DPY_FONT_FRAC: {               /* (D107) a smooth font's advances' fractions */
+        u8 fr[256];
+        if (a[0] > 0xFFFF || !font_rok((int)a[0]) || a[0] <= DPYF_UI || font_frac((int)a[0], fr) < 0)
+            return -EINVAL;
+        if (peer(m, PEER_WR, a[1], 256) < 0)
+            return -EFAULT;
+        memcpy((void *)a[1], fr, 256);
+        return 0;
     }
     case DPY_IMAGE_NAME: {              /* D70 stage 4: the manager names one of its images for every client */
         char nm[DPYIMG_NAME];

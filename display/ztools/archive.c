@@ -482,7 +482,7 @@ static int icon(int r)
 static void layout(void)
 {
     int ch = zt_th.control;
-    hh = ch + 3 * U;
+    hh = zx_head_h();
     ph = have_arc ? ch + U : 0;
     sh = zx_fh(ZF_SMALL) + 2 * U;
     bw_ex = zx_buttonw("Extract");

@@ -34,9 +34,9 @@ static void layout(void)
 {
     U = zt_th.unit;
     CTL = zt_th.control;
-    barh = CTL + 2 * U;
-    stath = zt_font[ZF_SMALL].height + 2 * U;
-    sidew = W >= 120 * U ? 36 * U : 0;  /* (places only with room: not at 640 x 256's half-screen windows) */
+    barh = zt_th.bar > 0 ? zt_th.bar : CTL + 2 * U;     /* (D108 step 6: the kit's bar and status line) */
+    stath = zt_th.status > 0 ? zt_th.status : zt_font[ZF_SMALL].height + 2 * U;
+    sidew = W >= 120 * U ? 28 * U : 0;  /* (places only with room: not at 640 x 256's half-screen windows) */
     vx = sidew;
     vy = barh;
     vw = W - sidew;
@@ -50,14 +50,14 @@ static void layout(void)
         ch = rowh;
         cols = 1;
     } else {
-        cw = 22 * U;
+        cw = zt_iconpx(32) + 14 * U;   /* (the kit's grid cell: the icon and room for its name) */
         ch = 2 * U + zt_iconpx(32) + U + zt_font[ZF_SMALL].height + 2 * U;
         cols = (vw - sb - 2 * U) / cw;
         if (cols < 1) cols = 1;
     }
     rows = (vh - 2 * U) / ch;
     if (rows < 1) rows = 1;
-    ffw = W >= 140 * U ? 48 * U : W >= 100 * U ? 32 * U : 24 * U;
+    ffw = W >= 140 * U ? 40 * U : W >= 100 * U ? 28 * U : 20 * U;
     vbx = W - U - CTL;
     ffx = vbx - U - ffw;
 }

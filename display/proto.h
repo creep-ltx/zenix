@@ -417,6 +417,13 @@ struct dpypixels {
 #define PIXF_PAL8       1
 #define DPYPIX_MAX      1048576
 #define DPYCAP_PIXELS   16  /* (struct dpycaps' flags) the server takes DPY_PIXELS */
+/* DESIGN D107 (docs/d94-render.md section 17): text turned and placed in fractions of a pixel, for the browser
+ * (displayd-zenith; an older server draws such text upright and in whole pixels, the base displayd none of it) */
+#define DPYCAP_TURN     32  /* (struct dpycaps' flags) O_RTEXT's TA_TURN */
+#define DPYCAP_FRAC     64  /* (struct dpycaps' flags) O_RTEXT's TA_FRAC and DPY_FONT_FRAC */
+#define DPY_FONT_FRAC   53  /* a[0] a table font (a smooth one), a[1] 256 bytes: each of code points 0-255 its exact
+                             * advance minus its whole one (DPY_FONT_INFO's adv) in 1/64 pixel, a signed byte
+                             * (-32 .. 32; all 0 for a font without fractions) -> 0, -EINVAL, -EFAULT */
 #define DPY_UIMAX       8192 /* WS_UI's text */
 
 /* DPY_WIN_SET's what */
@@ -664,6 +671,16 @@ struct dpycop { unsigned short op, a, b, c; };  /* SS_COPPER's instructions, in 
 #define TA_BOLD         1
 #define TA_UNDER        2
 #define TA_INV          4
+/* (D107, O_RTEXT only, a server with DPYCAP_TURN / DPYCAP_FRAC; an older one reads attr & 7) */
+#define TA_TURN         8   /* (x, y) is where the baseline starts; the run is turned about it by attr's bits 7-15,
+                             * degrees clockwise (0-359); a smooth font's glyphs only (no box, TA_UNDER or TA_INV),
+                             * a bitmap font's drawn upright with its box's top left at (x, y - its baseline) */
+#define TA_FRAC         16  /* the pen moves by each glyph's exact advance (code points 0-255 of a smooth font:
+                             * DPY_FONT_FRAC's fractions; others their whole advance) in 1/64 pixel, each glyph
+                             * drawn at the pen rounded to a pixel; without TA_TURN bits 7-15 stretch the advances
+                             * (s: x (1792 + s) / 2048, each rounded to 1/64; 256 none); the box's width: their sum
+                             * rounded up */
+#define TA_ANGLE(d)     ((d) << 7)  /* TA_TURN's degrees, TA_FRAC's stretch */
 
 /* a font's metrics (DPY_FONT_INFO), for laying text out before it is drawn */
 struct dpyfont {

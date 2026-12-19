@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Animations</title>
+<style>
+body { margin: 8px; font-size: 14px }
+div.b { width: 200px; height: 30px; margin-bottom: 8px; background: #48c }
+@keyframes fadeIn { from { opacity: 0 } to { opacity: 1 } }
+@-webkit-keyframes slideIn { 0% { margin-left: -100px; opacity: 0 } 100% { margin-left: 40px; opacity: 1 } }
+@keyframes grow { 0% { width: 50px } 50% { width: 80px } 100% { width: 300px; background: #c84 } }
+#a { opacity: 0; animation: fadeIn .01s ease-out forwards }
+#b { opacity: 0; animation: slideIn .01s 0s 1 both }
+#c { animation-name: grow; animation-duration: .01s; animation-fill-mode: forwards }
+#d { animation: fadeIn .01s }
+#e { opacity: .2; animation: fadeIn .01s infinite forwards }
+@media (min-width: 100px) { #f { opacity: 0; animation: fadeIn .01s forwards } }
+#g { transition: opacity .3s; opacity: 1 }
+</style></head><body>
+<div class="b" id="a">fade in, forwards</div>
+<div class="b" id="b">slide in, both</div>
+<div class="b" id="c">grows, longhands</div>
+<div class="b" id="d">no fill: its own style</div>
+<div class="b" id="e">infinite: its own style</div>
+<div class="b" id="f">in @media</div>
+<div class="b" id="g">transition</div>
+</body></html>

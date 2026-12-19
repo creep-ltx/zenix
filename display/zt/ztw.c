@@ -409,7 +409,7 @@ void ztw_measure(struct zt_w *w, int *mw, int *mh)
         int s = w->text ? zt_textw(ZF_UI, w->text, (int)strlen(w->text)) + 6 * T.unit : 0;
         for (int i = 0; i < w->nlab; i++) s += btn_w(w->labels[i]) + T.gap;
         *mw = s;
-        *mh = T.control + 2 * T.unit;
+        *mh = T.bar;                    /* (D108) */
         break;
     }
     case ZW_CANVAS: *mw = *mh = 0; break;

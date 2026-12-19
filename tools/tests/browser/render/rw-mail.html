@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Webmail</title>
+<style>
+html, body { margin: 0; height: 100% }
+body { font-family: "Segoe UI", Tahoma, sans-serif; font-size: 13px; color: #222 }
+#bar { height: 48px; background: #0f6cbd; color: #fff; display: flex; align-items: center; padding: 0 16px; gap: 16px }
+#bar b { font-size: 16px } #bar input { flex: 1; max-width: 420px; border: 0; border-radius: 4px; padding: 6px 10px; font-size: 13px }
+#app { display: flex; height: calc(100% - 48px) }
+#folders { width: 200px; background: #f3f2f1; padding: 8px 0; flex-shrink: 0 }
+#folders a { display: flex; justify-content: space-between; padding: 6px 16px; color: #222; text-decoration: none }
+#folders a.on { background: #dceaf8; font-weight: 600 } #folders a span { color: #0f6cbd; font-weight: 600 }
+#new { display: block; margin: 4px 16px 10px; padding: 8px; background: #0f6cbd; color: #fff; border-radius: 4px; text-align: center; font-weight: 600 }
+#list { flex: 1; min-width: 0; overflow: auto }
+table { width: 100%; border-collapse: collapse; table-layout: fixed }
+td { padding: 8px 10px; border-bottom: 1px solid #edebe9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+td.chk { width: 32px } td.from { width: 160px } td.when { width: 80px; text-align: right; color: #605e5c }
+tr.unread td { font-weight: 600 } tr.unread td.from { color: #0f6cbd }
+.subj { color: #222 } .prev { color: #605e5c; font-weight: 400 }
+.tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; background: #fde7e9; color: #a4262c; margin-right: 6px; font-weight: 600 }
+</style></head><body>
+<div id="bar"><b id="logo">Mail</b><input id="find" placeholder="Search mail"></div>
+<div id="app"><div id="folders"><span id="new">New message</span><a class="on" href="#" id="f1">Inbox <span>3</span></a><a href="#">Sent</a><a href="#">Drafts <span>1</span></a><a href="#" id="f4">Archive</a></div>
+<div id="list"><table id="tbl">
+<tr class="unread" id="m1"><td class="chk">☐</td><td class="from" id="fr1">Retro Computing Forum</td><td id="sb1"><span class="tag">Forum</span><span class="subj">New reply in: Fitting a faster CPU card</span> <span class="prev">— chipram wrote: bend the two tabs back first, then check the card</span></td><td class="when" id="w1">10:03</td></tr>
+<tr class="unread"><td class="chk">☐</td><td class="from">Example Store</td><td><span class="subj">Your order has shipped</span> <span class="prev">— Trapdoor 030 accelerator, 50 MHz will arrive on Friday</span></td><td class="when">09:41</td></tr>
+<tr id="m3"><td class="chk">☐</td><td class="from" id="fr3">A friend with a very long display name indeed</td><td id="sb3"><span class="subj">Party at the club</span> <span class="prev">— bring the joysticks and the disks</span></td><td class="when" id="w3">Mon</td></tr>
+</table></div></div>
+</body></html>

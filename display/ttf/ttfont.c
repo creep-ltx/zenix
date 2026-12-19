@@ -419,6 +419,10 @@ const char *ttf_zaf(const struct ttf *t, int size, u32 tsize, u32 tmtime, void *
             r[10] = (u8)(signed char)g->x0;
             r[11] = (u8)g->top;
             r[12] = (u8)g->adv;
+            {                                   /* (D107) the fraction: exact minus whole, in 1/64 */
+                int fr = g->adv64 - g->adv * 64;
+                r[13] = (u8)(signed char)(fr < -32 ? -32 : fr > 32 ? 32 : fr);
+            }
             for (u32 i = 0; i < bytes; i++)
                 f[used + i] = g->cov[i];
             used += bytes;
@@ -450,6 +454,7 @@ const char *ttf_zaf(const struct ttf *t, int size, u32 tsize, u32 tmtime, void *
     zero(f, ZAF_HDR);
     f[0] = 'Z'; f[1] = 'A'; f[2] = 'F'; f[3] = '1';
     p16(f + 4, ZAF_HDR);
+    p16(f + 6, ZAFF_FRAC);
     p16(f + 8, (u32)size);
     p16(f + 10, (u32)base);
     p16(f + 12, (u32)(xsize ? xsize : size / 2));

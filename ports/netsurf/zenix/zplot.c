@@ -331,7 +331,32 @@ struct pfont {
     struct dpyfont f;
     int own;                            /* loaded by the browser (else the kit's: never freed here) */
     unsigned use;
+    signed char fr[256];                /* (D107) its Latin-1 advances' fractions in 1/64 (DPY_FONT_FRAC; 0 none) */
 };
+/* (D107, docs/d94-render.md section 17) a server with DPYCAP_FRAC: text measured and drawn in 1/64 pixel, each size
+ * stretched to the CSS size's widths (zfont.h); with DPYCAP_TURN a turned box's text is one turned run. ZWEB_FRAC=0
+ * turns the fractions off (a measure of their cost) */
+static int zp_caps = -1;
+static int zp_frac(void)
+{
+    if (zp_caps < 0) {
+        struct dpycaps c;
+        memset(&c, 0, sizeof c);
+        c.size = sizeof c;
+        zp_caps = dpy_caps(&c) < 0 ? 0 : c.flags;
+        const char *e = getenv("ZWEB_FRAC");
+        if (e && *e == '0')
+            zp_caps &= ~(DPYCAP_FRAC | DPYCAP_TURN);
+        plot_text_turns = (zp_caps & DPYCAP_TURN) != 0;
+    }
+    return (zp_caps & DPYCAP_FRAC) != 0;
+}
+static void font_fracs(struct pfont *pf)
+{
+    memset(pf->fr, 0, sizeof pf->fr);
+    if (zp_frac() && (pf->f.flags & DPYFF_SMOOTH) && dpy_call(DPY_FONT_FRAC, pf->f.id, (unsigned)pf->fr, 0, 0) < 0)
+        memset(pf->fr, 0, sizeof pf->fr);
+}
 static struct pfont fonts[OWNFONTS + ZF_N];
 static int nfonts;
 static unsigned fuse;
@@ -361,6 +386,7 @@ static struct pfont *font_for(const plot_font_style_t *s)
                 pf = &fonts[nfonts++];
                 memset(pf, 0, sizeof *pf);
                 pf->f = zt_font[i];
+                font_fracs(pf);
             }
         if (!pf) {
             int own = 0, lru = -1;
@@ -401,6 +427,7 @@ static struct pfont *font_for(const plot_font_style_t *s)
                 zweb_log("font %s %d loaded", name, size);
             } else
                 pf->f = zt_font[s->family == PLOT_FONT_FAMILY_MONOSPACE ? ZF_MONO : s->weight >= 600 ? ZF_BOLD : ZF_UI];
+            font_fracs(pf);
             nfonts++;
         }
         snprintf(pf->name, sizeof pf->name, "%s", name);
@@ -504,35 +531,53 @@ static int spacing(const plot_font_style_t *fs, unsigned cp)
     return fs->letter_spacing + (cp == ' ' ? fs->word_spacing : 0);
 }
 
+/* (D107) the stretch for fs's size in pf (2048: none; a stand-in font of another size, or no fractions) */
+static int fs_k(const plot_font_style_t *fs, struct pfont *pf, int drawn)
+{
+    if (!zp_frac() || !(pf->f.flags & DPYFF_SMOOTH) || pf->f.height != pf->size)
+        return 2048;
+    long sz = drawn || Q == 2 ? fs->size : fs->size * Q / 2;
+    return zfont_stretch(sz, PLOT_STYLE_RADIX, pf->size);
+}
+/* a code point's step in 1/64 pixel: its whole width with the font's fraction, stretched by k (the server's
+ * TA_FRAC rule); without fractions its width * 64 */
+static int cp_w64(struct pfont *pf, const char *s, size_t at, size_t len, unsigned cp, int k)
+{
+    int w = cp_width(pf, s, at, len, cp);
+    if (!zp_frac())
+        return w * 64;
+    return zfont_step(w * 64 + (cp < 256 && cp != 0xAD ? pf->fr[cp] : 0), k);
+}
+
 static nserror l_width(const plot_font_style_t *fs, const char *s, size_t n, int *width)
 {
     struct pfont *pf = measure_font(fs);
-    int w = 0, sp = 0;
+    int w = 0, sp = 0, k = fs_k(fs, pf, 0);
     for (size_t i = 0; i < n; ) {
         size_t at = i;
         unsigned cp = next_cp(s, n, &i);
-        w += cp_width(pf, s, at, i - at, cp);
+        w += cp_w64(pf, s, at, i - at, cp, k);
         if (fs->letter_spacing | fs->word_spacing) sp += spacing(fs, cp);
     }
-    *width = css_px(w) + (sp >> 10);
+    *width = css_px((w + 63) >> 6) + (sp >> 10);
     return NSERROR_OK;
 }
 
 static nserror l_position(const plot_font_style_t *fs, const char *s, size_t n, int x, size_t *off, int *ax)
 {
     struct pfont *pf = measure_font(fs);
-    int w = 0;
+    int w = 0, k = fs_k(fs, pf, 0);
     size_t i = 0;
-    x = x * Q / 2;                      /* (CSS pixels -> drawn) */
+    x = x * Q / 2 * 64;                 /* (CSS pixels -> drawn, in 1/64) */
     while (i < n) {
         size_t at = i;
         unsigned cp = next_cp(s, n, &i);
-        int cw = cp_width(pf, s, at, i - at, cp) + ((spacing(fs, cp) * Q / 2) >> 10);
+        int cw = cp_w64(pf, s, at, i - at, cp, k) + ((spacing(fs, cp) * Q / 2) >> 4);
         if (x < w + cw / 2) { i = at; break; }
         w += cw;
     }
     *off = i;
-    *ax = css_px(w);
+    *ax = css_px((w + 63) >> 6);
     return NSERROR_OK;
 }
 
@@ -553,27 +598,47 @@ static int brk_after(const char *s, size_t n, size_t i)
 static nserror l_split(const plot_font_style_t *fs, const char *s, size_t n, int x, size_t *off, int *ax)
 {
     struct pfont *pf = measure_font(fs);
-    int w = 0, sp_x = 0;
+    int w = 0, sp_x = 0, k = fs_k(fs, pf, 0);
     size_t i = 0, sp = 0;
-    x = x * Q / 2;
+    x = x * Q / 2 * 64;                 /* (in 1/64 drawn pixels, D107) */
     while (i < n) {
         if (s[i] == ' ' && i) { sp = i; sp_x = w; }
         size_t at = i;
         unsigned cp = next_cp(s, n, &i);
-        w += cp_width(pf, s, at, i - at, cp) + ((spacing(fs, cp) * Q / 2) >> 10);
+        w += cp_w64(pf, s, at, i - at, cp, k) + ((spacing(fs, cp) * Q / 2) >> 4);
         if (w > x && sp) {
             *off = sp;
-            *ax = css_px(sp_x);
+            *ax = css_px((sp_x + 63) >> 6);
             return NSERROR_OK;
-        }        if (brk_after(s, n, at)) { sp = i; sp_x = w; }
+        }
+        if (brk_after(s, n, at)) { sp = i; sp_x = w; }
     }
     *off = n;
-    *ax = css_px(w);
+    *ax = css_px((w + 63) >> 6);
     return NSERROR_OK;
 }
 
 static struct gui_layout_table layout = { .width = l_width, .position = l_position, .split = l_split };
 struct gui_layout_table *zweb_layout = &layout;
+
+/* (D107) a run in 1/64 pixel (TA_FRAC, stretched by k) from x: pieces of at most 190 bytes (an order's limit), each
+ * at the pen rounded */
+static void frac_run(struct pfont *pf, int k, int x, int top, unsigned fg, const char *s, size_t n)
+{
+    int pen = 0, attr = TA_FRAC | TA_ANGLE(k - 1792);
+    for (size_t i = 0; i < n; ) {
+        size_t e = i;
+        while (e < n && e - i < 190)
+            next_cp(s, n, &e);
+        dpy_rtext(P_win, &pf->f, x + ((pen + 32) >> 6), top, fg, 0, attr, s + i, (int)(e - i));
+        for (size_t j = i; j < e; ) {
+            size_t at = j;
+            unsigned cp = next_cp(s, n, &j);
+            pen += cp_w64(pf, s, at, j - at, cp, k);
+        }
+        i = e;
+    }
+}
 
 static nserror p_text(const struct redraw_context *ctx, const plot_font_style_t *fs, int x, int y, const char *s,
                       size_t n)
@@ -582,36 +647,51 @@ static nserror p_text(const struct redraw_context *ctx, const plot_font_style_t 
     if (P_win < 0 || !n || C_x1 <= C_x0 || C_y1 <= C_y0)
         return NSERROR_OK;
     struct pfont *pf = font_for(fs);
+    int k = fs_k(fs, pf, 1);
+    unsigned fg = 0xFF000000u | argb(fs->foreground);
+    if (PLOT_FONT_TURN(fs->flags) && (zp_caps & DPYCAP_TURN)) {
+        /* (D107, patch 0032) a turned box's text: one run turned about its baseline's start (the server clips) */
+        int d = PLOT_FONT_TURN(fs->flags) % 360;
+        if (n > 190) n = 190;
+        dpy_rtext(P_win, &pf->f, x, y, fg, 0, TA_TURN | TA_ANGLE(d < 0 ? d + 360 : d) |
+                  ((zp_caps & DPYCAP_FRAC) ? TA_FRAC : 0), s, (int)n);
+        return NSERROR_OK;
+    }
     int top = y - pf->f.baseline;
     if (top >= C_y1 || top + pf->f.height <= C_y0 || x >= C_x1 || x < -8000 || top < -8000)
         return NSERROR_OK;
     /* a run starting far left of the clip: the characters wholly outside left out (the server's coordinates are
      * 16-bit and the run's width counts) */
     size_t i = 0;
-    while (i < n && x < C_x0 - 64) {
+    int x64 = x * 64;
+    while (i < n && x64 < (C_x0 - 64) * 64) {
         size_t at = i;
         unsigned cp = next_cp(s, n, &i);
-        int cw = cp_width(pf, s, at, i - at, cp);
-        if (x + cw > C_x0 - 64) { i = at; break; }
-        x += cw;
+        int cw = cp_w64(pf, s, at, i - at, cp, k);
+        if (x64 + cw > (C_x0 - 64) * 64) { i = at; break; }
+        x64 += cw;
     }
+    x = (x64 + 32) >> 6;
     size_t e = i;
-    for (int w = x; e < n && w < C_x1 + 64; ) {
+    for (int w = x64; e < n && w < (C_x1 + 64) * 64; ) {
         size_t at = e;
         unsigned cp = next_cp(s, n, &e);
-        w += cp_width(pf, s, at, e - at, cp);
+        w += cp_w64(pf, s, at, e - at, cp, k);
     }
     if (e > i && !(fs->letter_spacing | fs->word_spacing)) {
-        dpy_rtext(P_win, &pf->f, x, top, 0xFF000000u | argb(fs->foreground), 0, 0, s + i, (int)(e - i));
+        if (zp_caps & DPYCAP_FRAC)
+            frac_run(pf, k, x, top, fg, s + i, e - i);
+        else
+            dpy_rtext(P_win, &pf->f, x, top, fg, 0, 0, s + i, (int)(e - i));
     } else if (e > i) {
         /* (D100, patch 0025) letter-/word-spacing: a character at a time, the spacing (drawn pixels << 10, the
          * redraw scaled it) after each */
-        int fx = x << 10;
-        for (size_t k = i; k < e; ) {
-            size_t at = k;
-            unsigned cp = next_cp(s, n, &k);
-            dpy_rtext(P_win, &pf->f, fx >> 10, top, 0xFF000000u | argb(fs->foreground), 0, 0, s + at, (int)(k - at));
-            fx += (cp_width(pf, s, at, k - at, cp) << 10) + spacing(fs, cp);
+        int fx = x64 << 4;
+        for (size_t q = i; q < e; ) {
+            size_t at = q;
+            unsigned cp = next_cp(s, n, &q);
+            dpy_rtext(P_win, &pf->f, fx >> 10, top, fg, 0, 0, s + at, (int)(q - at));
+            fx += (cp_w64(pf, s, at, q - at, cp, k) << 4) + spacing(fs, cp);
         }
     }
     return NSERROR_OK;

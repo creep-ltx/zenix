@@ -95,7 +95,7 @@ await
 sleep 300
 moveto 760 560
 dump /root/zs/s5.raw
-moveto 322 420
+moveto 245 345
 left 1
 left 0
 sleep 100

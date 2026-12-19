@@ -66,6 +66,7 @@ struct flex_item_data {
 	size_t line;
 
 	bool freeze;
+	bool automin;	/* (Zenix patch 0031: min-width auto, overflow visible) */
 	bool min_violation;
 	bool max_violation;
 };
@@ -347,10 +348,23 @@ static inline bool layout_flex__base_and_main_sizes(
 
 	item->base_size += delta_outer_main;
 
-	if (ctx->horizontal) {
-		item->base_size = min(item->base_size, available_width);
-		item->base_size = max(item->base_size, content_min_width);
+	/* (Zenix patch 0031) the flex base size stays as the basis gives it
+	 * (upstream raised it to the content's minimum, so "flex: 1 0 0%"
+	 * items shared the space by their content); the automatic minimum
+	 * (min-width auto and overflow visible: the content's minimum) holds
+	 * the hypothetical size and the resolved one, and "min-width: 0"
+	 * lets an item shrink below its content */
+	{
+		css_fixed v = 0;
+		css_unit u = CSS_UNIT_PX;
+		item->automin = ctx->horizontal && b->style != NULL &&
+				css_computed_min_width(b->style, &v, &u) ==
+				CSS_MIN_WIDTH_AUTO &&
+				css_computed_overflow_x(b->style) ==
+				CSS_OVERFLOW_VISIBLE;
 	}
+	if (ctx->horizontal)
+		item->base_size = min(item->base_size, available_width);
 
 	item->target_main_size = item->base_size;
 	item->main_size = item->base_size;
@@ -363,6 +377,8 @@ static inline bool layout_flex__base_and_main_sizes(
 	if (item->main_size < item->min_main + delta_outer_main) {
 		item->main_size = item->min_main + delta_outer_main;
 	}
+	if (item->automin && item->main_size < content_min_width)
+		item->main_size = content_min_width;
 
 	NSLOG(flex, DEEPDEBUG, "flex-item box: %p: base_size: %i, main_size %i",
 			b, item->base_size, item->main_size);
@@ -629,22 +645,27 @@ static inline int layout_flex__get_min_max_violations(
 			continue;
 		}
 
+		/* (Zenix patch 0031: the target is the outer size, min- and
+		 * max-width the content box's: a search field with flex: 1
+		 * and max-width: 300px came out 300 wide less its padding) */
+		int dlt = lh__delta_outer_main(ctx->flex, item->box);
 		if (item->max_main > 0 &&
-		    target_main_size > item->max_main) {
-			target_main_size = item->max_main;
+		    target_main_size > item->max_main + dlt) {
+			target_main_size = item->max_main + dlt;
 			item->max_violation = true;
 			NSLOG(flex, DEEPDEBUG, "Violation: max_main: %i",
 					item->max_main);
 		}
 
-		if (target_main_size < item->min_main) {
-			target_main_size = item->min_main;
+		if (target_main_size < item->min_main + dlt) {
+			target_main_size = item->min_main + dlt;
 			item->min_violation = true;
 			NSLOG(flex, DEEPDEBUG, "Violation: min_main: %i",
 					item->min_main);
 		}
 
-		if (target_main_size < item->box->min_width) {
+		if (item->automin &&
+				target_main_size < item->box->min_width) {
 			target_main_size = item->box->min_width;
 			item->min_violation = true;
 			NSLOG(flex, DEEPDEBUG, "Violation: box min_width: %i",
