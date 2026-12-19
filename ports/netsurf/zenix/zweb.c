@@ -619,9 +619,24 @@ static void on_stop(struct zt_w *w)
 }
 
 /* ---- the settings (~/.config/zenith-web/settings, both programs'; docs/man/zenith-web.txt): javascript yes|no,
- * script-time SECONDS (1-600), script-memory KB (64-16384) ---- */
+ * script-time SECONDS (1-600), script-memory KB (64-65536) or auto ---- */
 static int js_setting;                  /* javascript yes: zenith-web hands its start to zenith-web-js */
-static unsigned set_time = 10, set_mem = 8192;
+static unsigned set_time = 10, set_mem; /* (set_mem 0: auto) */
+/* (D109) script-memory auto: a quarter of the fast RAM free at the start, at least 8 MB and at most 32 MB (a 4 MB
+ * machine keeps 8 MB, which its memory ends before; the PiStorm's 2 GB give 32 MB: prisjakt.nu's scripts needed
+ * more than 8 MB) */
+#ifdef ZWEB_JS
+#define JSCAP_MIN 8192u
+#define JSCAP_MAX 32768u
+static unsigned jscap_kb(void)
+{
+    if (set_mem) return set_mem;
+    u32 mi[4] = { 0, 0, 0, 0 };
+    sys_meminfo(mi);
+    unsigned q = mi[1] / 4096u;
+    return q < JSCAP_MIN ? JSCAP_MIN : q > JSCAP_MAX ? JSCAP_MAX : q;
+}
+#endif
 #ifndef ZWEB_JS
 static const unsigned zjs_start_kb_need = 1536;    /* (zjs.c's zjs_start_kb: the memory a page's scripts need) */
 #endif
@@ -643,7 +658,9 @@ static void settings_read(void)
         long n = atol(v);
         if (!strcmp(line, "javascript")) js_setting = !strcmp(v, "yes");
         else if (!strcmp(line, "script-time") && n >= 1 && n <= 600) set_time = (unsigned)n;
-        else if (!strcmp(line, "script-memory") && n >= 64 && n <= 16384) set_mem = (unsigned)n;
+        else if (!strcmp(line, "script-memory") && !strcmp(v, "auto")) set_mem = 0;
+        else if (!strcmp(line, "script-memory") && n >= 64 && n <= 65536)
+            set_mem = n == 8192 ? 0 : (unsigned)n;     /* (8192: the default older builds wrote: auto) */
     }
     fclose(f);
 }
@@ -659,8 +676,10 @@ static void settings_save(void)
         zweb_info(ZTI_ERROR, 0, 0, 0, "The settings could not be saved: %s", strerror(errno));
         return;
     }
-    fprintf(f, "# zenith-web's settings (docs/man/zenith-web.txt)\njavascript %s\nscript-time %u\nscript-memory %u\n",
-            js_setting ? "yes" : "no", set_time, set_mem);
+    char mem[16];
+    snprintf(mem, sizeof mem, set_mem ? "%u" : "auto", set_mem);
+    fprintf(f, "# zenith-web's settings (docs/man/zenith-web.txt)\njavascript %s\nscript-time %u\nscript-memory %s\n",
+            js_setting ? "yes" : "no", set_time, mem);
     if (fclose(f) != 0 || rename(tmp, path) != 0) {
         zweb_info(ZTI_ERROR, 0, 0, 0, "The settings could not be saved: %s", strerror(errno));
         remove(tmp);
@@ -783,7 +802,8 @@ static void js_events(void)
     else if (e == ZJS_USER)
         zweb_info(ZTI_INFO, b, 2, js_again, "This page's scripts were stopped");   /* (short: two buttons beside) */
     else if (e == ZJS_FULL)
-        zweb_info(ZTI_WARN, b + 1, 1, js_again, "This page needs more memory than JavaScript may hold (%u KB)", set_mem);
+        zweb_info(ZTI_WARN, b + 1, 1, js_again, "This page needs more memory than JavaScript may hold (%u KB)",
+                  (unsigned)(zjs_cap >> 10));
     else if (e == ZJS_MEMORY)
         zweb_info(ZTI_WARN, b + 1, 1, js_again, "Too little memory for this page's scripts (%u of %u KB free)",
                   zweb_free_kb(), zjs_start_kb);
@@ -1432,7 +1452,7 @@ int main(int argc, char **argv)
     }
 #endif
     (void)handed;                       /* (zenith-web-js follows no setting at the start) */
-    zjs_cap = (size_t)set_mem << 10;
+    zjs_cap = (size_t)jscap_kb() << 10;
     zjs_limit = set_time * 1000u;
 #endif
 

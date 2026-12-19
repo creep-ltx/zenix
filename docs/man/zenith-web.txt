@@ -35,8 +35,10 @@ DESCRIPTION
     line says so and Esc stops it (other keys and clicks of that time
     are dropped). Stop (Esc) stops a page's scripts too. The bar then
     offers to run them again or to reload without JavaScript. A page's
-    scripts may hold script-memory (8192 KB) at most; past it a script
-    fails and the page goes on as far as it got. When less than 1.5 MB
+    scripts may hold script-memory at most (auto: a quarter of the fast
+    RAM free at the start, from 8192 to 32768 KB; a setting of 8192, the
+    old default, is read as auto); past it a script fails and the page
+    goes on as far as it got. When less than 1.5 MB
     is free a page is shown without its scripts and the bar says why;
     when zenith-web-js would not fit, F6 says so and nothing closes.
 
@@ -144,7 +146,7 @@ FILES
     /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
     ~/.config/zenith-web/settings   javascript yes|no, script-time
                                     SECONDS (1-600, 10), script-memory
-                                    KB (64-16384, 8192)
+                                    KB (64-65536) or auto (auto)
     ~/.cache/zenith-web/            zenith-web-js's compiled bytecode of
                                     its own JavaScript (made at the
                                     first page; may be removed)
