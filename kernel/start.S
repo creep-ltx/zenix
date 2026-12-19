@@ -323,6 +323,7 @@ cpu_pcr:
 
 /* ctrap_on: the illegal (4) and line-F (11) vectors to a0 until ctrap_off; a trap goes on at a0 with the stack as at
  * the call of the routine that called ctrap_on (its own return address on top). Uses a1, a5 (saved), d1. */
+    .globl  ctrap_on, ctrap_off         /* (also gfpu.S's fpu_probe, D105) */
 ctrap_on:
     move.l  (%sp)+,%d1              /* our return address */
     move.l  %a5,-(%sp)

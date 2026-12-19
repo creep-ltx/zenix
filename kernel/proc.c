@@ -4,6 +4,7 @@
 #include "card.h"
 #include "mmu.h"
 #include "shebang.h"
+#include "hwinfo.h"
 
 /* Processes. No MMU: all processes share one address space, so the
  * kernel never trusts a user pointer (user_ok_rd/wr) and contains a crashing
@@ -268,6 +269,7 @@ KINIT void proc_init(void)         /* the boot: once, size first */
     for (int i = 0; i < NPROC; i++)
         procs[i].slot = (u8)i;          /* (kernel.h: never changes) */
     procs[0].state = P_READY;           /* pid 0: idle, runs on the boot stack */
+    fpu_init(BOOTINFO_K);               /* D105: the FPU found (after mmu_setup: decision 1 reads mmu_on) */
     procs[0].pid = 0;
     procs[0].cwd = cwd_root;            /* OS-6: never 0 */
     memcpy(procs[0].name, "idle", 5);
@@ -979,10 +981,17 @@ void schedule(void)
         if (n->ustk && !n->killed && (n->usp < n->ustk + GUARD_BYTES || n->usp > n->base + n->span) &&
             !guest_stack(n, n->usp))      /* (D57: a guest's tasks run on stacks in its regions) */
             stack_fail(n, STK_USER);
-        if (__builtin_expect(old->fpu != 0, 0))
-            gfpu_save(old->fpu);        /* D57 K3: a guest's FPU kept, the FPU reset for whoever comes next */
-        if (__builtin_expect(n->fpu != 0, 0))
-            gfpu_restore(n->fpu);
+        /* D105 5.2 (docs/d105-fpu.md): lazy FPU ownership. An FPU user's registers go in when it is not the one whose
+         * registers the FPU holds (the owner's saved first); a non-FPU process changes nothing, except with protection
+         * on a 6888x or 68040 (decision 1: the owner saved, the FPU reset). Then the 68060's DFP: set for a non-FPU
+         * process (its FPU instruction traps), clear for an FPU user, written only when it changes. */
+        if (__builtin_expect(n->fpu != 0, 0)) {
+            if (fpu_owner != n)
+                fpu_take(n);
+        } else if (__builtin_expect(fpu_eager, 0) && fpu_owner)
+            fpu_flush();
+        if (__builtin_expect(fpu_kind == FK_060, 0) && dfp_now != (n->fpu == 0))
+            fpu_dfp(n->fpu == 0);
         if (__builtin_expect(n->g4 != 0, 0))
             guest_put4(n->g4);          /* D57 K1: its ExecBase at address 4 */
         else if (__builtin_expect(old->g4 != 0, 0))
@@ -1120,11 +1129,14 @@ void proc_exit(int code)
         p->alarm_on = 0;
         ntimer--;
     }
-    if (p->fpu) {                       /* D57 K3: its FP registers out of the FPU, its area freed (no switch saves
-                                         * into it any more) */
-        gfpu_reset();
-        kfree(p->fpu);
+    if (p->fpu) {                       /* D105 5.4: its registers dropped from the FPU (if it owns it) and the owner
+                                         * cleared before the area is freed: no pointer to a freed area remains */
+        u16 s = irq_save();
+        fpu_drop(p);
+        u8 *f = p->fpu;
         p->fpu = 0;
+        irq_restore(s);
+        kfree(f);
     }
     kfree(p->sig_mask);                 /* D16: the handlers' masks (no handler runs once exiting) */
     p->sig_mask = 0;
@@ -1269,6 +1281,189 @@ void guest_reset4(void)
 #pragma GCC push_options
 #pragma GCC optimize("Os")              /* cold: once a guest */
 long cpu_pcr(void);                     /* start.S: the 68060's PCR, -1 without one */
+
+/* ---- DESIGN D105 (docs/d105-fpu.md 5): the FPU for ordinary processes. The kernel itself never uses the FPU: its
+ * only FPU instructions are gfpu.S's (FSAVE, FRESTORE, FMOVEM) and the boot probe. fpu_owner is read and written only
+ * with interrupts masked (the switch reads it). ---- */
+struct proc *fpu_owner;                 /* whose registers the FPU holds (0: no one's: reset, or saved) */
+u8 fpu_kind;                            /* FK_*, set by fpu_init */
+u8 fpu_eager;                           /* decision 1: protection on with a 6888x or 68040 */
+u8 fpu_sp;                              /* step 2: the FPSP part of a real 68040/060 loaded */
+static u16 fpu_bytes;                   /* an area's size: GFPU_BYTES' registers (112) and this FPU's largest frame */
+static u8 fpu_idle_len;
+static u32 fpu_idle[15];                /* the FPU's idle frame, from the boot probe (a 68882's is 60 bytes) */
+
+static void dfp_off(void)
+{
+    if (dfp_now)
+        fpu_dfp(0);
+}
+
+static void dfp_back(void)              /* the 68060's DFP as the running process needs it */
+{
+    if (fpu_kind == FK_060 && dfp_now != (current->fpu == 0))
+        fpu_dfp(current->fpu == 0);
+}
+
+KINIT void fpu_init(const struct bootinfo *bi)
+{
+    static const char *const name[] = { 0, "68881", "68882", "68040", "68060", "Emu68's" };
+    const struct hwinfo *hw = HWINFO_K;
+    int emu = hw->magic == HWINFO_MAGIC && (hw->flags & HW_DT);
+    long pcr = cpu_pcr();
+    (void)bi;
+    if (pcr != -1) {
+        if ((u32)pcr >> 16 != 0x0430)
+            return;                     /* an LC/EC 68060: no FPU */
+        gfpu_060 = 1;
+        fpu_dfp(0);                     /* (AmigaOS without 68060.library left it off) */
+    }
+    u16 s = irq_save();
+    long l = fpu_probe(fpu_idle);
+    if (l == -1) {                      /* no FPU (a 68020/030 without one, an LC/EC 68040) */
+        irq_restore(s);
+        return;
+    }
+    u32 size = ((u32)l >> 16) & 0xFF;
+    fpu_kind = emu ? FK_EMU68 : pcr != -1 ? FK_060 : ((u32)l >> 24) == 0x41 ? FK_040 : size == 0x18 ? FK_68881 : FK_68882;
+    fpu_idle_len = fpu_kind == FK_060 ? 12 : fpu_kind >= FK_040 ? 4 : (u8)(size + 4);
+    if (fpu_idle_len > sizeof fpu_idle)
+        fpu_idle_len = 4, fpu_kind = FK_68882;  /* (a frame no 6888x makes: kept as the larger part, its size ours) */
+    fpu_bytes = (u16)(112 + (fpu_kind <= FK_68882 ? 216 : fpu_kind == FK_040 ? 100 : fpu_kind == FK_060 ? 12 : 4));
+    gfpu_null();                        /* the FPU reset: nothing AmigaOS left in it is taken later */
+    if (fpu_kind == FK_060)
+        fpu_dfp(1);                     /* (the idle process: no FPU user) */
+    irq_restore(s);
+    fpu_eager = mmu_on && fpu_kind <= FK_040;
+    kprintf("fpu: %s FPU%s\n", name[fpu_kind], fpu_eager ? ", saved at every switch away (protection on)" : "");
+}
+
+/* the switch (interrupts masked): n's registers into the FPU, the owner's saved first */
+void fpu_take(struct proc *n)
+{
+    dfp_off();
+    if (fpu_owner)
+        gfpu_save(fpu_owner->fpu);      /* (and the FPU reset) */
+    gfpu_restore(n->fpu);
+    fpu_owner = n;
+}
+
+/* the owner's registers saved and the FPU reset (decision 1's switch, a ZINE take-over) */
+void fpu_flush(void)
+{
+    u16 s = irq_save();
+    if (fpu_owner) {
+        dfp_off();
+        gfpu_save(fpu_owner->fpu);
+        fpu_owner = 0;
+        dfp_back();
+    }
+    irq_restore(s);
+}
+
+/* p's registers dropped (it ends, or a fault ends it): the FPU reset if they are in it (interrupts masked) */
+void fpu_drop(struct proc *p)
+{
+    if (fpu_owner == p) {
+        dfp_off();
+        gfpu_reset();
+        fpu_owner = 0;
+        dfp_back();
+    }
+}
+
+/* after a ZINE take-over: whatever the session left in the FPU goes (the owner was flushed before it) */
+void fpu_resumed(void)
+{
+    if (fpu_kind) {
+        u16 s = irq_save();
+        if (fpu_kind == FK_060)
+            fpu_dfp(0);                 /* (the session may have left either) */
+        gfpu_null();
+        fpu_owner = 0;
+        dfp_back();
+        irq_restore(s);
+    }
+}
+
+u8 *fpu_area(void)                      /* a zeroed area (a null frame: the FPU as after a reset), or 0 */
+{
+    u8 *f = kmalloc(fpu_bytes);
+    if (f)
+        memset(f, 0, fpu_bytes);
+    return f;
+}
+
+/* c becomes an FPU user with the area f; if it is the running process the FPU is taken for it at once (interrupts
+ * masked) */
+void fpu_adopt(struct proc *c, u8 *f)
+{
+    c->fpu = f;
+    if (c == current) {
+        fpu_take(c);
+        dfp_back();
+    }
+}
+
+/* SYS_fpu (104): FPU_INFO, FPU_ON; FPU_LOAD comes with the FPSP parts (step 2) */
+long fpu_call(u32 op, u32 a, u32 b)
+{
+    struct proc *c = current;
+    int need = (fpu_kind == FK_040 || fpu_kind == FK_060) && !fpu_sp;
+    (void)a, (void)b;
+    if (op == FPU_INFO)
+        return fpu_kind | (fpu_kind && !need ? FPUI_USABLE : 0) | (need ? FPUI_NEEDSP : 0);
+    if (op != FPU_ON)
+        return -EINVAL;
+    if (!fpu_kind)
+        return -ENODEV;
+    if (need)
+        return -EAGAIN;
+    if (c->fpu)
+        return 0;
+    u8 *f = fpu_area();
+    if (!f)
+        return -ENOMEM;
+    u16 s = irq_save();
+    fpu_adopt(c, f);
+    irq_restore(s);
+    return 0;
+}
+
+/* exc_c, before a user-mode fault kills current (after the debugger's hold): an FPU exception named, and the FPU left
+ * as no one's. A stray (a process that is not the owner: an FPU instruction without FPU_ON on a 6888x or 68040, where
+ * nothing traps it) may have left an exceptional state in the FPU over the owner's registers: the registers are saved
+ * into the owner's area with the boot's idle frame instead of that state, then the FPU is reset (review A S1). */
+void fpu_fault(u32 fv)
+{
+    static const char *const fx[] = { "branch on unordered", "inexact", "divide by zero", "underflow", "operand error",
+                                      "overflow", "signalling NaN", "unsupported data type" };
+    struct proc *c = current;
+    u32 vec = (fv & 0xFFF) >> 2, fmt = (fv >> 12) & 0xF;
+    int fp = vec >= 48 && vec <= 55;
+    const char *w = fp ? fx[vec - 48] : vec == 60 ? "an FPU operand this CPU lacks" :
+                    vec != 11 || fpu_kind < FK_040 ? 0 : fmt == 4 && !c->fpu ? "an FPU instruction without fpu(FPU_ON)" :
+                    fmt == 2 ? "an FPU instruction this CPU lacks" : 0;
+    if (!w || !fpu_kind)
+        return;
+    kprintf("\n[kernel] pid %d (%s): %s%s", c->pid, c->name, fp ? "an FPU exception: " : "", w);
+    u16 s = irq_save();
+    if (fpu_owner == c)
+        fpu_drop(c);
+    else {
+        dfp_off();
+        if (fpu_owner) {
+            u8 *f = fpu_owner->fpu;
+            gfpu_save(f);
+            memcpy(f + 112, fpu_idle, fpu_idle_len);
+            *(u16 *)f = 1;              /* kept: the registers, then the idle frame */
+            fpu_owner = 0;
+        } else
+            gfpu_reset();
+        dfp_back();
+    }
+    irq_restore(s);
+}
 long guest_call(u32 op, u32 a, u32 b)
 {
     struct proc *c = current;
@@ -1284,29 +1479,21 @@ long guest_call(u32 op, u32 a, u32 b)
     if (mmu_on && MMU_PG != 4096)
         return -EINVAL;                 /* 8 KB pages (a test variant): page 0 would show bootinfo at 0x1000 */
     u32 attn = BOOTINFO_K->attn;
-    if ((attn & 0x80) && !(attn & 0x70) && (u32)cpu_pcr() >> 16 == 0x0430) {
-        gfpu_on060();                   /* a full 68060 (not EC, LC) whose FPU AmigaOS left off without its
-                                         * 68060.library: on, and said in the guest's AttnFlags (AFF_FPU40) */
-        attn |= 0x40;
-    }
-    if (attn & 0x70) {                  /* AFF_68881, AFF_68882, AFF_FPU40: K3 */
-        u8 *f = kmalloc(GFPU_BYTES);
-        if (!f)
-            return -ENOMEM;
-        memset(f, 0, GFPU_BYTES);
-        gfpu_060 = (attn & 0x80) != 0;
-        c->fpu = f;
-    }
+    if (fpu_kind == FK_060 && !(attn & 0x70))
+        attn |= 0x40;                   /* a full 68060 whose FPU AmigaOS left off without its 68060.library (fpu_init
+                                         * found it): said in the guest's AttnFlags (AFF_FPU40) */
+    u8 *f = 0;
+    if (fpu_kind && !c->fpu && !(f = fpu_area()))
+        return -ENOMEM;                 /* K3, D105 5.3: every guest is an FPU user on a machine with an FPU */
     if (mmu_grant(c, 0, MMU_PG, G_RO) < 0) {    /* K1 under D60: page 0, read only */
-        kfree(c->fpu);
-        c->fpu = 0;
+        kfree(f);
         return -ENOMEM;
     }
     u16 s = irq_save();
     c->g4 = a;
     guest_put4(a);
-    if (c->fpu)
-        gfpu_restore(c->fpu);           /* (a null frame: a clean FPU) */
+    if (f)
+        fpu_adopt(c, f);                /* the FPU taken last, when nothing can fail any more (review A) */
     irq_restore(s);
     return (long)attn;
 }

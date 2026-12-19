@@ -665,6 +665,13 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `SYS_drv` op 11 `DRV_HOLD` (the disk server; a the DMA memory of the `usb` service's claim, b 1 hold, 0 let go;
   -EPERM, -ENOENT, -EBUSY). A graphics card driver file's ZEXE header `+28`: the length of its code and constants (0:
   not given; the kernel sums them for ZINE's check).
+- **D105 (the FPU for processes, branch d105-fpu, 2026-12-18; docs/d105-fpu.md 5, 12):** `SYS_fpu` 104, `fpu(op, a,
+  b)`: `FPU_INFO` 0 (-> the kind `FK_*` 0-5 in bits 0-7, `FPUI_USABLE` 0x100, `FPUI_NEEDSP` 0x200), `FPU_ON` 1 (-> 0,
+  -ENODEV, -EAGAIN, -ENOMEM; a second call 0), `FPU_LOAD` 2 (claimed, step 2). An FPU process's state is kept across
+  every switch, signal and ZINE session; an FPU fault (vectors 48-55, 60, an FPU instruction this CPU lacks, a 68060's
+  FPU instruction without `FPU_ON`) is a fault as before (killed, 139): D16's "faults have no handlers" holds.
+  `struct sigframe` is unchanged. An FPU build's start code: `FPU_ON` before any FPU instruction, FPCR `0x80`, a refusal
+  "PROG: this build needs an FPU (REASON)" and exit 126. `GUEST_ON`'s answers unchanged.
 - **D57 (ZINE's guest mode, branch d57guest, 2026-12-07; docs/d57-zine-guest.md 12.3, 12.5):** `SYS_guest` 103,
   `guest(op, a, b)`: op `GUEST_ON` 1 (a: the long for address 4; -> the boot's AttnFlags, -EINVAL, -ENOMEM), op
   `GUEST_CACHE` 2 (-> 0; any process). A guest's SIGILL frame (only after `GUEST_ON`, only for vectors 4, 8, 10, 11):

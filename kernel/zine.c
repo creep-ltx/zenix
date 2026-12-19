@@ -169,6 +169,7 @@ static long go(const struct uzine_go *g)
     a.serper = 30;                      /* serial_init's 115200 baud */
     a.potgo = 0xFF00;                   /* input_init's */
     a.eclock_hz = eclock_hz;
+    fpu_flush();                        /* D105 5.4: the FPU owner's registers saved: the session owns the FPU */
     u16 s = irq_save();
     a.adkcon = ADKCONR;
     u16 dma = DMACONR, ena = INTENAR;
@@ -176,6 +177,7 @@ static long go(const struct uzine_go *g)
     blk_zine(a.ide);
     mmu_hand(0);                        /* D41 11: the program expects no translation; the blob saves what it finds */
     long r = zine_enter(g->blob, &a);
+    fpu_resumed();                      /* D105 5.4: what the session left in the FPU goes */
     if (mmu_hand(1)) {                  /* D60 7.3: the kernel's code or its records changed: the damaged path (9.4) */
         klog_set_reason(KLOG_END_ZINE_DAMAGED);
         serial_flush();

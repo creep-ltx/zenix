@@ -30,7 +30,8 @@ it. Only the filesystems and the disk are servers (DESIGN.md, "Where the decisio
 
 - CPU: 68020 or better. `start.S` checks `AttnFlags` before any C runs; a 68000 gets a message on the serial port
   and the screen orange over red (a stop at stage 5, section 3). No MMU is required; one is used only for memory protection (below). No FPU is required
-  (`-msoft-float`).
+  (`-msoft-float`); an FPU (68881/2, 68040/060, Emu68's) is kept per process for programs built for it (section 6,
+  "The FPU", DESIGN D105).
 - Memory: **chip** RAM (reachable by the custom chips: display, audio, disk DMA) and **fast** RAM are separate
   pools. Fast is preferred; chip is used when asked for (`MEM_CHIP`) or when there is nothing else.
 - Memory protection (`kernel/mmu.c`, DESIGN D41, docs/d41-memory-protection.md), on by default since 2026-11-17
@@ -653,8 +654,24 @@ needs its x bit) and reads its header; two kinds start another program instead o
   before every reset the kernel makes), with memory protection page 0 read only in its tree; (K2) gives its illegal,
   privileged, line-A and line-F instructions to its SIGILL handler in a frame of `SIGFRAME_GUEST` bytes (`struct
   sigframe` and the vector) instead of killing it, zdb's breakpoints excepted; accepts its user stack pointer in any of
-  its regions (its tasks' stacks); (K3) on a machine with an FPU saves its FPU state when it leaves the CPU, resets the
-  FPU, and restores it when it comes back (`kernel/gfpu.S`). Every other process: one test of each at a switch.
+  its regions (its tasks' stacks); (K3) on a machine with an FPU makes it an FPU user (D105's lazy ownership below,
+  "The FPU"). Every other process: one test at a switch.
+- **The FPU (DESIGN D105, docs/d105-fpu.md 5; `kernel/proc.c` `fpu_*`, `kernel/gfpu.S`).** The kernel finds the FPU
+  at boot (`fpu_init`: Emu68 by the hardware table, a full 68060 by its PCR, else the size of an idle FSAVE frame after
+  one FPU instruction; the line "fpu: KIND FPU") and never uses it itself (`-msoft-float`; only `gfpu.S` holds FPU
+  instructions). `SYS_fpu` 104: `FPU_INFO` (the kind, usable or not), `FPU_ON` (the caller an FPU user: a zeroed area
+  of 112 bytes of registers and the largest FSAVE frame of its FPU, 116-328 bytes of kernel heap in `struct proc`'s
+  `fpu`; refused on a real 68040/060 until its FPSP part is loaded, D105 step 2). **Lazy ownership**: `fpu_owner` is the
+  process whose registers the FPU holds; the switch to an FPU user that is not the owner saves the owner's (FSAVE, and
+  the registers when the frame is not null) and restores its own; a switch to a non-FPU process changes nothing, except
+  with memory protection on a 6888x or 68040 (`fpu_eager`: the owner saved and the FPU reset, so a process that never
+  called `FPU_ON` sees nothing of it). On a full 68060 the PCR's DFP bit is set while a non-FPU process runs: its FPU
+  instruction is a fault ("an FPU instruction without fpu(FPU_ON)"). At an exit the owner's registers are dropped and
+  `fpu_owner` cleared before the area is freed; before a ZINE take-over the owner is saved, after it the FPU is reset.
+  An FPU fault (vectors 48-55, 60, a 68040/060's missing instruction) kills as every fault does (139) with a line that
+  names it; the FPU is left reset, and a fault of a process that is not the owner keeps the owner's registers (saved
+  with the idle frame recorded at boot). Signals change nothing in the kernel (`struct sigframe` is unchanged): the FPU
+  build's signal entry keeps FP0, FP1 and the control registers. Programs built for the FPU: `make FPU=1` (section 13).
   A guest's windows are `WK_GUEST` windows: no frame of the server's; the guest's own title bar, size corner and depth
   gadget reach the server as `DPY_WIN_SET` `WS_FRAME` while it holds the left button (the server's drag, or front/back
   by the order at the press), `WS_FLAGS` sets `WF_MOTION` and `WF_RMB` (its own right button: zdesk's menus not
@@ -1013,11 +1030,11 @@ pattern (section 6).
 
 ## 7. System calls (`kernel/syscall.c`)
 
-`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 100 system calls (the numbers and
-a line on each are in `kernel/kernel.h`; numbers 1-103, of which 39, 40 and 68 are unused; the next free number is
+`TRAP #0`, call number in `d0`, arguments in `d1-d3`, result in `d0`. There are 101 system calls (the numbers and
+a line on each are in `kernel/kernel.h`; numbers 1-104, of which 39, 40 and 68 are unused; the next free number is
 claimed in docs/claims.md first): the network (`sock`, `netsrv`, `drv`: section 11, "Sockets" and "The network's drivers"), files (`open close read write lseek readdir readdirs stat fstat lstat chdir getcwd mkdir unlink
 rmdir rename link symlink readlink chmod chown utimes dup dup2 pipe sync isatty`, and `statfs`, which takes a mount
-index), processes (`spawn wait exit yield sleep getpid kill jobctl procinfo getpriority setpriority setpgid`, and `debug`, the debugger's: section 6, and `guest`, ZINE's guest mode's: below),
+index), processes (`spawn wait exit yield sleep getpid kill jobctl procinfo getpriority setpriority setpgid`, and `debug`, the debugger's: section 6, and `guest`, ZINE's guest mode's: below, and `fpu`, the FPU's: section 6),
 events and signals (`evwait sigaction sigprocmask sigreturn alarm`, section 6), the machine (`reboot`,
 `update`), services (`svc`), memory (`memalloc memfree meminfo`),
 time (`ticks hrtime time settime`; `ticks` with 0 is the 100 Hz tick count, a 32-bit number that wraps after 497 days, and with 1 the whole seconds since boot, the clock's own count that wraps after 136 years (`uptime`; audit 2026-10-26 F9), with 3 the microseconds into the current second (D96, `gettimeofday`); `time` is the seconds since 1970 as an **unsigned** 32-bit number, good until
@@ -2475,6 +2492,12 @@ outputs (`tools/cmds-test.sh`).
   `tools/ksize-budget` (code + data, bss), the whole `kernel.bin` to `TOTAL` and its room under `KERNEL_MAX` (the RAM
   floppy, the limit that binds since D97) to `ROOM`; a part over its budget fails the build. A part that needs more raises its line in the commit that grows it.
   The parts' sizes and where the kernel could shrink: `docs/audit-2026-10-29-block2.md`, section "The kernel's size".
+- **FPU builds** (DESIGN D105, docs/d105-fpu.md 8): `make BUILD=DIR FPU=1 DIR/PROGRAM.zx` in a build directory of its
+  own builds the programs and the C library for the FPU: `-m68020-60 -m68881` (what every 68881/2, 68040, 68060 and
+  Emu68 runs in hardware, checked by `tools/check-fpu.py --fpu`), `-fexcess-precision=standard`, no jump tables, the
+  switches recorded; the kernel stays soft-float; libgcc stays the soft multilib's for its integer helpers, the C
+  library's `libc/zenix/fltdi.c` has the floating-point conversions of long long whose convention differs; crt0-zl
+  calls `fpu(FPU_ON)` and sets FPCR to double precision before the program runs.
 - **The test-only kernel** `kernel-zfs.bin` (`make build/kernel-zfs.bin`, `build/zenix-zfs.adf`, a kernel-only floppy):
   the same sources with `-DKERNEL_ZFSD` for `embed.S`, `svc.c` and `syscall.c` (objects `zfs-*.o`), so zfsd is built
   in again (176420 bytes, too big for a RAM floppy). Only for the emulator tests that boot a ZenixFS root.

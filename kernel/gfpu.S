@@ -7,6 +7,7 @@
  * FPCR/FPSR/FPIAR, 14 FP0-FP7, 112 the frame. Assembled for the 68881 (the kernel itself is soft-float). */
     .text
     .globl  gfpu_save, gfpu_restore, gfpu_reset, gfpu_060
+    .globl  gfpu_null
 gfpu_save:
     move.l  4(%sp),%a0
     tst.b   gfpu_060
@@ -58,14 +59,35 @@ gfpu_restore:
 3:  frestore 112(%a0)
 2:  rts
 
-/* a full 68060's FPU on (its PCR's DFP bit, set at reset, cleared): K3's save and restore act from then on */
-    .globl  gfpu_on060
-gfpu_on060:
+/* DESIGN D105 (docs/d105-fpu.md 5.1): long fpu_probe(void *buf): after one non-conditional FPU instruction (FPCR 0:
+ * FSAVE gives a null frame until one has run), the FPU's FSAVE frame into buf (at most 216 bytes); its first long, or
+ * -1 when the FPU instruction traps (no FPU, an LC/EC part, a 68060 with DFP set: cleared first by the caller). Boot
+ * only, interrupts masked. */
+    .globl  fpu_probe
+fpu_probe:
+    moveq   #-1,%d0
+    lea     1f(%pc),%a0
+    jsr     ctrap_on
+    move.l  16(%sp),%a1             /* (ctrap_on left 12 bytes over our return address) */
+    fmove.l #0,%fpcr
+    fsave   (%a1)
+    move.l  (%a1),%d0
+1:  jmp     ctrap_off
+
+/* D105 5.7: void fpu_dfp(int set): a full 68060's PCR DFP bit set (FPU instructions trap: line F, format 4) or cleared */
+    .globl  fpu_dfp
+fpu_dfp:
     .long   0x4E7A0808              /* movec pcr,d0 */
     bclr    #1,%d0
-    .long   0x4E7B0808              /* movec d0,pcr */
+    tst.l   4(%sp)
+    beq.s   1f
+    bset    #1,%d0
+1:  .long   0x4E7B0808              /* movec d0,pcr */
+    move.b  7(%sp),dfp_now
     rts
 
     .data
+    .globl  dfp_now
+dfp_now:  .byte 0                   /* D105: the 68060's DFP as last written by fpu_dfp */
 gfpu_060: .byte 0
     .even
