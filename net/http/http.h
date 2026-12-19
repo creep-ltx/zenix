@@ -23,7 +23,7 @@
 #define HTTP_DATA   2               /* *body / *blen: body bytes (pointing into the input) */
 #define HTTP_END    3               /* the response is complete; the bytes after *used belong to the next one */
 #define HTTP_EIO     (-5)           /* the connection ended before the response did */
-#define HTTP_E2BIG   (-7)           /* a header over 4 KB, or a body longer than the limit or than announced */
+#define HTTP_E2BIG   (-7)           /* a head over 4 KB (hmax), or a body longer than the limit or than announced */
 #define HTTP_EINVAL  (-22)          /* a bad URL, or a request that does not fit */
 #define HTTP_ELOOP   (-40)          /* more than 3 redirects */
 #define HTTP_EPROTO  (-71)          /* not HTTP, or a response this client does not take */
@@ -70,6 +70,12 @@ struct http_resp {
      * fields above (calsync: ETag, Content-Type, Last-Modified); 0: none. Set after http_resp_init; kept across 1xx */
     void (*hdr)(void *u, const char *name, const char *value);
     void *hu;
+    /* D109: a browser's longer heads (github.com sends 5.9 KB, its Content-Security-Policy alone 4.5 KB): hmax, the
+     * most bytes of the status line and headers together (0: HTTP_HDRMAX), set after http_resp_init. Above
+     * HTTP_HDRMAX, a header line longer than the line buffer whose field this parser does not read itself is dropped
+     * whole (never given to hdr), not refused; a long one it reads still ends the answer with HTTP_E2BIG */
+    unsigned hmax;
+    int skip;                       /* (the line being read is dropped up to its end) */
 };
 /* limit: the most body bytes taken (the list's size of the file); head: the request was HEAD (no body) */
 void http_resp_init(struct http_resp *r, unsigned long limit, int head);

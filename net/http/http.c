@@ -384,6 +384,28 @@ static int header_line(struct http_resp *r, char *l)
     return 0;
 }
 
+/* (D109) may a header line of n bytes so far, too long for the line buffer, be dropped: a field name, then ':', and
+ * not one header_line reads */
+static int droppable(const char *l, size_t n)
+{
+    static const char *const own[] = { "content-length", "transfer-encoding", "connection", "content-range",
+                                       "location", 0 };
+    char name[24];
+    size_t k = 0;
+    while (k < n && l[k] != ':' && l[k] != ' ' && l[k] != '\t')
+        k++;
+    if (!k || k >= n || l[k] != ':')
+        return 0;
+    if (k >= sizeof name)
+        return 1;                       /* (longer than every name read here) */
+    memcpy(name, l, k);
+    name[k] = 0;
+    for (int j = 0; own[j]; j++)
+        if (ieq(name, own[j]))
+            return 0;
+    return 1;
+}
+
 /* the headers are complete: the body's form */
 static int headers_done(struct http_resp *r)
 {
@@ -396,10 +418,12 @@ static int headers_done(struct http_resp *r)
             unsigned hb = r->hbytes;
             void (*hdr)(void *, const char *, const char *) = r->hdr;
             void *hu = r->hu;
+            unsigned hm = r->hmax;
             http_resp_init(r, limit, head);
             r->hbytes = hb;             /* every interim header counts against the 4 KB */
             r->hdr = hdr;
             r->hu = hu;
+            r->hmax = hm;
         }
         return HTTP_NEED;
     }
@@ -486,19 +510,30 @@ int http_resp_feed(struct http_resp *r, const unsigned char *in, size_t n, size_
         /* a line: the status, a header, a chunk size, the CRLF after a chunk, a trailer */
         {
             unsigned char c = in[i++];
-            if (r->st != S_CSIZE && r->st != S_CCRLF && ++r->hbytes > HTTP_HDRMAX)
+            if (r->st != S_CSIZE && r->st != S_CCRLF && ++r->hbytes > (r->hmax > HTTP_HDRMAX ? r->hmax : HTTP_HDRMAX))
                 return *used = i, fail(r, HTTP_E2BIG);
             /* the chunked framing is counted too (network audit O5): a line of 256 bytes at most, and all of it at most
              * 8 bytes a body byte plus 4 KB (one-byte chunks take 5), so a mirror cannot send kilobytes per byte */
             if ((r->st == S_CSIZE || r->st == S_CCRLF) &&
                 (r->llen >= HTTP_CLINEMAX || (++r->cbytes > HTTP_HDRMAX && (r->cbytes - HTTP_HDRMAX) / 8 > r->got)))
                 return *used = i, fail(r, HTTP_E2BIG);
+            if (c != '\n' && r->skip)
+                continue;
             if (c != '\n') {
-                if (r->llen >= sizeof r->line - 1)
-                    return *used = i, fail(r, HTTP_E2BIG);
+                if (r->llen >= sizeof r->line - 1) {
+                    if (r->st != S_HEADERS || r->hmax <= HTTP_HDRMAX || !droppable(r->line, r->llen))
+                        return *used = i, fail(r, HTTP_E2BIG);
+                    r->skip = 1;        /* (D109: a long field nobody here reads, dropped to its end) */
+                    continue;
+                }
                 if (c == 0)
                     return *used = i, fail(r, HTTP_EPROTO);
                 r->line[r->llen++] = (char)c;
+                continue;
+            }
+            if (r->skip) {
+                r->skip = 0;
+                r->llen = 0;
                 continue;
             }
             if (r->llen && r->line[r->llen - 1] == '\r')

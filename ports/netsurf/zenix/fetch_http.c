@@ -51,6 +51,7 @@
 #define TLS_MS    240000                /* the handshake (a 68020's RSA) */
 #define REQMAX    (64u << 10)           /* the request's head; a POST body comes after it */
 #define BODY_MAX  0x7FFFFFF0UL
+#define HEADMAX   (64u << 10)           /* (D109) a response's head: github.com's is 5.9 KB (a 4.5 KB policy line) */
 
 enum { S_CONNECT, S_TLS, S_SEND, S_RECV, S_DONE };
 
@@ -456,6 +457,7 @@ static void *hf_setup(struct fetch *parent, struct nsurl *url, bool only_2xx, bo
     http_resp_init(&f->resp, BODY_MAX, 0);
     f->resp.hdr = hdr;
     f->resp.hu = f;
+    f->resp.hmax = HEADMAX;
     f->next = ring;
     ring = f;
     return f;

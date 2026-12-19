@@ -535,6 +535,15 @@ struct got {
     size_t rest;                    /* bytes left after END */
 };
 
+static unsigned feed_hmax;          /* (D109) the head's limit feed_all sets (0: the parser's 4 KB) */
+static int feed_hdrs;               /* the header lines given to the hdr callback */
+static char feed_last[64];          /* the last one's name */
+static void feed_hdr(void *u, const char *name, const char *value)
+{
+    (void)u; (void)value;
+    feed_hdrs++;
+    snprintf(feed_last, sizeof feed_last, "%s", name);
+}
 /* feed a whole response in pieces of at most step bytes (0: random 1-17) */
 static void feed_all(const char *resp, size_t n, unsigned long limit, size_t step, struct got *g)
 {
@@ -542,6 +551,10 @@ static void feed_all(const char *resp, size_t n, unsigned long limit, size_t ste
     size_t off = 0;
     memset(g, 0, sizeof *g);
     http_resp_init(r, limit, 0);
+    r->hmax = feed_hmax;
+    r->hdr = feed_hdr;
+    feed_hdrs = 0;
+    feed_last[0] = 0;
     while (off < n) {
         size_t k = step ? step : (size_t)(rand() % 17 + 1), used;
         const unsigned char *b;
@@ -716,6 +729,37 @@ static void t_http(void)
         strcat(hb, "\r\n\r\n");
         feed_all(hb, strlen(hb), 100, 0, g);
         CHECK(g->err == HTTP_E2BIG, "a header over 4 KB");
+    }
+    {   /* D109: a browser's longer head (github.com: 5.9 KB, a 4.5 KB Content-Security-Policy line) */
+        static char hb[80000];
+        strcpy(hb, "HTTP/1.1 200 OK\r\nContent-Security-Policy: ");
+        memset(hb + strlen(hb), 'a', 4500);
+        strcat(hb, "\r\nSet-Cookie: a=b\r\nContent-Length: 2\r\n\r\nok");
+        feed_hmax = 64u << 10;
+        feed_all(hb, strlen(hb), 100, 0, g);
+        CHECK(!g->err && g->status == 200 && g->blen == 2 && !memcmp(g->body, "ok", 2) && g->ends == 1 &&
+              feed_hdrs == 2 && !strcmp(feed_last, "Content-Length"),
+              "a 4.5 KB policy line with a 64 KB head: dropped, the rest read (err %d, %d lines)", g->err, feed_hdrs);
+        feed_all(hb, strlen(hb), 100, 1, g);
+        CHECK(!g->err && g->blen == 2 && feed_hdrs == 2, "... also fed a byte at a time");
+        strcpy(hb, "HTTP/1.1 301 Moved\r\nLocation: http://x/");
+        memset(hb + strlen(hb), 'a', 4500);
+        strcat(hb, "\r\nContent-Length: 0\r\n\r\n");
+        feed_all(hb, strlen(hb), 100, 0, g);
+        CHECK(g->err == HTTP_E2BIG, "a 4.5 KB Location (a field the parser reads) still refused");
+        strcpy(hb, "HTTP/1.1 200 OK\r\n");
+        for (int i = 0; i < 800; i++)
+            strcat(hb, "X-Many: 0123456789012345678901234567890123456789012345678901234567890123456789012345678\r\n");
+        strcat(hb, "\r\n");
+        feed_all(hb, strlen(hb), 100, 0, g);
+        CHECK(g->err == HTTP_E2BIG, "a head over the 64 KB given refused");
+        feed_hmax = 0;
+        strcpy(hb, "HTTP/1.1 200 OK\r\n");
+        for (int i = 0; i < 60; i++)
+            strcat(hb, "X-Many: 0123456789012345678901234567890123456789012345678901234567890123456789012345678\r\n");
+        strcat(hb, "\r\n");
+        feed_all(hb, strlen(hb), 100, 0, g);
+        CHECK(g->err == HTTP_E2BIG, "without hmax, a 5.4 KB head of short lines is refused (4 KB)");
     }
     {
         static const char junk[] = "XTTP/1.1 200 OK\r\n\r\n";
