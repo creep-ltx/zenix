@@ -2138,7 +2138,9 @@ bool html_redraw_box(const html_content *html, struct box *box,
 
 	if (box_anim_hook != NULL && box != zan_box && box->style != NULL &&
 			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
-			box->node != NULL) {
+			box->type != BOX_INLINE && box->node != NULL) {
+		/* (an inline's text is its siblings', not its children's: an
+		 * inline element is not animated; display: inline-block is) */
 		/* (Zenix patch 0032) a running CSS animation: the box drawn
 		 * at its state now (its opacity, offset and transform) */
 		struct box_anim an = { -1, 0, 0, NULL };

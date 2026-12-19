@@ -231,7 +231,7 @@ From: Zenix (2026-12-19).
 +ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)
 --- a/netsurf/content/handlers/css/css.c
 +++ b/netsurf/content/handlers/css/css.c
-@@ -740,6 +740,520 @@ char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
+@@ -740,6 +740,517 @@ char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
  	return out;
  }
  
@@ -616,20 +616,17 @@ From: Zenix (2026-12-19).
 +		zak_html = html;
 +		zak_nr = 0;
 +	}
-+	for (i = 0; i < zak_nr; i++)	/* (one area holding another: kept once) */
-+		if (zak_area[i].x0 <= r->x0 && zak_area[i].y0 <= r->y0 &&
-+				zak_area[i].x1 >= r->x1 && zak_area[i].y1 >= r->y1)
-+			break;
-+	if (i == zak_nr) {
-+		if (zak_nr < ZAK_R)
-+			zak_area[zak_nr++] = *r;
-+		else {			/* (full: the last grown to hold it) */
-+			struct rect *u = &zak_area[ZAK_R - 1];
-+			if (r->x0 < u->x0) u->x0 = r->x0;
-+			if (r->y0 < u->y0) u->y0 = r->y0;
-+			if (r->x1 > u->x1) u->x1 = r->x1;
-+			if (r->y1 > u->y1) u->y1 = r->y1;
-+		}
++	(void) i;
++	if (zak_nr == 0)		/* (one area holding them all: every
++					 * box drawn at the same moment, no
++					 * seams where two areas meet) */
++		zak_area[zak_nr++] = *r;
++	else {
++		struct rect *u = &zak_area[0];
++		if (r->x0 < u->x0) u->x0 = r->x0;
++		if (r->y0 < u->y0) u->y0 = r->y0;
++		if (r->x1 > u->x1) u->x1 = r->x1;
++		if (r->y1 > u->y1) u->y1 = r->y1;
 +	}
 +	if (!zak_sched) {
 +		zak_sched = true;
@@ -752,7 +749,7 @@ From: Zenix (2026-12-19).
  /**
   * Convert CSS data ready for use
   *
-@@ -753,6 +1267,9 @@ static css_error nscss_convert_css_data(struct content_css_data *c)
+@@ -753,6 +1264,9 @@ static css_error nscss_convert_css_data(struct content_css_data *c)
  	if (c->zbuf != NULL) {
  		size_t n = 0, kn = 0;
  		/* (Zenix patch 0031) animations' end states first */
@@ -762,7 +759,7 @@ From: Zenix (2026-12-19).
  		char *k = nscss_animation_ends(c->zbuf, c->zlen, &kn);
  		const char *src = k != NULL ? k : c->zbuf;
  		size_t sn = k != NULL ? kn : c->zlen;
-@@ -1285,6 +1802,10 @@ nserror nscss_init(void)
+@@ -1285,6 +1799,10 @@ nserror nscss_init(void)
  {
  	nserror error;
  
@@ -1852,13 +1849,15 @@ From: Zenix (2026-12-19).
  }
  
  /* a box drawn with rounded corners: 1 its background drawn, 2 its borders, 0 none, -1 failure */
-@@ -2098,6 +2136,35 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2098,6 +2136,37 @@ bool html_redraw_box(const html_content *html, struct box *box,
  	if (html_redraw_printing && (box->flags & PRINTED))
  		return true;
  
 +	if (box_anim_hook != NULL && box != zan_box && box->style != NULL &&
 +			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
-+			box->node != NULL) {
++			box->type != BOX_INLINE && box->node != NULL) {
++		/* (an inline's text is its siblings', not its children's: an
++		 * inline element is not animated; display: inline-block is) */
 +		/* (Zenix patch 0032) a running CSS animation: the box drawn
 +		 * at its state now (its opacity, offset and transform) */
 +		struct box_anim an = { -1, 0, 0, NULL };
@@ -1888,7 +1887,7 @@ From: Zenix (2026-12-19).
  	if (box->style != NULL && box != zro_box && zro_real == NULL &&
  			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
  			box->type != BOX_INLINE && box->parent != NULL) {
-@@ -2120,6 +2187,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2120,6 +2189,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
  			(void) k;
  			zro_cs = cs;
  			zro_sn = sn;
@@ -1896,7 +1895,7 @@ From: Zenix (2026-12-19).
  			zro_clip = *clip;
  			zro_real = ctx->plot;
  			c2.plot = &zro_plot;
-@@ -2163,8 +2231,10 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2163,8 +2233,10 @@ bool html_redraw_box(const html_content *html, struct box *box,
  		/* (Zenix patch 0026) opacity: the box and what it holds
  		 * drawn through zop_plot, mixed with the colour under it */
  		css_fixed op = 0;
@@ -1909,7 +1908,7 @@ From: Zenix (2026-12-19).
  			const struct plotter_table *real = zop_real;
  			unsigned int a = zop_a;
  			colour under = zop_under;
-@@ -2415,7 +2485,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2415,7 +2487,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
  	if (box->style != NULL && box->parent != NULL && box->type != BOX_TEXT && box->type != BOX_INLINE &&
  			box->type != BOX_INLINE_END && !zshadow(ctx, box, &html->unit_len_ctx, scale,
  			x - border_left, y - border_top, x + padding_width + border_right,

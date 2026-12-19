@@ -1121,20 +1121,17 @@ static void zak_want(const struct html_content *html, const struct rect *r)
 		zak_html = html;
 		zak_nr = 0;
 	}
-	for (i = 0; i < zak_nr; i++)	/* (one area holding another: kept once) */
-		if (zak_area[i].x0 <= r->x0 && zak_area[i].y0 <= r->y0 &&
-				zak_area[i].x1 >= r->x1 && zak_area[i].y1 >= r->y1)
-			break;
-	if (i == zak_nr) {
-		if (zak_nr < ZAK_R)
-			zak_area[zak_nr++] = *r;
-		else {			/* (full: the last grown to hold it) */
-			struct rect *u = &zak_area[ZAK_R - 1];
-			if (r->x0 < u->x0) u->x0 = r->x0;
-			if (r->y0 < u->y0) u->y0 = r->y0;
-			if (r->x1 > u->x1) u->x1 = r->x1;
-			if (r->y1 > u->y1) u->y1 = r->y1;
-		}
+	(void) i;
+	if (zak_nr == 0)		/* (one area holding them all: every
+					 * box drawn at the same moment, no
+					 * seams where two areas meet) */
+		zak_area[zak_nr++] = *r;
+	else {
+		struct rect *u = &zak_area[0];
+		if (r->x0 < u->x0) u->x0 = r->x0;
+		if (r->y0 < u->y0) u->y0 = r->y0;
+		if (r->x1 > u->x1) u->x1 = r->x1;
+		if (r->y1 > u->y1) u->y1 = r->y1;
 	}
 	if (!zak_sched) {
 		zak_sched = true;
