@@ -1125,10 +1125,10 @@ int main(int argc, char **argv)
     fl = zt_add(body, zt_list(0, box_item, box_chosen));
     fl->icon = box_icon;
     fl->flags |= ZWF_FILL;
-    fl->sw = (short)zt_px(44);
+    fl->sw = (short)zt_px(36);           /* (D108: 176 -> 144 at 14 lines) */
     right = zt_add(body, zt_vbox());
     right->flags |= ZWF_GROW | ZWF_FILL;
-    static const struct zt_col cols[4] = { { "", 7, ZTC_NOSORT }, { "From", 44, 0 }, { "Subject", 0, 0 }, { "Date", 20, ZTC_RIGHT } };
+    static const struct zt_col cols[4] = { { "", 7, ZTC_NOSORT }, { "From", 36, 0 }, { "Subject", 0, 0 }, { "Date", 20, ZTC_RIGHT } };
     tbl = zt_add(right, zt_table(cols, 4, 0, cell, opened));
     tbl->icon = mark;
     tbl->font = cfont;

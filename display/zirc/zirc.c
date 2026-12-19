@@ -337,10 +337,10 @@ static void places(void)
 {
     px0 = canvas->x; py0 = canvas->y; pw = canvas->w; ph = canvas->h;
     tw = pw * 22 / 100;
-    if (tw < zt_px(30)) tw = zt_px(30);
-    if (tw > zt_px(52)) tw = zt_px(52);
+    if (tw < zt_px(26)) tw = zt_px(26);      /* (D108: 120-208 -> 104-160 at 14 lines) */
+    if (tw > zt_px(40)) tw = zt_px(40);
     struct irc_win *w = cn >= 0 && NET[cn]->live ? NET[cn]->s.w[NET[cn]->s.cur] : 0;
-    mw = members_on && Z && Z->w >= 800 && w && w->kind == IRC_W_CHAN ? zt_px(40) : 0;
+    mw = members_on && Z && Z->w >= 800 && w && w->kind == IRC_W_CHAN ? zt_px(32) : 0;
     cx0 = px0 + tw + 1;
     cx1 = px0 + pw - (mw ? mw + 1 : 0);
     ty = py0;

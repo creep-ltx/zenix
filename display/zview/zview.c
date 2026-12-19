@@ -85,8 +85,8 @@ static int fw0 = -1, fh0;               /* the window's size before full screen 
 static void layout(void)
 {
     U = zt_th.unit;
-    stath = full ? 0 : zt_th.control + 2 * U;
-    infow = show_info && !full ? (W >= 160 * U ? 64 * U : W >= 110 * U ? 48 * U : 0) : 0;
+    stath = full ? 0 : zt_th.bar > 0 ? zt_th.bar : zt_th.control + 2 * U;     /* (D108: the kit's bar) */
+    infow = show_info && !full ? (W >= 160 * U ? 48 * U : W >= 110 * U ? 40 * U : 0) : 0;
     btnw = zt_th.control;
     pvx = 0;
     pvy = 0;

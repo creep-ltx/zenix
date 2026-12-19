@@ -2,8 +2,8 @@
 # zenith-files' checks (sourced by tools/zfiles-test.sh after its runs: $L1 the 800 x 600 run's log, $L2 the 640 x 256
 # run's, $L3 the chipset's, ls_of PATH lists a folder of the image, check NAME STATUS)
 has() { grep -aq "$2" "$1"; }
-has "$L1" 'zenith-files: window [0-9]* at 11,70 inside 380x300, view at 0,28, grid 4x3 cells of 88x64, status' &&
-    has "$L1" 'zenith-files: window [0-9]* at 4\(08\|11\),70 inside 380x300, view at 0,28, grid 4x3 cells of 88x64, status'
+has "$L1" 'zenith-files: window [0-9]* at 11,70 inside 380x300, view at 0,24, grid 4x3 cells of 88x64, status' &&
+    has "$L1" 'zenith-files: window [0-9]* at 4\(08\|11\),70 inside 380x300, view at 0,24, grid 4x3 cells of 88x64, status'
 check "two windows side by side, laid out as the script's clicks expect (no places at 380 pixels: a 4 x 3 grid; b at 411 as asked, or 408 placed before the session was up)" $?
 has "$L1" 'zenith-files: folder /root/zf/a, 6 entries' && has "$L1" 'zenith-files: thumbnail sunset.png'
 check "folder a read (Tool.info paired with Tool), the PNG's thumbnail made by the helper" $?
@@ -38,9 +38,9 @@ has "$L1" "zenith-files: folder /root/zf/big read, $BIGN entries, in" &&
 check "a folder of $BIGN entries read in steps; Shift-Right to its last entry, its filter" $?
 [ "$(grep -ac 'ztgallery: await themed' "$L1")" = 3 ] && [ "$(ls "$OUT"/d[1-5].png 2>/dev/null | wc -l)" = 5 ]
 check "screenshots in Daylight (icons; the list), Heritage and Undercity after live switches, and the big folder" $?
-has "$L2" 'zenith-files: window [0-9]* at [0-9]*,[0-9]* inside 630x186, view at 108,22, list 1x7 cells' &&
+has "$L2" 'zenith-files: window [0-9]* at [0-9]*,[0-9]* inside 630x186, view at 84,19, list 1x8 cells' &&
     [ -s "$OUT/e1.png" ] && [ -s "$OUT/e2.png" ]
-check "640 x 256: the window fits below the panel; the places, then the list (a low window: 7 rows, D108), and the icons (screenshots)" $?
+check "640 x 256: the window fits below the panel; the places, then the list (a low window: 8 rows, D108), and the icons (screenshots)" $?
 grep -a 'zenith-files: window' "$L1" "$L2" | sed -n 's/.*inside \([0-9]*\)x\([0-9]*\), view at \([0-9]*\),\([0-9]*\), [a-z]* \([0-9]*\)x\([0-9]*\) cells of \([0-9]*\)x\([0-9]*\), status \([0-9]*\),.*/\1 \2 \3 \4 \5 \6 \7 \8 \9/p' |
     awk '{ n++; if ($3 + $5 * $7 > $1 || $4 + $6 * $8 > $2 - $9 || $5 < 1 || $6 < 1) bad = 1 } END { exit bad || n < 4 }'
 check "every layout said fits its window (cells inside the view above the status line, at least one row and column)" $?
