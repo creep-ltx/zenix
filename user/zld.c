@@ -1850,6 +1850,9 @@ static void a5scan(struct obj *o, int k, const u8 *c, u32 n, int list, u32 skip)
                 pend[npend++] = name;
             continue;
         }
+        if (!strcmp(name, "_zl_abi_ref"))   /* (crt0-zl.S's version mark: a data word, not code, as mkzexe.py skips it;
+                                         * __zl_abi_6's slot disassembles as an a5 access, D108) */
+            p = hi;
         while (p < hi) {
             int b = 0;
             u32 l = dinsn(c, hi, p, &b);
