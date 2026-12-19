@@ -413,8 +413,8 @@ static int inst_bx, inst_bw;
 static void layout(void)
 {
     int ch = zt_th.control, sbw = zt_th.scrollbar > 0 ? zt_th.scrollbar : 3 * U;
-    hh = ch + 3 * U;
-    sidew = zx_W >= 150 * U ? 60 * U : zx_W >= 100 * U ? 44 * U : 0;
+    hh = zx_head_h();
+    sidew = zx_W >= 150 * U ? 44 * U : zx_W >= 100 * U ? 36 * U : 0;     /* (D108: 240 -> 176 at 14 lines) */
     py0 = hh + (bar.kind ? zx_bar_h() : 0);
     ph = zx_H - py0;
     tabs.x = 3 * U; tabs.y = py0 + 2 * U; tabs.h = ch; tabs.n = 3; tabs.label = tabn; tabs.sel = view;

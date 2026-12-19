@@ -78,6 +78,7 @@ void zx_ftext(int win, const struct dpyfont *f, int x, int y, unsigned fg, int b
 #define ZXB_FLAT 32                     /* no part until hovered (a header's button) */
 #define ZXB_SMALL 64                    /* the label in the small font (a low window's keypad) */
 void zx_button(int x, int y, int w, int h, const char *label, int st, unsigned bg);
+int zx_head_h(void);                    /* a tool's header bar: the kit's bar (D108) */
 int zx_buttonw(const char *label);      /* a button's width for its label */
 struct zx_seg { int x, y, h, n, sel, hot; const char *const *label; short xs[9]; };
 void zx_seg_draw(struct zx_seg *s, unsigned bg);

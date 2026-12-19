@@ -153,7 +153,7 @@ static struct { int x, y, w, h; } card[4], gr[2];   /* the overview's cards, its
 static void layout(void)
 {
     int ch = zt_th.control;
-    hh = ch + 3 * U;
+    hh = zx_head_h();
     cy0 = hh + (bar.kind ? zx_bar_h() : 0);
     int W = zx_W, H = zx_H, pad = 3 * U, gap = 3 * U, cols = W >= 150 * U ? 2 : 1;
     int cw = (W - 2 * pad - (cols - 1) * gap) / cols, top = cy0 + pad, rows = cols == 2 ? 2 : 4;

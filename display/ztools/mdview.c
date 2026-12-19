@@ -76,7 +76,7 @@ static int open_doc(const char *p, int push)
 static void layout(void)
 {
     int ch = zt_th.control, sbw = zt_th.scrollbar > 0 ? zt_th.scrollbar : 3 * U;
-    hh = ch + 3 * U;
+    hh = zx_head_h();
     stath = zx_fh(ZF_SMALL) + 2 * U;
     py0 = hh + (bar.kind ? zx_bar_h() : 0);
     ph = zx_H - py0 - stath;

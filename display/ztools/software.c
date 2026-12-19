@@ -348,7 +348,7 @@ static struct zx_seg tabs;
 static void layout(void)
 {
     int ch = zt_th.control;
-    hh = ch + 3 * U;
+    hh = zx_head_h();
     cy0 = hh + (bar.kind ? zx_bar_h() : 0);
     chk_bw = zx_buttonw("Check for updates");
     upd_bw = zx_buttonw("Update all");
@@ -362,6 +362,7 @@ static void layout(void)
     if (search.w > 60 * U) search.w = 60 * U;
     if (search.w < 20 * U) search.w = 0;
     detx = zx_W >= 150 * U ? zx_W * 11 / 20 : zx_W >= 110 * U ? zx_W / 2 : zx_W;
+    if (detx < zx_W && zx_W - detx > 60 * U) detx = zx_W - 60 * U;  /* (D108: the details at most 60 units, the list the rest) */
     T.x = 0; T.y = cy0; T.w = detx; T.h = zx_H - cy0;
     T.cell = cell; T.colour = colour; T.icon = icon;
     if (bar.field) bar.field = &pass;

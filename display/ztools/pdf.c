@@ -124,7 +124,7 @@ static void compute_scale(void)
 static void layout(void)
 {
     int ch = zt_th.control;
-    hh = ch + 3 * U;
+    hh = zx_head_h();
     sh = zx_fh(ZF_SMALL) + 2 * U;
     int x = zx_W - 3 * U;
     findf.w = zx_W >= 150 * U ? 40 * U : 0;
@@ -141,7 +141,7 @@ static void layout(void)
     pagef.y = (hh - ch) / 2;
     pagef.h = ch;
     bar.x = 0; bar.y = hh; bar.w = zx_W; bar.h = bar.kind ? zx_bar_h() : 0;
-    sidew = sidebar && zx_W >= 120 * U ? 34 * U : 0;
+    sidew = sidebar && zx_W >= 120 * U ? 28 * U : 0;     /* (D108) */
     vx = sidew; vy = hh + bar.h; vw = zx_W - sidew; vh = zx_H - vy - sh;
     sb.x = zx_W - 3 * U; sb.y = vy; sb.w = 3 * U; sb.h = vh;
     compute_scale();

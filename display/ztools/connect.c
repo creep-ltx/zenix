@@ -56,8 +56,7 @@ static int hh, fh, hot = -1, bx[4], bw[4];
 static const char *const bl[4] = { "Add", "Remove", "Open", "Connect" };
 static void layout(void)
 {
-    int ch = zt_th.control;
-    hh = ch + 3 * U;
+    hh = zx_head_h();
     fh = zx_fh(ZF_SMALL) * 2 + 4 * U;
     int x = zx_W - 3 * U;
     for (int i = 3; i >= 0; i--) {
