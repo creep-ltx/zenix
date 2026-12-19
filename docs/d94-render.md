@@ -948,9 +948,8 @@ page was 4,550 pixels wide, its header and hero missing. Five causes, fixed in Z
   flex row shrank below their cards. libcss gives the value as written (`css_computed_min_width_given`).
 - **The hero's heading word by word**: a flex item's given width (a 120-pixel `<object>` whose picture is not there)
   counted 0 in its row's sizes; it now counts its width.
-Left on that page: its pictures come from https hosts the PC's host does not fetch (Firefox's side has them), its
-icons are inline SVG, which the harness's picture does not paint (the host prints a path's first point only; Zenix
-draws them), the Assistent tab's highlight.
+Left on that page: its pictures come from https hosts the PC's host does not fetch (Firefox's side has them), the
+Assistent tab's highlight, the header's buttons 20 pixels further right.
 
 **5. That page's memory with scripts** (round 9: on a 24 MB 68020 the page's DOM and styles left 549 KB, the scripts
 were refused). Measured on the PC (tools/host/browser-host.c's new `MEMSITES=1`: the live bytes by the allocating
@@ -980,7 +979,9 @@ at size 20; the static place of an absolute box inside a label, a 1 x 1 sr-only 
 a Swedish locale read an SVG path's "8.81" as 8, so the host drew no icon with a decimal point (Zenix reads numbers
 as C does). tools/host/browser-host.c learned `WIDE=N` (each box wider than N whose parent is not, with its
 ancestors; `WIDE=-1`: every box with its minimum and maximum) and `MEMSITES=1` (the live bytes by allocating
-caller at the end of the load). New page tailwind4c (the shop's patterns above, written for the harness).
+caller at the end of the load); its "path" lines carry the fill and every corner (curves in 8 steps), and
+tools/browser-render.py paints filled SVG paths (even-odd) into the picture (before, icons counted as missing:
+tailwind4's pixels 98 -> 100 %). New page tailwind4c (the shop's patterns above, written for the harness).
 
 **Sizes** (68k, against D111's build): zenith-web 1,292,184 -> 1,267,280 bytes (-24,904: the SVG part out, the
 stand-in, the table and patch 0035 in) and its part 38,072 bytes, read only by a page with SVG; zenith-web-js
@@ -988,7 +989,7 @@ stand-in, the table and patch 0035 in) and its part 38,072 bytes, read only by a
 screen's path); displayd 108,400 -> 110,764 (+2,364: the chip screen's path); libzt unchanged (99,856).
 
 **Scores** (48 pages, boxes / sizes / pixels): every page of round 9 as it was (anim's pixels +-1, its timing) but
-images (pixels 99 -> 100 %, object-fit); tailwind4c (new) 0/43/79 with D111's build, 89/100/96 now, both
+images (pixels 99 -> 100 %, object-fit) and tailwind4 (pixels 98 -> 100 %, the harness's SVG paths); tailwind4c (new) 0/43/79 with D111's build, 89/100/96 now, both
 browsers. The means: zenith-web 95/97/99, zenith-web-js 97/99/99 (round 9's figures with the PC's front ends in the
 C locale).
 
@@ -1004,8 +1005,7 @@ so after a failed interning (no memory) its clean-up unreferenced an unset slot 
 counts it after; the same command then passes at every cap from 1,700 to 1,900 KB.
 
 **Next round**, in order: the 24 MB 68020 run of prisjakt.nu with
-its scripts (do they start now that their sources go); the HTML source held for the page's life; the harness
-painting SVG paths (the host prints only a path's first point, so icons count as missing); the blitter's merge
+its scripts (do they start now that their sources go); the HTML source held for the page's life; the blitter's merge
 passes for c2p on the stock A1200 (docs/d111-canvas-frames.md 3.2), measured there; round 7's last two: the symbols
 font, filter; tailwind4b's input `size` width; a fixed or sticky box inside a scrolled box (only the page's scroll
 moves them now).

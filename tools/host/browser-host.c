@@ -548,8 +548,38 @@ static nserror p_path(const struct redraw_context *c, const plot_style_t *s, con
 {   /* "path N X Y STROKE": its number of floats, where its first point lands, the stroke colour (section 16) */
     if (quiet || n < 3) return NSERROR_OK;
     (void)c;
-    printf("path %u %d %d %06x\n", n, (int)(t[0] * p[1] + t[2] * p[2] + t[4]), (int)(t[1] * p[1] + t[3] * p[2] + t[5]),
+    printf("path %u %d %d %06x", n, (int)(t[0] * p[1] + t[2] * p[2] + t[4]), (int)(t[1] * p[1] + t[3] * p[2] + t[5]),
            s->stroke_colour == NS_TRANSPARENT ? 0x1000000u : rgb(s->stroke_colour));
+    /* (D113) then its fill and its pieces' corners for tools/browser-render.py: "FILL x,y x,y ... | x,y ..." (curves in
+     * 8 steps; a piece per move) */
+    printf(" %06x", s->fill_colour == NS_TRANSPARENT ? 0x1000000u : rgb(s->fill_colour));
+    float cx = 0, cy = 0;
+#define PT(X, Y) printf(" %d,%d", (int)(t[0] * (X) + t[2] * (Y) + t[4]), (int)(t[1] * (X) + t[3] * (Y) + t[5]))
+    for (unsigned i = 0; i < n;) {
+        int op = (int)p[i];
+        if (op == PLOTTER_PATH_MOVE && i + 2 < n) {
+            printf(" |");
+            cx = p[i + 1], cy = p[i + 2];
+            PT(cx, cy);
+            i += 3;
+        } else if (op == PLOTTER_PATH_LINE && i + 2 < n) {
+            cx = p[i + 1], cy = p[i + 2];
+            PT(cx, cy);
+            i += 3;
+        } else if (op == PLOTTER_PATH_BEZIER && i + 6 < n) {
+            for (int k = 1; k <= 8; k++) {
+                float u = k / 8.0f, v = 1 - u;
+                float x = v * v * v * cx + 3 * v * v * u * p[i + 1] + 3 * v * u * u * p[i + 3] + u * u * u * p[i + 5];
+                float y = v * v * v * cy + 3 * v * v * u * p[i + 2] + 3 * v * u * u * p[i + 4] + u * u * u * p[i + 6];
+                PT(x, y);
+            }
+            cx = p[i + 5], cy = p[i + 6];
+            i += 7;
+        } else
+            i++;                        /* (CLOSE, or a short op) */
+    }
+#undef PT
+    printf("\n");
     return NSERROR_OK;
 }
 static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x, int y, int w, int h, colour bg,
