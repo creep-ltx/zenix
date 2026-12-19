@@ -294,6 +294,7 @@ FAMILIES = [
     ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
     ("zenith-web-js", "JavaScript for Zenith Web: zenith-web-js (QuickJS-ng)", ""),
+    ("zenith-web-js-fpu", "zenith-web-js built for the FPU: faster JavaScript on 68881/2 and Emu68", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -459,6 +460,9 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                ("f", 0o644, "ports/netsurf/zenix/web.app", "/usr/share/zenith/apps/web.app")],
                 # DESIGN D82 section 14: the browser again with JavaScript (zenith-web hands its pages to it)
                 "zenith-web-js": [("f", 0o755, "build:zenith-web-js.zx", "/bin/zenith-web-js")],
+                # DESIGN D105 9: the same built for the FPU (make FPU=1); zenith-web starts it where the kernel keeps an
+                # FPU for processes, the soft build hands over to it
+                "zenith-web-js-fpu": [("f", 0o755, "build:zenith-web-js-fpu.zx", "/usr/lib/fpu/zenith-web-js")],
                 # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
                 "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
                                ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),
@@ -479,7 +483,8 @@ FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["
                "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"],
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],
                "zenith-transfer": ["zenith", "ssh"], "zenith-calendar": ["zenith", "tls"],
-               "zenith-player": ["zenith", "sound"], "zenith-web": ["zenith", "tls"], "zenith-web-js": ["zenith-web"]}
+               "zenith-player": ["zenith", "sound"], "zenith-web": ["zenith", "tls"], "zenith-web-js": ["zenith-web"],
+               "zenith-web-js-fpu": ["zenith-web-js"]}
 
 
 def extra_src(build, src):

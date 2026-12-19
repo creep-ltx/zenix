@@ -18,14 +18,24 @@ DESCRIPTION
     every start while "Always use JavaScript" (Shift+F6) is on. F6 here
     hands the page back to zenith-web. The toolbar says "JavaScript".
 
+    The package zenith-web-js-fpu holds the same program built for the
+    FPU (/usr/lib/fpu/zenith-web-js). Where the kernel keeps an FPU for
+    processes (a 68881 or 68882, the PiStorm's Emu68), zenith-web starts
+    that build, and zenith-web-js started by name hands over to it at
+    once; numbers in scripts then cost far less. ZENIX_NOFPU=1 in the
+    environment keeps the soft-float build. The FPU build named directly
+    on a machine without such an FPU says "this build needs an FPU" and
+    ends with status 126.
+
 OPTIONS
     As zenith-web(1).
 
 EXIT STATUS
-    As zenith-web(1).
+    As zenith-web(1); 126 when the FPU build cannot run here.
 
 FILES
     /bin/zenith-web-js              the program
+    /usr/lib/fpu/zenith-web-js      its FPU build (zenith-web-js-fpu)
     /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
     ~/.config/zenith-web/settings   javascript, script-time,
                                     script-memory (zenith-web(1))
@@ -33,6 +43,12 @@ FILES
                                     window (N 1 to 8, used in turn)
 
 NOTES
+    The FPU build: DESIGN D105 (docs/d105-fpu.md). A real 68040 or
+    68060 keeps the soft-float build until Motorola's FPSP is loaded by
+    the kernel (a later step). On the PiStorm the cracktro's sound mixer
+    rendered 1.7 to 1.9 times as many frames a second with it (D105
+    section 13).
+
     Step 3 of DESIGN D82 (docs/d82-browser.md sections 14 and 15: the
     sizes and the memory). It takes about 0.8 MB more than zenith-web on
     disk, and each page's scripts about 0.6 MB or more; a React app
@@ -86,4 +102,5 @@ NOTES
     are dropped.
 
 SEE ALSO
-    zenith-web(1), sndd(8), docs/d82-browser.md, docs/d90-modern-web.md
+    zenith-web(1), sndd(8), docs/d82-browser.md, docs/d90-modern-web.md,
+    docs/d105-fpu.md
