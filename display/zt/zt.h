@@ -87,9 +87,20 @@ struct zt_theme {
     /* D70 stage 13: the editor's colours (syntax-NAME, editor-line, editor-gutter; a theme without them: made from its
      * field, text and accent colours) */
     unsigned syn[11];
-    /* D108 step 2 (docs/d108-ui-rework.md 4, __zl_abi_6): heights from the UI font, for the hand-drawn programs too:
-     * a window's inside to its first widget, a header/path/find/inline bar, a status line */
+    /* (the end: frozen at this size, D74. Programs keep a struct zt_theme of their own, so it never grows again; the
+     * kit's newer values are in zt_lk below. D108 step 2's margin, bar and status stood here under __zl_abi_6 and moved
+     * to zt_lk with __zl_abi_7, docs/d112-zenith-prefs.md 5) */
+};
+/* D112 (docs/d112-zenith-prefs.md 5): the look in use, beside zt_th. Only the kit allocates it, so it grows at its end
+ * (__zl_abi_N marks each growth); programs read it */
+struct zt_look {
+    /* D108 step 2 (docs/d108-ui-rework.md 4): heights from the UI font, for the hand-drawn programs too: a window's
+     * inside to its first widget, a header/path/find/inline bar, a status line (pixels at the scale) */
     short margin, bar, status;
+    short pad_;
+    /* D112 step 1: a check of every look line the settings had when last read (zt_prefs_read, the theme's load), the
+     * "@NAME" lines of every program included: the session publishes again when it changed */
+    unsigned sum;
 };
 enum { ZS_KEYWORD, ZS_TYPE, ZS_COMMENT, ZS_STRING, ZS_NUMBER, ZS_PREPROC, ZS_SPECIAL, ZS_ADD, ZS_DELETE, ZS_LINE,
        ZS_GUTTER, ZS_N };
@@ -296,6 +307,7 @@ struct zt_win *zt_choose(const char *title, const char *dir, const char *name, i
 
 /* ---- the program ---- */
 extern struct zt_theme zt_th;           /* the theme in use */
+extern struct zt_look zt_lk;            /* (D112) the look in use: zt_th's companion, filled by the kit's theme load */
 extern struct dpycaps zt_caps;
 extern struct dpyfont zt_font[ZF_N];    /* the theme's fonts (their ids in the server's table) */
 extern int zt_rgb;                      /* the server draws Zenith's orders (DPYCAP_SHARED) */

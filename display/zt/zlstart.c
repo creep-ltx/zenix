@@ -23,5 +23,8 @@ const unsigned char __zl_abi_3 = 3;
 const unsigned char __zl_abi_4 = 4;
 /* D78 (docs/d78-media.md 5): dpy_pixels exported (DPY_PIXELS, a new request): a program using it needs this library */
 const unsigned char __zl_abi_5 = 5;
-/* D108 (docs/d108-ui-rework.md 5): zt_theme grew by margin, bar and status */
+/* D108 (docs/d108-ui-rework.md 5): zt_theme grew by margin, bar and status (against D74's freeze: D112 put it back; a
+ * library since keeps the three values after zt_th's storage for programs built against this mark) */
 const unsigned char __zl_abi_6 = 6;
+/* D112 (docs/d112-zenith-prefs.md 5): zt_theme back at its frozen size, zt_lk exported (margin, bar, status) */
+const unsigned char __zl_abi_7 = 7;

@@ -247,3 +247,8 @@ dpy_pixels
 __zl_abi_5
 # D108 (docs/d108-ui-rework.md 5): zt_theme grew (margin, bar, status: heights from the UI font)
 __zl_abi_6
+# D112 (docs/d112-zenith-prefs.md 5): zt_theme back at its D74 size (a program's own copy is never written past); the
+# look in use, zt_lk, holds D108's margin, bar and status (the library still keeps them after zt_th for programs built
+# against __zl_abi_6). A program built now refuses an __zl_abi_6 library, whose theme reader writes past the smaller struct
+zt_lk
+__zl_abi_7

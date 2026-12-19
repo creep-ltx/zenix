@@ -9,7 +9,19 @@
 #include "ztint.h"
 #include "../keys.h"
 
-struct zt_theme zt_th;
+/* the theme in use. D112 (docs/d112-zenith-prefs.md 2.3, 5): programs built against __zl_abi_6 read margin, bar and
+ * status right after the struct (zt_theme had grown, against D74's freeze); its storage keeps them there for those, the
+ * struct itself is back at its frozen size and the values are zt_lk's */
+static struct zt_th6 { struct zt_theme t; short margin, bar, status; } zt_th6;
+extern struct zt_theme zt_th __attribute__((alias("zt_th6")));
+struct zt_look zt_lk;
+/* D108 step 2's heights from the step s (theme.c, after the kit's own theme was read): zt_lk's, and the old place's */
+void zt__look_heights(int s)
+{
+    zt_lk.margin = zt_th6.margin = (short)((3 * s + 1) / 2);
+    zt_lk.bar = zt_th6.bar = (short)(zt_th.control + s);
+    zt_lk.status = zt_th6.status = (short)(zt_th.font[ZF_SMALL].size + s);
+}
 struct dpycaps zt_caps;
 struct dpyfont zt_font[ZF_N];
 int zt_rgb;
@@ -288,6 +300,8 @@ int zt_open(const char *prog)
     int r = dpy_open(prog);
     if (r < 0)
         return r;
+    if (prog && strlen(prog) < sizeof zt__prog)  /* (D112: whose "@NAME" look lines count) */
+        strcpy(zt__prog, prog);
     dpy_batch(65536);                   /* (D70 29: a change is one batch, never seen half drawn) */
     theme_load();
     return 0;
@@ -651,7 +665,7 @@ static void place(struct zt_w *w, int x, int y, int W, int H)
         }
     }
 }
-static int margin(void) { return zt_th.margin; }    /* (D108: from the font) */
+static int margin(void) { return zt_lk.margin; }    /* (D108: from the font) */
 static void layout(struct zt_win *z)
 {
     measure(z->root);

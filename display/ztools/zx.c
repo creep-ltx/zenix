@@ -491,8 +491,8 @@ void zx_field_paste(struct zx_field *f)
 }
 
 /* ================================================================ the inline bar */
-int zx_bar_h(void) { return zt_th.bar > 0 ? zt_th.bar : zt_th.control + 2 * U; }    /* (D108: the kit's bar) */
-int zx_head_h(void) { return zt_th.bar > 0 ? zt_th.bar : zt_th.control + 3 * U; }   /* a tool's header (D108) */
+int zx_bar_h(void) { return zt_lk.bar > 0 ? zt_lk.bar : zt_th.control + 2 * U; }    /* (D108: the kit's bar) */
+int zx_head_h(void) { return zt_lk.bar > 0 ? zt_lk.bar : zt_th.control + 3 * U; }   /* a tool's header (D108) */
 void zx_bar_set(struct zx_bar *b, int kind, const char *fmt, ...)
 {
     b->kind = kind;

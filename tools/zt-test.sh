@@ -18,6 +18,8 @@
 #    row chosen by a double click, a column widened by dragging its header's line, segments, an inline bar's button and
 #    its time running out, a canvas's press in its own coordinates, a secret field; dumped in the three themes
 #    (OUT/zt-kit-THEME.png). ztgallery runs as a ZEXL program on /lib/libzt.1 (D72 2)
+#  - (D112 steps 0-1, docs/d112-zenith-prefs.md 4.1-4.3, in the kit part) the look's lines: D108's heights in zt_lk,
+#    "spacing", a program's own "@ztgallery" lines and not another's, a line only in /etc/zenith, the lines' check
 # usage: tools/zt-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zt-serial}
@@ -183,6 +185,16 @@ theme undercity
 dump /root/zt/k-undercity.raw
 theme heritage
 dump /root/zt/k-heritage.raw
+look before
+etcline font-head go-medium 16
+setline spacing -1
+setline @ztgallery row-spacing 2
+setline @zenith-other font-ui go 20
+reload
+look after
+setline @ztgallery font-ui go 11
+reload
+look own
 quit
 EOS
 {
@@ -327,6 +339,42 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     done
     [ -s "$OUT/zt-kit-daylight.png" ] && [ -s "$OUT/zt-kit-undercity.png" ] && [ -s "$OUT/zt-kit-heritage.png" ]
     check "kit: the window dumped in the three themes (OUT/zt-kit-THEME.png)" $?
+    # D112 steps 0-1 (docs/d112-zenith-prefs.md 4.1-4.3): the look's lines read with the settings, line by line
+    python3 - "$L" <<'EOF'
+import re, sys
+looks = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: look unit (\d+) control (\d+) row (\d+) pad (\d+) gap (\d+) margin (\d+) bar (\d+) '
+                  r'status (\d+) scrollbar (\d+) fonts ((?:\S+/\d+ ){7})sum ([0-9a-f]{8}) (\w+)', ln)
+    if m:
+        v = [int(x) for x in m.groups()[:9]]
+        fonts = [(f.split('/')[0], int(f.split('/')[1])) for f in m.group(10).split()]
+        looks[m.group(12)] = dict(zip('unit control row pad gap margin bar status scrollbar'.split(), v), fonts=fonts,
+                                  sum=m.group(11))
+ok = True
+def check(c, what):
+    global ok
+    print(('PASS ' if c else 'FAIL ') + what)
+    ok &= bool(c)
+b, a, o = looks.get('before'), looks.get('after'), looks.get('own')
+check(b and a and o, 'look: the kit said its look before and after the lines (%s)' % ' '.join(sorted(looks)))
+if b and a and o:
+    F, s = b['fonts'][0][1], b['unit']
+    check(b['margin'] == (3 * s + 1) // 2 and b['bar'] == b['control'] + s and b['status'] == b['fonts'][4][1] + s,
+          'look: D108\'s margin, bar and status in zt_lk from the step (%d %d %d, step %d)' % (b['margin'], b['bar'], b['status'], s))
+    s1 = s - 1
+    want = dict(unit=s1, control=F + s1 + 2, row=max(F + s1, 18) + 2, margin=(3 * s1 + 1) // 2)
+    got = {k: a[k] for k in want}
+    check(got == want, 'look: "spacing -1" moves the step, "@ztgallery row-spacing 2" adds to a row (%s, the model %s)' % (got, want))
+    check(a['bar'] == a['control'] + s1, 'look: the bar follows the step (%d)' % a['bar'])
+    check(a['fonts'][5] == ('go-medium', 16), 'look: a line only in /etc/zenith counts (font-head go-medium 16: %s/%d)' % a['fonts'][5])
+    check(a['fonts'][0][1] == F, 'look: another program\'s "@zenith-other font-ui go 20" is not this one\'s (%d)' % a['fonts'][0][1])
+    check(a['sum'] != b['sum'], 'look: the look lines\' check changed (%s -> %s)' % (b['sum'], a['sum']))
+    check(o['fonts'][0] == ('go', 11) and o['fonts'][1][1] == 11 and o['fonts'][2][1] == 11,
+          'look: the program\'s own "@ztgallery font-ui go 11" sets its text size, and the bold and title fonts follow (%s)' % o['fonts'][:3])
+sys.exit(0 if ok else 1)
+EOF
+    [ $? = 0 ] || pass=0
 fi
 if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zt-*.png "$ZT_SHOTS/"; fi
 exit $((1 - pass))

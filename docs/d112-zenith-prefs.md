@@ -1,7 +1,8 @@
 # D112: Zenith's look set by the user - global and per program, the MUI way, fast and lean
 
-Revision 1, 2026-12-19, branch `d112-zenith-prefs`: the design before any code (phase 1: this note only). The
-partner's words (docs/decisions.md 2026-12-19, "Zenith customisable, the MUI way, fast and lean"): "When designing
+Revision 1, 2026-12-19, branch `d112-zenith-prefs`: the design before any code. Approved the same day by the main
+session (delegated, docs/decisions.md: questions 1 and 2 as proposed, 3 to the partner; a step 0 first, section 7).
+The partner's words (docs/decisions.md 2026-12-19, "Zenith customisable, the MUI way, fast and lean"): "When designing
 Zenith UI, think customizability, think MUI (but fast and lean)." Approved as a direction: the user sets the look
 (fonts per kind of text, spacing, frames, backgrounds, bar sizes and the like) globally and per program, as MUI's
 preferences do; the kit stays small and fast (settings read once, no cost for programs that use the defaults, no
@@ -24,6 +25,10 @@ Facts marked *read* come from this branch's code; *proposed* is this note's desi
   today: this design makes it once). Drawing never looks a setting up: every setting becomes one of the numbers and
   colours the kit already draws from. A change in the new program **Look** reaches every running program at once,
   through the theme broadcast Zenith already has; no program restarts.
+- **Skins** (section 4.8, the partner's MorphOS scope): a folder of pictures over the theme can replace every part
+  (buttons, fields, scroll bars, menus), the window borders, title bars and gadgets, and put gradients, patterns or
+  pictures behind windows, groups, buttons, lists, the panel and menus. They are decoded and uploaded once by the
+  session; a user with no skin pays nothing for them.
 - A program that uses the defaults pays nothing it does not pay today: a few dozen bytes of the kit's data, no
   extra file, no extra drawing work.
 
@@ -116,32 +121,34 @@ by the session or the server for all programs), **P** = may also be set per prog
 | `title-height auto\|N` | `auto` (D108 step 4: title font + s + 4, 22 at 14 lines) | G | the window title bars (the frame picture stretched, section 4.6) |
 | `colour-ROLE #RRGGBB` | the theme's | P | one of the 22 colours (`colour-window`, `colour-text`, `colour-select`, ...); `accent` keeps its line |
 
-**Tier B: frames, buttons, lists, scroll bars**
+**Tier B: frames, buttons, lists, scroll bars (planned, section 7 steps 4 and 9)**
 
 | Line | Values | | Becomes |
 |---|---|---|---|
-| `button-style picture\|flat\|line\|plain` | `picture` | P | buttons: the theme's pictures; a fill and an edge (today's fallback); only an edge on the window's colour; nothing until the pointer is over it (toolbar style) |
+| `button-style picture\|flat\|line\|plain` | `picture` | P | buttons: the theme's (or the skin's) pictures; a fill and an edge (today's fallback); only an edge on the window's colour; nothing until the pointer is over it (toolbar style) |
 | `frame-field`, `frame-list`, `frame-group` `picture\|flat\|line\|none` | `picture` | P | the same choice for fields, lists and groups (cards) |
 | `scrollbar N` | the rule's (F - 2, at least 10) | P | the scroll bars' width, 6..32 |
-| `scrollbar-style picture\|flat\|thin` | `picture` | P | `thin`: no track, a narrow thumb of half the width |
+| `scrollbar-style picture\|flat\|thin` | `picture` | P | `thin`: no track, the thumb alone |
+| `slider-style`, `menu-style`, `tab-style` `picture\|flat\|line` | `picture` | P (menus G) | the same choice for sliders, the panel's menus and tabs |
 | `window-margin N` | the rule's (3s+1)/2 | P | a window's inside to its first widget (MUI's window spacing) |
 | `group-gap N` | the rule's `s` | P | between widgets in a box (MUI's group spacing) |
 | `menu-row N` | the rule's row | G | the panel's menus' rows |
+| `list-stripes yes\|no` | `no` | P | every second row of a list or a table a shade darker |
 
-**Tier C: only if the partner wants them after seeing A and B (question 3)**
+**Tier C: MorphOS depth, everything customisable (planned, section 7 steps 5-8 and 10; the partner 2026-12-19)**
 
 | Line | Values | | Becomes |
 |---|---|---|---|
-| `background-window`, `background-group` `theme\|#RRGGBB\|pattern NAME` | `theme` | G for patterns, P for colours | a colour is tier A's `colour-window`/`colour-group`; a pattern is a small tile picture (`/usr/share/zenith/patterns/NAME.png` or the user's `~/.config/zenith/patterns/`) published once by the session as a named image |
-| `title-align centre\|left` | the theme's `title-centre` | G | the title's place |
-| `gadgets right\|left` | the theme's | G | the close, minimise, zoom gadgets mirrored |
+| `background-CLASS theme\|#RRGGBB\|gradient #RRGGBB #RRGGBB [down\|across]\|pattern FILE\|picture FILE [fill\|centre\|tile]` for CLASS `window`, `group`, `button`, `list`, `field`, `panel`, `menu` | `theme` | G for pictures, P for colours and gradients (4.8) | a class's background; a gradient or a picture is made once into a named image by the session (4.8) |
+| `skin NAME` | none | G | a skin folder over the theme: any part's picture, the window decorations, backgrounds (section 4.8) |
+| `title-height auto\|N`, `title-align centre\|left`, `gadgets right\|left`, `gadget-gap N` | the theme's (or the skin's) | G | the title bar's height, the title's place, the gadgets' side and spacing |
+| `border N` | the theme's frame | G | the window border's width (1-16, sides and bottom; the frame picture's edges stretched) |
 | `tooltip-delay N` | tenths | P | when the kit grows tooltips |
 
-Not settable, on purpose: the theme's pictures one by one (a theme is the place for that: copy it to
-`~/.config/zenith/themes/` and run tools/mkthemes.py's way), the font roles' number (fixed, section 5), the window
-title bar per program (the frame is the window manager's, one for all: a per-program frame would be a server change
-and a frame picture per program in chip or fast RAM), a cycle gadget's popup (the kit has none: segments and radios;
-when one is added its setting comes with it).
+Not settable, on purpose: the font roles' number (fixed, section 5), the window decorations per program (the frame
+is the window manager's, one for all: a per-program frame would be a server change and a frame picture per program),
+a cycle gadget's popup (the kit has none: segments and radios; when one is added its style line comes with it, as
+`cycle-style`).
 
 ### 4.2 Storage (*proposed*)
 
@@ -279,6 +286,57 @@ The window at 640 x 256 (11-line text, `s` 3: controls 16, rows 14, bars 19, sta
 - Keys: the One-system set (`~/.config/zenith-look/keys`, `-K`, `?`/F1, Esc, `q`), typed letters search the rows as in
   Settings. `--help`, `--version`, a usage line with status 2.
 
+### 4.8 Skins: pictures for everything, MorphOS depth (*proposed*; the partner 2026-12-19)
+
+The partner: "MUI as in MorphOS, where EVERYTHING is customizable, even the window borders." A **skin** is a folder
+of pictures and lines laid over the theme: whatever it holds replaces the theme's, whatever it lacks stays the
+theme's. The cost rule holds: without a `skin` line and without picture backgrounds nothing below is read, decoded
+or uploaded.
+
+- **The folder**: `~/.config/zenith/skins/NAME/` before `/usr/share/zenith/skins/NAME/` (as themes:
+  theme.c's `~/.config/zenith/themes/` before `/usr/share/themes/`). Chosen with `skin NAME` (a global line);
+  `skin none` or no line: the theme alone.
+- **What it holds**:
+  - `skin`: a text file of `setting value` lines: the theme file's frame lines (`frame L T R B`, `title N`,
+    `title-band Y0 Y1`, `corners`, `title-centre`, `title-pad`, `gadget close|min|zoom left|right X`, `gadget-y`,
+    `shadow`, `inset PART L T R B`, `outset PART N`) and any look line of 4.1 (its defaults, under the user's lines:
+    layer order kit rule, theme, skin, system, user, `@NAME`).
+  - Pictures under the part names the kit already knows (`frame-active.png`, `gad-close-n.png` ...,
+    `button-normal.png`, `field-focus.png`, `scroll-thumb.png`, `slider-knob.png`, `menu.png`, `tab-active.png`, every
+    `zt_partname`): each one there replaces the theme's for every program.
+  - New decoration pictures, all optional: `title-active.png`, `title-inactive.png` (the title bar's band, laid into
+    the frame picture before upload, 4.6), `border-active.png`/`border-inactive.png` (the sides and bottom), and the
+    backgrounds `bg-window.png`, `bg-group.png`, `bg-button.png`, `bg-list.png`, `bg-panel.png`, `bg-menu.png` (a
+    `background-CLASS picture` line names which and how: fill, centre, tile).
+  - 8-bit RGBA PNG, as the themes' (the MorphOS skins' `.mim` pictures are PNG too, knowledge base
+    `amiga/morphos-mui-themes.md`: an importer could take theirs later; not planned).
+- **Made once, cached**: the session (the window manager) decodes a skin's pictures when it publishes, as it does a
+  theme's, through the same path: the pack (`pack.1x`, made by a host tool for skins that ship, as
+  tools/mkthemes.py's `write_pack`) or the cache `~/.cache/zenith/NAME.1x` (theme.c `ztc_*`), whose stamp then also
+  covers the skin folder's files. A gradient (`background-CLASS gradient A B down|across`) is drawn once by the
+  session into a small picture (16 x 256 down, 256 x 16 across) and stretched by the server (`O_NINE`, insets 0);
+  a pattern is made a tile of at least 128 x 128 (`zt_tile_px`, as the wallpaper's).
+- **Uploaded and named once**: the session uploads every picture once and names it (`DPY_IMAGE_NAME`): the parts
+  under their existing names `zt/PART` (so every program, even an old one, draws the skin's buttons without knowing
+  skins exist), the backgrounds as `zt/bg-CLASS` (new names: the image names are free text, no claim). Programs find
+  a name when they first draw it (`partid`, zt.c), as now.
+- **Window decorations need no protocol change** for what is listed here: `struct dpystyle2` already carries the frame
+  pictures (active, inactive) drawn as a nine-part picture, the borders' widths (`left`, `right`, `top`, `bottom`,
+  0-64), the title bar's height, the corners, nine gadget pictures and their places (`gad[9]`, `gadx[3]`), the title's
+  colours and font. A title bar picture or gradient and border pictures are composed by the session into the frame
+  picture before upload. **Flagged, additive, only if a skin needs them (claimed in docs/claims.md when built):** a
+  `struct dpystyle2` flag bit `DS2_TILE` 2 (the frame picture's top and side middles repeated, not stretched: a
+  patterned title bar at any width) and a longer `struct dpystyle2` (its `size` grows; an older server takes the first
+  `DPYSTYLE2_FIRST` bytes) with more gadgets (iconify, depth) and a title text shadow colour. Neither is needed for
+  the first skin steps.
+- **Backgrounds in the kit, no lookup per draw**: at the theme's load the kit notes, for each class, whether it has a
+  background picture (a byte per class in `zt_lk`, found by name once). Where it fills a background today
+  (`zt_fill` of the window's, a group's, a list's colour) it draws the named image instead when the byte says so: one
+  byte tested, the same as a style. Per program (`@NAME background-window ...`): colours and gradients only; a
+  picture per program would be one more upload for one program, so its pictures are the skin's (global).
+- **Memory**: each picture is held once, in the display server (fast RAM), counted against the session's `imgmax`
+  (`DPY_CAPS`). Look says a skin's size before it is chosen (its pictures' pixels x 4 bytes).
+
 ## 5. Interfaces (*proposed*; checked against docs/frozen-interfaces.md)
 
 - **libzt, additive only** (new export slots appended to display/zt/libzt.exports, `__zl_abi_7`):
@@ -313,25 +371,36 @@ The window at 640 x 256 (11-line text, `s` 3: controls 16, rows 14, bars 19, sta
 | each Zenith program's data | `zt_lk` about 40 bytes, the `flat[]` copy 104 bytes |
 | `zenith` (64,120 bytes) | D108 steps 3-4 as D108 estimated (under 300 bytes) plus the bottom position, the sum and the style resend: under 1.2 KB |
 | `zenith-look` (new) | 20-28 KB `.zx` (Settings' 68 KB holds eleven panes, the keyring and the screen modes; Look is one kind of row); on disk only, loaded when opened |
-| tier C patterns | a tile picture each (1-4 KB), in the server only when chosen |
+| backgrounds, skins | in the server only when chosen: a gradient 16 KB (16 x 256 x 4), a pattern tile 64 KB at most (128 x 128 x 4), a skin's pictures their pixels x 4 (Look says it); the session's code for them about 2 KB, the kit's background byte test about 0.3 KB |
 
 ## 7. The order of work (small steps, each visible on its own; my hours)
 
-1. **One reader, the per-line rule, `zt_lk`, the session's sum and resend; `spacing`, `row-spacing`, the font roles'
-   lines.** A line typed into the settings file and `kill -HUP` of the session shows in every open program. Tests
-   below. (5 h)
-2. **The panel (D108 step 3) with `panel-height`, `panel-position`, `panel-buttons`, `menu-row`.** (4 h; the bottom
-   place 2 h more once its area rule is read)
-3. **Title bars (D108 step 4) with `title-height`.** (4-5 h)
-4. **Colours per role and the `@NAME` lines; `zt_look_as`.** (3 h)
-5. **Frames and buttons (`button-style`, `frame-*`), scroll bars, `window-margin`, `group-gap`.** (3 h)
-6. **`zenith-look`**: Text, Spacing, Top bar, Windows, Colours first, then Frames, Lists and Programs; Settings'
-   button, the session's `look` action; its manual page, docs/commands.md, docs/features.md. (10 h)
-7. **The pictures for the partner** (D108's script: the default look, a dense look, a roomy look, one program with
-   its own) and the developer guide's section on the look. (1 h)
-8. **Tier C**, only after the partner has seen 1-7 and asked for it (question 3). (4 h)
+Reordered 2026-12-19 for the partner's MorphOS scope (decisions.md): the steps keep something visible in each, the
+cheap settings first, then the pictures.
 
-About 32 hours for 1-7. Steps 1-3 alone give the partner the fonts, the spacing and the bars.
+0. **`struct zt_theme` back at its frozen size** (section 2.3 item 3): D108's `margin`, `bar`, `status` into `zt_lk`,
+   `__zl_abi_7`, the library keeping the three values after `zt_th` for programs built against `__zl_abi_6`. (1 h)
+1. **One reader, the per-line rule, `zt_lk`, the session's check; `spacing`, `row-spacing`, the font roles' lines,
+   `@NAME` lines.** (5 h)
+2. **The panel (D108 step 3) with `panel-height`, `panel-buttons`, `menu-row`.** (3 h)
+3. **Colours per role** (`colour-ROLE`, global and per program). (2 h)
+4. **Frames and buttons (`button-style`, `frame-*`), scroll bars (`scrollbar`, `scrollbar-style`),
+   `window-margin`, `group-gap`.** (3 h)
+5. **Title bars (D108 step 4) with `title-height`, `title-align`, `gadgets`, `border`.** (5 h)
+6. **The panel at the bottom** (`panel-position`; the session's placing area, the menus and the clock's calendar
+   upwards). (3 h)
+7. **Backgrounds: gradients and patterns** (`background-CLASS`, the session's made-once pictures, the kit's byte per
+   class) for windows, groups, buttons, lists, the panel and menus. (5 h)
+8. **Skins** (section 4.8): the folder, `skin NAME`, parts and decorations replaced, the pack and cache, one sample
+   skin made by a host tool. (6 h)
+9. **The rest of tier B**: `slider-style`, `menu-style`, `tab-style`, `list-stripes`. (2 h)
+10. **`zenith-look`** (4.7) with every category, Skins among them (each skin's preview and size); Settings' button,
+   the session's `look` action; its manual page, docs/commands.md, docs/features.md. (12 h)
+11. **The cheaper resend** (4.4: `DPY_WM_STYLE2` again without uploads when only look lines changed) and the start
+   cost measured on the A1200. (2 h)
+12. **The pictures for the partner** and the developer guide's section on the look and skins. (1 h)
+
+About 50 hours. The additive protocol items of 4.8 are built only if a skin needs them, each flagged then.
 
 **Tests** (each step's in its commit; FS-UAE fast mode; no speed claims from it):
 
@@ -369,4 +438,42 @@ About 32 hours for 1-7. Steps 1-3 alone give the partner the fonts, the spacing 
    program.)
 3. **Patterns.** MUI lets you put picture patterns behind windows and groups. Zenith can do plain colours for
    everything at no cost; patterns cost a little memory and drawing time. Worth having, or are colours enough?
-   (Proposed: colours now; patterns only if you want them after seeing the rest.)
+   (Proposed: colours now; patterns only if you want them after seeing the rest.) **Answered by the partner
+   (2026-12-19): yes, and more: "MUI as in MorphOS, where EVERYTHING is customizable, even the window borders"
+   (tier C and section 4.8).**
+
+## 10. As built
+
+### 10.1 Step 0: `struct zt_theme` back at its frozen size (2026-12-19)
+
+- display/zt/zt.h: `struct zt_theme` ends with `syn[11]` again (its D74 size); the new `struct zt_look` (`margin`,
+  `bar`, `status` first) and `extern struct zt_look zt_lk`; display/zt/libzt.exports appends `zt_lk` and
+  `__zl_abi_7` (display/zt/zlstart.c).
+- display/zt/zt.c: `zt_th`'s storage is `struct zt_th6` (the struct and the three shorts after it, `zt_th` an alias
+  of it), so a program built against `__zl_abi_6` still reads D108's three heights where it expects them;
+  `zt__look_heights` writes them into `zt_lk` and there. display/zt/theme.c calls it only when it reads the kit's own
+  `zt_th`: a program's own `struct zt_theme` is never written past.
+- The programs read `zt_lk.margin`, `zt_lk.bar`, `zt_lk.status` (ztw.c, zt.c, edit, settings, files, mail, the tools'
+  zx.c and shot, the viewer, ztgallery). docs/frozen-interfaces.md says it (the D108 item and a D112 item), the
+  developer guide names `zt_lk`.
+
+### 10.2 Step 1: one reader, line by line, the first look lines (2026-12-19)
+
+- display/zt/theme.c `prefs_load`: `/etc/zenith` first, then the user's file, each read once (16 KB at most, as the
+  writer), every line applied in turn so the user's wins and a line only the system's file has still counts; the
+  user's `start` lines replace the system's. `zt_prefs_read` keeps its meaning and return values (0 the user's file
+  read, 1 only the system's, -ENOENT none). `zt_theme_read` reads the settings once (they were read twice: for the
+  theme's name through `zt_settings`, then for the fonts), into a block from the heap (no 1.4 KB on the stack).
+- The look's lines (section 4.1, tier A's first): `font-bold`, `font-title`, `font-head`, `font-small`,
+  `font-italic` `NAME [SIZE]` (a size wins over the rule; none, the rule's), `spacing -2..4` (the step moved, at
+  least 1), `row-spacing 0..8`; and with `@NAME ` before them a program's own (`font-ui` and `font-mono` too). The
+  name is the one the program gives `zt_open` (`zt__prog`).
+- `zt_lk.sum`: a check of every look line read (every program's `@` lines included). The session (zenith.c
+  `settings_again`) publishes the theme again on SIGHUP when it changed, as when the theme's settings change; every
+  program then reads its look at `DPYS_THEME`. (The cheaper resend of section 4.4, `DPY_WM_STYLE2` without the
+  pictures, is not built yet: a look change costs a theme publish from the pack.)
+- ztgallery: `look`, `setline`, `etcline`, `reload` (display/test/ztgallery.c's list). tools/zt-test.sh's kit part:
+  the heights in `zt_lk` from the step, `spacing -1` and `@ztgallery row-spacing 2` against the formulas,
+  `@zenith-other` lines not taken, a line only in `/etc/zenith` taken, the check changed, `@ztgallery font-ui go 11`
+  making every role follow.
+- Size (measured): /lib/libzt.1 99,936 -> 101,488 bytes (+1,552) for step 1.

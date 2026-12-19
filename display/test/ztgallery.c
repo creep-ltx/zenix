@@ -52,6 +52,10 @@
  *   endall               (D109) every program "session" and "run" started ends (SIGTERM to its process group, SIGKILL
  *                        after 2 s): the next ztgallery in the same boot starts clean (without it zenith, the
  *                        browser and their display server outlive the gallery)
+ *   look [TAG]           (D112) the look in use: "ztgallery: look unit U control C row R pad P gap G margin M bar B status S
+ *                        scrollbar W fonts NAME/SIZE x7 sum X TAG"
+ *   setline LINE...      (D112) a line into the user's settings (its key's lines replaced: "@NAME KEY" for a program's)
+ *   etcline LINE...      (D112) a line added to /etc/zenith; reload: the kit's theme and settings read again (zt_reload)
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -828,8 +832,8 @@ static void command(char *line)
         if (more && dpy_info(mrow->win->id, &in) == 0) {
             int x = in.ix + more->x + more->w / 2, y = in.iy + more->y + more->h / 2;
             if (w[0][4] == 'p')
-                x = in.ix + more->x + more->w - zt_th.margin - zt_th.pad - 6,     /* (the menu's card: its margin and pad) */
-                y = in.iy + more->y + more->h + 2 + zt_th.margin + zt_th.pad + zt_th.control / 2;
+                x = in.ix + more->x + more->w - zt_lk.margin - zt_th.pad - 6,     /* (the menu's card: its margin and pad) */
+                y = in.iy + more->y + more->h + 2 + zt_lk.margin + zt_th.pad + zt_th.control / 2;
             moveto(x, y); settle();
             mouse_raw(0, 0, 1); settle();
             mouse_raw(0, 0, 0); settle();
@@ -902,6 +906,35 @@ static void command(char *line)
         settle();
         say("ztgallery: kitbar %d\n", t);
     }
+    else if (!strcmp(w[0], "look")) {   /* D112: the look in use, as the kit derived it */
+        say("ztgallery: look unit %d control %d row %d pad %d gap %d margin %d bar %d status %d scrollbar %d fonts",
+            zt_th.unit, zt_th.control, zt_th.row, zt_th.pad, zt_th.gap, zt_lk.margin, zt_lk.bar, zt_lk.status,
+            zt_th.scrollbar);
+        for (int i = 0; i < ZF_N; i++)
+            say(" %s/%d", zt_th.font[i].name, zt_th.font[i].size);
+        say(" sum %08x %s\n", zt_lk.sum, n >= 2 ? w[1] : "");
+    }
+    else if ((!strcmp(w[0], "setline") || !strcmp(w[0], "etcline")) && n >= 3) {
+        char line[160], key[64];        /* D112: a settings line, the user's (its key's lines replaced) or the system's */
+        int k = 0, r;
+        line[0] = 0;
+        for (int i = 1; i < n; i++)
+            k += snprintf(line + k, sizeof line - (u32)k, "%s%s", i > 1 ? " " : "", w[i]);
+        snprintf(key, sizeof key, w[1][0] == '@' ? "%s %s" : "%s", w[1], w[2]);
+        if (w[0][0] == 's') {
+            const char *kp = key, *lp = line;
+            r = zt_settings_lines(&kp, 1, &lp, 1);
+        } else {
+            int fd = sys_open("/etc/zenith", O_WRONLY | O_CREAT | O_APPEND);
+            r = fd < 0 ? fd : sys_write(fd, line, (u32)strlen(line));
+            if (fd >= 0) {
+                sys_write(fd, "\n", 1);
+                sys_close(fd);
+            }
+        }
+        say("ztgallery: %s %s: %d\n", w[0], line, r < 0 ? r : 0);
+    }
+    else if (!strcmp(w[0], "reload")) { zt_reload(); settle(); say("ztgallery: reloaded\n"); }
     else if (!strcmp(w[0], "icons")) {
         icons_win();
         settle();

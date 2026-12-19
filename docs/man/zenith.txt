@@ -115,7 +115,18 @@ FILES
                 Stockholm, America/New_York, ...: zenith-settings lists
                 them) or a POSIX TZ rule (CET-1CEST,M3.5.0,M10.5.0/3);
                 defaults short, dm, 24, no, no, monday, UTC. Each line
-                the user's, else the system's.
+                the user's, else the system's (both files are read, the
+                system's first; the user's start lines replace the
+                system's).
+                The look (DESIGN D112, docs/d112-zenith-prefs.md):
+                font-bold, font-title, font-head, font-small and
+                font-italic NAME [SIZE] (a face for that kind of text;
+                a SIZE instead of the rule's), spacing N (-2 to 4: the
+                kit's spacing tighter or roomier), row-spacing N (0 to
+                8 lines more in each list, table and menu row). A line
+                that starts with @NAME is only for the program NAME
+                (@zenith-edit font-ui go 11); font-ui and font-mono may
+                be given that way too.
                 SIGHUP: the file read again and applied at once
     /lib/zenith/calday
                 the calendar's reader of the events below, started

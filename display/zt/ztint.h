@@ -10,6 +10,8 @@ int zt__pw(int part, int dflt);                 /* a part's width, height (dflt 
 int zt__ph(int part, int dflt);
 unsigned zt__bg(const struct zt_w *w);          /* the colour behind w (a group's or the window's) */
 int zt__outset(void);                           /* how far a part draws outside its control */
+extern char zt__prog[24];                      /* (D112, theme.c) the program's name, for its "@NAME" look lines */
+void zt__look_heights(int s);                    /* (D112) zt_lk's margin, bar, status from the step s */
 void zt__relayout(struct zt_win *z);            /* laid out again, drawn whole */
 /* the rectangle being drawn now (window coords x0, y0, x1, y1; x1 0: all of it): rows outside it are skipped (D72 6) */
 extern short zt__clip[4];

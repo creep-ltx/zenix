@@ -1273,7 +1273,7 @@ static int row_h(const struct row *r)
     case RK_CLOCK: return fh(ZF_HEAD) + fh(ZF_UI) + 4 * u;
     case RK_BIG: return fh(ZF_HEAD) + fh(ZF_SMALL) + 4 * u;
     }
-    return zt_th.bar > 0 ? zt_th.bar : CTL + 2 * u;    /* (D108: a control row the kit's bar) */
+    return zt_lk.bar > 0 ? zt_lk.bar : CTL + 2 * u;    /* (D108: a control row the kit's bar) */
 }
 static int head_h(void) { return query[0] ? 3 * U() : fh(ZF_HEAD) + fh(ZF_SMALL) + 5 * U(); }
 static void layout(void)

@@ -1083,9 +1083,19 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   0, -EINVAL, -EFAULT). No libzt export was added (clients send it with `dpy_call`); struct dpyfont is unchanged.
 
 - **D108 step 2 (Zenith's spacing from the font, branch d108-ui-rework, 2026-12-19; docs/d108-ui-rework.md 4-5):**
-  libzt's `struct zt_theme` grows at its end by `short margin, bar, status` (a window's margin, a header or inline
+  libzt's `struct zt_theme` grew at its end by `short margin, bar, status` (a window's margin, a header or inline
   bar's height, a status line's height, in pixels at the scale), marked by `__zl_abi_6` (appended to
-  display/zt/libzt.exports). The fields `unit`, `control`, `pad`, `gap`, `row`, `scrollbar` keep their meaning
+  display/zt/libzt.exports). That broke D74's freeze of `zt_theme`'s size (programs keep their own copy) and was put
+  back by D112 step 0 (the next item). The fields `unit`, `control`, `pad`, `gap`, `row`, `scrollbar` keep their meaning
   (pixels at the scale) with values derived from the UI font; `zt_px(n)` stays n units. The theme file's `unit`,
   `control`, `pad`, `gap`, `row` and `scrollbar` lines are least sizes from now on (the theme format is not frozen yet,
   as D70 stages 4-5 say); the font lines' sizes are used only for `font-ui` when the user set none.
+- **D112 step 0 (Zenith's look, branch d112-zenith-prefs, 2026-12-19; docs/d112-zenith-prefs.md 2.3, 5):** libzt's
+  `struct zt_theme` is back at its D74 size (it ends with `syn[11]`) and never grows again: programs allocate it.
+  D108's `margin`, `bar` and `status` are the first fields of the new exported data `struct zt_look zt_lk` (appended
+  to display/zt/libzt.exports with `__zl_abi_7`); only the kit allocates `zt_lk`, so it grows at its end, each growth
+  with a new `__zl_abi_N`. `zt_theme_read` fills `zt_lk` only when it reads the kit's own `zt_th`, never past a
+  program's copy. Meaning of `__zl_abi_6` from now on: a program built against it reads `zt_th.margin`, `bar`,
+  `status` right after the frozen struct; the library keeps those three values there (`zt_th`'s storage is 6 bytes
+  longer than the struct) for such programs. A program built against `__zl_abi_7` refuses an `__zl_abi_6` library,
+  whose theme reader would write those 6 bytes past its smaller copy.

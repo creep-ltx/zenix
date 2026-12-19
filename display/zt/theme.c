@@ -2,7 +2,7 @@
 /* Zenith's themes (DESIGN D70 7.2; docs/d70-zenith.md 21.3): the one reader of a theme folder, for the kit, the
  * session and settings; and the window manager's side, which decodes the parts and names them for every program. */
 #include "libz.h"
-#include "zt.h"
+#include "ztint.h"
 #include "png.h"
 #include "zpk.h"
 typedef unsigned char u8;
@@ -92,7 +92,60 @@ static int wordsplit(char *l, char **w, int max)   /* a line's words up to a com
     }
     return c;
 }
-int zt_prefs_read(struct zt_prefs *p)
+/* D112 (docs/d112-zenith-prefs.md 4.1-4.3): the look's lines, read with the settings in the same pass and applied once
+ * by zt_theme_read: global ones ([0]) and the program's own "@NAME" ones ([1]). Kept only while the theme is read */
+#define LK_NONE 127
+struct lookset {
+    signed char spacing, rowsp;         /* LK_NONE: not set */
+    unsigned char fset, sset;           /* bit i: font[i]'s face, its size given */
+    struct { char name[24]; unsigned char size; } font[ZF_N];
+};
+char zt__prog[24];                      /* the program's name (zt_open; zt_look_as): whose "@NAME" lines count */
+static const char *const frole[ZF_N] = { "ui", "bold", "title", "mono", "small", "head", "italic" };
+static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (taken when ls), 0 not one */
+{
+    if (!strncmp(w[0], "font-", 5)) {
+        int i = -1;
+        for (int k = 0; k < ZF_N; k++)
+            if (!strcmp(w[0] + 5, frole[k]))
+                i = k;
+        if (i < 0 || strlen(w[1]) >= 24)
+            return i >= 0;
+        if (ls) {
+            strcpy(ls->font[i].name, w[1]);
+            ls->fset |= (u8)(1u << i);
+            int sz = c >= 3 ? atoi(w[2]) : 0;
+            if (sz > 0 && sz <= 32) {   /* (at 2x still within the server's 64 lines; "auto" or none: the rule's) */
+                ls->font[i].size = (u8)sz;
+                ls->sset |= (u8)(1u << i);
+            } else
+                ls->sset &= (u8)~(1u << i);
+        }
+        return 1;
+    }
+    int v = atoi(w[1]);
+    if (!strcmp(w[0], "spacing")) {
+        if (ls) ls->spacing = (signed char)(v < -2 ? -2 : v > 4 ? 4 : v);
+        return 1;
+    }
+    if (!strcmp(w[0], "row-spacing")) {
+        if (ls) ls->rowsp = (signed char)(v < 0 ? 0 : v > 8 ? 8 : v);
+        return 1;
+    }
+    return 0;
+}
+static u32 look_sum(u32 h, const char *const *w, int c)   /* (the look lines' check, zt_lk.sum: the session's test) */
+{
+    for (int i = 0; i < c; i++) {
+        for (const char *q = w[i]; *q; q++)
+            h = h * 31 + (u8)*q;
+        h = h * 31 + ' ';
+    }
+    return h * 31 + '\n';
+}
+/* the settings: /etc/zenith, then the user's file, line by line (a line of the user's wins over the system's; the
+ * user's "start" lines replace the system's) -> 0 the user's file read, 1 only the system's, -ENOENT none */
+static int prefs_load(struct zt_prefs *p, struct lookset *ls)
 {
     char path[160];
     const char *h = getenv("HOME");
@@ -102,7 +155,14 @@ int zt_prefs_read(struct zt_prefs *p)
     p->accent = ZT_THEMES;
     p->shadows = 1;
     p->drag = 2;
-    for (int k = 0; k < 2; k++) {
+    if (ls)
+        for (int k = 0; k < 2; k++) {
+            memset(&ls[k], 0, sizeof ls[k]);
+            ls[k].spacing = ls[k].rowsp = LK_NONE;
+        }
+    int r = -ENOENT;
+    u32 sum = 0;
+    for (int k = 1; k >= 0; k--) {      /* (the system's first: the user's lines come after and win) */
         if (k == 0 && (!h || strlen(h) > 120))
             continue;
         if (k == 0)
@@ -110,21 +170,45 @@ int zt_prefs_read(struct zt_prefs *p)
         else
             strcpy(path, "/etc/zenith");
         u32 n;
-        char *f = zslurp(path, 8192, &n);
+        char *f = zslurp(path, 16384, &n);
         if (!f)
             continue;
+        r = k;
+        int ustart = 0;
         for (char *l = f; l && *l;) {
-            char *nl = strchr(l, '\n'), *w[4] = { 0, 0, 0, 0 };
+            char *nl = strchr(l, '\n'), *w[5] = { 0, 0, 0, 0, 0 };
             if (nl)
                 *nl = 0;
             while (*l == ' ' || *l == '\t')
                 l++;
+            int own = -1;               /* (an "@NAME" line: 1 this program's, 0 another's) */
+            if (*l == '@') {
+                char *e = l + 1;
+                while (*e && *e != ' ' && *e != '\t') e++;
+                u32 len = (u32)(e - l - 1);
+                own = zt__prog[0] && len == strlen(zt__prog) && !strncmp(l + 1, zt__prog, len);
+                char *nm = l;
+                while (*e == ' ' || *e == '\t') *e++ = 0;
+                int c = wordsplit(e, w, 4);
+                l = nl ? nl + 1 : 0;
+                if (c >= 2) {
+                    char *sw[5] = { nm, w[0], w[1], w[2], w[3] };
+                    sum = look_sum(sum, (const char *const *)sw, c + 1);
+                    if (own == 1 && ls)
+                        look_line(&ls[1], w, c);
+                }
+                continue;
+            }
             int c = wordsplit(l, w, !strncmp(l, "start", 5) ? 2 : 4);
             l = nl ? nl + 1 : 0;
             if (c < 2)
                 continue;
             unsigned v;
-            if (!strcmp(w[0], "theme") && strlen(w[1]) < sizeof p->theme && !strchr(w[1], '/'))
+            if (strcmp(w[0], "font-ui") && strcmp(w[0], "font-mono") && look_line(0, w, c)) {
+                sum = look_sum(sum, (const char *const *)w, c);
+                if (ls)
+                    look_line(&ls[0], w, c);
+            } else if (!strcmp(w[0], "theme") && strlen(w[1]) < sizeof p->theme && !strchr(w[1], '/'))
                 strcpy(p->theme, w[1]);
             else if (!strcmp(w[0], "scale"))
                 p->q = !strcmp(w[1], "2") ? 4 : !strcmp(w[1], "1.5") ? 3 : !strcmp(w[1], "1") ? 2 : 0;
@@ -150,14 +234,19 @@ int zt_prefs_read(struct zt_prefs *p)
                 int i = w[0][5] == 'm';
                 strcpy(p->font[i].name, w[1]);
                 p->font[i].size = (unsigned char)atoi(w[2]);
-            } else if (!strcmp(w[0], "start") && p->nstart < ZT_NSTART && strlen(w[1]) < sizeof p->start[0])
-                strcpy(p->start[p->nstart++], w[1]);
+            } else if (!strcmp(w[0], "start") && strlen(w[1]) < sizeof p->start[0]) {
+                if (k == 0 && !ustart++)
+                    p->nstart = 0;      /* (the user's start lines instead of the system's) */
+                if (p->nstart < ZT_NSTART)
+                    strcpy(p->start[p->nstart++], w[1]);
+            }
         }
         free(f);
-        return k;
     }
-    return -ENOENT;
+    zt_lk.sum = sum;
+    return r;
 }
+int zt_prefs_read(struct zt_prefs *p) { return prefs_load(p, 0); }
 /* D70 stage 12: the scale when the settings leave it to the screen: 1x up to 1440 pixels across, 1.5x up to 2048
  * (1920 x 1080 looks as 1280 x 720 does), 2x above */
 int zt_autoscale(int w) { return w <= 1440 ? 2 : w <= 2048 ? 3 : 4; }
@@ -184,7 +273,7 @@ int zt_settings_lines(const char *const *key, int nk, const char *const *lines, 
     u32 n0 = 0, add = 64;
     for (int i = 0; i < nl; i++)
         add += (u32)strlen(lines[i]) + 1;
-    char *old = zslurp(path, 8192, &n0), *b;
+    char *old = zslurp(path, 16384, &n0), *b;
     if (!old && zerrno != ENOENT)
         return -zerrno;                 /* (unreadable or too long: left as it is, never rewritten without its lines) */
     if (!(b = malloc(n0 + add + 64))) {
@@ -276,13 +365,24 @@ static int isdir(const char *p)
     return sys_stat(p, &st) == 0 && (st.mode & 0170000) == 0040000;
 }
 
+struct tprefs { struct zt_prefs p; struct lookset ls[2]; };
+static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs *tp);
 int zt_theme_read(struct zt_theme *t, const char *name, int q)
 {
-    char nm[24], path[160];
+    /* D112: the settings read once here (they were read twice: for the theme's name, then for the user's fonts) */
+    struct tprefs *tp = malloc(sizeof *tp);     /* (about 1.4 KB: off the 16 KB stack) */
+    if (tp)
+        prefs_load(&tp->p, tp->ls);
+    int r = theme_read(t, name, q, tp);
+    free(tp);
+    return r;
+}
+static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs *tp)
+{
+    char path[160];
     if (!name) {
-        int sq = zt_settings(nm);
-        if (!q) q = sq;
-        name = nm;
+        name = tp ? tp->p.theme : "daylight";
+        if (!q) q = tp && tp->p.q ? tp->p.q : zt_autoscale(dpy_w);
     }
     memset(t, 0, sizeof *t);
     t->q = (u8)(q == 3 || q == 4 ? q : 2);
@@ -447,27 +547,47 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
         }
     t->acc0 = t->col[ZC_ACCENT];        /* D70 stage 12: the user's accent and fonts over the theme's */
     int uiset = 0, monoset = 0;         /* (D108: the user named a UI, a mono size) */
-    {
-        struct zt_prefs p;
-        zt_prefs_read(&p);
-        if (p.accent != ZT_THEMES && p.accent != t->acc0) {
-            unsigned a = p.accent, lum = ((a >> 16 & 255) * 299 + (a >> 8 & 255) * 587 + (a & 255) * 114) / 1000;
+    unsigned sizeset = 0;               /* (D112: a role's size named by a look line) */
+    if (tp) {
+        const struct zt_prefs *pp = &tp->p;
+        if (pp->accent != ZT_THEMES && pp->accent != t->acc0) {
+            unsigned a = pp->accent, lum = ((a >> 16 & 255) * 299 + (a >> 8 & 255) * 587 + (a & 255) * 114) / 1000;
             t->col[ZC_ACCENT] = a;
             t->col[ZC_ACCENT_TEXT] = lum > 150 ? 0x101418 : 0xFFFFFF;
         }
-        if (p.font[0].name[0]) {
-            strcpy(t->font[ZF_UI].name, p.font[0].name);
-            if (p.font[0].size > 0)
-                t->font[ZF_UI].size = (u8)sc(t, p.font[0].size), uiset = 1;
+        if (pp->font[0].name[0]) {
+            strcpy(t->font[ZF_UI].name, pp->font[0].name);
+            if (pp->font[0].size > 0)
+                t->font[ZF_UI].size = (u8)sc(t, pp->font[0].size), uiset = 1;
         }
-        if (p.font[1].name[0]) {
-            strcpy(t->font[ZF_MONO].name, p.font[1].name);
-            if (p.font[1].size > 0)
-                t->font[ZF_MONO].size = (u8)sc(t, p.font[1].size), monoset = 1;
-            strcpy(t->tfont.name, p.font[1].name);
+        if (pp->font[1].name[0]) {
+            strcpy(t->font[ZF_MONO].name, pp->font[1].name);
+            if (pp->font[1].size > 0)
+                t->font[ZF_MONO].size = (u8)sc(t, pp->font[1].size), monoset = 1;
+            strcpy(t->tfont.name, pp->font[1].name);
             t->tfont.size = t->font[ZF_MONO].size;
         }
-        t->noshadow = !p.shadows;
+        t->noshadow = !pp->shadows;
+        for (int k = 0; k < 2; k++) {   /* D112: the look's font lines, the global ones, then the program's own */
+            const struct lookset *ls = &tp->ls[k];
+            for (int i = 0; i < ZF_N; i++) {
+                if (!(ls->fset >> i & 1))
+                    continue;
+                strcpy(t->font[i].name, ls->font[i].name);
+                if (ls->sset >> i & 1) {
+                    t->font[i].size = (u8)sc(t, ls->font[i].size);
+                    sizeset |= 1u << i;
+                }
+                if (i == ZF_UI && (ls->sset & 1))
+                    uiset = 1;
+                if (i == ZF_MONO) {
+                    if (ls->sset >> ZF_MONO & 1)
+                        monoset = 1;
+                    strcpy(t->tfont.name, t->font[ZF_MONO].name);
+                    t->tfont.size = t->font[ZF_MONO].size;
+                }
+            }
+        }
     }
     /* D108 step 1 (docs/d108-ui-rework.md 4): every font role from one size, F, the UI font's lines at the scale (the
      * user's font-ui size, else the theme's); the theme's font lines name the faces. While the user named no size, a
@@ -478,25 +598,38 @@ int zt_theme_read(struct zt_theme *t, const char *name, int q)
             F = sc(t, 11);
         if (F < 6) F = 6;
         if (F > 64) F = 64;
+        u8 keep[ZF_N];                  /* (D112: a role's size named by a look line wins over the rule) */
+        for (int i = 0; i < ZF_N; i++)
+            keep[i] = t->font[i].size;
         t->font[ZF_UI].size = t->font[ZF_BOLD].size = t->font[ZF_TITLE].size = t->font[ZF_ITALIC].size = (u8)F;
         t->font[ZF_SMALL].size = (u8)(F - (F + 3) / 7 < 6 ? 6 : F - (F + 3) / 7);   /* 14 -> 12, 11 -> 9, 21 -> 18 */
         t->font[ZF_HEAD].size = (u8)((9 * F + 3) / 7);                              /* 14 -> 18, 11 -> 14, 21 -> 27 */
         if (!monoset)
             t->font[ZF_MONO].size = (u8)F;
+        for (int i = 0; i < ZF_N; i++)
+            if (i != ZF_UI && i != ZF_MONO && (sizeset >> i & 1))
+                t->font[i].size = (u8)(keep[i] < 6 ? 6 : keep[i] > 64 ? 64 : keep[i]);
         /* D108 step 2 (docs/d108-ui-rework.md 4): the spacing from F and one step s; the theme's lines as least
          * sizes. 14 lines: s 4, controls 20, rows 18, gaps and pads 4, margins 6, bars 24, status lines 16 */
-        int s = (F + 2) / 4 < 2 ? 2 : (F + 2) / 4, icon = t->x2 ? 32 : 16;
+        int s = (F + 2) / 4 < 2 ? 2 : (F + 2) / 4, icon = t->x2 ? 32 : 16, rowsp = 0;
+        for (int k = 0; tp && k < 2; k++) {     /* D112: spacing N moves the step, row-spacing N adds to a row */
+            if (tp->ls[k].spacing != LK_NONE)
+                s = ((F + 2) / 4 < 2 ? 2 : (F + 2) / 4) + tp->ls[k].spacing * t->q / 2;
+            if (tp->ls[k].rowsp != LK_NONE)
+                rowsp = tp->ls[k].rowsp * t->q / 2;
+        }
+        if (s < 1)
+            s = 1;
 #define ZT_LEAST(f, v) (t->f = (short)(t->f > (v) ? t->f : (v)))
         ZT_LEAST(unit, s);
         ZT_LEAST(control, F + s + 2);
-        ZT_LEAST(row, F + s > icon + 2 ? F + s : icon + 2);
+        ZT_LEAST(row, (F + s > icon + 2 ? F + s : icon + 2) + rowsp);
         ZT_LEAST(pad, s);
         ZT_LEAST(gap, s);
         ZT_LEAST(scrollbar, F - 2 > 10 ? F - 2 : 10);
 #undef ZT_LEAST
-        t->margin = (short)((3 * s + 1) / 2);
-        t->bar = (short)(t->control + s);
-        t->status = (short)(t->font[ZF_SMALL].size + s);
+        if (t == &zt_th)                /* (D112: the kit's own theme only; a program's copy is never written past) */
+            zt__look_heights(s);
     }
     if (t->tcursor == 0xFFFFFFFFu) t->tcursor = t->col[ZC_ACCENT];
     if (t->tselect == 0xFFFFFFFFu) t->tselect = t->col[ZC_SELECT];

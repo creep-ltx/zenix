@@ -228,7 +228,7 @@ static void preview_make(void)          /* the shot reduced (a box filter) to fi
 }
 
 /* (D108: the window's margins the kit's, 16 -> 6 pixels at 14 lines) */
-#define M4 (zt_th.margin > 0 ? zt_th.margin : 4 * U)
+#define M4 (zt_lk.margin > 0 ? zt_lk.margin : 4 * U)
 static void layout(void)
 {
     int ch = zt_th.control, x = M4;

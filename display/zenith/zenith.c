@@ -386,10 +386,13 @@ static void lost_hook(void)
 
 /* ---- the theme ---- */
 static struct zt_prefs prefs_seen;      /* (D73: the settings the theme was last published with) */
+static unsigned look_seen;              /* (D112: and the look's lines' check, zt_lk.sum) */
 static void prefs_now(struct zt_prefs *p)
 {
     memset(p, 0, sizeof *p);
     zt_prefs_read(p);
+    if (p == &prefs_seen)
+        look_seen = zt_lk.sum;
 }
 static int publish(const char *name)
 {
@@ -453,7 +456,7 @@ static void settings_again(void)
     u32 t0 = sys_hrtime();
     struct zt_prefs p;
     prefs_now(&p);
-    if (!memcmp(&p, &prefs_seen, sizeof p)) {  /* (D73: only the clock's or the drag's lines changed: no program draws
+    if (!memcmp(&p, &prefs_seen, sizeof p) && zt_lk.sum == look_seen) {  /* (D73: only the clock's or the drag's lines changed: no program draws
                                          * again, the panel's clock alone) */
         if (verbose)
             dprintf(1, "zenith: settings read again, the theme's unchanged\n");
@@ -462,6 +465,7 @@ static void settings_again(void)
         return;
     }
     prefs_seen = p;
+    look_seen = zt_lk.sum;              /* (D112: a look line changed publishes again too: every program reads it) */
     publish(cur);                       /* the theme, the scale, the accent, the fonts, the shadows: every program
                                          * reads them again at DPYS_THEME (and the session's wallpaper with it) */
     if (verbose)

@@ -115,7 +115,9 @@ Zenith draws only what changed, and every program follows the same three rules:
    coordinates) and the kit clips to it. To show a change, ask for its rectangle with `zt_draw_part(w, x, y, ww, hh)`
    - the canvas example draws one dot's square for a click, not the whole canvas.
 3. **Use the theme, not numbers.** Colours by role: `zt_th.col[ZC_ACCENT]`, `ZC_TEXT`, `ZC_FIELD`, `ZC_BORDER` ...;
-   fonts by role: `ZF_UI`, `ZF_MONO`, `ZF_BOLD`, `ZF_SMALL`; sizes in grid units: `zt_px(units)`. Then the three
+   fonts by role: `ZF_UI`, `ZF_MONO`, `ZF_BOLD`, `ZF_SMALL`; sizes in grid units: `zt_px(units)`, the kit's heights `zt_th.control`, `zt_th.row` and (D112) `zt_lk.margin`,
+   `zt_lk.bar`, `zt_lk.status`. A `struct zt_theme` of your own (for `zt_theme_read`) is fine: it never grows; the
+   kit's newer values are in `zt_lk`, which only the kit allocates. Then the three
    themes (Daylight, Heritage, Undercity) and the scales 1, 1.5 and 2 are right without a line of your own.
 
 Drawing calls for a canvas: `zt_fill(win, x, y, w, h, rgb)`, `zt_text(win, font, x, y, fg, bg, s, n)` (bg -1: none),

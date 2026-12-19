@@ -667,8 +667,8 @@ static void layout(void)
     fh = zt_font[ZF_MONO].height;
     lh = fh + (zt_th.q > 2 ? 3 : 2);
     tbh = zt_th.control + 2;            /* (D108: the kit's tabs, bar and status line) */
-    sth = zt_th.status > 0 ? zt_th.status : zt_font[ZF_SMALL].height + 2 * U;
-    bbh = !bar ? 0 : bar == 2 ? 2 * (zt_th.control + U) + U : zt_th.bar > 0 ? zt_th.bar : zt_th.control + 2 * U;
+    sth = zt_lk.status > 0 ? zt_lk.status : zt_font[ZF_SMALL].height + 2 * U;
+    bbh = !bar ? 0 : bar == 2 ? 2 * (zt_th.control + U) + U : zt_lk.bar > 0 ? zt_lk.bar : zt_th.control + 2 * U;
     oph = outon ? 8 * (zt_font[ZF_SMALL].height + 1) + 2 * U : 0;
     sbw = zt_th.scrollbar;
     char d[12];

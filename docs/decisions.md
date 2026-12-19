@@ -387,3 +387,24 @@ Zenith work: the user sets the look (fonts per kind of text, spacing, frames, ba
 globally and per program, as MUI's preferences do, while the kit stays small and fast (settings read once, no cost
 for programs that use the defaults, no per-draw lookups). A design note comes first. D108's open question (the top
 bar's height) becomes a user setting under it.
+
+## 2026-12-19: Zenith's look set by the user, D112 (decided by the main session, delegated)
+
+D112's design note (docs/d112-zenith-prefs.md) approved, to be built in its section 7's order after a step 0 that puts
+`struct zt_theme` back at its frozen size (D108 step 2 had grown it; its three heights move to the kit-owned `zt_lk`).
+Its questions decided (delegated): the top bar's default is the roomier one (`panel-height auto`, about 21 pixels at
+14 lines), at the top, both user settings; the look is set in a program of its own, `zenith-look` ("Look"), with a
+button to it in Settings' Appearance pane; `/etc/zenith` and the user's file are read line by line (the user's line
+wins, else the system's), one rule for every line. Patterns behind windows and groups (question 3) go to the partner:
+colours are built first and the setting keeps a place for patterns. With it, `spacing` becomes a setting whose default
+is D108's compact look: this replaces the same day's "one compact look for everyone, no density setting".
+
+## 2026-12-19: Zenith's look, the MorphOS depth (partner)
+
+"MUI as in MorphOS, where EVERYTHING is customizable, even the window borders." D112's scope widened (relayed by the
+main session): the window decorations settable (the title bar's picture or gradient, the gadgets' pictures and
+places, the borders' widths, a frame picture per part from a skin folder); patterns, gradients and pictures as
+backgrounds for windows, groups, buttons and lists (D112's question 3: yes); a look per class for buttons, frames,
+lists, sliders, cycles, scroll bars, menus and the panel. The cost rule stays: the defaults cost nothing, a picture is
+loaded only when a setting uses it, made once and cached, nothing is looked up when drawing; a change to the display
+protocol is additive and flagged. Planned in docs/d112-zenith-prefs.md sections 4.8 and 7.
