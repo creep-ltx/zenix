@@ -172,6 +172,12 @@ void __wrap_free(void *p)
     if (!p) return;
     free_caller = __builtin_return_address(0);
     if (!zpool_bad) zpool_bad = bad_free;
+    if (!zmem_counting) {               /* (the usual path: one look-up in the pool's table) */
+        if (zpool_free(p)) return;
+        if ((unsigned long)p & 7) { bad_free(p, 0); return; }
+        __real_free(p);
+        return;
+    }
     if (zpool_size(p)) {                /* (the pool's: counted, then freed, unless it is bad) */
         count_sub(p);
         zpool_free(p);
