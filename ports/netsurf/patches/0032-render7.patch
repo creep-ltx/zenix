@@ -1784,31 +1784,30 @@ From: Zenix (2026-12-19).
  
  /* (Zenix patch 0027) transform's rotate(): what a turned box draws (it and
   * all it holds) goes through these plotters, which turn every point about its
-@@ -336,6 +338,9 @@ static nserror zro_bitmap(const struct redraw_context *c, struct bitmap *b,
+@@ -336,6 +338,8 @@ static nserror zro_bitmap(const struct redraw_context *c, struct bitmap *b,
  	return zro_real->bitmap(c, b, zro_x(mx, my) - w / 2,
  			zro_y(mx, my) - h / 2, w, h, bg, f);
  }
 +bool plot_text_turns;
-+int plot_text_turn;
 +static int zro_deg;
  static nserror zro_text(const struct redraw_context *c,
  		const plot_font_style_t *fs, int x, int y, const char *t,
  		size_t n)
-@@ -344,6 +349,13 @@ static nserror zro_text(const struct redraw_context *c,
+@@ -344,6 +348,13 @@ static nserror zro_text(const struct redraw_context *c,
  	int w = 0;
  	nserror e = NSERROR_OK;
  	float h = plot_style_fixed_to_float(fs->size) * 0.47f;	/* (0.35 em in px) */
 +	if (plot_text_turns) {
 +		/* (patch 0032) one run, turned about its baseline's start */
-+		plot_text_turn = zro_deg;
-+		e = zro_real->text(c, fs, zro_x(x, y), zro_y(x, y), t, n);
-+		plot_text_turn = 0;
-+		return e;
++		plot_font_style_t f2 = *fs;
++		f2.flags = (plot_font_flags_t) (f2.flags | PLOT_FONT_TURNED |
++				((unsigned) zro_deg << 16));
++		return zro_real->text(c, &f2, zro_x(x, y), zro_y(x, y), t, n);
 +	}
  	while (i < n && e == NSERROR_OK) {
  		size_t j = utf8_next(t, n, i);
  		int cw = 0;
-@@ -620,7 +632,7 @@ static int zgradient(const struct redraw_context *ctx, struct box *box,
+@@ -620,7 +631,7 @@ static int zgradient(const struct redraw_context *ctx, struct box *box,
  }
  
  static bool zshadow(const struct redraw_context *ctx, struct box *box, const css_unit_ctx *uc, float scale,
@@ -1817,7 +1816,7 @@ From: Zenix (2026-12-19).
  {
  	lwc_string *l = css_computed_zx(box->style, CSS_ZX_BOX_SHADOW);
  	const char *p = l ? lwc_string_data(l) : NULL;
-@@ -684,7 +696,34 @@ static bool zshadow(const struct redraw_context *ctx, struct box *box, const css
+@@ -684,7 +695,34 @@ static bool zshadow(const struct redraw_context *ctx, struct box *box, const css
  	unsigned sr = (rgb >> 16) & 0xff, sg = (rgb >> 8) & 0xff, sb = rgb & 0xff;
  	colour c = ((sr * alpha + ur * (255 - alpha)) / 255) | ((sg * alpha + ug * (255 - alpha)) / 255) << 8 |
  		((sb * alpha + ub * (255 - alpha)) / 255) << 16;
@@ -1853,7 +1852,7 @@ From: Zenix (2026-12-19).
  }
  
  /* a box drawn with rounded corners: 1 its background drawn, 2 its borders, 0 none, -1 failure */
-@@ -2098,6 +2137,35 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2098,6 +2136,35 @@ bool html_redraw_box(const html_content *html, struct box *box,
  	if (html_redraw_printing && (box->flags & PRINTED))
  		return true;
  
@@ -1889,7 +1888,7 @@ From: Zenix (2026-12-19).
  	if (box->style != NULL && box != zro_box && zro_real == NULL &&
  			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
  			box->type != BOX_INLINE && box->parent != NULL) {
-@@ -2120,6 +2188,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2120,6 +2187,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
  			(void) k;
  			zro_cs = cs;
  			zro_sn = sn;
@@ -1897,7 +1896,7 @@ From: Zenix (2026-12-19).
  			zro_clip = *clip;
  			zro_real = ctx->plot;
  			c2.plot = &zro_plot;
-@@ -2163,8 +2232,10 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2163,8 +2231,10 @@ bool html_redraw_box(const html_content *html, struct box *box,
  		/* (Zenix patch 0026) opacity: the box and what it holds
  		 * drawn through zop_plot, mixed with the colour under it */
  		css_fixed op = 0;
@@ -1910,7 +1909,7 @@ From: Zenix (2026-12-19).
  			const struct plotter_table *real = zop_real;
  			unsigned int a = zop_a;
  			colour under = zop_under;
-@@ -2415,7 +2486,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
+@@ -2415,7 +2485,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
  	if (box->style != NULL && box->parent != NULL && box->type != BOX_TEXT && box->type != BOX_INLINE &&
  			box->type != BOX_INLINE_END && !zshadow(ctx, box, &html->unit_len_ctx, scale,
  			x - border_left, y - border_top, x + padding_width + border_right,
@@ -1929,16 +1928,19 @@ From: Zenix (2026-12-19).
  #include <stdint.h>
  #include <libwapcaplet/libwapcaplet.h>
  #include "netsurf/types.h"
-@@ -128,6 +129,13 @@ typedef struct plot_font_style {
+@@ -128,6 +129,16 @@ typedef struct plot_font_style {
  	int word_spacing;
  } plot_font_style_t;
  
 +/* (Zenix patch 0032) turned text: a front end that draws a text run turned
 + * sets plot_text_turns; a turned box's text is then given to its text plotter
-+ * as one run at the turned baseline's start, plot_text_turn its angle in
-+ * degrees clockwise (0 otherwise); else a character at a time, upright */
++ * as one run at the turned baseline's start, its style's flags holding
++ * PLOT_FONT_TURNED and the angle in degrees clockwise (PLOT_FONT_TURN(): in
++ * the style, so it survives the knockout plotter's deferral); else a
++ * character at a time, upright */
 +extern bool plot_text_turns;
-+extern int plot_text_turn;
++#define PLOT_FONT_TURNED 0x8000
++#define PLOT_FONT_TURN(f) (((f) & PLOT_FONT_TURNED) ? ((f) >> 16) & 511 : 0)
 +
  
  /* Darken a colour by taking seven eighths of each channel's intensity */

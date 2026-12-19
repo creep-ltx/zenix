@@ -649,9 +649,9 @@ static nserror p_text(const struct redraw_context *ctx, const plot_font_style_t 
     struct pfont *pf = font_for(fs);
     int k = fs_k(fs, pf, 1);
     unsigned fg = 0xFF000000u | argb(fs->foreground);
-    if (plot_text_turn && (zp_caps & DPYCAP_TURN)) {
+    if (PLOT_FONT_TURN(fs->flags) && (zp_caps & DPYCAP_TURN)) {
         /* (D107, patch 0032) a turned box's text: one run turned about its baseline's start (the server clips) */
-        int d = plot_text_turn % 360;
+        int d = PLOT_FONT_TURN(fs->flags) % 360;
         if (n > 190) n = 190;
         dpy_rtext(P_win, &pf->f, x, y, fg, 0, TA_TURN | TA_ANGLE(d < 0 ? d + 360 : d) |
                   ((zp_caps & DPYCAP_FRAC) ? TA_FRAC : 0), s, (int)n);

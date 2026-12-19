@@ -235,6 +235,7 @@ js fit jscanvasfit.html SCALE=150 WAIT=500; check $? "the canvas-fitting page lo
 js svg jssvg.html WAIT=500; check $? "the SVG page loaded (inline <svg>, one made by its script)" "$(tail -3 "$T/js-svg.err")"
 js anim jsanim.html REDRAW=1300; check $? "the animations page loaded (D107: CSS animations run)" "$(tail -3 "$T/js-anim.err")"
 ASAN_OPTIONS=detect_leaks=0 HOME="$T" "$T/browser-host" "$PWD/$R" "file://$P/jsanim.html" 800 > "$T/js-animoff.txt" 2> "$T/js-animoff.err"
+ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZTURN=1 KNOCKOUT=1 "$T/browser-host" "$PWD/$R" "file://$P/jsturn.html" 800 > "$T/js-turn.txt" 2> "$T/js-turn.err"
 ASAN_OPTIONS=detect_leaks=0 "$T/browser-host" "$PWD/$R" "file://$P/js.html" 800 > "$T/js-off.txt" 2> "$T/js-off.err"
 check $? "the script page loaded without JavaScript" "$(tail -3 "$T/js-off.err")"
 python3 - "$T" <<'EOP'
@@ -300,6 +301,11 @@ xf, xa = tx(F, "Sliding in"), tx(A, "Sliding in")
 check(not xf and xa and -150 < xa[0] < 0, "a slide-in out of sight (200 pixels left) at its start, part way in at 1.3 s %s %s" % (xf, xa))
 check("S" in texts(A) and "g" in texts(A) and "Pulsing" in texts(A),
       "endless ones drawn as they run: a turn (its letters each turned), a pulse")
+L3 = open("%s/js-turn.txt" % t, encoding="utf-8").read().split("\n")   # (D107) turned text, one run
+tt = [L3[i + 1] for i, l in enumerate(L3[:-1]) if l.startswith("turn ")]
+check(any(l.endswith("'Turned 30 degrees'") for l in tt) and any(l.endswith("'Upside down'") for l in tt) and
+      "turn 30" in L3 and "turn 270" in L3 and "turn 180" in L3,
+      "a turned box's text given to the front end as one run with its angle, through the knockout plotter %s" % tt[:2])
 L2 = open("%s/js-animoff.txt" % t, encoding="utf-8").read().split("\n")
 check("Fading in" in texts(L2) and "Waiting" in texts(L2) and tx(L2, "Sliding in") == [8],
       "without JavaScript none run: each at its end state or its own style %s" % tx(L2, "Sliding in"))

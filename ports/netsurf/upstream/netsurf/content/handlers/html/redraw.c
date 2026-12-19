@@ -339,7 +339,6 @@ static nserror zro_bitmap(const struct redraw_context *c, struct bitmap *b,
 			zro_y(mx, my) - h / 2, w, h, bg, f);
 }
 bool plot_text_turns;
-int plot_text_turn;
 static int zro_deg;
 static nserror zro_text(const struct redraw_context *c,
 		const plot_font_style_t *fs, int x, int y, const char *t,
@@ -351,10 +350,10 @@ static nserror zro_text(const struct redraw_context *c,
 	float h = plot_style_fixed_to_float(fs->size) * 0.47f;	/* (0.35 em in px) */
 	if (plot_text_turns) {
 		/* (patch 0032) one run, turned about its baseline's start */
-		plot_text_turn = zro_deg;
-		e = zro_real->text(c, fs, zro_x(x, y), zro_y(x, y), t, n);
-		plot_text_turn = 0;
-		return e;
+		plot_font_style_t f2 = *fs;
+		f2.flags = (plot_font_flags_t) (f2.flags | PLOT_FONT_TURNED |
+				((unsigned) zro_deg << 16));
+		return zro_real->text(c, &f2, zro_x(x, y), zro_y(x, y), t, n);
 	}
 	while (i < n && e == NSERROR_OK) {
 		size_t j = utf8_next(t, n, i);

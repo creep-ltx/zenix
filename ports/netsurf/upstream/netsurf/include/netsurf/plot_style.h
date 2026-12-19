@@ -131,10 +131,13 @@ typedef struct plot_font_style {
 
 /* (Zenix patch 0032) turned text: a front end that draws a text run turned
  * sets plot_text_turns; a turned box's text is then given to its text plotter
- * as one run at the turned baseline's start, plot_text_turn its angle in
- * degrees clockwise (0 otherwise); else a character at a time, upright */
+ * as one run at the turned baseline's start, its style's flags holding
+ * PLOT_FONT_TURNED and the angle in degrees clockwise (PLOT_FONT_TURN(): in
+ * the style, so it survives the knockout plotter's deferral); else a
+ * character at a time, upright */
 extern bool plot_text_turns;
-extern int plot_text_turn;
+#define PLOT_FONT_TURNED 0x8000
+#define PLOT_FONT_TURN(f) (((f) & PLOT_FONT_TURNED) ? ((f) >> 16) & 511 : 0)
 
 
 /* Darken a colour by taking seven eighths of each channel's intensity */

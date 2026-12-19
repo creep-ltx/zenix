@@ -471,8 +471,8 @@ static nserror p_text(const struct redraw_context *c, const plot_font_style_t *f
     if (zfs[0].d)                       /* (D94: the Go font and its lines, for the render harness's picture) */
         printf("zfont %d %d\n", f->family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : f->weight >= 600 ? 1 : 0,
                zfont_lines(f->size, PLOT_STYLE_RADIX));
-    if (plot_text_turn)                 /* (D107, ZTURN=1: a turned run, as zplot.c sends it to the server) */
-        printf("turn %d\n", plot_text_turn);
+    if (PLOT_FONT_TURN(f->flags))       /* (D107, ZTURN=1: a turned run, as zplot.c sends it to the server) */
+        printf("turn %d\n", PLOT_FONT_TURN(f->flags));
     printf("text %d %d %d %d %06x '%.*s'\n", x, y, px_of(f), f->weight, rgb(f->foreground), (int)n, s);
     return NSERROR_OK;
 }
