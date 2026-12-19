@@ -30,7 +30,7 @@ cat > "$OUT/inner.sh" <<'EOS'
 # with the fake server running: its port into the scripts, the files onto the image, the run
 T=$1 OUT=$2 B=$3
 read -r PORT < "$T/port"
-DAY=$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc).date() - datetime.date(1970, 1, 1)).days)')
+DAY=$(python3 -c 'import datetime, sys; print((datetime.date.fromisoformat(sys.argv[1]) - datetime.date(1970, 1, 1)).days)' "$CAL_TODAY")
 D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
 python3 tools/calendar-check.py script "$PORT" > "$D/s.txt" || exit 1
@@ -44,8 +44,9 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27
     sleep 1
 done
 cat /root/zc/seed > /dev/random
-echo setup-done
 EOF2
+echo "date -s \"$CAL_TODAY 12:00:00\"" >> "$D/setup.sh"
+echo "echo setup-done" >> "$D/setup.sh"
 {
     echo "mkdir /root/zc"; echo "mkdir /etc/network"; echo "mkdir /etc/ssl"
     for f in s.txt setup.sh seed; do echo "rm /root/zc/$f"; echo "write $D/$f /root/zc/$f"; done
@@ -67,6 +68,12 @@ ZOOMOUT=0 SHOT_LIMIT=5400 timeout -k 20 5500 python3 tools/shot.py "$OUT/zc.fs-u
 exit 0
 EOS
 chmod +x "$OUT/inner.sh"
+# The day of the test, fixed once: the fake server's events lie around it, the emulated machine's clock is set to its
+# noon (UTC) in setup.sh, as a user without a battery clock would, and the checks expect it. The machine's own clock
+# is not used: FS-UAE's battery clock gives the PC's local time, and in warp mode (ZENIX_FAST) the kernel's 1.2 s look
+# for its ticking seconds is often shorter than one of the PC's seconds, so it is found in some runs only; and the
+# time of the day stays far from midnight in Stockholm's and UTC's dates both
+export CAL_TODAY=${CAL_TODAY:-$(python3 -c 'import datetime; print(datetime.datetime.now(datetime.timezone.utc).date())')}
 T=$OUT/srv; rm -rf "$T"; mkdir -p "$T"
 python3 -I tools/calendar-servers.py "$T" -- "$OUT/inner.sh" "$T" "$OUT" "$B" > "$OUT/servers.log" 2>&1 ||
     { echo "FAIL the run:"; tail -5 "$OUT/servers.log"; exit 1; }
