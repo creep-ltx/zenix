@@ -342,3 +342,10 @@ rule. zt-test: its caps check expected 15, the server says 31 since D78's `DPYCA
   instead of 5); zsettings-test 44 PASS. ztools-test ran past this run's 90-minute limit after its last picture; its
   41 checks read from the serial log pass, the four that read files from the image (lost with the limit) were not
   checked.
+- Sizes (this branch's start against step 2 and the monitor fix, measured): /lib/libzt.1 98,296 -> 98,536 bytes
+  (+240), zenith 64,104 -> 64,120 (+16), zenith-monitor 32,420 -> 32,500 (+80).
+- After pictures (the same script and names as section 2's): at 640 x 512 mail's account form fits with its buttons;
+  the browser's toolbar is 20 high with buttons as wide as their words; the monitor's cards no longer overlap; at
+  640 x 256 (11 lines by itself) files shows 7 list rows instead of 5. Still to come in later steps: the panel (step 3,
+  the partner's), the title bars (step 4), the tools' first window sizes (calc still runs past a 256-line screen,
+  step 5).
