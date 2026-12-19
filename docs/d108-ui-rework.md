@@ -389,8 +389,12 @@ disabled ones disabled; a pick calls the hidden button's own callback, Esc, More
 program's windows closes it. zt.h names the two `xflags` bits (kit-internal values in a field that already exists: no
 layout change). Mail's nine-button toolbar at 640 pixels shows its first buttons and More.
 
-Tested: zt-test's kit part (ztgallery `more`: seven buttons in a 300-pixel window; Back .. Forward shown, Delete and
-Check in More; More clicked, its first item calls Delete's callback, not Check's), 15 PASS.
+Tested (2026-12-19, steps 6 and 7 together, FS-UAE fast mode): zt-test 37 PASS (ztgallery `more`: seven buttons in a
+300-pixel window; Back .. Forward shown, Delete and Check in More; More clicked, its first item calls Delete's callback,
+not Check's; the overlay check after it finds no menu left open), zsession 23, zsettings 44, transfer 37, zirc 22,
+zdev 16, zfiles 17, ztools 49, browser 134 PASS; zmail, calendar and player with the same failures as before D108
+(tlspipe's memory, the 1970 clock, the no-ranges stream). zt-test's caps check now tests the bits it knows (the
+server says 127 since D107).
 
 ### 10.6 Step 6, second round (2026-12-19)
 
