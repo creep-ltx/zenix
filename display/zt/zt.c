@@ -1786,6 +1786,10 @@ static void event(struct dpyev *e)
         return;
     if (more_win && z != more_win && ((e->type == EV_BUTTON && !(e->code & 0x80)) || (e->type == EV_FOCUS && e->arg)))
         more_close();                   /* (D108 step 7: the More menu goes when the program's other windows are used) */
+    else if (more_win && z == more_win && e->type == EV_FOCUS && !e->arg) {
+        more_close();                   /* (... or when it loses the keys: another program's window chosen) */
+        return;
+    }
     switch (e->type) {
     case EV_EXPOSE:
         damage(z, e->x, e->y, e->w, e->h);
