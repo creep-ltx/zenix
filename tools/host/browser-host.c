@@ -46,10 +46,9 @@
 #endif
 #include "netsurf/mouse.h"
 #include "netsurf/keypress.h"
-#ifdef HOST_JS
 #include <stdarg.h>
 #include "zweb.h"
-void zweb_log(const char *fmt, ...)
+void zweb_log(const char *fmt, ...)    /* (both: zsvg.c's, D111) */
 {
     va_list ap;
     va_start(ap, fmt);
@@ -58,6 +57,7 @@ void zweb_log(const char *fmt, ...)
     printf("\n");
     va_end(ap);
 }
+#ifdef HOST_JS
 int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
 bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's words, not wanted here) */
 void zweb_status(const char *fmt, ...) { (void)fmt; }
@@ -83,6 +83,67 @@ unsigned long long zweb_clock_us(void)       /* (zweb.c's on Zenix: zwebaudio.c'
     return (unsigned long long)t.tv_sec * 1000000u + (unsigned long long)t.tv_nsec / 1000u;
 }
 #endif
+
+/* (D111) MEMCAP=KB: every allocation that would take the program's live blocks past KB fails (malloc NULL), as Zenix's
+ * memory runs out (zmem.c's wrappers there): NetSurf's and QuickJS's paths for a failed request run under the
+ * sanitizers, which name a use after free or a double free there. Linked with --wrap (tools/browser-host-test.sh). */
+#include <malloc.h>
+void *__real_malloc(size_t n);
+void *__real_calloc(size_t n, size_t m);
+void *__real_realloc(void *p, size_t n);
+void __real_free(void *p);
+static long long mc_live, mc_cap = -1;
+static unsigned long mc_failed;
+static bool mc_room(size_t n)
+{
+    if (mc_cap < 0)
+        mc_cap = getenv("MEMCAP") ? atoll(getenv("MEMCAP")) << 10 : 0;
+    if (mc_cap && mc_live + (long long)n > mc_cap) {
+        if (!mc_failed++)
+            fprintf(stderr, "memcap: a request of %zu bytes refused at %lld KB live\n", n, mc_live >> 10);
+        return false;
+    }
+    return true;
+}
+void *__wrap_malloc(size_t n)
+{
+    if (!mc_room(n)) return NULL;
+    void *p = __real_malloc(n);
+    if (p) mc_live += (long long)malloc_usable_size(p);
+    return p;
+}
+void *__wrap_calloc(size_t n, size_t m)
+{
+    if (m && n > (size_t)-1 / m) return NULL;
+    if (!mc_room(n * m)) return NULL;
+    void *p = __real_calloc(n, m);
+    if (p) mc_live += (long long)malloc_usable_size(p);
+    return p;
+}
+void __wrap_free(void *p)
+{
+    if (p) mc_live -= (long long)malloc_usable_size(p);
+    __real_free(p);
+}
+void *__wrap_realloc(void *p, size_t n)
+{
+    size_t was = p ? malloc_usable_size(p) : 0;
+    if (n > was && !mc_room(n - was)) return NULL;
+    void *q = __real_realloc(p, n);
+    if (q || !n) mc_live += (long long)(q ? malloc_usable_size(q) : 0) - (long long)was;
+    return q;
+}
+
+/* (D111) after a pass in which a request failed: NetSurf's caches emptied, as zweb.c's low_memory does on Zenix */
+#include "content/llcache.h"
+static void mc_low(void)
+{
+    static unsigned long seen;
+    if (mc_failed != seen) {
+        seen = mc_failed;
+        llcache_clean(true);
+    }
+}
 
 static int page_w = 800;
 static bool quiet;                      /* (a drawing that only finds the texts' places: CLICK) */
@@ -616,9 +677,7 @@ int main(int argc, char **argv)
     bitmap_fmt_t fmt = { .layout = BITMAP_LAYOUT_R8G8B8A8, .pma = false };
     bitmap_set_format(&fmt);
     nscss_screen_dpi = F_96;            /* (D94: zweb.c's: a CSS pixel is a pixel) */
-#ifdef HOST_JS
-    zsvg_init();
-#endif
+    zsvg_init();                        /* (both browsers: SVG and var(), D111) */
     nsurl *u;
     if (nsurl_create(argv[2], &u) != NSERROR_OK ||
         browser_window_create(BW_CREATE_HISTORY, u, NULL, NULL, &bw) != NSERROR_OK) {
@@ -626,9 +685,10 @@ int main(int argc, char **argv)
         return 1;
     }
     nsurl_unref(u);
-    long end = now_ms() + 10000;
+    long end = now_ms() + (getenv("LOADMS") ? atol(getenv("LOADMS")) : 10000);    /* (D111: the MEMCAP test's 2 s) */
     while ((busy || !started) && now_ms() < end) {
         sched_run();
+        mc_low();
         struct timespec ts = { 0, 2000000 };
         nanosleep(&ts, 0);
     }
@@ -636,6 +696,7 @@ int main(int argc, char **argv)
     long wait = getenv("WAIT") ? atol(getenv("WAIT")) : 0;
     for (long until = now_ms() + wait; now_ms() < until || busy; ) {
         sched_run();
+        mc_low();
         struct timespec ts = { 0, 2000000 };
         nanosleep(&ts, 0);
         if (now_ms() > end + wait) break;

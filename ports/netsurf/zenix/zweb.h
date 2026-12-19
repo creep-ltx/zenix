@@ -103,10 +103,10 @@ int zaudio_lead(void);                  /* (D103) the lead's fill in per cent, -
 /* zpopup.c (zenith-web-js, section 18): window.open's new tab, print() saving the page (its natives for runtime.js:
  * zpopup_natives, declared where QuickJS's header is, zwebaudio.c) */
 void zpopup_file_name(const char *title, char *out, size_t room);
-void zcssvar_init(void);                /* zcssvar.c (zenith-web-js): CSS custom properties, var() (D90) */
+void zcssvar_init(void);                /* zcssvar.c (both browsers since D111): CSS custom properties, var() (D90) */
 const char *zcssvar_get(const char *name);
 extern int zcssvar_width;
-nserror zsvg_init(void);                /* zsvg.c (zenith-web-js): NetSurf's SVG handler and the inline <svg> hook */
+nserror zsvg_init(void);                /* zsvg.c (both browsers since D111): NetSurf's SVG handler, the inline <svg> hook */
 void zjs_page_new(void *jsheap);        /* a new page in the tab: its scripts run */
 int zjs_stopped(void *jsheap);          /* -> ZJS_* why they are stopped, 0 they run */
 size_t zjs_bytes(void);                 /* every runtime's bytes now */

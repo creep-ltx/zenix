@@ -11,7 +11,7 @@ upstream/  NetSurf 3.11, pinned and never changed: netsurf-all-3.11.tar.gz from 
            build uses, copied by tools/netsurf-vendor.sh: netsurf/ (content, desktop, utils, include, four style sheets
            and three about: pages; GPL-2.0, some files MIT: netsurf/COPYING), libwapcaplet, libparserutils, libhubbub,
            libdom (its hubbub binding; not the XML one), libcss, libnsutils, libnsgif, libnsbmp, libsvgtiny
-           (zenith-web-js only, section 16) (MIT: each one's COPYING). Left out: curl's and Duktape's code,
+           (section 16; both programs since D111) (MIT: each one's COPYING). Left out: curl's and Duktape's code,
            libnslog, libnspsl, libutf8proc, librosprite,
            libnsfb, librufl, libpencil, nsgenbind, the front ends, the tests (docs/d82-browser.md section 3 says why).
            JavaScript (section 14), by the same script:
@@ -72,7 +72,9 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            (D107, d94-render.md section 17),
            0033 @layer and @supports groups (Tailwind 4's utilities), an at-rule inside a group, desktop media
            features (hover, pointer), a picture's intrinsic width from its height and ratio in a flex row,
-           putImageData's time for ZWEB_ANIMLOG (D109, d94-render.md section 19).
+           putImageData's time for ZWEB_ANIMLOG (D109, d94-render.md section 19),
+           0034 the CSS rewrite hook (var(), layers' order, nested media) in both browsers, libcss's double free of
+           a parent's bloom filter after a selection ran out of memory (D111, d94-render.md section 20).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:

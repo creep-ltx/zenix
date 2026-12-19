@@ -68,6 +68,8 @@ struct hf {
     nsurl *url;
     bool only_2xx, aborted, locked, reused, gotany;
     bool challenged;                    /* (a 401 with WWW-Authenticate: a login asked for) */
+    bool starting, late_said;           /* (D111) in hf_start: NetSurf's fetch_start has not given the fetch out yet */
+    char *late;                         /* (D111) a failure in hf_start, said at the next poll (malloc; 0: none) */
     int st;
     struct conn c;
     char *req;                          /* the whole request (head and body) */
@@ -164,7 +166,10 @@ static void fail(struct hf *f, const char *why)
 {
     fetch_msg m;
     zweb_log("fetch %s: %s", nsurl_access(f->url), why);
-    if (!f->aborted) {
+    if (f->starting) {                  /* (D111) see hf_start */
+        free(f->late);
+        f->late = strdup(why);
+    } else if (!f->aborted) {
         m.type = FETCH_ERROR;
         m.data.error = why;
         send_msg(f, &m);
@@ -484,11 +489,20 @@ static int conn_start(struct hf *f)
     return 0;
 }
 
+/* (D111) NetSurf's fetch_start dispatches the fetch, so calls this, before it hands the fetch to llcache
+ * (object->fetch.fetch); an error sent from here (a name that does not resolve fails at once) reached llcache first,
+ * which cleared object->fetch.fetch, and then fetch_start set it: llcache kept the fetch after hf_poll freed it, and a
+ * later abort of that object (a picture of an unacceptable type, a page left) jumped through the freed fetch's
+ * table: zenith-web-js on a shop's copy with unreachable pictures, killed at pc 0x2a, and without the kernel's
+ * catch a write anywhere. So a failure here is said at the next poll. */
 static bool hf_start(void *v)
 {
     struct hf *f = v;
     f->last = now_ms();
-    return conn_start(f) == 0 || f->st == S_DONE;
+    f->starting = true;
+    bool ok = conn_start(f) == 0 || f->st == S_DONE;
+    f->starting = false;
+    return ok;
 }
 
 static void hf_abort(void *v) { ((struct hf *)v)->aborted = true; }
@@ -503,6 +517,7 @@ static void hf_free(void *v)
     free(f->req);
     free(f->location);
     free(f->realm);
+    free(f->late);
     free(f->hbuf);
     zinflate_free(&f->inf);
     free(f);
@@ -697,6 +712,16 @@ static void hf_poll(lwc_string *scheme)
         next = f->next;
         if (f->locked)
             continue;
+        if (f->late && !f->late_said) { /* (D111) hf_start's failure, now that llcache holds the fetch (the text
+                                         * lives as long as the fetch, as fail()'s do) */
+            f->late_said = true;
+            if (!f->aborted) {
+                fetch_msg m;
+                m.type = FETCH_ERROR;
+                m.data.error = f->late;
+                send_msg(f, &m);
+            }
+        }
         if (!f->aborted) {
             if (f->st == S_CONNECT) {
                 const char *why = 0;

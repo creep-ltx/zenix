@@ -1512,9 +1512,8 @@ int main(int argc, char **argv)
     nscss_screen_dpi = F_96;            /* (D94: a CSS pixel is a pixel; NetSurf's 90 made ems and rems 6 % small and
                                          * its point sizes, so the fonts, 7 % large) */
     zimage_register();
-#ifdef ZWEB_JS
-    zsvg_init();                        /* (inline <svg> and SVG pictures: zsvg.c, section 16) */
-#endif
+    zsvg_init();                        /* (inline <svg>, SVG pictures and var(): zsvg.c, section 16; both browsers
+                                         * since D111) */
     zstore_load();
 
     /* the window: the toolbar, the tab bar, the bar, the login bar, the page, the status line */

@@ -125,7 +125,9 @@ zcssvar.c 11.8 KB, the natives and the hooks the rest. The custom-property table
 rewrite (freed when it is read) are on the heap.
 
 **zenith-web without the rewrite:** custom properties help pages without JavaScript as much; putting `zcssvar.c` and
-the three files in `zenith-web` would cost it about 15 KB. That is the partner's choice, not done here.
+the three files in `zenith-web` would cost it about 15 KB. That is the partner's choice, not done here. (Done in D111,
+render round 9, which the partner asked for: the rewrite and SVG are in both programs; docs/d94-render.md section 20
+has the cost.)
 
 ## 6. What still fails, and why
 

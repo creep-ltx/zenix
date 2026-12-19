@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-web-js's inline SVG (docs/d82-browser.md section 16): an <svg> element in a page (droppoint.se's Lucide icons,
+/* The browsers' inline SVG (docs/d82-browser.md section 16; zenith-web-js's first, both since D111): an <svg> element in a page (droppoint.se's Lucide icons,
  * which its script makes) is drawn as an image. NetSurf 3.11 makes no boxes for SVG's elements; Zenix patch 0006 gives
  * the front end a hook for elements its table does not know, and this file takes <svg> there: the element and its
  * children written out as text (an attribute "currentColor" as the element's CSS colour, which libsvgtiny does not
  * know), as a data:image/svg+xml address, fetched as the element's object like an <img>. NetSurf's SVG handler
  * (content/handlers/image/svg.c, libsvgtiny read with libdom's HTML parser: patch 0006) draws it through the plotter's
- * path (zplot.c). zenith-web has no SVG handler and no hook: an <svg> stays empty there, as before. */
+ * path (zplot.c). The same handler draws SVG pictures (<img src="logo.svg">). */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -191,10 +191,10 @@ static bool svg_box(dom_node *n, html_content *content, struct box *box, bool *c
     return ok;
 }
 
-/* at the start of zenith-web-js: NetSurf's SVG handler and the hook */
+/* at the start of either browser: NetSurf's SVG handler and the hook */
 nserror zsvg_init(void)
 {
-    zcssvar_init();                     /* (zenith-web-js's CSS custom properties too: zcssvar.c, D90) */
+    zcssvar_init();                     /* (the CSS custom properties too: zcssvar.c, D90; zenith-web's since D111) */
     html_inline_svg_box = svg_box;
     return svg_init();
 }

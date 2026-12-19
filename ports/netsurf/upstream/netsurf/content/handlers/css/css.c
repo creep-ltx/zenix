@@ -70,14 +70,11 @@ struct content_css_data
 	size_t zlen, zcap;
 };
 
-#ifdef ZWEB_JS
 /* Zenix patch 0010: the front end's rewrite of a style sheet's whole text
- * before libcss reads it (zenith-web-js: CSS custom properties, var()), or
- * NULL. It returns a new text (malloc) or NULL for no change. Built in
- * zenith-web-js's copy of this file only (ZWEB_JS, netsurf.mk): zenith-web's
- * is 3.11's. */
+ * before libcss reads it (CSS custom properties, var()), or NULL. It returns
+ * a new text (malloc) or NULL for no change. Both browsers (patch 0034: it
+ * was zenith-web-js's copy of this file only). */
 char *(*nscss_rewrite_hook)(const char *data, size_t len, size_t *outlen) = NULL;
-#endif
 
 /**
  * CSS content data
@@ -1279,10 +1276,8 @@ static css_error nscss_convert_css_data(struct content_css_data *c)
 		const char *src = k != NULL ? k : c->zbuf;
 		size_t sn = k != NULL ? kn : c->zlen;
 		char *r = NULL;
-#ifdef ZWEB_JS
 		r = nscss_rewrite_hook != NULL ?
 			nscss_rewrite_hook(src, sn, &n) : NULL;
-#endif
 		error = r != NULL ?
 			css_stylesheet_append_data(c->sheet, (uint8_t *)r, n) :
 			css_stylesheet_append_data(c->sheet,

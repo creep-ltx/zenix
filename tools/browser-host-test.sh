@@ -102,10 +102,10 @@ CORE=(-I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/conten
       '-DNETSURF_HOMEPAGE="about:welcome"' '-DNETSURF_BUILTIN_LOG_FILTER="(level:WARNING)"'
       '-DNETSURF_BUILTIN_VERBOSE_FILTER="(level:VERBOSE)"')
 make -s ns-sources > "$T/list" || { echo "FAIL make ns-sources"; exit 1; }
-mkdir -p "$T/o" "$T/nojs" "$T/js" "$T/jscore"
+mkdir -p "$T/o" "$T/nojs" "$T/js" "$T/jscore" "$T/svg"
 n=0
 build() {   # LIB FILE [DEFS]: the core's, the stand-in without JavaScript (nojs), JavaScript's (js), a library's
-    local d=o; [ "$1" = nojs ] && d=nojs; [ "$1" = js ] || [ "$1" = qjs ] || [ "$1" = svg ] && d=js
+    local d=o; [ "$1" = nojs ] && d=nojs; [ "$1" = js ] || [ "$1" = qjs ] && d=js; [ "$1" = svg ] && d=svg
     [ "$1" = jscore ] && d=jscore
     local o="$T/$d/$(echo "$2" | tr '/' '_').o" f
     if [ "$1" = core ] || [ "$1" = nojs ]; then
@@ -135,17 +135,17 @@ done < "$T/list"
 wait
 [ ! -s "$T/bad" ]; check $? "$n upstream files built for the PC" "$(head -3 "$T/bad" 2>/dev/null; grep -m3 error "$T/cc.log")"
 cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix "${INC[@]}" \
-    -I$U/netsurf/content/handlers -o "$T/browser-host" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zsys.c $NS/zenix/zslim.c "$T"/o/*.o \
-    "$T"/nojs/*.o 2>"$T/ld.log"
+    -I$U/netsurf/content/handlers -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zsys.c $NS/zenix/zslim.c \
+    $NS/zenix/zsvg.c $NS/zenix/zcssvar.c "$T"/o/*.o "$T"/nojs/*.o "$T"/svg/*.o -lm 2>"$T/ld.log"
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
 # (zenith-web-js's copies of the core files in jscore/ take the place of the core's: netsurf.mk NS_JSCORE_SRCS)
 JSO=(); for f in "$T"/o/*.o; do [ -e "$T/jscore/$(basename "$f")" ] || JSO+=("$f"); done
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
-    -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
+    -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
     $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
     $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c \
-    "${JSO[@]}" "$T"/jscore/*.o "$T"/js/*.o -lm 2>"$T/ldjs.log"
+    "${JSO[@]}" "$T"/jscore/*.o "$T"/js/*.o "$T"/svg/*.o -lm 2>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
 [ $fail = 0 ] || exit 1
 if [ -n "$HOST_OUT" ]; then             # (D94: tools/browser-render.sh takes the two front ends and stops here)
@@ -501,10 +501,10 @@ grep -q "'Typed PASS'" "$T/js-typed.txt"; check $? "typed arrays: values and lit
 mkdir -p "$T/swap"
 cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA_SWAP -c $U/quickjs/quickjs.c -o "$T/swap/quickjs.o" 2>"$T/swap.log" &&
     cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
-       "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
+       "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
        $NS/zenix/zsvg.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "${JSO[@]}" "$T"/jscore/*.o \
-       $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" -lm 2>>"$T/swap.log"
+       $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" "$T"/svg/*.o -lm 2>>"$T/swap.log"
 check $? "QuickJS built with the typed arrays' swap forced" "$(grep -m3 -E 'error|undefined' "$T/swap.log")"
 ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 120 "$T/browser-host-swap" "$PWD/$R" "file://$P/typedarrays.html" 800 > "$T/swap.txt" 2>/dev/null
 python3 - "$T/swap.txt" <<'EOP'
@@ -825,4 +825,27 @@ for c in "1 a.gz" "1 b.gz" "2 c.zlib" "2 d.raw"; do
 done
 "$T/zi" 1 "$T/e.cut" 1 > /dev/null 2>>"$T/zi.err"; [ $? = 11 ]; check $? "zinflate: a gzip body cut short is refused"
 "$T/zi" 1 "$T/f.bad" 1 > /dev/null 2>>"$T/zi.err"; [ $? = 11 ]; check $? "zinflate: a damaged gzip body is refused" "$(head -3 "$T/zi.err")"
+
+# (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
+# would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after
+# free, double free or wild free under the sanitizers (libcss freed a parent's bloom filter after a failed selection:
+# Zenix patch 0034), at caps from where the page cannot start to where it fits
+python3 - "$T/oom.html" <<'EOP'
+import sys
+css = "".join(".c%d { color: #%06x; padding: %dpx } .c%d > .c%d { margin: %dpx }\n" % (i, i * 2654435 & 0xffffff, i % 9, i, i + 1, i % 5) for i in range(400))
+body = "".join("<div class='c%d c%d'><p class='c%d'>text %d <span class='c%d'>s</span></p>" % (i, i + 1, i + 2, i, i + 3) for i in range(300)) + "</div>" * 300
+open(sys.argv[1], "w").write("<!DOCTYPE html><html><head><style>%s</style></head><body>%s</body></html>" % (css, body))
+EOP
+bad=""
+for cap in 1500 1600 1700 1800 1900 2000 2100 2200 2300 2400; do
+    for b in browser-host browser-host-js; do
+        env ASAN_OPTIONS=detect_leaks=0 HOME="$T" MEMCAP=$cap LOADMS=2000 timeout 120 "$T/$b" "$PWD/$R" "file://$T/oom.html" 800 \
+            > /dev/null 2> "$T/oom.err"
+        r=$?
+        if [ $r -gt 1 ] || grep -q 'Sanitizer\|runtime error' "$T/oom.err"; then
+            bad="$bad $b@$cap($r: $(grep -m1 -o 'Sanitizer: [a-z-]*\|runtime error.*' "$T/oom.err"))"
+        fi
+    done
+done
+[ -z "$bad" ]; check $? "memory running out at 10 points of a styled page's load: no sanitizer error, both front ends" "$bad"
 exit $fail
