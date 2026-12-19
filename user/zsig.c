@@ -12,11 +12,24 @@ static sighandler_t _zsigtab[NSIG];
 void _zsig_run(int sig, void *frame) __attribute__((used, noreturn));
 void _zsig_run(int sig, void *frame)
 {
+#ifdef __HAVE_68881__
+    /* DESIGN D105 (docs/d105-fpu.md 5.9): an FPU build. A handler may change what a called function may change: FP0,
+     * FP1 and the control registers (FP2-FP7 it saves itself); they are kept here, and the handler runs with the
+     * default FPCR (double precision, round to nearest, no traps), whatever the interrupted code had (gcc's
+     * double-to-int switches to round-to-zero for two instructions). No floating point before this. */
+    u32 fps[9];
+    __asm__ volatile("fmovem.x %%fp0-%%fp1,(%0)\n\tfmovem.l %%fpcr/%%fpsr/%%fpiar,24(%0)\n\tfmove.l #0x80,%%fpcr"
+                     : : "a"(fps) : "memory");
+#endif
     int e = zerrno;                         /* the interrupted code's errno stays */
     sighandler_t h = (u32)sig < NSIG ? _zsigtab[sig] : 0;
     if ((u32)h > 1)
         h(sig);
     zerrno = e;
+#ifdef __HAVE_68881__
+    __asm__ volatile("fmovem.x (%0),%%fp0-%%fp1\n\tfmovem.l 24(%0),%%fpcr/%%fpsr/%%fpiar" : : "a"(fps)
+                     : "memory", "fp0", "fp1");
+#endif
     sys_sigreturn(frame);
     for (;;)
         ;
