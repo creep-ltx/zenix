@@ -373,3 +373,7 @@ rule. zt-test: its caps check expected 15, the server says 31 since D78's `DPYCA
 - zenith-mail: the folder list and the From column 44 -> 36 units. zenith-irc: the tree 30-52 -> 26-40 units, the
   members 40 -> 32.
 - zenith-term: no change needed: its tabs are `control`, which follows the font since step 2 (labels no longer cut).
+- Tests (FS-UAE fast mode, 2026-12-19, steps 5 and 6 together): zfiles-test 17 PASS (its layouts: the view at 0,24,
+  at 640 x 256 the places 84 wide and 8 list rows), zedit-test 15, zsettings-test 44, zview-test 23, zirc-test 22,
+  ztools-test 49 (all). zmail-test: the same 20 PASS and 10 FAIL as at this branch's start (sending through tlspipe
+  runs out of memory on the 8 MB machine; not D108's).
