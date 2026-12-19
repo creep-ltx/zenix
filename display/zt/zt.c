@@ -114,7 +114,7 @@ void zt_text(int win, int f, int x, int y, unsigned fg, int bg, const char *s, i
         dpy_textf(win, &zt_font[f], x, y, pen_of(fg), bg < 0 ? 0 : pen_of((unsigned)bg), 0, s, n);
 }
 /* a part missing from the theme (or a server without pictures): its colours, a fill and a 1-pixel edge */
-static const unsigned char flat[ZP_N][2] = {
+static const unsigned char flat0[ZP_N][2] = {
     [ZP_BUTTON] = { ZC_FIELD, ZC_BORDER }, [ZP_BUTTON_H] = { ZC_FIELD, ZC_DIM }, [ZP_BUTTON_P] = { ZC_SELECT, ZC_DIM },
     [ZP_BUTTON_D] = { ZC_WINDOW, ZC_BORDER }, [ZP_DEF] = { ZC_ACCENT, ZC_ACCENT }, [ZP_DEF_H] = { ZC_ACCENT, ZC_TEXT },
     [ZP_DEF_P] = { ZC_ACCENT, ZC_TEXT }, [ZP_FIELD] = { ZC_FIELD, ZC_BORDER }, [ZP_FIELD_D] = { ZC_WINDOW, ZC_BORDER },
@@ -128,6 +128,35 @@ static const unsigned char flat[ZP_N][2] = {
     [ZP_TAB_A] = { ZC_FIELD, ZC_BORDER }, [ZP_ROWSEL] = { ZC_SELECT, ZC_SELECT }, [ZP_MENUSEL] = { ZC_SELECT, ZC_SELECT },
     [ZP_TOOLTIP] = { ZC_TEXT, ZC_TEXT },
 };
+/* D112 step 5 (docs/d112-zenith-prefs.md 4.3): the colours in use (flat0's, a style's at the theme's load) and the
+ * parts whose pictures a style puts aside (drawn from these colours: the same path as a theme without them) */
+static unsigned char flat[ZP_N][2];
+static unsigned nopic[(ZP_N + 31) / 32];
+void zt__styles(const unsigned char *st)
+{
+    static const unsigned char parts[ZT_NSTYLE][5] = {    /* (each kind's parts; 0 ends) */
+        { ZP_BUTTON, ZP_BUTTON_H, ZP_BUTTON_P, ZP_BUTTON_D, 0 }, { ZP_FIELD, ZP_FIELD_D, ZP_FIELD_F, 0 }, { ZP_LIST, 0 },
+        { ZP_GROUP, 0 }, { ZP_TRACK, ZP_THUMB, ZP_THUMB_H, 0 } };
+    memcpy(flat, flat0, sizeof flat);
+    memset(nopic, 0, sizeof nopic);
+    for (int k = 0; k < ZT_NSTYLE; k++) {
+        zt_lk.style[k] = st[k];
+        if (st[k] == ZTS_PICTURE)
+            continue;
+        for (int j = 0; j < 5 && parts[k][j]; j++) {
+            int p = parts[k][j], hot = p == ZP_BUTTON_H || p == ZP_BUTTON_P || p == ZP_FIELD_F || p == ZP_THUMB_H;
+            nopic[p >> 5] |= 1u << (p & 31);
+            if (st[k] == ZTS_LINE && !hot)              /* only the edge, on the window's colour */
+                flat[p][0] = k == 3 ? ZC_GROUP : ZC_WINDOW;
+            else if (st[k] == ZTS_PLAIN && !hot)        /* nothing until the pointer is over it */
+                flat[p][0] = flat[p][1] = 0;
+            else if (st[k] == ZTS_NONE)                 /* a frame not drawn: its colour inside, no edge */
+                flat[p][1] = flat[p][0];
+            else if (st[k] == ZTS_THIN && p == ZP_TRACK)        /* the scroll bar's thumb alone */
+                flat[p][0] = flat[p][1] = 0;
+        }
+    }
+}
 /* a part's shared image, found when first drawn (D70 stage 10: a program uses a few of the theme's parts; finding all
  * 52 at start was a request each, about 0.17 s of a program's start on a 14 MHz 68020) -> its id, 0 none */
 static unsigned pfound[(ZP_N + 31) / 32];
@@ -139,9 +168,10 @@ static unsigned partid(int part)
         pfound[part >> 5] |= 1u << (part & 31);
         char nm[DPYIMG_NAME];
         snprintf(nm, sizeof nm, "zt/%s", zt_partname[part]);
-        int id = zt_rgb && p->w ? dpy_image_find(nm) : -ENOENT;
+        int id = zt_rgb && p->w && !(nopic[part >> 5] >> (part & 31) & 1) ? dpy_image_find(nm) : -ENOENT;
         p->id = (unsigned short)(id > 0 ? id : 0);
-        if (id <= 0)                    /* (not published: drawn from the colours, its size line not trusted) */
+        if (id <= 0)                    /* (not published, or a style's: drawn from the colours, its size line not
+                                         * trusted) */
             p->w = p->h = 0;
     }
     return p->id;
@@ -249,6 +279,9 @@ static void theme_load(void)
     KP(4, dpy_caps(&zt_caps));
     zt_rgb = (zt_caps.flags & (DPYCAP_RGB | DPYCAP_SHARED)) == (DPYCAP_RGB | DPYCAP_SHARED);
     int tr;
+    static const unsigned char pictures[ZT_NSTYLE];   /* (D112: the theme's pictures, until its read says the styles; a
+                                         * theme that cannot be read still draws from the colours) */
+    zt__styles(pictures);
     KP(5, tr = zt_theme_read(&zt_th, 0, 0));
     memset(icid, 0, sizeof icid);       /* (the new theme's icons found when first drawn) */
     if (tr < 0)

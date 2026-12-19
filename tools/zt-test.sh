@@ -195,6 +195,25 @@ look after
 setline @ztgallery font-ui go 11
 reload
 look own
+setline colour-text #102030
+setline colour-accent #F0E060
+setline @ztgallery colour-window #203040
+setline @zenith-other colour-window #FF0000
+reload
+look colours
+setline colour-text theme
+reload
+look themecol
+lookstyle plainstyle
+setline button-style flat
+setline @ztgallery frame-group none
+setline @zenith-other frame-field line
+setline scrollbar 8
+setline window-margin 2
+setline group-gap 3
+reload
+sleep 50
+lookstyle styled
 quit
 EOS
 {
@@ -345,12 +364,14 @@ import re, sys
 looks = {}
 for ln in open(sys.argv[1], errors='replace'):
     m = re.search(r'ztgallery: look unit (\d+) control (\d+) row (\d+) pad (\d+) gap (\d+) margin (\d+) bar (\d+) '
-                  r'status (\d+) scrollbar (\d+) fonts ((?:\S+/\d+ ){7})sum ([0-9a-f]{8}) (\w+)', ln)
+                  r'status (\d+) scrollbar (\d+) fonts ((?:\S+/\d+ ){7})sum ([0-9a-f]{8}) colours text ([0-9a-f]{6}) window '
+                  r'([0-9a-f]{6}) accent ([0-9a-f]{6}) accent-text ([0-9a-f]{6}) (\w+)', ln)
     if m:
         v = [int(x) for x in m.groups()[:9]]
         fonts = [(f.split('/')[0], int(f.split('/')[1])) for f in m.group(10).split()]
-        looks[m.group(12)] = dict(zip('unit control row pad gap margin bar status scrollbar'.split(), v), fonts=fonts,
-                                  sum=m.group(11))
+        looks[m.group(16)] = dict(zip('unit control row pad gap margin bar status scrollbar'.split(), v), fonts=fonts,
+                                  sum=m.group(11), text=m.group(12), window=m.group(13), accent=m.group(14),
+                                  atext=m.group(15))
 ok = True
 def check(c, what):
     global ok
@@ -372,6 +393,29 @@ if b and a and o:
     check(a['sum'] != b['sum'], 'look: the look lines\' check changed (%s -> %s)' % (b['sum'], a['sum']))
     check(o['fonts'][0] == ('go', 11) and o['fonts'][1][1] == 11 and o['fonts'][2][1] == 11,
           'look: the program\'s own "@ztgallery font-ui go 11" sets its text size, and the bold and title fonts follow (%s)' % o['fonts'][:3])
+c, t = looks.get('colours'), looks.get('themecol')
+check(c and t, 'look: the colour lines read (colours, themecol)')
+if c and t and b:
+    check(c['text'] == '102030' and c['window'] == '203040' and c['accent'] == 'f0e060' and c['atext'] == '101418',
+          'look: "colour-text", "colour-accent" (its text made dark on a light accent) and the program\'s own '
+          '"@ztgallery colour-window" (not another program\'s) are the colours in use (%s %s %s %s)' %
+          (c['text'], c['window'], c['accent'], c['atext']))
+    check(t['text'] == b['text'], 'look: "colour-text theme" gives the theme\'s colour back (%s)' % t['text'])
+st = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: lookstyle (\d) (\d) (\d) (\d) (\d) scrollbar (\d+) gap (\d+) margin (\d+) '
+                  r'button-picture (\d) field-picture (\d) (\w+)', ln)
+    if m:
+        st[m.group(11)] = [int(x) for x in m.groups()[:10]]
+p0, p1 = st.get('plainstyle'), st.get('styled')
+check(p0 and p1, 'look: the frames\' styles said before and after (%s)' % ' '.join(sorted(st)))
+if p0 and p1:
+    check(p0[:5] == [0] * 5 and p0[8] == 1, 'look: by default every frame is the theme\'s picture (%s)' % p0)
+    check(p1[:5] == [1, 0, 0, 4, 0], 'look: "button-style flat", the program\'s own "@ztgallery frame-group none", '
+          'not another program\'s frame-field (%s)' % p1[:5])
+    check(p1[8] == 0 and p1[9] == p0[9], 'look: flat buttons are drawn from the colours, fields keep their picture '
+          '(button %d, field %d)' % (p1[8], p1[9]))
+    check(p1[5:8] == [8, 3, 2], 'look: "scrollbar 8", "group-gap 3", "window-margin 2" (%s)' % p1[5:8])
 sys.exit(0 if ok else 1)
 EOF
     [ $? = 0 ] || pass=0

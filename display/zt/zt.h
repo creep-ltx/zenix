@@ -106,7 +106,11 @@ struct zt_look {
      * 1 bottom), its window buttons (0 as wide as their titles, 1 all the widest) */
     short panel_h, menu_row;
     unsigned char panel_pos, panel_btn, pad2_[2];
+    /* D112 step 5: the frames' styles in use: button, field, list, group, scroll bar (ZTS_*) */
+    unsigned char style[8];
 };
+enum { ZTS_PICTURE, ZTS_FLAT, ZTS_LINE, ZTS_PLAIN, ZTS_NONE, ZTS_THIN };   /* (D112) a frame's style */
+#define ZT_NSTYLE 5
 enum { ZS_KEYWORD, ZS_TYPE, ZS_COMMENT, ZS_STRING, ZS_NUMBER, ZS_PREPROC, ZS_SPECIAL, ZS_ADD, ZS_DELETE, ZS_LINE,
        ZS_GUTTER, ZS_N };
 extern const char *const zt_synname[ZS_N];

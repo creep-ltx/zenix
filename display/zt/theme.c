@@ -99,6 +99,10 @@ struct lookset {
     signed char spacing, rowsp;         /* LK_NONE: not set */
     signed char panel_h, menu_row, panel_pos, panel_btn;     /* (step 2, global only) LK_NONE: not set; 0 auto */
     unsigned char fset, sset;           /* bit i: font[i]'s face, its size given */
+    unsigned cset;                      /* (step 4) bit i: col[i] given ("colour-ROLE #RRGGBB") */
+    signed char style[ZT_NSTYLE];       /* (step 5) button, field, list, group, scroll bar: ZTS_*, LK_NONE not set */
+    signed char sbar, wmargin, ggap;    /* (step 5) scroll bars' width, a window's margin, a box's gap: LK_NONE */
+    unsigned col[ZC_N];
     struct { char name[24]; unsigned char size; } font[ZF_N];
 };
 char zt__prog[24];                      /* the program's name (zt_open; zt_look_as): whose "@NAME" lines count */
@@ -124,7 +128,37 @@ static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (
         }
         return 1;
     }
+    if (!strncmp(w[0], "colour-", 7)) {   /* (step 4) one of the 22 colours by its role's name */
+        for (int i = 0; i < ZC_N; i++) {
+            unsigned c;
+            if (strcmp(w[0] + 7, colname[i]))
+                continue;
+            if (ls && !hexcol(w[1], &c)) {
+                ls->col[i] = c;
+                ls->cset |= 1u << i;
+            } else if (ls && !strcmp(w[1], "theme"))
+                ls->cset &= ~(1u << i);
+            return 1;
+        }
+        return 0;
+    }
+    static const char *const skey[ZT_NSTYLE] = { "button-style", "frame-field", "frame-list", "frame-group",
+                                                 "scrollbar-style" };
+    for (int k = 0; k < ZT_NSTYLE; k++)  /* (step 5) picture | flat | line | plain (buttons) | none (frames) | thin */
+        if (!strcmp(w[0], skey[k])) {
+            int st = !strcmp(w[1], "flat") ? ZTS_FLAT : !strcmp(w[1], "line") ? ZTS_LINE :
+                     !strcmp(w[1], "plain") && k == 0 ? ZTS_PLAIN : !strcmp(w[1], "none") && k >= 1 && k <= 3 ? ZTS_NONE :
+                     !strcmp(w[1], "thin") && k == 4 ? ZTS_THIN : ZTS_PICTURE;
+            if (ls) ls->style[k] = (signed char)st;
+            return 1;
+        }
     int v = atoi(w[1]);
+    if (!strcmp(w[0], "scrollbar") || !strcmp(w[0], "window-margin") || !strcmp(w[0], "group-gap")) {
+        int lo = w[0][0] == 's' ? 6 : 0, hi = w[0][0] == 's' ? 32 : 16;   /* (pixels at 1x; auto: the rule's) */
+        signed char x = (signed char)(!strcmp(w[1], "auto") ? LK_NONE : v < lo ? lo : v > hi ? hi : v);
+        if (ls) *(w[0][0] == 's' ? &ls->sbar : w[0][0] == 'w' ? &ls->wmargin : &ls->ggap) = x;
+        return 1;
+    }
     if (!strcmp(w[0], "spacing")) {
         if (ls) ls->spacing = (signed char)(v < -2 ? -2 : v > 4 ? 4 : v);
         return 1;
@@ -174,6 +208,9 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
             memset(&ls[k], 0, sizeof ls[k]);
             ls[k].spacing = ls[k].rowsp = LK_NONE;
             ls[k].panel_h = ls[k].menu_row = ls[k].panel_pos = ls[k].panel_btn = 0;
+            ls[k].sbar = ls[k].wmargin = ls[k].ggap = LK_NONE;
+            for (int i = 0; i < ZT_NSTYLE; i++)
+                ls[k].style[i] = LK_NONE;
         }
     int r = -ENOENT;
     u32 sum = 0;
@@ -583,6 +620,15 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             t->tfont.size = t->font[ZF_MONO].size;
         }
         t->noshadow = !pp->shadows;
+        for (int k = 0; k < 2; k++)     /* D112 step 4: the look's colours, the global ones, then the program's own */
+            for (int i = 0; i < ZC_N; i++)
+                if (tp->ls[k].cset >> i & 1) {
+                    t->col[i] = tp->ls[k].col[i];
+                    if (i == ZC_ACCENT && !((tp->ls[0].cset | tp->ls[1].cset) >> ZC_ACCENT_TEXT & 1)) {
+                        unsigned a = t->col[i], lum = ((a >> 16 & 255) * 299 + (a >> 8 & 255) * 587 + (a & 255) * 114) / 1000;
+                        t->col[ZC_ACCENT_TEXT] = lum > 150 ? 0x101418 : 0xFFFFFF;
+                    }
+                }
         for (int k = 0; k < 2; k++) {   /* D112: the look's font lines, the global ones, then the program's own */
             const struct lookset *ls = &tp->ls[k];
             for (int i = 0; i < ZF_N; i++) {
@@ -643,8 +689,23 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         ZT_LEAST(gap, s);
         ZT_LEAST(scrollbar, F - 2 > 10 ? F - 2 : 10);
 #undef ZT_LEAST
+        for (int k = 0; tp && k < 2; k++) {     /* (step 5) the scroll bars' width and a box's gap as set */
+            if (tp->ls[k].sbar != LK_NONE) t->scrollbar = (short)sc(t, tp->ls[k].sbar);
+            if (tp->ls[k].ggap != LK_NONE) t->gap = (short)sc(t, tp->ls[k].ggap);
+        }
         if (t == &zt_th) {              /* (D112: the kit's own theme only; a program's copy is never written past) */
             zt__look_heights(s);
+            unsigned char st[ZT_NSTYLE];
+            for (int i = 0; i < ZT_NSTYLE; i++) {
+                st[i] = ZTS_PICTURE;
+                for (int k = 0; tp && k < 2; k++)
+                    if (tp->ls[k].style[i] != LK_NONE)
+                        st[i] = (unsigned char)tp->ls[k].style[i];
+            }
+            zt__styles(st);
+            for (int k = 0; tp && k < 2; k++)
+                if (tp->ls[k].wmargin != LK_NONE)
+                    zt_lk.margin = (short)sc(t, tp->ls[k].wmargin);
             const struct lookset *g = tp ? &tp->ls[0] : 0;     /* (the panel's: the global lines) */
             zt_lk.panel_h = (short)(g ? sc(t, g->panel_h) : 0);
             zt_lk.menu_row = (short)(g ? sc(t, g->menu_row) : 0);

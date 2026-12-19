@@ -53,9 +53,11 @@
  *                        after 2 s): the next ztgallery in the same boot starts clean (without it zenith, the
  *                        browser and their display server outlive the gallery)
  *   look [TAG]           (D112) the look in use: "ztgallery: look unit U control C row R pad P gap G margin M bar B status S
- *                        scrollbar W fonts NAME/SIZE x7 sum X TAG"
+ *                        scrollbar W fonts NAME/SIZE x7 sum X colours text C window C accent C accent-text C TAG"
  *   setline LINE...      (D112) a line into the user's settings (its key's lines replaced: "@NAME KEY" for a program's)
  *   etcline LINE...      (D112) a line added to /etc/zenith; reload: the kit's theme and settings read again (zt_reload)
+ *   lookstyle [TAG]      (D112) the frames' styles in use, the scroll bars' width, the gap, the margin, whether the
+ *                        button and the field are drawn from the theme's pictures
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -912,7 +914,8 @@ static void command(char *line)
             zt_th.scrollbar);
         for (int i = 0; i < ZF_N; i++)
             say(" %s/%d", zt_th.font[i].name, zt_th.font[i].size);
-        say(" sum %08x %s\n", zt_lk.sum, n >= 2 ? w[1] : "");
+        say(" sum %08x colours text %06x window %06x accent %06x accent-text %06x %s\n", zt_lk.sum, zt_th.col[ZC_TEXT],
+            zt_th.col[ZC_WINDOW], zt_th.col[ZC_ACCENT], zt_th.col[ZC_ACCENT_TEXT], n >= 2 ? w[1] : "");
     }
     else if ((!strcmp(w[0], "setline") || !strcmp(w[0], "etcline")) && n >= 3) {
         char line[160], key[64];        /* D112: a settings line, the user's (its key's lines replaced) or the system's */
@@ -935,6 +938,11 @@ static void command(char *line)
         say("ztgallery: %s %s: %d\n", w[0], line, r < 0 ? r : 0);
     }
     else if (!strcmp(w[0], "reload")) { zt_reload(); settle(); say("ztgallery: reloaded\n"); }
+    else if (!strcmp(w[0], "lookstyle")) {     /* D112 step 5: the frames' styles, after the windows were drawn */
+        say("ztgallery: lookstyle %d %d %d %d %d scrollbar %d gap %d margin %d button-picture %d field-picture %d %s\n",
+            zt_lk.style[0], zt_lk.style[1], zt_lk.style[2], zt_lk.style[3], zt_lk.style[4], zt_th.scrollbar, zt_th.gap,
+            zt_lk.margin, zt_th.part[ZP_BUTTON].id != 0, zt_th.part[ZP_FIELD].id != 0, n >= 2 ? w[1] : "");
+    }
     else if (!strcmp(w[0], "icons")) {
         icons_win();
         settle();
