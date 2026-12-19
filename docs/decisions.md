@@ -370,3 +370,12 @@ kit's spacing from the font); step 3 (the panel's height) waits for the partner.
 the main session (delegated): while the user has set no text size, a screen under 400 lines (640 x 256) takes 11 lines
 instead of the theme's 14, and a size set always wins; one compact look for everyone, no density setting (a bigger
 text size makes everything roomier with it).
+
+## 2026-12-19: the browser's options window and saved logins (partner)
+
+"It would be nice with the ability to save credentials. And there are a lot of features missing, like an options
+window and so on. Select fonts, sizes, js on/off, default dirs, and so on." Approved: an options window for zenith-web
+(fonts and sizes, JavaScript on/off, the download and save folders, and the other settings a modern browser has there),
+following Settings' conventions, and saved logins kept in the keyring (asked before saving, filled on the next visit).
+A design note comes first. Reported in the same message: GitHub fails ("the server's answer was too large"), prisjakt.nu
+runs out of JavaScript memory and draws badly without it (huge, doubled logos). Those go to render round 8.
