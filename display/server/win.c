@@ -1515,7 +1515,7 @@ static void pxp_forget(int s)
     if (s == pxp_slot)
         pxp_slot = -1;
 }
-static u8 pxp_map[4096];                /* 12-bit colour -> pen (32-bit pictures) */
+static u8 *pxp_map;                     /* 12-bit colour -> pen (32-bit pictures; 4 KB, made at the first) */
 static u16 pxp_pal[16];                 /* the pens it was made for */
 static u8 pxp_ok;
 static int pen_near(u32 rgb, int npen)
@@ -1541,6 +1541,8 @@ int win_pixels_planar(int s, const u8 *src, u32 bpr, int argb, int w, int h, con
         return -E2BIG;
     u8 map8[256];
     if (argb) {
+        if (!pxp_map && !(pxp_map = malloc(4096)))
+            return -ENOMEM;
         if (!pxp_ok || memcmp(pxp_pal, style.palette, sizeof pxp_pal)) {
             for (u32 c = 0; c < 4096; c++)
                 pxp_map[c] = (u8)pen_near((c >> 8) * 17 << 16 | (c >> 4 & 15) * 17 << 8 | (c & 15) * 17, npen);
