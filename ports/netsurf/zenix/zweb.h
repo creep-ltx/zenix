@@ -26,6 +26,7 @@ void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct
 struct zt_w *zweb_page_widget(void);
 void zweb_redraw(void);                 /* the page drawn again */   /* the page's canvas (the keys go back to it) */
 void zweb_open(const char *url, int tab);       /* an address opened in this tab, or a new one */
+void zweb_offer_tab(const char *url);   /* (D110) a pop-up held back: the bar offers to open it in a tab */
 nserror zweb_schedule(int ms, void (*cb)(void *), void *p);    /* NetSurf's scheduler */
 
 /* zplot.c: drawing into window win's part x, y, w x h (window coordinates; clip set by the caller) */
@@ -76,6 +77,15 @@ extern struct gui_download_table *zweb_download;
 void zdl_show_folder(void);             /* ~/Downloads in zenith-files */
 void zdl_abort_all(void);               /* (at the end: part files removed) */
 int zdl_running(void);                  /* downloads under way */
+
+/* zlogin.c (D110): saved logins of pages' forms: asked when sent, filled at the next visit (keyring web-form) */
+struct browser_window;
+struct nsurl;
+void zlogin_page_done(struct browser_window *bw, struct nsurl *url);    /* a page loaded: its login form filled */
+void zlogin_drop(struct browser_window *bw);    /* a tab closed */
+void zstore_hide_next(const char *action);       /* (zstore.c) the next visit to ACTION?... kept out of the history */
+void zstore_clear_history(void);        /* (zstore.c, D110) the history emptied, its file too */
+void zstore_clear_cookies(void);        /* (zstore.c, D110) every cookie removed, the file too */
 
 /* zauth.c: HTTP logins (NetSurf's misc.login) asked in the window's login bar, the keyring's service "web" */
 struct nsurl;

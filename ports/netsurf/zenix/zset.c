@@ -10,8 +10,8 @@
 #endif
 #if defined(ZENIX_HOST) || defined(ZENIX_LIBC)
 #include <stdio.h>
-#include <stddef.h>
 #endif
+#include <stddef.h>
 #include "zset.h"
 
 enum { T_BOOL, T_INT, T_STR, T_ENUM };

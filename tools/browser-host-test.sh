@@ -140,12 +140,17 @@ cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
 # (zenith-web-js's copies of the core files in jscore/ take the place of the core's: netsurf.mk NS_JSCORE_SRCS)
 JSO=(); for f in "$T"/o/*.o; do [ -e "$T/jscore/$(basename "$f")" ] || JSO+=("$f"); done
+# (D110) saved logins: zlogin.c with zenith-web-js's events, its settings (zset.c on the PC's calls) and the bar and
+# keyring stand-ins (tools/host/zlogin-host.c)
+cc "${CF[@]}" -DZENIX_HOST -c $NS/zenix/zset.c -o "$T/zset.o" 2>>"$T/ldjs.log"
+cc "${CF[@]}" -DZWEB_JS -DHOST_JS "${CORE[@]}" -Idisplay/zt -Idisplay -Iuser -c $NS/zenix/zlogin.c -o "$T/zlogin.o" 2>>"$T/ldjs.log"
+cc "${CF[@]}" -Idisplay/zt -Idisplay -Iuser -c tools/host/zlogin-host.c -o "$T/zlogin-host.o" 2>>"$T/ldjs.log"
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
     -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
     $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
     $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c \
-    "${JSO[@]}" "$T"/jscore/*.o "$T"/js/*.o -lm 2>"$T/ldjs.log"
+    "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/jscore/*.o "$T"/js/*.o -lm 2>>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
 [ $fail = 0 ] || exit 1
 if [ -n "$HOST_OUT" ]; then             # (D94: tools/browser-render.sh takes the two front ends and stops here)
@@ -339,9 +344,34 @@ login app app/jsapp.html "xy 40 70|type testare|key ret|wait 300|xy 40 110|type 
 check $? "a script-made login form (React's way): both fields typed, Return pressed" "$(tail -3 "$T/login-app.err")"
 login bad app/jsapp.html "xy 40 70|type testare|xy 40 110|type fel|wait 300|click Logga in|wait 1000"
 check $? "the script-made login form with a wrong password" "$(tail -3 "$T/login-bad.err")"
+# (D110, docs/d110-web-options.md 10) saved logins: a plain form (tools/tests/browser/login.html) sent natively, the
+# bar answered by a step ("answer N"); the stand-in keyring (tools/host/zlogin-host.c) in $T/fakekr, outside the home
+# (kept across these runs): a password found under the home is a leak
+rm -rf "$T/dhome" "$T/fakekr"; mkdir -p "$T/dhome"
+dlogin() {   # NAME PATH STEPS [VAR=VALUE...]
+    local n=$1 pg=$2 st=$3; shift 3; : > "$T/login/http.log"
+    env ASAN_OPTIONS=detect_leaks=0 HOME="$T/dhome" FAKE_KEYRING="$T/fakekr" "$@" STEPS="$st" WAIT=300 timeout 120 \
+        "$T/browser-host-js" "$PWD/$R" "http://127.0.0.1:$LP/$pg" 800 > "$T/dl-$n.txt" 2> "$T/dl-$n.err"
+    local r=$?; cp "$T/login/http.log" "$T/dl-$n.log"; return $r
+}
+dlogin save login.html "xy 40 70|type alice|xy 40 110|type made-up-pw-1|key ret|wait 1000|answer 0"
+check $? "saved logins: a plain form sent, Save" "$(tail -3 "$T/dl-save.err")"
+dlogin fill login.html "answer 0|wait 300|click Log in|wait 1000"
+check $? "saved logins: the next visit, Fill in, the form sent" "$(tail -3 "$T/dl-fill.err")"
+dlogin update login.html "answer 1|xy 40 70|type alice|xy 40 110|type made-up-pw-2|key ret|wait 1000|answer 0"
+check $? "saved logins: another password for the same user, Update" "$(tail -3 "$T/dl-update.err")"
+dlogin never login.html "answer 1|xy 40 70|type bob|xy 40 110|type made-up-pw-3|key ret|wait 1000|answer 1"
+check $? "saved logins: Never for this site" "$(tail -3 "$T/dl-never.err")"
+dlogin never2 login.html "answer 1|xy 40 70|type carl|xy 40 110|type made-up-pw-4|key ret|wait 1000"
+check $? "saved logins: the site never asked again" "$(tail -3 "$T/dl-never2.err")"
+dlogin get loginget.html "xy 40 70|type dave|xy 40 110|type made-up-pw-5|key ret|wait 1000"
+check $? "saved logins: a form sent with GET" "$(tail -3 "$T/dl-get.err")"
+rm -f "$T/dhome/.config/zenith-web/logins-never"
+dlogin locked login.html "xy 40 70|type erik|xy 40 110|type made-up-pw-6|key ret|wait 1000" FAKE_KEYRING_STATE=locked
+check $? "saved logins: a locked keyring" "$(tail -3 "$T/dl-locked.err")"
 exec 7>&-; wait $LSP
 python3 - "$T" <<'EOP'
-import re, sys
+import os, re, sys
 t = sys.argv[1]
 fails = 0
 def check(ok, what):
@@ -380,6 +410,44 @@ check("Hej Testa Testsson (15 input)" in tx,
       "the user shown; one input event a key (a script writing a field back fires none) %s" % tx[-1:])
 tx, log = run("bad")
 check("Fel: Wrong name or password" in tx, "a 401 without a login asked for reaches the script's fetch %s" % tx[-1:])
+# (D110) saved logins
+def out(n):
+    return open("%s/dl-%s.txt" % (t, n), encoding="utf-8", errors="replace").read()
+def hlog(n):
+    return open("%s/dl-%s.log" % (t, n), encoding="utf-8", errors="replace").read()
+kr = lambda: open("%s/fakekr" % t).read() if os.path.exists("%s/fakekr" % t) else ""
+prop = open("%s/login-prop.txt" % t, encoding="utf-8", errors="replace").read()
+check(re.search(r"login form at 127\.0\.0\.1:\d+: save asked", prop) is not None,
+      "a script's login (onsubmit cancels, fetch posts) is noticed: Save asked")
+o = out("save")
+check("bar Save the password for alice at 127.0.0.1" in o and "(This page is not secure.)" in o and
+      "| Save | Never for this site | Not now" in o, "Save asked, the page said not secure (http)")
+check("keyring put web-form-http alice 127.0.0.1:" in o and re.search(r"login form at 127\.0\.0\.1:\d+: saved", o),
+      "Save: the keyring has web-form-http / alice / HOST:PORT")
+o = out("fill")
+check("Fill in the saved login?" in o and "| alice | Not now" in o and "login form at 127.0.0.1" in o and ": filled" in o,
+      "the next visit (http): the bar offers alice, filled on the click")
+check("POST /native/login 200" in hlog("fill") and "name=alice&pw=made-up-pw-1" in hlog("fill"),
+      "the filled form sent the saved user and password")
+o = out("update")
+check("Update the saved password for alice" in o and "\tmade-up-pw-2" in kr() and "made-up-pw-1" not in kr(),
+      "another password for alice: Update asked, the keyring's entry changed")
+o = out("never")
+check(re.search(r"login form at 127\.0\.0\.1:\d+: never", o) is not None, "Never for this site chosen")
+o = out("never2")
+check("never asked (the list)" in o and "Save the password" not in o, "that site is not asked again")
+o = out("get")
+check("sent with GET, not saved" in o and "history hides" in o, "a GET login: not saved, kept out of the history")
+o = out("locked")
+check("the keyring is locked" in o and "Passwords can't be saved" in o and "Fill in" not in o,
+      "a locked keyring: said once, nothing saved or offered")
+import subprocess
+leak = subprocess.run(["grep", "-rl", "made-up-pw", "%s/dhome" % t], capture_output=True, text=True).stdout.strip()
+check(leak == "", "no password in any file of the home (the keyring holds them) %s" % leak)
+logl = [l for n in ("save", "fill", "update", "never", "never2", "get", "locked") for l in out(n).split("\n")
+        if l.startswith("log ")]
+check(not [l for l in logl if "made-up-pw" in l], "no password in the browser's log lines")
+check(not [l for l in logl if "login form" in l and ("alice" in l or "bob" in l)], "the login lines name no user")
 sys.exit(1 if fails else 0)
 EOP
 [ $? = 0 ] || fail=1
@@ -503,8 +571,8 @@ cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA
     cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$U -I$NS/zenix \
        "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
        $NS/zenix/zsvg.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
-       user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "${JSO[@]}" "$T"/jscore/*.o \
-       $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" -lm 2>>"$T/swap.log"
+       user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "$T/zset.o" "$T/zlogin.o" \
+       "$T/zlogin-host.o" "${JSO[@]}" "$T"/jscore/*.o $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" -lm 2>>"$T/swap.log"
 check $? "QuickJS built with the typed arrays' swap forced" "$(grep -m3 -E 'error|undefined' "$T/swap.log")"
 ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 120 "$T/browser-host-swap" "$PWD/$R" "file://$P/typedarrays.html" 800 > "$T/swap.txt" 2>/dev/null
 python3 - "$T/swap.txt" <<'EOP'

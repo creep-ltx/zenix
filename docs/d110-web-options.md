@@ -10,7 +10,7 @@ note first. Facts marked *read* come from this branch's code (main at `b5ceb9b0`
 
 ## 1. In plain words
 
-- **An options window** (menu Page > Options..., key Alt+O) with five tabs: **General** (home page, search engine,
+- **An options window** (menu Page > Options..., key Ctrl+O) with five tabs: **General** (home page, search engine,
   downloads folder, language), **Pages** (fonts and their sizes, zoom, pictures), **Scripts** (JavaScript on/off and
   its limits, pop-ups), **Privacy** (cookies, clearing history, cookies and the cache), **Logins** (saving passwords,
   the saved logins with Remove). A change takes effect at once and is kept, as in Settings; each tab has Undo.
@@ -160,7 +160,7 @@ Logins
 - "Clear" buttons ask first in the window's info bar ("Remove the whole history? [Remove] [Cancel]").
 - Keys: the kit's (Tab between controls, Space/Return to press, Left/Right in a segment), Ctrl+Tab between tabs,
   Esc or `q` closes, F1 the manual page's text; `~/.config/zenith-web-options/keys` and `-K` as every program.
-- **Opening it:** the menu Page gets "Options..." and the keys file the action `options` (default `<M-o>`); the
+- **Opening it:** the menu Page gets "Options..." and the keys file the action `options` (default `<C-o>`); the
   launcher needs no entry (it is the browser's window). Settings' Passwords page stays as it is (it lists every
   service, `web` and `web-form` among them).
 
@@ -344,7 +344,7 @@ Steps 1-9: about 29 hours. Each step its own commit with its tests and its man p
 
 **In FS-UAE (fast mode, headless, the slots of tools/run-test.sh; not in this phase):**
 
-- `tools/browser-test.sh` grows: Alt+O opens the window; the kit's `-v` widget places at 640 x 256 and at text size 11
+- `tools/browser-test.sh` grows: Ctrl+O opens the window; the kit's `-v` widget places at 640 x 256 and at text size 11
   checked (no control outside the window, six rows a tab), a screenshot of each tab for the partner; the font size
   changed in the window and the page laid out again (the `-v` font lines).
 - A login on the PC's login server through the emulator's network, as a user who logged in with a password
@@ -404,3 +404,78 @@ version 1 file.
 - Sizes: `zset.o` 4,979 bytes of code in each browser (more than the 1.5 KB estimated: the table and its checks).
 - Tests: tools/host/zset-test.sh (113 checks, ASan and UBSan; `zset-host-test` in tools/check.sh); both browsers
   build; tools/browser-host-test.sh passes (143 checks).
+
+### 12.2 Step 2: zenith-web-options (2026-12-19)
+
+- `ports/netsurf/zenix/zoptions.c`, `/bin/zenith-web-options` (package `zenith-web`; built with libz and the browsers'
+  own zset.c): a kit window of tabs (`zt_tabs`), each control naming its setting; a change is written at once with
+  `zset_set` (one line) and, when the browser started it (`-p`), said on its output, a pipe the browser polls in its
+  loop (`options_read`: "settings", later "clear history", "clear cookies", "clear cache", "logins"). Undo puts back
+  the tab's settings as the window opened; a field's text is taken at Return (or when the window closes), checked
+  by the file's own rule (`zset_edit`), a wrong one refused with the reason. Each tab's first control has the keys
+  when the tab is chosen (Ctrl+Tab), so the window is used from the keyboard.
+- The browser: the menu Page has "Options...", the keys file the action `options`, default **Ctrl+O** (the design's
+  Alt+O cannot be bound: the keys parser knows Alt only with the arrows, display/keys.h), `-u` the page shown (for
+  "This page").
+- Layout at 640 x 256 (measured, FS-UAE): the window 600 x 183 (the kit's sizes after D108); the bar sits in the
+  bottom row between Undo and Close, so a message never pushes the buttons out of the window (the first run showed
+  that: the bar above them took 22 lines the window did not have).
+- Test: tools/webopt-test.sh (FS-UAE, 640 x 256 pretend card): Ctrl+O from zenith-web, every tab's controls inside the
+  window (their places from `-v`), the text size, smallest text, zoom and pictures changed by keys and told to the
+  browser, which lays its page out again, Undo, "This page", Esc; screenshots of every tab.
+
+### 12.3 Step 3: search and https first
+
+- zweb.c `go()`: typed text that is words (a space, or neither a dot, a colon nor "localhost") goes to the search
+  address (`zset_search_url`: the words encoded, spaces as +); a name without a scheme is tried as https:// when
+  https-first is on. When that page fails (NetSurf's about:query/fetcherror for the address made), the bar says no
+  secure page came and offers "Try http://" (never by itself).
+
+### 12.4 Step 4: the downloads folder and "Ask where to save"
+
+- zdl.c: the folder is the setting's (`~` the home). With download-ask the kit's chooser (`zt_choose`, save mode)
+  asks while the file already comes in: the answer moves it (a rename, or a copy and a removal across disks; never
+  over another file: then it stays in the folder and the bar says why); Cancel stops it and removes it; a download
+  finished before the answer waits for it. One chooser at a time: a second download meanwhile goes into the folder.
+
+### 12.5 Step 5: the Scripts tab, pop-ups
+
+- The tab: "Use JavaScript" (disabled when /bin/zenith-web-js is missing; a line says whether the FPU build runs here,
+  asked as zenith-web asks: fpu(FPU_INFO) and /usr/lib/fpu/zenith-web-js), the script time (5 s to 10 min) and
+  memory (2 to 16 MB) as segments, pop-ups. The browser's own "Switch these tabs now?" (step 1) follows a change.
+- zpopup.c: with popups no, window.open's tab is held back and the bar offers "Open it" (`zweb_offer_tab`).
+
+### 12.6 Steps 6 and 7: saved logins
+
+- Zenix patch **0034** (`ports/netsurf/patches/0034-login-capture.patch`; 0033 is D109's on main): box_textarea.c
+  (Return in a field) and interaction.c (a submit button) call the front end's `zweb_form_sent(form, page, bw,
+  native)` **after** the form's submit event: native when the browser sends it, else a script cancelled it and posts
+  the fields itself. Calling it after the event (the design said before) lets the GET rule apply only to forms the
+  browser really sends: the first host run showed a script's login form without a method (GET by default, cancelled
+  by its script) wrongly refused as "sent with GET".
+- `ports/netsurf/zenix/zlogin.c`: the rule of 6.1 (one password field; the user field `autocomplete="username"` or
+  the last text field before it; the values from the DOM), the bar of 6.2 (Save / Never for this site / Not now;
+  Update / Not now), the keyring entries of 6.3 (`web-form`, `web-form-http`, the host `HOST:PORT`), the refusals of
+  6.5 (GET: also kept out of the history by `zstore_hide_next`; https to http; a locked or stale keyring said once;
+  too long for the keyring; the never list `logins-never`, mode 600). Filling (6.4) when the page shown has loaded:
+  by itself on https with one saved login of the site (`logins-fill auto`), else offered in the bar (two users as
+  buttons); the values as typed: the field's text, its DOM value and, in zenith-web-js, the input and change events.
+  `-v` lines name the site and what happened, never a user or a password; zauth.c's HTTP-login lines name no user
+  either now.
+- Sizes: zenith-web's image 1,119,136 -> 1,126,064 bytes with steps 2-8's browser parts (zlogin.o, the options pipe,
+  the clear actions, search, downloads asked); zenith-web-js 2,026,364 -> 2,033,256.
+- Tests (PC, tools/browser-host-test.sh with zlogin.c, the bar and a stand-in keyring, tools/host/zlogin-host.c): a
+  plain form (tools/tests/browser/login.html) over HTTP: Save asked and the page called not secure, the keyring entry
+  `web-form-http` / alice / `127.0.0.1:PORT`; the next visit offers alice, the click fills the form, the server gets the
+  saved user and password; another password: Update; Never for this site, then not asked; a GET form refused and its
+  address kept out of the history; a locked keyring said once, nothing offered; a script's login (onsubmit cancels,
+  fetch posts) noticed; no password in any file of the home or in the log lines, no user in the login lines.
+
+### 12.7 Step 8: the Privacy and Logins tabs
+
+- Privacy: cookies kept or only until the browser closes, Clear history / cookies / cache (asked in the bar; sent to
+  the browser: `zstore_clear_history`, `zstore_clear_cookies` through urldb's iterator, `llcache_clean`; off when the
+  window was not opened by a browser, which holds them), the memory cache's size, Referer.
+- Logins: the two ticks, a table of the keyring's web entries (site without its scheme's own port, "(http)" and
+  "(page login)" marked; never a password), Remove, Remove all (asked), the never list's count with Forget, and
+  "N saved here; M of 256 passwords in the keyring" (or the keyring's state). zenith-web-options: 20,064 bytes.

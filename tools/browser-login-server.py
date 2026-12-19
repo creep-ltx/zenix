@@ -20,6 +20,7 @@ type=THE CONTENT TYPE and body=THE BODY. The fake user: name "testare", password
                          SameSite=Strict)
   GET  /app/api/me       with the app cookie: 200 {"name"}; without: 401
   GET  /app/...          a file of PAGES (the app's page)
+  POST /native/login     (D110) a plain form's fields, any user: 200 a page "Logged in"
 Every other GET is a file of PAGES; a POST elsewhere is logged and answered 404 (a form sent natively by mistake)."""
 import http.server
 import json
@@ -134,6 +135,8 @@ class H(http.server.BaseHTTPRequestHandler):
                             extra=[("Set-Cookie", "sid=%s; Path=/; HttpOnly; SameSite=Lax" % sid)])
             else:
                 self.answer(200, {"ok": False, "error": "Wrong e-mail or password"})
+        elif path == "/native/login":     # (D110: a plain form's login, sent natively; any user)
+            self.answer(200, "<html><head><title>Logged in</title></head><body>Logged in</body></html>", "text/html")
         else:
             self.answer(404, "a form sent here natively", "text/plain")
         self.line(" type=%s body=%s" % (ctype or "-", raw.replace("\n", " ")))

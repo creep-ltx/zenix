@@ -140,7 +140,7 @@ $(NSB)/libnsjs.a: $(NS_JS_OBJS)
 # core (net/http/http.c) and the picture loader (display/lib/imgload.c) built again for the C library
 # (zweb.c is built twice, zweb.o and zweb-js.o below; zslim.c, D85's page slimming, is zenith-web's only: zenith-web-js
 # keeps the whole DOM, its scripts read it)
-NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool zset
+NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool zset zlogin
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
                -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
 NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \

@@ -64,16 +64,7 @@ bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's word
 void zweb_status(const char *fmt, ...) { (void)fmt; }
 /* (section 18: zpopup.c's new tab and its bar, said as lines "open URL" and "bar TEXT") */
 void zweb_open(const char *url, int tab) { printf("open %s %d\n", url, tab); }
-void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct zt_w *), const char *fmt, ...)
-{
-    va_list ap;
-    (void)kind; (void)buttons; (void)nbtn; (void)fn;
-    va_start(ap, fmt);
-    printf("bar ");
-    vprintf(fmt, ap);
-    printf("\n");
-    va_end(ap);
-}
+/* zweb_info: tools/host/zlogin-host.c ("bar TEXT | BUTTON ...", answered by the step "answer N") */
 static nserror schedule(int t, void (*cb)(void *), void *p);
 nserror zweb_schedule(int ms, void (*cb)(void *), void *p) { return schedule(ms, cb, p); }
 unsigned zweb_free_kb(void) { return getenv("FREEKB") ? (unsigned)atoi(getenv("FREEKB")) : 1u << 20; }
@@ -124,6 +115,20 @@ static void sched_run(void)
 }
 static struct gui_misc_table misc = { .schedule = schedule };
 
+#ifndef HOST_JS
+/* (Zenix patch 0034) the core tells the front end of a form the user sends: zenith-web's saved logins (zlogin.c, in
+ * the harness with JavaScript); this one only says so */
+struct form;
+void zweb_form_sent(struct form *form, struct nsurl *page, struct browser_window *bw, bool native);
+void zweb_form_sent(struct form *form, struct nsurl *page, struct browser_window *bw, bool native)
+{
+    (void)form; (void)bw;
+    printf("form sent from %s%s\n", page ? nsurl_access(page) : "?", native ? "" : " (a script's)");
+}
+#else
+void host_answer(int n);                /* (D110, tools/host/zlogin-host.c) */
+#endif
+
 /* ---- the window ---- */
 struct gui_window { int dummy; };
 static struct gui_window gw1;
@@ -154,6 +159,10 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event e)
     if (e == GW_EVENT_REMOVE_CARET || e == GW_EVENT_NEW_CONTENT) caret = false;
     if (e == GW_EVENT_START_THROBBER) { busy = true; started = true; }
     if (e == GW_EVENT_STOP_THROBBER) busy = false;
+#ifdef HOST_JS
+    if (e == GW_EVENT_STOP_THROBBER && bw)  /* (D110: a saved login filled in, or offered, as zweb.c does) */
+        zlogin_page_done(bw, browser_window_access_url(bw));
+#endif
     return NSERROR_OK;
 }
 static void gw_title(struct gui_window *g, const char *t) { (void)g; printf("title %s\n", t); }
@@ -585,6 +594,9 @@ int main(int argc, char **argv)
     }
     res_dir = argv[1];
     if (argc > 3) page_w = atoi(argv[3]);
+#ifdef HOST_JS
+    zset_read(&zweb_set, 0);            /* (D110: the settings, as zweb.c reads them; HOME's, else the defaults) */
+#endif
 #ifndef HOST_JS
     if (!getenv("ZSLIM_OFF") && !getenv("ZSLIM_NOHOOK"))
         zslim_install();
@@ -756,6 +768,10 @@ int main(int argc, char **argv)
                 else printf("key ret %d\n", browser_window_key_press(bw, NS_KEY_CR));
             } else if (!strncmp(st, "wait ", 5))
                 ms = atol(st + 5);
+#ifdef HOST_JS
+            else if (!strncmp(st, "answer ", 7))      /* (D110) the bar's button N */
+                host_answer(atoi(st + 7));
+#endif
             else if (!strcmp(st, "draw")) {             /* the page as it is now */
                 browser_window_reformat(bw, false, page_w, 600);
                 browser_window_get_extents(bw, true, &w, &h);

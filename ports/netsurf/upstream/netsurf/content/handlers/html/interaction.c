@@ -1427,6 +1427,10 @@ mouse_action_drag_none(html_content *html,
 	    !fire_generic_dom_event(corestring_dom_submit,
 			mas.gadget.control->form->node, true, true)) {
 		mas.result.action = ACTION_NONE;
+		/* (Zenix patch 0034) a script's own login: the fields as it
+		 * read them */
+		zweb_form_sent(mas.gadget.control->form, content_get_url(c),
+				bw, false);
 	}
 
 	/* deferred actions that can cause this browser_window to be destroyed
@@ -1434,6 +1438,8 @@ mouse_action_drag_none(html_content *html,
 	 */
 	switch (mas.result.action) {
 	case ACTION_SUBMIT:
+		zweb_form_sent(mas.gadget.control->form, content_get_url(c),
+				bw, true);	/* (Zenix patch 0034) */
 		res = form_submit(content_get_url(c),
 				  browser_window_find_target(bw,
 							     mas.gadget.target,

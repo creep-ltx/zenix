@@ -96,11 +96,11 @@ static void on_login(struct zt_w *w)
     int keep = c_keep->value;
     if (keep && user[0] && pw[0]) {
         int r = zkr_put("web", user, host, pw);
-        zweb_log("keyring: the password of %s for %s %s", user, host, r < 0 ? zkr_why(r) : "saved");
+        zweb_log("keyring: the password for %s %s", host, r < 0 ? zkr_why(r) : "saved");   /* (D110: no user said) */
         if (r < 0)
             zweb_info(ZTI_WARN, 0, 0, 0, "The keyring did not keep the password: %s", zkr_why(r));
     }
-    zweb_log("login %s as %s", host, user);
+    zweb_log("login %s", host);
     char *pcopy = strdup(pw);
     forget();
     show(0);
@@ -221,7 +221,7 @@ nserror zauth_login(nsurl *url, const char *realm, const char *username, const c
     if (!seen && from_keyring(P.host)) {
         if (ntried < TRIEDMAX)
             snprintf(tried[ntried++], sizeof tried[0], "%s", P.host);
-        zweb_log("keyring: the password of %s for %s from the keyring", user, P.host);
+        zweb_log("keyring: the password for %s from the keyring", P.host);
         zweb_schedule(0, keyring_login, 0);     /* (after NetSurf's call returns) */
         return NSERROR_OK;
     }

@@ -1,0 +1,67 @@
+Zenix patch 0034: the front end hears of a form the user sends (DESIGN D110, docs/d110-web-options.md section 6)
+
+What: form_internal.h declares zweb_form_sent(form, page, bw, native), the front end's; box_textarea.c (Return in a
+field) and interaction.c (a submit button clicked) call it when the user sends a form, after the form's submit event,
+in both browsers: native true when the browser sends it, false when a script cancelled it (and posts the fields
+itself).
+Why: zenith-web's saved logins (zenix/zlogin.c) take the login form's user and password from the DOM there: a page
+whose script cancels the submit event and posts the fields itself (fetch) is seen as well as a plain form, and the
+GET rule (a password in the address) applies only to what the browser sends.
+From: Zenix (2026-12-19).
+
+--- a/netsurf/content/handlers/html/box_textarea.c
++++ b/netsurf/content/handlers/html/box_textarea.c
+@@ -92,8 +92,13 @@ static nserror box_textarea_keypress__(html_content *html, struct box *box,
+ 		} else if (form && form->node != NULL &&
+ 		    !fire_generic_dom_event(corestring_dom_submit,
+ 				form->node, true, true)) {
+-			/* a script cancelled the submission (Zenix patch 0003) */
++			/* a script cancelled the submission (Zenix patch 0003):
++			 * its own login, the fields as it read them (0034) */
++			zweb_form_sent(form, content_get_url(c), html->bw,
++					false);
+ 		} else if (form) {
++			zweb_form_sent(form, content_get_url(c), html->bw,
++					true);	/* (Zenix patch 0034) */
+ 			res = form_submit(content_get_url(c),
+ 					  html->bw,
+ 					  form,
+--- a/netsurf/content/handlers/html/form_internal.h
++++ b/netsurf/content/handlers/html/form_internal.h
+@@ -352,6 +352,14 @@ nserror form_submit(struct nsurl *page_url, struct browser_window *target,
+  */
+ void form_gadget_update_value(struct form_control *control, char *value);
+ 
++/**
++ * (Zenix patch 0034) The front end hears of a form the user sends, after
++ * its submit event: native, the browser sends it now; else a script
++ * cancelled it (and posts the fields itself). zenith-web's saved logins.
++ */
++void zweb_form_sent(struct form *form, struct nsurl *page,
++		struct browser_window *bw, bool native);
++
+ 
+ /**
+  * Synchronise this gadget with its associated DOM node.
+--- a/netsurf/content/handlers/html/interaction.c
++++ b/netsurf/content/handlers/html/interaction.c
+@@ -1427,6 +1427,10 @@ mouse_action_drag_none(html_content *html,
+ 	    !fire_generic_dom_event(corestring_dom_submit,
+ 			mas.gadget.control->form->node, true, true)) {
+ 		mas.result.action = ACTION_NONE;
++		/* (Zenix patch 0034) a script's own login: the fields as it
++		 * read them */
++		zweb_form_sent(mas.gadget.control->form, content_get_url(c),
++				bw, false);
+ 	}
+ 
+ 	/* deferred actions that can cause this browser_window to be destroyed
+@@ -1434,6 +1438,8 @@ mouse_action_drag_none(html_content *html,
+ 	 */
+ 	switch (mas.result.action) {
+ 	case ACTION_SUBMIT:
++		zweb_form_sent(mas.gadget.control->form, content_get_url(c),
++				bw, true);	/* (Zenix patch 0034) */
+ 		res = form_submit(content_get_url(c),
+ 				  browser_window_find_target(bw,
+ 							     mas.gadget.target,

@@ -26,6 +26,8 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <sys/time.h>
+#include <sys/wait.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <zenix.h>
 #define ZENIX_LIBC 1                    /* (the system calls of user/usys.h over the C library's headers) */
@@ -509,11 +511,11 @@ static int canvas_input(struct zt_w *w, const struct dpyev *e)
 /* ---- keys and menus ---- */
 enum { A_NONE, A_BACK, A_FWD, A_RELOAD, A_STOP, A_HOME, A_ADDRESS, A_NEWTAB, A_CLOSETAB, A_NEXTTAB, A_PREVTAB,
        A_TAB, A_BMADD, A_BOOKMARKS, A_HISTORY, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_PGUP, A_PGDN, A_TOP, A_END,
-       A_DOWNLOADS, A_HELP, A_QUIT, A_JSRELOAD, A_JSSTOP, A_JSSET, A_N };
+       A_DOWNLOADS, A_HELP, A_QUIT, A_JSRELOAD, A_JSSTOP, A_JSSET, A_OPTIONS, A_N };
 static const char *const actname[A_N] = { "none", "back", "forward", "reload", "stop", "home", "address", "new_tab",
     "close_tab", "next_tab", "prev_tab", "tab", "bookmark", "bookmarks", "history", "up", "down", "left", "right",
     "page_up", "page_down", "top", "end", "downloads", "help", "quit", "javascript_reload", "stop_scripts",
-    "javascript" };
+    "javascript", "options" };
 static const char defkeys[] =
     "# zenith-web's keys (docs/man/zenith-web.txt): KEYS ACTION [N], one a line; ACTION none takes a key away.\n"
     "# In the address field and in a page's text field the typing keys (letters, arrows, Backspace, Return) type.\n"
@@ -521,7 +523,7 @@ static const char defkeys[] =
     "<C-t> new_tab\n<C-w> close_tab\n<C-Tab> next_tab\n<S-Tab> prev_tab\n<C-d> bookmark\n<C-b> bookmarks\n"
     "<C-h> history\n<C-j> downloads\n<Up> up\n<Down> down\n<Left> left\n<Right> right\n<S-Up> page_up\n"
     "<S-Down> page_down\n<Space> page_down\n<C-Up> top\n<C-Down> end\n<F1> help\n<Help> help\n<C-q> quit\n"
-    "<F6> javascript_reload\n<S-F6> javascript\n";
+    "<F6> javascript_reload\n<S-F6> javascript\n<C-o> options\n";
 static struct kbind binds[64];
 static struct keyset K = { actname, A_N, binds, 0, 64, "" };
 
@@ -609,6 +611,7 @@ static void settings_read(void)
         zweb_log("settings: %d lines refused (their defaults kept)", bad);
 }
 
+static void settings_changed(void);
 static void settings_save(void)         /* (the JavaScript tick: only its own line is written) */
 {
     int r = zset_set("javascript", zweb_set.javascript ? "yes" : "no");
@@ -765,6 +768,81 @@ static void js_events(void)
 }
 #endif
 
+/* ---- (D110) the options window: zenith-web-options, started with a pipe on its output; its lines read in the loop:
+ * "settings" (the file changed), "clear history", "clear cookies", "clear cache", "logins" ---- */
+#define OPTIONS "/bin/zenith-web-options"
+static int opt_fd = -1, opt_pid = -1;
+static char opt_line[64];
+static int opt_len;
+static void options_open(const char *tab)
+{
+    if (opt_fd >= 0) {
+        zweb_info(ZTI_INFO, 0, 0, 0, "The options window is open already");
+        return;
+    }
+    int fd[2];
+    if (sys_pipe2(fd, O_NONBLOCK) < 0) {
+        zweb_info(ZTI_ERROR, 0, 0, 0, "The options window could not start: %s", zwhy("no memory"));
+        return;
+    }
+    char *av[10];
+    int k = 0;
+    av[k++] = (char *)OPTIONS;
+    av[k++] = (char *)"-p";
+    if (zweb_verbose) av[k++] = (char *)"-v";
+    if (G && G->url[0]) { av[k++] = (char *)"-u"; av[k++] = G->url; }
+    if (tab) { av[k++] = (char *)"-t"; av[k++] = (char *)tab; }
+    av[k] = 0;
+    int io[3] = { -1, fd[1], 2 };
+    opt_pid = sys_spawn(OPTIONS, av, io);
+    close(fd[1]);
+    if (opt_pid < 0) {
+        close(fd[0]);
+        zweb_info(ZTI_ERROR, 0, 0, 0, "The options window could not start: %s", strerror(-opt_pid));
+        return;
+    }
+    opt_fd = fd[0];
+    opt_len = 0;
+    zweb_log("options: started");
+}
+static void options_line(const char *l)
+{
+    zweb_log("options: %s", l);
+    if (!strcmp(l, "settings"))
+        settings_changed();
+    else if (!strcmp(l, "clear history"))
+        zstore_clear_history();
+    else if (!strcmp(l, "clear cookies"))
+        zstore_clear_cookies();
+    else if (!strcmp(l, "clear cache")) {
+        llcache_clean(true);            /* (the pages not shown; the shown ones keep theirs until they go) */
+        zweb_log("cache cleared");
+    }
+}
+static void options_read(void)
+{
+    if (opt_fd < 0)
+        return;
+    char b[128];
+    int n;
+    while ((n = (int)read(opt_fd, b, sizeof b)) > 0)
+        for (int i = 0; i < n; i++) {
+            if (b[i] == '\n') {
+                opt_line[opt_len] = 0;
+                options_line(opt_line);
+                opt_len = 0;
+            } else if (opt_len < (int)sizeof opt_line - 1)
+                opt_line[opt_len++] = b[i];
+        }
+    if (n == 0 || (n < 0 && errno != EAGAIN)) {     /* the window closed */
+        close(opt_fd);
+        opt_fd = -1;
+        if (opt_pid > 0) waitpid(opt_pid, 0, WNOHANG);
+        opt_pid = -1;
+        zweb_log("options: closed");
+    }
+}
+
 static void act(int a, const char *arg)
 {
     int line = zt_px(10), pg = canvas->h * 9 / 10;
@@ -801,11 +879,13 @@ static void act(int a, const char *arg)
     case A_END: scroll_to(G->sx, G->eh); break;
     case A_HELP:
         zweb_info(ZTI_INFO, 0, 0, 0, "Ctrl+L address, Ctrl+T new tab, Ctrl+W close, Ctrl+Tab next, Ctrl+D bookmark, "
-                  "Ctrl+B bookmarks, Ctrl+H history, Alt+Left back, F6 JavaScript, Ctrl+Q quit (keys: ~/.config/zenith-web/keys)");
+                  "Ctrl+B bookmarks, Ctrl+H history, Alt+Left back, F6 JavaScript, Ctrl+O options, Ctrl+Q quit "
+                  "(keys: ~/.config/zenith-web/keys)");
         break;
     case A_QUIT: quitting = true; break;
     case A_JSRELOAD: ask_handover(0); break;
     case A_JSSET: js_set(!zweb_set.javascript); break;
+    case A_OPTIONS: options_open(0); break;
     case A_JSSTOP:
 #ifdef ZWEB_JS
         if (G) zjs_stop(G->bw->jsheap);
@@ -821,7 +901,7 @@ static void menu(struct zt_win *z, int m, int item)
 {
     (void)z;
     static const unsigned char map[4][8] = {
-        { A_NEWTAB, A_CLOSETAB, A_ADDRESS, A_RELOAD, A_STOP, A_DOWNLOADS, A_QUIT },
+        { A_NEWTAB, A_CLOSETAB, A_ADDRESS, A_RELOAD, A_STOP, A_DOWNLOADS, A_OPTIONS, A_QUIT },
         { A_BACK, A_FWD, A_HOME, A_HISTORY },
         { A_BMADD, A_BOOKMARKS },
 #ifdef ZWEB_JS
@@ -839,7 +919,7 @@ static void menus(void)
 {
     char b[400];
     if (!Z) return;
-    snprintf(b, sizeof b, "Page\tNew tab\tClose tab\tAddress\tReload\tStop\tDownloads\tQuit\n"
+    snprintf(b, sizeof b, "Page\tNew tab\tClose tab\tAddress\tReload\tStop\tDownloads\tOptions...\tQuit\n"
                           "Go\tBack\tForward\tHome\tHistory\n"
                           "Bookmarks\tAdd this page\tShow bookmarks\n"
 #ifdef ZWEB_JS
@@ -955,20 +1035,41 @@ static int hook(struct dpyev *e)
     return 1;
 }
 
+/* (D110) typed text that is words, not an address: a space in it, or neither a dot, a colon nor "localhost" */
+static bool words(const char *t)
+{
+    return strchr(t, ' ') || (!strchr(t, '.') && !strchr(t, ':') && strcmp(t, "localhost") &&
+                              strncmp(t, "localhost/", 10));
+}
+static char upgraded[1024];             /* (D110) the https:// address made of the last name typed without a scheme */
 static void go(const char *text, bool tab)
 {
     char b[sizeof urlbuf + 8];
     nsurl *u;
+    int up = 0;
     if (!*text)
         return;
-    if (!strstr(text, "://") && strncmp(text, "about:", 6) && strncmp(text, "data:", 5))
-        snprintf(b, sizeof b, text[0] == '/' ? "file://%s" : "http://%s", text);
-    else
+    if (!strstr(text, "://") && strncmp(text, "about:", 6) && strncmp(text, "data:", 5)) {
+        if (text[0] == '/')
+            snprintf(b, sizeof b, "file://%s", text);
+        else if (words(text)) {         /* (D110) searched: the setting's address, the words encoded */
+            if (zset_search_url(&zweb_set, text, b, sizeof b) < 0) {
+                zweb_status("Too long to search for");
+                return;
+            }
+            zweb_log("search: %s", b);
+        } else {                        /* (D110) https:// first, http:// on the bar's offer when it fails */
+            up = zweb_set.https_first;
+            snprintf(b, sizeof b, "%s%s", up ? "https://" : "http://", text);
+        }
+    } else
         snprintf(b, sizeof b, "%s", text);
     if (nsurl_create(b, &u) != NSERROR_OK) {
         zweb_status("Not an address: %s", text);
         return;
     }
+    if (up)
+        snprintf(upgraded, sizeof upgraded, "%s", nsurl_access(u));
     if (tab || !G || !G->bw) {
         struct browser_window *bw;
         if (nt >= TABMAX)
@@ -982,6 +1083,20 @@ static void go(const char *text, bool tab)
 }
 static void open_url(const char *text, bool tab) { go(text, tab); }
 void zweb_open(const char *url, int tab) { go(url, tab != 0); }
+static char offered[1024];              /* (D110) the pop-up the bar offers */
+static void offer_answer(struct zt_w *w)
+{
+    if (w->value == 0 && offered[0])
+        go(offered, true);
+    offered[0] = 0;
+}
+void zweb_offer_tab(const char *url)
+{
+    static const char *const b[] = { "Open it" };
+    snprintf(offered, sizeof offered, "%s", url);
+    zweb_log("pop-up held back: %s", url);
+    zweb_info(ZTI_INFO, b, 1, offer_answer, "The page wanted to open a new tab (pop-ups are off in the options)");
+}
 struct zt_w *zweb_page_widget(void) { return canvas; }
 void zweb_redraw(void) { redraw_page(); }
 static void on_field(struct zt_w *w)
@@ -1032,6 +1147,7 @@ static void gw_destroy(struct gui_window *g)
     memmove(&T[i], &T[i + 1], sizeof T[0] * (size_t)(nt - i - 1));
     nt--;
     zauth_drop(g->bw);
+    zlogin_drop(g->bw);
     free(g);
     zweb_log("tabs %d", nt);
     if (!nt) {
@@ -1130,6 +1246,8 @@ static nserror gw_event(struct gui_window *g, enum gui_window_event ev)
         g->busy = false;
         if (g == G) buttons();
         extent(g);
+        if (g == G)                     /* (D110: a saved login filled in, or offered) */
+            zlogin_page_done(g->bw, browser_window_access_url(g->bw));
 #ifndef ZWEB_JS
         zslim_page(browser_window_get_content(g->bw));   /* (DESIGN D85: what a page without scripts no longer needs) */
 #endif
@@ -1200,9 +1318,24 @@ static void gw_set_title(struct gui_window *g, const char *t)
     if (Z && nt > 1) zt_draw(tabbar);
     zweb_log("title %s", g->title[0] ? g->title : "Zenith Web");
 }
+static void try_http(struct zt_w *w)
+{
+    if (w->value == 0 && !strncmp(upgraded, "https://", 8)) {
+        char b[sizeof upgraded];
+        snprintf(b, sizeof b, "http://%s", upgraded + 8);
+        upgraded[0] = 0;
+        go(b, false);
+    }
+}
 static nserror gw_set_url(struct gui_window *g, struct nsurl *u)
 {
     snprintf(g->url, sizeof g->url, "%s", nsurl_access(u));
+    if (g == G && upgraded[0] && !strncmp(g->url, "about:query/fetcherror", 22) && !strcmp(g->site, upgraded)) {
+        static const char *const b[] = { "Try http://" };     /* (D110: the name typed had no secure page) */
+        zweb_info(ZTI_WARN, b, 1, try_http, "No secure (https) page came from there. The http:// page is not secure.");
+        zweb_log("https first: %s failed", upgraded);
+    } else if (strncmp(g->url, "about:query/", 12) && strcmp(g->url, upgraded))
+        upgraded[0] = 0;
     if (strncmp(g->url, "about:query/", 12) && strcmp(g->url, "about:blank"))
         snprintf(g->site, sizeof g->site, "%s", g->url);
     zweb_log("url %s", g->url);
@@ -1574,6 +1707,8 @@ int main(int argc, char **argv)
         struct pollfd p[17];
         int k = 0;
         p[k++] = (struct pollfd){ dpy_port(), POLLPORT | POLLRDBAND, 0 };
+        if (opt_fd >= 0)
+            p[k++] = (struct pollfd){ opt_fd, POLLIN, 0 };  /* (D110: the options window's lines) */
         for (int fd = 0; fd <= maxfd && k < 17; fd++) {
             short ev = (short)((FD_ISSET(fd, &r) ? POLLIN : 0) | (FD_ISSET(fd, &w) ? POLLOUT : 0));
             if (ev) p[k++] = (struct pollfd){ fd, ev, 0 };
@@ -1588,6 +1723,7 @@ int main(int argc, char **argv)
             complete_look();
         }
         low_memory();
+        options_read();
 #ifdef ZWEB_JS
         js_events();
 #endif
