@@ -2150,6 +2150,29 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
 				min_width, max_width, min_height, max_height);
 	}
 
+	if (width == AUTO && style != NULL &&
+			css_computed_zx(style, CSS_ZX_WIDTH_KEYWORD) != NULL &&
+			lwc_string_length(css_computed_zx(style,
+			CSS_ZX_WIDTH_KEYWORD)) == 11 &&
+			box->max_width != UNKNOWN_WIDTH) {
+		/* (Zenix patch 0032) width: fit-content, max-content,
+		 * min-content: the intrinsic widths (they hold margins,
+		 * borders and padding: taken off as layout_minmax_block
+		 * added them) */
+		const char *k = lwc_string_data(css_computed_zx(style,
+				CSS_ZX_WIDTH_KEYWORD));
+		int avail = available_width - lm - rm, w, fixed = 0;
+		float frac = 0;
+		w = k[0] == 'f' ? min(max(box->min_width, avail),
+			box->max_width) : k[1] == 'a' ? box->max_width :
+			box->min_width;
+		calculate_mbp_width(unit_len_ctx, style, LEFT, true, true,
+				true, &fixed, &frac);
+		calculate_mbp_width(unit_len_ctx, style, RIGHT, true, true,
+				true, &fixed, &frac);
+		w -= fixed;
+		width = w > 0 ? w : 0;
+	}
 	box->width = layout_solve_width(box, available_width, width, lm, rm,
 			max_width, min_width);
 	box->height = height;

@@ -326,6 +326,26 @@ css_error css__parse_zx(css_language *c, const css_token *property, const parser
 		}
 		return e;
 	}
+	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 5 && !strncasecmp(name, "width", 5)) {
+		/* (patch 0032) width: fit-content, max-content, min-content
+		 * (an intrinsic width): width auto and width-keyword the word;
+		 * any other width clears it */
+		const css_token *t = parserutils_vector_peek(v, *ctx);
+		const char *w = t != NULL && t->type == CSS_TOKEN_IDENT ? lwc_string_data(t->idata) : "";
+		size_t wl = t != NULL && t->type == CSS_TOKEN_IDENT ? lwc_string_length(t->idata) : 0;
+		if (wl > 5 && !strncasecmp(w, "-moz-", 5))
+			w += 5, wl -= 5;
+		if ((wl == 11 && !strncasecmp(w, "fit-content", 11)) || (wl == 11 &&
+				!strncasecmp(w, "max-content", 11)) || (wl == 11 && !strncasecmp(w, "min-content", 11))) {
+			parserutils_vector_iterate(v, ctx);
+			e = css__stylesheet_style_appendOPV(style, CSS_PROP_WIDTH, 0, WIDTH_AUTO);
+			if (e == CSS_OK)
+				e = zx_emit(c, style, CSS_PROP_WIDTH_KEYWORD, w, wl);
+			return e;
+		}
+		e = zx_emit(c, style, CSS_PROP_WIDTH_KEYWORD, "none", 4);
+		return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
+	}
 	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 7 && !strncasecmp(name, "display", 7)) {
 		/* (patch 0032) display: flow-root, a block that holds its
 		 * floats (a new formatting context): display block and

@@ -31,7 +31,7 @@ From: Zenix (2026-12-19).
 
 --- a/libcss/include/libcss/properties.h
 +++ b/libcss/include/libcss/properties.h
-@@ -165,6 +165,15 @@ enum css_properties_e {
+@@ -165,6 +165,16 @@ enum css_properties_e {
  	CSS_PROP_OVERFLOW_WRAP			= 0x093,
  	CSS_PROP_BACKGROUND_GRADIENT		= 0x094,	/* (Zenix patch 0027) */
  	CSS_PROP_BACKGROUND_SIZE		= 0x095,	/* (Zenix patch 0031) */
@@ -44,15 +44,16 @@ From: Zenix (2026-12-19).
 +	CSS_PROP_ANIMATION_TIMING_FUNCTION		= 0x09c,
 +	CSS_PROP_DISPLAY_FLOW		= 0x09d,	/* (Zenix patch 0032: display: flow-root) */
 +	CSS_PROP_ASPECT_RATIO		= 0x09e,
++	CSS_PROP_WIDTH_KEYWORD		= 0x09f,	/* (fit-content, max-content, min-content) */
  
  	CSS_N_PROPERTIES
  };
-@@ -180,6 +189,8 @@ enum css_zx_e {
+@@ -180,6 +190,8 @@ enum css_zx_e {
  	CSS_ZX_WORD_BREAK, CSS_ZX_OVERFLOW_WRAP,	/* (Zenix patch 0026; inherited) */
  	CSS_ZX_BACKGROUND_GRADIENT,	/* (Zenix patch 0027) */
  	CSS_ZX_BACKGROUND_SIZE,		/* (Zenix patch 0031) */
 +	CSS_ZX_ANIMATION, CSS_ZX_ANIMATION_NAME, CSS_ZX_ANIMATION_DURATION, CSS_ZX_ANIMATION_DELAY, CSS_ZX_ANIMATION_ITERATION_COUNT, CSS_ZX_ANIMATION_FILL_MODE, CSS_ZX_ANIMATION_TIMING_FUNCTION,	/* (Zenix patch 0032) */
-+	CSS_ZX_DISPLAY_FLOW, CSS_ZX_ASPECT_RATIO,
++	CSS_ZX_DISPLAY_FLOW, CSS_ZX_ASPECT_RATIO, CSS_ZX_WIDTH_KEYWORD,
  	CSS_ZX_N
  };
  
@@ -65,7 +66,7 @@ From: Zenix (2026-12-19).
 +			case CSS_PROP_ANIMATION: case CSS_PROP_ANIMATION_NAME: case CSS_PROP_ANIMATION_DURATION:
 +			case CSS_PROP_ANIMATION_DELAY: case CSS_PROP_ANIMATION_ITERATION_COUNT:
 +			case CSS_PROP_ANIMATION_FILL_MODE: case CSS_PROP_ANIMATION_TIMING_FUNCTION:
-+			case CSS_PROP_DISPLAY_FLOW: case CSS_PROP_ASPECT_RATIO:
++			case CSS_PROP_DISPLAY_FLOW: case CSS_PROP_ASPECT_RATIO: case CSS_PROP_WIDTH_KEYWORD:
  				if (value == ZX_SET)
  					offset++; /* (Zenix patch 0024) string table entry */
  				break;
@@ -87,7 +88,7 @@ From: Zenix (2026-12-19).
  	/* shorthands and the rest: op 0 */
  	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
  	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },
-@@ -302,6 +311,37 @@ css_error css__parse_zx(css_language *c, const css_token *property, const parser
+@@ -302,6 +311,57 @@ css_error css__parse_zx(css_language *c, const css_token *property, const parser
  	for (i = 0; i < sizeof zx_names / sizeof zx_names[0]; i++)
  		if (strlen(zx_names[i].name) == nl && !strncasecmp(zx_names[i].name, name, nl))
  			break;
@@ -105,6 +106,26 @@ From: Zenix (2026-12-19).
 +			k += !hasFlagValue(opv) && getValue(opv) == MARGIN_SET ? 3 : 1;
 +		}
 +		return e;
++	}
++	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 5 && !strncasecmp(name, "width", 5)) {
++		/* (patch 0032) width: fit-content, max-content, min-content
++		 * (an intrinsic width): width auto and width-keyword the word;
++		 * any other width clears it */
++		const css_token *t = parserutils_vector_peek(v, *ctx);
++		const char *w = t != NULL && t->type == CSS_TOKEN_IDENT ? lwc_string_data(t->idata) : "";
++		size_t wl = t != NULL && t->type == CSS_TOKEN_IDENT ? lwc_string_length(t->idata) : 0;
++		if (wl > 5 && !strncasecmp(w, "-moz-", 5))
++			w += 5, wl -= 5;
++		if ((wl == 11 && !strncasecmp(w, "fit-content", 11)) || (wl == 11 &&
++				!strncasecmp(w, "max-content", 11)) || (wl == 11 && !strncasecmp(w, "min-content", 11))) {
++			parserutils_vector_iterate(v, ctx);
++			e = css__stylesheet_style_appendOPV(style, CSS_PROP_WIDTH, 0, WIDTH_AUTO);
++			if (e == CSS_OK)
++				e = zx_emit(c, style, CSS_PROP_WIDTH_KEYWORD, w, wl);
++			return e;
++		}
++		e = zx_emit(c, style, CSS_PROP_WIDTH_KEYWORD, "none", 4);
++		return e == CSS_OK ? CSS_PROPERTY_NOT_SET : e;
 +	}
 +	if (i == sizeof zx_names / sizeof zx_names[0] && nl == 7 && !strncasecmp(name, "display", 7)) {
 +		/* (patch 0032) display: flow-root, a block that holds its
@@ -127,7 +148,7 @@ From: Zenix (2026-12-19).
  		 * kept as its text (background-gradient); anything else to
 --- a/libcss/src/select/dispatch.c
 +++ b/libcss/src/select/dispatch.c
-@@ -618,5 +618,41 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
+@@ -618,5 +618,45 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
  	{
  		PROPERTY_FUNCS(background_size),	/* (Zenix patch 0031) */
  		0,
@@ -167,11 +188,15 @@ From: Zenix (2026-12-19).
 +	{
 +		PROPERTY_FUNCS(aspect_ratio),
 +		0,
++	},
++	{
++		PROPERTY_FUNCS(width_keyword),
++		0,
  	}
  };
 --- a/libcss/src/select/properties/properties.h
 +++ b/libcss/src/select/properties/properties.h
-@@ -47,6 +47,15 @@ PROPERTY_FUNCS(word_break);
+@@ -47,6 +47,16 @@ PROPERTY_FUNCS(word_break);
  PROPERTY_FUNCS(overflow_wrap);
  PROPERTY_FUNCS(background_gradient);
  PROPERTY_FUNCS(background_size);
@@ -184,12 +209,13 @@ From: Zenix (2026-12-19).
 +PROPERTY_FUNCS(animation_timing_function);
 +PROPERTY_FUNCS(display_flow);
 +PROPERTY_FUNCS(aspect_ratio);
++PROPERTY_FUNCS(width_keyword);
  
  PROPERTY_FUNCS(align_items);
  PROPERTY_FUNCS(align_self);
 --- a/libcss/src/select/properties/zenix.c
 +++ b/libcss/src/select/properties/zenix.c
-@@ -116,3 +116,12 @@ ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)
+@@ -116,3 +116,13 @@ ZX_IFUNCS(overflow_wrap, CSS_ZX_OVERFLOW_WRAP)
  
  ZX_FUNCS(background_gradient, CSS_ZX_BACKGROUND_GRADIENT)       /* (Zenix patch 0027) */
  ZX_FUNCS(background_size, CSS_ZX_BACKGROUND_SIZE)       /* (Zenix patch 0031) */
@@ -202,6 +228,7 @@ From: Zenix (2026-12-19).
 +ZX_FUNCS(animation_timing_function, CSS_ZX_ANIMATION_TIMING_FUNCTION)
 +ZX_FUNCS(display_flow, CSS_ZX_DISPLAY_FLOW)
 +ZX_FUNCS(aspect_ratio, CSS_ZX_ASPECT_RATIO)
++ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)
 --- a/netsurf/content/handlers/css/css.c
 +++ b/netsurf/content/handlers/css/css.c
 @@ -740,6 +740,520 @@ char *nscss_animation_ends(const char *data, size_t len, size_t *outlen)
@@ -1028,7 +1055,33 @@ From: Zenix (2026-12-19).
  /**
   * Compute dimensions of box, margins, paddings, and borders for a block-level
   * element.
-@@ -2045,6 +2153,8 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
+@@ -2042,9 +2150,34 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
+ 				min_width, max_width, min_height, max_height);
+ 	}
+ 
++	if (width == AUTO && style != NULL &&
++			css_computed_zx(style, CSS_ZX_WIDTH_KEYWORD) != NULL &&
++			lwc_string_length(css_computed_zx(style,
++			CSS_ZX_WIDTH_KEYWORD)) == 11 &&
++			box->max_width != UNKNOWN_WIDTH) {
++		/* (Zenix patch 0032) width: fit-content, max-content,
++		 * min-content: the intrinsic widths (they hold margins,
++		 * borders and padding: taken off as layout_minmax_block
++		 * added them) */
++		const char *k = lwc_string_data(css_computed_zx(style,
++				CSS_ZX_WIDTH_KEYWORD));
++		int avail = available_width - lm - rm, w, fixed = 0;
++		float frac = 0;
++		w = k[0] == 'f' ? min(max(box->min_width, avail),
++			box->max_width) : k[1] == 'a' ? box->max_width :
++			box->min_width;
++		calculate_mbp_width(unit_len_ctx, style, LEFT, true, true,
++				true, &fixed, &frac);
++		calculate_mbp_width(unit_len_ctx, style, RIGHT, true, true,
++				true, &fixed, &frac);
++		w -= fixed;
++		width = w > 0 ? w : 0;
++	}
  	box->width = layout_solve_width(box, available_width, width, lm, rm,
  			max_width, min_width);
  	box->height = height;
@@ -1037,7 +1090,7 @@ From: Zenix (2026-12-19).
  
  	if (margin[TOP] == AUTO)
  		margin[TOP] = 0;
-@@ -2181,6 +2291,13 @@ bool layout_table(
+@@ -2181,6 +2314,13 @@ bool layout_table(
  	layout_find_dimensions(&content->unit_len_ctx, available_width, -1, table,
  			style, 0, 0, 0, 0, 0, 0, table->margin, table->padding,
  			table->border);
@@ -1051,7 +1104,7 @@ From: Zenix (2026-12-19).
  	for (row_group = table->children; row_group;
  			row_group = row_group->next) {
  		for (row = row_group->children; row; row = row->next) {
-@@ -3121,6 +3238,40 @@ static bool layout_has_text(const struct box *b, int depth)
+@@ -3121,6 +3261,40 @@ static bool layout_has_text(const struct box *b, int depth)
  	return false;
  }
  
@@ -1092,7 +1145,7 @@ From: Zenix (2026-12-19).
  /**
   * Calculate line height from a style.
   */
-@@ -3166,7 +3317,29 @@ static int line_height(
+@@ -3166,7 +3340,29 @@ static int line_height(
  				lhvalue, lhunit);
  	}
  
@@ -1123,7 +1176,7 @@ From: Zenix (2026-12-19).
  }
  
  
-@@ -3241,6 +3414,7 @@ layout_line(struct box *first,
+@@ -3241,6 +3437,7 @@ layout_line(struct box *first,
  	bool move_y = false;
  	bool place_below = false;
  	int space_before = 0, space_after = 0;
@@ -1131,7 +1184,7 @@ From: Zenix (2026-12-19).
  	unsigned int inline_count = 0;
  	unsigned int i;
  	const struct gui_layout_table *font_func = content->font_func;
-@@ -3288,7 +3462,16 @@ layout_line(struct box *first,
+@@ -3288,7 +3485,16 @@ layout_line(struct box *first,
  	NSLOG(layout, DEBUG,  "x0 %i, x1 %i, x1 - x0 %i", x0, x1, x1 - x0);
  
  
@@ -1149,7 +1202,7 @@ From: Zenix (2026-12-19).
  		int min_width, max_width, min_height, max_height;
  
  		assert(lh__box_is_inline_content(b));
-@@ -3327,7 +3510,8 @@ layout_line(struct box *first,
+@@ -3327,7 +3533,8 @@ layout_line(struct box *first,
  					b->padding[RIGHT] +
  					b->border[RIGHT].width +
  					b->margin[RIGHT];
@@ -1159,7 +1212,7 @@ From: Zenix (2026-12-19).
  			continue;
  		}
  
-@@ -3497,6 +3681,8 @@ layout_line(struct box *first,
+@@ -3497,6 +3704,8 @@ layout_line(struct box *first,
  			height = b->height;
  
  		x += b->width;
@@ -1168,7 +1221,7 @@ From: Zenix (2026-12-19).
  	}
  
  	/* find new sides using this height */
-@@ -3520,7 +3706,8 @@ layout_line(struct box *first,
+@@ -3520,7 +3729,8 @@ layout_line(struct box *first,
  
  	NSLOG(layout, DEBUG,  "x0 %i, x1 %i, x1 - x0 %i", x0, x1, x1 - x0);
  
@@ -1178,7 +1231,7 @@ From: Zenix (2026-12-19).
  
  		NSLOG(layout, DEBUG,  "pass 2: b %p, x %i", b, x);
  
-@@ -3560,8 +3747,15 @@ layout_line(struct box *first,
+@@ -3560,8 +3770,15 @@ layout_line(struct box *first,
  
  			space_before = space_after;
  			if (b->object || b->flags & REPLACE_DIM ||
@@ -1196,7 +1249,7 @@ From: Zenix (2026-12-19).
  			else if (b->text || b->type == BOX_INLINE_END) {
  				if (b->space == UNKNOWN_WIDTH) {
  					font_plot_style_from_css(
-@@ -3700,7 +3894,7 @@ layout_line(struct box *first,
+@@ -3700,7 +3917,7 @@ layout_line(struct box *first,
  		}
  	}
  
@@ -1205,7 +1258,7 @@ From: Zenix (2026-12-19).
  		/* the last box went over the end */
  		size_t split = 0;
  		int w;
-@@ -3845,6 +4039,56 @@ layout_line(struct box *first,
+@@ -3845,6 +4062,56 @@ layout_line(struct box *first,
  					return false;
  				b = split_box->next;
  				x += space_before + w;
@@ -1262,7 +1315,7 @@ From: Zenix (2026-12-19).
  			}
  
  			NSLOG(layout, DEBUG,  "leaving for next line");
-@@ -4013,6 +4257,17 @@ layout_line(struct box *first,
+@@ -4013,6 +4280,17 @@ layout_line(struct box *first,
  						d->gadget->type == GADGET_IMAGE)) ||
  						!layout_has_text(d, 0)) {
  					A = hm;		/* (bottom margin edge) */
@@ -1280,7 +1333,7 @@ From: Zenix (2026-12-19).
  				} else {
  					/* its last line's baseline: a field's
  					 * text centred in it, else a line of
-@@ -4116,6 +4371,11 @@ layout_line(struct box *first,
+@@ -4116,6 +4394,11 @@ layout_line(struct box *first,
  }
  
  
@@ -1292,7 +1345,7 @@ From: Zenix (2026-12-19).
  /**
   * Layout lines of text or inline boxes with floats.
   *
-@@ -4135,6 +4395,7 @@ static bool layout_inline_container(struct box *inline_container, int width,
+@@ -4135,6 +4418,7 @@ static bool layout_inline_container(struct box *inline_container, int width,
  	struct box *c, *next;
  	int y = 0;
  	int curwidth,maxwidth = width;
@@ -1300,7 +1353,7 @@ From: Zenix (2026-12-19).
  
  	assert(inline_container->type == BOX_INLINE_CONTAINER);
  
-@@ -4171,7 +4432,15 @@ static bool layout_inline_container(struct box *inline_container, int width,
+@@ -4171,7 +4455,15 @@ static bool layout_inline_container(struct box *inline_container, int width,
  	 * shrink back to 'width' if no word is wider than 'width' (Or just set
  	 * curwidth = width and have the multiword lines wrap to the min width)
  	 */
@@ -1316,7 +1369,7 @@ From: Zenix (2026-12-19).
  
  		NSLOG(layout, DEBUG, "c %p", c);
  
-@@ -4179,6 +4448,18 @@ static bool layout_inline_container(struct box *inline_container, int width,
+@@ -4179,6 +4471,18 @@ static bool layout_inline_container(struct box *inline_container, int width,
  		if (!layout_line(c, &curwidth, &y, cx, cy + y, cont, first_line,
  				has_text_children, content, &next))
  			return false;
@@ -1335,7 +1388,7 @@ From: Zenix (2026-12-19).
  		maxwidth = max(maxwidth,curwidth);
  		c = next;
  		first_line = false;
-@@ -4192,10 +4473,200 @@ static bool layout_inline_container(struct box *inline_container, int width,
+@@ -4192,10 +4496,200 @@ static bool layout_inline_container(struct box *inline_container, int width,
  
  
  /* Documented in layout_intertnal.h */
@@ -1536,7 +1589,7 @@ From: Zenix (2026-12-19).
  {
  	struct box *box;
  	int cx, cy;  /**< current coordinates */
-@@ -4205,6 +4676,7 @@ bool layout_block_context(
+@@ -4205,6 +4699,7 @@ bool layout_block_context(
  	int lm, rm;
  	struct box *margin_collapse = NULL;
  	bool in_margin = false;
@@ -1544,7 +1597,7 @@ From: Zenix (2026-12-19).
  	css_fixed gadget_size;
  	css_unit gadget_unit; /* Checkbox / radio buttons */
  
-@@ -4216,6 +4688,11 @@ bool layout_block_context(
+@@ -4216,6 +4711,11 @@ bool layout_block_context(
  	assert(block->width != UNKNOWN_WIDTH);
  	assert(block->width != AUTO);
  
@@ -1556,7 +1609,7 @@ From: Zenix (2026-12-19).
  	block->float_children = NULL;
  	block->cached_place_below_level = 0;
  	block->clear_level = 0;
-@@ -4340,7 +4817,8 @@ bool layout_block_context(
+@@ -4340,7 +4840,8 @@ bool layout_block_context(
  			if (lh__box_is_object(box) == false &&
  					box->style &&
  					(overflow_x != CSS_OVERFLOW_VISIBLE ||
@@ -1566,7 +1619,7 @@ From: Zenix (2026-12-19).
  				/* box establishes new block formatting context
  				 * so available width may be diminished due to
  				 * floats. */
-@@ -4425,7 +4903,8 @@ bool layout_block_context(
+@@ -4425,7 +4926,8 @@ bool layout_block_context(
  		     box->type == BOX_FLEX ||
  		     box->type == BOX_TABLE ||
  		     (box->type == BOX_INLINE_CONTAINER &&
@@ -1576,7 +1629,7 @@ From: Zenix (2026-12-19).
  		     margin_collapse == box) &&
  		    in_margin == true) {
  			/* Margin goes above this box. */
-@@ -4450,7 +4929,8 @@ bool layout_block_context(
+@@ -4450,7 +4952,8 @@ bool layout_block_context(
  		if (box->type == BOX_FLEX ||
  				(box->type == BOX_BLOCK && box->style &&
  				 (overflow_x != CSS_OVERFLOW_VISIBLE ||
@@ -1586,7 +1639,7 @@ From: Zenix (2026-12-19).
  
  			if (box->type == BOX_FLEX) {
  				if (!layout_flex(box, box->width, content)) {
-@@ -4490,9 +4970,18 @@ bool layout_block_context(
+@@ -4490,9 +4993,18 @@ bool layout_block_context(
  
  		} else if (box->type == BOX_INLINE_CONTAINER) {
  			box->width = box->parent->width;
@@ -1605,7 +1658,7 @@ From: Zenix (2026-12-19).
  
  		} else if (box->type == BOX_TABLE) {
  			/* Move down to avoid floats if necessary. */
-@@ -4564,7 +5053,8 @@ bool layout_block_context(
+@@ -4564,7 +5076,8 @@ bool layout_block_context(
  		cx -= box->x;
  		y = box->y + box->padding[TOP] + box->height +
  				box->padding[BOTTOM] +
