@@ -1031,7 +1031,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   and answers only grow. **Frozen when the first store is written on a real machine (from this merge):** the store
   file `~/.local/share/keyring/store` (docs/d75-keyring.md 3: `ZKR1`, version 1, one lane, Argon2i's memory and passes
   in the header, the wrapped key and the sealed body with their ADs, the body's four NUL-ended strings an entry, the
-  limits); a new layout takes version 2 and readers keep version 1; `store.old.N` beside it (reset), the lock `store.lock` and the writers' `store.new.PID`. The `keyring`
+  limits); a new layout takes version 2 and readers keep version 1 (**D110, 2026-12-19: version 2 is taken**: the same layout with at most 256 entries in a 32,768-byte body, written by every change; version 1 with its 64 entries and 16,384 bytes is still read, made version 2 at the unlock and written so at the next change, the version 1 file kept once as `store.v1`; docs/d75-keyring.md 10; `KR_LIST`'s answer at most 256 x 160 bytes, `ZKR_LISTMAX` in user/zkr.h); `store.old.N` beside it (reset), the lock `store.lock` and the writers' `store.new.PID`. The `keyring`
   command's subcommands and output lines (`list`: SERVICE TAB USER TAB HOST). The entry for sudo's password is
   `sudo` / the user / `$HOSTNAME`. Not frozen yet (package-internal, the package `zenith`): zenith-connect's keys
   action `remember` and the tools' bar tick box (display/ztools/zx.c).

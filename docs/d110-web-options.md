@@ -288,9 +288,7 @@ program's together, 7.2).
 D75 3: a store holds at most 64 entries and a 16 KB body, for every program together, and the limits are part of the
 frozen store (a reader of version 1 refuses more). A web user with many sites will reach 64. This round lives within
 it: the Logins tab shows the count; a save into a full keyring says "The keyring is full (64 passwords): remove some
-in Options > Logins" (`zkr_put`'s answer). Raising it (the body allows about 200 web entries) is a store change for the
-main session to weigh (a version 2 store, or a reader that already accepts more before writers write more); flagged,
-not done here.
+in Options > Logins" (`zkr_put`'s answer). **Revision 2:** raised to 256 by store version 2 (step 0, docs/d75-keyring.md 10).
 
 ## 8. Sizes (*proposed*, 68k, -Os; measured in each step)
 
@@ -354,15 +352,34 @@ Steps 1-9: about 29 hours. Each step its own commit with its tests and its man p
   Remove in the Logins tab; the next visit asks again. As an autologin user: the locked line, nothing saved.
 - JavaScript tick on the standard build: the hand-over happens only on "Switch now" (`-v`: the program started).
 
-## 11. Questions for the partner (plain words)
+## 11. Questions for the partner, and the answers
 
-1. **Filling in passwords:** should a saved password be put into the form by itself when you open a secure (https)
-   login page, or should the browser always wait until you click "Fill in"? (I suggest: by itself on secure pages,
-   with a click on others.)
-2. **Seeing a saved password:** should the Logins list be able to show a saved password, after you type your login
-   password again? (I suggest: not in this round; remove and save again instead. Showing it is possible later.)
-3. **Downloads:** should each download ask where to save it, or go straight into the Downloads folder (with the folder
-   changeable in the options)? (I suggest: straight into the folder, with "Ask each time" as a tick box, off.)
+Asked in revision 1; answered by the main session (delegated, as Firefox does: docs/decisions.md 2026-12-19):
+
+1. **Filling in passwords** by itself or on a click? **By itself on an https page with one saved login for the site; a
+   click everywhere else** (as 6.4).
+2. **Seeing a saved password** in the Logins list? **Yes, after the login password is typed again, as a later step**
+   (step 12 below), not in the first round.
+3. **Downloads** asked each time or straight into the folder? **Straight into the downloads folder; "Ask where to
+   save each file" off by default.**
+
+The keyring's limit (7.2) is **raised**: store version 2, 256 entries (docs/d75-keyring.md section 10), built first
+(step 0 below).
 
 Decided here (delegated): a separate options program; https first on by default; logins saved per site and scheme as
 `web-form` / `web-form-http`; forms with several password fields not handled in this round; the never list as a file.
+
+## 12. Revision 2: the steps as built
+
+Added to section 9: **step 0**, the keyring's store version 2 (256 entries, 32 KB; docs/d75-keyring.md 10), and
+**step 12** (later), showing a saved password after the login password is typed again. What each step built and
+measured is said below, step by step.
+
+### 12.0 Step 0: the keyring's store version 2 (2026-12-19)
+
+Built as docs/d75-keyring.md section 10 says. Sizes (this branch's build against main's, bytes): `/sbin/keyringd`
+38,596 -> 39,184, `/bin/keyring` 16,660 -> 16,996, `zenith-settings` 67,940 -> 68,380 (its list on the heap, the
+note about rows that do not fit). Tests: tools/host/keyring-test.sh (49 + 22 checks, the independent reader) and
+tools/keyring-test.sh in FS-UAE (fast mode, 33 checks, PASS): a version 1 store of 64 entries made on the PC for the
+user's password, opened at the login and listed, its 65th entry saved, the store then version 2 and `store.v1` the
+version 1 file.

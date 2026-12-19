@@ -102,7 +102,7 @@ size 68, `struct usbstat` 32);
 `keyring` (D75, branch d75-keyring 2026-12-15: the keyring's service `/sbin/keyringd`, a service, so only its process
 takes the port; its protocol `user/krproto.h`: requests `KR_UNLOCK` 1, `KR_LOCK` 2, `KR_STATE` 3, `KR_GET` 4, `KR_LIST`
 5, `KR_PUT` 6, `KR_DEL` 7, `KR_CHANGE` 8, `KR_REPAIR` 9; `KRR_OLD` 0, `KRR_NEW` 1; states `KRS_LOCKED` 0, `KRS_OPEN` 1,
-`KRS_STALE` 2; the store file's magic `ZKR1`, docs/d75-keyring.md 3);
+`KRS_STALE` 2; the store file's magic `ZKR1`, docs/d75-keyring.md 3; its version 2 (D110, docs/d75-keyring.md 10) and the rollback copy `store.v1`);
 `disk`, `fs`, `fs.*`; `ping` (the test service, served by `msgpingd` since D19 step 0); `net` (D19, the network server:
 reserved for root like `fs` and `disk`; `socktestd` serves it in the tests until netd).
 

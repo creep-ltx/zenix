@@ -13,9 +13,16 @@
 #define KR_BODYOFF 132                  /* + the body nonce and the body's length */
 #define KR_TAG 16
 #define KR_MINFILE (KR_BODYOFF + KR_TAG)        /* an empty store: 148 bytes */
-#define KR_BODYMAX 16384
+/* (D110) version 2: the same layout with room for 256 entries in a 32 KB body; version 1 (64 entries, 16 KB) is still
+ * read, and its header is made version 2 at the unlock (keyringd), written so at the next change (the client keeps
+ * the version 1 file as store.v1 then, for a system rolled back) */
+#define KR_VERSION 2                    /* written; 1 and 2 are read */
+#define KR_BODYMAX 32768                /* version 2's limits */
+#define KR_MAXENT 256
+#define KR_BODYMAX1 16384               /* version 1's */
+#define KR_MAXENT1 64
 #define KR_FILEMAX (KR_BODYOFF + KR_BODYMAX + KR_TAG)
-#define KR_MAXENT 64
+#define KR_LISTMAX (KR_MAXENT * (31 + 63 + 63 + 3))    /* KR_LIST's answer at most: every entry's names */
 #define KR_SVCMAX 31                    /* bytes of each string, without its NUL */
 #define KR_USERMAX 63
 #define KR_HOSTMAX 63
@@ -38,7 +45,14 @@ void kr_hdr_new(uint8_t hdr[KR_HDR], const uint8_t kek[32], const uint8_t key[32
 /* the same store key wrapped again (another salt and kek): a password change */
 void kr_hdr_rewrap(uint8_t hdr[KR_HDR], const uint8_t kek[32], const uint8_t key[32], const uint8_t salt[16],
                    const uint8_t nonce[24]);
-int kr_hdr_ok(const uint8_t *hdr, size_t len);          /* the magic, version and parameters: 1 */
+int kr_hdr_ok(const uint8_t *hdr, size_t len);          /* the magic, version (1 or 2) and parameters: 1 */
+int kr_version(const uint8_t *hdr);     /* the header's version (checked by kr_hdr_ok) */
+/* (D110) a version 1 header made version 2 into out: the same salt and parameters, so the same password's key, the
+ * store key wrapped again with a new nonce (the version is in the wrap's AD) */
+void kr_hdr_upgrade(uint8_t out[KR_HDR], const uint8_t *hdr, const uint8_t kek[32], const uint8_t key[32],
+                    const uint8_t nonce[24]);
+/* the body (n bytes) within the limits of the header's version: 1 */
+int kr_fits(const uint8_t *hdr, const uint8_t *body, size_t n);
 /* the store key out of the header: 0, or -1 (the password's key does not open it; key zeroed) */
 int kr_unwrap(uint8_t key[32], const uint8_t *hdr, const uint8_t kek[32]);
 
@@ -51,6 +65,7 @@ size_t kr_seal(uint8_t *out, const uint8_t *hdr, const uint8_t key[32], const ui
                size_t n);
 /* the body checked: every entry four strings in their limits, at most KR_MAXENT -> the count, or -1 */
 int kr_check(const uint8_t *body, size_t n);
+int kr_check_max(const uint8_t *body, size_t n, int maxent);    /* the same with another count limit */
 /* an entry's offset in the body by its first three strings -> offset, or -1 */
 int kr_find(const uint8_t *body, size_t n, const char *svc, const char *user, const char *host);
 /* the entry at off: its four strings */

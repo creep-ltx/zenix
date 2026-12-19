@@ -166,7 +166,7 @@ int zauth_key(const struct dpyev *e)
 /* the keyring's entry for host -> 1 found (user and pw filled) */
 static int from_keyring(const char *host)
 {
-    int room = 4096, found = 0;
+    int room = ZKR_LISTMAX, found = 0;
     char *l = malloc((size_t)room);
     if (!l)
         return 0;

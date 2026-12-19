@@ -8,6 +8,7 @@
 #include "krproto.h"
 
 #define ZKR_PWMAX 127                   /* a saved password's bytes (krstore.h KR_PWMAX) */
+#define ZKR_LISTMAX (256 * 160 + 1)     /* (D110) room for zkr_list's answer with every entry: krstore.h KR_LISTMAX + 1 */
 
 /* at a login (login, dlogin): unlock UID's keyring with the password, for the session of process PID; HOME the user's
  * home (the store is used only when it is a regular file owned by UID) -> 0 open, 1 open and new, -EACCES stale */
