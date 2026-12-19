@@ -662,10 +662,11 @@ Left: overflow (71 %: an `overflow-x: auto` box keeps room for its scroll bar, F
 generated (an ↗ glyph the Go fonts lack), units in zenith-web (var() is zenith-web-js's), a child block split across
 columns, column rules, other animated properties (colours, sizes: they need a restyle).
 
-**Sizes** (68k .zx, against main built the same way): zenith-web 1,219,392 → 1,228,048 bytes (+8,656: columns ~1.5
-KB, the line, margin and break fixes ~3 KB, fractional measuring and the turned run in zplot.c ~1.5 KB, libcss's nine
-properties ~1 KB, aspect-ratio, flow-root, inset); zenith-web-js 2,185,268 → 2,202,984 (+17,716: the same and the
-animation engine ~9 KB); displayd-zenith 172,880 → 177,416 (+4,536: TA_TURN, TA_FRAC, DPY_FONT_FRAC); ttf2font
+**Sizes** (68k .zx, against main built the same way): zenith-web 1,219,392 → 1,229,024 bytes (+9,632: columns ~1.5
+KB, the line, margin and break fixes ~3.5 KB, fractional measuring and the turned run in zplot.c ~1.5 KB, libcss's
+ten properties ~1.5 KB, aspect-ratio, flow-root, inset, fit-content); zenith-web-js 2,185,268 → 2,204,444 (+19,176:
+the same and the animation engine ~9.5 KB); displayd-zenith 172,880 → 177,512 (+4,632: TA_TURN, TA_FRAC,
+DPY_FONT_FRAC); ttf2font
 26,792 → 26,844 (+52). **Font files: the same size** (the fraction sits in a byte that was 0: go 12 lines 13,997
 bytes, 15: 18,284, 24: 35,247, 48: 115,032 before and after, *verified* with the PC's ttf2font code). The style sheet
 changed (inputs content-box, buttons' padding, select/textarea line height, q's quotes).
