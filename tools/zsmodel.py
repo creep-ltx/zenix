@@ -167,12 +167,13 @@ def check(argv):
     if out:
         zm.save_png(shown, out)
     want, geo = model(th, wins, W, H)
-    unit = 4
-    for ln in open(os.path.join(th.dir, 'theme')):
-        w = ln.split()
-        if len(w) >= 2 and w[0] == 'unit':
-            unit = int(w[1])
-    ph = 8 * unit
+    # the panel's height as the session said it last before the dump (D108 step 3, D112: from the font and the
+    # settings); an older session's log: 8 units
+    ph = 32
+    for ln in lines[:end]:
+        m = re.search(r'zenith: panel (\d+) high at (\d+)', ln)
+        if m:
+            ph = int(m.group(1))
     skip = np.zeros((H, W), bool)
     if ptr:
         skip[max(ptr[1] - 4, 0):ptr[1] + 36, max(ptr[0] - 4, 0):ptr[0] + 36] = True

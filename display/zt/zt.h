@@ -101,6 +101,11 @@ struct zt_look {
     /* D112 step 1: a check of every look line the settings had when last read (zt_prefs_read, the theme's load), the
      * "@NAME" lines of every program included: the session publishes again when it changed */
     unsigned sum;
+    /* D112 step 2 (docs/d112-zenith-prefs.md 4.1, 4.6): the session's panel, from the settings (global lines only):
+     * its height and its menus' rows in lines at 1x (0: auto, the kit's control + 1 and row), its place (0 top,
+     * 1 bottom), its window buttons (0 as wide as their titles, 1 all the widest) */
+    short panel_h, menu_row;
+    unsigned char panel_pos, panel_btn, pad2_[2];
 };
 enum { ZS_KEYWORD, ZS_TYPE, ZS_COMMENT, ZS_STRING, ZS_NUMBER, ZS_PREPROC, ZS_SPECIAL, ZS_ADD, ZS_DELETE, ZS_LINE,
        ZS_GUTTER, ZS_N };

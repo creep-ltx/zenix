@@ -114,7 +114,7 @@ right 1
 sleep 50
 moveto 30 12
 sleep 100
-moveto 30 72
+moveto 30 52
 sleep 50
 right 0
 sleep 1500

@@ -125,10 +125,10 @@ static u32 shown_at = ~0u;              /* the minute (or second) the clock show
 static u32 tick_seen;                   /* sys_ticks when the shown second came (the next one's due 100 after) */
 static int clk_x, clk_w;                /* the clock's area: its left, its width (the widest since a whole drawing) */
 static u32 clock_key(u32 t) { return clock_cfg.secs ? t : t / 60; }
-/* D108: the panel keeps the sizes it had before the kit's spacing came from the font (step 3, the panel's own, waits
- * for the partner): its unit the old 4 pixels at the scale */
-#define PU ((4 * zt_th.q + 1) / 2)
-static int pad(void) { return 4 * PU; }
+/* D108 step 3 (docs/d108-ui-rework.md 8) with D112's settings (docs/d112-zenith-prefs.md 4.6): the panel's sizes
+ * from the kit's step (4 pixels at 14 lines), its height and its menus' rows from the settings (auto: the kit's) */
+#define PU (zt_th.unit)
+static int pad(void) { return 2 * PU; }
 static int ty(int f) { int h = zt_font[f].height; return (panel_h - 1 - h) / 2; }
 /* n bytes of s that fit in w pixels (whole UTF-8 characters) */
 static int fit(int f, const char *s, int n, int w)
@@ -150,14 +150,14 @@ void panel_draw(void)
     unsigned bg = zt_th.col[ZC_PANEL], fg = zt_th.col[ZC_PANEL_TEXT], dim = zt_th.col[ZC_DIM];
     zt_fill(panel_id, 0, 0, dpy_w, panel_h - 1, bg);
     zt_fill(panel_id, 0, panel_h - 1, dpy_w, 1, zt_th.col[ZC_BORDER]);
-    int x = pad() + 4, gap = pad() * 2, x0 = x;
+    int x = pad(), gap = 3 * PU, x0 = x;
     int logo = zt_icon("zenith", 16), lp = zt_iconpx(16);   /* (D70 stage 8: the theme's mark before the name) */
     if (logo) {
         zt_icon_draw(panel_id, logo, 16, x, (panel_h - 1 - lp) / 2);
         x += lp + PU + PU / 2;
     }
-    int w = zt_textw(ZF_BOLD, "Zenith", 6);
-    zt_text(panel_id, ZF_BOLD, x, ty(ZF_BOLD), logo ? fg : zt_th.col[ZC_ACCENT], (int)bg, "Zenith", 6);  /* (the mark is
+    int w = zt_textw(ZF_UI, "Zenith", 6);
+    zt_text(panel_id, ZF_UI, x, ty(ZF_UI), logo ? fg : zt_th.col[ZC_ACCENT], (int)bg, "Zenith", 6);  /* (the mark is
                                          * the accent; the accent as text is too faint on some themes' panels) */
     hit(x0 - pad(), x + w + pad(), H_ZENITH, 0);
     x += w + gap;
@@ -176,10 +176,10 @@ void panel_draw(void)
     char clock[96];
     int cn = zc_text(&clock_cfg, now, clock, sizeof clock);
     shown_at = clock_key(now);
-    int cw = zt_textw(ZF_BOLD, clock, cn), rx = dpy_w - pad() - 4 - cw;
+    int cw = zt_textw(ZF_UI, clock, cn), rx = dpy_w - pad() - cw;
     clk_x = rx;
     clk_w = cw;
-    zt_text(panel_id, ZF_BOLD, rx, ty(ZF_BOLD), fg, (int)bg, clock, cn);
+    zt_text(panel_id, ZF_UI, rx, ty(ZF_UI), fg, (int)bg, clock, cn);
     hit(rx - pad() / 2, rx + cw + pad(), H_CLOCK, 0);
     static int said_x = -1, said_w;
     if (verbose && (said_x != rx || said_w != cw)) {   /* (the tests: where the clock's own area is) */
@@ -202,18 +202,23 @@ void panel_draw(void)
     rx -= gap;
     /* the middle: a button for each window of this workspace */
     x += gap;
-    int bw = 36 * PU, bh = panel_h - 1 - 2 * PU;
+    int by = PU / 2 < 1 ? 1 : PU / 2, bh = panel_h - 1 - 2 * by;
     for (int j = 0; j < NZW; j++) {
         struct zw *z = &zws[j];
         if (!z->id || own_win(z->id) || z->ws != cur_ws)
             continue;
+        const char *t = z->title[0] ? z->title : "?";
+        int bw = 30 * PU;               /* (panel-buttons fixed: all the widest; fit: as wide as the title, 16-30 steps) */
+        if (!zt_lk.panel_btn) {
+            bw = zt_textw(ZF_UI, t, (int)strlen(t)) + 2 * pad();
+            bw = bw < 16 * PU ? 16 * PU : bw > 30 * PU ? 30 * PU : bw;
+        }
         if (x + bw > rx)
             break;
         int cur = z->id == focus_id;
-        const char *t = z->title[0] ? z->title : "?";
         int n = fit(ZF_UI, t, (int)strlen(t), bw - 2 * pad());
         if (cur)
-            zt_part(panel_id, ZP_BUTTON_P, x, PU, bw, bh);
+            zt_part(panel_id, ZP_BUTTON_P, x, by, bw, bh);
         zt_text(panel_id, ZF_UI, x + pad(), ty(ZF_UI), cur ? zt_th.col[ZC_TEXT] : z->min ? dim : fg, cur ? -1 : (int)bg,
                 t, n);
         hit(x, x + bw, H_WIN, z->id);
@@ -231,14 +236,14 @@ void panel_tick(void)
     int day_changed = clock_key(now) / (clock_cfg.secs ? 86400u : 1440u) != shown_at / (clock_cfg.secs ? 86400u : 1440u);
     tick_seen = sys_ticks();
     char clock[96];
-    int cn = zc_text(&clock_cfg, now, clock, sizeof clock), cw = zt_textw(ZF_BOLD, clock, cn);
+    int cn = zc_text(&clock_cfg, now, clock, sizeof clock), cw = zt_textw(ZF_UI, clock, cn);
     if (cw > clk_w) {
         panel_draw();
     } else {
         shown_at = clock_key(now);
         unsigned bg = zt_th.col[ZC_PANEL];
         zt_fill(panel_id, clk_x - 2, 0, clk_w + 4, panel_h - 1, bg);  /* (a glyph's ink may pass its advance) */
-        zt_text(panel_id, ZF_BOLD, clk_x + clk_w - cw, ty(ZF_BOLD), zt_th.col[ZC_PANEL_TEXT], (int)bg, clock, cn);
+        zt_text(panel_id, ZF_UI, clk_x + clk_w - cw, ty(ZF_UI), zt_th.col[ZC_PANEL_TEXT], (int)bg, clock, cn);
         dpy_flush();
     }
     if (verbose > 1 || (verbose && !clock_cfg.secs))
@@ -267,15 +272,19 @@ void clock_changed(void)
 void cal_keyboard(void) { cal_toggle(clk_x + clk_w + pad()); }
 static void panel_hcalc(void)
 {
-    panel_h = 8 * PU;
-    if (panel_h < zt_font[ZF_UI].height + 8)
-        panel_h = zt_font[ZF_UI].height + 8;
-    if (panel_h < zt_font[ZF_BOLD].height + 8)
-        panel_h = zt_font[ZF_BOLD].height + 8;
+    panel_h = zt_lk.panel_h ? zt_lk.panel_h : zt_th.control + 1;  /* (auto: 21 at 14 lines, 17 at 11) */
+    if (panel_h < zt_font[ZF_UI].height + 3)
+        panel_h = zt_font[ZF_UI].height + 3;
+}
+static void panel_said(void)
+{
+    if (verbose)                        /* (the tests' model: the panel's own rectangle) */
+        dprintf(1, "zenith: panel %d high at %d\n", panel_h, 0);
 }
 void panel_place(void)
 {
     panel_hcalc();
+    panel_said();
     if (panel_id > 0)
         dpy_call(DPY_WM_PLACE, (u32)panel_id, 0, (u32)dpy_w << 16 | (u32)panel_h, 0);
 }
@@ -284,6 +293,7 @@ void panel_open(void)
     themes_find();
     zmenu_make();
     panel_hcalc();
+    panel_said();
     panel_id = dpy_window(WK_BAR, "Zenith panel", 0, 0, dpy_w, panel_h, WF_UI);
     if (panel_id < 0) {
         dprintf(2, "zenith: the panel's window: %s\n", zstrerror(panel_id) ? zstrerror(panel_id) : "refused");
@@ -343,8 +353,12 @@ static int swin, sx, sy, sw, sh, ssel = -1, nsub, sfor = -1, scheck;
 static int item_get(int i, struct mitem *it) { return mnu_item(mtext(mopen), i, it); }  /* the open menu's item i */
 static int sub_get(const struct mitem *it, int j, struct mitem *o) { return mnu_sub(it, j, o); }
 static int pickable(const struct mitem *it) { return !it->off && !it->bar; }
-static int ih(void) { return 6 * PU > zt_font[ZF_UI].height + 4 ? 6 * PU : zt_font[ZF_UI].height + 4; }
-static int mpad(void) { return pad() + 4; }
+static int ih(void)                     /* a menu's row: the settings' menu-row, else the kit's row */
+{
+    int r = zt_lk.menu_row ? zt_lk.menu_row : zt_th.row;
+    return r > zt_font[ZF_UI].height + 2 ? r : zt_font[ZF_UI].height + 2;
+}
+static int mpad(void) { return pad(); }
 static int item_n(const char *s, int n)  /* a label cut at 60 bytes on a whole UTF-8 character */
 {
     if (n <= 60)
@@ -357,8 +371,8 @@ static int item_n(const char *s, int n)  /* a label cut at 60 bytes on a whole U
 static int item_w(const struct mitem *it, int chk)
 {
     int w = (chk ? 18 : 0) + zt_textw(ZF_UI, it->lab, item_n(it->lab, it->llen));
-    if (it->klen) w += 24 + zt_textw(ZF_SMALL, it->key, it->klen);
-    if (it->sub) w += 20;
+    if (it->klen) w += 4 * PU + zt_textw(ZF_SMALL, it->key, it->klen);
+    if (it->sub) w += 4 * PU;
     return w;
 }
 static void tick(int win, int x, int y, unsigned c)     /* a check mark from fills */

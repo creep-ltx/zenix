@@ -97,6 +97,7 @@ static int wordsplit(char *l, char **w, int max)   /* a line's words up to a com
 #define LK_NONE 127
 struct lookset {
     signed char spacing, rowsp;         /* LK_NONE: not set */
+    signed char panel_h, menu_row, panel_pos, panel_btn;     /* (step 2, global only) LK_NONE: not set; 0 auto */
     unsigned char fset, sset;           /* bit i: font[i]'s face, its size given */
     struct { char name[24]; unsigned char size; } font[ZF_N];
 };
@@ -132,6 +133,19 @@ static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (
         if (ls) ls->rowsp = (signed char)(v < 0 ? 0 : v > 8 ? 8 : v);
         return 1;
     }
+    if (!strcmp(w[0], "panel-height") || !strcmp(w[0], "menu-row")) {   /* auto, or 10-64 lines at 1x */
+        signed char h = (signed char)(!strcmp(w[1], "auto") || v < 10 ? 0 : v > 64 ? 64 : v);
+        if (ls) *(w[0][0] == 'p' ? &ls->panel_h : &ls->menu_row) = h;
+        return 1;
+    }
+    if (!strcmp(w[0], "panel-position")) {
+        if (ls) ls->panel_pos = (signed char)!strcmp(w[1], "bottom");
+        return 1;
+    }
+    if (!strcmp(w[0], "panel-buttons")) {
+        if (ls) ls->panel_btn = (signed char)!strcmp(w[1], "fixed");
+        return 1;
+    }
     return 0;
 }
 static u32 look_sum(u32 h, const char *const *w, int c)   /* (the look lines' check, zt_lk.sum: the session's test) */
@@ -159,6 +173,7 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
         for (int k = 0; k < 2; k++) {
             memset(&ls[k], 0, sizeof ls[k]);
             ls[k].spacing = ls[k].rowsp = LK_NONE;
+            ls[k].panel_h = ls[k].menu_row = ls[k].panel_pos = ls[k].panel_btn = 0;
         }
     int r = -ENOENT;
     u32 sum = 0;
@@ -628,8 +643,14 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         ZT_LEAST(gap, s);
         ZT_LEAST(scrollbar, F - 2 > 10 ? F - 2 : 10);
 #undef ZT_LEAST
-        if (t == &zt_th)                /* (D112: the kit's own theme only; a program's copy is never written past) */
+        if (t == &zt_th) {              /* (D112: the kit's own theme only; a program's copy is never written past) */
             zt__look_heights(s);
+            const struct lookset *g = tp ? &tp->ls[0] : 0;     /* (the panel's: the global lines) */
+            zt_lk.panel_h = (short)(g ? sc(t, g->panel_h) : 0);
+            zt_lk.menu_row = (short)(g ? sc(t, g->menu_row) : 0);
+            zt_lk.panel_pos = (u8)(g && g->panel_pos);
+            zt_lk.panel_btn = (u8)(g && g->panel_btn);
+        }
     }
     if (t->tcursor == 0xFFFFFFFFu) t->tcursor = t->col[ZC_ACCENT];
     if (t->tselect == 0xFFFFFFFFu) t->tselect = t->col[ZC_SELECT];
