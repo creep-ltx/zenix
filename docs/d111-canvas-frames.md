@@ -158,7 +158,20 @@ the one above copied) into a chip bitmap of the drawn size kept by the server be
 545 x 436 at 4 planes is 119 KB; freed when its window closes or the size changes), and the blitter copies it into the window's visible parts and its kept copy (`bm_copy`'s planar path;
 with full memory protection every blit a record the kernel checks, `CON_BLIT`, D69). The server waits for the last
 frame's blits before it writes the bitmap again (`blit_idle`). Nothing new in the kernel; the program only sends
-pixels. Not built: the blitter's merge passes of c2p (section 3.2's second way), measured on the stock A1200 first.
+pixels. The blitter's merge passes of c2p (section 3.2's second way) were built in D114 (below).
+
+**The blitter's merge passes (D114, 2026-12-20)**: on a 4-plane chip screen the CPU no longer writes the planes bit
+by bit. It packs each 4 pens into a word by a 4 x 16 table (nibble k: those pixels' bits of plane k), the 4 words of
+each 16 pixels in the bitmap's 4 plane lines (line s: pixels 4s..4s+3), and the blitter makes the planes in two
+passes of two blits each over the whole frame (`blit_c2p4`, draw.c): bytes swapped between lines s and s + 2 (a
+right shift of 8; the left one as a descending blit), then nibbles between lines s and s + 1 (shift 4), each
+`D = A C + ~A B` with A a constant mask from BLTADAT; the first pass into a second chip bitmap of the frame's size
+(`pxy`, kept with `pxp`), the second back into the frame's bitmap. Eight blits a frame, queued as records with full
+memory protection (`CON_BLIT`, nothing new in the kernel); the server goes on while the blitter works, the next
+frame's writes wait in `blit_idle`. Other depths, a line wider than 64 words, or no chip RAM for the middle step:
+the CPU's bit loop as before. Measured in FS-UAE (68020, 8 MB fast, the chipset's 640 x 256 screen in 16 pens;
+ztgallery `pixtime`, an emulator's figures, the real A1200 still to measure): a 320 x 256 32-bit frame 2.20 -> 0.87 s,
+stretched to 400 x 300 2.75 -> 1.10 s (-60 %); ztgallery `pixplanar` reads every pixel back: 0 wrong.
 
 **Tests**: tools/player-test.sh (FS-UAE): ztgallery `pix32check` (the 32-bit form stretched 64 x 48 -> 150 x 101,
 again inside a clip, with rows half see-through: every card pixel against the nearest-pixel model and deep.c's blend;

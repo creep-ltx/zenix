@@ -126,6 +126,7 @@ extern u32 nshows, tshows, twaits, nlate;   /* shows onto the screen on view, th
 
 /* draw.c */
 void blit_idle(void);           /* the blitter's last blit ended (before letting go of it) */
+void blit_c2p4(struct bm *x, struct bm *y);   /* D114: the blitter's merge passes of a 4-plane c2p */
 void blit_flush(void);          /* D69: the blits gathered for the kernel sent (not waited for): before sleeping */
 void bm_fill(struct bm *b, const struct rect *r, int pen);
 void bm_xor(struct bm *b, const struct rect *r, int pen);            /* invert the pen's planes */

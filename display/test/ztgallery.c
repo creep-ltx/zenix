@@ -51,6 +51,8 @@
  *                        picture of the screen's pen colours doubled, and a 32-bit one stretched and clipped, each
  *                        pen's colour read back through DPY_REMOTE's RM_PIXELS against the nearest-pixel model
  *                        ("ztgallery: pixplanar N steps, P pixels, W wrong")
+ *   pixtime [N]          (D114) the time of N (10) DPY_PIXELS frames on the chipset's screen, a 320 x 256 32-bit
+ *                        picture 1:1 and stretched to 400 x 300 ("ztgallery: pixtime WxH N frames, U us a frame")
  *   sessionuid UID       (D72) DPY_SESSION: UID's programs may use the desktop (its remote reads too)
  *   kitclick PART [DX|dbl] a click on a kit widget's part (head0, head1, edge0 dragged DX pixels, rowN, seg0, btn0,
  *                        canvas; dbl a double click)
@@ -904,6 +906,41 @@ static void pixplanar(void)
     free(m);
     say("ztgallery: pixplanar %u steps, %u pixels, %u wrong\n", steps, px, bad);
 }
+/* D114: the time of DPY_PIXELS frames on the chipset's screen (a canvas's 320 x 256, 32-bit, drawn 1:1, then
+ * stretched to 400 x 300): N frames each, the time a frame from the first request to the server's answer after the
+ * last ("ztgallery: pixtime WxH N frames, U us a frame") */
+static u32 us_of(u32 t);
+static void pixtime(int n)
+{
+    enum { PW = 320, PH = 256 };
+    u32 *src = malloc(PW * PH * 4);
+    int id = dpy_window(WK_NORMAL, "pixtime", 4, 4, 410, 310, 0);
+    if (!src || id <= 0) {
+        say("ztgallery: pixtime: no memory or window (%d)\n", id);
+        free(src);
+        return;
+    }
+    for (int i = 0; i < PW * PH; i++)
+        src[i] = 0xFF000000u | (pc_rnd() & 0xFFFFFF);
+    dpy_fill(id, 0, 0, 410, 310, 0);
+    settle();
+    for (int k = 0; k < 2; k++) {
+        int dw = k ? 400 : PW, dh = k ? 300 : PH;
+        px32(id, src, PW * 4, PW, PH, 0, 0, dw, dh, 0, 0, 0, 0, DPYPIXELS_D111, PIXF_ARGB32);
+        drawn();
+        u32 t0 = sys_hrtime();
+        for (int i = 0; i < n; i++) {
+            src[i] ^= 0xFFFFFF;         /* (a frame differs from the last) */
+            px32(id, src, PW * 4, PW, PH, 0, 0, dw, dh, 0, 0, 0, 0, DPYPIXELS_D111, PIXF_ARGB32);
+        }
+        drawn();
+        u32 us = us_of(sys_hrtime() - t0);
+        say("ztgallery: pixtime %dx%d %d frames, %u us a frame\n", dw, dh, n, us / (u32)(n > 0 ? n : 1));
+    }
+    dpy_destroy(id);
+    settle();
+    free(src);
+}
 static void dump(const char *path)
 {
     struct hwfb *was = fbrec;
@@ -1082,6 +1119,7 @@ static void command(char *line)
     else if (!strcmp(w[0], "pixcheck")) pixcheck();
     else if (!strcmp(w[0], "pix32check")) pix32check();
     else if (!strcmp(w[0], "pixplanar")) pixplanar();
+    else if (!strcmp(w[0], "pixtime")) pixtime(n >= 2 ? atoi(w[1]) : 10);
     else if (!strcmp(w[0], "overlay")) {      /* D72 5: a frameless window over everything, given the keys */
         int id = dpy_window(WK_OVERLAY, "pick", 100, 120, 200, 80, 0), id2 = dpy_window(WK_OVERLAY, "two", 0, 0, 10, 10, 0);
         dpy_fill(id, 0, 0, 200, 80, 1);

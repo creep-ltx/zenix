@@ -148,6 +148,47 @@ void blit_idle(void)
     }
     blit_wait_direct();
 }
+/* D114 (docs/d111-canvas-frames.md 3.2, docs/d94-render.md section 22): the blitter's two merge passes of a
+ * chunky-to-planar for 4 planes. x holds, in each of its 4 planes' lines, words the CPU packed: line s, word g holds
+ * the pixels 16g + 4s .. 16g + 4s + 3, its nibble k (from the top) their bits of plane k (the pixel's own bit from the
+ * nibble's top). Pass one (into y, a bitmap of the same size) swaps bytes between lines s and s + 2, pass two (back
+ * into x) nibbles between lines s and s + 1: then x's line k is plane k. Each step one blit over all lines: D = A C +
+ * ~A B, A a constant mask (BLTADAT), C the half kept, B the other line shifted 8 or 4 (to the left: descending); the
+ * bits shifted in from a neighbouring word fall where A takes C. Eight blits a frame, queued: the blitter works while
+ * the server goes on (the next frame's writes wait in blit_idle) */
+void blit_c2p4(struct bm *x, struct bm *y)
+{
+    u32 bpr = x->bpr, st = x->stride, last = (u32)(x->h - 1) * st + bpr - 2;
+    struct ublit q = { 0 };
+    q.con0 = 0x07AC;                    /* B, C, D on; A from BLTADAT; D = AC + ~AB */
+    q.afwm = q.alwm = 0xFFFF;
+    q.bmod = q.cmod = q.dmod = (short)(st - bpr);
+    q.size = (u16)((x->h & 1023) << 6 | ((bpr / 2) & 63));
+    for (int pass = 0; pass < 2; pass++) {
+        struct bm *s = pass ? y : x, *d = pass ? x : y;
+        int sh = pass ? 4 : 8, pair = pass ? 1 : 2;
+        u16 hi = pass ? 0xF0F0 : 0xFF00;
+        for (int k = 0; k < 4; k++) {
+            int lo = pass ? (k & 2) : (k & 1), up = lo + pair;      /* (the pair of lines this one is made from) */
+            if (k == lo) {              /* the line's own upper half kept, the other's moved down */
+                q.con1 = (u16)(sh << 12);
+                q.adat = hi;
+                q.cpt = (u32)(s->p + (u32)lo * bpr);
+                q.bpt = (u32)(s->p + (u32)up * bpr);
+                q.dpt = (u32)(d->p + (u32)lo * bpr);
+            } else if (k == up) {       /* the other's upper half moved up, the line's own lower half kept */
+                q.con1 = (u16)(sh << 12 | 2);
+                q.adat = (u16)~hi;
+                q.cpt = (u32)(s->p + (u32)up * bpr + last);
+                q.bpt = (u32)(s->p + (u32)lo * bpr + last);
+                q.dpt = (u32)(d->p + (u32)up * bpr + last);
+            } else
+                continue;
+            blit_go(&q);
+        }
+    }
+}
+
 /* the blitter's busy bit, read twice (the first read may come before the blit starts); a blit of a screen takes tens
  * of milliseconds: past half a second (the E-clock) it is stuck, and drawing goes on (a rule of the project: every wait
  * on hardware has an end) */
