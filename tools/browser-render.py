@@ -87,7 +87,16 @@ def raster(path, png, w):
             elif p[0] == "bitmap":
                 x, y, bw, bh = (int(v) for v in p[1:5])
                 x0, y0, x1, y1 = max(x, clip[0]), max(y, clip[1]), min(x + bw, clip[2]), min(y + bh, clip[3])
-                if x1 > x0 and y1 > y0:
+                if x1 > x0 and y1 > y0 and len(p) > 8 and bw > 0 and bh > 0:
+                    # (D116) the picture's own pixels (BMPPIX), stretched and laid over what is under it
+                    pic = Image.frombytes("RGBA", (int(p[6]), int(p[7])), bytes.fromhex(p[8])).resize((bw, bh), Image.BILINEAR)
+                    layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
+                    layer.paste(pic, (x, y))
+                    m = Image.new("L", im.size, 0)
+                    ImageDraw.Draw(m).rectangle([x0, y0, x1 - 1, y1 - 1], fill=255)
+                    lay = Image.composite(layer, Image.new("RGBA", im.size, (0, 0, 0, 0)), m)
+                    im.paste(Image.alpha_composite(im.convert("RGBA"), lay).convert("RGB"))
+                elif x1 > x0 and y1 > y0:
                     dr.rectangle([x0, y0, x1 - 1, y1 - 1], fill="#" + p[5])
             elif p[0] == "disc" and len(p) > 4:     # (D106: round dots)
                 x, y, rr = (int(v) for v in p[1:4])

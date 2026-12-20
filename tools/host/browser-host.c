@@ -641,7 +641,13 @@ static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x,
     }
     if (f & BITMAPF_REPEAT_X) { w = hclip.x1 - hclip.x0; x = hclip.x0; }   /* (D106: the tiles as one) */
     if (f & BITMAPF_REPEAT_Y) { h = hclip.y1 - hclip.y0; y = hclip.y0; }
-    printf("bitmap %d %d %d %d %06x\n", x, y, w, h, px0);
+    if (b && b->px && getenv("BMPPIX") && b->w * b->h <= 160 * 160 && !(f & (BITMAPF_REPEAT_X | BITMAPF_REPEAT_Y))) {
+        /* (D116) the picture's own pixels too, RGBA in hex, for the render harness (browser-render.sh sets it) */
+        printf("bitmap %d %d %d %d %06x %d %d ", x, y, w, h, px0, b->w, b->h);
+        for (long i = 0; i < (long)b->w * b->h * 4; i++) printf("%02x", b->px[i]);
+        printf("\n");
+    } else
+        printf("bitmap %d %d %d %d %06x\n", x, y, w, h, px0);
     if (b && b->px && getenv("BMPDUMP")) {      /* (D103) the picture's own pixels as a PPM, and how many are lit */
         static int nd;
         char fn[512];

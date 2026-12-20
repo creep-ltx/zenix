@@ -1250,12 +1250,21 @@ so var() takes its fallback (zcssvar.c; it took "initial", line-height normal: 1
 whatever its display). fields2: 38/75/99 -> 88/88/100 % in both browsers; the shop's search text and button now
 where Firefox has them (sizes 14/28 -> 16/28 %, pixels 78/72 -> 79/72 %: Firefox runs the page's scripts).
 
-**6. filter's blur() and drop-shadow(), cheaply** (redraw.c): blur(R) draws a fill as four steps of its colour across
-2R at each edge (a side shorter than R keeps its edge, so a gradient's bands do not stripe), a picture as a copy with
-room for the blur, box-blurred once (at most 24 source pixels, the last four copies of at most 128 x 128 kept:
-256 KB), its text faded; drop-shadow(X Y R COLOUR) draws the box and what it holds first in the shadow's colour,
-moved and blurred the same way. No Gaussian, no off-screen drawing of the whole box. New render page `filter2`:
-pixels 95 -> 99 %.
+**6. filter's blur() and drop-shadow()** (redraw.c). The first version drew a blurred fill as four steps of its colour
+inside its edge; the partner, from the side by side: not a blur (Firefox spreads it outside the box, about 3 x the
+radius, smoothly, and softens what is inside). Now blur(S) is three box blurs of d pixels, d as the Filter Effects
+spec gives for a standard deviation S (3 S sqrt(2 pi) / 4: close to a Gaussian, reaching 3 d / 2 past the edge), each
+pass a running sum, so it costs the pixels' whatever the blur. A fill is a picture of the rectangle blurred
+(separable: a profile across and one down, blurred three times each, the pixel their product), at most 128 x 128
+pixels (a bigger blur made at a fraction of the size and stretched: it holds no detail), in its colour with the
+opacity as alpha, the last four kept; a picture is copied with room for the blur and blurred premultiplied (at most
+48 source pixels round it, the last four copies of at most 128 x 128 kept: 256 KB); the clip is widened by the reach.
+Text is not blurred (that would need its glyphs drawn off-screen): faded below 3 pixels of blur, left out from 3,
+where Firefox leaves a faint smear. drop-shadow(X Y S COLOUR) draws the box and what it holds first in the shadow's
+colour, moved and blurred the same way (a picture's shadow is its alpha blurred in that colour). The render harness
+now paints a picture's own pixels (browser-host.c's `BMPPIX=1`, set by tools/browser-render.sh; before, a picture was
+its first pixel's colour, so a blurred picture with its clear border read as white). New render page `filter2`:
+pixels 95 % (round 11's build) -> 100 %.
 
 **Sizes** (68k, against this branch's start, round 11's build after D114's merge): zenith-web 1,296,468 ->
 1,307,048 bytes (+10,580: the symbols' measuring and drawing and their table ~3 KB, the part loader ~1 KB, filter's
@@ -1266,7 +1275,7 @@ were 8 KB bigger.
 
 **Scores** (52 pages: round 11's 49 and the new symbols, fields2, filter2; boxes / sizes / pixels): every page as it
 was (anim's pixels +-1, its timing); symbols (new) 88/88/99 -> 94/94/99, fields2 (new) 38/75/99 -> 88/88/100,
-filter2 (new) 100/100/95 -> 100/100/99 (both browsers). Means: zenith-web 96/97/99, zenith-web-js 98/99/100. No page
+filter2 (new) 100/100/95 -> 100/100/100 (both browsers). Means: zenith-web 96/97/99, zenith-web-js 98/99/100. No page
 fell.
 
 **Tests**: tools/browser-host-test.sh 181 PASS, none failed (new: the symbols' advance with and without the font,

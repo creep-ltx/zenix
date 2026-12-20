@@ -504,12 +504,46 @@ static plot_style_t zop_ps(const plot_style_t *s)
 	t.fill_colour = zop_mix(t.fill_colour);
 	return t;
 }
+/* (patch 0038) blur(S): three box blurs of d pixels each, d as the Filter
+ * Effects spec gives for a standard deviation S (3 S sqrt(2 pi) / 4), close
+ * to a Gaussian, reaching 3 d / 2 past the edge; each pass a running sum, so
+ * its cost is the pixels' whatever the blur */
+static int zbl_d(int sd)
+{
+	int d = (sd * 1880 + 500) / 1000;
+	return d < 1 ? 1 : d;
+}
+static int zbl_reach(int sd) { return sd > 0 ? (3 * zbl_d(sd) + 1) / 2 : 0; }
+/* n values at a (step apart) blurred by a centred box of 2 r + 1, t a
+ * scratch of n */
+static void zbl_run(unsigned short *a, int step, int n, int r, unsigned short *t)
+{
+	int i, k = 2 * r + 1;
+	unsigned int sum = 0;
+	if (r <= 0)
+		return;
+	for (i = -r; i <= r; i++)
+		sum += i >= 0 && i < n ? a[i * step] : 0;
+	for (i = 0; i < n; i++) {
+		int in = i + r + 1, out = i - r;
+		t[i] = (unsigned short) (sum / k);
+		sum += (in < n ? a[in * step] : 0) - (out >= 0 ? a[out * step] : 0);
+	}
+	for (i = 0; i < n; i++)
+		a[i * step] = t[i];
+}
+static void zbl_three(unsigned short *a, int step, int n, int d, unsigned short *t)
+{
+	int p;
+	for (p = 0; p < 3; p++)
+		zbl_run(a, step, n, d / 2, t);
+}
 static nserror zop_clip(const struct redraw_context *c, const struct rect *r)
 {
 	if (zbl_cur > 0) {	/* (patch 0038: a blur spreads past the box's
 				 * clip, its background's own included) */
-		struct rect e = { r->x0 - zbl_cur, r->y0 - zbl_cur,
-				r->x1 + zbl_cur, r->y1 + zbl_cur };
+		int g = zbl_reach(zbl_cur);
+		struct rect e = { r->x0 - g, r->y0 - g, r->x1 + g, r->y1 + g };
 		return zop_real->clip(c, &e);
 	}
 	return zop_real->clip(c, r);
@@ -533,34 +567,109 @@ static colour zbl_mix(colour c, int a)
 	}
 	return (c & 0xff000000) | r;
 }
+/* (patch 0038) the alpha byte's place in a picture's pixel */
+static int zbm_ai(void)
+{
+	bool le = *(const unsigned char *) &(const unsigned int) { 1 } != 0;
+	switch (bitmap_fmt.layout) {
+	case BITMAP_LAYOUT_A8R8G8B8: case BITMAP_LAYOUT_A8B8G8R8: return 0;
+	case BITMAP_LAYOUT_RGBA8888: case BITMAP_LAYOUT_BGRA8888: return le ? 0 : 3;
+	case BITMAP_LAYOUT_ARGB8888: case BITMAP_LAYOUT_ABGR8888: return le ? 3 : 0;
+	default: return 3;
+	}
+}
+/* (patch 0038) a blurred fill: the rectangle's coverage blurred (it is
+ * separable: one profile across and one down, each blurred three times, the
+ * pixel their product) in its colour and the opacity, a picture reaching the
+ * blur past the rectangle, drawn in its place; a picture of at most 128 x 128
+ * pixels (a bigger blur is made at a fraction of the size and stretched: it
+ * holds no detail), the last four kept */
+#define ZRC_N 4
+static struct zrc {
+	void *t;
+	int w, h, sd, a;
+	colour c;
+} zrc[ZRC_N];
+static int zrc_next;
+static nserror zbl_fill(const struct redraw_context *c, const struct rect *r,
+		colour col)
+{
+	int w = r->x1 - r->x0, h = r->y1 - r->y0, sd = zbl_cur, g = zbl_reach(sd);
+	int W = w + 2 * g, H = h + 2 * g, k = 1, nw, nh, i, j, ai, ri, gi, bi;
+	struct zrc *e = NULL;
+	for (i = 0; i < ZRC_N; i++)
+		if (zrc[i].t != NULL && zrc[i].w == w && zrc[i].h == h &&
+				zrc[i].sd == sd && zrc[i].a == (int) zop_a &&
+				zrc[i].c == col)
+			e = &zrc[i];
+	if (e == NULL) {
+		unsigned short *px, *py, *tmp;
+		unsigned char *dp;
+		size_t ds;
+		void *t;
+		while ((long) ((W + k - 1) / k) * ((H + k - 1) / k) > 128L * 128)
+			k++;
+		nw = (W + k - 1) / k;
+		nh = (H + k - 1) / k;
+		px = malloc(sizeof *px * (size_t) (nw + nh + (nw > nh ? nw : nh)));
+		t = px ? guit->bitmap->create(nw, nh, BITMAP_CLEAR) : NULL;
+		dp = t ? guit->bitmap->get_buffer(t) : NULL;
+		if (dp == NULL) {
+			if (t) guit->bitmap->destroy(t);
+			free(px);
+			return NSERROR_NOMEM;
+		}
+		py = px + nw;
+		tmp = py + nh;
+		ds = guit->bitmap->get_rowstride(t);
+		for (i = 0; i < nw; i++)	/* (255 x 16 inside) */
+			px[i] = i * k + k / 2 >= g && i * k + k / 2 < g + w ? 4080 : 0;
+		for (j = 0; j < nh; j++)
+			py[j] = j * k + k / 2 >= g && j * k + k / 2 < g + h ? 4080 : 0;
+		zbl_three(px, 1, nw, zbl_d(sd) / k, tmp);
+		zbl_three(py, 1, nh, zbl_d(sd) / k, tmp);
+		ai = zbm_ai();
+		zfl_order(ai, &ri, &gi, &bi);
+		for (j = 0; j < nh; j++)
+			for (i = 0; i < nw; i++) {
+				unsigned char *o = dp + (size_t) j * ds + i * 4;
+				unsigned int A = (unsigned int) px[i] * py[j] /
+						65280u * zop_a >> 8;	/* (4080^2/255) */
+				unsigned int m = bitmap_fmt.pma ? A : 255;
+				if (A > 255) A = 255;
+				o[ri] = (unsigned char) ((col & 0xff) * m / 255);
+				o[gi] = (unsigned char) (((col >> 8) & 0xff) * m / 255);
+				o[bi] = (unsigned char) (((col >> 16) & 0xff) * m / 255);
+				o[ai] = (unsigned char) A;
+			}
+		free(px);
+		guit->bitmap->set_opaque(t, false);
+		guit->bitmap->modified(t);
+		e = &zrc[zrc_next];
+		zrc_next = (zrc_next + 1) % ZRC_N;
+		if (e->t != NULL)
+			guit->bitmap->destroy(e->t);
+		e->t = t; e->w = w; e->h = h; e->sd = sd; e->a = (int) zop_a;
+		e->c = col;
+	}
+	return zop_real->bitmap(c, e->t, r->x0 - g, r->y0 - g, W, H,
+			NS_TRANSPARENT, BITMAPF_NONE);
+}
 static nserror zop_rect(const struct redraw_context *c, const plot_style_t *s,
 		const struct rect *r)
 {
 	plot_style_t t = zop_ps(s);
-	int k, br = zbl_cur, w = r->x1 - r->x0, h = r->y1 - r->y0;
-	bool rx, ry;
-	colour fill;
-	if (br <= 0 || t.fill_type == PLOT_OP_TYPE_NONE ||
-			t.fill_colour == NS_TRANSPARENT)
+	unsigned int a = zop_a;
+	colour col;
+	if (zbl_cur <= 0 || t.fill_type == PLOT_OP_TYPE_NONE ||
+			t.fill_colour == NS_TRANSPARENT ||
+			r->x1 <= r->x0 || r->y1 <= r->y0)
 		return zop_real->rectangle(c, &t, r);
-	/* (patch 0038) blurred: four steps of the colour, the outer the
-	 * faintest, across 2 x the blur at each edge (a side shorter than the
-	 * blur, a band of a gradient, keeps its edge); a fill smaller than the
-	 * blur never reaches its full colour, as a blurred one does not */
-	rx = w >= br;
-	ry = h >= br;
-	fill = t.fill_colour;
-	t.stroke_type = PLOT_OP_TYPE_NONE;
-	for (k = 1; k <= 4; k++) {
-		int g = br * (4 - 2 * k + 1) / 4;	/* (br (1 - 2 (k - 0.5) / 4)) */
-		struct rect q = *r;
-		if (rx) { q.x0 -= g; q.x1 += g; }
-		if (ry) { q.y0 -= g; q.y1 += g; }
-		if (q.x1 <= q.x0 || q.y1 <= q.y0)
-			break;
-		t.fill_colour = zbl_mix(fill, k * 64);
-		zop_real->rectangle(c, &t, &q);
-	}
+	zop_a = 256;				/* (its own colour: the opacity */
+	col = zop_mix(s->fill_colour) & 0xffffff;	/* goes into alpha) */
+	zop_a = a;
+	if (zbl_fill(c, r, col) != NSERROR_OK)
+		return zop_real->rectangle(c, &t, r);
 	if (s->stroke_type != PLOT_OP_TYPE_NONE) {
 		plot_style_t o = zop_ps(s);
 		o.fill_type = PLOT_OP_TYPE_NONE;
@@ -586,45 +695,28 @@ static struct zbc {
 	unsigned int key, sum;
 } zbc[ZBC_N];
 static int zbc_next;
-static void zbl_box(unsigned char *p, size_t rs, int w, int h, int r)
-{	/* a box blur of radius r across, then down, every channel */
-	int x, y, k, n = 2 * r + 1, len = w > h ? w : h;
-	unsigned char *tmp = malloc((size_t) len * 4);
-	if (tmp == NULL || r <= 0) {
-		free(tmp);
+static void zbl_box(unsigned char *p, size_t rs, int w, int h, int d)
+{	/* three box blurs of d across, then down, every channel */
+	int x, y, k, len = w > h ? w : h;
+	unsigned short *v = malloc(sizeof *v * (size_t) len * 2), *t;
+	if (v == NULL)
 		return;
-	}
-	for (y = 0; y < h; y++) {
-		unsigned char *row = p + (size_t) y * rs;
+	t = v + len;
+	for (y = 0; y < h; y++)
 		for (k = 0; k < 4; k++) {
-			int sum = 0;
-			for (x = -r; x <= r; x++)
-				sum += x >= 0 && x < w ? row[x * 4 + k] : 0;
-			for (x = 0; x < w; x++) {
-				int in = x + r + 1, out = x - r;
-				tmp[x * 4 + k] = (unsigned char) (sum / n);
-				sum += (in < w ? row[in * 4 + k] : 0) -
-					(out >= 0 ? row[out * 4 + k] : 0);
-			}
+			unsigned char *row = p + (size_t) y * rs + k;
+			for (x = 0; x < w; x++) v[x] = row[x * 4];
+			zbl_three(v, 1, w, d, t);
+			for (x = 0; x < w; x++) row[x * 4] = (unsigned char) v[x];
 		}
-		memcpy(row, tmp, (size_t) w * 4);
-	}
-	for (x = 0; x < w; x++) {
+	for (x = 0; x < w; x++)
 		for (k = 0; k < 4; k++) {
-			int sum = 0;
-			for (y = -r; y <= r; y++)
-				sum += y >= 0 && y < h ? p[(size_t) y * rs + x * 4 + k] : 0;
-			for (y = 0; y < h; y++) {
-				int in = y + r + 1, out = y - r;
-				tmp[y * 4 + k] = (unsigned char) (sum / n);
-				sum += (in < h ? p[(size_t) in * rs + x * 4 + k] : 0) -
-					(out >= 0 ? p[(size_t) out * rs + x * 4 + k] : 0);
-			}
+			unsigned char *col = p + x * 4 + k;
+			for (y = 0; y < h; y++) v[y] = col[(size_t) y * rs];
+			zbl_three(v, 1, h, d, t);
+			for (y = 0; y < h; y++) col[(size_t) y * rs] = (unsigned char) v[y];
 		}
-		for (y = 0; y < h; y++)
-			memcpy(p + (size_t) y * rs + x * 4, tmp + y * 4, 4);
-	}
-	free(tmp);
+	free(v);
 }
 static nserror zbl_bitmap(const struct redraw_context *c, struct bitmap *b,
 		int x, int y, int w, int h, colour bg, bitmap_flags_t f, int ai)
@@ -640,9 +732,9 @@ static nserror zbl_bitmap(const struct redraw_context *c, struct bitmap *b,
 			(sp = guit->bitmap->get_buffer(b)) == NULL)
 		return zop_real->bitmap(c, b, x, y, w, h, bg, f);
 	ss = guit->bitmap->get_rowstride(b);
-	pad = zbl_cur > 0 ? (zbl_cur * bw + w - 1) / w : 0;
-	if (pad > 24)				/* (a 68020's time: at most 24) */
-		pad = 24;
+	pad = zbl_cur > 0 ? (zbl_reach(zbl_cur) * bw + w - 1) / w : 0;
+	if (pad > 48)				/* (a 68020's memory: at most 48) */
+		pad = 48;
 	nw = bw + 2 * pad;
 	nh = bh + 2 * pad;
 	if ((long) nw * nh > 256L * 256) {
@@ -707,8 +799,29 @@ static nserror zbl_bitmap(const struct redraw_context *c, struct bitmap *b,
 					}
 				}
 			}
-		if (pad > 0)
-			zbl_box(dp, ds, nw, nh, pad);
+		if (pad > 0) {
+			/* (blurred premultiplied: a picture whose colours are
+			 * not would darken at its edges, mixed with the clear
+			 * black round it) */
+			if (!bitmap_fmt.pma)
+				for (r = 0; r < nh; r++)
+					for (i = 0; i < nw; i++) {
+						unsigned char *o = dp + r * ds + i * 4;
+						for (k = 0; k < 4; k++)
+							if (k != ai) o[k] = (unsigned char) (o[k] * o[ai] / 255);
+					}
+			zbl_box(dp, ds, nw, nh, (zbl_d(zbl_cur) * bw + w - 1) / w);
+			if (!bitmap_fmt.pma)
+				for (r = 0; r < nh; r++)
+					for (i = 0; i < nw; i++) {
+						unsigned char *o = dp + r * ds + i * 4;
+						for (k = 0; k < 4; k++)
+							if (k != ai && o[ai]) {
+								unsigned int v = o[k] * 255u / o[ai];
+								o[k] = (unsigned char) (v > 255 ? 255 : v);
+							}
+					}
+		}
 		guit->bitmap->set_opaque(t, false);
 		guit->bitmap->modified(t);
 		if ((long) nw * nh > 128L * 128) {	/* (kept only if small) */
@@ -805,10 +918,12 @@ static nserror zop_text(const struct redraw_context *c,
 {
 	plot_font_style_t f = *fs;
 	f.foreground = zop_mix(f.foreground);
-	if (zbl_cur > 0)	/* (patch 0038: blurred text fades, a 16th a
-				 * pixel of blur, never below an eighth) */
-		f.foreground = zbl_mix(f.foreground, zbl_cur >= 14 ? 32 :
-				256 - zbl_cur * 16);
+	if (zbl_cur >= 3)	/* (patch 0038: text is not blurred itself;
+				 * blurred by 3 pixels or more it is a faint smear
+				 * in Firefox, and left out here) */
+		return NSERROR_OK;
+	if (zbl_cur > 0)	/* (less: faded, an eighth a pixel) */
+		f.foreground = zbl_mix(f.foreground, 256 - zbl_cur * 32);
 	return zop_real->text(c, &f, x, y, t, n);
 }
 static nserror zop_group_start(const struct redraw_context *c, const char *n)
