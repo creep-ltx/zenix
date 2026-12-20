@@ -6,15 +6,17 @@
  * only), then T.end(). When every check has answered (or 4 s after T.end), the title becomes
  *   "PASS name P/N" or "FAIL name P/N: first failing; second ..."
  * (?trace in the address: each check's name in the title while it runs, for a slow machine's -v log)
- * and the same in <pre id="result">, one failing check a line, and the page's background green (#30c030; ?ok=RRGGBB in
- * the address: that colour, so that a test waiting for it is not answered by the page before's green) or red. tools/browser-host-test.sh counts a page's checks as
+ * and the same in <pre id="result">, one failing check a line, and the page's background green (#30c030; the <html>
+ * element's data-ok or ?ok=RRGGBB in the address: that colour, so that a test waiting for it is not answered by the
+ * page before's green) or red. tools/browser-host-test.sh counts a page's checks as
  * the T.test(, T.seq( and T.syntax( calls in its file, so a page whose script dies scores 0 of them. */
 (function () {
     var name = document.documentElement.getAttribute('data-test') || 'test';
     var n = 0, pass = 0, fails = [], pending = 0, ended = false, written = false, chain = Promise.resolve(), nseq = 0;
     /* the time limits stretched by ?slow=N in the page's address (a slow machine: the FS-UAE 68020) */
     var slow = /[?&]slow=(\d+)/.exec(location.search), k = slow ? +slow[1] : 1, trace = /[?&]trace/.test(location.search);
-    var okc = /[?&]ok=([0-9a-fA-F]{6})/.exec(location.search), okbg = okc ? '#' + okc[1] : '#30c030';
+    var okc = /[?&]ok=([0-9a-fA-F]{6})/.exec(location.search),
+        okbg = okc ? '#' + okc[1] : document.documentElement.getAttribute('data-ok') || '#30c030';
     function result() {
         if (written) return;
         written = true;

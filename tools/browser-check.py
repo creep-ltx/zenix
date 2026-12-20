@@ -170,8 +170,8 @@ def jspart(hp):
     s += go(h + "jsheavy.html", 1000) + until(600, PAGEBG, "c8e8c8") + ["sleep 5000"] + jsdump("heavy")
     # D90: two pages of the modern-web corpus (tools/tests/browser/modern: each checks itself, its title says
     # "PASS name P/N" and its background turns green); ?slow=60 stretches their time limits for the 68020
-    # (each its own green, ?ok=: the spa page's wait for dom-basics' green ended at once, and the next address was
-    # typed while spa still loaded: D116)
+    # (each its own green, spa.html's data-ok: the spa page's wait for dom-basics' green ended at once, and the next
+    # address was typed while spa still loaded: D116; ?ok= too, though the 68k's run showed location.search empty)
     for name, pg, ok in (("modern-dom", "dom-basics", "30c030"), ("modern-spa", "spa", "20a050")):
         s += go(h + "modern/%s.html?slow=60&trace&ok=%s" % (pg, ok), 1000) + until(900, PAGEBG, ok) + ["sleep 1000"] + jsdump(name)
     # D90 step 4: canvas 2D (the page checks its pixels and turns green) and Web Audio (a square wave through a
