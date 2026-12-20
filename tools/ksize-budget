@@ -228,6 +228,7 @@ start     4850   8200
 # 2026-12-20 (D115, docs/d115-exit-memory.md: a process's memory freed at its end, its kernel stack at the next reap of
 # orphans; a stopped driver's DMA region kept until its reap, REAP_OWNER): proc 16,100 -> 16,150, kernel.bin 250,700 ->
 # 250,748, TOTAL 250,700 -> 250,800.
+# 2026-12-20 (fix-idle-slip + D115 together): kernel.bin 250,860, TOTAL 250,800 -> 250,900 (about 7,240 bytes left on the RAM floppy).
 main       6300   1700
 serial    6500   6510
 mem       4900    248
@@ -265,5 +266,5 @@ dbg       1200     24
 dbgmod    3700     20
 mmu      24700    300
 embed    51600      0
-TOTAL   250800
+TOTAL   250900
 ROOM       800
