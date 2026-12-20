@@ -1165,6 +1165,15 @@ void proc_exit(int code)
     tty_proc_gone(p);                   /* D20 7.2: its leadership ends; a pty nobody names any more is freed */
     term_release(p->pid);               /* D20: the console fonts and rules it set */
     ipc_proc_exit(p->pid);
+    /* D115 (docs/d115-exit-memory.md): its memory goes now, not when its parent waits: the image (code, data, bss), the
+     * user stack and the arguments, the environment, its regions. Everything that could still use it is done above (a
+     * process never ends inside a message call; its claims, grabs, shares, files and ports are gone). Shared code is
+     * not its own (seg_put above, SEG_OWNER); what it shared went to a holder (mmu_forget). Kept: the kernel stack it
+     * runs on until schedule() has switched away (freed by the next proc_reap_orphans) and its entry in the table
+     * (the exit code, the times). Nothing below touches its user memory. */
+    mem_free_owner_but((u32)p->pid, (const void *)p->kstk);
+    p->span = p->ustk = 0;              /* (ps: no memory of its own; the process dump reads no stack of it) */
+    memset(p->reg, 0, sizeof p->reg);
     proc_reap_orphans();                /* its zombie children have nobody to wait for them now */
     schedule();
     for (;;)
@@ -1186,6 +1195,15 @@ void proc_handover(int pid)
         ev_post(par, EV_CHILD);
         sig_send(par, SIGCHLD);
     }
+}
+
+/* a zombie's slot given back: what was kept for its reap goes too (D115: a stopped device's DMA region, REAP_OWNER;
+ * the kernel stack if no pass has freed it yet) */
+static void proc_free(struct proc *c)
+{
+    mem_free_owner((u32)c->pid);
+    mem_free_owner(REAP_OWNER(c->pid));
+    c->state = P_FREE;
 }
 
 /* wait for a child; returns its exit code and releases it, -1 if none. With WAIT_CONSOLE (root, init) it also returns
@@ -1219,8 +1237,7 @@ int proc_wait(int pid, int flags)
             }
             if (c->state == P_ZOMBIE) {
                 int code = c->exit_code;
-                mem_free_owner((u32)c->pid);
-                c->state = P_FREE;
+                proc_free(c);
                 if (ign) {
                     have--;
                     continue;
@@ -1252,11 +1269,14 @@ void proc_reap_orphans(void)
             struct proc *c = &procs[i];
             if (c->state != P_ZOMBIE || c == current)
                 continue;
-            struct proc *par = c->ppid ? proc_by_pid(c->ppid) : 0;
-            if (!par || par->state == P_ZOMBIE || (par->sig_ign & SIGBIT(SIGCHLD))) {    /* D16 rule 10 */
-                mem_free_owner((u32)c->pid);
-                c->state = P_FREE;
+            if (c->kstk) {              /* D115: the kernel stack its end ran on (it has switched away for good) */
+                mem_free((void *)c->kstk);
+                c->kstk = 0;
+                c->ksp = 0;                 /* (the process dump reads no stack of it now) */
             }
+            struct proc *par = c->ppid ? proc_by_pid(c->ppid) : 0;
+            if (!par || par->state == P_ZOMBIE || (par->sig_ign & SIGBIT(SIGCHLD)))      /* D16 rule 10 */
+                proc_free(c);
         }
 }
 
