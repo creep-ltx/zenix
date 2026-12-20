@@ -659,10 +659,8 @@ int main(int argc, char **argv)
     zt_menu(win, "Document\tOpen...\tGo to page\tFind\tFind next\tQuit\n"
                  "View\tZoom in\tZoom out\tFit width\tFit page\tPages sidebar\n"
                  "Go\tFirst page\tPrevious page\tNext page\tLast page\n");
-    zt_step(0);
-    relay(0);
+    relay(0);                           /* (laid out by zt_window_at: the page's scale now; one pass draws all) */
     set_status();
-    zt_draw(view);
     zt_step(0);
     say("shown in %u ms", (sys_hrtime() - t0) / 709u);
     while (!quit && zt_step(20) > 0)

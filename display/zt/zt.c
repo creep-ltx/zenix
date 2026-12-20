@@ -1031,7 +1031,9 @@ void zt_draw(struct zt_w *w)
 {
     if (!w || !w->win || w->win->gone || !shown(w))
         return;
-    if (w->win->dirty) {                /* (the window's damage drawn this pass: this widget's part of it too) */
+    if (w->win->dirty || w->kind == ZW_CANVAS) {   /* (the window's damage drawn this pass: this widget's part of it
+                                         * too; D112: a canvas always so: its content may be dear to draw (a PDF page),
+                                         * so asks in one pass are drawn once, at the pass's end) */
         int o = outset();
         zt_damage(w->win, w->x - o, w->y - o, w->w + 2 * o, w->h + 2 * o);
         return;
@@ -1129,7 +1131,7 @@ void zt_draw_part(struct zt_w *w, int x, int y, int ww, int hh)
 {
     if (!w || !w->win || w->win->gone || !shown(w) || ww <= 0 || hh <= 0)
         return;
-    if (w->win->dirty) {
+    if (w->win->dirty || w->kind == ZW_CANVAS) {   /* (D112: a canvas's part at the pass's end, as zt_draw) */
         zt_damage(w->win, x, y, ww, hh);
         return;
     }
