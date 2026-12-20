@@ -1287,7 +1287,10 @@ script-source's toString(), the shop's field and buttons (min-height with border
 flex box, a flex <button> block-level, var() past initial), blur's steps and a drop-shadow, a loading page's own
 location; round 11's filter check now expects blur's steps; the vendored tree equals netsurf-vendor.sh's with patch
 0038); tools/host/zset-test.sh 122 passed; tools/browser-render.sh 52 pages (above); tools/zld-host-test.sh 53 PASS;
-FS-UAE: see below.
+FS-UAE: the whole tools/browser-test.sh (all its boots) on the build before the location fix and the real blur: 137
+PASS, one FAIL, the spa page's screenshot in its own colour (spa passed, but its `?ok=` was read from the page before:
+the location bug above); then on the final build tools/browser-test.sh `ZWEB_ONLY=js` 52 PASS (the spa colour too),
+tools/webopt-test.sh 21 PASS, tools/weblogin-test.sh 13 PASS, none failed.
 
 **Next round**, in order: prisjakt.nu on the 68020 (where its time goes there: the kernel's process table by the
 serial hook 0x1d p during the load, and why only the page and its first style sheet are asked for over HTTP);
