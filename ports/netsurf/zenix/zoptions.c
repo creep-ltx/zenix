@@ -136,9 +136,9 @@ static const char *const pickl[] = { "The quickest", "In this order" };
 static const int pickv[] = { 0, 1 };
 static const char *const rcoll[] = { "Auto", "16", "64", "256" };
 static const int rcolv[] = { 0, 16, 64, 256 };
-static const char *const rzooml[] = { "50 %", "75 %", "100 %", "150 %" };
+static const char *const rzooml[] = { "50", "75", "100", "150" };
 static const int rzoomv[] = { 50, 75, 100, 150 };
-static const char *const rratel[] = { "After input", "2 a s", "5 a s", "10 a s" };
+static const char *const rratel[] = { "After input", "2", "5", "10" };
 static const int rratev[] = { 0, 2, 5, 10 };
 static const struct seg SEG[] = {
     { "render", rendl, rendv, 3 },
@@ -662,30 +662,17 @@ static struct zt_w *page_logins(void)
 static struct zsrv rs[ZSRV_MAX];
 static char rs_ping[ZSRV_MAX][24];      /* Test's answer for each */
 static int nrs, rs_sel = -1, rs_top, rs_open;
-static struct zt_w *rs_list, *rs_sites;
-static char rs_name[32], rs_host[100], rs_token[96], rs_text[96], sites_text[48];
+static struct zt_w *rs_list;
+static char rs_name[32], rs_host[100], rs_token[96], rs_text[120];
 static struct zt_w *rs_fname, *rs_fhost, *rs_ftoken;
-static int sites_count(void)
-{
-    char p[ZSET_STRMAX + 64];
-    int n = 0;
-    if (zset_path("render-sites", p, sizeof p, 0) < 0) return 0;
-    char *t = zslurp(p, 16384, 0);
-    for (char *c = t, *l = t; c && *c; c++)
-        if (*c == '\n') { n += *l != '#' && *l != '\n'; l = c + 1; }
-    free(t);
-    return n;
-}
 static void rs_read(void)
 {
     nrs = zset_servers(rs, ZSRV_MAX, &rs_open);
     if (nrs < 0) nrs = 0;
     if (rs_sel >= nrs) rs_sel = nrs - 1;
+    /* (the list's first line says plainly that nothing is encrypted yet, the partner's condition, 2026-12-20) */
     snprintf(rs_text, sizeof rs_text, rs_open ? "The list can be read by others: Add or Remove makes it private" :
-             nrs ? "Render servers (%d): Test measures each one's round trip" : "No render server yet: add the one "
-             "zenith-render printed", nrs);
-    snprintf(sites_text, sizeof sites_text, "Forget %d listed sites", sites_count());
-    if (rs_sites) zt_settext(rs_sites, sites_text);
+             "Not encrypted yet: what you type, passwords too, crosses your home network in the clear");
     if (rs_list) zt_draw(rs_list);
 }
 static void rs_paint(struct zt_w *w, int x, int y, int ww, int hh)
@@ -694,6 +681,11 @@ static void rs_paint(struct zt_w *w, int x, int y, int ww, int hh)
     (void)x; (void)y; (void)ww; (void)hh;
     zt_part(id, ZP_LIST, w->x, w->y, w->w, w->h);
     zt_text(id, ZF_SMALL, w->x + zt_th.unit, w->y + 2, zt_th.col[ZC_DIM], -1, rs_text, (int)strlen(rs_text));
+    if (!nrs) {
+        static const char t[] = "No render server yet: add the one zenith-render printed (a name, its address, its token)";
+        int ty = w->y + rh + 1 + (rh - zt_font[ZF_UI].height) / 2;
+        zt_text(id, ZF_UI, w->x + zt_th.unit * 2, ty, zt_th.col[ZC_DIM], -1, t, (int)sizeof t - 1);
+    }
     for (int r = 0; r < RS_ROWS - 1; r++) {
         int i = rs_top + r, ry = w->y + (r + 1) * rh + 1;
         if (i >= nrs) break;
@@ -833,15 +825,6 @@ static int rs_input(struct zt_w *w, const struct dpyev *e)
     if (k == 127) { on_rs_remove(0); return 1; }
     return 0;
 }
-static void on_forget_sites(struct zt_w *w)
-{
-    (void)w;
-    char p[ZSET_STRMAX + 64];
-    if (zset_path("render-sites", p, sizeof p, 0) == 0) sys_unlink(p);
-    say(PROG ": the site list emptied");
-    tell("settings");
-    rs_read();
-}
 static struct zt_w *small_field(struct zt_w *r, char *buf, int cap, int units, const char *name)
 {
     struct zt_w *f = name_w(name, zt_add(r, zt_field(buf, cap, 0)));
@@ -854,6 +837,8 @@ static struct zt_w *page_rendering(void)
     rs_read();
     r = row(p, "Render pages");
     first_of[5] = segment(r, 5, "render");
+    zt_add(r, zt_label("Zoom %"));
+    segment(r, 5, "render-zoom");
     rs_list = zt_add(p, zt_canvas(zt_px(100), zt_th.row * RS_ROWS + 2, rs_paint, rs_input));
     rs_list->flags |= ZWF_FILL;
     name_w("serverlist", rs_list);
@@ -873,15 +858,8 @@ static struct zt_w *page_rendering(void)
     check(r, 5, "render-typing", "Every key to the page");
     r = row(p, "Colours");
     segment(r, 5, "render-colours");
-    zt_add(r, zt_label("Zoom"));
-    segment(r, 5, "render-zoom");
-    r = row(p, "Moving pages");
+    zt_add(r, zt_label("Updates a s"));
     segment(r, 5, "render-rate");
-    rs_sites = name_w("forgetsites", zt_add(r, zt_button(sites_text, on_forget_sites)));
-    r = row(p, 0);
-    struct zt_w *l = zt_add(r, zt_label("No encryption yet: pages, addresses and what you type (passwords too) "
-                                        "cross your home network in the clear."));
-    l->flags |= ZWF_DIM | ZWF_SMALL;
     return p;
 }
 

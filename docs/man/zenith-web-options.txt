@@ -43,20 +43,22 @@ DESCRIPTION
               move, Del removes) under a line with how many of the
               keyring's 256 entries are used
     Rendering (D119) where pages are drawn: On this Amiga, Listed sites
-              or Every site on a render server; the render servers (a
-              list of two rows; Up and Down move, Del removes): a name,
-              the server's address (HOST or HOST:PORT) and its token
-              typed into the three fields and Add (the token shown as
-              stars), Remove, Up (the list's order), Test (each one's
-              round trip, or why it does not answer; the token is
+              or Every site on a render server, and the zoom there (50
+              to 150 per cent); the render servers (a list of two rows
+              under a line saying plainly that nothing is encrypted
+              yet: what is typed, passwords too, crosses the home
+              network in the clear; Up and Down move, Del removes): a
+              name, the server's address (HOST or HOST:PORT) and its
+              token typed into the three fields and Add (the token
+              shown as stars), Remove, Up (the list's order), Test (each
+              one's round trip, or why it does not answer; the token is
               checked when a page opens); Use the quickest or the list's
               order, Dither photos, Every key to the page (else a text
-              field is typed here and sent whole), the colours (Auto,
-              16, 64, 256: fewer, fewer bytes), the zoom (50 to 150 per
-              cent), Moving pages (pictures a second: only after input,
-              2, 5 or 10), "Forget N listed sites". The tab says plainly
-              that nothing is encrypted yet: what is typed, passwords
-              too, crosses the home network in the clear.
+              field is typed here and sent whole); the colours (Auto,
+              16, 64, 256: fewer, fewer bytes) and the updates a second
+              while a page moves (only after input, 2, 5 or 10). The
+              sites are added and removed in the browser (Page, "Always
+              render this site externally").
 
     A text field's change is kept when Return is pressed in it (or the
     window closes); a wrong one is refused with the reason in the bar.
