@@ -492,6 +492,11 @@ static void edit_commit(int enter)
     char *v = E.buf;
     E.buf[E.len] = 0;
     send_text(C_FIELD, (const char *)pre, 3, v);
+    {   /* the field as the page draws it: our own drawing of it never stays (render-test compares exactly) */
+        unsigned char b[8];
+        put16(b, (unsigned)(short)E.x); put16(b + 2, (unsigned)(short)E.y); put16(b + 4, (unsigned)E.w); put16(b + 6, (unsigned)E.h);
+        send_msg(C_REFRESH, b, 8);
+    }
     zweb_log("field %d sent (%d bytes)%s", E.id, E.len, enter ? " with Return" : "");
     memset(E.buf, 0, sizeof E.buf);     /* (a password not kept) */
 }
@@ -1228,8 +1233,11 @@ static int page_key(int k, const struct dpyev *e)
     return 1;
 }
 
+static int exposed;                     /* the window's first expose came (the manager shows it whole) */
 static int hook(struct dpyev *e)
 {
+    if (Z && e->win == Z->id && e->type == EV_EXPOSE)
+        exposed = 1;
     if (zweb_verbose && Z && e->win == Z->id && (e->type == EV_EXPOSE || e->type == EV_RESIZE))
         zweb_log("%s %d %d %dx%d", e->type == EV_EXPOSE ? "expose" : "resize", e->x, e->y, e->w, e->h);
     if (zstore_key(e))
@@ -1357,6 +1365,10 @@ int main(int argc, char **argv)
     snprintf(urlbuf, sizeof urlbuf, "%s", page_url);
     field->len = (unsigned short)strlen(urlbuf);
     zt_draw(field);
+    /* the window manager shows a new window whole (an expose of all of it) a moment after it is made: the first page
+     * waits for it, or the first frame would be drawn, wiped by the kit and fetched again */
+    for (unsigned long long t0 = now_us(); !exposed && now_us() - t0 < 2000000u; )
+        zt_step(5);
     connect_render(-1);
 
     int was_active = Z->active;

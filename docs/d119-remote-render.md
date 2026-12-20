@@ -405,7 +405,19 @@ window is made to fit the screen (at most its width less 16, its height less 60)
 **Found and fixed by the FS-UAE runs:** the field map's parser wanted two bytes too many (a field with an empty value
 was dropped); a focusable kit canvas was filled and ringed by the kit at every click, so the whole page was asked for
 again each time (the canvas now takes no input of the kit's; the pointer is taken in the event hook); a refresh's
-tiles were tightened away by the diff (now the model's pixels are made no colour). Still: every time the kit draws
+tiles were tightened away by the diff (now the model's pixels are made no colour).
+
+**Stale tiles (the main session's review, 2026-12-21):** the first side-by-side showed blocks of the window's colour
+behind the news site's cookie dialog. Cause: the window manager shows a new window with an expose of all of it a
+moment after it is made; the kit fills the canvas with the window's colour and the viewer asks for the page again
+(`C_REFRESH`), but that server still had the refresh bug above, so only the tiles the next frames changed came back.
+The earlier check missed it: it compared with Firefox's picture within 24 levels, and the window's colour (244,
+245, 247) is within 11 of white. Now the encoder keeps the picture the client shows after its messages (`shown`, the
+palette's colours), `ZWR_DUMP` writes it at every frame (`sessionN-frameM-shown.png`), and the tests compare
+exactly: `go test` (a dialog fading in over a dimmed page, scrolls between, both modes), `render-host-test` (the
+client's picture against it, and the fading dialog of `second.html`), `render-test` (every FS-UAE dump but the one
+taken while a field is typed locally, against the server's frame shown before it; any 16 x 16 tile with a pixel off
+by more than 2 fails). The viewer also waits for that first expose (at most 2 s) before it asks for the page. Still: every time the kit draws
 the canvas again (an expose, a relayout) the page is fetched again (a frame of 25-40 KB, 1.5-3 s on the emulated
 020): the kit fills a canvas before its paint, and the viewer keeps no copy. A kit flag for a canvas the kit does
 not fill (the program's picture stays) would remove most of these; it is a change to libzt, left to the main

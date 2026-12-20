@@ -22,7 +22,8 @@ PAGE = (6, 30)                          # the page's top left in the window: the
 IN = (FRAME[0] + 1 + PAGE[0], FRAME[1] + 30 + PAGE[1])   # on the screen (Daylight's frame 1, 30)
 FIELD = (PAGE[0] + 170, PAGE[1] + 130)  # remote/testdata/index.html's text field (Firefox's layout, 100 %)
 LINK = (PAGE[0] + 100, PAGE[1] + 88)    # its first link
-BG1 = (IN[0] + 500, IN[1] + 300)        # a place of the first page's background (fdfdf8)
+BG1 = (IN[0] + 500, IN[1] + 300)        # a place of the first page's background (fdfdf8), the second's dialog (white)
+DIM2 = (IN[0] + 20, IN[1] + 420)        # the second page dimmed behind its dialog when the fade has ended (777784)
 fails = 0
 
 
@@ -79,7 +80,7 @@ def script(hp):
     s += key(0x40, None, 15000)
     s += key(0x4C, CTRL, 15000) + dump("top")                # Ctrl+Up: the top
     # the second page fades a dialog in over a dimmed page (its white at BG1): every frame of the fade must land
-    s += ["frameat %d %d" % FRAME, "clickin %d %d" % LINK] + until(300, BG1, "ffffff") + ["sleep 8000"]
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % LINK] + until(300, DIM2, "777784") + ["sleep 8000"]
     s += dump("second")
     s += key(0x56, None, 60000)                              # F7: the page handed back to zenith-web (its -v lines
     #                                                          are checked: a dump while NetSurf starts never settled)
@@ -209,7 +210,8 @@ def checks(out, serial_path, server_log):
     check("zenith-web-remote: field" in log and "typed here" in log, "the field was typed here (local)")
     check(re.search(r'zenith-web-remote: page: http://127\.0\.0\.1:\d+/second\.html "Second page"', log) is not None,
           "a click followed the link")
-    check(near(pixel(out, "second", *BG1), (0xff, 0xff, 0xff)), "the second page shown, its dialog faded in")
+    check(near(pixel(out, "second", *BG1), (0xff, 0xff, 0xff)) and near(pixel(out, "second", *DIM2), (0x77, 0x77, 0x84)),
+          "the second page shown, its dialog faded in over the dimmed page")
     stale_check(out, log)
     check(re.search(r"zenith-web-remote: handing http://127\.0\.0\.1:\d+/second\.html to /bin/zenith-web", log) is not None,
           "F7 handed the page back to zenith-web")
