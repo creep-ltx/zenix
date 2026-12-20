@@ -11,7 +11,8 @@ cd "$(dirname "$0")/.." || exit 1
 command -v go >/dev/null || { echo "SKIP render-host-test: no Go"; exit 0; }
 command -v firefox >/dev/null || command -v firefox-esr >/dev/null || { echo "SKIP render-host-test: no Firefox"; exit 0; }
 T=$(mktemp -d "${TMPDIR:-/tmp}/zenix-render.XXXXXX")
-cleanup() { [ -n "$SP" ] && kill "$SP" 2>/dev/null; [ -n "$HP" ] && kill "$HP" 2>/dev/null; wait 2>/dev/null; rm -rf "$T"; }
+cleanup() { [ -n "$SP" ] && kill "$SP" 2>/dev/null; [ -n "$HP" ] && kill "$HP" 2>/dev/null; wait 2>/dev/null
+            for _ in 1 2 3 4 5; do rm -rf "$T" 2>/dev/null && break; sleep 1; done; }   # (Firefox ends after the server)
 trap cleanup EXIT
 fails=0
 pass() { echo "PASS $1"; }
