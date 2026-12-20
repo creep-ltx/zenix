@@ -42,6 +42,8 @@ What, in both browsers unless said:
 - resources/default.css: a button's overflow visible, as Firefox's (a badge placed above a tab button was cut away).
 - layout.c layout_block_context: a button's content centred in its height, as Firefox's (a 44-pixel tab's text sat at
   its top).
+- libcss parse/properties/utils.c css__parse_hash_colour: #RGBA and #RRGGBBAA (Tailwind 4 writes transparent as #0000:
+  a textarea's background and bg-transparent were dropped, the browser's white stayed).
 
 diff -ruN a/libcss/include/libcss/properties.h b/libcss/include/libcss/properties.h
 --- a/libcss/include/libcss/properties.h
@@ -77,6 +79,33 @@ diff -ruN a/libcss/src/parse/important.c b/libcss/src/parse/important.c
  				if (value == ZX_SET)
  					offset++; /* (Zenix patch 0024) string table entry */
  				break;
+diff -ruN a/libcss/src/parse/properties/utils.c b/libcss/src/parse/properties/utils.c
+--- a/libcss/src/parse/properties/utils.c
++++ b/libcss/src/parse/properties/utils.c
+@@ -889,6 +889,23 @@
+ 		g |= charToHex(input[3]);
+ 		b = (charToHex(input[4]) << 4);
+ 		b |= charToHex(input[5]);
++	} else if (len == 4 && isHex(input[0]) && isHex(input[1]) &&
++			isHex(input[2]) && isHex(input[3])) {
++		/* (Zenix patch 0036) #RGBA and #RRGGBBAA: Tailwind 4 writes
++		 * transparent as #0000 (a textarea's preflight background,
++		 * bg-transparent: dropped, the browser's white stayed) */
++		r = charToHex(input[0]) * 17;
++		g = charToHex(input[1]) * 17;
++		b = charToHex(input[2]) * 17;
++		a = charToHex(input[3]) * 17;
++	} else if (len == 8 && isHex(input[0]) && isHex(input[1]) &&
++			isHex(input[2]) && isHex(input[3]) &&
++			isHex(input[4]) && isHex(input[5]) &&
++			isHex(input[6]) && isHex(input[7])) {
++		r = (charToHex(input[0]) << 4) | charToHex(input[1]);
++		g = (charToHex(input[2]) << 4) | charToHex(input[3]);
++		b = (charToHex(input[4]) << 4) | charToHex(input[5]);
++		a = (charToHex(input[6]) << 4) | charToHex(input[7]);
+ 	} else
+ 		return CSS_INVALID;
+ 
 diff -ruN a/libcss/src/parse/properties/zenix.c b/libcss/src/parse/properties/zenix.c
 --- a/libcss/src/parse/properties/zenix.c
 +++ b/libcss/src/parse/properties/zenix.c

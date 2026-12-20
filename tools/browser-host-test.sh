@@ -915,6 +915,17 @@ iso=$(echo "$lgo" | grep '^rect' | grep 'e0e0e0\|3070f0' | cut -d' ' -f6 | tr '\
 check $? "isolation: isolate: a z-index -10 child drawn over its isolate parent's background" "$iso"
 echo "$lgo" | grep -q '^path .*11aa33' && echo "$lgo" | grep -q '^path .*123456'
 check $? "an inline SVG's fill from a CSS class (fill-* on the <svg>), and fill=\"var(--a)\" through a variable naming another" "$(echo "$lgo" | grep '^path' | cut -c1-60 | tr '\n' ' ')"
+# (D114, patch 0036) #RGBA and #RRGGBBAA colours (Tailwind 4 writes transparent as #0000): half see-through red over
+# white, nothing drawn for #0000, #f008, #123 as before
+cat > "$T/hexa.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0;background:#fff} div{height:10px}
+.a{background:#c0302080} .b{background:#0000} .c{background:#f008} .d{background:#123}
+</style></head><body><div class="a"></div><div class="b"></div><div class="c"></div><div class="d"></div></body></html>
+EOH
+hx=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/hexa.html" 800 2>/dev/null |
+    grep '^rect' | awk '$3 < 40 && $4 - $2 == 800 && $5 - $3 == 10 { print $3 ":" $6 }' | tr '\n' ' ')
+[ "$hx" = "0:e09890 20:ff7777 30:112233 " ]
+check $? "#RRGGBBAA and #RGBA colours, #0000 transparent" "$hx"
 # (D114) a button's overflow visible, as Firefox's: a badge placed above a tab button is drawn; its content centred
 cat > "$T/badge.html" <<'EOH'
 <!DOCTYPE html><html><head><style>body{margin:0;padding:50px}

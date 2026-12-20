@@ -1111,8 +1111,11 @@ colours). The page's scores (new copy;
 Firefox runs its scripts, so most of the page differs on purpose): sizes 16/19 -> 14/28 % (zenith-web/-js). The
 "Nyhet!" badge (absolute, 19 pixels above its tab button) was cut away: the browser's own sheet gave buttons
 `overflow: hidden` (Firefox's are visible: now so); and a button's content is centred in its height as Firefox's (the
-44-pixel tabs' text sat at their top; the header's menu icon too). Left: the search field's grey row (a textarea in
-a flex column), the hero's animated logo (an https <object>).
+44-pixel tabs' text sat at their top; the header's menu icon too). **Colours written #RGBA and #RRGGBBAA** were
+dropped by libcss (3 and 6 digits only): Tailwind 4 writes transparent as `#0000` (its preflight's textarea
+background, bg-transparent; 97 such colours in the shop's sheets): the search field drew the browser's white over its
+grey row, and the selected tab's fill was lost; libcss reads them now (patch 0036). Left: the search field's text 12 pixels low, the
+"Skapa konto" button 10 pixels high, the hero's animated logo (an https <object>).
 
 **Sizes** (68k, against D113's build): zenith-web 1,267,280 -> 1,276,444 bytes (+9,164: patch 0036's layout, filter,
 stacking contexts and llcache parts about 6 KB, zcssvar.c's logical properties and zsvg.c's fill about 2 KB; hue-rotate's
@@ -1126,7 +1129,7 @@ tailwind4b 70/80/100 -> 100/100/100 (both browsers) and rw-shop's pixels 97 -> 9
 filter (new) 100/100/91 with D113's build, 100/100/100 now. The means: zenith-web 95/97/99 -> 96/97/99,
 zenith-web-js 97/99/99 -> 98/99/99. No page fell.
 
-**Tests**: tools/browser-host-test.sh 155 PASS, none failed (new: a scrolled box's sticky header and fixed box
+**Tests**: tools/browser-host-test.sh 156 PASS, none failed (new: #RGBA and #RRGGBBAA colours, a scrolled box's sticky header and fixed box
 (SCROLLBOX), filter's functions, logical properties, isolation, an SVG's CSS fill, a 17 KB inline script emptied
 once run and toString() of short and long functions, a badge above its button and the button's text centred; the
 vendored tree equals netsurf-vendor.sh's with patch 0036); one earlier full run failed "every test page drawn the
@@ -1137,7 +1140,7 @@ tools/zld-host-test.sh 53 PASS, 255 of 255 program links byte for byte; FS-UAE: 
 
 **Next round**, in order: the symbols font (the partner's call on which glyphs and the memory, item 4 above);
 prisjakt.nu with scripts: the scripts' own 7 MB on a 24 MB 68020 (what React keeps: measure the heap by kind with
-QuickJS's own counts), and whether the page finishes on the PiStorm; the shop's search field (a textarea in a flex
-column); filter's blur and
+QuickJS's own counts), and whether the page finishes on the PiStorm; the shop's search field's text (12 pixels low) and
+the "Skapa konto" button (10 high); filter's blur and
 drop-shadow; the blitter's c2p measured on the stock A1200 (and 8 planes on AGA).
 
