@@ -87,6 +87,21 @@ static void trim(const char **s, size_t *n)
     while (*n && isspace((unsigned char)**s)) (*s)++, (*n)--;
     while (*n && isspace((unsigned char)(*s)[*n - 1])) (*n)--;
 }
+/* (D117) a rule's prelude without the comments before it: styled-components writes "}/ *!sc* /\n@media ...", and the
+ * comment hid the at-rule (its rules were copied as they were, var() and all: a news site's main column, width
+ * calc(100% - var(--x)) in an @media, was 0 pixels wide and its text one letter a line) */
+static void trim_pre(const char **s, size_t *n)
+{
+    trim(s, n);
+    while (*n >= 4 && (*s)[0] == '/' && (*s)[1] == '*') {
+        size_t i = 2;
+        while (i + 1 < *n && !((*s)[i] == '*' && (*s)[i + 1] == '/')) i++;
+        if (i + 1 >= *n) break;
+        *s += i + 2;
+        *n -= i + 2;
+        trim(s, n);
+    }
+}
 
 /* a value without its "!important" */
 static void unimportant(const char *v, size_t *n)
@@ -332,7 +347,7 @@ static void scan(const char *p, const char *e, bool ok, int depth)
         if (*s != '{') { p = s + 1; continue; }
         const char *pre = p, *be = block_end(s, e);
         size_t pn = (size_t)(s - p);
-        trim(&pre, &pn);
+        trim_pre(&pre, &pn);
         if (pn && *pre == '@') {
             if (!strncasecmp(pre, "@media", 6))
                 scan(s + 1, be - 1, ok && media_ok(pre + 6, pn - 6), depth + 1);
@@ -887,7 +902,7 @@ static void write_rules(struct flat *f, const char *p, const char *e, int depth,
         const char *s = next_stop(p, e);
         const char *pre = p;
         size_t pn = (size_t)((s < e ? s : e) - p);
-        trim(&pre, &pn);
+        trim_pre(&pre, &pn);
         if (s >= e || *s != '{') {      /* a statement: @import, @charset, @layer a, b; or stray text */
             if (pn && *pre == '@') {
                 if (at(pre, pn, "@layer")) {

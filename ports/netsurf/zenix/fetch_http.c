@@ -169,10 +169,19 @@ static void send_msg(struct hf *f, fetch_msg *m)
     fetch_send_callback(m, f->parent);
     f->locked = false;
 }
+/* (D117) a fetch's address for -v: without its query (a form sent with GET carries what was typed, a password too) */
+static const char *log_url(const struct hf *f)
+{
+    static char b[160];
+    const char *u = nsurl_access(f->url);
+    size_t n = strcspn(u, "?#");
+    snprintf(b, sizeof b, "%.*s%s", (int)(n < sizeof b - 4 ? n : sizeof b - 8), u, u[n] ? "?..." : "");
+    return b;
+}
 static void fail(struct hf *f, const char *why)
 {
     fetch_msg m;
-    zweb_log("fetch %s: %s", nsurl_access(f->url), why);
+    zweb_log("fetch %s: %s", log_url(f), why);
     if (f->starting) {                  /* (D111) see hf_start */
         free(f->late);
         f->late = strdup(why);
@@ -634,7 +643,7 @@ static bool hf_start(void *v)
     struct hf *f = v;
     f->last = now_ms();
     f->began = f->last;
-    zweb_log("fetch %s: started", nsurl_access(f->url));
+    zweb_log("fetch %s: started", log_url(f));
     f->starting = true;
     if (!f->resp && (f->resp = malloc(sizeof *f->resp)) != NULL) {
         http_resp_init(f->resp, BODY_MAX, 0);
@@ -848,7 +857,7 @@ finished:
     if (f->c.rfd >= 0)
         pool_put(&f->c);
     f->st = S_DONE;
-    zweb_log("fetch %s: done, %lu bytes in %lu ms", nsurl_access(f->url), f->got, now_ms() - f->began);
+    zweb_log("fetch %s: done, %lu bytes in %lu ms", log_url(f), f->got, now_ms() - f->began);
     if (!f->aborted) {
         fetch_msg m;
         m.type = FETCH_FINISHED;
@@ -869,7 +878,7 @@ static void fetch_states(void)
         if (!f->began)
             q++;                        /* (set up, waiting in NetSurf's queue) */
         else if (!f->aborted && f->st != S_DONE && n++ < 8)
-            zweb_log("fetch %s: %s for %lu s", nsurl_access(f->url), st[f->st], (t - f->began) / 1000);
+            zweb_log("fetch %s: %s for %lu s", log_url(f), st[f->st], (t - f->began) / 1000);
     if (q) zweb_log("fetches waiting to start: %d", q);
 }
 static void hf_poll(lwc_string *scheme)

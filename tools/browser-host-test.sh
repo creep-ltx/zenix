@@ -1079,6 +1079,20 @@ bl=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PW
 [ "$bl" = "bitmap -23 -23 146 86 ffffff;rect 4 86 104 126 000000;rect 0 80 100 120 2050d0;" ]
 check $? "filter blur(): a fill as a blurred picture reaching past the box; drop-shadow(): the box in its colour, moved, under it" "$bl"
 
+# (D117, patch 0039) a comment before an at-rule (styled-components' "/*!sc*/"): the @media's var() resolved; <source>
+# and <track> void (a <picture> keeps its <img>); innerHTML keeps a leading <script> (React makes script elements so)
+cat > "$T/d117.html" <<'EOH'
+<!DOCTYPE html><html><head><style>:root{--o:320px}/*!sc*/
+@media screen and (min-width:10px){#w{width:calc(100% - var(--o))}}</style></head><body style="margin:0">
+<div id="w">w</div><picture id="p"><source srcset="a 1x"><source srcset="b 1x"><img src="c" alt=""></picture>
+<script>var p=document.getElementById('p'),d=document.createElement('div');d.innerHTML='<script><\/script>';
+document.title='kids '+[].map.call(p.childNodes,function(c){return c.nodeName}).join(',')+' script '+(d.firstChild?d.firstChild.nodeName:'none');</script></body></html>
+EOH
+dw=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-host-js" "$PWD/$R" "file://$T/d117.html" 800 2>/dev/null |
+    grep -E '^box w |^title kids' | tail -2 | tr '\n' ';')
+[ "$dw" = "box w 0 0 480 17;title kids SOURCE,SOURCE,IMG script SCRIPT;" ] || [ "$dw" = "title kids SOURCE,SOURCE,IMG script SCRIPT;box w 0 0 480 17;" ]
+check $? "a comment before an @media (its var() resolved), <source> void in a <picture>, innerHTML's leading <script> kept" "$dw"
+
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after
 # free, double free or wild free under the sanitizers (libcss freed a parent's bloom filter after a failed selection:
