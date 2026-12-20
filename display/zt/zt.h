@@ -227,6 +227,7 @@ struct zt_w {
 #define ZWX_DRAG    2                   /* (a table's column edge being dragged) */
 #define ZWX_OVER    4                   /* (D108 step 7) a button its row has no room for: in the row's More menu */
 #define ZWX_KIT     8                   /* (D108 step 7) the kit's own More button at a row's end */
+#define ZWX_DOC     16                  /* (D112 10.3) a document view: a canvas with the kit's scroll bar */
 struct zt_col {                         /* a table's column */
     const char *name;
     short w;                            /* its width in units of the grid (0: a share of what is left) */
@@ -277,6 +278,16 @@ void zt_info_timeout(struct zt_w *w, int ticks);    /* it goes by itself after t
 struct zt_w *zt_canvas(int w, int h, void (*paint)(struct zt_w *, int, int, int, int),
                        int (*input)(struct zt_w *, const struct dpyev *));
 void zt_secret(struct zt_w *field, int on);         /* a field shown as stars */
+/* D112 (docs/d112-zenith-prefs.md 10.3): a document view, a canvas for content the program draws (a page, a text)
+ * with the kit's own scroll bar at its right (always room for it: the content is w->w - zt_th.scrollbar wide).
+ * zt_docview_set gives the content's height (total) and the first line shown (top), clamped; the kit scrolls it
+ * when its bar is pressed or dragged and then calls fn(w) with w->top the new first line; paint(w, x, y, ww, hh)
+ * draws the content's part (window coordinates; the content's line y0 + w->top is at w->y + y0); input as a canvas */
+struct zt_w *zt_docview(void (*paint)(struct zt_w *, int, int, int, int), int (*input)(struct zt_w *, const struct dpyev *),
+                        zt_cb fn);
+void zt_docview_set(struct zt_w *w, int total, int top);
+/* D112 10.4 A: paths dropped on window w (DND_PATHS: one a line) given to fn (0: no more drops) */
+void zt_accept_drops(struct zt_win *w, void (*fn)(struct zt_win *, const char *paths));
 void zt_set(struct zt_w *w, int value); /* a check, a radio, a slider, a progress bar, a list's choice, a tab */
 void zt_settext(struct zt_w *w, const char *text);
 void zt_setcount(struct zt_w *w, int count);   /* a list's rows */

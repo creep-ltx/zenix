@@ -45,6 +45,27 @@ static void settings_read(void)
     }
     free(f);
 }
+/* D112 10.4 A: a tool made of the kit's classes keeps its size the same way (no drawing here): its remembered inside
+ * into *w, *h (left as they are when none) */
+void zx_size_load(const char *prog, int *w, int *h)
+{
+    static struct zx_app a;
+    a.prog = prog;
+    a.w = a.h = 0;
+    zx_app = &a;
+    settings_read();
+    if (a.w) *w = a.w;
+    if (a.h) *h = a.h;
+}
+void zx_size_save(const char *prog, int w, int h)
+{
+    static struct zx_app a;
+    a.prog = prog;
+    zx_app = &a;
+    char v[24];
+    snprintf(v, sizeof v, "%d %d", w, h);
+    zx_setting_set("window", v);
+}
 /* the file again with key's line (value 0: none) in place of the old one; mkdir of ~/.config/PROG on the way */
 void zx_setting_set(const char *key, const char *value)
 {

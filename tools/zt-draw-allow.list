@@ -82,17 +82,11 @@ display/ztools/calc.c draw_head todo
 display/ztools/calc.c draw_key todo
 display/ztools/calc.c draw_keys todo
 display/ztools/calc.c draw_tape todo
-display/ztools/connect.c draw_foot todo
-display/ztools/connect.c draw_head todo
-display/ztools/connect.c draw_table todo
 display/ztools/help.c draw_fonts content
 display/ztools/help.c draw_head todo
 display/ztools/help.c draw_page content
 display/ztools/help.c draw_side todo
 display/ztools/mdr.c md_draw content
-display/ztools/mdview.c draw_head todo
-display/ztools/mdview.c draw_page content
-display/ztools/mdview.c draw_stat todo
 display/ztools/monitor.c card_title todo
 display/ztools/monitor.c draw_disks todo
 display/ztools/monitor.c draw_figs todo
@@ -143,3 +137,4 @@ ports/netsurf/zenix/zplot.c p_text content
 ports/netsurf/zenix/zweb.c paint content
 ports/netsurf/zenix/zweb.c sb_draw todo
 ports/netsurf/zenix/zweb.c tb_paint todo
+display/ztools/mdview.c paint content

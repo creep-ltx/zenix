@@ -370,9 +370,62 @@ struct zt_w *zt_canvas(int cw, int ch, void (*paint)(struct zt_w *, int, int, in
     }
     return w;
 }
+/* D112: a document view (ZWX_DOC): count the content's height, top its first line shown, the bar at the right */
+static int doc_bx(const struct zt_w *w) { return w->x + w->w - T.scrollbar; }
+static int doc_thumb(const struct zt_w *w, int *ty, int *th)    /* -> 0: no thumb (it all shows) */
+{
+    if (w->count <= w->h || w->h <= 0)
+        return 0;
+    int len = (int)((long)w->h * w->h / w->count);
+    if (len < 2 * T.unit) len = 2 * T.unit;
+    if (len > w->h) len = w->h;
+    *th = len;
+    *ty = w->y + (int)((long)(w->h - len) * w->top / (w->count - w->h));
+    return 1;
+}
+struct zt_w *zt_docview(void (*paint)(struct zt_w *, int, int, int, int), int (*input)(struct zt_w *, const struct dpyev *),
+                        zt_cb fn)
+{
+    struct zt_w *w = zt_canvas(0, 0, paint, input);
+    if (w) {
+        w->xflags |= ZWX_DOC;
+        w->fn = fn;
+    }
+    return w;
+}
+void zt_docview_set(struct zt_w *w, int total, int top)
+{
+    if (!w)
+        return;
+    w->count = total < 0 ? 0 : total;
+    int most = w->count - w->h;
+    w->top = top > most ? most : top;
+    if (w->top < 0) w->top = 0;
+    zt_draw(w);
+}
+static void doc_bar(struct zt_w *w)
+{
+    int bx = doc_bx(w), ty, th, id = w->win->id;
+    zt_part(id, ZP_TRACK, bx, w->y, T.scrollbar, w->h);
+    if (doc_thumb(w, &ty, &th))
+        zt_part(id, w->down ? ZP_THUMB_H : ZP_THUMB, bx, ty, T.scrollbar, th);
+}
+static void doc_scroll(struct zt_w *w, int top)
+{
+    int most = w->count - w->h;
+    top = top > most ? most : top;
+    top = top < 0 ? 0 : top;
+    if (top != w->top) {
+        w->top = top;
+        zt_draw(w);
+        if (w->fn) w->fn(w);
+    }
+}
 static void canvas_draw(struct zt_w *w)
 {
-    int x = w->x, y = w->y, x1 = x + w->w, y1 = y + w->h;
+    int x = w->x, y = w->y, x1 = x + w->w - (w->xflags & ZWX_DOC ? T.scrollbar : 0), y1 = y + w->h;
+    if (w->xflags & ZWX_DOC)
+        doc_bar(w);
     if (zt__clip[2]) {                  /* only the part being drawn */
         if (zt__clip[0] > x) x = zt__clip[0];
         if (zt__clip[1] > y) y = zt__clip[1];
@@ -557,6 +610,20 @@ void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         return;
     }
     case ZW_CANVAS:
+        if ((w->xflags & ZWX_DOC) && x >= doc_bx(w)) {    /* the bar: the thumb dragged, the track pages */
+            int ty, th;
+            if (doc_thumb(w, &ty, &th)) {
+                if (y >= ty && y < ty + th) {
+                    w->down = 1;
+                    drag_dy = y - ty;
+                    zt_draw(w);
+                } else
+                    doc_scroll(w, w->top + (y < ty ? -w->h : w->h) * 9 / 10);
+            }
+            if (!w->down)
+                z->press = 0;
+            return;
+        }
         if (!w->input)
             z->press = 0;
         return;
@@ -587,6 +654,10 @@ void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
             else
                 ztw_drawsub(w, 1);
         }
+    } else if (w->kind == ZW_CANVAS && (w->xflags & ZWX_DOC) && w->down) {
+        int ty, th;
+        if (doc_thumb(w, &ty, &th) && w->h > th)
+            doc_scroll(w, (int)((long)(e->y - drag_dy - w->y) * (w->count - w->h) / (w->h - th)));
     } else if (w->kind == ZW_CANVAS && w->input)
         w->input(w, e);
 }
@@ -608,6 +679,9 @@ void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
             w->value = s - 1;
             if (w->fn) w->fn(w);
         }
+    } else if (w->kind == ZW_CANVAS && (w->xflags & ZWX_DOC) && w->down) {
+        w->down = 0;
+        zt_draw(w);
     } else if (w->kind == ZW_CANVAS && w->input)
         w->input(w, e);
 }

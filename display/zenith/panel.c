@@ -401,7 +401,9 @@ static void draw_item(int win, int w, const struct mitem *it, int i, int on, int
 {
     int y = PU + ih() * i, x = mpad() + (chk ? 18 : 0);
     unsigned mbg = zt_th.col[ZC_FIELD];
-    zt_fill(win, PU, y, w - 2 * PU, ih(), mbg);
+    int pic = zt_bg_draw(win, ZTBG_MENU, 0, 0, w, win == swin ? sh : mh, PU, y, w - 2 * PU, ih());  /* (D112 step 8) */
+    if (!pic)
+        zt_fill(win, PU, y, w - 2 * PU, ih(), mbg);
     if (it->bar) {
         zt_fill(win, mpad(), y + ih() / 2, w - 2 * mpad(), 1, zt_th.col[ZC_BORDER]);
         return;
@@ -409,7 +411,7 @@ static void draw_item(int win, int w, const struct mitem *it, int i, int on, int
     if (on)
         zt_part(win, ZP_MENUSEL, PU, y, w - 2 * PU, ih());
     unsigned fg = it->off ? zt_th.col[ZC_DIM] : on ? zt_th.col[ZC_SELECT_TEXT] : zt_th.col[ZC_TEXT];
-    int bg = on ? -1 : (int)mbg, tyy = y + (ih() - zt_font[ZF_UI].height) / 2;
+    int bg = on || pic ? -1 : (int)mbg, tyy = y + (ih() - zt_font[ZF_UI].height) / 2;
     if (it->ckd)
         tick(win, mpad(), y + (ih() - 9) / 2, fg);
     int n = item_n(it->lab, it->llen), right = w - mpad() - (it->sub ? 16 : 0);
@@ -437,7 +439,8 @@ static void sub_item(int j)
 }
 static void box(int win, int w, int h)  /* the menu's picture behind its items */
 {
-    zt_fill(win, 0, 0, w, h, zt_th.col[ZC_FIELD]);
+    if (!zt_bg_draw(win, ZTBG_MENU, 0, 0, w, h, 0, 0, w, h))     /* (D112 step 8: the menus' picture) */
+        zt_fill(win, 0, 0, w, h, zt_th.col[ZC_FIELD]);
     zt_part(win, ZP_MENU, 0, 0, w, h);
 }
 static void menu_paint(void)

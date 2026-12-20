@@ -948,6 +948,8 @@ def write(out, key, cfg):
         globals()['art_' + key](os.path.join(d, 'art.png'))
     L = ['# %s: one of Zenith\'s themes (DESIGN D70 9.3), its pictures drawn by tools/mkthemes.py: do not edit them'
          % cfg['title'], '# by hand, run the script again. The format: docs/d70-zenith.md 21.3', '',
+         '# format 2 (DESIGN D112, docs/zenith-themes.md): may carry the look\'s lines; "base OTHER" takes the rest',
+         'format 2', '',
          'name %s' % cfg['title'], 'dark %s' % cfg['dark'], 'gamma %d.%d' % divmod(cfg['gamma'], 10), '']
     L += ['%s %s' % (k, v) for k, v in cfg['colours'].items()]
     L += ['classic ' + ' '.join(cfg['classic']), '']

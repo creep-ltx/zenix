@@ -843,6 +843,14 @@ static void draw_one(struct zt_w *w)
         int part = off ? ZP_BUTTON_D : def ? (w->down && w->hot ? ZP_DEF_P : w->hot ? ZP_DEF_H : ZP_DEF) :
                    (w->down && w->hot ? ZP_BUTTON_P : w->hot ? ZP_BUTTON_H : ZP_BUTTON);
         zt_part(id, part, x, y, W, H);
+        if (zt_lk.bg[ZTBG_BUTTON] && !def && !off) {   /* (D112 step 8: the buttons' picture inside their frame) */
+            const struct zt_part *pp = &zt_th.part[part];
+            int l = pp->w ? pp->ins[0] : 1, tp = pp->w ? pp->ins[1] : 1, r = pp->w ? pp->ins[2] : 1,
+                b = pp->w ? pp->ins[3] : 1;
+            int q = H / 4;              /* (round corners: the picture may reach into them a little) */
+            l = l > q ? q : l, tp = tp > q ? q : tp, r = r > q ? q : r, b = b > q ? q : b;
+            zt_bg_draw(id, ZTBG_BUTTON, x + l, y + tp, W - l - r, H - tp - b, x + l, y + tp, W - l - r, H - tp - b);
+        }
         int n = w->text ? (int)strlen(w->text) : 0, tw = zt_textw(ZF_BOLD, w->text, n);
         zt_text(id, ZF_BOLD, x + (W - tw) / 2, text_y(ZF_BOLD, y, H), def && !off ? t->col[ZC_ACCENT_TEXT] : tc, -1,
                 w->text, n);
@@ -1879,6 +1887,42 @@ static void ui_answer(struct zt_win *z)
     dpy_call(DPY_WIN_SET, (u32)z->id, WS_UI, (u32)o.p, (u32)o.n);
     free(o.p);
 }
+/* D112 10.4 A: paths dropped on a kit window (the small tools took them through zx.c) */
+static struct { int id; void (*fn)(struct zt_win *, const char *); } dropto[4];
+void zt_accept_drops(struct zt_win *w, void (*fn)(struct zt_win *, const char *paths))
+{
+    if (!w)
+        return;
+    for (int i = 0; i < 4; i++)
+        if (!dropto[i].id || dropto[i].id == w->id) {
+            dropto[i].id = w->id;
+            dropto[i].fn = fn;
+            dpy_call(DPY_WIN_SET, (u32)w->id, WS_FLAGS, WF_MOTION | WF_UI | (fn ? WF_DROP : 0), 0);
+            return;
+        }
+}
+static void dropped(struct zt_win *z, const struct dpyev *e)
+{
+    for (int i = 0; i < 4; i++) {
+        if (dropto[i].id != z->id || !dropto[i].fn || e->code != DROP_DROP)
+            continue;
+        struct dpydnd q;
+        memset(&q, 0, sizeof q);
+        q.size = sizeof q;
+        char *buf = malloc(DPY_DNDMAX + 1);
+        if (!buf)
+            return;
+        q.data = (unsigned)buf;
+        q.len = DPY_DNDMAX;
+        int r = dpy_call(DPY_DND, DND_GET, e->arg, (unsigned)&q, 0);
+        if (r >= 0 && r <= DPY_DNDMAX && !strcmp(q.type, DND_PATHS)) {
+            buf[r] = 0;
+            dropto[i].fn(z, buf);
+        }
+        free(buf);
+        return;
+    }
+}
 static void event(struct dpyev *e)
 {
     if (zt_event_hook && zt_event_hook(e))
@@ -1891,6 +1935,10 @@ static void event(struct dpyev *e)
     struct zt_win *z = win_of(e->win);
     if (!z)
         return;
+    if (e->type == EV_DROP) {
+        dropped(z, e);
+        return;
+    }
     if (more_win && z != more_win && ((e->type == EV_BUTTON && !(e->code & 0x80)) || (e->type == EV_FOCUS && e->arg)))
         more_close();                   /* (D108 step 7: the More menu goes when the program's other windows are used) */
     else if (more_win && z == more_win && e->type == EV_FOCUS && !e->arg) {
@@ -1931,8 +1979,12 @@ static void event(struct dpyev *e)
                     zt_draw(p);
                 }
             }
-        } else
-            set_hot(z, hit(z->root, e->x, e->y), e->x, e->y);
+        } else {
+            struct zt_w *h = hit(z->root, e->x, e->y);
+            set_hot(z, h, e->x, e->y);
+            if (!z->press && h && h->kind == ZW_CANVAS && (h->xflags & ZWX_DOC) && h->input)
+                h->input(h, e);         /* (D112: a document view sees the pointer pass: a link under it) */
+        }
         break;
     case EV_BUTTON:
         if ((e->code & 0x7F) != 1)
@@ -1940,7 +1992,7 @@ static void event(struct dpyev *e)
         if (!(e->code & 0x80)) {
             struct zt_w *h = hit(z->root, e->x, e->y);
             press(z, h, e->x, e->y, e->arg == 2);
-            if (h && h->kind == ZW_CANVAS && h->input && z->press == h && !(h->flags & ZWF_OFF))
+            if (h && h->kind == ZW_CANVAS && h->input && z->press == h && !(h->flags & ZWF_OFF) && !h->down)
                 h->input(h, e);         /* (D72: a canvas gets its press; motion and the release follow) */
         }
         else

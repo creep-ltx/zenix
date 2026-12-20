@@ -50,6 +50,9 @@ int zx_show(int w, int h);
 void zx_say_verbose(const char *fmt, ...);        /* "PROG: ..." on the output with -v (the tests read it) */
 /* the program's settings file: the named keys' lines replaced (value 0: removed), the window line kept */
 void zx_setting_set(const char *key, const char *value);
+/* D112: a kit-made tool's remembered window size ("window W H"): read (*w, *h kept when none), saved */
+void zx_size_load(const char *prog, int *w, int *h);
+void zx_size_save(const char *prog, int w, int h);
 
 /* ---- colours and text ---- */
 static inline unsigned C(int role) { return zt_th.col[role]; }

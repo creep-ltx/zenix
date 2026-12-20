@@ -711,3 +711,35 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   (`title-active.png`, `border-*.png`); the `format 2` line and the built-in themes' look lines written out; a manual
   page for the theme format; the guide installed with the package;
   The Theme menu and Settings list the user's folder's themes too.
+
+### 11.9 Step 8, second part (2026-12-20)
+
+- The buttons' and the menus' background pictures: a button draws the class's picture inside its frame (its part's
+  insets, at most a quarter of its height, so a round frame's corners are mostly kept: best with `button-style flat`
+  or `line`), the default and disabled buttons keep their frame's look; the panel's menus and sub-menus draw theirs
+  behind their items, the items' text blended. Lists' and fields' pictures: not yet (their rows and text fill with
+  the field colour).
+- tools/mkthemes.py writes `format 2` into the three themes (theme files and packs made again, pictures unchanged;
+  themes-host-test PASS).
+- No manual page for the theme format: Zenix's pages are sections 1, 4 and 8 only (docs-check); the guide,
+  docs/zenith-themes.md, is the reference.
+
+### 11.10 Conversion A, first two tools: zenith-connect and zenith-mdview of kit classes (2026-12-20)
+
+- The kit gains what they need, small and shared: a **document view** (`zt_docview`, `zt_docview_set`: a canvas with
+  the kit's own scroll bar, its thumb dragged and its track paged by the kit, the pointer's passing given to the
+  program for a link under it; the xflag `ZWX_DOC`, no new widget kind), and **drops on any kit window**
+  (`zt_accept_drops`: `WF_DROP` set with `DPY_WIN_SET WS_FLAGS`, the paths read with `DND_GET` as zx.c did). New
+  exports appended (`__zl_abi_7`'s list, unmerged).
+- zenith-connect: a toolbar row (its name, Add, Remove, Open, Connect as the default button), a question row (a
+  label, a field, the tick box, Cancel and the answer: the address of a new place, "remove?", sudo's password,
+  shown and hidden), the kit's inline bar, the table, the empty note and two footer labels. Its keys file, menu,
+  verbose lines and the keyring's flow are as before (the program's keys first through `zt_event_hook`). 33,304 ->
+  20,700 bytes.
+- zenith-mdview: a toolbar row (Back, the document's name, the find field shown on Ctrl+F), the inline bar (an
+  address with Close and Copy address), the document view (the page: mdr.c's drawing, the only hand-drawn part, in
+  the allowlist as content), a status label. The find runs at each change of the field; the link under the pointer
+  shows in the status line; files dropped open.
+- Both keep their window size in `~/.config/PROG/settings` (`zx_size_load`, `zx_size_save` in zx.c: no drawing).
+- tools/zt-draw-allow.list: connect's three and mdview's three entries gone, mdview's `paint` content: 99 functions
+  to convert (was 104).

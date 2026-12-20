@@ -254,3 +254,7 @@ zt_lk
 __zl_abi_7
 # D112 step 7 (docs/d112-zenith-prefs.md 4.1, 4.8): a class's background picture drawn (the session's panel too)
 zt_bg_draw
+# D112 10.3: a document view (a canvas with the kit's scroll bar)
+zt_docview
+zt_docview_set
+zt_accept_drops

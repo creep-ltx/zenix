@@ -30,7 +30,8 @@ rest. A base may have a base of its own (at most three deep).
 ## 3. The theme file
 
 One setting a line, `#` starts a comment. Unknown lines are skipped, so a theme made for a newer Zenith still loads.
-Every number is checked: a value out of range is ignored, never trusted.
+Every number is checked: a value out of range is ignored, never trusted. The built-in themes start with `format 2`: a
+theme that may carry the look's lines (3.5); a file without it is read the same way.
 
 ### 3.1 Name and colours
 
