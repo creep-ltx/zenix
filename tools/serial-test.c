@@ -25,6 +25,7 @@ u16 irq_save(void) { return 0; }
 void irq_restore(u16 sr) { (void)sr; }
 void con_switch(int n) { (void)n; }
 void term_scroll_view(int d) { (void)d; }
+void proc_dump(int self) { (void)self; }
 void term_log(const char *s, u32 n) { (void)s; (void)n; }
 static unsigned long typed;
 void tty_input(u8 c) { (void)c; typed++; }
