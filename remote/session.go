@@ -14,6 +14,8 @@ import (
 	"log"
 	"math"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -666,6 +668,9 @@ func (s *session) capture() {
 	}
 	t1 := time.Now()
 	pic := toPicture(img, s.w, s.h)
+	if d := os.Getenv("ZWR_DUMP"); d != "" { // (tests: Firefox's own last picture, to compare the client's with)
+		os.WriteFile(filepath.Join(d, fmt.Sprintf("session%d-last.png", s.id)), raw, 0o600)
+	}
 	z := s.z()
 	dy := 0
 	if s.haveSY {

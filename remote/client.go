@@ -310,7 +310,7 @@ func testPens(n int) []uint32 {
 	return p
 }
 
-func runClient(addr, token, url, out, size, script string, pens int, jsonOut bool) int {
+func runClient(addr, token, url, out, size, script string, pens int, jsonOut bool, ref string) int {
 	fail := func(f string, a ...any) int {
 		fmt.Fprintf(os.Stderr, "zenith-render: "+f+"\n", a...)
 		return 1
@@ -490,6 +490,14 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 			return fail("%s: %v", out, err)
 		}
 	}
+	if ref != "" && t.pic != nil {
+		bad, far, err := comparePNG(t.pic, ref)
+		if err != nil {
+			return fail("%s: %v", ref, err)
+		}
+		res["ref_bad"] = bad // pixels more than a palette's rounding away
+		res["ref_far"] = far // pixels wholly wrong
+	}
 	bye := newMsg(C_BYE)
 	t.send(bye.done())
 	if jsonOut {
@@ -503,4 +511,38 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 		}
 	}
 	return 0
+}
+
+// comparePNG: the client's picture against Firefox's own -> pixels off by more than 48 in a channel, off by more
+// than 128 (wholly wrong)
+func comparePNG(p *picture, file string) (int, int, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		return 0, 0, err
+	}
+	q := toPicture(img, p.w, p.h)
+	bad, far := 0, 0
+	for i := range p.px {
+		a, b := p.px[i], q.px[i]
+		d := 0
+		for _, sh := range []uint{16, 8, 0} {
+			x := int(a>>sh&255) - int(b>>sh&255)
+			if x < 0 {
+				x = -x
+			}
+			d = max(d, x)
+		}
+		if d > 48 {
+			bad++
+		}
+		if d > 128 {
+			far++
+		}
+	}
+	return bad, far, nil
 }

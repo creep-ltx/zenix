@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# zenith-render as a systemd user service (docs/d119-render-install.md): no root; the token is read from a file in
+# ~/.config (mode 600; made with a random token at the first start, its text in the journal: journalctl --user -u
+# zenith-render, or zenith-render -show-token -token-file ~/.config/zenith-render/token), Firefox's profile kept in ~/.local/share/zenith-render.
+#   install -Dm755 zenith-render ~/.local/bin/zenith-render
+#   install -Dm644 zenith-render.service ~/.config/systemd/user/zenith-render.service
+#   systemctl --user daemon-reload && systemctl --user enable --now zenith-render
+#   loginctl enable-linger "$USER"        (keeps it running without a login)
+[Unit]
+Description=Zenith Web's render server (external rendering for the Amiga)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/zenith-render -listen 0.0.0.0:8119 -token-file %h/.config/zenith-render/token
+Restart=on-failure
+RestartSec=5
+# Firefox and the pages: a ceiling, so a runaway page cannot take the whole PC
+MemoryMax=3G
+Nice=5
+
+[Install]
+WantedBy=default.target

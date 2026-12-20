@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // zenith-render: WebDriver BiDi (W3C) spoken to a headless Firefox that this program starts (docs/d119-remote-render.md
-// section 2): commands with ids and their answers, events handed to whoever listens. Firefox prints the address it
-// listens on ("WebDriver BiDi listening on ws://...") on its error stream.
+// section 2): commands with ids and their answers, events handed to whoever listens. Firefox is started with a
+// port chosen here and the session opened at ws://127.0.0.1:PORT/session.
 package main
 
 import (
@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
 )
@@ -127,50 +127,62 @@ func startFirefox(exe, dir string, verbose bool) (*bidi, error) {
 	if err := os.WriteFile(filepath.Join(prof, "user.js"), []byte(js), 0o600); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(exe, "--headless", "--no-remote", "--remote-debugging-port=0", "--profile", prof, "about:blank")
+	// a free port chosen here (the address is then known without reading Firefox's words: on Windows its error stream
+	// may not reach a pipe); its "listening on" line is still taken when it comes
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	port := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	cmd := exec.Command(exe, "--headless", "--no-remote", fmt.Sprintf("--remote-debugging-port=%d", port), "--profile", prof,
+		"about:blank")
 	cmd.Env = append(os.Environ(), "MOZ_HEADLESS=1", "MOZ_CRASHREPORTER_DISABLE=1")
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, err
 	}
-	cmd.Stdout = nil
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("firefox: %v", err)
 	}
-	addr := make(chan string, 1)
+	exited := make(chan struct{})
 	go func() {
 		sc := bufio.NewScanner(stderr)
 		sc.Buffer(make([]byte, 64<<10), 1<<20)
-		sent := false
 		for sc.Scan() {
-			l := sc.Text()
-			if i := strings.Index(l, "WebDriver BiDi listening on "); i >= 0 && !sent {
-				addr <- strings.TrimSpace(l[i+len("WebDriver BiDi listening on "):])
-				sent = true
-			} else if verbose {
-				log.Printf("firefox: %s", l)
+			if verbose {
+				log.Printf("firefox: %s", sc.Text())
 			}
 		}
 		io.Copy(io.Discard, stderr)
 	}()
-	var a string
-	select {
-	case a = <-addr:
-	case <-time.After(60 * time.Second):
-		cmd.Process.Kill()
-		cmd.Wait()
-		return nil, errors.New("firefox: it did not open its WebDriver BiDi port within 60 s")
-	}
-	ws, err := wsDial(strings.TrimRight(a, "/")+"/session", 10*time.Second)
-	if err != nil {
-		cmd.Process.Kill()
-		cmd.Wait()
-		return nil, err
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(exited)
+	}()
+	var ws *wsConn
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		ws, err = wsDial(fmt.Sprintf("ws://127.0.0.1:%d/session", port), 2*time.Second)
+		if err == nil {
+			break
+		}
+		select {
+		case <-exited:
+			return nil, fmt.Errorf("firefox ended at its start (%v)", waitErr)
+		case <-time.After(250 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			cmd.Process.Kill()
+			<-exited
+			return nil, errors.New("firefox: its WebDriver BiDi port did not open within 60 s")
+		}
 	}
 	b := &bidi{ws: ws, waiting: map[int]chan bidiReply{}, dead: make(chan struct{}), cmd: cmd}
 	go b.readLoop()
 	go func() {
-		cmd.Wait()
+		<-exited
 		b.fail(errors.New("firefox ended"))
 	}()
 	if _, err := b.call("session.new", map[string]any{"capabilities": map[string]any{

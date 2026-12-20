@@ -121,6 +121,7 @@ func main() {
 	script := flag.String("script", "", "(-client) the steps after the page: click X Y, type ID TEXT, scroll DY, wait MS, key NAME")
 	pens := flag.Int("pens", 0, "(-client) pretend a chip screen of this many pens (mode 1)")
 	jsonOut := flag.Bool("json", false, "(-client) the figures as JSON on the output")
+	ref := flag.String("ref", "", "(-client) compare the picture at the end with this PNG (the server's ZWR_DUMP)")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: zenith-render [-listen ADDR:PORT] [-token-file FILE] [-firefox PATH] [-data DIR] [-sessions N] [-private] [-v]\n"+
 			"       zenith-render -show-token | -version | -ping HOST[:PORT]\n"+
@@ -150,7 +151,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "zenith-render: the token: %v\n", err)
 			os.Exit(1)
 		}
-		os.Exit(runClient(*client, tok, flag.Arg(0), *outPNG, *size, *script, *pens, *jsonOut))
+		os.Exit(runClient(*client, tok, flag.Arg(0), *outPNG, *size, *script, *pens, *jsonOut, *ref))
 	}
 	if flag.NArg() != 0 {
 		flag.Usage()

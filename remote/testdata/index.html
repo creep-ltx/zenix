@@ -19,6 +19,7 @@ input { font-size: 16px; padding: 3px; }
 <script>
 document.getElementById('name').addEventListener('input', e => {
   document.getElementById('echo').textContent = 'typed: ' + e.target.value;
+  document.title = 'typed: ' + e.target.value;     // (the Amiga's test reads the title)
 });
 for (let i = 1; i <= 60; i++) {
   const d = document.createElement('div'); d.className = 'row';
