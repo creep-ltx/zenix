@@ -1954,6 +1954,66 @@ static bool html_redraw_text_box(const html_content *html, struct box *box,
 	font_plot_style_from_css(&html->unit_len_ctx, box->style, &fstyle);
 	fstyle.background = current_background_color;
 
+	/* (Zenix patch 0035) text-shadow: the first shadow drawn as the text
+	 * again in its colour at its offset, under the text (a blur is not
+	 * drawn; a see-through colour mixed with the background) */
+	lwc_string *tsh = box->style ? css_computed_zx(box->style,
+			CSS_ZX_TEXT_SHADOW) : NULL;
+	if (tsh != NULL && strncasecmp(lwc_string_data(tsh), "none", 4) &&
+			box->length > 0) {
+		const char *p = lwc_string_data(tsh);
+		float off[3] = { 0, 0, 0 };
+		int nn = 0, alpha = 255;
+		unsigned rgb = (unsigned) fstyle.foreground;    /* (BGR) */
+		bool hascol = false;
+		while (*p && *p != ',') {
+			while (*p == ' ') p++;
+			if (*p == 0 || *p == ',')
+				break;
+			if ((*p >= '0' && *p <= '9') || *p == '-' || *p == '.') {
+				float v = zs_num(&p);
+				if (!strncmp(p, "em", 2) || !strncmp(p, "rem", 3))
+					v *= (float) fstyle.size / PLOT_STYLE_SCALE
+							* 96 / 72;
+				while (*p && *p != ' ' && *p != ',') p++;
+				if (nn < 3) off[nn++] = v;
+			} else {
+				unsigned c;
+				int a;
+				const char *q = p;
+				if (zg_colour(&q, &c, &a) && q > p) {
+					rgb = (c >> 16 & 0xff) | (c & 0xff00) |
+							(c & 0xff) << 16;
+					alpha = a;
+					hascol = true;
+					p = q;
+				} else
+					while (*p && *p != ' ' && *p != ',') p++;
+			}
+		}
+		(void) hascol;
+		if (nn >= 2 && alpha > 0 && (off[0] != 0 || off[1] != 0)) {
+			plot_font_style_t ss = fstyle;
+			if (alpha < 255) {
+				unsigned b = (unsigned) current_background_color;
+				unsigned m = 0;
+				for (int k = 0; k < 24; k += 8)
+					m |= ((((rgb >> k) & 255) * alpha +
+						((b >> k) & 255) * (255 - alpha)) /
+						255) << k;
+				rgb = m;
+			}
+			ss.foreground = (colour) rgb;
+			if (!text_redraw(box->text, box->length,
+					box->byte_offset, box->space, &ss,
+					x + (int) (off[0] * scale),
+					y + (int) (off[1] * scale), clip,
+					box->height, scale, true,
+					(struct content *)html, html->sel, ctx))
+				return false;
+		}
+	}
+
 	if (zell_right != INT_MIN) {
 		/* (Zenix patch 0025) text-overflow: ellipsis: past the edge
 		 * nothing; across it the characters that fit and "…" */
@@ -2062,6 +2122,154 @@ bool html_redraw_box(const html_content *html, struct box *box,
  * \return true if successful, false otherwise
  */
 
+/* (Zenix patch 0035) position: sticky with a top: while the page is scrolled
+ * past it, the box is drawn moved down to stay that far below the view's top,
+ * at most to its containing block's end, and after its siblings (over what
+ * scrolls under it); a fixed box (laid out in the view at the page's top)
+ * moves with the view. html_redraw_view_y is the view's top in the redraw's
+ * coordinates, set by the front end before a redraw (INT_MIN: not known, the
+ * box drawn where it is laid out). Only the drawing moves: a click finds the
+ * box at its laid-out place */
+int html_redraw_view_y = INT_MIN;
+static int zsticky_sy = INT_MIN;        /* (the last redraw's scroll, page pixels) */
+static int zsticky_dyv(const html_content *html, const struct box *b,
+		int y_parent, int view);
+static int zsticky_dy(const html_content *html, const struct box *b,
+		int y_parent, float scale)
+{
+	if (html_redraw_view_y == INT_MIN)
+		return 0;
+	return zsticky_dyv(html, b, y_parent, (int) (html_redraw_view_y / scale));
+}
+/* a click at page x, y on a sticky box drawn moved: the place in its laid-out
+ * box (interaction.c, html_mouse_action) */
+static int zsticky_find(const html_content *html, struct box *b, int x, int y)
+{
+	for (; b != NULL; b = b->next) {
+		if (b->style != NULL && b->type != BOX_TEXT && b->parent != NULL &&
+				(css_computed_position(b->style) ==
+				CSS_POSITION_STICKY ||
+				css_computed_position(b->style) ==
+				CSS_POSITION_FIXED)) {
+			int px, py, bx, by;
+			box_coords(b->parent, &px, &py);
+			box_coords(b, &bx, &by);
+			int dy = zsticky_dyv(html, b, py, zsticky_sy);
+			if (dy > 0 && x >= bx && x < bx + b->padding[LEFT] +
+					b->width + b->padding[RIGHT] &&
+					y >= by + dy && y < by + dy +
+					b->padding[TOP] + b->height +
+					b->padding[BOTTOM])
+				return dy;
+		}
+		int d = zsticky_find(html, b->children, x, y);
+		if (d > 0)
+			return d;
+	}
+	return 0;
+}
+int html_sticky_point(html_content *html, int x, int y);
+int html_sticky_point(html_content *html, int x, int y)
+{
+	if (zsticky_sy == INT_MIN || html->layout == NULL)
+		return y;
+	return y - zsticky_find(html, html->layout, x, y);
+}
+static int zsticky_dyv(const html_content *html, const struct box *b,
+		int y_parent, int view)
+{
+	css_fixed t = 0;
+	css_unit u = CSS_UNIT_PX;
+	const struct box *p = b->parent;
+	if (view != INT_MIN && b->style != NULL && b->type != BOX_TEXT &&
+			css_computed_position(b->style) == CSS_POSITION_FIXED)
+		return zsticky_sy > 0 ? zsticky_sy : 0;  /* (fixed: with the view) */
+	if (view == INT_MIN || b->style == NULL || p == NULL ||
+			b->type == BOX_TEXT ||
+			css_computed_position(b->style) != CSS_POSITION_STICKY ||
+			css_computed_top(b->style, &t, &u) != CSS_TOP_SET ||
+			u == CSS_UNIT_PCT || u == CSS_UNIT_CALC)
+		return 0;
+	int top = FIXTOINT(css_unit_len2device_px(b->style,
+			&html->unit_len_ctx, t, u));
+	int mt = b->margin[TOP] == INT_MIN ? 0 : b->margin[TOP];
+	int mb = b->margin[BOTTOM] == INT_MIN ? 0 : b->margin[BOTTOM];
+	int edge = y_parent + b->y - (b->border ? b->border[TOP].width : 0) - mt;
+	int dy = view + top - edge;
+	if (dy <= 0)
+		return 0;
+	int bottom = y_parent + b->y + b->padding[TOP] + b->height +
+			b->padding[BOTTOM] +
+			(b->border ? b->border[BOTTOM].width : 0) + mb;
+	int limit = y_parent + p->padding[TOP] + p->height - bottom;
+	return dy < limit ? dy : limit > 0 ? limit : 0;
+}
+
+/* (Zenix patch 0035) negative z-index: a positioned box with a z-index below
+ * zero is drawn by its stacking context (the root, a positioned box with a
+ * z-index, a box with opacity below 1) before the context's other children,
+ * as CSS paints it (Tailwind's "fixed inset-0 -z-10" page background was drawn
+ * over the header before it); its place among its siblings is skipped */
+static bool zneg_is(const struct box *b)
+{
+	int32_t z = 0;
+	return b->style != NULL && b->type != BOX_TEXT &&
+			css_computed_position(b->style) != CSS_POSITION_STATIC &&
+			css_computed_z_index(b->style, &z) == CSS_Z_INDEX_SET &&
+			z < 0;
+}
+static bool zctx_is(const struct box *b)
+{
+	int32_t z = 0;
+	css_fixed op = INTTOFIX(1);
+	if (b->parent == NULL)
+		return true;
+	if (b->style == NULL || b->type == BOX_TEXT)
+		return false;
+	if (css_computed_position(b->style) != CSS_POSITION_STATIC &&
+			css_computed_z_index(b->style, &z) == CSS_Z_INDEX_SET)
+		return true;
+	return css_computed_opacity(b->style, &op) == CSS_OPACITY_SET &&
+			op < INTTOFIX(1);
+}
+static bool zneg_in(const struct box *b)    /* b's context is drawn by html_redraw_box */
+{
+	if (!zneg_is(b))
+		return false;
+	for (const struct box *p = b->parent; p; p = p->parent)
+		if (zctx_is(p))
+			return true;
+	return false;
+}
+static bool zneg_pass(const html_content *html, struct box *ctx_box,
+		struct box *b, int x_parent, int y_parent,
+		const struct rect *clip, float scale, colour bg,
+		const struct redraw_context *ctx)
+{
+	for (struct box *c = b->children; c; c = c->next) {
+		if (zneg_is(c)) {
+			int ox = x_parent, oy = y_parent;
+			for (struct box *q = c->parent; q != ctx_box; q = q->parent) {
+				ox += q->x - scrollbar_get_offset(q->scroll_x);
+				oy += q->y - scrollbar_get_offset(q->scroll_y);
+			}
+			ox += ctx_box->x - scrollbar_get_offset(ctx_box->scroll_x);
+			oy += ctx_box->y - scrollbar_get_offset(ctx_box->scroll_y);
+			oy += zsticky_dy(html, c, oy, scale);   /* (fixed: with the view) */
+			if (!html_redraw_box(html, c, ox, oy, clip, scale, bg,
+					ctx))
+				return false;
+			continue;
+		}
+		if (zctx_is(c))
+			continue;       /* (its own context draws its own) */
+		if (!zneg_pass(html, ctx_box, c, x_parent, y_parent, clip,
+				scale, bg, ctx))
+			return false;
+	}
+	return true;
+}
+
 static bool html_redraw_box_children(const html_content *html, struct box *box,
 		int x_parent, int y_parent,
 		const struct rect *clip, float scale,
@@ -2070,8 +2278,21 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
 {
 	struct box *c;
 
+	if (zctx_is(box) && !zneg_pass(html, box, box, x_parent, y_parent,
+			clip, scale, current_background_color, ctx))
+		return false;
+
+	bool stuck = false;
 	for (c = box->children; c; c = c->next) {
 
+		if (zneg_in(c))
+			continue;
+		if (html_redraw_view_y != INT_MIN && zsticky_dy(html, c,
+				y_parent + box->y -
+				scrollbar_get_offset(box->scroll_y), scale) > 0) {
+			stuck = true;   /* (drawn after its siblings, below) */
+			continue;
+		}
 		if (c->type != BOX_FLOAT_LEFT && c->type != BOX_FLOAT_RIGHT)
 			if (!html_redraw_box(html, c,
 					x_parent + box->x -
@@ -2091,6 +2312,14 @@ static bool html_redraw_box_children(const html_content *html, struct box *box,
 				clip, scale, current_background_color,
 				ctx))
 			return false;
+	for (c = stuck ? box->children : NULL; c; c = c->next) {
+		int yp = y_parent + box->y - scrollbar_get_offset(box->scroll_y);
+		int dy = zneg_in(c) ? 0 : zsticky_dy(html, c, yp, scale);
+		if (dy > 0 && !html_redraw_box(html, c, x_parent + box->x -
+				scrollbar_get_offset(box->scroll_x), yp + dy,
+				clip, scale, current_background_color, ctx))
+			return false;
+	}
 
 	return true;
 }
@@ -2897,7 +3126,87 @@ bool html_redraw_box(const html_content *html, struct box *box,
 			obj_data.y /= scale;
 		}
 
-		if (!content_redraw(box->object, &obj_data, &r, ctx)) {
+		/* (Zenix patch 0035) object-fit and object-position: a
+		 * picture contained, covering (cut to its box), at its own
+		 * size or scaled down, placed by object-position (default
+		 * centred) */
+		struct rect zr = r;
+		bool zclip = false;
+		lwc_string *of = box->style != NULL &&
+				content_get_type(box->object) == CONTENT_IMAGE ?
+				css_computed_zx(box->style, CSS_ZX_OBJECT_FIT) :
+				NULL;
+		int iw = of ? content_get_width(box->object) : 0;
+		int ih = of ? content_get_height(box->object) : 0;
+		if (of != NULL && iw > 0 && ih > 0) {
+			const char *f = lwc_string_data(of);
+			float sx = (float) width / iw, sy = (float) height / ih;
+			float k = -1;
+			if (!strncasecmp(f, "contain", 7))
+				k = sx < sy ? sx : sy;
+			else if (!strncasecmp(f, "cover", 5))
+				k = sx > sy ? sx : sy;
+			else if (!strncasecmp(f, "none", 4))
+				k = scale;
+			else if (!strncasecmp(f, "scale-down", 10)) {
+				k = sx < sy ? sx : sy;
+				if (k > scale)
+					k = scale;
+			}
+			if (k > 0) {
+				int dw = (int) (iw * k + 0.5f), dh = (int) (ih * k + 0.5f);
+				float px = 0.5f, py = 0.5f;
+				int ox = -1, oy = -1;
+				lwc_string *op = css_computed_zx(box->style,
+						CSS_ZX_OBJECT_POSITION);
+				if (op != NULL) {
+					const char *p = lwc_string_data(op);
+					for (int axis = 0; axis < 2 && *p; axis++) {
+						while (*p == ' ') p++;
+						if (!strncasecmp(p, "left", 4)) { px = 0; p += 4; }
+						else if (!strncasecmp(p, "right", 5)) { px = 1; p += 5; }
+						else if (!strncasecmp(p, "top", 3)) { py = 0; p += 3; }
+						else if (!strncasecmp(p, "bottom", 6)) { py = 1; p += 6; }
+						else if (!strncasecmp(p, "center", 6)) p += 6;
+						else if ((*p >= '0' && *p <= '9') || *p == '-' || *p == '.') {
+							float v = zs_num(&p);
+							if (*p == '%') {
+								if (axis == 0) px = v / 100; else py = v / 100;
+								p++;
+							} else {
+								if (axis == 0) ox = (int) (v * scale);
+								else oy = (int) (v * scale);
+								while (*p && *p != ' ') p++;
+							}
+						} else
+							break;
+					}
+				}
+				obj_data.x = x_scrolled + padding_left + (ox >= 0 ?
+						ox : (int) ((width - dw) * px));
+				obj_data.y = y_scrolled + padding_top + (oy >= 0 ?
+						oy : (int) ((height - dh) * py));
+				obj_data.width = dw;
+				obj_data.height = dh;
+				if (dw > width || dh > height) {
+					struct rect cb = { x_scrolled + padding_left,
+						y_scrolled + padding_top,
+						x_scrolled + padding_left + width,
+						y_scrolled + padding_top + height };
+					if (zr.x0 < cb.x0) zr.x0 = cb.x0;
+					if (zr.y0 < cb.y0) zr.y0 = cb.y0;
+					if (zr.x1 > cb.x1) zr.x1 = cb.x1;
+					if (zr.y1 > cb.y1) zr.y1 = cb.y1;
+					zclip = true;
+					if (zr.x1 <= zr.x0 || zr.y1 <= zr.y0)
+						goto zfit_done;
+					if (ctx->plot->clip(ctx, &zr) != NSERROR_OK)
+						return false;
+				}
+			}
+		}
+
+		if (!content_redraw(box->object, &obj_data, &zr, ctx)) {
 			/* Show image fail */
 			/* Unicode (U+FFFC) 'OBJECT REPLACEMENT CHARACTER' */
 			const char *obj = "\xef\xbf\xbc";
@@ -2930,6 +3239,10 @@ bool html_redraw_box(const html_content *html, struct box *box,
 					    obj, sizeof(obj) - 1) != NSERROR_OK)
 				return false;
 		}
+		if (zclip && ctx->plot->clip(ctx, &r) != NSERROR_OK)
+			return false;
+zfit_done:
+		;
 	} else if (tag_type == DOM_HTML_ELEMENT_TYPE_CANVAS &&
 		   box->node != NULL &&
 		   box->flags & REPLACE_DIM) {
@@ -3132,6 +3445,9 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
 
 		result &= (ctx->plot->rectangle(ctx, &pstyle_fill_bg, clip) == NSERROR_OK);
 
+		/* (patch 0035) the scroll, for a click on a sticky box */
+		zsticky_sy = html_redraw_view_y == INT_MIN ? INT_MIN :
+				(int) (html_redraw_view_y / data->scale) - data->y;
 		result &= html_redraw_box(html, box, data->x, data->y, clip,
 				data->scale, pstyle_fill_bg.fill_colour, ctx);
 	}

@@ -30,5 +30,11 @@ send priotest inherit\r
 sleep 10
 send priotest stale\r
 sleep 6
+send sleep 100000 &\r
+sleep 2
+send \x1dp
+sleep 4
+send kill $!\r
+sleep 2
 send echo prio-done\r
 sleep 2

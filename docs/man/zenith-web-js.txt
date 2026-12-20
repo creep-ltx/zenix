@@ -72,7 +72,7 @@ NOTES
     libsvgtiny: paths, shapes and plain colours; "currentColor" is the
     element's text colour. Not drawn: gradients beyond their first
     colour, text styles, stroke ends and joins, clip paths, filters.
-    zenith-web draws no SVG.
+    zenith-web draws them the same way (since D111).
 
     Forms: a form's submit runs its script (an onsubmit property or
     attribute, a submit listener) before anything is sent; a script that

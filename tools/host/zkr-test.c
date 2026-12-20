@@ -113,6 +113,19 @@ int main(int argc, char **argv)
         check(r < 0 && exists("store") && !exists("store.old.3"), "reset: a rename that fails stops it (the store stays)");
     }
 
+    /* (D110) a version 1 store kept as store.v1 at its first version 2 write, never over one */
+    check(zkr_keep_v1((const unsigned char *)"version one", 11) == 0 && exists("store.v1"), "store.v1 kept");
+    check(zkr_keep_v1((const unsigned char *)"another", 7) == 0, "a second keep: no error");
+    {
+        char v1[800], t1[64] = "";
+        snprintf(v1, sizeof v1, "%s/store.v1", dir);
+        FILE *g = fopen(v1, "r");
+        if (g) { fgets(t1, sizeof t1, g); fclose(g); }
+        struct stat sv;
+        check(!strcmp(t1, "version one") && stat(v1, &sv) == 0 && (sv.st_mode & 0777) == 0600,
+              "store.v1 never replaced, mode 600");
+    }
+
     /* the change lock: taken, a dead writer's (older than 60 s) taken over */
     check(zkr_lock_take() == 0 && exists("store.lock"), "the change lock taken");
     zkr_lock_drop();

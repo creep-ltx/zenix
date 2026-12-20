@@ -13,8 +13,11 @@ DESCRIPTION
     (HTML parsed as browsers do, CSS 2.1 with parts of CSS 3: floats,
     tables, flexbox, positioning), with Zenith's own window, its smooth
     fonts and its three themes. URL is opened at the start (a path is
-    taken as file://, a name without a scheme as http://); without one,
-    NetSurf's welcome page. More than one URL opens a tab each.
+    taken as file://, a name without a scheme as https://, or http://
+    with the setting https-first no; words (a space, or neither a dot
+    nor a colon) are searched for); without one, the home page. More
+    than one URL opens a tab each. When a name typed without a scheme
+    has no secure page, the bar offers "Try http://".
 
     JavaScript: zenith-web runs no scripts (a page's <noscript> part is
     shown). zenith-web-js (the package zenith-web-js) is the same
@@ -59,9 +62,15 @@ DESCRIPTION
     the previous tab; Ctrl+D bookmark the page; Ctrl+B the bookmarks;
     Ctrl+H the history; Ctrl+J the downloads folder; F1 or Help a line of
     help; F6 reload with (or without) JavaScript; Shift+F6 always use
-    JavaScript (on or off); Ctrl+Q quit. The keys file also knows
-    stop_scripts. The menus (the right mouse button on the panel):
-    Page, Go, Bookmarks, JavaScript.
+    JavaScript (on or off); Ctrl+O the options window; Ctrl+Q quit. The
+    keys file also knows stop_scripts. The menus (the right mouse
+    button on the panel): Page (with Options...), Go, Bookmarks,
+    JavaScript.
+
+    Options: zenith-web-options(1), the options window, writes the
+    settings (FILES) and tells the browser, which lays its pages out
+    again. When the setting javascript changes there, the bar asks
+    whether to move the tabs to the other program now.
 
     The address field offers the newest visited page whose address starts
     with what is typed (http://, https:// and www. left out) in the
@@ -74,9 +83,28 @@ DESCRIPTION
     the arrows; Return sends the form). Forms are sent with GET and POST.
 
     Downloads: a file the browser does not show, or a link Shift+clicked,
-    is saved in ~/Downloads (a name already there gets -1, -2 ...); the
-    status line counts it, and when it is done the bar offers "Show in
-    Files" (zenith-files). A failed download removes its file.
+    is saved in the downloads folder (the setting downloads, ~/Downloads;
+    a name already there gets -1, -2 ...); the status line counts it,
+    and when it is done the bar offers "Show in Files" (zenith-files). A
+    failed download removes its file. With download-ask yes the file
+    chooser asks where to keep it while it comes in: it then moves there
+    (never over another file), and Cancel stops it.
+
+    Saved logins: when a page's login form (one password field) is sent,
+    the bar asks "Save the password for USER at SITE?" (Save, Never for
+    this site, Not now; Update when the user's saved password differs).
+    The password is kept only in the keyring (keyring(1): service
+    web-form for https pages, web-form-http for http ones, the user,
+    the site as HOST:PORT). At the next visit the form is filled in by
+    itself on an https page with one saved login; otherwise the bar
+    offers the saved users. A script's login that cancels the form and
+    posts the fields itself is noticed too. Not saved: a form sent with
+    GET (its address, with the password, is also kept out of the
+    history), an https page sending to an http address, a locked
+    keyring (said once), a site on the never list.
+
+    Pop-ups: with popups no a page's window.open() opens no tab; the bar
+    offers "Open it".
 
     HTTP logins (Basic): the login bar asks for the name and the
     password. With "Remember" ticked the password is kept in the keyring
@@ -103,8 +131,11 @@ DESCRIPTION
     decoders (/lib/img/png, /lib/img/jpeg: each picture in a process of
     its own), GIF and BMP in the browser.
 
-    Fonts: the page's sans-serif, serif and other faces are Go, bold is
-    Go Medium, monospace Go Mono, at the page's size (a font whose em is
+    Fonts: the page's sans-serif and other faces are the setting
+    font-sans, serif font-serif, monospace font-mono (Go, Go and Go
+    Mono: TrueType files in /usr/share/fonts/truetype; one not there is
+    Go); bold is NAME-medium or NAME-bold when installed (Go Medium), at
+    the page's size (a font whose em is
     the CSS size, times the desktop's scale; above 20 pixels in steps of
     two or four lines, because each new size is made once by
     ttf2font(1)). Text without a size of its own is 16 pixels, as in
@@ -144,9 +175,11 @@ FILES
     /bin/zenith-web-js              the browser with JavaScript (the
                                     package zenith-web-js)
     /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
-    ~/.config/zenith-web/settings   javascript yes|no, script-time
-                                    SECONDS (1-600, 10), script-memory
-                                    KB (64-65536) or auto (auto)
+    ~/.config/zenith-web/settings   the settings, SETTING VALUE lines
+                                    (# comments; a line it does not
+                                    know is kept), below; both programs
+                                    read it at the start and again when
+                                    it changed and the window is chosen
     ~/.cache/zenith-web/            zenith-web-js's compiled bytecode of
                                     its own JavaScript (made at the
                                     first page; may be removed)
@@ -156,14 +189,61 @@ FILES
     ~/.config/zenith-web/history    TIME<Tab>URL<Tab>title lines, the
                                     newest last, at most 500 kept
     ~/.config/zenith-web/cookies    NetSurf's cookie file (mode 600)
+    ~/.config/zenith-web/logins-never  the sites whose logins are never
+                                    asked about, HOST:PORT a line
+                                    (mode 600)
     ~/Downloads/                    the downloads
 
+    The settings (the default in brackets; a value out of its range is
+    left out, its default used, and -v says so):
+      javascript yes|no         start zenith-web-js (no)
+      script-time SECONDS       a script's time, 1-600 (10)
+      script-memory KB|auto     a page's scripts, 64-65536, or auto: a
+                                quarter of the fast RAM free, 8-32 MB
+                                (auto; 8192, older builds' default, is
+                                taken as auto)
+      home URL                  the home page and a new tab's
+                                (about:welcome)
+      search URL                where typed words go, %s the words
+                                (https://html.duckduckgo.com/html/?q=%s)
+      https-first yes|no        a typed name tried as https:// (yes)
+      downloads FOLDER          where downloads go (~/Downloads)
+      download-ask yes|no       ask where to save each download (no)
+      language TEXT             the languages asked for (en)
+      popups yes|no             window.open may open a tab (yes)
+      referer yes|no            send the page a link was on (yes)
+      cookies keep|session      keep cookies, or until the end (keep)
+      font-size PT              text without a size, 8-24 (12)
+      font-min-size PT          the smallest text: 0 none, 7-12 (0)
+      font-sans NAME, font-serif NAME, font-mono NAME
+                                TrueType faces (go, go, go-mono)
+      zoom PERCENT              100, 150 or 200 (100)
+      pictures yes|no           show pictures (yes)
+      animations yes|no         animate GIFs (yes)
+      adverts show|block        hide adverts (adblock.css) (show)
+      cache KB                  the memory cache, 256-4096, from the
+                                next start (1024)
+      logins-save yes|no        offer to save a login's password (yes)
+      logins-fill auto|ask      fill a saved login by itself on https
+                                pages, or on a click (auto)
+
 NOTES
+    Saved logins (DESIGN D110): a form with two or three password
+    fields (a sign-up, a password change) is not saved; a login
+    without a form (a script's button) is not noticed; a form a script
+    makes after the page has loaded is not filled in; a password is
+    filled only into the page shown when it loads.
+
     Steps 1 to 3 of DESIGN D82 (docs/d82-browser.md): at most 16 tabs
     and 8 downloads at once; a form's file field is sent empty;
     NetSurf's JavaScript has no XMLHttpRequest, no form.submit() and no
     element.style, and its changes after a page's load are drawn only
-    in the title, form fields and style elements; no SVG; HTTP/1.1 only
+    in the title, form fields and style elements; SVG pictures and
+    inline <svg> are drawn (libsvgtiny: shapes and paths, no text, no
+    filters, as zenith-web-js); CSS variables (var()) are replaced as
+    each style sheet is read: a variable set on one element for its
+    children is taken only where the root does not set it and every
+    rule that sets it gives the same value; HTTP/1.1 only
     (gzip and deflate bodies), IPv4 only, no proxies; host names in
     ASCII only; a response's head may be 64 KB (a header line over 4 KB
     that the browser does not read, a site's Content-Security-Policy, is
@@ -184,4 +264,5 @@ NOTES
     (the pictures' upload's share), other events and the wait.
 
 SEE ALSO
-    zenith(1), wget(1), ttf2font(1), docs/d82-browser.md
+    zenith(1), zenith-web-options(1), wget(1), ttf2font(1),
+    docs/d82-browser.md, docs/d110-web-options.md

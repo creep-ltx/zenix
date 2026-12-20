@@ -25,7 +25,10 @@ DESCRIPTION
     The store's key is wrapped with Argon2i of the login password
     (24 KiB, 3 passes) and the entries are sealed with
     XChaCha20-Poly1305 (Monocypher). The Argon2i memory is taken for
-    an unlock and wiped and freed after it.
+    an unlock and wiped and freed after it. A store of version 1
+    (before D110: 64 entries) is opened as it is; at its unlock its
+    header is made version 2 (256 entries, 32 KB), used from the next
+    change on.
     When the login password does not open the store (it was changed
     some other way), the keyring is "stale": keyringd keeps the key of
     the new password (never the password) until the store is opened

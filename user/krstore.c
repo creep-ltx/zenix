@@ -13,10 +13,11 @@ static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t
 static void wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
 
 uint32_t kr_kib(const uint8_t *hdr) { return rd32(hdr + 8); }
+int kr_version(const uint8_t *hdr) { return hdr[4]; }
 
 int kr_hdr_ok(const uint8_t *hdr, size_t len)
 {
-    if (len < KR_HDR || memcmp(hdr, KR_MAGIC, 4) || hdr[4] != 1 || hdr[5] != 1 || hdr[6] || hdr[7])
+    if (len < KR_HDR || memcmp(hdr, KR_MAGIC, 4) || hdr[4] < 1 || hdr[4] > KR_VERSION || hdr[5] != 1 || hdr[6] || hdr[7])
         return 0;
     uint32_t kib = rd32(hdr + 8), passes = rd32(hdr + 12);
     return kib >= KR_KIB_MIN && kib <= KR_KIB_MAX && passes >= 1 && passes <= KR_PASSES_MAX;
@@ -44,10 +45,24 @@ void kr_hdr_new(uint8_t hdr[KR_HDR], const uint8_t kek[32], const uint8_t key[32
                 const uint8_t nonce[24], uint32_t kib, uint32_t passes)
 {
     memcpy(hdr, KR_MAGIC, 4);
-    hdr[4] = 1; hdr[5] = 1; hdr[6] = hdr[7] = 0;
+    hdr[4] = KR_VERSION; hdr[5] = 1; hdr[6] = hdr[7] = 0;
     wr32(hdr + 8, kib);
     wr32(hdr + 12, passes);
     kr_hdr_rewrap(hdr, kek, key, salt, nonce);
+}
+
+void kr_hdr_upgrade(uint8_t out[KR_HDR], const uint8_t *hdr, const uint8_t kek[32], const uint8_t key[32],
+                    const uint8_t nonce[24])
+{
+    uint8_t salt[16];
+    memcpy(salt, hdr + 16, 16);
+    kr_hdr_new(out, kek, key, salt, nonce, rd32(hdr + 8), rd32(hdr + 12));
+}
+
+int kr_fits(const uint8_t *hdr, const uint8_t *body, size_t n)
+{
+    int v1 = hdr[4] == 1;
+    return n <= (v1 ? KR_BODYMAX1 : KR_BODYMAX) && kr_check_max(body, n, v1 ? KR_MAXENT1 : KR_MAXENT) >= 0;
 }
 
 int kr_unwrap(uint8_t key[32], const uint8_t *hdr, const uint8_t kek[32])
@@ -64,13 +79,13 @@ int kr_open(uint8_t *body, const uint8_t key[32], const uint8_t *file, size_t le
     if (len < KR_MINFILE || len > KR_FILEMAX || !kr_hdr_ok(file, len))
         return -1;
     uint32_t n = rd32(file + 128);
-    if (n > KR_BODYMAX || (size_t)n + KR_MINFILE != len)
+    if (n > (file[4] == 1 ? KR_BODYMAX1 : KR_BODYMAX) || (size_t)n + KR_MINFILE != len)
         return -1;
     if (crypto_aead_unlock(body, file + KR_BODYOFF + n, key, file + KR_HDR, file, KR_BODYOFF, file + KR_BODYOFF, n)) {
         crypto_wipe(body, n);
         return -1;
     }
-    if (kr_check(body, n) < 0) {
+    if (kr_check_max(body, n, file[4] == 1 ? KR_MAXENT1 : KR_MAXENT) < 0) {
         crypto_wipe(body, n);
         return -1;
     }
@@ -108,13 +123,15 @@ int kr_entry_len(const uint8_t *body, int off)
     return l;
 }
 
-int kr_check(const uint8_t *b, size_t n)
+int kr_check(const uint8_t *b, size_t n) { return kr_check_max(b, n, KR_MAXENT); }
+
+int kr_check_max(const uint8_t *b, size_t n, int maxent)
 {
     size_t o = 0;
     int c = 0;
     static const size_t mx[4] = { KR_SVCMAX, KR_USERMAX, KR_HOSTMAX, KR_PWMAX }, mn[4] = { 1, 0, 0, 1 };
     while (o < n) {
-        if (++c > KR_MAXENT)
+        if (++c > maxent)
             return -1;
         for (int k = 0; k < 4; k++) {
             int l = str_at(b + o, n - o, mx[k], mn[k], k == 3);

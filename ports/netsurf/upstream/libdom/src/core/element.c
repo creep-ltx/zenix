@@ -123,10 +123,14 @@ dom_exception _dom_element_create_classes(struct dom_element *ele,
 				const char *s = pos;
 				while (*pos != ' ' && *pos != '\0')
 					pos++;
-				if (lwc_intern_string(s, pos - s, 
-						&classes[n_classes++]) !=
+				/* (Zenix patch 0035) counted only once
+				 * interned: a failed one (no memory) was
+				 * unreferenced below unset (an assertion) */
+				if (lwc_intern_string(s, pos - s,
+						&classes[n_classes]) !=
 						lwc_error_ok)
 					goto error;
+				n_classes++;
 			} else {
 				while (*pos == ' ')
 					pos++;

@@ -9,7 +9,8 @@
 #    emulated 68020's figure, not a hardware claim); a damaged film refused frame by frame without a fault
 #  - in Zenith's session: DPY_PIXELS' kept picture and its straight path onto the card checked pixel by pixel on the
 #    pretend card (ztgallery pixcheck: changed blocks, a window over it, the program's own drawing over it, another
-#    palette, the pointer over it, doubled); a small film played undisturbed (-v: every frame decoded, most shown, no
+#    palette, the pointer over it, doubled; D113: pix32check, the 32-bit form stretched, clipped and blended, bad
+#    requests refused; after the session pixplanar, DPY_PIXELS on the chipset's screen read back); a small film played undisturbed (-v: every frame decoded, most shown, no
 #    gap in its sound on this emulated 68020), screenshots of its last picture at 1x and 2x; the same film from an HTTP server on the PC
 #    (tools/host/http-test-server.py through slirp) played and seeked back (a new connection asking a Range), and
 #    through /norange/ (the server ignores ranges: read again up to the place); a WAV (sndd's state read while it
@@ -77,6 +78,7 @@ cat > "$D/s.txt" <<EOS
 session
 sleep 1500
 pixcheck
+pix32check
 run /bin/zenith-player -v -at 10 40 /root/zp/s.zmv
 sleep 1300
 dump /root/zp/d-play.raw
@@ -125,6 +127,7 @@ key 0x10
 sleep 300
 run /bin/sh /root/zp/fr.sh
 sleep 50
+endall
 quit
 EOS
 [ -n "$ZP_SCRIPT" ] && sed "s/@PORT@/$PORT/g" "$ZP_SCRIPT" > "$D/s.txt"     # (by hand: another session script)
@@ -137,6 +140,7 @@ done
 EOF3
 printf 'free >> /root/zp/free.txt\n' > "$D/fr.sh"
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > "$D/interfaces"
+printf 'sleep 300\npixplanar\nquit\n' > "$D/planar.txt"     # (D113: DPY_PIXELS on the chipset's screen)
 cat > "$D/setup.sh" <<'EOF2'
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
     ifconfig eth0 2>/dev/null | grep -q 'lease [0-9]' && break
@@ -146,7 +150,7 @@ echo setup-done
 EOF2
 {
     echo "mkdir /root/zp"; echo "mkdir /etc/network"
-    for f in s.txt st.sh fr.sh setup.sh m.zmv s.zmv bad.zmv cut.zmv t.wav; do echo "write $D/$f /root/zp/$f"; done
+    for f in s.txt planar.txt st.sh fr.sh setup.sh m.zmv s.zmv bad.zmv cut.zmv t.wav; do echo "write $D/$f /root/zp/$f"; done
     echo "rm /etc/network/interfaces"; echo "write $D/interfaces /etc/network/interfaces"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
     echo "rm /bin/zenith-player"; echo "write $B/zenith-player.zx /bin/zenith-player"
@@ -167,6 +171,9 @@ mark() { echo "send $2; echo k$1-\$((40+2))-x\\r"; echo "wait k$1-42-x ${3:-300}
     mark 5 "zenith-player -K | head -3; zenith-player -Q; echo usage-\$?-x"; }
     echo "send /bin/ztgallery -fb ${FBW}x${FBH}x4 -s /root/zp/s.txt; echo gal-\$((40+2))-x\\r"
     echo "wait gal-42-x ${ZP_WAIT:-2400}"
+    # (D113: last, the chipset's screen: the session's programs ended (endall), its server ends with its last client;
+    # run first, its chip bitmaps moved the later films' memory from fast to chip RAM, too little fast for the last)
+    echo "sleep 5"; echo "send /bin/ztgallery /root/zp/planar.txt; echo pl-\$((40+2))-x\\r"; echo "wait pl-42-x 600"
     echo "sleep 2"; echo "shot end"
 } > "$OUT/zp-script.txt"
 sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2065.fs-uae"
@@ -202,6 +209,12 @@ n() { echo "$1" | sed -n "s/.*$2 \([0-9]*\).*/\1/p"; }
 pc=$(grep -a 'ztgallery: pixcheck [0-9]' "$LA" | tail -1)
 r=1; echo "$pc" | grep -q 'pixcheck 9 steps, [1-9][0-9]* pixels, 0 wrong' && r=0
 check "DPY_PIXELS drew only what changed, right on the card every time (${pc#ztgallery: })" $r
+p32=$(grep -a 'ztgallery: pix32check [0-9]' "$LA" | tail -1)
+r=1; echo "$p32" | grep -q 'pix32check 3 steps, [1-9][0-9]* pixels, 0 wrong, 6 of 6 refused' && r=0
+check "DPY_PIXELS' PIXF_ARGB32 (D113): a picture stretched, clipped and blended right on the card, bad requests refused (${p32#ztgallery: })" $r
+ppl=$(grep -a 'ztgallery: pixplanar [0-9]' "$LA" | tail -1)
+r=1; echo "$ppl" | grep -q 'pixplanar 3 steps, [1-9][0-9]* pixels, 0 wrong' && r=0
+check "DPY_PIXELS on the chipset's screen (D113: the pens, the CPU's planes, the blitter): 8-bit doubled, 32-bit stretched and clipped, every pixel right (${ppl#ztgallery: })" $r
 r=1; [ "$(n "$s1" shown)" -ge 50 ] 2>/dev/null && [ $(($(n "$s1" shown) + $(n "$s1" dropped) + $(n "$s1" skipped))) = 125 ] &&
     [ "$(n "$s1" refused)" = 0 ] && r=0     # (2026-12-17: 80-90 shown; 25 before D78 12.5)
 check "the local film played: all 125 frames, $(n "$s1" shown) shown (at least 50), $(n "$s1" dropped) dropped (an emulated 68020), none refused" $r

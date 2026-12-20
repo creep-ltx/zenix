@@ -7,7 +7,8 @@ link/pure.ld and turns into a .zx/.pzx with tools/mkzexe.py, one line:
     OUT.zx<TAB>zld argument<TAB>zld argument ...
 with the same inputs in the same order, the same --defsym and --wrap options and the same stack size, so that
 `zld -o NEW ARGS` must give OUT byte for byte. Kernel links (--delta, link/kernel.ld) are not programs: left out;
-nor is the kit's shared library (DESIGN D72: ZLB1, mkzexe --exports). The programs bound to it (ZEXL: crt0-zl.o and
+nor is the kit's shared library (DESIGN D72: ZLB1, mkzexe --exports), nor a part a program loads on demand (D113:
+tools/mkpart.py, linked with its symbols left open). The programs bound to it (ZEXL: crt0-zl.o and
 the import list) are in since zld writes them (DESIGN D74 3.2); their -u options (the constructor arrays' bounds, for
 mkzexe's check) have no counterpart: zld checks the arrays itself."""
 import shlex
@@ -28,6 +29,8 @@ for line in txt.splitlines():
         out = a[a.index("-o") + 1]
         if any(x.endswith("libzt-hdr.o") for x in a):
             continue                # (D72: the ZLB1 library)
+        if any("--unresolved-symbols=ignore-all" in x for x in a):
+            continue                # (D113: a part loaded on demand, tools/mkpart.py's, not a program)
         args = []
         skip = False
         for i, x in enumerate(a[1:], 1):

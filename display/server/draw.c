@@ -745,6 +745,20 @@ void bm_nine(struct bm *d, const struct bm *img, int l, int t, int rr, int bb, c
     npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
     dp_nine2(DPM(img), img->w, img->h, l, t, rr, bb, DPM(d), FBR(*dst), FBR(c), alpha, mode);
 }
+/* D113 (DPY_PIXELS' PIXF_ARGB32): a client's picture, premultiplied, w x h with rows stride pixels apart, read where
+ * it is and stretched (nearest pixel, dp_nine2's middle: an opaque row written, a row with alpha blended) onto dst,
+ * only inside dr */
+void bm_argb(struct bm *d, const struct rect *dr, const u32 *src, u32 stride, int w, int h, const struct rect *dst)
+{
+    struct rect c = *dr;
+    if (!d->p || !DEEP_BM(d) || !clip_bm(d, &c))
+        return;
+    if (d == &scr)
+        dirty_add(&c);
+    npix += (u32)(c.x1 - c.x0) * (u32)(c.y1 - c.y0);
+    struct dpmap s = { (dpx *)(u32)src, stride };
+    dp_nine2(&s, w, h, 0, 0, 0, 0, DPM(d), FBR(*dst), FBR(c), 255, 0);
+}
 /* the overlay band (win.c's ovls, back to front) blended over the rectangle r of m (the screen's pixels of r, copied):
  * each window's shadow, then its frame's see-through corners, where no higher window covers them */
 static void ovl_draw(const struct dpmap *m, const struct rect *r)

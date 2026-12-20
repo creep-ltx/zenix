@@ -8,7 +8,7 @@
 # both are said). Writes DIR/NAME.zw.png and NAME.zj.png (the drawing orders painted with the same fonts),
 # DIR/NAME.side.png (Firefox | zenith-web-js), DIR/report.txt (per page and per element) and prints the table.
 import os, re, sys
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 D, FONTS = sys.argv[1], sys.argv[2]
 SCALE = int(sys.argv[3]) if len(sys.argv) > 3 else 100
@@ -78,6 +78,26 @@ def raster(path, png, w):
                 dr = ImageDraw.Draw(im)
             elif p[0] == "line":
                 dr.line([int(p[1]), int(p[2]), int(p[3]), int(p[4])], fill="#" + p[5])
+            elif p[0] == "path" and len(p) > 6:     # (D113) a filled SVG path's pieces: even-odd over the clip
+                fill = p[5]
+                pieces = [[tuple(int(v) for v in q.split(",")) for q in piece.split()] for piece in " ".join(p[6:]).split("|")]
+                pieces = [q for q in pieces if len(q) > 2]
+                xs = [x for q in pieces for x, _ in q]
+                ys = [y for q in pieces for _, y in q]
+                bx0, by0 = max(min(xs or [0]), clip[0]), max(min(ys or [0]), clip[1])
+                bx1, by1 = min(max(xs or [0]) + 1, clip[2]), min(max(ys or [0]) + 1, clip[3])
+                if fill != "1000000" and pieces and bx1 > bx0 and by1 > by0:
+                    size = (bx1 - bx0, by1 - by0)     # (the path's box inside the clip only)
+                    mask = Image.new("1", size, 0)
+                    for q in pieces:
+                        m1 = Image.new("1", size, 0)
+                        ImageDraw.Draw(m1).polygon([(x - bx0, y - by0) for x, y in q], fill=1)
+                        mask = ImageChops.logical_xor(mask, m1)
+                    im.paste(Image.new("RGB", size, "#" + fill), (bx0, by0), mask)
+                if p[4] != "1000000":
+                    for q in pieces:
+                        if len(q) > 1:
+                            dr.line(q, fill="#" + p[4])
             elif p[0] == "zfont":
                 zf = (int(p[1]), int(p[2]))
             elif p[0] == "text":

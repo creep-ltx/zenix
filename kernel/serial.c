@@ -6,6 +6,7 @@
 #include "hw.h"
 #endif
 #include "random.h"
+#include "diag.h"
 
 /* TX: ring buffer with opportunistic draining - console output never
  * waits for the wire. Every drain pops only what Paula's transmit
@@ -194,7 +195,8 @@ void serial_rx_isr(void)
 }
 
 /* Process context (kwork): the queued bytes, to the tty of the console on the screen; 0x1d starts a test/remote-control
- * command: 1-9 show console 1-9 and 0 console 10 (as Amiga+F1..F10), u/d and U/D scroll back a line or a page. */
+ * command: 1-9 show console 1-9 and 0 console 10 (as Amiga+F1..F10), u/d and U/D scroll back a line or a page, p prints
+ * the process table (proc_dump, D111). */
 void serial_work(void)
 {
     static int hot;
@@ -226,6 +228,8 @@ void serial_work(void)
                 term_scroll_view(c == 'u' ? 1 : -1);
             else if (c == 'U' || c == 'D')          /* a page */
                 term_scroll_view(c == 'U' ? trows - 1 : -(trows - 1));
+            else if (c == 'p')                      /* D111: the process table (a machine that stands still) */
+                proc_dump(0);
             continue;
         }
         if (c == 0x1d) {

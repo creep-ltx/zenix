@@ -388,6 +388,24 @@ globally and per program, as MUI's preferences do, while the kit stays small and
 for programs that use the defaults, no per-draw lookups). A design note comes first. D108's open question (the top
 bar's height) becomes a user setting under it.
 
+## 2026-12-19: every Zenith program draws through ZT (partner)
+
+"All Zenith programs should follow our one toolkit (Mui, qt, zt, whatever we call it. Probably ZT)." Approved as a
+rule: every Zenith program's interface (bars, buttons, lists, tables, cards, panes, menus, dialogs) is made of ZT's
+classes, so the look settings (D112) reach all of it. A program draws by hand only its content area (a web page, a
+picture, a terminal's text, a canvas), inside a ZT class meant for that. Where a program needs something ZT lacks,
+ZT gets the class. A check in the build flags direct drawing outside content areas. The toolkit's name is ZT.
+
+## 2026-12-19: the browser's options and saved logins, the open questions (decided by the main session, delegated)
+
+On docs/d110-web-options.md's three questions, as Firefox does: (1) a saved password is filled in by itself on an https
+page with one saved login for the site, after a click everywhere else; (2) the Logins list may show a saved password
+after the keyring's password (the login password) is typed again, as a later step, not in the first round; (3) a
+download goes straight into the downloads folder, "Ask where to save each file" off by default. The keyring's limit of
+64 entries is raised: a new store version (256 entries), the old file read and moved to the new version at its first
+unlock, the old version kept for a rollback (docs/d75-keyring.md section 10, docs/frozen-interfaces.md). The nine steps
+of the note are built in small commits on branch `d110-web-options`.
+
 ## 2026-12-19: Zenith's look set by the user, D112 (decided by the main session, delegated)
 
 D112's design note (docs/d112-zenith-prefs.md) approved, to be built in its section 7's order after a step 0 that puts

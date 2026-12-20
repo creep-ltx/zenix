@@ -43,14 +43,20 @@ FILES
     ~/.local/share/keyring/store       the store (mode 600)
     ~/.local/share/keyring/store.old.N kept by reset (never replaced)
     ~/.local/share/keyring/store.lock  held while a program changes the store
+    ~/.local/share/keyring/store.v1    the store as it was before its
+                                      first change in the new form (for
+                                      an older system; may be removed)
 
 NOTES
     The keyring opens only at a login that asks your password: an
     autologin, login -f or an empty password leave it locked, and
     programs ask as before. passwd(1) locks it with your new password;
     a password changed by root leaves it locked with the old one
-    (keyring unlock). At most 64 entries; a service up to 31 bytes,
-    a user and a host up to 63, a password up to 127.
+    (keyring unlock). At most 256 entries in 32 KB (a store written
+    before D110 held 64 in 16 KB: it is read as it is and written in
+    the new form at its next change, the old file kept as store.v1);
+    a service up to 31 bytes, a user and a host up to 63, a password
+    up to 127.
 
 EXAMPLES
     keyring add imap alice mail.example

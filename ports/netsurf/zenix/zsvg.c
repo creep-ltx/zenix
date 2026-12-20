@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* zenith-web-js's inline SVG (docs/d82-browser.md section 16): an <svg> element in a page (droppoint.se's Lucide icons,
+/* The browsers' inline SVG (docs/d82-browser.md section 16; zenith-web-js's first, both since D111): an <svg> element in a page (droppoint.se's Lucide icons,
  * which its script makes) is drawn as an image. NetSurf 3.11 makes no boxes for SVG's elements; Zenix patch 0006 gives
  * the front end a hook for elements its table does not know, and this file takes <svg> there: the element and its
  * children written out as text (an attribute "currentColor" as the element's CSS colour, which libsvgtiny does not
  * know), as a data:image/svg+xml address, fetched as the element's object like an <img>. NetSurf's SVG handler
  * (content/handlers/image/svg.c, libsvgtiny read with libdom's HTML parser: patch 0006) draws it through the plotter's
- * path (zplot.c). zenith-web has no SVG handler and no hook: an <svg> stays empty there, as before. */
+ * path (zplot.c). The same handler draws SVG pictures (<img src="logo.svg">). */
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -191,10 +191,144 @@ static bool svg_box(dom_node *n, html_content *content, struct box *box, bool *c
     return ok;
 }
 
-/* at the start of zenith-web-js: NetSurf's SVG handler and the hook */
+#ifdef ZWEB_SVGPART
+/* zenith-web's SVG pictures load on demand (docs/d94-render.md section 21): NetSurf's SVG handler and libsvgtiny are a
+ * part of their own, /lib/zenith-web/svg (tools/mkpart.py's ZPT1), read the first time a page has an SVG picture or an
+ * inline <svg>. Until then a stand-in handler is registered for the SVG types; its create loads the part, which gives
+ * the real handler (zsvgpart.c), registers it in the stand-in's place and creates the content through it, so every
+ * later call of that content goes to the part directly. The part names the program's functions and data by their
+ * place in a table the program holds (zsvgimp.c, generated from the part's list of names); a part made for another
+ * list is refused. A part that is missing or damaged is said once (-v and the bar), and SVG pictures stay empty. */
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#define ZENIX_LIBC 1
+#include "usys.h"
+#include "content/content_protected.h"
+#include "content/content_factory.h"
+#include "zt.h"
+
+#define SVGPART "/lib/zenith-web/svg"
+#define PARTMAX (512u << 10)            /* a part file at most (today's is about 40 KB) */
+extern const unsigned long zsvgimp_n, zsvgimp_hash;
+extern char *const zsvgimp_tab[];
+static const content_handler *svg_real;
+static int svg_failed;                  /* (said once) */
+static const char *const svg_types[] = { "image/svg", "image/svg+xml" };
+
+static unsigned long be32(const unsigned char *p)
+{
+    return (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16 | (unsigned long)p[2] << 8 | p[3];
+}
+
+/* read, check and relocate the part; 0 or why not */
+static const char *part_load(void)
+{
+    int fd = open(SVGPART, O_RDONLY);
+    if (fd < 0)
+        return "cannot be read";
+    struct stat st;
+    unsigned char *f = 0;
+    const char *why = 0;
+    if (fstat(fd, &st) < 0 || st.st_size < 32 || (unsigned long)st.st_size > PARTMAX)
+        why = "is not a part (its size)";
+    else if (!(f = malloc((size_t)st.st_size)))
+        why = "does not fit in memory";
+    else if (read(fd, f, (size_t)st.st_size) != st.st_size)
+        why = "cannot be read";
+    close(fd);
+    unsigned long len = (unsigned long)st.st_size;
+    unsigned long image = 0, mem = 0, entry = 0, nown = 0, nimp = 0;
+    if (!why) {
+        image = be32(f + 4), mem = be32(f + 8), entry = be32(f + 12), nown = be32(f + 16), nimp = be32(f + 20);
+        if (memcmp(f, "ZPT1", 4))
+            why = "is not a part";
+        else if (be32(f + 24) != zsvgimp_n || be32(f + 28) != zsvgimp_hash)
+            why = "was made for another build of zenith-web";
+        else if (image < 4 || image > len - 32 || mem < image || mem > PARTMAX || entry >= image || (entry & 1) ||
+                 nown > (len - 32 - image) / 4 || nimp > (len - 32 - image - 4 * nown) / 8)
+            why = "is damaged (its header)";
+    }
+    unsigned char *b = why ? 0 : malloc(mem);
+    if (!why && !b)
+        why = "does not fit in memory";
+    if (!why) {
+        memcpy(b, f + 32, image);
+        memset(b + image, 0, mem - image);
+        const unsigned char *r = f + 32 + image;
+        for (unsigned long i = 0; i < nown && !why; i++, r += 4) {
+            unsigned long o = be32(r);
+            if (o > image - 4 || (o & 1))
+                why = "is damaged (a relocation)";
+            else
+                *(unsigned long *)(b + o) += (unsigned long)b;
+        }
+        for (unsigned long i = 0; i < nimp && !why; i++, r += 8) {
+            unsigned long o = be32(r), k = be32(r + 4);
+            if (o > image - 4 || (o & 1) || k >= zsvgimp_n)
+                why = "is damaged (a relocation)";
+            else
+                *(unsigned long *)(b + o) += (unsigned long)zsvgimp_tab[k];
+        }
+    }
+    free(f);
+    if (why) {
+        free(b);
+        return why;
+    }
+    sys3(103, 2, 0, 0);                 /* guest(GUEST_CACHE): the code just written, no stale lines or translations */
+    const content_handler *(*start)(void) = (const content_handler *(*)(void))(void *)(b + entry);
+    svg_real = start();
+    if (!svg_real || !svg_real->create)
+        return "gave no handler";       /* (its memory stays: code that ran may have kept pointers into it) */
+    zweb_log("svg: the SVG part %s loaded at %p (%lu bytes: code at +%lu)", SVGPART, (void *)b, mem, entry);
+    for (unsigned i = 0; i < sizeof svg_types / sizeof *svg_types; i++)
+        content_factory_register_handler(svg_types[i], svg_real);
+    return 0;
+}
+
+static nserror svg_stand_in(const content_handler *h, lwc_string *imime_type, const struct http_parameter *params,
+                            struct llcache_handle *llcache, const char *fallback_charset, bool quirks,
+                            struct content **c)
+{
+    (void)h;
+    if (!svg_real) {
+        if (svg_failed)
+            return NSERROR_NOT_IMPLEMENTED;
+        const char *why = part_load();
+        if (why) {
+            svg_failed = 1;
+            zweb_log("svg: %s %s: SVG pictures are not shown", SVGPART, why);
+            zweb_info(ZTI_WARN, 0, 0, 0, "SVG pictures are not shown: %s %s", SVGPART, why);
+            return NSERROR_NOT_IMPLEMENTED;
+        }
+    }
+    return svg_real->create(svg_real, imime_type, params, llcache, fallback_charset, quirks, c);
+}
+
+static content_type svg_stand_in_type(void) { return CONTENT_IMAGE; }
+
+static const content_handler svg_stand_in_handler = {
+    .create = svg_stand_in,
+    .type = svg_stand_in_type,
+    .no_share = true,
+};
+
+static nserror svg_handler_init(void)
+{
+    nserror e = NSERROR_OK;
+    for (unsigned i = 0; i < sizeof svg_types / sizeof *svg_types && e == NSERROR_OK; i++)
+        e = content_factory_register_handler(svg_types[i], &svg_stand_in_handler);
+    return e;
+}
+#else
+#define svg_handler_init svg_init
+#endif
+
+/* at the start of either browser: NetSurf's SVG handler (zenith-web: its stand-in) and the hook */
 nserror zsvg_init(void)
 {
-    zcssvar_init();                     /* (zenith-web-js's CSS custom properties too: zcssvar.c, D90) */
+    zcssvar_init();                     /* (the CSS custom properties too: zcssvar.c, D90; zenith-web's since D111) */
     html_inline_svg_box = svg_box;
-    return svg_init();
+    return svg_handler_init();
 }

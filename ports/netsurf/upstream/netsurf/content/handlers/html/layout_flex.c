@@ -328,9 +328,31 @@ static inline bool layout_flex__base_and_main_sizes(
 
 	if (ctx->horizontal == false) {
 		if (b->width == AUTO) {
-			b->width = min(max(content_min_width, available_width),
-					content_max_width);
-			b->width -= lh__delta_outer_width(b);
+			enum css_align_self_e as = lh__box_align_self(ctx->flex, b);
+			if (as != CSS_ALIGN_SELF_FLEX_START &&
+			    as != CSS_ALIGN_SELF_FLEX_END &&
+			    as != CSS_ALIGN_SELF_CENTER &&
+			    as != CSS_ALIGN_SELF_BASELINE &&
+			    b->margin[LEFT] != AUTO && b->margin[RIGHT] != AUTO) {
+				/* (Zenix patch 0035) a stretched item of a
+				 * column takes the container's width, also
+				 * when its content is wider (a row of cards
+				 * that scrolls): upstream gave it the content's
+				 * minimum, which widened the line and every
+				 * item with it (prisjakt.nu: 1600 pixels) */
+				b->width = available_width -
+						lh__delta_outer_width(b);
+				if (item->max_cross > 0 &&
+				    b->width > item->max_cross)
+					b->width = item->max_cross;
+				if (b->width < item->min_cross)
+					b->width = item->min_cross;
+			} else {
+				b->width = min(max(content_min_width,
+						available_width),
+						content_max_width);
+				b->width -= lh__delta_outer_width(b);
+			}
 		}
 
 		if (!layout_flex_item(ctx, item, b->width)) {
@@ -358,7 +380,7 @@ static inline bool layout_flex__base_and_main_sizes(
 		css_fixed v = 0;
 		css_unit u = CSS_UNIT_PX;
 		item->automin = ctx->horizontal && b->style != NULL &&
-				css_computed_min_width(b->style, &v, &u) ==
+				css_computed_min_width_given(b->style, &v, &u) ==
 				CSS_MIN_WIDTH_AUTO &&
 				css_computed_overflow_x(b->style) ==
 				CSS_OVERFLOW_VISIBLE;

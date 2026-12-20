@@ -196,6 +196,8 @@ def jspart(hp):
     s += ctrl("q", 3000)
     s += [run, "sleep 240000"] + jsdump("setting")         # (the setting: zenith-web-js, welcome.html)
     s += [SF6, "sleep 90000"] + jsdump("off")               # (zenith-web again)
+    # D113: zenith-web's SVG part, loaded on demand (d94-render.md section 21): no page before this one had an SVG
+    s += go(h + "jssvg.html", 1000) + until(600, PAGEBG, "e8f0e0") + ["sleep 3000"] + jsdump("svg-web")
     s += ctrl("q", 3000)
     return s
 
@@ -476,7 +478,7 @@ def steptwo(out, v1, v2, req, serial_text):
           "the downloaded file is the server's, byte for byte")
     # the login: asked and remembered at the first start, from the keyring at the second
     au = [r for r in req if r.startswith("http GET /secret.html")]
-    check(has(v1, "zenith-web: login asked: rsa.test:") and has(v1, "zenith-web: keyring: the password of webuser for rsa.test:")
+    check(has(v1, "zenith-web: login asked: rsa.test:") and has(v1, "zenith-web: keyring: the password for rsa.test:")
           and has(v1, " saved"), "the login asked in the bar and the password saved in the keyring")
     check(sum(1 for r in au if "auth=ok" in r) >= 2, "the secret page answered with the login twice %s" % au)
     check(has(v2, "from the keyring") and not has(v2, "zenith-web: login asked"),
@@ -577,7 +579,15 @@ def jschecks(out, lines, req, serial_text):
           "that start, with no address, drew zenith-web-js's welcome page")
     check(has(j, "zenith-web-js: settings: javascript no") and seq[4:] == ["web"],
           "Shift+F6 turned the setting off and handed the page back (%s)" % seq)
-    check("javascript no" in serial_text and "script-time 10" in serial_text, "the settings file kept (javascript no)")
+    # (D110: the tick writes only its own line, zset.c; the other lines are the file's, the defaults when absent)
+    check("javascript no" in serial_text and "# zenith-web's settings" in serial_text,
+          "the settings file kept (javascript no)")
+    # D113: the SVG part read only by the page with SVG (the last start's), once, and its pictures drawn
+    part = [i for i, l in enumerate(w) if "svg: the SVG part /lib/zenith-web/svg loaded at " in l]
+    svgt = [i for i, l in enumerate(w) if l.startswith("zenith-web: title SVG page")]
+    check(len(part) == 1 and svgt and part[0] > max(i for i, l in enumerate(w) if "memory at start" in l) and
+          not has(w, "SVG pictures are not shown"),
+          "zenith-web read its SVG part once, in the start that showed the SVG page (%s)" % [w[i] for i in part])
     jst = [l for l in j if "zenith-web-js: stack: " in l]
     for l in jst:
         print("  " + l.strip())
@@ -593,7 +603,8 @@ def jschecks(out, lines, req, serial_text):
                              ("audio", (0x20, 0x60, 0xe0), 20000),
                              ("loop", (0x20, 0x80, 0x80), 8000),
                              ("loop", (0xd0, 0xe0, 0xf0), 20000), ("back", (0xf0, 0xf0, 0xd0), 20000),
-                             ("back", (0x40, 0xa0, 0x40), -1)]:
+                             ("back", (0x40, 0xa0, 0x40), -1),
+                             ("svg-web", (0x30, 0xa0, 0x50), 1200), ("svg-web", (0xc0, 0x20, 0x20), 150)]:
         raw = os.path.join(out, "zwjs-%s.raw" % name)
         if not os.path.exists(raw):
             check(False, "the screenshot zwjs-%s was taken" % name)

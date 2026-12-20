@@ -62,9 +62,9 @@ int main(int argc, char **argv)
         return 0;
     }
     if (!strcmp(cmd, "list") && !n) {
-        char *b = malloc(8192);
+        char *b = malloc(ZKR_LISTMAX);
         if (!b) return fail("list", -ENOMEM);
-        int r = zkr_list(b, 8192);
+        int r = zkr_list(b, ZKR_LISTMAX);
         if (r < 0) return fail("list", r);
         dprintf(1, "%s", b);            /* SERVICE TAB USER TAB HOST lines */
         free(b);

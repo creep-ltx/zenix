@@ -1031,7 +1031,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   and answers only grow. **Frozen when the first store is written on a real machine (from this merge):** the store
   file `~/.local/share/keyring/store` (docs/d75-keyring.md 3: `ZKR1`, version 1, one lane, Argon2i's memory and passes
   in the header, the wrapped key and the sealed body with their ADs, the body's four NUL-ended strings an entry, the
-  limits); a new layout takes version 2 and readers keep version 1; `store.old.N` beside it (reset), the lock `store.lock` and the writers' `store.new.PID`. The `keyring`
+  limits); a new layout takes version 2 and readers keep version 1 (**D110, 2026-12-19: version 2 is taken**: the same layout with at most 256 entries in a 32,768-byte body, written by every change; version 1 with its 64 entries and 16,384 bytes is still read, made version 2 at the unlock and written so at the next change, the version 1 file kept once as `store.v1`; docs/d75-keyring.md 10; `KR_LIST`'s answer at most 256 x 160 bytes, `ZKR_LISTMAX` in user/zkr.h); `store.old.N` beside it (reset), the lock `store.lock` and the writers' `store.new.PID`. The `keyring`
   command's subcommands and output lines (`list`: SERVICE TAB USER TAB HOST). The entry for sudo's password is
   `sudo` / the user / `$HOSTNAME`. Not frozen yet (package-internal, the package `zenith`): zenith-connect's keys
   action `remember` and the tools' bar tick box (display/ztools/zx.c).
@@ -1068,6 +1068,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   they draw, a reader skips unknown packets): files made today play for ever; a change takes a new magic or version
   and readers keep version 1. The display request `DPY_PIXELS` 52 and `struct dpypixels` (28 bytes first, grows at
   the end), `PIXF_PAL8`, `DPYPIX_MAX`, `DPYCAP_PIXELS` (displayd-zenith; the base displayd answers it as unknown).
+  D113 (docs/d111-canvas-frames.md 4): the struct's growth to `DPYPIXELS_D111` 40 bytes (`dw`, `dh`, `cx`, `cy`, `cw`,
+  `ch`; a 28-byte request reads them as 0, and with `PIXF_PAL8` they must be 0), `PIXF_ARGB32` 2 (premultiplied,
+  4-aligned rows, scale 1, pal 0), `DPYCAP_PIXELS32` 128; the base displayd answers `DPY_PIXELS` on a chip screen
+  (both formats, the nearest pens, alpha not blended) where it answered -ENOSYS. Not frozen: zenith-web's part file
+  (`ZPT1`, /lib/zenith-web/svg), made and shipped with the program in one package; a part made for another build of
+  the program is refused by the hash of its list of names.
   libzt (D72 2.5): the export `dpy_pixels` with `__zl_abi_5`. Not frozen yet (package-internal, the package
   `zenith-player`): zenith-player's keys actions and options, `tools/zmconv`'s options and presets (the files it makes
   are ZMV version 1).
@@ -1090,6 +1096,16 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   (pixels at the scale) with values derived from the UI font; `zt_px(n)` stays n units. The theme file's `unit`,
   `control`, `pad`, `gap`, `row` and `scrollbar` lines are least sizes from now on (the theme format is not frozen yet,
   as D70 stages 4-5 say); the font lines' sizes are used only for `font-ui` when the user set none.
+- **D110 (docs/d110-web-options.md, branch d110-web-options, 2026-12-19): the browser's options and saved logins.**
+  Frozen now: the keyring's entries for a web page's login, `web-form` (an https page) and `web-form-http` (an http
+  page) / the form's user name / the page's `HOST:PORT` (the port always written), written and read by zenith-web and
+  zenith-web-js, listed and removed by zenith-web-options; the entry `web` / the user / `HOST:PORT` of an HTTP (Basic)
+  login, in use since D82 step 2, frozen with them; the keyring's store version 2 (D75's entry above); the program
+  `zenith-web-options` and its options `-v`, `-K`, `-p`, `-u URL`, `-t TAB`. Not frozen yet (package-internal, the
+  package `zenith-web`): `~/.config/zenith-web/settings`' lines (they only grow; unknown lines are kept), the file
+  `~/.config/zenith-web/logins-never`, the pipe's lines between the browser and zenith-web-options (`settings`, `clear
+  history`, `clear cookies`, `clear cache`, `logins`), the keys actions `options` (zenith-web) and `close`, `next_tab`,
+  `prev_tab`, `help` (zenith-web-options), and Zenix patch 0036's `zweb_form_sent` (NetSurf's copy is Zenix's own).
 - **D112 step 0 (Zenith's look, branch d112-zenith-prefs, 2026-12-19; docs/d112-zenith-prefs.md 2.3, 5):** libzt's
   `struct zt_theme` is back at its D74 size (it ends with `syn[11]`) and never grows again: programs allocate it.
   D108's `margin`, `bar` and `status` are the first fields of the new exported data `struct zt_look zt_lk` (appended

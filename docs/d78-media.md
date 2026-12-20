@@ -139,6 +139,9 @@ with the longs `c0L c0L c0R c0R`, built for rows 0-1 and 2-3.
 
 ## 5. The player's display path: `DPY_PIXELS` (displayd-zenith only)
 
+(D113: the request grew a 32-bit format, a drawn size and a clip for a browser's canvas frames, and is answered on a
+chip screen too, through the blitter: docs/d111-canvas-frames.md section 4.)
+
 A frame must reach the deep screen with one pass over its pixels. Today a program's pixels reach Zenith's server only
 as `IMG_ARGB` images: a frame would be converted to ARGB by the program (4 bytes a pixel written), copied into a new
 image by the server (4 more), blended into the deep screen (read 4, write 4) and freed: three copies of a 4-byte

@@ -14,7 +14,7 @@
 #include "zkr.h"
 
 #define HDR 104                         /* krstore.h's KR_HDR */
-#define FILEMAX (132 + 16384 + 16)      /* KR_FILEMAX */
+#define FILEMAX (132 + 32768 + 16)      /* KR_FILEMAX (version 2's, D110; a version 1 file is smaller) */
 #define LOCK_STALE 60                   /* seconds: an older lock is a writer that died */
 #define LOCK_WAIT 100                   /* tries, a tenth of a second apart */
 #define OLD_MAX 99                      /* store.old.1 .. store.old.99 */
@@ -136,6 +136,21 @@ ZKR_FILE int zkr_store_write(const unsigned char *b, u32 n)
     e = sys_rename(t, s);
     if (e < 0) sys_unlink(t);
     return e;
+}
+/* (D110) the version 1 store kept as store.v1 when it is first written as version 2 (for a system rolled back to a
+ * keyring that reads version 1 only); never over one -> 0, or the error (the change goes on without it) */
+ZKR_FILE int zkr_keep_v1(const unsigned char *b, u32 n)
+{
+    char p[ZPATH_MAX];
+    int e = store_path(0, p, sizeof p, "store.v1");
+    if (e) return e;
+    int fd = sys_open(p, O_WRONLY | O_CREAT | O_EXCL);
+    if (fd == -EEXIST) return 0;
+    if (fd < 0) return fd;
+    sys_chmod(p, 0600);
+    int w = sys_write(fd, b, n), c = sys_close(fd);
+    if (w != (int)n || c < 0) { sys_unlink(p); return w < 0 ? w : c < 0 ? c : -ENOSPC; }
+    return 0;
 }
 /* the store renamed to the first free store.old.N (never over one): 0 and its name in old, or the error */
 ZKR_FILE int zkr_keep_old(char *old, int room)
@@ -279,7 +294,13 @@ static int change(u32 type, u32 pre, u32 extra, u32 (*fill)(unsigned char *in, u
         char s[ZPATH_MAX];
         if (!store_path(0, s, sizeof s, "store")) sys_rename(old, s);
     }
-    if (r > 0) r = zkr_store_write(out, (u32)r) < 0 ? -EIO : 0;
+    if (r > 0) {
+        const unsigned char *f = in + pre + 4;      /* the file sent: version 1 written as 2 for the first time */
+        u32 fl = (u32)in[pre] << 24 | (u32)in[pre + 1] << 16 | (u32)in[pre + 2] << 8 | in[pre + 3];
+        if (fl > HDR && f[4] == 1 && r > HDR && out[4] == 2 && !old[0])
+            zkr_keep_v1(f, fl);
+        r = zkr_store_write(out, (u32)r) < 0 ? -EIO : 0;
+    }
 done:
     wfree(in, rm);
     free(out);

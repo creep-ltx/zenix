@@ -32,6 +32,10 @@ static void open_later(void *p)
 
 static int open_url_later(const char *url)
 {
+    if (!zweb_set.popups) {             /* (D110: the setting "popups no": the bar offers it instead) */
+        zweb_offer_tab(url);
+        return 0;
+    }
     char *u = strdup(url);
     if (!u || zweb_schedule(0, open_later, u) != NSERROR_OK) {
         free(u);

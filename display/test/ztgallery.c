@@ -43,6 +43,14 @@
  *                        drawn whole, changed in some blocks, under a window that goes, under an O_RFILL, with another
  *                        palette, with the pointer over it, doubled: every card pixel of it checked after each
  *                        ("ztgallery: pixcheck N steps, P pixels, W wrong")
+ *   pix32check           (D113) DPY_PIXELS' PIXF_ARGB32 (a canvas frame read from the program's memory): a 64 x 48
+ *                        picture stretched to 150 x 101, again inside a clip, with rows half see-through, every card
+ *                        pixel against the nearest-pixel model; and six bad requests refused
+ *                        ("ztgallery: pix32check N steps, P pixels, W wrong, R of 6 refused")
+ *   pixplanar            (D113) DPY_PIXELS on the chipset's screen (the classic display server, no -fb): an 8-bit
+ *                        picture of the screen's pen colours doubled, and a 32-bit one stretched and clipped, each
+ *                        pen's colour read back through DPY_REMOTE's RM_PIXELS against the nearest-pixel model
+ *                        ("ztgallery: pixplanar N steps, P pixels, W wrong")
  *   sessionuid UID       (D72) DPY_SESSION: UID's programs may use the desktop (its remote reads too)
  *   kitclick PART [DX|dbl] a click on a kit widget's part (head0, head1, edge0 dragged DX pixels, rowN, seg0, btn0,
  *                        canvas; dbl a double click)
@@ -705,6 +713,206 @@ static void pixcheck(void)
     settle();
     say("ztgallery: pixcheck %u steps, %u pixels, %u wrong\n", steps, px, bad);
 }
+/* D113: a 40-byte DPY_PIXELS request of PIXF_ARGB32 */
+static int px32(int id, const u32 *src, int bpr, int w, int h, int x, int y, int dw, int dh, int cx, int cy, int cw,
+                int ch, int size, int format)
+{
+    struct dpypixels q;
+    memset(&q, 0, sizeof q);
+    q.size = (unsigned short)size;
+    q.format = (unsigned char)format;
+    q.scale = 1;
+    q.data = (u32)src;
+    q.bpr = (unsigned short)bpr;
+    q.w = (unsigned short)w, q.h = (unsigned short)h;
+    q.dx = (short)x, q.dy = (short)y;
+    q.dw = (unsigned short)dw, q.dh = (unsigned short)dh;
+    q.cx = (short)cx, q.cy = (short)cy, q.cw = (unsigned short)cw, q.ch = (unsigned short)ch;
+    dpy_flush();
+    return dpy_call(DPY_PIXELS, (unsigned)id, (unsigned)&q, 0, 0);
+}
+static u32 g_over(u32 s, u32 d)         /* deep.c's over(): premultiplied s over d, rounded as dp_mul */
+{
+    u32 a = s >> 24, r = 0;
+    if (a == 255)
+        return s & 0xFFFFFF;
+    for (int k = 0; k < 24; k += 8) {
+        u32 t = ((d >> k) & 255) * (255 - a) + 128;
+        r |= (((s >> k) & 255) + ((t + (t >> 8)) >> 8)) << k;
+    }
+    return r & 0xFFFFFF;
+}
+static void pix32check(void)
+{
+    enum { PW = 64, PH = 48, DW = 150, DH = 101, X0 = 10, Y0 = 10 };
+    if (!fbrec || !fbrec->base || fbrec->bpp != 4) {
+        say("ztgallery: pix32check: no 32-bit pretend card\n");
+        return;
+    }
+    u32 *src = malloc(PW * PH * 4), *before = malloc(DW * DH * 4);     /* (the heap's: the gallery's own image
+                                                                         * stays small for the programs it runs) */
+    if (!src || !before) {
+        free(src);
+        free(before);
+        say("ztgallery: pix32check: no memory\n");
+        return;
+    }
+    struct dpycaps cp;
+    int id = dpy_caps(&cp) < 0 || !(cp.flags & DPYCAP_PIXELS32) ? -1 :
+             dpy_window(WK_NORMAL, "pix32check", 240, 120, 260, 180, 0);
+    if (id <= 0) {
+        say("ztgallery: pix32check: no DPYCAP_PIXELS32 or no window (%d)\n", id);
+        free(src);
+        free(before);
+        return;
+    }
+    dpy_fill(id, 0, 0, 260, 180, 0);
+    settle();
+    u32 steps = 0, px = 0, bad = 0, refused = 0;
+    for (int step = 0; step < 3; step++) {
+        for (int i = 0; i < PW * PH; i++)
+            src[i] = 0xFF000000u | (pc_rnd() & 0xFFFFFF);
+        if (step == 2)                  /* every third row half see-through (premultiplied: each gun at most 0x80) */
+            for (int y = 0; y < PH; y += 3)
+                for (int x = 0; x < PW; x++)
+                    src[y * PW + x] = 0x80000000u | (pc_rnd() & 0x7F7F7F);
+        struct dpyinfo in;
+        dpy_info(id, &in);
+        for (int y = 0; y < DH; y++)        /* (what is under it: the model's background) */
+            for (int x = 0; x < DW; x++) {
+                int X = in.ix + X0 + x, Y = in.iy + Y0 + y;
+                before[y * DW + x] = *(const u32 *)(const void *)((const u8 *)fbrec->base + (u32)Y * fbrec->bpr +
+                                                                  (u32)X * 4) & 0xFFFFFF;
+            }
+        int cx = step == 1 ? 40 : 0, cy = step == 1 ? 30 : 0, cw = step == 1 ? 60 : 0, ch = step == 1 ? 40 : 0;
+        int r = px32(id, src, PW * 4, PW, PH, X0, Y0, DW, DH, cx, cy, cw, ch, DPYPIXELS_D111, PIXF_ARGB32);
+        drawn();
+        if (r) {
+            say("ztgallery: pix32check step %d: refused (%d)\n", step, r);
+            bad++;
+            continue;
+        }
+        for (int y = 0; y < DH; y++)
+            for (int x = 0; x < DW; x++) {
+                int X = in.ix + X0 + x, Y = in.iy + Y0 + y;
+                if (X < 0 || Y < 0 || X >= (int)fbrec->width || Y >= (int)fbrec->height)
+                    continue;
+                u32 v = *(const u32 *)(const void *)((const u8 *)fbrec->base + (u32)Y * fbrec->bpr + (u32)X * 4) &
+                        0xFFFFFF;
+                int in_clip = !cw || (X0 + x >= cx && X0 + x < cx + cw && Y0 + y >= cy && Y0 + y < cy + ch);
+                u32 want = in_clip ? g_over(src[(y * PH / DH) * PW + x * PW / DW], before[y * DW + x])
+                                   : before[y * DW + x];
+                px++;
+                if (v != want && !bad++)
+                    say("ztgallery: pix32check step %d: the first wrong pixel at %d,%d: %06x for %06x\n", step, x,
+                        y, v, want);
+            }
+        steps++;
+    }
+    /* refused: the 28-byte form, a picture not 4-aligned, rows shorter than the picture, memory not the program's, a
+     * clip at a negative place, an 8-bit picture with a drawn size */
+    static const u8 pal8[4];
+    int r[6] = {
+        px32(id, src, PW * 4, PW, PH, 0, 0, 0, 0, 0, 0, 0, 0, DPYPIXELS_FIRST, PIXF_ARGB32),
+        px32(id, (const u32 *)(const void *)((const u8 *)src + 2), PW * 4, PW, PH - 1, 0, 0, 0, 0, 0, 0, 0, 0,
+             DPYPIXELS_D111, PIXF_ARGB32),
+        px32(id, src, PW * 2, PW, PH, 0, 0, 0, 0, 0, 0, 0, 0, DPYPIXELS_D111, PIXF_ARGB32),
+        px32(id, (const u32 *)16, PW * 4, PW, PH, 0, 0, 0, 0, 0, 0, 0, 0, DPYPIXELS_D111, PIXF_ARGB32),
+        px32(id, src, PW * 4, PW, PH, 0, 0, 0, 0, -1, 0, 10, 10, DPYPIXELS_D111, PIXF_ARGB32),
+        px32(id, (const u32 *)(const void *)pal8, 4, 4, 1, 0, 0, 8, 2, 0, 0, 0, 0, DPYPIXELS_D111, PIXF_PAL8),
+    };
+    for (int i = 0; i < 6; i++)
+        if (r[i] == -EINVAL || r[i] == -EFAULT)
+            refused++;
+        else
+            say("ztgallery: pix32check: bad request %d answered %d\n", i, r[i]);
+    dpy_destroy(id);
+    settle();
+    free(src);
+    free(before);
+    say("ztgallery: pix32check %u steps, %u pixels, %u wrong, %u of 6 refused\n", steps, px, bad, refused);
+}
+/* D113: the screen's pixels as 0x00RRGGBB through RM_PIXELS (root's): at most 16,384 a call */
+static int rm_read(int x, int y, int w, int h, u32 *o)
+{
+    int port = sys_port_find(DPY_PORTNAME);
+    struct dpyrpix p = { sizeof p, 0, (short)x, (short)y, (unsigned short)w, (unsigned short)h, (u32)o,
+                         (u32)w * (u32)h * 4 };
+    struct umsg m;
+    memset(&m, 0, sizeof m);
+    m.type = DPY_REMOTE;
+    m.a[0] = RM_PIXELS;
+    m.a[1] = (u32)&p;
+    dpy_flush();
+    return port < 0 ? port : sys_call(port, &m);
+}
+static void pixplanar(void)
+{
+    enum { PW = 64, PH = 48, DW = 150, DH = 101 };
+    u8 *m = malloc(PW * PH + (PW * PH + 256 + 2 * DW * DH) * 4);   /* (the heap's, as pix32check's) */
+    if (!m) {
+        say("ztgallery: pixplanar: no memory\n");
+        return;
+    }
+    u32 *src32 = (u32 *)(void *)m, *pal = src32 + PW * PH, *scrn = pal + 256, *before = scrn + DW * DH;
+    u8 *src8 = (u8 *)(before + DW * DH);
+    unsigned short pens[16];
+    int depth = dpy_palette(pens, 16);  /* (-> the screen's depth) */
+    int id = dpy_window(WK_NORMAL, "pixplanar", 60, 30, 340, 200, 0);
+    if (id <= 0 || depth <= 0) {
+        say("ztgallery: pixplanar: no window (%d) or pens (%d)\n", id, depth);
+        free(m);
+        return;
+    }
+    struct dpyinfo in;
+    int npen = depth >= 4 ? 16 : 1 << depth;
+    for (int i = 0; i < 256; i++) {     /* (every colour exactly a pen's: the nearest is that pen's colour) */
+        u16 v = pens[i % npen];
+        pal[i] = (u32)((v >> 8 & 15) * 17) << 16 | (u32)((v >> 4 & 15) * 17) << 8 | (u32)((v & 15) * 17);
+    }
+    dpy_fill(id, 0, 0, 340, 200, 0);
+    settle();
+    u32 steps = 0, px = 0, bad = 0;
+    for (int step = 0; step < 3; step++) {
+        for (int i = 0; i < PW * PH; i++) {
+            src8[i] = (u8)pc_rnd();
+            src32[i] = 0xFF000000u | pal[pc_rnd() & 255];
+        }
+        int X0 = 10, Y0 = 10, dw = step ? DW : PW * 2, dh = step ? DH : PH * 2;
+        int cx = step == 2 ? 40 : 0, cy = step == 2 ? 30 : 0, cw = step == 2 ? 60 : 0, ch = step == 2 ? 40 : 0;
+        dpy_info(id, &in);
+        if (rm_read(in.ix + X0, in.iy + Y0, dw, dh, before) < 0) {
+            say("ztgallery: pixplanar: RM_PIXELS refused\n");
+            bad++;
+            break;
+        }
+        int r = step == 0 ? dpy_pixels(id, src8, PW, PW, PH, pal, X0, Y0, 2)
+                          : px32(id, src32, PW * 4, PW, PH, X0, Y0, DW, DH, cx, cy, cw, ch, DPYPIXELS_D111, PIXF_ARGB32);
+        drawn();
+        if (r || rm_read(in.ix + X0, in.iy + Y0, dw, dh, scrn) < 0) {
+            say("ztgallery: pixplanar step %d: refused (%d)\n", step, r);
+            bad++;
+            continue;
+        }
+        for (int y = 0; y < dh; y++)
+            for (int x = 0; x < dw; x++) {
+                int in_clip = !cw || (X0 + x >= cx && X0 + x < cx + cw && Y0 + y >= cy && Y0 + y < cy + ch);
+                u32 want = !in_clip ? before[y * dw + x]
+                         : step == 0 ? pal[src8[(y / 2) * PW + x / 2]]
+                         : src32[(y * PH / dh) * PW + x * PW / dw] & 0xFFFFFF;
+                u32 v = scrn[y * dw + x] & 0xFFFFFF;
+                px++;
+                if (v != want && !bad++)
+                    say("ztgallery: pixplanar step %d: the first wrong pixel at %d,%d: %06x for %06x\n", step, x, y,
+                        v, want);
+            }
+        steps++;
+    }
+    dpy_destroy(id);
+    settle();
+    free(m);
+    say("ztgallery: pixplanar %u steps, %u pixels, %u wrong\n", steps, px, bad);
+}
 static void dump(const char *path)
 {
     struct hwfb *was = fbrec;
@@ -882,6 +1090,8 @@ static void command(char *line)
         say("ztgallery: kitclick %s %s\n", w[1], ok ? "done" : "unknown");
     }
     else if (!strcmp(w[0], "pixcheck")) pixcheck();
+    else if (!strcmp(w[0], "pix32check")) pix32check();
+    else if (!strcmp(w[0], "pixplanar")) pixplanar();
     else if (!strcmp(w[0], "overlay")) {      /* D72 5: a frameless window over everything, given the keys */
         int id = dpy_window(WK_OVERLAY, "pick", 100, 120, 200, 80, 0), id2 = dpy_window(WK_OVERLAY, "two", 0, 0, 10, 10, 0);
         dpy_fill(id, 0, 0, 200, 80, 1);

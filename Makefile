@@ -850,6 +850,15 @@ $(BUILD)/zs-settings.no: display/settings/settings.c display/zenith/zclock.h dis
 $(BUILD)/zs-settings.no: user/zkr.h user/krproto.h
 $(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/zkr.no $(BUILD)/zn-zclock.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
+# DESIGN D110 (docs/d110-web-options.md): zenith-web-options, Zenith Web's options window (ports/netsurf/zenix/
+# zoptions.c) over libzt, the browsers' settings file through their own zset.c (built here with libz) and the keyring's
+# client; in the package zenith-web
+$(BUILD)/zwo-zoptions.no $(BUILD)/zwo-zset.no: UCFLAGS += -ffixed-a5
+$(BUILD)/zwo-zoptions.no $(BUILD)/zwo-zset.no: $(BUILD)/zwo-%.no: ports/netsurf/zenix/%.c ports/netsurf/zenix/zset.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h user/zkr.h user/krproto.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Idisplay -Os -c $< -o $@
+$(BUILD)/zenith-web-options.uelf: $(BUILD)/zwo-zoptions.no $(BUILD)/zwo-zset.no $(BUILD)/zkr.no $(ZLDEPS)
+	$(ZLLINK)
+$(BUILD)/pkg/list: $(BUILD)/zenith-web-options.zx     # (the package zenith-web, tools/mkzup.py)
 # DESIGN D71 (docs/d71-zenith-tools.md): Zenith's small tools (display/ztools/), over libzt and the tools' shared
 # frame (zx.c). In the package zenith only (/bin/zenith-NAME)
 ZTOOLSZX := $(patsubst %,$(BUILD)/zenith-%.zx,calc monitor shot software mdview help archive connect pdf amiga) $(BUILD)/calday.zx

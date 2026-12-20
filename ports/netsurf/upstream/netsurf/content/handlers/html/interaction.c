@@ -1427,6 +1427,10 @@ mouse_action_drag_none(html_content *html,
 	    !fire_generic_dom_event(corestring_dom_submit,
 			mas.gadget.control->form->node, true, true)) {
 		mas.result.action = ACTION_NONE;
+		/* (Zenix patch 0036) a script's own login: the fields as it
+		 * read them */
+		zweb_form_sent(mas.gadget.control->form, content_get_url(c),
+				bw, false);
 	}
 
 	/* deferred actions that can cause this browser_window to be destroyed
@@ -1434,6 +1438,8 @@ mouse_action_drag_none(html_content *html,
 	 */
 	switch (mas.result.action) {
 	case ACTION_SUBMIT:
+		zweb_form_sent(mas.gadget.control->form, content_get_url(c),
+				bw, true);	/* (Zenix patch 0036) */
 		res = form_submit(content_get_url(c),
 				  browser_window_find_target(bw,
 							     mas.gadget.target,
@@ -1494,6 +1500,11 @@ html_mouse_action(struct content *c,
 {
 	html_content *html = (html_content *)c;
 	nserror res;
+	extern int html_sticky_point(html_content *html, int x, int y);
+
+	/* (Zenix patch 0035) a click on a sticky box drawn moved down: the
+	 * place in it as laid out */
+	y = html_sticky_point(html, x, y);
 
 	/* handle open select menu */
 	if (html->visible_select_menu != NULL) {

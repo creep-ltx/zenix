@@ -6,15 +6,18 @@
  *    one fill past 4096 pixels or a picture's part outside it, and a page is far larger than a window.
  *  - The server has no line, polygon or circle orders: those are spans of fills (web pages are mostly rectangles and
  *    text).
- *  - Fonts: sans-serif, serif, cursive, fantasy are Go; bold (600 or more) Go Medium; monospace Go Mono. The font
+ *  - Fonts: sans-serif, cursive, fantasy are font-sans, serif font-serif, monospace font-mono (D110: the settings;
+ *    Go, Go and Go Mono by default); bold (600 or more) NAME-medium or NAME-bold (Go Medium). The font
  *    whose em is the CSS size (zfont.h; each new size costs the server a ttf2font run once); the browser holds at most OWNFONTS of its own
  *    (the least recently used given back), and the kit's own fonts are used, never freed, where they match. Widths of
  *    Latin-1 from the font's table (no message), wider code points asked once each and remembered. */
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "zt.h"
 
 #include "utils/errors.h"
@@ -365,6 +368,40 @@ static plot_font_style_t last_style;
 
 static void wide_forget(int font);
 
+/* (D110) the settings' faces: font-mono for monospace, font-serif for serif, font-sans for the others; bold is
+ * NAME-medium or NAME-bold when installed, else NAME (Go: go-medium); a face not installed is Go's. Asked once a name
+ * (a file's look), again when the setting changes */
+#define TTF_DIR "/usr/share/fonts/truetype/"
+static int ttf_there(const char *name)
+{
+    char p[96];
+    return snprintf(p, sizeof p, TTF_DIR "%s.ttf", name) < (int)sizeof p && access(p, R_OK) == 0;
+}
+static const char *face(int family, int bold)
+{
+    static char want[3][24], got[3][2][32];
+    int k = family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : family == PLOT_FONT_FAMILY_SERIF ? 1 : 0;
+    const char *w = k == 2 ? zweb_set.font_mono : k == 1 ? zweb_set.font_serif : zweb_set.font_sans;
+    if (!w[0]) w = k == 2 ? "go-mono" : "go";
+    if (strcmp(want[k], w)) {
+        snprintf(want[k], sizeof want[k], "%s", w);
+        int std = !strcmp(w, "go") || !strcmp(w, "go-mono") || !ttf_there(w);
+        if (std) {                      /* (Go's own: its medium for bold, Go Mono without one, as before D110) */
+            snprintf(got[k][0], sizeof got[k][0], "%s", k == 2 ? "go-mono" : "go");
+            snprintf(got[k][1], sizeof got[k][1], "%s", k == 2 ? "go-mono" : "go-medium");
+            if (strcmp(w, got[k][0])) zweb_log("font %s not installed: Go", w);
+        } else {
+            snprintf(got[k][0], sizeof got[k][0], "%s", w);
+            snprintf(got[k][1], sizeof got[k][1], "%s-medium", w);
+            if (!ttf_there(got[k][1])) {
+                snprintf(got[k][1], sizeof got[k][1], "%s-bold", w);
+                if (!ttf_there(got[k][1])) snprintf(got[k][1], sizeof got[k][1], "%s", w);
+            }
+        }
+    }
+    return got[k][bold];
+}
+
 static struct pfont *font_for(const plot_font_style_t *s)
 {
     if (last_font && last_style.size == s->size && last_style.weight == s->weight &&
@@ -372,7 +409,7 @@ static struct pfont *font_for(const plot_font_style_t *s)
         last_font->use = ++fuse;
         return last_font;
     }
-    const char *name = s->family == PLOT_FONT_FAMILY_MONOSPACE ? "go-mono" : s->weight >= 600 ? "go-medium" : "go";
+    const char *name = face(s->family, s->weight >= 600);    /* (D110: the settings' faces) */
     int size = zfont_lines(s->size, PLOT_STYLE_RADIX);      /* (zfont.h: shared with the PC's render harness) */
     /* (D93: no scale of its own here; NetSurf's redraw passes the size times the page's scale, which is the
      * desktop's, zweb.c, and its layout measures at 1x) */
@@ -703,6 +740,7 @@ struct bitmap {
     bool opaque;
     unsigned *px;                       /* A R G B premultiplied (bitmap_set_format), w * h */
     int img, iw, ih;                    /* the server's copy (0: none) at iw x ih */
+    unsigned nmod;                      /* (D113) times changed: a canvas drawn again and again goes by DPY_PIXELS */
     struct bitmap *prev, *next;         /* uploaded, the most recently drawn first */
 };
 static struct bitmap *up_head;
@@ -766,7 +804,13 @@ static unsigned char *b_buffer(void *v) { return (unsigned char *)((struct bitma
 static size_t b_rowstride(void *v) { return (size_t)((struct bitmap *)v)->w * 4; }
 static int b_width(void *v) { return ((struct bitmap *)v)->w; }
 static int b_height(void *v) { return ((struct bitmap *)v)->h; }
-static void b_modified(void *v) { up_free(v); }
+static void b_modified(void *v)
+{
+    struct bitmap *b = v;
+    if (b->nmod < 255)
+        b->nmod++;
+    up_free(b);
+}
 static nserror b_render(struct bitmap *b, struct hlcache_handle *c) { (void)b; (void)c; return NSERROR_NOT_IMPLEMENTED; }
 
 static struct gui_bitmap_table bitmap_table = {
@@ -900,8 +944,46 @@ static nserror p_bitmap(const struct redraw_context *ctx, struct bitmap *b, int 
             return NSERROR_OK;
         }
     }
-    static int nostretch = -1;
+    static int nostretch = -1, nopixels = -1;
     if (nostretch < 0) nostretch = getenv("ZWEB_NOSTRETCH") != NULL;
+    if (nopixels < 0) nopixels = getenv("ZWEB_NOPIXELS") != NULL;
+    if (!rx && !ry && b->nmod >= 2 && !nopixels && w <= 4096 && h <= 4096 && (long)b->w * b->h <= DPYPIX_MAX &&
+        x >= -4096 && y >= -4096 && x <= 4095 && y <= 4095) {
+        /* (D113, docs/d111-canvas-frames.md 2) a picture changed again and again (a canvas animation's frame): the
+         * server reads it out of our memory and stretches it onto the window in one pass (DPY_PIXELS' PIXF_ARGB32),
+         * no copy sent and none kept in the server; the plotter's clip goes with it. ZWEB_NOPIXELS=1: the upload */
+        zp_frac();
+        if (zp_caps & DPYCAP_PIXELS32) {
+            int cx0 = C_x0 < 0 ? 0 : C_x0, cy0 = C_y0 < 0 ? 0 : C_y0;
+            if (C_x1 <= cx0 || C_y1 <= cy0)
+                return NSERROR_OK;
+            struct dpypixels q;
+            memset(&q, 0, sizeof q);
+            q.size = sizeof q;
+            q.format = PIXF_ARGB32;
+            q.scale = 1;
+            q.data = (unsigned)b->px;
+            q.bpr = (unsigned short)(b->w * 4);
+            q.w = (unsigned short)b->w;
+            q.h = (unsigned short)b->h;
+            q.dx = (short)x;
+            q.dy = (short)y;
+            q.dw = (unsigned short)w;
+            q.dh = (unsigned short)h;
+            q.cx = (short)cx0;
+            q.cy = (short)cy0;
+            q.cw = (unsigned short)(C_x1 - cx0);
+            q.ch = (unsigned short)(C_y1 - cy0);
+            uint64_t t0 = zweb_clock_us();
+            dpy_flush();                /* (the orders before it drawn first: it is drawn when it arrives) */
+            int r = b->w * 4 <= 65535 ? dpy_call(DPY_PIXELS, (unsigned)P_win, (unsigned)&q, 0, 0) : -EINVAL;
+            zplot_up_us += zweb_clock_us() - t0;
+            if (r == 0)
+                return NSERROR_OK;
+            zweb_log("picture: DPY_PIXELS %d x %d refused (%d): uploaded instead", b->w, b->h, r);
+            nopixels = 1;
+        }
+    }
     if (!rx && !ry && (w != b->w || h != b->h) && w <= 4096 && h <= 4096 && !nostretch &&
         x >= -32768 && y >= -32768 && x <= 32767 && y <= 32767) {
         /* (D109) a picture drawn at another size (a canvas animation's 320 x 256 frame on a 545 x 436 box): sent at

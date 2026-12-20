@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Tailwind 4 shop layout</title>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- D113: a shop's front page patterns without its scripts (written for the harness): the preflight's selector list
+     with ::backdrop (its margin: 0 for every element), a column of the page whose middle part holds a row of cards
+     wider than the window (the column's items stay the window's width), the page's background in a fixed box behind
+     everything (z-index: -10, after the header in the source), cards in list items of a flex row (each item's
+     automatic minimum: its card's width), a 120-pixel picture box beside a heading in a centred row, and text
+     shadows (an offset copy in the shadow's colour; a blur is not drawn), product pictures with object-fit and
+     object-position (contain, cover cut to its box, cover from the left, none) -->
+<style>
+*, :after, :before, ::backdrop { box-sizing: border-box; margin: 0; padding: 0 }
+body { font: 16px sans-serif; color: #123 }
+.page { display: flex; flex-direction: column; min-height: 100vh }
+.bg { position: fixed; inset: 0; z-index: -10; background: #e8eef6 }
+header { background: #fff; height: 56px; display: flex; align-items: center; justify-content: space-between;
+         padding: 0 12px }
+.logo { width: 96px; height: 28px; background: #e04020 }
+.menu { width: 36px; height: 36px; border-radius: 18px; background: #c0d0e0 }
+.banner { display: flex; justify-content: center; background: #702030; color: #fff; padding: 8px 0 }
+.hero { display: flex; justify-content: center; padding: 24px 0 }
+.hero-row { display: flex; align-items: center; gap: 12px }
+.pic { width: 120px; height: 120px; background: #f04080; flex-shrink: 0 }
+h1 { font-size: 40px; white-space: pre-line; line-height: 1.1 }
+.deals { padding: 0 12px }
+.scroll { overflow-x: scroll; padding: 8px 0 }
+ul { display: flex; list-style: none }
+li { padding-left: 12px }
+.w-cards li > * { width: 180px }
+.card { height: 120px; background: #fff; border: 1px solid #99a }
+footer { background: #fff; padding: 16px 12px }
+.shadow { font-size: 28px; color: #fff; text-shadow: 2px 3px 0 #203060 }
+.fits { display: flex; gap: 10px; padding: 10px; background: #fff }
+.fits img { width: 100px; height: 100px; background: #ddd }
+.shadow2 { font-size: 20px; color: #204080; text-shadow: rgba(200, 40, 40, 0.5) 3px 3px 2px }
+</style></head><body>
+<div class="page">
+  <header id="hdr"><div class="logo" id="logo"></div><div class="menu" id="menu"></div></header>
+  <a class="banner" id="banner">Adventskalender: vinn 1 000 kr!</a>
+  <div id="main">
+    <div class="bg" id="bg"></div>
+    <section class="hero" id="hero"><div class="hero-row" id="herorow"><div class="pic" id="pic"></div>
+      <h1 id="h1">Handla smartare
+än någonsin</h1></div></section>
+    <section class="deals" id="deals"><h2 id="h2">Dagens fynd</h2>
+      <div class="w-cards scroll" id="scroll"><ul id="ul">
+        <li id="li1"><div class="card" id="c1">Hörlurar</div></li><li id="li2"><div class="card" id="c2">Robot</div></li>
+        <li><div class="card">Jacka</div></li><li><div class="card">Kamera</div></li><li><div class="card">Lampa</div></li>
+        <li id="li6"><div class="card" id="c6">Klocka</div></li>
+      </ul></div></section>
+  </div>
+  <div class="fits" id="fits"><img src="wide.gif" style="object-fit: contain" id="f1"><img src="wide.gif"
+    style="object-fit: cover" id="f2"><img src="wide.gif" style="object-fit: cover; object-position: left top" id="f3"><img
+    src="wide.gif" style="object-fit: none; object-position: 20% 50%" id="f4"></div>
+  <p class="shadow" id="sh1">Fynd i skuggan</p><p class="shadow2" id="sh2">Rött skimmer</p>
+  <footer id="foot">Om oss · Villkor · Kontakt</footer>
+</div>
+</body></html>

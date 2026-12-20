@@ -1613,6 +1613,28 @@ static void layout_minmax_block(
 		assert(0);
 	}
 
+	/* (Zenix patch 0035) a flex item's given width is its contribution
+	 * too while its flex-basis is auto (the width is then its basis): an
+	 * <object> of 120 x 120 pixels whose picture is missing counted 0 in
+	 * its row, so the heading beside it wrapped word by word */
+	if (block->type != BOX_TABLE_CELL && lh__box_is_flex_item(block) &&
+			wtype == CSS_WIDTH_SET && wunit != CSS_UNIT_PCT &&
+			wunit != CSS_UNIT_CALC && block->style != NULL) {
+		css_fixed bl = 0;
+		css_unit bu = CSS_UNIT_PX;
+		if (css_computed_flex_basis(block->style, &bl, &bu) ==
+				CSS_FLEX_BASIS_AUTO) {
+			/* (its minimum: the smaller of the two, as CSS's
+			 * automatic minimum of a flex item) */
+			max = FIXTOINT(css_unit_len2device_px(block->style,
+					&content->unit_len_ctx, width, wunit));
+			if (min > max)
+				min = max;
+			using_max_border_box = bs == CSS_BOX_SIZING_BORDER_BOX;
+			using_min_border_box = using_max_border_box;
+		}
+	}
+
 	/* fixed width takes priority */
 	if (block->type != BOX_TABLE_CELL && !lh__box_is_flex_item(block)) {
 		bool border_box = bs == CSS_BOX_SIZING_BORDER_BOX;
@@ -6224,7 +6246,26 @@ layout_position_absolute(struct box *box,
 						CSS_POSITION_ABSOLUTE ||
 				 css_computed_position(c->style) ==
 						CSS_POSITION_FIXED)) {
-			if (!layout_absolute(c, containing_block,
+			if (css_computed_position(c->style) ==
+					CSS_POSITION_FIXED &&
+					content->layout != NULL &&
+					content->unit_len_ctx.viewport_height > 0) {
+				/* (Zenix patch 0035) a fixed box's containing
+				 * block is the view (the page's width, the
+				 * window's height), not its nearest positioned
+				 * ancestor: a "fixed inset-0" background was
+				 * the whole page tall, or its parent's size */
+				struct box vp = *content->layout;
+				int ax, ay;
+				box_coords(box, &ax, &ay);
+				vp.x = vp.y = 0;
+				vp.height = FIXTOINT(content->unit_len_ctx.
+						viewport_height);
+				vp.padding[TOP] = vp.padding[BOTTOM] = 0;
+				vp.padding[LEFT] = vp.padding[RIGHT] = 0;
+				if (!layout_absolute(c, &vp, ax, ay, content))
+					return false;
+			} else if (!layout_absolute(c, containing_block,
 					cx, cy, content))
 				return false;
 			if (!layout_position_absolute(c, c, 0, 0, content))
