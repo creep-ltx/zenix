@@ -897,7 +897,13 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   (every pixel against the model in the three themes, at 32, 16 and 8 bits) PASS in an earlier run of the same day.
 - zsession-test (at 50a0fc35): 23 of 25 PASS, among them the bottom panel and step 11's resend ("the style sent
   again (no pictures) in 553 ms", against about 6 s for a publish); two FAIL: after switching back to Daylight an
-  8 x 2 block at the screen's corner (0,0) keeps Undercity's panel colour (32 pixels; 80 at 8 bits). Being checked
-  against main.
+  8 x 2 block at the screen's corner (0,0) keeps Undercity's panel colour (32 pixels; 80 at 8 bits). Main passes.
+  Narrowed down (2026-12-20, 3-minute runs at low load): the screen's top 1-7 rows, the whole width, are not on the
+  card at the dump although the panel window is at 0,0 and drew them (said by RM_WINS and the session's own log).
+  "Daylight again" passes when the test waits 3 s instead of 300 ms (a timing race); the 8-bit start's first 4 rows
+  stay wrong even after 9.5 s. Bisected to 76b54567 (step 7/8's first part); with that commit's parent theme.c it
+  passes, without bg_publish it still fails, with main's session code over this kit it still fails. The number of
+  wrong pixels varies run to run (16-112), so the change shifts timing and exposes something in the server's push to
+  the card (displayd's held show after a theme change or the D78 kept picture). Open.
 - zt-draw-check PASS (61 functions to convert).
 - zmail-test fails the same ten checks on main (TLS out of memory on the 8 MB machine: not D112's).
