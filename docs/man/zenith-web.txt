@@ -165,10 +165,10 @@ DESCRIPTION
     the start and the quickest is used (render-pick fastest), or the
     first that answers in the list's order (order); when it goes away
     the next one opens the page again. It also runs without a graphics
-    card: on the chipset's screen (up to 16 colours: 4 planes) the server
-    dithers the page to the screen's own pens. Pages rendered externally always run their
-    scripts (on the server); sound stays silent and downloads are
-    refused in this first version.
+    card: on the chipset's screen (up to 16 colours: 4 planes) the
+    server dithers the page to the screen's own pens. Pages rendered
+    externally always run their scripts (on the server); sound stays
+    silent and downloads are refused in this first version.
 
     No encryption yet: the pictures, the addresses and what is typed
     into a page, passwords too, cross the network in the clear. Use it
