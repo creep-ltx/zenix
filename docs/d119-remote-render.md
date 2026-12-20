@@ -326,10 +326,55 @@ types 1-6, 16-29, 32-44; the TCP port 8119 (a default, settable); the PC program
 5. Docker, the systemd unit, Windows and macOS builds, the install guide and the man pages.
 6. The side-by-side pictures for the partner (a big site natively, externally and in Firefox).
 
-## 13. Open questions (for the main session)
+## 13. Open questions, answered (the main session, 2026-12-20)
 
-1. Passwords in the clear on the home network in the first round (section 8): acceptable until TLS, with the guide
-   saying so? (Proposed: yes; TLS next.)
-2. Downloads refused in the first round (proposed), or passed on after a confirmation now?
-3. Sound stays on the PC (silent) in the first round (proposed): a later step could send Web Audio's or a video's
-   sound as Zenix's sound stream.
+1. Passwords in the clear on the home network in the first round: **yes**, but the Rendering tab and the man page say
+   so plainly; TLS comes in the next round.
+2. Downloads: **refused** in the first round.
+3. Sound: **silent** in the first round.
+4. A separate viewer behind zenith-web's hand-over: **yes**, as long as the user only ever sees one browser (the same
+   window behaviour, menus, keys, bookmarks, history and settings).
+5. Docker: a Dockerfile and a compose file for Portainer, multi-arch friendly, Firefox from the distribution, a user
+   without root, the token from an environment variable or a mounted file, port 8119; the main session builds and
+   runs the image on the NAS. The systemd user unit reads the token from a file in `~/.config` (mode 600).
+
+## 14. As built (2026-12-20, branch `d119-remote-render`)
+
+Revision 2. What differs from sections 1-13, and what was measured.
+
+**The server** (`remote/`, Go, standard library only; *verified* on the PC by `go test` and
+`tools/render-host-test.sh`): `main.go` (options, the token, sessions, the hello), `bidi.go` (Firefox started on a
+port the server chooses, WebDriver BiDi), `ws.go` (the WebSocket client), `session.go` (a session: tabs, input,
+captures, the maps), `frame.go` and `lz4.go` (the picture), `page.go` (the page's own scripts), `client.go` (the PC's
+test client, `-client`, and `-ping`). Changes from the design:
+- **Coding 2, the LZ4 block format, was added and the client says which codings it decodes** (`C_HELLO`'s flags: 1
+  runs, 2 LZ4; 0 raw only). Measured on the test page's 640 x 400 view: runs 108,647 bytes (0.42 a pixel: anti-aliased
+  text breaks them), LZ4 22,088 (0.086). The server picks the smallest of raw, runs and LZ4 per rectangle. LZ4's
+  offsets are its format's (low byte first); the decoder is byte loops as the runs' (`zrdec.c`, -O2).
+- In mode 0, `C_HELLO`'s pens field carries the colours a rectangle may have (`render-colours`): 16 gives 55 KB
+  instead of 70 KB on an 800 x 560 news page.
+- Firefox is started with a port of the server's choosing (not port 0 and its printed line: a Windows GUI build may
+  not write to a pipe).
+- Captures: 30, 120, 300, 800 and 1600 ms after input or an event, every 250 ms while the page loads, then at the
+  client's rate while it changes, halving to every 2 s and stopping after 30 s of stillness.
+- `ZWR_DUMP=DIR` (tests only) writes Firefox's last picture of each session; `-client ... -ref FILE` compares.
+
+**The viewer** (`ports/netsurf/zenix/zremote.c`, 65 KB on disk with the C library's parts; `zrdec.c`; built by
+`netsurf.mk` without NetSurf): as section 3, plus:
+- Several URLs open as tabs on the server (`-t N` shows the Nth), as zenith-web's hand-over passes them; one tab is
+  shown at a time and Ctrl+Tab steps through them (no tab bar yet).
+- The keys file is zenith-web's: both programs know every action (two new: `render_switch`, F7, and `render_site`),
+  so a file either writes is the other's.
+- The settings and the two lists live in `zset.c` (shared by both browsers and the options program): an enum setting
+  may have more than two words now; `zset_servers`, `zset_servers_write`, `zset_host`, `zset_site_listed`,
+  `zset_site_set` (*verified* by `tools/host/zset-test.sh`).
+- `zstore.c` is built a second time without the cookies (`ZWEB_REMOTE`): the render server's Firefox keeps those.
+
+**zenith-web:** `-R`; `render every`, or a listed start page, hands over before NetSurf starts; a listed site opened
+later hands every tab over (`gw_set_url`); Page > "Render externally" (F7) and "Always render this site externally"
+(a check mark). A failed start of the viewer starts zenith-web again with `-R`.
+
+**zenith-web-options:** the tab Rendering (section 7), and `-t rendering`.
+
+**Not built (later steps):** TLS; downloads passed on; sound; a tab bar in the viewer; pointer shapes; a kept copy of
+the picture on the Amiga (an uncovered part is asked for again, `C_REFRESH`).

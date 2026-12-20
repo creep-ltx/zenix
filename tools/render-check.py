@@ -5,6 +5,7 @@ rendering in FS-UAE (68020), the render server on the PC.
 
     render-check.py script HP           ztgallery's script (the desktop part); HP the test pages' port on the PC
     render-check.py serial              the serial console's script
+    render-check.py sitescript URL      (RT_SITE) a big site externally, then natively; siteserial its console
     render-check.py check OUT SERIAL SERVERLOG   the checks and the figures (an emulator's)
 """
 import os
@@ -67,6 +68,7 @@ def script(hp):
     s += dump("first")
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % FIELD, "sleep 3000"]
     s += typ("hello amiga") + ["sleep 1500"] + dump("typing") + typ("\n") + ["sleep 15000"] + dump("typed")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % (PAGE[0] + 560, PAGE[1] + 60), "sleep 4000"]   # (the field left)
     s += ["moveto %d %d" % (IN[0] + LINK[0] - PAGE[0], IN[1] + LINK[1] - PAGE[1]), "sleep 3000"] + dump("hover")
     s += key(0x40, None, 15000) + dump("scrolled")           # Space: a page down
     s += key(0x40, None, 15000)
@@ -77,6 +79,26 @@ def script(hp):
     normal, _ = keycodes.keymap("sv")
     s += key(normal.index(ord("q")), CTRL, 4000)
     s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    print("\n".join(s))
+
+
+def sitescript(url):
+    """RT_SITE: a big site externally, then the same page natively (F7), for the side-by-side pictures"""
+    s = ["session", "sleep 1500"]
+    s += ["run /bin/zenith-web-remote -v -at %d %d %s" % (FRAME + (url,)), "sleep 240000"] + dump("site-external")
+    s += key(0x56, None, 900000) + dump("site-native")
+    normal, _ = keycodes.keymap("sv")
+    s += key(normal.index(ord("q")), CTRL, 4000)
+    s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    print("\n".join(s))
+
+
+def siteserial():
+    s = ["wait zenix:/# 150", "sleep 2"]
+    s += send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
+    s += send("/bin/ztgallery -fb %dx%dx4 -s /root/rt/site.txt" % (W, H)) + ["wait zenith: leaving 6000", "sleep 8"]
+    s += mark(2, "sync")
+    s += ["sleep 2", "shot end"]
     print("\n".join(s))
 
 
@@ -147,5 +169,9 @@ if __name__ == "__main__":
         script(sys.argv[2])
     elif sys.argv[1] == "serial":
         serial()
+    elif sys.argv[1] == "sitescript":
+        sitescript(sys.argv[2])
+    elif sys.argv[1] == "siteserial":
+        siteserial()
     elif sys.argv[1] == "check":
         sys.exit(1 if checks(sys.argv[2], sys.argv[3], sys.argv[4]) else 0)

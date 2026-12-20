@@ -9,6 +9,8 @@
 # page's script sets the title), the pointer over a link (the status line), Space and Ctrl+Up (scrolls), a click on
 # the link (the second page), F7 (the page back in zenith-web). tools/render-check.py checks the programs' -v lines,
 # the screenshots and the server's log, and says the frames' times and bytes (an emulator's figures).
+# RT_SITE=URL: a second boot (64 MB on Zorro III) shows that live site externally, then natively (F7), and keeps
+# Firefox's own picture (OUT/rt-site-firefox.png): the side-by-side pictures (GET only). RT_ONLY=site: that boot alone.
 # Screenshots: OUT/rt-*.png, copied to ZT_SHOTS as render-*.png when set.
 # usage: tools/render-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; needs Go and Firefox)
 cd "$(dirname "$0")/.." || exit 1
@@ -38,12 +40,17 @@ python3 -m http.server "$P1" --bind 127.0.0.1 --directory remote/testdata >"$OUT
 HP=$!
 S=$OUT/srv; rm -rf "$S"; mkdir -p "$S"
 head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$S/token"
-"$OUT/zenith-render" -listen "127.0.0.1:$P2" -data "$S" -token-file "$S/token" -v >"$OUT/server.log" 2>&1 &
+mkdir -p "$OUT/ff"
+ZWR_DUMP="$OUT/ff" "$OUT/zenith-render" -listen "127.0.0.1:$P2" -data "$S" -token-file "$S/token" -v >"$OUT/server.log" 2>&1 &
 SP=$!
 D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
 python3 tools/render-check.py script "$P1" > "$D/s.txt" || exit 1
 python3 tools/render-check.py serial > "$OUT/rt-script.txt" || exit 1
+if [ -n "$RT_SITE" ]; then
+    python3 tools/render-check.py sitescript "$RT_SITE" > "$D/site.txt" || exit 1
+    python3 tools/render-check.py siteserial > "$OUT/rs-script.txt" || exit 1
+fi
 printf 'auto eth0\niface eth0 inet dhcp\n    driver a2065\n' > "$D/interfaces"
 printf '127.0.0.1\tlocalhost\n' > "$D/hosts"
 cat > "$D/setup.sh" <<'EOF'
@@ -58,7 +65,7 @@ printf '# the render test\npc 10.0.2.2:%s %s\n' "$P2" "$(cat "$S/token")" > "$D/
 R=ports/netsurf/upstream/netsurf/resources
 {
     echo "mkdir /root/rt"; echo "mkdir /etc/network"
-    for f in s.txt setup.sh; do echo "write $D/$f /root/rt/$f"; done
+    for f in s.txt setup.sh site.txt; do [ -f "$D/$f" ] && echo "write $D/$f /root/rt/$f"; done
     echo "rm /etc/network/interfaces"; echo "write $D/interfaces /etc/network/interfaces"
     echo "rm /etc/hosts"; echo "write $D/hosts /etc/hosts"; echo "sif /etc/hosts mode 0100644"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
@@ -84,8 +91,25 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2065.fs-uae"
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py \
     "$OUT/a2065.fs-uae" "$OUT/rt.fs-uae" || exit 1
-ZOOMOUT=0 SHOT_LIMIT=4000 timeout -k 20 4100 python3 tools/shot.py "$OUT/rt.fs-uae" "$OUT/rt-script.txt" "$OUT/rt" \
-    >"$OUT/shot.log" 2>&1
+if [ "$RT_ONLY" != site ]; then
+    ZOOMOUT=0 SHOT_LIMIT=4000 timeout -k 20 4100 python3 tools/shot.py "$OUT/rt.fs-uae" "$OUT/rt-script.txt" "$OUT/rt" \
+        >"$OUT/shot.log" 2>&1
+fi
+if [ -n "$RT_SITE" ]; then
+    ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=65536" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py \
+        "$OUT/a2065.fs-uae" "$OUT/rs.fs-uae" || exit 1
+    ZOOMOUT=0 SHOT_LIMIT=6000 timeout -k 20 6100 python3 tools/shot.py "$OUT/rs.fs-uae" "$OUT/rs-script.txt" "$OUT/rs" \
+        >"$OUT/shot-site.log" 2>&1
+    last=$(ls -t "$OUT"/ff/session*-last.png 2>/dev/null | head -1)
+    [ -n "$last" ] && cp "$last" "$OUT/rt-site-firefox.png"
+    for f in site-external site-native; do
+        debugfs -R "dump /root/rt/rt-$f.raw $OUT/rt-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
+        [ -s "$OUT/rt-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/rt-$f.raw" 1024 640 4 "$OUT/rt-$f.png" >/dev/null 2>&1
+    done
+    tr -d '\r' < "$OUT/rs.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$OUT/rs-serial-all.txt"
+    grep -a -E 'zenith-web(-remote)?: (frame|page|hello|server|received|handing|url|page done)' "$OUT/rs-serial-all.txt" | sed 's/^/  site: /' | head -60
+    [ "$RT_ONLY" = site ] && exit 0
+fi
 LA=$OUT/rt-serial-all.txt; tr -d '\r' < "$OUT/rt.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
 for f in first typing typed hover scrolled top second native; do
     debugfs -R "dump /root/rt/rt-$f.raw $OUT/rt-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
