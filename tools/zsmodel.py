@@ -169,11 +169,11 @@ def check(argv):
     want, geo = model(th, wins, W, H)
     # the panel's height as the session said it last before the dump (D108 step 3, D112: from the font and the
     # settings); an older session's log: 8 units
-    ph = 32
+    ph, py = 32, 0
     for ln in lines[:end]:
         m = re.search(r'zenith: panel (\d+) high at (\d+)', ln)
         if m:
-            ph = int(m.group(1))
+            ph, py = int(m.group(1)), int(m.group(2))
     skip = np.zeros((H, W), bool)
     if ptr:
         skip[max(ptr[1] - 4, 0):ptr[1] + 36, max(ptr[0] - 4, 0):ptr[0] + 36] = True
@@ -187,10 +187,11 @@ def check(argv):
         skip[max(y, 0):y + h, max(x, 0):x + w] = True
     # the panel: its own model is its colour and the border line; its text and buttons are skipped (what is checked:
     # the line, the left margin, the right margin)
-    want[:ph - 1, :] = th.col['panel']
-    want[ph - 1, :] = th.col['border']
+    o = 1 if py else 0                  # (D112 step 6: at the bottom, its line on top)
+    want[py + o:py + o + ph - 1, :] = th.col['panel']
+    want[py if py else ph - 1, :] = th.col['border']
     pskip = np.zeros((H, W), bool)
-    pskip[:ph - 1, 8:W - 8] = True
+    pskip[py + o:py + o + ph - 1, 8:W - 8] = True
     skip |= pskip
     want = zm.to_card(want, bpp, th.pens())
     bad = (got != want) & ~skip

@@ -8,6 +8,7 @@
 
 struct zw zws[NZW];
 int cur_ws = 1, focus_id, panel_id, desk_id, panel_h, verbose;
+int panel_y, area_y0, area_y1;
 volatile int quit;
 static int drag_mode;                   /* DRAG_OUTLINE or 0 (whole): the setting "drag", auto by the CPU */
 
@@ -93,22 +94,22 @@ static int fb(void) { return zt_th.frame[3]; }
 static void place_new(struct zw *w, const struct dpyev *e)
 {
     static int casc;
-    int iw = e->w, ih = e->h, room = dpy_h - panel_h;
+    int iw = e->w, ih = e->h, room = area_y1 - area_y0;
     if (fl() + iw + fr() > dpy_w) iw = dpy_w - fl() - fr();
     if (ft() + ih + fb() > room) ih = room - ft() - fb();
     int x = e->x >= 0 ? e->x : 40 + 28 * (casc % 8);
-    int y = e->y >= panel_h ? e->y : panel_h + 16 + 24 * (casc % 8);
+    int y = e->y >= area_y0 ? e->y : area_y0 + 16 + 24 * (casc % 8);
     if (e->x < 0) casc++;
     if (x + fl() + iw + fr() > dpy_w) x = dpy_w - fl() - iw - fr();
-    if (y + ft() + ih + fb() > dpy_h) y = dpy_h - ft() - ih - fb();
+    if (y + ft() + ih + fb() > area_y1) y = area_y1 - ft() - ih - fb();
     if (x < 0) x = 0;
-    if (y < panel_h) y = panel_h;
+    if (y < area_y0) y = area_y0;
     dpy_call(DPY_WM_PLACE, (u32)w->id, (u32)(u16)x << 16 | (u16)y, (u32)iw << 16 | (u32)ih, 0);
 }
 void place_own(int id, int w, int h)
 {
-    int x = (dpy_w - w - fl() - fr()) / 2, y = panel_h + (dpy_h - panel_h - h - ft() - fb()) / 4;
-    if (y < panel_h) y = panel_h;
+    int x = (dpy_w - w - fl() - fr()) / 2, y = area_y0 + (area_y1 - area_y0 - h - ft() - fb()) / 4;
+    if (y < area_y0) y = area_y0;
     dpy_call(DPY_WM_PLACE, (u32)id, (u32)(u16)(x < 0 ? 0 : x) << 16 | (u16)y, (u32)w << 16 | (u32)h, 0);
     focus_win(id);
 }
@@ -175,8 +176,8 @@ static void zoom(int id)
         w->zoomed = 0;
     } else {
         w->ox = in.x; w->oy = in.y; w->ow = in.w; w->oh = in.h;
-        dpy_call(DPY_WM_PLACE, (u32)id, (u32)panel_h, (u32)(dpy_w - fl() - fr()) << 16 |
-                 (u32)(dpy_h - panel_h - ft() - fb()), 0);
+        dpy_call(DPY_WM_PLACE, (u32)id, (u32)area_y0, (u32)(dpy_w - fl() - fr()) << 16 |
+                 (u32)(area_y1 - area_y0 - ft() - fb()), 0);
         w->zoomed = 1;
     }
 }
@@ -186,7 +187,7 @@ static void nudge(int id, int dx, int dy, int dw, int dh)
     if (id <= 0 || dpy_info(id, &in) < 0)
         return;
     int x = in.x + dx, y = in.y + dy, w = in.w + dw, h = in.h + dh;
-    if (y < panel_h) y = panel_h;
+    if (y < area_y0) y = area_y0;
     if (w < 16) w = 16;
     if (h < 8) h = 8;
     dpy_call(DPY_WM_PLACE, (u32)id, (u32)(u16)x << 16 | (u16)y, (u32)w << 16 | (u32)h, 0);

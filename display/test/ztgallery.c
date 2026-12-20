@@ -56,6 +56,7 @@
  *                        scrollbar W fonts NAME/SIZE x7 sum X colours text C window C accent C accent-text C TAG"
  *   setline LINE...      (D112) a line into the user's settings (its key's lines replaced: "@NAME KEY" for a program's)
  *   etcline LINE...      (D112) a line added to /etc/zenith; reload: the kit's theme and settings read again (zt_reload)
+ *   hupsession           (D112) SIGHUP to the session "session" started: its settings read again
  *   lookstyle [TAG]      (D112) the frames' styles in use, the scroll bars' width, the gap, the margin, whether the
  *                        button and the field are drawn from the theme's pictures
  *   quit */
@@ -803,6 +804,7 @@ static void mem(void)
 static char *script;
 static u32 scriptlen;
 static int frame_x, frame_y;            /* (D79) where a program's window was asked to be (its -at X Y) */
+static int session_pid;                 /* (D112: "session"'s, for hupsession) */
 static void command(char *line)
 {
     char *w[10], *p = line;
@@ -937,6 +939,11 @@ static void command(char *line)
         }
         say("ztgallery: %s %s: %d\n", w[0], line, r < 0 ? r : 0);
     }
+    else if (!strcmp(w[0], "hupsession")) {   /* D112: the session reads its settings again (as zenith-settings asks) */
+        int r = session_pid > 0 ? sys_killsig(session_pid, SIGHUP) : -ESRCH;
+        settle();
+        say("ztgallery: hupsession %d\n", r);
+    }
     else if (!strcmp(w[0], "reload")) { zt_reload(); settle(); say("ztgallery: reloaded\n"); }
     else if (!strcmp(w[0], "lookstyle")) {     /* D112 step 5: the frames' styles, after the windows were drawn */
         say("ztgallery: lookstyle %d %d %d %d %d scrollbar %d gap %d margin %d button-picture %d field-picture %d %s\n",
@@ -988,6 +995,7 @@ static void command(char *line)
         char *av[] = { "/bin/zenith", "-v", 0 };
         int pid = sys_spawn("/bin/zenith", av, 0);
         kid_add(pid);
+        session_pid = pid;
         themed = 0;
         /* (at most 120 s: a theme's first decode takes a while on a 14 MHz 68020) */
         for (u32 t0 = sys_ticks(); pid > 0 && !themed && sys_ticks() - t0 < 12000; )
