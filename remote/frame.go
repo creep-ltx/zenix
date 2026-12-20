@@ -31,7 +31,6 @@ type encoder struct {
 	sent      *picture // nil: the client has nothing (everything is sent)
 	penCache  []int16  // mode 1: 15-bit colour -> nearest pen (-1 not yet)
 	stats     encStats
-	forceRect []rect // parts the client lost (C_REFRESH)
 	codings   int    // 1 runs, 2 LZ4 (the client's C_HELLO flags)
 }
 
@@ -56,8 +55,20 @@ func newEncoder(mode int, pens []uint32, maxCol int, dither bool, maxmsg int) *e
 // reset forgets what the client has (a new size, a lost connection's picture): the next frame is whole.
 func (e *encoder) reset() { e.sent = nil }
 
-// refresh marks a part as lost on the client (it is sent again whatever it holds).
-func (e *encoder) refresh(r rect) { e.forceRect = append(e.forceRect, r) }
+// refresh marks a part as lost on the client (it is sent again whatever it holds): its pixels in the model are made
+// no colour, so the next frame's diff finds them changed (a forced tile alone would be tightened away)
+func (e *encoder) refresh(r rect) {
+	if e.sent == nil {
+		return
+	}
+	x0, y0 := max(r.x, 0), max(r.y, 0)
+	x1, y1 := min(r.x+r.w, e.sent.w), min(r.y+r.h, e.sent.h)
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			e.sent.px[y*e.sent.w+x] = 0xFF000000
+		}
+	}
+}
 
 // frame compares n with what the client has and returns the messages (between S_FRAME and S_END) that make the
 // client show n. dy is how far the page scrolled down since the last frame (pixels of the view; 0 none).
@@ -73,10 +84,6 @@ func (e *encoder) frame(n *picture, dx, dy int) [][]byte {
 		e.stats.copies++
 	}
 	dirty := e.dirtyTiles(n)
-	for _, r := range e.forceRect {
-		markTiles(dirty, n, r)
-	}
-	e.forceRect = nil
 	for _, r := range joinTiles(dirty, n) {
 		r = e.tighten(n, r)
 		if r.w <= 0 {
@@ -167,17 +174,6 @@ func (e *encoder) dirtyTiles(n *picture) []bool {
 		}
 	}
 	return d
-}
-
-func markTiles(d []bool, n *picture, r rect) {
-	tw := (n.w + tile - 1) / tile
-	x0, y0 := max(r.x, 0)/tile, max(r.y, 0)/tile
-	x1, y1 := min(r.x+r.w, n.w), min(r.y+r.h, n.h)
-	for ty := y0; ty*tile < y1; ty++ {
-		for tx := x0; tx*tile < x1; tx++ {
-			d[ty*tw+tx] = true
-		}
-	}
 }
 
 // joinTiles: runs of changed tiles in each tile row, joined with the run of the same extent in the row above.

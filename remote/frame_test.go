@@ -343,3 +343,23 @@ func TestVectors(t *testing.T) {
 		os.WriteFile(base+".lz4", lz4Block(p), 0o644)
 	}
 }
+
+func TestRefresh(t *testing.T) {
+	w, h := 120, 80
+	pic := synth(w, h, 5, false)
+	e := newEncoder(0, nil, 256, false, 8192)
+	c := &tclient{}
+	apply(t, c, e.frame(pic, 0, 0), w, h)
+	for i := range c.pic.px[:w*10] {
+		c.pic.px[i] = 0x123456 // the client lost its top rows (an expose)
+	}
+	e.refresh(rect{0, 0, w, 10})
+	m := e.frame(pic, 0, 0)
+	if len(m) == 0 {
+		t.Fatal("a refresh sent nothing")
+	}
+	apply(t, c, m, w, h)
+	if !equalPx(c.pic.px, pic.px) {
+		t.Fatal("the refreshed part not right")
+	}
+}
