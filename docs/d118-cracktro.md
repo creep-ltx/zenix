@@ -44,7 +44,9 @@ what is rendered and not yet heard (ring + sndd) is less than one and a half of 
 spent between two ticks (a frame's time, from one tick's end to the next one's start, forgotten over half a minute;
 at least 400 ms, at most three quarters of the ring). It waited at most 2 s before (patch 0030), shorter than one
 68020 frame; now it waits as long as the sound gains, and lets a picture through when 2 s of waiting gained nothing
-(a mixer too slow for the machine even with all of it still shows the page moving). The samples are made bytes from
+(a mixer too slow for the machine even with all of it still shows the page moving). The front end's answer is how
+long to wait before asking again (100 ms to 1 s: half of what the sound still needs); a question every 100 ms took a
+good part of a 68020. The samples are made bytes from
 the float's bits by a 896-byte table (the exponents 120-126 and the mantissa's top 7 bits; no soft-float compare and
 multiply a sample on a 68020): 0.2 % of all floats come out one step apart from `(signed char)(v * 127.0f)`, none
 more (all 2^32 floats compared, every 7th, on the PC).
@@ -95,7 +97,16 @@ scroller's progress): see the report of the branch.
 script, the old sndd): sndd's gap count 7 -> 7 from 30 s to 70 s: none, with 49-50 feeds from scripts in 10 s and
 5.8 s of sound ahead (the ring at 8 s). Before D118 such a frame always broke the sound (1.6 s at most in sndd).
 
-**FS-UAE, 68020** (tools/browser-anim-test.sh, an emulator's figures): FILLED IN BELOW.
+**FS-UAE, 68020** (tools/browser-anim-test.sh with the new sndd, fast mode: an emulator's figures). sndd's answer
+works: no write held in any figure (before D118 the browser waited in every second write). The Web Audio path itself
+is the 68020's limit: for a ScriptProcessorNode that only copies a ready table, QuickJS's call costs ~30 us and the
+float-to-byte pass ~20 us a frame of sound (the pass was ~50 us with soft-float compares and a multiply, ~40 us with
+`memcpy` and `mulu.l` that gcc put back in), so 11,015 Hz needs more than half the machine; with frames of 2-4 s (the
+canvas's own redraw 0.7 s of it) the pump renders 8-10 thousand frames a second against 11,015 and the sound breaks:
+24 gaps in 170 s with 2.5 s of spinning a frame, 30 with none (10 and 25 frames drawn in 200 s). QuickJS's interrupt
+came once in 10 s there with its 10,000 polls; kept at 156 polls it comes every ~0.35 s and the ring is fed 3-6 times
+in 10 s. So the test holds the gap count only with GAPS=1 (a faster machine), and says it otherwise. A 68040 machine
+in FS-UAE stalled after opening the sound in one run (not seen on the PiStorm, which is 040-class; open).
 
 **The ceiling.** On the PiStorm this page's script is the limit: about 0.3 s a frame of interpreted JavaScript
 (QuickJS has no JIT; each bytecode costs ~0.2-0.3 us there, mostly Emu68's indirect jump between handlers) plus a
@@ -106,10 +117,11 @@ break there; a page whose sound is cheap keeps it whole (the test).
 
 ## 4. Tests
 
-- tools/browser-anim-test.sh (FS-UAE, 68020, 8 MB fast + 16 MB Zorro III, fast mode): tools/tests/browser/
-  animaudio.html (frames of seconds made of what the cracktro's scripts do; a cheap ScriptProcessorNode sound) for
-  200 s: the first frame's checksum is node's, at least FLOOR frames drawn, sndd's gap count unchanged from 30 s on,
-  no write held over 80 ms, the page never late from 30 s on.
+- tools/browser-anim-test.sh (FS-UAE, 68020, 8 MB fast + 16 MB Zorro III, fast mode, with this branch's sndd):
+  tools/tests/browser/animaudio.html (frames made of what the cracktro's scripts do, each also spinning BUSY = 2.5 s:
+  longer than sndd's two halves; a cheap ScriptProcessorNode sound) for 200 s: the first frame's checksum is node's,
+  at least FLOOR (5) frames drawn, no write held over 80 ms; sndd's gap count from 30 s on and the page's late sound
+  are said, and held with GAPS=1 (section 3: the 68020 cannot keep the sound).
 - tools/browser-host-test.sh: QuickJS alone (qjs-run) on qjs-fast.js against qjs-fast.expect; the sound-first pages
   as before (soundfirst.html with the sound behind: frames wait).
 
