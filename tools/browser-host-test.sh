@@ -1057,6 +1057,18 @@ echo "$fb" | grep -q '^q,0,4,400,48;g,348,4,48,48;b,0,56,[0-9]*,[0-9]*;c,0,9[0-9
     [ "$(echo "$fb" | cut -d';' -f3 | cut -d, -f4)" -lt 200 ]
 check $? "min-height border-box, an absolute box in a padded flex box, a flex <button> block-level and fit, var() past initial" "$fb"
 
+# (D116, patch 0038) filter's blur() and drop-shadow(), cheaply: a blurred fill as four steps of its colour across
+# twice the blur (the outer the faintest), a drop-shadow as the box drawn first in its colour, moved by its offset
+cat > "$T/blur.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0} div{width:100px;height:40px}
+#a{background:#c03020;filter:blur(8px)} #b{background:#2050d0;filter:drop-shadow(4px 6px 0 #000000);margin-top:40px}</style></head>
+<body><div id="a"></div><div id="b"></div></body></html>
+EOH
+bl=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/blur.html" 800 2>/dev/null |
+    grep '^rect' | sed 1d | tr '\n' ';')
+[ "$bl" = "rect -6 -6 106 46 efcbc7;rect -2 -2 102 42 df978f;rect 2 2 98 38 cf6357;rect 6 6 94 34 c03020;rect 4 86 104 126 000000;rect 0 80 100 120 2050d0;" ]
+check $? "filter blur(): a fill in four steps across the blur; drop-shadow(): the box in its colour, moved, under it" "$bl"
+
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after
 # free, double free or wild free under the sanitizers (libcss freed a parent's bloom filter after a failed selection:
