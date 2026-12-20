@@ -577,7 +577,9 @@ def jschecks(out, lines, req, serial_text):
           "that start, with no address, drew zenith-web-js's welcome page")
     check(has(j, "zenith-web-js: settings: javascript no") and seq[4:] == ["web"],
           "Shift+F6 turned the setting off and handed the page back (%s)" % seq)
-    check("javascript no" in serial_text and "script-time 10" in serial_text, "the settings file kept (javascript no)")
+    # (D110: the tick writes only its own line, zset.c; the other lines are the file's, the defaults when absent)
+    check("javascript no" in serial_text and "# zenith-web's settings" in serial_text,
+          "the settings file kept (javascript no)")
     jst = [l for l in j if "zenith-web-js: stack: " in l]
     for l in jst:
         print("  " + l.strip())

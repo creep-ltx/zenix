@@ -473,6 +473,11 @@ version 1 file.
   saved user and password; another password: Update; Never for this site, then not asked; a GET form refused and its
   address kept out of the history; a locked keyring said once, nothing offered; a script's login (onsubmit cancels,
   fetch posts) noticed; no password in any file of the home or in the log lines, no user in the login lines.
+- Tests (FS-UAE, tools/weblogin-test.sh: the real keyring, keyringd and tlspipe, a test CA): user logs in (the
+  keyring opens) and saves a site's login with `keyring add web-form alice rsa.test:PORT`; zenith-web opens the
+  https login page and fills it in by itself ("filled"), the button sends it and the server gets alice and the
+  keyring's password; an http login page typed into: the bar asks (Save / Never for this site / Not now, "This page
+  is not secure"), Save is clicked, `keyring list` shows both entries; no password in the serial log or the kernel's.
 
 ### 12.7 Step 8: the Privacy and Logins tabs
 
