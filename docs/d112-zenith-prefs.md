@@ -912,7 +912,9 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   screen is right, the dump is early. ztgallery read the card while displayd still pushed a theme change's rows onto
   it, so the first rows (whole screen rows: 4 x 800 bytes at 8 bits, 1-2 rows at 32) came out in the old theme. The
   filesystem was cleared (main's new byte-for-byte tests on ext2, FAT and ZenixFS and rewrite-test pass). Fixed in
-  ztgallery: a dump first asks the server twice (drawn()), so the pass's show is done before the card is read. The
-  temporary known-flake marking in zsession-test is gone again.
+  ztgallery: a dump first waits until the card is steady (steady(): the server's show done, two round trips, and the
+  card unchanged for half a second, at most about 5 s). Waiting for the show alone fixed the 32-bit case but not the
+  8-bit one (the session still drew after it). zsession-test then passed 3 of 3 runs, 25 checks each. The temporary
+  known-flake marking in zsession-test is gone again.
 - zt-draw-check PASS (61 functions to convert).
 - zmail-test fails the same ten checks on main (TLS out of memory on the 8 MB machine: not D112's).

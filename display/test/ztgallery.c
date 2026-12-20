@@ -964,6 +964,33 @@ static void pixtime(int n)
     settle();
     free(src);
 }
+/* D112 11.16: the card left alone for half a second (the server's show done, drawn(), and nothing changed since), at
+ * most about 5 s: a dump right after a theme change read the screen's first rows while they were still being pushed */
+static u32 card_sum(void)
+{
+    if (!fbrec || !fbrec->base)
+        return 0;
+    const u32 *q = (const u32 *)fbrec->base;
+    u32 n = (u32)fbrec->bpr * fbrec->height / 4, s = 0;
+    for (u32 i = 0; i < n; i += 7)      /* (every 7th word: enough to see a change, cheap on a 68020) */
+        s = s * 31 + q[i];
+    return s;
+}
+static void steady(void)
+{
+    drawn();
+    u32 was = card_sum();
+    for (int k = 0; k < 10; k++) {
+        u32 t = sys_ticks() + 50;
+        while ((int)(sys_ticks() - t) < 0)
+            zt_step(5);
+        drawn();
+        u32 now = card_sum();
+        if (now == was)
+            return;
+        was = now;
+    }
+}
 static void dump(const char *path)
 {
     struct hwfb *was = fbrec;
@@ -1307,9 +1334,9 @@ static void command(char *line)
         moveto(in.ix + cbtn[1]->x + cbtn[1]->w / 2, in.iy + cbtn[1]->y + cbtn[1]->h / 2);
         settle();
     } else if (!strcmp(w[0], "away")) { moveto(dpy_w - 40, dpy_h - 40); settle(); } else if (!strcmp(w[0], "wait") && n >= 2) zt_step(atoi(w[1]));
-    else if (!strcmp(w[0], "dump") && n >= 2) { settle(); winfo(); drawn(); dump(w[1]); }   /* (drawn: the server's
-                                         * show done before the card is read: a dump read the card while the server
-                                         * still pushed a theme change's rows onto it, D112 11.16) */
+    else if (!strcmp(w[0], "dump") && n >= 2) { settle(); winfo(); steady(); dump(w[1]); }  /* (steady: the screen
+                                         * done changing before the card is read: a dump read the card while the
+                                         * server still pushed a theme change's rows onto it, D112 11.16) */
     else if (!strcmp(w[0], "serve") && n >= 3 && strlen(w[1]) < 100) {
         char f[128];
         struct ustat st;
