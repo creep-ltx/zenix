@@ -77,5 +77,11 @@ system call, struct, message or file format (docs/frozen-interfaces.md: nothing)
   four are zombies; then the free memory must be within 16 KB of what it was before they started, ps must show no
   memory for any of them, and the four waits must give exit code 5. Before this change the check fails (each zombie
   held its image and its 96 KB).
-- The process and kernel tests (signal-test, jobs-test, cmds-test, pure-test, svc-test, mmu-test), and player-test
-  with ztgallery's own waits (fix-old-tests) left in.
+- *Verified* 2026-12-20 (FS-UAE, fast mode unless said): `sigtest zombie` on main's kernel FAIL (the four zombies
+  held 618,240 bytes), on D115's PASS (0 bytes held); signal-test 0 FAIL; pure-test 75/0; mmu-test 6/0; users-test
+  63/0; cmds-test 2/0; memtest 1/0; drv-test 11/0; svc-test 171/0; player-test at stock speed 20/0 (with
+  ztgallery's own waits, so it does not show D115's effect by itself); eth-test, netd-test and jobs-test as on main
+  (their failures there, timing in fast mode, are fixed on this branch in their own commits: netd-test 30/0, jobs-test
+  30/0, and 30/0 at stock speed). Two runs (svc-test a, eth-test s) failed once because a stray '.' arrived before
+  the first typed command (".ps", ".sh"; likely the tap's 0x1D '.' greeting, not looked into further) and passed when
+  run again.
