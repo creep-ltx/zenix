@@ -1037,7 +1037,9 @@ pattern (section 6).
   bit only the part sets). Anyone may load it, once a start; it is never unloaded; ZINE's check after a session sums
   it too. zdb loads it when its first operation answers -ENOSYS (libz `zdbgload`).
 - Process exit closes fds, releases the tty, closes the process's ports (clients get an error), frees all
-  memory owned by the pid, and wakes a waiting parent. A zombie nobody will wait for (its parent is gone or is
+  memory owned by the pid except the kernel stack it is running on (D115, docs/d115-exit-memory.md: a zombie keeps
+  only its table entry; that stack goes at the next pass over the table), and wakes a waiting parent. What must
+  outlive it until its reap is owned by `REAP_OWNER(pid)` and freed with the slot. A zombie nobody will wait for (its parent is gone or is
   itself a zombie) is freed by the idle loop, by every process exit and before a spawn looks for a free slot, so
   a busy machine that never idles does not fill its table with them.
 - A process's environment (at most 1 KB, `ENVMAX`) is a block of its own memory, copied from its parent's at spawn
@@ -1837,8 +1839,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   memory, its size at least the first size and saying so) and sends to `net` as `NETDRV_ATTACH` (64) and
   `NETDRV_XFER` (65), kernel messages that never start a server (a[0] the driver's pid). **When a driver ends, and
   when netd ends**, `proc_exit` first runs the claim's quiesce program, then ends the claim ("drv: claim of ...
-  released" in the log), before anything of either process is freed; the DMA region is handed to the driver's process
-  and freed when its zombie is reaped (netd's wait for it, or the orphan reaping after netd's end: netd may still copy
+  released" in the log), before anything of either process is freed; the DMA region is handed to the driver's reap
+  (`REAP_OWNER`, D115) and freed when its zombie is reaped (netd's wait for it, or the orphan reaping after netd's end: netd may still copy
   a frame into it until it has reaped the driver, audit 2026-10-28 S2). netd answers only its own
   children (its list of pids), checks every buffer number, length and tag (a wrong one fails that entry, counted and
   logged, never netd), lends the driver its receive buffers (zero copy into lwIP while at most half are held by the

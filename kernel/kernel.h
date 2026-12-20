@@ -187,8 +187,10 @@ void *mem_alloc(u32 n, u32 flags, u32 owner);   /* 0 if n is 0, above MEM_ALLOC_
 #define MEMALLOC_MAX  (64u << 20)       /* largest region SYS_memalloc gives a process (64 MB) */
 void mem_free(void *p);
 u32 mem_free_owner(u32 owner);
+u32 mem_free_owner_but(u32 owner, const void *keep);    /* D115: all but one block (an exit's kernel stack) */
 void mem_set_owner(void *p, u32 owner);         /* a block changes hands (a loaded program's code becomes a segment's) */
 #define SEG_OWNER 0x80000000u                   /* the owner of every shared code segment's block: never a pid (D13) */
+#define REAP_OWNER(pid) (0x40000000u | (u32)(pid))   /* D115: kept past pid's end until it is reaped (a driver's DMA) */
 void mem_stats(u32 *chip_free, u32 *fast_free);
 void *kmalloc(u32 n);
 void kfree(void *p);

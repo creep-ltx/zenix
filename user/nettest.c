@@ -417,7 +417,9 @@ static void c_hang(void)
     dprintf(1, "hang: accept returned: %s\n", zwhy("?"));
 }
 
-/* a listener for netstat to show (the script runs `netstat -l` meanwhile) */
+/* a listener for netstat to show (the script runs `netstat -l` meanwhile, then ends it with kill): held until killed,
+ * at most 10 minutes. It was 30 s, which ran out before the script's netstat in FS-UAE's warp mode (the script's pace
+ * is the PC's): netstat then saw only TIME_WAIT ends */
 static void c_listen(void)
 {
     int l = socket(AF_INET, SOCK_STREAM, 0), u = socket(AF_INET, SOCK_DGRAM, 0);
@@ -428,7 +430,7 @@ static void c_listen(void)
     int c = dial(7010), s = accept(l, 0, 0);
     dprintf(1, "listen: ready\n");
     oflush();
-    sys_sleep(3000);
+    sys_sleep(60000);
     sys_close(c); sys_close(s);
 }
 
