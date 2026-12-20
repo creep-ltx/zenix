@@ -741,5 +741,14 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   the allowlist as content), a status label. The find runs at each change of the field; the link under the pointer
   shows in the status line; files dropped open.
 - Both keep their window size in `~/.config/PROG/settings` (`zx_size_load`, `zx_size_save` in zx.c: no drawing).
-- tools/zt-draw-allow.list: connect's three and mdview's three entries gone, mdview's `paint` content: 99 functions
-  to convert (was 104).
+- zenith-help (the third): a toolbar row (Back, the page's name, find), the inline bar, a password row for sudo,
+  the sidebar (segments Manuals / Documents / Fonts, the search field, the list with icons) and at the right the
+  document view (the page) or the fonts' view (a heading, the install row, a note, the sample field and a canvas
+  with the samples: content). Typing in the list types into the search; Tab and Return follow the page's links;
+  55,628 -> 43,012 bytes.
+- zenith-pdf (the fourth): a toolbar row (the document's name, the page field, the seven buttons, find), the inline
+  bar, the pages' sidebar (a canvas: the small pages are content) and the page in a document view (its strips drawn
+  as before, find's marks over them), a status label; its fit, zoom and sidebar settings and window size kept
+  (`zx_kit_app`, zx.c). The buttons Width / Page / Pages no longer show a pressed state; the status line says the zoom.
+- tools/zt-draw-allow.list: connect's, mdview's, help's and pdf's entries gone, their content painters listed: 94
+  functions to convert (was 104).

@@ -47,16 +47,18 @@ static void settings_read(void)
 }
 /* D112 10.4 A: a tool made of the kit's classes keeps its size the same way (no drawing here): its remembered inside
  * into *w, *h (left as they are when none) */
-void zx_size_load(const char *prog, int *w, int *h)
+static struct zx_app kit_app;
+void zx_kit_app(const char *prog, void (*setting)(const char *key, const char *value), int *w, int *h)
 {
-    static struct zx_app a;
-    a.prog = prog;
-    a.w = a.h = 0;
-    zx_app = &a;
+    kit_app.prog = prog;
+    kit_app.setting = setting;
+    kit_app.w = kit_app.h = 0;
+    zx_app = &kit_app;                  /* (zx_setting_set writes this program's file from now on) */
     settings_read();
-    if (a.w) *w = a.w;
-    if (a.h) *h = a.h;
+    if (kit_app.w) *w = kit_app.w;
+    if (kit_app.h) *h = kit_app.h;
 }
+void zx_size_load(const char *prog, int *w, int *h) { zx_kit_app(prog, 0, w, h); }
 void zx_size_save(const char *prog, int w, int h)
 {
     static struct zx_app a;

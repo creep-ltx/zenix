@@ -52,6 +52,8 @@ void zx_say_verbose(const char *fmt, ...);        /* "PROG: ..." on the output w
 void zx_setting_set(const char *key, const char *value);
 /* D112: a kit-made tool's remembered window size ("window W H"): read (*w, *h kept when none), saved */
 void zx_size_load(const char *prog, int *w, int *h);
+/* the same with the program's other lines given to setting(key, value); zx_setting_set works for it after */
+void zx_kit_app(const char *prog, void (*setting)(const char *key, const char *value), int *w, int *h);
 void zx_size_save(const char *prog, int w, int h);
 
 /* ---- colours and text ---- */
