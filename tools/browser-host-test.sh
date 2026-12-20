@@ -1022,6 +1022,12 @@ bs=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host-js" "
     grep '^title' | tail -1)
 [ "$bs" = "title len 0 k 7 ts function(){return 1} long true 300" ]
 check $? "a 17 KB inline script's text emptied once run (its global kept), toString() of a short function its source, of a long one native code" "$bs"
+# (D116) the setting script-source: every function's source kept, the long one's toString() its text
+mkdir -p "$T/ssrc/.config/zenith-web" && echo "script-source yes" > "$T/ssrc/.config/zenith-web/settings"
+bs2=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T/ssrc" timeout 60 "$T/browser-host-js" "$PWD/$R" "file://$T/bigscript.html" 800 2>/dev/null |
+    grep '^title' | tail -1)
+[ "$bs2" = "title len 0 k 7 ts function(){return 1} long false 300" ]
+check $? "script-source yes: a long function's toString() its source, not native code" "$bs2"
 
 # (D116) the symbols font: a character the Go fonts lack (here a menu bar and a check) takes its advance from
 # display/ttf/zenix-symbols.ttf, as zplot.c measures it (ZSYM=0: Go's box, 8 pixels, as before)

@@ -834,6 +834,7 @@ int main(int argc, char **argv)
     if (argc > 3) page_w = atoi(argv[3]);
 #ifdef HOST_JS
     zset_read(&zweb_set, 0);            /* (D110: the settings, as zweb.c reads them; HOME's, else the defaults) */
+    zqjs_source_max = zweb_set.script_source ? (size_t)-1 : 2048;     /* (D116: script-source, as zweb.c) */
 #endif
 #ifndef HOST_JS
     if (!getenv("ZSLIM_OFF") && !getenv("ZSLIM_NOHOOK"))

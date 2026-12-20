@@ -104,6 +104,7 @@ enum { ZJS_TIME = 1, ZJS_USER = 2, ZJS_FULL = 3, ZJS_MEMORY = 4 };
 extern size_t zjs_cap;                  /* a runtime's bytes at most */
 extern size_t zjs_stack;                /* a runtime's C stack at most */
 extern unsigned zjs_limit;              /* one script's run at most, ms */
+extern size_t zqjs_source_max;          /* (D116, patch 0038) QuickJS keeps a function's source up to this (script-source) */
 extern unsigned zjs_start_kb;           /* free memory a page's scripts need to start, KB */
 int zjs_event(void);                    /* -> ZJS_* since the last call, 0 none */
 void zjs_stop(void *jsheap);            /* a tab's scripts stopped (bw->jsheap) */
