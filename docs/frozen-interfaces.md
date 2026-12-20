@@ -228,7 +228,8 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   `/etc/svctab` line (`audio -10 /sbin/sndd`); the sound protocol `user/sndproto.h` whole but `SND_STATE`: the
   request numbers `SND_OPEN` 1 .. `SND_PAUSE` 9 with their arguments and answers, the handle `(start << 8) | slot`
   (a handle of an earlier sndd answered -ECONNRESET), `SNDF_STEREO` 1, `SNDF_FRAMES` 2, `struct sndinfo` (first size
-  32, `SNDI_NTSC` 1), `struct sndch` (24 bytes) and `struct sndframe` (first size 100, passed in `SND_FRAMES`' a[3]),
+  32, `SNDI_NTSC` 1; grown by D118 to `SNDINFO_D118` 48 with `room`, `ahead`, `half`, `late`, answered when asked
+  for 48 bytes or more, docs/d40-sound.md 5), `struct sndch` (24 bytes) and `struct sndframe` (first size 100, passed in `SND_FRAMES`' a[3]),
   `SNDC_TRIG` 1, `SNDC_PER` 2, `SNDC_VOL` 4, `SNDC_LOOP` 8, `SNDC_STOP` 16, `SND_SILENT` 0xFFFFFFFF, the limits
   `SND_BANKMAX` 1 MB, the periods (PCM 124 up, frames 113-4,095), lengths 2-131,070; `SND_STATE` 10 and `struct
   sndstate` are the tests' and may change. The commands `play` (`-v -m -q -b -r -u -2 -R -S`, exit 0/1/2) and
