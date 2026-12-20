@@ -378,3 +378,18 @@ later hands every tab over (`gw_set_url`); Page > "Render externally" (F7) and "
 
 **Not built (later steps):** TLS; downloads passed on; sound; a tab bar in the viewer; pointer shapes; a kept copy of
 the picture on the Amiga (an uncovered part is asked for again, `C_REFRESH`).
+
+**Measured (2026-12-20).** On the PC (`tools/render-host-test.sh`, this PC's Firefox 160): a 640 x 400 capture and
+decode 8-28 ms, the diff and coding 1-10 ms; the test page's first view 23 KB, a field's value 3.7 KB back, a scroll
+of 300 lines 12.5 KB; the client's picture equal to Firefox's (0 pixels off); 16 pens dithered (mode 1) 8.7 KB. An
+800 x 560 news front page (bohuslaningen.se, its consent window over it): 65-70 KB settled, 397 KB in 5 frames while
+it loaded (256 colours a rectangle), 318 KB at 16 pens.
+
+In FS-UAE (`tools/render-test.sh` at stock speed, not warp: the test pairs the Amiga with the PC's clock; an A1200's
+68EC020 at 14 MHz cycle exact, 8 MB fast + 16 MB Zorro III, the A2065 over slirp, a 1024 x 640 32-bit pretend card;
+**an emulator's figures, not a real A1200's**): the round trip to the server 26 ms; the view 648 x 436; the first
+whole view (26.8 KB) shown 1.5 s after it began to arrive; a field focused, a letter's echo, Return: 130-165 ms
+each; Space (a page down: a copy and a 392-line strip) 1.7-3.1 s; the second page after the link 0.8 s; the whole
+session (10 frames: the page, typing, hover, three scrolls, the link) 137 KB. The time is the 020's: decoding and
+the display server's 8-bit look-up (1.6 us a pixel, D78), not the network. Under warp mode the slirp network lags
+the emulated clock by seconds (a hello took 5-9 s of Amiga time): the choice of server waits up to 15 s.
