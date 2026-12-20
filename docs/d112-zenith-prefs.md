@@ -891,5 +891,13 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 
 - ztools-test PASS, 44 checks, with every converted tool (look, help, pdf, calc, monitor, software, archive, shot) in
   the three themes and at 640 x 256, from the tree at 50a0fc35 (before the merge of main and the canvas change).
+- zt-test's kit part PASS, 45 checks, on the merged tree at c574d963 (the look's lines, colours, styles with sliders,
+  menus and tabs, list stripes, backgrounds behind windows, groups, buttons, lists, title-align and gadgets, the
+  user's themes with `base`, a broken picture, a loop, window decorations, the sample theme Slate). Its check part
+  (every pixel against the model in the three themes, at 32, 16 and 8 bits) PASS in an earlier run of the same day.
+- zsession-test (at 50a0fc35): 23 of 25 PASS, among them the bottom panel and step 11's resend ("the style sent
+  again (no pictures) in 553 ms", against about 6 s for a publish); two FAIL: after switching back to Daylight an
+  8 x 2 block at the screen's corner (0,0) keeps Undercity's panel colour (32 pixels; 80 at 8 bits). Being checked
+  against main.
 - zt-draw-check PASS (61 functions to convert).
 - zmail-test fails the same ten checks on main (TLS out of memory on the 8 MB machine: not D112's).
