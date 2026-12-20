@@ -39,6 +39,9 @@ What, in both browsers unless said:
   button with a "-z-10" pill inside was drawn under the whole page).
 - libcss: fill kept as its text, inherited (CSS_PROP_FILL 0x0a5); the inline-SVG writer (zenix/zsvg.c) puts it on an
   <svg> without a fill attribute (Tailwind's fill-* classes: a card's corner was drawn black).
+- resources/default.css: a button's overflow visible, as Firefox's (a badge placed above a tab button was cut away).
+- layout.c layout_block_context: a button's content centred in its height, as Firefox's (a 44-pixel tab's text sat at
+  its top).
 
 diff -ruN a/libcss/include/libcss/properties.h b/libcss/include/libcss/properties.h
 --- a/libcss/include/libcss/properties.h
@@ -367,6 +370,28 @@ diff -ruN a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/ht
  			any = true;
  			layout_font_ad(uc, d->style, &a, &dd);
  			if (block) {
+@@ -5249,6 +5303,21 @@
+ 		layout_apply_minmax_height(&content->unit_len_ctx, block, NULL);
+ 	}
+ 
++	if (block->gadget && (block->gadget->type == GADGET_SUBMIT ||
++			block->gadget->type == GADGET_RESET ||
++			block->gadget->type == GADGET_BUTTON) &&
++			block->height > cy - block->padding[TOP]) {
++		/* (Zenix patch 0036) a button's content centred in its height,
++		 * as Firefox's (a 44-pixel tab's text sat at its top) */
++		int d = (block->height - (cy - block->padding[TOP])) / 2;
++		for (box = block->children; box != NULL; box = box->next)
++			if (box->style == NULL || (css_computed_position(
++					box->style) != CSS_POSITION_ABSOLUTE &&
++					css_computed_position(box->style) !=
++					CSS_POSITION_FIXED))
++				box->y += d;
++	}
++
+ 	if (block->gadget &&
+ 			(block->gadget->type == GADGET_TEXTAREA ||
+ 			block->gadget->type == GADGET_PASSWORD ||
 diff -ruN a/netsurf/content/handlers/html/private.h b/netsurf/content/handlers/html/private.h
 --- a/netsurf/content/handlers/html/private.h
 +++ b/netsurf/content/handlers/html/private.h
@@ -1002,6 +1027,17 @@ diff -ruN a/netsurf/content/llcache.h b/netsurf/content/llcache.h
   * Invalidate cache data for a low-level cache object
   *
   * \param handle  Handle to invalidate
+diff -ruN a/netsurf/resources/default.css b/netsurf/resources/default.css
+--- a/netsurf/resources/default.css
++++ b/netsurf/resources/default.css
+@@ -123,6 +123,7 @@
+ input[type=button], input[type=reset], input[type=submit], button {
+ 	background-color: #d9d9d9; color: #000; text-align: center;
+ 	background-color: #e9e9ed; border: 1px solid #8f8f9d; padding: 2px 5px; }
++button { overflow: visible; }
+ input[type=image] { background-color: transparent; color: #000;
+ 	border: none; padding: 0 2px; box-sizing: content-box; }
+ input[type=checkbox], input[type=radio] { background-color: transparent;
 diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
 --- a/quickjs/quickjs.c
 +++ b/quickjs/quickjs.c

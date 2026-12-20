@@ -5303,6 +5303,21 @@ static bool layout_block_context_1(
 		layout_apply_minmax_height(&content->unit_len_ctx, block, NULL);
 	}
 
+	if (block->gadget && (block->gadget->type == GADGET_SUBMIT ||
+			block->gadget->type == GADGET_RESET ||
+			block->gadget->type == GADGET_BUTTON) &&
+			block->height > cy - block->padding[TOP]) {
+		/* (Zenix patch 0036) a button's content centred in its height,
+		 * as Firefox's (a 44-pixel tab's text sat at its top) */
+		int d = (block->height - (cy - block->padding[TOP])) / 2;
+		for (box = block->children; box != NULL; box = box->next)
+			if (box->style == NULL || (css_computed_position(
+					box->style) != CSS_POSITION_ABSOLUTE &&
+					css_computed_position(box->style) !=
+					CSS_POSITION_FIXED))
+				box->y += d;
+	}
+
 	if (block->gadget &&
 			(block->gadget->type == GADGET_TEXTAREA ||
 			block->gadget->type == GADGET_PASSWORD ||

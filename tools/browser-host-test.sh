@@ -914,6 +914,19 @@ iso=$(echo "$lgo" | grep '^rect' | grep 'e0e0e0\|3070f0' | cut -d' ' -f6 | tr '\
 check $? "isolation: isolate: a z-index -10 child drawn over its isolate parent's background" "$iso"
 echo "$lgo" | grep -q '^path .*11aa33'
 check $? "an inline SVG's fill from a CSS class (fill-* on the <svg>)" "$(echo "$lgo" | grep -m2 '^path' | cut -c1-80)"
+# (D114) a button's overflow visible, as Firefox's: a badge placed above a tab button is drawn; its content centred
+cat > "$T/badge.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0;padding:50px}
+.btn{position:relative;display:flex;height:44px;align-items:center}
+.badge{position:absolute;top:-19px;left:19px;height:24px;background:#30c060}
+</style></head><body><button class="btn">Assistent<span class="badge">Nyhet</span></button></body></html>
+EOH
+bd=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/badge.html" 800 2>/dev/null |
+    grep '30c060' | cut -d' ' -f2-5)
+by=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/badge.html" 800 2>/dev/null |
+    grep "'Assistent'" | cut -d' ' -f3)
+[ -n "$bd" ] && [ "$(echo "$bd" | cut -d' ' -f2)" -lt 50 ] && [ "${by:-0}" -ge 70 ] && [ "${by:-0}" -le 84 ]
+check $? "a badge above its button drawn (a button's overflow visible), the button's text centred in its 44 pixels" "$bd / $by"
 # (D114, patch 0036) zenith-web-js: a big inline script's text emptied once it has run (what it made stays), a short
 # function's source kept for toString(), a long one's not (QuickJS kept a copy of every function's source)
 python3 - "$T/bigscript.html" <<'EOP'
