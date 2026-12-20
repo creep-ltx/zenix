@@ -750,8 +750,19 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   bar, the pages' sidebar (a canvas: the small pages are content) and the page in a document view (its strips drawn
   as before, find's marks over them), a status label; its fit, zoom and sidebar settings and window size kept
   (`zx_kit_app`, zx.c). The buttons Width / Page / Pages no longer show a pressed state; the status line says the zoom.
-- tools/zt-draw-allow.list: connect's, mdview's, help's and pdf's entries gone, their content painters listed: 94
-  functions to convert (was 104).
+- zenith-software, zenith-monitor, zenith-calc (2026-12-20): the software manager as segments, the search field,
+  buttons, the inline bar with its questions (remove? restart?), a password row, the table and a details card (a
+  heading, a label, the action button, a progress bar and a canvas for the package's description and facts or zpkg's
+  lines: content); the monitor as segments, the search field and End process, three pages (four cards of labels,
+  progress bars and two graph canvases; the sortable process table; a card a mount with labels and a progress bar);
+  the calculator as segments, the Tape check box, the expression's field, the result's heading, the bases' labels
+  and a segment for the input base, a canvas for the clickable binary row, two keypads of button rows and the tape's
+  list. The monitor's graphs are drawn whole each second (the scroll by a copy is gone: a few hundred columns); the
+  calculator's low-window layout (one line, the bases at the side) is the kit's layout now.
+- tools/zt-draw-allow.list: the converted tools' entries gone, their content painters listed: 76 functions to
+  convert (was 104). Left of the small tools: archive (it needs a table with marked rows and a drag out of it: kit
+  work) and shot (it needs a kit window hidden and shown again at another size: kit work); zx.c's drawing helpers go
+  when they are the last users.
 
 ### 11.11 Three kit jobs asked for by the browser's options (2026-12-20)
 
