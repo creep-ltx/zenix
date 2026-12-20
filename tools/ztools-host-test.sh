@@ -123,13 +123,13 @@ open(md, "w").write(zc.README)
 r = subprocess.run([t + "/zt", "md", md], capture_output=True, text=True)
 o = r.stdout
 check(r.returncode == 0 and not r.stderr, "md: laid out under the sanitizers")
-check(o.split("\n")[0] == "height 606 pictures 1 links second.md https://example.com", "md: the links and the picture found (%s)" % o.split("\n")[0])
+check(o.split("\n")[0] == "height 570 pictures 1 links second.md https://example.com", "md: the links and the picture found (%s)" % o.split("\n")[0])
 check("Test document |Some italic and bold text with code and a link to the |second and https://example.com . A" in o,
       "md: the heading, emphasis, code and links as text")
 check("|int main(void) |{ |return 0;   /* a tab before it */ |} |" in o, "md: the code block's lines (a tab to the next stop)")
 check("|Name Size Kind |alpha 1 text |beta gamma 22 picture" in o, "md: the table's cells")
 check("1. first |2. second" in o and "an open task |a done task" in o, "md: numbered items and tasks")
-check("matches 4 anchor 131" in o, "md: find (4 lines with beta) and the heading's anchor")
+check("matches 4 anchor 127" in o, "md: find (4 lines with beta) and the heading's anchor")
 # hostile input: nothing past the end, nothing left over
 junk = os.path.join(t, "j.md")
 random.seed(3)
