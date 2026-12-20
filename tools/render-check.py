@@ -26,6 +26,11 @@ BG1 = (IN[0] + 500, IN[1] + 300)        # a place of the first page's background
 fails = 0
 
 
+def ticks(lines):
+    """ztgallery's sleep counts 100 Hz ticks: the scripts here are written in ms"""
+    return [("sleep %d" % max(1, int(l.split()[1]) // 10)) if l.startswith("sleep ") else l for l in lines]
+
+
 def check(ok, what):
     global fails
     print(("PASS " if ok else "FAIL ") + what)
@@ -80,7 +85,7 @@ def script(hp):
     normal, _ = keycodes.keymap("sv")
     s += key(normal.index(ord("q")), CTRL, 4000)
     s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
-    print("\n".join(s))
+    print("\n".join(ticks(s)))
 
 
 def sitescript(url):
@@ -92,7 +97,7 @@ def sitescript(url):
     normal, _ = keycodes.keymap("sv")
     s += key(normal.index(ord("q")), CTRL, 4000)
     s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
-    print("\n".join(s))
+    print("\n".join(ticks(s)))
 
 
 def siteserial():
@@ -109,7 +114,7 @@ def chipscript(hp):
     page = "http://127.0.0.1:%s/index.html" % hp
     s = ["session", "sleep 1500", "run /bin/zenith-web-remote -v %s" % page, "sleep 400000"]
     s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
-    print("\n".join(s))
+    print("\n".join(ticks(s)))
 
 
 def chipserial():
