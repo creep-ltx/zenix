@@ -366,9 +366,11 @@ static void buttons(void)
     zt_enable(b_stop, G->busy);
 }
 
+static char url_shown[sizeof urlbuf];   /* (D114) what show_url last put in the field */
 static void show_url(void)
 {
     snprintf(urlbuf, sizeof urlbuf, "%s", G ? G->url : "");
+    memcpy(url_shown, urlbuf, sizeof url_shown);
     field->len = (unsigned short)strlen(urlbuf);
     field->cur = field->len;
     field->top = 0;
@@ -1411,7 +1413,12 @@ static nserror gw_set_url(struct gui_window *g, struct nsurl *u)
         if (Z && nt > 1) zt_draw(tabbar);
     }
     if (g == G && field) {
-        show_url();
+        /* (D114) not over what the user is typing: a page that moves its address while it loads (a script's
+         * history) wrote it over the first letters of the next address typed */
+        bool typing = Z && Z->focus == field &&
+                      (field->len != strlen(url_shown) || memcmp(urlbuf, url_shown, field->len));
+        if (!typing)
+            show_url();
         buttons();
     }
     return NSERROR_OK;

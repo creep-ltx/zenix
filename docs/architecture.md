@@ -2413,7 +2413,8 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
   Sending is a 4 KB ring drained by polling Paula (about 11.5 KB/s), far slower than the screen. **The kernel's
   own output** (`kprintf`: the boot log, panics) always waits for room, so it is complete. **The console's copy**
   waits only while the port has received a byte in the last 10 s (someone listens: a terminal, or the test
-  harness, which sends 0x1D '.' half a second after each boot's `tick latch` line); otherwise a byte that does not
+  harness, which sends 0x1D 0x1E half a second after each boot's `tick latch` line: a control byte every reader
+  ignores, should the 0x1D be lost); otherwise a byte that does not
   fit the ring is dropped and counted, so with no cable, or a cable whose far end stopped talking, the screen is
   held to the serial speed for at most 10 s. A terminal that listens without typing for longer loses what does not
   fit (DESIGN D28 20). The kernel log says `serial: nothing received on the serial port lately: ...` at the first

@@ -247,6 +247,8 @@ static const struct { const char *name; uint16_t op; } zx_names[] = {
 	{ "aspect-ratio", CSS_PROP_ASPECT_RATIO },
 	{ "text-shadow", CSS_PROP_TEXT_SHADOW },	/* (patch 0035) */
 	{ "object-fit", CSS_PROP_OBJECT_FIT }, { "object-position", CSS_PROP_OBJECT_POSITION },
+	{ "filter", CSS_PROP_FILTER }, { "isolation", CSS_PROP_ISOLATION },	/* (patch 0037) */
+	{ "fill", CSS_PROP_FILL },
 	/* shorthands and the rest: op 0 */
 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },

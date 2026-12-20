@@ -240,6 +240,17 @@ nserror llcache_handle_abort(llcache_handle *handle);
 nserror llcache_handle_force_stream(llcache_handle *handle);
 
 /**
+ * (Zenix patch 0037) Let go of a fetched object's source once its only user
+ * has read it all: the object leaves the cache (it is fetched again when asked
+ * for) and its source reads as empty from then on
+ *
+ * \param handle  Handle whose object's source goes
+ * \return NSERROR_OK (nothing done when the object has other users, a fetch
+ *         or a candidate)
+ */
+nserror llcache_handle_release_source(llcache_handle *handle);
+
+/**
  * Invalidate cache data for a low-level cache object
  *
  * \param handle  Handle to invalidate

@@ -552,6 +552,32 @@ exec_src_script(html_content *c,
 	return ret;
 }
 
+/* (Zenix patch 0037) a big inline script's text emptied once it has run: a
+ * Next.js page's 723 KB payload (self.__next_f.push) stayed in the document
+ * for the page's life; what it made lives in the script's objects. Only big
+ * ones (16 KB or more): a page's small scripts are left as they are */
+static void zscript_drop_text(dom_node *node)
+{
+	dom_node *child = NULL, *next;
+	dom_node_type type;
+	dom_string *empty = NULL;
+
+	if (dom_string_create((const uint8_t *) "", 0, &empty) != DOM_NO_ERR)
+		return;
+	if (dom_node_get_first_child(node, &child) != DOM_NO_ERR)
+		child = NULL;
+	while (child != NULL) {
+		if (dom_node_get_node_type(child, &type) == DOM_NO_ERR &&
+		    type == DOM_TEXT_NODE)
+			(void) dom_characterdata_set_data(child, empty);
+		if (dom_node_get_next_sibling(child, &next) != DOM_NO_ERR)
+			next = NULL;
+		dom_node_unref(child);
+		child = next;
+	}
+	dom_string_unref(empty);
+}
+
 static dom_hubbub_error
 exec_inline_script(html_content *c, dom_node *node, dom_string *mimetype)
 {
@@ -576,7 +602,9 @@ exec_inline_script(html_content *c, dom_node *node, dom_string *mimetype)
 
 	}
 
-	nscript->data.string = script;
+	/* (Zenix patch 0037) the text is read here and copied by what runs
+	 * it: no second copy beside the document's for the page's life (a
+	 * shop's 725 KB of inline scripts) */
 	nscript->already_started = true;
 
 	if (dom_string_caseless_lwc_isequal(mimetype, corestring_lwc_module)) {
@@ -585,6 +613,7 @@ exec_inline_script(html_content *c, dom_node *node, dom_string *mimetype)
 			       (const uint8_t *)dom_string_data(script),
 			       dom_string_byte_length(script),
 			       nsurl_access(content_get_url(&c->base)));
+		dom_string_unref(script);
 		return DOM_HUBBUB_OK;
 	}
 	if (dom_string_caseless_lwc_isequal(mimetype, corestring_lwc_importmap)) {
@@ -592,12 +621,14 @@ exec_inline_script(html_content *c, dom_node *node, dom_string *mimetype)
 				 (const uint8_t *)dom_string_data(script),
 				 dom_string_byte_length(script),
 				 nsurl_access(content_get_url(&c->base)));
+		dom_string_unref(script);
 		return DOM_HUBBUB_OK;
 	}
 
 	/* ensure script handler for content type */
 	exc = dom_string_intern(mimetype, &lwcmimetype);
 	if (exc != DOM_NO_ERR) {
+		dom_string_unref(script);
 		return DOM_HUBBUB_DOM;
 	}
 
@@ -609,7 +640,10 @@ exec_inline_script(html_content *c, dom_node *node, dom_string *mimetype)
 			       (const uint8_t *)dom_string_data(script),
 			       dom_string_byte_length(script),
 			       "?inline script?");
+		if (dom_string_byte_length(script) >= 16384)
+			zscript_drop_text(node);
 	}
+	dom_string_unref(script);
 	return DOM_HUBBUB_OK;
 }
 

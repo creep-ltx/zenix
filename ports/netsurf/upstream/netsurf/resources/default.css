@@ -123,6 +123,7 @@ input[disabled] { background-color: #ddd; color: #333; }
 input[type=button], input[type=reset], input[type=submit], button {
 	background-color: #d9d9d9; color: #000; text-align: center;
 	background-color: #e9e9ed; border: 1px solid #8f8f9d; padding: 2px 5px; }
+button { overflow: visible; }
 input[type=image] { background-color: transparent; color: #000;
 	border: none; padding: 0 2px; box-sizing: content-box; }
 input[type=checkbox], input[type=radio] { background-color: transparent;

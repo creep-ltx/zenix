@@ -3109,12 +3109,14 @@ static void llcache_fetch_callback(const fetch_msg *msg, void *p)
 		object->fetch.fetch = NULL;
 
 		/* Shrink source buffer to required size */
+		/* (Zenix patch 0037) a NUL after the source, kept: a
+		 * script is compiled from it in place */
 		temp = realloc(object->source_data,
-				object->source_len);
-		/* If source_len is 0, then temp may be NULL */
-		if (temp != NULL || object->source_len == 0) {
+				object->source_len + 1);
+		if (temp != NULL) {
+			temp[object->source_len] = '\0';
 			object->source_data = temp;
-			object->source_alloc = object->source_len;
+			object->source_alloc = object->source_len + 1;
 		}
 
 		llcache_object_cache_update(object);
@@ -3580,7 +3582,8 @@ llcache_object_snapshot(llcache_object *object,	llcache_object **snapshot)
 	if (error != NSERROR_OK)
 		return error;
 
-	newobj->source_alloc = newobj->source_len = object->source_len;
+	newobj->source_len = object->source_len;
+	newobj->source_alloc = object->source_len + 1;	/* (patch 0037) */
 
 	if (object->source_len > 0) {
 		newobj->source_data = malloc(newobj->source_alloc);
@@ -3590,6 +3593,7 @@ llcache_object_snapshot(llcache_object *object,	llcache_object **snapshot)
 		}
 		memcpy(newobj->source_data, object->source_data,
 				newobj->source_len);
+		newobj->source_data[newobj->source_len] = '\0';
 	}
 
 	if (object->num_headers > 0) {
@@ -4166,6 +4170,36 @@ nserror llcache_handle_force_stream(llcache_handle *handle)
 		llcache_object_add_to_list(object, &llcache->uncached_objects);
 	}
 
+	object->fetch.flags |= LLCACHE_RETRIEVE_STREAM_DATA;
+
+	return NSERROR_OK;
+}
+
+/* See llcache.h for documentation (Zenix patch 0037) */
+nserror llcache_handle_release_source(llcache_handle *handle)
+{
+	llcache_object *object = handle->object;
+	llcache_object_user *user;
+
+	if (object == NULL)
+		return NSERROR_OK;
+	user = llcache_object_find_user(handle);
+	if (user == NULL || user->prev != NULL || user->next != NULL ||
+	    object->fetch.fetch != NULL || object->candidate_count != 0 ||
+	    object->fetch.state != LLCACHE_FETCH_COMPLETE ||
+	    object->store_state != LLCACHE_STATE_RAM ||
+	    handle->bytes != object->source_len)
+		return NSERROR_OK;
+
+	if (llcache_object_in_list(object, llcache->cached_objects)) {
+		llcache_object_remove_from_list(object,
+				&llcache->cached_objects);
+		llcache_object_add_to_list(object, &llcache->uncached_objects);
+	}
+	free(object->source_data);
+	object->source_data = NULL;
+	object->source_len = object->source_alloc = 0;
+	handle->bytes = 0;
 	object->fetch.flags |= LLCACHE_RETRIEVE_STREAM_DATA;
 
 	return NSERROR_OK;

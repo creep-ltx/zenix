@@ -1727,6 +1727,13 @@ JSValue JS_DupValueRT(JSRuntime *rt, JSValueConst v)
     return js_dup(v);
 }
 
+/* (Zenix patch 0037) a function's source is kept for toString() only when it
+ * is at most this long: every function kept its own copy, so a script's text
+ * was held once for each level of nesting (a shop's 1.8 MB of scripts: 2.1 MB
+ * at the load's peak); a longer one's toString() is "function f() { [native
+ * code] }" */
+#define ZQJS_SOURCE_MAX 2048
+
 static void js_trigger_gc(JSRuntime *rt, size_t size)
 {
     bool force_gc;
@@ -26025,10 +26032,15 @@ static __exception int js_parse_class(JSParseState *s, bool is_class_expr,
 
     /* store the class source code in the constructor. */
     js_free(ctx, ctor_fd->source);
+    ctor_fd->source = NULL;
     ctor_fd->source_len = s->buf_ptr - class_start_ptr;
+    if (ctor_fd->source_len > ZQJS_SOURCE_MAX) {    /* (Zenix patch 0037) */
+        ctor_fd->source_len = 0;
+    } else {
     ctor_fd->source = js_strndup(ctx, (const char *)class_start_ptr, ctor_fd->source_len);
     if (!ctor_fd->source)
         goto fail;
+    }
 
     /* consume the '}' */
     if (next_token(s))
@@ -37855,9 +37867,13 @@ static __exception int js_parse_function_decl2(JSParseState *s,
             /* the end of the function source code is after the last
                 token of the function source stored into s->last_ptr */
             fd->source_len = s->last_ptr - ptr;
+            if (fd->source_len > ZQJS_SOURCE_MAX) {
+                fd->source_len = 0;
+            } else {
             fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);
             if (!fd->source)
                 goto fail;
+            }
 
             goto done;
         }
@@ -37893,9 +37909,13 @@ static __exception int js_parse_function_decl2(JSParseState *s,
 
         /* save the function source code */
         fd->source_len = s->buf_ptr - ptr;
+        if (fd->source_len > ZQJS_SOURCE_MAX) {
+            fd->source_len = 0;
+        } else {
         fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);
         if (!fd->source)
             goto fail;
+        }
 
         if (next_token(s)) {
             /* consume the '}' */

@@ -279,6 +279,13 @@ static char *qjs_source_utf8(const uint8_t *txt, size_t len, size_t *outlen)
 		i += n;
 	}
 
+	if (valid && txt[len] == '\0') {
+		/* (Zenix patch 0037) already ended by a NUL (llcache's
+		 * source and libdom's strings are): used as it is, not
+		 * copied (a shop's 418 KB script) */
+		*outlen = len;
+		return (char *) txt;
+	}
 	if (valid) {
 		out = malloc(len + 1);
 		if (out == NULL)
@@ -329,7 +336,9 @@ bool js_exec(jsthread *thread, const uint8_t *txt, size_t txtlen,
 		    name ? name : "<script>", JS_EVAL_TYPE_GLOBAL);
 
 	qjs_deadline_stop(thread);
-	free(buf);
+	if ((const uint8_t *) buf != txt &&
+	    (txtlen < 3 || (const uint8_t *) buf != txt + 3))
+		free(buf);
 
 	if (JS_IsException(v)) {
 		qjs_dump_error(thread->ctx);

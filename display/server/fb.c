@@ -51,8 +51,9 @@ void fb_glyph(const struct fbmap *b, int x, int y, const u8 *g, int fg, int bg, 
         if ((attr & FBA_UNDER) && row == 7)
             bits = 0xFF;
         u8 *p = at(b, c->x0, yy);
-        for (int xx = c->x0; xx < c->x1; xx++)
-            *p++ = (bits << (xx - x)) & 0x80 ? f : k;
+        u32 m = (u32)bits << (c->x0 - x);  /* (dpy-speed: the row's bits shifted along, not shifted a pixel) */
+        for (int n = c->x1 - c->x0; n > 0; n--, m <<= 1)
+            *p++ = m & 0x80 ? f : k;
     }
 }
 
@@ -62,8 +63,13 @@ void fb_mask(const struct fbmap *b, int bx0, int y0, const u8 *mask, int ms, con
     for (int y = c->y0; y < c->y1; y++) {
         const u8 *m = mask + (u32)(y - y0) * (u32)ms - bx0;     /* m[x >> 3]: the byte of the pixel column x */
         u8 *p = at(b, c->x0, y);
-        for (int x = c->x0; x < c->x1; x++)
-            *p++ = (m[x >> 3] << (x & 7)) & 0x80 ? f : k;
+        int x = c->x0;
+        u32 v = (u32)m[x >> 3] << (x & 7);  /* (dpy-speed: a mask byte read once for its eight pixels) */
+        for (; x < c->x1; x++, v <<= 1) {
+            if (!(x & 7))
+                v = m[x >> 3];
+            *p++ = v & 0x80 ? f : k;
+        }
     }
 }
 
@@ -74,14 +80,22 @@ void fb_planar(const u8 *img, unsigned stride, unsigned bpr, int depth, const u8
         int iy = sy + y - r->y0;
         const u8 *l = img + (u32)iy * stride, *ml = mask ? mask + (u32)iy * bpr : 0;
         u8 *p = at(d, r->x0, y);
+        u8 pl[4] = { 0, 0, 0, 0 }, mb = 0xFF;
+        int nd = depth < 4 ? depth : 4;
         for (int x = r->x0; x < r->x1; x++, p++) {
             int ix = sx + x - r->x0, sh = 7 - (ix & 7);
             u32 o = (u32)ix >> 3;
-            if (ml && !(ml[o] >> sh & 1))
+            if (x == r->x0 || sh == 7) {    /* (dpy-speed: each plane's byte read once for its eight pixels, not once
+                                             * a pixel: an image in chip RAM is slow to read) */
+                for (int k = 0; k < nd; k++)
+                    pl[k] = l[(u32)k * bpr + o];
+                mb = ml ? ml[o] : 0xFF;
+            }
+            if (!(mb >> sh & 1))
                 continue;
             u8 v = 0;
-            for (int k = 0; k < depth && k < 4; k++)
-                v |= (u8)((l[(u32)k * bpr + o] >> sh & 1) << k);
+            for (int k = 0; k < nd; k++)
+                v |= (u8)((pl[k] >> sh & 1) << k);
             *p = v;
         }
     }

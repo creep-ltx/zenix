@@ -178,6 +178,9 @@ enum css_properties_e {
 	CSS_PROP_TEXT_SHADOW		= 0x0a0,	/* (Zenix patch 0035; inherited) */
 	CSS_PROP_OBJECT_FIT		= 0x0a1,	/* (Zenix patch 0035) */
 	CSS_PROP_OBJECT_POSITION	= 0x0a2,
+	CSS_PROP_FILTER			= 0x0a3,	/* (Zenix patch 0037) */
+	CSS_PROP_ISOLATION		= 0x0a4,
+	CSS_PROP_FILL			= 0x0a5,	/* (inherited) */
 
 	CSS_N_PROPERTIES
 };
@@ -197,6 +200,7 @@ enum css_zx_e {
 	CSS_ZX_DISPLAY_FLOW, CSS_ZX_ASPECT_RATIO, CSS_ZX_WIDTH_KEYWORD,
 	CSS_ZX_TEXT_SHADOW,		/* (Zenix patch 0035) */
 	CSS_ZX_OBJECT_FIT, CSS_ZX_OBJECT_POSITION,
+	CSS_ZX_FILTER, CSS_ZX_ISOLATION, CSS_ZX_FILL,	/* (Zenix patch 0037) */
 	CSS_ZX_N
 };
 

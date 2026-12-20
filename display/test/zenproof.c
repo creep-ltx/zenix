@@ -15,7 +15,7 @@
  *   text N X Y AARRGGBB AARRGGBB ATTR STRING...   O_RTEXT in slot N's font, fg, bg (A 0: none)
  *   png I PATH                         picture slot I (0-15) from a PNG file (display/img/png.c), premultiplied
  *   img I X Y ALPHA                    O_RIMAGE of picture I
- * and, run in turn: caps, mouse (the pointer's place), wait TICKS, bench K, dump PATH (the card's bytes, its rows
+ * and, run in turn: caps, mouse (the pointer's place), wait TICKS, bench K, pbench K (pixels a second), dump PATH (the card's bytes, its rows
  * one after the other), quit. Each answers a line "zenproof: ..." on its standard output. */
 #include "libz.h"
 #include "../display.h"
@@ -286,6 +286,60 @@ static void bench(int k)
     events(5);
 }
 
+/* pbench K: the server's pixel paths, each K times in its own batch (and so its own push to the card): fills opaque
+ * and see-through, a copy (a scroll), a picture opaque and see-through; then pixels a second (dpy-speed, an emulator's
+ * figure). The window's own content is drawn again afterwards by EV_EXPOSE's way (the scene) */
+static void pbench(int k)
+{
+    static const char *const what[5] = { "fill (O_RFILL opaque)", "blend (O_RFILL alpha 128)", "copy (dpy_copy)",
+                                         "picture (O_RIMAGE opaque)", "picture (O_RIMAGE alpha 128)" };
+    int pw = 200, ph = 150, bw = W / 2, bh = H / 2;
+    unsigned *px = malloc((u32)pw * (u32)ph * 4);
+    if (!px) { say("zenproof: pbench: no memory\n"); return; }
+    for (int y = 0; y < ph; y++)
+        for (int x = 0; x < pw; x++)
+            px[y * pw + x] = 0xFF000000u | (unsigned)(x * 255 / pw) << 16 | (unsigned)(y * 255 / ph) << 8 | 0x40;
+    struct dpycaps c;
+    memset(&c, 0, sizeof c);
+    c.size = sizeof c;
+    int rgb = dpy_caps(&c) == 0 && (c.flags & DPYCAP_RGB);    /* (the base displayd: pens, no pictures) */
+    int img = rgb ? dpy_image_argb(pw, ph, px) : -1;
+    free(px);
+    for (int kind = 0; kind < 5; kind++) {
+        if (!rgb && kind != 0 && kind != 2)
+            continue;
+        u32 npx = kind >= 3 ? (u32)pw * (u32)ph : (u32)bw * (u32)bh;
+        for (int pass = 0; pass < 2; pass++) {          /* (the first warms: the picture's upload, the paths) */
+            int n = pass ? k : 2;
+            u32 st[17];
+            if (pass)
+                dpy_call(DPY_STAT, (u32)st, 3, 0, 0);   /* (the counters from 0; a ZT_PROFILE server says its profile) */
+            u32 t0 = sys_hrtime();
+            for (int i = 0; i < n; i++) {
+                int dx = 40 + (i & 7) * 4, dy = 40 + (i & 3) * 4;
+                if (kind == 0 && !rgb) dpy_fill(win, dx, dy, bw, bh, 1 + (i & 7));
+                else if (kind == 0) dpy_rfill(win, dx, dy, bw, bh, 0xFF000000u | (unsigned)(i * 0x101013u & 0xFFFFFFu));
+                else if (kind == 1) dpy_rfill(win, dx, dy, bw, bh, 0x80000000u | (unsigned)(i * 0x0F1F2Fu & 0xFFFFFFu));
+                else if (kind == 2) dpy_copy(win, 48, 48, bw, bh, 40 + (i & 1) * 16, 40);
+                else dpy_rimage(win, img, 0, 0, pw, ph, dx, dy, kind == 3 ? 255 : 128);
+                dpy_flush();
+            }
+            dpy_fill(win, 0, 0, 0, 0, 0);               /* (an empty batch: the last one's push done) */
+            dpy_flush();
+            u32 t = sys_hrtime() - t0;
+            if (!pass) continue;
+            dpy_call(DPY_STAT, (u32)st, 3, 0, 0);       /* (a ZT_PROFILE server: this step's profile on its log) */
+            u32 us = t / 709u * 1000u + t % 709u * 1000u / 709u;
+            u32 kps = us ? (u32)((unsigned long long)npx * (u32)k * 1000u / us) : 0;   /* thousands a second */
+            say("zenproof: pbench %s: %ux%u, %u us each, %u kpixels/s (an emulator's figure)\n", what[kind],
+                kind >= 3 ? pw : bw, kind >= 3 ? ph : bh, us / (u32)k, kps);
+        }
+        events(2);
+    }
+    if (img > 0)
+        dpy_image_free(img);
+}
+
 static void dump(const char *path)
 {
     if (!fbrec || !fbrec->base) {
@@ -383,6 +437,8 @@ int main(int argc, char **argv)
             events(atoi(w[1]));
         else if (!strcmp(w[0], "bench") && n >= 2)
             bench(atoi(w[1]));
+        else if (!strcmp(w[0], "pbench") && n >= 2)
+            pbench(atoi(w[1]));
         else if (!strcmp(w[0], "dump") && n >= 2) {
             events(20);
             dump(w[1]);

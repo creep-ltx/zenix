@@ -1507,9 +1507,12 @@ static int pix_clip(struct win *wn, int cx, int cy, int cw, int ch)
 }
 #define PXP_MAX (160u << 10)            /* the chip bitmap at most (545 x 436 x 4 planes is 119 KB) */
 static struct bm pxp;                   /* (kept between frames of the same size and depth) */
+static struct bm pxy;                   /* D114: the blitter's c2p's middle step, pxp's size (4 planes only) */
 static int pxp_slot = -1;               /* (the window it was last drawn into: freed when that one closes) */
 static void pxp_forget(int s)
 {
+    if (s == pxp_slot && pxy.p)
+        bm_free(&pxy);
     if (s == pxp_slot && pxp.p)
         bm_free(&pxp);                  /* (bm_free waits for the blitter first) */
     if (s == pxp_slot)
@@ -1559,6 +1562,25 @@ int win_pixels_planar(int s, const u8 *src, u32 bpr, int argb, int w, int h, con
         pxp.p = 0;
         return -ENOMEM;
     }
+    /* D114: on 4 planes the CPU packs each 4 pens' bits by a table (16 pens a plane's word in four words) and the
+     * blitter's merge passes make the planes (blit_c2p4); the CPU's own bit loop for other depths, a line wider
+     * than the blitter's 64 words, or no chip RAM for the middle step. C2P_CPU builds the loop only (measurements) */
+    static u16 c2t[4][16];
+#ifndef C2P_CPU
+    int c2b = depth == 4 && pbpr / 2 <= 64;
+#else
+    int c2b = 0;
+#endif
+    if (pxy.p && (!c2b || pxy.w != dw || pxy.h != dh))
+        bm_free(&pxy);
+    if (c2b && !pxy.p && bm_alloc(&pxy, dw, dh, 4) < 0)
+        pxy.p = 0, c2b = 0;
+    if (c2b && !c2t[0][1])
+        for (int i = 0; i < 4; i++)
+            for (int p = 0; p < 16; p++)
+                for (int k = 0; k < 4; k++)
+                    if (p >> k & 1)
+                        c2t[i][p] |= (u16)(1u << (15 - 4 * k - i));
     u8 *row = malloc((u32)dw + 16);     /* (a row of pens, padded to 16) */
     u16 *xs = malloc((u32)dw * 2);
     if (!row || !xs) {
@@ -1587,6 +1609,13 @@ int win_pixels_planar(int s, const u8 *src, u32 bpr, int argb, int w, int h, con
             else
                 for (int x = 0; x < dw; x++)
                     row[x] = map8[r[xs[x]]];
+            if (c2b) {                  /* (line s, word g: pens 16g + 4s .. + 3, a nibble a plane) */
+                const u8 *q = row;
+                for (u32 wd = 0; wd < pbpr / 2; wd++, q += 16)
+                    for (u32 s4 = 0; s4 < 4; s4++)
+                        ((u16 *)(void *)(d + s4 * pbpr))[wd] = (u16)(c2t[0][q[4 * s4] & 15] |
+                            c2t[1][q[4 * s4 + 1] & 15] | c2t[2][q[4 * s4 + 2] & 15] | c2t[3][q[4 * s4 + 3] & 15]);
+            } else
             for (u32 k = 0; k < (u32)depth; k++) {      /* the planes: 16 pens a word */
                 u16 *pl = (u16 *)(void *)(d + k * pbpr);
                 const u8 *q = row;
@@ -1604,6 +1633,8 @@ int win_pixels_planar(int s, const u8 *src, u32 bpr, int argb, int w, int h, con
     }
     free(row);
     free(xs);
+    if (c2b)
+        blit_c2p4(&pxp, &pxy);          /* (queued: the copies below run after it) */
     struct win *wn = &wins[s];
     dr_slot = s;
     win_inside(wn, &dr_in);

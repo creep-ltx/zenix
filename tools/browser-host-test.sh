@@ -98,6 +98,9 @@ INC=(-I$NS/zenix/shim -I$U/libwapcaplet/include -I$U/libparserutils/include -I$U
 # a script made; gcc does what is meant, and upstream's code stays as it is)
 CF=(-std=gnu99 -O1 -g -w -D_GNU_SOURCE -fsanitize=address,undefined -fno-sanitize=shift-base -fno-sanitize-recover=all
     "-D_ALIGNED=__attribute__((aligned))" -DSTMTEXPR=1)
+# (D114) HOST_M32=1 with HOST_OUT: the two front ends for a 32-bit PC without the sanitizers, pointers and QuickJS's
+# values as on the Amiga, for MEMSITES' figures (the checks after the build are not run)
+[ -n "$HOST_M32" ] && CF=(-m32 -std=gnu99 -O1 -g -w -D_GNU_SOURCE "-D_ALIGNED=__attribute__((aligned))" -DSTMTEXPR=1)
 CORE=(-I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$NS/zenix "${INC[@]}"
       -DWITH_BMP -DWITH_GIF -DNETSURF_LOG_LEVEL=WARNING '-DNETSURF_UA_FORMAT_STRING="Mozilla/5.0 (%s) NetSurf/%d.%d"'
       '-DNETSURF_HOMEPAGE="about:welcome"' '-DNETSURF_BUILTIN_LOG_FILTER="(level:WARNING)"'
@@ -930,6 +933,95 @@ fx=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCROLLY=500 timeout 60 "$T/browse
     2>/dev/null | grep '^rect' | tr ' ' , | tr '\n' ';')
 [ "$fx" = "rect,0,0,800,600,ffffff;rect,0,0,800,600,e8eef6;rect,10,220,790,420,ffffff;rect,0,570,800,600,203060;" ]
 check $? "position: fixed: the view's size, with the view when scrolled: a background (z-index -10) under the content, a banner at the bottom over it" "$fx"
+# (D114, patch 0037) inside a scrolled box: a sticky header held at the box's top (drawn after what scrolls under
+# it), a fixed box neither moved by the box's scroll nor cut by its overflow (SCROLLBOX: the box scrolled first)
+cat > "$T/scrbox.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0}
+#sc{height:200px;overflow:auto;position:relative;margin-top:20px}
+.h{position:sticky;top:0;height:30px;background:#c02040}
+.c{height:150px;background:#e0e0f0;margin:10px 0}
+.f{position:fixed;left:0;top:300px;width:100px;height:20px;background:#203060}
+</style></head><body><div id="sc"><div class="h">head</div><div class="c"></div><div class="c"></div><div class="c"></div>
+<div class="f"></div></div></body></html>
+EOH
+sb=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCROLLY=0 "SCROLLBOX=sc 120" timeout 60 "$T/browser-host" "$PWD/$R" \
+    "file://$T/scrbox.html" 800 2>/dev/null | grep '^rect' | grep 'c02040\|203060\|e0e0f0' | tr ' ' , | tr '\n' ';')
+[ "$sb" = "rect,0,20,784,90,e0e0f0;rect,0,100,784,236,e0e0f0;rect,0,20,784,50,c02040;rect,0,300,100,320,203060;" ]
+check $? "inside a scrolled box: a sticky header at the box's top after what scrolls under it, a fixed box where the view puts it" "$sb"
+# (D114, patch 0037) filter: grayscale, invert, brightness, opacity() on a box's colours (blur is not drawn)
+cat > "$T/filter.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0} div{height:20px}</style></head><body>
+<div style="background:#c03020;filter:grayscale(100%)"></div><div style="background:#2050d0;filter:invert(1)"></div>
+<div style="background:#c03020;filter:brightness(.5)"></div><div style="background:#c03020;filter:opacity(.5)"></div>
+<div style="background:#c03020;filter:blur(2px)"></div><div style="background:#c03020;filter:none"></div></body></html>
+EOH
+fl=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/filter.html" 800 2>/dev/null |
+    grep '^rect' | awk '$3 < 120 && $4 - $2 == 800 { print $6 }' | tr '\n' ' ')
+[ "$fl" = "ffffff 4d4d4d dfaf2f 601810 df978f c03020 c03020 " ]
+check $? "filter: grayscale, invert, brightness and opacity() drawn on the box's colours, blur and none as the box" "$fl"
+# (D114) logical properties as a left-to-right page has them (zcssvar.c: Tailwind 4's px-*, py-*, mx-auto), a
+# negative z-index inside an isolate box drawn over that box's background, an SVG's CSS fill
+cat > "$T/logical.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0}
+.a{padding-block:10px;padding-inline:20px 5px;background:#c02040}
+.b{width:200px;margin-inline:auto;background:#208040;height:10px}
+.c{position:relative;inset-inline-start:30px;margin-block-start:7px;background:#203060;height:10px;width:50px}
+.d{padding-inline:var(--p, 12px);background:#808000} .e{padding-block:3px !important;background:#008080}
+.iso{position:relative;isolation:isolate;background:#e0e0e0;height:20px}
+.pill{position:absolute;inset:0;z-index:-10;background:#3070f0}
+.fl{fill:#11aa33} :root{--a:var(--b);--b:#123456}
+</style></head><body><div class="a" id="a">x</div><div class="b" id="b"></div><div class="c" id="c"></div>
+<div class="d" id="d">y</div><div class="e" id="e">z</div><div class="iso" id="iso"><span class="pill"></span></div>
+<svg class="fl" width="10" height="10" viewBox="0 0 10 10"><path d="M0 0H10V10H0Z"/></svg>
+<svg width="10" height="10" viewBox="0 0 10 10"><path fill="var(--a)" d="M0 0H10V10H0Z"/></svg></body></html>
+EOH
+lgo=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/logical.html" 800 2>/dev/null)
+lg=$(echo "$lgo" | grep '^box [a-e] ' | cut -d' ' -f2- | tr ' ' , | tr '\n' ';')
+[ "$lg" = "a,0,0,800,37;b,300,37,200,10;c,30,54,50,10;d,0,64,800,17;e,0,81,800,23;" ]
+check $? "logical properties: padding-block/-inline (two values), margin-inline auto, inset-inline-start, margin-block-start, a var(), !important" "$lg"
+iso=$(echo "$lgo" | grep '^rect' | grep 'e0e0e0\|3070f0' | cut -d' ' -f6 | tr '\n' ' ')
+[ "$iso" = "e0e0e0 3070f0 " ]
+check $? "isolation: isolate: a z-index -10 child drawn over its isolate parent's background" "$iso"
+echo "$lgo" | grep -q '^path .*11aa33' && echo "$lgo" | grep -q '^path .*123456'
+check $? "an inline SVG's fill from a CSS class (fill-* on the <svg>), and fill=\"var(--a)\" through a variable naming another" "$(echo "$lgo" | grep '^path' | cut -c1-60 | tr '\n' ' ')"
+# (D114, patch 0037) #RGBA and #RRGGBBAA colours (Tailwind 4 writes transparent as #0000): half see-through red over
+# white, nothing drawn for #0000, #f008, #123 as before
+cat > "$T/hexa.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0;background:#fff} div{height:10px}
+.a{background:#c0302080} .b{background:#0000} .c{background:#f008} .d{background:#123}
+</style></head><body><div class="a"></div><div class="b"></div><div class="c"></div><div class="d"></div></body></html>
+EOH
+hx=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/hexa.html" 800 2>/dev/null |
+    grep '^rect' | awk '$3 < 40 && $4 - $2 == 800 && $5 - $3 == 10 { print $3 ":" $6 }' | tr '\n' ' ')
+[ "$hx" = "0:e09890 20:ff7777 30:112233 " ]
+check $? "#RRGGBBAA and #RGBA colours, #0000 transparent" "$hx"
+# (D114) a button's overflow visible, as Firefox's: a badge placed above a tab button is drawn; its content centred
+cat > "$T/badge.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0;padding:50px}
+.btn{position:relative;display:flex;height:44px;align-items:center}
+.badge{position:absolute;top:-19px;left:19px;height:24px;background:#30c060}
+</style></head><body><button class="btn">Assistent<span class="badge">Nyhet</span></button></body></html>
+EOH
+bd=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/badge.html" 800 2>/dev/null |
+    grep '30c060' | cut -d' ' -f2-5)
+by=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/badge.html" 800 2>/dev/null |
+    grep "'Assistent'" | cut -d' ' -f3)
+[ -n "$bd" ] && [ "$(echo "$bd" | cut -d' ' -f2)" -lt 50 ] && [ "${by:-0}" -ge 70 ] && [ "${by:-0}" -le 84 ]
+check $? "a badge above its button drawn (a button's overflow visible), the button's text centred in its 44 pixels" "$bd / $by"
+# (D114, patch 0037) zenith-web-js: a big inline script's text emptied once it has run (what it made stays), a short
+# function's source kept for toString(), a long one's not (QuickJS kept a copy of every function's source)
+python3 - "$T/bigscript.html" <<'EOP'
+import sys
+big = "/*" + "x" * 17000 + "*/ window.k = 7;"
+long_fn = "function longf() { var a = 0; " + "a += 1; " * 300 + "return a; }"
+open(sys.argv[1], "w").write("<!DOCTYPE html><html><head><title>t</title></head><body><script>%s</script><script>%s\n"
+    "document.title = 'len ' + document.scripts[0].text.length + ' k ' + window.k + ' ts ' + (function(){return 1}).toString()"
+    " + ' long ' + (longf.toString().indexOf('native') > 0) + ' ' + longf();</script></body></html>" % (big, long_fn))
+EOP
+bs=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host-js" "$PWD/$R" "file://$T/bigscript.html" 800 2>/dev/null |
+    grep '^title' | tail -1)
+[ "$bs" = "title len 0 k 7 ts function(){return 1} long true 300" ]
+check $? "a 17 KB inline script's text emptied once run (its global kept), toString() of a short function its source, of a long one native code" "$bs"
 
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after
