@@ -5,7 +5,9 @@
  *   zltest sleep N   the same, then sleeps N seconds (others start meanwhile: one copy of the library)
  *   zltest crash     an illegal instruction in its own code (the kernel's line names image+N)
  *   zltest signal    a handler that calls into the library (a5 set by the kernel's signal frame)
- *   zltest cpu       (D72 5) busy for 1 s, then its own CPU count and the idle count (struct uproc's cpu) */
+ *   zltest cpu       (D72 5) busy for 1 s, then its own CPU count and the idle count (struct uproc's cpu)
+ *   zltest top N     asleep for N seconds, then the 100 Hz ticks each process ran meanwhile, the idle count first
+ *                    ("top: idle I of T": tools/idle-test.sh, an idle machine is idle) */
 #include "libz.h"
 #include "usys.h"
 
@@ -26,7 +28,7 @@ static void handler(int sig)
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        dprintf(2, "usage: zltest run|sleep N|crash|signal\n");
+        dprintf(2, "usage: zltest run|sleep N|crash|signal|cpu|top N\n");
         return 2;
     }
     if (!strcmp(argv[1], "crash")) {
@@ -56,6 +58,26 @@ int main(int argc, char **argv)
         if (sys_procinfo(0, &u) == 0)
             snprintf(c, sizeof c, "idle while asleep %u", u.cpu - idle1);
         say_(c);
+        return 0;
+    }
+    if (!strcmp(argv[1], "top") && argc > 2) {
+        static struct uproc u0[64];
+        struct uproc u;
+        u32 n = 0, t0 = sys_ticks();
+        for (u32 i = 0; i < 64 && sys_procinfo(i, &u0[i]) == 0; i++)
+            n = i + 1;
+        sys_sleep((u32)atoi(argv[2]) * 100);
+        u32 t = sys_ticks() - t0;
+        char c[96];
+        for (u32 i = 0; i < n; i++) {
+            if (sys_procinfo(i, &u) < 0 || !u.state || u.pid != u0[i].pid || (u.cpu == u0[i].cpu && i))
+                continue;
+            if (!i)
+                snprintf(c, sizeof c, "top: idle %u of %u", u.cpu - u0[i].cpu, t);
+            else
+                snprintf(c, sizeof c, "top: %u %.15s %u", u.pid, u.name, u.cpu - u0[i].cpu);
+            say_(c);
+        }
         return 0;
     }
     char b[64];
