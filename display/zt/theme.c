@@ -1125,11 +1125,12 @@ int zt_png_upload(const char *path, int *w, int *h)
  * 52 decodes (most of a theme switch on a 68020). Made again when the theme's file or folders changed (their inode,
  * time, size: a package's update replaces them); a damaged or foreign file is made again. Not a format anything
  * else reads ---- */
-#define ZTC_MAGIC 0x5A544332u           /* "ZTC2" (stage 8: the icons and the wallpaper's pictures too) */
+#define ZTC_MAGIC 0x5A544333u           /* "ZTC3" (D112 step 8: the stamp covers the bases; "ZTC2": stage 8, the icons
+                                         * and the wallpaper's pictures too) */
 #define ZTC_PTR 255                     /* the pointer's record */
 #define ZTC_WALL 252                    /* the wallpaper's tile (252) and art (253) */
 #define ZTC_ICON 64                     /* icon i at 16: 64 + 2 i, at 32: 65 + 2 i */
-#define ZTC_ST 11
+#define ZTC_ST 13
 struct ztc_head { u32 magic, stamp[ZTC_ST], n; };
 struct ztc_rec { u8 part, pad; u16 w, h, pad2; };      /* then w * h pixels */
 static char *ztc_buf;                   /* the cache file read (0: none valid) */
@@ -1159,6 +1160,11 @@ static void ztc_stamp(const struct zt_theme *t, u32 *st)
     for (int k = 0; k < 2 && t->idir[0]; k++) {     /* the icons' two folders (16 and 32, or 32 and 64 at 2x) */
         snprintf(p, sizeof p, "%s/%d", t->idir, (16 << k) * (t->x2 ? 2 : 1));
         if (sys_stat(p, &u) == 0) st[7 + 2 * k] = u.ino, st[8 + 2 * k] = u.mtime;
+    }
+    for (int k = 0; k < nbase; k++) {   /* (D112 step 8: the bases' theme files and folders, folded in) */
+        snprintf(p, sizeof p, "%s/theme", basedir[k]);
+        if (sys_stat(p, &u) == 0) st[11] = st[11] * 31 + u.ino + u.mtime * 7 + u.size;
+        if (sys_stat(basedir[k], &u) == 0) st[12] = st[12] * 31 + u.ino + u.mtime * 7;
     }
 }
 static u32 ztc_st[ZTC_ST];                   /* the theme's stamp when this publish began (a cache made now carries it) */

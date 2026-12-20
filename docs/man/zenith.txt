@@ -194,7 +194,8 @@ FILES
     ~/.cache/zenith/NAME.1x, NAME.2x
                 a theme's pictures decoded when it has no pack (or at
                 2x), made at its first use and again when its theme file
-                or folders change (a picture changed in place in your own
+                or folders, or its bases', change (a picture changed in
+                place in your own
                 theme: touch its theme file, or remove the cache file)
     /usr/share/zenith/apps/NAME.app
                 a launcher's program: "name" its name, "exec" its command

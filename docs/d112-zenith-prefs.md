@@ -726,6 +726,9 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   band's stretch, so the cache keeps the plain frame). A theme's own or its bases' (`theme_file`). Cost without them:
   two `stat`s per frame picture per publish. No protocol change. zt-test: a theme over Heritage with a one-colour
   title and border picture: the active window's title bar and borders in those colours, none without them.
+- The cache's stamp covers the bases (2026-12-20): their theme files and folders folded into two more words
+  (`ZTC_ST` 13, the magic "ZTC3": an older cache file is simply made again). A pack (`pack.1x`) is the theme's own and
+  holds only its own pictures; a base's pictures come from the base's files or the cache.
 - tools/mkthemes.py writes `format 2` into the three themes (theme files and packs made again, pictures unchanged;
   themes-host-test PASS).
 - No manual page for the theme format: Zenix's pages are sections 1, 4 and 8 only (docs-check); the guide,
