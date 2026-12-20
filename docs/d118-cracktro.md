@@ -79,14 +79,21 @@ busy parts cost more), that is 37-62 % of the machine at 11,015 Hz; the picture'
 
 **Micro-benchmarks, PiStorm, FPU build** (microseconds a loop step, before -> after): destructuring a 3-array
 15.5-19.2 -> 6.4; `Math.round` 4.3 -> 3.8; `Math.max(0, Math.min(15, x))` 5.6 -> 5.3. Interpreted bytecodes (QuickJS
-on the PC counting them, the cracktro's frame and mixer): the frame 36.2 -> 33.8 million, the mixer 12.0 -> 11.0
-million before the element-store prelude.
+on the PC counting them, the cracktro's frame and mixer): the frame 36.1 -> 30.9 million (-15 %), the mixer 12.0 ->
+9.8 million (-19 %).
 
-**After, PiStorm** (the old sndd there: the client's clock guess, not sndd's answer): `draw()` 261-316 ms (drawLines
-78-86), the mixer 59-104 ms; 13-22 frames in 10 s (1.3-2.2 a second, the tune's busy parts the slower); 10-48 feeds
-from scripts in 10 s; sndd's own gap count 9 in 50 s (it was about 20, and longer). The rest of the PiStorm's gaps
-are the old sndd's: sndd's answer (section 2) needs the new sndd, which cannot be run beside the installed one
-(Paula is claimed only by the service manager's sndd), so it was measured in FS-UAE.
+**After, PiStorm, the cracktro** (the installed, older sndd there: the client's clock guess in whole halves, not
+sndd's answer; the page's own timings): `draw()` 261-324 ms (drawLines 78-86), the mixer 59-108 ms; 13-22 frames in
+10 s (1.3-2.2 a second, the tune's busy parts the slower; before: 0.4-0.5), no write held by sndd (before: 1.4-3.2 s
+of every 10 s), 74-91 feeds from scripts in 10 s, 2.6-3.6 s of sound ahead; sndd's gap count 6-8 in the 40 s from
+30 s to 70 s after the start (before: about 20 in 50 s, and longer ones). Those are the clock guess's: the old sndd
+cannot say where it is (a test sndd cannot run beside the installed one: Paula is claimed only by the service
+manager's sndd), so sndd's answer was measured in FS-UAE. A before/after picture (two grabs 10 s apart each, the
+scroller's progress): see the report of the branch.
+
+**PiStorm, frames longer than sndd's halves** (tools/tests/browser/animaudio.html with each frame spinning 2.5 s of
+script, the old sndd): sndd's gap count 7 -> 7 from 30 s to 70 s: none, with 49-50 feeds from scripts in 10 s and
+5.8 s of sound ahead (the ring at 8 s). Before D118 such a frame always broke the sound (1.6 s at most in sndd).
 
 **FS-UAE, 68020** (tools/browser-anim-test.sh, an emulator's figures): FILLED IN BELOW.
 

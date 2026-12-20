@@ -57,9 +57,9 @@ var tone = new Float32Array(2048);
 for (var k = 0; k < 2048; k++) tone[k] = ((k & 127) < 64 ? (k & 63) - 32 : 32 - (k & 63)) / 128;   /* (a triangle: no sin, cheap on a 68020 without an FPU) */
 node.onaudioprocess = function (e) { e.outputBuffer.getChannelData(0).set(tone); e.outputBuffer.getChannelData(1).set(tone); };
 node.connect(ctx.destination);
-/* #busy=MS: each frame also spins MS of script (longer than sndd's two halves: only the ring fed from the scripts'
-   interrupt keeps the sound going under it) */
-var BUSY = +((/busy=(\d+)/.exec(location.hash) || [0, 0])[1]);
+/* BUSY: each frame also spins this many ms of script (tools/browser-anim-test.sh sets it: longer than sndd's two
+   halves, so only the ring fed from the scripts' interrupt keeps the sound going under it) */
+var BUSY = 0;
 function step() {
   requestAnimationFrame(step);
   if (BUSY) for (var b0 = performance.now(), spin = 0; performance.now() - b0 < BUSY; ) spin++;

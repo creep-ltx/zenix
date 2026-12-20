@@ -2785,7 +2785,8 @@ function rafRun() {
 	 * waits, so a slow machine drops pictures rather than sound (patch 0040: as long as the sound gains; the front end
 	 * lets a picture through when it does not, no longer this file's two seconds, shorter than a 68020's frame) */
 	var now = ns.now();
-	if (ns.audioBehind && ns.audioBehind()) { rafTimer = setTimeout(rafRun, 100); return; }
+	var w = ns.audioBehind ? ns.audioBehind() : 0;   /* (patch 0040: how long to wait, ms; true from an older front end) */
+	if (w) { rafTimer = setTimeout(rafRun, w > 1 ? w : 100); return; }
 	rafLast = now;
 	var q = rafQ, t = now - rafStart;
 	rafQ = [];

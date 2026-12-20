@@ -34,7 +34,8 @@ What (zenith-web-js; QuickJS-ng only, zenith-web has no JavaScript):
   rendered sound to sndd there (10,000 polls were one interrupt in ten seconds on a 68020).
 - runtime.js requestAnimationFrame: a frame waits while __ns.audioBehind() says so, with no cap of its own (patch
   0030's two seconds were shorter than one frame of a 68020); the front end lets a picture through when the sound
-  does not gain (zwebaudio.c).
+  does not gain (zwebaudio.c). Its answer is the ms to wait before asking again (100 at least: an older front end's
+  true is 100 ms as before); a question every 100 ms cost a 68020 a good part of its time.
 The bytecode has a new opcode: zjs.c names its bytecode cache "-z40", so no other build reads it.
 
 Why: the partner's cracktro on the PiStorm (FPU build, Emu68) drew a frame in ~340 ms of script and its sound broke
@@ -54,9 +55,9 @@ const's ++; obj[key] = val's order with an undefined or null obj, float, -0, NaN
 From: Zenix's own (GPL-2.0-only for the Zenix parts; QuickJS-ng is MIT, runtime.js netsurf-switch's GPL-2.0).
 
 diff -ruN a/netsurf/content/handlers/javascript/quickjs/runtime.js b/netsurf/content/handlers/javascript/quickjs/runtime.js
---- a/netsurf/content/handlers/javascript/quickjs/runtime.js	2026-12-20 19:33:43.765582263 +0100
-+++ b/netsurf/content/handlers/javascript/quickjs/runtime.js	2026-12-20 19:33:43.766579265 +0100
-@@ -2781,10 +2781,11 @@
+--- a/netsurf/content/handlers/javascript/quickjs/runtime.js	2026-12-20 19:50:05.680819559 +0100
++++ b/netsurf/content/handlers/javascript/quickjs/runtime.js	2026-12-20 19:50:05.681819579 +0100
+@@ -2781,10 +2781,12 @@
  var rafQ = [], rafSeq = 0, rafTimer = 0, rafLast = 0;
  function rafRun() {
  	rafTimer = 0;
@@ -67,13 +68,14 @@ diff -ruN a/netsurf/content/handlers/javascript/quickjs/runtime.js b/netsurf/con
 +	 * lets a picture through when it does not, no longer this file's two seconds, shorter than a 68020's frame) */
  	var now = ns.now();
 -	if (ns.audioBehind && now - rafLast < 2000 && ns.audioBehind()) { rafTimer = setTimeout(rafRun, 100); return; }
-+	if (ns.audioBehind && ns.audioBehind()) { rafTimer = setTimeout(rafRun, 100); return; }
++	var w = ns.audioBehind ? ns.audioBehind() : 0;   /* (patch 0040: how long to wait, ms; true from an older front end) */
++	if (w) { rafTimer = setTimeout(rafRun, w > 1 ? w : 100); return; }
  	rafLast = now;
  	var q = rafQ, t = now - rafStart;
  	rafQ = [];
 diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
---- a/quickjs/quickjs.c	2026-12-20 19:33:43.756582077 +0100
-+++ b/quickjs/quickjs.c	2026-12-20 19:33:43.758582118 +0100
+--- a/quickjs/quickjs.c	2026-12-20 19:50:05.673819415 +0100
++++ b/quickjs/quickjs.c	2026-12-20 19:50:05.675344590 +0100
 @@ -1736,6 +1736,8 @@
   * 32-bit PC); the browser's setting script-source (zweb.c) makes it
   * SIZE_MAX, every source kept */
@@ -508,8 +510,8 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
          for (k = 0;; k++) {
              v = JS_IteratorNext(ctx, stack[0], stack[1], 0, NULL, &done);
 diff -ruN a/quickjs/quickjs-opcode.h b/quickjs/quickjs-opcode.h
---- a/quickjs/quickjs-opcode.h	2026-12-20 19:33:43.761582180 +0100
-+++ b/quickjs/quickjs-opcode.h	2026-12-20 19:33:43.763204567 +0100
+--- a/quickjs/quickjs-opcode.h	2026-12-20 19:50:05.677819497 +0100
++++ b/quickjs/quickjs-opcode.h	2026-12-20 19:50:05.678944314 +0100
 @@ -269,6 +269,9 @@
  DEF(using_dispose_merge, 1, 2, 1, none)
  DEF(  using_dispose_end, 1, 1, 0, none)

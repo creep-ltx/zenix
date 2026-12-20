@@ -368,9 +368,11 @@ static JSValue nat_frames(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     return JS_NewFloat64(ctx, t && owner == t ? (double)frames : 0);
 }
 
-/* (D103) 1 while this page's sound is behind (D118: less rendered ahead than behind() wants): its frames wait, the
- * mixer goes first. (D118) Every 2 s of waiting the sound must have gained, or a picture is let through: a mixer too
- * slow for the machine even with all of it (a JavaScript tracker on a 68020) still shows the page moving. */
+/* (D103) not 0 while this page's sound is behind (D118: less rendered ahead than behind() wants): its frames wait, the
+ * mixer goes first. (D118) The answer is the ms to wait before asking again (100 to 1000: half of what the sound
+ * still needs; each question costs a 68020 a script's call). Every 2 s of waiting the sound must have gained, or a
+ * picture is let through: a mixer too slow for the machine even with all of it (a JavaScript tracker on a 68020)
+ * still shows the page moving. */
 static uint64_t wait_since;
 static unsigned wait_ahead;
 static JSValue nat_behind(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
@@ -379,21 +381,23 @@ static JSValue nat_behind(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     (void)this_val; (void)argc; (void)argv;
     if (!t || owner != t || !behind()) {
         wait_since = 0;
-        return JS_FALSE;
+        return JS_NewInt32(ctx, 0);
     }
     uint64_t now = zweb_clock_us();
     unsigned a = ahead_frames();
+    unsigned need = need_ms(), have = ahead_ms(), half = need > have ? (need - have) / 2 : 0;
+    int wait = half < 100 ? 100 : half > 1000 ? 1000 : (int)half;
     if (!wait_since) {
         wait_since = now;
         wait_ahead = a;
-        return JS_TRUE;
+        return JS_NewInt32(ctx, wait);
     }
     if (now - wait_since < 2000000u)
-        return JS_TRUE;
+        return JS_NewInt32(ctx, wait);
     bool gained = a > wait_ahead;
     wait_since = gained ? now : 0;
     wait_ahead = a;
-    return JS_NewBool(ctx, gained);
+    return JS_NewInt32(ctx, gained ? wait : 0);
 }
 
 void zpopup_natives(JSContext *ctx, JSValue ns);    /* (zpopup.c: window.open and print, section 18) */
