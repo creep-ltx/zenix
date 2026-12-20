@@ -22,6 +22,12 @@
 # Screenshots: OUT/zp-*.png, copied to ZT_SHOTS as zplay-*.png when set.
 # usage: tools/player-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
+# In tools/check.sh's STOCK list: the stream's rate and the script's waits run in emulated seconds, the HTTP server and
+# slirp in the PC's. Run by itself with ZENIX_FAST=1 it keeps stock speed too, as check.sh runs it (as zpkg-emu-test
+# does): in warp mode the 14 emulated seconds after the no-ranges stream's seek were 1-2 of the PC's, and the stream
+# showed under 5 frames (2026-12-19/20; at stock speed 98)
+why=$(tools/check.sh --stock-reason player-test)
+if [ "${ZENIX_FAST:-0}" != 0 ] && [ -n "$why" ]; then echo "player-test: at stock speed, not in warp mode: $why"; export ZENIX_FAST=0; fi
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zp-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zplay.XXXXXX")}; mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
