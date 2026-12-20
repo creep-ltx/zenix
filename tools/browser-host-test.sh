@@ -1093,6 +1093,20 @@ dw=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-ho
 [ "$dw" = "box w 0 0 480 17;title kids SOURCE,SOURCE,IMG script SCRIPT;" ] || [ "$dw" = "title kids SOURCE,SOURCE,IMG script SCRIPT;box w 0 0 480 17;" ]
 check $? "a comment before an @media (its var() resolved), <source> void in a <picture>, innerHTML's leading <script> kept" "$dw"
 
+# (D117) inline SVG: <use href="#id"> draws the <symbol> it names, mapped onto its box (a sprite's icons were empty), and
+# an <svg> without width and height takes the default object size, 300 wide, in its viewBox's shape (a logo sized
+# width: 100% in a shrinking box was 0 wide)
+cat > "$T/use.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0} .h{display:flex;height:40px} .h svg{width:100%}</style></head><body>
+<svg style="display:none"><symbol id="sq" viewBox="0 0 10 10"><path d="M0 0H10V10H0Z" fill="#c03020"/></symbol></svg>
+<svg width="40" height="40" viewBox="0 0 40 40"><use href="#sq"></use></svg>
+<div class="h"><a id="a" href="#"><svg viewBox="0 0 100 20"><path d="M0 0H100V20H0Z"/></svg></a></div></body></html>
+EOH
+us=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/use.html" 800 2>/dev/null |
+    grep -E '^path .*c03020|^box a ' | cut -d' ' -f1-6 | sort -u | tr '\n' ';')
+[ "$us" = "box a 0 43 300 63;path 13 0 0 1000000 c03020;" ]
+check $? "inline SVG: <use> of a <symbol> drawn at its box's size; an <svg> without width and height 300 wide" "$us"
+
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after
 # free, double free or wild free under the sanitizers (libcss freed a parent's bloom filter after a failed selection:
