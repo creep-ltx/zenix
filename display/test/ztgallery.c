@@ -1421,6 +1421,22 @@ static void command(char *line)
             struct dpyinfo in;
             if (dpy_info(mw[i].id, &in) == 0 && (in.state & WST_FOCUS) && (in.state & WST_SHOWN)) { ox = in.ix; oy = in.iy; }
         }
+        {   /* D112: the focused window's inside as the server has it (RM_WINS: the session's title bars follow the look,
+             * so the frame's numbers this program read can differ from the frame it got) */
+            static struct dpyrwin rw[24];
+            int port = sys_port_find(DPY_PORTNAME), k;
+            struct umsg m;
+            memset(&m, 0, sizeof m);
+            m.type = DPY_REMOTE;
+            m.a[0] = RM_WINS; m.a[1] = (u32)rw; m.a[2] = 24;
+            k = port >= 0 ? sys_call(port, &m) : -1;
+            for (int i = 0; i < k && i < 24; i++)
+                if ((rw[i].state & WST_FOCUS) && (rw[i].state & WST_SHOWN) && rw[i].kind != WK_BAR) {
+                    ox = rw[i].ix;
+                    oy = rw[i].iy;
+                    break;
+                }
+        }
         char b[4][12], *nw[6];
         nw[0] = w[0][0] == 'c' ? "click" : "drag";
         for (int k = 1; k < n && k < 5; k++) {
