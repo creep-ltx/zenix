@@ -127,7 +127,7 @@ if [ -n "$RT_SITE" ]; then
     [ "$RT_ONLY" = site ] && exit 0
 fi
 LA=$OUT/rt-serial-all.txt; tr -d '\r' < "$OUT/rt.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
-for f in first typing typed hover scrolled top second native; do
+for f in first typing typed hover scrolled top second; do
     debugfs -R "dump /root/rt/rt-$f.raw $OUT/rt-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/rt-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/rt-$f.raw" 1024 640 4 "$OUT/rt-$f.png" >/dev/null 2>&1
 done

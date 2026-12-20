@@ -75,7 +75,8 @@ def script(hp):
     s += key(0x4C, CTRL, 15000) + dump("top")                # Ctrl+Up: the top
     s += ["frameat %d %d" % FRAME, "clickin %d %d" % LINK] + until(300, BG1, "eeeeff") + ["sleep 5000"]
     s += dump("second")
-    s += key(0x56, None, 90000) + dump("native")             # F7: the page handed back to zenith-web
+    s += key(0x56, None, 60000)                              # F7: the page handed back to zenith-web (its -v lines
+    #                                                          are checked: a dump while NetSurf starts never settled)
     normal, _ = keycodes.keymap("sv")
     s += key(normal.index(ord("q")), CTRL, 4000)
     s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
@@ -86,7 +87,8 @@ def sitescript(url):
     """RT_SITE: a big site externally, then the same page natively (F7), for the side-by-side pictures"""
     s = ["session", "sleep 1500"]
     s += ["run /bin/zenith-web-remote -v -at %d %d %s" % (FRAME + (url,)), "sleep 240000"] + dump("site-external")
-    s += key(0x56, None, 900000) + dump("site-native")
+    s += ["endall", "sleep 5000"]
+    s += ["run /bin/zenith-web -v -R -at %d %d %s" % (FRAME + (url,)), "sleep 900000"] + dump("site-native")
     normal, _ = keycodes.keymap("sv")
     s += key(normal.index(ord("q")), CTRL, 4000)
     s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
