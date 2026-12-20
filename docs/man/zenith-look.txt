@@ -29,7 +29,12 @@ DESCRIPTION
     pictures, flat, as a line, or not at all. Lists: the rows' spacing, the
     scroll bars' width and style, every second row darker (stripes).
     Colours: the 22 colours' roles; a role chosen shows its colour, Set
-    writes the field's #RRGGBB, Theme's goes back to the theme's. Windows:
+    writes the field's #RRGGBB, Theme's goes back to the theme's.
+    Backgrounds: behind windows, groups, buttons, lists, fields, the top
+    bar and the menus: #RRGGBB, gradient #A #B [across], dither #A #B,
+    pattern /FILE.png or picture /FILE.png [fill|centre|tile] (the
+    pictures and patterns, the top bar's and the menus' for every program
+    only). Windows:
     the title bars' height. Top bar: its height, its place (top or
     bottom), its window buttons, its menus' rows.
     Themes: the themes found (the user's first); Use chooses one, Save as
@@ -70,9 +75,7 @@ FILES
 
 NOTES
     With a PROGRAM the window itself, its sample too, is drawn in that
-    program's look. Background pictures, gradients and patterns are set
-    by their lines in the settings file (zenith(1)); the window does not
-    list them yet. A program's own lines are read when it starts and when
+    program's look. A program's own lines are read when it starts and when
     the desktop says the look changed.
 
 SEE ALSO

@@ -14,8 +14,9 @@ static const char USAGE[] = "usage: zenith-look [-v] [-at X Y] [-size W H] [PROG
 #define ME "zenith-look"
 
 /* ================================================================ the rows */
-enum { C_TEXT, C_SPACING, C_FRAMES, C_LISTS, C_COLOURS, C_PROGRAMS, C_WINDOWS, C_BAR, C_THEMES, C_N };
-static const char *const catname[C_N] = { "Text", "Spacing", "Frames", "Lists", "Colours", "Programs", "Windows", "Top bar",
+enum { C_TEXT, C_SPACING, C_FRAMES, C_LISTS, C_COLOURS, C_BACK, C_PROGRAMS, C_WINDOWS, C_BAR, C_THEMES, C_N };
+static const char *const catname[C_N] = { "Text", "Spacing", "Frames", "Lists", "Colours", "Backgrounds", "Programs",
+                                          "Windows", "Top bar",
                                           "Themes" };
 enum { K_SEG, K_NUM, K_FONT };
 struct row {
@@ -56,6 +57,13 @@ static const struct row rows[] = {
     { C_LISTS, K_NUM, 0, "Scroll bar", "scrollbar", 0, 0, 0, "auto (6-32 pixels)" },
     { C_LISTS, K_SEG, 0, "Scroll bars", "scrollbar-style", st_sb, v_sb, 3, 0 },
     { C_LISTS, K_SEG, 0, "Stripes", "list-stripes", st_ls, v_ls, 2, 0 },
+    { C_BACK, K_FONT, 0, "Windows", "background-window", 0, 0, 0, 0 },
+    { C_BACK, K_FONT, 0, "Groups", "background-group", 0, 0, 0, 0 },
+    { C_BACK, K_FONT, 0, "Buttons", "background-button", 0, 0, 0, 0 },
+    { C_BACK, K_FONT, 0, "Lists", "background-list", 0, 0, 0, 0 },
+    { C_BACK, K_FONT, 0, "Fields", "background-field", 0, 0, 0, 0 },
+    { C_BACK, K_FONT, 1, "Top bar", "background-panel", 0, 0, 0, 0 },
+    { C_BACK, K_FONT, 1, "Menus", "background-menu", 0, 0, 0, 0 },
     { C_WINDOWS, K_NUM, 1, "Title bar", "title-height", 0, 0, 0, "auto (10-64 pixels)" },
     { C_BAR, K_NUM, 1, "Height", "panel-height", 0, 0, 0, "auto (10-64 pixels)" },
     { C_BAR, K_SEG, 1, "Place", "panel-position", st_pp, v_pp, 2, 0 },
@@ -561,14 +569,20 @@ int main(int argc, char **argv)
         else {
             ctl[i] = zt_add(r, zt_field(fbuf[i], sizeof fbuf[i], field_entered));
             ctl[i]->flags |= ZWF_GROW;
-            x = zt_add(r, zt_label(rows[i].hint));
-            x->flags |= ZWF_SMALL | ZWF_DIM;
+            if (rows[i].hint) {
+                x = zt_add(r, zt_label(rows[i].hint));
+                x->flags |= ZWF_SMALL | ZWF_DIM;
+            }
         }
         if (prog[0] && rows[i].global) r->flags |= ZWF_HIDE;
     }
     x = zt_add(page[C_TEXT], zt_label("A font's name and its size in lines; Return sets it, empty: the theme's."));
     x->flags |= ZWF_SMALL | ZWF_DIM;
     x = zt_add(page[C_SPACING], zt_label("Every gap, margin and control follows the text size and the spacing."));
+    x->flags |= ZWF_SMALL | ZWF_DIM;
+    x = zt_add(page[C_BACK], zt_label("#RRGGBB, gradient #A #B [across], dither #A #B, pattern /FILE.png,"));
+    x->flags |= ZWF_SMALL | ZWF_DIM;
+    x = zt_add(page[C_BACK], zt_label("picture /FILE.png [fill|centre|tile]; Return sets it, empty: the theme's."));
     x->flags |= ZWF_SMALL | ZWF_DIM;
     col_t = zt_add(page[C_COLOURS], zt_table(ccols, 2, ZC_N, col_cell, 0));
     col_t->flags |= ZWF_GROW | ZWF_FILL;
