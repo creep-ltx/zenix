@@ -763,6 +763,16 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   convert (was 104). Left of the small tools: archive (it needs a table with marked rows and a drag out of it: kit
   work) and shot (it needs a kit window hidden and shown again at another size: kit work); zx.c's drawing helpers go
   when they are the last users.
+- **A table's marked rows and a drag out of it** (kit work for zenith-archive, 2026-12-20): three callbacks at the
+  end of `zt_w` (the kit allocates it). `mark(w, row)` is called on Space (the row chosen) or a Ctrl+click, and
+  `marked(w, row)` when a row is drawn: marked rows are drawn as chosen; the program keeps the marks. `dragout(w,
+  row)` is called once when a pressed row is dragged more than four units with the button held; the program starts
+  its own DPY_DND there (the paths it takes out are its business). The kit notes the press in the xflag `ZWX_PEND`.
+- zenith-archive (2026-12-20): the header (the archive's name and facts as labels, the search field, New, Add,
+  Extract), the inline bar, a question row (a label, a field for a folder or a name, Cancel and the answer's button)
+  in place of the bar's own field, the path inside the archive as buttons, the kit's table (icons, colours, sorting,
+  marks, the drag out), labels for an empty folder, and a status row with a progress bar for the window's child
+  job. Nothing drawn by hand: zt-draw-check 71 functions to convert. 82,652 bytes.
 
 ### 11.11 Three kit jobs asked for by the browser's options (2026-12-20)
 

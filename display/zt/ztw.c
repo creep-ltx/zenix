@@ -9,6 +9,7 @@
 
 #define T zt_th
 static int drag_dy;                     /* a table's thumb: the press's place in it */
+static int drag_dx;                     /* (D112: a row pressed for a drag out: the press's x; y in drag_dy) */
 
 static unsigned mix(unsigned a, unsigned b, int t)      /* a to b by t/256 */
 {
@@ -78,7 +79,7 @@ static void table_row(struct zt_w *w, int i, int id, int right)
     int k = w->top + i, ry = w->y + 1 + head_h() + i * T.row, ix = w->x + 1;
     if (k >= w->count || !zt__seen(ry, T.row))
         return;
-    int sel = k == w->value, hov = w->hot && w->down == 2 + i;
+    int sel = k == w->value || (w->marked && w->marked(w, k)), hov = w->hot && w->down == 2 + i;
     if (sel || hov)
         zt_part(id, sel ? ZP_ROWSEL : ZP_ROWHOV, ix + T.unit / 2, ry, right - ix - T.unit, T.row);
     for (int c = 0; c < w->ncol; c++) {
@@ -604,6 +605,16 @@ void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         int i = w->top + (y - w->y - 1 - hh) / T.row;
         if (i >= 0 && i < w->count) {
             int old = w->value, otop = w->top;
+            if ((zt__qual & GQ_CTRL) && w->mark) {  /* (D112) a Ctrl+click marks the row */
+                w->mark(w, i);
+                zt_draw(w);
+            }
+            if (w->dragout) {           /* (D112) a drag out may begin: kept pressed, its place noted */
+                w->xflags |= ZWX_PEND;
+                drag_dy = y;
+                drag_dx = x;
+                z->press = w;
+            }
             if (i != old) {
                 w->value = i;
                 table_show(w);
@@ -658,6 +669,14 @@ void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
 void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 {
     (void)z;
+    if (w->kind == ZW_TABLE && (w->xflags & ZWX_PEND)) {    /* (D112) a pressed row dragged: the program's drag */
+        int d = 4 * T.unit;
+        if (e->x - drag_dx > d || drag_dx - e->x > d || e->y - drag_dy > d || drag_dy - e->y > d) {
+            w->xflags &= (unsigned char)~ZWX_PEND;
+            if (w->dragout && w->value >= 0) w->dragout(w, w->value);
+        }
+        return;
+    }
     if (w->kind == ZW_TABLE && (w->xflags & ZWX_DRAG) && w->cw) {
         int nw = e->x - w->max;
         if (nw < 4 * T.unit) nw = 4 * T.unit;
@@ -690,6 +709,7 @@ void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 {
     (void)z;
+    w->xflags &= (unsigned char)~ZWX_PEND;
     if (w->kind == ZW_TABLE) {
         int was = w->down;
         w->xflags &= (unsigned char)~ZWX_DRAG;
@@ -745,6 +765,11 @@ int ztw_key(struct zt_win *z, struct zt_w *f, int k, const struct dpyev *e)
         }
         if (k == 13 && f->value >= 0) {
             if (f->fn) f->fn(f);
+            return 1;
+        }
+        if (k == ' ' && f->mark && f->value >= 0) {     /* (D112) Space marks the row chosen */
+            f->mark(f, f->value);
+            zt_draw(f);
             return 1;
         }
         return 0;

@@ -70,11 +70,6 @@ display/zmail/zmcomp.c paint content
 display/zmail/zmcomp.c paint_att todo
 display/zplayer/zplayer.c canvas_paint content
 display/zplayer/zplayer.c fs_paint content
-display/ztools/archive.c draw_head todo
-display/ztools/archive.c draw_path todo
-display/ztools/archive.c draw_status todo
-display/ztools/archive.c draw_table todo
-display/ztools/archive.c path_part todo
 display/ztools/mdr.c md_draw content
 display/ztools/shot.c draw todo
 display/ztools/shot.c region_outline content

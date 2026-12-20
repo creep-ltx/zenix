@@ -1924,8 +1924,10 @@ static void dropped(struct zt_win *z, const struct dpyev *e)
         return;
     }
 }
+unsigned short zt__qual;
 static void event(struct dpyev *e)
 {
+    zt__qual = e->qual;
     if (zt_event_hook && zt_event_hook(e))
         return;
     if (e->type == EV_SCREEN) {

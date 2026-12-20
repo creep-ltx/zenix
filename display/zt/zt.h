@@ -224,12 +224,19 @@ struct zt_w {
     int (*font)(struct zt_w *w, int row, int col);
     /* D112 (__zl_abi_7): the rows a list or a table wants to show (zt_rows; 0: the kit's 6) */
     short rows;
+    /* D112 (__zl_abi_7): a table's marked rows (the program keeps them): mark(w, row) on Space or a Ctrl+click,
+     * marked(w, row) asked when drawn (marked rows drawn as chosen); dragout(w, row) once when a row pressed is
+     * dragged past a few pixels with the button held (the program starts its DPY_DND there). 0: none */
+    void (*mark)(struct zt_w *w, int row);
+    int (*marked)(struct zt_w *w, int row);
+    void (*dragout)(struct zt_w *w, int row);
 };
 #define ZWX_SECRET  1                   /* a field shows its text as stars (a password) */
 #define ZWX_DRAG    2                   /* (a table's column edge being dragged) */
 #define ZWX_OVER    4                   /* (D108 step 7) a button its row has no room for: in the row's More menu */
 #define ZWX_KIT     8                   /* (D108 step 7) the kit's own More button at a row's end */
 #define ZWX_DOC     16                  /* (D112 10.3) a document view: a canvas with the kit's scroll bar */
+#define ZWX_PEND    32                  /* (D112) a table's row pressed: a drag out may begin */
 struct zt_col {                         /* a table's column */
     const char *name;
     short w;                            /* its width in units of the grid (0: a share of what is left) */
