@@ -92,9 +92,9 @@ def sitescript(url):
     """RT_SITE: a big site externally, then the same page natively (F7), for the side-by-side pictures"""
     s = ["session", "sleep 1500"]
     s += ["run /bin/zenith-web-remote -v -at %d %d %s" % (FRAME + (url,)), "sleep 240000"] + dump("site-external")
-    s += ["endall", "sleep 5000"]
-    s += ["run /bin/zenith-web -v -R -at %d %d %s" % (FRAME + (url,)), "sleep 900000"] + dump("site-native")
     normal, _ = keycodes.keymap("sv")
+    s += key(normal.index(ord("q")), CTRL, 5000)            # (Ctrl+Q: endall would end the session too)
+    s += ["run /bin/zenith-web -v -R -at %d %d %s" % (FRAME + (url,)), "sleep 900000"] + dump("site-native")
     s += key(normal.index(ord("q")), CTRL, 4000)
     s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
     print("\n".join(ticks(s)))
