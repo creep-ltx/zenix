@@ -10,6 +10,7 @@ typedef unsigned u32;
 void *memmove(void *, const void *, unsigned long);
 void *malloc(unsigned long);
 void *memcpy(void *, const void *, unsigned long);
+int memcmp(const void *, const void *, unsigned long);
 
 static dpx *at(const struct dpmap *b, int x, int y) { return b->p + (u32)y * b->stride + (u32)x; }
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
@@ -56,6 +57,20 @@ static inline void fill32(dpx *p, dpx v, int n)
         *p++ = v;
 }
 
+/* m's ink at its 16 coverages, premultiplied (dpy-speed: made once for the colour and the alphas, not two multiplies
+ * a pixel: text over a picture blends every pixel) */
+static dpx sh_c[16], sh_fg = ~0u;
+static u8 sh_a[16];
+static const dpx *shades(const struct dpmix *m)
+{
+    if (sh_fg != m->fg || memcmp(sh_a, m->a, 16)) {
+        for (int i = 0; i < 16; i++)
+            sh_c[i] = premul(m->fg & 0xFFFFFFu, m->a[i]);
+        sh_fg = m->fg;
+        memcpy(sh_a, m->a, 16);
+    }
+    return sh_c;
+}
 void dp_fill(const struct dpmap *b, const struct fbr *r, dpx rgb)
 {
     rgb &= 0xFFFFFFu;
@@ -63,15 +78,60 @@ void dp_fill(const struct dpmap *b, const struct fbr *r, dpx rgb)
         fill32(at(b, r->x0, y), rgb, r->x1 - r->x0);
 }
 
+/* dpy-speed: x * k / 255 rounded (dp_mul) for every byte x, a table for one k at a time (two kept: a see-through
+ * picture needs its fade and the background's share). Built for a big enough area only: 256 multiplies */
+static u8 mtab[2][256];
+static int mtab_k[2] = { -1, -1 };
+static const u8 *mtable(int i, u32 k)
+{
+    if (mtab_k[i] != (int)k) {
+        for (u32 x = 0; x < 256; x++)
+            mtab[i][x] = (u8)dp_mul(x, k);
+        mtab_k[i] = (int)k;
+    }
+    return mtab[i];
+}
+/* the three guns of d through table t (scale3's rule, without its multiplies) */
+static inline dpx tscale3(dpx d, const u8 *t)
+{
+    return (u32)t[d >> 16 & 255] << 16 | (u32)t[d >> 8 & 255] << 8 | t[d & 255];
+}
+#define MTAB_MIN 256                    /* (pixels in an area below which the multiplies are cheaper than a table) */
+/* n pixels: s (opaque, premultiplied) plus each gun of the pixel through t */
+static void blend_row(dpx *p, int n, const u8 *t, dpx s)
+{
+#if defined(__m68k__)
+    if (n <= 0)
+        return;
+    u32 k = (u32)n - 1, v, i = 0, o;
+    s &= 0xFFFFFFu;
+    __asm__ volatile("1:\tmove.l (%0),%3\n\tswap %3\n\tmoveq #0,%5\n\tmove.b %3,%4\n\tmove.b (%6,%4.w),%5\n"
+                     "\tswap %5\n\tswap %3\n\tmove.w %3,%4\n\tlsr.w #8,%4\n\tmove.b (%6,%4.w),%5\n\tlsl.w #8,%5\n"
+                     "\tmove.b %3,%4\n\tmove.b (%6,%4.w),%5\n\tadd.l %7,%5\n\tmove.l %5,(%0)+\n\tdbra %1,1b"
+                     : "+a"(p), "+d"(k), "=m"(*p), "=&d"(v), "+d"(i), "=&d"(o)
+                     : "a"(t), "d"(s) : "memory", "cc");
+#else
+    for (; n > 0; n--, p++)
+        *p = (s + tscale3(*p, t)) & 0xFFFFFFu;
+#endif
+}
+
 void dp_blend(const struct dpmap *b, const struct fbr *r, dpx argb)
 {
     dpx s = premul(argb, argb >> 24);
     if (!(s >> 24))
         return;
+    int w = r->x1 - r->x0;
+    const u8 *t = 0;
+    if ((s >> 24) != 255 && (u32)w * (u32)(r->y1 - r->y0) >= MTAB_MIN)
+        t = mtable(0, 255 - (s >> 24));
     for (int y = r->y0; y < r->y1; y++) {
         dpx *p = at(b, r->x0, y);
-        for (int n = r->x1 - r->x0; n > 0; n--, p++)
-            *p = over(s, *p);
+        if (t)                          /* (dpy-speed: 157 cycles a pixel with the multiplies on a 68020) */
+            blend_row(p, w, t, s);
+        else
+            for (int n = w; n > 0; n--, p++)
+                *p = over(s, *p);
     }
 }
 
@@ -220,7 +280,9 @@ void dp_turnbox(int ox, int oy, int gx, int gy, int w, int h, int cs14, int sn14
 void dp_covturn(const struct dpmap *b, const u8 *cov, int cs, int w, int h, int ox, int oy, int gx, int gy,
                 int cs14, int sn14, const struct fbr *c, const struct dpmix *m, dpx fg)
 {
-    dpx f = fg & 0xFFFFFFu;
+    dpx f = fg & 0xFFFFFFu, pf[16];
+    for (int v = 1; v < 16; v++)        /* (dpy-speed: the ink's shades once) */
+        pf[v] = premul(f, m->a[v]);
     for (int yy = c->y0; yy < c->y1; yy++) {
         /* the pixel's centre mapped back: (u, v) = turn(-angle) of its offset from the origin, in 1/32768 pixel */
         int dx2 = 2 * (c->x0 - ox) + 1, dy2 = 2 * (yy - oy) + 1;
@@ -233,7 +295,7 @@ void dp_covturn(const struct dpmap *b, const u8 *cov, int cs, int w, int h, int 
                 continue;
             int v = (cov[(u32)j * (u32)cs + (u32)(i >> 1)] >> (i & 1 ? 0 : 4)) & 15;
             if (v)
-                *p = over(premul(f, m->a[v]), *p);
+                *p = over(pf[v], *p);
         }
     }
 }
@@ -242,14 +304,16 @@ void dp_cov(const struct dpmap *b, int x, int y, const u8 *cov, int cs, const st
             dpx bg)
 {
     if ((bg & DP_NOBG) == DP_NOBG) {    /* over what is there: a blend where the glyph covers */
-        dpx f = fg & 0xFFFFFFu;
+        dpx f = fg & 0xFFFFFFu, pf[16];
+        for (int v = 1; v < 16; v++)    /* (dpy-speed: the ink's 15 shades once, not two multiplies a pixel) */
+            pf[v] = premul(f, m->a[v]);
         for (int yy = c->y0; yy < c->y1; yy++) {
             const u8 *row = cov + (u32)(yy - y) * (u32)cs;
             dpx *p = at(b, c->x0, yy);
             for (int xx = c->x0; xx < c->x1; xx++, p++) {
                 int k = xx - x, v = (row[k >> 1] >> (k & 1 ? 0 : 4)) & 15;
                 if (v)
-                    *p = over(premul(f, m->a[v]), *p);
+                    *p = over(pf[v], *p);
             }
         }
         return;
@@ -257,8 +321,8 @@ void dp_cov(const struct dpmap *b, int x, int y, const u8 *cov, int cs, const st
     dp_mixset(m, fg, bg);               /* on a known background: one look-up a pixel (a pixel another glyph inked
                                          * already, where boxes overlap: blended over it, as without a background) */
     const dpx *t = m->c;
-    const dpx bgc = m->bg, f = m->fg;
-#define COV(q, v) (*(q) = *(q) == bgc ? t[v] : over(premul(f, m->a[v]), *(q)))
+    const dpx bgc = m->bg, *sh = shades(m);
+#define COV(q, v) (*(q) = *(q) == bgc ? t[v] : over(sh[v], *(q)))
     for (int yy = c->y0; yy < c->y1; yy++) {
         const u8 *row = cov + (u32)(yy - y) * (u32)cs;
         dpx *p = at(b, c->x0, yy);
@@ -294,9 +358,9 @@ static void spans_row(dpx *p, const u8 *v, int n, const dpx *t)
 #endif
 }
 /* a pixel the caller could not say is the background: as dp_cov on a background */
-static inline dpx spans_px(dpx d, u32 q, const struct dpmix *m)
+static inline dpx spans_px(dpx d, u32 q, const struct dpmix *m, const dpx *sh)
 {
-    return d == m->bg ? m->c[q] : over(premul(m->fg, m->a[q]), d);
+    return d == m->bg ? m->c[q] : over(sh[q], d);
 }
 void dp_spans(const struct dpmap *b, int x, int y, const u8 *s, const struct fbr *c, const struct dpmix *m, int solid,
               int sx0, int sx1)
@@ -325,8 +389,9 @@ void dp_spans(const struct dpmap *b, int x, int y, const u8 *s, const struct fbr
             spans_row(p, v, n, t);
             continue;
         }
+        const dpx *sh = shades(m);
         for (int j = 0; j < n; j++, p++)
-            *p = x0 + j >= sx0 && x0 + j < sx1 ? t[v[j] >> 2] : spans_px(*p, v[j] >> 2, m);
+            *p = x0 + j >= sx0 && x0 + j < sx1 ? t[v[j] >> 2] : spans_px(*p, v[j] >> 2, m, sh);
     }
 }
 void dp_spanrun(const struct dpmap *b, int y, int h, const struct dpglyph *g, int n, const struct fbr *c,
@@ -337,7 +402,7 @@ void dp_spanrun(const struct dpmap *b, int y, int h, const struct dpglyph *g, in
         h = 256;
     for (int r = 0; r < h; r++)
         roff[r] = (u32)r * b->stride;
-    const dpx *t = m->c;
+    const dpx *t = m->c, *sh = shades(m);
     int rows_in = y >= c->y0 && y + h <= c->y1;
     dpx *row0 = rows_in ? at(b, 0, y) : b->p;  /* (at() once a row of text, not once a glyph) */
     for (int i = 0; i < n; i++, g++) {
@@ -377,7 +442,7 @@ void dp_spanrun(const struct dpmap *b, int y, int h, const struct dpglyph *g, in
                 spans_row(p, s + 3, k, t);
             else
                 for (int j = 0; j < k; j++, p++)
-                    *p = x0 + j >= a0 && x0 + j < a1 ? t[s[3 + j] >> 2] : spans_px(*p, s[3 + j] >> 2, m);
+                    *p = x0 + j >= a0 && x0 + j < a1 ? t[s[3 + j] >> 2] : spans_px(*p, s[3 + j] >> 2, m, sh);
         }
     }
 }
@@ -397,6 +462,12 @@ void dp_image(const struct dpmap *s, int sx, int sy, const struct dpmap *d, cons
     u32 ga = alpha < 0 ? 0 : alpha > 255 ? 255 : (u32)alpha;
     if (!ga)
         return;
+    const u8 *tf = 0, *tk = 0;         /* (an opaque pixel faded: fade's guns are tf's, its alpha ga, so over() keeps
+                                         * 255 - ga of the background: tk) */
+    if (ga != 255 && (u32)(r->x1 - r->x0) * (u32)(r->y1 - r->y0) >= MTAB_MIN) {
+        tf = mtable(0, ga);
+        tk = mtable(1, 255 - ga);
+    }
     for (int y = r->y0; y < r->y1; y++) {
         const dpx *q = at(s, sx, sy + y - r->y0);
         dpx *p = at(d, r->x0, y);
@@ -408,6 +479,17 @@ void dp_image(const struct dpmap *s, int sx, int sy, const struct dpmap *d, cons
                     *p = v & 0xFFFFFFu;
                 else if (v >> 24)
                     *p = ((v & 0xFFFFFFu) + scale3(*p, 255 - (v >> 24))) & 0xFFFFFFu;
+            }
+        else if (tf)                    /* dpy-speed: an opaque pixel faded by ga through two tables, no multiply */
+            for (int n = r->x1 - r->x0; n > 0; n--, p++) {
+                dpx v = *q++;
+                if (v >= 0xFF000000u) {
+                    u32 d = *p, cr = (u32)tf[(u8)(v >> 16)] + tk[(u8)(d >> 16)];
+                    u32 cg = (u32)tf[(u8)(v >> 8)] + tk[(u8)(d >> 8)], cb = (u32)tf[(u8)v] + tk[(u8)d];
+                    *p = cr << 16 | cg << 8 | cb;   /* (each gun at most 255: no carry) */
+                }
+                else
+                    *p = over(fade(v, ga), *p);
             }
         else
             for (int n = r->x1 - r->x0; n > 0; n--, p++)
@@ -1156,6 +1238,8 @@ static void pack8(u8 *d, const dpx *src, int n, int X, int Y, const dpx *pens)
     }
 }
 
+/* a deep pixel as 5-6-5 (red's top five bits, green's six, blue's five) */
+static inline u32 c565(u32 v) { return (v >> 8 & 0xF800u) | (v >> 5 & 0x07E0u) | (v >> 3 & 0x001Fu); }
 /* n pixels of src into the card's bytes at d, the first at card column X of card row Y */
 static void pack(const struct dpcard *c, u8 *d, const dpx *src, int n, int X, int Y, const dpx *pens)
 {
@@ -1192,34 +1276,53 @@ static void pack(const struct dpcard *c, u8 *d, const dpx *src, int n, int X, in
 #else
         int swap = !pc;
 #endif
-        u32 last = ~0u, w = 0, hw = 0;
-        while (n > 0) {
-            u32 v = *src++;
-            if (v != last) {            /* (a run of one colour: packed once) */
-                last = v;
-                w = (v >> 8 & 0xF800u) | (v >> 5 & 0x07E0u) | (v >> 3 & 0x001Fu);
-                hw = swap ? (w << 8 | w >> 8) & 0xFFFFu : w;
+        if (((unsigned long)d & 1) == 0) {
+            /* dpy-speed: two pixels a long write, each pair converted in registers; a pair of one colour that the
+             * last pair had (a fill, a window's background) is written as it was. The old loop's run search and its
+             * branches a pixel took about 130 cycles a pixel of a picture on a 68020 */
+            u16 *o = (u16 *)(void *)d;
+            if (((unsigned long)o & 2) && n > 0) {
+                u32 w = c565(*src++);
+                *o++ = (u16)(swap ? (w << 8 | w >> 8) : w);
+                n--;
             }
-            int k = 1;                  /* the run's length */
-            while (k < n && *src == v)
-                k++, src++;
-            n -= k;
-            if (((unsigned long)d & 1) == 0) {
-                u16 *o = (u16 *)(void *)d;
-                if (k >= 4) {           /* (a long run: two pixels a write) */
-                    if ((unsigned long)o & 2)
-                        *o++ = (u16)hw, k--;
-                    for (u32 hw2 = hw << 16 | hw; k >= 2; k -= 2, o += 2)
-                        *(u32 *)(void *)o = hw2;
+            u32 *ol = (u32 *)(void *)o, last = ~0u, lw = 0;
+            for (; n >= 2; n -= 2, src += 2) {
+                u32 a = src[0], b = src[1];
+                if (a == b) {
+                    if (a != last) {
+                        last = a;
+                        lw = c565(a);
+                        lw |= lw << 16;
+                        if (swap)
+                            lw = (lw & 0x00FF00FFu) << 8 | (lw >> 8 & 0x00FF00FFu);
+                    }
+                    *ol++ = lw;
+                    while (n >= 4 && src[2] == a && src[3] == a) {      /* (the run goes on: only stores) */
+                        *ol++ = lw;
+                        n -= 2, src += 2;
+                    }
+                    continue;
                 }
-                while (k-- > 0)
-                    *o++ = (u16)hw;
-                d = (u8 *)o;
-            } else
-                for (; k > 0; k--, d += 2) {
-                    d[pc] = (u8)(w >> 8);   /* PC: the low byte first */
-                    d[!pc] = (u8)w;
-                }
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+                u32 x = c565(a) << 16 | c565(b);        /* (the first pixel at the lower address) */
+#else
+                u32 x = c565(b) << 16 | c565(a);
+#endif
+                if (swap)
+                    x = (x & 0x00FF00FFu) << 8 | (x >> 8 & 0x00FF00FFu);
+                *ol++ = x;
+            }
+            if (n > 0) {
+                u32 w = c565(*src);
+                *(u16 *)(void *)ol = (u16)(swap ? (w << 8 | w >> 8) : w);
+            }
+            return;
+        }
+        for (; n > 0; n--, d += 2) {    /* (a card row at an odd address: never seen, kept right) */
+            u32 w = c565(*src++);
+            d[pc] = (u8)(w >> 8);       /* PC: the low byte first */
+            d[!pc] = (u8)w;
         }
         return;
     }

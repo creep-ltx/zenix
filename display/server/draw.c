@@ -386,12 +386,21 @@ static void cpu_rect(struct bm *b, const struct rect *r, int plane, int how)  /*
 {
     int bx0 = r->x0 >> 3, bx1 = (r->x1 - 1) >> 3;
     u8 m0 = (u8)(0xFF >> (r->x0 & 7)), m1 = (u8)(0xFF << (7 - ((r->x1 - 1) & 7)));
+    if (bx0 == bx1)
+        m0 &= m1;
     for (int y = r->y0; y < r->y1; y++) {
         u8 *l = b->p + (u32)y * b->stride + (u32)plane * b->bpr;
-        for (int x = bx0; x <= bx1; x++) {
-            u8 m = (u8)((x == bx0 ? m0 : 0xFF) & (x == bx1 ? m1 : 0xFF));
-            l[x] = how == 0 ? (u8)(l[x] & ~m) : how == 1 ? (u8)(l[x] | m) : (u8)(l[x] ^ m);
-        }
+        /* (dpy-speed: the edge bytes masked, the ones between written whole without a read - chip RAM is slow to
+         * read - not each byte's mask and operation chosen again) */
+        l[bx0] = how == 0 ? (u8)(l[bx0] & ~m0) : how == 1 ? (u8)(l[bx0] | m0) : (u8)(l[bx0] ^ m0);
+        if (bx0 == bx1)
+            continue;
+        if (how == 2)
+            for (int x = bx0 + 1; x < bx1; x++)
+                l[x] = (u8)~l[x];
+        else
+            memset(l + bx0 + 1, how ? 0xFF : 0, (u32)(bx1 - bx0 - 1));
+        l[bx1] = how == 0 ? (u8)(l[bx1] & ~m1) : how == 1 ? (u8)(l[bx1] | m1) : (u8)(l[bx1] ^ m1);
     }
 }
 void bm_fill(struct bm *b, const struct rect *rr, int pen)
@@ -471,10 +480,15 @@ static void cpu_copy(struct bm *s, int sx, int sy, struct bm *d, const struct re
             continue;
         }
         int back = d == s && r->y0 == sy && r->x0 > sx;
-        for (int i = 0; i < w; i++) {
-            int ii = back ? w - 1 - i : i, a = sx + ii, b = r->x0 + ii;
-            u8 bit = (u8)(sl[a >> 3] >> (7 - (a & 7)) & 1), m = (u8)(0x80 >> (b & 7));
-            dl[b >> 3] = bit ? (u8)(dl[b >> 3] | m) : (u8)(dl[b >> 3] & ~m);
+        /* dpy-speed: a destination byte at a time, its eight bits from the source's two bytes around them (only
+         * the source's own bytes read), not a bit at a time; right to left when the row moves right onto itself */
+        int q0 = r->x0 >> 3, q1 = (r->x0 + w - 1) >> 3, lo = sx >> 3, hi = (sx + w - 1) >> 3, sh = sx - r->x0;
+        u8 m0 = (u8)(0xFF >> (r->x0 & 7)), m1 = (u8)(0xFF << (7 - ((r->x0 + w - 1) & 7)));
+        for (int n = 0; n <= q1 - q0; n++) {
+            int q = back ? q1 - n : q0 + n, sb = q * 8 + sh, i = sb >> 3;     /* (>> 3 of a negative: its floor) */
+            u32 v = (u32)(i >= lo && i <= hi ? sl[i] : 0) << 8 | (i + 1 >= lo && i + 1 <= hi ? sl[i + 1] : 0);
+            u8 m = (u8)((q == q0 ? m0 : 0xFF) & (q == q1 ? m1 : 0xFF)), b = (u8)(v >> (8 - (sb & 7)));
+            dl[q] = (u8)((dl[q] & ~m) | (b & m));
         }
     }
 }
