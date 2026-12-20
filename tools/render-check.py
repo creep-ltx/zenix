@@ -61,7 +61,7 @@ def until(secs, where, rgb):
 
 
 def script(hp):
-    page = "http://10.0.2.2:%s/index.html" % hp
+    page = "http://127.0.0.1:%s/index.html" % hp
     s = ["session", "sleep 1500"]
     # render every: zenith-web hands the page to zenith-web-remote at once
     s += ["run /bin/zenith-web -v -at %d %d %s" % (FRAME + (page,))] + until(600, BG1, "fdfdf8") + ["sleep 5000"]
@@ -104,7 +104,7 @@ def siteserial():
 
 def chipscript(hp):
     """RT_CHIP: the chipset's screen (no card): the viewer in mode 1, the screen's own pens"""
-    page = "http://10.0.2.2:%s/index.html" % hp
+    page = "http://127.0.0.1:%s/index.html" % hp
     s = ["session", "sleep 1500", "run /bin/zenith-web-remote -v %s" % page, "sleep 400000"]
     s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
     print("\n".join(s))
@@ -156,15 +156,15 @@ def checks(out, serial_path, server_log):
     check(bool(m), "the server pinged (%s ms round trip, an emulator's)" % (m.group(1) if m else "?"))
     check("zenith-web-remote: welcome: session" in log, "the server took the token")
     check(near(pixel(out, "first", *BG1), (0xfd, 0xfd, 0xf8)), "the first page shown (its background)")
-    check(re.search(r'zenith-web-remote: page: http://10\.0\.2\.2:\d+/index\.html "typed: hello amiga"', log) is not None,
+    check(re.search(r'zenith-web-remote: page: http://127\.0\.0\.1:\d+/index\.html "typed: hello amiga"', log) is not None,
           "typing reached the page's field (its script set the title)")
     check("zenith-web-remote: field" in log and "typed here" in log, "the field was typed here (local)")
-    check(re.search(r'zenith-web-remote: page: http://10\.0\.2\.2:\d+/second\.html "Second page"', log) is not None,
+    check(re.search(r'zenith-web-remote: page: http://127\.0\.0\.1:\d+/second\.html "Second page"', log) is not None,
           "a click followed the link")
     check(near(pixel(out, "second", *BG1), (0xee, 0xee, 0xff)), "the second page shown")
-    check(re.search(r"zenith-web-remote: handing http://10\.0\.2\.2:\d+/second\.html to /bin/zenith-web", log) is not None,
+    check(re.search(r"zenith-web-remote: handing http://127\.0\.0\.1:\d+/second\.html to /bin/zenith-web", log) is not None,
           "F7 handed the page back to zenith-web")
-    check(re.search(r"zenith-web: url http://10\.0\.2\.2:\d+/second\.html", log) is not None,
+    check(re.search(r"zenith-web: url http://127\.0\.0\.1:\d+/second\.html", log) is not None,
           "zenith-web showed it natively (-R)")
     times = [int(t) for t in re.findall(r"zenith-web-remote: frame \d+ shown in (\d+) ms", log)]
     check(bool(times), "frames shown: %d" % len(times))

@@ -209,7 +209,7 @@ static int ping_all(int skip)
         }
         if (!k) break;
         unsigned long long el = (now_us() - start) / 1000;
-        if (el > 5000 || (zweb_set.render_pick == 1 && chosen >= 0)) break;
+        if (el > 15000 || (zweb_set.render_pick == 1 && chosen >= 0)) break;
         if (zweb_set.render_pick == 1) {     /* (the list's order: the first one in it that is done, the others before it failed) */
             int first = -1;
             for (int i = 0; i < ns; i++)
@@ -223,12 +223,15 @@ static int ping_all(int skip)
             if (s->st == 1) {
                 const char *why = 0;
                 int r = zconnect_end(s->fd, 0, &why);
-                if (r < 0) { s->st = -1; s->fd = -1; s->why = why; continue; }
+                if (r < 0) { s->st = -1; s->fd = -1; s->why = why; zweb_log("ping %s: %s", s->name, why); continue; }
                 if (r == 0) continue;
                 s->st = 2;
+                zweb_log("ping %s: connected after %llu ms", s->name, (now_us() - start) / 1000);
                 continue;
             }
             int n = (int)read(s->fd, s->rx + s->rxn, sizeof s->rx - (size_t)s->rxn);
+            zweb_log("ping %s: read %d (state %d, %d bytes held, errno %d) after %llu ms", s->name, n, s->st, s->rxn,
+                     n < 0 ? errno : 0, (now_us() - start) / 1000);
             if (n <= 0) { if (n < 0 && errno == EAGAIN) continue; s->st = -1; s->why = "it closed the connection"; close(s->fd); s->fd = -1; continue; }
             s->rxn += n;
             while (s->rxn >= 5) {
@@ -264,8 +267,8 @@ static int ping_all(int skip)
         struct srv *s = &S[i];
         if (s->st != 4) {
             if (s->fd >= 0) { close(s->fd); s->fd = -1; }
-            if (s->st > 0) s->why = "no answer within 5 s";
-            zweb_log("server %s (%s:%d): %s", s->name, s->host, s->port, s->why ? s->why : "not tried");
+            if (s->st > 0) s->why = "no answer within 15 s";
+            zweb_log("server %s (%s:%d): %s (state %d)", s->name, s->host, s->port, s->why ? s->why : "not tried", s->st);
             continue;
         }
         unsigned long long a = s->rtt[0], b = s->rtt[1], c = s->rtt[2], med = a > b ? (b > c ? b : a > c ? c : a)
@@ -616,7 +619,7 @@ static void keep_fields(const unsigned char *p, int n)
     if (!fields_msg || n < 2) return;
     memcpy(fields_msg, p, (size_t)n);
     int c = (int)get16(fields_msg), k = 2;
-    for (int i = 0; i < c && nfields < NFIELD && k + 25 <= n; i++) {
+    for (int i = 0; i < c && nfields < NFIELD && k + 23 <= n; i++) {
         const unsigned char *q = fields_msg + k;
         struct fld *f = &F[nfields];
         f->id = (unsigned short)get16(q);
@@ -925,7 +928,7 @@ static int canvas_input(struct zt_w *w, const struct dpyev *e)
             pointer(1, 0, e->qual, x, y);
             pointer(2, 0, e->qual, x, y);
             if (f && !E.on) edit_start(f);
-            if (Z->focus != canvas) { struct zt_w *o = Z->focus; Z->focus = canvas; if (o) zt_draw(o); }
+            if (Z->focus) { struct zt_w *o = Z->focus; Z->focus = 0; zt_draw(o); }   /* (the address field left) */
         } else
             pointer(up ? 3 : 2, b == 1 ? 0 : 1, e->qual, x, y);
         return 1;
@@ -1009,7 +1012,7 @@ void zweb_open(const char *url, int tab)
     go(url);
 }
 
-static void on_field(struct zt_w *w) { go(w->buf); shown_url[0] = 0; focus(canvas); }
+static void on_field(struct zt_w *w) { go(w->buf); shown_url[0] = 0; focus(0); }
 static void on_reconnect(struct zt_w *w)
 {
     (void)w;
@@ -1228,6 +1231,12 @@ static int hook(struct dpyev *e)
 {
     if (zstore_key(e))
         return 1;
+    /* the page's pointer: the canvas takes no input of the kit's (a focusable canvas is filled and ringed by the kit
+     * at every change of focus: the whole page asked for again each click) */
+    if ((e->type == EV_BUTTON || e->type == EV_MOTION) && Z && e->win == Z->id && canvas &&
+        (sb_drag >= 0 || (e->x >= canvas->x && e->x < canvas->x + canvas->w && e->y >= canvas->y &&
+                          e->y < canvas->y + canvas->h)))
+        return canvas_input(canvas, e) || e->type == EV_BUTTON;
     if (e->type != EV_KEY || (e->code & 0x80) || !Z || e->win != Z->id)
         return 0;
     int k = keys_code(e);
@@ -1319,7 +1328,7 @@ int main(int argc, char **argv)
     ext->flags |= ZWF_DIM | ZWF_SMALL;
     bar = zt_add(box, zt_infobar());
     bar->flags |= ZWF_FILL;
-    canvas = zt_add(box, zt_canvas(zt_px(160), zt_px(40), paint, canvas_input));
+    canvas = zt_add(box, zt_canvas(zt_px(160), zt_px(40), paint, 0));
     canvas->flags |= ZWF_GROW | ZWF_FILL;
     status = zt_add(box, zt_label(statusbuf));
     status->flags |= ZWF_DIM | ZWF_SMALL | ZWF_FILL;
@@ -1335,7 +1344,6 @@ int main(int argc, char **argv)
              canvas->x, canvas->y, canvas->w, canvas->h, mode);
     if (K.bad[0]) zweb_info(ZTI_WARN, 0, 0, 0, "%s", K.bad);
     buttons();
-    focus(canvas);
     if (!page_url[0]) snprintf(page_url, sizeof page_url, "%s", zweb_set.home[0] && strncmp(zweb_set.home, "about:", 6) ? zweb_set.home : HOME);
     snprintf(urlbuf, sizeof urlbuf, "%s", page_url);
     field->len = (unsigned short)strlen(urlbuf);

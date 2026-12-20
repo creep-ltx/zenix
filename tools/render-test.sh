@@ -7,7 +7,8 @@
 # render every and render-servers names the PC (10.0.2.2); zenith-web hands the page to zenith-web-remote, which pings
 # the server, sends its proof and shows the page; a click into the text field and typing (local, then Return: the
 # page's script sets the title), the pointer over a link (the status line), Space and Ctrl+Up (scrolls), a click on
-# the link (the second page), F7 (the page back in zenith-web). tools/render-check.py checks the programs' -v lines,
+# the link (the second page), F7 (the page back in zenith-web). The pages are 127.0.0.1 addresses: the server's
+# Firefox opens them on the PC (the Amiga's own zenith-web, after F7, cannot: only the hand-over is checked). tools/render-check.py checks the programs' -v lines,
 # the screenshots and the server's log, and says the frames' times and bytes (an emulator's figures).
 # RT_SITE=URL: a second boot (64 MB on Zorro III) shows that live site externally, then natively (F7), and keeps
 # Firefox's own picture (OUT/rt-site-firefox.png): the side-by-side pictures (GET only). RT_ONLY=site: that boot alone.
