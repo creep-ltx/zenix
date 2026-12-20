@@ -315,6 +315,52 @@ static void t_chld(void)
            onexit, onstop, gone, w == -ECHILD);
 }
 
+/* ---- zombie (D115, docs/d115-exit-memory.md): a child that ended keeps only its table entry until it is waited for:
+ * four children take 96 KB each (malloc) and end; nobody waits; their memory is back, ps shows none for them, and the
+ * later waits still give their exit codes ---- */
+static int hog_main(void)
+{
+    char *b = malloc(96u << 10);
+    if (!b)
+        return 9;
+    memset(b, 1, 96u << 10);
+    return 5;
+}
+static u32 free_now(void)
+{
+    u32 m[4];
+    return sys_meminfo(m) == 0 ? m[0] + m[1] : 0;
+}
+static void t_zombie(void)
+{
+    int c[4], zombies = 0, mem0 = 1;
+    u32 f0 = free_now();
+    for (int i = 0; i < 4; i++)
+        c[i] = child("_hog", 0);
+    for (int t = 0; t < 100 && zombies < 4; t++) {      /* (at most 5 s: their starts and ends) */
+        sys_sleep(5);
+        zombies = 0;
+        for (int i = 0; i < 4; i++)
+            zombies += state_of(c[i]) == 5;
+    }
+    sys_sleep(5);                       /* (the idle loop has freed their kernel stacks) */
+    u32 f1 = free_now();
+    for (int i = 0; i < 4; i++) {
+        struct uproc p;
+        for (u32 k = 0; k < 64; k++)
+            if (sys_procinfo(k, &p) == 0 && p.state && (int)p.pid == c[i] && p.mem)
+                mem0 = 0;
+    }
+    int codes = 0;
+    for (int i = 0; i < 4; i++)
+        codes += sys_wait(c[i]) == 5;
+    u32 f2 = free_now();
+    long held = (long)f0 - (long)f1;
+    result("zombie", zombies == 4 && mem0 && held < (16l << 10) && codes == 4 && f2 + (16u << 10) >= f0,
+           "4 zombies %d, none with memory in ps %d, memory they held %ld bytes (under 16 KB), exit codes 5 %d of 4, "
+           "free after the waits %lu of %lu", zombies, mem0, held, codes, f2, f0);
+}
+
 /* ---- pipe: writing to a pipe nobody reads ends the writer (141); ignored, the write fails with EPIPE ---- */
 static int pipew_main(const char *ign)
 {
@@ -650,13 +696,14 @@ int main(int argc, char **argv)
         if (!strcmp(c, "_forge")) return forge_main(a);
         if (!strcmp(c, "_jobber")) return jobber_main();
         if (!strcmp(c, "_intr")) return intr_main();
+        if (!strcmp(c, "_hog")) return hog_main();
         return 99;
     }
     static const struct { const char *name; void (*fn)(void); } checks[] = {
         { "stopsrv", t_stopsrv }, { "handler", t_handler }, { "block", t_block }, { "ignore", t_ignore },
         { "kill", t_kill }, { "alarm", t_alarm }, { "restart", t_restart }, { "ttyread", t_ttyread },
         { "chld", t_chld }, { "pipe", t_pipe }, { "pipenb", t_pipenb }, { "poll", t_poll }, { "select", t_select }, { "group", t_group },
-        { "cont", t_cont }, { "srvcall", t_srvcall }, { "stack", t_stack }, { "forged", t_forged },
+        { "cont", t_cont }, { "srvcall", t_srvcall }, { "stack", t_stack }, { "forged", t_forged }, { "zombie", t_zombie },
     };
     for (int i = 1; i < argc; i++) {
         u32 k = 0;
