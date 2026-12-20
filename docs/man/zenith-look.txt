@@ -37,10 +37,14 @@ DESCRIPTION
     ~/.local/share/zenith/themes/NAME/theme, over the theme in use
     ("base"), to be shared or changed further.
 
+    Programs: the launcher's programs and those with lines of their own;
+    a click on one (or Set its look) makes the window set that program's
+    look, All programs goes back.
+
     With a PROGRAM, the window sets that program's own lines
     (@PROGRAM key value): its rows show only its own values, and the
     categories only the session draws (Windows, Top bar, Themes) are not
-    shown. Defaults removes that program's lines only.
+    shown; the window and its sample are drawn in that program's look. Defaults removes that program's lines only.
 
 OPTIONS
     -v          say each change on the output (the tests read it)

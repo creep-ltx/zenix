@@ -14,8 +14,8 @@ static const char USAGE[] = "usage: zenith-look [-v] [-at X Y] [-size W H] [PROG
 #define ME "zenith-look"
 
 /* ================================================================ the rows */
-enum { C_TEXT, C_SPACING, C_FRAMES, C_LISTS, C_COLOURS, C_WINDOWS, C_BAR, C_THEMES, C_N };
-static const char *const catname[C_N] = { "Text", "Spacing", "Frames", "Lists", "Colours", "Windows", "Top bar",
+enum { C_TEXT, C_SPACING, C_FRAMES, C_LISTS, C_COLOURS, C_PROGRAMS, C_WINDOWS, C_BAR, C_THEMES, C_N };
+static const char *const catname[C_N] = { "Text", "Spacing", "Frames", "Lists", "Colours", "Programs", "Windows", "Top bar",
                                           "Themes" };
 enum { K_SEG, K_NUM, K_FONT };
 struct row {
@@ -151,7 +151,8 @@ static int set(const char *k, const char *v)    /* k's line written (v 0: remove
 
 /* ================================================================ the window */
 static struct zt_win *win;
-static struct zt_w *cat_l, *page[C_N], *ctl[NROW], *col_t, *col_f, *th_l, *th_f;
+static struct zt_w *cat_l, *page[C_N], *ctl[NROW], *col_t, *col_f, *th_l, *th_f, *for_l, *pg_l, *rowbox[NROW];
+static char fortext[64];
 static char fbuf[NROW][48], colbuf[16], thname[24];
 static int ccat;
 static const char *cat_item(struct zt_w *w, int i) { (void)w; return i >= 0 && i < C_N ? catname[i] : 0; }
@@ -333,6 +334,79 @@ static void th_save(struct zt_w *w)     /* the look now as a theme of its own ov
     themes_read();
 }
 
+/* ---- programs: the launcher's and those with lines of their own; one chosen, the window sets its look ---- */
+#define NPG 48
+static char pgn[NPG][24], pgline[NPG][48];
+static int npg;
+static int pg_add(const char *n, int own)
+{
+    for (int i = 0; i < npg; i++)
+        if (!strcmp(pgn[i], n)) { if (own) snprintf(pgline[i], sizeof pgline[i], "%s (a look of its own)", n); return i; }
+    if (npg == NPG || !*n || strlen(n) >= sizeof pgn[0]) return -1;
+    strcpy(pgn[npg], n);
+    snprintf(pgline[npg], sizeof pgline[0], own ? "%s (a look of its own)" : "%s", n);
+    return npg++;
+}
+static const char *pg_item(struct zt_w *w, int i) { (void)w; return i >= 0 && i < npg ? pgline[i] : 0; }
+static void programs_read(void)
+{
+    char *f = zslurp(spath, 16384, 0);
+    npg = 0;
+    for (char *l = f, *e; l && *l; l = e) {     /* (the settings' "@NAME" lines first: those have a look of their own) */
+        e = strchr(l, '\n');
+        e = e ? e + 1 : l + strlen(l);
+        while (*l == ' ' || *l == '\t') l++;
+        if (*l != '@') continue;
+        char n[24];
+        int k = 0;
+        for (l++; k < 23 && l < e && *l > ' '; l++) n[k++] = *l;
+        n[k] = 0;
+        pg_add(n, 1);
+    }
+    free(f);
+    char **names;
+    int n = dir_list("/usr/share/zenith/apps", &names);
+    for (int i = 0; i < n; i++) {       /* (the launcher's programs: each .app file's exec line) */
+        char p[200], *a;
+        snprintf(p, sizeof p, "/usr/share/zenith/apps/%s", names[i]);
+        if (!(a = zslurp(p, 4096, 0))) continue;
+        for (char *l = a; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : 0)
+            if (!strncmp(l, "exec ", 5)) {
+                char x[24];
+                int k = 0;
+                for (const char *c = l + 5; k < 23 && *c > ' '; c++) x[k++] = *c;
+                x[k] = 0;
+                pg_add(x, 0);
+            }
+        free(a);
+    }
+    if (n >= 0) dir_free(names, n);
+    zt_setcount(pg_l, npg);
+}
+static void rows_read(void);
+static void set_for(const char *p)      /* the window for every program (p "") or for one */
+{
+    snprintf(prog, sizeof prog, "%s", p);
+    zt_look_as(prog[0] ? prog : 0);
+    snprintf(fortext, sizeof fortext, "For: %s", prog[0] ? prog : "All programs");
+    zt_settext(for_l, fortext);
+    for (int i = 0; i < NROW; i++)
+        if (rows[i].global)
+            rowbox[i]->flags = (u8)(prog[0] ? rowbox[i]->flags | ZWF_HIDE : rowbox[i]->flags & ~ZWF_HIDE);
+    zt_setcount(cat_l, prog[0] ? C_PROGRAMS + 1 : C_N);
+    zt_relayout(win);
+    rows_read();
+    say("for %s", prog[0] ? prog : "all programs");
+    status(prog[0] ? "Only %s's own lines" : "Applied to every program at once", prog);
+}
+static void pg_choose(struct zt_w *w)
+{
+    (void)w;
+    if (pg_l->value < 0 || pg_l->value >= npg) { zt_info(bar, ZTI_INFO, "Choose a program first", 0, 0, 0); return; }
+    set_for(pgn[pg_l->value]);
+}
+static void pg_all(struct zt_w *w) { (void)w; set_for(""); }
+
 /* ---- Undo, Defaults ---- */
 static void undo(struct zt_w *w)
 {
@@ -392,7 +466,7 @@ static void act(int a)
     case A_DEFAULTS: defaults(0); break;
     case A_NEXT: case A_PREV: {
         int c = ccat;
-        do c = (c + (a == A_NEXT ? 1 : C_N - 1)) % C_N; while (prog[0] && (c == C_WINDOWS || c == C_BAR || c == C_THEMES));
+        do c = (c + (a == A_NEXT ? 1 : C_N - 1)) % C_N; while (prog[0] && c > C_PROGRAMS);
         zt_set(cat_l, c);
         show_cat(c);
         break;
@@ -463,14 +537,13 @@ int main(int argc, char **argv)
     if (keys_load(&K, kdefaults, sizeof kdefaults - 1, ME) && verbose) dprintf(1, "%s: wrote ~/.config/%s/keys\n", ME, ME);
     if (K.bad[0]) dprintf(2, "%s: %s\n", ME, K.bad);
 
-    static char fortext[64];
     snprintf(fortext, sizeof fortext, "For: %s", prog[0] ? prog : "All programs");
     struct zt_w *root = zt_vbox(), *head = zt_add(root, zt_hbox()), *x;
-    zt_add(head, zt_head(fortext));
+    for_l = zt_add(head, zt_head(fortext));
     bar = zt_add(root, zt_infobar());
     struct zt_w *body = zt_add(root, zt_hbox());
     body->flags |= ZWF_GROW | ZWF_FILL;
-    cat_l = zt_add(body, zt_list(prog[0] ? C_COLOURS + 1 : C_N, cat_item, cat_changed));
+    cat_l = zt_add(body, zt_list(prog[0] ? C_PROGRAMS + 1 : C_N, cat_item, cat_changed));
     cat_l->flags |= ZWF_FILL;
     cat_l->sw = (short)(28 * u);
     struct zt_w *right = zt_add(body, zt_vbox());
@@ -480,7 +553,7 @@ int main(int argc, char **argv)
         page[c]->flags |= ZWF_FILL | ZWF_HIDE;
     }
     for (int i = 0; i < NROW; i++) {
-        struct zt_w *r = zt_add(page[rows[i].cat], zt_hbox());
+        struct zt_w *r = rowbox[i] = zt_add(page[rows[i].cat], zt_hbox());
         r->flags |= ZWF_FILL;
         x = zt_add(r, zt_label(rows[i].label));
         x->sw = (short)(30 * u);
@@ -507,6 +580,13 @@ int main(int argc, char **argv)
     col_f->flags |= ZWF_GROW;
     zt_add(cr, zt_button("Set", col_set));
     zt_add(cr, zt_button("Theme's", col_theme));
+    pg_l = zt_add(page[C_PROGRAMS], zt_list(0, pg_item, pg_choose));
+    pg_l->flags |= ZWF_GROW | ZWF_FILL;
+    zt_rows(pg_l, 4);
+    struct zt_w *pr = zt_add(page[C_PROGRAMS], zt_hbox());
+    pr->flags |= ZWF_FILL;
+    zt_add(pr, zt_button("Set its look", pg_choose));
+    zt_add(pr, zt_button("All programs", pg_all));
     th_l = zt_add(page[C_THEMES], zt_list(0, th_item, 0));
     th_l->flags |= ZWF_GROW | ZWF_FILL;
     zt_rows(th_l, 4);
@@ -545,6 +625,7 @@ int main(int argc, char **argv)
     zt_event_hook = keyhook;
     zt_theme_hook = look_changed;
     themes_read();
+    programs_read();
     rows_read();
     zt_step(0);
     say("shown in %u ms (%dx%d, %s)", (sys_hrtime() - t0) / 709u, win->w, win->h, prog[0] ? prog : "all programs");
