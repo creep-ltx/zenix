@@ -263,7 +263,8 @@ static void col_theme(struct zt_w *w)
 #define NTH 32
 static char thn[NTH][24];
 static int nth;
-static const char *th_item(struct zt_w *w, int i) { (void)w; return i >= 0 && i < nth ? thn[i] : 0; }
+static char thline[NTH][64];            /* (a row: the theme's name line, its folder, whose) */
+static const char *th_item(struct zt_w *w, int i) { (void)w; return i >= 0 && i < nth ? thline[i] : 0; }
 static void themes_read(void)
 {
     const char *h = getenv("HOME");
@@ -282,6 +283,16 @@ static void themes_read(void)
             snprintf(p, sizeof p, "%s/%s/theme", dirs[d], names[i]);
             for (int k = 0; k < nth; k++) dup |= !strcmp(thn[k], names[i]);
             if (dup || names[i][0] == '.' || strlen(names[i]) >= 24 || sys_stat(p, &st) < 0) continue;
+            char nm[32] = "", *f = zslurp(p, 32768, 0);
+            for (char *l = f; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : 0)
+                if (!strncmp(l, "name ", 5)) {          /* (its "name" line: Slate, Daylight) */
+                    int k = 0;
+                    for (const char *c = l + 5; k < 31 && *c && *c != '\n' && *c != '\r'; c++) nm[k++] = *c;
+                    nm[k] = 0;
+                    break;
+                }
+            free(f);
+            snprintf(thline[nth], sizeof thline[0], "%s (%s%s)", nm[0] ? nm : names[i], names[i], d < 2 ? ", yours" : "");
             strcpy(thn[nth++], names[i]);
         }
         if (n >= 0) dir_free(names, n);
