@@ -48,6 +48,7 @@ struct stream {
     unsigned tstart, hticks;    /* when the playing half started; a half's length (E-clock ticks) */
     int last;                   /* a drain: the half holding the last bytes (-1: none) */
     int quiet;                  /* halves of silence in a row */
+    unsigned late;              /* (D118) its gaps (sndinfo's late) */
     struct umsg *wmsg;          /* a held SND_WRITE, wdone of its bytes copied */
     unsigned wdone;
     struct umsg *dmsg;          /* a held SND_DRAIN */
@@ -400,6 +401,7 @@ static unsigned pcm_service(struct stream *s)
         int old = s->cur;
         if (s->fillh >= 0) {    /* it started before it was sealed: it plays what it had */
             underruns++;
+            s->late++;
             late_n++;
             pcm_seal(s);
         }
@@ -425,6 +427,7 @@ static unsigned pcm_service(struct stream *s)
             s->quiet++;         /* nothing at all: silence (four in a row and the stream rests) */
         if (!s->dmsg && (s->fill || s->wmsg || s->quiet == 1)) {
             underruns++;        /* the client's bytes came too late: a gap */
+            s->late++;
             empty_n++;
         }
         pcm_seal(s);
@@ -557,14 +560,32 @@ static unsigned frames_service(struct stream *s)
 static void info(struct sndinfo *x, unsigned h)
 {
     memset(x, 0, sizeof *x);
-    x->size = SNDINFO_FIRST;
+    x->size = SNDINFO_FIRST;          /* (SND_INFO sets the size it answers) */
     x->clock = clock_hz;
     x->eclock = eclock_hz;
     x->flags = ntsc ? SNDI_NTSC : 0;
     unsigned id = h & 0xFF;
     if (h >> 8 == (unsigned)gen && id >= 1 && id <= SND_MAXSTREAM && st[id].used) {
-        x->period = st[id].period;
-        x->rate = st[id].rate;
+        struct stream *s = &st[id];
+        x->period = s->period;
+        x->rate = s->rate;
+        if (!(s->flags & SNDF_FRAMES)) {        /* (D118) where the stream is, after a look at Paula */
+            pcm_service(s);
+            x->half = s->half;
+            x->late = s->late;
+            if (s->wmsg || !s->used)
+                x->room = 0;
+            else if (!s->playing)
+                x->room = (s->half - s->fill) + s->half;    /* (half 0 starts the stream, half 1 queued behind it) */
+            else
+                x->room = s->fillh >= 0 ? s->half - s->fill : 0;
+            if (!s->playing)
+                x->ahead = s->fill;
+            else if (s->used) {
+                unsigned el = (now() - s->tstart) * 5u / s->period;    /* (E-clock ticks: Paula's clock / 5) */
+                x->ahead = (el < s->half ? s->half - el : 0) + (s->fillh >= 0 ? s->fill : s->half);
+            }
+        }
     }
     x->underruns = underruns;
     for (int c = 0; c < 4; c++) if (!chown_[c]) x->freech |= 1u << c;
@@ -580,11 +601,13 @@ static void request(struct umsg *m)
         return;
     case SND_INFO: {
         if (m->a[1] < SNDINFO_FIRST) { sys_reply(m, -EINVAL); return; }
-        if (!peer_ok(m, PEER_WR, m->a[0], SNDINFO_FIRST)) { sys_reply(m, -EFAULT); return; }
+        unsigned n = m->a[1] >= SNDINFO_D118 ? SNDINFO_D118 : SNDINFO_FIRST;    /* (an older client's 32 bytes) */
+        if (!peer_ok(m, PEER_WR, m->a[0], n)) { sys_reply(m, -EFAULT); return; }
         struct sndinfo x;
         info(&x, m->a[2]);
-        memcpy((void *)m->a[0], &x, SNDINFO_FIRST);
-        sys_reply(m, SNDINFO_FIRST);
+        x.size = n;
+        memcpy((void *)m->a[0], &x, n);
+        sys_reply(m, (int)n);
         return;
     }
     case SND_STATE: {

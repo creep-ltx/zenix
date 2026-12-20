@@ -1736,6 +1736,8 @@ JSValue JS_DupValueRT(JSRuntime *rt, JSValueConst v)
  * 32-bit PC); the browser's setting script-source (zweb.c) makes it
  * SIZE_MAX, every source kept */
 size_t zqjs_source_max = 256;
+unsigned long long zqjs_gc_us;              /* (Zenix D118) */
+unsigned zqjs_gc_n;
 #define ZQJS_SOURCE_MAX zqjs_source_max
 
 static void js_trigger_gc(JSRuntime *rt, size_t size)
@@ -1753,7 +1755,16 @@ static void js_trigger_gc(JSRuntime *rt, size_t size)
             printf("GC: size=%zd\n", rt->malloc_state.malloc_size);
         }
 #endif
+#ifdef QJS_PLATFORM_CLOCK
+        {   /* (Zenix D118) the cycle collector's runs and time, for ZWEB_ANIMLOG */
+            uint64_t t0 = qjs_platform_mono_us();
+            JS_RunGC(rt);
+            zqjs_gc_us += qjs_platform_mono_us() - t0;
+            zqjs_gc_n++;
+        }
+#else
         JS_RunGC(rt);
+#endif
         rt->malloc_gc_threshold = rt->malloc_state.malloc_size +
             (rt->malloc_state.malloc_size >> 1);
     }
@@ -17168,11 +17179,62 @@ static int JS_IteratorClose(JSContext *ctx, JSValueConst enum_obj,
 }
 
 /* obj -> enum_rec (3 slots) */
+/* (Zenix patch 0040, D118) for-of and array destructuring over a plain array (`for (const x of a)`,
+ * `const [r, g, b] = a`) walk it by index, with no Array Iterator object and no call of its next() a step, when
+ * nothing a script can see would differ: the array is a fast one whose prototype is Array.prototype, neither has its
+ * own Symbol.iterator but Array.prototype's own original values(), %ArrayIteratorPrototype%.next is the built-in one
+ * and no object of its prototype chain has a "return" (so closing the walk early does nothing). The walk keeps its
+ * place in the "next method" slot as an uninitialized value carrying the index (a real next is never one); each step
+ * reads the array as ArrayIterator's next does (its length and element now, by the generic path past the fast
+ * elements). */
+#define JS_FASTITER_TAG JS_TAG_UNINITIALIZED
+static JSValue js_array_iterator_next(JSContext *ctx, JSValueConst this_val,
+                                      int argc, JSValueConst *argv,
+                                      int *pdone, int magic);
+static bool js_is_fastiter(JSValueConst v) { return JS_VALUE_GET_TAG(v) == JS_FASTITER_TAG; }
+static bool js_array_walk_ok(JSContext *ctx, JSValueConst obj)
+{
+    JSObject *p, *q;
+    JSProperty *pr;
+    JSShapeProperty *prs;
+
+    if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)
+        return false;
+    p = JS_VALUE_GET_OBJ(obj);
+    if (p->class_id != JS_CLASS_ARRAY || !p->fast_array)
+        return false;
+    q = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY]);
+    if (p->shape->proto != q || find_own_property(&pr, p, JS_ATOM_Symbol_iterator))
+        return false;
+    prs = find_own_property(&pr, q, JS_ATOM_Symbol_iterator);
+    if (!prs || (prs->flags & JS_PROP_TMASK) || JS_VALUE_GET_TAG(pr->u.value) != JS_TAG_OBJECT ||
+        JS_VALUE_GET_TAG(ctx->array_proto_values) != JS_TAG_OBJECT ||
+        JS_VALUE_GET_OBJ(pr->u.value) != JS_VALUE_GET_OBJ(ctx->array_proto_values))
+        return false;
+    q = JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_ARRAY_ITERATOR]);
+    prs = find_own_property(&pr, q, JS_ATOM_next);
+    if (!prs || (prs->flags & JS_PROP_TMASK)) {
+        return false;
+    } else {
+        JSCFunctionType ft = { .iterator_next = js_array_iterator_next };
+        if (!JS_IsCFunction(ctx, pr->u.value, ft.generic, 0))
+            return false;
+    }
+    for (; q; q = q->shape->proto)
+        if (q->is_exotic || find_own_property(&pr, q, JS_ATOM_return))
+            return false;
+    return true;
+}
+
 static __exception int js_for_of_start(JSContext *ctx, JSValue *sp,
-                                       bool is_async)
+                                       bool is_async, bool walk)
 {
     JSValue op1, obj, method;
     op1 = sp[-1];
+    if (walk && js_array_walk_ok(ctx, op1)) {      /* (patch 0040) */
+        sp[0] = JS_MKVAL(JS_FASTITER_TAG, 0);
+        return 0;
+    }
     obj = JS_GetIterator(ctx, op1, is_async);
     if (JS_IsException(obj))
         return -1;
@@ -17194,6 +17256,37 @@ static __exception int js_for_of_next(JSContext *ctx, JSValue *sp, int offset)
     JSValue value = JS_UNDEFINED;
     int done = 1;
 
+    if (js_is_fastiter(sp[offset + 1])) {               /* (patch 0040: a plain array walked by index) */
+        if (!JS_IsUndefined(sp[offset])) {
+            JSObject *p = JS_VALUE_GET_OBJ(sp[offset]);
+            uint32_t idx = (uint32_t)JS_VALUE_GET_INT(sp[offset + 1]), len;
+            if (p->class_id == JS_CLASS_ARRAY && p->fast_array && idx < p->u.array.count) {
+                value = js_dup(p->u.array.u.values[idx]);
+                done = 0;
+            } else {
+                if (js_get_length32(ctx, &len, sp[offset]))
+                    goto fast_fail;
+                if (idx < len) {
+                    value = JS_GetPropertyUint32(ctx, sp[offset], idx);
+                    if (JS_IsException(value))
+                        goto fast_fail;
+                    done = 0;
+                }
+            }
+            if (done) {
+                JS_FreeValue(ctx, sp[offset]);
+                sp[offset] = JS_UNDEFINED;
+            } else
+                sp[offset + 1] = JS_MKVAL(JS_FASTITER_TAG, (int32_t)(idx + 1));
+        }
+        sp[0] = value;
+        sp[1] = js_bool(done);
+        return 0;
+    fast_fail:
+        JS_FreeValue(ctx, sp[offset]);
+        sp[offset] = JS_UNDEFINED;
+        return -1;
+    }
     if (likely(!JS_IsUndefined(sp[offset]))) {
         value = JS_IteratorNext(ctx, sp[offset], sp[offset + 1], 0, NULL, &done);
         if (JS_IsException(value))
@@ -18103,6 +18196,48 @@ static bool needs_backtrace(JSValue exc)
     return can_store_error_stack(exc) || can_add_backtrace(exc);
 }
 
+static JSValue js_math_min_max(JSContext *ctx, JSValueConst this_val,
+                               int argc, JSValueConst *argv, int magic);
+
+/* (Zenix patch 0040, D118) A call of a C function that only computes with numbers (Math.round, Math.sin, Math.pow,
+ * Math.min, Math.max: JS_CFUNC_f_f, JS_CFUNC_f_f_f, js_math_min_max) whose arguments are all numbers is made here,
+ * from the interpreter loop, without JS_CallInternal's and js_call_c_function's frames: nothing they do can throw,
+ * call back into scripts or look at the stack. 1 when made (*ret set), 0: the usual call. */
+static inline int js_call_pure(JSValueConst func, int argc, JSValueConst *argv, JSValue *ret)
+{
+    JSObject *p;
+    double d1, d2;
+    int i;
+
+    if (JS_VALUE_GET_TAG(func) != JS_TAG_OBJECT)
+        return 0;
+    p = JS_VALUE_GET_OBJ(func);
+    if (p->class_id != JS_CLASS_C_FUNCTION)
+        return 0;
+    switch (p->u.cfunc.cproto) {
+    case JS_CFUNC_f_f:
+        if (argc < 1 || !js_arith_to_float64(argv[0], &d1))
+            return 0;
+        *ret = js_number(p->u.cfunc.c_function.f_f(d1));
+        return 1;
+    case JS_CFUNC_f_f_f:
+        if (argc < 2 || !js_arith_to_float64(argv[0], &d1) || !js_arith_to_float64(argv[1], &d2))
+            return 0;
+        *ret = js_number(p->u.cfunc.c_function.f_f_f(d1, d2));
+        return 1;
+    case JS_CFUNC_generic_magic:
+        if (p->u.cfunc.c_function.generic_magic != js_math_min_max)
+            return 0;
+        for (i = 0; i < argc; i++)
+            if (!JS_TAG_IS_FLOAT64(JS_VALUE_GET_TAG(argv[i])) && JS_VALUE_GET_TAG(argv[i]) != JS_TAG_INT)
+                return 0;
+        *ret = js_math_min_max(p->u.cfunc.realm, JS_UNDEFINED, argc, argv, p->u.cfunc.magic);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
 #ifdef QJS_HOT_O2   /* (Zenix patch 0020: the interpreter loop at -O2, D95) */
 __attribute__((optimize("O2")))
@@ -18607,6 +18742,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             has_call_argc:
                 call_argv = sp - call_argc;
                 sf->cur_pc = pc;
+                if (!js_call_pure(call_argv[-1], call_argc, vc(call_argv), &ret_val))  /* (patch 0040) */
                 ret_val = JS_CallInternal(ctx, call_argv[-1], JS_UNDEFINED,
                                           JS_UNDEFINED, call_argc,
                                           vc(call_argv), 0);
@@ -18644,6 +18780,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 pc += 2;
                 call_argv = sp - call_argc;
                 sf->cur_pc = pc;
+                if (!js_call_pure(call_argv[-1], call_argc, vc(call_argv), &ret_val))  /* (patch 0040) */
                 ret_val = JS_CallInternal(ctx, call_argv[-1], call_argv[-2],
                                           JS_UNDEFINED, call_argc,
                                           vc(call_argv), 0);
@@ -19369,7 +19506,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             BREAK;
         CASE(OP_for_of_start):
             sf->cur_pc = pc;
-            if (js_for_of_start(ctx, sp, false))
+            if (js_for_of_start(ctx, sp, false, *pc != OP_drop))  /* (patch 0040: not yield*'s, followed by OP_drop) */
                 goto exception;
             sp += 1;
             *sp++ = JS_NewCatchOffset(ctx, 0);
@@ -19386,7 +19523,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             BREAK;
         CASE(OP_for_await_of_start):
             sf->cur_pc = pc;
-            if (js_for_of_start(ctx, sp, true))
+            if (js_for_of_start(ctx, sp, true, false))
                 goto exception;
             sp += 1;
             *sp++ = JS_NewCatchOffset(ctx, 0);
@@ -19407,6 +19544,12 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
         CASE(OP_iterator_close):
             /* iter_obj next catch_offset -> */
             sp--; /* drop the catch offset to avoid getting caught by exception */
+            if (js_is_fastiter(sp[-1])) {       /* (patch 0040: a plain array's walk: nothing to close) */
+                sp--;
+                JS_FreeValue(ctx, sp[-1]);
+                sp--;
+                BREAK;
+            }
             JS_FreeValue(ctx, sp[-1]); /* drop the next method */
             sp--;
             if (!JS_IsUndefined(sp[-1])) {
@@ -21005,8 +21148,10 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 int pos = JS_VALUE_GET_INT(val);
                 if (pos == 0) {
                     /* enumerator: close it with a throw */
+                    bool walk = js_is_fastiter(sp[-1]);     /* (patch 0040: nothing to close) */
                     JS_FreeValue(ctx, sp[-1]); /* drop the next method */
                     sp--;
+                    if (!walk)
                     JS_IteratorClose(ctx, sp[-1], true);
                 } else {
                     *sp++ = rt->current_exception;
@@ -43225,7 +43370,7 @@ static JSValue js_array_from(JSContext *ctx, JSValueConst this_val,
         if (JS_IsException(r))
             goto exception;
         stack[0] = js_dup(items);
-        if (js_for_of_start(ctx, &stack[1], false))
+        if (js_for_of_start(ctx, &stack[1], false, false))
             goto exception;
         for (k = 0;; k++) {
             v = JS_IteratorNext(ctx, stack[0], stack[1], 0, NULL, &done);

@@ -34,7 +34,7 @@ static void tick(void *p);
 
 /* (-v, D103) the pump's figures every 10 s: its ticks, the longest wait between two (the window busy elsewhere: a
  * frame's script, its picture), the frames the page rendered and the time its mixer took */
-static struct { uint64_t since, last, js_us; unsigned ticks, gap_ms; unsigned long frames; } st;
+static struct { uint64_t since, last, js_us, wr_us; unsigned ticks, gap_ms; unsigned long frames; } st;
 static void stat_tick(uint64_t now)
 {
     if (!st.since) st.since = now;
@@ -42,13 +42,14 @@ static void stat_tick(uint64_t now)
     st.last = now;
     st.ticks++;
     if (now - st.since >= 10000000u) {
-        zweb_log("audio: %u ticks in %lu ms (the longest wait %u ms), %lu frames rendered in %lu ms of script",
-                 st.ticks, (unsigned long)((now - st.since) / 1000), st.gap_ms, st.frames,
-                 (unsigned long)(st.js_us / 1000));
+        zweb_log("audio: %u ticks in %lu ms (the longest wait %u ms), %lu frames rendered in %lu ms of script, "
+                 "%lu ms waiting for the sound server", st.ticks, (unsigned long)((now - st.since) / 1000), st.gap_ms,
+                 st.frames, (unsigned long)(st.js_us / 1000), (unsigned long)(st.wr_us / 1000));
         st.since = now;
         st.ticks = st.gap_ms = 0;
         st.frames = 0;
         st.js_us = 0;
+        st.wr_us = 0;
     }
 }
 
@@ -165,7 +166,10 @@ static void tick(void *p)
             buf[2 * i + 1] = rr && i < nr ? byte(le_float(&rr[i])) : buf[2 * i];
         }
         JS_FreeValue(ctx, r);
-        if (zaudio_write(buf, (unsigned)n) < 0) {
+        uint64_t w0 = zweb_clock_us();
+        int wr = zaudio_write(buf, (unsigned)n);
+        st.wr_us += zweb_clock_us() - w0;   /* (D118: sndd holding a write that does not fit: the window waits) */
+        if (wr < 0) {
             stop();
             return;
         }
