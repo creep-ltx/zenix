@@ -262,7 +262,8 @@ new request, no store change.
 `zkr_list`'s lines whose service is `web`, `web-form` or `web-form-http`, in a table (Site, User; the site's `:443`
 and `:80` left out, http ones marked "(http)"); Remove (`zkr_del`) and Remove all (asked first); the never list with
 "Show..." (a small list with Remove). After a change the browser is told (`logins`), so it forgets what it listed.
-The two tick boxes are `logins-save` and `logins-fill`. The tab shows "12 of 64 passwords in the keyring" (every
+The two tick boxes are `logins-save` and `logins-fill`. (As built after D112's kit jobs, docs/d112-zenith-prefs.md
+11.11: the kit's own table, three rows high with `zt_rows`, Del removing the chosen login.) The tab shows "12 of 64 passwords in the keyring" (every
 program's together, 7.2).
 
 ## 7. Interfaces touched
