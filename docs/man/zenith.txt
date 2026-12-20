@@ -84,12 +84,11 @@ KEYS
     launcher line is not used. Screenshots: Amiga+Help runs zenith-shot
     -s and Shift+Amiga+Help zenith-shot -r when no line runs zenith-shot
     (zenith-shot(1)). The clock's calendar on Amiga+C when no line names
-    calendar. look (no key by default) starts zenith-look(1) for the
-    focused window's program. The calendar's own keys:
-    ~/.config/zenith-clock/keys (the one keys format; written with the built-in keys when missing; -K
-    prints them): day N, week N, month N, year N, today, close, keys (the
-    key list in the events area), open (the calendar program, when
-    installed).
+    calendar. look (no key by default) starts zenith-look(1) for the focused
+    window's program. The calendar's own keys: ~/.config/zenith-clock/keys
+    (the one keys format; written with the built-in keys when missing; -K
+    prints them): day N, week N, month N, year N, today, close, keys (the key
+    list in the events area), open (the calendar program, when installed).
 
 FILES
     ~/.config/zenith/settings, else /etc/zenith
