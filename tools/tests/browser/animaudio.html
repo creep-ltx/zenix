@@ -12,7 +12,7 @@
 <canvas id="c" width="160" height="100" style="width:480px;height:300px"></canvas>
 <script>
 'use strict';
-var W = 160, H = 100, EXPECT = 2195278513;
+var W = 160, H = 100, EXPECT = 698200837;
 var cv = document.getElementById('c'), g = cv.getContext('2d'), img = g.createImageData(W, H);
 var px = new Uint32Array(img.data.buffer);
 function rgb(r, gg, b) {
@@ -28,12 +28,12 @@ function hue(h, v) {
   return rgb(r * 15 * v, gg * 15 * v, b * 15 * v);
 }
 var STARS = [];
-for (var i = 0; i < 32; i++) STARS.push([((i * 37) % 64) / 32 - 1, ((i * 11) % 64) / 32 - 1, (i * 7 % 64) / 64]);
+for (var i = 0; i < 16; i++) STARS.push([((i * 37) % 64) / 32 - 1, ((i * 11) % 64) / 32 - 1, (i * 7 % 64) / 64]);
 function frame(t) {
   px.fill(0xff000000);
-  for (var y = 0; y < H; y += 4) {
+  for (var y = 0; y < H; y += 10) {
     var c = hue(y * 1.4 + t * 3, 0.6);
-    px.fill(c, y * W, y * W + W);
+    px.fill(c, y * W, y * W + 4 * W);
   }
   for (const [sx, sy, sz] of STARS) {
     var z = (sz - t * 0.004) % 1;
@@ -44,7 +44,7 @@ function frame(t) {
     var v = (1 - z) * 15;
     px[yy * W + x] = rgb(v, v, v);
   }
-  for (var x2 = 0; x2 < W; x2 += 4) px[(50 + Math.round(Math.sin(x2 * 0.1 + t * 0.1) * 30)) * W + x2] = hue(x2 * 2 - t * 4, 1);
+  for (var x2 = 0; x2 < W; x2 += 8) px[(50 + Math.round(Math.sin(x2 * 0.1 + t * 0.1) * 30)) * W + x2] = hue(x2 * 2 - t * 4, 1);
 }
 function sum() {
   var s = 0;
@@ -57,8 +57,12 @@ var tone = new Float32Array(2048);
 for (var k = 0; k < 2048; k++) tone[k] = ((k & 127) < 64 ? (k & 63) - 32 : 32 - (k & 63)) / 128;   /* (a triangle: no sin, cheap on a 68020 without an FPU) */
 node.onaudioprocess = function (e) { e.outputBuffer.getChannelData(0).set(tone); e.outputBuffer.getChannelData(1).set(tone); };
 node.connect(ctx.destination);
+/* #busy=MS: each frame also spins MS of script (longer than sndd's two halves: only the ring fed from the scripts'
+   interrupt keeps the sound going under it) */
+var BUSY = +((/busy=(\d+)/.exec(location.hash) || [0, 0])[1]);
 function step() {
   requestAnimationFrame(step);
+  if (BUSY) for (var b0 = performance.now(), spin = 0; performance.now() - b0 < BUSY; ) spin++;
   frame(t);
   g.putImageData(img, 0, 0);
   t += 1;

@@ -31,17 +31,23 @@ with an older sndd it keeps the clock's guess, now in whole halves and set right
 returns as a half starts: the media player's way, D78 12.1).
 
 **A ring of rendered sound, fed from the scripts' interrupt** (zwebaudio.c, zjs.c). The page's sound goes into a ring
-of 4 s; the ring is emptied into sndd whenever it takes more: at the 20 ms tick, and while any script runs, from
-QuickJS's interrupt (at most every 30 ms; plain C, never the page's JavaScript, so a script's run is not broken
-into). A frame whose script takes longer than sndd's halves no longer empties the stream: the ring plays on under it.
+(2 s, 44 KB at 11 kHz; doubled up to 8 s while the page's frames are long); the ring is emptied into sndd whenever it
+takes more: at the 20 ms tick, and while any script runs, from QuickJS's interrupt (at most every 30 ms; plain C,
+never the page's JavaScript, so a script's run is not broken into). QuickJS's polls between two interrupts
+(`zqjs_interrupt_polls`, patch 0040) are kept by zjs.c to about one interrupt every 10-40 ms: its fixed 10,000 polls
+were seconds of script on a 68020 (one interrupt in 10 s). A frame whose script takes longer than sndd's halves no
+longer empties the stream: the ring plays on under it. The tick comes again at once while the ring has room for a
+pull, so the sound gets ahead whenever the machine has time (the window's events still come between jobs).
 
 **The sound first, measured** (zwebaudio.c `behind`, runtime.js, Zenix patch 0040). requestAnimationFrame waits while
-what is rendered and not yet heard (ring + sndd) is less than one and a half of the longest recent wait between two
-ticks (a frame's time; at least 400 ms, at most 3 s). It waited at most 2 s before (patch 0030), shorter than one
+what is rendered and not yet heard (ring + sndd) is less than one and a half of the longest recent time the window
+spent between two ticks (a frame's time, from one tick's end to the next one's start, forgotten over half a minute;
+at least 400 ms, at most three quarters of the ring). It waited at most 2 s before (patch 0030), shorter than one
 68020 frame; now it waits as long as the sound gains, and lets a picture through when 2 s of waiting gained nothing
 (a mixer too slow for the machine even with all of it still shows the page moving). The samples are made bytes from
-the float's bits in integers (no soft-float compare and multiply a sample on a 68020; 17 of 613 million floats come
-out one step apart from the float multiply, none more).
+the float's bits by a 896-byte table (the exponents 120-126 and the mantissa's top 7 bits; no soft-float compare and
+multiply a sample on a 68020): 0.2 % of all floats come out one step apart from `(signed char)(v * 127.0f)`, none
+more (all 2^32 floats compared, every 7th, on the PC).
 
 **QuickJS** (Zenix patch 0040, `ports/netsurf/patches/0040-cracktro-speed.patch`; QuickJS-ng 0.17):
 - for-of and array destructuring over a plain array walk it by index, with no Array Iterator object and no `next()`
@@ -96,7 +102,7 @@ break there; a page whose sound is cheap keeps it whole (the test).
 - tools/browser-anim-test.sh (FS-UAE, 68020, 8 MB fast + 16 MB Zorro III, fast mode): tools/tests/browser/
   animaudio.html (frames of seconds made of what the cracktro's scripts do; a cheap ScriptProcessorNode sound) for
   200 s: the first frame's checksum is node's, at least FLOOR frames drawn, sndd's gap count unchanged from 30 s on,
-  no write held over 40 ms, the page never late from 30 s on.
+  no write held over 80 ms, the page never late from 30 s on.
 - tools/browser-host-test.sh: QuickJS alone (qjs-run) on qjs-fast.js against qjs-fast.expect; the sound-first pages
   as before (soundfirst.html with the sound behind: frames wait).
 

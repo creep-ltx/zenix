@@ -24,6 +24,10 @@ DESCRIPTION
     the other, woken by the system's 100 Hz tick at times worked out
     from the E-clock, with no interrupts. A program that ends, or is
     stopped with Ctrl-C, has its sound stopped at once.
+    A write that does not fit waits until a half is free. A program
+    that must never wait (zenith-web-js) asks first: SND_INFO with
+    its stream says how many frames the stream takes now, how many
+    it holds still to play, a half's size and its gaps (DESIGN D118).
     sndd ends by itself after 30 s with nothing to play (the bell
     sounds again), and before ZINE takes the machine; the next call
     starts it again. Its priority is nice -10 (/etc/svctab).

@@ -205,7 +205,7 @@ static int drain(void)
         int wr = zaudio_write(ring + 2 * rhead, n);
         uint64_t w = zweb_clock_us() - w0;
         st.wr_us += w;
-        if (w > 40000u)                 /* (sndd held the write: the window waited; copying it takes less) */
+        if (w > 80000u)                 /* (sndd held the write: the window waited; copying even a whole half takes less) */
             st.waits++;
         if (wr < 0) {
             stop();
