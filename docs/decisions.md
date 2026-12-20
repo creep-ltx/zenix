@@ -405,3 +405,13 @@ download goes straight into the downloads folder, "Ask where to save each file" 
 64 entries is raised: a new store version (256 entries), the old file read and moved to the new version at its first
 unlock, the old version kept for a rollback (docs/d75-keyring.md section 10, docs/frozen-interfaces.md). The nine steps
 of the note are built in small commits on branch `d110-web-options`.
+
+## 2026-12-20: external rendering for Zenith Web (partner)
+
+Approved: a setting in Zenith Web, "external rendering": a small render server renders the page on a fast machine
+and the Amiga browser only shows the result and sends the input back. Native rendering stays the default; external
+rendering is optional and can be chosen per site. The server runs on Linux first (stressed), then Windows, macOS and
+as a Docker image (the NAS, managed in Portainer). Several servers can be listed; the browser picks the quickest
+(the shortest round trip) by itself, or uses a default and a backup. The renderer is Firefox (not Chrome or
+Chromium). Firefox's behaviour, MUI-depth settings but lean: everything settable, default users pay nothing. A design
+note first: docs/d119-remote-render.md (DESIGN D119).
