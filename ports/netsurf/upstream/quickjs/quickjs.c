@@ -1727,7 +1727,7 @@ JSValue JS_DupValueRT(JSRuntime *rt, JSValueConst v)
     return js_dup(v);
 }
 
-/* (Zenix patch 0036) a function's source is kept for toString() only when it
+/* (Zenix patch 0037) a function's source is kept for toString() only when it
  * is at most this long: every function kept its own copy, so a script's text
  * was held once for each level of nesting (a shop's 1.8 MB of scripts: 2.1 MB
  * at the load's peak); a longer one's toString() is "function f() { [native
@@ -26034,7 +26034,7 @@ static __exception int js_parse_class(JSParseState *s, bool is_class_expr,
     js_free(ctx, ctor_fd->source);
     ctor_fd->source = NULL;
     ctor_fd->source_len = s->buf_ptr - class_start_ptr;
-    if (ctor_fd->source_len > ZQJS_SOURCE_MAX) {    /* (Zenix patch 0036) */
+    if (ctor_fd->source_len > ZQJS_SOURCE_MAX) {    /* (Zenix patch 0037) */
         ctor_fd->source_len = 0;
     } else {
     ctor_fd->source = js_strndup(ctx, (const char *)class_start_ptr, ctor_fd->source_len);

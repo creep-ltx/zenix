@@ -42,7 +42,7 @@ def main():
         nonlocal ok
         print(("PASS " if c else "FAIL ") + what)
         ok = ok and c
-    check(data[:4] == b"ZKR1" and data[4] == 1 and data[5] == 1, "magic, version 1, one lane")
+    check(data[:4] == b"ZKR1" and data[4] == 2 and data[5] == 1, "magic, version 2 (D110), one lane")
     kib, passes = struct.unpack(">II", data[8:16])
     check(8 <= kib <= 1024 and 1 <= passes <= 16, "Argon2i's parameters (%d KiB, %d passes)" % (kib, passes))
     key = xopen(kek, data[32:56], data[0:32], data[56:88], data[88:104])

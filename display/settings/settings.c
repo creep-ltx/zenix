@@ -232,17 +232,18 @@ static u32 dc_t;
 /* date and time */
 static char fdate[16], ftime[8], fsntp[64], fhost[32], fadd[96];
 /* D75: the keyring's entries as listed (service, user, host; never a password), the old password's field */
-#define NKR 64
-static struct { char svc[32], user[64], host[64]; } kr[NKR];
+#define NKR 256                         /* the keyring's entries at most (version 2, D110) */
+static struct krent { char svc[32], user[64], host[64]; } *kr;  /* (NKR of them, taken at the first read: 40 KB) */
 static int nkr;
 static char fkrold[256];               /* (a password up to 255 bytes, as login's limit allows) */
 static void kr_wipe_field(void) { volatile char *v = fkrold; for (u32 i = 0; i < sizeof fkrold; i++) v[i] = 0; }
 static void kr_read(void)
 {
-    char *b = malloc(8192);
     nkr = 0;
+    if (!kr && !(kr = malloc(NKR * sizeof *kr))) return;
+    char *b = malloc(ZKR_LISTMAX);
     if (!b) return;
-    if (zkr_list(b, 8192) > 0)
+    if (zkr_list(b, ZKR_LISTMAX) > 0)
         for (char *l = b, *e; *l && nkr < NKR; l = e) {
             if ((e = strchr(l, '\n'))) *e++ = 0;
             else e = l + strlen(l);
@@ -766,9 +767,14 @@ static void build_pane(int p)
         kr_read();
         add(RK_HEAD, 0, "Saved", 0);
         for (int i = 0; i < nkr; i++) {
+            if (nrows >= NROW - 1) {    /* (the page's rows are full: said, the rest in the terminal) */
+                snprintf(b, sizeof b, "%d more: keyring list shows them all", nkr - i);
+                add(RK_TEXT, 0, "", b);
+                break;
+            }
             snprintf(b, sizeof b, "%s: %s%s%s", kr[i].svc, kr[i].user, kr[i].user[0] ? "@" : "", kr[i].host);
             struct row *r = add(RK_BUTTON, I_KRDEL, b, "Remove");
-            r->idx = (u8)i;
+            r->idx = (u8)i;             /* (NKR 256: 0-255 fit) */
         }
         if (!nkr)
             add(RK_TEXT, 0, "", "Nothing saved yet: tick \"Remember the password\" when asked.");

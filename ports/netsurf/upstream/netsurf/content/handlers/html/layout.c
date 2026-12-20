@@ -2202,7 +2202,7 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
 	} else if (width == AUTO && box->gadget != NULL &&
 			(box->gadget->type == GADGET_TEXTBOX ||
 			box->gadget->type == GADGET_PASSWORD)) {
-		/* (Zenix patch 0036) a text field shown as a block keeps
+		/* (Zenix patch 0037) a text field shown as a block keeps
 		 * its own width, as Firefox's (it filled its line) */
 		width = layout_input_width(box, unit_len_ctx);
 	} else if (box->gadget != NULL &&
@@ -3460,7 +3460,7 @@ static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
 }
 
 /**
- * (Zenix patch 0036) a text field's own width, as Firefox's: its size
+ * (Zenix patch 0037) a text field's own width, as Firefox's: its size
  * attribute (20 when it has none) characters of 0.6 em each, and the font's
  * widest advance less 4 pixels (Go's: 1.09375 em) as Firefox adds for the
  * caret and the edges (size 20 at 13.33 pixels: 171, it was 159)
@@ -4357,7 +4357,7 @@ layout_line(struct box *first,
 					d->type == BOX_INLINE_BLOCK) ||
 					d->style == NULL)
 				continue;
-			/* (Zenix patch 0036) a positioned box keeps its static
+			/* (Zenix patch 0037) a positioned box keeps its static
 			 * place at the line's top (Tailwind's sr-only 1 x 1
 			 * box with overflow hidden sat on the baseline) */
 			if (d->type == BOX_INLINE_BLOCK &&
@@ -5307,7 +5307,7 @@ static bool layout_block_context_1(
 			block->gadget->type == GADGET_RESET ||
 			block->gadget->type == GADGET_BUTTON) &&
 			block->height > cy - block->padding[TOP]) {
-		/* (Zenix patch 0036) a button's content centred in its height,
+		/* (Zenix patch 0037) a button's content centred in its height,
 		 * as Firefox's (a 44-pixel tab's text sat at its top) */
 		int d = (block->height - (cy - block->padding[TOP])) / 2;
 		for (box = block->children; box != NULL; box = box->next)

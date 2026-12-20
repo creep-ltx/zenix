@@ -271,7 +271,8 @@ int src_pump(struct zsrc *s)
         }
         const unsigned char *in = tmp, *b;
         size_t left = (size_t)k, used, bl;
-        while (left) {
+        for (;;) {                      /* (until the core needs more: with nothing left it still says the end, a
+                                         * Content-Length answer on a kept-alive connection has no other) */
             int ev = http_resp_feed(&s->r, in, left, &used, &b, &bl);
             in += used;
             left -= used;

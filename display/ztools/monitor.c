@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-monitor: Zenith's system monitor (DESIGN D71 4.2, docs/d71-zenith-tools.md; docs/man/zenith-monitor.txt).
- * Three views: Overview (the processor's estimated use and the network's traffic as graphs, chip and fast memory,
- * the system), Processes (a table: sorted by a column, searched, a process ended after a question in the window),
- * Disks (each mount's use). The processes' states are read 10 times a second (how busy the processor is: the kernel
- * counts no processor time, so a sample is busy when another process is ready to run), the rest once a second; only
- * what changed is drawn (a graph scrolls by a copy and draws its new column). */
+ * Three views: Overview (the processor's use and the network's traffic as graphs, chip and fast memory, the system),
+ * Processes (a table: sorted by a column, searched, a process ended after a question in the window), Disks (each
+ * mount's use). Everything is read once a second; how busy the processor is comes from the kernel's idle count (D72:
+ * the 100 Hz ticks at which the idle process was the running one, slot 0's cpu); only what changed is drawn (a graph
+ * scrolls by a copy and draws its new column). */
 #include "zx.h"
 #include "socket.h"
 
@@ -18,7 +18,8 @@ struct pr { u32 pid, ppid, state, mem, shared; int nice; char name[16]; };
 static struct pr pr[NP], prev[NP];
 static int npr;
 static u32 me;
-static int busy_n, samples_n, cpu_now = -1;
+static int cpu_now = -1;
+static u32 idle_at, idle_ticks;             /* the idle count and the tick at the last second's sample */
 static u8 cpu_g[NG];                    /* percent */
 static u32 rx_g[NG], tx_g[NG];          /* bytes a second */
 static int ng;                          /* samples in the graphs */
@@ -57,14 +58,22 @@ static void klog_lines(void)            /* the kernel log's "mem: " and "cpu: " 
         }
     }
 }
-static void sample_states(void)         /* 10 times a second: is another process ready to run? */
+static void sample_cpu(void)            /* each second: the share of the ticks since the last at which the idle
+                                         * process did not run (the kernel's own count, D72) */
 {
     struct uproc u;
-    int busy = 0;
-    for (u32 i = 0; i < NP; i++)
-        if (sys_procinfo(i, &u) == 0 && u.state == 1 && u.pid != 0 && u.pid != me) { busy = 1; break; }
-    busy_n += busy;
-    samples_n++;
+    u32 t = sys_ticks();
+    if (sys_procinfo(0, &u) < 0) { cpu_now = -1; return; }
+    if (idle_at) {
+        u32 dt = t - idle_at, di = u.cpu - idle_ticks;
+        if (di > dt) di = dt;
+        cpu_now = dt ? (int)(((dt - di) * 100 + dt / 2) / dt) : 0;
+    }
+    static int said = -1;
+    if (cpu_now >= 0 && cpu_now != said)
+        zx_say_verbose("cpu %d%%", said = cpu_now);     /* (-v: what the figure says, when it changes) */
+    idle_at = t;
+    idle_ticks = u.cpu;
 }
 static int net_sock = -1;
 static void sample_net(void)
@@ -121,8 +130,7 @@ static void sample_procs(void)
 }
 static void sample_second(void)
 {
-    cpu_now = samples_n ? (busy_n * 100 + samples_n / 2) / samples_n : 0;
-    busy_n = samples_n = 0;
+    sample_cpu();
     u32 m[5];
     if (sys_meminfo5(m) == 0) {
         mem_free[0] = m[0]; mem_free[1] = m[1]; shared_code = m[2]; sharing_saves = m[3];
@@ -132,7 +140,7 @@ static void sample_second(void)
     memmove(cpu_g, cpu_g + 1, NG - 1);
     memmove(rx_g, rx_g + 1, (NG - 1) * sizeof *rx_g);
     memmove(tx_g, tx_g + 1, (NG - 1) * sizeof *tx_g);
-    cpu_g[NG - 1] = (u8)cpu_now;
+    cpu_g[NG - 1] = (u8)(cpu_now < 0 ? 0 : cpu_now);
     rx_g[NG - 1] = rx_rate;
     tx_g[NG - 1] = tx_rate;
     if (ng < NG) ng++;
@@ -271,11 +279,30 @@ static void draw_head(void)
     } else if (cpu_name[0] && zx_W >= 150 * U)
         zx_textr(ZF_SMALL, zx_W - 3 * U, zx_ty(ZF_SMALL, y, ch), C(ZC_DIM), (int)bg, cpu_name);
 }
-static void figure(int x, int y, int w, const char *big, const char *small, unsigned bg)
+/* What each second draws is only what changed (fix-idle-slip: the whole overview drawn each second kept a 68020's
+ * display server busy 90% of the time pushing it to a card): the figures, the memory card and the system card's rows
+ * keep the text they last drew, the graphs each column's heights. figs_full: draw everything (the view drawn anew) */
+static int figs_full = 1;
+static char fig_was[2][80];             /* the processor's figure, the network's */
+static int changed(char *was, u32 size, const char *now)
 {
-    zt_fill(zx_win, x, y, w, zx_fh(ZF_HEAD), bg);
+    if (!figs_full && !strcmp(was, now))
+        return 0;
+    snprintf(was, size, "%s", now);
+    return 1;
+}
+static void figure(int x, int y, int w, const char *big, const char *small, unsigned bg, int k)
+{
+    char key[80];
+    snprintf(key, sizeof key, "%s|%s", big, small);
+    static int ext[2];                  /* how far each figure's text reached: only that much is cleared */
+    if (!changed(fig_was[k], sizeof fig_was[k], key))
+        return;
+    int bw = zx_tw(ZF_HEAD, big) + 2 * U, e = bw + zx_tw(ZF_SMALL, small);
+    if (e > w) e = w;
+    zt_fill(zx_win, x, y, figs_full ? w : e > ext[k] ? e : ext[k], zx_fh(ZF_HEAD), bg);
+    ext[k] = e;
     zt_text(zx_win, ZF_HEAD, x, y, C(ZC_TEXT), (int)bg, big, (int)strlen(big));
-    int bw = zx_tw(ZF_HEAD, big) + 2 * U;
     zx_text(ZF_SMALL, x + bw, y + zt_font[ZF_HEAD].baseline - zt_font[ZF_SMALL].baseline, w - bw, C(ZC_DIM), (int)bg,
             small);
 }
@@ -296,37 +323,69 @@ static u32 gmax(const u32 *g)
     for (int i = NG - ng; i < NG; i++) if (g[i] > m) m = g[i];
     return m;
 }
-static void graph_col(int k, int i, int x, int w)  /* sample i of graph k drawn as the column at x, w wide */
+static u32 gkey[2][NG];                 /* each graph's columns as drawn: their bars' heights */
+static int gcols[2];                    /* the columns drawn (0: none yet, everything is drawn) */
+static u32 col_key(int k, int i, int gh)        /* the heights sample i is drawn with (~0: no sample) */
+{
+    if (i < NG - ng) return ~0u;
+    if (!k) return (u32)(gh * cpu_g[i] / 100);
+    u32 m = gmax(rx_g) > gmax(tx_g) ? gmax(rx_g) : gmax(tx_g);
+    return (u32)((unsigned long long)gh * rx_g[i] / m) << 16 | (u32)((unsigned long long)gh * tx_g[i] / m);
+}
+static int clip_a, clip_b;               /* the rows a column is drawn in (graph_col) */
+static void cfill(int x, int y, int w, int h, unsigned c)      /* a fill, only its rows in clip_a..clip_b */
+{
+    int a = y > clip_a ? y : clip_a, b = y + h < clip_b ? y + h : clip_b;
+    if (b > a) zt_fill(zx_win, x, a, w, b - a, c);
+}
+/* sample i of graph k drawn as the column at x, w wide; only the rows between the heights it had (was) and has now
+ * change (was ~0: the whole column) */
+static void graph_col(int k, int i, int x, int w, u32 was)
 {
     int gy = gr[k].y, gh = gr[k].h;
     unsigned bg = C(ZC_FIELD), grid = zx_mix(bg, C(ZC_BORDER), 160);
-    zt_fill(zx_win, x, gy, w, gh, bg);
-    for (int q = 1; q < 4; q++) zt_fill(zx_win, x, gy + gh * q / 4, w, 1, grid);
-    if (i < NG - ng) return;
+    u32 key = col_key(k, i, gh);
+    clip_a = gy, clip_b = gy + gh;
+    if (was != ~0u && key != ~0u) {     /* the span between the old heights and the new, with the top lines */
+        int lo = gh, hi = 0, v[4] = { (int)(was & 0xFFFF), (int)(key & 0xFFFF), (int)(was >> 16), (int)(key >> 16) };
+        for (int q = 0; q < (k ? 4 : 2); q++) { if (v[q] < lo) lo = v[q]; if (v[q] > hi) hi = v[q]; }
+        clip_a = gy + gh - hi;
+        clip_b = gy + gh - lo + 2;
+        if (clip_b > gy + gh) clip_b = gy + gh;
+    }
+    cfill(x, gy, w, gh, bg);
+    for (int q = 1; q < 4; q++) cfill(x, gy + gh * q / 4, w, 1, grid);
+    if (key == ~0u) return;
     if (!k) {
-        int h = gh * cpu_g[i] / 100;
-        if (h > 0) zt_fill(zx_win, x, gy + gh - h, w, h, zx_mix(bg, C(ZC_ACCENT), 200));
-        if (h > 0) zt_fill(zx_win, x, gy + gh - h, w, 1, C(ZC_ACCENT));
+        int h = (int)key;
+        if (h > 0) cfill(x, gy + gh - h, w, h, zx_mix(bg, C(ZC_ACCENT), 200));
+        if (h > 0) cfill(x, gy + gh - h, w, 1, C(ZC_ACCENT));
     } else {
-        u32 m = gmax(rx_g) > gmax(tx_g) ? gmax(rx_g) : gmax(tx_g);
-        int a = (int)((unsigned long long)gh * rx_g[i] / m), b = (int)((unsigned long long)gh * tx_g[i] / m);
-        if (a > 0) zt_fill(zx_win, x, gy + gh - a, w, a, zx_mix(bg, C(ZC_ACCENT), 160));
-        if (b > 0) zt_fill(zx_win, x, gy + gh - b, w, b > 1 ? 2 : 1, C(ZC_OK));
+        int a = (int)(key >> 16), b = (int)(key & 0xFFFF);
+        if (a > 0) cfill(x, gy + gh - a, w, a, zx_mix(bg, C(ZC_ACCENT), 160));
+        if (b > 0) cfill(x, gy + gh - b, w, b > 1 ? 2 : 1, C(ZC_OK));
     }
 }
 static int gstep(int k) { int s = gr[k].w / 60; return s < 1 ? 1 : s; }
-static void draw_graph(int k, int scroll)
+/* all of graph k, or (step) the graph one sample on: each column whose heights differ from what it shows is drawn
+ * again between the old heights and the new, so a quiet graph (an idle machine) costs nothing and a busy one a few
+ * rows a column; a copy of the whole graph would change every pixel of it */
+static void draw_graph(int k, int step)
 {
     if (gr[k].h <= 0) return;
     int s = gstep(k), n = gr[k].w / s, x0 = gr[k].x + gr[k].w - n * s;
-    if (scroll && n > 1) {              /* one step left by a copy; the new column drawn */
-        dpy_copy(zx_win, x0 + s, gr[k].y, (n - 1) * s, gr[k].h, x0, gr[k].y);
-        graph_col(k, NG - 1, x0 + (n - 1) * s, s);
-        return;
+    if (n > NG) n = NG;
+    if (!step || gcols[k] != n) {
+        if (x0 > gr[k].x) zt_fill(zx_win, gr[k].x, gr[k].y, x0 - gr[k].x, gr[k].h, C(ZC_FIELD));
+        gcols[k] = 0;
     }
-    if (x0 > gr[k].x) zt_fill(zx_win, gr[k].x, gr[k].y, x0 - gr[k].x, gr[k].h, C(ZC_FIELD));
-    for (int j = 0; j < n; j++)
-        graph_col(k, NG - n + j, x0 + j * s, s);
+    for (int j = 0; j < n; j++) {
+        u32 key = col_key(k, NG - n + j, gr[k].h);
+        if (gcols[k] && gkey[k][j] == key) continue;
+        graph_col(k, NG - n + j, x0 + j * s, s, gcols[k] ? gkey[k][j] : ~0u);
+        gkey[k][j] = key;
+    }
+    gcols[k] = n;
 }
 static void draw_figs(void)             /* the overview's figures (each second) */
 {
@@ -337,12 +396,16 @@ static void draw_figs(void)             /* the overview's figures (each second) 
     w = card[0].w - 6 * U;
     if (cpu_now < 0) snprintf(a, sizeof a, "-");
     else snprintf(a, sizeof a, "%d%%", cpu_now);
-    figure(card[0].x + 3 * U, fy, w, a, "busy (estimated)", bg);
+    figure(card[0].x + 3 * U, fy, w, a, "busy", bg, 0);
     /* memory */
     int x = card[1].x + 3 * U, y = card[1].y + 2 * U + zx_fh(ZF_BOLD) + 2 * U, bw = card[1].w - 6 * U;
     int bot = card[1].y + card[1].h - 2 * U;     /* (lines only inside the card) */
-    if (bot > y) zt_fill(zx_win, x, y, bw, bot - y, bg);
+    /* (each line, and each bar by its filled width, drawn again only when it changed: the free memory moves by a few
+     * KB all the time, and the whole card each second cost the display server more than the rest together) */
+    static char mem_was[5][48];
+    if (figs_full && bot > y) zt_fill(zx_win, x, y, bw, bot - y, bg);
     static const char *const kind[2] = { "Chip", "Fast" };
+    int bh = zt_th.part[ZP_PTRACK].h ? zt_th.part[ZP_PTRACK].h : U + 2;
     for (int i = 0; i < 2 && y + zx_fh(ZF_UI) + 4 * U <= bot; i++) {
         u32 used = mem_total[i] > mem_free[i] ? mem_total[i] - mem_free[i] : 0;
         char f[16], t[16];
@@ -351,18 +414,28 @@ static void draw_figs(void)             /* the overview's figures (each second) 
         if (mem_total[i]) snprintf(b, sizeof b, "%s of %s", f, t);
         else { zx_size(f, mem_free[i]); snprintf(b, sizeof b, "%s free", f); }
         if (!mem_total[i] && !mem_free[i]) snprintf(b, sizeof b, "none");
-        zt_text(zx_win, ZF_UI, x, y, C(ZC_TEXT), (int)bg, kind[i], 4);
-        zx_textr(ZF_UI, x + bw, y, C(ZC_TEXT), (int)bg, b);
+        if (changed(mem_was[2 * i], sizeof mem_was[0], b)) {
+            if (!figs_full) zt_fill(zx_win, x, y, bw, zx_fh(ZF_UI), bg);
+            zt_text(zx_win, ZF_UI, x, y, C(ZC_TEXT), (int)bg, kind[i], 4);
+            zx_textr(ZF_UI, x + bw, y, C(ZC_TEXT), (int)bg, b);
+        }
         y += zx_fh(ZF_UI) + U;
-        zx_progress(x, y, bw, (int)(used >> 10), (int)(mem_total[i] >> 10));
+        u32 tk = mem_total[i] >> 10, uk = used >> 10;
+        snprintf(t, sizeof t, "%d", tk ? (int)((long long)bw * (uk < tk ? uk : tk) / tk) : 0);
+        if (changed(mem_was[2 * i + 1], sizeof mem_was[0], t)) {
+            if (!figs_full) zt_fill(zx_win, x, y, bw, bh, bg);
+            zx_progress(x, y, bw, (int)uk, (int)tk);
+        }
         y += 3 * U;
     }
     char s1[16], s2[16];
     zx_size(s1, shared_code);
     zx_size(s2, sharing_saves);
     snprintf(b, sizeof b, "Shared code %s, sharing saves %s", s1, s2);
-    if (y + zx_fh(ZF_SMALL) <= bot)
+    if (y + zx_fh(ZF_SMALL) <= bot && changed(mem_was[4], sizeof mem_was[4], b)) {
+        if (!figs_full) zt_fill(zx_win, x, y, bw, zx_fh(ZF_SMALL), bg);
         zx_text(ZF_SMALL, x, y, bw, C(ZC_DIM), (int)bg, b);
+    }
     /* the network */
     fy = card[2].y + 2 * U + zx_fh(ZF_BOLD) + U;
     w = card[2].w - 6 * U;
@@ -371,13 +444,14 @@ static void draw_figs(void)             /* the overview's figures (each second) 
         rate(r1, rx_rate);
         rate(r2, tx_rate);
         snprintf(b, sizeof b, "in, %s out", r2);
-        figure(card[2].x + 3 * U, fy, w, r1, b, bg);
+        figure(card[2].x + 3 * U, fy, w, r1, b, bg, 1);
     } else
-        figure(card[2].x + 3 * U, fy, w, "Off", "the network server is not running", bg);
+        figure(card[2].x + 3 * U, fy, w, "Off", "the network server is not running", bg, 1);
     /* the system */
     x = card[3].x + 3 * U;
     y = card[3].y + 2 * U + zx_fh(ZF_BOLD) + 2 * U;
-    zt_fill(zx_win, x, y, bw, card[3].y + card[3].h - y - 2 * U, bg);
+    if (figs_full)
+        zt_fill(zx_win, x, y, bw, card[3].y + card[3].h - y - 2 * U, bg);
     u32 up = sys_uptime();
     char rows[4][2][48];
     int nr = 0;
@@ -396,12 +470,23 @@ static void draw_figs(void)             /* the overview's figures (each second) 
     snprintf(rows[nr][1], 48, "%s", mem_total[0] ? s1 : "-");
     nr++;
     bw = card[3].w - 6 * U;
+    static char row_was[4][48];
+    static int row_ext[4];
     for (int i = 0; i < nr && y + zx_fh(ZF_UI) <= card[3].y + card[3].h - 2 * U; i++) {
-        zt_text(zx_win, ZF_UI, x, y, C(ZC_DIM), (int)bg, rows[i][0], (int)strlen(rows[i][0]));
         int kw = 24 * U;
-        zx_text(ZF_UI, x + kw, y, bw - kw, C(ZC_TEXT), (int)bg, rows[i][1]);
+        if (changed(row_was[i], sizeof row_was[i], rows[i][1])) {
+            int e = zx_tw(ZF_UI, rows[i][1]);
+            if (e > bw - kw) e = bw - kw;
+            if (figs_full)
+                zt_text(zx_win, ZF_UI, x, y, C(ZC_DIM), (int)bg, rows[i][0], (int)strlen(rows[i][0]));
+            else if (row_ext[i] > e)
+                zt_fill(zx_win, x + kw + e, y, row_ext[i] - e, zx_fh(ZF_UI), bg);   /* (the text clears its own) */
+            row_ext[i] = e;
+            zx_text(ZF_UI, x + kw, y, bw - kw, C(ZC_TEXT), (int)bg, rows[i][1]);
+        }
         y += zx_fh(ZF_UI) + U;
     }
+    figs_full = 0;
 }
 static void draw_over(void)
 {
@@ -410,6 +495,7 @@ static void draw_over(void)
     static const char *const titles[4] = { "Processor", "Memory", "Network", "System" };
     for (int i = 0; i < 4; i++)
         card_title(i, titles[i], gb);
+    figs_full = 1;
     draw_figs();
     draw_graph(0, 0);
     draw_graph(1, 0);
@@ -650,12 +736,11 @@ static void menu(int m, int item)
 }
 
 /* ================================================================ the clock */
-static u32 next_state, next_second;
+static u32 next_second;
 static int minimised_seen, said_first, lastbar;
 static void idle(void)
 {
     u32 t = sys_ticks();
-    if ((int)(t - next_state) >= 0) { sample_states(); next_state = t + 10; }
     if ((int)(t - next_second) >= 0) {
         next_second = t + 100;
         sample_second();

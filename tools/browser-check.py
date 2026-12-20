@@ -478,7 +478,7 @@ def steptwo(out, v1, v2, req, serial_text):
           "the downloaded file is the server's, byte for byte")
     # the login: asked and remembered at the first start, from the keyring at the second
     au = [r for r in req if r.startswith("http GET /secret.html")]
-    check(has(v1, "zenith-web: login asked: rsa.test:") and has(v1, "zenith-web: keyring: the password of webuser for rsa.test:")
+    check(has(v1, "zenith-web: login asked: rsa.test:") and has(v1, "zenith-web: keyring: the password for rsa.test:")
           and has(v1, " saved"), "the login asked in the bar and the password saved in the keyring")
     check(sum(1 for r in au if "auth=ok" in r) >= 2, "the secret page answered with the login twice %s" % au)
     check(has(v2, "from the keyring") and not has(v2, "zenith-web: login asked"),
@@ -579,7 +579,9 @@ def jschecks(out, lines, req, serial_text):
           "that start, with no address, drew zenith-web-js's welcome page")
     check(has(j, "zenith-web-js: settings: javascript no") and seq[4:] == ["web"],
           "Shift+F6 turned the setting off and handed the page back (%s)" % seq)
-    check("javascript no" in serial_text and "script-time 10" in serial_text, "the settings file kept (javascript no)")
+    # (D110: the tick writes only its own line, zset.c; the other lines are the file's, the defaults when absent)
+    check("javascript no" in serial_text and "# zenith-web's settings" in serial_text,
+          "the settings file kept (javascript no)")
     # D113: the SVG part read only by the page with SVG (the last start's), once, and its pictures drawn
     part = [i for i, l in enumerate(w) if "svg: the SVG part /lib/zenith-web/svg loaded at " in l]
     svgt = [i for i, l in enumerate(w) if l.startswith("zenith-web: title SVG page")]

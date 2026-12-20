@@ -52,3 +52,4 @@ int zkr_lock_take(void);
 void zkr_lock_drop(void);
 int zkr_store_write(const unsigned char *b, u32 n);
 int zkr_keep_old(char *old, int room);
+int zkr_keep_v1(const unsigned char *b, u32 n);

@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-web's downloads (docs/d82-browser.md section 12): NetSurf's download table. A file it does not show (or a
- * link Shift+clicked) is written to ~/Downloads/NAME (the folder made when missing; NAME NetSurf's, "-1", "-2" ...
- * put before its extension when taken). The status line counts the bytes; when it is done the window's bar says so
- * with a button that shows the folder in zenith-files. A failed or stopped download removes its file. */
+ * link Shift+clicked) is written to the downloads folder (D110: the setting "downloads", ~/Downloads by default; the
+ * folder made when missing) as NAME (NetSurf's, "-1", "-2" ... put before its extension when taken). The status line
+ * counts the bytes; when it is done the window's bar says so with a button that shows the folder in zenith-files. A
+ * failed or stopped download removes its file. (D110) With "download-ask yes" the kit's chooser asks where to save
+ * it while it is already coming in: the file then moves there (copied when the folder is on another disk), and
+ * Cancel stops the download and removes it. */
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -31,7 +34,10 @@ struct gui_download_window {
     const char *name;                   /* (in path) */
     unsigned long got, total;
     unsigned long said;                 /* (the status line's last time, ms) */
+    int done;                           /* (D110) finished while the chooser is still asking */
 };
+static struct gui_download_window *asking;     /* (D110) the download the chooser asks about (one at a time) */
+static void chosen(const char *path);
 static struct gui_download_window *D[DLMAX];
 static int files_pid;
 
@@ -44,8 +50,7 @@ static unsigned long now_ms(void)
 
 static int folder(char *out, int room)
 {
-    const char *h = getenv("HOME");
-    if (!h || !*h || snprintf(out, (size_t)room, "%s/Downloads", h) >= room)
+    if (zset_downloads(&zweb_set, out, room) < 0)
         return -ENOENT;
     mkdir(out, 0755);
     return 0;
@@ -105,7 +110,69 @@ static struct gui_download_window *dl_create(struct download_context *ctx, struc
     D[slot] = d;
     zweb_log("download %s to %s (%lu bytes said)", nsurl_access(download_context_get_url(ctx)), d->path, d->total);
     zweb_status("Downloading %s...", d->name);
+    if (zweb_set.download_ask) {
+        if (asking)                     /* (the kit has one chooser: this one goes into the folder) */
+            zweb_info(ZTI_INFO, 0, 0, 0, "%s goes into the downloads folder (another download is being asked about)",
+                      d->name);
+        else if (zt_choose("Save the download as", dir, d->name, 1, chosen))
+            asking = d;
+    }
     return d;
+}
+
+/* (D110) the file moved to the path chosen: renamed, or copied and removed across disks -> 0, -errno */
+static int move_to(struct gui_download_window *d, const char *to)
+{
+    if (rename(d->path, to) == 0)
+        return 0;
+    if (errno != EXDEV)
+        return -errno;
+    int in = open(d->path, O_RDONLY), out = in >= 0 ? open(to, O_WRONLY | O_CREAT | O_EXCL, 0644) : -1;
+    char *b = out >= 0 ? malloc(8192) : 0;
+    int e = in < 0 || out < 0 ? -errno : b ? 0 : -ENOMEM;
+    ssize_t n;
+    while (!e && (n = read(in, b, 8192)) != 0)
+        if (n < 0 || write(out, b, (size_t)n) != n) e = -(errno ? errno : ENOSPC);
+    free(b);
+    if (in >= 0) close(in);
+    if (out >= 0 && close(out) < 0 && !e) e = -errno;
+    if (e) { if (out >= 0) unlink(to); return e; }
+    unlink(d->path);
+    return 0;
+}
+static void dl_end(struct gui_download_window *d, int keep);
+static void dl_done(struct gui_download_window *d);
+static struct gui_download_window *alive(struct gui_download_window *d)
+{
+    for (int i = 0; i < DLMAX; i++)
+        if (D[i] == d) return d;
+    return 0;
+}
+static void chosen(const char *path)
+{
+    struct gui_download_window *d = alive(asking);
+    asking = 0;
+    if (!d)                             /* (it failed meanwhile: said already) */
+        return;
+    if (!path) {
+        zweb_log("download %s: cancelled in the chooser", d->path);
+        zweb_status("Download cancelled: %s", d->name);
+        if (!d->done && d->ctx) download_context_abort(d->ctx);
+        dl_end(d, 0);
+        return;
+    }
+    if (strcmp(path, d->path)) {
+        int e = access(path, F_OK) == 0 ? -EEXIST : move_to(d, path);    /* (never over another file) */
+        if (e < 0) {
+            zweb_info(ZTI_ERROR, 0, 0, 0, "%s stays in the downloads folder: %s", d->name, strerror(-e));
+        } else {
+            snprintf(d->path, sizeof d->path, "%s", path);
+            d->name = strrchr(d->path, '/') ? strrchr(d->path, '/') + 1 : d->path;
+            zweb_log("download moved to %s", d->path);
+        }
+    }
+    if (d->done)
+        dl_done(d);
 }
 
 static void dl_end(struct gui_download_window *d, int keep)
@@ -155,9 +222,18 @@ static void on_show(struct zt_w *w) { (void)w; zdl_show_folder(); }
 static void dl_done(struct gui_download_window *d)
 {
     static const char *const b[] = { "Show in Files" };
+    if (d == asking) {                  /* (D110: kept until the chooser answers) */
+        d->done = 1;
+        if (d->fd >= 0) { close(d->fd); d->fd = -1; }
+        if (d->ctx) { download_context_destroy(d->ctx); d->ctx = 0; }
+        zweb_status("Downloaded %s: choose where to keep it", d->name);
+        return;
+    }
     zweb_log("download done %s: %lu bytes", d->path, d->got);
     zweb_status("Downloaded %s", d->name);
-    zweb_info(ZTI_OK, b, 1, on_show, "Saved %s in ~/Downloads (%lu KB)", d->name, (d->got + 1023) / 1024);
+    char where[256];
+    snprintf(where, sizeof where, "%.*s", (int)(d->name - d->path - 1), d->path);
+    zweb_info(ZTI_OK, b, 1, on_show, "Saved %s in %s (%lu KB)", d->name, where, (d->got + 1023) / 1024);
     dl_end(d, 1);
 }
 
@@ -191,7 +267,7 @@ void zdl_abort_all(void)
     for (int i = 0; i < DLMAX; i++)
         if (D[i]) {
             struct gui_download_window *d = D[i];
-            download_context_abort(d->ctx);
+            if (d->ctx) download_context_abort(d->ctx);
             zweb_log("download %s stopped at the end", d->path);
             dl_end(d, 0);
         }

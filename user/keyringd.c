@@ -26,6 +26,8 @@ struct ring {
     u8 key[32], hdr[KR_HDR];            /* open: the store key and the header it is wrapped in; stale: the file's */
     u8 kek[32], salt[16];               /* stale (or nokey): the login password's key (over a new salt), never the
                                          * password */
+    int hasup;                          /* (D110) up holds a version 2 header for a version 1 store, made at the */
+    u8 up[KR_HDR];                      /* unlock: the next change is sealed with it (krstore.h KR_VERSION) */
 };
 static struct ring R[NRING];
 static struct zc_rng rng;
@@ -162,7 +164,7 @@ static int kdf_new(u8 kek[32], u8 salt[16], u8 *hdr, const char *pw, u32 len)
 {
     salt_bytes(salt);
     memcpy(hdr, KR_MAGIC, 4);
-    hdr[4] = 1; hdr[5] = 1; hdr[6] = hdr[7] = 0;
+    hdr[4] = KR_VERSION; hdr[5] = 1; hdr[6] = hdr[7] = 0;
     hdr[8] = 0; hdr[9] = 0; hdr[10] = KR_KIB >> 8; hdr[11] = KR_KIB & 255;
     hdr[12] = 0; hdr[13] = 0; hdr[14] = 0; hdr[15] = KR_PASSES;
     memcpy(hdr + 16, salt, 16);
@@ -175,10 +177,10 @@ static void hdr_make(u8 *hdr, const u8 kek[32], const u8 key[32], const u8 salt[
     rnd(nonce, 24);
     kr_hdr_new(hdr, kek, key, salt, nonce, KR_KIB, KR_PASSES);
 }
-/* a file of hdr and body sealed into out (room) -> its length, or -E2BIG */
+/* a file of hdr and body sealed into out (room) -> its length, or -E2BIG (also past the header's version's limits) */
 static int seal(u8 *out, u32 room, const u8 *hdr, const u8 key[32], const u8 *body, u32 n)
 {
-    if (KR_BODYOFF + n + KR_TAG > room) return -E2BIG;
+    if (KR_BODYOFF + n + KR_TAG > room || !kr_fits(hdr, body, n)) return -E2BIG;
     u8 nonce[24];
     rnd(nonce, 24);
     return (int)kr_seal(out, hdr, key, nonce, body, n);
@@ -254,6 +256,12 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
         memcpy(r->hdr, f, KR_HDR);
         if ((res = kdf(kek, f, pw, pl)) < 0) { zc_wipe(r, sizeof *r); return res; }
         if (kr_unwrap(r->key, f, kek) == 0) {
+            if (kr_version(f) < KR_VERSION && ready()) {    /* (D110) written as version 2 at the next change */
+                u8 nonce[24];
+                rnd(nonce, 24);
+                kr_hdr_upgrade(r->up, f, kek, r->key, nonce);
+                r->hasup = 1;
+            }
             zc_wipe(kek, 32);
             r->state = KRS_OPEN;
             sess_add(r, pid);
@@ -332,7 +340,13 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
             if (n >= 0 && !ready()) return -EAGAIN;
         }
         if (n < 0) return n == -7 ? -E2BIG : n == -2 ? -ENOENT : -EINVAL;
-        if ((n = seal(out, room, r->hdr, r->key, body, (u32)n)) > 0) r->fresh = 0;
+        if ((n = seal(out, room, r->hasup ? r->up : r->hdr, r->key, body, (u32)n)) > 0) {
+            r->fresh = 0;
+            if (r->hasup) {             /* the store is version 2 from this file on */
+                memcpy(r->hdr, r->up, KR_HDR);
+                r->hasup = 0;
+            }
+        }
         return n;
     case KR_CHANGE: {               /* the old password opens the store; its key wrapped for the new one */
         if (!(r = ring_of(me)) || r->state != KRS_OPEN) return -EACCES;     /* only from an open keyring */
@@ -342,7 +356,7 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
             if (!r->fresh) return -ESTALE;
             if (r->nokey) {
                 memcpy(h, KR_MAGIC, 4);             /* the header kdf_new made for its salt */
-                h[4] = 1; h[5] = 1; h[6] = h[7] = 0;
+                h[4] = KR_VERSION; h[5] = 1; h[6] = h[7] = 0;
                 h[8] = 0; h[9] = 0; h[10] = KR_KIB >> 8; h[11] = KR_KIB & 255;
                 h[12] = 0; h[13] = 0; h[14] = 0; h[15] = KR_PASSES;
                 memcpy(h + 16, r->salt, 16);
@@ -380,7 +394,7 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
         hdr_make(h, kek, key, salt);
         zc_wipe(kek, 32);
         res = seal(out, room, h, key, body, (u32)n);
-        if (res > 0) memcpy(r->hdr, h, KR_HDR);  /* the open keyring follows its store */
+        if (res > 0) { memcpy(r->hdr, h, KR_HDR); r->hasup = 0; }  /* the open keyring follows its store */
         zc_wipe(key, 32);
         say("keyringd: uid %d: password changed\n", me);
         return res;
@@ -406,6 +420,7 @@ static int request(struct umsg *m, struct in *q, u8 *out, u32 room)
         res = seal(out, room, h, key, body, (u32)n);
         if (res > 0) {
             memcpy(r->hdr, h, KR_HDR);
+            r->hasup = 0;
             memcpy(r->key, key, 32);
             zc_wipe(r->kek, 32);
             zc_wipe(r->salt, 16);
@@ -429,7 +444,8 @@ static void serve(struct umsg *m)
         inlen = m->a[1];
         room = m->type == KR_UNLOCK ? 0 : m->a[3];
         if (inlen > INMAX) { sys_reply(m, -E2BIG); return; }
-        if (room > KR_FILEMAX) room = KR_FILEMAX;
+        u32 cap = m->type == KR_LIST ? KR_LISTMAX : KR_FILEMAX;
+        if (room > cap) room = cap;
         struct upeermem a = { m->a[0], inlen }, b = { m->a[2], room };
         if ((inlen && sys_peer(m, PEER_RD, &a)) || (room && sys_peer(m, PEER_WR, &b))) { sys_reply(m, -EFAULT); return; }
         in = malloc(inlen + 1);

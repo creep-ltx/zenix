@@ -891,7 +891,7 @@ css_error css__parse_hash_colour(lwc_string *data, uint32_t *result)
 		b |= charToHex(input[5]);
 	} else if (len == 4 && isHex(input[0]) && isHex(input[1]) &&
 			isHex(input[2]) && isHex(input[3])) {
-		/* (Zenix patch 0036) #RGBA and #RRGGBBAA: Tailwind 4 writes
+		/* (Zenix patch 0037) #RGBA and #RRGGBBAA: Tailwind 4 writes
 		 * transparent as #0000 (a textarea's preflight background,
 		 * bg-transparent: dropped, the browser's white stayed) */
 		r = charToHex(input[0]) * 17;

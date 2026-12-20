@@ -18,6 +18,8 @@
 #                                      the damaged frames are counted (ifconfig's "bad"), netd never ends; then a SYN
 #                                      flood from the PC on four listeners that never accept (nettest slipflood): the
 #                                      pool limits hold, the machine stays responsive
+#                                   r: the receive rate: 200 KB from the PC with 4 MB of fast RAM (netd's small
+#                                      profile), at least 10,000 bytes/s, the bytes lost and bad frames said
 # Needs zenix-slirp's libslirp and GLib (pkg-config slirp) and unprivileged user namespaces, as tools/host/net-test.sh.
 cd "$(dirname "$0")/.." || exit 1
 BD=${ZENIX_BUILD:-build}
@@ -188,8 +190,31 @@ EOS
     e2fsck -fn $BD/zenix.hdf > $OUT/e2fsck.log 2>&1 && echo "PASS the host's e2fsck finds the root clean" || { echo "FAIL e2fsck"; pass=0; }
 }
 
-[ $# = 0 ] && set -- s m n
+part_r() {
+    cat > $OUT/slip.sh <<'EOS'
+sleep 2
+nettest -n 204800 slipget > /tmp/sl-nt.txt 2>&1
+ifconfig sl0 > /tmp/sl-ifc.txt 2>&1
+ifdown sl0
+dmesg | grep -E 'netd|serial|DBG' > /tmp/sl-k.txt
+sync
+EOS
+    image
+    run fsuae/a1200-020-fast.fs-uae 300
+    local f line rate
+    for f in nt ifc k; do get /tmp/sl-$f.txt > $OUT/r-$f.txt; done
+    line=$(grep -a "^nettest slipget: " $OUT/r-nt.txt | head -1)
+    rate=$(echo "$line" | grep -aoE '[0-9]+ bytes/s' | awk '{ print $1 }')
+    echo "slip-test: receive rate (in the emulator, 4 MB of fast RAM): ${rate:-?} bytes/s; sl0 $(grep -a 'RX frames' $OUT/r-ifc.txt | tr -s ' ');$(grep -a 'serial: ' $OUT/r-k.txt | tr '\n' ';')"
+    # SLIP's line is 11,520 bytes/s (115,200 baud, 10 bits a byte); the headers and escapes leave about 11,000: a lost
+    # frame waits for the sender's time-out, so a rate far below that is a fault (fix-idle-slip: 8,264 before)
+    case "$line" in *": PASS "*) ;; *) echo "FAIL slipget ${line#*: }"; pass=0; return ;; esac
+    if [ -n "$rate" ] && [ "$rate" -ge 10000 ]; then echo "PASS 200 KB at $rate bytes/s (at least 10,000)"
+    else echo "FAIL 200 KB at ${rate:-?} bytes/s (fewer than 10,000)"; pass=0; fi
+}
+
+[ $# = 0 ] && set -- s m n r
 for p in "$@"; do
-    case $p in s|m|n) "part_$p" ;; *) echo "slip-test: unknown part $p"; exit 2 ;; esac
+    case $p in s|m|n|r) "part_$p" ;; *) echo "slip-test: unknown part $p"; exit 2 ;; esac
 done
 exit $((1 - pass))

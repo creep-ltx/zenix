@@ -3109,7 +3109,7 @@ static void llcache_fetch_callback(const fetch_msg *msg, void *p)
 		object->fetch.fetch = NULL;
 
 		/* Shrink source buffer to required size */
-		/* (Zenix patch 0036) a NUL after the source, kept: a
+		/* (Zenix patch 0037) a NUL after the source, kept: a
 		 * script is compiled from it in place */
 		temp = realloc(object->source_data,
 				object->source_len + 1);
@@ -3583,7 +3583,7 @@ llcache_object_snapshot(llcache_object *object,	llcache_object **snapshot)
 		return error;
 
 	newobj->source_len = object->source_len;
-	newobj->source_alloc = object->source_len + 1;	/* (patch 0036) */
+	newobj->source_alloc = object->source_len + 1;	/* (patch 0037) */
 
 	if (object->source_len > 0) {
 		newobj->source_data = malloc(newobj->source_alloc);
@@ -4175,7 +4175,7 @@ nserror llcache_handle_force_stream(llcache_handle *handle)
 	return NSERROR_OK;
 }
 
-/* See llcache.h for documentation (Zenix patch 0036) */
+/* See llcache.h for documentation (Zenix patch 0037) */
 nserror llcache_handle_release_source(llcache_handle *handle)
 {
 	llcache_object *object = handle->object;

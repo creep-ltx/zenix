@@ -1036,7 +1036,7 @@ fonts, 3 MB, in both columns):
 | at its end | 14,175 KB | 12,191 KB (-2.0 MB) |
 | JavaScript at the most | 7,697 KB | 6,356 KB |
 
-What was held at the peak and what was done (Zenix patch 0036 unless said):
+What was held at the peak and what was done (Zenix patch 0037 unless said):
 - **The page's HTML source** (1.3 MB, item 2): below.
 - **The parser's input buffer** (3 MB at the peak: libparserutils appends a whole chunk before it reads any, and a
   file arrives in one chunk of 1.3 MB, doubled to 2 MB; its UTF-8 buffer doubled to 2 MB for one 723 KB token):
@@ -1114,10 +1114,10 @@ Firefox runs its scripts, so most of the page differs on purpose): sizes 16/19 -
 44-pixel tabs' text sat at their top; the header's menu icon too). **Colours written #RGBA and #RRGGBBAA** were
 dropped by libcss (3 and 6 digits only): Tailwind 4 writes transparent as `#0000` (its preflight's textarea
 background, bg-transparent; 97 such colours in the shop's sheets): the search field drew the browser's white over its
-grey row, and the selected tab's fill was lost; libcss reads them now (patch 0036). Left: the search field's text 12 pixels low, the
+grey row, and the selected tab's fill was lost; libcss reads them now (patch 0037). Left: the search field's text 12 pixels low, the
 "Skapa konto" button 10 pixels high, the hero's animated logo (an https <object>).
 
-**Sizes** (68k, against D113's build): zenith-web 1,267,280 -> 1,277,144 bytes (+9,864: patch 0036's layout, filter,
+**Sizes** (68k, against D113's build): zenith-web 1,267,280 -> 1,277,144 bytes (+9,864: patch 0037's layout, filter,
 stacking contexts and llcache parts about 6 KB, zcssvar.c's logical properties and zsvg.c's fill about 2 KB; hue-rotate's
 sine computed here, not libm's: sinf and cosf would have cost 5 KB more), its SVG part 38,072 (unchanged);
 zenith-web-js 2,221,980 -> 2,231,972 (+9,992); displayd 110,764 -> 111,896 (+1,132: the blitter's c2p);
@@ -1132,7 +1132,7 @@ zenith-web-js 97/99/99 -> 98/99/99. No page fell.
 **Tests**: tools/browser-host-test.sh 156 PASS, none failed (new: #RGBA and #RRGGBBAA colours, a scrolled box's sticky header and fixed box
 (SCROLLBOX), filter's functions, logical properties, isolation, an SVG's CSS fill, a 17 KB inline script emptied
 once run and toString() of short and long functions, a badge above its button and the button's text centred; the
-vendored tree equals netsurf-vendor.sh's with patch 0036); one earlier full run failed "every test page drawn the
+vendored tree equals netsurf-vendor.sh's with patch 0037); one earlier full run failed "every test page drawn the
 same with the slimming" on inline.html (a title line missing from one drawing, the machine loaded; not seen in 120
 runs of that page alone, and the next three full runs passed); tools/browser-render.sh 49 pages (above);
 tools/zld-host-test.sh 53 PASS, 255 of 255 program links byte for byte; FS-UAE: ztgallery pixplanar and pixtime

@@ -850,6 +850,15 @@ $(BUILD)/zs-settings.no: display/settings/settings.c display/zenith/zclock.h dis
 $(BUILD)/zs-settings.no: user/zkr.h user/krproto.h
 $(BUILD)/zenith-settings.uelf: $(BUILD)/zs-settings.no $(BUILD)/zkr.no $(BUILD)/zn-zclock.no $(BUILD)/mousefile.no $(BUILD)/cfgfile.uo $(BUILD)/imgload.no $(BUILD)/img-imgkind.no $(ZLDEPS)
 	$(ZLLINK)
+# DESIGN D110 (docs/d110-web-options.md): zenith-web-options, Zenith Web's options window (ports/netsurf/zenix/
+# zoptions.c) over libzt, the browsers' settings file through their own zset.c (built here with libz) and the keyring's
+# client; in the package zenith-web
+$(BUILD)/zwo-zoptions.no $(BUILD)/zwo-zset.no: UCFLAGS += -ffixed-a5
+$(BUILD)/zwo-zoptions.no $(BUILD)/zwo-zset.no: $(BUILD)/zwo-%.no: ports/netsurf/zenix/%.c ports/netsurf/zenix/zset.h display/zt/zt.h display/keys.h display/display.h display/proto.h user/libz.h user/usys.h user/zkr.h user/krproto.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -Idisplay/zt -Idisplay -Os -c $< -o $@
+$(BUILD)/zenith-web-options.uelf: $(BUILD)/zwo-zoptions.no $(BUILD)/zwo-zset.no $(BUILD)/zkr.no $(ZLDEPS)
+	$(ZLLINK)
+$(BUILD)/pkg/list: $(BUILD)/zenith-web-options.zx     # (the package zenith-web, tools/mkzup.py)
 # DESIGN D71 (docs/d71-zenith-tools.md): Zenith's small tools (display/ztools/), over libzt and the tools' shared
 # frame (zx.c). In the package zenith only (/bin/zenith-NAME)
 ZTOOLSZX := $(patsubst %,$(BUILD)/zenith-%.zx,calc monitor shot software mdview help archive connect pdf amiga) $(BUILD)/calday.zx
@@ -1256,6 +1265,15 @@ $(BUILD)/tlspipe.uo: user/tlspipe.c user/tlstrust.h $(BUILD)/builddate.h crypto/
 	$(CC) $(UCFLAGS) -Os -I$(BUILD) -Inet/port/shim $(CRYPTO_DEF) -c $< -o $@
 $(BUILD)/tlspipe.uelf: $(BUILD)/tlspipe.uo $(BUILD)/tlstrust.uo $(BUILD)/libcrypto.a $(BUILD)/crt0.o $(BUILD)/libz.uo link/user.ld
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(BUILD)/crt0.o $(BUILD)/tlspipe.uo $(BUILD)/tlstrust.uo $(BUILD)/libcrypto.a $(BUILD)/libz.uo $(LIBGCC) -o $@
+# tlspipe is a program with shared code (D13): one copy of its ~100 KB of code for every TLS connection open at once
+# (zenith-mail holds IMAP's while it sends through SMTP; irc and mail beside it), built as ssh is (pure builds of the
+# library: libcrypto-pure.a) and installed as tlspipe.zx (PUREAPPS)
+$(BUILD)/tlspipe.po: user/tlspipe.c user/tlstrust.h $(BUILD)/builddate.h crypto/zc/zc_tls.h user/socket.h user/libz.h user/usys.h tools/purecc.sh | $(BUILD)
+	tools/purecc.sh $(CC) $(UCFLAGS) -Os -I$(BUILD) -Inet/port/shim $(CRYPTO_DEF) -c $< -o $@
+$(BUILD)/tlstrust.po: user/tlstrust.c user/tlstrust.h crypto/zc/zc_tls.h crypto/zc/zc_x509.h crypto/zc/zc_clock.h user/libz.h user/usys.h tools/purecc.sh | $(BUILD)
+	tools/purecc.sh $(CC) $(UCFLAGS) -Os -Inet/port/shim $(CRYPTO_DEF) -c $< -o $@
+$(BUILD)/tlspipe.puelf: $(BUILD)/tlspipe.po $(BUILD)/tlstrust.po $(BUILD)/libcrypto-pure.a $(BUILD)/crt0-pure.o $(BUILD)/libz.po link/pure.ld
+	$(CC) $(UCFLAGS) $(PULDFLAGS) $(BUILD)/crt0-pure.o $(BUILD)/tlspipe.po $(BUILD)/tlstrust.po $(BUILD)/libcrypto-pure.a $(BUILD)/libz.po $(LIBGCC) -o $@
 # the clock's rules, the seed and the trust anchors of the TLS helper (user/tlstrust.h)
 $(BUILD)/tlstrust.uo: user/tlstrust.c user/tlstrust.h crypto/zc/zc_tls.h crypto/zc/zc_x509.h crypto/zc/zc_clock.h user/libz.h user/usys.h | $(BUILD)
 	$(CC) $(UCFLAGS) -Os -Inet/port/shim $(CRYPTO_DEF) -c $< -o $@
@@ -2203,9 +2221,10 @@ $(BUILD)/login.puelf: $(BUILD)/login.po $(BUILD)/pw.po $(BUILD)/sha.po $(BUILD)/
 $(BUILD)/login.po $(BUILD)/pw.po $(BUILD)/sha.po: user/pw.h
 $(BUILD)/login.po $(BUILD)/zkr.po: user/zkr.h user/krproto.h
 # DESIGN D13 stage 1: these commands are installed as programs with shared code (one copy of sh's and login's code
-# for every console's session; ssh: one copy for every ssh session, D21 3.5). Nothing they do sends raw messages
-# (limits.md); sh.c, login.c and ssh.c were checked with -Wwrite-strings: no write into a literal.
-PUREAPPS := sh login ssh
+# for every console's session; ssh: one copy for every ssh session, D21 3.5; tlspipe: one for every TLS connection).
+# Nothing they do sends raw messages
+# (limits.md); sh.c, login.c, ssh.c, tlspipe.c and tlstrust.c were checked with -Wwrite-strings: no write into a literal.
+PUREAPPS := sh login ssh tlspipe
 $(PUREAPPS:%=$(BUILD)/%.zx): $(BUILD)/%.zx: $(BUILD)/%.pzx
 	cp $< $@
 

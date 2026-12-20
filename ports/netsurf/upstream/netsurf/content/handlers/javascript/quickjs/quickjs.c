@@ -280,7 +280,7 @@ static char *qjs_source_utf8(const uint8_t *txt, size_t len, size_t *outlen)
 	}
 
 	if (valid && txt[len] == '\0') {
-		/* (Zenix patch 0036) already ended by a NUL (llcache's
+		/* (Zenix patch 0037) already ended by a NUL (llcache's
 		 * source and libdom's strings are): used as it is, not
 		 * copied (a shop's 418 KB script) */
 		*outlen = len;

@@ -22,6 +22,7 @@
 #include "utils/errors.h"
 #include "netsurf/url_db.h"
 #include "content/urldb.h"
+#include "netsurf/cookie_db.h"
 #include "zweb.h"
 
 #define BMAX 500
@@ -156,7 +157,7 @@ static int write_file(const char *leaf, const struct ent *e, int n, int timed)
     return 0;
 }
 
-void zstore_load(void)
+void zstore_load(int handed)
 {
     int tb, th;
     char path[256];
@@ -164,16 +165,25 @@ void zstore_load(void)
     nh = read_file("history", &H, &caph, HMAX, 1, &th);
     if (th > HMAX + HMAX / 4)           /* the file trimmed to what is kept */
         write_file("history", H, nh, 1);
-    if (zstore_path("cookies", path, sizeof path) == 0 && access(path, R_OK) == 0)
-        urldb_load_cookies(path);
+    if (zstore_path("cookies", path, sizeof path) == 0 && access(path, R_OK) == 0) {
+        if (zweb_set.cookies_session && !handed)
+            unlink(path);               /* (D110: kept until the browser closes; a file left by an end that failed) */
+        else
+            urldb_load_cookies(path);
+    }
     zweb_log("store: %d bookmarks, %d pages in the history", nb, nh);
 }
 
-void zstore_save_cookies(void)
+void zstore_save_cookies(int ending)
 {
     char path[256];
     if (zstore_path("cookies", path, sizeof path) < 0)
         return;
+    if (ending && zweb_set.cookies_session) {   /* (D110: "until the browser closes"; a hand-over still keeps them) */
+        unlink(path);
+        zweb_log("cookies not kept (the setting)");
+        return;
+    }
     int fd = open(path, O_WRONLY | O_CREAT, 0600);  /* (made 600 before a cookie is written into it) */
     if (fd >= 0)
         close(fd);
@@ -182,8 +192,68 @@ void zstore_save_cookies(void)
     zweb_log("cookies saved");
 }
 
+/* (D110) the options window's Clear buttons: the history (the file and the list) and every cookie */
+void zstore_clear_history(void)
+{
+    while (nh)
+        ent_free(&H[--nh]);
+    write_file("history", H, 0, 1);
+    zweb_log("history cleared");
+}
+struct ck { char *domain, *path, *name; };
+static struct ck *cks;
+static int ncks, capcks;
+static bool ck_take(const struct cookie_data *c)
+{
+    if (ncks == capcks) {
+        int nc = capcks ? capcks * 2 : 32;
+        struct ck *n = realloc(cks, sizeof *cks * (size_t)nc);
+        if (!n) return false;
+        cks = n;
+        capcks = nc;
+    }
+    cks[ncks].domain = strdup(c->domain ? c->domain : "");
+    cks[ncks].path = strdup(c->path ? c->path : "/");
+    cks[ncks].name = strdup(c->name ? c->name : "");
+    ncks++;
+    return true;
+}
+void zstore_clear_cookies(void)
+{
+    ncks = 0;
+    urldb_iterate_cookies(ck_take);     /* (collected first: none is removed while the list is walked) */
+    int n = ncks;
+    for (int i = 0; i < ncks; i++) {
+        if (cks[i].domain && cks[i].path && cks[i].name)
+            urldb_delete_cookie(cks[i].domain, cks[i].path, cks[i].name);
+        free(cks[i].domain);
+        free(cks[i].path);
+        free(cks[i].name);
+    }
+    free(cks);
+    cks = 0;
+    ncks = capcks = 0;
+    char path[256];
+    if (zstore_path("cookies", path, sizeof path) == 0)
+        unlink(path);
+    zweb_log("cookies cleared (%d)", n);
+}
+
+/* (D110) a login form sent with GET puts its password into the address: that address stays out of the history */
+static char hidden[1024];
+void zstore_hide_next(const char *action)
+{
+    snprintf(hidden, sizeof hidden, "%s", action ? action : "");
+    char *q = strchr(hidden, '?');      /* (the form's own query is replaced by its fields) */
+    if (q) *q = 0;
+}
 void zstore_visit(const char *url, const char *title)
 {
+    size_t hl = strlen(hidden);
+    if (hl && !strncmp(url, hidden, hl) && url[hl] == '?') {
+        zweb_log("history: a login's address left out");
+        return;
+    }
     if (nh && !strcmp(H[nh - 1].url, url) && !strcmp(H[nh - 1].title, title))
         return;                         /* (a reload) */
     if (nh == HMAX) {

@@ -147,7 +147,7 @@ static bool zr_ring(const struct redraw_context *ctx, int x0, int y0, int x1, in
 static const struct plotter_table *zop_real;
 static unsigned int zop_a = 256;		/* (of 256) */
 static colour zop_under;
-/* (Zenix patch 0036) CSS filter's colour functions (grayscale, sepia,
+/* (Zenix patch 0037) CSS filter's colour functions (grayscale, sepia,
  * saturate, hue-rotate, invert, brightness, contrast; opacity as opacity) as
  * one matrix on red, green and blue with an offset, in 1/4096: zfl[row * 4 +
  * column], the fourth column the offset (of 255 * 4096). Applied to every
@@ -403,7 +403,7 @@ static nserror zop_bitmap(const struct redraw_context *c, struct bitmap *b,
 				dp[r * ds + i + k] = bitmap_fmt.pma || k == ai ?
 						(v * zop_a) >> 8 : v;
 			}
-			if (zfl_on) {	/* (patch 0036: the filter's matrix;
+			if (zfl_on) {	/* (patch 0037: the filter's matrix;
 					 * premultiplied: the offset times alpha) */
 				unsigned char *q = dp + r * ds + i;
 				int ri, gi, bi, R, G, B, A = q[ai];
@@ -450,7 +450,7 @@ static const struct plotter_table zop_plot = {
 	.group_end = zop_group_end, .flush = zop_flush, .option_knockout = false,
 };
 static struct box *zop_box;		/* (the box being drawn faded) */
-static struct box *zfl_box;		/* (patch 0036: the box being filtered) */
+static struct box *zfl_box;		/* (patch 0037: the box being filtered) */
 static struct box *zsc_box;		/* (the box being drawn scaled) */
 static struct box *zan_box;		/* (patch 0032: the box being animated) */
 static float zan_op = -1;		/* (its opacity now; below 0 its own) */
@@ -2331,7 +2331,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
  * box drawn where it is laid out). Only the drawing moves: a click finds the
  * box at its laid-out place */
 int html_redraw_view_y = INT_MIN;
-static struct rect zroot_clip;          /* (patch 0036: the whole redraw's clip) */
+static struct rect zroot_clip;          /* (patch 0037: the whole redraw's clip) */
 static int zsticky_sy = INT_MIN;        /* (the last redraw's scroll, page pixels) */
 static int zsticky_dyv(const html_content *html, const struct box *b,
 		int y_parent, int view);
@@ -2378,7 +2378,7 @@ int html_sticky_point(html_content *html, int x, int y)
 		return y;
 	return y - zsticky_find(html, html->layout, x, y);
 }
-/* (Zenix patch 0036) the nearest scroll container above b (overflow other
+/* (Zenix patch 0037) the nearest scroll container above b (overflow other
  * than visible), not the root's nor the body's (theirs is the view's) */
 static const struct box *zscroller(const html_content *html,
 		const struct box *b)
@@ -2401,7 +2401,7 @@ static int zsticky_dyv(const html_content *html, const struct box *b,
 	const struct box *p = b->parent, *a;
 	if (view != INT_MIN && b->style != NULL && b->type != BOX_TEXT &&
 			css_computed_position(b->style) == CSS_POSITION_FIXED) {
-		/* (fixed: with the view; patch 0036: not with the boxes
+		/* (fixed: with the view; patch 0037: not with the boxes
 		 * scrolled above it) */
 		int d = zsticky_sy > 0 ? zsticky_sy : 0;
 		for (const struct box *q = p; q != NULL; q = q->parent)
@@ -2415,7 +2415,7 @@ static int zsticky_dyv(const html_content *html, const struct box *b,
 			u == CSS_UNIT_PCT || u == CSS_UNIT_CALC)
 		return 0;
 	if ((a = zscroller(html, b)) != NULL) {
-		/* (patch 0036) inside a scroll container: held below its
+		/* (patch 0037) inside a scroll container: held below its
 		 * inside's top as drawn, not the view's */
 		int sum = 0;
 		for (const struct box *q = p; q != NULL && q != a;
@@ -2462,7 +2462,7 @@ static bool zctx_is(const struct box *b)
 	if (css_computed_position(b->style) != CSS_POSITION_STATIC &&
 			css_computed_z_index(b->style, &z) == CSS_Z_INDEX_SET)
 		return true;
-	{	/* (patch 0036) isolation: isolate, a filter, a transform
+	{	/* (patch 0037) isolation: isolate, a filter, a transform
 		 * (Tailwind's "relative isolate" tab with a "-z-10" pill in
 		 * it: the pill was drawn under the whole page) */
 		lwc_string *t = css_computed_zx(b->style, CSS_ZX_ISOLATION);
@@ -2612,7 +2612,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	if (html_redraw_printing && (box->flags & PRINTED))
 		return true;
 
-	/* (Zenix patch 0036) a fixed box is not cut by the boxes it sits in
+	/* (Zenix patch 0037) a fixed box is not cut by the boxes it sits in
 	 * (a scrolled box's overflow): the redraw's own clip */
 	if (box->style != NULL && box->type != BOX_TEXT && zroot_clip.x1 >
 			zroot_clip.x0 && css_computed_position(box->style) ==
@@ -2714,7 +2714,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	if (box->style != NULL && box != zfl_box && box->type != BOX_TEXT &&
 			box->type != BOX_INLINE_END &&
 			css_computed_zx(box->style, CSS_ZX_FILTER) != NULL) {
-		/* (Zenix patch 0036) filter: the box and what it holds drawn
+		/* (Zenix patch 0037) filter: the box and what it holds drawn
 		 * through zop_plot with the filter's matrix after any outer
 		 * one's, its opacity() as opacity */
 		int m[12];
@@ -3725,7 +3725,7 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
 
 	box = html->layout;
 	assert(box);
-	zroot_clip = *clip;		/* (patch 0036) */
+	zroot_clip = *clip;		/* (patch 0037) */
 
 	/* The select menu needs special treating because, when opened, it
 	 * reaches beyond its layout box.

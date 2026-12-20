@@ -1717,7 +1717,7 @@ css_error node_presentational_hint(void *pw, void *node,
 		 * layout_textarea_size, as Firefox does) */
 		break;
 	case DOM_HTML_ELEMENT_TYPE_INPUT:
-		/* (Zenix patch 0036) size sizes a text field in layout.c,
+		/* (Zenix patch 0037) size sizes a text field in layout.c,
 		 * layout_input_width, as Firefox does (it was size ex, and
 		 * size pixels for email, url, tel and number) */
 		(void) css_hint_width_input;

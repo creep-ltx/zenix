@@ -240,7 +240,7 @@ nserror llcache_handle_abort(llcache_handle *handle);
 nserror llcache_handle_force_stream(llcache_handle *handle);
 
 /**
- * (Zenix patch 0036) Let go of a fetched object's source once its only user
+ * (Zenix patch 0037) Let go of a fetched object's source once its only user
  * has read it all: the object leaves the cache (it is fetched again when asked
  * for) and its source reads as empty from then on
  *

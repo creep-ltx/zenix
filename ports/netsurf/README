@@ -79,7 +79,9 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            display, a flex item's given width in its row's sizes, negative z-index drawn first by its stacking
            context, selector lists keeping their known selectors beside ::backdrop and its kind (D113,
            d94-render.md section 21),
-           0036 a page's source let go once parsed (streamed once its encoding is certain), the parser fed in
+           0036 the front end told of a form the user sends, after its submit event (zweb_form_sent: D110's
+           saved logins, docs/d110-web-options.md section 6),
+           0037 a page's source let go once parsed (streamed once its encoding is certain), the parser fed in
            slices, a big inline script's text emptied once run, QuickJS keeping short functions' sources only and
            compiling a script in place, a text field's size as Firefox's, a positioned inline box's static place,
            filter, isolation and fill, sticky and fixed boxes inside scrolled boxes, buttons' overflow visible and

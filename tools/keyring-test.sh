@@ -29,11 +29,16 @@ e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 96M >"$OUT/r
 D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
 python3 tools/keyring-check.py script > "$D/s.txt" || exit 1
+# (D110) a version 1 store for the third password, built on the PC (tools/host/keyring-test.c write1)
+cc -O2 -DZENIX_HOST -o "$D/kt" tools/host/keyring-test.c user/krstore.c crypto/monocypher/monocypher.c 2>"$OUT/kt.log" &&
+    "$D/kt" write1 "$D/v1store" "$(python3 tools/keyring-check.py p3)" ||
+    { echo "FAIL the version 1 store could not be made"; cat "$OUT/kt.log"; exit 1; }
 # a stand-in mount that succeeds (there is no NAS): zenith-connect saves only after sudo's command succeeded
 printf '#!/bin/sh\necho "mount (the test'"'"'s stand-in): $*"\nexit 0\n' > "$D/mount"
 {
     echo "mkdir /root/zk"
     echo "write $D/s.txt /root/zk/s.txt"
+    echo "write $D/v1store /root/zk/v1store"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
     echo "rm /bin/mount"; echo "write $D/mount /bin/mount"; echo "sif /bin/mount mode 0100755"
 } > "$OUT/debugfs.cmd"

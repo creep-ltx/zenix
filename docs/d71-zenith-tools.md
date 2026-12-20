@@ -102,12 +102,18 @@ change in section 11 moves what proves itself into libzt.
   and fast as bars with used/total, the shared code and what sharing saves), Network (a graph of received and sent
   bytes a second, each interface's totals), System (the uptime, the CPU and machine as the kernel names them, the
   processes, the clock).
-- **How busy the processor is:** Zenix's kernel counts no processor time (no idle count, no time a process; ctop's
-  port says "not known" for the same reason). The monitor estimates it: 10 times a second it reads the processes'
-  states (`SYS_procinfo`, 32 slots: about 320 calls a second, measured cost said in section 11) and counts a sample
-  busy when a process other than itself is running or ready to run. The share of busy samples over a second is the
-  figure, labelled "estimated". Section 11 asks the kernel for the real counts (an idle count in `SYS_ticks`, a time a
-  process in `struct uproc`), which then replace the estimate without a change of the window.
+- **How busy the processor is:** first an estimate (10 times a second the processes' states, a sample busy when a
+  process other than the monitor was ready to run). Since fix-idle-slip (2026-12-20) the kernel's own idle count
+  replaces it as planned here: D72's `cpu` in `struct uproc`, slot 0 the ticks at which the idle process ran. The
+  figure is the share of the last second's ticks at which it did not run; the 320 calls a second of the estimate are
+  gone (one `SYS_procinfo` a second), and "estimated" is no longer written under it.
+- **What a second costs (fix-idle-slip, measured in FS-UAE, the 68EC020 with 4 MB of fast RAM and a 16-bit Picasso
+  II+, Zenith at 800 x 600):** the overview used to be drawn whole each second (the memory and system cards filled,
+  both graphs moved by a copy): the display server then pushed about 250,000 pixels a second to the card and the
+  machine was 9% idle with nothing else running (the kernel's idle count over 10 s). Now only what changed is drawn:
+  a figure or line whose text changed (cleared only as far as its text reached), a memory bar whose length changed,
+  and in each graph the rows of a column between its old and new heights. The same machine is 80% idle with the
+  monitor open, and that 20% is what the monitor itself costs (`tools/idle-test.sh`; emulator figures).
 - **Memory:** free chip and fast from `SYS_meminfo`; the totals from the kernel log's `mem:` line (the way ports/common's
   `AvailMem(MEMF_TOTAL)` reads them); a process's memory from `struct uproc` (`mem`, `shared`). The kernel does not
   say how much of a process's memory is chip or fast: the table shows its total (section 11).
@@ -377,8 +383,8 @@ fix is the kit as a shared library (D70 8.4, D13's library stage): six tools ope
    `program`, `screen`, `picture`, `package`, `info` meanwhile.
 5. **An italic font role** (`ZF_ITALIC`): italic is drawn in the dim colour.
 6. **A larger clipboard or one by file** (`DPY_CLIPMAX` 64 KB): a screenshot larger than that is copied as its path.
-7. **The kernel's CPU accounting** (a time a process in `struct uproc`, an idle count): the monitor's figure is an
-   estimate from the run queue (section 4.2), and in the tests it reads the monitor's own drawing too.
+7. **The kernel's CPU accounting** (a time a process in `struct uproc`, an idle count): done by D72 (`cpu`, slot 0 the
+   idle count); the monitor reads it since fix-idle-slip (section 4.2).
 8. **A frameless window kind above the panel** (`WK_OVERLAY`) for the region picker.
 
 ### 11.5 Results and speed (FS-UAE's A1200, a 68EC020 at 14 MHz, 8 MB; **an emulator's figures**, Zenith's minimum is a 68030 with 16 MB)

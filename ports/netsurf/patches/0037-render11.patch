@@ -1,4 +1,4 @@
-Zenix patch 0036: render round 11 (DESIGN D114, docs/d94-render.md section 22)
+Zenix patch 0037: render round 11 (DESIGN D114, docs/d94-render.md section 22)
 
 What, in both browsers unless said:
 - llcache.c llcache_handle_release_source (new): a fetched object's source let go once its only user has read it all
@@ -52,7 +52,7 @@ diff -ruN a/libcss/include/libcss/properties.h b/libcss/include/libcss/propertie
  	CSS_PROP_TEXT_SHADOW		= 0x0a0,	/* (Zenix patch 0035; inherited) */
  	CSS_PROP_OBJECT_FIT		= 0x0a1,	/* (Zenix patch 0035) */
  	CSS_PROP_OBJECT_POSITION	= 0x0a2,
-+	CSS_PROP_FILTER			= 0x0a3,	/* (Zenix patch 0036) */
++	CSS_PROP_FILTER			= 0x0a3,	/* (Zenix patch 0037) */
 +	CSS_PROP_ISOLATION		= 0x0a4,
 +	CSS_PROP_FILL			= 0x0a5,	/* (inherited) */
  
@@ -62,7 +62,7 @@ diff -ruN a/libcss/include/libcss/properties.h b/libcss/include/libcss/propertie
  	CSS_ZX_DISPLAY_FLOW, CSS_ZX_ASPECT_RATIO, CSS_ZX_WIDTH_KEYWORD,
  	CSS_ZX_TEXT_SHADOW,		/* (Zenix patch 0035) */
  	CSS_ZX_OBJECT_FIT, CSS_ZX_OBJECT_POSITION,
-+	CSS_ZX_FILTER, CSS_ZX_ISOLATION, CSS_ZX_FILL,	/* (Zenix patch 0036) */
++	CSS_ZX_FILTER, CSS_ZX_ISOLATION, CSS_ZX_FILL,	/* (Zenix patch 0037) */
  	CSS_ZX_N
  };
  
@@ -88,7 +88,7 @@ diff -ruN a/libcss/src/parse/properties/utils.c b/libcss/src/parse/properties/ut
  		b |= charToHex(input[5]);
 +	} else if (len == 4 && isHex(input[0]) && isHex(input[1]) &&
 +			isHex(input[2]) && isHex(input[3])) {
-+		/* (Zenix patch 0036) #RGBA and #RRGGBBAA: Tailwind 4 writes
++		/* (Zenix patch 0037) #RGBA and #RRGGBBAA: Tailwind 4 writes
 +		 * transparent as #0000 (a textarea's preflight background,
 +		 * bg-transparent: dropped, the browser's white stayed) */
 +		r = charToHex(input[0]) * 17;
@@ -113,7 +113,7 @@ diff -ruN a/libcss/src/parse/properties/zenix.c b/libcss/src/parse/properties/ze
  	{ "aspect-ratio", CSS_PROP_ASPECT_RATIO },
  	{ "text-shadow", CSS_PROP_TEXT_SHADOW },	/* (patch 0035) */
  	{ "object-fit", CSS_PROP_OBJECT_FIT }, { "object-position", CSS_PROP_OBJECT_POSITION },
-+	{ "filter", CSS_PROP_FILTER }, { "isolation", CSS_PROP_ISOLATION },	/* (patch 0036) */
++	{ "filter", CSS_PROP_FILTER }, { "isolation", CSS_PROP_ISOLATION },	/* (patch 0037) */
 +	{ "fill", CSS_PROP_FILL },
  	/* shorthands and the rest: op 0 */
  	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
@@ -127,7 +127,7 @@ diff -ruN a/libcss/src/select/dispatch.c b/libcss/src/select/dispatch.c
  		0,
 +	},
 +	{
-+		PROPERTY_FUNCS(filter),		/* (Zenix patch 0036) */
++		PROPERTY_FUNCS(filter),		/* (Zenix patch 0037) */
 +		0,
 +	},
 +	{
@@ -159,10 +159,10 @@ diff -ruN a/libcss/src/select/properties/zenix.c b/libcss/src/select/properties/
  
  ZX_FUNCS(object_fit, CSS_ZX_OBJECT_FIT)             /* (Zenix patch 0035) */
  ZX_FUNCS(object_position, CSS_ZX_OBJECT_POSITION)
-+ZX_FUNCS(filter, CSS_ZX_FILTER)                     /* (Zenix patch 0036) */
++ZX_FUNCS(filter, CSS_ZX_FILTER)                     /* (Zenix patch 0037) */
 +ZX_FUNCS(isolation, CSS_ZX_ISOLATION)
 +
-+/* (Zenix patch 0036) fill (an inline SVG's paint, zsvg.c): inherited, as text-shadow below */
++/* (Zenix patch 0037) fill (an inline SVG's paint, zsvg.c): inherited, as text-shadow below */
 +css_error css__cascade_fill(uint32_t opv, css_style *style, css_select_state *state)
 +{ return zx_cascade(CSS_ZX_FILL, opv, style, state); }
 +css_error css__set_fill_from_hint(const css_hint *hint, css_computed_style *style)
@@ -187,7 +187,7 @@ diff -ruN a/libparserutils/src/input/inputstream.c b/libparserutils/src/input/in
  
 -		if (stream->public.utf8->length > 
 -				stream->public.utf8->allocated / 2) {
-+		/* (Zenix patch 0036) extended when less than a quarter
++		/* (Zenix patch 0037) extended when less than a quarter
 +		 * is free, not as soon as it is half full: a token of
 +		 * 723 KB (a Next.js page's inline script) doubled the
 +		 * buffer to 2 MB where 1 MB held it */
@@ -205,7 +205,7 @@ diff -ruN a/netsurf/content/handlers/css/hints.c b/netsurf/content/handlers/css/
  		break;
  	case DOM_HTML_ELEMENT_TYPE_INPUT:
 -		css_hint_width_input(pw, node);
-+		/* (Zenix patch 0036) size sizes a text field in layout.c,
++		/* (Zenix patch 0037) size sizes a text field in layout.c,
 +		 * layout_input_width, as Firefox does (it was size ex, and
 +		 * size pixels for email, url, tel and number) */
 +		(void) css_hint_width_input;
@@ -222,7 +222,7 @@ diff -ruN a/netsurf/content/handlers/html/html.c b/netsurf/content/handlers/html
 -	error = dom_hubbub_parser_parse_chunk(html->parser,
 -					      source_data,
 -					      source_size);
-+	do {	/* (Zenix patch 0036: in slices, as html_process_data) */
++	do {	/* (Zenix patch 0037: in slices, as html_process_data) */
 +		size_t n = source_size > 32768 ? 32768 : source_size;
 +
 +		error = dom_hubbub_parser_parse_chunk(html->parser,
@@ -247,7 +247,7 @@ diff -ruN a/netsurf/content/handlers/html/html.c b/netsurf/content/handlers/html
 -	/* deal with encoding change */
 -	if (err == NSERROR_ENCODING_CHANGE) {
 -		 err = html_process_encoding_change(c, data, size);
-+	/* (Zenix patch 0036) given to the parser in slices: its input
++	/* (Zenix patch 0037) given to the parser in slices: its input
 +	 * buffer takes a whole chunk before it reads any and only grows
 +	 * (doubling), so a page read from a file in one chunk of 1.3 MB held
 +	 * 2 MB there for the whole parse beside the source; a slice is read
@@ -270,7 +270,7 @@ diff -ruN a/netsurf/content/handlers/html/html.c b/netsurf/content/handlers/html
 +		}
 +	} while (err == NSERROR_OK && size > 0);
 +
-+	/* (Zenix patch 0036) once the encoding is certain (the HTTP header's or
++	/* (Zenix patch 0037) once the encoding is certain (the HTTP header's or
 +	 * the page's meta) the parse never starts again from the source, and
 +	 * the parser keeps what it has not read yet: llcache need not keep the
 +	 * source (a shop's 1.3 MB for the page's life) */
@@ -289,7 +289,7 @@ diff -ruN a/netsurf/content/handlers/html/html.c b/netsurf/content/handlers/html
  			return false;
  		}
  		htmlc->parse_completed = true;
-+		/* (Zenix patch 0036) the parse is done: its source goes */
++		/* (Zenix patch 0037) the parse is done: its source goes */
 +		llcache_handle_release_source(htmlc->base.llcache);
  	}
  
@@ -323,7 +323,7 @@ diff -ruN a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/ht
 +	} else if (width == AUTO && box->gadget != NULL &&
 +			(box->gadget->type == GADGET_TEXTBOX ||
 +			box->gadget->type == GADGET_PASSWORD)) {
-+		/* (Zenix patch 0036) a text field shown as a block keeps
++		/* (Zenix patch 0037) a text field shown as a block keeps
 +		 * its own width, as Firefox's (it filled its line) */
 +		width = layout_input_width(box, unit_len_ctx);
 +	} else if (box->gadget != NULL &&
@@ -353,7 +353,7 @@ diff -ruN a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/ht
  }
  
  /**
-+ * (Zenix patch 0036) a text field's own width, as Firefox's: its size
++ * (Zenix patch 0037) a text field's own width, as Firefox's: its size
 + * attribute (20 when it has none) characters of 0.6 em each, and the font's
 + * widest advance less 4 pixels (Go's: 1.09375 em) as Firefox adds for the
 + * caret and the edges (size 20 at 13.33 pixels: 171, it was 159)
@@ -387,7 +387,7 @@ diff -ruN a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/ht
  					d->type == BOX_INLINE_BLOCK) ||
  					d->style == NULL)
  				continue;
-+			/* (Zenix patch 0036) a positioned box keeps its static
++			/* (Zenix patch 0037) a positioned box keeps its static
 +			 * place at the line's top (Tailwind's sr-only 1 x 1
 +			 * box with overflow hidden sat on the baseline) */
 +			if (d->type == BOX_INLINE_BLOCK &&
@@ -407,7 +407,7 @@ diff -ruN a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/ht
 +			block->gadget->type == GADGET_RESET ||
 +			block->gadget->type == GADGET_BUTTON) &&
 +			block->height > cy - block->padding[TOP]) {
-+		/* (Zenix patch 0036) a button's content centred in its height,
++		/* (Zenix patch 0037) a button's content centred in its height,
 +		 * as Firefox's (a 44-pixel tab's text sat at its top) */
 +		int d = (block->height - (cy - block->padding[TOP])) / 2;
 +		for (box = block->children; box != NULL; box = box->next)
@@ -428,7 +428,7 @@ diff -ruN a/netsurf/content/handlers/html/private.h b/netsurf/content/handlers/h
  
  	dom_hubbub_parser *parser; /**< Parser object handle */
  	bool parse_completed; /**< Whether the parse has been completed */
-+	bool zstreamed; /**< (Zenix patch 0036) the source asked to stream */
++	bool zstreamed; /**< (Zenix patch 0037) the source asked to stream */
  	bool conversion_begun; /**< Whether or not the conversion has begun */
  
  	/** Document tree */
@@ -439,7 +439,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
  static const struct plotter_table *zop_real;
  static unsigned int zop_a = 256;		/* (of 256) */
  static colour zop_under;
-+/* (Zenix patch 0036) CSS filter's colour functions (grayscale, sepia,
++/* (Zenix patch 0037) CSS filter's colour functions (grayscale, sepia,
 + * saturate, hue-rotate, invert, brightness, contrast; opacity as opacity) as
 + * one matrix on red, green and blue with an offset, in 1/4096: zfl[row * 4 +
 + * column], the fourth column the offset (of 255 * 4096). Applied to every
@@ -644,7 +644,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
  				dp[r * ds + i + k] = bitmap_fmt.pma || k == ai ?
  						(v * zop_a) >> 8 : v;
  			}
-+			if (zfl_on) {	/* (patch 0036: the filter's matrix;
++			if (zfl_on) {	/* (patch 0037: the filter's matrix;
 +					 * premultiplied: the offset times alpha) */
 +				unsigned char *q = dp + r * ds + i;
 +				int ri, gi, bi, R, G, B, A = q[ai];
@@ -671,7 +671,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
  	.group_end = zop_group_end, .flush = zop_flush, .option_knockout = false,
  };
  static struct box *zop_box;		/* (the box being drawn faded) */
-+static struct box *zfl_box;		/* (patch 0036: the box being filtered) */
++static struct box *zfl_box;		/* (patch 0037: the box being filtered) */
  static struct box *zsc_box;		/* (the box being drawn scaled) */
  static struct box *zan_box;		/* (patch 0032: the box being animated) */
  static float zan_op = -1;		/* (its opacity now; below 0 its own) */
@@ -679,7 +679,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
   * box drawn where it is laid out). Only the drawing moves: a click finds the
   * box at its laid-out place */
  int html_redraw_view_y = INT_MIN;
-+static struct rect zroot_clip;          /* (patch 0036: the whole redraw's clip) */
++static struct rect zroot_clip;          /* (patch 0037: the whole redraw's clip) */
  static int zsticky_sy = INT_MIN;        /* (the last redraw's scroll, page pixels) */
  static int zsticky_dyv(const html_content *html, const struct box *b,
  		int y_parent, int view);
@@ -698,7 +698,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
  		return y;
  	return y - zsticky_find(html, html->layout, x, y);
  }
-+/* (Zenix patch 0036) the nearest scroll container above b (overflow other
++/* (Zenix patch 0037) the nearest scroll container above b (overflow other
 + * than visible), not the root's nor the body's (theirs is the view's) */
 +static const struct box *zscroller(const html_content *html,
 +		const struct box *b)
@@ -724,7 +724,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
 -			css_computed_position(b->style) == CSS_POSITION_FIXED)
 -		return zsticky_sy > 0 ? zsticky_sy : 0;  /* (fixed: with the view) */
 +			css_computed_position(b->style) == CSS_POSITION_FIXED) {
-+		/* (fixed: with the view; patch 0036: not with the boxes
++		/* (fixed: with the view; patch 0037: not with the boxes
 +		 * scrolled above it) */
 +		int d = zsticky_sy > 0 ? zsticky_sy : 0;
 +		for (const struct box *q = p; q != NULL; q = q->parent)
@@ -738,7 +738,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
  			u == CSS_UNIT_PCT || u == CSS_UNIT_CALC)
  		return 0;
 +	if ((a = zscroller(html, b)) != NULL) {
-+		/* (patch 0036) inside a scroll container: held below its
++		/* (patch 0037) inside a scroll container: held below its
 +		 * inside's top as drawn, not the view's */
 +		int sum = 0;
 +		for (const struct box *q = p; q != NULL && q != a;
@@ -753,7 +753,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
  	if (css_computed_position(b->style) != CSS_POSITION_STATIC &&
  			css_computed_z_index(b->style, &z) == CSS_Z_INDEX_SET)
  		return true;
-+	{	/* (patch 0036) isolation: isolate, a filter, a transform
++	{	/* (patch 0037) isolation: isolate, a filter, a transform
 +		 * (Tailwind's "relative isolate" tab with a "-z-10" pill in
 +		 * it: the pill was drawn under the whole page) */
 +		lwc_string *t = css_computed_zx(b->style, CSS_ZX_ISOLATION);
@@ -774,7 +774,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
  	if (html_redraw_printing && (box->flags & PRINTED))
  		return true;
  
-+	/* (Zenix patch 0036) a fixed box is not cut by the boxes it sits in
++	/* (Zenix patch 0037) a fixed box is not cut by the boxes it sits in
 +	 * (a scrolled box's overflow): the redraw's own clip */
 +	if (box->style != NULL && box->type != BOX_TEXT && zroot_clip.x1 >
 +			zroot_clip.x0 && css_computed_position(box->style) ==
@@ -791,7 +791,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
 +	if (box->style != NULL && box != zfl_box && box->type != BOX_TEXT &&
 +			box->type != BOX_INLINE_END &&
 +			css_computed_zx(box->style, CSS_ZX_FILTER) != NULL) {
-+		/* (Zenix patch 0036) filter: the box and what it holds drawn
++		/* (Zenix patch 0037) filter: the box and what it holds drawn
 +		 * through zop_plot with the filter's matrix after any outer
 +		 * one's, its opacity() as opacity */
 +		int m[12];
@@ -845,7 +845,7 @@ diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/ht
  
  	box = html->layout;
  	assert(box);
-+	zroot_clip = *clip;		/* (patch 0036) */
++	zroot_clip = *clip;		/* (patch 0037) */
  
  	/* The select menu needs special treating because, when opened, it
  	 * reaches beyond its layout box.
@@ -856,7 +856,7 @@ diff -ruN a/netsurf/content/handlers/html/script.c b/netsurf/content/handlers/ht
  	return ret;
  }
  
-+/* (Zenix patch 0036) a big inline script's text emptied once it has run: a
++/* (Zenix patch 0037) a big inline script's text emptied once it has run: a
 + * Next.js page's 723 KB payload (self.__next_f.push) stayed in the document
 + * for the page's life; what it made lives in the script's objects. Only big
 + * ones (16 KB or more): a page's small scripts are left as they are */
@@ -890,7 +890,7 @@ diff -ruN a/netsurf/content/handlers/html/script.c b/netsurf/content/handlers/ht
  	}
  
 -	nscript->data.string = script;
-+	/* (Zenix patch 0036) the text is read here and copied by what runs
++	/* (Zenix patch 0037) the text is read here and copied by what runs
 +	 * it: no second copy beside the document's for the page's life (a
 +	 * shop's 725 KB of inline scripts) */
  	nscript->already_started = true;
@@ -938,7 +938,7 @@ diff -ruN a/netsurf/content/handlers/javascript/quickjs/quickjs.c b/netsurf/cont
  	}
  
 +	if (valid && txt[len] == '\0') {
-+		/* (Zenix patch 0036) already ended by a NUL (llcache's
++		/* (Zenix patch 0037) already ended by a NUL (llcache's
 +		 * source and libdom's strings are): used as it is, not
 +		 * copied (a shop's 418 KB script) */
 +		*outlen = len;
@@ -965,7 +965,7 @@ diff -ruN a/netsurf/content/llcache.c b/netsurf/content/llcache.c
  		object->fetch.fetch = NULL;
  
  		/* Shrink source buffer to required size */
-+		/* (Zenix patch 0036) a NUL after the source, kept: a
++		/* (Zenix patch 0037) a NUL after the source, kept: a
 +		 * script is compiled from it in place */
  		temp = realloc(object->source_data,
 -				object->source_len);
@@ -986,7 +986,7 @@ diff -ruN a/netsurf/content/llcache.c b/netsurf/content/llcache.c
  
 -	newobj->source_alloc = newobj->source_len = object->source_len;
 +	newobj->source_len = object->source_len;
-+	newobj->source_alloc = object->source_len + 1;	/* (patch 0036) */
++	newobj->source_alloc = object->source_len + 1;	/* (patch 0037) */
  
  	if (object->source_len > 0) {
  		newobj->source_data = malloc(newobj->source_alloc);
@@ -1004,7 +1004,7 @@ diff -ruN a/netsurf/content/llcache.c b/netsurf/content/llcache.c
  	return NSERROR_OK;
 +}
 +
-+/* See llcache.h for documentation (Zenix patch 0036) */
++/* See llcache.h for documentation (Zenix patch 0037) */
 +nserror llcache_handle_release_source(llcache_handle *handle)
 +{
 +	llcache_object *object = handle->object;
@@ -1042,7 +1042,7 @@ diff -ruN a/netsurf/content/llcache.h b/netsurf/content/llcache.h
  nserror llcache_handle_force_stream(llcache_handle *handle);
  
  /**
-+ * (Zenix patch 0036) Let go of a fetched object's source once its only user
++ * (Zenix patch 0037) Let go of a fetched object's source once its only user
 + * has read it all: the object leaves the cache (it is fetched again when asked
 + * for) and its source reads as empty from then on
 + *
@@ -1074,7 +1074,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
      return js_dup(v);
  }
  
-+/* (Zenix patch 0036) a function's source is kept for toString() only when it
++/* (Zenix patch 0037) a function's source is kept for toString() only when it
 + * is at most this long: every function kept its own copy, so a script's text
 + * was held once for each level of nesting (a shop's 1.8 MB of scripts: 2.1 MB
 + * at the load's peak); a longer one's toString() is "function f() { [native
@@ -1090,7 +1090,7 @@ diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
      js_free(ctx, ctor_fd->source);
 +    ctor_fd->source = NULL;
      ctor_fd->source_len = s->buf_ptr - class_start_ptr;
-+    if (ctor_fd->source_len > ZQJS_SOURCE_MAX) {    /* (Zenix patch 0036) */
++    if (ctor_fd->source_len > ZQJS_SOURCE_MAX) {    /* (Zenix patch 0037) */
 +        ctor_fd->source_len = 0;
 +    } else {
      ctor_fd->source = js_strndup(ctx, (const char *)class_start_ptr, ctor_fd->source_len);

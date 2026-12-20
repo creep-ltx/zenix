@@ -552,7 +552,7 @@ exec_src_script(html_content *c,
 	return ret;
 }
 
-/* (Zenix patch 0036) a big inline script's text emptied once it has run: a
+/* (Zenix patch 0037) a big inline script's text emptied once it has run: a
  * Next.js page's 723 KB payload (self.__next_f.push) stayed in the document
  * for the page's life; what it made lives in the script's objects. Only big
  * ones (16 KB or more): a page's small scripts are left as they are */
@@ -602,7 +602,7 @@ exec_inline_script(html_content *c, dom_node *node, dom_string *mimetype)
 
 	}
 
-	/* (Zenix patch 0036) the text is read here and copied by what runs
+	/* (Zenix patch 0037) the text is read here and copied by what runs
 	 * it: no second copy beside the document's for the page's life (a
 	 * shop's 725 KB of inline scripts) */
 	nscript->already_started = true;

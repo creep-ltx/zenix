@@ -36,6 +36,26 @@ int main(int argc, char **argv)
     static uint8_t body[KR_BODYMAX + 256], file[KR_FILEMAX + 64], got[KR_BODYMAX];
     uint8_t hdr[KR_HDR], kek[32], key[32];
 
+    if (argc == 4 && !strcmp(argv[1], "write1")) {     /* (D110) a version 1 store of 64 entries for password argv[3] */
+        uint8_t salt[16], nonce[24];
+        for (int i = 0; i < 16; i++) salt[i] = (uint8_t)(0x30 + i);
+        for (int i = 0; i < 24; i++) nonce[i] = (uint8_t)(0x50 + i);
+        memset(hdr, 0, KR_HDR);
+        kr_hdr_new(hdr, (const uint8_t *)"zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", key0, salt, nonce, KR_KIB, KR_PASSES);
+        hdr[4] = 1;
+        if (kr_kdf(kek, hdr, argv[3], strlen(argv[3]), work, sizeof work)) return 1;
+        kr_hdr_rewrap(hdr, kek, key0, salt, nonce);
+        int n = 0;
+        for (int i = 0; i < KR_MAXENT1; i++) {
+            char h[24];
+            snprintf(h, sizeof h, "old%d.example:443", i);
+            n = kr_put(body, (size_t)n, "web", "olduser", h, "made-up-v1");
+        }
+        size_t fl = kr_seal(file, hdr, key0, bn0, body, (size_t)n);
+        if (kr_open(got, key0, file, fl) != n) return 1;
+        FILE *o = fopen(argv[2], "wb");
+        return !o || fwrite(file, 1, fl, o) != fl || fclose(o);
+    }
     if (argc == 3 && !strcmp(argv[1], "write")) {
         mkhdr(hdr, "test-pass-1", kek);
         int n = 0;
@@ -133,21 +153,46 @@ int main(int argc, char **argv)
         check(e == 31 + 63 + 63 + 127 + 4, "the longest strings taken");
         int c = 0;
         n = 0;
-        for (int i = 0; i < 70; i++) {
+        for (int i = 0; i < KR_MAXENT + 6; i++) {
             char sv[8];
             snprintf(sv, sizeof sv, "s%d", i);
             int r = kr_put(body, (size_t)n, sv, "u", "h", "p");
-            if (r < 0) { check(r == -7 && i == KR_MAXENT, "the 65th entry refused (E2BIG)"); break; }
+            if (r < 0) { check(r == -7 && i == KR_MAXENT, "the 257th entry refused (E2BIG)"); break; }
             n = r; c++;
         }
-        check(c == KR_MAXENT && kr_check(body, (size_t)n) == KR_MAXENT, "64 entries kept");
-        /* a body over the limit, and 65 entries in a forged body, refused by kr_check (the open) */
+        check(c == KR_MAXENT && kr_check(body, (size_t)n) == KR_MAXENT, "256 entries kept (version 2)");
+        check(kr_fits(hdr, body, (size_t)n) && kr_version(hdr) == 2, "a version 2 header holds them");
+        /* a body over the limit, and 257 entries in a forged body, refused by kr_check (the open) */
         uint8_t *big = malloc(KR_BODYMAX + 400);
         int bn = 0;
-        for (int i = 0; i < 65; i++) { memcpy(big + bn, "s\0u\0h\0p", 8); bn += 8; }
-        check(kr_check(big, (size_t)bn) < 0, "a body of 65 entries refused");
+        for (int i = 0; i < KR_MAXENT + 1; i++) { memcpy(big + bn, "s\0u\0h\0p", 8); bn += 8; }
+        check(kr_check(big, (size_t)bn) < 0, "a body of 257 entries refused");
         size_t bl = kr_seal(file, hdr, key0, bn0, big, (size_t)bn);
-        check(kr_open(got, key0, file, bl) < 0, "a sealed body of 65 entries refused at the open");
+        check(kr_open(got, key0, file, bl) < 0, "a sealed body of 257 entries refused at the open");
+        /* (D110) version 1: 64 entries and 16 KB still its limits; its header upgraded keeps the password's key */
+        {
+            uint8_t h1[KR_HDR], h2[KR_HDR], kk[32];
+            memcpy(h1, hdr, KR_HDR);
+            h1[4] = 1;
+            kr_hdr_rewrap(h1, kek, key0, salt0, wn0);
+            check(kr_hdr_ok(h1, KR_HDR) && kr_version(h1) == 1 && kr_unwrap(kk, h1, kek) == 0,
+                  "a version 1 header still read");
+            bn = 64 * 8;
+            bl = kr_seal(file, h1, key0, bn0, big, (size_t)bn);
+            check(kr_open(got, key0, file, bl) == bn, "a version 1 store of 64 entries opened");
+            bn = 65 * 8;
+            bl = kr_seal(file, h1, key0, bn0, big, (size_t)bn);
+            check(kr_open(got, key0, file, bl) < 0 && !kr_fits(h1, big, (size_t)bn),
+                  "65 entries under a version 1 header refused (and do not fit it)");
+            kr_hdr_upgrade(h2, h1, kek, key0, (const uint8_t *)"upgrade-nonce-of-24bytes");
+            check(kr_version(h2) == 2 && !memcmp(h2 + 8, h1 + 8, 24) && kr_unwrap(kk, h2, kek) == 0 &&
+                  !memcmp(kk, key0, 32), "the upgrade: version 2, the same salt and parameters, the same store key");
+            bl = kr_seal(file, h2, key0, bn0, big, (size_t)bn);
+            check(kr_open(got, key0, file, bl) == bn && kr_fits(h2, big, (size_t)bn), "65 entries in version 2");
+            uint8_t bigb[KR_BODYMAX1 + 8];
+            memset(bigb, 0, sizeof bigb);
+            check(!kr_fits(h1, bigb, KR_BODYMAX1 + 1), "a body past 16 KB does not fit version 1");
+        }
         memset(big, 0, 10);
         check(kr_check(big, 10) < 0, "an entry without its four strings refused");
         free(big);
@@ -180,8 +225,10 @@ int main(int argc, char **argv)
         h2[15] = 0;
         check(!kr_hdr_ok(h2, KR_HDR), "zero passes refused");
         memcpy(h2, hdr, KR_HDR);
-        h2[4] = 2;
-        check(!kr_hdr_ok(h2, KR_HDR), "another version refused");
+        h2[4] = 3;
+        check(!kr_hdr_ok(h2, KR_HDR), "another version (3) refused");
+        h2[4] = 0;
+        check(!kr_hdr_ok(h2, KR_HDR), "version 0 refused");
     }
     /* a password change: the same store key wrapped again; the body untouched */
     {

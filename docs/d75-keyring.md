@@ -190,3 +190,35 @@ As sections 1-8, with these findings:
   a new keyring with no store; root's unlock leaves another user's open keyring alone; zenith-connect saves only once
   sudo's command succeeded; a login run by hand locks its keyring when its shell ends; Settings wipes the old-password
   field when the page is left and its `-v` output names no service, user or host.
+
+## 10. Store version 2: room for 256 entries (D110, 2026-12-19)
+
+Saved web logins (docs/d110-web-options.md 6) would fill 64 entries shared by every program; the main session decided
+(delegated, docs/decisions.md 2026-12-19) to raise the limit with a new store version, the old one still read.
+
+- **The layout is unchanged** (section 3); only the version byte at +4 and the limits differ: version 2 holds at most
+  **256 entries in a body of at most 32,768 bytes** (`KR_MAXENT`, `KR_BODYMAX`); version 1 keeps its 64 and 16,384
+  (`KR_MAXENT1`, `KR_BODYMAX1`). A reader takes either; a version 1 file past version 1's limits is refused as
+  before, so an old file means what it meant. Every new store and every rewrapped header (a password change, a repair)
+  is version 2.
+- **The upgrade at the unlock:** the version byte is in the wrap's AD (bytes 0-31), so a version 2 header needs the
+  store key wrapped again, which needs the password's key: only the unlock has it. keyringd's unlock of a version 1
+  store therefore makes, beside the file's header, a version 2 header (the same salt and Argon2i parameters, so the
+  same password still opens it; the store key wrapped again with a new nonce: `kr_hdr_upgrade`) and keeps it with the
+  open keyring. The file is not written at the unlock (keyringd writes no files, and a login should not pay a seal):
+  the **next change** (`KR_PUT`, `KR_DEL`) is sealed with the version 2 header, and from then on the open keyring
+  follows that header. Until then the version 1 file is used and checked as it is (-ESTALE rules unchanged). On a
+  fresh machine whose random pool is not ready at the unlock no upgrade is made, and a change then stays within
+  version 1's limits (`kr_fits`: past them -E2BIG, "the keyring is full"); the next unlock upgrades.
+- **Rollback:** when the client (user/zkr.c) writes a version 2 answer over a version 1 file for the first time, it
+  first keeps the version 1 bytes as `store.v1` (mode 600, never over an existing one). A system rolled back to a
+  keyring that reads version 1 only refuses `store` at the login (its header's version: the keyring stays locked) and finds the old entries in
+  `store.v1`, which `mv store.v1 store` brings back. Said in keyring(1).
+- **Memory:** keyringd's buffers grow with the body: during a request at most about 33 KB of input, 33 KB of answer
+  (a list: up to 41 KB) and the 32 KB body, freed and wiped after (before: 17 KB each). A list's answer is at most
+  `ZKR_LISTMAX` (256 x 160 + 1 bytes); Settings, keyring(1) and zenith-web ask with that room. zenith-settings' list of
+  entries is taken from the heap at the Passwords page (40 KB) instead of 10 KB of static space, and its page says how
+  many entries did not fit its rows.
+- **Tests:** tools/host/keyring-test.sh: 256 entries kept and the 257th refused; a version 1 header still read, 64
+  entries opened, 65 refused under it (and `kr_fits` says so); the upgrade keeps the salt, the parameters and the store
+  key; versions 0 and 3 refused; the independent reader reads version 2; `store.v1` kept once, mode 600, never replaced.

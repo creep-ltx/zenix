@@ -119,6 +119,16 @@ def serial():
     s += mark(10, "keyring", 300)
     s += send("exit") + ["sleep 6"]
     s += mark(11, "keyring -u user")
+    # (D110) a store of version 1 with 64 entries (written on the PC for P3): opened, its 65th entry taken once it is
+    # written as version 2 (the version 1 file kept as store.v1)
+    kd = "/home/user/.local/share/keyring"
+    s += mark(14, "cp /root/zk/v1store %s/store; chown user %s/store; chmod 600 %s/store; rm -f %s/store.v1" % (kd, kd, kd, kd))
+    s += login(P3)
+    s += mark(15, "echo kn-$(keyring list | wc -l)-x", 300)
+    s += send("keyring add web new example.org:443") + ["wait save: 300", "sleep 1"] + send("made-up-65th")
+    s += ["wait Again: 30", "sleep 1"] + send("made-up-65th") + ["sleep 4"]
+    s += mark(16, "echo kn-$(keyring list | wc -l)-x; hexdump %s/store | head -1; hexdump %s/store.v1 | head -1" % (kd, kd), 300)
+    s += send("exit") + ["sleep 6"]
     s += mark(12, "sleep 40; echo kd-$(ps | grep -c keyringd)-x", 300)
     s += mark(13, "dmesg | grep keyringd; echo dm-$(dmesg | grep -c test-pass)-x; sync")
     s += ["sleep 3", "shot end"]
@@ -163,6 +173,12 @@ def checks(out, serial_path):
     check("keyring: open, and locked with your login password from now on" in log, "keyring unlock with the old password")
     check("keyring: open" in after(log, 10), "the login after the repair opens it")
     check("user's keyring: locked" in after(log, 11), "locked again after logout")
+    check("kn-64-x" in after(log, 15), "(D110) a version 1 store of 64 entries opened and listed")
+    a16 = after(log, 16)
+    check("keyring: saved web for new@example.org:443" in log and "kn-65-x" in a16,
+          "(D110) its 65th entry saved: written as version 2")
+    v = re.findall(r"00000000  5a 4b 52 31 (\w\w)", a16)
+    check(v == ["02", "01"], "(D110) the store is version 2, store.v1 the version 1 file (%s)" % v)
     check("kd-0-x" in after(log, 12), "keyringd ended 30 s after the last keyring was locked")
     check("dm-0-x" in after(log, 13), "no password in the kernel log")
     check("keyringd: the random pool is not seeded yet" in log and "a new keyring open" in log,
@@ -185,6 +201,8 @@ def checks(out, serial_path):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["script"]:
         script()
+    elif sys.argv[1:2] == ["p3"]:
+        print(P3)
     elif sys.argv[1:2] == ["serial"]:
         serial()
     elif sys.argv[1:2] == ["check"] and len(sys.argv) == 4:

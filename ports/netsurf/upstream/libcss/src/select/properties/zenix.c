@@ -129,10 +129,10 @@ ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)
 
 ZX_FUNCS(object_fit, CSS_ZX_OBJECT_FIT)             /* (Zenix patch 0035) */
 ZX_FUNCS(object_position, CSS_ZX_OBJECT_POSITION)
-ZX_FUNCS(filter, CSS_ZX_FILTER)                     /* (Zenix patch 0036) */
+ZX_FUNCS(filter, CSS_ZX_FILTER)                     /* (Zenix patch 0037) */
 ZX_FUNCS(isolation, CSS_ZX_ISOLATION)
 
-/* (Zenix patch 0036) fill (an inline SVG's paint, zsvg.c): inherited, as text-shadow below */
+/* (Zenix patch 0037) fill (an inline SVG's paint, zsvg.c): inherited, as text-shadow below */
 css_error css__cascade_fill(uint32_t opv, css_style *style, css_select_state *state)
 { return zx_cascade(CSS_ZX_FILL, opv, style, state); }
 css_error css__set_fill_from_hint(const css_hint *hint, css_computed_style *style)

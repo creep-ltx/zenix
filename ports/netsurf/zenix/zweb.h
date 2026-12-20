@@ -9,9 +9,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "utils/errors.h"
+#include "zset.h"
 
 /* zweb.c */
-extern int zweb_verbose;                /* -v: what happens, on the error stream ("zenith-web: ...") */
+extern int zweb_verbose;
+extern struct zset zweb_set;            /* (D110) the settings (zset.h), read at the start and when they change */                /* -v: what happens, on the error stream ("zenith-web: ...") */
 void zweb_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));     /* (only with -v) */
 unsigned long long zweb_clock_us(void);           /* (D95) microseconds, CLOCK_MONOTONIC (zweb.c) */
 void zweb_status(const char *fmt, ...) __attribute__((format(printf, 1, 2)));  /* the status line */
@@ -24,6 +26,7 @@ void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct
 struct zt_w *zweb_page_widget(void);
 void zweb_redraw(void);                 /* the page drawn again */   /* the page's canvas (the keys go back to it) */
 void zweb_open(const char *url, int tab);       /* an address opened in this tab, or a new one */
+void zweb_offer_tab(const char *url);   /* (D110) a pop-up held back: the bar offers to open it in a tab */
 nserror zweb_schedule(int ms, void (*cb)(void *), void *p);    /* NetSurf's scheduler */
 
 /* zplot.c: drawing into window win's part x, y, w x h (window coordinates; clip set by the caller) */
@@ -58,8 +61,9 @@ void zweb_stack_report(void);           /* ... and its deepest use said at the e
 
 /* zstore.c: ~/.config/zenith-web/ (bookmarks, history, cookies) and the list window */
 int zstore_path(const char *leaf, char *out, int room);    /* ~/.config/zenith-web/LEAF (the folder made) -> 0, -errno */
-void zstore_load(void);                 /* bookmarks, history and cookies read */
-void zstore_save_cookies(void);         /* the cookies written (mode 600) */
+void zstore_load(int handed);           /* bookmarks, history and cookies read (handed: a hand-over's start) */
+void zstore_save_cookies(int ending);   /* the cookies written (mode 600); ending (not a hand-over) with the setting
+                                         * cookies session: the file removed instead */
 void zstore_visit(const char *url, const char *title);
 void zstore_title(const char *url, const char *title);     /* the newest visit's missing title (in memory) */     /* a page visited: into the history */
 int zstore_bookmark_add(const char *url, const char *title);   /* -> 1 added, 0 already there, -errno */
@@ -73,6 +77,15 @@ extern struct gui_download_table *zweb_download;
 void zdl_show_folder(void);             /* ~/Downloads in zenith-files */
 void zdl_abort_all(void);               /* (at the end: part files removed) */
 int zdl_running(void);                  /* downloads under way */
+
+/* zlogin.c (D110): saved logins of pages' forms: asked when sent, filled at the next visit (keyring web-form) */
+struct browser_window;
+struct nsurl;
+void zlogin_page_done(struct browser_window *bw, struct nsurl *url);    /* a page loaded: its login form filled */
+void zlogin_drop(struct browser_window *bw);    /* a tab closed */
+void zstore_hide_next(const char *action);       /* (zstore.c) the next visit to ACTION?... kept out of the history */
+void zstore_clear_history(void);        /* (zstore.c, D110) the history emptied, its file too */
+void zstore_clear_cookies(void);        /* (zstore.c, D110) every cookie removed, the file too */
 
 /* zauth.c: HTTP logins (NetSurf's misc.login) asked in the window's login bar, the keyring's service "web" */
 struct nsurl;

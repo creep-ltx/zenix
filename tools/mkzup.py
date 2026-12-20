@@ -449,6 +449,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                   ("f", 0o644, "display/zplayer/player.app", "/usr/share/zenith/apps/player.app")],
                 # DESIGN D82: Zenith Web, NetSurf's resources and its launcher entry (TLS through the package tls)
                 "zenith-web": [("f", 0o755, "build:zenith-web.zx", "/bin/zenith-web"),
+                               ("f", 0o755, "build:zenith-web-options.zx", "/bin/zenith-web-options"),
                                ("f", 0o644, "build:zenith-web-svg", "/lib/zenith-web/svg"),    # (its SVG part, loaded on demand: d94-render.md 21)
                                ("f", 0o644, "ports/netsurf/gen/Messages", "/usr/share/zenith-web/Messages"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/default.css", "/usr/share/zenith-web/default.css"),

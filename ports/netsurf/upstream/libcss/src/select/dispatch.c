@@ -672,7 +672,7 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
 		0,
 	},
 	{
-		PROPERTY_FUNCS(filter),		/* (Zenix patch 0036) */
+		PROPERTY_FUNCS(filter),		/* (Zenix patch 0037) */
 		0,
 	},
 	{

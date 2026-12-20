@@ -55,17 +55,21 @@ FILES
                                     view, sort, window (kept by the program)
 
 NOTES
-    How busy the processor is, is an estimate: Zenix's kernel counts no
-    processor time. Ten times a second the monitor reads the processes'
-    states and counts a sample busy when a process other than itself is
-    ready to run; the figure is the busy share of a second. A process's
+    How busy the processor is comes from the kernel's idle count: at each
+    of its 100 ticks a second the kernel notes which process runs, and the
+    figure is the share of the last second's ticks at which the idle
+    process did not run (with -v it is said as "cpu N%" when it changes).
+    Work that starts at a tick and ends before the next one is not seen,
+    so a light load may show a little low. A process's
     memory is its total: the kernel does not say how much of it is chip or
     fast. The memory totals come from the kernel log's mem: line (when the
     log has lost it, the free figures are shown alone).
 
-    The states are read 10 times a second (32 slots, a cheap call), the rest
-    once a second; a graph moves by a copy of what is drawn and draws its
-    new column.
+    Everything is read once a second, and only what changed is drawn
+    again: a figure or a line whose text changed, a bar whose length
+    changed, and in a graph the rows of each column between its old and
+    new heights (a quiet graph costs nothing). Drawn whole each second, the
+    overview kept a 68020's display server busy 90% of the time.
 
 SEE ALSO
     ps(1), free(1), df(1), ifconfig(8), kill(1), zenith(1)

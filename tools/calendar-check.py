@@ -153,7 +153,8 @@ def checks(out, serial_path, srv):
     sp = os.path.join(srv, "cal", "personal")
     mine = [open(os.path.join(sp, f), newline="").read() for f in os.listdir(sp) if f.endswith("@zenix.ics")] if os.path.isdir(sp) else []
     t = mine[0] if mine else ""
-    today = datetime.datetime.now(datetime.timezone.utc).date().strftime("%Y%m%d")
+    today = (datetime.date.fromisoformat(os.environ["CAL_TODAY"]) if os.environ.get("CAL_TODAY") else
+             datetime.datetime.now(datetime.timezone.utc).date()).strftime("%Y%m%d")
     check(len(mine) == 1 and "SUMMARY:Zenix meetup\r\n" in t and "LOCATION:Amiga Club\r\n" in t and "RRULE:FREQ=WEEKLY\r\n" in t and
           re.search(r"DTSTART;TZID=Europe/Stockholm:%sT180000\r\n" % today, t) and
           re.search(r"DTEND;TZID=Europe/Stockholm:%sT200000\r\n" % today, t) and "BEGIN:VTIMEZONE\r\nTZID:Europe/Stockholm" in t,

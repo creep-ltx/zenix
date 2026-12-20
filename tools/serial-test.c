@@ -25,6 +25,7 @@ u16 irq_save(void) { return 0; }
 void irq_restore(u16 sr) { (void)sr; }
 void con_switch(int n) { (void)n; }
 void term_scroll_view(int d) { (void)d; }
+void proc_dump(int self) { (void)self; }
 void term_log(const char *s, u32 n) { (void)s; (void)n; }
 static unsigned long typed;
 void tty_input(u8 c) { (void)c; typed++; }
@@ -233,6 +234,9 @@ int main(void)
     me.pid = 7;
     rnd_samples = rnd_credit = 0;
     EXPECT_TRUE(serdev_open() == 0, "/dev/ttyS0 opened by a program that is not netd (cu, telnet's rz)");
+    kwork_pending = 0;
+    fake_rx = 'a'; serial_rx_isr();
+    EXPECT_TRUE(kwork_pending, "... its reader is woken for each byte (fix-idle-slip)");
     for (int i = 0; i < 512; i++) { fake_rx = 0xC0; serial_rx_isr(); ticks++; }
     EXPECT_TRUE(rnd_samples == 512 && rnd_credit == 0, "... 512 bytes 0xC0 are mixed and credited nothing");
     serdev_close();
@@ -245,6 +249,21 @@ int main(void)
     EXPECT_TRUE(rnd_credit == RND_CR_SLIP, "... 100 frames in one tick: credited once");
     for (int i = 0; i < 10; i++) { ticks++; fake_rx = 'x'; serial_rx_isr(); fake_rx = 0xC0; serial_rx_isr(); fake_rx = 0xC0; serial_rx_isr(); }
     EXPECT_TRUE(rnd_credit == 11 * RND_CR_SLIP, "... a frame a tick: each end credited once (the second END not)");
+    /* fix-idle-slip: netd is woken for whole frames, not for each byte (its turn costs far more than a byte time) */
+    {
+        static u8 junk[40000];
+        serdev_take(junk, sizeof junk);
+    }
+    kwork_pending = 0;
+    for (int i = 0; i < 50; i++) { fake_rx = 'x'; serial_rx_isr(); }
+    int quiet = !kwork_pending;
+    fake_rx = 0xC0; serial_rx_isr();
+    EXPECT_TRUE(quiet && kwork_pending, "... netd is woken at a frame's END, not for each of its bytes");
+    kwork_pending = 0;
+    for (u32 i = 0; i <= (u32)(rxq_mask >> 1) + 1; i++) { fake_rx = 'y'; serial_rx_isr(); }
+    EXPECT_TRUE(kwork_pending, "... and when its ring is half full (a frame without its END yet)");
+    fake_rx = 0x8000 | 'z'; serial_rx_isr();
+    EXPECT_TRUE(rx_overrun == 1, "Paula's overrun (SERDATR bit 15) is counted for the kernel log");
     serdev_close();
     net_pid = 0;
     me.pid = 0;

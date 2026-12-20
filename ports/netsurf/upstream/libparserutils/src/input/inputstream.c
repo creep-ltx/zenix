@@ -448,7 +448,7 @@ parserutils_error parserutils_inputstream_refill_buffer(
 
 		stream->public.utf8->length -= stream->public.cursor;
 
-		/* (Zenix patch 0036) extended when less than a quarter
+		/* (Zenix patch 0037) extended when less than a quarter
 		 * is free, not as soon as it is half full: a token of
 		 * 723 KB (a Next.js page's inline script) doubled the
 		 * buffer to 2 MB where 1 MB held it */
