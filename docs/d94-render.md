@@ -1151,3 +1151,10 @@ QuickJS's own counts), and whether the page finishes on the PiStorm; the shop's 
 the "Skapa konto" button (10 high); filter's blur and
 drop-shadow; the blitter's c2p measured on the stock A1200 (and 8 planes on AGA).
 
+**After merging main (D110, 2026-12-20)**: D110 took patch number 0036 (the form-submit hook for saved logins), so
+this round's patch is 0037 (`0037-render11.patch`); netsurf-vendor.sh applies both and makes the vendored tree byte
+for byte. Run again on the merged branch: tools/browser-host-test.sh 176 PASS, none failed (D110's checks with this
+round's); tools/browser-render.sh 49 pages as above (anim's timing only); FS-UAE tools/browser-test.sh `ZWEB_ONLY=js`
+every check passed (the spa page's title too, this time), tools/webopt-test.sh 21 PASS, tools/weblogin-test.sh 13 PASS,
+none failed; the whole tools/browser-test.sh (all its boots) every check passed.
+
