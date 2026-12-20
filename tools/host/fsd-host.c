@@ -495,6 +495,37 @@ int main(void)
             continue;
         }
 #endif
+        else if (!strcmp(cmd, "fillw") || !strcmp(cmd, "fillc")) {
+            /* fillw PATH SIZE+CHUNK+SEED: the file written (created or cut to 0) in pieces of CHUNK bytes, byte i
+             * (i * 7 + SEED * 13 + i / 251) & 255, as a program writing rows; fillc PATH SIZE+CHUNK+SEED reads it back
+             * and says the first byte that differs (fix-ext2: a fresh file read back with an older file's bytes) */
+            u32 size = 0, chunk = 1, seed = 0;
+            if (b) sscanf(b, "%u+%u+%u", &size, &chunk, &seed);
+            if (!chunk || chunk > sizeof big) chunk = 1;
+            struct ustat fs2;
+            int fi = req(FS_OPEN, (u32)a, CWD, flags_of(cmd[4] == 'w' ? "wct" : "r"), (u32)&fs2);
+            if (fi < 0) { printf("%s -> %d\n", cmd, fi); continue; }
+            u32 off = 0, bad = 0xFFFFFFFFu;
+            while (off < size) {
+                u32 n = size - off < chunk ? size - off : chunk;
+                if (cmd[4] == 'w') {
+                    for (u32 i = 0; i < n; i++) big[i] = (char)((off + i) * 7 + seed * 13 + (off + i) / 251);
+                    int w = req(FS_WRITE, (u32)fi, off, (u32)big, n);
+                    if (w != (int)n) { bad = off; break; }
+                } else {
+                    int g = req(FS_READ, (u32)fi, off, (u32)big, n);
+                    if (g != (int)n) { bad = off; break; }
+                    for (u32 i = 0; i < n && bad == 0xFFFFFFFFu; i++)
+                        if ((u8)big[i] != (u8)((off + i) * 7 + seed * 13 + (off + i) / 251)) bad = off + i;
+                    if (bad != 0xFFFFFFFFu) break;
+                }
+                off += n;
+            }
+            req(FS_CLOSE, (u32)fi, 0, 0, 0);
+            if (bad == 0xFFFFFFFFu) printf("%s -> ok %u\n", cmd, size);
+            else printf("%s -> differs at %u\n", cmd, bad);
+            continue;
+        }
         else { printf("%s -> unknown command\n", cmd); continue; }
         if (fsl_is(r)) {                                  /* D26: which argument was rewritten, and to what */
             int one = (-r - FS_LINKED) & FSL_A1;

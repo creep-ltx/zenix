@@ -171,5 +171,33 @@ t1=$(grep '^rdx-total' $T/rout | sed -n 1p); t2=$(grep '^rdx-total' $T/rout | se
     { check "D49 zfsd: no stats without x" bad; grep 'nox' $T/rout; }
 grep -q '^rdx-bad.*t[0-9]* *$' $T/rout; ! grep -q 'rdx-bad' $T/rout && check "D49 zfsd: types agree between the two forms" ok || check "D49 zfsd: types" bad
 
+# fix-ext2 (2026-12-20): a file written right after another reads back as written, never with an older file's bytes
+# (a delete, a rename over a file, an O_TRUNC rewrite, pieces of 800, 3200, 777, 1601 and 1 bytes)
+"$TOOL" mkfs $T/rw.img 16 > /dev/null || { echo "FAIL mkfs"; exit 1; }
+cat > $T/rw.txt <<'EOS'
+mount
+mkdir /zs
+fillw /zs/q1.raw 480000+3200+1
+fillw /zs/q2.raw 480000+800+2
+fillc /zs/q2.raw 480000+800+2
+fillc /zs/q1.raw 480000+3200+1
+fillw /zs/q2.raw 300001+777+3
+fillc /zs/q2.raw 300001+777+3
+unlink /zs/q1.raw
+fillw /zs/q3.raw 480000+1601+4
+fillc /zs/q3.raw 480000+1601+4
+rename /zs/q3.raw /zs/q2.raw
+fillw /zs/q4.raw 200000+3200+5
+fillc /zs/q4.raw 200000+3200+5
+fillc /zs/q2.raw 480000+1601+4
+fillw /zs/q5.raw 5000+1+6
+fillc /zs/q5.raw 5000+1+6
+sync
+EOS
+run $T/rw.img $T/rw.txt $T/rwout
+[ "$(grep -c '^fill[wc] -> ok' $T/rwout)" = 13 ] && ! grep -q 'differs' $T/rwout && "$TOOL" fsck $T/rw.img > /dev/null 2>&1 &&
+    check "fix-ext2 zfsd: files written after a delete, a rename over one and a rewrite read back as written" ok ||
+    { check "fix-ext2 zfsd: a file read back wrong" bad; grep 'fill\|unlink\|rename' $T/rwout | head; }
+
 echo "zfsd-test: $pass passed, $fail failed"
 [ $fail = 0 ]
