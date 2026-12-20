@@ -453,6 +453,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                ("f", 0o755, "build:zenith-web-options.zx", "/bin/zenith-web-options"),
                                ("f", 0o644, "build:zenith-web-svg", "/lib/zenith-web/svg"),    # (its SVG part, loaded on demand: d94-render.md 21)
                                ("f", 0o644, "display/ttf/zenix-symbols.ttf", "/usr/share/fonts/truetype/zenix-symbols.ttf"),   # (its symbols font, read at a page's first symbol: d94-render.md 23)
+                               ("f", 0o644, "build:zenith-web-ttf", "/lib/zenith-web/ttf"),    # (the symbols font's rasteriser, loaded with it: d94-render.md 23)
                                ("f", 0o644, "ports/netsurf/gen/Messages", "/usr/share/zenith-web/Messages"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/default.css", "/usr/share/zenith-web/default.css"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/adblock.css", "/usr/share/zenith-web/adblock.css"),

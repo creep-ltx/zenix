@@ -30,6 +30,8 @@
 #include "zweb.h"
 #include "zfont.h"
 #include "zsym.h"
+#include "zpart.h"
+#include "zttf.h"
 #include "../../../display/ttf/ttf.h"
 
 /* ---- the part being drawn ---- */
@@ -551,9 +553,14 @@ static void wide_forget(int font)       /* a font given back (-1: all): its widt
 }
 
 /* ---- D116 (docs/d94-render.md section 23): the symbols font. A character the Go fonts lack and the symbols font
- * has (zsym.h) is measured from it and drawn as a small picture: the font (23 KB) is read at the first such character
- * a page has, and a glyph is drawn at a size (ttf.c's coverage) only when it is first shown, then kept with its
- * picture in the server (in the text's colour) until SYM_MAX others came after it ---- */
+ * has (zsym.h) is measured from it and drawn as a small picture: the font (23 KB) and the TrueType part that draws it
+ * (/lib/zenith-web/ttf: ttf.c, 9 KB, zpart.c) are read at the first such character a page has, and a glyph is drawn
+ * at a size (ttf.c's coverage) only when it is first shown, then kept with its picture in the server (in the text's
+ * colour) until SYM_MAX others came after it ---- */
+#define TTFPART "/lib/zenith-web/ttf"
+extern const unsigned long zttfimp_n, zttfimp_hash;
+extern char *const zttfimp_tab[];
+static const struct zttf_api *T_;       /* the part's functions, once read */
 #define SYM_MAX 48
 static struct sglyph {
     unsigned short cp;
@@ -578,6 +585,15 @@ static int sym_open(void)
     if (sym_state)
         return sym_state > 0;
     sym_state = -1;
+    if (!T_) {
+        static const struct zpart_imports imp = { &zttfimp_n, &zttfimp_hash, zttfimp_tab };
+        const char *why;
+        const struct zttf_api *(*start)(void) = (const struct zttf_api *(*)(void))zpart_load(TTFPART, &imp, &why);
+        if (!start || !(T_ = start())) {
+            zweb_log("symbols: " TTFPART " %s: the characters drawn as boxes", start ? "gave nothing" : why);
+            return 0;
+        }
+    }
     FILE *f = fopen(TTF_DIR ZSYM_FILE, "rb");
     if (!f) {
         zweb_log("symbols: " TTF_DIR ZSYM_FILE " not there: the characters drawn as boxes");
@@ -586,7 +602,7 @@ static int sym_open(void)
     long n = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
     if (n > 0 && n <= (256L << 10) && fseek(f, 0, SEEK_SET) == 0 && (sym_d = malloc((size_t)n)) &&
         fread(sym_d, 1, (size_t)n, f) == (size_t)n) {
-        const char *why = ttf_open(&sym_t, sym_d, (unsigned)n);
+        const char *why = T_->open(&sym_t, sym_d, (unsigned)n);
         if (!why) {
             sym_state = 1;
             zweb_log("symbols: %s read, %ld bytes", ZSYM_FILE, n);
@@ -605,9 +621,9 @@ static int sym_adv64(int lines, unsigned cp)
 {
     if (!sym_open())
         return -1;
-    unsigned gi = ttf_index(&sym_t, cp);
+    unsigned gi = T_->index(&sym_t, cp);
     int a, l;
-    if (!gi || ttf_hmetrics(&sym_t, gi, &a, &l))
+    if (!gi || T_->hmetrics(&sym_t, gi, &a, &l))
         return -1;
     return zsym_a64(a, sym_t.upem, zsym_em64(lines));
 }
@@ -644,11 +660,11 @@ static struct sglyph *sym_glyph(int lines, int base, unsigned cp)
     }
     if (!sym_open() || lines > TTF_MAXH)
         return 0;
-    unsigned gi = ttf_index(&sym_t, cp);
+    unsigned gi = T_->index(&sym_t, cp);
     struct ttf_grey *gr = malloc(sizeof *gr);
     void *work = malloc(TTF_WORK);
     int em = zsym_em64(lines);
-    if (gi && gr && work && !ttf_grey(&sym_t, gi, em, em, lines, base, work, gr)) {
+    if (gi && gr && work && !T_->grey(&sym_t, gi, em, em, lines, base, work, gr)) {
         g = old;
         if (g->use)
             sym_drop(g);
