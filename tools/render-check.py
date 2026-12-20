@@ -157,7 +157,7 @@ def near(c, want, tol=12):
     return c is not None and all(abs(a - b) <= tol for a, b in zip(c, want))
 
 
-def stale_check(out, log):
+def stale_check(out, log, least=5):
     """every dump (but the one while a field is typed here: the viewer's own drawing) against what the server says
     the client shows after the last frame shown before it (ZWR_DUMP's sessionN-frameM-shown.png): exactly, on the
     32-bit card; a 16 x 16 tile with any pixel off is a stale tile"""
@@ -170,6 +170,8 @@ def stale_check(out, log):
     events = [(mm.start(), "frame", int(mm.group(1))) for mm in re.finditer(r"zenith-web-remote: frame (\d+) shown", log)]
     events += [(mm.start(), "dump", mm.group(1)) for mm in re.finditer(r"ztgallery: dump /root/rt/rt-([a-z-]+)\.raw", log)]
     events.sort()
+    ses = re.search(r"zenith-web-remote: welcome: session (\d+)", log)
+    ses = int(ses.group(1)) if ses else 1
     last, done = 0, 0
     for _, kind, v in events:
         if kind == "frame":
@@ -177,7 +179,7 @@ def stale_check(out, log):
             continue
         if v in ("typing",) or not last:
             continue
-        shown = os.path.join(out, "ff", "session1-frame%d-shown.png" % last)
+        shown = os.path.join(out, "ff", "session%d-frame%d-shown.png" % (ses, last))
         png = os.path.join(out, "rt-%s.png" % v)
         if not os.path.exists(shown) or not os.path.exists(png):
             check(False, "stale tiles: %s or %s missing" % (shown, png))
@@ -194,7 +196,7 @@ def stale_check(out, log):
                     tiles.add((x // 16, y // 16))
         check(not tiles, "the %s picture is exactly the server's frame %d (%d pixels in %d tiles off)" % (v, last, bad, len(tiles)))
         done += 1
-    check(done >= 5, "the dumps compared with the server's frames: %d" % done)
+    check(done >= least, "the dumps compared with the server's frames: %d" % done)
 
 
 def checks(out, serial_path, server_log):
@@ -225,6 +227,9 @@ def checks(out, serial_path, server_log):
               (times[0], sorted(times)[len(times) // 2], max(times)))
     if frames:
         print("FIGURES bytes a frame: first %d, all %d in %d frames" % (frames[0][1], sum(b for _, b in frames), len(frames)))
+    site = os.path.join(out, "rs-serial-all.txt")
+    if os.path.exists(site):                     # (RT_SITE: the live site's picture, exactly the server's frame)
+        stale_check(out, open(site, errors="replace").read(), 1)
     chip = os.path.join(out, "rc-serial-all.txt")
     if os.path.exists(chip):                     # (RT_CHIP: the chipset's screen, mode 1)
         cl = open(chip, errors="replace").read()
