@@ -1117,10 +1117,10 @@ background, bg-transparent; 97 such colours in the shop's sheets): the search fi
 grey row, and the selected tab's fill was lost; libcss reads them now (patch 0036). Left: the search field's text 12 pixels low, the
 "Skapa konto" button 10 pixels high, the hero's animated logo (an https <object>).
 
-**Sizes** (68k, against D113's build): zenith-web 1,267,280 -> 1,276,996 bytes (+9,716: patch 0036's layout, filter,
+**Sizes** (68k, against D113's build): zenith-web 1,267,280 -> 1,277,144 bytes (+9,864: patch 0036's layout, filter,
 stacking contexts and llcache parts about 6 KB, zcssvar.c's logical properties and zsvg.c's fill about 2 KB; hue-rotate's
 sine computed here, not libm's: sinf and cosf would have cost 5 KB more), its SVG part 38,072 (unchanged);
-zenith-web-js 2,221,980 -> 2,231,824 (+9,844); displayd 110,764 -> 111,896 (+1,132: the blitter's c2p);
+zenith-web-js 2,221,980 -> 2,231,972 (+9,992); displayd 110,764 -> 111,896 (+1,132: the blitter's c2p);
 displayd-zenith 181,108 -> 182,232 (+1,124); libzt unchanged (99,856). The 4-plane c2p takes a second chip bitmap of
 the frame's size while frames are drawn (at most 160 KB, freed with the first).
 
