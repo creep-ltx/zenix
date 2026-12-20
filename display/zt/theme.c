@@ -1399,13 +1399,20 @@ static unsigned *band_px(int k, const unsigned *px, int w, int *h)    /* a frame
     return o;
 }
 /* D112 step 8: a theme's window decorations, laid into its frame pictures before upload (docs/zenith-themes.md):
- * title-active.png / title-inactive.png over the picture's top middle (the part the server stretches along the title
- * bar: between the corners, above the top inset), scaled to it; border-active.png / border-inactive.png tiled over the
- * sides' and the bottom's middles. Drawn over the frame (its alpha kept). Two stats a frame picture when a theme has
- * none; the picture's file is the theme's own or its bases' (theme_file). */
+ * title-active.png / title-inactive.png over the picture's top rows (above its top inset: the title bar, the corners
+ * too), scaled to them; border-active.png / border-inactive.png tiled over the sides and the bottom. Drawn inside the
+ * frame's own shape: its alpha kept (round corners stay round). Two stats a frame picture when a theme has none; the
+ * picture's file is the theme's own or its bases' (theme_file). */
 static const struct zt_theme *pub_t;    /* (the theme being published) */
-static void over(unsigned *d, unsigned s)       /* premultiplied: s over d */
+static void over(unsigned *d, unsigned s)       /* premultiplied: s over d, inside d's own alpha */
 {
+    unsigned da = *d >> 24;
+    if (da != 255) {                    /* (s scaled by d's coverage: the frame's shape kept) */
+        unsigned o = 0;
+        for (int sh = 0; sh < 32; sh += 8)
+            o |= mul8(s >> sh & 255, da) << sh;
+        s = o;
+    }
     unsigned a = s >> 24;
     if (a == 255) { *d = s; return; }
     if (!a) return;
@@ -1440,16 +1447,15 @@ static unsigned *deco_lay(int k, unsigned *b, const unsigned *px, int w, int h) 
         memcpy(b, px, (u32)w * (u32)h * 4);
     const u8 *in = pub_t->part[k].ins;
     int l = in[0], t = in[1], r = w - in[2], bo = h - in[3];
-    if (b && tp && r > l && t > 0)      /* the title: the top middle, the picture scaled to it */
+    if (b && tp && t > 0)               /* the title: the top rows, the picture scaled to them */
         for (int y = 0; y < t; y++)
-            for (int x = l; x < r; x++)
-                over(&b[y * w + x], tp[(y * th / t) * tw + (x - l) * tw / (r - l)]);
-    if (b && bp && bo > t)              /* the borders: the sides' middles and the bottom's, tiled */
+            for (int x = 0; x < w; x++)
+                over(&b[y * w + x], tp[(y * th / t) * tw + x * tw / w]);
+    if (b && bp && h > t)               /* the borders: the sides and the bottom, tiled */
         for (int y = t; y < h; y++)
             for (int x = 0; x < w; x++)
                 if (x < l || x >= r || y >= bo)
-                    if (y < bo || (x >= l && x < r))
-                        over(&b[y * w + x], bp[(y % bh) * bw + x % bw]);
+                    over(&b[y * w + x], bp[(y % bh) * bw + x % bw]);
     free(tp);
     free(bp);
     return b;

@@ -241,6 +241,9 @@ theme bad
 theme deco
 sleep 50
 dump /root/zt/k-deco.raw
+theme slate
+sleep 50
+dump /root/zt/k-slate.raw
 theme heritage
 quit
 EOS
@@ -260,14 +263,18 @@ def png(path, w, h, rgba):
     ch = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
     open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) +
                            ch(b'IDAT', zlib.compress(raw)) + ch(b'IEND', b''))
-png(sys.argv[1] + '/title-active.png', 8, 8, (0x13, 0xA5, 0x7B, 255))
-png(sys.argv[1] + '/border-active.png', 4, 4, (0x7B, 0x13, 0xA5, 255))
+for k in ('active', 'inactive'):       # (the same both ways: the window may or may not have the keys when dumped)
+    png(sys.argv[1] + '/title-%s.png' % k, 8, 8, (0x13, 0xA5, 0x7B, 255))
+    png(sys.argv[1] + '/border-%s.png' % k, 4, 4, (0x7B, 0x13, 0xA5, 255))
 EOF
 {
     for d in /.local /.local/share /.local/share/zenith $TH $TH/mine $TH/bad2 $TH/bad $TH/deco; do echo "mkdir $d"; done
     echo "write $OUT/deco.theme $TH/deco/theme"
-    echo "write $OUT/title-active.png $TH/deco/title-active.png"
-    echo "write $OUT/border-active.png $TH/deco/border-active.png"
+    for k in active inactive; do
+        echo "write $OUT/title-$k.png $TH/deco/title-$k.png"; echo "write $OUT/border-$k.png $TH/deco/border-$k.png"
+    done
+    echo "mkdir $TH/slate"           # (the sample theme, display/zt/sample-themes: as a user copies it)
+    for f in display/zt/sample-themes/slate/*; do echo "write $f $TH/slate/${f##*/}"; done
     echo "write $OUT/mine.theme $TH/mine/theme"
     echo "write $OUT/bad2.theme $TH/bad2/theme"
     echo "write $OUT/notpng.png $TH/bad2/button-normal.png"
@@ -408,7 +415,7 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     check "the desktop's own user reads its picture and windows (RM_INFO, RM_PIXELS, RM_WINS), not its pointer (root's)" $?
     kl 'ztgallery: remote uid 1000 info -1 pixels -1 wins -1 pointer -1$'
     check "... another user reads nothing (-EPERM)" $?
-    for t in daylight undercity heritage more bg deco; do
+    for t in daylight undercity heritage more bg deco slate; do
         debugfs -R "dump /root/zt/k-$t.raw $OUT/k-$t.raw" "$B/zenix.hdf" >/dev/null 2>&1
         python3 tools/ztmodel.py png "$OUT/k-$t.raw" $W $H 4 "$OUT/zt-kit-$t.png" >/dev/null 2>&1
     done
@@ -522,6 +529,11 @@ t1, b1 = near(out + '/k-deco.raw', 0x13A57B), near(out + '/k-deco.raw', 0x7B13A5
 check(t0 == 0 and b0 == 0 and t1 > 300 and b1 > 100,
       'look: a theme\'s title-active.png and border-active.png laid into its frame pictures: the active window\'s title '
       'bar and borders in their colours (%d and %d pixels; %d and %d without them)' % (t1, b1, t0, b0))
+sl, dl = th.get('slate'), th.get('daylight')
+ts = near(out + '/k-slate.raw', 0x26313B) + near(out + '/k-slate.raw', 0x535E67)   # (the bands' ends: active, inactive)
+check(sl and dl and sl[0] == 0 and sl[1] == 'Slate' and sl[2] == dl[2] and ts > 200,
+      'look: the sample theme Slate (over Daylight, its own title bands and borders) has all of Daylight\'s parts and '
+      'its dark title bars (%s %s, %d pixels)' % (sl, dl, ts))
 ms = st.get('mine')
 check(ms and ms[4] == 5 and ms[0] == 0, 'look: a theme\'s own look line ("scrollbar-style thin") is its default, the user\'s '
       'lines still win (button-style picture) (%s)' % (ms and ms[:5]))

@@ -1068,7 +1068,46 @@ def write_pack(out, key):
     return off
 
 
+SAMPLE_THEME = """# Slate: a sample Zenith theme over Daylight (DESIGN D112, docs/zenith-themes.md 6): ten lines and four
+# pictures, drawn by tools/mkthemes.py. Copy the folder into ~/.local/share/zenith/themes/ to use it.
+format 2
+name Slate
+base daylight
+accent #3C6E8F
+title-active #2E3B47
+title-inactive #5B6770
+title-text #F2F5F7
+title-text-inactive #D5DADF
+button-style flat
+list-stripes yes
+"""
+
+
+def sample(out):
+    """D112 step 8: a theme of a few lines over Daylight with window decorations of its own (docs/zenith-themes.md):
+    a title band (a vertical gradient: its middle is stretched along the title bar) and a border pattern"""
+    d = os.path.join(out, 'slate')
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, 'theme'), 'w').write(SAMPLE_THEME)
+    for name, top, bot in (('title-active', '#3A4A58', '#26313B'), ('title-inactive', '#6A7680', '#535E67')):
+        a = np.ones((32, 8, 4))
+        a[..., :3] = vgrad(8, 32, top, bot)
+        a[0, :, :3] = np.array(rgb('#4E6274'))          # (a light line along the top)
+        save_rgba(a, os.path.join(d, name + '.png'))
+    for name, c0, c1 in (('border-active', '#26313B', '#33414D'), ('border-inactive', '#535E67', '#5E6A73')):
+        a = np.ones((4, 4, 4))
+        a[..., :3] = np.array(rgb(c0))
+        a[(np.add.outer(np.arange(4), np.arange(4)) % 4) == 0, :3] = np.array(rgb(c1))   # (a fine diagonal)
+        save_rgba(a, os.path.join(d, name + '.png'))
+    return d
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == '--sample':     # (the sample theme only: display/zt/sample-themes)
+        out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
+            __file__))), 'display', 'zt', 'sample-themes')
+        print('mkthemes: the sample theme in %s' % sample(out))
+        return
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
         __file__))), 'display', 'zt', 'themes')
     import mkicons

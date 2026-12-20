@@ -721,9 +721,9 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   frame (one pixel in), under the rows and the text (which the kit draws blended); a disabled field keeps its frame's
   look. zt-test: a dither behind lists, tiled, gone with `theme`.
 - The window decorations (2026-12-20): `title-active.png`, `title-inactive.png` are laid over the frame picture's top
-  middle (above its top inset, between the corners: what the server stretches along the title bar), scaled to it;
-  `border-active.png`, `border-inactive.png` are repeated over the sides' and the bottom's middles; both drawn over
-  the frame (premultiplied), the corners kept, when the frame picture is uploaded (theme.c `deco_lay`, after the title
+  rows (above its top inset: the title bar with its corners), scaled to them; `border-active.png`,
+  `border-inactive.png` are repeated over the sides and the bottom; both drawn inside the frame's own alpha
+  (premultiplied: round corners stay round), when the frame picture is uploaded (theme.c `deco_lay`, after the title
   band's stretch, so the cache keeps the plain frame). A theme's own or its bases' (`theme_file`). Cost without them:
   two `stat`s per frame picture per publish. No protocol change. zt-test: a theme over Heritage with a one-colour
   title and border picture: the active window's title bar and borders in those colours, none without them.
@@ -733,6 +733,11 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 - The guide is in the zenith package as `/usr/share/doc/zenith/themes.md` (tools/mkzup.py). The Theme menu
   (display/zenith/panel.c `themes_find`) and Settings (`themes_read`) list the user's themes folder first (built
   with 11.8).
+- The sample theme Slate (2026-12-20): `tools/mkthemes.py --sample` draws display/zt/sample-themes/slate (a theme
+  file of ten lines over Daylight, title band and border pictures of 8 x 32 and 4 x 4 pixels); the package zenith
+  has it in /usr/share/doc/zenith/themes/slate (an example to copy, not a theme in the menu: the built-in themes'
+  host checks want whole themes); docs/zenith-themes.md 6 walks through it. themes-host-test draws it again and
+  compares; zt-test loads it from the user's folder: all of Daylight's parts and its dark title bars.
 - tools/mkthemes.py writes `format 2` into the three themes (theme files and packs made again, pictures unchanged;
   themes-host-test PASS).
 - No manual page for the theme format: Zenix's pages are sections 1, 4 and 8 only (docs-check); the guide,

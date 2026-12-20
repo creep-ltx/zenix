@@ -67,10 +67,10 @@ that is not a PNG, is drawn from the theme's colours instead. The names:
 - the window frame `frame-active.png`, `frame-inactive.png` (stretched as nine parts: see `inset` below), its
   shadow `shadow-active.png`, `shadow-inactive.png`;
 - window decorations over the frame pictures, so a theme over another one changes its windows without drawing whole
-  frames: `title-active.png`, `title-inactive.png` (laid over the frame picture's top middle, the part that is
-  stretched along the title bar between the corners, scaled to it) and `border-active.png`, `border-inactive.png`
-  (repeated over the sides and the bottom between the corners); drawn over the frame, their transparency kept. The
-  frame's corners stay the frame picture's own;
+  frames: `title-active.png`, `title-inactive.png` (laid over the frame picture's top rows, the title bar and its
+  corners, scaled to them: a vertical gradient or a band works best, since the middle is stretched along the title
+  bar) and `border-active.png`, `border-inactive.png` (repeated over the sides and the bottom); drawn inside the
+  frame picture's own shape, so round corners stay round;
 - the gadgets `gad-close-n.png`, `gad-close-h.png` (the pointer over it), `gad-close-p.png` (pressed), the same for
   `min` and `zoom`;
 - the controls: `button-normal`, `button-hover`, `button-pressed`, `button-disabled`, `default`, `default-hover`,
@@ -114,3 +114,21 @@ and `scrollbar N` is a least width in units, as before.)
 Zenith never stops over a theme: a theme file it cannot read leaves the built-in colours, a picture it cannot read
 is drawn from the colours, a value out of range is ignored, a `base` that loops or is missing ends the chain there.
 Start Zenith's session with `-v` to see what it published and how long it took.
+
+## 6. A worked example: Slate, a theme with its own window borders
+
+The package zenith ships one sample theme, Slate, in `/usr/share/doc/zenith/themes/slate/` (tools/mkthemes.py
+`--sample` draws it; its source is display/zt/sample-themes/slate). It is Daylight with dark title bars and a fine
+pattern in the window borders, in ten lines and four small pictures:
+
+- `theme`: `format 2`, `name Slate`, `base daylight`, then the colours it changes (`accent`, `title-active`,
+  `title-inactive`, `title-text`, `title-text-inactive`) and two look lines it starts with (`button-style flat`,
+  `list-stripes yes`; a user's own lines still win);
+- `title-active.png`, `title-inactive.png`: 8 x 32 pixels, a vertical gradient with a light top line, laid over the
+  title bars (stretched along them);
+- `border-active.png`, `border-inactive.png`: 4 x 4 pixels, a diagonal pattern repeated over the sides and the bottom.
+
+Everything else (the frame's shape and its round corners, the buttons, the icons, the pointer, the wallpaper) comes
+from Daylight. To use it, copy the folder: `cp -r /usr/share/doc/zenith/themes/slate ~/.local/share/zenith/themes/`,
+then choose Slate in Settings or in Look's Themes. To make your own from it, copy it under another name, change the
+`name` line, the colours and the pictures.

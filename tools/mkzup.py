@@ -324,6 +324,10 @@ FAMILY_DATA = {"desktop": [("display/ttf/go.ttf", "/usr/share/fonts/truetype/go.
                           ("display/ttf/go-mono.ttf", "/usr/share/fonts/truetype/go-mono.ttf"),
                           # D112 step 8: the guide to making a theme (docs/zenith-themes.md 4.8.1)
                           ("docs/zenith-themes.md", "/usr/share/doc/zenith/themes.md")] +
+                         # (and its sample theme, display/zt/sample-themes: tools/mkthemes.py --sample)
+                         [(os.path.relpath(os.path.join(d, f), ROOT),
+                           "/usr/share/doc/zenith/themes/" + os.path.relpath(os.path.join(d, f), os.path.join(ROOT, "display/zt/sample-themes")))
+                          for d, _, fs in sorted(os.walk(os.path.join(ROOT, "display/zt/sample-themes"))) for f in sorted(fs)] +
                          [(os.path.relpath(os.path.join(d, f), ROOT),
                            "/usr/share/themes/" + os.path.relpath(os.path.join(d, f), os.path.join(ROOT, "display/zt/themes")))
                           for d, _, fs in sorted(os.walk(os.path.join(ROOT, "display/zt/themes"))) for f in sorted(fs)]}
