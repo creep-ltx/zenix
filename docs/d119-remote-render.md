@@ -283,15 +283,16 @@ own state, a half-filled form, is lost: said in the bar).
 
 ## 9. Installing the server
 
-- **Linux, a user service** (`remote/zenith-render.service`, installed in `~/.config/systemd/user/`): `ExecStart=%h/.local/bin/zenith-render`,
+- **Linux, a user service** (`remote/dist/zenith-render.service`, installed in `~/.config/systemd/user/`): `ExecStart=%h/.local/bin/zenith-render`,
   `Restart=on-failure`, no root. `systemctl --user enable --now zenith-render`; `loginctl enable-linger` keeps it
   running without a login. The token is printed by `zenith-render -show-token`.
-- **Docker** (`remote/Dockerfile`): a Go build stage, then Debian's slim image with `firefox-esr` and fonts (DejaVu,
+- **Docker** (`remote/dist/Dockerfile`, `remote/dist/compose.yaml`): a Go build stage, then Debian's slim image with `firefox-esr` and fonts (DejaVu,
   Liberation, Noto for other scripts), a user without root, the volume `/data`, the port 8119, the token from
   `ZENITH_RENDER_TOKEN` or made in `/data`. Portainer: a stack of the image with one volume and the port.
 - **Windows and macOS:** the program file and Firefox installed; started by hand or at login (the install doc says
   how).
-- `docs/d119-render-install.md` (written with the build) is the short guide; `docs/man/zenith-render.txt` the page.
+- `docs/d119-render-install.md` is the short guide and the PC program's options (it is not a Zenix command, so it has
+  no page in `docs/man/`).
 
 ## 10. Tests
 
