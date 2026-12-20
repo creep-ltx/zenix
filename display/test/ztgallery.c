@@ -33,7 +33,7 @@
  *                        DIR/dump exists it is removed and the card dumped to DIR/card.raw, then DIR/dumped made
  *   bench-move N | bench-raise N | bench-redraw N | bench-theme
  *                        timed in the E-clock (an emulator's figure there), with DPY_STAT's counts
- *   mem                  this program's memory and the server's
+ *   mem [all]            this program's memory and the server's (all: every process's)
  *   stat [WHAT]          DPY_STAT's counts since the last (the server's profile too in a ZT_PROFILE build)
  *   kit                  (D72) the kit's table, segments, inline bar, canvas and a secret field in a window "Kit"
  *   kitinfo TAG          their places and values: "ztgallery: kit table X Y W H value V sort C D widths ... TAG"
@@ -1080,13 +1080,14 @@ static void bench(const char *what, int n)
     dpy_call(DPY_STAT, (unsigned)st, 0, 0, 0);     /* (a round trip: the server has drawn all) */
     stat_say(what, n, sys_hrtime() - t0);
 }
-static void mem(void)
+static void mem(int all)
 {
     u32 m[4];
     struct uproc pr;
     sys_meminfo(m);
     for (u32 i = 0; i < 128; i++)
-        if (sys_procinfo(i, &pr) >= 0 && pr.pid && (!strncmp(pr.name, "ztgallery", 9) || !strncmp(pr.name, "displayd", 8)))
+        if (sys_procinfo(i, &pr) >= 0 && pr.pid &&
+            (all || !strncmp(pr.name, "ztgallery", 9) || !strncmp(pr.name, "displayd", 8)))
             say("ztgallery: mem %s %u KB (code shared %u KB)\n", pr.name, pr.mem >> 10, pr.shared >> 10);
     say("ztgallery: mem fast RAM free %u KB\n", m[1] >> 10);
 }
@@ -1359,7 +1360,7 @@ static void command(char *line)
         say("ztgallery: served\n");
     }
     else if (!strncmp(w[0], "bench-", 6) && n >= 2) bench(w[0], atoi(w[1]));
-    else if (!strcmp(w[0], "mem")) mem();
+    else if (!strcmp(w[0], "mem")) mem(n >= 2 && !strcmp(w[1], "all"));
     else if (!strcmp(w[0], "stat")) stat_say(n >= 2 ? w[1] : "stat", 0, 0);   /* the server's counts since the last
                                                                              * (with ZT_PROFILE: its profile, on serial) */
     else if (!strcmp(w[0], "redraw")) { zt_redraw_all(); settle(); }

@@ -55,19 +55,22 @@ def key(code, pause=100):
 
 
 def dump(name):
-    return ["moveto %d %d" % (W - 10, H - 10), "dump /home/user/zcal-%s.raw" % name]
+    # CAL_MEM=1: ztgallery's memory line (and with a DIAG=-DMEM_MAP kernel the heap's map) after each picture
+    return ["moveto %d %d" % (W - 10, H - 10), "dump /home/user/zcal-%s.raw" % name] + (["mem all"] if os.environ.get("CAL_MEM") else [])
 
 
 def script(port):
     run = "run /bin/sudo -u user /bin/zenith-calendar -v"
     url = "https://rsa.test:%s/" % port
-    s = ["session", "sleep 1500", "sessionuid 1000", run, "sleep 2500"]
+    mem = ["mem all"] if os.environ.get("CAL_MEM") else []
+    s = ["session", "sleep 1500", "sessionuid 1000"] + mem + [run, "sleep 2500"]
     s += dump("empty")
     # an account: the Calendars window (c), Add account (a): name, server, user, password (Remember ticked)
     s += typ("c") + ["sleep 300"] + typ("a") + ["sleep 300"]
     s += typ("cloud") + key(TAB) + typ(url) + key(TAB) + typ("alice") + key(TAB) + typ(CAL_PW)
     s += dump("form")
-    s += key(RET, 15000)                                  # Add: discovery and the first sync (TLS on a 68020)
+    s += key(RET, 15000) if not mem else key(RET, 6000) + mem + ["sleep 3000"] + mem + ["sleep 6000"]   # Add: discovery
+    #                                                       and the first sync (TLS on a 68020)
     s += dump("month")
     # a new event (n): title, 18:00-20:00, weekly, a place; saved into cloud-personal (the settings' calendar)
     s += typ("n") + ["sleep 400"]
@@ -86,13 +89,13 @@ def script(port):
     s += typ("Holidays") + key(TAB) + typ(url + "feeds/holidays.ics")
     s += dump("subform")
     s += key(RET, 12000)
-    s += ctrl("q", 3000)
+    s += ctrl("q", 3000) + mem
     # the second start, 780 pixels wide: the sync at the start takes the password from the keyring (nothing asked)
     s += [run + " -size 780 560", "sleep 12000"]
     s += dump("month800")
     s += typ("w") + ["sleep 300"] + dump("week800")
     s += typ("d") + ["sleep 300"] + dump("day800")
-    s += ctrl("q", 2000)
+    s += ctrl("q", 2000) + mem
     s += ["key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]     # the Zenith menu: Log out
     print("\n".join(s))
 
