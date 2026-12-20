@@ -332,6 +332,20 @@ static void kid_add(int pid)
     sys_setpgid(pid, pid);
     if (nkids < 16) kids[nkids++] = pid;
 }
+/* the programs that have ended are waited for before every command: a child nobody waits for stays a zombie, and a
+ * zombie keeps all of its memory until then (kernel/proc.c frees a process's memory when it is reaped). Without this
+ * player-test's session held six ended zenith-players' 290-360 KB each and the last one found no 64 KB for its buffer
+ * on the 8 MB machine (2026-12-20) */
+static void kids_reap(void)
+{
+    for (int i = 0; i < nkids; )
+        if (sys_waitnb(kids[i]) != -2)  /* (ended and now freed, or not ours any more) */
+            kids[i] = kids[--nkids];
+        else
+            i++;
+    while (sys_waitnb(-1) >= 0)         /* (a child past the list's 16) */
+        ;
+}
 static void kids_end(void)
 {
     for (int i = 0; i < nkids; i++)
@@ -1009,6 +1023,7 @@ static void command(char *line)
 {
     char *w[10], *p = line;
     int n = 0;
+    kids_reap();
     while (*p && n < 10) {
         while (*p == ' ') p++;
         if (!*p) break;
