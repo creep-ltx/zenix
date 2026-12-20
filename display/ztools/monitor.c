@@ -307,10 +307,14 @@ static void paint_graph(struct zt_w *w, int x0, int y0, int ww, int hh)
     int k = w == graph[1], id = w->win->id, gy = w->y, gh = w->h;
     unsigned bg = zt_th.col[ZC_FIELD], grid = mixc(bg, zt_th.col[ZC_BORDER], 160);
     zt_fill(id, x0, y0, ww, hh, bg);
-    for (int q = 1; q < 4; q++) zt_fill(id, w->x, gy + gh * q / 4, w->w, 1, grid);
+    for (int q = 1; q < 4; q++) zt_fill(id, x0, gy + gh * q / 4, ww, 1, grid);   /* (only the part asked for) */
     int s = w->w / 60 < 1 ? 1 : w->w / 60, n = w->w / s, xr = w->x + w->w - n * s;
     u32 m = k ? (gmax(rx_g) > gmax(tx_g) ? gmax(rx_g) : gmax(tx_g)) : 1;
-    for (int j = 0; j < n; j++) {
+    int j0 = (x0 - xr) / s, j1 = (x0 + ww - xr + s - 1) / s;     /* (the columns that meet it: one, when a column
+                                         * alone is drawn again each second, not all sixty sent to be clipped) */
+    if (j0 < 0) j0 = 0;
+    if (j1 > n) j1 = n;
+    for (int j = j0; j < j1; j++) {
         int i = NG - n + j, x = xr + j * s;
         if (i < NG - ng || i < 0) continue;
         if (!k) {
@@ -338,7 +342,6 @@ static void setp(struct zt_w *w, int max, int v)
     if (!figs_full && w->max == max && w->value == v) return;
     w->max = max;
     zt_set(w, v);
-    zt_draw(w);
 }
 static short gk[2][NG][2];              /* each graph's columns as drawn: their heights (-1: none) */
 static short gn[2], gs[2], gw[2];       /* its columns, their width, the canvas's width when drawn */

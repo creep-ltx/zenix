@@ -147,6 +147,7 @@ static void compute_scale(void)
     zoom = (int)((s64)scale * 100 / 65536);
 }
 static int laid_w = -1, laid_h = -1;
+static int view_dirty;                  /* (the page to be drawn again at the pass's end: once, however often asked) */
 static void relay(int keep_top)         /* the page's scale and size for the view now; the view's height of it */
 {
     laid_w = vw(), laid_h = vh();
@@ -154,8 +155,12 @@ static void relay(int keep_top)         /* the page's scale and size for the vie
     int tw, th;
     if (have && list_of(page, scale, &tw, &th, 0)) { pw = tw; ph = th; }
     else pw = ph = 0;
-    zt_docview_set(view, have ? ph + 4 * U4 : 0, keep_top ? top : 0);
+    int total = have ? ph + 4 * U4 : 0, t = keep_top ? top : 0, most = total - view->h;
+    view->count = total;                /* (the content's height and the line shown: drawn once a pass, view_dirty) */
+    view->top = t > most ? most : t;
+    if (view->top < 0) view->top = 0;
     top = view->top;
+    view_dirty = 1;
 }
 static void set_status(void)
 {
@@ -337,7 +342,7 @@ static void go_page(long pg, int at_end)
     int rh = th_h();                    /* the sidebar follows */
     if ((int)page * rh < side_top) side_top = (int)page * rh;
     if ((int)page * rh + rh > side_top + side->h) side_top = (int)page * rh + rh - side->h;
-    zt_draw(view);
+    view_dirty = 1;
     zt_draw(side);
     set_status();
     say("page %u of %u at %d %%", page + 1, P.npages, zoom);
@@ -360,7 +365,8 @@ static void set_fit(int f, int z)
     int frac = view->count > 0 ? (int)((s64)top * 1000 / view->count) : 0;
     relay(0);
     top = (int)((s64)frac * view->count / 1000);
-    zt_docview_set(view, view->count, top);
+    zt_docview_set(view, view->count, top);     /* (drawn here: not again at the pass's end) */
+    view_dirty = 0;
     top = view->top;
     set_status();
     say("zoom %d %% (%s)", zoom, f == FIT_WIDTH ? "width" : f == FIT_PAGE ? "page" : "set");
@@ -389,8 +395,8 @@ static void show_match(void)
     list_of(page, scale, &w, &h, &t);
     if (!t) return;
     int y = t->y[mfirst[curmatch]];
-    if (y < top || y > top + vh() - 6 * U4) { top = y - vh() / 3; if (top < 0) top = 0; zt_docview_set(view, view->count, top); top = view->top; }
-    zt_draw(view);
+    if (y < top || y > top + vh() - 6 * U4) { top = y - vh() / 3; if (top > view->count - view->h) top = view->count - view->h; if (top < 0) top = 0; view->top = top; }
+    view_dirty = 1;                     /* (moved and drawn once at the pass's end) */
     set_status();
 }
 static void find_next(int dir)
@@ -413,7 +419,7 @@ static void find_next(int dir)
     }
     info(ZTI_INFO, 400, "\"%s\" is not in the document", findbuf);
     say("find \"%s\": none", findbuf);
-    zt_draw(view);
+    view_dirty = 1;
     set_status();
 }
 
@@ -461,7 +467,7 @@ static void chose(const char *p)
     if (!p) return;
     open_doc(p);
     relay(0);
-    zt_draw(view);
+    view_dirty = 1;
     zt_draw(side);
     set_status();
 }
@@ -511,7 +517,7 @@ static void act(int a)
     case A_QUIT: quit = 1; break;
     case A_CANCEL:
         if (bar->text) zt_info(bar, 0, 0, 0, 0, 0);
-        else if (nmatch || findbuf[0]) { nmatch = 0; findbuf[0] = 0; find_f->len = find_f->cur = 0; zt_draw(find_f); zt_draw(view); }
+        else if (nmatch || findbuf[0]) { nmatch = 0; findbuf[0] = 0; find_f->len = find_f->cur = 0; zt_draw(find_f); view_dirty = 1; }
         win->focus = view;
         break;
     }
@@ -572,13 +578,13 @@ static void on_drop(struct zt_win *w, const char *paths)
 static int idle_n;
 static void idle(void)
 {
-    if (vw() != laid_w || vh() != laid_h) { relay(1); zt_draw(view); zt_draw(side); set_status(); }
+    if (vw() != laid_w || vh() != laid_h) { relay(1); view_dirty = 1; zt_draw(side); set_status(); }
     if (strcmp(findbuf, found)) {       /* the find field changed: the marks (the page drawn again only when they do) */
         snprintf(found, sizeof found, "%s", findbuf);
         int was = nmatch;
         find_here();
         if (nmatch) show_match();
-        else if (was) zt_draw(view);
+        else if (was) view_dirty = 1;
         set_status();
     }
     if (++idle_n < 3) return;           /* (the user first: the sidebar and the next page after a pause) */
@@ -663,8 +669,10 @@ int main(int argc, char **argv)
     set_status();
     zt_step(0);
     say("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    while (!quit && zt_step(20) > 0)
+    while (!quit && zt_step(20) > 0) {
         idle();
+        if (view_dirty) { view_dirty = 0; zt_draw(view); }
+    }
     zx_setting_set("fit", fit == FIT_PAGE ? "page" : fit == FIT_ZOOM ? "zoom" : "width");
     char z[12];
     snprintf(z, sizeof z, "%d", zoom);
