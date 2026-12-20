@@ -955,7 +955,7 @@ sb=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCROLLY=0 "SCROLLBOX=sc 120" time
     "file://$T/scrbox.html" 800 2>/dev/null | grep '^rect' | grep 'c02040\|203060\|e0e0f0' | tr ' ' , | tr '\n' ';')
 [ "$sb" = "rect,0,20,784,90,e0e0f0;rect,0,100,784,236,e0e0f0;rect,0,20,784,50,c02040;rect,0,300,100,320,203060;" ]
 check $? "inside a scrolled box: a sticky header at the box's top after what scrolls under it, a fixed box where the view puts it" "$sb"
-# (D114, patch 0037) filter: grayscale, invert, brightness, opacity() on a box's colours (blur is not drawn)
+# (D114, patch 0037) filter: grayscale, invert, brightness, opacity() on a box's colours (D116: blur in steps)
 cat > "$T/filter.html" <<'EOH'
 <!DOCTYPE html><html><head><style>body{margin:0} div{height:20px}</style></head><body>
 <div style="background:#c03020;filter:grayscale(100%)"></div><div style="background:#2050d0;filter:invert(1)"></div>
@@ -964,8 +964,9 @@ cat > "$T/filter.html" <<'EOH'
 EOH
 fl=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/filter.html" 800 2>/dev/null |
     grep '^rect' | awk '$3 < 120 && $4 - $2 == 800 { print $6 }' | tr '\n' ' ')
-[ "$fl" = "ffffff 4d4d4d dfaf2f 601810 df978f c03020 c03020 " ]
-check $? "filter: grayscale, invert, brightness and opacity() drawn on the box's colours, blur and none as the box" "$fl"
+# (D116: blur(2px)'s four steps, of which two are 800 wide)
+[ "$fl" = "ffffff 4d4d4d dfaf2f 601810 df978f df978f cf6357 c03020 " ]
+check $? "filter: grayscale, invert, brightness and opacity() drawn on the box's colours, blur in steps, none as the box" "$fl"
 # (D114) logical properties as a left-to-right page has them (zcssvar.c: Tailwind 4's px-*, py-*, mx-auto), a
 # negative z-index inside an isolate box drawn over that box's background, an SVG's CSS fill
 cat > "$T/logical.html" <<'EOH'
