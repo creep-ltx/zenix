@@ -344,7 +344,8 @@ FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zin
                                   ("ports/netsurf/upstream/libnsutils/COPYING", "netsurf-libnsutils"),
                                   ("ports/netsurf/upstream/libnsgif/COPYING", "netsurf-libnsgif"),
                                   ("ports/netsurf/upstream/libnsbmp/COPYING", "netsurf-libnsbmp"),
-                                  ("ports/netsurf/upstream/libsvgtiny/COPYING", "netsurf-libsvgtiny")],     # (zenith-web's SVG part since D111/D113; zenith-web-js's before)
+                                  ("ports/netsurf/upstream/libsvgtiny/COPYING", "netsurf-libsvgtiny"),     # (zenith-web's SVG part since D111/D113; zenith-web-js's before)
+                                  ("display/ttf/zenix-symbols.LICENSE", "zenix-symbols")],     # (its symbols font, D116)
                    "zenith-web-js": [("ports/netsurf/upstream/quickjs/LICENSE", "quickjs")],     # (NetSurf's and netsurf-switch's GPL-2.0: zenith-web's)
                    "sumi": [("ports/sumi/upstream/LICENSE", "sumi"), ("ports/tui/upstream/LICENSE", "tui")],
                    "maki": [("ports/maki/upstream/LICENSE", "maki"), ("ports/tui/upstream/LICENSE", "maki-tui")],
@@ -451,6 +452,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 "zenith-web": [("f", 0o755, "build:zenith-web.zx", "/bin/zenith-web"),
                                ("f", 0o755, "build:zenith-web-options.zx", "/bin/zenith-web-options"),
                                ("f", 0o644, "build:zenith-web-svg", "/lib/zenith-web/svg"),    # (its SVG part, loaded on demand: d94-render.md 21)
+                               ("f", 0o644, "display/ttf/zenix-symbols.ttf", "/usr/share/fonts/truetype/zenix-symbols.ttf"),   # (its symbols font, read at a page's first symbol: d94-render.md 23)
                                ("f", 0o644, "ports/netsurf/gen/Messages", "/usr/share/zenith-web/Messages"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/default.css", "/usr/share/zenith-web/default.css"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/adblock.css", "/usr/share/zenith-web/adblock.css"),

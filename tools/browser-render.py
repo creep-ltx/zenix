@@ -24,6 +24,30 @@ def font(idx, lines):
     return _fonts[k]
 
 
+# (D116) the symbols font's code points (ports/netsurf/zenix/zsymtab.h) and the font, at the text's em
+SYMS = set(int(v, 16) for v in re.findall(r"0x([0-9A-F]{4})", open(os.path.join(os.path.dirname(os.path.abspath(
+    __file__)), "../ports/netsurf/zenix/zsymtab.h")).read().split("{", 1)[1]))
+
+
+def symfont(lines):
+    k = ("sym", lines)
+    if k not in _fonts:
+        _fonts[k] = ImageFont.truetype(os.path.join(FONTS, "zenix-symbols.ttf"), max(1, round(lines * UPEM / SPAN)))
+    return _fonts[k]
+
+
+def runs(text):
+    """text cut where it goes from the main font to the symbols font: (run, from the symbols font)"""
+    out = []
+    for ch in text:
+        sym = ord(ch) in SYMS
+        if out and out[-1][1] == sym:
+            out[-1][0] += ch
+        else:
+            out.append([ch, sym])
+    return out
+
+
 def boxes(path):
     b = {}
     if not os.path.exists(path):
@@ -109,7 +133,11 @@ def raster(path, png, w):
                     sub = im.crop(clip) if clip[2] > clip[0] and clip[3] > clip[1] else None
                     if sub is not None:
                         d2 = ImageDraw.Draw(sub)
-                        d2.text((x - clip[0], y - clip[1]), m[6], font=t, fill="#" + m[5], anchor="ls")
+                        tx = x - clip[0]
+                        for run, sym in runs(m[6]):   # (D116: the symbols font's characters from it, as zplot.c)
+                            f2 = symfont(zf[1]) if sym else t
+                            d2.text((tx, y - clip[1]), run, font=f2, fill="#" + m[5], anchor="ls")
+                            tx += f2.getlength(run)
                         im.paste(sub, clip[:2])
         except (ValueError, IndexError):
             pass

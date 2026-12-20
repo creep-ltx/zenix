@@ -149,13 +149,17 @@ $(NSB)/libnsjs.a: $(NS_JS_OBJS)
 NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool zset zlogin
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
                -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
-NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
+NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/ttf/ttf.h display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
               user/zkr.h user/krproto.h display/keys.h \
               net/http/http.h display/imgload.h $(LIBC_HDRS)
-NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o $(NSB)/fe/zkr.o
+NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o $(NSB)/fe/zkr.o $(NSB)/fe/ttf.o
 $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) $(if $(and $(ZWEB_MEMPROF),$(filter zmem,$*)),-DZWEB_MEMPROF) -c $< -o $@
+# (D116) the symbols font's glyphs (zplot.c): ttf2font's TrueType reader and rasteriser, run once a glyph and size: -Os
+$(NSB)/fe/ttf.o: display/ttf/ttf.c display/ttf/ttf.h $(LIBC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_PFLAGS) -Os -ffixed-a5 -fno-jump-tables -c $< -o $@
 $(NSB)/fe/http.o: net/http/http.c net/http/http.h $(LIBC_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -c $< -o $@
@@ -268,3 +272,6 @@ ns-sources:
 	@$(foreach f,$(NS_JSCORE_SRCS),echo "src jscore $(NSC)/$(f)";)
 	@$(foreach f,$(NS_QJS_SRCS),echo "src qjs $(f)";)
 	@$(foreach f,$(NS_SVG_SRCS),echo "src svg $(f)";)
+
+# (D116) the package zenith-web carries the symbols font and its licence (tools/mkzup.py)
+$(BUILD)/pkg/list: display/ttf/zenix-symbols.ttf display/ttf/zenix-symbols.LICENSE

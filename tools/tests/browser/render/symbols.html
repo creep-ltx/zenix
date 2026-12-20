@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Symbols in text</title>
+<!-- D116 (docs/d94-render.md section 23): the characters pages use as icons, which the Go fonts lack: drawn from
+     the symbols font (display/ttf/zenix-symbols.ttf) -->
+<style>
+body { font-size: 14px; line-height: 18px }
+.row span { display: inline-block; padding: 2px 4px; background: #eef }
+#menu { font-size: 22px; color: #345 }
+#close { font-size: 18px; color: #c33; border: 1px solid #c33; padding: 0 6px; background: #fff }
+#stars { color: #e8a400; font-size: 16px }
+#big { font-size: 30px; line-height: 36px }
+.ok { color: #2a2 } .no { color: #c22 }
+ul { list-style: none; padding-left: 0 } li { margin: 2px 0 }
+#play { background: #333; color: #fff; padding: 4px 10px; display: inline-block }
+#warn { background: #fff4d0; border-left: 4px solid #e0a000; padding: 4px 8px }
+#arrows a { margin-right: 8px }
+#sp { letter-spacing: 3px }
+</style></head>
+<body>
+<p class="row"><span id="menu">☰</span> <span id="close">✕</span> <span id="more">⋮ ⋯</span></p>
+<p id="stars">★★★★☆ <span style="color:#555;font-size:13px">4 of 5 (128 reviews)</span></p>
+<ul id="list">
+<li id="l1"><span class="ok">✓</span> Free delivery over 200 kr</li>
+<li id="l2"><span class="ok">✔</span> 30 days to return</li>
+<li id="l3"><span class="no">✗</span> No pickup in store</li>
+<li id="l4"><span class="no">✘</span> Not in stock ☐ notify me ☑ done</li>
+</ul>
+<p><span id="play">▶ Play</span> <span id="pause">⏸</span> ● Live ○ off ◆ ◇ ■ □ ▲ ▼ ◀ ▸ ▾</p>
+<p id="warn">⚠ Your session ends in 5 minutes. ⚡ Quick ℹ info</p>
+<p id="arrows"><a href="#">↖ up left</a><a href="#">↗</a><a href="#">⇒ next</a><a href="#">⇐</a><a href="#">↩ undo</a><a href="#">↻ again</a><a href="#">➜ go</a><a href="#">❯</a></p>
+<p id="misc">♥ ♡ ♠ ♣ ♦ ☀ ☁ ☂ ☎ ✉ ✎ ⚙ ☺ ♪ ♫ ∞ ≈ ⌘ ⏎ ✳ ✱ ❤</p>
+<p id="big">☰ ✓ ★ ⚠ ▶</p>
+<p id="sp">✓ spaced ✗ out</p>
+</body></html>

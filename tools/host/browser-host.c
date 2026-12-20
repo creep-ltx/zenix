@@ -401,6 +401,8 @@ static struct gui_layout_table layout = { .width = l_width, .position = l_positi
 struct zf { struct ttf t; unsigned char *d; int hi, lo; struct { int lines, em64; int adv[256], a64[256]; } c[8]; int nc; };
 static int zfrac = 1;                   /* (D107) zplot.c's 1/64 pixel and stretch (a server with DPYCAP_FRAC); ZFRAC=0 off */
 static struct zf zfs[3];                /* go, go-medium, go-mono */
+#include "zsym.h"
+static struct zf zsym;                  /* (D116) the symbols font (zenix-symbols.ttf), read with the Go fonts */
 static int zq = 2;
 static bool zf_load(struct zf *f, const char *dir, const char *name)
 {
@@ -471,6 +473,14 @@ static int zf_cw(const plot_font_style_t *fs, const char *s, size_t n, size_t *i
     int kk = zfrac ? zfont_stretch((long)fs->size * zq / 2, PLOT_STYLE_RADIX, lines) : 2048;
     if (c < 256) return c == 0xAD ? 0 : zfrac ? zfont_step(t[256 + c], kk) : t[c] * 64;   /* (D102: a soft hyphen
                                                  * takes no room, as zplot.c; t + 256: the a64 table) */
+    if (c >= 0x2000 && c < 0x3000 && zsym_is(c) && zsym.d) {     /* (D116) the symbols font's, as zplot.c */
+        unsigned g = ttf_index(&zsym.t, c);
+        int a, l;
+        if (g && !ttf_hmetrics(&zsym.t, g, &a, &l)) {
+            int a64 = zsym_a64(a, zsym.t.upem, zsym_em64(lines));
+            return zfrac ? zfont_step(a64, kk) : (a64 + 32) >> 6 << 6;
+        }
+    }
     int w = zf_adv(&zfs[fs->family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : fs->weight >= 600 ? 1 : 0], *em, c) * 64;
     return zfrac ? zfont_step(w, kk) : w;
 }
@@ -845,6 +855,8 @@ int main(int argc, char **argv)
             printf("error fonts\n");
             return 1;
         }
+        if (!getenv("ZSYM") || *getenv("ZSYM") != '0')     /* (D116; ZSYM=0: without it, as before) */
+            if (!zf_load(&zsym, getenv("ZFONTS"), "zenix-symbols")) zsym.d = 0;
         if (getenv("SCALE")) zq = atoi(getenv("SCALE")) / 50;
         if (zq < 2) zq = 2;
         t.layout = &zlayout;

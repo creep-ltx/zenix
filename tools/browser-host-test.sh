@@ -1023,6 +1023,14 @@ bs=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host-js" "
 [ "$bs" = "title len 0 k 7 ts function(){return 1} long true 300" ]
 check $? "a 17 KB inline script's text emptied once run (its global kept), toString() of a short function its source, of a long one native code" "$bs"
 
+# (D116) the symbols font: a character the Go fonts lack (here a menu bar and a check) takes its advance from
+# display/ttf/zenix-symbols.ttf, as zplot.c measures it (ZSYM=0: Go's box, 8 pixels, as before)
+printf '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;font-size:14px} span{display:inline-block}</style></head><body><span id="m">\xe2\x98\xb0\xe2\x9c\x93</span> <span id="t">ab</span></body></html>' > "$T/sym.html"
+sy=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZFONTS="$PWD/display/ttf" BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/sym.html" 800 2>/dev/null | grep '^box [mt] ' | cut -d' ' -f2,5 | tr '\n' ' ')
+sy0=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZFONTS="$PWD/display/ttf" ZSYM=0 BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/sym.html" 800 2>/dev/null | grep '^box [mt] ' | cut -d' ' -f2,5 | tr '\n' ' ')
+[ "$sy" = "m 25 t 16 " ] && [ "$sy0" = "m 17 t 16 " ]
+check $? "the symbols font: a menu bar and a check measured from it (25 pixels at 14 px; 17, two boxes, without it)" "$sy / $sy0"
+
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after
 # free, double free or wild free under the sanitizers (libcss freed a parent's bloom filter after a failed selection:
