@@ -886,3 +886,10 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   window's damage, drawn at the end of the pass. Several asks in one pass (zt_docview_set, then the program's own
   zt_draw, as zenith-pdf did) draw once. Found in ztools-test's log: zenith-pdf rendered its first page three times
   before it was shown (about 6.5 s each in FS-UAE) and twice after a find or a zoom. Other widgets still draw at once.
+
+### 11.16 Verified (2026-12-20, FS-UAE fast mode)
+
+- ztools-test PASS, 44 checks, with every converted tool (look, help, pdf, calc, monitor, software, archive, shot) in
+  the three themes and at 640 x 256, from the tree at 50a0fc35 (before the merge of main and the canvas change).
+- zt-draw-check PASS (61 functions to convert).
+- zmail-test fails the same ten checks on main (TLS out of memory on the 8 MB machine: not D112's).
