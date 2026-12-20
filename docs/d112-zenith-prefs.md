@@ -809,3 +809,27 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 - **Alt and a letter in keys files**: `<M-a>`..`<M-z>` (display/keys.h `KM_MA` 360-385, claimed in docs/claims.md),
   read by keys_code from the letter's raw key (q..p, a..l, z..m: the same places on every Amiga keymap), so the
   keymap's Alt characters (å, ø ...) do not hide them. The browser can bind `<M-o>` to Options.
+
+### 11.12 Step 10, first part: zenith-look (2026-12-20)
+
+- display/ztools/look.c (15,952 bytes), made of kit classes only (D112 10.4 I): the categories as a list at the left
+  (Text, Spacing, Frames, Lists, Colours, Windows, Top bar, Themes), each one's rows a page at the right (a label and
+  a segment or a field; the colours a table of the 22 roles with a field, Set and Theme's; the themes a list with Use
+  and a name field with Save as theme), a sample (two buttons, a field, a check box, a list) in a group under them,
+  a status line with Undo and Defaults. A segment counts when clicked, a field on Return (empty: the default line
+  removed). Each change: `zt_settings_lines` with the row's key, then SIGHUP to the session (as Settings does), so
+  every running program, Look too, draws in the new look.
+- `zenith-look PROGRAM`: the keys are `@PROGRAM key` (4.2); the session-only rows (title bar, top bar) and the
+  Windows, Top bar and Themes categories are hidden; Defaults removes that program's lines only.
+- Undo writes back the file as the window found it (beside it and renamed over it); Defaults removes the rows' and the
+  colours' lines.
+- Save as theme: `~/.local/share/zenith/themes/NAME/theme` with `format 2`, `name`, `base` (the theme in use) and the
+  global look lines (fonts, colours, backgrounds, spacing, styles; not the top bar's: the session's own).
+- The kit exports the colours' role names (`zt_colname`, libzt.exports; theme.c's one table).
+- Settings' Appearance pane: a button "More look settings" starts it; the launcher has Look (display/zenith/apps/
+  look.app). The Makefile (the main session's file: three lines, flagged), tools/mkzup.py, tools/zenith-install.sh
+  and tools/zup-host-test.sh list it.
+- Not yet: the session's `look` key action, the "For" choice inside the window (a program is chosen on the command
+  line now), the background lines (set by their lines; listed in the man page's NOTES), the sample following one
+  program's lines (`zt_look_as`), a theme's preview picture.
+- Test: tools/ztools-check.py's `look` part (a font set and undone, one program's font and its Defaults); not run yet.

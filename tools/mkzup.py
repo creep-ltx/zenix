@@ -398,6 +398,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                            ("f", 0o755, "build:zenith-software.zx", "/bin/zenith-software"),
                            ("f", 0o755, "build:zenith-mdview.zx", "/bin/zenith-mdview"),
                            ("f", 0o755, "build:zenith-help.zx", "/bin/zenith-help"),
+                           # D112 4.7: the look
+                           ("f", 0o755, "build:zenith-look.zx", "/bin/zenith-look"),
                            # D71 batch 2: archives, network places, the PDF viewer
                            ("f", 0o755, "build:zenith-archive.zx", "/bin/zenith-archive"),
                            ("f", 0o755, "build:zenith-connect.zx", "/bin/zenith-connect"),

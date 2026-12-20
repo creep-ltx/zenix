@@ -184,7 +184,8 @@ enum { I_NONE, I_THEME, I_ACCENT, I_WALLKIND, I_WALLCOL, I_WALLPATH, I_WALLFIT, 
        I_MSPEED, I_MACC, I_MBUTTONS, I_MDCLICK, I_MTEST, I_DATE, I_TIME, I_SETCLOCK, I_SNTP, I_SNTPNOW, I_BEEP,
        I_HOSTNAME, I_PASSWD, I_STARTADD, I_STARTDEL, I_UNDO, I_CLOCK,
        I_TZ, I_CDATE, I_CORDER, I_CHOURS, I_CSECS, I_CWEEK, I_WSTART,     /* (D73: the clock's) */
-       I_KRDEL, I_KROLD, I_KRNEW };                                       /* (D75: the keyring's) */
+       I_KRDEL, I_KROLD, I_KRNEW,                                         /* (D75: the keyring's) */
+       I_LOOK };                                                          /* (D112: zenith-look) */
 struct row {
     u8 kind, id, pane, idx;             /* idx: I_STARTDEL's entry */
     short y, h;                         /* placed in the pane's scrolled content */
@@ -634,6 +635,7 @@ static void build_pane(int p)
         add(RK_CHOICE, I_SCALE, "Interface scale", 0);
         add(RK_TOGGLE, I_SHADOWS, "Soft shadows", 0);
         add(RK_CHOICE, I_DRAG, "Moving windows", 0);
+        add(RK_BUTTON, I_LOOK, "", "More look settings");
         add(RK_BUTTON, I_UNDO, "", "Undo this pane's changes");
         break;
     case P_DISPLAY:
@@ -1231,6 +1233,11 @@ static void button(int id, int idx)
     case I_BEEP: {
         char *av[] = { "/bin/beep", 0 };
         say(sys_spawn(av[0], av, 0) < 0 ? "beep could not be run" : "A test sound");
+        break;
+    }
+    case I_LOOK: {                      /* (D112 4.7: the look's every line, its own program) */
+        char *av[] = { "/bin/zenith-look", 0 };
+        say(sys_spawn(av[0], av, 0) < 0 ? "zenith-look could not be started" : "Look started");
         break;
     }
     case I_PASSWD: {

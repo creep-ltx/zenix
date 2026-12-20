@@ -37,11 +37,12 @@ const char *const zt_iconname[ZI_N] = {
     "mail",                                                                                               /* D77 */
     "chat",                                                                                     /* D77 (zenith-irc) */
 };
-static const char *const colname[ZC_N] = {
+const char *const zt_colname[ZC_N] = {        /* (D112: exported, zenith-look lists them) */
     "desktop", "window", "text", "text-dim", "accent", "accent-text", "select", "select-text", "field", "field-text",
     "border", "panel", "panel-text", "title-active", "title-inactive", "title-text", "title-text-inactive",
     "danger", "ok", "warn", "shadow", "group",
 };
+#define colname zt_colname
 /* Daylight's colours: a theme that cannot be read still leaves a readable kit */
 static const unsigned defcol[ZC_N] = {
     0x5B7A99, 0xF4F5F7, 0x1E2329, 0x636C78, 0x2F6FDB, 0xFFFFFF, 0xD6E4FB, 0x1E2329, 0xFFFFFF, 0x1E2329,

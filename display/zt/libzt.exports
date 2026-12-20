@@ -259,3 +259,4 @@ zt_docview
 zt_docview_set
 zt_accept_drops
 zt_rows
+zt_colname

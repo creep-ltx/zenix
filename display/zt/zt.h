@@ -347,6 +347,7 @@ struct zt_win *zt_choose(const char *title, const char *dir, const char *name, i
 
 /* ---- the program ---- */
 extern struct zt_theme zt_th;           /* the theme in use */
+extern const char *const zt_colname[ZC_N];   /* (D112) the colours' role names, as "colour-ROLE" lines say them */
 extern struct zt_look zt_lk;            /* (D112) the look in use: zt_th's companion, filled by the kit's theme load */
 extern struct dpycaps zt_caps;
 extern struct dpyfont zt_font[ZF_N];    /* the theme's fonts (their ids in the server's table) */

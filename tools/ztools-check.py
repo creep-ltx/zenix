@@ -297,7 +297,20 @@ def help_(theme, w, h):
     return s
 
 
-TOOLS = {"calc": calc, "monitor": monitor, "shot": shot, "software": software, "mdview": mdview, "help": help_,
+def look(theme, w, h):
+    # D112 4.7: a font for every program (Tab: from the categories to the first row's field), undone; then one
+    # program's own font and Defaults for it (its lines only)
+    s = ["run /bin/zenith-look -v -at 40 50 -size %d %d" % (min(620, w - 80), min(400, h - 90)), "sleep 3500"]
+    s += key(0x42, None, 400) + typ("Go 12\n") + ["sleep 3000"]
+    s += dump("look-%s-font" % theme, w, h)
+    s += ctrl("z") + ["sleep 2500"] + ctrl("q") + ["sleep 800"]
+    s += ["run /bin/zenith-look -v -at 40 50 -size %d %d zenith-edit" % (min(620, w - 80), min(400, h - 90)), "sleep 3500"]
+    s += key(0x42, None, 400) + typ("Go 12\n") + ["sleep 1500"]
+    s += ctrl("d") + ["sleep 1500"] + ctrl("q") + ["sleep 800"]
+    return s
+
+
+TOOLS = {"calc": calc, "look": look, "monitor": monitor, "shot": shot, "software": software, "mdview": mdview, "help": help_,
          "archive": archive, "connect": connect, "pdf": pdf}
 
 
@@ -311,6 +324,12 @@ def script(theme, w, h, tools):
 
 def checks(out, serial, tools):
     log = open(serial, errors="replace").read()
+    if "look" in tools:
+        check("zenith-look: set font-ui Go 12" in log, "look: a font for every program written (font-ui Go 12)")
+        check("zenith-look: undo: the settings as they were" in log, "look: Undo put the settings file back")
+        check("zenith-look: set @zenith-edit font-ui Go 12" in log, "look: one program's own font (@zenith-edit font-ui)")
+        check("zenith-look: defaults: 38 keys removed for zenith-edit" in log,
+              "look: Defaults removed that program's look lines only (38 keys: 16 rows and 22 colours)")
     if "calc" in tools:
         n = log.count("zenith-calc: = 12*(3+4)-5/2 -> 81.5")
         check(n >= 1, "calc: 12*(3+4)-5/2 = 81.5 (%d runs)" % n)
