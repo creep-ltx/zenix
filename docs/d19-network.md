@@ -1081,6 +1081,17 @@ FS-UAE test through `zenix-slirp`. The owner's how-to: `docs/network-serial.md`.
    where 6-11 KB a call were lost before; the measurements and the console's yield point: d20-telnet.md, "As built:
    section 6".
 
+**The receive rate (fix-idle-slip, 2026-12-20; FS-UAE figures, not hardware):** `tools/slip-test.sh r` fetches
+200 KB with 4 MB of fast RAM (netd's large profile). Before: 2,630-2,900 bytes/s, with 33-45 of about 220 frames
+damaged (each a few bytes short; TCP then waited to send them again); the 100 KB of part s on the chip-only machine
+8,264-8,298 bytes/s with 2-4 damaged frames. The bytes were lost before the interrupt took them: zenix-slirp wrote
+them, the handler never saw them, and neither ring counted a loss. The cause was the interrupt held off: netd's
+`write` of a frame copied it into the send ring with the interrupts masked (about 220 microseconds a 32-byte piece
+on FS-UAE's 68EC020 with its fast RAM at 0x200000; a whole frame far longer), and FS-UAE hands a waiting byte over
+every 64 microseconds. After (architecture.md section
+2, "Nothing long runs at level 7"): 10,700 bytes/s, no damaged frame (the line's 11,520 bytes/s less the headers and
+SLIP's escapes); part r checks at least 10,000. netd is also woken once a frame instead of per byte.
+
 Sizes (*measured* 2026-10-27): the kernel 150,356 -> 150,536 bytes (28,664 left on the RAM floppy, 4,088 on the mount
 tests' floppy: no RAM-disk change needed); netd 72,392 bytes of code (the files 80,900); `ifconfig` 13,196 bytes,
 `route` 9,668, `ping` 14,160; `init` 9,092 -> 9,928 bytes (`ifup -a`). **Free memory with one login, the network

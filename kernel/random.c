@@ -309,14 +309,18 @@ void rnd_work(void)
 {
     u16 buf[RQ];
     u32 n = 0, cr = 0;
-    u16 s = irq_save();
-    while (rq_tail != rq_head) {
-        u8 t = rq_tail;
+    /* the one consumer: the producers (rnd_isr, masked) only move the head, so the samples are taken up to the head
+     * as it was and the tail moved after, with the interrupts open (masked, the copy kept the serial port's byte
+     * waiting longer than its 87 microseconds on a 68020, fix-idle-slip) */
+    u8 t = rq_tail, h = rq_head;
+    __asm__ volatile("" ::: "memory");  /* (the samples after the head they belong to) */
+    while (t != h) {
         buf[n++] = rq[t];
         cr += rq_cr[t];
-        rq_tail = (u8)((t + 1) % RQ);
+        t = (u8)((t + 1) % RQ);
     }
-    irq_restore(s);
+    __asm__ volatile("" ::: "memory");
+    rq_tail = t;
     if (n) {
         u32 tk = ticks;
         b2s_update(&pool, &tk, 4);      /* when the batch was taken, uncredited */

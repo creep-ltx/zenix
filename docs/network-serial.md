@@ -81,8 +81,9 @@ runs at 115,200 baud, so at best about 11 KB a second; plenty for a terminal, sl
 - `ping` gets no answer: `zenix-slirp` counts the frames it got at its end ("frames in N" when you stop it); none
   means the cable or the port is wrong (swap transmit and receive: the cable must be a null-modem one).
 - `dmesg | grep netd` shows what the network server did ("netd: sl0 up: SLIP on /dev/ttyS0 at 115200, 10.0.2.15").
-- "serial: N bytes lost (input ring full)" in `dmesg`: the Amiga was too busy to read the line for a while; TCP sends
-  those bytes again, so only speed suffers.
+- "serial: N bytes lost (input ring full), M (overrun)" in `dmesg`: the Amiga was too busy to read the line for a
+  while (N: its ring was full), or a byte came before the one before it was taken (M: Paula's overrun bit; the
+  interrupt was held off too long); TCP sends those bytes again, so only speed suffers.
 - `ifup` says "/etc/network/interfaces must belong to root ...": make it root's with `chown root
   /etc/network/interfaces` and `chmod 644 /etc/network/interfaces`.
 

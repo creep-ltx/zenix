@@ -75,6 +75,16 @@ it. Only the filesystems and the disk are servers (DESIGN.md, "Where the decisio
   shares level 2 with the CIAs; the IDE interrupt itself is never wanted (the drivers poll), and no disk wait runs
   with level 2 masked (a keyboard that gets no handshake for 143 ms resyncs and, after about ten keys, drops them):
   IDE masks levels 1-2 only around each sector's 256 data words and the acknowledge, the A3000's SCSI not at all.
+  **Nothing long runs at level 7 while the serial port receives** (fix-idle-slip, 2026-12-20): a byte at 115,200 baud
+  lasts 87 microseconds and Paula holds one, so the receive interrupt must come within that. The serial send copies
+  into its ring with the interrupts open (the one producer while a program owns the port) and gives Paula at most two
+  bytes a masked call (all she holds); `rnd_work` takes its samples unmasked (one consumer). Masked, a 1 KB SLIP
+  frame's copy kept the interrupt waiting far longer than a byte on FS-UAE's 68EC020 (an E-clock probe around
+  `irq_save`/`irq_restore`, not kept), and SLIP lost a few bytes in every few frames. The task switch still runs at
+  level 7 (110-175 microseconds there by the same probe): running it at level 4 changed nothing measurable in FS-UAE
+  (the same 10,850 bytes/s with and without), so it was left alone; it is the next place to look if a real A1200
+  says "overrun". Paula's overrun bit is counted and said on the kernel log ("serial: N bytes lost (input ring
+  full), M (overrun)").
 - **IDE** (`kernel/ide.c`). The machine is decided before any IDE register is touched (the hardware hand-off note,
   2026-10-23, items I1-I4, I7, I9, I10): a Ramsey chip (version 0x0D/0x0F at `0xDE0043`: A3000/A4000) means the A4000
   port at `0xDD2020` only; otherwise the Gayle ID - after a check that `0xDE1000` is not a mirror of the custom chips
@@ -2319,7 +2329,9 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
 - **Input path: interrupts queue, `kwork` works** (`kernel/main.c`, audit B4/B5). The interrupt handlers do
   only what cannot wait: the keyboard handler (`kbd_isr`) reads the byte, answers the keyboard's handshake and puts
   the raw code into a 128-slot ring; the serial handler (`serial_rx_isr`, level 5) moves each byte from Paula into a
-  1024-byte ring; the 100 Hz tick asks for work while a key is held (repeat).
+  1024-byte ring (and asks for work at once, except for SLIP: netd's reader is woken at a frame's END byte or a
+  half-full ring, not per byte, since its turn costs far more than a byte time); the 100 Hz tick asks for work while
+  a key is held (repeat).
   Each ring has one producer and one consumer, so no lock: the producer fills the slot, then moves `head`; the
   consumer reads it, then moves `tail`. A full ring drops the new input and counts it; `kwork` reports the count on
   the kernel log (`dmesg`: "kbd: N key codes lost", "serial: N bytes lost"; after lost key codes the held modifiers
