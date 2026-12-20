@@ -121,7 +121,7 @@ def chipserial():
     s = ["wait zenix:/# 150", "sleep 2"]
     s += send("export HOME=/root") + send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
     s += send("/bin/ztgallery -s /root/rt/c.txt &") + ["wait shown.in 1500", "sleep 30", "shot chip"]
-    s += ["wait zenith: leaving 1500", "sleep 8"] + mark(3, "sync") + ["sleep 2", "shot end"]
+    s += ["wait ztgallery: end 1500", "sleep 8"] + mark(3, "sync") + ["sleep 2", "shot end"]
     print("\n".join(s))
 
 
