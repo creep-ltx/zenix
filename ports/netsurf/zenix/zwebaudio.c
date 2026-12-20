@@ -38,7 +38,6 @@
 static struct jsthread *owner;          /* the page that has the stream */
 static unsigned rate;
 static unsigned long long frames;
-static signed char *buf;                     /* interleaved bytes for one pull */
 static signed char *ring;               /* (D118) interleaved bytes: rlen frames from rhead, rcap in all */
 static unsigned rcap, rhead, rlen;
 static unsigned gap_ms;                 /* (D118) the longest recent wait between two ticks, decaying */
@@ -49,7 +48,7 @@ static unsigned ahead_ms(void);
 
 /* (-v, D103) the pump's figures every 10 s: its ticks, the longest wait between two (the window busy elsewhere: a
  * frame's script, its picture), the frames the page rendered and the time its mixer took */
-static struct { uint64_t since, last, js_us, wr_us, tk_us; unsigned ticks, gap_ms, feeds, waits; unsigned long frames; } st;
+static struct { uint64_t since, last, js_us, wr_us, tk_us, cv_us; unsigned ticks, gap_ms, feeds, waits; unsigned long frames; } st;
 static void stat_tick(uint64_t now)
 {
     if (!st.since) st.since = now;
@@ -61,9 +60,9 @@ static void stat_tick(uint64_t now)
     st.ticks++;
     if (now - st.since >= 10000000u) {
         zweb_log("audio: %u ticks in %lu ms (%lu ms in them, the longest wait %u ms), %lu frames rendered in %lu ms "
-                 "of script, %u writes waited (%lu ms writing), %u fed from scripts, %u ms ahead", st.ticks,
+                 "of script (%lu ms made bytes), %u writes waited (%lu ms writing), %u fed from scripts, %u ms ahead", st.ticks,
                  (unsigned long)((now - st.since) / 1000), (unsigned long)(st.tk_us / 1000), st.gap_ms, st.frames,
-                 (unsigned long)(st.js_us / 1000),
+                 (unsigned long)(st.js_us / 1000), (unsigned long)(st.cv_us / 1000),
                  st.waits, (unsigned long)(st.wr_us / 1000), st.feeds, ahead_ms());
         st.since = now;
         st.ticks = st.gap_ms = 0;
@@ -71,7 +70,7 @@ static void stat_tick(uint64_t now)
         st.js_us = 0;
         st.wr_us = 0;
         st.feeds = st.waits = 0;
-        st.tk_us = 0;
+        st.tk_us = st.cv_us = 0;
     }
 }
 
@@ -82,8 +81,6 @@ static void stop(void)
         zaudio_close();
     }
     owner = 0;
-    free(buf);
-    buf = 0;
     free(ring);
     ring = 0;
     rcap = rhead = rlen = 0;
@@ -109,20 +106,24 @@ static const float *floats(JSContext *ctx, JSValueConst a, size_t *n)
 /* a sample of a Float32Array as a signed byte, v * 127 cut towards 0 (+-127 from +-1 on, NaN 0), in integers from
  * the float's bits: typed arrays keep their elements little-endian on every CPU (Zenix patch 0012), and a 68020
  * without an FPU took a soft-float compare and multiply a sample (D118: ~0.1 ms a frame of two, the pump's most) */
-static signed char byte(const float *p)
+static inline __attribute__((always_inline)) signed char byte(const float *p)
 {
-    const unsigned char *b = (const unsigned char *)p;
-    uint32_t u = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+    uint32_t u = *(const uint32_t *)(const void *)p;    /* (a Float32Array's elements are 4-aligned) */
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    u = (u >> 24) | ((u >> 8) & 0xFF00u) | ((u << 8) & 0xFF0000u) | (u << 24);     /* (three rotates on the 68k) */
+#endif
     unsigned e = (u >> 23) & 0xFF;
     int v;
-    if (e == 0xFF && (u & 0x7FFFFF))
-        return 0;                       /* (NaN) */
+    if (e < 120)
+        return 0;                       /* (|v| < 1/128: under one step) */
     if (e >= 127)
-        v = 127;                        /* (|v| >= 1, infinities) */
-    else if (e < 120)
-        v = 0;                          /* (|v| < 1/128: under one step) */
-    else                                /* (the mantissa with its 1, times 127, shifted by the exponent) */
-        v = (int)((((u & 0x7FFFFF) | 0x800000) * 127u) >> (150 - e));
+        v = e == 0xFF && (u & 0x7FFFFF) ? 0 : 127;     /* (|v| >= 1 and infinities; NaN 0) */
+    else {                              /* (the mantissa with its 1, times 127 (by a shift and a subtract: no
+                                         * mulu.l), shifted by the exponent) */
+        uint32_t m = (u & 0x7FFFFF) | 0x800000, t = m << 7;
+        __asm__("" : "+d"(t));          /* (kept a shift and a subtract: gcc would make it a 32-bit multiply) */
+        v = (int)((t - m) >> (150 - e));
+    }
     return (signed char)(u & 0x80000000u ? -v : v);
 }
 
@@ -251,19 +252,16 @@ static void tick(void *p)
             JS_FreeValue(ctx, b);
         }
         size_t n = (size_t)room;
-        if (!buf && !(buf = malloc(2 * PULL_MAX))) {
-            JS_FreeValue(ctx, r);
-            break;
-        }
+        uint64_t c0 = zweb_clock_us();
+        signed char *o = ring + 2 * ((rhead + rlen) % rcap), *end = ring + 2 * (size_t)rcap;
         for (size_t i = 0; i < n; i++) {                /* (nothing rendered: silence keeps the time going) */
-            buf[2 * i] = l && i < nl ? byte(&l[i]) : 0;
-            buf[2 * i + 1] = rr && i < nr ? byte(&rr[i]) : buf[2 * i];
+            o[0] = l && i < nl ? byte(&l[i]) : 0;
+            o[1] = rr && i < nr ? byte(&rr[i]) : o[0];
+            if ((o += 2) == end)
+                o = ring;
         }
+        st.cv_us += zweb_clock_us() - c0;
         JS_FreeValue(ctx, r);
-        for (size_t i = 0, at = (rhead + rlen) % rcap; i < n; i++, at = at + 1 == rcap ? 0 : at + 1) {
-            ring[2 * at] = buf[2 * i];
-            ring[2 * at + 1] = buf[2 * i + 1];
-        }
         rlen += (unsigned)n;
         frames += n;
         if (drain() < 0)
