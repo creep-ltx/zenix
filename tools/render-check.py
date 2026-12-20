@@ -95,10 +95,26 @@ def sitescript(url):
 
 def siteserial():
     s = ["wait zenix:/# 150", "sleep 2"]
-    s += send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
+    s += send("export HOME=/root") + send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
     s += send("/bin/ztgallery -fb %dx%dx4 -s /root/rt/site.txt" % (W, H)) + ["wait zenith: leaving 6000", "sleep 8"]
     s += mark(2, "sync")
     s += ["sleep 2", "shot end"]
+    print("\n".join(s))
+
+
+def chipscript(hp):
+    """RT_CHIP: the chipset's screen (no card): the viewer in mode 1, the screen's own pens"""
+    page = "http://10.0.2.2:%s/index.html" % hp
+    s = ["session", "sleep 1500", "run /bin/zenith-web-remote -v %s" % page, "sleep 400000"]
+    s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    print("\n".join(s))
+
+
+def chipserial():
+    s = ["wait zenix:/# 150", "sleep 2"]
+    s += send("export HOME=/root") + send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
+    s += send("/bin/ztgallery -s /root/rt/c.txt &") + ["wait shown.in 1500", "sleep 30", "shot chip"]
+    s += ["wait zenith: leaving 1500", "sleep 8"] + mark(3, "sync") + ["sleep 2", "shot end"]
     print("\n".join(s))
 
 
@@ -112,7 +128,7 @@ def mark(n, cmd, secs=120):
 
 def serial():
     s = ["wait zenix:/# 150", "sleep 2"]
-    s += send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
+    s += send("export HOME=/root") + send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
     s += send("/bin/ztgallery -fb %dx%dx4 -s /root/rt/s.txt" % (W, H)) + ["wait zenith: leaving 4000", "sleep 8"]
     s += mark(1, "sync")
     s += ["sleep 2", "shot end"]
@@ -169,6 +185,10 @@ if __name__ == "__main__":
         script(sys.argv[2])
     elif sys.argv[1] == "serial":
         serial()
+    elif sys.argv[1] == "chipscript":
+        chipscript(sys.argv[2])
+    elif sys.argv[1] == "chipserial":
+        chipserial()
     elif sys.argv[1] == "sitescript":
         sitescript(sys.argv[2])
     elif sys.argv[1] == "siteserial":

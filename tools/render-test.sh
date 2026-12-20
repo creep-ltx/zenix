@@ -11,6 +11,8 @@
 # the screenshots and the server's log, and says the frames' times and bytes (an emulator's figures).
 # RT_SITE=URL: a second boot (64 MB on Zorro III) shows that live site externally, then natively (F7), and keeps
 # Firefox's own picture (OUT/rt-site-firefox.png): the side-by-side pictures (GET only). RT_ONLY=site: that boot alone.
+# RT_CHIP=1: a boot on the chipset's screen (no card, 4 MB of fast RAM): the test page in mode 1 (OUT/rc-chip.png);
+# RT_ONLY=chip: that boot alone.
 # Screenshots: OUT/rt-*.png, copied to ZT_SHOTS as render-*.png when set.
 # usage: tools/render-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests; needs Go and Firefox)
 cd "$(dirname "$0")/.." || exit 1
@@ -47,6 +49,10 @@ D=$OUT/data
 rm -rf "$D"; mkdir -p "$D"
 python3 tools/render-check.py script "$P1" > "$D/s.txt" || exit 1
 python3 tools/render-check.py serial > "$OUT/rt-script.txt" || exit 1
+if [ -n "$RT_CHIP" ]; then
+    python3 tools/render-check.py chipscript "$P1" > "$D/c.txt" || exit 1
+    python3 tools/render-check.py chipserial > "$OUT/rc-script.txt" || exit 1
+fi
 if [ -n "$RT_SITE" ]; then
     python3 tools/render-check.py sitescript "$RT_SITE" > "$D/site.txt" || exit 1
     python3 tools/render-check.py siteserial > "$OUT/rs-script.txt" || exit 1
@@ -65,7 +71,7 @@ printf '# the render test\npc 10.0.2.2:%s %s\n' "$P2" "$(cat "$S/token")" > "$D/
 R=ports/netsurf/upstream/netsurf/resources
 {
     echo "mkdir /root/rt"; echo "mkdir /etc/network"
-    for f in s.txt setup.sh site.txt; do [ -f "$D/$f" ] && echo "write $D/$f /root/rt/$f"; done
+    for f in s.txt setup.sh site.txt c.txt; do [ -f "$D/$f" ] && echo "write $D/$f /root/rt/$f"; done
     echo "rm /etc/network/interfaces"; echo "write $D/interfaces /etc/network/interfaces"
     echo "rm /etc/hosts"; echo "write $D/hosts /etc/hosts"; echo "sif /etc/hosts mode 0100644"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
@@ -91,9 +97,18 @@ debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 sed '/^\[fs-uae\]/a network_card = a2065' fsuae/a1200-020-fast.fs-uae > "$OUT/a2065.fs-uae"
 ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py \
     "$OUT/a2065.fs-uae" "$OUT/rt.fs-uae" || exit 1
-if [ "$RT_ONLY" != site ]; then
+if [ "$RT_ONLY" != site ] && [ "$RT_ONLY" != chip ]; then
     ZOOMOUT=0 SHOT_LIMIT=4000 timeout -k 20 4100 python3 tools/shot.py "$OUT/rt.fs-uae" "$OUT/rt-script.txt" "$OUT/rt" \
         >"$OUT/shot.log" 2>&1
+fi
+if [ -n "$RT_CHIP" ]; then        # (RT_CHIP=1: the chipset's screen, no card: a stock A1200 with 4 MB of fast RAM)
+    ZENIX_FSUAE_SET="cpu=68020;fast_memory=4096" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py \
+        "$OUT/a2065.fs-uae" "$OUT/rc.fs-uae" || exit 1
+    ZOOMOUT=0 SHOT_LIMIT=3000 timeout -k 20 3100 python3 tools/shot.py "$OUT/rc.fs-uae" "$OUT/rc-script.txt" "$OUT/rc" \
+        >"$OUT/shot-chip.log" 2>&1
+    tr -d '\r' < "$OUT/rc.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$OUT/rc-serial-all.txt"
+    grep -a -E 'zenith-web-remote: ' "$OUT/rc-serial-all.txt" | sed 's/^/  chip: /' | head -40
+    [ "$RT_ONLY" = chip ] && exit 0
 fi
 if [ -n "$RT_SITE" ]; then
     ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=65536" ZENIX_BUILD="$B" python3 tools/fsuae_conf.py \
