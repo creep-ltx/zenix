@@ -154,6 +154,18 @@ int qjs_platform_thread_ok(struct jsheap *heap)
 
 int qjs_platform_interrupt(struct jsheap *heap, uint64_t ran)
 {
+    /* (D118) QuickJS's polls between interrupts kept to about every 10-40 ms of script, so the sound below is fed in
+     * time on a 68020 as on a PiStorm (patch 0040's zqjs_interrupt_polls: 10,000 at first, 250 at least) */
+    extern int zqjs_interrupt_polls;
+    static uint64_t last;
+    uint64_t now = zweb_clock_us();
+    if (last) {                         /* (a wait between two scripts makes it smaller too: busy, it doubles back) */
+        if (now - last > 40000u && zqjs_interrupt_polls > 250)
+            zqjs_interrupt_polls /= 2;
+        else if (now - last < 10000u && zqjs_interrupt_polls < 10000)
+            zqjs_interrupt_polls *= 2;
+    }
+    last = now;
     zwebaudio_feed();                   /* (D118) the page's rendered sound into the stream while a frame's script runs */
     /* QuickJS compiles a script before it runs it and is not interrupted while it compiles (lastguide's 525 KB
      * module: minutes on a 68020): the time counts from the first interrupt of a run, so a big script is not stopped

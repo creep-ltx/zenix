@@ -8729,10 +8729,14 @@ static void JS_ThrowInterrupted(JSContext *ctx)
     JS_SetUncatchableError(ctx, ctx->rt->current_exception);
 }
 
+/* (Zenix patch 0040) the polls between two interrupts, set by the front end (zjs.c: about every 10-40 ms whatever
+   the machine's speed; 10,000 polls took seconds on a 68020) */
+int zqjs_interrupt_polls = JS_INTERRUPT_COUNTER_INIT;
+
 static no_inline __exception int __js_poll_interrupts(JSContext *ctx)
 {
     JSRuntime *rt = ctx->rt;
-    ctx->interrupt_counter = JS_INTERRUPT_COUNTER_INIT;
+    ctx->interrupt_counter = zqjs_interrupt_polls;
     if (rt->interrupt_handler) {
         if (rt->interrupt_handler(rt, rt->interrupt_opaque)) {
             JS_ThrowInterrupted(ctx);
