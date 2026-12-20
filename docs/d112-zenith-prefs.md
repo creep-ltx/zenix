@@ -904,6 +904,9 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   stay wrong even after 9.5 s. Bisected to 76b54567 (step 7/8's first part); with that commit's parent theme.c it
   passes, without bg_publish it still fails, with main's session code over this kit it still fails. The number of
   wrong pixels varies run to run (16-112), so the change shifts timing and exposes something in the server's push to
-  the card (displayd's held show after a theme change or the D78 kept picture). Open.
+  the card (displayd's held show after a theme change or the D78 kept picture). Open. Repeated runs: main passes
+  3 of 3; the branch fails about 7 of 9; the "good" variants of the bisection (the parent's theme.c, theme folders
+  only in /usr/share/themes) passed once and then failed too, so the bisection only shows that the step-8 theme
+  reader makes it likelier, not that it is the cause.
 - zt-draw-check PASS (61 functions to convert).
 - zmail-test fails the same ten checks on main (TLS out of memory on the 8 MB machine: not D112's).
