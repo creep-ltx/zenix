@@ -27,6 +27,16 @@ arguments 5
 hue 4 2
 null TypeError
 number TypeError
+let updates 10 9 3x 2147483648 4.5
+closures per step 0,1,2
+tdz ReferenceError,ReferenceError,ReferenceError,ReferenceError,ReferenceError,ReferenceError
+tdz switch ReferenceError
+assign 7 null
+const ++ TypeError
+assign order val,key,TypeError,key,val,val,key,TypeError 1
+number keys 0,2,1.5,NaN,1e+21 | 3,0.30000000000000004 two x zero 3,7,0,0 b sym 4
+float index 0,0,0,0,4278190080,4278190081,4278190082,4278190083
+toPrimitive count 2 2
 round 3 -2 0 -Infinity 3 NaN
 floor -2 7 2 -1 3 2.5
 minmax Infinity -Infinity 1 2 NaN 0 -Infinity Infinity

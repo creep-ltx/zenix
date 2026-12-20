@@ -20372,6 +20372,9 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                     else
                         *pv = js_int32(r);
                     sp--;
+                } else if (unlikely(JS_IsUninitialized(*pv))) {   /* (patch 0040: a let/const's += before its init) */
+                    JS_ThrowReferenceErrorUninitialized2(caller_ctx, b, idx, false);
+                    goto exception;
                 } else if (JS_VALUE_GET_TAG(*pv) == JS_TAG_STRING) {
                     JSValue op1;
                     op1 = sp[-1];
@@ -20677,6 +20680,10 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 } else {
                 inc_loc_slow:
                     sf->cur_pc = pc;
+                    if (unlikely(JS_IsUninitialized(op1))) {   /* (patch 0040: a let/const's k++ before its init) */
+                        JS_ThrowReferenceErrorUninitialized2(caller_ctx, b, idx, false);
+                        goto exception;
+                    }
                     /* must duplicate otherwise the variable value may
                        be destroyed before JS code accesses it */
                     op1 = js_dup(op1);
@@ -20703,6 +20710,10 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 } else {
                 dec_loc_slow:
                     sf->cur_pc = pc;
+                    if (unlikely(JS_IsUninitialized(op1))) {   /* (patch 0040: a let/const's k++ before its init) */
+                        JS_ThrowReferenceErrorUninitialized2(caller_ctx, b, idx, false);
+                        goto exception;
+                    }
                     /* must duplicate otherwise the variable value may
                        be destroyed before JS code accesses it */
                     op1 = js_dup(op1);
@@ -20923,12 +20934,26 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             }
             BREAK;
 
+        CASE(OP_to_propkey_obj):    /* (patch 0040) obj key: the key made a property key unless obj is undefined or null */
+            if (unlikely(JS_IsUndefined(sp[-2]) || JS_IsNull(sp[-2]))) {
+                BREAK;          /* (braces: BREAK is two statements with ENABLE_DUMPS) */
+            }
+            /* fall through */
         CASE(OP_to_propkey):
             switch (JS_VALUE_GET_TAG(sp[-1])) {
             case JS_TAG_INT:
             case JS_TAG_STRING:
             case JS_TAG_SYMBOL:
                 break;
+            case JS_TAG_FLOAT64:        /* (patch 0040) an index as a number, not its string: the same key */
+                {
+                    double d = JS_VALUE_GET_FLOAT64(sp[-1]);
+                    if (d >= 0 && d <= INT32_MAX && (int32_t)d == d) {
+                        sp[-1] = js_int32((int32_t)d);
+                        break;
+                    }
+                }
+                /* fall through */
             default:
                 sf->cur_pc = pc;
                 ret_val = JS_ToPropertyKey(ctx, sp[-1]);
@@ -20951,6 +20976,15 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             case JS_TAG_STRING:
             case JS_TAG_SYMBOL:
                 break;
+            case JS_TAG_FLOAT64:        /* (patch 0040) an index as a number, not its string: the same key */
+                {
+                    double d = JS_VALUE_GET_FLOAT64(sp[-1]);
+                    if (d >= 0 && d <= INT32_MAX && (int32_t)d == d) {
+                        sp[-1] = js_int32((int32_t)d);
+                        break;
+                    }
+                }
+                /* fall through */
             default:
                 sf->cur_pc = pc;
                 ret_val = JS_ToPropertyKey(ctx, sp[-1]);
@@ -28650,15 +28684,9 @@ static __exception int js_parse_assign_expr2(JSParseState *s, int parse_flags)
             assert(OP_to_propkey2 == fd->byte_code.buf[fd->last_opcode_pos]);
             fd->byte_code.size = fd->last_opcode_pos;
             fd->last_opcode_pos = -1;
-            emit_op(s, OP_swap); // obj key -> key obj
-            emit_op(s, OP_dup);
-            emit_op(s, OP_is_undefined_or_null);
-            label_next = emit_goto(s, OP_if_true, -1);
-            emit_op(s, OP_swap);
-            emit_op(s, OP_to_propkey);
-            emit_op(s, OP_swap);
-            emit_label(s, label_next);
-            emit_op(s, OP_swap);
+            /* (Zenix patch 0040) one op for: swap dup is_undefined_or_null if_true L swap to_propkey swap L: swap */
+            (void)label_next;
+            emit_op(s, OP_to_propkey_obj);
         }
 
         if (js_parse_assign_expr2(s, parse_flags)) {
@@ -36541,6 +36569,17 @@ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
             {
                 /* Transformation: dup put_x(n) drop -> put_x(n) */
                 int op1, line2 = -1;
+                /* (Zenix patch 0040) dup put_loc_check(n) drop -> put_loc_check(n): an assignment to a let as a
+                   statement (QuickJS has no set_loc_check, so no set_x form) */
+                if (code_match(&cc, pos_next, OP_put_loc_check, -1, OP_drop, -1)) {
+                    if (cc.line_num >= 0) line_num = cc.line_num;
+                    if (cc.col_num >= 0) col_num = cc.col_num;
+                    add_pc2line_info(s, bc_out.size, line_num, col_num);
+                    dbuf_putc(&bc_out, OP_put_loc_check);
+                    dbuf_put_u16(&bc_out, cc.idx);
+                    pos_next = cc.pos;
+                    break;
+                }
                 /* Transformation: dup put_x(n) -> set_x(n) */
                 if (code_match(&cc, pos_next, M3(OP_put_loc, OP_put_arg, OP_put_var_ref), -1, -1)) {
                     if (cc.line_num >= 0) line_num = cc.line_num;
@@ -36567,12 +36606,59 @@ static __exception int resolve_labels(JSContext *ctx, JSFunctionDef *s)
             goto no_change;
 
         case OP_swap:
+            /* (Zenix patch 0040) swap to_propkey swap put_array_el -> put_array_el: obj[key] = val's key is a
+               property key already unless obj is undefined or null (OP_to_propkey_obj), and then put_array_el's
+               slow path converts it (JS_ValueToAtom) before it throws, as to_propkey did */
+            if (code_match(&cc, pos_next, OP_to_propkey, OP_swap, OP_put_array_el, -1)) {
+                if (cc.line_num >= 0) line_num = cc.line_num;
+                if (cc.col_num >= 0) col_num = cc.col_num;
+                add_pc2line_info(s, bc_out.size, line_num, col_num);
+                dbuf_putc(&bc_out, OP_put_array_el);
+                pos_next = cc.pos;
+                break;
+            }
             // transformation: swap swap -> nothing!
             if (code_match(&cc, pos_next, OP_swap, -1, -1)) {
                 if (cc.line_num >= 0) line_num = cc.line_num;
                 if (cc.col_num >= 0) col_num = cc.col_num;
                 pos_next = cc.pos;
                 break;
+            }
+            goto no_change;
+
+        case OP_get_loc_check:
+            {
+                /* (Zenix patch 0040) the same for a let or const (for (let k = 0; ...; k++), s += 2), whose reads
+                   and writes check it is initialized: inc_loc, dec_loc and add_loc check it themselves now, before
+                   they change it, as get_loc_check would have (push_i32 only: a constant has no side effect that
+                   could come before the check):
+                   get_loc_check(n) post_inc put_loc_check(n) drop -> inc_loc(n), dec likewise
+                   get_loc_check(n) inc dup put_loc_check(n) drop -> inc_loc(n), dec likewise
+                   get_loc_check(n) push_i32(x) add dup put_loc_check(n) drop -> push_i32(x) add_loc(n) */
+                int idx;
+                idx = get_u16(bc_buf + pos + 1);
+                if (idx >= 256)
+                    goto no_change;
+                if (code_match(&cc, pos_next, M2(OP_post_dec, OP_post_inc), OP_put_loc_check, idx, OP_drop, -1) ||
+                    code_match(&cc, pos_next, M2(OP_dec, OP_inc), OP_dup, OP_put_loc_check, idx, OP_drop, -1)) {
+                    if (cc.line_num >= 0) line_num = cc.line_num;
+                    if (cc.col_num >= 0) col_num = cc.col_num;
+                    add_pc2line_info(s, bc_out.size, line_num, col_num);
+                    dbuf_putc(&bc_out, (cc.op == OP_inc || cc.op == OP_post_inc) ? OP_inc_loc : OP_dec_loc);
+                    dbuf_putc(&bc_out, idx);
+                    pos_next = cc.pos;
+                    break;
+                }
+                if (code_match(&cc, pos_next, OP_push_i32, OP_add, OP_dup, OP_put_loc_check, idx, OP_drop, -1)) {
+                    if (cc.line_num >= 0) line_num = cc.line_num;
+                    if (cc.col_num >= 0) col_num = cc.col_num;
+                    add_pc2line_info(s, bc_out.size, line_num, col_num);
+                    push_short_int(&bc_out, cc.label);
+                    dbuf_putc(&bc_out, OP_add_loc);
+                    dbuf_putc(&bc_out, idx);
+                    pos_next = cc.pos;
+                    break;
+                }
             }
             goto no_change;
 

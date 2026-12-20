@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // D118 (Zenix patch 0040): what the fast paths for array walks and Math calls must not change, run by
-// tools/browser-host-test.sh with QuickJS on the PC; qjs-fast.expect is node's output of the same file (print() as console.log)
+// tools/browser-host-test.sh with QuickJS on the PC. qjs-fast.expect is QuickJS-ng's output before the patch, which is
+// node's (print() as console.log) but for two lines where QuickJS already differed from V8: "assign order" (an
+// undefined or null object's key made a property key before the TypeError) and "toPrimitive count" (3 in V8)
 // semantics of for-of / destructuring / Math fast paths; compared with node
 var out = [];
 function p() { out.push(Array.prototype.map.call(arguments, String).join(' ')); }
@@ -64,6 +66,40 @@ function p() { out.push(Array.prototype.map.call(arguments, String).join(' ')); 
 { function hue(i) { const [r, g, b] = [[1, 0, 0], [0, 1, 0]][i]; return r * 4 + g * 2 + b; } p('hue', hue(0), hue(1)); }
 { let t; try { const [a] = null; } catch (e) { t = e.constructor.name; } p('null', t); }
 { let t; try { const [a] = 5; } catch (e) { t = e.constructor.name; } p('number', t); }
+// let/const updated in place (inc_loc, dec_loc, add_loc, put_loc_check for them): values and the TDZ
+{ let s = 0; for (let k = 0; k < 5; k++) s += k; let d = 10; d--; --d; ++d; let e = 1; e += 2; e += 'x'; let f = 2147483647; f++; let g = 1.5; g++; g += 2; p('let updates', s, d, e, f, g); }
+{ const fs = []; for (let k = 0; k < 3; k++) fs.push(() => k); p('closures per step', fs.map((f) => f())); }
+{ let r = []; for (const fn of [() => { k++; let k = 0; }, () => { k--; let k = 0; }, () => { k += 2; let k = 0; },
+    () => { k = 5; let k = 0; }, () => { ++k; let k = 0; }, () => { k = k + 1; const k = 0; }]) {
+    try { fn(); r.push('none'); } catch (e) { r.push(e.constructor.name); } } p('tdz', r); }
+{ let r; switch (1) { case 0: let z = 1; break; case 1: try { z++; r = 'none'; } catch (e) { r = e.constructor.name; } } p('tdz switch', r); }
+{ let a = 0; a = a + 1; a = 7; let b = { v: 1 }; b = null; p('assign', a, b); }
+{ let c = 1; try { const q = 1; q++; } catch (e) { c = e.constructor.name; } p('const ++', c); }
+// obj[key] = val: the order of val, obj and key, keys that are numbers as floats
+{
+  const log = [];
+  const key = { toString() { log.push('key'); return 'k'; } };
+  function val() { log.push('val'); return 1; }
+  let o = null;
+  try { o[key] = val(); } catch (e) { log.push(e.constructor.name); }
+  o = {};
+  o[key] = val();
+  let u;
+  try { u[key] = val(); } catch (e) { log.push(e.constructor.name); }
+  p('assign order', log, o.k);
+}
+{
+  const a = [], t = new Uint8Array(4), o = {};
+  a[2.0] = 'two'; a[1.5] = 'x'; a[-0] = 'zero'; a[NaN] = 'nan'; a[1e21] = 'big';
+  t[1.0] = 7; t[2.5] = 9; t[-0] = 3;
+  o[3.0] = 'a'; o[0.1 + 0.2] = 'b';
+  const s = Symbol('s'); o[s] = 'sym';
+  let w = 0; const sv = { set q(v) { w = v; } }; sv['q'] = 4;
+  const keys = Object.keys(a).join(',') + ' | ' + Object.keys(o).join(',');
+  p('number keys', keys, a[2], a['1.5'], a[0], t.join(','), o['0.30000000000000004'], o[s], w);
+}
+{ const px = new Uint32Array(8); let y = 1.0; for (let x = 0; x < 4; x++) px[y * 4 + x] = 0xff000000 + x; p('float index', px.join(',')); }
+{ let c = 0; const o = { get [Symbol.toPrimitive]() { c++; return () => 'z'; } }; const r = {}; r[o] = 1; r[o] += 1; p('toPrimitive count', c, r.z); }
 // Math
 p('round', Math.round(2.5), Math.round(-2.5), Math.round(-0.4), 1 / Math.round(-0.4), Math.round(3), Math.round(NaN));
 p('floor', Math.floor(-1.5), Math.floor(7), Math.ceil(1.2), Math.trunc(-1.7), Math.abs(-3), Math.abs(-2.5));

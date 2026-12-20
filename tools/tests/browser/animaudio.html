@@ -9,10 +9,10 @@
      sndd's gaps and the browser's waits from the -v log, and the frames drawn against a floor. The title says the
      first frame's checksum against the one node computes for the same code ("sum ok") and the frames
      drawn so far. -->
-<canvas id="c" width="320" height="256" style="width:640px;height:512px"></canvas>
+<canvas id="c" width="160" height="100" style="width:480px;height:300px"></canvas>
 <script>
 'use strict';
-var W = 320, H = 256, EXPECT = 1748954501;
+var W = 160, H = 100, EXPECT = 2195278513;
 var cv = document.getElementById('c'), g = cv.getContext('2d'), img = g.createImageData(W, H);
 var px = new Uint32Array(img.data.buffer);
 function rgb(r, gg, b) {
@@ -28,7 +28,7 @@ function hue(h, v) {
   return rgb(r * 15 * v, gg * 15 * v, b * 15 * v);
 }
 var STARS = [];
-for (var i = 0; i < 64; i++) STARS.push([((i * 37) % 64) / 32 - 1, ((i * 11) % 64) / 32 - 1, (i * 7 % 64) / 64]);
+for (var i = 0; i < 32; i++) STARS.push([((i * 37) % 64) / 32 - 1, ((i * 11) % 64) / 32 - 1, (i * 7 % 64) / 64]);
 function frame(t) {
   px.fill(0xff000000);
   for (var y = 0; y < H; y += 4) {
@@ -39,25 +39,22 @@ function frame(t) {
     var z = (sz - t * 0.004) % 1;
     if (z < 0) z += 1;
     if (z < 0.05) continue;
-    var x = Math.round(160 + sx / z * 60), yy = Math.round(128 + sy / z * 45);
+    var x = Math.round(80 + sx / z * 30), yy = Math.round(50 + sy / z * 20);
     if (x < 0 || x >= W || yy < 0 || yy >= H) continue;
     var v = (1 - z) * 15;
     px[yy * W + x] = rgb(v, v, v);
   }
-  for (var x2 = 0; x2 < W; x2 += 2) px[(128 + Math.round(Math.sin(x2 * 0.05 + t * 0.1) * 40)) * W + x2] = hue(x2 - t * 4, 1);
+  for (var x2 = 0; x2 < W; x2 += 4) px[(50 + Math.round(Math.sin(x2 * 0.1 + t * 0.1) * 30)) * W + x2] = hue(x2 * 2 - t * 4, 1);
 }
 function sum() {
   var s = 0;
-  for (var k = 0; k < px.length; k++) s = (Math.imul(s, 31) + px[k]) >>> 0;
+  for (var k = 0; k < px.length; k += 16) s = (Math.imul(s, 31) + px[k]) >>> 0;   /* (every 16th: a 68020 is slow) */
   return s;
 }
-frame(0);
-var first = sum(), frames = 0, t = 0;
-var said = 'sum ' + (first === EXPECT ? 'ok' : 'bad ' + first);
-document.title = 'animaudio ' + said + ' frames 0';
+var first = 0, frames = 0, t = 0, said = 'sum ?';
 var ctx = new AudioContext(), node = ctx.createScriptProcessor(2048, 0, 2);
 var tone = new Float32Array(2048);
-for (var k = 0; k < 2048; k++) tone[k] = Math.sin(k * 2 * Math.PI * 16 / 2048) * 0.3;
+for (var k = 0; k < 2048; k++) tone[k] = ((k & 127) < 64 ? (k & 63) - 32 : 32 - (k & 63)) / 128;   /* (a triangle: no sin, cheap on a 68020 without an FPU) */
 node.onaudioprocess = function (e) { e.outputBuffer.getChannelData(0).set(tone); e.outputBuffer.getChannelData(1).set(tone); };
 node.connect(ctx.destination);
 function step() {
@@ -68,7 +65,15 @@ function step() {
   frames++;
   if (frames % 5 === 0) document.title = 'animaudio ' + said + ' frames ' + frames;
 }
-requestAnimationFrame(step);
-if (typeof module !== 'undefined') module.exports = { first: first };
+/* (the first frame and its sum in a script run of their own: an emulated 68020 takes seconds) */
+setTimeout(function () {
+  frame(0);
+  first = sum();
+  said = 'sum ' + (first === EXPECT ? 'ok' : 'bad ' + first);
+  document.title = 'animaudio ' + said + ' frames 0';
+  requestAnimationFrame(step);
+  if (typeof module !== 'undefined') module.exports.first = first;
+}, 10);
+
 </script>
 </body></html>

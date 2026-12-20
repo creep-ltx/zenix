@@ -249,7 +249,8 @@ static int cache_path(char *out, size_t room, const char *name, uint32_t key)
     mkdir(out, 0755);
     snprintf(out, room, "%s/.cache/zenith-web", home);
     mkdir(out, 0700);
-    return snprintf(out, room, "%s/.cache/zenith-web/%s-%s-%08lx.bc", home, name, JS_GetVersion(),
+    /* (D118, "-z40": Zenix patch 0040's opcode and peepholes: another build's bytecode is never read) */
+    return snprintf(out, room, "%s/.cache/zenith-web/%s-%s-z40-%08lx.bc", home, name, JS_GetVersion(),
                     (unsigned long)key) < (int)room ? 0 : -1;
 }
 

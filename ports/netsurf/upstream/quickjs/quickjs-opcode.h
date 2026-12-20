@@ -269,6 +269,9 @@ DEF(using_dispose_async, 3, 0, 1, loc)
 DEF(using_dispose_merge, 1, 2, 1, none)
 DEF(  using_dispose_end, 1, 1, 0, none)
 DEF(        using_check, 2, 1, 2, u8)
+/* (Zenix patch 0040) obj key -> obj key: the key a property key unless obj is undefined or null (obj[key] = val's
+   order); before nop: the parser emits it, and the numbers after nop are the temporary opcodes' then */
+DEF( to_propkey_obj, 1, 2, 2, none)
 /* must be the last non short and non temporary opcode */
 DEF(            nop, 1, 0, 0, none)
 
