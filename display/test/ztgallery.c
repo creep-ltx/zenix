@@ -954,7 +954,8 @@ static int theme_set(const char *name)
     if (r >= 0)
         r = zt_theme_publish(&t);
     settle();
-    say("ztgallery: theme %s %d (%s, %d parts found)\n", name, r, zt_th.title, zt_theme_find(&zt_th));
+    say("ztgallery: theme %s %d (%s, %d parts found) centre %d gadgets %d %d %d\n", name, r, zt_th.title,
+        zt_theme_find(&zt_th), t.centre, t.gadx[0], t.gadx[1], t.gadx[2]);
     return r;
 }
 static u32 us_of(u32 t) { return t / 709u * 1000u + t % 709u * 1000u / 709u; }

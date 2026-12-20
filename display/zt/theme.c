@@ -105,6 +105,7 @@ struct lookset {
     signed char sbar, wmargin, ggap;    /* (step 5) scroll bars' width, a window's margin, a box's gap: LK_NONE */
     signed char title_h;                /* (step 5, global) the title bars' height in lines at 1x, 0 auto */
     signed char stripes;                /* (step 9) list-stripes: 1 yes, 0 no, LK_NONE not set */
+    signed char talign, gside;          /* (step 5, global) title-align: 1 centre 0 left; gadgets: 1 left 0 right; LK_NONE */
     struct lookbg {                     /* (step 7) background-CLASS: 0 the theme's, 1 a colour, 2 a gradient down, 3
                                          * across, 4 dither (two colours), 5 a pattern file, 6 a picture */
         unsigned char kind, fit;        /* (a picture: ZTB_STRETCH fill, ZTB_CENTRE, ZTB_TILE) */
@@ -208,6 +209,14 @@ static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (
         if (ls) *(w[0][0] == 'p' ? &ls->panel_h : w[0][0] == 'm' ? &ls->menu_row : &ls->title_h) = h;
         return 1;
     }
+    if (!strcmp(w[0], "title-align")) {
+        if (ls) ls->talign = (signed char)(!strcmp(w[1], "theme") ? LK_NONE : !strcmp(w[1], "centre"));
+        return 1;
+    }
+    if (!strcmp(w[0], "gadgets")) {
+        if (ls) ls->gside = (signed char)(!strcmp(w[1], "theme") ? LK_NONE : !strcmp(w[1], "left"));
+        return 1;
+    }
     if (!strcmp(w[0], "list-stripes")) {
         if (ls) ls->stripes = (signed char)!strcmp(w[1], "yes");
         return 1;
@@ -234,14 +243,14 @@ static u32 look_sum(u32 h, const char *const *w, int c)   /* (the look lines' ch
 static void look_clear(struct lookset *l)
 {
     memset(l, 0, sizeof *l);
-    l->spacing = l->rowsp = l->sbar = l->wmargin = l->ggap = l->stripes = LK_NONE;
+    l->spacing = l->rowsp = l->sbar = l->wmargin = l->ggap = l->stripes = l->talign = l->gside = LK_NONE;
     for (int i = 0; i < ZT_NSTYLE; i++)
         l->style[i] = LK_NONE;
 }
 static void look_under(struct lookset *d, const struct lookset *u)  /* u's lines where d has none */
 {
 #define LK_TAKE(f) if (d->f == LK_NONE) d->f = u->f
-    LK_TAKE(spacing); LK_TAKE(rowsp); LK_TAKE(sbar); LK_TAKE(wmargin); LK_TAKE(ggap); LK_TAKE(stripes);
+    LK_TAKE(spacing); LK_TAKE(rowsp); LK_TAKE(sbar); LK_TAKE(wmargin); LK_TAKE(ggap); LK_TAKE(stripes); LK_TAKE(talign); LK_TAKE(gside);
     for (int i = 0; i < ZT_NSTYLE; i++)
         LK_TAKE(style[i]);
 #undef LK_TAKE
@@ -321,7 +330,7 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
             if (strcmp(w[0], "font-ui") && strcmp(w[0], "font-mono") && look_line(0, w, c)) {
                 sum = look_sum(sum, (const char *const *)w, c);
                 if (!strcmp(w[0], "title-height") || !strcmp(w[0], "font-title") || !strncmp(w[0], "colour-", 7) ||
-                    !strncmp(w[0], "background-", 11))
+                    !strncmp(w[0], "background-", 11) || !strcmp(w[0], "title-align") || !strcmp(w[0], "gadgets"))
                     psum = look_sum(psum, (const char *const *)w, c);   /* (step 11: the manager's pictures follow) */
                 if (ls)
                     look_line(&ls[0], w, c);
@@ -1035,6 +1044,14 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             band_y1 = by1;
             band_dh = dh;
         }
+    }
+    if (tp) {                           /* D112 step 5: the title's place and the gadgets' side (global lines) */
+        const struct lookset *g = &tp->ls[0];
+        if (g->talign != LK_NONE)
+            t->centre = (u8)g->talign;
+        for (int i = 0; g->gside != LK_NONE && i < 3; i++)  /* (each gadget as far from the other edge) */
+            if ((t->gadx[i] >= 128) == (g->gside == 1))
+                t->gadx[i] = (u8)(t->gadx[i] >= 128 ? t->gadx[i] - 128 : 128 + t->gadx[i]);
     }
     return 0;
 }

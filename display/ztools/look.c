@@ -36,6 +36,8 @@ static const char *const st_rs[] = { "0", "1", "2", "3", "4", "6", "8" }, *const
 static const char *const st_pp[] = { "Top", "Bottom" }, *const v_pp[] = { 0, "bottom" };
 static const char *const st_pb[] = { "Fit", "Fixed" }, *const v_pb[] = { 0, "fixed" };
 static const char *const st_ls[] = { "No", "Yes" }, *const v_ls[] = { 0, "yes" };
+static const char *const st_ta[] = { "Theme's", "Centre", "Left" }, *const v_ta[] = { 0, "centre", "left" };
+static const char *const st_gs[] = { "Theme's", "Right", "Left" }, *const v_gs[] = { 0, "right", "left" };
 static const struct row rows[] = {
     { C_TEXT, K_FONT, 0, "Normal text", "font-ui", 0, 0, 0, "the theme's (NAME SIZE)" },
     { C_TEXT, K_FONT, 0, "Fixed width", "font-mono", 0, 0, 0, "the theme's (NAME SIZE)" },
@@ -65,6 +67,8 @@ static const struct row rows[] = {
     { C_BACK, K_FONT, 1, "Top bar", "background-panel", 0, 0, 0, 0 },
     { C_BACK, K_FONT, 1, "Menus", "background-menu", 0, 0, 0, 0 },
     { C_WINDOWS, K_NUM, 1, "Title bar", "title-height", 0, 0, 0, "auto (10-64 pixels)" },
+    { C_WINDOWS, K_SEG, 1, "Title", "title-align", st_ta, v_ta, 3, 0 },
+    { C_WINDOWS, K_SEG, 1, "Gadgets", "gadgets", st_gs, v_gs, 3, 0 },
     { C_BAR, K_NUM, 1, "Height", "panel-height", 0, 0, 0, "auto (10-64 pixels)" },
     { C_BAR, K_SEG, 1, "Place", "panel-position", st_pp, v_pp, 2, 0 },
     { C_BAR, K_SEG, 1, "Buttons", "panel-buttons", st_pb, v_pb, 2, 0 },
@@ -296,7 +300,8 @@ static void th_use(struct zt_w *w)
 }
 static const char *const lookkey[] = { "font-", "colour-", "background-", "spacing", "row-spacing", "scrollbar",
                                        "scrollbar-style", "window-margin", "group-gap", "button-style", "frame-",
-                                       "slider-style", "menu-style", "tab-style", "list-stripes", "title-height", 0 };
+                                       "slider-style", "menu-style", "tab-style", "list-stripes", "title-height",
+                                       "title-align", "gadgets", 0 };
 static int look_key(const char *l)      /* a look line a theme may carry (not the top bar's: the session's own) */
 {
     for (int i = 0; lookkey[i]; i++) {

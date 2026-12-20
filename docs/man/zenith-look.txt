@@ -23,24 +23,22 @@ DESCRIPTION
 
     Text: a font for each role, as NAME SIZE (a font in
     /usr/share/fonts/truetype, its size in lines); the normal text's size is
-    the one every other size follows. Spacing: the step all gaps and
-    controls follow (-2 to +4), a window's margin, the gap in a group.
-    Frames: buttons, fields, lists and groups drawn from the theme's
+    the one every other size follows. Spacing: the step all gaps and controls
+    follow (-2 to +4), a window's margin, the gap in a group. Frames: buttons,
+    fields, lists, groups, sliders, menus and tabs drawn from the theme's
     pictures, flat, as a line, or not at all. Lists: the rows' spacing, the
-    scroll bars' width and style, every second row darker (stripes).
-    Colours: the 22 colours' roles; a role chosen shows its colour, Set
-    writes the field's #RRGGBB, Theme's goes back to the theme's.
-    Backgrounds: behind windows, groups, buttons, lists, fields, the top
-    bar and the menus: #RRGGBB, gradient #A #B [across], dither #A #B,
-    pattern /FILE.png or picture /FILE.png [fill|centre|tile] (the
-    pictures and patterns, the top bar's and the menus' for every program
-    only). Windows:
-    the title bars' height. Top bar: its height, its place (top or
-    bottom), its window buttons, its menus' rows.
-    Themes: the themes found (the user's first); Use chooses one, Save as
-    theme writes the look now as a theme of its own in
-    ~/.local/share/zenith/themes/NAME/theme, over the theme in use
-    ("base"), to be shared or changed further.
+    scroll bars' width and style, every second row darker (stripes). Colours:
+    the 22 colours' roles; a role chosen shows its colour, Set writes the
+    field's #RRGGBB, Theme's goes back to the theme's. Backgrounds: behind
+    windows, groups, buttons, lists, fields, the top bar and the menus:
+    #RRGGBB, gradient #A #B [across], dither #A #B, pattern /FILE.png or
+    picture /FILE.png [fill|centre|tile] (the pictures and patterns, the top
+    bar's and the menus' for every program only). Windows: the title bars'
+    height, the title's place, the gadgets' side. Top bar: its height, its
+    place (top or bottom), its window buttons, its menus' rows. Themes: the
+    themes found (the user's first); Use chooses one, Save as theme writes the
+    look now as a theme of its own in ~/.local/share/zenith/themes/NAME/theme,
+    over the theme in use ("base"), to be shared or changed further.
 
     Programs: the launcher's programs and those with lines of their own;
     a click on one (or Set its look) makes the window set that program's

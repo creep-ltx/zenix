@@ -128,7 +128,9 @@ FILES
                 table a shade darker), slider-style, menu-style and
                 tab-style picture|flat|line (sliders, the menus, tabs:
                 the theme's pictures, filled from the colours, or only
-                an edge). A line
+                an edge), title-align centre|left|theme and gadgets
+                right|left|theme (the title bars' text, the window
+                gadgets' side). A line
                 that starts with @NAME is only for the program NAME
                 (@zenith-edit font-ui go 11); font-ui and font-mono may
                 be given that way too. The panel: panel-height auto|N

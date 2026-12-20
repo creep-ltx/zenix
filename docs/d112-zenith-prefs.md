@@ -657,7 +657,11 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 - Tests whose clicks or checks name a place inside a Daylight window follow the 7 pixels: zfiles-test's window places
   (y 70 -> 63), zterm-test's selection drag (y 74 -> 67). Not run in this round (their clicks may name places too):
   ztools-test, zirc-test, zmail-test, calendar-test, transfer-test, player-test, browser-test, zdev-test.
-- Not yet: `title-align`, `gadgets`, `border` (the rest of step 5).
+- `title-align centre|left` and `gadgets right|left` (2026-12-20, G; `theme` or no line: the theme's): the title's
+  place, and each gadget moved to the other side as far from that edge as it was from its own (Amiga-style: close
+  at the left). Read into the published theme (`t->centre`, `t->gadx`), so in `psum`. zt-test: Daylight's title at
+  the left and its three gadgets mirrored. Look's Windows page has both.
+- Not yet: `border` (the rest of step 5: the frame picture's edges at another width).
 
 ### 11.6 Step 6: the panel at the bottom (2026-12-19)
 

@@ -244,6 +244,11 @@ dump /root/zt/k-deco.raw
 theme slate
 sleep 50
 dump /root/zt/k-slate.raw
+setline title-align left
+setline gadgets left
+theme daylight
+setline title-align theme
+setline gadgets theme
 theme heritage
 quit
 EOS
@@ -529,6 +534,15 @@ t1, b1 = near(out + '/k-deco.raw', 0x13A57B), near(out + '/k-deco.raw', 0x7B13A5
 check(t0 == 0 and b0 == 0 and t1 > 300 and b1 > 100,
       'look: a theme\'s title-active.png and border-active.png laid into its frame pictures: the active window\'s title '
       'bar and borders in their colours (%d and %d pixels; %d and %d without them)' % (t1, b1, t0, b0))
+tg = []
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: theme daylight 0 \(Daylight, \d+ parts found\) centre (\d) gadgets (\d+) (\d+) (\d+)', ln)
+    if m:
+        tg.append([int(x) for x in m.groups()])
+check(len(tg) >= 2 and tg[0][0] == 1 and tg[-1][0] == 0 and all(a >= 128 for a in tg[0][1:]) and
+      all(b < 128 and b == a - 128 for a, b in zip(tg[0][1:], tg[-1][1:])),
+      'look: "title-align left" and "gadgets left": Daylight\'s title at the left, its gadgets as far from the left '
+      'edge as they were from the right (%s)' % (tg[:1] + tg[-1:]))
 sl, dl = th.get('slate'), th.get('daylight')
 ts = near(out + '/k-slate.raw', 0x26313B) + near(out + '/k-slate.raw', 0x535E67)   # (the bands' ends: active, inactive)
 check(sl and dl and sl[0] == 0 and sl[1] == 'Slate' and sl[2] == dl[2] and ts > 200,
