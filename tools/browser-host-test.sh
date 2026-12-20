@@ -1037,6 +1037,26 @@ sy0=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZFONTS="$PWD/display/ttf" ZSYM=0
 [ "$sy" = "m 25 t 16 " ] && [ "$sy0" = "m 17 t 16 " ]
 check $? "the symbols font: a menu bar and a check measured from it (25 pixels at 14 px; 17, two boxes, without it)" "$sy / $sy0"
 
+# (D116, patch 0038) a shop's search field and buttons: min-height with box-sizing border-box is the border box's (a
+# padded one-row textarea was 72 pixels, not 48), an absolute box in a padded flex container is placed from its
+# padding box (bottom: 4px), a <button> shown as flex is block-level and as wide as its content, and a custom
+# property set to initial makes var() take its fallback (Tailwind 4's * { --tw-leading: initial })
+cat > "$T/fields.html" <<'EOH'
+<!DOCTYPE html><html><head><style>*{box-sizing:border-box;margin:0;padding:0} body{font-size:16px}
+#w{position:relative;display:flex;flex-direction:column;padding:4px 0;height:56px;width:400px}
+#q{min-height:48px;height:48px;padding:12px 24px;line-height:24px;width:100%;resize:none}
+#g{position:absolute;right:4px;bottom:4px;width:48px;height:48px}
+#b{display:flex;padding:10px 20px;font-size:14px;line-height:20px} #c{display:inline-block}
+:root{--lh:22px} *{--tw-leading:initial} #p{line-height:var(--tw-leading,var(--lh))}
+</style></head><body><div id="w"><textarea id="q" rows="1"></textarea><span id="g"></span></div>
+<button id="b" type="button"><span>Skapa konto</span></button><span id="c">x</span><p id="p">a</p></body></html>
+EOH
+fb=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/fields.html" 800 2>/dev/null |
+    grep '^box [qgbcp] ' | cut -d' ' -f2- | tr ' ' , | tr '\n' ';')
+echo "$fb" | grep -q '^q,0,4,400,48;g,348,4,48,48;b,0,56,[0-9]*,[0-9]*;c,0,9[0-9],[0-9]*,[0-9]*;p,0,[0-9]*,800,22;$' &&
+    [ "$(echo "$fb" | cut -d';' -f3 | cut -d, -f4)" -lt 200 ]
+check $? "min-height border-box, an absolute box in a padded flex box, a flex <button> block-level and fit, var() past initial" "$fb"
+
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after
 # free, double free or wild free under the sanitizers (libcss freed a parent's bloom filter after a failed selection:

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Fields and pill buttons</title>
+<!-- D116 (docs/d94-render.md section 23): a shop page's patterns (Tailwind 4's preflight): a one-row textarea with
+     a placeholder in a rounded box, and a pill button whose text is a span centred by flex -->
+<style>
+*, ::before, ::after { box-sizing: border-box; border: 0 solid; margin: 0; padding: 0 }
+button, input, textarea { font: inherit; color: inherit; background-color: #0000; border-radius: 0 }
+textarea { resize: vertical }
+::placeholder { color: #8a8a8a }
+body { font-family: sans-serif; font-size: 16px; line-height: 1.5; padding: 16px }
+#wrap { position: relative; display: flex; flex-direction: column; overflow: hidden; border-radius: 32px;
+        padding: 4px 0; background: #eef0f3; height: 56px; width: 500px }
+#q { min-height: 48px; width: 100%; resize: none; background: transparent; padding: 12px 108px 12px 24px;
+     font-size: 16px; line-height: 24px; height: 48px; overflow: hidden; white-space: nowrap; outline: none }
+#go { position: absolute; right: 4px; bottom: 4px; width: 48px; height: 48px; border-radius: 9999px;
+      background: #1a5fd0; display: grid; place-items: center; color: #fff }
+#acct { display: flex; align-items: center; justify-content: center; border-radius: 100px; background: #222;
+        color: #fff; font-weight: 700; font-size: 0.875rem; line-height: 1.25rem; gap: 6px; padding: 10px 20px;
+        margin-top: 24px }
+#acct2 { display: inline-flex; align-items: center; height: 44px; padding: 0 24px 0 16px; border-radius: 9999px;
+         background: #e4e8ee; margin-top: 16px; font-size: 14px }
+#in { display: block; margin-top: 16px; height: 40px; padding: 8px 12px; border: 1px solid #999; width: 300px;
+      line-height: 22px }
+</style></head>
+<body>
+<form><div id="wrap"><textarea id="q" rows="1" placeholder="Sök efter produkt"></textarea>
+<button id="go" type="submit" aria-label="Sök">&gt;</button></div></form>
+<button id="acct" type="button"><span id="acctt">Skapa konto</span></button>
+<button id="acct2" type="button"><span id="acct2t">Assistent</span></button>
+<input id="in" type="text" placeholder="E-post">
+</body></html>

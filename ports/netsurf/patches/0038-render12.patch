@@ -16,7 +16,170 @@ What, in both browsers unless said:
   chunks and takes each chunk's modules as it comes, so the modules a chunk carries and the page never uses are let
   go at once; run last, all chunks' compiled modules waited for it: the shop page's JavaScript at its most 6,356 ->
   5,475 KB (with the 256-byte source cap 5,133 KB).
+- layout_internal.h layout_find_dimensions and layout.c layout_apply_minmax_height: with box-sizing: border-box a
+  min-height and a max-height are the border box's, as a height is (Tailwind's min-h-[48px] on a padded one-row
+  textarea made it 72 pixels: a shop's search text 12 pixels low).
+- layout.c layout_absolute: an absolute box in a flex container is placed from the container's padding box, as in a
+  block (its bottom and right were measured from the content box).
+- box_construct.c: a <button> shown as a block, flex or grid box is block-level (it was an inline block whatever its
+  display, on a line with its neighbour), and layout.c gives it its content's width as Firefox does (fit-content).
 
+diff --git a/netsurf/content/handlers/html/box_construct.c b/netsurf/content/handlers/html/box_construct.c
+index ea9ef2cb..0dd4bfb3 100644
+--- a/netsurf/content/handlers/html/box_construct.c
++++ b/netsurf/content/handlers/html/box_construct.c
+@@ -917,6 +917,26 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
+ 			CSS_POSITION_ABSOLUTE &&
+ 			css_computed_position(box->style) != CSS_POSITION_FIXED)
+ 		box->type = BOX_BLOCK;
++	/* (Zenix patch 0038) a <button> shown as a block, flex or grid box
++	 * is block-level (on a line of its own), its width its content's as
++	 * Firefox's (layout.c layout_block_find_dimensions): it was an inline
++	 * block whatever its display, beside the next button (a shop's "Skapa
++	 * konto" sat 10 pixels high on a line with an inline neighbour) */
++	else if (box->type == BOX_INLINE_BLOCK && props.node_is_root == false &&
++			box->gadget != NULL &&
++			box->gadget->type == GADGET_BUTTON &&
++			box->style != NULL &&
++			css_computed_float(box->style) == CSS_FLOAT_NONE &&
++			css_computed_position(box->style) !=
++			CSS_POSITION_ABSOLUTE &&
++			css_computed_position(box->style) != CSS_POSITION_FIXED &&
++			(ns_computed_display(box->style, false) ==
++				CSS_DISPLAY_BLOCK ||
++			ns_computed_display(box->style, false) ==
++				CSS_DISPLAY_FLEX ||
++			ns_computed_display(box->style, false) ==
++				CSS_DISPLAY_GRID))
++		box->type = BOX_BLOCK;
+ 
+ 	/* (Zenix patch 0027) the element's counters, then its ::before */
+ 	if (props.node_is_root)
+diff --git a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/html/layout.c
+index 3e3a75a6..fc467007 100644
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -2209,6 +2209,20 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
+ 			box->gadget->type == GADGET_TEXTAREA) {
+ 		if (width == AUTO)
+ 			layout_textarea_size(box, unit_len_ctx, &width, &height);
++	} else if (width == AUTO && box->gadget != NULL &&
++			box->gadget->type == GADGET_BUTTON &&
++			box->max_width != UNKNOWN_WIDTH) {
++		/* (Zenix patch 0038) a <button> shown as a block: its
++		 * content's width (fit-content), as Firefox's */
++		int avail = available_width - lm - rm, w, fixed = 0;
++		float frac = 0;
++		w = min(max(box->min_width, avail), box->max_width);
++		calculate_mbp_width(unit_len_ctx, style, LEFT, true, true,
++				true, &fixed, &frac);
++		calculate_mbp_width(unit_len_ctx, style, RIGHT, true, true,
++				true, &fixed, &frac);
++		w -= fixed;
++		width = w > 0 ? w : 0;
+ 	}
+ 
+ 	if (width == AUTO && style != NULL &&
+@@ -2810,6 +2824,19 @@ bool layout_table(
+  *			NULL for non absolutely positioned elements.
+  * \return		whether the height has been changed
+  */
++/* (Zenix patch 0038) a min- or max-height of h as the content box's: with
++ * box-sizing: border-box it is the border box's (the padding and borders
++ * taken off, as layout_handle_box_sizing does for a height) */
++static int zbs_height(const struct box *box, int h)
++{
++	if (box->style == NULL || css_computed_box_sizing(box->style) !=
++			CSS_BOX_SIZING_BORDER_BOX)
++		return h;
++	h -= box->padding[TOP] + box->padding[BOTTOM] +
++		box->border[TOP].width + box->border[BOTTOM].width;
++	return h > 0 ? h : 0;
++}
++
+ static bool layout_apply_minmax_height(
+ 		const css_unit_ctx *unit_len_ctx,
+ 		struct box *box,
+@@ -2864,17 +2891,18 @@ static bool layout_apply_minmax_height(
+ 					 * containing block has a valid
+ 					 * specified height. (CSS 2.1
+ 					 * Section 10.5) */
+-					h = FPCT_OF_INT_TOINT(value,
+-						containing_block->height);
++					h = zbs_height(box, FPCT_OF_INT_TOINT(
++						value, containing_block->height));
+ 					if (h < box->height) {
+ 						box->height = h;
+ 						updated = true;
+ 					}
+ 				}
+ 			} else {
+-				h = FIXTOINT(css_unit_len2device_px(
++				h = zbs_height(box, FIXTOINT(
++						css_unit_len2device_px(
+ 						box->style, unit_len_ctx,
+-						value, unit));
++						value, unit)));
+ 				if (h < box->height) {
+ 					box->height = h;
+ 					updated = true;
+@@ -2895,17 +2923,18 @@ static bool layout_apply_minmax_height(
+ 					 * containing block has a valid
+ 					 * specified height. (CSS 2.1
+ 					 * Section 10.5) */
+-					h = FPCT_OF_INT_TOINT(value,
+-						containing_block->height);
++					h = zbs_height(box, FPCT_OF_INT_TOINT(
++						value, containing_block->height));
+ 					if (h > box->height) {
+ 						box->height = h;
+ 						updated = true;
+ 					}
+ 				}
+ 			} else {
+-				h = FIXTOINT(css_unit_len2device_px(
++				h = zbs_height(box, FIXTOINT(
++						css_unit_len2device_px(
+ 						box->style, unit_len_ctx,
+-						value, unit));
++						value, unit)));
+ 				if (h > box->height) {
+ 					box->height = h;
+ 					updated = true;
+@@ -5926,10 +5955,14 @@ layout_absolute(struct box *box,
+ 
+ 	if (containing_block->type == BOX_BLOCK ||
+ 			containing_block->type == BOX_INLINE_BLOCK ||
++			containing_block->type == BOX_FLEX ||	/* (patch 0038) */
++			containing_block->type == BOX_INLINE_FLEX ||
+ 			containing_block->type == BOX_TABLE_CELL) {
+ 		/* Block level container => temporarily increase containing
+ 		 * block dimensions to include padding (we restore this
+-		 * again at the end) */
++		 * again at the end). (Zenix patch 0038: a flex container's
++		 * too: an absolute box's bottom and right were measured from
++		 * its content box, 4 pixels off in a shop's search field) */
+ 		containing_block->width += containing_block->padding[LEFT] +
+ 				containing_block->padding[RIGHT];
+ 		containing_block->height += containing_block->padding[TOP] +
+@@ -6128,6 +6161,8 @@ layout_absolute(struct box *box,
+ 	box->x = left + margin[LEFT] + border[LEFT].width - cx;
+ 	if (containing_block->type == BOX_BLOCK ||
+ 			containing_block->type == BOX_INLINE_BLOCK ||
++			containing_block->type == BOX_FLEX ||	/* (patch 0038) */
++			containing_block->type == BOX_INLINE_FLEX ||
+ 			containing_block->type == BOX_TABLE_CELL) {
+ 		/* Block-level ancestor => reset container's width */
+ 		containing_block->width -= containing_block->padding[LEFT] +
+@@ -6274,6 +6309,8 @@ layout_absolute(struct box *box,
+ 	box->y = top + margin[TOP] + border[TOP].width - cy;
+ 	if (containing_block->type == BOX_BLOCK ||
+ 			containing_block->type == BOX_INLINE_BLOCK ||
++			containing_block->type == BOX_FLEX ||	/* (patch 0038) */
++			containing_block->type == BOX_INLINE_FLEX ||
+ 			containing_block->type == BOX_TABLE_CELL) {
+ 		/* Block-level ancestor => reset container's height */
+ 		containing_block->height -= containing_block->padding[TOP] +
 diff --git a/netsurf/content/handlers/html/layout_flex.c b/netsurf/content/handlers/html/layout_flex.c
 index c3a6a8ba..d412dfd4 100644
 --- a/netsurf/content/handlers/html/layout_flex.c
@@ -94,6 +257,33 @@ index c3a6a8ba..d412dfd4 100644
  					return;
  				}
  			}
+diff --git a/netsurf/content/handlers/html/layout_internal.h b/netsurf/content/handlers/html/layout_internal.h
+index 189dc8f2..993eeb6d 100644
+--- a/netsurf/content/handlers/html/layout_internal.h
++++ b/netsurf/content/handlers/html/layout_internal.h
+@@ -701,6 +701,12 @@ static inline void layout_find_dimensions(
+ 			/* Inadmissible */
+ 			*max_height = -1;
+ 		}
++		/* (Zenix patch 0038) with box-sizing: border-box a max- and a
++		 * min-height are the border box's, as a height is (Tailwind's
++		 * min-h-[48px] on a padded field made it 72 pixels tall) */
++		if (*max_height > 0)
++			layout_handle_box_sizing(unit_len_ctx, box,
++					available_width, false, max_height);
+ 	}
+ 
+ 	if (min_height) {
+@@ -723,6 +729,9 @@ static inline void layout_find_dimensions(
+ 			/* Inadmissible */
+ 			*min_height = 0;
+ 		}
++		if (*min_height > 0)	/* (Zenix patch 0038, as max-height) */
++			layout_handle_box_sizing(unit_len_ctx, box,
++					available_width, false, min_height);
+ 	}
+ 
+ 	for (i = 0; i != 4; i++) {
 diff --git a/netsurf/content/handlers/html/script.c b/netsurf/content/handlers/html/script.c
 index b6f1f996..194c4299 100644
 --- a/netsurf/content/handlers/html/script.c

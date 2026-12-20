@@ -2209,6 +2209,20 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
 			box->gadget->type == GADGET_TEXTAREA) {
 		if (width == AUTO)
 			layout_textarea_size(box, unit_len_ctx, &width, &height);
+	} else if (width == AUTO && box->gadget != NULL &&
+			box->gadget->type == GADGET_BUTTON &&
+			box->max_width != UNKNOWN_WIDTH) {
+		/* (Zenix patch 0038) a <button> shown as a block: its
+		 * content's width (fit-content), as Firefox's */
+		int avail = available_width - lm - rm, w, fixed = 0;
+		float frac = 0;
+		w = min(max(box->min_width, avail), box->max_width);
+		calculate_mbp_width(unit_len_ctx, style, LEFT, true, true,
+				true, &fixed, &frac);
+		calculate_mbp_width(unit_len_ctx, style, RIGHT, true, true,
+				true, &fixed, &frac);
+		w -= fixed;
+		width = w > 0 ? w : 0;
 	}
 
 	if (width == AUTO && style != NULL &&
@@ -2810,6 +2824,19 @@ bool layout_table(
  *			NULL for non absolutely positioned elements.
  * \return		whether the height has been changed
  */
+/* (Zenix patch 0038) a min- or max-height of h as the content box's: with
+ * box-sizing: border-box it is the border box's (the padding and borders
+ * taken off, as layout_handle_box_sizing does for a height) */
+static int zbs_height(const struct box *box, int h)
+{
+	if (box->style == NULL || css_computed_box_sizing(box->style) !=
+			CSS_BOX_SIZING_BORDER_BOX)
+		return h;
+	h -= box->padding[TOP] + box->padding[BOTTOM] +
+		box->border[TOP].width + box->border[BOTTOM].width;
+	return h > 0 ? h : 0;
+}
+
 static bool layout_apply_minmax_height(
 		const css_unit_ctx *unit_len_ctx,
 		struct box *box,
@@ -2864,17 +2891,18 @@ static bool layout_apply_minmax_height(
 					 * containing block has a valid
 					 * specified height. (CSS 2.1
 					 * Section 10.5) */
-					h = FPCT_OF_INT_TOINT(value,
-						containing_block->height);
+					h = zbs_height(box, FPCT_OF_INT_TOINT(
+						value, containing_block->height));
 					if (h < box->height) {
 						box->height = h;
 						updated = true;
 					}
 				}
 			} else {
-				h = FIXTOINT(css_unit_len2device_px(
+				h = zbs_height(box, FIXTOINT(
+						css_unit_len2device_px(
 						box->style, unit_len_ctx,
-						value, unit));
+						value, unit)));
 				if (h < box->height) {
 					box->height = h;
 					updated = true;
@@ -2895,17 +2923,18 @@ static bool layout_apply_minmax_height(
 					 * containing block has a valid
 					 * specified height. (CSS 2.1
 					 * Section 10.5) */
-					h = FPCT_OF_INT_TOINT(value,
-						containing_block->height);
+					h = zbs_height(box, FPCT_OF_INT_TOINT(
+						value, containing_block->height));
 					if (h > box->height) {
 						box->height = h;
 						updated = true;
 					}
 				}
 			} else {
-				h = FIXTOINT(css_unit_len2device_px(
+				h = zbs_height(box, FIXTOINT(
+						css_unit_len2device_px(
 						box->style, unit_len_ctx,
-						value, unit));
+						value, unit)));
 				if (h > box->height) {
 					box->height = h;
 					updated = true;
@@ -5926,10 +5955,14 @@ layout_absolute(struct box *box,
 
 	if (containing_block->type == BOX_BLOCK ||
 			containing_block->type == BOX_INLINE_BLOCK ||
+			containing_block->type == BOX_FLEX ||	/* (patch 0038) */
+			containing_block->type == BOX_INLINE_FLEX ||
 			containing_block->type == BOX_TABLE_CELL) {
 		/* Block level container => temporarily increase containing
 		 * block dimensions to include padding (we restore this
-		 * again at the end) */
+		 * again at the end). (Zenix patch 0038: a flex container's
+		 * too: an absolute box's bottom and right were measured from
+		 * its content box, 4 pixels off in a shop's search field) */
 		containing_block->width += containing_block->padding[LEFT] +
 				containing_block->padding[RIGHT];
 		containing_block->height += containing_block->padding[TOP] +
@@ -6128,6 +6161,8 @@ layout_absolute(struct box *box,
 	box->x = left + margin[LEFT] + border[LEFT].width - cx;
 	if (containing_block->type == BOX_BLOCK ||
 			containing_block->type == BOX_INLINE_BLOCK ||
+			containing_block->type == BOX_FLEX ||	/* (patch 0038) */
+			containing_block->type == BOX_INLINE_FLEX ||
 			containing_block->type == BOX_TABLE_CELL) {
 		/* Block-level ancestor => reset container's width */
 		containing_block->width -= containing_block->padding[LEFT] +
@@ -6274,6 +6309,8 @@ layout_absolute(struct box *box,
 	box->y = top + margin[TOP] + border[TOP].width - cy;
 	if (containing_block->type == BOX_BLOCK ||
 			containing_block->type == BOX_INLINE_BLOCK ||
+			containing_block->type == BOX_FLEX ||	/* (patch 0038) */
+			containing_block->type == BOX_INLINE_FLEX ||
 			containing_block->type == BOX_TABLE_CELL) {
 		/* Block-level ancestor => reset container's height */
 		containing_block->height -= containing_block->padding[TOP] +
