@@ -375,7 +375,15 @@ part_c() {
 }
 
 [ $# = 0 ] && set -- e g p i m l a s c
+# a part in tools/check.sh's STOCK list (e: UDP and DNS from the PC's servers, the Amiga's time-outs in emulated
+# seconds) keeps stock speed when the test runs by itself with ZENIX_FAST=1, as check.sh runs it (as zpkg-emu-test
+# does): in warp mode slipdns's lookups timed out now and then ("temporary failure in name resolution")
+fast=${ZENIX_FAST-}
 for p in "$@"; do
-    case $p in e|g|p|i|m|l|a|s|c) "part_$p" ;; *) echo "eth-test: unknown part $p"; exit 2 ;; esac
+    case $p in e|g|p|i|m|l|a|s|c) ;; *) echo "eth-test: unknown part $p"; exit 2 ;; esac
+    export ZENIX_FAST=$fast
+    why=$(tools/check.sh --stock-reason eth-test "$p")
+    if [ "${fast:-0}" != 0 ] && [ -n "$why" ]; then echo "eth-test: part $p at stock speed, not in warp mode: $why"; export ZENIX_FAST=0; fi
+    "part_$p"
 done
 exit $((1 - pass))

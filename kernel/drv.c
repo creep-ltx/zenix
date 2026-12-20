@@ -266,7 +266,8 @@ static void release(struct claim *c, const char *why)
         mem_set_owner(c->blk, (u32)dh.pid);     /* D69 11b: the disk server holds it: its block until it lets go */
         dh.blk = c->blk;
     } else if (c->blk)
-        mem_set_owner(c->blk, (u32)c->pid);
+        mem_set_owner(c->blk, REAP_OWNER(c->pid));  /* D115: not with the driver's memory at its end: netd may still copy
+                                                     * a frame into it until it has reaped the driver (audit 2026-10-28 S2) */
     kprintf("drv: claim of %p (pid %d) released (%s): %u quiesce steps run%s\n", c->base, c->pid, why, c->nq,
             c->blk ? ", its DMA memory freed when the driver is reaped" : "");
     memset(c, 0, sizeof *c);

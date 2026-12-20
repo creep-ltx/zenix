@@ -407,7 +407,11 @@ void mem_set_owner(void *p, u32 owner)
     b->owner = owner;
 }
 
-u32 mem_free_owner(u32 owner)
+u32 mem_free_owner(u32 owner) { return mem_free_owner_but(owner, 0); }
+
+/* D115: every block of owner except the one whose data starts at keep (a process's end: its kernel stack, which it runs
+ * on until it has switched away) -> the bytes freed */
+u32 mem_free_owner_but(u32 owner, const void *keep)
 {
     u32 got = 0;
     for (int i = 0; i < nranges; i++) {
@@ -415,7 +419,7 @@ u32 mem_free_owner(u32 owner)
         struct mblk *b = (struct mblk *)r->lo;
         while (b) {
             check_blk(r, b);
-            if (USED(b) && b->owner == owner) {
+            if (USED(b) && b->owner == owner && (const void *)(b + 1) != keep) {
                 got += SZ(b) - HDR;
                 b = free_blk(r, b);
             }

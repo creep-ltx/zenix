@@ -58,6 +58,9 @@ DESCRIPTION
              or 0x1000 (only the condition codes are taken: the program
              stays in user mode), an odd PC: killed (139); an SR of
              0x0700: interrupts stay on, the alarm still comes (142)
+    zombie   four children take 96 KB each and end, nobody waits: their
+             memory is free at once (under 16 KB still held), ps shows
+             none for them, and the waits still give their exit codes
 
     tools/signal-test.sh runs them in the emulator, and uses sigtest
     _jobber (TSTP and CONT handlers) and sigtest _intr (an INT handler)

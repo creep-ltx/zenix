@@ -47,10 +47,14 @@ Optional argv[3]: a keystroke script driven while logging. Lines:
                        it as <prefix>-<name>.png; the script goes on when it
                        is saved (at most 30 s). Without shot.py: nothing.
 
-After every boot the tap sends one harmless byte pair, 0x1D '.' (the kernel's
-test hook with a letter that is no command), half a second after the kernel's
+After every boot the tap sends one harmless byte pair, 0x1D 0x1E (the kernel's
+test hook with a byte that is no command), half a second after the kernel's
 "clock: ... tick latch" line (at a line start), when its receive interrupt is
-on. The kernel's serial copy
+on. The second byte is one every reader ignores if it arrives alone (the tty's
+cooked mode and the shell's line editor drop control bytes they do not know):
+if two arrive while the receive interrupt cannot run, Paula keeps only the newer,
+and a lost 0x1D left the old pair's '.' in front of the script's first command
+(".ps", ".sh": two fast-mode runs, 2026-12-20; the most likely cause, not caught). The kernel's serial copy
 of the console waits for the port only once it has received something since
 boot (else it drops what does not fit, to keep the screen fast); this makes
 the log complete even before the script types anything.
@@ -168,7 +172,7 @@ send_lock = threading.Lock()    # a `send` line and the greeting never interleav
 
 
 def greet():
-    """0x1D '.' after each boot's "tick latch" line: the kernel then knows someone listens (kernel/serial.c)."""
+    """0x1D 0x1E after each boot's "tick latch" line: the kernel then knows someone listens (kernel/serial.c)."""
     seen = scan = 0
     while True:
         with cond:
@@ -184,7 +188,7 @@ def greet():
                 cond.wait(1)
         time.sleep(0.5)
         with send_lock:
-            os.write(master, b"\x1d.")
+            os.write(master, b"\x1d\x1e")
 
 
 SHOT_REQ = os.environ.get("ZENIX_SHOT_REQ")     # set by shot.py: screenshot requests go there, one name a line

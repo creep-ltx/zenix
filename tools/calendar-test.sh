@@ -13,6 +13,10 @@
 # Made-up names and passwords only.
 # usage: tools/calendar-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
+# In tools/check.sh's STOCK list (the fake servers on the PC, the program's time limits in emulated seconds): run by
+# itself with ZENIX_FAST=1 it keeps stock speed too, as check.sh runs it (as player-test and zpkg-emu-test do)
+why=$(tools/check.sh --stock-reason calendar-test)
+if [ "${ZENIX_FAST:-0}" != 0 ] && [ -n "$why" ]; then echo "calendar-test: at stock speed, not in warp mode: $why"; export ZENIX_FAST=0; fi
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zcal-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-zcal.XXXXXX")}; mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
