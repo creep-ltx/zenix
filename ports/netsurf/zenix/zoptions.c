@@ -7,12 +7,13 @@
  *   zenith-web-options [-v] [-K] [-p] [-u URL] [-t TAB]
  * -v says on the error stream what happens and where the controls are (the tests read it); -K prints the keys; -p the
  * browser's pipe on the output; -u the page the browser shows (the home page's "This page"); -t the tab shown first
- * (general, pages). Cold code: -Os. */
+ * (general, pages, scripts, privacy, logins, rendering). Cold code: -Os. */
 #include "libz.h"
 #include "zt.h"
 #include "keys.h"
 #include "zset.h"
 #include "zkr.h"
+#include "socket.h"
 
 #define PROG "zenith-web-options"
 #define USAGE "usage: " PROG " [-v] [-K] [-p] [-u URL] [-t TAB]\n"
@@ -24,7 +25,7 @@ static int verbose, piped;
 static const char *page_url;            /* -u */
 static struct zt_win *W;
 static struct zt_w *tabs, *bar;
-#define NTAB 5
+#define NTAB 6
 static struct zt_w *first_of[NTAB];     /* each tab's first control: it has the keys when the tab is chosen */
 static struct { const char *name; struct zt_w *w; } named[16];   /* (-v) the buttons' places too */
 static int nnamed;
@@ -96,6 +97,9 @@ static int *ival(const char *key)      /* an int setting's place in S (the kinds
     K("adverts", adverts_block); K("logins-save", logins_save); K("logins-fill", logins_fill_auto);
     K("script-time", script_time); K("script-memory", script_memory); K("cache", cache_kb);
     K("script-source", script_source);
+    K("render", render); K("render-pick", render_pick); K("render-colours", render_colours);
+    K("render-dither", render_dither); K("render-zoom", render_zoom); K("render-rate", render_rate);
+    K("render-typing", render_typing);
 #undef K
     return 0;
 }
@@ -125,7 +129,23 @@ static const char *const cookl[] = { "Keep them", "Until the browser closes" };
 static const int cookv[] = { 0, 1 };
 static const char *const cachel[] = { "256 KB", "512 KB", "1 MB", "2 MB", "4 MB" };
 static const int cachev[] = { 256, 512, 1024, 2048, 4096 };
+/* (D119) external rendering */
+static const char *const rendl[] = { "On this Amiga", "Listed sites", "Every site" };
+static const int rendv[] = { 0, 1, 2 };
+static const char *const pickl[] = { "The quickest", "In this order" };
+static const int pickv[] = { 0, 1 };
+static const char *const rcoll[] = { "Auto", "16", "64", "256" };
+static const int rcolv[] = { 0, 16, 64, 256 };
+static const char *const rzooml[] = { "50 %", "75 %", "100 %", "150 %" };
+static const int rzoomv[] = { 50, 75, 100, 150 };
+static const char *const rratel[] = { "After input", "2 a s", "5 a s", "10 a s" };
+static const int rratev[] = { 0, 2, 5, 10 };
 static const struct seg SEG[] = {
+    { "render", rendl, rendv, 3 },
+    { "render-pick", pickl, pickv, 2 },
+    { "render-colours", rcoll, rcolv, 4 },
+    { "render-zoom", rzooml, rzoomv, 4 },
+    { "render-rate", rratel, rratev, 4 },
     { "cookies", cookl, cookv, 2 },
     { "cache", cachel, cachev, 5 },
     { "font-min-size", minl, minv, 5 },
@@ -637,6 +657,234 @@ static struct zt_w *page_logins(void)
     return p;
 }
 
+/* ---- (D119) Rendering: external rendering, the render servers, the sites (docs/d119-remote-render.md 7) ---- */
+#define RS_ROWS 3                       /* the list's rows: a line of words, then two servers */
+static struct zsrv rs[ZSRV_MAX];
+static char rs_ping[ZSRV_MAX][24];      /* Test's answer for each */
+static int nrs, rs_sel = -1, rs_top, rs_open;
+static struct zt_w *rs_list, *rs_sites;
+static char rs_name[32], rs_host[100], rs_token[96], rs_text[96], sites_text[48];
+static struct zt_w *rs_fname, *rs_fhost, *rs_ftoken;
+static int sites_count(void)
+{
+    char p[ZSET_STRMAX + 64];
+    int n = 0;
+    if (zset_path("render-sites", p, sizeof p, 0) < 0) return 0;
+    char *t = zslurp(p, 16384, 0);
+    for (char *c = t, *l = t; c && *c; c++)
+        if (*c == '\n') { n += *l != '#' && *l != '\n'; l = c + 1; }
+    free(t);
+    return n;
+}
+static void rs_read(void)
+{
+    nrs = zset_servers(rs, ZSRV_MAX, &rs_open);
+    if (nrs < 0) nrs = 0;
+    if (rs_sel >= nrs) rs_sel = nrs - 1;
+    snprintf(rs_text, sizeof rs_text, rs_open ? "The list can be read by others: Add or Remove makes it private" :
+             nrs ? "Render servers (%d): Test measures each one's round trip" : "No render server yet: add the one "
+             "zenith-render printed", nrs);
+    snprintf(sites_text, sizeof sites_text, "Forget %d listed sites", sites_count());
+    if (rs_sites) zt_settext(rs_sites, sites_text);
+    if (rs_list) zt_draw(rs_list);
+}
+static void rs_paint(struct zt_w *w, int x, int y, int ww, int hh)
+{
+    int id = w->win->id, rh = zt_th.row, half = w->w * 2 / 5;
+    (void)x; (void)y; (void)ww; (void)hh;
+    zt_part(id, ZP_LIST, w->x, w->y, w->w, w->h);
+    zt_text(id, ZF_SMALL, w->x + zt_th.unit, w->y + 2, zt_th.col[ZC_DIM], -1, rs_text, (int)strlen(rs_text));
+    for (int r = 0; r < RS_ROWS - 1; r++) {
+        int i = rs_top + r, ry = w->y + (r + 1) * rh + 1;
+        if (i >= nrs) break;
+        int sel = i == rs_sel;
+        if (sel) zt_part(id, ZP_ROWSEL, w->x + 1, ry, w->w - 2, rh);
+        unsigned fg = zt_th.col[sel ? ZC_SELECT_TEXT : ZC_FIELD_TEXT];
+        int ty = ry + (rh - zt_font[ZF_UI].height) / 2;
+        char hp[120];
+        int n = snprintf(hp, sizeof hp, rs[i].port == ZSRV_PORT ? "%s" : "%s:%d", rs[i].host, rs[i].port);
+        zt_text(id, ZF_UI, w->x + zt_th.unit * 2, ty, fg, -1, rs[i].name, (int)strlen(rs[i].name));
+        zt_text(id, ZF_UI, w->x + half / 2, ty, fg, -1, hp, n);
+        zt_text(id, ZF_UI, w->x + half + half / 2, ty, fg, -1, rs_ping[i], (int)strlen(rs_ping[i]));
+    }
+}
+static void rs_choose(int i)
+{
+    if (!nrs) return;
+    rs_sel = i < 0 ? 0 : i >= nrs ? nrs - 1 : i;
+    if (rs_sel < rs_top) rs_top = rs_sel;
+    if (rs_sel >= rs_top + RS_ROWS - 1) rs_top = rs_sel - (RS_ROWS - 2);
+    zt_draw(rs_list);
+}
+static void rs_save(void)
+{
+    int r = zset_servers_write(rs, nrs);
+    if (r < 0) zt_info(bar, ZTI_ERROR, "The list of render servers could not be saved", 0, 0, 0);
+    say(PROG ": render servers %d saved: %s", nrs, r < 0 ? zstrerror(r) : "ok");
+    tell("settings");
+    for (int i = 0; i < ZSRV_MAX; i++) rs_ping[i][0] = 0;
+    rs_read();
+}
+static void on_rs_remove(struct zt_w *w)
+{
+    (void)w;
+    if (rs_sel < 0 || rs_sel >= nrs) { zt_info(bar, ZTI_INFO, "Choose a server in the list first", 0, 0, 0); return; }
+    memmove(&rs[rs_sel], &rs[rs_sel + 1], sizeof rs[0] * (size_t)(nrs - rs_sel - 1));
+    nrs--;
+    rs_save();
+}
+static void on_rs_up(struct zt_w *w)
+{
+    (void)w;
+    if (rs_sel <= 0 || rs_sel >= nrs) return;
+    struct zsrv t = rs[rs_sel];
+    rs[rs_sel] = rs[rs_sel - 1];
+    rs[rs_sel - 1] = t;
+    rs_sel--;
+    rs_save();
+    rs_choose(rs_sel);
+}
+static int has_space(const char *t)       /* (libz has no strpbrk) */
+{
+    for (; *t; t++)
+        if (*t == ' ' || *t == '\t' || *t == '#') return 1;
+    return 0;
+}
+static void on_rs_add(struct zt_w *w)
+{
+    (void)w;
+    char hp[100];
+    snprintf(hp, sizeof hp, "%s", rs_host);
+    if (!rs_name[0] || !hp[0] || !rs_token[0] || has_space(rs_name) || has_space(hp) || has_space(rs_token)) {
+        zt_info(bar, ZTI_ERROR, "A name, the server's address and its token, each one word", 0, 0, 0);
+        return;
+    }
+    if (nrs >= ZSRV_MAX) { zt_info(bar, ZTI_ERROR, "16 render servers at most", 0, 0, 0); return; }
+    struct zsrv *v = &rs[nrs];
+    memset(v, 0, sizeof *v);
+    snprintf(v->name, sizeof v->name, "%s", rs_name);
+    snprintf(v->token, sizeof v->token, "%s", rs_token);
+    v->port = ZSRV_PORT;
+    char *c = strrchr(hp, ':');
+    if (c && c != hp && !strchr(c, ']') && atoi(c + 1) > 0 && atoi(c + 1) < 65536) { v->port = atoi(c + 1); *c = 0; }
+    snprintf(v->host, sizeof v->host, "%s", hp);
+    nrs++;
+    memset(rs_token, 0, sizeof rs_token);
+    rs_name[0] = rs_host[0] = 0;
+    struct zt_w *f[3] = { rs_fname, rs_fhost, rs_ftoken };
+    for (int i = 0; i < 3; i++) { f[i]->len = f[i]->cur = 0; f[i]->top = 0; zt_draw(f[i]); }
+    rs_save();
+    rs_choose(nrs - 1);
+}
+/* Test: each server's round trip, as the browser measures it (its hello, then 3 pings; the token is not tried) */
+static void on_rs_test(struct zt_w *w)
+{
+    (void)w;
+    zt_info(bar, ZTI_INFO, "Testing...", 0, 0, 0);
+    zt_step(0);
+    for (int i = 0; i < nrs; i++) {
+        const char *why = 0;
+        int fd = zconnect(rs[i].host, rs[i].port, 0, &why), ok = 0;
+        unsigned best = ~0u;
+        if (fd >= 0) {
+            unsigned char b[128];
+            int n = 0;
+            for (int ping = 0; ping <= 3 && fd >= 0; ping++) {
+                u32 t0 = 0;
+                if (ping) {
+                    unsigned char m[9] = { 0, 0, 0, 5, 5, 0, 0, 0, (unsigned char)ping };
+                    t0 = sys_ticks();
+                    sys_write(fd, m, 9);
+                }
+                struct pollfd q = { fd, POLLIN, 0 };
+                n = 0;
+                while (n < 5 || n < 4 + (int)((unsigned)b[2] << 8 | b[3])) {
+                    if (poll(&q, 1, 3000) <= 0) { why = "no answer within 3 s"; break; }
+                    int r = sys_read(fd, b + n, (u32)(sizeof b - (unsigned)n));
+                    if (r <= 0) { why = "it closed the connection"; break; }
+                    n += r;
+                }
+                if (n < 5) { ok = 0; break; }
+                if (!ping) { ok = b[4] == 1 && b[5] == 'Z' && b[6] == 'W' && b[7] == 'R' && b[8] == 'S'; if (!ok) { why = "not a render server"; break; } }
+                else if (b[4] != 6) { ok = 0; why = "not a render server"; break; }
+                else { unsigned t = (unsigned)(sys_ticks() - t0); if (t < best) best = t; }
+            }
+            sys_close(fd);
+        }
+        if (ok) snprintf(rs_ping[i], sizeof rs_ping[i], best ? "%u ms" : "under 10 ms", best * 10);
+        else snprintf(rs_ping[i], sizeof rs_ping[i], "%.23s", why ? why : "no answer");
+        say(PROG ": test %s: %s", rs[i].name, rs_ping[i]);
+        zt_draw(rs_list);
+        zt_step(0);
+    }
+    zt_info(bar, ZTI_OK, nrs ? "Tested (the token is checked when a page opens)" : "No server to test", 0, 0, 0);
+}
+static int rs_input(struct zt_w *w, const struct dpyev *e)
+{
+    if (e->type == EV_BUTTON && !(e->code & 0x80)) {
+        int r = (e->y - w->y) / zt_th.row - 1;
+        if (r >= 0) rs_choose(rs_top + r);
+        return 1;
+    }
+    if (e->type != EV_KEY || (e->code & 0x80)) return 0;
+    int k = keys_code(e);
+    if (k == ZK_UP) { rs_choose(rs_sel - 1); return 1; }
+    if (k == ZK_DOWN) { rs_choose(rs_sel + 1); return 1; }
+    if (k == 127) { on_rs_remove(0); return 1; }
+    return 0;
+}
+static void on_forget_sites(struct zt_w *w)
+{
+    (void)w;
+    char p[ZSET_STRMAX + 64];
+    if (zset_path("render-sites", p, sizeof p, 0) == 0) sys_unlink(p);
+    say(PROG ": the site list emptied");
+    tell("settings");
+    rs_read();
+}
+static struct zt_w *small_field(struct zt_w *r, char *buf, int cap, int units, const char *name)
+{
+    struct zt_w *f = name_w(name, zt_add(r, zt_field(buf, cap, 0)));
+    f->sw = (short)zt_px(units);
+    return f;
+}
+static struct zt_w *page_rendering(void)
+{
+    struct zt_w *p = zt_vbox(), *r;
+    rs_read();
+    r = row(p, "Render pages");
+    first_of[5] = segment(r, 5, "render");
+    rs_list = zt_add(p, zt_canvas(zt_px(100), zt_th.row * RS_ROWS + 2, rs_paint, rs_input));
+    rs_list->flags |= ZWF_FILL;
+    name_w("serverlist", rs_list);
+    r = row(p, 0);
+    rs_fname = small_field(r, rs_name, sizeof rs_name, 14, "srvname");
+    rs_fhost = small_field(r, rs_host, sizeof rs_host, 24, "srvhost");
+    rs_fhost->flags |= ZWF_GROW;
+    rs_ftoken = small_field(r, rs_token, sizeof rs_token, 24, "srvtoken");
+    zt_secret(rs_ftoken, 1);
+    name_w("srvadd", zt_add(r, zt_button("Add", on_rs_add)));
+    name_w("srvremove", zt_add(r, zt_button("Remove", on_rs_remove)));
+    name_w("srvup", zt_add(r, zt_button("Up", on_rs_up)));
+    name_w("srvtest", zt_add(r, zt_button("Test", on_rs_test)));
+    r = row(p, "Use");
+    segment(r, 5, "render-pick");
+    check(r, 5, "render-dither", "Dither photos");
+    check(r, 5, "render-typing", "Every key to the page");
+    r = row(p, "Colours");
+    segment(r, 5, "render-colours");
+    zt_add(r, zt_label("Zoom"));
+    segment(r, 5, "render-zoom");
+    r = row(p, "Moving pages");
+    segment(r, 5, "render-rate");
+    rs_sites = name_w("forgetsites", zt_add(r, zt_button(sites_text, on_forget_sites)));
+    r = row(p, 0);
+    struct zt_w *l = zt_add(r, zt_label("No encryption yet: pages, addresses and what you type (passwords too) "
+                                        "cross your home network in the clear."));
+    l->flags |= ZWF_DIM | ZWF_SMALL;
+    return p;
+}
+
 /* ---- Undo: the tab's settings as the window opened ---- */
 static void on_undo(struct zt_w *w)
 {
@@ -750,7 +998,7 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "-u") && i + 1 < argc) page_url = argv[++i];
         else if (!strcmp(o, "-t") && i + 1 < argc) {
             const char *t = argv[++i];
-            static const char *const tn[NTAB] = { "general", "pages", "scripts", "privacy", "logins" };
+            static const char *const tn[NTAB] = { "general", "pages", "scripts", "privacy", "logins", "rendering" };
             first = -1;
             for (int k = 0; k < NTAB; k++)
                 if (!strcmp(t, tn[k])) first = k;
@@ -773,6 +1021,7 @@ int main(int argc, char **argv)
     zt_tab(tabs, "Scripts", page_scripts());
     zt_tab(tabs, "Privacy", page_privacy());
     zt_tab(tabs, "Logins", page_logins());
+    zt_tab(tabs, "Rendering", page_rendering());
     struct zt_w *bot = zt_add(root, zt_hbox());    /* (the bar between the buttons: the window keeps its height) */
     bot->flags |= ZWF_FILL;
     name_w("undo", zt_add(bot, zt_button("Undo", on_undo)));

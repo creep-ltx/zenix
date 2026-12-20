@@ -9,6 +9,8 @@ import (
 	"image/png"
 	"math/rand"
 	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -302,5 +304,42 @@ func TestLZ4(t *testing.T) {
 		if d, _ := unlz4(g, 100); len(d) > 100 {
 			t.Fatal("decoded past the end")
 		}
+	}
+}
+
+// ZWR_VECTORS=DIR writes coded buffers for the Amiga decoder's host test (tools/host/zrdec-test.sh): for each, a file
+// N.raw (the bytes), N.runs and N.lz4 (their codings)
+func TestVectors(t *testing.T) {
+	d := os.Getenv("ZWR_VECTORS")
+	if d == "" {
+		t.Skip("ZWR_VECTORS not set")
+	}
+	rng := rand.New(rand.NewSource(11))
+	for n := 0; n < 300; n++ {
+		l := 1 + rng.Intn(65536)
+		if n%10 == 0 {
+			l = 1 + rng.Intn(40)
+		}
+		p := make([]byte, l)
+		for i := range p {
+			switch rng.Intn(4) {
+			case 0:
+				p[i] = byte(rng.Intn(3))
+			case 1:
+				if i > 300 {
+					p[i] = p[i-1-rng.Intn(300)]
+				}
+			case 2:
+				if i > 0 {
+					p[i] = p[i-1]
+				}
+			default:
+				p[i] = byte(rng.Intn(256))
+			}
+		}
+		base := filepath.Join(d, strconv.Itoa(n))
+		os.WriteFile(base+".raw", p, 0o644)
+		os.WriteFile(base+".runs", packBits(p), 0o644)
+		os.WriteFile(base+".lz4", lz4Block(p), 0o644)
 	}
 }
