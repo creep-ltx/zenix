@@ -71,19 +71,7 @@ display/zmail/zmcomp.c paint_att todo
 display/zplayer/zplayer.c canvas_paint content
 display/zplayer/zplayer.c fs_paint content
 display/ztools/mdr.c md_draw content
-display/ztools/shot.c draw todo
-display/ztools/shot.c region_outline content
-display/ztools/shot.c region_tile_area content
-display/ztools/zx.c draw_rowi todo
-display/ztools/zx.c zx_bar_draw todo
-display/ztools/zx.c zx_button todo
-display/ztools/zx.c zx_field_draw todo
-display/ztools/zx.c zx_frame todo
 display/ztools/zx.c zx_ftext todo
-display/ztools/zx.c zx_progress todo
-display/ztools/zx.c zx_scroll_draw todo
-display/ztools/zx.c zx_seg_draw todo
-display/ztools/zx.c zx_table_draw todo
 display/ztools/zx.c zx_text todo
 display/ztools/zx.c zx_textr todo
 display/zview/zview.c draw_area content
@@ -113,3 +101,6 @@ display/ztools/software.c paint_det content
 display/ztools/software.c wrap content
 display/ztools/monitor.c paint_graph content
 display/ztools/calc.c paint_bits content
+display/ztools/shot.c paint_preview content
+display/ztools/shot.c region_outline content
+display/ztools/shot.c region_tile_area content

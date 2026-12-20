@@ -7,6 +7,8 @@
  * the PNG is pngw.c's. */
 #include "zx.h"
 #include "pngw.h"
+#include "../keys.h"
+#include <stdarg.h>
 
 static const char USAGE[] = "usage: zenith-shot [-v] [-s | -w | -r] [-d SECONDS] [-o FILE] [-at X Y]\n"
                             "       zenith-shot -K\n";
@@ -171,22 +173,33 @@ static int save_stream(const char *path, int tw)
     return 0;
 }
 
-/* ================================================================ the window */
+/* ================================================================ the window: the kit's classes, three of them
+ * (D112 10.4 A): the start (what, the delay, Take screenshot), the shot (the bar, the picture, its name and the four
+ * buttons) and the note after Amiga+Help (the picture small, where it went, Open and Copy). One is shown at a time, each
+ * its own kit window at its own size, put where the last one was. */
 enum { S_START, S_TAKEN, S_TOAST, S_REGION };
-static int state, mode, delay_i;        /* mode 0 screen, 1 window, 2 region; the delay's choice */
+static int state, mode, delay_i, quit;  /* mode 0 screen, 1 window, 2 region; the delay's choice */
 static const int delays[4] = { 0, 2, 5, 10 };
 static const char *const modes[] = { "Screen", "Window", "Region" };
 static const char *const delayn[] = { "No delay", "2 s", "5 s", "10 s" };
-static struct zx_seg mseg, dseg;
-static struct zx_field name;
-static struct zx_bar bar;
-enum { D_ALL = 1 };
-static int take_bx, take_by, take_bw, take_bh, hot = -1, down = -1;
-static struct { const char *l; int x, w; } btns[4];
-static int nbtn, by0, pvx, pvy, pvw, pvh;
+static struct zt_win *win;
+static struct zt_w *r_start, *r_taken, *r_toast, *mode_seg, *delay_seg, *tip_l, *bar_s, *bar_t, *pv_t, *pv_n, *name_f,
+                   *toast_l;
+static char namebuf[64], toastname[80];
+static int hid_x = -1, hid_y = -1;
 static int prev_id;                     /* the preview's image in the server */
-static int prev_iw, prev_ih;
+static int prev_iw, prev_ih, pvw, pvh;
 
+static void info(int kind, const char *fmt, ...)
+{
+    static char msg[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    zt_info(state == S_START ? bar_s : bar_t, kind, msg, 0, 0, 0);
+    zx_say_verbose("bar %s", msg);
+}
 static void preview_free(void)
 {
     if (prev_id > 0) dpy_image_free(prev_id);
@@ -226,88 +239,56 @@ static void preview_make(void)          /* the shot reduced (a box filter) to fi
     free(o);
     if (id > 0) { prev_id = id; prev_iw = w; prev_ih = h; }
 }
-
-/* (D108: the window's margins the kit's, 16 -> 6 pixels at 14 lines) */
-#define M4 (zt_lk.margin > 0 ? zt_lk.margin : 4 * U)
-static void layout(void)
+/* ---- the picture: inside its canvas (made again when the canvas outgrows it or it no longer fits) ---- */
+static void paint_preview(struct zt_w *w, int x0, int y0, int ww, int hh)
 {
-    int ch = zt_th.control, x = M4;
-    if (state == S_START) {
-        mseg.x = x; mseg.y = M4 + zx_fh(ZF_BOLD) + 2 * U; mseg.h = ch; mseg.n = 3; mseg.sel = mode; mseg.label = modes;
-        dseg.x = x; dseg.y = mseg.y + ch + M4 + zx_fh(ZF_BOLD) + 2 * U; dseg.h = ch; dseg.n = 4; dseg.sel = delay_i;
-        dseg.label = delayn;
-        take_bw = zx_buttonw("Take screenshot");
-        take_bh = ch;
-        take_bx = zx_W - M4 - take_bw;
-        take_by = zx_H - M4 - ch;
-        return;
-    }
-    by0 = zx_H - ch - M4;
-    int bh = bar.kind ? zx_bar_h() : 0;
-    pvx = M4; pvy = bh + M4; pvw = zx_W - 2 * M4; pvh = by0 - 3 * U - pvy;
-    if (state == S_TOAST) { pvx = 3 * U; pvy = 3 * U; pvw = 24 * U; pvh = zx_H - 6 * U; }
-    static const char *const l4[4] = { "New", "Open", "Copy", "Save" };
-    static const char *const t2[2] = { "Open", "Copy" };
-    nbtn = state == S_TOAST ? 2 : 4;
-    int bx = zx_W - M4;
-    for (int i = nbtn - 1; i >= 0; i--) {
-        btns[i].l = state == S_TOAST ? t2[i] : l4[i];
-        btns[i].w = zx_buttonw(btns[i].l);
-        bx -= btns[i].w;
-        btns[i].x = bx;
-        bx -= 2 * U;
-    }
-    name.x = M4; name.y = by0; name.h = ch; name.w = bx - 2 * U - name.x;
-    if (state == S_TAKEN && (!prev_id || prev_iw > pvw || prev_ih > pvh || (prev_iw < pvw - 4 && prev_ih < pvh - 4)))
+    int id = w->win->id;
+    unsigned pb = zx_mix(C(ZC_WINDOW), C(ZC_TEXT), 24);
+    zt_fill(id, x0, y0, ww, hh, pb);
+    if (state == S_TAKEN && px && (!prev_id || prev_iw > w->w || prev_ih > w->h ||
+                                   (prev_iw < w->w - 4 && prev_ih < w->h - 4))) {
+        pvw = w->w;
+        pvh = w->h;
         preview_make();
+    }
+    if (prev_id <= 0) return;
+    int x = w->x + (w->w - prev_iw) / 2, y = w->y + (w->h - prev_ih) / 2;
+    if (state == S_TOAST) x = w->x;
+    dpy_rimage(id, prev_id, 0, 0, prev_iw, prev_ih, x, y, 255);
+    unsigned c = C(ZC_BORDER);
+    zt_fill(id, x - 1, y - 1, prev_iw + 2, 1, c);
+    zt_fill(id, x - 1, y + prev_ih, prev_iw + 2, 1, c);
+    zt_fill(id, x - 1, y, 1, prev_ih, c);
+    zt_fill(id, x + prev_iw, y, 1, prev_ih, c);
 }
-static void draw(unsigned d)
+static void on_menu(struct zt_win *w, int m, int item);
+static void on_close(struct zt_win *w) { (void)w; quit = 1; }
+static void hide(void)                  /* the window gone (its place kept for the next) */
 {
-    (void)d;
-    unsigned bg = C(ZC_WINDOW);
-    zt_fill(zx_win, 0, 0, zx_W, zx_H, bg);
-    int ch = zt_th.control;
-    if (state == S_START) {
-        zt_text(zx_win, ZF_BOLD, M4, M4, C(ZC_TEXT), (int)bg, "Take a picture of", 17);
-        mseg.hot = hot >= 10 && hot < 13 ? hot - 10 : -1;
-        zx_seg_draw(&mseg, bg);
-        zt_text(zx_win, ZF_BOLD, M4, mseg.y + ch + M4, C(ZC_TEXT), (int)bg, "After", 5);
-        dseg.hot = hot >= 20 && hot < 24 ? hot - 20 : -1;
-        zx_seg_draw(&dseg, bg);
-        const char *tip = mode == 1 ? "The window with the keyboard when the delay ends." :
-                          mode == 2 ? "Drag over the part you want; Esc cancels." : "Everything on the screen.";
-        zx_text(ZF_SMALL, M4, dseg.y + ch + 3 * U, zx_W - 2 * M4, C(ZC_DIM), (int)bg, tip);
-        zx_text(ZF_SMALL, M4, take_by + (ch - zx_fh(ZF_SMALL)) / 2, take_bx - 6 * U, C(ZC_DIM), (int)bg,
-                "Amiga+Help: the screen at once");
-        zx_button(take_bx, take_by, take_bw, take_bh, "Take screenshot", ZXB_DEF | (hot == 1 ? ZXB_HOT : 0) |
-                  (down == 1 ? ZXB_DOWN : 0), bg);
-        return;
-    }
-    if (bar.kind && state == S_TAKEN) {
-        bar.x = 0; bar.y = 0; bar.w = zx_W; bar.h = zx_bar_h();
-        zx_bar_draw(&bar);
-    }
-    /* the preview on a checker of the field colour, framed */
-    unsigned pb = zx_mix(bg, C(ZC_TEXT), 24);
-    zt_fill(zx_win, pvx, pvy, pvw, pvh, pb);
-    if (prev_id > 0) {
-        int x = pvx + (pvw - prev_iw) / 2, y = pvy + (pvh - prev_ih) / 2;
-        if (state == S_TOAST) { x = pvx; y = pvy + (pvh - prev_ih) / 2; }
-        dpy_rimage(zx_win, prev_id, 0, 0, prev_iw, prev_ih, x, y, 255);
-        zx_frame(x - 1, y - 1, prev_iw + 2, prev_ih + 2, C(ZC_BORDER));
-    }
-    if (state == S_TOAST) {
-        int tx = pvx + pvw + 3 * U;
-        zt_text(zx_win, ZF_BOLD, tx, 3 * U, C(ZC_TEXT), (int)bg, "Screenshot saved", 16);
-        const char *b = strrchr(saved, '/');
-        zx_text(ZF_SMALL, tx, 3 * U + zx_fh(ZF_BOLD), zx_W - tx - 3 * U, C(ZC_DIM), (int)bg, b ? b + 1 : saved);
-    } else
-        zx_field_draw(&name, bg);
-    for (int i = 0; i < nbtn; i++) {
-        int y = state == S_TOAST ? zx_H - 3 * U - ch : by0;
-        zx_button(btns[i].x, y, btns[i].w, ch, btns[i].l, (i == nbtn - 1 && state == S_TAKEN ? ZXB_DEF : 0) |
-                  (hot == 30 + i ? ZXB_HOT : 0) | (down == 30 + i ? ZXB_DOWN : 0), bg);
-    }
+    if (!win) return;
+    struct dpyinfo in;
+    if (dpy_info(win->id, &in) == 0) { hid_x = in.x; hid_y = in.y; }
+    zt_close(win);
+    win = 0;
+    dpy_flush();
+}
+static int show(int st, int w, int h)   /* the state's window -> 0, -1 */
+{
+    hide();
+    state = st;
+    struct zt_w *root = st == S_START ? r_start : st == S_TAKEN ? r_taken : r_toast;
+    win = zt_window_at("Screenshot", root, hid_x, hid_y, w, h);
+    if (!win) { quit = 1; return -1; }
+    win->close = on_close;
+    win->menu = on_menu;
+    win->focus = st == S_TAKEN ? name_f : 0;
+    if (st == S_TAKEN) zt_menu(win, "Screenshot\tSave\tCopy\tOpen\tNew\tQuit\n");
+    return 0;
+}
+static void set_tip(void)
+{
+    zt_settext(tip_l, mode == 1 ? "The window with the keyboard when the delay ends." :
+                      mode == 2 ? "Drag over the part you want; Esc cancels." : "Everything on the screen.");
 }
 
 /* ================================================================ taking it */
@@ -316,29 +297,39 @@ static void default_name(void)
 {
     struct zdt t;
     zdate(sys_time(), &t);
-    char n[64];
-    snprintf(n, sizeof n, "Screenshot %04d-%02d-%02d %02d.%02d.%02d.png", t.year, t.mon, t.day, t.hour, t.min, t.sec);
-    zx_field_init(&name, n, "File name");
-    name.e.pos = (int)strlen(n) - 4;    /* (the cursor before ".png") */
+    snprintf(namebuf, sizeof namebuf, "Screenshot %04d-%02d-%02d %02d.%02d.%02d.png", t.year, t.mon, t.day, t.hour,
+             t.min, t.sec);
+    name_f->len = (unsigned short)strlen(namebuf);
+    name_f->cur = (unsigned short)(name_f->len - 4);   /* (the cursor before ".png") */
+    name_f->top = 0;
 }
 static int region_pick(void);
 static void wait_ticks(int t);
+static void taken_size(int *w, int *h)
+{
+    *w = pw * 2 / 3 + 8 * U; *h = ph * 2 / 3 + zt_th.control + 12 * U;
+    if (*w < 150 * U) *w = 150 * U;
+    if (*w > dpy_w * 3 / 4) *w = dpy_w * 3 / 4;
+    if (*h > dpy_h * 3 / 4) *h = dpy_h * 3 / 4;
+    if (*h < 70 * U) *h = 70 * U;
+}
 static void taken(void)
 {
     saved[0] = 0;
     default_name();
-    state = S_TAKEN;
-    zx_bar_set(&bar, ZXI_NONE, 0);
-    bar.kind = 0;
+    zt_info(bar_t, 0, 0, 0, 0, 0);
     preview_free();
-    int w = pw * 2 / 3 + 8 * U, h = ph * 2 / 3 + zt_th.control + 12 * U;
-    if (w < 150 * U) w = 150 * U;
-    if (w > dpy_w * 3 / 4) w = dpy_w * 3 / 4;
-    if (h > dpy_h * 3 / 4) h = dpy_h * 3 / 4;
-    if (h < 70 * U) h = 70 * U;
-    if (zx_show(w, h) < 0) { zx_quit = 1; return; }
-    layout();
-    zx_dirty = ZX_ALL;
+    int w, h;
+    taken_size(&w, &h);
+    show(S_TAKEN, w, h);
+}
+static void toast(void)
+{
+    const char *b = strrchr(saved, '/');
+    snprintf(toastname, sizeof toastname, "%s", b ? b + 1 : saved);
+    zt_settext(toast_l, toastname);
+    toast_until = sys_ticks() + 400;
+    preview_make();
 }
 static int shoot(int how)               /* 0 the screen, 1 the focused window, 2 a region -> 0, -1 (why) */
 {
@@ -376,7 +367,7 @@ static void take(void)
     char d[8];
     snprintf(d, sizeof d, "%d", delays[delay_i]);
     zx_setting_set("delay", d);
-    zx_hide();
+    hide();
     wait_ticks(delays[delay_i] * 100 + 60);  /* (and the screen without this window) */
     why[0] = 0;
     free(px);
@@ -386,28 +377,20 @@ static void take(void)
         default_name();
         char p[ZPATH_MAX];
         sys_mkdir(home_pics);
-        snprintf(p, sizeof p, "%s/%s", home_pics, name.e.b);
+        snprintf(p, sizeof p, "%s/%s", home_pics, namebuf);
         if (save_stream(p, 24 * U) == 0) {
             snprintf(saved, sizeof saved, "%s", p);
             zx_say_verbose("saved %s straight into the file (too little memory to keep it)", p);
-            state = S_TOAST;
-            toast_until = sys_ticks() + 400;
-            if (zx_show(84 * U, 22 * U) < 0) { zx_quit = 1; return; }
-            preview_make();
-            zx_dirty = ZX_ALL;
+            toast();
+            show(S_TOAST, 84 * U, 22 * U);
             return;
         }
     } else if (!why[0] || px) {
         taken();
         return;
     }
-    {
-        if (zx_show(0, 0) < 0) { zx_quit = 1; return; }
-        zx_bar_set(&bar, ZXI_ERR, "No screenshot: %s", why);
-        state = S_START;
-        zx_dirty = ZX_ALL;
-        return;
-    }
+    show(S_START, 0, 0);
+    info(ZTI_ERROR, "No screenshot: %s", why);
 }
 
 /* ---- the region: the screen as it was, dimmed, a rectangle dragged over it ---- */
@@ -530,14 +513,14 @@ static int region_pick(void)
 /* ================================================================ the actions */
 static int save(void)
 {
-    const char *n = name.e.b;
-    if (!*n) { zx_bar_set(&bar, ZXI_ERR, "The picture needs a name"); return -1; }
-    if (strchr(n, '/')) { zx_bar_set(&bar, ZXI_ERR, "A name without a /"); return -1; }
+    const char *n = namebuf;
+    if (!*n) { info(ZTI_ERROR, "The picture needs a name"); return -1; }
+    if (strchr(n, '/')) { info(ZTI_ERROR, "A name without a /"); return -1; }
     sys_mkdir(home_pics);
     char p[ZPATH_MAX];
     snprintf(p, sizeof p, "%s/%s%s", home_pics, n, strlen(n) > 4 && !strcmp(n + strlen(n) - 4, ".png") ? "" : ".png");
     int fd = sys_open(p, O_WRONLY | O_CREAT | O_TRUNC);
-    if (fd < 0) { zx_bar_set(&bar, ZXI_ERR, "%s: %s", p, zstrerror(fd) ? zstrerror(fd) : "cannot be written"); return -1; }
+    if (fd < 0) { info(ZTI_ERROR, "%s: %s", p, zstrerror(fd) ? zstrerror(fd) : "cannot be written"); return -1; }
     u32 t0 = sys_hrtime();
     int r = png_write(fd_out, &fd);
     struct ustat st;
@@ -545,51 +528,48 @@ static int save(void)
     if (sys_close(fd) < 0 && !r) r = -EIO;
     if (r) {
         sys_unlink(p);
-        zx_bar_set(&bar, ZXI_ERR, "%s: %s", p, r == -ENOMEM ? "out of memory" : "cannot be written (is the disk full?)");
+        info(ZTI_ERROR, "%s: %s", p, r == -ENOMEM ? "out of memory" : "cannot be written (is the disk full?)");
         return -1;
     }
     snprintf(saved, sizeof saved, "%s", p);
     zx_say_verbose("saved %s (%u bytes, %dx%d) in %u ms", p, st.size, pw, ph, (sys_hrtime() - t0) / 709u);
-    zx_bar_set(&bar, ZXI_OK, "Saved in %s", home_pics);
+    info(ZTI_OK, "Saved in %s", home_pics);
     return 0;
 }
 static void copy(void)
 {
     struct mem m = { malloc(DPY_CLIPMAX), 0, DPY_CLIPMAX };
-    int r = m.b ? png_write(mem_out, &m) : -ENOMEM;
+    int r = m.b && px ? png_write(mem_out, &m) : -ENOMEM;
     if (!r) {
         r = dpy_clip_set("png", m.b, m.n);
         free(m.b);
-        if (r >= 0) { zx_say_verbose("copied png %u bytes", m.n); zx_bar_set(&bar, ZXI_OK, "Copied the picture"); }
-        else zx_bar_set(&bar, ZXI_ERR, "Not copied: %s", zstrerror(r) ? zstrerror(r) : "the clipboard refused");
+        if (r >= 0) { zx_say_verbose("copied png %u bytes", m.n); info(ZTI_OK, "Copied the picture"); }
+        else info(ZTI_ERROR, "Not copied: %s", zstrerror(r) ? zstrerror(r) : "the clipboard refused");
         return;
     }
     free(m.b);
     if (!saved[0] && save() < 0) return;     /* too large for the clipboard's 64 KB: its file's path instead */
     r = zx_copy(saved);
     zx_say_verbose("copied the path %s", saved);
-    if (r >= 0) zx_bar_set(&bar, ZXI_OK, "Copied the file's path: the picture is larger than the clipboard's 64 KB");
+    if (r >= 0 && state == S_TAKEN) info(ZTI_OK, "Copied the file's path: the picture is larger than the clipboard's 64 KB");
 }
 static void open_it(void)
 {
     if (!saved[0] && save() < 0) return;
     char *av[] = { "/bin/zenith-view", saved, 0 };
     int pid = sys_spawn(av[0], av, 0);
-    if (pid < 0) zx_bar_set(&bar, ZXI_ERR, "zenith-view: %s", zstrerror(pid) ? zstrerror(pid) : "did not start");
+    if (pid < 0) info(ZTI_ERROR, "zenith-view: %s", zstrerror(pid) ? zstrerror(pid) : "did not start");
 }
 static void again(void)
 {
     preview_free();
     free(px);
     px = 0;
-    state = S_START;
-    bar.kind = 0;
-    zx_hide();
-    if (zx_show(96 * U, 62 * U) < 0) zx_quit = 1;
-    zx_dirty = ZX_ALL;
+    zt_info(bar_s, 0, 0, 0, 0, 0);
+    show(S_START, 96 * U, 62 * U);
 }
 
-/* ================================================================ keys and the mouse */
+/* ================================================================ keys, buttons, the menu */
 enum { A_NONE, A_TAKE, A_SAVE, A_COPY, A_OPEN, A_NEW, A_SCREEN, A_WINDOW, A_REGION, A_QUIT, A_CANCEL, A_N };
 static const char *const actname[A_N] = { "none", "take", "save", "copy", "open", "new", "screen", "window", "region",
                                           "quit", "cancel" };
@@ -604,8 +584,8 @@ static void act(int a)
 {
     if (state == S_START) {
         if (a == A_TAKE) take();
-        else if (a >= A_SCREEN && a <= A_REGION) { mode = a - A_SCREEN; zx_dirty = ZX_ALL; layout(); }
-        else if (a == A_QUIT || a == A_CANCEL) zx_quit = 1;
+        else if (a >= A_SCREEN && a <= A_REGION) { mode = a - A_SCREEN; zt_set(mode_seg, mode); set_tip(); }
+        else if (a == A_QUIT || a == A_CANCEL) quit = 1;
         return;
     }
     switch (a) {
@@ -613,74 +593,43 @@ static void act(int a)
     case A_COPY: copy(); break;
     case A_OPEN: open_it(); break;
     case A_NEW: again(); break;
-    case A_QUIT: case A_CANCEL: zx_quit = 1; break;
-    }
-    if (state == S_TAKEN) layout();
-    zx_dirty = ZX_ALL;
-}
-static void key(const struct dpyev *e, int code)
-{
-    (void)e;
-    int a = zx_action(&K, code);
-    if (a) { act(a); return; }
-    if (state == S_TAKEN) {
-        name.focus = 1;
-        zx_field_key(&name, code);
-        zx_dirty = ZX_ALL;
+    case A_QUIT: case A_CANCEL: quit = 1; break;
     }
 }
-static int hit(int x, int y)
+static int prefix;
+static int keyhook(struct dpyev *e)
 {
-    int ch = zt_th.control, b;
-    if (state == S_START) {
-        if ((b = zx_seg_at(&mseg, x, y)) >= 0) return 10 + b;
-        if ((b = zx_seg_at(&dseg, x, y)) >= 0) return 20 + b;
-        if (x >= take_bx && x < take_bx + take_bw && y >= take_by && y < take_by + take_bh) return 1;
-        return -1;
-    }
-    int by = state == S_TOAST ? zx_H - 3 * U - ch : by0;
-    if (y >= by && y < by + ch)
-        for (int i = 0; i < nbtn; i++)
-            if (x >= btns[i].x && x < btns[i].x + btns[i].w) return 30 + i;
-    if (state == S_TAKEN && x >= name.x && x < name.x + name.w && y >= name.y && y < name.y + name.h) return 2;
-    return -1;
+    if (e->type != EV_KEY || !win || e->win != (unsigned)win->id)
+        return 0;
+    int k = keys_code(e);
+    if (!k) return 0;
+    if (win->focus == bar_s || win->focus == bar_t) return 0;
+    const struct kbind *b;
+    if (prefix) { b = keys_find(&K, prefix, k); prefix = 0; }
+    else if (keys_prefix(&K, k)) { prefix = k; return 1; }
+    else b = keys_find(&K, k, 0);
+    if (b && b->act) { act(b->act); return 1; }
+    if (state == S_TAKEN && win->focus != name_f) { win->focus = name_f; zt_draw(name_f); }   /* (typing: the name) */
+    return 0;
 }
-static void button(const struct dpyev *e)
+static void on_menu(struct zt_win *w, int m, int item)
 {
-    if ((e->code & 0x7F) != 1) return;
-    int h = hit(e->x, e->y);
-    if (!(e->code & 0x80)) {
-        down = h;
-        if (h == 2) { name.focus = 1; zx_field_click(&name, e->x); }
-        else if (h >= 10 && h < 13) { mode = h - 10; mseg.sel = mode; }
-        else if (h >= 20 && h < 24) { delay_i = h - 20; dseg.sel = delay_i; }
-        zx_dirty = ZX_ALL;
-        return;
-    }
-    int was = down;
-    down = -1;
-    zx_dirty = ZX_ALL;
-    if (h != was) return;
-    if (h == 1) act(A_TAKE);
-    else if (h >= 30) {
-        const char *l = btns[h - 30].l;
-        toast_until = 0;
-        if (!strcmp(l, "Save")) act(A_SAVE);
-        else if (!strcmp(l, "Copy")) act(A_COPY);
-        else if (!strcmp(l, "Open")) { act(A_OPEN); if (state == S_TOAST) zx_quit = 1; }
-        else if (!strcmp(l, "New")) act(A_NEW);
-    }
+    (void)w;
+    static const u8 map[5] = { A_SAVE, A_COPY, A_OPEN, A_NEW, A_QUIT };
+    if (m == 0 && item >= 0 && item < 5) act(map[item]);
 }
-static void motion(const struct dpyev *e)
+static void mode_changed(struct zt_w *w) { mode = w->value; set_tip(); }
+static void delay_changed(struct zt_w *w) { delay_i = w->value; }
+static void b_take(struct zt_w *w) { (void)w; act(A_TAKE); }
+static void b_new(struct zt_w *w) { (void)w; act(A_NEW); }
+static void b_open(struct zt_w *w) { (void)w; toast_until = 0; act(A_OPEN); if (state == S_TOAST) quit = 1; }
+static void b_copy(struct zt_w *w) { (void)w; toast_until = 0; act(A_COPY); }
+static void b_save(struct zt_w *w) { (void)w; act(A_SAVE); }
+static int toast_hook(struct dpyev *e)  /* (the pointer on the note keeps it) */
 {
-    int h = hit(e->x, e->y);
-    if (h != hot) { hot = h; zx_dirty = ZX_ALL; }
-    if (state == S_TOAST && toast_until) toast_until = sys_ticks() + 400;   /* (the pointer on it keeps it) */
-}
-static void idle(void)
-{
-    if (state == S_TOAST && toast_until && (int)(sys_ticks() - toast_until) >= 0) zx_quit = 1;
-    if (zx_bar_tick(&bar)) { layout(); zx_dirty = ZX_ALL; }
+    if (state == S_TOAST && toast_until && win && e->type == EV_MOTION && e->win == (unsigned)win->id)
+        toast_until = sys_ticks() + 400;
+    return keyhook(e);
 }
 static void setting(const char *k, const char *v)
 {
@@ -688,8 +637,54 @@ static void setting(const char *k, const char *v)
     if (!strcmp(k, "mode")) mode = !strcmp(v, "window") ? 1 : !strcmp(v, "region") ? 2 : 0;
     else if (!strcmp(k, "delay")) { int d = atoi(v); delay_i = d >= 10 ? 3 : d >= 5 ? 2 : d >= 2 ? 1 : 0; }
 }
-static struct zx_app app = { "zenith-shot", "Screenshot", 0, 0, 0, 0, layout, draw, key, button, motion, 0, 0, idle,
-                             setting };
+static void build(void)
+{
+    struct zt_w *b, *r;
+    r_start = zt_vbox();
+    bar_s = zt_add(r_start, zt_infobar());
+    zt_add(r_start, zt_head("Take a picture of"));
+    mode_seg = zt_add(r_start, zt_segment(modes, 3, mode, mode_changed));
+    zt_add(r_start, zt_head("After"));
+    delay_seg = zt_add(r_start, zt_segment(delayn, 4, delay_i, delay_changed));
+    tip_l = zt_add(r_start, zt_label(""));
+    tip_l->flags |= ZWF_SMALL | ZWF_DIM;
+    set_tip();
+    zt_add(r_start, zt_space());
+    r = zt_add(r_start, zt_hbox());
+    r->flags |= ZWF_FILL;
+    b = zt_add(r, zt_label("Amiga+Help: the screen at once"));
+    b->flags |= ZWF_SMALL | ZWF_DIM | ZWF_GROW;
+    b = zt_add(r, zt_button("Take screenshot", b_take));
+    b->flags |= ZWF_DEFAULT;
+
+    r_taken = zt_vbox();
+    bar_t = zt_add(r_taken, zt_infobar());
+    pv_t = zt_add(r_taken, zt_canvas(0, 0, paint_preview, 0));
+    pv_t->flags = ZWF_GROW | ZWF_FILL;
+    r = zt_add(r_taken, zt_hbox());
+    r->flags |= ZWF_FILL;
+    name_f = zt_add(r, zt_field(namebuf, sizeof namebuf, 0));
+    name_f->flags |= ZWF_GROW;
+    zt_add(r, zt_button("New", b_new));
+    zt_add(r, zt_button("Open", b_open));
+    zt_add(r, zt_button("Copy", b_copy));
+    b = zt_add(r, zt_button("Save", b_save));
+    b->flags |= ZWF_DEFAULT;
+
+    r_toast = zt_hbox();
+    pv_n = zt_add(r_toast, zt_canvas(24 * U, 0, paint_preview, 0));
+    pv_n->flags = ZWF_FILL;
+    struct zt_w *v = zt_add(r_toast, zt_vbox());
+    v->flags |= ZWF_GROW | ZWF_FILL;
+    zt_add(v, zt_head("Screenshot saved"));
+    toast_l = zt_add(v, zt_label(""));
+    toast_l->flags |= ZWF_SMALL | ZWF_DIM;
+    zt_add(v, zt_space());
+    r = zt_add(v, zt_hbox());
+    zt_add(r, zt_space());
+    zt_add(r, zt_button("Open", b_open));
+    zt_add(r, zt_button("Copy", b_copy));
+}
 
 int main(int argc, char **argv)
 {
@@ -716,33 +711,37 @@ int main(int argc, char **argv)
     const char *h = getenv("HOME");
     snprintf(home_pics, sizeof home_pics, "%s/Pictures", h && strcmp(h, "/") ? h : "");
     u32 t0 = sys_hrtime();
-    app.w = 96 * 4;
-    app.h = 62 * 4;
-    int ww = 0, wh = 0;
+    if (zt_open("zenith-shot") < 0) { dprintf(2, "zenith-shot: %s\n", zwhy("no desktop")); return 1; }
+    U = zt_th.unit > 0 ? zt_th.unit : 4;
+    int ww = 96 * U, wh = 62 * U, st = S_START;
+    zx_kit_app("zenith-shot", setting, &ww, &wh);   /* (no size kept: each kind of window has its own) */
+    ww = 96 * U; wh = 62 * U;
+    if (keys_load(&K, defaults, sizeof defaults - 1, "zenith-shot") && zx_verbose)
+        dprintf(1, "zenith-shot: wrote ~/.config/zenith-shot/keys\n");
+    if (K.bad[0]) dprintf(2, "zenith-shot: %s\n", K.bad);
+    build();
     if (now >= 0) {                     /* from the desktop's key: the shot first, the window after it */
-        if (zx_connect(&app) < 0)
-            return 1;
         if (dsec > 0) wait_ticks(dsec * 100);
         if (now == 0) {                 /* the screen: straight into the file (no picture kept), a note for 4 s */
             if (helper_info() < 0) { dprintf(2, "zenith-shot: %s\n", why); zt_end(); return 1; }
             default_name();
             char p[ZPATH_MAX];
             if (outp) snprintf(p, sizeof p, "%s", outp);
-            else { sys_mkdir(home_pics); snprintf(p, sizeof p, "%s/%s", home_pics, name.e.b); }
+            else { sys_mkdir(home_pics); snprintf(p, sizeof p, "%s/%s", home_pics, namebuf); }
             u32 t1 = sys_hrtime();
             if (save_stream(p, outp ? 0 : 24 * U) < 0) { dprintf(2, "zenith-shot: %s\n", why); zt_end(); return 1; }
-            struct ustat st;
-            sys_stat(p, &st);
+            struct ustat sst;
+            sys_stat(p, &sst);
             zx_say_verbose("took the screen %dx%d", scr_w, scr_h);
-            zx_say_verbose("saved %s (%u bytes, %dx%d) in %u ms, %u ms of it making the PNG", p, st.size, scr_w, scr_h,
+            zx_say_verbose("saved %s (%u bytes, %dx%d) in %u ms, %u ms of it making the PNG", p, sst.size, scr_w, scr_h,
                            (sys_hrtime() - t1) / 709u, sw_ticks / 709u);
             if (outp) { zt_end(); return 0; }
             snprintf(saved, sizeof saved, "%s", p);
-            state = S_TOAST;
+            st = S_TOAST;
             ww = 84 * U; wh = 22 * U;
-            ax = dpy_w - ww - 6 * U;
-            ay = 10 * U;
-            toast_until = sys_ticks() + 400;
+            hid_x = dpy_w - ww - 6 * U;
+            hid_y = 10 * U;
+            toast();
         } else {
             if (shoot(now) < 0) { dprintf(2, "zenith-shot: %s\n", why); zt_end(); return 1; }
             if (outp) {                 /* -o FILE: saved there, no window */
@@ -755,26 +754,21 @@ int main(int argc, char **argv)
                 return 0;
             }
             default_name();
-            state = S_TAKEN;
-            ww = pw * 2 / 3 + 8 * U; wh = ph * 2 / 3 + zt_th.control + 12 * U;
-            if (ww < 150 * U) ww = 150 * U;
-            if (wh < 70 * U) wh = 70 * U;
-            if (ww > dpy_w * 3 / 4) ww = dpy_w * 3 / 4;
-            if (wh > dpy_h * 3 / 4) wh = dpy_h * 3 / 4;
+            st = S_TAKEN;
+            taken_size(&ww, &wh);
         }
     }
-    if (zx_open(&app, ax, ay, ww, wh) < 0)
-        return 1;
-    zx_keys(&K, defaults, sizeof defaults - 1);
-    if (state == S_TOAST) preview_make();
-    layout();
-    zx_step(0, 0, 0);
+    if (st != S_TOAST) { hid_x = ax; hid_y = ay; }
+    if (show(st, ww, wh) < 0) { dprintf(2, "zenith-shot: %s\n", zwhy("no window")); zt_end(); return 1; }
+    zt_event_hook = toast_hook;
+    zt_step(0);
     zx_say_verbose("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    zx_run(0, 0, 20);
+    while (!quit && zt_step(20) > 0)
+        if (state == S_TOAST && toast_until && (int)(sys_ticks() - toast_until) >= 0) quit = 1;
     preview_free();
     free(thumb);
-    if (zx_win >= 0) { dpy_destroy(zx_win); zx_win = -1; }    /* (no size kept: each kind of window has its own) */
-    zx_end();
+    hide();
+    zt_end();
     free(px);
     return 0;
 }

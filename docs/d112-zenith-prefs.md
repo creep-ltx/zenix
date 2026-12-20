@@ -773,6 +773,15 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   in place of the bar's own field, the path inside the archive as buttons, the kit's table (icons, colours, sorting,
   marks, the drag out), labels for an empty folder, and a status row with a progress bar for the window's child
   job. Nothing drawn by hand: zt-draw-check 71 functions to convert. 82,652 bytes.
+- zenith-shot (2026-12-20): three kit windows, one shown at a time at its own size where the last one was (no kit
+  work needed: `zt_close`, then `zt_window_at` with the place read before): the start (headings, the two segments,
+  a tip, Take screenshot), the shot (the bar, the picture in a canvas, the name's field, New, Open, Copy, Save) and
+  the note after Amiga+Help (the picture small, where it went, Open, Copy). The picture and the region's own window
+  over the dimmed screen are content. 36,596 bytes.
+- zx.c's drawn frame removed (2026-12-20): no tool opens a zx window now. zx_open, the loop, buttons, segments, the
+  field, the bar, the scroll bar, the table and their declarations are gone; zx.c keeps the settings file, the
+  verbose lines, the clipboard's text, the keys file and the text helpers zenith-irc still draws with.
+  zt-draw-check: 61 functions to convert.
 
 ### 11.11 Three kit jobs asked for by the browser's options (2026-12-20)
 

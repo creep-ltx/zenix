@@ -55,7 +55,8 @@ The partner's two reminders for this batch, binding on every tool:
 Linked into each tool (static, `--gc-sections`: a tool keeps what it calls). Not a library of the system; the kit
 change in section 11 moves what proves itself into libzt.
 
-- **`zx.c` / `zx.h`, the frame:** a program's one window (`zx_open`: the remembered size, `WF_MOTION`, the menus), a
+- **`zx.c` / `zx.h`, the frame** (gone since D112, docs/d112-zenith-prefs.md 10.4 A: the tools are made of the
+  kit's classes; zx.c keeps the settings file, the verbose lines and zenith-irc's text helpers): a program's one window (`zx_open`: the remembered size, `WF_MOTION`, the menus), a
   header bar (title, buttons on the right), a sidebar (rows with icons, a search field at its top), tabs (segmented,
   in the header), buttons and toggles drawn from the theme's parts with hover and press, a **table** (columns with
   widths in units, right-aligned numbers, a header to sort by, a selected row, the rows a callback gives, virtual:
