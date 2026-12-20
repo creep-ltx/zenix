@@ -241,6 +241,9 @@ theme bad
 theme deco
 sleep 50
 dump /root/zt/k-deco.raw
+setline colour-accent theme
+setline @ztgallery colour-window theme
+setline @ztgallery row-spacing 0
 theme slate
 sleep 50
 dump /root/zt/k-slate.raw
