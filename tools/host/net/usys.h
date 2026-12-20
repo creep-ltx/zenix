@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #define ZC_NONBLOCK 2
+#define ZHOST_NET 1                     /* (D117: fetch_http.c looks names up through zconnect_begin here) */
 
 static inline int sys_spawn(const char *path, char *const *argv, const int *stdio)
 {

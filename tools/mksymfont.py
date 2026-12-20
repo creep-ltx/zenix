@@ -6,8 +6,10 @@
 # "Zenix Symbols" as that licence asks of a changed font. Its hinting is left out (Zenix draws without it).
 # Writes display/ttf/zenix-symbols.ttf and ports/netsurf/zenix/zsymtab.h (its code points, which zplot.c and the PC's
 # render harness look up before they load the font: a page without such a character never reads it).
+# (D117) The media controls and a few emoji-like signs DejaVu Sans lacks (⏩-⏺, ⭐, ⬛, ⬜, ⭕) come from Noto Sans Symbols 2
+# (SIL Open Font License 1.1: display/ttf/zenix-symbols.LICENSE), scaled to DejaVu's 2048 units an em and merged in.
 # Run once by hand; both results are committed:
-#   python3 tools/mksymfont.py /usr/share/fonts/TTF/DejaVuSans.ttf      (fontTools on the path)
+#   python3 tools/mksymfont.py /usr/share/fonts/TTF/DejaVuSans.ttf [NotoSansSymbols2-Regular.ttf]   (fontTools)
 import os, sys
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -45,9 +47,13 @@ ZAF = [(0x20, 0x7E), (0xA0, 0xFF), (0x100, 0x17F), (0x370, 0x3FF), (0x400, 0x4FF
        (0x25A0, 0x25A1), (0x25B2, 0x25BC), (0x25CB, 0x25CF)]
 
 
+# (D117) from Noto Sans Symbols 2, when DejaVu Sans lacks them
+WANT2 = [*range(0x23E9, 0x23F0), *range(0x23F4, 0x23FB), 0x2B1B, 0x2B1C, 0x2B50, 0x2B55]
+
+
 def main():
-    if len(sys.argv) != 2:
-        sys.exit("usage: tools/mksymfont.py DejaVuSans.ttf")
+    if len(sys.argv) not in (2, 3):
+        sys.exit("usage: tools/mksymfont.py DejaVuSans.ttf [NotoSansSymbols2-Regular.ttf]")
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
     src = TTFont(sys.argv[1])
     have = src.getBestCmap()
@@ -82,8 +88,53 @@ def main():
         elif r.nameID == 0:
             r.string = ("Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. DejaVu changes are in public "
                         "domain. Cut and renamed for Zenix (tools/mksymfont.py).")
+    if len(sys.argv) == 3:              # (D117) the second font's glyphs merged in
+        from fontTools import merge
+        from fontTools.ttLib.scaleUpem import scale_upem
+        n = TTFont(sys.argv[2])
+        hn = n.getBestCmap()
+        add = [c for c in WANT2 if c in hn and c not in have and c not in in_all]
+        o2 = subset.Options()
+        o2.hinting = False
+        o2.drop_tables += ["DSIG", "GPOS", "GSUB", "GDEF", "kern", "FFTM", "MATH"]
+        o2.name_IDs = [0, 1, 2, 3, 4, 5, 6]
+        o2.layout_features = []
+        o2.notdef_outline = False
+        sb = subset.Subsetter(o2)
+        sb.populate(unicodes=add)
+        sb.subset(n)
+        scale_upem(n, src["head"].unitsPerEm)
+        # the glyphs copied over (outlines, advances, their components), each under a name of its own
+        gs, hm, cm = src["glyf"], src["hmtx"], n.getBestCmap()
+        order = src.getGlyphOrder()
+        def copy(name):
+            new = "zn_" + name
+            if new in gs.glyphs:
+                return new
+            g = n["glyf"][name]
+            if g.isComposite():
+                for c in g.components:
+                    c.glyphName = copy(c.glyphName)
+            gs.glyphs[new] = g
+            hm.metrics[new] = n["hmtx"][name]
+            order.append(new)
+            return new
+        names = {c: copy(cm[c]) for c in add}
+        src.setGlyphOrder(order)
+        gs.glyphOrder = order
+        for t in src["cmap"].tables:
+            if t.isUnicode():
+                t.cmap.update(names)
+        src["maxp"].numGlyphs = len(order)
+        for r in src["name"].names:
+            if r.nameID == 0:
+                r.string = ("Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. DejaVu changes are in public "
+                            "domain. Copyright 2022 The Noto Project Authors (Noto Sans Symbols 2, SIL OFL 1.1). Cut, "
+                            "merged and renamed for Zenix (tools/mksymfont.py).")
+        keep = sorted(keep + add)
+        print("%d from %s: %s" % (len(add), os.path.basename(sys.argv[2]), " ".join("U+%04X" % c for c in add)))
     src.save(out)
-    print("%s: %d bytes" % (out, os.path.getsize(out)))
+    print("%s: %d bytes, %d glyphs" % (out, os.path.getsize(out), len(keep)))
     h = os.path.join(root, "ports/netsurf/zenix/zsymtab.h")
     with open(h, "w") as f:
         f.write("/* SPDX-License-Identifier: GPL-2.0-only */\n")
