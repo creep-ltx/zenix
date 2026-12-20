@@ -1382,9 +1382,66 @@ static unsigned *band_px(int k, const unsigned *px, int w, int *h)    /* a frame
     *h = H;
     return o;
 }
+/* D112 step 8: a theme's window decorations, laid into its frame pictures before upload (docs/zenith-themes.md):
+ * title-active.png / title-inactive.png over the picture's top middle (the part the server stretches along the title
+ * bar: between the corners, above the top inset), scaled to it; border-active.png / border-inactive.png tiled over the
+ * sides' and the bottom's middles. Drawn over the frame (its alpha kept). Two stats a frame picture when a theme has
+ * none; the picture's file is the theme's own or its bases' (theme_file). */
+static const struct zt_theme *pub_t;    /* (the theme being published) */
+static void over(unsigned *d, unsigned s)       /* premultiplied: s over d */
+{
+    unsigned a = s >> 24;
+    if (a == 255) { *d = s; return; }
+    if (!a) return;
+    unsigned o = 0;
+    for (int sh = 0; sh < 32; sh += 8)
+        o |= ((s >> sh & 255) + mul8(*d >> sh & 255, 255 - a)) << sh;
+    *d = o;
+}
+static unsigned *deco_read(const char *rel, int *w, int *h)
+{
+    char path[180];
+    struct ustat st;
+    unsigned *px = 0;
+    if (!pub_t || !theme_file(pub_t, rel, path, sizeof path) || sys_stat(path, &st) < 0)
+        return 0;
+    if (zt_png_argb(path, &px, w, h) < 0 || *w < 1 || *h < 1 || *w > 2048 || *h > 2048) {
+        free(px);
+        return 0;
+    }
+    return px;
+}
+static unsigned *deco_lay(int k, unsigned *b, const unsigned *px, int w, int h)  /* -> b, or a new copy, or 0 */
+{
+    if (k != ZP_FRAME_A && k != ZP_FRAME_I)
+        return b;
+    int act = k == ZP_FRAME_A, tw, th, bw, bh;
+    unsigned *tp = deco_read(act ? "title-active.png" : "title-inactive.png", &tw, &th);
+    unsigned *bp = deco_read(act ? "border-active.png" : "border-inactive.png", &bw, &bh);
+    if (!tp && !bp)
+        return b;
+    if (!b && (b = malloc((u32)w * (u32)h * 4)))
+        memcpy(b, px, (u32)w * (u32)h * 4);
+    const u8 *in = pub_t->part[k].ins;
+    int l = in[0], t = in[1], r = w - in[2], bo = h - in[3];
+    if (b && tp && r > l && t > 0)      /* the title: the top middle, the picture scaled to it */
+        for (int y = 0; y < t; y++)
+            for (int x = l; x < r; x++)
+                over(&b[y * w + x], tp[(y * th / t) * tw + (x - l) * tw / (r - l)]);
+    if (b && bp && bo > t)              /* the borders: the sides' middles and the bottom's, tiled */
+        for (int y = t; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if (x < l || x >= r || y >= bo)
+                    if (y < bo || (x >= l && x < r))
+                        over(&b[y * w + x], bp[(y % bh) * bw + x % bw]);
+    free(tp);
+    free(bp);
+    return b;
+}
 static int band_upload(int k, int w, int *h, const unsigned *px)
 {
     unsigned *b = band_px(k, px, w, h);
+    b = deco_lay(k, b, px, w, *h);
     int r = upload_px(k, w, *h, b ? b : px);
     free(b);
     return r;
@@ -1473,6 +1530,7 @@ int zt_theme_publish(struct zt_theme *t)
         dprintf(2, "zenith: theme %s: its frame's numbers are out of range\n", t->name);
         return -EINVAL;
     }
+    pub_t = t;
     rc_from = t->acc0;                  /* (D70 stage 12: the user's accent in the parts) */
     rc_to = t->col[ZC_ACCENT];
     pk_open(t);

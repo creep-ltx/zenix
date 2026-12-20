@@ -719,6 +719,13 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   or `line`), the default and disabled buttons keep their frame's look; the panel's menus and sub-menus draw theirs
   behind their items, the items' text blended. Lists' and fields' pictures: not yet (their rows and text fill with
   the field colour).
+- The window decorations (2026-12-20): `title-active.png`, `title-inactive.png` are laid over the frame picture's top
+  middle (above its top inset, between the corners: what the server stretches along the title bar), scaled to it;
+  `border-active.png`, `border-inactive.png` are repeated over the sides' and the bottom's middles; both drawn over
+  the frame (premultiplied), the corners kept, when the frame picture is uploaded (theme.c `deco_lay`, after the title
+  band's stretch, so the cache keeps the plain frame). A theme's own or its bases' (`theme_file`). Cost without them:
+  two `stat`s per frame picture per publish. No protocol change. zt-test: a theme over Heritage with a one-colour
+  title and border picture: the active window's title bar and borders in those colours, none without them.
 - tools/mkthemes.py writes `format 2` into the three themes (theme files and packs made again, pictures unchanged;
   themes-host-test PASS).
 - No manual page for the theme format: Zenix's pages are sections 1, 4 and 8 only (docs-check); the guide,

@@ -66,6 +66,11 @@ that is not a PNG, is drawn from the theme's colours instead. The names:
 
 - the window frame `frame-active.png`, `frame-inactive.png` (stretched as nine parts: see `inset` below), its
   shadow `shadow-active.png`, `shadow-inactive.png`;
+- window decorations over the frame pictures, so a theme over another one changes its windows without drawing whole
+  frames: `title-active.png`, `title-inactive.png` (laid over the frame picture's top middle, the part that is
+  stretched along the title bar between the corners, scaled to it) and `border-active.png`, `border-inactive.png`
+  (repeated over the sides and the bottom between the corners); drawn over the frame, their transparency kept. The
+  frame's corners stay the frame picture's own;
 - the gadgets `gad-close-n.png`, `gad-close-h.png` (the pointer over it), `gad-close-p.png` (pressed), the same for
   `min` and `zoom`;
 - the controls: `button-normal`, `button-hover`, `button-pressed`, `button-disabled`, `default`, `default-hover`,

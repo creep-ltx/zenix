@@ -233,6 +233,9 @@ look mine
 lookstyle mine
 theme bad2
 theme bad
+theme deco
+sleep 50
+dump /root/zt/k-deco.raw
 theme heritage
 quit
 EOS
@@ -243,8 +246,23 @@ printf 'base heritage\nname Mine\ntext #334455\nscrollbar-style thin\n' >"$OUT/m
 printf 'base heritage\nname Bad2\n' >"$OUT/bad2.theme"
 printf 'base bad\nname Bad\n' >"$OUT/bad.theme"
 echo "not a picture" >"$OUT/notpng.png"
+# ... and one with its own window decorations (a title band and a border pattern over Heritage's frames, step 8)
+printf 'base heritage\nname Deco\n' >"$OUT/deco.theme"
+python3 - "$OUT" <<'EOF'
+import struct, sys, zlib
+def png(path, w, h, rgba):
+    raw = b''.join(b'\0' + bytes(rgba) * w for _ in range(h))
+    ch = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) +
+                           ch(b'IDAT', zlib.compress(raw)) + ch(b'IEND', b''))
+png(sys.argv[1] + '/title-active.png', 8, 8, (0x13, 0xA5, 0x7B, 255))
+png(sys.argv[1] + '/border-active.png', 4, 4, (0x7B, 0x13, 0xA5, 255))
+EOF
 {
-    for d in /.local /.local/share /.local/share/zenith $TH $TH/mine $TH/bad2 $TH/bad; do echo "mkdir $d"; done
+    for d in /.local /.local/share /.local/share/zenith $TH $TH/mine $TH/bad2 $TH/bad $TH/deco; do echo "mkdir $d"; done
+    echo "write $OUT/deco.theme $TH/deco/theme"
+    echo "write $OUT/title-active.png $TH/deco/title-active.png"
+    echo "write $OUT/border-active.png $TH/deco/border-active.png"
     echo "write $OUT/mine.theme $TH/mine/theme"
     echo "write $OUT/bad2.theme $TH/bad2/theme"
     echo "write $OUT/notpng.png $TH/bad2/button-normal.png"
@@ -385,14 +403,14 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     check "the desktop's own user reads its picture and windows (RM_INFO, RM_PIXELS, RM_WINS), not its pointer (root's)" $?
     kl 'ztgallery: remote uid 1000 info -1 pixels -1 wins -1 pointer -1$'
     check "... another user reads nothing (-EPERM)" $?
-    for t in daylight undercity heritage more bg; do
+    for t in daylight undercity heritage more bg deco; do
         debugfs -R "dump /root/zt/k-$t.raw $OUT/k-$t.raw" "$B/zenix.hdf" >/dev/null 2>&1
         python3 tools/ztmodel.py png "$OUT/k-$t.raw" $W $H 4 "$OUT/zt-kit-$t.png" >/dev/null 2>&1
     done
     [ -s "$OUT/zt-kit-daylight.png" ] && [ -s "$OUT/zt-kit-undercity.png" ] && [ -s "$OUT/zt-kit-heritage.png" ]
     check "kit: the window dumped in the three themes (OUT/zt-kit-THEME.png)" $?
     # D112 steps 0-1 (docs/d112-zenith-prefs.md 4.1-4.3): the look's lines read with the settings, line by line
-    python3 - "$L" <<'EOF'
+    python3 - "$L" $W $H "$OUT" <<'EOF'
 import re, sys
 looks = {}
 for ln in open(sys.argv[1], errors='replace'):
@@ -477,6 +495,20 @@ check(mn and mn['text'] == '334455', 'look: ... and its own text colour (%s; its
 check(b2 and h and b2[0] == 0 and b2[2] == h[2] - 1,
       'look: a picture that is not a PNG is left out, that part drawn from the colours, the rest Heritage\'s (%s)' % (b2,))
 check(bd and bd[0] == 0 and bd[1] == 'Bad', 'look: a theme that names itself as its base still loads (%s)' % (bd,))
+import numpy as np
+sys.path.insert(0, 'tools')
+import ztmodel
+def near(path, rgb):
+    a = ztmodel.load_dump(path, int(sys.argv[2]), int(sys.argv[3]), 4)
+    if a is None: return -1
+    d = sum(np.abs((a >> s & 255) - (rgb >> s & 255)) for s in (16, 8, 0))
+    return int((d <= 24).sum())
+out = sys.argv[4]
+t0, b0 = near(out + '/k-heritage.raw', 0x13A57B), near(out + '/k-heritage.raw', 0x7B13A5)
+t1, b1 = near(out + '/k-deco.raw', 0x13A57B), near(out + '/k-deco.raw', 0x7B13A5)
+check(t0 == 0 and b0 == 0 and t1 > 300 and b1 > 100,
+      'look: a theme\'s title-active.png and border-active.png laid into its frame pictures: the active window\'s title '
+      'bar and borders in their colours (%d and %d pixels; %d and %d without them)' % (t1, b1, t0, b0))
 ms = st.get('mine')
 check(ms and ms[4] == 5 and ms[0] == 0, 'look: a theme\'s own look line ("scrollbar-style thin") is its default, the user\'s '
       'lines still win (button-style picture) (%s)' % (ms and ms[:5]))
