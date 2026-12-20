@@ -111,7 +111,7 @@ run /bin/sh /root/zp/fr.sh
 run /bin/zenith-player -v -at 10 40 /root/zp/t.wav
 sleep 200
 run /bin/sh /root/zp/st.sh
-sleep 300
+sleep 1100
 dump /root/zp/d-wav.raw
 key 0x10
 sleep 300
@@ -140,7 +140,7 @@ EOS
 cat > "$D/st.sh" <<'EOF3'
 for i in 1 2 3 4 5 6 7 8 9 10; do
     play -S > /root/zp/snd.txt
-    grep -q '1 stream' /root/zp/snd.txt && break
+    grep -q '1 stream' /root/zp/snd.txt && grep -q '^ch0: on' /root/zp/snd.txt && break
     sleep 1
 done
 EOF3
