@@ -532,16 +532,24 @@ static int name_use(struct hf *f, struct name *n)
     return conn_connect(f, a);
 }
 #ifndef ZHOST_NET
-#include "../../../kernel/netproto.h"
+/* kernel/netproto.h's SYS_sock request and SOCK_RESOLVE (frozen interfaces; that header's socket constants clash with
+ * the C library's, so the two are repeated here) */
+#define ZSOCK_RESOLVE 14
+struct zusockreq {
+    u32 buf, len, flags;
+    u32 addr, alen;
+    unsigned short level, option;
+    u32 val, vlen;
+};
 static int name_ask(const char *host)
 {
     int s = socket(AF_INET, SOCK_DGRAM, 0);
     if (s < 0) return -1;
-    struct usockreq r;
+    struct zusockreq r;
     memset(&r, 0, sizeof r);
     r.buf = (u32)host;
     r.len = strlen(host);
-    if (sys_sock(SOCK_RESOLVE | (u32)sizeof r << 16, s, &r) < 0) {
+    if (sys_sock(ZSOCK_RESOLVE | (u32)sizeof r << 16, s, &r) < 0) {
         close(s);
         return -1;
     }
@@ -566,7 +574,7 @@ static int name_take(struct hf *f, struct name *n)
     f->c.rfd = f->c.wfd = -1;
     n->busy = 0;
     n->when = (unsigned long)time(0);
-    if (zweb_verbose) zweb_log("name %s: %s", n->host, n->addr ? "looked up" : n->why);
+    zweb_log("name %s: %s", n->host, n->addr ? "looked up" : n->why);
     return 1;
 }
 #endif
@@ -626,7 +634,7 @@ static bool hf_start(void *v)
     struct hf *f = v;
     f->last = now_ms();
     f->began = f->last;
-    if (zweb_verbose) zweb_log("fetch %s: started", nsurl_access(f->url));
+    zweb_log("fetch %s: started", nsurl_access(f->url));
     f->starting = true;
     if (!f->resp && (f->resp = malloc(sizeof *f->resp)) != NULL) {
         http_resp_init(f->resp, BODY_MAX, 0);
@@ -698,7 +706,10 @@ static void tls_step(struct hf *f)
 {
     static char why[200];
     char ch;
-    while (read(f->c.rfd, &ch, 1) == 1) {
+    /* (D117) only what is there: tlspipe's pipe blocks, and a read with nothing in it held the whole browser until
+     * the helper said something (a handshake with a server that never answered: forever; prisjakt.nu's pictures on
+     * the 68020 stopped the page after its first style sheet) */
+    for (struct pollfd p = { f->c.rfd, POLLIN, 0 }; poll(&p, 1, 0) > 0 && read(f->c.rfd, &ch, 1) == 1; ) {
         f->last = now_ms();
         if (ch != '\n') {
             if (f->c.ln < (int)sizeof f->c.line - 1)
@@ -837,7 +848,7 @@ finished:
     if (f->c.rfd >= 0)
         pool_put(&f->c);
     f->st = S_DONE;
-    if (zweb_verbose) zweb_log("fetch %s: done, %lu bytes in %lu ms", nsurl_access(f->url), f->got, now_ms() - f->began);
+    zweb_log("fetch %s: done, %lu bytes in %lu ms", nsurl_access(f->url), f->got, now_ms() - f->began);
     if (!f->aborted) {
         fetch_msg m;
         m.type = FETCH_FINISHED;
@@ -852,7 +863,7 @@ static void fetch_states(void)
     static const char *const st[] = { "connecting", "TLS", "sending", "receiving", "done", "looking up" };
     unsigned long t = now_ms();
     int n = 0, q = 0;
-    if (!zweb_verbose || t - said < 20000) return;
+    if (t - said < 20000) return;
     said = t;
     for (struct hf *f = ring; f; f = f->next)
         if (!f->began)

@@ -24176,6 +24176,8 @@ static int new_label(JSParseState *s)
 /* don't update the last opcode and don't emit line number info */
 static void emit_label_raw(JSParseState *s, int label)
 {
+    if (label < 0)              /* (Zenix patch 0039: new_label ran out of memory) */
+        return;
     emit_u8(s, OP_label);
     emit_u32(s, label);
     s->cur_func->label_slots[label].pos = s->cur_func->byte_code.size;
@@ -27113,7 +27115,9 @@ static int js_parse_destructuring_element(JSParseState *s, int tok,
         /* remove test and decrement label ref count */
         memset(s->cur_func->byte_code.buf + start_addr, OP_nop,
                assign_addr - start_addr);
-        s->cur_func->label_slots[label_parse].ref_count--;
+        if (label_parse >= 0)   /* (Zenix patch 0039: -1 when new_label ran out
+                                 * of memory: a write before the array) */
+            s->cur_func->label_slots[label_parse].ref_count--;
         has_initializer = false;
     }
     return has_initializer;
@@ -30056,7 +30060,8 @@ static __exception int js_parse_statement_or_decl(JSParseState *s,
                 /* Ugly patch for the `default` label, shameful and risky */
                 put_u32(s->cur_func->byte_code.buf + default_label_pos,
                         label_case);
-                s->cur_func->label_slots[label_case].pos = default_label_pos + 4;
+                if (label_case >= 0)    /* (Zenix patch 0039) */
+                    s->cur_func->label_slots[label_case].pos = default_label_pos + 4;
             } else {
                 emit_label(s, label_case);
             }
@@ -35206,6 +35211,12 @@ static __exception int resolve_variables(JSContext *ctx, JSFunctionDef *s)
     DynBuf bc_out;
     CodeContext cc;
     int scope;
+    /* (Zenix patch 0039) a function whose parse ran out of memory (its byte
+     * code flagged) is not resolved: its labels may be -1, read as indexes */
+    if (dbuf_error(&s->byte_code)) {
+        JS_ThrowOutOfMemory(ctx);
+        return -1;
+    }
 
     cc.bc_buf = bc_buf = s->byte_code.buf;
     cc.bc_len = bc_len = s->byte_code.size;
