@@ -114,6 +114,10 @@ struct zt_look {
      * picture is the window manager's image "zt/bg-CLASS" */
     unsigned char bg[8];
     unsigned short bgsz[8][2];          /* (step 7) their pictures' sizes in pixels (0: none) */
+    /* D112 step 11: a check of the global look lines the window manager's pictures and frames follow (title-height,
+     * font-title, colour-*, background-*): when only the others changed, the session sends the style again without
+     * making a picture (zt_theme_resend) */
+    unsigned psum;
 };
 enum { ZTBG_WINDOW, ZTBG_GROUP, ZTBG_BUTTON, ZTBG_LIST, ZTBG_FIELD, ZTBG_PANEL, ZTBG_MENU, ZTBG_N };
 enum { ZTB_NONE, ZTB_STRETCH, ZTB_TILE, ZTB_CENTRE };    /* (D112) how a class's background picture is laid */
@@ -367,6 +371,9 @@ int zt_reload(void);
 /* D112 4.7: the look of another program (its "@PROG" lines, not this one's) from now on, reloaded (zenith-look's
  * sample); 0 or "": this program's own again */
 int zt_look_as(const char *prog);
+/* D112 step 11 (the window manager's): the last published style sent again, no picture made or uploaded: every
+ * program reads the look again (DPYS_THEME) -> 0, -errno (-ENOENT: nothing published yet) */
+int zt_theme_resend(void);
 #ifdef ZT_PROFILE
 void zt_prof(void);                     /* (UDIAG=-DZT_PROFILE: the kit's reload and drawing, E-clock ticks, said) */
 #endif

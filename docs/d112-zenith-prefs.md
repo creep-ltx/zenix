@@ -855,3 +855,15 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 - `zt_look_as(PROG)` (a new export): the kit takes PROG's `@` lines instead of its own and reloads; Look calls it
   for `zenith-look PROGRAM`, so its window and sample show that program's look (4.7).
 - Test: tools/ztools-check.py's `look` part (a font set and undone, one program's font and its Defaults); not run yet.
+
+### 11.14 Step 11, first part: the cheaper resend (2026-12-20)
+
+- The settings' reader keeps a second check, `zt_lk.psum`, over the global look lines the window manager's pictures
+  and frames follow (`title-height`, `font-title`, `colour-*`, `background-*`). On SIGHUP the session publishes the
+  theme again (pictures made and uploaded) only when the theme's settings or those lines changed; when only the
+  other look lines changed (fonts but the title's, spacing, styles, stripes, the panel's lines, any `@NAME` line) it
+  sends the last style again (`zt_theme_resend`, a new export: `DPY_WM_STYLE2` with the same pictures, which the
+  server always answers with `DPYS_THEME`), so every program and the panel read the look again without a picture
+  made. The log says "the style sent again (no pictures) in N ms".
+- zsession-test: the panel's two lines and SIGHUP take that path (its check).
+- Not yet: the start cost measured on the A1200 (the second half of step 11).

@@ -408,13 +408,13 @@ static void lost_hook(void)
 
 /* ---- the theme ---- */
 static struct zt_prefs prefs_seen;      /* (D73: the settings the theme was last published with) */
-static unsigned look_seen;              /* (D112: and the look's lines' check, zt_lk.sum) */
+static unsigned look_seen, psum_seen;   /* (D112: and the look's lines' checks, zt_lk.sum and .psum) */
 static void prefs_now(struct zt_prefs *p)
 {
     memset(p, 0, sizeof *p);
     zt_prefs_read(p);
     if (p == &prefs_seen)
-        look_seen = zt_lk.sum;
+        look_seen = zt_lk.sum, psum_seen = zt_lk.psum;
 }
 static int publish(const char *name)
 {
@@ -486,8 +486,23 @@ static void settings_again(void)
         clock_changed();
         return;
     }
+    if (!memcmp(&p, &prefs_seen, sizeof p) && zt_lk.psum == psum_seen) {
+        /* D112 step 11: only look lines the programs draw by (fonts, spacing, styles, the panel's) changed: the style
+         * sent again, no picture made; every program, the panel too, reads the look again at DPYS_THEME */
+        look_seen = zt_lk.sum;
+        int r = zt_theme_resend();
+        if (r >= 0) {
+            if (verbose)
+                dprintf(1, "zenith: settings read again, the style sent again (no pictures) in %u ms\n",
+                        (u32)(sys_hrtime() - t0) / 709u);
+            cal_close();
+            clock_changed();
+            return;
+        }
+    }
     prefs_seen = p;
     look_seen = zt_lk.sum;              /* (D112: a look line changed publishes again too: every program reads it) */
+    psum_seen = zt_lk.psum;
     publish(cur);                       /* the theme, the scale, the accent, the fonts, the shadows: every program
                                          * reads them again at DPYS_THEME (and the session's wallpaper with it) */
     if (verbose)

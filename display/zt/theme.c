@@ -275,7 +275,7 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
             look_clear(&ls[k]);
         }
     int r = -ENOENT;
-    u32 sum = 0;
+    u32 sum = 0, psum = 0;
     for (int k = 1; k >= 0; k--) {      /* (the system's first: the user's lines come after and win) */
         if (k == 0 && (!h || strlen(h) > 120))
             continue;
@@ -320,6 +320,9 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
             unsigned v;
             if (strcmp(w[0], "font-ui") && strcmp(w[0], "font-mono") && look_line(0, w, c)) {
                 sum = look_sum(sum, (const char *const *)w, c);
+                if (!strcmp(w[0], "title-height") || !strcmp(w[0], "font-title") || !strncmp(w[0], "colour-", 7) ||
+                    !strncmp(w[0], "background-", 11))
+                    psum = look_sum(psum, (const char *const *)w, c);   /* (step 11: the manager's pictures follow) */
                 if (ls)
                     look_line(&ls[0], w, c);
             } else if (!strcmp(w[0], "theme") && strlen(w[1]) < sizeof p->theme && !strchr(w[1], '/'))
@@ -358,6 +361,7 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
         free(f);
     }
     zt_lk.sum = sum;
+    zt_lk.psum = psum;
     return r;
 }
 int zt_prefs_read(struct zt_prefs *p) { return prefs_load(p, 0); }
@@ -1540,6 +1544,9 @@ static int pal8_read(const struct zt_theme *t, unsigned *tab, int *lim)
 int zt_wmfont;                          /* the title font this program holds as the window manager */               /* the images this program named last (freed after the next theme's) */
 static unsigned short rgb12(unsigned v) { return (unsigned short)((v >> 12 & 0xF00) | (v >> 8 & 0xF0) | (v >> 4 & 0xF)); }
 
+static struct dpystyle2 last_s2;        /* (D112 step 11: the style last published, its pictures still named) */
+static int have_s2;
+int zt_theme_resend(void) { return have_s2 ? dpy_style2(&last_s2) : -ENOENT; }
 int zt_theme_publish(struct zt_theme *t)
 {
     char path[180], nm[DPYIMG_NAME];
@@ -1692,6 +1699,10 @@ int zt_theme_publish(struct zt_theme *t)
     s2.font = (unsigned short)(f > 0 ? f : DPYF_UI);
     s2.drag = 0;                        /* (the whole window: a card and the deep screen) */
     int r = dpy_style2(&s2);
+    if (r >= 0) {                       /* (D112 step 11: kept for zt_theme_resend) */
+        last_s2 = s2;
+        have_s2 = 1;
+    }
     if (r < 0) {                        /* refused: the new pictures go, the last theme's keep their names */
         for (int i = 0; i < NPUB; i++) {
             if (i < ZP_N)
