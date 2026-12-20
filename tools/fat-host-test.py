@@ -644,6 +644,38 @@ def test_rdx():
         rdx_check(f"D49 FAT{bits} (a file open and grown)", o, 125)
 
 
+REWRITE = """mount
+mkdir /zs
+fillw /zs/q1.raw 480000+3200+1
+fillw /zs/q2.raw 480000+800+2
+fillc /zs/q2.raw 480000+800+2
+fillc /zs/q1.raw 480000+3200+1
+fillw /zs/q2.raw 300001+777+3
+fillc /zs/q2.raw 300001+777+3
+unlink /zs/q1.raw
+fillw /zs/q3.raw 480000+1601+4
+fillc /zs/q3.raw 480000+1601+4
+rename /zs/q3.raw /zs/q2.raw
+fillw /zs/q4.raw 200000+3200+5
+fillc /zs/q4.raw 200000+3200+5
+fillc /zs/q2.raw 480000+1601+4
+fillw /zs/q5.raw 5000+1+6
+fillc /zs/q5.raw 5000+1+6
+sync
+"""
+
+
+def test_rewrite():
+    """fix-ext2 (2026-12-20): a file written right after another reads back as written, never with an older file's
+    bytes (a delete, a rename over a file, an O_TRUNC rewrite, pieces crossing the clusters)"""
+    for bits in (12, 16, 32):
+        img = mkimg(bits, 40 if bits == 32 else 16)
+        _, o = run(img, REWRITE)
+        ok, fo = fsck(img)
+        check(f"fix-ext2 FAT{bits}: files written after a delete, a rename over one and a rewrite read back as written",
+              o.count("-> ok") == 13 and "differs" not in o and ok, o + fo)
+
+
 def main():
     rounds = int(sys.argv[1]) if len(sys.argv) > 1 else 330
     for t in ("mkfs.fat", "fsck.fat", "mcopy"):
@@ -656,7 +688,7 @@ def main():
     if subprocess.run(["gcc"] + CF + SAN + ["-o", os.path.join(T, "fatd-asan")] + SRC).returncode:
         print("FAIL build (asan)")
         return 1
-    only = os.environ.get("FAT_ONLY", "readwrite refusals readonly limits dirty cuts rdx fuzz").split()
+    only = os.environ.get("FAT_ONLY", "readwrite refusals readonly limits dirty cuts rdx rewrite fuzz").split()
     if "readwrite" in only: test_readwrite()
     if "refusals" in only: test_refusals()
     if "readonly" in only: test_readonly()
@@ -664,6 +696,7 @@ def main():
     if "dirty" in only: test_dirty()
     if "cuts" in only: test_cuts()
     if "rdx" in only: test_rdx()
+    if "rewrite" in only: test_rewrite()
     if "fuzz" in only: test_fuzz(rounds)
     print(f"fat-host-test: {passes} passed, {fails} failed")
     return 1 if fails else 0

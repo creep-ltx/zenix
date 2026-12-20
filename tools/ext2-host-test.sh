@@ -136,6 +136,42 @@ for img in plain plain4k; do
 done
 debugfs -R "stat /idx" $T/w-plain.img 2>/dev/null | grep -q "Flags: 0x0" && check "a changed htree directory lost its index flag" ok || check "a changed htree directory lost its index flag" bad
 
+# ---- fix-ext2 (2026-12-20): a file written right after another is read back as written, never with the older
+# file's bytes - after a delete, a rename over a file and an O_TRUNC rewrite, in pieces that cross 1 KB and 4 KB blocks
+# (800, 3200 as a screen dump's rows; 777, 1601, 1), with the large and the small block cache; e2fsck clean after
+cat > $T/rw.txt <<'EOS'
+mount
+mkdir /zs
+fillw /zs/q1.raw 480000+3200+1
+fillw /zs/q2.raw 480000+800+2
+fillc /zs/q2.raw 480000+800+2
+fillc /zs/q1.raw 480000+3200+1
+fillw /zs/q2.raw 300001+777+3
+fillc /zs/q2.raw 300001+777+3
+unlink /zs/q1.raw
+fillw /zs/q3.raw 480000+1601+4
+fillc /zs/q3.raw 480000+1601+4
+rename /zs/q3.raw /zs/q2.raw
+fillw /zs/q4.raw 200000+3200+5
+fillc /zs/q4.raw 200000+3200+5
+fillc /zs/q2.raw 480000+1601+4
+fillw /zs/q5.raw 5000+1+6
+fillc /zs/q5.raw 5000+1+6
+sync
+EOS
+for img in plain plain4k; do
+    case $img in plain) o="-b 1024";; plain4k) o="-b 4096";; esac
+    for nf in "" 1; do
+        rm -f $T/rw.img; mke2fs -q -F -t ext2 $o $T/rw.img 16M || exit 1
+        HOSTDISK_NOFAST=$nf fsd $T/rw.img $T/rw.txt $T/rw.out
+        if [ "$(grep -c '^fill[wc] -> ok' $T/rw.out)" = 13 ] && ! grep -q 'differs\|fill[wc] -> -' $T/rw.out && clean $T/rw.img; then
+            check "fix-ext2 ($img${nf:+, the small cache}): files written after a delete, a rename over one and a rewrite read back as written" ok
+        else
+            check "fix-ext2 ($img${nf:+, the small cache}): a file read back wrong: $(grep 'differs\|fill[wc] -> -' $T/rw.out | head -3 | tr '\n' ' ')" bad
+        fi
+    done
+done
+
 # ---- a 1 MB copy compared, FS_BMAP's runs read off the image, a copy that does not fit (d29 16.23; 2026-11-14:
 # tools/ide-speed-test.sh's 1 MB copy on the ext2 root failed with the disk full, which showed only as a wrong SHA-256)
 mkdir -p $T/bsrc
