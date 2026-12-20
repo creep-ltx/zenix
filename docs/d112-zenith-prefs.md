@@ -729,6 +729,9 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 - The cache's stamp covers the bases (2026-12-20): their theme files and folders folded into two more words
   (`ZTC_ST` 13, the magic "ZTC3": an older cache file is simply made again). A pack (`pack.1x`) is the theme's own and
   holds only its own pictures; a base's pictures come from the base's files or the cache.
+- The guide is in the zenith package as `/usr/share/doc/zenith/themes.md` (tools/mkzup.py). The Theme menu
+  (display/zenith/panel.c `themes_find`) and Settings (`themes_read`) list the user's themes folder first (built
+  with 11.8).
 - tools/mkthemes.py writes `format 2` into the three themes (theme files and packs made again, pictures unchanged;
   themes-host-test PASS).
 - No manual page for the theme format: Zenix's pages are sections 1, 4 and 8 only (docs-check); the guide,
