@@ -953,7 +953,7 @@ enum { A_NONE, A_BACK, A_FWD, A_RELOAD, A_STOP, A_HOME, A_ADDRESS, A_NEWTAB, A_C
 static const char *const actname[A_N] = { "none", "back", "forward", "reload", "stop", "home", "address", "new_tab",
     "close_tab", "next_tab", "prev_tab", "tab", "bookmark", "bookmarks", "history", "up", "down", "left", "right",
     "page_up", "page_down", "top", "end", "downloads", "help", "quit", "javascript_reload", "stop_scripts",
-    "javascript", "options", "render_here", "render_site" };
+    "javascript", "options", "render_switch", "render_site" };
 /* (zenith-web's defaults, zweb.c, and the one action of its own) */
 static const char defkeys[] =
     "# zenith-web's keys (docs/man/zenith-web.txt): KEYS ACTION [N], one a line; ACTION none takes a key away.\n"
@@ -962,7 +962,7 @@ static const char defkeys[] =
     "<C-t> new_tab\n<C-w> close_tab\n<C-Tab> next_tab\n<S-Tab> prev_tab\n<C-d> bookmark\n<C-b> bookmarks\n"
     "<C-h> history\n<C-j> downloads\n<Up> up\n<Down> down\n<Left> left\n<Right> right\n<S-Up> page_up\n"
     "<S-Down> page_down\n<Space> page_down\n<C-Up> top\n<C-Down> end\n<F1> help\n<Help> help\n<C-q> quit\n"
-    "<F6> javascript_reload\n<S-F6> javascript\n<C-o> options\n<F7> render_here\n";
+    "<F6> javascript_reload\n<S-F6> javascript\n<C-o> options\n<F7> render_switch\n";
 static struct kbind binds[64];
 static struct keyset K = { actname, A_N, binds, 0, 64, "" };
 
@@ -1342,6 +1342,7 @@ int main(int argc, char **argv)
     zt_draw(field);
     connect_render(-1);
 
+    int was_active = Z->active;
     while (!quitting) {
         struct pollfd p[2];
         int k = 0;
@@ -1351,6 +1352,19 @@ int main(int argc, char **argv)
         sys_evwait(p, (u32)k, wait);
         if (zt_step(0) < 0) break;
         if (fd >= 0) net_read();
+        if (Z->active != was_active) {  /* the window chosen: the settings read again (the options window wrote them) */
+            was_active = Z->active;
+            if (was_active) {
+                int z0 = zweb_set.render_zoom;
+                zset_read(&zweb_set, 0);
+                if (connected && zweb_set.render_zoom != z0) {
+                    unsigned char b[2];
+                    put16(b, (unsigned)zweb_set.render_zoom);
+                    send_msg(C_ZOOM, b, 2);
+                }
+                menus();
+            }
+        }
         if (connected && (canvas->w - sbw != vw || canvas->h != vh)) {     /* the window's new size */
             view_size();
             unsigned char b[4];

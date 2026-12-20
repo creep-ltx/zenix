@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""tools/render-test.sh's scripts and checks (DESIGN D119, docs/d119-remote-render.md 10): Zenith Web with external
+rendering in FS-UAE (68020), the render server on the PC.
+
+    render-check.py script HP           ztgallery's script (the desktop part); HP the test pages' port on the PC
+    render-check.py serial              the serial console's script
+    render-check.py check OUT SERIAL SERVERLOG   the checks and the figures (an emulator's)
+"""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import keycodes  # noqa: E402
+
+CTRL, SHIFT = 0x63, 0x60
+W, H = 1024, 640
+FRAME = (39, 48)                        # the first window's frame (browser-check.py's: the same window manager)
+PAGE = (6, 30)                          # the page's top left in the window: the toolbar as zenith-web's
+IN = (FRAME[0] + 1 + PAGE[0], FRAME[1] + 30 + PAGE[1])   # on the screen (Daylight's frame 1, 30)
+FIELD = (PAGE[0] + 170, PAGE[1] + 130)  # remote/testdata/index.html's text field (Firefox's layout, 100 %)
+LINK = (PAGE[0] + 100, PAGE[1] + 88)    # its first link
+BG1 = (IN[0] + 500, IN[1] + 300)        # a place of the first page's background (fdfdf8)
+fails = 0
+
+
+def check(ok, what):
+    global fails
+    print(("PASS " if ok else "FAIL ") + what)
+    fails += 0 if ok else 1
+
+
+def key(code, qual=None, pause=100):
+    return ["key 0x%02x%s" % (code, " 0x%02x" % qual if qual is not None else ""), "sleep %d" % pause]
+
+
+def typ(text):
+    normal, shifted = keycodes.keymap("sv")
+    out = []
+    for ch in text:
+        if ch == "\n":
+            out.append("key 0x44")
+        elif ch == " ":
+            out.append("key 0x40")
+        elif ord(ch) in normal:
+            out.append("key 0x%02x" % normal.index(ord(ch)))
+        else:
+            out.append("key 0x%02x 0x%02x" % (shifted.index(ord(ch)), SHIFT))
+        out.append("sleep 60")
+    return out
+
+
+def dump(name):
+    return ["moveto %d %d" % (W - 10, H - 10), "dump /root/rt/rt-%s.raw" % name]
+
+
+def until(secs, where, rgb):
+    return ["waitpixel %d %d %d %s" % (secs, where[0], where[1], rgb)]
+
+
+def script(hp):
+    page = "http://10.0.2.2:%s/index.html" % hp
+    s = ["session", "sleep 1500"]
+    # render every: zenith-web hands the page to zenith-web-remote at once
+    s += ["run /bin/zenith-web -v -at %d %d %s" % (FRAME + (page,))] + until(600, BG1, "fdfdf8") + ["sleep 5000"]
+    s += dump("first")
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % FIELD, "sleep 3000"]
+    s += typ("hello amiga") + ["sleep 1500"] + dump("typing") + typ("\n") + ["sleep 15000"] + dump("typed")
+    s += ["moveto %d %d" % (IN[0] + LINK[0] - PAGE[0], IN[1] + LINK[1] - PAGE[1]), "sleep 3000"] + dump("hover")
+    s += key(0x40, None, 15000) + dump("scrolled")           # Space: a page down
+    s += key(0x40, None, 15000)
+    s += key(0x4C, CTRL, 15000) + dump("top")                # Ctrl+Up: the top
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % LINK] + until(300, BG1, "eeeeff") + ["sleep 5000"]
+    s += dump("second")
+    s += key(0x56, None, 90000) + dump("native")             # F7: the page handed back to zenith-web
+    normal, _ = keycodes.keymap("sv")
+    s += key(normal.index(ord("q")), CTRL, 4000)
+    s += ["endall", "key 0x40 0x66", "sleep 100", "key 0x4C", "key 0x44", "sleep 600", "quit"]
+    print("\n".join(s))
+
+
+def send(t):
+    return ["send %s\\r" % t]
+
+
+def mark(n, cmd, secs=120):
+    return send("%s; echo r%d-$((40+2))-x" % (cmd, n)) + ["wait r%d-42-x %d" % (n, secs)]
+
+
+def serial():
+    s = ["wait zenix:/# 150", "sleep 2"]
+    s += send("sh /root/rt/setup.sh") + ["wait setup-done 120"]
+    s += send("/bin/ztgallery -fb %dx%dx4 -s /root/rt/s.txt" % (W, H)) + ["wait zenith: leaving 4000", "sleep 8"]
+    s += mark(1, "sync")
+    s += ["sleep 2", "shot end"]
+    print("\n".join(s))
+
+
+def pixel(out, name, x, y):
+    try:
+        from PIL import Image
+        im = Image.open(os.path.join(out, "rt-%s.png" % name)).convert("RGB")
+        return im.getpixel((x, y))
+    except Exception:
+        return None
+
+
+def near(c, want, tol=12):
+    return c is not None and all(abs(a - b) <= tol for a, b in zip(c, want))
+
+
+def checks(out, serial_path, server_log):
+    log = open(serial_path, errors="replace").read()
+    srv = open(server_log, errors="replace").read() if os.path.exists(server_log) else ""
+    check("zenith-web-remote: hello to pc" in log, "zenith-web handed the page to zenith-web-remote (render every)")
+    m = re.search(r"zenith-web-remote: server pc \([^)]*\): round trip ([\d.]+) ms", log)
+    check(bool(m), "the server pinged (%s ms round trip, an emulator's)" % (m.group(1) if m else "?"))
+    check("zenith-web-remote: welcome: session" in log, "the server took the token")
+    check(near(pixel(out, "first", *BG1), (0xfd, 0xfd, 0xf8)), "the first page shown (its background)")
+    check(re.search(r'zenith-web-remote: page: http://10\.0\.2\.2:\d+/index\.html "typed: hello amiga"', log) is not None,
+          "typing reached the page's field (its script set the title)")
+    check("zenith-web-remote: field" in log and "typed here" in log, "the field was typed here (local)")
+    check(re.search(r'zenith-web-remote: page: http://10\.0\.2\.2:\d+/second\.html "Second page"', log) is not None,
+          "a click followed the link")
+    check(near(pixel(out, "second", *BG1), (0xee, 0xee, 0xff)), "the second page shown")
+    check(re.search(r"zenith-web-remote: handing http://10\.0\.2\.2:\d+/second\.html to /bin/zenith-web", log) is not None,
+          "F7 handed the page back to zenith-web")
+    check(re.search(r"zenith-web: url http://10\.0\.2\.2:\d+/second\.html", log) is not None,
+          "zenith-web showed it natively (-R)")
+    times = [int(t) for t in re.findall(r"zenith-web-remote: frame \d+ shown in (\d+) ms", log)]
+    check(bool(times), "frames shown: %d" % len(times))
+    frames = [(int(a), int(b)) for a, b in re.findall(r"session \d+: frame (\d+): \d+ messages, (\d+) bytes", srv)]
+    if times:
+        print("FIGURES frames shown (FS-UAE 68020, an emulator's): first %d ms, median %d ms, most %d ms" %
+              (times[0], sorted(times)[len(times) // 2], max(times)))
+    if frames:
+        print("FIGURES bytes a frame: first %d, all %d in %d frames" % (frames[0][1], sum(b for _, b in frames), len(frames)))
+    rx = re.search(r"zenith-web-remote: received (\d+) bytes", log)
+    if rx:
+        print("FIGURES the viewer received %s bytes in all" % rx.group(1))
+    return fails
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "script":
+        script(sys.argv[2])
+    elif sys.argv[1] == "serial":
+        serial()
+    elif sys.argv[1] == "check":
+        sys.exit(1 if checks(sys.argv[2], sys.argv[3], sys.argv[4]) else 0)
