@@ -908,14 +908,11 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   3 of 3; the branch fails about 7 of 9; the "good" variants of the bisection (the parent's theme.c, theme folders
   only in /usr/share/themes) passed once and then failed too, so the bisection only shows that the step-8 theme
   reader makes it likelier, not that it is the cause.
-- Found (2026-12-20, displayd and ztgallery logging, since removed): the screen is right. At the failing dump the
-  card's memory holds Daylight's panel in rows 0-4, but the dump file ztgallery has just written reads back with the
-  previous dump's bytes in its first 3-4 KB (q2.raw starts with q1.raw's Undercity rows; s5.raw with s4.raw's). The
-  fault is in the kernel's file writing (kernel/ext2.c, ext2_write's new partial blocks through bwrite_copy, or a
-  block handed out twice), not in the display; the branch only changes the timing and block reuse (the settings
-  file written and renamed more often). Reported to the main session; a helper fixes it in the branch fix-ext2.
-- Until then tools/zsession-test.sh says those two checks ("Daylight again" and the 8-bit Daylight after Undercity)
-  as KNOWN when only the screen's rows 0-7 differ (at most 200 checked pixels): the ext2 flake's signature. Any other
-  difference still fails. The comment there says to take it out with the ext2 fix.
+- Found (2026-12-20, displayd and ztgallery logging, since removed; the main session's reading of the log): the
+  screen is right, the dump is early. ztgallery read the card while displayd still pushed a theme change's rows onto
+  it, so the first rows (whole screen rows: 4 x 800 bytes at 8 bits, 1-2 rows at 32) came out in the old theme. The
+  filesystem was cleared (main's new byte-for-byte tests on ext2, FAT and ZenixFS and rewrite-test pass). Fixed in
+  ztgallery: a dump first asks the server twice (drawn()), so the pass's show is done before the card is read. The
+  temporary known-flake marking in zsession-test is gone again.
 - zt-draw-check PASS (61 functions to convert).
 - zmail-test fails the same ten checks on main (TLS out of memory on the 8 MB machine: not D112's).

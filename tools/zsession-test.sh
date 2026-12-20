@@ -278,23 +278,9 @@ done
 r=$(python3 tools/zsmodel.py check "$L" /root/zs/s1b.raw "$OUT/s1b.raw" display/zt/themes $W $H 4 --png "$OUT/zs-moved.png")
 echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 a window moved by Amiga+Left and another minimised by Amiga+M (where their shadows were pushed again): /"
 case "$r" in PASS*) ;; *) pass=0;; esac
-# KNOWN FLAKE (D112, 2026-12-20; docs/d112-zenith-prefs.md 11.16): a dump file's first 3-4 KB can come back with the
-# previous dump's bytes (the kernel's ext2 writing, fixed in the branch fix-ext2), so a dump taken right after a theme
-# switch can show the old theme in the screen's top rows although the card shows the new one. Such a failure (only
-# rows 0-7 differ) is said as KNOWN, not counted; any other difference still fails. Take this out with the ext2 fix.
-known_flake() {                         # $1: zsmodel's line -> 0 when it is the ext2 flake's
-    case "$1" in FAIL*) ;; *) return 1;; esac
-    local y
-    y=$(echo "$1" | sed -n 's/.*the first at [0-9]*,\([0-9]*\):.*/\1/p')
-    [ -n "$y" ] && [ "$y" -lt 8 ] && echo "$1" | grep -q ' of [0-9]* checked pixels differ' &&
-        [ "$(echo "$1" | sed -n 's/^FAIL [a-z]*: \([0-9]*\) of .*/\1/p')" -le 200 ]
-}
 r=$(python3 tools/zsmodel.py check "$L" /root/zs/s5.raw "$OUT/s5.raw" display/zt/themes $W $H 4 --png "$OUT/zs-cached.png")
-if known_flake "$r"; then echo "KNOWN Daylight again (the ext2 flake, see the comment above): ${r#FAIL }"
-else
-    echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 Daylight again: /"
-    case "$r" in PASS*) ;; *) pass=0;; esac
-fi
+echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 Daylight again: /"
+case "$r" in PASS*) ;; *) pass=0;; esac
 r=$(python3 tools/zsmodel.py check "$L" /root/zs/s2.raw "$OUT/s2.raw" display/zt/themes $W $H 4 --png "$OUT/zs-menu.png")
 echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 the Zenith menu open (the rest of the screen unchanged): /"
 case "$r" in PASS*) ;; *) pass=0;; esac
@@ -302,10 +288,6 @@ for d in p1:daylight:2p:16 p2:undercity:2p:16 q1:undercity:1:8 q2:daylight:1:8 q
     IFS=: read -r f t b n <<<"$d"
     r=$(python3 tools/zsmodel.py check "$OUT/zs-serial-$n.txt" "/root/zs/$f.raw" "$OUT/$f.raw" display/zt/themes $W $H "$b" \
         --png "$OUT/zs-$t-${W}x$H-$n.png")
-    if [ "$f" = q2 ] && known_flake "$r"; then          # (q2: the dump right after a switch from Undercity)
-        echo "KNOWN the session at $n bits, dithered in $t (the ext2 flake, see above): ${r#FAIL }"
-        continue
-    fi
     echo "$r" | sed "s/^\(PASS\|FAIL\) /\1 the session at $n bits$([ "$n" = 8 ] && echo ', dithered') in $t: /"
     case "$r" in PASS*) ;; *) pass=0;; esac
 done
