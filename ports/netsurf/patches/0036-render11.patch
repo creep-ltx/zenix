@@ -1,0 +1,397 @@
+Zenix patch 0036: render round 11 (DESIGN D114, docs/d94-render.md section 22)
+
+What, in both browsers unless said:
+- llcache.c llcache_handle_release_source (new): a fetched object's source let go once its only user has read it all
+  (the object leaves the cache: it is fetched again when asked for). html.c calls it when the parse is complete, and
+  streams the page's source (llcache_handle_force_stream) as soon as its encoding is certain (the HTTP header's or
+  the page's meta): the parse never starts again from the source after that. A shop's 1.3 MB of HTML was held for
+  the page's life.
+- html.c html_process_data and the encoding change: the data given to the parser in slices of 32 KB. libparserutils'
+  input buffer takes a whole chunk before it reads any and only grows (doubling): a page read from a file in one
+  chunk of 1.3 MB held 2 MB there for the whole parse.
+- libparserutils inputstream.c: the UTF-8 buffer extended when less than a quarter of it is free, not as soon as it
+  is half full (a 723 KB token, a Next.js page's inline script, doubled it to 2 MB where 1 MB held it).
+- script.c exec_inline_script (zenith-web-js): the inline script's text not kept a second time for the page's life
+  (what runs it copies it), and the text of a big inline script (16 KB or more) emptied once it has run (a Next.js
+  page's 723 KB payload, self.__next_f.push; what it made lives in the script's objects).
+- layout.c layout_input_width (new): a text field's own width as Firefox's, its size attribute (20 without one)
+  characters of 0.6 em and the font's widest advance less 4 pixels (Go's 1.09375 em), also for a field shown as a
+  block (it filled its line) and for a textarea shown as a block; hints.c no longer turns size into a width (size ex;
+  size pixels for email, url, tel and number).
+- layout.c layout_line: a positioned inline box (absolute, fixed) keeps its static place at the line's top; the
+  baseline alignment moved Tailwind's sr-only 1 x 1 box (overflow hidden) to the baseline.
+
+diff -ruN a/libparserutils/src/input/inputstream.c b/libparserutils/src/input/inputstream.c
+--- a/libparserutils/src/input/inputstream.c
++++ b/libparserutils/src/input/inputstream.c
+@@ -448,8 +448,13 @@
+ 
+ 		stream->public.utf8->length -= stream->public.cursor;
+ 
+-		if (stream->public.utf8->length > 
+-				stream->public.utf8->allocated / 2) {
++		/* (Zenix patch 0036) extended when less than a quarter
++		 * is free, not as soon as it is half full: a token of
++		 * 723 KB (a Next.js page's inline script) doubled the
++		 * buffer to 2 MB where 1 MB held it */
++		if (stream->public.utf8->allocated -
++				stream->public.utf8->length <
++				stream->public.utf8->allocated / 4) {
+ 			error = parserutils_buffer_grow(stream->public.utf8);
+ 			if (error != PARSERUTILS_OK)
+ 				return error;
+diff -ruN a/netsurf/content/handlers/css/hints.c b/netsurf/content/handlers/css/hints.c
+--- a/netsurf/content/handlers/css/hints.c
++++ b/netsurf/content/handlers/css/hints.c
+@@ -1717,7 +1717,10 @@
+ 		 * layout_textarea_size, as Firefox does) */
+ 		break;
+ 	case DOM_HTML_ELEMENT_TYPE_INPUT:
+-		css_hint_width_input(pw, node);
++		/* (Zenix patch 0036) size sizes a text field in layout.c,
++		 * layout_input_width, as Firefox does (it was size ex, and
++		 * size pixels for email, url, tel and number) */
++		(void) css_hint_width_input;
+ 		break;
+ 	case DOM_HTML_ELEMENT_TYPE_A:
+ 		css_hint_anchor_color(pw, node);
+diff -ruN a/netsurf/content/handlers/html/html.c b/netsurf/content/handlers/html/html.c
+--- a/netsurf/content/handlers/html/html.c
++++ b/netsurf/content/handlers/html/html.c
+@@ -768,9 +768,15 @@
+ 	 * the encoding is now specified at parser start which means
+ 	 * it cannot be changed again.
+ 	 */
+-	error = dom_hubbub_parser_parse_chunk(html->parser,
+-					      source_data,
+-					      source_size);
++	do {	/* (Zenix patch 0036: in slices, as html_process_data) */
++		size_t n = source_size > 32768 ? 32768 : source_size;
++
++		error = dom_hubbub_parser_parse_chunk(html->parser,
++						      source_data, n);
++		source_data += n;
++		source_size -= n;
++	} while (libdom_hubbub_error_to_nserror(error) == NSERROR_OK &&
++		 source_size > 0);
+ 
+ 	return libdom_hubbub_error_to_nserror(error);
+ }
+@@ -787,15 +793,41 @@
+ 	dom_hubbub_error dom_ret;
+ 	nserror err = NSERROR_OK; /* assume its all going to be ok */
+ 
+-	dom_ret = dom_hubbub_parser_parse_chunk(html->parser,
+-					      (const uint8_t *) data,
+-					      size);
+-
+-	err = libdom_hubbub_error_to_nserror(dom_ret);
+-
+-	/* deal with encoding change */
+-	if (err == NSERROR_ENCODING_CHANGE) {
+-		 err = html_process_encoding_change(c, data, size);
++	/* (Zenix patch 0036) given to the parser in slices: its input
++	 * buffer takes a whole chunk before it reads any and only grows
++	 * (doubling), so a page read from a file in one chunk of 1.3 MB held
++	 * 2 MB there for the whole parse beside the source; a slice is read
++	 * before the next is added (unless a script pauses the parser) */
++	do {
++		unsigned int n = size > 32768 ? 32768 : size;
++
++		dom_ret = dom_hubbub_parser_parse_chunk(html->parser,
++						      (const uint8_t *) data,
++						      n);
++		data += n;
++		size -= n;
++
++		err = libdom_hubbub_error_to_nserror(dom_ret);
++
++		/* deal with encoding change (the whole source again) */
++		if (err == NSERROR_ENCODING_CHANGE) {
++			 err = html_process_encoding_change(c, data, size);
++			 break;
++		}
++	} while (err == NSERROR_OK && size > 0);
++
++	/* (Zenix patch 0036) once the encoding is certain (the HTTP header's or
++	 * the page's meta) the parse never starts again from the source, and
++	 * the parser keeps what it has not read yet: llcache need not keep the
++	 * source (a shop's 1.3 MB for the page's life) */
++	if (err == NSERROR_OK && !html->zstreamed && html->parser != NULL) {
++		dom_hubbub_encoding_source src;
++		(void) dom_hubbub_parser_get_encoding(html->parser, &src);
++		if (src == DOM_HUBBUB_ENCODING_SOURCE_HEADER ||
++		    src == DOM_HUBBUB_ENCODING_SOURCE_META) {
++			html->zstreamed = true;
++			llcache_handle_force_stream(c->llcache);
++		}
+ 	}
+ 
+ 	/* broadcast the error if necessary */
+@@ -919,6 +951,8 @@
+ 			return false;
+ 		}
+ 		htmlc->parse_completed = true;
++		/* (Zenix patch 0036) the parse is done: its source goes */
++		llcache_handle_release_source(htmlc->base.llcache);
+ 	}
+ 
+ 	if (html_can_begin_conversion(htmlc) == false) {
+diff -ruN a/netsurf/content/handlers/html/layout.c b/netsurf/content/handlers/html/layout.c
+--- a/netsurf/content/handlers/html/layout.c
++++ b/netsurf/content/handlers/html/layout.c
+@@ -76,6 +76,7 @@
+ 
+ static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
+ 		int *w, int *h);
++static int layout_input_width(const struct box *b, const css_unit_ctx *uc);
+ 
+ 
+ /** Array of per-side access functions for computed style margins. */
+@@ -1424,6 +1425,10 @@
+ 
+ 		min = max = FIXTOINT(css_unit_len2device_px(block->style,
+ 				&content->unit_len_ctx, size, unit));
++		if (block->gadget->type != GADGET_FILE &&
++		    block->gadget->type != GADGET_TEXTAREA)
++			min = max = layout_input_width(block,
++					&content->unit_len_ctx);
+ 		if (block->gadget->type == GADGET_TEXTAREA) {
+ 			int h = 0;		/* (patch 0031: its cols) */
+ 			min = AUTO;
+@@ -2194,6 +2199,16 @@
+ 	} else if (layout_is_canvas(box)) {
+ 		layout_canvas_dimensions(box, &width, &height,
+ 				min_width, max_width, min_height, max_height);
++	} else if (width == AUTO && box->gadget != NULL &&
++			(box->gadget->type == GADGET_TEXTBOX ||
++			box->gadget->type == GADGET_PASSWORD)) {
++		/* (Zenix patch 0036) a text field shown as a block keeps
++		 * its own width, as Firefox's (it filled its line) */
++		width = layout_input_width(box, unit_len_ctx);
++	} else if (box->gadget != NULL &&
++			box->gadget->type == GADGET_TEXTAREA) {
++		if (width == AUTO)
++			layout_textarea_size(box, unit_len_ctx, &width, &height);
+ 	}
+ 
+ 	if (width == AUTO && style != NULL &&
+@@ -3127,11 +3142,14 @@
+ 		if (box->gadget->type == GADGET_TEXTBOX ||
+ 				box->gadget->type == GADGET_PASSWORD ||
+ 				box->gadget->type == GADGET_FILE) {
+-			if (width == AUTO) {
++			if (width == AUTO &&
++			    box->gadget->type == GADGET_FILE) {
+ 				size = INTTOFIX(13);	/* (Zenix: as wide as Firefox's 20 characters) */
+ 				width = FIXTOINT(css_unit_len2device_px(
+ 						box->style, unit_len_ctx,
+ 						size, unit));
++			} else if (width == AUTO) {
++				width = layout_input_width(box, unit_len_ctx);
+ 			}
+ 			if (box->gadget->type == GADGET_FILE &&
+ 					height == AUTO) {
+@@ -3442,6 +3460,33 @@
+ }
+ 
+ /**
++ * (Zenix patch 0036) a text field's own width, as Firefox's: its size
++ * attribute (20 when it has none) characters of 0.6 em each, and the font's
++ * widest advance less 4 pixels (Go's: 1.09375 em) as Firefox adds for the
++ * caret and the edges (size 20 at 13.33 pixels: 171, it was 159)
++ */
++static int layout_input_width(const struct box *b, const css_unit_ctx *uc)
++{
++	dom_string *v = NULL;
++	int size = 20, cw, pad;
++
++	if (b->node != NULL && dom_element_get_attribute(b->node,
++			corestring_dom_size, &v) == DOM_NO_ERR && v != NULL) {
++		int n = atoi(dom_string_data(v));
++		if (n > 0 && n < 1000)
++			size = n;
++		dom_string_unref(v);
++	}
++	cw = FIXTOINT(css_unit_len2device_px(b->style, uc, FLTTOFIX(0.6),
++			CSS_UNIT_EM) + F_0_5);
++	pad = FIXTOINT(css_unit_len2device_px(b->style, uc,
++			FLTTOFIX(1.09375), CSS_UNIT_EM) + F_0_5) -
++			FIXTOINT(css_unit_len2device_px(b->style, uc,
++			INTTOFIX(4), CSS_UNIT_PX) + F_0_5);
++	return size * cw + (pad > 0 ? pad : 0);
++}
++
++/**
+  * Position a line of boxes in inline formatting context.
+  *
+  * \param  first   box at start of line
+@@ -4312,6 +4357,15 @@
+ 					d->type == BOX_INLINE_BLOCK) ||
+ 					d->style == NULL)
+ 				continue;
++			/* (Zenix patch 0036) a positioned box keeps its static
++			 * place at the line's top (Tailwind's sr-only 1 x 1
++			 * box with overflow hidden sat on the baseline) */
++			if (d->type == BOX_INLINE_BLOCK &&
++					(css_computed_position(d->style) ==
++					CSS_POSITION_ABSOLUTE ||
++					css_computed_position(d->style) ==
++					CSS_POSITION_FIXED))
++				continue;
+ 			any = true;
+ 			layout_font_ad(uc, d->style, &a, &dd);
+ 			if (block) {
+diff -ruN a/netsurf/content/handlers/html/private.h b/netsurf/content/handlers/html/private.h
+--- a/netsurf/content/handlers/html/private.h
++++ b/netsurf/content/handlers/html/private.h
+@@ -95,6 +95,7 @@
+ 
+ 	dom_hubbub_parser *parser; /**< Parser object handle */
+ 	bool parse_completed; /**< Whether the parse has been completed */
++	bool zstreamed; /**< (Zenix patch 0036) the source asked to stream */
+ 	bool conversion_begun; /**< Whether or not the conversion has begun */
+ 
+ 	/** Document tree */
+diff -ruN a/netsurf/content/handlers/html/script.c b/netsurf/content/handlers/html/script.c
+--- a/netsurf/content/handlers/html/script.c
++++ b/netsurf/content/handlers/html/script.c
+@@ -552,6 +552,32 @@
+ 	return ret;
+ }
+ 
++/* (Zenix patch 0036) a big inline script's text emptied once it has run: a
++ * Next.js page's 723 KB payload (self.__next_f.push) stayed in the document
++ * for the page's life; what it made lives in the script's objects. Only big
++ * ones (16 KB or more): a page's small scripts are left as they are */
++static void zscript_drop_text(dom_node *node)
++{
++	dom_node *child = NULL, *next;
++	dom_node_type type;
++	dom_string *empty = NULL;
++
++	if (dom_string_create((const uint8_t *) "", 0, &empty) != DOM_NO_ERR)
++		return;
++	if (dom_node_get_first_child(node, &child) != DOM_NO_ERR)
++		child = NULL;
++	while (child != NULL) {
++		if (dom_node_get_node_type(child, &type) == DOM_NO_ERR &&
++		    type == DOM_TEXT_NODE)
++			(void) dom_characterdata_set_data(child, empty);
++		if (dom_node_get_next_sibling(child, &next) != DOM_NO_ERR)
++			next = NULL;
++		dom_node_unref(child);
++		child = next;
++	}
++	dom_string_unref(empty);
++}
++
+ static dom_hubbub_error
+ exec_inline_script(html_content *c, dom_node *node, dom_string *mimetype)
+ {
+@@ -576,7 +602,9 @@
+ 
+ 	}
+ 
+-	nscript->data.string = script;
++	/* (Zenix patch 0036) the text is read here and copied by what runs
++	 * it: no second copy beside the document's for the page's life (a
++	 * shop's 725 KB of inline scripts) */
+ 	nscript->already_started = true;
+ 
+ 	if (dom_string_caseless_lwc_isequal(mimetype, corestring_lwc_module)) {
+@@ -585,6 +613,7 @@
+ 			       (const uint8_t *)dom_string_data(script),
+ 			       dom_string_byte_length(script),
+ 			       nsurl_access(content_get_url(&c->base)));
++		dom_string_unref(script);
+ 		return DOM_HUBBUB_OK;
+ 	}
+ 	if (dom_string_caseless_lwc_isequal(mimetype, corestring_lwc_importmap)) {
+@@ -592,12 +621,14 @@
+ 				 (const uint8_t *)dom_string_data(script),
+ 				 dom_string_byte_length(script),
+ 				 nsurl_access(content_get_url(&c->base)));
++		dom_string_unref(script);
+ 		return DOM_HUBBUB_OK;
+ 	}
+ 
+ 	/* ensure script handler for content type */
+ 	exc = dom_string_intern(mimetype, &lwcmimetype);
+ 	if (exc != DOM_NO_ERR) {
++		dom_string_unref(script);
+ 		return DOM_HUBBUB_DOM;
+ 	}
+ 
+@@ -609,7 +640,10 @@
+ 			       (const uint8_t *)dom_string_data(script),
+ 			       dom_string_byte_length(script),
+ 			       "?inline script?");
++		if (dom_string_byte_length(script) >= 16384)
++			zscript_drop_text(node);
+ 	}
++	dom_string_unref(script);
+ 	return DOM_HUBBUB_OK;
+ }
+ 
+diff -ruN a/netsurf/content/llcache.c b/netsurf/content/llcache.c
+--- a/netsurf/content/llcache.c
++++ b/netsurf/content/llcache.c
+@@ -4171,6 +4171,36 @@
+ 	return NSERROR_OK;
+ }
+ 
++/* See llcache.h for documentation (Zenix patch 0036) */
++nserror llcache_handle_release_source(llcache_handle *handle)
++{
++	llcache_object *object = handle->object;
++	llcache_object_user *user;
++
++	if (object == NULL)
++		return NSERROR_OK;
++	user = llcache_object_find_user(handle);
++	if (user == NULL || user->prev != NULL || user->next != NULL ||
++	    object->fetch.fetch != NULL || object->candidate_count != 0 ||
++	    object->fetch.state != LLCACHE_FETCH_COMPLETE ||
++	    object->store_state != LLCACHE_STATE_RAM ||
++	    handle->bytes != object->source_len)
++		return NSERROR_OK;
++
++	if (llcache_object_in_list(object, llcache->cached_objects)) {
++		llcache_object_remove_from_list(object,
++				&llcache->cached_objects);
++		llcache_object_add_to_list(object, &llcache->uncached_objects);
++	}
++	free(object->source_data);
++	object->source_data = NULL;
++	object->source_len = object->source_alloc = 0;
++	handle->bytes = 0;
++	object->fetch.flags |= LLCACHE_RETRIEVE_STREAM_DATA;
++
++	return NSERROR_OK;
++}
++
+ /* See llcache.h for documentation */
+ nserror llcache_handle_invalidate_cache_data(llcache_handle *handle)
+ {
+diff -ruN a/netsurf/content/llcache.h b/netsurf/content/llcache.h
+--- a/netsurf/content/llcache.h
++++ b/netsurf/content/llcache.h
+@@ -240,6 +240,17 @@
+ nserror llcache_handle_force_stream(llcache_handle *handle);
+ 
+ /**
++ * (Zenix patch 0036) Let go of a fetched object's source once its only user
++ * has read it all: the object leaves the cache (it is fetched again when asked
++ * for) and its source reads as empty from then on
++ *
++ * \param handle  Handle whose object's source goes
++ * \return NSERROR_OK (nothing done when the object has other users, a fetch
++ *         or a candidate)
++ */
++nserror llcache_handle_release_source(llcache_handle *handle);
++
++/**
+  * Invalidate cache data for a low-level cache object
+  *
+  * \param handle  Handle to invalidate

@@ -768,9 +768,15 @@ html_process_encoding_change(struct content *c,
 	 * the encoding is now specified at parser start which means
 	 * it cannot be changed again.
 	 */
-	error = dom_hubbub_parser_parse_chunk(html->parser,
-					      source_data,
-					      source_size);
+	do {	/* (Zenix patch 0036: in slices, as html_process_data) */
+		size_t n = source_size > 32768 ? 32768 : source_size;
+
+		error = dom_hubbub_parser_parse_chunk(html->parser,
+						      source_data, n);
+		source_data += n;
+		source_size -= n;
+	} while (libdom_hubbub_error_to_nserror(error) == NSERROR_OK &&
+		 source_size > 0);
 
 	return libdom_hubbub_error_to_nserror(error);
 }
@@ -787,15 +793,41 @@ html_process_data(struct content *c, const char *data, unsigned int size)
 	dom_hubbub_error dom_ret;
 	nserror err = NSERROR_OK; /* assume its all going to be ok */
 
-	dom_ret = dom_hubbub_parser_parse_chunk(html->parser,
-					      (const uint8_t *) data,
-					      size);
+	/* (Zenix patch 0036) given to the parser in slices: its input
+	 * buffer takes a whole chunk before it reads any and only grows
+	 * (doubling), so a page read from a file in one chunk of 1.3 MB held
+	 * 2 MB there for the whole parse beside the source; a slice is read
+	 * before the next is added (unless a script pauses the parser) */
+	do {
+		unsigned int n = size > 32768 ? 32768 : size;
 
-	err = libdom_hubbub_error_to_nserror(dom_ret);
+		dom_ret = dom_hubbub_parser_parse_chunk(html->parser,
+						      (const uint8_t *) data,
+						      n);
+		data += n;
+		size -= n;
 
-	/* deal with encoding change */
-	if (err == NSERROR_ENCODING_CHANGE) {
-		 err = html_process_encoding_change(c, data, size);
+		err = libdom_hubbub_error_to_nserror(dom_ret);
+
+		/* deal with encoding change (the whole source again) */
+		if (err == NSERROR_ENCODING_CHANGE) {
+			 err = html_process_encoding_change(c, data, size);
+			 break;
+		}
+	} while (err == NSERROR_OK && size > 0);
+
+	/* (Zenix patch 0036) once the encoding is certain (the HTTP header's or
+	 * the page's meta) the parse never starts again from the source, and
+	 * the parser keeps what it has not read yet: llcache need not keep the
+	 * source (a shop's 1.3 MB for the page's life) */
+	if (err == NSERROR_OK && !html->zstreamed && html->parser != NULL) {
+		dom_hubbub_encoding_source src;
+		(void) dom_hubbub_parser_get_encoding(html->parser, &src);
+		if (src == DOM_HUBBUB_ENCODING_SOURCE_HEADER ||
+		    src == DOM_HUBBUB_ENCODING_SOURCE_META) {
+			html->zstreamed = true;
+			llcache_handle_force_stream(c->llcache);
+		}
 	}
 
 	/* broadcast the error if necessary */
@@ -919,6 +951,8 @@ html_begin_conversion(html_content *htmlc)
 			return false;
 		}
 		htmlc->parse_completed = true;
+		/* (Zenix patch 0036) the parse is done: its source goes */
+		llcache_handle_release_source(htmlc->base.llcache);
 	}
 
 	if (html_can_begin_conversion(htmlc) == false) {

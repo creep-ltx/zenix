@@ -131,6 +131,10 @@ static void ms_add(void *pc, long long n, long c)
     ms_tab[h].n += c;
 }
 static unsigned mb_h(const void *p) { return (unsigned)(((unsigned long)p >> 4) * 2654435761u) & (MB_N - 1); }
+/* (D114) the sites at the peak of the load too: the table copied each time the live bytes pass the last copy's by
+ * 64 KB ("psite" lines, "peak N KB") */
+static struct { void *pc; long long bytes; long n; } ms_ptab[MS_N];
+static long long ms_peak;
 static void ms_new(void *p, size_t n, void *pc)
 {
     if (!p) return;
@@ -138,6 +142,10 @@ static void ms_new(void *p, size_t n, void *pc)
     while (mb[h].p && mb[h].p != (void *)1) h = (h + 1) & (MB_N - 1);
     mb[h].p = p, mb[h].pc = pc, mb[h].n = n;
     ms_add(pc, (long long)n, 1);
+    if (mc_live > ms_peak + 65536) {
+        ms_peak = mc_live;
+        memcpy(ms_ptab, ms_tab, sizeof ms_tab);
+    }
 }
 static void ms_gone(void *p)
 {
@@ -157,6 +165,11 @@ void browser_host_sites(void)
         if (ms_tab[i].pc && ms_tab[i].bytes > 20000)
             printf("site %#lx %lld %ld\n", (unsigned long)((char *)ms_tab[i].pc - &__executable_start),
                    ms_tab[i].bytes, ms_tab[i].n);
+    printf("peak %lld KB\n", ms_peak >> 10);
+    for (int i = 0; i < MS_N; i++)
+        if (ms_ptab[i].pc && ms_ptab[i].bytes > 20000)
+            printf("psite %#lx %lld %ld\n", (unsigned long)((char *)ms_ptab[i].pc - &__executable_start),
+                   ms_ptab[i].bytes, ms_ptab[i].n);
 }
 void *__wrap_malloc(size_t n)
 {

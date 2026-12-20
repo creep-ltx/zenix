@@ -95,6 +95,7 @@ typedef struct html_content {
 
 	dom_hubbub_parser *parser; /**< Parser object handle */
 	bool parse_completed; /**< Whether the parse has been completed */
+	bool zstreamed; /**< (Zenix patch 0036) the source asked to stream */
 	bool conversion_begun; /**< Whether or not the conversion has begun */
 
 	/** Document tree */

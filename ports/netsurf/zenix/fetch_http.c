@@ -74,7 +74,8 @@ struct hf {
     struct conn c;
     char *req;                          /* the whole request (head and body) */
     size_t reqlen, reqoff;
-    struct http_resp resp;
+    struct http_resp *resp;             /* (D114) made when the fetch starts: 5.5 KB, and a page's queued fetches
+                                         * (a shop's 113 pictures) held 620 KB of them before */
     char *location, *realm;
     char *hbuf;                         /* the header lines, each NUL-ended, until the head is complete */
     size_t hlen, hcap;
@@ -382,7 +383,7 @@ static int inflate_feed(struct hf *f, const unsigned char *in, size_t left, bool
 static int headers_done(struct hf *f)
 {
     fetch_msg m;
-    long code = f->resp.status;
+    long code = f->resp->status;
     fetch_set_http_code(f->parent, code);
     if (code == 304 && !strncmp(f->req, "GET ", 4)) {
         m.type = FETCH_NOTMODIFIED;
@@ -459,10 +460,6 @@ static void *hf_setup(struct fetch *parent, struct nsurl *url, bool only_2xx, bo
         free(f);
         return 0;
     }
-    http_resp_init(&f->resp, BODY_MAX, 0);
-    f->resp.hdr = hdr;
-    f->resp.hu = f;
-    f->resp.hmax = HEADMAX;
     f->next = ring;
     ring = f;
     return f;
@@ -500,6 +497,17 @@ static bool hf_start(void *v)
     struct hf *f = v;
     f->last = now_ms();
     f->starting = true;
+    if (!f->resp && (f->resp = malloc(sizeof *f->resp)) != NULL) {
+        http_resp_init(f->resp, BODY_MAX, 0);
+        f->resp->hdr = hdr;
+        f->resp->hu = f;
+        f->resp->hmax = HEADMAX;
+    }
+    if (!f->resp) {
+        fail(f, "no memory for the answer");
+        f->starting = false;
+        return true;                    /* (said at the next poll, as conn_start's failures) */
+    }
     bool ok = conn_start(f) == 0 || f->st == S_DONE;
     f->starting = false;
     return ok;
@@ -519,6 +527,7 @@ static void hf_free(void *v)
     free(f->realm);
     free(f->late);
     free(f->hbuf);
+    free(f->resp);
     zinflate_free(&f->inf);
     free(f);
 }
@@ -632,7 +641,7 @@ static void recv_step(struct hf *f)
                 conn_start(f);
                 return;
             }
-            r = http_resp_eof(&f->resp);
+            r = http_resp_eof(f->resp);
             if (r == HTTP_END)
                 goto finished;
             fail(f, "the connection ended before the page did");
@@ -645,14 +654,14 @@ static void recv_step(struct hf *f)
         while (f->st == S_RECV) {       /* (also with nothing left: a body that just ended answers HTTP_END) */
             const unsigned char *body;
             size_t blen;
-            r = http_resp_feed(&f->resp, in, left, &used, &body, &blen);
+            r = http_resp_feed(f->resp, in, left, &used, &body, &blen);
             in += used;
             left -= used;
             if (r == HTTP_NEED)
                 break;
             if (r == HTTP_HEAD) {
                 headers_send(f);
-                if (f->enc < 0 && f->resp.status >= 200 && f->resp.status < 300) {
+                if (f->enc < 0 && f->resp->status >= 200 && f->resp->status < 300) {
                     fail(f, "the server used a content coding Zenix does not read");
                     return;
                 }
@@ -680,7 +689,7 @@ static void recv_step(struct hf *f)
                 continue;
             }
             if (r == HTTP_END) {
-                if (left || f->resp.close)
+                if (left || f->resp->close)
                     conn_close(&f->c);
                 goto finished;
             }

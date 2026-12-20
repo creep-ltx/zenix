@@ -98,6 +98,9 @@ INC=(-I$NS/zenix/shim -I$U/libwapcaplet/include -I$U/libparserutils/include -I$U
 # a script made; gcc does what is meant, and upstream's code stays as it is)
 CF=(-std=gnu99 -O1 -g -w -D_GNU_SOURCE -fsanitize=address,undefined -fno-sanitize=shift-base -fno-sanitize-recover=all
     "-D_ALIGNED=__attribute__((aligned))" -DSTMTEXPR=1)
+# (D114) HOST_M32=1 with HOST_OUT: the two front ends for a 32-bit PC without the sanitizers, pointers and QuickJS's
+# values as on the Amiga, for MEMSITES' figures (the checks after the build are not run)
+[ -n "$HOST_M32" ] && CF=(-m32 -std=gnu99 -O1 -g -w -D_GNU_SOURCE "-D_ALIGNED=__attribute__((aligned))" -DSTMTEXPR=1)
 CORE=(-I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/content/handlers -I$NS/zenix "${INC[@]}"
       -DWITH_BMP -DWITH_GIF -DNETSURF_LOG_LEVEL=WARNING '-DNETSURF_UA_FORMAT_STRING="Mozilla/5.0 (%s) NetSurf/%d.%d"'
       '-DNETSURF_HOMEPAGE="about:welcome"' '-DNETSURF_BUILTIN_LOG_FILTER="(level:WARNING)"'

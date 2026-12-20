@@ -76,6 +76,7 @@
 
 static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
 		int *w, int *h);
+static int layout_input_width(const struct box *b, const css_unit_ctx *uc);
 
 
 /** Array of per-side access functions for computed style margins. */
@@ -1424,6 +1425,10 @@ static void layout_minmax_block(
 
 		min = max = FIXTOINT(css_unit_len2device_px(block->style,
 				&content->unit_len_ctx, size, unit));
+		if (block->gadget->type != GADGET_FILE &&
+		    block->gadget->type != GADGET_TEXTAREA)
+			min = max = layout_input_width(block,
+					&content->unit_len_ctx);
 		if (block->gadget->type == GADGET_TEXTAREA) {
 			int h = 0;		/* (patch 0031: its cols) */
 			min = AUTO;
@@ -2194,6 +2199,16 @@ layout_block_find_dimensions(const css_unit_ctx *unit_len_ctx,
 	} else if (layout_is_canvas(box)) {
 		layout_canvas_dimensions(box, &width, &height,
 				min_width, max_width, min_height, max_height);
+	} else if (width == AUTO && box->gadget != NULL &&
+			(box->gadget->type == GADGET_TEXTBOX ||
+			box->gadget->type == GADGET_PASSWORD)) {
+		/* (Zenix patch 0036) a text field shown as a block keeps
+		 * its own width, as Firefox's (it filled its line) */
+		width = layout_input_width(box, unit_len_ctx);
+	} else if (box->gadget != NULL &&
+			box->gadget->type == GADGET_TEXTAREA) {
+		if (width == AUTO)
+			layout_textarea_size(box, unit_len_ctx, &width, &height);
 	}
 
 	if (width == AUTO && style != NULL &&
@@ -3127,11 +3142,14 @@ layout_float_find_dimensions(
 		if (box->gadget->type == GADGET_TEXTBOX ||
 				box->gadget->type == GADGET_PASSWORD ||
 				box->gadget->type == GADGET_FILE) {
-			if (width == AUTO) {
+			if (width == AUTO &&
+			    box->gadget->type == GADGET_FILE) {
 				size = INTTOFIX(13);	/* (Zenix: as wide as Firefox's 20 characters) */
 				width = FIXTOINT(css_unit_len2device_px(
 						box->style, unit_len_ctx,
 						size, unit));
+			} else if (width == AUTO) {
+				width = layout_input_width(box, unit_len_ctx);
 			}
 			if (box->gadget->type == GADGET_FILE &&
 					height == AUTO) {
@@ -3439,6 +3457,33 @@ static void layout_textarea_size(const struct box *b, const css_unit_ctx *uc,
 		*w = cols * cw + 14;
 	if (*h == AUTO)
 		*h = rows * lh + 2;
+}
+
+/**
+ * (Zenix patch 0036) a text field's own width, as Firefox's: its size
+ * attribute (20 when it has none) characters of 0.6 em each, and the font's
+ * widest advance less 4 pixels (Go's: 1.09375 em) as Firefox adds for the
+ * caret and the edges (size 20 at 13.33 pixels: 171, it was 159)
+ */
+static int layout_input_width(const struct box *b, const css_unit_ctx *uc)
+{
+	dom_string *v = NULL;
+	int size = 20, cw, pad;
+
+	if (b->node != NULL && dom_element_get_attribute(b->node,
+			corestring_dom_size, &v) == DOM_NO_ERR && v != NULL) {
+		int n = atoi(dom_string_data(v));
+		if (n > 0 && n < 1000)
+			size = n;
+		dom_string_unref(v);
+	}
+	cw = FIXTOINT(css_unit_len2device_px(b->style, uc, FLTTOFIX(0.6),
+			CSS_UNIT_EM) + F_0_5);
+	pad = FIXTOINT(css_unit_len2device_px(b->style, uc,
+			FLTTOFIX(1.09375), CSS_UNIT_EM) + F_0_5) -
+			FIXTOINT(css_unit_len2device_px(b->style, uc,
+			INTTOFIX(4), CSS_UNIT_PX) + F_0_5);
+	return size * cw + (pad > 0 ? pad : 0);
 }
 
 /**
@@ -4311,6 +4356,15 @@ layout_line(struct box *first,
 					d->type == BOX_INLINE_END ||
 					d->type == BOX_INLINE_BLOCK) ||
 					d->style == NULL)
+				continue;
+			/* (Zenix patch 0036) a positioned box keeps its static
+			 * place at the line's top (Tailwind's sr-only 1 x 1
+			 * box with overflow hidden sat on the baseline) */
+			if (d->type == BOX_INLINE_BLOCK &&
+					(css_computed_position(d->style) ==
+					CSS_POSITION_ABSOLUTE ||
+					css_computed_position(d->style) ==
+					CSS_POSITION_FIXED))
 				continue;
 			any = true;
 			layout_font_ad(uc, d->style, &a, &dd);

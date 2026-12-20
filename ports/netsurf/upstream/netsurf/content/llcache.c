@@ -4171,6 +4171,36 @@ nserror llcache_handle_force_stream(llcache_handle *handle)
 	return NSERROR_OK;
 }
 
+/* See llcache.h for documentation (Zenix patch 0036) */
+nserror llcache_handle_release_source(llcache_handle *handle)
+{
+	llcache_object *object = handle->object;
+	llcache_object_user *user;
+
+	if (object == NULL)
+		return NSERROR_OK;
+	user = llcache_object_find_user(handle);
+	if (user == NULL || user->prev != NULL || user->next != NULL ||
+	    object->fetch.fetch != NULL || object->candidate_count != 0 ||
+	    object->fetch.state != LLCACHE_FETCH_COMPLETE ||
+	    object->store_state != LLCACHE_STATE_RAM ||
+	    handle->bytes != object->source_len)
+		return NSERROR_OK;
+
+	if (llcache_object_in_list(object, llcache->cached_objects)) {
+		llcache_object_remove_from_list(object,
+				&llcache->cached_objects);
+		llcache_object_add_to_list(object, &llcache->uncached_objects);
+	}
+	free(object->source_data);
+	object->source_data = NULL;
+	object->source_len = object->source_alloc = 0;
+	handle->bytes = 0;
+	object->fetch.flags |= LLCACHE_RETRIEVE_STREAM_DATA;
+
+	return NSERROR_OK;
+}
+
 /* See llcache.h for documentation */
 nserror llcache_handle_invalidate_cache_data(llcache_handle *handle)
 {
