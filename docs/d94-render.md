@@ -1136,7 +1136,14 @@ vendored tree equals netsurf-vendor.sh's with patch 0036); one earlier full run 
 same with the slimming" on inline.html (a title line missing from one drawing, the machine loaded; not seen in 120
 runs of that page alone, and the next three full runs passed); tools/browser-render.sh 49 pages (above);
 tools/zld-host-test.sh 53 PASS, 255 of 255 program links byte for byte; FS-UAE: ztgallery pixplanar and pixtime
-(item 3), zenith-web-js on the prisjakt.nu copy (item 1), BTRESULT.
+(item 3), zenith-web-js on the prisjakt.nu copy (item 1), tools/browser-test.sh `ZWEB_ONLY=js`: every check passed but
+"the modern-web page spa: all 10 of its checks passed (its title)", which round 10's build fails the same way in the
+same run (the test types the next address while the slow spa page is still loading: its wait for green ends at once
+on the page before's green); two earlier runs also lost the canvas page: the spa page, still loading, wrote its
+address over the first letters typed into the address field (zweb.c no longer writes over what the user is typing),
+after which the canvas page passed. The whole of tools/browser-test.sh (all
+its boots: step 1 and 2, the scripts, the partner's sites on 64 MB, too little memory) on this round's build before
+the button, colour and address-field fixes: every check passed but the canvas page, lost to that same address race.
 
 **Next round**, in order: the symbols font (the partner's call on which glyphs and the memory, item 4 above);
 prisjakt.nu with scripts: the scripts' own 7 MB on a 24 MB 68020 (what React keeps: measure the heap by kind with
