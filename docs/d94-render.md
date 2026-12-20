@@ -958,9 +958,11 @@ fetched sources in llcache (the HTML 1.3 MB, the CSS, and 1.8 MB of scripts), 2.
 boxes against 138 without scripts: the page's scripts add content; a rebuild frees the old tree), 1.5 MB of DOM strings,
 1.4 MB of attributes, 1.5 + 0.9 MB of QuickJS. Done: an external script's source is let go once it has run, or when
 the page's scripts are not run (Zenix patch 0035, script.c): llcache frees it at its next clean. The page then held
-17.0 MB on the PC (-1.7 MB; the 1.8 MB of scripts are bytes, the same on the 68k). Not done (the next round): the
-HTML's 1.3 MB source (kept for the page's life: saving and printing read it), and the run on the 24 MB 68020 to see
-the scripts start (round 9's took 2.4 hours of the emulated machine's time).
+17.0 MB on the PC (-1.7 MB; the 1.8 MB of scripts are bytes, the same on the 68k). On the 24 MB 68020 (FS-UAE, the
+same copy, 20 minutes of the emulated machine): the "scripts not run" refusal is gone, the scripts start (JavaScript
+2.8 MB at the most), but memory still runs out during the load (a 112 KB request first; 542 KB free at the end,
+16.6 MB held) and the page is drawn without some of its parts, as the bar says. Not done (the next round): the HTML's
+1.3 MB source (kept for the page's life: saving and printing read it), and what else the 68k holds there.
 
 **6. Round 7's list**: **text-shadow** (libcss keeps it as text, inherited; the first shadow drawn as the text again
 in its colour at its offset, under the text; a see-through colour mixed with the background; a blur not drawn).
@@ -996,16 +998,20 @@ C locale).
 **Tests**: tools/browser-host-test.sh (new: position: sticky drawn scrolled and a click reaching its field, position:
 fixed sized by the view and moving with it; see the counts in the commit); tools/browser-render.sh 48 pages
 (above); tools/zld-host-test.sh 255 of 255 program links byte for byte (zld-links.py passes a part's link over); FS-UAE:
-tools/browser-test.sh `ZWEB_ONLY=js` (the SVG part read once, at the SVG page), tools/player-test.sh (`pix32check`,
-`pixplanar`), the cracktro measured (above). The out-of-memory sweep of browser-host-test failed in three of five
+tools/browser-test.sh `ZWEB_ONLY=js` 215 PASS, none failed (the SVG part read once, at the SVG page, its pictures
+drawn; one earlier run lost the spa page's PASS title to timing, the next passed), tools/player-test.sh (`pix32check`
+3 steps, 45,450 pixels, 0 wrong, 6 of 6 bad requests refused; `pixplanar` 3 steps, 42,588 pixels, 0 wrong; the
+sndd/WAV check and "the frames reached the card" fail on main's build too in this 8 MB machine, the no-ranges stream
+showed 4 frames where 5 are asked, main's 7: memory and timing at the end of a full session), the cracktro measured
+(above). The out-of-memory sweep of browser-host-test failed in three of five
 full runs at one cap (browser-host-js at 1,800 KB: an abort, no sanitizer report) and never alone (108 runs): it
 needs the test's own home folder (what the earlier checks leave there moves the allocations). With that folder kept
 (KEEP=1) it failed every time: **libdom's `_dom_element_create_classes`** counted a class name before interning it,
 so after a failed interning (no memory) its clean-up unreferenced an unset slot (an assertion). Zenix patch 0035
 counts it after; the same command then passes at every cap from 1,700 to 1,900 KB.
 
-**Next round**, in order: the 24 MB 68020 run of prisjakt.nu with
-its scripts (do they start now that their sources go); the HTML source held for the page's life; the blitter's merge
+**Next round**, in order: prisjakt.nu with its scripts on the 24 MB 68020
+(they start now, memory still runs out during the load); the HTML source held for the page's life; the blitter's merge
 passes for c2p on the stock A1200 (docs/d111-canvas-frames.md 3.2), measured there; round 7's last two: the symbols
 font, filter; tailwind4b's input `size` width; a fixed or sticky box inside a scrolled box (only the page's scroll
 moves them now).
