@@ -39,6 +39,8 @@ ZENITH_RENDER_TOKEN=$TOK timeout 120 "$T/zenith-render" -client "127.0.0.1:$P2" 
     -script "type 0 hello zenix;scroll 300;scroll -120;scroll -1000;clicklink second.html" "$PAGE" >"$T/c1.json" 2>"$T/c1.err"
 ZENITH_RENDER_TOKEN=$TOK timeout 120 "$T/zenith-render" -client "127.0.0.1:$P2" -json -size 640x256 -pens 16 \
     -ref "$T/dump/session2-last.png" "$PAGE" >"$T/c2.json" 2>"$T/c2.err"
+ZENITH_RENDER_TOKEN=$TOK timeout 120 "$T/zenith-render" -client "127.0.0.1:$P2" -json -size 648x436 \
+    -ref "$T/dump/session3-last.png" -script "wait 3000;scroll 200;wait 2000" "http://127.0.0.1:$P1/second.html" >"$T/c4.json" 2>"$T/c4.err"
 ZENITH_RENDER_TOKEN=wrong timeout 30 "$T/zenith-render" -client "127.0.0.1:$P2" "$PAGE" >"$T/c3.txt" 2>&1
 grep -q "refused: the token is wrong" "$T/c3.txt" && pass "a wrong token refused" || fail "wrong token: $(cat "$T/c3.txt")"
 python3 - "$T" <<'EOF' || fails=$((fails + 1))
@@ -65,14 +67,23 @@ check(a["copies"] >= 2, "scrolls sent as copies (%d)" % a["copies"])
 cl = st.get("clicklink", {})
 check(cl.get("url_changed") and cl.get("url", "").endswith("/second.html"), "a click followed the link (%s)" % cl.get("url"))
 check(not a["errors"], "no errors (%s)" % a["errors"])
-check(a.get("ref_far", 1) == 0 and a.get("ref_bad", 1) < 640 * 400 // 100,
-      "the client's picture is Firefox's (%s pixels off, %s wholly)" % (a.get("ref_bad"), a.get("ref_far")))
+check(a.get("shown_tiles", 1) == 0, "the client's picture is exactly what the server says it shows (%s pixels off)" %
+      a.get("shown_bad"))
+check(a.get("ref_tiles", 1) == 0, "the client's picture is Firefox's within the palette's rounding (%s pixels off)" %
+      a.get("ref_bad"))
 try:
     b = json.load(open(t + "/c2.json"))
-    check(b["first_frames"] >= 1 and b.get("ref_far", 1) < 640 * 256 // 20,
-          "mode 1, 16 pens: %d bytes; %s pixels wholly off (dithered)" % (b["first_bytes"], b.get("ref_far")))
+    check(b["first_frames"] >= 1 and b.get("shown_tiles", 1) == 0,
+          "mode 1, 16 pens: %d bytes; exactly what the server says it shows (%s off)" % (b["first_bytes"], b.get("shown_bad")))
 except Exception as e:
     check(False, "mode 1: %s %s" % (e, open(t + "/c2.err").read()[-300:]))
+try:
+    d = json.load(open(t + "/c4.json"))
+    check(d["frames"] >= 3 and d.get("shown_tiles", 1) == 0 and d.get("ref_tiles", 1) == 0,
+          "a dialog fading in over a dimmed page, then a scroll: %d frames, no stale tile (%s / %s pixels off)" %
+          (d["frames"], d.get("shown_bad"), d.get("ref_bad")))
+except Exception as e:
+    check(False, "the fading dialog: %s %s" % (e, open(t + "/c4.err").read()[-300:]))
 log = open(t + "/server.log").read()
 check("Firefox started" in log, "Firefox started by the server")
 check("wrong token" in log, "the wrong token said in the server's log")

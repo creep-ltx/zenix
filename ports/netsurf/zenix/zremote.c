@@ -1230,6 +1230,8 @@ static int page_key(int k, const struct dpyev *e)
 
 static int hook(struct dpyev *e)
 {
+    if (zweb_verbose && Z && e->win == Z->id && (e->type == EV_EXPOSE || e->type == EV_RESIZE))
+        zweb_log("%s %d %d %dx%d", e->type == EV_EXPOSE ? "expose" : "resize", e->x, e->y, e->w, e->h);
     if (zstore_key(e))
         return 1;
     /* the page's pointer: the canvas takes no input of the kit's (a focusable canvas is filled and ringed by the kit

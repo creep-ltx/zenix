@@ -363,3 +363,58 @@ func TestRefresh(t *testing.T) {
 		t.Fatal("the refreshed part not right")
 	}
 }
+
+// an overlay that fades in over a page (a cookie dialog's dimming), frame after frame, with scrolls between: the
+// client's picture must be exactly what the encoder says it shows, and that the page within the palette's rounding
+func TestOverlayFade(t *testing.T) {
+	w, h := 200, 160
+	base := synth(w, 400, 9, true)
+	for _, mode := range []int{0, 1} {
+		var pens []uint32
+		if mode == 1 {
+			pens = testPens(16)
+		}
+		e := newEncoder(mode, pens, 256, true, 4096)
+		c := &tclient{pens: pens}
+		sy := 0
+		for step := 0; step <= 10; step++ {
+			p := newPicture(w, h)
+			copy(p.px, base.px[sy*w:(sy+h)*w])
+			a := step * 25 // the overlay's opacity in per cent of 250
+			for y := 0; y < h; y++ {
+				for x := 0; x < w; x++ {
+					v := p.px[y*w+x]
+					if x > 30 && x < 170 && y > 20 && y < 140 {
+						v = 0xFFFFFF // the dialog
+						if (x+y*3)%17 == 0 {
+							v = 0x202020 // its text
+						}
+					}
+					ch := func(sh uint) uint32 {
+						return uint32(int(v>>sh&255) * (250 - a) / 250)
+					}
+					if !(x > 30 && x < 170 && y > 20 && y < 140) {
+						v = ch(16)<<16 | ch(8)<<8 | ch(0)
+					}
+					p.px[y*w+x] = v
+				}
+			}
+			dy := 0
+			if step == 4 || step == 7 {
+				dy = 24
+				sy += 24
+				copy(p.px, base.px[sy*w:(sy+h)*w]) // (a scroll: the overlay's frame drawn again next step)
+			}
+			apply(t, c, e.frame(p, 0, dy), w, h)
+			if !equalPx(c.pic.px, e.shown.px) {
+				bad := 0
+				for i := range c.pic.px {
+					if c.pic.px[i] != e.shown.px[i] {
+						bad++
+					}
+				}
+				t.Fatalf("mode %d step %d: the client's picture differs from what the encoder says it shows (%d pixels)", mode, step, bad)
+			}
+		}
+	}
+}

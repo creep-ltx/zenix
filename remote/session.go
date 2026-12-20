@@ -705,6 +705,10 @@ func (s *session) capture() {
 		e.u32(s.frameID)
 		s.send(e.done())
 		s.inflight = true
+		if d := os.Getenv("ZWR_DUMP"); d != "" && s.enc.shown != nil { // (tests: what the client should show now)
+			writePNG(filepath.Join(d, fmt.Sprintf("session%d-shown.png", s.id)), s.enc.shown)
+			writePNG(filepath.Join(d, fmt.Sprintf("session%d-frame%d-shown.png", s.id, s.frameID)), s.enc.shown)
+		}
 		s.lastChg = time.Now()
 	}
 	s.sendMaps(&st, pic, z)
@@ -906,4 +910,19 @@ func (s *session) sendMaps(st *pageState, pic *picture, z float64) {
 		s.send(b)
 		s.logf("state: %q %q loading=%v", st.URL, st.Title, s.loading)
 	}
+}
+
+// writePNG writes a picture (tests and -client)
+func writePNG(path string, p *picture) error {
+	img := image.NewNRGBA(image.Rect(0, 0, p.w, p.h))
+	for i, c := range p.px {
+		o := i * 4
+		img.Pix[o], img.Pix[o+1], img.Pix[o+2], img.Pix[o+3] = uint8(c>>16), uint8(c>>8), uint8(c), 255
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return png.Encode(f, img)
 }

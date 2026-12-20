@@ -78,7 +78,8 @@ def script(hp):
     s += key(0x40, None, 15000) + dump("scrolled")           # Space: a page down
     s += key(0x40, None, 15000)
     s += key(0x4C, CTRL, 15000) + dump("top")                # Ctrl+Up: the top
-    s += ["frameat %d %d" % FRAME, "clickin %d %d" % LINK] + until(300, BG1, "eeeeff") + ["sleep 5000"]
+    # the second page fades a dialog in over a dimmed page (its white at BG1): every frame of the fade must land
+    s += ["frameat %d %d" % FRAME, "clickin %d %d" % LINK] + until(300, BG1, "ffffff") + ["sleep 8000"]
     s += dump("second")
     s += key(0x56, None, 60000)                              # F7: the page handed back to zenith-web (its -v lines
     #                                                          are checked: a dump while NetSurf starts never settled)
@@ -155,6 +156,46 @@ def near(c, want, tol=12):
     return c is not None and all(abs(a - b) <= tol for a, b in zip(c, want))
 
 
+def stale_check(out, log):
+    """every dump (but the one while a field is typed here: the viewer's own drawing) against what the server says
+    the client shows after the last frame shown before it (ZWR_DUMP's sessionN-frameM-shown.png): exactly, on the
+    32-bit card; a 16 x 16 tile with any pixel off is a stale tile"""
+    from PIL import Image
+    m = re.search(r"hello to pc: view (\d+)x(\d+)", log)
+    if not m:
+        check(False, "no view size said")
+        return
+    vw, vh = int(m.group(1)), int(m.group(2))
+    events = [(mm.start(), "frame", int(mm.group(1))) for mm in re.finditer(r"zenith-web-remote: frame (\d+) shown", log)]
+    events += [(mm.start(), "dump", mm.group(1)) for mm in re.finditer(r"ztgallery: dump /root/rt/rt-([a-z-]+)\.raw", log)]
+    events.sort()
+    last, done = 0, 0
+    for _, kind, v in events:
+        if kind == "frame":
+            last = v
+            continue
+        if v in ("typing",) or not last:
+            continue
+        shown = os.path.join(out, "ff", "session1-frame%d-shown.png" % last)
+        png = os.path.join(out, "rt-%s.png" % v)
+        if not os.path.exists(shown) or not os.path.exists(png):
+            check(False, "stale tiles: %s or %s missing" % (shown, png))
+            continue
+        a = Image.open(png).convert("RGB").crop((IN[0], IN[1], IN[0] + vw, IN[1] + vh))
+        b = Image.open(shown).convert("RGB")
+        pa, pb = a.load(), b.load()
+        tiles, bad = set(), 0
+        for y in range(vh):
+            for x in range(vw):
+                p, q = pa[x, y], pb[x, y]
+                if max(abs(p[0] - q[0]), abs(p[1] - q[1]), abs(p[2] - q[2])) > 2:
+                    bad += 1
+                    tiles.add((x // 16, y // 16))
+        check(not tiles, "the %s picture is exactly the server's frame %d (%d pixels in %d tiles off)" % (v, last, bad, len(tiles)))
+        done += 1
+    check(done >= 5, "the dumps compared with the server's frames: %d" % done)
+
+
 def checks(out, serial_path, server_log):
     log = open(serial_path, errors="replace").read()
     srv = open(server_log, errors="replace").read() if os.path.exists(server_log) else ""
@@ -168,7 +209,8 @@ def checks(out, serial_path, server_log):
     check("zenith-web-remote: field" in log and "typed here" in log, "the field was typed here (local)")
     check(re.search(r'zenith-web-remote: page: http://127\.0\.0\.1:\d+/second\.html "Second page"', log) is not None,
           "a click followed the link")
-    check(near(pixel(out, "second", *BG1), (0xee, 0xee, 0xff)), "the second page shown")
+    check(near(pixel(out, "second", *BG1), (0xff, 0xff, 0xff)), "the second page shown, its dialog faded in")
+    stale_check(out, log)
     check(re.search(r"zenith-web-remote: handing http://127\.0\.0\.1:\d+/second\.html to /bin/zenith-web", log) is not None,
           "F7 handed the page back to zenith-web")
     check(re.search(r"zenith-web: url http://127\.0\.0\.1:\d+/second\.html", log) is not None,

@@ -10,8 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/color"
 	"image/png"
 	"net"
 	"os"
@@ -280,18 +278,7 @@ func (t *tclient) settled() bool {
 	return t.flags&1 == 0 && t.frames > 0 && time.Since(t.lastEnd) > 1500*time.Millisecond
 }
 
-func (t *tclient) writePNG(path string) error {
-	img := image.NewNRGBA(image.Rect(0, 0, t.pic.w, t.pic.h))
-	for i, c := range t.pic.px {
-		img.Set(i%t.pic.w, i/t.pic.w, color.NRGBA{uint8(c >> 16), uint8(c >> 8), uint8(c), 255})
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return png.Encode(f, img)
-}
+func (t *tclient) writePNG(path string) error { return writePNG(path, t.pic) }
 
 // a chip screen's pens for -pens (a 16-pen desktop look and grey ramp; enough to test mode 1)
 func testPens(n int) []uint32 {
@@ -491,12 +478,18 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 		}
 	}
 	if ref != "" && t.pic != nil {
-		bad, far, err := comparePNG(t.pic, ref)
+		bad, tiles, err := comparePNG(t.pic, ref, 48)
 		if err != nil {
 			return fail("%s: %v", ref, err)
 		}
-		res["ref_bad"] = bad // pixels more than a palette's rounding away
-		res["ref_far"] = far // pixels wholly wrong
+		res["ref_bad"] = bad     // pixels more than a palette's rounding away from Firefox's
+		res["ref_tiles"] = tiles // tiles holding them
+		if sh := strings.TrimSuffix(ref, "-last.png") + "-shown.png"; sh != ref {
+			if bad, tiles, err := comparePNG(t.pic, sh, 0); err == nil {
+				res["shown_bad"] = bad // pixels not what the server says the client shows: stale or wrong
+				res["shown_tiles"] = tiles
+			}
+		}
 	}
 	bye := newMsg(C_BYE)
 	t.send(bye.done())
@@ -513,9 +506,9 @@ func runClient(addr, token, url, out, size, script string, pens int, jsonOut boo
 	return 0
 }
 
-// comparePNG: the client's picture against Firefox's own -> pixels off by more than 48 in a channel, off by more
-// than 128 (wholly wrong)
-func comparePNG(p *picture, file string) (int, int, error) {
+// comparePNG: the client's picture against a PNG -> pixels off by more than tol in a channel, and the 16 x 16 tiles
+// holding any such pixel
+func comparePNG(p *picture, file string, tol int) (int, int, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return 0, 0, err
@@ -526,7 +519,8 @@ func comparePNG(p *picture, file string) (int, int, error) {
 		return 0, 0, err
 	}
 	q := toPicture(img, p.w, p.h)
-	bad, far := 0, 0
+	bad := 0
+	tiles := map[int]bool{}
 	for i := range p.px {
 		a, b := p.px[i], q.px[i]
 		d := 0
@@ -537,12 +531,10 @@ func comparePNG(p *picture, file string) (int, int, error) {
 			}
 			d = max(d, x)
 		}
-		if d > 48 {
+		if d > tol {
 			bad++
-		}
-		if d > 128 {
-			far++
+			tiles[(i/p.w/16)*1000+(i%p.w)/16] = true
 		}
 	}
-	return bad, far, nil
+	return bad, len(tiles), nil
 }

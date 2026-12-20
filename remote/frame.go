@@ -29,6 +29,7 @@ type encoder struct {
 	dither   bool
 	maxmsg   int
 	sent     *picture // nil: the client has nothing (everything is sent)
+	shown    *picture // what the client shows after the messages so far (the palette's colours): the tests' truth
 	penCache []int16  // mode 1: 15-bit colour -> nearest pen (-1 not yet)
 	stats    encStats
 	codings  int // 1 runs, 2 LZ4 (the client's C_HELLO flags)
@@ -76,6 +77,7 @@ func (e *encoder) frame(n *picture, dx, dy int) [][]byte {
 	var out [][]byte
 	if e.sent == nil || e.sent.w != n.w || e.sent.h != n.h {
 		e.sent = newPicture(n.w, n.h)
+		e.shown = newPicture(n.w, n.h)
 		for i := range e.sent.px {
 			e.sent.px[i] = 0xFF000000 // never a colour: everything differs
 		}
@@ -128,6 +130,7 @@ func (e *encoder) copy(dy int) []byte {
 	m := newMsg(S_COPY)
 	if dy > 0 {
 		copy(e.sent.px, e.sent.px[dy*w:])
+		copy(e.shown.px, e.shown.px[dy*w:])
 		m.s16(0)
 		m.s16(dy)
 		m.u16(w)
@@ -140,6 +143,7 @@ func (e *encoder) copy(dy int) []byte {
 	} else {
 		d := -dy
 		copy(e.sent.px[d*w:], e.sent.px[:(h-d)*w])
+		copy(e.shown.px[d*w:], e.shown.px[:(h-d)*w])
 		m.s16(0)
 		m.s16(0)
 		m.u16(w)
@@ -264,6 +268,11 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 		for k := range hist {
 			c = k
 		}
+		fc := c
+		if e.mode == 1 {
+			fc = e.pens[e.nearestPen(c)]
+		}
+		e.paint(r, func(int) uint32 { return fc })
 		m := newMsg(S_FILL)
 		m.s16(r.x)
 		m.s16(r.y)
@@ -339,6 +348,12 @@ func (e *encoder) encodeBand(n *picture, r rect) []byte {
 			}
 		}
 	}
+	e.paint(r, func(i int) uint32 {
+		if e.mode == 1 {
+			return e.pens[idx[i]]
+		}
+		return pal[idx[i]]
+	})
 	coded, coding := idx, 0
 	if e.codings&2 != 0 {
 		if l := lz4Block(idx); len(l) < len(coded) {
@@ -566,4 +581,17 @@ func unpackBits(p []byte, n int) ([]byte, bool) {
 		}
 	}
 	return out, len(out) == n
+}
+
+// paint puts what a rectangle's message makes the client show into shown (col(i): the i-th pixel of r, row by row)
+func (e *encoder) paint(r rect, col func(int) uint32) {
+	if e.shown == nil {
+		return
+	}
+	for y := 0; y < r.h; y++ {
+		o := (r.y+y)*e.shown.w + r.x
+		for x := 0; x < r.w; x++ {
+			e.shown.px[o+x] = col(y*r.w + x)
+		}
+	}
 }
