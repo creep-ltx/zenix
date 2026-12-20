@@ -533,6 +533,13 @@ def jschecks(out, lines, req, serial_text):
           "the script page in zenith-web, then F6 handed it to zenith-web-js")
     check(has(j, "zenith-web-js: memory at start") and has(j, "zenith-web-js: title Script page"),
           "zenith-web-js started with the page")
+    # (D116) the symbols font: read at the first character the Go fonts lack (the heading's check and menu bar), each
+    # glyph drawn at its size when first shown
+    sy = [l.strip() for l in w if "symbols: " in l]
+    for l in sy[:4]:
+        print("  " + l)
+    check(has(w, "zenith-web: symbols: zenix-symbols.ttf read") and has(w, "zenith-web: symbols: U+2713 at ") and
+          has(w, "zenith-web: symbols: U+2630 at "), "the symbols font read for the script page's heading, its two glyphs drawn")
     check(has(j, "zenith-web-js: title Timer ran"), "the page's timer ran (its title changed by setTimeout)")
     check(has(j, "zenith-web-js: title Clicked"), "the button's click handler ran (the title)")
     check(has(j, "zenith-web-js: title Name too short"), "the form's script refused the short name")
