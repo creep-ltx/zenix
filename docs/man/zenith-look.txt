@@ -27,9 +27,9 @@ DESCRIPTION
     controls follow (-2 to +4), a window's margin, the gap in a group.
     Frames: buttons, fields, lists and groups drawn from the theme's
     pictures, flat, as a line, or not at all. Lists: the rows' spacing, the
-    scroll bars' width and style. Colours: the 22 colours' roles; a role
-    chosen shows its colour, Set writes the field's #RRGGBB, Theme's goes
-    back to the theme's. Windows: the title bars' height. Top bar: its
+    scroll bars' width and style, every second row darker (stripes).
+    Colours: the 22 colours' roles; a role chosen shows its colour, Set
+    writes the field's #RRGGBB, Theme's goes back to the theme's. Windows: the title bars' height. Top bar: its
     height, its place (top or bottom), its window buttons, its menus' rows.
     Themes: the themes found (the user's first); Use chooses one, Save as
     theme writes the look now as a theme of its own in

@@ -105,7 +105,9 @@ struct zt_look {
      * its height and its menus' rows in lines at 1x (0: auto, the kit's control + 1 and row), its place (0 top,
      * 1 bottom), its window buttons (0 as wide as their titles, 1 all the widest) */
     short panel_h, menu_row;
-    unsigned char panel_pos, panel_btn, pad2_[2];
+    unsigned char panel_pos, panel_btn;
+    unsigned char stripes;              /* D112 step 9: every second row of a list or a table a shade darker */
+    unsigned char pad2_;
     /* D112 step 5: the frames' styles in use: button, field, list, group, scroll bar (ZTS_*) */
     unsigned char style[8];
     /* D112 step 7: a picture behind a class (ZTB_*): window, group, button, list, field, panel, menu (ZTBG_*); the

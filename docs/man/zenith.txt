@@ -123,7 +123,9 @@ FILES
                 font-italic NAME [SIZE] (a face for that kind of text;
                 a SIZE instead of the rule's), spacing N (-2 to 4: the
                 kit's spacing tighter or roomier), row-spacing N (0 to
-                8 lines more in each list, table and menu row). A line
+                8 lines more in each list, table and menu row),
+                list-stripes yes|no (every second row of a list and a
+                table a shade darker). A line
                 that starts with @NAME is only for the program NAME
                 (@zenith-edit font-ui go 11); font-ui and font-mono may
                 be given that way too. The panel: panel-height auto|N

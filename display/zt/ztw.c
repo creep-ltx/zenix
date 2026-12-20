@@ -20,6 +20,7 @@ static unsigned mix(unsigned a, unsigned b, int t)      /* a to b by t/256 */
     }
     return r;
 }
+unsigned zt__stripe(void) { return mix(T.col[ZC_FIELD], T.col[ZC_FIELD_TEXT], 14); }   /* (D112: list-stripes' shade) */
 
 /* ---- the table ---- */
 static int head_h(void) { return T.row; }
@@ -80,6 +81,8 @@ static void table_row(struct zt_w *w, int i, int id, int right)
     if (k >= w->count || !zt__seen(ry, T.row))
         return;
     int sel = k == w->value || (w->marked && w->marked(w, k)), hov = w->hot && w->down == 2 + i;
+    if (zt_lk.stripes && (k & 1) && !sel && !hov)   /* (D112 step 9: list-stripes) */
+        zt_fill(id, ix + T.unit / 2, ry, right - ix - T.unit, T.row, zt__stripe());
     if (sel || hov)
         zt_part(id, sel ? ZP_ROWSEL : ZP_ROWHOV, ix + T.unit / 2, ry, right - ix - T.unit, T.row);
     for (int c = 0; c < w->ncol; c++) {

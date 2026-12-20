@@ -34,6 +34,7 @@ static const char *const st_sp[] = { "Normal", "-2", "-1", "+1", "+2", "+3", "+4
 static const char *const st_rs[] = { "0", "1", "2", "3", "4", "6", "8" }, *const v_rs[] = { 0, "1", "2", "3", "4", "6", "8" };
 static const char *const st_pp[] = { "Top", "Bottom" }, *const v_pp[] = { 0, "bottom" };
 static const char *const st_pb[] = { "Fit", "Fixed" }, *const v_pb[] = { 0, "fixed" };
+static const char *const st_ls[] = { "No", "Yes" }, *const v_ls[] = { 0, "yes" };
 static const struct row rows[] = {
     { C_TEXT, K_FONT, 0, "Normal text", "font-ui", 0, 0, 0, "the theme's (NAME SIZE)" },
     { C_TEXT, K_FONT, 0, "Fixed width", "font-mono", 0, 0, 0, "the theme's (NAME SIZE)" },
@@ -51,6 +52,7 @@ static const struct row rows[] = {
     { C_LISTS, K_SEG, 0, "Row spacing", "row-spacing", st_rs, v_rs, 7, 0 },
     { C_LISTS, K_NUM, 0, "Scroll bar", "scrollbar", 0, 0, 0, "auto (6-32 pixels)" },
     { C_LISTS, K_SEG, 0, "Scroll bars", "scrollbar-style", st_sb, v_sb, 3, 0 },
+    { C_LISTS, K_SEG, 0, "Stripes", "list-stripes", st_ls, v_ls, 2, 0 },
     { C_WINDOWS, K_NUM, 1, "Title bar", "title-height", 0, 0, 0, "auto (10-64 pixels)" },
     { C_BAR, K_NUM, 1, "Height", "panel-height", 0, 0, 0, "auto (10-64 pixels)" },
     { C_BAR, K_SEG, 1, "Place", "panel-position", st_pp, v_pp, 2, 0 },

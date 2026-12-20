@@ -211,6 +211,7 @@ setline @zenith-other frame-field line
 setline scrollbar 8
 setline window-margin 2
 setline group-gap 3
+setline list-stripes yes
 reload
 sleep 50
 lookstyle styled
@@ -467,6 +468,12 @@ if p0 and p1:
     check(p1[8] == 0 and p1[9] == p0[9], 'look: flat buttons are drawn from the colours, fields keep their picture '
           '(button %d, field %d)' % (p1[8], p1[9]))
     check(p1[5:8] == [8, 3, 2], 'look: "scrollbar 8", "group-gap 3", "window-margin 2" (%s)' % p1[5:8])
+sts = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: lookstyle .* (\w+) stripes (\d)', ln)
+    if m:
+        sts[m.group(1)] = int(m.group(2))
+check(sts.get('plainstyle') == 0 and sts.get('styled') == 1, 'look: "list-stripes yes" said to the kit (%s)' % sts)
 bgs = {}
 for ln in open(sys.argv[1], errors='replace'):
     m = re.search(r'ztgallery: lookbg ((?:\d+ ){7})named (\d) (\d) sizes (\d+)x(\d+) (\d+)x(\d+) panel ([0-9a-f]{6}) (\w+)', ln)

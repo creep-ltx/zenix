@@ -896,6 +896,8 @@ static void draw_one(struct zt_w *w)
             if (!zt__seen(ry, t->row))
                 continue;               /* (D72 6: outside the part being drawn: not sent at all) */
             const char *s = w->item ? w->item(w, k) : 0;
+            if (zt_lk.stripes && (k & 1) && !sel && !hov)   /* (D112 step 9: list-stripes) */
+                zt_fill(id, ix, ry, right - ix - t->unit / 2, t->row, zt__stripe());
             if (sel || hov)
                 zt_part(id, sel ? ZP_ROWSEL : ZP_ROWHOV, ix, ry, right - ix - t->unit / 2, t->row);
             int tx = ix + 2 * t->unit;

@@ -104,6 +104,7 @@ struct lookset {
     signed char style[ZT_NSTYLE];       /* (step 5) button, field, list, group, scroll bar: ZTS_*, LK_NONE not set */
     signed char sbar, wmargin, ggap;    /* (step 5) scroll bars' width, a window's margin, a box's gap: LK_NONE */
     signed char title_h;                /* (step 5, global) the title bars' height in lines at 1x, 0 auto */
+    signed char stripes;                /* (step 9) list-stripes: 1 yes, 0 no, LK_NONE not set */
     struct lookbg {                     /* (step 7) background-CLASS: 0 the theme's, 1 a colour, 2 a gradient down, 3
                                          * across, 4 dither (two colours), 5 a pattern file, 6 a picture */
         unsigned char kind, fit;        /* (a picture: ZTB_STRETCH fill, ZTB_CENTRE, ZTB_TILE) */
@@ -207,6 +208,10 @@ static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (
         if (ls) *(w[0][0] == 'p' ? &ls->panel_h : w[0][0] == 'm' ? &ls->menu_row : &ls->title_h) = h;
         return 1;
     }
+    if (!strcmp(w[0], "list-stripes")) {
+        if (ls) ls->stripes = (signed char)!strcmp(w[1], "yes");
+        return 1;
+    }
     if (!strcmp(w[0], "panel-position")) {
         if (ls) ls->panel_pos = (signed char)!strcmp(w[1], "bottom");
         return 1;
@@ -229,14 +234,14 @@ static u32 look_sum(u32 h, const char *const *w, int c)   /* (the look lines' ch
 static void look_clear(struct lookset *l)
 {
     memset(l, 0, sizeof *l);
-    l->spacing = l->rowsp = l->sbar = l->wmargin = l->ggap = LK_NONE;
+    l->spacing = l->rowsp = l->sbar = l->wmargin = l->ggap = l->stripes = LK_NONE;
     for (int i = 0; i < ZT_NSTYLE; i++)
         l->style[i] = LK_NONE;
 }
 static void look_under(struct lookset *d, const struct lookset *u)  /* u's lines where d has none */
 {
 #define LK_TAKE(f) if (d->f == LK_NONE) d->f = u->f
-    LK_TAKE(spacing); LK_TAKE(rowsp); LK_TAKE(sbar); LK_TAKE(wmargin); LK_TAKE(ggap);
+    LK_TAKE(spacing); LK_TAKE(rowsp); LK_TAKE(sbar); LK_TAKE(wmargin); LK_TAKE(ggap); LK_TAKE(stripes);
     for (int i = 0; i < ZT_NSTYLE; i++)
         LK_TAKE(style[i]);
 #undef LK_TAKE
@@ -928,6 +933,10 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
                         st[i] = (unsigned char)tp->ls[k].style[i];
             }
             zt__styles(st);
+            zt_lk.stripes = 0;
+            for (int k = 0; tp && k < 2; k++)
+                if (tp->ls[k].stripes != LK_NONE)
+                    zt_lk.stripes = (u8)tp->ls[k].stripes;
             for (int i = 0; i < ZTBG_N; i++) {  /* (step 7: the global lines' pictures; the publisher makes them) */
                 const struct lookbg *g = tp ? &tp->ls[0].bg[i] : 0;
                 int pic = g && (g->kind >= 2 || (g->kind == 1 && (i == ZTBG_BUTTON || i == ZTBG_MENU)));

@@ -810,7 +810,14 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   read by keys_code from the letter's raw key (q..p, a..l, z..m: the same places on every Amiga keymap), so the
   keymap's Alt characters (å, ø ...) do not hide them. The browser can bind `<M-o>` to Options.
 
-### 11.12 Step 10, first part: zenith-look (2026-12-20)
+### 11.12 Step 9, first part: list-stripes (2026-12-20)
+
+- `list-stripes yes|no` (P): every second row of the kit's lists and tables filled a shade darker (the field colour
+  14/256 towards the field's text), under the chosen and hovered rows' parts. `zt_lk.stripes` takes a spare byte of
+  `struct zt_look` (no size change). zt-test: the kit says it (`lookstyle ... stripes 1`). Look's Lists page has it.
+- Not yet (the rest of step 9): `slider-style`, `menu-style`, `tab-style`.
+
+### 11.13 Step 10, first part: zenith-look (2026-12-20)
 
 - display/ztools/look.c (15,952 bytes), made of kit classes only (D112 10.4 I): the categories as a list at the left
   (Text, Spacing, Frames, Lists, Colours, Windows, Top bar, Themes), each one's rows a page at the right (a label and
