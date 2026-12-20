@@ -71,6 +71,29 @@ static void put_esc(struct out *o, const char *s, size_t n, bool attr)
 }
 
 /* the element n and everything in it, as text */
+/* (D114) an attribute's value var(--name[, fallback]): the page's root value of --name (zcssvar.c), else the fallback;
+ * NULL when it is no var() or neither is there */
+static const char *svg_var(const char *v, size_t n)
+{
+    static char nm[64], fb[64];
+    if (n < 8 || strncasecmp(v, "var(--", 6) || v[n - 1] != ')')
+        return 0;
+    size_t i = 4, k = 0;
+    while (i < n - 1 && v[i] != ',' && v[i] != ')' && v[i] != ' ' && k < sizeof nm - 1)
+        nm[k++] = v[i++];
+    nm[k] = 0;
+    const char *r = zcssvar_get(nm);
+    if (r)
+        return r;
+    while (i < n - 1 && (v[i] == ' ' || v[i] == ','))
+        i++;
+    if (i >= n - 1 || n - 1 - i >= sizeof fb)
+        return 0;
+    memcpy(fb, v + i, n - 1 - i);
+    fb[n - 1 - i] = 0;
+    return fb;
+}
+static const char *svg_fill;            /* (D114) the <svg>'s CSS fill, written on it first (NULL: none) */
 static void write_node(struct out *o, dom_node *n, const char *colour, int depth)
 {
     dom_node_type t;
@@ -91,6 +114,15 @@ static void write_node(struct out *o, dom_node *n, const char *colour, int depth
         return;
     puts_(o, "<");
     put(o, dom_string_data(name), dom_string_byte_length(name));
+    if (!depth && svg_fill) {           /* (D114: a class's fill, Tailwind's fill-*, on an <svg> without a fill
+                                         * attribute: its paths inherit it) */
+        puts_(o, " fill=\"");
+        if (!strcasecmp(svg_fill, "currentColor"))
+            puts_(o, colour);
+        else
+            put_esc(o, svg_fill, strlen(svg_fill), true);
+        puts_(o, "\"");
+    }
     dom_namednodemap *attrs = NULL;
     uint32_t na = 0;
     if (dom_node_get_attributes(n, &attrs) == DOM_NO_ERR && attrs && dom_namednodemap_get_length(attrs, &na) == DOM_NO_ERR)
@@ -103,8 +135,12 @@ static void write_node(struct out *o, dom_node *n, const char *colour, int depth
                 puts_(o, " ");
                 put(o, dom_string_data(an), dom_string_byte_length(an));
                 puts_(o, "=\"");
-                if (dom_string_byte_length(av) == 12 && !strncasecmp(dom_string_data(av), "currentColor", 12))
+                const char *vs = dom_string_data(av), *vr;
+                size_t vl = dom_string_byte_length(av);
+                if (vl == 12 && !strncasecmp(vs, "currentColor", 12))
                     puts_(o, colour);
+                else if ((vr = svg_var(vs, vl)) != NULL)  /* (D114) fill="var(--x)": the page's variable */
+                    put_esc(o, vr, strlen(vr), true);
                 else
                     put_esc(o, dom_string_data(av), dom_string_byte_length(av), true);
                 puts_(o, "\"");
@@ -171,7 +207,18 @@ static bool svg_box(dom_node *n, html_content *content, struct box *box, bool *c
     char colour[8];
     snprintf(colour, sizeof colour, "#%06x", (unsigned)(cc & 0xffffff));
     struct out o = { 0 };
+    lwc_string *fl = box->style ? css_computed_zx(box->style, CSS_ZX_FILL) : NULL;
+    svg_fill = fl ? lwc_string_data(fl) : NULL;
+    if (svg_fill) {                     /* (its own fill attribute kept: an inherited fill must not beat it) */
+        dom_string *fa = NULL, *fv = NULL;
+        if (dom_string_create((const uint8_t *)"fill", 4, &fa) == DOM_NO_ERR &&
+            dom_element_get_attribute(n, fa, &fv) == DOM_NO_ERR && fv)
+            svg_fill = NULL;
+        if (fv) dom_string_unref(fv);
+        if (fa) dom_string_unref(fa);
+    }
     write_node(&o, n, colour, 0);
+    svg_fill = NULL;
     if (o.bad || !o.b) {
         free(o.b);
         zweb_log("svg: an inline <svg> too big (over %u KB) or out of memory: left empty", SVGMAX >> 10);

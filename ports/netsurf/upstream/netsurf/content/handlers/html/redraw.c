@@ -147,10 +147,187 @@ static bool zr_ring(const struct redraw_context *ctx, int x0, int y0, int x1, in
 static const struct plotter_table *zop_real;
 static unsigned int zop_a = 256;		/* (of 256) */
 static colour zop_under;
+/* (Zenix patch 0036) CSS filter's colour functions (grayscale, sepia,
+ * saturate, hue-rotate, invert, brightness, contrast; opacity as opacity) as
+ * one matrix on red, green and blue with an offset, in 1/4096: zfl[row * 4 +
+ * column], the fourth column the offset (of 255 * 4096). Applied to every
+ * colour and picture the box draws, as opacity is; blur and drop-shadow are
+ * not drawn */
+static bool zfl_on;
+static int zfl[12];
+static int zfl_ch(int m0, int m1, int m2, int off, int r, int g, int b)
+{
+	int v = (m0 * r + m1 * g + m2 * b + off) >> 12;
+	return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+static colour zfl_mix(colour c)
+{
+	int r = c & 0xff, g = (c >> 8) & 0xff, b = (c >> 16) & 0xff;
+	int R = zfl_ch(zfl[0], zfl[1], zfl[2], zfl[3], r, g, b);
+	int G = zfl_ch(zfl[4], zfl[5], zfl[6], zfl[7], r, g, b);
+	int B = zfl_ch(zfl[8], zfl[9], zfl[10], zfl[11], r, g, b);
+	return (c & 0xff000000) | (colour) R | (colour) G << 8 | (colour) B << 16;
+}
+/* the bytes of red, green and blue in a picture's pixel, alpha at ai */
+static void zfl_order(int ai, int *ri, int *gi, int *bi)
+{
+	bool le = *(const unsigned char *) &(const unsigned int) { 1 } != 0;
+	bool rfirst = true;
+	int base = ai == 0 ? 1 : 0;
+	switch (bitmap_fmt.layout) {
+	case BITMAP_LAYOUT_B8G8R8A8: case BITMAP_LAYOUT_A8B8G8R8:
+		rfirst = false; break;
+	case BITMAP_LAYOUT_RGBA8888: case BITMAP_LAYOUT_ARGB8888:
+		rfirst = !le; break;
+	case BITMAP_LAYOUT_BGRA8888: case BITMAP_LAYOUT_ABGR8888:
+		rfirst = le; break;
+	default: break;
+	}
+	*ri = rfirst ? base : base + 2;
+	*gi = base + 1;
+	*bi = rfirst ? base + 2 : base;
+}
+/* the sine of d degrees, to a few millionths (no libm: sinf and cosf cost
+ * zenith-web 5 KB) */
+static float zfl_sin(float d)
+{
+	float x, x2;
+	d -= 360.0f * (float) (int) (d / 360.0f);
+	if (d < 0)
+		d += 360;
+	if (d > 180)
+		return -zfl_sin(d - 180);
+	if (d > 90)
+		d = 180 - d;
+	x = d / 57.29578f;
+	x2 = x * x;
+	return x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72))));
+}
+/* a filter's functions as one matrix (see zfl): false when none draws */
+static void zfl_mul(int *m, const float *f)
+{	/* m = f (a 3 x 4 in floats, offsets of 1) after m */
+	int t[12], i, j;
+	for (i = 0; i < 3; i++) {
+		for (j = 0; j < 4; j++) {
+			float v = f[i * 4 + 0] * m[j] + f[i * 4 + 1] * m[4 + j] +
+				f[i * 4 + 2] * m[8 + j];
+			if (j == 3)
+				v += f[i * 4 + 3] * 255 * 4096;
+			t[i * 4 + j] = (int) (v + (v < 0 ? -0.5f : 0.5f));
+		}
+	}
+	memcpy(m, t, sizeof t);
+}
+static bool zfl_parse(const char *s, int *m, float *op)
+{
+	static const int id[12] = { 4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096, 0 };
+	bool any = false;
+	memcpy(m, id, sizeof id);
+	*op = 1;
+	while (*s != '\0') {
+		char name[16];
+		int n = 0;
+		float a, f[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 }, x;
+		char *e;
+		while (*s == ' ' || *s == ',')
+			s++;
+		while (n < 15 && ((*s >= 'a' && *s <= 'z') || *s == '-'))
+			name[n++] = *s++;
+		name[n] = '\0';
+		if (*s != '(')
+			return false;		/* (none, url(), anything else) */
+		s++;
+		while (*s == ' ')
+			s++;
+		a = strtof(s, &e);
+		if (e == s)
+			a = strcmp(name, "hue-rotate") == 0 ? 0 : 1;
+		s = e;
+		if (*s == '%') {
+			a /= 100;
+			s++;
+		} else if (strncmp(s, "deg", 3) == 0) {
+			s += 3;
+		} else if (strncmp(s, "rad", 3) == 0) {
+			a *= 57.29578f; s += 3;
+		} else if (strncmp(s, "turn", 4) == 0) {
+			a *= 360; s += 4;
+		} else if (strncmp(s, "grad", 4) == 0) {
+			a *= 0.9f; s += 4;
+		}
+		while (*s != '\0' && *s != ')')
+			s++;
+		if (*s == ')')
+			s++;
+		if (a < 0)
+			a = 0;
+		x = 1 - (a > 1 ? 1 : a);
+		if (strcmp(name, "grayscale") == 0) {
+			float g[12] = { 0.2126f + 0.7874f * x, 0.7152f - 0.7152f * x,
+				0.0722f - 0.0722f * x, 0,
+				0.2126f - 0.2126f * x, 0.7152f + 0.2848f * x,
+				0.0722f - 0.0722f * x, 0,
+				0.2126f - 0.2126f * x, 0.7152f - 0.7152f * x,
+				0.0722f + 0.9278f * x, 0 };
+			memcpy(f, g, sizeof g);
+		} else if (strcmp(name, "sepia") == 0) {
+			float g[12] = { 0.393f + 0.607f * x, 0.769f - 0.769f * x,
+				0.189f - 0.189f * x, 0,
+				0.349f - 0.349f * x, 0.686f + 0.314f * x,
+				0.168f - 0.168f * x, 0,
+				0.272f - 0.272f * x, 0.534f - 0.534f * x,
+				0.131f + 0.869f * x, 0 };
+			memcpy(f, g, sizeof g);
+		} else if (strcmp(name, "saturate") == 0) {
+			float g[12] = { 0.213f + 0.787f * a, 0.715f - 0.715f * a,
+				0.072f - 0.072f * a, 0,
+				0.213f - 0.213f * a, 0.715f + 0.285f * a,
+				0.072f - 0.072f * a, 0,
+				0.213f - 0.213f * a, 0.715f - 0.715f * a,
+				0.072f + 0.928f * a, 0 };
+			memcpy(f, g, sizeof g);
+		} else if (strcmp(name, "hue-rotate") == 0) {
+			float c = zfl_sin(a + 90), z = zfl_sin(a);
+			float g[12] = {
+				0.213f + c * 0.787f - z * 0.213f,
+				0.715f - c * 0.715f - z * 0.715f,
+				0.072f - c * 0.072f + z * 0.928f, 0,
+				0.213f - c * 0.213f + z * 0.143f,
+				0.715f + c * 0.285f + z * 0.140f,
+				0.072f - c * 0.072f - z * 0.283f, 0,
+				0.213f - c * 0.213f - z * 0.787f,
+				0.715f - c * 0.715f + z * 0.715f,
+				0.072f + c * 0.928f + z * 0.072f, 0 };
+			memcpy(f, g, sizeof g);
+		} else if (strcmp(name, "invert") == 0) {
+			float v = 1 - x;	/* (the amount, at most 1) */
+			f[0] = f[5] = f[10] = 1 - 2 * v;
+			f[3] = f[7] = f[11] = v;
+		} else if (strcmp(name, "brightness") == 0) {
+			f[0] = f[5] = f[10] = a;
+		} else if (strcmp(name, "contrast") == 0) {
+			f[0] = f[5] = f[10] = a;
+			f[3] = f[7] = f[11] = 0.5f - 0.5f * a;
+		} else if (strcmp(name, "opacity") == 0) {
+			*op *= a > 1 ? 1 : a;
+			any = true;
+			continue;
+		} else {
+			continue;	/* (blur, drop-shadow: not drawn) */
+		}
+		zfl_mul(m, f);
+		any = true;
+	}
+	return any;
+}
 static colour zop_mix(colour c)
 {
 	unsigned int k, r = 0;
 	if (c == NS_TRANSPARENT)
+		return c;
+	if (zfl_on)
+		c = zfl_mix(c);
+	if (zop_a >= 256)
 		return c;
 	for (k = 0; k < 24; k += 8) {
 		int u = (zop_under >> k) & 0xff, v = (c >> k) & 0xff;
@@ -206,6 +383,8 @@ static nserror zop_bitmap(const struct redraw_context *c, struct bitmap *b,
 		break;
 	default: break;
 	}
+	if (zop_a >= 256 && !zfl_on)
+		return zop_real->bitmap(c, b, x, y, w, h, bg, f);
 	if (bw <= 0 || bh <= 0 || (long) bw * bh > 512L * 512 ||
 			(t = guit->bitmap->create(bw, bh, BITMAP_NONE)) == NULL)
 		return zop_real->bitmap(c, b, x, y, w, h, bg, f);
@@ -218,12 +397,32 @@ static nserror zop_bitmap(const struct redraw_context *c, struct bitmap *b,
 		return zop_real->bitmap(c, b, x, y, w, h, bg, f);
 	}
 	for (r = 0; r < bh; r++)
-		for (i = 0; i < bw * 4; i += 4)
+		for (i = 0; i < bw * 4; i += 4) {
 			for (k = 0; k < 4; k++) {
 				unsigned int v = sp[r * ss + i + k];
 				dp[r * ds + i + k] = bitmap_fmt.pma || k == ai ?
 						(v * zop_a) >> 8 : v;
 			}
+			if (zfl_on) {	/* (patch 0036: the filter's matrix;
+					 * premultiplied: the offset times alpha) */
+				unsigned char *q = dp + r * ds + i;
+				int ri, gi, bi, R, G, B, A = q[ai];
+				int o = bitmap_fmt.pma ? A : 255;
+				zfl_order(ai, &ri, &gi, &bi);
+				R = q[ri]; G = q[gi]; B = q[bi];
+				q[ri] = zfl_ch(zfl[0], zfl[1], zfl[2],
+						zfl[3] / 255 * o, R, G, B);
+				q[gi] = zfl_ch(zfl[4], zfl[5], zfl[6],
+						zfl[7] / 255 * o, R, G, B);
+				q[bi] = zfl_ch(zfl[8], zfl[9], zfl[10],
+						zfl[11] / 255 * o, R, G, B);
+				if (bitmap_fmt.pma) {
+					if (q[ri] > A) q[ri] = A;
+					if (q[gi] > A) q[gi] = A;
+					if (q[bi] > A) q[bi] = A;
+				}
+			}
+		}
 	guit->bitmap->set_opaque(t, false);
 	guit->bitmap->modified(t);
 	e = zop_real->bitmap(c, t, x, y, w, h, bg, f);
@@ -251,6 +450,7 @@ static const struct plotter_table zop_plot = {
 	.group_end = zop_group_end, .flush = zop_flush, .option_knockout = false,
 };
 static struct box *zop_box;		/* (the box being drawn faded) */
+static struct box *zfl_box;		/* (patch 0036: the box being filtered) */
 static struct box *zsc_box;		/* (the box being drawn scaled) */
 static struct box *zan_box;		/* (patch 0032: the box being animated) */
 static float zan_op = -1;		/* (its opacity now; below 0 its own) */
@@ -2131,6 +2331,7 @@ bool html_redraw_box(const html_content *html, struct box *box,
  * box drawn where it is laid out). Only the drawing moves: a click finds the
  * box at its laid-out place */
 int html_redraw_view_y = INT_MIN;
+static struct rect zroot_clip;          /* (patch 0036: the whole redraw's clip) */
 static int zsticky_sy = INT_MIN;        /* (the last redraw's scroll, page pixels) */
 static int zsticky_dyv(const html_content *html, const struct box *b,
 		int y_parent, int view);
@@ -2154,7 +2355,9 @@ static int zsticky_find(const html_content *html, struct box *b, int x, int y)
 			int px, py, bx, by;
 			box_coords(b->parent, &px, &py);
 			box_coords(b, &bx, &by);
-			int dy = zsticky_dyv(html, b, py, zsticky_sy);
+			int dy = zsticky_dyv(html, b, py -
+					scrollbar_get_offset(b->parent->scroll_y),
+					zsticky_sy);
 			if (dy > 0 && x >= bx && x < bx + b->padding[LEFT] +
 					b->width + b->padding[RIGHT] &&
 					y >= by + dy && y < by + dy +
@@ -2175,21 +2378,51 @@ int html_sticky_point(html_content *html, int x, int y)
 		return y;
 	return y - zsticky_find(html, html->layout, x, y);
 }
+/* (Zenix patch 0036) the nearest scroll container above b (overflow other
+ * than visible), not the root's nor the body's (theirs is the view's) */
+static const struct box *zscroller(const html_content *html,
+		const struct box *b)
+{
+	for (const struct box *q = b->parent; q != NULL; q = q->parent) {
+		if (q == html->layout || q->parent == html->layout ||
+				q->style == NULL || q->type == BOX_INLINE ||
+				q->type == BOX_INLINE_CONTAINER)
+			continue;
+		if (css_computed_overflow_y(q->style) != CSS_OVERFLOW_VISIBLE)
+			return q;
+	}
+	return NULL;
+}
 static int zsticky_dyv(const html_content *html, const struct box *b,
 		int y_parent, int view)
 {
 	css_fixed t = 0;
 	css_unit u = CSS_UNIT_PX;
-	const struct box *p = b->parent;
+	const struct box *p = b->parent, *a;
 	if (view != INT_MIN && b->style != NULL && b->type != BOX_TEXT &&
-			css_computed_position(b->style) == CSS_POSITION_FIXED)
-		return zsticky_sy > 0 ? zsticky_sy : 0;  /* (fixed: with the view) */
+			css_computed_position(b->style) == CSS_POSITION_FIXED) {
+		/* (fixed: with the view; patch 0036: not with the boxes
+		 * scrolled above it) */
+		int d = zsticky_sy > 0 ? zsticky_sy : 0;
+		for (const struct box *q = p; q != NULL; q = q->parent)
+			d += scrollbar_get_offset(q->scroll_y);
+		return d;
+	}
 	if (view == INT_MIN || b->style == NULL || p == NULL ||
 			b->type == BOX_TEXT ||
 			css_computed_position(b->style) != CSS_POSITION_STICKY ||
 			css_computed_top(b->style, &t, &u) != CSS_TOP_SET ||
 			u == CSS_UNIT_PCT || u == CSS_UNIT_CALC)
 		return 0;
+	if ((a = zscroller(html, b)) != NULL) {
+		/* (patch 0036) inside a scroll container: held below its
+		 * inside's top as drawn, not the view's */
+		int sum = 0;
+		for (const struct box *q = p; q != NULL && q != a;
+				q = q->parent)
+			sum += q->y - scrollbar_get_offset(q->scroll_y);
+		view = y_parent - sum + scrollbar_get_offset(a->scroll_y);
+	}
 	int top = FIXTOINT(css_unit_len2device_px(b->style,
 			&html->unit_len_ctx, t, u));
 	int mt = b->margin[TOP] == INT_MIN ? 0 : b->margin[TOP];
@@ -2229,6 +2462,20 @@ static bool zctx_is(const struct box *b)
 	if (css_computed_position(b->style) != CSS_POSITION_STATIC &&
 			css_computed_z_index(b->style, &z) == CSS_Z_INDEX_SET)
 		return true;
+	{	/* (patch 0036) isolation: isolate, a filter, a transform
+		 * (Tailwind's "relative isolate" tab with a "-z-10" pill in
+		 * it: the pill was drawn under the whole page) */
+		lwc_string *t = css_computed_zx(b->style, CSS_ZX_ISOLATION);
+		if (t != NULL && lwc_string_length(t) == 7 &&
+				strncasecmp(lwc_string_data(t), "isolate", 7) == 0)
+			return true;
+		t = css_computed_zx(b->style, CSS_ZX_FILTER);
+		if (t != NULL && strncasecmp(lwc_string_data(t), "none", 4))
+			return true;
+		t = css_computed_zx(b->style, CSS_ZX_TRANSFORM);
+		if (t != NULL && strncasecmp(lwc_string_data(t), "none", 4))
+			return true;
+	}
 	return css_computed_opacity(b->style, &op) == CSS_OPACITY_SET &&
 			op < INTTOFIX(1);
 }
@@ -2365,6 +2612,13 @@ bool html_redraw_box(const html_content *html, struct box *box,
 	if (html_redraw_printing && (box->flags & PRINTED))
 		return true;
 
+	/* (Zenix patch 0036) a fixed box is not cut by the boxes it sits in
+	 * (a scrolled box's overflow): the redraw's own clip */
+	if (box->style != NULL && box->type != BOX_TEXT && zroot_clip.x1 >
+			zroot_clip.x0 && css_computed_position(box->style) ==
+			CSS_POSITION_FIXED)
+		clip = &zroot_clip;
+
 	if (box_anim_hook != NULL && box != zan_box && box->style != NULL &&
 			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
 			box->type != BOX_INLINE && box->node != NULL) {
@@ -2453,6 +2707,56 @@ bool html_redraw_box(const html_content *html, struct box *box,
 				(int) ((y_parent + cy) / k) - cy,
 				clip, scale * k, current_background_color, ctx);
 			zsc_box = was;
+			return ok;
+		}
+	}
+
+	if (box->style != NULL && box != zfl_box && box->type != BOX_TEXT &&
+			box->type != BOX_INLINE_END &&
+			css_computed_zx(box->style, CSS_ZX_FILTER) != NULL) {
+		/* (Zenix patch 0036) filter: the box and what it holds drawn
+		 * through zop_plot with the filter's matrix after any outer
+		 * one's, its opacity() as opacity */
+		int m[12];
+		float fo;
+		lwc_string *t = css_computed_zx(box->style, CSS_ZX_FILTER);
+		if (zfl_parse(lwc_string_data(t), m, &fo)) {
+			const struct plotter_table *real = zop_real;
+			unsigned int a = zop_a;
+			colour under = zop_under;
+			struct box *was = zfl_box;
+			bool on = zfl_on;
+			int keep[12];
+			struct redraw_context c2 = *ctx;
+			bool ok;
+			if (fo <= 0)
+				return true;
+			memcpy(keep, zfl, sizeof keep);
+			if (zfl_on) {	/* (the outer filter after this one) */
+				float f[12];
+				int i;
+				for (i = 0; i < 12; i++)
+					f[i] = (i & 3) == 3 ? keep[i] / 4096.0f /
+						255 : keep[i] / 4096.0f;
+				zfl_mul(m, f);
+			}
+			memcpy(zfl, m, sizeof m);
+			zfl_on = true;
+			if (zop_real == NULL) {
+				zop_real = ctx->plot;
+				zop_under = current_background_color;
+			}
+			zop_a = a * fo;
+			c2.plot = &zop_plot;
+			zfl_box = box;
+			ok = html_redraw_box(html, box, x_parent, y_parent, clip,
+					scale, current_background_color, &c2);
+			zfl_box = was;
+			memcpy(zfl, keep, sizeof keep);
+			zfl_on = on;
+			zop_real = real;
+			zop_a = a;
+			zop_under = under;
 			return ok;
 		}
 	}
@@ -3421,6 +3725,7 @@ bool html_redraw(struct content *c, struct content_redraw_data *data,
 
 	box = html->layout;
 	assert(box);
+	zroot_clip = *clip;		/* (patch 0036) */
 
 	/* The select menu needs special treating because, when opened, it
 	 * reaches beyond its layout box.

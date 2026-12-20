@@ -649,6 +649,70 @@ static void individual(struct out *o, int ind, const char *v, const char *s, boo
     free(f.b);
 }
 
+/* (D114) CSS's logical properties, as a left-to-right horizontal page has them: Tailwind 4 writes px-* and py-* as
+ * padding-inline and padding-block, mx-auto as margin-inline (libcss knows none of them: a shop's banner lost its
+ * 10 + 10 pixels of padding, every centred column its centring). `X-block: A [B]` becomes X-top: A; X-bottom: B (A when
+ * one), -inline left and right, -block-start top, -block-end bottom, -inline-start left, -inline-end right; X is
+ * padding, margin or inset (inset's sides: top, right, bottom, left themselves) */
+static const struct { const char *n; const char *a, *b; } lg[] = {
+    { "padding-block", "padding-top", "padding-bottom" }, { "padding-inline", "padding-left", "padding-right" },
+    { "margin-block", "margin-top", "margin-bottom" }, { "margin-inline", "margin-left", "margin-right" },
+    { "inset-block", "top", "bottom" }, { "inset-inline", "left", "right" },
+    { "padding-block-start", "padding-top", 0 }, { "padding-block-end", "padding-bottom", 0 },
+    { "padding-inline-start", "padding-left", 0 }, { "padding-inline-end", "padding-right", 0 },
+    { "margin-block-start", "margin-top", 0 }, { "margin-block-end", "margin-bottom", 0 },
+    { "margin-inline-start", "margin-left", 0 }, { "margin-inline-end", "margin-right", 0 },
+    { "inset-block-start", "top", 0 }, { "inset-block-end", "bottom", 0 },
+    { "inset-inline-start", "left", 0 }, { "inset-inline-end", "right", 0 },
+};
+static int logical(const char *n, size_t nn)
+{
+    if (nn < 11 || (tolower((unsigned char)n[0]) != 'p' && tolower((unsigned char)n[0]) != 'm' &&
+                    tolower((unsigned char)n[0]) != 'i'))
+        return -1;
+    for (int i = 0; i < (int)(sizeof lg / sizeof lg[0]); i++)
+        if (strlen(lg[i].n) == nn && !strncasecmp(n, lg[i].n, nn))
+            return i;
+    return -1;
+}
+static void logical_out(struct out *o, int k, const char *v, const char *s, bool has, struct local *loc, int nloc)
+{
+    struct out t = { 0, 0, 0, false };
+    if (has ? !subst(&t, v, (size_t)(s - v), loc, nloc, 0) : (emit(&t, v, (size_t)(s - v)), false)) {
+        free(t.b);
+        return;
+    }
+    const char *a = t.b ? t.b : "";
+    size_t an = t.n, bn;
+    unimportant(a, &an);
+    bool imp = an < t.n;
+    trim(&a, &an);
+    if (t.bad || !an) {
+        free(t.b);
+        return;
+    }
+    size_t i = 0;                       /* (the first value: up to a space at the top level) */
+    for (int depth = 0; i < an; i++) {
+        if (a[i] == '(') depth++;
+        else if (a[i] == ')') depth--;
+        else if (isspace((unsigned char)a[i]) && !depth) break;
+    }
+    const char *b = a + i;
+    bn = an - i;
+    trim(&b, &bn);
+    if (!lg[k].b) bn = 0;
+    for (int side = 0; side < (lg[k].b ? 2 : 1); side++) {
+        const char *nm = side ? lg[k].b : lg[k].a, *val = side && bn ? b : a;
+        size_t vn = side && bn ? bn : i;
+        if (side) emit(o, ";", 1);
+        emit(o, nm, strlen(nm));
+        emit(o, ":", 1);
+        if (mentions_fn(val, vn)) fold(o, val, vn); else emit(o, val, vn);
+        if (imp) emit(o, " !important", 11);
+    }
+    free(t.b);
+}
+
 /* one declaration block [p, e) written out with its values' var()s replaced (g: its grid, for write_rules) */
 static void decls(struct out *o, const char *p, const char *e, struct grid *g)
 {
@@ -676,6 +740,14 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
         int ind = indiv(pn, pnn);
         if (ind && v) {                 /* (D111) translate/scale/rotate: as a transform's function */
             individual(o, ind, v, s, has, loc, nloc);
+            if (s < e) emit(o, s, 1);
+            p = s < e ? s + 1 : e;
+            continue;
+        }
+        int lk = v ? logical(pn, pnn) : -1;
+        if (lk >= 0) {                  /* (D114) padding-inline and the like: as the physical sides */
+            emit(o, p, (size_t)(pn - p)); /* (what came before the name: spaces) */
+            logical_out(o, lk, v, s, has, loc, nloc);
             if (s < e) emit(o, s, 1);
             p = s < e ? s + 1 : e;
             continue;
@@ -925,7 +997,8 @@ static bool mentions_indiv(const char *s, size_t n)
         while (j > 0 && isspace((unsigned char)s[j - 1])) j--;
         size_t k = j;
         while (k > 0 && isalpha((unsigned char)s[k - 1])) k--;
-        if (!indiv(s + k, j - k)) continue;
+        while (k > 0 && (isalpha((unsigned char)s[k - 1]) || s[k - 1] == '-')) k--;   /* (D114: logical names) */
+        if (!indiv(s + k, j - k) && logical(s + k, j - k) < 0) continue;
         while (k > 0 && isspace((unsigned char)s[k - 1])) k--;
         if (!k || s[k - 1] == '{' || s[k - 1] == ';') return true;
     }

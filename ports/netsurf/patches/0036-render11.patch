@@ -20,7 +20,132 @@ What, in both browsers unless said:
   size pixels for email, url, tel and number).
 - layout.c layout_line: a positioned inline box (absolute, fixed) keeps its static place at the line's top; the
   baseline alignment moved Tailwind's sr-only 1 x 1 box (overflow hidden) to the baseline.
+- quickjs.c (zenith-web-js): a function's source kept for toString() only when it is at most 2,048 bytes
+  (ZQJS_SOURCE_MAX; a longer one's toString() is "function f() { [native code] }"). Every function kept its own copy
+  of its text, so a script was held once for each level of nesting while it was compiled: 1.3 MB of a shop's load's
+  peak (a 32-bit PC: 7.7 -> 6.4 MB of JavaScript at the most).
+- llcache.c: a NUL kept after a fetched object's source (and a snapshot's); the QuickJS back end's js_exec compiles
+  a script in place when its text is valid UTF-8 ended by a NUL (llcache's and libdom's are) instead of copying it
+  (a 418 KB script).
+- libcss: filter kept as its text (CSS_PROP_FILTER 0x0a3, CSS_ZX_FILTER); redraw.c draws a box with a filter and all
+  it holds through patch 0026's plotters with one colour matrix (grayscale, sepia, saturate, hue-rotate, invert,
+  brightness, contrast, in order; an outer filter's after an inner one's; opacity() as opacity) on every colour and
+  picture; blur() and drop-shadow() are not drawn.
+- redraw.c: a sticky box inside a scroll container (an ancestor with overflow other than visible, not the root's or
+  the body's) is held below that box's inside top as drawn, not the view's; a fixed box is not moved by the scroll of
+  the boxes it sits in, and not cut by their overflow (drawn in the redraw's own clip).
+- libcss: isolation kept as its text (CSS_PROP_ISOLATION 0x0a4); redraw.c's stacking contexts (patch 0035's negative
+  z-index) also made by isolation: isolate, a filter and a transform (a shop's selected tab: a "relative isolate"
+  button with a "-z-10" pill inside was drawn under the whole page).
+- libcss: fill kept as its text, inherited (CSS_PROP_FILL 0x0a5); the inline-SVG writer (zenix/zsvg.c) puts it on an
+  <svg> without a fill attribute (Tailwind's fill-* classes: a card's corner was drawn black).
 
+diff -ruN a/libcss/include/libcss/properties.h b/libcss/include/libcss/properties.h
+--- a/libcss/include/libcss/properties.h
++++ b/libcss/include/libcss/properties.h
+@@ -178,6 +178,9 @@
+ 	CSS_PROP_TEXT_SHADOW		= 0x0a0,	/* (Zenix patch 0035; inherited) */
+ 	CSS_PROP_OBJECT_FIT		= 0x0a1,	/* (Zenix patch 0035) */
+ 	CSS_PROP_OBJECT_POSITION	= 0x0a2,
++	CSS_PROP_FILTER			= 0x0a3,	/* (Zenix patch 0036) */
++	CSS_PROP_ISOLATION		= 0x0a4,
++	CSS_PROP_FILL			= 0x0a5,	/* (inherited) */
+ 
+ 	CSS_N_PROPERTIES
+ };
+@@ -197,6 +200,7 @@
+ 	CSS_ZX_DISPLAY_FLOW, CSS_ZX_ASPECT_RATIO, CSS_ZX_WIDTH_KEYWORD,
+ 	CSS_ZX_TEXT_SHADOW,		/* (Zenix patch 0035) */
+ 	CSS_ZX_OBJECT_FIT, CSS_ZX_OBJECT_POSITION,
++	CSS_ZX_FILTER, CSS_ZX_ISOLATION, CSS_ZX_FILL,	/* (Zenix patch 0036) */
+ 	CSS_ZX_N
+ };
+ 
+diff -ruN a/libcss/src/parse/important.c b/libcss/src/parse/important.c
+--- a/libcss/src/parse/important.c
++++ b/libcss/src/parse/important.c
+@@ -105,7 +105,8 @@
+ 			case CSS_PROP_ANIMATION_FILL_MODE: case CSS_PROP_ANIMATION_TIMING_FUNCTION:
+ 			case CSS_PROP_DISPLAY_FLOW: case CSS_PROP_ASPECT_RATIO: case CSS_PROP_WIDTH_KEYWORD:
+ 			case CSS_PROP_TEXT_SHADOW: case CSS_PROP_OBJECT_FIT:
+-			case CSS_PROP_OBJECT_POSITION:
++			case CSS_PROP_OBJECT_POSITION: case CSS_PROP_FILTER:
++			case CSS_PROP_ISOLATION: case CSS_PROP_FILL:
+ 				if (value == ZX_SET)
+ 					offset++; /* (Zenix patch 0024) string table entry */
+ 				break;
+diff -ruN a/libcss/src/parse/properties/zenix.c b/libcss/src/parse/properties/zenix.c
+--- a/libcss/src/parse/properties/zenix.c
++++ b/libcss/src/parse/properties/zenix.c
+@@ -247,6 +247,8 @@
+ 	{ "aspect-ratio", CSS_PROP_ASPECT_RATIO },
+ 	{ "text-shadow", CSS_PROP_TEXT_SHADOW },	/* (patch 0035) */
+ 	{ "object-fit", CSS_PROP_OBJECT_FIT }, { "object-position", CSS_PROP_OBJECT_POSITION },
++	{ "filter", CSS_PROP_FILTER }, { "isolation", CSS_PROP_ISOLATION },	/* (patch 0036) */
++	{ "fill", CSS_PROP_FILL },
+ 	/* shorthands and the rest: op 0 */
+ 	{ "grid-column", 0 }, { "grid-row", 0 }, { "grid-area", 0 }, { "grid-template", 0 }, { "gap", 0 },
+ 	{ "grid-gap", 0 }, { "grid-column-gap", 0 }, { "place-items", 0 }, { "place-self", 0 },
+diff -ruN a/libcss/src/select/dispatch.c b/libcss/src/select/dispatch.c
+--- a/libcss/src/select/dispatch.c
++++ b/libcss/src/select/dispatch.c
+@@ -670,5 +670,17 @@
+ 	{
+ 		PROPERTY_FUNCS(object_position),
+ 		0,
++	},
++	{
++		PROPERTY_FUNCS(filter),		/* (Zenix patch 0036) */
++		0,
++	},
++	{
++		PROPERTY_FUNCS(isolation),
++		0,
++	},
++	{
++		PROPERTY_FUNCS(fill),		/* (inherited) */
++		1,
+ 	}
+ };
+diff -ruN a/libcss/src/select/properties/properties.h b/libcss/src/select/properties/properties.h
+--- a/libcss/src/select/properties/properties.h
++++ b/libcss/src/select/properties/properties.h
+@@ -60,6 +60,9 @@
+ PROPERTY_FUNCS(text_shadow);
+ PROPERTY_FUNCS(object_fit);
+ PROPERTY_FUNCS(object_position);
++PROPERTY_FUNCS(filter);
++PROPERTY_FUNCS(isolation);
++PROPERTY_FUNCS(fill);
+ 
+ PROPERTY_FUNCS(align_items);
+ PROPERTY_FUNCS(align_self);
+diff -ruN a/libcss/src/select/properties/zenix.c b/libcss/src/select/properties/zenix.c
+--- a/libcss/src/select/properties/zenix.c
++++ b/libcss/src/select/properties/zenix.c
+@@ -129,6 +129,22 @@
+ 
+ ZX_FUNCS(object_fit, CSS_ZX_OBJECT_FIT)             /* (Zenix patch 0035) */
+ ZX_FUNCS(object_position, CSS_ZX_OBJECT_POSITION)
++ZX_FUNCS(filter, CSS_ZX_FILTER)                     /* (Zenix patch 0036) */
++ZX_FUNCS(isolation, CSS_ZX_ISOLATION)
++
++/* (Zenix patch 0036) fill (an inline SVG's paint, zsvg.c): inherited, as text-shadow below */
++css_error css__cascade_fill(uint32_t opv, css_style *style, css_select_state *state)
++{ return zx_cascade(CSS_ZX_FILL, opv, style, state); }
++css_error css__set_fill_from_hint(const css_hint *hint, css_computed_style *style)
++{ (void) hint; return zx_set(style, CSS_ZX_FILL, NULL); }
++css_error css__initial_fill(css_select_state *state)
++{ return zx_set(state->computed, CSS_ZX_FILL, NULL); }
++css_error css__copy_fill(const css_computed_style *from, css_computed_style *to)
++{ return from == to ? CSS_OK : zx_set(to, CSS_ZX_FILL, from->i.zx[CSS_ZX_FILL]); }
++css_error css__compose_fill(const css_computed_style *parent, const css_computed_style *child,
++		css_computed_style *result)
++{ lwc_string *s = child->i.zx[CSS_ZX_FILL];
++  return zx_set(result, CSS_ZX_FILL, s == NULL || s == zx_inherit ? parent->i.zx[CSS_ZX_FILL] : s); }
+ 
+ /* (Zenix patch 0035) text-shadow: inherited, its initial value none (NULL: a clean style takes the parent's) */
+ css_error css__cascade_text_shadow(uint32_t opv, css_style *style, css_select_state *state)
 diff -ruN a/libparserutils/src/input/inputstream.c b/libparserutils/src/input/inputstream.c
 --- a/libparserutils/src/input/inputstream.c
 +++ b/libparserutils/src/input/inputstream.c
@@ -253,6 +378,423 @@ diff -ruN a/netsurf/content/handlers/html/private.h b/netsurf/content/handlers/h
  	bool conversion_begun; /**< Whether or not the conversion has begun */
  
  	/** Document tree */
+diff -ruN a/netsurf/content/handlers/html/redraw.c b/netsurf/content/handlers/html/redraw.c
+--- a/netsurf/content/handlers/html/redraw.c
++++ b/netsurf/content/handlers/html/redraw.c
+@@ -147,11 +147,188 @@
+ static const struct plotter_table *zop_real;
+ static unsigned int zop_a = 256;		/* (of 256) */
+ static colour zop_under;
++/* (Zenix patch 0036) CSS filter's colour functions (grayscale, sepia,
++ * saturate, hue-rotate, invert, brightness, contrast; opacity as opacity) as
++ * one matrix on red, green and blue with an offset, in 1/4096: zfl[row * 4 +
++ * column], the fourth column the offset (of 255 * 4096). Applied to every
++ * colour and picture the box draws, as opacity is; blur and drop-shadow are
++ * not drawn */
++static bool zfl_on;
++static int zfl[12];
++static int zfl_ch(int m0, int m1, int m2, int off, int r, int g, int b)
++{
++	int v = (m0 * r + m1 * g + m2 * b + off) >> 12;
++	return v < 0 ? 0 : v > 255 ? 255 : v;
++}
++static colour zfl_mix(colour c)
++{
++	int r = c & 0xff, g = (c >> 8) & 0xff, b = (c >> 16) & 0xff;
++	int R = zfl_ch(zfl[0], zfl[1], zfl[2], zfl[3], r, g, b);
++	int G = zfl_ch(zfl[4], zfl[5], zfl[6], zfl[7], r, g, b);
++	int B = zfl_ch(zfl[8], zfl[9], zfl[10], zfl[11], r, g, b);
++	return (c & 0xff000000) | (colour) R | (colour) G << 8 | (colour) B << 16;
++}
++/* the bytes of red, green and blue in a picture's pixel, alpha at ai */
++static void zfl_order(int ai, int *ri, int *gi, int *bi)
++{
++	bool le = *(const unsigned char *) &(const unsigned int) { 1 } != 0;
++	bool rfirst = true;
++	int base = ai == 0 ? 1 : 0;
++	switch (bitmap_fmt.layout) {
++	case BITMAP_LAYOUT_B8G8R8A8: case BITMAP_LAYOUT_A8B8G8R8:
++		rfirst = false; break;
++	case BITMAP_LAYOUT_RGBA8888: case BITMAP_LAYOUT_ARGB8888:
++		rfirst = !le; break;
++	case BITMAP_LAYOUT_BGRA8888: case BITMAP_LAYOUT_ABGR8888:
++		rfirst = le; break;
++	default: break;
++	}
++	*ri = rfirst ? base : base + 2;
++	*gi = base + 1;
++	*bi = rfirst ? base + 2 : base;
++}
++/* the sine of d degrees, to a few millionths (no libm: sinf and cosf cost
++ * zenith-web 5 KB) */
++static float zfl_sin(float d)
++{
++	float x, x2;
++	d -= 360.0f * (float) (int) (d / 360.0f);
++	if (d < 0)
++		d += 360;
++	if (d > 180)
++		return -zfl_sin(d - 180);
++	if (d > 90)
++		d = 180 - d;
++	x = d / 57.29578f;
++	x2 = x * x;
++	return x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72))));
++}
++/* a filter's functions as one matrix (see zfl): false when none draws */
++static void zfl_mul(int *m, const float *f)
++{	/* m = f (a 3 x 4 in floats, offsets of 1) after m */
++	int t[12], i, j;
++	for (i = 0; i < 3; i++) {
++		for (j = 0; j < 4; j++) {
++			float v = f[i * 4 + 0] * m[j] + f[i * 4 + 1] * m[4 + j] +
++				f[i * 4 + 2] * m[8 + j];
++			if (j == 3)
++				v += f[i * 4 + 3] * 255 * 4096;
++			t[i * 4 + j] = (int) (v + (v < 0 ? -0.5f : 0.5f));
++		}
++	}
++	memcpy(m, t, sizeof t);
++}
++static bool zfl_parse(const char *s, int *m, float *op)
++{
++	static const int id[12] = { 4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 4096, 0 };
++	bool any = false;
++	memcpy(m, id, sizeof id);
++	*op = 1;
++	while (*s != '\0') {
++		char name[16];
++		int n = 0;
++		float a, f[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 }, x;
++		char *e;
++		while (*s == ' ' || *s == ',')
++			s++;
++		while (n < 15 && ((*s >= 'a' && *s <= 'z') || *s == '-'))
++			name[n++] = *s++;
++		name[n] = '\0';
++		if (*s != '(')
++			return false;		/* (none, url(), anything else) */
++		s++;
++		while (*s == ' ')
++			s++;
++		a = strtof(s, &e);
++		if (e == s)
++			a = strcmp(name, "hue-rotate") == 0 ? 0 : 1;
++		s = e;
++		if (*s == '%') {
++			a /= 100;
++			s++;
++		} else if (strncmp(s, "deg", 3) == 0) {
++			s += 3;
++		} else if (strncmp(s, "rad", 3) == 0) {
++			a *= 57.29578f; s += 3;
++		} else if (strncmp(s, "turn", 4) == 0) {
++			a *= 360; s += 4;
++		} else if (strncmp(s, "grad", 4) == 0) {
++			a *= 0.9f; s += 4;
++		}
++		while (*s != '\0' && *s != ')')
++			s++;
++		if (*s == ')')
++			s++;
++		if (a < 0)
++			a = 0;
++		x = 1 - (a > 1 ? 1 : a);
++		if (strcmp(name, "grayscale") == 0) {
++			float g[12] = { 0.2126f + 0.7874f * x, 0.7152f - 0.7152f * x,
++				0.0722f - 0.0722f * x, 0,
++				0.2126f - 0.2126f * x, 0.7152f + 0.2848f * x,
++				0.0722f - 0.0722f * x, 0,
++				0.2126f - 0.2126f * x, 0.7152f - 0.7152f * x,
++				0.0722f + 0.9278f * x, 0 };
++			memcpy(f, g, sizeof g);
++		} else if (strcmp(name, "sepia") == 0) {
++			float g[12] = { 0.393f + 0.607f * x, 0.769f - 0.769f * x,
++				0.189f - 0.189f * x, 0,
++				0.349f - 0.349f * x, 0.686f + 0.314f * x,
++				0.168f - 0.168f * x, 0,
++				0.272f - 0.272f * x, 0.534f - 0.534f * x,
++				0.131f + 0.869f * x, 0 };
++			memcpy(f, g, sizeof g);
++		} else if (strcmp(name, "saturate") == 0) {
++			float g[12] = { 0.213f + 0.787f * a, 0.715f - 0.715f * a,
++				0.072f - 0.072f * a, 0,
++				0.213f - 0.213f * a, 0.715f + 0.285f * a,
++				0.072f - 0.072f * a, 0,
++				0.213f - 0.213f * a, 0.715f - 0.715f * a,
++				0.072f + 0.928f * a, 0 };
++			memcpy(f, g, sizeof g);
++		} else if (strcmp(name, "hue-rotate") == 0) {
++			float c = zfl_sin(a + 90), z = zfl_sin(a);
++			float g[12] = {
++				0.213f + c * 0.787f - z * 0.213f,
++				0.715f - c * 0.715f - z * 0.715f,
++				0.072f - c * 0.072f + z * 0.928f, 0,
++				0.213f - c * 0.213f + z * 0.143f,
++				0.715f + c * 0.285f + z * 0.140f,
++				0.072f - c * 0.072f - z * 0.283f, 0,
++				0.213f - c * 0.213f - z * 0.787f,
++				0.715f - c * 0.715f + z * 0.715f,
++				0.072f + c * 0.928f + z * 0.072f, 0 };
++			memcpy(f, g, sizeof g);
++		} else if (strcmp(name, "invert") == 0) {
++			float v = 1 - x;	/* (the amount, at most 1) */
++			f[0] = f[5] = f[10] = 1 - 2 * v;
++			f[3] = f[7] = f[11] = v;
++		} else if (strcmp(name, "brightness") == 0) {
++			f[0] = f[5] = f[10] = a;
++		} else if (strcmp(name, "contrast") == 0) {
++			f[0] = f[5] = f[10] = a;
++			f[3] = f[7] = f[11] = 0.5f - 0.5f * a;
++		} else if (strcmp(name, "opacity") == 0) {
++			*op *= a > 1 ? 1 : a;
++			any = true;
++			continue;
++		} else {
++			continue;	/* (blur, drop-shadow: not drawn) */
++		}
++		zfl_mul(m, f);
++		any = true;
++	}
++	return any;
++}
+ static colour zop_mix(colour c)
+ {
+ 	unsigned int k, r = 0;
+ 	if (c == NS_TRANSPARENT)
+ 		return c;
++	if (zfl_on)
++		c = zfl_mix(c);
++	if (zop_a >= 256)
++		return c;
+ 	for (k = 0; k < 24; k += 8) {
+ 		int u = (zop_under >> k) & 0xff, v = (c >> k) & 0xff;
+ 		r |= (unsigned int) ((u + ((v - u) * (int) zop_a >> 8)) & 0xff) << k;
+@@ -206,6 +383,8 @@
+ 		break;
+ 	default: break;
+ 	}
++	if (zop_a >= 256 && !zfl_on)
++		return zop_real->bitmap(c, b, x, y, w, h, bg, f);
+ 	if (bw <= 0 || bh <= 0 || (long) bw * bh > 512L * 512 ||
+ 			(t = guit->bitmap->create(bw, bh, BITMAP_NONE)) == NULL)
+ 		return zop_real->bitmap(c, b, x, y, w, h, bg, f);
+@@ -218,12 +397,32 @@
+ 		return zop_real->bitmap(c, b, x, y, w, h, bg, f);
+ 	}
+ 	for (r = 0; r < bh; r++)
+-		for (i = 0; i < bw * 4; i += 4)
++		for (i = 0; i < bw * 4; i += 4) {
+ 			for (k = 0; k < 4; k++) {
+ 				unsigned int v = sp[r * ss + i + k];
+ 				dp[r * ds + i + k] = bitmap_fmt.pma || k == ai ?
+ 						(v * zop_a) >> 8 : v;
+ 			}
++			if (zfl_on) {	/* (patch 0036: the filter's matrix;
++					 * premultiplied: the offset times alpha) */
++				unsigned char *q = dp + r * ds + i;
++				int ri, gi, bi, R, G, B, A = q[ai];
++				int o = bitmap_fmt.pma ? A : 255;
++				zfl_order(ai, &ri, &gi, &bi);
++				R = q[ri]; G = q[gi]; B = q[bi];
++				q[ri] = zfl_ch(zfl[0], zfl[1], zfl[2],
++						zfl[3] / 255 * o, R, G, B);
++				q[gi] = zfl_ch(zfl[4], zfl[5], zfl[6],
++						zfl[7] / 255 * o, R, G, B);
++				q[bi] = zfl_ch(zfl[8], zfl[9], zfl[10],
++						zfl[11] / 255 * o, R, G, B);
++				if (bitmap_fmt.pma) {
++					if (q[ri] > A) q[ri] = A;
++					if (q[gi] > A) q[gi] = A;
++					if (q[bi] > A) q[bi] = A;
++				}
++			}
++		}
+ 	guit->bitmap->set_opaque(t, false);
+ 	guit->bitmap->modified(t);
+ 	e = zop_real->bitmap(c, t, x, y, w, h, bg, f);
+@@ -251,6 +450,7 @@
+ 	.group_end = zop_group_end, .flush = zop_flush, .option_knockout = false,
+ };
+ static struct box *zop_box;		/* (the box being drawn faded) */
++static struct box *zfl_box;		/* (patch 0036: the box being filtered) */
+ static struct box *zsc_box;		/* (the box being drawn scaled) */
+ static struct box *zan_box;		/* (patch 0032: the box being animated) */
+ static float zan_op = -1;		/* (its opacity now; below 0 its own) */
+@@ -2131,6 +2331,7 @@
+  * box drawn where it is laid out). Only the drawing moves: a click finds the
+  * box at its laid-out place */
+ int html_redraw_view_y = INT_MIN;
++static struct rect zroot_clip;          /* (patch 0036: the whole redraw's clip) */
+ static int zsticky_sy = INT_MIN;        /* (the last redraw's scroll, page pixels) */
+ static int zsticky_dyv(const html_content *html, const struct box *b,
+ 		int y_parent, int view);
+@@ -2154,7 +2355,9 @@
+ 			int px, py, bx, by;
+ 			box_coords(b->parent, &px, &py);
+ 			box_coords(b, &bx, &by);
+-			int dy = zsticky_dyv(html, b, py, zsticky_sy);
++			int dy = zsticky_dyv(html, b, py -
++					scrollbar_get_offset(b->parent->scroll_y),
++					zsticky_sy);
+ 			if (dy > 0 && x >= bx && x < bx + b->padding[LEFT] +
+ 					b->width + b->padding[RIGHT] &&
+ 					y >= by + dy && y < by + dy +
+@@ -2175,21 +2378,51 @@
+ 		return y;
+ 	return y - zsticky_find(html, html->layout, x, y);
+ }
++/* (Zenix patch 0036) the nearest scroll container above b (overflow other
++ * than visible), not the root's nor the body's (theirs is the view's) */
++static const struct box *zscroller(const html_content *html,
++		const struct box *b)
++{
++	for (const struct box *q = b->parent; q != NULL; q = q->parent) {
++		if (q == html->layout || q->parent == html->layout ||
++				q->style == NULL || q->type == BOX_INLINE ||
++				q->type == BOX_INLINE_CONTAINER)
++			continue;
++		if (css_computed_overflow_y(q->style) != CSS_OVERFLOW_VISIBLE)
++			return q;
++	}
++	return NULL;
++}
+ static int zsticky_dyv(const html_content *html, const struct box *b,
+ 		int y_parent, int view)
+ {
+ 	css_fixed t = 0;
+ 	css_unit u = CSS_UNIT_PX;
+-	const struct box *p = b->parent;
++	const struct box *p = b->parent, *a;
+ 	if (view != INT_MIN && b->style != NULL && b->type != BOX_TEXT &&
+-			css_computed_position(b->style) == CSS_POSITION_FIXED)
+-		return zsticky_sy > 0 ? zsticky_sy : 0;  /* (fixed: with the view) */
++			css_computed_position(b->style) == CSS_POSITION_FIXED) {
++		/* (fixed: with the view; patch 0036: not with the boxes
++		 * scrolled above it) */
++		int d = zsticky_sy > 0 ? zsticky_sy : 0;
++		for (const struct box *q = p; q != NULL; q = q->parent)
++			d += scrollbar_get_offset(q->scroll_y);
++		return d;
++	}
+ 	if (view == INT_MIN || b->style == NULL || p == NULL ||
+ 			b->type == BOX_TEXT ||
+ 			css_computed_position(b->style) != CSS_POSITION_STICKY ||
+ 			css_computed_top(b->style, &t, &u) != CSS_TOP_SET ||
+ 			u == CSS_UNIT_PCT || u == CSS_UNIT_CALC)
+ 		return 0;
++	if ((a = zscroller(html, b)) != NULL) {
++		/* (patch 0036) inside a scroll container: held below its
++		 * inside's top as drawn, not the view's */
++		int sum = 0;
++		for (const struct box *q = p; q != NULL && q != a;
++				q = q->parent)
++			sum += q->y - scrollbar_get_offset(q->scroll_y);
++		view = y_parent - sum + scrollbar_get_offset(a->scroll_y);
++	}
+ 	int top = FIXTOINT(css_unit_len2device_px(b->style,
+ 			&html->unit_len_ctx, t, u));
+ 	int mt = b->margin[TOP] == INT_MIN ? 0 : b->margin[TOP];
+@@ -2229,6 +2462,20 @@
+ 	if (css_computed_position(b->style) != CSS_POSITION_STATIC &&
+ 			css_computed_z_index(b->style, &z) == CSS_Z_INDEX_SET)
+ 		return true;
++	{	/* (patch 0036) isolation: isolate, a filter, a transform
++		 * (Tailwind's "relative isolate" tab with a "-z-10" pill in
++		 * it: the pill was drawn under the whole page) */
++		lwc_string *t = css_computed_zx(b->style, CSS_ZX_ISOLATION);
++		if (t != NULL && lwc_string_length(t) == 7 &&
++				strncasecmp(lwc_string_data(t), "isolate", 7) == 0)
++			return true;
++		t = css_computed_zx(b->style, CSS_ZX_FILTER);
++		if (t != NULL && strncasecmp(lwc_string_data(t), "none", 4))
++			return true;
++		t = css_computed_zx(b->style, CSS_ZX_TRANSFORM);
++		if (t != NULL && strncasecmp(lwc_string_data(t), "none", 4))
++			return true;
++	}
+ 	return css_computed_opacity(b->style, &op) == CSS_OPACITY_SET &&
+ 			op < INTTOFIX(1);
+ }
+@@ -2365,6 +2612,13 @@
+ 	if (html_redraw_printing && (box->flags & PRINTED))
+ 		return true;
+ 
++	/* (Zenix patch 0036) a fixed box is not cut by the boxes it sits in
++	 * (a scrolled box's overflow): the redraw's own clip */
++	if (box->style != NULL && box->type != BOX_TEXT && zroot_clip.x1 >
++			zroot_clip.x0 && css_computed_position(box->style) ==
++			CSS_POSITION_FIXED)
++		clip = &zroot_clip;
++
+ 	if (box_anim_hook != NULL && box != zan_box && box->style != NULL &&
+ 			box->type != BOX_TEXT && box->type != BOX_INLINE_END &&
+ 			box->type != BOX_INLINE && box->node != NULL) {
+@@ -2457,6 +2711,56 @@
+ 		}
+ 	}
+ 
++	if (box->style != NULL && box != zfl_box && box->type != BOX_TEXT &&
++			box->type != BOX_INLINE_END &&
++			css_computed_zx(box->style, CSS_ZX_FILTER) != NULL) {
++		/* (Zenix patch 0036) filter: the box and what it holds drawn
++		 * through zop_plot with the filter's matrix after any outer
++		 * one's, its opacity() as opacity */
++		int m[12];
++		float fo;
++		lwc_string *t = css_computed_zx(box->style, CSS_ZX_FILTER);
++		if (zfl_parse(lwc_string_data(t), m, &fo)) {
++			const struct plotter_table *real = zop_real;
++			unsigned int a = zop_a;
++			colour under = zop_under;
++			struct box *was = zfl_box;
++			bool on = zfl_on;
++			int keep[12];
++			struct redraw_context c2 = *ctx;
++			bool ok;
++			if (fo <= 0)
++				return true;
++			memcpy(keep, zfl, sizeof keep);
++			if (zfl_on) {	/* (the outer filter after this one) */
++				float f[12];
++				int i;
++				for (i = 0; i < 12; i++)
++					f[i] = (i & 3) == 3 ? keep[i] / 4096.0f /
++						255 : keep[i] / 4096.0f;
++				zfl_mul(m, f);
++			}
++			memcpy(zfl, m, sizeof m);
++			zfl_on = true;
++			if (zop_real == NULL) {
++				zop_real = ctx->plot;
++				zop_under = current_background_color;
++			}
++			zop_a = a * fo;
++			c2.plot = &zop_plot;
++			zfl_box = box;
++			ok = html_redraw_box(html, box, x_parent, y_parent, clip,
++					scale, current_background_color, &c2);
++			zfl_box = was;
++			memcpy(zfl, keep, sizeof keep);
++			zfl_on = on;
++			zop_real = real;
++			zop_a = a;
++			zop_under = under;
++			return ok;
++		}
++	}
++
+ 	if (box->style != NULL && box != zop_box && box->type != BOX_TEXT &&
+ 			box->type != BOX_INLINE_END) {
+ 		/* (Zenix patch 0026) opacity: the box and what it holds
+@@ -3421,6 +3725,7 @@
+ 
+ 	box = html->layout;
+ 	assert(box);
++	zroot_clip = *clip;		/* (patch 0036) */
+ 
+ 	/* The select menu needs special treating because, when opened, it
+ 	 * reaches beyond its layout box.
 diff -ruN a/netsurf/content/handlers/html/script.c b/netsurf/content/handlers/html/script.c
 --- a/netsurf/content/handlers/html/script.c
 +++ b/netsurf/content/handlers/html/script.c
@@ -334,13 +876,80 @@ diff -ruN a/netsurf/content/handlers/html/script.c b/netsurf/content/handlers/ht
  	return DOM_HUBBUB_OK;
  }
  
+diff -ruN a/netsurf/content/handlers/javascript/quickjs/quickjs.c b/netsurf/content/handlers/javascript/quickjs/quickjs.c
+--- a/netsurf/content/handlers/javascript/quickjs/quickjs.c
++++ b/netsurf/content/handlers/javascript/quickjs/quickjs.c
+@@ -279,6 +279,13 @@
+ 		i += n;
+ 	}
+ 
++	if (valid && txt[len] == '\0') {
++		/* (Zenix patch 0036) already ended by a NUL (llcache's
++		 * source and libdom's strings are): used as it is, not
++		 * copied (a shop's 418 KB script) */
++		*outlen = len;
++		return (char *) txt;
++	}
+ 	if (valid) {
+ 		out = malloc(len + 1);
+ 		if (out == NULL)
+@@ -329,7 +336,9 @@
+ 		    name ? name : "<script>", JS_EVAL_TYPE_GLOBAL);
+ 
+ 	qjs_deadline_stop(thread);
+-	free(buf);
++	if ((const uint8_t *) buf != txt &&
++	    (txtlen < 3 || (const uint8_t *) buf != txt + 3))
++		free(buf);
+ 
+ 	if (JS_IsException(v)) {
+ 		qjs_dump_error(thread->ctx);
 diff -ruN a/netsurf/content/llcache.c b/netsurf/content/llcache.c
 --- a/netsurf/content/llcache.c
 +++ b/netsurf/content/llcache.c
-@@ -4171,6 +4171,36 @@
- 	return NSERROR_OK;
- }
+@@ -3109,12 +3109,14 @@
+ 		object->fetch.fetch = NULL;
  
+ 		/* Shrink source buffer to required size */
++		/* (Zenix patch 0036) a NUL after the source, kept: a
++		 * script is compiled from it in place */
+ 		temp = realloc(object->source_data,
+-				object->source_len);
+-		/* If source_len is 0, then temp may be NULL */
+-		if (temp != NULL || object->source_len == 0) {
++				object->source_len + 1);
++		if (temp != NULL) {
++			temp[object->source_len] = '\0';
+ 			object->source_data = temp;
+-			object->source_alloc = object->source_len;
++			object->source_alloc = object->source_len + 1;
+ 		}
+ 
+ 		llcache_object_cache_update(object);
+@@ -3580,7 +3582,8 @@
+ 	if (error != NSERROR_OK)
+ 		return error;
+ 
+-	newobj->source_alloc = newobj->source_len = object->source_len;
++	newobj->source_len = object->source_len;
++	newobj->source_alloc = object->source_len + 1;	/* (patch 0036) */
+ 
+ 	if (object->source_len > 0) {
+ 		newobj->source_data = malloc(newobj->source_alloc);
+@@ -3590,6 +3593,7 @@
+ 		}
+ 		memcpy(newobj->source_data, object->source_data,
+ 				newobj->source_len);
++		newobj->source_data[newobj->source_len] = '\0';
+ 	}
+ 
+ 	if (object->num_headers > 0) {
+@@ -4169,6 +4173,36 @@
+ 	object->fetch.flags |= LLCACHE_RETRIEVE_STREAM_DATA;
+ 
+ 	return NSERROR_OK;
++}
++
 +/* See llcache.h for documentation (Zenix patch 0036) */
 +nserror llcache_handle_release_source(llcache_handle *handle)
 +{
@@ -369,11 +978,9 @@ diff -ruN a/netsurf/content/llcache.c b/netsurf/content/llcache.c
 +	object->fetch.flags |= LLCACHE_RETRIEVE_STREAM_DATA;
 +
 +	return NSERROR_OK;
-+}
-+
+ }
+ 
  /* See llcache.h for documentation */
- nserror llcache_handle_invalidate_cache_data(llcache_handle *handle)
- {
 diff -ruN a/netsurf/content/llcache.h b/netsurf/content/llcache.h
 --- a/netsurf/content/llcache.h
 +++ b/netsurf/content/llcache.h
@@ -395,3 +1002,64 @@ diff -ruN a/netsurf/content/llcache.h b/netsurf/content/llcache.h
   * Invalidate cache data for a low-level cache object
   *
   * \param handle  Handle to invalidate
+diff -ruN a/quickjs/quickjs.c b/quickjs/quickjs.c
+--- a/quickjs/quickjs.c
++++ b/quickjs/quickjs.c
+@@ -1727,6 +1727,13 @@
+     return js_dup(v);
+ }
+ 
++/* (Zenix patch 0036) a function's source is kept for toString() only when it
++ * is at most this long: every function kept its own copy, so a script's text
++ * was held once for each level of nesting (a shop's 1.8 MB of scripts: 2.1 MB
++ * at the load's peak); a longer one's toString() is "function f() { [native
++ * code] }" */
++#define ZQJS_SOURCE_MAX 2048
++
+ static void js_trigger_gc(JSRuntime *rt, size_t size)
+ {
+     bool force_gc;
+@@ -26025,10 +26032,15 @@
+ 
+     /* store the class source code in the constructor. */
+     js_free(ctx, ctor_fd->source);
++    ctor_fd->source = NULL;
+     ctor_fd->source_len = s->buf_ptr - class_start_ptr;
++    if (ctor_fd->source_len > ZQJS_SOURCE_MAX) {    /* (Zenix patch 0036) */
++        ctor_fd->source_len = 0;
++    } else {
+     ctor_fd->source = js_strndup(ctx, (const char *)class_start_ptr, ctor_fd->source_len);
+     if (!ctor_fd->source)
+         goto fail;
++    }
+ 
+     /* consume the '}' */
+     if (next_token(s))
+@@ -37855,9 +37867,13 @@
+             /* the end of the function source code is after the last
+                 token of the function source stored into s->last_ptr */
+             fd->source_len = s->last_ptr - ptr;
++            if (fd->source_len > ZQJS_SOURCE_MAX) {
++                fd->source_len = 0;
++            } else {
+             fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);
+             if (!fd->source)
+                 goto fail;
++            }
+ 
+             goto done;
+         }
+@@ -37893,9 +37909,13 @@
+ 
+         /* save the function source code */
+         fd->source_len = s->buf_ptr - ptr;
++        if (fd->source_len > ZQJS_SOURCE_MAX) {
++            fd->source_len = 0;
++        } else {
+         fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);
+         if (!fd->source)
+             goto fail;
++        }
+ 
+         if (next_token(s)) {
+             /* consume the '}' */

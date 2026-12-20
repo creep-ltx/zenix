@@ -40,6 +40,7 @@
 #include "css/utils.h"
 #include "html/box.h"
 #include "html/box_inspect.h"
+#include "desktop/scrollbar.h"
 #include <dom/dom.h>
 #include "html/html_save.h"
 #ifndef HOST_JS                         /* (zenith-web-js keeps the whole DOM: no slimming, DESIGN D85) */
@@ -666,6 +667,14 @@ static void box_name(struct box *b, char *o, size_t n)
     if (k) dom_string_unref(k);
     if (nm) dom_string_unref(nm);
 }
+static void scroll_box(struct box *b, const char *id, int dy)
+{
+    for (; b; b = b->next) {
+        if (b->id && !strcmp(lwc_string_data(b->id), id) && b->scroll_y)
+            scrollbar_set(b->scroll_y, dy, false);
+        scroll_box(b->children, id, dy);
+    }
+}
 static void dump_wide(struct box *b, int n)
 {
     for (; b; b = b->next) {
@@ -874,6 +883,16 @@ int main(int argc, char **argv)
     if (getenv("KNOCKOUT")) plot.option_knockout = true;
     struct redraw_context ctx = { .interactive = true, .background_images = true, .plot = &plot };
     struct rect clip = { 0, 0, w, h };
+    if (getenv("SCROLLBOX")) {          /* (D114) "ID DY": the box with that id scrolled down DY pixels */
+        char idb[64];
+        int dy = 0;
+        if (sscanf(getenv("SCROLLBOX"), "%63s %d", idb, &dy) == 2) {
+            quiet = true;               /* (the scroll bars are made by a first drawing) */
+            browser_window_redraw(bw, 0, 0, &clip, &ctx);
+            quiet = false;
+            scroll_box(html_get_box_tree(browser_window_get_content(bw)), idb, dy);
+        }
+    }
     if (getenv("SCROLLY")) {            /* (D113) drawn scrolled down SCROLLY pixels, the view's top at 0 */
         extern int html_redraw_view_y;
         int sy = atoi(getenv("SCROLLY"));

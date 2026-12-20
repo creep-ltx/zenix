@@ -129,6 +129,22 @@ ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)
 
 ZX_FUNCS(object_fit, CSS_ZX_OBJECT_FIT)             /* (Zenix patch 0035) */
 ZX_FUNCS(object_position, CSS_ZX_OBJECT_POSITION)
+ZX_FUNCS(filter, CSS_ZX_FILTER)                     /* (Zenix patch 0036) */
+ZX_FUNCS(isolation, CSS_ZX_ISOLATION)
+
+/* (Zenix patch 0036) fill (an inline SVG's paint, zsvg.c): inherited, as text-shadow below */
+css_error css__cascade_fill(uint32_t opv, css_style *style, css_select_state *state)
+{ return zx_cascade(CSS_ZX_FILL, opv, style, state); }
+css_error css__set_fill_from_hint(const css_hint *hint, css_computed_style *style)
+{ (void) hint; return zx_set(style, CSS_ZX_FILL, NULL); }
+css_error css__initial_fill(css_select_state *state)
+{ return zx_set(state->computed, CSS_ZX_FILL, NULL); }
+css_error css__copy_fill(const css_computed_style *from, css_computed_style *to)
+{ return from == to ? CSS_OK : zx_set(to, CSS_ZX_FILL, from->i.zx[CSS_ZX_FILL]); }
+css_error css__compose_fill(const css_computed_style *parent, const css_computed_style *child,
+		css_computed_style *result)
+{ lwc_string *s = child->i.zx[CSS_ZX_FILL];
+  return zx_set(result, CSS_ZX_FILL, s == NULL || s == zx_inherit ? parent->i.zx[CSS_ZX_FILL] : s); }
 
 /* (Zenix patch 0035) text-shadow: inherited, its initial value none (NULL: a clean style takes the parent's) */
 css_error css__cascade_text_shadow(uint32_t opv, css_style *style, css_select_state *state)

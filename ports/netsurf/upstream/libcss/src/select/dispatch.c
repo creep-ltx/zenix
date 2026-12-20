@@ -670,5 +670,17 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
 	{
 		PROPERTY_FUNCS(object_position),
 		0,
+	},
+	{
+		PROPERTY_FUNCS(filter),		/* (Zenix patch 0036) */
+		0,
+	},
+	{
+		PROPERTY_FUNCS(isolation),
+		0,
+	},
+	{
+		PROPERTY_FUNCS(fill),		/* (inherited) */
+		1,
 	}
 };
