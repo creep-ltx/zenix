@@ -1198,7 +1198,11 @@ not in DejaVu Sans (left out): the media controls ⏩-⏺, ⓘ, ❌ ❎ ❓ ❗ 
   program's life: a part's memory is never given back); the glyph table 1,152 bytes; each glyph's coverage w x h
   bytes (at 16 lines ✓ 8 x 8 = 64 bytes, ☰ 11 x 10 = 110; all 164 at 16 lines would be 15.5 KB); each glyph's picture in the
   server w x h x 4 bytes a colour; while a glyph is drawn the first time, 48 KB of work and 6 KB for its samples
-  (given back at once). In FS-UAE (68020): below.
+  (given back at once). In FS-UAE (68020, the whole tools/browser-test.sh): the script page's heading (✓ ☰ at 38
+  lines) read the font (22,912 bytes) and the part (8,364 bytes in memory) in both browsers and drew ✓ 17 x 18 and
+  ☰ 25 x 24 (306 and 600 bytes of coverage); the test's deep page, whose nested lists' markers NetSurf
+  writes as ▪ and ○ (list-style square and circle: until now the 8 x 8 box), drew them at 18 lines (72 and 156
+  bytes); pages without such characters read neither.
 - The PC's render harness measures and paints them the same way (browser-host.c with ZFONTS; browser-render.py draws
   the characters from the font). New render page `symbols`: 88/88/99 % with round 11's build, 94/94/99 % now
   (Firefox takes ⋮ ⋯ from another font, and ⏸ is not in ours).
