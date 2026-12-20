@@ -364,6 +364,9 @@ extern int (*zt_event_hook)(struct dpyev *e);   /* sees every event first (a win
 extern void (*zt_theme_hook)(void);     /* after the theme changed (DPYS_THEME) */
 extern void (*zt_lost_hook)(void);      /* events were lost (a full ring): the program's own windows drawn again */
 int zt_reload(void);
+/* D112 4.7: the look of another program (its "@PROG" lines, not this one's) from now on, reloaded (zenith-look's
+ * sample); 0 or "": this program's own again */
+int zt_look_as(const char *prog);
 #ifdef ZT_PROFILE
 void zt_prof(void);                     /* (UDIAG=-DZT_PROFILE: the kit's reload and drawing, E-clock ticks, said) */
 #endif

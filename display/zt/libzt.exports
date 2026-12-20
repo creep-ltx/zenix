@@ -260,3 +260,4 @@ zt_docview_set
 zt_accept_drops
 zt_rows
 zt_colname
+zt_look_as

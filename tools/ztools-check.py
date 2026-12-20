@@ -328,6 +328,8 @@ def checks(out, serial, tools):
         check("zenith-look: set font-ui Go 12" in log, "look: a font for every program written (font-ui Go 12)")
         check("zenith-look: undo: the settings as they were" in log, "look: Undo put the settings file back")
         check("zenith-look: set @zenith-edit font-ui Go 12" in log, "look: one program's own font (@zenith-edit font-ui)")
+        check("zenith-look: the look now: text 12 lines, zenith-edit" in log,
+              "look: the window drawn in that program's look (zt_look_as: its 12-line text)")
         check("zenith-look: defaults: 42 keys removed for zenith-edit" in log,
               "look: Defaults removed that program's look lines only (42 keys: 20 rows and 22 colours)")
     if "calc" in tools:

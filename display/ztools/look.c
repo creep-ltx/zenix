@@ -418,6 +418,7 @@ static int keyhook(struct dpyev *e)
     return 0;
 }
 static void on_close(struct zt_win *w) { (void)w; quit = 1; }
+static void look_changed(void) { say("the look now: text %d lines, %s", zt_th.font[ZF_UI].size, prog[0] ? prog : "all"); }
 static void sample_pressed(struct zt_w *w) { (void)w; }
 static const char *sample_item(struct zt_w *w, int i)
 {
@@ -454,6 +455,7 @@ int main(int argc, char **argv)
     if (!orig && zerrno != ENOENT) { dprintf(2, "%s: %s: %s\n", ME, spath, zstrerror(-zerrno)); return 1; }
     u32 t0 = sys_hrtime();
     if (zt_open(ME) < 0) { dprintf(2, "%s: %s\n", ME, zwhy("no desktop")); return 1; }
+    if (prog[0]) zt_look_as(prog);      /* (the window and its sample in that program's look) */
     int u = zt_th.unit, sw = 150 * u, sh = 100 * u;
     zx_kit_app(ME, 0, &sw, &sh);
     if (ww <= 0) ww = sw;
@@ -541,6 +543,7 @@ int main(int argc, char **argv)
     win->close = on_close;
     win->focus = cat_l;
     zt_event_hook = keyhook;
+    zt_theme_hook = look_changed;
     themes_read();
     rows_read();
     zt_step(0);

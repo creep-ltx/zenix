@@ -64,8 +64,8 @@ FILES
                 a theme saved here (docs/zenith-themes.md)
 
 NOTES
-    The sample shows the look of every program, also while one program's
-    look is being set. Background pictures, gradients and patterns are set
+    With a PROGRAM the window itself, its sample too, is drawn in that
+    program's look. Background pictures, gradients and patterns are set
     by their lines in the settings file (zenith(1)); the window does not
     list them yet. A program's own lines are read when it starts and when
     the desktop says the look changed.

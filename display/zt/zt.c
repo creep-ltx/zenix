@@ -331,13 +331,14 @@ static void theme_load(void)
     kprof[7] += sys_hrtime() - tf;
 #endif
 }
+static char zt__own[24];               /* (zt_open's name: zt_look_as(0) goes back to it) */
 int zt_open(const char *prog)
 {
     int r = dpy_open(prog);
     if (r < 0)
         return r;
     if (prog && strlen(prog) < sizeof zt__prog)  /* (D112: whose "@NAME" look lines count) */
-        strcpy(zt__prog, prog);
+        strcpy(zt__prog, prog), strcpy(zt__own, prog);
     dpy_batch(65536);                   /* (D70 29: a change is one batch, never seen half drawn) */
     theme_load();
     return 0;
@@ -1784,6 +1785,11 @@ void zt_redraw_all(void)
 {
     for (struct zt_win *z = wins; z; z = z->next)
         damage(z, 0, 0, z->w, z->h);
+}
+int zt_look_as(const char *prog)
+{
+    snprintf(zt__prog, sizeof zt__prog, "%s", prog && *prog ? prog : zt__own);
+    return zt_reload();
 }
 int zt_reload(void)
 {
