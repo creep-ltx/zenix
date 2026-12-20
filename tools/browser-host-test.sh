@@ -1107,6 +1107,17 @@ us=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-ho
 [ "$us" = "box a 0 43 300 63;path 13 0 0 1000000 c03020;" ]
 check $? "inline SVG: <use> of a <symbol> drawn at its box's size; an <svg> without width and height 300 wide" "$us"
 
+# (D117) a theme variable set per body class (.site-B on <body>, read from the page before its <head>'s sheets are
+# converted): the rule naming the body's class is the page's own value; other sites' classes and dark variants not
+cat > "$T/bodycls.html" <<'EOH'
+<!DOCTYPE html><html><head><style>.site-A{--c:#aa0000} .site-B{--c:#00bb00} .site-B [data-theme='dark']{--c:#000000}
+#x{height:10px;background:var(--c)}</style></head><body class="foo site-B"><div id="x"></div></body></html>
+EOH
+bc=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/bodycls.html" 800 2>/dev/null |
+    grep '^rect' | sed -n 2p | cut -d' ' -f6)
+[ "$bc" = "00bb00" ]
+check $? "a variable set by the rule naming <body>'s class (a site's theme), not by other classes' rules" "$bc"
+
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after
 # free, double free or wild free under the sanitizers (libcss freed a parent's bloom filter after a failed selection:

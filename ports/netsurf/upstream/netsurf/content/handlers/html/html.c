@@ -786,12 +786,20 @@ html_process_encoding_change(struct content *c,
  * Process data for CONTENT_HTML.
  */
 
+/* (Zenix patch 0039) the front end's look at a page's text before it is
+ * parsed (zcssvar.c: the classes of <html> and <body>, which choose a site's
+ * theme variables before its <head>'s style sheets are read) */
+void (*html_zpeek_hook)(const char *data, size_t len) = NULL;
+
 static bool
 html_process_data(struct content *c, const char *data, unsigned int size)
 {
 	html_content *html = (html_content *) c;
 	dom_hubbub_error dom_ret;
 	nserror err = NSERROR_OK; /* assume its all going to be ok */
+
+	if (html_zpeek_hook != NULL)
+		html_zpeek_hook(data, size);
 
 	/* (Zenix patch 0037) given to the parser in slices: its input
 	 * buffer takes a whole chunk before it reads any and only grows

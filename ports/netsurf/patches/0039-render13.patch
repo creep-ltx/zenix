@@ -13,6 +13,9 @@ What, in both browsers unless said:
 - quickjs.c: a label that could not be made (out of memory: new_label gives -1) is not used as an index (the
   destructuring of a for-of wrote before the label array, a heap overflow found by AddressSanitizer at the 8 MB
   script cap), and a function whose parse ran out of memory is not resolved.
+- html.c html_process_data: html_zpeek_hook (new), the front end's look at the page's text before it is parsed
+  (zcssvar.c reads the classes of <html> and <body> there, which choose a site's theme variables before its <head>'s
+  style sheets are converted).
 
 diff --git a/libhubbub/src/treebuilder/element-type.c b/libhubbub/src/treebuilder/element-type.c
 index 7e2772c4..c9de6dd4 100644
@@ -141,6 +144,32 @@ index 1fcc3f99..ff55bfaf 100644
  			/* We can dispatch this item in theory */
  			return fetch_dispatch_job(queueitem);
  		}
+diff --git a/netsurf/content/handlers/html/html.c b/netsurf/content/handlers/html/html.c
+index 472be2e8..d208b984 100644
+--- a/netsurf/content/handlers/html/html.c
++++ b/netsurf/content/handlers/html/html.c
+@@ -786,6 +786,11 @@ html_process_encoding_change(struct content *c,
+  * Process data for CONTENT_HTML.
+  */
+ 
++/* (Zenix patch 0039) the front end's look at a page's text before it is
++ * parsed (zcssvar.c: the classes of <html> and <body>, which choose a site's
++ * theme variables before its <head>'s style sheets are read) */
++void (*html_zpeek_hook)(const char *data, size_t len) = NULL;
++
+ static bool
+ html_process_data(struct content *c, const char *data, unsigned int size)
+ {
+@@ -793,6 +798,9 @@ html_process_data(struct content *c, const char *data, unsigned int size)
+ 	dom_hubbub_error dom_ret;
+ 	nserror err = NSERROR_OK; /* assume its all going to be ok */
+ 
++	if (html_zpeek_hook != NULL)
++		html_zpeek_hook(data, size);
++
+ 	/* (Zenix patch 0037) given to the parser in slices: its input
+ 	 * buffer takes a whole chunk before it reads any and only grows
+ 	 * (doubling), so a page read from a file in one chunk of 1.3 MB held
 diff --git a/netsurf/content/handlers/javascript/quickjs/qjs_dom.c b/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
 index 15410b99..60fabd52 100644
 --- a/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
