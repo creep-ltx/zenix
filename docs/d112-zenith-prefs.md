@@ -509,7 +509,7 @@ never follows it.
 `tools/zt-draw-check.py` (host test `zt-draw-check`, in tools/check.sh's host list) finds every function of a Zenith
 program that calls a drawing function directly (`zt_fill`, `zt_text`, `zt_text_fit`, `zt_part`, `zt_icon_draw`,
 `dpy_rtext`, `dpy_textf`, `dpy_fill`, `dpy_rfill`, `dpy_nine`, `dpy_image`, `dpy_box`) and compares the list with
-`tools/zt-draw-allow.txt`: `content` (a content area: stays), `todo` (interface still to convert). A function not
+`tools/zt-draw-allow.list`: `content` (a content area: stays), `todo` (interface still to convert). A function not
 listed fails (new hand-drawn interface), a listed one that no longer draws fails too (the list stays true). Today
 (*measured*, `--count`): 141 functions draw, 37 of them content, **104 to convert (389 calls)**; the todo entries go
 to zero as the programs convert. Not counted: the kit itself (display/zt), the display server and drivers, the tests,

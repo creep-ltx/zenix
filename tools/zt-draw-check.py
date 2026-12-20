@@ -3,7 +3,7 @@
 """Zenith programs are made of ZT classes (the partner 2026-12-19, docs/decisions.md; DESIGN D112,
 docs/d112-zenith-prefs.md 10): only a content area (a web page, a picture, terminal text, a canvas) is drawn by hand,
 inside a ZT class meant for it. This check finds every function of a Zenith program that calls a drawing function
-directly and compares the list with tools/zt-draw-allow.txt:
+directly and compares the list with tools/zt-draw-allow.list:
 
   FILE FUNCTION content   drawing a content area (stays)
   FILE FUNCTION todo      hand-drawn interface still to become ZT classes (the list shrinks to zero)
@@ -66,7 +66,7 @@ def scan():
 
 def allow():
     a = {}
-    for ln in open(os.path.join(ROOT, 'tools/zt-draw-allow.txt')):
+    for ln in open(os.path.join(ROOT, 'tools/zt-draw-allow.list')):
         w = ln.split('#')[0].split()
         if len(w) >= 3:
             a[(w[0], w[1])] = w[2]
@@ -94,7 +94,7 @@ def main():
     bad = 0
     for key, n in sorted(found.items()):
         if key not in a:
-            print('FAIL %s %s: draws by hand (%d calls) and is not in tools/zt-draw-allow.txt: make it ZT classes, or '
+            print('FAIL %s %s: draws by hand (%d calls) and is not in tools/zt-draw-allow.list: make it ZT classes, or '
                   'list it as content if it draws a content area' % (key[0], key[1], n))
             bad += 1
     for key, kind in sorted(a.items()):
