@@ -121,7 +121,7 @@ enum { ZTB_NONE, ZTB_STRETCH, ZTB_TILE, ZTB_CENTRE };    /* (D112) how a class's
  * -> 1 drawn, 0 none (fill the class's colour then) */
 int zt_bg_draw(int win, int cls, int ox, int oy, int ow, int oh, int x, int y, int w, int h);
 enum { ZTS_PICTURE, ZTS_FLAT, ZTS_LINE, ZTS_PLAIN, ZTS_NONE, ZTS_THIN };   /* (D112) a frame's style */
-#define ZT_NSTYLE 5
+#define ZT_NSTYLE 8                     /* (button, field, list, group, scroll bar; step 9: slider, menu, tab) */
 enum { ZS_KEYWORD, ZS_TYPE, ZS_COMMENT, ZS_STRING, ZS_NUMBER, ZS_PREPROC, ZS_SPECIAL, ZS_ADD, ZS_DELETE, ZS_LINE,
        ZS_GUTTER, ZS_N };
 extern const char *const zt_synname[ZS_N];

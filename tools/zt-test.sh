@@ -212,6 +212,8 @@ setline scrollbar 8
 setline window-margin 2
 setline group-gap 3
 setline list-stripes yes
+setline slider-style flat
+setline tab-style line
 reload
 sleep 50
 lookstyle styled
@@ -470,10 +472,11 @@ if p0 and p1:
     check(p1[5:8] == [8, 3, 2], 'look: "scrollbar 8", "group-gap 3", "window-margin 2" (%s)' % p1[5:8])
 sts = {}
 for ln in open(sys.argv[1], errors='replace'):
-    m = re.search(r'ztgallery: lookstyle .* (\w+) stripes (\d)', ln)
+    m = re.search(r'ztgallery: lookstyle .* (\w+) stripes (\d) more (\d) (\d) (\d)', ln)
     if m:
-        sts[m.group(1)] = int(m.group(2))
-check(sts.get('plainstyle') == 0 and sts.get('styled') == 1, 'look: "list-stripes yes" said to the kit (%s)' % sts)
+        sts[m.group(1)] = [int(x) for x in m.groups()[1:]]
+check(sts.get('plainstyle') == [0, 0, 0, 0] and sts.get('styled') == [1, 1, 0, 2],
+      'look: "list-stripes yes", "slider-style flat", "tab-style line" said to the kit, menus left the theme\'s (%s)' % sts)
 bgs = {}
 for ln in open(sys.argv[1], errors='replace'):
     m = re.search(r'ztgallery: lookbg ((?:\d+ ){7})named (\d) (\d) sizes (\d+)x(\d+) (\d+)x(\d+) panel ([0-9a-f]{6}) (\w+)', ln)

@@ -125,7 +125,10 @@ FILES
                 kit's spacing tighter or roomier), row-spacing N (0 to
                 8 lines more in each list, table and menu row),
                 list-stripes yes|no (every second row of a list and a
-                table a shade darker). A line
+                table a shade darker), slider-style, menu-style and
+                tab-style picture|flat|line (sliders, the menus, tabs:
+                the theme's pictures, filled from the colours, or only
+                an edge). A line
                 that starts with @NAME is only for the program NAME
                 (@zenith-edit font-ui go 11); font-ui and font-mono may
                 be given that way too. The panel: panel-height auto|N

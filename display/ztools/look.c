@@ -49,6 +49,9 @@ static const struct row rows[] = {
     { C_FRAMES, K_SEG, 0, "Fields", "frame-field", st_frm, v_frm, 4, 0 },
     { C_FRAMES, K_SEG, 0, "Lists", "frame-list", st_frm, v_frm, 4, 0 },
     { C_FRAMES, K_SEG, 0, "Groups", "frame-group", st_frm, v_frm, 4, 0 },
+    { C_FRAMES, K_SEG, 0, "Sliders", "slider-style", st_btn, v_btn, 3, 0 },
+    { C_FRAMES, K_SEG, 0, "Menus", "menu-style", st_btn, v_btn, 3, 0 },
+    { C_FRAMES, K_SEG, 0, "Tabs", "tab-style", st_btn, v_btn, 3, 0 },
     { C_LISTS, K_SEG, 0, "Row spacing", "row-spacing", st_rs, v_rs, 7, 0 },
     { C_LISTS, K_NUM, 0, "Scroll bar", "scrollbar", 0, 0, 0, "auto (6-32 pixels)" },
     { C_LISTS, K_SEG, 0, "Scroll bars", "scrollbar-style", st_sb, v_sb, 3, 0 },
@@ -283,7 +286,8 @@ static void th_use(struct zt_w *w)
     hup();
 }
 static const char *const lookkey[] = { "font-", "colour-", "background-", "spacing", "row-spacing", "scrollbar",
-                                       "window-margin", "group-gap", "button-style", "frame-", "title-height", 0 };
+                                       "scrollbar-style", "window-margin", "group-gap", "button-style", "frame-",
+                                       "slider-style", "menu-style", "tab-style", "list-stripes", "title-height", 0 };
 static int look_key(const char *l)      /* a look line a theme may carry (not the top bar's: the session's own) */
 {
     for (int i = 0; lookkey[i]; i++) {

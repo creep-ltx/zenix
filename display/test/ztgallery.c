@@ -1164,9 +1164,10 @@ static void command(char *line)
             zt_lk.bgsz[1][0], zt_lk.bgsz[1][1], zt_th.col[ZC_PANEL], n >= 2 ? w[1] : "");
     }
     else if (!strcmp(w[0], "lookstyle")) {     /* D112 step 5: the frames' styles, after the windows were drawn */
-        say("ztgallery: lookstyle %d %d %d %d %d scrollbar %d gap %d margin %d button-picture %d field-picture %d %s stripes %d\n",
+        say("ztgallery: lookstyle %d %d %d %d %d scrollbar %d gap %d margin %d button-picture %d field-picture %d %s stripes %d more %d %d %d\n",
             zt_lk.style[0], zt_lk.style[1], zt_lk.style[2], zt_lk.style[3], zt_lk.style[4], zt_th.scrollbar, zt_th.gap,
-            zt_lk.margin, zt_th.part[ZP_BUTTON].id != 0, zt_th.part[ZP_FIELD].id != 0, n >= 2 ? w[1] : "", zt_lk.stripes);
+            zt_lk.margin, zt_th.part[ZP_BUTTON].id != 0, zt_th.part[ZP_FIELD].id != 0, n >= 2 ? w[1] : "", zt_lk.stripes,
+            zt_lk.style[5], zt_lk.style[6], zt_lk.style[7]);
     }
     else if (!strcmp(w[0], "icons")) {
         icons_win();

@@ -815,7 +815,11 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 - `list-stripes yes|no` (P): every second row of the kit's lists and tables filled a shade darker (the field colour
   14/256 towards the field's text), under the chosen and hovered rows' parts. `zt_lk.stripes` takes a spare byte of
   `struct zt_look` (no size change). zt-test: the kit says it (`lookstyle ... stripes 1`). Look's Lists page has it.
-- Not yet (the rest of step 9): `slider-style`, `menu-style`, `tab-style`.
+- `slider-style`, `menu-style`, `tab-style` `picture|flat|line` (P): three more kinds in the kit's style table
+  (`ZT_NSTYLE` 8, `zt_lk.style[5..7]`: the byte array had room): the slider's track, fill and knob, the menus' card
+  and chosen row, the tabs' bar and tabs drawn from the colours (flat) or as an edge on the window's colour (line),
+  the hovered and chosen pieces keeping their fill. No new code in the drawing: the same flat table as the buttons'.
+  zt-test: the kit says them. Look's Frames page has the three.
 
 ### 11.13 Step 10, first part: zenith-look (2026-12-20)
 

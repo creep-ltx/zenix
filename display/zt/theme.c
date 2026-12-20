@@ -179,7 +179,7 @@ static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (
         return 0;
     }
     static const char *const skey[ZT_NSTYLE] = { "button-style", "frame-field", "frame-list", "frame-group",
-                                                 "scrollbar-style" };
+                                                 "scrollbar-style", "slider-style", "menu-style", "tab-style" };
     for (int k = 0; k < ZT_NSTYLE; k++)  /* (step 5) picture | flat | line | plain (buttons) | none (frames) | thin */
         if (!strcmp(w[0], skey[k])) {
             int st = !strcmp(w[1], "flat") ? ZTS_FLAT : !strcmp(w[1], "line") ? ZTS_LINE :

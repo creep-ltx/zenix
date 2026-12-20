@@ -136,7 +136,9 @@ void zt__styles(const unsigned char *st)
 {
     static const unsigned char parts[ZT_NSTYLE][5] = {    /* (each kind's parts; 0 ends) */
         { ZP_BUTTON, ZP_BUTTON_H, ZP_BUTTON_P, ZP_BUTTON_D, 0 }, { ZP_FIELD, ZP_FIELD_D, ZP_FIELD_F, 0 }, { ZP_LIST, 0 },
-        { ZP_GROUP, 0 }, { ZP_TRACK, ZP_THUMB, ZP_THUMB_H, 0 } };
+        { ZP_GROUP, 0 }, { ZP_TRACK, ZP_THUMB, ZP_THUMB_H, 0 },
+        { ZP_STRACK, ZP_SFILL, ZP_KNOB, ZP_KNOB_H, 0 }, { ZP_MENU, ZP_MENUSEL, 0 },      /* (D112 step 9) */
+        { ZP_TABBAR, ZP_TAB, ZP_TAB_H, ZP_TAB_A, 0 } };
     memcpy(flat, flat0, sizeof flat);
     memset(nopic, 0, sizeof nopic);
     for (int k = 0; k < ZT_NSTYLE; k++) {
@@ -144,7 +146,8 @@ void zt__styles(const unsigned char *st)
         if (st[k] == ZTS_PICTURE)
             continue;
         for (int j = 0; j < 5 && parts[k][j]; j++) {
-            int p = parts[k][j], hot = p == ZP_BUTTON_H || p == ZP_BUTTON_P || p == ZP_FIELD_F || p == ZP_THUMB_H;
+            int p = parts[k][j], hot = p == ZP_BUTTON_H || p == ZP_BUTTON_P || p == ZP_FIELD_F || p == ZP_THUMB_H ||
+                                       p == ZP_SFILL || p == ZP_KNOB_H || p == ZP_MENUSEL || p == ZP_TAB_H || p == ZP_TAB_A;
             nopic[p >> 5] |= 1u << (p & 31);
             if (st[k] == ZTS_LINE && !hot)              /* only the edge, on the window's colour */
                 flat[p][0] = k == 3 ? ZC_GROUP : ZC_WINDOW;
