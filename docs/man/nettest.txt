@@ -64,8 +64,8 @@ DESCRIPTION
               real Amiga's speed)
     hang      prints "hang: waiting" and waits in accept (for ^C)
     listen    a listener on port 7010 with one connection to it and a
-              UDP socket on 127.0.0.1:7011, kept for 30 seconds (for
-              netstat)
+              UDP socket on 127.0.0.1:7011, kept until it is killed (at
+              most 10 minutes; for netstat)
     slip      through SLIP to the PC's test servers (tools/slip-test.sh,
               on 10.0.2.2, or -p ADDR: a PC on the LAN running
               tools/slip-host.py with SLIP_HOST_ADDR, as the A1200
