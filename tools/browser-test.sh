@@ -86,6 +86,8 @@ R=ports/netsurf/upstream/netsurf/resources
     echo "rm /etc/ssl/anchors"; echo "write $T/tls/test.anchors /etc/ssl/anchors"; echo "sif /etc/ssl/anchors mode 0100644"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
     echo "rm /bin/zenith-web"; echo "write ${ZWEB_WEB_ZX:-$B/zenith-web.zx} /bin/zenith-web"; echo "sif /bin/zenith-web mode 0100755"
+    echo "rm /usr/share/fonts/truetype/zenix-symbols.ttf"; echo "write display/ttf/zenix-symbols.ttf /usr/share/fonts/truetype/zenix-symbols.ttf"   # (D116)
+    echo "mkdir /lib/zenith-web"; echo "rm /lib/zenith-web/ttf"; echo "write $B/zenith-web-ttf /lib/zenith-web/ttf"; echo "sif /lib/zenith-web/ttf mode 0100644"   # (D116: its rasteriser part)
     echo "mkdir /lib/zenith-web"; echo "rm /lib/zenith-web/svg"; echo "write $B/zenith-web-svg /lib/zenith-web/svg"; echo "sif /lib/zenith-web/svg mode 0100644"   # (its SVG part, D113)
     echo "rm /bin/zenith-web-js"; echo "write $B/zenith-web-js.zx /bin/zenith-web-js"; echo "sif /bin/zenith-web-js mode 0100755"
     echo "mkdir /usr/share/zenith-web"

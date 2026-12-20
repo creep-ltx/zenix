@@ -104,6 +104,7 @@ enum { ZJS_TIME = 1, ZJS_USER = 2, ZJS_FULL = 3, ZJS_MEMORY = 4 };
 extern size_t zjs_cap;                  /* a runtime's bytes at most */
 extern size_t zjs_stack;                /* a runtime's C stack at most */
 extern unsigned zjs_limit;              /* one script's run at most, ms */
+extern size_t zqjs_source_max;          /* (D116, patch 0038) QuickJS keeps a function's source up to this (script-source) */
 extern unsigned zjs_start_kb;           /* free memory a page's scripts need to start, KB */
 int zjs_event(void);                    /* -> ZJS_* since the last call, 0 none */
 void zjs_stop(void *jsheap);            /* a tab's scripts stopped (bw->jsheap) */
@@ -112,7 +113,8 @@ int zaudio_open(void);                  /* -> the rate, <= 0 none */
 int zaudio_room(void);                  /* -> frames that can be written now without waiting */
 int zaudio_write(const signed char *lr, unsigned frames);   /* interleaved left, right bytes -> 0, <0 gone */
 void zaudio_close(void);
-int zaudio_lead(void);                  /* (D103) the lead's fill in per cent, -1 no stream */
+int zaudio_ahead(void);                 /* (D118) frames taken and not yet played, -1 no stream */
+void zwebaudio_feed(void);              /* (D118, zwebaudio.c) the rendered sound into the stream, from a script's interrupt */
 /* zpopup.c (zenith-web-js, section 18): window.open's new tab, print() saving the page (its natives for runtime.js:
  * zpopup_natives, declared where QuickJS's header is, zwebaudio.c) */
 void zpopup_file_name(const char *title, char *out, size_t room);

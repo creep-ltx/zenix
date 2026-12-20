@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>filter blur and drop-shadow</title><style>
+/* D116 (docs/d94-render.md section 23): blur() and drop-shadow(), drawn cheaply (a box blur of pictures, fills in
+   four steps, the shadow as the box drawn first in its colour) */
+body{font-family:sans-serif;margin:8px} div{width:120px;height:60px;margin:14px;display:inline-block;color:#fff}
+.r{background:#c03020} .b{background:#2050d0}
+#blob{width:160px;height:160px;border-radius:0;background:#e040a0;filter:blur(24px);opacity:.8}
+</style></head><body>
+<div id="b1" class="r" style="filter:blur(4px)">blur 4</div>
+<div id="b2" class="b" style="filter:blur(12px)">blur 12</div>
+<div id="d1" class="r" style="filter:drop-shadow(4px 4px 0 #000)">shadow</div>
+<div id="d2" class="b" style="filter:drop-shadow(0 6px 8px rgba(0,0,0,.5))">soft</div>
+<div id="d3" class="r" style="filter:drop-shadow(2px 2px 2px #2e4b5d) grayscale(1)">both</div>
+<p id="pic" style="filter:drop-shadow(3px 3px 2px #333)"><img src="pic.gif" width="48" height="48"></p>
+<p id="picb" style="filter:blur(3px)"><img src="pic.gif" width="48" height="48"></p>
+<div id="blob"></div>
+</body></html>

@@ -170,8 +170,10 @@ def jspart(hp):
     s += go(h + "jsheavy.html", 1000) + until(600, PAGEBG, "c8e8c8") + ["sleep 5000"] + jsdump("heavy")
     # D90: two pages of the modern-web corpus (tools/tests/browser/modern: each checks itself, its title says
     # "PASS name P/N" and its background turns green); ?slow=60 stretches their time limits for the 68020
-    for name, pg in (("modern-dom", "dom-basics"), ("modern-spa", "spa")):
-        s += go(h + "modern/%s.html?slow=60&trace" % pg, 1000) + until(900, PAGEBG, "30c030") + ["sleep 1000"] + jsdump(name)
+    # (each its own green, spa.html's data-ok: the spa page's wait for dom-basics' green ended at once, and the next
+    # address was typed while spa still loaded: D116; ?ok= too, though the 68k's run showed location.search empty)
+    for name, pg, ok in (("modern-dom", "dom-basics", "30c030"), ("modern-spa", "spa", "20a050")):
+        s += go(h + "modern/%s.html?slow=60&trace&ok=%s" % (pg, ok), 1000) + until(900, PAGEBG, ok) + ["sleep 1000"] + jsdump(name)
     # D90 step 4: canvas 2D (the page checks its pixels and turns green) and Web Audio (a square wave through a
     # ScriptProcessorNode; sndd's state taken while it plays: /root/zw/snd.sh runs play -S into /home/user/snd.txt)
     # (each page its own colour when it passes: a wait for a colour the page before also had ends at once)
@@ -531,6 +533,13 @@ def jschecks(out, lines, req, serial_text):
           "the script page in zenith-web, then F6 handed it to zenith-web-js")
     check(has(j, "zenith-web-js: memory at start") and has(j, "zenith-web-js: title Script page"),
           "zenith-web-js started with the page")
+    # (D116) the symbols font: read at the first character the Go fonts lack (the heading's check and menu bar), each
+    # glyph drawn at its size when first shown
+    sy = [l.strip() for l in w if "symbols: " in l]
+    for l in sy[:4]:
+        print("  " + l)
+    check(has(w, "zenith-web: symbols: zenix-symbols.ttf read") and has(w, "zenith-web: symbols: U+2713 at ") and
+          has(w, "zenith-web: symbols: U+2630 at "), "the symbols font read for the script page's heading, its two glyphs drawn")
     check(has(j, "zenith-web-js: title Timer ran"), "the page's timer ran (its title changed by setTimeout)")
     check(has(j, "zenith-web-js: title Clicked"), "the button's click handler ran (the title)")
     check(has(j, "zenith-web-js: title Name too short"), "the form's script refused the short name")
@@ -596,7 +605,7 @@ def jschecks(out, lines, req, serial_text):
                              ("click", (0xc0, 0x20, 0x80), 8000),
                              ("short", (0xe0, 0xd0, 0xf0), 20000), ("sent", (0xc0, 0xc0, 0x80), 20000),
                              ("heavy", (0xc8, 0xe8, 0xc8), 20000), ("modern-dom", (0x30, 0xc0, 0x30), 20000),
-                             ("modern-spa", (0x30, 0xc0, 0x30), 20000), ("canvas", (0xe0, 0x80, 0x20), 6000),
+                             ("modern-spa", (0x20, 0xa0, 0x50), 20000), ("canvas", (0xe0, 0x80, 0x20), 6000),
                              ("canvas", (0x20, 0xa0, 0xa0), 20000), ("typed", (0xa0, 0x20, 0xa0), 20000),
                              ("report", (0xe6, 0x7e, 0x22), 450), ("report", (0xe7, 0x4c, 0x3c), 300),
                              ("report-tab", (0xb0, 0xe0, 0xc0), 20000), ("report-saved", (0xc8, 0xb8, 0xe0), 20000),

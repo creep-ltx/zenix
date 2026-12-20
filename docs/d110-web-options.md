@@ -77,6 +77,7 @@ language TEXT                en                  adverts block|show    show
 popups yes|no                yes                 cookies keep|session  keep
 referer yes|no               yes                 cache KB              256-4096, 1024
 logins-save yes|no           yes                 logins-fill auto|ask  auto
+script-source yes|no         no (D116, 12.10)
 ```
 
 - **The never list:** `~/.config/zenith-web/logins-never`, one `HOST:PORT` a line (mode 600). It names sites, never a
@@ -142,6 +143,7 @@ Scripts                                     Privacy
  Time a script may run   [5|10|30|60] s        Cache       [256 K|512 K|1 M|2 M|4 M]
  Memory for scripts      [2|4|8|16] MB         [x] Tell sites which page sent me (Referer)
  [x] Pages may open new tabs (pop-ups)
+ [ ] Keep full script source                   (D116, 12.10)
 
 Logins
  [x] Offer to save passwords   [x] Fill in by itself on secure sites
@@ -518,3 +520,15 @@ version 1 file.
 - The infobar's buttons cannot be pressed from the keyboard (the kit's ZW_INFOBAR takes no focus): the login
   question needs the mouse. A kit change for D108's owner, said to the main session.
 - The login patch was renumbered 0034 -> 0036 at the merge (main's D111 and D113 had taken 0034 and 0035 meanwhile).
+
+### 12.10 D116: "Keep full script source"
+
+- Round 11 (docs/d94-render.md section 22) made QuickJS keep a function's source for `Function.prototype.toString()`
+  only when it is at most 2 KB (Zenix patch 0037: every function held its own copy, 2.1 MB of the shop page's peak).
+  A page that reads a long function's text back (rare: some frameworks' feature tests) then sees
+  `function f() { [native code] }`. D116 lowered the default cap to 256 bytes (QuickJS's `zqjs_source_max`: the
+  shop page's JavaScript at its most 5,475 -> 5,133 KB on a 32-bit PC; docs/d94-render.md section 23). The setting **`script-source yes|no`** (default no; zset.c's table) and the Scripts
+  tab's tick "Keep full script source" remove the cap: zweb.c sets QuickJS's `zqjs_source_max` (Zenix patch 0038 made
+  the constant a variable) to no limit when the settings are read, at the start and after a change, so it applies to
+  the next script compiled. tools/host/zset-test.c checks the line; tools/browser-host-test.sh checks a 2.4 KB
+  function's toString() with the setting on (its source) and off (native code). *verified* (the PC tests).

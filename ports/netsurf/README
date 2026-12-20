@@ -86,6 +86,10 @@ patches/   Zenix's patches to that copy, applied in order by tools/netsurf-vendo
            compiling a script in place, a text field's size as Firefox's, a positioned inline box's static place,
            filter, isolation and fill, sticky and fixed boxes inside scrolled boxes, buttons' overflow visible and
            their content centred (D114, d94-render.md section 22).
+           0040 QuickJS faster at a canvas animation's scripts (for-of and destructuring over plain arrays by index,
+           Math calls without frames, let counters and += in place, obj[key] = val's prelude in one op, float keys
+           kept as indexes) and requestAnimationFrame waiting for the sound as long as it gains (D118,
+           docs/d118-cracktro.md).
            The memory patches (slim-*.patch, D85 and D87) sort after these. They cost zenith-web about 6 KB (0010-0012
            nothing).
 gen/       What upstream's own build generates, made once a release by the same script with upstream's generators:

@@ -264,79 +264,25 @@ static bool svg_box(dom_node *n, html_content *content, struct box *box, bool *c
 #include "zt.h"
 
 #define SVGPART "/lib/zenith-web/svg"
-#define PARTMAX (512u << 10)            /* a part file at most (today's is about 40 KB) */
+#include "zpart.h"
 extern const unsigned long zsvgimp_n, zsvgimp_hash;
 extern char *const zsvgimp_tab[];
 static const content_handler *svg_real;
 static int svg_failed;                  /* (said once) */
 static const char *const svg_types[] = { "image/svg", "image/svg+xml" };
 
-static unsigned long be32(const unsigned char *p)
-{
-    return (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16 | (unsigned long)p[2] << 8 | p[3];
-}
-
-/* read, check and relocate the part; 0 or why not */
+/* the part read and started (zpart.c, D116: shared with the symbols font's rasteriser); 0 or why not */
 static const char *part_load(void)
 {
-    int fd = open(SVGPART, O_RDONLY);
-    if (fd < 0)
-        return "cannot be read";
-    struct stat st;
-    unsigned char *f = 0;
-    const char *why = 0;
-    if (fstat(fd, &st) < 0 || st.st_size < 32 || (unsigned long)st.st_size > PARTMAX)
-        why = "is not a part (its size)";
-    else if (!(f = malloc((size_t)st.st_size)))
-        why = "does not fit in memory";
-    else if (read(fd, f, (size_t)st.st_size) != st.st_size)
-        why = "cannot be read";
-    close(fd);
-    unsigned long len = (unsigned long)st.st_size;
-    unsigned long image = 0, mem = 0, entry = 0, nown = 0, nimp = 0;
-    if (!why) {
-        image = be32(f + 4), mem = be32(f + 8), entry = be32(f + 12), nown = be32(f + 16), nimp = be32(f + 20);
-        if (memcmp(f, "ZPT1", 4))
-            why = "is not a part";
-        else if (be32(f + 24) != zsvgimp_n || be32(f + 28) != zsvgimp_hash)
-            why = "was made for another build of zenith-web";
-        else if (image < 4 || image > len - 32 || mem < image || mem > PARTMAX || entry >= image || (entry & 1) ||
-                 nown > (len - 32 - image) / 4 || nimp > (len - 32 - image - 4 * nown) / 8)
-            why = "is damaged (its header)";
-    }
-    unsigned char *b = why ? 0 : malloc(mem);
-    if (!why && !b)
-        why = "does not fit in memory";
-    if (!why) {
-        memcpy(b, f + 32, image);
-        memset(b + image, 0, mem - image);
-        const unsigned char *r = f + 32 + image;
-        for (unsigned long i = 0; i < nown && !why; i++, r += 4) {
-            unsigned long o = be32(r);
-            if (o > image - 4 || (o & 1))
-                why = "is damaged (a relocation)";
-            else
-                *(unsigned long *)(b + o) += (unsigned long)b;
-        }
-        for (unsigned long i = 0; i < nimp && !why; i++, r += 8) {
-            unsigned long o = be32(r), k = be32(r + 4);
-            if (o > image - 4 || (o & 1) || k >= zsvgimp_n)
-                why = "is damaged (a relocation)";
-            else
-                *(unsigned long *)(b + o) += (unsigned long)zsvgimp_tab[k];
-        }
-    }
-    free(f);
-    if (why) {
-        free(b);
+    static const struct zpart_imports imp = { &zsvgimp_n, &zsvgimp_hash, zsvgimp_tab };
+    const char *why;
+    const content_handler *(*start)(void) = (const content_handler *(*)(void))zpart_load(SVGPART, &imp, &why);
+    if (!start)
         return why;
-    }
-    sys3(103, 2, 0, 0);                 /* guest(GUEST_CACHE): the code just written, no stale lines or translations */
-    const content_handler *(*start)(void) = (const content_handler *(*)(void))(void *)(b + entry);
+    zweb_log("svg: the SVG part %s loaded at %p (its entry)", SVGPART, (void *)start);
     svg_real = start();
     if (!svg_real || !svg_real->create)
         return "gave no handler";       /* (its memory stays: code that ran may have kept pointers into it) */
-    zweb_log("svg: the SVG part %s loaded at %p (%lu bytes: code at +%lu)", SVGPART, (void *)b, mem, entry);
     for (unsigned i = 0; i < sizeof svg_types / sizeof *svg_types; i++)
         content_factory_register_handler(svg_types[i], svg_real);
     return 0;

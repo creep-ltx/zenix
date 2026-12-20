@@ -146,16 +146,38 @@ $(NSB)/libnsjs.a: $(NS_JS_OBJS)
 # core (net/http/http.c) and the picture loader (display/lib/imgload.c) built again for the C library
 # (zweb.c is built twice, zweb.o and zweb-js.o below; zslim.c, D85's page slimming, is zenith-web's only: zenith-web-js
 # keeps the whole DOM, its scripts read it)
-NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool zset zlogin
+NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool zset zlogin zpart
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
                -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
-NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
+NS_FE_HDRS := $(wildcard $(NS)/zenix/*.h) display/ttf/ttf.h display/zt/zt.h display/display.h display/proto.h user/usys.h user/socket.h \
               user/zkr.h user/krproto.h display/keys.h \
               net/http/http.h display/imgload.h $(LIBC_HDRS)
-NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o $(NSB)/fe/zkr.o
+NS_FE_OBJS := $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/http.o $(NSB)/fe/imgload.o $(NSB)/fe/imgkind.o $(NSB)/fe/zkr.o $(NSB)/fe/zttfimp.o
 $(NS_FE:%=$(NSB)/fe/%.o) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) $(if $(and $(ZWEB_MEMPROF),$(filter zmem,$*)),-DZWEB_MEMPROF) -c $< -o $@
+# (D116) the symbols font's glyphs (zplot.c): ttf2font's TrueType reader and rasteriser (display/ttf/ttf.c, run once
+# a glyph and size: -Os) as a part of its own, /lib/zenith-web/ttf, loaded at a page's first symbol (zpart.c, as the
+# SVG part below): both browsers hold its import table (zttfimp.c), not the rasteriser
+NS_TTFP_OBJS := $(NSB)/ttfp/ttf.o $(NSB)/ttfp/zttfpart.o    # (the entry not at 0: mkpart.py takes 0 for none)
+$(NSB)/ttfp/zttfpart.o: $(NS)/zenix/zttfpart.c $(NS)/zenix/zttf.h display/ttf/ttf.h $(LIBC_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_BASE) -c $< -o $@
+$(NSB)/ttfp/ttf.o: display/ttf/ttf.c display/ttf/ttf.h $(LIBC_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_BASE) -c $< -o $@
+$(NSB)/ttfpart.elf: $(NS_TTFP_OBJS) link/user.ld
+	$(CC) $(LIBC_PFLAGS) -nostartfiles -T link/user.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
+	    -Wl,-e,zttfpart_start -Wl,--unresolved-symbols=ignore-all -Wl,--no-warn-rwx-segments $(NS_TTFP_OBJS) -o $@
+$(NSB)/ttfpart.names: $(NSB)/ttfpart.elf tools/mkpart.py
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py --names $< $@
+$(NSB)/fe/zttfimp.c: $(NSB)/ttfpart.names tools/mkpart.py
+	tools/mkpart.py --table $< zttfimp $@
+$(NSB)/fe/zttfimp.o: $(NSB)/fe/zttfimp.c
+	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -w -c $< -o $@
+$(BUILD)/zenith-web-ttf: $(NSB)/ttfpart.elf $(NSB)/ttfpart.names tools/mkpart.py tools/check-68020-60.sh
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py $< $(NSB)/ttfpart.names $@
 $(NSB)/fe/http.o: net/http/http.c net/http/http.h $(LIBC_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -c $< -o $@
@@ -240,7 +262,7 @@ $(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o $(NSB
 	    $(NSB)/fe/zslim.o $(NSB)/fe/zsvg-part.o $(NSB)/fe/zsvgimp.o $(NSB)/fe/zcssvar.o $(NS_FE_OBJS) $(NS_NOJS) \
 	    -Wl,--start-group $(NSB)/libnscore.a $(NSB)/libnslibs.a -Wl,--end-group \
 	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
-$(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-68020-60.sh $(BUILD)/zenith-web-svg
+$(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-68020-60.sh $(BUILD)/zenith-web-svg $(BUILD)/zenith-web-ttf
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --ctors $< $@ $(STACK_zenith-web)
 # zenith-web-js: the same with QuickJS (the package zenith-web-js). Its stack: QuickJS may use 160 KB below where a
@@ -253,7 +275,7 @@ $(BUILD)/zenith-web-js.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb-js.o $(NSB)/fe/zjs.o $
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NSB)/fe/zweb-js.o \
 	    $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NSB)/fe/zpopup.o $(NS_AUDIO_OBJS) $(NS_JSCORE_OBJS) $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnsjs.a $(NSB)/libnssvg.a $(NSB)/libnscore.a $(NSB)/libnslibs.a \
 	    -Wl,--end-group $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
-$(BUILD)/zenith-web-js.zx: $(BUILD)/zenith-web-js.uelf tools/mkzexe.py tools/check-68020-60.sh
+$(BUILD)/zenith-web-js.zx: $(BUILD)/zenith-web-js.uelf tools/mkzexe.py tools/check-68020-60.sh $(BUILD)/zenith-web-ttf
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --ctors $< $@ $(STACK_zenith-web-js)
 
@@ -268,3 +290,6 @@ ns-sources:
 	@$(foreach f,$(NS_JSCORE_SRCS),echo "src jscore $(NSC)/$(f)";)
 	@$(foreach f,$(NS_QJS_SRCS),echo "src qjs $(f)";)
 	@$(foreach f,$(NS_SVG_SRCS),echo "src svg $(f)";)
+
+# (D116) the package zenith-web carries the symbols font and its licence (tools/mkzup.py)
+$(BUILD)/pkg/list: display/ttf/zenix-symbols.ttf display/ttf/zenix-symbols.LICENSE

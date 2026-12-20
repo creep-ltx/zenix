@@ -32,6 +32,7 @@
 
 static struct zjsheap {
     struct jsheap *heap;
+    JSRuntime *rt;                      /* (the PC's measure, JSMEM: zjs_memdump) */
     size_t bytes, peak;
     uint64_t run, first;                /* the run (its start_ms) and when it was first interrupted */
 } H[NHEAP];
@@ -125,6 +126,7 @@ JSRuntime *qjs_platform_runtime(struct jsheap *heap)
         h->heap = 0;
         return 0;
     }
+    h->rt = rt;
     JS_SetMaxStackSize(rt, zjs_stack);
     zweb_log("js: runtime made, %lu KB", (unsigned long)(h->bytes >> 10));
     return rt;
@@ -152,6 +154,19 @@ int qjs_platform_thread_ok(struct jsheap *heap)
 
 int qjs_platform_interrupt(struct jsheap *heap, uint64_t ran)
 {
+    /* (D118) QuickJS's polls between interrupts kept to about every 10-40 ms of script, so the sound below is fed in
+     * time on a 68020 as on a PiStorm (patch 0040's zqjs_interrupt_polls: 10,000 at first, 250 at least) */
+    extern int zqjs_interrupt_polls;
+    static uint64_t last;
+    uint64_t now = zweb_clock_us();
+    if (last) {                         /* (a wait between two scripts makes it smaller too: busy, it doubles back) */
+        if (now - last > 40000u && zqjs_interrupt_polls > 250)
+            zqjs_interrupt_polls /= 2;
+        else if (now - last < 10000u && zqjs_interrupt_polls < 10000)
+            zqjs_interrupt_polls *= 2;
+    }
+    last = now;
+    zwebaudio_feed();                   /* (D118) the page's rendered sound into the stream while a frame's script runs */
     /* QuickJS compiles a script before it runs it and is not interrupted while it compiles (lastguide's 525 KB
      * module: minutes on a 68020): the time counts from the first interrupt of a run, so a big script is not stopped
      * before it ever ran; the back end's own deadline is moved with it */
@@ -247,7 +262,8 @@ static int cache_path(char *out, size_t room, const char *name, uint32_t key)
     mkdir(out, 0755);
     snprintf(out, room, "%s/.cache/zenith-web", home);
     mkdir(out, 0700);
-    return snprintf(out, room, "%s/.cache/zenith-web/%s-%s-%08lx.bc", home, name, JS_GetVersion(),
+    /* (D118, "-z40": Zenix patch 0040's opcode and peepholes: another build's bytecode is never read) */
+    return snprintf(out, room, "%s/.cache/zenith-web/%s-%s-z40-%08lx.bc", home, name, JS_GetVersion(),
                     (unsigned long)key) < (int)room ? 0 : -1;
 }
 
@@ -305,3 +321,18 @@ void qjs_platform_console(const char *text)
 
 /* (Zenix patch 0010) getComputedStyle's custom properties: zcssvar.c's table */
 const char *qjs_platform_css_var(const char *name) { return zcssvar_get(name); }
+
+#ifdef HOST_JS
+/* (D116, the PC's front end with JSMEM=1) each runtime's memory by kind, as QuickJS counts it */
+void zjs_memdump(FILE *f)
+{
+    for (int i = 0; i < NHEAP; i++)
+        if (H[i].heap && H[i].rt) {
+            JSMemoryUsage u;
+            JS_ComputeMemoryUsage(H[i].rt, &u);
+            fprintf(f, "jsmem runtime %d: %lu KB counted, %lu KB at the most\n", i, (unsigned long)(H[i].bytes >> 10),
+                    (unsigned long)(H[i].peak >> 10));
+            JS_DumpMemoryUsage(f, &u, H[i].rt);
+        }
+}
+#endif

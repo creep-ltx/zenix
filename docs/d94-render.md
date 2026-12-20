@@ -1158,3 +1158,143 @@ round's); tools/browser-render.sh 49 pages as above (anim's timing only); FS-UAE
 every check passed (the spa page's title too, this time), tools/webopt-test.sh 21 PASS, tools/weblogin-test.sh 13 PASS,
 none failed; the whole tools/browser-test.sh (all its boots) every check passed.
 
+
+## 23. Round 12 (D116, branch d116-render12, 2026-12-20): the symbols font, the shop's layout time and script memory, blur and drop-shadow
+
+The main session's list, in order. Zenix patch **0038** (`ports/netsurf/patches/0038-render12.patch`) holds this
+round's changes to NetSurf; its head says each. The prisjakt.nu copy is round 11's (never committed).
+
+**1. The browser test's race.** tools/browser-test.sh's step 3 waited for the spa page's green while dom-basics'
+green was still on the screen, so it typed the next address while spa still loaded. The modern-web harness now
+passes a page in the colour its `<html data-ok>` names (or `?ok=RRGGBB` in the address): spa.html turns #20a050,
+browser-check.py waits for that and checks its screenshot for it. The run of `ZWEB_ONLY=js` on the first try of this
+round, with the address's `?ok=` alone, showed spa passing in dom-basics' green: **a loading page's scripts read the
+page before's address**. The QuickJS back end took location and document.URL from the window, whose current content
+is still the old page until the new one is ready (`browser_window_access_url`); so `location.search` of spa was
+dom-basics' `?...&ok=30c030` (and dom-basics never saw its `?trace`, the page before it had none). A router reading
+location during the load routes the old address. Now they come from the document's own content (qjs_dom.c
+`qjs_doc_url`, patch 0038; a script element's src is joined to the document's base); a new host check follows a link
+to a second page and reads its own `location.search` and `document.URL` (round 11's build: the first page's).
+
+**2. The symbols font** (the partner's decision: about 100-150 glyphs, free licence, loaded on demand).
+`display/ttf/zenix-symbols.ttf` ("Zenix Symbols", 22,912 bytes) is 164 glyphs of DejaVu Sans 2.37 cut by
+tools/mksymfont.py (fontTools): arrows (the ones Go lacks: ↔ ↕ ↖-↙ ↩ ↪ ↺ ↻ ⇄ ⇆ ⇐-⇕ ⇦-⇩ ➔ ➘-➚ ➜ ➤ ⟵-⟷ ⬅-⬇), checks
+and crosses (✓ ✔ ✕ ✖ ✗ ✘ ☐ ☑ ☒), stars and asterisks (★ ☆ ✦ ✧ ✪ ✯ ✱ ✳ ✶ ✿ ❀), the menu bar ☰, ≡ ⋮ ⋯ and
+the maths pages use as icons, shapes (■ □ ▪ ▫ ▬ ▮ ▲-◅ ◆ ◇ ◈ ◊ ○ ◎ ● ◉ ◐ ◑ ◢-◥ ◯ ⬤), keys (⌂ ⌃ ⌄ ⌘ ⌥ ⌦ ⌫ ⏎ ⏏), ℹ №
+and misc symbols and dingbats (☀ ☁ ☂ ☃ ☎ ☏ ☛ ☞ ☠ ☢ ☹ ☺ ☻ ♀ ♂ ♠-♦ ♥ ♪ ♫ ⚐ ⚑ ⚙ ⚠ ⚡ ⚪ ⚫ ✂ ✆ ✉ ✎ ✏ ✐ ✒ ❤ ❮ ❯
+❰ ❱). Bitstream Vera's licence (DejaVu's changes are public domain) asks a changed font to be renamed: it is, and
+`display/ttf/zenix-symbols.LICENSE` ships in the package zenith-web (`/usr/share/licenses/zenix-symbols`). Wanted but
+not in DejaVu Sans (left out): the media controls ⏩-⏺, ⓘ, ❌ ❎ ❓ ❗ ➕ ➖ ➗ ⬛ ⬜ ⭐ ⭕ (emoji in other fonts).
+- **Only when needed**: the font's code points are compiled into both browsers (`zsymtab.h`, 328 bytes; zsym.h's
+  `zsym_in` looks for the UTF-8 lead byte 0xE2 first). The font and **the TrueType part that draws it**
+  (`/lib/zenith-web/ttf`, 8,724 bytes: ttf2font's reader and rasteriser, display/ttf/ttf.c, a part loaded as the SVG
+  part is: zpart.c, moved out of zsvg.c and shared) are read at the first character of a page's text that the font
+  has; a page without one reads neither.
+- **A glyph at a size only when first shown** (zplot.c): its advance comes from the font's metrics at the text's em
+  (no drawing); its coverage (ttf.c's 4 x 4 samples, a byte a pixel) is made when it is first drawn at that size and
+  kept with its picture in the server, in the text's colour, until 48 others came after it. Not every size displayd
+  keeps, and nothing in displayd changed.
+- **Memory** (read from the code and the files): the font 22,912 bytes and the part 8,724 bytes (once, for the
+  program's life: a part's memory is never given back); the glyph table 1,152 bytes; each glyph's coverage w x h
+  bytes (at 16 lines ✓ 8 x 8 = 64 bytes, ☰ 11 x 10 = 110; all 164 at 16 lines would be 15.5 KB); each glyph's picture in the
+  server w x h x 4 bytes a colour; while a glyph is drawn the first time, 48 KB of work and 6 KB for its samples
+  (given back at once). In FS-UAE (68020, the whole tools/browser-test.sh): the script page's heading (✓ ☰ at 38
+  lines) read the font (22,912 bytes) and the part (8,364 bytes in memory) in both browsers and drew ✓ 17 x 18 and
+  ☰ 25 x 24 (306 and 600 bytes of coverage); the test's deep page, whose nested lists' markers NetSurf
+  writes as ▪ and ○ (list-style square and circle: until now the 8 x 8 box), drew them at 18 lines (72 and 156
+  bytes); pages without such characters read neither.
+- The PC's render harness measures and paints them the same way (browser-host.c with ZFONTS; browser-render.py draws
+  the characters from the font). New render page `symbols`: 88/88/99 % with round 11's build, 94/94/99 % now
+  (Firefox takes ⋮ ⋯ from another font, and ⏸ is not in ours).
+
+**3. "Keep full script source"**: docs/d110-web-options.md 12.10 (the setting `script-source`, the Scripts tab's
+tick; QuickJS's cap became the variable `zqjs_source_max`).
+
+**4. prisjakt.nu with scripts: where the time and the memory go.** Measured on the PC with the 32-bit front ends
+(tools/browser-host-test.sh `HOST_M32=1`), the copy loaded with its scripts:
+- **The time is the layout, not the scripts.** A gprof build: of 9 s, 37 % in `css_unit_len2device_px` (270
+  million calls), 10 % `layout_flex` (4.2 million calls), 6 % `layout_block_context`; the page was laid out 5 times.
+  The scripts: 130 ms of compiling and 2 ms of running in all (the PC's QuickJS). The cause: a flex item stretched
+  to its line's height was laid out again (`layout_flex__place_line_items_cross`), and every level of nested flex
+  rows did so for its items: 2^depth layouts of the innermost boxes. Now an item is laid out again only when its
+  cross size changed, and in a row not at all when it is a plain block (overflow visible) whose children's layout
+  cannot depend on its height (no in-flow child, picture or inline block with a percentage height, min-height or
+  max-height, no positioned child). The page's drawing orders are byte for byte the same; its load on the PC
+  **8.7 -> 1.1 s**.
+- **The memory.** QuickJS's own counts (the PC's new `JSMEM=1`) and the allocation sites at the peak (`MEMSITES=1`
+  with the new `MEMDEPTH=N`, the caller N frames up: zjs.c's allocator hid QuickJS's callers) and a measure of each
+  script (its compile and its run): the page's async chunks (Turbopack) each push a function returning its modules;
+  the 11 KB runtime that takes them ran last (scripts run in document order), so every chunk's compiled modules
+  waited for it, those the page never uses too: 5.1 MB of JavaScript before it ran, 2.4 MB after. NetSurf now runs
+  the ready async scripts **smallest first** (an async script may run whenever it arrives, by the HTML spec): the
+  runtime runs before the big chunks and each chunk's unused modules go as it comes. And the source kept for
+  toString() is cut at **256 bytes** (round 11: 2,048). The peak is now the compiling of the 408 KB chunk. A 650,000-
+  character payload (Next.js' flight data, self.__next_f) is held as one 16-bit string, 1.3 MB, as long as the page.
+  JavaScript at its most (32-bit PC): **6,356 -> 5,133 KB** (the order 5,475, the cap 5,133); the whole load's peak
+  13.3 -> 12.0 MB.
+- **On the 68020** (FS-UAE, 8 MB fast + 16 MB Zorro III, `zenith-web-js -v`, script-time 600, 25 minutes of the
+  machine's time; an emulator's figures): the copy over HTTP (tools/browser-servers.py) was asked for only the page
+  and its first style sheet in 25 minutes, with this round's build and with round 11's alike (a 7-minute run), while
+  the PC's front end asks for all 41 files over HTTP, also from a server that sends 4 KB pieces 2 ms apart; from the
+  disk (file://, as round 11 measured) nothing was logged after the JavaScript runtime was ready, the browser held
+  about 15 MB at the end (1,399 KB free; round 11: 624 KB) and the page was not done. Where the 68020's time goes
+  in that load is not known yet: next round's first item (the kernel's process table, the serial hook 0x1d p, and a
+  -v line for each script compiled and each layout).
+
+**5. The shop's last offsets** (side by side, the copy without scripts; new render page `fields2` with the patterns):
+the search field is a one-row textarea with `min-h-[48px] h-[48px] py-[12px]` and box-sizing border-box: NetSurf
+applied min-height (and max-height) to the content box, so the field was 72 pixels and its text 12 pixels low;
+min-height and max-height are now the border box's with border-box (layout_find_dimensions and
+layout_apply_minmax_height). The search button, absolute at `bottom: 4px` in the field's padded flex box, was
+placed from the content box: an absolute box in a flex container is placed from the padding box, as in a block.
+"Skapa konto": the feature list above it had `line-height: var(--tw-leading, var(--text-body-small--line-height))`
+and Tailwind 4 sets `* { --tw-leading: initial }`; a custom property set to initial is the guaranteed-invalid value,
+so var() takes its fallback (zcssvar.c; it took "initial", line-height normal: 17 pixels a line, not 22). And a
+`<button>` shown as a block, flex or grid box is block-level and as wide as its content (it was an inline block
+whatever its display). fields2: 38/75/99 -> 88/88/100 % in both browsers; the shop's search text and button now
+where Firefox has them (sizes 14/28 -> 16/28 %, pixels 78/72 -> 79/72 %: Firefox runs the page's scripts).
+
+**6. filter's blur() and drop-shadow()** (redraw.c). The first version drew a blurred fill as four steps of its colour
+inside its edge; the partner, from the side by side: not a blur (Firefox spreads it outside the box, about 3 x the
+radius, smoothly, and softens what is inside). Now blur(S) is three box blurs of d pixels, d as the Filter Effects
+spec gives for a standard deviation S (3 S sqrt(2 pi) / 4: close to a Gaussian, reaching 3 d / 2 past the edge), each
+pass a running sum, so it costs the pixels' whatever the blur. A fill is a picture of the rectangle blurred
+(separable: a profile across and one down, blurred three times each, the pixel their product), at most 128 x 128
+pixels (a bigger blur made at a fraction of the size and stretched: it holds no detail), in its colour with the
+opacity as alpha, the last four kept; a picture is copied with room for the blur and blurred premultiplied (at most
+48 source pixels round it, the last four copies of at most 128 x 128 kept: 256 KB); the clip is widened by the reach.
+Text is not blurred (that would need its glyphs drawn off-screen): faded below 3 pixels of blur, left out from 3,
+where Firefox leaves a faint smear. drop-shadow(X Y S COLOUR) draws the box and what it holds first in the shadow's
+colour, moved and blurred the same way (a picture's shadow is its alpha blurred in that colour). The render harness
+now paints a picture's own pixels (browser-host.c's `BMPPIX=1`, set by tools/browser-render.sh; before, a picture was
+its first pixel's colour, so a blurred picture with its clear border read as white). New render page `filter2`:
+pixels 95 % (round 11's build) -> 100 %.
+
+**Sizes** (68k, against this branch's start, round 11's build after D114's merge): zenith-web 1,296,468 ->
+1,308,448 bytes (+11,980: the symbols' measuring and drawing and their table ~3 KB, the part loader ~1 KB, filter's
+blur and shadow ~5.5 KB, layout ~1 KB, the async order ~0.5 KB), zenith-web-js 2,251,580 -> 2,264,796 (+13,216),
+zenith-web-js-fpu 2,215,016 -> 2,226,288 (+11,272); the new parts and files: /lib/zenith-web/ttf 8,724, zenix-symbols.ttf 22,912;
+displayd unchanged (nothing changed there). With the rasteriser linked in (this round's first build) the browsers
+were 8 KB bigger.
+
+**Scores** (52 pages: round 11's 49 and the new symbols, fields2, filter2; boxes / sizes / pixels): every page as it
+was (anim's pixels +-1, its timing); symbols (new) 88/88/99 -> 94/94/99, fields2 (new) 38/75/99 -> 88/88/100,
+filter2 (new) 100/100/95 -> 100/100/100 (both browsers). Means: zenith-web 96/97/99, zenith-web-js 98/99/100. No page
+fell.
+
+**Tests**: tools/browser-host-test.sh 181 PASS, none failed (new: the symbols' advance with and without the font,
+script-source's toString(), the shop's field and buttons (min-height with border-box, an absolute box in a padded
+flex box, a flex <button> block-level, var() past initial), blur's steps and a drop-shadow, a loading page's own
+location; round 11's filter check now expects blur's steps; the vendored tree equals netsurf-vendor.sh's with patch
+0038); tools/host/zset-test.sh 122 passed; tools/browser-render.sh 52 pages (above); tools/zld-host-test.sh 53 PASS;
+FS-UAE: the whole tools/browser-test.sh (all its boots) on the build before the location fix and the real blur: 137
+PASS, one FAIL, the spa page's screenshot in its own colour (spa passed, but its `?ok=` was read from the page before:
+the location bug above); then on the final build tools/browser-test.sh `ZWEB_ONLY=js` 52 PASS (the spa colour too),
+tools/webopt-test.sh 21 PASS, tools/weblogin-test.sh 13 PASS, none failed.
+
+**Next round**, in order: prisjakt.nu on the 68020 (where its time goes there: the kernel's process table by the
+serial hook 0x1d p during the load, and why only the page and its first style sheet are asked for over HTTP);
+QuickJS's compiling (a 408 KB chunk costs ~8 times its size while it compiles: the peak now); the blitter's c2p
+measured on the stock A1200 (round 11's); Firefox's fonts for ⋮ ⋯ and the media controls (⏸ is not in DejaVu Sans:
+Noto Sans Symbols 2, OFL, has them) if pages show them.
+

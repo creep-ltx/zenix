@@ -417,6 +417,10 @@ static bool subst(struct out *o, const char *v, size_t n, struct local *loc, int
         trim(&nm, &nn);
         size_t vn = 0;
         const char *val = nn > 2 ? lookup(nm, nn, loc, nloc, &vn) : 0;
+        if (val && vn == 7 && !strncasecmp(val, "initial", 7))
+            val = 0;                    /* (D116: a custom property set to initial is the guaranteed-invalid
+                                         * value: var() takes its fallback. Tailwind 4's `* { --tw-leading:
+                                         * initial }` made every text-body-small line-height normal) */
         if (val) {
             if (!subst(o, val, vn, loc, nloc, depth + 1)) return false;
         } else if (comma) {

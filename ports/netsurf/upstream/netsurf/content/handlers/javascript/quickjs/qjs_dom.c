@@ -56,6 +56,7 @@
 #include "netsurf/misc.h"
 #include "desktop/gui_internal.h"
 #include "html/private.h"
+#include "content/content_protected.h"	/* (patch 0038: content_get_url) */
 #include "javascript/quickjs/qjs_nomedia.h"    /* (Zenix patch 0004: no media yet) */
 
 #include "javascript/js.h"
@@ -63,6 +64,20 @@
 
 /* runtime.js, embedded at build time */
 #include "quickjs/runtime.js.inc"
+
+/* (Zenix patch 0038) the document's own address: its content's, not the
+ * window's (while a page loads, the window's current content is still the
+ * page before, so location.search, location.href and document.URL of a
+ * loading page's scripts read the last page's address) */
+static struct nsurl *qjs_doc_url(struct jsthread *t)
+{
+	struct nsurl *u = NULL;
+	if (t->htmlc != NULL)
+		u = content_get_url(&t->htmlc->base);
+	if (u == NULL && t->bw != NULL)
+		u = browser_window_access_url(t->bw);
+	return u;
+}
 
 /* property names used for the JS-side bookkeeping */
 #define NSPROP_LISTENERS "__ns_listeners"
@@ -1583,7 +1598,8 @@ static nsurl *qjs_media_src_url(struct jsthread *t, dom_node *node)
 				      &src) != DOM_NO_ERR || src == NULL)
 		return NULL;
 
-	base = browser_window_access_url(t->bw);
+	base = t->htmlc != NULL && t->htmlc->base_url != NULL ?
+			t->htmlc->base_url : qjs_doc_url(t);	/* (0038) */
 	if (base != NULL)
 		nsurl_join(base, dom_string_data(src), &abs);
 	dom_string_unref(src);
@@ -2068,7 +2084,7 @@ doc_get_URL(JSContext *ctx, JSValueConst this_val)
 
 	if (t == NULL || t->bw == NULL)
 		return JS_NewStringLen(ctx, "", 0);
-	url = browser_window_access_url(t->bw);
+	url = qjs_doc_url(t);	/* (0038) */
 	return JS_NewString(ctx, url ? nsurl_access(url) : "");
 }
 
@@ -2489,7 +2505,7 @@ qjs_url_component(JSContext *ctx, nsurl_component part, const char *prefix)
 
 	if (t == NULL || t->bw == NULL)
 		return JS_NewStringLen(ctx, "", 0);
-	url = browser_window_access_url(t->bw);
+	url = qjs_doc_url(t);	/* (0038) */
 	if (url == NULL)
 		return JS_NewStringLen(ctx, "", 0);
 	comp = nsurl_get_component(url, part);
@@ -2560,7 +2576,7 @@ loc_get_protocol(JSContext *ctx, JSValueConst this_val)
 
 	if (t == NULL || t->bw == NULL)
 		return JS_NewStringLen(ctx, "", 0);
-	url = browser_window_access_url(t->bw);
+	url = qjs_doc_url(t);	/* (0038) */
 	if (url == NULL)
 		return JS_NewStringLen(ctx, "", 0);
 	comp = nsurl_get_component(url, NSURL_SCHEME);

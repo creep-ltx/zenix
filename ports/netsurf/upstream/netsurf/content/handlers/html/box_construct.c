@@ -917,6 +917,26 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 			CSS_POSITION_ABSOLUTE &&
 			css_computed_position(box->style) != CSS_POSITION_FIXED)
 		box->type = BOX_BLOCK;
+	/* (Zenix patch 0038) a <button> shown as a block, flex or grid box
+	 * is block-level (on a line of its own), its width its content's as
+	 * Firefox's (layout.c layout_block_find_dimensions): it was an inline
+	 * block whatever its display, beside the next button (a shop's "Skapa
+	 * konto" sat 10 pixels high on a line with an inline neighbour) */
+	else if (box->type == BOX_INLINE_BLOCK && props.node_is_root == false &&
+			box->gadget != NULL &&
+			box->gadget->type == GADGET_BUTTON &&
+			box->style != NULL &&
+			css_computed_float(box->style) == CSS_FLOAT_NONE &&
+			css_computed_position(box->style) !=
+			CSS_POSITION_ABSOLUTE &&
+			css_computed_position(box->style) != CSS_POSITION_FIXED &&
+			(ns_computed_display(box->style, false) ==
+				CSS_DISPLAY_BLOCK ||
+			ns_computed_display(box->style, false) ==
+				CSS_DISPLAY_FLEX ||
+			ns_computed_display(box->style, false) ==
+				CSS_DISPLAY_GRID))
+		box->type = BOX_BLOCK;
 
 	/* (Zenix patch 0027) the element's counters, then its ::before */
 	if (props.node_is_root)

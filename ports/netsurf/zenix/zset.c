@@ -50,6 +50,7 @@ static const struct key K[] = {
     { "cache", T_INT, 0, O(cache_kb), 256, 4096, 0, "1024" },
     { "logins-save", T_BOOL, 0, O(logins_save), 0, 0, 0, "yes" },
     { "logins-fill", T_ENUM, 0, O(logins_fill_auto), 0, 0, "ask auto", "auto" },
+    { "script-source", T_BOOL, 0, O(script_source), 0, 0, 0, "no" },     /* (D116) */
 };
 #define NK ((int)(sizeof K / sizeof K[0]))
 

@@ -29,6 +29,10 @@
 #include "netsurf/bitmap.h"
 #include "zweb.h"
 #include "zfont.h"
+#include "zsym.h"
+#include "zpart.h"
+#include "zttf.h"
+#include "../../../display/ttf/ttf.h"
 
 /* ---- the part being drawn ---- */
 static int P_win = -1, P_x0, P_y0, P_x1, P_y1;     /* the paint area */
@@ -367,6 +371,7 @@ static struct pfont *last_font;
 static plot_font_style_t last_style;
 
 static void wide_forget(int font);
+static void sym_free(void);
 
 /* (D110) the settings' faces: font-mono for monospace, font-serif for serif, font-sans for the others; bold is
  * NAME-medium or NAME-bold when installed, else NAME (Go: go-medium); a face not installed is Go's. Asked once a name
@@ -484,6 +489,7 @@ void zplot_free_fonts(void)
     nfonts = 0;
     wide_forget(-1);
     last_font = 0;
+    sym_free();                         /* (D116: the symbols font and its glyphs too) */
 }
 
 /* the next code point of s at *i (n bytes; a bad byte is itself, as Latin-1) */
@@ -546,6 +552,180 @@ static void wide_forget(int font)       /* a font given back (-1: all): its widt
         }
 }
 
+/* ---- D116 (docs/d94-render.md section 23): the symbols font. A character the Go fonts lack and the symbols font
+ * has (zsym.h) is measured from it and drawn as a small picture: the font (23 KB) and the TrueType part that draws it
+ * (/lib/zenith-web/ttf: ttf.c, 9 KB, zpart.c) are read at the first such character a page has, and a glyph is drawn
+ * at a size (ttf.c's coverage) only when it is first shown, then kept with its picture in the server (in the text's
+ * colour) until SYM_MAX others came after it ---- */
+#define TTFPART "/lib/zenith-web/ttf"
+extern const unsigned long zttfimp_n, zttfimp_hash;
+extern char *const zttfimp_tab[];
+static const struct zttf_api *T_;       /* the part's functions, once read */
+#define SYM_MAX 48
+static struct sglyph {
+    unsigned short cp;
+    unsigned char lines, base;
+    signed char x0;
+    unsigned char w, h, top;
+    unsigned col;                       /* the colour its picture has */
+    int img;                            /* the server's picture, 0 none */
+    unsigned use;
+    unsigned char *cov;                 /* w x h coverage 0-15, a byte a pixel */
+} syms[SYM_MAX];
+static struct ttf sym_t;
+static unsigned char *sym_d;
+static int sym_state;                   /* 0 not read, 1 read, -1 cannot be */
+static unsigned sym_use;
+static long sym_bytes;                  /* (-v) the coverage kept */
+/* (displayd's smooth text: coverage to alpha, gamma 1.2) */
+static const unsigned char sym_gamma[16] = { 0, 27, 48, 67, 85, 102, 119, 135, 151, 167, 182, 197, 212, 226, 241, 255 };
+
+static int sym_open(void)
+{
+    if (sym_state)
+        return sym_state > 0;
+    sym_state = -1;
+    if (!T_) {
+        static const struct zpart_imports imp = { &zttfimp_n, &zttfimp_hash, zttfimp_tab };
+        const char *why;
+        const struct zttf_api *(*start)(void) = (const struct zttf_api *(*)(void))zpart_load(TTFPART, &imp, &why);
+        if (!start || !(T_ = start())) {
+            zweb_log("symbols: " TTFPART " %s: the characters drawn as boxes", start ? "gave nothing" : why);
+            return 0;
+        }
+    }
+    FILE *f = fopen(TTF_DIR ZSYM_FILE, "rb");
+    if (!f) {
+        zweb_log("symbols: " TTF_DIR ZSYM_FILE " not there: the characters drawn as boxes");
+        return 0;
+    }
+    long n = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (n > 0 && n <= (256L << 10) && fseek(f, 0, SEEK_SET) == 0 && (sym_d = malloc((size_t)n)) &&
+        fread(sym_d, 1, (size_t)n, f) == (size_t)n) {
+        const char *why = T_->open(&sym_t, sym_d, (unsigned)n);
+        if (!why) {
+            sym_state = 1;
+            zweb_log("symbols: %s read, %ld bytes", ZSYM_FILE, n);
+        } else
+            zweb_log("symbols: %s: %s", ZSYM_FILE, why);
+    }
+    fclose(f);
+    if (sym_state < 0) {
+        free(sym_d);
+        sym_d = 0;
+    }
+    return sym_state > 0;
+}
+/* cp's advance in 1/64 pixel at lines, or -1 (the font cannot be read, or lacks it) */
+static int sym_adv64(int lines, unsigned cp)
+{
+    if (!sym_open())
+        return -1;
+    unsigned gi = T_->index(&sym_t, cp);
+    int a, l;
+    if (!gi || T_->hmetrics(&sym_t, gi, &a, &l))
+        return -1;
+    return zsym_a64(a, sym_t.upem, zsym_em64(lines));
+}
+static void sym_drop(struct sglyph *g)
+{
+    if (g->img) {
+        dpy_flush();                    /* (the queued orders that draw it first, as up_free) */
+        dpy_image_free(g->img);
+    }
+    sym_bytes -= (long)g->w * g->h;
+    free(g->cov);
+    memset(g, 0, sizeof *g);
+}
+static void sym_free(void)
+{
+    for (int i = 0; i < SYM_MAX; i++)
+        if (syms[i].use)
+            sym_drop(&syms[i]);
+    free(sym_d);
+    sym_d = 0;
+    sym_state = 0;
+}
+/* cp's glyph at lines (base: the baseline's line), drawn the first time -> it, or 0 */
+static struct sglyph *sym_glyph(int lines, int base, unsigned cp)
+{
+    struct sglyph *g = 0, *old = &syms[0];
+    for (int i = 0; i < SYM_MAX; i++) {
+        if (syms[i].use && syms[i].cp == cp && syms[i].lines == lines && syms[i].base == base) {
+            syms[i].use = ++sym_use;
+            return &syms[i];
+        }
+        if (syms[i].use < old->use)
+            old = &syms[i];
+    }
+    if (!sym_open() || lines > TTF_MAXH)
+        return 0;
+    unsigned gi = T_->index(&sym_t, cp);
+    struct ttf_grey *gr = malloc(sizeof *gr);
+    void *work = malloc(TTF_WORK);
+    int em = zsym_em64(lines);
+    if (gi && gr && work && !T_->grey(&sym_t, gi, em, em, lines, base, work, gr)) {
+        g = old;
+        if (g->use)
+            sym_drop(g);
+        int area = gr->w * gr->h;
+        g->cov = area ? malloc((size_t)area) : 0;
+        if (area && !g->cov)
+            g = 0;
+        else {
+            for (int y = 0; y < gr->h; y++)
+                for (int x = 0; x < gr->w; x++)
+                    g->cov[y * gr->w + x] = (gr->cov[y * ((gr->w + 1) / 2) + (x >> 1)] >> (x & 1 ? 0 : 4)) & 15;
+            g->cp = (unsigned short)cp;
+            g->lines = (unsigned char)lines;
+            g->base = (unsigned char)base;
+            g->x0 = (signed char)gr->x0;
+            g->w = (unsigned char)gr->w;
+            g->h = (unsigned char)gr->h;
+            g->top = (unsigned char)gr->top;
+            g->use = ++sym_use;
+            sym_bytes += (long)gr->w * gr->h;
+            zweb_log("symbols: U+%04X at %d lines drawn (%d x %d; %d kept, %ld bytes)", cp, lines, gr->w, gr->h,
+                     (int)(sym_use < SYM_MAX ? sym_use : SYM_MAX), sym_bytes);
+        }
+    }
+    free(work);
+    free(gr);
+    return g;
+}
+static void image_at(int id, int iw, int ih, int x, int y);
+/* the glyph of cp drawn with its pen at x, the line's top at top, in fg (0xAARRGGBB) */
+static void sym_draw(struct pfont *pf, unsigned cp, int x, int top, unsigned fg)
+{
+    int lines = pf->size > 0 ? pf->size : pf->f.height;
+    struct sglyph *g = sym_glyph(lines, pf->f.baseline, cp);
+    if (!g || !g->w || !g->h)
+        return;
+    if (!g->img || g->col != fg) {
+        if (g->img) {
+            dpy_flush();
+            dpy_image_free(g->img);
+            g->img = 0;
+        }
+        unsigned *px = malloc((size_t)g->w * g->h * 4);
+        if (!px)
+            return;
+        unsigned a0 = fg >> 24, r = fg >> 16 & 255, gg = fg >> 8 & 255, b = fg & 255;
+        for (int i = 0; i < g->w * g->h; i++) {
+            unsigned a = sym_gamma[g->cov[i]] * a0 / 255;
+            px[i] = a << 24 | (r * a / 255) << 16 | (gg * a / 255) << 8 | b * a / 255;
+        }
+        g->img = dpy_image_argb(g->w, g->h, px);
+        free(px);
+        if (g->img <= 0) {
+            g->img = 0;
+            return;
+        }
+        g->col = fg;
+    }
+    image_at(g->img, g->w, g->h, x + g->x0, top + g->top);
+}
+
 /* (D93) NetSurf lays the page out in CSS pixels and draws it at the desktop's scale (zweb.c sets its scale option):
  * the layout measures with the font the drawing will use (the size times the scale) and takes its widths divided by
  * the scale, so what is measured is what is drawn and one set of fonts serves both. Widths in halves of a CSS pixel
@@ -580,6 +760,11 @@ static int fs_k(const plot_font_style_t *fs, struct pfont *pf, int drawn)
  * TA_FRAC rule); without fractions its width * 64 */
 static int cp_w64(struct pfont *pf, const char *s, size_t at, size_t len, unsigned cp, int k)
 {
+    if (cp >= 0x2000 && cp < 0x3000 && zsym_is(cp)) {     /* (D116) from the symbols font */
+        int a = sym_adv64(pf->size > 0 ? pf->size : pf->f.height, cp);
+        if (a >= 0)
+            return zp_frac() ? zfont_step(a, k) : (a + 32) >> 6 << 6;
+    }
     int w = cp_width(pf, s, at, len, cp);
     if (!zp_frac())
         return w * 64;
@@ -677,6 +862,36 @@ static void frac_run(struct pfont *pf, int k, int x, int top, unsigned fg, const
     }
 }
 
+/* (D116) a run with characters of the symbols font: the text between them as runs, each of them its picture */
+static void sym_run(struct pfont *pf, int k, int x, int top, unsigned fg, const char *s, size_t n)
+{
+    int pen = 0, seg_pen = 0;
+    size_t seg = 0;
+    for (size_t i = 0; i < n; ) {
+        size_t at = i;
+        unsigned cp = next_cp(s, n, &i);
+        int w = cp_w64(pf, s, at, i - at, cp, k);
+        if (cp >= 0x2000 && cp < 0x3000 && zsym_is(cp)) {
+            if (at > seg) {
+                if (zp_caps & DPYCAP_FRAC)
+                    frac_run(pf, k, x + ((seg_pen + 32) >> 6), top, fg, s + seg, at - seg);
+                else
+                    dpy_rtext(P_win, &pf->f, x + (seg_pen >> 6), top, fg, 0, 0, s + seg, (int)(at - seg));
+            }
+            sym_draw(pf, cp, x + ((pen + 32) >> 6), top, fg);
+            seg = i;
+            seg_pen = pen + w;
+        }
+        pen += w;
+    }
+    if (n > seg) {
+        if (zp_caps & DPYCAP_FRAC)
+            frac_run(pf, k, x + ((seg_pen + 32) >> 6), top, fg, s + seg, n - seg);
+        else
+            dpy_rtext(P_win, &pf->f, x + (seg_pen >> 6), top, fg, 0, 0, s + seg, (int)(n - seg));
+    }
+}
+
 static nserror p_text(const struct redraw_context *ctx, const plot_font_style_t *fs, int x, int y, const char *s,
                       size_t n)
 {
@@ -716,7 +931,9 @@ static nserror p_text(const struct redraw_context *ctx, const plot_font_style_t 
         w += cp_w64(pf, s, at, e - at, cp, k);
     }
     if (e > i && !(fs->letter_spacing | fs->word_spacing)) {
-        if (zp_caps & DPYCAP_FRAC)
+        if (zsym_in(s + i, e - i) && sym_open())
+            sym_run(pf, k, x, top, fg, s + i, e - i);
+        else if (zp_caps & DPYCAP_FRAC)
             frac_run(pf, k, x, top, fg, s + i, e - i);
         else
             dpy_rtext(P_win, &pf->f, x, top, fg, 0, 0, s + i, (int)(e - i));
@@ -727,7 +944,10 @@ static nserror p_text(const struct redraw_context *ctx, const plot_font_style_t 
         for (size_t q = i; q < e; ) {
             size_t at = q;
             unsigned cp = next_cp(s, n, &q);
-            dpy_rtext(P_win, &pf->f, fx >> 10, top, fg, 0, 0, s + at, (int)(q - at));
+            if (cp >= 0x2000 && cp < 0x3000 && zsym_is(cp) && sym_open())
+                sym_draw(pf, cp, fx >> 10, top, fg);
+            else
+                dpy_rtext(P_win, &pf->f, fx >> 10, top, fg, 0, 0, s + at, (int)(q - at));
             fx += (cp_w64(pf, s, at, q - at, cp, k) << 4) + spacing(fs, cp);
         }
     }

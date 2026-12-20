@@ -2781,10 +2781,12 @@ var rafStart = ns.now();
 var rafQ = [], rafSeq = 0, rafTimer = 0, rafLast = 0;
 function rafRun() {
 	rafTimer = 0;
-	/* (Zenix patch 0030) the page's sound first: while its lead is under half full (__ns.audioBehind, the front end's)
-	 * the frame waits, at most two seconds, so a slow machine drops pictures rather than sound */
+	/* (Zenix patch 0030) the page's sound first: while it is behind (__ns.audioBehind, the front end's) the frame
+	 * waits, so a slow machine drops pictures rather than sound (patch 0040: as long as the sound gains; the front end
+	 * lets a picture through when it does not, no longer this file's two seconds, shorter than a 68020's frame) */
 	var now = ns.now();
-	if (ns.audioBehind && now - rafLast < 2000 && ns.audioBehind()) { rafTimer = setTimeout(rafRun, 100); return; }
+	var w = ns.audioBehind ? ns.audioBehind() : 0;   /* (patch 0040: how long to wait, ms; true from an older front end) */
+	if (w) { rafTimer = setTimeout(rafRun, w > 1 ? w : 100); return; }
 	rafLast = now;
 	var q = rafQ, t = now - rafStart;
 	rafQ = [];

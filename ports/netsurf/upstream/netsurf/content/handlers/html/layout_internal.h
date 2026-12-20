@@ -701,6 +701,12 @@ static inline void layout_find_dimensions(
 			/* Inadmissible */
 			*max_height = -1;
 		}
+		/* (Zenix patch 0038) with box-sizing: border-box a max- and a
+		 * min-height are the border box's, as a height is (Tailwind's
+		 * min-h-[48px] on a padded field made it 72 pixels tall) */
+		if (*max_height > 0)
+			layout_handle_box_sizing(unit_len_ctx, box,
+					available_width, false, max_height);
 	}
 
 	if (min_height) {
@@ -723,6 +729,9 @@ static inline void layout_find_dimensions(
 			/* Inadmissible */
 			*min_height = 0;
 		}
+		if (*min_height > 0)	/* (Zenix patch 0038, as max-height) */
+			layout_handle_box_sizing(unit_len_ctx, box,
+					available_width, false, min_height);
 	}
 
 	for (i = 0; i != 4; i++) {

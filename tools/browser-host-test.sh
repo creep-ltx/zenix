@@ -348,6 +348,13 @@ login app app/jsapp.html "xy 40 70|type testare|key ret|wait 300|xy 40 110|type 
 check $? "a script-made login form (React's way): both fields typed, Return pressed" "$(tail -3 "$T/login-app.err")"
 login bad app/jsapp.html "xy 40 70|type testare|xy 40 110|type fel|wait 300|click Logga in|wait 1000"
 check $? "the script-made login form with a wrong password" "$(tail -3 "$T/login-bad.err")"
+# (D116, patch 0038) a page's scripts read its own address while it loads: location.search and document.URL of the
+# second page, reached by a link (the window still showed the first: they read the first page's address)
+printf '<!DOCTYPE html><html><head><title>A</title></head><body><a href="locb.html?x=1">go</a></body></html>' > "$P/loca.html"
+printf '<!DOCTYPE html><html><head><title>B</title><script>document.title = "S[" + location.search + "] U[" + document.URL.split("/").pop() + "]";</script></head><body>b</body></html>' > "$P/locb.html"
+login loc loca.html "click go|wait 500"
+grep -q '^title S\[?x=1\] U\[locb.html?x=1\]' "$T/login-loc.txt"
+check $? "a loading page's location.search and document.URL are its own, not the page before's" "$(grep '^title' "$T/login-loc.txt" | tail -1)"
 # (D110, docs/d110-web-options.md 10) saved logins: a plain form (tools/tests/browser/login.html) sent natively, the
 # bar answered by a step ("answer N"); the stand-in keyring (tools/host/zlogin-host.c) in $T/fakekr, outside the home
 # (kept across these runs): a password found under the home is a leak
@@ -588,6 +595,20 @@ print(("PASS " if ok else "FAIL ") + "the swap forced: every value right, only t
 sys.exit(0 if ok else 1)
 EOP
 [ $? = 0 ] || fail=1
+# D118 (patch 0040, docs/d118-cracktro.md): QuickJS's fast paths (for-of and array destructuring over a plain array
+# without an iterator object; Math.round/min/max/pow... called without a frame) compute what the language says:
+# tools/tests/browser/qjs-fast.js (holes, length changes in a walk, break/throw/return, generators and yield*, a
+# replaced iterator, next or Symbol.iterator, an observed Iterator.prototype.return; Math with -0, NaN, coercions;
+# let/const updated in place and their TDZ; obj[key] = val's order, keys as floats) run by QuickJS alone (tools/host/qjs-run.c, under the sanitizers) against
+# QuickJS's results before the patch (node's, but for two lines the file names)
+mkdir -p "$T/qjs"
+cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_PLATFORM_CLOCK -o "$T/qjs/qjs-run" \
+    tools/host/qjs-run.c $U/quickjs/quickjs.c $U/quickjs/libregexp.c $U/quickjs/libunicode.c $U/quickjs/dtoa.c -lm \
+    2>"$T/qjs/cc.log"
+check $? "QuickJS alone built (qjs-run)" "$(grep -m3 -E 'error|undefined' "$T/qjs/cc.log")"
+ASAN_OPTIONS=detect_leaks=0 timeout 120 "$T/qjs/qjs-run" tools/tests/browser/qjs-fast.js > "$T/qjs/out.txt" 2>&1
+cmp -s "$T/qjs/out.txt" tools/tests/browser/qjs-fast.expect
+check $? "QuickJS's array walks, Math calls, let updates and element stores give the results they gave before" "$(diff "$T/qjs/out.txt" tools/tests/browser/qjs-fast.expect | head -4)"
 # Section 18 (patch 0013): a month summary's patterns (jsreport.html, made-up figures): a grid of auto-fit columns
 # whose items are flex columns of a <span> label and a <strong> number (each a flex item of its own: the label above
 # the number), a badge (an inline with padding and a background) and a small button in a header bar, each painted
@@ -948,7 +969,7 @@ sb=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" SCROLLY=0 "SCROLLBOX=sc 120" time
     "file://$T/scrbox.html" 800 2>/dev/null | grep '^rect' | grep 'c02040\|203060\|e0e0f0' | tr ' ' , | tr '\n' ';')
 [ "$sb" = "rect,0,20,784,90,e0e0f0;rect,0,100,784,236,e0e0f0;rect,0,20,784,50,c02040;rect,0,300,100,320,203060;" ]
 check $? "inside a scrolled box: a sticky header at the box's top after what scrolls under it, a fixed box where the view puts it" "$sb"
-# (D114, patch 0037) filter: grayscale, invert, brightness, opacity() on a box's colours (blur is not drawn)
+# (D114, patch 0037) filter: grayscale, invert, brightness, opacity() on a box's colours (D116: and blur)
 cat > "$T/filter.html" <<'EOH'
 <!DOCTYPE html><html><head><style>body{margin:0} div{height:20px}</style></head><body>
 <div style="background:#c03020;filter:grayscale(100%)"></div><div style="background:#2050d0;filter:invert(1)"></div>
@@ -957,8 +978,11 @@ cat > "$T/filter.html" <<'EOH'
 EOH
 fl=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/filter.html" 800 2>/dev/null |
     grep '^rect' | awk '$3 < 120 && $4 - $2 == 800 { print $6 }' | tr '\n' ' ')
-[ "$fl" = "ffffff 4d4d4d dfaf2f 601810 df978f c03020 c03020 " ]
-check $? "filter: grayscale, invert, brightness and opacity() drawn on the box's colours, blur and none as the box" "$fl"
+# (D116: blur(2px) is a picture of the box blurred, reaching 6 pixels past it: d = 4, 3 d / 2)
+blb=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/filter.html" 800 2>/dev/null |
+    grep '^bitmap' | cut -d' ' -f2-5)
+[ "$fl" = "ffffff 4d4d4d dfaf2f 601810 df978f c03020 " ] && [ "$blb" = "-6 74 812 32" ]
+check $? "filter: grayscale, invert, brightness and opacity() drawn on the box's colours, blur as a blurred picture, none as the box" "$fl / $blb"
 # (D114) logical properties as a left-to-right page has them (zcssvar.c: Tailwind 4's px-*, py-*, mx-auto), a
 # negative z-index inside an isolate box drawn over that box's background, an SVG's CSS fill
 cat > "$T/logical.html" <<'EOH'
@@ -1022,6 +1046,52 @@ bs=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host-js" "
     grep '^title' | tail -1)
 [ "$bs" = "title len 0 k 7 ts function(){return 1} long true 300" ]
 check $? "a 17 KB inline script's text emptied once run (its global kept), toString() of a short function its source, of a long one native code" "$bs"
+# (D116) the setting script-source: every function's source kept, the long one's toString() its text
+mkdir -p "$T/ssrc/.config/zenith-web" && echo "script-source yes" > "$T/ssrc/.config/zenith-web/settings"
+bs2=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T/ssrc" timeout 60 "$T/browser-host-js" "$PWD/$R" "file://$T/bigscript.html" 800 2>/dev/null |
+    grep '^title' | tail -1)
+[ "$bs2" = "title len 0 k 7 ts function(){return 1} long false 300" ]
+check $? "script-source yes: a long function's toString() its source, not native code" "$bs2"
+
+# (D116) the symbols font: a character the Go fonts lack (here a menu bar and a check) takes its advance from
+# display/ttf/zenix-symbols.ttf, as zplot.c measures it (ZSYM=0: Go's box, 8 pixels, as before)
+printf '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;font-size:14px} span{display:inline-block}</style></head><body><span id="m">\xe2\x98\xb0\xe2\x9c\x93</span> <span id="t">ab</span></body></html>' > "$T/sym.html"
+sy=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZFONTS="$PWD/display/ttf" BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/sym.html" 800 2>/dev/null | grep '^box [mt] ' | cut -d' ' -f2,5 | tr '\n' ' ')
+sy0=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" ZFONTS="$PWD/display/ttf" ZSYM=0 BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/sym.html" 800 2>/dev/null | grep '^box [mt] ' | cut -d' ' -f2,5 | tr '\n' ' ')
+[ "$sy" = "m 25 t 16 " ] && [ "$sy0" = "m 17 t 16 " ]
+check $? "the symbols font: a menu bar and a check measured from it (25 pixels at 14 px; 17, two boxes, without it)" "$sy / $sy0"
+
+# (D116, patch 0038) a shop's search field and buttons: min-height with box-sizing border-box is the border box's (a
+# padded one-row textarea was 72 pixels, not 48), an absolute box in a padded flex container is placed from its
+# padding box (bottom: 4px), a <button> shown as flex is block-level and as wide as its content, and a custom
+# property set to initial makes var() take its fallback (Tailwind 4's * { --tw-leading: initial })
+cat > "$T/fields.html" <<'EOH'
+<!DOCTYPE html><html><head><style>*{box-sizing:border-box;margin:0;padding:0} body{font-size:16px}
+#w{position:relative;display:flex;flex-direction:column;padding:4px 0;height:56px;width:400px}
+#q{min-height:48px;height:48px;padding:12px 24px;line-height:24px;width:100%;resize:none}
+#g{position:absolute;right:4px;bottom:4px;width:48px;height:48px}
+#b{display:flex;padding:10px 20px;font-size:14px;line-height:20px} #c{display:inline-block}
+:root{--lh:22px} *{--tw-leading:initial} #p{line-height:var(--tw-leading,var(--lh))}
+</style></head><body><div id="w"><textarea id="q" rows="1"></textarea><span id="g"></span></div>
+<button id="b" type="button"><span>Skapa konto</span></button><span id="c">x</span><p id="p">a</p></body></html>
+EOH
+fb=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/fields.html" 800 2>/dev/null |
+    grep '^box [qgbcp] ' | cut -d' ' -f2- | tr ' ' , | tr '\n' ';')
+echo "$fb" | grep -q '^q,0,4,400,48;g,348,4,48,48;b,0,56,[0-9]*,[0-9]*;c,0,9[0-9],[0-9]*,[0-9]*;p,0,[0-9]*,800,22;$' &&
+    [ "$(echo "$fb" | cut -d';' -f3 | cut -d, -f4)" -lt 200 ]
+check $? "min-height border-box, an absolute box in a padded flex box, a flex <button> block-level and fit, var() past initial" "$fb"
+
+# (D116, patch 0038) filter's blur() and drop-shadow(): a blurred fill as a picture of it blurred (three box blurs of
+# d = 15 pixels for 8px, reaching 23 past the box), a drop-shadow as the box drawn first in its colour, moved
+cat > "$T/blur.html" <<'EOH'
+<!DOCTYPE html><html><head><style>body{margin:0} div{width:100px;height:40px}
+#a{background:#c03020;filter:blur(8px)} #b{background:#2050d0;filter:drop-shadow(4px 6px 0 #000000);margin-top:40px}</style></head>
+<body><div id="a"></div><div id="b"></div></body></html>
+EOH
+bl=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/blur.html" 800 2>/dev/null |
+    grep -E '^(rect|bitmap)' | sed 1d | cut -d' ' -f1-6 | tr '\n' ';')
+[ "$bl" = "bitmap -23 -23 146 86 ffffff;rect 4 86 104 126 000000;rect 0 80 100 120 2050d0;" ]
+check $? "filter blur(): a fill as a blurred picture reaching past the box; drop-shadow(): the box in its colour, moved, under it" "$bl"
 
 # (D111) memory running out at every point of a styled page's load (MEMCAP: the host's allocator refuses a request that
 # would take it past the cap, as Zenix's memory ends; the caches are emptied after it as zweb.c does): no use after

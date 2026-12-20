@@ -95,6 +95,7 @@ static int *ival(const char *key)      /* an int setting's place in S (the kinds
     K("font-min-size", font_min); K("zoom", zoom); K("pictures", pictures); K("animations", animations);
     K("adverts", adverts_block); K("logins-save", logins_save); K("logins-fill", logins_fill_auto);
     K("script-time", script_time); K("script-memory", script_memory); K("cache", cache_kb);
+    K("script-source", script_source);
 #undef K
     return 0;
 }
@@ -417,6 +418,8 @@ static struct zt_w *page_scripts(void)
     segment(r, 2, "script-memory");
     r = row(p, "");
     check(r, 2, "popups", "Pages may open new tabs (pop-ups)");
+    r = row(p, "");                     /* (D116: off, a function's source over 256 bytes is not kept: memory) */
+    check(r, 2, "script-source", "Keep full script source");
     return p;
 }
 

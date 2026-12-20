@@ -164,12 +164,26 @@ void browser_host_sites(void)
             printf("psite %#lx %lld %ld\n", (unsigned long)((char *)ms_ptab[i].pc - &__executable_start),
                    ms_ptab[i].bytes, ms_ptab[i].n);
 }
+/* (D116) MEMDEPTH=N: the caller N frames further up named instead (zjs.c's zmalloc hides QuickJS's callers: 3 names
+ * them), through the C library's backtrace() */
+#include <execinfo.h>
+static int ms_depth = -1;
+static void *ms_pc(void *pc)
+{
+    if (ms_depth < 0) ms_depth = getenv("MEMDEPTH") ? atoi(getenv("MEMDEPTH")) : 0;
+    if (ms_depth > 0 && ms_depth < 14) {
+        void *b[16];
+        int n = backtrace(b, ms_depth + 2);
+        if (n == ms_depth + 2) return b[ms_depth + 1];
+    }
+    return pc;
+}
 void *__wrap_malloc(size_t n)
 {
     if (!mc_room(n)) return NULL;
     void *p = __real_malloc(n);
     if (p) mc_live += (long long)malloc_usable_size(p);
-    if (ms_get()) ms_new(p, n, __builtin_return_address(0));
+    if (ms_get()) ms_new(p, n, ms_pc(__builtin_return_address(0)));
     return p;
 }
 void *__wrap_calloc(size_t n, size_t m)
@@ -178,7 +192,7 @@ void *__wrap_calloc(size_t n, size_t m)
     if (!mc_room(n * m)) return NULL;
     void *p = __real_calloc(n, m);
     if (p) mc_live += (long long)malloc_usable_size(p);
-    if (ms_get()) ms_new(p, n * m, __builtin_return_address(0));
+    if (ms_get()) ms_new(p, n * m, ms_pc(__builtin_return_address(0)));
     return p;
 }
 void __wrap_free(void *p)
@@ -195,7 +209,7 @@ void *__wrap_realloc(void *p, size_t n)
     if (q || !n) mc_live += (long long)(q ? malloc_usable_size(q) : 0) - (long long)was;
     if (ms_get() && (q || !n)) {
         ms_gone(p);
-        if (q) ms_new(q, n, __builtin_return_address(0));
+        if (q) ms_new(q, n, ms_pc(__builtin_return_address(0)));
     }
     return q;
 }
@@ -401,6 +415,8 @@ static struct gui_layout_table layout = { .width = l_width, .position = l_positi
 struct zf { struct ttf t; unsigned char *d; int hi, lo; struct { int lines, em64; int adv[256], a64[256]; } c[8]; int nc; };
 static int zfrac = 1;                   /* (D107) zplot.c's 1/64 pixel and stretch (a server with DPYCAP_FRAC); ZFRAC=0 off */
 static struct zf zfs[3];                /* go, go-medium, go-mono */
+#include "zsym.h"
+static struct zf zsym;                  /* (D116) the symbols font (zenix-symbols.ttf), read with the Go fonts */
 static int zq = 2;
 static bool zf_load(struct zf *f, const char *dir, const char *name)
 {
@@ -471,6 +487,14 @@ static int zf_cw(const plot_font_style_t *fs, const char *s, size_t n, size_t *i
     int kk = zfrac ? zfont_stretch((long)fs->size * zq / 2, PLOT_STYLE_RADIX, lines) : 2048;
     if (c < 256) return c == 0xAD ? 0 : zfrac ? zfont_step(t[256 + c], kk) : t[c] * 64;   /* (D102: a soft hyphen
                                                  * takes no room, as zplot.c; t + 256: the a64 table) */
+    if (c >= 0x2000 && c < 0x3000 && zsym_is(c) && zsym.d) {     /* (D116) the symbols font's, as zplot.c */
+        unsigned g = ttf_index(&zsym.t, c);
+        int a, l;
+        if (g && !ttf_hmetrics(&zsym.t, g, &a, &l)) {
+            int a64 = zsym_a64(a, zsym.t.upem, zsym_em64(lines));
+            return zfrac ? zfont_step(a64, kk) : (a64 + 32) >> 6 << 6;
+        }
+    }
     int w = zf_adv(&zfs[fs->family == PLOT_FONT_FAMILY_MONOSPACE ? 2 : fs->weight >= 600 ? 1 : 0], *em, c) * 64;
     return zfrac ? zfont_step(w, kk) : w;
 }
@@ -617,7 +641,13 @@ static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x,
     }
     if (f & BITMAPF_REPEAT_X) { w = hclip.x1 - hclip.x0; x = hclip.x0; }   /* (D106: the tiles as one) */
     if (f & BITMAPF_REPEAT_Y) { h = hclip.y1 - hclip.y0; y = hclip.y0; }
-    printf("bitmap %d %d %d %d %06x\n", x, y, w, h, px0);
+    if (b && b->px && getenv("BMPPIX") && b->w * b->h <= 160 * 160 && !(f & (BITMAPF_REPEAT_X | BITMAPF_REPEAT_Y))) {
+        /* (D116) the picture's own pixels too, RGBA in hex, for the render harness (browser-render.sh sets it) */
+        printf("bitmap %d %d %d %d %06x %d %d ", x, y, w, h, px0, b->w, b->h);
+        for (long i = 0; i < (long)b->w * b->h * 4; i++) printf("%02x", b->px[i]);
+        printf("\n");
+    } else
+        printf("bitmap %d %d %d %d %06x\n", x, y, w, h, px0);
     if (b && b->px && getenv("BMPDUMP")) {      /* (D103) the picture's own pixels as a PPM, and how many are lit */
         static int nd;
         char fn[512];
@@ -824,6 +854,8 @@ int main(int argc, char **argv)
     if (argc > 3) page_w = atoi(argv[3]);
 #ifdef HOST_JS
     zset_read(&zweb_set, 0);            /* (D110: the settings, as zweb.c reads them; HOME's, else the defaults) */
+    zqjs_source_max = zweb_set.script_source ? (size_t)-1 : 256;     /* (D116: script-source, as zweb.c) */
+    if (getenv("ZQJS_SOURCE_MAX")) zqjs_source_max = (size_t)atol(getenv("ZQJS_SOURCE_MAX"));    /* (a measure) */
 #endif
 #ifndef HOST_JS
     if (!getenv("ZSLIM_OFF") && !getenv("ZSLIM_NOHOOK"))
@@ -845,6 +877,8 @@ int main(int argc, char **argv)
             printf("error fonts\n");
             return 1;
         }
+        if (!getenv("ZSYM") || *getenv("ZSYM") != '0')     /* (D116; ZSYM=0: without it, as before) */
+            if (!zf_load(&zsym, getenv("ZFONTS"), "zenix-symbols")) zsym.d = 0;
         if (getenv("SCALE")) zq = atoi(getenv("SCALE")) / 50;
         if (zq < 2) zq = 2;
         t.layout = &zlayout;
@@ -923,6 +957,12 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (browser_host_measure)
         browser_host_measure("drawn");
+#ifdef HOST_JS
+    if (getenv("JSMEM")) {              /* (D116) QuickJS's memory by kind after the load */
+        void zjs_memdump(FILE *f);
+        zjs_memdump(stdout);
+    }
+#endif
     if (getenv("MEMSITES")) {
         printf("live %lld KB\n", mc_live >> 10);
         browser_host_sites();

@@ -36,8 +36,15 @@ struct sndinfo {
     unsigned period, rate;                      /* the stream's (a2), or 0 */
     unsigned underruns;                         /* of every stream since the server started */
     unsigned freech;                            /* the channels free, a mask (bit n: channel n) */
+    /* (D118, size >= SNDINFO_D118) a PCM stream's place, named in a2 (zeroes for none or a frames stream), so a client
+     * that must never wait in SND_WRITE (a browser: its window would stop) need not work it out from the clock */
+    unsigned room;                              /* frames it takes now without holding the write */
+    unsigned ahead;                             /* frames taken and not yet played */
+    unsigned half;                              /* frames a half */
+    unsigned late;                              /* its gaps: halves sealed before the client's bytes came */
 };
 #define SNDINFO_FIRST 32
+#define SNDINFO_D118 48
 /* SND_STATE's answer, for the tests (not frozen): DMACONR, and per channel what sndd last wrote and how often it saw
  * the request bit */
 struct sndchstate { unsigned short per, vol; unsigned lc, len, irqs, owner; };     /* owner: the stream, 0 free */

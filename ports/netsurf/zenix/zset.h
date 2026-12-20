@@ -27,6 +27,7 @@ struct zset {
     int pictures, animations, adverts_block;
     int cache_kb;                       /* NetSurf's memory cache, KB 256-4096 */
     int logins_save, logins_fill_auto;  /* saved logins (section 6): asked; filled by themselves on https */
+    int script_source;                  /* (D116) every function's source kept for toString() (else at most 256 bytes) */
 };
 
 void zset_defaults(struct zset *s);

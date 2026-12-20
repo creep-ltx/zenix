@@ -54,7 +54,7 @@ int main(int argc, char **argv)
         { "font-min-size 7", 1 }, { "font-min-size 12", 1 }, { "font-min-size 13", 0 }, { "zoom 150", 1 },
         { "zoom 125", 0 }, { "zoom 50", 0 }, { "zoom 250", 0 }, { "cache 256", 1 }, { "cache 4097", 0 },
         { "cache -5", 0 }, { "cache 12x", 0 }, { "javascript yes", 1 }, { "javascript maybe", 0 },
-        { "cookies session", 1 }, { "cookies none", 0 }, { "adverts block", 1 }, { "logins-fill ask", 1 },
+        { "cookies session", 1 }, { "cookies none", 0 }, { "adverts block", 1 }, { "logins-fill ask", 1 }, { "script-source yes", 1 }, { "script-source all", 0 },
         { "home https://example.org/", 1 }, { "home ", 0 }, { "home two words", 0 },
         { "search https://e.example/?q=%s", 1 }, { "search https://e.example/?q=", 0 },
         { "search https://e.example/?q=%s&x=%s", 0 }, { "search ftp://e.example/%s", 0 },

@@ -24,6 +24,30 @@ def font(idx, lines):
     return _fonts[k]
 
 
+# (D116) the symbols font's code points (ports/netsurf/zenix/zsymtab.h) and the font, at the text's em
+SYMS = set(int(v, 16) for v in re.findall(r"0x([0-9A-F]{4})", open(os.path.join(os.path.dirname(os.path.abspath(
+    __file__)), "../ports/netsurf/zenix/zsymtab.h")).read().split("{", 1)[1]))
+
+
+def symfont(lines):
+    k = ("sym", lines)
+    if k not in _fonts:
+        _fonts[k] = ImageFont.truetype(os.path.join(FONTS, "zenix-symbols.ttf"), max(1, round(lines * UPEM / SPAN)))
+    return _fonts[k]
+
+
+def runs(text):
+    """text cut where it goes from the main font to the symbols font: (run, from the symbols font)"""
+    out = []
+    for ch in text:
+        sym = ord(ch) in SYMS
+        if out and out[-1][1] == sym:
+            out[-1][0] += ch
+        else:
+            out.append([ch, sym])
+    return out
+
+
 def boxes(path):
     b = {}
     if not os.path.exists(path):
@@ -63,7 +87,16 @@ def raster(path, png, w):
             elif p[0] == "bitmap":
                 x, y, bw, bh = (int(v) for v in p[1:5])
                 x0, y0, x1, y1 = max(x, clip[0]), max(y, clip[1]), min(x + bw, clip[2]), min(y + bh, clip[3])
-                if x1 > x0 and y1 > y0:
+                if x1 > x0 and y1 > y0 and len(p) > 8 and bw > 0 and bh > 0:
+                    # (D116) the picture's own pixels (BMPPIX), stretched and laid over what is under it
+                    pic = Image.frombytes("RGBA", (int(p[6]), int(p[7])), bytes.fromhex(p[8])).resize((bw, bh), Image.BILINEAR)
+                    layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
+                    layer.paste(pic, (x, y))
+                    m = Image.new("L", im.size, 0)
+                    ImageDraw.Draw(m).rectangle([x0, y0, x1 - 1, y1 - 1], fill=255)
+                    lay = Image.composite(layer, Image.new("RGBA", im.size, (0, 0, 0, 0)), m)
+                    im.paste(Image.alpha_composite(im.convert("RGBA"), lay).convert("RGB"))
+                elif x1 > x0 and y1 > y0:
                     dr.rectangle([x0, y0, x1 - 1, y1 - 1], fill="#" + p[5])
             elif p[0] == "disc" and len(p) > 4:     # (D106: round dots)
                 x, y, rr = (int(v) for v in p[1:4])
@@ -109,7 +142,11 @@ def raster(path, png, w):
                     sub = im.crop(clip) if clip[2] > clip[0] and clip[3] > clip[1] else None
                     if sub is not None:
                         d2 = ImageDraw.Draw(sub)
-                        d2.text((x - clip[0], y - clip[1]), m[6], font=t, fill="#" + m[5], anchor="ls")
+                        tx = x - clip[0]
+                        for run, sym in runs(m[6]):   # (D116: the symbols font's characters from it, as zplot.c)
+                            f2 = symfont(zf[1]) if sym else t
+                            d2.text((tx, y - clip[1]), run, font=f2, fill="#" + m[5], anchor="ls")
+                            tx += f2.getlength(run)
                         im.paste(sub, clip[:2])
         except (ValueError, IndexError):
             pass
