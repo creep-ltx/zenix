@@ -16,6 +16,9 @@ What, in both browsers unless said:
 - html.c html_process_data: html_zpeek_hook (new), the front end's look at the page's text before it is parsed
   (zcssvar.c reads the classes of <html> and <body> there, which choose a site's theme variables before its <head>'s
   style sheets are converted).
+- quickjs.c zqjs_trim_fd (new): a function whose parse is done has its byte code, labels and variables given the
+  room they use (they stay until the whole script is compiled; a buffer grows by half again): a shop page's script
+  peak 5,133 -> 4,920 KB on a 32-bit PC.
 
 diff --git a/libhubbub/src/treebuilder/element-type.c b/libhubbub/src/treebuilder/element-type.c
 index 7e2772c4..c9de6dd4 100644
