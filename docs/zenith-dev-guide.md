@@ -97,9 +97,13 @@ kept in one line. Flags: `ZWF_GROW` (takes spare room), `ZWF_FILL` (as wide or t
 | inline bar | `zt_infobar()`, `zt_info(w, kind, text, buttons, n, fn)` | messages in the window, never a requester |
 | canvas | `zt_canvas(w, h, paint, input)` | your own drawing (section 4) |
 | file chooser | `zt_choose(title, dir, name, save, done)` | a window of its own; `done(path)` or `done(0)` |
+| document view | `zt_docview(paint, input, fn)`, `zt_docview_set(w, total, top)` | a canvas with the kit's scroll bar: a page, a text (D112) |
 
 Changing a widget: `zt_settext`, `zt_set` (a value, a list's choice, a tab), `zt_setcount` (a list's rows),
-`zt_enable`, `zt_draw` (draw it again). Menus: `zt_menu(win, text)` puts them in the panel; `win->menu` gets the
+`zt_enable`, `zt_draw` (draw it again), `zt_rows(w, n)` (a list or a table n rows high, for small windows), and for a
+table's marked rows and dragging rows out (D112): `w->mark`, `w->marked`, `w->dragout`. Files dropped on a window:
+`zt_accept_drops(win, fn)`. A window shown in other sizes over time (a chooser, then a result): close it and open
+another window on another root tree (`zt_close`, `zt_window_at` at the place you read before). Menus: `zt_menu(win, text)` puts them in the panel; `win->menu` gets the
 picks. Keys no widget took: `win->key(win, code)`.
 
 The examples show each: `list` (a list, a field, Add and Remove), `canvas`, `form` (checks, radios, a slider, a field,
@@ -119,6 +123,15 @@ Zenith draws only what changed, and every program follows the same three rules:
    `zt_lk.bar`, `zt_lk.status`. A `struct zt_theme` of your own (for `zt_theme_read`) is fine: it never grows; the
    kit's newer values are in `zt_lk`, which only the kit allocates. Then the three
    themes (Daylight, Heritage, Undercity) and the scales 1, 1.5 and 2 are right without a line of your own.
+
+**The look is the user's (D112).** Fonts, spacing, the frames' styles, the colours, background pictures and the
+window decorations come from the user's settings (`zenith-look(1)`, `zenith(1)`) and the theme; a program made of
+the kit's widgets follows every one of them without a line of its own, also when they change while it runs (the kit
+reads them again at `DPYS_THEME`; `zt_theme_hook` tells your program after). Lines starting `@NAME` are for the
+program that opened the kit as NAME (`zt_open(NAME)`): give your program its own name there. In a canvas, draw the
+background with the kit's colours (or `zt_bg_draw` for the class's picture) and blend text (`bg` -1) so a background
+picture shows. `tools/zt-draw-check.py` lists every function that calls a drawing primitive outside a canvas:
+Zenith's own programs keep that list at zero (docs/d112-zenith-prefs.md 10).
 
 Drawing calls for a canvas: `zt_fill(win, x, y, w, h, rgb)`, `zt_text(win, font, x, y, fg, bg, s, n)` (bg -1: none),
 `zt_textw(font, s, n)`, `zt_part(win, part, x, y, w, h)` (the theme's pictures), `zt_icon` and `zt_icon_draw`.

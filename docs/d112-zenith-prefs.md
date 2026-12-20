@@ -867,3 +867,7 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   made. The log says "the style sent again (no pictures) in N ms".
 - zsession-test: the panel's two lines and SIGHUP take that path (its check).
 - Not yet: the start cost measured on the A1200 (the second half of step 11).
+- Step 12, the developer guide's part (2026-12-20): docs/zenith-dev-guide.md 3 and 4 say the new widgets and calls
+  (the document view, `zt_rows`, a table's marks and drag out, `zt_accept_drops`, windows per state) and that the look
+  is the user's (`@NAME` lines follow `zt_open`'s name, `zt_theme_hook`, `zt_bg_draw`, blended text, the draw check).
+  The pictures for the partner wait for the test runs' screenshots.
