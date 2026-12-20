@@ -879,3 +879,10 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   (the document view, `zt_rows`, a table's marks and drag out, `zt_accept_drops`, windows per state) and that the look
   is the user's (`@NAME` lines follow `zt_open`'s name, `zt_theme_hook`, `zt_bg_draw`, blended text, the draw check).
   The pictures for the partner wait for the test runs' screenshots.
+
+### 11.15 A canvas drawn once a pass (2026-12-20)
+
+- `zt_draw` and `zt_draw_part` on a canvas (a document view too) no longer draw at once: they add the area to the
+  window's damage, drawn at the end of the pass. Several asks in one pass (zt_docview_set, then the program's own
+  zt_draw, as zenith-pdf did) draw once. Found in ztools-test's log: zenith-pdf rendered its first page three times
+  before it was shown (about 6.5 s each in FS-UAE) and twice after a find or a zoom. Other widgets still draw at once.
