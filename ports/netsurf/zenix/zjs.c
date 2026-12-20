@@ -154,6 +154,7 @@ int qjs_platform_thread_ok(struct jsheap *heap)
 
 int qjs_platform_interrupt(struct jsheap *heap, uint64_t ran)
 {
+    zwebaudio_feed();                   /* (D118) the page's rendered sound into the stream while a frame's script runs */
     /* QuickJS compiles a script before it runs it and is not interrupted while it compiles (lastguide's 525 KB
      * module: minutes on a 68020): the time counts from the first interrupt of a run, so a big script is not stopped
      * before it ever ran; the back end's own deadline is moved with it */

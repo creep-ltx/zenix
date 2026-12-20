@@ -8,8 +8,9 @@
 #   - the page's first frame drawn by this QuickJS has node's checksum (the fast paths of Zenix patch 0040 compute
 #     what the language says), from the title ("sum ok");
 #   - the sound server's gaps (play -S's underruns) did not grow between 30 s after the start and the end;
-#   - the browser never waited in snd_write ("audio: ... 0 ms waiting for the sound server" in every -v figure:
-#     sndd's SND_INFO answers what fits, D118) and was never late after the first 30 s;
+#   - the browser never waited in snd_write ("audio: ... 0 writes waited" in every -v figure: sndd's SND_INFO
+#     answers what fits, D118) and was never late after the first 30 s (the page's frames there take seconds of
+#     script: the ring of rendered sound is fed to sndd from the scripts' interrupt meanwhile);
 #   - at least FLOOR (default 6) frames drawn after the start, from the title's count.
 # usage: tools/browser-anim-test.sh   (ZENIX_SERIAL, ZENIX_OUT, ZENIX_FAST as the other tests; SECS, FLOOR)
 cd "$(dirname "$0")/.." || exit 1
@@ -65,7 +66,7 @@ secs = int(sys.argv[1])
 spec = importlib.util.spec_from_file_location("bc", "tools/browser-check.py"); bc = importlib.util.module_from_spec(spec)
 sys.argv = ["browser-check.py"]; spec.loader.exec_module(bc)
 s = ["wait zenix:/# 150", "sleep 2"] + bc.send("sh /root/zw/setup.sh") + ["wait setup-done 120"]
-s += bc.send("/bin/ztgallery -fb %dx%dx4 -s /root/zw/s.txt" % (bc.W, bc.H)) + ["wait zenith: leaving %d" % (secs * 3 + 2000), "sleep 8"]
+s += bc.send("ZWEB_ANIMLOG=1 /bin/ztgallery -fb %dx%dx4 -s /root/zw/s.txt" % (bc.W, bc.H)) + ["wait zenith: leaving %d" % (secs * 3 + 2000), "sleep 8"]
 s += ["shot end"]
 print("\n".join(s))
 EOP
@@ -88,9 +89,9 @@ u1=$(sed -n 's/.* \([0-9]*\) underrun(s).*/\1/p' "$OUT/snd1.txt" 2>/dev/null)
 u2=$(sed -n 's/.* \([0-9]*\) underrun(s).*/\1/p' "$OUT/snd2.txt" 2>/dev/null)
 [ -n "$u1" ] && [ -n "$u2" ] && [ "$u1" = "$u2" ]
 check $? "no gap in the sound from 30 s on (sndd's underruns ${u1:-?} then ${u2:-?})"
-waits=$(grep -a -o '[0-9]* ms waiting for the sound server' "$L" | awk '{ s += $1; n++ } END { print n + 0, s + 0 }')
+waits=$(grep -a -o '[0-9]* writes waited' "$L" | awk '{ s += $1; n++ } END { print n + 0, s + 0 }')
 [ "${waits%% *}" -ge 1 ] && [ "${waits##* }" = 0 ]
-check $? "the browser never waited for sndd (${waits%% *} figures, ${waits##* } ms waited)"
+check $? "the browser never waited for sndd (${waits%% *} figures, ${waits##* } writes held over 40 ms)"
 late=$(awk '/zenith-web-js: audio: a stream/ { on = 1 } on && /ztgallery: run \/bin\/sh:/ { after = 1 }
     after && /the page was late/ { n++ } END { print n + 0 }' "$L")
 [ "$late" = 0 ]; check $? "the page was never late after the first 30 s ($late times)"

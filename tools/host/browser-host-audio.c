@@ -33,14 +33,16 @@ int zaudio_open(void)
 }
 
 int zaudio_room(void)
-{   /* (D103: AUDIOBEHIND=1, a sound that never catches up: nothing taken, the lead stays low) */
-    return open_ && !getenv("AUDIOBEHIND") ? 2048 : 0;
+{   /* (D103, D118: AUDIOBEHIND=1, a sound that never catches up: it takes everything and holds nothing) */
+    return open_ ? 2048 : 0;
 }
 
 int zaudio_write(const signed char *lr, unsigned n)
 {
     if (!open_)
         return -1;
+    if (getenv("AUDIOBEHIND"))          /* (D118: taken and gone at once, not counted: the sound never gets ahead) */
+        return 0;
     for (unsigned i = 0; i < n; i++) {
         int l = lr[2 * i], r = lr[2 * i + 1];
         frames++;
@@ -60,5 +62,6 @@ int zaudio_write(const signed char *lr, unsigned n)
 
 void zaudio_close(void) { open_ = 0; }
 
-/* (D103) the lead: full, or (AUDIOBEHIND=1) always behind, so the page's frames wait for the sound */
-int zaudio_lead(void) { return !open_ ? -1 : getenv("AUDIOBEHIND") ? 10 : 100; }
+/* (D118) what the stream holds: plenty, or (AUDIOBEHIND=1, D103) nothing: it plays everything at once, so the page's
+ * frames wait for the sound */
+int zaudio_ahead(void) { return !open_ ? -1 : getenv("AUDIOBEHIND") ? 0 : 1 << 20; }

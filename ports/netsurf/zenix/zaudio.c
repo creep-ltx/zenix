@@ -164,23 +164,18 @@ int zaudio_write(const signed char *lr, unsigned frames)
     return 0;
 }
 
-/* (D103) how full the lead is, in per cent of two halves (-1: no stream): below half, the page's pictures wait
- * (runtime.js's requestAnimationFrame asks), so the mixer gets the time first */
-int zaudio_lead(void)
+/* (D118) frames the stream has taken and not yet played (-1: no stream); zwebaudio.c adds its ring's to decide
+ * whether the page's pictures wait (D103: runtime.js's requestAnimationFrame asks), so the mixer gets the time first */
+int zaudio_ahead(void)
 {
     if (snd < 0 || !half)
         return -1;
-    unsigned long long ahead;
     if (asks) {
         struct sndinfo si = {0};
-        if (snd_info(&si, snd) < (int)SNDINFO_D118)
-            return -1;
-        ahead = si.ahead;
-    } else {
-        unsigned long long p = played();
-        ahead = written > p ? written - p : 0;
+        return snd_info(&si, snd) < (int)SNDINFO_D118 ? -1 : (int)si.ahead;
     }
-    return ahead >= 2ull * half ? 100 : (int)(ahead * 100 / (2ull * half));
+    unsigned long long p = played();
+    return written > p ? (int)(written - p) : 0;
 }
 
 void zaudio_close(void)
