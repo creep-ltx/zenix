@@ -31,6 +31,11 @@ What, in both browsers unless said:
   the shadow's colour (its alpha as opacity), moved by X, Y, blurred by R the same way (a picture's shadow is its
   alpha in that colour). Colours: #RGB(A), #RRGGBB(AA), rgb(), rgba(), black, white, transparent; no colour or
   currentcolor is the box's colour; lengths px, em/rem (16 px), pt.
+- qjs_dom.c (zenith-web-js): location's parts, location.href, document.URL and a script element's src are taken
+  from the document's own content (its address, its base), not the window's: while a page loads, the window's
+  current content is still the page before, so a loading page's scripts read the last page's address (the
+  modern-web harness's ?slow, ?trace and ?ok were never seen on the 68k; a router reading location.pathname during
+  the load routed the old page).
 
 diff --git a/netsurf/content/handlers/html/box_construct.c b/netsurf/content/handlers/html/box_construct.c
 index ea9ef2cb..0dd4bfb3 100644
@@ -883,6 +888,76 @@ index b6f1f996..194c4299 100644
  	for (i = 0, s = c->scripts; i != c->scripts_count; i++, s++) {
  		if (s->already_started) {
  			continue;
+diff --git a/netsurf/content/handlers/javascript/quickjs/qjs_dom.c b/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
+index e73217cf..15410b99 100644
+--- a/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
++++ b/netsurf/content/handlers/javascript/quickjs/qjs_dom.c
+@@ -56,6 +56,7 @@
+ #include "netsurf/misc.h"
+ #include "desktop/gui_internal.h"
+ #include "html/private.h"
++#include "content/content_protected.h"	/* (patch 0038: content_get_url) */
+ #include "javascript/quickjs/qjs_nomedia.h"    /* (Zenix patch 0004: no media yet) */
+ 
+ #include "javascript/js.h"
+@@ -64,6 +65,20 @@
+ /* runtime.js, embedded at build time */
+ #include "quickjs/runtime.js.inc"
+ 
++/* (Zenix patch 0038) the document's own address: its content's, not the
++ * window's (while a page loads, the window's current content is still the
++ * page before, so location.search, location.href and document.URL of a
++ * loading page's scripts read the last page's address) */
++static struct nsurl *qjs_doc_url(struct jsthread *t)
++{
++	struct nsurl *u = NULL;
++	if (t->htmlc != NULL)
++		u = content_get_url(&t->htmlc->base);
++	if (u == NULL && t->bw != NULL)
++		u = browser_window_access_url(t->bw);
++	return u;
++}
++
+ /* property names used for the JS-side bookkeeping */
+ #define NSPROP_LISTENERS "__ns_listeners"
+ #define NSPROP_REGISTERED "__ns_reg"
+@@ -1583,7 +1598,8 @@ static nsurl *qjs_media_src_url(struct jsthread *t, dom_node *node)
+ 				      &src) != DOM_NO_ERR || src == NULL)
+ 		return NULL;
+ 
+-	base = browser_window_access_url(t->bw);
++	base = t->htmlc != NULL && t->htmlc->base_url != NULL ?
++			t->htmlc->base_url : qjs_doc_url(t);	/* (0038) */
+ 	if (base != NULL)
+ 		nsurl_join(base, dom_string_data(src), &abs);
+ 	dom_string_unref(src);
+@@ -2068,7 +2084,7 @@ doc_get_URL(JSContext *ctx, JSValueConst this_val)
+ 
+ 	if (t == NULL || t->bw == NULL)
+ 		return JS_NewStringLen(ctx, "", 0);
+-	url = browser_window_access_url(t->bw);
++	url = qjs_doc_url(t);	/* (0038) */
+ 	return JS_NewString(ctx, url ? nsurl_access(url) : "");
+ }
+ 
+@@ -2489,7 +2505,7 @@ qjs_url_component(JSContext *ctx, nsurl_component part, const char *prefix)
+ 
+ 	if (t == NULL || t->bw == NULL)
+ 		return JS_NewStringLen(ctx, "", 0);
+-	url = browser_window_access_url(t->bw);
++	url = qjs_doc_url(t);	/* (0038) */
+ 	if (url == NULL)
+ 		return JS_NewStringLen(ctx, "", 0);
+ 	comp = nsurl_get_component(url, part);
+@@ -2560,7 +2576,7 @@ loc_get_protocol(JSContext *ctx, JSValueConst this_val)
+ 
+ 	if (t == NULL || t->bw == NULL)
+ 		return JS_NewStringLen(ctx, "", 0);
+-	url = browser_window_access_url(t->bw);
++	url = qjs_doc_url(t);	/* (0038) */
+ 	if (url == NULL)
+ 		return JS_NewStringLen(ctx, "", 0);
+ 	comp = nsurl_get_component(url, NSURL_SCHEME);
 diff --git a/quickjs/quickjs.c b/quickjs/quickjs.c
 index e263e285..9f40520f 100644
 --- a/quickjs/quickjs.c

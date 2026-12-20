@@ -348,6 +348,13 @@ login app app/jsapp.html "xy 40 70|type testare|key ret|wait 300|xy 40 110|type 
 check $? "a script-made login form (React's way): both fields typed, Return pressed" "$(tail -3 "$T/login-app.err")"
 login bad app/jsapp.html "xy 40 70|type testare|xy 40 110|type fel|wait 300|click Logga in|wait 1000"
 check $? "the script-made login form with a wrong password" "$(tail -3 "$T/login-bad.err")"
+# (D116, patch 0038) a page's scripts read its own address while it loads: location.search and document.URL of the
+# second page, reached by a link (the window still showed the first: they read the first page's address)
+printf '<!DOCTYPE html><html><head><title>A</title></head><body><a href="locb.html?x=1">go</a></body></html>' > "$P/loca.html"
+printf '<!DOCTYPE html><html><head><title>B</title><script>document.title = "S[" + location.search + "] U[" + document.URL.split("/").pop() + "]";</script></head><body>b</body></html>' > "$P/locb.html"
+login loc loca.html "click go|wait 500"
+grep -q '^title S\[?x=1\] U\[locb.html?x=1\]' "$T/login-loc.txt"
+check $? "a loading page's location.search and document.URL are its own, not the page before's" "$(grep '^title' "$T/login-loc.txt" | tail -1)"
 # (D110, docs/d110-web-options.md 10) saved logins: a plain form (tools/tests/browser/login.html) sent natively, the
 # bar answered by a step ("answer N"); the stand-in keyring (tools/host/zlogin-host.c) in $T/fakekr, outside the home
 # (kept across these runs): a password found under the home is a leak
