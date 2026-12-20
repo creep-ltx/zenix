@@ -468,7 +468,7 @@ enum { A_NONE, A_UNDO, A_DEFAULTS, A_NEXT, A_PREV, A_HELP, A_QUIT, A_N };
 static const char *const actname[A_N] = { "none", "undo", "defaults", "next", "previous", "help", "quit" };
 static const char kdefaults[] =
     "# zenith-look's keys (docs/man/zenith-look.txt): KEYS ACTION, one a line; ACTION none takes a key away.\n[main]\n"
-    "<C-z> undo\n<C-d> defaults\n<C-Tab> next\n<C-PageDown> next\n<C-PageUp> previous\n<F1> help\n<Help> help\n"
+    "<C-z> undo\n<C-d> defaults\n<C-PageDown> next\n<C-PageUp> previous\n<F1> help\n<Help> help\n"
     "<C-q> quit\n<C-w> quit\n<Esc> quit\n";
 static struct kbind binds[24];
 static struct keyset K = { actname, A_N, binds, 0, 24, "" };
