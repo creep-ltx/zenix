@@ -293,3 +293,25 @@ ns-sources:
 
 # (D116) the package zenith-web carries the symbols font and its licence (tools/mkzup.py)
 $(BUILD)/pkg/list: display/ttf/zenix-symbols.ttf display/ttf/zenix-symbols.LICENSE
+
+# DESIGN D119 (docs/d119-remote-render.md): zenith-web-remote, external rendering's viewer (zenix/zremote.c): the
+# browser's window, keys, settings (zset.c), bookmarks and history (zstore.c without the cookies: ZWEB_REMOTE) over
+# the kit and the C library, no NetSurf; the decoders (zrdec.c) at -O2, the token's proof by user/sha256.c. In the
+# package zenith-web
+NS_RFE_OBJS := $(NSB)/rfe/zremote.o $(NSB)/rfe/zstore.o $(NSB)/fe/zset.o $(NSB)/rfe/zrdec.o $(NSB)/rfe/sha256.o
+$(NSB)/rfe/zremote.o $(NSB)/rfe/zstore.o: $(NSB)/rfe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) user/sha256.h $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -DZWEB_REMOTE -c $< -o $@
+$(NSB)/rfe/zrdec.o: $(NS)/zenix/zrdec.c $(NS)/zenix/zrdec.h $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_PFLAGS) -O2 -ffixed-a5 -fno-jump-tables -c $< -o $@
+$(NSB)/rfe/sha256.o: user/sha256.c user/sha256.h $(LIBC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -c $< -o $@
+$(BUILD)/zenith-web-remote.uelf: $(NS_RFE_OBJS) $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a link/user.ld
+	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(ZLARRAYS) $(BUILD)/crt0-zl.o $(NS_RFE_OBJS) \
+	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
+$(BUILD)/zenith-web-remote.zx: $(BUILD)/zenith-web-remote.uelf tools/mkzexe.py tools/check-68020-60.sh
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
+	tools/mkzexe.py --ctors $< $@ 16384
+$(BUILD)/pkg/list: $(BUILD)/zenith-web-remote.zx

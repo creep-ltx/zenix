@@ -1,0 +1,1397 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* zenith-web-remote: Zenith Web's external rendering (DESIGN D119, docs/d119-remote-render.md; docs/man/zenith-web.txt
+ * "External rendering"). A render server (zenith-render, on a PC or a NAS) draws the page with Firefox; this program
+ * shows what changed, keeps the links and text fields of the view so hovering and typing are local, and sends the
+ * input back (protocol version 1, the note's section 5). The same window, menus, keys file, settings, bookmarks and
+ * history as zenith-web, which hands it the pages (and takes them back: "Show on this Amiga").
+ *   zenith-web-remote [-v] [-K] [-H] [-t N] [-at X Y] [-s SERVER] [URL...]
+ * -v says what happens on the error stream (the tests read it); -K prints the built-in keys; -H started by zenith-web
+ * (the hand-over); several URLs open as tabs, -t N shows the Nth; -at X Y the window's frame there; -s a server by its name in the list, or HOST[:PORT] of the list.
+ * The servers: ~/.config/zenith-web/render-servers, `NAME HOST[:PORT] TOKEN` lines (mode 600: the tokens). */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#include <zenix.h>
+#define ZENIX_LIBC 1
+#include "usys.h"
+#include <sys/socket.h>
+#ifndef POLLRDBAND
+#define POLLRDBAND 0x0080
+#endif
+#include "zt.h"
+#ifndef ZK_UP
+#define ZK_UP 300
+#define ZK_DOWN 301
+#define ZK_LEFT 302
+#define ZK_RIGHT 303
+#define ZK_SUP 304
+#define ZK_SDOWN 305
+#define ZK_SLEFT 306
+#define ZK_SRIGHT 307
+#define ZK_HELP 308
+#define ZK_F1 310
+#define ZK_CUP 320
+#define ZK_CDOWN 321
+#define ZK_CLEFT 322
+#define ZK_CRIGHT 323
+#endif
+#include "keys.h"
+#include "zset.h"
+#include "zweb.h"
+#include "zrdec.h"
+#include "sha256.h"
+
+#define PROG "zenith-web-remote"
+#define NATIVE "/bin/zenith-web"
+#define USAGE "usage: " PROG " [-v] [-K] [-H] [-t N] [-at X Y] [-s SERVER] [URL...]\n"
+#define HOME "about:blank"
+#define MAXMSG 32768                    /* the biggest message the server may send (C_HELLO's maxmsg) */
+#define DECMAX 65536                    /* a S_PIXELS rectangle's pixels at most (the server's bands) */
+#define NSRV 16
+#define NLINK 512
+#define NFIELD 64
+
+/* the protocol (docs/d119-remote-render.md section 5) */
+enum { S_HELLO = 1, C_HELLO, S_WELCOME, S_REFUSE, C_PING, S_PONG,
+       C_OPEN = 16, C_NAV, C_SIZE, C_POINTER, C_SCROLL, C_KEY, C_TEXT, C_FIELD, C_ACK, C_DIALOG, C_ZOOM, C_REFRESH,
+       C_TAB, C_BYE,
+       S_FRAME = 32, S_FILL, S_COPY, S_PIXELS, S_END, S_LINKS, S_FIELDS, S_STATE, S_STATUS, S_DIALOG, S_ERROR, S_TABS,
+       S_BYE };
+#define MAGIC_S 0x5A575253u
+#define MAGIC_C 0x5A575243u
+
+int zweb_verbose;
+struct zset zweb_set;
+static int quitting;
+
+void zweb_log(const char *fmt, ...)
+{
+    if (!zweb_verbose) return;
+    char b[400];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(b, sizeof b - 1, fmt, ap);
+    va_end(ap);
+    if (n > (int)sizeof b - 2) n = (int)sizeof b - 2;
+    b[n++] = '\n';
+    dprintf(2, PROG ": %.*s", n, b);
+}
+
+static unsigned long long now_us(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (unsigned long long)ts.tv_sec * 1000000u + (unsigned long)ts.tv_nsec / 1000u;
+}
+
+/* ---- the window ---- */
+static struct zt_win *Z;
+static struct zt_w *b_back, *b_fwd, *b_reload, *b_stop, *field, *bar, *canvas, *status;
+static char urlbuf[1024], statusbuf[200];
+static int sbw;                         /* the scroll bar's width */
+static int view_w(void) { return canvas->w - sbw > 16 ? canvas->w - sbw : 16; }
+
+void zweb_status(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(statusbuf, sizeof statusbuf, fmt, ap);
+    va_end(ap);
+    if (status) { zt_settext(status, statusbuf); zt_draw(status); }
+}
+void zweb_info(int kind, const char *const *buttons, int nbtn, void (*fn)(struct zt_w *), const char *fmt, ...)
+{
+    char b[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    zweb_log("bar: %s", b);
+    if (bar) zt_info(bar, kind, b, buttons, nbtn, fn);
+}
+bool zweb_busy(void) { return false; }
+static void menus(void);
+
+/* ---- the servers (section 7) ---- */
+struct srv {
+    char name[32], host[96], token[96];
+    int port;
+    int fd, st;                         /* a ping's socket; 0 not tried, 1 connecting, 2 hello read, 3 pinging, 4 done, -1 failed */
+    unsigned long long t0, rtt[3];
+    int pings;
+    unsigned char rx[128];
+    int rxn;
+    unsigned char nonce[16];
+    const char *why;
+};
+static struct srv S[NSRV];
+static int ns, cur_srv = -1;
+static const char *pick_only;           /* -s */
+
+static int read_servers(void)
+{
+    struct zsrv v[ZSRV_MAX];
+    int open = 0, n = zset_servers(v, ZSRV_MAX, &open);
+    ns = 0;
+    if (open)
+        zweb_info(ZTI_WARN, 0, 0, 0, "render-servers can be read by others: make it private (chmod 600)");
+    for (int i = 0; i < n && ns < NSRV; i++) {
+        char hp[110];
+        snprintf(hp, sizeof hp, "%s:%d", v[i].host, v[i].port);
+        if (pick_only && strcmp(pick_only, v[i].name) && strcmp(pick_only, v[i].host) && strcmp(pick_only, hp))
+            continue;
+        struct srv *s = &S[ns++];
+        memset(s, 0, sizeof *s);
+        memcpy(s->name, v[i].name, sizeof s->name);
+        memcpy(s->host, v[i].host, sizeof s->host);
+        memcpy(s->token, v[i].token, sizeof s->token);
+        s->port = v[i].port;
+        s->fd = -1;
+    }
+    memset(v, 0, sizeof v);             /* (the tokens not left on the stack) */
+    return ns;
+}
+
+static void put16(unsigned char *p, unsigned v) { p[0] = (unsigned char)(v >> 8); p[1] = (unsigned char)v; }
+static void put32(unsigned char *p, unsigned long v) { put16(p, (unsigned)(v >> 16)); put16(p + 2, (unsigned)v); }
+static unsigned get16(const unsigned char *p) { return (unsigned)p[0] << 8 | p[1]; }
+static unsigned long get32(const unsigned char *p) { return (unsigned long)get16(p) << 16 | get16(p + 2); }
+
+static int write_all(int fd, const void *b, int n)
+{
+    const char *p = b;
+    while (n > 0) {
+        int w = (int)write(fd, p, (size_t)n);
+        if (w < 0 && errno == EAGAIN) {
+            struct pollfd q = { fd, POLLOUT, 0 };
+            if (poll(&q, 1, 10000) <= 0)
+                return -ETIMEDOUT;
+            continue;
+        }
+        if (w <= 0)
+            return w < 0 ? -errno : -EPIPE;
+        p += w;
+        n -= w;
+    }
+    return 0;
+}
+
+/* the choice of server: every listed one at once, 3 pings each (section 7) -> its index, -1 none answered */
+static int ping_all(int skip)
+{
+    unsigned long long start = now_us();
+    for (int i = 0; i < ns; i++) {
+        struct srv *s = &S[i];
+        s->st = 0; s->pings = 0; s->rxn = 0; s->why = 0;
+        if (i == skip) { s->st = -1; s->why = "it went away"; continue; }
+        const char *why = 0;
+        s->fd = zconnect_begin(s->host, s->port, ZC_NONBLOCK, &why);
+        s->st = s->fd >= 0 ? 1 : -1;
+        s->why = why;
+    }
+    int chosen = -1;
+    for (;;) {
+        struct pollfd p[NSRV];
+        int k = 0, idx[NSRV];
+        for (int i = 0; i < ns; i++) {
+            struct srv *s = &S[i];
+            if (s->st >= 1 && s->st <= 3) {
+                p[k] = (struct pollfd){ s->fd, (short)(s->st == 1 ? POLLOUT : POLLIN), 0 };
+                idx[k++] = i;
+            }
+        }
+        if (!k) break;
+        unsigned long long el = (now_us() - start) / 1000;
+        if (el > 5000 || (zweb_set.render_pick == 1 && chosen >= 0)) break;
+        if (zweb_set.render_pick == 1) {     /* (the list's order: the first one in it that is done, the others before it failed) */
+            int first = -1;
+            for (int i = 0; i < ns; i++)
+                if (S[i].st != -1) { first = i; break; }
+            if (first >= 0 && S[first].st == 4) { chosen = first; break; }
+        }
+        poll(p, (nfds_t)k, 100);
+        for (int j = 0; j < k; j++) {
+            struct srv *s = &S[idx[j]];
+            if (!p[j].revents) continue;
+            if (s->st == 1) {
+                const char *why = 0;
+                int r = zconnect_end(s->fd, 0, &why);
+                if (r < 0) { s->st = -1; s->fd = -1; s->why = why; continue; }
+                if (r == 0) continue;
+                s->st = 2;
+                continue;
+            }
+            int n = (int)read(s->fd, s->rx + s->rxn, sizeof s->rx - (size_t)s->rxn);
+            if (n <= 0) { if (n < 0 && errno == EAGAIN) continue; s->st = -1; s->why = "it closed the connection"; close(s->fd); s->fd = -1; continue; }
+            s->rxn += n;
+            while (s->rxn >= 5) {
+                unsigned long len = get32(s->rx);
+                if (len < 1 || len > 120) { s->st = -1; s->why = "not a render server"; break; }
+                if ((unsigned long)s->rxn < len + 4) break;
+                int t = s->rx[4];
+                if (t == S_HELLO && s->st == 2 && len >= 1 + 4 + 2 + 2 + 16 && get32(s->rx + 5) == MAGIC_S) {
+                    memcpy(s->nonce, s->rx + 13, 16);
+                    s->st = 3;
+                } else if (t == S_PONG && s->st == 3 && s->pings < 3) {
+                    s->rtt[s->pings++] = now_us() - s->t0;
+                } else {
+                    s->st = -1; s->why = get32(s->rx + 5) == MAGIC_S ? "a newer protocol" : "not a render server";
+                }
+                memmove(s->rx, s->rx + 4 + len, (size_t)(s->rxn - 4 - (int)len));
+                s->rxn -= 4 + (int)len;
+                if (s->st == 3) {
+                    if (s->pings == 3) { s->st = 4; break; }
+                    unsigned char m[9];
+                    put32(m, 5);
+                    m[4] = C_PING;
+                    put32(m + 5, (unsigned long)s->pings + 1);
+                    s->t0 = now_us();
+                    if (write_all(s->fd, m, 9) < 0) { s->st = -1; s->why = "it closed the connection"; }
+                }
+            }
+            if (s->st == -1 && s->fd >= 0) { close(s->fd); s->fd = -1; }
+        }
+    }
+    unsigned long long best = ~0ull;
+    for (int i = 0; i < ns; i++) {
+        struct srv *s = &S[i];
+        if (s->st != 4) {
+            if (s->fd >= 0) { close(s->fd); s->fd = -1; }
+            if (s->st > 0) s->why = "no answer within 5 s";
+            zweb_log("server %s (%s:%d): %s", s->name, s->host, s->port, s->why ? s->why : "not tried");
+            continue;
+        }
+        unsigned long long a = s->rtt[0], b = s->rtt[1], c = s->rtt[2], med = a > b ? (b > c ? b : a > c ? c : a)
+                                                                                    : (a > c ? a : b > c ? c : b);
+        s->rtt[0] = med;
+        zweb_log("server %s (%s:%d): round trip %llu.%02llu ms", s->name, s->host, s->port, med / 1000, med % 1000 / 10);
+        if (chosen < 0 && zweb_set.render_pick == 0 && med < best) { best = med; }
+    }
+    if (zweb_set.render_pick == 0)
+        for (int i = 0; i < ns; i++)
+            if (S[i].st == 4 && S[i].rtt[0] == best) { chosen = i; break; }
+    for (int i = 0; i < ns; i++)
+        if (i != chosen && S[i].fd >= 0) { close(S[i].fd); S[i].fd = -1; }
+    return chosen;
+}
+
+/* ---- the connection ---- */
+static int fd = -1;
+static unsigned char *rx, *dec;          /* the receive buffer (MAXMSG + 5), the decode buffer (DECMAX) */
+static int rxn;
+static unsigned pal[256];
+static int mode;                        /* 0 a palette a rectangle, 1 the screen's pens */
+static int npens;
+static unsigned pens[256];
+static int vw, vh;                      /* the view the server draws (the canvas less the scroll bar) */
+static unsigned long frame_id;
+static unsigned long scr_y, page_h;
+static int in_frame, connected;
+static char page_url[1024], page_title[200];
+static int page_flags;                  /* S_STATE's: 1 loading, 2 back, 4 forward, 8 https */
+static unsigned char *links_msg, *fields_msg;    /* the last S_LINKS and S_FIELDS (their payloads, kept) */
+static int nlinks, nfields;
+static struct { short x, y; unsigned short w, h; const char *url; unsigned short ul; } L[NLINK];
+static struct fld { unsigned short id; short x, y; unsigned short w, h; unsigned char kind, flags; unsigned short max;
+                    unsigned char px; unsigned fg, bg; const char *v; unsigned short vl; } F[NFIELD];
+static unsigned long long frame_t0, stat_bytes;  /* (-v) a frame's start; bytes received */
+static int ntabs = 1, curtab;
+static char **more_urls;               /* the command line's other URLs: tabs once connected */
+static int nmore, show_tab;
+
+static int send_msg(int type, const unsigned char *p, int n)
+{
+    if (fd < 0) return -ENOTCONN;
+    unsigned char h[5];
+    put32(h, (unsigned long)n + 1);
+    h[4] = (unsigned char)type;
+    int r = write_all(fd, h, 5);
+    if (r == 0 && n) r = write_all(fd, p, n);
+    return r;
+}
+static void send_text(int type, const char *pre, int pn, const char *s)
+{
+    int l = (int)strlen(s);
+    if (l > 8000) l = 8000;
+    unsigned char *b = malloc((size_t)(pn + l + 2));
+    if (!b) return;
+    if (pn) memcpy(b, pre, (size_t)pn);
+    put16(b + pn, (unsigned)l);
+    memcpy(b + pn + 2, s, (size_t)l);
+    send_msg(type, b, pn + 2 + l);
+    free(b);
+}
+
+/* HMAC-SHA256(token, nonce "zenith-render 1") */
+static void proof(const char *token, const unsigned char *nonce, unsigned char out[32])
+{
+    unsigned char k[64], h[32];
+    struct sha256 c;
+    unsigned tl = (unsigned)strlen(token);
+    memset(k, 0, sizeof k);
+    if (tl > 64) sha256(token, tl, k);
+    else memcpy(k, token, tl);
+    for (int i = 0; i < 64; i++) k[i] ^= 0x36;
+    sha256_init(&c);
+    sha256_update(&c, k, 64);
+    sha256_update(&c, nonce, 16);
+    sha256_update(&c, "zenith-render 1", 15);
+    sha256_final(&c, h);
+    for (int i = 0; i < 64; i++) k[i] ^= 0x36 ^ 0x5C;
+    sha256_init(&c);
+    sha256_update(&c, k, 64);
+    sha256_update(&c, h, 32);
+    sha256_final(&c, out);
+}
+
+static void view_size(void)
+{
+    vw = view_w();
+    vh = canvas->h;
+}
+
+/* the hello on the chosen server's open connection -> 0, -1 (the bar says why) */
+static int hello(struct srv *s)
+{
+    unsigned char b[32 + 40 + 768 + 128];
+    int k = 0;
+    put32(b, MAGIC_C); k = 4;
+    put16(b + k, 1); k += 2;
+    put16(b + k, 3); k += 2;            /* (the codings: 1 runs, 2 LZ4) */
+    proof(s->token, s->nonce, b + k); k += 32;
+    view_size();
+    put16(b + k, (unsigned)vw); k += 2;
+    put16(b + k, (unsigned)vh); k += 2;
+    b[k++] = (unsigned char)mode;
+    if (mode == 1) {
+        put16(b + k, (unsigned)npens); k += 2;
+        for (int i = 0; i < npens; i++) {
+            b[k++] = (unsigned char)(pens[i] >> 16);
+            b[k++] = (unsigned char)(pens[i] >> 8);
+            b[k++] = (unsigned char)pens[i];
+        }
+    } else {
+        put16(b + k, (unsigned)(zweb_set.render_colours ? zweb_set.render_colours : 256)); k += 2;
+    }
+    put32(b + k, MAXMSG); k += 4;
+    put16(b + k, (unsigned)zweb_set.render_zoom); k += 2;
+    b[k++] = (unsigned char)zweb_set.render_rate;
+    b[k++] = (unsigned char)((zweb_set.render_dither ? 1 : 0) | 2 | 4 | (zweb_set.render_typing ? 0 : 8));
+    int ll = (int)strlen(zweb_set.language);
+    put16(b + k, (unsigned)ll); k += 2;
+    memcpy(b + k, zweb_set.language, (size_t)ll); k += ll;
+    static const char me[] = "Zenith Web (Zenix)";
+    put16(b + k, sizeof me - 1); k += 2;
+    memcpy(b + k, me, sizeof me - 1); k += (int)sizeof me - 1;
+    fd = s->fd;
+    s->fd = -1;
+    if (send_msg(C_HELLO, b, k) < 0) { close(fd); fd = -1; return -1; }
+    rxn = 0;
+    zweb_log("hello to %s: view %dx%d, mode %d (%d pens), zoom %d, rate %d", s->name, vw, vh, mode, npens,
+             zweb_set.render_zoom, zweb_set.render_rate);
+    return 0;
+}
+
+static void on_reconnect(struct zt_w *w);
+static void hand_native(const char *why);
+static void bar_answer_native(struct zt_w *w);
+static void bar_answer(struct zt_w *w)
+{
+    if (w->value == 0) on_reconnect(w);
+    else if (w->value == 1) hand_native(0);
+}
+
+/* connect: choose a server (skip: the one that went), hello -> 0, -1 */
+static int connect_render(int skip)
+{
+    static const char *const b[] = { "Try again", "Show on this Amiga" };
+    if (!read_servers()) {
+        zweb_info(ZTI_WARN, b + 1, 1, bar_answer, "No render server is listed (Options, Rendering)");
+        return -1;
+    }
+    zweb_status("Looking for a render server...");
+    dpy_flush();
+    int i = ping_all(skip);
+    if (i < 0) {
+        zweb_info(ZTI_ERROR, b, 2, bar_answer, "No render server answers (%s)", ns == 1 && S[0].why ? S[0].why : "none of the list");
+        zweb_status("%s", "");
+        return -1;
+    }
+    cur_srv = i;
+    if (hello(&S[i]) < 0) {
+        zweb_info(ZTI_ERROR, b, 2, bar_answer, "The render server %s went away", S[i].name);
+        return -1;
+    }
+    unsigned long long r = S[i].rtt[0];
+    zweb_status("External: %s (%llu.%llu ms)", S[i].name, r / 1000, r % 1000 / 100);
+    return 0;
+}
+
+static void disconnect(void)
+{
+    if (fd >= 0) { send_msg(C_BYE, 0, 0); close(fd); }
+    fd = -1;
+    connected = 0;
+    in_frame = 0;
+}
+
+/* ---- local typing (section 1: typed here, sent on Return or leaving the field) ---- */
+static struct {
+    int on, id, kind, x, y, w, h;
+    unsigned fg, bg;
+    char buf[1024];
+    int len, cur;
+} E;
+
+static void edit_draw(void)
+{
+    if (!E.on || !Z) return;
+    int win = Z->id, x = canvas->x + E.x, y = canvas->y + E.y, w = E.w, h = E.h;
+    if (E.x < 0 || E.y < 0 || E.x + w > vw || E.y + h > vh) return;
+    dpy_clip(win, x, y, w, h);
+    zt_fill(win, x + 2, y + 2, w - 4, h - 4, E.bg);
+    char shown[1024];
+    const char *t = E.buf;
+    int n = E.len, c = E.cur;
+    if (E.kind == 2) {                  /* a password: stars */
+        n = 0;
+        for (int i = 0; i < E.len && n < (int)sizeof shown - 1; i++)
+            if (((unsigned char)E.buf[i] & 0xC0) != 0x80) { if (i < E.cur) c = n + 1; shown[n++] = '*'; }
+        if (!E.cur) c = 0;
+        t = shown;
+    }
+    int f = ZF_UI, th = zt_font[f].height, ty = y + (h - th) / 2, x0 = x + 4, room = w - 10;
+    int skip = 0;                       /* (the text's start shown: the cursor stays in view) */
+    while (skip < c && zt_textw(f, t + skip, c - skip) > room) {
+        skip++;
+        while (skip < c && ((unsigned char)t[skip] & 0xC0) == 0x80) skip++;
+    }
+    zt_text(win, f, x0, ty, E.fg, -1, t + skip, n - skip);
+    int cx = x0 + zt_textw(f, t + skip, c - skip);
+    zt_fill(win, cx, ty, 1, th, E.fg);
+    dpy_clip(win, 0, 0, Z->w, Z->h);
+}
+
+static void edit_commit(int enter)
+{
+    if (!E.on) return;
+    E.on = 0;
+    unsigned char pre[3];
+    put16(pre, (unsigned)E.id);
+    pre[2] = (unsigned char)(enter ? 1 : 0);
+    char *v = E.buf;
+    E.buf[E.len] = 0;
+    send_text(C_FIELD, (const char *)pre, 3, v);
+    zweb_log("field %d sent (%d bytes)%s", E.id, E.len, enter ? " with Return" : "");
+    memset(E.buf, 0, sizeof E.buf);     /* (a password not kept) */
+}
+
+static void edit_start(const struct fld *f)
+{
+    E.on = 1;
+    E.id = f->id; E.kind = f->kind; E.x = f->x; E.y = f->y; E.w = f->w; E.h = f->h; E.fg = f->fg; E.bg = f->bg;
+    E.len = f->vl < sizeof E.buf - 1 ? f->vl : (int)sizeof E.buf - 1;
+    memcpy(E.buf, f->v, (size_t)E.len);
+    E.cur = E.len;
+    zweb_log("field %d typed here (kind %d)", E.id, E.kind);
+    edit_draw();
+}
+
+static const struct fld *field_at(int x, int y)
+{
+    for (int i = 0; i < nfields; i++)
+        if (x >= F[i].x && x < F[i].x + F[i].w && y >= F[i].y && y < F[i].y + F[i].h && !(F[i].flags & 2))
+            return &F[i];
+    return 0;
+}
+
+/* ---- the picture ---- */
+static void sb_draw(void)
+{
+    if (!Z) return;
+    int win = Z->id, x = canvas->x + view_w(), h = canvas->h;
+    unsigned long total = page_h > (unsigned long)h ? page_h : (unsigned long)h;
+    int th = (int)((unsigned long)h * (unsigned long)h / total);
+    if (th < zt_px(6)) th = zt_px(6);
+    if (th > h) th = h;
+    unsigned long range = total - (unsigned long)h;
+    int ty = canvas->y + (range ? (int)((unsigned long)(h - th) * (scr_y < range ? scr_y : range) / range) : 0);
+    dpy_clip(win, x, canvas->y, sbw, h);
+    zt_fill(win, x, canvas->y, sbw, h, zt_th.col[ZC_PANEL]);
+    zt_part(win, ZP_TRACK, x, canvas->y, sbw, h);
+    zt_part(win, ZP_THUMB, x, ty, sbw, th);
+    dpy_clip(win, 0, 0, Z->w, Z->h);
+}
+
+static void paint(struct zt_w *w, int x, int y, int ww, int hh)
+{
+    (void)w;
+    /* the server keeps no copy for us and we keep none: the part is asked for again (C_REFRESH) */
+    int vx = x - canvas->x, vy = y - canvas->y;
+    if (connected && vx < vw) {
+        unsigned char b[8];
+        int rw = vx + ww > vw ? vw - vx : ww;
+        put16(b, (unsigned)(short)vx); put16(b + 2, (unsigned)(short)vy); put16(b + 4, (unsigned)rw); put16(b + 6, (unsigned)hh);
+        send_msg(C_REFRESH, b, 8);
+    } else
+        zt_fill(Z->id, x, y, ww, hh, zt_th.col[ZC_WINDOW]);
+    if (x + ww > canvas->x + view_w())
+        sb_draw();
+}
+
+static int rect_ok(int x, int y, int w, int h)
+{
+    return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= vw && y + h <= vh;
+}
+
+static int pixels(const unsigned char *p, int n)
+{
+    if (n < 16) return -1;
+    int x = (short)get16(p), y = (short)get16(p + 2), w = (int)get16(p + 4), h = (int)get16(p + 6), coding = p[8];
+    int nc = (int)get16(p + 10), k = 12;
+    if (!rect_ok(x, y, w, h) || (long)w * h > DECMAX || nc > 256 || (mode == 0 && nc < 1)) return -1;
+    if (k + nc * 3 + 4 > n) return -1;
+    if (nc) {
+        for (int i = 0; i < nc; i++, k += 3)
+            pal[i] = (unsigned)p[k] << 16 | (unsigned)p[k + 1] << 8 | p[k + 2];
+    } else
+        memcpy(pal, pens, sizeof pal);
+    unsigned long len = get32(p + k);
+    k += 4;
+    if (len > (unsigned long)(n - k)) return -1;
+    unsigned px = (unsigned)(w * h);
+    const unsigned char *src = p + k;
+    if (coding == 0) {
+        if (len != px) return -1;
+        memcpy(dec, src, px);
+    } else if (coding == 1) {
+        if (zr_unruns(src, (unsigned)len, dec, px) < 0) return -1;
+    } else if (coding == 2) {
+        if (zr_unlz4(src, (unsigned)len, dec, px) < 0) return -1;
+    } else
+        return -1;
+    if (nc && nc < 256)                 /* (a byte past the palette shows its last colour, never memory past it) */
+        for (unsigned i = 0; i < px; i++)
+            if (dec[i] >= nc) dec[i] = (unsigned char)(nc - 1);
+    if (mode == 1)
+        for (unsigned i = 0; i < px; i++)
+            if (dec[i] >= npens) dec[i] = 0;
+    return dpy_pixels(Z->id, dec, w, w, h, pal, canvas->x + x, canvas->y + y, 1) < 0 ? -2 : 0;
+}
+
+static void keep_links(const unsigned char *p, int n)
+{
+    free(links_msg);
+    links_msg = malloc((size_t)n + 1);
+    nlinks = 0;
+    if (!links_msg || n < 2) return;
+    memcpy(links_msg, p, (size_t)n);
+    int c = (int)get16(links_msg), k = 2;
+    for (int i = 0; i < c && nlinks < NLINK && k + 10 <= n; i++) {
+        unsigned ul = get16(links_msg + k + 8);
+        if (k + 10 + (int)ul > n) break;
+        L[nlinks].x = (short)get16(links_msg + k);
+        L[nlinks].y = (short)get16(links_msg + k + 2);
+        L[nlinks].w = (unsigned short)get16(links_msg + k + 4);
+        L[nlinks].h = (unsigned short)get16(links_msg + k + 6);
+        L[nlinks].url = (const char *)links_msg + k + 10;
+        L[nlinks].ul = (unsigned short)ul;
+        nlinks++;
+        k += 10 + (int)ul;
+    }
+}
+
+static void keep_fields(const unsigned char *p, int n)
+{
+    free(fields_msg);
+    fields_msg = malloc((size_t)n + 1);
+    nfields = 0;
+    if (!fields_msg || n < 2) return;
+    memcpy(fields_msg, p, (size_t)n);
+    int c = (int)get16(fields_msg), k = 2;
+    for (int i = 0; i < c && nfields < NFIELD && k + 25 <= n; i++) {
+        const unsigned char *q = fields_msg + k;
+        struct fld *f = &F[nfields];
+        f->id = (unsigned short)get16(q);
+        f->x = (short)get16(q + 2); f->y = (short)get16(q + 4);
+        f->w = (unsigned short)get16(q + 6); f->h = (unsigned short)get16(q + 8);
+        f->kind = q[10]; f->flags = q[11]; f->max = (unsigned short)get16(q + 12); f->px = q[14];
+        f->fg = (unsigned)q[15] << 16 | (unsigned)q[16] << 8 | q[17];
+        f->bg = (unsigned)q[18] << 16 | (unsigned)q[19] << 8 | q[20];
+        f->vl = (unsigned short)get16(q + 21);
+        if (k + 23 + f->vl > n) break;
+        f->v = (const char *)q + 23;
+        k += 23 + f->vl;
+        if (rect_ok(f->x, f->y, f->w, f->h))
+            nfields++;
+    }
+}
+
+static void buttons(void)
+{
+    zt_enable(b_back, (page_flags & 2) != 0);
+    zt_enable(b_fwd, (page_flags & 4) != 0);
+    zt_enable(b_stop, (page_flags & 1) != 0);
+}
+
+static char shown_url[1024];
+static void show_url(void)
+{
+    if (Z->focus == field || !strcmp(shown_url, page_url)) return;
+    snprintf(shown_url, sizeof shown_url, "%s", page_url);
+    snprintf(urlbuf, sizeof urlbuf, "%s", page_url);
+    field->len = (unsigned short)strlen(urlbuf);
+    field->cur = 0;
+    field->top = 0;
+    zt_draw(field);
+}
+
+static void hand_native(const char *why);
+static int site_listed(const char *url);
+static char visited[1024];
+
+static void dialog_answer(struct zt_w *w)
+{
+    unsigned char b[3] = { (unsigned char)(w->value == 0 ? 1 : 0), 0, 0 };
+    send_msg(C_DIALOG, b, 3);
+}
+
+/* one message from the server -> 0, -1 a broken message (the connection is dropped) */
+static int handle(int t, const unsigned char *p, int n)
+{
+    switch (t) {
+    case S_WELCOME:
+        connected = 1;
+        zweb_log("welcome: session %lu", n >= 4 ? get32(p) : 0);
+        if (page_url[0]) send_text(C_OPEN, 0, 0, page_url);
+        for (int i = 0; i < nmore; i++) { unsigned char b = 1; send_text(C_TAB, (const char *)&b, 1, more_urls[i]); }
+        if (nmore && show_tab >= 1 && show_tab <= nmore + 1) {
+            unsigned char b[2] = { 2, (unsigned char)(show_tab - 1) };
+            send_msg(C_TAB, b, 2);
+        }
+        nmore = 0;                      /* (a reconnection opens only the page shown) */
+        return 0;
+    case S_REFUSE: {
+        static const char *const b[] = { "Try again", "Show on this Amiga" };
+        char why[120];
+        int l = n >= 3 ? (int)get16(p + 1) : 0;
+        if (l > n - 3) l = n - 3;
+        if (l > (int)sizeof why - 1) l = sizeof why - 1;
+        memcpy(why, p + 3, (size_t)(l > 0 ? l : 0));
+        why[l > 0 ? l : 0] = 0;
+        zweb_info(ZTI_ERROR, b, 2, bar_answer, "The render server refused: %s", why);
+        disconnect();
+        return 0;
+    }
+    case S_PONG:
+        return 0;
+    case S_FRAME:
+        if (n < 24) return -1;
+        frame_id = get32(p);
+        if ((int)get16(p + 4) != vw || (int)get16(p + 6) != vh) { in_frame = 2; return 0; }   /* (an old size: dropped) */
+        scr_y = get32(p + 12);
+        page_h = get32(p + 20);
+        in_frame = 1;
+        frame_t0 = now_us();
+        return 0;
+    case S_FILL: {
+        if (n < 12) return -1;
+        if (in_frame != 1) return 0;
+        int x = (short)get16(p), y = (short)get16(p + 2), w = (int)get16(p + 4), h = (int)get16(p + 6);
+        if (!rect_ok(x, y, w, h)) return -1;
+        dpy_clip(Z->id, canvas->x, canvas->y, vw, vh);
+        if (mode == 1)
+            dpy_fill(Z->id, canvas->x + x, canvas->y + y, w, h, p[8] < npens ? p[8] : 0);
+        else
+            zt_fill(Z->id, canvas->x + x, canvas->y + y, w, h, (unsigned)p[8] << 16 | (unsigned)p[9] << 8 | p[10]);
+        return 0;
+    }
+    case S_COPY: {
+        if (n < 12) return -1;
+        if (in_frame != 1) return 0;
+        int sx = (short)get16(p), sy = (short)get16(p + 2), w = (int)get16(p + 4), h = (int)get16(p + 6);
+        int dx = (short)get16(p + 8), dy = (short)get16(p + 10);
+        if (!rect_ok(sx, sy, w, h) || !rect_ok(dx, dy, w, h)) return -1;
+        dpy_clip(Z->id, canvas->x, canvas->y, vw, vh);
+        dpy_copy(Z->id, canvas->x + sx, canvas->y + sy, w, h, canvas->x + dx, canvas->y + dy);
+        return 0;
+    }
+    case S_PIXELS: {
+        if (in_frame != 1) return 0;
+        int r = pixels(p, n);
+        if (r == -2) {
+            zweb_info(ZTI_ERROR, 0, 0, 0, "The display server cannot show the page's pictures (%s)", zwhy("not supported"));
+            return -1;
+        }
+        return r;
+    }
+    case S_END: {
+        unsigned char b[4];
+        if (n < 4) return -1;
+        unsigned long id = get32(p);
+        if (in_frame == 1) {
+            dpy_clip(Z->id, 0, 0, Z->w, Z->h);
+            sb_draw();
+            edit_draw();
+            dpy_flush();
+            if (zweb_verbose)
+                zweb_log("frame %lu shown in %llu ms", id, (now_us() - frame_t0) / 1000);
+        }
+        in_frame = 0;
+        put32(b, id);
+        send_msg(C_ACK, b, 4);
+        return 0;
+    }
+    case S_LINKS:
+        keep_links(p, n);
+        return 0;
+    case S_FIELDS:
+        keep_fields(p, n);
+        if (E.on) {                     /* the field moved (a scroll) or went */
+            int still = 0;
+            for (int i = 0; i < nfields; i++)
+                if (F[i].id == E.id) { E.x = F[i].x; E.y = F[i].y; E.w = F[i].w; E.h = F[i].h; still = 1; }
+            if (!still) edit_commit(0);
+        }
+        return 0;
+    case S_STATE: {
+        if (n < 5) return -1;
+        page_flags = p[0];
+        int ul = (int)get16(p + 1);
+        if (3 + ul + 2 > n) return -1;
+        int tl = (int)get16(p + 3 + ul);
+        if (5 + ul + tl > n) return -1;
+        snprintf(page_url, sizeof page_url, "%.*s", ul, (const char *)p + 3);
+        snprintf(page_title, sizeof page_title, "%.*s", tl, (const char *)p + 5 + ul);
+        zweb_log("page: %s \"%s\"%s", page_url, page_title, page_flags & 1 ? " (loading)" : "");
+        char title[240];
+        snprintf(title, sizeof title, "%s%sZenith Web", page_title, page_title[0] ? " - " : "");
+        dpy_title(Z->id, title);
+        show_url();
+        buttons();
+        {
+            static int was = -1;
+            int now = zset_site_listed(page_url);
+            if (now != was) { was = now; menus(); }
+        }
+        if (!(page_flags & 1) && strncmp(page_url, "about:", 6) && (strcmp(visited, page_url) || page_title[0])) {
+            if (strcmp(visited, page_url)) zstore_visit(page_url, page_title);
+            else zstore_title(page_url, page_title);
+            snprintf(visited, sizeof visited, "%s", page_url);
+        }
+        if (zweb_set.render == ZR_SITES && !(page_flags & 1) && page_url[0] && strncmp(page_url, "about:", 6) &&
+            !site_listed(page_url)) {
+            static const char *const b[] = { "Show it on this Amiga" };
+            static char said[1024];
+            if (strcmp(said, page_url)) {
+                snprintf(said, sizeof said, "%s", page_url);
+                zweb_info(ZTI_INFO, b, 1, bar_answer_native, "This site is not in your list for external rendering");
+            }
+        }
+        return 0;
+    }
+    case S_STATUS: {
+        int l = n >= 2 ? (int)get16(p) : 0;
+        if (l > n - 2) l = n - 2;
+        zweb_status("%.*s", l, (const char *)p + 2);
+        return 0;
+    }
+    case S_ERROR: {
+        int l = n >= 3 ? (int)get16(p + 1) : 0;
+        if (l > n - 3) l = n - 3;
+        zweb_info(ZTI_ERROR, 0, 0, 0, "%.*s", l, (const char *)p + 3);
+        return 0;
+    }
+    case S_DIALOG: {
+        if (n < 3) return -1;
+        int k = p[0], l = (int)get16(p + 1);
+        if (l > n - 3) l = n - 3;
+        static const char *const ok[] = { "OK" }, *const oc[] = { "OK", "Cancel" };
+        zweb_info(ZTI_INFO, k == 1 ? ok : oc, k == 1 ? 1 : 2, dialog_answer, "%.*s", l, (const char *)p + 3);
+        return 0;
+    }
+    case S_TABS:
+        if (n >= 2) { ntabs = p[0]; curtab = p[1]; }
+        return 0;
+    case S_BYE: {
+        static const char *const b[] = { "Try again", "Show on this Amiga" };
+        zweb_info(ZTI_WARN, b, 2, bar_answer, "The render server is stopping");
+        disconnect();
+        return 0;
+    }
+    }
+    return 0;                           /* (a later version's message: skipped) */
+}
+
+/* the socket readable: whole messages handled */
+static void net_read(void)
+{
+    if (fd < 0) return;
+    for (;;) {
+        int n = (int)read(fd, rx + rxn, (size_t)(MAXMSG + 5 - rxn));
+        if (n < 0 && errno == EAGAIN) break;
+        if (n <= 0) {
+            static const char *const b[] = { "Try again", "Show on this Amiga" };
+            zweb_log("the server closed the connection");
+            disconnect();
+            if (connect_render(cur_srv) < 0)
+                zweb_info(ZTI_ERROR, b, 2, bar_answer, "The render server went away");
+            else
+                zweb_info(ZTI_WARN, 0, 0, 0, "The render server went away: the page was opened again on %s",
+                          S[cur_srv].name);
+            return;
+        }
+        rxn += n;
+        stat_bytes += (unsigned)n;
+        int o = 0;
+        while (rxn - o >= 5) {
+            unsigned long len = get32(rx + o);
+            if (len < 1 || len > MAXMSG) { zweb_log("a message of %lu bytes: dropped", len); disconnect(); return; }
+            if ((unsigned long)(rxn - o) < len + 4) break;
+            if (handle(rx[o + 4], rx + o + 5, (int)len - 1) < 0) {
+                zweb_log("a broken message (type %d): the connection dropped", rx[o + 4]);
+                zweb_info(ZTI_ERROR, 0, 0, 0, "The render server sent a broken picture: %s", zwhy("bad message"));
+                disconnect();
+                return;
+            }
+            if (fd < 0) return;
+            o += 4 + (int)len;
+        }
+        if (o) { memmove(rx, rx + o, (size_t)(rxn - o)); rxn -= o; }
+        if (n < MAXMSG / 2) break;
+    }
+}
+
+/* ---- input ---- */
+static unsigned long long move_t;
+static int move_x = -1, move_y, move_sent_x = -1, move_sent_y;
+static int sb_drag = -1;
+
+static void pointer(int kind, int btn, unsigned q, int x, int y)
+{
+    unsigned char b[8];
+    unsigned m = (q & (GQ_LSHIFT | GQ_RSHIFT) ? 1 : 0) | (q & GQ_CTRL ? 2 : 0) | (q & (GQ_LALT | GQ_RALT) ? 4 : 0);
+    b[0] = (unsigned char)kind; b[1] = (unsigned char)btn;
+    put16(b + 2, m); put16(b + 4, (unsigned)(short)x); put16(b + 6, (unsigned)(short)y);
+    send_msg(C_POINTER, b, 8);
+}
+
+static void scroll_by(int dy)
+{
+    unsigned char b[8];
+    put16(b, (unsigned)(vw / 2)); put16(b + 2, (unsigned)(vh / 2)); put16(b + 4, 0); put16(b + 6, (unsigned)(short)dy);
+    send_msg(C_SCROLL, b, 8);
+}
+
+static void hover(int x, int y)
+{
+    static int said = -2;
+    int at = -1;
+    for (int i = 0; i < nlinks; i++)
+        if (x >= L[i].x && x < L[i].x + L[i].w && y >= L[i].y && y < L[i].y + L[i].h) { at = i; break; }
+    if (at == said) return;
+    said = at;
+    if (at >= 0) zweb_status("%.*s", L[at].ul > 190 ? 190 : L[at].ul, L[at].url);
+    else zweb_status("%s", "");
+}
+
+static int canvas_input(struct zt_w *w, const struct dpyev *e)
+{
+    (void)w;
+    int x = e->x - canvas->x, y = e->y - canvas->y;
+    if (e->type == EV_BUTTON) {
+        int up = (e->code & 0x80) != 0, b = e->code & 0x7F;
+        if (x >= vw || sb_drag >= 0) {  /* the scroll bar: a press pages, a drag moves */
+            if (up) { sb_drag = -1; return 1; }
+            sb_drag = y;
+            unsigned long total = page_h > (unsigned long)vh ? page_h : (unsigned long)vh;
+            int th = (int)((unsigned long)vh * (unsigned long)vh / total), range = (int)(total - (unsigned long)vh);
+            int ty = range ? (int)((long)(vh - th) * (long)scr_y / range) : 0;
+            if (y < ty) { scroll_by(-vh * 9 / 10); sb_drag = -1; }
+            else if (y > ty + th) { scroll_by(vh * 9 / 10); sb_drag = -1; }
+            return 1;
+        }
+        if (b != 1 && b != 3) return 1;     /* (the right button is the menus') */
+        if (!up && b == 1) {
+            const struct fld *f = zweb_set.render_typing ? 0 : field_at(x, y);
+            if (E.on && (!f || f->id != E.id)) edit_commit(0);
+            pointer(1, 0, e->qual, x, y);
+            pointer(2, 0, e->qual, x, y);
+            if (f && !E.on) edit_start(f);
+            if (Z->focus != canvas) { struct zt_w *o = Z->focus; Z->focus = canvas; if (o) zt_draw(o); }
+        } else
+            pointer(up ? 3 : 2, b == 1 ? 0 : 1, e->qual, x, y);
+        return 1;
+    }
+    if (e->type == EV_MOTION) {
+        if (sb_drag >= 0) {
+            unsigned long total = page_h > (unsigned long)vh ? page_h : (unsigned long)vh;
+            int th = (int)((unsigned long)vh * (unsigned long)vh / total);
+            if (vh > th) {
+                long dy = (long)(y - sb_drag) * (long)(total - (unsigned long)vh) / (vh - th);
+                if (dy) { scroll_by((int)dy); sb_drag = y; }
+            }
+            return 1;
+        }
+        if (x < vw) { hover(x, y); move_x = x; move_y = y; }
+        return 1;
+    }
+    return 0;
+}
+
+/* ---- keys and menus (zenith-web's keys file, the same actions) ---- */
+enum { A_NONE, A_BACK, A_FWD, A_RELOAD, A_STOP, A_HOME, A_ADDRESS, A_NEWTAB, A_CLOSETAB, A_NEXTTAB, A_PREVTAB,
+       A_TAB, A_BMADD, A_BOOKMARKS, A_HISTORY, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_PGUP, A_PGDN, A_TOP, A_END,
+       A_DOWNLOADS, A_HELP, A_QUIT, A_JSRELOAD, A_JSSTOP, A_JSSET, A_OPTIONS, A_NATIVE, A_SITE, A_N };
+static const char *const actname[A_N] = { "none", "back", "forward", "reload", "stop", "home", "address", "new_tab",
+    "close_tab", "next_tab", "prev_tab", "tab", "bookmark", "bookmarks", "history", "up", "down", "left", "right",
+    "page_up", "page_down", "top", "end", "downloads", "help", "quit", "javascript_reload", "stop_scripts",
+    "javascript", "options", "render_here", "render_site" };
+/* (zenith-web's defaults, zweb.c, and the one action of its own) */
+static const char defkeys[] =
+    "# zenith-web's keys (docs/man/zenith-web.txt): KEYS ACTION [N], one a line; ACTION none takes a key away.\n"
+    "# In the address field and in a page's text field the typing keys (letters, arrows, Backspace, Return) type.\n"
+    "[main]\n<M-Left> back\n<M-Right> forward\n<C-r> reload\n<F5> reload\n<Esc> stop\n<C-l> address\n"
+    "<C-t> new_tab\n<C-w> close_tab\n<C-Tab> next_tab\n<S-Tab> prev_tab\n<C-d> bookmark\n<C-b> bookmarks\n"
+    "<C-h> history\n<C-j> downloads\n<Up> up\n<Down> down\n<Left> left\n<Right> right\n<S-Up> page_up\n"
+    "<S-Down> page_down\n<Space> page_down\n<C-Up> top\n<C-Down> end\n<F1> help\n<Help> help\n<C-q> quit\n"
+    "<F6> javascript_reload\n<S-F6> javascript\n<C-o> options\n<F7> render_here\n";
+static struct kbind binds[64];
+static struct keyset K = { actname, A_N, binds, 0, 64, "" };
+
+static void focus(struct zt_w *w)
+{
+    struct zt_w *o = Z->focus;
+    if (o == w) return;
+    Z->focus = w;
+    if (o) zt_draw(o);
+    if (w) zt_draw(w);
+}
+
+static void nav(int op)
+{
+    unsigned char b = (unsigned char)op;
+    send_msg(C_NAV, &b, 1);
+}
+static void on_back(struct zt_w *w) { (void)w; nav(1); }
+static void on_fwd(struct zt_w *w) { (void)w; nav(2); }
+static void on_reload(struct zt_w *w) { (void)w; nav(3); }
+static void on_stop(struct zt_w *w) { (void)w; nav(4); }
+
+/* (D110's rules, as zweb.c's go()) words are searched, a name without a scheme gets https:// */
+static void go(const char *text)
+{
+    char b[sizeof urlbuf + 8];
+    if (!*text) return;
+    if (!strstr(text, "://") && strncmp(text, "about:", 6)) {
+        int words = strchr(text, ' ') || (!strchr(text, '.') && !strchr(text, ':') && strcmp(text, "localhost") &&
+                                          strncmp(text, "localhost/", 10));
+        if (words) {
+            if (zset_search_url(&zweb_set, text, b, sizeof b) < 0) { zweb_status("Too long to search for"); return; }
+        } else
+            snprintf(b, sizeof b, "%s%s", zweb_set.https_first ? "https://" : "http://", text);
+    } else
+        snprintf(b, sizeof b, "%s", text);
+    snprintf(page_url, sizeof page_url, "%s", b);
+    zweb_log("open %s", b);
+    if (connected) send_text(C_OPEN, 0, 0, b);
+}
+void zweb_open(const char *url, int tab)
+{
+    if (tab && connected) { unsigned char b = 1; send_text(C_TAB, (const char *)&b, 1, url); return; }
+    go(url);
+}
+
+static void on_field(struct zt_w *w) { go(w->buf); shown_url[0] = 0; focus(canvas); }
+static void on_reconnect(struct zt_w *w)
+{
+    (void)w;
+    disconnect();
+    connect_render(-1);
+}
+
+static void bar_answer_native(struct zt_w *w) { if (w->value == 0) hand_native(0); }
+
+/* ---- the hand-over to zenith-web (the page shown, the window's place) ---- */
+static int handover;
+static void hand_native(const char *why)
+{
+    (void)why;
+    if (access(NATIVE, X_OK) != 0) {
+        zweb_info(ZTI_WARN, 0, 0, 0, "Zenith Web itself is not installed (zpkg install zenith-web)");
+        return;
+    }
+    handover = 1;
+    quitting = 1;
+}
+
+static int site_listed(const char *url) { return zset_site_listed(url); }
+
+/* Page > Render this site externally: the site added to the list (the setting made "sites" when it was "native"), or
+ * taken off it (and, when only listed sites are rendered here, the page goes back to this Amiga) */
+static void site_toggle(void)
+{
+    char host[100];
+    if (!zset_host(page_url, host, sizeof host)) return;
+    int on = !zset_site_listed(page_url), r = zset_site_set(page_url, on);
+    if (r < 0) { zweb_info(ZTI_ERROR, 0, 0, 0, "The site list could not be saved: %s", strerror(-r)); return; }
+    if (on && zweb_set.render == ZR_NATIVE && zset_set("render", "sites") == 0) zweb_set.render = ZR_SITES;
+    zweb_log("site %s %s the list", host, on ? "added to" : "taken off");
+    menus();
+    if (!on && zweb_set.render == ZR_SITES) hand_native(0);
+    else zweb_info(ZTI_OK, 0, 0, 0, on ? "%s is rendered externally from now on" : "%s is no longer in the list", host);
+}
+
+static void act(int a, const char *arg)
+{
+    int line = zt_px(10) * 2, pg = vh * 9 / 10;
+    switch (a) {
+    case A_BACK: nav(1); break;
+    case A_FWD: nav(2); break;
+    case A_RELOAD: nav(3); break;
+    case A_STOP: nav(4); zt_info(bar, 0, 0, 0, 0, 0); break;
+    case A_HOME: go(zweb_set.home[0] && strncmp(zweb_set.home, "about:", 6) ? zweb_set.home : HOME); break;
+    case A_ADDRESS: focus(field); break;
+    case A_NEWTAB: { unsigned char b = 1; send_text(C_TAB, (const char *)&b, 1, "about:blank"); focus(field); break; }
+    case A_CLOSETAB: { unsigned char b[2] = { 3, (unsigned char)curtab }; send_msg(C_TAB, b, 2); break; }
+    case A_NEXTTAB: if (ntabs > 1) { unsigned char b[2] = { 2, (unsigned char)((curtab + 1) % ntabs) }; send_msg(C_TAB, b, 2); } break;
+    case A_PREVTAB: if (ntabs > 1) { unsigned char b[2] = { 2, (unsigned char)((curtab + ntabs - 1) % ntabs) }; send_msg(C_TAB, b, 2); } break;
+    case A_TAB: if (arg && atoi(arg) >= 1 && atoi(arg) <= ntabs) { unsigned char b[2] = { 2, (unsigned char)(atoi(arg) - 1) }; send_msg(C_TAB, b, 2); } break;
+    case A_BMADD:
+        if (page_url[0]) {
+            int r = zstore_bookmark_add(page_url, page_title);
+            if (r < 0) zweb_info(ZTI_ERROR, 0, 0, 0, "The bookmark could not be saved: %s", strerror(-r));
+            else zweb_info(ZTI_OK, 0, 0, 0, r ? "Bookmarked: %s" : "Already bookmarked: %s", page_title[0] ? page_title : page_url);
+            if (bar) zt_info_timeout(bar, 400);
+        }
+        break;
+    case A_BOOKMARKS: zstore_list(0); break;
+    case A_HISTORY: zstore_list(1); break;
+    case A_DOWNLOADS: zweb_info(ZTI_INFO, 0, 0, 0, "Downloads are not passed on by the render server yet"); break;
+    case A_UP: scroll_by(-line); break;
+    case A_DOWN: scroll_by(line); break;
+    case A_LEFT: case A_RIGHT: break;
+    case A_PGUP: scroll_by(-pg); break;
+    case A_PGDN: scroll_by(pg); break;
+    case A_TOP: scroll_by(-30000); break;
+    case A_END: scroll_by(30000); break;
+    case A_HELP:
+        zweb_info(ZTI_INFO, 0, 0, 0, "External rendering: Ctrl+L address, Ctrl+D bookmark, Ctrl+B bookmarks, Ctrl+H history, "
+                  "Alt+Left back, F7 show on this Amiga, Ctrl+O options, Ctrl+Q quit (keys: ~/.config/zenith-web/keys)");
+        break;
+    case A_QUIT: quitting = 1; break;
+    case A_JSRELOAD: case A_JSSTOP: case A_JSSET:
+        zweb_info(ZTI_INFO, 0, 0, 0, "Pages rendered externally always run their scripts (on the render server)");
+        break;
+    case A_OPTIONS: {
+        char *av[] = { (char *)"/bin/zenith-web-options", (char *)"-t", (char *)"rendering", 0 };
+        if (sys_spawn(av[0], av, 0) < 0)
+            zweb_info(ZTI_ERROR, 0, 0, 0, "The options window could not start");
+        break;
+    }
+    case A_NATIVE: hand_native(0); break;
+    case A_SITE: site_toggle(); break;
+    }
+}
+
+static void menu(struct zt_win *z, int m, int item)
+{
+    (void)z;
+    static const unsigned char map[3][9] = {
+        { A_NEWTAB, A_CLOSETAB, A_ADDRESS, A_RELOAD, A_STOP, A_NATIVE, A_SITE, A_OPTIONS, A_QUIT },
+        { A_BACK, A_FWD, A_HOME, A_HISTORY },
+        { A_BMADD, A_BOOKMARKS },
+    };
+    if (m >= 0 && m < 3 && item >= 0 && item < 9 && map[m][item])
+        act(map[m][item], 0);
+}
+
+static void menus(void)
+{
+    char b[300];
+    if (!Z) return;
+    snprintf(b, sizeof b, "Page\tNew tab\tClose tab\tAddress\tReload\tStop\tShow on this Amiga\t%cRender this site externally\t"
+             "Options...\tQuit\nGo\tBack\tForward\tHome\tHistory\nBookmarks\tAdd this page\tShow bookmarks\n",
+             zset_site_listed(page_url) ? MNU_CHECKED : MNU_CHECKIT);
+    zt_menu(Z, b);
+}
+
+static unsigned key_char(const struct dpyev *e)
+{
+    const unsigned char *c = e->ch;
+    if (!c[0] || c[0] < 0x20 || c[0] == 0x7F) return 0;
+    if (c[0] < 0x80) return c[0];
+    if ((c[0] & 0xE0) == 0xC0 && (c[1] & 0xC0) == 0x80) return (c[0] & 0x1Fu) << 6 | (c[1] & 0x3F);
+    if ((c[0] & 0xF0) == 0xE0 && (c[1] & 0xC0) == 0x80 && (c[2] & 0xC0) == 0x80)
+        return (c[0] & 0x0Fu) << 12 | (c[1] & 0x3Fu) << 6 | (c[2] & 0x3F);
+    return 0;
+}
+
+/* a key in the local field -> 1 taken */
+static int edit_key(int k, const struct dpyev *e)
+{
+    unsigned u = key_char(e);
+    if (k == 13) { edit_commit(1); return 1; }
+    if (k == 27) {                      /* Esc: nothing sent; the page's own field drawn again */
+        unsigned char b[8];
+        E.on = 0;
+        memset(E.buf, 0, sizeof E.buf);
+        put16(b, (unsigned)(short)E.x); put16(b + 2, (unsigned)(short)E.y); put16(b + 4, (unsigned)E.w); put16(b + 6, (unsigned)E.h);
+        send_msg(C_REFRESH, b, 8);
+        return 1;
+    }
+    if (k == 9 || k == KM_STAB) {
+        unsigned char b[6];
+        edit_commit(0);
+        put32(b, 0x10000u + 2);
+        put16(b + 4, k == KM_STAB ? 1 : 0);
+        send_msg(C_KEY, b, 6);
+        return 1;
+    }
+    if (k == 8) {
+        if (E.cur > 0) {
+            int s = E.cur - 1;
+            while (s > 0 && ((unsigned char)E.buf[s] & 0xC0) == 0x80) s--;
+            memmove(E.buf + s, E.buf + E.cur, (size_t)(E.len - E.cur));
+            E.len -= E.cur - s; E.cur = s;
+        }
+    } else if (k == 127) {
+        if (E.cur < E.len) {
+            int s = E.cur + 1;
+            while (s < E.len && ((unsigned char)E.buf[s] & 0xC0) == 0x80) s++;
+            memmove(E.buf + E.cur, E.buf + s, (size_t)(E.len - s));
+            E.len -= s - E.cur;
+        }
+    } else if (k == KM_LEFT) {
+        if (E.cur > 0) { E.cur--; while (E.cur > 0 && ((unsigned char)E.buf[E.cur] & 0xC0) == 0x80) E.cur--; }
+    } else if (k == KM_RIGHT) {
+        if (E.cur < E.len) { E.cur++; while (E.cur < E.len && ((unsigned char)E.buf[E.cur] & 0xC0) == 0x80) E.cur++; }
+    } else if (k == KM_SLEFT || k == KM_UP) E.cur = 0;
+    else if (k == KM_SRIGHT || k == KM_DOWN) E.cur = E.len;
+    else if (u) {
+        char c[4];
+        int n = u < 0x80 ? 1 : u < 0x800 ? 2 : 3;
+        if (n == 1) c[0] = (char)u;
+        else if (n == 2) { c[0] = (char)(0xC0 | u >> 6); c[1] = (char)(0x80 | (u & 63)); }
+        else { c[0] = (char)(0xE0 | u >> 12); c[1] = (char)(0x80 | (u >> 6 & 63)); c[2] = (char)(0x80 | (u & 63)); }
+        int max = 0;
+        for (int i = 0; i < nfields; i++) if (F[i].id == E.id) max = F[i].max;
+        if (E.len + n >= (int)sizeof E.buf - 1 || (max && E.len + n > max * 3)) return 1;
+        memmove(E.buf + E.cur + n, E.buf + E.cur, (size_t)(E.len - E.cur));
+        memcpy(E.buf + E.cur, c, (size_t)n);
+        E.len += n; E.cur += n;
+    } else
+        return 0;
+    edit_draw();
+    dpy_flush();
+    return 1;
+}
+
+static int typing(int k)
+{
+    return (k >= ' ' && k < 0x7F) || (k >= 0xA0 && k < ZK_UP) || k >= 0x10000 || k == 8 || k == 127 || k == 13 ||
+           k == 9 || k == KM_STAB || k == KM_UP || k == KM_DOWN || k == KM_LEFT || k == KM_RIGHT || k == KM_SLEFT ||
+           k == KM_SRIGHT;
+}
+
+/* a key sent to the page (render-typing page, or a page's own focus the map does not cover) */
+static int page_key(int k, const struct dpyev *e)
+{
+    unsigned u = key_char(e), code = 0;
+    switch (k) {
+    case 13: code = 0x10000 + 1; break;
+    case 9: code = 0x10000 + 2; break;
+    case 8: code = 0x10000 + 3; break;
+    case 127: code = 0x10000 + 4; break;
+    case KM_UP: code = 0x10000 + 6; break;
+    case KM_DOWN: code = 0x10000 + 7; break;
+    case KM_LEFT: code = 0x10000 + 8; break;
+    case KM_RIGHT: code = 0x10000 + 9; break;
+    default: code = u;
+    }
+    if (!code) return 0;
+    unsigned char b[6];
+    put32(b, code);
+    put16(b + 4, (e->qual & (GQ_LSHIFT | GQ_RSHIFT)) ? 1 : 0);
+    send_msg(C_KEY, b, 6);
+    return 1;
+}
+
+static int hook(struct dpyev *e)
+{
+    if (zstore_key(e))
+        return 1;
+    if (e->type != EV_KEY || (e->code & 0x80) || !Z || e->win != Z->id)
+        return 0;
+    int k = keys_code(e);
+    if (!k && key_char(e)) k = 0x10000 + (int)key_char(e);
+    if (!k) return 0;
+    if (Z->focus == field && typing(k))
+        return 0;                       /* (the address field types it) */
+    if (E.on && edit_key(k, e))
+        return 1;
+    if (!E.on && Z->focus != field && typing(k)) {
+        const struct fld *f = 0;        /* a field the page has focused (autofocus, a click): typed here */
+        for (int i = 0; i < nfields; i++) if (F[i].flags & 1) f = &F[i];
+        if (f && !zweb_set.render_typing && !(f->flags & 2) && k != 9 && k != KM_STAB) {
+            edit_start(f);
+            if (edit_key(k, e)) return 1;
+        }
+        if (f && zweb_set.render_typing && page_key(k, e))
+            return 1;
+    }
+    const struct kbind *b = keys_find(&K, k, 0);
+    if (!b || b->act == A_NONE) return 0;
+    act(b->act, b->arg);
+    return 1;
+}
+
+static void on_close(struct zt_win *z) { (void)z; quitting = 1; }
+
+/* (crt0-zl.S starts main through the kit's _zlstart: the C library's state set as its own start sets it, as
+ * zenith-lua's lzt.c does) */
+extern unsigned __zstart_tick;
+void __libc_init_array(void);
+int main(int argc, char **argv)
+{
+    __zstart_tick = (unsigned)sys_ticks();
+    __libc_init_array();
+    zopt(argc, argv, USAGE);
+    int i = 1, handed = 0, ax = -1, ay = -1;
+    for (; i < argc && argv[i][0] == '-' && argv[i][1]; i++) {
+        if (!strcmp(argv[i], "--")) { i++; break; }
+        if (!strcmp(argv[i], "-v")) zweb_verbose = 1;
+        else if (!strcmp(argv[i], "-K")) { (void)!write(1, defkeys, sizeof defkeys - 1); return 0; }
+        else if (!strcmp(argv[i], "-H")) handed = 1;
+        else if (!strcmp(argv[i], "-at") && i + 2 < argc) { ax = atoi(argv[i + 1]); ay = atoi(argv[i + 2]); i += 2; }
+        else if (!strcmp(argv[i], "-s") && i + 1 < argc) pick_only = argv[++i];
+        else if (!strcmp(argv[i], "-t") && i + 1 < argc && atoi(argv[i + 1]) >= 1) show_tab = atoi(argv[++i]);
+        else zusage(USAGE);
+    }
+    if (argc - i > 16) zusage(USAGE);
+    (void)handed;
+    if (i < argc) snprintf(page_url, sizeof page_url, "%s", argv[i]);
+    if (argc - i > 1) { more_urls = argv + i + 1; nmore = argc - i - 1; }
+    int bad = 0;
+    if (zset_read(&zweb_set, &bad) < 0) zweb_log("settings: the defaults");
+    rx = malloc(MAXMSG + 8);
+    dec = malloc(DECMAX);
+    if (!rx || !dec) { dprintf(2, PROG ": %s\n", zwhy("no memory")); return 1; }
+    if (zt_open(PROG) < 0) { dprintf(2, PROG ": %s\n", zwhy("no desktop")); return 1; }
+    if (!(zt_caps.flags & DPYCAP_PIXELS)) {
+        dprintf(2, PROG ": the display server cannot show external pages (no DPY_PIXELS)\n");
+        zt_end();
+        return 1;
+    }
+    if (zt_rgb && zt_caps.bits > 8) mode = 0;
+    else {                              /* the chipset's screen (or an 8-bit card's pens): the screen's pens */
+        unsigned short p12[256];
+        int depth = dpy_palette(p12, 256);
+        npens = depth > 0 && depth <= 8 ? 1 << depth : 16;
+        for (int j = 0; j < npens; j++) {
+            unsigned c = p12[j];
+            pens[j] = ((c >> 8) & 15) * 0x110000u | ((c >> 4) & 15) * 0x1100u | (c & 15) * 0x11u;
+        }
+        mode = 1;
+        if (zweb_set.render_colours && zweb_set.render_colours < npens) npens = zweb_set.render_colours;
+    }
+    if (keys_load(&K, defkeys, sizeof defkeys - 1, "zenith-web"))
+        zweb_log("wrote ~/.config/zenith-web/keys");
+    zstore_load(1);
+
+    sbw = zt_th.scrollbar > 0 ? zt_th.scrollbar : zt_px(4);
+    struct zt_w *box = zt_vbox(), *tb = zt_add(box, zt_hbox());
+    tb->flags |= ZWF_FILL;
+    b_back = zt_add(tb, zt_button("Back", on_back));
+    b_fwd = zt_add(tb, zt_button("Forward", on_fwd));
+    b_reload = zt_add(tb, zt_button("Reload", on_reload));
+    b_stop = zt_add(tb, zt_button("Stop", on_stop));
+    field = zt_add(tb, zt_field(urlbuf, sizeof urlbuf, on_field));
+    field->flags |= ZWF_GROW;
+    struct zt_w *ext = zt_add(tb, zt_label("External"));    /* (where the page is drawn) */
+    ext->flags |= ZWF_DIM | ZWF_SMALL;
+    bar = zt_add(box, zt_infobar());
+    bar->flags |= ZWF_FILL;
+    canvas = zt_add(box, zt_canvas(zt_px(160), zt_px(40), paint, canvas_input));
+    canvas->flags |= ZWF_GROW | ZWF_FILL;
+    status = zt_add(box, zt_label(statusbuf));
+    status->flags |= ZWF_DIM | ZWF_SMALL | ZWF_FILL;
+    Z = zt_window_at("Zenith Web", box, ax, ay, zt_px(168), zt_px(124));
+    if (!Z) { dprintf(2, PROG ": %s\n", zwhy("no window")); return 1; }
+    Z->close = on_close;
+    Z->menu = menu;
+    menus();
+    zt_event_hook = hook;
+    zt_step(0);
+    zweb_log("window %dx%d: back %d %d, address %d %d %dx%d, page %d %d %dx%d, mode %d", Z->w, Z->h,
+             b_back->x + b_back->w / 2, b_back->y + b_back->h / 2, field->x, field->y, field->w, field->h,
+             canvas->x, canvas->y, canvas->w, canvas->h, mode);
+    if (K.bad[0]) zweb_info(ZTI_WARN, 0, 0, 0, "%s", K.bad);
+    buttons();
+    focus(canvas);
+    if (!page_url[0]) snprintf(page_url, sizeof page_url, "%s", zweb_set.home[0] && strncmp(zweb_set.home, "about:", 6) ? zweb_set.home : HOME);
+    snprintf(urlbuf, sizeof urlbuf, "%s", page_url);
+    field->len = (unsigned short)strlen(urlbuf);
+    zt_draw(field);
+    connect_render(-1);
+
+    while (!quitting) {
+        struct pollfd p[2];
+        int k = 0;
+        p[k++] = (struct pollfd){ dpy_port(), POLLPORT | POLLRDBAND, 0 };
+        if (fd >= 0) p[k++] = (struct pollfd){ fd, POLLIN, 0 };
+        int wait = move_x >= 0 ? 10 : 100;
+        sys_evwait(p, (u32)k, wait);
+        if (zt_step(0) < 0) break;
+        if (fd >= 0) net_read();
+        if (connected && (canvas->w - sbw != vw || canvas->h != vh)) {     /* the window's new size */
+            view_size();
+            unsigned char b[4];
+            put16(b, (unsigned)vw); put16(b + 2, (unsigned)vh);
+            send_msg(C_SIZE, b, 4);
+            E.on = 0;
+            zweb_log("view %dx%d", vw, vh);
+        }
+        unsigned long long t = now_us();
+        if (connected && move_x >= 0 && t - move_t > 150000 && (move_x != move_sent_x || move_y != move_sent_y)) {
+            pointer(1, 0, 0, move_x, move_y);   /* (the page's hover, at most every 150 ms) */
+            move_sent_x = move_x; move_sent_y = move_y; move_t = t;
+            move_x = -1;
+        }
+    }
+    zweb_log("received %llu bytes", stat_bytes);
+    disconnect();
+    char *av[10];
+    char sx[12], sy[12];
+    int k = 0;
+    if (handover) {
+        struct dpyinfo in;
+        memset(&in, 0, sizeof in);
+        in.size = sizeof in;
+        av[k++] = (char *)NATIVE;
+        if (zweb_verbose) av[k++] = (char *)"-v";
+        av[k++] = (char *)"-H";
+        av[k++] = (char *)"-R";
+        if (dpy_info(Z->id, &in) == 0) {
+            snprintf(sx, sizeof sx, "%d", in.x);
+            snprintf(sy, sizeof sy, "%d", in.y);
+            av[k++] = (char *)"-at"; av[k++] = sx; av[k++] = sy;
+        }
+        if (page_url[0]) av[k++] = page_url;
+        av[k] = 0;
+        zweb_log("handing %s to %s", page_url, NATIVE);
+    }
+    zt_end();
+    if (handover && sys_spawn(NATIVE, av, 0) < 0) {
+        dprintf(2, PROG ": %s: %s\n", NATIVE, zwhy("cannot start"));
+        return 1;
+    }
+    return 0;
+}
