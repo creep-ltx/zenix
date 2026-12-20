@@ -44,7 +44,8 @@ DESCRIPTION
     With a PROGRAM, the window sets that program's own lines
     (@PROGRAM key value): its rows show only its own values, and the
     categories only the session draws (Windows, Top bar, Themes) are not
-    shown; the window and its sample are drawn in that program's look. Defaults removes that program's lines only.
+    shown; the window and its sample are drawn in that program's look.
+    Defaults removes that program's lines only.
 
 OPTIONS
     -v          say each change on the output (the tests read it)
