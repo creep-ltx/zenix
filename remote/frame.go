@@ -23,15 +23,15 @@ const tile = 16
 
 // encoder holds one client's picture state and choices.
 type encoder struct {
-	mode      int      // 0 a palette per rectangle, 1 the client's pens
-	pens      []uint32 // mode 1
-	maxCol    int      // colours a rectangle at most (mode 0), 2-256
-	dither    bool
-	maxmsg    int
-	sent      *picture // nil: the client has nothing (everything is sent)
-	penCache  []int16  // mode 1: 15-bit colour -> nearest pen (-1 not yet)
-	stats     encStats
-	codings   int    // 1 runs, 2 LZ4 (the client's C_HELLO flags)
+	mode     int      // 0 a palette per rectangle, 1 the client's pens
+	pens     []uint32 // mode 1
+	maxCol   int      // colours a rectangle at most (mode 0), 2-256
+	dither   bool
+	maxmsg   int
+	sent     *picture // nil: the client has nothing (everything is sent)
+	penCache []int16  // mode 1: 15-bit colour -> nearest pen (-1 not yet)
+	stats    encStats
+	codings  int // 1 runs, 2 LZ4 (the client's C_HELLO flags)
 }
 
 type encStats struct {
