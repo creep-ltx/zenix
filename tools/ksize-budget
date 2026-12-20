@@ -222,8 +222,11 @@ start     4850   8200
 # session: the mount tests' RAM disk cannot shrink below 637 KB, so the kept room gave way; 652 bytes are left).
 # 2026-12-18 (D97): the mount tests' floppy is an HD floppy now, so the RAM floppy (zenix-ram.adf, RAMDISK_K 627)
 # alone binds the kernel: ROOM 600 -> 800, the room kept there (10,892 bytes left at D97).
+# 2026-12-20 (fix-idle-slip): serial 6,400 -> 6,500 and bss 6,500 -> 6,510 (Paula's overruns counted and said, SLIP's
+# reader woken per frame, the send copy out of the mask), random - 18; kernel.bin about 250,600 -> 250,712, TOTAL
+# 250,700 -> 250,800.
 main       6300   1700
-serial    6400   6500
+serial    6500   6510
 mem       4900    248
 ide       4800    560
 emmc      5350    640
@@ -259,5 +262,5 @@ dbg       1200     24
 dbgmod    3700     20
 mmu      24700    300
 embed    51600      0
-TOTAL   250700
+TOTAL   250800
 ROOM       800

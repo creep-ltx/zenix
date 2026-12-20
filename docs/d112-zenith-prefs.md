@@ -780,7 +780,9 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   progress bars and two graph canvases; the sortable process table; a card a mount with labels and a progress bar);
   the calculator as segments, the Tape check box, the expression's field, the result's heading, the bases' labels
   and a segment for the input base, a canvas for the clickable binary row, two keypads of button rows and the tape's
-  list. The monitor's graphs are drawn whole each second (the scroll by a copy is gone: a few hundred columns); the
+  list. The monitor, merged with main's 1c710b9c (the kernel's idle count; only what changed drawn), draws a label
+  only when its text changed, a bar when its value did, and in a graph only the rows of a column that changed
+  (`zt_draw_part`); the
   calculator's low-window layout (one line, the bases at the side) is the kit's layout now.
 - tools/zt-draw-allow.list: the converted tools' entries gone, their content painters listed: 76 functions to
   convert (was 104). Left of the small tools: archive (it needs a table with marked rows and a drag out of it: kit

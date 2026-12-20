@@ -30,9 +30,12 @@ KINIT void serial_init(void)
     SERPER = 30;                /* 115200 baud, PAL, 8N1 */
 }
 
+/* At most two bytes a call: Paula holds no more (SERDAT and the shift register), so on a real Amiga TBE is clear after
+ * the second. FS-UAE sets TBE again at once at 115,200 baud, and an unbounded loop sent a whole ring with the
+ * interrupts masked, 0.4-1.4 ms where a received byte lasts 87 microseconds: SLIP lost bytes (fix-idle-slip) */
 static void tx_drain_locked(void)       /* call with ints masked */
 {
-    while (txtail != txhead && (SERDATR & 0x2000)) {    /* TBE */
+    for (int k = 0; k < 2 && txtail != txhead && (SERDATR & 0x2000); k++) {    /* TBE */
         SERDAT = 0x100 | txring[txtail];        /* stop bit + data */
         txtail = (u16)((txtail + 1) & 4095);
     }
@@ -161,6 +164,8 @@ static u8 *rxq_dev;                             /* /dev/ttyS0's ring, while open
 static volatile u16 rxq_head, rxq_tail;
 static volatile u32 rxq_lost;
 static u32 rxq_lost_told;
+static volatile u32 rx_overrun;                 /* bytes Paula lost: SERDATR's OVRUN (the interrupt came too late) */
+static u32 rx_overrun_told;
 
 static u8 serdev_slip;                   /* /dev/ttyS0 is netd's (SLIP): its frame ends earn credit */
 static u8 rx_prev;
@@ -169,8 +174,11 @@ static u32 rx_cr_tick;
 void serial_rx_isr(void)
 {
     while (INTREQR & INTF_RBF) {
-        u8 c = SERDATR & 0xFF;
+        u16 d = SERDATR;
+        u8 c = (u8)d;
         INTREQ = INTF_RBF;
+        if (d & 0x8000)
+            rx_overrun++;               /* OVRUN: a byte came before the one before it was taken (HRM, SERDATR) */
         u16 h = rxq_head, nh = (u16)((h + 1) & rxq_mask);
         if (nh == rxq_tail) {
             rxq_lost++;
@@ -178,7 +186,11 @@ void serial_rx_isr(void)
         }
         rxq[h] = c;
         rxq_head = nh;
-        kwork_pending = 1;
+        /* SLIP (netd's port): its reader is woken for whole frames - at a frame's END, or when the ring is half full -
+         * not for every byte: netd's turn costs far more than a byte time, and woken per byte it took a 68020's time
+         * in pieces of a few bytes (fix-idle-slip). Every other reader (cu, rz, the console) gets each byte at once */
+        if (!serdev_slip || c == 0xC0 || ((nh - rxq_tail) & rxq_mask) > (u16)(rxq_mask >> 1))
+            kwork_pending = 1;
         /* a SLIP frame's end: the far machine's clock (D19 9.3). Credited only while netd owns the port (a board
          * or a Zmodem file may send runs of 0xC0 to cu or telnet's rz), only after a byte of data (not the second END
          * of END END), at most once a tick: back-to-back bytes arrive at the sender's fixed byte rate, so their beam
@@ -194,6 +206,17 @@ void serial_rx_isr(void)
     }
 }
 
+/* the bytes lost since the last report, on the kernel log: the ring full, or Paula's one-byte buffer overrun */
+static void serial_losses(void)
+{
+    u32 lost = rxq_lost, ov = rx_overrun;
+    if (lost != rxq_lost_told || ov != rx_overrun_told)
+        kprintf("serial: %u bytes lost (input ring full), %u (overrun)\n",
+                lost - rxq_lost_told, ov - rx_overrun_told);
+    rxq_lost_told = lost;
+    rx_overrun_told = ov;
+}
+
 /* Process context (kwork): the queued bytes, to the tty of the console on the screen; 0x1d starts a test/remote-control
  * command: 1-9 show console 1-9 and 0 console 10 (as Amiga+F1..F10), u/d and U/D scroll back a line or a page, p prints
  * the process table (proc_dump, D111). */
@@ -207,11 +230,7 @@ void serial_work(void)
             serdev_roomy = 0;
             ev_wake(&serdev_wait);
         }
-        u32 lost = rxq_lost;
-        if (lost != rxq_lost_told) {
-            kprintf("serial: %u bytes lost (input ring full)\n", lost - rxq_lost_told);
-            rxq_lost_told = lost;
-        }
+        serial_losses();
         hot = 0;
         return;
     }
@@ -259,11 +278,7 @@ void serial_work(void)
         kprintf("serial: %u console bytes not sent so far\n", dr);
         tx_dropped_told = dr;
     }
-    u32 lost = rxq_lost;
-    if (lost != rxq_lost_told) {
-        kprintf("serial: %u bytes lost (input ring full)\n", lost - rxq_lost_told);
-        rxq_lost_told = lost;
-    }
+    serial_losses();
 }
 
 /* /dev/ttyS0 (DESIGN D12) */
@@ -348,12 +363,19 @@ __attribute__((optimize("Os"))) long serdev_write(const u8 *buf, u32 n, int nonb
     u32 i = 0, since = ticks;
     while (i < n) {
         u32 i0 = i;
-        u16 s = irq_save();
-        tx_drain_locked();
-        while (i < n && ((txhead + 1) & 4095) != txtail) {
-            txring[txhead] = buf[i++];
-            txhead = (u16)((txhead + 1) & 4095);
+        /* the copy runs with the interrupts open: while a program owns the port it is the ring's one producer (the
+         * console's and the log's copies stay off, the kernel is never preempted) and the consumer only moves the
+         * tail, so the bytes go in first and the head after. Masked, a 1 KB frame's copy kept a received byte
+         * waiting far longer than its 87 microseconds (fix-idle-slip); only the send to Paula is masked */
+        u16 h = txhead, room = (u16)((txtail - h - 1) & 4095);
+        while (i < n && room) {
+            txring[h] = buf[i++];
+            h = (u16)((h + 1) & 4095);
+            room--;
         }
+        __asm__ volatile("" ::: "memory");     /* the bytes before the head */
+        txhead = h;
+        u16 s = irq_save();
         tx_drain_locked();
         irq_restore(s);
         if (i == n)

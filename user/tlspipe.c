@@ -18,10 +18,14 @@
 #define IDLE_MS 240000                  /* a record that has begun must end within this (the handshake's arithmetic is
                                          * ours, not the server's silence) */
 
+/* the connection's 56 KB in three blocks of 16-23 KB, not one: on a full machine (zenith-mail's IMAP helper running
+ * while it sends through SMTP, in a Zenith session) the free memory is in pieces, where one block of 56 KB is the
+ * first thing to fail (zmail-test, 2026-12-20) */
 static struct {
     struct zc_tls t;
-    unsigned char iobuf[ZC_TLS_BUFSIZE], chain[ZC_X509_CHAINMAX], store[16384];
+    unsigned char store[16384];
 } *T;
+static unsigned char *iobuf, *chain;
 static int sock = 2;
 
 static void put(const char *s)
@@ -130,7 +134,7 @@ int main(int argc, char **argv)
         return 2;
     }
     signal(SIGPIPE, SIG_IGN);
-    if (!(T = calloc(1, sizeof *T))) {
+    if (!(T = calloc(1, sizeof *T)) || !(iobuf = malloc(ZC_TLS_BUFSIZE)) || !(chain = malloc(ZC_X509_CHAINMAX))) {
         put("error out of memory for TLS\n");
         return 3;
     }
@@ -148,7 +152,7 @@ int main(int argc, char **argv)
     if (pr < 19)
         setpriority(PRIO_PROCESS, 0, pr + 1);
     struct zc_tls_io io = { 0, sock_send, sock_recv };
-    zc_tls_init(&T->t, T->iobuf, T->chain, T->store, sizeof T->store, tt_find, 0, 0);
+    zc_tls_init(&T->t, iobuf, chain, T->store, sizeof T->store, tt_find, 0, 0);
     r = zc_tls_connect(&T->t, &io, argv[1], (unsigned)port, &clk, seed, argc > 3 ? argv[3] : 0);
     zc_wipe(seed, sizeof seed);
     if (pr < 19)
@@ -206,5 +210,7 @@ int main(int argc, char **argv)
     }
     r = r == 1 ? 0 : r == ZC_TLS_ETRUNC ? 1 : status(r);
     zc_wipe(T, sizeof *T);
+    zc_wipe(iobuf, ZC_TLS_BUFSIZE);     /* (the records' plain text) */
+    zc_wipe(chain, ZC_X509_CHAINMAX);
     return r;
 }

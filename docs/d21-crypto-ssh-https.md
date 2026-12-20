@@ -780,6 +780,9 @@ once the session is open; `-v` prints each step with its time since boot. Choice
    secret goes in, `.pub` 644; the comment `$USER@$HOSTNAME`.
 4. **`ssh` is a program with shared code** (D13 ZEX2, as 3.5 says: `PUREAPPS`): a pure build of the library, the core
    and telnet's filter through `tools/purecc.sh` (`build/libcrypto-pure.a`); no table form purecc refuses appeared.
+   **`/lib/tls/tlspipe` too** (2026-12-20, from zmail-test: zenith-mail runs one for IMAP and one for SMTP at once,
+   and on the 8 MB test machine the second found no memory for its TLS state): 103,056 bytes of shared code, 4,992
+   of its own data per process (the file 105,184 bytes, was 107,804), its 56 KB of TLS state in three blocks.
 
 **Sizes (*measured*):** `ssh` 103,200 bytes of shared code, 1,716 of data and 30 KB of other memory per process (the
 plain build was 102,468 bytes); `ps` during a session: 113 KB own plus 100 KB shared; `ssh-keygen` 54,148 bytes. The

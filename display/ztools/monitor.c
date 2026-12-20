@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-monitor: Zenith's system monitor (DESIGN D71 4.2, docs/d71-zenith-tools.md; docs/man/zenith-monitor.txt).
- * Three views: Overview (the processor's estimated use and the network's traffic as graphs, chip and fast memory,
- * the system), Processes (a table: sorted by a column, searched, a process ended after a question in the window),
- * Disks (each mount's use). The processes' states are read 10 times a second (how busy the processor is: the kernel
- * counts no processor time, so a sample is busy when another process is ready to run), the rest once a second.
+ * Three views: Overview (the processor's use and the network's traffic as graphs, chip and fast memory, the system),
+ * Processes (a table: sorted by a column, searched, a process ended after a question in the window), Disks (each
+ * mount's use). Everything is read once a second; how busy the processor is comes from the kernel's idle count (D72:
+ * slot 0's cpu); only what changed is drawn (a label's text, a bar, a graph column's changed rows).
  * D112 (docs/d112-zenith-prefs.md 10.4 A): made of the kit's classes (segments, the search field, buttons, the inline
  * bar with its questions, cards of labels and progress bars, the sortable table); only the two graphs are drawn
  * here, inside their canvases. */
@@ -42,7 +42,8 @@ struct pr { u32 pid, ppid, state, mem, shared; int nice; char name[16]; };
 static struct pr pr[NP], prev[NP];
 static int npr;
 static u32 me;
-static int busy_n, samples_n, cpu_now = -1;
+static int cpu_now = -1;
+static u32 idle_at, idle_ticks;         /* the idle count and the tick at the last second's sample */
 static u8 cpu_g[NG];                    /* percent */
 static u32 rx_g[NG], tx_g[NG];          /* bytes a second */
 static int ng;                          /* samples in the graphs */
@@ -81,14 +82,22 @@ static void klog_lines(void)            /* the kernel log's "mem: " and "cpu: " 
         }
     }
 }
-static void sample_states(void)         /* 10 times a second: is another process ready to run? */
+static void sample_cpu(void)            /* each second: the share of the ticks since the last at which the idle
+                                         * process did not run (the kernel's own count, D72) */
 {
     struct uproc u;
-    int busy = 0;
-    for (u32 i = 0; i < NP; i++)
-        if (sys_procinfo(i, &u) == 0 && u.state == 1 && u.pid != 0 && u.pid != me) { busy = 1; break; }
-    busy_n += busy;
-    samples_n++;
+    u32 t = sys_ticks();
+    if (sys_procinfo(0, &u) < 0) { cpu_now = -1; return; }
+    if (idle_at) {
+        u32 dt = t - idle_at, di = u.cpu - idle_ticks;
+        if (di > dt) di = dt;
+        cpu_now = dt ? (int)(((dt - di) * 100 + dt / 2) / dt) : 0;
+    }
+    static int said = -1;
+    if (cpu_now >= 0 && cpu_now != said)
+        say("cpu %d%%", said = cpu_now);    /* (-v: what the figure says, when it changes) */
+    idle_at = t;
+    idle_ticks = u.cpu;
 }
 static int net_sock = -1;
 static void sample_net(void)
@@ -145,8 +154,7 @@ static void sample_procs(void)
 }
 static void sample_second(void)
 {
-    cpu_now = samples_n ? (busy_n * 100 + samples_n / 2) / samples_n : 0;
-    busy_n = samples_n = 0;
+    sample_cpu();
     u32 m[5];
     if (sys_meminfo5(m) == 0) {
         mem_free[0] = m[0]; mem_free[1] = m[1]; shared_code = m[2]; sharing_saves = m[3];
@@ -156,7 +164,7 @@ static void sample_second(void)
     memmove(cpu_g, cpu_g + 1, NG - 1);
     memmove(rx_g, rx_g + 1, (NG - 1) * sizeof *rx_g);
     memmove(tx_g, tx_g + 1, (NG - 1) * sizeof *tx_g);
-    cpu_g[NG - 1] = (u8)cpu_now;
+    cpu_g[NG - 1] = (u8)(cpu_now < 0 ? 0 : cpu_now);
     rx_g[NG - 1] = rx_rate;
     tx_g[NG - 1] = tx_rate;
     if (ng < NG) ng++;
@@ -315,11 +323,62 @@ static void paint_graph(struct zt_w *w, int x0, int y0, int ww, int hh)
         }
     }
 }
+/* Each second only what changed is drawn (as main's 1c710b9c: the whole overview drawn each second kept a 68020's
+ * display server busy 90% of the time): a label whose text changed, a bar whose value changed, and in each graph the
+ * rows of a column between its old and new heights */
+static int figs_full = 1;               /* (the view drawn anew: everything) */
+static void setl(struct zt_w *w, const char *now, char *was, u32 size)
+{
+    if (!figs_full && !strcmp(was, now)) return;
+    snprintf(was, size, "%s", now);
+    zt_settext(w, now);
+}
+static void setp(struct zt_w *w, int max, int v)
+{
+    if (!figs_full && w->max == max && w->value == v) return;
+    w->max = max;
+    zt_set(w, v);
+    zt_draw(w);
+}
+static short gk[2][NG][2];              /* each graph's columns as drawn: their heights (-1: none) */
+static short gn[2], gs[2], gw[2];       /* its columns, their width, the canvas's width when drawn */
+static void graph_update(int k)
+{
+    struct zt_w *w = graph[k];
+    if (!w->win || w->w <= 0) return;
+    int gh = w->h, s = w->w / 60 < 1 ? 1 : w->w / 60, n = w->w / s, xr = w->x + w->w - n * s;
+    if (n > NG) n = NG;
+    u32 m = k ? (gmax(rx_g) > gmax(tx_g) ? gmax(rx_g) : gmax(tx_g)) : 1;
+    int full = figs_full || gn[k] != n || gs[k] != s || gw[k] != w->w;
+    gn[k] = (short)n; gs[k] = (short)s; gw[k] = (short)w->w;
+    if (full) zt_draw(w);
+    for (int j = 0; j < n; j++) {
+        int i = NG - n + j;
+        short a = -1, b = -1;
+        if (i >= NG - ng && i >= 0) {
+            if (!k) a = (short)(gh * cpu_g[i] / 100);
+            else {
+                a = (short)((unsigned long long)gh * rx_g[i] / m);
+                b = (short)((unsigned long long)gh * tx_g[i] / m);
+            }
+        }
+        short oa = gk[k][j][0], ob = gk[k][j][1];
+        gk[k][j][0] = a; gk[k][j][1] = b;
+        if (full || (oa == a && ob == b)) continue;
+        int hi = a > oa ? a : oa, lo = a < oa ? a : oa;
+        if (b != ob || b > 0) { hi = hi > b ? hi : b; hi = hi > ob ? hi : ob; lo = lo < b ? lo : b; lo = lo < ob ? lo : ob; }
+        if (lo < 0) lo = 0;
+        hi += 2;                        /* (the bar's top line) */
+        if (hi > gh) hi = gh;
+        if (hi > lo) zt_draw_part(w, xr + j * s, w->y + gh - hi, s, hi - lo);
+    }
+}
+static char was_cpu[16], was_mem[2][64], was_shared[96], was_net[2][48], was_sys[4][48];
 static void figs(void)                  /* the overview's figures: into their labels (each second) */
 {
     if (cpu_now < 0) snprintf(cpu_t, sizeof cpu_t, "-");
     else snprintf(cpu_t, sizeof cpu_t, "%d%%", cpu_now);
-    zt_settext(cpu_fig, cpu_t);
+    setl(cpu_fig, cpu_t, was_cpu, sizeof was_cpu);
     static const char *const kind[2] = { "Chip", "Fast" };
     for (int i = 0; i < 2; i++) {
         u32 used = mem_total[i] > mem_free[i] ? mem_total[i] - mem_free[i] : 0;
@@ -329,15 +388,14 @@ static void figs(void)                  /* the overview's figures: into their la
         if (mem_total[i]) snprintf(mem_t[i], sizeof mem_t[i], "%s: %s of %s", kind[i], f, t);
         else if (mem_free[i]) { zx_size(f, mem_free[i]); snprintf(mem_t[i], sizeof mem_t[i], "%s: %s free", kind[i], f); }
         else snprintf(mem_t[i], sizeof mem_t[i], "%s: none", kind[i]);
-        zt_settext(mem_l[i], mem_t[i]);
-        mem_p[i]->max = (int)(mem_total[i] >> 10) > 0 ? (int)(mem_total[i] >> 10) : 1;
-        zt_set(mem_p[i], (int)(used >> 10));
+        setl(mem_l[i], mem_t[i], was_mem[i], sizeof was_mem[i]);
+        setp(mem_p[i], (int)(mem_total[i] >> 10) > 0 ? (int)(mem_total[i] >> 10) : 1, (int)(used >> 10));
     }
     char s1[16], s2[16];
     zx_size(s1, shared_code);
     zx_size(s2, sharing_saves);
     snprintf(shared_t, sizeof shared_t, "Shared code %s, sharing saves %s", s1, s2);
-    zt_settext(shared_l, shared_t);
+    setl(shared_l, shared_t, was_shared, sizeof was_shared);
     if (net_up == 1) {
         char r2[24];
         rate(net_t, rx_rate);
@@ -347,8 +405,8 @@ static void figs(void)                  /* the overview's figures: into their la
         snprintf(net_t, sizeof net_t, "Off");
         snprintf(net_st, sizeof net_st, "the network server is not running");
     }
-    zt_settext(net_fig, net_t);
-    zt_settext(net_small, net_st);
+    setl(net_fig, net_t, was_net[0], sizeof was_net[0]);
+    setl(net_small, net_st, was_net[1], sizeof was_net[1]);
     u32 up = sys_uptime();
     if (up >= 86400) snprintf(sys_t[0], 48, "Up %u days, %u:%02u", up / 86400, up / 3600 % 24, up / 60 % 60);
     else snprintf(sys_t[0], 48, "Up %u:%02u:%02u", up / 3600, up / 60 % 60, up % 60);
@@ -356,9 +414,10 @@ static void figs(void)                  /* the overview's figures: into their la
     snprintf(sys_t[2], 48, "Processor %s", cpu_name[0] ? cpu_name : "-");
     zx_size(s1, mem_total[0] + mem_total[1]);
     snprintf(sys_t[3], 48, "Memory %s", mem_total[0] ? s1 : "-");
-    for (int i = 0; i < 4; i++) zt_settext(sys_v[i], sys_t[i]);
-    zt_draw(graph[0]);
-    zt_draw(graph[1]);
+    for (int i = 0; i < 4; i++) setl(sys_v[i], sys_t[i], was_sys[i], sizeof was_sys[i]);
+    graph_update(0);
+    graph_update(1);
+    figs_full = 0;
 }
 static void disks(void)                 /* a card each mount: its path, device and kind, how full */
 {
@@ -453,7 +512,7 @@ static void set_view(int v)
     cpu_l->flags = (u8)(v != V_PROC && cpu_name[0] ? cpu_l->flags & ~ZWF_HIDE : cpu_l->flags | ZWF_HIDE);
     zt_relayout(win);
     win->focus = v == V_PROC ? table : seg;
-    if (v == V_OVER) figs();
+    if (v == V_OVER) { figs_full = 1; figs(); }
     else if (v == V_DISK) disks();
     else reorder();
     say("view %s", tabn[v]);
@@ -513,12 +572,11 @@ static void on_menu(struct zt_win *w, int m, int item)
 static void on_close(struct zt_win *w) { (void)w; quit = 1; }
 
 /* ================================================================ the clock */
-static u32 next_state, next_second;
+static u32 next_second;
 static int said_first, last_choice = -2;
 static void idle(void)
 {
     u32 t = sys_ticks();
-    if ((int)(t - next_state) >= 0) { sample_states(); next_state = t + 10; }
     if (strcmp(searchbuf, searched)) { snprintf(searched, sizeof searched, "%s", searchbuf); if (view == V_PROC) reorder(); }
     if (table->value != last_choice) {
         last_choice = table->value;

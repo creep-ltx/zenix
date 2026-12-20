@@ -8,7 +8,7 @@ It answers what calsync asks: /.well-known/caldav (a 301 to /dav/), the principa
 path), PROPFIND Depth 0/1, REPORT calendar-query (a time-range start), sync-collection (tokens per calendar; an "epoch"
 that makes every old token invalid), calendar-multiget, GET/PUT/DELETE with ETags, If-Match and If-None-Match, Basic
 authorisation; a subscription file with ETag and 304. Calendars: personal (sync-token), work (ctag only, no ETag on
-PUT), chores (VTODO only: not a calendar of events). The events are placed around today (the PC's date, UTC): the
+PUT), chores (VTODO only: not a calendar of events). The events are placed around today (the PC's date, UTC, or CAL_TODAY=YYYY-MM-DD): the
 dentist yesterday, a review the day after tomorrow, a trip in twelve days. They live in DIR/cal/NAME/*.ics (the checks
 read them). With auto (tools/calendar-servers.py), the first event PUT into personal makes /_ctl/change and /_ctl/add
 happen on their own (the FS-UAE test then syncs again and finds them).
@@ -33,7 +33,8 @@ EV = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Fake//CalDAV//EN\r\nBEGIN:VEV
       "END:VEVENT\r\nEND:VCALENDAR\r\n")
 
 
-TODAY = datetime.datetime.now(datetime.timezone.utc).date()
+TODAY = (datetime.date.fromisoformat(os.environ["CAL_TODAY"]) if os.environ.get("CAL_TODAY") else  # (calendar-test.sh's day)
+         datetime.datetime.now(datetime.timezone.utc).date())
 
 
 def day(n, hh=None, mm=0):
