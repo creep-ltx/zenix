@@ -1267,8 +1267,8 @@ its first pixel's colour, so a blurred picture with its clear border read as whi
 pixels 95 % (round 11's build) -> 100 %.
 
 **Sizes** (68k, against this branch's start, round 11's build after D114's merge): zenith-web 1,296,468 ->
-1,307,048 bytes (+10,580: the symbols' measuring and drawing and their table ~3 KB, the part loader ~1 KB, filter's
-blur and shadow ~4 KB, layout ~1 KB, the async order ~0.5 KB), zenith-web-js 2,251,580 -> 2,263,396 (+11,816),
+1,308,448 bytes (+11,980: the symbols' measuring and drawing and their table ~3 KB, the part loader ~1 KB, filter's
+blur and shadow ~5.5 KB, layout ~1 KB, the async order ~0.5 KB), zenith-web-js 2,251,580 -> 2,264,796 (+13,216),
 zenith-web-js-fpu 2,215,016 -> 2,226,288 (+11,272); the new parts and files: /lib/zenith-web/ttf 8,724, zenix-symbols.ttf 22,912;
 displayd unchanged (nothing changed there). With the rasteriser linked in (this round's first build) the browsers
 were 8 KB bigger.
