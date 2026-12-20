@@ -222,6 +222,7 @@ setline background-window gradient #203040 #607080
 setline background-group dither #FFFFFF #E0E4EA
 setline background-panel #A01010
 setline background-button gradient #FFFFFF #C0C8D0
+setline background-list dither #FFFFFF #E8ECF0
 theme heritage
 sleep 50
 lookbg bg
@@ -229,6 +230,7 @@ dump /root/zt/k-bg.raw
 setline background-window theme
 setline background-group theme
 setline background-button theme
+setline background-list theme
 theme heritage
 lookbg nobg
 theme mine
@@ -485,6 +487,7 @@ for ln in open(sys.argv[1], errors='replace'):
 g, ng = bgs.get('bg'), bgs.get('nobg')
 check(g and ng, 'look: the backgrounds said with and without (%s)' % ' '.join(sorted(bgs)))
 if g and ng:
+    check(g[0][3] == 2 and ng[0][3] == 0, 'look: a two-colour pattern behind lists, tiled, and gone with "theme" (%s %s)' % (g[0], ng[0]))
     check(g[0][:3] == [1, 2, 1] and g[1] == [1, 1, 16, 256, 128, 128],
           'look: a gradient behind windows (stretched, 16 x 256) and a two-colour pattern behind groups (tiled, 128 x 128), '
           'both made and named once by the window manager, and a gradient in the buttons (%s %s)' % (g[0], g[1]))

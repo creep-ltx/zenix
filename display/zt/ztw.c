@@ -118,6 +118,8 @@ static void table_draw(struct zt_w *w, int foc)
     if (!w->cw)
         return;
     zt_part(id, ZP_LIST, x, y, W, H);
+    if (zt_lk.bg[ZTBG_LIST])            /* (D112 step 8: the lists' picture under the rows) */
+        zt_bg_draw(id, ZTBG_LIST, x + 1, y + 1, W - 2, H - 2, x + 1, y + 1, W - 2, H - 2);
     int right = tright(w);
     if (zt__seen(y + 1, hh)) {          /* the header: names, the sort arrow, the lines to drag */
         zt_fill(id, x + 1, y + 1, W - 2, hh, T.col[ZC_GROUP]);

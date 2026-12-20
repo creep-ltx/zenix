@@ -717,8 +717,9 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 - The buttons' and the menus' background pictures: a button draws the class's picture inside its frame (its part's
   insets, at most a quarter of its height, so a round frame's corners are mostly kept: best with `button-style flat`
   or `line`), the default and disabled buttons keep their frame's look; the panel's menus and sub-menus draw theirs
-  behind their items, the items' text blended. Lists' and fields' pictures: not yet (their rows and text fill with
-  the field colour).
+  behind their items, the items' text blended. Lists', tables' and fields' pictures (2026-12-20): drawn inside their
+  frame (one pixel in), under the rows and the text (which the kit draws blended); a disabled field keeps its frame's
+  look. zt-test: a dither behind lists, tiled, gone with `theme`.
 - The window decorations (2026-12-20): `title-active.png`, `title-inactive.png` are laid over the frame picture's top
   middle (above its top inset, between the corners: what the server stretches along the title bar), scaled to it;
   `border-active.png`, `border-inactive.png` are repeated over the sides' and the bottom's middles; both drawn over

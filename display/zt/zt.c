@@ -874,6 +874,8 @@ static void draw_one(struct zt_w *w)
     }
     case ZW_FIELD: {
         zt_part(id, off ? ZP_FIELD_D : foc ? ZP_FIELD_F : ZP_FIELD, x, y, W, H);
+        if (zt_lk.bg[ZTBG_FIELD] && !off)   /* (D112 step 8: the fields' picture inside their frame) */
+            zt_bg_draw(id, ZTBG_FIELD, x + 1, y + 1, W - 2, H - 2, x + 1, y + 1, W - 2, H - 2);
         int pad = 2 * t->unit, room = W - 2 * pad, cx;
         const char *b = shown_text(w);
         if (w->top > w->cur) w->top = w->cur;
@@ -891,6 +893,8 @@ static void draw_one(struct zt_w *w)
     }
     case ZW_LIST: {
         zt_part(id, ZP_LIST, x, y, W, H);
+        if (zt_lk.bg[ZTBG_LIST])        /* (D112 step 8: the lists' picture inside their frame) */
+            zt_bg_draw(id, ZTBG_LIST, x + 1, y + 1, W - 2, H - 2, x + 1, y + 1, W - 2, H - 2);
         int bx = 0, ty = 0, th = 0, bar = list_bar(w, &bx, &ty, &th), rows = (H - 2) / t->row;
         int right = bar ? bx - 1 : x + W - 1, ix = x + 1 + t->unit / 2;
         dpy_clip(id, x + 1, y + 1, W - 2, H - 2);
@@ -924,6 +928,8 @@ static void draw_one(struct zt_w *w)
     }
     case ZW_GRID: {                     /* D70 stage 8: icons with their names below */
         zt_part(id, ZP_LIST, x, y, W, H);
+        if (zt_lk.bg[ZTBG_LIST])        /* (D112 step 8: the lists' picture inside their frame) */
+            zt_bg_draw(id, ZTBG_LIST, x + 1, y + 1, W - 2, H - 2, x + 1, y + 1, W - 2, H - 2);
         int cols = grid_cols(w), rows = grid_rows(w), cw = cell_w(), ch = cell_h(), ip = zt_iconpx(32);
         int x0 = x + 1 + (W - 2 - cols * cw) / 2;
         dpy_clip(id, x + 1, y + 1, W - 2, H - 2);
