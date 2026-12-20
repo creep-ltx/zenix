@@ -261,7 +261,7 @@ static int bar_btn(const struct zt_w *w, int i, int *bx)     /* button i's left 
     *bx = x;
     return btn_w(w->labels[i]);
 }
-static void bar_draw(struct zt_w *w, unsigned bg)
+static void bar_draw(struct zt_w *w, unsigned bg, int foc)
 {
     int id = w->win->id, x = w->x, y = w->y, W = w->w, H = w->h;
     unsigned c = kind_col(w);
@@ -293,6 +293,8 @@ static void bar_draw(struct zt_w *w, unsigned bg)
         int n = (int)strlen(s);
         zt_text(id, ZF_BOLD, bx + (bw - zt_textw(ZF_BOLD, s, n)) / 2, zt__text_y(ZF_BOLD, by, bh), T.col[ZC_TEXT], -1,
                 s, n);
+        if (foc && i == w->cur)         /* (D112: the button the keys would press) */
+            zt_part(id, ZP_FOCUS, bx, by, bw, bh);
     }
 }
 struct zt_w *zt_infobar(void)
@@ -303,6 +305,14 @@ struct zt_w *zt_infobar(void)
         w->value = -1;
     }
     return w;
+}
+static struct zt_w *bar_q, *bar_back;  /* (D112) the bar asking, the focus it took */
+static void bar_answered(struct zt_w *w)
+{
+    if (w != bar_q)
+        return;
+    if (w->win && w->win->focus == w) w->win->focus = bar_back;
+    bar_q = bar_back = 0;
 }
 void zt_info(struct zt_w *w, int kind, const char *text, const char *const *buttons, int nbtn, zt_cb fn)
 {
@@ -317,6 +327,15 @@ void zt_info(struct zt_w *w, int kind, const char *text, const char *const *butt
     w->nlab = buttons ? (nbtn < 0 ? 0 : nbtn > 3 ? 3 : nbtn) : 0;
     w->fn = fn;
     w->value = -1;
+    w->cur = (unsigned short)(w->nlab ? w->nlab - 1 : 0);   /* (D112: the keys' button, the last: the answer) */
+    if (w->win && w->nlab && w->text && w->win->focus != w) {    /* a question: the keys go to it, and come back */
+        bar_back = w->win->focus;
+        bar_q = w;
+        w->win->focus = w;
+    } else if (w->win && w == bar_q && !w->nlab) {
+        if (w->win->focus == w) w->win->focus = bar_back;
+        bar_q = bar_back = 0;
+    }
     if (w->until)
         ntimed--;
     w->until = 0;
@@ -393,6 +412,13 @@ struct zt_w *zt_docview(void (*paint)(struct zt_w *, int, int, int, int), int (*
     }
     return w;
 }
+void zt_rows(struct zt_w *w, int n)
+{
+    if (w && (w->kind == ZW_LIST || w->kind == ZW_TABLE)) {
+        w->rows = (short)(n < 0 ? 0 : n > 60 ? 60 : n);
+        if (w->win) zt__relayout(w->win);
+    }
+}
 void zt_docview_set(struct zt_w *w, int total, int top)
 {
     if (!w)
@@ -451,7 +477,7 @@ void zt_secret(struct zt_w *f, int on)
 void ztw_measure(struct zt_w *w, int *mw, int *mh)
 {
     switch (w->kind) {
-    case ZW_TABLE: *mw = 60 * T.unit; *mh = head_h() + 6 * T.row + 2; break;
+    case ZW_TABLE: *mw = 60 * T.unit; *mh = head_h() + (w->rows > 0 ? w->rows : 6) * T.row + 2; break;
     case ZW_SEGMENT: {
         int s = 0;
         for (int i = 0; i < w->nlab; i++) s += seg_w(w, i);
@@ -473,7 +499,7 @@ void ztw_draw(struct zt_w *w, int foc, unsigned bg)
     switch (w->kind) {
     case ZW_TABLE: table_draw(w, foc); break;
     case ZW_SEGMENT: seg_draw(w, foc); break;
-    case ZW_INFOBAR: bar_draw(w, bg); break;
+    case ZW_INFOBAR: bar_draw(w, bg, foc); break;
     case ZW_CANVAS:
         canvas_draw(w);
         if (foc)
@@ -677,6 +703,7 @@ void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
         ztw_drawsub(w, s);
         if (s && s == at) {
             w->value = s - 1;
+            bar_answered(w);
             if (w->fn) w->fn(w);
         }
     } else if (w->kind == ZW_CANVAS && (w->xflags & ZWX_DOC) && w->down) {
@@ -688,6 +715,20 @@ void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 int ztw_key(struct zt_win *z, struct zt_w *f, int k, const struct dpyev *e)
 {
     (void)z;
+    if (f->kind == ZW_INFOBAR && f->nlab) {     /* (D112) its buttons by the keys: Left, Right, Return or Space */
+        if (k == ZK_LEFT || k == ZK_RIGHT) {
+            int c = f->cur + (k == ZK_LEFT ? -1 : 1);
+            if (c >= 0 && c < f->nlab) { f->cur = (unsigned short)c; zt_draw(f); }
+            return 1;
+        }
+        if (k == 13 || k == ' ') {
+            f->value = f->cur;
+            bar_answered(f);
+            if (f->fn) f->fn(f);
+            return 1;
+        }
+        return 0;
+    }
     if (f->kind == ZW_TABLE) {
         int rows = trows(f), d = k == ZK_UP ? -1 : k == ZK_DOWN ? 1 : k == ZK_SUP ? -rows : k == ZK_SDOWN ? rows :
                                 k == ZK_CUP ? -f->count : k == ZK_CDOWN ? f->count : 0;

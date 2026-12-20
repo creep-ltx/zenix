@@ -752,3 +752,17 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
   (`zx_kit_app`, zx.c). The buttons Width / Page / Pages no longer show a pressed state; the status line says the zoom.
 - tools/zt-draw-allow.list: connect's, mdview's, help's and pdf's entries gone, their content painters listed: 94
   functions to convert (was 104).
+
+### 11.11 Three kit jobs asked for by the browser's options (2026-12-20)
+
+- **A list or a table shorter than six rows**: `zt_rows(w, n)` (1-60; 0 the kit's six), kept in `zt_w`'s new last
+  field `rows` (the kit allocates `zt_w`: it grows at its end). zenith-web-options' Logins list is now the kit's table
+  three rows high (Site, User; the keyring's count a label above it; Del removes the chosen login through the
+  window's key callback) instead of a canvas drawn by hand: 27,004 -> 26,200 bytes.
+- **The inline bar's buttons by the keys**: a bar with buttons and a message takes the window's focus when it asks
+  (the last button chosen: the answer), Left and Right move between its buttons, Return or Space presses one, the
+  focus goes back where it was when it is answered or hidden. The focus ring shows on the chosen button. The
+  browser's "Save the password?" answers from the keyboard.
+- **Alt and a letter in keys files**: `<M-a>`..`<M-z>` (display/keys.h `KM_MA` 360-385, claimed in docs/claims.md),
+  read by keys_code from the letter's raw key (q..p, a..l, z..m: the same places on every Amiga keymap), so the
+  keymap's Alt characters (å, ø ...) do not hide them. The browser can bind `<M-o>` to Options.

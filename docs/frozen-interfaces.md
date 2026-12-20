@@ -1114,4 +1114,7 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   program's copy. Meaning of `__zl_abi_6` from now on: a program built against it reads `zt_th.margin`, `bar`,
   `status` right after the frozen struct; the library keeps those three values there (`zt_th`'s storage is 6 bytes
   longer than the struct) for such programs. A program built against `__zl_abi_7` refuses an `__zl_abi_6` library,
-  whose theme reader would write those 6 bytes past its smaller copy.
+  whose theme reader would write those 6 bytes past its smaller copy. Under `__zl_abi_7` too (the branch's later
+  steps, docs/d112-zenith-prefs.md 11): `struct zt_look` grows by `sum`, the panel's fields, `style[8]`, `bg[8]`,
+  `bgsz[8][2]`; `struct zt_w` by `short rows` at its end; the exports `zt_bg_draw`, `zt_docview`, `zt_docview_set`,
+  `zt_accept_drops`, `zt_rows`; the xflag `ZWX_DOC` 16; the keys files' names `<M-a>`..`<M-z>`.

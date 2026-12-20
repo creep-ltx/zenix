@@ -30,6 +30,8 @@
 #define KM_STAB 348
 #define KM_CTAB 349                      /* <C-Tab> */
 #define KM_CH 350                        /* <C-h> (not Backspace's 8) */
+#define KM_MA 360                        /* (D112) <M-a> .. <M-z>: Alt and a letter, 360-385 (the letter's key, the
+                                          * keymap's Alt character left aside) */
 
 struct kbind { unsigned short k1, k2; unsigned char act; char arg[27]; };
 struct keyset {

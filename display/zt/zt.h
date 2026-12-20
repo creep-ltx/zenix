@@ -222,6 +222,8 @@ struct zt_w {
     int nlab;                           /* labels' count */
     /* D77 (__zl_abi_3): a table's cell font (ZF_*; 0: none, the UI font): unread mail in bold */
     int (*font)(struct zt_w *w, int row, int col);
+    /* D112 (__zl_abi_7): the rows a list or a table wants to show (zt_rows; 0: the kit's 6) */
+    short rows;
 };
 #define ZWX_SECRET  1                   /* a field shows its text as stars (a password) */
 #define ZWX_DRAG    2                   /* (a table's column edge being dragged) */
@@ -286,6 +288,8 @@ void zt_secret(struct zt_w *field, int on);         /* a field shown as stars */
 struct zt_w *zt_docview(void (*paint)(struct zt_w *, int, int, int, int), int (*input)(struct zt_w *, const struct dpyev *),
                         zt_cb fn);
 void zt_docview_set(struct zt_w *w, int total, int top);
+/* D112: a list or a table wants n rows (1-60; 0: the kit's 6): one shorter than 6 fits a 640 x 256 window */
+void zt_rows(struct zt_w *w, int n);
 /* D112 10.4 A: paths dropped on window w (DND_PATHS: one a line) given to fn (0: no more drops) */
 void zt_accept_drops(struct zt_win *w, void (*fn)(struct zt_win *, const char *paths));
 void zt_set(struct zt_w *w, int value); /* a check, a radio, a slider, a progress bar, a list's choice, a tab */

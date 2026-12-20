@@ -258,3 +258,4 @@ zt_bg_draw
 zt_docview
 zt_docview_set
 zt_accept_drops
+zt_rows

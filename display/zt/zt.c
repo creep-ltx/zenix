@@ -460,7 +460,8 @@ static int focusable(const struct zt_w *w)
 {
     return !(w->flags & (ZWF_OFF | ZWF_HIDE)) && !(w->xflags & ZWX_OVER) && (w->kind == ZW_BUTTON || w->kind == ZW_CHECK ||
            w->kind == ZW_RADIO || w->kind == ZW_FIELD || w->kind == ZW_LIST || w->kind == ZW_GRID || w->kind == ZW_SLIDER ||
-           w->kind == ZW_TABS || w->kind == ZW_TABLE || w->kind == ZW_SEGMENT || (w->kind == ZW_CANVAS && w->input));
+           w->kind == ZW_TABS || w->kind == ZW_TABLE || w->kind == ZW_SEGMENT || (w->kind == ZW_CANVAS && w->input) ||
+           (w->kind == ZW_INFOBAR && w->nlab && w->text));
 }
 static int tab_h(void) { return zt_th.control + 2; }
 /* a grid's cell: an icon of 32, a line of the small font under it */
@@ -512,7 +513,7 @@ static void measure(struct zt_w *w)
         mw = pw(ZP_CHECK0, 16) + 2 * t->unit + (w->text ? zt_textw(ZF_UI, w->text, (int)strlen(w->text)) : 0);
         break;
     case ZW_FIELD: mw = 40 * t->unit; break;
-    case ZW_LIST: mw = 50 * t->unit; mh = 6 * t->row + 2; break;
+    case ZW_LIST: mw = 50 * t->unit; mh = (w->rows > 0 ? w->rows : 6) * t->row + 2; break;
     case ZW_GRID: mw = 4 * cell_w() + 2; mh = 2 * cell_h() + 2; break;
     case ZW_SCROLL: mw = t->scrollbar; mh = 3 * c; break;
     case ZW_SLIDER: case ZW_PROGRESS: mw = 40 * t->unit; break;

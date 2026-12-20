@@ -31,6 +31,8 @@ static int key_parse(const char **sp)
                     return knames[i].k;
             if (n == 3 && s[1] == 'C' && s[2] == '-' && isalpha((u8)s[3]))
                 return s[3] & 0x1F;
+            if (n == 3 && s[1] == 'M' && s[2] == '-' && isalpha((u8)s[3]))     /* (D112) Alt and a letter */
+                return KM_MA + ((s[3] | 0x20) - 'a');
             if ((n == 2 || n == 3) && s[1] == 'F' && atoi(s + 2) >= 1 && atoi(s + 2) <= 10)
                 return KM_F1 + atoi(s + 2) - 1;
             if ((n == 4 || n == 5) && s[1] == 'S' && s[2] == '-' && s[3] == 'F' && atoi(s + 4) >= 1 && atoi(s + 4) <= 10)
@@ -110,6 +112,7 @@ void keys_name(int k, char *o)
         if (knames[i].k == k) { snprintf(o, 12, "<%s>", knames[i].n); return; }
     if (k >= KM_F1 && k < KM_F1 + 10) { snprintf(o, 12, "<F%d>", k - KM_F1 + 1); return; }
     if (k >= KM_SF1 && k < KM_SF1 + 10) { snprintf(o, 12, "<S-F%d>", k - KM_SF1 + 1); return; }
+    if (k >= KM_MA && k < KM_MA + 26) { snprintf(o, 12, "<M-%c>", 'a' + k - KM_MA); return; }
     if (k < 32) { snprintf(o, 12, "<C-%c>", k | 0x60); return; }
     if (k < 128) { o[0] = (char)k; o[1] = 0; return; }
     o[0] = (char)(0xC0 | k >> 6);       /* 128 .. 299: two bytes of UTF-8 */
@@ -260,6 +263,11 @@ int keys_code(const struct dpyev *e)
         return a + (sh ? KM_SUP - KM_UP : ct ? KM_CUP - KM_UP : 0);
     }
     if (c >= 0x50 && c <= 0x59) return (sh ? KM_SF1 : KM_F1) + c - 0x50;
+    if ((e->qual & (GQ_LALT | GQ_RALT)) && !ct) {     /* (D112) Alt and a letter: the letter's key, whatever the keymap
+                                         * makes of Alt (the raw keys of the letters: their places on every Amiga) */
+        static const char row[] = "qwertyuiop\0\0\0\0\0\0asdfghjkl\0\0\0\0\0\0\0\0zxcvbnm";
+        if (c >= 0x10 && c < 0x10 + (int)sizeof row - 1 && row[c - 0x10]) return KM_MA + row[c - 0x10] - 'a';
+    }
     if (c == 0x42 && sh) return KM_STAB;
     if (c == 0x42 && ct) return KM_CTAB;
     switch (c) {
