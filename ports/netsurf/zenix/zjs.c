@@ -32,6 +32,7 @@
 
 static struct zjsheap {
     struct jsheap *heap;
+    JSRuntime *rt;                      /* (the PC's measure, JSMEM: zjs_memdump) */
     size_t bytes, peak;
     uint64_t run, first;                /* the run (its start_ms) and when it was first interrupted */
 } H[NHEAP];
@@ -125,6 +126,7 @@ JSRuntime *qjs_platform_runtime(struct jsheap *heap)
         h->heap = 0;
         return 0;
     }
+    h->rt = rt;
     JS_SetMaxStackSize(rt, zjs_stack);
     zweb_log("js: runtime made, %lu KB", (unsigned long)(h->bytes >> 10));
     return rt;
@@ -305,3 +307,18 @@ void qjs_platform_console(const char *text)
 
 /* (Zenix patch 0010) getComputedStyle's custom properties: zcssvar.c's table */
 const char *qjs_platform_css_var(const char *name) { return zcssvar_get(name); }
+
+#ifdef HOST_JS
+/* (D116, the PC's front end with JSMEM=1) each runtime's memory by kind, as QuickJS counts it */
+void zjs_memdump(FILE *f)
+{
+    for (int i = 0; i < NHEAP; i++)
+        if (H[i].heap && H[i].rt) {
+            JSMemoryUsage u;
+            JS_ComputeMemoryUsage(H[i].rt, &u);
+            fprintf(f, "jsmem runtime %d: %lu KB counted, %lu KB at the most\n", i, (unsigned long)(H[i].bytes >> 10),
+                    (unsigned long)(H[i].peak >> 10));
+            JS_DumpMemoryUsage(f, &u, H[i].rt);
+        }
+}
+#endif

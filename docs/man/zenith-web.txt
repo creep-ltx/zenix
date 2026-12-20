@@ -227,8 +227,8 @@ FILES
       logins-fill auto|ask      fill a saved login by itself on https
                                 pages, or on a click (auto)
       script-source yes|no      keep every function's source for
-                                toString(): off, a function over 2 KB
-                                gives "[native code]" (no)
+                                toString(): off, a function over 256
+                                bytes gives "[native code]" (no)
 
 NOTES
     Saved logins (DESIGN D110): a form with two or three password

@@ -1731,9 +1731,11 @@ JSValue JS_DupValueRT(JSRuntime *rt, JSValueConst v)
  * is at most this long: every function kept its own copy, so a script's text
  * was held once for each level of nesting (a shop's 1.8 MB of scripts: 2.1 MB
  * at the load's peak); a longer one's toString() is "function f() { [native
- * code] }". (Zenix patch 0038) a variable: the browser's setting
- * script-source (zweb.c) makes it SIZE_MAX, every source kept */
-size_t zqjs_source_max = 2048;
+ * code] }". (Zenix patch 0038) a variable, 256 by default (a shop page's
+ * JavaScript at its most: 5,475 KB with 2,048, 5,133 KB with 256 on a
+ * 32-bit PC); the browser's setting script-source (zweb.c) makes it
+ * SIZE_MAX, every source kept */
+size_t zqjs_source_max = 256;
 #define ZQJS_SOURCE_MAX zqjs_source_max
 
 static void js_trigger_gc(JSRuntime *rt, size_t size)

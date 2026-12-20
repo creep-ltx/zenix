@@ -418,7 +418,7 @@ static struct zt_w *page_scripts(void)
     segment(r, 2, "script-memory");
     r = row(p, "");
     check(r, 2, "popups", "Pages may open new tabs (pop-ups)");
-    r = row(p, "");                     /* (D116: off, a function's source over 2 KB is not kept: memory) */
+    r = row(p, "");                     /* (D116: off, a function's source over 256 bytes is not kept: memory) */
     check(r, 2, "script-source", "Keep full script source");
     return p;
 }

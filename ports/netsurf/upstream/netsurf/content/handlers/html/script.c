@@ -92,6 +92,46 @@ nserror html_script_exec(html_content *c, bool allow_defer)
 		return NSERROR_BAD_PARAMETER;
 	}
 
+	/* (Zenix patch 0038) the async scripts that are ready run smallest
+	 * first (an async script may run in any order, as each arrives): a
+	 * bundler's small runtime (Next.js' Turbopack, 11 KB) then runs before
+	 * its big chunks and takes each chunk's modules as it comes; run after
+	 * them, the chunks' compiled modules waited for it, those it never
+	 * uses too (a shop page: 5.1 MB of JavaScript at once, 2.4 MB after) */
+	for (;;) {
+		unsigned int best = c->scripts_count;
+		size_t best_size = 0;
+		const uint8_t *data;
+		size_t size;
+		for (i = 0, s = c->scripts; i != c->scripts_count; i++, s++) {
+			if (s->already_started || s->type != HTML_SCRIPT_ASYNC ||
+					s->data.handle == NULL ||
+					content_get_status(s->data.handle) !=
+					CONTENT_STATUS_DONE ||
+					select_script_handler(content_get_type(
+					s->data.handle)) == NULL)
+				continue;
+			data = content_get_source_data(s->data.handle, &size);
+			if (best == c->scripts_count || size < best_size) {
+				best = i;
+				best_size = size;
+			}
+		}
+		if (best == c->scripts_count)
+			break;
+		s = &c->scripts[best];
+		script_handler = select_script_handler(
+				content_get_type(s->data.handle));
+		data = content_get_source_data(s->data.handle, &size);
+		html_script_run(c->jsthread, s, script_handler, data, size,
+				nsurl_access(hlcache_handle_get_url(
+				s->data.handle)));
+		have_run_something = true;
+		s = &c->scripts[best];	/* (the array may have moved) */
+		s->already_started = true;
+		zscript_let_go(s);
+	}
+
 	for (i = 0, s = c->scripts; i != c->scripts_count; i++, s++) {
 		if (s->already_started) {
 			continue;

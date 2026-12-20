@@ -2,22 +2,164 @@ Zenix patch 0038: render round 12 (DESIGN D116, docs/d94-render.md section 23)
 
 What, in both browsers unless said:
 - quickjs.c (zenith-web-js): ZQJS_SOURCE_MAX (patch 0037's cap on a function's source kept for toString()) is the
-  variable zqjs_source_max, 2,048 by default; the setting script-source (docs/d110-web-options.md 12.10) makes it
-  SIZE_MAX, every source kept.
+  variable zqjs_source_max, now 256 by default (a shop page's JavaScript at its most on a 32-bit PC: 5,475 KB with
+  2,048, 5,133 KB with 256); the setting script-source (docs/d110-web-options.md 12.10) makes it SIZE_MAX, every
+  source kept.
+- layout_flex.c layout_flex__place_line_items_cross: a stretched item is laid out again only when its cross size
+  changed, and in a row not when it is a plain block (overflow visible) whose children's layout does not depend on
+  its height (no in-flow child, or picture or inline block in its lines, with a percentage height, min-height or
+  max-height; no positioned child). Each level of nested flex rows laid its items out twice, 2^depth times in all:
+  a shop page (16,000 elements, 5 layouts) took 4.2 million flex layouts and 270 million length conversions; its
+  load on a 32-bit PC 8.7 -> 1.1 s, the drawing the same.
+- script.c html_script_exec (zenith-web-js): the async scripts that are ready run smallest first (the HTML spec lets
+  an async script run whenever it arrives). Next.js' Turbopack runtime (11 KB) then runs before the page's big
+  chunks and takes each chunk's modules as it comes, so the modules a chunk carries and the page never uses are let
+  go at once; run last, all chunks' compiled modules waited for it: the shop page's JavaScript at its most 6,356 ->
+  5,475 KB (with the 256-byte source cap 5,133 KB).
 
+diff --git a/netsurf/content/handlers/html/layout_flex.c b/netsurf/content/handlers/html/layout_flex.c
+index c3a6a8ba..d412dfd4 100644
+--- a/netsurf/content/handlers/html/layout_flex.c
++++ b/netsurf/content/handlers/html/layout_flex.c
+@@ -1097,6 +1097,53 @@ static bool layout_flex__collect_items_into_lines(
+ 	return true;
+ }
+ 
++/* (Zenix patch 0038) true when stretching block b of a row by grow pixels
++ * (more height) changes nothing inside it: no in-flow child's height, min- or
++ * max-height is a percentage (of b's height), b shows no scroll bars (its
++ * overflow is visible) and it is a plain block (a flex or grid container
++ * places its items by its height, a table its rows) */
++static bool zfl_kids_height_free(struct box *b, int depth)
++{
++	struct box *c;
++	css_fixed len;
++	css_unit unit;
++	for (c = b->children; c != NULL; c = c->next) {
++		if (c->type == BOX_INLINE_CONTAINER || c->type == BOX_INLINE) {
++			/* (an inline's pictures and inline blocks: theirs) */
++			if (depth > 8 || !zfl_kids_height_free(c, depth + 1))
++				return false;
++			if (c->type == BOX_INLINE_CONTAINER)
++				continue;
++		}
++		if (c->style == NULL)
++			continue;
++		if (css_computed_position(c->style) == CSS_POSITION_ABSOLUTE ||
++				css_computed_position(c->style) ==
++				CSS_POSITION_FIXED)
++			return false;
++		if (css_computed_height(c->style, &len, &unit) ==
++				CSS_HEIGHT_SET && unit == CSS_UNIT_PCT)
++			return false;
++		if (css_computed_min_height(c->style, &len, &unit) ==
++				CSS_MIN_HEIGHT_SET && unit == CSS_UNIT_PCT)
++			return false;
++		if (css_computed_max_height(c->style, &len, &unit) ==
++				CSS_MAX_HEIGHT_SET && unit == CSS_UNIT_PCT)
++			return false;
++	}
++	return true;
++}
++static bool zfl_height_free(const struct flex_ctx *ctx, struct box *b,
++		int grow)
++{
++	if (!ctx->horizontal || grow < 0 || b->type != BOX_BLOCK ||
++			b->style == NULL ||
++			css_computed_overflow_y(b->style) != CSS_OVERFLOW_VISIBLE ||
++			css_computed_overflow_x(b->style) != CSS_OVERFLOW_VISIBLE)
++		return false;
++	return zfl_kids_height_free(b, 0);
++}
++
+ /**
+  * Align items on a line.
+  *
+@@ -1130,8 +1177,16 @@ static void layout_flex__place_line_items_cross(struct flex_ctx *ctx,
+ 			if (lh__box_size_cross_is_auto(ctx->horizontal, b)) {
+ 				*box_size_cross += cross_free_space;
+ 
+-				/* Relayout children for stretch. */
+-				if (!layout_flex_item(ctx, item, b->width)) {
++				/* Relayout children for stretch. (Zenix patch
++				 * 0038: not when nothing changed, nor for a
++				 * block in a row whose children's layout does
++				 * not depend on its height: each level of
++				 * nested flex rows laid its items out twice,
++				 * 2^depth times in all; a shop page's 16,000
++				 * elements took 4.2 million flex layouts) */
++				if (cross_free_space != 0 &&
++				    !zfl_height_free(ctx, b, cross_free_space) &&
++				    !layout_flex_item(ctx, item, b->width)) {
+ 					return;
+ 				}
+ 			}
+diff --git a/netsurf/content/handlers/html/script.c b/netsurf/content/handlers/html/script.c
+index b6f1f996..194c4299 100644
+--- a/netsurf/content/handlers/html/script.c
++++ b/netsurf/content/handlers/html/script.c
+@@ -92,6 +92,46 @@ nserror html_script_exec(html_content *c, bool allow_defer)
+ 		return NSERROR_BAD_PARAMETER;
+ 	}
+ 
++	/* (Zenix patch 0038) the async scripts that are ready run smallest
++	 * first (an async script may run in any order, as each arrives): a
++	 * bundler's small runtime (Next.js' Turbopack, 11 KB) then runs before
++	 * its big chunks and takes each chunk's modules as it comes; run after
++	 * them, the chunks' compiled modules waited for it, those it never
++	 * uses too (a shop page: 5.1 MB of JavaScript at once, 2.4 MB after) */
++	for (;;) {
++		unsigned int best = c->scripts_count;
++		size_t best_size = 0;
++		const uint8_t *data;
++		size_t size;
++		for (i = 0, s = c->scripts; i != c->scripts_count; i++, s++) {
++			if (s->already_started || s->type != HTML_SCRIPT_ASYNC ||
++					s->data.handle == NULL ||
++					content_get_status(s->data.handle) !=
++					CONTENT_STATUS_DONE ||
++					select_script_handler(content_get_type(
++					s->data.handle)) == NULL)
++				continue;
++			data = content_get_source_data(s->data.handle, &size);
++			if (best == c->scripts_count || size < best_size) {
++				best = i;
++				best_size = size;
++			}
++		}
++		if (best == c->scripts_count)
++			break;
++		s = &c->scripts[best];
++		script_handler = select_script_handler(
++				content_get_type(s->data.handle));
++		data = content_get_source_data(s->data.handle, &size);
++		html_script_run(c->jsthread, s, script_handler, data, size,
++				nsurl_access(hlcache_handle_get_url(
++				s->data.handle)));
++		have_run_something = true;
++		s = &c->scripts[best];	/* (the array may have moved) */
++		s->already_started = true;
++		zscript_let_go(s);
++	}
++
+ 	for (i = 0, s = c->scripts; i != c->scripts_count; i++, s++) {
+ 		if (s->already_started) {
+ 			continue;
 diff --git a/quickjs/quickjs.c b/quickjs/quickjs.c
-index e263e285..5810da4e 100644
+index e263e285..9f40520f 100644
 --- a/quickjs/quickjs.c
 +++ b/quickjs/quickjs.c
-@@ -1731,8 +1731,10 @@ JSValue JS_DupValueRT(JSRuntime *rt, JSValueConst v)
+@@ -1731,8 +1731,12 @@ JSValue JS_DupValueRT(JSRuntime *rt, JSValueConst v)
   * is at most this long: every function kept its own copy, so a script's text
   * was held once for each level of nesting (a shop's 1.8 MB of scripts: 2.1 MB
   * at the load's peak); a longer one's toString() is "function f() { [native
 - * code] }" */
 -#define ZQJS_SOURCE_MAX 2048
-+ * code] }". (Zenix patch 0038) a variable: the browser's setting
-+ * script-source (zweb.c) makes it SIZE_MAX, every source kept */
-+size_t zqjs_source_max = 2048;
++ * code] }". (Zenix patch 0038) a variable, 256 by default (a shop page's
++ * JavaScript at its most: 5,475 KB with 2,048, 5,133 KB with 256 on a
++ * 32-bit PC); the browser's setting script-source (zweb.c) makes it
++ * SIZE_MAX, every source kept */
++size_t zqjs_source_max = 256;
 +#define ZQJS_SOURCE_MAX zqjs_source_max
  
  static void js_trigger_gc(JSRuntime *rt, size_t size)

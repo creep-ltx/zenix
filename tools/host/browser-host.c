@@ -164,12 +164,26 @@ void browser_host_sites(void)
             printf("psite %#lx %lld %ld\n", (unsigned long)((char *)ms_ptab[i].pc - &__executable_start),
                    ms_ptab[i].bytes, ms_ptab[i].n);
 }
+/* (D116) MEMDEPTH=N: the caller N frames further up named instead (zjs.c's zmalloc hides QuickJS's callers: 3 names
+ * them), through the C library's backtrace() */
+#include <execinfo.h>
+static int ms_depth = -1;
+static void *ms_pc(void *pc)
+{
+    if (ms_depth < 0) ms_depth = getenv("MEMDEPTH") ? atoi(getenv("MEMDEPTH")) : 0;
+    if (ms_depth > 0 && ms_depth < 14) {
+        void *b[16];
+        int n = backtrace(b, ms_depth + 2);
+        if (n == ms_depth + 2) return b[ms_depth + 1];
+    }
+    return pc;
+}
 void *__wrap_malloc(size_t n)
 {
     if (!mc_room(n)) return NULL;
     void *p = __real_malloc(n);
     if (p) mc_live += (long long)malloc_usable_size(p);
-    if (ms_get()) ms_new(p, n, __builtin_return_address(0));
+    if (ms_get()) ms_new(p, n, ms_pc(__builtin_return_address(0)));
     return p;
 }
 void *__wrap_calloc(size_t n, size_t m)
@@ -178,7 +192,7 @@ void *__wrap_calloc(size_t n, size_t m)
     if (!mc_room(n * m)) return NULL;
     void *p = __real_calloc(n, m);
     if (p) mc_live += (long long)malloc_usable_size(p);
-    if (ms_get()) ms_new(p, n * m, __builtin_return_address(0));
+    if (ms_get()) ms_new(p, n * m, ms_pc(__builtin_return_address(0)));
     return p;
 }
 void __wrap_free(void *p)
@@ -195,7 +209,7 @@ void *__wrap_realloc(void *p, size_t n)
     if (q || !n) mc_live += (long long)(q ? malloc_usable_size(q) : 0) - (long long)was;
     if (ms_get() && (q || !n)) {
         ms_gone(p);
-        if (q) ms_new(q, n, __builtin_return_address(0));
+        if (q) ms_new(q, n, ms_pc(__builtin_return_address(0)));
     }
     return q;
 }
@@ -834,7 +848,8 @@ int main(int argc, char **argv)
     if (argc > 3) page_w = atoi(argv[3]);
 #ifdef HOST_JS
     zset_read(&zweb_set, 0);            /* (D110: the settings, as zweb.c reads them; HOME's, else the defaults) */
-    zqjs_source_max = zweb_set.script_source ? (size_t)-1 : 2048;     /* (D116: script-source, as zweb.c) */
+    zqjs_source_max = zweb_set.script_source ? (size_t)-1 : 256;     /* (D116: script-source, as zweb.c) */
+    if (getenv("ZQJS_SOURCE_MAX")) zqjs_source_max = (size_t)atol(getenv("ZQJS_SOURCE_MAX"));    /* (a measure) */
 #endif
 #ifndef HOST_JS
     if (!getenv("ZSLIM_OFF") && !getenv("ZSLIM_NOHOOK"))
@@ -936,6 +951,12 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (browser_host_measure)
         browser_host_measure("drawn");
+#ifdef HOST_JS
+    if (getenv("JSMEM")) {              /* (D116) QuickJS's memory by kind after the load */
+        void zjs_memdump(FILE *f);
+        zjs_memdump(stdout);
+    }
+#endif
     if (getenv("MEMSITES")) {
         printf("live %lld KB\n", mc_live >> 10);
         browser_host_sites();

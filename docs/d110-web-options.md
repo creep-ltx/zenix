@@ -525,7 +525,8 @@ version 1 file.
 - Round 11 (docs/d94-render.md section 22) made QuickJS keep a function's source for `Function.prototype.toString()`
   only when it is at most 2 KB (Zenix patch 0037: every function held its own copy, 2.1 MB of the shop page's peak).
   A page that reads a long function's text back (rare: some frameworks' feature tests) then sees
-  `function f() { [native code] }`. The setting **`script-source yes|no`** (default no; zset.c's table) and the Scripts
+  `function f() { [native code] }`. D116 lowered the default cap to 256 bytes (QuickJS's `zqjs_source_max`: the
+  shop page's JavaScript at its most 5,475 -> 5,133 KB on a 32-bit PC; docs/d94-render.md section 23). The setting **`script-source yes|no`** (default no; zset.c's table) and the Scripts
   tab's tick "Keep full script source" remove the cap: zweb.c sets QuickJS's `zqjs_source_max` (Zenix patch 0038 made
   the constant a variable) to no limit when the settings are read, at the start and after a change, so it applies to
   the next script compiled. tools/host/zset-test.c checks the line; tools/browser-host-test.sh checks a 2.4 KB

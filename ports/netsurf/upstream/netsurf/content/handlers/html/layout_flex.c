@@ -1097,6 +1097,53 @@ static bool layout_flex__collect_items_into_lines(
 	return true;
 }
 
+/* (Zenix patch 0038) true when stretching block b of a row by grow pixels
+ * (more height) changes nothing inside it: no in-flow child's height, min- or
+ * max-height is a percentage (of b's height), b shows no scroll bars (its
+ * overflow is visible) and it is a plain block (a flex or grid container
+ * places its items by its height, a table its rows) */
+static bool zfl_kids_height_free(struct box *b, int depth)
+{
+	struct box *c;
+	css_fixed len;
+	css_unit unit;
+	for (c = b->children; c != NULL; c = c->next) {
+		if (c->type == BOX_INLINE_CONTAINER || c->type == BOX_INLINE) {
+			/* (an inline's pictures and inline blocks: theirs) */
+			if (depth > 8 || !zfl_kids_height_free(c, depth + 1))
+				return false;
+			if (c->type == BOX_INLINE_CONTAINER)
+				continue;
+		}
+		if (c->style == NULL)
+			continue;
+		if (css_computed_position(c->style) == CSS_POSITION_ABSOLUTE ||
+				css_computed_position(c->style) ==
+				CSS_POSITION_FIXED)
+			return false;
+		if (css_computed_height(c->style, &len, &unit) ==
+				CSS_HEIGHT_SET && unit == CSS_UNIT_PCT)
+			return false;
+		if (css_computed_min_height(c->style, &len, &unit) ==
+				CSS_MIN_HEIGHT_SET && unit == CSS_UNIT_PCT)
+			return false;
+		if (css_computed_max_height(c->style, &len, &unit) ==
+				CSS_MAX_HEIGHT_SET && unit == CSS_UNIT_PCT)
+			return false;
+	}
+	return true;
+}
+static bool zfl_height_free(const struct flex_ctx *ctx, struct box *b,
+		int grow)
+{
+	if (!ctx->horizontal || grow < 0 || b->type != BOX_BLOCK ||
+			b->style == NULL ||
+			css_computed_overflow_y(b->style) != CSS_OVERFLOW_VISIBLE ||
+			css_computed_overflow_x(b->style) != CSS_OVERFLOW_VISIBLE)
+		return false;
+	return zfl_kids_height_free(b, 0);
+}
+
 /**
  * Align items on a line.
  *
@@ -1130,8 +1177,16 @@ static void layout_flex__place_line_items_cross(struct flex_ctx *ctx,
 			if (lh__box_size_cross_is_auto(ctx->horizontal, b)) {
 				*box_size_cross += cross_free_space;
 
-				/* Relayout children for stretch. */
-				if (!layout_flex_item(ctx, item, b->width)) {
+				/* Relayout children for stretch. (Zenix patch
+				 * 0038: not when nothing changed, nor for a
+				 * block in a row whose children's layout does
+				 * not depend on its height: each level of
+				 * nested flex rows laid its items out twice,
+				 * 2^depth times in all; a shop page's 16,000
+				 * elements took 4.2 million flex layouts) */
+				if (cross_free_space != 0 &&
+				    !zfl_height_free(ctx, b, cross_free_space) &&
+				    !layout_flex_item(ctx, item, b->width)) {
 					return;
 				}
 			}

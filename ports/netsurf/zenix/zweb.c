@@ -1531,7 +1531,7 @@ static void settings_changed(void)
 #ifdef ZWEB_JS
     zjs_cap = (size_t)jscap_kb() << 10;
     zjs_limit = (unsigned)zweb_set.script_time * 1000u;
-    zqjs_source_max = zweb_set.script_source ? (size_t)-1 : 2048;     /* (D116: the next script's functions) */
+    zqjs_source_max = zweb_set.script_source ? (size_t)-1 : 256;     /* (D116: the next script's functions) */
 #endif
     int look = old.font_size != zweb_set.font_size || old.font_min != zweb_set.font_min || old.zoom != zweb_set.zoom ||
                old.pictures != zweb_set.pictures || old.animations != zweb_set.animations ||
@@ -1655,7 +1655,7 @@ int main(int argc, char **argv)
     (void)handed;                       /* (zenith-web-js follows no setting at the start) */
     zjs_cap = (size_t)jscap_kb() << 10;
     zjs_limit = (unsigned)zweb_set.script_time * 1000u;
-    zqjs_source_max = zweb_set.script_source ? (size_t)-1 : 2048;     /* (D116: the next script's functions) */
+    zqjs_source_max = zweb_set.script_source ? (size_t)-1 : 256;     /* (D116: the next script's functions) */
 #endif
 
     zmem_reserve();
