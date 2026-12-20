@@ -844,7 +844,9 @@ the kit's EV_UI description (the classes describe themselves, D24), the check's 
 - The Programs category: the launcher's programs (each `.app` file's `exec`) and those with `@` lines (marked "a look
   of its own"); a click sets "For" to that program (`zt_look_as`, the global-only rows hidden, the rows read again),
   All programs goes back.
-- Not yet: the session's `look` key action, the background lines (set by their lines; listed in the man page's NOTES), a theme's preview picture.
+- The session's key action `look` (display/zdesk/wmkeys.c, Zenith's only, as `launcher`): zenith-look for the
+  focused window's program (its process name, letters, digits and `-_.` only, through `sh -c`); no key by default.
+- Not yet: the background lines (set by their lines; listed in the man page's NOTES), a theme's preview picture.
 - `zt_look_as(PROG)` (a new export): the kit takes PROG's `@` lines instead of its own and reloads; Look calls it
   for `zenith-look PROGRAM`, so its window and sample show that program's look (4.7).
 - Test: tools/ztools-check.py's `look` part (a font set and undone, one program's font and its Defaults); not run yet.

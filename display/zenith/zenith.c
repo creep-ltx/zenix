@@ -219,6 +219,26 @@ void grabs_set(int menu)
     }
     dpy_call(DPY_WM_GRAB, (u32)g, (u32)n, 0, 0);
 }
+static void look_focus(void)            /* D112 4.7: zenith-look for the focused window's program */
+{
+    char cmd[48] = "zenith-look";
+    struct uproc pr;
+    for (int i = 0; i < NZW; i++) {
+        if (zws[i].id != focus_id || focus_id <= 0 || !zws[i].pid || own_win(focus_id))
+            continue;
+        for (u32 k = 0; k < 128; k++)
+            if (sys_procinfo(k, &pr) >= 0 && pr.pid == (u32)zws[i].pid) {
+                int ok = pr.name[0] != 0;
+                for (int c = 0; c < 16 && pr.name[c]; c++)  /* (a name for the shell's line: letters, digits, - _ .) */
+                    ok &= (pr.name[c] >= 'a' && pr.name[c] <= 'z') || (pr.name[c] >= 'A' && pr.name[c] <= 'Z') ||
+                          (pr.name[c] >= '0' && pr.name[c] <= '9') || pr.name[c] == '-' || pr.name[c] == '_' ||
+                          pr.name[c] == '.';
+                if (ok) snprintf(cmd, sizeof cmd, "zenith-look %.15s", pr.name);
+                break;
+            }
+    }
+    run(cmd);
+}
 static void action(int k)
 {
     if (k >= 1000) {
@@ -237,6 +257,7 @@ static void action(int k)
     case A_MENU: menu_keyboard(); break;
     case A_LAUNCH: menu_close(); cal_close(); launch_open(); break;
     case A_CALENDAR: menu_close(); cal_keyboard(); break;
+    case A_LOOK: menu_close(); look_focus(); break;
     case A_MOVE: nudge(focus_id, y->a, y->b, 0, 0); break;
     case A_RESIZE: nudge(focus_id, 0, 0, y->a, y->b); break;
     case A_WORKSPACE: workspace(y->a); break;
