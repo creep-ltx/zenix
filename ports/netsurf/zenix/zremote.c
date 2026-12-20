@@ -543,6 +543,7 @@ static void paint(struct zt_w *w, int x, int y, int ww, int hh)
         int rw = vx + ww > vw ? vw - vx : ww;
         put16(b, (unsigned)(short)vx); put16(b + 2, (unsigned)(short)vy); put16(b + 4, (unsigned)rw); put16(b + 6, (unsigned)hh);
         send_msg(C_REFRESH, b, 8);
+        zweb_log("drawn again by the kit: %d %d %dx%d asked of the server", vx, vy, rw, hh);
     } else
         zt_fill(Z->id, x, y, ww, hh, zt_th.col[ZC_WINDOW]);
     if (x + ww > canvas->x + view_w())
@@ -1332,7 +1333,13 @@ int main(int argc, char **argv)
     canvas->flags |= ZWF_GROW | ZWF_FILL;
     status = zt_add(box, zt_label(statusbuf));
     status->flags |= ZWF_DIM | ZWF_SMALL | ZWF_FILL;
-    Z = zt_window_at("Zenith Web", box, ax, ay, zt_px(168), zt_px(124));
+    {   /* (672 x 496 at 1x, as zenith-web's; on a small screen, the chipset's 640 x 256, what fits under the panel and
+         * the title: the window manager puts the inside about 58 lines down, docs/d110 notes) */
+        int ww = zt_px(168), wh = zt_px(124);
+        if (dpy_w && ww > dpy_w - 16) ww = dpy_w - 16;
+        if (dpy_h && wh > dpy_h - 60) wh = dpy_h - 60;
+        Z = zt_window_at("Zenith Web", box, ax, ay, ww, wh);
+    }
     if (!Z) { dprintf(2, PROG ": %s\n", zwhy("no window")); return 1; }
     Z->close = on_close;
     Z->menu = menu;

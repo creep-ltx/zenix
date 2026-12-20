@@ -393,3 +393,19 @@ each; Space (a page down: a copy and a 392-line strip) 1.7-3.1 s; the second pag
 session (10 frames: the page, typing, hover, three scrolls, the link) 137 KB. The time is the 020's: decoding and
 the display server's 8-bit look-up (1.6 us a pixel, D78), not the network. Under warp mode the slirp network lags
 the emulated clock by seconds (a hello took 5-9 s of Amiga time): the choice of server waits up to 15 s.
+
+**The chipset's screen (mode 1), FS-UAE:** a stock A1200 with 4 MB of fast RAM and no card, the session on the
+chipset's 640 x 256 screen in 16 pens (`RT_CHIP=1`): the viewer said mode 1 with the screen's 16 pens, the test page
+shown (dithered photo, the text in the pens) 1.5 s after its first frame began (an emulator's). The display server
+takes `DPY_PIXELS` on a planar screen of at most 4 planes (D113: `scr.depth > 4` is refused), so an AGA screen of
+8 planes cannot show external pages yet: the viewer's bar then says the display server cannot show them. The
+window is made to fit the screen (at most its width less 16, its height less 60).
+
+**Found and fixed by the FS-UAE runs:** the field map's parser wanted two bytes too many (a field with an empty value
+was dropped); a focusable kit canvas was filled and ringed by the kit at every click, so the whole page was asked for
+again each time (the canvas now takes no input of the kit's; the pointer is taken in the event hook); a refresh's
+tiles were tightened away by the diff (now the model's pixels are made no colour). Still: every time the kit draws
+the canvas again (an expose, a relayout) the page is fetched again (a frame of 25-40 KB, 1.5-3 s on the emulated
+020): the kit fills a canvas before its paint, and the viewer keeps no copy. A kit flag for a canvas the kit does
+not fill (the program's picture stays) would remove most of these; it is a change to libzt, left to the main
+session.

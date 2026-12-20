@@ -181,6 +181,12 @@ def checks(out, serial_path, server_log):
               (times[0], sorted(times)[len(times) // 2], max(times)))
     if frames:
         print("FIGURES bytes a frame: first %d, all %d in %d frames" % (frames[0][1], sum(b for _, b in frames), len(frames)))
+    chip = os.path.join(out, "rc-serial-all.txt")
+    if os.path.exists(chip):                     # (RT_CHIP: the chipset's screen, mode 1)
+        cl = open(chip, errors="replace").read()
+        check("hello to pc: view" in cl and "mode 1 (16 pens)" in cl, "the chipset's screen: mode 1 with its 16 pens")
+        ct = re.findall(r"zenith-web-remote: frame \d+ shown in (\d+) ms", cl)
+        check(bool(ct), "the chipset's screen: the page shown (%s ms, an emulator's, 4 MB of fast RAM)" % ",".join(ct))
     rx = re.search(r"zenith-web-remote: received (\d+) bytes", log)
     if rx:
         print("FIGURES the viewer received %s bytes in all" % rx.group(1))
