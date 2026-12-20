@@ -108,7 +108,16 @@ struct zt_look {
     unsigned char panel_pos, panel_btn, pad2_[2];
     /* D112 step 5: the frames' styles in use: button, field, list, group, scroll bar (ZTS_*) */
     unsigned char style[8];
+    /* D112 step 7: a picture behind a class (ZTB_*): window, group, button, list, field, panel, menu (ZTBG_*); the
+     * picture is the window manager's image "zt/bg-CLASS" */
+    unsigned char bg[8];
+    unsigned short bgsz[8][2];          /* (step 7) their pictures' sizes in pixels (0: none) */
 };
+enum { ZTBG_WINDOW, ZTBG_GROUP, ZTBG_BUTTON, ZTBG_LIST, ZTBG_FIELD, ZTBG_PANEL, ZTBG_MENU, ZTBG_N };
+enum { ZTB_NONE, ZTB_STRETCH, ZTB_TILE, ZTB_CENTRE };    /* (D112) how a class's background picture is laid */
+/* D112 step 7: class cls's background picture over the area ox, oy, ow, oh of win, drawn where it meets x, y, w, h
+ * -> 1 drawn, 0 none (fill the class's colour then) */
+int zt_bg_draw(int win, int cls, int ox, int oy, int ow, int oh, int x, int y, int w, int h);
 enum { ZTS_PICTURE, ZTS_FLAT, ZTS_LINE, ZTS_PLAIN, ZTS_NONE, ZTS_THIN };   /* (D112) a frame's style */
 #define ZT_NSTYLE 5
 enum { ZS_KEYWORD, ZS_TYPE, ZS_COMMENT, ZS_STRING, ZS_NUMBER, ZS_PREPROC, ZS_SPECIAL, ZS_ADD, ZS_DELETE, ZS_LINE,

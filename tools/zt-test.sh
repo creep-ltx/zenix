@@ -214,9 +214,40 @@ setline group-gap 3
 reload
 sleep 50
 lookstyle styled
+setline button-style picture
+setline background-window gradient #203040 #607080
+setline background-group dither #FFFFFF #E0E4EA
+setline background-panel #A01010
+theme heritage
+sleep 50
+lookbg bg
+dump /root/zt/k-bg.raw
+setline background-window theme
+setline background-group theme
+theme heritage
+lookbg nobg
+theme mine
+look mine
+lookstyle mine
+theme bad2
+theme bad
+theme heritage
 quit
 EOS
+# D112 step 8: themes of the user's (~/.local/share/zenith/themes): one over Heritage ("base"), one with a picture
+# that is not a PNG, one that names itself as its base (a loop)
+TH=/.local/share/zenith/themes      # (root's home is / in a test build, tools/mkroot.sh)
+printf 'base heritage\nname Mine\nwindow #334455\nscrollbar-style thin\n' >"$OUT/mine.theme"
+printf 'base heritage\nname Bad2\n' >"$OUT/bad2.theme"
+printf 'base bad\nname Bad\n' >"$OUT/bad.theme"
+echo "not a picture" >"$OUT/notpng.png"
 {
+    for d in /.local /.local/share /.local/share/zenith $TH $TH/mine $TH/bad2 $TH/bad; do echo "mkdir $d"; done
+    echo "write $OUT/mine.theme $TH/mine/theme"
+    echo "write $OUT/bad2.theme $TH/bad2/theme"
+    echo "write $OUT/notpng.png $TH/bad2/button-normal.png"
+    echo "write $OUT/bad.theme $TH/bad/theme"
+    echo "write $OUT/notpng.png $TH/bad/button-normal.png"
     echo "mkdir /root/zt"
     echo "write $OUT/kit.txt /root/zt/kit.txt"
     for f in "$OUT/check.txt" "$OUT/check16.txt" "$OUT/check16p.txt" "$OUT/check8.txt"; do
@@ -352,7 +383,7 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     check "the desktop's own user reads its picture and windows (RM_INFO, RM_PIXELS, RM_WINS), not its pointer (root's)" $?
     kl 'ztgallery: remote uid 1000 info -1 pixels -1 wins -1 pointer -1$'
     check "... another user reads nothing (-EPERM)" $?
-    for t in daylight undercity heritage more; do
+    for t in daylight undercity heritage more bg; do
         debugfs -R "dump /root/zt/k-$t.raw $OUT/k-$t.raw" "$B/zenix.hdf" >/dev/null 2>&1
         python3 tools/ztmodel.py png "$OUT/k-$t.raw" $W $H 4 "$OUT/zt-kit-$t.png" >/dev/null 2>&1
     done
@@ -416,9 +447,40 @@ if p0 and p1:
     check(p1[8] == 0 and p1[9] == p0[9], 'look: flat buttons are drawn from the colours, fields keep their picture '
           '(button %d, field %d)' % (p1[8], p1[9]))
     check(p1[5:8] == [8, 3, 2], 'look: "scrollbar 8", "group-gap 3", "window-margin 2" (%s)' % p1[5:8])
+bgs = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: lookbg ((?:\d+ ){7})named (\d) (\d) sizes (\d+)x(\d+) (\d+)x(\d+) panel ([0-9a-f]{6}) (\w+)', ln)
+    if m:
+        bgs[m.group(9)] = ([int(x) for x in m.group(1).split()], [int(x) for x in m.groups()[1:7]], m.group(8))
+g, ng = bgs.get('bg'), bgs.get('nobg')
+check(g and ng, 'look: the backgrounds said with and without (%s)' % ' '.join(sorted(bgs)))
+if g and ng:
+    check(g[0][:2] == [1, 2] and g[1] == [1, 1, 16, 256, 128, 128],
+          'look: a gradient behind windows (stretched, 16 x 256) and a two-colour pattern behind groups (tiled, 128 x 128), '
+          'both made and named once by the window manager (%s %s)' % (g[0], g[1]))
+    check(g[2] == 'a01010', 'look: "background-panel #A01010" is the panel\'s colour (%s)' % g[2])
+    check(ng[0][:2] == [0, 0] and ng[1][:2] == [0, 0],
+          'look: "theme" again: no pictures, their names given back (%s %s)' % (ng[0], ng[1]))
+th = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: theme (\w+) (-?\d+) \((\w+), (\d+) parts found\)', ln)
+    if m:
+        th[m.group(1)] = (int(m.group(2)), m.group(3), int(m.group(4)))
+h, mi, b2, bd = th.get('heritage'), th.get('mine'), th.get('bad2'), th.get('bad')
+check(h and mi and mi[0] == 0 and mi[1] == 'Mine' and mi[2] == h[2],
+      'look: a theme of three lines in ~/.local/share/zenith/themes over Heritage ("base") has all of Heritage\'s parts (%s %s)' % (mi, h))
+mn = looks.get('mine')
+check(mn and mn['window'] == '334455', 'look: ... and its own window colour (%s)' % (mn and mn['window']))
+check(b2 and h and b2[0] == 0 and b2[2] == h[2] - 1,
+      'look: a picture that is not a PNG is left out, that part drawn from the colours, the rest Heritage\'s (%s)' % (b2,))
+check(bd and bd[0] == 0 and bd[1] == 'Bad', 'look: a theme that names itself as its base still loads (%s)' % (bd,))
+ms = st.get('mine')
+check(ms and ms[4] == 5 and ms[0] == 0, 'look: a theme\'s own look line ("scrollbar-style thin") is its default, the user\'s '
+      'lines still win (button-style picture) (%s)' % (ms and ms[:5]))
 sys.exit(0 if ok else 1)
 EOF
     [ $? = 0 ] || pass=0
+    python3 tools/ztmodel.py png "$OUT/k-bg.raw" $W $H 4 "$OUT/zt-kit-backgrounds.png" >/dev/null 2>&1
 fi
 if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zt-*.png "$ZT_SHOTS/"; fi
 exit $((1 - pass))

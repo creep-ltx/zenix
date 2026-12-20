@@ -337,6 +337,58 @@ or uploaded.
 - **Memory**: each picture is held once, in the display server (fast RAM), counted against the session's `imgmax`
   (`DPY_CAPS`). Look says a skin's size before it is chosen (its pictures' pixels x 4 bytes).
 
+### 4.8.1 A theme is one folder anyone can make and share (*proposed*; the partner 2026-12-19)
+
+The partner confirmed: ZT stays Zenith's own fast, lean kit, grown until everything is customisable, so users make
+themes, window borders included, as on MorphOS. So a skin and a theme are the same thing:
+
+- **One folder** `NAME/` holds a `theme` file (format 2: the colours, the frame and gadget lines, every look line of
+  4.1, the background lines) and the pictures under the part and decoration names of 4.8. A line `base OTHER` takes
+  everything the folder does not say from another theme (a theme of three pictures and ten lines over Daylight is a
+  whole theme). `skin NAME` (4.8) becomes the same as `theme NAME` with a base: one mechanism, not two.
+- **Where**: `~/.local/share/zenith/themes/NAME/` (the user's, new: dropped in by hand or by a download),
+  `~/.config/zenith/themes/NAME/` (today's place, still read), `/usr/share/themes/NAME/` (the system's and packages').
+  A theme can also be a zpkg package installing into `/usr/share/themes/` (D22's format, no change).
+- **Look saves and loads**: "Save as theme" writes the current look (the settings' look lines, the theme's name as
+  `base`, the pictures the user chose copied in) into `~/.local/share/zenith/themes/NAME/`; "Load" lists the folders
+  with a preview picture each (`preview.png`, optional; Look makes one by drawing its sample); "Share" is the folder
+  itself (an archive of it, zenith-archive's job).
+- **The three built-in themes are made in that same format** by tools/mkthemes.py (format 2, their look lines
+  written out), so they are the examples a user copies.
+- **Checked on load, never trusted**: every line's value is range-checked as today's reader does (theme.c's "a
+  hostile theme's numbers kept sane"); a picture that is missing, not a PNG, too big (over 2048 pixels a side or the
+  server's image budget) or of the wrong size for its part is left out and that part drawn from the colours; a `base`
+  chain is followed at most 4 deep and never in a loop; a theme folder that cannot be read leaves Daylight's colours
+  (as now). The session never ends because of a theme: a publish that fails keeps the theme it had.
+- **A user guide**, "Making a Zenith theme" (`docs/zenith-themes.md`, installed as `/usr/share/doc/zenith/themes.md`,
+  and a manual page `docs/man/zenith-theme.txt`, section 5 style): the folder, every line with its values, every
+  picture's name and how it is stretched (nine-part insets, the title band), backgrounds, a worked example (a
+  theme of a few lines over Daylight, then one with its own window borders), how to install, share and package one.
+
+### 4.9 The model followed: MUI's, as OpenMUI's clean-room notes describe it (*read*)
+
+The coordinator's instruction (2026-12-19): ZT's settings follow a proven model, MUI's, taken as ideas from OpenMUI's
+clean-room notes and design documents (Zune68 branch `lean`: docs/lean/settings-mui38.md, the knowledge base's
+`amiga/mui-38-prefs-format.md`, `mui-38-default-settings.md`, `mui-38-frame-thickness.md`, `morphos-mui-themes.md`).
+No OpenMUI code goes into Zenix (another base and licence); ZT's own format stays text lines.
+
+| MUI (from those notes) | ZT (this design) |
+|---|---|
+| `ENVARC:MUI/«Global».prefs` and one file per program `<BASE>.<n>.prefs`, an item there overriding the global one | the one settings file's global lines and its `@NAME` lines (4.2); the system's `/etc/zenith` under the user's |
+| only the settings that differ from the default are written | the same: a line exists only when set; Look's Defaults removes lines |
+| Use (`ENV:`, this session) and Save (`ENVARC:`, kept) | applied at once and kept, with Undo (Settings' way, 4.7) |
+| a **frame spec** per class: type, state, the inner spacing left, right, top, bottom ("202211") | `frame-CLASS STYLE [L R T B]`: the style of 4.1 and, optional, the class's inner spacing in pixels at 1x (the kit's pad otherwise); classes button, field, list, group, slider, cycle, menu, panel, tab |
+| an **image spec** for backgrounds: a pen (`2:`), a pattern of two pens (`0:`), a picture file or class (`3:`, `4:`, `5:`), a gradient (`7:` with its direction) | `background-CLASS`: `#RRGGBB` (or a colour role's name: `window`, `select` ...), `gradient A B down\|across`, `pattern FILE`, `picture FILE fill\|centre\|tile`; the kit's built-in "two colours" pattern: `dither A B` (MUI's halfshine look, drawn as a 2 x 2 tile) |
+| fonts per kind of text (normal, list, tiny, fixed, title, big, button) | the seven font roles (fixed, section 5); a list's text is `ui`, a button's `bold` |
+| window and group spacing, list line spacing, cycle popup position, scroll bar type and arrangement | `window-margin`, `group-gap`, `row-spacing`, `cycle-style` (when the kit has one), `scrollbar-style` and `scrollbar-arrows none\|end\|split` (later: the kit draws no arrows yet) |
+| frame thickness auto/thick/thin | follows the scale (the kit's step) |
+| MorphOS skins: PNG pictures (`.mim`) per gadget and frame, gradients | skins (4.8): PNG pictures under the part names, gradients drawn once |
+
+**Later idea, not planned:** a bridge for ZINE (D57/D88) that writes OpenMUI's settings from Look's, so MUI programs run
+under ZINE take Zenith's fonts, colours, spacing and frames (OpenMUI reads MUI 3.8's prefs format, its notes say:
+the bridge would write `ENV:zune/global.prefs` for the guest). It would live in ZINE's tools, read the settings file,
+and need nothing from the kit.
+
 ## 5. Interfaces (*proposed*; checked against docs/frozen-interfaces.md)
 
 - **libzt, additive only** (new export slots appended to display/zt/libzt.exports, `__zl_abi_7`):
@@ -391,10 +443,13 @@ cheap settings first, then the pictures.
    upwards). (3 h)
 7. **Backgrounds: gradients and patterns** (`background-CLASS`, the session's made-once pictures, the kit's byte per
    class) for windows, groups, buttons, lists, the panel and menus. (5 h)
-8. **Skins** (section 4.8): the folder, `skin NAME`, parts and decorations replaced, the pack and cache, one sample
-   skin made by a host tool. (6 h)
+8. **Themes as folders anyone makes** (sections 4.8, 4.8.1): `base`, the user's themes folder, parts and decorations
+   replaced, the checks on load, the pack and cache; the three built-in themes in format 2; one sample theme over
+   Daylight with its own borders made by a host tool; the user guide "Making a Zenith theme" and its manual page.
+   (8 h)
 9. **The rest of tier B**: `slider-style`, `menu-style`, `tab-style`, `list-stripes`. (2 h)
-10. **`zenith-look`** (4.7) with every category, Skins among them (each skin's preview and size); Settings' button,
+10. **`zenith-look`** (4.7) with every category, Themes among them (each theme's preview and size; Save as theme,
+   Load); Settings' button,
    the session's `look` action; its manual page, docs/commands.md, docs/features.md. (12 h)
 11. **The cheaper resend** (4.4: `DPY_WM_STYLE2` again without uploads when only look lines changed) and the start
    cost measured on the A1200. (2 h)
@@ -442,9 +497,90 @@ About 50 hours. The additive protocol items of 4.8 are built only if a skin need
    (2026-12-19): yes, and more: "MUI as in MorphOS, where EVERYTHING is customizable, even the window borders"
    (tier C and section 4.8).**
 
-## 10. As built
+## 10. Every program made of ZT classes (the partner's rule, 2026-12-19)
 
-### 10.1 Step 0: `struct zt_theme` back at its frozen size (2026-12-19)
+The partner's rule (docs/decisions.md on main, 2026-12-19): every Zenith program's interface is made of ZT classes;
+only content areas (a web page, a picture, terminal text, a canvas) are drawn by hand, inside a ZT class meant for
+that. It is also what makes the look reach every program: a setting changes the kit's classes, so a hand-drawn bar
+never follows it.
+
+### 10.1 The build check (*built*, step 1 of this section)
+
+`tools/zt-draw-check.py` (host test `zt-draw-check`, in tools/check.sh's host list) finds every function of a Zenith
+program that calls a drawing function directly (`zt_fill`, `zt_text`, `zt_text_fit`, `zt_part`, `zt_icon_draw`,
+`dpy_rtext`, `dpy_textf`, `dpy_fill`, `dpy_rfill`, `dpy_nine`, `dpy_image`, `dpy_box`) and compares the list with
+`tools/zt-draw-allow.txt`: `content` (a content area: stays), `todo` (interface still to convert). A function not
+listed fails (new hand-drawn interface), a listed one that no longer draws fails too (the list stays true). Today
+(*measured*, `--count`): 141 functions draw, 37 of them content, **104 to convert (389 calls)**; the todo entries go
+to zero as the programs convert. Not counted: the kit itself (display/zt), the display server and drivers, the tests,
+the classic desktop (zdesk).
+
+### 10.2 The inventory (*read*, 2026-12-19; function names from the check's list)
+
+| Program (file) | Hand-drawn interface today | Becomes (ZT class; **new** in bold) | Content that stays |
+|---|---|---|---|
+| Settings (settings/settings.c, 12 functions, 58 calls) | the sidebar (`draw_side`), each row: labels, spins, segments, sliders, swatches, toggles (`draw_row`, `spin`, `segs`, `slider`, `swatches`, `tri`), the pane's heading (`draw_content`), theme tiles (`theme_cards`), the font sample (`sample`) | LIST with icons and sections; LABEL, **SPIN**, SEGMENT, SLIDER, **SWATCH**, CHECK in HBOX rows; HEAD; **CARD** in a GRID for theme tiles; LABEL in the sample's fonts | none |
+| Files (zfiles/main.c, 9 / 44) | the path bar and crumbs (`draw_bar`, `tri`), Places (`draw_side`), the icon and list views (`draw_view`, `draw_cell`, `icon_at`, `view_scrolled`), the status line (`draw_stat`) | **TOOLBAR** with **CRUMBS** and a FIELD; LIST with icons and sections; GRID of icon cells and TABLE; **STATUS** | none |
+| Editor (edit/edit.c, 6 / 30 todo) | tabs (`draw_tabs`), the find bar (`draw_bar`), the output pane (`draw_out`), the overlay (`draw_overlay`), the scroll bar (`draw_sbar`), the status line (`draw_status`) | **DOCTABS** (tabs with a close mark), the kit's INFOBAR-like find bar of FIELDs and BUTTONs, a **TEXTVIEW** for the output, a menu card (10.3's **MENU**), SCROLL, STATUS | the text (`draw_row`, `draw_text`) in a CANVAS |
+| Terminal (term/zterm.c, 1 / 3) | the tab bar (`bar_draw`) | DOCTABS | the cells (`shape`, `run_flush`, `m_cell`, `margins`, `redraw_all`) in a CANVAS |
+| Viewer (zview/zview.c, 3 / 29) | the bottom bar's buttons and their glyphs (`draw_status`, `glyph`), the info pane (`draw_info`) | TOOLBAR of BUTTONs with icons; a TABLE of name/value pairs (or a **PROPS** list) | the picture (`draw_area`, `draw_tile`) in a CANVAS |
+| Calendar (zcal/zcal.c, 3 / 27) | the month and week grids (`paint_month`, `paint_week`, `text_in`) | **MONTH** (a month grid of day cells with up to N event lines, shared with the clock's pop-up) and **WEEK** (hour rows) | none |
+| The session (zenith/panel.c, cal.c, 15 / 43) | the panel (`panel_draw`, `panel_tick`), its menus (`box`, `draw_item`, `tick`), the clock's calendar pop-up (`draw_all` ... `draw_events`) | **BAR** (the panel: a row of menu titles, BUTTONs and a clock LABEL), **MENU** (a pop-up card of items with marks, keys and sub-menus: also the kit's More menu of D108 step 7), MONTH | the wallpaper (`desk_draw`) |
+| IRC (zirc/zirc.c, 5 / 21) | the networks tree (`draw_tree`, `tree_row`), the members list (`draw_members`), the topic (`draw_topic`), the layout (`lay`) | **TREE** (rows with levels, a fold mark, counts), LIST, LABEL; HBOX with a **SPLIT** (a dragged divider) | the chat (`draw_chat`) in a CANVAS |
+| Mail (zmail/zmail.c, zmcomp.c, 2 / 13) | the reader's header block and its chips (`paint_reader`), the attachment chips (`paint_att`) | **PROPS** (header names and values), **CHIP** (a small rounded label with an optional close mark) in a flowing HBOX | the message text (part of `paint_reader`, split out) and the editor (`zmcomp.c paint`) in a TEXTVIEW / CANVAS |
+| Player (zplayer/zplayer.c) | none (kit rows already) | | the picture (`canvas_paint`, `fs_paint`) |
+| Transfer (ztransfer/ztransfer.c) | none (kit rows already) | | |
+| The tools' own small kit (ztools/zx.c, 12 / 36) | zx's header bar, buttons, segments, fields, the inline bar, the table, the scroll bar, progress, frames (`zx_bar_draw`, `zx_button`, `zx_seg_draw`, `zx_field_draw`, `zx_table_draw`, `draw_rowi`, `zx_scroll_draw`, `zx_progress`, `zx_frame`, `zx_text`, `zx_ftext`, `zx_textr`) | removed: each tool uses the kit's TOOLBAR, BUTTON, SEGMENT, FIELD, INFOBAR, TABLE, SCROLL, PROGRESS, GROUP. zx.c keeps only the tools' shared non-drawing code | |
+| Calculator (ztools/calc.c, 7 / 15) | the display, the bases and bits rows, the keys, the tape (`draw_disp`, `draw_bases`, `draw_bits`, `draw_key`, `draw_keys`, `draw_tape`, `draw_head`) | a **DISPLAY** label (big right-aligned text), LABEL rows, a GRID of BUTTONs, a LIST for the tape, TOOLBAR | none |
+| Monitor (ztools/monitor.c, 7 / 16) | cards, their titles and figures, the process and disk tables (`card_title`, `figure`, `draw_figs`, `draw_over`, `draw_procs`, `draw_disks`, `draw_head`) | CARD with HEAD and LABELs, TABLE, PROGRESS for the disks, TOOLBAR | the graphs (`draw_graph`, `graph_col`) in a CANVAS (or a lean **GRAPH** class) |
+| Help, Markdown viewer, PDF (help.c, mdview.c, pdf.c: 7 / 16) | headers, the sidebar, the status line (`draw_head`, `draw_side`, `draw_stat`, `draw_status`) | TOOLBAR, TREE (help's contents), LIST (pdf's thumbnails as a GRID), STATUS | the pages (`draw_page`, mdr.c's `md_draw`, help's `draw_fonts`) in a **DOCVIEW** (a scrolled content class: a CANVAS with the kit's scroll bars and find) |
+| Software, Archive, Connect (software.c, archive.c, connect.c: 12 / 23) | headers, the details pane, the path strip, tables, footers (`draw_head`, `draw_det`, `wrap`, `draw_path`, `path_part`, `draw_table`, `draw_status`, `draw_foot`) | TOOLBAR, PROPS and a wrapped LABEL, CRUMBS, TABLE, STATUS | none |
+| Screenshot (ztools/shot.c, 1 / 5) | its window's buttons (`draw`) | TOOLBAR of BUTTONs | the region chooser over the screen (`region_outline`, `region_tile_area`) |
+| The browser's chrome (ports/netsurf/zenix/zweb.c, 2 / 10) | the tab strip (`tb_paint`), the scroll bars (`sb_draw`) | DOCTABS, SCROLL | the page (`paint`, zplot.c) |
+| Lua, the developer kit's examples (lzenix.c, lzt.c, zdebug.c, examples) | | | canvases (the Lua drawing API, the source view, the example) |
+
+### 10.3 New ZT classes (*proposed*, lean)
+
+Each is one widget kind appended to zt.h's list (`ZW_*`, frozen: grows only), its own measure, layout and draw code in
+the kit, drawn with the parts and styles of the look, and reached by Look like the rest. Sizes are guesses for 68k
+-Os code in `/lib/libzt.1`: **TOOLBAR** (a row with the kit's bar height, buttons with icons, a flexible space; 0.4
+KB), **STATUS** (the status line: small text, sections; 0.3 KB), **CRUMBS** (a path as buttons with separators,
+cut from the left; 0.6 KB), **DOCTABS** (tabs that close, scroll and reorder; 1.2 KB, on today's TABS), **TREE**
+(levels, fold marks, counts, a selection; 1.5 KB), **CARD** (a group with a title and an optional picture; 0.3 KB
+on GROUP), **PROPS** (name and value rows, values wrap; 0.5 KB), **CHIP** (0.3 KB), **SPIN** (a number with - +;
+0.4 KB), **SWATCH** (a colour well; 0.2 KB), **DISPLAY** (one big line, right-aligned; 0.2 KB), **SPLIT** (a
+dragged divider between two panes; 0.6 KB), **MENU** (a pop-up card of items, marks, keys, sub-menus: the panel's
+menus, context menus, the More menu; 1.5 KB, mostly moved from panel.c and zt.c), **MONTH** and **WEEK** (1.8 KB
+together, moved from cal.c and zcal.c, shared by the clock and the calendar), **TEXTVIEW** (read-only wrapped text
+with a selection; 1.5 KB), **DOCVIEW** (a CANVAS with the kit's scroll bars, keys and find bar for content drawn by
+the program; 0.5 KB), **GRAPH** (a scrolling column graph, optional; 0.4 KB). About 13 KB of kit code, against
+the 389 hand-drawn calls (and zx.c's own little kit, which goes) in the programs: the programs shrink by about as
+much, and the code is shared once (D13).
+
+### 10.4 The order, interleaved with the look (section 7's numbers in brackets)
+
+Each conversion lands with a look step, so the look reaches that program as it converts; one program a commit, the
+check's todo count down each time.
+
+- **A** (after look steps 0-6): TOOLBAR and STATUS; the small tools' zx.c replaced by kit classes (help, mdview, pdf,
+  software, archive, connect, calc, monitor, shot: 11 files at once, since zx.c is shared), DOCVIEW for their pages.
+- **B** (with look step 7, backgrounds): CARD, PROPS, SPIN, SWATCH; Settings and the monitor's cards.
+- **C** (with look step 8, skins): CRUMBS; Files (TOOLBAR, CRUMBS, LIST, GRID, TABLE, STATUS).
+- **D** (with look step 9, slider/menu/tab styles): MENU and DOCTABS; the panel's menus and the More menu, the editor's
+  and the terminal's tabs, the editor's find bar and output.
+- **E**: TREE, SPLIT, CHIP, TEXTVIEW; IRC and Mail.
+- **F**: MONTH and WEEK; the calendar and the clock's pop-up; BAR for the panel itself.
+- **G**: the viewer's bar and info pane.
+- **H, last**: the browser's chrome in zweb.c (DOCTABS, SCROLL), after D110 and D111 are merged (they work in
+  ports/netsurf now).
+- **I**: Look (section 7 step 10) built of these classes from the start.
+
+Each step's tests: the program's own test (zfiles-test, zsettings-test, ztools-test, ...) with its layouts read from
+the kit's EV_UI description (the classes describe themselves, D24), the check's count, sizes before and after.
+
+## 11. As built
+
+### 11.1 Step 0: `struct zt_theme` back at its frozen size (2026-12-19)
 
 - display/zt/zt.h: `struct zt_theme` ends with `syn[11]` again (its D74 size); the new `struct zt_look` (`margin`,
   `bar`, `status` first) and `extern struct zt_look zt_lk`; display/zt/libzt.exports appends `zt_lk` and
@@ -457,7 +593,7 @@ About 50 hours. The additive protocol items of 4.8 are built only if a skin need
   zx.c and shot, the viewer, ztgallery). docs/frozen-interfaces.md says it (the D108 item and a D112 item), the
   developer guide names `zt_lk`.
 
-### 10.2 Step 1: one reader, line by line, the first look lines (2026-12-19)
+### 11.2 Step 1: one reader, line by line, the first look lines (2026-12-19)
 
 - display/zt/theme.c `prefs_load`: `/etc/zenith` first, then the user's file, each read once (16 KB at most, as the
   writer), every line applied in turn so the user's wins and a line only the system's file has still counts; the
@@ -477,3 +613,101 @@ About 50 hours. The additive protocol items of 4.8 are built only if a skin need
   `@zenith-other` lines not taken, a line only in `/etc/zenith` taken, the check changed, `@ztgallery font-ui go 11`
   making every role follow.
 - Size (measured): /lib/libzt.1 99,936 -> 101,488 bytes (+1,552) for step 1.
+
+### 11.3 Step 2: the panel (D108 step 3) with its settings (2026-12-19)
+
+- display/zenith/panel.c: the unit is the kit's step (`zt_th.unit`, 4 at 14 lines; was the old 4 pixels at the
+  scale); the height `panel-height`, else the kit's `control + 1` (32 -> 21 at 14 lines), at least the UI font + 3;
+  the side room 2 steps, the menus' titles 3 steps apart (were 16 and 32 pixels); "Zenith" and the clock in the UI
+  font (they were bold: not the size set); a window's button as wide as its title, 16-30 steps (was 144 pixels
+  whatever the title), or all 30 steps with `panel-buttons fixed`; the menus' rows `menu-row`, else the kit's row (24
+  -> 18), their side room 2 steps (20 -> 8). The session says `zenith: panel H high at Y` (-v) for the tests.
+- display/zt/theme.c: the lines `panel-height`, `panel-buttons`, `menu-row` (and `panel-position`, read, used from
+  step 6) into `zt_lk` (global lines only).
+- tools/zsmodel.py takes the panel's height from the session's line; tools/zsession-test.sh's drag onto the Zenith
+  menu's Terminal moves to the new row (y 72 -> 52).
+
+### 11.4 Steps 3-4: colours per role; frames, buttons and scroll bars (2026-12-19)
+
+- display/zt/theme.c: `colour-ROLE #RRGGBB` for the 22 roles (`theme`: the theme's again), global then the program's
+  own, after the theme's colours and the accent; a light `colour-accent` makes `accent-text` dark unless that is set
+  too. Pictures are not recoloured (the accent's recolouring at publish stays the `accent` line's): a colour line and
+  `button-style flat` together give a program a look of its own.
+- `button-style`, `frame-field`, `frame-list`, `frame-group`, `scrollbar-style` (global and per program): display/zt/
+  zt.c's `flat[]` is a copy made at each theme load (`zt__styles`) from the constant table, with a style's colours;
+  a styled part's picture is not looked for (`nopic`, tested once when the part is first drawn, `partid`), so it is
+  drawn by `zt_part`'s existing colour path: no new test when drawing. `zt_lk.style[]` says the styles in use.
+  `scrollbar N`, `window-margin N`, `group-gap N` replace the rule's values.
+- Tests: zt-test's kit part (colours: the program's own and another's, `theme` back; styles: by default the
+  pictures, `button-style flat` drawn from the colours while the fields keep their picture, `@ztgallery frame-group
+  none`, the three sizes).
+
+### 11.5 Step 5, first part: the title bars (D108 step 4) and `title-height` (2026-12-19)
+
+- tools/mkthemes.py writes a `title-band Y0 Y1` line into each theme (Daylight 8 28, Heritage 3 20, Undercity 2 25:
+  plain rows of the title bar below its corners); the pictures are the same, the theme files and packs made again.
+- display/zt/theme.c: after the parts, the title bar's height is the title font + the step + 4 (22 at 14 lines), or
+  `title-height N`, never lower than the close gadget's picture + 2; the frame's top, the title's height, the
+  gadgets' line (by half the change) and the frame pictures' top insets and heights follow. The window manager's
+  upload (`part_upload`) repeats or drops the band's rows of the two frame pictures (`band_px`); the cache keeps the
+  pictures as drawn. At 14 lines: Daylight 30 -> 23 (title 29 -> 22), Undercity 27 -> 23, Heritage as it was (22).
+  The server gets the same `struct dpystyle2` with other numbers in its ranges: no protocol change.
+- tools/ztmodel.py does the same with the 14-line font (ZT_MODEL_FONT for another), so zt-test's and zsession-test's
+  pixel models draw the new frames.
+- Tests whose clicks or checks name a place inside a Daylight window follow the 7 pixels: zfiles-test's window places
+  (y 70 -> 63), zterm-test's selection drag (y 74 -> 67). Not run in this round (their clicks may name places too):
+  ztools-test, zirc-test, zmail-test, calendar-test, transfer-test, player-test, browser-test, zdev-test.
+- Not yet: `title-align`, `gadgets`, `border` (the rest of step 5).
+
+### 11.6 Step 6: the panel at the bottom (2026-12-19)
+
+- `panel-position top|bottom` (global). display/zenith/panel.c: the panel's window at `panel_y` (the screen's bottom
+  less its height), its border line on its top edge then, its menus and sub-menus opening above it (`menu_y`), the
+  pointer's rows tested against the panel's own (`in_panel`); the clock's calendar (cal.c) above it too.
+  display/zenith/zenith.c places, zooms and nudges windows in `area_y0`..`area_y1` (the screen less the panel, above or
+  below). A change (SIGHUP) moves the panel at once; windows already open stay where they are.
+- tools/zsmodel.py draws the panel where the session says it is; tools/zsession-test.sh sets `panel-position bottom`
+  and `panel-height 26`, sends SIGHUP (ztgallery's new `hupsession`), checks the panel 26 high at the bottom and the
+  Zenith menu opening right above it, then puts the panel back at the top.
+
+### 11.7 Step 7, first part: background pictures behind windows, groups and the panel (2026-12-19)
+
+- `background-CLASS` for window, group, button, list, field, panel, menu: `theme`, `#RRGGBB` (the class's colour: the
+  window's, the group's, the fields' and lists', the panel's), `gradient A B [down|across]`, `dither A B` (two
+  colours, a checker of pixels: MUI's halftone backgrounds), `pattern FILE` (tiled), `picture FILE [fill|centre|tile]`.
+  Colours may be per program; pictures are the global lines'.
+- The window manager (display/zt/theme.c `bg_publish`, in `zt_theme_publish`) makes each picture once when it
+  publishes: a gradient as a 16 x 256 (or 256 x 16) picture, a pattern or a dither as a tile of at least 128 x 128
+  (`zt_tile_px`), a picture decoded; uploads it, names it `zt/bg-CLASS`, and gives the old one back. Nothing is made
+  while no line names a picture.
+- The kit (display/zt/zt.c `zt_bg_draw`, a new export): `zt_lk.bg[]` says how each class's picture is laid
+  (stretched by the server with O_NINE, tiled from the area's corner, centred) and `zt_lk.bgsz[]` its size (the
+  theme's load reads a pattern's or a picture's PNG header for it); the image's id is found when first drawn. A
+  window's damaged part and each widget's background are drawn from the picture of the window or of the group the
+  widget is in, and text on it is blended (no box). The session's panel draws its picture too.
+- Not yet: buttons', lists', fields' and menus' pictures (parsed, said in `zt_lk.bg`; they come as picture parts with
+  the themes of step 8), the kit's own widgets of ztw.c (tables, segments, the inline bar) still fill their boxes with
+  the class colour over a picture.
+- Tests: zt-test's kit part: a gradient behind windows and a dither behind groups, made, named and laid as asked, the
+  panel's colour from `background-panel`, and both given back with `theme`; a picture of the kit window with them
+  (OUT/zt-kit-backgrounds.png).
+
+### 11.8 Step 8, first part: themes of the user's, `base` (2026-12-19)
+
+- display/zt/theme.c: a theme's folder is the first of `~/.local/share/zenith/themes/NAME`,
+  `~/.config/zenith/themes/NAME`, `/usr/share/themes/NAME` (`theme_dir`; the "icons NAME" line too). A `base OTHER`
+  line reads the bases' theme files first (at most 3, a name seen again ends the chain) and the theme's own lines
+  after them, so they win; a picture, the pointer, the wallpaper's files and the icons the folder lacks come from the
+  nearest base that has them (`theme_file`: a stat per picture only for a theme with a base; the system's three have
+  none). A picture that is not a PNG (or too big) is left out and that part drawn from the colours, as a missing one.
+- tools/zt-test.sh's kit part: a three-line theme over Heritage in the user's folder has all of Heritage's parts and
+  its own window colour; one with a broken `button-normal.png` has one part less and loads; one naming itself as its
+  base loads.
+- A theme file's look lines (4.5) are its defaults: read into a look set of their own and laid under the global
+  lines (`look_under`); its `font-*` and `scrollbar` lines keep their theme meaning. zt-test: a theme's
+  `scrollbar-style thin` applies, the user's `button-style` still wins.
+- The user guide, docs/zenith-themes.md ("Making a Zenith theme").
+- Not yet (the rest of step 8): pictures for buttons', lists', fields' and menus' backgrounds; the decoration pictures
+  (`title-active.png`, `border-*.png`); the `format 2` line and the built-in themes' look lines written out; a manual
+  page for the theme format; the guide installed with the package;
+  The Theme menu and Settings list the user's folder's themes too.

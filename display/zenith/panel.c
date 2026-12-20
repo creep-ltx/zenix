@@ -64,6 +64,8 @@ static void themes_find(void)           /* the user's themes and the system's: t
     const char *h = getenv("HOME");
     if (h && strlen(h) < 120) {
         char p[160];
+        snprintf(p, sizeof p, "%s/.local/share/zenith/themes", h);     /* (D112 step 8: the user's themes) */
+        themes_dir(p);
         snprintf(p, sizeof p, "%s/.config/zenith/themes", h);
         themes_dir(p);
     }
@@ -151,7 +153,11 @@ void panel_draw(void)
         app_menus();
     nhits = 0;
     unsigned bg = zt_th.col[ZC_PANEL], fg = zt_th.col[ZC_PANEL_TEXT], dim = zt_th.col[ZC_DIM];
-    zt_fill(panel_id, 0, oy(), dpy_w, panel_h - 1, bg);
+    int tbg = (int)bg;                  /* (D112 step 7: text on the panel's picture is blended) */
+    if (zt_bg_draw(panel_id, ZTBG_PANEL, 0, oy(), dpy_w, panel_h - 1, 0, oy(), dpy_w, panel_h - 1))
+        tbg = -1;
+    else
+        zt_fill(panel_id, 0, oy(), dpy_w, panel_h - 1, bg);
     zt_fill(panel_id, 0, zt_lk.panel_pos ? 0 : panel_h - 1, dpy_w, 1, zt_th.col[ZC_BORDER]);
     int x = pad(), gap = 3 * PU, x0 = x;
     int logo = zt_icon("zenith", 16), lp = zt_iconpx(16);   /* (D70 stage 8: the theme's mark before the name) */
@@ -160,7 +166,7 @@ void panel_draw(void)
         x += lp + PU + PU / 2;
     }
     int w = zt_textw(ZF_UI, "Zenith", 6);
-    zt_text(panel_id, ZF_UI, x, ty(ZF_UI), logo ? fg : zt_th.col[ZC_ACCENT], (int)bg, "Zenith", 6);  /* (the mark is
+    zt_text(panel_id, ZF_UI, x, ty(ZF_UI), logo ? fg : zt_th.col[ZC_ACCENT], tbg, "Zenith", 6);  /* (the mark is
                                          * the accent; the accent as text is too faint on some themes' panels) */
     hit(x0 - pad(), x + w + pad(), H_ZENITH, 0);
     x += w + gap;
@@ -170,7 +176,7 @@ void panel_draw(void)
         w = zt_textw(ZF_UI, t + off, n);
         if (x + w > dpy_w / 2)
             break;
-        zt_text(panel_id, ZF_UI, x, ty(ZF_UI), off ? dim : fg, (int)bg, t + off, n);
+        zt_text(panel_id, ZF_UI, x, ty(ZF_UI), off ? dim : fg, tbg, t + off, n);
         hit(x - pad(), x + w + pad(), H_MENU, m);
         x += w + gap;
     }
@@ -182,7 +188,7 @@ void panel_draw(void)
     int cw = zt_textw(ZF_UI, clock, cn), rx = dpy_w - pad() - cw;
     clk_x = rx;
     clk_w = cw;
-    zt_text(panel_id, ZF_UI, rx, ty(ZF_UI), fg, (int)bg, clock, cn);
+    zt_text(panel_id, ZF_UI, rx, ty(ZF_UI), fg, tbg, clock, cn);
     hit(rx - pad() / 2, rx + cw + pad(), H_CLOCK, 0);
     static int said_x = -1, said_w;
     if (verbose && (said_x != rx || said_w != cw)) {   /* (the tests: where the clock's own area is) */
@@ -199,7 +205,7 @@ void panel_draw(void)
         char c = (char)('0' + n);
         int dw = zt_textw(ZF_SMALL, &c, 1);
         rx -= dw + pad();
-        zt_text(panel_id, ZF_SMALL, rx, ty(ZF_SMALL), n == cur_ws ? fg : dim, (int)bg, &c, 1);
+        zt_text(panel_id, ZF_SMALL, rx, ty(ZF_SMALL), n == cur_ws ? fg : dim, tbg, &c, 1);
         hit(rx - pad() / 2, rx + dw + pad() / 2, H_WS, n);
     }
     rx -= gap;
@@ -222,7 +228,7 @@ void panel_draw(void)
         int n = fit(ZF_UI, t, (int)strlen(t), bw - 2 * pad());
         if (cur)
             zt_part(panel_id, ZP_BUTTON_P, x, oy() + by, bw, bh);
-        zt_text(panel_id, ZF_UI, x + pad(), ty(ZF_UI), cur ? zt_th.col[ZC_TEXT] : z->min ? dim : fg, cur ? -1 : (int)bg,
+        zt_text(panel_id, ZF_UI, x + pad(), ty(ZF_UI), cur ? zt_th.col[ZC_TEXT] : z->min ? dim : fg, cur ? -1 : tbg,
                 t, n);
         hit(x, x + bw, H_WIN, z->id);
         x += bw + PU;
@@ -245,8 +251,12 @@ void panel_tick(void)
     } else {
         shown_at = clock_key(now);
         unsigned bg = zt_th.col[ZC_PANEL];
-        zt_fill(panel_id, clk_x - 2, oy(), clk_w + 4, panel_h - 1, bg);  /* (a glyph's ink may pass its advance) */
-        zt_text(panel_id, ZF_UI, clk_x + clk_w - cw, ty(ZF_UI), zt_th.col[ZC_PANEL_TEXT], (int)bg, clock, cn);
+        int tbg = (int)bg;
+        if (zt_bg_draw(panel_id, ZTBG_PANEL, 0, oy(), dpy_w, panel_h - 1, clk_x - 2, oy(), clk_w + 4, panel_h - 1))
+            tbg = -1;
+        else
+            zt_fill(panel_id, clk_x - 2, oy(), clk_w + 4, panel_h - 1, bg);  /* (a glyph's ink may pass its advance) */
+        zt_text(panel_id, ZF_UI, clk_x + clk_w - cw, ty(ZF_UI), zt_th.col[ZC_PANEL_TEXT], tbg, clock, cn);
         dpy_flush();
     }
     if (verbose > 1 || (verbose && !clock_cfg.secs))

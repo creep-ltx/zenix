@@ -267,10 +267,11 @@ static void themes_read(void)
     char **names;
     nth = 0;
     const char *h = getenv("HOME");
-    char dirs[2][120];
-    snprintf(dirs[0], sizeof dirs[0], "%s/.config/zenith/themes", h ? h : "/nonexistent");
-    strcpy(dirs[1], "/usr/share/themes");
-    for (int d = 0; d < 2; d++) {
+    char dirs[3][120];                  /* (D112 step 8: the user's themes folder first) */
+    snprintf(dirs[0], sizeof dirs[0], "%s/.local/share/zenith/themes", h ? h : "/nonexistent");
+    snprintf(dirs[1], sizeof dirs[1], "%s/.config/zenith/themes", h ? h : "/nonexistent");
+    strcpy(dirs[2], "/usr/share/themes");
+    for (int d = 0; d < 3; d++) {
         int n = dir_list(dirs[d], &names);
         for (int i = 0; i < n && nth < NTHEME; i++) {
             int dup = 0;

@@ -252,3 +252,5 @@ __zl_abi_6
 # against __zl_abi_6). A program built now refuses an __zl_abi_6 library, whose theme reader writes past the smaller struct
 zt_lk
 __zl_abi_7
+# D112 step 7 (docs/d112-zenith-prefs.md 4.1, 4.8): a class's background picture drawn (the session's panel too)
+zt_bg_draw

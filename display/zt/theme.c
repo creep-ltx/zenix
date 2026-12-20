@@ -103,6 +103,12 @@ struct lookset {
     signed char style[ZT_NSTYLE];       /* (step 5) button, field, list, group, scroll bar: ZTS_*, LK_NONE not set */
     signed char sbar, wmargin, ggap;    /* (step 5) scroll bars' width, a window's margin, a box's gap: LK_NONE */
     signed char title_h;                /* (step 5, global) the title bars' height in lines at 1x, 0 auto */
+    struct lookbg {                     /* (step 7) background-CLASS: 0 the theme's, 1 a colour, 2 a gradient down, 3
+                                         * across, 4 dither (two colours), 5 a pattern file, 6 a picture */
+        unsigned char kind, fit;        /* (a picture: ZTB_STRETCH fill, ZTB_CENTRE, ZTB_TILE) */
+        unsigned a, b;
+        char file[48];
+    } bg[ZTBG_N];
     unsigned col[ZC_N];
     struct { char name[24]; unsigned char size; } font[ZF_N];
 };
@@ -139,6 +145,33 @@ static int look_line(struct lookset *ls, char **w, int c)  /* -> 1 a look line (
                 ls->cset |= 1u << i;
             } else if (ls && !strcmp(w[1], "theme"))
                 ls->cset &= ~(1u << i);
+            return 1;
+        }
+        return 0;
+    }
+    static const char *const bgname[ZTBG_N] = { "window", "group", "button", "list", "field", "panel", "menu" };
+    if (!strncmp(w[0], "background-", 11)) {       /* (step 7) theme | #RRGGBB | gradient A B [down|across] | dither
+                                         * A B | pattern FILE | picture FILE [fill|centre|tile] */
+        for (int k = 0; k < ZTBG_N; k++) {
+            if (strcmp(w[0] + 11, bgname[k]))
+                continue;
+            if (!ls)
+                return 1;
+            struct lookbg g;
+            memset(&g, 0, sizeof g);
+            if (!hexcol(w[1], &g.a))
+                g.kind = 1;
+            else if ((!strcmp(w[1], "gradient") || !strcmp(w[1], "dither")) && c >= 4 && !hexcol(w[2], &g.a) &&
+                     !hexcol(w[3], &g.b))
+                g.kind = (u8)(w[1][0] == 'd' ? 4 : c >= 5 && !strcmp(w[4], "across") ? 3 : 2);
+            else if ((!strcmp(w[1], "pattern") || !strcmp(w[1], "picture")) && c >= 3 && w[2][0] == '/' &&
+                     strlen(w[2]) < sizeof g.file && !strstr(w[2], "..")) {
+                g.kind = (u8)(w[1][1] == 'a' ? 5 : 6);
+                strcpy(g.file, w[2]);
+                g.fit = (u8)(g.kind == 5 || (c >= 4 && !strcmp(w[3], "tile")) ? ZTB_TILE :
+                             c >= 4 && !strcmp(w[3], "centre") ? ZTB_CENTRE : ZTB_STRETCH);
+            }
+            ls->bg[k] = g;
             return 1;
         }
         return 0;
@@ -192,6 +225,33 @@ static u32 look_sum(u32 h, const char *const *w, int c)   /* (the look lines' ch
     }
     return h * 31 + '\n';
 }
+static void look_clear(struct lookset *l)
+{
+    memset(l, 0, sizeof *l);
+    l->spacing = l->rowsp = l->sbar = l->wmargin = l->ggap = LK_NONE;
+    for (int i = 0; i < ZT_NSTYLE; i++)
+        l->style[i] = LK_NONE;
+}
+static void look_under(struct lookset *d, const struct lookset *u)  /* u's lines where d has none */
+{
+#define LK_TAKE(f) if (d->f == LK_NONE) d->f = u->f
+    LK_TAKE(spacing); LK_TAKE(rowsp); LK_TAKE(sbar); LK_TAKE(wmargin); LK_TAKE(ggap);
+    for (int i = 0; i < ZT_NSTYLE; i++)
+        LK_TAKE(style[i]);
+#undef LK_TAKE
+    for (int i = 0; i < ZC_N; i++)
+        if (!(d->cset >> i & 1) && (u->cset >> i & 1)) {
+            d->col[i] = u->col[i];
+            d->cset |= 1u << i;
+        }
+    if (!d->panel_h) d->panel_h = u->panel_h;
+    if (!d->menu_row) d->menu_row = u->menu_row;
+    if (!d->panel_pos) d->panel_pos = u->panel_pos;
+    if (!d->panel_btn) d->panel_btn = u->panel_btn;
+    if (!d->title_h) d->title_h = u->title_h;
+    for (int i = 0; i < ZTBG_N; i++)
+        if (!d->bg[i].kind) d->bg[i] = u->bg[i];
+}
 /* the settings: /etc/zenith, then the user's file, line by line (a line of the user's wins over the system's; the
  * user's "start" lines replace the system's) -> 0 the user's file read, 1 only the system's, -ENOENT none */
 static int prefs_load(struct zt_prefs *p, struct lookset *ls)
@@ -206,13 +266,7 @@ static int prefs_load(struct zt_prefs *p, struct lookset *ls)
     p->drag = 2;
     if (ls)
         for (int k = 0; k < 2; k++) {
-            memset(&ls[k], 0, sizeof ls[k]);
-            ls[k].spacing = ls[k].rowsp = LK_NONE;
-            ls[k].panel_h = ls[k].menu_row = ls[k].panel_pos = ls[k].panel_btn = 0;
-            ls[k].sbar = ls[k].wmargin = ls[k].ggap = LK_NONE;
-            ls[k].title_h = 0;
-            for (int i = 0; i < ZT_NSTYLE; i++)
-                ls[k].style[i] = LK_NONE;
+            look_clear(&ls[k]);
         }
     int r = -ENOENT;
     u32 sum = 0;
@@ -419,19 +473,122 @@ static int isdir(const char *p)
     return sys_stat(p, &st) == 0 && (st.mode & 0170000) == 0040000;
 }
 
-struct tprefs { struct zt_prefs p; struct lookset ls[2]; };
+struct tprefs { struct zt_prefs p; struct lookset ls[2], th; };   /* (th: the theme file's look lines) */
 /* D108 step 4, D112 step 5 (docs/d112-zenith-prefs.md 4.6): the title bar's height from the font (or the setting
  * title-height): the theme's frame pictures' rows band_y0..band_y1 (its "title-band" line: plain rows of the bar)
  * repeated or dropped by band_dh rows when the window manager uploads them. The last theme read's (the publisher reads
  * the theme just before it publishes it) */
 static int band_y0, band_y1, band_dh;
+static struct lookbg bgspec[ZTBG_N];    /* (D112 step 7) the global background lines as last read, for the publisher */
+static u16 bgpub[ZTBG_N];               /* the pictures this publisher named */
+static const char *const bgname_[ZTBG_N] = { "window", "group", "button", "list", "field", "panel", "menu" };
+static void bg_publish(void)            /* D112 step 7: each class's background picture made once and named */
+{
+    for (int i = 0; i < ZTBG_N; i++) {
+        const struct lookbg *g = &bgspec[i];
+        char nm[DPYIMG_NAME];
+        int id = 0, w, h;
+        unsigned *px = 0;
+        snprintf(nm, sizeof nm, "zt/bg-%s", bgname_[i]);
+        int pic = g->kind >= 2 || (g->kind == 1 && (i == ZTBG_BUTTON || i == ZTBG_MENU));  /* (the theme just read's) */
+        if (pic && (g->kind == 1 || g->kind == 2 || g->kind == 3)) {     /* a gradient (one colour: A to A) */
+            int W = g->kind == 3 ? 256 : 16, H = g->kind == 3 ? 16 : 256;
+            unsigned b = g->kind == 1 ? g->a : g->b;
+            if ((px = malloc((u32)W * (u32)H * 4))) {
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++) {
+                        int k = g->kind == 3 ? x : y, n = (g->kind == 3 ? W : H) - 1;
+                        unsigned c = 0xFF000000u;
+                        for (int s = 0; s < 24; s += 8)
+                            c |= (((g->a >> s & 255) * (u32)(n - k) + (b >> s & 255) * (u32)k + (u32)n / 2) / (u32)n) << s;
+                        px[y * W + x] = c;
+                    }
+                TP(2, id = dpy_image_argb(W, H, px));
+            }
+        } else if (pic && g->kind == 4) {                          /* two colours, a checker of pixels */
+            unsigned d[4] = { 0xFF000000u | g->a, 0xFF000000u | g->b, 0xFF000000u | g->b, 0xFF000000u | g->a };
+            id = zt_tile_px(d, 2, 2, &w, &h);
+        } else if (pic && (g->kind == 5 || g->kind == 6) && zt_png_argb(g->file, &px, &w, &h) == 0)
+            id = g->kind == 5 ? zt_tile_px(px, w, h, &w, &h) : dpy_image_argb(w, h, px);
+        free(px);
+        if (id > 0 && dpy_image_name(id, nm) < 0) {
+            dpy_image_free(id);
+            id = 0;
+        }
+        if (id <= 0 && bgpub[i])
+            dpy_image_name(0, nm);
+        if (bgpub[i])
+            dpy_image_free(bgpub[i]);
+        bgpub[i] = (u16)(id > 0 ? id : 0);
+    }
+}
 static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs *tp);
+/* D112 step 8 (docs/d112-zenith-prefs.md 4.8.1): a theme is a folder: the user's (~/.local/share/zenith/themes, then
+ * ~/.config/zenith/themes) before the system's (/usr/share/themes); "base OTHER" in its theme file takes what it does
+ * not say, pictures included, from another theme (at most 3 deep, never in a loop) */
+#define NBASE 3
+static char basedir[NBASE][112];        /* the last theme read's bases' folders, nearest first */
+static int nbase;
+static int theme_dir(const char *name, char *out, int cap)  /* -> 1 found */
+{
+    const char *h = getenv("HOME");
+    static const char *const fmt[3] = { "%s/.local/share/zenith/themes/%s", "%s/.config/zenith/themes/%s",
+                                        "/usr/share/themes/%s" };
+    if (!*name || strlen(name) >= 24 || strchr(name, '/'))
+        return 0;
+    for (int k = 0; k < 3; k++) {
+        if (k < 2 && (!h || strlen(h) > 80))
+            continue;
+        if (k < 2)
+            snprintf(out, (u32)cap, fmt[k], h, name);
+        else
+            snprintf(out, (u32)cap, fmt[k], name);
+        if (isdir(out))
+            return 1;
+    }
+    return 0;
+}
+static int base_of(const char *f, char *name)   /* the theme file's "base NAME" line -> 1 */
+{
+    for (const char *l = f; l && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : 0) {
+        while (*l == ' ' || *l == '\t') l++;
+        if (!strncmp(l, "base", 4) && (l[4] == ' ' || l[4] == '\t')) {
+            const char *v = l + 5;
+            while (*v == ' ' || *v == '\t') v++;
+            int n = 0;
+            while (v[n] && v[n] != '\n' && v[n] != ' ' && v[n] != '\t' && v[n] != '\r' && n < 23) n++;
+            memcpy(name, v, (u32)n);
+            name[n] = 0;
+            return n > 0;
+        }
+    }
+    return 0;
+}
+/* a picture of the theme (REL under its folder): its own, else its bases' -> path filled, 1 found */
+static int theme_file(const struct zt_theme *t, const char *rel, char *path, int cap)
+{
+    snprintf(path, (u32)cap, "%s/%s", t->dir, rel);
+    if (!nbase)
+        return 1;                       /* (no base: as before, no look for the file) */
+    struct ustat st;
+    if (sys_stat(path, &st) == 0)
+        return 1;
+    for (int k = 0; k < nbase; k++) {
+        snprintf(path, (u32)cap, "%s/%s", basedir[k], rel);
+        if (sys_stat(path, &st) == 0)
+            return 1;
+    }
+    snprintf(path, (u32)cap, "%s/%s", t->dir, rel);
+    return 0;
+}
 int zt_theme_read(struct zt_theme *t, const char *name, int q)
 {
     /* D112: the settings read once here (they were read twice: for the theme's name, then for the user's fonts) */
-    struct tprefs *tp = malloc(sizeof *tp);     /* (about 1.4 KB: off the 16 KB stack) */
-    if (tp)
+    struct tprefs *tp = malloc(sizeof *tp);     /* (about 2 KB: off the 16 KB stack) */
+    if (tp) {
         prefs_load(&tp->p, tp->ls);
+        look_clear(&tp->th);
+    }
     int r = theme_read(t, name, q, tp);
     free(tp);
     return r;
@@ -460,15 +617,57 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         return -EINVAL;
     strcpy(t->name, name);
     strcpy(t->title, name);
-    const char *h = getenv("HOME");
-    snprintf(t->dir, sizeof t->dir, "%s/.config/zenith/themes/%s", h ? h : "/", name);
-    if (!h || !isdir(t->dir))
+    if (!theme_dir(name, t->dir, sizeof t->dir))
         snprintf(t->dir, sizeof t->dir, "/usr/share/themes/%s", name);
     snprintf(path, sizeof path, "%s/theme", t->dir);
     u32 n;
     char *f = zslurp(path, 32768, &n);
     if (!f)
         return -zerrno;
+    nbase = 0;                          /* D112 step 8: its bases' lines first, its own after them (they win) */
+    {
+        char bn[24], seen[NBASE + 1][24];
+        strcpy(seen[0], name);
+        const char *cur = f;
+        char *chain[NBASE];
+        u32 cn[NBASE];
+        while (nbase < NBASE && base_of(cur, bn)) {
+            int loop = 0;
+            for (int k = 0; k <= nbase; k++)
+                loop |= !strcmp(seen[k], bn);
+            if (loop || !theme_dir(bn, basedir[nbase], sizeof basedir[0]))
+                break;                  /* (a loop, or no such theme: the lines this one has) */
+            snprintf(path, sizeof path, "%s/theme", basedir[nbase]);
+            if (!(chain[nbase] = zslurp(path, 32768, &cn[nbase])))
+                break;
+            strcpy(seen[nbase + 1], bn);
+            cur = chain[nbase++];
+        }
+        int got = nbase;
+        if (got) {
+            u32 tot = n + 1;
+            for (int k = 0; k < got; k++)
+                tot += cn[k] + 1;
+            char *all = malloc(tot + 1);
+            if (all) {
+                u32 o = 0;
+                for (int k = got - 1; k >= 0; k--) {       /* (the farthest base first) */
+                    memcpy(all + o, chain[k], cn[k]);
+                    o += cn[k];
+                    all[o++] = '\n';
+                }
+                memcpy(all + o, f, n);
+                o += n;
+                all[o] = 0;
+                free(f);
+                f = all;
+                n = o;
+            } else
+                nbase = 0;              /* (no memory: the theme's own lines) */
+        }
+        for (int k = 0; k < got; k++)
+            free(chain[k]);
+    }
     if (t->q == 4) {                    /* 2x: the 2x pictures when the theme has them */
         snprintf(path, sizeof path, "%s/2x", t->dir);
         t->x2 = (u8)isdir(path);
@@ -500,6 +699,11 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         l = nl ? nl + 1 : 0;
         if (c < 2)
             continue;
+        if (tp && strncmp(w[0], "font-", 5) && strcmp(w[0], "scrollbar") && look_line(0, w, c)) {
+            look_line(&tp->th, w, c);   /* (D112 4.5: a theme's look lines, its defaults under the user's; its font
+                                         * and scrollbar lines keep their theme meaning) */
+            continue;
+        }
         int k = -1, v = atoi(w[1]);
         for (int i = 0; i < ZC_N && k < 0 && w[1][0] == '#'; i++)    /* ("shadow" is a colour and the shadow's extent) */
             if (!strcmp(w[0], colname[i]))
@@ -585,6 +789,8 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             }
     }
     free(f);
+    if (tp)                             /* (D112 4.5: the theme's look lines under the global ones) */
+        look_under(&tp->ls[0], &tp->th);
     /* a hostile theme's numbers kept sane (least sizes: out of range, none) */
     if (t->unit < 0 || t->unit > 32) t->unit = 0;
     if (t->control < 0 || t->control > 128) t->control = 0;
@@ -629,6 +835,11 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             t->tfont.size = t->font[ZF_MONO].size;
         }
         t->noshadow = !pp->shadows;
+        static const signed char role[ZTBG_N] = { ZC_WINDOW, ZC_GROUP, -1, ZC_FIELD, ZC_FIELD, ZC_PANEL, -1 };
+        for (int k = 0; k < 2; k++)     /* D112 step 7: a background's colour is its class's colour */
+            for (int i = 0; i < ZTBG_N; i++)
+                if (tp->ls[k].bg[i].kind == 1 && role[i] >= 0)
+                    t->col[(int)role[i]] = tp->ls[k].bg[i].a;
         for (int k = 0; k < 2; k++)     /* D112 step 4: the look's colours, the global ones, then the program's own */
             for (int i = 0; i < ZC_N; i++)
                 if (tp->ls[k].cset >> i & 1) {
@@ -703,6 +914,9 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
             if (tp->ls[k].sbar != LK_NONE) t->scrollbar = (short)sc(t, tp->ls[k].sbar);
             if (tp->ls[k].ggap != LK_NONE) t->gap = (short)sc(t, tp->ls[k].ggap);
         }
+        for (int i = 0; i < ZTBG_N; i++)        /* (step 7: the global background lines, for the publisher of this theme) */
+            if (tp) bgspec[i] = tp->ls[0].bg[i];
+            else memset(&bgspec[i], 0, sizeof bgspec[i]);
         if (t == &zt_th) {              /* (D112: the kit's own theme only; a program's copy is never written past) */
             zt__look_heights(s);
             unsigned char st[ZT_NSTYLE];
@@ -713,6 +927,27 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
                         st[i] = (unsigned char)tp->ls[k].style[i];
             }
             zt__styles(st);
+            for (int i = 0; i < ZTBG_N; i++) {  /* (step 7: the global lines' pictures; the publisher makes them) */
+                const struct lookbg *g = tp ? &tp->ls[0].bg[i] : 0;
+                int pic = g && (g->kind >= 2 || (g->kind == 1 && (i == ZTBG_BUTTON || i == ZTBG_MENU)));
+                zt_lk.bg[i] = (u8)(!pic ? ZTB_NONE : g->kind == 4 || g->kind == 5 ? ZTB_TILE : g->kind == 6 ? g->fit :
+                                   ZTB_STRETCH);
+                int k = pic ? g->kind : 0, w = 0, h = 0;          /* (the picture's size, as the publisher makes it) */
+                unsigned short pw = 0, ph = 0;
+                if (k == 1 || k == 2) w = 16, h = 256;
+                else if (k == 3) w = 256, h = 16;
+                else if (k == 4) w = h = 128;
+                else if ((k == 5 || k == 6) && png_size(g->file, &pw, &ph) == 0) {
+                    w = pw, h = ph;
+                    while (k == 5 && w < 128 && w * 2 <= 256) w *= 2;
+                    while (k == 5 && h < 128 && h * 2 <= 256) h *= 2;
+                }
+                if (!w)
+                    zt_lk.bg[i] = ZTB_NONE;
+                zt_lk.bgsz[i][0] = (unsigned short)w;
+                zt_lk.bgsz[i][1] = (unsigned short)h;
+            }
+            zt__bg_unknown();
             for (int k = 0; tp && k < 2; k++)
                 if (tp->ls[k].wmargin != LK_NONE)
                     zt_lk.margin = (short)sc(t, tp->ls[k].wmargin);
@@ -730,19 +965,23 @@ static int theme_read(struct zt_theme *t, const char *name, int q, struct tprefs
         t->tfont.size = t->font[ZF_MONO].size;
     }
     /* the icons: the folder icons/ of the theme named by "icons" (the user's first), else the theme's own */
-    if (icons[0]) {
-        snprintf(t->idir, sizeof t->idir, "%s/.config/zenith/themes/%s/icons", h ? h : "/", icons);
-        if (!h || !isdir(t->idir))
-            snprintf(t->idir, sizeof t->idir, "/usr/share/themes/%s/icons", icons);
-    } else
+    if (icons[0] && theme_dir(icons, t->idir, (int)sizeof t->idir - 8))
+        strcat(t->idir, "/icons");
+    else if (icons[0])
+        snprintf(t->idir, sizeof t->idir, "/usr/share/themes/%s/icons", icons);
+    else
         snprintf(t->idir, sizeof t->idir, "%s/icons", t->dir);
+    for (int k = 0; k < nbase && !isdir(t->idir); k++)     /* (D112 step 8: a base's icons) */
+        snprintf(t->idir, sizeof t->idir, "%s/icons", basedir[k]);
     if (!isdir(t->idir))
         t->idir[0] = 0;
     for (int i = 0; i < ZP_N; i++) {    /* the parts' sizes from their files; insets doubled with the 2x ones */
         struct zt_part *p = &t->part[i];
         int x2 = t->x2 && i >= ZP_BUTTON;   /* (the frames, shadows and gadgets: 1x at every scale, as the frame's
                                          * numbers are: dpystyle2's gadget places reach 127 pixels) */
-        snprintf(path, sizeof path, "%s/%s%s.png", t->dir, x2 ? "2x/" : "", zt_partname[i]);
+        char rel[48];
+        snprintf(rel, sizeof rel, "%s%s.png", x2 ? "2x/" : "", zt_partname[i]);
+        theme_file(t, rel, path, sizeof path);  /* (D112 step 8: its own, else a base's) */
         int ps = 0;
         if (sz[i][x2 ? 2 : 0] && sz[i][x2 ? 3 : 1]) {     /* (the server checks every drawing against the picture) */
             p->w = sz[i][x2 ? 2 : 0];
@@ -1244,7 +1483,9 @@ int zt_theme_publish(struct zt_theme *t)
     ztc_newn = 0;
     for (int i = 0; i < ZP_N; i++) {
         int w, h;
-        snprintf(path, sizeof path, "%s/%s%s.png", t->dir, t->x2 && i >= ZP_BUTTON ? "2x/" : "", zt_partname[i]);
+        char rel[48];
+        snprintf(rel, sizeof rel, "%s%s.png", t->x2 && i >= ZP_BUTTON ? "2x/" : "", zt_partname[i]);
+        theme_file(t, rel, path, sizeof path);
         if (!t->part[i].w)
             continue;
         int id = part_upload(i, path, zt_partname[i], &w, &h);
@@ -1288,18 +1529,19 @@ int zt_theme_publish(struct zt_theme *t)
                 snprintf(nm, sizeof nm, "icon/%d/%s", (i - ZP_N) & 1 ? 32 : 16, zt_iconname[(i - ZP_N) / 2]);
             dpy_image_name(0, nm);
         }
+    bg_publish();                       /* (D112 step 7: nothing made while no background line names a picture) */
     /* every picture decoded before the frames change (D70 stage 8): after DPY_WM_STYLE2 the server holds the screen
      * until the programs have drawn, the session's own desktop included, which it draws when this returns */
     int w, h, pw = 0, ph = 0, ww[2] = { 0, 0 }, wh[2] = { 0, 0 };
     unsigned *wpx[2];                   /* (the session's only when the frames are taken) */
-    snprintf(path, sizeof path, "%s/%spointer.png", t->dir, t->x2 ? "2x/" : "");
+    theme_file(t, t->x2 ? "2x/pointer.png" : "pointer.png", path, sizeof path);
     int pid = part_upload(ZTC_PTR, path, "pointer", &pw, &ph);
     for (int k = 0; k < 2; k++) {       /* the wallpaper's tile and art, for the session (desk.c) */
         wpx[k] = 0;
         const char *f = k ? t->wallart : t->wallkind == 2 ? t->walltile : "";
         if (!*f)
             continue;
-        snprintf(path, sizeof path, "%s/%s", t->dir, f);
+        theme_file(t, f, path, sizeof path);
         char pn[32];                    /* (its name in the pack: the file's without ".png") */
         int fl = (int)strlen(f);
         snprintf(pn, sizeof pn, "%.*s", fl > 4 && !strcmp(f + fl - 4, ".png") ? fl - 4 : fl, f);

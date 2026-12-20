@@ -1,0 +1,110 @@
+# Making a Zenith theme
+
+A Zenith theme is one folder: a text file named `theme` and, if you like, pictures. You can make one, copy one,
+give one to a friend, or package one. This guide says what goes in the folder and what each line does. (The design
+behind it: DESIGN D112, docs/d112-zenith-prefs.md. What is not built yet is marked *later*.)
+
+## 1. Where themes live
+
+Zenith looks for a theme called NAME in these folders, the first one found wins:
+
+1. `~/.local/share/zenith/themes/NAME/` - your own themes. Drop a folder here and it is in the Theme menu.
+2. `~/.config/zenith/themes/NAME/` - the older place, still read.
+3. `/usr/share/themes/NAME/` - the system's themes (Daylight, Heritage, Undercity) and themes installed as packages.
+
+Choose a theme in Settings (Appearance) or the Zenith menu's Theme menu. The choice is the line `theme NAME` in
+`~/.config/zenith/settings`.
+
+## 2. The smallest theme: three lines over another one
+
+```
+base heritage
+name Evening
+window #2B2F36
+```
+
+Save that as `~/.local/share/zenith/themes/evening/theme` and choose "Evening". `base heritage` takes everything this
+file does not say from Heritage - its pictures, its window borders, its fonts, its colours - and your lines change the
+rest. A base may have a base of its own (at most three deep).
+
+## 3. The theme file
+
+One setting a line, `#` starts a comment. Unknown lines are skipped, so a theme made for a newer Zenith still loads.
+Every number is checked: a value out of range is ignored, never trusted.
+
+### 3.1 Name and colours
+
+- `name TEXT` - the name shown in the menus. `dark yes|no` - a dark theme. `gamma 1.0-3.0` - how smooth text is drawn.
+- Colours, `#RRGGBB`: `desktop`, `window`, `text`, `text-dim`, `accent`, `accent-text`, `select`, `select-text`,
+  `field`, `field-text`, `border`, `panel`, `panel-text`, `title-active`, `title-inactive`, `title-text`,
+  `title-text-inactive`, `danger`, `ok`, `warn`, `shadow`, `group`.
+- `classic` and 16 colours: the pens of classic (AmigaOS-style) programs.
+- `term-palette` and 16 colours, `term-cursor`, `term-select`, `term-font NAME SIZE`: the terminal's.
+- `syntax-NAME` and `editor-line`, `editor-gutter`: the editor's colours.
+
+### 3.2 Fonts
+
+`font-ui`, `font-bold`, `font-title`, `font-mono`, `font-small`, `font-head`, `font-italic`, each `NAME SIZE`. The
+faces are used as named; the sizes follow the text size the user sets (only `font-ui`'s size counts, as the size
+the theme was drawn for).
+
+### 3.3 Window borders and title bars
+
+- `frame LEFT TOP RIGHT BOTTOM` - the border's widths in pixels (TOP includes the title bar), 0-64.
+- `title N` - the title bar's height in its picture; `title-band Y0 Y1` - the rows of the title bar picture that may be
+  repeated or left out, so the title bar can follow the font's size (plain rows: no corners, no line).
+- `corners TOP BOTTOM` - how many pixels of the corners are see-through (rounded corners).
+- `title-centre yes|no`, `title-pad N` - the title's place and its room from the gadgets.
+- `gadget close|min|zoom left|right X` - each gadget's place from that edge; `gadget-y N` - their line.
+- `shadow LEFT TOP RIGHT BOTTOM` - how far the shadow reaches.
+
+### 3.4 Pictures
+
+Pictures are PNG files with transparency, at most 2048 pixels a side. Each one is optional: a missing one, or one
+that is not a PNG, is drawn from the theme's colours instead. The names:
+
+- the window frame `frame-active.png`, `frame-inactive.png` (stretched as nine parts: see `inset` below), its
+  shadow `shadow-active.png`, `shadow-inactive.png`;
+- the gadgets `gad-close-n.png`, `gad-close-h.png` (the pointer over it), `gad-close-p.png` (pressed), the same for
+  `min` and `zoom`;
+- the controls: `button-normal`, `button-hover`, `button-pressed`, `button-disabled`, `default`, `default-hover`,
+  `default-pressed`, `field`, `field-disabled`, `field-focus`, `list`, `group`, `menu`, `focus`, `check-off`,
+  `check-off-hover`, `check-on`, `check-on-hover`, `radio-off`, `radio-off-hover`, `radio-on`, `radio-on-hover`,
+  `scroll-track`, `scroll-thumb`, `scroll-thumb-hover`, `slider-track`, `slider-fill`, `slider-knob`,
+  `slider-knob-hover`, `progress-track`, `progress-fill`, `tab-bar`, `tab`, `tab-hover`, `tab-active`,
+  `row-select`, `row-hover`, `menu-select`, `tooltip` (each `.png`);
+- `pointer.png` and `pointer-hot X Y`; the desktop's `wallpaper tile FILE`, `wallpaper gradient A B [C D]`,
+  `wallpaper-art FILE`;
+- `icons/16/`, `icons/32/`, `icons/64/` with the icons by name (`folder.png`, `terminal.png` ...), or `icons OTHER`
+  to use another theme's;
+- a `2x/` folder with the same pictures at twice the size, for the 2x scale.
+
+`inset PART LEFT TOP RIGHT BOTTOM` says how a picture is cut into nine parts: the corners stay as they are, the edges
+and the middle stretch. `outset PART N` draws it N pixels outside its control (a glow, a focus ring). `size PART W H`
+lines (tools/mkthemes.py writes them) save opening each picture to learn its size.
+
+A theme with many pictures starts faster with a `pack.1x` (the pictures decoded ahead; tools/mkthemes.py makes one
+for the built-in themes). Remove `pack.1x` from a copy you change: it belongs to the theme file it was made with.
+
+### 3.5 The look's lines
+
+A theme may also carry the look's settings (docs/man/zenith.txt lists them) as its own defaults: `spacing`,
+`row-spacing`, `button-style`, `frame-field`, `frame-list`, `frame-group`, `scrollbar-style`, `window-margin`,
+`group-gap`, `panel-height`, `panel-position`, `panel-buttons`, `menu-row`, `title-height`, `colour-ROLE` and the
+backgrounds (`background-window gradient #203040 #607080`, `background-group dither A B`, `pattern FILE`, `picture
+FILE fill|centre|tile`). A user's own line always wins over the theme's. (In a theme, `font-*` lines name the faces
+and `scrollbar N` is a least width in units, as before.)
+
+## 4. Sharing and installing
+
+- **Share**: the folder is the theme. Pack it with zenith-archive (or `lha`, `tar`) and send it.
+- **Install by hand**: unpack it into `~/.local/share/zenith/themes/`.
+- **As a package** (*later*: a template): a zpkg package that installs the folder into `/usr/share/themes/NAME/`
+  for every user.
+- The three built-in themes are made by tools/mkthemes.py in this same format: copy one to start from.
+
+## 5. When something is wrong
+
+Zenith never stops over a theme: a theme file it cannot read leaves the built-in colours, a picture it cannot read
+is drawn from the colours, a value out of range is ignored, a `base` that loops or is missing ends the chain there.
+Start Zenith's session with `-v` to see what it published and how long it took.

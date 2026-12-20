@@ -408,3 +408,12 @@ backgrounds for windows, groups, buttons and lists (D112's question 3: yes); a l
 lists, sliders, cycles, scroll bars, menus and the panel. The cost rule stays: the defaults cost nothing, a picture is
 loaded only when a setting uses it, made once and cached, nothing is looked up when drawing; a change to the display
 protocol is additive and flagged. Planned in docs/d112-zenith-prefs.md sections 4.8 and 7.
+
+## 2026-12-19: Zenith themes anyone can make (partner)
+
+The partner confirmed: ZT stays Zenith's own fast, lean toolkit, expanded until everything is customisable, so users
+can create themes, window borders included, as on MorphOS. Planned in D112 (docs/d112-zenith-prefs.md 4.8.1): a theme
+is one folder (look settings and pictures) a user can make, copy and share; Look saves the current look as a theme and
+loads one; a user guide "Making a Zenith theme" (docs and a manual page); themes installed by dropping the folder into
+~/.local/share/zenith/themes or as a zpkg package; the three built-in themes made in that format as the examples;
+theme files checked on load (a bad picture or value falls back, the session never ends over a theme).

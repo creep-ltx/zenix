@@ -706,6 +706,57 @@ static void layout(struct zt_win *z)
 }
 
 /* ---- drawing ---- */
+/* D112 step 7: the background pictures (zt_lk.bg, the window manager's "zt/bg-CLASS"), found when first drawn */
+static unsigned short bgid[ZTBG_N];
+static unsigned char bgfound;
+void zt__bg_unknown(void) { bgfound = 0; }
+static int bg_id(int c)
+{
+    if (!zt_lk.bg[c] || !zt_rgb)
+        return 0;
+    if (!(bgfound >> c & 1)) {
+        static const char *const n[ZTBG_N] = { "window", "group", "button", "list", "field", "panel", "menu" };
+        char nm[DPYIMG_NAME];
+        snprintf(nm, sizeof nm, "zt/bg-%s", n[c]);
+        int id = dpy_image_find(nm);
+        bgid[c] = (unsigned short)(id > 0 ? id : 0);
+        bgfound |= (unsigned char)(1u << c);
+    }
+    return bgid[c];
+}
+int zt_bg_draw(int win, int c, int ox, int oy, int ow, int oh, int x, int y, int w, int h)
+{
+    if (c < 0 || c >= ZTBG_N || w <= 0 || h <= 0)
+        return 0;
+    int id = bg_id(c), tw = zt_lk.bgsz[c][0], th = zt_lk.bgsz[c][1];
+    if (!id || !tw || !th)
+        return 0;
+    if (zt_lk.bg[c] == ZTB_STRETCH) {   /* (the server stretches it: O_NINE without corners, clipped to the part) */
+        dpy_clip(win, x, y, w, h);
+        dpy_nine(win, id, 0, 0, 0, 0, ox, oy, ow, oh, 255);
+        dpy_clip(win, 0, 0, 0, 0);
+        return 1;
+    }
+    if (zt_lk.bg[c] == ZTB_CENTRE) {    /* (the class's colour around it: the caller fills first) */
+        int px = ox + (ow - tw) / 2, py = oy + (oh - th) / 2;
+        int x0 = x > px ? x : px, y0 = y > py ? y : py, x1 = x + w < px + tw ? x + w : px + tw,
+            y1 = y + h < py + th ? y + h : py + th;
+        if (x1 > x0 && y1 > y0)
+            dpy_image(win, id, x0 - px, y0 - py, x1 - x0, y1 - y0, x0, y0);
+        return 0;
+    }
+    int ty0 = oy + (y - oy) / th * th, tx0 = ox + (x - ox) / tw * tw;      /* (tiles from the area's corner) */
+    if (y < oy) ty0 = oy - ((oy - y + th - 1) / th) * th;
+    if (x < ox) tx0 = ox - ((ox - x + tw - 1) / tw) * tw;
+    for (int ty = ty0; ty < y + h; ty += th)
+        for (int tx = tx0; tx < x + w; tx += tw) {
+            int x0 = x > tx ? x : tx, y0 = y > ty ? y : ty, x1 = x + w < tx + tw ? x + w : tx + tw,
+                y1 = y + h < ty + th ? y + h : ty + th;
+            if (x1 > x0 && y1 > y0)
+                dpy_image(win, id, x0 - tx, y0 - ty, x1 - x0, y1 - y0, x0, y0);
+        }
+    return 1;
+}
 static unsigned bg_of(const struct zt_w *w)
 {
     for (const struct zt_w *p = w->parent; p; p = p->parent)
@@ -767,18 +818,24 @@ static void draw_one(struct zt_w *w)
     int foc = z->focus == w && z->active;
     if (w->kind == ZW_GROUP) {
         zt_part(id, ZP_GROUP, x, y, W, H);
+        zt_bg_draw(id, ZTBG_GROUP, x + 1, y + 1, W - 2, H - 2, x + 1, y + 1, W - 2, H - 2);
         return;
     }
     if (box_kind(w))
         return;
-    if (w->kind != ZW_TABS)
+    const struct zt_w *gp = w->parent;  /* (D112 step 7: the window's or its group's picture behind it) */
+    while (gp && gp->kind != ZW_GROUP)
+        gp = gp->parent;
+    int cls = gp ? ZTBG_GROUP : ZTBG_WINDOW, pic = bg_id(cls) != 0, tb = pic ? -1 : (int)bg;
+    int ax = gp ? gp->x + 1 : 0, ay = gp ? gp->y + 1 : 0, aw = gp ? gp->w - 2 : z->w, ah = gp ? gp->h - 2 : z->h;
+    if (w->kind != ZW_TABS && !(pic && zt_bg_draw(id, cls, ax, ay, aw, ah, x - ring, y - ring, W + 2 * ring, H + 2 * ring)))
         zt_fill(id, x - ring, y - ring, W + 2 * ring, H + 2 * ring, bg);
     switch (w->kind) {
     case ZW_LABEL: case ZW_HEAD: {
         int f = w->kind == ZW_HEAD ? ZF_HEAD : w->flags & ZWF_SMALL ? ZF_SMALL : ZF_UI, n = w->text ? (int)strlen(w->text) : 0;
         int tw = zt_textw(f, w->text, n), tx = w->flags & ZWF_RIGHT ? x + W - tw : x;
         zt_text(id, f, tx, text_y(f, y, w->kind == ZW_HEAD ? H - t->unit : H), w->flags & ZWF_DIM ? t->col[ZC_DIM] : tc,
-                (int)bg, w->text, n);
+                tb, w->text, n);
         break;
     }
     case ZW_BUTTON: {
@@ -798,7 +855,7 @@ static void draw_one(struct zt_w *w)
         int bw = pw(part, 16), bh = ph(part, 16), by = y + (H - bh) / 2;
         zt_img(id, part, x, by);
         int n = w->text ? (int)strlen(w->text) : 0;
-        zt_text(id, ZF_UI, x + bw + 2 * t->unit, text_y(ZF_UI, y, H), tc, (int)bg, w->text, n);
+        zt_text(id, ZF_UI, x + bw + 2 * t->unit, text_y(ZF_UI, y, H), tc, tb, w->text, n);
         if (foc)
             zt_part(id, ZP_FOCUS, x, by, bw, bh);
         break;
@@ -905,7 +962,8 @@ static void draw_one(struct zt_w *w)
     }
     case ZW_TABS: {
         int bh = tab_h(), tx = x, n = 0, ih = t->control, iy = t->radius ? y + (bh - ih) / 2 : y + bh - ih;
-        zt_fill(id, x - ring, y - ring, W + 2 * ring, bh + ring, bg);
+        if (!(pic && zt_bg_draw(id, cls, ax, ay, aw, ah, x - ring, y - ring, W + 2 * ring, bh + ring)))
+            zt_fill(id, x - ring, y - ring, W + 2 * ring, bh + ring, bg);
         zt_part(id, ZP_TABBAR, x, y, W, bh);
         for (struct zt_w *k = w->child; k; k = k->next, n++) {
             int tw = tab_w(k), act = n == w->value, hov = w->hot && w->down == 1 + n && !act;
@@ -918,7 +976,8 @@ static void draw_one(struct zt_w *w)
                 zt_part(id, ZP_FOCUS, tx, iy, tw, ih);
             tx += tw;
         }
-        zt_fill(id, x, y + bh, W, t->gap, bg);
+        if (!(pic && zt_bg_draw(id, cls, ax, ay, aw, ah, x, y + bh, W, t->gap)))
+            zt_fill(id, x, y + bh, W, t->gap, bg);
         break;
     }
     case ZW_SEP:
@@ -1021,7 +1080,8 @@ static void rect_draw(int x, int y, int w, int h)
 {
     dr0[0] = (short)x, dr0[1] = (short)y, dr0[2] = (short)(x + w), dr0[3] = (short)(y + h);
     memcpy(zt__clip, dr0, sizeof dr0);  /* (D72 6: rows outside it are skipped) */
-    zt_fill(dz->id, x, y, w, h, zt_th.col[ZC_WINDOW]);
+    if (!zt_bg_draw(dz->id, ZTBG_WINDOW, 0, 0, dz->w, dz->h, x, y, w, h))
+        zt_fill(dz->id, x, y, w, h, zt_th.col[ZC_WINDOW]);
     draw_part(dz->root, outset());
     zt__clip[2] = 0;
 }

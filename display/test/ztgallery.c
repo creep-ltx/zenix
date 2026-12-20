@@ -57,6 +57,8 @@
  *   setline LINE...      (D112) a line into the user's settings (its key's lines replaced: "@NAME KEY" for a program's)
  *   etcline LINE...      (D112) a line added to /etc/zenith; reload: the kit's theme and settings read again (zt_reload)
  *   hupsession           (D112) SIGHUP to the session "session" started: its settings read again
+ *   lookbg [TAG]         (D112) the background pictures: how each class's is laid, the window's and the group's named
+ *                        by the window manager, their sizes, the panel's colour
  *   lookstyle [TAG]      (D112) the frames' styles in use, the scroll bars' width, the gap, the margin, whether the
  *                        button and the field are drawn from the theme's pictures
  *   quit */
@@ -945,6 +947,12 @@ static void command(char *line)
         say("ztgallery: hupsession %d\n", r);
     }
     else if (!strcmp(w[0], "reload")) { zt_reload(); settle(); say("ztgallery: reloaded\n"); }
+    else if (!strcmp(w[0], "lookbg")) {        /* D112 step 7: the background pictures: how laid, named, their sizes */
+        int iw = dpy_image_find("zt/bg-window"), ig = dpy_image_find("zt/bg-group");
+        say("ztgallery: lookbg %d %d %d %d %d %d %d named %d %d sizes %dx%d %dx%d panel %06x %s\n", zt_lk.bg[0], zt_lk.bg[1],
+            zt_lk.bg[2], zt_lk.bg[3], zt_lk.bg[4], zt_lk.bg[5], zt_lk.bg[6], iw > 0, ig > 0, zt_lk.bgsz[0][0], zt_lk.bgsz[0][1],
+            zt_lk.bgsz[1][0], zt_lk.bgsz[1][1], zt_th.col[ZC_PANEL], n >= 2 ? w[1] : "");
+    }
     else if (!strcmp(w[0], "lookstyle")) {     /* D112 step 5: the frames' styles, after the windows were drawn */
         say("ztgallery: lookstyle %d %d %d %d %d scrollbar %d gap %d margin %d button-picture %d field-picture %d %s\n",
             zt_lk.style[0], zt_lk.style[1], zt_lk.style[2], zt_lk.style[3], zt_lk.style[4], zt_th.scrollbar, zt_th.gap,

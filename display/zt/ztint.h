@@ -12,6 +12,7 @@ unsigned zt__bg(const struct zt_w *w);          /* the colour behind w (a group'
 int zt__outset(void);                           /* how far a part draws outside its control */
 extern char zt__prog[24];                      /* (D112, theme.c) the program's name, for its "@NAME" look lines */
 void zt__look_heights(int s);
+void zt__bg_unknown(void);                      /* (zt.c) the background pictures found again when first drawn */
 void zt__styles(const unsigned char *st);       /* (D112 step 5, zt.c) the frames' styles: flat[] and the parts' pictures */                    /* (D112) zt_lk's margin, bar, status from the step s */
 void zt__relayout(struct zt_win *z);            /* laid out again, drawn whole */
 /* the rectangle being drawn now (window coords x0, y0, x1, y1; x1 0: all of it): rows outside it are skipped (D72 6) */
