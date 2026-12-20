@@ -7,7 +7,8 @@
 #   tools/browser-render.sh [OUT] [PAGE...]
 # Environment: NODE_PATH must reach puppeteer-core (not part of Zenix); FIREFOX (default /usr/bin/firefox); WIDTH (800);
 # SCALE (the page's scale in percent, as zweb.c sets it from the desktop: 150 on a 1.5x desktop); HOST_DIR (the two
-# front ends already built: tools/browser-host-test.sh with HOST_OUT; else built here). Firefox runs headless with a
+# front ends already built: tools/browser-host-test.sh with HOST_OUT; else built here). The front ends run in the C
+# locale, as Zenix reads numbers (D113: a Swedish locale read an SVG path's "8.81" as 8 and drew no icon). Firefox runs headless with a
 # profile of its own in OUT. Prints a table (per page: the share of elements whose boxes match, whose sizes match, and
 # of the picture's 8 x 8 tiles that match); OUT/report.txt has every element, OUT/NAME.side.png Firefox | Zenix.
 cd "$(dirname "$0")/.." || exit 1
@@ -31,7 +32,7 @@ for pg in "$@"; do
     n=$(basename "$pg" .html)
     for k in zw zj; do
         b=browser-host; [ $k = zj ] && b=browser-host-js
-        env ASAN_OPTIONS=detect_leaks=0 HOME="$OUT" ZFONTS="$PWD/display/ttf" BOXES=1 CLIPS=1 ZSLIM_OFF=1 \
+        env LC_ALL=C ASAN_OPTIONS=detect_leaks=0 HOME="$OUT" ZFONTS="$PWD/display/ttf" BOXES=1 CLIPS=1 ZSLIM_OFF=1 \
             ${SCALE:+SCALE=$SCALE} timeout 120 "$HOST_DIR/$b" "$PWD/$R" "file://$pg" "$HW" > "$OUT/$n.$k.txt" 2> "$OUT/$n.$k.err" ||
             echo "FAIL $n in $b: $(tail -2 "$OUT/$n.$k.err")"
     done

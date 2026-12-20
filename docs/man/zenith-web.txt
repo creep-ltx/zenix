@@ -238,7 +238,12 @@ NOTES
     and 8 downloads at once; a form's file field is sent empty;
     NetSurf's JavaScript has no XMLHttpRequest, no form.submit() and no
     element.style, and its changes after a page's load are drawn only
-    in the title, form fields and style elements; no SVG; HTTP/1.1 only
+    in the title, form fields and style elements; SVG pictures and
+    inline <svg> are drawn (libsvgtiny: shapes and paths, no text, no
+    filters, as zenith-web-js); CSS variables (var()) are replaced as
+    each style sheet is read: a variable set on one element for its
+    children is taken only where the root does not set it and every
+    rule that sets it gives the same value; HTTP/1.1 only
     (gzip and deflate bodies), IPv4 only, no proxies; host names in
     ASCII only; a response's head may be 64 KB (a header line over 4 KB
     that the browser does not read, a site's Content-Security-Policy, is

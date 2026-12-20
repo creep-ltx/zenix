@@ -180,11 +180,12 @@ static void ops(void)
             int iw = 1 + rnd(20), ih = 1 + rnd(20), l = rnd(iw + 1), rr = rnd(iw - l + 1), t = rnd(ih + 1),
                 bb = rnd(ih - t + 1), al = rnd(3) ? 255 : rnd(256);
             dpx *im = malloc((size_t)(iw * ih) * 4);
-            for (int j = 0; j < iw * ih; j++) im[j] = rpremul();
+            int opq = rnd(2);           /* (D111: an opaque picture: its rows written without a blend, repeated rows copied) */
+            for (int j = 0; j < iw * ih; j++) im[j] = rpremul() | (opq && rnd(16) ? 0xFF000000u : 0);
             struct dpmap I = { im, (unsigned)iw };
             struct fbr dst;
             dst.x0 = (short)(rnd(W + 20) - 20); dst.y0 = (short)(rnd(H + 20) - 20);
-            dst.x1 = (short)(dst.x0 + rnd(90)); dst.y1 = (short)(dst.y0 + rnd(50));
+            dst.x1 = (short)(dst.x0 + rnd(90)); dst.y1 = (short)(dst.y0 + rnd(opq ? 120 : 50));
             int mode = rnd(4);          /* (dp_nine2's DPN_COPY and DPN_HOLLOW; 0 dp_nine's own) */
             if (mode) dp_nine2(&I, iw, ih, l, t, rr, bb, &A, &dst, &r, al, mode);
             else dp_nine(&I, iw, ih, l, t, rr, bb, &A, &dst, &r, al);

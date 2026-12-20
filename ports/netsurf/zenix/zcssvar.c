@@ -29,7 +29,9 @@
 extern char *(*nscss_rewrite_hook)(const char *data, size_t len, size_t *outlen);
 int zcssvar_width = 800;                /* the window's width for @media (min-width/max-width), the front end's */
 
-struct ent { char *name, *value; };
+struct ent { char *name, *value; unsigned char kind; };    /* kind: ROOT, or (D111) set elsewhere with one value, or with
+                                                            * several */
+enum { ROOT, ONE, MANY };
 static struct ent *tab;                 /* ZCV_MAX of them, open addressing by the name's hash (made at first use) */
 static unsigned used;
 static size_t bytes;
@@ -64,6 +66,7 @@ static void clear(void)
         free(tab[i].name);
         free(tab[i].value);
         tab[i].name = tab[i].value = 0;
+        tab[i].kind = ROOT;
     }
     used = 0;
     bytes = 0;
@@ -101,7 +104,27 @@ static void unimportant(const char *v, size_t *n)
     }
 }
 
-static void put(const char *name, size_t nn, const char *val, size_t vn)
+static void put_kind(const char *name, size_t nn, const char *val, size_t vn, int kind);
+static void put(const char *name, size_t nn, const char *val, size_t vn) { put_kind(name, nn, val, vn, ROOT); }
+
+/* (D111) a --name set by a rule that is not the root's: kept when every such rule gives it the same value, and used
+ * where neither the rule itself nor the root has the name (Tailwind's `[--ring:var(--color-ring)]` set on an element
+ * and read by its `ring` class there); never replaces a root definition */
+static void put_elsewhere(const char *name, size_t nn, const char *val, size_t vn)
+{
+    struct ent *e = find(name, nn, false);
+    if (e && e->kind == ROOT)
+        return;
+    if (e && e->kind == ONE && strlen(e->value) == vn && !memcmp(e->value, val, vn))
+        return;
+    if (e) {
+        e->kind = MANY;
+        return;
+    }
+    put_kind(name, nn, val, vn, ONE);
+}
+
+static void put_kind(const char *name, size_t nn, const char *val, size_t vn, int kind)
 {
     if (used >= ZCV_MAX * 3 / 4 || bytes + nn + vn > ZCV_BYTES)
         clear();                        /* (full: a new page's names start again) */
@@ -123,19 +146,23 @@ static void put(const char *name, size_t nn, const char *val, size_t vn)
         free(e->value);
     }
     e->value = v;
+    e->kind = (unsigned char)kind;
     bytes += vn;
 }
 
 const char *zcssvar_get(const char *name)
 {
     struct ent *e = find(name, strlen(name), false);
-    return e ? e->value : 0;
+    return e && e->kind != MANY ? e->value : 0;
 }
 
 /* ---- reading CSS ---- */
 /* the end of a comment, string or parenthesis starting at p (p itself when it is none of them) */
 static const char *skip(const char *p, const char *e)
 {
+    if (*p == '\\')                     /* (D111) an escape: Tailwind's `.\[--a\:var\(--b\)\]` is a class name, its
+                                         * parenthesis no group: taken for one, the rest of the sheet was one value */
+        return p + 2 <= e ? p + 2 : e;
     if (p + 1 < e && p[0] == '/' && p[1] == '*') {
         const char *q = p + 2;
         while (q + 1 < e && !(q[0] == '*' && q[1] == '/')) q++;
@@ -151,7 +178,7 @@ static const char *skip(const char *p, const char *e)
         int d = 0;
         const char *q = p;
         while (q < e) {
-            if (*q == '"' || *q == '\'' || (q[0] == '/' && q + 1 < e && q[1] == '*')) {
+            if (*q == '"' || *q == '\'' || *q == '\\' || (q[0] == '/' && q + 1 < e && q[1] == '*')) {
                 q = skip(q, e);
                 continue;
             }
@@ -232,7 +259,7 @@ static bool media_ok(const char *s, size_t n)
 struct local { const char *name, *value; size_t nn, vn; };
 
 /* the declarations of a block [p, e): its --names into loc (and the root table when root) */
-static int collect(const char *p, const char *e, bool root, struct local *loc)
+static int collect(const char *p, const char *e, int root, struct local *loc)
 {
     int n = 0;
     while (p < e) {
@@ -252,7 +279,8 @@ static int collect(const char *p, const char *e, bool root, struct local *loc)
                 trim(&nm, &nn);
                 trim(&v, &vn);
                 unimportant(v, &vn);
-                if (root) put(nm, nn, v, vn);
+                if (root == 1) put(nm, nn, v, vn);
+                else if (root == 2) put_elsewhere(nm, nn, v, vn);
                 if (loc && n < ZCV_LOCAL) {
                     loc[n].name = nm; loc[n].nn = nn; loc[n].value = v; loc[n].vn = vn;
                     n++;
@@ -262,6 +290,37 @@ static int collect(const char *p, const char *e, bool root, struct local *loc)
         p = s < e ? s + 1 : e;
     }
     return n;
+}
+
+/* (D111) `@property --name { ... initial-value: V }`: V is the name's value where nothing sets it (Tailwind 4 gives
+ * --tw-translate-y its 0 this way, used by every translate-x class); a root definition, read before or after, wins
+ * (put replaces, and a name already set is kept here) */
+static void initial(const char *nm, size_t nn, const char *p, const char *e)
+{
+    trim(&nm, &nn);
+    if (nn < 3 || nm[0] != '-' || nm[1] != '-')
+        return;
+    char key[128];
+    if (nn >= sizeof key)
+        return;
+    memcpy(key, nm, nn);
+    key[nn] = 0;
+    struct ent *x = find(nm, nn, false);
+    if (x && x->kind == ROOT)
+        return;
+    while (p < e) {
+        const char *s = next_stop(p, e), *d = p, *c;
+        size_t dn = (size_t)(s - p);
+        trim(&d, &dn);
+        if (dn > 14 && !strncasecmp(d, "initial-value", 13) && (c = memchr(d, ':', dn))) {
+            const char *v = c + 1;
+            size_t vn = dn - (size_t)(v - d);
+            trim(&v, &vn);
+            put(nm, nn, v, vn);
+            return;
+        }
+        p = s < e ? s + 1 : e;
+    }
 }
 
 /* pass 1: the root definitions of every rule in [p, e) */
@@ -277,11 +336,15 @@ static void scan(const char *p, const char *e, bool ok, int depth)
         if (pn && *pre == '@') {
             if (!strncasecmp(pre, "@media", 6))
                 scan(s + 1, be - 1, ok && media_ok(pre + 6, pn - 6), depth + 1);
+            else if (!strncasecmp(pre, "@property", 9))
+                initial(pre + 9, pn - 9, s + 1, be - 1);
             else if (!strncasecmp(pre, "@supports", 9) || !strncasecmp(pre, "@layer", 6) ||
                      !strncasecmp(pre, "@container", 10) || !strncasecmp(pre, "@scope", 6))
                 scan(s + 1, be - 1, ok, depth + 1);
         } else if (ok && rootish(pre, pn))
-            collect(s + 1, be - 1, true, 0);
+            collect(s + 1, be - 1, 1, 0);
+        else if (pn && *pre != '@')
+            collect(s + 1, be - 1, 2, 0);
         p = be;
     }
 }
@@ -538,6 +601,54 @@ static bool mentions_fn(const char *s, size_t n)
 
 struct grid { bool grid, inline_, pseudo; char *cols; };
 
+/* (D111) CSS's individual transform properties (Tailwind 4 writes `translate: var(--tw-translate-x) var(--tw-translate-y)`
+ * for its translate classes: a skip link at translate-x -120 % sat over the header): libcss knows only `transform`,
+ * so `translate: X [Y]`, `scale: X [Y]` and `rotate: A` are written as `transform: translate(X, Y)` and so on (none: left
+ * out). An element with both a transform and one of these takes the later one, not both (rare). */
+static int indiv(const char *n, size_t nn)
+{
+    return nn == 9 && !strncasecmp(n, "translate", 9) ? 1 : nn == 5 && !strncasecmp(n, "scale", 5) ? 2 :
+           nn == 6 && !strncasecmp(n, "rotate", 6) ? 3 : 0;
+}
+
+static void individual(struct out *o, int ind, const char *v, const char *s, bool has,
+                       struct local *loc, int nloc)
+{
+    struct out t = { 0, 0, 0, false };
+    if (has ? !subst(&t, v, (size_t)(s - v), loc, nloc, 0) : (emit(&t, v, (size_t)(s - v)), false)) {
+        free(t.b);
+        return;
+    }
+    struct out f = { 0, 0, 0, false };
+    if (t.b && mentions_fn(t.b, t.n))
+        fold(&f, t.b, t.n);
+    else
+        emit(&f, t.b ? t.b : "", t.n);
+    free(t.b);
+    const char *a = f.b ? f.b : "";
+    size_t an = f.n;
+    unimportant(a, &an);
+    trim(&a, &an);
+    if (f.bad || !an || (an == 4 && !strncasecmp(a, "none", 4))) {
+        free(f.b);
+        return;
+    }
+    static const char *const fn[] = { 0, "transform:translate(", "transform:scale(", "transform:rotate(" };
+    emit(o, fn[ind], strlen(fn[ind]));
+    int depth = 0;
+    bool sep = false;
+    for (size_t i = 0; i < an; i++) {   /* (the values' spaces at the top level become commas) */
+        char ch = a[i];
+        if (ch == '(') depth++;
+        else if (ch == ')') depth--;
+        if (isspace((unsigned char)ch) && !depth) { sep = true; continue; }
+        if (sep) { emit(o, ",", 1); sep = false; }
+        emit(o, &ch, 1);
+    }
+    emit(o, ")", 1);
+    free(f.b);
+}
+
 /* one declaration block [p, e) written out with its values' var()s replaced (g: its grid, for write_rules) */
 static void decls(struct out *o, const char *p, const char *e, struct grid *g)
 {
@@ -559,6 +670,16 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
             if (!strncasecmp(r, "var(", 4)) { has = true; break; }
         bool fn = v && mentions_fn(v, (size_t)(s - v));
         /* (D104: gradients are libcss's background-gradient now, drawn by redraw.c: not made one colour here) */
+        const char *pn = p;
+        size_t pnn = c ? (size_t)(c - p) : 0;
+        trim(&pn, &pnn);
+        int ind = indiv(pn, pnn);
+        if (ind && v) {                 /* (D111) translate/scale/rotate: as a transform's function */
+            individual(o, ind, v, s, has, loc, nloc);
+            if (s < e) emit(o, s, 1);
+            p = s < e ? s + 1 : e;
+            continue;
+        }
         if (has) {
             size_t mark = o->n;
             emit(o, p, (size_t)(v - p));
@@ -582,34 +703,176 @@ static void decls(struct out *o, const char *p, const char *e, struct grid *g)
 }
 
 
-/* pass 2: every rule of [p, e) written out */
-static void write_rules(struct out *o, const char *p, const char *e, int depth)
+/* pass 2 (D111): every rule of [p, e) written out flat. libcss 0.9.2 reads a group inside a group as a top-level one
+ * (patch 0033), so `@media A { @media B { r } }` lost A and `@layer x { @media A { @supports S { r } } }` lost A; and it
+ * keeps no layers, so a rule in a layer beat an earlier rule outside one (CSS: rules outside any layer win, and the
+ * layers rank in the order their names first appear). Here every style rule is written at the top level: inside
+ * the media conditions around it, joined into one `@media A and B` (`@supports` as libcss reads it: applies unless it
+ * says "not", then nothing; @container, @scope and @document apply), into the text of its layer; the sheet is then
+ * @charset/@import/@namespace first, the layers in their order, the rules outside a layer last. @keyframes, @font-face,
+ * @page and the other at-rules are written as they are (their declarations with var()s replaced). */
+#define ZCV_LAYERS 16
+#define ZCV_COND 512                    /* a joined media condition's text at most (longer: the rule is written without it) */
+struct flat {
+    struct out pre, top, lay[ZCV_LAYERS];
+    const char *ln[ZCV_LAYERS];         /* the layers' names (pointers into the sheet), in their order */
+    size_t lnn[ZCV_LAYERS];
+    int nl;
+};
+
+static int layer_of(struct flat *f, const char *n, size_t nn)
 {
+    trim(&n, &nn);
+    for (int i = 0; nn && i < f->nl; i++)
+        if (f->lnn[i] == nn && !strncasecmp(f->ln[i], n, nn)) return i;
+    if (f->nl == ZCV_LAYERS) return ZCV_LAYERS - 1;
+    f->ln[f->nl] = n;                   /* (an anonymous layer: a name nothing matches) */
+    f->lnn[f->nl] = nn;
+    return f->nl++;
+}
+
+/* one part of a media query list: its type (screen, print, all or none) and its conditions */
+static void mq_part(const char *s, size_t n, const char **t, size_t *tn, const char **c, size_t *cn)
+{
+    trim(&s, &n);
+    if (n > 5 && !strncasecmp(s, "only ", 5)) { s += 5; n -= 5; trim(&s, &n); }
+    *t = s; *tn = 0;
+    if (n && isalpha((unsigned char)*s)) {
+        size_t k = 0;
+        while (k < n && (isalpha((unsigned char)s[k]) || s[k] == '-')) k++;
+        *tn = k;
+        s += k; n -= k;
+        trim(&s, &n);
+        if (n > 4 && !strncasecmp(s, "and ", 4)) { s += 4; n -= 4; trim(&s, &n); }
+    }
+    *c = s; *cn = n;
+}
+
+/* the media condition A joined with B into o (both lists: every part of A with every part of B); false when no part
+ * can hold (print inside screen) */
+static bool mq_join(char *o, const char *a, size_t an, const char *b, size_t bn)
+{
+    size_t on = 0;
+    o[0] = 0;
+    trim(&b, &bn);
+    if (!an) { if (bn >= ZCV_COND) return false; memcpy(o, b, bn); o[bn] = 0; return true; }
+    for (const char *pa = a, *ea = a + an; pa < ea; ) {
+        const char *qa = pa; int d = 0;
+        while (qa < ea && (d || *qa != ',')) { if (*qa == '(') d++; else if (*qa == ')') d--; qa++; }
+        for (const char *pb = b, *eb = b + bn; pb < eb; ) {
+            const char *qb = pb; int d2 = 0;
+            while (qb < eb && (d2 || *qb != ',')) { if (*qb == '(') d2++; else if (*qb == ')') d2--; qb++; }
+            const char *ta, *ca, *tb, *cb;
+            size_t tan, can, tbn, cbn;
+            mq_part(pa, (size_t)(qa - pa), &ta, &tan, &ca, &can);
+            mq_part(pb, (size_t)(qb - pb), &tb, &tbn, &cb, &cbn);
+            char part[ZCV_COND];
+            int k;
+            bool nota = tan == 3 && !strncasecmp(ta, "not", 3), notb = tbn == 3 && !strncasecmp(tb, "not", 3);
+            if (nota || notb) {             /* ("not all and (x)": joined whole, `not` stays first: an approximation
+                                             * where both say not) */
+                const char *x = nota ? pa : pb, *y = nota ? pb : pa;
+                size_t xn = (size_t)((nota ? qa : qb) - x), yn = (size_t)((nota ? qb : qa) - y);
+                trim(&x, &xn); trim(&y, &yn);
+                const char *yt, *yc; size_t ytn, ycn;
+                mq_part(y, yn, &yt, &ytn, &yc, &ycn);
+                k = snprintf(part, sizeof part, "%.*s%s%.*s", (int)xn, x, ycn ? " and " : "", (int)ycn, yc);
+            } else {
+                bool alla = !tan || (tan == 3 && !strncasecmp(ta, "all", 3)), allb = !tbn || (tbn == 3 && !strncasecmp(tb, "all", 3));
+                if (!alla && !allb && (tan != tbn || strncasecmp(ta, tb, tan))) { pb = qb < eb ? qb + 1 : eb; continue; }
+                const char *t = alla ? tb : ta;
+                size_t tn = alla ? tbn : tan;
+                if (tn == 3 && !strncasecmp(t, "all", 3)) tn = 0;
+                k = snprintf(part, sizeof part, "%.*s%s%.*s%s%.*s", (int)tn, t, tn && (can || cbn) ? " and " : "",
+                             (int)can, ca, can && cbn ? " and " : "", (int)cbn, cb);
+            }
+            if (k <= 0 || (size_t)k >= sizeof part || on + (size_t)k + 2 >= ZCV_COND) return on > 0;
+            if (on) { o[on++] = ','; }
+            memcpy(o + on, part, (size_t)k);
+            on += (size_t)k;
+            o[on] = 0;
+            pb = qb < eb ? qb + 1 : eb;
+        }
+        pa = qa < ea ? qa + 1 : ea;
+    }
+    return on > 0;
+}
+
+static bool at(const char *pre, size_t pn, const char *w)
+{
+    size_t n = strlen(w);
+    return pn >= n && !strncasecmp(pre, w, n) && (pn == n || (!isalnum((unsigned char)pre[n]) && pre[n] != '-'));
+}
+
+static void write_rules(struct flat *f, const char *p, const char *e, int depth, const char *cond, int layer)
+{
+    struct out *o = layer >= 0 ? &f->lay[layer] : &f->top;
     while (p < e) {
         const char *s = next_stop(p, e);
-        if (s >= e || *s != '{') {
-            emit(o, p, (size_t)((s < e ? s + 1 : e) - p));
+        const char *pre = p;
+        size_t pn = (size_t)((s < e ? s : e) - p);
+        trim(&pre, &pn);
+        if (s >= e || *s != '{') {      /* a statement: @import, @charset, @layer a, b; or stray text */
+            if (pn && *pre == '@') {
+                if (at(pre, pn, "@layer")) {
+                    for (const char *q = pre + 6, *qe = pre + pn; q < qe; ) {
+                        const char *c = memchr(q, ',', (size_t)(qe - q));
+                        if (!c) c = qe;
+                        layer_of(f, q, (size_t)(c - q));
+                        q = c + 1;
+                    }
+                } else if (at(pre, pn, "@import") || at(pre, pn, "@charset") || at(pre, pn, "@namespace")) {
+                    emit(&f->pre, pre, pn);
+                    emit(&f->pre, ";\n", 2);
+                } else
+                    emit(o, p, (size_t)((s < e ? s + 1 : e) - p));
+            }
             p = s < e ? s + 1 : e;
             continue;
         }
-        const char *be = block_end(s, e), *pre = p;
-        size_t pn = (size_t)(s - p);
-        trim(&pre, &pn);
-        emit(o, p, (size_t)(s + 1 - p));
-        bool group = pn && *pre == '@' && (!strncasecmp(pre, "@media", 6) || !strncasecmp(pre, "@supports", 9) ||
-                     !strncasecmp(pre, "@layer", 6) || !strncasecmp(pre, "@container", 10) ||
-                     !strncasecmp(pre, "@scope", 6) || !strncasecmp(pre, "@keyframes", 10) ||
-                     !strncasecmp(pre, "@-webkit-keyframes", 18) || !strncasecmp(pre, "@document", 9));
-        struct grid g = { false, false, false, 0 };
-        for (size_t i = 0; i + 1 < pn; i++)     /* (::before, :after...: their content is drawn) */
-            if (pre[i] == ':' && (!strncasecmp(pre + i + 1, "before", 6) || !strncasecmp(pre + i + 1, "after", 5) ||
-                                  pre[i + 1] == ':'))
-                g.pseudo = true;
-        if (group && depth < 16)
-            write_rules(o, s + 1, be - 1, depth + 1);
-        else
-            decls(o, s + 1, be - 1, pn && *pre == '@' ? 0 : &g);
-        if (be > s + 1 && be[-1] == '}') emit(o, "}", 1);
+        const char *be = block_end(s, e);
+        bool deep = depth < 16;
+        if (pn && *pre == '@' && at(pre, pn, "@media") && deep) {
+            char c2[ZCV_COND];
+            if (mq_join(c2, cond, strlen(cond), pre + 6, pn - 6))
+                write_rules(f, s + 1, be - 1, depth + 1, c2, layer);
+        } else if (pn && *pre == '@' && at(pre, pn, "@supports") && deep) {
+            bool no = false;            /* (patch 0033's rule: an @supports that says "not" applies nowhere) */
+            for (size_t i = 0; i + 3 <= pn; i++)
+                if (!strncasecmp(pre + i, "not", 3) && (!i || !isalnum((unsigned char)pre[i - 1])) &&
+                    (i + 3 == pn || !isalnum((unsigned char)pre[i + 3]))) no = true;
+            if (!no)
+                write_rules(f, s + 1, be - 1, depth + 1, cond, layer);
+        } else if (pn && *pre == '@' && at(pre, pn, "@layer") && deep) {
+            write_rules(f, s + 1, be - 1, depth + 1, cond, layer_of(f, pre + 6, pn - 6));
+        } else if (pn && *pre == '@' && (at(pre, pn, "@container") || at(pre, pn, "@scope") ||
+                   at(pre, pn, "@document")) && deep) {
+            write_rules(f, s + 1, be - 1, depth + 1, cond, layer);
+        } else if (pn && *pre == '@') { /* @keyframes, @font-face, @page, @property...: as they are */
+            emit(o, pre, pn);
+            emit(o, "{", 1);
+            if ((at(pre, pn, "@keyframes") || at(pre, pn, "@-webkit-keyframes")) && deep) {
+                struct flat k = { .nl = 0 };    /* (its frames: rules, written plain into one text) */
+                write_rules(&k, s + 1, be - 1, depth + 1, "", -1);
+                emit(o, k.top.b, k.top.n);
+                o->bad |= k.top.bad;
+                free(k.top.b); free(k.pre.b);
+            } else
+                decls(o, s + 1, be - 1, 0);
+            emit(o, "}", 1);
+        } else {                        /* a style rule */
+            if (*cond) {
+                emit(o, "@media ", 7);
+                emit(o, cond, strlen(cond));
+                emit(o, "{", 1);
+            }
+            emit(o, pre, pn);
+            emit(o, "{", 1);
+            decls(o, s + 1, be - 1, 0);
+            emit(o, "}", 1);
+            if (*cond) emit(o, "}", 1);
+            emit(o, "\n", 1);
+        }
         p = be;
     }
 }
@@ -637,16 +900,59 @@ static bool mentions_var(const char *s, size_t n)
     return false;
 }
 
+/* a group inside a group (`@media` within `@media`): its outer condition has to be joined in (write_rules) */
+static bool nested_group(const char *s, size_t n)
+{
+    int d = 0, in = 0;                  /* brace depth, and the depth of the first @media/@container open */
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == '\\') { i++; continue; }
+        if (s[i] == '{') d++;
+        else if (s[i] == '}') { if (d-- == in) in = 0; }
+        else if (s[i] == '@' && (n - i > 6 && (!strncasecmp(s + i, "@media", 6) || !strncasecmp(s + i, "@container", 10)))) {
+            if (in) return true;
+            in = d + 1;
+        }
+    }
+    return false;
+}
+
+/* a declaration of translate, scale or rotate (the name after a '{', ';' or the start, before a ':') */
+static bool mentions_indiv(const char *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] != ':' ) continue;
+        size_t j = i;
+        while (j > 0 && isspace((unsigned char)s[j - 1])) j--;
+        size_t k = j;
+        while (k > 0 && isalpha((unsigned char)s[k - 1])) k--;
+        if (!indiv(s + k, j - k)) continue;
+        while (k > 0 && isspace((unsigned char)s[k - 1])) k--;
+        if (!k || s[k - 1] == '{' || s[k - 1] == ';') return true;
+    }
+    return false;
+}
+
 /* the hook: NULL when nothing is to change (no var() and no --name), else the new text (malloc) */
 static char *rewrite(const char *data, size_t len, size_t *outlen)
 {
     if (!data || !len) return 0;
     scan(data, data + len, true, 0);
     if (!mentions_var(data, len) && !mentions_fn(data, len) && !mentions_gap(data, len) &&
-        !strstr_n(data, len, "gradient("))
+        !strstr_n(data, len, "gradient(") && !mentions_indiv(data, len) && !strstr_n(data, len, "@layer") &&
+        !strstr_n(data, len, "@supports") && !nested_group(data, len))
         return 0;
-    struct out o = { 0, 0, 0, false };
-    write_rules(&o, data, data + len, 0);
+    struct flat f;
+    memset(&f, 0, sizeof f);
+    write_rules(&f, data, data + len, 0, "", -1);
+    struct out o = f.pre;               /* (the sheet: @import and the like, the layers in order, then the rest) */
+    for (int i = 0; i < f.nl; i++) {
+        emit(&o, f.lay[i].b, f.lay[i].n);
+        o.bad |= f.lay[i].bad;
+        free(f.lay[i].b);
+    }
+    emit(&o, f.top.b, f.top.n);
+    o.bad |= f.top.bad;
+    free(f.top.b);
     if (o.bad) {
         free(o.b);
         return 0;
@@ -659,7 +965,7 @@ static char *rewrite(const char *data, size_t len, size_t *outlen)
 static char *rewrite_inline(const char *data, size_t len, size_t *outlen)
 {
     if (!data || !len || (!mentions_var(data, len) && !mentions_fn(data, len) && !mentions_gap(data, len) &&
-        !strstr_n(data, len, "gradient("))) return 0;
+        !strstr_n(data, len, "gradient(") && !mentions_indiv(data, len))) return 0;
     struct out o = { 0, 0, 0, false };
     decls(&o, data, data + len, 0);
     if (o.bad) {

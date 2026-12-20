@@ -1068,6 +1068,12 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   they draw, a reader skips unknown packets): files made today play for ever; a change takes a new magic or version
   and readers keep version 1. The display request `DPY_PIXELS` 52 and `struct dpypixels` (28 bytes first, grows at
   the end), `PIXF_PAL8`, `DPYPIX_MAX`, `DPYCAP_PIXELS` (displayd-zenith; the base displayd answers it as unknown).
+  D113 (docs/d111-canvas-frames.md 4): the struct's growth to `DPYPIXELS_D111` 40 bytes (`dw`, `dh`, `cx`, `cy`, `cw`,
+  `ch`; a 28-byte request reads them as 0, and with `PIXF_PAL8` they must be 0), `PIXF_ARGB32` 2 (premultiplied,
+  4-aligned rows, scale 1, pal 0), `DPYCAP_PIXELS32` 128; the base displayd answers `DPY_PIXELS` on a chip screen
+  (both formats, the nearest pens, alpha not blended) where it answered -ENOSYS. Not frozen: zenith-web's part file
+  (`ZPT1`, /lib/zenith-web/svg), made and shipped with the program in one package; a part made for another build of
+  the program is refused by the hash of its list of names.
   libzt (D72 2.5): the export `dpy_pixels` with `__zl_abi_5`. Not frozen yet (package-internal, the package
   `zenith-player`): zenith-player's keys actions and options, `tools/zmconv`'s options and presets (the files it makes
   are ZMV version 1).
@@ -1098,4 +1104,4 @@ a newer kernel and newer servers. So these never change meaning; they only grow,
   package `zenith-web`): `~/.config/zenith-web/settings`' lines (they only grow; unknown lines are kept), the file
   `~/.config/zenith-web/logins-never`, the pipe's lines between the browser and zenith-web-options (`settings`, `clear
   history`, `clear cookies`, `clear cache`, `logins`), the keys actions `options` (zenith-web) and `close`, `next_tab`,
-  `prev_tab`, `help` (zenith-web-options), and Zenix patch 0034's `zweb_form_sent` (NetSurf's copy is Zenix's own).
+  `prev_tab`, `help` (zenith-web-options), and Zenix patch 0036's `zweb_form_sent` (NetSurf's copy is Zenix's own).

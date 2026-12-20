@@ -448,7 +448,8 @@ version 1 file.
 
 ### 12.6 Steps 6 and 7: saved logins
 
-- Zenix patch **0034** (`ports/netsurf/patches/0034-login-capture.patch`; 0033 is D109's on main): box_textarea.c
+- Zenix patch **0036** (`ports/netsurf/patches/0036-login-capture.patch`; taken as 0034, renumbered when main's D111
+  and D113 took 0034 and 0035): box_textarea.c
   (Return in a field) and interaction.c (a submit button) call the front end's `zweb_form_sent(form, page, bw,
   native)` **after** the form's submit event: native when the browser sends it, else a script cancelled it and posts
   the fields itself. Calling it after the event (the design said before) lets the GET rule apply only to forms the
@@ -515,5 +516,4 @@ version 1 file.
   change) are not saved; a form a script makes after the load is not filled.
 - The infobar's buttons cannot be pressed from the keyboard (the kit's ZW_INFOBAR takes no focus): the login
   question needs the mouse. A kit change for D108's owner, said to the main session.
-- The patch number 0034 was the next free one on main when taken; another branch taking 0034 meanwhile must renumber
-  one of the two at its merge.
+- The login patch was renumbered 0034 -> 0036 at the merge (main's D111 and D113 had taken 0034 and 0035 meanwhile).

@@ -353,7 +353,7 @@ nserror form_submit(struct nsurl *page_url, struct browser_window *target,
 void form_gadget_update_value(struct form_control *control, char *value);
 
 /**
- * (Zenix patch 0034) The front end hears of a form the user sends, after
+ * (Zenix patch 0036) The front end hears of a form the user sends, after
  * its submit event: native, the browser sends it now; else a script
  * cancelled it (and posts the fields itself). zenith-web's saved logins.
  */

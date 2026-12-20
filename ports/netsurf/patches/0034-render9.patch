@@ -1,0 +1,122 @@
+Zenix patch 0034: render round 9 (DESIGN D111, docs/d94-render.md section 20)
+
+What, in both browsers:
+- css.c, select.c: the front end's rewrite hooks (patch 0010: CSS custom properties, var(), and since D111 a sheet's
+  layers in order and nested media conditions joined, zenix/zcssvar.c) are in both browsers' copies; they were
+  zenith-web-js's only. select.c has no ZWEB_JS part left (netsurf.mk builds it once).
+- libcss select/select.c css_select__finalise_selection_state: a selection's node data that was never set on its
+  node still holds its parent's bloom filter (css__get_parent_bloom), owned by the parent's node data or the static
+  empty one; it was freed with it. After a failed request in a selection (no memory) the parent's filter was then
+  freed twice, or static storage freed (found by the PC host's new MEMCAP under AddressSanitizer on a shop's page).
+- libdom html/html_document.c _dom_html_document_initialise: the element names' table is set to NULL before the
+  first allocation; when that allocation failed, the clean-up unreferenced the table's uninitialised pointers (the
+  same host test, zenith-web-js's front end at a 2 MB cap).
+Why: a Tailwind 4 shop's page without JavaScript drew without its colours; and a selection that ran out of memory
+damaged the allocator.
+From: Zenix (2026-12-19).
+
+diff --git a/libcss/src/select/select.c b/libcss/src/select/select.c
+index da0aa610..8c4ef2c1 100644
+--- a/libcss/src/select/select.c
++++ b/libcss/src/select/select.c
+@@ -1003,6 +1003,14 @@ static void css_select__finalise_selection_state(
+ 	}
+ 
+ 	if (state->node_data != NULL) {
++		/* (Zenix patch 0034) a node data still here was never set on
++		 * its node (css__set_node_data hands it over): its bloom is
++		 * still the parent's (css__get_parent_bloom), owned by the
++		 * parent's node data or the static empty one, not this. Freed
++		 * here, after a failed request in a selection (no memory), it
++		 * was freed again with the parent: a double free, or a free of
++		 * static storage. */
++		state->node_data->bloom = NULL;
+ 		css__destroy_node_data(state->node_data);
+ 	}
+ 
+diff --git a/libdom/src/html/html_document.c b/libdom/src/html/html_document.c
+index 5471f4fc..02ebcb3f 100644
+--- a/libdom/src/html/html_document.c
++++ b/libdom/src/html/html_document.c
+@@ -133,6 +133,10 @@ dom_exception _dom_html_document_initialise(dom_html_document *doc,
+ 	doc->url = NULL;
+ 	doc->cookie = NULL;
+ 	doc->body = NULL;
++	/* (Zenix patch 0034) set before the first allocation: when it
++	 * failed, the clean-up below read elements uninitialised (malloc's
++	 * garbage, then unreferenced as strings) */
++	doc->elements = NULL;
+ 
+ 	doc->memoised = calloc(sizeof(dom_string *), hds_COUNT);
+ 	if (doc->memoised == NULL) {
+diff --git a/netsurf/content/handlers/css/css.c b/netsurf/content/handlers/css/css.c
+index 7021f21e..578ffabb 100644
+--- a/netsurf/content/handlers/css/css.c
++++ b/netsurf/content/handlers/css/css.c
+@@ -70,14 +70,11 @@ struct content_css_data
+ 	size_t zlen, zcap;
+ };
+ 
+-#ifdef ZWEB_JS
+ /* Zenix patch 0010: the front end's rewrite of a style sheet's whole text
+- * before libcss reads it (zenith-web-js: CSS custom properties, var()), or
+- * NULL. It returns a new text (malloc) or NULL for no change. Built in
+- * zenith-web-js's copy of this file only (ZWEB_JS, netsurf.mk): zenith-web's
+- * is 3.11's. */
++ * before libcss reads it (CSS custom properties, var()), or NULL. It returns
++ * a new text (malloc) or NULL for no change. Both browsers (patch 0034: it
++ * was zenith-web-js's copy of this file only). */
+ char *(*nscss_rewrite_hook)(const char *data, size_t len, size_t *outlen) = NULL;
+-#endif
+ 
+ /**
+  * CSS content data
+@@ -1279,10 +1276,8 @@ static css_error nscss_convert_css_data(struct content_css_data *c)
+ 		const char *src = k != NULL ? k : c->zbuf;
+ 		size_t sn = k != NULL ? kn : c->zlen;
+ 		char *r = NULL;
+-#ifdef ZWEB_JS
+ 		r = nscss_rewrite_hook != NULL ?
+ 			nscss_rewrite_hook(src, sn, &n) : NULL;
+-#endif
+ 		error = r != NULL ?
+ 			css_stylesheet_append_data(c->sheet, (uint8_t *)r, n) :
+ 			css_stylesheet_append_data(c->sheet,
+diff --git a/netsurf/content/handlers/css/select.c b/netsurf/content/handlers/css/select.c
+index f5632f85..c9e430df 100644
+--- a/netsurf/content/handlers/css/select.c
++++ b/netsurf/content/handlers/css/select.c
+@@ -145,13 +145,11 @@ static css_select_handler selection_handler = {
+  * \param allow_quirks  True to permit CSS parsing quirks
+  * \return Pointer to stylesheet, or NULL on failure.
+  */
+-#ifdef ZWEB_JS
+ /* Zenix patch 0010: the front end's rewrite of a style="..." attribute's
+- * declarations (as nscss_rewrite_hook in css.c), or NULL; zenith-web-js's
+- * copy of this file only */
++ * declarations (as nscss_rewrite_hook in css.c), or NULL; both browsers
++ * (patch 0034) */
+ char *(*nscss_rewrite_inline_hook)(const char *data, size_t len,
+ 		size_t *outlen) = NULL;
+-#endif
+ 
+ css_stylesheet *nscss_create_inline_style(const uint8_t *data, size_t len,
+ 		const char *charset, const char *url, bool allow_quirks)
+@@ -182,7 +180,6 @@ css_stylesheet *nscss_create_inline_style(const uint8_t *data, size_t len,
+ 		return NULL;
+ 	}
+ 
+-#ifdef ZWEB_JS
+ 	{
+ 		/* (the front end's rewrite of a style attribute, NULL as
+ 		 * 3.11: Zenix patch 0010, CSS custom properties) */
+@@ -195,9 +192,6 @@ css_stylesheet *nscss_create_inline_style(const uint8_t *data, size_t len,
+ 			css_stylesheet_append_data(sheet, data, len);
+ 		free(r);
+ 	}
+-#else
+-	error = css_stylesheet_append_data(sheet, data, len);
+-#endif
+ 	if (error != CSS_OK && error != CSS_NEEDDATA) {
+ 		NSLOG(netsurf, INFO, "failed appending data: %d", error);
+ 		css_stylesheet_destroy(sheet);

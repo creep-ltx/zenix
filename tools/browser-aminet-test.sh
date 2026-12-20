@@ -87,6 +87,7 @@ R=ports/netsurf/upstream/netsurf/resources
     echo "rm /etc/hosts"; echo "write $D/hosts /etc/hosts"; echo "sif /etc/hosts mode 0100644"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
     echo "rm /bin/zenith-web"; echo "write $B/zenith-web.zx /bin/zenith-web"; echo "sif /bin/zenith-web mode 0100755"
+    echo "mkdir /lib/zenith-web"; echo "rm /lib/zenith-web/svg"; echo "write $B/zenith-web-svg /lib/zenith-web/svg"; echo "sif /lib/zenith-web/svg mode 0100644"   # (its SVG part, D113)
     echo "mkdir /usr/share/zenith-web"
     for f in default.css adblock.css quirks.css internal.css welcome.html credits.html licence.html; do
         echo "rm /usr/share/zenith-web/$f"; echo "write $R/$f /usr/share/zenith-web/$f"

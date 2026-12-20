@@ -343,9 +343,9 @@ FAMILY_LICENSES = {"zine": [("user/zine/msp/060/README", "m68060sp"), ("user/zin
                                   ("ports/netsurf/upstream/libwapcaplet/COPYING", "netsurf-libwapcaplet"),
                                   ("ports/netsurf/upstream/libnsutils/COPYING", "netsurf-libnsutils"),
                                   ("ports/netsurf/upstream/libnsgif/COPYING", "netsurf-libnsgif"),
-                                  ("ports/netsurf/upstream/libnsbmp/COPYING", "netsurf-libnsbmp")],
-                   "zenith-web-js": [("ports/netsurf/upstream/quickjs/LICENSE", "quickjs"),
-                                     ("ports/netsurf/upstream/libsvgtiny/COPYING", "netsurf-libsvgtiny")],     # (NetSurf's and netsurf-switch's GPL-2.0: zenith-web's)
+                                  ("ports/netsurf/upstream/libnsbmp/COPYING", "netsurf-libnsbmp"),
+                                  ("ports/netsurf/upstream/libsvgtiny/COPYING", "netsurf-libsvgtiny")],     # (zenith-web's SVG part since D111/D113; zenith-web-js's before)
+                   "zenith-web-js": [("ports/netsurf/upstream/quickjs/LICENSE", "quickjs")],     # (NetSurf's and netsurf-switch's GPL-2.0: zenith-web's)
                    "sumi": [("ports/sumi/upstream/LICENSE", "sumi"), ("ports/tui/upstream/LICENSE", "tui")],
                    "maki": [("ports/maki/upstream/LICENSE", "maki"), ("ports/tui/upstream/LICENSE", "maki-tui")],
                    "markdown": [("ports/markdown/upstream/LICENSE", "markdown"),
@@ -450,6 +450,7 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                 # DESIGN D82: Zenith Web, NetSurf's resources and its launcher entry (TLS through the package tls)
                 "zenith-web": [("f", 0o755, "build:zenith-web.zx", "/bin/zenith-web"),
                                ("f", 0o755, "build:zenith-web-options.zx", "/bin/zenith-web-options"),
+                               ("f", 0o644, "build:zenith-web-svg", "/lib/zenith-web/svg"),    # (its SVG part, loaded on demand: d94-render.md 21)
                                ("f", 0o644, "ports/netsurf/gen/Messages", "/usr/share/zenith-web/Messages"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/default.css", "/usr/share/zenith-web/default.css"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/adblock.css", "/usr/share/zenith-web/adblock.css"),
@@ -479,7 +480,8 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                           ("c", 0o666, None, "/var/games/tetris.scores")]}
 # Files that moved from one family to another (zup refuses a path another installed package owns unless the new owner
 # "takes" from it, D22 8.4.4): D62 made deskprefs and its page another name of screenprefs, in sysutils
-FAMILY_TAKES = {"sysutils": ["desktop"]}
+FAMILY_TAKES = {"sysutils": ["desktop"],
+                "zenith-web": ["zenith-web-js"]}    # (D113: libsvgtiny's licence moved from zenith-web-js to zenith-web)
 FAMILY_DEPS = {"games": ["lua"], "zine": ["archive"], "irc": ["tls"], "mail": ["tls"], "wget": ["tls"],
                "zenith": ["desktop"], "zenith-dev": ["zenith", "devel", "make"],
                "zenith-mail": ["zenith", "tls"], "zenith-irc": ["zenith", "tls"],

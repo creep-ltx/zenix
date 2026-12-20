@@ -765,6 +765,15 @@ uint8_t css_computed_min_width(const css_computed_style *style,
 	return min_width;
 }
 
+/* (Zenix patch 0035) min-width as given, its "auto" kept whatever the
+ * element's own display: a flex item's automatic minimum is the item's, and
+ * css_computed_min_width keeps auto only for a flex container */
+uint8_t css_computed_min_width_given(const css_computed_style *style,
+		css_fixed *length, css_unit *unit)
+{
+	return get_min_width(style, length, unit);
+}
+
 uint8_t css_computed_background_repeat(const css_computed_style *style)
 {
 	return get_background_repeat(style);

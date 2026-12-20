@@ -133,6 +133,10 @@ dom_exception _dom_html_document_initialise(dom_html_document *doc,
 	doc->url = NULL;
 	doc->cookie = NULL;
 	doc->body = NULL;
+	/* (Zenix patch 0034) set before the first allocation: when it
+	 * failed, the clean-up below read elements uninitialised (malloc's
+	 * garbage, then unreferenced as strings) */
+	doc->elements = NULL;
 
 	doc->memoised = calloc(sizeof(dom_string *), hds_COUNT);
 	if (doc->memoised == NULL) {

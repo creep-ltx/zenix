@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-web's saved logins (DESIGN D110, docs/d110-web-options.md 6): a page's login form noticed when the user sends
- * it (Zenix patch 0034 calls zweb_form_sent after the form's submit event, saying whether the browser sends it or a
+ * it (Zenix patch 0036 calls zweb_form_sent after the form's submit event, saying whether the browser sends it or a
  * script cancelled it to post the fields itself: both are seen), the bar's question "Save the password for USER at SITE?" (Save, Never for this site, Not now),
  * the keyring's entries `web-form` (https pages) and `web-form-http` (http pages), user the form's user name, host
  * "HOST:PORT"; and the next visit filled in: by itself on an https page with one saved login (the setting
@@ -167,7 +167,7 @@ static void answered(struct zt_w *w)
     forget();
 }
 
-/* called by Zenix patch 0034 when the user sends a form: native, the browser sends it; else a script took it over */
+/* called by Zenix patch 0036 when the user sends a form: native, the browser sends it; else a script took it over */
 void zweb_form_sent(struct form *f, struct nsurl *page, struct browser_window *bw, bool native)
 {
     struct form_control *cu, *cp;

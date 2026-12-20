@@ -145,13 +145,11 @@ static css_select_handler selection_handler = {
  * \param allow_quirks  True to permit CSS parsing quirks
  * \return Pointer to stylesheet, or NULL on failure.
  */
-#ifdef ZWEB_JS
 /* Zenix patch 0010: the front end's rewrite of a style="..." attribute's
- * declarations (as nscss_rewrite_hook in css.c), or NULL; zenith-web-js's
- * copy of this file only */
+ * declarations (as nscss_rewrite_hook in css.c), or NULL; both browsers
+ * (patch 0034) */
 char *(*nscss_rewrite_inline_hook)(const char *data, size_t len,
 		size_t *outlen) = NULL;
-#endif
 
 css_stylesheet *nscss_create_inline_style(const uint8_t *data, size_t len,
 		const char *charset, const char *url, bool allow_quirks)
@@ -182,7 +180,6 @@ css_stylesheet *nscss_create_inline_style(const uint8_t *data, size_t len,
 		return NULL;
 	}
 
-#ifdef ZWEB_JS
 	{
 		/* (the front end's rewrite of a style attribute, NULL as
 		 * 3.11: Zenix patch 0010, CSS custom properties) */
@@ -195,9 +192,6 @@ css_stylesheet *nscss_create_inline_style(const uint8_t *data, size_t len,
 			css_stylesheet_append_data(sheet, data, len);
 		free(r);
 	}
-#else
-	error = css_stylesheet_append_data(sheet, data, len);
-#endif
 	if (error != CSS_OK && error != CSS_NEEDDATA) {
 		NSLOG(netsurf, INFO, "failed appending data: %d", error);
 		css_stylesheet_destroy(sheet);

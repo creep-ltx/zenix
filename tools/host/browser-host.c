@@ -16,6 +16,7 @@
  * the test's local server, tools/host/net/usys.h), and STEPS ("click TEXT|xy X Y|type TEXT|key ret|wait MS|draw", run in
  * order, each followed by the scheduler for 200 ms or MS and until the page is loaded) is what a user does after the
  * first drawing: "step ..." lines, then "steps done" and the page drawn again. */
+#include <limits.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -46,11 +47,10 @@
 #endif
 #include "netsurf/mouse.h"
 #include "netsurf/keypress.h"
-#ifdef HOST_JS
 #include <stdarg.h>
 #include "zweb.h"
-struct zset zweb_set;                   /* (D110: fetch_http.c's Accept-Language; empty: its default) */
-void zweb_log(const char *fmt, ...)
+struct zset zweb_set;                   /* (D110: fetch_http.c's Accept-Language, zlogin.c's settings) */
+void zweb_log(const char *fmt, ...)    /* (both: zsvg.c's, D111) */
 {
     va_list ap;
     va_start(ap, fmt);
@@ -59,6 +59,7 @@ void zweb_log(const char *fmt, ...)
     printf("\n");
     va_end(ap);
 }
+#ifdef HOST_JS
 int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
 bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's words, not wanted here) */
 void zweb_status(const char *fmt, ...) { (void)fmt; }
@@ -75,6 +76,126 @@ unsigned long long zweb_clock_us(void)       /* (zweb.c's on Zenix: zwebaudio.c'
     return (unsigned long long)t.tv_sec * 1000000u + (unsigned long long)t.tv_nsec / 1000u;
 }
 #endif
+
+/* (D111) MEMCAP=KB: every allocation that would take the program's live blocks past KB fails (malloc NULL), as Zenix's
+ * memory runs out (zmem.c's wrappers there): NetSurf's and QuickJS's paths for a failed request run under the
+ * sanitizers, which name a use after free or a double free there. Linked with --wrap (tools/browser-host-test.sh). */
+#include <malloc.h>
+void *__real_malloc(size_t n);
+void *__real_calloc(size_t n, size_t m);
+void *__real_realloc(void *p, size_t n);
+void __real_free(void *p);
+static long long mc_live, mc_cap = -1;
+static unsigned long mc_failed;
+static bool mc_room(size_t n)
+{
+    if (mc_cap < 0)
+        mc_cap = getenv("MEMCAP") ? atoll(getenv("MEMCAP")) << 10 : 0;
+    if (mc_cap && mc_live + (long long)n > mc_cap) {
+        if (!mc_failed++)
+            fprintf(stderr, "memcap: a request of %zu bytes refused at %lld KB live\n", n, mc_live >> 10);
+        return false;
+    }
+    return true;
+}
+/* (D113) MEMSITES=1: the live bytes by the allocating caller, printed at the end of the load ("site ADDR BYTES COUNT":
+ * addr2line -f -e browser-host ADDR names it); each block's caller and size in a table beside the heap (blocks the C
+ * library made itself, strdup's, are not in it and are passed over) */
+static int ms_on = -1;
+#define MS_N 65536
+static struct { void *pc; long long bytes; long n; } ms_tab[MS_N];
+#define MB_N (1u << 23)
+static struct mblk { void *p, *pc; size_t n; } *mb;
+static int ms_get(void)
+{
+    if (ms_on < 0) {
+        ms_on = getenv("MEMSITES") != NULL;
+        if (ms_on && !(mb = __real_calloc(MB_N, sizeof *mb))) ms_on = 0;
+    }
+    return ms_on;
+}
+static void ms_add(void *pc, long long n, long c)
+{
+    unsigned h = (unsigned)(((unsigned long)pc >> 2) * 2654435761u) % MS_N;
+    while (ms_tab[h].pc && ms_tab[h].pc != pc) h = (h + 1) % MS_N;
+    ms_tab[h].pc = pc;
+    ms_tab[h].bytes += n;
+    ms_tab[h].n += c;
+}
+static unsigned mb_h(const void *p) { return (unsigned)(((unsigned long)p >> 4) * 2654435761u) & (MB_N - 1); }
+static void ms_new(void *p, size_t n, void *pc)
+{
+    if (!p) return;
+    unsigned h = mb_h(p);
+    while (mb[h].p && mb[h].p != (void *)1) h = (h + 1) & (MB_N - 1);
+    mb[h].p = p, mb[h].pc = pc, mb[h].n = n;
+    ms_add(pc, (long long)n, 1);
+}
+static void ms_gone(void *p)
+{
+    if (!p) return;
+    for (unsigned h = mb_h(p); mb[h].p; h = (h + 1) & (MB_N - 1))
+        if (mb[h].p == p) {
+            ms_add(mb[h].pc, -(long long)mb[h].n, -1);
+            mb[h].p = (void *)1;        /* (a tombstone) */
+            return;
+        }
+}
+void browser_host_sites(void);
+void browser_host_sites(void)
+{
+    extern char __executable_start;
+    for (int i = 0; i < MS_N; i++)
+        if (ms_tab[i].pc && ms_tab[i].bytes > 20000)
+            printf("site %#lx %lld %ld\n", (unsigned long)((char *)ms_tab[i].pc - &__executable_start),
+                   ms_tab[i].bytes, ms_tab[i].n);
+}
+void *__wrap_malloc(size_t n)
+{
+    if (!mc_room(n)) return NULL;
+    void *p = __real_malloc(n);
+    if (p) mc_live += (long long)malloc_usable_size(p);
+    if (ms_get()) ms_new(p, n, __builtin_return_address(0));
+    return p;
+}
+void *__wrap_calloc(size_t n, size_t m)
+{
+    if (m && n > (size_t)-1 / m) return NULL;
+    if (!mc_room(n * m)) return NULL;
+    void *p = __real_calloc(n, m);
+    if (p) mc_live += (long long)malloc_usable_size(p);
+    if (ms_get()) ms_new(p, n * m, __builtin_return_address(0));
+    return p;
+}
+void __wrap_free(void *p)
+{
+    if (p) mc_live -= (long long)malloc_usable_size(p);
+    if (ms_get()) ms_gone(p);
+    __real_free(p);
+}
+void *__wrap_realloc(void *p, size_t n)
+{
+    size_t was = p ? malloc_usable_size(p) : 0;
+    if (n > was && !mc_room(n - was)) return NULL;
+    void *q = __real_realloc(p, n);
+    if (q || !n) mc_live += (long long)(q ? malloc_usable_size(q) : 0) - (long long)was;
+    if (ms_get() && (q || !n)) {
+        ms_gone(p);
+        if (q) ms_new(q, n, __builtin_return_address(0));
+    }
+    return q;
+}
+
+/* (D111) after a pass in which a request failed: NetSurf's caches emptied, as zweb.c's low_memory does on Zenix */
+#include "content/llcache.h"
+static void mc_low(void)
+{
+    static unsigned long seen;
+    if (mc_failed != seen) {
+        seen = mc_failed;
+        llcache_clean(true);
+    }
+}
 
 static int page_w = 800;
 static bool quiet;                      /* (a drawing that only finds the texts' places: CLICK) */
@@ -98,6 +219,7 @@ static nserror schedule(int t, void (*cb)(void *), void *p)
         if ((*pp)->cb == cb && (*pp)->p == p) { struct job *j = *pp; *pp = j->next; free(j); break; }
     if (t < 0) return NSERROR_OK;
     struct job *j = malloc(sizeof *j), **pp;
+    if (!j) return NSERROR_NOMEM;       /* (D111: MEMCAP reaches here too; zweb.c's checks it) */
     j->at = now_ms() + t; j->cb = cb; j->p = p;
     for (pp = &jobs; *pp && (*pp)->at <= j->at; pp = &(*pp)->next) ;
     j->next = *pp; *pp = j;
@@ -116,7 +238,7 @@ static void sched_run(void)
 static struct gui_misc_table misc = { .schedule = schedule };
 
 #ifndef HOST_JS
-/* (Zenix patch 0034) the core tells the front end of a form the user sends: zenith-web's saved logins (zlogin.c, in
+/* (Zenix patch 0036) the core tells the front end of a form the user sends: zenith-web's saved logins (zlogin.c, in
  * the harness with JavaScript); this one only says so */
 struct form;
 void zweb_form_sent(struct form *form, struct nsurl *page, struct browser_window *bw, bool native);
@@ -436,8 +558,38 @@ static nserror p_path(const struct redraw_context *c, const plot_style_t *s, con
 {   /* "path N X Y STROKE": its number of floats, where its first point lands, the stroke colour (section 16) */
     if (quiet || n < 3) return NSERROR_OK;
     (void)c;
-    printf("path %u %d %d %06x\n", n, (int)(t[0] * p[1] + t[2] * p[2] + t[4]), (int)(t[1] * p[1] + t[3] * p[2] + t[5]),
+    printf("path %u %d %d %06x", n, (int)(t[0] * p[1] + t[2] * p[2] + t[4]), (int)(t[1] * p[1] + t[3] * p[2] + t[5]),
            s->stroke_colour == NS_TRANSPARENT ? 0x1000000u : rgb(s->stroke_colour));
+    /* (D113) then its fill and its pieces' corners for tools/browser-render.py: "FILL x,y x,y ... | x,y ..." (curves in
+     * 8 steps; a piece per move) */
+    printf(" %06x", s->fill_colour == NS_TRANSPARENT ? 0x1000000u : rgb(s->fill_colour));
+    float cx = 0, cy = 0;
+#define PT(X, Y) printf(" %d,%d", (int)(t[0] * (X) + t[2] * (Y) + t[4]), (int)(t[1] * (X) + t[3] * (Y) + t[5]))
+    for (unsigned i = 0; i < n;) {
+        int op = (int)p[i];
+        if (op == PLOTTER_PATH_MOVE && i + 2 < n) {
+            printf(" |");
+            cx = p[i + 1], cy = p[i + 2];
+            PT(cx, cy);
+            i += 3;
+        } else if (op == PLOTTER_PATH_LINE && i + 2 < n) {
+            cx = p[i + 1], cy = p[i + 2];
+            PT(cx, cy);
+            i += 3;
+        } else if (op == PLOTTER_PATH_BEZIER && i + 6 < n) {
+            for (int k = 1; k <= 8; k++) {
+                float u = k / 8.0f, v = 1 - u;
+                float x = v * v * v * cx + 3 * v * v * u * p[i + 1] + 3 * v * u * u * p[i + 3] + u * u * u * p[i + 5];
+                float y = v * v * v * cy + 3 * v * v * u * p[i + 2] + 3 * v * u * u * p[i + 4] + u * u * u * p[i + 6];
+                PT(x, y);
+            }
+            cx = p[i + 5], cy = p[i + 6];
+            i += 7;
+        } else
+            i++;                        /* (CLOSE, or a short op) */
+    }
+#undef PT
+    printf("\n");
     return NSERROR_OK;
 }
 static nserror p_bitmap(const struct redraw_context *c, struct bitmap *b, int x, int y, int w, int h, colour bg,
@@ -490,6 +642,60 @@ static struct plotter_table plot = {     /* (D103: KNOCKOUT=1 as zplot.c, NetSur
     .clip = p_clip, .arc = p_arc, .disc = p_disc, .line = p_line, .rectangle = p_rect, .polygon = p_poly,
     .path = p_path, .bitmap = p_bitmap, .text = p_text, .option_knockout = false,
 };
+
+/* (D113) WIDE=N: "wide X Y W H TYPE tag.class < parent < ..." for each box wider than N pixels whose parent is not
+ * (where a page's width runs away) */
+static void box_name(struct box *b, char *o, size_t n)
+{
+    dom_string *nm = NULL, *cl = NULL;
+    o[0] = 0;
+    if (!b->node) { snprintf(o, n, "(anon %d)", b->type); return; }
+    if (dom_node_get_node_name(b->node, &nm) == DOM_NO_ERR && nm)
+        snprintf(o, n, "%.*s", (int)dom_string_byte_length(nm), dom_string_data(nm));
+    dom_string *k = NULL;
+    if (dom_string_create((const uint8_t *)"class", 5, &k) == DOM_NO_ERR &&
+        dom_element_get_attribute(b->node, k, &cl) == DOM_NO_ERR && cl) {
+        size_t l = strlen(o);
+        snprintf(o + l, n - l, ".%.*s", (int)(dom_string_byte_length(cl) > 90 ? 90 : dom_string_byte_length(cl)),
+                 dom_string_data(cl));
+        dom_string_unref(cl);
+    }
+    if (k) dom_string_unref(k);
+    if (nm) dom_string_unref(nm);
+}
+static void dump_wide(struct box *b, int n)
+{
+    for (; b; b = b->next) {
+        if (n < 0) {                    /* (WIDE=-1: every box, its width, minimum and maximum) */
+            char t[200];
+            box_name(b, t, sizeof t);
+            int d = 0;
+            for (struct box *p = b->parent; p; p = p->parent) d++;
+            printf("all %*s%d x %d min %d max %d type %d %s\n", d, "", b->width, b->height, b->min_width, b->max_width,
+                   b->type, t);
+        } else if (b->width > n && (!b->parent || b->parent->width <= n)) {
+            int x, y;
+            box_coords(b, &x, &y);
+            char t[200];
+            box_name(b, t, sizeof t);
+            printf("wide %d %d %d %d type %d %s", x, y, b->width, b->height, b->type, t);
+            int k = 0;
+            for (struct box *p = b->parent; p && k < 4; p = p->parent, k++) {
+                box_name(p, t, sizeof t);
+                printf(" < %s(%d)", t, p->width);
+            }
+            printf("\n");
+            static struct box *said;
+            if (getenv("WIDEKIDS") && b->parent && b->parent != said && (said = b->parent))
+                for (struct box *c = b->parent->children; c; c = c->next) {   /* (its siblings, the first time) */
+                    box_name(c, t, sizeof t);
+                    printf("  kid %d x %d min %d max %d type %d %s\n", c->width, c->height, c->min_width,
+                           c->max_width, c->type, t);
+                }
+        }
+        dump_wide(b->children, n);
+    }
+}
 
 /* (D94) "box ID X Y W H" for each element with an id (its first box; an inline one joined with its pieces up to its
  * end on later lines), in CSS pixels from the page's top left, for tools/browser-render.sh */
@@ -629,9 +835,7 @@ int main(int argc, char **argv)
     bitmap_fmt_t fmt = { .layout = BITMAP_LAYOUT_R8G8B8A8, .pma = false };
     bitmap_set_format(&fmt);
     nscss_screen_dpi = F_96;            /* (D94: zweb.c's: a CSS pixel is a pixel) */
-#ifdef HOST_JS
-    zsvg_init();
-#endif
+    zsvg_init();                        /* (both browsers: SVG and var(), D111) */
     nsurl *u;
     if (nsurl_create(argv[2], &u) != NSERROR_OK ||
         browser_window_create(BW_CREATE_HISTORY, u, NULL, NULL, &bw) != NSERROR_OK) {
@@ -639,9 +843,10 @@ int main(int argc, char **argv)
         return 1;
     }
     nsurl_unref(u);
-    long end = now_ms() + 10000;
+    long end = now_ms() + (getenv("LOADMS") ? atol(getenv("LOADMS")) : 10000);    /* (D111: the MEMCAP test's 2 s) */
     while ((busy || !started) && now_ms() < end) {
         sched_run();
+        mc_low();
         struct timespec ts = { 0, 2000000 };
         nanosleep(&ts, 0);
     }
@@ -649,6 +854,7 @@ int main(int argc, char **argv)
     long wait = getenv("WAIT") ? atol(getenv("WAIT")) : 0;
     for (long until = now_ms() + wait; now_ms() < until || busy; ) {
         sched_run();
+        mc_low();
         struct timespec ts = { 0, 2000000 };
         nanosleep(&ts, 0);
         if (now_ms() > end + wait) break;
@@ -668,13 +874,27 @@ int main(int argc, char **argv)
     if (getenv("KNOCKOUT")) plot.option_knockout = true;
     struct redraw_context ctx = { .interactive = true, .background_images = true, .plot = &plot };
     struct rect clip = { 0, 0, w, h };
-    browser_window_redraw(bw, 0, 0, &clip, &ctx);
+    if (getenv("SCROLLY")) {            /* (D113) drawn scrolled down SCROLLY pixels, the view's top at 0 */
+        extern int html_redraw_view_y;
+        int sy = atoi(getenv("SCROLLY"));
+        struct rect view = { 0, 0, page_w, 600 };
+        html_redraw_view_y = 0;
+        browser_window_redraw(bw, 0, -sy, &view, &ctx);
+        html_redraw_view_y = INT_MIN;
+    } else
+        browser_window_redraw(bw, 0, 0, &clip, &ctx);
     printf("done\n");
     if (getenv("BOXES"))                /* (D94) every element with an id: its border box in CSS pixels */
         dump_boxes(html_get_box_tree(browser_window_get_content(bw)));
+    if (getenv("WIDE"))
+        dump_wide(html_get_box_tree(browser_window_get_content(bw)), atoi(getenv("WIDE")));
     fflush(stdout);
     if (browser_host_measure)
         browser_host_measure("drawn");
+    if (getenv("MEMSITES")) {
+        printf("live %lld KB\n", mc_live >> 10);
+        browser_host_sites();
+    }
 #ifdef HOST_JS
     if (getenv("REDRAW")) {             /* (D107) the scheduler run REDRAW ms after the drawing, then drawn again
                                          * (running CSS animations: their state then) */

@@ -412,9 +412,18 @@ struct dpypixels {
     unsigned short w, h;     /* the rectangle in source pixels: w * h at most DPYPIX_MAX */
     short dx, dy;            /* its top left in the window's inside; drawn w * scale x h * scale */
     unsigned short pad[3];
+    /* D113 (docs/d111-canvas-frames.md 2.2; size DPYPIXELS_D111 or more, a server with DPYCAP_PIXELS32): */
+    unsigned short dw, dh;   /* PIXF_ARGB32: the drawn size (0, 0: w x h), each at most 4096; PIXF_PAL8: 0, 0 */
+    short cx, cy;            /* PIXF_ARGB32: only cx..cx + cw, cy..cy + ch of the inside is drawn (the program's */
+    unsigned short cw, ch;   /*   clip); cw 0: no clip, as before. PIXF_PAL8: all 0 */
 };
 #define DPYPIXELS_FIRST 28
+#define DPYPIXELS_D111  40
 #define PIXF_PAL8       1
+#define PIXF_ARGB32     2   /* (D113) four bytes a pixel, premultiplied 0xAARRGGBB (a browser's canvas as it is): data
+                             * 4-aligned, bpr a multiple of 4 and at least 4 * w, scale 1, pal 0; stretched (nearest
+                             * pixel) to dw x dh, an opaque row written, a row with alpha blended */
+#define DPYCAP_PIXELS32 128 /* (struct dpycaps' flags, D113) DPY_PIXELS takes the 40-byte form and PIXF_ARGB32 */
 #define DPYPIX_MAX      1048576
 #define DPYCAP_PIXELS   16  /* (struct dpycaps' flags) the server takes DPY_PIXELS */
 /* DESIGN D107 (docs/d94-render.md section 17): text turned and placed in fractions of a pixel, for the browser

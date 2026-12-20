@@ -616,6 +616,15 @@ checksum, `ETXTBSY`, the MMU's read-only pages and the debugger's private copy a
 program's own code says `(image+N)`, in the library's `(code+N)`. The Zenith programs are ZEXL against
 `/lib/libzt.1` (the kit, libdisplay and the libz functions they use).
 
+**ZPT1: a program's part loaded on demand** (D113, docs/d94-render.md section 21; `tools/mkpart.py`, no kernel
+part). Code a program reads only when it needs it (zenith-web's SVG pictures: `/lib/zenith-web/svg`, 38 KB) is linked
+at 0 with the program's symbols left open; the part names each by its place in a table of addresses the program holds
+(generated from the part's sorted list of names; the list's FNV-1a hash and length are in both, so a part made for
+another build of the program is refused). The program reads the file into its own memory, checks the header (sizes,
+every relocation an even word inside the image, every index inside the table), adds its load address and the table's
+entries, flushes the caches (`guest(GUEST_CACHE)`: no stale lines or Emu68 translations of the block's earlier use)
+and calls the entry. The part stays loaded; it holds no constructors and calls the kit only through the program.
+
 **Loading a ZEX2 program** (`proc_load`, `fill_v2` in `kernel/proc.c`; the segments in `kernel/seg.c`). The header is
 checked as a ZEXE one is (`zex2_bad`: the shared part 16-aligned, holding the header and inside the file; the data
 image and the two lists inside the file and in that order, without overlap and with no count that can wrap; memory at
@@ -2377,7 +2386,16 @@ name); `ls` 5.66 -> 1.05 s, `ls -l` 6.83 -> 2.19 s, the file view 6.6 -> 1.7 s.
 - **Serial** (`serial.c`): interrupt-driven receive (queued for `serial_work`, above), 115200 baud, mirrors the
   console on the screen (its output from then on; a switch does not resend the screen); input goes to that
   console's tty. The test rig depends on it, including the hook 0x1D + 1-9 / 0 (show console 1-9 / 10, as
-  Amiga+F1..F10) and u d U D (scroll back a line or a page); 0x1D with any other byte does nothing.
+  Amiga+F1..F10) and u d U D (scroll back a line or a page), and p (D111: **the process table**, `proc_dump` in
+  proc.c: per process its pid, parent, name, state, level, CPU ticks, what it waits on - the port called or served and
+  its name, the message type and its server, the event bits, the ticks to its wake - its user PC with its offset in
+  its code, and up to 8 kernel text addresses on its kernel stack, the innermost first, as offsets for
+  `m68k-elf-addr2line -e kernel.elf`; the free chip and fast RAM first). It runs in `serial_work` (kwork), which runs
+  at every tick that cuts user code, so a program that keeps the CPU at a better level does not keep it away. **The
+  watchdog**: one process in kernel code at 1,000 ticks in a row (10 s) with no switch and no idle between prints the
+  same table once by itself, from the tick (`kstuck_tick` in `sched_tick`; then in the interrupt, as a panic's text:
+  nothing allocated or changed, the port polled). The text is also in the kernel log, which a reset keeps (`dmesg -p`).
+  0x1D with any other byte does nothing.
   Sending is a 4 KB ring drained by polling Paula (about 11.5 KB/s), far slower than the screen. **The kernel's
   own output** (`kprintf`: the boot log, panics) always waits for room, so it is complete. **The console's copy**
   waits only while the port has received a byte in the last 10 s (someone listens: a terminal, or the test

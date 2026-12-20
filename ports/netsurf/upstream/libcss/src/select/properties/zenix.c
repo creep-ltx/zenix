@@ -126,3 +126,20 @@ ZX_FUNCS(animation_timing_function, CSS_ZX_ANIMATION_TIMING_FUNCTION)
 ZX_FUNCS(display_flow, CSS_ZX_DISPLAY_FLOW)
 ZX_FUNCS(aspect_ratio, CSS_ZX_ASPECT_RATIO)
 ZX_FUNCS(width_keyword, CSS_ZX_WIDTH_KEYWORD)
+
+ZX_FUNCS(object_fit, CSS_ZX_OBJECT_FIT)             /* (Zenix patch 0035) */
+ZX_FUNCS(object_position, CSS_ZX_OBJECT_POSITION)
+
+/* (Zenix patch 0035) text-shadow: inherited, its initial value none (NULL: a clean style takes the parent's) */
+css_error css__cascade_text_shadow(uint32_t opv, css_style *style, css_select_state *state)
+{ return zx_cascade(CSS_ZX_TEXT_SHADOW, opv, style, state); }
+css_error css__set_text_shadow_from_hint(const css_hint *hint, css_computed_style *style)
+{ (void) hint; return zx_set(style, CSS_ZX_TEXT_SHADOW, NULL); }
+css_error css__initial_text_shadow(css_select_state *state)
+{ return zx_set(state->computed, CSS_ZX_TEXT_SHADOW, NULL); }
+css_error css__copy_text_shadow(const css_computed_style *from, css_computed_style *to)
+{ return from == to ? CSS_OK : zx_set(to, CSS_ZX_TEXT_SHADOW, from->i.zx[CSS_ZX_TEXT_SHADOW]); }
+css_error css__compose_text_shadow(const css_computed_style *parent, const css_computed_style *child,
+		css_computed_style *result)
+{ lwc_string *s = child->i.zx[CSS_ZX_TEXT_SHADOW];
+  return zx_set(result, CSS_ZX_TEXT_SHADOW, s == NULL || s == zx_inherit ? parent->i.zx[CSS_ZX_TEXT_SHADOW] : s); }

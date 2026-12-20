@@ -1,4 +1,4 @@
-Zenix patch 0034: the front end hears of a form the user sends (DESIGN D110, docs/d110-web-options.md section 6)
+Zenix patch 0036: the front end hears of a form the user sends (DESIGN D110, docs/d110-web-options.md section 6)
 
 What: form_internal.h declares zweb_form_sent(form, page, bw, native), the front end's; box_textarea.c (Return in a
 field) and interaction.c (a submit button clicked) call it when the user sends a form, after the form's submit event,
@@ -17,12 +17,12 @@ From: Zenix (2026-12-19).
  				form->node, true, true)) {
 -			/* a script cancelled the submission (Zenix patch 0003) */
 +			/* a script cancelled the submission (Zenix patch 0003):
-+			 * its own login, the fields as it read them (0034) */
++			 * its own login, the fields as it read them (0036) */
 +			zweb_form_sent(form, content_get_url(c), html->bw,
 +					false);
  		} else if (form) {
 +			zweb_form_sent(form, content_get_url(c), html->bw,
-+					true);	/* (Zenix patch 0034) */
++					true);	/* (Zenix patch 0036) */
  			res = form_submit(content_get_url(c),
  					  html->bw,
  					  form,
@@ -33,7 +33,7 @@ From: Zenix (2026-12-19).
  void form_gadget_update_value(struct form_control *control, char *value);
  
 +/**
-+ * (Zenix patch 0034) The front end hears of a form the user sends, after
++ * (Zenix patch 0036) The front end hears of a form the user sends, after
 + * its submit event: native, the browser sends it now; else a script
 + * cancelled it (and posts the fields itself). zenith-web's saved logins.
 + */
@@ -49,7 +49,7 @@ From: Zenix (2026-12-19).
  	    !fire_generic_dom_event(corestring_dom_submit,
  			mas.gadget.control->form->node, true, true)) {
  		mas.result.action = ACTION_NONE;
-+		/* (Zenix patch 0034) a script's own login: the fields as it
++		/* (Zenix patch 0036) a script's own login: the fields as it
 +		 * read them */
 +		zweb_form_sent(mas.gadget.control->form, content_get_url(c),
 +				bw, false);
@@ -61,7 +61,7 @@ From: Zenix (2026-12-19).
  	switch (mas.result.action) {
  	case ACTION_SUBMIT:
 +		zweb_form_sent(mas.gadget.control->form, content_get_url(c),
-+				bw, true);	/* (Zenix patch 0034) */
++				bw, true);	/* (Zenix patch 0036) */
  		res = form_submit(content_get_url(c),
  				  browser_window_find_target(bw,
  							     mas.gadget.target,

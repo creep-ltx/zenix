@@ -86,6 +86,7 @@ R=ports/netsurf/upstream/netsurf/resources
     echo "rm /etc/ssl/anchors"; echo "write $T/tls/test.anchors /etc/ssl/anchors"; echo "sif /etc/ssl/anchors mode 0100644"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
     echo "rm /bin/zenith-web"; echo "write ${ZWEB_WEB_ZX:-$B/zenith-web.zx} /bin/zenith-web"; echo "sif /bin/zenith-web mode 0100755"
+    echo "mkdir /lib/zenith-web"; echo "rm /lib/zenith-web/svg"; echo "write $B/zenith-web-svg /lib/zenith-web/svg"; echo "sif /lib/zenith-web/svg mode 0100644"   # (its SVG part, D113)
     echo "rm /bin/zenith-web-js"; echo "write $B/zenith-web-js.zx /bin/zenith-web-js"; echo "sif /bin/zenith-web-js mode 0100755"
     echo "mkdir /usr/share/zenith-web"
     for f in default.css adblock.css quirks.css internal.css welcome.html credits.html licence.html; do
@@ -146,7 +147,7 @@ for f in local index page2 back scrolled tls cookie tab2 tab1 closed form get ty
     [ -s "$OUT/zw-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$f.raw" 1024 640 4 "$OUT/zw-$f.png" >/dev/null 2>&1
 done
 debugfs -R "dump /home/user/snd.txt $OUT/snd.txt" "$B/zenix.hdf" >/dev/null 2>&1
-for f in s15-form s15-sent s15-index s15-report s15-tab nojs js click short sent heavy modern-dom modern-spa canvas typed report report-tab report-saved audio loop esc lastguide salary droppoint aminet64 back setting off; do
+for f in s15-form s15-sent s15-index s15-report s15-tab nojs js click short sent heavy modern-dom modern-spa canvas typed report report-tab report-saved audio loop esc lastguide salary droppoint aminet64 back setting off svg-web; do
     debugfs -R "dump /home/user/zwjs-$f.raw $OUT/zwjs-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zwjs-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zwjs-$f.raw" 1024 640 4 "$OUT/zwjs-$f.png" >/dev/null 2>&1
 done

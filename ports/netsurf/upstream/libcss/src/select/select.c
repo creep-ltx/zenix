@@ -1003,6 +1003,14 @@ static void css_select__finalise_selection_state(
 	}
 
 	if (state->node_data != NULL) {
+		/* (Zenix patch 0034) a node data still here was never set on
+		 * its node (css__set_node_data hands it over): its bloom is
+		 * still the parent's (css__get_parent_bloom), owned by the
+		 * parent's node data or the static empty one, not this. Freed
+		 * here, after a failed request in a selection (no memory), it
+		 * was freed again with the parent: a double free, or a free of
+		 * static storage. */
+		state->node_data->bloom = NULL;
 		css__destroy_node_data(state->node_data);
 	}
 

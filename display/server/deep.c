@@ -423,6 +423,8 @@ unsigned dp_nvisit, dp_nover;           /* (the profile: blended pixels visited,
 #else
 #define CNT(v, o) ((void)0)
 #endif
+static void cpyrow(dpx *d, const dpx *s, int n);    /* (below: n pixels copied; D111's repeated stretched rows) */
+
 /* the part (sx, sy, sw, sh) of s stretched (nearest pixel) onto (dx, dy, dw, dh) of d, only inside c; copy: each
  * pixel written as it is (its alpha dropped: a frame known to be opaque), else blended at the opacity ga */
 static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const struct dpmap *d, int dx, int dy,
@@ -436,6 +438,8 @@ static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const
         return;
     /* column X shows source column sx + floor((X - dx) * sw / dw): the first by a divide, then stepped */
     u32 ix0 = (u32)(x0 - dx) * (u32)sw / (u32)dw, ax0 = (u32)(x0 - dx) * (u32)sw % (u32)dw;
+    u32 op_row = 0;                     /* (D111) the picture row last looked at, and whether it was all opaque */
+    int op_ok = 0;
     for (int y = y0; y < y1; y++) {
         const dpx *row = at(s, sx, sy + (int)((u32)(y - dy) * (u32)sh / (u32)dh));
         dpx *p = at(d, x0, y);
@@ -485,10 +489,41 @@ static void stretch(const struct dpmap *s, int sx, int sy, int sw, int sh, const
             CNT((unsigned)n, y == y0 ? (unsigned)n : 0u);
             continue;
         }
-        CNT(copy ? 0u : (unsigned)n, copy ? 0u : (unsigned)n);
+        int opaque = copy;
+        if (!copy && ga == 255) {
+            /* D111: a picture's row whose every pixel shown is opaque (a canvas frame, a photo) is written without a
+             * blend; a row of the screen that shows the same picture row as the one above, written that way, is that
+             * row copied (stretched up, most rows: 256 rows onto 436 are 180 copies) */
+            u32 sr = (u32)(y - dy) * (u32)sh / (u32)dh;
+            if (y > y0 && sr == op_row && op_ok) {
+                cpyrow(p, at(d, x0, y - 1), n);
+                continue;
+            }
+            u32 last = (u32)(x1 - 1 - dx) * (u32)sw / (u32)dw;
+            opaque = 1;
+            for (u32 k = ix0; k <= last; k++)
+                if (row[k] < 0xFF000000u) {
+                    opaque = 0;
+                    break;
+                }
+            op_row = sr;
+            op_ok = opaque;
+        }
+        CNT(opaque ? 0u : (unsigned)n, opaque ? 0u : (unsigned)n);
+        if (opaque && sw <= dw) {       /* (stretched up: each step at most one column on) */
+            for (; n > 0; n--, p++) {
+                *p = row[ix] & 0xFFFFFFu;
+                acc += (u32)sw;
+                if (acc >= (u32)dw) {
+                    acc -= (u32)dw;
+                    ix++;
+                }
+            }
+            continue;
+        }
         for (; n > 0; n--, p++) {
             dpx v = row[ix];
-            *p = copy ? v & 0xFFFFFFu : over(ga == 255 ? v : fade(v, ga), *p);
+            *p = opaque ? v & 0xFFFFFFu : over(ga == 255 ? v : fade(v, ga), *p);
             for (acc += (u32)sw; acc >= (u32)dw; acc -= (u32)dw)
                 ix++;
         }

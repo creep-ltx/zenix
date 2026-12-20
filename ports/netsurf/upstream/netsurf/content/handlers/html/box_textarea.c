@@ -93,12 +93,12 @@ static nserror box_textarea_keypress__(html_content *html, struct box *box,
 		    !fire_generic_dom_event(corestring_dom_submit,
 				form->node, true, true)) {
 			/* a script cancelled the submission (Zenix patch 0003):
-			 * its own login, the fields as it read them (0034) */
+			 * its own login, the fields as it read them (0036) */
 			zweb_form_sent(form, content_get_url(c), html->bw,
 					false);
 		} else if (form) {
 			zweb_form_sent(form, content_get_url(c), html->bw,
-					true);	/* (Zenix patch 0034) */
+					true);	/* (Zenix patch 0036) */
 			res = form_submit(content_get_url(c),
 					  html->bw,
 					  form,

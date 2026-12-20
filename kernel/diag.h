@@ -32,3 +32,6 @@
 void diag_stage(int n, u16 colour);                     /* main.c: colour 0 = keep the current one */
 void diag_halt(u16 top) __attribute__((noreturn));     /* start.S: split screen, top colour over red, forever */
 extern u16 diag_colour;                                 /* the colour of the stage reached */
+
+/* D111 (kernel/proc.c): the process table on the serial port and the kernel log; self: the 10-s watchdog asked */
+void proc_dump(int self);

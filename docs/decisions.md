@@ -388,6 +388,14 @@ globally and per program, as MUI's preferences do, while the kit stays small and
 for programs that use the defaults, no per-draw lookups). A design note comes first. D108's open question (the top
 bar's height) becomes a user setting under it.
 
+## 2026-12-19: every Zenith program draws through ZT (partner)
+
+"All Zenith programs should follow our one toolkit (Mui, qt, zt, whatever we call it. Probably ZT)." Approved as a
+rule: every Zenith program's interface (bars, buttons, lists, tables, cards, panes, menus, dialogs) is made of ZT's
+classes, so the look settings (D112) reach all of it. A program draws by hand only its content area (a web page, a
+picture, a terminal's text, a canvas), inside a ZT class meant for that. Where a program needs something ZT lacks,
+ZT gets the class. A check in the build flags direct drawing outside content areas. The toolkit's name is ZT.
+
 ## 2026-12-19: the browser's options and saved logins, the open questions (decided by the main session, delegated)
 
 On docs/d110-web-options.md's three questions, as Firefox does: (1) a saved password is filled in by itself on an https

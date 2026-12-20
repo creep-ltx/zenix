@@ -11,6 +11,7 @@
  *    whose em is the CSS size (zfont.h; each new size costs the server a ttf2font run once); the browser holds at most OWNFONTS of its own
  *    (the least recently used given back), and the kit's own fonts are used, never freed, where they match. Widths of
  *    Latin-1 from the font's table (no message), wider code points asked once each and remembered. */
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -739,6 +740,7 @@ struct bitmap {
     bool opaque;
     unsigned *px;                       /* A R G B premultiplied (bitmap_set_format), w * h */
     int img, iw, ih;                    /* the server's copy (0: none) at iw x ih */
+    unsigned nmod;                      /* (D113) times changed: a canvas drawn again and again goes by DPY_PIXELS */
     struct bitmap *prev, *next;         /* uploaded, the most recently drawn first */
 };
 static struct bitmap *up_head;
@@ -802,7 +804,13 @@ static unsigned char *b_buffer(void *v) { return (unsigned char *)((struct bitma
 static size_t b_rowstride(void *v) { return (size_t)((struct bitmap *)v)->w * 4; }
 static int b_width(void *v) { return ((struct bitmap *)v)->w; }
 static int b_height(void *v) { return ((struct bitmap *)v)->h; }
-static void b_modified(void *v) { up_free(v); }
+static void b_modified(void *v)
+{
+    struct bitmap *b = v;
+    if (b->nmod < 255)
+        b->nmod++;
+    up_free(b);
+}
 static nserror b_render(struct bitmap *b, struct hlcache_handle *c) { (void)b; (void)c; return NSERROR_NOT_IMPLEMENTED; }
 
 static struct gui_bitmap_table bitmap_table = {
@@ -936,8 +944,46 @@ static nserror p_bitmap(const struct redraw_context *ctx, struct bitmap *b, int 
             return NSERROR_OK;
         }
     }
-    static int nostretch = -1;
+    static int nostretch = -1, nopixels = -1;
     if (nostretch < 0) nostretch = getenv("ZWEB_NOSTRETCH") != NULL;
+    if (nopixels < 0) nopixels = getenv("ZWEB_NOPIXELS") != NULL;
+    if (!rx && !ry && b->nmod >= 2 && !nopixels && w <= 4096 && h <= 4096 && (long)b->w * b->h <= DPYPIX_MAX &&
+        x >= -4096 && y >= -4096 && x <= 4095 && y <= 4095) {
+        /* (D113, docs/d111-canvas-frames.md 2) a picture changed again and again (a canvas animation's frame): the
+         * server reads it out of our memory and stretches it onto the window in one pass (DPY_PIXELS' PIXF_ARGB32),
+         * no copy sent and none kept in the server; the plotter's clip goes with it. ZWEB_NOPIXELS=1: the upload */
+        zp_frac();
+        if (zp_caps & DPYCAP_PIXELS32) {
+            int cx0 = C_x0 < 0 ? 0 : C_x0, cy0 = C_y0 < 0 ? 0 : C_y0;
+            if (C_x1 <= cx0 || C_y1 <= cy0)
+                return NSERROR_OK;
+            struct dpypixels q;
+            memset(&q, 0, sizeof q);
+            q.size = sizeof q;
+            q.format = PIXF_ARGB32;
+            q.scale = 1;
+            q.data = (unsigned)b->px;
+            q.bpr = (unsigned short)(b->w * 4);
+            q.w = (unsigned short)b->w;
+            q.h = (unsigned short)b->h;
+            q.dx = (short)x;
+            q.dy = (short)y;
+            q.dw = (unsigned short)w;
+            q.dh = (unsigned short)h;
+            q.cx = (short)cx0;
+            q.cy = (short)cy0;
+            q.cw = (unsigned short)(C_x1 - cx0);
+            q.ch = (unsigned short)(C_y1 - cy0);
+            uint64_t t0 = zweb_clock_us();
+            dpy_flush();                /* (the orders before it drawn first: it is drawn when it arrives) */
+            int r = b->w * 4 <= 65535 ? dpy_call(DPY_PIXELS, (unsigned)P_win, (unsigned)&q, 0, 0) : -EINVAL;
+            zplot_up_us += zweb_clock_us() - t0;
+            if (r == 0)
+                return NSERROR_OK;
+            zweb_log("picture: DPY_PIXELS %d x %d refused (%d): uploaded instead", b->w, b->h, r);
+            nopixels = 1;
+        }
+    }
     if (!rx && !ry && (w != b->w || h != b->h) && w <= 4096 && h <= 4096 && !nostretch &&
         x >= -32768 && y >= -32768 && x <= 32767 && y <= 32767) {
         /* (D109) a picture drawn at another size (a canvas animation's 320 x 256 frame on a 545 x 436 box): sent at

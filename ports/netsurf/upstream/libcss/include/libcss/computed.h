@@ -305,6 +305,9 @@ uint8_t css_computed_min_height(
 uint8_t css_computed_min_width(
 		const css_computed_style *style,
 		css_fixed *length, css_unit *unit);
+uint8_t css_computed_min_width_given(
+		const css_computed_style *style,
+		css_fixed *length, css_unit *unit);     /* (Zenix patch 0035) */
 
 uint8_t css_computed_background_repeat(
 		const css_computed_style *style);

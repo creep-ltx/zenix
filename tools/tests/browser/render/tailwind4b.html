@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Tailwind 4 theme</title>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- D111: a Tailwind 4 shop's theme and header patterns (written for the harness): colours as variables in
+     @layer theme, a class name with escaped parentheses holding var(), @property initial values, the translate
+     property (a skip link moved off the page by translate-x -120 %), an sr-only label (clip-path: inset(50%)),
+     a rule outside the layers beating a later one inside, @media inside @media and inside @supports in @media -->
+<style>
+@layer theme, base, utilities;
+.plain-wins { color: #fff; background: #080 }
+@layer utilities {
+  .plain-wins { background: #c00 }
+  .bg-button { background-color: var(--color-button) }
+  .text-inv { color: var(--color-text-inverted) }
+  .\[--ring\:var\(--color-ring\)\] { --ring: var(--color-ring) }
+  .ring-box { border: 4px solid var(--ring, #000) }
+  .-translate-x-\[120\%\] { --tw-translate-x: calc(120% * -1); translate: var(--tw-translate-x) var(--tw-translate-y) }
+  .translate-y-2 { --tw-translate-y: 8px; translate: var(--tw-translate-x) var(--tw-translate-y) }
+  .sr-only { clip-path: inset(50%); white-space: nowrap; border-width: 0; width: 1px; height: 1px; margin: -1px;
+             padding: 0; position: absolute; overflow: hidden }
+  .absolute { position: absolute }
+  .p-3 { padding: 12px }
+  @media (min-width: 40rem) {
+    @media (max-width: 30rem) { .never { display: none } }
+    .wide { padding-left: 32px }
+    @supports (display: grid) { @media (max-width: 20rem) { .tiny { display: none } } }
+  }
+}
+@layer theme { :root, :host { --base-800: #22313b; --base-white: #fff; --color-button: var(--base-800);
+  --color-text-inverted: var(--base-white); --color-ring: #f80 } }
+@property --tw-translate-x { syntax: "*"; inherits: false; initial-value: 0 }
+@property --tw-translate-y { syntax: "*"; inherits: false; initial-value: 0 }
+@layer base { body { font-family: sans-serif; margin: 8px } }
+</style></head><body>
+<div id="skip" class="absolute -translate-x-[120%] bg-button text-inv p-3">Skip to the content</div>
+<p id="btn" class="bg-button text-inv p-3">A dark button with light text</p>
+<p id="ring" class="ring-box [--ring:var(--color-ring)] p-3">Orange ring from a variable in an escaped class</p>
+<p id="moved" class="translate-y-2 p-3 bg-button text-inv">Moved down 8 pixels by the translate property</p>
+<label id="lab"><span id="sr" class="sr-only">Search the shop</span><input id="inp" size="20"></label>
+<p id="plain" class="plain-wins p-3">Green: the rule outside the layers wins</p>
+<p id="never" class="never wide">Shown and padded: an inner max-width that cannot hold inside min-width</p>
+<p id="tiny" class="tiny">Shown: @media inside @supports inside @media</p>
+</body></html>
