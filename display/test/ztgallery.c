@@ -1307,7 +1307,9 @@ static void command(char *line)
         moveto(in.ix + cbtn[1]->x + cbtn[1]->w / 2, in.iy + cbtn[1]->y + cbtn[1]->h / 2);
         settle();
     } else if (!strcmp(w[0], "away")) { moveto(dpy_w - 40, dpy_h - 40); settle(); } else if (!strcmp(w[0], "wait") && n >= 2) zt_step(atoi(w[1]));
-    else if (!strcmp(w[0], "dump") && n >= 2) { settle(); winfo(); dump(w[1]); }
+    else if (!strcmp(w[0], "dump") && n >= 2) { settle(); winfo(); drawn(); dump(w[1]); }   /* (drawn: the server's
+                                         * show done before the card is read: a dump read the card while the server
+                                         * still pushed a theme change's rows onto it, D112 11.16) */
     else if (!strcmp(w[0], "serve") && n >= 3 && strlen(w[1]) < 100) {
         char f[128];
         struct ustat st;
