@@ -484,3 +484,10 @@ D54's kernel part (`SYS_debug`'s operations, the holds, breakpoints, registers, 
 
 ## D70. Zenith: a modern desktop for graphics cards (the partner 2026-12-13: "Create a fast, stylish, modern desktop environment for Zenix with RTG. And create modern apps for it."; design note revision 1, branch d70-design; proposed, stage 1 built on the PC; not yet approved past it)
 An optional set of packages for machines with a graphics card at 15-32 bits or the PiStorm: displayd's second build `displayd-zenith` (a deep 32-bit bitmap in fast RAM, alpha-blended images and frame pictures, smooth TrueType text from a grey cache that `ttf2font -a` makes), chosen by a drop-in `/etc/svctab.d/zenith`, so the base `displayd`, `zdesk` and the stock A1200 stay unchanged; protocol v1 grown at its end (`DPY_CAPS`, RGB orders, ARGB and shared images, `DPY_WM_STYLE2`); a widget kit `libzt`; themes as folders (three shipped: Daylight, Heritage, Undercity); PNG/JPEG/GIF/ILBM/BMP in one picture library; the session `zenith` (window manager, panel, launcher, notifications, wallpaper) and the programs files, view, settings, edit, play, with `term` grown. Minimum: a 68030 with 16 MB of fast RAM and a card. The full design, its self-review and the stages: [d70-zenith.md](d70-zenith.md).
+
+## D115. A process's memory freed when it ends, not when it is waited for (the main session, 2026-12-20, after player-test's black picture)
+A zombie kept all its memory until its parent waited: ztgallery never waited, and six ended players held 290-360 KB
+each on the 8 MB test machine. Now `proc_exit` frees everything the pid owns except the kernel stack it runs on (that
+goes at the next pass over the table); a zombie keeps only its table entry. What must outlive a process until its reap
+(a stopped network driver's DMA region, which netd may still fill) is owned by `REAP_OWNER(pid)`. No interface changes.
+The design and its test (`sigtest zombie`): [d115-exit-memory.md](d115-exit-memory.md).
