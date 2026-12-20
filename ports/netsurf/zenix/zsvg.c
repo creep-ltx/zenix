@@ -83,6 +83,14 @@ static const char *svg_var(const char *v, size_t n)
         nm[k++] = v[i++];
     nm[k] = 0;
     const char *r = zcssvar_get(nm);
+    for (int k = 0; r && k < 8 && !strncasecmp(r, "var(--", 6); k++) {     /* (a variable naming another) */
+        static char in[64];
+        size_t j = 4, m = 0;
+        while (r[j] && r[j] != ',' && r[j] != ')' && r[j] != ' ' && m < sizeof in - 1)
+            in[m++] = r[j++];
+        in[m] = 0;
+        r = zcssvar_get(in);
+    }
     if (r)
         return r;
     while (i < n - 1 && (v[i] == ' ' || v[i] == ','))

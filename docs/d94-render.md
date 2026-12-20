@@ -1015,3 +1015,129 @@ counts it after; the same command then passes at every cap from 1,700 to 1,900 K
 passes for c2p on the stock A1200 (docs/d111-canvas-frames.md 3.2), measured there; round 7's last two: the symbols
 font, filter; tailwind4b's input `size` width; a fixed or sticky box inside a scrolled box (only the page's scroll
 moves them now).
+
+## 22. Round 11 (D114, branch d114-render11, 2026-12-20): the shop's memory with its scripts, the blitter's c2p, filter, logical properties
+
+The main session's list, in order. **The prisjakt.nu copy is a new snapshot**: the folder of local copies
+(~/.cache/zenix-check) was deleted during the round by another helper's clean-up, so the page was fetched again
+(2026-12-20, the same build of its scripts: 38 files, 1,820,165 bytes of scripts, 1,301,269 bytes of HTML; never
+committed). Round 10's figures for it are from the old copy.
+
+**1. prisjakt.nu with its scripts on the 24 MB 68020.** Where the memory goes was measured on the PC with
+tools/host/browser-host.c's `MEMSITES=1`, now also *at the load's peak* (the sites copied each time the live bytes
+pass the last copy by 64 KB: `peak`, `psite` lines), and with tools/browser-host-test.sh's new `HOST_M32=1`: the two
+front ends for a 32-bit PC without the sanitizers, pointers and QuickJS's values as on the Amiga (the 64-bit build's
+figures were 1.5-2.5 times the 68k's). The page, its scripts run, the caches cleaned (a 32-bit PC; the host's own
+fonts, 3 MB, in both columns):
+
+| | round 10's build | this round |
+|---|---|---|
+| at the load's peak | 22,540 KB | 16,314 KB (-6.2 MB) |
+| at its end | 14,175 KB | 12,191 KB (-2.0 MB) |
+| JavaScript at the most | 7,697 KB | 6,356 KB |
+
+What was held at the peak and what was done (Zenix patch 0036 unless said):
+- **The page's HTML source** (1.3 MB, item 2): below.
+- **The parser's input buffer** (3 MB at the peak: libparserutils appends a whole chunk before it reads any, and a
+  file arrives in one chunk of 1.3 MB, doubled to 2 MB; its UTF-8 buffer doubled to 2 MB for one 723 KB token):
+  the parser is fed 32 KB slices, and its UTF-8 buffer grows only when less than a quarter is free (1.1 MB left, the
+  one token's).
+- **Inline scripts' text twice**: NetSurf kept a second copy of every inline script's text for the page's life
+  (never read again: no longer kept), and the page's 723 KB inline payload (Next.js' `self.__next_f.push`) stays in
+  the document after it ran: a script's text of 16 KB or more is emptied once it has run (zenith-web-js; what it made
+  lives in its objects; a script reading an old script's text sees it empty).
+- **QuickJS kept every function's source** for `Function.prototype.toString()`, each function its own copy, so a
+  bundle was held once for each level of nesting while it was compiled (2.1 MB of the peak): a function's source is
+  kept when it is at most 2,048 bytes (a longer one's toString() is "function f() { [native code] }"; the host's
+  measure for 0 / 512 / 2,048 / 8,192 / all: 15.98 / 16.37 / 16.77 / 17.10 / 18.06 MB at the peak). And `js_exec`
+  copied each script only to add a NUL (the 418 KB chunk): llcache keeps a NUL after a source and the script is
+  compiled in place.
+- **A queued fetch's answer state** (fetch_http.c, both programs): 5.5 KB made at `setup`, which NetSurf calls for
+  every queued fetch (113 pictures: 620 KB); now made when the fetch starts.
+- JavaScript's own peak is live data, not garbage: running QuickJS's collector 16 times as often did not move it.
+
+On the 68020 (FS-UAE, 8 MB fast + 16 MB Zorro III, `zenith-web-js -v` on the local copy, 25 minutes of the machine's
+time; an emulator's figures): round 10 (old copy): "Memory ran out", a 112 KB request refused first, 542 KB free at
+the end, JavaScript at the most 2,890 KB (the scripts cut short). With this round's first part (the source, the
+slices, the inline texts): memory still ran out once (a 689-byte request), 1,812 KB free at the end, JavaScript at
+the most 7,031 KB: the scripts now run. With all of it: **no request refused in the 25 minutes**, 624 KB free at the
+end, JavaScript at the most 7,023 KB, 16.8 MB held; the page was not done in 25 minutes (its scripts run on). A
+55-minute run went on without a refusal in the browser, but displayd's helper ttf2font could not draw new font sizes
+smooth (no memory; drawn one bit, as before). The scripts' own 7 MB is now the limit on 24 MB: the PiStorm has room.
+
+**2. The HTML source held for the page's life**: llcache.c `llcache_handle_release_source` (new) lets a fetched
+object's source go once its only user has read it all (the object leaves the cache: fetched again when asked for);
+html.c calls it when the parse is complete, and streams the source (`llcache_handle_force_stream`) as soon as the
+encoding is certain (the HTTP header's or the page's meta): the parse never starts again from the source after that.
+Nothing in Zenix's front ends reads a page's source after the parse (print() saves the DOM).
+
+**3. The blitter's merge passes for c2p** (docs/d111-canvas-frames.md section 4, "The blitter's merge passes"): on a
+4-plane chip screen the CPU packs 4 pens a word by a table and two blitter passes (eight blits a frame, queued:
+`blit_c2p4`) make the planes. ztgallery's new `pixtime` (FS-UAE, 68020, 8 MB fast, the chipset's 640 x 256 screen,
+an emulator's figures; the stock A1200 still to measure): a 320 x 256 32-bit frame 2.20 -> 0.87 s, stretched to
+400 x 300 2.75 -> 1.10 s (-60 %, against the CPU's bit loop of D113); `pixplanar` 3 steps, 42,588 pixels, 0 wrong.
+
+**4. filter** (libcss keeps it as text; redraw.c): grayscale, sepia, saturate, hue-rotate, invert, brightness and
+contrast as one colour matrix on every colour and picture the box and its contents draw (patch 0026's plotters; an
+outer filter after an inner one; opacity() as opacity; blur() and drop-shadow() not drawn). New render page `filter`:
+pixels 91 % (round 10's build) -> 100 %. **The symbols font is not done**: Go lacks the arrows, checkboxes, stars and
+dingbats pages use; a fallback font (a subset of DejaVu Sans, renamed as its licence asks) merged into ttf2font's
+smooth fonts would add its glyphs' pictures to every size displayd keeps (the browser loads six or more): which
+glyphs and how much memory is the partner's call (proposed, next round).
+
+**5. tailwind4b**: a text field's width as Firefox's (layout.c `layout_input_width`: its size, 20 without one,
+characters of 0.6 em, and the font's widest advance less 4 pixels, Go's 1.09375 em; also for a field shown as a
+block, which filled its line, and a textarea shown as a block; `size` no longer a width hint: it was size ex, and
+size *pixels* for email, url, tel and number); a positioned inline box keeps its static place at its line's top (the
+baseline alignment had moved the sr-only 1 x 1 box with overflow hidden to the baseline). tailwind4b 70/80/100 ->
+100/100/100 in both browsers.
+
+**6. fixed and sticky inside scrolled boxes** (redraw.c): a sticky box inside a scroll container (an ancestor with
+overflow other than visible, not the root's or the body's) is held below that box's inside top as drawn; a fixed box
+is not moved by the scroll of the boxes it sits in and not cut by their overflow (drawn in the redraw's own clip).
+browser-host's new `SCROLLBOX="ID DY"` scrolls a box (after a first drawing: NetSurf makes scroll bars as it draws).
+
+**prisjakt.nu without scripts** (side by side on the PC): the header's buttons sat 20 pixels off and the
+announcement banner was 20 pixels short (everything below it moved up): Tailwind 4 writes px-*, py-* and mx-auto as `padding-inline`,
+`padding-block` and `margin-inline`, which libcss does not know (the page's sheets: 79 such declarations). zcssvar.c
+(both programs) writes the logical properties as a left-to-right page has them (padding, margin and inset; -block,
+-inline, -start, -end; one or two values; a var(); !important kept): the header's buttons and the banner now where
+Firefox has them. **The Assistent tab's highlight**: the selected
+tab's pill is a `-z-10` span inside a `relative isolate` button; `isolation` was unknown, so the pill was drawn under
+the whole page: libcss keeps `isolation` (and a filter and a transform) and they make a stacking context. A card's
+corner drawn black: an SVG with a `fill-*` class: libcss keeps `fill` (inherited) and zsvg.c writes it on an <svg>
+without a fill attribute; an SVG attribute `fill="var(--x)"` takes the page's variable (also one naming another: the assistant icon's
+colours). The page's scores (new copy;
+Firefox runs its scripts, so most of the page differs on purpose): sizes 16/19 -> 14/28 % (zenith-web/-js). The
+"Nyhet!" badge (absolute, 19 pixels above its tab button) was cut away: the browser's own sheet gave buttons
+`overflow: hidden` (Firefox's are visible: now so); and a button's content is centred in its height as Firefox's (the
+44-pixel tabs' text sat at their top; the header's menu icon too). Left: the search field's grey row (a textarea in
+a flex column), the hero's animated logo (an https <object>).
+
+**Sizes** (68k, against D113's build): zenith-web 1,267,280 -> 1,276,444 bytes (+9,164: patch 0036's layout, filter,
+stacking contexts and llcache parts about 6 KB, zcssvar.c's logical properties and zsvg.c's fill about 2 KB; hue-rotate's
+sine computed here, not libm's: sinf and cosf would have cost 5 KB more), its SVG part 38,072 (unchanged);
+zenith-web-js 2,221,980 -> 2,231,276 (+9,296); displayd 110,764 -> 111,896 (+1,132: the blitter's c2p);
+displayd-zenith 181,108 -> 182,232 (+1,124); libzt unchanged (99,856). The 4-plane c2p takes a second chip bitmap of
+the frame's size while frames are drawn (at most 160 KB, freed with the first).
+
+**Scores** (49 pages: round 10's 48 and the new `filter`, boxes / sizes / pixels): every page as it was but
+tailwind4b 70/80/100 -> 100/100/100 (both browsers) and rw-shop's pixels 97 -> 98 % (anim's pixels +-1, its timing);
+filter (new) 100/100/91 with D113's build, 100/100/100 now. The means: zenith-web 95/97/99 -> 96/97/99,
+zenith-web-js 97/99/99 -> 98/99/99. No page fell.
+
+**Tests**: tools/browser-host-test.sh 155 PASS, none failed (new: a scrolled box's sticky header and fixed box
+(SCROLLBOX), filter's functions, logical properties, isolation, an SVG's CSS fill, a 17 KB inline script emptied
+once run and toString() of short and long functions, a badge above its button and the button's text centred; the
+vendored tree equals netsurf-vendor.sh's with patch 0036); one earlier full run failed "every test page drawn the
+same with the slimming" on inline.html (a title line missing from one drawing, the machine loaded; not seen in 120
+runs of that page alone, and the next three full runs passed); tools/browser-render.sh 49 pages (above);
+tools/zld-host-test.sh 53 PASS, 255 of 255 program links byte for byte; FS-UAE: ztgallery pixplanar and pixtime
+(item 3), zenith-web-js on the prisjakt.nu copy (item 1), BTRESULT.
+
+**Next round**, in order: the symbols font (the partner's call on which glyphs and the memory, item 4 above);
+prisjakt.nu with scripts: the scripts' own 7 MB on a 24 MB 68020 (what React keeps: measure the heap by kind with
+QuickJS's own counts), and whether the page finishes on the PiStorm; the shop's search field (a textarea in a flex
+column); filter's blur and
+drop-shadow; the blitter's c2p measured on the stock A1200 (and 8 planes on AGA).
+

@@ -900,10 +900,11 @@ cat > "$T/logical.html" <<'EOH'
 .d{padding-inline:var(--p, 12px);background:#808000} .e{padding-block:3px !important;background:#008080}
 .iso{position:relative;isolation:isolate;background:#e0e0e0;height:20px}
 .pill{position:absolute;inset:0;z-index:-10;background:#3070f0}
-.fl{fill:#11aa33}
+.fl{fill:#11aa33} :root{--a:var(--b);--b:#123456}
 </style></head><body><div class="a" id="a">x</div><div class="b" id="b"></div><div class="c" id="c"></div>
 <div class="d" id="d">y</div><div class="e" id="e">z</div><div class="iso" id="iso"><span class="pill"></span></div>
-<svg class="fl" width="10" height="10" viewBox="0 0 10 10"><path d="M0 0H10V10H0Z"/></svg></body></html>
+<svg class="fl" width="10" height="10" viewBox="0 0 10 10"><path d="M0 0H10V10H0Z"/></svg>
+<svg width="10" height="10" viewBox="0 0 10 10"><path fill="var(--a)" d="M0 0H10V10H0Z"/></svg></body></html>
 EOH
 lgo=$(env ASAN_OPTIONS=detect_leaks=0 HOME="$T" BOXES=1 timeout 60 "$T/browser-host" "$PWD/$R" "file://$T/logical.html" 800 2>/dev/null)
 lg=$(echo "$lgo" | grep '^box [a-e] ' | cut -d' ' -f2- | tr ' ' , | tr '\n' ';')
@@ -912,8 +913,8 @@ check $? "logical properties: padding-block/-inline (two values), margin-inline 
 iso=$(echo "$lgo" | grep '^rect' | grep 'e0e0e0\|3070f0' | cut -d' ' -f6 | tr '\n' ' ')
 [ "$iso" = "e0e0e0 3070f0 " ]
 check $? "isolation: isolate: a z-index -10 child drawn over its isolate parent's background" "$iso"
-echo "$lgo" | grep -q '^path .*11aa33'
-check $? "an inline SVG's fill from a CSS class (fill-* on the <svg>)" "$(echo "$lgo" | grep -m2 '^path' | cut -c1-80)"
+echo "$lgo" | grep -q '^path .*11aa33' && echo "$lgo" | grep -q '^path .*123456'
+check $? "an inline SVG's fill from a CSS class (fill-* on the <svg>), and fill=\"var(--a)\" through a variable naming another" "$(echo "$lgo" | grep '^path' | cut -c1-60 | tr '\n' ' ')"
 # (D114) a button's overflow visible, as Firefox's: a badge placed above a tab button is drawn; its content centred
 cat > "$T/badge.html" <<'EOH'
 <!DOCTYPE html><html><head><style>body{margin:0;padding:50px}
