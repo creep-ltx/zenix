@@ -9,6 +9,7 @@
 
 #define T zt_th
 static int drag_dy;                     /* a table's thumb: the press's place in it */
+static int drag_dx;                     /* (D112: a row pressed for a drag out: the press's x; y in drag_dy) */
 
 static unsigned mix(unsigned a, unsigned b, int t)      /* a to b by t/256 */
 {
@@ -19,6 +20,7 @@ static unsigned mix(unsigned a, unsigned b, int t)      /* a to b by t/256 */
     }
     return r;
 }
+unsigned zt__stripe(void) { return mix(T.col[ZC_FIELD], T.col[ZC_FIELD_TEXT], 14); }   /* (D112: list-stripes' shade) */
 
 /* ---- the table ---- */
 static int head_h(void) { return T.row; }
@@ -78,7 +80,9 @@ static void table_row(struct zt_w *w, int i, int id, int right)
     int k = w->top + i, ry = w->y + 1 + head_h() + i * T.row, ix = w->x + 1;
     if (k >= w->count || !zt__seen(ry, T.row))
         return;
-    int sel = k == w->value, hov = w->hot && w->down == 2 + i;
+    int sel = k == w->value || (w->marked && w->marked(w, k)), hov = w->hot && w->down == 2 + i;
+    if (zt_lk.stripes && (k & 1) && !sel && !hov)   /* (D112 step 9: list-stripes) */
+        zt_fill(id, ix + T.unit / 2, ry, right - ix - T.unit, T.row, zt__stripe());
     if (sel || hov)
         zt_part(id, sel ? ZP_ROWSEL : ZP_ROWHOV, ix + T.unit / 2, ry, right - ix - T.unit, T.row);
     for (int c = 0; c < w->ncol; c++) {
@@ -114,6 +118,8 @@ static void table_draw(struct zt_w *w, int foc)
     if (!w->cw)
         return;
     zt_part(id, ZP_LIST, x, y, W, H);
+    if (zt_lk.bg[ZTBG_LIST])            /* (D112 step 8: the lists' picture under the rows) */
+        zt_bg_draw(id, ZTBG_LIST, x + 1, y + 1, W - 2, H - 2, x + 1, y + 1, W - 2, H - 2);
     int right = tright(w);
     if (zt__seen(y + 1, hh)) {          /* the header: names, the sort arrow, the lines to drag */
         zt_fill(id, x + 1, y + 1, W - 2, hh, T.col[ZC_GROUP]);
@@ -261,7 +267,7 @@ static int bar_btn(const struct zt_w *w, int i, int *bx)     /* button i's left 
     *bx = x;
     return btn_w(w->labels[i]);
 }
-static void bar_draw(struct zt_w *w, unsigned bg)
+static void bar_draw(struct zt_w *w, unsigned bg, int foc)
 {
     int id = w->win->id, x = w->x, y = w->y, W = w->w, H = w->h;
     unsigned c = kind_col(w);
@@ -293,6 +299,8 @@ static void bar_draw(struct zt_w *w, unsigned bg)
         int n = (int)strlen(s);
         zt_text(id, ZF_BOLD, bx + (bw - zt_textw(ZF_BOLD, s, n)) / 2, zt__text_y(ZF_BOLD, by, bh), T.col[ZC_TEXT], -1,
                 s, n);
+        if (foc && i == w->cur)         /* (D112: the button the keys would press) */
+            zt_part(id, ZP_FOCUS, bx, by, bw, bh);
     }
 }
 struct zt_w *zt_infobar(void)
@@ -303,6 +311,14 @@ struct zt_w *zt_infobar(void)
         w->value = -1;
     }
     return w;
+}
+static struct zt_w *bar_q, *bar_back;  /* (D112) the bar asking, the focus it took */
+static void bar_answered(struct zt_w *w)
+{
+    if (w != bar_q)
+        return;
+    if (w->win && w->win->focus == w) w->win->focus = bar_back;
+    bar_q = bar_back = 0;
 }
 void zt_info(struct zt_w *w, int kind, const char *text, const char *const *buttons, int nbtn, zt_cb fn)
 {
@@ -317,6 +333,15 @@ void zt_info(struct zt_w *w, int kind, const char *text, const char *const *butt
     w->nlab = buttons ? (nbtn < 0 ? 0 : nbtn > 3 ? 3 : nbtn) : 0;
     w->fn = fn;
     w->value = -1;
+    w->cur = (unsigned short)(w->nlab ? w->nlab - 1 : 0);   /* (D112: the keys' button, the last: the answer) */
+    if (w->win && w->nlab && w->text && w->win->focus != w) {    /* a question: the keys go to it, and come back */
+        bar_back = w->win->focus;
+        bar_q = w;
+        w->win->focus = w;
+    } else if (w->win && w == bar_q && !w->nlab) {
+        if (w->win->focus == w) w->win->focus = bar_back;
+        bar_q = bar_back = 0;
+    }
     if (w->until)
         ntimed--;
     w->until = 0;
@@ -370,9 +395,69 @@ struct zt_w *zt_canvas(int cw, int ch, void (*paint)(struct zt_w *, int, int, in
     }
     return w;
 }
+/* D112: a document view (ZWX_DOC): count the content's height, top its first line shown, the bar at the right */
+static int doc_bx(const struct zt_w *w) { return w->x + w->w - T.scrollbar; }
+static int doc_thumb(const struct zt_w *w, int *ty, int *th)    /* -> 0: no thumb (it all shows) */
+{
+    if (w->count <= w->h || w->h <= 0)
+        return 0;
+    int len = (int)((long)w->h * w->h / w->count);
+    if (len < 2 * T.unit) len = 2 * T.unit;
+    if (len > w->h) len = w->h;
+    *th = len;
+    *ty = w->y + (int)((long)(w->h - len) * w->top / (w->count - w->h));
+    return 1;
+}
+struct zt_w *zt_docview(void (*paint)(struct zt_w *, int, int, int, int), int (*input)(struct zt_w *, const struct dpyev *),
+                        zt_cb fn)
+{
+    struct zt_w *w = zt_canvas(0, 0, paint, input);
+    if (w) {
+        w->xflags |= ZWX_DOC;
+        w->fn = fn;
+    }
+    return w;
+}
+void zt_rows(struct zt_w *w, int n)
+{
+    if (w && (w->kind == ZW_LIST || w->kind == ZW_TABLE)) {
+        w->rows = (short)(n < 0 ? 0 : n > 60 ? 60 : n);
+        if (w->win) zt__relayout(w->win);
+    }
+}
+void zt_docview_set(struct zt_w *w, int total, int top)
+{
+    if (!w)
+        return;
+    w->count = total < 0 ? 0 : total;
+    int most = w->count - w->h;
+    w->top = top > most ? most : top;
+    if (w->top < 0) w->top = 0;
+    zt_draw(w);
+}
+static void doc_bar(struct zt_w *w)
+{
+    int bx = doc_bx(w), ty, th, id = w->win->id;
+    zt_part(id, ZP_TRACK, bx, w->y, T.scrollbar, w->h);
+    if (doc_thumb(w, &ty, &th))
+        zt_part(id, w->down ? ZP_THUMB_H : ZP_THUMB, bx, ty, T.scrollbar, th);
+}
+static void doc_scroll(struct zt_w *w, int top)
+{
+    int most = w->count - w->h;
+    top = top > most ? most : top;
+    top = top < 0 ? 0 : top;
+    if (top != w->top) {
+        w->top = top;
+        zt_draw(w);
+        if (w->fn) w->fn(w);
+    }
+}
 static void canvas_draw(struct zt_w *w)
 {
-    int x = w->x, y = w->y, x1 = x + w->w, y1 = y + w->h;
+    int x = w->x, y = w->y, x1 = x + w->w - (w->xflags & ZWX_DOC ? T.scrollbar : 0), y1 = y + w->h;
+    if (w->xflags & ZWX_DOC)
+        doc_bar(w);
     if (zt__clip[2]) {                  /* only the part being drawn */
         if (zt__clip[0] > x) x = zt__clip[0];
         if (zt__clip[1] > y) y = zt__clip[1];
@@ -398,7 +483,7 @@ void zt_secret(struct zt_w *f, int on)
 void ztw_measure(struct zt_w *w, int *mw, int *mh)
 {
     switch (w->kind) {
-    case ZW_TABLE: *mw = 60 * T.unit; *mh = head_h() + 6 * T.row + 2; break;
+    case ZW_TABLE: *mw = 60 * T.unit; *mh = head_h() + (w->rows > 0 ? w->rows : 6) * T.row + 2; break;
     case ZW_SEGMENT: {
         int s = 0;
         for (int i = 0; i < w->nlab; i++) s += seg_w(w, i);
@@ -409,7 +494,7 @@ void ztw_measure(struct zt_w *w, int *mw, int *mh)
         int s = w->text ? zt_textw(ZF_UI, w->text, (int)strlen(w->text)) + 6 * T.unit : 0;
         for (int i = 0; i < w->nlab; i++) s += btn_w(w->labels[i]) + T.gap;
         *mw = s;
-        *mh = T.bar;                    /* (D108) */
+        *mh = zt_lk.bar;                    /* (D108) */
         break;
     }
     case ZW_CANVAS: *mw = *mh = 0; break;
@@ -420,7 +505,7 @@ void ztw_draw(struct zt_w *w, int foc, unsigned bg)
     switch (w->kind) {
     case ZW_TABLE: table_draw(w, foc); break;
     case ZW_SEGMENT: seg_draw(w, foc); break;
-    case ZW_INFOBAR: bar_draw(w, bg); break;
+    case ZW_INFOBAR: bar_draw(w, bg, foc); break;
     case ZW_CANVAS:
         canvas_draw(w);
         if (foc)
@@ -525,6 +610,16 @@ void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         int i = w->top + (y - w->y - 1 - hh) / T.row;
         if (i >= 0 && i < w->count) {
             int old = w->value, otop = w->top;
+            if ((zt__qual & GQ_CTRL) && w->mark) {  /* (D112) a Ctrl+click marks the row */
+                w->mark(w, i);
+                zt_draw(w);
+            }
+            if (w->dragout) {           /* (D112) a drag out may begin: kept pressed, its place noted */
+                w->xflags |= ZWX_PEND;
+                drag_dy = y;
+                drag_dx = x;
+                z->press = w;
+            }
             if (i != old) {
                 w->value = i;
                 table_show(w);
@@ -557,6 +652,20 @@ void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
         return;
     }
     case ZW_CANVAS:
+        if ((w->xflags & ZWX_DOC) && x >= doc_bx(w)) {    /* the bar: the thumb dragged, the track pages */
+            int ty, th;
+            if (doc_thumb(w, &ty, &th)) {
+                if (y >= ty && y < ty + th) {
+                    w->down = 1;
+                    drag_dy = y - ty;
+                    zt_draw(w);
+                } else
+                    doc_scroll(w, w->top + (y < ty ? -w->h : w->h) * 9 / 10);
+            }
+            if (!w->down)
+                z->press = 0;
+            return;
+        }
         if (!w->input)
             z->press = 0;
         return;
@@ -565,6 +674,14 @@ void ztw_press(struct zt_win *z, struct zt_w *w, int x, int y, int dbl)
 void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 {
     (void)z;
+    if (w->kind == ZW_TABLE && (w->xflags & ZWX_PEND)) {    /* (D112) a pressed row dragged: the program's drag */
+        int d = 4 * T.unit;
+        if (e->x - drag_dx > d || drag_dx - e->x > d || e->y - drag_dy > d || drag_dy - e->y > d) {
+            w->xflags &= (unsigned char)~ZWX_PEND;
+            if (w->dragout && w->value >= 0) w->dragout(w, w->value);
+        }
+        return;
+    }
     if (w->kind == ZW_TABLE && (w->xflags & ZWX_DRAG) && w->cw) {
         int nw = e->x - w->max;
         if (nw < 4 * T.unit) nw = 4 * T.unit;
@@ -587,12 +704,17 @@ void ztw_motion(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
             else
                 ztw_drawsub(w, 1);
         }
+    } else if (w->kind == ZW_CANVAS && (w->xflags & ZWX_DOC) && w->down) {
+        int ty, th;
+        if (doc_thumb(w, &ty, &th) && w->h > th)
+            doc_scroll(w, (int)((long)(e->y - drag_dy - w->y) * (w->count - w->h) / (w->h - th)));
     } else if (w->kind == ZW_CANVAS && w->input)
         w->input(w, e);
 }
 void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
 {
     (void)z;
+    w->xflags &= (unsigned char)~ZWX_PEND;
     if (w->kind == ZW_TABLE) {
         int was = w->down;
         w->xflags &= (unsigned char)~ZWX_DRAG;
@@ -606,14 +728,32 @@ void ztw_release(struct zt_win *z, struct zt_w *w, const struct dpyev *e)
         ztw_drawsub(w, s);
         if (s && s == at) {
             w->value = s - 1;
+            bar_answered(w);
             if (w->fn) w->fn(w);
         }
+    } else if (w->kind == ZW_CANVAS && (w->xflags & ZWX_DOC) && w->down) {
+        w->down = 0;
+        zt_draw(w);
     } else if (w->kind == ZW_CANVAS && w->input)
         w->input(w, e);
 }
 int ztw_key(struct zt_win *z, struct zt_w *f, int k, const struct dpyev *e)
 {
     (void)z;
+    if (f->kind == ZW_INFOBAR && f->nlab) {     /* (D112) its buttons by the keys: Left, Right, Return or Space */
+        if (k == ZK_LEFT || k == ZK_RIGHT) {
+            int c = f->cur + (k == ZK_LEFT ? -1 : 1);
+            if (c >= 0 && c < f->nlab) { f->cur = (unsigned short)c; zt_draw(f); }
+            return 1;
+        }
+        if (k == 13 || k == ' ') {
+            f->value = f->cur;
+            bar_answered(f);
+            if (f->fn) f->fn(f);
+            return 1;
+        }
+        return 0;
+    }
     if (f->kind == ZW_TABLE) {
         int rows = trows(f), d = k == ZK_UP ? -1 : k == ZK_DOWN ? 1 : k == ZK_SUP ? -rows : k == ZK_SDOWN ? rows :
                                 k == ZK_CUP ? -f->count : k == ZK_CDOWN ? f->count : 0;
@@ -630,6 +770,11 @@ int ztw_key(struct zt_win *z, struct zt_w *f, int k, const struct dpyev *e)
         }
         if (k == 13 && f->value >= 0) {
             if (f->fn) f->fn(f);
+            return 1;
+        }
+        if (k == ' ' && f->mark && f->value >= 0) {     /* (D112) Space marks the row chosen */
+            f->mark(f, f->value);
+            zt_draw(f);
             return 1;
         }
         return 0;

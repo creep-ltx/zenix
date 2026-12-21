@@ -42,13 +42,19 @@ int zc_isdst(const struct zc_rule *z, zc_t utc);
 long zc_offset(const struct zc_rule *z, zc_t utc);
 zc_t zc_tolocal(const struct zc_rule *z, zc_t utc);
 zc_t zc_toutc(const struct zc_rule *z, zc_t local);    /* a skipped local time moves forward, a twice one: the first */
+/* D121: daylight saving as set: ZC_DST_AUTO the rule's, ZC_DST_ON its summer offset all year (a zone without one: its
+ * offset + 1 h), ZC_DST_OFF its standard offset all year; the rule changed once, so the maths above is unchanged */
+enum { ZC_DST_AUTO, ZC_DST_ON, ZC_DST_OFF };
+void zc_dst_mode(struct zc_rule *z, int mode);
 
 /* ---- the settings (the file's lines, docs/d73-zenith-clock.md 3) ---- */
 enum { ZCD_OFF, ZCD_SHORT, ZCD_LONG };
 struct zc_cfg {
     unsigned char date, md, h12, secs, week, wstart;   /* wstart: 1 Monday, 0 Sunday, 6 Saturday */
     char tzname[48];                    /* as the line has it ("UTC": none) */
-    struct zc_rule tz;
+    struct zc_rule tz;                  /* the zone's rule with dst applied (zc_dst_mode) */
+    unsigned char dst;                  /* D121: ZC_DST_* (`daylight-saving auto|on|off`) */
+    unsigned char rtcutc;               /* D121: /etc/clock's `battery-clock utc` (0: local, the default) */
 };
 void zc_cfg_default(struct zc_cfg *c);
 /* one "key value" line: the key's bit (ZCK_*) when it is the clock's and read, 0 not the clock's, -1 a bad value */
@@ -59,12 +65,20 @@ void zc_cfg_default(struct zc_cfg *c);
 #define ZCK_WEEK 16
 #define ZCK_WSTART 32
 #define ZCK_TZ 64
+#define ZCK_DST 128                     /* D121: daylight-saving */
+#define ZCK_RTC 256                     /* D121: battery-clock (/etc/clock only) */
+#define ZC_NKEYS 9
 int zc_cfg_line(struct zc_cfg *c, const char *key, const char *val);
-extern const char *const zc_keys[7];    /* the keys, by bit order */
+extern const char *const zc_keys[ZC_NKEYS];    /* the keys, by bit order */
 /* the line of key bit b for c into out ("clock-date short") */
 void zc_cfg_out(const struct zc_cfg *c, int b, char *out, int cap);
 #ifndef HOST
-int zc_cfg_read(struct zc_cfg *c);      /* ~/.config/zenith/settings, else /etc/zenith, key by key -> keys found */
+/* ~/.config/zenith/settings, else /etc/zenith, else (D121) /etc/clock, key by key -> keys found; daylight-saving is
+ * taken only with its file's zone or a later file's (a user's zone without the line is auto) */
+int zc_cfg_read(struct zc_cfg *c);
+/* D121: one file's lines into c (keys in `skip` passed over) -> the keys it set; -errno when it cannot be read */
+int zc_cfg_file(struct zc_cfg *c, const char *path, int skip);
+#define ZC_CLOCKFILE "/etc/clock"       /* D121: the machine's zone, daylight saving and battery clock */
 #endif
 
 /* ---- texts ---- */

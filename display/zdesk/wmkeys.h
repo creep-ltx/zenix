@@ -5,8 +5,9 @@
 #include "../display.h"
 #define NKEY 48
 enum { A_TERMINAL = 1, A_RUN, A_CLOSE, A_MIN, A_NEXT, A_MENU, A_MOVE, A_RESIZE, A_WORKSPACE, A_SENDTO, A_LOGOUT,
-       A_ABOUT, A_ZOOM, A_LAUNCH, A_CALENDAR };    /* (A_LAUNCH, A_CALENDAR: Zenith's launcher and the clock's
-                                         * calendar (D73); zdesk has neither) */
+       A_ABOUT, A_ZOOM, A_LAUNCH, A_CALENDAR, A_LOOK };    /* (A_LAUNCH, A_CALENDAR: Zenith's launcher and the
+                                         * clock's calendar (D73); A_LOOK: zenith-look for the focused window's
+                                         * program (D112); zdesk has none of them) */
 struct key { unsigned char code; unsigned short mask, qual; unsigned char action; short a, b; char *cmd; };
 extern struct key keys[NKEY];
 extern int nkeys;

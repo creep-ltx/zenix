@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-web's page slimming (DESIGN D85, docs/d85-browser-memory.md section 4): once a page without JavaScript is
- * built, what NetSurf never reads again is let go. Built into zenith-web only (zenith-web-js keeps the whole DOM: its
- * scripts read it), and into the PC's test front end (tools/host/browser-host.c), which checks and measures it.
+ * built, what NetSurf never reads again is let go. Only pages without scripts (D120: a page that runs scripts,
+ * zjsmod.c's rule, keeps the whole DOM, its scripts read it). Built into zenith-web and into the PC's test front end
+ * (tools/host/browser-host.c), which checks and measures it.
  *  - libcss's selection data on every element (node data: the element's partial styles and its bloom filter, and the
  *    user-data entry that holds it): it only speeds up selecting the styles of the elements after it, and a page
  *    without scripts is not selected again (were it, libcss makes the data again: a missing entry is "none yet").
@@ -28,6 +29,7 @@
 #include "html/html_save.h"
 #include "html/box.h"
 #include "html/box_construct.h"
+#include "html/private.h"
 #include "zslim.h"
 
 struct html_content;
@@ -131,7 +133,8 @@ static void drop_tree(dom_node *c, int depth)
  * inline, and its child elements left without a box and without children (drop_tree). */
 static void slim_after(dom_node *n, struct html_content *content)
 {
-    (void)content;
+    if (content && content->enable_scripting)
+        return;                         /* (D120: a page with scripts is kept whole, its scripts read the DOM) */
     bool n_inline = inline_box(n);
     dom_node *a = n, *up, *c, *next;
     dom_node_ref(a);
@@ -240,6 +243,9 @@ unsigned long zslim_page(struct hlcache_handle *h)
 {
     if (!h || content_get_type(h) != CONTENT_HTML)
         return 0;
+    html_content *hc = (html_content *)hlcache_handle_get_content(h);
+    if (hc && hc->enable_scripting)
+        return 0;                       /* (D120: a page with scripts is kept whole) */
     dom_document *doc = html_get_document(h);
     if (!doc)
         return 0;

@@ -13,7 +13,7 @@ export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zx-serial}
 OUT=${ZENIX_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/zenix-ztools.XXXXXX")}; mkdir -p "$OUT"
 B=$OUT/build
 [ -n "$ZT_KEEP" ] || trap 'rm -rf "$B"' EXIT
-TOOLS=${ZX_PART:-calc monitor shot software mdview help archive connect pdf}
+TOOLS=${ZX_PART:-calc monitor shot software mdview help archive connect pdf look}
 THEMES=${ZX_THEMES:-daylight heritage undercity}
 progs=""
 for t in $TOOLS; do progs="$progs $B/zenith-$t.zx"; done

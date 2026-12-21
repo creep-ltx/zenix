@@ -34,8 +34,8 @@ static void layout(void)
 {
     U = zt_th.unit;
     CTL = zt_th.control;
-    barh = zt_th.bar > 0 ? zt_th.bar : CTL + 2 * U;     /* (D108 step 6: the kit's bar and status line) */
-    stath = zt_th.status > 0 ? zt_th.status : zt_font[ZF_SMALL].height + 2 * U;
+    barh = zt_lk.bar > 0 ? zt_lk.bar : CTL + 2 * U;     /* (D108 step 6: the kit's bar and status line) */
+    stath = zt_lk.status > 0 ? zt_lk.status : zt_font[ZF_SMALL].height + 2 * U;
     sidew = W >= 120 * U ? 28 * U : 0;  /* (places only with room: not at 640 x 256's half-screen windows) */
     vx = sidew;
     vy = barh;

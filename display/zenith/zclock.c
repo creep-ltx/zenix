@@ -307,10 +307,28 @@ zc_t zc_toutc(const struct zc_rule *z, zc_t local)
         return local - z->dst;          /* (summer time: also the first of an hour that comes twice) */
     return local - z->std;              /* (standard time; an hour skipped in spring: forward by the difference) */
 }
+void zc_dst_mode(struct zc_rule *z, int mode)
+{
+    if (mode == ZC_DST_ON) {
+        if (z->has_dst) {
+            z->std = z->dst;
+            memcpy(z->sname, z->dname, sizeof z->sname);
+        } else {
+            z->std += 3600;
+            z->sname[0] = 0;            /* (no name for an hour the zone does not have) */
+        }
+    }
+    if (mode != ZC_DST_AUTO) {
+        z->has_dst = 0;
+        z->dst = z->std;
+        z->dname[0] = 0;
+    }
+}
 
 /* ---------------------------------------------------------------- the settings */
-const char *const zc_keys[7] = { "clock-date", "clock-order", "clock-hours", "clock-seconds", "clock-week",
-                                 "week-start", "time-zone" };
+const char *const zc_keys[ZC_NKEYS] = { "clock-date", "clock-order", "clock-hours", "clock-seconds", "clock-week",
+                                        "week-start", "time-zone", "daylight-saving", "battery-clock" };
+static const char *const dstname[3] = { "auto", "on", "off" };
 void zc_cfg_default(struct zc_cfg *c)
 {
     memset(c, 0, sizeof *c);
@@ -324,7 +342,7 @@ static int yesno(const char *v) { return ieq(v, "yes") || ieq(v, "on") || ieq(v,
 int zc_cfg_line(struct zc_cfg *c, const char *key, const char *val)
 {
     int k = -1;
-    for (int i = 0; i < 7; i++)
+    for (int i = 0; i < ZC_NKEYS; i++)
         if (!strcmp(key, zc_keys[i]))
             k = i;
     if (k < 0)
@@ -347,9 +365,19 @@ int zc_cfg_line(struct zc_cfg *c, const char *key, const char *val)
         if (strlen(val) < sizeof c->tzname && zc_zone(&c->tz, val) == 0) {
             strcpy(c->tzname, val);
             v = 0;
-        } else
-            zc_zone(&c->tz, c->tzname);
+        }
+        zc_zone(&c->tz, c->tzname);
+        zc_dst_mode(&c->tz, c->dst);
         break;
+    case 7:
+        for (int i = 0; i < 3; i++)
+            if (ieq(val, dstname[i]))
+                v = i;
+        if (v >= 0) c->dst = (unsigned char)v;
+        zc_zone(&c->tz, c->tzname);
+        zc_dst_mode(&c->tz, c->dst);
+        break;
+    case 8: v = ieq(val, "local") ? 0 : ieq(val, "utc") ? 1 : -1; if (v >= 0) c->rtcutc = (unsigned char)v; break;
     }
     return v < 0 ? -1 : 1 << k;
 }
@@ -357,7 +385,7 @@ void zc_cfg_out(const struct zc_cfg *c, int b, char *out, int cap)
 {
     static const char *const dn[3] = { "off", "short", "long" };
     int k = 0;
-    while (k < 7 && !(b & 1 << k))
+    while (k < ZC_NKEYS && !(b & 1 << k))
         k++;
     const char *v = "";
     char t[8];
@@ -369,56 +397,68 @@ void zc_cfg_out(const struct zc_cfg *c, int b, char *out, int cap)
     case 4: v = c->week ? "yes" : "no"; break;
     case 5: v = c->wstart == 0 ? "sunday" : c->wstart == 6 ? "saturday" : "monday"; break;
     case 6: v = c->tzname; break;
+    case 7: v = dstname[c->dst % 3]; break;
+    case 8: v = c->rtcutc ? "utc" : "local"; break;
     default: snprintf(t, sizeof t, "?"); v = t;
     }
-    snprintf(out, (unsigned)cap, "%s %s", k < 7 ? zc_keys[k] : "?", v);
+    snprintf(out, (unsigned)cap, "%s %s", k < ZC_NKEYS ? zc_keys[k] : "?", v);
 }
 #ifndef HOST
+int zc_cfg_file(struct zc_cfg *c, const char *path, int skip)
+{
+    char *t = zslurp(path, 8192, 0);
+    if (!t)
+        return zerrno ? -zerrno : -ENOENT;
+    int here = 0;
+    for (char *l = t, *e; *l; l = e) {
+        e = strchr(l, '\n');
+        if (e) *e++ = 0; else e = l + strlen(l);
+        while (*l == ' ' || *l == '\t') l++;
+        char *k = l;
+        while (*l && *l != ' ' && *l != '\t') l++;
+        if (!*l)
+            continue;
+        *l++ = 0;
+        while (*l == ' ' || *l == '\t') l++;
+        char *v = l, *z = v + strlen(v);
+        while (z > v && (z[-1] == ' ' || z[-1] == '\t' || z[-1] == '\r')) *--z = 0;
+        for (char *p = v; *p; p++)      /* (a # comment after the value) */
+            if (*p == '#' && (p == v || p[-1] == ' ' || p[-1] == '\t')) {
+                *p = 0;
+                while (p > v && (p[-1] == ' ' || p[-1] == '\t')) *--p = 0;
+                break;
+            }
+        int b = 0;
+        for (int i = 0; i < ZC_NKEYS; i++)
+            if (!strcmp(k, zc_keys[i]))
+                b = 1 << i;
+        if (!b || (skip & b))
+            continue;
+        int r = zc_cfg_line(c, k, v);
+        if (r > 0)
+            here |= r;
+    }
+    free(t);
+    return here;
+}
 int zc_cfg_read(struct zc_cfg *c)
 {
     zc_cfg_default(c);
     int seen = 0;
     char path[160];
     const char *h = getenv("HOME");
-    for (int f = 0; f < 2; f++) {
+    for (int f = 0; f < 3; f++) {
         if (f == 0 && (!h || strlen(h) > 120))
             continue;
         if (f == 0)
             snprintf(path, sizeof path, "%s/.config/zenith/settings", h);
         else
-            strcpy(path, "/etc/zenith");
-        char *t = zslurp(path, 8192, 0);
-        int here = 0;
-        for (char *l = t, *e; l && *l; l = e) {
-            e = strchr(l, '\n');
-            if (e) *e++ = 0; else e = l + strlen(l);
-            while (*l == ' ' || *l == '\t') l++;
-            char *k = l;
-            while (*l && *l != ' ' && *l != '\t') l++;
-            if (!*l)
-                continue;
-            *l++ = 0;
-            while (*l == ' ' || *l == '\t') l++;
-            char *v = l, *z = v + strlen(v);
-            while (z > v && (z[-1] == ' ' || z[-1] == '\t' || z[-1] == '\r')) *--z = 0;
-            for (char *p = v; *p; p++)  /* (a # comment after the value) */
-                if (*p == '#' && (p == v || p[-1] == ' ' || p[-1] == '\t')) {
-                    *p = 0;
-                    while (p > v && (p[-1] == ' ' || p[-1] == '\t')) *--p = 0;
-                    break;
-                }
-            int b = 0;
-            for (int i = 0; i < 7; i++)
-                if (!strcmp(k, zc_keys[i]))
-                    b = 1 << i;
-            if (!b || (seen & b))       /* (the user's line wins over the system's) */
-                continue;
-            int r = zc_cfg_line(c, k, v);
-            if (r > 0)
-                here |= r;
-        }
-        free(t);
-        seen |= here;
+            strcpy(path, f == 1 ? "/etc/zenith" : ZC_CLOCKFILE);
+        /* (the user's line wins over the system's; a zone already read keeps its own daylight saving, auto without
+         * a line: the next file's would belong to another zone) */
+        int r = zc_cfg_file(c, path, seen | (seen & ZCK_TZ ? ZCK_DST : 0) | (f < 2 ? ZCK_RTC : 0));
+        if (r > 0)
+            seen |= r;
     }
     return seen;
 }

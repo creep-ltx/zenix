@@ -8,6 +8,9 @@
 #include "zrun.h"
 #include "arcz.h"
 #include "arcread.h"
+#include "../zt/zt.h"
+#include "../keys.h"
+#include <stdarg.h>
 
 static const char USAGE[] =
     "usage: zenith-archive [-v] [-at X Y] [-size W H] [ARCHIVE]\n"
@@ -377,8 +380,7 @@ struct row { const char *name; int nlen; int mem; u8 dir; };   /* mem -1: a fold
 static struct row *R;
 static int nr, rcap;
 static u8 *mark;                        /* marked rows (Space, Ctrl+click) */
-static struct zx_field search;
-static int search_focus;
+static char searchbuf[48];             /* the search field's text */
 static int sortcol, sortdesc;
 static int rowcmp(const struct row *a, const struct row *b)
 {
@@ -413,7 +415,7 @@ static void rows(void)
         if (!*rest) continue;
         const char *sl = strchr(rest, '/');
         int len = sl ? (int)(sl - rest) : (int)strlen(rest), dir = sl || M[i].dir;
-        if (search.e.n && !has(rest, len, search.e.b)) continue;
+        if (searchbuf[0] && !has(rest, len, searchbuf)) continue;
         int k;
         for (k = 0; k < nr; k++)        /* (a folder's name once; its own member preferred) */
             if (R[k].nlen == len && !memcmp(R[k].name, rest, (u32)len)) break;
@@ -433,23 +435,41 @@ static void rows(void)
     if (nr) memset(mark, 0, (u32)nr);
 }
 
-/* ================================================================ the window */
-enum { D_HEAD = 1, D_BAR = 2, D_PATH = 4, D_TABLE = 8, D_STATUS = 16 };
-static const struct zx_col cols[] = { { "Name", 0, 0 }, { "Size", 22, ZXT_RIGHT }, { "Packed", 22, ZXT_RIGHT }, { "Date", 34, 0 } };
-static struct zx_table T = { 0, 0, 0, 0, cols, 4, 0, -1, 0, 0, 0, -1, 0, 0, 0, { 0 }, { 0 } };
-static struct zx_bar bar;
-static struct zx_field destf, namef, pass;
-static int ask;                         /* what the bar asks: 1 extract where, 2 the new archive's name, 3 replace? */
-static char **pending;                  /* paths waiting for ask 2 or 3 */
+/* ================================================================ the window: the kit's classes */
+static const struct zt_col cols[] = { { "Name", 0, 0 }, { "Size", 22, ZTC_RIGHT }, { "Packed", 22, ZTC_RIGHT | ZTC_NOSORT },
+                                      { "Date", 34, 0 } };
+static struct zt_win *win;
+static int quit;
+static struct zt_w *title_l, *info_l, *search_f, *new_b, *add_b, *ex_b, *bar, *qrow, *q_l, *q_f, *q_ok, *pathrow,
+                   *crumb[16], *sep_l[16], *table, *empty_l, *hint_l, *stat_l, *prog;
+static char searched[48] = "\x01", qbuf[ZPATH_MAX], qtext[120], infotext[120], stattext[200],
+            crumbt[16][64], emptytext[200];
+static short pcut[16];
+static int ask;                         /* the question: 1 extract where, 2 the new archive's name, 4 remove? */
+static char **pending;                  /* paths waiting for ask 2 or 4 */
 static int npending;
-static int hh, ph, sh, hot = -1, ex_bx, add_bx, new_bx, bw_ex, bw_add, bw_new;
 static struct zrun job;
 static char job_what[80], job_dest[ZPATH_MAX], job_err[160];
 static unsigned long job_done_b, job_total_b;
 static int job_kind, job_fail;
-static const char *cell(int r, int c)
+static int busy(void) { return job.pid && !job.done; }
+static int sel(void) { return table->value >= 0 && table->value < nr ? table->value : -1; }
+static void info(int kind, int ticks, const char *fmt, ...)
 {
+    static char msg[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    zt_info(bar, kind, msg, 0, 0, 0);
+    if (ticks) zt_info_timeout(bar, ticks);
+    zx_say_verbose("bar %s", msg);
+}
+static const char *cell(struct zt_w *tw, int r, int c)
+{
+    (void)tw;
     static char b[300];
+    if (r < 0 || r >= nr) return 0;
     struct row *w = &R[r];
     if (c == 0) { snprintf(b, sizeof b, "%s%.*s%s", mark[r] ? "+ " : "", w->nlen, w->name, w->dir ? "/" : ""); return b; }
     if (w->mem < 0 || w->dir) return "";
@@ -462,160 +482,122 @@ static const char *cell(int r, int c)
     snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d", z.year, z.mon, z.day, z.hour, z.min);
     return b;
 }
-static unsigned colour(int r, int c)
+static unsigned colour(struct zt_w *w, int r, int c)
 {
-    if (R[r].mem >= 0 && M[R[r].mem].bad) return C(ZC_DANGER);
-    return mark[r] && c == 0 ? C(ZC_ACCENT) : c ? C(ZC_DIM) : 0;
+    (void)w;
+    if (r < 0 || r >= nr) return 0;
+    if (R[r].mem >= 0 && M[R[r].mem].bad) return zt_th.col[ZC_DANGER];
+    return mark[r] && c == 0 ? zt_th.col[ZC_ACCENT] : c ? zt_th.col[ZC_DIM] : 0;
 }
-static int icon(int r)
+static const char *icon(struct zt_w *w, int r)
 {
-    if (R[r].dir) return zt_icon("folder", 16);
-    if (az_kind_by_name(R[r].name) != AZ_NONE) return zt_icon("archive", 16);
+    (void)w;
+    if (r < 0 || r >= nr) return "document";
+    if (R[r].dir) return "folder";
+    if (az_kind_by_name(R[r].name) != AZ_NONE) return "archive";
     const char *n = R[r].name, *dot = 0;
     for (int i = 0; i < R[r].nlen; i++) if (n[i] == '.') dot = n + i;
     if (dot && (!strncmp(dot, ".png", 4) || !strncmp(dot, ".jpg", 4) || !strncmp(dot, ".iff", 4) || !strncmp(dot, ".gif", 4)))
-        return zt_icon("picture", 16);
+        return "picture";
     if (dot && (!strncmp(dot, ".txt", 4) || !strncmp(dot, ".md", 3) || !strncmp(dot, ".doc", 4) || !strncmp(dot, ".readme", 7)))
-        return zt_icon("text", 16);
-    return zt_icon("document", 16);
+        return "text";
+    return "document";
 }
-static void layout(void)
+static void t_mark(struct zt_w *w, int r) { (void)w; if (r >= 0 && r < nr) mark[r] ^= 1; }
+static int t_marked(struct zt_w *w, int r) { (void)w; return r >= 0 && r < nr && mark[r]; }
+static void t_sort(struct zt_w *w, int col, int desc);
+static void drag_out_row(struct zt_w *w, int r);
+
+static void set_status(void)
 {
-    int ch = zt_th.control;
-    hh = zx_head_h();
-    ph = have_arc ? ch + U : 0;
-    sh = zx_fh(ZF_SMALL) + 2 * U;
-    bw_ex = zx_buttonw("Extract");
-    bw_add = zx_buttonw("Add");
-    bw_new = zx_buttonw("New");
-    ex_bx = zx_W - 3 * U - bw_ex;
-    add_bx = ex_bx - 2 * U - bw_add;
-    new_bx = add_bx - 2 * U - bw_new;
-    search.y = (hh - ch) / 2; search.h = ch;
-    search.w = zx_W >= 120 * U ? 44 * U : 0;
-    search.x = new_bx - 3 * U - search.w;
-    int by = hh, bh = bar.kind ? zx_bar_h() : 0;
-    bar.x = 0; bar.y = by; bar.w = zx_W; bar.h = bh;
-    if (bar.field) bar.field = ask == 1 ? &destf : ask == 2 || ask >= 5 ? &namef : &pass;
-    T.x = 0; T.y = hh + bh + ph; T.w = zx_W; T.h = zx_H - T.y - sh;
-    T.cell = cell; T.colour = colour; T.icon = icon;
-    T.count = nr;
-}
-static void draw_head(void)
-{
-    unsigned bg = C(ZC_WINDOW);
-    int ch = zt_th.control, y = (hh - ch) / 2, busy = job.pid && !job.done;
-    zt_fill(zx_win, 0, 0, zx_W, hh, bg);
-    zt_fill(zx_win, 0, hh - 1, zx_W, 1, C(ZC_BORDER));
-    int tx = 3 * U;
-    const char *t = have_arc ? base(arcpath) : "No archive";
-    int room = (search.w ? search.x : new_bx) - tx - 3 * U;
-    int fy = zx_ty(ZF_BOLD, 0, hh / 2 + U);
-    zx_text(ZF_BOLD, tx, have_arc ? fy : zx_ty(ZF_BOLD, 0, hh), room, C(ZC_TEXT), (int)bg, t);
-    if (have_arc) {
-        char s[120], sz[16];
-        zx_size(sz, (unsigned)tot_size);
-        snprintf(s, sizeof s, "%s, %d member%s, %s%s", az_kind_word(A.kind), nm, nm == 1 ? "" : "s", sz,
-                 az_writable(A.kind) ? "" : ", read only");
-        zx_text(ZF_SMALL, tx, hh / 2 + U / 2, room, C(ZC_DIM), (int)bg, s);
-    }
-    if (search.w) { search.focus = search_focus; zx_field_draw(&search, bg); }
-    zx_button(new_bx, y, bw_new, ch, "New", (busy ? ZXB_OFF : 0) | (hot == 3 ? ZXB_HOT : 0), bg);
-    zx_button(add_bx, y, bw_add, ch, "Add", (busy || !have_arc ? ZXB_OFF : 0) | (hot == 2 ? ZXB_HOT : 0), bg);
-    zx_button(ex_bx, y, bw_ex, ch, "Extract", (busy || !nm ? ZXB_OFF : ZXB_DEF) | (hot == 1 ? ZXB_HOT : 0), bg);
-}
-/* the path inside the archive: its parts as buttons */
-static short pxs[16], pws[16], pcut[16];
-static int nparts;
-static void path_part(int *x, int y, const char *s, int n, int cut, int last)
-{
-    unsigned bg = C(ZC_GROUP);
-    char part[64];
-    snprintf(part, sizeof part, "%.*s", n, s);
-    if (nparts) { zt_text(zx_win, ZF_UI, *x, zx_ty(ZF_UI, y, ph), C(ZC_DIM), (int)bg, ">", 1); *x += zx_tw(ZF_UI, ">") + U; }
-    int w = zx_tw(ZF_UI, part) + 2 * U;
-    zx_text(ZF_UI, *x + U, zx_ty(ZF_UI, y, ph), zx_W - *x, last ? C(ZC_TEXT) : C(ZC_ACCENT), (int)bg, part);
-    pxs[nparts] = (short)*x; pws[nparts] = (short)w; pcut[nparts] = (short)cut;
-    nparts++;
-    *x += w + U;
-}
-static void draw_path(void)
-{
-    if (!ph) return;
-    int y = T.y - ph, x = 3 * U;
-    zt_fill(zx_win, 0, y, zx_W, ph, C(ZC_GROUP));
-    zt_fill(zx_win, 0, y + ph - 1, zx_W, 1, C(ZC_BORDER));
-    nparts = 0;
-    const char *b = base(arcpath);
-    path_part(&x, y, b, (int)strlen(b), 0, !cwd[0]);
-    for (const char *s = cwd; *s && nparts < 16;) {
-        const char *e = strchr(s, '/');
-        int end = e ? (int)(e - cwd) : (int)strlen(cwd);
-        path_part(&x, y, s, end - (int)(s - cwd), end, !e);
-        s = e ? e + 1 : cwd + end;
-    }
-}
-static void draw_table(void)
-{
-    if (!nr) {
-        unsigned bg = C(ZC_FIELD);
-        zt_fill(zx_win, T.x, T.y, T.w, T.h, bg);
-        const char *t = !have_arc ? (listerr[0] ? listerr : "Open an archive, or drop files here to make a new one.") :
-                        search.e.n ? "Nothing matches the search." : listerr[0] ? listerr : "This folder is empty.";
-        zx_text(ZF_UI, T.x + 4 * U, T.y + 6 * U, T.w - 8 * U, C(ZC_DIM), (int)bg, t);
-        if (!have_arc) {
-            const char *h = "zip, tar, tar.gz and gz are made and changed; LhA and LZX are read.";
-            zx_text(ZF_SMALL, T.x + 4 * U, T.y + 6 * U + zx_fh(ZF_UI) + 2 * U, T.w - 8 * U, C(ZC_DIM), (int)bg, h);
-        }
-        return;
-    }
-    T.sortcol = sortcol;
-    T.desc = sortdesc;
-    zx_table_draw(&T);
-}
-static void draw_status(void)
-{
-    unsigned bg = C(ZC_WINDOW);
-    int y = zx_H - sh;
-    zt_fill(zx_win, 0, y, zx_W, sh, bg);
-    zt_fill(zx_win, 0, y, zx_W, 1, C(ZC_BORDER));
-    char s[200];
     int nmk = 0;
     for (int i = 0; i < nr; i++) nmk += mark[i];
-    if (job.pid && !job.done) {
-        int pw = zx_W / 3;
-        zx_progress(zx_W - pw - 3 * U, y + (sh - 2 * U) / 2, pw, (int)(job_done_b >> 10), (int)(job_total_b >> 10) + 1);
-        snprintf(s, sizeof s, "%s", job_what);
-        zx_text(ZF_SMALL, 3 * U, zx_ty(ZF_SMALL, y, sh), zx_W - pw - 9 * U, C(ZC_TEXT), (int)bg, s);
-        return;
+    if (busy()) snprintf(stattext, sizeof stattext, "%s", job_what);
+    else if (nmk) snprintf(stattext, sizeof stattext, "%d of %d marked", nmk, nr);
+    else snprintf(stattext, sizeof stattext, "%d item%s here", nr, nr == 1 ? "" : "s");
+    zt_settext(stat_l, stattext);
+    int b = busy();
+    if (((prog->flags & ZWF_HIDE) == 0) != b) {
+        prog->flags = (u8)(b ? prog->flags & ~ZWF_HIDE : prog->flags | ZWF_HIDE);
+        zt_relayout(win);
     }
-    if (nmk) snprintf(s, sizeof s, "%d of %d marked", nmk, nr);
-    else snprintf(s, sizeof s, "%d item%s here", nr, nr == 1 ? "" : "s");
-    zx_text(ZF_SMALL, 3 * U, zx_ty(ZF_SMALL, y, sh), zx_W - 6 * U, C(ZC_DIM), (int)bg, s);
+    if (b) { prog->max = (int)(job_total_b >> 10) + 1; zt_set(prog, (int)(job_done_b >> 10)); }
+    zt_enable(new_b, !b);
+    zt_enable(add_b, !b && have_arc);
+    zt_enable(ex_b, !b && nm);
 }
-static void draw(unsigned d)
+static void set_head(void)
 {
-    if (d & D_HEAD) draw_head();
-    if (d & D_BAR) zx_bar_draw(&bar);
-    if (d & D_PATH) draw_path();
-    if (d & D_TABLE) draw_table();
-    if (d & D_STATUS) draw_status();
+    zt_settext(title_l, have_arc ? base(arcpath) : "No archive");
+    if (have_arc) {
+        char sz[16];
+        zx_size(sz, (unsigned)tot_size);
+        snprintf(infotext, sizeof infotext, "%s, %d member%s, %s%s", az_kind_word(A.kind), nm, nm == 1 ? "" : "s", sz,
+                 az_writable(A.kind) ? "" : ", read only");
+    } else
+        infotext[0] = 0;
+    zt_settext(info_l, infotext);
+}
+static void set_path(void)              /* the path inside the archive: its parts as buttons */
+{
+    int n = 0, relay = 0, show = have_arc;
+    if (show) {
+        snprintf(crumbt[n], sizeof crumbt[0], "%s", base(arcpath));
+        pcut[n++] = 0;
+        for (const char *s = cwd; *s && n < 16;) {
+            const char *e = strchr(s, '/');
+            int end = e ? (int)(e - cwd) : (int)strlen(cwd);
+            snprintf(crumbt[n], sizeof crumbt[0], "%.*s", end - (int)(s - cwd), s);
+            pcut[n++] = (short)end;
+            s = e ? e + 1 : cwd + end;
+        }
+    }
+    for (int k = 0; k < 16; k++) {
+        int on = k < n, sep = k > 0 && k < n;
+        if (on) zt_settext(crumb[k], crumbt[k]);
+        if (((crumb[k]->flags & ZWF_HIDE) == 0) != on) { crumb[k]->flags ^= ZWF_HIDE; relay = 1; }
+        if (((sep_l[k]->flags & ZWF_HIDE) == 0) != sep) { sep_l[k]->flags ^= ZWF_HIDE; relay = 1; }
+        zt_enable(crumb[k], k < n - 1);
+    }
+    if (((pathrow->flags & ZWF_HIDE) == 0) != show) { pathrow->flags ^= ZWF_HIDE; relay = 1; }
+    if (relay) zt_relayout(win);
 }
 static void refresh(void)
 {
     rows();
-    T.count = nr;
-    if (T.sel >= nr) T.sel = nr - 1;
-    if (T.sel < 0 && nr) T.sel = 0;
-    T.top = 0;
-    layout();
-    zx_dirty = ZX_ALL;
+    zt_setcount(table, nr);
+    if (table->value >= nr) zt_set(table, nr - 1);
+    if (table->value < 0 && nr) zt_set(table, 0);
+    table->top = 0;
+    table->sortcol = (u8)sortcol;
+    table->desc = (u8)sortdesc;
+    snprintf(emptytext, sizeof emptytext, "%s", !have_arc ? (listerr[0] ? listerr : "Open an archive, or drop files here to make a new one.") :
+             searchbuf[0] ? "Nothing matches the search." : listerr[0] ? listerr : "This folder is empty.");
+    zt_settext(empty_l, emptytext);
+    int show_empty = !nr, relay = 0;
+    if (((empty_l->flags & ZWF_HIDE) == 0) != show_empty) { empty_l->flags ^= ZWF_HIDE; table->flags ^= ZWF_HIDE; relay = 1; }
+    if (((hint_l->flags & ZWF_HIDE) == 0) != (show_empty && !have_arc)) { hint_l->flags ^= ZWF_HIDE; relay = 1; }
+    if (relay) zt_relayout(win);
+    zt_draw(table);
+    set_head();
+    set_path();
+    set_status();
+}
+static void t_sort(struct zt_w *w, int col, int desc)
+{
+    (void)w;
+    sortcol = col;
+    sortdesc = desc;
+    refresh();
 }
 static void go_in(const char *dir)
 {
     snprintf(cwd, sizeof cwd, "%s", dir);
-    T.sel = 0;
-    zx_field_set(&search, "");
+    zt_set(table, 0);
+    searchbuf[0] = 0;
+    search_f->len = search_f->cur = 0;
+    snprintf(searched, sizeof searched, "%s", searchbuf);
+    zt_draw(search_f);
     refresh();
     zx_say_verbose("folder \"%s\": %d items", cwd, nr);
 }
@@ -625,24 +607,62 @@ static void go_up(void)
     if (s) *s = 0; else cwd[0] = 0;
     go_in(cwd);
 }
+static void crumb_pressed(struct zt_w *w)
+{
+    for (int k = 0; k < 16; k++)
+        if (crumb[k] == w) {
+            char d[256];
+            snprintf(d, sizeof d, "%.*s", pcut[k], cwd);
+            go_in(k ? d : "");
+        }
+}
 /* the chosen members' full names: the marked rows, else the current one (a folder's name takes what is below it) */
 static int chosen(char ***out)
 {
-    int n = 0, any = 0;
+    int n = 0, any = 0, s = sel();
     for (int i = 0; i < nr; i++) any |= mark[i];
     char **v = calloc((u32)(nr + 1), sizeof *v);
     if (!v) return 0;
     for (int i = 0; i < nr; i++) {
-        if (any ? !mark[i] : i != T.sel) continue;
-        char *s = malloc(strlen(cwd) + (u32)R[i].nlen + 2);
-        if (!s) break;
-        sprintf(s, "%s%s%.*s", cwd, cwd[0] ? "/" : "", R[i].nlen, R[i].name);
-        v[n++] = s;
+        if (any ? !mark[i] : i != s) continue;
+        char *p = malloc(strlen(cwd) + (u32)R[i].nlen + 2);
+        if (!p) break;
+        sprintf(p, "%s%s%.*s", cwd, cwd[0] ? "/" : "", R[i].nlen, R[i].name);
+        v[n++] = p;
     }
     *out = v;
     return n;
 }
 static void free_list(char **v, int n) { for (int i = 0; i < n; i++) free(v[i]); free(v); }
+
+/* ---- the question row ---- */
+static void q_answer(int ok);
+static void q_show(int kind, const char *text, const char *value, const char *okname)
+{
+    ask = kind;
+    snprintf(qtext, sizeof qtext, "%s", text);
+    zt_settext(q_l, qtext);
+    snprintf(qbuf, sizeof qbuf, "%s", value ? value : "");
+    q_f->len = q_f->cur = (unsigned short)strlen(qbuf);
+    q_f->top = 0;
+    q_f->flags = (u8)(value ? q_f->flags & ~ZWF_HIDE : q_f->flags | ZWF_HIDE);
+    zt_settext(q_ok, okname);
+    qrow->flags &= (u8)~ZWF_HIDE;
+    zt_info(bar, 0, 0, 0, 0, 0);
+    zt_relayout(win);
+    win->focus = value ? q_f : q_ok;
+    zx_say_verbose("bar %s", qtext);
+}
+static void q_hide(void)
+{
+    ask = 0;
+    qrow->flags |= ZWF_HIDE;
+    zt_relayout(win);
+    win->focus = table;
+}
+static void q_okb(struct zt_w *w) { (void)w; q_answer(1); }
+static void q_cancelb(struct zt_w *w) { (void)w; q_answer(0); }
+static void q_enter(struct zt_w *w) { (void)w; q_answer(1); }
 
 /* ---- a job: this program's command line in a child ---- */
 static void on_line(struct zrun *r, const char *l)
@@ -652,7 +672,7 @@ static void on_line(struct zrun *r, const char *l)
         char *e;
         job_done_b = strtoul(l + 2, &e, 10);
         job_total_b = strtoul(e, 0, 10);
-        zx_dirty |= D_STATUS;
+        set_status();
         return;
     }
     if (l[0] == 'D' && l[1] == ' ') { snprintf(job_dest, sizeof job_dest, "%s", l + 2); return; }
@@ -662,7 +682,7 @@ static void on_line(struct zrun *r, const char *l)
 }
 static void start_job(int kind, char **argv, const char *what)
 {
-    if (job.pid && !job.done) { zx_bar_set(&bar, ZXI_ERR, "%s is still running", job_what); return; }
+    if (busy()) { info(ZTI_ERROR, 0, "%s is still running", job_what); return; }
     snprintf(job_what, sizeof job_what, "%s", what);
     job_kind = kind;
     job_done_b = job_total_b = 0;
@@ -670,19 +690,19 @@ static void start_job(int kind, char **argv, const char *what)
     job_err[0] = job_dest[0] = 0;
     job.on_line = on_line;
     int r = zrun_start(&job, argv);
-    if (r < 0) zx_bar_set(&bar, ZXI_ERR, "%s: %s", what, zstrerror(r) ? zstrerror(r) : "cannot start");
+    if (r < 0) info(ZTI_ERROR, 0, "%s: %s", what, zstrerror(r) ? zstrerror(r) : "cannot start");
     zx_say_verbose("job %s", what);
-    zx_dirty = ZX_ALL;
+    set_status();
 }
 static void job_end(void)
 {
     zx_say_verbose("job %s ended: status %d, %d failed", job_what, job.status, job_fail);
     if (job_kind == 1) {                /* extract */
-        if (job.status == 0) zx_bar_set(&bar, ZXI_OK, "Extracted into %s", job_dest);
-        else zx_bar_set(&bar, ZXI_ERR, "%d not extracted%s%s", job_fail, job_err[0] ? ": " : "", job_err);
+        if (job.status == 0) info(ZTI_OK, 800, "Extracted into %s", job_dest);
+        else info(ZTI_ERROR, 800, "%d not extracted%s%s", job_fail, job_err[0] ? ": " : "", job_err);
     } else {
-        if (job.status == 0) zx_bar_set(&bar, ZXI_OK, "%s: done", job_what);
-        else zx_bar_set(&bar, ZXI_ERR, "%s%s%s", job_what, job_err[0] ? ": " : " failed", job_err);
+        if (job.status == 0) info(ZTI_OK, 800, "%s: done", job_what);
+        else info(ZTI_ERROR, 800, "%s%s%s", job_what, job_err[0] ? ": " : " failed", job_err);
         if (job_kind == 3 && job.status != 2) {  /* a new archive: open it */
             load(arcpath);
             cwd[0] = 0;
@@ -691,11 +711,8 @@ static void job_end(void)
             snprintf(p, sizeof p, "%s", arcpath);
             load(p);
         }
-        refresh();
     }
-    bar.until = sys_ticks() + 800;
-    layout();
-    zx_dirty = ZX_ALL;
+    refresh();
 }
 static char self[] = "/bin/" ME;
 static void extract_to(const char *dest)
@@ -703,7 +720,7 @@ static void extract_to(const char *dest)
     char **v;
     int n = chosen(&v), all = 1;
     for (int i = 0; i < nr; i++) if (mark[i]) all = 0;
-    if (T.sel < 0) n = 0;
+    if (sel() < 0) n = 0;
     if (all) { free_list(v, n); n = 0; v = 0; }    /* nothing marked: everything */
     char **av = calloc((u32)n + 8, sizeof *av);
     if (!av) { free_list(v, n); return; }
@@ -731,64 +748,44 @@ static void ask_extract(void)
         else if (strcmp(first, t)) one = 0;
     }
     default_dest(arcpath, one, d, sizeof d);
-    zx_field_set(&destf, d);
-    zx_bar_set(&bar, ZXI_ASK, "Extract into");
-    bar.until = 0;
-    bar.field = &destf;
-    destf.focus = 1;
-    bar.btn[0] = "Cancel"; bar.btn[1] = "Extract"; bar.nbtn = 2;
-    ask = 1;
-    layout();
-    zx_dirty = ZX_ALL;
+    q_show(1, "Extract into", d, "Extract");
 }
 static void add_paths(char **p, int n)
 {
-    if (!have_arc) {                    /* a new archive: its name asked */
-        char d[ZPATH_MAX];
-        snprintf(d, sizeof d, "%s", p[0]);
-        char *s = strrchr(d, '/');
-        if (s && s != d) *s = 0;
-        u32 l = strlen(d);
-        snprintf(d + l, sizeof d - l, "/%s.zip", n == 1 ? base(p[0]) : "Archive");
-        zx_field_set(&namef, d);
-        zx_bar_set(&bar, ZXI_ASK, n == 1 ? "New archive of 1 item:" : "New archive of %d items:", n);
-        bar.until = 0;
-        bar.field = &namef;
-        namef.focus = 1;
-        bar.btn[0] = "Cancel"; bar.btn[1] = "Make"; bar.nbtn = 2;
-        ask = 2;
-    } else if (!az_writable(A.kind)) {
-        char d[ZPATH_MAX];
-        snprintf(d, sizeof d, "%s", arcpath);
-        char *dot = strrchr(d, '.');
-        if (dot && dot > strrchr(d, '/')) *dot = 0;
-        snprintf(d + strlen(d), sizeof d - strlen(d), ".zip");
-        zx_field_set(&namef, d);
-        zx_bar_set(&bar, ZXI_ASK, "%s archives are read only. Make a zip:", az_kind_word(A.kind));
-        bar.until = 0;
-        bar.field = &namef;
-        namef.focus = 1;
-        bar.btn[0] = "Cancel"; bar.btn[1] = "Make"; bar.nbtn = 2;
-        ask = 2;
-    } else {
-        char **av = calloc((u32)n + 6, sizeof *av);
-        if (!av) return;
-        int k = 0;
-        av[k++] = self; av[k++] = "-a"; av[k++] = arcpath; av[k++] = "-P";
-        for (int i = 0; i < n; i++) av[k++] = p[i];
-        av[k] = 0;
-        char w[80];
-        snprintf(w, sizeof w, "Adding %d item%s", n, n == 1 ? "" : "s");
-        start_job(2, av, w);
-        free(av);
+    if (!have_arc || !az_writable(A.kind)) {    /* a new archive (or a zip in place of a read-only kind): its name */
+        char d[ZPATH_MAX], t[120];
+        if (!have_arc) {
+            snprintf(d, sizeof d, "%s", p[0]);
+            char *s = strrchr(d, '/');
+            if (s && s != d) *s = 0;
+            u32 l = strlen(d);
+            snprintf(d + l, sizeof d - l, "/%s.zip", n == 1 ? base(p[0]) : "Archive");
+            if (n == 1) snprintf(t, sizeof t, "New archive of 1 item:");
+            else snprintf(t, sizeof t, "New archive of %d items:", n);
+        } else {
+            snprintf(d, sizeof d, "%s", arcpath);
+            char *dot = strrchr(d, '.');
+            if (dot && dot > strrchr(d, '/')) *dot = 0;
+            snprintf(d + strlen(d), sizeof d - strlen(d), ".zip");
+            snprintf(t, sizeof t, "%s archives are read only. Make a zip:", az_kind_word(A.kind));
+        }
+        free_list(pending, npending);
+        pending = calloc((u32)n + 1, sizeof *pending);
+        npending = 0;
+        for (int i = 0; pending && i < n; i++) if ((pending[npending] = strdup(p[i]))) npending++;
+        q_show(2, t, d, "Make");
         return;
     }
-    free_list(pending, npending);
-    pending = calloc((u32)n + 1, sizeof *pending);
-    npending = 0;
-    for (int i = 0; pending && i < n; i++) if ((pending[npending] = strdup(p[i]))) npending++;
-    layout();
-    zx_dirty = ZX_ALL;
+    char **av = calloc((u32)n + 6, sizeof *av);
+    if (!av) return;
+    int k = 0;
+    av[k++] = self; av[k++] = "-a"; av[k++] = arcpath; av[k++] = "-P";
+    for (int i = 0; i < n; i++) av[k++] = p[i];
+    av[k] = 0;
+    char w[80];
+    snprintf(w, sizeof w, "Adding %d item%s", n, n == 1 ? "" : "s");
+    start_job(2, av, w);
+    free(av);
 }
 static void make_new(const char *name)
 {
@@ -805,30 +802,28 @@ static void make_new(const char *name)
 }
 static void remove_chosen(void)
 {
-    if (!have_arc || !az_writable(A.kind) || T.sel < 0) return;
+    if (!have_arc || !az_writable(A.kind) || sel() < 0) return;
     char **v;
     int n = chosen(&v);
     if (!n) { free(v); return; }
     free_list(pending, npending);
     pending = v;
     npending = n;
-    if (n == 1) zx_bar_set(&bar, ZXI_ASK, "Remove %s from the archive?", base(v[0]));
-    else zx_bar_set(&bar, ZXI_ASK, "Remove %d items from the archive?", n);
-    bar.until = 0;
-    bar.btn[0] = "Cancel"; bar.btn[1] = "Remove"; bar.nbtn = 2;
-    ask = 4;
-    layout();
-    zx_dirty = ZX_ALL;
+    char t[120];
+    if (n == 1) snprintf(t, sizeof t, "Remove %s from the archive?", base(v[0]));
+    else snprintf(t, sizeof t, "Remove %d items from the archive?", n);
+    q_show(4, t, 0, "Remove");
 }
-static void bar_answer(int b)
+static void q_answer(int ok)
 {
     int a = ask;
-    ask = 0;
-    bar.field = 0;
-    bar.kind = 0;
-    if (a == 1 && b == 1) extract_to(destf.e.b);
-    else if (a == 2 && b == 1) make_new(namef.e.b);
-    else if (a == 4 && b == 1) {
+    char p[ZPATH_MAX];
+    snprintf(p, sizeof p, "%s", qbuf);
+    q_hide();
+    if (!ok) return;
+    if (a == 1) extract_to(p);
+    else if (a == 2) make_new(p);
+    else if (a == 4) {
         char **av = calloc((u32)npending + 6, sizeof *av);
         if (av) {
             int k = 0;
@@ -839,8 +834,6 @@ static void bar_answer(int b)
             free(av);
         }
     }
-    layout();
-    zx_dirty = ZX_ALL;
 }
 
 /* ---- members out: the drag cache, opening one ---- */
@@ -902,17 +895,18 @@ static int take_out(char **v, int n, const char *sub, char *paths, u32 room)
     }
     return g.nfail ? -EIO : 0;
 }
-static int drag_h, press_r = -1, press_x, press_y;
-static void drag_out(void)
+static void drag_out_row(struct zt_w *tw, int r)    /* the kit's table: a row dragged out (D112) */
 {
+    (void)tw; (void)r;
+    if (busy()) return;
     char **v;
     int n = chosen(&v);
     if (!n) { free(v); return; }
     char *paths = malloc(DPY_DNDMAX);
     u32 t0 = sys_hrtime();
-    int r = paths ? take_out(v, n, "drag", paths, DPY_DNDMAX) : -ENOMEM;
-    zx_say_verbose("drag: %d items taken out in %u ms: %d", n, (sys_hrtime() - t0) / 709u, r);
-    if (!r) {
+    int e = paths ? take_out(v, n, "drag", paths, DPY_DNDMAX) : -ENOMEM;
+    zx_say_verbose("drag: %d items taken out in %u ms: %d", n, (sys_hrtime() - t0) / 709u, e);
+    if (!e) {
         struct dpydnd q;
         memset(&q, 0, sizeof q);
         q.size = sizeof q;
@@ -924,41 +918,39 @@ static void drag_out(void)
         strcpy(q.type, DND_PATHS);
         q.data = (unsigned)paths;
         q.len = strlen(paths);
-        r = dpy_call(DPY_DND, DND_START, (unsigned)&q, 0, 0);
-        drag_h = r > 0 ? r : 0;
-        zx_say_verbose("drag %d items: %d", n, r);
-        if (r == -EBUSY) zx_bar_set(&bar, ZXI_INFO, "Ready: drag again (the button was let go while they were taken out)");
-        else if (r < 0) zx_bar_set(&bar, ZXI_ERR, "drag: %s", zstrerror(r) ? zstrerror(r) : "refused");
+        e = dpy_call(DPY_DND, DND_START, (unsigned)&q, 0, 0);
+        zx_say_verbose("drag %d items: %d", n, e);
+        if (e == -EBUSY) info(ZTI_INFO, 600, "Ready: drag again (the button was let go while they were taken out)");
+        else if (e < 0) info(ZTI_ERROR, 0, "drag: %s", zstrerror(e) ? zstrerror(e) : "refused");
     } else
-        zx_bar_set(&bar, ZXI_ERR, "Could not take them out: %s", az_err(r));
+        info(ZTI_ERROR, 0, "Could not take them out: %s", az_err(e));
     free(paths);
     free_list(v, n);
-    layout();
-    zx_dirty = ZX_ALL;
 }
 static void open_member(void)
 {
-    if (T.sel < 0 || T.sel >= nr) return;
-    if (R[T.sel].dir) {
+    int s = sel();
+    if (s < 0) return;
+    if (R[s].dir) {
         char d[256];
-        snprintf(d, sizeof d, "%s%s%.*s", cwd, cwd[0] ? "/" : "", R[T.sel].nlen, R[T.sel].name);
+        snprintf(d, sizeof d, "%s%s%.*s", cwd, cwd[0] ? "/" : "", R[s].nlen, R[s].name);
         go_in(d);
         return;
     }
     char *v[1];
     char nmb[300];
-    snprintf(nmb, sizeof nmb, "%s%s%.*s", cwd, cwd[0] ? "/" : "", R[T.sel].nlen, R[T.sel].name);
+    snprintf(nmb, sizeof nmb, "%s%s%.*s", cwd, cwd[0] ? "/" : "", R[s].nlen, R[s].name);
     v[0] = nmb;
     char paths[ZPATH_MAX + 4];
     int r = take_out(v, 1, "open", paths, sizeof paths);
-    if (r) { zx_bar_set(&bar, ZXI_ERR, "%s: %s", base(nmb), az_err(r)); layout(); zx_dirty = ZX_ALL; return; }
+    if (r) { info(ZTI_ERROR, 0, "%s: %s", base(nmb), az_err(r)); return; }
     paths[strlen(paths) - 1] = 0;
     char *av[] = { "/bin/zenith-files", "-o", paths, 0 };
     int pid = sys_spawn(av[0], av, 0);
     zx_say_verbose("open %s: %d", paths, pid);
 }
 
-/* ---- keys and the mouse ---- */
+/* ---- keys, buttons, the menu ---- */
 enum { A_NONE, A_OPEN, A_NEW, A_EXTRACT, A_ADD, A_REMOVE, A_FIND, A_ENTER, A_UP, A_MARK, A_ALL, A_HELP, A_QUIT, A_CANCEL, A_N };
 static const char *const actname[A_N] = { "none", "open", "new", "extract", "add", "remove", "find", "enter", "up",
                                           "mark", "mark-all", "help", "quit", "cancel" };
@@ -979,7 +971,7 @@ static void chose_open(const char *p)
 {
     if (!p) return;
     cwd[0] = 0;
-    if (load(p)) zx_bar_set(&bar, ZXI_ERR, "%s: %s", base(p), listerr);
+    if (load(p)) info(ZTI_ERROR, 0, "%s: %s", base(p), listerr);
     refresh();
 }
 static void chose_add(const char *p)
@@ -987,12 +979,10 @@ static void chose_add(const char *p)
     if (!p) return;
     char *v[1] = { (char *)p };
     add_paths(v, 1);
-    layout();
-    zx_dirty = ZX_ALL;
 }
 static void act(int a)
 {
-    int busy = job.pid && !job.done;
+    int b = busy(), s = sel();
     switch (a) {
     case A_OPEN: {                      /* the kit's file chooser (D70 stage 13) */
         char d[ZPATH_MAX];
@@ -1001,162 +991,80 @@ static void act(int a)
         break;
     }
     case A_NEW:
-        zx_bar_set(&bar, ZXI_INFO, "Drop files here to make a new archive");
-        bar.until = sys_ticks() + 600; close_arc(); arcpath[0] = 0; cwd[0] = 0; refresh();
+        info(ZTI_INFO, 600, "Drop files here to make a new archive");
+        close_arc(); arcpath[0] = 0; cwd[0] = 0; refresh();
         break;
-    case A_EXTRACT: if (!busy) ask_extract(); break;
+    case A_EXTRACT: if (!b) ask_extract(); break;
     case A_ADD: {                       /* a file chosen (several: drop them on the window) */
-        if (busy) break;
+        if (b) break;
         char d[ZPATH_MAX];
         here_dir(d, sizeof d);
         zt_choose("Add to the archive", d, 0, 0, chose_add);
         break;
     }
-    case A_REMOVE: if (!busy) remove_chosen(); break;
-    case A_FIND: search_focus = 1; zx_dirty |= D_HEAD; break;
+    case A_REMOVE: if (!b) remove_chosen(); break;
+    case A_FIND: win->focus = search_f; zt_draw(search_f); break;
     case A_ENTER: open_member(); break;
     case A_UP: if (cwd[0]) go_up(); break;
-    case A_MARK: if (T.sel >= 0 && T.sel < nr) { mark[T.sel] ^= 1; if (T.sel < nr - 1) T.sel++; zx_table_show(&T); } break;
-    case A_ALL: { int any = 0; for (int i = 0; i < nr; i++) any |= !mark[i]; for (int i = 0; i < nr; i++) mark[i] = (u8)any; } break;
-    case A_HELP:
-        zx_bar_set(&bar, ZXI_INFO, "Return opens, Backspace goes up, Space marks, Ctrl+E extracts, Del removes, drop files to add");
-        bar.until = sys_ticks() + 1200;
-        break;
-    case A_QUIT: zx_quit = 1; break;
+    case A_MARK: if (s >= 0) { mark[s] ^= 1; if (s < nr - 1) zt_set(table, s + 1); zt_draw(table); set_status(); } break;
+    case A_ALL: { int any = 0; for (int i = 0; i < nr; i++) any |= !mark[i]; for (int i = 0; i < nr; i++) mark[i] = (u8)any; zt_draw(table); set_status(); } break;
+    case A_HELP: info(ZTI_INFO, 1200, "Return opens, Backspace goes up, Space marks, Ctrl+E extracts, Del removes, drop files to add"); break;
+    case A_QUIT: quit = 1; break;
     case A_CANCEL:
-        if (busy) { zrun_stop(&job); zx_bar_set(&bar, ZXI_INFO, "%s: stopped", job_what); }
-        else if (bar.kind == ZXI_ASK) bar_answer(0);
-        else if (bar.kind) bar.kind = 0;
-        else if (search.e.n) { zx_field_set(&search, ""); refresh(); }
+        if (b) { zrun_stop(&job); info(ZTI_INFO, 0, "%s: stopped", job_what); }
+        else if (ask) q_answer(0);
+        else if (bar->text) zt_info(bar, 0, 0, 0, 0, 0);
+        else if (searchbuf[0]) { searchbuf[0] = 0; search_f->len = search_f->cur = 0; zt_draw(search_f); }
+        win->focus = table;
         break;
     }
-    layout();
-    zx_dirty = ZX_ALL;
 }
-static void answer_field(int b)            /* ask 5 (open) and 6 (add) */
+static int prefix;
+static int keyhook(struct dpyev *e)
 {
-    int a = ask;
-    char p[ZPATH_MAX];
-    snprintf(p, sizeof p, "%s", namef.e.b);
-    ask = 0; bar.field = 0; bar.kind = 0;
-    if (b != 1 || !p[0]) { layout(); zx_dirty = ZX_ALL; return; }
-    if (a == 5) {
-        cwd[0] = 0;
-        if (load(p)) zx_bar_set(&bar, ZXI_ERR, "%s: %s", base(p), listerr);
-        refresh();
-    } else {
-        char *v[1] = { p };
-        add_paths(v, 1);
+    if (e->type != EV_KEY || !win || e->win != (unsigned)win->id)
+        return 0;
+    int k = keys_code(e);
+    if (!k) return 0;
+    struct zt_w *f = win->focus;
+    if (f == bar) return 0;
+    if (ask) {                          /* the question: Return answers, Esc cancels; the rest typed */
+        if (k == 13) { q_answer(1); return 1; }
+        if (k == 27) { q_answer(0); return 1; }
+        return 0;
     }
+    if (f == search_f) {
+        if (k == 27 || k == 13 || k == ZK_DOWN) { win->focus = table; zt_draw(search_f); if (k == 27) act(A_CANCEL); return 1; }
+        return 0;
+    }
+    if (f != table && f != 0) return 0; /* (a button or another field focused: the kit's keys) */
+    const struct kbind *b;
+    if (prefix) { b = keys_find(&K, prefix, k); prefix = 0; }
+    else if (keys_prefix(&K, k)) { prefix = k; return 1; }
+    else b = keys_find(&K, k, 0);
+    if (b && b->act) { act(b->act); return 1; }
+    if (k > 32 && k < 127) {            /* typing searches: into the search field */
+        win->focus = search_f;
+        zt_draw(search_f);
+        return 0;
+    }
+    return 0;
 }
-static void key(const struct dpyev *e, int code)
+static void b_new(struct zt_w *w) { (void)w; act(A_NEW); }
+static void b_add(struct zt_w *w) { (void)w; act(A_ADD); }
+static void b_extract(struct zt_w *w) { (void)w; act(A_EXTRACT); }
+static void t_chosen(struct zt_w *w) { (void)w; act(A_ENTER); }
+static void on_menu(struct zt_win *w, int m, int item)
 {
-    (void)e;
-    if (bar.field) {
-        struct zx_field *f = bar.field;
-        if (code == 13) { if (ask >= 5) answer_field(1); else bar_answer(bar.nbtn - 1); return; }
-        if (code == 27) { if (ask >= 5) answer_field(0); else bar_answer(0); return; }
-        zx_field_key(f, code);
-        zx_dirty |= D_BAR;
-        return;
-    }
-    if (bar.kind == ZXI_ASK && (code == 13 || code == 27)) { bar_answer(code == 13 ? bar.nbtn - 1 : 0); return; }
-    if (search_focus) {
-        if (code == 27 || code == 13 || code == KM_DOWN) { search_focus = 0; zx_dirty |= D_HEAD; if (code == 27) act(A_CANCEL); return; }
-        int r = zx_field_key(&search, code);
-        if (r == ZLED_MORE) refresh();
-        if (r != ZLED_OTHER) return;
-    }
-    if (zx_table_key(&T, code)) { zx_dirty |= D_TABLE | D_STATUS; return; }
-    int a = zx_action(&K, code);
-    if (a) { act(a); return; }
-    if (code > 32 && code < 127 && search.w) { search_focus = 1; zx_field_key(&search, code); refresh(); }
+    (void)w;
+    static const u8 map[2][6] = { { A_OPEN, A_NEW, A_EXTRACT, A_ADD, A_REMOVE, A_QUIT }, { A_FIND, A_MARK, A_ALL, A_UP, A_HELP } };
+    if (m >= 0 && m < 2 && item >= 0 && item < 6 && map[m][item]) act(map[m][item]);
 }
-static int hit(int x, int y)
+static void on_close(struct zt_win *w) { (void)w; quit = 1; }
+static void on_drop(struct zt_win *w, const char *paths)
 {
-    int ch = zt_th.control;
-    if (y < hh) {
-        if (y < search.y || y >= search.y + ch) return -1;
-        if (x >= ex_bx && x < ex_bx + bw_ex) return 1;
-        if (x >= add_bx && x < add_bx + bw_add) return 2;
-        if (x >= new_bx && x < new_bx + bw_new) return 3;
-        if (search.w && x >= search.x && x < search.x + search.w) return 4;
-        return -1;
-    }
-    if (ph && y >= T.y - ph && y < T.y)
-        for (int k = 0; k < nparts; k++) if (x >= pxs[k] && x < pxs[k] + pws[k]) return 20 + k;
-    return -1;
-}
-static int downh = -1;
-static void button(const struct dpyev *e)
-{
-    if ((e->code & 0x7F) != 1) return;
-    int x = e->x, y = e->y, h = hit(x, y), b;
-    if (e->code & 0x80) {
-        press_r = -1;
-        if (T.sb.drag) { T.sb.drag = 0; zx_dirty |= D_TABLE; }
-        if (bar.down >= 0) {
-            int k = zx_bar_at(&bar, x, y), was = bar.down;
-            bar.down = -1;
-            if (k == was) { if (ask >= 5) answer_field(k); else bar_answer(k); }
-            zx_dirty = ZX_ALL;
-            return;
-        }
-        int was = downh;
-        downh = -1;
-        if (h != was) return;
-        if (h == 1) act(A_EXTRACT);
-        else if (h == 2) act(A_ADD);
-        else if (h == 3) act(A_NEW);
-        else if (h >= 20) {
-            int k = h - 20;
-            if (k == 0) go_in("");
-            else { char d[256]; snprintf(d, sizeof d, "%.*s", pcut[k], cwd); go_in(d); }
-        }
-        return;
-    }
-    if ((b = zx_bar_at(&bar, x, y)) >= 0) { bar.down = b; zx_dirty |= D_BAR; return; }
-    if (bar.field && x >= bar.field->x && x < bar.field->x + bar.field->w && y >= bar.field->y && y < bar.field->y + bar.field->h) {
-        zx_field_click(bar.field, x);
-        zx_dirty |= D_BAR;
-        return;
-    }
-    downh = h;
-    search_focus = h == 4;
-    if (h == 4) zx_field_click(&search, x);
-    zx_dirty |= D_HEAD;
-    if (h >= 0) return;
-    int hd = zx_table_head_at(&T, x, y);
-    if (hd >= 0 && hd != 2) { if (sortcol == hd) sortdesc = !sortdesc; else { sortcol = hd; sortdesc = 0; } refresh(); return; }
-    if (zx_scroll_press(&T.sb, x, y)) { T.top = T.sb.pos; zx_dirty |= D_TABLE; return; }
-    int r = zx_table_at(&T, x, y);
-    if (r >= 0) {
-        if (e->qual & (GQ_CTRL)) mark[r] ^= 1;
-        T.sel = r;
-        press_r = r; press_x = x; press_y = y;
-        zx_dirty |= D_TABLE | D_STATUS;
-        if (e->arg == 2) act(A_ENTER);
-    }
-}
-static void motion(const struct dpyev *e)
-{
-    if (T.sb.drag) { if (zx_scroll_motion(&T.sb, e->y)) { T.top = T.sb.pos; zx_dirty |= D_TABLE; } return; }
-    if (press_r >= 0 && (e->qual & GQ_LBUTTON) && !drag_h && !(job.pid && !job.done) &&
-        (e->x - press_x > 4 * U || press_x - e->x > 4 * U || e->y - press_y > 4 * U || press_y - e->y > 4 * U)) {
-        press_r = -1;
-        drag_out();
-        return;
-    }
-    int h = hit(e->x, e->y);
-    if (h != hot) { hot = h; zx_dirty |= D_HEAD; }
-    int bh = zx_bar_at(&bar, e->x, e->y);
-    if (bh != bar.hot) { bar.hot = bh; zx_dirty |= D_BAR; }
-    int r = zx_table_at(&T, e->x, e->y);
-    if (r != T.hot && nr) { int o = T.hot; T.hot = r; zx_table_row(&T, o); zx_table_row(&T, r); }
-}
-static void drop(const char *paths)
-{
-    if (job.pid && !job.done) { zx_bar_set(&bar, ZXI_ERR, "%s is still running", job_what); return; }
+    (void)w;
+    if (busy()) { info(ZTI_ERROR, 0, "%s is still running", job_what); return; }
     char **v = 0;
     int n = 0, cap = 0;
     for (const char *l = paths, *nl; *l; l = nl + 1) {
@@ -1168,32 +1076,25 @@ static void drop(const char *paths)
     zx_say_verbose("drop of %d paths", n);
     if (n == 1 && !have_arc && az_kind_by_name(v[0]) != AZ_NONE && !is_dir(v[0])) {   /* an archive dropped: opened */
         cwd[0] = 0;
-        if (load(v[0])) zx_bar_set(&bar, ZXI_ERR, "%s: %s", base(v[0]), listerr);
+        if (load(v[0])) info(ZTI_ERROR, 0, "%s: %s", base(v[0]), listerr);
         refresh();
     } else if (n)
         add_paths(v, n);
     free_list(v, n);
 }
-static void menu(int m, int item)
-{
-    static const u8 map[2][6] = { { A_OPEN, A_NEW, A_EXTRACT, A_ADD, A_REMOVE, A_QUIT }, { A_FIND, A_MARK, A_ALL, A_UP, A_HELP } };
-    if (m >= 0 && m < 2 && item >= 0 && item < 6 && map[m][item]) act(map[m][item]);
-}
-static int lastbar;
 static void idle(void)
 {
-    if (job.pid && !job.done) {
-        if (zrun_poll(&job)) zx_dirty |= D_STATUS;
+    if (busy()) {
+        zrun_poll(&job);
         if (job.done) job_end();
     }
-    if (zx_bar_tick(&bar) || (bar.kind != 0) != lastbar) { lastbar = bar.kind != 0; layout(); zx_dirty = ZX_ALL; }
+    if (strcmp(searchbuf, searched)) { snprintf(searched, sizeof searched, "%s", searchbuf); refresh(); }
 }
 static void setting(const char *k, const char *v)
 {
     if (!strcmp(k, "sort")) { sortcol = atoi(v); if (sortcol < 0 || sortcol > 3 || sortcol == 2) sortcol = 0; }
     if (!strcmp(k, "sort-desc")) sortdesc = atoi(v) != 0;
 }
-static struct zx_app app = { ME, "Archives", 0, 0, 0, 0, layout, draw, key, button, motion, menu, drop, idle, setting };
 
 int main(int argc, char **argv)
 {
@@ -1225,46 +1126,96 @@ int main(int argc, char **argv)
     }
     if (argc - a > 1) zusage(USAGE);
     u32 t0 = sys_hrtime();
-    zx_field_init(&search, "", "Search");
-    zx_field_init(&destf, "", "Folder");
-    zx_field_init(&namef, "", "Path");
-    zx_field_init(&pass, "", "Password");
-    app.w = 170 * 4;
-    app.h = 110 * 4;
-    app.minw = 90 * 4;
-    app.minh = 50 * 4;
-    if (zx_open(&app, ax, ay, ww, wh) < 0) return 1;
-    zx_keys(&K, defaults, sizeof defaults - 1);
-    static const char m[] = "Archive\tOpen...\tNew\tExtract...\tAdd...\tRemove\tQuit\n"
-                            "Edit\tFind\tMark\tMark all\tUp a folder\tKeys\n";
-    dpy_menu(zx_win, m, (int)sizeof m - 1);
+    if (zt_open(ME) < 0) { dprintf(2, "%s: %s\n", ME, zwhy("no desktop")); return 1; }
+    int u = zt_th.unit, sw = 170 * u, sh = 110 * u;
+    zx_kit_app(ME, setting, &sw, &sh);
+    if (ww <= 0) ww = sw;
+    if (wh <= 0) wh = sh;
+    if (keys_load(&K, defaults, sizeof defaults - 1, ME) && zx_verbose) dprintf(1, "%s: wrote ~/.config/%s/keys\n", ME, ME);
+    if (K.bad[0]) dprintf(2, "%s: %s\n", ME, K.bad);
+
+    struct zt_w *root = zt_vbox(), *head = zt_add(root, zt_hbox()), *tb = zt_add(head, zt_vbox());
+    tb->flags |= ZWF_GROW;
+    title_l = zt_add(tb, zt_label("No archive"));
+    info_l = zt_add(tb, zt_label(""));
+    info_l->flags |= ZWF_SMALL | ZWF_DIM;
+    search_f = zt_add(head, zt_field(searchbuf, sizeof searchbuf, 0));
+    search_f->sw = (short)(44 * u);
+    if (ww < 120 * u) search_f->flags |= ZWF_HIDE;
+    new_b = zt_add(head, zt_button("New", b_new));
+    add_b = zt_add(head, zt_button("Add", b_add));
+    ex_b = zt_add(head, zt_button("Extract", b_extract));
+    ex_b->flags |= ZWF_DEFAULT;
+    bar = zt_add(root, zt_infobar());
+    qrow = zt_add(root, zt_hbox());
+    qrow->flags |= ZWF_HIDE | ZWF_FILL;
+    q_l = zt_add(qrow, zt_label(""));
+    q_f = zt_add(qrow, zt_field(qbuf, sizeof qbuf, q_enter));
+    q_f->flags |= ZWF_GROW;
+    zt_add(qrow, zt_button("Cancel", q_cancelb));
+    q_ok = zt_add(qrow, zt_button("Extract", q_okb));
+    pathrow = zt_add(root, zt_hbox());
+    pathrow->flags |= ZWF_HIDE;
+    for (int k = 0; k < 16; k++) {
+        sep_l[k] = zt_add(pathrow, zt_label(">"));
+        sep_l[k]->flags |= ZWF_DIM | ZWF_HIDE;
+        crumb[k] = zt_add(pathrow, zt_button("", crumb_pressed));
+        crumb[k]->flags |= ZWF_HIDE;
+    }
+    table = zt_add(root, zt_table(cols, 4, 0, cell, t_chosen));
+    table->flags |= ZWF_GROW | ZWF_FILL;
+    table->colour = colour;
+    table->icon = icon;
+    table->sort = t_sort;
+    table->mark = t_mark;
+    table->marked = t_marked;
+    table->dragout = drag_out_row;
+    empty_l = zt_add(root, zt_label(""));
+    empty_l->flags |= ZWF_DIM | ZWF_HIDE;
+    hint_l = zt_add(root, zt_label("zip, tar, tar.gz and gz are made and changed; LhA and LZX are read."));
+    hint_l->flags |= ZWF_SMALL | ZWF_DIM | ZWF_HIDE;
+    struct zt_w *st = zt_add(root, zt_hbox());
+    st->flags |= ZWF_FILL;
+    stat_l = zt_add(st, zt_label(""));
+    stat_l->flags |= ZWF_SMALL | ZWF_DIM | ZWF_GROW;
+    prog = zt_add(st, zt_progress(0, 1));
+    prog->flags |= ZWF_HIDE;
+    prog->sw = (short)(ww / 3);
+
+    win = zt_window_at("Archives", root, ax, ay, ww, wh);
+    if (!win) { dprintf(2, "%s: %s\n", ME, zwhy("no window")); zt_end(); return 1; }
+    win->menu = on_menu;
+    win->close = on_close;
+    win->focus = table;
+    zt_event_hook = keyhook;
+    zt_accept_drops(win, on_drop);
+    zt_menu(win, "Archive\tOpen...\tNew\tExtract...\tAdd...\tRemove\tQuit\nEdit\tFind\tMark\tMark all\tUp a folder\tKeys\n");
     cache_dir();
     char d[ZPATH_MAX];                  /* the drag cache of an earlier run goes */
     snprintf(d, sizeof d, "%s/drag", cache);
     rm_tree(d, 0);
     snprintf(d, sizeof d, "%s/open", cache);
     rm_tree(d, 0);
-    layout();
-    zx_step(0, 0, 0);
+    refresh();
+    zt_step(0);
     zx_say_verbose("shown in %u ms", (sys_hrtime() - t0) / 709u);
     if (a < argc) {
         char p[ZPATH_MAX];
         if (argv[a][0] != '/' && sys_getcwd(p, sizeof p) >= 0) { u32 l = strlen(p); snprintf(p + l, sizeof p - l, "/%s", argv[a]); }
         else snprintf(p, sizeof p, "%s", argv[a]);
-        if (load(p)) zx_bar_set(&bar, ZXI_ERR, "%s: %s", base(p), listerr);
+        if (load(p)) info(ZTI_ERROR, 0, "%s: %s", base(p), listerr);
         refresh();
         zx_say_verbose("listed in %u ms", (sys_hrtime() - t0) / 709u);
     }
-    for (;;) {
-        int fds[1] = { job.out };
-        if (!zx_step(fds, job.pid && !job.done && job.out >= 0 ? 1 : 0, 20)) break;
-    }
-    if (job.pid && !job.done) zrun_stop(&job);
-    char v[8];
-    snprintf(v, sizeof v, "%d", sortcol);
-    zx_setting_set("sort", v);
+    while (!quit && zt_step(20) > 0)
+        idle();
+    if (busy()) zrun_stop(&job);
+    char s[8];
+    snprintf(s, sizeof s, "%d", sortcol);
+    zx_setting_set("sort", s);
     zx_setting_set("sort-desc", sortdesc ? "1" : "0");
+    zx_size_save(ME, win->w, win->h);
     close_arc();
-    zx_end();
+    zt_end();
     return 0;
 }

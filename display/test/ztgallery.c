@@ -62,6 +62,15 @@
  *   endall               (D109) every program "session" and "run" started ends (SIGTERM to its process group, SIGKILL
  *                        after 2 s): the next ztgallery in the same boot starts clean (without it zenith, the
  *                        browser and their display server outlive the gallery)
+ *   look [TAG]           (D112) the look in use: "ztgallery: look unit U control C row R pad P gap G margin M bar B status S
+ *                        scrollbar W fonts NAME/SIZE x7 sum X colours text C window C accent C accent-text C TAG"
+ *   setline LINE...      (D112) a line into the user's settings (its key's lines replaced: "@NAME KEY" for a program's)
+ *   etcline LINE...      (D112) a line added to /etc/zenith; reload: the kit's theme and settings read again (zt_reload)
+ *   hupsession           (D112) SIGHUP to the session "session" started: its settings read again
+ *   lookbg [TAG]         (D112) the background pictures: how each class's is laid, the window's and the group's named
+ *                        by the window manager, their sizes, the panel's colour
+ *   lookstyle [TAG]      (D112) the frames' styles in use, the scroll bars' width, the gap, the margin, whether the
+ *                        button and the field are drawn from the theme's pictures
  *   quit */
 #include "libz.h"
 #include "zt.h"
@@ -955,6 +964,33 @@ static void pixtime(int n)
     settle();
     free(src);
 }
+/* D112 11.16: the card left alone for half a second (the server's show done, drawn(), and nothing changed since), at
+ * most about 5 s: a dump right after a theme change read the screen's first rows while they were still being pushed */
+static u32 card_sum(void)
+{
+    if (!fbrec || !fbrec->base)
+        return 0;
+    const u32 *q = (const u32 *)fbrec->base;
+    u32 n = (u32)fbrec->bpr * fbrec->height / 4, s = 0;
+    for (u32 i = 0; i < n; i += 7)      /* (every 7th word: enough to see a change, cheap on a 68020) */
+        s = s * 31 + q[i];
+    return s;
+}
+static void steady(void)
+{
+    drawn();
+    u32 was = card_sum();
+    for (int k = 0; k < 10; k++) {
+        u32 t = sys_ticks() + 50;
+        while ((int)(sys_ticks() - t) < 0)
+            zt_step(5);
+        drawn();
+        u32 now = card_sum();
+        if (now == was)
+            return;
+        was = now;
+    }
+}
 static void dump(const char *path)
 {
     struct hwfb *was = fbrec;
@@ -996,7 +1032,8 @@ static int theme_set(const char *name)
     if (r >= 0)
         r = zt_theme_publish(&t);
     settle();
-    say("ztgallery: theme %s %d (%s, %d parts found)\n", name, r, zt_th.title, zt_theme_find(&zt_th));
+    say("ztgallery: theme %s %d (%s, %d parts found) centre %d gadgets %d %d %d\n", name, r, zt_th.title,
+        zt_theme_find(&zt_th), t.centre, t.gadx[0], t.gadx[1], t.gadx[2]);
     return r;
 }
 static u32 us_of(u32 t) { return t / 709u * 1000u + t % 709u * 1000u / 709u; }
@@ -1056,6 +1093,7 @@ static void mem(void)
 static char *script;
 static u32 scriptlen;
 static int frame_x, frame_y;            /* (D79) where a program's window was asked to be (its -at X Y) */
+static int session_pid;                 /* (D112: "session"'s, for hupsession) */
 static void command(char *line)
 {
     char *w[10], *p = line;
@@ -1088,8 +1126,8 @@ static void command(char *line)
         if (more && dpy_info(mrow->win->id, &in) == 0) {
             int x = in.ix + more->x + more->w / 2, y = in.iy + more->y + more->h / 2;
             if (w[0][4] == 'p')
-                x = in.ix + more->x + more->w - zt_th.margin - zt_th.pad - 6,     /* (the menu's card: its margin and pad) */
-                y = in.iy + more->y + more->h + 2 + zt_th.margin + zt_th.pad + zt_th.control / 2;
+                x = in.ix + more->x + more->w - zt_lk.margin - zt_th.pad - 6,     /* (the menu's card: its margin and pad) */
+                y = in.iy + more->y + more->h + 2 + zt_lk.margin + zt_th.pad + zt_th.control / 2;
             moveto(x, y); settle();
             mouse_raw(0, 0, 1); settle();
             mouse_raw(0, 0, 0); settle();
@@ -1165,6 +1203,53 @@ static void command(char *line)
         settle();
         say("ztgallery: kitbar %d\n", t);
     }
+    else if (!strcmp(w[0], "look")) {   /* D112: the look in use, as the kit derived it */
+        say("ztgallery: look unit %d control %d row %d pad %d gap %d margin %d bar %d status %d scrollbar %d fonts",
+            zt_th.unit, zt_th.control, zt_th.row, zt_th.pad, zt_th.gap, zt_lk.margin, zt_lk.bar, zt_lk.status,
+            zt_th.scrollbar);
+        for (int i = 0; i < ZF_N; i++)
+            say(" %s/%d", zt_th.font[i].name, zt_th.font[i].size);
+        say(" sum %08x colours text %06x window %06x accent %06x accent-text %06x %s\n", zt_lk.sum, zt_th.col[ZC_TEXT],
+            zt_th.col[ZC_WINDOW], zt_th.col[ZC_ACCENT], zt_th.col[ZC_ACCENT_TEXT], n >= 2 ? w[1] : "");
+    }
+    else if ((!strcmp(w[0], "setline") || !strcmp(w[0], "etcline")) && n >= 3) {
+        char line[160], key[64];        /* D112: a settings line, the user's (its key's lines replaced) or the system's */
+        int k = 0, r;
+        line[0] = 0;
+        for (int i = 1; i < n; i++)
+            k += snprintf(line + k, sizeof line - (u32)k, "%s%s", i > 1 ? " " : "", w[i]);
+        snprintf(key, sizeof key, w[1][0] == '@' ? "%s %s" : "%s", w[1], w[2]);
+        if (w[0][0] == 's') {
+            const char *kp = key, *lp = line;
+            r = zt_settings_lines(&kp, 1, &lp, 1);
+        } else {
+            int fd = sys_open("/etc/zenith", O_WRONLY | O_CREAT | O_APPEND);
+            r = fd < 0 ? fd : sys_write(fd, line, (u32)strlen(line));
+            if (fd >= 0) {
+                sys_write(fd, "\n", 1);
+                sys_close(fd);
+            }
+        }
+        say("ztgallery: %s %s: %d\n", w[0], line, r < 0 ? r : 0);
+    }
+    else if (!strcmp(w[0], "hupsession")) {   /* D112: the session reads its settings again (as zenith-settings asks) */
+        int r = session_pid > 0 ? sys_killsig(session_pid, SIGHUP) : -ESRCH;
+        settle();
+        say("ztgallery: hupsession %d\n", r);
+    }
+    else if (!strcmp(w[0], "reload")) { zt_reload(); settle(); say("ztgallery: reloaded\n"); }
+    else if (!strcmp(w[0], "lookbg")) {        /* D112 step 7: the background pictures: how laid, named, their sizes */
+        int iw = dpy_image_find("zt/bg-window"), ig = dpy_image_find("zt/bg-group");
+        say("ztgallery: lookbg %d %d %d %d %d %d %d named %d %d sizes %dx%d %dx%d panel %06x %s\n", zt_lk.bg[0], zt_lk.bg[1],
+            zt_lk.bg[2], zt_lk.bg[3], zt_lk.bg[4], zt_lk.bg[5], zt_lk.bg[6], iw > 0, ig > 0, zt_lk.bgsz[0][0], zt_lk.bgsz[0][1],
+            zt_lk.bgsz[1][0], zt_lk.bgsz[1][1], zt_th.col[ZC_PANEL], n >= 2 ? w[1] : "");
+    }
+    else if (!strcmp(w[0], "lookstyle")) {     /* D112 step 5: the frames' styles, after the windows were drawn */
+        say("ztgallery: lookstyle %d %d %d %d %d scrollbar %d gap %d margin %d button-picture %d field-picture %d %s stripes %d more %d %d %d\n",
+            zt_lk.style[0], zt_lk.style[1], zt_lk.style[2], zt_lk.style[3], zt_lk.style[4], zt_th.scrollbar, zt_th.gap,
+            zt_lk.margin, zt_th.part[ZP_BUTTON].id != 0, zt_th.part[ZP_FIELD].id != 0, n >= 2 ? w[1] : "", zt_lk.stripes,
+            zt_lk.style[5], zt_lk.style[6], zt_lk.style[7]);
+    }
     else if (!strcmp(w[0], "icons")) {
         icons_win();
         settle();
@@ -1210,6 +1295,7 @@ static void command(char *line)
         char *av[] = { "/bin/zenith", "-v", 0 };
         int pid = sys_spawn("/bin/zenith", av, 0);
         kid_add(pid);
+        session_pid = pid;
         themed = 0;
         /* (at most 120 s: a theme's first decode takes a while on a 14 MHz 68020) */
         for (u32 t0 = sys_ticks(); pid > 0 && !themed && sys_ticks() - t0 < 12000; )
@@ -1248,7 +1334,9 @@ static void command(char *line)
         moveto(in.ix + cbtn[1]->x + cbtn[1]->w / 2, in.iy + cbtn[1]->y + cbtn[1]->h / 2);
         settle();
     } else if (!strcmp(w[0], "away")) { moveto(dpy_w - 40, dpy_h - 40); settle(); } else if (!strcmp(w[0], "wait") && n >= 2) zt_step(atoi(w[1]));
-    else if (!strcmp(w[0], "dump") && n >= 2) { settle(); winfo(); dump(w[1]); }
+    else if (!strcmp(w[0], "dump") && n >= 2) { settle(); winfo(); steady(); dump(w[1]); }  /* (steady: the screen
+                                         * done changing before the card is read: a dump read the card while the
+                                         * server still pushed a theme change's rows onto it, D112 11.16) */
     else if (!strcmp(w[0], "serve") && n >= 3 && strlen(w[1]) < 100) {
         char f[128];
         struct ustat st;
@@ -1305,6 +1393,7 @@ static void command(char *line)
                                                          * channel, 8), at most SECS: another program's drawing waited
                                                          * for (the pretend card's memory read) */
         u32 x = (u32)atoi(w[2]), y = (u32)atoi(w[3]), want = (u32)strtoul(w[4], 0, 16), got = 0;
+        u32 start = sys_ticks();                /* (D120: how long it took, for the browser's start figures) */
         int tol = n >= 6 ? atoi(w[5]) : 8, ok = 0;
         struct hwfb *was = fbrec;
         if ((fbrec && fbrec->base) || (fbrec = card_pic())) {
@@ -1323,7 +1412,8 @@ static void command(char *line)
             }
         }
         fbrec = was;
-        say("ztgallery: waitpixel %u %u %06x: %s (%06x)\n", x, y, want, ok ? "shown" : "not in time", got);
+        say("ztgallery: waitpixel %u %u %06x: %s (%06x) after %u ms\n", x, y, want, ok ? "shown" : "not in time", got,
+            (unsigned)(sys_ticks() - start) * 10u);
     }
     else if ((!strcmp(w[0], "clickin") && n >= 3) || (!strcmp(w[0], "dragin") && n >= 5)) {
         /* D79: click or drag at places inside the focused window (its inside's corner added): a program's widgets */
@@ -1332,6 +1422,22 @@ static void command(char *line)
         for (int i = 0; i < nmw; i++) {
             struct dpyinfo in;
             if (dpy_info(mw[i].id, &in) == 0 && (in.state & WST_FOCUS) && (in.state & WST_SHOWN)) { ox = in.ix; oy = in.iy; }
+        }
+        {   /* D112: the focused window's inside as the server has it (RM_WINS: the session's title bars follow the look,
+             * so the frame's numbers this program read can differ from the frame it got) */
+            static struct dpyrwin rw[24];
+            int port = sys_port_find(DPY_PORTNAME), k;
+            struct umsg m;
+            memset(&m, 0, sizeof m);
+            m.type = DPY_REMOTE;
+            m.a[0] = RM_WINS; m.a[1] = (u32)rw; m.a[2] = 24;
+            k = port >= 0 ? sys_call(port, &m) : -1;
+            for (int i = 0; i < k && i < 24; i++)
+                if ((rw[i].state & WST_FOCUS) && (rw[i].state & WST_SHOWN) && rw[i].kind != WK_BAR) {
+                    ox = rw[i].ix;
+                    oy = rw[i].iy;
+                    break;
+                }
         }
         char b[4][12], *nw[6];
         nw[0] = w[0][0] == 'c' ? "click" : "drag";

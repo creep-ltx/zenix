@@ -1,0 +1,61 @@
+HWCLOCK(8)		Zenix manual
+
+NAME
+    hwclock - read and set the battery clock
+
+SYNOPSIS
+    hwclock [-r | -s | -w] [-v]
+
+DESCRIPTION
+    The Amiga's battery clock (an MSM6242 or an RP5C01) keeps the time
+    while the machine is off. AmigaOS keeps it in local time; Zenix keeps
+    its own clock in UTC. /etc/clock says what the battery clock keeps
+    (local time by default) and the machine's time zone, and hwclock turns
+    one into the other.
+
+        hwclock: the battery clock (MSM6242) says 2026-12-21 04:40:12,
+        local time (Europe/Stockholm): 2026-12-21 03:40:12 UTC; the
+        system clock 2026-12-21 03:40:13 UTC
+
+    The kernel reads the battery clock at boot as if it kept UTC. init
+    runs "hwclock -s" before the network starts: when the battery clock
+    keeps local time and the zone is not UTC, the clock is turned back
+    into UTC, once a boot, while it is still the battery clock's own time
+    (a time set since, by hand or by sntp(8), is left alone). Its line
+    goes to the kernel log (dmesg).
+
+OPTIONS
+    -r, --show     what the battery clock says and the UTC time it means
+                   (the default)
+    -s, --hctosys  the boot's time from the battery clock's local time
+                   into UTC (init's step; nothing to do: status 0, nothing
+                   said without -v)
+    -w, --systohc  the system's time into the battery clock (root), in
+                   local time when it keeps local time, at the start of a
+                   second; the chip's 12- or 24-hour form and the way it
+                   holds the year are kept, so AmigaOS reads it as before
+    -v             say more: the chip's hours, who set the time this boot
+
+EXIT STATUS
+    0 done (or nothing to do); 1 no battery clock, its digits are no time,
+    not root (-w), or the clock refused; 2 wrong arguments.
+
+FILES
+    /etc/clock     the machine's time settings, "setting value" lines:
+                   time-zone NAME or a POSIX TZ rule (UTC), daylight-saving
+                   auto|on|off (auto), battery-clock local|utc (local).
+                   zenith-settings(1) writes it (Date & time, as root).
+
+NOTES
+    The battery clock's two year digits cover 1978-2077. In the autumn
+    hour that comes twice a boot takes the first (summer time); a boot
+    then may be an hour off until sntp(8) sets the clock. Writing the
+    battery clock was not yet tried on a real Amiga (FS-UAE ignores
+    writes to it); reading is verified in FS-UAE.
+
+EXAMPLES
+    hwclock
+    echo 'time-zone Europe/Stockholm' >> /etc/clock
+
+SEE ALSO
+    date(1), sntp(8), init(8), zenith-settings(1)

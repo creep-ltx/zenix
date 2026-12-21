@@ -9,7 +9,9 @@
  *   Keyboard    the keymap and the key repeat through /bin/keymap (CON_KEYMAP; root's /etc/keymap)
  *   Mouse       ~/.config/zdesk/mouse (root: /etc/zdesk/mouse), mouseprefs' file, applied at once (DPY_MOUSE)
  *   Date & time the panel's clock (D73: the date, 12/24 hours, seconds, week numbers, the week's first day, the time
- *               zone: ~/.config/zenith/settings), the system clock (root: SYS_settime), /etc/sntp's servers, sntp
+ *               zone and (D121) daylight saving: ~/.config/zenith/settings; root's also /etc/clock, the machine's), the
+ *               system clock (root: SYS_settime, hwclock -w), the battery clock's local time or UTC (/etc/clock), the
+ *               time servers (/etc/sntp: servers, sync, every, write-battery-clock), sntp
  *   Sound, Network, Users: what the system has (read; root may name the machine)
  *   Passwords   (D75) the keyring's saved passwords: service, user, host (never a password), Remove; a keyring made
  *               with an older password opened with it, or a new one started (user/zkr.c, /sbin/keyringd)
@@ -25,6 +27,7 @@
 #include "../imgload.h"
 #include "../zenith/zclock.h"
 #include "../../user/zkr.h"
+#include "../../net/sntp/sntp.h"
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -168,7 +171,7 @@ static const struct { const char *name, *icon, *words, *sub; } panes[NP] = {
     { "Display", "screen", "screen mode size resolution depth bits card monitor", "The graphics card's picture" },
     { "Keyboard", "terminal", "keymap layout language repeat delay rate keys", "The keymap and the key repeat" },
     { "Mouse", "mouse", "pointer speed acceleration buttons left hand double click", "Speed, buttons, double-click" },
-    { "Date & time", "info", "clock date time zone sntp network time server week calendar hours seconds panel", "The clock and the time servers" },
+    { "Date & time", "info", "clock date time zone sntp ntp network time server sync week calendar hours seconds panel daylight saving summer dst battery rtc", "The clock, daylight saving, the time servers" },
     { "Sound", "sound", "audio volume beep speaker", "Paula's sound" },
     { "Network", "network", "ethernet ip address name host dns interface wifi", "The machine's name and its network" },
     { "Users", "home", "account password user group login", "Who uses this Amiga" },
@@ -184,7 +187,9 @@ enum { I_NONE, I_THEME, I_ACCENT, I_WALLKIND, I_WALLCOL, I_WALLPATH, I_WALLFIT, 
        I_MSPEED, I_MACC, I_MBUTTONS, I_MDCLICK, I_MTEST, I_DATE, I_TIME, I_SETCLOCK, I_SNTP, I_SNTPNOW, I_BEEP,
        I_HOSTNAME, I_PASSWD, I_STARTADD, I_STARTDEL, I_UNDO, I_CLOCK,
        I_TZ, I_CDATE, I_CORDER, I_CHOURS, I_CSECS, I_CWEEK, I_WSTART,     /* (D73: the clock's) */
-       I_KRDEL, I_KROLD, I_KRNEW };                                       /* (D75: the keyring's) */
+       I_KRDEL, I_KROLD, I_KRNEW,                                         /* (D75: the keyring's) */
+       I_LOOK,                                                            /* (D112: zenith-look) */
+       I_DST, I_RTCKEEP, I_SYNC, I_EVERY, I_WRTC };                       /* (D121: the time's) */
 struct row {
     u8 kind, id, pane, idx;             /* idx: I_STARTDEL's entry */
     short y, h;                         /* placed in the pane's scrolled content */
@@ -230,7 +235,7 @@ static const u16 speeds[] = { 25, 33, 50, 67, 75, 100, 125, 150, 200, 250, 300, 
 static int dc_state;                    /* the double-click test: 0 waiting, 1 clicked, 2 a double click seen */
 static u32 dc_t;
 /* date and time */
-static char fdate[16], ftime[8], fsntp[64], fhost[32], fadd[96];
+static char fdate[16], ftime[8], fsntp[128], fhost[32], fadd[96];
 /* D75: the keyring's entries as listed (service, user, host; never a password), the old password's field */
 #define NKR 256                         /* the keyring's entries at most (version 2, D110) */
 static struct krent { char svc[32], user[64], host[64]; } *kr;  /* (NKR of them, taken at the first read: 40 KB) */
@@ -258,6 +263,9 @@ static void kr_read(void)
     free(b);
 }
 static struct zc_cfg CC;                /* D73: the clock's settings (zclock.h), read with the pane */
+static struct zc_cfg MC;                /* D121: the machine's (/etc/clock): its zone, daylight saving, battery clock */
+static struct sntp_conf SC;             /* D121: /etc/sntp */
+static const unsigned char everyh[6] = { 0, 1, 3, 6, 12, 24 };
 /* the field being edited (its buffer and room), and its cursor */
 static char *ebuf;
 static int ecap, ecur;
@@ -268,10 +276,11 @@ static void themes_read(void)
     char **names;
     nth = 0;
     const char *h = getenv("HOME");
-    char dirs[2][120];
-    snprintf(dirs[0], sizeof dirs[0], "%s/.config/zenith/themes", h ? h : "/nonexistent");
-    strcpy(dirs[1], "/usr/share/themes");
-    for (int d = 0; d < 2; d++) {
+    char dirs[3][120];                  /* (D112 step 8: the user's themes folder first) */
+    snprintf(dirs[0], sizeof dirs[0], "%s/.local/share/zenith/themes", h ? h : "/nonexistent");
+    snprintf(dirs[1], sizeof dirs[1], "%s/.config/zenith/themes", h ? h : "/nonexistent");
+    strcpy(dirs[2], "/usr/share/themes");
+    for (int d = 0; d < 3; d++) {
         int n = dir_list(dirs[d], &names);
         for (int i = 0; i < n && nth < NTHEME; i++) {
             int dup = 0;
@@ -428,15 +437,14 @@ static void time_fields(void)
     zc_civil(day, &y, &mo, &d);
     snprintf(fdate, sizeof fdate, "%04d-%02d-%02d", y, mo, d);
     snprintf(ftime, sizeof ftime, "%02d:%02d", (int)(sec / 3600), (int)(sec / 60 % 60));
-    fsntp[0] = 0;
+    zc_cfg_default(&MC);                /* (D121: the machine's) */
+    zc_cfg_file(&MC, ZC_CLOCKFILE, 0);
     char *f = zslurp("/etc/sntp", 4096, 0);
-    for (char *l = f, *e; l && *l && !fsntp[0]; l = e) {
-        if ((e = strchr(l, '\n'))) *e++ = 0;
-        char a[16], b[64], *q = word(l, a, sizeof a);
-        if (q && word(q, b, sizeof b) && !strcmp(a, "server"))
-            snprintf(fsntp, sizeof fsntp, "%s", b);
-    }
+    sntp_conf_parse(&SC, f ? f : "", f ? strlen(f) : 0, 0, 0);
     free(f);
+    fsntp[0] = 0;
+    for (int i = 0; i < SC.n; i++)
+        snprintf(fsntp + strlen(fsntp), sizeof fsntp - strlen(fsntp), "%s%s", i ? " " : "", SC.host[i]);
     int fd = sys_open("/etc/hostname", O_RDONLY), n = fd < 0 ? 0 : sys_read(fd, fhost, sizeof fhost - 1);
     if (fd >= 0) sys_close(fd);
     fhost[n > 0 ? n : 0] = 0;
@@ -498,7 +506,7 @@ static void clock_save(int bit)          /* D73: the clock's line of this bit wr
 {
     char l[80];
     const char *key = zc_keys[0], *lines[1] = { l };
-    for (int i = 0; i < 7; i++)
+    for (int i = 0; i < ZC_NKEYS; i++)
         if (bit == 1 << i)
             key = zc_keys[i];
     zc_cfg_out(&CC, bit, l, sizeof l);
@@ -507,6 +515,39 @@ static void clock_save(int bit)          /* D73: the clock's line of this bit wr
         say("~/.config/zenith/settings: %s", zstrerror(r) ? zstrerror(r) : "cannot be written");
     else
         session_hup();
+}
+/* D121: a line of /etc/clock (root's): the machine's zone and daylight saving follow root's choice, the battery clock */
+static void machine_save(int bit)
+{
+    char l[80];
+    const char *key = zc_keys[0], *lines[1] = { l };
+    for (int i = 0; i < ZC_NKEYS; i++)
+        if (bit == 1 << i)
+            key = zc_keys[i];
+    if (bit == ZCK_TZ || bit == ZCK_DST) {
+        snprintf(MC.tzname, sizeof MC.tzname, "%s", CC.tzname);
+        MC.dst = CC.dst;
+    }
+    zc_cfg_out(&MC, bit, l, sizeof l);
+    if (cfg_set(ZC_CLOCKFILE, &key, lines, 1) < 0)
+        say("%s: cannot be written", ZC_CLOCKFILE);
+}
+/* D121: /etc/sntp's lines from SC (the servers, when `servers` is set, from the field) -> 0, -1 (said) */
+static int sntp_save(int servers)
+{
+    char sv[4 * 264], l[3][40];
+    const char *keys[4] = { "sync", "every", "write-battery-clock", "server" }, *lines[4] = { l[0], l[1], l[2], sv };
+    snprintf(l[0], 40, "sync %s", SC.sync ? "on" : "off");
+    snprintf(l[1], 40, "every %d", SC.every);
+    snprintf(l[2], 40, "write-battery-clock %s", SC.wrtc ? "yes" : "no");
+    sv[0] = 0;
+    for (int i = 0; i < SC.n; i++)
+        snprintf(sv + strlen(sv), sizeof sv - strlen(sv), "%sserver %s", i ? "\n" : "", SC.host[i]);
+    if (cfg_set("/etc/sntp", keys, lines, servers && SC.n ? 4 : 3) < 0) {
+        say("/etc/sntp: cannot be written");
+        return -1;
+    }
+    return 0;
 }
 static void mouse_save(void)
 {
@@ -633,6 +674,7 @@ static void build_pane(int p)
         add(RK_CHOICE, I_SCALE, "Interface scale", 0);
         add(RK_TOGGLE, I_SHADOWS, "Soft shadows", 0);
         add(RK_CHOICE, I_DRAG, "Moving windows", 0);
+        add(RK_BUTTON, I_LOOK, "", "More look settings");
         add(RK_BUTTON, I_UNDO, "", "Undo this pane's changes");
         break;
     case P_DISPLAY:
@@ -671,6 +713,14 @@ static void build_pane(int p)
     case P_TIME:
         add(RK_CLOCK, I_CLOCK, "", 0);
         add(RK_SPIN, I_TZ, "Time zone", 0);
+        add(RK_CHOICE, I_DST, "Daylight saving", 0);
+        if (root())
+            add(RK_TEXT, 0, "", "Yours, and the machine's: its battery clock and every user without a zone of their own.");
+        else {
+            static char mz[112];
+            snprintf(mz, sizeof mz, "Yours; the machine's own zone is root's choice: %s.", MC.tzname);
+            add(RK_TEXT, 0, "", mz);
+        }
         add(RK_HEAD, 0, "The panel's clock", 0);
         add(RK_CHOICE, I_CDATE, "Show the date", 0);
         add(RK_CHOICE, I_CORDER, "Day and month", 0);
@@ -678,15 +728,21 @@ static void build_pane(int p)
         add(RK_TOGGLE, I_CSECS, "Seconds", 0);
         add(RK_TOGGLE, I_CWEEK, "Week number", 0);
         add(RK_CHOICE, I_WSTART, "Week starts on", 0);
-        add(RK_TEXT, 0, "", "The zone is the clock's and the calendar's; the system keeps its clock in UTC.");
         add(RK_HEAD, 0, "Set the clock", 0);
         add(RK_FIELD, I_DATE, "Date", 0);
         add(RK_FIELD, I_TIME, "Time", 0);
         add(RK_BUTTON, I_SETCLOCK, "", "Set the clock");
-        add(RK_HEAD, 0, "From the network", 0);
-        add(RK_FIELD, I_SNTP, "Time server", 0);
-        add(RK_BUTTON, I_SNTPNOW, "", "Set it from the network now");
-        add(RK_TEXT, 0, "", root() ? "The server is the first of /etc/sntp (man sntp)." : "Only root sets the clock.");
+        add(RK_HEAD, 0, "Battery clock", 0);
+        add(RK_CHOICE, I_RTCKEEP, "It keeps", 0);
+        add(RK_TEXT, 0, "", "Local time is AmigaOS's way: Zenix turns it into UTC at the start (man hwclock).");
+        add(RK_HEAD, 0, "Time servers", 0);
+        add(RK_TOGGLE, I_SYNC, "Set from the network", 0);
+        add(RK_FIELD, I_SNTP, "Servers", 0);
+        add(RK_SPIN, I_EVERY, "Every", 0);
+        add(RK_TOGGLE, I_WRTC, "Write the battery clock", 0);
+        add(RK_BUTTON, I_SNTPNOW, "", "Sync now");
+        add(RK_TEXT, 0, "", root() ? "Up to four servers, spaces between: the first that answers sets the clock (man sntp)." :
+            "Only root changes the machine's clock and its time servers.");
         break;
     case P_SOUND:
         add(RK_INFO, 0, "Output", "Paula, four 8-bit channels (sndd)");
@@ -903,6 +959,9 @@ static int nvals(int id)
     case I_CDATE: return 3;
     case I_CORDER: case I_CHOURS: case I_CSECS: case I_CWEEK: return 2;
     case I_WSTART: return 3;
+    case I_DST: return 3;
+    case I_RTCKEEP: case I_SYNC: case I_WRTC: return 2;
+    case I_EVERY: return 6;
     }
     return 0;
 }
@@ -958,6 +1017,15 @@ static int getv(int id)
     case I_CSECS: return CC.secs;
     case I_CWEEK: return CC.week;
     case I_WSTART: return CC.wstart == 1 ? 0 : CC.wstart == 0 ? 1 : 2;
+    case I_DST: return CC.dst;
+    case I_RTCKEEP: return MC.rtcutc;
+    case I_SYNC: return SC.sync;
+    case I_WRTC: return SC.wrtc;
+    case I_EVERY: {
+        int best = 0;
+        for (int i = 0; i < 6; i++) if (iabs(everyh[i] - SC.every) < iabs(everyh[best] - SC.every)) best = i;
+        return best;
+    }
     }
     return 0;
 }
@@ -1000,13 +1068,20 @@ static const char *vname(int id, int i, char *b)
     case I_CORDER: return i ? "Dec 15" : "15 Dec";
     case I_CHOURS: return i ? "12-hour" : "24-hour";
     case I_WSTART: { static const char *const ws[3] = { "Monday", "Sunday", "Saturday" }; return ws[i]; }
+    case I_DST: { static const char *const ds[3] = { "Automatic", "Always on", "Off" }; return ds[i]; }
+    case I_RTCKEEP: return i ? "UTC" : "Local time";
+    case I_EVERY:
+        if (!i) return "Only at the start";
+        snprintf(b, 16, "%d hour%s", everyh[i], everyh[i] > 1 ? "s" : "");
+        return b;
     }
     return "";
 }
 static int editable(int id)             /* root's alone: the machine's settings */
 {
     if (id == I_KEYMAP || id == I_RDELAY || id == I_RRATE || id == I_DATE || id == I_TIME || id == I_SETCLOCK ||
-        id == I_SNTP || id == I_SNTPNOW || id == I_HOSTNAME)
+        id == I_SNTP || id == I_SNTPNOW || id == I_HOSTNAME || id == I_RTCKEEP || id == I_SYNC || id == I_EVERY ||
+        id == I_WRTC)
         return root();
     return 1;
 }
@@ -1080,6 +1155,8 @@ static void setv(int id, int v)
         if (v < zc_nzones) {
             zc_cfg_line(&CC, "time-zone", zc_zone_name(v));
             clock_save(ZCK_TZ);
+            if (root())
+                machine_save(ZCK_TZ);   /* (D121: root's zone is the machine's) */
             time_fields();
         }
         break;
@@ -1089,6 +1166,33 @@ static void setv(int id, int v)
     case I_CSECS: CC.secs = (u8)v; clock_save(ZCK_SECS); break;
     case I_CWEEK: CC.week = (u8)v; clock_save(ZCK_WEEK); break;
     case I_WSTART: CC.wstart = (u8)(v == 0 ? 1 : v == 1 ? 0 : 6); clock_save(ZCK_WSTART); break;
+    case I_DST: {
+        static const char *const dn[3] = { "auto", "on", "off" };
+        zc_cfg_line(&CC, "daylight-saving", dn[v]);
+        clock_save(ZCK_DST);
+        if (root())
+            machine_save(ZCK_DST);
+        time_fields();
+        break;
+    }
+    case I_RTCKEEP:
+        MC.rtcutc = (u8)v;
+        machine_save(ZCK_RTC);
+        say(v ? "The battery clock keeps UTC" : "The battery clock keeps local time (%s)", MC.tzname);
+        break;
+    case I_SYNC:
+        SC.sync = v;
+        if (v && !SC.n) {               /* (none named: the pool's general name, D121 3.3) */
+            strcpy(SC.host[0], "pool.ntp.org");
+            SC.n = 1;
+        }
+        if (sntp_save(1) == 0)
+            say(v ? "The clock is set from the network at the start and every %d hours" : "Not from the network",
+                SC.every);
+        time_fields();
+        break;
+    case I_EVERY: SC.every = everyh[v]; sntp_save(0); break;
+    case I_WRTC: SC.wrtc = v; sntp_save(0); break;
     }
 }
 static void undo(void)
@@ -1124,6 +1228,7 @@ static char *field_of(int id, int *cap)
     *cap = 0;
     return 0;
 }
+static void field_warn(void *u, int line, const char *what) { (void)line; (void)what; ++*(int *)u; }
 static void field_done(int id)          /* Return in a field */
 {
     switch (id) {
@@ -1159,13 +1264,27 @@ static void field_done(int id)          /* Return in a field */
     }
     case I_SNTP: {
         if (!root()) { say("Only root changes the time servers"); return; }
-        char l[96];
-        snprintf(l, sizeof l, "server %s", fsntp);
-        const char *k = "server", *ls = l;
-        if (cfg_set("/etc/sntp", &k, &ls, 1) < 0)
-            say("/etc/sntp: cannot be written");
-        else
-            say("Time server %s", fsntp);
+        char t[4 * 264];                /* (the field's names as /etc/sntp lines, read back by sntp's own parser) */
+        int n = 0, bad = 0;
+        t[0] = 0;
+        for (char *p = fsntp; *p; ) {
+            while (*p == ' ' || *p == ',') p++;
+            char *q = p;
+            while (*q && *q != ' ' && *q != ',') q++;
+            if (q > p) { snprintf(t + strlen(t), sizeof t - strlen(t), "server %.*s\n", (int)(q - p), p); n++; }
+            p = q;
+        }
+        struct sntp_conf c;
+        if (sntp_conf_parse(&c, t, strlen(t), field_warn, &bad) != n || bad) {
+            say(n > SNTP_SERVERS ? "At most four servers" : "Not a server's name: letters, digits, dots and dashes");
+            return;
+        }
+        int keep_sync = SC.sync, keep_every = SC.every, keep_wrtc = SC.wrtc;
+        SC = c;
+        SC.sync = keep_sync, SC.every = keep_every, SC.wrtc = keep_wrtc;
+        if (!SC.n) { say("Name a server (pool.ntp.org)"); return; }
+        if (sntp_save(1) == 0)
+            say("Time server%s %s", SC.n > 1 ? "s" : "", fsntp);
         break;
     }
     case I_KROLD: {                     /* D75: the keyring opened with the old password, kept from now on */
@@ -1211,7 +1330,11 @@ static void button(int id, int idx)
         int r = sys_settime(t);
         if (r < 0)
             say("The clock: %s", zstrerror(r) ? zstrerror(r) : "refused");
-        else
+        else if (SC.wrtc) {             /* (D121: the battery clock too, as sntp does) */
+            char out[120], *av[] = { "/bin/hwclock", "-w", 0 };
+            say(run_out(av, out, sizeof out) == 0 ? "The clock and the battery clock are set" :
+                "The clock is set; the battery clock could not be written");
+        } else
             say("The clock is set");
         break;
     }
@@ -1230,6 +1353,11 @@ static void button(int id, int idx)
     case I_BEEP: {
         char *av[] = { "/bin/beep", 0 };
         say(sys_spawn(av[0], av, 0) < 0 ? "beep could not be run" : "A test sound");
+        break;
+    }
+    case I_LOOK: {                      /* (D112 4.7: the look's every line, its own program) */
+        char *av[] = { "/bin/zenith-look", 0 };
+        say(sys_spawn(av[0], av, 0) < 0 ? "zenith-look could not be started" : "Look started");
         break;
     }
     case I_PASSWD: {
@@ -1279,7 +1407,7 @@ static int row_h(const struct row *r)
     case RK_CLOCK: return fh(ZF_HEAD) + fh(ZF_UI) + 4 * u;
     case RK_BIG: return fh(ZF_HEAD) + fh(ZF_SMALL) + 4 * u;
     }
-    return zt_th.bar > 0 ? zt_th.bar : CTL + 2 * u;    /* (D108: a control row the kit's bar) */
+    return zt_lk.bar > 0 ? zt_lk.bar : CTL + 2 * u;    /* (D108: a control row the kit's bar) */
 }
 static int head_h(void) { return query[0] ? 3 * U() : fh(ZF_HEAD) + fh(ZF_SMALL) + 5 * U(); }
 static void layout(void)

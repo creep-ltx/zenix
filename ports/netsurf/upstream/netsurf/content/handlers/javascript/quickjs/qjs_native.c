@@ -137,8 +137,19 @@ static dom_node *nat_node(struct jsthread *t, JSValueConst v)
 }
 
 /** make sure the layout reflects the DOM */
+unsigned long zweb_stack_left(void);	/* (Zenix patch 0041: the front end's) */
+void zweb_log(const char *fmt, ...);
 static void nat_flush_layout(struct jsthread *t)
 {
+	/* (Zenix patch 0041, D120) the layout runs on the script's stack: with
+	 * less than 48 KB left below it (a deep page laid out takes up to 60),
+	 * the script reads the last layout's places instead */
+	if (t->htmlc != NULL && zweb_stack_left() < (48u << 10)) {
+		static int said;
+		if (!said++)
+			zweb_log("js: a script's layout skipped: %lu bytes of stack left", zweb_stack_left());
+		return;
+	}
 	if (t->htmlc != NULL)
 		html_rebuild_flush(t->htmlc);
 }

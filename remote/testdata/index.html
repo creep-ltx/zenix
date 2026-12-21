@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- zenith-render's test page (tools/render-host-test.sh, tools/render-test.sh): links, a text field whose value a
+     script shows, a long page to scroll, a gradient as a "photo". -->
+<html><head><meta charset="utf-8"><title>Render test</title>
+<style>
+body { font-family: sans-serif; margin: 16px; background: #fdfdf8; color: #222; }
+h1 { color: #224488; font-size: 28px; }
+.photo { width: 300px; height: 120px; background: linear-gradient(90deg, #e33, #3c3, #33e); border-radius: 8px; }
+.row { height: 40px; border-bottom: 1px solid #ccd; padding: 6px; }
+#echo { color: #a22; font-weight: bold; }
+input { font-size: 16px; padding: 3px; }
+</style></head>
+<body>
+<h1>Render test page</h1>
+<p><a id="next" href="second.html">Go to the second page</a> &middot; <a href="#bottom">the bottom</a></p>
+<p>Name: <input id="name" type="text" value=""> <span id="echo">(nothing typed)</span></p>
+<div class="photo"></div>
+<script>
+document.getElementById('name').addEventListener('input', e => {
+  document.getElementById('echo').textContent = 'typed: ' + e.target.value;
+  document.title = 'typed: ' + e.target.value;     // (the Amiga's test reads the title)
+});
+for (let i = 1; i <= 60; i++) {
+  const d = document.createElement('div'); d.className = 'row';
+  d.textContent = 'Row ' + i + ': the quick brown fox jumps over the lazy dog.';
+  document.body.appendChild(d);
+}
+const b = document.createElement('p'); b.id = 'bottom'; b.textContent = 'The bottom.'; document.body.appendChild(b);
+</script>
+</body></html>

@@ -129,7 +129,7 @@ stream in a reused slot.
 | 3 | `SND_DRAIN` | stream | - | - | - | 0 when everything written has played |
 | 4 | `SND_CLOSE` | stream | - | - | - | 0; the channels stop at once |
 | 5 | `SND_VOLUME` | stream | volume 0-64 | - | - | the volume before |
-| 6 | `SND_INFO` | `struct sndinfo *` | its size (>= 32) | a handle, or 0 | - | bytes written (32) |
+| 6 | `SND_INFO` | `struct sndinfo *` | its size (>= 32) | a handle, or 0 | - | bytes written (32; 48 when the size is 48 or more, D118) |
 | 7 | `SND_BANK` | stream | sample data | bytes | - | 0: copied into the stream's chip RAM bank |
 | 8 | `SND_FRAMES` | stream | `struct sndframe *` | count, 1-4096 | `SNDFRAME_SIZE` (100) | frames played so far |
 | 9 | `SND_PAUSE` | a frames stream | 1 pause, 0 go on | - | - | 0 (a PCM stream: -EINVAL) |
@@ -150,7 +150,13 @@ stream in a reused slot.
   freed, the queue emptied.
 - **`struct sndinfo`** (frozen, first size 32): `size`, `clock` (Paula's Hz), `eclock` (Hz), `flags` (`SNDI_NTSC` 1),
   `period`, `rate` (of the stream named in a[2], or 0), `underruns` (of all streams since sndd started), `freech`
-  (channels free, a mask). The state block of the tests is a request of its own, `SND_STATE` (DMACONR, each channel's
+  (channels free, a mask). **D118** (docs/d118-cracktro.md): grown at its end to `SNDINFO_D118` 48 bytes, answered
+  when the caller's size is 48 or more (the answer's `size` and the result say which): for a PCM stream named in a[2]
+  `room` (frames it takes now without holding the write: the rest of the half being filled, and before the stream
+  starts half 1 too), `ahead` (frames taken and not yet played: the rest of the playing half by the E-clock and the
+  next half's), `half` (frames a half), `late` (its own gaps: halves that started or were sealed before the client's
+  bytes came); zeroes for a frames stream or none. A client that must never wait in `SND_WRITE` (zenith-web-js) asks
+  it instead of working sndd's halves out from the clock. The state block of the tests is a request of its own, `SND_STATE` (DMACONR, each channel's
   last period, volume, block, its request bits seen, its stream), outside the frozen protocol.
 - Errors: -EINVAL (a bad number), -EFAULT (a pointer not the caller's), -EBUSY (no channels), -EPERM (another's
   stream), -ENOMEM (no chip RAM), -EINTR (the client was killed while waiting), -ECONNRESET from the kernel when the

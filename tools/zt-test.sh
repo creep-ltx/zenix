@@ -18,6 +18,8 @@
 #    row chosen by a double click, a column widened by dragging its header's line, segments, an inline bar's button and
 #    its time running out, a canvas's press in its own coordinates, a secret field; dumped in the three themes
 #    (OUT/zt-kit-THEME.png). ztgallery runs as a ZEXL program on /lib/libzt.1 (D72 2)
+#  - (D112 steps 0-1, docs/d112-zenith-prefs.md 4.1-4.3, in the kit part) the look's lines: D108's heights in zt_lk,
+#    "spacing", a program's own "@ztgallery" lines and not another's, a line only in /etc/zenith, the lines' check
 # usage: tools/zt-test.sh            (ZENIX_SERIAL, ZENIX_OUT as the other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zt-serial}
@@ -183,9 +185,109 @@ theme undercity
 dump /root/zt/k-undercity.raw
 theme heritage
 dump /root/zt/k-heritage.raw
+look before
+etcline font-head go-medium 16
+setline spacing -1
+setline @ztgallery row-spacing 2
+setline @zenith-other font-ui go 20
+reload
+look after
+setline @ztgallery font-ui go 11
+reload
+look own
+setline colour-text #102030
+setline colour-accent #F0E060
+setline @ztgallery colour-window #203040
+setline @zenith-other colour-window #FF0000
+reload
+look colours
+setline colour-text theme
+reload
+look themecol
+lookstyle plainstyle
+setline button-style flat
+setline @ztgallery frame-group none
+setline @zenith-other frame-field line
+setline scrollbar 8
+setline window-margin 2
+setline group-gap 3
+setline list-stripes yes
+setline slider-style flat
+setline tab-style line
+reload
+sleep 50
+lookstyle styled
+setline button-style picture
+setline background-window gradient #203040 #607080
+setline background-group dither #FFFFFF #E0E4EA
+setline background-panel #A01010
+setline background-button gradient #FFFFFF #C0C8D0
+setline background-list dither #FFFFFF #E8ECF0
+theme heritage
+sleep 50
+lookbg bg
+dump /root/zt/k-bg.raw
+setline background-window theme
+setline background-group theme
+setline background-button theme
+setline background-list theme
+theme heritage
+lookbg nobg
+theme mine
+look mine
+lookstyle mine
+theme bad2
+theme bad
+theme deco
+sleep 50
+dump /root/zt/k-deco.raw
+setline colour-accent theme
+setline @ztgallery colour-window theme
+setline @ztgallery row-spacing 0
+theme slate
+sleep 50
+dump /root/zt/k-slate.raw
+setline title-align left
+setline gadgets left
+theme daylight
+setline title-align theme
+setline gadgets theme
+theme heritage
 quit
 EOS
+# D112 step 8: themes of the user's (~/.local/share/zenith/themes): one over Heritage ("base"), one with a picture
+# that is not a PNG, one that names itself as its base (a loop)
+TH=/.local/share/zenith/themes      # (root's home is / in a test build, tools/mkroot.sh)
+printf 'base heritage\nname Mine\ntext #334455\nscrollbar-style thin\n' >"$OUT/mine.theme"
+printf 'base heritage\nname Bad2\n' >"$OUT/bad2.theme"
+printf 'base bad\nname Bad\n' >"$OUT/bad.theme"
+echo "not a picture" >"$OUT/notpng.png"
+# ... and one with its own window decorations (a title band and a border pattern over Heritage's frames, step 8)
+printf 'base heritage\nname Deco\n' >"$OUT/deco.theme"
+python3 - "$OUT" <<'EOF'
+import struct, sys, zlib
+def png(path, w, h, rgba):
+    raw = b''.join(b'\0' + bytes(rgba) * w for _ in range(h))
+    ch = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) +
+                           ch(b'IDAT', zlib.compress(raw)) + ch(b'IEND', b''))
+for k in ('active', 'inactive'):       # (the same both ways: the window may or may not have the keys when dumped)
+    png(sys.argv[1] + '/title-%s.png' % k, 8, 8, (0x13, 0xA5, 0x7B, 255))
+    png(sys.argv[1] + '/border-%s.png' % k, 4, 4, (0x7B, 0x13, 0xA5, 255))
+EOF
 {
+    for d in /.local /.local/share /.local/share/zenith $TH $TH/mine $TH/bad2 $TH/bad $TH/deco; do echo "mkdir $d"; done
+    echo "write $OUT/deco.theme $TH/deco/theme"
+    for k in active inactive; do
+        echo "write $OUT/title-$k.png $TH/deco/title-$k.png"; echo "write $OUT/border-$k.png $TH/deco/border-$k.png"
+    done
+    echo "mkdir $TH/slate"           # (the sample theme, display/zt/sample-themes: as a user copies it)
+    for f in display/zt/sample-themes/slate/*; do echo "write $f $TH/slate/${f##*/}"; done
+    echo "write $OUT/mine.theme $TH/mine/theme"
+    echo "write $OUT/bad2.theme $TH/bad2/theme"
+    echo "write $OUT/notpng.png $TH/bad2/button-normal.png"
+    echo "write $OUT/bad.theme $TH/bad/theme"
+    echo "write $OUT/notpng.png $TH/bad/button-normal.png"
     echo "mkdir /root/zt"
     echo "write $OUT/kit.txt /root/zt/kit.txt"
     for f in "$OUT/check.txt" "$OUT/check16.txt" "$OUT/check16p.txt" "$OUT/check8.txt"; do
@@ -321,12 +423,141 @@ if [[ " ${ZT_PARTS:-check gallery kit} " == *" kit "* ]]; then     # D72: the ki
     check "the desktop's own user reads its picture and windows (RM_INFO, RM_PIXELS, RM_WINS), not its pointer (root's)" $?
     kl 'ztgallery: remote uid 1000 info -1 pixels -1 wins -1 pointer -1$'
     check "... another user reads nothing (-EPERM)" $?
-    for t in daylight undercity heritage more; do
+    for t in daylight undercity heritage more bg deco slate; do
         debugfs -R "dump /root/zt/k-$t.raw $OUT/k-$t.raw" "$B/zenix.hdf" >/dev/null 2>&1
         python3 tools/ztmodel.py png "$OUT/k-$t.raw" $W $H 4 "$OUT/zt-kit-$t.png" >/dev/null 2>&1
     done
     [ -s "$OUT/zt-kit-daylight.png" ] && [ -s "$OUT/zt-kit-undercity.png" ] && [ -s "$OUT/zt-kit-heritage.png" ]
     check "kit: the window dumped in the three themes (OUT/zt-kit-THEME.png)" $?
+    # D112 steps 0-1 (docs/d112-zenith-prefs.md 4.1-4.3): the look's lines read with the settings, line by line
+    python3 - "$L" $W $H "$OUT" <<'EOF'
+import re, sys
+looks = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: look unit (\d+) control (\d+) row (\d+) pad (\d+) gap (\d+) margin (\d+) bar (\d+) '
+                  r'status (\d+) scrollbar (\d+) fonts ((?:\S+/\d+ ){7})sum ([0-9a-f]{8}) colours text ([0-9a-f]{6}) window '
+                  r'([0-9a-f]{6}) accent ([0-9a-f]{6}) accent-text ([0-9a-f]{6}) (\w+)', ln)
+    if m:
+        v = [int(x) for x in m.groups()[:9]]
+        fonts = [(f.split('/')[0], int(f.split('/')[1])) for f in m.group(10).split()]
+        looks[m.group(16)] = dict(zip('unit control row pad gap margin bar status scrollbar'.split(), v), fonts=fonts,
+                                  sum=m.group(11), text=m.group(12), window=m.group(13), accent=m.group(14),
+                                  atext=m.group(15))
+ok = True
+def check(c, what):
+    global ok
+    print(('PASS ' if c else 'FAIL ') + what)
+    ok &= bool(c)
+b, a, o = looks.get('before'), looks.get('after'), looks.get('own')
+check(b and a and o, 'look: the kit said its look before and after the lines (%s)' % ' '.join(sorted(looks)))
+if b and a and o:
+    F, s = b['fonts'][0][1], b['unit']
+    check(b['margin'] == (3 * s + 1) // 2 and b['bar'] == b['control'] + s and b['status'] == b['fonts'][4][1] + s,
+          'look: D108\'s margin, bar and status in zt_lk from the step (%d %d %d, step %d)' % (b['margin'], b['bar'], b['status'], s))
+    s1 = s - 1
+    want = dict(unit=s1, control=F + s1 + 2, row=max(F + s1, 18) + 2, margin=(3 * s1 + 1) // 2)
+    got = {k: a[k] for k in want}
+    check(got == want, 'look: "spacing -1" moves the step, "@ztgallery row-spacing 2" adds to a row (%s, the model %s)' % (got, want))
+    check(a['bar'] == a['control'] + s1, 'look: the bar follows the step (%d)' % a['bar'])
+    check(a['fonts'][5] == ('go-medium', 16), 'look: a line only in /etc/zenith counts (font-head go-medium 16: %s/%d)' % a['fonts'][5])
+    check(a['fonts'][0][1] == F, 'look: another program\'s "@zenith-other font-ui go 20" is not this one\'s (%d)' % a['fonts'][0][1])
+    check(a['sum'] != b['sum'], 'look: the look lines\' check changed (%s -> %s)' % (b['sum'], a['sum']))
+    check(o['fonts'][0] == ('go', 11) and o['fonts'][1][1] == 11 and o['fonts'][2][1] == 11,
+          'look: the program\'s own "@ztgallery font-ui go 11" sets its text size, and the bold and title fonts follow (%s)' % o['fonts'][:3])
+c, t = looks.get('colours'), looks.get('themecol')
+check(c and t, 'look: the colour lines read (colours, themecol)')
+if c and t and b:
+    check(c['text'] == '102030' and c['window'] == '203040' and c['accent'] == 'f0e060' and c['atext'] == '101418',
+          'look: "colour-text", "colour-accent" (its text made dark on a light accent) and the program\'s own '
+          '"@ztgallery colour-window" (not another program\'s) are the colours in use (%s %s %s %s)' %
+          (c['text'], c['window'], c['accent'], c['atext']))
+    check(t['text'] == b['text'], 'look: "colour-text theme" gives the theme\'s colour back (%s)' % t['text'])
+st = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: lookstyle (\d) (\d) (\d) (\d) (\d) scrollbar (\d+) gap (\d+) margin (\d+) '
+                  r'button-picture (\d) field-picture (\d) (\w+)', ln)
+    if m:
+        st[m.group(11)] = [int(x) for x in m.groups()[:10]]
+p0, p1 = st.get('plainstyle'), st.get('styled')
+check(p0 and p1, 'look: the frames\' styles said before and after (%s)' % ' '.join(sorted(st)))
+if p0 and p1:
+    check(p0[:5] == [0] * 5 and p0[8] == 1, 'look: by default every frame is the theme\'s picture (%s)' % p0)
+    check(p1[:5] == [1, 0, 0, 4, 0], 'look: "button-style flat", the program\'s own "@ztgallery frame-group none", '
+          'not another program\'s frame-field (%s)' % p1[:5])
+    check(p1[8] == 0 and p1[9] == p0[9], 'look: flat buttons are drawn from the colours, fields keep their picture '
+          '(button %d, field %d)' % (p1[8], p1[9]))
+    check(p1[5:8] == [8, 3, 2], 'look: "scrollbar 8", "group-gap 3", "window-margin 2" (%s)' % p1[5:8])
+sts = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: lookstyle .* (\w+) stripes (\d) more (\d) (\d) (\d)', ln)
+    if m:
+        sts[m.group(1)] = [int(x) for x in m.groups()[1:]]
+check(sts.get('plainstyle') == [0, 0, 0, 0] and sts.get('styled') == [1, 1, 0, 2],
+      'look: "list-stripes yes", "slider-style flat", "tab-style line" said to the kit, menus left the theme\'s (%s)' % sts)
+bgs = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: lookbg ((?:\d+ ){7})named (\d) (\d) sizes (\d+)x(\d+) (\d+)x(\d+) panel ([0-9a-f]{6}) (\w+)', ln)
+    if m:
+        bgs[m.group(9)] = ([int(x) for x in m.group(1).split()], [int(x) for x in m.groups()[1:7]], m.group(8))
+g, ng = bgs.get('bg'), bgs.get('nobg')
+check(g and ng, 'look: the backgrounds said with and without (%s)' % ' '.join(sorted(bgs)))
+if g and ng:
+    check(g[0][3] == 2 and ng[0][3] == 0, 'look: a two-colour pattern behind lists, tiled, and gone with "theme" (%s %s)' % (g[0], ng[0]))
+    check(g[0][:3] == [1, 2, 1] and g[1] == [1, 1, 16, 256, 128, 128],
+          'look: a gradient behind windows (stretched, 16 x 256) and a two-colour pattern behind groups (tiled, 128 x 128), '
+          'both made and named once by the window manager, and a gradient in the buttons (%s %s)' % (g[0], g[1]))
+    check(g[2] == 'a01010', 'look: "background-panel #A01010" is the panel\'s colour (%s)' % g[2])
+    check(ng[0][:3] == [0, 0, 0] and ng[1][:2] == [0, 0],
+          'look: "theme" again: no pictures, their names given back (%s %s)' % (ng[0], ng[1]))
+th = {}
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: theme (\w+) (-?\d+) \((\w+), (\d+) parts found\)', ln)
+    if m:
+        th[m.group(1)] = (int(m.group(2)), m.group(3), int(m.group(4)))
+h, mi, b2, bd = th.get('heritage'), th.get('mine'), th.get('bad2'), th.get('bad')
+check(h and mi and mi[0] == 0 and mi[1] == 'Mine' and mi[2] == h[2],
+      'look: a theme of three lines in ~/.local/share/zenith/themes over Heritage ("base") has all of Heritage\'s parts (%s %s)' % (mi, h))
+mn = looks.get('mine')
+check(mn and mn['text'] == '334455', 'look: ... and its own text colour (%s; its window colour is the user\'s own '
+      '@ztgallery line, which wins)' % (mn and mn['text']))
+check(b2 and h and b2[0] == 0 and b2[2] == h[2] - 1,
+      'look: a picture that is not a PNG is left out, that part drawn from the colours, the rest Heritage\'s (%s)' % (b2,))
+check(bd and bd[0] == 0 and bd[1] == 'Bad', 'look: a theme that names itself as its base still loads (%s)' % (bd,))
+import numpy as np
+sys.path.insert(0, 'tools')
+import ztmodel
+def near(path, rgb):
+    a = ztmodel.load_dump(path, int(sys.argv[2]), int(sys.argv[3]), 4)
+    if a is None: return -1
+    d = sum(np.abs((a >> s & 255) - (rgb >> s & 255)) for s in (16, 8, 0))
+    return int((d <= 24).sum())
+out = sys.argv[4]
+t0, b0 = near(out + '/k-heritage.raw', 0x13A57B), near(out + '/k-heritage.raw', 0x7B13A5)
+t1, b1 = near(out + '/k-deco.raw', 0x13A57B), near(out + '/k-deco.raw', 0x7B13A5)
+check(t0 == 0 and b0 == 0 and t1 > 300 and b1 > 100,
+      'look: a theme\'s title-active.png and border-active.png laid into its frame pictures: the active window\'s title '
+      'bar and borders in their colours (%d and %d pixels; %d and %d without them)' % (t1, b1, t0, b0))
+tg = []
+for ln in open(sys.argv[1], errors='replace'):
+    m = re.search(r'ztgallery: theme daylight 0 \(Daylight, \d+ parts found\) centre (\d) gadgets (\d+) (\d+) (\d+)', ln)
+    if m:
+        tg.append([int(x) for x in m.groups()])
+check(len(tg) >= 2 and tg[0][0] == 1 and tg[-1][0] == 0 and all(a >= 128 for a in tg[0][1:]) and
+      all(b < 128 and b == a - 128 for a, b in zip(tg[0][1:], tg[-1][1:])),
+      'look: "title-align left" and "gadgets left": Daylight\'s title at the left, its gadgets as far from the left '
+      'edge as they were from the right (%s)' % (tg[:1] + tg[-1:]))
+sl, dl = th.get('slate'), th.get('daylight')
+ts = near(out + '/k-slate.raw', 0x26313B) + near(out + '/k-slate.raw', 0x535E67)   # (the bands' ends: active, inactive)
+check(sl and dl and sl[0] == 0 and sl[1] == 'Slate' and sl[2] == dl[2] and ts > 200,
+      'look: the sample theme Slate (over Daylight, its own title bands and borders) has all of Daylight\'s parts and '
+      'its dark title bars (%s %s, %d pixels)' % (sl, dl, ts))
+ms = st.get('mine')
+check(ms and ms[4] == 5 and ms[0] == 0, 'look: a theme\'s own look line ("scrollbar-style thin") is its default, the user\'s '
+      'lines still win (button-style picture) (%s)' % (ms and ms[:5]))
+sys.exit(0 if ok else 1)
+EOF
+    [ $? = 0 ] || pass=0
+    python3 tools/ztmodel.py png "$OUT/k-bg.raw" $W $H 4 "$OUT/zt-kit-backgrounds.png" >/dev/null 2>&1
 fi
 if [ -n "$ZT_SHOTS" ]; then mkdir -p "$ZT_SHOTS" && cp "$OUT"/zt-*.png "$ZT_SHOTS/"; fi
 exit $((1 - pass))

@@ -113,6 +113,9 @@ check(["speed", "125"] in ms, "/etc/zdesk/mouse says speed 125 (mouseprefs' file
 check("zenith-settings: search \"ac\"" in log, "typed letters searched the panes")
 check(["time-zone", "Europe/Stockholm"] in lines and ["clock-date", "long"] in lines and ["clock-hours", "12"] in lines
       and ["clock-week", "yes"] in lines, "D73: the clock's zone, date, hours and week are in the settings")
+ck = [l.split() for l in text("clock.txt").splitlines() if l.strip() and not l.startswith("#")]
+check(["daylight-saving", "off"] in lines and ["time-zone", "Europe/Stockholm"] in ck and ["daylight-saving", "off"] in ck,
+      "D121: daylight saving Off in the settings; root's zone and daylight saving the machine's too (/etc/clock): %s" % ck)
 import re
 check(re.search(r'zenith: clock \w+ \d+ \w+ \d+  Week \d+  \d+:\d\d [AP]M \(zone Europe/Stockholm\)', log) is not None
       and "zenith: settings read again, the theme's unchanged" in log,

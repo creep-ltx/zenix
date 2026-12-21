@@ -5,7 +5,8 @@
 # (tools/zenith-install.sh), zenith-web and zenith-web-options, a pretend card of 640 x 256 (the screen the window
 # must fit). As root: zenith-web shows a file:// page, Ctrl+O opens the options, the keys change the text size, the
 # smallest text, the zoom and pictures (the browser told through its pipe lays the page out again), Undo puts the tab
-# back, "This page" makes the home page, Esc closes. tools/webopt-check.py checks the programs' -v lines (the window's
+# back, the Rendering tab (D119) shown, "This page" makes the home page, Esc closes. tools/webopt-check.py checks
+# the programs' -v lines (the window's
 # size, every control's place, each setting written and told), the settings file and the screenshots.
 # Screenshots: OUT/wo-*.png, copied to ZT_SHOTS as webopt-*.png when set.
 # usage: tools/webopt-test.sh   (ZENIX_SERIAL, ZENIX_OUT as the other tests)
@@ -49,7 +50,7 @@ ZENIX_FSUAE_SET="cpu=68020;fast_memory=8192;zorro_iii_memory=16384" ZENIX_BUILD=
 ZOOMOUT=0 SHOT_LIMIT=3000 timeout -k 20 3100 python3 tools/shot.py "$OUT/wo.fs-uae" "$OUT/wo-script.txt" "$OUT/wo" \
     >"$OUT/shot.log" 2>&1
 LA=$OUT/wo-serial-all.txt; tr -d '\r' < "$OUT/wo.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$LA"
-for f in general pages changed undone scripts privacy logins; do
+for f in general pages changed undone scripts privacy logins rendering; do
     debugfs -R "dump /root/wo/wo-$f.raw $OUT/wo-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/wo-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/wo-$f.raw" 640 256 4 "$OUT/wo-$f.png" >/dev/null 2>&1
 done

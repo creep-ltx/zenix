@@ -5,6 +5,14 @@
  * many (__ns_audio_pull, under the scripts' time limit) and writes them (zaudio_write). The platform is zaudio.c on
  * Zenix (one sndd PCM stream) and the PC host test's own. One stream a program: a second page's context gets the
  * answer 0 (no sound) and plays silently.
+ * (D118, docs/d118-cracktro.md) The page's sound goes through a ring here before the stream (RING_MS at first, up to
+ * RING_MAX_MS while the page's frames are long: 2 s are 44 KB at 11 kHz): the tick
+ * renders into it while it has room, and the ring is emptied into the stream whenever the stream takes more: at the
+ * tick, and while a script runs, from the scripts' interrupt (zwebaudio_feed, zjs.c, at most every FEED_MS), which
+ * is plain C and never runs the page's JavaScript. So a frame whose script takes longer than the stream's two halves
+ * (seconds on a 68020) no longer leaves the stream empty: the ring plays on under it. requestAnimationFrame waits
+ * (__ns.audioBehind) while what is rendered and not yet heard is less than one and a half of the longest recent
+ * wait between two ticks (a frame), at least NEED_MIN_MS: pictures are dropped, not sound.
  *   __ns.audioOpen() -> the stream's sample rate, 0 when there is no sound
  *   __ns.audioClose()
  *   __ns.audioFrames() -> frames written so far (the context's currentTime) */
@@ -23,32 +31,55 @@
 #define TICK_MS 20
 #define PULL_MAX 2048                   /* frames a page renders in one call at most (93 ms at 22 kHz) */
 #define PULL_MS 400                     /* a tick's pulls stop after this long */
-#define PULL_BEHIND_MS 1000             /* (D103) ... or this long while the lead is under half full */
+#define PULL_BEHIND_MS 1000             /* (D103) ... or this long while the sound is behind */
+#define RING_MS 2000                    /* (D118) the page's sound rendered ahead of the stream, at first */
+#define RING_MAX_MS 8000                /* (D118) ... at most (a 68020's frame takes seconds) */
+#define NEED_MIN_MS 400                 /* (D118) less than this ahead is behind */
+#define FEED_MS 30                      /* (D118) the interrupt's feed at most this often */
 
 static struct jsthread *owner;          /* the page that has the stream */
 static unsigned rate;
 static unsigned long long frames;
-static signed char *buf;                     /* interleaved bytes for one pull */
+static signed char *ring;               /* (D118) interleaved bytes: rlen frames from rhead, rcap in all */
+static unsigned rcap, rhead, rlen, ring_ms;
+static unsigned gap_ms;                 /* (D118) the longest recent time between two ticks (from one's end to the next
+                                         * one's start: a frame), forgotten over half a minute */
+static uint64_t tick_end;               /* (D118) when the last tick ended */
+static uint64_t fed_us;                 /* (D118) the interrupt's last feed */
 
 static void tick(void *p);
+extern int zqjs_interrupt_polls;        /* (Zenix patch 0040, zjs.c keeps it) */
+static unsigned ahead_ms(void);
 
 /* (-v, D103) the pump's figures every 10 s: its ticks, the longest wait between two (the window busy elsewhere: a
  * frame's script, its picture), the frames the page rendered and the time its mixer took */
-static struct { uint64_t since, last, js_us; unsigned ticks, gap_ms; unsigned long frames; } st;
+static struct { uint64_t since, last, js_us, wr_us, tk_us, cv_us; unsigned ticks, gap_ms, feeds, waits, ints; unsigned long frames; } st;
 static void stat_tick(uint64_t now)
 {
     if (!st.since) st.since = now;
-    if (st.last && (now - st.last) / 1000 > st.gap_ms) st.gap_ms = (unsigned)((now - st.last) / 1000);
+    unsigned gap = st.last ? (unsigned)((now - st.last) / 1000) : 0;
+    if (gap > st.gap_ms) st.gap_ms = gap;
+    /* (D118) a frame's time: the window busy elsewhere from the last tick's end to this one; forgotten slowly, over the
+     * time since the last tick began (so a page whose frames grow short again gets its pictures back) */
+    unsigned busy = tick_end ? (unsigned)((now - tick_end) / 1000) : 0;
+    gap_ms -= (unsigned)((unsigned long long)gap_ms * (gap < 30000 ? gap : 30000) / 30000);
+    if (busy > gap_ms) gap_ms = busy;
     st.last = now;
     st.ticks++;
     if (now - st.since >= 10000000u) {
-        zweb_log("audio: %u ticks in %lu ms (the longest wait %u ms), %lu frames rendered in %lu ms of script",
-                 st.ticks, (unsigned long)((now - st.since) / 1000), st.gap_ms, st.frames,
-                 (unsigned long)(st.js_us / 1000));
+        zweb_log("audio: %u ticks in %lu ms (%lu ms in them, the longest wait %u ms), %lu frames rendered in %lu ms "
+                 "of script (%lu ms made bytes), %u writes waited (%lu ms writing), %u fed from scripts (of %u looks, every %d "
+                 "polls), %u ms ahead", st.ticks,
+                 (unsigned long)((now - st.since) / 1000), (unsigned long)(st.tk_us / 1000), st.gap_ms, st.frames,
+                 (unsigned long)(st.js_us / 1000), (unsigned long)(st.cv_us / 1000),
+                 st.waits, (unsigned long)(st.wr_us / 1000), st.feeds, st.ints, zqjs_interrupt_polls, ahead_ms());
         st.since = now;
         st.ticks = st.gap_ms = 0;
         st.frames = 0;
         st.js_us = 0;
+        st.wr_us = 0;
+        st.feeds = st.waits = st.ints = 0;
+        st.tk_us = st.cv_us = 0;
     }
 }
 
@@ -59,8 +90,11 @@ static void stop(void)
         zaudio_close();
     }
     owner = 0;
-    free(buf);
-    buf = 0;
+    free(ring);
+    ring = 0;
+    rcap = rhead = rlen = ring_ms = 0;
+    gap_ms = 0;
+    tick_end = 0;
 }
 
 /* the floats of a Float32Array */
@@ -80,22 +114,122 @@ static const float *floats(JSContext *ctx, JSValueConst a, size_t *n)
     return (const float *)(void *)(b + off);
 }
 
-/* an element of a Float32Array: typed arrays keep their elements little-endian on every CPU (Zenix patch 0012) */
-static float le_float(const float *p)
+/* a sample of a Float32Array as a signed byte, v * 127 cut towards 0 (+-127 from +-1 on, NaN 0), in integers from
+ * the float's bits: typed arrays keep their elements little-endian on every CPU (Zenix patch 0012), and a 68020
+ * without an FPU took a soft-float compare and multiply a sample (D118: ~0.1 ms a frame of two, the pump's most) */
+static signed char btab[7 * 128];      /* (D118) v * 127 for the exponents 120..126 and the mantissa's top 7 bits */
+static void btab_make(void)
 {
-    const unsigned char *b = (const unsigned char *)p;
-    uint32_t u = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
-    float f;
-    memcpy(&f, &u, 4);
-    return f;
+    for (unsigned e = 120; e < 127; e++)
+        for (unsigned k = 0; k < 128; k++) {
+            uint32_t m = 0x800000 | (k << 16);
+            btab[(e - 120) * 128 + k] = (signed char)((m * 127u) >> (150 - e));
+        }
+}
+static inline __attribute__((always_inline)) signed char byte(const float *p)
+{
+    uint32_t u = *(const uint32_t *)(const void *)p;    /* (a Float32Array's elements are 4-aligned) */
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    u = (u >> 24) | ((u >> 8) & 0xFF00u) | ((u << 8) & 0xFF0000u) | (u << 24);     /* (three rotates on the 68k) */
+#endif
+    unsigned e = (u >> 23) & 0xFF;
+    int v;
+    if (e < 120)
+        return 0;                       /* (|v| < 1/128: under one step) */
+    if (e >= 127)
+        v = e == 0xFF && (u & 0x7FFFFF) ? 0 : 127;     /* (|v| >= 1 and infinities; NaN 0) */
+    else                                /* (by the table: the mantissa's top 7 bits; the rest is under a step but
+                                         * where the product crosses a whole number) */
+        v = btab[((e - 120) << 7) | ((u >> 16) & 0x7F)];
+    return (signed char)(u & 0x80000000u ? -v : v);
 }
 
-static signed char byte(float v)
+/* (D118) frames rendered and not yet heard: the ring's and the stream's */
+static unsigned ahead_frames(void)
 {
-    if (!(v == v)) return 0;            /* (NaN) */
-    if (v >= 1.0f) return 127;
-    if (v <= -1.0f) return -127;
-    return (signed char)(v * 127.0f);
+    int a = zaudio_ahead();
+    return rlen + (a > 0 ? (unsigned)a : 0);
+}
+static unsigned ahead_ms(void) { return rate ? (unsigned)((unsigned long long)ahead_frames() * 1000 / rate) : 0; }
+
+/* (D118) what should be ahead: a frame and a half (the longest recent wait between ticks), at least NEED_MIN_MS, at
+ * most three quarters of the biggest ring */
+static unsigned need_ms(void)
+{
+    unsigned need = gap_ms + gap_ms / 2;
+    if (need < NEED_MIN_MS) need = NEED_MIN_MS;
+    if (need > RING_MAX_MS * 3 / 4) need = RING_MAX_MS * 3 / 4;
+    return need;
+}
+
+/* (D118) behind: less ahead than need_ms() (and than the ring can hold) */
+static bool behind(void)
+{
+    if (!owner || !rate)
+        return false;
+    unsigned need = need_ms();
+    if (ring_ms && need > ring_ms * 3 / 4) need = ring_ms * 3 / 4;
+    return ahead_frames() < (unsigned long long)need * rate / 1000;
+}
+
+/* (D118) a ring of ms (bigger than the one there, or the first): what it holds kept, from its start -> 0, -1 no memory */
+static int ring_size(unsigned ms)
+{
+    unsigned cap = (unsigned)((unsigned long long)rate * ms / 1000) & ~1u;
+    signed char *n = malloc(2 * (size_t)cap);
+    if (!n)
+        return -1;
+    for (unsigned i = 0, at = rhead; i < rlen; i++, at = at + 1 == rcap ? 0 : at + 1) {
+        n[2 * i] = ring[2 * at];
+        n[2 * i + 1] = ring[2 * at + 1];
+    }
+    free(ring);
+    ring = n;
+    rcap = cap;
+    rhead = 0;
+    ring_ms = ms;
+    return 0;
+}
+
+/* (D118) the ring into the stream while it takes more -> -1 the stream failed (stopped) */
+static int drain(void)
+{
+    while (rlen) {
+        int room = zaudio_room();
+        if (room < 64)
+            break;
+        unsigned n = rlen < (unsigned)room ? rlen : (unsigned)room;
+        if (n > rcap - rhead)
+            n = rcap - rhead;
+        uint64_t w0 = zweb_clock_us();
+        int wr = zaudio_write(ring + 2 * rhead, n);
+        uint64_t w = zweb_clock_us() - w0;
+        st.wr_us += w;
+        if (w > 80000u)                 /* (sndd held the write: the window waited; copying even a whole half takes less) */
+            st.waits++;
+        if (wr < 0) {
+            stop();
+            return -1;
+        }
+        rhead = (rhead + n) % rcap;
+        rlen -= n;
+    }
+    return 0;
+}
+
+/* (D118, zjs.c's interrupt while a script runs) the ring into the stream, no JavaScript */
+void zwebaudio_feed(void)
+{
+    st.ints++;
+    if (!owner || !rlen)
+        return;
+    uint64_t now = zweb_clock_us();
+    if (now - fed_us < FEED_MS * 1000u)
+        return;
+    fed_us = now;
+    unsigned was = rlen;
+    if (drain() == 0 && rlen != was)
+        st.feeds++;
 }
 
 static void tick(void *p)
@@ -109,21 +243,29 @@ static void tick(void *p)
     uint64_t t0 = 0, t1 = 0;
     nsu_getmonotonic_ms(&t0);
     stat_tick(zweb_clock_us());
-    /* (D95) pulls until the platform's lead is full, a slow page's whole lead at once (zaudio.c grows it after
-     * late pages: on a PiStorm a cracktro's frame holds the window longer than the first lead), but stopped after
-     * PULL_MS so keys and clicks still reach the window */
+    if (!ring && ring_size(RING_MS) < 0) {     /* (D118) the ring, at the first tick */
+        zweb_log("audio: no memory for %u ms of sound", RING_MS);
+        stop();
+        return;
+    }
+    if (need_ms() > ring_ms * 3 / 4 && ring_ms < RING_MAX_MS) {     /* (long frames: a longer ring, if there is memory) */
+        unsigned ms = ring_ms * 2 < RING_MAX_MS ? ring_ms * 2 : RING_MAX_MS;
+        if (ring_size(ms) == 0)
+            zweb_log("audio: the page's frames take %u ms: %u ms of sound kept ahead", gap_ms, ms);
+    }
+    if (drain() < 0)
+        return;
+    /* (D95) pulls until the ring is full, but stopped after PULL_MS (PULL_BEHIND_MS while the sound is behind) so
+     * keys and clicks still reach the window */
     for (;;) {
         uint64_t tn = 0;
         nsu_getmonotonic_ms(&tn);
-        if (tn - t0 >= PULL_MS) {
-            int lead = zaudio_lead();
-            if (lead < 0 || lead >= 50 || tn - t0 >= PULL_BEHIND_MS)
-                break;
-        }
-        int room = zaudio_room();
-        if (room < 256)
+        if (tn - t0 >= PULL_MS && (!behind() || tn - t0 >= PULL_BEHIND_MS))
             break;
-        if (room > PULL_MAX) room = PULL_MAX;
+        unsigned freef = rcap - rlen;
+        if (freef < 256)
+            break;
+        int room = freef > PULL_MAX ? PULL_MAX : (int)freef;
         room &= ~1;
         JSValue arg = JS_NewInt32(ctx, room), global = JS_GetGlobalObject(ctx);
         JSValue fn = JS_GetPropertyStr(ctx, global, "__ns_audio_pull"), r = JS_UNDEFINED;
@@ -156,29 +298,31 @@ static void tick(void *p)
             JS_FreeValue(ctx, b);
         }
         size_t n = (size_t)room;
-        if (!buf && !(buf = malloc(2 * PULL_MAX))) {
-            JS_FreeValue(ctx, r);
-            break;
-        }
+        uint64_t c0 = zweb_clock_us();
+        signed char *o = ring + 2 * ((rhead + rlen) % rcap), *end = ring + 2 * (size_t)rcap;
         for (size_t i = 0; i < n; i++) {                /* (nothing rendered: silence keeps the time going) */
-            buf[2 * i] = l && i < nl ? byte(le_float(&l[i])) : 0;
-            buf[2 * i + 1] = rr && i < nr ? byte(le_float(&rr[i])) : buf[2 * i];
+            o[0] = l && i < nl ? byte(&l[i]) : 0;
+            o[1] = rr && i < nr ? byte(&rr[i]) : o[0];
+            if ((o += 2) == end)
+                o = ring;
         }
+        st.cv_us += zweb_clock_us() - c0;
         JS_FreeValue(ctx, r);
-        if (zaudio_write(buf, (unsigned)n) < 0) {
-            stop();
-            return;
-        }
+        rlen += (unsigned)n;
         frames += n;
+        if (drain() < 0)
+            return;
     }
-    /* a machine too slow for the page's mixer (a 68020 and a JavaScript player) gives it at most half its time: the
-     * next tick waits as long as this one took, so keys and clicks still reach the window; the sound then stutters */
+    /* with the sound ahead and the ring full, the next tick waits as long as this one took (a slow machine's mixer
+     * then takes at most half of it) */
     nsu_getmonotonic_ms(&t1);
     unsigned took = (unsigned)(t1 - t0);
-    /* (D103) the sound first: while the lead is under half full the next tick comes at once (a page's pictures wait
-     * for it in requestAnimationFrame: __ns.audioBehind) */
-    int lead = zaudio_lead();
-    guit->misc->schedule(took > TICK_MS && (lead < 0 || lead >= 50) ? (int)took : TICK_MS, tick, t);
+    st.tk_us += (uint64_t)took * 1000u;
+    tick_end = zweb_clock_us();
+    /* (D103) the sound first: while it is behind the next tick comes at once (a page's pictures wait for it in
+     * requestAnimationFrame: __ns.audioBehind); (D118) and while the ring has room for a pull, so the sound gets
+     * ahead whenever the machine has time (the window's events still come between jobs: zweb.c's sched_run) */
+    guit->misc->schedule(took > TICK_MS && !behind() && rcap - rlen < PULL_MAX ? (int)took : TICK_MS, tick, t);
 }
 
 static JSValue nat_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
@@ -198,6 +342,8 @@ static JSValue nat_open(JSContext *ctx, JSValueConst this_val, int argc, JSValue
     }
     owner = t;
     rate = (unsigned)r;
+    if (!btab[7 * 128 - 1])
+        btab_make();
     frames = 0;
     zweb_log("audio: a stream at %u Hz", rate);
     guit->misc->schedule(0, tick, t);
@@ -222,13 +368,36 @@ static JSValue nat_frames(JSContext *ctx, JSValueConst this_val, int argc, JSVal
     return JS_NewFloat64(ctx, t && owner == t ? (double)frames : 0);
 }
 
-/* (D103) 1 while this page's sound is behind (its lead under half full): its frames wait, the mixer goes first */
+/* (D103) not 0 while this page's sound is behind (D118: less rendered ahead than behind() wants): its frames wait, the
+ * mixer goes first. (D118) The answer is the ms to wait before asking again (100 to 1000: half of what the sound
+ * still needs; each question costs a 68020 a script's call). Every 2 s of waiting the sound must have gained, or a
+ * picture is let through: a mixer too slow for the machine even with all of it (a JavaScript tracker on a 68020)
+ * still shows the page moving. */
+static uint64_t wait_since;
+static unsigned wait_ahead;
 static JSValue nat_behind(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv)
 {
     struct jsthread *t = JS_GetContextOpaque(ctx);
     (void)this_val; (void)argc; (void)argv;
-    int lead = t && owner == t ? zaudio_lead() : -1;
-    return JS_NewBool(ctx, lead >= 0 && lead < 50);
+    if (!t || owner != t || !behind()) {
+        wait_since = 0;
+        return JS_NewInt32(ctx, 0);
+    }
+    uint64_t now = zweb_clock_us();
+    unsigned a = ahead_frames();
+    unsigned need = need_ms(), have = ahead_ms(), half = need > have ? (need - have) / 2 : 0;
+    int wait = half < 100 ? 100 : half > 1000 ? 1000 : (int)half;
+    if (!wait_since) {
+        wait_since = now;
+        wait_ahead = a;
+        return JS_NewInt32(ctx, wait);
+    }
+    if (now - wait_since < 2000000u)
+        return JS_NewInt32(ctx, wait);
+    bool gained = a > wait_ahead;
+    wait_since = gained ? now : 0;
+    wait_ahead = a;
+    return JS_NewInt32(ctx, gained ? wait : 0);
 }
 
 void zpopup_natives(JSContext *ctx, JSValue ns);    /* (zpopup.c: window.open and print, section 18) */

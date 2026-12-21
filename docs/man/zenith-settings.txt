@@ -32,12 +32,19 @@ DESCRIPTION
                  hand, the double-click time with a place to try it:
                  mouseprefs' file (~/.config/zdesk/mouse, root's
                  /etc/zdesk/mouse), in effect at once
-    Date & time  the panel's clock: the time zone, the date (off,
+    Date & time  the time zone and daylight saving (Automatic, Always
+                 on, Off): yours, and root's are also the machine's
+                 (/etc/clock); the panel's clock: the date (off,
                  short, long), day before or after the month, 24 or
                  12 hours, seconds, the week number, the week's first
                  day (zenith(1) FILES: the clock's lines); the system
-                 clock in that zone's time: root sets it, or sets it
-                 from a time server (/etc/sntp, sntp(8))
+                 clock in that zone's time (root); the battery clock:
+                 it keeps local time (AmigaOS's way) or UTC
+                 (hwclock(8)); the time servers (root, /etc/sntp,
+                 sntp(8)): from the network on or off, up to four
+                 servers (pool.ntp.org offered), every 1-24 hours or
+                 only at the start, writing the battery clock, Sync
+                 now
     Sound        what the system has, a test sound
     Network      the machine's name (root: /etc/hostname), the
                  interfaces up, the name servers
@@ -82,13 +89,15 @@ FILES
                                 (zenith(1))
     ~/.config/zenith-settings/keys
     /etc/keymap, /etc/screen, /etc/zdesk/mouse, /etc/sntp,
-    /etc/hostname               the system's, root's
+    /etc/clock, /etc/hostname   the system's, root's
 
 NOTES
-    Zenix keeps the clock in UTC: there are no time zones yet, and no
-    sound settings. The keyboard, the clock and the machine's name are
+    Zenix keeps the clock in UTC: the zone is the clock's, the calendar's
+    and the battery clock's (date(1) and the C library stay UTC). There
+    are no sound settings. The keyboard, the clock and the machine's name are
     root's. The display's sizes are those a card's Zenix driver lists;
     a pretend card or a card without a driver lists none.
 
 SEE ALSO
-    zenith(1), keymap(1), screenprefs(1), mouseprefs(1), sntp(8), keyring(1)
+    zenith(1), keymap(1), screenprefs(1), mouseprefs(1), sntp(8), hwclock(8),
+    keyring(1)

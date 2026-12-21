@@ -272,12 +272,12 @@ static void put_value(struct form_control *c, const char *v)
     if (c->data.text.ta)
         textarea_set_text(c->data.text.ta, v);
     form_gadget_update_value(c, copy);  /* (it keeps copy) */
-#ifdef ZWEB_JS
-    if (c->node) {                      /* (a page's script reads the fields at these: React's controlled fields) */
+    if (c->node) {                      /* (a page's script reads the fields at these: React's controlled fields; D120:
+                                         * in every build now: zlogin.o was built once without ZWEB_JS, so the browser
+                                         * with JavaScript never fired them on the Amiga, only the PC's test did) */
         fire_generic_dom_event(corestring_dom_input, c->node, true, false);
         fire_generic_dom_event(corestring_dom_change, c->node, true, false);
     }
-#endif
 }
 
 static struct form *login_form(struct browser_window *bw, struct form_control **cu, struct form_control **cp)

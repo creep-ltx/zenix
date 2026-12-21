@@ -1,31 +1,141 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-mdview: Zenith's Markdown viewer (DESIGN D71 4.5, docs/d71-zenith-tools.md; docs/man/zenith-mdview.txt). One
  * window: a header (Back, the document's name, find), the page laid out by mdr.c in a column of a comfortable width,
- * a scroll bar, a status line (a link's target under the pointer, the matches). A local .md link opens in the window
- * (Back returns), #anchor scrolls to the heading, an address is shown with Copy (no browser yet); pictures come from
- * the decoder programs while the text is already readable. */
-#include "zx.h"
+ * a scroll bar, a status line (a link's target chosen, the matches). A local .md link opens in the window (Back
+ * returns), #anchor scrolls to the heading, an address is shown with Copy (no browser yet); pictures come from the
+ * decoder programs while the text is already readable.
+ * D112 (docs/d112-zenith-prefs.md 10.4 A): made of the kit's classes (a toolbar row, the inline bar, a document view
+ * with the kit's scroll bar, a status label); only the page itself is drawn here, inside the document view. */
+#include "libz.h"
+void zx_size_load(const char *prog, int *w, int *h);    /* (zx.c: the remembered size) */
+void zx_size_save(const char *prog, int w, int h);
+#include "../zt/zt.h"
+#include "../keys.h"
 #include "mdr.h"
+#include <stdarg.h>
 
+typedef unsigned char u8;
 static const char USAGE[] = "usage: zenith-mdview [-v] [-at X Y] [-size W H] FILE\n       zenith-mdview -K\n";
+#define ME "zenith-mdview"
+int zx_copy(const char *text);          /* (zx.c: the clipboard) */
+
+static int verbose, quit;
+static void say(const char *fmt, ...)
+{
+    if (!verbose)
+        return;
+    char b[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    dprintf(1, "%s: %s\n", ME, b);
+}
 
 static struct md_doc *doc;
 static char path[ZPATH_MAX], title[96];
 #define NHIST 16
 static struct { char path[ZPATH_MAX]; int sy; } hist[NHIST];
 static int nhist;
-static int sy;                          /* the page's scroll */
-static struct zx_scroll sb;
-static struct zx_bar bar;
-static struct zx_field findf;
+static char status[240], addr[256];
+static char findbuf[64], found[64];
 static int finding, nmatch;
-static char status[200];
-static char addr[256];                  /* an address shown in the bar (Copy) */
-enum { D_HEAD = 1, D_BAR = 2, D_PAGE = 4, D_STAT = 8 };
-static int hh, stath, py0, ph, colx, colw, hot = -1;
 
-/* ================================================================ the document */
-static void layout(void);
+static struct zt_win *win;
+static struct zt_w *back_b, *title_l, *find_f, *bar, *view, *stat_l;
+static const char *const linkbtn[2] = { "Close", "Copy address" };
+
+static void info(int kind, int secs, const char *fmt, ...)
+{
+    static char msg[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    zt_info(bar, kind, msg, 0, 0, 0);
+    if (secs) zt_info_timeout(bar, secs * 100);
+    say("bar %s", msg);
+}
+static int colx(void)                   /* the page's column inside the view: a comfortable width, centred */
+{
+    int room = view->w - zt_th.scrollbar - 12 * zt_th.unit, cw = room > 180 * zt_th.unit ? 180 * zt_th.unit : room;
+    if (cw < 40 * zt_th.unit) cw = room;
+    return cw;
+}
+static void set_status(void)
+{
+    char t[240];
+    if (status[0]) snprintf(t, sizeof t, "%s", status);
+    else if (finding && findbuf[0]) snprintf(t, sizeof t, nmatch ? "%d lines with \"%s\" (Return: the next, Shift+Return: the one before)" : "\"%s\" is not in the document", nmatch ? nmatch : 0, findbuf);
+    else if (doc) snprintf(t, sizeof t, "%s", path);
+    else t[0] = 0;
+    if (finding && findbuf[0] && !nmatch) snprintf(t, sizeof t, "\"%s\" is not in the document", findbuf);
+    static char shown[240];
+    if (strcmp(t, shown)) {
+        snprintf(shown, sizeof shown, "%s", t);
+        zt_settext(stat_l, shown);
+    }
+}
+static void relay(void)                 /* the page laid out for the view's width (about the same place kept) */
+{
+    if (!doc || view->w <= 0) return;
+    int cw = colx();
+    if (doc->width != cw) {
+        int old = doc->height, osy = view->top;
+        md_layout(doc, cw);
+        zt_docview_set(view, doc->height, old > 0 ? (int)((long long)osy * doc->height / old) : 0);
+    } else if (view->count != doc->height)
+        zt_docview_set(view, doc->height, view->top);
+}
+static void scroll_to(int y) { if (doc) zt_docview_set(view, doc->height, y); }
+
+/* ---- the page: drawn inside the document view (its content) ---- */
+static void paint(struct zt_w *w, int x, int y, int ww, int hh)
+{
+    unsigned bg = zt_th.col[ZC_FIELD];
+    int cw = w->w - zt_th.scrollbar;
+    if (!doc) {
+        zt_fill(w->win->id, x, y, ww, hh, bg);
+        zt_text(w->win->id, ZF_HEAD, w->x + 6 * zt_th.unit, w->y + 6 * zt_th.unit, zt_th.col[ZC_DIM], (int)bg,
+                "No document", 11);
+        const char *m = "Open a .md file from Files, or drop one here.";
+        zt_text(w->win->id, ZF_UI, w->x + 6 * zt_th.unit, w->y + 7 * zt_th.unit + zt_font[ZF_HEAD].height,
+                zt_th.col[ZC_DIM], (int)bg, m, (int)strlen(m));
+        return;
+    }
+    int col = colx(), cx = w->x + (cw - col) / 2;
+    if (doc->width != col) {            /* (a resize: laid out again before it is drawn) */
+        int old = doc->height;
+        md_layout(doc, col);
+        w->count = doc->height;
+        if (old > 0) w->top = (int)((long long)w->top * doc->height / old);
+        int most = w->count - w->h;
+        if (w->top > most) w->top = most;
+        if (w->top < 0) w->top = 0;
+    }
+    zt_fill(w->win->id, w->x, w->y, cx - w->x, w->h, bg);
+    zt_fill(w->win->id, cx + col, w->y, w->x + cw - cx - col, w->h, bg);
+    md_draw(doc, w->win->id, cx, w->y, col, w->h, w->top, bg);
+}
+static void link_follow(const char *l);
+static void set_status(void);
+static int page_input(struct zt_w *w, const struct dpyev *e)
+{
+    if (!doc) return 0;
+    int col = colx(), cx = w->x + (w->w - zt_th.scrollbar - col) / 2;
+    int l = md_link_at(doc, e->x - cx, e->y - w->y + w->top);
+    if (e->type == EV_MOTION) {         /* the link under the pointer: its target in the status line */
+        const char *t = md_link(doc, l);
+        if (strcmp(t ? t : "", status)) { snprintf(status, sizeof status, "%s", t ? t : ""); set_status(); }
+        return 1;
+    }
+    if (e->type != EV_BUTTON || (e->code & 0x80) || (e->code & 0x7F) != 1) return 0;
+    if (l >= 0) link_follow(md_link(doc, l));
+    return 1;
+}
+static void scrolled(struct zt_w *w) { (void)w; }
+
+/* ---- the document ---- */
 static int open_doc(const char *p, int push)
 {
     char real[ZPATH_MAX];
@@ -33,13 +143,13 @@ static int open_doc(const char *p, int push)
     u32 len = 0;
     char *t = zslurp(real, 4u << 20, &len);
     if (!t) {
-        zx_bar_set(&bar, ZXI_ERR, "%s: %s", p, zerrno == EFBIG ? "larger than 4 MB" : zwhy("cannot be read"));
+        info(ZTI_ERROR, 0, "%s: %s", p, zerrno == EFBIG ? "larger than 4 MB" : zwhy("cannot be read"));
         return -1;
     }
     if (push && path[0]) {
         if (nhist == NHIST) { memmove(&hist[0], &hist[1], sizeof hist[0] * (NHIST - 1)); nhist--; }
         snprintf(hist[nhist].path, sizeof hist[0].path, "%s", path);
-        hist[nhist].sy = sy;
+        hist[nhist].sy = view->top;
         nhist++;
     }
     char dir[ZPATH_MAX];
@@ -49,131 +159,49 @@ static int open_doc(const char *p, int push)
     u32 t0 = sys_hrtime();
     struct md_doc *d = md_parse(t, len, dir);
     free(t);
-    if (!d) { zx_bar_set(&bar, ZXI_ERR, "%s: out of memory", p); return -1; }
+    if (!d) { info(ZTI_ERROR, 0, "%s: out of memory", p); return -1; }
     md_free(doc);
     doc = d;
     snprintf(path, sizeof path, "%s", real);
     const char *b = strrchr(real, '/');
     snprintf(title, sizeof title, "%s", b ? b + 1 : real);
-    dpy_title(zx_win, title);
-    sy = 0;
-    if (findf.e.n) snprintf(doc->find, sizeof doc->find, "%s", findf.e.b);
-    layout();
+    zt_settext(title_l, title);
+    if (win) dpy_title(win->id, title);
+    if (findbuf[0]) snprintf(doc->find, sizeof doc->find, "%s", findbuf);
+    int cw = colx() > 0 ? colx() : 160 * zt_th.unit;
+    md_layout(doc, cw);
+    zt_docview_set(view, doc->height, 0);
     u32 ms = (sys_hrtime() - t0) / 709u;
-    if (zx_verbose) {
+    if (verbose) {
         char *x = md_text_of(doc, 0, 4);
-        zx_say_verbose("opened %s: %u bytes, laid out %dx%d in %u ms%s", real, len, colw, doc->height, ms,
-                       doc->failed ? " (cut short: out of memory)" : "");
-        zx_say_verbose("text: %s", x ? x : "");
+        say("opened %s: %u bytes, laid out %dx%d in %u ms%s", real, len, cw, doc->height, ms,
+            doc->failed ? " (cut short: out of memory)" : "");
+        say("text: %s", x ? x : "");
         free(x);
     }
-    if (doc->failed) zx_bar_set(&bar, ZXI_ERR, "Out of memory: the document is cut short");
-    zx_dirty = ZX_ALL;
+    if (doc->failed) info(ZTI_ERROR, 0, "Out of memory: the document is cut short");
+    zt_enable(back_b, nhist > 0);
+    zt_draw(view);
     return 0;
 }
-
-/* ================================================================ layout and drawing */
-static void layout(void)
+static void copy_answer(struct zt_w *w)
 {
-    int ch = zt_th.control, sbw = zt_th.scrollbar > 0 ? zt_th.scrollbar : 3 * U;
-    hh = zx_head_h();
-    stath = zx_fh(ZF_SMALL) + 2 * U;
-    py0 = hh + (bar.kind ? zx_bar_h() : 0);
-    ph = zx_H - py0 - stath;
-    int room = zx_W - sbw - 12 * U;
-    colw = room > 180 * U ? 180 * U : room;
-    if (colw < 40 * U) colw = room;
-    colx = (zx_W - sbw - colw) / 2;
-    findf.h = ch;
-    findf.w = zx_W >= 140 * U ? 50 * U : 34 * U;
-    findf.x = zx_W - 3 * U - findf.w;
-    findf.y = (hh - ch) / 2;
-    if (doc && doc->width != colw) {
-        int old = doc->height, osy = sy;
-        md_layout(doc, colw);
-        if (old > 0) sy = (int)((long long)osy * doc->height / old);   /* (about the same place) */
-    }
-    sb = (struct zx_scroll){ zx_W - sbw, py0, sbw, ph, doc ? doc->height : 0, ph, sy, sb.drag, sb.dy };
-    zx_scroll_clamp(&sb);
-    sy = sb.pos;
+    if (w->value == 1 && addr[0]) { zx_copy(addr); info(ZTI_OK, 6, "Copied %s", addr); }
+    addr[0] = 0;
 }
-static void draw_head(void)
+static void link_follow(const char *l)
 {
-    unsigned bg = C(ZC_WINDOW);
-    int ch = zt_th.control, y = (hh - ch) / 2, bw = ch + 2 * U;
-    zt_fill(zx_win, 0, 0, zx_W, hh, bg);
-    zt_fill(zx_win, 0, hh - 1, zx_W, 1, C(ZC_BORDER));
-    zx_button(3 * U, y, bw, ch, "<", (nhist ? 0 : ZXB_OFF) | (hot == 1 ? ZXB_HOT : 0), bg);
-    int tx = 3 * U + bw + 3 * U, room = (finding ? findf.x : zx_W) - tx - 3 * U;
-    zx_text(ZF_BOLD, tx, zx_ty(ZF_BOLD, y, ch), room, C(ZC_TEXT), (int)bg, title[0] ? title : "No document");
-    if (finding) {
-        findf.focus = 1;
-        zx_field_draw(&findf, bg);
-    }
-}
-static void draw_page(void)
-{
-    unsigned bg = C(ZC_FIELD);
-    if (!doc) {
-        zt_fill(zx_win, 0, py0, zx_W, ph, bg);
-        zx_text(ZF_HEAD, 6 * U, py0 + 6 * U, zx_W - 12 * U, C(ZC_DIM), (int)bg, "No document");
-        zx_text(ZF_UI, 6 * U, py0 + 7 * U + zx_fh(ZF_HEAD), zx_W - 12 * U, C(ZC_DIM), (int)bg,
-                "Open a .md file from Files, or drop one here.");
-        return;
-    }
-    zt_fill(zx_win, 0, py0, colx, ph, bg);
-    zt_fill(zx_win, colx + colw, py0, sb.x - colx - colw, ph, bg);
-    md_draw(doc, zx_win, colx, py0, colw, ph, sy, bg);
-    sb.total = doc->height; sb.view = ph; sb.pos = sy;
-    zx_scroll_draw(&sb, bg);
-}
-static void draw_stat(void)
-{
-    int y = zx_H - stath;
-    unsigned bg = C(ZC_WINDOW);
-    zt_fill(zx_win, 0, y, zx_W, stath, bg);
-    zt_fill(zx_win, 0, y, zx_W, 1, C(ZC_BORDER));
-    char t[240];
-    if (status[0]) snprintf(t, sizeof t, "%s", status);
-    else if (finding && findf.e.n) snprintf(t, sizeof t, nmatch ? "%d lines with \"%s\" (Return: the next, Shift+Return: the one before)" : "\"%s\" is not in the document", nmatch ? nmatch : 0, findf.e.b);
-    else if (doc) snprintf(t, sizeof t, "%s", path);
-    else t[0] = 0;
-    if (finding && findf.e.n && !nmatch) snprintf(t, sizeof t, "\"%s\" is not in the document", findf.e.b);
-    zx_text(ZF_SMALL, 3 * U, y + U, zx_W - 6 * U, C(ZC_DIM), (int)bg, t);
-}
-static void draw(unsigned d)
-{
-    if (d & D_HEAD) draw_head();
-    if (d & D_BAR) { bar.x = 0; bar.y = hh; bar.w = zx_W; bar.h = bar.kind ? zx_bar_h() : 0; zx_bar_draw(&bar); }
-    if (d & D_PAGE) draw_page();
-    if (d & D_STAT) draw_stat();
-}
-static void scroll_to(int y)
-{
-    if (!doc) return;
-    int o = sy;
-    sy = y;
-    if (sy > doc->height - ph) sy = doc->height - ph;
-    if (sy < 0) sy = 0;
-    if (sy != o) zx_dirty |= D_PAGE;
-}
-
-/* ================================================================ links */
-static void follow(const char *l)
-{
-    zx_say_verbose("link %s", l);
+    say("link %s", l);
     if (l[0] == '#') {
         int y = md_anchor(doc, l + 1);
-        if (y >= 0) scroll_to(y - 2 * U);
-        else zx_bar_set(&bar, ZXI_ERR, "No heading %s in this document", l);
+        if (y >= 0) scroll_to(y - 2 * zt_th.unit);
+        else info(ZTI_ERROR, 0, "No heading %s in this document", l);
         return;
     }
     if (strstr(l, "://") || !strncmp(l, "mailto:", 7)) {
         snprintf(addr, sizeof addr, "%s", l);
-        zx_bar_set(&bar, ZXI_ASK, "%s", l);
-        bar.btn[0] = "Close"; bar.btn[1] = "Copy address"; bar.nbtn = 2;
-        layout();
-        zx_dirty = ZX_ALL;
+        zt_info(bar, ZTI_INFO, addr, linkbtn, 2, copy_answer);
+        say("bar %s", addr);
         return;
     }
     char p[ZPATH_MAX], frag[96] = "";
@@ -182,23 +210,50 @@ static void follow(const char *l)
     if (h) { snprintf(frag, sizeof frag, "%s", h + 1); *h = 0; }
     const char *e = strrchr(p, '.');
     if (e && (!strcmp(e, ".md") || !strcmp(e, ".markdown") || !strcmp(e, ".txt"))) {
-        if (open_doc(p, 1) == 0 && frag[0]) { int y = md_anchor(doc, frag); if (y >= 0) scroll_to(y - 2 * U); }
+        if (open_doc(p, 1) == 0 && frag[0]) { int y = md_anchor(doc, frag); if (y >= 0) scroll_to(y - 2 * zt_th.unit); }
         return;
     }
     const char *kind = imgl_kind(p);    /* a picture: the viewer; anything else: Files' rule (its .app types) */
     char *av[] = { kind ? "/bin/zenith-view" : "/bin/zenith-files", kind ? p : "-o", kind ? 0 : p, 0 };
     int pid = sys_spawn(av[0], av, 0);
-    if (pid < 0) zx_bar_set(&bar, ZXI_ERR, "%s: %s", p, zstrerror(pid) ? zstrerror(pid) : "cannot be opened");
+    if (pid < 0) info(ZTI_ERROR, 0, "%s: %s", p, zstrerror(pid) ? zstrerror(pid) : "cannot be opened");
 }
 static void back(void)
 {
     if (!nhist) return;
     nhist--;
     int s = hist[nhist].sy;
-    if (open_doc(hist[nhist].path, 0) == 0) { sy = s; layout(); zx_dirty = ZX_ALL; }
+    if (open_doc(hist[nhist].path, 0) == 0) scroll_to(s);
 }
 
-/* ================================================================ keys and the mouse */
+/* ---- finding ---- */
+static void find_go(int dir)
+{
+    if (!doc) return;
+    snprintf(doc->find, sizeof doc->find, "%s", findbuf);
+    nmatch = md_matches(doc);
+    int y = md_find_next(doc, dir);
+    if (y >= 0 && (y < view->top || y > view->top + view->h - 4 * zt_th.unit)) scroll_to(y - view->h / 3);
+    say("find \"%s\": %d lines, at %d", findbuf, nmatch, y);
+    zt_draw(view);
+}
+static void find_show(int on)
+{
+    finding = on;
+    find_f->flags = (u8)(on ? find_f->flags & ~ZWF_HIDE : find_f->flags | ZWF_HIDE);
+    if (!on) {
+        if (doc) doc->find[0] = 0;
+        nmatch = 0;
+        findbuf[0] = found[0] = 0;
+        find_f->len = find_f->cur = 0;
+        zt_draw(view);
+    }
+    zt_relayout(win);
+    win->focus = on ? find_f : view;
+}
+static void find_enter(struct zt_w *w) { (void)w; find_go(1); }
+
+/* ---- keys, buttons, the menu ---- */
 enum { A_NONE, A_UP, A_DOWN, A_PGUP, A_PGDN, A_TOP, A_END, A_BACK, A_FIND, A_NEXT, A_PREV, A_RELOAD, A_COPY, A_HELP,
        A_QUIT, A_CANCEL, A_LINK, A_LINKB, A_FOLLOW, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "page-up", "page-down", "top", "end", "back", "find",
@@ -211,19 +266,9 @@ static const char defaults[] =
     "<C-r> reload\n<C-c> copy\n<Tab> next-link\n<C-p> previous-link\n<Return> follow\n? help\n<F1> help\n<Help> help\nq quit\n<C-q> quit\n<C-w> quit\n<Esc> cancel\n";
 static struct kbind binds[48];
 static struct keyset K = { actname, A_N, binds, 0, 48, "" };
-static void find_go(int dir)
-{
-    if (!doc) return;
-    snprintf(doc->find, sizeof doc->find, "%s", findf.e.b);
-    nmatch = md_matches(doc);
-    int y = md_find_next(doc, dir);
-    if (y >= 0 && (y < sy || y > sy + ph - 4 * U)) scroll_to(y - ph / 3);
-    zx_say_verbose("find \"%s\": %d lines, at %d", findf.e.b, nmatch, y);
-    zx_dirty |= D_PAGE | D_STAT;
-}
 static void act(int a)
 {
-    int line = zx_fh(ZF_UI) + U;
+    int line = zt_font[ZF_UI].height + zt_th.unit, ph = view->h, sy = view->top;
     switch (a) {
     case A_UP: scroll_to(sy - 3 * line); break;
     case A_DOWN: scroll_to(sy + 3 * line); break;
@@ -232,132 +277,91 @@ static void act(int a)
     case A_TOP: scroll_to(0); break;
     case A_END: scroll_to(doc ? doc->height : 0); break;
     case A_BACK: back(); break;
-    case A_FIND: finding = 1; zx_dirty |= D_HEAD | D_STAT; break;
-    case A_NEXT: if (findf.e.n) find_go(1); break;
-    case A_PREV: if (findf.e.n) find_go(-1); break;
-    case A_RELOAD: if (path[0]) { int s = sy; char p[ZPATH_MAX]; snprintf(p, sizeof p, "%s", path); if (!open_doc(p, 0)) scroll_to(s); } break;
+    case A_FIND: find_show(1); break;
+    case A_NEXT: if (findbuf[0]) find_go(1); break;
+    case A_PREV: if (findbuf[0]) find_go(-1); break;
+    case A_RELOAD: if (path[0]) { char p[ZPATH_MAX]; snprintf(p, sizeof p, "%s", path); if (!open_doc(p, 0)) scroll_to(sy); } break;
     case A_COPY:
-        if (addr[0] && bar.kind == ZXI_ASK) { zx_copy(addr); zx_bar_set(&bar, ZXI_OK, "Copied %s", addr); }
-        else if (path[0]) { zx_copy(path); zx_bar_set(&bar, ZXI_OK, "Copied the file's path"); }
+        if (addr[0]) { zx_copy(addr); info(ZTI_OK, 6, "Copied %s", addr); addr[0] = 0; }
+        else if (path[0]) { zx_copy(path); info(ZTI_OK, 6, "Copied the file's path"); }
         break;
     case A_HELP:
-        zx_bar_set(&bar, ZXI_INFO, "Space and arrows scroll, BS back, Ctrl+F find, F3 next, Ctrl+R read again, q closes");
-        bar.until = sys_ticks() + 1200;
+        info(ZTI_INFO, 12, "Space and arrows scroll, BS back, Ctrl+F find, F3 next, Ctrl+R read again, q closes");
         break;
     case A_LINK: case A_LINKB:
         if (doc) {
             int y = md_link_next(doc, a == A_LINK ? 1 : -1);
-            if (y >= 0 && (y < sy || y > sy + ph - 4 * U)) scroll_to(y - ph / 3);
+            if (y >= 0 && (y < sy || y > sy + ph - 4 * zt_th.unit)) scroll_to(y - ph / 3);
             const char *l = md_link(doc, doc->hl);
             snprintf(status, sizeof status, "%s", l ? l : "");
-            zx_dirty |= D_PAGE;
+            zt_draw(view);
         }
         break;
-    case A_FOLLOW: if (doc && doc->hl >= 0) follow(md_link(doc, doc->hl)); break;
-    case A_QUIT: zx_quit = 1; break;
+    case A_FOLLOW: if (doc && doc->hl >= 0) link_follow(md_link(doc, doc->hl)); break;
+    case A_QUIT: quit = 1; break;
     case A_CANCEL:
-        if (bar.kind) bar.kind = 0;
-        else if (finding) { finding = 0; findf.focus = 0; if (doc) doc->find[0] = 0; nmatch = 0; zx_dirty |= D_PAGE; }
-        else zx_quit = 1;
+        if (bar->text) { zt_info(bar, 0, 0, 0, 0, 0); addr[0] = 0; }
+        else if (finding) find_show(0);
+        else quit = 1;
         break;
     }
-    layout();
-    zx_dirty |= D_HEAD | D_BAR | D_STAT | (a == A_HELP || a == A_CANCEL || a == A_COPY ? D_PAGE : 0);
+    set_status();
 }
-static void key(const struct dpyev *e, int code)
+static int prefix;
+static int keyhook(struct dpyev *e)
 {
-    if (finding && code != 27 && code != KM_F1 + 2) {   /* the find field takes what it can */
-        if (code == 13) { find_go(e->qual & (GQ_LSHIFT | GQ_RSHIFT) ? -1 : 1); return; }
-        int r = zx_field_key(&findf, code);
-        if (r == ZLED_MORE) {
-            if (doc) { doc->fpc = -1; }
-            find_go(1);
-            zx_dirty |= D_HEAD;
-            return;
-        }
-        if (r != ZLED_OTHER) return;
+    if (e->type != EV_KEY || !win || e->win != (unsigned)win->id)
+        return 0;
+    int k = keys_code(e);
+    if (!k) return 0;
+    if (finding && win->focus == find_f) {      /* the find field takes what it can: Return finds, Esc closes */
+        if (k == 13) { find_go(e->qual & (GQ_LSHIFT | GQ_RSHIFT) ? -1 : 1); set_status(); return 1; }
+        if (k != 27 && k != KM_F1 + 2) return 0;
     }
-    if (bar.kind == ZXI_ASK && code == 13) { act(A_COPY); return; }
-    int a = zx_action(&K, code);
-    if (a) act(a);
+    if (addr[0] && bar->text && k == 13) { act(A_COPY); return 1; }
+    const struct kbind *b;
+    if (prefix) { b = keys_find(&K, prefix, k); prefix = 0; }
+    else if (keys_prefix(&K, k)) { prefix = k; return 1; }
+    else b = keys_find(&K, k, 0);
+    if (!b || !b->act) return 0;
+    act(b->act);
+    return 1;
 }
-static int hit(int x, int y)
+static void b_back(struct zt_w *w) { (void)w; back(); }
+static void on_menu(struct zt_win *w, int m, int item)
 {
-    int ch = zt_th.control, by = (hh - ch) / 2;
-    if (y >= by && y < by + ch && x >= 3 * U && x < 3 * U + ch + 2 * U) return 1;
-    return -1;
+    (void)w;
+    static const u8 map[2][5] = { { A_BACK, A_RELOAD, A_COPY, A_QUIT }, { A_FIND, A_NEXT, A_PREV, A_TOP, A_END } };
+    if (m >= 0 && m < 2 && item >= 0 && item < 5 && map[m][item]) act(map[m][item]);
 }
-static void button(const struct dpyev *e)
+static void on_close(struct zt_win *w) { (void)w; quit = 1; }
+static void on_drop(struct zt_win *w, const char *paths)
 {
-    if ((e->code & 0x7F) != 1) return;
-    int x = e->x, y = e->y, b;
-    if (e->code & 0x80) {
-        if (sb.drag) { sb.drag = 0; zx_dirty |= D_PAGE; }
-        if (bar.down >= 0) {
-            int k = zx_bar_at(&bar, x, y), was = bar.down;
-            bar.down = -1;
-            if (k == was) { if (k == 1) act(A_COPY); else { bar.kind = 0; layout(); zx_dirty = ZX_ALL; } }
-        }
-        return;
-    }
-    if ((b = zx_bar_at(&bar, x, y)) >= 0) { bar.down = b; zx_dirty |= D_BAR; return; }
-    if (hit(x, y) == 1) { back(); return; }
-    if (finding && y < hh && x >= findf.x) { zx_field_click(&findf, x); zx_dirty |= D_HEAD; return; }
-    if (doc && zx_scroll_press(&sb, x, y)) { scroll_to(sb.pos); return; }
-    if (doc && y >= py0 && y < py0 + ph) {
-        int l = md_link_at(doc, x - colx, y - py0 + sy);
-        if (l >= 0) follow(md_link(doc, l));
-    }
-}
-static void motion(const struct dpyev *e)
-{
-    if (sb.drag) { if (zx_scroll_motion(&sb, e->y)) scroll_to(sb.pos); return; }
-    int h = hit(e->x, e->y);
-    if (h != hot) { hot = h; zx_dirty |= D_HEAD; }
-    int bh = zx_bar_at(&bar, e->x, e->y);
-    if (bh != bar.hot) { bar.hot = bh; zx_dirty |= D_BAR; }
-    const char *l = doc && e->y >= py0 && e->y < py0 + ph ? md_link(doc, md_link_at(doc, e->x - colx, e->y - py0 + sy)) : 0;
-    char s[200];
-    snprintf(s, sizeof s, "%s", l ? l : "");
-    if (strcmp(s, status)) { snprintf(status, sizeof status, "%s", s); zx_dirty |= D_STAT; }
-}
-static void dropped(const char *paths)
-{
+    (void)w;
     char p[ZPATH_MAX];
     const char *nl = strchr(paths, '\n');
     int n = nl ? (int)(nl - paths) : (int)strlen(paths);
     snprintf(p, sizeof p, "%.*s", n, paths);
     if (p[0] == '/') open_doc(p, 1);
 }
-static void menu(int m, int item)
-{
-    static const u8 map[2][5] = { { A_BACK, A_RELOAD, A_COPY, A_QUIT }, { A_FIND, A_NEXT, A_PREV, A_TOP, A_END } };
-    if (m >= 0 && m < 2 && item >= 0 && item < 5 && map[m][item]) act(map[m][item]);
-}
-static int lastbar;
 static void idle(void)
 {
-    if (doc && md_pics_step(doc)) {
-        int oh = sb.total;
-        layout();
-        zx_dirty |= D_PAGE;
-        if (oh != doc->height) zx_dirty |= D_STAT;
+    if (doc && md_pics_step(doc)) { relay(); zt_draw(view); }
+    if (finding && strcmp(findbuf, found)) {     /* (each change of the find field: the matches found again) */
+        snprintf(found, sizeof found, "%s", findbuf);
+        if (doc) { doc->fpc = -1; find_go(1); }
     }
-    if (zx_bar_tick(&bar) || (bar.kind != 0) != lastbar) { lastbar = bar.kind != 0; layout(); zx_dirty = ZX_ALL; }
+    relay();
+    set_status();
 }
-static struct zx_app app = { "zenith-mdview", "Markdown", 0, 0, 0, 0, layout, draw, key, button, motion, menu, dropped,
-                             idle, 0 };
 
 int main(int argc, char **argv)
 {
     zopt(argc, argv, USAGE);
     int a = 1, ax = -1, ay = -1, ww = 0, wh = 0;
-    if (argc == 2 && !strcmp(argv[1], "-K")) {
-        dprintf(1, "%s", defaults);
-        return 0;
-    }
+    if (argc == 2 && !strcmp(argv[1], "-K")) { dprintf(1, "%s", defaults); return 0; }
     for (; a < argc && argv[a][0] == '-' && argv[a][1]; a++) {
-        if (!strcmp(argv[a], "-v")) zx_verbose++;
+        if (!strcmp(argv[a], "-v")) verbose++;
         else if (!strcmp(argv[a], "-at") && a + 2 < argc) { ax = atoi(argv[a + 1]); ay = atoi(argv[a + 2]); a += 2; }
         else if (!strcmp(argv[a], "-size") && a + 2 < argc) { ww = atoi(argv[a + 1]); wh = atoi(argv[a + 2]); a += 2; }
         else if (!strcmp(argv[a], "--")) { a++; break; }
@@ -365,25 +369,46 @@ int main(int argc, char **argv)
     }
     if (argc - a > 1) zusage(USAGE);
     u32 t0 = sys_hrtime();
-    zx_field_init(&findf, "", "Find");
-    app.w = 170 * 4;
-    app.h = 150 * 4;
-    app.minw = 70 * 4;
-    app.minh = 50 * 4;
-    if (zx_open(&app, ax, ay, ww, wh) < 0)
-        return 1;
-    zx_keys(&K, defaults, sizeof defaults - 1);
-    static const char m[] = "Document\tBack\tRead again\tCopy\tClose\nFind\tFind\tNext\tPrevious\tTop\tEnd\n";
-    dpy_menu(zx_win, m, (int)sizeof m - 1);
-    if (a < argc) open_doc(argv[a], 0);
-    layout();
-    zx_step(0, 0, 0);
-    zx_say_verbose("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    for (;;) {
-        int fd = doc ? md_pics_fd(doc) : -1;
-        if (!zx_step(&fd, fd >= 0 ? 1 : 0, 50)) break;
+    if (zt_open(ME) < 0) { dprintf(2, "%s: %s\n", ME, zwhy("no desktop")); return 1; }
+    if (keys_load(&K, defaults, sizeof defaults - 1, ME) && verbose) dprintf(1, "%s: wrote ~/.config/%s/keys\n", ME, ME);
+    if (K.bad[0]) dprintf(2, "%s: %s\n", ME, K.bad);
+
+    struct zt_w *root = zt_vbox(), *head = zt_add(root, zt_hbox());
+    back_b = zt_add(head, zt_button("<", b_back));
+    title_l = zt_add(head, zt_label("No document"));
+    title_l->flags |= ZWF_GROW;
+    find_f = zt_add(head, zt_field(findbuf, sizeof findbuf, find_enter));
+    find_f->flags |= ZWF_HIDE;
+    find_f->sw = (short)(40 * zt_th.unit);
+    bar = zt_add(root, zt_infobar());
+    view = zt_add(root, zt_docview(paint, page_input, scrolled));
+    stat_l = zt_add(root, zt_label(""));
+    stat_l->flags |= ZWF_SMALL | ZWF_DIM;
+    zt_enable(back_b, 0);
+
+    if (ww <= 0 || wh <= 0) {          /* (the size it had when it last closed, else a default) */
+        int sw = 170 * zt_th.unit, sh = 150 * zt_th.unit;
+        zx_size_load(ME, &sw, &sh);
+        ww = ww > 0 ? ww : sw;
+        wh = wh > 0 ? wh : sh;
     }
+    win = zt_window_at("Markdown", root, ax, ay, ww, wh);
+    if (!win) { dprintf(2, "%s: %s\n", ME, zwhy("no window")); zt_end(); return 1; }
+    win->menu = on_menu;
+    win->close = on_close;
+    win->focus = view;
+    zt_event_hook = keyhook;
+    zt_accept_drops(win, on_drop);
+    zt_menu(win, "Document\tBack\tRead again\tCopy\tClose\nFind\tFind\tNext\tPrevious\tTop\tEnd\n");
+    zt_step(0);
+    if (a < argc) open_doc(argv[a], 0);
+    set_status();
+    zt_step(0);
+    say("shown in %u ms", (sys_hrtime() - t0) / 709u);
+    while (!quit && zt_step(5) > 0)
+        idle();
     md_free(doc);
-    zx_end();
+    if (win) zx_size_save(ME, win->w, win->h);
+    zt_end();
     return 0;
 }

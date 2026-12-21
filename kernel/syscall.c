@@ -8,6 +8,8 @@
 #include "cardproto.h"
 #include "keymapproto.h"
 long kbd_keymap_op(u32 a2, u32 a3);      /* kbd.c: CON_KEYMAP (D70 stage 12) */
+#include "rtcdigits.h"
+s32 rtc_call(u32 op, struct urtc *u);      /* rtc.c: SYS_rtc (D121) */
 #include "version.h"
 
 /* The version record (DESIGN D15): "ZVER", the number, the string. tools/mkzup.py finds it in the kernel image and
@@ -376,6 +378,12 @@ void syscall_c(u32 *rb)
     case SYS_guest:                     /* D57 12.3: ZINE's guest mode (proc.c) */
         r = guest_call(a1, a2, a3);
         break;
+    case SYS_rtc:                       /* D121: the battery clock now (rtc.c); writing is root's */
+        if (a1 == RTC_WRITE && current->uid != 0) r = -EPERM;
+        else if (!(a1 == RTC_WRITE ? user_ok_rd(current, a2, sizeof(struct urtc)) : user_ok_wr(current, a2, sizeof(struct urtc))))
+            r = -EFAULT;
+        else r = rtc_call(a1, (struct urtc *)a2);
+        break;
     case SYS_fpu:                       /* D105 5.3: the FPU for this process (proc.c) */
         r = fpu_call(a1, a2, a3);
         break;
@@ -529,10 +537,15 @@ void syscall_c(u32 *rb)
         break;
     case SYS_settime: {                 /* root only */
         if (current->uid != 0) { r = -EACCES; break; }
-        if (a2 > 1) { r = -EINVAL; break; }     /* a2 (0 for every older caller): 1 = from a checked source (D21 8.3) */
+        if (a2 > 2) { r = -EINVAL; break; }     /* a2 (0 for every older caller): 1 = from a checked source (D21 8.3),
+                                                 * 2 = the battery clock's local time corrected (D121) */
         u16 s = irq_save();             /* the tick may not count a second between the read and the write */
+        if (a2 == 2) {                  /* D121: the battery clock kept local time: once, while it is its time alone */
+            if (wclock.trust != CLOCK_RTC) { irq_restore(s); r = -EALREADY; break; }
+            wclock.trust = CLOCK_RTC | CLOCK_LOCAL;
+        } else
+            wclock.trust = a2 ? (u8)(wclock.trust | CLOCK_NET) : 0;    /* a hand-set time (date -s) is trusted by no one */
         wclock_set(&wclock, a1);
-        wclock.trust = a2 ? (u8)(wclock.trust | CLOCK_NET) : 0;    /* a hand-set time (date -s) is trusted by no one */
         irq_restore(s);
         r = 0;
         break;

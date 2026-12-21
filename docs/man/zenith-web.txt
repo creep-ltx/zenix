@@ -1,11 +1,11 @@
 ZENITH-WEB(1)		Zenix manual
 
 NAME
-    zenith-web, zenith-web-js - Zenith Web: the web browser
+    zenith-web, zenith-web-remote - Zenith Web: the web browser
 
 SYNOPSIS
-    zenith-web [-v] [-K] [-H] [-t N] [-at X Y] [URL...]
-    zenith-web-js [-v] [-K] [-H] [-t N] [-at X Y] [URL...]
+    zenith-web [-v] [-K] [-H] [-R] [-j|-J] [-t N] [-at X Y] [URL...]
+    zenith-web-remote [-v] [-K] [-H] [-t N] [-at X Y] [-s SERVER] [URL...]
 
 DESCRIPTION
     A web browser for Zenith (zenith(1); the package zenith-web): NetSurf's
@@ -19,19 +19,26 @@ DESCRIPTION
     than one URL opens a tab each. When a name typed without a scheme
     has no secure page, the bar offers "Try http://".
 
-    JavaScript: zenith-web runs no scripts (a page's <noscript> part is
-    shown). zenith-web-js (the package zenith-web-js) is the same
-    browser with JavaScript: QuickJS-ng (ES2023: let and const, arrow
-    functions, classes, async and await, module scripts), the DOM,
-    events, timers, promises, fetch and XMLHttpRequest, localStorage and
-    history; a page that a script changes is laid out and drawn again.
-    It is meant for bigger machines (a 68060, the PiStorm): a 68020
-    runs small scripts, but big ones take minutes. The JavaScript menu,
-    or F6, reloads the page shown in the other one ("Reload with
-    JavaScript", "Reload without JavaScript"): the window closes and the
-    other program opens the page in its place. "Always use JavaScript"
-    (Shift+F6) is kept in the settings: zenith-web then starts
-    zenith-web-js at once, and turning it off hands the page back. A
+    JavaScript: a page runs its scripts when the setting javascript
+    is on (off at first) or its site's line in script-sites says so
+    (below); else its <noscript> part is shown. The engine, QuickJS-ng
+    (ES2023: let and const, arrow functions, classes, async and await,
+    module scripts), with the DOM, events, timers, promises, fetch and
+    XMLHttpRequest, localStorage and history, is a part of the browser
+    in the package zenith-web-js, read into memory at the first page
+    that runs scripts and kept until the browser ends: with JavaScript
+    off it costs nothing. Where the kernel keeps an FPU for programs
+    (a 68881 or 68882, a 68040 or 68060 with its FPSP, the PiStorm's
+    Emu68) and the package zenith-web-js-fpu is installed, its FPU
+    build is read instead (ZENIX_NOFPU=1 in the environment keeps the
+    standard one). A page that a script changes is laid out and drawn
+    again. JavaScript is meant for bigger machines (a 68060, the
+    PiStorm): a 68020 runs small scripts, but big ones take minutes.
+    The JavaScript menu ("Scripts on this site"), or F6, turns scripts
+    on or off for the page's site, kept in script-sites, and loads the
+    page again; "Always use
+    JavaScript" (Shift+F6) is the setting, kept, and the page shown is
+    loaded again. Without the package the bar says it is needed. A
     script that has run longer than script-time (10 s; the time it
     takes to compile a script is not counted) is stopped, and so are
     that page's later scripts; once a script has run 2 s the status
@@ -41,9 +48,10 @@ DESCRIPTION
     scripts may hold script-memory at most (auto: a quarter of the fast
     RAM free at the start, from 8192 to 32768 KB; a setting of 8192, the
     old default, is read as auto); past it a script fails and the page
-    goes on as far as it got. When less than 1.5 MB
-    is free a page is shown without its scripts and the bar says why;
-    when zenith-web-js would not fit, F6 says so and nothing closes.
+    goes on as far as it got. When less than 1.5 MB is free a page is
+    shown without its scripts and the bar says why; when the engine
+    itself (about 900 KB) and that would not fit, the bar says how much
+    is needed and the page is shown without scripts.
 
     The window: Back, Forward, Reload and Stop, the address field (Return
     goes there), the tab bar (shown with two tabs or more; a click on a
@@ -61,16 +69,17 @@ DESCRIPTION
     (the last one ends the program); Ctrl+Tab and Shift+Tab the next and
     the previous tab; Ctrl+D bookmark the page; Ctrl+B the bookmarks;
     Ctrl+H the history; Ctrl+J the downloads folder; F1 or Help a line of
-    help; F6 reload with (or without) JavaScript; Shift+F6 always use
-    JavaScript (on or off); Ctrl+O the options window; Ctrl+Q quit. The
-    keys file also knows stop_scripts. The menus (the right mouse
-    button on the panel): Page (with Options...), Go, Bookmarks,
-    JavaScript.
+    help; F6 scripts on or off for the page's site (javascript_reload);
+    Shift+F6 always use JavaScript, on or off (javascript); Ctrl+O the
+    options window; Ctrl+Q quit. The keys file also knows stop_scripts.
+    The menus (the right mouse button on the panel): Page (with
+    Options...), Go, Bookmarks, JavaScript (Stop scripts, Scripts on
+    this site, Always use JavaScript).
 
     Options: zenith-web-options(1), the options window, writes the
     settings (FILES) and tells the browser, which lays its pages out
     again. When the setting javascript changes there, the bar asks
-    whether to move the tabs to the other program now.
+    whether to load the page shown again with (or without) its scripts.
 
     The address field offers the newest visited page whose address starts
     with what is typed (http://, https:// and www. left out) in the
@@ -142,19 +151,63 @@ DESCRIPTION
     other browsers; form fields' text 13.3. A field's placeholder is
     shown in grey while it is empty.
 
+    External rendering (DESIGN D119, docs/d119-remote-render.md): a
+    render server, zenith-render, on a PC or a NAS (installing it:
+    docs/d119-render-install.md) draws the page with Firefox, scripts and
+    all, and Zenith Web shows the result: only the parts of the picture
+    that changed come over the network, scrolling moves what is shown
+    and fetches only the new strip, the links under the pointer show
+    their address at once, and a page's text field is typed here and
+    sent on Return or when you click elsewhere (Esc leaves it as it
+    was). The setting render says when: native (the default: the page
+    is drawn here, nothing else is loaded), sites (the sites in
+    render-sites) or every (every page). The page is then shown by
+    zenith-web-remote, a small program in the same window with the
+    same keys, menus, bookmarks and history; "External" stands beside
+    the address. Page > "Render externally" (F7) hands the tabs to it
+    now, Page > "Always render this site externally" adds the site to
+    the list (and removes it again); in the external window Page >
+    "Show on this Amiga" (F7) hands the page back. The servers are
+    listed in Options, Rendering (render-servers): each is pinged at
+    the start and the quickest is used (render-pick fastest), or the
+    first that answers in the list's order (order); when it goes away
+    the next one opens the page again. It also runs without a graphics
+    card: on the chipset's screen (up to 16 colours: 4 planes) the
+    server dithers the page to the screen's own pens. Pages rendered
+    externally always run their scripts (on the server); sound stays
+    silent and downloads are refused in this first version.
+
+    No encryption yet: the pictures, the addresses and what is typed
+    into a page, passwords too, cross the network in the clear. Use it
+    on your home network only (the server's port is not opened to the
+    internet); the token is never sent (only proof of it).
+
 OPTIONS
     -v  Say on the error stream what happens: the window's places, each
         page's address and title, each page done (its size, the memory
         free), the fonts loaded, the fetches that failed, the memory the
         program holds at the start, with its window and at the end, the
         tabs, bookmarks, downloads and logins, the bar's messages, the
-        deepest use of the stack, and (zenith-web-js) the scripts'
+        deepest use of the stack, the JavaScript part loaded ("js: the
+        standard part loaded" or "the FPU part"), and the scripts'
         console text ("js console: ...").
 
     -K  Print the built-in keys (the keys file's format) and end.
 
-    -H  Do not follow the setting "javascript" at the start (the other
-        program uses it when it hands its pages over).
+    -H  Started by another program that handed its pages over (no
+        setting changes what this start does).
+
+    -j  Run every page's scripts in this run, whatever the settings say
+        (what the old name zenith-web-js(1) does).
+
+    -J  Run no page's scripts in this run.
+
+    -R  Show the first page here although render would draw it
+        externally (zenith-web-remote's "Show on this Amiga").
+
+    -s SERVER
+        (zenith-web-remote) Use only this server of the list: its name,
+        its host, or HOST:PORT.
 
     -t N
         Show the Nth of the URLs' tabs.
@@ -165,30 +218,47 @@ OPTIONS
 
 EXIT STATUS
     0 when the window was closed; 1 when it could not start (no desktop,
-    no deep screen, no memory); 2 for a wrong command line.
+    no deep screen, no memory; zenith-web-remote: a display server
+    without DPY_PIXELS); 2 for a wrong command line.
 
 FILES
     /usr/share/zenith-web/  NetSurf's style sheets (default.css, quirks.css,
                             adblock.css, internal.css), its about: pages
                             and its messages (Messages)
     /usr/share/licenses/netsurf/  NetSurf's licences (GPL-2.0, MIT)
-    /bin/zenith-web-js              the browser with JavaScript (the
-                                    package zenith-web-js)
+    /lib/zenith-web/js              the JavaScript part (the package
+                                    zenith-web-js), read at the first
+                                    page with scripts
+    /usr/lib/fpu/zenith-web/js      its FPU build (zenith-web-js-fpu)
+    /lib/zenith-web/svg, ttf        the SVG and symbols-font parts
     /usr/share/licenses/quickjs     QuickJS-ng's licence (MIT)
     ~/.config/zenith-web/settings   the settings, SETTING VALUE lines
                                     (# comments; a line it does not
-                                    know is kept), below; both programs
-                                    read it at the start and again when
-                                    it changed and the window is chosen
-    ~/.cache/zenith-web/            zenith-web-js's compiled bytecode of
-                                    its own JavaScript (made at the
-                                    first page; may be removed)
+                                    know is kept), below; read at the
+                                    start and again when it changed and
+                                    the window is chosen
+    ~/.cache/zenith-web/            the JavaScript part's compiled
+                                    bytecode of its own JavaScript
+                                    (made at the first page with
+                                    scripts; may be removed)
     ~/.config/zenith-web/keys       the keys (written with the defaults
-                                    when missing; both programs')
+                                    when missing)
     ~/.config/zenith-web/bookmarks  URL<Tab>title lines
     ~/.config/zenith-web/history    TIME<Tab>URL<Tab>title lines, the
                                     newest last, at most 500 kept
     ~/.config/zenith-web/cookies    NetSurf's cookie file (mode 600)
+    ~/.config/zenith-web/render-servers  the render servers, NAME
+                                    HOST[:PORT] TOKEN a line in the
+                                    order of use (port 8119 when not
+                                    given; mode 600: the tokens)
+    ~/.config/zenith-web/render-sites  the sites rendered externally,
+                                    a host a line (example.com covers
+                                    every name under it)
+    ~/.config/zenith-web/script-sites  the sites whose scripts run or
+                                    not whatever javascript says,
+                                    HOST yes|no lines (a line covers
+                                    the names under it, the longest
+                                    wins; written by F6)
     ~/.config/zenith-web/logins-never  the sites whose logins are never
                                     asked about, HOST:PORT a line
                                     (mode 600)
@@ -196,7 +266,7 @@ FILES
 
     The settings (the default in brackets; a value out of its range is
     left out, its default used, and -v says so):
-      javascript yes|no         start zenith-web-js (no)
+      javascript yes|no         run pages' scripts (no)
       script-time SECONDS       a script's time, 1-600 (10)
       script-memory KB|auto     a page's scripts, 64-65536, or auto: a
                                 quarter of the fast RAM free, 8-32 MB
@@ -229,6 +299,19 @@ FILES
       script-source yes|no      keep every function's source for
                                 toString(): off, a function over 256
                                 bytes gives "[native code]" (no)
+      render native|sites|every where pages are drawn (native)
+      render-pick fastest|order the quickest server, or the list's
+                                order (fastest)
+      render-colours N|auto     a rectangle's colours at most, 2-256
+                                (auto: 256 on a card, the screen's pens
+                                on the chipset); fewer: fewer bytes
+      render-dither yes|no      photos dithered (yes)
+      render-zoom PERCENT       the page's zoom on the server, 30-300
+                                (100; below 100 a wide page fits)
+      render-rate N             pictures a second at most while a page
+                                moves, 0-25; 0 only after input (5)
+      render-typing local|page  a text field typed here and sent whole,
+                                or every key sent to the page (local)
 
 NOTES
     Saved logins (DESIGN D110): a form with two or three password
@@ -243,7 +326,7 @@ NOTES
     element.style, and its changes after a page's load are drawn only
     in the title, form fields and style elements; SVG pictures and
     inline <svg> are drawn (libsvgtiny: shapes and paths, no text, no
-    filters, as zenith-web-js); CSS variables (var()) are replaced as
+    filters); CSS variables (var()) are replaced as
     each style sheet is read: a variable set on one element for its
     children is taken only where the root does not set it and every
     rule that sets it gives the same value; HTTP/1.1 only
@@ -255,16 +338,28 @@ NOTES
     and text (the display server takes no pointer picture from a normal
     window yet).
 
+    External rendering (zenith-web-remote, D119): one tab is shown at a
+    time (the others live on the server, Ctrl+Tab steps through them;
+    no tab bar yet); a page's field is typed here only when it is a
+    one-line text, search, e-mail, address, number or password field or
+    a text area (others take the keys as the page's); the picture is
+    not kept here, so a window uncovered asks the server for that part
+    again; the token is checked when a page opens, not by Options'
+    Test. zenith-web-remote takes about 66 KB on disk.
+
     It needs Zenith's display server on a graphics card (a deep screen),
     and memory: about 1.3 MB for the program and its first window, more
-    for each page (docs/d82-browser.md section 11 has the measurements;
-    zenith-web-js's: section 15). 8 MB of fast RAM is the least it is
+    for each page (docs/d82-browser.md section 11 has the measurements),
+    and about 900 KB more once the JavaScript part is read
+    (docs/d120-js-module.md). 8 MB of fast RAM is the least it is
     tested with.
 
     With -v and ZWEB_ANIMLOG=1 in the environment it says every 5 s
     where an animated page's time went: the scheduler's jobs (scripts'
     timers and animation frames; putImageData's share), the drawing
-    (the pictures' upload's share), other events and the wait.
+    (the pictures' upload's share), other events and the wait; then
+    (with the JavaScript part) each kind of job's time and the script
+    engine's cycle collector's.
 
 SEE ALSO
     zenith(1), zenith-web-options(1), wget(1), ttf2font(1),

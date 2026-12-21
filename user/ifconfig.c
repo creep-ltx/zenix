@@ -128,7 +128,7 @@ static const char *why(int e)
  * DHCP), never waited for; its report goes nowhere, its errors to ifup's standard error */
 static void start_sntp(void)
 {
-    static char *sa[] = { "/bin/sntp", 0 };
+    static char *sa[] = { "/bin/sntp", "--auto", 0 };   /* (D121: nothing when /etc/sntp says sync off) */
     struct ustat st;
     int io[3] = { 0, -1, 2 };
     if (sys_geteuid() != 0 || sys_stat("/etc/sntp", &st) < 0 || sys_stat("/bin/sntp", &st) < 0) return;

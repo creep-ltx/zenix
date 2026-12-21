@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<!-- zenith-render's second test page: a cookie-style dialog fades in over a dimmed page after the load (the frames
+     during the fade must leave no stale tile on the Amiga: tools/render-check.py compares every dump exactly) -->
+<html><head><meta charset="utf-8"><title>Second page</title>
+<style>
+body { font-family: sans-serif; background: #eef; margin: 16px; }
+p { line-height: 1.6; }
+#dim { position: fixed; inset: 0; background: rgba(40, 40, 50, 0.6); opacity: 0; transition: opacity 1.2s; }
+#dlg { position: fixed; left: 60px; right: 60px; top: 60px; bottom: 40px; background: #fff; border-radius: 12px;
+       padding: 16px; opacity: 0; transition: opacity 1.2s; box-shadow: 0 4px 20px rgba(0,0,0,0.4); }
+.on { opacity: 1 !important; }
+</style></head>
+<body>
+<h1>The second page</h1><p>The link was followed. <a href="index.html">Back to the first</a></p>
+<p>Behind the dialog: lines of text that the dimming darkens, so that every tile here changes while it fades in.
+The quick brown fox jumps over the lazy dog, again and again, to fill the page with something to dim.</p>
+<p>Behind the dialog: lines of text that the dimming darkens, so that every tile here changes while it fades in.
+The quick brown fox jumps over the lazy dog, again and again, to fill the page with something to dim.</p>
+<div id="dim"></div>
+<div id="dlg"><h2>We care about your privacy</h2>
+<p>A dialog as the news sites show one: its text in lines with gaps between them, its corners rounded, a shadow.</p>
+<p>Nothing here is sent anywhere; it only fades in.</p></div>
+<script>
+setTimeout(() => { document.getElementById('dim').classList.add('on'); document.getElementById('dlg').classList.add('on'); }, 300);
+</script>
+</body></html>

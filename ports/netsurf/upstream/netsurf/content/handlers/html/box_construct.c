@@ -1294,6 +1294,7 @@ static void box_construct_element_after(dom_node *n, html_content *content)
 		}
 
 		if (box_construct_dissolve_inlines &&
+				!content->enable_scripting &&	/* (patch 0041) */
 				props.inline_container == box->parent &&
 				box_inline_dissolve(box, content))
 			return;

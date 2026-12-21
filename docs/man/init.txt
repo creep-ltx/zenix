@@ -13,12 +13,15 @@ DESCRIPTION
     "mount -a" if there is an /etc/fstab (so the filesystems listed there
     are mounted before anyone can log in), loads the console's Unicode
     font (the font line, below), runs "keymap -b" when /etc/keymap
-    sets a keymap or the key repeat (keymap(1)), starts "ifup -a
-    --boot" without
+    sets a keymap or the key repeat (keymap(1)), runs "hwclock -s" when
+    the boot read a battery clock (hwclock(8): one kept in local time,
+    AmigaOS's way, turned into UTC; its line in the kernel log), starts
+    "ifup -a --boot" without
     waiting for it if /etc/network/interfaces has an "auto" line or
     there is no such file and there is a netd (the network, ifconfig(8):
     netd also looks for network cards, and stops when it finds none; no
-    login waits for a cable), runs "zpkg --staged" and waits for it
+    login waits for a cable; ifup starts the first sntp(8)), runs "zpkg
+    --staged" and waits for it
     when /var/lib/zpkg/stage exists (the packages that waited for the
     system this start installed, zpkg(8)), and then looks
     after the ten
@@ -187,8 +190,18 @@ NOTES
     it tries again every 5 seconds; another console gets a new try the
     next time it is shown.
 
+THE TIME SERVERS
+    When the network was started at boot and /bin/sntp exists, init
+    starts "sntp --auto" every "every" hours of /etc/sntp (sntp(8): 24
+    by default; "sync off" or "every 0": never) counted from the boot,
+    its output to the kernel log. init reads /etc/sntp again at least
+    once an hour (its alarm), so a change counts within the hour; no
+    process waits in between. Only the file's first 768 bytes are read
+    (said in the kernel log).
+
 FILES
-    /etc/console, /etc/svctab.d/, /etc/motd, /etc/fstab, /etc/daemons; removes
+    /etc/console, /etc/svctab.d/, /etc/motd, /etc/fstab, /etc/daemons,
+    /etc/sntp; removes
     /var/run/console (screenprefs)
 
 SEE ALSO

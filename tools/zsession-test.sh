@@ -114,7 +114,7 @@ right 1
 sleep 50
 moveto 30 12
 sleep 100
-moveto 30 72
+moveto 30 52
 sleep 50
 right 0
 sleep 1500
@@ -130,6 +130,18 @@ key 0x21
 sleep 50
 key 0x44
 sleep 600
+setline panel-position bottom
+setline panel-height 26
+hupsession
+sleep 1800
+key 0x40 0x66
+sleep 300
+key 0x45
+sleep 200
+setline panel-position top
+setline panel-height auto
+hupsession
+sleep 1800
 info
 key 0x40 0x66
 sleep 100
@@ -292,12 +304,21 @@ grep -aq 'zenith: pick zenith 3 1' "$L" && grep -aq 'zenith: pick zenith 3 2' "$
 check "its Theme sub-menu switched to Heritage, Undercity and back to Daylight; the setting says so (Heritage, the 8-bit run's last), the user's other line kept" $?
 ! debugfs -R "ls -l /.cache/zenith" "$B/zenix.hdf" 2>/dev/null | grep -q '\.1x' &&
     ! grep -aq 'pack.1x is for another theme file\|the theme.s pack: .* is damaged' "$LA" &&
-    [ "$(grep -ac 'published in' "$LA")" -ge 9 ]
+    [ "$(grep -acE 'published in|style sent again' "$LA")" -ge 9 ]
 check "every theme came from its pack.1x (D70 stage 9: no PNG decoded, so no ~/.cache/zenith/THEME.1x made)" $?
 grep -aq 'ztgallery: menu Controls 1 2' "$L"
 check "the panel showed the focused program's menus (DPY_MENU) and a pick reached it (EV_MENU: Edit, Paste)" $?
 grep -aq 'zenith: pick zenith 1 -1' "$L" && grep -aq 'zenith: run zenith-term' "$L"
 check "the right button held over a window opened the menus at the panel; let go on Terminal: zenith-term started" $?
+# D112 step 6: "panel-position bottom" and "panel-height 26", SIGHUP: the panel at the screen's bottom, the Zenith menu
+# opening above it; then back at the top
+by=$((H - 26))
+grep -aq "zenith: panel 26 high at $by" "$L" &&
+    awk -v by=$by '/zenith: panel 26 high at/{f=1} f && /zenith: menu -1 at /{if ($6 + $8 == by) ok=1; exit} END{exit !ok}' "$L" &&
+    awk '/zenith: panel 26 high at/{f=1} f && /zenith: panel [0-9]+ high at 0/{ok=1} END{exit !ok}' "$L"
+check "panel-position bottom and panel-height 26 (SIGHUP): the panel 26 high at the bottom, the Zenith menu above it; back at the top after" $?
+grep -aq 'zenith: settings read again, the style sent again (no pictures)' "$L"
+check "D112 step 11: the panel's look lines changed alone: the style sent again without making a picture" $?
 grep -aq "zenith: launcher open, $NAPPS programs" "$L" && grep -aq 'zenith: run zenith-files' "$L"
 check "Amiga+R opened the launcher; \"files\" and Return started Files from its .app file" $?
 grep -aq 'zenith: pick zenith 5 -1' "$L" && grep -aq 'zenith: leaving' "$L"

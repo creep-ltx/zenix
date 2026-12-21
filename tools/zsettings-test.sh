@@ -10,7 +10,8 @@
 #    pane's field gives the German character (z where the Swedish keymap gives y); the repeat
 #  - Mouse: the speed (DPY_MOUSE at once, /etc/zdesk/mouse written, mouseprefs' file)
 #  - Date & time (D73): the clock's zone, the long date, 12 hours and the week number written, the session's clock
-#    follows without the theme published again
+#    follows without the theme published again; D121: daylight saving Off written, and root's zone and daylight saving
+#    also the machine's (/etc/clock)
 #  - Display: the card's sizes (screenprefs -l); a new size asks to be kept and goes back by itself (the revert)
 #  - the search: typed letters show the matching settings of every pane
 #  - screenshots at true size (ZT_SHOTS): settings-THEME-PANE.png, settings-640x256-*.png
@@ -60,7 +61,8 @@ K() { printf 'key %s %s\nsleep %s\n' "$1" "${3:-}" "${2:-150}"; }
     K 0x4E 800
     printf 'moveto 790 590\ndump /root/zs/m-und.raw\n'
     K 0x4D 150 0x63                             # D73: Date & time: the zone Europe/Stockholm (five steps from UTC),
-    K 0x4E 300; K 0x4E 300; K 0x4E 300; K 0x4E 300; K 0x4E 600   # the long date, 12 hours, the week number
+    K 0x4E 300; K 0x4E 300; K 0x4E 300; K 0x4E 300; K 0x4E 600   # D121: daylight saving Off; the long date, 12 hours,
+    K 0x4D 100; K 0x4E 300; K 0x4E 600                           # the week number
     K 0x4D 100; K 0x4E 600; K 0x4D 100; K 0x4D 100; K 0x4E 600; K 0x4D 100; K 0x4D 100; K 0x4E 800
     printf 'moveto 790 590\ndump /root/zs/t-und.raw\n'
     K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63; K 0x4D 150 0x63   # About (D75: Passwords before it)
@@ -126,7 +128,7 @@ for f in a-day a-her a-acc a-wall a-und d-und k-und m-und t-und about-und search
     case $f in *-640) w=640 h=256;; *) w=800 h=600;; esac
     python3 tools/ztmodel.py png "$OUT/$f.raw" $w $h 4 "$OUT/$f.png" >/dev/null 2>&1
 done
-for f in /root/zs/settings-s1 /etc/keymap /etc/zdesk/mouse; do
+for f in /root/zs/settings-s1 /etc/keymap /etc/zdesk/mouse /etc/clock; do
     debugfs -R "dump $f $OUT/$(basename "$f").txt" "$B/zenix.hdf" >/dev/null 2>&1
 done
 grep -a 'zenith-settings: \|zenith: settings\|keymap\|desktop-card' "$LA" | sed 's/^/  /' | head -80

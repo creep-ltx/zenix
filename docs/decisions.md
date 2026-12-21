@@ -405,3 +405,60 @@ download goes straight into the downloads folder, "Ask where to save each file" 
 64 entries is raised: a new store version (256 entries), the old file read and moved to the new version at its first
 unlock, the old version kept for a rollback (docs/d75-keyring.md section 10, docs/frozen-interfaces.md). The nine steps
 of the note are built in small commits on branch `d110-web-options`.
+
+## 2026-12-19: Zenith's look set by the user, D112 (decided by the main session, delegated)
+
+D112's design note (docs/d112-zenith-prefs.md) approved, to be built in its section 7's order after a step 0 that puts
+`struct zt_theme` back at its frozen size (D108 step 2 had grown it; its three heights move to the kit-owned `zt_lk`).
+Its questions decided (delegated): the top bar's default is the roomier one (`panel-height auto`, about 21 pixels at
+14 lines), at the top, both user settings; the look is set in a program of its own, `zenith-look` ("Look"), with a
+button to it in Settings' Appearance pane; `/etc/zenith` and the user's file are read line by line (the user's line
+wins, else the system's), one rule for every line. Patterns behind windows and groups (question 3) go to the partner:
+colours are built first and the setting keeps a place for patterns. With it, `spacing` becomes a setting whose default
+is D108's compact look: this replaces the same day's "one compact look for everyone, no density setting".
+
+## 2026-12-19: Zenith's look, the MorphOS depth (partner)
+
+"MUI as in MorphOS, where EVERYTHING is customizable, even the window borders." D112's scope widened (relayed by the
+main session): the window decorations settable (the title bar's picture or gradient, the gadgets' pictures and
+places, the borders' widths, a frame picture per part from a skin folder); patterns, gradients and pictures as
+backgrounds for windows, groups, buttons and lists (D112's question 3: yes); a look per class for buttons, frames,
+lists, sliders, cycles, scroll bars, menus and the panel. The cost rule stays: the defaults cost nothing, a picture is
+loaded only when a setting uses it, made once and cached, nothing is looked up when drawing; a change to the display
+protocol is additive and flagged. Planned in docs/d112-zenith-prefs.md sections 4.8 and 7.
+
+## 2026-12-19: Zenith themes anyone can make (partner)
+
+The partner confirmed: ZT stays Zenith's own fast, lean toolkit, expanded until everything is customisable, so users
+can create themes, window borders included, as on MorphOS. Planned in D112 (docs/d112-zenith-prefs.md 4.8.1): a theme
+is one folder (look settings and pictures) a user can make, copy and share; Look saves the current look as a theme and
+loads one; a user guide "Making a Zenith theme" (docs and a manual page); themes installed by dropping the folder into
+~/.local/share/zenith/themes or as a zpkg package; the three built-in themes made in that format as the examples;
+theme files checked on load (a bad picture or value falls back, the session never ends over a theme).
+
+## 2026-12-20: external rendering for Zenith Web (partner)
+
+Approved: a setting in Zenith Web, "external rendering": a small render server renders the page on a fast machine
+and the Amiga browser only shows the result and sends the input back. Native rendering stays the default; external
+rendering is optional and can be chosen per site. The server runs on Linux first (stressed), then Windows, macOS and
+as a Docker image (the NAS, managed in Portainer). Several servers can be listed; the browser picks the quickest
+(the shortest round trip) by itself, or uses a default and a backup. The renderer is Firefox (not Chrome or
+Chromium). Firefox's behaviour, MUI-depth settings but lean: everything settable, default users pay nothing. A design
+note first: docs/d119-remote-render.md (DESIGN D119).
+
+## 2026-12-20: one browser, JavaScript loaded on demand, D120 (partner)
+
+"module js: yes": zenith-web and zenith-web-js become one program. JavaScript is a setting (for every site, plus a
+rule per site, as NoScript); with it off nothing of QuickJS is loaded; with it on the JavaScript part loads at the
+first page that runs scripts and stays; the FPU build of the part is chosen where the kernel keeps an FPU. Designed in
+docs/d120-js-module.md, built in its section 13's order; the name zenith-web-js kept for a while as a stub.
+
+## 2026-12-21: Time server and daylight saving, D121 (partner)
+
+"In the settings, set up a time server connection, and the date/time settings need a daylight saving option." With
+it, the cause the partner saw on the PiStorm A1200 (the panel's clock an hour ahead: AmigaOS keeps the battery clock
+in local time, Zenix read it as UTC) is fixed: a setting "the battery clock keeps local time" (default on, as for
+Windows/Linux dual boots), the boot converting with the configured zone; the network time written back to the battery
+clock only when asked, in local time when that setting is on. Lean: no daemon, loaded on demand. Designed in
+docs/d121-time.md (DESIGN D121); approved through the main session the same day, the numbers (`SYS_rtc` 105,
+`SYS_settime` 2, `CLOCK_LOCAL`) included.

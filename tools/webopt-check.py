@@ -57,6 +57,7 @@ def script():
     s += key(TAB, CTRL, 1500) + dump("scripts")       # Scripts
     s += key(TAB, CTRL, 1500) + dump("privacy")       # Privacy
     s += key(TAB, CTRL, 1500) + dump("logins")        # Logins
+    s += key(TAB, CTRL, 1500) + dump("rendering")     # (D119) Rendering
     s += key(TAB, CTRL, 1500)                         # General: the home field has the keys
     s += key(TAB) + key(SPACE, None, 1500)            # "This page": the home page is the page shown
     s += key(ESC, None, 3000)                         # closed
@@ -123,9 +124,9 @@ def checks(out, serial_path):
     check("home %s" % PAGE in a1 and "font-size 12" in a1 and "zoom 100" in a1 and "pictures yes" in a1,
           "the settings file holds the end state")
     tabs = sorted(set(int(t) for t in re.findall(r"zenith-web-options: window \d+x\d+, tab (\d)", log)))
-    check(tabs == [0, 1, 2, 3, 4], "every tab was shown and measured: %s" % tabs)
+    check(tabs == [0, 1, 2, 3, 4, 5], "every tab was shown and measured: %s" % tabs)
     check("zenith-web-options: logins 0, keyring 0 entries" in log, "Logins: root's keyring is locked, nothing listed")
-    for f in ("general", "pages", "changed", "undone", "scripts", "privacy", "logins"):
+    for f in ("general", "pages", "changed", "undone", "scripts", "privacy", "logins", "rendering"):
         p = os.path.join(out, "wo-%s.raw" % f)
         check(os.path.exists(p) and os.path.getsize(p) == W * H * 4, "a screenshot: %s" % f)
     print("webopt-test: %s" % ("ok" if not fails else "%d failed" % fails))

@@ -39,7 +39,8 @@ B=$OUT/build
 rm -f "$B/zenix.hdf"                    # (a fresh root: no settings, keyring or cookies from an earlier run)
 python3 -c 'import cryptography, PIL, numpy' 2>/dev/null || { echo "FAIL Python's cryptography, PIL or numpy is missing"; exit 1; }
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
-    "$B/zenith.zx" "$B/zenith-web.zx" "$B/zenith-web-js.zx" "$B/tlspipe.zx" >"$OUT/build.log" 2>&1 ||
+    "$B/zenith.zx" "$B/zenith-web.zx" "$B/zenith-web-js.zx" "$B/zenith-web-js-part" "$B/zenith-web-js-fpu-part" \
+    "$B/tlspipe.zx" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 # (320 MB: about 45 screenshots of 2.6 MB each are written to it)
@@ -85,18 +86,7 @@ R=ports/netsurf/upstream/netsurf/resources
     echo "rm /etc/hosts"; echo "write $D/hosts /etc/hosts"; echo "sif /etc/hosts mode 0100644"
     echo "rm /etc/ssl/anchors"; echo "write $T/tls/test.anchors /etc/ssl/anchors"; echo "sif /etc/ssl/anchors mode 0100644"
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
-    echo "rm /bin/zenith-web"; echo "write ${ZWEB_WEB_ZX:-$B/zenith-web.zx} /bin/zenith-web"; echo "sif /bin/zenith-web mode 0100755"
-    echo "rm /usr/share/fonts/truetype/zenix-symbols.ttf"; echo "write display/ttf/zenix-symbols.ttf /usr/share/fonts/truetype/zenix-symbols.ttf"   # (D116)
-    echo "mkdir /lib/zenith-web"; echo "rm /lib/zenith-web/ttf"; echo "write $B/zenith-web-ttf /lib/zenith-web/ttf"; echo "sif /lib/zenith-web/ttf mode 0100644"   # (D116: its rasteriser part)
-    echo "mkdir /lib/zenith-web"; echo "rm /lib/zenith-web/svg"; echo "write $B/zenith-web-svg /lib/zenith-web/svg"; echo "sif /lib/zenith-web/svg mode 0100644"   # (its SVG part, D113)
-    echo "rm /bin/zenith-web-js"; echo "write $B/zenith-web-js.zx /bin/zenith-web-js"; echo "sif /bin/zenith-web-js mode 0100755"
-    echo "mkdir /usr/share/zenith-web"
-    for f in default.css adblock.css quirks.css internal.css welcome.html credits.html licence.html; do
-        echo "rm /usr/share/zenith-web/$f"; echo "write $R/$f /usr/share/zenith-web/$f"
-        echo "sif /usr/share/zenith-web/$f mode 0100644"
-    done
-    echo "rm /usr/share/zenith-web/Messages"; echo "write ports/netsurf/gen/Messages /usr/share/zenith-web/Messages"
-    echo "sif /usr/share/zenith-web/Messages mode 0100644"
+    tools/zweb-files.sh "$B"            # (zenith-web, its parts: SVG D113, the rasteriser D116, JavaScript D120; the old name)
     printf '# zenith-web (the sites boot: root)\nscript-time 600\n' > "$D/settings"
     echo "mkdir /root/.config"; echo "mkdir /root/.config/zenith-web"
     echo "rm /root/.config/zenith-web/settings"; echo "write $D/settings /root/.config/zenith-web/settings"

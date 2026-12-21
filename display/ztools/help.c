@@ -1,12 +1,35 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* zenith-help: Zenith's help and fonts (DESIGN D71 4.6, docs/d71-zenith-tools.md; docs/man/zenith-help.txt). A sidebar
- * (a search, Manual pages / Documents / Fonts, the list) and the page: a manual page (/usr/man/NAME.txt) turned into
+ * (Manual pages / Documents / Fonts, a search, the list) and the page: a manual page (/usr/man/NAME.txt) turned into
  * the Markdown model and drawn by mdr.c, as a document (/usr/share/doc) is; NAME(N) references are links. The Fonts
- * view shows every TrueType and Amiga bitmap font in samples of several sizes and installs a font file. */
-#include "zx.h"
+ * view shows every TrueType and Amiga bitmap font in samples of several sizes and installs a font file.
+ * D112 (docs/d112-zenith-prefs.md 10.4 A): made of the kit's classes (a toolbar row, the inline bar, a password row,
+ * segments, a search field, a list, a document view, the fonts' install row); only the page and the fonts' samples
+ * are drawn here, each inside its content class. */
+#include "libz.h"
+#include "../zt/zt.h"
+#include "../keys.h"
 #include "mdr.h"
 #include "zrun.h"
+#include <stdarg.h>
 
+typedef unsigned char u8;
+#define ME "zenith-help"
+int zx_copy(const char *text);          /* (zx.c: the clipboard, the remembered size) */
+void zx_size_load(const char *prog, int *w, int *h);
+void zx_size_save(const char *prog, int w, int h);
+static int verbose, quit;
+static void say(const char *fmt, ...)
+{
+    if (!verbose)
+        return;
+    char b[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    dprintf(1, "%s: %s\n", ME, b);
+}
 static const char USAGE[] = "usage: zenith-help [-v] [-at X Y] [-size W H] [PAGE | -f]\n       zenith-help -K\n";
 #define MANDIR "/usr/man"
 #define DOCDIR "/usr/share/doc"
@@ -18,10 +41,9 @@ enum { V_MAN, V_DOC, V_FONT };
 struct item { char name[48]; char *about; char path[ZPATH_MAX]; u8 kind; };   /* kind (fonts): 0 TrueType, 1 Amiga */
 static struct item *IT[3];
 static int nit[3], have_about;
+static struct zt_w *list;               /* (the list of the view: filter() sets its rows) */
 static int view;
 static int order[1024], norder;
-static struct zx_field search, findf, inst;
-static int focus;                       /* 0 the list, 1 the search, 2 find, 3 the font path */
 static int item_cmp(const void *a, const void *b) { return strcmp(((const struct item *)a)->name, ((const struct item *)b)->name); }
 static void list_add(int v, const char *name, const char *path, int kind)
 {
@@ -123,24 +145,46 @@ static int has(const char *s, const char *w)
     }
     return 0;
 }
-static struct zx_col lcols[] = { { "Page", 0, 0 } };
-static struct zx_table T = { 0, 0, 0, 0, lcols, 1, 0, -1, 0, -1, 0, -1, 0, 0, 0, { 0 }, { 0 } };
+
+
+/* ================================================================ the window: the kit's classes */
+static struct zt_win *win;
+static struct zt_w *back_b, *title_l, *find_f, *bar, *passrow, *pass_f, *side, *seg, *search_f, *page,
+                   *fontsbox, *inst_f, *inst_b, *sample_f, *fontview;
+static char searchbuf[48], searched[48] = "\x01", findbuf[64], found[64], instbuf[ZPATH_MAX], samplebuf[128], passbuf[96];
+static char sample[128] = "The quick brown fox jumps over the lazy dog";
+static const char *const tabn[] = { "Manuals", "Documents", "Fonts" };
+static int lastkind;
+static void info(int kind, int secs, const char *fmt, ...)
+{
+    static char msg[300];
+    lastkind = kind;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    zt_info(bar, kind, msg, 0, 0, 0);
+    if (secs) zt_info_timeout(bar, secs * 100);
+    say("bar %s", msg);
+}
 static void filter(void)
 {
     norder = 0;
-    const char *w = search.e.b;
+    const char *w = searchbuf;
     if (*w && view == V_MAN) read_abouts();
     for (int pass = 0; pass < 2; pass++)      /* names first, then the summaries */
         for (int i = 0; i < nit[view] && norder < 1024; i++) {
             int byname = !*w || has(IT[view][i].name, w);
             if (pass == 0 ? byname : !byname && has(IT[view][i].about, w)) order[norder++] = i;
         }
-    T.count = norder;
-    if (T.sel >= norder) T.sel = norder - 1;
-    T.top = 0;
+    if (list) {
+        zt_setcount(list, norder);
+        if (list->value >= norder) zt_set(list, norder - 1);
+    }
 }
-static const char *cell(int r, int c) { (void)c; return IT[view][order[r]].name; }
-static int icon(int r) { return zt_icon(view == V_FONT ? "font" : view == V_MAN ? "text" : "document", 16) + 0 * r; }
+static const char *item_of(struct zt_w *w, int r) { (void)w; return r >= 0 && r < norder ? IT[view][order[r]].name : 0; }
+static const char *icon_of(struct zt_w *w, int r) { (void)w; (void)r; return view == V_FONT ? "font" : view == V_MAN ? "text" : "document"; }
+
 
 /* ================================================================ a manual page as Markdown */
 struct buf { char *b; u32 n, cap; };
@@ -261,46 +305,58 @@ static char *man2md(const char *t, u32 len, u32 *olen)
     return o.b;
 }
 
+
 /* ================================================================ the page */
 static struct md_doc *doc;
-static int sy, cur = -1, curview = -1;
+static int cur = -1, curview = -1, nmatch;
 static char title[96], cur_name[48];
 #define NHIST 16
 static struct { int view; char name[48]; int sy; } hist[NHIST];
 static int nhist;
-static struct zx_bar bar;
-static struct zx_scroll psb;
-static int nmatch;
-enum { D_HEAD = 1, D_BAR = 2, D_SIDE = 4, D_PAGE = 8 };
-static int hh, sidew, py0, ph, colx, colw, hot = -1;
-static struct zx_seg tabs;
-static const char *const tabn[] = { "Manuals", "Documents", "Fonts" };
-static void layout(void);
+static int colw(void)
+{
+    int room = page->w - zt_th.scrollbar - 12 * zt_th.unit, cw = room > 180 * zt_th.unit ? 180 * zt_th.unit : room;
+    return cw < 40 * zt_th.unit ? room : cw;
+}
+static void scroll_to(int y) { if (doc) zt_docview_set(page, doc->height, y); }
+static void show_fonts(int on)          /* the fonts' view in place of the page */
+{
+    int was = !(fontsbox->flags & ZWF_HIDE);
+    if (was == on) return;
+    fontsbox->flags = (u8)(on ? fontsbox->flags & ~ZWF_HIDE : fontsbox->flags | ZWF_HIDE);
+    page->flags = (u8)(on ? page->flags | ZWF_HIDE : page->flags & ~ZWF_HIDE);
+    find_f->flags = (u8)(on ? find_f->flags | ZWF_HIDE : find_f->flags & ~ZWF_HIDE);
+    zt_relayout(win);
+}
 static void fonts_free(void);
 static int open_item(int v, int i, int push)
 {
     struct item *it = &IT[v][i];
     if (push && cur >= 0 && curview != V_FONT) {
         if (nhist == NHIST) { memmove(&hist[0], &hist[1], sizeof hist[0] * (NHIST - 1)); nhist--; }
-        hist[nhist].view = curview; snprintf(hist[nhist].name, sizeof hist[0].name, "%s", cur_name); hist[nhist].sy = sy;
+        hist[nhist].view = curview; snprintf(hist[nhist].name, sizeof hist[0].name, "%s", cur_name);
+        hist[nhist].sy = page->top;
         nhist++;
     }
     cur = i;
     curview = v;
     snprintf(cur_name, sizeof cur_name, "%s", it->name);
-    sy = 0;
+    zt_enable(back_b, nhist > 0);
     if (v == V_FONT) {
         md_free(doc);
         doc = 0;
         fonts_free();
         snprintf(title, sizeof title, "%s", it->name);
-        zx_dirty = ZX_ALL;
-        zx_say_verbose("font %s (%s)", it->name, it->kind ? "Amiga" : "TrueType");
+        zt_settext(title_l, title);
+        show_fonts(1);
+        zt_draw(fontview);
+        say("font %s (%s)", it->name, it->kind ? "Amiga" : "TrueType");
         return 0;
     }
+    show_fonts(0);
     u32 len = 0, t0 = sys_hrtime();
     char *t = zslurp(it->path, 2u << 20, &len);
-    if (!t) { zx_bar_set(&bar, ZXI_ERR, "%s: %s", it->path, zwhy("cannot be read")); return -1; }
+    if (!t) { info(ZTI_ERROR, 0, "%s: %s", it->path, zwhy("cannot be read")); return -1; }
     char *md = t;
     u32 mlen = len;
     if (v == V_MAN || ends(it->path, ".txt")) { md = man2md(t, len, &mlen); free(t); t = md; }
@@ -312,14 +368,15 @@ static int open_item(int v, int i, int push)
     doc = md ? md_parse(md, mlen, dir) : 0;
     free(t);
     snprintf(title, sizeof title, v == V_MAN ? "%s(1)" : "%s", it->name);
-    if (findf.e.n && doc) snprintf(doc->find, sizeof doc->find, "%s", findf.e.b);
-    layout();
-    if (doc && zx_verbose) {
+    zt_settext(title_l, title);
+    if (findbuf[0] && doc) snprintf(doc->find, sizeof doc->find, "%s", findbuf);
+    if (doc) md_layout(doc, page->w > 0 ? colw() : 160 * zt_th.unit);
+    zt_docview_set(page, doc ? doc->height : 0, 0);
+    if (doc && verbose) {
         char *x = md_text_of(doc, 0, 3);
-        zx_say_verbose("opened %s in %u ms: %s", it->name, (sys_hrtime() - t0) / 709u, x ? x : "");
+        say("opened %s in %u ms: %s", it->name, (sys_hrtime() - t0) / 709u, x ? x : "");
         free(x);
     }
-    zx_dirty = ZX_ALL;
     return 0;
 }
 static int find_item(int v, const char *name)
@@ -327,12 +384,43 @@ static int find_item(int v, const char *name)
     for (int i = 0; i < nit[v]; i++) if (!strcmp(IT[v][i].name, name)) return i;
     return -1;
 }
+/* the page: inside the document view (content) */
+static void paint_page(struct zt_w *w, int x, int y, int ww, int hh)
+{
+    unsigned bg = zt_th.col[ZC_FIELD];
+    int id = w->win->id, cw = w->w - zt_th.scrollbar;
+    if (!doc) {
+        zt_fill(id, x, y, ww, hh, bg);
+        const char *m = "Choose a page at the left, or type a few letters to search the manual.";
+        zt_text(id, ZF_HEAD, w->x + 6 * zt_th.unit, w->y + 6 * zt_th.unit, zt_th.col[ZC_TEXT], (int)bg, "Help", 4);
+        zt_text(id, ZF_UI, w->x + 6 * zt_th.unit, w->y + 7 * zt_th.unit + zt_font[ZF_HEAD].height, zt_th.col[ZC_DIM],
+                (int)bg, m, (int)strlen(m));
+        return;
+    }
+    int col = colw(), cx = w->x + (cw - col) / 2;
+    if (doc->width != col) {
+        md_layout(doc, col);
+        w->count = doc->height;
+        if (w->top > w->count - w->h) w->top = w->count - w->h;
+        if (w->top < 0) w->top = 0;
+    }
+    zt_fill(id, w->x, w->y, cx - w->x, w->h, bg);
+    zt_fill(id, cx + col, w->y, w->x + cw - cx - col, w->h, bg);
+    md_draw(doc, id, cx, w->y, col, w->h, w->top, bg);
+}
+static void follow(const char *l);
+static int page_input(struct zt_w *w, const struct dpyev *e)
+{
+    if (!doc || e->type != EV_BUTTON || (e->code & 0x80) || (e->code & 0x7F) != 1) return 0;
+    int col = colw(), cx = w->x + (w->w - zt_th.scrollbar - col) / 2;
+    int l = md_link_at(doc, e->x - cx, e->y - w->y + w->top);
+    if (l >= 0) follow(md_link(doc, l));
+    return 1;
+}
 
-/* ---- the fonts' samples ---- */
+/* ---- the fonts' samples: drawn inside their canvas (content) ---- */
 static struct dpyfont sf[6];
 static int nsf, sfsize[6];
-static char sample[128] = "The quick brown fox jumps over the lazy dog";
-static struct zx_field samplef;
 static void fonts_free(void)
 {
     for (int i = 0; i < nsf; i++) if (sf[i].id && !zt_font_held(sf[i].id)) dpy_fontfree(sf[i].id);
@@ -358,39 +446,76 @@ static void fonts_load(void)
         int id = dpy_fontload(it->name, sizes[i], it->kind ? 0 : DPYFN_SMOOTH, &sf[nsf]);
         if (id > 0) { sf[nsf].id = (u16)id; sfsize[nsf++] = sizes[i]; }
     }
-    zx_say_verbose("font %s: %d sizes loaded in %u ms", it->name, nsf, (sys_hrtime() - t0) / 709u);
+    say("font %s: %d sizes loaded in %u ms", it->name, nsf, (sys_hrtime() - t0) / 709u);
+}
+static void paint_fonts(struct zt_w *w, int x0, int y0, int ww, int hh)
+{
+    unsigned bg = zt_th.col[ZC_FIELD], dim = zt_th.col[ZC_DIM];
+    int id = w->win->id, x = w->x + 4 * zt_th.unit, y = w->y + 2 * zt_th.unit, u = zt_th.unit, x1 = w->x + w->w;
+    zt_fill(id, x0, y0, ww, hh, bg);
+    if (cur < 0 || curview != V_FONT) {
+        zt_text(id, ZF_HEAD, x, y, dim, (int)bg, "Choose a font at the left", 25);
+        return;
+    }
+    struct item *it = &IT[V_FONT][cur];
+    fonts_load();
+    zt_text(id, ZF_HEAD, x, y, zt_th.col[ZC_TEXT], (int)bg, it->name, (int)strlen(it->name));
+    y += zt_font[ZF_HEAD].height;
+    const char *k = it->kind ? "Amiga bitmap font: drawn sharp at the sizes it has" : "TrueType: drawn smooth at any size";
+    zt_text(id, ZF_SMALL, x, y, dim, (int)bg, k, (int)strlen(k));
+    y += zt_font[ZF_SMALL].height + 3 * u;
+    const char *s = samplebuf[0] ? samplebuf : sample;
+    for (int i = 0; i < nsf && y + sf[i].height <= w->y + w->h; i++) {
+        char l[16];
+        int ln = snprintf(l, sizeof l, "%d", sfsize[i]);
+        zt_text(id, ZF_SMALL, x + 8 * u - zt_textw(ZF_SMALL, l, ln), y + sf[i].baseline - zt_font[ZF_SMALL].baseline, dim,
+                (int)bg, l, ln);
+        int n = (int)strlen(s), tx = x + 11 * u;
+        if (zt_rgb) dpy_rtext(id, &sf[i], tx, y, zt_th.col[ZC_FIELD_TEXT] | 0xFF000000u, bg | 0xFF000000u, 0, s, n);
+        else dpy_textf(id, &sf[i], tx, y, 1, 0, 0, s, n);
+        y += sf[i].height + 3 * u;
+    }
+    if (nsf) {                          /* the letters, at the second size */
+        static const char *const rows[2] = { "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz", "0123456789 !?&@#%()[]{} \xc3\x85\xc3\x84\xc3\x96\xc3\xa5\xc3\xa4\xc3\xb6\xc3\xa9\xc3\xbc\xc3\x9f" };
+        struct dpyfont *f = &sf[nsf > 1 ? 1 : 0];
+        for (int r = 0; r < 2 && y + f->height <= w->y + w->h; r++) {
+            if (zt_rgb) dpy_rtext(id, f, x, y, dim | 0xFF000000u, bg | 0xFF000000u, 0, rows[r], (int)strlen(rows[r]));
+            y += f->height + u;
+        }
+    }
+    (void)x1;
 }
 
 /* ---- installing a font file ---- */
 static struct zrun job;
 static char job_dir[ZPATH_MAX], job_src[ZPATH_MAX];
-static int job_step;
-static struct zx_field pass;
+static int job_step, asking;
 static void job_line(struct zrun *r, const char *l)
 {
     (void)r;
-    zx_say_verbose("install: %s", l);
-    if (*l && strncmp(l, "[sudo]", 6)) zx_bar_set(&bar, ZXI_ERR, "%s", l);
+    say("install: %s", l);
+    if (*l && strncmp(l, "[sudo]", 6)) info(ZTI_ERROR, 0, "%s", l);
 }
 static void install(const char *src)
 {
     struct ustat st;
-    if (!*src) { zx_bar_set(&bar, ZXI_ERR, "Type the font file's path, or drop it here"); return; }
-    if (sys_stat(src, &st) < 0) { zx_bar_set(&bar, ZXI_ERR, "%s: %s", src, zwhy("not found")); return; }
+    if (!*src) { info(ZTI_ERROR, 0, "Type the font file's path, or drop it here"); return; }
+    if (sys_stat(src, &st) < 0) { info(ZTI_ERROR, 0, "%s: %s", src, zwhy("not found")); return; }
     int ttf = ends(src, ".ttf") || ends(src, ".TTF"), amiga = ends(src, ".font");
-    if (!ttf && !amiga) { zx_bar_set(&bar, ZXI_ERR, "Not a font file: a .ttf (TrueType) or an Amiga .font"); return; }
+    if (!ttf && !amiga) { info(ZTI_ERROR, 0, "Not a font file: a .ttf (TrueType) or an Amiga .font"); return; }
     snprintf(job_src, sizeof job_src, "%s", src);
     snprintf(job_dir, sizeof job_dir, "%s/", ttf ? TTFDIR : AMIDIR);
     job.on_line = job_line;
     char *av[] = { "/bin/cp", job_src, job_dir, 0 };
     job_step = amiga ? 1 : 0;           /* (an Amiga font: its folder copied after the .font) */
     int r = zrun_start(&job, zrun_root(av));
-    zx_bar_set(&bar, ZXI_INFO, r < 0 ? "cp did not start" : "Installing %s...", src);
-    bar.until = 0;
+    if (r < 0) info(ZTI_ERROR, 0, "cp did not start");
+    else info(ZTI_INFO, 0, "Installing %s...", src);
+    zt_enable(inst_b, 0);
 }
 static void install_done(void)
 {
-    zx_say_verbose("install ended: status %d", job.status);
+    say("install ended: status %d", job.status);
     if (job.status == 0 && job_step == 1) {     /* the Amiga font's folder */
         static char dsrc[ZPATH_MAX];
         snprintf(dsrc, sizeof dsrc, "%.*s", (int)strlen(job_src) - 5, job_src);
@@ -401,196 +526,67 @@ static void install_done(void)
     if (job.status == 0) {
         read_fonts();
         filter();
-        zx_bar_set(&bar, ZXI_OK, "Installed: every program can use it now");
-    } else if (bar.kind != ZXI_ERR)
-        zx_bar_set(&bar, ZXI_ERR, "Not installed (cp's status %d)", job.status);
-    layout();
-    zx_dirty = ZX_ALL;
+        info(ZTI_OK, 6, "Installed: every program can use it now");
+    } else if (lastkind != ZTI_ERROR)
+        info(ZTI_ERROR, 0, "Not installed (cp's status %d)", job.status);
+    zt_enable(inst_b, 1);
 }
+static void pass_show(int on)
+{
+    asking = on;
+    passrow->flags = (u8)(on ? passrow->flags & ~ZWF_HIDE : passrow->flags | ZWF_HIDE);
+    zt_relayout(win);
+    win->focus = on ? pass_f : list;
+}
+static void pass_answer(int ok)
+{
+    if (ok) zrun_answer(&job, passbuf); else zrun_stop(&job);
+    volatile char *v = passbuf;
+    for (u32 i = 0; i < sizeof passbuf; i++) v[i] = 0;
+    pass_f->len = pass_f->cur = 0;
+    pass_show(0);
+}
+static void pass_enter(struct zt_w *w) { (void)w; pass_answer(1); }
 
-/* ================================================================ layout and drawing */
-static int inst_bx, inst_bw;
-static void layout(void)
-{
-    int ch = zt_th.control, sbw = zt_th.scrollbar > 0 ? zt_th.scrollbar : 3 * U;
-    hh = zx_head_h();
-    sidew = zx_W >= 150 * U ? 44 * U : zx_W >= 100 * U ? 36 * U : 0;     /* (D108: 240 -> 176 at 14 lines) */
-    py0 = hh + (bar.kind ? zx_bar_h() : 0);
-    ph = zx_H - py0;
-    tabs.x = 3 * U; tabs.y = py0 + 2 * U; tabs.h = ch; tabs.n = 3; tabs.label = tabn; tabs.sel = view;
-    int segw = zx_segw(tabn, 3);
-    if (sidew && segw + 6 * U > sidew) sidew = segw + 6 * U;
-    search.x = 3 * U; search.y = tabs.y + ch + 2 * U; search.w = sidew - 6 * U; search.h = ch;
-    T.x = 0; T.y = search.y + ch + 2 * U; T.w = sidew; T.h = zx_H - T.y;
-    T.cell = cell; T.icon = icon;
-    lcols[0].name = view == V_FONT ? "Font" : view == V_DOC ? "Document" : "Page";
-    int room = zx_W - sidew - sbw - 12 * U;
-    colw = room > 180 * U ? 180 * U : room;
-    colx = sidew + (zx_W - sidew - sbw - colw) / 2;
-    findf.h = ch; findf.w = 40 * U; findf.x = zx_W - 3 * U - findf.w; findf.y = (hh - ch) / 2;
-    if (doc && doc->width != colw) md_layout(doc, colw);
-    psb = (struct zx_scroll){ zx_W - sbw, py0, sbw, ph, doc ? doc->height : 0, ph, sy, psb.drag, psb.dy };
-    zx_scroll_clamp(&psb);
-    sy = psb.pos;
-    inst_bw = zx_buttonw("Install");
-}
-static void draw_head(void)
-{
-    unsigned bg = C(ZC_WINDOW);
-    int ch = zt_th.control, y = (hh - ch) / 2, bw = ch + 2 * U;
-    zt_fill(zx_win, 0, 0, zx_W, hh, bg);
-    zt_fill(zx_win, 0, hh - 1, zx_W, 1, C(ZC_BORDER));
-    zx_button(3 * U, y, bw, ch, "<", (nhist ? 0 : ZXB_OFF) | (hot == 1 ? ZXB_HOT : 0), bg);
-    int tx = 6 * U + bw;
-    zx_text(ZF_BOLD, tx, zx_ty(ZF_BOLD, y, ch), findf.x - tx - 3 * U, C(ZC_TEXT), (int)bg, title[0] ? title : "Help");
-    if (curview != V_FONT) { findf.focus = focus == 2; zx_field_draw(&findf, bg); }
-}
-static void draw_side(void)
-{
-    if (!sidew) return;
-    unsigned bg = C(ZC_GROUP);
-    zt_fill(zx_win, 0, py0, sidew, T.y - py0, bg);
-    zt_fill(zx_win, sidew - 1, py0, 1, zx_H - py0, C(ZC_BORDER));
-    tabs.sel = view;
-    zx_seg_draw(&tabs, bg);
-    search.focus = focus == 1;
-    zx_field_draw(&search, bg);
-    if (!norder) {
-        zt_fill(zx_win, 0, T.y, sidew - 1, T.h, bg);
-        const char *t = search.e.n ? "Nothing matches." : view == V_DOC ? "No documents in /usr/share/doc." :
-                        view == V_FONT ? "No fonts installed." : "No manual pages.";
-        zx_text(ZF_SMALL, 3 * U, T.y + 2 * U, sidew - 6 * U, C(ZC_DIM), (int)bg, t);
-        return;
-    }
-    T.w = sidew - 1;
-    T.sel = curview == view ? -1 : T.sel;
-    for (int k = 0; k < norder; k++) if (curview == view && order[k] == cur) T.sel = k;
-    zx_table_draw(&T);
-}
-static void draw_fonts(void)
-{
-    unsigned bg = C(ZC_FIELD);
-    int x = sidew + 6 * U, w = zx_W - x - 6 * U, y = py0 + 4 * U, ch = zt_th.control;
-    zt_fill(zx_win, sidew, py0, zx_W - sidew, ph, bg);
-    /* installing: a path and the button, at the top */
-    zt_text(zx_win, ZF_BOLD, x, y, C(ZC_TEXT), (int)bg, "Install a font file", 19);
-    y += zx_fh(ZF_BOLD) + 2 * U;
-    inst.x = x; inst.y = y; inst.h = ch; inst.w = w - inst_bw - 2 * U;
-    if (inst.w > 100 * U) inst.w = 100 * U;
-    inst.focus = focus == 3;
-    zx_field_draw(&inst, bg);
-    inst_bx = inst.x + inst.w + 2 * U;
-    zx_button(inst_bx, y, inst_bw, ch, "Install", (job.pid && !job.done ? ZXB_OFF : ZXB_DEF) | (hot == 5 ? ZXB_HOT : 0), bg);
-    y += ch + U;
-    zx_text(ZF_SMALL, x, y, w, C(ZC_DIM), (int)bg, "A .ttf, or an Amiga .font with its folder; or drop the file on this window.");
-    y += zx_fh(ZF_SMALL) + 5 * U;
-    zt_fill(zx_win, x, y, w, 1, C(ZC_BORDER));
-    y += 4 * U;
-    if (cur < 0 || curview != V_FONT) {
-        zx_text(ZF_HEAD, x, y, w, C(ZC_DIM), (int)bg, "Choose a font at the left");
-        return;
-    }
-    struct item *it = &IT[V_FONT][cur];
-    fonts_load();
-    zt_text(zx_win, ZF_HEAD, x, y, C(ZC_TEXT), (int)bg, it->name, (int)strlen(it->name));
-    y += zx_fh(ZF_HEAD);
-    zx_text(ZF_SMALL, x, y, w, C(ZC_DIM), (int)bg, it->kind ? "Amiga bitmap font: drawn sharp at the sizes it has" :
-            "TrueType: drawn smooth at any size");
-    y += zx_fh(ZF_SMALL) + 3 * U;
-    samplef.x = x; samplef.y = y; samplef.w = w > 100 * U ? 100 * U : w; samplef.h = ch;
-    samplef.focus = focus == 4;
-    zx_field_draw(&samplef, bg);
-    y += ch + 4 * U;
-    const char *s = samplef.e.n ? samplef.e.b : sample;
-    for (int i = 0; i < nsf && y + sf[i].height <= zx_H - 2 * U; i++) {
-        char l[16];
-        snprintf(l, sizeof l, "%d", sfsize[i]);
-        zx_textr(ZF_SMALL, x + 8 * U, y + sf[i].baseline - zt_font[ZF_SMALL].baseline, C(ZC_DIM), (int)bg, l);
-        int n = (int)strlen(s), tx = x + 11 * U;
-        dpy_clip(zx_win, tx, y, zx_W - tx - 4 * U, sf[i].height);
-        if (zt_rgb) dpy_rtext(zx_win, &sf[i], tx, y, C(ZC_FIELD_TEXT) | 0xFF000000u, bg | 0xFF000000u, 0, s, n);
-        else dpy_textf(zx_win, &sf[i], tx, y, 1, 0, 0, s, n);
-        dpy_clip(zx_win, 0, 0, 0, 0);
-        y += sf[i].height + 3 * U;
-    }
-    if (y + 2 * zx_fh(ZF_UI) <= zx_H && nsf) {     /* the letters, at the second size */
-        static const char *const rows[2] = { "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz", "0123456789 !?&@#%()[]{} \xc3\x85\xc3\x84\xc3\x96\xc3\xa5\xc3\xa4\xc3\xb6\xc3\xa9\xc3\xbc\xc3\x9f" };
-        struct dpyfont *f = &sf[nsf > 1 ? 1 : 0];
-        for (int r = 0; r < 2 && y + f->height <= zx_H - 2 * U; r++) {
-            dpy_clip(zx_win, x, y, zx_W - x - 4 * U, f->height);
-            if (zt_rgb) dpy_rtext(zx_win, f, x, y, C(ZC_DIM) | 0xFF000000u, bg | 0xFF000000u, 0, rows[r], (int)strlen(rows[r]));
-            dpy_clip(zx_win, 0, 0, 0, 0);
-            y += f->height + U;
-        }
-    }
-}
-static void draw_page(void)
-{
-    if (view == V_FONT || curview == V_FONT) { if (curview == V_FONT || view == V_FONT) { draw_fonts(); return; } }
-    unsigned bg = C(ZC_FIELD);
-    if (!doc) {
-        zt_fill(zx_win, sidew, py0, zx_W - sidew, ph, bg);
-        int x = sidew + 6 * U;
-        zx_text(ZF_HEAD, x, py0 + 6 * U, zx_W - x - 4 * U, C(ZC_TEXT), (int)bg, "Help");
-        zx_text(ZF_UI, x, py0 + 7 * U + zx_fh(ZF_HEAD), zx_W - x - 4 * U, C(ZC_DIM), (int)bg,
-                "Choose a page at the left, or type a few letters to search the manual.");
-        return;
-    }
-    zt_fill(zx_win, sidew, py0, colx - sidew, ph, bg);
-    zt_fill(zx_win, colx + colw, py0, psb.x - colx - colw, ph, bg);
-    md_draw(doc, zx_win, colx, py0, colw, ph, sy, bg);
-    psb.total = doc->height; psb.view = ph; psb.pos = sy;
-    zx_scroll_draw(&psb, bg);
-}
-static void draw(unsigned d)
-{
-    if (d & D_HEAD) draw_head();
-    if (d & D_BAR) { bar.x = 0; bar.y = hh; bar.w = zx_W; bar.h = bar.kind ? zx_bar_h() : 0; zx_bar_draw(&bar); }
-    if (d & D_SIDE) draw_side();
-    if (d & D_PAGE) draw_page();
-}
-static void scroll_to(int y)
-{
-    if (!doc) return;
-    int o = sy;
-    sy = y > doc->height - ph ? doc->height - ph : y;
-    if (sy < 0) sy = 0;
-    if (sy != o) zx_dirty |= D_PAGE;
-}
+/* ================================================================ views, links, keys */
 static void set_view(int v)
 {
     if (v == view) return;
     view = v;
-    T.sel = -1;
+    zt_set(seg, v);
+    zt_set(list, 0);
     filter();
-    if (v == V_FONT && (curview != V_FONT) && nit[V_FONT]) open_item(V_FONT, 0, 0);
-    zx_dirty = ZX_ALL;
+    if (v == V_FONT && curview != V_FONT && nit[V_FONT]) open_item(V_FONT, 0, 0);
 }
-
-/* ================================================================ links, keys, the mouse */
+static void seg_changed(struct zt_w *w) { set_view(w->value); }
 static void follow(const char *l)
 {
-    zx_say_verbose("link %s", l);
+    say("link %s", l);
     if (!strncmp(l, "man:", 4)) {
         int i = find_item(V_MAN, l + 4);
-        if (i < 0) { zx_bar_set(&bar, ZXI_ERR, "No manual page %s", l + 4); return; }
+        if (i < 0) { info(ZTI_ERROR, 0, "No manual page %s", l + 4); return; }
         open_item(V_MAN, i, 1);
         return;
     }
     if (l[0] == '#') { int y = md_anchor(doc, l + 1); if (y >= 0) scroll_to(y); return; }
-    if (strstr(l, "://")) { zx_copy(l); zx_bar_set(&bar, ZXI_OK, "Copied the address %s", l); return; }
+    if (strstr(l, "://")) { zx_copy(l); info(ZTI_OK, 6, "Copied the address %s", l); return; }
     char p[ZPATH_MAX];
     snprintf(p, sizeof p, "%s/%s", doc ? doc->dir : ".", l);
     for (int i = 0; i < nit[V_DOC]; i++) if (!strcmp(IT[V_DOC][i].path, p)) { open_item(V_DOC, i, 1); return; }
-    zx_bar_set(&bar, ZXI_ERR, "%s is not a page here", l);
+    info(ZTI_ERROR, 0, "%s is not a page here", l);
 }
 static void back(void)
 {
     if (!nhist) return;
     nhist--;
     int i = find_item(hist[nhist].view, hist[nhist].name), s = hist[nhist].sy;
-    if (i >= 0 && open_item(hist[nhist].view, i, 0) == 0) { sy = s; layout(); zx_dirty = ZX_ALL; }
+    if (i >= 0 && open_item(hist[nhist].view, i, 0) == 0) scroll_to(s);
 }
+static void list_chosen(struct zt_w *w)
+{
+    if (w->value >= 0 && w->value < norder) open_item(view, order[w->value], view != V_FONT);
+}
+static void inst_go(struct zt_w *w) { (void)w; install(instbuf); }
 enum { A_NONE, A_UP, A_DOWN, A_PGUP, A_PGDN, A_TOP, A_END, A_BACK, A_SEARCH, A_FIND, A_NEXT, A_MAN, A_DOC, A_FONT,
        A_HELP, A_QUIT, A_CANCEL, A_INSTALL, A_N };
 static const char *const actname[A_N] = { "none", "up", "down", "page-up", "page-down", "top", "end", "back", "search",
@@ -607,16 +603,17 @@ static struct keyset K = { actname, A_N, binds, 0, 40, "" };
 static void find_go(void)
 {
     if (!doc) return;
-    snprintf(doc->find, sizeof doc->find, "%s", findf.e.b);
+    snprintf(doc->find, sizeof doc->find, "%s", findbuf);
     nmatch = md_matches(doc);
     int y = md_find_next(doc, 1);
-    if (y >= 0) scroll_to(y - ph / 3);
-    zx_say_verbose("find \"%s\": %d", findf.e.b, nmatch);
-    zx_dirty |= D_PAGE;
+    if (y >= 0) scroll_to(y - page->h / 3);
+    say("find \"%s\": %d", findbuf, nmatch);
+    zt_draw(page);
 }
+static void find_enter(struct zt_w *w) { (void)w; find_go(); }
 static void act(int a)
 {
-    int line = zx_fh(ZF_UI) + U;
+    int line = zt_font[ZF_UI].height + zt_th.unit, ph = page->h, sy = page->top;
     switch (a) {
     case A_UP: scroll_to(sy - 3 * line); break;
     case A_DOWN: scroll_to(sy + 3 * line); break;
@@ -625,159 +622,116 @@ static void act(int a)
     case A_TOP: scroll_to(0); break;
     case A_END: scroll_to(doc ? doc->height : 0); break;
     case A_BACK: back(); break;
-    case A_SEARCH: focus = 1; break;
-    case A_FIND: focus = 2; break;
-    case A_NEXT: if (findf.e.n && doc) { int y = md_find_next(doc, 1); if (y >= 0) scroll_to(y - ph / 3); zx_dirty |= D_PAGE; } break;
+    case A_SEARCH: win->focus = search_f; zt_draw(search_f); break;
+    case A_FIND: if (curview != V_FONT) { win->focus = find_f; zt_draw(find_f); } break;
+    case A_NEXT: if (findbuf[0] && doc) { int y = md_find_next(doc, 1); if (y >= 0) scroll_to(y - ph / 3); zt_draw(page); } break;
     case A_MAN: set_view(V_MAN); break;
     case A_DOC: set_view(V_DOC); break;
     case A_FONT: set_view(V_FONT); break;
-    case A_HELP:
-        zx_bar_set(&bar, ZXI_INFO, "Type to search, Return opens, BS back, Ctrl+F find in the page, F2/F4/F5 the views");
-        bar.until = sys_ticks() + 1200;
-        break;
-    case A_INSTALL: set_view(V_FONT); focus = 3; break;
-    case A_QUIT: zx_quit = 1; break;
+    case A_HELP: info(ZTI_INFO, 12, "Type to search, Return opens, BS back, Ctrl+F find in the page, F2/F4/F5 the views"); break;
+    case A_INSTALL: set_view(V_FONT); win->focus = inst_f; zt_draw(inst_f); break;
+    case A_QUIT: quit = 1; break;
     case A_CANCEL:
-        if (bar.kind) bar.kind = 0;
-        else if (focus == 2) { focus = 0; if (doc) doc->find[0] = 0; }
-        else if (search.e.n) { zx_field_set(&search, ""); filter(); }
-        else zx_quit = 1;
+        if (bar->text) zt_info(bar, 0, 0, 0, 0, 0);
+        else if (win->focus == find_f) { win->focus = list; findbuf[0] = found[0] = 0; find_f->len = find_f->cur = 0; if (doc) doc->find[0] = 0; zt_draw(page); }
+        else if (searchbuf[0]) { searchbuf[0] = 0; search_f->len = search_f->cur = 0; zt_draw(search_f); filter(); win->focus = list; }
+        else quit = 1;
         break;
     }
-    layout();
-    zx_dirty = ZX_ALL;
 }
-static void key(const struct dpyev *e, int code)
+static int prefix;
+static int keyhook(struct dpyev *e)
 {
-    (void)e;
-    if (bar.field) {
-        if (code == 13 || code == 27) {
-            if (code == 13) zrun_answer(&job, pass.e.b); else zrun_stop(&job);
-            memset(pass.buf, 0, sizeof pass.buf);
-            zx_field_set(&pass, "");
-            bar.field = 0;
-            bar.kind = ZXI_INFO;
-            bar.nbtn = 0;
-        } else zx_field_key(&pass, code);
-        zx_dirty = ZX_ALL;
-        return;
+    if (e->type != EV_KEY || !win || e->win != (unsigned)win->id)
+        return 0;
+    int k = keys_code(e);
+    if (!k) return 0;
+    struct zt_w *f = win->focus;
+    int infield = f == search_f || f == find_f || f == inst_f || f == sample_f || f == pass_f;
+    if (asking) {                       /* sudo's question: Return answers, Esc cancels, the rest typed */
+        if (k == 13 || k == 27) { pass_answer(k == 13); return 1; }
+        return 0;
     }
-    if (focus >= 2) {                   /* find, the font's path, the sample */
-        struct zx_field *f = focus == 2 ? &findf : focus == 3 ? &inst : &samplef;
-        if (code == 13) { if (focus == 2) find_go(); else if (focus == 3) install(inst.e.b); zx_dirty = ZX_ALL; return; }
-        if (code != 27) {
-            int r = zx_field_key(f, code);
-            if (r != ZLED_OTHER) { if (focus == 2 && r == ZLED_MORE) { if (doc) doc->fpc = -1; find_go(); } zx_dirty = ZX_ALL; return; }
-        }
+    if (infield && k == 13) {
+        if (f == find_f) find_go();
+        else if (f == inst_f) install(instbuf);
+        else if (f == search_f && list->value >= 0) list_chosen(list);
+        return 1;
     }
-    int a = zx_action(&K, code);
-    if (a) { act(a); return; }
-    if (code == 9 && doc) {             /* Tab: the page's next link; Return follows it */
+    if (infield && k != 27 && k != KM_F1 + 2 && !(e->qual & (GQ_CTRL)) && k < KM_F1)
+        return 0;                       /* (typing in a field: the field's) */
+    const struct kbind *b;
+    if (prefix) { b = keys_find(&K, prefix, k); prefix = 0; }
+    else if (keys_prefix(&K, k)) { prefix = k; return 1; }
+    else b = keys_find(&K, k, 0);
+    if (b && b->act) { act(b->act); return 1; }
+    if (infield) return 0;
+    if (k == 9 && doc && curview != V_FONT) {   /* Tab: the page's next link; Return follows it */
         int y = md_link_next(doc, 1);
-        if (y >= 0 && (y < sy || y > sy + ph - 4 * U)) scroll_to(y - ph / 3);
-        zx_dirty |= D_PAGE;
-        return;
+        if (y >= 0 && (y < page->top || y > page->top + page->h - 4 * zt_th.unit)) scroll_to(y - page->h / 3);
+        zt_draw(page);
+        return 1;
     }
-    if (code == 13 && doc && doc->hl >= 0) { follow(md_link(doc, doc->hl)); return; }
-    if (code == 13 && T.sel >= 0 && T.sel < norder) { open_item(view, order[T.sel], 1); return; }
-    if (zx_table_key(&T, code)) { zx_dirty |= D_SIDE; if (view == V_FONT && T.sel >= 0) open_item(V_FONT, order[T.sel], 0); return; }
-    if (code == KM_UP || code == KM_DOWN) { act(code == KM_UP ? A_UP : A_DOWN); return; }
-    if ((code >= 32 && code < 127) || code == 8) {     /* typing searches the list */
-        focus = 1;
-        zx_field_key(&search, code);
-        T.sel = 0;
-        filter();
-        zx_dirty = ZX_ALL;
+    if (k == 13 && doc && doc->hl >= 0) { follow(md_link(doc, doc->hl)); return 1; }
+    if ((k >= 32 && k < 127) || k == 8) {      /* typing searches the list: into the search field */
+        win->focus = search_f;
+        zt_draw(search_f);
+        return 0;
     }
+    return 0;
 }
-static int hit(int x, int y)
+static void b_back(struct zt_w *w) { (void)w; back(); }
+static void on_menu(struct zt_win *w, int m, int item)
 {
-    int ch = zt_th.control, by = (hh - ch) / 2;
-    if (y >= by && y < by + ch && x >= 3 * U && x < 3 * U + ch + 2 * U) return 1;
-    if (curview != V_FONT && y >= by && y < by + ch && x >= findf.x) return 2;
-    if (sidew && x < sidew && y >= search.y && y < search.y + ch) return 3;
-    if (curview == V_FONT || view == V_FONT) {
-        if (y >= inst.y && y < inst.y + ch && x >= inst.x && x < inst.x + inst.w) return 4;
-        if (y >= inst.y && y < inst.y + ch && x >= inst_bx && x < inst_bx + inst_bw) return 5;
-        if (y >= samplef.y && y < samplef.y + ch && x >= samplef.x && x < samplef.x + samplef.w) return 6;
-    }
-    return -1;
+    (void)w;
+    static const u8 map[2][5] = { { A_BACK, A_FIND, A_NEXT, A_QUIT }, { A_MAN, A_DOC, A_FONT } };
+    if (m >= 0 && m < 2 && item >= 0 && item < 5 && map[m][item]) act(map[m][item]);
 }
-static void button(const struct dpyev *e)
+static void on_close(struct zt_win *w) { (void)w; quit = 1; }
+static void on_drop(struct zt_win *w, const char *paths)
 {
-    if ((e->code & 0x7F) != 1) return;
-    int x = e->x, y = e->y, b;
-    if (e->code & 0x80) {
-        if (psb.drag) psb.drag = 0;
-        if (T.sb.drag) T.sb.drag = 0;
-        return;
-    }
-    if ((b = zx_bar_at(&bar, x, y)) >= 0) { bar.kind = 0; layout(); zx_dirty = ZX_ALL; return; }
-    int h = hit(x, y);
-    focus = h == 2 ? 2 : h == 3 ? 1 : h == 4 ? 3 : h == 6 ? 4 : 0;
-    if (h == 1) { back(); return; }
-    if (h == 5) { install(inst.e.b); zx_dirty = ZX_ALL; return; }
-    if (h >= 2) { zx_field_click(h == 2 ? &findf : h == 3 ? &search : h == 4 ? &inst : &samplef, x); zx_dirty = ZX_ALL; return; }
-    if ((b = zx_seg_at(&tabs, x, y)) >= 0) { set_view(b); return; }
-    if (sidew && x < sidew) {
-        if (zx_scroll_press(&T.sb, x, y)) { T.top = T.sb.pos; zx_dirty |= D_SIDE; return; }
-        int r = zx_table_at(&T, x, y);
-        if (r >= 0) { T.sel = r; open_item(view, order[r], view != V_FONT); }
-        return;
-    }
-    if (doc && zx_scroll_press(&psb, x, y)) { scroll_to(psb.pos); return; }
-    if (doc && y >= py0) {
-        int l = md_link_at(doc, x - colx, y - py0 + sy);
-        if (l >= 0) follow(md_link(doc, l));
-    }
-    zx_dirty |= D_HEAD | D_SIDE;
-}
-static void motion(const struct dpyev *e)
-{
-    if (psb.drag) { if (zx_scroll_motion(&psb, e->y)) scroll_to(psb.pos); return; }
-    if (T.sb.drag) { if (zx_scroll_motion(&T.sb, e->y)) { T.top = T.sb.pos; zx_dirty |= D_SIDE; } return; }
-    int h = hit(e->x, e->y), s = zx_seg_at(&tabs, e->x, e->y);
-    if (h != hot || s != tabs.hot) { hot = h; tabs.hot = s; zx_dirty |= D_HEAD | D_SIDE | (view == V_FONT ? D_PAGE : 0); }
-    int r = sidew && e->x < sidew ? zx_table_at(&T, e->x, e->y) : -1;
-    if (r != T.hot) { int o = T.hot; T.hot = r; zx_table_row(&T, o); zx_table_row(&T, r); }
-}
-static void dropped(const char *paths)
-{
+    (void)w;
     char p[ZPATH_MAX];
     const char *nl = strchr(paths, '\n');
     snprintf(p, sizeof p, "%.*s", nl ? (int)(nl - paths) : (int)strlen(paths), paths);
-    if (ends(p, ".ttf") || ends(p, ".font")) { set_view(V_FONT); zx_field_set(&inst, p); install(p); }
-    else if (ends(p, ".md") || ends(p, ".txt")) {
+    if (ends(p, ".ttf") || ends(p, ".font")) {
+        set_view(V_FONT);
+        snprintf(instbuf, sizeof instbuf, "%s", p);
+        inst_f->len = inst_f->cur = (unsigned short)strlen(instbuf);
+        zt_draw(inst_f);
+        install(p);
+    } else if (ends(p, ".md") || ends(p, ".txt")) {
         list_add(V_DOC, strrchr(p, '/') ? strrchr(p, '/') + 1 : p, p, 0);
         open_item(V_DOC, nit[V_DOC] - 1, 1);
     }
-    zx_dirty = ZX_ALL;
 }
-static int lastbar;
+static int last_choice = -1;
+static char last_sample[128];
 static void idle(void)
 {
     if (job.pid && !job.done) {
         zrun_poll(&job);
-        if (job.asked && !bar.field) {
-            zx_bar_set(&bar, ZXI_ASK, "Installing a font needs your password (sudo)");
-            bar.field = &pass;
-            pass.secret = 1;
-            pass.focus = 1;
-            bar.btn[0] = "OK"; bar.nbtn = 1;
-            layout();
-            zx_dirty = ZX_ALL;
+        if (job.asked && !asking) {
+            info(ZTI_WARN, 0, "Installing a font needs your password (sudo)");
+            pass_show(1);
         }
         if (job.done) install_done();
     }
-    if (doc && md_pics_step(doc)) { layout(); zx_dirty |= D_PAGE; }
-    if (zx_bar_tick(&bar) || (bar.kind != 0) != lastbar) { lastbar = bar.kind != 0; layout(); zx_dirty = ZX_ALL; }
+    if (doc && md_pics_step(doc)) { zt_docview_set(page, doc->height, page->top); zt_draw(page); }
+    if (strcmp(searchbuf, searched)) {  /* the search field changed: the list again */
+        snprintf(searched, sizeof searched, "%s", searchbuf);
+        zt_set(list, 0);
+        filter();
+    }
+    if (strcmp(findbuf, found)) {
+        snprintf(found, sizeof found, "%s", findbuf);
+        if (doc) { doc->fpc = -1; if (findbuf[0]) find_go(); else { doc->find[0] = 0; zt_draw(page); } }
+    }
+    if (view == V_FONT && list->value != last_choice && list->value >= 0 && list->value < norder)
+        open_item(V_FONT, order[list->value], 0);
+    last_choice = list->value;
+    if (strcmp(samplebuf, last_sample)) { snprintf(last_sample, sizeof last_sample, "%s", samplebuf); zt_draw(fontview); }
 }
-static void menu(int m, int item)
-{
-    static const u8 map[2][5] = { { A_BACK, A_FIND, A_NEXT, A_QUIT }, { A_MAN, A_DOC, A_FONT } };
-    if (m >= 0 && m < 2 && item >= 0 && item < 5 && map[m][item]) act(map[m][item]);
-}
-static struct zx_app app = { "zenith-help", "Help", 0, 0, 0, 0, layout, draw, key, button, motion, menu, dropped, idle, 0 };
 
 int main(int argc, char **argv)
 {
@@ -785,7 +739,7 @@ int main(int argc, char **argv)
     int a = 1, ax = -1, ay = -1, ww = 0, wh = 0, fonts = 0;
     if (argc == 2 && !strcmp(argv[1], "-K")) { dprintf(1, "%s", defaults); return 0; }
     for (; a < argc && argv[a][0] == '-' && argv[a][1]; a++) {
-        if (!strcmp(argv[a], "-v")) zx_verbose++;
+        if (!strcmp(argv[a], "-v")) verbose++;
         else if (!strcmp(argv[a], "-f")) fonts = 1;
         else if (!strcmp(argv[a], "-at") && a + 2 < argc) { ax = atoi(argv[a + 1]); ay = atoi(argv[a + 2]); a += 2; }
         else if (!strcmp(argv[a], "-size") && a + 2 < argc) { ww = atoi(argv[a + 1]); wh = atoi(argv[a + 2]); a += 2; }
@@ -794,47 +748,92 @@ int main(int argc, char **argv)
     }
     if (argc - a > 1) zusage(USAGE);
     u32 t0 = sys_hrtime();
-    zx_field_init(&search, "", "Search");
-    zx_field_init(&findf, "", "Find in the page");
-    zx_field_init(&inst, "", "/path/to/font.ttf");
-    zx_field_init(&samplef, "", "Type a sample");
-    zx_field_init(&pass, "", "Password");
-    app.w = 190 * 4;
-    app.h = 140 * 4;
-    app.minw = 80 * 4;
-    app.minh = 50 * 4;
-    if (zx_open(&app, ax, ay, ww, wh) < 0)
-        return 1;
-    zx_keys(&K, defaults, sizeof defaults - 1);
-    static const char m[] = "Help\tBack\tFind\tFind next\tQuit\nView\tManual pages\tDocuments\tFonts\n";
-    dpy_menu(zx_win, m, (int)sizeof m - 1);
+    if (zt_open(ME) < 0) { dprintf(2, "%s: %s\n", ME, zwhy("no desktop")); return 1; }
+    if (keys_load(&K, defaults, sizeof defaults - 1, ME) && verbose) dprintf(1, "%s: wrote ~/.config/%s/keys\n", ME, ME);
+    if (K.bad[0]) dprintf(2, "%s: %s\n", ME, K.bad);
     read_lists();
-    zx_say_verbose("%d manual pages, %d documents, %d fonts", nit[V_MAN], nit[V_DOC], nit[V_FONT]);
+    say("%d manual pages, %d documents, %d fonts", nit[V_MAN], nit[V_DOC], nit[V_FONT]);
+
+    int u = zt_th.unit;
+    struct zt_w *root = zt_vbox(), *head = zt_add(root, zt_hbox());
+    back_b = zt_add(head, zt_button("<", b_back));
+    title_l = zt_add(head, zt_label("Help"));
+    title_l->flags |= ZWF_GROW;
+    find_f = zt_add(head, zt_field(findbuf, sizeof findbuf, find_enter));
+    find_f->sw = (short)(40 * u);
+    bar = zt_add(root, zt_infobar());
+    passrow = zt_add(root, zt_hbox());
+    passrow->flags |= ZWF_HIDE;
+    zt_add(passrow, zt_label("Password (sudo)"));
+    pass_f = zt_add(passrow, zt_field(passbuf, sizeof passbuf, pass_enter));
+    pass_f->flags |= ZWF_GROW;
+    zt_secret(pass_f, 1);
+    struct zt_w *body = zt_add(root, zt_hbox());
+    body->flags |= ZWF_GROW | ZWF_FILL;
+    side = zt_add(body, zt_vbox());
+    side->flags |= ZWF_FILL;
+    seg = zt_add(side, zt_segment(tabn, 3, 0, seg_changed));
+    search_f = zt_add(side, zt_field(searchbuf, sizeof searchbuf, 0));
+    search_f->flags |= ZWF_FILL;
+    list = zt_add(side, zt_list(0, item_of, list_chosen));
+    list->icon = icon_of;
+    list->flags |= ZWF_GROW | ZWF_FILL;
+    list->sw = (short)(36 * u);
+    struct zt_w *right = zt_add(body, zt_vbox());
+    right->flags |= ZWF_GROW | ZWF_FILL;
+    page = zt_add(right, zt_docview(paint_page, page_input, 0));
+    fontsbox = zt_add(right, zt_vbox());
+    fontsbox->flags |= ZWF_GROW | ZWF_FILL | ZWF_HIDE;
+    zt_add(fontsbox, zt_head("Install a font file"));
+    struct zt_w *irow = zt_add(fontsbox, zt_hbox());
+    inst_f = zt_add(irow, zt_field(instbuf, sizeof instbuf, inst_go));
+    inst_f->flags |= ZWF_GROW;
+    inst_b = zt_add(irow, zt_button("Install", inst_go));
+    struct zt_w *note = zt_add(fontsbox, zt_label("A .ttf, or an Amiga .font with its folder; or drop the file on this window."));
+    note->flags |= ZWF_SMALL | ZWF_DIM;
+    zt_add(fontsbox, zt_sep());
+    sample_f = zt_add(fontsbox, zt_field(samplebuf, sizeof samplebuf, 0));
+    fontview = zt_add(fontsbox, zt_canvas(0, 0, paint_fonts, 0));
+    zt_enable(back_b, 0);
     filter();
-    if (fonts) { set_view(V_FONT); }
+
+    if (ww <= 0 || wh <= 0) {          /* (the size it had when it last closed, else a default) */
+        int sw = 190 * u, sh = 140 * u;
+        zx_size_load(ME, &sw, &sh);
+        ww = ww > 0 ? ww : sw;
+        wh = wh > 0 ? wh : sh;
+    }
+    if (ww < 100 * u) side->flags |= ZWF_HIDE;      /* (a narrow window: the page alone) */
+    win = zt_window_at("Help", root, ax, ay, ww, wh);
+    if (!win) { dprintf(2, "%s: %s\n", ME, zwhy("no window")); zt_end(); return 1; }
+    win->menu = on_menu;
+    win->close = on_close;
+    win->focus = list;
+    zt_event_hook = keyhook;
+    zt_accept_drops(win, on_drop);
+    zt_menu(win, "Help\tBack\tFind\tFind next\tQuit\nView\tManual pages\tDocuments\tFonts\n");
+    zt_step(0);
+    if (fonts) set_view(V_FONT);
     else if (a < argc) {                /* a page by its name, or a file */
         int i = find_item(V_MAN, argv[a]);
         if (i >= 0) open_item(V_MAN, i, 0);
         else if (ends(argv[a], ".ttf") || ends(argv[a], ".font")) {   /* a font file from Files: ready to install */
             set_view(V_FONT);
-            zx_field_set(&inst, argv[a]);
-            zx_bar_set(&bar, ZXI_INFO, "Install puts %s with the system's fonts", argv[a]);
+            snprintf(instbuf, sizeof instbuf, "%s", argv[a]);
+            inst_f->len = inst_f->cur = (unsigned short)strlen(instbuf);
+            info(ZTI_INFO, 0, "Install puts %s with the system's fonts", argv[a]);
         }
         else if (argv[a][0] == '/' || ends(argv[a], ".md")) { list_add(V_DOC, argv[a], argv[a], 0); open_item(V_DOC, nit[V_DOC] - 1, 0); }
-        else zx_bar_set(&bar, ZXI_ERR, "No manual page %s", argv[a]);
+        else info(ZTI_ERROR, 0, "No manual page %s", argv[a]);
     }
-    layout();
-    zx_step(0, 0, 0);
-    zx_say_verbose("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    for (;;) {
-        int fds[2], n = 0;
-        if (doc && md_pics_fd(doc) >= 0) fds[n++] = md_pics_fd(doc);
-        if (job.pid && !job.done && job.out >= 0) fds[n++] = job.out;
-        if (!zx_step(fds, n, 50)) break;
-    }
+    zt_step(0);
+    say("shown in %u ms", (sys_hrtime() - t0) / 709u);
+    while (!quit && zt_step(5) > 0)
+        idle();
     if (job.pid && !job.done) zrun_stop(&job);
     fonts_free();
     md_free(doc);
-    zx_end();
+    zx_size_save(ME, win->w, win->h);
+    zt_end();
     return 0;
 }

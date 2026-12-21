@@ -87,10 +87,45 @@ struct zt_theme {
     /* D70 stage 13: the editor's colours (syntax-NAME, editor-line, editor-gutter; a theme without them: made from its
      * field, text and accent colours) */
     unsigned syn[11];
-    /* D108 step 2 (docs/d108-ui-rework.md 4, __zl_abi_6): heights from the UI font, for the hand-drawn programs too:
-     * a window's inside to its first widget, a header/path/find/inline bar, a status line */
-    short margin, bar, status;
+    /* (the end: frozen at this size, D74. Programs keep a struct zt_theme of their own, so it never grows again; the
+     * kit's newer values are in zt_lk below. D108 step 2's margin, bar and status stood here under __zl_abi_6 and moved
+     * to zt_lk with __zl_abi_7, docs/d112-zenith-prefs.md 5) */
 };
+/* D112 (docs/d112-zenith-prefs.md 5): the look in use, beside zt_th. Only the kit allocates it, so it grows at its end
+ * (__zl_abi_N marks each growth); programs read it */
+struct zt_look {
+    /* D108 step 2 (docs/d108-ui-rework.md 4): heights from the UI font, for the hand-drawn programs too: a window's
+     * inside to its first widget, a header/path/find/inline bar, a status line (pixels at the scale) */
+    short margin, bar, status;
+    short pad_;
+    /* D112 step 1: a check of every look line the settings had when last read (zt_prefs_read, the theme's load), the
+     * "@NAME" lines of every program included: the session publishes again when it changed */
+    unsigned sum;
+    /* D112 step 2 (docs/d112-zenith-prefs.md 4.1, 4.6): the session's panel, from the settings (global lines only):
+     * its height and its menus' rows in lines at 1x (0: auto, the kit's control + 1 and row), its place (0 top,
+     * 1 bottom), its window buttons (0 as wide as their titles, 1 all the widest) */
+    short panel_h, menu_row;
+    unsigned char panel_pos, panel_btn;
+    unsigned char stripes;              /* D112 step 9: every second row of a list or a table a shade darker */
+    unsigned char pad2_;
+    /* D112 step 5: the frames' styles in use: button, field, list, group, scroll bar (ZTS_*) */
+    unsigned char style[8];
+    /* D112 step 7: a picture behind a class (ZTB_*): window, group, button, list, field, panel, menu (ZTBG_*); the
+     * picture is the window manager's image "zt/bg-CLASS" */
+    unsigned char bg[8];
+    unsigned short bgsz[8][2];          /* (step 7) their pictures' sizes in pixels (0: none) */
+    /* D112 step 11: a check of the global look lines the window manager's pictures and frames follow (title-height,
+     * font-title, colour-*, background-*): when only the others changed, the session sends the style again without
+     * making a picture (zt_theme_resend) */
+    unsigned psum;
+};
+enum { ZTBG_WINDOW, ZTBG_GROUP, ZTBG_BUTTON, ZTBG_LIST, ZTBG_FIELD, ZTBG_PANEL, ZTBG_MENU, ZTBG_N };
+enum { ZTB_NONE, ZTB_STRETCH, ZTB_TILE, ZTB_CENTRE };    /* (D112) how a class's background picture is laid */
+/* D112 step 7: class cls's background picture over the area ox, oy, ow, oh of win, drawn where it meets x, y, w, h
+ * -> 1 drawn, 0 none (fill the class's colour then) */
+int zt_bg_draw(int win, int cls, int ox, int oy, int ow, int oh, int x, int y, int w, int h);
+enum { ZTS_PICTURE, ZTS_FLAT, ZTS_LINE, ZTS_PLAIN, ZTS_NONE, ZTS_THIN };   /* (D112) a frame's style */
+#define ZT_NSTYLE 8                     /* (button, field, list, group, scroll bar; step 9: slider, menu, tab) */
 enum { ZS_KEYWORD, ZS_TYPE, ZS_COMMENT, ZS_STRING, ZS_NUMBER, ZS_PREPROC, ZS_SPECIAL, ZS_ADD, ZS_DELETE, ZS_LINE,
        ZS_GUTTER, ZS_N };
 extern const char *const zt_synname[ZS_N];
@@ -193,11 +228,21 @@ struct zt_w {
     int nlab;                           /* labels' count */
     /* D77 (__zl_abi_3): a table's cell font (ZF_*; 0: none, the UI font): unread mail in bold */
     int (*font)(struct zt_w *w, int row, int col);
+    /* D112 (__zl_abi_7): the rows a list or a table wants to show (zt_rows; 0: the kit's 6) */
+    short rows;
+    /* D112 (__zl_abi_7): a table's marked rows (the program keeps them): mark(w, row) on Space or a Ctrl+click,
+     * marked(w, row) asked when drawn (marked rows drawn as chosen); dragout(w, row) once when a row pressed is
+     * dragged past a few pixels with the button held (the program starts its DPY_DND there). 0: none */
+    void (*mark)(struct zt_w *w, int row);
+    int (*marked)(struct zt_w *w, int row);
+    void (*dragout)(struct zt_w *w, int row);
 };
 #define ZWX_SECRET  1                   /* a field shows its text as stars (a password) */
 #define ZWX_DRAG    2                   /* (a table's column edge being dragged) */
 #define ZWX_OVER    4                   /* (D108 step 7) a button its row has no room for: in the row's More menu */
 #define ZWX_KIT     8                   /* (D108 step 7) the kit's own More button at a row's end */
+#define ZWX_DOC     16                  /* (D112 10.3) a document view: a canvas with the kit's scroll bar */
+#define ZWX_PEND    32                  /* (D112) a table's row pressed: a drag out may begin */
 struct zt_col {                         /* a table's column */
     const char *name;
     short w;                            /* its width in units of the grid (0: a share of what is left) */
@@ -248,6 +293,18 @@ void zt_info_timeout(struct zt_w *w, int ticks);    /* it goes by itself after t
 struct zt_w *zt_canvas(int w, int h, void (*paint)(struct zt_w *, int, int, int, int),
                        int (*input)(struct zt_w *, const struct dpyev *));
 void zt_secret(struct zt_w *field, int on);         /* a field shown as stars */
+/* D112 (docs/d112-zenith-prefs.md 10.3): a document view, a canvas for content the program draws (a page, a text)
+ * with the kit's own scroll bar at its right (always room for it: the content is w->w - zt_th.scrollbar wide).
+ * zt_docview_set gives the content's height (total) and the first line shown (top), clamped; the kit scrolls it
+ * when its bar is pressed or dragged and then calls fn(w) with w->top the new first line; paint(w, x, y, ww, hh)
+ * draws the content's part (window coordinates; the content's line y0 + w->top is at w->y + y0); input as a canvas */
+struct zt_w *zt_docview(void (*paint)(struct zt_w *, int, int, int, int), int (*input)(struct zt_w *, const struct dpyev *),
+                        zt_cb fn);
+void zt_docview_set(struct zt_w *w, int total, int top);
+/* D112: a list or a table wants n rows (1-60; 0: the kit's 6): one shorter than 6 fits a 640 x 256 window */
+void zt_rows(struct zt_w *w, int n);
+/* D112 10.4 A: paths dropped on window w (DND_PATHS: one a line) given to fn (0: no more drops) */
+void zt_accept_drops(struct zt_win *w, void (*fn)(struct zt_win *, const char *paths));
 void zt_set(struct zt_w *w, int value); /* a check, a radio, a slider, a progress bar, a list's choice, a tab */
 void zt_settext(struct zt_w *w, const char *text);
 void zt_setcount(struct zt_w *w, int count);   /* a list's rows */
@@ -296,6 +353,8 @@ struct zt_win *zt_choose(const char *title, const char *dir, const char *name, i
 
 /* ---- the program ---- */
 extern struct zt_theme zt_th;           /* the theme in use */
+extern const char *const zt_colname[ZC_N];   /* (D112) the colours' role names, as "colour-ROLE" lines say them */
+extern struct zt_look zt_lk;            /* (D112) the look in use: zt_th's companion, filled by the kit's theme load */
 extern struct dpycaps zt_caps;
 extern struct dpyfont zt_font[ZF_N];    /* the theme's fonts (their ids in the server's table) */
 extern int zt_rgb;                      /* the server draws Zenith's orders (DPYCAP_SHARED) */
@@ -309,6 +368,12 @@ extern int (*zt_event_hook)(struct dpyev *e);   /* sees every event first (a win
 extern void (*zt_theme_hook)(void);     /* after the theme changed (DPYS_THEME) */
 extern void (*zt_lost_hook)(void);      /* events were lost (a full ring): the program's own windows drawn again */
 int zt_reload(void);
+/* D112 4.7: the look of another program (its "@PROG" lines, not this one's) from now on, reloaded (zenith-look's
+ * sample); 0 or "": this program's own again */
+int zt_look_as(const char *prog);
+/* D112 step 11 (the window manager's): the last published style sent again, no picture made or uploaded: every
+ * program reads the look again (DPYS_THEME) -> 0, -errno (-ENOENT: nothing published yet) */
+int zt_theme_resend(void);
 #ifdef ZT_PROFILE
 void zt_prof(void);                     /* (UDIAG=-DZT_PROFILE: the kit's reload and drawing, E-clock ticks, said) */
 #endif

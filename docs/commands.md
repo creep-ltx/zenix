@@ -1,6 +1,6 @@
 # Command reference
 
-Zenix has 183 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
+Zenix has 184 programs (the `UAPPS` list in the Makefile; servers and test programs included), each with a manual
 page in `docs/man/NAME.txt`; a few more pages are for names that start the same program (`gunzip`, `zcat`, `chgrp`,
 `more`, `pkill`, `ifup`, `ifdown`, `unlzx`). The pages use the exact format that Zenix's own `man` reads (plain text of at most 78 columns, a
 `NAME(section)` header, `NAME`, `SYNOPSIS`, `DESCRIPTION`, `OPTIONS`, `EXAMPLES`, `EXIT STATUS`, `SEE ALSO`); the
@@ -71,6 +71,7 @@ spot-checked against the code that day.
 | [zenith-software](man/zenith-software.txt) | Zenith's software and updates (DESIGN D71; the package `zenith`): zpkg's installed, available and updated packages with a search and details, install, remove, check for updates, update all with zpkg's output as it comes, sudo's password in the window |
 | [zenith-mdview](man/zenith-mdview.txt) | Zenith's Markdown viewer (DESIGN D71; the package `zenith`): headings, emphasis, lists and tasks, quotes, code, tables, pictures, links between documents with Back, find, configurable keys |
 | [zenith-help](man/zenith-help.txt) | Zenith's help and fonts (DESIGN D71; the package `zenith`): the manual pages and documents laid out with links and a search, every TrueType and Amiga font in samples, installing a font file |
+| [zenith-look](man/zenith-look.txt) | Zenith's look set by the user (DESIGN D112; the package `zenith`): the fonts, spacing, frames' styles, lists, colours, title bars and top bar of every program or of one, written at once and followed by every running program; Undo, Defaults; the look saved as a theme of its own |
 | [zenith-archive](man/zenith-archive.txt) | Zenith's archives (DESIGN D71 12.2; the package `zenith`): tar, tar.gz, gz, zip, LhA and LZX opened folder by folder with a search; extract all or the marked (asked where, inline), drag members out to Files, drop files in to add, remove; new zip, tar, tar.gz and gz archives; the same work on its command line (-l, -x, -c, -a, -d) |
 | [zenith-connect](man/zenith-connect.txt) | Zenith's network places (DESIGN D71 12.3; the package `zenith`): remembered NFS exports, connected on ~/Network/NAME through mount (sudo's password asked in the window), shown in Files' sidebar |
 | [zenith-mail](man/zenith-mail.txt) | Zenith Mail (DESIGN D77; the package `zenith-mail`): folders, messages and a reading pane (one pane below 800 pixels), compose with attachments, the first-run account form, the password in the keyring; mail's account and core |
@@ -78,9 +79,10 @@ spot-checked against the code that day.
 | [zenith-transfer](man/zenith-transfer.txt) | Zenith Transfer (DESIGN D79; the package `zenith-transfer`): your folder and a server's side by side, SFTP (through ssh), FTP and FTPS, copy by buttons, Return or dragging, folders whole, rename, delete, new folders; the password from the keyring with "Remember"; Esc cancels |
 | [zenith-calendar](man/zenith-calendar.txt) | Zenith Calendar (DESIGN D80; the package `zenith-calendar`): month, week and day views in the clock's time zone, events added, changed and deleted, CalDAV accounts and subscriptions synced through calsync, import and export, passwords in the keyring |
 | [zenith-player](man/zenith-player.txt) | Zenith Player (DESIGN D78; the package `zenith-player`): ZMV videos (Zenix's own format, made on a PC by `tools/zmconv`) from a file or an http:// stream, WAV/8SVX/AIFF; play/pause, seek, volume, 2x and full screen; the sound is the clock, late pictures dropped; `-B` decodes and times every picture |
-| [zenith-web](man/zenith-web.txt) | Zenith Web, the web browser (DESIGN D82; the package `zenith-web`): NetSurf's engine with a Zenith window; file://, http:// and https:// pages with CSS and pictures, links, back and forward; tabs, bookmarks, history, downloads, forms, cookies kept, HTTP logins through the keyring, gzip, a keys file and menus; no scripts: F6 hands the page to zenith-web-js (steps 1 to 3 of D82) |
-| [zenith-web-js](man/zenith-web-js.txt) | Zenith Web with JavaScript (DESIGN D82 step 3; the package `zenith-web-js`): the same browser with QuickJS-ng (ES2023, module scripts) and pages drawn again after scripts change them, started by zenith-web (F6, or the setting "Always use JavaScript"); scripts stopped after 10 s or by Esc, held to 8 MB; for bigger machines (a 68060, the PiStorm) |
+| [zenith-web](man/zenith-web.txt) | Zenith Web, the web browser (DESIGN D82; the package `zenith-web`): NetSurf's engine with a Zenith window; file://, http:// and https:// pages with CSS and pictures, links, back and forward; tabs, bookmarks, history, downloads, forms, cookies kept, HTTP logins through the keyring, gzip, a keys file and menus; JavaScript (QuickJS-ng, the package `zenith-web-js`) as a part read at the first page with scripts, the setting or F6 (D82 steps 1 to 3, D120) |
+| [zenith-web-js](man/zenith-web-js.txt) | The old name of Zenith Web with JavaScript (D120; the package `zenith-web-js`): starts `zenith-web -j`, kept for a while |
 | [zenith-web-options](man/zenith-web-options.txt) | Zenith Web's options window (DESIGN D110; the package `zenith-web`): tabs for the home page, search, https first, downloads, languages, text sizes, zoom, pictures; each change kept at once and the browser told; Undo; fits 640 x 256 |
+| [zenith-web-remote](man/zenith-web.txt) | Zenith Web's external rendering (DESIGN D119; the package `zenith-web`): a render server on a PC or NAS (zenith-render, Firefox) draws the page, this shows the changed parts and sends the input back; links and text fields local; the same window, keys, bookmarks and settings, handed the pages by zenith-web (setting `render`, F7); also on the chipset's screen |
 | [zenith-pdf](man/zenith-pdf.txt) | Zenith's PDF viewer (DESIGN D71 12.5; the package `zenith`): Zenix's own renderer (embedded TrueType text, a stand-in for other fonts, smooth paths, pictures, JPEG), fit width or page, zoom, a pages sidebar, find, a page field |
 | [zenith-amiga](man/zenith-amiga.txt) | Amiga Programs (DESIGN D88; the package `zenith`): ZINE's catalogue (the Amiga menu file) listed and filtered; a guest started in a window, a program that takes the whole machine after a question; any AmigaOS program file picked |
 | [files](man/files.txt) | Zenix Desktop's file view (DESIGN D48): a folder in a window, Ahiru's keys (configurable) and the mouse; opens files in a terminal window (pictures in `show`), copies, moves, renames and deletes after asking |
@@ -101,7 +103,7 @@ spot-checked against the code that day.
 | Command | Summary |
 |---|---|
 | [sh](man/sh.txt) | the shell |
-| [ps](man/ps.txt), [dmesg](man/dmesg.txt), [conmirror](man/conmirror.txt), [beep](man/beep.txt), [play](man/play.txt), [modplay](man/modplay.txt), [lsusb](man/lsusb.txt), [input](man/input.txt), [free](man/free.txt), [uptime](man/uptime.txt), [uname](man/uname.txt), [date](man/date.txt), [sleep](man/sleep.txt) | system state and time |
+| [ps](man/ps.txt), [dmesg](man/dmesg.txt), [conmirror](man/conmirror.txt), [beep](man/beep.txt), [play](man/play.txt), [modplay](man/modplay.txt), [lsusb](man/lsusb.txt), [input](man/input.txt), [free](man/free.txt), [uptime](man/uptime.txt), [uname](man/uname.txt), [date](man/date.txt), [hwclock](man/hwclock.txt), [sleep](man/sleep.txt) | system state and time; hwclock the battery clock (local time or UTC, DESIGN D121) |
 | [nice](man/nice.txt), [renice](man/renice.txt) | run a command at a priority, change a running one's |
 | [kill](man/kill.txt), [pgrep](man/pgrep.txt) ([pkill](man/pkill.txt)), [time](man/time.txt), [timeout](man/timeout.txt), [watch](man/watch.txt), [cal](man/cal.txt), [mktemp](man/mktemp.txt), [realpath](man/realpath.txt) | processes, timing, calendar, temporary files, real paths |
 | [env](man/env.txt), [printenv](man/printenv.txt), [which](man/which.txt), [whoami](man/whoami.txt), [id](man/id.txt), [hostname](man/hostname.txt), [clear](man/clear.txt), [true](man/true.txt), [false](man/false.txt) | small utilities |
@@ -183,7 +185,7 @@ In the games package (`zpkg -S games`; roadmap block 7 item 7, "fun"; DESIGN D52
 
 ## Run on AmigaOS, not on Zenix
 [zenixboot](man/zenixboot.txt) starts Zenix from files on a hard disk, CF or SD card partition, so that no floppy is
-needed (not one of the 183 programs: it is an AmigaOS program on the AmigaDOS boot partition).
+needed (not one of the 184 programs: it is an AmigaOS program on the AmigaDOS boot partition).
 [bootmenu](man/bootmenu.txt) is the boot menu of a disk with AmigaOS and Zenix on it (the SD card of
 `tools/mkdualcard.sh`): it boots a chosen AmigaOS partition or runs zenixboot.
 

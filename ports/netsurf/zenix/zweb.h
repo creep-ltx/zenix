@@ -58,6 +58,8 @@ void zmem_in_use(unsigned long *bytes, unsigned long *blocks, unsigned long *pea
 void zmem_profile(void);                /* (a ZWEB_MEMPROF build, -v) the live bytes of the 40 biggest callers said */
 void zweb_stack_paint(void);            /* (-v) the stack painted at the start ... */
 void zweb_stack_report(void);           /* ... and its deepest use said at the end */
+void zweb_stack_find(void);             /* (D120) the stack's guard found, at the start ... */
+unsigned long zweb_stack_left(void);   /* ... and the bytes left below the caller (~0: not known) */
 
 /* zstore.c: ~/.config/zenith-web/ (bookmarks, history, cookies) and the list window */
 int zstore_path(const char *leaf, char *out, int room);    /* ~/.config/zenith-web/LEAF (the folder made) -> 0, -errno */
@@ -113,7 +115,8 @@ int zaudio_open(void);                  /* -> the rate, <= 0 none */
 int zaudio_room(void);                  /* -> frames that can be written now without waiting */
 int zaudio_write(const signed char *lr, unsigned frames);   /* interleaved left, right bytes -> 0, <0 gone */
 void zaudio_close(void);
-int zaudio_lead(void);                  /* (D103) the lead's fill in per cent, -1 no stream */
+int zaudio_ahead(void);                 /* (D118) frames taken and not yet played, -1 no stream */
+void zwebaudio_feed(void);              /* (D118, zwebaudio.c) the rendered sound into the stream, from a script's interrupt */
 /* zpopup.c (zenith-web-js, section 18): window.open's new tab, print() saving the page (its natives for runtime.js:
  * zpopup_natives, declared where QuickJS's header is, zwebaudio.c) */
 void zpopup_file_name(const char *title, char *out, size_t room);

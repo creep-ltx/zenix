@@ -2,15 +2,31 @@
 /* zenith-pdf: a PDF viewer (DESIGN D71 12.5, docs/d71-zenith-tools.md; docs/man/zenith-pdf.txt). The renderer is
  * Zenix's own (pdfobj.c, pdfdraw.c, pdfrast.c); this is the window: a page at a time, fitted to the width or whole or
  * zoomed, the pages small in a sidebar, find, a page field. A page becomes a display list once (kept for it and the
- * pages beside it); the rows in view are drawn from it in strips and sent to the display server. */
+ * pages beside it); the rows in view are drawn from it in strips and sent to the display server.
+ * D112 (docs/d112-zenith-prefs.md 10.4 A): made of the kit's classes (a toolbar row with the page field, the buttons
+ * and find; the inline bar; the pages' sidebar and the page in a document view; a status label); only the page and
+ * the small pages are drawn here, inside their content classes. */
 #include "zx.h"
 #include "pdfint.h"
 #include "../imgload.h"
+#include <stdarg.h>
 
 static const char USAGE[] = "usage: zenith-pdf [-v] [-at X Y] [-size W H] [-p PAGE] [FILE]\n"
                             "       zenith-pdf -K\n";
 #define ME "zenith-pdf"
 
+static int verbose, quit;
+static void say(const char *fmt, ...)
+{
+    if (!verbose)
+        return;
+    char b[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    dprintf(1, "%s: %s\n", ME, b);
+}
 static struct pdf P;
 static int have;
 static char path[ZPATH_MAX], why[160];
@@ -19,7 +35,6 @@ enum { FIT_WIDTH, FIT_PAGE, FIT_ZOOM };
 static int fit, zoom = 100;             /* zoom in percent when FIT_ZOOM */
 static s32 scale;                       /* pixels a point, 16.16, of the page shown */
 static int pw, ph, top;                 /* the page in pixels, the first row in view */
-static int sidebar = 1;
 
 /* ---- the display lists of the page and the ones beside it ---- */
 #define NCACHE 3
@@ -39,7 +54,7 @@ static struct pdl *list_of(u32 pg, s32 sc, int *w, int *h, struct ptext **t)
     cache[k].scale = sc;
     *w = cache[k].w; *h = cache[k].h;
     if (t) *t = &cache[k].t;
-    zx_say_verbose("page %u read in %u ms: %u items, %u characters%s%s", pg + 1, (sys_hrtime() - t0) / 709u,
+    say("page %u read in %u ms: %u items, %u characters%s%s", pg + 1, (sys_hrtime() - t0) / 709u,
                    cache[k].d->nit, cache[k].t.n, pdl_notes(cache[k].d)[0] ? "; " : "", pdl_notes(cache[k].d));
     return cache[k].d;
 }
@@ -87,18 +102,28 @@ static unsigned *jpeg(const u8 *d, u32 n, int w, int h)
     return r;
 }
 
-/* ---- the window ---- */
-enum { D_HEAD = 1, D_BAR = 2, D_SIDE = 4, D_PAGE = 8, D_STATUS = 16 };
-static int hh, sh, sidew, vx, vy, vw, vh, hot = -1;
-static struct zx_bar bar;
-static struct zx_field pagef, findf;
-static int page_focus, find_focus;
-static struct zx_scroll sb;
-static int bx[7], bw[7];
+
+/* ---- the window: the kit's classes ---- */
+static struct zt_win *win;
+static struct zt_w *title_l, *page_f, *find_f, *bar, *side, *view, *stat_l, *btn[7];
+static char pagebuf[16], findbuf[64], found[64] = "\x01", title[96], statbuf[240];
 static const char *const blab[7] = { "<", ">", "-", "+", "Width", "Page", "Pages" };
+static int sidebar = 1, U4;
 /* the matches of find on the page shown: their characters' indexes */
 static int nmatch, curmatch, mfirst[512], mlen;
-
+static int vw(void) { return view->w; }
+static int vh(void) { return view->h; }
+static void info(int kind, int secs, const char *fmt, ...)
+{
+    static char msg[300];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    zt_info(bar, kind, msg, 0, 0, 0);
+    if (secs) zt_info_timeout(bar, secs);
+    say("bar %s", msg);
+}
 static void compute_scale(void)
 {
     if (!have) return;
@@ -109,7 +134,7 @@ static void compute_scale(void)
     if (P.rot[page] == 90 || P.rot[page] == 270) { s32 t = bwp; bwp = bhp; bhp = t; }
     if (bwp < FX(16)) bwp = FX(16);
     if (bhp < FX(16)) bhp = FX(16);
-    int room = vw - 4 * U - sb.w, roomh = vh - 4 * U;
+    int room = vw() - 4 * U4 - zt_th.scrollbar, roomh = vh() - 4 * U4;
     if (room < 16) room = 16;
     if (roomh < 16) roomh = 16;
     if (fit == FIT_WIDTH) scale = (s32)(((s64)room << 32) / bwp);
@@ -121,156 +146,155 @@ static void compute_scale(void)
     if (scale > FX(8)) scale = FX(8);
     zoom = (int)((s64)scale * 100 / 65536);
 }
-static void layout(void)
+static int laid_w = -1, laid_h = -1;
+static int view_dirty;                  /* (the page to be drawn again at the pass's end: once, however often asked) */
+static void relay(int keep_top)         /* the page's scale and size for the view now; the view's height of it */
 {
-    int ch = zt_th.control;
-    hh = zx_head_h();
-    sh = zx_fh(ZF_SMALL) + 2 * U;
-    int x = zx_W - 3 * U;
-    findf.w = zx_W >= 150 * U ? 40 * U : 0;
-    if (findf.w) { x -= findf.w; findf.x = x; findf.y = (hh - ch) / 2; findf.h = ch; x -= 3 * U; }
-    for (int i = 6; i >= 0; i--) {
-        bw[i] = zx_buttonw(blab[i]);
-        if (i == 6 && zx_W < 120 * U) { bw[i] = 0; continue; }
-        x -= bw[i];
-        bx[i] = x;
-        x -= i == 4 || i == 2 ? 3 * U : U;
-    }
-    pagef.w = zx_tw(ZF_UI, "0000 / 0000") + 2 * U;
-    pagef.x = bx[0] - 2 * U - pagef.w;
-    pagef.y = (hh - ch) / 2;
-    pagef.h = ch;
-    bar.x = 0; bar.y = hh; bar.w = zx_W; bar.h = bar.kind ? zx_bar_h() : 0;
-    sidew = sidebar && zx_W >= 120 * U ? 28 * U : 0;     /* (D108) */
-    vx = sidew; vy = hh + bar.h; vw = zx_W - sidew; vh = zx_H - vy - sh;
-    sb.x = zx_W - 3 * U; sb.y = vy; sb.w = 3 * U; sb.h = vh;
+    laid_w = vw(), laid_h = vh();
     compute_scale();
     int tw, th;
     if (have && list_of(page, scale, &tw, &th, 0)) { pw = tw; ph = th; }
     else pw = ph = 0;
-    sb.total = ph + 4 * U;
-    sb.view = vh;
-    if (top > sb.total - vh) top = sb.total - vh;
-    if (top < 0) top = 0;
-    sb.pos = top;
+    int total = have ? ph + 4 * U4 : 0, t = keep_top ? top : 0, most = total - view->h;
+    view->count = total;                /* (the content's height and the line shown: drawn once a pass, view_dirty) */
+    view->top = t > most ? most : t;
+    if (view->top < 0) view->top = 0;
+    top = view->top;
+    view_dirty = 1;
 }
-static void draw_head(void)
+static void set_status(void)
 {
-    unsigned bg = C(ZC_WINDOW);
-    int ch = zt_th.control, y = (hh - ch) / 2;
-    zt_fill(zx_win, 0, 0, zx_W, hh, bg);
-    zt_fill(zx_win, 0, hh - 1, zx_W, 1, C(ZC_BORDER));
-    const char *b = strrchr(path, '/');
-    zx_text(ZF_BOLD, 3 * U, zx_ty(ZF_BOLD, 0, hh), pagef.x - 6 * U, C(ZC_TEXT), (int)bg, have ? (b ? b + 1 : path) : "No document");
-    char pg[24];
-    snprintf(pg, sizeof pg, "%u / %u", have ? page + 1 : 0, have ? P.npages : 0);
-    if (!page_focus) zx_field_set(&pagef, pg);
-    pagef.focus = page_focus;
-    zx_field_draw(&pagef, bg);
-    for (int i = 0; i < 7; i++) {
-        if (!bw[i]) continue;
-        int st = (hot == i ? ZXB_HOT : 0) | (!have ? ZXB_OFF : 0) | ((i == 4 && fit == FIT_WIDTH) || (i == 5 && fit == FIT_PAGE) || (i == 6 && sidebar) ? ZXB_ON : 0);
-        if (have && ((i == 0 && page == 0) || (i == 1 && page + 1 >= P.npages))) st |= ZXB_OFF;
-        zx_button(bx[i], y, bw[i], ch, blab[i], st, bg);
+    int w, h, o;
+    struct pdl *d = have ? list_of(page, scale, &w, &h, 0) : 0;
+    char s[240];
+    if (!have) o = snprintf(s, sizeof s, "No document");
+    else o = snprintf(s, sizeof s, "Page %u of %u, %d %%", page + 1, P.npages, zoom);
+    if (nmatch) o += snprintf(s + o, sizeof s - (u32)o, ", %d match%s here", nmatch, nmatch == 1 ? "" : "es");
+    if (d && pdl_notes(d)[0] && o < 200) snprintf(s + o, sizeof s - (u32)o, "; left out: %s", pdl_notes(d));
+    if (strcmp(s, statbuf)) { snprintf(statbuf, sizeof statbuf, "%s", s); zt_settext(stat_l, statbuf); }
+    if (win && win->focus != page_f) {
+        char pg[16];
+        snprintf(pg, sizeof pg, "%u / %u", have ? page + 1 : 0, have ? P.npages : 0);
+        if (strcmp(pg, pagebuf)) {
+            snprintf(pagebuf, sizeof pagebuf, "%s", pg);
+            page_f->len = page_f->cur = (unsigned short)strlen(pagebuf);
+            page_f->top = 0;
+            zt_draw(page_f);
+        }
     }
-    if (findf.w) { findf.focus = find_focus; zx_field_draw(&findf, bg); }
+    for (int i = 0; i < 7; i++) zt_enable(btn[i], have && !((i == 0 && page == 0) || (i == 1 && page + 1 >= P.npages)));
 }
-/* the page's rows in view, strip by strip */
-static void draw_page(void)
+
+/* ---- the page's rows in view, strip by strip: inside the document view (content) ---- */
+static void paint_page(struct zt_w *w, int x0, int y0, int ww, int hh)
 {
-    unsigned bg = zx_mix(C(ZC_WINDOW), C(ZC_TEXT), 40);
-    int right = vx + vw - sb.w;
-    zt_fill(zx_win, vx, vy, vw - sb.w, vh, bg);
+    unsigned bg = zx_mix(zt_th.col[ZC_WINDOW], zt_th.col[ZC_TEXT], 40);
+    int id = w->win->id, vx = w->x, vy = w->y, right = vx + w->w - zt_th.scrollbar;
+    zt_fill(id, x0, y0, ww, hh, bg);
     if (!have) {
-        zx_text(ZF_UI, vx + 4 * U, vy + 6 * U, vw - 8 * U, C(ZC_DIM), (int)bg, why[0] ? why : "Open a PDF: Ctrl+O, or drop it here.");
-        zx_scroll_draw(&sb, bg);
+        const char *m = why[0] ? why : "Open a PDF: Ctrl+O, or drop it here.";
+        zt_text(id, ZF_UI, vx + 4 * U4, vy + 6 * U4, zt_th.col[ZC_DIM], (int)bg, m, (int)strlen(m));
         return;
     }
-    int w, h;
+    int pw_, ph_;
     struct ptext *t;
-    struct pdl *d = list_of(page, scale, &w, &h, &t);
+    struct pdl *d = list_of(page, scale, &pw_, &ph_, &t);
     if (!d) {
-        zx_text(ZF_UI, vx + 4 * U, vy + 6 * U, vw - 8 * U, C(ZC_DANGER), (int)bg, P.why[0] ? P.why : "This page could not be read.");
-        zx_scroll_draw(&sb, bg);
+        const char *m = P.why[0] ? P.why : "This page could not be read.";
+        zt_text(id, ZF_UI, vx + 4 * U4, vy + 6 * U4, zt_th.col[ZC_DANGER], (int)bg, m, (int)strlen(m));
         return;
     }
-    int px = vx + (vw - sb.w - w) / 2;
-    if (px < vx + 2 * U && w > vw - sb.w - 4 * U) px = vx + 2 * U;
-    int py = vy + 2 * U - top;
-    int cw = w;
+    int px = vx + (w->w - zt_th.scrollbar - pw_) / 2;
+    if (px < vx + 2 * U4 && pw_ > w->w - zt_th.scrollbar - 4 * U4) px = vx + 2 * U4;
+    int py = vy + 2 * U4 - w->top, cw = pw_;
     if (px + cw > right) cw = right - px;
-    if (cw <= 0) { zx_scroll_draw(&sb, bg); return; }
-    zt_fill(zx_win, px + 2, py + 2, cw, h, zx_mix(bg, 0, 60));     /* (a shadow) */
-    int y0 = vy - py > 0 ? vy - py : 0, y1 = vy + vh - py < h ? vy + vh - py : h;
-    unsigned *buf = malloc((u32)w * 32 * 4);
+    if (cw <= 0) return;
+    zt_fill(id, px + 2, py + 2, cw, ph_, zx_mix(bg, 0, 60));     /* (a shadow) */
+    int ya = y0 - py > 0 ? y0 - py : 0, yb = y0 + hh - py < ph_ ? y0 + hh - py : ph_;
+    unsigned *buf = malloc((u32)pw_ * 32 * 4);
     u32 t0 = sys_hrtime();
-    for (int y = y0; buf && y < y1; y += 32) {
-        int n = y1 - y < 32 ? y1 - y : 32;
-        pdl_draw(d, buf, w, y, n);
-        /* the matches of find: a mark of the accent over their boxes */
-        for (int m = 0; m < nmatch; m++)
+    for (int y = ya; buf && y < yb; y += 32) {
+        int n = yb - y < 32 ? yb - y : 32;
+        pdl_draw(d, buf, pw_, y, n);
+        for (int m = 0; m < nmatch; m++)       /* the matches of find: a mark of the accent over their boxes */
             for (int k = mfirst[m]; k < mfirst[m] + mlen && (u32)k < t->n; k++) {
                 int bxk = t->x[k], byk = t->y[k], bwk = t->w[k], bhk = t->h[k];
-                unsigned c = m == curmatch ? C(ZC_ACCENT) : C(ZC_SELECT);
+                unsigned c = m == curmatch ? zt_th.col[ZC_ACCENT] : zt_th.col[ZC_SELECT];
                 for (int yy = byk > y ? byk : y; yy < byk + bhk && yy < y + n; yy++)
-                    for (int xx = bxk < 0 ? 0 : bxk; xx < bxk + bwk && xx < w; xx++) {
-                        unsigned *q = &buf[(u32)(yy - y) * (u32)w + (u32)xx];
+                    for (int xx = bxk < 0 ? 0 : bxk; xx < bxk + bwk && xx < pw_; xx++) {
+                        unsigned *q = &buf[(u32)(yy - y) * (u32)pw_ + (u32)xx];
                         unsigned o = *q;
                         *q = 0xFF000000u | ((((o >> 16) & 255) + ((c >> 16) & 255)) / 2) << 16 |
                              ((((o >> 8) & 255) + ((c >> 8) & 255)) / 2) << 8 | (((o & 255) + (c & 255)) / 2);
                     }
             }
-        int id = dpy_image_argb(w, n, buf);
-        if (id > 0) {
-            dpy_rimage(zx_win, id, 0, 0, cw, n, px, py + y, 255);
+        int iid = dpy_image_argb(pw_, n, buf);
+        if (iid > 0) {
+            dpy_rimage(id, iid, 0, 0, cw, n, px, py + y, 255);
             dpy_flush();
-            dpy_image_free(id);
+            dpy_image_free(iid);
         }
     }
     free(buf);
-    zx_say_verbose("drawn rows %d-%d of page %u in %u ms", y0, y1, page + 1, (sys_hrtime() - t0) / 709u);
-    zx_scroll_draw(&sb, bg);
+    if (yb > ya) say("drawn rows %d-%d of page %u in %u ms", ya, yb, page + 1, (sys_hrtime() - t0) / 709u);
 }
-/* the sidebar: the pages small, drawn when they come into view */
+static void scrolled(struct zt_w *w) { top = w->top; }
+
+/* ---- the sidebar: the pages small (content: pictures of the pages), drawn when they come into view ---- */
 #define NTHUMB 64
 static int thumb_id[NTHUMB], thumb_page[NTHUMB], thumb_w[NTHUMB], thumb_h[NTHUMB], side_top;
+static int sidew(void) { return side->w; }
 static int thumb_of(u32 pg)
 {
     for (int i = 0; i < NTHUMB; i++) if (thumb_id[i] > 0 && thumb_page[i] == (int)pg) return i;
     return -1;
 }
-static int th_h(void) { return sidew * 13 / 10 + zx_fh(ZF_SMALL) + 2 * U; }
-static void draw_side(void)
+static int th_h(void) { return sidew() * 13 / 10 + zt_font[ZF_SMALL].height + 2 * U4; }
+static void paint_side(struct zt_w *w, int x0, int y0, int ww, int hh)
 {
-    if (!sidew) return;
-    unsigned bg = C(ZC_GROUP);
-    zt_fill(zx_win, 0, vy, sidew, vh, bg);
-    zt_fill(zx_win, sidew - 1, vy, 1, vh, C(ZC_BORDER));
+    unsigned bg = zt_th.col[ZC_GROUP];
+    int id = w->win->id, sw = w->w, vy = w->y, u = U4;
+    zt_fill(id, x0, y0, ww, hh, bg);
     if (!have) return;
     int rh = th_h();
     for (u32 pg = (u32)(side_top / rh); pg < P.npages; pg++) {
-        int y = vy + (int)pg * rh - side_top + U;
-        if (y >= vy + vh) break;
-        int k = thumb_of(pg), tw = sidew - 6 * U, x = 3 * U;
-        if (pg == page) zt_fill(zx_win, U, y - U / 2, sidew - 2 * U, rh - U, C(ZC_SELECT));
-        if (k >= 0) dpy_rimage(zx_win, thumb_id[k], 0, 0, thumb_w[k], thumb_h[k], x + (tw - thumb_w[k]) / 2, y, 255);
-        else zx_frame(x, y, tw, sidew * 13 / 10 - 2 * U, C(ZC_BORDER));
+        int y = vy + (int)pg * rh - side_top + u;
+        if (y >= vy + w->h) break;
+        int k = thumb_of(pg), tw = sw - 6 * u, x = w->x + 3 * u;
+        if (pg == page) zt_fill(id, w->x + u, y - u / 2, sw - 2 * u, rh - u, zt_th.col[ZC_SELECT]);
+        if (k >= 0) dpy_rimage(id, thumb_id[k], 0, 0, thumb_w[k], thumb_h[k], x + (tw - thumb_w[k]) / 2, y, 255);
+        else {                          /* (its outline until it is made) */
+            int fh = sw * 13 / 10 - 2 * u;
+            unsigned c = zt_th.col[ZC_BORDER];
+            zt_fill(id, x, y, tw, 1, c); zt_fill(id, x, y + fh - 1, tw, 1, c);
+            zt_fill(id, x, y, 1, fh, c); zt_fill(id, x + tw - 1, y, 1, fh, c);
+        }
         char n[12];
-        snprintf(n, sizeof n, "%u", pg + 1);
-        zx_textr(ZF_SMALL, sidew / 2 + zx_tw(ZF_SMALL, n) / 2, y + sidew * 13 / 10 - U, pg == page ? C(ZC_SELECT_TEXT) : C(ZC_DIM), -1, n);
+        int nl = snprintf(n, sizeof n, "%u", pg + 1);
+        zt_text(id, ZF_SMALL, w->x + sw / 2 - zt_textw(ZF_SMALL, n, nl) / 2,
+                y + sw * 13 / 10 - u - zt_font[ZF_SMALL].height, pg == page ? zt_th.col[ZC_SELECT_TEXT] : zt_th.col[ZC_DIM],
+                -1, n, nl);
     }
+}
+static void go_page(long pg, int at_end);
+static int side_input(struct zt_w *w, const struct dpyev *e)
+{
+    if (!have || e->type != EV_BUTTON || (e->code & 0x80) || (e->code & 0x7F) != 1) return 0;
+    u32 pg = (u32)((e->y - w->y + side_top) / th_h());
+    if (pg < P.npages) go_page((long)pg, 0);
+    return 1;
 }
 static int make_thumb(void)             /* one missing thumbnail of a page in view -> 1 made */
 {
-    if (!sidew || !have) return 0;
-    int rh = th_h();
-    for (u32 pg = (u32)(side_top / rh); pg < P.npages && (int)pg * rh - side_top < vh; pg++) {
+    if ((side->flags & ZWF_HIDE) || !have || sidew() <= 6 * U4) return 0;
+    int rh = th_h(), sw = sidew();
+    for (u32 pg = (u32)(side_top / rh); pg < P.npages && (int)pg * rh - side_top < side->h; pg++) {
         if (thumb_of(pg) >= 0) continue;
         s32 *b = P.box[pg];
         s32 bwp = b[2] - b[0];
         if (bwp < 0) bwp = -bwp;
         if (P.rot[pg] == 90 || P.rot[pg] == 270) { bwp = b[3] - b[1]; if (bwp < 0) bwp = -bwp; }
-        s32 sc = (s32)(((s64)(sidew - 6 * U) << 32) / (bwp > FX(16) ? bwp : FX(16)));
+        s32 sc = (s32)(((s64)(sw - 6 * U4) << 32) / (bwp > FX(16) ? bwp : FX(16)));
         int w, h;
         struct pdl *d = pdf_page(&P, pg, sc, &w, &h, 0);
         int slot = -1;
@@ -287,7 +311,7 @@ static int make_thumb(void)             /* one missing thumbnail of a page in vi
         thumb_id[slot] = -1;
         thumb_page[slot] = (int)pg;
         if (d) {
-            if (h > sidew * 13 / 10 - 2 * U) h = sidew * 13 / 10 - 2 * U;
+            if (h > sw * 13 / 10 - 2 * U4) h = sw * 13 / 10 - 2 * U4;
             unsigned *buf = malloc((u32)w * (u32)h * 4);
             if (buf) {
                 pdl_draw(d, buf, w, 0, h);
@@ -303,29 +327,6 @@ static int make_thumb(void)             /* one missing thumbnail of a page in vi
     }
     return 0;
 }
-static void draw_status(void)
-{
-    unsigned bg = C(ZC_WINDOW);
-    int y = zx_H - sh;
-    zt_fill(zx_win, 0, y, zx_W, sh, bg);
-    zt_fill(zx_win, 0, y, zx_W, 1, C(ZC_BORDER));
-    char s[240];
-    int w, h, o = 0;
-    struct pdl *d = have ? list_of(page, scale, &w, &h, 0) : 0;
-    if (!have) o = snprintf(s, sizeof s, "No document");
-    else o = snprintf(s, sizeof s, "Page %u of %u, %d %%", page + 1, P.npages, zoom);
-    if (nmatch) o += snprintf(s + o, sizeof s - (u32)o, ", %d match%s here", nmatch, nmatch == 1 ? "" : "es");
-    if (d && pdl_notes(d)[0] && o < 200) snprintf(s + o, sizeof s - (u32)o, "; left out: %s", pdl_notes(d));
-    zx_text(ZF_SMALL, 3 * U, zx_ty(ZF_SMALL, y, sh), zx_W - 6 * U, C(ZC_DIM), (int)bg, s);
-}
-static void draw(unsigned d)
-{
-    if (d & D_HEAD) draw_head();
-    if (d & D_BAR) zx_bar_draw(&bar);
-    if (d & D_SIDE) draw_side();
-    if (d & D_PAGE) draw_page();
-    if (d & D_STATUS) draw_status();
-}
 
 /* ---- moving ---- */
 static void find_here(void);
@@ -336,49 +337,53 @@ static void go_page(long pg, int at_end)
     if (pg >= (long)P.npages) pg = (long)P.npages - 1;
     page = (u32)pg;
     top = at_end ? 1 << 30 : 0;
-    layout();
+    relay(1);
     find_here();
     int rh = th_h();                    /* the sidebar follows */
     if ((int)page * rh < side_top) side_top = (int)page * rh;
-    if ((int)page * rh + rh > side_top + vh) side_top = (int)page * rh + rh - vh;
-    zx_dirty = ZX_ALL;
-    zx_say_verbose("page %u of %u at %d %%", page + 1, P.npages, zoom);
+    if ((int)page * rh + rh > side_top + side->h) side_top = (int)page * rh + rh - side->h;
+    view_dirty = 1;
+    zt_draw(side);
+    set_status();
+    say("page %u of %u at %d %%", page + 1, P.npages, zoom);
 }
 static void scroll_by(int dy)
 {
-    int nt = top + dy;
-    if (nt < 0) { if (page > 0 && dy < -U * 2 && top == 0) { go_page((long)page - 1, 1); return; } nt = 0; }
-    if (nt > sb.total - vh) {
-        if (page + 1 < P.npages && top >= sb.total - vh && dy > U * 2) { go_page((long)page + 1, 0); return; }
-        nt = sb.total - vh;
+    int total = view->count, nt = top + dy;
+    if (nt < 0) { if (page > 0 && dy < -U4 * 2 && top == 0) { go_page((long)page - 1, 1); return; } nt = 0; }
+    if (nt > total - vh()) {
+        if (page + 1 < P.npages && top >= total - vh() && dy > U4 * 2) { go_page((long)page + 1, 0); return; }
+        nt = total - vh();
     }
     if (nt < 0) nt = 0;
-    if (nt != top) { top = nt; sb.pos = top; zx_dirty |= D_PAGE; }
+    if (nt != top) { top = nt; zt_docview_set(view, total, top); }
 }
 static void set_fit(int f, int z)
 {
     fit = f;
     if (f == FIT_ZOOM) zoom = z < 25 ? 25 : z > 800 ? 800 : z;
-    int frac = sb.total > 0 ? (int)((s64)top * 1000 / sb.total) : 0;
-    layout();
-    top = (int)((s64)frac * sb.total / 1000);
-    layout();
-    zx_dirty = ZX_ALL;
-    zx_say_verbose("zoom %d %% (%s)", zoom, f == FIT_WIDTH ? "width" : f == FIT_PAGE ? "page" : "set");
+    int frac = view->count > 0 ? (int)((s64)top * 1000 / view->count) : 0;
+    relay(0);
+    top = (int)((s64)frac * view->count / 1000);
+    zt_docview_set(view, view->count, top);     /* (drawn here: not again at the pass's end) */
+    view_dirty = 0;
+    top = view->top;
+    set_status();
+    say("zoom %d %% (%s)", zoom, f == FIT_WIDTH ? "width" : f == FIT_PAGE ? "page" : "set");
 }
 static int lower(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 static void find_here(void)
 {
     nmatch = 0;
     curmatch = 0;
-    mlen = (int)strlen(findf.e.b);
+    mlen = (int)strlen(findbuf);
     if (!have || !mlen) return;
     int w, h;
     struct ptext *t = 0;
     if (!list_of(page, scale, &w, &h, &t) || !t) return;
     for (u32 i = 0; i + (u32)mlen <= t->n && nmatch < 512; i++) {
         int k = 0;
-        while (k < mlen && lower(t->ch[i + (u32)k]) == lower((u8)findf.e.b[k])) k++;
+        while (k < mlen && lower(t->ch[i + (u32)k]) == lower((u8)findbuf[k])) k++;
         if (k == mlen) mfirst[nmatch++] = (int)i;
     }
 }
@@ -390,33 +395,32 @@ static void show_match(void)
     list_of(page, scale, &w, &h, &t);
     if (!t) return;
     int y = t->y[mfirst[curmatch]];
-    if (y < top || y > top + vh - 6 * U) { top = y - vh / 3; if (top < 0) top = 0; layout(); }
-    zx_dirty |= D_PAGE | D_STATUS;
+    if (y < top || y > top + vh() - 6 * U4) { top = y - vh() / 3; if (top > view->count - view->h) top = view->count - view->h; if (top < 0) top = 0; view->top = top; }
+    view_dirty = 1;                     /* (moved and drawn once at the pass's end) */
+    set_status();
 }
 static void find_next(int dir)
 {
-    if (!have || !findf.e.n) return;
+    if (!have || !findbuf[0]) return;
     if (nmatch && curmatch + dir >= 0 && curmatch + dir < nmatch) { curmatch += dir; show_match(); return; }
-    /* the next page with a match (its text read as its display list is made) */
-    for (u32 k = 1; k < P.npages; k++) {
+    for (u32 k = 1; k < P.npages; k++) {        /* the next page with a match (its text read as its list is made) */
         long pg = ((long)page + (long)(dir > 0 ? k : P.npages - k)) % (long)P.npages;
         page = (u32)pg;
         top = 0;
-        layout();
+        relay(0);
         find_here();
         if (nmatch) {
             curmatch = dir > 0 ? 0 : nmatch - 1;
-            zx_say_verbose("find \"%s\": page %u, %d matches", findf.e.b, page + 1, nmatch);
+            say("find \"%s\": page %u, %d matches", findbuf, page + 1, nmatch);
             show_match();
-            zx_dirty = ZX_ALL;
+            zt_draw(side);
             return;
         }
     }
-    zx_bar_set(&bar, ZXI_INFO, "\"%s\" is not in the document", findf.e.b);
-    bar.until = sys_ticks() + 400;
-    zx_say_verbose("find \"%s\": none", findf.e.b);
-    layout();
-    zx_dirty = ZX_ALL;
+    info(ZTI_INFO, 400, "\"%s\" is not in the document", findbuf);
+    say("find \"%s\": none", findbuf);
+    view_dirty = 1;
+    set_status();
 }
 
 /* ---- opening ---- */
@@ -428,21 +432,23 @@ static int open_doc(const char *p)
     why[0] = 0;
     u32 t0 = sys_hrtime();
     int r = pdf_open(&P, p);
+    const char *b = strrchr(p, '/');
     if (r) {
-        const char *b = strrchr(p, '/');
         snprintf(why, sizeof why, "%s: %s", b ? b + 1 : p, P.why);
-        zx_bar_set(&bar, ZXI_ERR, "%s", why);
-        zx_say_verbose("open %s: %s", p, P.why);
+        info(ZTI_ERROR, 0, "%s", why);
+        say("open %s: %s", p, P.why);
         return r;
     }
     have = 1;
     page = 0;
     top = side_top = 0;
-    zx_say_verbose("opened %s: %u pages, %u objects, in %u ms", p, P.npages, P.nobj, (sys_hrtime() - t0) / 709u);
+    snprintf(title, sizeof title, "%s", b ? b + 1 : p);
+    zt_settext(title_l, title);
+    say("opened %s: %u pages, %u objects, in %u ms", p, P.npages, P.nobj, (sys_hrtime() - t0) / 709u);
     return 0;
 }
 
-/* ---- keys and the mouse ---- */
+/* ---- keys, buttons, the menu ---- */
 enum { A_NONE, A_OPEN, A_NEXT, A_PREV, A_DOWN, A_UP, A_PGDN, A_PGUP, A_FIRST, A_LAST, A_ZIN, A_ZOUT, A_WIDTH, A_FULL, A_SIDE,
        A_FIND, A_FNEXT, A_FPREV, A_GOTO, A_HELP, A_QUIT, A_CANCEL, A_N };
 static const char *const actname[A_N] = { "none", "open", "next-page", "previous-page", "down", "up", "page-down", "page-up",
@@ -460,8 +466,16 @@ static void chose(const char *p)
 {
     if (!p) return;
     open_doc(p);
-    layout();
-    zx_dirty = ZX_ALL;
+    relay(0);
+    view_dirty = 1;
+    zt_draw(side);
+    set_status();
+}
+static void show_side(int on)
+{
+    sidebar = on;
+    side->flags = (u8)(on ? side->flags & ~ZWF_HIDE : side->flags | ZWF_HIDE);
+    zt_relayout(win);
 }
 static void act(int a)
 {
@@ -477,129 +491,105 @@ static void act(int a)
     }
     case A_NEXT: go_page((long)page + 1, 0); break;
     case A_PREV: go_page((long)page - 1, 0); break;
-    case A_DOWN: scroll_by(10 * U); break;
-    case A_UP: scroll_by(-10 * U); break;
-    case A_PGDN: if (top >= sb.total - vh) go_page((long)page + 1, 0); else scroll_by(vh - 8 * U); break;
-    case A_PGUP: if (top <= 0) go_page((long)page - 1, 1); else scroll_by(-(vh - 8 * U)); break;
+    case A_DOWN: scroll_by(10 * U4); break;
+    case A_UP: scroll_by(-10 * U4); break;
+    case A_PGDN: if (top >= view->count - vh()) go_page((long)page + 1, 0); else scroll_by(vh() - 8 * U4); break;
+    case A_PGUP: if (top <= 0) go_page((long)page - 1, 1); else scroll_by(-(vh() - 8 * U4)); break;
     case A_FIRST: go_page(0, 0); break;
     case A_LAST: go_page((long)P.npages - 1, 0); break;
     case A_ZIN: set_fit(FIT_ZOOM, zoom * 5 / 4 + 1); break;
     case A_ZOUT: set_fit(FIT_ZOOM, zoom * 4 / 5); break;
     case A_WIDTH: set_fit(FIT_WIDTH, 0); break;
     case A_FULL: set_fit(FIT_PAGE, 0); break;
-    case A_SIDE: sidebar = !sidebar; layout(); zx_dirty = ZX_ALL; break;
-    case A_FIND: if (findf.w) { find_focus = 1; zx_dirty |= D_HEAD; } break;
+    case A_SIDE: show_side(!sidebar); break;
+    case A_FIND: win->focus = find_f; zt_draw(find_f); break;
     case A_FNEXT: find_next(1); break;
     case A_FPREV: find_next(-1); break;
-    case A_GOTO: page_focus = 1; zx_field_set(&pagef, ""); zx_dirty |= D_HEAD; break;
+    case A_GOTO:
+        pagebuf[0] = 0;
+        page_f->len = page_f->cur = 0;
+        win->focus = page_f;
+        zt_draw(page_f);
+        break;
     case A_HELP:
-        zx_bar_set(&bar, ZXI_INFO, "Space next screen, arrows move, +/- zoom, w width, p page, Ctrl+F find, F3 next, Ctrl+G go to a page");
-        bar.until = sys_ticks() + 1200;
-        layout();
-        zx_dirty = ZX_ALL;
+        info(ZTI_INFO, 1200, "Space next screen, arrows move, +/- zoom, w width, p page, Ctrl+F find, F3 next, Ctrl+G go to a page");
         break;
-    case A_QUIT: zx_quit = 1; break;
+    case A_QUIT: quit = 1; break;
     case A_CANCEL:
-        if (bar.kind) { bar.kind = 0; layout(); zx_dirty = ZX_ALL; }
-        else if (nmatch) { nmatch = 0; zx_field_set(&findf, ""); zx_dirty = ZX_ALL; }
+        if (bar->text) zt_info(bar, 0, 0, 0, 0, 0);
+        else if (nmatch || findbuf[0]) { nmatch = 0; findbuf[0] = 0; find_f->len = find_f->cur = 0; zt_draw(find_f); view_dirty = 1; }
+        win->focus = view;
         break;
     }
+    set_status();
 }
-static void key(const struct dpyev *e, int code)
+static void b_act(struct zt_w *w)
 {
-    (void)e;
-    if (page_focus) {
-        if (code == 13 || code == 27) {
-            page_focus = 0;
-            if (code == 13) { long n = atoi(pagef.e.b); if (n >= 1) go_page(n - 1, 0); }
-            zx_dirty |= D_HEAD;
-            return;
+    static const u8 map[7] = { A_PREV, A_NEXT, A_ZOUT, A_ZIN, A_WIDTH, A_FULL, A_SIDE };
+    for (int i = 0; i < 7; i++) if (btn[i] == w) act(map[i]);
+}
+static int prefix;
+static int keyhook(struct dpyev *e)
+{
+    if (e->type != EV_KEY || !win || e->win != (unsigned)win->id)
+        return 0;
+    int k = keys_code(e);
+    if (!k) return 0;
+    if (win->focus == page_f) {         /* the page field: digits, Return goes there, Esc leaves */
+        if (k == 13 || k == 27) {
+            win->focus = view;
+            if (k == 13) { long n = atoi(pagebuf); if (n >= 1) go_page(n - 1, 0); }
+            pagebuf[0] = 0;
+            set_status();
+            return 1;
         }
-        if (code >= '0' && code <= '9') zx_field_key(&pagef, code);
-        else if (code == 8 || code == 127) zx_field_key(&pagef, code);
-        zx_dirty |= D_HEAD;
-        return;
+        return !((k >= '0' && k <= '9') || k == 8 || k == 127 || k == ZK_LEFT || k == ZK_RIGHT);
     }
-    if (find_focus) {
-        if (code == 13) { find_next(1); return; }
-        if (code == 27 || code == KM_DOWN) { find_focus = 0; zx_dirty |= D_HEAD; return; }
-        int r = zx_field_key(&findf, code);
-        if (r == ZLED_MORE) {           /* (the page drawn again only when its marks change: a page takes seconds) */
-            int was = nmatch;
-            find_here();
-            if (nmatch) show_match();
-            zx_dirty |= D_HEAD | D_STATUS | (nmatch || was ? D_PAGE : 0);
-        }
-        if (r != ZLED_OTHER) return;
+    if (win->focus == find_f) {         /* find: each change marks, Return the next, Esc or Down leaves */
+        if (k == 13) { find_next(1); return 1; }
+        if (k == 27 || k == ZK_DOWN) { win->focus = view; zt_draw(find_f); if (k == 27) act(A_CANCEL); return 1; }
+        return 0;
     }
-    int a = zx_action(&K, code);
-    if (a) act(a);
+    const struct kbind *b;
+    if (prefix) { b = keys_find(&K, prefix, k); prefix = 0; }
+    else if (keys_prefix(&K, k)) { prefix = k; return 1; }
+    else b = keys_find(&K, k, 0);
+    if (!b || !b->act) return 0;
+    act(b->act);
+    return 1;
 }
-static int hit(int x, int y)
+static void on_menu(struct zt_win *w, int m, int item)
 {
-    int ch = zt_th.control;
-    if (y < (hh - ch) / 2 || y >= (hh + ch) / 2) return -1;
-    for (int i = 0; i < 7; i++) if (bw[i] && x >= bx[i] && x < bx[i] + bw[i]) return i;
-    if (x >= pagef.x && x < pagef.x + pagef.w) return 10;
-    if (findf.w && x >= findf.x && x < findf.x + findf.w) return 11;
-    return -1;
-}
-static int downh = -1;
-static void button(const struct dpyev *e)
-{
-    if ((e->code & 0x7F) != 1) return;
-    int x = e->x, y = e->y, h = hit(x, y);
-    if (e->code & 0x80) {
-        if (sb.drag) { sb.drag = 0; zx_dirty |= D_PAGE; }
-        int was = downh;
-        downh = -1;
-        if (h != was || h < 0) return;
-        static const u8 map[7] = { A_PREV, A_NEXT, A_ZOUT, A_ZIN, A_WIDTH, A_FULL, A_SIDE };
-        if (h < 7) act(map[h]);
-        return;
-    }
-    downh = h;
-    page_focus = h == 10;
-    find_focus = h == 11;
-    if (h == 10) zx_field_set(&pagef, "");
-    if (h == 11) zx_field_click(&findf, x);
-    zx_dirty |= D_HEAD;
-    if (h >= 0) return;
-    if (zx_scroll_press(&sb, x, y)) { top = sb.pos; zx_dirty |= D_PAGE; return; }
-    if (sidew && x < sidew && y >= vy && y < vy + vh && have) {
-        u32 pg = (u32)((y - vy + side_top) / th_h());
-        if (pg < P.npages) go_page((long)pg, 0);
-    }
-}
-static void motion(const struct dpyev *e)
-{
-    if (sb.drag) { if (zx_scroll_motion(&sb, e->y)) { top = sb.pos; zx_dirty |= D_PAGE; } return; }
-    int h = hit(e->x, e->y);
-    if (h != hot) { hot = h; zx_dirty |= D_HEAD; }
-}
-static void drop(const char *paths)
-{
-    const char *nl = strchr(paths, '\n');
-    if (!nl || paths[0] != '/') return;
-    char p[ZPATH_MAX];
-    snprintf(p, sizeof p, "%.*s", (int)(nl - paths), paths);
-    open_doc(p);
-    layout();
-    zx_dirty = ZX_ALL;
-}
-static void menu(int m, int item)
-{
+    (void)w;
     static const u8 map[3][6] = { { A_OPEN, A_GOTO, A_FIND, A_FNEXT, A_QUIT }, { A_ZIN, A_ZOUT, A_WIDTH, A_FULL, A_SIDE },
                                   { A_FIRST, A_PREV, A_NEXT, A_LAST } };
     if (m >= 0 && m < 3 && item >= 0 && item < 6 && map[m][item]) act(map[m][item]);
 }
-static int lastbar, idle_n;
+static void on_close(struct zt_win *w) { (void)w; quit = 1; }
+static void on_drop(struct zt_win *w, const char *paths)
+{
+    (void)w;
+    const char *nl = strchr(paths, '\n');
+    if (paths[0] != '/') return;
+    char p[ZPATH_MAX];
+    snprintf(p, sizeof p, "%.*s", nl ? (int)(nl - paths) : (int)strlen(paths), paths);
+    chose(p);
+}
+static int idle_n;
 static void idle(void)
 {
-    if (zx_bar_tick(&bar) || (bar.kind != 0) != lastbar) { lastbar = bar.kind != 0; layout(); zx_dirty = ZX_ALL; }
-    if (zx_dirty) return;
+    if (vw() != laid_w || vh() != laid_h) { relay(1); view_dirty = 1; zt_draw(side); set_status(); }
+    if (strcmp(findbuf, found)) {       /* the find field changed: the marks (the page drawn again only when they do) */
+        snprintf(found, sizeof found, "%s", findbuf);
+        int was = nmatch;
+        find_here();
+        if (nmatch) show_match();
+        else if (was) view_dirty = 1;
+        set_status();
+    }
     if (++idle_n < 3) return;           /* (the user first: the sidebar and the next page after a pause) */
-    if (make_thumb()) { zx_dirty |= D_SIDE; return; }
+    idle_n = 0;
+    if (make_thumb()) { zt_draw(side); return; }
     int w, h;
     if (have && page + 1 < P.npages) list_of(page + 1, scale, &w, &h, 0);   /* the next page read ahead */
 }
@@ -609,7 +599,6 @@ static void setting(const char *k, const char *v)
     if (!strcmp(k, "zoom")) { zoom = atoi(v); if (zoom < 25 || zoom > 800) zoom = 100; }
     if (!strcmp(k, "sidebar")) sidebar = atoi(v) != 0;
 }
-static struct zx_app app = { ME, "PDF", 0, 0, 0, 0, layout, draw, key, button, motion, menu, drop, idle, setting };
 
 int main(int argc, char **argv)
 {
@@ -617,7 +606,7 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "-K")) { dprintf(1, "%s", defaults); return 0; }
     int a = 1, ax = -1, ay = -1, ww = 0, wh = 0, startpage = 1;
     for (; a < argc && argv[a][0] == '-' && argv[a][1]; a++) {
-        if (!strcmp(argv[a], "-v")) zx_verbose++;
+        if (!strcmp(argv[a], "-v")) verbose++;
         else if (!strcmp(argv[a], "-p") && a + 1 < argc) startpage = atoi(argv[++a]);
         else if (!strcmp(argv[a], "-at") && a + 2 < argc) { ax = atoi(argv[a + 1]); ay = atoi(argv[a + 2]); a += 2; }
         else if (!strcmp(argv[a], "-size") && a + 2 < argc) { ww = atoi(argv[a + 1]); wh = atoi(argv[a + 2]); a += 2; }
@@ -630,13 +619,35 @@ int main(int argc, char **argv)
     pdf_font_mono = "/usr/share/fonts/truetype/go-mono.ttf";
     pdf_font_serif = 0;
     pdf_jpeg = jpeg;
-    zx_field_init(&pagef, "", "page");
-    zx_field_init(&findf, "", "Find");
-    app.w = 150 * 4;
-    app.h = 130 * 4;
-    app.minw = 80 * 4;
-    app.minh = 50 * 4;
-    if (zx_open(&app, ax, ay, ww, wh) < 0) return 1;
+    if (zt_open(ME) < 0) { dprintf(2, "%s: %s\n", ME, zwhy("no desktop")); return 1; }
+    U4 = zt_th.unit;
+    int sw = 150 * U4, sh = 130 * U4;
+    zx_kit_app(ME, setting, &sw, &sh);
+    if (ww <= 0) ww = sw;
+    if (wh <= 0) wh = sh;
+    if (keys_load(&K, defaults, sizeof defaults - 1, ME) && verbose) dprintf(1, "%s: wrote ~/.config/%s/keys\n", ME, ME);
+    if (K.bad[0]) dprintf(2, "%s: %s\n", ME, K.bad);
+
+    struct zt_w *root = zt_vbox(), *head = zt_add(root, zt_hbox());
+    title_l = zt_add(head, zt_label("No document"));
+    title_l->flags |= ZWF_GROW;
+    page_f = zt_add(head, zt_field(pagebuf, sizeof pagebuf, 0));
+    page_f->sw = (short)(zt_textw(ZF_UI, "0000 / 0000", 11) + 4 * U4);
+    for (int i = 0; i < 7; i++) btn[i] = zt_add(head, zt_button(blab[i], b_act));
+    find_f = zt_add(head, zt_field(findbuf, sizeof findbuf, 0));
+    find_f->sw = (short)(40 * U4);
+    if (ww < 150 * U4) find_f->flags |= ZWF_HIDE;
+    if (ww < 120 * U4) btn[6]->flags |= ZWF_HIDE;
+    bar = zt_add(root, zt_infobar());
+    struct zt_w *body = zt_add(root, zt_hbox());
+    body->flags |= ZWF_GROW | ZWF_FILL;
+    side = zt_add(body, zt_canvas(28 * U4, 0, paint_side, side_input));
+    side->flags = ZWF_FILL;             /* (its own width, the body's height) */
+    if (!sidebar || ww < 120 * U4) side->flags |= ZWF_HIDE;
+    view = zt_add(body, zt_docview(paint_page, 0, scrolled));
+    stat_l = zt_add(root, zt_label(""));
+    stat_l->flags |= ZWF_SMALL | ZWF_DIM;
+
     if (a < argc) {
         char p[ZPATH_MAX];
         if (argv[a][0] != '/' && sys_getcwd(p, sizeof p) >= 0) { u32 l = strlen(p); snprintf(p + l, sizeof p - l, "/%s", argv[a]); }
@@ -644,22 +655,31 @@ int main(int argc, char **argv)
         open_doc(p);
         if (have && startpage > 1) page = (u32)(startpage - 1 < (int)P.npages ? startpage - 1 : (int)P.npages - 1);
     }
-    zx_keys(&K, defaults, sizeof defaults - 1);
-    static const char m[] = "Document\tOpen...\tGo to page\tFind\tFind next\tQuit\n"
-                            "View\tZoom in\tZoom out\tFit width\tFit page\tPages sidebar\n"
-                            "Go\tFirst page\tPrevious page\tNext page\tLast page\n";
-    dpy_menu(zx_win, m, (int)sizeof m - 1);
-    layout();
-    zx_dirty = ZX_ALL;
-    zx_step(0, 0, 0);
-    zx_say_verbose("shown in %u ms", (sys_hrtime() - t0) / 709u);
-    zx_run(0, 0, 20);
+    win = zt_window_at("PDF", root, ax, ay, ww, wh);
+    if (!win) { dprintf(2, "%s: %s\n", ME, zwhy("no window")); zt_end(); return 1; }
+    win->menu = on_menu;
+    win->close = on_close;
+    win->focus = view;
+    zt_event_hook = keyhook;
+    zt_accept_drops(win, on_drop);
+    zt_menu(win, "Document\tOpen...\tGo to page\tFind\tFind next\tQuit\n"
+                 "View\tZoom in\tZoom out\tFit width\tFit page\tPages sidebar\n"
+                 "Go\tFirst page\tPrevious page\tNext page\tLast page\n");
+    relay(0);                           /* (laid out by zt_window_at: the page's scale now; one pass draws all) */
+    set_status();
+    zt_step(0);
+    say("shown in %u ms", (sys_hrtime() - t0) / 709u);
+    while (!quit && zt_step(20) > 0) {
+        idle();
+        if (view_dirty) { view_dirty = 0; zt_draw(view); }
+    }
     zx_setting_set("fit", fit == FIT_PAGE ? "page" : fit == FIT_ZOOM ? "zoom" : "width");
     char z[12];
     snprintf(z, sizeof z, "%d", zoom);
     zx_setting_set("zoom", z);
     zx_setting_set("sidebar", sidebar ? "1" : "0");
     if (have) { drop_cache(); pdf_close(&P); }
-    zx_end();
+    zx_size_save(ME, win->w, win->h);
+    zt_end();
     return 0;
 }

@@ -323,20 +323,34 @@ int zmem_low_regions(void)
  * painted, and at the end the untouched ones counted from the bottom up ---- */
 #define GUARD0 0x5A53544Bu              /* "ZSTK" */
 #define PAINT  0x7A776562u              /* "zweb" */
-#define SCAN   (512u << 10)             /* how far below the stack pointer the guard is looked for (zenith-web-js: 320 KB) */
-static unsigned *s_lo, *s_hi;
+#define SCAN   (512u << 10)             /* how far below the stack pointer the guard is looked for (the stack: 128 KB) */
+static unsigned *s_lo, *s_hi, *s_guard;
 
 static unsigned *sp_now(void) { return (unsigned *)__builtin_frame_address(0); }
+
+/* (D120, docs/d120-js-module.md 6) the guard found once, at the start: what a script's layout may still use */
+void zweb_stack_find(void)
+{
+    unsigned *p = sp_now() - 64;
+    for (unsigned n = 0; n < SCAN / 4 && *p != GUARD0; n++)
+        p--;
+    if (*p == GUARD0)
+        s_guard = p;
+}
+unsigned long zweb_stack_left(void)
+{
+    unsigned *sp = sp_now();
+    return s_guard && sp > s_guard ? (unsigned long)((char *)sp - (char *)(s_guard + 4)) : ~0ul;
+}
 
 void zweb_stack_paint(void)
 {
     unsigned *sp = sp_now() - 64;       /* (room for the calls below) */
-    unsigned *p = sp;
-    for (unsigned n = 0; n < SCAN / 4 && *p != GUARD0; n++)
-        p--;
-    if (*p != GUARD0)
+    if (!s_guard)
+        zweb_stack_find();
+    if (!s_guard)
         return;
-    s_lo = p + 4 + 16;                  /* (past the guard's 16 bytes, and a margin) */
+    s_lo = s_guard + 4 + 16;            /* (past the guard's 16 bytes, and a margin) */
     s_hi = sp;
     for (unsigned *q = s_lo; q < s_hi; q++)
         *q = PAINT;
