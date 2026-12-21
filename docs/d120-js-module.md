@@ -302,3 +302,34 @@ options `-j` and `-J`, the stub `zenith-web-js -> zenith-web -j`. Nothing new in
 | 6 | FS-UAE runs, figures, the knowledge base | 3 |
 
 About 20 hours.
+
+## 14. As built (2026-12-21)
+
+Steps 1-3 and 5 are built (commits from `0ea62798` on); step 4's site rules wait for D119 (its `render-sites` list
+and `zset_host` are the same kind of list and will be shared, not copied). Until then F6 turns scripts on or off for
+every site for the rest of the run (`zjs_force`), and Shift+F6 is the setting.
+
+- **Files:** `zenix/zjsmod.c` and `zjsmod.h` (the stand-ins and the table), `zjspart.c` (the entry), `zjsabi.c` (the
+  float shim), `zanim.c` and `zanim.h` (css.c's animations), `zwebjs.c` (the stub), `zwebkeys.h` (zenith-web's
+  actions and keys, also read by zenith-web-options through `zoptkeys.c`), patch `0041-js-module.patch`, and
+  `slim-zscripts.patch`, which sorts after the slim patches whose code it changes (the box_construct.c hunk could
+  not live in 0041). `tools/zweb-files.sh` puts the browser on a test image; `tools/browser-jsmod-measure.sh`
+  measures it.
+- **The FPU part's names** came out identical to the soft part's (179): libgcc and libm are inside each part.
+- **Float imports** found by the check: `difftime` (QuickJS's Date), moved into the part with libm and strtod.
+- **zlogin.c** fired the input and change events of a filled login only in the PC's test build (`ZWEB_JS` there,
+  never on the Amiga, where zlogin.o was built once without it); they now fire in every build.
+- **The options window**'s Scripts tab says which build runs and the keys the browser's keys file binds to
+  `javascript_reload` and `javascript` (F6, S-F6 by default), on the same line, so the tab keeps its rows at 640 x 256.
+
+**Sizes (m68k, -Os):**
+
+| | before (main `46a5385c`) | D120 |
+|---|---|---|
+| /bin/zenith-web file / image / with BSS | 1,309,088 / 1,179,834 / 1,471,442 | 1,318,012 / 1,187,016 / 1,479,796 (+8.9 KB file, +7.2 KB image, +8.4 KB in memory) |
+| /bin/zenith-web-js | 2,272,048 (image 2,075,544, mem 2,371,680) | 6,208 (the stub) |
+| /lib/zenith-web/js | - | 962,708 (image 894,420, mem 897,932; 15,056 own relocations, 1,004 to the program) |
+| /usr/lib/fpu/zenith-web/js | about 2.27 MB (the whole FPU program) | 940,288 (mem 878,928) |
+
+Memory with JavaScript on, before pages: 1,445 + 877 + 128 (stack) = about 2,450 KB, against 2,316 + 320 = 2,636 KB
+for zenith-web-js (the figures of the FS-UAE runs are in section 15).
