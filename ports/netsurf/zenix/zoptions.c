@@ -396,6 +396,7 @@ static struct zt_w *page_pages(void)
 }
 
 /* ---- Scripts ---- */
+void zweb_js_keys(char *out, int room);    /* (D120, zoptkeys.c) the browser's keys for JavaScript, as its keys file binds them */
 #define JS_SOFT "/lib/zenith-web/js"           /* (D120: zenith-web's JavaScript part, zjsmod.h) */
 #define JS_FPU "/usr/lib/fpu/zenith-web/js"
 static struct zt_w *page_scripts(void)
@@ -407,9 +408,11 @@ static struct zt_w *page_scripts(void)
     r = row(p, "");
     first_of[2] = check(r, 2, "javascript", "Use JavaScript on every site");
     r = row(p, "");
-    struct zt_w *l = zt_add(r, zt_label(!soft ? "Needs the package zenith-web-js (Software)" :
-                                        fpu && i > 0 && (i & 0x300) ? "The FPU build runs here (faster)" :
-                                        "The standard build runs here"));
+    static char kt[160], keys[100];     /* (D120: which build, and the browser's keys for it: one line, the tab's rows) */
+    zweb_js_keys(keys, sizeof keys);
+    snprintf(kt, sizeof kt, "%s. %s", !soft ? "Needs the package zenith-web-js (Software)" :
+             fpu && i > 0 && (i & 0x300) ? "The FPU build runs here" : "The standard build runs here", keys);
+    struct zt_w *l = zt_add(r, zt_label(kt));
     l->flags |= ZWF_DIM | ZWF_SMALL;
     if (!soft) zt_enable(first_of[2], 0);
     r = row(p, "A script may run");
