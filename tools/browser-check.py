@@ -172,7 +172,8 @@ def jspart(hp, sp):
     s += go(h + "jsheavy.html", 1000) + until(600, PAGEBG, "c8e8c8") + ["sleep 5000"] + jsdump("heavy")
     # (D117) an HTTPS page with the JavaScript part loaded: the name looked up without blocking, the TLS helper's
     # pipe read without blocking (the 68020's stall on prisjakt.nu, d94-render.md section 24)
-    s += go("https://rsa.test:%s/tls.html" % sp, 1000) + ["sleep 15000"] + jsdump("tls-js")
+    # (a 68020's TLS handshake: ~50 s in FS-UAE)
+    s += go("https://rsa.test:%s/tls.html" % sp, 1000) + until(300, PAGEBG, "806020") + ["sleep 2000"] + jsdump("tls-js")
     # D90: two pages of the modern-web corpus (tools/tests/browser/modern: each checks itself, its title says
     # "PASS name P/N" and its background turns green); ?slow=60 stretches their time limits for the 68020
     # (each its own green, spa.html's data-ok: the spa page's wait for dom-basics' green ended at once, and the next

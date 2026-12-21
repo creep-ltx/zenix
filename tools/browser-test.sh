@@ -139,7 +139,7 @@ for f in local index page2 back scrolled tls cookie tab2 tab1 closed form get ty
     [ -s "$OUT/zw-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$f.raw" 1024 640 4 "$OUT/zw-$f.png" >/dev/null 2>&1
 done
 debugfs -R "dump /home/user/snd.txt $OUT/snd.txt" "$B/zenix.hdf" >/dev/null 2>&1
-for f in s15-form s15-sent s15-index s15-report s15-tab nojs js click short sent heavy modern-dom modern-spa canvas typed report report-tab report-saved audio loop esc lastguide salary droppoint aminet64 back setting off svg-web; do
+for f in s15-form s15-sent s15-index s15-report s15-tab nojs js click short sent heavy tls-js modern-dom modern-spa canvas typed report report-tab report-saved audio loop esc lastguide salary droppoint aminet64 back setting off svg-web; do
     debugfs -R "dump /home/user/zwjs-$f.raw $OUT/zwjs-$f.raw" "$B/zenix.hdf" >/dev/null 2>&1
     [ -s "$OUT/zwjs-$f.raw" ] && python3 tools/ztmodel.py png "$OUT/zwjs-$f.raw" 1024 640 4 "$OUT/zwjs-$f.png" >/dev/null 2>&1
 done
