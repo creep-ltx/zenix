@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-# zenith-web-js started with no address draws its welcome page (docs/d82-browser.md section 16): on the PiStorm
+# zenith-web with JavaScript started with no address draws its welcome page (docs/d82-browser.md section 16; D120:
+# started by its old name zenith-web-js, which runs zenith-web -j, its JavaScript part loaded): on the PiStorm
 # (Emu68: a 68040-class CPU with an FPU, 1.8 GB of fast RAM, the clock set) the release of 2026-12-17 never drew a
 # page and spun, while no test opened the welcome page or ran zenith-web-js on another CPU (docs/d82-browser.md section
 # 16: Emu68 shifts a muls.l product's upper half into lsr.l Dn; patch 0007). First, in the built program (FS-UAE
@@ -8,9 +9,10 @@
 # multiplicative hashes (muls.l #0x61C88647) is masked (an and.l) before it is used. Then two boots in FS-UAE:
 # "020" (a 68020, 8 MB fast + 16 MB Zorro III, as tools/browser-test.sh) and "040" (a 68040 with its FPU and no MMU,
 # as Emu68; 8 MB fast + JS_Z3 KB on Zorro III, default 1 GB); each sets the clock to 2026 and runs
-# `zenith-web-js -v` with no address. Checked from its -v lines: the welcome page done (its height), its runtime made,
-# the page's script context made (runtime.js run: the JavaScript heap at least 200 KB when the page is done; the
-# PiStorm hung while making it), and the program ended by Ctrl+Q.
+# `zenith-web-js -v` with no address. Checked from its -v lines: the JavaScript part loaded (the FPU build on the 040,
+# the standard one on the 020: D120), the welcome page done (its height), its runtime made, the page's script context
+# made (runtime.js run: the JavaScript heap at least 200 KB when the page is done; the PiStorm hung while making it),
+# and the program ended by Ctrl+Q.
 # usage: tools/browser-jsstart-test.sh [020|040]   (both without; ZENIX_SERIAL, ZENIX_OUT, ZENIX_FAST as other tests)
 cd "$(dirname "$0")/.." || exit 1
 export ZENIX_SERIAL=${ZENIX_SERIAL:-/tmp/zenix-zjs-serial}
@@ -22,7 +24,7 @@ BOOTS=${1:-"020 040"}
 Z3=${JS_Z3:-1048576}
 rm -f "$B/zenix.hdf"
 make -s -j8 BUILD="$B" DIWV=0x38 "$B/zenix.adf" "$B/zenix.hdf" "$B/displayd-zenith.zx" "$B/ztgallery.zx" \
-    "$B/zenith.zx" "$B/zenith-web-js.zx" >"$OUT/build.log" 2>&1 ||
+    "$B/zenith.zx" "$B/zenith-web.zx" "$B/zenith-web-js.zx" "$B/zenith-web-js-part" "$B/zenith-web-js-fpu-part" >"$OUT/build.log" 2>&1 ||
     { echo "FAIL build:"; grep -v 'RWX permissions' "$OUT/build.log" | tail -15; exit 1; }
 tools/zenith-install.sh "$B/zenix.hdf" "$B" || { echo "FAIL zenith-install"; exit 1; }
 e2fsck -fy "$B/zenix.hdf" >/dev/null 2>&1; resize2fs "$B/zenix.hdf" 64M >"$OUT/resize.log" 2>&1 ||
@@ -42,15 +44,7 @@ R=ports/netsurf/upstream/netsurf/resources
     echo "mkdir /root/zw"
     for f in s.txt setup.sh; do echo "rm /root/zw/$f"; echo "write $D/$f /root/zw/$f"; done
     echo "rm /bin/ztgallery"; echo "write $B/ztgallery.zx /bin/ztgallery"; echo "sif /bin/ztgallery mode 0100755"
-    echo "rm /bin/zenith-web-js"; echo "write $B/zenith-web-js.zx /bin/zenith-web-js"
-    echo "sif /bin/zenith-web-js mode 0100755"
-    echo "mkdir /usr/share/zenith-web"
-    for f in default.css adblock.css quirks.css internal.css welcome.html credits.html licence.html; do
-        echo "rm /usr/share/zenith-web/$f"; echo "write $R/$f /usr/share/zenith-web/$f"
-        echo "sif /usr/share/zenith-web/$f mode 0100644"
-    done
-    echo "rm /usr/share/zenith-web/Messages"; echo "write ports/netsurf/gen/Messages /usr/share/zenith-web/Messages"
-    echo "sif /usr/share/zenith-web/Messages mode 0100644"
+    tools/zweb-files.sh "$B"            # (D120: zenith-web, its parts, the old name)
 } > "$OUT/debugfs.cmd"
 debugfs -w -f "$OUT/debugfs.cmd" "$B/zenix.hdf" >"$OUT/debugfs.log" 2>&1
 python3 - > "$OUT/zj-script.txt" <<'EOP'
@@ -65,7 +59,7 @@ EOP
 fail=0
 check() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; fail=1; fi; }
 P=${TOOLPREFIX:-$(command -v m68k-elf-gcc >/dev/null && echo m68k-elf- || echo "$HOME/opt/m68k-elf/bin/m68k-elf-")}
-"${P}objdump" -d --no-show-raw-insn "$B/zenith-web-js.uelf" > "$OUT/zwjs.dis" 2>/dev/null
+"${P}objdump" -d --no-show-raw-insn "$B/ns/jspart.elf" > "$OUT/zwjs.dis" 2>/dev/null   # (D120: QuickJS is in the part)
 bad=$(awk -F'\t' '/mulsl #1640531527/ { n = 8; s = 0; next }
     n > 0 { n--; if ($2 ~ /^lsrl %d/) { s = 10; at = $1; n = 0 } ; next }
     s > 0 { s--; if ($2 ~ /^andl/) s = 0; else if (s == 0) print at }' "$OUT/zwjs.dis")
@@ -86,11 +80,13 @@ for boot in $BOOTS; do
     L=$OUT/zj-$boot-serial-all.txt; tr -d '\r' < "$OUT/zj-$boot.serial.log" | sed 's/\x1b\[[0-9;]*[mKD]//g' > "$L"
     debugfs -R "dump /home/user/zw-welcome.raw $OUT/zw-$boot.raw" "$OUT/zenix-$boot.hdf" >/dev/null 2>&1
     [ -s "$OUT/zw-$boot.raw" ] && python3 tools/ztmodel.py png "$OUT/zw-$boot.raw" 1024 640 4 "$OUT/zj-$boot.png" >/dev/null 2>&1
-    grep -a -E 'zenith-web-js: |^(fast|chip) RAM free|^[A-Z][a-z][a-z] [A-Z][a-z][a-z] .*2026' "$L" | sed "s/^/  [$boot] /" | head -30
-    grep -a -q -E 'zenith-web-js: done file:///usr/share/zenith-web/welcome.html: [0-9]+x[0-9]{3,}' "$L"
-    check $? "[$boot] zenith-web-js with no address drew its welcome page"
-    grep -a -q 'zenith-web-js: js: runtime made' "$L"; check $? "[$boot] its JavaScript runtime made"
-    js=$(grep -a -E 'zenith-web-js: done file:///usr/share/zenith-web/welcome.html: ' "$L" |
+    grep -a -E 'zenith-web: |^(fast|chip) RAM free|^[A-Z][a-z][a-z] [A-Z][a-z][a-z] .*2026' "$L" | sed "s/^/  [$boot] /" | head -30
+    kind=standard; [ "$boot" = 040 ] && kind=FPU
+    grep -a -q "zenith-web: js: the $kind part loaded" "$L"; check $? "[$boot] zenith-web-js ran zenith-web -j, which loaded the $kind JavaScript part"
+    grep -a -q -E 'zenith-web: done file:///usr/share/zenith-web/welcome.html: [0-9]+x[0-9]{3,}' "$L"
+    check $? "[$boot] with no address it drew its welcome page"
+    grep -a -q 'zenith-web: js: runtime made' "$L"; check $? "[$boot] its JavaScript runtime made"
+    js=$(grep -a -E 'zenith-web: done file:///usr/share/zenith-web/welcome.html: ' "$L" |
         sed -n 's/.*JavaScript \([0-9]*\) KB.*/\1/p' | head -1)
     [ "${js:-0}" -ge 200 ]; check $? "[$boot] the page's script context made (runtime.js run: JavaScript ${js:-?} KB)"
     grep -a -q 'zenith: leaving' "$L"; check $? "[$boot] the session ended (Ctrl+Q reached the program)"

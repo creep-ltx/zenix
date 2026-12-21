@@ -10,6 +10,9 @@ names (the list's hash is in both), whatever the program's layout; a program bui
   mkpart.py --names PART.elf NAMES      the part's undefined symbols, sorted, one a line (the import list)
   mkpart.py --table NAMES PREFIX OUT.c  the program's table: PREFIX_n, PREFIX_hash, PREFIX_tab[] = { &name, ... }
   mkpart.py PART.elf NAMES OUT          the part file
+  mkpart.py --floats NAMES AUX...       (D120) refused: a name of the list whose prototype (gcc -aux-info files of the
+                                        part's sources) returns a float or a double. The program is soft-float (D0/D1),
+                                        an FPU part expects FP0 (docs/d120-js-module.md 3.3)
 
 The file (big-endian):
   +0   'ZPT1'
@@ -46,8 +49,32 @@ def undefined(E):
     return sorted({sym["name"] for sec, off, typ, sym, add in E.relas() if sym["shndx"] == SHN_UNDEF and sym["name"]})
 
 
+def float_returns(names, auxes):
+    """the names whose prototype in the -aux-info files returns float, double or long double (not a pointer)"""
+    import re
+    want, bad = set(names), set()
+    decl = re.compile(r"^/\*.*?\*/\s*(.*?)\b([A-Za-z_]\w*)\s*\((.*)\)\s*;\s*$")
+    for f in auxes:
+        for line in open(f, errors="replace"):
+            m = decl.match(line.strip())
+            if not m or m.group(2) not in want:
+                continue
+            ret = m.group(1).replace("extern", " ").replace("static", " ").replace("inline", " ")
+            if "*" not in ret and re.search(r"\b(float|double)\b", ret):
+                bad.add(f"{m.group(2)}: returns {ret.strip()} ({os.path.basename(f)})")
+    return sorted(bad)
+
+
 def main():
     a = sys.argv[1:]
+    if a[:1] == ["--floats"] and len(a) >= 3:
+        names = [n.strip() for n in open(a[1]) if n.strip()]
+        bad = float_returns(names, a[2:])
+        for b in bad:
+            print(f"mkpart: {b}: a part may not call the program's functions that return floating point", file=sys.stderr)
+        if bad:
+            sys.exit(1)
+        return
     if a[:1] == ["--names"] and len(a) == 3:
         open(a[2], "w").write("".join(n + "\n" for n in undefined(Elf(a[1]))))
         return

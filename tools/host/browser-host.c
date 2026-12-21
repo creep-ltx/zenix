@@ -61,6 +61,10 @@ void zweb_log(const char *fmt, ...)    /* (both: zsvg.c's, D111) */
     va_end(ap);
 }
 #ifdef HOST_JS
+#include "zanim.h"
+#include "html/box_inspect.h"
+/* (D120, patch 0041) the stack a script's layout may use: the PC's is big */
+unsigned long zweb_stack_left(void) { return ~0ul; }
 int zweb_js_running(unsigned ms) { (void)ms; return getenv("ESC") != NULL; }
 bool zweb_busy(void) { return false; }  /* (fetch_http.c: the status line's words, not wanted here) */
 void zweb_status(const char *fmt, ...) { (void)fmt; }
@@ -866,6 +870,12 @@ int main(int argc, char **argv)
     if (getenv("ZJS_CAP")) zjs_cap = (size_t)atol(getenv("ZJS_CAP")) << 10;
     /* (section 17: AddressSanitizer's frames are several times a 68k's; React's click handling passed 160 KB here) */
     zjs_stack = (size_t)(getenv("ZJS_STACK") ? atol(getenv("ZJS_STACK")) : 1024) << 10;
+    {   /* (D120) the running CSS animations, the JavaScript part's on Zenix (zanim.c; zjspart.c sets these there) */
+        extern void (*nscss_anim_record)(const char *, size_t);
+        nscss_anim_record = zak_record;
+        box_anim_hook = zak_hook;
+        box_anim_forget = zak_forget;
+    }
 #endif
     struct netsurf_table t = { .misc = &misc, .window = &win, .fetch = &fetch, .bitmap = &bitmaps, .layout = &layout };
     if (getenv("ZFRAC") && *getenv("ZFRAC") == '0')

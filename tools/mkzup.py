@@ -293,8 +293,8 @@ FAMILIES = [
     ("zenith-calendar", "Zenith Calendar: events in a window, CalDAV and .ics sync (calsync)", ""),
     ("zenith-player", "Zenith Player: ZMV videos (files, http streams), WAV/8SVX/AIFF sound", ""),
     ("zenith-web", "Zenith Web: the web browser (NetSurf's engine: http, https, CSS)", ""),
-    ("zenith-web-js", "JavaScript for Zenith Web: zenith-web-js (QuickJS-ng)", ""),
-    ("zenith-web-js-fpu", "zenith-web-js built for the FPU: faster JavaScript on 68881/2 and Emu68", ""),
+    ("zenith-web-js", "JavaScript for Zenith Web: its part loaded on demand (QuickJS-ng)", ""),
+    ("zenith-web-js-fpu", "Zenith Web's JavaScript for the FPU: faster on 68881/2, 040/060, Emu68", ""),
     ("zenix-tests", "Zenix's test programs and the start-up programs' copies", "hello spin crash badptr msgpingd msgping "
                     "socktestd socktest bench termtest priotest svctest sigtest ptytest gcontest dpytest nettest cryptotest boot diskd"),
 ]
@@ -471,11 +471,12 @@ FAMILY_EXTRA = {"tls": [("f", 0o755, "build:tlspipe.zx", "/lib/tls/tlspipe")],
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/credits.html", "/usr/share/zenith-web/credits.html"),
                                ("f", 0o644, "ports/netsurf/upstream/netsurf/resources/licence.html", "/usr/share/zenith-web/licence.html"),
                                ("f", 0o644, "ports/netsurf/zenix/web.app", "/usr/share/zenith/apps/web.app")],
-                # DESIGN D82 section 14: the browser again with JavaScript (zenith-web hands its pages to it)
-                "zenith-web-js": [("f", 0o755, "build:zenith-web-js.zx", "/bin/zenith-web-js")],
-                # DESIGN D105 9: the same built for the FPU (make FPU=1); zenith-web starts it where the kernel keeps an
-                # FPU for processes, the soft build hands over to it
-                "zenith-web-js-fpu": [("f", 0o755, "build:zenith-web-js-fpu.zx", "/usr/lib/fpu/zenith-web-js")],
+                # DESIGN D82 section 14, D120: JavaScript, zenith-web's part loaded at the first page with scripts
+                "zenith-web-js": [("f", 0o644, "build:zenith-web-js-part", "/lib/zenith-web/js"),     # (D120: zenith-web's part, d120-js-module.md 9)
+                                  ("f", 0o755, "build:zenith-web-js.zx", "/bin/zenith-web-js")],    # (the old name: zenith-web -j)
+                # DESIGN D105 9, D120: the part built for the FPU (make FPU=1); zenith-web loads it where the kernel
+                # keeps an FPU for processes
+                "zenith-web-js-fpu": [("f", 0o644, "build:zenith-web-js-fpu-part", "/usr/lib/fpu/zenith-web/js")],
                 # DESIGN D74: the developer kit's programs (its other files: FAMILY_TREE)
                 "zenith-dev": [("f", 0o755, "display/dev/zenith-new", "/bin/zenith-new"),
                                ("f", 0o755, "build:zenith-lua.zx", "/bin/zenith-lua"),

@@ -4,9 +4,9 @@
 # in ports/netsurf/gen, and Zenix's front end in ports/netsurf/zenix (GPL-2.0-only). A program bound to the kit's
 # shared library (ZEXL, as zenith-lua): every object compiled with -ffixed-a5, linked with the C library's -ffixed-a5
 # build (libc-zl.a). Cold code: -Os everywhere (layout and the plotters are measured before any part goes -O2).
-# Included by the Makefile; the package zenith-web (tools/mkzup.py). Built twice: zenith-web without JavaScript and
-# zenith-web-js with QuickJS-ng and netsurf-switch's back end (docs/d82-browser.md section 14; the package zenith-web-js): the
-# same core and libraries, the same front end but zweb.c (compiled again with ZWEB_JS) and zjs.c. ----
+# Included by the Makefile; the package zenith-web (tools/mkzup.py). One program since D120 (docs/d120-js-module.md):
+# JavaScript (QuickJS-ng and netsurf-switch's back end, docs/d82-browser.md section 14) is its part /lib/zenith-web/js,
+# loaded at the first page that runs scripts (the package zenith-web-js; its FPU build the package zenith-web-js-fpu). ----
 NS := ports/netsurf
 NSU := $(NS)/upstream
 NSG := $(NS)/gen
@@ -91,19 +91,6 @@ $(NSB)/core/content/fetch.o: NS_CORE_FLAGS += -DWITH_CURL
 $(NSB)/libnscore.a: $(NS_CORE_OBJS)
 	rm -f $@
 	$(TOOLPREFIX)ar rcs $@ $^
-# zenith-web-js's own copies of two core files (D90: Zenix patch 0032's running animations, 0010's flex gap), built
-# with ZWEB_JS and linked as objects ahead of libnscore.a, so zenith-web does not carry them (the CSS rewrite hook,
-# var(), is in both since patch 0034, D111)
-NS_JSCORE_SRCS := content/handlers/css/css.c content/handlers/html/layout_flex.c
-NS_JSCORE_OBJS := $(NS_JSCORE_SRCS:%.c=$(NSB)/jscore/%.o)
-$(NS_JSCORE_OBJS): $(NSB)/jscore/%.o: $(NSC)/%.c $(LIBC_HDRS) $(NS)/zenix/testament.h $(NS)/netsurf.mk
-	@mkdir -p $(dir $@)
-	$(CC) $(NS_CORE_FLAGS) -DZWEB_JS -c $< -o $@
-# no JavaScript (zenith-web): upstream's stand-in, which also turns the option off
-$(NSB)/core/content/handlers/javascript/none/none.o: $(NSC)/content/handlers/javascript/none/none.c $(LIBC_HDRS) $(NS)/netsurf.mk
-	@mkdir -p $(dir $@)
-	$(CC) $(NS_CORE_FLAGS) -c $< -o $@
-
 # JavaScript (zenith-web-js; docs/d82-browser.md section 14): QuickJS-ng (upstream/quickjs, MIT; no threads: the
 # release's own no-thread platform switch, __DJGPP, keeps out pthreads and C11 atomics; QJS_LE_TYPED_ARRAYS: typed arrays
 # little-endian as on every browser's CPU, Zenix patch 0012; -fno-strict-aliasing: QuickJS passes a uint32_t's address
@@ -132,10 +119,10 @@ $(NSB)/libnssvg.a: $(NS_SVG_OBJS)
 	$(TOOLPREFIX)ar rcs $@ $^
 $(patsubst $(NS)/%.c,$(NSB)/js/%.o,$(NS_JS_SRCS)): $(NSB)/js/%.o: $(NS)/%.c $(LIBC_HDRS) $(NSG)/quickjs/runtime.js.inc $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(NS_JS_FLAGS) -c $< -o $@
+	$(CC) $(NS_JS_FLAGS) -aux-info $(@:.o=.aux) -c $< -o $@
 $(patsubst $(NS)/%.c,$(NSB)/js/%.o,$(NS_QJS_SRCS)): $(NSB)/js/%.o: $(NS)/%.c $(LIBC_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(NS_QJS_FLAGS) -c $< -o $@
+	$(CC) $(NS_QJS_FLAGS) -aux-info $(@:.o=.aux) -c $< -o $@
 $(NSB)/libnsjs.a: $(NS_JS_OBJS)
 	rm -f $@
 	$(TOOLPREFIX)ar rcs $@ $^
@@ -144,8 +131,7 @@ $(NSB)/libnsjs.a: $(NS_JS_OBJS)
 # decoder programs, what the C library lacks; compiled against the kit (display/zt), libdisplay's headers and the
 # system calls (user/usys.h through Lua's libz shim, ports/lua/zenix/shim: the same stand-in for libz.h), with the HTTP
 # core (net/http/http.c) and the picture loader (display/lib/imgload.c) built again for the C library
-# (zweb.c is built twice, zweb.o and zweb-js.o below; zslim.c, D85's page slimming, is zenith-web's only: zenith-web-js
-# keeps the whole DOM, its scripts read it)
+# (zslim.c, D85's page slimming: only pages without scripts, D120)
 NS_FE := zplot fetch_http zimage zsys zmem zstore zdl zauth zinflate zpool zset zlogin zpart
 NS_FE_FLAGS := $(subst -w ,,$(NS_CORE_FLAGS)) -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
                -Iports/lua/zenix/shim -Iuser -Idisplay -Idisplay/zt -Inet/http -Iuser/miniz
@@ -194,14 +180,17 @@ $(NSB)/fe/imgkind.o: display/img/imgkind.c display/img/img.h $(LIBC_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -c $< -o $@
 
-# zenith-web-js's own: zweb.c again with ZWEB_JS (the JavaScript menu, Esc in a running script, the bar after a stop),
-# and zjs.c (QuickJS's runtimes counted and capped, the time limit, the memory a page needs to start)
-$(NSB)/fe/zweb-js.o: $(NS)/zenix/zweb.c $(NS_FE_HDRS) $(NS)/netsurf.mk
-	@mkdir -p $(dir $@)
-	$(CC) $(NS_FE_FLAGS) -DZWEB_JS -c $< -o $@
+# (D120) the JavaScript part's front-end files: zjs.c (QuickJS's runtimes counted and capped, the time limit, the
+# memory a page needs to start), its entry and the float shim; -aux-info for the float check (mkpart --floats)
 $(NSB)/fe/zjs.o: $(NS)/zenix/zjs.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(NS_FE_FLAGS) -I$(NSU) -c $< -o $@
+	$(CC) $(NS_FE_FLAGS) -I$(NSU) -aux-info $(@:.o=.aux) -c $< -o $@
+$(NSB)/fe/zjspart.o $(NSB)/fe/zjsabi.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -I$(NSU) -aux-info $(@:.o=.aux) -c $< -o $@
+$(NSB)/fe/zanim.o: $(NS)/zenix/zanim.c $(NS)/zenix/zanim.h $(LIBC_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_CORE_FLAGS) -aux-info $(@:.o=.aux) -c $< -o $@
 $(NSB)/fe/zsvg.o: $(NS)/zenix/zsvg.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
 	$(CC) $(NS_FE_FLAGS) -c $< -o $@
@@ -232,10 +221,10 @@ $(BUILD)/zenith-web-svg: $(NSB)/svgpart.elf $(NSB)/svgpart.names tools/mkpart.py
 # its libz calls through Lua's shim as zkr.o's)
 $(NSB)/fe/zwebaudio.o $(NSB)/fe/zaudio.o: $(NSB)/fe/%.o: $(NS)/zenix/%.c $(NS_FE_HDRS) user/sndlib.h user/sndproto.h $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(NS_FE_FLAGS) -I$(NSU) -c $< -o $@
+	$(CC) $(NS_FE_FLAGS) -I$(NSU) -aux-info $(@:.o=.aux) -c $< -o $@
 $(NSB)/fe/sndlib.o: user/sndlib.c user/sndlib.h user/sndproto.h $(LIBC_HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -Iports/lua/zenix/shim -Iuser -c $< -o $@
+	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -Iports/lua/zenix/shim -Iuser -aux-info $(@:.o=.aux) -c $< -o $@
 NS_AUDIO_OBJS := $(NSB)/fe/zwebaudio.o $(NSB)/fe/zaudio.o $(NSB)/fe/sndlib.o
 # (D90: CSS custom properties, var(), calc, gap and grid as flex, through Zenix patch 0010's rewrite hook)
 $(NSB)/fe/zcssvar.o: $(NS)/zenix/zcssvar.c $(NS_FE_HDRS) $(NS)/netsurf.mk
@@ -244,7 +233,7 @@ $(NSB)/fe/zcssvar.o: $(NS)/zenix/zcssvar.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 # (section 18: window.open's new tab and print() saving the page, Zenix patch 0013's natives)
 $(NSB)/fe/zpopup.o: $(NS)/zenix/zpopup.c $(NS_FE_HDRS) $(NS)/netsurf.mk
 	@mkdir -p $(dir $@)
-	$(CC) $(NS_FE_FLAGS) -I$(NSU) -c $< -o $@
+	$(CC) $(NS_FE_FLAGS) -I$(NSU) -aux-info $(@:.o=.aux) -c $< -o $@
 
 # the program: a ZEXL bound to /lib/libzt.1 (zenith-lua's way: crt0-zl.o, the kit's imports without the C library's
 # names, libc-zl.a; NetSurf's constructors: mkzexe --ctors). Its stack: STACK_zenith-web (the layout recurses once
@@ -254,32 +243,69 @@ STACK_zenith-web := 131072
 # the low-memory path (zenix/zmem.c, docs/d82-browser.md section 12): every call of the allocator's three entries
 # goes through the front end's wrappers, NetSurf's sources unchanged
 NS_WRAP := -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=malloc_usable_size
-NS_NOJS := $(NSB)/core/content/handlers/javascript/none/none.o
-$(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o $(NSB)/fe/zsvg-part.o $(NSB)/fe/zsvgimp.o $(NSB)/fe/zcssvar.o $(NS_NOJS) \
-                          $(NSB)/libnscore.a \
+# (D120, docs/d120-js-module.md 3) JavaScript is a part of the program, /lib/zenith-web/js (ZPT1, tools/mkpart.py, as
+# the SVG part): QuickJS-ng, netsurf-switch's back end and NetSurf's script handler (libnsjs.a), the canvas, zjs.c,
+# window.open and print, Web Audio, the running CSS animations (zanim.c), its entry (zjspart.c, the table of
+# zjsmod.h) and the float shim (zjsabi.c), with its own pure helpers: libm, the number reading (strtod: it returns a
+# double, so the FPU part needs its own; difftime too) and libgcc. Everything else it names is the program's, through the import
+# table zjsimp.c. Its FPU build (/usr/lib/fpu/zenith-web/js) is the same made with FPU=1 in $(BUILD)/fpu; both parts
+# are made for one list of names (the union of the two), so one table fits both. The program links zjsmod.c (the
+# js.h stand-ins) in place of upstream's javascript/none.
+NS_JSP_OBJS := $(NSB)/fe/zjsabi.o $(NSB)/fe/zjspart.o $(NSB)/fe/zanim.o $(NSB)/fe/zjs.o $(NSB)/fe/zpopup.o $(NS_AUDIO_OBJS) $(NS_JS_OBJS)    # (the entry not first: mkpart.py takes 0 for none)
+NS_JSOWN = $(filter $(BUILD)/lcl/newlib/libm/% $(addprefix $(BUILD)/lcl/newlib/libc/tinystdio/,strtod.o atod_ryu.o ryu_%.o) \
+             $(BUILD)/lcl/newlib/libc/time/difftime.o \
+             %/fltdi.o,$(LIBCZL_OBJS))
+$(NSB)/libjsown.a: $(NS_JSOWN) $(NS)/netsurf.mk
+	rm -f $@
+	$(TOOLPREFIX)ar rcs $@ $(NS_JSOWN)
+$(NSB)/jspart.elf: $(NS_JSP_OBJS) $(NSB)/libjsown.a link/user.ld
+	$(CC) $(LIBC_PFLAGS) -nostartfiles -T link/user.ld -Wl,--build-id=none -Wl,-q -Wl,--gc-sections \
+	    -Wl,-e,zjspart_start -Wl,--unresolved-symbols=ignore-all -Wl,--no-warn-rwx-segments $(NS_JSP_OBJS) \
+	    $(NSB)/libjsown.a $(LIBGCC) -o $@
+$(NSB)/jspart.own: $(NSB)/jspart.elf tools/mkpart.py
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py --names $< $@
+# (the FPU part's objects and list, made by a make of their own: the FPU build's tree)
+$(BUILD)/fpu/ns/jspart.own: FORCE
+	$(MAKE) -s BUILD=$(BUILD)/fpu FPU=1 $(BUILD)/fpu/ns/jspart.own
+$(NSB)/jspart.names: $(NSB)/jspart.own $(if $(FPU),,$(BUILD)/fpu/ns/jspart.own)
+	sort -u $^ > $@.new
+	cmp -s $@.new $@ || mv $@.new $@
+	rm -f $@.new
+$(NSB)/fe/zjsimp.c: $(NSB)/jspart.names tools/mkpart.py
+	tools/mkpart.py --table $< zjsimp $@
+$(NSB)/fe/zjsimp.o: $(NSB)/fe/zjsimp.c
+	$(CC) $(LIBC_PFLAGS) -ffixed-a5 -fno-jump-tables -w -c $< -o $@
+$(NSB)/fe/zjsmod.o: $(NS)/zenix/zjsmod.c $(NS_FE_HDRS) $(NS)/netsurf.mk
+	@mkdir -p $(dir $@)
+	$(CC) $(NS_FE_FLAGS) -c $< -o $@
+# the part files, each checked: the 68020-60 rule, no float returned by a function of the program it calls (the
+# prototypes its sources saw, -aux-info), the FPU one held to tools/check-fpu.py
+NS_JSP_AUX = $(patsubst %.o,%.aux,$(filter %.o,$(NS_JSP_OBJS)))
+$(BUILD)/zenith-web-js-part: $(NSB)/jspart.elf $(NSB)/jspart.names tools/mkpart.py tools/check-68020-60.sh
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
+	tools/mkpart.py --floats $(NSB)/jspart.own $(filter-out %/fe/sndlib.aux,$(NS_JSP_AUX))
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py $< $(NSB)/jspart.names $@
+$(BUILD)/zenith-web-js-fpu-part: $(BUILD)/fpu/ns/jspart.own $(NSB)/jspart.names tools/mkpart.py tools/check-68020-60.sh tools/check-fpu.py
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $(BUILD)/fpu/ns/jspart.elf
+	TOOLPREFIX=$(TOOLPREFIX) tools/check-fpu.py --fpu $(BUILD)/fpu/ns/jspart.elf
+	tools/mkpart.py --floats $(BUILD)/fpu/ns/jspart.own $(filter-out %/fe/sndlib.aux,$(subst $(NSB)/,$(BUILD)/fpu/ns/,$(NS_JSP_AUX)))
+	TOOLPREFIX=$(TOOLPREFIX) tools/mkpart.py $(BUILD)/fpu/ns/jspart.elf $(NSB)/jspart.names $@
+$(BUILD)/zenith-web.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb.o $(NSB)/fe/zslim.o $(NSB)/fe/zsvg-part.o $(NSB)/fe/zsvgimp.o $(NSB)/fe/zcssvar.o \
+                          $(NSB)/fe/zjsmod.o $(NSB)/fe/zjsimp.o $(NSB)/libnscore.a \
                           $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a link/user.ld
 	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NSB)/fe/zweb.o \
-	    $(NSB)/fe/zslim.o $(NSB)/fe/zsvg-part.o $(NSB)/fe/zsvgimp.o $(NSB)/fe/zcssvar.o $(NS_FE_OBJS) $(NS_NOJS) \
-	    -Wl,--start-group $(NSB)/libnscore.a $(NSB)/libnslibs.a -Wl,--end-group \
+	    $(NSB)/fe/zslim.o $(NSB)/fe/zsvg-part.o $(NSB)/fe/zsvgimp.o $(NSB)/fe/zcssvar.o $(NSB)/fe/zjsmod.o $(NSB)/fe/zjsimp.o \
+	    $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnscore.a $(NSB)/libnslibs.a -Wl,--end-group \
 	    $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
 $(BUILD)/zenith-web.zx: $(BUILD)/zenith-web.uelf tools/mkzexe.py tools/check-68020-60.sh $(BUILD)/zenith-web-svg $(BUILD)/zenith-web-ttf
 	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
 	tools/mkzexe.py --ctors $< $@ $(STACK_zenith-web)
-# zenith-web-js: the same with QuickJS (the package zenith-web-js). Its stack: QuickJS may use 160 KB below where a
-# runtime is made (zjs.c ZJS_STACK; deeper scripts end in its "stack overflow"), and a script may ask for a layout
-# (the page's 60 KB on the deep test page) on top of that: 320 KB
-STACK_zenith-web-js := 327680
-$(BUILD)/zenith-web-js.uelf: $(NS_FE_OBJS) $(NSB)/fe/zweb-js.o $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NSB)/fe/zpopup.o $(NS_AUDIO_OBJS) $(NS_JSCORE_OBJS) $(NSB)/libnsjs.a $(NSB)/libnssvg.a $(NSB)/libnscore.a \
-                             $(NSB)/libnslibs.a $(BUILD)/crt0-zl.o $(BUILD)/zl/libzt-lua.imp.ld \
-                             $(BUILD)/libc-zl.a link/user.ld
-	$(CC) $(LIBC_PFLAGS) $(ULDFLAGS) $(LIBC_FLOATLD) $(ZLARRAYS) $(NS_WRAP) $(BUILD)/crt0-zl.o $(NSB)/fe/zweb-js.o \
-	    $(NSB)/fe/zjs.o $(NSB)/fe/zsvg.o $(NSB)/fe/zcssvar.o $(NSB)/fe/zpopup.o $(NS_AUDIO_OBJS) $(NS_JSCORE_OBJS) $(NS_FE_OBJS) -Wl,--start-group $(NSB)/libnsjs.a $(NSB)/libnssvg.a $(NSB)/libnscore.a $(NSB)/libnslibs.a \
-	    -Wl,--end-group $(BUILD)/zl/libzt-lua.imp.ld $(BUILD)/libc-zl.a $(LIBGCC) -o $@
-$(BUILD)/zenith-web-js.zx: $(BUILD)/zenith-web-js.uelf tools/mkzexe.py tools/check-68020-60.sh $(BUILD)/zenith-web-ttf
-	TOOLPREFIX=$(TOOLPREFIX) tools/check-68020-60.sh $<
-	tools/mkzexe.py --ctors $< $@ $(STACK_zenith-web-js)
+# (D120, section 8) the old name, kept for a while: /bin/zenith-web-js starts zenith-web -j with its arguments
+$(BUILD)/zenith-web-js.uo: $(NS)/zenix/zwebjs.c user/libz.h user/usys.h | $(BUILD)
+	$(CC) $(UCFLAGS) -Iuser -c $< -o $@
 
-# the source lists and each library's own flags, for the PC's build of the same files (tools/browser-host-test.sh)
+# the source lists and each library's own flags, for the PC's build of the same files (tools/browser-host-test.sh;
+# its front end without JavaScript takes upstream's javascript/none, the one with it the part's sources as one program)
 .PHONY: ns-sources
 ns-sources:
 	@$(foreach l,$(NS_LIBS),echo "def $(l) $(NS_DEF_$(l))";)
@@ -287,7 +313,6 @@ ns-sources:
 	@$(foreach f,$(NS_CORE_SRCS),echo "src core $(NSC)/$(f)";)
 	@echo "src nojs $(NSC)/content/handlers/javascript/none/none.c"
 	@$(foreach f,$(NS_JS_SRCS),echo "src js $(f)";)
-	@$(foreach f,$(NS_JSCORE_SRCS),echo "src jscore $(NSC)/$(f)";)
 	@$(foreach f,$(NS_QJS_SRCS),echo "src qjs $(f)";)
 	@$(foreach f,$(NS_SVG_SRCS),echo "src svg $(f)";)
 

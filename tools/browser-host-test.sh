@@ -106,19 +106,16 @@ CORE=(-I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$U/netsurf/conten
       '-DNETSURF_HOMEPAGE="about:welcome"' '-DNETSURF_BUILTIN_LOG_FILTER="(level:WARNING)"'
       '-DNETSURF_BUILTIN_VERBOSE_FILTER="(level:VERBOSE)"')
 make -s ns-sources > "$T/list" || { echo "FAIL make ns-sources"; exit 1; }
-mkdir -p "$T/o" "$T/nojs" "$T/js" "$T/jscore" "$T/svg"
+mkdir -p "$T/o" "$T/nojs" "$T/js" "$T/svg"
 n=0
 build() {   # LIB FILE [DEFS]: the core's, the stand-in without JavaScript (nojs), JavaScript's (js), a library's
     local d=o; [ "$1" = nojs ] && d=nojs; [ "$1" = js ] || [ "$1" = qjs ] && d=js; [ "$1" = svg ] && d=svg
-    [ "$1" = jscore ] && d=jscore
     local o="$T/$d/$(echo "$2" | tr '/' '_').o" f
     if [ "$1" = core ] || [ "$1" = nojs ]; then
         f=("${CORE[@]}")
         # (section 17: fetch.c registers the http: fetcher as zenith-web's build does, netsurf.mk; the front end
         # without JavaScript answers that call with no fetcher, the one with JavaScript links fetch_http.c)
         case $2 in */content/fetch.c) f+=(-DWITH_CURL) ;; esac
-    elif [ "$1" = jscore ]; then        # (D90: zenith-web-js's own copies of three core files, patch 0010)
-        f=("${CORE[@]}" -DZWEB_JS)
     elif [ "$1" = js ]; then
         f=("${CORE[@]}" -I$NS/gen -I$U)
     elif [ "$1" = qjs ]; then
@@ -142,19 +139,19 @@ cc "${CF[@]}" -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include -I$NS/zenix
     -I$U/netsurf/content/handlers -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zsys.c $NS/zenix/zslim.c \
     $NS/zenix/zsvg.c $NS/zenix/zcssvar.c "$T"/o/*.o "$T"/nojs/*.o "$T"/svg/*.o -lm 2>"$T/ld.log"
 check $? "the headless front end linked" "$(grep -m3 -E 'error|undefined' "$T/ld.log")"
-# (zenith-web-js's copies of the core files in jscore/ take the place of the core's: netsurf.mk NS_JSCORE_SRCS)
-JSO=(); for f in "$T"/o/*.o; do [ -e "$T/jscore/$(basename "$f")" ] || JSO+=("$f"); done
+# (D120: the JavaScript part's running CSS animations, zanim.c, beside the core's objects)
+JSO=("$T"/o/*.o)
 # (D110) saved logins: zlogin.c with zenith-web-js's events, its settings (zset.c on the PC's calls) and the bar and
 # keyring stand-ins (tools/host/zlogin-host.c)
 cc "${CF[@]}" -DZENIX_HOST -c $NS/zenix/zset.c -o "$T/zset.o" 2>>"$T/ldjs.log"
-cc "${CF[@]}" -DZWEB_JS -DHOST_JS "${CORE[@]}" -Idisplay/zt -Idisplay -Iuser -c $NS/zenix/zlogin.c -o "$T/zlogin.o" 2>>"$T/ldjs.log"
+cc "${CF[@]}" -DHOST_JS "${CORE[@]}" -Idisplay/zt -Idisplay -Iuser -c $NS/zenix/zlogin.c -o "$T/zlogin.o" 2>>"$T/ldjs.log"
 cc "${CF[@]}" -Idisplay/zt -Idisplay -Iuser -c tools/host/zlogin-host.c -o "$T/zlogin-host.o" 2>>"$T/ldjs.log"
 cc "${CF[@]}" -DHOST_JS -I$NS/zenix/override -I$U/netsurf -I$U/netsurf/include \
     -I$U/netsurf/content/handlers -I$U -I$NS/zenix "${INC[@]}" \
     -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-js" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c $NS/zenix/zsvg.c \
     $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c user/miniz/miniz_tinfl.c \
-    $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c \
-    "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/jscore/*.o "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
+    $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c $NS/zenix/zanim.c \
+    "$T/zset.o" "$T/zlogin.o" "$T/zlogin-host.o" "${JSO[@]}" "$T"/js/*.o "$T"/svg/*.o -lm 2>>"$T/ldjs.log"
 check $? "the headless front end linked with JavaScript (QuickJS-ng, the back end, zjs.c)" "$(grep -m3 -E 'error|undefined' "$T/ldjs.log")"
 [ $fail = 0 ] || exit 1
 if [ -n "$HOST_OUT" ]; then             # (D94: tools/browser-render.sh takes the two front ends and stops here)
@@ -583,7 +580,7 @@ cc "${CF[@]}" -std=gnu11 -D__DJGPP=1 -I$U/quickjs -DQJS_LE_TYPED_ARRAYS -DQJS_TA
        "${INC[@]}" -Itools/host/net -Inet/http -Iuser/miniz -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o "$T/browser-host-swap" tools/host/browser-host.c display/ttf/ttf.c $NS/zenix/zjs.c \
        $NS/zenix/zsvg.c $NS/zenix/zcssvar.c $NS/zenix/zpopup.c $NS/zenix/zsys.c $NS/zenix/fetch_http.c $NS/zenix/zinflate.c net/http/http.c \
        user/miniz/miniz_tinfl.c $NS/zenix/zwebaudio.c tools/host/browser-host-audio.c "$T/zset.o" "$T/zlogin.o" \
-       "$T/zlogin-host.o" "${JSO[@]}" "$T"/jscore/*.o \
+       "$T/zlogin-host.o" "${JSO[@]}" $NS/zenix/zanim.c \
        $(ls "$T"/js/*.o | grep -v '/ports_netsurf_upstream_quickjs_quickjs.c.o$') "$T/swap/quickjs.o" "$T"/svg/*.o -lm 2>>"$T/swap.log"
 check $? "QuickJS built with the typed arrays' swap forced" "$(grep -m3 -E 'error|undefined' "$T/swap.log")"
 ASAN_OPTIONS=detect_leaks=0 HOME="$T" timeout 120 "$T/browser-host-swap" "$PWD/$R" "file://$P/typedarrays.html" 800 > "$T/swap.txt" 2>/dev/null

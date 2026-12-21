@@ -396,8 +396,8 @@ static struct zt_w *page_pages(void)
 }
 
 /* ---- Scripts ---- */
-#define JS_SOFT "/bin/zenith-web-js"
-#define JS_FPU "/usr/lib/fpu/zenith-web-js"
+#define JS_SOFT "/lib/zenith-web/js"           /* (D120: zenith-web's JavaScript part, zjsmod.h) */
+#define JS_FPU "/usr/lib/fpu/zenith-web/js"
 static struct zt_w *page_scripts(void)
 {
     struct zt_w *p = zt_vbox(), *r;
@@ -405,7 +405,7 @@ static struct zt_w *page_scripts(void)
     int soft = sys_stat(JS_SOFT, &st) == 0, fpu = sys_stat(JS_FPU, &st) == 0;
     int i = fpu && !getenv("ZENIX_NOFPU") ? sys3(104, 0, 0, 0) : 0;     /* (D105: fpu(FPU_INFO), as zenith-web asks) */
     r = row(p, "");
-    first_of[2] = check(r, 2, "javascript", "Use JavaScript (zenith-web-js)");
+    first_of[2] = check(r, 2, "javascript", "Use JavaScript on every site");
     r = row(p, "");
     struct zt_w *l = zt_add(r, zt_label(!soft ? "Needs the package zenith-web-js (Software)" :
                                         fpu && i > 0 && (i & 0x300) ? "The FPU build runs here (faster)" :
